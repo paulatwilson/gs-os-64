@@ -1,0 +1,20 @@
+/* GS/OS 64 files: the kernel's side of the filesystem. */
+#ifndef FILES_H
+#define FILES_H
+
+#include "gsfs.h"
+
+/* Finds the disk and mounts it. */
+void files_start(void);
+bool files_mounted(void);
+const char *files_volume_name(void);
+
+/* Every use of the filesystem by a task happens inside these. */
+struct gsfs *files_lock(void);
+void files_unlock(void);
+
+/* Opens a file by path. Call with the files lock held. */
+int file_open(const char *path, struct gsfs_node *out);
+
+
+#endif

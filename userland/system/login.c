@@ -1,0 +1,234 @@
+/* login: who's using GS/OS 64?
+ *
+ * Runs as the system. If there are no accounts yet, it runs first-time
+ * setup to create the first admin. Then it asks for a user name and
+ * password (the user name is typed, never listed, so a future network
+ * login gives nothing away). Once someone logs in, it starts, as them:
+ *   - the task menu (Ctrl-T)
+ *   - anything in their Home/Startup folder (like macOS LaunchAgents)
+ *   - their shell
+ * When the shell ends (logout), everything they started is stopped. */
+
+#include "gs.h"
+#include "accounts.h"
+
+static struct account accounts[MAX_ACCOUNTS];
+
+static void rainbow(void)
+{
+    print("\n  \x1b[48;5;70m  \x1b[48;5;214m  \x1b[48;5;208m  "
+          "\x1b[48;5;160m  \x1b[48;5;91m  \x1b[48;5;38m  " C_RESET);
+}
+
+static int ask(const char *label, char *buf, int max, bool hidden)
+{
+    printf(C_YELLOW "  %s" C_RESET, label);
+    return gs_read_line(buf, max, hidden);
+}
+
+static void print_date(u64 secs)
+{
+    static const char *days[7] = { "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed" };
+    static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    struct date_time d;
+    date_from_seconds(secs, &d);
+    printf("%s %d %s %d, %02d:%02d", days[(secs / 86400) % 7], d.day, months[d.month - 1],
+           d.year, d.hour, d.minute);
+}
+
+/* ---- First-time setup ---- */
+
+static void ask_password(char *out, int max)
+{
+    char again[64];
+    for (;;) {
+        if (ask("Password: ", out, max, true) < 0)
+            continue;
+        if (strlen(out) < 4) {
+            printf(C_RED "  Please use at least 4 characters." C_RESET "\n");
+            continue;
+        }
+        ask("Type it again: ", again, sizeof(again), true);
+        if (strcmp(out, again) == 0)
+            return;
+        printf(C_RED "  Those didn't match. Let's try again." C_RESET "\n");
+    }
+}
+
+static void setup(void)
+{
+    struct account a;
+    char line[64];
+    memset(&a, 0, sizeof(a));
+
+    rainbow();
+    printf("  " C_WHITE "Welcome to GS/OS 64" C_RESET "\n\n");
+    printf("  Let's create the first account. This person is an admin:\n");
+    printf("  they can do everything, including adding other users.\n\n");
+
+    for (;;) {
+        if (ask("User name: ", a.name, sizeof(a.name), false) < 0)
+            continue;
+        if (account_name_ok(a.name))
+            break;
+        printf(C_RED "  Use letters, numbers, - _ or . only, up to 31 of them." C_RESET "\n");
+    }
+
+    char password[64];
+    ask_password(password, sizeof(password));
+
+    printf("\n  Pick a colour. It's used for your prompt and welcome.\n  ");
+    for (int i = 0; i < 6; i++)
+        printf("%s%d %s" C_RESET "   ", gs_colours[i], i + 1, gs_colour_names[i]);
+    printf("\n");
+    a.colour = 5;
+    if (ask("Colour (1 to 6, Return for Blue): ", line, sizeof(line), false) > 0 &&
+        line[0] >= '1' && line[0] <= '6')
+        a.colour = (u32)(line[0] - '1');
+
+    printf("\n  Start in:  1 CLI   2 Desktop\n");
+    strlcpy(a.mode, "cli", sizeof(a.mode));
+    if (ask("Mode (1 or 2, Return for CLI): ", line, sizeof(line), false) > 0 && line[0] == '2') {
+        strlcpy(a.mode, "desktop", sizeof(a.mode));
+        printf(C_GREY "  Noted. The desktop isn't built yet, so you'll start in the CLI for now." C_RESET "\n");
+    }
+
+    a.uid = GS_UID_FIRST_USER;
+    a.group = GS_GROUP_ADMIN;
+    account_set_password(&a, password);
+    memset(password, 0, sizeof(password));
+
+    int err = accounts_save(&a, 1);
+    if (!err)
+        err = account_make_home(&a);
+    if (err) {
+        printf(C_RED "  Setup couldn't save the account: %s" C_RESET "\n", gs_error_text(err));
+        gs_sleep(2000);
+        return;
+    }
+    printf("\n  " C_GREEN "All set." C_RESET " Log in as %s%s" C_RESET ".\n", gs_colours[a.colour], a.name);
+}
+
+/* ---- A session ---- */
+
+static void start_as(const char *path, const char *name, const struct gs_identity *who)
+{
+    char *args[1] = { (char *)name };
+    int id = gs_spawn_as(path, 1, args, who);
+    if (id < 0)
+        printf(C_RED "  Couldn't start %s: %s" C_RESET "\n", name, gs_error_text(id));
+}
+
+/* Stop everything a user left running. */
+static void stop_all(u32 uid)
+{
+    for (int tries = 0; tries < 50; tries++) {
+        struct gs_task_info list[32];
+        int n = gs_tasks(list, 32), left = 0;
+        for (int i = 0; i < n; i++) {
+            if (list[i].is_program && list[i].uid == uid && strcmp(list[i].state, "Done") != 0) {
+                gs_stop(list[i].id);
+                left++;
+            }
+        }
+        if (!left)
+            return;
+        gs_sleep(100);
+    }
+}
+
+static void session(struct account *a, int index, int count)
+{
+    char home[512], root[300], path[700];
+    struct gs_volume_info v;
+    gs_volume(&v);
+    strlcpy(root, "/", sizeof(root));
+    strlcat(root, v.name, sizeof(root));
+    accounts_home(a, home, sizeof(home));
+
+    printf("\n  %sWelcome%s, %s." C_RESET "\n", gs_colours[a->colour],
+           a->last_login ? " back" : "", a->name);
+    if (a->last_login) {
+        printf(C_GREY "  Last login: ");
+        print_date(a->last_login);
+        printf(C_RESET "\n");
+    }
+    a->last_login = gs_time();
+    accounts_save(accounts, count);
+    (void)index;
+
+    account_make_home(a);       /* adds any standard folders it's missing */
+    struct gs_file_info info;
+
+    struct gs_identity who;
+    memset(&who, 0, sizeof(who));
+    who.uid = a->uid;
+    who.group = a->group;
+    who.colour = a->colour;
+    strlcpy(who.name, a->name, sizeof(who.name));
+    strlcpy(who.home, home, sizeof(who.home));
+
+    /* The task menu, waiting for Ctrl-T. */
+    path_join(path, sizeof(path), root, "System/taskmenu");
+    start_as(path, "taskmenu", &who);
+
+    /* Their own start-up items. */
+    char startup[600];
+    path_join(startup, sizeof(startup), home, "Startup");
+    int fd = gs_open(startup, GS_OPEN_READ, NULL);
+    if (fd >= 0) {
+        while (gs_read_folder(fd, &info) == 1) {
+            if (strcmp(info.type, "BIN") != 0 && strcmp(info.type, "APP") != 0)
+                continue;
+            path_join(path, sizeof(path), startup, info.name);
+            start_as(path, info.name, &who);
+        }
+        gs_close(fd);
+    }
+
+    /* The shell: the session lasts as long as it does. */
+    path_join(path, sizeof(path), root, "System/shell");
+    char *args[1] = { "shell" };
+    int id = gs_spawn_as(path, 1, args, &who);
+    if (id < 0) {
+        printf(C_RED "  Couldn't start the shell: %s" C_RESET "\n", gs_error_text(id));
+    } else {
+        gs_wait(id);
+    }
+
+    stop_all(a->uid);
+    printf("\n  " C_GREY "Logged out." C_RESET "\n");
+}
+
+int main(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+
+    for (;;) {
+        int count = accounts_load(accounts, MAX_ACCOUNTS);
+        if (count <= 0) {
+            setup();
+            continue;
+        }
+
+        rainbow();
+        printf("  " C_WHITE "GS/OS 64" C_RESET "\n\n");
+
+        char name[64], password[64];
+        if (ask("User: ", name, sizeof(name), false) <= 0)
+            continue;
+        ask("Password: ", password, sizeof(password), true);
+
+        int i = accounts_find(accounts, count, name);
+        bool ok = i >= 0 && account_check_password(&accounts[i], password);
+        memset(password, 0, sizeof(password));
+        if (!ok) {
+            gs_sleep(1000);              /* slow down guessing */
+            printf(C_RED "  That user name and password don't match." C_RESET "\n");
+            continue;
+        }
+        session(&accounts[i], i, count);
+    }
+}

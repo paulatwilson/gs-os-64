@@ -1,0 +1,100 @@
+/* GS/OS 64 access: who may do what.
+ *
+ * Every file and folder has an owner, a group, and five letters each for
+ * the owner, the group and everyone else: C R U D X.
+ *   - R on a folder lets you look inside and go through it, so a home
+ *     folder that only its owner may read is private all the way down.
+ *   - C on a folder lets you add things to it.
+ *   - U on an item lets you change or rename it; D lets you delete it.
+ *   - X lets you run a program or an APP package.
+ *   - The system itself (uid 0) and the admin group may do everything.
+ */
+
+#include "process.h"
+#include "gs_api.h"
+#include "kernel.h"
+
+bool is_admin(const struct process *p)
+{
+    return !p || p->uid == GS_UID_SYSTEM || p->gid == GS_GROUP_ADMIN;
+}
+
+bool may(const struct process *p, const struct gsfs_entry *e, int want)
+{
+    if (is_admin(p))
+        return true;
+    u32 letters;
+    if (e->owner == p->uid)
+        letters = (e->permissions >> GS_PERM_OWNER_SHIFT) & GS_PERM_ALL;
+    else if (e->group == p->gid)
+        letters = (e->permissions >> GS_PERM_GROUP_SHIFT) & GS_PERM_ALL;
+    else
+        letters = e->permissions & GS_PERM_ALL;
+    return ((int)letters & want) == want;
+}
+
+int checked_lookup(struct process *p, struct gsfs *fs, const char *path, int want,
+                   struct gsfs_node *out)
+{
+    if (is_admin(p)) {
+        int err = gsfs_lookup(fs, path, out);
+        return err;
+    }
+
+    /* Walk it ourselves, checking each folder on the way. */
+    struct gsfs_node cur;
+    gsfs_root(fs, &cur);
+    const char *s = path;
+    if (*s == '/') {
+        s++;
+        const char *end = s;
+        while (*end && *end != '/')
+            end++;
+        if ((usize)(end - s) != cur.e.name_length || memcmp(s, cur.e.name, (usize)(end - s)))
+            return GS_ERR_NOT_FOUND;
+        s = end;
+    }
+    for (;;) {
+        while (*s == '/')
+            s++;
+        if (!*s)
+            break;
+        const char *end = s;
+        while (*end && *end != '/')
+            end++;
+        if (!(cur.e.flags & GSFS_F_FOLDER))
+            return GS_ERR_NOT_FOLDER;
+        if (!may(p, &cur.e, GS_PERM_READ))
+            return GS_ERR_DENIED;
+        struct gsfs_node next;
+        int err = gsfs_find(fs, &cur, s, (usize)(end - s), &next);
+        if (err)
+            return err;
+        cur = next;
+        s = end;
+    }
+    if (want && !may(p, &cur.e, want))
+        return GS_ERR_DENIED;
+    *out = cur;
+    return GS_OK;
+}
+
+int checked_parent(struct process *p, struct gsfs *fs, const char *path, int want,
+                   struct gsfs_node *out)
+{
+    char parent[PATH_LEN];
+    strlcpy(parent, path, sizeof(parent));
+    char *cut = parent + strlen(parent);
+    while (cut > parent && *cut != '/')
+        cut--;
+    if (cut == parent)
+        parent[1] = '\0';      /* the volume itself */
+    else
+        *cut = '\0';
+    if (!parent[0] || (parent[0] == '/' && !parent[1]))
+        return GS_ERR_BAD_NAME;
+    int err = checked_lookup(p, fs, parent, GS_PERM_READ | want, out);
+    if (!err && !(out->e.flags & GSFS_F_FOLDER))
+        err = GS_ERR_NOT_FOLDER;
+    return err;
+}

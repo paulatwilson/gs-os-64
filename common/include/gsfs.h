@@ -1,0 +1,104 @@
+/* GS/OS 64 filesystem.
+ * One implementation, shared by the kernel, the boot loader and the
+ * Mac disk tool. It needs only a block device and a clock. */
+#ifndef GSFS_H
+#define GSFS_H
+
+#include "types.h"
+#include "block.h"
+#include "gsfs_format.h"
+
+enum {
+    GSFS_OK            =  0,
+    GSFS_ERR_IO        = -1,
+    GSFS_ERR_NOT_FOUND = -2,
+    GSFS_ERR_EXISTS    = -3,
+    GSFS_ERR_NO_SPACE  = -4,
+    GSFS_ERR_NOT_FOLDER= -5,
+    GSFS_ERR_BAD_NAME  = -6,
+    GSFS_ERR_NOT_EMPTY = -7,
+    GSFS_ERR_LOCKED    = -8,
+    GSFS_ERR_BAD_VOLUME= -9,
+    GSFS_ERR_TOO_SMALL = -10,
+    GSFS_ERR_FOLDER_FULL = -11,
+    GSFS_ERR_NO_GAP    = -12,   /* defrag: no single gap big enough */
+};
+
+#define GSFS_ROOT_INDEX 0xffffffffu
+
+struct gsfs {
+    struct block_device *dev;
+    struct gsfs_super sb;
+    u64 (*now)(void);                 /* current time, seconds since 1970 */
+    u8  block[GSFS_BLOCK_SIZE] __attribute__((aligned(16)));   /* scratch */
+    u8  bmap[GSFS_BLOCK_SIZE] __attribute__((aligned(16)));    /* cached map block */
+    u8  runs[GSFS_BLOCK_SIZE] __attribute__((aligned(16)));    /* cached overflow block */
+    i64 bmap_index;
+    bool bmap_dirty;
+    u64 runs_block;                   /* which overflow block is cached, 0 = none */
+};
+
+/* A file or folder, plus where its entry lives on disk. */
+struct gsfs_node {
+    struct gsfs_entry e;
+    u64 block;                        /* where the entry is stored */
+    u32 index;
+    u64 goal;                         /* where its data would ideally go: near its folder */
+};
+
+/* Volumes */
+int  gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64 (*now)(void));
+int  gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*now)(void));
+/* An older volume is upgraded once, by whoever may write to it. */
+bool gsfs_needs_upgrade(struct gsfs *fs);
+int  gsfs_upgrade(struct gsfs *fs);
+const char *gsfs_volume_name(struct gsfs *fs);
+u64  gsfs_free_bytes(struct gsfs *fs);
+u64  gsfs_total_bytes(struct gsfs *fs);
+
+/* Finding things. Paths are "/Volume Name/Folder/File" or relative
+ * to the root: "Folder/File". Names are case sensitive. */
+void gsfs_root(struct gsfs *fs, struct gsfs_node *out);
+/* Re-read a node's entry from disk, in case it has changed.
+ * Returns GSFS_ERR_NOT_FOUND if it has since been deleted. */
+int  gsfs_reload(struct gsfs *fs, struct gsfs_node *node);
+int  gsfs_lookup(struct gsfs *fs, const char *path, struct gsfs_node *out);
+int  gsfs_find(struct gsfs *fs, const struct gsfs_node *folder, const char *name,
+               usize name_len, struct gsfs_node *out);
+/* List a folder: start *pos at 0. Returns 1 for an entry, 0 at the end. */
+int  gsfs_folder_next(struct gsfs *fs, const struct gsfs_node *folder, u64 *pos,
+                      struct gsfs_node *out);
+
+/* Reading and writing */
+i64  gsfs_read(struct gsfs *fs, const struct gsfs_node *node, int fork,
+               u64 offset, void *buf, u64 len);
+int  gsfs_write_all(struct gsfs *fs, struct gsfs_node *node, int fork,
+                    const void *data, u64 len);
+
+/* Creating and deleting */
+int  gsfs_create(struct gsfs *fs, struct gsfs_node *folder, const char *name,
+                 const char *type, u32 flags, struct gsfs_node *out);
+int  gsfs_create_path(struct gsfs *fs, const char *path, const char *type,
+                      u32 flags, struct gsfs_node *out);
+int  gsfs_delete(struct gsfs *fs, struct gsfs_node *node);
+int  gsfs_move(struct gsfs *fs, struct gsfs_node *node, struct gsfs_node *to_folder,
+               const char *new_name);
+int  gsfs_set_flags(struct gsfs *fs, struct gsfs_node *node, u32 set, u32 clear);
+/* Save changes made directly to a node's entry (owner, permissions). */
+int  gsfs_save(struct gsfs *fs, struct gsfs_node *node);
+
+/* Fragmentation */
+int  gsfs_pieces(struct gsfs *fs, const struct gsfs_node *node, int fork, u64 *pieces);
+int  gsfs_defrag(struct gsfs *fs, struct gsfs_node *node, int fork);
+
+/* Folders grow by doubling. When at least half of a folder is wasted
+ * space, compacting slides its items to the front and gives the empty
+ * blocks back. */
+int  gsfs_folder_usage(struct gsfs *fs, const struct gsfs_node *folder,
+                       u64 *items, u64 *blocks);
+bool gsfs_wants_compact(struct gsfs *fs, const struct gsfs_node *folder);
+int  gsfs_compact_folder(struct gsfs *fs, struct gsfs_node *folder, u64 *freed_blocks);
+
+const char *gsfs_error(int err);
+
+#endif

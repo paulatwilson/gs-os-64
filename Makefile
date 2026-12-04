@@ -1,0 +1,159 @@
+# GS/OS 64 build
+#   make            build everything
+#   make run        boot GS/OS 64 in QEMU, via our own boot loader
+#   make run-kernel boot the kernel directly (skips the boot loader)
+#   make new-disk   throw away the disk image and make a fresh one
+#   make clean      remove build files (keeps the disk image)
+# Quit QEMU with Ctrl-A, then X.
+
+BOARD ?= qemu-virt
+BUILD := build
+
+# Tools. On a Mac these come from Homebrew (see README.md).
+ifeq ($(shell uname),Darwin)
+  # Apple's own clang can't link for bare ARM, so use Homebrew's LLVM.
+  LLVM    := $(shell brew --prefix llvm 2>/dev/null)/bin
+  CC      := $(LLVM)/clang
+  OBJCOPY := $(LLVM)/llvm-objcopy
+  LD      := $(shell command -v ld.lld 2>/dev/null || echo $(shell brew --prefix lld 2>/dev/null)/bin/ld.lld)
+else
+  CC      := clang
+  OBJCOPY := llvm-objcopy
+  LD      := ld.lld
+endif
+HOSTCC := cc
+QEMU   := qemu-system-aarch64
+
+INCLUDES := -Ikernel/include -Icommon/include -Ikernel/hal/$(BOARD)
+CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
+          -ffreestanding -fno-builtin -nostdlib -fno-stack-protector \
+          -mgeneral-regs-only -mstrict-align \
+          -O2 -g -Wall -Wextra -std=gnu11 $(INCLUDES) $(EXTRA_CFLAGS)
+ASFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 -g $(INCLUDES)
+
+# ---- What goes into each program ----
+
+COMMON_SRCS := $(wildcard common/*.c)
+LIB_SRCS    := $(wildcard kernel/lib/*.c)
+HAL_SRCS    := $(wildcard kernel/hal/$(BOARD)/*.c)
+
+KERNEL_SRCS := $(wildcard kernel/arch/aarch64/*.S kernel/arch/aarch64/*.c kernel/core/*.c) \
+               $(LIB_SRCS) $(HAL_SRCS) $(COMMON_SRCS)
+LOADER_SRCS := $(wildcard loader/*.S loader/*.c) $(LIB_SRCS) $(HAL_SRCS) $(COMMON_SRCS)
+
+obj = $(patsubst %,$(BUILD)/obj/%.o,$(1))
+
+KERNEL     := $(BUILD)/gsos64.elf
+LOADER_ELF := $(BUILD)/loader.elf
+LOADER_BIN := $(BUILD)/loader.bin
+MKVOL      := $(BUILD)/tools/mkvol
+DISK       := hard-disk.img
+
+HEADERS := $(wildcard kernel/include/*.h common/include/*.h kernel/hal/$(BOARD)/*.h)
+
+# ---- Programs (they run in user mode, using only libgs) ----
+
+USER_INCLUDES := -Iuserland/include -Icommon/include
+USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
+               -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
+               -mgeneral-regs-only -O2 -g -Wall -Wextra -std=gnu11 $(USER_INCLUDES) $(EXTRA_CFLAGS)
+LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c
+LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
+USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h)
+
+SYSTEM_PROGS  := init login shell taskmenu tidy
+COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
+APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
+USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS))
+
+$(BUILD)/user/%.c.o: %.c $(USER_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
+$(BUILD)/user/%.S.o: %.S
+	@mkdir -p $(dir $@)
+	$(CC) --target=aarch64-none-elf -c $< -o $@
+
+$(BUILD)/programs/%: $(BUILD)/user/userland/system/%.c.o $(LIBGS_OBJS) userland/user.ld
+	@mkdir -p $(dir $@)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(LIBGS_OBJS)
+
+$(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(LIBGS_OBJS) userland/user.ld
+	@mkdir -p $(dir $@)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(LIBGS_OBJS)
+
+$(BUILD)/programs/%: $(BUILD)/user/userland/commands/%.c.o $(LIBGS_OBJS) userland/user.ld
+	@mkdir -p $(dir $@)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(LIBGS_OBJS)
+
+all: $(KERNEL) $(LOADER_BIN) $(MKVOL) $(USER_BINS) $(DISK)
+
+$(KERNEL): $(call obj,$(KERNEL_SRCS)) kernel/arch/aarch64/linker.ld
+	$(LD) -T kernel/arch/aarch64/linker.ld -nostdlib -o $@ $(call obj,$(KERNEL_SRCS))
+
+$(LOADER_ELF): $(call obj,$(LOADER_SRCS)) loader/linker.ld
+	$(LD) -T loader/linker.ld -nostdlib -o $@ $(call obj,$(LOADER_SRCS))
+
+$(LOADER_BIN): $(LOADER_ELF)
+	$(OBJCOPY) -O binary $< $@
+
+$(BUILD)/obj/%.c.o: %.c $(HEADERS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/obj/%.S.o: %.S
+	@mkdir -p $(dir $@)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+# The Mac disk tool, built with the same filesystem code as GS/OS 64.
+$(MKVOL): tools/mkvol.c common/gsfs.c common/include/gsfs.h common/include/gsfs_format.h
+	@mkdir -p $(dir $@)
+	$(HOSTCC) -O2 -Wall -Itools/host -Icommon/include tools/mkvol.c common/gsfs.c -o $@
+
+# The disk image. Made once; after that only the system files on it are
+# updated, so files saved by GS/OS 64 are kept between builds.
+$(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt
+	@if [ ! -f $@ ]; then \
+	  echo "Making a new disk image: $@"; \
+	  $(MKVOL) new $@ 64 "Hard Disk" && \
+	  for d in System Apps Users; do $(MKVOL) folder $@ $$d; done && \
+	  $(MKVOL) add $@ disk/readme.txt "Read Me" TXT; \
+	fi
+	@$(MKVOL) folder $@ System/Startup
+	@$(MKVOL) folder $@ System/Commands
+	$(MKVOL) add $@ $(KERNEL) System/kernel SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/init System/init BIN
+	@$(MKVOL) add $@ $(BUILD)/programs/login System/login BIN
+	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell BIN
+	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu BIN
+	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy BIN
+	@for c in $(COMMAND_PROGS); do $(MKVOL) add $@ $(BUILD)/programs/$$c System/Commands/$$c BIN && $(MKVOL) lock $@ System/Commands/$$c; done
+	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
+	@$(MKVOL) app $@ Apps/Defrag $(BUILD)/programs/defrag defrag
+	@$(MKVOL) access $@ System/Commands/password "-RUDX -R--X -R--X" run-as-owner
+	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
+	@echo "Disk updated: kernel, init, login, shell, task menu, tidy, $(words $(COMMAND_PROGS)) commands (locked) and the Defrag app"
+	@touch $@
+
+QEMU_FLAGS := -M virt -cpu cortex-a72 -m 512M -nographic \
+              -global virtio-mmio.force-legacy=false \
+              -drive file=$(DISK),format=raw,if=none,id=hd0 \
+              -device virtio-blk-device,drive=hd0
+
+run: $(LOADER_BIN) $(DISK)
+	$(QEMU) $(QEMU_FLAGS) -bios $(LOADER_BIN)
+
+run-kernel: $(KERNEL) $(DISK)
+	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL)
+
+new-disk:
+	rm -f $(DISK)
+	$(MAKE) $(DISK)
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all run run-kernel new-disk clean
+
+# Keep intermediate object files (make would otherwise delete them).
+.SECONDARY:

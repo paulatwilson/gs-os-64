@@ -1,0 +1,247 @@
+/* GS/OS 64 scheduler (step 5): preemptive multitasking.
+ *
+ * Every heartbeat (100 times a second) the timer interrupts whatever is
+ * running. The interrupt saves that task's CPU state, and the scheduler
+ * picks the next task in turn. Tasks never have to give way politely:
+ * even a task stuck in a loop is paused so others get their turn.
+ *
+ * Task 0 is the idle task: the kernel's own start-up code, which runs
+ * only when nobody else wants the CPU. */
+
+#include "sched.h"
+#include "arch.h"
+#include "pmm.h"
+#include "timer.h"
+#include "kernel.h"
+#include "mmu.h"
+
+#define STACK_PAGES 8                    /* 32 KB per task */
+#define SPSR_EL1H_IRQ_ON 0x5             /* kernel mode, interrupts on */
+#define SPSR_EL0_IRQ_ON  0x0             /* user mode, interrupts on */
+
+static struct task tasks[MAX_TASKS];
+static struct task *current;
+static int next_id = 1;
+
+void sched_init(void)
+{
+    struct task *idle = &tasks[0];
+    idle->id = 0;
+    strlcpy(idle->name, "Idle", TASK_NAME);
+    idle->state = TASK_ACTIVE;
+    idle->space = mmu_kernel_space();
+    current = idle;
+}
+
+static struct task *new_task(const char *name, void **stack_out)
+{
+    void *stack = page_alloc(STACK_PAGES);
+    if (!stack)
+        return NULL;
+
+    u64 flags = irq_save();
+    struct task *t = NULL;
+    for (int i = 1; i < MAX_TASKS; i++) {
+        if (tasks[i].state == TASK_FREE) {
+            t = &tasks[i];
+            break;
+        }
+    }
+    if (!t) {
+        irq_restore(flags);
+        page_free(stack, STACK_PAGES);
+        return NULL;
+    }
+    memset(t, 0, sizeof(*t));
+    t->id = next_id++;
+    t->state = TASK_DONE;          /* not runnable until fully set up */
+    irq_restore(flags);
+
+    strlcpy(t->name, name, TASK_NAME);
+    t->stack = stack;
+    t->stack_pages = STACK_PAGES;
+    *stack_out = stack;
+    return t;
+}
+
+/* Build a frame that looks as if the task was interrupted just before
+ * its first instruction. */
+static struct frame *first_frame(void *stack)
+{
+    u8 *top = (u8 *)stack + STACK_PAGES * PAGE_SIZE;
+    struct frame *f = (struct frame *)(top - sizeof(struct frame));
+    memset(f, 0, sizeof(*f));
+    return f;
+}
+
+int task_create(const char *name, task_entry entry)
+{
+    void *stack;
+    struct task *t = new_task(name, &stack);
+    if (!t)
+        return -1;
+    struct frame *f = first_frame(stack);
+    f->elr = (u64)entry;
+    f->spsr = SPSR_EL1H_IRQ_ON;
+    f->x[30] = (u64)task_exit;     /* returning from the task ends it */
+    t->frame = f;
+    t->space = mmu_kernel_space();
+    t->state = TASK_BACKGROUND;
+    return t->id;
+}
+
+int task_create_user(const char *name, u64 entry, u64 user_sp, u64 arg0, u64 arg1,
+                     u64 *space, struct process *proc)
+{
+    void *stack;
+    struct task *t = new_task(name, &stack);
+    if (!t)
+        return -1;
+    struct frame *f = first_frame(stack);
+    f->elr = entry;
+    f->spsr = SPSR_EL0_IRQ_ON;
+    f->sp_el0 = user_sp;
+    f->x[0] = arg0;
+    f->x[1] = arg1;
+    t->frame = f;
+    t->space = space;
+    t->proc = proc;
+    t->state = TASK_BACKGROUND;
+    return t->id;
+}
+
+struct task *task_find(int id)
+{
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].id == id && tasks[i].state != TASK_FREE)
+            return &tasks[i];
+    return NULL;
+}
+
+bool task_stopping(void)
+{
+    return current->stop;
+}
+
+/* Where a stopped program goes: see sched_switch. */
+extern void process_stopped(void);
+
+bool task_alive(int id)
+{
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].id == id && tasks[i].state != TASK_FREE && tasks[i].state != TASK_DONE)
+            return true;
+    return false;
+}
+
+/* Round robin: the next ready task after the current one.
+ * The idle task only runs when nothing else can. */
+static struct task *pick_next(void)
+{
+    int start = (int)(current - tasks);
+    for (int n = 1; n <= MAX_TASKS; n++) {
+        struct task *t = &tasks[(start + n) % MAX_TASKS];
+        if (t != &tasks[0] && t->state == TASK_BACKGROUND)
+            return t;
+    }
+    return &tasks[0];
+}
+
+struct frame *sched_switch(struct frame *f)
+{
+    current->frame = f;
+    if (current->state == TASK_ACTIVE)
+        current->state = TASK_BACKGROUND;
+
+    struct task *next = pick_next();
+    next->state = TASK_ACTIVE;
+
+    /* A program asked to stop, about to go back to its own code: send it
+     * into the kernel instead, to end cleanly on its own kernel stack. */
+    if (next->stop && next->proc && (next->frame->spsr & 0xf) == 0) {
+        next->frame->elr = (u64)process_stopped;
+        next->frame->spsr = SPSR_EL1H_IRQ_ON;
+    }
+    if (next->space != current->space)
+        mmu_switch(next->space);
+    current = next;
+    return next->frame;
+}
+
+struct frame *sched_exit_current(struct frame *f)
+{
+    current->state = TASK_DONE;
+    current->proc = NULL;
+    current->space = mmu_kernel_space();
+    return sched_switch(f);
+}
+
+struct frame *sched_tick(struct frame *f)
+{
+    u64 now = timer_ticks();
+    current->ticks++;
+
+    for (int i = 1; i < MAX_TASKS; i++) {
+        struct task *t = &tasks[i];
+        if (t->state == TASK_WAITING && t->wake_tick <= now)
+            t->state = TASK_BACKGROUND;
+        /* A finished task's stack is free to reuse once we're not on it. */
+        if (t->state == TASK_DONE && t != current) {
+            page_free(t->stack, t->stack_pages);
+            t->state = TASK_FREE;
+        }
+    }
+
+    return sched_switch(f);
+}
+
+void task_yield(void)
+{
+    arch_yield();
+}
+
+void task_sleep(u64 ms)
+{
+    u64 t = ms * TICKS_PER_SECOND / 1000;
+    u64 flags = irq_save();
+    current->wake_tick = timer_ticks() + (t ? t : 1);
+    current->state = TASK_WAITING;
+    irq_restore(flags);
+    arch_yield();
+}
+
+void task_exit(void)
+{
+    irq_disable();
+    current->state = TASK_DONE;
+    irq_enable();
+    arch_yield();
+    for (;;)
+        ;   /* never reached: a finished task is never picked again */
+}
+
+struct task *task_current(void) { return current; }
+
+u64 sched_idle_ticks(void) { return tasks[0].ticks; }
+
+int task_list(struct task *out, int max)
+{
+    int n = 0;
+    u64 flags = irq_save();
+    for (int i = 0; i < MAX_TASKS && n < max; i++)
+        if (tasks[i].state != TASK_FREE)
+            out[n++] = tasks[i];
+    irq_restore(flags);
+    return n;
+}
+
+const char *task_state_name(enum task_state s)
+{
+    switch (s) {
+    case TASK_ACTIVE:     return "Active";
+    case TASK_BACKGROUND: return "Background";
+    case TASK_WAITING:    return "Waiting";
+    case TASK_DONE:       return "Done";
+    default:              return "Free";
+    }
+}

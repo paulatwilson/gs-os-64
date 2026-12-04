@@ -1,0 +1,313 @@
+/* libgs: system call wrappers and helpers for GS/OS 64 programs. */
+
+#include <stdarg.h>
+#include "gs.h"
+#include "format.h"
+
+/* ---- Making a call: x8 = number, x0..x2 = parameters, svc #0 ---- */
+
+static inline i64 call4(u64 n, u64 a0, u64 a1, u64 a2, u64 a3)
+{
+    register u64 x8 __asm__("x8") = n;
+    register u64 x0 __asm__("x0") = a0;
+    register u64 x1 __asm__("x1") = a1;
+    register u64 x2 __asm__("x2") = a2;
+    register u64 x3 __asm__("x3") = a3;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory");
+    return (i64)x0;
+}
+
+static inline i64 call(u64 n, u64 a0, u64 a1, u64 a2)
+{
+    return call4(n, a0, a1, a2, 0);
+}
+
+/* ---- Programs ---- */
+
+void gs_exit(int code)
+{
+    call(GS_CALL_EXIT, (u64)code, 0, 0);
+    for (;;)
+        ;
+}
+
+int  gs_spawn(const char *path, int argc, char **argv)
+{
+    return (int)call(GS_CALL_SPAWN, (u64)path, (u64)argc, (u64)argv);
+}
+
+int  gs_wait(int id)            { return (int)call(GS_CALL_WAIT, (u64)id, 0, 0); }
+void gs_sleep(u64 ms)           { call(GS_CALL_SLEEP, ms, 0, 0); }
+u64  gs_time(void)              { return (u64)call(GS_CALL_TIME, 0, 0, 0); }
+u64  gs_uptime(void)            { return (u64)call(GS_CALL_UPTIME, 0, 0, 0); }
+int  gs_power(int what)         { return (int)call(GS_CALL_POWER, (u64)what, 0, 0); }
+int  gs_system(struct gs_system_info *i) { return (int)call(GS_CALL_SYSTEM, (u64)i, 0, 0); }
+int  gs_stop(int id)            { return (int)call(GS_CALL_STOP, (u64)id, 0, 0); }
+int  gs_random(void *b, u64 n)  { return (int)call(GS_CALL_RANDOM, (u64)b, n, 0); }
+int  gs_get_user(struct gs_user_info *u) { return (int)call(GS_CALL_GET_USER, (u64)u, 0, 0); }
+int  gs_set_owner(const char *p, u32 uid, u32 g) { return (int)call(GS_CALL_SET_OWNER, (u64)p, uid, g); }
+int  gs_set_access(const char *p, u32 perms)     { return (int)call(GS_CALL_SET_ACCESS, (u64)p, perms, 0); }
+int  gs_console(int what)       { return (int)call(GS_CALL_CONSOLE, (u64)what, 0, 0); }
+int  gs_wait_hotkey(void)       { return (int)call(GS_CALL_WAIT_HOTKEY, 0, 0, 0); }
+int  gs_read_key(u64 ms)        { return (int)call(GS_CALL_READ_KEY, ms, 0, 0); }
+
+int gs_spawn_as(const char *path, int argc, char **argv, const struct gs_identity *who)
+{
+    return (int)call4(GS_CALL_SPAWN_AS, (u64)path, (u64)argc, (u64)argv, (u64)who);
+}
+
+const char *const gs_colours[6] = { C_GREEN, C_YELLOW, C_ORANGE, C_RED, C_PURPLE, C_BLUE };
+const char *const gs_colour_names[6] = { "Green", "Yellow", "Orange", "Red", "Purple", "Blue" };
+
+int gs_read_line(char *buf, int max, bool hidden)
+{
+    int len = 0;
+    for (;;) {
+        char keys[16];
+        i64 got = gs_read(GS_STDIN, keys, sizeof(keys));
+        if (got < 0)
+            return -1;
+        for (i64 k = 0; k < got; k++) {
+            char c = keys[k];
+            if (c == '\r' || c == '\n') {
+                print("\n");
+                buf[len] = '\0';
+                return len;
+            } else if (c == 3) {
+                print("^C\n");
+                buf[0] = '\0';
+                return -1;
+            } else if (c == 127 || c == 8) {
+                if (len > 0) {
+                    len--;
+                    if (!hidden)
+                        print("\b \b");
+                }
+            } else if (c >= 32 && c != 127 && len < max - 1) {
+                buf[len++] = c;
+                if (!hidden)
+                    gs_write(GS_STDOUT, &c, 1);
+            }
+        }
+    }
+}
+
+int gs_tasks(struct gs_task_info *list, int max)
+{
+    return (int)call(GS_CALL_TASKS, (u64)list, (u64)max, 0);
+}
+
+int gs_run(const char *path, int argc, char **argv)
+{
+    int id = gs_spawn(path, argc, argv);
+    return id < 0 ? id : gs_wait(id);
+}
+
+/* ---- Files ---- */
+
+int gs_open(const char *path, int mode, const char *type)
+{
+    return (int)call(GS_CALL_OPEN, (u64)path, (u64)mode, (u64)type);
+}
+
+int  gs_close(int fd)                          { return (int)call(GS_CALL_CLOSE, (u64)fd, 0, 0); }
+i64  gs_read(int fd, void *buf, u64 len)       { return call(GS_CALL_READ, (u64)fd, (u64)buf, len); }
+i64  gs_write(int fd, const void *buf, u64 len){ return call(GS_CALL_WRITE, (u64)fd, (u64)buf, len); }
+int  gs_info(const char *p, struct gs_file_info *i) { return (int)call(GS_CALL_INFO, (u64)p, (u64)i, 0); }
+int  gs_read_folder(int fd, struct gs_file_info *i) { return (int)call(GS_CALL_READ_FOLDER, (u64)fd, (u64)i, 0); }
+int  gs_create(const char *p, const char *type){ return (int)call(GS_CALL_CREATE, (u64)p, (u64)type, 0); }
+int  gs_create_folder(const char *p)           { return (int)call(GS_CALL_CREATE, (u64)p, 0, 1); }
+int  gs_delete(const char *p)                  { return (int)call(GS_CALL_DELETE, (u64)p, 0, 0); }
+int  gs_rename(const char *a, const char *b)   { return (int)call(GS_CALL_RENAME, (u64)a, (u64)b, 0); }
+int  gs_lock(const char *p, bool locked)       { return (int)call(GS_CALL_SET_LOCK, (u64)p, locked, 0); }
+int  gs_volume(struct gs_volume_info *v)       { return (int)call(GS_CALL_VOLUME, (u64)v, 0, 0); }
+int  gs_defrag_file(const char *p)             { return (int)call(GS_CALL_DEFRAG_FILE, (u64)p, 0, 0); }
+i64  gs_compact(const char *p)                 { return call(GS_CALL_COMPACT, (u64)p, 0, 0); }
+int  gs_set_prefix(const char *p)              { return (int)call(GS_CALL_SET_PREFIX, (u64)p, 0, 0); }
+int  gs_get_prefix(char *b, u64 len)           { return (int)call(GS_CALL_GET_PREFIX, (u64)b, len, 0); }
+int  gs_get_home(char *b, u64 len)             { return (int)call(GS_CALL_GET_HOME, (u64)b, len, 0); }
+
+/* ---- Text ---- */
+
+struct out_buf {
+    int fd;
+    char data[256];
+    usize len;
+    int total;
+};
+
+static void flush(struct out_buf *o)
+{
+    if (o->len)
+        gs_write(o->fd, o->data, o->len);
+    o->len = 0;
+}
+
+static void put(char c, void *ctx)
+{
+    struct out_buf *o = ctx;
+    if (o->len == sizeof(o->data))
+        flush(o);
+    o->data[o->len++] = c;
+    o->total++;
+}
+
+static int vprint(int fd, const char *fmt, va_list ap)
+{
+    struct out_buf o = { fd, {0}, 0, 0 };
+    vformat(put, &o, fmt, ap);
+    flush(&o);
+    return o.total;
+}
+
+int printf(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vprint(GS_STDOUT, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int eprintf(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vprint(GS_STDERR, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+void print(const char *s)
+{
+    gs_write(GS_STDOUT, s, strlen(s));
+}
+
+const char *gs_error_text(int err)
+{
+    switch (err) {
+    case GS_OK:               return "OK";
+    case GS_ERR_IO:           return "Disk error";
+    case GS_ERR_NOT_FOUND:    return "Not found";
+    case GS_ERR_EXISTS:       return "Already exists";
+    case GS_ERR_NO_SPACE:     return "Disk full";
+    case GS_ERR_NOT_FOLDER:   return "Not a folder";
+    case GS_ERR_BAD_NAME:     return "Bad name";
+    case GS_ERR_NOT_EMPTY:    return "Folder not empty";
+    case GS_ERR_LOCKED:       return "Locked";
+    case GS_ERR_BAD_VOLUME:   return "Not a GS/OS 64 volume";
+    case GS_ERR_TOO_SMALL:    return "Disk too small";
+    case GS_ERR_FOLDER_FULL:  return "Folder can't grow: disk too full";
+    case GS_ERR_NO_GAP:       return "No single gap big enough yet";
+    case GS_ERR_BAD_ADDRESS:  return "Bad memory address";
+    case GS_ERR_TOO_MANY:     return "Too many";
+    case GS_ERR_NOT_PROGRAM:  return "Not a program (needs type BIN or APP)";
+    case GS_ERR_BAD_FILE:     return "Bad file number";
+    case GS_ERR_NO_MEMORY:    return "Out of memory";
+    case GS_ERR_NO_TASK:      return "No such task";
+    case GS_ERR_BAD_CALL:     return "Bad system call";
+    case GS_ERR_IS_FOLDER:    return "That's a folder";
+    case GS_ERR_TOO_BIG:      return "Too big";
+    case GS_ERR_DENIED:       return "Not allowed";
+    default:                  return "Unknown error";
+    }
+}
+
+/* ---- Strings and memory ---- */
+
+usize strlen(const char *s)
+{
+    usize n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
+int strcmp(const char *a, const char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return (u8)*a - (u8)*b;
+}
+
+int strncmp(const char *a, const char *b, usize n)
+{
+    for (usize i = 0; i < n; i++) {
+        if (a[i] != b[i] || !a[i])
+            return (u8)a[i] - (u8)b[i];
+    }
+    return 0;
+}
+
+char *strchr(const char *s, int c)
+{
+    for (; *s; s++)
+        if (*s == (char)c)
+            return (char *)s;
+    return c ? NULL : (char *)s;
+}
+
+void strlcpy(char *dst, const char *src, usize size)
+{
+    usize i = 0;
+    if (!size)
+        return;
+    for (; i + 1 < size && src[i]; i++)
+        dst[i] = src[i];
+    dst[i] = '\0';
+}
+
+void strlcat(char *dst, const char *src, usize size)
+{
+    usize n = strlen(dst);
+    if (n < size)
+        strlcpy(dst + n, src, size - n);
+}
+
+void *memcpy(void *dst, const void *src, usize n)
+{
+    u8 *d = dst;
+    const u8 *s = src;
+    while (n--)
+        *d++ = *s++;
+    return dst;
+}
+
+void *memset(void *dst, int c, usize n)
+{
+    u8 *d = dst;
+    while (n--)
+        *d++ = (u8)c;
+    return dst;
+}
+
+int memcmp(const void *a, const void *b, usize n)
+{
+    const u8 *x = a, *y = b;
+    for (usize i = 0; i < n; i++)
+        if (x[i] != y[i])
+            return x[i] < y[i] ? -1 : 1;
+    return 0;
+}
+
+/* ---- Paths ---- */
+
+void path_join(char *out, usize size, const char *folder, const char *name)
+{
+    strlcpy(out, folder, size);
+    usize n = strlen(out);
+    if (n && out[n - 1] != '/')
+        strlcat(out, "/", size);
+    strlcat(out, name, size);
+}
+
+const char *path_name(const char *path)
+{
+    const char *s = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '/' && p[1])
+            s = p + 1;
+    return s;
+}

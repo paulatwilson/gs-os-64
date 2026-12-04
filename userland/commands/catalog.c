@@ -1,0 +1,141 @@
+/* catalog (cat): list a folder, like ProDOS CATALOG.
+ *   cat              short listing of the current folder
+ *   cat -v [folder]  full listing: type, size, modified, owner, group, access
+ *   cat -a           include hidden files
+ *
+ * Access is three blocks of letters: the owner, the group, then everyone
+ * else. Each is C R U D X: create (in a folder), read, update, delete,
+ * run. A letter in green is allowed; a grey dash is not. */
+
+#include "gs.h"
+#include "accounts.h"
+#include "access_text.h"
+
+static void size_text(char *out, u64 bytes)
+{
+    const char *unit = "B ";
+    u64 v = bytes;
+    if (bytes >= 1024 * 1024) { v = bytes / (1024 * 1024); unit = "MB"; }
+    else if (bytes >= 1024)   { v = bytes / 1024; unit = "KB"; }
+    char digits[24];
+    int n = 0;
+    do { digits[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+    int o = 0;
+    while (n)
+        out[o++] = digits[--n];
+    out[o++] = ' ';
+    out[o++] = unit[0];
+    out[o++] = unit[1];
+    out[o] = '\0';
+}
+
+static void print_date(u64 secs, int this_year)
+{
+    static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    struct date_time d;
+    date_from_seconds(secs, &d);
+    if (d.year == this_year)
+        printf("%2d %s %02d:%02d", d.day, months[d.month - 1], d.hour, d.minute);
+    else
+        printf("%2d %s  %d", d.day, months[d.month - 1], d.year);
+}
+
+/* One block of access letters, e.g. -RUD- */
+static void print_block(u32 letters)
+{
+    char text[6];
+    access_block_text(letters, text);
+    for (int i = 0; i < 5; i++)
+        printf("%s%c", text[i] == '-' ? C_GREY : C_GREEN, text[i]);
+    print(C_RESET);
+}
+
+static void print_access(u32 p)
+{
+    print_block((p >> GS_PERM_OWNER_SHIFT) & GS_PERM_ALL);
+    print(" ");
+    print_block((p >> GS_PERM_GROUP_SHIFT) & GS_PERM_ALL);
+    print(" ");
+    print_block(p & GS_PERM_ALL);
+}
+
+int main(int argc, char **argv)
+{
+    bool verbose = false, all = false;
+    const char *path = ".";
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-v") == 0)
+            verbose = true;
+        else if (strcmp(argv[i], "-a") == 0)
+            all = true;
+        else
+            path = argv[i];
+    }
+
+    int fd = gs_open(path, GS_OPEN_READ, NULL);
+    if (fd < 0) {
+        printf(C_RED "catalog: %s: %s" C_RESET "\n", path, gs_error_text(fd));
+        return 1;
+    }
+    struct gs_file_info info;
+    if (gs_info(path, &info) == GS_OK && !(info.flags & GS_FLAG_FOLDER)) {
+        printf(C_RED "catalog: %s is a file, not a folder" C_RESET "\n", path);
+        gs_close(fd);
+        return 1;
+    }
+
+    struct date_time now;
+    date_from_seconds(gs_time(), &now);
+
+    if (verbose)
+        printf(C_GREY "  %-17s %-5s %7s %-12s %-7s %-6s %s" C_RESET "\n",
+               "Name", "Type", "Size", "Modified", "Owner", "Group", "Access");
+
+    int count = 0;
+    while (gs_read_folder(fd, &info) == 1) {
+        if ((info.flags & GS_FLAG_INVISIBLE) && !all)
+            continue;
+        count++;
+        bool app = strcmp(info.type, "APP") == 0;
+        bool folder = (info.flags & GS_FLAG_FOLDER) && !app;
+        const char *colour = folder ? C_BLUE : app ? C_GREEN : "";
+        if (!verbose) {
+            printf("  %s%-24s" C_RESET " %s\n", colour, info.name, info.type);
+            continue;
+        }
+
+        /* Long names are cut short so the columns stay lined up. */
+        char name[24];
+        strlcpy(name, info.name, sizeof(name));
+        if (strlen(info.name) > 17) {
+            name[16] = '~';
+            name[17] = '\0';
+        }
+        char size[16] = "-";
+        if (!(info.flags & GS_FLAG_FOLDER))
+            size_text(size, info.size);
+        char owner[32];
+        user_name(info.owner, owner, sizeof(owner));
+        owner[7] = '\0';
+
+        printf("  %s%-17s" C_RESET " %-5s %7s ", colour, name, info.type, size);
+        print_date(info.modified, now.year);
+        printf(" %-7s %-6s ", owner, group_name(info.group));
+        print_access(info.permissions);
+        if (info.permissions & GS_PERM_RUN_AS_OWNER)
+            printf(" " C_ORANGE "runs as owner" C_RESET);
+        if (info.flags & GS_FLAG_LOCKED)
+            printf(" " C_YELLOW "locked" C_RESET);
+        if (info.flags & GS_FLAG_INVISIBLE)
+            printf(" " C_GREY "hidden" C_RESET);
+        printf("\n");
+    }
+    gs_close(fd);
+
+    struct gs_volume_info vol;
+    gs_volume(&vol);
+    printf(C_GREY "  %d item%s.  %lu MB free of %lu MB." C_RESET "\n", count,
+           count == 1 ? "" : "s", vol.free_bytes / (1024 * 1024), vol.total_bytes / (1024 * 1024));
+    return 0;
+}

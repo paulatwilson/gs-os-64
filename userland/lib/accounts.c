@@ -1,0 +1,351 @@
+/* User accounts: see accounts.h.
+ *
+ * File format: one line per account, fields separated by ":"
+ *   name:uid:group:colour:mode:salt (hex):hash (hex):last login
+ */
+
+#include "accounts.h"
+#include "sha256.h"
+
+#define PBKDF2_ROUNDS 10000
+
+static void volume_root(char *out, usize size)
+{
+    struct gs_volume_info v;
+    gs_volume(&v);
+    strlcpy(out, "/", size);
+    strlcat(out, v.name, size);
+}
+
+int users_list_save(const struct account *list, int count);
+
+void accounts_path(char *out, usize size)
+{
+    char root[300];
+    volume_root(root, sizeof(root));
+    path_join(out, size, root, "System/Accounts");
+}
+
+void accounts_home(const struct account *a, char *out, usize size)
+{
+    char root[300], users[320];
+    volume_root(root, sizeof(root));
+    path_join(users, sizeof(users), root, "Users");
+    path_join(out, size, users, a->name);
+}
+
+const char *group_name(u32 group)
+{
+    switch (group) {
+    case GS_GROUP_SYSTEM: return "system";
+    case GS_GROUP_ADMIN:  return "admin";
+    case GS_GROUP_USERS:  return "users";
+    case GS_GROUP_GUEST:  return "guest";
+    default:              return "?";
+    }
+}
+
+/* ---- Hex and numbers ---- */
+
+static void to_hex(char *out, const u8 *in, int n)
+{
+    static const char digits[] = "0123456789abcdef";
+    for (int i = 0; i < n; i++) {
+        out[2 * i] = digits[in[i] >> 4];
+        out[2 * i + 1] = digits[in[i] & 15];
+    }
+    out[2 * n] = '\0';
+}
+
+static int hex_value(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+static bool from_hex(u8 *out, const char *in, int n)
+{
+    for (int i = 0; i < n; i++) {
+        int hi = hex_value(in[2 * i]), lo = hex_value(in[2 * i + 1]);
+        if (hi < 0 || lo < 0)
+            return false;
+        out[i] = (u8)(hi << 4 | lo);
+    }
+    return true;
+}
+
+static u64 to_number(const char *s)
+{
+    u64 v = 0;
+    while (*s >= '0' && *s <= '9')
+        v = v * 10 + (u64)(*s++ - '0');
+    return v;
+}
+
+static void number_text(char *out, u64 v)
+{
+    char tmp[24];
+    int n = 0;
+    do { tmp[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+    for (int i = 0; i < n; i++)
+        out[i] = tmp[n - 1 - i];
+    out[n] = '\0';
+}
+
+/* ---- Loading and saving ---- */
+
+static bool parse_line(char *line, struct account *a)
+{
+    char *field[8];
+    int n = 0;
+    field[n++] = line;
+    for (char *c = line; *c && n < 8; c++) {
+        if (*c == ':') {
+            *c = '\0';
+            field[n++] = c + 1;
+        }
+    }
+    if (n != 8)
+        return false;
+    memset(a, 0, sizeof(*a));
+    strlcpy(a->name, field[0], sizeof(a->name));
+    a->uid = (u32)to_number(field[1]);
+    a->group = (u32)to_number(field[2]);
+    a->colour = (u32)to_number(field[3]) % 6;
+    strlcpy(a->mode, field[4], sizeof(a->mode));
+    a->last_login = to_number(field[7]);
+    return strlen(field[5]) == 32 && strlen(field[6]) == 64 &&
+           from_hex(a->salt, field[5], 16) && from_hex(a->hash, field[6], 32) &&
+           account_name_ok(a->name);
+}
+
+int accounts_load(struct account *list, int max)
+{
+    char path[512];
+    static char text[MAX_ACCOUNTS * 200];
+    accounts_path(path, sizeof(path));
+    int fd = gs_open(path, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return fd;
+    i64 len = gs_read(fd, text, sizeof(text) - 1);
+    gs_close(fd);
+    if (len < 0)
+        return (int)len;
+    text[len] = '\0';
+
+    int count = 0;
+    char *line = text;
+    while (*line && count < max) {
+        char *end = line;
+        while (*end && *end != '\n')
+            end++;
+        char next = *end;
+        *end = '\0';
+        if (*line && parse_line(line, &list[count]))
+            count++;
+        if (!next)
+            break;
+        line = end + 1;
+    }
+    return count;
+}
+
+int accounts_save(const struct account *list, int count)
+{
+    char path[512];
+    accounts_path(path, sizeof(path));
+    int fd = gs_open(path, GS_OPEN_WRITE, "TXT");
+    if (fd < 0)
+        return fd;
+    for (int i = 0; i < count; i++) {
+        const struct account *a = &list[i];
+        char line[200], num[24], salt[33], hash[65];
+        strlcpy(line, a->name, sizeof(line));
+        strlcat(line, ":", sizeof(line));
+        number_text(num, a->uid);        strlcat(line, num, sizeof(line)); strlcat(line, ":", sizeof(line));
+        number_text(num, a->group);      strlcat(line, num, sizeof(line)); strlcat(line, ":", sizeof(line));
+        number_text(num, a->colour);     strlcat(line, num, sizeof(line)); strlcat(line, ":", sizeof(line));
+        strlcat(line, a->mode, sizeof(line));                              strlcat(line, ":", sizeof(line));
+        to_hex(salt, a->salt, 16);       strlcat(line, salt, sizeof(line)); strlcat(line, ":", sizeof(line));
+        to_hex(hash, a->hash, 32);       strlcat(line, hash, sizeof(line)); strlcat(line, ":", sizeof(line));
+        number_text(num, a->last_login); strlcat(line, num, sizeof(line));
+        strlcat(line, "\n", sizeof(line));
+        gs_write(fd, line, strlen(line));
+    }
+    int err = gs_close(fd);
+    if (err)
+        return err;
+    /* Only the system and admins may read it. */
+    gs_set_owner(path, GS_UID_SYSTEM, GS_GROUP_ADMIN);
+    gs_set_access(path, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, GS_PERM_READ | GS_PERM_UPDATE, 0));
+    return users_list_save(list, count);
+}
+
+/* ---- The public list: System/Users ----
+ *
+ * Names, numbers and groups only, never passwords, so any program can
+ * show "paul" instead of 1000. Rewritten every time the accounts are
+ * saved, so the two always agree. */
+
+static void users_list_path(char *out, usize size)
+{
+    char root[300];
+    volume_root(root, sizeof(root));
+    path_join(out, size, root, "System/Users");
+}
+
+int users_list_save(const struct account *list, int count)
+{
+    char path[512];
+    users_list_path(path, sizeof(path));
+    int fd = gs_open(path, GS_OPEN_WRITE, "TXT");
+    if (fd < 0)
+        return fd;
+    for (int i = 0; i < count; i++) {
+        char line[80], num[24];
+        strlcpy(line, list[i].name, sizeof(line));
+        strlcat(line, ":", sizeof(line));
+        number_text(num, list[i].uid);   strlcat(line, num, sizeof(line)); strlcat(line, ":", sizeof(line));
+        number_text(num, list[i].group); strlcat(line, num, sizeof(line)); strlcat(line, "\n", sizeof(line));
+        gs_write(fd, line, strlen(line));
+    }
+    int err = gs_close(fd);
+    if (err)
+        return err;
+    gs_set_owner(path, GS_UID_SYSTEM, GS_GROUP_SYSTEM);
+    gs_set_access(path, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, GS_PERM_READ, GS_PERM_READ));
+    return GS_OK;
+}
+
+void user_name(u32 uid, char *out, usize size)
+{
+    static char text[2048];
+    static bool loaded;
+    if (uid == GS_UID_SYSTEM) {
+        strlcpy(out, "system", size);
+        return;
+    }
+    if (!loaded) {
+        loaded = true;
+        char path[512];
+        users_list_path(path, sizeof(path));
+        int fd = gs_open(path, GS_OPEN_READ, NULL);
+        if (fd >= 0) {
+            i64 n = gs_read(fd, text, sizeof(text) - 1);
+            text[n > 0 ? n : 0] = '\0';
+            gs_close(fd);
+        }
+    }
+    for (char *line = text; *line; ) {
+        char *colon = strchr(line, ':');
+        if (!colon)
+            break;
+        u64 v = 0;
+        char *p = colon + 1;
+        while (*p >= '0' && *p <= '9')
+            v = v * 10 + (u64)(*p++ - '0');
+        if (v == uid) {
+            usize n = (usize)(colon - line) + 1;
+            strlcpy(out, line, n < size ? n : size);
+            return;
+        }
+        char *nl = strchr(line, '\n');
+        if (!nl)
+            break;
+        line = nl + 1;
+    }
+    number_text(out, uid);              /* unknown: show the number */
+}
+
+int accounts_find(const struct account *list, int count, const char *name)
+{
+    for (int i = 0; i < count; i++)
+        if (strcmp(list[i].name, name) == 0)
+            return i;
+    return -1;
+}
+
+int accounts_find_uid(const struct account *list, int count, u32 uid)
+{
+    for (int i = 0; i < count; i++)
+        if (list[i].uid == uid)
+            return i;
+    return -1;
+}
+
+u32 accounts_next_uid(const struct account *list, int count)
+{
+    u32 uid = GS_UID_FIRST_USER;
+    for (int i = 0; i < count; i++)
+        if (list[i].uid >= uid)
+            uid = list[i].uid + 1;
+    return uid;
+}
+
+/* ---- Passwords ---- */
+
+void account_set_password(struct account *a, const char *password)
+{
+    gs_random(a->salt, sizeof(a->salt));
+    pbkdf2_sha256((const u8 *)password, strlen(password), a->salt, sizeof(a->salt),
+                  PBKDF2_ROUNDS, a->hash);
+}
+
+bool account_check_password(const struct account *a, const char *password)
+{
+    u8 hash[32];
+    pbkdf2_sha256((const u8 *)password, strlen(password), a->salt, sizeof(a->salt),
+                  PBKDF2_ROUNDS, hash);
+    u8 diff = 0;                     /* compare every byte, so timing gives nothing away */
+    for (int i = 0; i < 32; i++)
+        diff |= hash[i] ^ a->hash[i];
+    return diff == 0;
+}
+
+/* Letters, digits, - _ and . only: easy to type at a login prompt. */
+bool account_name_ok(const char *name)
+{
+    usize n = strlen(name);
+    if (n == 0 || n >= ACCOUNT_NAME_MAX)
+        return false;
+    for (usize i = 0; i < n; i++) {
+        char c = name[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+        if (!ok)
+            return false;
+    }
+    return strcmp(name, "system") != 0 && strcmp(name, "Home") != 0;
+}
+
+/* Each user's home and the standard folders in it. Anything already
+ * there is left as it is, so this is safe to run at every login: it
+ * fills in folders that newer versions of GS/OS 64 add. */
+static void make_owned(const char *path, const struct account *a, u32 access)
+{
+    if (gs_create_folder(path) != GS_OK)
+        return;                         /* already there (or can't): leave it */
+    gs_set_owner(path, a->uid, a->group);
+    gs_set_access(path, access);
+}
+
+int account_make_home(const struct account *a)
+{
+    char home[512], sub[600];
+    accounts_home(a, home, sizeof(home));
+    struct gs_file_info info;
+    bool existed = gs_info(home, &info) == GS_OK;
+    /* Private to its owner. */
+    make_owned(home, a, GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
+    if (!existed && gs_info(home, &info) != GS_OK)
+        return GS_ERR_NOT_FOUND;
+
+    static const char *standard[] = { "Apps", "Desktop", "Documents", "Startup" };
+    for (int i = 0; i < 4; i++) {
+        path_join(sub, sizeof(sub), home, standard[i]);
+        make_owned(sub, a, GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE,
+                                     GS_PERM_READ, GS_PERM_READ));
+    }
+    return GS_OK;
+}

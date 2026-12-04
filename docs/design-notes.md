@@ -1,0 +1,400 @@
+# GS/OS 64 Design Notes
+
+4 Dec 2026 · Paul Wilson
+
+Exported from the live design doc: https://claude.ai/artifact/Bnp7wNc7ekD8s5BBywc2kL
+
+## Vision
+
+GS/OS 64 imagines what Apple's ProDOS and GS/OS might have become if they had carried on into the modern era. It is a fun hobby project, not a production system.
+
+- Small and lean
+- Parts built to be reused wherever possible
+- Multitasking from the ground up
+- Most tools are separate programs, not commands built into the shell
+- Retro GS/OS feel, modernised, but its own thing: not macOS, Windows or Linux
+
+## Technical foundations
+
+GS/OS 64 is written in C, with a little assembly where the hardware needs it, and runs on 64-bit ARM.
+
+- Own boot loader, own kernel, own filesystem
+- Development target: QEMU on an M1 Mac
+- Real hardware target: Raspberry Pi 400 (same chip as a Pi 4)
+- All hardware code lives in one small layer, so a new machine means swapping that layer only
+- On the Pi, its firmware starts first and our boot loader runs straight after
+- Early Pi work uses a serial cable on the GPIO pins; the Pi 400's built-in USB keyboard needs a USB driver, which comes later
+
+## Modes, startup and login
+
+GS/OS 64 has two modes, and supports several users with their own logins.
+
+- **CLI mode:** text only, for people who just want a command line
+- **Desktop mode:** the full graphical Finder
+- **Switching:** the default mode comes from settings; you can swap between CLI and Desktop at any time while running
+- **Startup screen:** dark screen, the disk badge in the centre, "GS/OS 64" beneath, and a slim progress bar that fills in the rainbow colours
+- **Boot chime:** original, plays at startup
+- **Login:** pick a user from round coloured icons, then type a password; Shut Down and Restart sit at the bottom
+- **CLI login:** banner with a rainbow strip and version, then type a user name and password; no user list is shown, so a future SSH server never gives user names away
+- **After CLI login:** a welcome line with the last login time, then the prompt in the user's home folder
+
+**Access groups** (starting set, to expand later)
+
+- **admin:** everything, including settings and all tasks
+- **users:** their own files and tasks
+- **guest:** their own tasks only; nothing is kept after logout
+
+**Accounts and access** (accounts built in 0.6; C R U D X access in 0.7)
+
+- Accounts live in `System/Accounts`, readable only by the system and admins; `System/Users` is a public list of names, numbers and groups, with no passwords
+- Passwords are never stored: only a random salt and a PBKDF2-SHA256 hash
+- Every program runs as a user and group. Each item has an owner and a group, and five letters each for the owner, the group and everyone else:
+
+| Letter | Means | On a folder | On a file |
+| --- | --- | --- | --- |
+| C | Create | add things inside | (not used) |
+| R | Read | look inside, go through | open it |
+| U | Update | rename it | change it, rename it |
+| D | Delete | delete it | delete it |
+| X | Run | (APP packages only) | run a program |
+
+- Deleting needs D on the item itself; renaming needs U on the item; moving it to another folder needs D on the item and C on the new folder
+- New items start as: folders `CRUD- -R--- -R---`, files `-RUD- -R--- -R---`, programs `-RUDX -R--X -R--X`, APP packages `CRUDX -R--X -R--X`
+- A program needs X to run; with no X for anyone, not even an admin can run it
+- Homes (`Users/<name>`) are `CRUD- ----- -----`, private all the way down. Each has `Apps`, `Desktop`, `Documents` and `Startup`, added at login if missing
+- Apps: `/Apps` is for everyone and only admins install there; `Home/Apps` is just for you. Whoever installs an app owns it, so they can always delete it
+- Admins can do everything, with no second password prompt (a sudo-style confirmation could come later)
+- A "run as owner" flag (like Unix setuid) lets `password` update the accounts file for ordinary users; only admins may set it
+- Login runs as the system; it starts the user's task menu, their `Home/Startup` items and their shell. `logout` stops everything they started
+- Disks from before 0.7 are upgraded once, automatically, the first time they're used
+
+**First-time setup**
+
+The first boot with no user accounts runs a setup assistant, which creates the first admin.
+
+1. Welcome screen with the badge and chime
+2. Create the admin: user name, password (typed twice), colour
+3. Choose the default mode: CLI or Desktop
+4. Done: log in as the new admin
+
+- Runs as text questions in CLI mode, or as a window on the desktop
+- Guest is off by default; an admin can turn it on in the Users panel
+- Setup never runs again once an admin exists
+
+## Command line
+
+The command line is based on ProDOS, with modern long file names.
+
+- Commands work like ProDOS for now
+- Each command is its own program, not built into the shell
+- Full long file names, spaces allowed
+- Prompt: the current path in colour, then a white `]`
+- A pop-up text menu lets you switch between tasks or stop a background task; it opens with Ctrl-T in the CLI, the key macOS and BSD terminals use for task status. A terminal can't detect Ctrl+Alt+Esc, so the true three-key combo, a nod to the IIgs Ctrl + Apple + Esc, comes with the Pi keyboard driver and the desktop
+- Commands are case sensitive, like file names; lower case is the default for commands (`catalog`, `prefix`), and ProDOS-style all-capital names are not used
+- A possible future 8-bit compatibility mode may revisit capitals
+- `Home` stands for the user's own folder: the prompt shows `Home ]`, and inside it `Home/Projects ]`
+- The `home` command always takes you back to your home folder
+- Each user has a colour, used for their welcome line and prompt path
+- Built into the shell, because only the shell can change its own current folder: `home` and changing folder (`prefix`). Everything else is a separate program
+- `Home` is the one agreed exception to "what you see is what's on disk"
+
+**Task menu**
+
+- A boxed text window pops up over the current screen, styled after the IIgs desk accessory menu
+- A rainbow strip runs along the top, with the title "GS/OS 64 Tasks" below it
+- Lists each task with its state: Active, Background or Waiting
+- Arrow keys move a blue highlight bar
+- S stops the task (after a confirm), Esc closes the menu. Switching with Return comes with the desktop, where there's something to switch to
+
+**Line editing**
+
+- Up and down arrows bring back earlier lines
+- Tab finishes a command or file name; names with spaces are quoted for you, folders get a `/`
+- When several names match, Tab fills in what they share; Tab again lists them
+
+**Access in `cat -v`** (GS/OS 64's own style)
+
+- Columns: Name, Type, Size, Modified, Owner, Group, Access
+- Access is three blocks of five letters: owner, group, everyone, always in the order C R U D X, e.g. `-RUD- -R--- -R---`
+- Green is allowed, a grey dash is not; "runs as owner" shows after it when set
+- Names come from `System/Users`, a public list with no passwords
+
+**Running programs**
+
+- Type a program's name and it runs, if its type is APP or BIN; no ProDOS dash needed
+- Search order: the current folder, then `/System/Commands`, then `/System`, then `/Apps`, then `Home/Apps` last, so a personal app can't stand in for a system command
+
+**Commands**
+
+Every command also answers to its first three letters. A future 8-bit or 16-bit compatibility mode may revisit ProDOS names and behaviour.
+
+| Command | Short | What it does |
+| --- | --- | --- |
+| `catalog` | `cat` | List a folder; `-v` for the full listing, with owner, group and access |
+| `prefix` | `pre` | Change folder (built into the shell) |
+| `home` | | Go to your home folder (built into the shell) |
+| `create` | `cre` | Make a folder |
+| `delete` | `del` | Delete a file |
+| `rename` | `ren` | Rename a file |
+| `copy` | `cop` | Copy a file |
+| `move` | `mov` | Move a file |
+| `type` | `typ` | Show a text file |
+| `lock` / `unlock` | | Protect a file from changes |
+| `access` | `acc` | See or set access, e.g. `access "My Notes" everyone R` |
+| `owner` | `own` | Set owner and group |
+| `online` | `onl` | List disks |
+| `format` | | Format and name a disk |
+| `exec` | `exe` | Run a script of commands |
+| `user` | `use` | Show who you are |
+| `password` | `pas` | Change your password |
+| `desktop` | `des` | Switch to Desktop mode |
+| `logout` | `log` | Log out |
+| `restart` | `res` | Restart |
+| `shutdown` | `shu` | Shut down |
+| `help` | `hel` | Help |
+
+Dropped from ProDOS: `bload`, `bsave`, `brun`, `pr#`, `in#`, `load`, `save`, `chain`, and the file commands `open`, `read`, `write`, `close` and similar.
+
+## Desktop look and feel
+
+The desktop is dark, with the six retro rainbow colours as highlights.
+
+- Dark desktop, flat surfaces, soft rounded corners
+- Smooth vector icons
+- One menu bar at the top: system badge, then File, Edit, View, Special
+- No app list at the top right; switching happens in the system menu
+- Font: our own, inspired by the IIgs Shaston font
+- Original boot chime
+
+**System menu** (opens from the disk badge)
+
+- Top: About GS/OS 64, Control Panel, System Info
+- Middle: a Running section listing running programs with small coloured icons
+- The list shows up to four programs and scrolls for more; pick one to switch to it
+- If nothing is running, the Running section and its divider are hidden
+- Bottom row: Switch to CLI and Log Out
+- Shut Down, Restart and Empty Bin stay in the Special menu, as in GS/OS
+- The Running section has a Task Manager item that opens the full task manager
+
+**Task Manager** (opened from the Running section of the system menu)
+
+- One window, two tabs: Tasks and Activity, so no separate activity program is needed
+- **Tasks tab:** each task with icon, user, state, CPU and memory; click a heading to sort
+- States are colour-coded: Active green, Background yellow, Waiting grey
+- Switch To and Stop buttons; Stop asks to confirm with a Caution alert
+- System tasks are shown; stopping them needs an admin
+- **Activity tab:** CPU graph, memory bar (apps, system, free), disk read and write, network in and out
+- Which tasks a user can see depends on their access group
+- The CLI task menu has the same Activity view, switched with the Tab key
+
+**Control Panel**
+
+- Panel list on the left, the chosen panel's settings on the right
+- Panels: Display, Sound, Mouse, Keyboard, Date and Time, Users, Colours, Startup, Network
+- Each panel is a separate small program, like the GS/OS CDevs, so new ones can be added later
+- In CLI mode, the same panels open as text menus
+- Startup panel: start in CLI or Desktop, boot chime on or off, chime volume, log in as a set user or ask each time
+- Access: changing settings is admin only to start; wider access can come later
+
+**Alerts**
+
+- Three types, each with its own colour for the top strip, icon and default button
+- Note: blue circle with an i
+- Caution: yellow triangle with an exclamation mark
+- Stop: red octagon with a cross
+- The default button has a thick ring, as in GS/OS; Return presses it, Esc always cancels
+- A soft beep plays with each alert, a nod to the Apple II
+- Stop alerts are also saved to a log you can read later
+- In CLI mode, alerts show as text boxes with the same keys
+
+**Colour palette** (used everywhere: badge, pinstripes, folders)
+
+| Colour | Hex |
+| --- | --- |
+| Green | #61BB46 |
+| Yellow | #FDB827 |
+| Orange | #F5821F |
+| Red | #E03A3E |
+| Purple | #963D97 |
+| Blue | #009DDC |
+
+**System badge:** a slim 3.5" floppy disk with a six-stripe rainbow label. A large round bite replaces the usual sloped top-right corner, cutting into the shutter. Note: rainbow plus bite is close to Apple's old logo; fine privately, worth revisiting if the project goes public.
+
+## Windows
+
+Windows keep the GS/OS parts, drawn flat and dark.
+
+- Title bar with pinstripes in the six rainbow colours
+- Title sits in a gap in the stripes
+- Square close box on the left, in red
+- Box-in-box zoom button on the right, in green
+- Info bar under the title: item count and free space
+- Auto-hide: title and info bar slide away when the mouse leaves the top; a thin rainbow strip stays as a handle
+- Scroll bar: slim pill over the content, no arrows
+- Resize grip in the bottom-right corner
+
+## Finder, folders and Bin
+
+The file manager keeps the name Finder, and folders are colour-coded automatically.
+
+- Disk icons stack down the right of the desktop, each with its own colour
+- The Bin sits bottom right, under the disks
+- The Bin changes when full: lid tips open, coloured scraps show
+- Empty the Bin from the Special menu
+- Plain folders take the colour of what is mostly inside them
+- Users can change any folder's colour; their choice always wins
+
+| Folder type | Colour | Icon |
+| --- | --- | --- |
+| System | Blue | Gear |
+| Apps | Orange | Diamond |
+| Documents | Purple | Page |
+| Games | Green | Gamepad |
+| Music | Red | Note |
+| Pictures | Yellow | Mountains |
+
+**Finder menus** (macOS-style contents under GS/OS-style names)
+
+- **File:** New Folder, Open, Close Window, Get Info (type, size, owner, permissions, colour), Duplicate, Rename, Move to Bin, Find, Eject
+- **Edit:** Undo, Cut, Copy, Paste, Select All
+- **View:** As Icons, As List, Sort by Name, Date, Type or Size, Show Hidden Files
+- **Jump:** Home, Apps, System, disks, recent folders
+- **Special:** Empty Bin, Restart, Shut Down
+- No Window menu
+
+**Shortcut key**
+
+- Shortcuts use the system key, not Ctrl: Command on a Mac, the Pi key on the Pi 400, the Windows key on PCs
+- Menus show it as a tiny disk badge, as the IIgs showed an Apple
+
+## Filesystem
+
+The filesystem is a modern successor to the ProDOS volume format.
+
+- Every file carries a type code, as in ProDOS (TXT, SYS, BIN and so on), so names need no extensions
+- File names are case sensitive
+- Long names with spaces are allowed
+- Each file has an owner and a group, with C R U D X access for the owner, group and everyone else (see Accounts and access)
+- Files have two parts, as in GS/OS: a data fork (the content) and a resource fork (icon, menus, layouts, words, sounds)
+- Copying to FAT or exFAT disks: a hidden `.resource` folder is written alongside, holding each file's resource fork, type code and permissions, so nothing is lost on the round trip
+- Standard folders are named with capitals by default (System, Apps, Documents)
+- The desktop shows the real filesystem names: no translated or display-only names
+- Each disk is named when it is formatted, and that name is its root, as in ProDOS: `/Hard Disk/Projects`
+- File types are up to 5 characters, to leave room for many more types
+- Types follow GS/OS style: SYS for system programs, a separate type for applications, BIN for plain binary files
+- All applications, text or graphical, come as a self-contained package: everything they need is inside, nothing to install, and deleting the package removes the app
+- A package is a folder with the file type APP; the Finder shows it as one app
+- Running the folder runs the app: a file inside holds the instructions, such as which binary to start
+- The instructions file is `package.info`, and it is hidden
+- App settings live inside the package, in a `Settings` folder with one folder per user, each owned by that user; deleting the package removes everything
+
+Example package:
+
+```
+Note Pad          (APP)
+  package.info    hidden: which binary to run, name, icon
+  note pad        the program
+  Help
+  Sounds
+  Settings
+    Paul
+    Guest
+```
+
+**On-disk format (version 1, built in Phase 2)**
+
+- 4 KB blocks. Block 0 is reserved for a boot block, block 1 holds the volume header, then a free-space map with one bit per block
+- The root folder's entry sits inside the volume header, and its name is the volume name
+- Like ProDOS, folders hold each item's details directly, in fixed 512-byte entries
+- Each entry holds: name (up to 255 bytes), type (up to 5 characters), ProDOS-style aux type, flags (folder, hidden, locked), owner, group, access, created and modified times, and the data and resource forks
+- Access is 16 bits: five letters each for owner (bits 10 to 14), group (5 to 9) and everyone (0 to 4), plus "run as owner" (bit 15). Format version 2; version 1 disks used Unix read/write/run and are upgraded automatically
+- Each fork keeps its first four runs of blocks in the entry; more runs go in a chain of overflow blocks (255 runs each), so a file is never refused while space remains
+- Folders double in size when they fill up
+- One filesystem implementation is shared by the kernel, the boot loader and the Mac tool `mkvol`
+
+**Fragmentation** (handled the Linux and macOS way, built in version 0.3)
+
+- **Prevented:** a file's data is placed near its folder, in one run where possible, and space is only chosen once the whole file is known (as with ext4)
+- **Fixed quietly:** the Tidy program makes files of 20 MB or less that have spilled past their four built-in runs whole again, when the computer is idle (the size rule macOS uses)
+- **Fixed on demand:** the **Defrag** app (`Apps/Defrag`, an APP package) makes every file whole and gives back folder space straight away, like Linux's e4defrag. `mkvol defrag` does the same from the Mac
+- Defrag copies first, then switches the entry, then frees the old blocks, so a file is never left half-moved
+- If there is no single gap big enough, the file is left as it is
+- **Tidy (a start-up program):** starts 3 minutes after boot and checks once a minute. If the computer was at least half idle, it walks the disk one item at a time, making fragmented files whole and compacting folders where at least half the space is wasted. It holds the files lock only briefly for each item
+- Folders grow by doubling; compacting slides items to the front and gives the empty blocks back, so an emptied folder returns to one 4 KB block
+
+## System API and start-up
+
+Programs never touch hardware or the disk directly: they ask the kernel through numbered system calls, as ProDOS, GS/OS, Linux and macOS programs do.
+
+- Programs run in user mode, each in its own protected memory; one that crashes is stopped without affecting anything else
+- Calls are made the 64-bit ARM way: call number in x8, parameters in x0 to x5, `svc #0`, result in x0; negative results are error codes
+- The full list lives in `gs_api.h`; **libgs** (`gs.h`) wraps every call as a C function, plus printing, strings and paths
+- The kernel keeps only mechanisms (disk, memory, tasks); policies like housekeeping live in programs
+
+**Start-up** (like launchd on macOS or systemd on Linux)
+
+1. The kernel starts one program: `System/init`
+2. init starts every program in `System/Startup`: the system's background services, a nod to GS/OS's System.Setup folder
+3. init starts login, which starts each user's shell
+4. init restarts anything that stops; a service that fails 5 times in quick succession is given up on
+
+- Built: a `Startup` folder in each user's home, started when they log in (like macOS LaunchAgents)
+
+**On the disk**
+
+- `System/kernel` (SYS), `System/init`, `System/shell`
+- `System/Startup/`: start-up items, currently `tidy`
+- `System/Commands/`: one program per command, all locked by default, so not even an admin can change or delete one by accident without unlocking it first
+
+## Build plan
+
+GS/OS 64 is built in small steps, each ending in something you can see working in QEMU. Phases 1, 2 and 3 are done (version 0.7). Early on, QEMU loads the kernel directly; our own boot loader takes over once the filesystem exists.
+
+**Phase 1: Foundations**
+
+1. Set up the Mac: install QEMU and an ARM C compiler, one command to build and run
+2. Hello: the kernel prints "GS/OS 64" in the terminal
+3. Heartbeat: a hardware timer ticks and interrupts the kernel
+4. Memory: the kernel hands out and tracks memory safely
+5. Multitasking: two tasks take turns, switched by the timer
+
+**Phase 2: Disks and files**
+
+6. Disk driver: read and write QEMU's virtual disk
+7. A Mac tool to make GS/OS 64 disk images
+8. Filesystem: read and write our own volume format, with types and resource forks
+9. Boot loader: our own loader finds the kernel on the disk and starts it
+
+**Phase 3: The CLI system**
+
+10. Programs: separate BIN files loaded from disk, run safely apart from the kernel
+11. Shell: the coloured prompt, `prefix` and `home`, running programs
+12. First commands: `cat`, `type`, `create`, `delete`, `rename`, `copy`, `move`
+13. Users: first-time setup for the admin, CLI login, access groups, permissions
+14. Task menu and Activity view in text mode
+
+**Phase 4: The desktop**
+
+15. Graphics: draw to the screen, our font, the startup screen
+16. Mouse and keyboard input
+17. Windows: title bars, auto-hide, scroll bars
+18. Finder, menus, Bin and disk icons
+19. Desktop login, Control Panel, Task Manager, alerts
+20. Sound: the boot chime and alert beep
+21. Packages: APP folders with `package.info`
+
+**Phase 5: Real hardware**
+
+22. Pi 400 hardware layer: serial, timer, SD card, screen
+23. Boot from an SD card on the Pi 400
+24. USB, for the Pi 400's built-in keyboard
+
+## Still to design
+
+- [ ] Startup screen and boot chime
+- [ ] Login screen and user accounts
+- [ ] CLI task menu layout
+- [ ] System menu under the badge
+- [ ] Control panel
+- [ ] Dialog boxes and alerts
+- [ ] Filesystem: file types and disk layout

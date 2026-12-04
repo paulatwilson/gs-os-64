@@ -1,0 +1,21 @@
+/* QEMU "virt" board: where things live. */
+#ifndef BOARD_H
+#define BOARD_H
+
+#define BOARD_NAME      "QEMU virt (Cortex-A72)"
+
+#define UART0_BASE      0x09000000UL   /* PL011 serial port */
+#define GICD_BASE       0x08000000UL   /* GICv2 distributor */
+#define GICC_BASE       0x08010000UL   /* GICv2 CPU interface */
+#define RTC_BASE        0x09010000UL   /* PL031 real-time clock */
+
+#define VIRTIO_MMIO_BASE   0x0a000000UL   /* 32 virtio slots */
+#define VIRTIO_MMIO_STRIDE 0x200UL
+#define VIRTIO_MMIO_COUNT  32
+
+#define RAM_BASE        0x40000000UL
+#define RAM_SIZE        (512UL * 1024 * 1024)   /* matches -m 512M */
+
+#define TIMER_IRQ       27             /* ARM virtual timer */
+
+#endif

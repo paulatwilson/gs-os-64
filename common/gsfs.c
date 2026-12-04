@@ -1,0 +1,1247 @@
+/* GS/OS 64 filesystem. See gsfs_format.h for the disk layout.
+ *
+ * Fragmentation is handled the way Linux and macOS handle it:
+ *   - Prevent it: a file's data is placed near its folder (ext4's
+ *     locality), in one run where possible, and space is only chosen once
+ *     the whole file is known (like ext4's delayed allocation).
+ *   - Never refuse: a file can use any number of runs (ext4 extents,
+ *     HFS+ overflow extents).
+ *   - Fix it: gsfs_defrag rewrites a file as one run, and
+ *     gsfs_compact_folder gives back space in emptied folders. The kernel
+ *     only offers these as system calls; the Tidy program uses them in the
+ *     background, and the defrag command on demand (like e4defrag). */
+
+#include "gsfs.h"
+#include "kernel.h"
+
+#define SECTORS_PER_BLOCK (GSFS_BLOCK_SIZE / SECTOR_SIZE)
+#define BITS_PER_BLOCK    (GSFS_BLOCK_SIZE * 8)
+
+/* ---- Blocks ---- */
+
+static int read_block(struct gsfs *fs, u64 b, void *buf)
+{
+    return fs->dev->read(fs->dev, b * SECTORS_PER_BLOCK, SECTORS_PER_BLOCK, buf)
+               ? GSFS_ERR_IO : GSFS_OK;
+}
+
+static int write_blocks(struct gsfs *fs, u64 b, u64 count, const void *buf)
+{
+    return fs->dev->write(fs->dev, b * SECTORS_PER_BLOCK,
+                          (u32)(count * SECTORS_PER_BLOCK), buf)
+               ? GSFS_ERR_IO : GSFS_OK;
+}
+
+static int zero_blocks(struct gsfs *fs, u64 start, u64 count)
+{
+    memset(fs->block, 0, GSFS_BLOCK_SIZE);
+    for (u64 i = 0; i < count; i++)
+        if (write_blocks(fs, start + i, 1, fs->block))
+            return GSFS_ERR_IO;
+    return GSFS_OK;
+}
+
+static u64 now(struct gsfs *fs)
+{
+    return fs->now ? fs->now() : 0;
+}
+
+static u64 first_data_block(struct gsfs *fs)
+{
+    return fs->sb.bitmap_start + fs->sb.bitmap_blocks;
+}
+
+/* ---- Free-space map ---- */
+
+static int bmap_flush(struct gsfs *fs)
+{
+    if (fs->bmap_index < 0 || !fs->bmap_dirty)
+        return GSFS_OK;
+    fs->bmap_dirty = false;
+    return write_blocks(fs, fs->sb.bitmap_start + (u64)fs->bmap_index, 1, fs->bmap);
+}
+
+static int bmap_load(struct gsfs *fs, u64 block)
+{
+    i64 idx = (i64)(block / BITS_PER_BLOCK);
+    if (idx == fs->bmap_index)
+        return GSFS_OK;
+    int err = bmap_flush(fs);
+    if (err)
+        return err;
+    fs->bmap_index = idx;
+    return read_block(fs, fs->sb.bitmap_start + (u64)idx, fs->bmap);
+}
+
+static int bit_get(struct gsfs *fs, u64 block, bool *used)
+{
+    int err = bmap_load(fs, block);
+    if (err)
+        return err;
+    u64 bit = block % BITS_PER_BLOCK;
+    *used = (fs->bmap[bit / 8] >> (bit % 8)) & 1;
+    return GSFS_OK;
+}
+
+static int bit_set(struct gsfs *fs, u64 block, bool used)
+{
+    int err = bmap_load(fs, block);
+    if (err)
+        return err;
+    u64 bit = block % BITS_PER_BLOCK;
+    if (used)
+        fs->bmap[bit / 8] |= (u8)(1 << (bit % 8));
+    else
+        fs->bmap[bit / 8] &= (u8)~(1 << (bit % 8));
+    fs->bmap_dirty = true;
+    return GSFS_OK;
+}
+
+static int mark_run(struct gsfs *fs, u64 start, u64 count, bool used)
+{
+    for (u64 b = start; b < start + count; b++) {
+        int err = bit_set(fs, b, used);
+        if (err)
+            return err;
+    }
+    if (used)
+        fs->sb.free_blocks -= count;
+    else
+        fs->sb.free_blocks += count;
+    return GSFS_OK;
+}
+
+/* Look for `count` free blocks in a row between `from` and `to`. */
+static int scan_run(struct gsfs *fs, u64 from, u64 to, u64 count, u64 *start)
+{
+    u64 run = 0;
+    for (u64 b = from; b < to; b++) {
+        bool used;
+        int err = bit_get(fs, b, &used);
+        if (err)
+            return err;
+        run = used ? 0 : run + 1;
+        if (run == count) {
+            *start = b + 1 - count;
+            return GSFS_OK;
+        }
+    }
+    return GSFS_ERR_NO_SPACE;
+}
+
+/* One run of `count` blocks, searching from `goal` onwards first so that
+ * related data ends up close together. */
+static int alloc_run(struct gsfs *fs, u64 count, u64 goal, u64 *start)
+{
+    u64 first = first_data_block(fs);
+    if (count == 0 || count > fs->sb.free_blocks)
+        return GSFS_ERR_NO_SPACE;
+    if (goal < first || goal >= fs->sb.total_blocks)
+        goal = first;
+
+    int err = scan_run(fs, goal, fs->sb.total_blocks, count, start);
+    if (err == GSFS_ERR_NO_SPACE && goal > first)
+        err = scan_run(fs, first, fs->sb.total_blocks, count, start);
+    if (err)
+        return err;
+    return mark_run(fs, *start, count, true);
+}
+
+/* ---- Runs: walking a fork's list of runs ---- */
+
+static int load_runs(struct gsfs *fs, u64 b)
+{
+    if (fs->runs_block == b)
+        return GSFS_OK;
+    fs->runs_block = 0;
+    if (read_block(fs, b, fs->runs))
+        return GSFS_ERR_IO;
+    if (memcmp(fs->runs, GSFS_OVERFLOW_MAGIC, 4) != 0)
+        return GSFS_ERR_BAD_VOLUME;
+    fs->runs_block = b;
+    return GSFS_OK;
+}
+
+struct run_iter {
+    const struct gsfs_fork *f;
+    u32 i;            /* next built-in run */
+    u64 ovf;          /* current overflow block */
+    u32 oi;           /* next run in it */
+};
+
+static void iter_start(struct run_iter *it, const struct gsfs_fork *f)
+{
+    it->f = f;
+    it->i = 0;
+    it->ovf = 0;
+    it->oi = 0;
+}
+
+/* 1 = got a run, 0 = no more, < 0 = error */
+static int run_next(struct gsfs *fs, struct run_iter *it, struct gsfs_extent *out)
+{
+    if (it->i < it->f->extent_count) {
+        *out = it->f->extents[it->i++];
+        return 1;
+    }
+    if (it->i == it->f->extent_count) {
+        it->i++;
+        it->ovf = it->f->overflow;
+    }
+    while (it->ovf) {
+        int err = load_runs(fs, it->ovf);
+        if (err)
+            return err;
+        const struct gsfs_overflow *o = (const void *)fs->runs;
+        if (it->oi < o->count) {
+            *out = o->extents[it->oi++];
+            return 1;
+        }
+        it->ovf = o->next;
+        it->oi = 0;
+    }
+    return 0;
+}
+
+/* Adds runs to an empty fork, spilling into overflow blocks as needed. */
+struct run_builder {
+    struct gsfs_fork *f;
+    u64 tail;         /* last overflow block, 0 = none yet */
+    u64 goal;
+};
+
+static int new_overflow_block(struct gsfs *fs, struct run_builder *b, u64 *out)
+{
+    int err = alloc_run(fs, 1, b->goal, out);
+    if (err)
+        return err;
+    memset(fs->runs, 0, GSFS_BLOCK_SIZE);
+    memcpy(fs->runs, GSFS_OVERFLOW_MAGIC, 4);
+    fs->runs_block = *out;
+    return GSFS_OK;
+}
+
+static int builder_add(struct gsfs *fs, struct run_builder *b, struct gsfs_extent run)
+{
+    struct gsfs_fork *f = b->f;
+
+    if (!f->overflow) {
+        struct gsfs_extent *last = f->extent_count ? &f->extents[f->extent_count - 1] : NULL;
+        if (last && last->start + last->count == run.start) {
+            last->count += run.count;
+            return GSFS_OK;
+        }
+        if (f->extent_count < GSFS_INLINE_EXTENTS) {
+            f->extents[f->extent_count++] = run;
+            return GSFS_OK;
+        }
+    }
+
+    int err;
+    if (!b->tail) {
+        if ((err = new_overflow_block(fs, b, &b->tail)))
+            return err;
+        f->overflow = b->tail;
+    } else if ((err = load_runs(fs, b->tail))) {
+        return err;
+    }
+
+    struct gsfs_overflow *o = (void *)fs->runs;
+    if (o->count) {
+        struct gsfs_extent *last = &o->extents[o->count - 1];
+        if (last->start + last->count == run.start) {
+            last->count += run.count;
+            return GSFS_OK;
+        }
+    }
+    if (o->count == GSFS_OVERFLOW_RUNS) {
+        u64 next;
+        u64 full = b->tail;
+        /* Save the full block's link, then start a fresh one. */
+        struct gsfs_overflow saved;
+        memcpy(&saved, o, sizeof(saved));
+        if ((err = new_overflow_block(fs, b, &next)))
+            return err;
+        saved.next = next;
+        if ((err = write_blocks(fs, full, 1, &saved)))
+            return err;
+        b->tail = next;
+        o = (void *)fs->runs;
+    }
+    o->extents[o->count++] = run;
+    return GSFS_OK;
+}
+
+static int builder_finish(struct gsfs *fs, struct run_builder *b)
+{
+    if (!b->tail)
+        return GSFS_OK;
+    if (fs->runs_block != b->tail)
+        return GSFS_ERR_IO;
+    return write_blocks(fs, b->tail, 1, fs->runs);
+}
+
+static int free_fork(struct gsfs *fs, struct gsfs_fork *f)
+{
+    int err;
+    for (u32 i = 0; i < f->extent_count; i++)
+        if ((err = mark_run(fs, f->extents[i].start, f->extents[i].count, false)))
+            return err;
+
+    u64 ovf = f->overflow;
+    while (ovf) {
+        if ((err = load_runs(fs, ovf)))
+            return err;
+        const struct gsfs_overflow *o = (const void *)fs->runs;
+        u64 next = o->next;
+        for (u32 i = 0; i < o->count; i++)
+            if ((err = mark_run(fs, o->extents[i].start, o->extents[i].count, false)))
+                return err;
+        fs->runs_block = 0;
+        if ((err = mark_run(fs, ovf, 1, false)))
+            return err;
+        ovf = next;
+    }
+    memset(f, 0, sizeof(*f));
+    return GSFS_OK;
+}
+
+/* Give an empty fork `blocks` blocks: one run near `goal` if possible,
+ * otherwise as many runs as it takes. Never refuses while space remains. */
+static int alloc_fork(struct gsfs *fs, u64 blocks, u64 goal, struct gsfs_fork *f)
+{
+    u64 start;
+    int err = alloc_run(fs, blocks, goal, &start);
+    if (err == GSFS_OK) {
+        f->extent_count = 1;
+        f->extents[0] = (struct gsfs_extent){ start, blocks };
+        return GSFS_OK;
+    }
+    if (err != GSFS_ERR_NO_SPACE || blocks > fs->sb.free_blocks)
+        return err;
+
+    /* Fragmented: take free runs in order, starting at the goal. */
+    struct run_builder b = { f, 0, goal };
+    u64 first = first_data_block(fs), total = fs->sb.total_blocks;
+    u64 cursor = (goal >= first && goal < total) ? goal : first;
+    u64 need = blocks, scanned = 0;
+
+    while (need && scanned < 2 * total) {
+        if (cursor >= total)
+            cursor = first;
+        bool used;
+        if ((err = bit_get(fs, cursor, &used)))
+            break;
+        scanned++;
+        if (used) {
+            cursor++;
+            continue;
+        }
+        u64 len = 0;
+        while (cursor + len < total && len < need) {
+            if ((err = bit_get(fs, cursor + len, &used)) || used)
+                break;
+            len++;
+        }
+        if (err)
+            break;
+        if ((err = mark_run(fs, cursor, len, true)))
+            break;
+        if ((err = builder_add(fs, &b, (struct gsfs_extent){ cursor, len })))
+            break;
+        need -= len;
+        cursor += len;
+        scanned += len;
+    }
+
+    int fin = builder_finish(fs, &b);
+    if (!err && need)
+        err = GSFS_ERR_NO_SPACE;
+    if (!err)
+        err = fin;
+    if (err)
+        free_fork(fs, f);
+    return err;
+}
+
+/* ---- Volume header ---- */
+
+static int write_super(struct gsfs *fs)
+{
+    memset(fs->block, 0, GSFS_BLOCK_SIZE);
+    memcpy(fs->block, &fs->sb, sizeof(fs->sb));
+    return write_blocks(fs, GSFS_SUPER_BLOCK, 1, fs->block);
+}
+
+/* Save the map and header after every change. */
+static int commit(struct gsfs *fs)
+{
+    int err = bmap_flush(fs);
+    return err ? err : write_super(fs);
+}
+
+/* ---- Names ---- */
+
+static bool name_ok(const char *name, usize len)
+{
+    if (len == 0 || len > GSFS_NAME_MAX)
+        return false;
+    if ((len == 1 && name[0] == '.') || (len == 2 && name[0] == '.' && name[1] == '.'))
+        return false;
+    for (usize i = 0; i < len; i++)
+        if (name[i] == '/' || name[i] == '\0')
+            return false;
+    return true;
+}
+
+static void set_name(struct gsfs_entry *e, const char *name, usize len)
+{
+    memset(e->name, 0, sizeof(e->name));
+    memcpy(e->name, name, len);
+    e->name_length = (u16)len;
+}
+
+static void set_type(struct gsfs_entry *e, const char *type)
+{
+    memset(e->type, 0, sizeof(e->type));
+    for (usize i = 0; i < GSFS_TYPE_MAX && type && type[i]; i++)
+        e->type[i] = type[i];
+}
+
+static bool name_is(const struct gsfs_entry *e, const char *name, usize len)
+{
+    return e->name_length == len && memcmp(e->name, name, len) == 0;
+}
+
+/* ---- Entries ---- */
+
+static struct gsfs_fork *pick_fork(struct gsfs_entry *e, int fork)
+{
+    return fork == GSFS_RESOURCE ? &e->resource : &e->data;
+}
+
+/* Folders always keep their runs built in (at most 4), so finding
+ * block `n` of a folder never needs a disk read. */
+static u64 folder_block(const struct gsfs_fork *f, u64 n)
+{
+    for (u32 i = 0; i < f->extent_count; i++) {
+        if (n < f->extents[i].count)
+            return f->extents[i].start + n;
+        n -= f->extents[i].count;
+    }
+    return 0;
+}
+
+static u64 folder_goal(const struct gsfs_node *folder)
+{
+    return folder->e.data.extent_count ? folder->e.data.extents[0].start : 0;
+}
+
+static int save_entry(struct gsfs *fs, const struct gsfs_node *n)
+{
+    if (n->index == GSFS_ROOT_INDEX) {
+        fs->sb.root = n->e;
+        return write_super(fs);
+    }
+    int err = read_block(fs, n->block, fs->block);
+    if (err)
+        return err;
+    memcpy(fs->block + n->index * GSFS_ENTRY_SIZE, &n->e, GSFS_ENTRY_SIZE);
+    return write_blocks(fs, n->block, 1, fs->block);
+}
+
+int gsfs_reload(struct gsfs *fs, struct gsfs_node *node);
+
+/* ---- Volumes ---- */
+
+int gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64 (*clock)(void))
+{
+    usize len = strlen(name);
+    if (!name_ok(name, len))
+        return GSFS_ERR_BAD_NAME;
+
+    memset(fs, 0, sizeof(*fs));
+    fs->dev = dev;
+    fs->now = clock;
+    fs->bmap_index = -1;
+
+    u64 total = dev->sectors / SECTORS_PER_BLOCK;
+    u64 bitmap_blocks = (total + BITS_PER_BLOCK - 1) / BITS_PER_BLOCK;
+    u64 reserved = GSFS_BITMAP_START + bitmap_blocks;
+    if (total < reserved + 8)
+        return GSFS_ERR_TOO_SMALL;
+
+    memcpy(fs->sb.magic, GSFS_MAGIC, 8);
+    fs->sb.version = GSFS_VERSION;
+    fs->sb.block_size = GSFS_BLOCK_SIZE;
+    fs->sb.total_blocks = total;
+    fs->sb.bitmap_start = GSFS_BITMAP_START;
+    fs->sb.bitmap_blocks = bitmap_blocks;
+    fs->sb.free_blocks = total;
+
+    /* Clear the map, then mark the header and map blocks as used. */
+    memset(fs->bmap, 0, GSFS_BLOCK_SIZE);
+    for (u64 i = 0; i < bitmap_blocks; i++)
+        if (write_blocks(fs, GSFS_BITMAP_START + i, 1, fs->bmap))
+            return GSFS_ERR_IO;
+    int err = mark_run(fs, 0, reserved, true);
+    if (err)
+        return err;
+
+    /* The root folder: named after the volume, one block of entries. */
+    u64 start;
+    if ((err = alloc_run(fs, 1, 0, &start)) || (err = zero_blocks(fs, start, 1)))
+        return err;
+
+    struct gsfs_entry *root = &fs->sb.root;
+    root->flags = GSFS_F_USED | GSFS_F_FOLDER;
+    root->permissions = GSFS_A_NEW_FOLDER;
+    set_name(root, name, len);
+    set_type(root, "DIR");
+    root->created = root->modified = now(fs);
+    root->data.size = GSFS_BLOCK_SIZE;
+    root->data.extent_count = 1;
+    root->data.extents[0] = (struct gsfs_extent){ start, 1 };
+
+    return commit(fs);
+}
+
+int gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*clock)(void))
+{
+    memset(fs, 0, sizeof(*fs));
+    fs->dev = dev;
+    fs->now = clock;
+    fs->bmap_index = -1;
+
+    if (read_block(fs, GSFS_SUPER_BLOCK, fs->block))
+        return GSFS_ERR_IO;
+    memcpy(&fs->sb, fs->block, sizeof(fs->sb));
+
+    if (memcmp(fs->sb.magic, GSFS_MAGIC, 8) != 0 ||
+        fs->sb.version < 1 || fs->sb.version > GSFS_VERSION ||
+        fs->sb.block_size != GSFS_BLOCK_SIZE)
+        return GSFS_ERR_BAD_VOLUME;
+    return GSFS_OK;
+}
+
+bool gsfs_needs_upgrade(struct gsfs *fs)
+{
+    return fs->sb.version < GSFS_VERSION;
+}
+
+/* ---- Upgrading a version 1 volume ----
+ *
+ * Version 1 used Unix-style read/write/run. Version 2 uses C R U D X.
+ * Each person's old letters become:
+ *   read            -> R
+ *   run on a folder -> R (it meant "go through")
+ *   run on a file   -> X
+ *   write           -> U and D, plus C on a folder
+ * except in an old "only owners may delete" folder (like the shared
+ * Documents), where write for the group and everyone becomes C only. */
+
+static u16 upgrade_access(u16 old, bool folder, bool app)
+{
+    bool sticky = (old & 01000) != 0;
+    u16 out = (old & 04000) ? GSFS_A_RUN_AS_OWNER : 0;
+    for (int who = 0; who < 3; who++) {             /* 0 owner, 1 group, 2 everyone */
+        u32 rwx = (old >> (6 - 3 * who)) & 7;
+        u32 a = 0;
+        if (rwx & 4) a |= GSFS_A_READ;
+        if (rwx & 1) a |= (folder && !app) ? GSFS_A_READ : GSFS_A_RUN;
+        if (app && (rwx & 1)) a |= GSFS_A_READ;
+        if (rwx & 2) {
+            if (folder) a |= GSFS_A_CREATE;
+            if (!(folder && sticky && who > 0)) a |= GSFS_A_UPDATE | GSFS_A_DELETE;
+        }
+        out |= (u16)(a << (10 - 5 * who));
+    }
+    return out;
+}
+
+static bool is_app(const struct gsfs_entry *e)
+{
+    return (e->flags & GSFS_F_FOLDER) && !memcmp(e->type, "APP", 4);
+}
+
+static int upgrade_folder(struct gsfs *fs, struct gsfs_node *folder, int depth)
+{
+    if (depth > 64)
+        return GSFS_ERR_IO;
+    u64 pos = 0;
+    struct gsfs_node item;
+    int r, err;
+    while ((r = gsfs_folder_next(fs, folder, &pos, &item)) == 1) {
+        bool f = (item.e.flags & GSFS_F_FOLDER) != 0;
+        item.e.permissions = upgrade_access(item.e.permissions, f, is_app(&item.e));
+        if ((err = save_entry(fs, &item)))
+            return err;
+        if (f && (err = upgrade_folder(fs, &item, depth + 1)))
+            return err;
+    }
+    return r < 0 ? r : GSFS_OK;
+}
+
+int gsfs_upgrade(struct gsfs *fs)
+{
+    if (!gsfs_needs_upgrade(fs))
+        return GSFS_OK;
+    struct gsfs_node root;
+    gsfs_root(fs, &root);
+    int err = upgrade_folder(fs, &root, 0);
+    if (err)
+        return err;
+    fs->sb.root.permissions = upgrade_access(fs->sb.root.permissions, true, false);
+    fs->sb.version = GSFS_VERSION;
+    return commit(fs);
+}
+
+const char *gsfs_volume_name(struct gsfs *fs) { return fs->sb.root.name; }
+u64 gsfs_free_bytes(struct gsfs *fs)  { return fs->sb.free_blocks * GSFS_BLOCK_SIZE; }
+u64 gsfs_total_bytes(struct gsfs *fs) { return fs->sb.total_blocks * GSFS_BLOCK_SIZE; }
+
+/* ---- Finding things ---- */
+
+void gsfs_root(struct gsfs *fs, struct gsfs_node *out)
+{
+    out->e = fs->sb.root;
+    out->block = GSFS_SUPER_BLOCK;
+    out->index = GSFS_ROOT_INDEX;
+    out->goal = folder_goal(out);
+}
+
+int gsfs_reload(struct gsfs *fs, struct gsfs_node *node)
+{
+    if (node->index == GSFS_ROOT_INDEX) {
+        node->e = fs->sb.root;
+        return GSFS_OK;
+    }
+    if (read_block(fs, node->block, fs->block))
+        return GSFS_ERR_IO;
+    const struct gsfs_entry *e = (const void *)(fs->block + node->index * GSFS_ENTRY_SIZE);
+    if (!(e->flags & GSFS_F_USED) || !name_is(e, node->e.name, node->e.name_length))
+        return GSFS_ERR_NOT_FOUND;
+    memcpy(&node->e, e, GSFS_ENTRY_SIZE);
+    return GSFS_OK;
+}
+
+/* Walk a folder's slots, looking for used ones (or empty ones). */
+static int slot_next(struct gsfs *fs, const struct gsfs_node *folder, u64 *pos,
+                     struct gsfs_node *out, bool want_free)
+{
+    u64 slots = folder->e.data.size / GSFS_ENTRY_SIZE;
+    bool loaded = false;
+    for (; *pos < slots; (*pos)++) {
+        u64 b = folder_block(&folder->e.data, *pos / GSFS_ENTRIES_PER_BLOCK);
+        if (!b)
+            return GSFS_ERR_IO;
+        if (!loaded || *pos % GSFS_ENTRIES_PER_BLOCK == 0) {
+            if (read_block(fs, b, fs->block))
+                return GSFS_ERR_IO;
+            loaded = true;
+        }
+        u32 idx = (u32)(*pos % GSFS_ENTRIES_PER_BLOCK);
+        const struct gsfs_entry *e = (const void *)(fs->block + idx * GSFS_ENTRY_SIZE);
+        bool used = e->flags & GSFS_F_USED;
+        if (used != want_free) {
+            memcpy(&out->e, e, GSFS_ENTRY_SIZE);
+            out->block = b;
+            out->index = idx;
+            out->goal = folder_goal(folder);
+            (*pos)++;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int gsfs_folder_next(struct gsfs *fs, const struct gsfs_node *folder, u64 *pos,
+                     struct gsfs_node *out)
+{
+    if (!(folder->e.flags & GSFS_F_FOLDER))
+        return GSFS_ERR_NOT_FOLDER;
+    return slot_next(fs, folder, pos, out, false);
+}
+
+int gsfs_find(struct gsfs *fs, const struct gsfs_node *folder, const char *name,
+              usize len, struct gsfs_node *out)
+{
+    u64 pos = 0;
+    int r;
+    while ((r = gsfs_folder_next(fs, folder, &pos, out)) == 1)
+        if (name_is(&out->e, name, len))
+            return GSFS_OK;
+    return r < 0 ? r : GSFS_ERR_NOT_FOUND;
+}
+
+int gsfs_lookup(struct gsfs *fs, const char *path, struct gsfs_node *out)
+{
+    struct gsfs_node cur;
+    gsfs_root(fs, &cur);
+
+    const char *p = path;
+    if (*p == '/') {
+        /* The first part of an absolute path is the volume name. */
+        p++;
+        const char *end = p;
+        while (*end && *end != '/')
+            end++;
+        if (!name_is(&cur.e, p, (usize)(end - p)))
+            return GSFS_ERR_NOT_FOUND;
+        p = end;
+    }
+
+    for (;;) {
+        while (*p == '/')
+            p++;
+        if (!*p)
+            break;
+        const char *end = p;
+        while (*end && *end != '/')
+            end++;
+        if (!(cur.e.flags & GSFS_F_FOLDER))
+            return GSFS_ERR_NOT_FOLDER;
+        struct gsfs_node next;
+        int err = gsfs_find(fs, &cur, p, (usize)(end - p), &next);
+        if (err)
+            return err;
+        cur = next;
+        p = end;
+    }
+
+    *out = cur;
+    return GSFS_OK;
+}
+
+/* ---- Reading and writing ---- */
+
+i64 gsfs_read(struct gsfs *fs, const struct gsfs_node *node, int fork,
+              u64 offset, void *buf, u64 len)
+{
+    const struct gsfs_fork *f = fork == GSFS_RESOURCE ? &node->e.resource : &node->e.data;
+    if (offset >= f->size || len == 0)
+        return 0;
+    if (len > f->size - offset)
+        len = f->size - offset;
+
+    u64 first_b = offset / GSFS_BLOCK_SIZE;
+    u64 last_b = (offset + len - 1) / GSFS_BLOCK_SIZE;
+    u8 *out = buf;
+    u64 done = 0, fb = 0;
+
+    struct run_iter it;
+    struct gsfs_extent run;
+    int r = 0;
+    iter_start(&it, f);
+    while (fb <= last_b && (r = run_next(fs, &it, &run)) == 1) {
+        if (fb + run.count <= first_b) {
+            fb += run.count;
+            continue;
+        }
+        for (u64 j = 0; j < run.count && fb <= last_b; j++, fb++) {
+            if (fb < first_b)
+                continue;
+            if (read_block(fs, run.start + j, fs->block))
+                return GSFS_ERR_IO;
+            u64 within = (fb == first_b) ? offset % GSFS_BLOCK_SIZE : 0;
+            u64 chunk = GSFS_BLOCK_SIZE - within;
+            if (chunk > len - done)
+                chunk = len - done;
+            memcpy(out + done, fs->block + within, chunk);
+            done += chunk;
+        }
+    }
+    if (r < 0)
+        return r;
+    return (i64)done;
+}
+
+/* Replace a fork's whole contents. Because the whole size is known before
+ * any space is chosen, the file can be placed in one run (the benefit of
+ * ext4's delayed allocation). */
+int gsfs_write_all(struct gsfs *fs, struct gsfs_node *node, int fork,
+                   const void *data, u64 len)
+{
+    if (node->e.flags & GSFS_F_LOCKED)
+        return GSFS_ERR_LOCKED;
+    if ((node->e.flags & GSFS_F_FOLDER) && fork == GSFS_DATA)
+        return GSFS_ERR_NOT_FOLDER;
+
+    struct gsfs_fork *f = pick_fork(&node->e, fork);
+    int err = free_fork(fs, f);
+    if (err)
+        return err;
+
+    u64 blocks = (len + GSFS_BLOCK_SIZE - 1) / GSFS_BLOCK_SIZE;
+    if (blocks && (err = alloc_fork(fs, blocks, node->goal, f))) {
+        save_entry(fs, node);
+        commit(fs);
+        return err;
+    }
+
+    /* Whole blocks go straight from the caller; the last part via scratch. */
+    const u8 *src = data;
+    u64 off = 0;
+    struct run_iter it;
+    struct gsfs_extent run;
+    int r = 0;
+    iter_start(&it, f);
+    while (off < len && (r = run_next(fs, &it, &run)) == 1) {
+        u64 full = (len - off) / GSFS_BLOCK_SIZE;
+        if (full > run.count)
+            full = run.count;
+        if (full && (err = write_blocks(fs, run.start, full, src + off)))
+            return err;
+        off += full * GSFS_BLOCK_SIZE;
+        if (full < run.count && off < len) {
+            memset(fs->block, 0, GSFS_BLOCK_SIZE);
+            memcpy(fs->block, src + off, len - off);
+            if ((err = write_blocks(fs, run.start + full, 1, fs->block)))
+                return err;
+            off = len;
+        }
+    }
+    if (r < 0)
+        return r;
+
+    f->size = len;
+    node->e.modified = now(fs);
+    if ((err = save_entry(fs, node)))
+        return err;
+    return commit(fs);
+}
+
+/* ---- Creating and deleting ---- */
+
+/* Make room in a full folder by doubling it. In order of preference:
+ * extend its last run, add another run, or move it all to one bigger run.
+ * Folders never use overflow blocks, so they stay quick to search. */
+static int grow_folder(struct gsfs *fs, struct gsfs_node *folder)
+{
+    struct gsfs_fork *f = &folder->e.data;
+    u64 old_blocks = f->size / GSFS_BLOCK_SIZE;
+    u64 add = old_blocks ? old_blocks : 1;
+    int err;
+
+    /* 1. Are the blocks just after the last run free? */
+    struct gsfs_extent *last = &f->extents[f->extent_count - 1];
+    u64 next = last->start + last->count;
+    bool room = next + add <= fs->sb.total_blocks && add <= fs->sb.free_blocks;
+    for (u64 b = next; room && b < next + add; b++) {
+        bool used;
+        if ((err = bit_get(fs, b, &used)))
+            return err;
+        room = !used;
+    }
+    if (room) {
+        if ((err = mark_run(fs, next, add, true)))
+            return err;
+        last->count += add;
+        if ((err = zero_blocks(fs, next, add)))
+            return err;
+    } else if (f->extent_count < GSFS_INLINE_EXTENTS) {
+        /* 2. Add another run. */
+        u64 start;
+        if ((err = alloc_run(fs, add, next, &start)))
+            return err == GSFS_ERR_NO_SPACE ? GSFS_ERR_FOLDER_FULL : err;
+        f->extents[f->extent_count++] = (struct gsfs_extent){ start, add };
+        if ((err = zero_blocks(fs, start, add)))
+            return err;
+    } else {
+        /* 3. Move the whole folder into one run, twice the size. */
+        u64 start, total = old_blocks + add;
+        if ((err = alloc_run(fs, total, folder_goal(folder), &start)))
+            return err == GSFS_ERR_NO_SPACE ? GSFS_ERR_FOLDER_FULL : err;
+        for (u64 i = 0; i < old_blocks; i++) {
+            if (read_block(fs, folder_block(f, i), fs->block) ||
+                write_blocks(fs, start + i, 1, fs->block))
+                return GSFS_ERR_IO;
+        }
+        if ((err = zero_blocks(fs, start + old_blocks, add)))
+            return err;
+        struct gsfs_fork moved = *f;
+        if ((err = free_fork(fs, &moved)))
+            return err;
+        f->extent_count = 1;
+        f->extents[0] = (struct gsfs_extent){ start, total };
+    }
+
+    f->size += add * GSFS_BLOCK_SIZE;
+    return save_entry(fs, folder);
+}
+
+/* Find an empty slot in a folder, growing it if it's full. */
+static int take_slot(struct gsfs *fs, struct gsfs_node *folder, struct gsfs_node *slot)
+{
+    u64 pos = 0;
+    int r = slot_next(fs, folder, &pos, slot, true);
+    if (r < 0)
+        return r;
+    if (r == 0) {
+        u64 slots = folder->e.data.size / GSFS_ENTRY_SIZE;
+        int err = grow_folder(fs, folder);
+        if (err)
+            return err;
+        slot->block = folder_block(&folder->e.data, slots / GSFS_ENTRIES_PER_BLOCK);
+        slot->index = 0;
+    }
+    slot->goal = folder_goal(folder);
+    return GSFS_OK;
+}
+
+int gsfs_create(struct gsfs *fs, struct gsfs_node *folder, const char *name,
+                const char *type, u32 flags, struct gsfs_node *out)
+{
+    usize len = strlen(name);
+    if (!name_ok(name, len))
+        return GSFS_ERR_BAD_NAME;
+    if (!(folder->e.flags & GSFS_F_FOLDER))
+        return GSFS_ERR_NOT_FOLDER;
+
+    struct gsfs_node slot;
+    if (gsfs_find(fs, folder, name, len, &slot) == GSFS_OK)
+        return GSFS_ERR_EXISTS;
+    int err = take_slot(fs, folder, &slot);
+    if (err)
+        return err;
+
+    memset(&slot.e, 0, sizeof(slot.e));
+    slot.e.flags = GSFS_F_USED | (flags & ~GSFS_F_USED);
+    /* What a new item starts with: see gsfs_format.h. */
+    bool app = type && strlen(type) == 3 && !memcmp(type, "APP", 3);
+    bool program = type && strlen(type) == 3 &&
+                   (!memcmp(type, "BIN", 3) || !memcmp(type, "SYS", 3));
+    if (flags & GSFS_F_FOLDER)
+        slot.e.permissions = app ? GSFS_A_NEW_APP : GSFS_A_NEW_FOLDER;
+    else
+        slot.e.permissions = program ? GSFS_A_NEW_PROGRAM : GSFS_A_NEW_FILE;
+    set_name(&slot.e, name, len);
+    /* Folders are DIR, unless they're a package such as an APP. */
+    set_type(&slot.e, (flags & GSFS_F_FOLDER) && !(type && type[0]) ? "DIR" : type);
+    slot.e.created = slot.e.modified = now(fs);
+
+    if (flags & GSFS_F_FOLDER) {
+        /* A new folder's first block goes near its parent. */
+        u64 start;
+        if ((err = alloc_run(fs, 1, slot.goal, &start)) || (err = zero_blocks(fs, start, 1)))
+            return err;
+        slot.e.data.size = GSFS_BLOCK_SIZE;
+        slot.e.data.extent_count = 1;
+        slot.e.data.extents[0] = (struct gsfs_extent){ start, 1 };
+    }
+
+    if ((err = save_entry(fs, &slot)))
+        return err;
+    if (out)
+        *out = slot;
+    return commit(fs);
+}
+
+/* Rename, or move to another folder. The file's contents don't move:
+ * only its entry does. */
+int gsfs_move(struct gsfs *fs, struct gsfs_node *node, struct gsfs_node *to_folder,
+              const char *new_name)
+{
+    usize len = strlen(new_name);
+    if (!name_ok(new_name, len))
+        return GSFS_ERR_BAD_NAME;
+    if (node->index == GSFS_ROOT_INDEX)
+        return GSFS_ERR_BAD_NAME;
+    if (node->e.flags & GSFS_F_LOCKED)
+        return GSFS_ERR_LOCKED;
+    if (!(to_folder->e.flags & GSFS_F_FOLDER))
+        return GSFS_ERR_NOT_FOLDER;
+
+    struct gsfs_node other;
+    if (gsfs_find(fs, to_folder, new_name, len, &other) == GSFS_OK &&
+        !(other.block == node->block && other.index == node->index))
+        return GSFS_ERR_EXISTS;
+
+    int err;
+    if (folder_goal(to_folder) == node->goal) {
+        /* Same folder: just a new name. */
+        set_name(&node->e, new_name, len);
+        if ((err = save_entry(fs, node)))
+            return err;
+        return commit(fs);
+    }
+
+    struct gsfs_node slot;
+    if ((err = take_slot(fs, to_folder, &slot)))
+        return err;
+    slot.e = node->e;
+    set_name(&slot.e, new_name, len);
+    if ((err = save_entry(fs, &slot)))
+        return err;
+
+    /* The old entry may have shifted if the folder was refreshed. */
+    if ((err = gsfs_reload(fs, node)) == GSFS_OK) {
+        node->e.flags = 0;
+        err = save_entry(fs, node);
+    }
+    *node = slot;
+    if (err)
+        return err;
+    return commit(fs);
+}
+
+int gsfs_save(struct gsfs *fs, struct gsfs_node *node)
+{
+    if (node->index == GSFS_ROOT_INDEX) {
+        fs->sb.root = node->e;
+        return write_super(fs);
+    }
+    int err = save_entry(fs, node);
+    return err ? err : commit(fs);
+}
+
+int gsfs_set_flags(struct gsfs *fs, struct gsfs_node *node, u32 set, u32 clear)
+{
+    u32 allowed = GSFS_F_LOCKED | GSFS_F_INVISIBLE;
+    node->e.flags = (node->e.flags | (set & allowed)) & ~(clear & allowed);
+    int err;
+    if (node->index == GSFS_ROOT_INDEX) {
+        fs->sb.root = node->e;
+        return write_super(fs);
+    }
+    if ((err = save_entry(fs, node)))
+        return err;
+    return commit(fs);
+}
+
+int gsfs_create_path(struct gsfs *fs, const char *path, const char *type,
+                     u32 flags, struct gsfs_node *out)
+{
+    /* Split "a/b/name" into the folder "a/b" and "name". */
+    usize len = strlen(path);
+    usize cut = len;
+    while (cut > 0 && path[cut - 1] != '/')
+        cut--;
+
+    struct gsfs_node folder;
+    if (cut <= 1) {
+        gsfs_root(fs, &folder);
+    } else {
+        char parent[1024];
+        if (cut >= sizeof(parent))
+            return GSFS_ERR_BAD_NAME;
+        memcpy(parent, path, cut - 1);
+        parent[cut - 1] = '\0';
+        int err = gsfs_lookup(fs, parent, &folder);
+        if (err)
+            return err;
+    }
+    return gsfs_create(fs, &folder, path + cut, type, flags, out);
+}
+
+int gsfs_delete(struct gsfs *fs, struct gsfs_node *node)
+{
+    if (node->index == GSFS_ROOT_INDEX)
+        return GSFS_ERR_BAD_NAME;
+    if (node->e.flags & GSFS_F_LOCKED)
+        return GSFS_ERR_LOCKED;
+    if (node->e.flags & GSFS_F_FOLDER) {
+        u64 pos = 0;
+        struct gsfs_node child;
+        int r = gsfs_folder_next(fs, node, &pos, &child);
+        if (r < 0)
+            return r;
+        if (r == 1)
+            return GSFS_ERR_NOT_EMPTY;
+    }
+
+    int err;
+    if ((err = free_fork(fs, &node->e.data)) || (err = free_fork(fs, &node->e.resource)))
+        return err;
+    node->e.flags = 0;
+    if ((err = save_entry(fs, node)))
+        return err;
+    return commit(fs);
+}
+
+/* ---- Fragmentation ---- */
+
+int gsfs_pieces(struct gsfs *fs, const struct gsfs_node *node, int fork, u64 *pieces)
+{
+    const struct gsfs_fork *f = fork == GSFS_RESOURCE ? &node->e.resource : &node->e.data;
+    struct run_iter it;
+    struct gsfs_extent run;
+    int r = 0;
+    *pieces = 0;
+    iter_start(&it, f);
+    while ((r = run_next(fs, &it, &run)) == 1)
+        (*pieces)++;
+    return r < 0 ? r : GSFS_OK;
+}
+
+/* Rewrite one fork as a single run. If there's no single gap big
+ * enough, the file is left as it is: nothing is lost. */
+int gsfs_defrag(struct gsfs *fs, struct gsfs_node *node, int fork)
+{
+    if (node->e.flags & GSFS_F_FOLDER)
+        return GSFS_OK;
+    struct gsfs_fork *f = pick_fork(&node->e, fork);
+
+    u64 pieces;
+    int err = gsfs_pieces(fs, node, fork, &pieces);
+    if (err || pieces <= 1)
+        return err;
+
+    u64 blocks = (f->size + GSFS_BLOCK_SIZE - 1) / GSFS_BLOCK_SIZE;
+    u64 start;
+    if ((err = alloc_run(fs, blocks, node->goal, &start)))
+        return err == GSFS_ERR_NO_SPACE ? GSFS_ERR_NO_GAP : err;
+
+    /* Copy first, then switch the entry over, then free the old runs, so
+     * the file is never in a half-moved state on disk. */
+    struct run_iter it;
+    struct gsfs_extent run;
+    u64 dest = start;
+    int r = 0;
+    iter_start(&it, f);
+    while ((r = run_next(fs, &it, &run)) == 1) {
+        for (u64 j = 0; j < run.count && dest < start + blocks; j++, dest++) {
+            if (read_block(fs, run.start + j, fs->block) ||
+                write_blocks(fs, dest, 1, fs->block))
+                return GSFS_ERR_IO;
+        }
+    }
+    if (r < 0)
+        return r;
+
+    struct gsfs_fork old = *f;
+    u64 size = f->size;
+    memset(f, 0, sizeof(*f));
+    f->size = size;
+    f->extent_count = 1;
+    f->extents[0] = (struct gsfs_extent){ start, blocks };
+
+    if ((err = save_entry(fs, node)) || (err = free_fork(fs, &old)))
+        return err;
+    return commit(fs);
+}
+
+/* ---- Folder compaction ---- */
+
+int gsfs_folder_usage(struct gsfs *fs, const struct gsfs_node *folder,
+                      u64 *items, u64 *blocks)
+{
+    struct gsfs_node child;
+    u64 pos = 0;
+    int r;
+    *items = 0;
+    *blocks = folder->e.data.size / GSFS_BLOCK_SIZE;
+    while ((r = gsfs_folder_next(fs, folder, &pos, &child)) == 1)
+        (*items)++;
+    return r < 0 ? r : GSFS_OK;
+}
+
+static u64 blocks_needed(u64 items)
+{
+    u64 b = (items + GSFS_ENTRIES_PER_BLOCK - 1) / GSFS_ENTRIES_PER_BLOCK;
+    return b ? b : 1;
+}
+
+bool gsfs_wants_compact(struct gsfs *fs, const struct gsfs_node *folder)
+{
+    u64 items, blocks;
+    if (!(folder->e.flags & GSFS_F_FOLDER))
+        return false;
+    if (gsfs_folder_usage(fs, folder, &items, &blocks))
+        return false;
+    return blocks > 1 && blocks_needed(items) * 2 <= blocks;
+}
+
+/* Slide every item to the front of the folder, then free the empty
+ * blocks at the end. Items keep their contents; only their place in the
+ * folder changes. */
+int gsfs_compact_folder(struct gsfs *fs, struct gsfs_node *folder, u64 *freed_blocks)
+{
+    struct gsfs_fork *f = &folder->e.data;
+    u64 slots = f->size / GSFS_ENTRY_SIZE;
+    u64 dst = 0;
+    struct gsfs_entry moving;
+    int err;
+
+    *freed_blocks = 0;
+    if (!(folder->e.flags & GSFS_F_FOLDER))
+        return GSFS_ERR_NOT_FOLDER;
+
+    for (u64 src = 0; src < slots; src++) {
+        u64 sb = folder_block(f, src / GSFS_ENTRIES_PER_BLOCK);
+        u32 si = (u32)(src % GSFS_ENTRIES_PER_BLOCK);
+        if (!sb || read_block(fs, sb, fs->block))
+            return GSFS_ERR_IO;
+        struct gsfs_entry *e = (void *)(fs->block + si * GSFS_ENTRY_SIZE);
+        if (!(e->flags & GSFS_F_USED))
+            continue;
+        if (src != dst) {
+            /* Put the item in its new slot first, then clear the old one,
+             * so it's never missing from the folder. */
+            memcpy(&moving, e, sizeof(moving));
+            u64 db = folder_block(f, dst / GSFS_ENTRIES_PER_BLOCK);
+            u32 di = (u32)(dst % GSFS_ENTRIES_PER_BLOCK);
+            if (read_block(fs, db, fs->block))
+                return GSFS_ERR_IO;
+            memcpy(fs->block + di * GSFS_ENTRY_SIZE, &moving, GSFS_ENTRY_SIZE);
+            if (write_blocks(fs, db, 1, fs->block) || read_block(fs, sb, fs->block))
+                return GSFS_ERR_IO;
+            memset(fs->block + si * GSFS_ENTRY_SIZE, 0, GSFS_ENTRY_SIZE);
+            if (write_blocks(fs, sb, 1, fs->block))
+                return GSFS_ERR_IO;
+        }
+        dst++;
+    }
+
+    /* Keep just enough blocks for the items, and free the rest. */
+    u64 keep = blocks_needed(dst);
+    u64 old_blocks = slots / GSFS_ENTRIES_PER_BLOCK;
+    if (keep >= old_blocks)
+        return GSFS_OK;
+
+    u64 left = keep;
+    u32 runs = 0;
+    for (u32 i = 0; i < f->extent_count; i++) {
+        struct gsfs_extent *run = &f->extents[i];
+        if (left >= run->count) {
+            left -= run->count;
+            runs++;
+            continue;
+        }
+        if ((err = mark_run(fs, run->start + left, run->count - left, false)))
+            return err;
+        run->count = left;
+        if (left)
+            runs++;
+        left = 0;
+    }
+    for (u32 i = runs; i < GSFS_INLINE_EXTENTS; i++)
+        f->extents[i] = (struct gsfs_extent){ 0, 0 };
+    f->extent_count = runs;
+    f->size = keep * GSFS_BLOCK_SIZE;
+    *freed_blocks = old_blocks - keep;
+
+    if ((err = save_entry(fs, folder)))
+        return err;
+    return commit(fs);
+}
+
+const char *gsfs_error(int err)
+{
+    switch (err) {
+    case GSFS_OK:              return "OK";
+    case GSFS_ERR_IO:          return "Disk error";
+    case GSFS_ERR_NOT_FOUND:   return "Not found";
+    case GSFS_ERR_EXISTS:      return "Already exists";
+    case GSFS_ERR_NO_SPACE:    return "Disk full";
+    case GSFS_ERR_NOT_FOLDER:  return "Not a folder";
+    case GSFS_ERR_BAD_NAME:    return "Bad name";
+    case GSFS_ERR_NOT_EMPTY:   return "Folder not empty";
+    case GSFS_ERR_LOCKED:      return "Locked";
+    case GSFS_ERR_BAD_VOLUME:  return "Not a GS/OS 64 volume";
+    case GSFS_ERR_TOO_SMALL:   return "Disk too small";
+    case GSFS_ERR_FOLDER_FULL: return "Folder can't grow: disk too full";
+    case GSFS_ERR_NO_GAP:      return "No single gap big enough yet";
+    default:                   return "Unknown error";
+    }
+}

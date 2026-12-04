@@ -1,0 +1,59 @@
+/* GS/OS 64 tasks and scheduler (step 5). */
+#ifndef SCHED_H
+#define SCHED_H
+
+#include "types.h"
+#include "arch_frame.h"
+
+#define MAX_TASKS   32
+#define TASK_NAME   24
+
+enum task_state {
+    TASK_FREE = 0,
+    TASK_ACTIVE,        /* running right now */
+    TASK_BACKGROUND,    /* ready, waiting for its turn */
+    TASK_WAITING,       /* asleep until a set time */
+    TASK_DONE,          /* finished, memory to be tidied up */
+};
+
+struct process;
+
+struct task {
+    int id;
+    char name[TASK_NAME];
+    enum task_state state;
+    struct frame *frame;    /* saved CPU state while not running */
+    void *stack;
+    usize stack_pages;
+    u64 wake_tick;
+    u64 ticks;              /* how many heartbeats it has used */
+    u64 *space;             /* its memory map */
+    struct process *proc;   /* NULL for parts of the system */
+    bool stop;              /* asked to stop */
+};
+
+typedef void (*task_entry)(void);
+
+void sched_init(void);
+int  task_create(const char *name, task_entry entry);
+/* A program: starts in user mode at `entry` with its own memory map. */
+int  task_create_user(const char *name, u64 entry, u64 user_sp, u64 arg0, u64 arg1,
+                      u64 *space, struct process *proc);
+bool task_alive(int id);
+struct task *task_find(int id);       /* call with interrupts off */
+bool task_stopping(void);             /* has the current task been asked to stop? */
+void task_sleep(u64 ms);
+void task_yield(void);
+void task_exit(void);
+struct task *task_current(void);
+int  task_list(struct task *out, int max);    /* copy for display */
+const char *task_state_name(enum task_state s);
+u64  sched_idle_ticks(void);                   /* heartbeats spent idle */
+
+/* Called from the exception handlers */
+struct frame *sched_tick(struct frame *f);
+struct frame *sched_switch(struct frame *f);
+/* The current task has finished: never run it again. */
+struct frame *sched_exit_current(struct frame *f);
+
+#endif
