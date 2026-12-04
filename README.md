@@ -205,3 +205,13 @@ shell runs it straight away.
 Phase 4: the desktop. Graphics, our font, the startup screen, mouse and
 keyboard, windows, the Finder and menus. Also worth adding first: a
 system call for resource forks, so `copy` can copy them too.
+
+## Licence
+
+GS/OS 64 is free to use, study, change and share for **non-commercial** purposes,
+under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Anything you
+share must include the licence and this notice:
+
+    Required Notice: Copyright (c) 2026 Paul A.T. Wilson (https://github.com/paulatwilson/gs-os-64)
+
+For commercial use, please get in touch.
