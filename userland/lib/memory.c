@@ -56,8 +56,11 @@ static void *new_small(int kind)
     u64 piece = sizeof(struct header) + ((u64)SMALLEST << kind);
     struct header *h;
     if (free_lists[kind]) {
-        h = (struct header *)free_lists[kind];
-        free_lists[kind] = free_lists[kind]->next;
+        /* The list links pieces by the address the program used, just
+         * after the header (see free), so step back to the header. */
+        struct free_piece *f = free_lists[kind];
+        free_lists[kind] = f->next;
+        h = (struct header *)f - 1;
     } else {
         if (pool_left < piece) {
             /* The old pool's last few bytes are too small: start a new one. */

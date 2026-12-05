@@ -114,11 +114,11 @@ The command line is based on ProDOS, with modern long file names.
 
 **Task menu**
 
-- A boxed text window pops up over the current screen, styled after the IIgs desk accessory menu
+- A boxed text window pops up, centred, over the current screen, styled after the IIgs desk accessory menu. It's built on the Toolbox
 - A rainbow strip runs along the top, with the title, such as "GS/OS 64 Tasks", below it and the three tabs on the right
 - Three tabs: Tasks, Shells and Activity. Tab, or Left and Right, moves between them
-- **Tasks:** each task with its state: Active, Background or Waiting. Arrow keys move a blue highlight bar; S stops the task (after a confirm)
-- **Shells:** each shell, what's running in it, and which is on screen. Return switches to it, N opens a new one, S stops it and everything in it (after a confirm)
+- **Tasks:** each task with its state: Active, Background or Waiting. Arrow keys move a blue highlight bar; S stops the task, after a Caution alert (Stop or Keep; Keep is the default)
+- **Shells:** each shell, what's running in it, and which is on screen. Return switches to it, N opens a new one, S stops it and everything in it, after a Caution alert
 - Esc closes the menu
 
 **Line editing**
@@ -412,8 +412,20 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - System messages about a program, like why it was stopped, are now recorded on its console too, so they survive redraws and don't appear on another shell's screen
 - libgs has screen helpers (`gs_move_to`, `gs_clear_screen`, `gs_clear_line`, `gs_show_cursor`, `gs_screen_size`) and `gs_get_key`, which turns arrow keys, Home, End, Page Up and Down, Insert and Delete into single key values
 - The shell reads its keys through `gs_get_key` too, so key decoding lives in one place (5 Dec 2026)
+- Keys held with Shift, Ctrl or Alt arrive as extra bits on the key (`GS_KEY_SHIFT` and so on), read from the xterm form most terminals send. Ctrl-Space arrives as a 0 byte, so "no key yet" is now its own value, `GS_ERR_NO_KEY`
 - Screen size: the kernel asks the terminal and remembers the answer (24 by 80 if it never answers). On the Pi, the screen driver will simply know it
 - Chosen over the kernel keeping a grid of characters for every console, which would mean writing a terminal emulator now. Phase 4's screen driver may bring that anyway
+
+**The Toolbox** (being built; full design in `docs/toolbox-spec.md`)
+
+- One library of managers (Event, Window, Menu, Control, Dialog, TextEdit, Standard File), named after the IIgs Toolbox
+- Programs are written once: in text now, real windows in Phase 4. Text quietly leaves out what it can't do
+- The Toolbox draws, not the program, through a grid that sends only the cells that changed
+- In text: Ctrl-Space opens the menu bar; Shift-arrows select text; the front window fills the screen, with a Window menu; one Toolbox program per shell
+- Built so far: the screen grid and the Event Manager (step 1), full-screen windows and switching between them (step 2), and menus (step 3): a menu bar opened with Ctrl-Space, Ctrl-letter shortcuts, ticked and disabled items, and a Window menu added in text when a program has several windows. Try them with `tbdemo`. Step 5 was brought forward: the task menu (Ctrl-T) runs on the Toolbox, with floating windows, tabs, lists, bars and alerts. Its "Stop?" question is a Caution alert
+- Step 6, TextEdit, done (5 Dec 2026): an editing area (`tb_new_text`) kept in a gap buffer. Arrows, Home, End, Page Up and Down, Ctrl-arrows by word, Shift to select; undo and redo grouped by word; find, replace all, go to line; cut, copy and paste through the Scrap (per program for now); word wrap, line numbers, read-only, tabs as spaces, auto-indent; UTF-8, with wide characters taking two cells. It can keep the window's info bar showing the line and column. Try it in `tbdemo`'s third window
+- Ctrl-C is no longer reserved in Toolbox programs: only the shell uses it, so programs can have it for Copy
+- Order from here (Paul's decision): buttons, check boxes, text fields and dialogs next (step 4), then the Open and Save dialogs (step 7)
 
 **Start-up** (like launchd on macOS or systemd on Linux)
 

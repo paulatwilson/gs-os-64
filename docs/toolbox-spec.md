@@ -1,8 +1,8 @@
 # GS/OS 64 Toolbox: specification
 
-5 Dec 2026 · Draft 1, for Paul's review
+5 Dec 2026 · Draft 2: Paul's decisions added; steps 1, 2, 3, 5 and 6 built
 
-The Toolbox is GS/OS 64's toolkit for programs with windows, menus and dialogs. A program is written once against the Toolbox. Run in the CLI, it appears in text. Run on the desktop (Phase 4), it appears as real windows. The name and the way it's split into managers come from the Apple IIgs Toolbox.
+The Toolbox is GS/OS 64's library for programs with windows, menus and dialogs. A program is written once against the Toolbox. Run in the CLI, it appears in text. Run on the desktop (Phase 4), it appears as real windows. The name and the way it's split into managers come from the Apple IIgs Toolbox.
 
 ## The rules
 
@@ -10,8 +10,9 @@ The Toolbox is GS/OS 64's toolkit for programs with windows, menus and dialogs. 
 2. **Text is a cut-down version.** Anything only the desktop can do (pictures, the mouse, resizing, several windows side by side) is accepted in text and quietly ignored or simplified. Nothing fails because it's in text.
 3. **The Toolbox draws, not the program.** The program says what's there (a window with this title, a menu with these items, this text). The Toolbox keeps it and redraws it whenever needed: after Ctrl-L, after switching shells, after an alert closes. Programs never redraw by hand.
 4. **Everything works from the keyboard.** The mouse is an extra, never the only way to do something.
-5. **Measure in text cells.** Positions and sizes are in rows and columns of text. The graphics version turns them into pixels using the font size. This suits text-heavy programs like the editor.
-6. **Grow it as needed.** Build what the editor and the task menu need first. Add more when Phase 4 shows what the desktop needs.
+5. **Measure in text cells.** Positions and sizes are in rows and columns of text, counted from 0 at the top left. The graphics version turns them into pixels using the font size. This suits text-heavy programs like the editor.
+6. **One Toolbox program per shell.** In text, a Toolbox program has the whole screen. To run a second one, open another shell (Ctrl-E). `tb_start` says so if you try. A program can still have several windows of its own.
+7. **Grow it as needed.** Build what the editor and the task menu need first. Add more when Phase 4 shows what the desktop needs.
 
 ## How it fits together
 
@@ -29,7 +30,7 @@ The Toolbox is GS/OS 64's toolkit for programs with windows, menus and dialogs. 
 ```
 
 - The Toolbox is a library, `libtb`, linked into each program that uses it. Its header is `userland/include/toolbox.h` and its code goes in `userland/toolbox/`.
-- `tb_start()` picks the back end. Until Phase 4 it's always text. In Phase 4, a program started from the desktop gets graphics, and one started from a shell gets text.
+- `tb_start()` takes over the screen and picks the back end; `tb_end()` gives the screen back. Until Phase 4 it's always text. In Phase 4, a program started from the desktop gets graphics, and one started from a shell gets text.
 - Only the back ends know how to draw. The managers above them never print escape codes or touch pixels.
 
 ## The managers
@@ -64,7 +65,11 @@ while (tb_next_event(&e, TB_FOREVER)) {
 | `TB_EVENT_MOUSE` | Graphics only: a click the Toolbox didn't handle itself |
 
 - Redraws are handled inside the Toolbox and never reach the program. This includes `GS_KEY_REDRAW` (Ctrl-L) and coming back to the front after a shell switch.
-- `tb_next_event` returns false when the program should end.
+- `tb_next_event` returns false when the program should end (after `tb_quit()`).
+- Keys come as `GS_KEY_` values from libgs, with `GS_KEY_SHIFT`, `GS_KEY_CTRL` and `GS_KEY_ALT` added when the terminal says they were held (Shift-Left, Ctrl-Page Up and so on). Ctrl-Space is `GS_KEY_CTRL_SPACE`.
+- Timers: `tb_set_timer(ms, repeat)` returns a number; `TB_EVENT_TIMER` says which one went off. `tb_stop_timer` stops one.
+- A time limit can be given instead of `TB_FOREVER`; if it runs out, the event is `TB_EVENT_NONE`.
+- **Not built yet: `TB_EVENT_QUIT`.** Today the system ends a program at once when it's stopped, so there's no chance to ask "Save changes?". A polite "please quit" message from the system is a kernel job for later.
 
 ### Window Manager
 
@@ -76,6 +81,7 @@ void tb_set_key_bar(tb_window *w, const char *keys);   /* "^S Save  ^O Open  ^Q 
 void tb_show_window(tb_window *w);                     /* bring to the front */
 void tb_close_window(tb_window *w);
 void tb_content_size(tb_window *w, int *rows, int *columns);
+tb_window *tb_front_window(void);                      /* the one keys go to */
 ```
 
 Flags: `TB_WINDOW_CLOSE`, `TB_WINDOW_ZOOM`, `TB_WINDOW_RESIZE`, `TB_WINDOW_FLOATING` (a small box over others, like the task menu) and `TB_WINDOW_AUTO_HIDE`.
@@ -92,7 +98,7 @@ How a window looks in text:
    ^S Save  ^O Open  ^F Find  ^Q Quit               ← key bar (if set)
 ```
 
-- **In text:** the front window fills the screen. Other windows wait behind it, and a Window menu, added automatically in text only, switches between them. A floating window is a centred box with a border, drawn over whatever is behind it.
+- **In text:** the front window fills the screen. Other windows of the same program wait behind it, and a Window menu, added automatically in text only, switches between them (Paul's decision). A floating window is a centred box with a border, drawn over whatever is behind it.
 - **In graphics:** this is the window from the design notes, with rainbow pinstripes, the title in a gap, a red close box, a green zoom box, the info bar, auto-hide and a resize grip. The key bar shows as a strip along the bottom of the window.
 
 ### Menu Manager
@@ -102,14 +108,20 @@ tb_menu *tb_new_menu(const char *title);
 int  tb_add_item(tb_menu *m, const char *text, int shortcut, int flags);  /* returns the item number */
 void tb_add_separator(tb_menu *m);
 void tb_set_item(tb_menu *m, int item, int flags);    /* enable, disable, tick */
+int  tb_get_item(tb_menu *m, int item);               /* its flags */
 void tb_set_menu_bar(tb_window *w, tb_menu **menus, int count);
 ```
 
 Item flags: `TB_ITEM_DISABLED` and `TB_ITEM_TICKED`.
 
 - **Shortcuts** are a letter. On the desktop they use the system key (Command, or the Pi key) and show as the tiny disk badge. In text they use Ctrl and show as `^S`.
-- **Reserved in text:** Ctrl-T, Ctrl-N, Ctrl-E (the system's), Ctrl-L (redraw), Ctrl-C, Ctrl-H, Ctrl-I and Ctrl-M (these are Backspace, Tab and Return on a terminal). A shortcut on one of those still works on the desktop but has no text shortcut. The Toolbox warns about this when the menu is made.
-- **Opening the menu bar in text:** Esc opens it, the arrow keys move, Return chooses, and Esc closes. The first letter of a menu jumps to it.
+- **Reserved in text:** Ctrl-T, Ctrl-N, Ctrl-E (the system's), Ctrl-L (redraw), Ctrl-Space (the menu bar), Ctrl-H, Ctrl-I, Ctrl-J and Ctrl-M (a terminal sends these for Backspace, Tab and Return; Ctrl-J is the newline byte, which arrives as Return). A shortcut on one of those still works on the desktop but has no text shortcut, and shows no `^` in the menu. The Toolbox notes each one when the menu is made and prints the warnings when the program ends (`tb_end`), since the screen is in use until then.
+- **Opening the menu bar in text:** Ctrl-Space opens it with the first menu dropped down (Paul's decision). Left and Right move between menus, Up and Down between items (skipping separators and disabled items, and wrapping round), Home and End go to the first and last, Return chooses, and Esc or Ctrl-Space closes. Typing a menu's first letter jumps to that menu. A shortcut works while a menu is open too.
+- **Choosing** gives `TB_EVENT_MENU` with `menu`, `item` (the number `tb_add_item` returned; separators take a number too) and `window`.
+- **While a menu is open** it takes every key, but timers still go off, so a clock behind it keeps ticking. A menu taller than the screen scrolls, with small arrows on its frame.
+- **The Window menu (text only):** added at the end of the bar when the program has more than one full-screen window showing. It lists them in the order they were made, ticks the front one, and choosing one brings it forward. The program isn't told; `tb_front_window` says which is in front.
+- **The bar only appears** on a full-screen window that has menus or a Window menu. Floating windows have no bar.
+  - On a Mac, macOS may use Ctrl-Space to switch keyboard input sources. If it's turned on in System Settings, Terminal never sees the key. To check.
 - **The system menu (the disk badge):** in graphics, the desktop adds it. In text, Ctrl-T already does that job.
 
 ### Control Manager
@@ -145,28 +157,38 @@ int tb_run_dialog(tb_window *d);                                    /* until a b
 
 ### TextEdit
 
-The editing area. It does most of the editor's work, so other programs (notes fields, the Control Panel) get proper editing for free.
+The editing area. It does most of the editor's work, so other programs (notes fields, the Control Panel) get proper editing for free. Built in step 6; the full list of calls is in `toolbox.h`.
 
 ```c
 tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, int flags);
-void tb_text_set(tb_text *t, const char *text, usize len);
-usize tb_text_get(tb_text *t, char *out, usize max);
-void tb_text_cursor(tb_text *t, usize *line, usize *column);
-bool tb_text_find(tb_text *t, const char *what, int flags);
-void tb_text_cut(tb_text *t);  void tb_text_copy(tb_text *t);  void tb_text_paste(tb_text *t);
-void tb_text_undo(tb_text *t); void tb_text_redo(tb_text *t);
+bool  tb_text_set(tb_text *t, const char *text, usize len);   /* a file just opened */
+usize tb_text_get(tb_text *t, char *out, usize max);          /* returns the whole length */
+bool  tb_text_insert(tb_text *t, const char *text, usize len);
+void  tb_text_cursor(tb_text *t, usize *line, usize *column);
+bool  tb_text_find(tb_text *t, const char *what, int flags);
+usize tb_text_replace_all(tb_text *t, const char *what, const char *with, int flags);
+void  tb_text_cut(tb_text *t);  void tb_text_copy(tb_text *t);  void tb_text_paste(tb_text *t);
+void  tb_text_undo(tb_text *t); void tb_text_redo(tb_text *t);
+bool  tb_text_changed(tb_text *t);  void tb_text_saved(tb_text *t);
 ```
 
-- **Storage:** a gap buffer, which is fast for typing anywhere in a large file. It uses `malloc`, so files can be as big as memory allows. Saving is still limited by the system's largest write (`WRITE_MAX`).
+- **Size:** 0 rows or columns take the rest of the window and follow its size, which is what an editor wants.
+- **Storage:** a gap buffer, which is fast for typing anywhere in a large file. It uses `malloc`, so files can be as big as memory allows. Saving is still limited by the system's largest write (`WRITE_MAX`). A 3 MB, 40,000-line file in QEMU: moving, typing and paging take 10 to 50 ms; replacing 31,000 words takes about 100 ms.
 - **Keys:**
-  - arrows, Home, End, Page Up and Page Down to move
+  - arrows, Home, End, Page Up and Page Down to move; Up and Down go by screen row, so a wrapped line takes several presses
+  - Ctrl-Left and Ctrl-Right by word; Ctrl-Home and Ctrl-End to the start and end
   - Backspace and Delete
-  - Tab inserts a tab, or spaces if set
-- **Selection:** in text, Ctrl-Space starts selecting and moving the cursor extends it. (Shift-arrows arrive in too many different ways over a terminal; the Pi keyboard can add them later.) In graphics, use Shift-arrows or drag with the mouse.
-- **Undo and redo:** many levels, grouped by word.
-- **Options:** word wrap, line numbers, read-only, tab width.
+  - Tab inserts a tab, or spaces to the next tab stop if set
+  - Return, keeping the line's indent if set
+  - Undo, cut, copy, paste and find are not keys of TextEdit's own: the program puts them in its menus, with their shortcuts, and calls `tb_text_undo` and so on.
+- **Selection:** Shift with the arrow keys, Home and End, the standard way (Paul's decision). libgs reads them in the xterm form most terminals send (`ESC [1;2D` is Shift-Left). A terminal that doesn't send them can't select from the keyboard. In graphics, Shift-arrows or drag with the mouse. Typing replaces the selection.
+- **Events:** each change typed gives `TB_EVENT_TEXT`, so the program can show "edited". `tb_text_changed` says if the text differs from when it was set or last saved; undoing back to the saved text counts as unchanged.
+- **Undo and redo:** many levels, grouped by word. Past 20,000 changes the oldest are forgotten. Replace All undoes as one step.
+- **Find:** selects the next match after the selection, going round to the start. Options: match case, backwards. Ignoring case covers A to Z only, for now.
+- **Options:** word wrap, line numbers, read-only, Tab as spaces, auto-indent, tab width, and `TB_TEXT_INFO_BAR`, which keeps the window's info bar showing "Line 3 of 13 · Column 7", or how much is selected.
 - **The Scrap:** cut, copy and paste go through one Toolbox clipboard (the IIgs called this the Scrap Manager). For now it's per program. A system-wide one that works between programs comes later, as a kernel or service job.
-- **UTF-8 text:** £ and é count as one character each. Wide characters (emoji, Chinese) take two cells.
+- **UTF-8 text:** £ and é count as one character each. Wide characters (emoji, Chinese) take two cells. Control characters show as their Unicode picture, such as ␍.
+- **Line endings:** TextEdit uses newlines (LF) only. A program that opens a file with CR LF turns them into LF, and back when it saves.
 
 ### Standard File
 
@@ -203,6 +225,9 @@ A program can ask with `tb_has(TB_FEATURE_PICTURES)` and similar, but it never h
 - **Ctrl-L and shell switches** clear the screen and resend the whole grid.
 - **Size changes:** it reads the size with `gs_screen_size` at start and after each redraw, and sends `TB_EVENT_RESIZE` if it changed.
 - **Look:** it uses the same colours and box-drawing style as today's task menu, so the two look alike.
+- **Line wrapping** is turned off while the Toolbox has the screen, so the bottom-right cell can be drawn without scrolling. The kernel turns it back on when a full-screen program ends, even after a crash.
+
+**How drawing works (built in step 1).** The managers keep what's on screen and, when anything changes, paint the whole screen into the grid. The back end compares the grid with what it last sent and sends only the cells that differ. A clock tick or a key press sends about 50 to 150 bytes; a full redraw of a 40 by 120 screen sends about 2,700.
 
 ## The graphics back end (Phase 4)
 
@@ -231,9 +256,23 @@ Each step ends with something to try in QEMU.
 
 After step 7, everything the editor needs is ready.
 
-## For Paul to decide
+## Decided (5 Dec 2026)
 
-1. **Name:** the "Toolbox", after the IIgs, or the "toolkit"? The prefix would be `tb_` either way.
-2. **Opening menus in text:** Esc, as proposed above, or another key? Over a terminal, F10 and Alt aren't reliable.
-3. **Selecting text in text mode:** is Ctrl-Space as the "start selecting" key all right?
-4. **Several windows in text:** is front window only, with a Window menu, all right? The alternative is Turbo Vision-style overlapping boxes, which is more work.
+1. **Name:** the Toolbox, after the IIgs. Prefix `tb_`.
+2. **Opening menus in text:** Ctrl-Space.
+3. **Selecting text:** Shift-arrows only, the standard way. No fallback key.
+4. **Several windows in text:** front window only, with a Window menu. And only one Toolbox program per shell: for another, open another shell.
+5. **Build order:** TextEdit (step 6) straight after menus, to unblock the editor sooner; then controls and dialogs (step 4), then Standard File (step 7).
+
+## Build progress
+
+- **Step 6, done (5 Dec 2026):** TextEdit (`textedit.c`), as described above. Tested with 1.2 million random key presses and calls on Linux under AddressSanitizer (after each: the cursor on screen, line counts right; undoing everything gives back the starting text), and in QEMU with `tbdemo`'s third window and a 3 MB file. Ctrl-C was taken off the reserved list (only the shell uses it). Under QEMU, Ctrl-A must be pressed twice, since QEMU keeps it for itself.
+
+- **Step 3, done (5 Dec 2026):** the Menu Manager (`menu.c`): menu bar, Ctrl-Space, arrows, Return, Esc, first letter jumps to a menu, Ctrl-letter shortcuts, ticked and disabled items, separators, scrolling, the reserved-key warning (Ctrl-J added to the list), and the text-only Window menu. `tbdemo` has File, Edit, View and Window menus.
+- **Step 2, done (5 Dec 2026):** full-screen windows tested (rainbow strip, menu bar if any, title, info bar, content, key bar), switching between windows with `tb_show_window`, and `tb_front_window()`. `tbdemo` now uses real windows rather than drawing by hand.
+- **Step 5 brought forward, done (5 Dec 2026):** Ctrl-T now runs on the Toolbox. Built for it: floating windows, tabs, lists with columns, bars, labels and alerts, plus `tb_start_popup()` for system pop-ups that sit over any shell. Menus, buttons, check boxes, radio buttons and text fields are still to come (steps 3 and 4).
+  - Tabs in a window's title bar: place a control at row `TB_TITLE_BAR`.
+  - Esc closes a floating window that has `TB_WINDOW_CLOSE`.
+  - Alerts: `tb_alert` returns the button pressed, from 0, or -1 for Esc. The last button is the default, so the safe choice goes last ("Stop|Keep"). A button's first letter presses it.
+  - The task menu box is now centred, as the spec says, rather than at the top left.
+- **Step 1, done (5 Dec 2026):** screen grid with change-only drawing, the Event Manager (keys, timers, Ctrl-L, resize, shell switches), and a `tbdemo` command to try it. Also: Ctrl-Space now reaches programs (it sends a 0 byte, which used to mean "no key"), and libgs reads Shift, Ctrl and Alt with special keys.

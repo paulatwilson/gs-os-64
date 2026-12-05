@@ -1,6 +1,6 @@
 # GS/OS 64: Handover
 
-Paste this into a new chat to carry on. Last updated 5 Dec 2026, version 0.7 plus PAN, several shells, resource forks, `exec`, memory blocks with malloc, and full-screen programs.
+Paste this into a new chat to carry on. Last updated 5 Dec 2026 (02:30), version 0.7 plus PAN, several shells, resource forks, `exec`, memory blocks with malloc, and full-screen programs.
 
 ## The project
 
@@ -85,10 +85,30 @@ After each change:
 
 ## Open items and ideas
 
-- **Next step for this session: build the Toolbox.** Spec: `docs/toolkit-spec.md` (draft 1). One library of managers (Event, Window, Menu, Control, Dialog, TextEdit, Standard File) with a text back end now and a graphics one in Phase 4. Programs are written once; text is a cut-down version that ignores what it can't do.
-  - Follow the spec's build plan in order: screen grid and Event Manager, Window, Menu, Controls and Dialogs, then move Ctrl-T onto it, then TextEdit, then Standard File.
-  - Before starting, ask Paul the four "For Paul to decide" questions at the end of the spec, one at a time.
-  - Paul is designing the editor in another session, against this spec. Don't build the editor here.
+- **NEXT FOR THE NEW CHAT: finish the Toolbox.** Spec: `docs/toolbox-spec.md` (draft 2, decisions made, read it first). Paul is designing the text editor in another chat against this spec: don't build the editor here.
+  - **The name is the Toolbox** (after the IIgs), prefix `tb_`. Paul's decisions: Ctrl-Space opens menus; Shift-arrows select text (no fallback key); front window only in text, with a Window menu; one Toolbox program per shell (another program needs another shell).
+  - **Start here:** step 4, controls and dialogs. Paul confirmed Ctrl-Space reaches `tbdemo` in Terminal on his Mac.
+  - **Order (Paul's decision, 5 Dec):** TextEdit straight after menus (done), then step 4, then step 7.
+  - **Done:** step 6, TextEdit (`userland/toolbox/textedit.c`, 5 Dec): gap buffer, moving by character, word, row and page, Shift selection, undo and redo by word, find, replace all, go to line, cut, copy and paste through the Scrap, word wrap, line numbers, read-only, Tab as spaces, auto-indent, wide characters, and `TB_TEXT_INFO_BAR` for "Line 3 of 13 · Column 7". Try it in `tbdemo`'s third window, or `tbdemo FILE`. Ctrl-C is no longer reserved (Paul's decision). Step 2 (full-screen windows, switching, `tb_front_window`), step 3 (Menu Manager in `menu.c`: bar, Ctrl-Space, shortcuts, ticks, disabled, separators, scrolling, reserved-key warning printed at `tb_end`, Window menu), step 1 (screen grid with change-only drawing, Event Manager: keys, timers, Ctrl-L, resize, shell switches) and step 5 (Ctrl-T runs on the Toolbox). For step 5 these were built early: floating windows, tabs (can sit in the title bar via `TB_TITLE_BAR`), lists with columns, bars, labels, alerts (`tb_alert`: last button is the default, Esc gives -1, first letter presses a button), and `tb_start_popup()` for system pop-ups.
+  - **To do, in this order:**
+    1. Step 4: buttons, check boxes, radio buttons, text fields; dialogs (`tb_new_dialog`, `tb_run_dialog`). A text field could reuse TextEdit (one row, no wrap). Note: a TextEdit area takes Tab, so Tab can't move focus out of it; a dialog with a multi-line text area needs another way (Shift-Tab, say).
+    2. Step 7, Standard File: Open and Save dialogs.
+  - **Open question for Paul: Ctrl-A under QEMU.** `make run` uses `-nographic`, where Ctrl-A is QEMU's own key (Ctrl-A then X quits), so GS/Edit's ^A Select All only arrives if pressed twice. Not a problem on the Pi. Options: change QEMU's key with `-echr` (e.g. Ctrl-] then X to quit), or live with it. Paul to decide.
+  - **Loose ends:** a polite "please quit" from the system (today a stopped program ends at once, so `TB_EVENT_QUIT` can't happen and the editor couldn't ask "Save changes?"): a small kernel job, before the editor ships. Remove `tbdemo` (temporary, not in help) once real programs cover it.
+  - **Code:** `userland/include/toolbox.h` (public), `userland/toolbox/`: `tb_private.h` (shared structs, grid calls), `text_screen.c` (grid, flush, back end start/end), `event.c` (loop, timers, painting), `window.c` (windows, layout, key routing to controls), `controls.c`, `alert.c`. Built as `build/libtb.a` and linked only where used. Painting: managers paint the whole screen into the grid on any change (`tbx_invalidate`), the grid sends only differences.
+  - **Keys (libgs):** `GS_ERR_NO_KEY` is READ_KEY's "no key" (0 is Ctrl-Space); `gs_get_key` adds `GS_KEY_SHIFT/CTRL/ALT` bits from xterm codes; `GS_KEY_CTRL_SPACE`; `snprintf` in libgs.
+- **Bugs fixed on 5 Dec 2026 (all root causes):**
+  - libgs `malloc` reused freed small pieces 16 bytes off (free listed the program's address, malloc took it for the header), so pieces crept into their neighbours. Found when the new task menu crashed after a few refreshes. Tested with a 400,000-round stress test on Linux under AddressSanitizer.
+  - Makefile: a bare `.SECONDARY:` made make skip rebuilding the kernel and programs after `make clean` if `hard-disk.img` existed. Now `.PRECIOUS` on the object-file patterns only.
+  - `make` while GS/OS ran in QEMU damaged Paul's disk (both wrote the free-space map). QEMU now runs with `file.locking=on`, and `mkvol` takes a lock and refuses an image in use. Tested on Linux; on the Mac QEMU falls back to POSIX locks (it prints a note). Ask Paul if he confirmed `make` refuses while GS/OS runs, and that `make new-disk` gave him a working disk.
+- **Testing tips:**
+  - QEMU test scripts must use `-nographic` (or `make run DISK=...`), not `-serial stdio`: with `-serial stdio`, Ctrl-C kills QEMU instead of reaching GS/OS.
+  - TextEdit has a Linux test harness approach: compile `textedit.c` with gcc `-fsanitize=address` and stand-ins for the `tbx_` calls, then drive random keys and check the cursor and line counts after each.
+  - Quit QEMU before running `make` on a test disk: `mkvol` refuses a disk QEMU has open, and if the error is hidden the disk just keeps the old programs.
+  - Ctrl-J can't be a text shortcut: it's the newline byte, which `gs_get_key` turns into Return. Added to the reserved list.
+  - Use tmux for real-terminal captures (`tmux new-session -d -x 100 -y 32 "qemu …"`, `tmux send-keys`, `tmux capture-pane -p`, add `-e` for colours). pyte lacks the alternate screen, so pop-ups look like they leave a mess there.
+  - For memory bugs, build the Toolbox (or a libgs file) on Linux with gcc `-fsanitize=address` and small stand-ins for the gs_ calls (clang's sanitizer libraries aren't installed in the workspace).
+  - A GSFS checker was written in the workspace (`fsck.py`: blocks shared by two files, blocks in use but marked free). Not in the repo; worth making into `mkvol check` some day.
 - **Next big step after that:** Phase 4, the desktop (graphics, font, startup screen, windows, Finder).
 - **Text editor (being designed in another session):** it will be built on the Toolbox. Paul chose to write GS/OS 64's own editor rather than port Vim (Vim needs a full Unix C library) or a small Unix editor like kilo.
   - Agreed direction so far: a small full-screen editor in GS/OS style, friendly rather than modal (no Vim-style modes), with a menu or shortcut bar shown on screen. Maybe 1,000 to 2,000 lines. It could later become the desktop's text editor in Phase 4.
@@ -105,5 +125,5 @@ After each change:
 - **Mock-ups:** the desktop mock-up in `designs.html` is an early sketch that's partly superseded.
 - **Paul's CLI list:** several shells was the last item on it.
 - **Version number:** not yet bumped for the work since 0.7; ask Paul if it should be 0.8.
-- **Git:** everything is committed as of 00:48 on 5 Dec ("Update to the file types"): the file types, the shell line editing (including long lines that wrap) and the Toolbox spec.
+- **Git:** last commit 081a65c (handover only). Everything from the Toolbox chats on 5 Dec (keys, Toolbox steps 1, 2, 3, 5 and 6, the malloc, Makefile and mkvol fixes, the spec rename) is not committed yet.
 - **Testing tip:** a throwaway `ticker` program (prints a line every 0.3 s) is handy for testing background output. It isn't in the source; build it by hand and `mkvol add` it to a test disk.

@@ -186,6 +186,39 @@ int eprintf(const char *fmt, ...)
     return n;
 }
 
+/* Formatting into memory. Always ends the text with a 0, cutting it
+ * short if it won't fit; returns the length it would have had. */
+struct str_buf {
+    char *data;
+    usize size, len;
+};
+
+static void put_str(char c, void *ctx)
+{
+    struct str_buf *b = ctx;
+    if (b->size && b->len + 1 < b->size)
+        b->data[b->len] = c;
+    b->len++;
+}
+
+int vsnprintf(char *buf, usize size, const char *fmt, va_list ap)
+{
+    struct str_buf b = { buf, size, 0 };
+    vformat(put_str, &b, fmt, ap);
+    if (size)
+        buf[b.len < size ? b.len : size - 1] = '\0';
+    return (int)b.len;
+}
+
+int snprintf(char *buf, usize size, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, size, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
 void print(const char *s)
 {
     gs_write(GS_STDOUT, s, strlen(s));
@@ -217,6 +250,7 @@ const char *gs_error_text(int err)
     case GS_ERR_IS_FOLDER:    return "That's a folder";
     case GS_ERR_TOO_BIG:      return "Too big";
     case GS_ERR_DENIED:       return "Not allowed";
+    case GS_ERR_NO_KEY:       return "No key pressed";
     default:                  return "Unknown error";
     }
 }

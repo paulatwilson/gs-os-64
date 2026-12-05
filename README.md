@@ -40,7 +40,22 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
   screen size and read arrow keys and other special keys as single keys.
   A full-screen program is asked to redraw itself when you switch back
   to its shell, and the shell's screen comes back when it ends. These
-  are the building blocks for a text editor.
+  are the building blocks for a text editor. Keys held with Shift,
+  Ctrl or Alt are read too (Shift-Left, Ctrl-Page Up), and Ctrl-Space
+  reaches programs.
+- **The Toolbox** (being built): windows, menus, controls and dialogs
+  for programs, written once to run in text now and on the desktop
+  later. Done so far: the screen grid, which sends only what changed,
+  the Event Manager, full-screen windows, menus, what the task menu
+  needs (floating windows, tabs, lists, bars and alerts), and TextEdit,
+  the editing area (typing, Shift-arrow selection, undo by word, find,
+  replace, cut, copy and paste, word wrap, line numbers). Try `tbdemo`:
+  Ctrl-Space opens the menus (arrow keys, Return, Esc), shortcuts like
+  ^B work without opening them, the Window menu switches between its
+  three windows (the third, notes.txt, is a TextEdit area), and ^Q
+  quits. `tbdemo FILE` opens a file in it (nothing is saved). Under
+  QEMU, press Ctrl-A twice to send one Ctrl-A (QEMU keeps Ctrl-A for
+  itself). See `docs/toolbox-spec.md`.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   It starts everything in `System/Startup`, then **login**, and restarts
   anything that stops (giving up after 5 quick failures).
@@ -79,7 +94,8 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
 - **Homes**: each user has `Apps`, `Desktop`, `Documents` and `Startup`
   in their private home. Apps in `/Apps` are for everyone (admins
   install them); apps in `Home/Apps` are just for you.
-- **The task menu**: press **Ctrl-T** anywhere. Three tabs, Tasks,
+- **The task menu**: press **Ctrl-T** anywhere. It's the first program
+  built on the Toolbox: a centred box over whatever is on screen. Three tabs, Tasks,
   Shells and Activity: Tab (or Left/Right) moves between them, Esc
   closes.
   - Tasks: Up/Down to move, S to stop a task
@@ -196,6 +212,10 @@ build/tools/mkvol lock   hard-disk.img "Read Me"
 - **"No available formula with the name lld"**: your Homebrew bundles
   lld inside llvm. Just run `brew install qemu llvm`.
 - **"Can't start GS/OS 64"** from the boot loader: run `make new-disk`.
+- **"hard-disk.img is in use"** from `make`: GS/OS is still running in
+  QEMU. Quit it (Ctrl-A, then X), then run `make` again. (QEMU locks the
+  disk while it runs, so `make` can't change it underneath GS/OS, which
+  would damage files.)
 
 ## How the code is laid out
 
@@ -212,6 +232,9 @@ common/            Shared by kernel, boot loader, programs and mkvol:
 loader/            The boot loader
 userland/
   include/gs.h     libgs: the library programs use
+  include/toolbox.h  the Toolbox: windows, menus, controls, dialogs
+  toolbox/         the Toolbox itself (built into libtb, linked only
+                   into programs that use it)
   lib/             libgs itself (gs.c calls, memory.c malloc,
                    screen.c full-screen helpers and keys)
   system/          init, login, shell, taskmenu and tidy

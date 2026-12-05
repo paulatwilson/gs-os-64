@@ -17,6 +17,7 @@
 #ifndef GS_H
 #define GS_H
 
+#include <stdarg.h>
 #include "types.h"
 #include "gs_api.h"
 #include "date.h"
@@ -56,7 +57,9 @@ int  gs_set_type(const char *path, const char *type);   /* needs U; see filetype
 /* ---- Keyboard and screen ---- */
 int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */
 int  gs_wait_hotkey(void);             /* waits for Ctrl-T */
-int  gs_read_key(u64 timeout_ms);      /* a key, or 0 if none came in time */
+/* One byte from the keyboard, 0 to 255 (0 is Ctrl-Space), or
+ * GS_ERR_NO_KEY if none came in time. Most programs want gs_get_key. */
+int  gs_read_key(u64 timeout_ms);
 /* Reads a line, with backspace. If `hidden`, nothing is shown (passwords).
  * Returns the length, or -1 if Ctrl-C was pressed. */
 int  gs_read_line(char *buf, int max, bool hidden);
@@ -71,10 +74,16 @@ void gs_clear_line(void);              /* from the cursor to the end of its line
 void gs_show_cursor(bool show);
 
 /* A key, with special keys as one GS_KEY_ value each; 0 if none came in
- * time (or one we don't know). Ordinary keys are their character;
- * Ctrl-A to Ctrl-Z are 1 to 26. Wait for ever with GS_FOREVER. */
+ * time, or a negative error if the program is being stopped.
+ * Shift, Ctrl and Alt held with a special key are added as the
+ * GS_KEY_SHIFT, GS_KEY_CTRL and GS_KEY_ALT bits, so Shift-Left is
+ * GS_KEY_LEFT | GS_KEY_SHIFT. GS_KEY_BASE() takes them off again.
+ * (Terminals only say which were held for special keys, Tab and the
+ * like; an ordinary letter typed with Shift just arrives as a capital.)
+ * Ordinary keys are their character; Ctrl-A to Ctrl-Z are 1 to 26. */
 int  gs_get_key(u64 timeout_ms);
-#define GS_FOREVER          (~0UL)
+#define GS_FOREVER          (~0UL)    /* wait for ever */
+
 #define GS_KEY_BACKSPACE    8
 #define GS_KEY_TAB          9
 #define GS_KEY_RETURN       13
@@ -89,6 +98,11 @@ int  gs_get_key(u64 timeout_ms);
 #define GS_KEY_PAGE_DOWN    0x108
 #define GS_KEY_INSERT       0x109
 #define GS_KEY_DELETE       0x10a  /* the forward delete key */
+#define GS_KEY_CTRL_SPACE   0x10b  /* arrives as a 0 byte */
+#define GS_KEY_SHIFT        0x1000
+#define GS_KEY_ALT          0x2000
+#define GS_KEY_CTRL         0x4000
+#define GS_KEY_BASE(k)      ((k) & 0xfff)
 
 /* The six user colours, 0 to 5 */
 extern const char *const gs_colours[6];
@@ -132,6 +146,8 @@ int  gs_get_home(char *buf, u64 len);
 /* ---- Text ---- */
 int  printf(const char *fmt, ...);
 int  eprintf(const char *fmt, ...);    /* to the error output */
+int  snprintf(char *buf, usize size, const char *fmt, ...);   /* into memory, always ended */
+int  vsnprintf(char *buf, usize size, const char *fmt, va_list ap);
 void print(const char *s);
 const char *gs_error_text(int err);
 

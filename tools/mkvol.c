@@ -53,14 +53,36 @@ static void die(const char *what, int err)
     exit(1);
 }
 
+/* Only one program may change a disk image at a time. QEMU locks the
+ * image while GS/OS runs from it (the Makefile asks it to), and so do we:
+ * if GS/OS were running, both would be writing the disk, each with its
+ * own idea of which blocks are free, and files would end up sharing
+ * blocks. So if the image is in use, stop and say so. The lock goes
+ * when mkvol ends. */
+static void lock_image(const char *path)
+{
+    struct flock l = { 0 };
+    l.l_type = F_WRLCK;
+    l.l_whence = SEEK_SET;
+    l.l_start = 0;
+    l.l_len = 0;                       /* the whole file */
+    if (fcntl(image_fd, F_SETLK, &l) != 0) {
+        fprintf(stderr, "mkvol: %s is in use: is GS/OS running in QEMU?\n"
+                        "       Quit it first (Ctrl-A, then X), then try again.\n", path);
+        exit(1);
+    }
+}
+
 static void open_image(const char *path, bool create, u64 size_mb)
 {
-    image_fd = open(path, create ? (O_RDWR | O_CREAT | O_TRUNC) : O_RDWR, 0644);
+    image_fd = open(path, create ? (O_RDWR | O_CREAT) : O_RDWR, 0644);
     if (image_fd < 0) {
         perror(path);
         exit(1);
     }
-    if (create && ftruncate(image_fd, (off_t)(size_mb * 1024 * 1024)) != 0) {
+    lock_image(path);                  /* before changing anything */
+    if (create && (ftruncate(image_fd, 0) != 0 ||
+                   ftruncate(image_fd, (off_t)(size_mb * 1024 * 1024)) != 0)) {
         perror("ftruncate");
         exit(1);
     }

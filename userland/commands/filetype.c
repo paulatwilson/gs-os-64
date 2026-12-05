@@ -158,9 +158,9 @@ int main(int argc, char **argv)
     }
 
     warning_box(info.name, info.type, type);
-    int k = 0;
-    while (!k)
-        k = gs_read_key(1000);
+    int k;
+    while ((k = gs_read_key(1000)) == GS_ERR_NO_KEY)
+        ;
     printf("\n");
     if (k != 'y' && k != 'Y') {
         printf("  Kept as %s.\n", info.type);

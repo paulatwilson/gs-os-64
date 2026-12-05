@@ -1,0 +1,318 @@
+/* The GS/OS 64 Toolbox: windows, menus, controls and dialogs.
+ *
+ * A program is written once against the Toolbox. Run from a shell it
+ * appears in text; run on the desktop (Phase 4) it will appear as real
+ * windows. The name and the split into managers come from the Apple
+ * IIgs Toolbox. See docs/toolbox-spec.md for the whole design.
+ *
+ * Built so far: the Event Manager and the text screen it draws through
+ * (step 1), windows (step 2), menus (step 3), and what the task menu
+ * needs (step 5, brought forward): floating windows, tabs, lists, bars,
+ * labels and alerts. Then TextEdit (step 6).
+ *
+ *     #include "toolbox.h"
+ *     int main(void)
+ *     {
+ *         if (!tb_start())
+ *             return 1;
+ *         tb_event e;
+ *         while (tb_next_event(&e, TB_FOREVER)) {
+ *             if (e.kind == TB_EVENT_KEY && e.key == 'q')
+ *                 tb_quit();
+ *         }
+ *         tb_end();
+ *         return 0;
+ *     }
+ *
+ * Positions and sizes are in text cells: rows and columns, counted from
+ * 0 at the top left. The graphics version turns them into pixels. */
+#ifndef TOOLBOX_H
+#define TOOLBOX_H
+
+#include "gs.h"
+
+/* ---- Starting and ending ----
+ *
+ * tb_start takes over the screen. Only one Toolbox program can run in
+ * each shell: if another already has the screen, tb_start says so
+ * (open another shell with Ctrl-E) and returns false.
+ * tb_end gives the screen back; the shell's screen reappears. */
+bool tb_start(void);
+void tb_end(void);
+
+/* For system pop-ups such as the task menu: takes the screen over
+ * whatever is showing, in any shell, until tb_end. Use floating windows.
+ * Returns false if another pop-up has the screen. */
+bool tb_start_popup(void);
+
+/* ---- Colours ----
+ * The six rainbow colours, greys, black and white. The graphics version
+ * uses the exact palette; text uses the nearest the terminal has. */
+enum {
+    TB_DEFAULT = 0,                 /* the screen's own colour */
+    TB_BLACK, TB_DARK_GREY, TB_GREY, TB_LIGHT_GREY, TB_WHITE,
+    TB_GREEN, TB_YELLOW, TB_ORANGE, TB_RED, TB_PURPLE, TB_BLUE,
+    TB_COLOURS
+};
+
+/* Text styles, added together. In text, bold shows as bright. */
+#define TB_BOLD        1
+#define TB_UNDERLINE   2
+#define TB_REVERSE     4
+
+/* ---- Event Manager ---- */
+
+#define TB_FOREVER     GS_FOREVER
+
+typedef struct tb_window  tb_window;
+typedef struct tb_menu    tb_menu;
+typedef struct tb_control tb_control;
+typedef struct tb_text    tb_text;
+
+enum {
+    TB_EVENT_NONE,      /* the time given to tb_next_event ran out */
+    TB_EVENT_KEY,       /* a key nothing else used: see `key` */
+    TB_EVENT_MENU,      /* a menu item was chosen: `menu`, `item`, `window` */
+    TB_EVENT_CONTROL,   /* a control changed or was pressed: `control` (step 4) */
+    TB_EVENT_TEXT,      /* the text in a text area changed: `text` */
+    TB_EVENT_CLOSE,     /* the user asked to close `window` */
+    TB_EVENT_RESIZE,    /* the screen changed size: `rows`, `columns` */
+    TB_EVENT_QUIT,      /* the system asks the program to end */
+    TB_EVENT_TIMER,     /* a timer went off: `timer` */
+    TB_EVENT_MOUSE,     /* graphics only: a click the Toolbox didn't use */
+};
+
+typedef struct tb_event {
+    int kind;
+    int key;            /* TB_EVENT_KEY: a GS_KEY_ value, with any
+                           GS_KEY_SHIFT / CTRL / ALT bits (see gs.h) */
+    int timer;          /* TB_EVENT_TIMER: the timer's number */
+    int rows, columns;  /* TB_EVENT_RESIZE: the new size */
+    tb_window *window;
+    tb_menu *menu;
+    int item;
+    tb_control *control;
+    tb_text *text;      /* TB_EVENT_TEXT: the text area */
+} tb_event;
+
+/* Waits up to `timeout_ms` (or TB_FOREVER) for the next event. Redraws
+ * are dealt with inside and never reach the program: Ctrl-L, and coming
+ * back to the front after a shell switch. Returns false when the
+ * program should end (after tb_quit). If the time runs out, the event
+ * is TB_EVENT_NONE. */
+bool tb_next_event(tb_event *e, u64 timeout_ms);
+
+/* Makes the next tb_next_event return false. */
+void tb_quit(void);
+
+/* Timers: TB_EVENT_TIMER after `ms`, once or repeating. Returns the
+ * timer's number (1 or more), or 0 if there are too many. */
+int  tb_set_timer(u64 ms, bool repeat);
+void tb_stop_timer(int timer);
+
+/* The screen's size in text cells. */
+void tb_screen_size(int *rows, int *columns);
+
+/* ---- Window Manager ----
+ *
+ * In text, the front window fills the screen, and a floating window is
+ * a centred box. For a floating window, rows and columns are the size
+ * of its content; a full-screen window takes what the screen has
+ * (tb_content_size says how much). Esc asks to close a floating window
+ * that has TB_WINDOW_CLOSE: the program gets TB_EVENT_CLOSE. */
+
+#define TB_WINDOW_CLOSE     1
+#define TB_WINDOW_ZOOM      2
+#define TB_WINDOW_RESIZE    4
+#define TB_WINDOW_FLOATING  8
+#define TB_WINDOW_AUTO_HIDE 16
+
+tb_window *tb_new_window(const char *title, int rows, int columns, int flags);
+void tb_set_title(tb_window *w, const char *title);
+void tb_set_info(tb_window *w, const char *text);      /* the info bar under the title */
+void tb_set_key_bar(tb_window *w, const char *keys);   /* "^S Save  ^O Open  ^Q Quit" */
+void tb_show_window(tb_window *w);                     /* show it, at the front */
+void tb_close_window(tb_window *w);                     /* hide it; it can be shown again */
+void tb_content_size(tb_window *w, int *rows, int *columns);
+tb_window *tb_front_window(void);                      /* the one keys go to, or NULL */
+
+/* ---- Menu Manager ----
+ *
+ * A full-screen window can have a menu bar. In text it sits under the
+ * rainbow strip:
+ *
+ *     File  Edit  Search  Window
+ *
+ * Ctrl-Space opens it. Left and Right move between menus, Up and Down
+ * between items, Return chooses, and Esc or Ctrl-Space closes. A menu's
+ * first letter jumps to it. Choosing an item, or pressing its shortcut,
+ * gives TB_EVENT_MENU with `menu`, `item` (the number tb_add_item gave)
+ * and `window`. Disabled items can't be chosen; ticked ones show a tick.
+ *
+ * Shortcuts are a letter. In text they're Ctrl and the letter, shown as
+ * ^S; on the desktop they'll use the system key. These are reserved in
+ * text, so an item using one gets no shortcut there (it still will on
+ * the desktop), and tb_end prints a warning about it:
+ *   Ctrl-T, N, E   the system's (task menu, next shell, new shell)
+ *   Ctrl-L         redraw
+ *   Ctrl-H, I, J, M   a terminal sends these for Backspace, Tab, Return
+ *
+ * In text a Window menu is added at the end of the bar when a program
+ * has more than one full-screen window shown: it lists them, ticks the
+ * front one, and choosing one brings it forward. The program isn't
+ * told; tb_front_window says which is in front. */
+
+#define TB_ITEM_DISABLED  1
+#define TB_ITEM_TICKED    2
+
+tb_menu *tb_new_menu(const char *title);
+int  tb_add_item(tb_menu *m, const char *text, int shortcut, int flags);  /* returns the item number */
+void tb_add_separator(tb_menu *m);
+void tb_set_item(tb_menu *m, int item, int flags);      /* TB_ITEM_ flags, replacing the old ones */
+int  tb_get_item(tb_menu *m, int item);                 /* its flags */
+void tb_set_menu_bar(tb_window *w, tb_menu **menus, int count);
+
+/* ---- Control Manager ----
+ *
+ * Controls sit in a window's content, placed by row and column. A row
+ * of TB_TITLE_BAR puts the control in the title bar, on the right
+ * (the task menu's tabs sit there).
+ *
+ * Keys: Up, Down, Page Up, Page Down, Home and End move a list's
+ * highlight, and Return picks the row (TB_EVENT_CONTROL, `item` = the
+ * row). Left and Right change tabs (TB_EVENT_CONTROL, `item` = the new
+ * tab). Tab moves between controls that take keys; if there's only one,
+ * Tab changes tabs instead. Keys no control uses come as TB_EVENT_KEY. */
+
+#define TB_TITLE_BAR  (-1)
+
+tb_control *tb_new_label(tb_window *w, int row, int column, int columns, const char *text);
+tb_control *tb_new_tabs(tb_window *w, int row, int column, const char *names);   /* "Tasks|Shells" */
+tb_control *tb_new_bar(tb_window *w, int row, int column, int columns);          /* value 0 to 100 */
+/* A list. `headings` is "Task|State|CPU" (or NULL for none); `widths`
+ * gives each column's width, the last column taking what's left. */
+tb_control *tb_new_list(tb_window *w, int row, int column, int rows, int columns,
+                        const char *headings, const int *widths);
+
+int  tb_get_value(tb_control *c);              /* list: the row; tabs: the tab; bar: percent */
+void tb_set_value(tb_control *c, int value);
+void tb_set_text(tb_control *c, const char *text);
+void tb_set_colour(tb_control *c, int colour);  /* a TB_ colour */
+void tb_show_control(tb_control *c, bool show);
+
+/* List rows: the cells of one row as "shell|Waiting|0%". */
+void tb_list_set_count(tb_control *list, int rows);
+void tb_list_set_row(tb_control *list, int row, const char *cells);
+void tb_list_set_colour(tb_control *list, int row, int column, int colour);
+
+/* ---- Dialog Manager ----
+ *
+ * An alert: a message and buttons, "Stop|Keep". Returns the number of the
+ * button pressed, from 0, or -1 if Esc cancelled it. The last button is
+ * the default: Return presses it (so put the safe choice last). Left,
+ * Right and Tab move between buttons, and a button's first letter
+ * presses it. Note is blue with an i, Caution yellow with !, Stop red
+ * with x. In text it beeps. */
+
+enum { TB_NOTE, TB_CAUTION, TB_STOP };
+int tb_alert(int kind, const char *message, const char *buttons);
+
+/* ---- TextEdit ----
+ *
+ * An editing area in a window: typing, moving, selecting, undo, find,
+ * and cut, copy and paste. In text it looks like this, with line numbers
+ * on:
+ *
+ *      3  - milk and some bread
+ *      4  - apples (the green
+ *         ones)                    a wrapped line shows its number once
+ *
+ * Keys it uses (others come through as TB_EVENT_KEY or reach the menus):
+ *   arrows, Home, End, Page Up, Page Down   move
+ *   Ctrl-Left, Ctrl-Right                   a word at a time
+ *   Ctrl-Home, Ctrl-End                     the start and end of the text
+ *   Shift with any of those                 select
+ *   Backspace, Delete, Return, Tab          as you'd expect
+ * Typing replaces the selection. Each change to the text gives
+ * TB_EVENT_TEXT (`text`), so the program can mark its file as edited.
+ * Undo, cut, copy, paste and find aren't keys here: the program puts
+ * them in its Edit and Search menus and calls tb_text_undo and so on.
+ *
+ * Positions are byte offsets into the UTF-8 text. Lines and columns
+ * count from 1, in characters (é is one). The text should use newlines
+ * (LF) only: a program that loads a file with CR LF line endings turns
+ * them into LF and back when it saves. A stray CR shows as ␍. */
+
+#define TB_TEXT_WRAP          1    /* word wrap */
+#define TB_TEXT_LINE_NUMBERS  2
+#define TB_TEXT_READ_ONLY     4    /* move, select and copy only */
+#define TB_TEXT_TAB_SPACES    8    /* Tab puts in spaces to the next tab stop */
+#define TB_TEXT_AUTO_INDENT  16    /* Return keeps the line's indent */
+#define TB_TEXT_INFO_BAR     32    /* keep the window's info bar showing
+                                      "Line 3 of 13 · Column 7", or what's selected */
+
+/* `rows` or `columns` of 0 take the rest of the window, following its
+ * size. The area starts empty. */
+tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, int flags);
+
+/* Replaces all the text (a file just opened, say). Undo starts afresh and
+ * the text counts as unchanged. False if there wasn't the memory. */
+bool  tb_text_set(tb_text *t, const char *text, usize len);
+usize tb_text_length(tb_text *t);                    /* in bytes */
+/* Copies up to `max` bytes, adding a 0 if there's room. Returns the
+ * whole length, so tb_text_get(t, buf, tb_text_length(t)) gets it all. */
+usize tb_text_get(tb_text *t, char *out, usize max);
+/* Puts in text at the cursor, replacing the selection. Undoes as one step. */
+bool  tb_text_insert(tb_text *t, const char *text, usize len);
+
+void  tb_text_cursor(tb_text *t, usize *line, usize *column);   /* from 1 */
+usize tb_text_lines(tb_text *t);
+usize tb_text_selected(tb_text *t);                  /* characters selected, or 0 */
+/* The selected text, as tb_text_get; returns its length in bytes. */
+usize tb_text_get_selected(tb_text *t, char *out, usize max);
+void  tb_text_select(tb_text *t, usize from, usize to);   /* byte offsets */
+void  tb_text_select_all(tb_text *t);
+void  tb_text_go_to_line(tb_text *t, usize line);
+
+/* Options: TB_TEXT_ flags, and the tab width (4 to start with). */
+int   tb_text_get_flags(tb_text *t);
+void  tb_text_set_flags(tb_text *t, int flags);
+void  tb_text_set_tab_width(tb_text *t, int columns);
+
+/* The Scrap: one clipboard for the program, shared by its text areas.
+ * (One that works between programs comes later.) */
+void tb_text_cut(tb_text *t);
+void tb_text_copy(tb_text *t);
+void tb_text_paste(tb_text *t);
+
+/* Undo and redo, many levels, grouped by word. */
+void tb_text_undo(tb_text *t);
+void tb_text_redo(tb_text *t);
+bool tb_text_can_undo(tb_text *t);           /* to grey out the menu items */
+bool tb_text_can_redo(tb_text *t);
+
+/* Changed since tb_text_set or tb_text_saved? Undoing back to the saved
+ * text counts as unchanged again. */
+bool tb_text_changed(tb_text *t);
+void tb_text_saved(tb_text *t);              /* call after saving the file */
+
+/* Find: selects the next match after the selection (or the cursor),
+ * going round to the start; false if there's none. Not matching case
+ * means A to Z only, for now. */
+#define TB_FIND_MATCH_CASE  1
+#define TB_FIND_BACKWARDS   2
+bool  tb_text_find(tb_text *t, const char *what, int flags);
+/* Replaces every match; returns how many. Undoes as one step. */
+usize tb_text_replace_all(tb_text *t, const char *what, const char *with, int flags);
+
+/* ---- What this version can do ----
+ * A program never has to ask, but it can. In text these are all false. */
+enum {
+    TB_FEATURE_PICTURES = 1,
+    TB_FEATURE_MOUSE,
+    TB_FEATURE_FONTS,
+    TB_FEATURE_SIDE_BY_SIDE,    /* several windows on screen at once */
+};
+bool tb_has(int feature);
+
+#endif

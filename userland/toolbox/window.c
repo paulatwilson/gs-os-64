@@ -1,0 +1,386 @@
+/* The Toolbox's Window Manager, text version.
+ *
+ * The front window fills the screen; a floating window is a centred box
+ * drawn over it. Each paint draws every shown window, back to front,
+ * then any alert on top. The grid sends only what changed.
+ *
+ * A floating window, as the task menu looks:
+ *
+ *   ┌──────────────────────────────┐
+ *   │ rainbow strip                │
+ *   │  Title          Tab  Tab Tab │   title, then title-bar controls
+ *   │  info bar, or blank          │
+ *   │  content…                    │
+ *   │  key bar (yellow)            │   if set
+ *   └──────────────────────────────┘
+ *
+ * A full-screen window: a thin rainbow strip, the title on a rule, the
+ * info bar if set, the content, then a rule and the key bar if set. */
+
+#include "tb_private.h"
+
+static tb_window *windows;          /* back to front */
+static tb_window *made;             /* in the order made */
+
+static const int rainbow[6] = { TB_GREEN, TB_YELLOW, TB_ORANGE, TB_RED, TB_PURPLE, TB_BLUE };
+
+tb_window *tb_new_window(const char *title, int rows, int columns, int flags)
+{
+    tb_window *w = calloc(1, sizeof(*w));
+    if (!w)
+        return NULL;
+    w->title = tbx_strdup(title);
+    w->info = tbx_strdup("");
+    w->keys = tbx_strdup("");
+    w->rows = rows;
+    w->columns = columns;
+    w->flags = flags;
+    tb_window **p = &made;
+    while (*p)
+        p = &(*p)->made_next;
+    *p = w;
+    tb_show_window(w);
+    return w;
+}
+
+static void set_string(char **field, const char *text)
+{
+    char *s = tbx_strdup(text);
+    if (s) {
+        free(*field);
+        *field = s;
+    }
+    tbx_invalidate();
+}
+
+void tb_set_title(tb_window *w, const char *t)   { set_string(&w->title, t); }
+void tb_set_info(tb_window *w, const char *t)    { set_string(&w->info, t); }
+void tb_set_key_bar(tb_window *w, const char *t) { set_string(&w->keys, t); }
+
+static void unlink_window(tb_window *w)
+{
+    for (tb_window **p = &windows; *p; p = &(*p)->next) {
+        if (*p == w) {
+            *p = w->next;
+            w->next = NULL;
+            return;
+        }
+    }
+}
+
+void tb_show_window(tb_window *w)
+{
+    unlink_window(w);                /* then put it at the front */
+    tb_window **p = &windows;
+    while (*p)
+        p = &(*p)->next;
+    *p = w;
+    w->shown = true;
+    tbx_invalidate();
+}
+
+void tb_close_window(tb_window *w)
+{
+    w->shown = false;
+    tbx_invalidate();
+}
+
+tb_window *tb_front_window(void)
+{
+    tb_window *front = NULL;
+    for (tb_window *w = windows; w; w = w->next)
+        if (w->shown)
+            front = w;
+    return front;
+}
+
+tb_window *tbw_first_made(void)
+{
+    return made;
+}
+
+/* In text only the front full-screen window shows. */
+tb_window *tbw_base_window(void)
+{
+    tb_window *base = NULL;
+    for (tb_window *w = windows; w; w = w->next)
+        if (w->shown && !(w->flags & TB_WINDOW_FLOATING))
+            base = w;
+    return base;
+}
+
+/* ---- Where things go ---- */
+
+struct layout {
+    int top, left, height, width;           /* the whole window */
+    int menu_row;                           /* -1 if none */
+    int title_row;
+    int content_row, content_col, content_rows, content_cols;
+    int keys_row;                           /* -1 if none */
+};
+
+static void layout(tb_window *w, struct layout *l)
+{
+    int rows, cols;
+    tbx_size(&rows, &cols);
+    bool keys = w->keys[0] != '\0';
+    if (w->flags & TB_WINDOW_FLOATING) {
+        int cr = w->rows, cc = w->columns;
+        if (cc > cols - 4) cc = cols - 4;
+        if (cc < 1) cc = 1;
+        int extra = 5 + (keys ? 1 : 0);
+        if (cr > rows - extra) cr = rows - extra;
+        if (cr < 1) cr = 1;
+        l->width = cc + 4;
+        l->height = cr + extra;
+        l->top = (rows - l->height) / 2;
+        l->left = (cols - l->width) / 2;
+        if (l->top < 0) l->top = 0;
+        if (l->left < 0) l->left = 0;
+        l->menu_row = -1;
+        l->title_row = l->top + 2;
+        l->content_row = l->top + 4;
+        l->content_col = l->left + 2;
+        l->content_rows = cr;
+        l->content_cols = cc;
+        l->keys_row = keys ? l->content_row + cr : -1;
+    } else {
+        l->top = l->left = 0;
+        l->width = cols;
+        l->height = rows;
+        l->menu_row = tbm_has_bar(w) ? 1 : -1;
+        l->title_row = l->menu_row >= 0 ? 2 : 1;
+        l->content_row = l->title_row + (w->info[0] ? 2 : 1);
+        l->content_col = 0;
+        l->content_cols = cols;
+        l->keys_row = keys ? rows - 1 : -1;
+        l->content_rows = (keys ? rows - 2 : rows) - l->content_row;
+        if (l->content_rows < 0)
+            l->content_rows = 0;
+    }
+}
+
+void tbw_content_origin(tb_window *w, int *row, int *col, int *nrows, int *ncols)
+{
+    struct layout l;
+    layout(w, &l);
+    *row = l.content_row;
+    *col = l.content_col;
+    *nrows = l.content_rows;
+    *ncols = l.content_cols;
+}
+
+void tb_content_size(tb_window *w, int *rows, int *columns)
+{
+    int r, c;
+    tbw_content_origin(w, &r, &c, rows, columns);
+}
+
+/* ---- Painting ---- */
+
+/* Controls in the title bar sit on the right, last made rightmost. */
+static void paint_title_controls(tb_window *w, int row, int right_edge)
+{
+    int width = 0;
+    for (tb_control *c = w->controls; c; c = c->next)
+        if (c->row == TB_TITLE_BAR && !c->hidden)
+            width += c->columns + 1;
+    int col = right_edge - width + 1;
+    for (tb_control *c = w->controls; c; c = c->next) {
+        if (c->row == TB_TITLE_BAR && !c->hidden) {
+            tbc_paint(c, row, col, 1, c->columns);
+            col += c->columns + 1;
+        }
+    }
+}
+
+static void paint_floating(tb_window *w, struct layout *l)
+{
+    tbx_fill(l->top, l->left, l->height, l->width, ' ', TB_DEFAULT, TB_DEFAULT, 0);
+    tbx_box(l->top, l->left, l->height, l->width, TB_WHITE);
+    int inner = l->width - 2;
+    for (int i = 0; i < 6; i++) {
+        int from = inner * i / 6, to = inner * (i + 1) / 6;
+        tbx_fill(l->top + 1, l->left + 1 + from, 1, to - from, ' ', TB_DEFAULT, rainbow[i], 0);
+    }
+    tbx_text(l->title_row, l->left + 3, l->width - 6, w->title, TB_WHITE, TB_DEFAULT, TB_BOLD);
+    paint_title_controls(w, l->title_row, l->left + l->width - 3);
+    if (w->info[0])
+        tbx_text(l->title_row + 1, l->left + 3, l->width - 6, w->info, TB_GREY, TB_DEFAULT, 0);
+    if (l->keys_row >= 0)
+        tbx_text(l->keys_row, l->left + 3, l->width - 6, w->keys, TB_YELLOW, TB_DEFAULT, 0);
+}
+
+static void paint_full(tb_window *w, struct layout *l)
+{
+    int cols = l->width;
+    tbx_fill(0, 0, l->height, cols, ' ', TB_DEFAULT, TB_DEFAULT, 0);
+    for (int i = 0; i < 6; i++) {
+        int from = cols * i / 6, to = cols * (i + 1) / 6;
+        tbx_fill(0, from, 1, to - from, 0x2584, rainbow[i], TB_DEFAULT, 0);   /* ▄ */
+    }
+    if (l->menu_row >= 0)
+        tbm_paint_bar(w, l->menu_row, cols);
+    int t = l->title_row;
+    tbx_fill(t, 0, 1, cols, 0x2500, TB_GREY, TB_DEFAULT, 0);
+    int used = tbx_text(t, 4, cols - 8, " ", TB_DEFAULT, TB_DEFAULT, 0);
+    used += tbx_text(t, 4 + used, cols - 8 - used, w->title, TB_WHITE, TB_DEFAULT, TB_BOLD);
+    tbx_text(t, 4 + used, 1, " ", TB_DEFAULT, TB_DEFAULT, 0);
+    paint_title_controls(w, t, cols - 3);
+    if (w->info[0])
+        tbx_text(t + 1, 1, cols - 2, w->info, TB_GREY, TB_DEFAULT, 0);
+    if (l->keys_row >= 0) {
+        tbx_fill(l->keys_row - 1, 0, 1, cols, 0x2500, TB_GREY, TB_DEFAULT, 0);
+        tbx_text(l->keys_row, 1, cols - 2, w->keys, TB_YELLOW, TB_DEFAULT, 0);
+    }
+}
+
+static void paint_window(tb_window *w)
+{
+    struct layout l;
+    layout(w, &l);
+    if (w->flags & TB_WINDOW_FLOATING)
+        paint_floating(w, &l);
+    else
+        paint_full(w, &l);
+    for (tb_control *c = w->controls; c; c = c->next) {
+        if (c->hidden || c->row == TB_TITLE_BAR || c->row >= l.content_rows || c->column >= l.content_cols)
+            continue;
+        /* 0 rows or columns (text areas): the rest of the window. */
+        int rows = c->rows > 0 ? c->rows : l.content_rows - c->row;
+        int cols = c->columns > 0 ? c->columns : l.content_cols - c->column;
+        if (c->row + rows > l.content_rows) rows = l.content_rows - c->row;
+        if (c->column + cols > l.content_cols) cols = l.content_cols - c->column;
+        tbc_paint(c, l.content_row + c->row, l.content_col + c->column, rows, cols);
+    }
+}
+
+void tbw_paint(void)
+{
+    tbx_clear(TB_DEFAULT);
+    tbx_cursor(-1, 0);
+    /* In text only the front full-screen window shows, with any floating
+     * windows in front of it. */
+    tb_window *base = tbw_base_window();
+    if (base)
+        paint_window(base);
+    for (tb_window *w = windows; w; w = w->next)
+        if (w->shown && (w->flags & TB_WINDOW_FLOATING))
+            paint_window(w);
+    tbm_paint_open();
+    tba_paint();
+}
+
+/* ---- Keys ---- */
+
+static bool usable(tb_control *c)
+{
+    return c && !c->hidden && tbc_takes_keys(c);
+}
+
+/* The control that gets keys: keep the one there is, if it can still
+ * take them, otherwise the first that can. */
+tb_control *tbw_focus(tb_window *w)
+{
+    if (!usable(w->focus)) {
+        w->focus = NULL;
+        for (tb_control *c = w->controls; c && !w->focus; c = c->next)
+            if (usable(c))
+                w->focus = c;
+    }
+    return w->focus;
+}
+
+static tb_control *first_tabs(tb_window *w)
+{
+    for (tb_control *c = w->controls; c; c = c->next)
+        if (c->kind == TBC_TABS && !c->hidden)
+            return c;
+    return NULL;
+}
+
+static int change_tab(tb_control *tabs, int by, tb_window *w, tb_event *e)
+{
+    int n = 1;
+    for (const char *s = tabs->text; *s; s++)
+        n += *s == '|';
+    tabs->value = (tabs->value + by + n) % n;
+    e->kind = TB_EVENT_CONTROL;
+    e->control = tabs;
+    e->window = w;
+    e->item = tabs->value;
+    tbx_invalidate();
+    return 2;
+}
+
+int tbw_key(int key, tb_event *e)
+{
+    tb_window *w = tb_front_window();
+    if (!w)
+        return 0;
+    int base = GS_KEY_BASE(key);
+
+    if (key == GS_KEY_ESCAPE && (w->flags & TB_WINDOW_FLOATING) && (w->flags & TB_WINDOW_CLOSE)) {
+        e->kind = TB_EVENT_CLOSE;
+        e->window = w;
+        return 2;
+    }
+
+    tb_control *f = tbw_focus(w);
+    if (f && f->kind == TBC_TEXT) {
+        int used = tbt_key(f->te, key, e);
+        if (used)
+            return used;
+    }
+    if (f && f->kind == TBC_LIST) {
+        int visible = f->rows - (f->headings ? 1 : 0);
+        int to = f->value;
+        switch (base) {
+        case GS_KEY_UP:        to--; break;
+        case GS_KEY_DOWN:      to++; break;
+        case GS_KEY_PAGE_UP:   to -= visible > 1 ? visible - 1 : 1; break;
+        case GS_KEY_PAGE_DOWN: to += visible > 1 ? visible - 1 : 1; break;
+        case GS_KEY_HOME:      to = 0; break;
+        case GS_KEY_END:       to = f->count - 1; break;
+        case GS_KEY_RETURN:
+            if (f->count == 0)
+                return 1;
+            e->kind = TB_EVENT_CONTROL;
+            e->control = f;
+            e->window = w;
+            e->item = f->value;
+            return 2;
+        default:
+            to = -100;
+        }
+        if (to != -100) {
+            tb_set_value(f, to);
+            return 1;
+        }
+    }
+
+    tb_control *tabs = first_tabs(w);
+    if (tabs && (base == GS_KEY_LEFT || base == GS_KEY_RIGHT))
+        return change_tab(tabs, base == GS_KEY_RIGHT ? 1 : -1, w, e);
+
+    if (base == GS_KEY_TAB) {
+        int takers = 0;
+        for (tb_control *c = w->controls; c; c = c->next)
+            takers += usable(c);
+        int by = (key & GS_KEY_SHIFT) ? -1 : 1;
+        if (takers < 2)
+            return tabs ? change_tab(tabs, by, w, e) : 0;
+        /* Move to the next (or, with Shift, the previous) control. */
+        tb_control *list[32];
+        int n = 0, at = 0;
+        for (tb_control *c = w->controls; c && n < 32; c = c->next)
+            if (usable(c)) {
+                if (c == f)
+                    at = n;
+                list[n++] = c;
+            }
+        w->focus = list[(at + by + n) % n];
+        return 1;
+    }
+    return 0;
+}

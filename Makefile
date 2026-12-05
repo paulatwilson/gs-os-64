@@ -6,6 +6,8 @@
 #   make clean      remove build files (keeps the disk image)
 # Quit QEMU with Ctrl-A, then X.
 
+.DEFAULT_GOAL := all
+
 BOARD ?= qemu-virt
 BUILD := build
 
@@ -15,10 +17,12 @@ ifeq ($(shell uname),Darwin)
   LLVM    := $(shell brew --prefix llvm 2>/dev/null)/bin
   CC      := $(LLVM)/clang
   OBJCOPY := $(LLVM)/llvm-objcopy
+  AR      := $(LLVM)/llvm-ar
   LD      := $(shell command -v ld.lld 2>/dev/null || echo $(shell brew --prefix lld 2>/dev/null)/bin/ld.lld)
 else
   CC      := clang
   OBJCOPY := llvm-objcopy
+  AR      := llvm-ar
   LD      := ld.lld
 endif
 HOSTCC := cc
@@ -53,14 +57,21 @@ HEADERS := $(wildcard kernel/include/*.h common/include/*.h kernel/hal/$(BOARD)/
 
 # ---- Programs (they run in user mode, using only libgs) ----
 
-USER_INCLUDES := -Iuserland/include -Icommon/include
+USER_INCLUDES := -Iuserland/include -Icommon/include -Iuserland/toolbox
 USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
                -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
                -mgeneral-regs-only -O2 -g -Wall -Wextra -std=gnu11 $(USER_INCLUDES) $(EXTRA_CFLAGS)
 LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
               common/filetypes.c
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
-USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h)
+USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h userland/toolbox/*.h)
+
+# The Toolbox (windows, menus, controls, dialogs) is a library: a program
+# gets only the parts it uses, so programs without windows stay small.
+LIBTB_SRCS := $(wildcard userland/toolbox/*.c)
+LIBTB_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBTB_SRCS))
+LIBTB      := $(BUILD)/libtb.a
+USER_LIBS  := $(LIBTB) $(LIBGS_OBJS)
 
 SYSTEM_PROGS  := init login shell taskmenu tidy
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
@@ -71,21 +82,25 @@ $(BUILD)/user/%.c.o: %.c $(USER_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
+$(LIBTB): $(LIBTB_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
+
 $(BUILD)/user/%.S.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) --target=aarch64-none-elf -c $< -o $@
 
-$(BUILD)/programs/%: $(BUILD)/user/userland/system/%.c.o $(LIBGS_OBJS) userland/user.ld
+$(BUILD)/programs/%: $(BUILD)/user/userland/system/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(LIBGS_OBJS)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
 
-$(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(LIBGS_OBJS) userland/user.ld
+$(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(LIBGS_OBJS)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
 
-$(BUILD)/programs/%: $(BUILD)/user/userland/commands/%.c.o $(LIBGS_OBJS) userland/user.ld
+$(BUILD)/programs/%: $(BUILD)/user/userland/commands/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(LIBGS_OBJS)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
 
 all: $(KERNEL) $(LOADER_BIN) $(MKVOL) $(USER_BINS) $(DISK)
 
@@ -140,9 +155,12 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
 # is still built for the Cortex-A72 (ARMv8.0) and checks for PAN at start-up.
+# file.locking=on: QEMU locks the disk image while GS/OS runs, so mkvol
+# (and so make) won't change it underneath a running system. On a Mac,
+# QEMU says it's using "POSIX file locks" because of this: that's fine.
 QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -nographic \
               -global virtio-mmio.force-legacy=false \
-              -drive file=$(DISK),format=raw,if=none,id=hd0 \
+              -drive file=$(DISK),format=raw,if=none,id=hd0,file.locking=on \
               -device virtio-blk-device,drive=hd0
 
 run: $(LOADER_BIN) $(DISK)
@@ -160,5 +178,8 @@ clean:
 
 .PHONY: all run run-kernel new-disk clean
 
-# Keep intermediate object files (make would otherwise delete them).
-.SECONDARY:
+# Keep object files made on the way to a program (make would otherwise
+# delete them). Only these: a bare ".SECONDARY:" marked every file as
+# in-between, so after "make clean" make could decide the old disk image
+# was up to date and never rebuild the kernel and programs.
+.PRECIOUS: $(BUILD)/user/%.c.o $(BUILD)/user/%.S.o $(BUILD)/obj/%.c.o $(BUILD)/obj/%.S.o

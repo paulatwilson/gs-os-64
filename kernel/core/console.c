@@ -256,7 +256,7 @@ int console_read_key(u64 timeout_ms)
         if ((c = key_source()) >= 0 && take(c, &ch))
             return ch;
         if (waited >= timeout_ms)
-            return 0;
+            return GS_ERR_NO_KEY;        /* not 0: Ctrl-Space sends a 0 byte */
         task_sleep(10);
         waited += 10;
     }
@@ -364,8 +364,9 @@ static void redraw(void)
     struct console *k = &cons[front];
     irq_restore(flags);
 
-    /* Leave any full-screen mode, reset colours, show the cursor, clear. */
-    static const char reset[] = "\x1b[?1049l\x1b[0m\x1b[?25h\x1b[2J\x1b[H";
+    /* Leave any full-screen mode, reset colours, show the cursor, turn
+     * line wrapping back on (the Toolbox turns it off), clear. */
+    static const char reset[] = "\x1b[?1049l\x1b[0m\x1b[?25h\x1b[?7h\x1b[2J\x1b[H";
     for (const char *s = reset; *s; s++)
         hal_console_putc(*s);
 

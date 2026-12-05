@@ -6,7 +6,7 @@
 
 void console_poll(void);                    /* from the heartbeat */
 i64  console_read(u8 *buf, u64 len);        /* waits for at least one key */
-int  console_read_key(u64 timeout_ms);      /* a key, or 0 after the timeout */
+int  console_read_key(u64 timeout_ms);      /* a key 0-255 (0 is Ctrl-Space), or GS_ERR_NO_KEY */
 i64  console_write(const u8 *buf, u64 len);
 int  console_grab(void);
 void console_release(void);

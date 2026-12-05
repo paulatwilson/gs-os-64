@@ -49,7 +49,7 @@ enum {
     GS_CALL_RANDOM      = 30,   /* (buf, len) */
     GS_CALL_CONSOLE     = 31,   /* (GS_CONSOLE_..., argument): see below */
     GS_CALL_WAIT_HOTKEY = 32,   /* () waits for the task menu key, Ctrl-T */
-    GS_CALL_READ_KEY    = 33,   /* (timeout ms) -> a key, or 0 if none came */
+    GS_CALL_READ_KEY    = 33,   /* (timeout ms) -> a key 0-255, or GS_ERR_NO_KEY if none came */
     GS_CALL_NEW_MEMORY  = 34,   /* (bytes) -> address of a block of zeroed memory */
     GS_CALL_FREE_MEMORY = 35,   /* (address): give a block back */
     GS_CALL_SET_TYPE    = 36,   /* (path, type): needs U; not folders or locked files */
@@ -160,6 +160,7 @@ enum {
     GS_ERR_IS_FOLDER     = -27,
     GS_ERR_TOO_BIG       = -28,
     GS_ERR_DENIED        = -29,
+    GS_ERR_NO_KEY        = -30,   /* READ_KEY: no key came in time */
 };
 
 /* ---- Structures ---- */

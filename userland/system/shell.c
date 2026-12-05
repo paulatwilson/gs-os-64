@@ -459,6 +459,7 @@ static int read_line(char *line)
         int c = gs_get_key(GS_FOREVER);
         if (c <= 0)
             continue;                   /* a key we don't know */
+        c = GS_KEY_BASE(c);             /* Shift-Left moves like Left, and so on */
 
         bool tab = false;
         if (c == GS_KEY_UP || c == GS_KEY_DOWN) {

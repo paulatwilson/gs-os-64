@@ -39,7 +39,12 @@ void gs_show_cursor(bool show)         { print(show ? "\x1b[?25h" : "\x1b[?25l")
  * Special keys arrive as several characters: ESC [ A for up, ESC [ 5 ~
  * for Page Up, and so on (some terminals send ESC O A instead). They
  * come in a quick burst, so after an ESC we wait a moment for the rest.
- * If nothing follows, it was the Esc key itself. */
+ * If nothing follows, it was the Esc key itself.
+ *
+ * Shift, Alt and Ctrl held with a special key are sent as a second
+ * number, the xterm way: ESC [ 1 ; 2 D is Shift-Left, ESC [ 5 ; 5 ~ is
+ * Ctrl-Page Up. The number is 1 plus 1 for Shift, 2 for Alt, 4 for Ctrl.
+ * Shift-Tab arrives as ESC [ Z. */
 
 #define FOLLOW_MS 40
 
@@ -65,14 +70,29 @@ static int letter_key(int c)
     case 'D': return GS_KEY_LEFT;
     case 'H': return GS_KEY_HOME;
     case 'F': return GS_KEY_END;
+    case 'Z': return GS_KEY_TAB | GS_KEY_SHIFT;
     default:  return 0;
     }
+}
+
+/* The xterm modifier number as GS_KEY_ bits. */
+static int modifiers(int m)
+{
+    if (m < 2)
+        return 0;
+    m -= 1;
+    return ((m & 1) ? GS_KEY_SHIFT : 0) | ((m & 2) ? GS_KEY_ALT : 0) | ((m & 4) ? GS_KEY_CTRL : 0);
+}
+
+static int with(int key, int mods)
+{
+    return key ? key | mods : 0;
 }
 
 static int escape_sequence(void)
 {
     int c = gs_read_key(FOLLOW_MS);
-    if (c <= 0)
+    if (c < 0)
         return GS_KEY_ESCAPE;              /* just Esc */
     if (c == 'O') {
         c = gs_read_key(FOLLOW_MS);
@@ -81,9 +101,8 @@ static int escape_sequence(void)
     if (c != '[')
         return 0;                          /* Esc then a key: not one we know */
 
-    /* ESC [ numbers ; numbers, then a final letter or ~. A second number
-     * means Shift, Ctrl and so on were held: for now, they're ignored. */
-    int first = 0, number = 0, count = 0;
+    /* ESC [ numbers ; numbers, then a final letter or ~. */
+    int first = 0, second = 0, number = 0, count = 0;
     for (;;) {
         c = gs_read_key(FOLLOW_MS);
         if (c <= 0)
@@ -97,7 +116,10 @@ static int escape_sequence(void)
         } else {
             if (count == 0)
                 first = number;
-            return c == '~' ? tilde_key(first) : letter_key(c);
+            else if (count == 1)
+                second = number;
+            int mods = modifiers(second);
+            return c == '~' ? with(tilde_key(first), mods) : with(letter_key(c), mods);
         }
     }
 }
@@ -106,9 +128,11 @@ int gs_get_key(u64 timeout_ms)
 {
     int c = gs_read_key(timeout_ms);
     switch (c) {
+    case GS_ERR_NO_KEY: return 0;
+    case 0:    return GS_KEY_CTRL_SPACE;
     case 0x1b: return escape_sequence();
     case 127:  return GS_KEY_BACKSPACE;    /* terminals differ: some send 8, some 127 */
     case '\n': return GS_KEY_RETURN;
-    default:   return c;
+    default:   return c;                   /* a key, or an error (being stopped) */
     }
 }
