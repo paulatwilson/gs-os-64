@@ -88,6 +88,57 @@ void tb_close_window(tb_window *w)
     tbx_invalidate();
 }
 
+/* ---- Disposing: giving the memory back ---- */
+
+static void unlink_control(tb_control *c)
+{
+    tb_window *w = c->window;
+    for (tb_control **p = &w->controls; *p; p = &(*p)->next) {
+        if (*p == c) {
+            *p = c->next;
+            break;
+        }
+    }
+    if (w->focus == c)
+        w->focus = NULL;             /* tbw_focus picks another */
+    tbe_forget(NULL, c, c->te, NULL);
+}
+
+void tb_dispose_control(tb_control *c)
+{
+    if (!c)
+        return;
+    unlink_control(c);
+    tbc_free(c);
+    tbx_invalidate();
+}
+
+void tb_dispose_window(tb_window *w)
+{
+    if (!w)
+        return;
+    unlink_window(w);
+    for (tb_window **p = &made; *p; p = &(*p)->made_next) {
+        if (*p == w) {
+            *p = w->made_next;
+            break;
+        }
+    }
+    while (w->controls) {
+        tb_control *c = w->controls;
+        unlink_control(c);
+        tbc_free(c);
+    }
+    tbm_forget_window(w);
+    tbe_forget(w, NULL, NULL, NULL);
+    free(w->title);
+    free(w->info);
+    free(w->keys);
+    free(w->menus);                  /* the bar's list; the menus stay */
+    free(w);
+    tbx_invalidate();
+}
+
 tb_window *tb_front_window(void)
 {
     tb_window *front = NULL;

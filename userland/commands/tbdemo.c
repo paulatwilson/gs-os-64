@@ -109,6 +109,38 @@ static void update_edit_menu(tb_menu *edit, int undo, int redo, tb_text *t)
     tb_set_item(edit, redo, tb_text_can_redo(t) ? 0 : TB_ITEM_DISABLED);
 }
 
+/* File > Dispose Test: makes and disposes 2,000 dialogs, each with a
+ * text area, a list and a field, and shows free memory before and
+ * after. Without disposing, memory would drop by several MB. */
+static u64 free_kb(void)
+{
+    struct gs_system_info si;
+    return gs_system(&si) < 0 ? 0 : si.memory_free / 1024;
+}
+
+static void dispose_test(void)
+{
+    u64 before = free_kb();
+    for (int i = 0; i < 2000; i++) {
+        tb_window *d = tb_new_dialog("Test", 8, 40);
+        tb_text *t = tb_new_text(d, 0, 0, 4, 40, 0);
+        tb_text_set(t, sample, sizeof(sample) - 1);
+        tb_text_insert(t, "typed ", 6);
+        tb_control *l = tb_new_list(d, 5, 0, 3, 40, "Name", NULL);
+        tb_list_set_count(l, 20);
+        for (int r = 0; r < 20; r++)
+            tb_list_set_row(l, r, "a row");
+        tb_new_field(d, 7, 0, 20, "a field");
+        tb_new_button(d, TB_BUTTON_ROW, 0, "OK", 0);
+        tb_dispose_window(d);
+    }
+    u64 after = free_kb();
+    char m[200];
+    snprintf(m, sizeof(m), "2,000 dialogs made and disposed. Free memory: %lu KB before, %lu KB after.",
+             (unsigned long)before, (unsigned long)after);
+    tb_alert(TB_NOTE, m, "OK");
+}
+
 /* Saves the text to `file_path`, asking for a name first if there's none
  * yet or `ask` is set. False if it wasn't saved. */
 static bool save_text(tb_text *text, tb_window *three, char *file_path, usize max, bool ask)
@@ -150,6 +182,7 @@ int main(int argc, char **argv)
     int save_as_item = tb_add_item(file, "Save As\xe2\x80\xa6", 0, 0);
     tb_add_separator(file);
     int float_item = tb_add_item(file, "Floating Window", 'B', 0);
+    int dispose_item = tb_add_item(file, "Dispose Test", 0, 0);
     tb_add_separator(file);
     int quit_item = tb_add_item(file, "Quit", 'Q', 0);
     tb_menu *edit = tb_new_menu("Edit");
@@ -284,6 +317,8 @@ int main(int argc, char **argv)
             tb_set_text(chose, b);
             if (e.menu == file && e.item == quit_item)
                 tb_quit();
+            else if (e.menu == file && e.item == dispose_item)
+                dispose_test();
             else if (e.menu == file && e.item == float_item)
                 tb_show_window(box);
             else if (e.menu == edit) {

@@ -44,6 +44,20 @@ static int text_width(const char *s, const char *end)
     return w;
 }
 
+/* Frees a control and everything it owns. It must already be off its
+ * window's list (window.c does that). */
+void tbc_free(tb_control *c)
+{
+    free(c->text);
+    free(c->headings);
+    for (int i = 0; i < c->count; i++)
+        free(c->items[i].text);
+    free(c->items);
+    if (c->te)
+        tbt_free(c->te);
+    free(c);
+}
+
 tb_control *tb_new_label(tb_window *w, int row, int col, int cols, const char *text)
 {
     tb_control *c = tbc_new(w, TBC_LABEL, row, col, 1, cols);

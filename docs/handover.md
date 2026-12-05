@@ -1,6 +1,6 @@
 # GS/OS 64: Handover
 
-Paste this into a new chat to carry on. Last updated 5 Dec 2026 (14:10), version 0.8: names steps 1 and 2 (folder dates, `package.info` format) built. Before that: the Toolbox finished for text, PAN, several shells, resource forks, `exec`, memory blocks with malloc, and full-screen programs.
+Paste this into a new chat to carry on. Last updated 5 Dec 2026 (14:25), version 0.8: names steps 1 to 3 (folder dates, `package.info` format, database library) built. Before that: the Toolbox finished for text, PAN, several shells, resource forks, `exec`, memory blocks with malloc, and full-screen programs.
 
 ## The project
 
@@ -126,8 +126,11 @@ After each change:
 - **Next big step after that:** Phase 4, the desktop (graphics, font, startup screen, windows, Finder).
 - **GS/Edit, the text editor (first version built 5 Dec 2026, not committed):** `userland/apps/gsedit.c` (about 770 lines), packaged as `/Apps/GS Edit` by the Makefile. Design in `docs/editor-spec.md`; started from tbdemo's pieces.
   - Tested in QEMU on a test disk: open, type, save; a new `.md` file gets type MD; CR LF kept on save; a PNG gets a Stop alert; a locked file opens read only (^S then goes to Save As); Replace, Find, Go to Line; View ticks saved straight away to `Settings/GS Edit.ini`; Window menu; "Save changes?" on Close, Quit and logout (Cancel calls the logout off, using the polite quit).
-  - Not tested yet: a file you lack U access to (non-admin user), Revert to Saved, the save-failure messages, very big files.
-  - Loose ends: switching windows from the Window menu gives the program no event, so the "edited" mark and greyed menu items catch up only on the next key; closing the last window quits; ^F reopens the Find dialog (Return finds the next) rather than finding at once.
+  - Also tested as a non-admin user (bob): `/Hard Disk/Read Me` opens read only (typing ignored, ^S goes to Save As); a file locked from another shell while open gives "couldn't be saved: it's locked"; Revert to Saved.
+  - Not tested yet: very big files, and the other save-failure messages (disk full, over 64 MB).
+  - Window menu switches now send `TB_EVENT_FRONT` (Paul's decision, 5 Dec 2026; `choose` in `menu.c`), so marks and greyed items update at once. Tested in QEMU.
+  - Closing the last window leaves an empty Untitled window: GS/Edit stays open until Quit (Paul's decision, 5 Dec 2026; tested in QEMU).
+  - ^F again finds the next match at once while the last match is still selected; after moving, ^F opens the Find dialog (tested in QEMU).
   - It must handle `GS_KEY_REDRAW` (Ctrl-L) by drawing the whole screen again, and call `gs_screen_size` then too.
   - Things to think about: files are written whole when closed (`GS_OPEN_WRITE` replaces contents on close, up to `WRITE_MAX`), so saving is simple; there's no way yet to know if the terminal is resized except Ctrl-L.
 - **Done (5 Dec 2026): shell arrow-key tidy-up.** The shell's `read_line` now uses `gs_get_key`, so key decoding lives in one place. Tested in QEMU on a test disk: history, Tab completion (and Tab twice), backspace, Ctrl-C, Esc, an `exec` script, and fast typing.
@@ -135,7 +138,7 @@ After each change:
   - Long lines that wrap onto more rows now edit properly: the shell asks the screen width at each prompt, works out the row and column of every position, and moves up and down rows as needed. All drawing goes through one `update` function that redraws from the first change. Letters like é (several bytes in UTF-8) count as one. Tested at 20 and 120 columns.
   - Test driver tip: the kernel sends the size question a byte at a time, so look for `ESC [6n` in all the output so far, not in each read (otherwise answers are missed and the kernel stops asking).
   - Still not handled: if a program leaves the cursor mid-row (output with no final newline), the prompt starts mid-row and wrapped-line moves are off. Wide characters (emoji, Chinese) count as one column, not two.
-- **Names and aliases (designed 5 Dec 2026, being built):** spec in `docs/names-spec.md`, all of Paul's decisions made. Steps 1 and 2 of 9 done; step 3 (the libgs database library) is next. It answers GS/Edit's open item 1 (typing `gsedit`).
+- **Names and aliases (designed 5 Dec 2026, being built):** spec in `docs/names-spec.md`, all of Paul's decisions made. Steps 1 to 3 of 9 done; step 4 (the libgs names code) is next. It answers GS/Edit's open item 1 (typing `gsedit`).
   - Every command becomes an APP package. `package.info` moves to `name = value` lines: `binary`, `name`, `aliases`, a random `id`, `maker`. The kernel's reader changes from `binary:` to `binary =`.
   - No installer: drop a package in and it works. Priority: `System/Commands` always wins, then `/Apps`, then `Home/Apps` (a personal app can take an `/Apps` name after a warning, asked once).
   - The 3-letter guess goes; the current folder is searched last; clashes ignore case.
@@ -152,6 +155,11 @@ After each change:
     - The Makefile gives Defrag `aliases = defrag`. GS Edit (added by the GS/Edit session) has none yet: step 9 adds `gsedit`. Typing an alias does nothing until the shell learns them (step 7).
     - Tested: 4 `mkvol app` cases (new, rebuild, old format with extra lines, bad id and `""`), and in QEMU on a test disk: Defrag runs; a package with a 600-byte comment before `Binary=online` runs; `binary: online` and `binary = ../x` are refused.
     - Careful: another session may be working in the same folder. `make clean` deletes everything in `build/`, including files it leaves there.
+  - **Step 3 done (5 Dec 2026):** the database library. Paul's choice: plain text for now.
+    - `common/gsdb.c` / `common/include/gsdb.h`: the records in memory (sorted array, binary search, parse and write the text). Shared by libgs and, from step 6, `mkvol`. The Makefile keeps it out of the kernel (`COMMON_SRCS` filter: it needs malloc).
+    - `userland/lib/db.c` / `userland/include/db.h`: `gs_db_open`, `find`, `find_nocase`, `find_field` / `find_next_field`, `first` / `next`, `add`, `update`, `delete`, `count`, `save`, `close`. Reads the whole file, saves in one write (type TXT). Deleting or adding during a walk keeps the walk in step. Opening a damaged file for writing gives `GS_ERR_BAD_FILE` and leaves it alone.
+    - Layout and calls are in `docs/names-spec.md` (The database library).
+    - Tested: a host test of `gsdb.c` with the address checker (adding, clashes, order, finding, escapes, round trip, bad files, 2,000 random keys), and in QEMU with a test program (kept out of the repo) covering every call, a delete during a walk, and a damaged file left unchanged. `type` shows the file.
   - Facts found: `GS_OPEN_WRITE` frees old blocks before writing (not safe if power goes); rename refuses an existing name; GSFS entries have no stable id; short names are also hard-coded in `help.c`.
 - **Commands designed but not built:** `format`, `desktop` (both best left until Phase 4).
 - **Mock-ups:** the desktop mock-up in `designs.html` is an early sketch that's partly superseded.

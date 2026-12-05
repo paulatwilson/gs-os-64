@@ -148,6 +148,11 @@ bool tbc_takes_keys(tb_control *c);
 void tba_paint(void);               /* the alert, if one is up */
 void tbx_paint_and_send(void);
 void tbe_redraw(void);              /* Ctrl-L: send everything, note a resize */
+/* Disposing (window.c, menu.c): queued events naming any of these go. */
+void tbe_forget(tb_window *w, tb_control *c, tb_text *t, tb_menu *m);
+void tbm_forget_window(tb_window *w); /* closes a menu open on its bar */
+void tbc_free(tb_control *c);         /* a control and all it owns */
+void tbt_free(tb_text *t);            /* a text area's buffer and undo */
 /* Alerts and dialogs: around their key loop, so a polite quit waits
  * while they're up and is handed out afterwards (event.c). */
 void tbe_modal_start(void);

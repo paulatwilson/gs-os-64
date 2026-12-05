@@ -1015,6 +1015,21 @@ tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, i
     return t;
 }
 
+void tbt_free(tb_text *t)
+{
+    for (usize i = 0; i < t->nops; i++)
+        free(t->ops[i].text);
+    free(t->ops);
+    free(t->buf);
+    free(t);
+}
+
+void tb_dispose_text(tb_text *t)
+{
+    if (t)
+        tb_dispose_control(t->control);
+}
+
 tb_control *tbt_control(tb_text *t)
 {
     return t->control;

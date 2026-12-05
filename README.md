@@ -50,6 +50,10 @@ and the Toolbox for windowed programs.
   `Home/Settings/<app>.ini`, private to them, as `name = value` lines.
   libgs reads and writes them (`userland/include/settings.h`), keeping
   comments and any lines the app doesn't know.
+- **Databases**: libgs keeps files of records, each found by a key, like
+  Btrieve (`userland/include/db.h`). The file is plain text, one record
+  per line, sorted, so `type` shows it. The name lists will be the first
+  to use it; `mkvol` shares the same code (`common/gsdb.c`).
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,
@@ -250,7 +254,8 @@ kernel/
   lib/             Kernel helpers
   include/         Kernel headers
 common/            Shared by kernel, boot loader, programs and mkvol:
-                   filesystem, disk driver, the API, formatting, dates
+                   filesystem, disk driver, the API, formatting, dates,
+                   databases (gsdb.c: libgs and mkvol only)
 loader/            The boot loader
 userland/
   include/gs.h     libgs: the library programs use
@@ -258,9 +263,10 @@ userland/
   toolbox/         the Toolbox itself (built into libtb, linked only
                    into programs that use it)
   include/settings.h  app settings files (Home/Settings)
+  include/db.h     databases: records found by a key
   lib/             libgs itself (gs.c calls, memory.c malloc,
                    screen.c full-screen helpers and keys,
-                   settings.c app settings)
+                   settings.c app settings, db.c databases)
   system/          init, login, shell, taskmenu and tidy
   commands/        one file per command
   apps/            one file per app (built into an APP package)

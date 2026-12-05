@@ -213,6 +213,36 @@ static void close_menu(void)
     }
 }
 
+/* A window is being disposed: a menu open on its bar closes. */
+void tbm_forget_window(tb_window *w)
+{
+    if (now.window == w) {
+        now.open = false;
+        now.window = NULL;
+    }
+}
+
+void tb_dispose_menu(tb_menu *m)
+{
+    if (!m)
+        return;
+    /* Off every window's bar first, so none is left pointing at it. */
+    for (tb_window *w = tbw_first_made(); w; w = w->made_next) {
+        int k = 0;
+        for (int i = 0; i < w->nmenus; i++)
+            if (w->menus[i] != m)
+                w->menus[k++] = w->menus[i];
+        w->nmenus = k;
+    }
+    close_menu();                    /* the open one may have been it */
+    tbe_forget(NULL, NULL, NULL, m);
+    for (int i = 0; i < m->count; i++)
+        free(m->items[i].text);
+    free(m->items);
+    free(m->title);
+    free(m);
+}
+
 void tbm_end(void)
 {
     now.open = false;
@@ -344,14 +374,20 @@ void tbm_paint_open(void)
 /* ---- Keys ---- */
 
 /* Chooses item `i` of menu `menu`: an event for the program, or, for the
- * Window menu, bringing that window forward. */
+ * Window menu, bringing that window forward (TB_EVENT_FRONT, if it
+ * wasn't already in front). */
 static int choose(tb_menu **menus, int menu, int i, tb_event *e)
 {
     tb_window *w = now.window;
     close_menu();
     if (menus[menu] == &window_menu) {
+        tb_window *was = tb_front_window();
         tb_show_window(window_list[i]);
-        return 1;
+        if (window_list[i] == was)
+            return 1;
+        e->kind = TB_EVENT_FRONT;
+        e->window = window_list[i];
+        return 2;
     }
     e->kind = TB_EVENT_MENU;
     e->menu = menus[menu];

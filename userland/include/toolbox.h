@@ -81,6 +81,8 @@ enum {
     TB_EVENT_QUIT,      /* the system asks the program to end: see tb_cancel_quit */
     TB_EVENT_TIMER,     /* a timer went off: `timer` */
     TB_EVENT_MOUSE,     /* graphics only: a click the Toolbox didn't use */
+    TB_EVENT_FRONT,     /* the user brought `window` to the front (the Window
+                           menu); not sent for the program's own tb_show_window */
 };
 
 typedef struct tb_event {
@@ -146,6 +148,12 @@ void tb_set_info(tb_window *w, const char *text);      /* the info bar under the
 void tb_set_key_bar(tb_window *w, const char *keys);   /* "^S Save  ^O Open  ^Q Quit" */
 void tb_show_window(tb_window *w);                     /* show it, at the front */
 void tb_close_window(tb_window *w);                     /* hide it; it can be shown again */
+/* Disposing gives the memory back, as the IIgs Toolbox's Dispose calls
+ * did. A window or dialog goes with all its controls and text areas
+ * (their text and undo too); its menus stay, since other windows may
+ * share them. Pointers to anything disposed must not be used again.
+ * Events still waiting that name it are dropped. */
+void tb_dispose_window(tb_window *w);
 void tb_content_size(tb_window *w, int *rows, int *columns);
 tb_window *tb_front_window(void);                      /* the one keys go to, or NULL */
 
@@ -172,8 +180,9 @@ tb_window *tb_front_window(void);                      /* the one keys go to, or
  *
  * In text a Window menu is added at the end of the bar when a program
  * has more than one full-screen window shown: it lists them, ticks the
- * front one, and choosing one brings it forward. The program isn't
- * told; tb_front_window says which is in front. */
+ * front one, and choosing one brings it forward. The program gets
+ * TB_EVENT_FRONT (`window`), so it can update its menus for that window;
+ * tb_front_window also says which is in front. */
 
 #define TB_ITEM_DISABLED  1
 #define TB_ITEM_TICKED    2
@@ -184,6 +193,8 @@ void tb_add_separator(tb_menu *m);
 void tb_set_item(tb_menu *m, int item, int flags);      /* TB_ITEM_ flags, replacing the old ones */
 int  tb_get_item(tb_menu *m, int item);                 /* its flags */
 void tb_set_menu_bar(tb_window *w, tb_menu **menus, int count);
+/* Frees a menu and its items, and takes it off every window's bar. */
+void tb_dispose_menu(tb_menu *m);
 
 /* ---- Control Manager ----
  *
@@ -256,6 +267,9 @@ usize tb_get_text(tb_control *c, char *out, usize max);
 /* Which control has the keys; tb_focus moves them (a text field's text
  * is then selected). */
 void tb_focus(tb_control *c);
+/* Frees one control and what it holds (a list's rows, a field's text).
+ * If it had the keys, the next control that takes keys gets them. */
+void tb_dispose_control(tb_control *c);
 tb_control *tb_get_focus(tb_window *w);
 void tb_set_colour(tb_control *c, int colour);  /* a TB_ colour */
 void tb_show_control(tb_control *c, bool show);
@@ -363,6 +377,9 @@ bool tb_save_file(const char *prompt, const char *suggested, char *path, usize m
 /* `rows` or `columns` of 0 take the rest of the window, following its
  * size. The area starts empty. */
 tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, int flags);
+/* Frees a text area, its text and its undo (tb_dispose_window does this
+ * for every area in a window). */
+void tb_dispose_text(tb_text *t);
 
 /* Replaces all the text (a file just opened, say). Undo starts afresh and
  * the text counts as unchanged. False if there wasn't the memory. */

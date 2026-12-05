@@ -476,7 +476,7 @@ static void close_doc(struct doc *d)
     d->in_use = false;
     tb_close_window(d->w);
     if (!open_count())
-        tb_quit();         /* in text there's nothing to show without a window */
+        new_untitled();    /* GS/Edit stays open (Paul's decision); Quit ends it */
 }
 
 /* Quit, from the menu or because the system asks (logout, shutdown).
@@ -521,7 +521,8 @@ static tb_window *find_dlg, *replace_dlg, *line_dlg;
 static tb_control *find_field, *find_case, *find_way;
 static tb_control *rep_what, *rep_with, *rep_case;
 static tb_control *line_field;
-static char find_what[256];
+static char find_what[256];   /* the last search, for ^F again */
+static int find_how;
 
 static void make_dialogs(void)
 {
@@ -565,18 +566,6 @@ static void use_selection(struct doc *d, tb_control *field)
         tb_set_text(field, sel);
 }
 
-static void do_find(struct doc *d)
-{
-    use_selection(d, find_field);
-    if (tb_run_dialog(find_dlg) != 1)
-        return;
-    tb_get_text(find_field, find_what, sizeof(find_what));
-    int how = (tb_get_value(find_case) ? TB_FIND_MATCH_CASE : 0)
-            | (tb_get_value(find_way) == 1 ? TB_FIND_BACKWARDS : 0);
-    if (find_what[0] && !tb_text_find(d->t, find_what, how))
-        not_found(find_what);
-}
-
 static bool same_text(const char *a, const char *b, bool match_case)
 {
     for (; *a && *b; a++, b++) {
@@ -589,6 +578,26 @@ static bool same_text(const char *a, const char *b, bool match_case)
             return false;
     }
     return *a == *b;
+}
+
+/* ^F: while the last match is still selected, finds the next one at
+ * once ("press ^F again"); otherwise asks what to find. */
+static void do_find(struct doc *d)
+{
+    char sel[256];
+    usize n = tb_text_get_selected(d->t, sel, sizeof(sel));
+    bool again = find_what[0] && n > 0 && n < sizeof(sel)
+              && same_text(sel, find_what, find_how & TB_FIND_MATCH_CASE);
+    if (!again) {
+        use_selection(d, find_field);
+        if (tb_run_dialog(find_dlg) != 1)
+            return;
+        tb_get_text(find_field, find_what, sizeof(find_what));
+        find_how = (tb_get_value(find_case) ? TB_FIND_MATCH_CASE : 0)
+                 | (tb_get_value(find_way) == 1 ? TB_FIND_BACKWARDS : 0);
+    }
+    if (find_what[0] && !tb_text_find(d->t, find_what, find_how))
+        not_found(find_what);
 }
 
 static void do_replace(struct doc *d)
@@ -606,9 +615,10 @@ static void do_replace(struct doc *d)
     tb_get_text(rep_with, with, sizeof(with));
     if (!what[0])
         return;
-    strlcpy(find_what, what, sizeof(find_what));
     bool match_case = tb_get_value(rep_case);
     int how = match_case ? TB_FIND_MATCH_CASE : 0;
+    strlcpy(find_what, what, sizeof(find_what));
+    find_how = how;
     if (b == 1) {                       /* Replace All */
         usize n = tb_text_replace_all(d->t, what, with, how);
         if (!n) {
@@ -771,7 +781,7 @@ int main(int argc, char **argv)
             close_doc(d);
         else if (e.kind == TB_EVENT_QUIT)
             quit_all(true);
-        update();
+        update();          /* after every event, TB_EVENT_FRONT included */
     }
     tb_end();
     gs_settings_close(cfg);

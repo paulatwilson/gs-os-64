@@ -180,7 +180,9 @@ gs_db_close(db);                     /* saves, if opened for writing */
 - **Stored as a sorted file at first.** With about 100 records, reading it whole is quick.
 - **Can become a B-tree later,** when the file index needs it, without changing the programs that use it.
 - **A second key** (finding records by package id) can be a second sorted section in the same file.
-- The exact calls and file layout are to be designed when it's built.
+- **Built 5 Dec 2026** (Paul's choice: plain text for now). Calls in `userland/include/db.h`: `gs_db_open(path, GS_DB_READ or GS_DB_WRITE, &err)`, `gs_db_find`, `gs_db_find_nocase`, `gs_db_find_field` / `gs_db_find_next_field` (by any field, such as the package id: a simple scan), `gs_db_first` / `gs_db_next`, `gs_db_add`, `gs_db_update`, `gs_db_delete`, `gs_db_count`, `gs_db_save`, `gs_db_close`.
+- **File layout** (`common/include/gsdb.h`): a `#` comment line, then one record per line, fields between tabs, the key first. Tabs, newlines and backslashes in a field are written `\t`, `\n`, `\\`. Sorted by key ignoring capitals, then exactly, so `Cat` sits next to `cat`. Up to 12 fields and 4,096 characters a record. Saved as type TXT.
+- A second key is a scan for now; with about 100 records that's quick.
 
 ## Not yet
 

@@ -38,7 +38,8 @@ ASFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 -g $(INCLUDES)
 
 # ---- What goes into each program ----
 
-COMMON_SRCS := $(wildcard common/*.c)
+# gsdb.c (databases) needs malloc, so only libgs and mkvol use it.
+COMMON_SRCS := $(filter-out common/gsdb.c,$(wildcard common/*.c))
 LIB_SRCS    := $(wildcard kernel/lib/*.c)
 HAL_SRCS    := $(wildcard kernel/hal/$(BOARD)/*.c)
 
@@ -63,7 +64,7 @@ USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
                -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
                -mgeneral-regs-only -O2 -g -Wall -Wextra -std=gnu11 $(USER_INCLUDES) $(EXTRA_CFLAGS)
 LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
-              common/filetypes.c
+              common/filetypes.c common/gsdb.c
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
 USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h userland/toolbox/*.h)
 

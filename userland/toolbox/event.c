@@ -33,6 +33,21 @@ static void push(const tb_event *e)
     }
 }
 
+/* Something is being disposed: queued events that name it go. */
+void tbe_forget(tb_window *w, tb_control *c, tb_text *t, tb_menu *m)
+{
+    int kept = 0;
+    for (int i = 0; i < queue_count; i++) {
+        tb_event *e = &queue[(queue_head + i) % QUEUE];
+        if ((w && e->window == w) || (c && e->control == c) ||
+            (t && e->text == t) || (m && e->menu == m))
+            continue;
+        queue[(queue_head + kept) % QUEUE] = *e;
+        kept++;
+    }
+    queue_count = kept;
+}
+
 /* ---- Timers ---- */
 
 #define TIMERS 16
