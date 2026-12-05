@@ -36,7 +36,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - **Boot chime:** original, plays at startup
 - **Login:** pick a user from round coloured icons, then type a password; Shut Down and Restart sit at the bottom
 - **CLI login:** banner with a rainbow strip and version, then type a user name and password; no user list is shown, so a future SSH server never gives user names away
-- **After CLI login:** a welcome line with the last login time, then the prompt in the user's home folder
+- **After CLI login:** the disk badge in text (half-block dots, drawn in `login.c`) with GS/OS 64 under it, then a welcome line with the last login time, then the prompt in the user's home folder
 
 **Access groups** (starting set, to expand later)
 
@@ -77,6 +77,8 @@ The first boot with no user accounts runs a setup assistant, which creates the f
 3. Choose the default mode: CLI or Desktop
 4. Done: log in as the new admin
 
+The colour and mode are stored with the account at first, then copied into the person's own `Home/Settings/System Settings.ini` at their first login (5 Dec 2026). From then on that file is what counts, and System Settings changes it.
+
 - Runs as text questions in CLI mode, or as a window on the desktop
 - Guest is off by default; an admin can turn it on in the Users panel
 - Setup never runs again once an admin exists
@@ -94,7 +96,7 @@ The command line is based on ProDOS, with modern long file names.
 - A possible future 8-bit compatibility mode may revisit capitals
 - `Home` stands for the user's own folder: the prompt shows `Home ]`, and inside it `Home/Projects ]`
 - The `home` command always takes you back to your home folder
-- Each user has a colour, used for their welcome line and prompt path
+- Each user has a colour, used for their welcome line and prompt path. It's their own setting (System Settings > Appearance), private to them; the shell rereads it at each prompt, so a change shows at once
 - Built into the shell, because only the shell can change its own current folder: `home` and changing folder (`prefix`). Everything else is a separate program
 - `Home` is the one agreed exception to "what you see is what's on disk"
 
@@ -104,6 +106,7 @@ The command line is based on ProDOS, with modern long file names.
 - Each shell has its own console: its own keys, and a record of its last 16 KB of output. Only the front one is on screen, like the Linux text consoles
 - Console 0 is the system's (init, login, the task menu and start-up items); shells use 1 to 7
 - Switching clears the screen and plays the shell's record back, so you see what it printed while you were away
+- Clearing the screen (ESC [ 2 J) starts a console's record afresh, so cleared text never comes back. Login clears console 0 once the first shell is up and again at logout, so the next person at the login prompt doesn't see the last one's login or start-up items' output (fixed 5 Dec 2026: the old login text used to replay after logout)
 - `newshell` (short `new`) or **Ctrl-E** opens a new shell and switches to it
 - **Ctrl-N** goes to the next shell. Ctrl-Tab is the intended key, but over a terminal it arrives as a plain Tab, so it can't be told apart from Tab completion. Ctrl-Tab comes with the Pi keyboard driver, like Ctrl+Alt+Esc
 - With more than one shell open, the prompt starts with its number in grey: `2 Home ]`
@@ -228,6 +231,7 @@ The desktop is dark, with the six retro rainbow colours as highlights.
 - In CLI mode, the same panels open as text menus
 - Startup panel: start in CLI or Desktop, boot chime on or off, chime volume, log in as a set user or ask each time
 - Access: changing settings is admin only to start; wider access can come later
+- **Built first (5 Dec 2026): System Settings**, for each person's own settings, like macOS's System Settings. Panels so far: Appearance (CLI colour), Startup (start in CLI or GUI) and File Colours (the colour each file type shows in, in cat; defaults match the Finder folder colours, and only changed colours are written to the file). These live in `Home/Settings/System Settings.ini`, not the shared `System/Accounts`, so each person has their own. Panels are built into the app for now, not separate CDev programs
 
 **Alerts**
 

@@ -316,6 +316,22 @@ int gs_settings_set_text(gs_settings *s, const char *name, const char *value)
     return GS_OK;
 }
 
+int gs_settings_remove(gs_settings *s, const char *name)
+{
+    if (!s || !name)
+        return GS_ERR_BAD_NAME;
+    const char *v;
+    usize v_len;
+    int i;
+    while ((i = find(s, name, &v, &v_len)) >= 0) {   /* every copy, or the next would show */
+        free(s->lines[i]);
+        memmove(&s->lines[i], &s->lines[i + 1], (usize)(s->count - i - 1) * sizeof(char *));
+        s->count--;
+        s->changed = true;
+    }
+    return GS_OK;
+}
+
 /* A line that already means the same (ON for on, 007 for 7) is left as
  * the person wrote it. Asking twice with different fallbacks tells "set
  * to this" apart from "missing or unreadable". */
@@ -394,4 +410,92 @@ int gs_settings_save(gs_settings *s)
             gs_set_access(s->path, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
     }
     return err;
+}
+
+/* ---- Colours ---- */
+
+int gs_settings_colour(gs_settings *s, const char *name, int fallback)
+{
+    char v[16];
+    if (gs_settings_text(s, name, v, sizeof(v), NULL))
+        for (int i = 0; i < 6; i++)
+            if (same_name(v, strlen(v), gs_colour_names[i]))
+                return i;
+    return fallback;
+}
+
+int gs_settings_set_colour(gs_settings *s, const char *name, int colour)
+{
+    if (colour < 0 || colour > 5)
+        return GS_ERR_BAD_NAME;
+    if (gs_settings_colour(s, name, -1) == colour)
+        return GS_OK;                   /* "blue" already means Blue */
+    return gs_settings_set_text(s, name, gs_colour_names[colour]);
+}
+
+/* ---- File colours ---- */
+
+const char *const gs_file_colour_names[GS_FILE_COLOURS] = {
+    "Green", "Yellow", "Orange", "Red", "Purple", "Blue", "White", "Grey", "Plain"
+};
+
+/* The defaults match the Finder's folder colours: Apps orange, System
+ * blue, Documents purple. */
+const char *const gs_file_types[GS_FILE_TYPES] = {
+    GS_FOLDER_TYPE, "APP", "SYS", "BIN", "TXT", "JSON", "DAT"
+};
+static const int file_defaults[GS_FILE_TYPES] = {
+    GS_FILE_WHITE, 2 /* Orange */, 5 /* Blue */, 0 /* Green */, 4 /* Purple */,
+    1 /* Yellow */, GS_FILE_GREY
+};
+
+int gs_file_colour_default(const char *type)
+{
+    for (int i = 0; i < GS_FILE_TYPES; i++)
+        if (same_name(type, strlen(type), gs_file_types[i]))
+            return file_defaults[i];
+    return GS_FILE_PLAIN;
+}
+
+static void file_colour_name(char *out, usize size, const char *type)
+{
+    snprintf(out, size, "%s colour", type);
+}
+
+int gs_file_colour(gs_settings *s, const char *type)
+{
+    char name[32], v[16];
+    file_colour_name(name, sizeof(name), type);
+    if (s && gs_settings_text(s, name, v, sizeof(v), NULL)) {
+        for (int i = 0; i < GS_FILE_COLOURS; i++)
+            if (same_name(v, strlen(v), gs_file_colour_names[i]))
+                return i;
+        if (same_name(v, strlen(v), "Gray"))
+            return GS_FILE_GREY;
+    }
+    return gs_file_colour_default(type);
+}
+
+int gs_settings_set_file_colour(gs_settings *s, const char *type, int colour)
+{
+    if (colour < 0 || colour >= GS_FILE_COLOURS)
+        return GS_ERR_BAD_NAME;
+    char name[32];
+    file_colour_name(name, sizeof(name), type);
+    if (colour == gs_file_colour_default(type))
+        return gs_settings_remove(s, name);
+    if (gs_file_colour(s, type) == colour)
+        return GS_OK;                   /* "red" already means Red */
+    return gs_settings_set_text(s, name, gs_file_colour_names[colour]);
+}
+
+const char *gs_file_colour_code(int colour)
+{
+    if (colour >= 0 && colour < 6)
+        return gs_colours[colour];
+    if (colour == GS_FILE_WHITE)
+        return C_WHITE;
+    if (colour == GS_FILE_GREY)
+        return C_GREY;
+    return "";
 }

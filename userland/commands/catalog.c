@@ -1,8 +1,15 @@
 /* catalog (cat): list a folder, like ProDOS CATALOG.
  *   cat              short listing of the current folder
  *   cat -v [folder]  full listing: type, size, modified, owner, group, access
- *                    (the size counts both forks, data and resources)
+ *                    (the size counts both forks, data and resources;
+ *                    an APP package shows the total of everything in it)
  *   cat -a           include hidden files
+ *
+ * Names are coloured by type: each person's own file colours, from their
+ * System Settings (the File Colours panel, or by hand for any type; see
+ * settings.h). Without one, a type has its default: folders white, APP
+ * orange, SYS blue, BIN green, TXT purple, JSON yellow, DAT grey, and
+ * other types plain.
  *
  * Access is three blocks of letters: the owner, the group, then everyone
  * else. Each is C R U D X: create (in a folder), read, update, delete,
@@ -16,6 +23,18 @@
 #include "gs.h"
 #include "accounts.h"
 #include "access_text.h"
+#include "settings.h"
+
+/* Your System Settings, read once; NULL if there's no memory for them
+ * (then everything gets its default). */
+static gs_settings *settings;
+
+/* The colour a name is shown in: yours for its type, or the default. */
+static const char *type_colour(const struct gs_file_info *info)
+{
+    bool folder = (info->flags & GS_FLAG_FOLDER) && strcmp(info->type, "APP") != 0;
+    return gs_file_colour_code(gs_file_colour(settings, folder ? GS_FOLDER_TYPE : info->type));
+}
 
 static void size_text(char *out, u64 bytes)
 {
@@ -33,6 +52,32 @@ static void size_text(char *out, u64 bytes)
     out[o++] = unit[0];
     out[o++] = unit[1];
     out[o] = '\0';
+}
+
+/* Everything inside a package, both forks of every file, counting any
+ * folders inside it too. Each level keeps a folder open, so stop well
+ * short of a program's 16 open files. */
+#define PACKAGE_DEPTH 8
+
+static u64 package_size(const char *path, int depth)
+{
+    int fd = gs_open(path, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return 0;
+    u64 total = 0;
+    struct gs_file_info info;
+    while (gs_read_folder(fd, &info) == 1) {
+        if (info.flags & GS_FLAG_FOLDER) {
+            if (depth < PACKAGE_DEPTH) {
+                char inner[256];
+                path_join(inner, sizeof(inner), path, info.name);
+                total += package_size(inner, depth + 1);
+            }
+        } else
+            total += info.size + info.resource_size;
+    }
+    gs_close(fd);
+    return total;
 }
 
 static void print_date(u64 secs, int this_year)
@@ -91,6 +136,8 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    settings = gs_settings_open(GS_SYSTEM_SETTINGS);
+
     struct date_time now;
     date_from_seconds(gs_time(), &now);
 
@@ -105,7 +152,7 @@ int main(int argc, char **argv)
         count++;
         bool app = strcmp(info.type, "APP") == 0;
         bool folder = (info.flags & GS_FLAG_FOLDER) && !app;
-        const char *colour = folder ? C_BLUE : app ? C_GREEN : "";
+        const char *colour = type_colour(&info);
         if (!verbose) {
             printf("  %s%-24s" C_RESET " %s\n", colour, info.name, info.type);
             continue;
@@ -119,7 +166,11 @@ int main(int argc, char **argv)
             name[17] = '\0';
         }
         char size[16] = "-";
-        if (!(info.flags & GS_FLAG_FOLDER))
+        if (app) {
+            char inside[256];
+            path_join(inside, sizeof(inside), path, info.name);
+            size_text(size, package_size(inside, 1));          /* the whole package */
+        } else if (!folder)
             size_text(size, info.size + info.resource_size);   /* both forks, as in ProDOS */
         char owner[32];
         user_name(info.owner, owner, sizeof(owner));
@@ -138,6 +189,8 @@ int main(int argc, char **argv)
         printf("\n");
     }
     gs_close(fd);
+    if (settings)
+        gs_settings_close(settings);
 
     struct gs_volume_info vol;
     gs_volume(&vol);

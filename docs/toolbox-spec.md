@@ -64,6 +64,7 @@ while (tb_next_event(&e, TB_FOREVER)) {
 | `TB_EVENT_RESIZE` | A window changed size (in text: the terminal did) |
 | `TB_EVENT_QUIT` | The system asks the program to end (logout, shut down, restart). See Polite quit below |
 | `TB_EVENT_FRONT` | The user brought a window to the front with the Window menu (text only) |
+| `TB_EVENT_SELECT` | A list's highlight moved (`control`, `item` = the row), so a sidebar can show its panel at once. Return on the row is still `TB_EVENT_CONTROL` (added 5 Dec 2026 for System Settings) |
 | `TB_EVENT_TIMER` | A timer the program set has gone off (the task menu refreshes once a second) |
 | `TB_EVENT_MOUSE` | Graphics only: a click the Toolbox didn't handle itself |
 

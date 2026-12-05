@@ -15,6 +15,7 @@
 
 #include "gs.h"
 #include "accounts.h"
+#include "settings.h"
 
 static struct account accounts[MAX_ACCOUNTS];
 
@@ -22,6 +23,73 @@ static void rainbow(void)
 {
     print("\n  \x1b[48;5;70m  \x1b[48;5;214m  \x1b[48;5;208m  "
           "\x1b[48;5;160m  \x1b[48;5;91m  \x1b[48;5;38m  " C_RESET);
+}
+
+/* The system badge (design-notes.md): a 3.5" disk with a rainbow label
+ * and a round bite out of the top-right corner, cutting into the shutter.
+ * One letter per dot; each character on screen is two dots, one above
+ * the other (the top in the ▀'s own colour, the bottom behind it), so
+ * the dots come out square. */
+#define BADGE_COLS 16
+#define BADGE_ROWS 14
+static const char *const badge_dots[BADGE_ROWS] = {
+    "DDDDSSSSSS......",
+    "DDDDSSSHHSS.....",
+    "DDDDSSSHHSS.....",
+    "DDDDSSSHHSSD....",
+    "DDDDSSSSSSSDDD..",
+    "DDDDDDDDDDDDDDDD",
+    "DDGGGGGGGGGGGGDD",
+    "DDYYYYYYYYYYYYDD",
+    "DDOOOOOOOOOOOODD",
+    "DDRRRRRRRRRRRRDD",
+    "DDPPPPPPPPPPPPDD",
+    "DDBBBBBBBBBBBBDD",
+    "DDDDDDDDDDDDDDDD",
+    "DDDDDDDDDDDDDDDD",
+};
+
+/* A dot's colour on the 256-colour palette, or -1 for none. */
+static int badge_colour(char dot)
+{
+    switch (dot) {
+    case 'D': return 250;   /* the disk */
+    case 'S': return 244;   /* the shutter */
+    case 'H': return 238;   /* the hole in it */
+    case 'G': return 70;    /* the rainbow, as in C_GREEN and the rest */
+    case 'Y': return 214;
+    case 'O': return 208;
+    case 'R': return 160;
+    case 'P': return 91;
+    case 'B': return 38;
+    default:  return -1;
+    }
+}
+
+/* The badge, with GS/OS 64 centred under it. */
+static void badge(void)
+{
+    char line[BADGE_COLS * 32 + 16];
+    print("\n");
+    for (int r = 0; r < BADGE_ROWS; r += 2) {
+        usize n = 0;
+        n += snprintf(line + n, sizeof(line) - n, "  ");
+        for (int c = 0; c < BADGE_COLS; c++) {
+            int top = badge_colour(badge_dots[r][c]);
+            int bottom = badge_colour(badge_dots[r + 1][c]);
+            if (top < 0 && bottom < 0)
+                n += snprintf(line + n, sizeof(line) - n, C_RESET " ");
+            else if (top < 0)
+                n += snprintf(line + n, sizeof(line) - n, C_RESET "\x1b[38;5;%dm\xe2\x96\x84", bottom);  /* ▄ */
+            else if (bottom < 0)
+                n += snprintf(line + n, sizeof(line) - n, C_RESET "\x1b[38;5;%dm\xe2\x96\x80", top);     /* ▀ */
+            else
+                n += snprintf(line + n, sizeof(line) - n, "\x1b[38;5;%d;48;5;%dm\xe2\x96\x80", top, bottom);
+        }
+        snprintf(line + n, sizeof(line) - n, C_RESET "\n");
+        print(line);
+    }
+    printf("\n  %*s" C_WHITE "GS/OS 64" C_RESET "\n", (BADGE_COLS - 8) / 2, "");
 }
 
 static int ask(const char *label, char *buf, int max, bool hidden)
@@ -116,6 +184,37 @@ static void setup(void)
 
 /* ---- A session ---- */
 
+/* Their colour and start mode, from their own System Settings
+ * (settings.h). Accounts made before those moved to Home/Settings kept
+ * them in System/Accounts: they're copied over once, into a file the
+ * person owns, so System Settings shows what login uses. */
+static int personal_settings(const struct account *a, const char *home, char *mode, usize max)
+{
+    char folder[600], file[64], path[700];
+    path_join(folder, sizeof(folder), home, "Settings");
+    snprintf(file, sizeof(file), "%s.ini", GS_SYSTEM_SETTINGS);
+    path_join(path, sizeof(path), folder, file);
+
+    gs_settings *s = gs_settings_open_file(path);
+    char text[16];
+    bool had_colour = gs_settings_text(s, GS_SET_COLOUR, text, sizeof(text), NULL);
+    bool had_mode = gs_settings_text(s, GS_SET_START_IN, mode, max,
+                                     strcmp(a->mode, "desktop") == 0 ? "desktop" : "cli");
+    int colour = gs_settings_colour(s, GS_SET_COLOUR, (int)(a->colour % 6));
+    if (s && (!had_colour || !had_mode)) {
+        struct gs_file_info info;
+        bool is_new = gs_info(path, &info) == GS_ERR_NOT_FOUND;
+        if (!had_colour)
+            gs_settings_set_colour(s, GS_SET_COLOUR, colour);
+        if (!had_mode)
+            gs_settings_set_text(s, GS_SET_START_IN, mode);
+        if (gs_settings_save(s) == GS_OK && is_new)
+            gs_set_owner(path, a->uid, a->group);    /* theirs, not the system's */
+    }
+    gs_settings_close(s);
+    return colour;
+}
+
 static void start_as(const char *path, const char *name, const struct gs_identity *who)
 {
     char *args[1] = { (char *)name };
@@ -191,27 +290,33 @@ static void session(struct account *a, int index, int count)
     gs_console(GS_CONSOLE_ATTACH, first);
     gs_console(GS_CONSOLE_SWITCH, first);
 
-    printf("\n  %sWelcome%s, %s." C_RESET "\n", gs_colours[a->colour],
+    account_make_home(a);       /* adds any standard folders it's missing */
+    char mode[16];
+    int colour = personal_settings(a, home, mode, sizeof(mode));
+
+    badge();
+    printf("\n  %sWelcome%s, %s." C_RESET "\n", gs_colours[colour],
            a->last_login ? " back" : "", a->name);
     if (a->last_login) {
         printf(C_GREY "  Last login: ");
         print_date(a->last_login);
         printf(C_RESET "\n");
     }
+    if (strcmp(mode, "desktop") == 0)
+        printf(C_GREY "  The desktop isn't built yet, so you're in the CLI for now." C_RESET "\n");
     char since[24];
     snprintf(since, sizeof(since), "%lu", (unsigned long)a->last_login);
     a->last_login = gs_time();
     accounts_save(accounts, count);
     (void)index;
 
-    account_make_home(a);       /* adds any standard folders it's missing */
     struct gs_file_info info;
 
     struct gs_identity who;
     memset(&who, 0, sizeof(who));
     who.uid = a->uid;
     who.group = a->group;
-    who.colour = a->colour;
+    who.colour = (u32)colour;
     strlcpy(who.name, a->name, sizeof(who.name));
     strlcpy(who.home, home, sizeof(who.home));
 
@@ -240,6 +345,10 @@ static void session(struct account *a, int index, int count)
         shells[i] = -1;
     open_shell(&who, first, root, since);
     gs_console(GS_CONSOLE_ATTACH, 0);
+
+    /* Console 0 is behind the shell now: clearing it here wipes its
+     * record (the login prompts), so nobody sees them after logout. */
+    gs_clear_screen();
 
     bool logout = false;
     for (;;) {
@@ -285,6 +394,7 @@ static void session(struct account *a, int index, int count)
         }
     }
     stop_all(a->uid);
+    gs_clear_screen();          /* and anything the session printed on console 0 */
     printf("\n  " C_GREY "Logged out." C_RESET "\n");
 }
 

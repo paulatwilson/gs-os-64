@@ -11,6 +11,7 @@
 
 #include "gs.h"
 #include "accounts.h"
+#include "settings.h"
 
 static struct account list[MAX_ACCOUNTS];
 
@@ -30,7 +31,10 @@ int main(int argc, char **argv)
     gs_get_user(&me);
 
     if (argc == 1) {
-        printf("  You are %s%s" C_RESET ", in the %s group.\n", gs_colours[me.colour % 6],
+        gs_settings *s = gs_settings_open(GS_SYSTEM_SETTINGS);
+        int colour = gs_settings_colour(s, GS_SET_COLOUR, (int)(me.colour % 6));
+        gs_settings_close(s);
+        printf("  You are %s%s" C_RESET ", in the %s group.\n", gs_colours[colour],
                me.name, group_name(me.group));
         printf(C_GREY "  Home: %s" C_RESET "\n", me.home);
         return 0;
@@ -44,10 +48,10 @@ int main(int argc, char **argv)
             printf(C_RED "  user: %s" C_RESET "\n", gs_error_text(n));
             return 1;
         }
-        printf(C_GREY "  %-20s %-8s %s" C_RESET "\n", "Name", "Group", "Colour");
+        /* Colours are each person's own (System Settings), so not here. */
+        printf(C_GREY "  %-20s %s" C_RESET "\n", "Name", "Group");
         for (int i = 0; i < n; i++)
-            printf("  %s%-20s" C_RESET " %-8s %s\n", gs_colours[list[i].colour], list[i].name,
-                   group_name(list[i].group), gs_colour_names[list[i].colour]);
+            printf("  %-20s %s\n", list[i].name, group_name(list[i].group));
         return 0;
     }
 

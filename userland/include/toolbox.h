@@ -85,6 +85,8 @@ enum {
     TB_EVENT_MOUSE,     /* graphics only: a click the Toolbox didn't use */
     TB_EVENT_FRONT,     /* the user brought `window` to the front (the Window
                            menu); not sent for the program's own tb_show_window */
+    TB_EVENT_SELECT,    /* a list's highlight moved: `control`, `item` = the row
+                           (Return on the row still gives TB_EVENT_CONTROL) */
 };
 
 typedef struct tb_event {
@@ -205,8 +207,8 @@ void tb_dispose_menu(tb_menu *m);
  * (the task menu's tabs sit there).
  *
  * Keys: Up, Down, Page Up, Page Down, Home and End move a list's
- * highlight, and Return picks the row (TB_EVENT_CONTROL, `item` = the
- * row). Left and Right change tabs (TB_EVENT_CONTROL, `item` = the new
+ * highlight (TB_EVENT_SELECT, `item` = the row), and Return picks the
+ * row (TB_EVENT_CONTROL, `item` = the row). Left and Right change tabs (TB_EVENT_CONTROL, `item` = the new
  * tab). Tab moves between controls that take keys, and Shift-Tab goes
  * back; if there's only one, Tab changes tabs instead. In a text area
  * Tab types, so Shift-Tab moves on out of it. Keys no control uses come

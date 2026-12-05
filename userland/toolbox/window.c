@@ -515,8 +515,15 @@ int tbw_key(int key, tb_event *e)
             to = -100;
         }
         if (to != -100) {
+            int was = f->value;
             tb_set_value(f, to);
-            return 1;
+            if (f->value == was)
+                return 1;
+            e->kind = TB_EVENT_SELECT;   /* the highlight moved */
+            e->control = f;
+            e->window = w;
+            e->item = f->value;
+            return 2;
         }
     }
 

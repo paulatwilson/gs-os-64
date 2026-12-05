@@ -1,7 +1,9 @@
 /* The GS/OS 64 shell.
  *
  * ProDOS-style, modernised:
- *   - The prompt shows where you are in colour, then a white ]
+ *   - The prompt shows where you are in colour, then a white ]. The
+ *     colour is yours, from System Settings, read at each prompt so a
+ *     change shows straight away
  *   - Names can have spaces: put them in quotes, "Old Ideas"
  *   - Every command is a separate program, except the four that change
  *     the shell itself: prefix and home (its folder), exit and logout
@@ -22,6 +24,7 @@
 
 #include "gs.h"
 #include "names.h"
+#include "settings.h"
 
 #define LINE_MAX     512
 #define MAX_ARGS     32
@@ -30,6 +33,7 @@
 static char volume_root[300];       /* "/Hard Disk" */
 static char home[512];
 static const char *prompt_colour = C_BLUE;
+static int login_colour = 5;        /* from login, if your settings say none */
 static char history[HISTORY][LINE_MAX];
 static int history_count;
 
@@ -61,8 +65,17 @@ static void settle(int column)
         print(" \r");
 }
 
+/* Your CLI colour, from your own System Settings (settings.h). */
+static void read_colour(void)
+{
+    gs_settings *s = gs_settings_open(GS_SYSTEM_SETTINGS);
+    prompt_colour = gs_colours[gs_settings_colour(s, GS_SET_COLOUR, login_colour)];
+    gs_settings_close(s);
+}
+
 static void show_prompt(void)
 {
+    read_colour();
     int rows;
     gs_screen_size(&rows, &screen_cols);
     if (screen_cols < 2)
@@ -935,7 +948,7 @@ int main(int argc, char **argv)
     bool admin = false;
     if (gs_get_user(&me) == GS_OK) {
         if (me.colour < 6)
-            prompt_colour = gs_colours[me.colour];
+            login_colour = (int)me.colour;
         admin = me.group == GS_GROUP_ADMIN || me.group == GS_GROUP_SYSTEM;
     }
 

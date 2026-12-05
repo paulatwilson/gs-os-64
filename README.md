@@ -75,7 +75,14 @@ and the Toolbox for windowed programs.
   description. At login, your first shell notes clashes found since
   your last login: in `System/Commands` and `/Apps` for admins, in your
   `Home/Apps` for everyone. Each clash keeps the date it was found.
-  GS Edit runs as `gsedit` too, and Defrag as `defrag`.
+  GS Edit runs as `gsedit` too, Defrag as `defrag`, and System
+  Settings as `settings`.
+- **System Settings** (`/Apps/System Settings`, or `settings`): your own
+  settings, like macOS: panels down the left, the chosen one on the
+  right. Appearance has your CLI colour; Startup has CLI or GUI. Each
+  change is saved at once to your private `Home/Settings/System
+  Settings.ini`, so every person has their own. The shell shows a new
+  colour at its next prompt
 - **Hidden files**: `gs_set_hidden(path, yes/no)` hides a file or folder
   (needs U). It's its own attribute, apart from the lock. `cat -a` shows
   hidden files.
@@ -106,11 +113,13 @@ and the Toolbox for windowed programs.
   It starts everything in `System/Startup`, then **login**, and restarts
   anything that stops (giving up after 5 quick failures).
 - **First-time setup**: on a new disk, login asks for the first admin's
-  name, password, colour and start mode.
+  name, password, colour and start mode. At their first login these go
+  into their own `Home/Settings/System Settings.ini`; change them later
+  in System Settings.
 - **Login**: type your user name and password (names are never listed).
   Passwords are stored salted and hashed with PBKDF2-SHA256, never as
   text, in `System/Accounts`, which only the system and admins can read.
-- **After login**: your colour, your `Home` (`Users/<name>`, private to
+- **After login**: your colour (from your own System Settings), your `Home` (`Users/<name>`, private to
   you), the task menu, and anything in your `Home/Startup` folder (like
   macOS LaunchAgents). `logout` stops everything you started. Toolbox
   programs are asked first, so they can save; Cancel calls the logout
@@ -122,7 +131,9 @@ and the Toolbox for windowed programs.
     terminal it arrives as a plain Tab. It comes with the Pi keyboard
     driver.)
   - Switching back puts the shell's recent output back on screen,
-    including anything printed while you were away
+    including anything printed while you were away. Clearing the
+    screen clears that record too, so after logout the login screen
+    starts fresh
   - With more than one open, the prompt starts with the shell's number:
     `2 Home ]`
   - `exit` closes this shell; closing the last one logs you out.

@@ -57,10 +57,52 @@ bool gs_settings_text(gs_settings *s, const char *name, char *out, usize size, c
 int  gs_settings_set_on(gs_settings *s, const char *name, bool on);
 int  gs_settings_set_number(gs_settings *s, const char *name, i64 n);
 int  gs_settings_set_text(gs_settings *s, const char *name, const char *value);
+/* Takes the setting out, so it reads as its fallback again. GS_OK if it
+ * wasn't there. */
+int  gs_settings_remove(gs_settings *s, const char *name);
 
 /* Writes the file if anything changed, making Home/Settings first if
  * it's missing. GS_ERR_BAD_FILE if the file couldn't be read when it was
  * opened (so it isn't overwritten). */
 int  gs_settings_save(gs_settings *s);
+
+/* A colour, written as its name ("Blue", see gs_colour_names): 0 to 5,
+ * or the fallback if it's missing or not one of the six. */
+int  gs_settings_colour(gs_settings *s, const char *name, int fallback);
+int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
+
+/* System Settings: each person's own, in Home/Settings/System Settings.ini.
+ * The System Settings app changes them; login and the shell read them.
+ *
+ *     colour = Blue      the CLI colour: the prompt and the welcome
+ *     start in = cli     cli or desktop
+ *     APP colour = Orange   file colours: see below
+ */
+#define GS_SYSTEM_SETTINGS  "System Settings"
+#define GS_SET_COLOUR       "colour"
+#define GS_SET_START_IN     "start in"
+
+/* File colours: the colour each file type is shown in, by cat (and the
+ * System Settings File Colours panel). Each is a line in System Settings,
+ * "<type> colour = <colour>", for any type, or "folder" for folders:
+ *
+ *     TXT colour = Red
+ *     folder colour = Blue
+ *
+ * The colours are the six, then White, Grey and Plain (the screen's own).
+ * A type with no line, or one that isn't a colour, uses its default, so
+ * the file only holds the colours you've changed. */
+enum { GS_FILE_WHITE = 6, GS_FILE_GREY, GS_FILE_PLAIN, GS_FILE_COLOURS };
+extern const char *const gs_file_colour_names[GS_FILE_COLOURS];
+
+#define GS_FOLDER_TYPE  "folder"
+#define GS_FILE_TYPES   7               /* folder, then the standard types */
+extern const char *const gs_file_types[GS_FILE_TYPES];
+
+int  gs_file_colour_default(const char *type);
+int  gs_file_colour(gs_settings *s, const char *type);     /* s may be NULL */
+/* Setting a type to its default takes its line out. */
+int  gs_settings_set_file_colour(gs_settings *s, const char *type, int colour);
+const char *gs_file_colour_code(int colour);                /* for printing */
 
 #endif

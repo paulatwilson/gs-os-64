@@ -9,7 +9,9 @@
  *   - Every console keeps a record of what was printed on it (the last
  *     HISTORY bytes). Programs on a console that isn't in front keep
  *     running: their output goes into the record. Bringing a console to
- *     the front clears the screen and plays its record back.
+ *     the front clears the screen and plays its record back. Clearing
+ *     the screen (ESC [ 2 J) starts the record afresh, so what was
+ *     cleared away never comes back (login clears console 0 at logout).
  *   - Some keys never reach programs:
  *       Ctrl-T  the task menu (wakes whoever waits for it)
  *       Ctrl-N  the next shell (Ctrl-Tab once the Pi keyboard driver exists)
@@ -48,6 +50,7 @@ struct console {
     u8 out[HISTORY];
     u32 out_next;                      /* where the next byte goes */
     bool out_full;                     /* has it gone all the way round? */
+    u8 clear_seen;                     /* how much of CLEAR_CODE we've just seen */
     int full_screen;                   /* task id drawing the whole screen, 0 = none */
 };
 
@@ -266,6 +269,10 @@ int console_read_key(u64 timeout_ms)
 
 /* ---- Output ---- */
 
+/* "Clear the screen". It may arrive split across writes, so each
+ * console remembers how much of it has just gone past. */
+static const u8 CLEAR_CODE[] = { 0x1b, '[', '2', 'J' };
+
 static void record(struct console *k, const u8 *buf, u64 n)
 {
     for (u64 i = 0; i < n; i++) {
@@ -273,6 +280,15 @@ static void record(struct console *k, const u8 *buf, u64 n)
         if (k->out_next == HISTORY) {
             k->out_next = 0;
             k->out_full = true;
+        }
+        if (buf[i] == CLEAR_CODE[k->clear_seen])
+            k->clear_seen++;
+        else
+            k->clear_seen = buf[i] == CLEAR_CODE[0] ? 1 : 0;
+        if (k->clear_seen == sizeof(CLEAR_CODE)) {
+            k->out_next = 0;            /* the screen is clear: so is the record */
+            k->out_full = false;
+            k->clear_seen = 0;
         }
     }
 }
@@ -597,6 +613,7 @@ i64 console_call(struct process *p, u64 op, u64 arg)
                 k->head = k->tail = 0;
                 k->out_next = 0;
                 k->out_full = false;
+                k->clear_seen = 0;
                 k->full_screen = 0;
                 r = i;
                 break;
