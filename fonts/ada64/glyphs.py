@@ -738,6 +738,63 @@ def small_triangle(b):
     return poly((0, 1), (4, 4), (0, 7))
 
 
+@glyph("uni25BE", 0x25BE, prop=6, mono=6)       # ▾ small down triangle (pop-ups)
+def small_triangle_down(b):
+    return poly((0, 6), (b, 6), (b / 2, 2))
+
+
+@glyph("uni25B4", 0x25B4, prop=6, mono=6)       # ▴ small up triangle (menus that scroll)
+def small_triangle_up(b):
+    return poly((0, 2), (b / 2, 6), (b, 2))
+
+
+# Curly quotes, 2 dots wide: the closing one is a "9" (a head 2 dots tall
+# at the top right, a tail down to the left), the opening one a "6" (the
+# same turned over). At 13 points the head is what tells them apart.
+
+def closing_quote():
+    head = rect(1, CAP - 2, 2, CAP)
+    tail = keep(line(1.5, CAP - 1.5, 0.4, CAP - 4), rect(0, CAP - 4, 2, CAP - 1.5))
+    return join(head, tail)
+
+
+def opening_quote():
+    return turn(closing_quote(), 2, 2 * CAP - 4)
+
+
+@glyph("quoteleft", 0x2018, prop=2)             # ‘
+def quoteleft(b):
+    return opening_quote()
+
+
+@glyph("quoteright", 0x2019, prop=2)            # ’
+def quoteright(b):
+    return closing_quote()
+
+
+@glyph("quotedblleft", 0x201C, prop=5)          # “
+def quotedblleft(b):
+    return join(opening_quote(), move(opening_quote(), b - 2))
+
+
+@glyph("quotedblright", 0x201D, prop=5)         # ”
+def quotedblright(b):
+    return join(closing_quote(), move(closing_quote(), b - 2))
+
+
+@glyph("sterling", 0xA3, prop=6)                # £
+def sterling(b):
+    hook = keep(ring(1, 0, b, CAP, (0, 0, rc(b), rc(b))), above(CAP - rc(b)))
+    return join(stem(1, 0, CAP - rc(b)), cut(hook, rect(b - 1, 0, b + 1, CAP - 2)),
+                bar(0, b - 2, 4), bar(0, b, 0))
+
+
+@glyph("Euro", 0x20AC, prop=7)                  # €
+def euro(b):
+    c = cut(ring(1, 0, b, CAP, rc(b)), rect(1 + (b - 1) / 2, 2, b + 1, CAP - 2))
+    return join(c, bar(0, b - 2, 3), bar(0, b - 2, 5))
+
+
 @glyph("arrowleft", 0x2190, prop=7)
 def arrowleft(b):
     return join(bar(0.5, b, 3),

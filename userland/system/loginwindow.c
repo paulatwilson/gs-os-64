@@ -11,9 +11,11 @@
  *     Clicking the badge (or Ctrl-Space) opens a menu with Restart and
  *     Shut Down, which act at once: nobody is logged in, so nothing can
  *     be lost.
- *   - Each person as a round icon in their own colour, with the first
- *     letter of their name in white (a picture can replace it later), and
- *     their name under it. Nobody is picked at first, unless there's only
+ *   - Each person as their round picture (System/Pictures/People, their
+ *     own "picture" setting: Paul's set of 20, drawn from SVG by Ink), with
+ *     a thin ring in their own colour, and their name under it. Anyone
+ *     without a picture yet gets a circle in their colour with their
+ *     first letter. Nobody is picked at first, unless there's only
  *     one person. Click one, or move with Left and Right and press Return.
  *   - Picking someone: the others fade away and the picked icon glides
  *     to the middle. The password field appears under it, with a small
@@ -69,6 +71,7 @@
 #define ICON_R       42.0f
 #define ICON_GAP     150.0f                  /* centre to centre */
 #define RING_GAP     4.0f                    /* the keyboard's ring, outside the icon */
+#define COLOUR_RING  3.0f                    /* the person's colour, round their picture */
 #define NAME_GAP     26.0f                   /* icon's bottom to the name's baseline */
 
 /* The password field, under the picked person's name */
@@ -105,27 +108,32 @@ struct person {
     char name[ACCOUNT_NAME_MAX];             /* "paul" */
     char shown[ACCOUNT_NAME_MAX];            /* "Paul" */
     int  colour;                             /* 0 to 5 */
+    ink_picture *picture;                    /* NULL: their first letter instead */
 };
 static struct person people[MAX_ACCOUNTS];
 static int count;
 
 /* Their colour is their own setting (Home/Settings/System Settings.ini),
  * with the one from their account as the fallback. */
-static int colour_of(const struct account *a)
+/* Their picture, if they have one and it can be drawn. */
+static ink_picture *picture_of(const struct account *a)
 {
-    char home[512], path[700], file[64];
-    accounts_home(a, home, sizeof(home));
-    snprintf(file, sizeof(file), "Settings/%s.ini", GS_SYSTEM_SETTINGS);
-    path_join(path, sizeof(path), home, file);
-    gs_settings *s = gs_settings_open_file(path);
-    int c = gs_settings_colour(s, GS_SET_COLOUR, (int)(a->colour % 6));
-    gs_settings_close(s);
-    return c;
+    char name[GS_PICTURE_NAME_MAX], folder[400], path[500], why[100];
+    if (!account_picture(a, name, sizeof(name)))
+        return NULL;
+    pictures_path(folder, sizeof(folder));
+    path_join(path, sizeof(path), folder, name);
+    ink_picture *pic = ink_open_picture(path, why, sizeof(why));
+    if (!pic)
+        printf(C_GREY "  [loginwindow] the picture %s %s" C_RESET "\n", name, why);
+    return pic;
 }
 
 static void read_people(void)
 {
     static struct account list[MAX_ACCOUNTS];
+    for (int i = 0; i < count; i++)
+        ink_dispose_picture(people[i].picture);
     int n = accounts_load(list, MAX_ACCOUNTS);
     count = 0;
     for (int i = 0; i < n; i++) {
@@ -134,7 +142,8 @@ static void read_people(void)
         strlcpy(p->shown, list[i].name, sizeof(p->shown));
         if (p->shown[0] >= 'a' && p->shown[0] <= 'z')
             p->shown[0] = (char)(p->shown[0] - 'a' + 'A');
-        p->colour = colour_of(&list[i]);
+        p->colour = account_colour(&list[i]);
+        p->picture = picture_of(&list[i]);
     }
     memset(list, 0, sizeof(list));           /* no hashes left lying about */
 }
@@ -267,17 +276,30 @@ static void draw_menu(void)
     }
 }
 
+/* The inside of the circle: their picture, or their first letter on
+ * their colour. One place, so it's easy to change. */
+static void draw_face(const struct person *p, float x, float y, float alpha)
+{
+    if (p->picture) {
+        ink_circle(&canvas, x, y, ICON_R + COLOUR_RING, faded(ink_rainbow[p->colour], alpha));
+        ink_draw_picture(&canvas, p->picture, x - ICON_R, y - ICON_R, 2 * ICON_R, 2 * ICON_R, alpha);
+        return;
+    }
+    ink_circle(&canvas, x, y, ICON_R, faded(ink_rainbow[p->colour], alpha));
+    char letter[2] = { p->shown[0], '\0' };
+    text_centred(letter, LETTER, x, middle(y, LETTER), faded(WHITE, alpha));
+}
+
 static void draw_icon(int i, float alpha)
 {
     struct person *p = &people[i];
     float x = icon_x(i), y = icon_y();
     if (i == focus && phase == CHOOSING) {
-        ink_circle(&canvas, x, y, ICON_R + RING_GAP + 2, faded(WHITE, alpha));
-        ink_circle(&canvas, x, y, ICON_R + RING_GAP, BACKGROUND);
+        float r = ICON_R + COLOUR_RING + RING_GAP;
+        ink_circle(&canvas, x, y, r + 2, faded(WHITE, alpha));
+        ink_circle(&canvas, x, y, r, BACKGROUND);
     }
-    ink_circle(&canvas, x, y, ICON_R, faded(ink_rainbow[p->colour], alpha));
-    char letter[2] = { p->shown[0], '\0' };
-    text_centred(letter, LETTER, x, middle(y, LETTER), faded(WHITE, alpha));
+    draw_face(p, x, y, alpha);
     text_centred(p->shown, SMALL, x, name_y(), faded(i == picked ? WHITE : DIM_TEXT, alpha));
 }
 

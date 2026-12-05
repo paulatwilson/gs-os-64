@@ -66,6 +66,9 @@ void ink_clear_path(ink_path *p);                 /* empty it, to reuse it */
 void ink_move_to(ink_path *p, float x, float y);  /* starts a new outline */
 void ink_line_to(ink_path *p, float x, float y);
 void ink_quad_to(ink_path *p, float cx, float cy, float x, float y);   /* curve bent towards (cx, cy) */
+/* A curve with two control points, as PostScript, SVG and most drawing
+ * programs use: it leaves towards (c1x, c1y) and arrives from (c2x, c2y). */
+void ink_cubic_to(ink_path *p, float c1x, float c1y, float c2x, float c2y, float x, float y);
 /* An arc of the circle centred (cx, cy), from angle `from` to `to`, in
  * degrees: 0 points right, 90 down, 180 left, 270 up. `to` less than
  * `from` goes anticlockwise. A line joins it to the outline so far. */
@@ -77,10 +80,28 @@ void ink_add_round_rect(ink_path *p, float x, float y, float w, float h, float r
 void ink_add_circle(ink_path *p, float cx, float cy, float radius);
 
 void ink_fill_path(ink_canvas *c, const ink_path *p, ink_colour colour);
+
+/* Lines: the outlines of `line` drawn with a pen `width` points wide,
+ * added to `out` as a shape to fill (so it can be clipped like any
+ * other). An outline is open unless ink_close was called on it; open
+ * ones get `cap` at both ends. Where lines meet: `join`; a mitred corner
+ * longer than `miter_limit` times the width becomes bevelled (SVG's
+ * default is 4). */
+#define INK_CAP_BUTT    0                    /* stops square at the end point */
+#define INK_CAP_ROUND   1
+#define INK_CAP_SQUARE  2                    /* goes on half the width past it */
+#define INK_JOIN_MITER  0                    /* a sharp corner */
+#define INK_JOIN_ROUND  1
+#define INK_JOIN_BEVEL  2                    /* the corner cut off */
+void ink_stroke(ink_path *out, const ink_path *line, float width, int cap, int join, float miter_limit);
 /* Fill `shape` with `cut` taken out of it (cut may be NULL). */
 void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink_colour colour);
 /* Fill only the part of `shape` that's inside `within`. */
 void ink_fill_within(ink_canvas *c, const ink_path *shape, const ink_path *within, ink_colour colour);
+/* The same, inside every one of `within` (n of them, up to 4): clips
+ * inside clips. */
+void ink_fill_within_all(ink_canvas *c, const ink_path *shape, const ink_path *const *within, int n,
+                         ink_colour colour);
 
 /* ---- Text ----
  * Fonts are standard TrueType files (our own is Ada.64, in System/Fonts).
@@ -106,6 +127,26 @@ bool  ink_font_has(ink_font *f, u32 c);
 float ink_text_width(ink_font *f, float size, const char *text);
 /* Draw `text` with its baseline at y, starting at x. Returns its width. */
 float ink_text(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text, ink_colour colour);
+
+/* ---- Pictures (userland/ink/svg.c) ----
+ * SVG files: the part of SVG that flat pictures use (shapes, paths,
+ * fills, lines, transforms, clips). Each file is checked as it's read;
+ * one using anything else (gradients, filters, text) is refused with a
+ * reason, rather than drawn wrong. Pictures are drawn from their shapes
+ * each time, so they're sharp at any size. */
+typedef struct ink_picture ink_picture;
+
+/* Read a picture. NULL if it can't be used, with the reason in why ("uses
+ * a gradient or pattern, which GS/OS can't draw yet"). */
+ink_picture *ink_open_picture(const char *path, char *why, int why_size);
+ink_picture *ink_picture_from_memory(const void *data, u64 length, const char **why);
+void ink_dispose_picture(ink_picture *pic);
+/* Its own size, in its own units (the SVG's viewBox). */
+void ink_picture_size(const ink_picture *pic, float *width, float *height);
+/* Draw it fitted into the box (x, y, width, height), in points, centred,
+ * keeping its shape; opacity 1 is solid. */
+void ink_draw_picture(ink_canvas *c, const ink_picture *pic, float x, float y, float width, float height,
+                      float opacity);
 
 /* ---- The GS/OS look (userland/ink/look.c) ----
  * Pieces shared by the system's screens: the startup screen, the login

@@ -1,7 +1,8 @@
 /* System Settings (Apps/System Settings): your own settings, like macOS's
  * System Settings. Panels down the left, the chosen panel on the right.
  *
- *   Appearance   CLI Colour: your prompt and welcome
+ *   Appearance   CLI Colour: your prompt and welcome; Picture: yours on
+ *                the login screen (System/Pictures/People)
  *   Startup      Start Mode: CLI or GUI (the desktop)
  *   File Colours the colour each file type shows in, in cat
  *   Apps         who may run each app (run lists, runlist.h)
@@ -44,7 +45,7 @@ static int panel_count[PANELS];
 static tb_control *panel_first[PANELS];     /* where Tab or Return lands */
 static int shown = -1;
 
-static tb_control *colour_radio, *preview;
+static tb_control *colour_radio, *preview, *picture_popup;
 static tb_control *mode_radio, *mode_note;
 static tb_control *types_list, *type_colour_radio, *defaults_button;
 static tb_control *apps_list, *apps_status, *runs_list, *remove_button, *open_button, *owner_button;
@@ -68,6 +69,36 @@ static tb_control *label(int panel, int row, const char *text, int colour)
     return c;
 }
 
+/* Picture: one of System/Pictures/People, by name. Login gives everyone
+ * one, so yours is normally there; a pop-up always shows a choice, so if
+ * yours has gone it shows the first until you pick (nothing is saved). */
+static char picture_names[GS_PICTURES_MAX][GS_PICTURE_NAME_MAX];
+static int picture_count;
+
+static void build_picture(int p)
+{
+    static char choices[GS_PICTURES_MAX * GS_PICTURE_NAME_MAX];
+    choices[0] = '\0';
+    picture_count = pictures_list(picture_names, GS_PICTURES_MAX);
+    if (picture_count < 0)
+        picture_count = 0;
+    for (int i = 0; i < picture_count; i++) {
+        if (i)
+            strlcat(choices, "|", sizeof(choices));
+        strlcat(choices, picture_names[i], sizeof(choices));
+    }
+    label(p, 15, "Picture", 0);
+    picture_popup = add(p, tb_new_popup(win, 15, PANEL_COL + 9, 0, choices));
+    label(p, 16, "Yours on the login screen.", TB_GREY);
+
+    char mine[GS_PICTURE_NAME_MAX];
+    gs_settings_text(cfg, GS_SET_PICTURE, mine, sizeof(mine), "");
+    for (int i = 0; i < picture_count; i++)
+        if (strcmp(picture_names[i], mine) == 0)
+            tb_set_value(picture_popup, i);
+    tb_enable(picture_popup, picture_count > 0);
+}
+
 static void build_appearance(int colour)
 {
     int p = PANEL_APPEARANCE;
@@ -79,6 +110,7 @@ static void build_appearance(int colour)
     tb_set_value(colour_radio, colour);
     label(p, 13, "Preview:", TB_GREY);
     preview = add(p, tb_new_label(win, 13, PANEL_COL + 9, 12, "Home ]"));
+    build_picture(p);
     panel_first[p] = colour_radio;
 }
 
@@ -397,7 +429,12 @@ static void changed(tb_control *c)
         return;
     if (c == colour_radio)
         gs_settings_set_colour(cfg, GS_SET_COLOUR, tb_get_value(c));
-    else if (c == mode_radio)
+    else if (c == picture_popup) {
+        int i = tb_get_value(c);
+        if (i < 0 || i >= picture_count)
+            return;
+        gs_settings_set_text(cfg, GS_SET_PICTURE, picture_names[i]);
+    } else if (c == mode_radio)
         gs_settings_set_text(cfg, GS_SET_START_IN, tb_get_value(c) == 1 ? "desktop" : "cli");
     else if (c == type_colour_radio)
         gs_settings_set_file_colour(cfg, gs_file_types[tb_get_value(types_list)], tb_get_value(c));

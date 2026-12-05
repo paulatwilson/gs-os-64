@@ -47,4 +47,24 @@ const char *group_name(u32 group);
 int  users_list_save(const struct account *list, int count);
 void user_name(u32 uid, char *out, usize size);    /* "paul", or the number */
 
+/* ---- Pictures: each person's own (System/Pictures/People) ---- */
+#define GS_PICTURE_NAME_MAX 64
+#define GS_PICTURES_MAX     256
+void pictures_path(char *out, usize size);
+/* The pictures there are, in the folder's order: how many, or an error. */
+int  pictures_list(char names[][GS_PICTURE_NAME_MAX], int max);
+/* Home/Settings/System Settings.ini for this person. */
+void account_settings_path(const struct account *a, char *out, usize size);
+/* Their picture's name, if they have one and it's still there. */
+bool account_picture(const struct account *a, char *name, usize size);
+/* If they have none, gives them one at random, one nobody else has where
+ * it can, and writes it into their System Settings. GS_OK if they have
+ * one now. */
+int  account_give_picture(const struct account *a, const struct account *all, int count);
+
+/* ---- Colours: each person's own (System Settings), 0 to 5 ---- */
+int  account_colour(const struct account *a);
+/* At random, one nobody else (but skip_uid) has where it can. */
+int  account_pick_colour(const struct account *all, int count, u32 skip_uid);
+
 #endif

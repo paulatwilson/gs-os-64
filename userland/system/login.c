@@ -42,9 +42,12 @@ static void rainbow(void)
  * and a round bite out of the top-right corner, cutting into the shutter.
  * One letter per dot; each character on screen is two dots, one above
  * the other (the top in the ▀'s own colour, the bottom behind it), so
- * the dots come out square. */
+ * the dots come out square. The label is white under the rainbow, with
+ * GS/OS 64 written on it (Paul's choice, 5 Dec 2026); its greys match
+ * the startup screen's disk. */
 #define BADGE_COLS 16
-#define BADGE_ROWS 14
+#define BADGE_ROWS 16
+#define BADGE_NAME "GS/OS 64"         /* written on the label's L dots */
 static const char *const badge_dots[BADGE_ROWS] = {
     "DDDDSSSSSS......",
     "DDDDSSSHHSS.....",
@@ -58,6 +61,8 @@ static const char *const badge_dots[BADGE_ROWS] = {
     "DDRRRRRRRRRRRRDD",
     "DDPPPPPPPPPPPPDD",
     "DDBBBBBBBBBBBBDD",
+    "DDLLLLLLLLLLLLDD",
+    "DDLLLLLLLLLLLLDD",
     "DDDDDDDDDDDDDDDD",
     "DDDDDDDDDDDDDDDD",
 };
@@ -66,9 +71,10 @@ static const char *const badge_dots[BADGE_ROWS] = {
 static int badge_colour(char dot)
 {
     switch (dot) {
-    case 'D': return 250;   /* the disk */
-    case 'S': return 244;   /* the shutter */
-    case 'H': return 238;   /* the hole in it */
+    case 'D': return 237;   /* the disk: #3A3A46 on the startup screen */
+    case 'S': return 247;   /* the shutter: #9AA0A8 */
+    case 'H': return 237;   /* the hole in it shows the disk */
+    case 'L': return 254;   /* the label, under the rainbow */
     case 'G': return 70;    /* the rainbow, as in C_GREEN and the rest */
     case 'Y': return 214;
     case 'O': return 208;
@@ -79,7 +85,7 @@ static int badge_colour(char dot)
     }
 }
 
-/* The badge, with GS/OS 64 centred under it. */
+/* The badge, with GS/OS 64 on its label. */
 static void badge(void)
 {
     char line[BADGE_COLS * 32 + 16];
@@ -87,7 +93,23 @@ static void badge(void)
     for (int r = 0; r < BADGE_ROWS; r += 2) {
         usize n = 0;
         n += snprintf(line + n, sizeof(line) - n, "  ");
+        /* The label's row: where both dots are label, the name, centred. */
+        int first = -1, width = 0;
+        for (int c = 0; c < BADGE_COLS; c++)
+            if (badge_dots[r][c] == 'L' && badge_dots[r + 1][c] == 'L') {
+                if (first < 0)
+                    first = c;
+                width++;
+            }
+        int name_at = first + (width - (int)strlen(BADGE_NAME)) / 2;
         for (int c = 0; c < BADGE_COLS; c++) {
+            if (first >= 0 && c >= first && c < first + width) {
+                int i = c - name_at;
+                char letter = i >= 0 && i < (int)strlen(BADGE_NAME) ? BADGE_NAME[i] : ' ';
+                n += snprintf(line + n, sizeof(line) - n, "\x1b[38;5;236;48;5;%dm%c",
+                              badge_colour('L'), letter);
+                continue;
+            }
             int top = badge_colour(badge_dots[r][c]);
             int bottom = badge_colour(badge_dots[r + 1][c]);
             if (top < 0 && bottom < 0)
@@ -102,7 +124,6 @@ static void badge(void)
         snprintf(line + n, sizeof(line) - n, C_RESET "\n");
         print(line);
     }
-    printf("\n  %*s" C_WHITE "GS/OS 64" C_RESET "\n", (BADGE_COLS - 8) / 2, "");
 }
 
 static int ask(const char *label, char *buf, int max, bool hidden)
@@ -190,6 +211,8 @@ static void setup(void)
     int err = accounts_save(&a, 1);
     if (!err)
         err = account_make_home(&a);
+    if (!err)
+        account_give_picture(&a, &a, 1);       /* for the login screen; none is fine */
     if (err) {
         printf(C_RED "  Setup couldn't save the account: %s" C_RESET "\n", gs_error_text(err));
         gs_sleep(2000);
@@ -327,6 +350,7 @@ static void session(struct account *a, int index, int count)
     gs_console(GS_CONSOLE_SWITCH, first);
 
     account_make_home(a);       /* adds any standard folders it's missing */
+    account_give_picture(a, accounts, count);  /* accounts from before pictures get one now */
     char mode[16];
     int colour = personal_settings(a, home, mode, sizeof(mode));
 

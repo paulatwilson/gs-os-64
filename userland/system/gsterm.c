@@ -49,25 +49,64 @@ static int cw, ch, base;                   /* a cell, and its baseline, in dots 
 static int left, top;                      /* where the grid starts, in dots */
 static int rows, cols;
 
+/* Text sizes (ESC ] 6464 ; text, docs/basic-spec.md). Full is our own
+ * size. 80 x 24 has letters as big as fit; 40 x 24 has the same letters
+ * twice as wide, so both fill the same box, like an Apple II screen. The
+ * second screen (?1049, the task menu's) is always Full. */
+struct layout {
+    int cols, rows, cw, ch, base, left, top;
+    int wide;                              /* 2: each letter drawn twice as wide */
+    float size;                            /* the font's size, in points */
+    int id;                                /* 0 Full, 1 the other size (for the letter cache) */
+};
+static struct layout full_layout, main_layout;
+static int wide = 1, size_id;
+static float font_size = FONT_SIZE;
+static usize grid_cells;                   /* room in each grid */
+
+static void use_layout(const struct layout *l)
+{
+    cols = l->cols;
+    rows = l->rows;
+    cw = l->cw;
+    ch = l->ch;
+    base = l->base;
+    left = l->left;
+    top = l->top;
+    wide = l->wide;
+    font_size = l->size;
+    size_id = l->id;
+}
+
 /* Each letter drawn once: how much of each dot it covers (0 to 255). */
-#define CACHE 512
+#define CACHE 1024
 static struct { u32 code; u8 *cover; } cache[CACHE];
+
+static void forget_letters(void)
+{
+    for (int i = 0; i < CACHE; i++) {
+        free(cache[i].cover);
+        cache[i].cover = NULL;
+    }
+}
 
 static const u8 *letter(u32 code)
 {
     if (code != ' ' && !ink_font_has(font, code))
         code = '?';
-    u32 i = (code * 2654435761u) % CACHE;
+    u32 key = code | (u32)size_id << 24;   /* one letter at each size */
+    u32 i = (key * 2654435761u) % CACHE;
     for (int n = 0; n < CACHE; n++, i = (i + 1) % CACHE) {
-        if (cache[i].cover && cache[i].code == code)
+        if (cache[i].cover && cache[i].code == key)
             return cache[i].cover;
         if (!cache[i].cover)
             break;
     }
     if (cache[i].cover)                    /* full (it never should be) */
         return NULL;
-    u32 *dots = calloc((usize)cw * ch, 4);
-    u8 *cover = malloc((usize)cw * ch);
+    int lw = cw / wide;                    /* drawn once, at the usual width */
+    u32 *dots = calloc((usize)lw * ch, 4);
+    u8 *cover = malloc((usize)lw * ch);
     if (!dots || !cover) {
         free(dots);
         free(cover);
@@ -92,12 +131,12 @@ static const u8 *letter(u32 code)
     }
     text[len] = 0;
     ink_canvas c;
-    ink_canvas_init(&c, dots, cw, ch, cw, canvas.scale);
-    ink_text(&c, font, FONT_SIZE, 0, (float)base / canvas.scale, text, INK_HEX(0xffffff));
-    for (int k = 0; k < cw * ch; k++)
+    ink_canvas_init(&c, dots, lw, ch, lw, canvas.scale);
+    ink_text(&c, font, font_size, 0, (float)base / canvas.scale, text, INK_HEX(0xffffff));
+    for (int k = 0; k < lw * ch; k++)
         cover[k] = (u8)(dots[k] >> 8);     /* white on black: any channel will do */
     free(dots);
-    cache[i].code = code;
+    cache[i].code = key;
     cache[i].cover = cover;
     return cover;
 }
@@ -179,6 +218,8 @@ static void reset_pen(void)
 
 static void reset_all(void)
 {
+    main_layout = full_layout;             /* both screens Full */
+    use_layout(&full_layout);
     which = 0;
     reset_pen();
     pen.row = pen.col = 0;
@@ -249,11 +290,224 @@ static void move_to(int r, int c)
     pen.wrap_next = false;
 }
 
+/* ---- Text sizes and pictures (ESC ] 6464, docs/basic-spec.md) ----
+ * GS/BASIC keeps the real picture. We keep a copy of each console's,
+ * with its text size, so it comes back when that console does. A
+ * picture is a grid of colour numbers that fills the text's box, so
+ * Lo-Res dots are wider than tall, as on an Apple II. Mixed mode shows
+ * the bottom 4 text rows under it. */
+
+#define CONSOLES 16
+
+static struct picture {
+    bool on;                               /* showing, not text */
+    bool mixed;
+    int w, h;                              /* in dots */
+    u8 *dots;
+    int text_cols, text_rows;              /* 0 x 0: Full */
+} pictures[CONSOLES], *pic = &pictures[0];
+
+static const u32 lores_colours[16] = {     /* as jsbasic's */
+    0x000000, 0xe31e60, 0x604ebd, 0xff44fd, 0x00a360, 0x9c9c9c, 0x14cffd, 0xd0c3ff,
+    0x607203, 0xff6a3c, 0x9c9c9c, 0xffa0d0, 0x14f53c, 0xd0dd8d, 0x72ffd0, 0xffffff,
+};
+
+static bool repaint_all;                   /* everything, at the next draw */
+static bool pic_dirty;
+static int pd_x0, pd_y0, pd_x1, pd_y1;     /* dots to draw again (x1, y1 just past) */
+
+static void repaint(void)
+{
+    repaint_all = true;
+    for (int r = 0; r < rows; r++)
+        dirty[r] = true;
+}
+
+static bool picture_showing(void) { return which == 0 && pic->on && pic->dots; }
+
+static int hidden_rows(void)               /* text rows under the picture */
+{
+    if (!picture_showing())
+        return 0;
+    return pic->mixed ? (rows > 4 ? rows - 4 : 0) : rows;
+}
+
+static void touch(int x0, int y0, int x1, int y1)   /* inclusive, any order */
+{
+    if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
+    if (y0 > y1) { int t = y0; y0 = y1; y1 = t; }
+    x0 = clamp(x0, 0, pic->w - 1);
+    x1 = clamp(x1, 0, pic->w - 1) + 1;
+    y0 = clamp(y0, 0, pic->h - 1);
+    y1 = clamp(y1, 0, pic->h - 1) + 1;
+    if (!pic_dirty) {
+        pd_x0 = x0, pd_y0 = y0, pd_x1 = x1, pd_y1 = y1;
+        pic_dirty = true;
+        return;
+    }
+    if (x0 < pd_x0) pd_x0 = x0;
+    if (y0 < pd_y0) pd_y0 = y0;
+    if (x1 > pd_x1) pd_x1 = x1;
+    if (y1 > pd_y1) pd_y1 = y1;
+}
+
+/* A font size's cell. */
+static void measure(struct layout *l, float size)
+{
+    float ascent, descent;
+    ink_font_metrics(font, size, &ascent, &descent, NULL);
+    int s = canvas.scale;
+    l->size = size;
+    l->cw = (int)floorf(ink_text_width(font, size, "M") * s + 0.5f) * l->wide;
+    l->base = (int)floorf(ascent * s + 0.5f);
+    l->ch = l->base + (int)floorf(descent * s + 0.5f);
+}
+
+static void place(struct layout *l)        /* in the middle of the screen */
+{
+    l->left = (canvas.width - l->cols * l->cw) / 2;
+    l->top = (canvas.height - l->rows * l->ch) / 2;
+}
+
+/* c x r letters, as big as fit; up to 40 columns, twice as wide. */
+static void fit_layout(struct layout *l, int c, int r)
+{
+    static float last_size;
+    l->wide = c <= 40 ? 2 : 1;
+    l->cols = c;
+    l->rows = r;
+    l->id = 1;
+    float kx = (float)canvas.width / ((float)l->wide * c * full_layout.cw);
+    float ky = (float)canvas.height / ((float)r * full_layout.ch);
+    float size = FONT_SIZE * (kx < ky ? kx : ky);
+    measure(l, size);
+    while (size > 4 && (l->cw * c > canvas.width || l->ch * r > canvas.height))
+        measure(l, size -= 0.25f);
+    place(l);
+    if (size != last_size)
+        forget_letters();                  /* the old size's letters */
+    last_size = size;
+}
+
+static void set_text_size(int c, int r)
+{
+    if (c <= 0 || r <= 0)
+        main_layout = full_layout;
+    else if (c <= 80 && r <= 48 && (usize)c * r <= grid_cells)
+        fit_layout(&main_layout, c, r);
+    else
+        return;
+    pic->text_cols = c > 0 && r > 0 ? c : 0;
+    pic->text_rows = c > 0 && r > 0 ? r : 0;
+    if (which == 0) {
+        use_layout(&main_layout);
+        scroll_top = 0;
+        scroll_bottom = rows - 1;
+        move_to(0, 0);
+        clear_rows(0, rows);
+    }
+    repaint();
+}
+
+/* The console in front changed: the kernel clears the screen with this,
+ * then plays the console's record back (console.c, redraw). */
+static const char kernel_reset[] = "\x1b[?1049l\x1b[0m\x1b[?25h\x1b[?7h\x1b[2J\x1b[H";
+
+static void front_changed(void)
+{
+    int s = gs_console(GS_CONSOLE_STATUS, 0);
+    int f = s < 0 ? 0 : (s >> 8) & 0xff;
+    pic = &pictures[f < CONSOLES ? f : 0];
+    set_text_size(pic->text_cols, pic->text_rows);
+}
+
+static void set_picture(int w, int h)
+{
+    if (pic->w != w || pic->h != h || !pic->dots) {
+        free(pic->dots);
+        pic->dots = calloc((usize)w * h, 1);
+        pic->w = pic->dots ? w : 0;
+        pic->h = pic->dots ? h : 0;
+    }
+    pic->on = pic->dots != NULL;
+}
+
+static void set_dot(int x, int y, int colour)
+{
+    if (x >= 0 && y >= 0 && x < pic->w && y < pic->h)
+        pic->dots[y * pic->w + x] = (u8)colour;
+}
+
+static void draw_line(int x0, int y0, int x1, int y1, int colour)
+{
+    int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
+    int dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    for (int n = 0; n < 100000; n++) {
+        set_dot(x0, y0, colour);
+        if (x0 == x1 && y0 == y1)
+            break;
+        int e2 = 2 * err;
+        if (e2 >= dy) err += dy, x0 += sx;
+        if (e2 <= dx) err += dx, y0 += sy;
+    }
+}
+
+/* ESC ] 6464 ; <command> ; <numbers> ST */
+static void picture_code(char *s)
+{
+    char *word[10];
+    int n = 0;
+    word[n++] = s;
+    for (; *s && n < 10; s++)
+        if (*s == ';') {
+            *s = 0;
+            word[n++] = s + 1;
+        }
+    int v[10] = { 0 };
+    for (int i = 1; i < n; i++) {
+        const char *p = word[i];
+        bool minus = *p == '-';
+        if (minus)
+            p++;
+        while (*p >= '0' && *p <= '9' && v[i] < 100000)
+            v[i] = v[i] * 10 + (*p++ - '0');
+        if (minus)
+            v[i] = -v[i];
+    }
+    const char *cmd = word[0];
+    if (!strcmp(cmd, "text") && n >= 3) {
+        set_text_size(v[1], v[2]);
+    } else if (!strcmp(cmd, "mode") && n >= 2) {
+        if (!strcmp(word[1], "text"))
+            pic->on = false;
+        else if (!strcmp(word[1], "gr"))
+            set_picture(40, 48);
+        else
+            return;                        /* not one we draw yet */
+        pic->mixed = n >= 3 && v[2] != 0;
+        repaint();
+    } else if (!pic->dots) {
+        return;
+    } else if (!strcmp(cmd, "clear") && n >= 2) {
+        memset(pic->dots, v[1] & 0xff, (usize)pic->w * pic->h);
+        touch(0, 0, pic->w - 1, pic->h - 1);
+    } else if (!strcmp(cmd, "plot") && n >= 4) {
+        set_dot(v[1], v[2], v[3]);
+        touch(v[1], v[2], v[1], v[2]);
+    } else if (!strcmp(cmd, "line") && n >= 6) {
+        draw_line(v[1], v[2], v[3], v[4], v[5]);
+        touch(v[1], v[2], v[3], v[4]);
+    }
+}
+
 /* ---- Escape codes ---- */
 
 enum { GROUND, ESCAPE, CSI, OSC, SKIP_ONE } state;
 static int params[16], nparams;
 static bool private_mode;
+static char osc[160];                      /* an OSC code so far */
+static int osc_len;
 static u32 utf8_code;
 static int utf8_left;
 
@@ -331,13 +585,17 @@ static void set_mode(bool on)               /* ESC [ ? n h / l */
             if (on) {
                 saved_main = pen;
                 which = 1;
+                use_layout(&full_layout);
                 clear_rows(0, rows);
             } else {
                 which = 0;
+                use_layout(&main_layout);
                 pen = saved_main;
+                move_to(pen.row, pen.col); /* in case the size changed meanwhile */
+                if (scroll_bottom >= rows)
+                    scroll_top = 0, scroll_bottom = rows - 1;
             }
-            for (int r = 0; r < rows; r++)
-                dirty[r] = true;
+            repaint();
             break;
         }
     }
@@ -416,6 +674,14 @@ static void csi(u8 final)
 
 static void take(u8 b)
 {
+    /* Watch for the kernel's redraw: another console may be in front. */
+    enum { RESET_LEN = sizeof(kernel_reset) - 1 };
+    static char last[RESET_LEN];
+    memmove(last, last + 1, RESET_LEN - 1);
+    last[RESET_LEN - 1] = (char)b;
+    if (b == 'H' && !memcmp(last, kernel_reset, RESET_LEN))
+        front_changed();
+
     switch (state) {
     case GROUND:
         if (utf8_left) {
@@ -459,7 +725,7 @@ static void take(u8 b)
             params[0] = 0;
             private_mode = false;
             break;
-        case ']': state = OSC; break;
+        case ']': state = OSC; osc_len = 0; break;
         case '(': case ')': state = SKIP_ONE; break;
         case '7': saved = pen; break;
         case '8': pen = saved; break;
@@ -471,7 +737,12 @@ static void take(u8 b)
             else if (pen.row > 0)
                 pen.row--;
             break;
-        case 'c': reset_all(); break;
+        case 'c':
+            reset_all();
+            pic->on = false;               /* text, at Full size */
+            pic->text_cols = pic->text_rows = 0;
+            repaint();
+            break;
         }
         return;
 
@@ -499,11 +770,16 @@ static void take(u8 b)
         }
         return;
 
-    case OSC:                              /* skip to BEL or ESC \ */
-        if (b == 0x07)
-            state = GROUND;
-        else if (b == 0x1b)
-            state = ESCAPE;
+    case OSC:                              /* to BEL or ESC \: ours, or skipped */
+        if (b == 0x07 || b == 0x1b) {
+            state = b == 0x1b ? ESCAPE : GROUND;
+            if (osc_len < (int)sizeof(osc) && osc_len >= 5 && !memcmp(osc, "6464;", 5)) {
+                osc[osc_len] = 0;
+                picture_code(osc + 5);
+            }
+        } else if (osc_len < (int)sizeof(osc)) {
+            osc[osc_len++] = (char)b;      /* too long: not ours, so skipped */
+        }
         return;
 
     case SKIP_ONE:
@@ -541,36 +817,82 @@ static void draw_cell(int r, int c)
     const u8 *cursor = NULL;
     if (cursor_lit && show_cursor && r == pen.row && c == pen.col)
         cursor = letter(CURSOR_CODE);
-    int line = (k->attr & UNDERLINE) ? base + canvas.scale : -1;
+    bool underline = k->attr & UNDERLINE;
+    int line = base + canvas.scale;            /* the underline: one point below the baseline, a point thick */
     u32 *dot = canvas.pixels + (u64)(top + r * ch) * canvas.stride + left + c * cw;
+    int lw = cw / wide;                        /* letters are kept at the usual width */
     for (int y = 0; y < ch; y++, dot += canvas.stride) {
         for (int x = 0; x < cw; x++) {
-            u32 a = cover ? cover[y * cw + x] : 0;
-            if (y >= line && y < line + canvas.scale)
+            int i = y * lw + x / wide;
+            u32 a = cover ? cover[i] : 0;
+            if (underline && y >= line && y < line + canvas.scale)
                 a = 255;
             u32 out = mix(bg, fg, a);
-            if (cursor && cursor[y * cw + x])
-                out = mix(out & 0xffffff, FOREGROUND, cursor[y * cw + x]);
+            if (cursor && cursor[i])
+                out = mix(out & 0xffffff, FOREGROUND, cursor[i]);
             dot[x] = out;
         }
     }
 }
 
+/* The picture's changed dots, as blocks filling the text's box. Mixed
+ * mode stops above the bottom 4 text rows. */
+static void draw_picture(void)
+{
+    int bw = cols * cw, bh = rows * ch;
+    int bottom = top + (rows - (pic->mixed ? (rows > 4 ? 4 : rows) : 0)) * ch;
+    float s = (float)canvas.scale;
+    int y_top = top + pd_y0 * bh / pic->h, y_end = y_top;
+    for (int y = pd_y0; y < pd_y1; y++) {
+        int y0 = top + y * bh / pic->h, y1 = top + (y + 1) * bh / pic->h;
+        if (y0 >= bottom)
+            break;
+        if (y1 > bottom)
+            y1 = bottom;
+        y_end = y1;
+        for (int x = pd_x0; x < pd_x1; x++) {
+            int x0 = left + x * bw / pic->w, x1 = left + (x + 1) * bw / pic->w;
+            u32 colour = lores_colours[pic->dots[y * pic->w + x] & 15];
+            ink_rect(&canvas, (float)x0 / s, (float)y0 / s, (float)(x1 - x0) / s, (float)(y1 - y0) / s,
+                     INK_HEX(colour));
+        }
+    }
+    int x_left = left + pd_x0 * bw / pic->w, x_end = left + pd_x1 * bw / pic->w;
+    if (!repaint_all && y_end > y_top)
+        gs_screen_show((u32)x_left, (u32)y_top, (u32)(x_end - x_left), (u32)(y_end - y_top));
+}
+
 static void draw(void)
 {
+    if (repaint_all) {
+        ink_fill(&canvas, INK_HEX(BACKGROUND));
+        for (int r = 0; r < rows; r++)
+            dirty[r] = true;
+        if (picture_showing())
+            touch(0, 0, pic->w - 1, pic->h - 1);
+    }
+    int hide = hidden_rows();
     int first = -1, last = -1;
     for (int r = 0; r < rows; r++) {
         if (!dirty[r])
             continue;
+        dirty[r] = false;
+        if (r < hide)
+            continue;                          /* under the picture */
         for (int c = 0; c < cols; c++)
             draw_cell(r, c);
-        dirty[r] = false;
         if (first < 0)
             first = r;
         last = r;
     }
-    if (first >= 0)
+    if (pic_dirty && picture_showing())
+        draw_picture();
+    pic_dirty = false;
+    if (repaint_all)
+        gs_screen_show(0, 0, (u32)canvas.width, (u32)canvas.height);
+    else if (first >= 0)
         gs_screen_show((u32)left, (u32)(top + first * ch), (u32)(cols * cw), (u32)((last - first + 1) * ch));
+    repaint_all = false;
 }
 
 /* ---- Starting and ending ---- */
@@ -627,12 +949,15 @@ int main(int argc, char **argv)
     ch = base + (int)floorf(descent + 0.5f) * s;
     cols = clamp(canvas.width / cw, 10, MAX_COLS);
     rows = clamp(canvas.height / ch, 2, MAX_ROWS);
-    left = (canvas.width - cols * cw) / 2;
-    top = (canvas.height - rows * ch) / 2;
+    full_layout = (struct layout){ cols, rows, cw, ch, base, 0, 0, 1, FONT_SIZE, 0 };
+    place(&full_layout);
 
     make_palette();
-    screens[0].cells = malloc((usize)rows * cols * sizeof(struct cell));
-    screens[1].cells = malloc((usize)rows * cols * sizeof(struct cell));
+    grid_cells = (usize)rows * cols;
+    if (grid_cells < 80 * 48)
+        grid_cells = 80 * 48;              /* room for GS/BASIC's 80 x 24 too */
+    screens[0].cells = malloc(grid_cells * sizeof(struct cell));
+    screens[1].cells = malloc(grid_cells * sizeof(struct cell));
     u8 *bytes = malloc(4096);
     if (!screens[0].cells || !screens[1].cells || !bytes) {
         printf(C_RED "  [gsterm] not enough memory" C_RESET "\n");
@@ -640,6 +965,7 @@ int main(int argc, char **argv)
         return 1;
     }
     reset_all();
+    front_changed();
     ink_fill(&canvas, INK_HEX(BACKGROUND));
     gs_screen_show(0, 0, (u32)canvas.width, (u32)canvas.height);
 

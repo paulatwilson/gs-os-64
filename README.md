@@ -79,7 +79,8 @@ and the Toolbox for windowed programs.
   Settings as `settings`.
 - **System Settings** (`/Apps/System Settings`, or `settings`): your own
   settings, like macOS: panels down the left, the chosen one on the
-  right. Appearance has your CLI colour; Startup has CLI or GUI. Apps shows who
+  right. Appearance has your CLI colour and your picture for the login
+  screen; Startup has CLI or GUI. Apps shows who
   may run each app, for everyone; an app's owner or an admin can change
   it there, picking people and groups from pop-ups (that changes the
   app's own `package.info`). Every other change is saved at once to your
@@ -273,6 +274,26 @@ Terminal too; log in on either. The shell then appears in the window
 (in Desktop mode too, until the desktop is built), and you can type in
 either. For no window at all, use `make run-text`.
 
+**Screen sizes.** GS/OS uses whatever size the window asks for. From
+2560 by 1440 up, it draws 2 dots for every point, so things stay their
+usual size and look sharper (like a Mac's Retina screen). On a Mac,
+`make run` uses 2560 by 1440, which gives a window about 1280 by 720
+on a Retina screen. Elsewhere it uses 1920 by 1080. To pick another
+size, add `SCREEN=` with the width and height:
+
+| Command                        | Size        | Dots a point | On a Retina Mac          |
+| ------------------------------ | ----------- | ------------ | ------------------------ |
+| `make run SCREEN=1280x720`     | 720p        | 1            | small (640 by 360)       |
+| `make run SCREEN=1920x1080`    | 1080p       | 1            | half size (960 by 540)   |
+| `make run SCREEN=2560x1440`    | 2K          | 2            | the Mac's default (1280 by 720) |
+| `make run SCREEN=3840x2160`    | 4K          | 2            | big (1920 by 1080)       |
+
+Any size from 640 by 480 to 3840 by 2160 works; anything else falls
+back to 1920 by 1080. Terminal's start-up list shows what it chose, e.g.
+`Screen: 2560 by 1440, 32-bit colour (14 MB), 2 dots a point`.
+Resizing the window afterwards stretches the picture (and distorts the
+pointer); choose the size you want with `SCREEN=` instead.
+
 **4. Quit**
 
 Press `Ctrl-]`, let go, then press `X` (or close the QEMU window). (QEMU normally uses Ctrl-A for
@@ -284,6 +305,7 @@ this; GS/OS 64 changes it so Ctrl-A can reach programs, for Select All.)
 | ----------------- | --------------------------------------------- |
 | `make`            | Build everything                              |
 | `make run`        | Boot GS/OS 64 through our own boot loader, with a window for the screen |
+| `make run SCREEN=3840x2160` | The same at another screen size (see Screen sizes above) |
 | `make run-text`   | The same with no screen: text only, for a quick CLI or test scripts |
 | `make run-kernel` | Boot the kernel directly, skipping the loader |
 | `make new-disk`   | Throw away the disk image and start fresh     |
@@ -387,7 +409,8 @@ userland/
   include/ink.h    Ink: smooth shapes, drawn in points
   include/math.h   decimal maths (sqrtf, sinf and so on)
   ink/             Ink itself (built into libink, linked only where used),
-                   with its font code: our font checker and stb_truetype
+                   with its font code (our font checker and stb_truetype)
+                   and its SVG reader (svg.c)
   include/bootscreen.h  what init tells the startup screen
   include/json.h   reading JSON (our own reader)
   include/keyboard.h  keyboard layouts: key numbers into letters
@@ -404,7 +427,8 @@ userland/
 sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and
-                   font-preview.py for our font
+                   font-preview.py for our font; user-pictures.py for
+                   the people's pictures
 fonts/ada64/       Our font Ada.64 (both faces), as source
 fonts/woz40/       Woz.40, in the style of the Apple II text screen (normal and inverse)
 fonts/estridge86/  Estridge.86, in the style of the IBM PC's VGA text (code page 437)
@@ -433,6 +457,7 @@ On the disk:
 /Hard Disk/System/Startup/        start-up items (tidy)
 /Hard Disk/System/Fonts/          Ada.64 and Ada.64 Mono (TrueType)
 /Hard Disk/System/Sounds/Startup  the startup chime (WAV)
+/Hard Disk/System/Pictures/People/ the people's pictures (SVG), one each on the login screen
 /Hard Disk/System/Commands/       one package per command (program locked)
 /Hard Disk/Apps/Defrag            the Defrag app (an APP package)
 ```
@@ -507,7 +532,9 @@ now). When you log in to the CLI, it lends the screen to GS/Term and types
 what you type in the window into the shell. Before anyone logs in, keys and
 clicks are shown in grey in Terminal.
 Stage 4 is built: the login screen. After the startup screen, each person
-shows as a round icon in their colour, with the time and date and the
+shows as their own picture in a ring of their colour (20 pictures in
+`System/Pictures/People`; a new account gets one at random, and you can
+change yours in System Settings), with the time and date and the
 badge in a menu bar at the top. Click one (or use the arrow keys), type
 the password and press Return. The badge's menu has Restart and Shut
 Down. Serial still works: whichever you use first wins, and the session

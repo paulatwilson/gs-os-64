@@ -5,6 +5,7 @@
  */
 
 #include "accounts.h"
+#include "settings.h"
 #include "sha256.h"
 
 #define PBKDF2_ROUNDS 10000
@@ -356,4 +357,156 @@ int account_make_home(const struct account *a)
     path_join(sub, sizeof(sub), home, "Settings");
     make_owned(sub, a, GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
     return GS_OK;
+}
+
+/* ---- Pictures ----
+ * Each person has a picture (Paul's design, 5 Dec 2026): one of the SVG
+ * files in System/Pictures/People, named in their own System Settings
+ * ("picture = Vacuum tube"). The login screen shows it. */
+
+void pictures_path(char *out, usize size)
+{
+    char root[300];
+    volume_root(root, sizeof(root));
+    path_join(out, size, root, "System/Pictures/People");
+}
+
+void account_settings_path(const struct account *a, char *out, usize size)
+{
+    char home[512], file[64];
+    accounts_home(a, home, sizeof(home));
+    snprintf(file, sizeof(file), "Settings/%s.ini", GS_SYSTEM_SETTINGS);
+    path_join(out, size, home, file);
+}
+
+bool account_picture(const struct account *a, char *name, usize size)
+{
+    char path[700], folder[400], file[700];
+    name[0] = '\0';
+    account_settings_path(a, path, sizeof(path));
+    gs_settings *s = gs_settings_open_file(path);
+    bool set = gs_settings_text(s, GS_SET_PICTURE, name, size, "");
+    gs_settings_close(s);
+    if (!set || !name[0] || strchr(name, '/'))
+        return name[0] = '\0', false;
+    pictures_path(folder, sizeof(folder));
+    path_join(file, sizeof(file), folder, name);
+    struct gs_file_info info;
+    if (gs_info(file, &info) != GS_OK || strcmp(info.type, "SVG") != 0)
+        return name[0] = '\0', false;          /* gone since: as if none */
+    return true;
+}
+
+int pictures_list(char names[][GS_PICTURE_NAME_MAX], int max)
+{
+    char folder[400];
+    pictures_path(folder, sizeof(folder));
+    int fd = gs_open(folder, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return fd;
+    struct gs_file_info info;
+    int n = 0;
+    while (n < max && gs_read_folder(fd, &info) == 1)
+        if (strcmp(info.type, "SVG") == 0 && strlen(info.name) < GS_PICTURE_NAME_MAX &&
+            !strchr(info.name, '|'))                    /* | parts pop-up choices */
+            strlcpy(names[n++], info.name, GS_PICTURE_NAME_MAX);
+    gs_close(fd);
+    return n;
+}
+
+int account_give_picture(const struct account *a, const struct account *all, int count)
+{
+    char name[GS_PICTURE_NAME_MAX];
+    if (account_picture(a, name, sizeof(name)))
+        return GS_OK;
+
+    /* The pictures there are, and which are someone else's already. */
+    static char names[GS_PICTURES_MAX][GS_PICTURE_NAME_MAX];
+    static bool taken[GS_PICTURES_MAX];
+    int n = pictures_list(names, GS_PICTURES_MAX);
+    if (n < 0)
+        return n;
+    for (int k = 0; k < n; k++)
+        taken[k] = false;
+    struct gs_file_info info;
+    if (!n)
+        return GS_ERR_NOT_FOUND;
+    int free_count = n;
+    for (int i = 0; i < count; i++) {
+        if (all[i].uid == a->uid || !account_picture(&all[i], name, sizeof(name)))
+            continue;
+        for (int k = 0; k < n; k++)
+            if (!taken[k] && strcmp(names[k], name) == 0) {
+                taken[k] = true;
+                free_count--;
+            }
+    }
+
+    /* One at random: from those nobody has, if there are any. */
+    u32 r;
+    gs_random(&r, sizeof(r));
+    int pick = (int)(r % (u32)(free_count ? free_count : n));
+    int chosen = 0;
+    for (int k = 0; k < n; k++) {
+        if (free_count && taken[k])
+            continue;
+        if (pick-- == 0) {
+            chosen = k;
+            break;
+        }
+    }
+
+    char path[700];
+    account_settings_path(a, path, sizeof(path));
+    bool is_new = gs_info(path, &info) == GS_ERR_NOT_FOUND;
+    gs_settings *s = gs_settings_open_file(path);
+    if (!s)
+        return GS_ERR_NO_MEMORY;
+    gs_settings_set_text(s, GS_SET_PICTURE, names[chosen]);
+    int err = gs_settings_save(s);
+    gs_settings_close(s);
+    if (!err && is_new)
+        gs_set_owner(path, a->uid, a->group);  /* theirs, not the system's */
+    return err;
+}
+
+/* ---- Colours ----
+ * Each person's colour (0 to 5) is in their own System Settings; the one
+ * in System/Accounts is only where it starts, before their first login. */
+
+int account_colour(const struct account *a)
+{
+    char path[700];
+    account_settings_path(a, path, sizeof(path));
+    gs_settings *s = gs_settings_open_file(path);
+    int c = gs_settings_colour(s, GS_SET_COLOUR, (int)(a->colour % 6));
+    gs_settings_close(s);
+    return c;
+}
+
+/* A colour at random for a new person, one nobody else has where it can
+ * (Paul's choice, 5 Dec 2026), so rings on the login screen differ. */
+int account_pick_colour(const struct account *all, int count, u32 skip_uid)
+{
+    bool taken[6] = { false };
+    int free_count = 6;
+    for (int i = 0; i < count; i++) {
+        if (all[i].uid == skip_uid)
+            continue;
+        int c = account_colour(&all[i]);
+        if (!taken[c]) {
+            taken[c] = true;
+            free_count--;
+        }
+    }
+    u32 r;
+    gs_random(&r, sizeof(r));
+    int pick = (int)(r % (u32)(free_count ? free_count : 6));
+    for (int c = 0; c < 6; c++) {
+        if (free_count && taken[c])
+            continue;
+        if (pick-- == 0)
+            return c;
+    }
+    return 5;
 }

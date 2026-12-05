@@ -57,6 +57,8 @@ double cos(double x)
 
 float sinf(float x) { return (float)sin(x); }
 float cosf(float x) { return (float)cos(x); }
+double tan(double x) { return sin(x) / cos(x); }
+float tanf(float x) { return (float)tan(x); }
 
 /* ---- Angles from ratios ---- */
 
@@ -166,3 +168,19 @@ double fmod(double x, double y)
     }
     return x < 0 ? -ax : ax;
 }
+
+/* The angle of the point (x, y) from the x axis, -pi to pi. */
+double atan2(double y, double x)
+{
+    if (x > 0)
+        return atan(y / x);
+    if (x < 0)
+        return y >= 0 ? atan(y / x) + M_PI : atan(y / x) - M_PI;
+    if (y > 0)
+        return M_PI / 2;
+    if (y < 0)
+        return -M_PI / 2;
+    return 0;
+}
+
+float atan2f(float y, float x) { return (float)atan2(y, x); }

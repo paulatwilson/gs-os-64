@@ -110,6 +110,7 @@ struct ink_path {
     float *xy;                 /* points, x then y, in points */
     int    count, room;        /* how many points, and room for */
     int   *starts;             /* where each outline starts in xy */
+    u8    *closed;             /* each outline: closed with ink_close (for outlines drawn as lines) */
     int    outlines, outline_room;
     float  min_x, min_y, max_x, max_y;
     bool   has_bounds;
@@ -127,6 +128,7 @@ void ink_dispose_path(ink_path *p)
         return;
     free(p->xy);
     free(p->starts);
+    free(p->closed);
     free(p);
 }
 
@@ -184,6 +186,10 @@ void ink_move_to(ink_path *p, float x, float y)
         if (!s)
             return;
         p->starts = s;
+        u8 *c = realloc(p->closed, (u64)room);
+        if (!c)
+            return;
+        p->closed = c;
         p->outline_room = room;
     }
     /* An outline with no lines yet is replaced, not kept. */
@@ -191,6 +197,7 @@ void ink_move_to(ink_path *p, float x, float y)
         p->count--;
     else
         p->starts[p->outlines++] = p->count;
+    p->closed[p->outlines - 1] = 0;
     add_point(p, x, y);
 }
 
@@ -233,6 +240,28 @@ void ink_quad_to(ink_path *p, float cx, float cy, float x, float y)
     }
 }
 
+void ink_cubic_to(ink_path *p, float c1x, float c1y, float c2x, float c2y, float x, float y)
+{
+    float x0, y0;
+    if (!last_point(p, &x0, &y0)) {
+        ink_move_to(p, x, y);
+        return;
+    }
+    /* As for ink_quad_to: the bigger of the two bends sets the pieces. */
+    float ax = x0 - 2 * c1x + c2x, ay = y0 - 2 * c1y + c2y;
+    float bx = c1x - 2 * c2x + x, by = c1y - 2 * c2y + y;
+    float ba = ax * ax + ay * ay, bb = bx * bx + by * by;
+    float bend = sqrtf(ba > bb ? ba : bb);
+    int pieces = 1 + (int)sqrtf(3 * bend / (4 * FLATNESS));
+    if (pieces > 200)
+        pieces = 200;
+    for (int i = 1; i <= pieces; i++) {
+        float t = (float)i / pieces, u = 1 - t;
+        float a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+        add_point(p, a * x0 + b * c1x + c * c2x + d * x, a * y0 + b * c1y + c * c2y + d * y);
+    }
+}
+
 void ink_arc(ink_path *p, float cx, float cy, float radius, float from, float to)
 {
     float a0 = from * (float)(M_PI / 180), a1 = to * (float)(M_PI / 180);
@@ -256,8 +285,10 @@ void ink_arc(ink_path *p, float cx, float cy, float radius, float from, float to
 
 void ink_close(ink_path *p)
 {
-    /* Outlines are always treated as closed when filled; nothing to add. */
-    (void)p;
+    /* Outlines are always treated as closed when filled; this only
+     * matters when one is drawn as a line (ink_stroke). */
+    if (p->outlines)
+        p->closed[p->outlines - 1] = 1;
 }
 
 void ink_add_rect(ink_path *p, float x, float y, float w, float h)
@@ -287,6 +318,145 @@ void ink_add_circle(ink_path *p, float cx, float cy, float r)
 {
     ink_move_to(p, cx + r, cy);
     ink_arc(p, cx, cy, r, 0, 360);
+}
+
+/* ---- Lines: an outline drawn with a pen of some width ----
+ * Each piece (a band along every straight part, the joins and the
+ * ends) is added as its own outline, all turning the same way, so where
+ * they overlap they simply add up to "inside": filled, the pieces make
+ * one shape. */
+
+/* Turn the newest outline round if it runs the other way to the rest. */
+static void same_way(ink_path *p)
+{
+    if (!p->outlines)
+        return;
+    int first = p->starts[p->outlines - 1], n = p->count - first;
+    float *v = p->xy + first * 2, area = 0;
+    for (int i = 0; i < n; i++) {
+        int j = (i + 1) % n;
+        area += v[i * 2] * v[j * 2 + 1] - v[j * 2] * v[i * 2 + 1];
+    }
+    if (area >= 0)
+        return;
+    for (int i = 0, j = n - 1; i < j; i++, j--) {
+        float tx = v[i * 2], ty = v[i * 2 + 1];
+        v[i * 2] = v[j * 2];
+        v[i * 2 + 1] = v[j * 2 + 1];
+        v[j * 2] = tx;
+        v[j * 2 + 1] = ty;
+    }
+}
+
+static void piece(ink_path *out, const float *pts, int n)
+{
+    ink_move_to(out, pts[0], pts[1]);
+    for (int i = 1; i < n; i++)
+        ink_line_to(out, pts[i * 2], pts[i * 2 + 1]);
+    same_way(out);
+}
+
+static void dot(ink_path *out, float x, float y, float r)
+{
+    ink_add_circle(out, x, y, r);
+    same_way(out);
+}
+
+/* The join at point (x, y) between a line coming in along (dx1, dy1) and
+ * one going out along (dx2, dy2), both of length 1; h is half the width. */
+static void join(ink_path *out, float x, float y, float dx1, float dy1, float dx2, float dy2,
+                 float h, int how, float miter_limit)
+{
+    float turn = dx1 * dy2 - dy1 * dx2;          /* which way it bends */
+    if (fabsf(turn) < 1e-6f && dx1 * dx2 + dy1 * dy2 > 0)
+        return;                                   /* straight on: the bands already meet */
+    if (how == INK_JOIN_ROUND) {
+        dot(out, x, y, h);
+        return;
+    }
+    /* The outer side: the normals that point away from the bend. */
+    float s = turn > 0 ? -1 : 1;
+    float n1x = -dy1 * h * s, n1y = dx1 * h * s, n2x = -dy2 * h * s, n2y = dx2 * h * s;
+    float cosine = dx1 * dx2 + dy1 * dy2;         /* the angle between the two lines */
+    float half = sqrtf((1 + cosine) / 2);         /* cos of half the angle between the normals */
+    if (how == INK_JOIN_MITER && half > 1e-4f && 1 / half <= miter_limit) {
+        float bx = n1x + n2x, by = n1y + n2y, len = sqrtf(bx * bx + by * by);
+        if (len > 1e-6f) {
+            float reach = h / half;
+            float pts[8] = { x, y, x + n1x, y + n1y, x + bx / len * reach, y + by / len * reach, x + n2x, y + n2y };
+            piece(out, pts, 4);
+            return;
+        }
+    }
+    float pts[6] = { x, y, x + n1x, y + n1y, x + n2x, y + n2y };     /* bevel */
+    piece(out, pts, 3);
+}
+
+void ink_stroke(ink_path *out, const ink_path *line, float width, int cap, int how, float miter_limit)
+{
+    float h = width / 2;
+    if (!(h > 0) || !line)
+        return;
+    for (int o = 0; o < line->outlines; o++) {
+        int first = line->starts[o];
+        int last = o + 1 < line->outlines ? line->starts[o + 1] : line->count;
+        bool closed = line->closed[o];
+        /* The corners, leaving out points on top of the one before. */
+        int n = 0;
+        float *v = malloc((u64)(last - first) * 2 * sizeof(float));
+        if (!v)
+            return;
+        for (int i = first; i < last; i++) {
+            float x = line->xy[i * 2], y = line->xy[i * 2 + 1];
+            if (n && fabsf(x - v[n * 2 - 2]) < 1e-5f && fabsf(y - v[n * 2 - 1]) < 1e-5f)
+                continue;
+            v[n * 2] = x;
+            v[n * 2 + 1] = y;
+            n++;
+        }
+        if (closed && n > 2 && fabsf(v[0] - v[n * 2 - 2]) < 1e-5f && fabsf(v[1] - v[n * 2 - 1]) < 1e-5f)
+            n--;                                  /* back at the start: that's the closing line */
+        if (n == 1) {
+            if (cap == INK_CAP_ROUND)
+                dot(out, v[0], v[1], h);
+            else if (cap == INK_CAP_SQUARE) {
+                float pts[8] = { v[0] - h, v[1] - h, v[0] + h, v[1] - h, v[0] + h, v[1] + h, v[0] - h, v[1] + h };
+                piece(out, pts, 4);
+            }
+            free(v);
+            continue;
+        }
+        int lines = closed ? n : n - 1;
+        for (int i = 0; i < lines; i++) {
+            int j = (i + 1) % n;
+            float ax = v[i * 2], ay = v[i * 2 + 1], bx = v[j * 2], by = v[j * 2 + 1];
+            float dx = bx - ax, dy = by - ay, len = sqrtf(dx * dx + dy * dy);
+            dx /= len;
+            dy /= len;
+            float nx = -dy * h, ny = dx * h;
+            /* A square end stretches the band by half the width. */
+            if (!closed && cap == INK_CAP_SQUARE) {
+                if (i == 0)         { ax -= dx * h; ay -= dy * h; }
+                if (i == lines - 1) { bx += dx * h; by += dy * h; }
+            }
+            float pts[8] = { ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny, ax - nx, ay - ny };
+            piece(out, pts, 4);
+            /* The join at this line's end, with the next one. */
+            if (closed || i < lines - 1) {
+                int k = (j + 1) % n;
+                float ex = v[k * 2] - bx, ey = v[k * 2 + 1] - by, elen = sqrtf(ex * ex + ey * ey);
+                if (!closed && i == lines - 1 && cap == INK_CAP_SQUARE)
+                    ;                             /* the end has no join */
+                else
+                    join(out, v[j * 2], v[j * 2 + 1], dx, dy, ex / elen, ey / elen, h, how, miter_limit);
+            }
+        }
+        if (!closed && cap == INK_CAP_ROUND) {
+            dot(out, v[0], v[1], h);
+            dot(out, v[(n - 1) * 2], v[(n - 1) * 2 + 1], h);
+        }
+        free(v);
+    }
 }
 
 /* ---- Filling ---- */
@@ -420,11 +590,14 @@ static void rasterise(float *a, int w, int h, const ink_path *p, float scale, in
     }
 }
 
-/* Fill `shape`, with `other` either cut out of it (within = false) or
- * keeping only the part inside it (within = true). */
-static void fill(ink_canvas *c, const ink_path *shape, const ink_path *other, bool within, ink_colour colour)
+#define MAX_WITHIN 4
+
+/* Fill `shape`, with `cut` taken out of it (may be NULL), keeping only
+ * the part inside every one of `within` (n of them, up to MAX_WITHIN). */
+static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, const ink_path *const *within, int n,
+                 ink_colour colour)
 {
-    if (!shape || !shape->count || !(colour >> 24))
+    if (!shape || !shape->count || !(colour >> 24) || n > MAX_WITHIN)
         return;
     float s = (float)c->scale;
 
@@ -437,42 +610,48 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *other, bo
     if (y1 > c->height) y1 = c->height;
     if (x1 <= x0 || y1 <= y0)
         return;
+    for (int i = 0; i < n; i++)
+        if (!within[i] || !within[i]->count)
+            return;                               /* inside nothing: nothing to draw */
     int w = x1 - x0;
-    if (within && (!other || !other->count))
-        return;                               /* inside nothing: nothing to draw */
-    const ink_path *cut = other;
     bool cutting = cut && cut->count;
+    int masks = n + (cutting ? 1 : 0);
 
     u64 band_size = (u64)(w + 2) * BAND;
-    float *a = malloc(band_size * sizeof(float) * (cutting ? 2 : 1));
+    float *a = malloc(band_size * sizeof(float) * (u64)(1 + masks));
     if (!a)
         return;
-    float *b = cutting ? a + band_size : NULL;
+    const ink_path *mask_path[MAX_WITHIN + 1];
+    for (int i = 0; i < n; i++)
+        mask_path[i] = within[i];
+    if (cutting)
+        mask_path[n] = cut;
 
     for (int top = y0; top < y1; top += BAND) {
         int h = y1 - top < BAND ? y1 - top : BAND;
         u64 used = (u64)(w + 2) * h;
         memset(a, 0, used * sizeof(float));
         rasterise(a, w, h, shape, s, x0, top);
-        if (cutting) {
+        for (int m = 0; m < masks; m++) {
+            float *b = a + band_size * (u64)(m + 1);
             memset(b, 0, used * sizeof(float));
-            rasterise(b, w, h, cut, s, x0, top);
+            rasterise(b, w, h, mask_path[m], s, x0, top);
         }
         for (int y = 0; y < h; y++) {
             u32 *dots = c->pixels + (u64)(top + y) * c->stride + x0;
-            float *ra = a + (u64)y * (w + 2), *rb = cutting ? b + (u64)y * (w + 2) : NULL;
-            float sum = 0, sum_cut = 0;
+            float *ra = a + (u64)y * (w + 2);
+            float sum = 0, sums[MAX_WITHIN + 1] = { 0 };
             for (int x = 0; x < w; x++) {
                 sum += ra[x];
                 float cover = fabsf(sum);
                 if (cover > 1)
                     cover = 1;
-                if (cutting) {
-                    sum_cut += rb[x];
-                    float cc = fabsf(sum_cut);
+                for (int m = 0; m < masks; m++) {
+                    sums[m] += a[band_size * (u64)(m + 1) + (u64)y * (w + 2) + x];
+                    float cc = fabsf(sums[m]);
                     if (cc > 1)
                         cc = 1;
-                    cover *= within ? cc : 1 - cc;
+                    cover *= (cutting && m == n) ? 1 - cc : cc;
                 }
                 if (cover > 0.002f)
                     dots[x] = mix(dots[x], colour, cover);
@@ -485,17 +664,23 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *other, bo
 
 void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink_colour colour)
 {
-    fill(c, shape, cut, false, colour);
+    fill(c, shape, cut, NULL, 0, colour);
 }
 
 void ink_fill_within(ink_canvas *c, const ink_path *shape, const ink_path *within, ink_colour colour)
 {
-    fill(c, shape, within, true, colour);
+    fill(c, shape, NULL, &within, 1, colour);
+}
+
+void ink_fill_within_all(ink_canvas *c, const ink_path *shape, const ink_path *const *within, int n,
+                         ink_colour colour)
+{
+    fill(c, shape, NULL, within, n, colour);
 }
 
 void ink_fill_path(ink_canvas *c, const ink_path *p, ink_colour colour)
 {
-    fill(c, p, NULL, false, colour);
+    fill(c, p, NULL, NULL, 0, colour);
 }
 
 /* ---- Simple shapes ---- */

@@ -105,6 +105,7 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
 - **Estridge.64** (5 Dec 2026): our own modern take on the VGA font, the smooth sibling of Estridge.86, for the terminal. All of code page 437 plus the cursor, in Ada.64 Mono's 8 by 16 dot cell. Paul chose the "modern" look of three sketches: 2-dot upright strokes and 1-dot level ones (the PC look), smooth round corners, no slab feet, round box corners. Chosen over keeping the slab feet and over corners cut at an angle. Source and notes in `fonts/estridge64/`.
 - **Kare.64** (5 Dec 2026): our own smooth, modern take on the classic Mac's bold system font, the smooth sibling of Kare.12, for menus and window titles. Paul's choices: round corners with feet on i, l and 1 (over square corners, and round with no feet); Ada.64's 13-dot em, sharp at 13 and 26 points (over Kare.12's 12-dot em); Kare.12's 108 characters (over a full desktop set like Ada.64's). Upright strokes 2 dots, level ones 1, proportional. Not on the disk yet. Source and notes in `fonts/kare64/`.
 - **Peddle.8 and Peddle.8 Inverse** (5 Dec 2026): our own font in the style of the Commodore PET's text screen, after Chuck Peddle, who designed the PET. Paul's choices: a pair, the dot font Peddle.8 first and a smooth Peddle.64 later (over a dot font or a smooth font alone); the PET's 8 by 8 cell, lines touching so graphics join up (over 8 by 8 letters in our 8 by 16 line, and over letters drawn 8 by 16); ASCII, small letters, the PETSCII graphics at their Unicode code points and an Inverse face (over no Inverse face, and over no graphics). 190 characters. The build's `build_dots` now makes inverse shapes off the dot grid too (the cursor). Not on the disk yet. Source and notes in `fonts/peddle8/`.
+- **Eight characters added to Ada.64** (5 Dec 2026, Paul's choice: Ada.64 is our standard font, so it should have what our programs show): ▾ and ▴ (the Toolbox's pop-up and menu scroll arrows, which showed as "?" in GS/Term), curly quotes ‘ ’ “ ” (alerts such as “notes.txt” couldn't be saved), and £ and € (typed by the British keyboards). Chosen over changing the Toolbox to characters the font already had. Both faces, 199 glyphs each. The triangles match ▸ (6 dots wide, centred on the same line). The curly quotes are 2 dots wide with a head 2 dots tall: the closing one a "9", the opening one a "6"; a first try made from the comma turned over looked the same both ways at 13 points. £ is built like f with a base bar; € like C with two bars. Tested in GS/Term: System Settings' Picture pop-up shows ▾ and the scroll arrow.
 - **Peddle.64** (5 Dec 2026): the smooth sibling of Peddle.8, in our 8 by 16 dot cell like Estridge.64 (13 dots to the em, sharp at 13 and 26 points). The same 190 characters at the same code points, one face (no Inverse face unless Paul asks). Paul's choices:
   - **The "pill" look**, over light round (1-dot strokes, soft corners), bold round (2-dot upright strokes) and cut corners (45-degree cuts): 1-dot strokes with round ends; curves fully round, each bend as round as its sides allow (up to half of each side), so D and 0 are near stadiums and A has a round arch; sharp corners where strokes meet inside a letter (E, P, R, N); round full stops and dots. Letters in columns 1 to 6; letters with a middle stroke one dot wider on the left, as in Peddle.8.
   - **Smooth graphics**: round suits and balls; 1-dot box lines with round corners, flat where they meet the cell's edge so they join; square blocks, quadrants and triangles that fill the cell and tile; shades as a checker of small round dots (over a plain checker); diagonals corner to corner of the tall cell.
@@ -135,6 +136,16 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
 - Put the two `.ttf` files on the disk as `System/Fonts/Ada.64` and `System/Fonts/Ada.64 Mono`, type TTF (the disk build will need `make fonts` first).
 - The badge and bar sizes in piece 2 were scaled for a 28-point name; retune them for 26.
 - Draw text at whole-dot positions (whole points at 1080p), or the grid's sharpness is lost.
+
+### The screen's size: the display decides (5 Dec 2026)
+
+- **Paul's choice (A):** GS/OS uses the size the display asks for, with **2 dots per point from 2560 by 1440 up**. Chosen over QEMU stretching a 1080p window (soft, and its Mac window has been unreliable at zooming) and over making the login screen alone bigger (GS/Term and everything after would still be tiny).
+- **Why:** on Paul's Mac everything looked tiny. QEMU's Mac window shows one GS/OS dot per screen dot, and a Retina screen has 2 dots per point, so 1080p came out 960 by 540 points.
+- **The kernel** (`kernel/core/screen.c`) takes the display's own size (QEMU's `xres` and `yres`; a monitor's best size on the Pi), from 640 by 480 to 3840 by 2160, else 1080p, made even. The start-up list says, for example, `Screen: 3840 by 2160, 32-bit colour (32 MB), 2 dots a point`. Programs already worked in points and read the scale, so none needed changing for it.
+- **`make run`** on a Mac asks for 2K (2560 by 1440): a window 1280 by 720 points, sharp. Paul tried 4K first (a window 1920 by 1080 points) and it was too big for his screen. Elsewhere 1080p. `make run SCREEN=3840x2160` changes it for one run. At 2K GS/Term is 80 columns by 22 rows; the login screen fits 7 people across with room to spare.
+- **Found on the way:** GS/Term drew a line along the top of every row at 2 dots a point. "No underline" was row -1, and the underline is a point thick, so at 2 dots it reached row 0. Fixed in `gsterm.c`.
+- **Tested in QEMU at 4K:** the startup screen, the login screen with pictures, picking and the password field, the pointer, logging in, GS/Term with `cat`. Also 1080p (1 dot a point) and `make run-text`.
+- Tested in QEMU at 2K too: the login screen and GS/Term.
 
 ### How GS/OS 64 starts
 
@@ -390,7 +401,7 @@ Paul's choices, asked one at a time:
 - **Only `System/login` checks passwords.** The login screen posts the name and password to login's letterbox and waits for the answer, so serial and the screen can never disagree.
 - **After login, Desktop mode goes to GS/Term for now**, with a grey note: "The desktop isn't built yet, so you're in the CLI for now." One line in login changes when the desktop exists. Chosen over an empty desktop with only Log Out, and over sending Desktop people back to the login screen.
 - **Serial and the screen at once: first one in wins.** Logging in on either makes the other go away. The session shows on both (GS/Term copies serial), with no second login. At logout, both logins come back. Chosen over the screen taking over serial (breaks tests and SSH) and two sessions at once (left for SSH).
-- **Each icon is the person's colour with the first letter of their name** in white Ada.64 (39 points, three dots a stroke). The inside of the circle is drawn in one place (`draw_icon`), so Paul's planned icon set (random pictures given when an account is made) can replace the letter, keeping it for anyone without one. Chosen over a person shape and two letters (GS/OS keeps only a user name).
+- **Each icon is the person's colour with the first letter of their name** in white Ada.64 (39 points, three dots a stroke). Now replaced by each person's picture, keeping the letter for anyone without one: see "People's pictures" below. Chosen over a person shape and two letters (GS/OS keeps only a user name).
 - **Picking someone: the others fade away and the picked icon glides to the middle** (0.35 s, slow-fast-slow), like macOS today. The password field appears under it, with a ← button beside it; Esc does the same. Chosen over a ring on the picked icon with the row left as it is, and one person at a time.
 - **Shut Down and Restart are in the badge's menu at the top**, not buttons at the bottom (Paul's change to the design notes). Both act at once, with no question: nobody is logged in, so nothing can be lost. The screen fades to black, then login asks programs still running to quit and turns off, as `shutdown` at the login prompt does.
 - **A slim menu bar across the top**, the same bar the desktop will have: the badge on the left, the time and date on the right. Chosen over a lone badge and a big clock (a one-off look) and both.
@@ -421,7 +432,43 @@ GS/Term uses `gs_borrow_screen` too now (its own letterbox, `gsterm`), so it no 
 
 **Colours:** the login screen shows each person's colour, read (as the system) from their own `Home/Settings/System Settings.ini`, which is otherwise private. Paul's design shows it on purpose.
 
-### Tested (cloud workspace, QEMU 8.2, test disks)
+## People's pictures (5 Dec 2026, built)
+
+Each person shows on the login screen as a picture from Paul's set of 20 (`docs/designs/user-pictures`, made by `tools/user-pictures.py`), not just a letter.
+
+**Paul's choices:**
+- **Our own SVG reader in Ink**, over pictures turned into dots on the Mac at build time, and over a ready-made SVG library. The pictures stay sharp at any size and at 4K.
+- **The picture as drawn, with a 3-point ring in the person's colour** round it. The keyboard's white ring sits outside that. Chosen over the picture alone and over a picture tinted to their colour.
+- **Where they live:** the pictures are in `System/Pictures/People`, each named as in its SVG's `aria-label` ("Vacuum tube"). Each person's own `System Settings.ini` says which is theirs: `picture = Vacuum tube`.
+  - A new account gets one at random (setup and `user add`), preferring one nobody else has.
+  - An account from before pictures gets one at its next login. Until then it keeps the letter.
+- **Changing it:** a Picture pop-up in System Settings' Appearance panel, chosen by name.
+
+**What was built:**
+- **The SVG reader** (`userland/ink/svg.c`): `ink_open_picture`, `ink_picture_from_memory`, `ink_picture_size`, `ink_draw_picture(c, pic, x, y, w, h, opacity)`, `ink_dispose_picture`. It reads a picture once into shapes, then draws it at any size, fitted and centred (SVG's usual "meet").
+  - It reads: `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `clipPath` (nested up to 4 deep), `defs` (`title`, `desc` and `metadata` are skipped); paths with every command (M L H V C S Q T A Z); `transform` (matrix, translate, scale, rotate, skewX, skewY); fill, stroke, stroke width, caps, joins, miter limit, opacity; `style=""`; colours by hex, `rgb()` and a few names.
+  - It refuses anything it can't draw, with a reason ("uses a gradient or pattern, which GS/OS can't draw yet"), rather than drawing it wrong. Refused for now: gradients and patterns, filters, masks, markers, dashes, text, images, the even-odd fill rule, `<style>` sheets.
+  - Limits: 1 MB, 8,192 elements, 32 deep, a million numbers, 64 clips.
+- **New in Ink:** cubic curves (`ink_cubic_to`), strokes (`ink_stroke`: caps, joins, miters), closed outlines, and filling inside up to 4 clips (`ink_fill_within_all`). `ink_read_file` (`userland/ink/files.c`) is shared by fonts and pictures. libgs gained `tan`, `atan2` and their float forms.
+- **Accounts** (`accounts.h`): `pictures_path`, `pictures_list`, `account_picture` (theirs, if set and still there) and `account_give_picture`.
+- **The disk:** `make` runs `tools/user-pictures.py` into `build/pictures` and adds each SVG to `System/Pictures/People`.
+- **The login screen** loads each person's picture once and draws it in `draw_face`. Anyone without one still gets their letter.
+- **System Settings:** Picture, under CLI Colour in Appearance, saved at once like everything else there.
+
+### Tested
+
+- On Linux under the address and undefined-behaviour checkers: all 20 pictures drawn and compared with cairosvg (a mean difference of at most 0.22 out of 255 a dot). A test file with arcs, S and T curves, polygons, joins, `style`, matrices, skews and opacity matched to within 4 dots. 14 refusal cases gave the right reasons. 400,000 damaged files: each refused with a reason or drawn in full, with no checker errors and no hangs. This found one hang (numbers after a path's Z), now fixed.
+- In QEMU on a test disk: setup gave Paul a picture; `user add` for sam, bob, ann and joe printed each one's picture, all different; the login row showed them with their rings, the keyboard ring, picking and the password field; the Picture pop-up opened on Paul's own, choosing Red LED saved it and the login screen showed it after logout; an account with no settings file (as from before pictures) showed its letter, then after logging in on serial got a picture nobody had (Space invader); `make run-text` as before.
+
+### Known
+
+- **New people's colours** (Paul's choice, A): `user add` picks a colour at random, preferring one nobody has yet, as pictures are picked (`account_pick_colour`; `account_colour` reads anyone's from their settings). Before this everyone added got Blue, so rings vanished on blue pictures. Tested: Paul Blue, then six added people got red, yellow, orange, purple, green, then yellow again. A ring can still match a picture's own background by chance; that person can change either in System Settings.
+- The pop-up's ▾ showed as "?" in GS/Term: Ada.64 had no ▾. Fixed (below, "Eight characters added to Ada.64").
+- If your picture has gone from the folder, the pop-up shows the first one until you pick (a pop-up always shows a choice). Nothing is saved until you do, and login gives you a new one.
+- Group opacity is applied shape by shape, so overlapping parts of a see-through group look a little darker than in a browser. None of Paul's 20 do this.
+- Test tip: the startup screen holds the keyboard until it has gone (about 6 s), so keys sent earlier are dropped. Wait for the login screen's menu bar before pressing keys.
+
+### Stage 4 tested (cloud workspace, QEMU 8.2, test disks)
 
 Keys through QEMU's monitor (`sendkey`), clicks through a small VNC client, screenshots with `screendump` (the pointer drawn on from VNC's copy of it).
 
@@ -480,6 +527,7 @@ Asked one at a time, before the stage that needs them.
 **Later stages**
 - The CLI on screen: **the terminal emulator is settled: our own (GS/Term, stage 5, built 5 Dec 2026).** Sharing the screen: for now the window server lends it to GS/Term (stage 3). Still open: how the CLI and the desktop share it once there are windows. It needed a terminal emulator (to understand the escape codes our programs send: colours, cursor moves, the size question). Options to weigh then: our own small one, the parsing part of cterm (github.com/uint23/cterm, ISC licence, a whole X11 app with BDF fonts only), or libvterm. Not needed for stage 1: the text login stays in the Mac's Terminal
 - The Toolbox's graphics back end: how text cells become pixels
+- **The screen follows the window (Paul's choice, 5 Dec 2026: C, for later, around the windows stage).** When the QEMU window (or a monitor) changes size, GS/OS changes its own screen size to match, as a desktop app does, so nothing is ever stretched. Why: resizing QEMU's Mac window stretches the picture, and QEMU's own pointer layer isn't rescaled (a QEMU fault: it sizes the pointer only when it's sent; restarting GS/OS fixes it), and GS/Term shows odd things when stretched. Needs: the display telling GS/OS its new size (virtio-gpu's display event; checked on the Mac first), the screen changing size while programs run, and every program that draws coping with that. Chosen over leaving it as QEMU's bug and over only re-sending the pointer.
 
 ## Not doing (for now)
 

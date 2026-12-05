@@ -82,7 +82,7 @@ int main(int argc, char **argv)
         strlcpy(a->name, argv[2], sizeof(a->name));
         a->uid = accounts_next_uid(list, n);
         a->group = (argc == 4 && strcmp(argv[3], "admin") == 0) ? GS_GROUP_ADMIN : GS_GROUP_USERS;
-        a->colour = 5;
+        a->colour = (u32)account_pick_colour(list, n, a->uid);   /* their own setting from first login */
         strlcpy(a->mode, "cli", sizeof(a->mode));
 
         char pw[64], again[64];
@@ -108,7 +108,12 @@ int main(int argc, char **argv)
             printf(C_RED "  user: %s" C_RESET "\n", gs_error_text(err));
             return 1;
         }
-        printf("  Added %s, in the %s group.\n", a->name, group_name(a->group));
+        char picture[GS_PICTURE_NAME_MAX];
+        account_give_picture(a, list, n + 1);   /* a picture for the login screen */
+        printf("  Added %s%s" C_RESET ", in the %s group", gs_colours[a->colour], a->name, group_name(a->group));
+        if (account_picture(a, picture, sizeof(picture)))
+            printf(", with the picture \"%s\"", picture);
+        printf(".\n");
         return 0;
     }
 

@@ -155,7 +155,7 @@ $(MKVOL): $(MKVOL_SRCS) common/include/gsfs.h common/include/gsfs_format.h \
 KEYBOARDS := $(wildcard disk/keyboards/*.json)
 
 $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
-         $(BUILD)/sounds/Startup.wav $(KEYBOARDS)
+         $(BUILD)/sounds/Startup.wav $(BUILD)/pictures/ok $(KEYBOARDS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
 	  $(MKVOL) new $@ 64 "Hard Disk" && \
@@ -169,6 +169,15 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) add $@ "$(BUILD)/fonts/Ada.64 Mono.ttf" "System/Fonts/Ada.64 Mono" TTF
 	@$(MKVOL) folder $@ System/Sounds
 	@$(MKVOL) add $@ $(BUILD)/sounds/Startup.wav System/Sounds/Startup WAV
+	@# Each person's picture (the login screen): named as in each SVG's
+	@# aria-label, so "Vacuum tube".
+	@$(MKVOL) folder $@ System/Pictures
+	@$(MKVOL) folder $@ System/Pictures/People
+	@for f in $(BUILD)/pictures/*.svg; do \
+	  n="$$(sed -n 's/.*aria-label="\([^"]*\)".*/\1/p' "$$f" | head -1)"; \
+	  [ -n "$$n" ] || { echo "$$f has no aria-label"; exit 1; }; \
+	  $(MKVOL) add $@ "$$f" "System/Pictures/People/$$n" SVG || exit 1; \
+	done
 	@$(MKVOL) add $@ disk/file-types.txt "System/File Types" TXT
 	@$(MKVOL) folder $@ System/Keyboards
 	@for f in $(KEYBOARDS); do \
@@ -213,11 +222,12 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
 	@$(MKVOL) app $@ Apps/Defrag $(BUILD)/programs/defrag defrag defrag
 	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
+	@$(MKVOL) app $@ "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
 	@$(MKVOL) app $@ "Apps/System Settings" $(BUILD)/programs/settings settings settings
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
 	@$(MKVOL) names $@
-	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit and System Settings apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC and System Settings apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
@@ -230,20 +240,34 @@ QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -echr 0x1d \
               -drive file=$(DISK),format=raw,if=none,id=hd0,file.locking=on \
               -device virtio-blk-device,drive=hd0
 
-# make run: a QEMU window shows the GS/OS screen (virtio-gpu, 1080p), and
+# make run: a QEMU window shows the GS/OS screen (virtio-gpu), and
 # the serial line, with the text login, stays here in Terminal.
 # signal=off passes Ctrl-C to GS/OS rather than quitting QEMU; mux=on
 # keeps QEMU's own keys (Ctrl-] then X to quit) on the serial line.
 # The keyboard and a tablet (virtio-input): with a tablet the Mac pointer
 # moves in and out of the window freely, with no grabbing.
-QEMU_SCREEN := -device virtio-gpu-device,xres=1920,yres=1080 \
+#
+# The screen's size: GS/OS uses whatever size the display asks for, with
+# 2 dots per point from 2560 by 1440 up. On a Mac, QEMU's window shows
+# one GS/OS dot per screen dot, and a Retina screen has 2 dots per point,
+# so 2560 by 1440 gives a window 1280 by 720 points, sharp (Paul's
+# choice: 4K's 1920 by 1080 points was too big for his screen; 1080p was
+# half size, 960 by 540 points). Elsewhere 1080p. Change it for one run
+# with, say, make run SCREEN=3840x2160.
+ifeq ($(shell uname),Darwin)
+  SCREEN ?= 2560x1440
+else
+  SCREEN ?= 1920x1080
+endif
+SCREEN_W := $(word 1,$(subst x, ,$(SCREEN)))
+SCREEN_H := $(word 2,$(subst x, ,$(SCREEN)))
+QEMU_SCREEN := -device virtio-gpu-device,xres=$(SCREEN_W),yres=$(SCREEN_H) \
                -device virtio-keyboard-device -device virtio-tablet-device \
                -chardev stdio,id=serial0,mux=on,signal=off \
                -serial chardev:serial0 -mon chardev=serial0
-# On a Mac the window opens at GS/OS's own size: on a Retina screen,
-# 1920 by 1080 dots is 960 by 540 points, one screen dot per GS/OS dot.
-# (zoom-to-fit was used before, but QEMU opens its window at 640 by 480,
-# before GS/OS sets 1080p, and zoom-to-fit then keeps that small size.)
+# On a Mac the window opens at GS/OS's own size. (zoom-to-fit was used
+# before, but QEMU opens its window at 640 by 480, before GS/OS sets its
+# size, and zoom-to-fit then keeps that small size.)
 ifeq ($(shell uname),Darwin)
   QEMU_SCREEN += -display cocoa
 endif
@@ -318,3 +342,16 @@ $(BUILD)/sounds/Startup.wav: $(SOUND_SRC)
 	python3 tools/build-sounds.py $(BUILD)/sounds startup
 
 .PHONY: sounds
+
+# The people's pictures, drawn by tools/user-pictures.py (Python's own
+# library only) as standard SVG files, with a preview page. Output:
+# build/pictures.
+PICTURE_SRC := tools/user-pictures.py
+
+pictures: $(BUILD)/pictures/ok
+
+$(BUILD)/pictures/ok: $(PICTURE_SRC)
+	python3 tools/user-pictures.py $(BUILD)/pictures
+	@touch $@
+
+.PHONY: pictures

@@ -76,11 +76,13 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
  *
  *     colour = Blue      the CLI colour: the prompt and the welcome
  *     start in = cli     cli or desktop
+ *     picture = Vacuum tube   their picture on the login screen
  *     APP colour = Orange   file colours: see below
  */
 #define GS_SYSTEM_SETTINGS  "System Settings"
 #define GS_SET_COLOUR       "colour"
 #define GS_SET_START_IN     "start in"
+#define GS_SET_PICTURE      "picture"     /* a name in System/Pictures/People (accounts.h) */
 
 /* File colours: the colour each file type is shown in, by cat (and the
  * System Settings File Colours panel). Each is a line in System Settings,

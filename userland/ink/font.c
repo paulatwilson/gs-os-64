@@ -13,6 +13,7 @@
  * letters before it's used, since stb doesn't check that for widths. */
 
 #include "ink_font.h"
+#include "ink_files.h"
 #include "ink.h"
 #include "math.h"
 #include <stddef.h>                 /* size_t, for stb_truetype */
@@ -85,40 +86,14 @@ out:
 
 ink_font *ink_open_font(const char *path, char *why, int why_size)
 {
-    const char *reason = NULL;
+    u8 *buf;
+    u64 length;
     ink_font *f = NULL;
-    u8 *buf = NULL;
-    struct gs_file_info info;
-    int fd = -1;
-    if (gs_info(path, &info) != GS_OK) {
-        reason = "isn't there";
-        goto out;
-    }
-    if (info.size > MAX_FONT_BYTES) {
+    const char *reason = ink_read_file(path, MAX_FONT_BYTES, &buf, &length);
+    if (reason && strcmp(reason, "is too big") == 0)
         reason = "is too big (over 16 MB)";
-        goto out;
-    }
-    buf = malloc(info.size ? info.size : 1);
-    fd = gs_open(path, GS_OPEN_READ, NULL);
-    if (!buf || fd < 0) {
-        reason = buf ? "couldn't be opened" : "couldn't be read: out of memory";
-        goto out;
-    }
-    u64 got = 0;
-    while (got < info.size) {
-        i64 n = gs_read(fd, buf + got, info.size - got);
-        if (n <= 0)
-            break;
-        got += (u64)n;
-    }
-    if (got != info.size) {
-        reason = "couldn't be read";
-        goto out;
-    }
-    f = ink_font_from_memory(buf, got, &reason);
-out:
-    if (fd >= 0)
-        gs_close(fd);
+    if (!reason)
+        f = ink_font_from_memory(buf, length, &reason);
     free(buf);
     if (why && why_size > 0)
         strlcpy(why, reason ? reason : "", (usize)why_size);

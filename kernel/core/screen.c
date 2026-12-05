@@ -5,8 +5,8 @@
  *
  *   - At start-up it asks the hardware layer for a screen. If there is
  *     one, it sets aside the framebuffer: a block of memory where each
- *     dot on the screen is 4 bytes of colour. 1920 by 1080 dots (1080p)
- *     is 8,294,400 bytes, about 8 MB. It starts black.
+ *     dot on the screen is 4 bytes of colour, at the display's own size:
+ *     about 8 MB at 1080p, 33 MB at 4K. It starts black.
  *   - One system program at a time may open the screen (GS_SCREEN_OPEN):
  *     System/bootscreen now, the window server later. The framebuffer is
  *     lent to it, mapped into its own memory, so it draws straight in.
@@ -33,11 +33,20 @@
 #include "kernel.h"
 #include "input.h"
 
-/* 1080p for now. 720p becomes a Display setting later; 4K (2 dots per
- * point) after that. */
-#define WIDTH   1920
-#define HEIGHT  1080
-#define SCALE   1
+/* The size the display asks for (QEMU's xres and yres; a monitor's own
+ * best size on the Pi), within these bounds, else 1080p. Big screens get
+ * 2 dots per point, so a Retina Mac or a 4K monitor shows the desktop at
+ * its usual size, only sharper (Paul's choice, 5 Dec 2026). */
+#define DEFAULT_WIDTH   1920
+#define DEFAULT_HEIGHT  1080
+#define MIN_WIDTH       640
+#define MIN_HEIGHT      480
+#define MAX_WIDTH       3840            /* 4K: 33 MB of screen memory */
+#define MAX_HEIGHT      2160
+#define BIG_WIDTH       2560            /* from here, 2 dots per point */
+#define BIG_HEIGHT      1440
+
+static u32 WIDTH, HEIGHT, SCALE;
 
 static u32 *pixels;            /* the framebuffer, NULL if there's no screen */
 static u64 pages;
@@ -59,11 +68,18 @@ static void free_now(void)
 
 void screen_start(void)
 {
-    u32 w, h;
+    u32 w = 0, h = 0;
     if (!hal_screen_find(&w, &h)) {
         kprintf("  " C_GREY "--" C_RESET "  Screen: none (text only)\n");
         return;
     }
+    if (w < MIN_WIDTH || h < MIN_HEIGHT || w > MAX_WIDTH || h > MAX_HEIGHT) {
+        w = DEFAULT_WIDTH;
+        h = DEFAULT_HEIGHT;
+    }
+    WIDTH = w & ~1u;                       /* even, so points are whole at 2 dots each */
+    HEIGHT = h & ~1u;
+    SCALE = (WIDTH >= BIG_WIDTH && HEIGHT >= BIG_HEIGHT) ? 2 : 1;
 
     pages = ((u64)WIDTH * HEIGHT * 4 + PAGE_SIZE - 1) / PAGE_SIZE;
     pixels = page_alloc(pages);            /* one run of pages, zeroed: black */
@@ -77,8 +93,8 @@ void screen_start(void)
         pixels = NULL;
         return;
     }
-    kprintf("  " C_GREEN "ok" C_RESET "  Screen: %u by %u, 32-bit colour (%lu MB)\n",
-            WIDTH, HEIGHT, (pages * PAGE_SIZE + 512 * 1024) / (1024 * 1024));
+    kprintf("  " C_GREEN "ok" C_RESET "  Screen: %u by %u, 32-bit colour (%lu MB), %u dot%s a point\n",
+            WIDTH, HEIGHT, (pages * PAGE_SIZE + 512 * 1024) / (1024 * 1024), SCALE, SCALE == 1 ? "" : "s");
 }
 
 static i64 open(struct process *p, int me, u64 info_u)

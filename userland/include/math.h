@@ -24,7 +24,11 @@ float  sinf(float x);
 float  cosf(float x);
 double sin(double x);
 double cos(double x);
+double tan(double x);
+float  tanf(float x);
 double atan(double x);
+double atan2(double y, double x);   /* the angle of the point (x, y), -pi to pi */
+float  atan2f(float y, float x);
 double acos(double x);       /* -1 <= x <= 1 */
 double log(double x);        /* natural log; x > 0 */
 double exp(double x);
