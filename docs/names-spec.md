@@ -1,0 +1,238 @@
+# GS/OS 64 Names: specification
+
+5 Dec 2026 · Draft 1: Paul's decisions made, nothing built yet
+
+This is how GS/OS 64 keeps the names of commands and apps, and their short names (aliases), from clashing. It started with GS/Edit: it should run as `gsedit` as well as `"GS Edit"`, but nothing stopped two apps claiming the same name.
+
+## The rules
+
+1. **Every command and app is a package.** Commands become APP packages too, so there's one kind of runnable thing.
+2. **A package says its own names.** Its hidden `package.info` lists its name, its aliases and a unique id. Nothing is guessed.
+3. **No installer.** Drop a package into `System/Commands`, `/Apps` or `Home/Apps` and it just works. Delete it and it's gone.
+4. **Priority decides clashes.** `System/Commands` always wins, then `/Apps`, then `Home/Apps`. Within one folder, the package seen first keeps the name.
+5. **The packages are the truth.** The name lists are built from them and can always be rebuilt.
+6. **Light on the disk.** Nothing watches the disk. The lists are checked only when needed, by reading a few folder dates.
+7. **Kept out of the kernel.** The only kernel-side change is a few lines in the filesystem so a folder's date changes when its contents do. No new system call and no disk format change.
+
+## Packages
+
+Every command and app is an APP package: a folder holding the program and a hidden `package.info`.
+
+```
+System/Commands/
+    catalog           (APP)
+        package.info  hidden
+        catalog       the program (BIN), locked
+/Apps/
+    GS Edit           (APP)
+        package.info  hidden
+        gsedit        the program (BIN)
+```
+
+### package.info
+
+It uses the settings standard (`name = value` lines, see `docs/editor-spec.md`), read with libgs `settings.c`.
+
+```
+# GS/Edit
+binary = gsedit
+name = GS Edit
+aliases = gsedit
+id = 7f3a9c21e4b05d88
+maker = Paul Wilson
+```
+
+| Line | Meaning |
+| --- | --- |
+| `binary` | The program inside the package to run. Required |
+| `name` | The app's full name, normally the folder's name |
+| `aliases` | Short names, separated by spaces or commas. Optional |
+| `id` | A random 16-digit hex number, made once when the package is first built. It never changes, even in new versions |
+| `maker` | Who made it, for people to read. Optional |
+
+- The kernel already reads `package.info` to find the binary. Its reader changes from `binary:` to `binary =` (a one-line change). `mkvol` rewrites old packages.
+- The kernel ignores every other line, so names need no more kernel work.
+- The id tells "a new version of the same app" apart from "a different app with the same name". Two packages with the same id are the same app.
+
+### Rules for aliases
+
+- Lower case `a` to `z`, digits and `-`, starting with a letter.
+- 2 to 16 characters.
+- So `gsedit`, `cat` and `mkdir2` are fine; `GSEdit`, `+x` and `my edit` are not. A bad alias is skipped and reported.
+
+### Rules for every name
+
+- **Typing is case sensitive,** as now: `cat` runs catalog, `Cat` doesn't.
+- **Clashes ignore case:** `Cat` can't be added if `cat` exists. This stops look-alike names that fool people. It covers full names and aliases alike, so an alias can't match another package's full name.
+- **Reserved:** the shell's built-ins can never be taken: `prefix`, `pre`, `home`, `hom`, `exit`, `logout`, `log`.
+- **The 3-letter guess goes.** Each command's package lists its short name instead, so `cat`, `cop`, `ren` and the rest keep working.
+- **SYS programs** stay out of the lists and are still never run by name.
+
+## Priority
+
+| Place | Who it's for | Its names |
+| --- | --- | --- |
+| `System/Commands` | Everyone | Always win. Nothing can take them |
+| `/Apps` | Everyone (admins add apps) | Win over `Home/Apps`, unless a person says otherwise |
+| `Home/Apps` | Just you | Lose to the others, unless you agree to the warning below |
+
+- **Within one place,** the package already in the list keeps the name. The newcomer still runs by its full name, and the clash is reported.
+- **A personal app can take a name from `/Apps`,** for that person only, after a warning. The shell asks once, the first time it notices:
+
+```
+Warning: your app "My Edit" wants the name gsedit,
+which "GS Edit" in /Apps already uses for everyone.
+Use yours for gsedit instead? (y/N)
+```
+
+- The answer is saved in your own list, so you're not asked again. No (the default) is saved too.
+- A personal app can never take a name from `System/Commands`.
+- If a system name later arrives that a personal app already uses, the system name wins and it's reported the same way.
+
+## Search order
+
+When you type a name, the shell looks in this order:
+
+1. The built-ins.
+2. The name lists: `System/Commands`, then `/Apps`, then `Home/Apps` (with your "use mine" answers applied).
+3. The current folder, **last**.
+
+- Moving the current folder from first to last means a file called `catalog` in your folder can no longer stand in for the real one.
+- A name with a `/` in it (`./myprog`, `/Hard Disk/Tools/x`) is run from that path, as now.
+- Programs in `System` itself are SYS, so they aren't searched by name.
+
+## The name lists
+
+There are two, kept with the database library below.
+
+| List | Holds | Access |
+| --- | --- | --- |
+| `System/Names` | Everything in `System/Commands` and `/Apps` | Hidden. Everyone reads it; only `System/names` writes it |
+| `Home/Settings/Names` | Your `Home/Apps`, and your "use mine" answers | Hidden. Private to you, like your other settings |
+
+Each record:
+
+| Field | Meaning |
+| --- | --- |
+| Name | The name or alias, the key. Stored as typed, matched ignoring case for clashes |
+| Kind | Full name or alias |
+| Package id | Whose name it is |
+| Path | Where the package is now |
+| Place | `System/Commands`, `/Apps` or `Home/Apps` |
+| First seen | When the name was first added, so "who was first" is always clear |
+| Clash | Set if another package also wants this name, with that package's id and path |
+
+- Records are found by id as well as by name, so a renamed or moved package keeps its names: the id matches, and only the path is updated.
+- The clash facts are kept in the list, not just printed. So the shell can show them now, and the Finder can show the same facts later.
+
+## Keeping the lists up to date
+
+### The filesystem change
+
+Today a folder's modified date doesn't change when something is added to it, deleted from it, or renamed in it. So the only way to spot a change is to read the whole folder.
+
+- **The fix:** `common/gsfs.c` sets a folder's modified date whenever an item in it is created, deleted, renamed or moved in or out (as Unix does).
+- `gsfs.c` is shared, so the kernel and `mkvol` both get it.
+- No disk format change: the field is already there.
+- The Finder can use it later too.
+
+### When the lists are checked
+
+Checking means comparing a few folder dates with the list's own date. Nothing runs in the background.
+
+- **At startup:** `System/names` does a full check of every package. This catches anything changed on the Mac with `mkvol` while GS/OS was off, and any `package.info` edited in place.
+- **When the shell looks up a name, or does Tab completion:** it reads the dates of `System/Commands`, `/Apps` and `Home/Apps`. If any is at least as new as the list (dates are in whole seconds), the list is brought up to date first.
+
+### Who updates them
+
+- **`System/Names`** is updated by `System/names`, a small SYS program owned by the system with the "run as owner" flag, like `password`. So any user's shell can start it, and it can write the list, but nobody can edit the list by hand except an admin.
+- **`Home/Settings/Names`** is updated by your own shell, which can already write your home.
+- Both use the same libgs code to read packages and apply the rules.
+
+### What an update does
+
+1. Read every package in the place: its id, name and aliases.
+2. Same id as before: update the path and names if they changed. A new version is never a clash.
+3. A new id: add its names, unless one is taken; a taken name is marked as a clash.
+4. An id that's gone: remove its names. If another package was waiting for one of them, it gets it now.
+5. Write the list.
+
+## Telling people about clashes
+
+- **At login,** an admin sees a note if new clashes were found in `System/Commands` or `/Apps`: "1 new name clash in /Apps. Type `names` to see it." Everyone sees a note for clashes in their own `Home/Apps`.
+- **`names`** is a new command: it lists every name, its aliases, where it lives, and any clashes.
+- **`help`** gets its list of commands and short names from `System/Names`. Its hand-written table goes, along with the descriptions it holds today: they move into each command's `package.info` as a `description =` line.
+- **On the desktop (Phase 4):** the Finder shows the same facts: a Toolbox alert at login, a window listing names, and the "use mine instead?" question as an alert. Nothing about the lists depends on the shell.
+
+## The database library
+
+A small Btrieve-style library in libgs: files of records, each found by a key. The name lists are its first user; the file index will be the second.
+
+```c
+gs_db *db = gs_db_open("System/Names", GS_DB_READ);
+gs_db_find(db, "cat", &record);      /* by key */
+gs_db_first(db, &record);            /* then gs_db_next, in key order */
+gs_db_add(db, &record);              /* refused if the key is taken */
+gs_db_delete(db, "cat");
+gs_db_close(db);                     /* saves, if opened for writing */
+```
+
+- **Stored as a sorted file at first.** With about 100 records, reading it whole is quick.
+- **Can become a B-tree later,** when the file index needs it, without changing the programs that use it.
+- **A second key** (finding records by package id) can be a second sorted section in the same file.
+- The exact calls and file layout are to be designed when it's built.
+
+## Not yet
+
+- **Safe saving.** GSFS can lose a file if power goes mid-save: `GS_OPEN_WRITE` frees the old blocks before writing the new ones, and rename refuses an existing name, so there's no "write a copy, then swap it in". The name lists can be rebuilt, and losing your "use mine" answers only means being asked again, so this waits. It must be fixed in `gsfs.c` before the file index (Paul's decision).
+- **The file index** (searching every file, as a Finder Find would). A later, separate job, using the same database library. It needs to know about every change on the disk, not just in three folders, so it will probably need a small "something changed" message from the kernel. That's more kernel work, and is designed then.
+
+## Edge cases
+
+| Case | What happens |
+| --- | --- |
+| A package is renamed or moved within its place | It keeps its names: the id matches |
+| A package is moved to another place | Its names are dropped from one list and added to the other, with that place's priority |
+| A package is deleted with `delete` | Its names go at the next check |
+| A new version is dropped in (same id) | Not a clash; it replaces the old one |
+| Two packages with the same id | Treated as one app; the first seen is used, and it's reported |
+| Two packages want the same name in one place | The one already in the list keeps it; the other is reported and runs by its full name |
+| An alias is a reserved built-in | Skipped and reported |
+| An alias breaks the rules | Skipped and reported |
+| Other disks | Only the startup disk's `System/Commands` and `/Apps` count |
+| Guest accounts | Their personal list goes at logout with the rest of their home |
+| Two shells check at once | `System/names` runs one update at a time; a second start waits, then finds nothing to do |
+| `mkvol` makes or updates a disk | It builds commands as packages and writes `System/Names` |
+| Commands are locked | The binary inside each command package stays locked; `mkvol add` unlocks, updates and relocks it, as now |
+
+## Build plan
+
+1. `gsfs.c`: folder dates change when their contents do. Test with `mkvol` and in QEMU.
+2. Kernel: read `binary =` in `package.info`. `mkvol app` writes the new format and updates old packages.
+3. libgs: the database library (sorted file).
+4. libgs: the names code: read packages, check alias rules, apply priority, update a list.
+5. `System/names` (SYS, run as owner), started at startup.
+6. `mkvol`: commands become packages with ids, aliases and descriptions; it writes `System/Names`.
+7. Shell: look names up in the lists, current folder last, drop the 3-letter guess, ask the "use mine" question, check folder dates. Tab completion uses the lists.
+8. `names` command; `help` reads the list; the login note.
+9. GS/Edit gets `aliases = gsedit`.
+
+## Decided (5 Dec 2026)
+
+| Question | Decision |
+| --- | --- |
+| How commands declare names | Every command becomes an APP package |
+| `package.info` format | The settings standard, `name = value` |
+| Package id | Random, made once, plus a `maker` line |
+| Upper and lower case | Clashes ignore case; typing stays case sensitive |
+| Alias rules | `a`-`z`, digits and `-`, starting with a letter, 2 to 16 characters |
+| The 3-letter guess | Dropped; short names are written in each package |
+| Installer | None: drop a package in and it works |
+| Keeping the lists up to date | Check folder dates when needed and at startup; no watcher, no kernel trigger |
+| Priority | `System/Commands`, then `/Apps`, then `Home/Apps` |
+| A personal app taking an `/Apps` name | Allowed after a warning; the shell asks once and saves the answer |
+| Current folder | Searched last |
+| Database | A small Btrieve-style library in libgs, sorted file first |
+| Where the lists live | `System/Names` and `Home/Settings/Names` |
+| Reporting clashes | A note at login and a `names` command; the facts are stored so the Finder can show them too |
+| Safe saving | Later, before the file index |

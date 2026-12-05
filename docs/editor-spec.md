@@ -66,7 +66,7 @@ Samples of the screen: https://claude.ai/artifact/Hb1PoWTFHtA6L5kzpbPtrK (layout
 **Window:** added by the Toolbox in text: one item per open file, with a tick on the front one.
 
 - Replace isn't ^H, as in most editors, because ^H arrives as Backspace over a terminal.
-- Ctrl-C is free inside programs: only the shell uses it, to cancel a line. The Toolbox spec still lists it as reserved, so that needs changing.
+- Ctrl-C is free inside programs: only the shell uses it, to cancel a line. The Toolbox no longer reserves it.
 
 ## Keys while editing
 
@@ -138,11 +138,13 @@ This is the format for all apps' settings from now on, not just GS/Edit's.
 ## How it's built
 
 - GS/Edit is mostly a TextEdit area in a Toolbox window. The editor's own code handles the menus, files and settings, so it should be about 300 to 600 lines.
-- It needs Toolbox steps 1 to 7 first (Event, Window, Menu, Controls and Dialogs, TextEdit, Standard File). Step 1 is done.
+- It needs Toolbox steps 1 to 7 first (Event, Window, Menu, Controls and Dialogs, TextEdit, Standard File). Steps 1 to 6 are done; step 7 (Standard File) is still to come.
 
 ## Open items
 
-1. **Typing `gsedit`:** today the shell runs a package by its folder name (`"GS Edit"`). For `gsedit` to work as well, the shell needs another way to find it, for example a command name in `package.info`. This needs designing.
+1. **Typing `gsedit`:** designed in `docs/names-spec.md` (commands become packages with aliases, plus a name register). Until that's built, GS/Edit runs as `"GS Edit"` only.
 2. **`Home/Settings`:** done. Login adds it to each home, private.
-3. **Ctrl-C:** take it off the Toolbox spec's reserved list.
-4. **Ctrl-Space on a Mac:** macOS may use it to switch keyboard input sources (the Toolbox spec notes this too). To check.
+   - Tested in QEMU (5 Dec 2026) with an admin (alice) and a second, non-admin user (bob). Each could save and read back their own settings. Bob couldn't list alice's `Settings`, or read, change, copy, delete, rename, move or change access on her file, or make a new file there. libgs refused to save over a file it couldn't read. Alice's file was unchanged afterwards.
+   - When a save is refused this way, `gs_error_text` gives "Bad file number", which isn't a friendly message. GS/Edit should say something clearer.
+3. **Ctrl-C:** done. The Toolbox no longer reserves it.
+4. **Ctrl-Space on a Mac:** on Paul's Mac, both of macOS's "switch input source" shortcuts are turned off (checked in its settings on 5 Dec 2026), so Terminal gets the key. Paul pressed it in QEMU and it works (5 Dec 2026). On other Macs, turn them off in System Settings > Keyboard > Keyboard Shortcuts > Input Sources.

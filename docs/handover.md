@@ -122,6 +122,13 @@ After each change:
   - Long lines that wrap onto more rows now edit properly: the shell asks the screen width at each prompt, works out the row and column of every position, and moves up and down rows as needed. All drawing goes through one `update` function that redraws from the first change. Letters like é (several bytes in UTF-8) count as one. Tested at 20 and 120 columns.
   - Test driver tip: the kernel sends the size question a byte at a time, so look for `ESC [6n` in all the output so far, not in each read (otherwise answers are missed and the kernel stops asking).
   - Still not handled: if a program leaves the cursor mid-row (output with no final newline), the prompt starts mid-row and wrapped-line moves are off. Wide characters (emoji, Chinese) count as one column, not two.
+- **Names and aliases (designed 5 Dec 2026, not built):** spec in `docs/names-spec.md`, all of Paul's decisions made. It answers GS/Edit's open item 1 (typing `gsedit`).
+  - Every command becomes an APP package. `package.info` moves to `name = value` lines: `binary`, `name`, `aliases`, a random `id`, `maker`. The kernel's reader changes from `binary:` to `binary =`.
+  - No installer: drop a package in and it works. Priority: `System/Commands` always wins, then `/Apps`, then `Home/Apps` (a personal app can take an `/Apps` name after a warning, asked once).
+  - The 3-letter guess goes; the current folder is searched last; clashes ignore case.
+  - Name lists `System/Names` (written by a new SYS program, `System/names`, run as owner) and `Home/Settings/Names`, in a small Btrieve-style libgs database.
+  - Only filesystem change: `gsfs.c` updates a folder's modified date when its contents change, so checking for changes is a few date reads. Safe saving and the file index come later.
+  - Facts found: `GS_OPEN_WRITE` frees old blocks before writing (not safe if power goes); rename refuses an existing name; GSFS entries have no stable id; short names are also hard-coded in `help.c`.
 - **Commands designed but not built:** `format`, `desktop` (both best left until Phase 4).
 - **Mock-ups:** the desktop mock-up in `designs.html` is an early sketch that's partly superseded.
 - **Paul's CLI list:** several shells was the last item on it.

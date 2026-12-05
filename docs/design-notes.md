@@ -152,6 +152,7 @@ The command line is based on ProDOS, with modern long file names.
 - Type a program's name and it runs, if its type is BIN or APP; a script (EXEC) runs the same way. No ProDOS dash needed
 - SYS programs are part of the system: typing one's name says so instead of running it, and Tab doesn't offer them
 - Search order: the current folder, then `/System/Commands`, then `/System`, then `/Apps`, then `Home/Apps` last, so a personal app can't stand in for a system command
+- **Names and aliases (designed 5 Dec 2026, not built):** full design in `docs/names-spec.md`. Every command becomes an APP package whose `package.info` lists its name, aliases and a random id; no installer; `System/Commands` names always win, then `/Apps`, then `Home/Apps`; the current folder moves to last; the 3-letter guess goes; the name lists are `System/Names` and `Home/Settings/Names`, kept in a small Btrieve-style libgs database
 
 **Commands**
 
