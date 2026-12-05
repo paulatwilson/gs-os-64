@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build our fonts (TrueType): Ada.64 and Ada.64 Mono from fonts/ada64,
-Estridge.64 from fonts/estridge64, and the dot fonts: Woz.40 and Woz.40
+Estridge.64 from fonts/estridge64, Kare.64 from fonts/kare64, and the dot fonts: Woz.40 and Woz.40
 Inverse from fonts/woz40, and Estridge.86 from fonts/estridge86.
 
 Usage: tools/build-fonts.py [output folder]   (default: build/fonts)
@@ -119,10 +119,12 @@ def _panose(mono):
     return p
 
 
-# ---- Estridge.64 ----------------------------------------------------------------
-# Smooth like Ada.64 and on its dot grid, in Ada.64 Mono's cell: 8 dots
-# across, 16 down. fonts/estridge64/glyphs.py draws every character in
-# the cell, so there is nothing to place.
+# ---- Estridge.64 and Kare.64 ------------------------------------------------------
+# Smooth like Ada.64 and on its dot grid. Estridge.64 is in Ada.64 Mono's
+# cell: 8 dots across, 16 down. Kare.64 is proportional: its glyphs.py
+# gives each character's width (WIDTHS) and the clear columns after it
+# (GAP). Each glyphs.py draws every character in place, so there is
+# nothing to place.
 
 def load_module(folder, name):
     """Load fonts/<folder>/<name>.py as its own module."""
@@ -135,8 +137,9 @@ def load_module(folder, name):
 
 
 def build_cells(src, family, out_path):
+    proportional = getattr(src, "PROPORTIONAL", False)
     adv = src.CELL_W * DOT
-    order, cmap, glyf = [".notdef"], {}, {}
+    order, cmap, glyf, advances = [".notdef"], {}, {}, {".notdef": adv}
     glyf[".notdef"] = tt_glyph(cut(rect(0, 0, src.CELL_W - 1, src.CAP),
                                    rect(1, 1, src.CELL_W - 2, src.CAP - 1)), 0)
     names = {}
@@ -148,6 +151,7 @@ def build_cells(src, family, out_path):
         names[draw] = name
         order.append(name)
         glyf[name] = tt_glyph(draw(), 0)
+        advances[name] = round((src.WIDTHS[code] + src.GAP) * DOT) if proportional else adv
         cmap[code] = name
 
     fb = FontBuilder(UPM, isTTF=True)
@@ -155,7 +159,7 @@ def build_cells(src, family, out_path):
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyf)
     glyf_table = fb.font["glyf"]
-    fb.setupHorizontalMetrics({n: (adv, getattr(glyf_table[n], "xMin", 0)) for n in order})
+    fb.setupHorizontalMetrics({n: (advances[n], getattr(glyf_table[n], "xMin", 0)) for n in order})
     asc, desc = src.LINE_ASC * DOT, -src.LINE_DESC * DOT
     fb.setupHorizontalHeader(ascent=asc, descent=desc, lineGap=0)
     fb.setupNameTable({
@@ -178,9 +182,9 @@ def build_cells(src, family, out_path):
         usWinAscent=asc, usWinDescent=-desc,
         sxHeight=src.XH * DOT, sCapHeight=src.CAP * DOT,
         fsSelection=0x40 | 0x80,          # Regular, use the typo line spacing
-        panose=_panose(True),
+        panose=_panose(not proportional),
     )
-    fb.setupPost(isFixedPitch=1)
+    fb.setupPost(isFixedPitch=0 if proportional else 1)
     gasp = newTable("gasp")
     gasp.version = 1
     gasp.gaspRange = {0xFFFF: 0x000A}
@@ -200,19 +204,24 @@ def load_dots(folder):
     return load_module(folder, "dots")
 
 
+def dot_size(src):
+    """Font units per dot: the em is one cell high, unless the font sets EM."""
+    return getattr(src, "UPM", DOTS_UPM) // getattr(src, "EM", src.HEIGHT)
+
+
 def dot_shape(src, rows, inverse):
     """The outline of one cell: its dots, or for inverse the cell less its dots."""
-    d = DOTS_UPM // src.HEIGHT
+    d = dot_size(src)
     dots = pathops.Path()
     for r, row in enumerate(rows):
         top = (src.BASELINE - r) * d
         x = 0
-        while x < src.WIDTH:                       # one rectangle per run of dots
+        while x < len(row):                        # one rectangle per run of dots
             if row[x] != "#":
                 x += 1
                 continue
             end = x
-            while end < src.WIDTH and row[end] == "#":
+            while end < len(row) and row[end] == "#":
                 end += 1
             dots.moveTo(x * d, top - d)
             dots.lineTo(end * d, top - d)
@@ -239,10 +248,13 @@ PF_LICENCE = ("PolyForm Noncommercial License 1.0.0",
 
 
 def build_dots(src, family, inverse, out_path, copyright, licence=None):
-    d = DOTS_UPM // src.HEIGHT
-    if d * src.HEIGHT != DOTS_UPM:
-        sys.exit(f"{family}: {src.HEIGHT} rows don't divide {DOTS_UPM}")
+    upm, em = getattr(src, "UPM", DOTS_UPM), getattr(src, "EM", src.HEIGHT)
+    d = dot_size(src)
+    if d * em != upm:
+        sys.exit(f"{family}: {em} dots to the em don't divide {upm}")
+    proportional = getattr(src, "PROPORTIONAL", False)
     adv = src.WIDTH * d
+    advances = {".notdef": adv}
     # The box shown for a character the font doesn't have: from the top of
     # the cell to the baseline, one dot clear on the right.
     notdef = (["#" * (src.WIDTH - 1) + "."]
@@ -257,6 +269,7 @@ def build_dots(src, family, inverse, out_path, copyright, licence=None):
             sys.exit(f"{family}: U+{codes[0]:04X} is drawn twice")
         order.append(name)
         glyf[name] = tt_glyph(dot_shape(src, rows, inverse), 0)
+        advances[name] = len(rows[0]) * d if proportional else adv
         for c in codes:
             if c in cmap:
                 sys.exit(f"{family}: U+{c:04X} is drawn twice")
@@ -277,14 +290,15 @@ def build_dots(src, family, inverse, out_path, copyright, licence=None):
             sys.exit(f"{family}: shapes off the dot grid have no inverse yet")
         order.append(name)
         glyf[name] = tt_glyph(p, 0)
+        advances[name] = round(getattr(src, "SHAPE_ADVANCE", {}).get(code, adv / d) * d)
         cmap[code] = name
 
-    fb = FontBuilder(DOTS_UPM, isTTF=True)
+    fb = FontBuilder(upm, isTTF=True)
     fb.setupGlyphOrder(order)
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyf)
     glyf_table = fb.font["glyf"]
-    fb.setupHorizontalMetrics({n: (adv, getattr(glyf_table[n], "xMin", 0)) for n in order})
+    fb.setupHorizontalMetrics({n: (advances[n], getattr(glyf_table[n], "xMin", 0)) for n in order})
     asc, desc = src.BASELINE * d, (src.BASELINE - src.HEIGHT) * d
     fb.setupHorizontalHeader(ascent=asc, descent=desc, lineGap=0)
     names = {
@@ -308,9 +322,9 @@ def build_dots(src, family, inverse, out_path, copyright, licence=None):
         usWinAscent=asc, usWinDescent=-desc,
         sxHeight=src.XH * d, sCapHeight=src.CAP * d,
         fsSelection=0x40 | 0x80,          # Regular, use the typo line spacing
-        panose=_panose(True),
+        panose=_panose(not proportional),
     )
-    fb.setupPost(isFixedPitch=1)
+    fb.setupPost(isFixedPitch=0 if proportional else 1)
     gasp = newTable("gasp")
     gasp.version = 1
     gasp.gaspRange = {0xFFFF: 0x000A}
@@ -331,6 +345,9 @@ def main():
     build_dots(load_dots("estridge86"), "Estridge.86", False, os.path.join(out, "Estridge.86.ttf"),
                "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.", PF_LICENCE)
     build_cells(load_module("estridge64", "glyphs"), "Estridge.64", os.path.join(out, "Estridge.64.ttf"))
+    build_dots(load_dots("kare12"), "Kare.12", False, os.path.join(out, "Kare.12.ttf"),
+               "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.", PF_LICENCE)
+    build_cells(load_module("kare64", "glyphs"), "Kare.64", os.path.join(out, "Kare.64.ttf"))
 
 
 if __name__ == "__main__":

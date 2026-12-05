@@ -252,6 +252,55 @@ void task_wake(int id)
     irq_restore(flags);
 }
 
+/* ---- Bells (Paul's choice, like the Amiga's signals) ----
+ * Each task has 32. Whatever it's waiting on (a letterbox, the keyboard,
+ * the screen coming free) rings the bell it was given; one wait covers
+ * them all. */
+
+void task_ring(int id, u32 bits)
+{
+    u64 flags = irq_save();
+    struct task *t = task_find(id);
+    if (t && t->state != TASK_DONE) {
+        t->bells |= bits;
+        if (t->state == TASK_WAITING && (t->bells & t->bell_mask))
+            t->state = TASK_BACKGROUND;
+    }
+    irq_restore(flags);
+}
+
+/* For task_sleep_unless (interrupts off): rung already, or say what we wait for. */
+static bool rung(void *arg)
+{
+    u32 mask = *(u32 *)arg;
+    if (current->bells & mask)
+        return true;
+    current->bell_mask = mask;
+    return false;
+}
+
+u32 task_bell_wait(u32 mask, u64 ms)
+{
+    u64 start = timer_ms();
+    u64 deadline = ms > ~0ULL - start ? ~0ULL : start + ms;
+    for (;;) {
+        u64 flags = irq_save();
+        current->bell_mask = 0;
+        u32 got = current->bells & mask;
+        current->bells &= ~got;
+        irq_restore(flags);
+        if (got)
+            return got;
+        u64 now = timer_ms();
+        if (now >= deadline || task_stopping() || !mask)
+            return 0;
+        u64 nap = deadline - now;
+        if (nap > 60000)
+            nap = 60000;                  /* long waits go a minute at a time */
+        task_sleep_unless(nap, rung, &mask);
+    }
+}
+
 void task_exit(void)
 {
     irq_disable();

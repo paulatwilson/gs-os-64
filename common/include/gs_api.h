@@ -60,6 +60,7 @@ enum {
     GS_CALL_LETTERBOX   = 41,   /* (GS_BOX_..., ...): messages between programs, see below */
     GS_CALL_SOUND       = 42,   /* (GS_SOUND_..., argument): system programs only, see below */
     GS_CALL_INPUT       = 43,   /* (GS_INPUT_..., ...): keyboard and pointer, system programs only, see below */
+    GS_CALL_BELL        = 44,   /* (GS_BELL_..., ...): wait for any of several things, see below */
     GS_CALL_COUNT
 };
 
@@ -191,6 +192,8 @@ enum {
  * real see-through. It's hidden when the screen is given back. */
 #define GS_SCREEN_POINTER    4       /* (struct gs_pointer *): set its picture and show it; NULL hides it */
 #define GS_SCREEN_POINTER_AT 5       /* (x | y << 32): move its hot spot there, in dots */
+#define GS_SCREEN_BELL    6          /* (bell 0-31): ring it once, when the screen is next given back;
+                                        opening the screen yourself ends the watch. One watcher. */
 #define GS_POINTER_SIZE   64
 
 /* ---- Letterboxes (GS_CALL_LETTERBOX, kernel/core/letterbox.c) ----
@@ -211,6 +214,7 @@ enum {
 #define GS_BOX_POST       3          /* (struct gs_post *) */
 #define GS_BOX_COLLECT    4          /* (box number, struct gs_message *, wait ms) -> bytes;
                                         GS_ERR_NO_MESSAGE if none came in time */
+#define GS_BOX_BELL       5          /* (box number, bell 0-31, or -1 for none): ring it on each post */
 
 /* ---- Sound (GS_CALL_SOUND, kernel/core/sound.c) ----
  * One sound at a time, played by a system program (System/bootscreen's
@@ -248,6 +252,7 @@ enum {
 #define GS_INPUT_COLLECT  2          /* (struct gs_input_event *, max, wait ms) -> how many, up to 32 at a time
                                         (0 if none came in time) */
 #define GS_INPUT_CLOSE    3          /* (): give them back */
+#define GS_INPUT_BELL     4          /* (bell 0-31, or -1 for none): ring it when events come */
 #define GS_INPUT_QUEUE    256
 
 #define GS_INPUT_KEY_DOWN    1       /* code: USB key number */
@@ -261,6 +266,17 @@ enum {
 #define GS_INPUT_HAS_KEYBOARD 1
 #define GS_INPUT_HAS_MOUSE    2
 #define GS_INPUT_HAS_TABLET   4
+
+/* ---- Bells (GS_CALL_BELL, kernel/core/sched.c) ----
+ * Each program has 32 bells, so it can sleep until any of several things
+ * happens (Paul's choice, like the Amiga's signals). It gives each thing
+ * it waits on a bell (GS_BOX_BELL, GS_INPUT_BELL, GS_SCREEN_BELL), then
+ * waits for any of them. A bell stays rung until it's waited for, so
+ * nothing is missed between looking and sleeping. The program then
+ * collects from whatever rang, without waiting. */
+#define GS_BELL(n)        (1u << (n))
+#define GS_BELL_WAIT      1          /* (bells, wait ms) -> the bells rung (and taken), 0 if none in time */
+#define GS_BELL_RING      2          /* (task id, bells): another program of the same user, or any for the system */
 
 /* ---- Power ---- */
 #define GS_POWER_SHUTDOWN  1

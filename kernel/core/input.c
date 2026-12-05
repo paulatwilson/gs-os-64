@@ -33,6 +33,7 @@ static u32 devices;                    /* GS_INPUT_HAS_..., 0 if none */
 static int owner;                      /* task id of the program using it, 0 if none */
 static bool owner_waiting;             /* it's asleep in a collect */
 static u32 lost;
+static u32 bell;                       /* the owner's bell for new events (GS_INPUT_BELL), 0 if none */
 
 /* The queue. Changed by the interrupt handler and by collect, each with
  * interrupts off. */
@@ -105,6 +106,8 @@ bool input_interrupt(u32 irq)
         owner_waiting = false;
         task_wake(owner);
     }
+    if (any && owner && bell)
+        task_ring(owner, bell);
     return true;
 }
 
@@ -186,6 +189,13 @@ i64 input_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
     case GS_INPUT_CLOSE:
         input_release_for(me);
         return GS_OK;
+    case GS_INPUT_BELL:
+        if (owner != me)
+            return GS_ERR_DENIED;
+        if ((i64)a1 < -1 || (i64)a1 > 31)
+            return GS_ERR_BAD_CALL;
+        bell = (i64)a1 < 0 ? 0 : GS_BELL(a1);
+        return GS_OK;
     default:
         return GS_ERR_BAD_CALL;
     }
@@ -197,6 +207,7 @@ void input_release_for(int task_id)
     if (owner == task_id) {
         owner = 0;
         owner_waiting = false;
+        bell = 0;
         first = count = 0;
     }
     irq_restore(flags);

@@ -39,6 +39,18 @@ static u64 pages;
 static int owner;              /* task id of the program using it, 0 if none */
 static u64 lent_at;            /* where the framebuffer sits in the owner's map */
 static struct lock screen_lock;
+static int watcher;            /* rung when the screen is next free (GS_SCREEN_BELL), 0 if none */
+static u32 watcher_bell;
+
+/* The screen has been given back: ring whoever is waiting for it, once. */
+static void free_now(void)
+{
+    owner = 0;
+    if (watcher) {
+        task_ring(watcher, watcher_bell);
+        watcher = 0;
+    }
+}
 
 void screen_start(void)
 {
@@ -76,6 +88,8 @@ static i64 open(struct process *p, int me, u64 info_u)
             return at;
         owner = me;
         lent_at = (u64)at;
+        if (watcher == me)
+            watcher = 0;              /* it has the screen: its watch is over */
     }
     struct gs_screen_info info = { lent_at, WIDTH, HEIGHT, WIDTH * 4, SCALE };
     if (copy_to_user(p, info_u, &info, sizeof(info))) {
@@ -142,8 +156,17 @@ i64 screen_call(struct process *p, u64 op, u64 arg)
         if (owner == me) {
             hal_pointer_hide();
             memory_free(p, lent_at);
-            owner = 0;
+            free_now();
         }
+        r = GS_OK;
+        break;
+    case GS_SCREEN_BELL:
+        if (arg > 31) {
+            r = GS_ERR_BAD_CALL;
+            break;
+        }
+        watcher = me;                 /* rung when it's next given back */
+        watcher_bell = GS_BELL(arg);
         r = GS_OK;
         break;
     case GS_SCREEN_POINTER:
@@ -177,7 +200,9 @@ void screen_release_for(int task_id)
     lock_take(&screen_lock);
     if (owner == task_id) {
         hal_pointer_hide();
-        owner = 0;
+        free_now();
     }
+    if (watcher == task_id)
+        watcher = 0;
     lock_give(&screen_lock);
 }

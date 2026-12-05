@@ -45,6 +45,7 @@ struct box {
     struct gs_message *queue;         /* GS_BOX_HOLDS messages, oldest at `first` */
     int   first, count;
     volatile bool waiting;            /* the owner is asleep in COLLECT */
+    u32   bell;                       /* rung on each post (GS_BOX_BELL), 0 if none */
 };
 
 static struct box boxes[MAX_BOXES];
@@ -130,6 +131,7 @@ static i64 box_open(struct process *p, int me, u64 name_u, u64 who)
         b->queue = queue;
         b->first = b->count = 0;
         b->waiting = false;
+        b->bell = 0;
         b->task = me;                         /* last: now it can be found */
         queue = NULL;
         r = slot;
@@ -182,7 +184,8 @@ static i64 box_post(struct process *p, int me, u64 post_u)
 
     lock_take(&boxes_lock);
     i64 r = GS_OK;
-    int owner = 0;
+    int owner = 0, ring = 0;
+    u32 bell = 0;
     int i = find(name);
     if (i < 0) {
         r = GS_ERR_NOT_FOUND;
@@ -200,11 +203,15 @@ static i64 box_post(struct process *p, int me, u64 post_u)
             b->count++;                       /* after the copy: a collector sees a whole message */
             if (b->waiting)
                 owner = b->task;
+            ring = b->task;
+            bell = b->bell;
         }
     }
     lock_give(&boxes_lock);
     if (owner)
         task_wake(owner);
+    if (bell)
+        task_ring(ring, bell);
     return r;
 }
 
@@ -268,6 +275,18 @@ i64 letterbox_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
     case GS_BOX_CLOSE:   return box_close(me, a1);
     case GS_BOX_POST:    return box_post(p, me, a1);
     case GS_BOX_COLLECT: return box_collect(p, me, a1, a2, a3);
+    case GS_BOX_BELL: {
+        if (a1 >= MAX_BOXES || (i64)a2 < -1 || (i64)a2 > 31)
+            return a1 >= MAX_BOXES ? GS_ERR_NOT_FOUND : GS_ERR_BAD_CALL;
+        lock_take(&boxes_lock);
+        i64 r = GS_ERR_NOT_FOUND;
+        if (boxes[a1].task == me) {
+            boxes[a1].bell = (i64)a2 < 0 ? 0 : GS_BELL(a2);
+            r = GS_OK;
+        }
+        lock_give(&boxes_lock);
+        return r;
+    }
     default:             return GS_ERR_BAD_CALL;
     }
 }

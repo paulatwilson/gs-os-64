@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Draw sample text in Ada.64 as a picture, to check the letters.
 
-Usage: tools/font-preview.py [--woz | --estridge] out.png "text" [more lines...]
+Usage: tools/font-preview.py [--woz | --estridge | --kare | --kare64] out.png "text" [more lines...]
 
 --woz draws Woz.40 and Woz.40 Inverse instead, at 16 and 32 pixels
 (each dot 2 and 4 pixels square). --estridge draws Estridge.64, at
-13 and 26 points.
+13 and 26 points. --kare draws Kare.12, at 12 and 24 points. --kare64 draws Kare.64,
+at 13 and 26 points.
 
 Draws each line in both faces at 13 and 26 points, on the desktop's
 dark grey, without hinting (as GS/OS will). Each sample is shown at
@@ -54,12 +55,14 @@ def main():
     args = sys.argv[1:]
     woz = args[:1] == ["--woz"]
     estridge = args[:1] == ["--estridge"]
-    if woz or estridge:
+    kare = args[:1] == ["--kare"]
+    kare64 = args[:1] == ["--kare64"]
+    if woz or estridge or kare or kare64:
         args = args[1:]
     out, lines = args[0], args[1:]
     faces = (("Woz.40", "Woz.40 Inverse") if woz else ("Estridge.64",) if estridge
-             else ("Ada.64", "Ada.64 Mono"))
-    sizes = (16, 32) if woz else (13, 26)
+             else ("Kare.12",) if kare else ("Kare.64",) if kare64 else ("Ada.64", "Ada.64 Mono"))
+    sizes = (16, 32) if woz else (12, 24) if kare else (13, 26)
     rows = []
     for face_name in faces:
         path = os.path.join(FONTS, face_name + ".ttf")

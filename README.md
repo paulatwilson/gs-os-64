@@ -93,6 +93,11 @@ and the Toolbox for windowed programs.
   turn" (`gs_claim`, `gs_release`). Only one program at a time holds a
   claim; it needs U on the file, and it's freed when the program ends.
   `nameupdate` uses it so only one copy updates the list at a time.
+- **Bells**: a program can sleep until any of several things happens,
+  like the Amiga's signals. Each has 32 bells; it gives each thing it
+  waits on a bell (a letterbox, the keyboard, the screen coming free),
+  then `gs_bell_wait` sleeps until one rings. The window server uses
+  them, so it only wakes when there's something to do.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,
@@ -261,10 +266,11 @@ Open Terminal in the `gsos64` folder, then type:
 make run
 ```
 
-A QEMU window opens showing the GS/OS screen (for now, the startup
-screen and its chime, through your Mac's speakers; it fades to black
-when start-up is done). The text login stays here in Terminal: type in
-Terminal, not the window. For no window at all, use `make run-text`.
+A QEMU window opens showing the GS/OS screen: the startup screen and
+its chime, through your Mac's speakers, then a dark grey screen with
+the pointer. The text login stays here in Terminal: log in there. If
+your Start mode is CLI, the shell then appears in the window too, and
+you can type in either. For no window at all, use `make run-text`.
 
 **4. Quit**
 
@@ -357,8 +363,9 @@ runs it after updating the disk.
 kernel/
   arch/aarch64/    ARM-specific: boot, interrupts, memory maps, power
   hal/qemu-virt/   Hardware layer for QEMU: serial, interrupts, the
-                   screen (virtio-gpu), sound (virtio-sound); the Pi
-                   400 gets its own
+                   screen and pointer (virtio-gpu), sound
+                   (virtio-sound), keyboard and mouse (virtio-input);
+                   the Pi 400 gets its own
   core/            The kernel: start-up, timer, memory, scheduler,
                    files, programs and the system calls
   lib/             Kernel helpers
@@ -381,12 +388,16 @@ userland/
   ink/             Ink itself (built into libink, linked only where used),
                    with its font code: our font checker and stb_truetype
   include/bootscreen.h  what init tells the startup screen
+  include/json.h   reading JSON (our own reader)
+  include/keyboard.h  keyboard layouts: key numbers into letters
+  include/windowserver.h  what's sent to the window server
   lib/             libgs itself (gs.c calls, memory.c malloc,
                    screen.c full-screen helpers and keys,
                    settings.c app settings, db.c databases,
-                   names.c name lists)
-  system/          init, bootscreen, login, shell, taskmenu, tidy and
-                   nameupdate
+                   names.c name lists, json.c JSON,
+                   keyboard.c keyboard layouts)
+  system/          init, bootscreen, windowserver, login, shell,
+                   taskmenu, gsterm, tidy and nameupdate
   commands/        one file per command
   apps/            one file per app (built into an APP package)
 sounds/            Our sounds as recipes (startup.py: the chime)
@@ -397,7 +408,8 @@ fonts/ada64/       Our font Ada.64 (both faces), as source
 fonts/woz40/       Woz.40, in the style of the Apple II text screen (normal and inverse)
 fonts/estridge86/  Estridge.86, in the style of the IBM PC's VGA text (code page 437)
 fonts/estridge64/  Estridge.64, a modern take on the IBM PC's VGA text (code page 437)
-disk/              Files copied onto a new disk image
+disk/              Files copied onto a new disk image (keyboards/: the
+                   keyboard layouts, JSON)
 ```
 
 On the disk:
@@ -406,6 +418,8 @@ On the disk:
 /Hard Disk/System/kernel          the kernel (SYS)
 /Hard Disk/System/init            the first program
 /Hard Disk/System/bootscreen      the startup screen
+/Hard Disk/System/windowserver    owns the screen, keyboard and pointer
+/Hard Disk/System/Keyboards/      keyboard layouts (JSON): British (Mac), British, US
 /Hard Disk/System/login           login and first-time setup
 /Hard Disk/System/shell           the shell
 /Hard Disk/System/taskmenu        the task menu (Ctrl-T)
@@ -481,8 +495,16 @@ Stage 2 is built: the boot chime. GS/OS 64 has a sound card (virtio-sound),
 and the startup screen fades in, glides its bar along and plays "Swell",
 our own chime, before fading out.
 GS/Term is built too: with Start in set to CLI, the shell appears on the
-GS/OS screen in Ada.64 Mono (keys still come over the serial line).
-Next: mouse and keyboard, the graphical login, windows, the Finder and menus.
+GS/OS screen in Ada.64 Mono. Keys come over the serial line, and (since
+stage 3) from the keyboard in QEMU's window.
+Stage 3 is built: the keyboard and the pointer. In `make run`, QEMU's window
+has a keyboard and a tablet. The window server shows the pointer (black, with
+a white edge) on a dark grey screen and follows it, and turns keys into
+letters with your keyboard layout (`System/Keyboards`, British (Mac) for
+now). When you log in to the CLI, it lends the screen to GS/Term and types
+what you type in the window into the shell. Before anyone logs in, keys and
+clicks are shown in grey in Terminal.
+Next: the graphical login, windows, the Finder and menus.
 
 ## Licence
 

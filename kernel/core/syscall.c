@@ -720,6 +720,27 @@ static i64 sys_random(struct process *p, u64 buf, u64 len)
 
 /* ---- The dispatcher ---- */
 
+/* Bells: wait for any of yours, or ring another program's. */
+static i64 bell_call(struct process *p, u64 op, u64 a1, u64 a2)
+{
+    if (op == GS_BELL_WAIT)
+        return (i64)task_bell_wait((u32)a1, a2);
+    if (op != GS_BELL_RING)
+        return GS_ERR_BAD_CALL;
+    u64 flags = irq_save();
+    struct task *t = task_find((int)a1);
+    bool ok = t && t->proc && t->state != TASK_DONE &&
+              (p->uid == GS_UID_SYSTEM || t->proc->uid == p->uid);
+    bool found = t && t->proc && t->state != TASK_DONE;
+    irq_restore(flags);
+    if (!found)
+        return GS_ERR_NO_TASK;
+    if (!ok)
+        return GS_ERR_DENIED;
+    task_ring((int)a1, (u32)a2);
+    return GS_OK;
+}
+
 struct frame *syscall_dispatch(struct frame *f)
 {
     struct process *p = task_current()->proc;
@@ -815,6 +836,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_LETTERBOX:   r = letterbox_call(p, a0, a1, a2, a3); break;
     case GS_CALL_SOUND:       r = sound_call(p, a0, a1); break;
     case GS_CALL_INPUT:       r = input_call(p, a0, a1, a2, a3); break;
+    case GS_CALL_BELL:        r = bell_call(p, a0, a1, a2); break;
     case GS_CALL_WAIT_HOTKEY: console_wait_hotkey(); r = GS_OK; break;
     case GS_CALL_READ_KEY:    r = console_read_key(a0); break;
     case GS_CALL_NEW_MEMORY:  r = memory_new(p, a0); break;

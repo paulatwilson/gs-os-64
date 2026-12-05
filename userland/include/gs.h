@@ -174,6 +174,16 @@ int  gs_screen_pointer_at(u32 x, u32 y);
 int  gs_input_open(struct gs_input_info *info);
 int  gs_input_collect(struct gs_input_event *events, int max, u64 wait_ms);
 int  gs_input_close(void);
+int  gs_input_bell(int bell);          /* ring this bell (0-31) when events come; -1 for none */
+int  gs_screen_bell(int bell);         /* ring this bell once, when the screen is next given back */
+
+/* ---- Bells: wait for any of several things (see GS_CALL_BELL in gs_api.h) ----
+ * Give each thing a bell (gs_box_bell, gs_input_bell, gs_screen_bell),
+ * then gs_bell_wait(GS_BELL(0) | GS_BELL(1), ms): it gives the bells that
+ * rang (0 if none in time), and the program collects from those, without
+ * waiting. GS_FOREVER waits as long as it takes. */
+u32  gs_bell_wait(u32 bells, u64 wait_ms);
+int  gs_bell_ring(int task_id, u32 bells);
 
 /* ---- Letterboxes: messages between programs (see GS_CALL_LETTERBOX in gs_api.h) ----
  * gs_box_open gives a box number (or an error); gs_box_collect waits up to
@@ -183,6 +193,7 @@ int  gs_box_open(const char *name, int who_may_post);
 int  gs_box_close(int box);
 int  gs_box_post(const char *to, const void *data, u32 length);
 int  gs_box_collect(int box, struct gs_message *message, u64 wait_ms);
+int  gs_box_bell(int box, int bell);   /* ring this bell (0-31) on each post; -1 for none */
 
 /* ---- Sound (see GS_CALL_SOUND in gs_api.h; system programs only) ----
  * gs_sound_play starts 16-bit samples playing and returns at once;

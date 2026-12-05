@@ -46,6 +46,8 @@ struct task {
     bool quit_listen;       /* answers polite quit requests (GS_CALL_QUIT) */
     u8   quit;              /* GS_QUIT_NONE, _ASKED, _SEEN, _ASKING, _CANCELLED */
     u64  quit_since;        /* ms since boot when `quit` last changed */
+    u32  bells;             /* bells rung and not yet taken (GS_CALL_BELL) */
+    u32  bell_mask;         /* the bells it's asleep waiting for, 0 if none */
 };
 
 typedef void (*task_entry)(void);
@@ -65,6 +67,12 @@ void task_sleep_unless(u64 ms, bool (*ready)(void *arg), void *arg);
 /* Wake a task that's sleeping (call it after making whatever it waits
  * for ready). Does nothing if it isn't asleep. */
 void task_wake(int id);
+/* Bells: ring bits on a task; it wakes if it's waiting for any of them.
+ * Safe from interrupts. */
+void task_ring(int id, u32 bits);
+/* Sleep up to `ms` until any bell in `mask` rings; take and return those
+ * rung (0 if the time ran out or the task is being stopped). */
+u32  task_bell_wait(u32 mask, u64 ms);
 void task_yield(void);
 void task_exit(void);
 struct task *task_current(void);

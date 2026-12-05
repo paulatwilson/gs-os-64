@@ -20,9 +20,13 @@
  *     choice): GS/Term asks through the letterbox, the window server hides
  *     the pointer and steps aside, but keeps the keyboard and types each
  *     key into the front console as the serial line would (letters as
- *     UTF-8, arrows as ESC [ A and so on). When GS/Term ends it takes the
- *     screen back. If someone else has the screen when it starts, it
- *     waits for it the same way.
+ *     UTF-8, arrows as ESC [ A and so on). When GS/Term gives the screen
+ *     back (it ends, or crashes), the screen's bell rings and it takes it
+ *     back. If someone else has the screen when it starts, it waits for
+ *     it the same way.
+ *   - It sleeps on its bells (gs_bell_wait): input, the letterbox and the
+ *     screen each ring their own, so it wakes only when there's something
+ *     to do, or a key repeat is due.
  *
  * With no screen (make run-text) it ends at once and isn't started
  * again. */
@@ -35,17 +39,15 @@
 #define BACKGROUND      INK_HEX(0x1C1C24)
 #define REPEAT_DELAY_MS 500           /* hold this long before a key repeats */
 #define REPEAT_EVERY_MS 33            /* then about 30 a second */
-/* There's no way yet to wait for input and a letter at once, so input is
- * waited for this long at most, then the letterbox is looked at. See
- * desktop-spec.md, stage 3: "waiting for several things". */
-#define LETTERBOX_MS    100
-#define LENDER_CHECK_MS 500            /* how often to see if the borrower has ended */
+/* Bells (gs_bell_wait): one sleep covers everything it waits for. */
+#define BELL_INPUT  0                  /* keys, moves and clicks have come */
+#define BELL_BOX    1                  /* a letter in the letterbox */
+#define BELL_SCREEN 2                  /* the screen has been given back */
 
 static struct gs_screen_info screen;
 static ink_canvas canvas;
 static bool have_screen;               /* false while it's lent (or someone else had it first) */
 static bool have_pointer;              /* a mouse or tablet is there */
-static int borrower = -1;              /* the task we lent the screen to, if known */
 
 /* ---- The pointer ----
  * A classic arrow, in points with its tip at 0,0: the black arrow, and
@@ -300,19 +302,22 @@ static void handle(const struct gs_input_event *e)
     }
 }
 
-/* Take the screen (back): our grey, and the pointer where it was.
- * False if someone else has it. */
-static bool take_screen(void)
+/* Take the screen (back): our grey, and the pointer where it was. If
+ * someone else has it, ask for the screen's bell when they give it back. */
+static void take_screen(void)
 {
     int err = gs_screen_open(&screen);
-    if (err == GS_ERR_BUSY)
-        return false;
+    if (err == GS_ERR_BUSY) {
+        gs_screen_bell(BELL_SCREEN);
+        err = gs_screen_open(&screen);         /* in case it came free just then */
+        if (err == GS_ERR_BUSY)
+            return;
+    }
     if (err) {
         printf(C_RED "  [windowserver] can't use the screen: %s" C_RESET "\n", gs_error_text(err));
-        return false;
+        return;
     }
     have_screen = true;
-    borrower = -1;
     ink_canvas_init(&canvas, (u32 *)screen.pixels, (int)screen.width, (int)screen.height,
                     (int)(screen.row_bytes / 4), (int)screen.scale);
     ink_fill(&canvas, BACKGROUND);
@@ -326,26 +331,16 @@ static bool take_screen(void)
             gs_screen_pointer_at((u32)at_x, (u32)at_y);
         make_pointer();
     }
-    return true;
 }
 
-static void lend_screen(int to)
+/* GS/Term asked: step aside, and be rung when it gives the screen back. */
+static void lend_screen(void)
 {
-    if (have_screen) {
-        gs_screen_close();             /* hides the pointer too */
-        have_screen = false;
-    }
-    borrower = to;
-}
-
-static bool task_running(int id)
-{
-    struct gs_task_info list[32];
-    int n = gs_tasks(list, 32);
-    for (int i = 0; i < n; i++)
-        if (list[i].id == id && strcmp(list[i].state, "Done") != 0)
-            return true;
-    return false;
+    if (!have_screen)
+        return;
+    gs_screen_close();                         /* hides the pointer too */
+    have_screen = false;
+    gs_screen_bell(BELL_SCREEN);
 }
 
 int main(int argc, char **argv)
@@ -367,12 +362,16 @@ int main(int argc, char **argv)
     int box = gs_box_open(WINDOWSERVER_BOX, GS_POST_SYSTEM);
     if (box < 0)
         printf(C_RED "  [windowserver] can't open its letterbox: %s" C_RESET "\n", gs_error_text(box));
+    else
+        gs_box_bell(box, BELL_BOX);
 
     struct gs_input_info info = { 0, 0 };
     int input = gs_input_open(&info);
     if (input && input != GS_ERR_NOT_FOUND)
         printf(C_RED "  [windowserver] can't use the keyboard and pointer: %s" C_RESET "\n",
                gs_error_text(input));
+    if (!input)
+        gs_input_bell(BELL_INPUT);
     have_pointer = !input && (info.devices & (GS_INPUT_HAS_MOUSE | GS_INPUT_HAS_TABLET));
     at_x = at_y = -1;
 
@@ -385,21 +384,18 @@ int main(int argc, char **argv)
     take_screen();
 
     struct gs_input_event events[32];
-    u64 checked = gs_uptime();
     for (;;) {
-        u64 now = gs_uptime();
-        u64 wait = box >= 0 ? LETTERBOX_MS : GS_FOREVER;
-        if (held) {
-            u64 due = next_repeat > now ? next_repeat - now : 0;
-            if (due < wait)
-                wait = due;
-        }
-        if (input == GS_OK) {
-            int n = gs_input_collect(events, 32, wait);
-            for (int i = 0; i < n; i++)
-                handle(&events[i]);
-        } else {
-            gs_sleep(wait == GS_FOREVER ? 60000 : wait);
+        /* Sleep until something rings, or the next key repeat is due. */
+        u64 now = gs_uptime(), wait = GS_FOREVER;
+        if (held)
+            wait = next_repeat > now ? next_repeat - now : 0;
+        u32 rang = gs_bell_wait(GS_BELL(BELL_INPUT) | GS_BELL(BELL_BOX) | GS_BELL(BELL_SCREEN), wait);
+
+        if (rang & GS_BELL(BELL_INPUT)) {
+            int n;
+            while ((n = gs_input_collect(events, 32, 0)) > 0)
+                for (int i = 0; i < n; i++)
+                    handle(&events[i]);
         }
 
         /* Repeats due. If we fell behind, skip the missed ones rather
@@ -414,20 +410,21 @@ int main(int argc, char **argv)
         }
 
         /* Letters: GS/Term asking for the screen. */
-        struct gs_message m;
-        while (box >= 0 && gs_box_collect(box, &m, 0) >= (int)sizeof(struct windowserver_message)) {
-            struct windowserver_message w;
-            memcpy(&w, m.data, sizeof(w));
-            if (w.kind == WINDOWSERVER_LEND_SCREEN && m.from_user == GS_UID_SYSTEM)
-                lend_screen(m.from_task);
+        if (rang & GS_BELL(BELL_BOX)) {
+            struct gs_message m;
+            int len;
+            while ((len = gs_box_collect(box, &m, 0)) >= 0) {
+                if (len < (int)sizeof(struct windowserver_message))
+                    continue;                  /* not one of ours */
+                struct windowserver_message w;
+                memcpy(&w, m.data, sizeof(w));
+                if (w.kind == WINDOWSERVER_LEND_SCREEN && m.from_user == GS_UID_SYSTEM)
+                    lend_screen();
+            }
         }
 
-        /* Is the screen free again? (The borrower has ended, or whoever
-         * had it when we started has.) */
-        if (!have_screen && now - checked >= LENDER_CHECK_MS) {
-            checked = now;
-            if (borrower < 0 || !task_running(borrower))
-                take_screen();
-        }
+        /* The screen has been given back. */
+        if ((rang & GS_BELL(BELL_SCREEN)) && !have_screen)
+            take_screen();
     }
 }

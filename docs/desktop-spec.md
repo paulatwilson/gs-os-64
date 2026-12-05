@@ -53,7 +53,7 @@ Phase 4 brings GS/OS 64 a screen, a mouse and the desktop. It's built bit by bit
 - Built small first and grown later. Like the messages macOS (Mach) and many small systems are built on.
 - Chosen over a progress file that `bootscreen` reads over and over (disk writes at every boot, a workaround), and over `bootscreen` starting the start-up items itself (that's init's job).
 - **Named letterboxes** (Paul's choice): a program opens a letterbox with a name, such as `windowserver` or `bootscreen`, and others send to that name. No task numbers to look up, and the name survives a restart. A program can have more than one. Names in the system's own space can only be opened by system programs, so nobody can pretend to be the window server. Mach on macOS calls these "ports". Chosen over task numbers (they change on restart, so a message could reach the wrong program) and over both (more to build; a reply can go to a letterbox the sender names).
-- **Who may post** (Paul's choice): each letterbox says, when it's opened: anyone, the same user and the system (the default), or the system only. The kernel refuses anything else. `windowserver` takes post from anyone; `bootscreen` from the system only, so only init moves its bar.
+- **Who may post** (Paul's choice): each letterbox says, when it's opened: anyone, the same user and the system (the default), or the system only. The kernel refuses anything else. `windowserver` takes post from anyone; `bootscreen` from the system only, so only init moves its bar. (For now `windowserver` takes post from the system only: its one message so far, lending the screen, is GS/Term's. It opens to everyone when programs have windows.)
 - **Every message is stamped by the kernel** with the sender's task and user, which the sender can't fake.
 - **Size:** small and fixed, up to 256 bytes for now. Bigger things (a window's picture) go through shared memory, not messages.
 
@@ -103,6 +103,7 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
 - **Woz.40 and Woz.40 Inverse** (5 Dec 2026): our own font in the style of the Apple II's text screen, with an inverse face. Source and notes in `fonts/woz40/`.
 - **Estridge.86** (5 Dec 2026): our own font in the style of the IBM PC's VGA text screen, all of code page 437, after Don Estridge, who led the IBM PC team. Source and notes in `fonts/estridge86/`.
 - **Estridge.64** (5 Dec 2026): our own modern take on the VGA font, the smooth sibling of Estridge.86, for the terminal. All of code page 437 plus the cursor, in Ada.64 Mono's 8 by 16 dot cell. Paul chose the "modern" look of three sketches: 2-dot upright strokes and 1-dot level ones (the PC look), smooth round corners, no slab feet, round box corners. Chosen over keeping the slab feet and over corners cut at an angle. Source and notes in `fonts/estridge64/`.
+- **Kare.64** (5 Dec 2026): our own smooth, modern take on the classic Mac's bold system font, the smooth sibling of Kare.12, for menus and window titles. Paul's choices: round corners with feet on i, l and 1 (over square corners, and round with no feet); Ada.64's 13-dot em, sharp at 13 and 26 points (over Kare.12's 12-dot em); Kare.12's 108 characters (over a full desktop set like Ada.64's). Upright strokes 2 dots, level ones 1, proportional. Not on the disk yet. Source and notes in `fonts/kare64/`.
 
 **The dot grid** (the root fix for "no hinting"):
 
@@ -359,8 +360,20 @@ Found along the way: QEMU itself drops whole reports when a device's 64 buffers 
 - Not on Paul's Mac: whether the Mac pointer shows on top of GS/OS's in the window (two pointers), whether § and ` come through swapped on a British Mac keyboard, and whether QEMU's window keeps Command-key shortcuts (Command-Q quits QEMU).
 - The Alt layers of `British (Mac)` and `British` are from what macOS's and Windows' layouts type, not checked against real machines. Left Alt is treated as AltGr on the PC layout.
 - The layout, repeat pause and speed are the defaults: per-person settings wait for the graphical login. Before anyone logs in, keys and clicks are printed at the login prompt on serial, so they can land in the middle of it.
-- **Waiting for several things at once:** there's no call to wait for input and a letter together. The window server waits for input at most 100 ms, then looks at its letterbox, and while the screen is lent it checks every half second whether the borrower has ended. Cheap, but it is polling: the root fix is a kernel call to wait for any of several things (input, letterboxes, a time), which the window server will need for windows anyway. To ask Paul.
+- **Waiting for several things at once:** at first the window server polled (its letterbox every 100 ms, the borrower every half second). Fixed the same evening with bells (below): it now sleeps until something happens.
 - A mouse moves one dot per step, with no speed or acceleration yet (the Mouse panel).
+
+## Bells (5 Dec 2026, after stage 3): waiting for several things at once
+
+**Paul's choice: bells, like the Amiga's signals.** Chosen over a list passed in each call (Unix's `poll`: more code, growing with every new source) and putting everything through letterboxes (stretching them to fit input). macOS (kqueue) and Linux (epoll) keep a registered list in the kernel because servers watch thousands of network connections; if GS/OS ever needs that, a call like theirs can come alongside, as macOS keeps Mach ports beside kqueue. Built before stage 4 so the graphical login doesn't sit on polling.
+
+- **Each program has 32 bells** (`bells` and `bell_mask` in `struct task`). Each thing it waits on is given a bell: `gs_box_bell(box, n)` rings on each post, `gs_input_bell(n)` when keys, moves or clicks come, `gs_screen_bell(n)` once, when the screen is next given back (opening the screen yourself ends that watch).
+- **`gs_bell_wait(bells, ms)`** (`GS_CALL_BELL` 44, `GS_BELL_WAIT`) sleeps until any of them rings or the time runs out, and gives (and takes) the bells rung, 0 if none. A bell rung while the program wasn't waiting stays rung, so nothing is missed. `GS_BELL(n)` is bell n's bit.
+- **`gs_bell_ring(task, bells)`** (`GS_BELL_RING`): one program rings another's, if it's the same user's, or any for the system.
+- Kernel: `task_ring` and `task_bell_wait` in `sched.c`, about 50 lines; each source calls `task_ring`. Ringing is safe from interrupts.
+- **The window server** sleeps on three bells (input, its letterbox, the screen) and a key repeat's time. No more polling: it wakes only when there's something to do. A crashed or stopped GS/Term gives the screen back too, and the window server takes it at once.
+
+Tested in QEMU (test disk; a test program kept out of the repo), 21 checks: no bells gives 0 at once; nothing rung gives 0 after the time (200 ms); a post rings its bell at once and the letter is there; a bell taken by a wait is gone; a bell rung while not waiting stays rung; waiting for another bell ignores it, and it stays; another program rings one, waking the waiter after 300 ms; two rung before waiting are both given; ringing the system's task as paul refused; ringing a missing task; bell 32 refused, -1 (none) fine; a user's program can't take the input or screen bell. The window server on bells: typing into GS/Term, logout handing the screen back with the pointer, GS/Term stopped from the task menu handing it back, clicks, and 30 repeats in 1.5 s.
 
 ## Stages
 
@@ -388,8 +401,6 @@ The build plan's steps 16 to 22 still all happen, but in a new order, because th
 
 ## Still to decide
 
-- **Waiting for several things at once** (from stage 3): a kernel call to wait for input, letterboxes and a time together, so the window server needn't look at its letterbox every 100 ms.
-
 Asked one at a time, before the stage that needs them.
 
 **Stage 1**
@@ -397,7 +408,7 @@ Asked one at a time, before the stage that needs them.
 
 **Later stages**
 - The graphical login's details
-- The CLI on screen: **the terminal emulator is settled: our own (GS/Term, stage 5, built 5 Dec 2026).** Still open: how it shares the screen with the desktop. It needed a terminal emulator (to understand the escape codes our programs send: colours, cursor moves, the size question). Options to weigh then: our own small one, the parsing part of cterm (github.com/uint23/cterm, ISC licence, a whole X11 app with BDF fonts only), or libvterm. Not needed for stage 1: the text login stays in the Mac's Terminal
+- The CLI on screen: **the terminal emulator is settled: our own (GS/Term, stage 5, built 5 Dec 2026).** Sharing the screen: for now the window server lends it to GS/Term (stage 3). Still open: how the CLI and the desktop share it once there are windows. It needed a terminal emulator (to understand the escape codes our programs send: colours, cursor moves, the size question). Options to weigh then: our own small one, the parsing part of cterm (github.com/uint23/cterm, ISC licence, a whole X11 app with BDF fonts only), or libvterm. Not needed for stage 1: the text login stays in the Mac's Terminal
 - The Toolbox's graphics back end: how text cells become pixels
 
 ## Not doing (for now)
