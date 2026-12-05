@@ -26,7 +26,7 @@ Read these first. They're in the GS/OS 64 Project and in Paul's folder:
 ## Where things live
 
 - **Source on Paul's Mac:** `~/Documents/dev.nosync/gs-os-64` (connected through the desktop app). This is the master copy.
-- **Build and run on the Mac:** `make run`. `make new-disk` starts a fresh disk. Paul quits QEMU with Ctrl-A then X.
+- **Build and run on the Mac:** `make run`. `make new-disk` starts a fresh disk. Paul quits QEMU with Ctrl-] then X (`-echr 0x1d` in the Makefile, so Ctrl-A reaches GS/OS).
 - **Mac tools:** Homebrew `qemu`, `llvm` and `lld`.
 - **Remote writes:** device_commit_files won't write `Makefile` by name. Either commit it as `Makefile.txt` and `mv -f` it, or send it in a bundle (below), where `cat` over it works.
 - **Replacing existing files:** device_commit_files refuses files this chat hasn't read, and tar can't replace them (deleting isn't allowed). What works: commit a `.tgz` bundle into `build/`, unpack it to a scratch folder with device_bash, then `cat new > old` for each file.
@@ -93,14 +93,14 @@ After each change:
   - **To do, in this order:**
     1. Step 4: buttons, check boxes, radio buttons, text fields; dialogs (`tb_new_dialog`, `tb_run_dialog`). A text field could reuse TextEdit (one row, no wrap). Note: a TextEdit area takes Tab, so Tab can't move focus out of it; a dialog with a multi-line text area needs another way (Shift-Tab, say).
     2. Step 7, Standard File: Open and Save dialogs.
-  - **Open question for Paul: Ctrl-A under QEMU.** `make run` uses `-nographic`, where Ctrl-A is QEMU's own key (Ctrl-A then X quits), so GS/Edit's ^A Select All only arrives if pressed twice. Not a problem on the Pi. Options: change QEMU's key with `-echr` (e.g. Ctrl-] then X to quit), or live with it. Paul to decide.
+  - **Ctrl-A under QEMU (Paul's decision, 5 Dec):** QEMU's own key is now Ctrl-] (`-echr 0x1d`), so Ctrl-A reaches GS/OS for Select All. Quit QEMU with Ctrl-] then X.
   - **Loose ends:** a polite "please quit" from the system (today a stopped program ends at once, so `TB_EVENT_QUIT` can't happen and the editor couldn't ask "Save changes?"): a small kernel job, before the editor ships. Remove `tbdemo` (temporary, not in help) once real programs cover it.
   - **Code:** `userland/include/toolbox.h` (public), `userland/toolbox/`: `tb_private.h` (shared structs, grid calls), `text_screen.c` (grid, flush, back end start/end), `event.c` (loop, timers, painting), `window.c` (windows, layout, key routing to controls), `controls.c`, `alert.c`. Built as `build/libtb.a` and linked only where used. Painting: managers paint the whole screen into the grid on any change (`tbx_invalidate`), the grid sends only differences.
   - **Keys (libgs):** `GS_ERR_NO_KEY` is READ_KEY's "no key" (0 is Ctrl-Space); `gs_get_key` adds `GS_KEY_SHIFT/CTRL/ALT` bits from xterm codes; `GS_KEY_CTRL_SPACE`; `snprintf` in libgs.
 - **Bugs fixed on 5 Dec 2026 (all root causes):**
   - libgs `malloc` reused freed small pieces 16 bytes off (free listed the program's address, malloc took it for the header), so pieces crept into their neighbours. Found when the new task menu crashed after a few refreshes. Tested with a 400,000-round stress test on Linux under AddressSanitizer.
   - Makefile: a bare `.SECONDARY:` made make skip rebuilding the kernel and programs after `make clean` if `hard-disk.img` existed. Now `.PRECIOUS` on the object-file patterns only.
-  - `make` while GS/OS ran in QEMU damaged Paul's disk (both wrote the free-space map). QEMU now runs with `file.locking=on`, and `mkvol` takes a lock and refuses an image in use. Tested on Linux; on the Mac QEMU falls back to POSIX locks (it prints a note). Ask Paul if he confirmed `make` refuses while GS/OS runs, and that `make new-disk` gave him a working disk.
+  - `make` while GS/OS ran in QEMU damaged Paul's disk (both wrote the free-space map). QEMU now runs with `file.locking=on`, and `mkvol` takes a lock and refuses an image in use. Tested on Linux; on the Mac QEMU falls back to POSIX locks (it prints a note). Paul confirmed on his Mac (5 Dec) that `make` refuses while GS/OS runs and `make new-disk` gives a working disk.
 - **Testing tips:**
   - QEMU test scripts must use `-nographic` (or `make run DISK=...`), not `-serial stdio`: with `-serial stdio`, Ctrl-C kills QEMU instead of reaching GS/OS.
   - TextEdit has a Linux test harness approach: compile `textedit.c` with gcc `-fsanitize=address` and stand-ins for the `tbx_` calls, then drive random keys and check the cursor and line counts after each.
@@ -124,6 +124,6 @@ After each change:
 - **Commands designed but not built:** `format`, `desktop` (both best left until Phase 4).
 - **Mock-ups:** the desktop mock-up in `designs.html` is an early sketch that's partly superseded.
 - **Paul's CLI list:** several shells was the last item on it.
-- **Version number:** not yet bumped for the work since 0.7; ask Paul if it should be 0.8.
-- **Git:** last commit 081a65c (handover only). Everything from the Toolbox chats on 5 Dec (keys, Toolbox steps 1, 2, 3, 5 and 6, the malloc, Makefile and mkvol fixes, the spec rename) is not committed yet.
+- **Version number (Paul's decision, 5 Dec):** stays 0.7 until the Toolbox is finished (after step 7), then becomes 0.8.
+- **Git:** last commit d798ee9 (Paul, 5 Dec, "toolbox updates"): everything up to and including TextEdit. Not committed yet: the Ctrl-] change to the Makefile and the doc updates after it.
 - **Testing tip:** a throwaway `ticker` program (prints a line every 0.3 s) is handy for testing background output. It isn't in the source; build it by hand and `mkvol add` it to a test disk.

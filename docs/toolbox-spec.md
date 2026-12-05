@@ -266,7 +266,7 @@ After step 7, everything the editor needs is ready.
 
 ## Build progress
 
-- **Step 6, done (5 Dec 2026):** TextEdit (`textedit.c`), as described above. Tested with 1.2 million random key presses and calls on Linux under AddressSanitizer (after each: the cursor on screen, line counts right; undoing everything gives back the starting text), and in QEMU with `tbdemo`'s third window and a 3 MB file. Ctrl-C was taken off the reserved list (only the shell uses it). Under QEMU, Ctrl-A must be pressed twice, since QEMU keeps it for itself.
+- **Step 6, done (5 Dec 2026):** TextEdit (`textedit.c`), as described above. Tested with 1.2 million random key presses and calls on Linux under AddressSanitizer (after each: the cursor on screen, line counts right; undoing everything gives back the starting text), and in QEMU with `tbdemo`'s third window and a 3 MB file. Ctrl-C was taken off the reserved list (only the shell uses it). QEMU's own key moved from Ctrl-A to Ctrl-] (Paul's decision), so Ctrl-A reaches programs.
 
 - **Step 3, done (5 Dec 2026):** the Menu Manager (`menu.c`): menu bar, Ctrl-Space, arrows, Return, Esc, first letter jumps to a menu, Ctrl-letter shortcuts, ticked and disabled items, separators, scrolling, the reserved-key warning (Ctrl-J added to the list), and the text-only Window menu. `tbdemo` has File, Edit, View and Window menus.
 - **Step 2, done (5 Dec 2026):** full-screen windows tested (rainbow strip, menu bar if any, title, info bar, content, key bar), switching between windows with `tb_show_window`, and `tb_front_window()`. `tbdemo` now uses real windows rather than drawing by hand.

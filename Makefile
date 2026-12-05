@@ -4,7 +4,8 @@
 #   make run-kernel boot the kernel directly (skips the boot loader)
 #   make new-disk   throw away the disk image and make a fresh one
 #   make clean      remove build files (keeps the disk image)
-# Quit QEMU with Ctrl-A, then X.
+# Quit QEMU with Ctrl-], then X. (Ctrl-] rather than QEMU's usual Ctrl-A,
+# so Ctrl-A reaches GS/OS: GS/Edit uses it for Select All.)
 
 .DEFAULT_GOAL := all
 
@@ -158,7 +159,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 # file.locking=on: QEMU locks the disk image while GS/OS runs, so mkvol
 # (and so make) won't change it underneath a running system. On a Mac,
 # QEMU says it's using "POSIX file locks" because of this: that's fine.
-QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -nographic \
+QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -nographic -echr 0x1d \
               -global virtio-mmio.force-legacy=false \
               -drive file=$(DISK),format=raw,if=none,id=hd0,file.locking=on \
               -device virtio-blk-device,drive=hd0

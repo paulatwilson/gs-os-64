@@ -53,9 +53,8 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
   Ctrl-Space opens the menus (arrow keys, Return, Esc), shortcuts like
   ^B work without opening them, the Window menu switches between its
   three windows (the third, notes.txt, is a TextEdit area), and ^Q
-  quits. `tbdemo FILE` opens a file in it (nothing is saved). Under
-  QEMU, press Ctrl-A twice to send one Ctrl-A (QEMU keeps Ctrl-A for
-  itself). See `docs/toolbox-spec.md`.
+  quits. `tbdemo FILE` opens a file in it (nothing is saved). See
+  `docs/toolbox-spec.md`.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   It starts everything in `System/Startup`, then **login**, and restarts
   anything that stops (giving up after 5 quick failures).
@@ -166,7 +165,8 @@ make run
 
 **4. Quit**
 
-Press `Ctrl-A`, let go, then press `X`.
+Press `Ctrl-]`, let go, then press `X`. (QEMU normally uses Ctrl-A for
+this; GS/OS 64 changes it so Ctrl-A can reach programs, for Select All.)
 
 ## Commands
 
@@ -213,7 +213,7 @@ build/tools/mkvol lock   hard-disk.img "Read Me"
   lld inside llvm. Just run `brew install qemu llvm`.
 - **"Can't start GS/OS 64"** from the boot loader: run `make new-disk`.
 - **"hard-disk.img is in use"** from `make`: GS/OS is still running in
-  QEMU. Quit it (Ctrl-A, then X), then run `make` again. (QEMU locks the
+  QEMU. Quit it (Ctrl-], then X), then run `make` again. (QEMU locks the
   disk while it runs, so `make` can't change it underneath GS/OS, which
   would damage files.)
 
