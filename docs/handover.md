@@ -105,5 +105,5 @@ After each change:
 - **Mock-ups:** the desktop mock-up in `designs.html` is an early sketch that's partly superseded.
 - **Paul's CLI list:** several shells was the last item on it.
 - **Version number:** not yet bumped for the work since 0.7; ask Paul if it should be 0.8.
-- **Git:** Paul committed at 00:18 on 5 Dec ("shell ad kernel updates"). File types, the shell cursor movement and the Toolbox spec came after that and aren't committed yet.
+- **Git:** everything is committed as of 00:48 on 5 Dec ("Update to the file types"): the file types, the shell line editing (including long lines that wrap) and the Toolbox spec.
 - **Testing tip:** a throwaway `ticker` program (prints a line every 0.3 s) is handy for testing background output. It isn't in the source; build it by hand and `mkvol add` it to a test disk.
