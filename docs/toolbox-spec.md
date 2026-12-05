@@ -218,7 +218,7 @@ void  tb_dispose_text(tb_text *t);                       /* free it, its text an
 ```
 
 - **Size:** 0 rows or columns take the rest of the window and follow its size, which is what an editor wants.
-- **Storage:** a gap buffer, which is fast for typing anywhere in a large file. It uses `malloc`, so files can be as big as memory allows. Saving is still limited by the system's largest write (`WRITE_MAX`). A 3 MB, 40,000-line file in QEMU: moving, typing and paging take 10 to 50 ms; replacing 31,000 words takes about 100 ms.
+- **Storage:** a gap buffer, which is fast for typing anywhere in a large file. It uses `malloc`, so files can be as big as memory allows. Saving has no limit but the free disk space (safe saving, 5 Dec 2026). A 3 MB, 40,000-line file in QEMU: moving, typing and paging take 10 to 50 ms; replacing 31,000 words takes about 100 ms.
 - **Keys:**
   - arrows, Home, End, Page Up and Page Down to move; Up and Down go by screen row, so a wrapped line takes several presses
   - Ctrl-Left and Ctrl-Right by word; Ctrl-Home and Ctrl-End to the start and end

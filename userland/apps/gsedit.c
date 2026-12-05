@@ -59,7 +59,6 @@ static const char *why(int err)
     case GS_ERR_LOCKED:      return "it's locked";
     case GS_ERR_NO_SPACE:    return "the disk is full";
     case GS_ERR_FOLDER_FULL: return "its folder is full";
-    case GS_ERR_TOO_BIG:     return "it's over 64 MB, the most that can be saved at once";
     case GS_ERR_NO_MEMORY:   return "there isn't enough memory";
     case GS_ERR_NOT_FOUND:   return "its folder isn't there any more";
     default:                 return gs_error_text(err);

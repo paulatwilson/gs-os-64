@@ -89,7 +89,9 @@ These come from the Toolbox's TextEdit:
 
 ## Saving
 
-- The whole file is written at once (`GS_OPEN_WRITE` replaces the contents on close), up to 64 MB.
+- The whole file is written at once (`GS_OPEN_WRITE` replaces the contents on close). There's no size limit but the free disk space.
+- **Saving is safe** (the system's safe saving, 5 Dec 2026): the new contents go to free space first, and the file switches over only when they're all written. If the disk fills up, or GS/Edit crashes or is stopped mid-save, the old file is kept whole. Saving needs room for both copies while it happens.
+- **If a save fails,** a Stop alert says why ("the disk is full", "it's locked" and so on), and the file on disk is unchanged.
 - Saving "Untitled" opens the Save dialog.
 - **New files** get their type from the name, using the same rules as the rest of the system (`.md` is MD, `.c` is C), or TXT if nothing matches.
 - **Line endings:** GS/Edit keeps the file's own line endings. New files use LF.
@@ -150,6 +152,6 @@ This is the format for all apps' settings from now on, not just GS/Edit's.
 1. **Typing `gsedit`:** designed in `docs/names-spec.md` (commands become packages with aliases, plus a name register). Until that's built, GS/Edit runs as `"GS Edit"` only.
 2. **`Home/Settings`:** done. Login adds it to each home, private.
    - Tested in QEMU (5 Dec 2026) with an admin (alice) and a second, non-admin user (bob). Each could save and read back their own settings. Bob couldn't list alice's `Settings`, or read, change, copy, delete, rename, move or change access on her file, or make a new file there. libgs refused to save over a file it couldn't read. Alice's file was unchanged afterwards.
-   - When a save is refused this way, `gs_error_text` gives "Bad file number", which isn't a friendly message. GS/Edit should say something clearer.
+   - When a save is refused this way, GS/Edit says: "Your settings file, Home/Settings/GS Edit.ini, couldn't be read, so it wasn't changed. The change works until you quit." Tested in QEMU (5 Dec 2026) with an 84 KB settings file: View > Word Wrap showed it, and the file was unchanged afterwards.
 3. **Ctrl-C:** done. The Toolbox no longer reserves it.
 4. **Ctrl-Space on a Mac:** on Paul's Mac, both of macOS's "switch input source" shortcuts are turned off (checked in its settings on 5 Dec 2026), so Terminal gets the key. Paul pressed it in QEMU and it works (5 Dec 2026). On other Macs, turn them off in System Settings > Keyboard > Keyboard Shortcuts > Input Sources.

@@ -1,6 +1,6 @@
 # GS/OS 64 Names: specification
 
-5 Dec 2026 · Draft 1: Paul's decisions made; build steps 1 to 6 done
+5 Dec 2026 · Draft 1: Paul's decisions made; build steps 1 to 7 done
 
 This is how GS/OS 64 keeps the names of commands and apps, and their short names (aliases), from clashing. It started with GS/Edit: it should run as `gsedit` as well as `"GS Edit"`, but nothing stopped two apps claiming the same name.
 
@@ -111,6 +111,18 @@ When you type a name, the shell looks in this order:
 - Moving the current folder from first to last means a file called `catalog` in your folder can no longer stand in for the real one.
 - A name with a `/` in it (`./myprog`, `/Hard Disk/Tools/x`) is run from that path, as now.
 - Programs in `System` itself are SYS, so they aren't searched by name.
+
+### The shell (built 5 Dec 2026, step 7)
+
+- **Before each command** (not the built-ins) and on Tab, the shell brings `System/Names` up to date (step 5), then your own list, which it writes itself.
+- **Looking up:** a `System/Commands` name always wins. Then your own record for the name (exact, or the `/Apps` name in other capitals), if nothing in the system list has it, or an `/Apps` package has it and you said yes. Then the system list. Then the current folder.
+- **If a list can't be read** (Paul's choice), its folders are looked in by full name, without aliases, and a grey note says so once until it's fixed. Without the system list, a personal name that clashed with anything isn't used, so a command never loses its name.
+- **"Use mine?"** is asked before the command runs, once for each new clash with `/Apps`. Return means No; both answers are saved. Ctrl-C leaves it to ask later.
+- **In a script** (`exec`, Paul's choice) it isn't asked: No for now, nothing saved, and it's asked at the next prompt.
+- **One at a time:** your list is claimed while it's updated or an answer is saved, so two shells can't save it at once.
+- **Tab** offers the built-ins, every name you can type from the lists, then programs in the current folder.
+- **Plain programs** (not packages) in `/Apps` and `Home/Apps` are no longer found by name: every app is a package (rule 1, Paul's choice). `mkvol app` turns one into a package.
+- The calls are in libgs `names.h`: `gs_names_find`, `gs_names_each`, `gs_names_questions`, `gs_names_answer`, so the Finder can use them later.
 
 ## The name lists
 
@@ -228,7 +240,7 @@ gs_db_close(db);                     /* saves, if opened for writing */
 
 ## Not yet
 
-- **Safe saving.** GSFS can lose a file if power goes mid-save: `GS_OPEN_WRITE` frees the old blocks before writing the new ones, and rename refuses an existing name, so there's no "write a copy, then swap it in". The name lists can be rebuilt, and losing your "use mine" answers only means being asked again, so this waits. It must be fixed in `gsfs.c` before the file index (Paul's decision).
+- **Safe saving.** Built 5 Dec 2026 (see design-notes, Filesystem): new contents go to free space and the file switches over only when they're complete, so a crash mid-save keeps the old file. The notes below are from before. GSFS could lose a file if power went mid-save: `GS_OPEN_WRITE` freed the old blocks before writing the new ones, and rename refuses an existing name, so there's no "write a copy, then swap it in". The name lists can be rebuilt, and losing your "use mine" answers only means being asked again, so this waits. It must be fixed in `gsfs.c` before the file index (Paul's decision).
 - **The file index** (searching every file, as a Finder Find would). A later, separate job, using the same database library. It needs to know about every change on the disk, not just in three folders, so it will probably need a small "something changed" message from the kernel. That's more kernel work, and is designed then.
 
 ## Edge cases
@@ -280,7 +292,9 @@ gs_db_close(db);                     /* saves, if opened for writing */
 | Database | A small Btrieve-style library in libgs, sorted file first |
 | Where the lists live | `System/Names` and `Home/Settings/Names` |
 | Reporting clashes | A note at login and a `names` command; the facts are stored so the Finder can show them too |
-| Safe saving | Later, before the file index |
+| Safe saving | Done 5 Dec 2026 (QEMU test still to do) |
 | Where a command's aliases and description are written | Two lines at the end of the comment at the top of its `.c` file |
 | Plain commands on older disks | `mkvol` replaces each with its package |
+| Plain programs in `/Apps` or `Home/Apps` | Not run by name; make them packages |
+| Where `help` gets descriptions | Each command's `package.info` (step 8) |
 | Hiding the lists | A new call, `gs_set_hidden`: hidden is its own attribute, apart from the lock |

@@ -26,6 +26,10 @@ and the Toolbox for windowed programs.
   folder, in one piece where possible, never refused while there's space
 - A folder's modified date changes when something in it is created,
   deleted, renamed or moved in or out, as in Unix
+- Saving is safe: a file's new contents go to free space first, and the
+  file switches over only when they're complete, so a crash or a full
+  disk mid-save keeps the old file. There's no size limit but the disk
+  (the old 64 MB limit is gone). Not yet tested in QEMU
 
 **Phase 3: Programs, the shell, users and the task menu**
 
@@ -62,7 +66,10 @@ and the Toolbox for windowed programs.
   if `System/Commands` or `/Apps` has changed. It's quiet unless
   something goes wrong (`names -v` prints everything). `mkvol` writes
   `System/Names` too, so a new disk starts with it. The lists are hidden.
-  The shell doesn't look names up in the lists yet.
+  The shell finds commands and apps by name and alias in the lists,
+  keeps your own list up to date, and asks once if your app wants a
+  name an `/Apps` app has ("use mine?"). If a list can't be read, it
+  looks in the folders by full name instead, with a grey note.
 - **Hidden files**: `gs_set_hidden(path, yes/no)` hides a file or folder
   (needs U). It's its own attribute, apart from the lock. `cat -a` shows
   hidden files.
@@ -143,7 +150,7 @@ and the Toolbox for windowed programs.
   is idle: it makes fragmented files whole and gives back space from
   emptied folders. An ordinary program, using only the public API.
 - **The shell**: ProDOS style, with a coloured prompt, `Home`, quotes for
-  names with spaces, up/down history, moving along the line with Left, Right, Home, End and Delete, three-letter short names, and Tab
+  names with spaces, up/down history, moving along the line with Left, Right, Home, End and Delete, short names (aliases, such as `cat`), and Tab
   to finish command and file names (Tab twice lists the choices; after
   `prefix` it offers only folders).
 - **`cat -v`** shows each item's owner, group and access: three blocks
