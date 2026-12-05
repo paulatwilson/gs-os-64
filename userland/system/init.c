@@ -1,6 +1,8 @@
 /* init: the first program GS/OS 64 starts. Our launchd (macOS) or
  * systemd (Linux).
  *
+ *   - Starts System/bootscreen first: the startup screen. (It does its
+ *     drawing and ends; with no screen it ends at once.)
  *   - Starts every program in System/Startup: the system's background
  *     services (a nod to GS/OS's System.Setup folder). Tidy is one.
  *   - Starts System/nameupdate once, to bring the list of command and app
@@ -66,6 +68,14 @@ int main(int argc, char **argv)
     gs_volume(&vol);
     char root[300] = "/";
     strlcat(root, vol.name, sizeof(root));
+
+    /* The startup screen, first of all. Not waited for. */
+    char bootscreen[512];
+    path_join(bootscreen, sizeof(bootscreen), root, "System/bootscreen");
+    char *boot_args[1] = { "bootscreen" };
+    int boot_id = gs_spawn(bootscreen, 1, boot_args);
+    if (boot_id < 0)
+        printf(C_RED "  [init] couldn't start bootscreen: %s" C_RESET "\n", gs_error_text(boot_id));
 
     /* System services */
     char folder[512];

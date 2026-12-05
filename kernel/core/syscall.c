@@ -12,6 +12,7 @@
 #include "process.h"
 #include "files.h"
 #include "console.h"
+#include "screen.h"
 #include "kernel.h"
 #include "hal.h"
 #include "pmm.h"
@@ -807,6 +808,7 @@ struct frame *syscall_dispatch(struct frame *f)
     }
     case GS_CALL_RANDOM:      r = sys_random(p, a0, a1); break;
     case GS_CALL_CONSOLE:     r = console_call(p, a0, a1); break;
+    case GS_CALL_SCREEN:      r = screen_call(p, a0, a1); break;
     case GS_CALL_WAIT_HOTKEY: console_wait_hotkey(); r = GS_OK; break;
     case GS_CALL_READ_KEY:    r = console_read_key(a0); break;
     case GS_CALL_NEW_MEMORY:  r = memory_new(p, a0); break;
@@ -825,6 +827,16 @@ struct frame *syscall_dispatch(struct frame *f)
         break;
     }
     case GS_CALL_POWER:
+        /* Only the system itself (login, at the computer) or a program
+         * whose package gives it "rights = power" (see process.c). */
+        if (p->real_uid != GS_UID_SYSTEM && !(p->rights & RIGHT_POWER)) {
+            r = GS_ERR_DENIED;
+            break;
+        }
+        if (a0 == GS_POWER_CHECK) {
+            r = GS_OK;
+            break;
+        }
         kprintf("\n");
         if (a0 == GS_POWER_SHUTDOWN)
             psci_system_off();

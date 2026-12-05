@@ -142,6 +142,13 @@ int  gs_rename(const char *a, const char *b)   { return (int)call(GS_CALL_RENAME
 int  gs_lock(const char *p, bool locked)       { return (int)call(GS_CALL_SET_LOCK, (u64)p, locked, 0); }
 int  gs_set_hidden(const char *p, bool hidden) { return (int)call(GS_CALL_SET_HIDDEN, (u64)p, hidden, 0); }
 int  gs_volume(struct gs_volume_info *v)       { return (int)call(GS_CALL_VOLUME, (u64)v, 0, 0); }
+int  gs_screen_open(struct gs_screen_info *i)  { return (int)call(GS_CALL_SCREEN, GS_SCREEN_OPEN, (u64)i, 0); }
+int  gs_screen_close(void)                     { return (int)call(GS_CALL_SCREEN, GS_SCREEN_CLOSE, 0, 0); }
+int  gs_screen_show(u32 x, u32 y, u32 w, u32 h)
+{
+    struct gs_rect r = { x, y, w, h };
+    return (int)call(GS_CALL_SCREEN, GS_SCREEN_SHOW, (u64)&r, 0);
+}
 int  gs_defrag_file(const char *p)             { return (int)call(GS_CALL_DEFRAG_FILE, (u64)p, 0, 0); }
 i64  gs_compact(const char *p)                 { return call(GS_CALL_COMPACT, (u64)p, 0, 0); }
 int  gs_set_prefix(const char *p)              { return (int)call(GS_CALL_SET_PREFIX, (u64)p, 0, 0); }

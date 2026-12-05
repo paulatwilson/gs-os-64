@@ -27,11 +27,13 @@ struct open_file {
     int failed;                    /* a write failed: close keeps the old file */
 };
 
-/* A block of memory a program asked for (GS_CALL_NEW_MEMORY). */
+/* A block of memory a program asked for (GS_CALL_NEW_MEMORY), or memory
+ * lent to it by the system (the screen), which isn't its to free. */
 #define MAX_BLOCKS 512
 struct mem_block {
     u64 start;                     /* program address */
     u64 pages;
+    bool lent;                     /* the system's memory, shown to the program */
 };
 
 struct process {
@@ -46,10 +48,17 @@ struct process {
     u32 colour;
     char user_name[32];
     int console;                   /* which console it uses (0 = the system's) */
+    u32 rights;                    /* RIGHT_...: what its package lets it do */
     struct open_file files[MAX_FILES];
 };
 
 struct gs_identity;
+
+/* Rights: powerful things a program may do because its package says so
+ * ("rights = power" in package.info). Only a package the system owns can
+ * give them (see find_program in process.c). The system itself (init,
+ * login) needs none. */
+#define RIGHT_POWER  (1u << 0)     /* shut down or restart */
 
 /* Called once the disk is mounted. */
 void process_init(const char *volume_name);
@@ -99,6 +108,13 @@ int  checked_parent(struct process *p, struct gsfs *fs, const char *path, int wa
  * ends, with the rest of its map. */
 i64  memory_new(struct process *p, u64 bytes);      /* -> address, or an error */
 int  memory_free(struct process *p, u64 address);
+/* Lend the program `pages` pages of the system's own memory, starting at
+ * physical address `pa` (the screen's framebuffer). Returns the program
+ * address. Taking it back (memory_free, or the program ending) only
+ * unmaps it: the pages stay the system's. */
+i64  memory_lend(struct process *p, u64 pa, u64 pages);
+/* Take back everything lent, before a program's map is freed. */
+void memory_take_back_lent(struct process *p);
 
 /* Files */
 /* `keep_saves`: finish files being saved (an ordinary exit); false throws

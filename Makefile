@@ -1,6 +1,8 @@
 # GS/OS 64 build
 #   make            build everything
-#   make run        boot GS/OS 64 in QEMU, via our own boot loader
+#   make run        boot GS/OS 64 in QEMU, via our own boot loader: a window
+#                   shows the screen, the text login stays in Terminal
+#   make run-text   the same with no screen at all (quick CLI, test scripts)
 #   make run-kernel boot the kernel directly (skips the boot loader)
 #   make new-disk   throw away the disk image and make a fresh one
 #   make clean      remove build files (keeps the disk image)
@@ -61,9 +63,12 @@ HEADERS := $(wildcard kernel/include/*.h common/include/*.h kernel/hal/$(BOARD)/
 # ---- Programs (they run in user mode, using only libgs) ----
 
 USER_INCLUDES := -Iuserland/include -Icommon/include -Iuserland/toolbox
+# Programs may use decimals (floating point): the kernel saves each
+# program's decimal registers when it switches (kernel/arch/aarch64/fp.S).
+# The kernel itself still uses whole numbers only (-mgeneral-regs-only).
 USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
                -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
-               -mgeneral-regs-only -O2 -g -Wall -Wextra -std=gnu11 $(USER_INCLUDES) $(EXTRA_CFLAGS)
+               -fno-math-errno -O2 -g -Wall -Wextra -std=gnu11 $(USER_INCLUDES) $(EXTRA_CFLAGS)
 LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
               common/filetypes.c common/gsdb.c common/gsnames.c
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
@@ -74,9 +79,13 @@ USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h userland/tool
 LIBTB_SRCS := $(wildcard userland/toolbox/*.c)
 LIBTB_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBTB_SRCS))
 LIBTB      := $(BUILD)/libtb.a
-USER_LIBS  := $(LIBTB) $(LIBGS_OBJS)
+# Ink, the drawing library: the same, linked only where used.
+LIBINK_SRCS := $(wildcard userland/ink/*.c)
+LIBINK_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBINK_SRCS))
+LIBINK      := $(BUILD)/libink.a
+USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBGS_OBJS)
 
-SYSTEM_PROGS  := init login shell taskmenu tidy nameupdate
+SYSTEM_PROGS  := init bootscreen login shell taskmenu tidy nameupdate
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS))
@@ -86,6 +95,10 @@ $(BUILD)/user/%.c.o: %.c $(USER_HEADERS)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
 $(LIBTB): $(LIBTB_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
+
+$(LIBINK): $(LIBINK_OBJS)
 	@rm -f $@ 2>/dev/null || true
 	$(AR) rcs $@ $^
 
@@ -148,6 +161,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	@$(MKVOL) add $@ disk/file-types.txt "System/File Types" TXT
 	$(MKVOL) add $@ $(KERNEL) System/kernel SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/init System/init SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/bootscreen System/bootscreen SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/login System/login SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
@@ -157,14 +171,19 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	@$(MKVOL) delete $@ System/names 2>/dev/null || true
 	@$(MKVOL) add $@ $(BUILD)/programs/nameupdate System/nameupdate SYS
 	@$(MKVOL) access $@ System/nameupdate "-RUDX -R--X -R--X" run-as-owner
-	@# Each command is a package. Its aliases and description lines are
-	@# in the comment at the top of its .c file; the binary is locked.
+	@# Each command is a package. Its aliases and description lines, and
+	@# any access lines (run groups, run people, rights: see process.c),
+	@# are in the comment at the top of its .c file; the binary is locked.
 	@for c in $(COMMAND_PROGS); do \
 	  src=userland/commands/$$c.c; \
 	  a="$$(sed -n 's/^ \*   aliases = //p' $$src | head -1)"; \
 	  d="$$(sed -n 's/^ \*   description = //p' $$src | head -1)"; \
 	  [ -n "$$d" ] || echo "Warning: $$src has no \"description =\" line"; \
 	  $(MKVOL) app $@ System/Commands/$$c $(BUILD)/programs/$$c $$c "$$a" "$$d" && \
+	  for k in "run groups" "run people" "rights"; do \
+	    v="$$(sed -n "s/^ \*   $$k = //p" $$src | head -1)"; \
+	    $(MKVOL) setting $@ System/Commands/$$c "$$k" "$$v" || exit 1; \
+	  done && \
 	  $(MKVOL) lock $@ System/Commands/$$c/$$c || exit 1; \
 	done
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
@@ -182,16 +201,37 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 # file.locking=on: QEMU locks the disk image while GS/OS runs, so mkvol
 # (and so make) won't change it underneath a running system. On a Mac,
 # QEMU says it's using "POSIX file locks" because of this: that's fine.
-QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -nographic -echr 0x1d \
+QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -echr 0x1d \
               -global virtio-mmio.force-legacy=false \
               -drive file=$(DISK),format=raw,if=none,id=hd0,file.locking=on \
               -device virtio-blk-device,drive=hd0
 
+# make run: a QEMU window shows the GS/OS screen (virtio-gpu, 1080p), and
+# the serial line, with the text login, stays here in Terminal.
+# signal=off passes Ctrl-C to GS/OS rather than quitting QEMU; mux=on
+# keeps QEMU's own keys (Ctrl-] then X to quit) on the serial line.
+QEMU_SCREEN := -device virtio-gpu-device,xres=1920,yres=1080 \
+               -chardev stdio,id=serial0,mux=on,signal=off \
+               -serial chardev:serial0 -mon chardev=serial0
+# On a Mac the window is shrunk to fit if 1080p is bigger than the screen.
+ifeq ($(shell uname),Darwin)
+  QEMU_SCREEN += -display cocoa,zoom-to-fit=on
+endif
+# make run-text: no screen at all, as before Phase 4.
+QEMU_TEXT := -nographic
+
+# Extra QEMU options for a single run, e.g. for a test script:
+#   make run DISK=/tmp/test.img QEMU_EXTRA="-display none"
+QEMU_EXTRA ?=
+
 run: $(LOADER_BIN) $(DISK)
-	$(QEMU) $(QEMU_FLAGS) -bios $(LOADER_BIN)
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXTRA) -bios $(LOADER_BIN)
+
+run-text: $(LOADER_BIN) $(DISK)
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_TEXT) $(QEMU_EXTRA) -bios $(LOADER_BIN)
 
 run-kernel: $(KERNEL) $(DISK)
-	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL)
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXTRA) -kernel $(KERNEL)
 
 new-disk:
 	rm -f $(DISK)
@@ -200,10 +240,28 @@ new-disk:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all run run-kernel new-disk clean
+.PHONY: all run run-text run-kernel new-disk clean
 
 # Keep object files made on the way to a program (make would otherwise
 # delete them). Only these: a bare ".SECONDARY:" marked every file as
 # in-between, so after "make clean" make could decide the old disk image
 # was up to date and never rebuild the kernel and programs.
 .PRECIOUS: $(BUILD)/user/%.c.o $(BUILD)/user/%.S.o $(BUILD)/obj/%.c.o $(BUILD)/obj/%.S.o
+
+# Our font, Ada.64 and Ada.64 Mono (TrueType), built on the Mac from
+# fonts/ada64 with fontTools. The first run sets up Python libraries in
+# build/fontenv (see tools/font-requirements.txt). Output: build/fonts.
+FONT_ENV := $(BUILD)/fontenv
+FONT_SRC := $(wildcard fonts/ada64/*.py) tools/build-fonts.py
+
+fonts: $(BUILD)/fonts/Ada.64.ttf
+
+$(BUILD)/fonts/Ada.64.ttf: $(FONT_SRC) $(FONT_ENV)/ok
+	$(FONT_ENV)/bin/python tools/build-fonts.py $(BUILD)/fonts
+
+$(FONT_ENV)/ok: tools/font-requirements.txt
+	python3 -m venv $(FONT_ENV)
+	$(FONT_ENV)/bin/pip install -q -r tools/font-requirements.txt
+	touch $@
+
+.PHONY: fonts

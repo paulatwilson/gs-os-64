@@ -142,9 +142,12 @@ static void setup(void)
     for (;;) {
         if (ask("User name: ", a.name, sizeof(a.name), false) < 0)
             continue;
-        if (account_name_ok(a.name))
+        if (account_name_ok(a.name) && !account_name_reserved(a.name))
             break;
-        printf(C_RED "  Use letters, numbers, - _ or . only, up to 31 of them." C_RESET "\n");
+        if (account_name_reserved(a.name))
+            printf(C_RED "  %s can't be a user name: typing it at the login prompt shuts down." C_RESET "\n", a.name);
+        else
+            printf(C_RED "  Use letters, numbers, - _ or . only, up to 31 of them." C_RESET "\n");
     }
 
     char password[64];
@@ -398,6 +401,31 @@ static void session(struct account *a, int index, int count)
     printf("\n  " C_GREY "Logged out." C_RESET "\n");
 }
 
+/* Is this login at the computer itself? Console 0 is the computer's
+ * own screen and keyboard (the serial terminal, or the Pi's screen).
+ * A login from elsewhere (SSH, one day) won't be on it, and there
+ * "shutdown" is just a user name that doesn't match. */
+static bool at_the_computer(void)
+{
+    int status = gs_console(GS_CONSOLE_STATUS, 0);
+    return status >= 0 && GS_CONSOLE_MINE(status) == 0;
+}
+
+/* "shutdown" at the login prompt: no need to log in first, as with the
+ * Shut Down button on the desktop's login screen. Programs still
+ * running (start-up items, background tasks) are asked to quit first. */
+static void shut_down(void)
+{
+    char who[64];
+    if (gs_quit_programs(true, who, sizeof(who)) == GS_ERR_QUIT) {
+        printf(C_RED "  Shut down cancelled by %s." C_RESET "\n", who);
+        return;
+    }
+    printf("  Shutting down. Goodbye.\n");
+    gs_power(GS_POWER_SHUTDOWN);
+    printf(C_RED "  Shut down isn't available here." C_RESET "\n");
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -411,11 +439,19 @@ int main(int argc, char **argv)
         }
 
         rainbow();
-        printf("  " C_WHITE "GS/OS 64" C_RESET "\n\n");
+        printf("  " C_WHITE "GS/OS 64" C_RESET "\n");
+        bool here = at_the_computer();
+        if (here)
+            printf(C_GREY "  Type shutdown as the user to turn off." C_RESET "\n");
+        printf("\n");
 
         char name[64], password[64];
         if (ask("User: ", name, sizeof(name), false) <= 0)
             continue;
+        if (here && strcmp(name, "shutdown") == 0) {
+            shut_down();
+            continue;
+        }
         ask("Password: ", password, sizeof(password), true);
 
         int i = accounts_find(accounts, count, name);

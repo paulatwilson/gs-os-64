@@ -1,0 +1,24 @@
+/* libgs maths: the decimal-number functions programs use (Ink now,
+ * stb_truetype later). The usual C names, so outside code builds as is.
+ * Programs may use decimals because the kernel saves each program's
+ * decimal registers when it switches (kernel/arch/aarch64/fp.S). */
+#ifndef GS_MATH_H
+#define GS_MATH_H
+
+#define M_PI 3.14159265358979323846
+
+/* These become single instructions. */
+static inline float  sqrtf(float x)  { return __builtin_sqrtf(x); }
+static inline double sqrt(double x)  { return __builtin_sqrt(x); }
+static inline float  fabsf(float x)  { return __builtin_fabsf(x); }
+static inline double fabs(double x)  { return __builtin_fabs(x); }
+static inline float  floorf(float x) { return __builtin_floorf(x); }
+static inline double floor(double x) { return __builtin_floor(x); }
+static inline float  ceilf(float x)  { return __builtin_ceilf(x); }
+static inline double ceil(double x)  { return __builtin_ceil(x); }
+
+/* userland/lib/math.c. Angles in radians. */
+float sinf(float x);
+float cosf(float x);
+
+#endif

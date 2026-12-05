@@ -151,6 +151,14 @@ int  gs_lock(const char *path, bool locked);
 int  gs_set_hidden(const char *path, bool hidden);   /* needs U; not the lock */
 int  gs_volume(struct gs_volume_info *info);
 
+/* ---- The screen (system programs only: see GS_CALL_SCREEN in gs_api.h) ----
+ * Not the text screen (gs_screen_size and friends): the graphics card's.
+ * gs_screen_open fills in where to draw; draw dots into info->pixels,
+ * then gs_screen_show the area that changed. */
+int  gs_screen_open(struct gs_screen_info *info);
+int  gs_screen_show(u32 x, u32 y, u32 width, u32 height);
+int  gs_screen_close(void);
+
 /* ---- Housekeeping ---- */
 int  gs_defrag_file(const char *path);
 i64  gs_compact(const char *path);                         /* bytes given back */

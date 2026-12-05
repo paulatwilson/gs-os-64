@@ -1,6 +1,7 @@
 /* GS/OS 64 disk driver (step 6): virtio block device.
  * virtio is the standard way virtual machines offer hardware. QEMU's
- * virt board has 32 virtio slots; we look for the first disk.
+ * virt board has 32 virtio slots; we look for the first disk. The
+ * register names are in virtio_mmio.h (shared with the screen driver).
  *
  * Shared by the kernel and the boot loader. It polls for completion
  * rather than using interrupts, which keeps it simple and works the
@@ -8,44 +9,11 @@
 
 #include "virtio_blk.h"
 #include "board.h"
+#include "virtio_mmio.h"
 #include "arch.h"
 
-/* Register offsets (virtio-mmio, version 2) */
-#define VIRTIO_MAGIC_VALUE        0x000
-#define VIRTIO_VERSION            0x004
-#define VIRTIO_DEVICE_ID          0x008
-#define VIRTIO_DEVICE_FEATURES    0x010
-#define VIRTIO_DEVICE_FEATURES_SEL 0x014
-#define VIRTIO_DRIVER_FEATURES    0x020
-#define VIRTIO_DRIVER_FEATURES_SEL 0x024
-#define VIRTIO_QUEUE_SEL          0x030
-#define VIRTIO_QUEUE_NUM_MAX      0x034
-#define VIRTIO_QUEUE_NUM          0x038
-#define VIRTIO_QUEUE_READY        0x044
-#define VIRTIO_QUEUE_NOTIFY       0x050
-#define VIRTIO_INTERRUPT_STATUS   0x060
-#define VIRTIO_INTERRUPT_ACK      0x064
-#define VIRTIO_STATUS             0x070
-#define VIRTIO_QUEUE_DESC_LOW     0x080
-#define VIRTIO_QUEUE_DESC_HIGH    0x084
-#define VIRTIO_QUEUE_AVAIL_LOW    0x090
-#define VIRTIO_QUEUE_AVAIL_HIGH   0x094
-#define VIRTIO_QUEUE_USED_LOW     0x0a0
-#define VIRTIO_QUEUE_USED_HIGH    0x0a4
-#define VIRTIO_CONFIG             0x100
-
-#define MAGIC          0x74726976      /* "virt" */
-#define DEVICE_BLOCK   2
-
-#define STATUS_ACK         1
-#define STATUS_DRIVER      2
-#define STATUS_DRIVER_OK   4
-#define STATUS_FEATURES_OK 8
-
-#define FEATURE_VERSION_1  (1u << 0)   /* bit 32, in the upper word */
-
-#define DESC_NEXT   1
-#define DESC_WRITE  2                  /* the device writes this buffer */
+#define DESC_NEXT  VIRTQ_DESC_NEXT
+#define DESC_WRITE VIRTQ_DESC_WRITE
 
 #define REQ_READ    0
 #define REQ_WRITE   1
@@ -124,8 +92,8 @@ struct block_device *virtio_blk_init(void)
     for (u64 i = 0; i < VIRTIO_MMIO_COUNT; i++) {
         u64 b = VIRTIO_MMIO_BASE + i * VIRTIO_MMIO_STRIDE;
         volatile u32 *r = (volatile u32 *)b;
-        if (r[VIRTIO_MAGIC_VALUE / 4] == MAGIC &&
-            r[VIRTIO_DEVICE_ID / 4] == DEVICE_BLOCK) {
+        if (r[VIRTIO_MAGIC_VALUE / 4] == VIRTIO_MAGIC &&
+            r[VIRTIO_DEVICE_ID / 4] == VIRTIO_DEVICE_BLOCK) {
             base = b;
             break;
         }
@@ -135,19 +103,19 @@ struct block_device *virtio_blk_init(void)
 
     /* The standard start-up handshake. */
     REG(VIRTIO_STATUS) = 0;
-    REG(VIRTIO_STATUS) = STATUS_ACK;
-    REG(VIRTIO_STATUS) = STATUS_ACK | STATUS_DRIVER;
+    REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK;
+    REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER;
 
     REG(VIRTIO_DEVICE_FEATURES_SEL) = 1;
-    if (!(REG(VIRTIO_DEVICE_FEATURES) & FEATURE_VERSION_1))
+    if (!(REG(VIRTIO_DEVICE_FEATURES) & VIRTIO_FEATURE_VERSION_1))
         return NULL;
     REG(VIRTIO_DRIVER_FEATURES_SEL) = 0;
     REG(VIRTIO_DRIVER_FEATURES) = 0;
     REG(VIRTIO_DRIVER_FEATURES_SEL) = 1;
-    REG(VIRTIO_DRIVER_FEATURES) = FEATURE_VERSION_1;
+    REG(VIRTIO_DRIVER_FEATURES) = VIRTIO_FEATURE_VERSION_1;
 
-    REG(VIRTIO_STATUS) = STATUS_ACK | STATUS_DRIVER | STATUS_FEATURES_OK;
-    if (!(REG(VIRTIO_STATUS) & STATUS_FEATURES_OK))
+    REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER | VIRTIO_STATUS_FEATURES_OK;
+    if (!(REG(VIRTIO_STATUS) & VIRTIO_STATUS_FEATURES_OK))
         return NULL;
 
     /* Queue 0: where requests go. */
@@ -163,7 +131,7 @@ struct block_device *virtio_blk_init(void)
     REG(VIRTIO_QUEUE_USED_HIGH)  = (u32)((u64)&used >> 32);
     REG(VIRTIO_QUEUE_READY) = 1;
 
-    REG(VIRTIO_STATUS) = STATUS_ACK | STATUS_DRIVER | STATUS_FEATURES_OK | STATUS_DRIVER_OK;
+    REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER | VIRTIO_STATUS_FEATURES_OK | VIRTIO_STATUS_DRIVER_OK;
 
     /* Disk size lives in the config area, as a 64-bit sector count. */
     u64 lo = REG(VIRTIO_CONFIG + 0);

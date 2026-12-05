@@ -65,6 +65,10 @@ int main(int argc, char **argv)
             printf(C_RED "  Use letters, numbers, - _ or . only, up to 31 of them." C_RESET "\n");
             return 1;
         }
+        if (account_name_reserved(argv[2])) {
+            printf(C_RED "  %s can't be a user name: typing it at the login prompt shuts down." C_RESET "\n", argv[2]);
+            return 1;
+        }
         if (accounts_find(list, n, argv[2]) >= 0) {
             printf(C_RED "  There's already a user called %s." C_RESET "\n", argv[2]);
             return 1;

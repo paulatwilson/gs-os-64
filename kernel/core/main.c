@@ -13,6 +13,7 @@
 #include "gs_api.h"
 #include "mmu.h"
 #include "console.h"
+#include "screen.h"
 
 #define VERSION "0.8"
 
@@ -65,6 +66,9 @@ void kmain(void)
     exceptions_init();
     ok("Exception vectors");
 
+    fp_enable();
+    ok("Decimal numbers (floating point) for programs");
+
     mmu_init();
     ok(mmu_enabled() ? "Memory map (MMU on, caches on)" : "Memory map FAILED");
     ok(mmu_pan_on() ? "Program memory: own map per program, ASIDs, PAN on"
@@ -73,6 +77,8 @@ void kmain(void)
     pmm_init();
     kprintf("  " C_GREEN "ok" C_RESET "  Memory manager: %lu MB free of %lu MB\n",
             (u64)pmm_free_pages() / 256, (u64)pmm_total_pages() / 256);
+
+    screen_start();
 
     hal_irq_init();
     ok("Interrupt controller");

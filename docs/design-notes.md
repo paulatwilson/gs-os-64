@@ -35,7 +35,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - **Startup screen:** dark screen, the disk badge in the centre, "GS/OS 64" beneath, and a slim progress bar that fills in the rainbow colours
 - **Boot chime:** original, plays at startup
 - **Login:** pick a user from round coloured icons, then type a password; Shut Down and Restart sit at the bottom
-- **CLI login:** banner with a rainbow strip and version, then type a user name and password; no user list is shown, so a future SSH server never gives user names away
+- **CLI login:** banner with a rainbow strip and version, then type a user name and password; no user list is shown, so a future SSH server never gives user names away. At the computer itself (console 0) a grey line says to type `shutdown` as the user to turn off, with no login needed; anywhere else (SSH) it's just a name that doesn't match. `shutdown` can't be a user name
 - **After CLI login:** the disk badge in text (half-block dots, drawn in `login.c`) with GS/OS 64 under it, then a welcome line with the last login time, then the prompt in the user's home folder
 
 **Access groups** (starting set, to expand later)
@@ -63,10 +63,24 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - A program needs X to run; with no X for anyone, not even an admin can run it
 - Homes (`Users/<name>`) are `CRUD- ----- -----`, private all the way down. Each has `Apps`, `Desktop`, `Documents`, `Settings` and `Startup`, added at login if missing (`Settings` is private: `CRUD- ----- -----`)
 - Apps: `/Apps` is for everyone and only admins install there; `Home/Apps` is just for you. Whoever installs an app owns it, so they can always delete it
-- Admins can do everything, with no second password prompt (a sudo-style confirmation could come later)
+- Admins can do everything, with no second password prompt (a sudo-style confirmation could come later), except run a package whose run list leaves them out (below)
 - A "run as owner" flag (like Unix setuid) lets `password` update the accounts file for ordinary users; only admins may set it
 - Login runs as the system; it starts the user's task menu, their `Home/Startup` items and their first shell, then any more shells they ask for. `logout` stops everything they started
 - Disks from before 0.7 are upgraded once, automatically, the first time they're used
+
+**Run lists and rights** (Paul's design, 5 Dec 2026: the security lives in each APP package)
+
+- Who may run an app is kept inside the app, in its hidden `package.info`, so deleting the app takes its security with it: nothing is left hanging around
+- `run groups = admin` and `run people = paul, sam` list who may run it. The package's owner, and anyone in its owner group, always may. Anyone else must be listed, admins included (an admin can still change the list)
+- A package with no run lines is open to everyone with X, as before
+- `rights = power` lists the powerful things the app's program may do (like macOS entitlements). Only `power` exists so far: shut down and restart
+- The kernel checks the run list when the app is started, and checks rights when the program asks to do the powerful thing, so no program can get round either
+- Rights are only given by a package the system owns (the package, its `package.info` and its program). A copy of the program elsewhere, or someone's own package claiming `rights = power`, gets none: it runs, but can't shut down
+- A program inside a package only runs through its package: running it by its own path is refused, so the run list can't be stepped round
+- The system itself (init, login) needs no rights: that's how `shutdown` at the login prompt works, at the computer itself only
+- Starting set: `shutdown` and `restart` are `run groups = admin`, `rights = power`. Everything else is open
+- People are matched by user name (capitals count), groups by name (capitals don't)
+- Next: a command (or a System Settings panel) to edit run lists, rights for other powerful things (stopping other people's tasks, changing settings), and people in more than one group, as in Linux
 
 **First-time setup**
 
@@ -199,7 +213,7 @@ The desktop is dark, with the six retro rainbow colours as highlights.
 - Smooth vector icons
 - One menu bar at the top: system badge, then File, Edit, View, Special
 - No app list at the top right; switching happens in the system menu
-- Font: our own, inspired by the IIgs Shaston font
+- Font: our own, Ada.64, inspired by the IIgs Shaston font. Smooth outlines on a whole-dot grid, 1-dot strokes; a fixed-width face, Ada.64 Mono, for text. Includes MouseText (with the IIe's running man). Made 5 Dec 2026; details in `docs/desktop-spec.md`
 - Original boot chime
 
 **System menu** (opens from the disk badge)
@@ -400,6 +414,14 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - The full list lives in `gs_api.h`; **libgs** (`gs.h`) wraps every call as a C function, plus printing, strings and paths
 - The kernel keeps only mechanisms (disk, memory, tasks); policies like housekeeping live in programs
 
+**The screen** (Phase 4, stage 1, piece 1; 5 Dec 2026)
+
+- The kernel draws nothing. It keeps the framebuffer (the screen's memory, 4 bytes a dot, 8 MB at 1080p) and lends it to one system program at a time (`GS_CALL_SCREEN`): `System/bootscreen` now, the window server later. The program draws straight in, then says which area changed
+- Lent memory is never the program's to free: taking it back only unmaps it, including when the program ends
+- The driver is in the hardware layer (`kernel/hal/qemu-virt/screen.c`, virtio-gpu in 2D), behind calls built around layers, a hardware pointer and changed areas, so the Pi gets its own
+- **Ink** (piece 2), our drawing library, runs inside programs: smooth rectangles, rounded rectangles, circles, and any outline of lines, curves and arcs, with cut-outs, all in points. The badge is drawn from its shapes each time
+- **Decimals for programs** (piece 2, Paul's choice): programs may use floating point. The kernel saves each program's decimal registers when a different program takes over (`kernel/arch/aarch64/fp.S`); the kernel itself still uses whole numbers only. libgs has `math.h`
+
 **Program memory** (built after 0.7, the first step towards a text editor)
 
 - Each program's 1 GB map: the program itself (up to 256 MB), then the heap area, then a 64 KB stack at the top
@@ -469,10 +491,11 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 **Start-up** (like launchd on macOS or systemd on Linux)
 
 1. The kernel starts one program: `System/init`
-2. init starts every program in `System/Startup`: the system's background services, a nod to GS/OS's System.Setup folder
-3. init starts `System/nameupdate -full` once, to bring the name list up to date. It ends when done, so it isn't kept running, and init doesn't wait for it
-4. init starts login, which starts each user's shell
-5. init restarts anything that stops (except `nameupdate`); a service that fails 5 times in quick succession is given up on
+2. init starts `System/bootscreen`, the startup screen, first of all (Phase 4; not waited for)
+3. init starts every program in `System/Startup`: the system's background services, a nod to GS/OS's System.Setup folder
+4. init starts `System/nameupdate -full` once, to bring the name list up to date. It ends when done, so it isn't kept running, and init doesn't wait for it
+5. init starts login, which starts each user's shell
+6. init restarts anything that stops (except `nameupdate`); a service that fails 5 times in quick succession is given up on
 
 - Built: a `Startup` folder in each user's home, started when they log in (like macOS LaunchAgents)
 
@@ -512,7 +535,7 @@ GS/OS 64 is built in small steps, each ending in something you can see working i
 
 **Phase 4: The desktop**
 
-Planning started 5 Dec 2026: see `docs/desktop-spec.md`. Paul's decisions so far: virtio-gpu in 2D, with the screen interface built around layers, a hardware pointer and changed areas (3D parked); every start shows the same graphical startup screen and chime, then the login, then CLI or Desktop by the user's mode; text login stays on the serial line (and later SSH). The steps below all still happen, in a new order (startup screen, font, chime, input, graphical login, CLI on screen, then windows onwards).
+Planning started 5 Dec 2026: see `docs/desktop-spec.md`. Paul's decisions so far: virtio-gpu in 2D, with the screen interface built around layers, a hardware pointer and changed areas (3D parked); every start shows the same graphical startup screen and chime, then the login, then CLI or Desktop by the user's mode; text login stays on the serial line (and later SSH). The steps below all still happen, in a new order (startup screen, font, chime, input, graphical login, CLI on screen, then windows onwards). Stage 1, piece 1 done (5 Dec 2026): the virtio-gpu driver, the screen call, and `System/bootscreen` filling the screen with our dark grey; `make run` opens a QEMU window, `make run-text` has no screen. Piece 2 done (5 Dec 2026): Ink, decimals for programs, and the badge and empty bar on the startup screen. Our font made (5 Dec 2026), ready for piece 4: Ada.64 and Ada.64 Mono, standard TrueType built with `make fonts` from `fonts/ada64`; "GS/OS 64" is now 26 points (twice 13, so one dot grid is sharp at both).
 
 16. Graphics: draw to the screen, our font, the startup screen
 17. Mouse and keyboard input

@@ -13,6 +13,7 @@
  *   mkvol owner  <image> <path> <uid> <group>
  *   mkvol lock   <image> <path>   (or unlock) the ProDOS lock
  *   mkvol app    <image> <path> <Mac binary> <binary name> [aliases] [description]
+ *   mkvol setting <image> <package> <name> [value]   (no value: take it out)
  *                make or update an application package (an APP folder).
  *                aliases: short names, e.g. "gsedit" or "cat, catalog"
  *                description: one line saying what it does, for help
@@ -442,6 +443,63 @@ static void write_package_info(const char *app, const char *bin_name, const char
         die(path, err);
 }
 
+/* Sets one setting in a package's package.info ("run groups", say),
+ * keeping every other line; an empty value takes the setting out. Used
+ * for the access lines each command's source asks for, so taking a line
+ * out of the source takes it off the disk too. */
+static void set_package_setting(const char *app, const char *key, const char *value)
+{
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/package.info", app);
+    struct gsfs_node n;
+    int err = gsfs_lookup(&fs, path, &n);
+    if (err)
+        die(path, err);
+    if (n.e.data.size > INFO_MAX) {
+        fprintf(stderr, "mkvol: %s is too big to update\n", path);
+        exit(1);
+    }
+    static char old[INFO_MAX], out[INFO_MAX + 1024];
+    i64 got = gsfs_read(&fs, &n, GSFS_DATA, 0, old, n.e.data.size);
+    if (got < 0)
+        die(path, (int)got);
+    usize old_len = (usize)got;
+
+    char want[64];
+    snprintf(want, sizeof(want), "%s", key);
+    for (char *c = want; *c; c++)
+        *c = (char)tolower((unsigned char)*c);
+
+    usize o = 0;
+    bool done = false;
+    for (usize i = 0; i < old_len;) {
+        usize e = i;
+        while (e < old_len && old[e] != '\n')
+            e++;
+        const char *line = old + i, *val;
+        usize len = e - i, vlen;
+        char k[64];
+        i = e < old_len ? e + 1 : e;
+        if (split_setting(line, len, k, sizeof(k), &val, &vlen) && !strcmp(k, want)) {
+            if (!done && value[0])
+                o += (usize)snprintf(out + o, sizeof(out) - o, "%s = %s\n", key, value);
+            done = true;                    /* any repeats go */
+            continue;
+        }
+        o += (usize)snprintf(out + o, sizeof(out) - o, "%.*s\n", (int)len, line);
+    }
+    if (!done && value[0])
+        o += (usize)snprintf(out + o, sizeof(out) - o, "%s = %s\n", key, value);
+    if (o >= sizeof(out)) {
+        fprintf(stderr, "mkvol: %s would be too big\n", path);
+        exit(1);
+    }
+    if (o == old_len && !memcmp(out, old, o))
+        return;                             /* already so */
+    if ((err = gsfs_write_all(&fs, &n, GSFS_DATA, out, (u64)o)))
+        die(path, err);
+}
+
 /* ---- System/Names ----
  * The same rules GS/OS's System/nameupdate uses (common/gsnames.c), so a disk
  * made on the Mac starts with its list ready. Paths in the list are full,
@@ -549,6 +607,7 @@ static void usage(void)
         "  mkvol delete <image> <path>\n"
         "  mkvol defrag <image> [path]\n"
         "  mkvol app    <image> <path> <Mac binary> <binary name> [aliases] [description]\n"
+        "  mkvol setting <image> <package> <name> [value]   (no value: take it out)\n"
         "  mkvol names  <image>\n"
         "  mkvol access <image> <path> \"CRUD- -R--- -R---\" [run-as-owner]\n"
         "  mkvol owner  <image> <path> <uid> <group>\n"
@@ -717,6 +776,9 @@ int main(int argc, char **argv)
 
         write_package_info(app, bin_name, argc >= 7 ? argv[6] : NULL,
                            argc == 8 ? argv[7] : NULL);
+    } else if (!strcmp(cmd, "setting") && (argc == 5 || argc == 6)) {
+        mount_image(image);
+        set_package_setting(argv[3], argv[4], argc == 6 ? argv[5] : "");
     } else if (!strcmp(cmd, "names") && argc == 3) {
         mount_image(image);
         update_names();

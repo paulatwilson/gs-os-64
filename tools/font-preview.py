@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Draw sample text in Ada.64 as a picture, to check the letters.
+
+Usage: tools/font-preview.py out.png "text" [more lines...]
+
+Draws each line in both faces at 13 and 26 points, on the desktop's
+dark grey, without hinting (as GS/OS will). Each sample is shown at
+real size and blown up (6 times at 13 points, 3 at 26), so single dots can be seen.
+"""
+
+import os
+import sys
+
+import freetype
+from PIL import Image, ImageDraw
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FONTS = os.path.join(ROOT, "build", "fonts")
+BG = (0x1C, 0x1C, 0x24)
+FG = (0xF2, 0xF2, 0xF6)
+LABEL = (0x80, 0x80, 0x90)
+
+
+def draw_text(face_path, px, text):
+    face = freetype.Face(face_path)
+    face.set_pixel_sizes(px, px)
+    asc = face.size.ascender // 64
+    height = (face.size.ascender - face.size.descender) // 64
+    pen, glyphs = 0, []
+    for ch in text:
+        face.load_char(ch, freetype.FT_LOAD_RENDER | freetype.FT_LOAD_NO_HINTING)
+        g = face.glyph
+        bm = g.bitmap
+        glyphs.append((pen + g.bitmap_left, asc - g.bitmap_top, bm.width, bm.rows, bytes(bm.buffer), bm.pitch))
+        pen += g.advance.x / 64
+    img = Image.new("RGB", (max(1, int(pen + 0.999)), height), BG)
+    px_ = img.load()
+    for x0, y0, w, h, buf, pitch in glyphs:
+        for y in range(h):
+            for x in range(w):
+                a = buf[y * pitch + x] / 255
+                X, Y = int(x0 + x), y0 + y
+                if a and 0 <= X < img.width and 0 <= Y < img.height:
+                    old = px_[X, Y]
+                    px_[X, Y] = tuple(round(o + (f - o) * a) for o, f in zip(old, FG))
+    return img
+
+
+def main():
+    out, lines = sys.argv[1], sys.argv[2:]
+    rows = []
+    for face_name in ("Ada.64", "Ada.64 Mono"):
+        path = os.path.join(FONTS, face_name + ".ttf")
+        for px in (13, 26):
+            for text in lines:
+                rows.append((f"{face_name}, {px} pt", draw_text(path, px, text)))
+    pad = 16
+    zoom = lambda r: 6 if r.height <= 16 else 3
+    width = max(r.width * (zoom(r) + 1) for _, r in rows) + 3 * pad
+    height = sum(r.height * zoom(r) + 14 + pad for _, r in rows) + pad
+    sheet = Image.new("RGB", (width, height), BG)
+    d = ImageDraw.Draw(sheet)
+    y = pad
+    for label, r in rows:
+        d.text((pad, y), label, fill=LABEL)
+        y += 14
+        sheet.paste(r, (pad, y))
+        big = r.resize((r.width * zoom(r), r.height * zoom(r)), Image.NEAREST)
+        sheet.paste(big, (2 * pad + r.width, y))
+        y += r.height * zoom(r) + pad
+    sheet.save(out)
+    print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

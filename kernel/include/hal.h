@@ -27,4 +27,35 @@ u32  hal_irq_ack(void);
 void hal_irq_eoi(u32 irq);
 u32  hal_timer_irq(void);
 
+/* Screen: the display side of a graphics card (Phase 4).
+ *
+ * A graphics card has two parts: a 3D engine (triangles, shading) and a
+ * display pipeline, which puts finished pictures on the screen. We use
+ * only the display pipeline. These calls are built around what display
+ * pipelines do, so each board can use its own hardware (virtio-gpu on
+ * QEMU, the Pi's display pipeline later) with nothing above changing:
+ *
+ *   layers   pictures stacked on top of each other. Layer 0 is the
+ *            whole screen; it's the only one so far.
+ *   pointer  the mouse pointer, drawn by the display itself (later).
+ *   show     after drawing, say which area changed, and only that
+ *            area is sent to the screen.
+ *
+ * Pictures are 32-bit dots: each is a u32 0xAARRGGBB (blue is the first
+ * byte in memory). On screen the AA byte is ignored. Rows follow each
+ * other with no gap: width * 4 bytes a row. */
+
+/* Is there a screen? Fills in the size the display would like (on QEMU,
+ * the window's size), or 0 by 0 if it has no preference. */
+bool hal_screen_find(u32 *width, u32 *height);
+
+/* Show `pixels` (width by height dots, kept by the caller for as long
+ * as the screen is on) as layer 0, and set the screen to that size.
+ * Returns 0, or -1 if the display refused. Nothing changes on screen
+ * until hal_screen_show. */
+int  hal_screen_start(u32 width, u32 height, void *pixels);
+
+/* Send this area of layer 0 to the screen. Returns 0, or -1. */
+int  hal_screen_show(u32 x, u32 y, u32 width, u32 height);
+
 #endif

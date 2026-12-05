@@ -147,9 +147,24 @@ and the Toolbox for windowed programs.
   - **X** run: run a program or an APP
 
   For example `-RUD- -R--- -R---` is a file its owner can change and
-  everyone can read. Admins can do everything. `System/Users` is a public
+  everyone can read. Admins can do everything, except where an app's run
+  list leaves them out (below). `System/Users` is a public
   list of names (no passwords) so any program can show "paul" rather
   than a number. Older disks are upgraded automatically.
+- **Run lists and rights**: who may run an app lives inside the app, in
+  its hidden `package.info`, so deleting the app takes its rules with it:
+  ```
+  run groups = admin
+  run people = paul, sam
+  rights     = power
+  ```
+  The package's owner and owner group may always run it; anyone else must
+  be listed, admins too. No run lines: open to everyone. `rights` are the
+  powerful things its program may do (`power`: shut down and restart),
+  and only a package the system owns can give them, so a copied program
+  gets none. The kernel checks both. `shutdown` and `restart` are for
+  admins; at the login prompt, at the computer itself, anyone can type
+  `shutdown` as the user to turn off.
 - **Homes**: each user has `Apps`, `Desktop`, `Documents`, `Settings` and
   `Startup` in their private home. Apps in `/Apps` are for everyone (admins
   install them); apps in `Home/Apps` are just for you.
@@ -225,9 +240,13 @@ Open Terminal in the `gsos64` folder, then type:
 make run
 ```
 
+A QEMU window opens showing the GS/OS screen (for now, the startup
+screen's dark grey). The text login stays here in Terminal: type in
+Terminal, not the window. For no window at all, use `make run-text`.
+
 **4. Quit**
 
-Press `Ctrl-]`, let go, then press `X`. (QEMU normally uses Ctrl-A for
+Press `Ctrl-]`, let go, then press `X` (or close the QEMU window). (QEMU normally uses Ctrl-A for
 this; GS/OS 64 changes it so Ctrl-A can reach programs, for Select All.)
 
 ## Commands
@@ -235,10 +254,12 @@ this; GS/OS 64 changes it so Ctrl-A can reach programs, for Select All.)
 | Command           | What it does                                  |
 | ----------------- | --------------------------------------------- |
 | `make`            | Build everything                              |
-| `make run`        | Boot GS/OS 64 through our own boot loader     |
+| `make run`        | Boot GS/OS 64 through our own boot loader, with a window for the screen |
+| `make run-text`   | The same with no screen: text only, for a quick CLI or test scripts |
 | `make run-kernel` | Boot the kernel directly, skipping the loader |
 | `make new-disk`   | Throw away the disk image and start fresh     |
 | `make clean`      | Delete build files (keeps the disk image)     |
+| `make fonts`      | Build our font, Ada.64 and Ada.64 Mono, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
 
 ## The disk image
 
@@ -276,6 +297,13 @@ keeps the id, the name and any other lines; leave a word off to keep the
 old value, or give `""` to remove it. A plain program already where the
 package goes (each command on older disks) is replaced by the package.
 
+`setting` sets one line of a package's `package.info`, keeping the rest;
+with no value it takes the line out:
+
+```
+build/tools/mkvol setting hard-disk.img System/Commands/restart "run people" "paul, sam"
+```
+
 `names` brings the hidden `System/Names` list up to date from the
 packages in `System/Commands` and `Apps`, and reports any clashes. `make`
 runs it after updating the disk.
@@ -297,7 +325,8 @@ runs it after updating the disk.
 ```
 kernel/
   arch/aarch64/    ARM-specific: boot, interrupts, memory maps, power
-  hal/qemu-virt/   Hardware layer for QEMU (the Pi 400 gets its own)
+  hal/qemu-virt/   Hardware layer for QEMU: serial, interrupts, the
+                   screen (virtio-gpu); the Pi 400 gets its own
   core/            The kernel: start-up, timer, memory, scheduler,
                    files, programs and the system calls
   lib/             Kernel helpers
@@ -315,14 +344,20 @@ userland/
   include/settings.h  app settings files (Home/Settings)
   include/db.h     databases: records found by a key
   include/names.h  the name lists (names and aliases)
+  include/ink.h    Ink: smooth shapes, drawn in points
+  include/math.h   decimal maths (sqrtf, sinf and so on)
+  ink/             Ink itself (built into libink, linked only where used)
   lib/             libgs itself (gs.c calls, memory.c malloc,
                    screen.c full-screen helpers and keys,
                    settings.c app settings, db.c databases,
                    names.c name lists)
-  system/          init, login, shell, taskmenu, tidy and nameupdate
+  system/          init, bootscreen, login, shell, taskmenu, tidy and
+                   nameupdate
   commands/        one file per command
   apps/            one file per app (built into an APP package)
-tools/             mkvol, the Mac disk tool
+tools/             mkvol, the Mac disk tool; build-fonts.py and
+                   font-preview.py for our font
+fonts/ada64/       Our font Ada.64 (both faces), as source
 disk/              Files copied onto a new disk image
 ```
 
@@ -331,6 +366,7 @@ On the disk:
 ```
 /Hard Disk/System/kernel          the kernel (SYS)
 /Hard Disk/System/init            the first program
+/Hard Disk/System/bootscreen      the startup screen
 /Hard Disk/System/login           login and first-time setup
 /Hard Disk/System/shell           the shell
 /Hard Disk/System/taskmenu        the task menu (Ctrl-T)
@@ -371,6 +407,11 @@ into its `package.info` (it warns if the description is missing):
  */
 ```
 
+A command can also say who may run it and what rights it needs, with
+`run groups`, `run people` and `rights` lines there (see `shutdown.c`).
+The Makefile writes them into its `package.info`, and takes them out
+again if they're removed from the source.
+
 Every file has two forks: the data, and the resources (icons, menus and
 so on). Add `GS_OPEN_RESOURCE` to the open mode to use the resource fork;
 reading and writing then work just the same:
@@ -382,6 +423,10 @@ int fd = gs_open("Notes", GS_OPEN_READ | GS_OPEN_RESOURCE, NULL);
 ## Next steps
 
 Phase 4: the desktop. Planning has started in `docs/desktop-spec.md`.
+Stage 1, piece 1 is built: GS/OS 64 has a screen (virtio-gpu, 1080p,
+32-bit colour), and `System/bootscreen` fills it with our dark grey.
+Piece 2 is built too: Ink, our drawing library, draws the badge and the
+empty bar on the startup screen. Programs can use decimal numbers now.
 First, the startup screen every boot shows; then our font, the boot
 chime, mouse and keyboard, the graphical login, the CLI on screen,
 windows, the Finder and menus.

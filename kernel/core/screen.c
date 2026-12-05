@@ -1,0 +1,140 @@
+/* GS/OS 64 screen: the kernel's side.
+ *
+ * The kernel draws nothing (drawing lives in programs, with Ink). It
+ * only keeps the screen's memory and decides who may use it:
+ *
+ *   - At start-up it asks the hardware layer for a screen. If there is
+ *     one, it sets aside the framebuffer: a block of memory where each
+ *     dot on the screen is 4 bytes of colour. 1920 by 1080 dots (1080p)
+ *     is 8,294,400 bytes, about 8 MB. It starts black.
+ *   - One system program at a time may open the screen (GS_SCREEN_OPEN):
+ *     System/bootscreen now, the window server later. The framebuffer is
+ *     lent to it, mapped into its own memory, so it draws straight in.
+ *   - After drawing, the program says which area changed
+ *     (GS_SCREEN_SHOW), and the hardware layer sends that area to the
+ *     screen.
+ *   - Closing the screen, or ending, gives it back. What's on screen
+ *     stays there until the next program draws.
+ *
+ * With no screen at all (make run-text), GS_SCREEN_OPEN says
+ * GS_ERR_NOT_FOUND, and GS/OS works in text as it always has. */
+
+#include "screen.h"
+#include "hal.h"
+#include "gs_api.h"
+#include "process.h"
+#include "sched.h"
+#include "pmm.h"
+#include "lock.h"
+#include "kernel.h"
+
+/* 1080p for now. 720p becomes a Display setting later; 4K (2 dots per
+ * point) after that. */
+#define WIDTH   1920
+#define HEIGHT  1080
+#define SCALE   1
+
+static u32 *pixels;            /* the framebuffer, NULL if there's no screen */
+static u64 pages;
+static int owner;              /* task id of the program using it, 0 if none */
+static u64 lent_at;            /* where the framebuffer sits in the owner's map */
+static struct lock screen_lock;
+
+void screen_start(void)
+{
+    u32 w, h;
+    if (!hal_screen_find(&w, &h)) {
+        kprintf("  " C_GREY "--" C_RESET "  Screen: none (text only)\n");
+        return;
+    }
+
+    pages = ((u64)WIDTH * HEIGHT * 4 + PAGE_SIZE - 1) / PAGE_SIZE;
+    pixels = page_alloc(pages);            /* one run of pages, zeroed: black */
+    if (!pixels) {
+        kprintf("  " C_RED "!!" C_RESET "  Screen: no room for its memory\n");
+        return;
+    }
+    if (hal_screen_start(WIDTH, HEIGHT, pixels) || hal_screen_show(0, 0, WIDTH, HEIGHT)) {
+        kprintf("  " C_RED "!!" C_RESET "  Screen: the display refused %u by %u\n", WIDTH, HEIGHT);
+        page_free(pixels, pages);
+        pixels = NULL;
+        return;
+    }
+    kprintf("  " C_GREEN "ok" C_RESET "  Screen: %u by %u, 32-bit colour (%lu MB)\n",
+            WIDTH, HEIGHT, (pages * PAGE_SIZE + 512 * 1024) / (1024 * 1024));
+}
+
+static i64 open(struct process *p, int me, u64 info_u)
+{
+    if (!pixels)
+        return GS_ERR_NOT_FOUND;
+    if (owner && owner != me)
+        return GS_ERR_BUSY;
+    if (!owner) {
+        i64 at = memory_lend(p, (u64)pixels, pages);
+        if (at < 0)
+            return at;
+        owner = me;
+        lent_at = (u64)at;
+    }
+    struct gs_screen_info info = { lent_at, WIDTH, HEIGHT, WIDTH * 4, SCALE };
+    if (copy_to_user(p, info_u, &info, sizeof(info))) {
+        memory_free(p, lent_at);
+        owner = 0;
+        return GS_ERR_BAD_ADDRESS;
+    }
+    return GS_OK;
+}
+
+static i64 show(int me, struct process *p, u64 rect_u)
+{
+    if (!pixels)
+        return GS_ERR_NOT_FOUND;
+    if (owner != me)
+        return GS_ERR_DENIED;           /* open it first */
+    struct gs_rect r;
+    if (copy_from_user(p, &r, rect_u, sizeof(r)))
+        return GS_ERR_BAD_ADDRESS;
+    return hal_screen_show(r.x, r.y, r.width, r.height) ? GS_ERR_IO : GS_OK;
+}
+
+i64 screen_call(struct process *p, u64 op, u64 arg)
+{
+    /* Only the system's own programs: a user's program never touches the
+     * screen directly (it will draw into its windows instead). */
+    if (!p || p->uid != GS_UID_SYSTEM)
+        return GS_ERR_DENIED;
+    int me = task_current()->id;
+
+    lock_take(&screen_lock);
+    i64 r;
+    switch (op) {
+    case GS_SCREEN_OPEN:
+        r = open(p, me, arg);
+        break;
+    case GS_SCREEN_SHOW:
+        r = show(me, p, arg);
+        break;
+    case GS_SCREEN_CLOSE:
+        if (owner == me) {
+            memory_free(p, lent_at);
+            owner = 0;
+        }
+        r = GS_OK;
+        break;
+    default:
+        r = GS_ERR_BAD_CALL;
+    }
+    lock_give(&screen_lock);
+    return r;
+}
+
+/* The program has ended; its map (and the lent framebuffer in it) has
+ * already been taken back by memory_take_back_lent. */
+void screen_release_for(int task_id)
+{
+    lock_take(&screen_lock);
+    if (owner == task_id)
+        owner = 0;
+    lock_give(&screen_lock);
+}

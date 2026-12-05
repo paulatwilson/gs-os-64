@@ -319,6 +319,11 @@ bool account_name_ok(const char *name)
     return strcmp(name, "system") != 0 && strcmp(name, "Home") != 0;
 }
 
+bool account_name_reserved(const char *name)
+{
+    return strcmp(name, "shutdown") == 0;
+}
+
 /* Each user's home and the standard folders in it. Anything already
  * there is left as it is, so this is safe to run at every login: it
  * fills in folders that newer versions of GS/OS 64 add. */

@@ -77,7 +77,7 @@ Phase 4 brings GS/OS 64 a screen, a mouse and the desktop. It's built bit by bit
 - **Standard TrueType** (Paul's decision: "they should be standard fonts; we don't want to create our own standard"). Our font is a real `.ttf` file with both faces, so any TrueType font works on GS/OS and ours works elsewhere. `TTF` is already a known file type.
   - **The look: smooth** (Paul's choice): curved outlines with Shaston-inspired shapes, matching the smooth vector icons. Chosen over dot-shaped outlines (square dots, crisp but retro) and a mix of the two (the faces wouldn't look like one family).
   - Honest note: without hinting, small text at 1080p can look a little soft. To help, the letters' upright strokes and the heights of capitals and small letters are designed to sit on whole dots at the main sizes. At 4K it's at its best.
-  - Sizes are in points, so any size works. Starting sizes, to tune once we see them: desktop text about 13 points, the startup screen's "GS/OS 64" about 28. The fixed-width face's size is set with the CLI on screen (stage 5).
+  - Sizes are in points, so any size works. Desktop text is 13 points; the startup screen's "GS/OS 64" is **26 points** (Paul's choice, 5 Dec 2026: was about 28). 26 is exactly twice 13, so one dot grid is sharp at both, and at 4K (26 and 52 dots). At 28 the name would have been a little soft at 1080p. The fixed-width face's size is set with the CLI on screen (stage 5).
   - The source lives in the repo and the `.ttf` is built on the Mac with **fontTools** (a standard Python library, MIT licence); font editors such as FontForge can open the result.
   - Fonts live in `System/Fonts`, so more can be added.
   - **Reading fonts: stb_truetype plus a font checker of our own** (Paul's choice). stb_truetype (v1.26, Sean Barrett) is a single-file C library, public domain (or MIT), widely used. We supply the C functions it needs (memory, maths) through its macros.
@@ -86,6 +86,42 @@ Phase 4 brings GS/OS 64 a screen, a mouse and the desktop. It's built bit by bit
     - The plan is for stb_truetype to read each letter's outline (`stbtt_GetGlyphShape`) and Ink to fill it, so there's one way of filling smooth shapes. If Ink's letters look worse than stb_truetype's own filler, we'll look again.
     - No hinting (the extra instructions some fonts carry for tiny sizes); our own font won't need it.
     - Chosen over our own reader (around 1,000 lines) and over stb_truetype unchecked with admin-only fonts (one bad font could crash the window server).
+
+#### Ada.64 made (5 Dec 2026)
+
+The font itself is done and ready for piece 4. stb_truetype, the font checker and the drawing code are not built yet.
+
+**Decided on the way (Paul's choices):**
+
+- **"GS/OS 64" at 26 points**, not 28 (above).
+- **Strokes 1 dot thick** at 13 points (2 at 26). Light and crisp, like Shaston's one-dot lines, and small letters keep room inside. Chosen over 2 dots (bold, cramped small letters at 13 points) and over adding a separate bold face now.
+- **Hidden characters as tiny capitals.** GS/Edit shows control characters as Unicode's pictures (␍ and 33 others, U+2400 to U+2421). Each is its short name (CR, ESC, NUL) in capitals 3 dots wide and 5 tall, drawn dot by dot because that's too small for curves. Chosen over pictures for a few (mixed) and one box for all (can't tell them apart).
+- **All of MouseText**, the Apple II's 32 interface symbols: the IIgs set, plus the IIe's running man. Unicode gives both versions their own code points (the IIe's $46 and $47 are U+1FBB2 and U+1FBB3; the IIgs's are U+1FBB4 and U+1FB81), so both fit side by side.
+- **The Apple logos drawn for now** (MouseText $40 and $41, which Unicode leaves out). Our own drawing, in the private use area: solid apple U+F8FF (Apple's own spot for it) and U+F813, open apple U+F812. **To revisit if GS/OS goes public**: the logo is Apple's trademark. Removing them is just deleting two entries.
+
+**The dot grid** (the root fix for "no hinting"):
+
+- 1,040 font units to the em, so 1 dot at 13 points is exactly 80 units.
+- Heights at 13 points: capitals and figures 9 dots, small letters 7, tall small letters 10, descenders 3. A line is 16 dots: 12 above the baseline, 4 below.
+- Every letter's width and spacing is whole dots, so each letter starts on a whole dot and its upright strokes stay sharp. The build refuses a letter that's off the grid.
+- Shapes are rounded rectangles with straight sides and flat tops, which suits the grid and gives the Shaston feel. No overshoot.
+
+**Ada.64 Mono** uses classic 8 by 16 cells at 13 points (16 by 32 at 26). Same drawings; a few get their own (i, j, l and r with feet, a slashed zero). Odd-width letters sit half a dot left of centre.
+
+**What's in it (190 characters in each face):** printable ASCII; é · ¦ … • ✓ ▪ ▸ ← → ↑ ↓ ↵ ☑ ☐ ◉ ○ ◆ ⌛; box lines and blocks (whole-cell shapes that join up); the hidden-character pictures; MouseText and the apples.
+
+**Where things are:**
+
+- Source: `fonts/ada64/` (`shapes.py` drawing words, `glyphs.py` the letters, `README.md`).
+- Build: `make fonts` makes `build/fonts/Ada.64.ttf` and `build/fonts/Ada.64 Mono.ttf`. The first run sets up fontTools and skia-pathops (BSD, joins and cuts shapes) in `build/fontenv`, from `tools/font-requirements.txt`.
+- Pictures: `tools/font-preview.py` draws text in both faces at 13 and 26 points, unhinted, on #1C1C24.
+- The files are plain TrueType: `glyf` outlines (no composites, no hinting tables), a `gasp` table asking for smoothing at all sizes, and a format 12 character map (needed for MouseText above U+FFFF; stb_truetype reads it). About 20 KB each. Overlaps are removed at build time, so the outlines fill the same under any fill rule.
+
+**For piece 4:**
+
+- Put the two `.ttf` files on the disk as `System/Fonts/Ada.64` and `System/Fonts/Ada.64 Mono`, type TTF (the disk build will need `make fonts` first).
+- The badge and bar sizes in piece 2 were scaled for a 28-point name; retune them for 26.
+- Draw text at whole-dot positions (whole points at 1080p), or the grid's sharpness is lost.
 
 ### How GS/OS 64 starts
 
@@ -129,6 +165,63 @@ Each piece ends in QEMU with a screenshot:
 2. **The badge and bar:** Ink draws the badge and an empty rainbow bar; `bootscreen` shows them.
 3. **Real progress:** messages, init telling `bootscreen` each step, the bar filling, then the fade.
 4. **The name:** Ada.64, stb_truetype with the font checker, and "GS/OS 64" under the badge.
+
+### Piece 1 done (5 Dec 2026): a screen
+
+What's built:
+
+- **The driver:** `kernel/hal/qemu-virt/screen.c`, virtio-gpu in 2D. It makes a 1920 by 1080 picture (a "resource") in 32-bit colour, attaches our memory to it, and sets screen 0 (the "scanout") to show it. After drawing, it copies the changed area across and puts it on screen ("transfer" and "flush").
+- **The hardware layer's screen calls** (`hal.h`): `hal_screen_find`, `hal_screen_start`, `hal_screen_show`. Built around layers (layer 0, the whole screen, so far), a hardware pointer (later) and "show this changed area". The Pi will have its own `screen.c`.
+- The virtio register names moved into `kernel/hal/qemu-virt/virtio_mmio.h`, shared by the disk and the screen.
+- **The kernel's side:** `kernel/core/screen.c`. At start-up it asks for a screen, sets aside the framebuffer (8 MB, one run of memory, black) and shows it. The start-up list says `Screen: 1920 by 1080, 32-bit colour (8 MB)`, or `Screen: none (text only)`.
+- **The call:** `GS_CALL_SCREEN` (40), system programs only. `GS_SCREEN_OPEN` lends the framebuffer to the program (mapped into its memory) and fills in `struct gs_screen_info`: address, width, height, bytes per row, dots per point. `GS_SCREEN_SHOW` sends a `struct gs_rect` to the screen. `GS_SCREEN_CLOSE` gives it back. libgs: `gs_screen_open`, `gs_screen_show`, `gs_screen_close`.
+  - One program at a time: another gets `GS_ERR_BUSY`. No screen gives `GS_ERR_NOT_FOUND`. A user's program gets `GS_ERR_DENIED`.
+  - **Lent memory** (new in `memory.c`): the framebuffer is the system's, not the program's. It sits in the program's block list marked "lent", and taking it back only unmaps it. When a program ends, lent blocks are taken back before its map is freed, so the framebuffer is never handed out as free memory. This is also the start of the shared memory the window server will need.
+  - The picture stays on screen after the program closes it or ends.
+- **`System/bootscreen`** (SYS): fills the screen with our dark grey, #1C1C24 (the startup screen's colour in `designs.html`), shows it, and ends. init starts it first of all, without waiting. With no screen it ends quietly.
+- **`make run`** opens a QEMU window (virtio-gpu at 1920 by 1080; on a Mac the window shrinks to fit). The serial line stays in Terminal with the text login, Ctrl-C reaches GS/OS, and Ctrl-] then X still quits. **`make run-text`** runs with no screen, exactly as before. `QEMU_EXTRA="..."` adds QEMU options for one run (test scripts).
+
+Tested in QEMU (cloud workspace, on test disks):
+
+- A screendump at 1920 by 1080, every dot #1C1C24.
+- First-time setup, login, `catalog`, Ctrl-C at the prompt, the task menu (all three tabs), `tbdemo` and GS Edit, all in text over serial, then Ctrl-] X.
+- A test program (kept out of the repo), 17 checks: show before open refused; open twice gives the same memory; bootscreen's grey is there; a red box drawn and shown; areas off the edge are clipped; close, then 50 more opens and closes; a blue box shown and the program ending without closing; a second program then opens the screen and finds the blue box; a user's program is refused.
+- `make run-text`: `Screen: none (text only)`, login and `tbdemo` as before.
+
+Not tested: `make run` on Paul's Mac (the cocoa window and its zoom-to-fit).
+
+### Piece 2 done (5 Dec 2026): the badge and the bar
+
+**Decided on the way (Paul's choice): decimals for programs.**
+
+- Smooth drawing works out how much of a dot an edge covers (0.37 of it, say), and stb_truetype is written with decimals throughout, so programs need decimal numbers (floating point).
+- The CPU keeps decimals in their own registers (v0 to v31, with FPCR and FPSR). The kernel didn't save them when switching programs, so programs were built with whole numbers only.
+- Now the kernel turns them on at start-up (`fp_enable`) and keeps each program's decimal registers safe across switches (`kernel/arch/aarch64/fp.S`, `sched_switch`). The kernel itself still uses whole numbers only, so the registers always hold a program's values. They're saved only when a different program takes over, not when the CPU just idles. FPCR is written only when it differs.
+- The saved registers sit in their own table in `sched.c`, not in `struct task`, so the kernel's copies of the task list stay small (32 KB kernel stacks).
+- Programs are now built without `-mgeneral-regs-only`. libgs has `math.h`: `sqrtf`, `floorf`, `ceilf`, `fabsf` (single instructions) and `sinf`, `cosf` (`userland/lib/math.c`).
+- Chosen over whole numbers only (stb_truetype would need rewriting) and over saving lazily, only for programs that have used decimals (faster, more to get right; could come later).
+
+What's built:
+
+- **Ink** (`userland/include/ink.h`, `userland/ink/ink.c`, built as `build/libink.a`, linked only where used).
+  - A canvas: the dots, their size, and the scale (dots per point). Everything is drawn in points.
+  - `ink_fill`, `ink_rect`, `ink_round_rect`, `ink_circle`.
+  - Paths, for any outline: `ink_move_to`, `ink_line_to`, `ink_quad_to` (the curves TrueType letters use), `ink_arc`, plus `ink_add_rect`, `_round_rect`, `_circle`. The non-zero rule, as TrueType uses.
+  - Cut-outs: `ink_fill_cut(canvas, shape, cut, colour)` takes one shape out of another.
+  - Smooth edges: each line of an outline adds how much it covers each dot to a row of numbers; adding along the row gives each dot's coverage. The "signed area" method of font-rs and stb_truetype's own filler, written afresh. 64 rows at a time, so a full-screen shape needs little memory.
+  - Colours are 0xAARRGGBB, mixed in by coverage and by their own AA.
+  - Every call records the area it changed (`ink_take_changed`), ready for `gs_screen_show`.
+- **The badge**, drawn from shapes in `bootscreen.c` exactly as the mock-up: the disk (#3A3A46, soft corners), the shutter (#9AA0A8) with its window, the six-stripe label, and the bite (a circle cut out of the disk and the shutter).
+- **The empty bar**: a slim rounded track (#3A3A46).
+- **Sizes:** the mock-up scaled so its "GS/OS 64" would be 28 points (1.75 points per mock-up unit). The badge is about 100 by 112 points, centred about 23 points above the middle of the screen; the bar is 210 by 7 points, 63 points below. Straight edges sit on whole points so they're crisp at 1080p; the six stripes are 10 points each. To tune once we see "GS/OS 64" (piece 4).
+
+Tested:
+
+- The same `bootscreen.c` and `ink.c` built on Linux with the address checker, drawing at 1080p and 4K: no memory errors, and the 4K picture is the same drawing, sharper.
+- In QEMU: the screendump is dot-for-dot the same as the Linux drawing.
+- Decimals across switches: two programs counting with decimals at once for 15 seconds, 200 million steps each, with the scheduler switching between them about 100 times a second: 0 wrong. The same test on a kernel that didn't save them: about 198 million wrong each, so the test does catch it.
+- Setup, login, the task menu, `tbdemo`, GS Edit and `help` as before.
+- Also built and booted from your folder as it stood (with the other sessions' changes): same picture.
 
 ## Stages
 

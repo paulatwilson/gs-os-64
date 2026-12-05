@@ -1,0 +1,6 @@
+# Python libraries for building Ada.64 (make fonts) on the Mac.
+fonttools==4.60.2          # MIT: writes the TrueType files
+skia-pathops==0.8.0.post2  # BSD-3-Clause: joins and cuts the shapes
+# Only for tools/font-preview.py (pictures of the letters):
+freetype-py==2.5.1         # BSD (bundles FreeType, FTL)
+pillow==11.3.0             # MIT-CMU

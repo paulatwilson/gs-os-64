@@ -21,6 +21,14 @@
 
 static struct task tasks[MAX_TASKS];
 static struct task *current;
+
+/* Decimal registers (floating point, fp.S). Only programs use them; the
+ * kernel is built with whole numbers only. `fp_owner` is the task whose
+ * values are in the registers now. Switching to a kernel task (the idle
+ * task, say) leaves them there, so a program that comes straight back
+ * finds them untouched, with nothing saved or loaded. */
+static struct fp_state fp_saved[MAX_TASKS];
+static struct task *fp_owner;
 static int next_id = 1;
 
 void sched_init(void)
@@ -53,6 +61,9 @@ static struct task *new_task(const char *name, void **stack_out)
         return NULL;
     }
     memset(t, 0, sizeof(*t));
+    memset(&fp_saved[t - tasks], 0, sizeof(fp_saved[0]));   /* a new task starts at zero */
+    if (fp_owner == t)
+        fp_owner = NULL;          /* what's in the registers belonged to the old task */
     t->id = next_id++;
     t->state = TASK_DONE;          /* not runnable until fully set up */
     irq_restore(flags);
@@ -164,6 +175,14 @@ struct frame *sched_switch(struct frame *f)
     }
     if (next->space != current->space)
         mmu_switch(next->space);
+    /* Decimal registers: a program gets its own back. Whoever's are in
+     * the registers now are put away first. */
+    if (next->proc && fp_owner != next) {
+        if (fp_owner)
+            fp_save(&fp_saved[fp_owner - tasks]);
+        fp_load(&fp_saved[next - tasks]);
+        fp_owner = next;
+    }
     current = next;
     return next->frame;
 }

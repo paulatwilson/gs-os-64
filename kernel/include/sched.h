@@ -18,6 +18,19 @@ enum task_state {
 
 struct process;
 
+/* A task's decimal (floating point) registers, saved while it isn't
+ * running (fp.S). The layout is fixed by fp_save and fp_load. Kept apart
+ * from struct task (sched.c), so copies of the task list stay small. */
+struct fp_state {
+    u64 v[64];              /* v0 to v31, 16 bytes each */
+    u32 fpcr, fpsr;
+    u64 pad;
+} __attribute__((aligned(16)));
+
+void fp_enable(void);
+void fp_save(struct fp_state *to);
+void fp_load(const struct fp_state *from);
+
 struct task {
     int id;
     char name[TASK_NAME];

@@ -56,6 +56,7 @@ enum {
     GS_CALL_QUIT        = 37,   /* (GS_QUIT_..., argument): a polite "please quit", see below */
     GS_CALL_CLAIM       = 38,   /* (path, GS_CLAIM_...): "I'm using this file", see below */
     GS_CALL_SET_HIDDEN  = 39,   /* (path, hidden): needs U */
+    GS_CALL_SCREEN      = 40,   /* (GS_SCREEN_..., argument): system programs only, see below */
     GS_CALL_COUNT
 };
 
@@ -162,9 +163,22 @@ enum {
 #define GS_QUIT_STATE(s)    ((s) & 0x0f)
 #define GS_QUIT_MS(s)       ((u64)(s) >> 8)
 
+/* ---- The screen (GS_CALL_SCREEN, kernel/core/screen.c) ----
+ * One system program at a time may use the screen: System/bootscreen
+ * now, the window server later. It's lent the screen's memory (the
+ * framebuffer), draws straight into it, then says which area changed.
+ * The screen is given back when the program closes it or ends.
+ * Each dot is a u32, 0xAARRGGBB; on screen the AA byte is ignored. */
+#define GS_SCREEN_OPEN    1          /* (struct gs_screen_info *): GS_ERR_NOT_FOUND if there's no screen,
+                                        GS_ERR_BUSY if another program has it */
+#define GS_SCREEN_SHOW    2          /* (struct gs_rect *): send this area to the screen */
+#define GS_SCREEN_CLOSE   3          /* (): give it back */
+
 /* ---- Power ---- */
 #define GS_POWER_SHUTDOWN  1
 #define GS_POWER_RESTART   2
+#define GS_POWER_CHECK     3   /* GS_OK if this program may shut down or restart,
+                                  else GS_ERR_DENIED: nothing happens */
 
 /* ---- Errors ---- */
 enum {
@@ -250,6 +264,17 @@ struct gs_system_info {
     u64  ticks;              /* heartbeats since start-up (100 a second) */
     u64  idle_ticks;         /* of those, how many the CPU was idle */
     u32  task_count;
+};
+
+struct gs_screen_info {      /* for GS_SCREEN_OPEN */
+    u64  pixels;             /* the program's address of the top-left dot */
+    u32  width, height;      /* in dots */
+    u32  row_bytes;          /* from the start of one row to the next */
+    u32  scale;              /* dots per point: 1 at 720p and 1080p, 2 at 4K */
+};
+
+struct gs_rect {
+    u32  x, y, width, height;
 };
 
 struct gs_volume_info {

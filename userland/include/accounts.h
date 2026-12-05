@@ -34,6 +34,9 @@ u32  accounts_next_uid(const struct account *list, int count);
 void account_set_password(struct account *a, const char *password);
 bool account_check_password(const struct account *a, const char *password);
 bool account_name_ok(const char *name);
+/* Words login takes as commands rather than names (shutdown): fine in
+ * old account lists, but new accounts can't use them. */
+bool account_name_reserved(const char *name);
 
 /* Makes the home folder (and its Startup folder) owned by the user. */
 int  account_make_home(const struct account *a);

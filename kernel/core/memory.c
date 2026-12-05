@@ -11,6 +11,11 @@
  * Programs don't normally call these directly: malloc() and free() in
  * libgs share out blocks in smaller pieces.
  *
+ * The system can also lend a program some of its own memory (the screen's
+ * framebuffer, for System/bootscreen). A lent block sits in the same list,
+ * but taking it back only unmaps it: its pages are never freed, because
+ * they were never the program's.
+ *
  * Each program keeps a list of its blocks, in address order. A new block
  * goes in the first gap big enough, always leaving one unmapped page
  * after each block. A program that runs off the end of a block hits that
@@ -27,14 +32,42 @@
  * program can't use up memory the kernel needs to keep going. */
 #define RESERVE_PAGES 512
 
-/* Takes pages [start, start + count) out of the program's map and frees them. */
-static void unmap_pages(struct process *p, u64 start, u64 count)
+/* Takes pages [start, start + count) out of the program's map, and frees
+ * them unless they were lent. */
+static void unmap_pages(struct process *p, u64 start, u64 count, bool lent)
 {
     for (u64 i = 0; i < count; i++) {
         u64 pa = mmu_unmap(p->space, start + i * PAGE_SIZE);
-        if (pa)
+        if (pa && !lent)
             page_free((void *)pa, 1);
     }
+}
+
+/* Where a new block of `pages` goes: the first gap that fits, with a
+ * guard page after it. Returns the address and sets *slot, or 0. */
+static u64 find_gap(struct process *p, u64 pages, int *slot)
+{
+    int i = 0;
+    u64 start = HEAP_BASE;
+    for (; i < p->block_count; i++) {
+        if (start + (pages + 1) * PAGE_SIZE <= p->blocks[i].start)
+            break;
+        start = p->blocks[i].start + (p->blocks[i].pages + 1) * PAGE_SIZE;
+    }
+    if (start + pages * PAGE_SIZE > HEAP_END)
+        return 0;                    /* no room left in its map */
+    *slot = i;
+    return start;
+}
+
+static void add_block(struct process *p, int slot, u64 start, u64 pages, bool lent)
+{
+    for (int i = p->block_count; i > slot; i--)
+        p->blocks[i] = p->blocks[i - 1];
+    p->blocks[slot] = (struct mem_block){ start, pages, lent };
+    p->block_count++;
+    if (!lent)
+        p->block_pages += pages;
 }
 
 i64 memory_new(struct process *p, u64 bytes)
@@ -49,35 +82,59 @@ i64 memory_new(struct process *p, u64 bytes)
     if (pmm_free_pages() < pages + RESERVE_PAGES)
         return GS_ERR_NO_MEMORY;
 
-    /* The first gap that fits, with a guard page after the block. */
-    int slot = 0;
-    u64 start = HEAP_BASE;
-    for (; slot < p->block_count; slot++) {
-        if (start + (pages + 1) * PAGE_SIZE <= p->blocks[slot].start)
-            break;
-        start = p->blocks[slot].start + (p->blocks[slot].pages + 1) * PAGE_SIZE;
-    }
-    if (start + pages * PAGE_SIZE > HEAP_END)
-        return GS_ERR_NO_MEMORY;     /* no room left in its map */
+    int slot;
+    u64 start = find_gap(p, pages, &slot);
+    if (!start)
+        return GS_ERR_NO_MEMORY;
 
     for (u64 i = 0; i < pages; i++) {
         void *page = page_alloc(1);  /* comes zeroed */
         if (!page || mmu_map(p->space, start + i * PAGE_SIZE, (u64)page, MAP_WRITE)) {
             if (page)
                 page_free(page, 1);
-            unmap_pages(p, start, i);
+            unmap_pages(p, start, i, false);
             return GS_ERR_NO_MEMORY;
         }
     }
     dsb();          /* the new table entries are in place before it uses them */
     isb();
 
-    for (int i = p->block_count; i > slot; i--)
-        p->blocks[i] = p->blocks[i - 1];
-    p->blocks[slot] = (struct mem_block){ start, pages };
-    p->block_count++;
-    p->block_pages += pages;
+    add_block(p, slot, start, pages, false);
     return (i64)start;
+}
+
+i64 memory_lend(struct process *p, u64 pa, u64 pages)
+{
+    if (!p)
+        return GS_ERR_DENIED;
+    if (p->block_count == MAX_BLOCKS)
+        return GS_ERR_TOO_MANY;
+    int slot;
+    u64 start = find_gap(p, pages, &slot);
+    if (!start)
+        return GS_ERR_NO_MEMORY;
+
+    for (u64 i = 0; i < pages; i++) {
+        if (mmu_map(p->space, start + i * PAGE_SIZE, pa + i * PAGE_SIZE, MAP_WRITE)) {
+            unmap_pages(p, start, i, true);
+            return GS_ERR_NO_MEMORY;  /* no room for a page table */
+        }
+    }
+    dsb();
+    isb();
+
+    add_block(p, slot, start, pages, true);
+    return (i64)start;
+}
+
+void memory_take_back_lent(struct process *p)
+{
+    for (int i = 0; i < p->block_count; ) {
+        if (p->blocks[i].lent)
+            memory_free(p, p->blocks[i].start);   /* moves the rest down */
+        else
+            i++;
+    }
 }
 
 int memory_free(struct process *p, u64 address)
@@ -87,8 +144,9 @@ int memory_free(struct process *p, u64 address)
     for (int i = 0; i < p->block_count; i++) {
         if (p->blocks[i].start != address)
             continue;
-        unmap_pages(p, address, p->blocks[i].pages);
-        p->block_pages -= p->blocks[i].pages;
+        unmap_pages(p, address, p->blocks[i].pages, p->blocks[i].lent);
+        if (!p->blocks[i].lent)
+            p->block_pages -= p->blocks[i].pages;
         for (int j = i; j < p->block_count - 1; j++)
             p->blocks[j] = p->blocks[j + 1];
         p->block_count--;

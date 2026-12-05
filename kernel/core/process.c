@@ -1,6 +1,7 @@
 /* GS/OS 64 programs: loading, paths, exit and wait. */
 
 #include "process.h"
+#include "screen.h"
 #include "gs_api.h"
 #include "files.h"
 #include "kernel.h"
@@ -187,18 +188,53 @@ struct elf64_phdr {
 #define PF_X    1
 #define PF_W    2
 
-/* Find the program file: a BIN, or the binary named inside an APP. */
-/* If a package.info line is "binary = name" (the settings standard: spaces
- * optional, any capitals, # for comments), copy the name into out. */
-static bool binary_line(char *line, char *out, usize size)
+/* ---- Packages and who may run them ----
+ *
+ * An application package (APP) is a folder holding its program and a
+ * hidden package.info, in the settings standard ("name = value", spaces
+ * optional, any capitals, # for comments). The kernel reads its part:
+ *
+ *   binary      = shutdown        the program inside the package
+ *   run groups  = admin           who may run it, besides its owner
+ *   run people  = paul, sam         and anyone in its owner group
+ *   rights      = power           powerful things the program may do
+ *
+ * With no run lines, anyone with X may run it. With either, only the
+ * package's owner, its owner group, and the groups and people listed may:
+ * not even an admin gets past it (though an admin can change the list).
+ * Everything lives in the package, so deleting it leaves nothing behind.
+ *
+ * Rights are only given by a package the system owns (the package, its
+ * package.info and its program), so a copy of the program elsewhere, or
+ * someone's own package claiming "rights = power", gets none. */
+
+#define RUN_LIST_MAX 256
+
+struct package_info {
+    char binary[GSFS_NAME_MAX + 1];
+    bool has_run_list;              /* a "run groups" or "run people" line */
+    char run_groups[RUN_LIST_MAX];
+    char run_people[RUN_LIST_MAX];
+    u32 rights;
+};
+
+/* Who is asking to run something. */
+struct runner {
+    bool system;                    /* the system itself: may run anything */
+    u32 uid, gid;
+    const char *name;
+};
+
+/* If the line is "<key> = value", copy the value into out. */
+static bool info_line(const char *line, const char *key, char *out, usize size)
 {
     while (*line == ' ' || *line == '\t')
         line++;
-    static const char key[] = "binary";
-    for (usize i = 0; i < sizeof(key) - 1; i++)
+    usize k = strlen(key);
+    for (usize i = 0; i < k; i++)
         if ((line[i] | 0x20) != key[i])
             return false;
-    char *v = line + sizeof(key) - 1;
+    const char *v = line + k;
     while (*v == ' ' || *v == '\t')
         v++;
     if (*v++ != '=')
@@ -208,77 +244,157 @@ static bool binary_line(char *line, char *out, usize size)
     usize len = strlen(v);
     while (len && (v[len - 1] == ' ' || v[len - 1] == '\t' || v[len - 1] == '\r'))
         len--;
-    if (!len || len >= size)
+    if (len >= size)
         return false;
     memcpy(out, v, len);
     out[len] = '\0';
     return true;
 }
 
-/* Find the program an application package runs: its hidden package.info
- * names it on a "binary = name" line. The whole file is read, a piece at
- * a time. The program must be a BIN inside the package. */
-static int package_binary(struct gsfs *fs, const char *path, struct gsfs_node *prog)
+/* One line of package.info. The first of each setting wins, as when
+ * programs read settings. */
+static void package_line(const char *line, struct package_info *info, bool seen[4])
 {
-    char info_path[PATH_LEN], buf[256], line[256], name[GSFS_NAME_MAX + 1];
-    struct gsfs_node info;
+    char v[RUN_LIST_MAX];
+    if (!seen[0] && info_line(line, "binary", info->binary, sizeof(info->binary)) &&
+        info->binary[0]) {
+        seen[0] = true;
+    } else if (!seen[1] && info_line(line, "run groups", info->run_groups, RUN_LIST_MAX)) {
+        seen[1] = info->has_run_list = true;
+    } else if (!seen[2] && info_line(line, "run people", info->run_people, RUN_LIST_MAX)) {
+        seen[2] = info->has_run_list = true;
+    } else if (!seen[3] && info_line(line, "rights", v, sizeof(v))) {
+        seen[3] = true;
+        /* Names separated by commas; ones this kernel doesn't know are skipped. */
+        for (char *w = v; *w;) {
+            while (*w == ',' || *w == ' ')
+                w++;
+            char *e = w;
+            while (*e && *e != ',' && *e != ' ')
+                e++;
+            if (e - w == 5 && !memcmp(w, "power", 5))
+                info->rights |= RIGHT_POWER;
+            w = e;
+        }
+    }
+}
+
+/* Reads a package's package.info, a piece at a time. A line too long to
+ * be a setting is skipped. */
+static int read_package_info(struct gsfs *fs, const char *path, struct gsfs_node *node,
+                             struct package_info *info)
+{
+    char info_path[PATH_LEN], buf[256], line[RUN_LIST_MAX + 32];
     usize plen = strlen(path);
     if (plen + 16 >= PATH_LEN)
         return GS_ERR_BAD_NAME;
     memcpy(info_path, path, plen);
     strlcpy(info_path + plen, "/package.info", PATH_LEN - plen);
-    if (gsfs_lookup(fs, info_path, &info))
+    if (gsfs_lookup(fs, info_path, node))
         return GS_ERR_NOT_PROGRAM;
 
+    memset(info, 0, sizeof(*info));
+    bool seen[4] = { false, false, false, false };
     usize used = 0;
-    bool too_long = false, found = false;
-    u64 size = info.e.data.size;
-    for (u64 off = 0; off < size && !found;) {
-        i64 got = gsfs_read(fs, &info, GSFS_DATA, off, buf, sizeof(buf));
+    bool too_long = false;
+    u64 size = node->e.data.size;
+    for (u64 off = 0; off < size;) {
+        i64 got = gsfs_read(fs, node, GSFS_DATA, off, buf, sizeof(buf));
         if (got <= 0)
             return got < 0 ? (int)got : GS_ERR_NOT_PROGRAM;
         off += (u64)got;
-        for (i64 i = 0; i < got && !found; i++) {
+        for (i64 i = 0; i < got; i++) {
             if (buf[i] != '\n') {
                 if (used < sizeof(line) - 1)
                     line[used++] = buf[i];
                 else
-                    too_long = true;     /* no setting is this long: skip it */
+                    too_long = true;
                 continue;
             }
             line[used] = '\0';
-            found = !too_long && binary_line(line, name, sizeof(name));
+            if (!too_long)
+                package_line(line, info, seen);
             used = 0;
             too_long = false;
         }
     }
-    if (!found && used && !too_long) {      /* a last line with no newline */
+    if (used && !too_long) {                /* a last line with no newline */
         line[used] = '\0';
-        found = binary_line(line, name, sizeof(name));
+        package_line(line, info, seen);
     }
-    if (!found)
-        return GS_ERR_NOT_PROGRAM;
-    for (const char *c = name; *c; c++)
-        if (*c == '/')
-            return GS_ERR_NOT_PROGRAM;      /* the program must be inside */
-
-    char bin_path[PATH_LEN];
-    if (plen + 2 + strlen(name) >= PATH_LEN)
-        return GS_ERR_BAD_NAME;
-    memcpy(bin_path, path, plen);
-    bin_path[plen] = '/';
-    strlcpy(bin_path + plen + 1, name, PATH_LEN - plen - 1);
-    int err = gsfs_lookup(fs, bin_path, prog);
-    if (err)
-        return err;
-    if (memcmp(prog->e.type, "BIN", 4) != 0 || (prog->e.flags & GSFS_F_FOLDER))
-        return GS_ERR_NOT_PROGRAM;
-    return GS_OK;
+    return seen[0] ? GS_OK : GS_ERR_NOT_PROGRAM;
 }
 
-static int find_program(struct process *parent, struct gsfs *fs, const char *path,
-                        struct gsfs_node *prog)
+static const char *group_word(u32 gid)
 {
+    switch (gid) {
+    case GS_GROUP_SYSTEM: return "system";
+    case GS_GROUP_ADMIN:  return "admin";
+    case GS_GROUP_USERS:  return "users";
+    case GS_GROUP_GUEST:  return "guest";
+    default:              return NULL;
+    }
+}
+
+/* Is `name` in the comma-separated list? Group names ignore capitals;
+ * user names don't, as at the login prompt. */
+static bool listed(const char *list, const char *name, bool any_case)
+{
+    if (!name || !*name)
+        return false;
+    usize n = strlen(name);
+    for (const char *w = list; *w;) {
+        while (*w == ',' || *w == ' ' || *w == '\t')
+            w++;
+        const char *e = w;
+        while (*e && *e != ',' && *e != ' ' && *e != '\t')
+            e++;
+        if ((usize)(e - w) == n) {
+            usize i = 0;
+            while (i < n && (any_case ? (w[i] | 0x20) == (name[i] | 0x20) : w[i] == name[i]))
+                i++;
+            if (i == n)
+                return true;
+        }
+        w = e;
+    }
+    return false;
+}
+
+static bool may_run_package(const struct runner *r, const struct gsfs_node *pkg,
+                            const struct package_info *info)
+{
+    if (r->system || !info->has_run_list)
+        return true;
+    if (pkg->e.owner == r->uid || pkg->e.group == r->gid)
+        return true;
+    return listed(info->run_groups, group_word(r->gid), true) ||
+           listed(info->run_people, r->name, false);
+}
+
+/* Is the folder holding `path` an application package? */
+static bool inside_package(struct gsfs *fs, const char *path)
+{
+    char folder[PATH_LEN];
+    strlcpy(folder, path, sizeof(folder));
+    char *slash = NULL;
+    for (char *c = folder; *c; c++)
+        if (*c == '/')
+            slash = c;
+    if (!slash || slash == folder)
+        return false;
+    *slash = '\0';
+    struct gsfs_node n;
+    return gsfs_lookup(fs, folder, &n) == GSFS_OK && (n.e.flags & GSFS_F_FOLDER) &&
+           memcmp(n.e.type, "APP", 4) == 0;
+}
+
+/* Find the program file: a BIN, or the binary named inside an APP, and
+ * check `r` may run it. `rights` gets what its package lets it do. */
+static int find_program(struct process *parent, struct gsfs *fs, const char *path,
+                        const struct runner *r, struct gsfs_node *prog, u32 *rights)
+{
+    *rights = 0;
     struct gsfs_node n;
     int err = checked_lookup(parent, fs, path, GS_PERM_READ | GS_PERM_RUN, &n);
     if (err)
@@ -292,14 +408,44 @@ static int find_program(struct process *parent, struct gsfs *fs, const char *pat
      * one, but the shell won't run it by name. */
     if ((memcmp(n.e.type, "BIN", 4) == 0 || memcmp(n.e.type, "SYS", 4) == 0) &&
         !(n.e.flags & GSFS_F_FOLDER)) {
+        /* A program inside a package only runs through its package, so
+         * the package's run list can't be stepped round. */
+        if (!r->system && inside_package(fs, path))
+            return GS_ERR_DENIED;
         *prog = n;
         return GS_OK;
     }
     if (memcmp(n.e.type, "APP", 4) != 0 || !(n.e.flags & GSFS_F_FOLDER))
         return GS_ERR_NOT_PROGRAM;
 
-    /* An application package: its hidden package.info names the binary. */
-    return package_binary(fs, path, prog);
+    /* An application package: its hidden package.info names the binary
+     * and says who may run it. */
+    struct package_info info;
+    struct gsfs_node info_node;
+    if ((err = read_package_info(fs, path, &info_node, &info)))
+        return err;
+    for (const char *c = info.binary; *c; c++)
+        if (*c == '/')
+            return GS_ERR_NOT_PROGRAM;      /* the program must be inside */
+    if (!may_run_package(r, &n, &info))
+        return GS_ERR_DENIED;
+
+    char bin_path[PATH_LEN];
+    usize plen = strlen(path);
+    if (plen + 2 + strlen(info.binary) >= PATH_LEN)
+        return GS_ERR_BAD_NAME;
+    memcpy(bin_path, path, plen);
+    bin_path[plen] = '/';
+    strlcpy(bin_path + plen + 1, info.binary, PATH_LEN - plen - 1);
+    if ((err = gsfs_lookup(fs, bin_path, prog)))
+        return err;
+    if (memcmp(prog->e.type, "BIN", 4) != 0 || (prog->e.flags & GSFS_F_FOLDER))
+        return GS_ERR_NOT_PROGRAM;
+
+    if (n.e.owner == GS_UID_SYSTEM && info_node.e.owner == GS_UID_SYSTEM &&
+        prog->e.owner == GS_UID_SYSTEM)
+        *rights = info.rights;
+    return GS_OK;
 }
 
 static int load_segments(u64 *space, const u8 *image, u64 size)
@@ -359,10 +505,30 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
     if (argc < 0 || argc > MAX_ARGS)
         return GS_ERR_TOO_MANY;
 
+    /* Who it will run as: login's new identity, else the parent's. */
+    struct runner r;
+    if (who) {
+        r.system = false;
+        r.uid = who->uid;
+        r.gid = who->group;
+        r.name = who->name;
+    } else if (parent) {
+        r.system = parent->uid == GS_UID_SYSTEM;
+        r.uid = parent->uid;
+        r.gid = parent->gid;
+        r.name = parent->user_name;
+    } else {
+        r.system = true;
+        r.uid = GS_UID_SYSTEM;
+        r.gid = GS_GROUP_SYSTEM;
+        r.name = "system";
+    }
+
     /* Read the whole program file into the kernel. */
     struct gsfs *fs = files_lock();
     struct gsfs_node prog;
-    int err = find_program(parent, fs, path, &prog);
+    u32 rights;
+    int err = find_program(parent, fs, path, &r, &prog, &rights);
     if (err) {
         files_unlock();
         return err;
@@ -453,6 +619,7 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         p->uid = prog.e.owner;
         p->gid = prog.e.group;
     }
+    p->rights = rights;            /* never passed on: each program gets its own */
     for (int i = 0; i < 3; i++)
         p->files[i].kind = FD_CONSOLE;
 
@@ -483,6 +650,8 @@ static void release(struct task *t, int code, bool keep_saves)
         files_close_all(p, keep_saves);
         claim_release_all(t->id);
         console_release_for(t->id);
+        memory_take_back_lent(p);      /* the screen's memory isn't the program's to free */
+        screen_release_for(t->id);
         mmu_switch(mmu_kernel_space());
         mmu_free_space(p->space);
         page_free(p, PROCESS_PAGES);

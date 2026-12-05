@@ -1,0 +1,293 @@
+/* QEMU virt board: the screen, through virtio-gpu in 2D.
+ *
+ * virtio-gpu is QEMU's virtual graphics card. It talks over the same
+ * virtio system as the disk: we put a command in memory, point the card
+ * at it, and it writes back an answer. We use only its 2D side:
+ *
+ *   1. Make a "resource": the card's name for a picture of a given size
+ *      and colour format.
+ *   2. Attach our memory to it, so the picture's dots live in RAM we
+ *      draw into (the framebuffer).
+ *   3. Set the scanout (the card's word for a screen) to show it.
+ *   4. After drawing, "transfer" the changed area (the card copies it
+ *      from our memory) and "flush" it (the card puts it on screen).
+ *
+ * Like the disk driver, it polls for answers rather than using
+ * interrupts. A command takes a few microseconds in QEMU.
+ *
+ * The protocol is in the virtio specification (version 1.2), section
+ * 5.7, "GPU Device". */
+
+#include "hal.h"
+#include "board.h"
+#include "virtio_mmio.h"
+#include "arch.h"
+#include "kernel.h"
+
+/* Commands and answers */
+#define CMD_GET_DISPLAY_INFO      0x0100
+#define CMD_RESOURCE_CREATE_2D    0x0101
+#define CMD_SET_SCANOUT           0x0103
+#define CMD_RESOURCE_FLUSH        0x0104
+#define CMD_TRANSFER_TO_HOST_2D   0x0105
+#define CMD_RESOURCE_ATTACH_BACKING 0x0106
+#define RESP_OK_NODATA            0x1100
+#define RESP_OK_DISPLAY_INFO      0x1101
+
+/* B8G8R8X8: blue, green, red, then a spare byte, in memory order; so a
+ * u32 dot reads 0xXXRRGGBB, the way we write colours. */
+#define FORMAT_B8G8R8X8           2
+
+#define MAX_SCANOUTS 16
+#define RESOURCE_ID  1                 /* layer 0's picture */
+
+struct hdr {
+    u32 type;
+    u32 flags;
+    u64 fence_id;
+    u32 ctx_id;
+    u8  ring_idx;
+    u8  padding[3];
+};
+
+struct rect { u32 x, y, width, height; };
+
+struct display_info {
+    struct hdr hdr;
+    struct { struct rect r; u32 enabled; u32 flags; } modes[MAX_SCANOUTS];
+};
+
+struct create_2d {
+    struct hdr hdr;
+    u32 resource_id, format, width, height;
+};
+
+struct attach_backing {
+    struct hdr hdr;
+    u32 resource_id, nr_entries;
+    struct { u64 addr; u32 length; u32 padding; } entry;   /* one piece: our memory is in one run */
+};
+
+struct set_scanout {
+    struct hdr hdr;
+    struct rect r;
+    u32 scanout_id, resource_id;
+};
+
+struct transfer_2d {
+    struct hdr hdr;
+    struct rect r;
+    u64 offset;
+    u32 resource_id, padding;
+};
+
+struct flush {
+    struct hdr hdr;
+    struct rect r;
+    u32 resource_id, padding;
+};
+
+/* The control queue (queue 0): two descriptors per command, the command
+ * (the card reads it) then the answer (the card writes it). */
+#define QSIZE 8
+
+struct vq_desc  { u64 addr; u32 len; u16 flags; u16 next; };
+struct vq_avail { u16 flags; u16 idx; u16 ring[QSIZE]; u16 used_event; };
+struct vq_used_elem { u32 id; u32 len; };
+struct vq_used  { u16 flags; u16 idx; struct vq_used_elem ring[QSIZE]; u16 avail_event; };
+
+static struct vq_desc desc[QSIZE] __attribute__((aligned(16)));
+static struct vq_avail avail __attribute__((aligned(16)));
+static struct vq_used used __attribute__((aligned(16)));
+
+static union {
+    struct hdr hdr;
+    struct create_2d create;
+    struct attach_backing attach;
+    struct set_scanout scanout;
+    struct transfer_2d transfer;
+    struct flush flush;
+} cmd __attribute__((aligned(16)));
+
+static union {
+    struct hdr hdr;
+    struct display_info info;
+} answer __attribute__((aligned(16)));
+
+static u64 base;
+static u16 last_used;
+static bool ready;
+static u32 screen_width, screen_height;
+
+#define REG(off) (*(volatile u32 *)(base + (off)))
+
+/* Send `cmd` (len bytes) and wait for the answer. Returns the answer's
+ * type (RESP_...), or 0 if the card never answered sensibly. */
+static u32 send(u32 len, u32 answer_len)
+{
+    u64 flags = irq_save();
+
+    answer.hdr.type = 0;
+    desc[0] = (struct vq_desc){ (u64)&cmd, len, VIRTQ_DESC_NEXT, 1 };
+    desc[1] = (struct vq_desc){ (u64)&answer, answer_len, VIRTQ_DESC_WRITE, 0 };
+
+    avail.ring[avail.idx % QSIZE] = 0;
+    dsb();
+    avail.idx++;
+    dsb();
+    REG(VIRTIO_QUEUE_NOTIFY) = 0;
+
+    while (*(volatile u16 *)&used.idx == last_used)
+        ;
+    last_used++;
+    REG(VIRTIO_INTERRUPT_ACK) = REG(VIRTIO_INTERRUPT_STATUS);
+    dsb();
+
+    u32 type = *(volatile u32 *)&answer.hdr.type;
+    irq_restore(flags);
+    return type;
+}
+
+static void start_command(u32 type, u32 len)
+{
+    memset(&cmd, 0, len);
+    cmd.hdr.type = type;
+}
+
+/* Find the card and bring it up. Asks it what size its screen would like. */
+bool hal_screen_find(u32 *width, u32 *height)
+{
+    *width = *height = 0;
+    if (ready) {
+        *width = screen_width;
+        *height = screen_height;
+        return true;
+    }
+
+    base = 0;
+    for (u64 i = 0; i < VIRTIO_MMIO_COUNT; i++) {
+        u64 b = VIRTIO_MMIO_BASE + i * VIRTIO_MMIO_STRIDE;
+        volatile u32 *r = (volatile u32 *)b;
+        if (r[VIRTIO_MAGIC_VALUE / 4] == VIRTIO_MAGIC &&
+            r[VIRTIO_DEVICE_ID / 4] == VIRTIO_DEVICE_GPU) {
+            base = b;
+            break;
+        }
+    }
+    if (!base || REG(VIRTIO_VERSION) != 2)
+        return false;    /* no graphics card (make run-text), or old-style virtio */
+
+    /* The standard start-up handshake, the same as the disk's. We ask for
+     * no extra features: plain 2D needs none (3D, "virgl", is parked). */
+    REG(VIRTIO_STATUS) = 0;
+    REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK;
+    REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER;
+
+    REG(VIRTIO_DEVICE_FEATURES_SEL) = 1;
+    if (!(REG(VIRTIO_DEVICE_FEATURES) & VIRTIO_FEATURE_VERSION_1))
+        return false;
+    REG(VIRTIO_DRIVER_FEATURES_SEL) = 0;
+    REG(VIRTIO_DRIVER_FEATURES) = 0;
+    REG(VIRTIO_DRIVER_FEATURES_SEL) = 1;
+    REG(VIRTIO_DRIVER_FEATURES) = VIRTIO_FEATURE_VERSION_1;
+
+    REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER | VIRTIO_STATUS_FEATURES_OK;
+    if (!(REG(VIRTIO_STATUS) & VIRTIO_STATUS_FEATURES_OK))
+        return false;
+
+    /* Queue 0: commands. (Queue 1, for the hardware pointer, comes with
+     * the mouse.) */
+    REG(VIRTIO_QUEUE_SEL) = 0;
+    if (REG(VIRTIO_QUEUE_NUM_MAX) < QSIZE)
+        return false;
+    REG(VIRTIO_QUEUE_NUM) = QSIZE;
+    REG(VIRTIO_QUEUE_DESC_LOW)   = (u32)(u64)desc;
+    REG(VIRTIO_QUEUE_DESC_HIGH)  = (u32)((u64)desc >> 32);
+    REG(VIRTIO_QUEUE_AVAIL_LOW)  = (u32)(u64)&avail;
+    REG(VIRTIO_QUEUE_AVAIL_HIGH) = (u32)((u64)&avail >> 32);
+    REG(VIRTIO_QUEUE_USED_LOW)   = (u32)(u64)&used;
+    REG(VIRTIO_QUEUE_USED_HIGH)  = (u32)((u64)&used >> 32);
+    REG(VIRTIO_QUEUE_READY) = 1;
+    last_used = 0;
+
+    REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER |
+                         VIRTIO_STATUS_FEATURES_OK | VIRTIO_STATUS_DRIVER_OK;
+
+    /* What size would the first screen like? */
+    start_command(CMD_GET_DISPLAY_INFO, sizeof(struct hdr));
+    if (send(sizeof(struct hdr), sizeof(struct display_info)) == RESP_OK_DISPLAY_INFO &&
+        answer.info.modes[0].enabled) {
+        *width = answer.info.modes[0].r.width;
+        *height = answer.info.modes[0].r.height;
+    }
+    ready = true;
+    return true;
+}
+
+int hal_screen_start(u32 width, u32 height, void *pixels)
+{
+    if (!ready || !width || !height)
+        return -1;
+
+    /* 1. The picture. */
+    start_command(CMD_RESOURCE_CREATE_2D, sizeof(struct create_2d));
+    cmd.create.resource_id = RESOURCE_ID;
+    cmd.create.format = FORMAT_B8G8R8X8;
+    cmd.create.width = width;
+    cmd.create.height = height;
+    if (send(sizeof(struct create_2d), sizeof(struct hdr)) != RESP_OK_NODATA)
+        return -1;
+
+    /* 2. Its dots live in our memory. */
+    start_command(CMD_RESOURCE_ATTACH_BACKING, sizeof(struct attach_backing));
+    cmd.attach.resource_id = RESOURCE_ID;
+    cmd.attach.nr_entries = 1;
+    cmd.attach.entry.addr = (u64)pixels;          /* the kernel's map is 1:1 */
+    cmd.attach.entry.length = width * height * 4;
+    if (send(sizeof(struct attach_backing), sizeof(struct hdr)) != RESP_OK_NODATA)
+        return -1;
+
+    /* 3. Screen 0 shows it. */
+    start_command(CMD_SET_SCANOUT, sizeof(struct set_scanout));
+    cmd.scanout.r = (struct rect){ 0, 0, width, height };
+    cmd.scanout.scanout_id = 0;
+    cmd.scanout.resource_id = RESOURCE_ID;
+    if (send(sizeof(struct set_scanout), sizeof(struct hdr)) != RESP_OK_NODATA)
+        return -1;
+
+    screen_width = width;
+    screen_height = height;
+    return 0;
+}
+
+int hal_screen_show(u32 x, u32 y, u32 width, u32 height)
+{
+    if (!ready || !screen_width)
+        return -1;
+    /* Keep the area on the screen. */
+    if (x >= screen_width || y >= screen_height)
+        return 0;
+    if (width > screen_width - x)
+        width = screen_width - x;
+    if (height > screen_height - y)
+        height = screen_height - y;
+    if (!width || !height)
+        return 0;
+    struct rect r = { x, y, width, height };
+
+    /* 4. Copy the area from our memory into the card's picture... */
+    start_command(CMD_TRANSFER_TO_HOST_2D, sizeof(struct transfer_2d));
+    cmd.transfer.r = r;
+    cmd.transfer.offset = ((u64)y * screen_width + x) * 4;   /* where the area starts in our memory */
+    cmd.transfer.resource_id = RESOURCE_ID;
+    if (send(sizeof(struct transfer_2d), sizeof(struct hdr)) != RESP_OK_NODATA)
+        return -1;
+
+    /* ...then put it on screen. */
+    start_command(CMD_RESOURCE_FLUSH, sizeof(struct flush));
+    cmd.flush.r = r;
+    cmd.flush.resource_id = RESOURCE_ID;
+    if (send(sizeof(struct flush), sizeof(struct hdr)) != RESP_OK_NODATA)
+        return -1;
+    return 0;
+}
