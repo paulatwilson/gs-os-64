@@ -267,10 +267,11 @@ make run
 ```
 
 A QEMU window opens showing the GS/OS screen: the startup screen and
-its chime, through your Mac's speakers, then a dark grey screen with
-the pointer. The text login stays here in Terminal: log in there. If
-your Start mode is CLI, the shell then appears in the window too, and
-you can type in either. For no window at all, use `make run-text`.
+its chime, through your Mac's speakers, then the login screen: click
+your icon and type your password. The text login stays here in
+Terminal too; log in on either. The shell then appears in the window
+(in Desktop mode too, until the desktop is built), and you can type in
+either. For no window at all, use `make run-text`.
 
 **4. Quit**
 
@@ -396,7 +397,7 @@ userland/
                    settings.c app settings, db.c databases,
                    names.c name lists, json.c JSON,
                    keyboard.c keyboard layouts)
-  system/          init, bootscreen, windowserver, login, shell,
+  system/          init, bootscreen, windowserver, login, loginwindow, shell,
                    taskmenu, gsterm, tidy and nameupdate
   commands/        one file per command
   apps/            one file per app (built into an APP package)
@@ -421,6 +422,7 @@ On the disk:
 /Hard Disk/System/windowserver    owns the screen, keyboard and pointer
 /Hard Disk/System/Keyboards/      keyboard layouts (JSON): British (Mac), British, US
 /Hard Disk/System/login           login and first-time setup
+/Hard Disk/System/loginwindow     the login screen
 /Hard Disk/System/shell           the shell
 /Hard Disk/System/taskmenu        the task menu (Ctrl-T)
 /Hard Disk/System/nameupdate      keeps System/Names up to date (runs as owner)
@@ -504,7 +506,13 @@ letters with your keyboard layout (`System/Keyboards`, British (Mac) for
 now). When you log in to the CLI, it lends the screen to GS/Term and types
 what you type in the window into the shell. Before anyone logs in, keys and
 clicks are shown in grey in Terminal.
-Next: the graphical login, windows, the Finder and menus.
+Stage 4 is built: the login screen. After the startup screen, each person
+shows as a round icon in their colour, with the time and date and the
+badge in a menu bar at the top. Click one (or use the arrow keys), type
+the password and press Return. The badge's menu has Restart and Shut
+Down. Serial still works: whichever you use first wins, and the session
+shows on both.
+Next: windows, the Finder and menus.
 
 ## Licence
 

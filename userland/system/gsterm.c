@@ -596,17 +596,12 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
 
-    /* The startup screen may still be fading, or the window server has
-     * the screen: ask it to lend it (it steps aside, and types the
-     * keyboard's keys into the consoles for us), and wait. Asked each
-     * time, as it may not have started when we first ask. */
+    /* Borrow the screen from the window server (windowserver.h): it
+     * steps aside, and types the keyboard's keys into the consoles for
+     * us. Our letterbox is only for its answer. */
     struct gs_screen_info screen;
-    int err;
-    for (int tries = 0; (err = gs_screen_open(&screen)) == GS_ERR_BUSY && tries < 100; tries++) {
-        struct windowserver_message lend = { WINDOWSERVER_LEND_SCREEN };
-        gs_box_post(WINDOWSERVER_BOX, &lend, sizeof(lend));
-        gs_sleep(100);
-    }
+    int box = gs_box_open("gsterm", GS_POST_SYSTEM);
+    int err = box < 0 ? box : gs_borrow_screen(box, "gsterm", WINDOWSERVER_TYPE_KEYS, &screen);
     if (err == GS_ERR_NOT_FOUND)
         return 0;                          /* no screen: the serial line is all there is */
     if (err) {

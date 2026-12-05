@@ -60,6 +60,11 @@
 #define GS_USB_TAB        0x2b
 #define GS_USB_SPACE      0x2c
 #define GS_USB_CAPS_LOCK  0x39
+#define GS_USB_RIGHT_ARROW 0x4f
+#define GS_USB_LEFT_ARROW  0x50
+#define GS_USB_DOWN_ARROW  0x51
+#define GS_USB_UP_ARROW    0x52
+#define GS_USB_KEYPAD_ENTER 0x58
 #define GS_USB_LEFT_CTRL  0xe0
 #define GS_USB_LEFT_SHIFT 0xe1
 #define GS_USB_LEFT_ALT   0xe2

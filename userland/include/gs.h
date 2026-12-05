@@ -74,6 +74,7 @@ int  gs_release(const char *path);
 int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */
 int  gs_console_mirror(void *buf, u32 len);   /* GS/Term: screen bytes since last time */
 int  gs_console_type(const void *keys, u32 len);   /* the window server: keys for the front console */
+int  gs_console_key_bell(int bell);   /* ring this bell (0-31) when a key comes on my console; -1 for none */
 int  gs_wait_hotkey(void);             /* waits for Ctrl-T */
 /* One byte from the keyboard, 0 to 255 (0 is Ctrl-Space), or
  * GS_ERR_NO_KEY if none came in time. Most programs want gs_get_key. */
@@ -160,8 +161,8 @@ int  gs_volume(struct gs_volume_info *info);
 int  gs_screen_open(struct gs_screen_info *info);
 int  gs_screen_show(u32 x, u32 y, u32 width, u32 height);
 int  gs_screen_close(void);
-/* The pointer, drawn by the display on top of the screen (the screen's
- * owner only). gs_screen_pointer sets its picture, GS_POINTER_SIZE dots
+/* The pointer, drawn by the display on top of the screen (whoever holds
+ * the keyboard and pointer, or the screen's owner if nobody does). gs_screen_pointer sets its picture, GS_POINTER_SIZE dots
  * square, and shows it; NULL hides it. gs_screen_pointer_at moves its
  * hot spot, in dots. */
 int  gs_screen_pointer(const u32 *pixels, u32 hot_x, u32 hot_y);

@@ -193,7 +193,7 @@ def build_cells(src, family, out_path):
     print(f"built {out_path} ({len(order)} glyphs)")
 
 
-# ---- Dot fonts: Woz.40, Estridge.86 -------------------------------------------
+# ---- Dot fonts: Woz.40, Estridge.86, Kare.12, Peddle.8 -----------------------
 # Old text screen fonts, copied dot for dot. Each dot is a square; the em
 # is one cell high, so a line is exactly one cell and inverse cells join
 # up with no gaps. Each font's dots.py gives the cell size, the baseline,
@@ -230,8 +230,12 @@ def dot_shape(src, rows, inverse):
             dots.close()
             x = end
     dots = pathops.simplify(dots, clockwise=True)  # joins touching runs
-    if not inverse:
-        return dots
+    return invert(src, dots) if inverse else dots
+
+
+def invert(src, path):
+    """The whole cell less the given outline, for the Inverse faces."""
+    d = dot_size(src)
     cell = pathops.Path()
     lo, hi = (src.BASELINE - src.HEIGHT) * d, src.BASELINE * d
     cell.moveTo(0, lo)
@@ -239,7 +243,7 @@ def dot_shape(src, rows, inverse):
     cell.lineTo(src.WIDTH * d, hi)
     cell.lineTo(0, hi)
     cell.close()
-    return pathops.op(cell, dots, pathops.PathOp.DIFFERENCE)
+    return pathops.op(cell, path, pathops.PathOp.DIFFERENCE)
 
 
 DOTS_UPM = 1024
@@ -287,7 +291,7 @@ def build_dots(src, family, inverse, out_path, copyright, licence=None):
             p.close()
         p = pathops.simplify(p, clockwise=True)
         if inverse:
-            sys.exit(f"{family}: shapes off the dot grid have no inverse yet")
+            p = invert(src, p)
         order.append(name)
         glyf[name] = tt_glyph(p, 0)
         advances[name] = round(getattr(src, "SHAPE_ADVANCE", {}).get(code, adv / d) * d)
@@ -348,6 +352,10 @@ def main():
     build_dots(load_dots("kare12"), "Kare.12", False, os.path.join(out, "Kare.12.ttf"),
                "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.", PF_LICENCE)
     build_cells(load_module("kare64", "glyphs"), "Kare.64", os.path.join(out, "Kare.64.ttf"))
+    peddle = load_dots("peddle8")
+    peddle_c = "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64."
+    build_dots(peddle, "Peddle.8", False, os.path.join(out, "Peddle.8.ttf"), peddle_c, PF_LICENCE)
+    build_dots(peddle, "Peddle.8 Inverse", True, os.path.join(out, "Peddle.8 Inverse.ttf"), peddle_c, PF_LICENCE)
 
 
 if __name__ == "__main__":

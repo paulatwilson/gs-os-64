@@ -85,7 +85,7 @@ LIBINK_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBINK_SRCS))
 LIBINK      := $(BUILD)/libink.a
 USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBGS_OBJS)
 
-SYSTEM_PROGS  := init bootscreen login shell taskmenu gsterm tidy nameupdate windowserver
+SYSTEM_PROGS  := init bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS))
@@ -181,6 +181,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) add $@ $(BUILD)/programs/bootscreen System/bootscreen SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/windowserver System/windowserver SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/login System/login SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/loginwindow System/loginwindow SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/gsterm System/gsterm SYS
@@ -292,7 +293,7 @@ clean:
 # fonts/ada64 with fontTools. The first run sets up Python libraries in
 # build/fontenv (see tools/font-requirements.txt). Output: build/fonts.
 FONT_ENV := $(BUILD)/fontenv
-FONT_SRC := $(wildcard fonts/ada64/*.py fonts/woz40/*.py fonts/estridge86/*.py fonts/estridge64/*.py fonts/kare12/*.py fonts/kare64/*.py) tools/build-fonts.py
+FONT_SRC := $(wildcard fonts/ada64/*.py fonts/woz40/*.py fonts/estridge86/*.py fonts/estridge64/*.py fonts/kare12/*.py fonts/kare64/*.py fonts/peddle8/*.py) tools/build-fonts.py
 
 fonts: $(BUILD)/fonts/Ada.64.ttf
 

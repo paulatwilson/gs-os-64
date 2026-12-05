@@ -201,6 +201,13 @@ i64 input_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
     }
 }
 
+/* Who holds the keyboard and pointer (0 if nobody): the screen lets them
+ * move the pointer even while another program draws (screen.c). */
+int input_owner(void)
+{
+    return owner;
+}
+
 void input_release_for(int task_id)
 {
     u64 flags = irq_save();

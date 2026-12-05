@@ -104,6 +104,7 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
 - **Estridge.86** (5 Dec 2026): our own font in the style of the IBM PC's VGA text screen, all of code page 437, after Don Estridge, who led the IBM PC team. Source and notes in `fonts/estridge86/`.
 - **Estridge.64** (5 Dec 2026): our own modern take on the VGA font, the smooth sibling of Estridge.86, for the terminal. All of code page 437 plus the cursor, in Ada.64 Mono's 8 by 16 dot cell. Paul chose the "modern" look of three sketches: 2-dot upright strokes and 1-dot level ones (the PC look), smooth round corners, no slab feet, round box corners. Chosen over keeping the slab feet and over corners cut at an angle. Source and notes in `fonts/estridge64/`.
 - **Kare.64** (5 Dec 2026): our own smooth, modern take on the classic Mac's bold system font, the smooth sibling of Kare.12, for menus and window titles. Paul's choices: round corners with feet on i, l and 1 (over square corners, and round with no feet); Ada.64's 13-dot em, sharp at 13 and 26 points (over Kare.12's 12-dot em); Kare.12's 108 characters (over a full desktop set like Ada.64's). Upright strokes 2 dots, level ones 1, proportional. Not on the disk yet. Source and notes in `fonts/kare64/`.
+- **Peddle.8 and Peddle.8 Inverse** (5 Dec 2026): our own font in the style of the Commodore PET's text screen, after Chuck Peddle, who designed the PET. Paul's choices: a pair, the dot font Peddle.8 first and a smooth Peddle.64 later (over a dot font or a smooth font alone); the PET's 8 by 8 cell, lines touching so graphics join up (over 8 by 8 letters in our 8 by 16 line, and over letters drawn 8 by 16); ASCII, small letters, the PETSCII graphics at their Unicode code points and an Inverse face (over no Inverse face, and over no graphics). 190 characters. The build's `build_dots` now makes inverse shapes off the dot grid too (the cursor). Not on the disk yet. Source and notes in `fonts/peddle8/`.
 
 **The dot grid** (the root fix for "no hinting"):
 
@@ -142,8 +143,8 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
   4. When loading is done, the screen fades to black. If the bong is still ringing, the fade waits for it to end, so the sound is never cut short.
   5. Then the login.
 - **A fade** dims the whole picture a step at a time, about 30 steps over half a second.
-- **Until the graphical login exists**, the screen stays black after the fade and the text login is on serial, as now. With no sound card, or a chime that can't be played, a silent chime of the same length stands in (Paul's choice), so the screen is up just as long.
-- **Then the login.** Graphical, once it's built.
+- With no sound card, or a chime that can't be played, a silent chime of the same length stands in (Paul's choice), so the screen is up just as long.
+- **Then the login screen** (stage 4, built): the window server lends it the screen straight after the fade. The text login stays on serial at the same time.
 - **After login, the user's mode decides:** CLI drops to text mode; Desktop goes on into the GUI.
 - **CLI mode on a screen** draws its text on the GS/OS screen, in our font. This is a small terminal of our own. The Pi needs it anyway, since it has no Terminal window.
 
@@ -375,6 +376,70 @@ Found along the way: QEMU itself drops whole reports when a device's 64 buffers 
 
 Tested in QEMU (test disk; a test program kept out of the repo), 21 checks: no bells gives 0 at once; nothing rung gives 0 after the time (200 ms); a post rings its bell at once and the letter is there; a bell taken by a wait is gone; a bell rung while not waiting stays rung; waiting for another bell ignores it, and it stays; another program rings one, waking the waiter after 300 ms; two rung before waiting are both given; ringing the system's task as paul refused; ringing a missing task; bell 32 refused, -1 (none) fine; a user's program can't take the input or screen bell. The window server on bells: typing into GS/Term, logout handing the screen back with the pointer, GS/Term stopped from the task menu handing it back, clicks, and 30 repeats in 1.5 s.
 
+## Stage 4 done (5 Dec 2026): the graphical login
+
+Paul's choices, asked one at a time:
+
+- **A new program draws it: `System/loginwindow`** (SYS), like macOS's loginwindow. It borrows the screen from the window server, which keeps the pointer and sends it keys and clicks. Chosen over the window server drawing it (it would hold login code, breaking "it never draws what's inside a window") and over `System/login` drawing it (two owners of input, and one big program).
+- **Only `System/login` checks passwords.** The login screen posts the name and password to login's letterbox and waits for the answer, so serial and the screen can never disagree.
+- **After login, Desktop mode goes to GS/Term for now**, with a grey note: "The desktop isn't built yet, so you're in the CLI for now." One line in login changes when the desktop exists. Chosen over an empty desktop with only Log Out, and over sending Desktop people back to the login screen.
+- **Serial and the screen at once: first one in wins.** Logging in on either makes the other go away. The session shows on both (GS/Term copies serial), with no second login. At logout, both logins come back. Chosen over the screen taking over serial (breaks tests and SSH) and two sessions at once (left for SSH).
+- **Each icon is the person's colour with the first letter of their name** in white Ada.64 (39 points, three dots a stroke). The inside of the circle is drawn in one place (`draw_icon`), so Paul's planned icon set (random pictures given when an account is made) can replace the letter, keeping it for anyone without one. Chosen over a person shape and two letters (GS/OS keeps only a user name).
+- **Picking someone: the others fade away and the picked icon glides to the middle** (0.35 s, slow-fast-slow), like macOS today. The password field appears under it, with a ← button beside it; Esc does the same. Chosen over a ring on the picked icon with the row left as it is, and one person at a time.
+- **Shut Down and Restart are in the badge's menu at the top**, not buttons at the bottom (Paul's change to the design notes). Both act at once, with no question: nobody is logged in, so nothing can be lost. The screen fades to black, then login asks programs still running to quit and turns off, as `shutdown` at the login prompt does.
+- **A slim menu bar across the top**, the same bar the desktop will have: the badge on the left, the time and date on the right. Chosen over a lone badge and a big clock (a one-off look) and both.
+- **Nobody is picked at first, unless there's only one person.** Then they're already in the middle with the field ready. Chosen over the last person (it tells anyone at the computer who used it last) and never picking.
+- **A new disk shows a welcome note** ("Welcome to GS/OS 64. Finish setting up in the terminal.") and setup stays on serial. Login tells the login screen when the first person exists. A graphical setup waits for windows.
+- **The menu bar uses Ada.64 for now.** The font is set in one place (`FONT_PATH` in `loginwindow.c`), so Kare.12 or Kare.64, the menu fonts being drawn in another session, drop in once one is on the disk.
+
+Small calls made in building (Paul to change any): a 24-hour clock ("Sat 5 Dec  20:41"), updated each minute; names shown with a capital ("Paul"); everyone in `System/Accounts` is shown (as `System/Users` lists them); a wrong password shakes the field and empties it, after the same 1-second wait as serial; Left and Right move a white ring between people, Return or Space picks; Ctrl-Space opens the badge menu (as in the Toolbox), Up and Down move in it, Return chooses, Esc closes; the field shows dots, the IIe checkerboard cursor flashing after them, and "Password" in grey when empty.
+
+### How it works
+
+**New idea: borrowing the screen.** The window server owns the screen, the keyboard and the pointer. It lends the screen to one system program at a time, and stays in charge of who has it, so programs never race for it.
+
+1. The borrower opens a letterbox of its own and calls `gs_borrow_screen` (libgs, `userland/lib/windowserver.c`), which posts `WINDOWSERVER_LEND_SCREEN` with its letterbox's name and how it wants keys.
+2. The window server steps aside as soon as the screen is free and posts `WINDOWSERVER_LENT` back. Only then does the borrower open the screen. At start-up the startup screen still has it, so the login screen is given it straight after, and the window server's grey never shows.
+3. Keys go one of two ways: typed into the front console as if from serial (`WINDOWSERVER_TYPE_KEYS`, GS/Term, pointer hidden), or posted to the borrower's letterbox as `WINDOWSERVER_EVENTS` (`WINDOWSERVER_SEND_EVENTS`, the login screen, pointer shown). A letter carries up to 10 events (`struct ws_event`: key number, the letters it typed from the keyboard layout, the modifiers, where the pointer is); pointer moves are merged, so only the latest goes.
+4. When the borrower ends or closes the screen, the window server takes it back. One asking while it's lent (GS/Term, while the login screen fades) is next in line.
+
+GS/Term uses `gs_borrow_screen` too now (its own letterbox, `gsterm`), so it no longer asks again every 100 ms.
+
+**The pointer belongs to whoever holds input** (kernel `screen.c`): the window server can move it and change it while another program has the screen. With nobody holding input it's the screen owner's, as before. It's hidden when the input holder lets go, or when it hides it (lending to GS/Term).
+
+**Login waits on serial and its letterbox at once**, with bells. New kernel call: `GS_CONSOLE_KEY_BELL` (15), `gs_console_key_bell(n)`, rings a bell when a key comes on the caller's console. Login's serial prompts now type a key at a time in its own loop, so letters from the login screen are seen meanwhile. Login's letterbox is `login`; the login screen's are `loginwindow` (from login) and `loginwindow.input` (from the window server). Messages are in `userland/include/loginwindow.h`: `LOGIN_CHECK`, `_OK`, `_WRONG`, `_GO_AWAY`, `_SHUT_DOWN`, `_RESTART`, `_PEOPLE_CHANGED`.
+
+**Shared drawing:** the badge (`ink_badge`), the rainbow (`ink_rainbow`) and one step of a fade (`ink_dim`) moved into Ink (`userland/ink/look.c`), so the startup screen and the login screen share them, and the desktop's menu bar will too.
+
+**Start-up and login:** login starts `System/loginwindow` whenever nobody is logged in. With no screen (`make run-text`) it ends at once and login works on serial as before.
+
+**Colours:** the login screen shows each person's colour, read (as the system) from their own `Home/Settings/System Settings.ini`, which is otherwise private. Paul's design shows it on purpose.
+
+### Tested (cloud workspace, QEMU 8.2, test disks)
+
+Keys through QEMU's monitor (`sendkey`), clicks through a small VNC client, screenshots with `screendump` (the pointer drawn on from VNC's copy of it).
+
+- A new disk: the welcome note, setup on serial, then the one person already picked with the field ready.
+- Three people (blue, red, green): the row, the ring moving with Right, Return picking, the others fading and the field coming up; a wrong password shaking the field (frame by frame) and emptying it; Esc back to the row; clicking Bob and logging in.
+- Logging in on the screen with "pa" half typed at the serial prompt: serial says "sam logged in on the screen", GS/Term comes up, no second login.
+- Logging in on serial: the login screen fades away, GS/Term comes up. Logout brings the login screen back.
+- Desktop mode: GS/Term with the grey note.
+- The badge menu by clicking (Restart restarted GS/OS) and by Ctrl-Space, Down, Return (Shut Down turned off).
+- Keys from the QEMU window typed into GS/Term after a screen login (`catalog`), the task menu (Ctrl-T) on GS/Term, `logout` typed there.
+- The window server's pointer hide when lending to GS/Term returns OK (QEMU's VNC doesn't report a hidden pointer, so it was checked from inside).
+- `make run-text`: no screen, the serial login and a session as before.
+- Paul's folder as it stood at 21:00, with the other session's fonts, built and ran: setup, login on the screen, logout.
+
+### Not tested, and known
+
+- Not on Paul's Mac: the login screen in the QEMU window (Command-key shortcuts, the Mac pointer over ours).
+- The glide when picking takes 0.35 s, quicker than the test's screenshots can catch; its frames weren't checked one by one (the shake's were).
+- If a program asked to quit cancels a Shut Down or Restart from the menu, the screen stays black for up to 10 seconds, then the login screen comes back.
+- If a borrower crashes after being told the screen is its own but before opening it, the window server waits for the screen for ever. Not seen; it would need the window server to notice the task ending.
+- At start-up the login screen looks for the window server's letterbox every 20 ms while the startup screen has the screen (a few seconds), because the window server only starts once the startup screen has gone. With the screen free and no window server for 5 s, it takes the screen itself.
+- Typing on serial after GS/Term starts shows the welcome twice on serial (GS/Term's first redraw replays the console). It was like this before stage 4.
+- No Caps Lock warning in the password field yet.
+
 ## Stages
 
 Paul's steer: start with the startup screen, then drop to text mode and log in through the shell as now. Then build up from there.
@@ -384,9 +449,9 @@ The build plan's steps 16 to 22 still all happen, but in a new order, because th
 1. **Startup screen and our font** (16): the virtio-gpu driver in the hardware layer, the screen interface, Ink, our font (inspired by the IIgs Shaston font), and the startup screen with the badge, "GS/OS 64" in our own lettering and the progress bar. Then the text login on serial, exactly as now. QEMU gets a window; screenshots taken in the cloud workspace with QEMU's `screendump`. The font was brought into this stage (Paul's choice), so the startup screen is complete from the start.
 2. **The boot chime** (21, brought forward): a sound driver in the hardware layer (QEMU's virtio sound device) and an original chime. **Done 5 Dec 2026** (above).
 3. **Keyboard and mouse** (17): QEMU's virtio input devices, in the hardware layer. **Done 5 Dec 2026** (above).
-4. **Graphical login** (20, brought forward): round coloured user icons, a password box, Shut Down and Restart.
+4. **Graphical login** (20, brought forward): round coloured user icons, a password box, Shut Down and Restart. **Done 5 Dec 2026** (above): Shut Down and Restart moved to the badge menu (Paul's choice).
 5. **CLI on the screen** (new): text mode drawn on the GS/OS screen in our font, so CLI mode works with a screen and no serial line. The serial line keeps working too.
-   **Built early (5 Dec 2026), as GS/Term** (`userland/system/gsterm.c`, `System/gsterm`). Paul chose to build it before stage 3, with keys still coming over the serial line. Since stage 3 the window server lends it the screen and types the keyboard's keys into the consoles (stage 3, above). Login starts it when `start in = cli` and a screen is there. It ends by itself when the last shell closes, leaving the screen black.
+   **Built early (5 Dec 2026), as GS/Term** (`userland/system/gsterm.c`, `System/gsterm`). Paul chose to build it before stage 3, with keys still coming over the serial line. Since stage 3 the window server lends it the screen and types the keyboard's keys into the consoles (stage 3, above). Login starts it after every login when a screen is there (Desktop mode too, until the desktop exists: stage 4). It ends by itself when the last shell closes, leaving the screen black.
    - **How it gets the text:** the kernel copies every byte sent to the serial screen into a 16 KB mirror (`GS_CONSOLE_MIRROR`, 12, system only, in `console.c`). The first call starts the copy and redraws the front console. If the copy fills up, the rest is dropped and the front console is redrawn once GS/Term catches up. A copy of the serial output was chosen over reading each console's record, because full-screen programs and the task menu aren't recorded.
    - **Size:** `GS_CONSOLE_SET_SIZE` (13, system only) makes `GS_CONSOLE_SIZE` answer with GS/Term's grid without asking the serial terminal. Both stop when GS/Term ends.
    - **Look:** Ada.64 Mono at 26 points (a 16 by 32 dot cell), so 120 by 33 at 1080p, centred, on the startup screen's #1C1C24 with #DCDCDC text. The cursor is U+F814, flashing every 250 ms and steady while text arrives.
@@ -407,7 +472,6 @@ Asked one at a time, before the stage that needs them.
 - None left. 1080p for now; choosing 720p becomes a Display panel setting later.
 
 **Later stages**
-- The graphical login's details
 - The CLI on screen: **the terminal emulator is settled: our own (GS/Term, stage 5, built 5 Dec 2026).** Sharing the screen: for now the window server lends it to GS/Term (stage 3). Still open: how the CLI and the desktop share it once there are windows. It needed a terminal emulator (to understand the escape codes our programs send: colours, cursor moves, the size question). Options to weigh then: our own small one, the parsing part of cterm (github.com/uint23/cterm, ISC licence, a whole X11 app with BDF fonts only), or libvterm. Not needed for stage 1: the text login stays in the Mac's Terminal
 - The Toolbox's graphics back end: how text cells become pixels
 

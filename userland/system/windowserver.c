@@ -1,29 +1,31 @@
 /* windowserver: owns the screen, the keyboard and the pointer.
  *
- * Phase 4, stage 3: the first piece. Later it stacks every program's
- * windows and hands each click and key to the right one; it never draws
- * what's inside a window (desktop-spec.md, "Who draws"). For now:
+ * Phase 4. Later it stacks every program's windows and hands each click
+ * and key to the right one; it never draws what's inside a window
+ * (desktop-spec.md, "Who draws"). For now:
  *
- *   - init starts it once the startup screen has faded. It takes the
- *     screen and fills it with our dark grey.
+ *   - init starts it straight after the startup screen. It waits for the
+ *     screen to be given back, then fills it with our dark grey.
  *   - It takes the keyboard and pointer (GS_CALL_INPUT) and shows the
  *     pointer, black with a white edge (Paul's choice), drawn with Ink
- *     and shown by the display as the hardware pointer.
+ *     and shown by the display as the hardware pointer. The pointer is
+ *     always its own, even while another program has the screen.
  *   - The pointer follows a tablet (is at) or a mouse (moved by).
- *   - Keys become letters through the keyboard layout (libgs keyboard.h),
- *     and are printed in grey on the system console, with clicks, until
- *     the graphical login can take them.
+ *   - Keys become letters through the keyboard layout (libgs keyboard.h).
  *   - It makes key repeats itself: a held key repeats after a pause, then
  *     steadily (Paul's choice: repeats are the window server's, from each
- *     person's settings; the defaults for now, as nobody is logged in).
- *   - It lends the screen to GS/Term, the CLI on the screen (Paul's
- *     choice): GS/Term asks through the letterbox, the window server hides
- *     the pointer and steps aside, but keeps the keyboard and types each
- *     key into the front console as the serial line would (letters as
- *     UTF-8, arrows as ESC [ A and so on). When GS/Term gives the screen
- *     back (it ends, or crashes), the screen's bell rings and it takes it
- *     back. If someone else has the screen when it starts, it waits for
- *     it the same way.
+ *     person's settings; the defaults for now).
+ *   - It lends the screen to one system program at a time
+ *     (windowserver.h): GS/Term, the CLI on the screen, which gets keys
+ *     typed into the front console as the serial line would (letters as
+ *     UTF-8, arrows as ESC [ A and so on), with the pointer hidden; and
+ *     the login screen, which gets keys and clicks in its letterbox, with
+ *     the pointer still shown. When the borrower gives the screen back
+ *     (it ends, or crashes), the screen's bell rings and it takes it back.
+ *     A borrower asking while the startup screen still has the screen is
+ *     given it as soon as it's free, so the grey never shows.
+ *   - With the screen its own and nobody borrowing, keys and clicks are
+ *     printed in grey on the system console.
  *   - It sleeps on its bells (gs_bell_wait): input, the letterbox and the
  *     screen each ring their own, so it wakes only when there's something
  *     to do, or a key repeat is due.
@@ -48,6 +50,17 @@ static struct gs_screen_info screen;
 static ink_canvas canvas;
 static bool have_screen;               /* false while it's lent (or someone else had it first) */
 static bool have_pointer;              /* a mouse or tablet is there */
+static bool pointer_shown;
+
+/* The borrower (windowserver.h). */
+enum { LEND_NONE, LEND_WAITING, LEND_GIVEN };
+static int lend;                       /* LEND_WAITING: asked, the screen isn't free yet */
+static u32 lend_how;                   /* WINDOWSERVER_TYPE_KEYS or _SEND_EVENTS */
+static char lend_box[32];
+/* One asking while it's lent (GS/Term, as the login screen ends) is next. */
+static bool next_waiting;
+static u32 next_how;
+static char next_box[32];
 
 /* ---- The pointer ----
  * A classic arrow, in points with its tip at 0,0: the black arrow, and
@@ -105,6 +118,7 @@ static bool make_pointer(void)
         pointer_pixels[i] = out;
     }
     int err = gs_screen_pointer(pointer_pixels, (u32)(TIP_X * scale), (u32)(TIP_Y * scale));
+    pointer_shown = !err;
     if (err) {
         printf(C_RED "  [windowserver] can't show the pointer: %s" C_RESET "\n", gs_error_text(err));
         return false;
@@ -126,7 +140,7 @@ static void move_pointer(i64 x, i64 y)
         return;
     at_x = x;
     at_y = y;
-    if (have_screen)
+    if (pointer_shown)
         gs_screen_pointer_at((u32)x, (u32)y);
 }
 
@@ -217,15 +231,64 @@ static void type_into_console(u16 code, const u32 *out, int n)
         gs_console_type(b, (u32)len);
 }
 
+/* ---- Sending keys and clicks to the borrower ----
+ * Gathered while handling one wake-up, then posted in as few letters as
+ * fit. Pointer moves are merged: only the latest position goes. */
+static struct ws_event outbox[64];
+static int out_count;
+static bool moved;
+
+static bool sending(void)
+{
+    return lend == LEND_GIVEN && lend_how == WINDOWSERVER_SEND_EVENTS;
+}
+
+static void queue(u8 kind, u16 code, const u32 *chars, int n)
+{
+    if (out_count == (int)(sizeof(outbox) / sizeof(outbox[0])))
+        return;                       /* more than a wake-up's worth: the rest is dropped */
+    struct ws_event *e = &outbox[out_count++];
+    memset(e, 0, sizeof(*e));
+    e->kind = kind;
+    e->code = code;
+    e->mods = mods;
+    for (int i = 0; i < n && i < 2; i++)
+        e->chars[e->count++] = chars[i];
+    e->x = (i32)at_x;
+    e->y = (i32)at_y;
+}
+
+static void send_events(void)
+{
+    if (moved && sending())
+        queue(WS_MOVED, 0, NULL, 0);
+    moved = false;
+    for (int done = 0; done < out_count;) {
+        struct windowserver_events letter;
+        letter.kind = WINDOWSERVER_EVENTS;
+        letter.count = 0;
+        while (done < out_count && letter.count < WS_EVENTS_MAX)
+            letter.events[letter.count++] = outbox[done++];
+        u32 size = (u32)(2 * sizeof(u32) + letter.count * sizeof(struct ws_event));
+        int err = gs_box_post(lend_box, &letter, size);
+        if (err && err != GS_ERR_BOX_FULL)
+            break;                    /* it's gone: the screen's bell will say so */
+    }
+    out_count = 0;
+}
+
 static void key(u16 code, bool repeat)
 {
     u32 out[2];
     int n = gs_keyboard_type(layout, &typing, code, mods, out);
-    if (!have_screen) {
-        type_into_console(code, out, n);
+    if (lend == LEND_GIVEN) {
+        if (lend_how == WINDOWSERVER_TYPE_KEYS)
+            type_into_console(code, out, n);
+        else
+            queue(WS_KEY, code, out, n);
         return;
     }
-    if (repeat)
+    if (!have_screen || repeat)
         return;
     char name[16], text[16] = "";
     for (int i = 0; i < n; i++) {
@@ -253,14 +316,23 @@ static void handle(const struct gs_input_event *e)
     case GS_INPUT_AT:
         /* 0 is the left (top) edge of the screen, 65535 the right (bottom). */
         move_pointer(((i64)e->x * screen.width + 32767) / 65535, ((i64)e->y * screen.height + 32767) / 65535);
+        moved = true;
         break;
     case GS_INPUT_MOVE:
         /* One mouse step is one dot for now; speed and acceleration
          * come with the Mouse panel. */
         move_pointer(at_x + e->x, at_y + e->y);
+        moved = true;
         break;
     case GS_INPUT_BUTTON_DOWN:
     case GS_INPUT_BUTTON_UP:
+        if (sending()) {
+            if (moved)
+                queue(WS_MOVED, 0, NULL, 0);   /* so the click lands where the pointer is */
+            moved = false;
+            queue(e->kind == GS_INPUT_BUTTON_DOWN ? WS_BUTTON_DOWN : WS_BUTTON_UP, e->code, NULL, 0);
+            break;
+        }
         if (!have_screen)
             break;                    /* GS/Term has no use for clicks yet */
         printf(C_GREY "  [windowserver] %s button %s at %ld, %ld" C_RESET "\n", button_name(e->code),
@@ -302,6 +374,25 @@ static void handle(const struct gs_input_event *e)
     }
 }
 
+/* Show the pointer where it was (the middle, the first time). */
+static void show_pointer(void)
+{
+    if (!have_pointer)
+        return;
+    if (at_x < 0)
+        move_pointer(screen.width / 2, screen.height / 2);
+    gs_screen_pointer_at((u32)at_x, (u32)at_y);
+    if (!pointer_shown)
+        make_pointer();
+}
+
+static void hide_pointer(void)
+{
+    if (pointer_shown)
+        gs_screen_pointer(NULL, 0, 0);
+    pointer_shown = false;
+}
+
 /* Take the screen (back): our grey, and the pointer where it was. If
  * someone else has it, ask for the screen's bell when they give it back. */
 static void take_screen(void)
@@ -324,23 +415,72 @@ static void take_screen(void)
     int x, y, w, h;
     if (ink_take_changed(&canvas, &x, &y, &w, &h))
         gs_screen_show((u32)x, (u32)y, (u32)w, (u32)h);
-    if (have_pointer) {
-        if (at_x < 0)
-            move_pointer(screen.width / 2, screen.height / 2);
-        else
-            gs_screen_pointer_at((u32)at_x, (u32)at_y);
-        make_pointer();
-    }
+    show_pointer();
 }
 
-/* GS/Term asked: step aside, and be rung when it gives the screen back. */
-static void lend_screen(void)
+/* The screen is free (ours to give): hand it to the borrower waiting,
+ * and be rung when they give it back. */
+static void give_screen(void)
 {
-    if (!have_screen)
+    if (have_screen) {
+        gs_screen_close();
+        have_screen = false;
+    } else if (gs_screen_open(&screen) == GS_OK) {
+        gs_screen_close();                     /* only to learn its size, for the pointer */
+    } else {
+        gs_screen_bell(BELL_SCREEN);           /* not free after all: wait */
         return;
-    gs_screen_close();                         /* hides the pointer too */
-    have_screen = false;
+    }
     gs_screen_bell(BELL_SCREEN);
+    if (lend_how == WINDOWSERVER_TYPE_KEYS)
+        hide_pointer();                        /* GS/Term has no use for it */
+    else
+        show_pointer();
+    out_count = 0;
+    moved = false;
+    lend = LEND_GIVEN;
+    struct windowserver_message lent;
+    memset(&lent, 0, sizeof(lent));
+    lent.kind = WINDOWSERVER_LENT;
+    gs_box_post(lend_box, &lent, sizeof(lent));
+}
+
+/* A system program asked to borrow the screen. */
+static void asked_to_lend(const struct windowserver_message *w)
+{
+    u32 how = w->how == WINDOWSERVER_SEND_EVENTS ? WINDOWSERVER_SEND_EVENTS : WINDOWSERVER_TYPE_KEYS;
+    if (lend == LEND_GIVEN) {
+        /* Lent already: this one is next, when it's given back. */
+        next_waiting = true;
+        next_how = how;
+        memcpy(next_box, w->box, sizeof(next_box));
+        next_box[sizeof(next_box) - 1] = '\0';
+        return;
+    }
+    lend_how = how;
+    memcpy(lend_box, w->box, sizeof(lend_box));
+    lend_box[sizeof(lend_box) - 1] = '\0';
+    lend = LEND_WAITING;
+    if (have_screen)
+        give_screen();
+    /* Otherwise the startup screen still has it: given when it's free. */
+}
+
+/* The screen has been given back to the kernel. */
+static void screen_free(void)
+{
+    if (lend == LEND_GIVEN && next_waiting) {
+        next_waiting = false;                  /* straight on to the next borrower */
+        lend_how = next_how;
+        memcpy(lend_box, next_box, sizeof(lend_box));
+        lend = LEND_WAITING;
+    }
+    if (lend == LEND_WAITING) {
+        give_screen();
+        return;
+    }
+    lend = LEND_NONE;                          /* the borrower is done with it */
+    take_screen();
 }
 
 int main(int argc, char **argv)
@@ -408,23 +548,27 @@ int main(int argc, char **argv)
             if (next_repeat <= now)
                 next_repeat = now + REPEAT_EVERY_MS;
         }
+        if (sending())
+            send_events();
+        else
+            out_count = 0, moved = false;
 
-        /* Letters: GS/Term asking for the screen. */
+        /* Letters: a system program asking to borrow the screen. */
         if (rang & GS_BELL(BELL_BOX)) {
             struct gs_message m;
             int len;
             while ((len = gs_box_collect(box, &m, 0)) >= 0) {
-                if (len < (int)sizeof(struct windowserver_message))
+                if (len < (int)sizeof(struct windowserver_message) || m.from_user != GS_UID_SYSTEM)
                     continue;                  /* not one of ours */
                 struct windowserver_message w;
                 memcpy(&w, m.data, sizeof(w));
-                if (w.kind == WINDOWSERVER_LEND_SCREEN && m.from_user == GS_UID_SYSTEM)
-                    lend_screen();
+                if (w.kind == WINDOWSERVER_LEND_SCREEN)
+                    asked_to_lend(&w);
             }
         }
 
         /* The screen has been given back. */
         if ((rang & GS_BELL(BELL_SCREEN)) && !have_screen)
-            take_screen();
+            screen_free();
     }
 }

@@ -107,4 +107,16 @@ float ink_text_width(ink_font *f, float size, const char *text);
 /* Draw `text` with its baseline at y, starting at x. Returns its width. */
 float ink_text(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text, ink_colour colour);
 
+/* ---- The GS/OS look (userland/ink/look.c) ----
+ * Pieces shared by the system's screens: the startup screen, the login
+ * screen, and later the desktop's menu bar. */
+extern const ink_colour ink_rainbow[6];      /* green, yellow, orange, red, purple, blue */
+/* The disk badge, 72 by 80 badge units, centred on (cx, cy); a unit is
+ * `unit` points (1.3 on the startup screen, 0.2 in a menu bar). */
+void ink_badge(ink_canvas *c, float cx, float cy, float unit);
+/* Every dot of `was` (a copy of the whole canvas), mixed toward a
+ * colour: `keep` out of 256 (256 = unchanged, 0 = plain `toward`). One
+ * step of a fade. */
+void ink_dim(ink_canvas *c, const u32 *was, ink_colour toward, int keep);
+
 #endif

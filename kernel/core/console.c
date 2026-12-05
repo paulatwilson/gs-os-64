@@ -52,6 +52,8 @@ struct console {
     bool out_full;                     /* has it gone all the way round? */
     u8 clear_seen;                     /* how much of CLEAR_CODE we've just seen */
     int full_screen;                   /* task id drawing the whole screen, 0 = none */
+    int key_watcher;                   /* rung when a key comes (GS_CONSOLE_KEY_BELL), 0 = none */
+    u32 key_bell;
 };
 
 static struct console cons[GS_CONSOLES];
@@ -174,6 +176,8 @@ static void deliver(int c)             /* interrupts off */
         k->in[k->head] = (u8)c;
         k->head = next;
     }
+    if (k->key_watcher)
+        task_ring(k->key_watcher, k->key_bell);
 }
 
 /* While a size question is out, watch the keys for the terminal's answer,
@@ -513,6 +517,8 @@ void console_release_for(int id)
         size_fixed = false;
     }
     for (int c = 0; c < GS_CONSOLES; c++) {
+        if (cons[c].key_watcher == id)
+            cons[c].key_watcher = 0;
         if (cons[c].full_screen == id) {
             cons[c].full_screen = 0;
             if (c == front)
@@ -769,6 +775,25 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         flags = irq_save();
         for (u64 i = 0; i < arg2; i++)
             key_byte(keys[i]);
+        irq_restore(flags);
+        return GS_OK;
+    }
+
+    case GS_CONSOLE_KEY_BELL: {       /* (bell, or -1): ring it when a key comes on my console */
+        int c = my_console();
+        if ((i64)arg != -1 && arg > 31)
+            return GS_ERR_BAD_CALL;
+        flags = irq_save();
+        struct console *k = &cons[c];
+        if ((i64)arg == -1) {
+            if (k->key_watcher == task_current()->id)
+                k->key_watcher = 0;
+        } else {
+            k->key_watcher = task_current()->id;   /* one watcher a console: the newest */
+            k->key_bell = GS_BELL(arg);
+            if (k->head != k->tail)                /* keys already waiting: ring now */
+                task_ring(k->key_watcher, k->key_bell);
+        }
         irq_restore(flags);
         return GS_OK;
     }

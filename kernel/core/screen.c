@@ -15,6 +15,10 @@
  *     screen.
  *   - Closing the screen, or ending, gives it back. What's on screen
  *     stays there until the next program draws.
+ *   - The pointer belongs to whoever holds the keyboard and pointer
+ *     (GS_CALL_INPUT: the window server), so it keeps moving the pointer
+ *     while it lends the screen to a program that draws (the login
+ *     screen). With nobody holding input, the screen's owner has it.
  *
  * With no screen at all (make run-text), GS_SCREEN_OPEN says
  * GS_ERR_NOT_FOUND, and GS/OS works in text as it always has. */
@@ -27,6 +31,7 @@
 #include "pmm.h"
 #include "lock.h"
 #include "kernel.h"
+#include "input.h"
 
 /* 1080p for now. 720p becomes a Display setting later; 4K (2 dots per
  * point) after that. */
@@ -112,13 +117,20 @@ static i64 show(int me, struct process *p, u64 rect_u)
     return hal_screen_show(r.x, r.y, r.width, r.height) ? GS_ERR_IO : GS_OK;
 }
 
+/* May this task set or move the pointer? */
+static bool points(int me)
+{
+    int holder = input_owner();
+    return holder ? holder == me : owner == me;
+}
+
 /* Set the pointer's picture (copied: the program can reuse its own), or
  * hide it with NULL. */
 static i64 pointer(int me, struct process *p, u64 pointer_u)
 {
     if (!pixels)
         return GS_ERR_NOT_FOUND;
-    if (owner != me)
+    if (!points(me))
         return GS_ERR_DENIED;
     if (!pointer_u) {
         hal_pointer_hide();
@@ -154,7 +166,8 @@ i64 screen_call(struct process *p, u64 op, u64 arg)
         break;
     case GS_SCREEN_CLOSE:
         if (owner == me) {
-            hal_pointer_hide();
+            if (!input_owner())
+                hal_pointer_hide();       /* it was the screen owner's pointer */
             memory_free(p, lent_at);
             free_now();
         }
@@ -175,7 +188,7 @@ i64 screen_call(struct process *p, u64 op, u64 arg)
     case GS_SCREEN_POINTER_AT:
         if (!pixels)
             r = GS_ERR_NOT_FOUND;
-        else if (owner != me)
+        else if (!points(me))
             r = GS_ERR_DENIED;
         else {
             u32 x = (u32)arg, y = (u32)(arg >> 32);
@@ -199,9 +212,12 @@ void screen_release_for(int task_id)
 {
     lock_take(&screen_lock);
     if (owner == task_id) {
-        hal_pointer_hide();
+        if (!input_owner())
+            hal_pointer_hide();
         free_now();
     }
+    if (input_owner() == task_id)
+        hal_pointer_hide();               /* its pointer goes with it */
     if (watcher == task_id)
         watcher = 0;
     lock_give(&screen_lock);

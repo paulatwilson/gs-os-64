@@ -121,6 +121,9 @@ enum {
 #define GS_CONSOLE_SET_SIZE 13         /* (rows << 16 | columns, 0 = ask): system only */
 #define GS_CONSOLE_TYPE     14         /* (bytes, length up to 256): type them, as if from the
                                           serial line; system only (the window server) */
+#define GS_CONSOLE_KEY_BELL 15         /* (bell 0-31, or -1 for none): ring it when a key comes
+                                          on the caller's console (login waits on serial and its
+                                          letterbox at once) */
 #define GS_CONSOLE_OPEN(s)  ((s) & 0xff)
 #define GS_CONSOLE_FRONT(s) (((s) >> 8) & 0xff)
 #define GS_CONSOLE_MINE(s)  (((s) >> 16) & 0xff)
@@ -189,7 +192,10 @@ enum {
 #define GS_SCREEN_CLOSE   3          /* (): give it back */
 /* The pointer, drawn by the display itself on top of the screen. Its
  * picture is GS_POINTER_SIZE by GS_POINTER_SIZE dots, 0xAARRGGBB with
- * real see-through. It's hidden when the screen is given back. */
+ * real see-through. It belongs to whoever holds the keyboard and pointer
+ * (GS_CALL_INPUT: the window server), even while another program has the
+ * screen, and is hidden when they let go of input. With nobody holding
+ * input it's the screen owner's, hidden when the screen is given back. */
 #define GS_SCREEN_POINTER    4       /* (struct gs_pointer *): set its picture and show it; NULL hides it */
 #define GS_SCREEN_POINTER_AT 5       /* (x | y << 32): move its hot spot there, in dots */
 #define GS_SCREEN_BELL    6          /* (bell 0-31): ring it once, when the screen is next given back;

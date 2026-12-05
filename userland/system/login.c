@@ -11,11 +11,24 @@
  * They can open more shells (newshell, Ctrl-E, the task menu); login
  * starts each one on a new console. `exit` closes one shell; when the
  * last closes, or one of them logs out, everything they started is
- * stopped. The task menu and start-up items use the system console. */
+ * stopped. The task menu and start-up items use the system console.
+ *
+ * The login screen (Phase 4, stage 4): with a screen, login also starts
+ * System/loginwindow, which draws the people as round icons and asks for
+ * a password. It never checks passwords itself: it posts them here
+ * (loginwindow.h), so serial and the screen share one check. Login waits
+ * on serial keys and its letterbox at once (bells), and whichever is
+ * used first wins; the session then shows on both (GS/Term on the
+ * screen, whatever the person's mode, until the desktop exists). */
 
 #include "gs.h"
 #include "accounts.h"
 #include "settings.h"
+#include "loginwindow.h"
+
+/* Bells: login sleeps until a key comes on serial or a letter comes. */
+#define BELL_KEY 0
+#define BELL_BOX 1
 
 static struct account accounts[MAX_ACCOUNTS];
 
@@ -327,7 +340,9 @@ static void session(struct account *a, int index, int count)
     }
     if (strcmp(mode, "desktop") == 0)
         printf(C_GREY "  The desktop isn't built yet, so you're in the CLI for now." C_RESET "\n");
-    bool on_screen = strcmp(mode, "cli") == 0;
+    bool on_screen = true;      /* GS/Term ends at once if there's no screen. The
+                                   desktop isn't built yet, so Desktop mode is
+                                   the CLI on the screen for now (Paul's choice) */
     char since[24];
     snprintf(since, sizeof(since), "%lu", (unsigned long)a->last_login);
     a->last_login = gs_time();
@@ -371,7 +386,8 @@ static void session(struct account *a, int index, int count)
     gs_console(GS_CONSOLE_ATTACH, 0);
 
     /* The CLI on the screen: GS/Term draws the consoles there, and ends
-     * by itself when the last shell has closed. */
+     * by itself when the last shell has closed. (Desktop mode too, until
+     * the desktop exists.) */
     int term = -1;
     if (on_screen) {
         path_join(path, sizeof(path), root, "System/gsterm");
@@ -445,19 +461,223 @@ static bool at_the_computer(void)
     return status >= 0 && GS_CONSOLE_MINE(status) == 0;
 }
 
-/* "shutdown" at the login prompt: no need to log in first, as with the
- * Shut Down button on the desktop's login screen. Programs still
- * running (start-up items, background tasks) are asked to quit first. */
-static void shut_down(void)
+/* "shutdown" at the login prompt, or Shut Down and Restart in the login
+ * screen's badge menu: no need to log in first. Programs still running
+ * (start-up items, background tasks) are asked to quit first. */
+static void shut_down(int what)
 {
+    bool restart = what == GS_POWER_RESTART;
     char who[64];
     if (gs_quit_programs(true, who, sizeof(who)) == GS_ERR_QUIT) {
-        printf(C_RED "  Shut down cancelled by %s." C_RESET "\n", who);
+        printf(C_RED "  %s cancelled by %s." C_RESET "\n", restart ? "Restart" : "Shut down", who);
         return;
     }
-    printf("  Shutting down. Goodbye.\n");
-    gs_power(GS_POWER_SHUTDOWN);
-    printf(C_RED "  Shut down isn't available here." C_RESET "\n");
+    printf(restart ? "  Restarting.\n" : "  Shutting down. Goodbye.\n");
+    gs_power(what);
+    printf(C_RED "  %s isn't available here." C_RESET "\n", restart ? "Restart" : "Shut down");
+}
+
+/* ---- The login screen ---- */
+
+static int box = -1;                  /* our letterbox, "login" */
+static int window_id = -1;            /* System/loginwindow's task, or -1 */
+
+static bool alive(int id)
+{
+    struct gs_task_info list[32];
+    int n = gs_tasks(list, 32);
+    return running(id, list, n);
+}
+
+/* Start the login screen if it isn't up. With no screen it ends at once,
+ * quietly; that's fine. */
+static void start_window(void)
+{
+    if (window_id >= 0 && alive(window_id))
+        return;
+    if (window_id >= 0)
+        gs_wait(window_id);
+    char path[400];
+    struct gs_volume_info v;
+    gs_volume(&v);
+    snprintf(path, sizeof(path), "/%s/System/loginwindow", v.name);
+    char *args[1] = { "loginwindow" };
+    window_id = gs_spawn(path, 1, args);
+    if (window_id < 0) {
+        printf(C_RED "  Couldn't start the login screen: %s" C_RESET "\n", gs_error_text(window_id));
+        window_id = -1;
+    }
+}
+
+static void tell_window(u32 kind)
+{
+    struct login_message m;
+    memset(&m, 0, sizeof(m));
+    m.kind = kind;
+    gs_box_post(LOGINWINDOW_BOX, &m, sizeof(m));
+}
+
+/* The login screen fades and ends by itself once told; stopped if it
+ * hasn't after two seconds. Waited for, so GS/Term borrows the screen
+ * after it. */
+static void end_window(bool tell)
+{
+    if (window_id < 0)
+        return;
+    if (tell)
+        tell_window(LOGIN_GO_AWAY);
+    for (int tries = 0; tries < 40 && alive(window_id); tries++)
+        gs_sleep(50);
+    if (alive(window_id))
+        gs_stop(window_id);
+    gs_wait(window_id);
+    window_id = -1;
+}
+
+/* ---- Waiting for someone, on serial or on the screen ---- */
+
+/* A line typed on serial, a key at a time (as gs_read_line, but without
+ * waiting, so letters from the login screen are seen meanwhile). */
+struct typing {
+    char buf[64];
+    int  len;
+    bool hidden;
+};
+
+/* Returns 1 when Return finishes the line, -1 for Ctrl-C, 0 otherwise. */
+static int type_key(struct typing *t, int c)
+{
+    if (c == '\r' || c == '\n') {
+        print("\n");
+        t->buf[t->len] = '\0';
+        return 1;
+    }
+    if (c == 3) {
+        print("^C\n");
+        t->len = 0;
+        t->buf[0] = '\0';
+        return -1;
+    }
+    if (c == 127 || c == 8) {
+        if (t->len > 0) {
+            t->len--;
+            if (!t->hidden)
+                print("\b \b");
+        }
+    } else if (c >= 32 && t->len < (int)sizeof(t->buf) - 1) {
+        t->buf[t->len++] = (char)c;
+        if (!t->hidden) {
+            char ch = (char)c;
+            gs_write(GS_STDOUT, &ch, 1);
+        }
+    }
+    return 0;
+}
+
+enum { NOBODY, LOGGED_IN_SERIAL, LOGGED_IN_SCREEN };
+
+/* A letter from the login screen. Returns LOGGED_IN_SCREEN with *who set
+ * when its password is right. */
+static int letter(const struct gs_message *m, int count, int *who)
+{
+    if (m->from_user != GS_UID_SYSTEM || m->length < sizeof(struct login_message))
+        return NOBODY;
+    struct login_message l;
+    memcpy(&l, m->data, sizeof(l));
+    l.name[sizeof(l.name) - 1] = '\0';
+    l.password[sizeof(l.password) - 1] = '\0';
+    int result = NOBODY;
+    switch (l.kind) {
+    case LOGIN_CHECK: {
+        int i = accounts_find(accounts, count, l.name);
+        bool ok = i >= 0 && account_check_password(&accounts[i], l.password);
+        if (ok) {
+            *who = i;
+            result = LOGGED_IN_SCREEN;
+            tell_window(LOGIN_OK);
+        } else {
+            gs_sleep(1000);              /* slow down guessing, as on serial */
+            tell_window(LOGIN_WRONG);
+        }
+        break;
+    }
+    case LOGIN_SHUT_DOWN:
+        shut_down(GS_POWER_SHUTDOWN);
+        break;
+    case LOGIN_RESTART:
+        shut_down(GS_POWER_RESTART);
+        break;
+    }
+    memset(&l, 0, sizeof(l));
+    return result;
+}
+
+/* The serial prompts and the login screen at once. Returns who logged in
+ * (an index into accounts), or -1 to start again (a wrong password, or
+ * Ctrl-C). */
+static int wait_for_someone(int count, bool here)
+{
+    struct typing name, password;
+    memset(&name, 0, sizeof(name));
+    memset(&password, 0, sizeof(password));
+    password.hidden = true;
+    struct typing *at = &name;
+    printf(C_YELLOW "  User: " C_RESET);
+
+    gs_console_key_bell(BELL_KEY);
+    int who = -1, how = NOBODY;
+    while (how == NOBODY) {
+        u32 rang = gs_bell_wait(GS_BELL(BELL_KEY) | GS_BELL(BELL_BOX), GS_FOREVER);
+
+        if (rang & GS_BELL(BELL_BOX)) {
+            struct gs_message m;
+            while (how == NOBODY && gs_box_collect(box, &m, 0) >= 0)
+                how = letter(&m, count, &who);
+            memset(&m, 0, sizeof(m));
+        }
+
+        int c;
+        while (how == NOBODY && (c = gs_read_key(0)) >= 0) {
+            int done = type_key(at, c);
+            if (done < 0)
+                goto again;
+            if (!done)
+                continue;
+            if (at == &name) {
+                if (name.len == 0)
+                    goto again;
+                if (here && strcmp(name.buf, "shutdown") == 0) {
+                    shut_down(GS_POWER_SHUTDOWN);
+                    goto again;
+                }
+                at = &password;
+                printf(C_YELLOW "  Password: " C_RESET);
+                continue;
+            }
+            int i = accounts_find(accounts, count, name.buf);
+            bool ok = i >= 0 && account_check_password(&accounts[i], password.buf);
+            if (!ok) {
+                gs_sleep(1000);          /* slow down guessing */
+                printf(C_RED "  That user name and password don't match." C_RESET "\n");
+                goto again;
+            }
+            who = i;
+            how = LOGGED_IN_SERIAL;
+        }
+    }
+    gs_console_key_bell(-1);
+    memset(&password, 0, sizeof(password));
+    if (how == LOGGED_IN_SCREEN) {
+        print("\n");                     /* the serial prompt is left mid-line */
+        printf(C_GREY "  %s logged in on the screen." C_RESET "\n", accounts[who].name);
+    }
+    end_window(how == LOGGED_IN_SERIAL);
+    return who;
+
+again:
+    gs_console_key_bell(-1);
+    memset(&password, 0, sizeof(password));
+    return -1;
 }
 
 int main(int argc, char **argv)
@@ -465,10 +685,16 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
 
+    box = gs_box_open(LOGIN_BOX, GS_POST_SYSTEM);
+    if (box >= 0)
+        gs_box_bell(box, BELL_BOX);
+
     for (;;) {
         int count = accounts_load(accounts, MAX_ACCOUNTS);
+        start_window();               /* its welcome note, or the people */
         if (count <= 0) {
             setup();
+            tell_window(LOGIN_PEOPLE_CHANGED);
             continue;
         }
 
@@ -479,23 +705,9 @@ int main(int argc, char **argv)
             printf(C_GREY "  Type shutdown as the user to turn off." C_RESET "\n");
         printf("\n");
 
-        char name[64], password[64];
-        if (ask("User: ", name, sizeof(name), false) <= 0)
+        int i = wait_for_someone(count, here);
+        if (i < 0)
             continue;
-        if (here && strcmp(name, "shutdown") == 0) {
-            shut_down();
-            continue;
-        }
-        ask("Password: ", password, sizeof(password), true);
-
-        int i = accounts_find(accounts, count, name);
-        bool ok = i >= 0 && account_check_password(&accounts[i], password);
-        memset(password, 0, sizeof(password));
-        if (!ok) {
-            gs_sleep(1000);              /* slow down guessing */
-            printf(C_RED "  That user name and password don't match." C_RESET "\n");
-            continue;
-        }
         session(&accounts[i], i, count);
     }
 }

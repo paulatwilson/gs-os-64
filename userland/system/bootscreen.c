@@ -39,13 +39,9 @@
 /* Colours (designs.html and design-notes.md) */
 #define BACKGROUND  INK_HEX(0x1c1c24)      /* the startup screen */
 #define DISK        INK_HEX(0x3a3a46)      /* the badge's body, and the bar's track */
-#define SHUTTER     INK_HEX(0x9aa0a8)
 #define NAME_COLOUR INK_HEX(0xffffff)
 
-static const ink_colour rainbow[6] = {
-    INK_HEX(0x61bb46), INK_HEX(0xfdb827), INK_HEX(0xf5821f),   /* green, yellow, orange */
-    INK_HEX(0xe03a3e), INK_HEX(0x963d97), INK_HEX(0x009ddc),   /* red, purple, blue */
-};
+#define rainbow ink_rainbow                /* green to blue (ink.h) */
 
 /* The mock-up's units become points: its "GS/OS 64" is 16 units high, and
  * ours is 26 points (NAME_SIZE), so everything is scaled to match. */
@@ -95,50 +91,11 @@ static float whole(float v) { return floorf(v + 0.5f); }
 static ink_canvas canvas;
 static float cx, cy;                       /* the middle of the screen, in points */
 
-/* ---- The badge ---- */
-
-/* A slim 3.5-inch disk with a six-stripe rainbow label, and a big round
- * bite from its top-right corner that cuts into the shutter. In badge
- * units (as in the mock-up), the disk is 72 wide and 80 high, centred on
- * (bx, by); 1 unit is `u` points. */
+/* ---- The badge ----
+ * Drawn by Ink (ink_badge, shared with the login screen). */
 static void draw_badge(float bx, float by, float u)
 {
-    ink_canvas *c = &canvas;
-    #define X(v) whole(bx + (v) * u)
-    #define Y(v) whole(by + (v) * u)
-
-    ink_path *shape = ink_new_path(), *bite = ink_new_path();
-    if (!shape || !bite)
-        goto out;
-
-    /* The bite: a circle centred on the disk's top-right corner. */
-    ink_add_circle(bite, bx + 36 * u, by - 40 * u, 26 * u);
-
-    /* The disk, with soft corners, bitten. */
-    ink_add_round_rect(shape, X(-36), Y(-40), X(36) - X(-36), Y(40) - Y(-40), 4 * u);
-    ink_fill_cut(c, shape, bite, DISK);
-
-    /* The metal shutter along the top, bitten too, and its window. */
-    ink_clear_path(shape);
-    ink_add_rect(shape, X(-18), Y(-40), X(18) - X(-18), Y(-20) - Y(-40));
-    ink_fill_cut(c, shape, bite, SHUTTER);
-    ink_clear_path(shape);
-    ink_add_rect(shape, X(2), Y(-36), X(10) - X(2), Y(-24) - Y(-36));
-    ink_fill_cut(c, shape, bite, DISK);
-
-    /* The label: six stripes, 7 units each, rounded to whole points so
-     * all six are the same height. Each is drawn down to the label's
-     * bottom and the next goes over it, so no dark seam can show between
-     * two colours. */
-    float stripe = whole(7 * u), top = Y(-8), bottom = top + 6 * stripe;
-    for (int i = 0; i < 6; i++)
-        ink_rect(c, X(-30), top + i * stripe, X(30) - X(-30), bottom - (top + i * stripe), rainbow[i]);
-
-out:
-    ink_dispose_path(shape);
-    ink_dispose_path(bite);
-    #undef X
-    #undef Y
+    ink_badge(&canvas, bx, by, u);
 }
 
 /* A file in the system, by its full path: "/Hard Disk/System/...". */
@@ -270,12 +227,8 @@ static void fade(void)
             gs_sleep(due - now);
         else if (step < FADE_STEPS && now >= start + (u64)FADE_MS * (step + 1) / FADE_STEPS)
             continue;                      /* behind: skip to the next step */
-        u32 keep = (u32)(256 * (FADE_STEPS - step) / FADE_STEPS);   /* 256 = all of it */
-        for (u64 i = 0; i < dots; i++) {
-            u32 p = was ? was[i] : canvas.pixels[i];
-            u32 r = ((p >> 16) & 0xff) * keep >> 8, g = ((p >> 8) & 0xff) * keep >> 8, b = (p & 0xff) * keep >> 8;
-            canvas.pixels[i] = 0xff000000u | r << 16 | g << 8 | b;
-        }
+        int keep = 256 * (FADE_STEPS - step) / FADE_STEPS;   /* 256 = all of it */
+        ink_dim(&canvas, was ? was : canvas.pixels, INK_HEX(0), keep);
         gs_screen_show(0, 0, (u32)canvas.width, (u32)canvas.height);
     }
     free(was);
