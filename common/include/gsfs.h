@@ -79,6 +79,24 @@ i64  gsfs_read(struct gsfs *fs, const struct gsfs_node *node, int fork,
 int  gsfs_write_all(struct gsfs *fs, struct gsfs_node *node, int fork,
                     const void *data, u64 len);
 
+/* Saving a fork a piece at a time, safely (see gsfs.c): start, add pieces
+ * (each a whole number of blocks except the last), then finish, which
+ * switches the file over and frees the old contents; or abort, which
+ * frees the new pieces and leaves the file as it was. The fork's goal is
+ * where to place it (a node's `goal`). */
+struct gsfs_writer {
+    struct gsfs_fork f;     /* the new contents, so far */
+    u64 tail;               /* its last overflow block, 0 = none */
+    u64 goal;               /* near where it should go */
+    u64 next;               /* the block after the last piece, 0 = none yet */
+    u64 bytes;              /* written so far */
+    bool ended;             /* the last piece ended mid-block */
+};
+void gsfs_writer_start(struct gsfs_writer *w, u64 goal);
+int  gsfs_writer_add(struct gsfs *fs, struct gsfs_writer *w, const void *data, u64 len);
+int  gsfs_writer_finish(struct gsfs *fs, struct gsfs_writer *w, struct gsfs_node *node, int fork);
+void gsfs_writer_abort(struct gsfs *fs, struct gsfs_writer *w);
+
 /* Creating and deleting */
 int  gsfs_create(struct gsfs *fs, struct gsfs_node *folder, const char *name,
                  const char *type, u32 flags, struct gsfs_node *out);

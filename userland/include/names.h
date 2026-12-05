@@ -47,4 +47,38 @@ bool gs_names_home_stale(void);
 int gs_names_update_system(const struct gsnames_report *r, int *new_clashes);
 int gs_names_update_home(const struct gsnames_report *r, int *new_clashes);
 
+/* ---- Looking names up ----
+ *
+ * The lists are read as they are: bring them up to date first. If a list
+ * can't be read, its folders are looked in instead, by full name only
+ * (Paul's choice), and its error is set here (GS_OK if it was read). */
+struct gs_names_trouble {
+    int system_err;                      /* System/Names */
+    int home_err;                        /* Home/Settings/Names */
+};
+
+/* The package a typed name runs (case sensitive): System/Commands, then
+ * /Apps, then Home/Apps, with your "use mine" answers applied. GS_OK
+ * with its path, or GS_ERR_NOT_FOUND. The current folder isn't looked
+ * in: that comes last, and is the caller's. */
+int gs_names_find(const char *name, char *path, usize size, struct gs_names_trouble *t);
+
+/* Every name that can be typed, for Tab: fn is called for each (a name
+ * may come twice, in other capitals, if you took it with "use mine"). */
+void gs_names_each(void (*fn)(void *ctx, const char *name), void *ctx,
+                   struct gs_names_trouble *t);
+
+/* "Use mine" questions not answered yet: your app wants a name that an
+ * /Apps package has for everyone. *out is made with malloc (free it). */
+struct gs_names_question {
+    char name[GSNAMES_NAME_MAX];         /* the name both want */
+    char mine[GSNAMES_PATH_MAX];         /* your package */
+    char theirs[GSNAMES_PATH_MAX];       /* the /Apps package that has it */
+};
+int gs_names_questions(struct gs_names_question **out, usize *count);
+
+/* Save your answer for a name in your list ("yes": yours runs). The list
+ * is claimed while it changes. */
+int gs_names_answer(const char *name, bool yes);
+
 #endif

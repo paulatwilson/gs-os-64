@@ -23,7 +23,11 @@
 void psci_system_off(void);
 void psci_system_reset(void);
 
-#define WRITE_MAX (64UL * 1024 * 1024)
+/* Saving: a file's new contents collect in memory up to this size, then
+ * go to disk through the filesystem's writer, so there's no limit but the
+ * disk (Paul's decision, 5 Dec 2026). A file this size or smaller is
+ * written in one go at close, so it's placed in one run. */
+#define SAVE_PIECE (1024UL * 1024)
 #define CONSOLE_CHUNK 256      /* console reads and writes go via the stack */
 
 /* ---- Helpers ---- */
@@ -99,6 +103,7 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
         return err;
     if (type_u && (err = copy_string_in(p, type, type_u, sizeof(type))))
         return err;
+    u64 new_goal = 0;                 /* where a new file goes: near its folder */
     /* Every file has two forks; GS_OPEN_RESOURCE picks the resource fork. */
     int fork = (mode & GS_OPEN_RESOURCE) ? GSFS_RESOURCE : GSFS_DATA;
     mode &= ~(u64)GS_OPEN_RESOURCE;
@@ -126,8 +131,12 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
     } else {
         struct gsfs_node folder;
         err = checked_lookup(p, fs, path, GS_PERM_UPDATE, &of->node);
-        if (err == GS_ERR_NOT_FOUND)     /* a new file: needs C on its folder */
-            err = checked_parent(p, fs, path, GS_PERM_CREATE, &folder) ? GS_ERR_DENIED : GS_ERR_NOT_FOUND;
+        if (err == GS_ERR_NOT_FOUND) {   /* a new file: needs C on its folder */
+            int perr = checked_parent(p, fs, path, GS_PERM_CREATE, &folder);
+            err = perr ? GS_ERR_DENIED : GS_ERR_NOT_FOUND;
+            if (!perr && folder.e.data.extent_count)
+                new_goal = folder.e.data.extents[0].start;
+        }
         files_unlock();
         if (err == GS_OK && (of->node.e.flags & GSFS_F_FOLDER))
             return GS_ERR_IS_FOLDER;
@@ -148,11 +157,17 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
     of->pos = 0;
     of->buf = NULL;
     of->buf_len = of->buf_pages = 0;
+    of->failed = 0;
+    if (mode == GS_OPEN_WRITE)                   /* near the old file, or its folder */
+        gsfs_writer_start(&of->saver, err == GS_OK ? of->node.goal : new_goal);
     strlcpy(of->path, path, PATH_LEN);
     return fd;
 }
 
-int file_close(struct process *p, int fd)
+/* Ends a save: the last piece, then the file switches to its new contents.
+ * If a write failed, or `keep` is false (the program crashed or was
+ * stopped), the new pieces are thrown away and the old file stays whole. */
+static int close_file(struct process *p, int fd, bool keep)
 {
     struct open_file *of = get_file(p, fd);
     if (!of)
@@ -160,57 +175,95 @@ int file_close(struct process *p, int fd)
     int err = GS_OK;
 
     if (of->kind == FD_FILE && of->mode == GS_OPEN_WRITE) {
-        /* The whole file is known now, so it can be placed in one piece. */
         struct gsfs *fs = files_lock();
-        struct gsfs_node n;
-        err = gsfs_lookup(fs, of->path, &n);
-        if (err == GSFS_ERR_NOT_FOUND) {
-            err = gsfs_create_path(fs, of->path, of->type, 0, &n);
-            if (!err)
-                make_mine(p, fs, &n);
+        if (of->failed || !keep) {
+            gsfs_writer_abort(fs, &of->saver);
+            err = of->failed;
+        } else {
+            err = gsfs_writer_add(fs, &of->saver, of->buf ? of->buf : (u8 *)"", of->buf_len);
+            struct gsfs_node n;
+            if (!err) {
+                err = gsfs_lookup(fs, of->path, &n);
+                if (err == GSFS_ERR_NOT_FOUND) {
+                    err = gsfs_create_path(fs, of->path, of->type, 0, &n);
+                    if (!err)
+                        make_mine(p, fs, &n);
+                }
+            }
+            if (err)
+                gsfs_writer_abort(fs, &of->saver);
+            else
+                err = gsfs_writer_finish(fs, &of->saver, &n, of->fork);   /* aborts itself on failure */
         }
-        if (!err)
-            err = gsfs_write_all(fs, &n, of->fork, of->buf ? of->buf : (u8 *)"", of->buf_len);
         files_unlock();
         if (of->buf)
             page_free(of->buf, of->buf_pages);
+        of->buf = NULL;
     }
     of->kind = FD_NONE;
     return err;
 }
 
-void files_close_all(struct process *p)
+int file_close(struct process *p, int fd)
+{
+    return close_file(p, fd, true);
+}
+
+void files_close_all(struct process *p, bool keep_saves)
 {
     for (int i = 0; i < MAX_FILES; i++)
         if (p->files[i].kind == FD_FILE || p->files[i].kind == FD_FOLDER)
-            file_close(p, i);
+            close_file(p, i, keep_saves);
 }
 
+static i64 write_failed(struct open_file *of, int err)
+{
+    of->failed = err;
+    return err;
+}
+
+/* Collects what's written, sending each full SAVE_PIECE to disk. After an
+ * error the file refuses more writes, and closing it keeps the old file. */
 static i64 file_write(struct process *p, struct open_file *of, u64 buf, u64 len)
 {
     if (of->mode != GS_OPEN_WRITE)
         return GS_ERR_BAD_FILE;
-    if (of->buf_len + len > WRITE_MAX)
-        return GS_ERR_TOO_BIG;
-    u64 need = (of->buf_len + len + PAGE_SIZE - 1) / PAGE_SIZE;
-    if (need > of->buf_pages) {
-        u64 pages = of->buf_pages ? of->buf_pages : 1;
-        while (pages < need)
-            pages *= 2;
-        u8 *bigger = page_alloc(pages);
-        if (!bigger)
-            return GS_ERR_NO_MEMORY;
-        if (of->buf) {
-            memcpy(bigger, of->buf, of->buf_len);
-            page_free(of->buf, of->buf_pages);
+    if (of->failed)
+        return of->failed;
+    u64 done = 0;
+    while (done < len) {
+        u64 take = len - done;
+        if (take > SAVE_PIECE - of->buf_len)
+            take = SAVE_PIECE - of->buf_len;
+        u64 need = (of->buf_len + take + PAGE_SIZE - 1) / PAGE_SIZE;
+        if (need > of->buf_pages) {
+            u64 pages = of->buf_pages ? of->buf_pages : 1;
+            while (pages < need)
+                pages *= 2;
+            u8 *bigger = page_alloc(pages);
+            if (!bigger)
+                return write_failed(of, GS_ERR_NO_MEMORY);
+            if (of->buf) {
+                memcpy(bigger, of->buf, of->buf_len);
+                page_free(of->buf, of->buf_pages);
+            }
+            of->buf = bigger;
+            of->buf_pages = pages;
         }
-        of->buf = bigger;
-        of->buf_pages = pages;
+        if (copy_from_user(p, of->buf + of->buf_len, buf + done, take))
+            return write_failed(of, GS_ERR_BAD_ADDRESS);
+        of->buf_len += take;
+        done += take;
+        if (of->buf_len == SAVE_PIECE) {
+            struct gsfs *fs = files_lock();
+            int err = gsfs_writer_add(fs, &of->saver, of->buf, SAVE_PIECE);
+            files_unlock();
+            if (err)
+                return write_failed(of, err);
+            of->buf_len = 0;
+        }
     }
-    if (copy_from_user(p, of->buf + of->buf_len, buf, len))
-        return GS_ERR_BAD_ADDRESS;
-    of->buf_len += len;
-    return (i64)len;
+    return (i64)done;
 }
 
 /* Reads a page at a time into the kernel, copying each out to the program. */
@@ -787,7 +840,7 @@ struct frame *syscall_dispatch(struct frame *f)
 
     /* Asked to stop while in a call? End now instead of going back. */
     if (task_stopping())
-        return process_exit(f, -2);
+        return process_abandon(f, -2);
 
     f->x[0] = (u64)r;
     return f;

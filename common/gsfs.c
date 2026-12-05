@@ -208,6 +208,7 @@ struct run_builder {
     struct gsfs_fork *f;
     u64 tail;         /* last overflow block, 0 = none yet */
     u64 goal;
+    u64 end;          /* the block just after the last run added */
 };
 
 static int new_overflow_block(struct gsfs *fs, struct run_builder *b, u64 *out)
@@ -224,6 +225,7 @@ static int new_overflow_block(struct gsfs *fs, struct run_builder *b, u64 *out)
 static int builder_add(struct gsfs *fs, struct run_builder *b, struct gsfs_extent run)
 {
     struct gsfs_fork *f = b->f;
+    b->end = run.start + run.count;
 
     if (!f->overflow) {
         struct gsfs_extent *last = f->extent_count ? &f->extents[f->extent_count - 1] : NULL;
@@ -306,26 +308,62 @@ static int free_fork(struct gsfs *fs, struct gsfs_fork *f)
     return GSFS_OK;
 }
 
-/* Give an empty fork `blocks` blocks: one run near `goal` if possible,
- * otherwise as many runs as it takes. Never refuses while space remains. */
-static int alloc_fork(struct gsfs *fs, u64 blocks, u64 goal, struct gsfs_fork *f)
+/* Writes the caller's data into a run just taken: whole blocks straight
+ * from `*src`, the last part through the scratch block. `*left` counts the
+ * bytes still to write. With no data (src NULL) nothing is written. */
+static int fill_run(struct gsfs *fs, u64 start, u64 count, const u8 **src, u64 *left)
+{
+    if (!*src)
+        return GSFS_OK;
+    u64 full = *left / GSFS_BLOCK_SIZE;
+    if (full > count)
+        full = count;
+    int err;
+    if (full && (err = write_blocks(fs, start, full, *src)))
+        return err;
+    *src += full * GSFS_BLOCK_SIZE;
+    *left -= full * GSFS_BLOCK_SIZE;
+    if (full < count && *left) {
+        memset(fs->block, 0, GSFS_BLOCK_SIZE);
+        memcpy(fs->block, *src, *left);
+        if ((err = write_blocks(fs, start + full, 1, fs->block)))
+            return err;
+        *src += *left;
+        *left = 0;
+    }
+    return GSFS_OK;
+}
+
+/* Takes `blocks` more blocks for a fork being built: one run near `goal`
+ * if possible, otherwise as many runs as it takes (never refusing while
+ * space remains). Each run is filled from `src` (`len` bytes, or NULL for
+ * none) and added to the builder. On an error, runs already added stay in
+ * the fork, for the caller to free. */
+static int take_blocks(struct gsfs *fs, struct run_builder *b, u64 blocks, u64 goal,
+                       const u8 *src, u64 len)
 {
     u64 start;
+    if (blocks == 0)
+        return GSFS_OK;
+    if (blocks > fs->sb.free_blocks)
+        return GSFS_ERR_NO_SPACE;
     int err = alloc_run(fs, blocks, goal, &start);
     if (err == GSFS_OK) {
-        f->extent_count = 1;
-        f->extents[0] = (struct gsfs_extent){ start, blocks };
+        if ((err = fill_run(fs, start, blocks, &src, &len)) ||
+            (err = builder_add(fs, b, (struct gsfs_extent){ start, blocks }))) {
+            mark_run(fs, start, blocks, false);
+            return err;
+        }
         return GSFS_OK;
     }
-    if (err != GSFS_ERR_NO_SPACE || blocks > fs->sb.free_blocks)
+    if (err != GSFS_ERR_NO_SPACE)
         return err;
 
     /* Fragmented: take free runs in order, starting at the goal. */
-    struct run_builder b = { f, 0, goal };
     u64 first = first_data_block(fs), total = fs->sb.total_blocks;
     u64 cursor = (goal >= first && goal < total) ? goal : first;
     u64 need = blocks, scanned = 0;
-
+    err = GSFS_OK;
     while (need && scanned < 2 * total) {
         if (cursor >= total)
             cursor = first;
@@ -337,30 +375,27 @@ static int alloc_fork(struct gsfs *fs, u64 blocks, u64 goal, struct gsfs_fork *f
             cursor++;
             continue;
         }
-        u64 len = 0;
-        while (cursor + len < total && len < need) {
-            if ((err = bit_get(fs, cursor + len, &used)) || used)
+        u64 run = 0;
+        while (cursor + run < total && run < need) {
+            if ((err = bit_get(fs, cursor + run, &used)) || used)
                 break;
-            len++;
+            run++;
         }
         if (err)
             break;
-        if ((err = mark_run(fs, cursor, len, true)))
+        if ((err = mark_run(fs, cursor, run, true)))
             break;
-        if ((err = builder_add(fs, &b, (struct gsfs_extent){ cursor, len })))
+        if ((err = fill_run(fs, cursor, run, &src, &len)) ||
+            (err = builder_add(fs, b, (struct gsfs_extent){ cursor, run }))) {
+            mark_run(fs, cursor, run, false);
             break;
-        need -= len;
-        cursor += len;
-        scanned += len;
+        }
+        need -= run;
+        cursor += run;
+        scanned += run;
     }
-
-    int fin = builder_finish(fs, &b);
     if (!err && need)
         err = GSFS_ERR_NO_SPACE;
-    if (!err)
-        err = fin;
-    if (err)
-        free_fork(fs, f);
     return err;
 }
 
@@ -795,9 +830,87 @@ i64 gsfs_read(struct gsfs *fs, const struct gsfs_node *node, int fork,
     return (i64)done;
 }
 
-/* Replace a fork's whole contents. Because the whole size is known before
- * any space is chosen, the file can be placed in one run (the benefit of
- * ext4's delayed allocation). */
+/* ---- Saving safely: the writer ----
+ *
+ * A file's new contents go into free space a piece at a time, while the
+ * old contents stay untouched. Only when the whole file is written does
+ * its entry switch to the new pieces, and only then is the old space
+ * freed (as Defrag does). If anything fails on the way, the new pieces
+ * are freed and the old file is still whole. So a file can be as big as
+ * the free space allows, as long as there's room for both copies while
+ * it's saved. (Paul's decision, 5 Dec 2026: no size limit but the disk.)
+ *
+ * Each piece goes just after the one before where it can, so a file
+ * written in pieces still usually ends up in one run. */
+
+void gsfs_writer_start(struct gsfs_writer *w, u64 goal)
+{
+    memset(w, 0, sizeof(*w));
+    w->goal = goal;
+}
+
+int gsfs_writer_add(struct gsfs *fs, struct gsfs_writer *w, const void *data, u64 len)
+{
+    if (w->ended)
+        return GSFS_ERR_IO;          /* only the last piece may end mid-block */
+    if (len == 0)
+        return GSFS_OK;
+    u64 blocks = (len + GSFS_BLOCK_SIZE - 1) / GSFS_BLOCK_SIZE;
+    struct run_builder b = { &w->f, w->tail, w->goal, 0 };
+    int err = take_blocks(fs, &b, blocks, w->next ? w->next : w->goal, data, len);
+    int fin = builder_finish(fs, &b);    /* the last overflow block, to disk */
+    w->tail = b.tail;
+    if (b.end)
+        w->next = b.end;
+    if (!err)
+        err = fin;
+    if (!err) {
+        w->bytes += len;
+        w->ended = len % GSFS_BLOCK_SIZE != 0;
+    }
+    return err;
+}
+
+void gsfs_writer_abort(struct gsfs *fs, struct gsfs_writer *w)
+{
+    free_fork(fs, &w->f);
+    commit(fs);
+    memset(w, 0, sizeof(*w));
+}
+
+int gsfs_writer_finish(struct gsfs *fs, struct gsfs_writer *w, struct gsfs_node *node, int fork)
+{
+    int err = GSFS_OK;
+    if (node->e.flags & GSFS_F_LOCKED)
+        err = GSFS_ERR_LOCKED;
+    else if ((node->e.flags & GSFS_F_FOLDER) && fork == GSFS_DATA)
+        err = GSFS_ERR_NOT_FOLDER;
+    if (err) {
+        gsfs_writer_abort(fs, w);
+        return err;
+    }
+
+    struct gsfs_fork *f = pick_fork(&node->e, fork);
+    struct gsfs_fork old = *f;
+    *f = w->f;
+    f->size = w->bytes;
+    u64 was_modified = node->e.modified;
+    node->e.modified = now(fs);
+    if ((err = save_entry(fs, node))) {      /* not switched: keep the old */
+        *f = old;
+        node->e.modified = was_modified;
+        gsfs_writer_abort(fs, w);
+        return err;
+    }
+    memset(w, 0, sizeof(*w));                /* the new pieces are the file's now */
+    err = free_fork(fs, &old);
+    int c = commit(fs);
+    return err ? err : c;
+}
+
+/* Replace a fork's whole contents, safely. The whole size is known first,
+ * so the file is placed in one run where possible (the benefit of ext4's
+ * delayed allocation). */
 int gsfs_write_all(struct gsfs *fs, struct gsfs_node *node, int fork,
                    const void *data, u64 len)
 {
@@ -805,49 +918,14 @@ int gsfs_write_all(struct gsfs *fs, struct gsfs_node *node, int fork,
         return GSFS_ERR_LOCKED;
     if ((node->e.flags & GSFS_F_FOLDER) && fork == GSFS_DATA)
         return GSFS_ERR_NOT_FOLDER;
-
-    struct gsfs_fork *f = pick_fork(&node->e, fork);
-    int err = free_fork(fs, f);
-    if (err)
-        return err;
-
-    u64 blocks = (len + GSFS_BLOCK_SIZE - 1) / GSFS_BLOCK_SIZE;
-    if (blocks && (err = alloc_fork(fs, blocks, node->goal, f))) {
-        save_entry(fs, node);
-        commit(fs);
+    struct gsfs_writer w;
+    gsfs_writer_start(&w, node->goal);
+    int err = gsfs_writer_add(fs, &w, data, len);
+    if (err) {
+        gsfs_writer_abort(fs, &w);
         return err;
     }
-
-    /* Whole blocks go straight from the caller; the last part via scratch. */
-    const u8 *src = data;
-    u64 off = 0;
-    struct run_iter it;
-    struct gsfs_extent run;
-    int r = 0;
-    iter_start(&it, f);
-    while (off < len && (r = run_next(fs, &it, &run)) == 1) {
-        u64 full = (len - off) / GSFS_BLOCK_SIZE;
-        if (full > run.count)
-            full = run.count;
-        if (full && (err = write_blocks(fs, run.start, full, src + off)))
-            return err;
-        off += full * GSFS_BLOCK_SIZE;
-        if (full < run.count && off < len) {
-            memset(fs->block, 0, GSFS_BLOCK_SIZE);
-            memcpy(fs->block, src + off, len - off);
-            if ((err = write_blocks(fs, run.start + full, 1, fs->block)))
-                return err;
-            off = len;
-        }
-    }
-    if (r < 0)
-        return r;
-
-    f->size = len;
-    node->e.modified = now(fs);
-    if ((err = save_entry(fs, node)))
-        return err;
-    return commit(fs);
+    return gsfs_writer_finish(fs, &w, node, fork);
 }
 
 /* ---- Creating and deleting ---- */

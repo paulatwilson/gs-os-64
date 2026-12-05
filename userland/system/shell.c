@@ -8,12 +8,14 @@
  *   - You can have several shells at once (newshell, Ctrl-E). exit
  *     closes this one; logout ends the whole session. When more than
  *     one is open, the prompt starts with the shell's number
- *   - Every command also answers to its first three letters
+ *   - Commands and apps are found by name in the name lists (System/Names
+ *     and your Home/Settings/Names), aliases too; the current folder last
  *   - "shell -script FILE" runs a script instead (that's how exec works)
  *   - Up and down arrows bring back earlier lines
  *   - Tab finishes command and file names
- *   - Before running a command, it brings System/Names up to date if a
- *     folder of commands or apps has changed (System/names does it)
+ *   - Before running a command, it brings the name lists up to date if a
+ *     folder of commands or apps has changed (System/names does the
+ *     system's), and asks any "use mine" question (docs/names-spec.md)
  */
 
 #include "gs.h"
@@ -100,7 +102,7 @@ static void show_prompt(void)
  * quoted for you.
  */
 
-#define MAX_MATCHES 128
+#define MAX_MATCHES 256
 
 
 static char matches[MAX_MATCHES][256];
@@ -149,6 +151,20 @@ static void match_folder(const char *folder, const char *part, int kind)
     gs_close(fd);
 }
 
+static void refresh_names(void);
+static void list_trouble(const struct gs_names_trouble *t);
+
+struct name_part { const char *part; usize len; };
+
+static void match_name(void *ctx, const char *name)
+{
+    struct name_part *p = ctx;
+    if (strncmp(name, p->part, p->len) == 0)
+        add_match(name, false);
+}
+
+/* The first word: the built-ins, every name in the lists, then
+ * programs in the current folder. */
 static void match_commands(const char *part)
 {
     static const char *built_in[] = { "prefix", "home", "exit", "logout" };
@@ -157,24 +173,11 @@ static void match_commands(const char *part)
         if (strncmp(built_in[i], part, pl) == 0)
             add_match(built_in[i], false);
 
-    static const char *places[] = { "System/Commands", "System", "Apps" };
-    for (int i = 0; i < 3; i++) {
-        char folder[512];
-        path_join(folder, sizeof(folder), volume_root, places[i]);
-        int before = match_count;
-        match_folder(folder, part, MATCH_PROGRAMS);
-        /* Folders in System are places, not commands. */
-        for (int m = before; m < match_count; m++)
-            if (match_is_folder[m]) {
-                match_count--;
-                strlcpy(matches[m], matches[match_count], 256);
-                match_is_folder[m] = match_is_folder[match_count];
-                m--;
-            }
-    }
-    char own[600];
-    path_join(own, sizeof(own), home, "Apps");
-    match_folder(own, part, MATCH_PROGRAMS);
+    refresh_names();
+    struct name_part p = { part, pl };
+    struct gs_names_trouble t;
+    gs_names_each(match_name, &p, &t);
+    list_trouble(&t);
     match_folder(".", part, MATCH_PROGRAMS);
 }
 
@@ -631,9 +634,25 @@ static bool is_program(const char *path)
     return runnable_type(info.type);
 }
 
-/* Search order: the current folder, then System/Commands, System, Apps
- * (for everyone), and last your own Home/Apps, so a personal app can't
- * stand in for a system command. */
+/* Say once (until it's fixed) that a list couldn't be read, so its
+ * folders are being looked in instead. */
+static void list_trouble(const struct gs_names_trouble *t)
+{
+    static int said_system, said_home;
+    if (t->system_err && t->system_err != said_system)
+        printf(C_GREY "  [names] can't read System/Names: %s. Looking in the folders "
+               "instead." C_RESET "\n", gs_error_text(t->system_err));
+    if (t->home_err && t->home_err != said_home)
+        printf(C_GREY "  [names] can't read your list of names: %s. Looking in Home/Apps "
+               "instead." C_RESET "\n", gs_error_text(t->home_err));
+    said_system = t->system_err;
+    said_home = t->home_err;
+}
+
+/* Search order (docs/names-spec.md): the name lists, which hold
+ * System/Commands, then /Apps, then your Home/Apps (with your "use mine"
+ * answers), and the current folder last, so a file there can't stand in
+ * for a real command. A name with a / is run from that path. */
 static bool find_program(const char *name, char *path, usize size)
 {
     found_system_part = false;
@@ -642,60 +661,98 @@ static bool find_program(const char *name, char *path, usize size)
         return is_program(path);
     }
 
-    static const char *places[] = { "", "System/Commands", "System", "Apps", "" };
-    for (int i = 0; i < 5; i++) {
-        char folder[512];
-        if (i == 0)
-            gs_get_prefix(folder, sizeof(folder));
-        else if (i == 4)
-            path_join(folder, sizeof(folder), home, "Apps");
-        else
-            path_join(folder, sizeof(folder), volume_root, places[i]);
-        path_join(path, size, folder, name);
-        if (is_program(path))
-            return true;
-    }
+    struct gs_names_trouble t;
+    int err = gs_names_find(name, path, size, &t);
+    list_trouble(&t);
+    if (err == GS_OK)
+        return true;
 
-    /* The three-letter rule: "cat" for catalog, "cop" for copy... */
-    if (strlen(name) == 3) {
-        char folder[512];
-        path_join(folder, sizeof(folder), volume_root, "System/Commands");
-        int fd = gs_open(folder, GS_OPEN_READ, NULL);
-        if (fd >= 0) {
-            struct gs_file_info info;
-            bool found = false;
-            while (gs_read_folder(fd, &info) == 1) {
-                if (strncmp(info.name, name, 3) == 0 && runnable_type(info.type)) {
-                    path_join(path, size, folder, info.name);
-                    found = true;
-                    break;
-                }
-            }
-            gs_close(fd);
-            return found;
-        }
-    }
+    char folder[512];
+    gs_get_prefix(folder, sizeof(folder));
+    path_join(path, size, folder, name);
+    if (is_program(path))
+        return true;
+
+    /* Only so the message can say it's part of the system. */
+    char sys[512];
+    path_join(folder, sizeof(folder), volume_root, "System");
+    path_join(sys, sizeof(sys), folder, name);
+    is_program(sys);
     return false;
 }
 
 static bool scripted;            /* running a script for exec, not the keyboard */
 
+static const char *leaf(const char *path)
+{
+    const char *last = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '/')
+            last = p + 1;
+    return last;
+}
+
+/* "Use mine?": your app wants a name an /Apps package has. Asked once;
+ * the answer (No by default) is saved in your list. A script has no one
+ * to answer, so it isn't asked there: No for now, and asked at the
+ * prompt later (Paul's choice). Ctrl-C leaves it to ask again. */
+static void ask_use_mine(void)
+{
+    if (scripted)
+        return;
+    struct gs_names_question *q;
+    usize n;
+    if (gs_names_questions(&q, &n) != GS_OK)
+        return;
+    for (usize i = 0; i < n; i++) {
+        printf(C_YELLOW "Warning:" C_RESET " your app \"%s\" wants the name %s,\n"
+               "which \"%s\" in /Apps already uses for everyone.\n"
+               "Use yours for %s instead? (y/N) ",
+               leaf(q[i].mine), q[i].name, leaf(q[i].theirs), q[i].name);
+        char answer[8];
+        if (gs_read_line(answer, sizeof(answer), false) < 0)
+            break;
+        bool yes = answer[0] == 'y' || answer[0] == 'Y';
+        int err = gs_names_answer(q[i].name, yes);
+        if (err)
+            printf(C_RED "  Couldn't save your answer: %s" C_RESET "\n", gs_error_text(err));
+    }
+    free(q);
+}
+
 /* If System/Commands or /Apps changed since System/Names was saved, start
  * System/names and wait for it. It runs as the system, so any user can.
- * A few folder dates are read; nothing happens if the list is fresh. */
+ * Then your own list, if Home/Apps or System/Names changed since it was
+ * saved: the shell can write your home, so it does that itself. A few
+ * folder dates are read; nothing happens if the lists are fresh. */
+static void refresh_home(void)
+{
+    static int said;
+    if (!gs_names_home_stale())
+        return;
+    int err = gs_names_update_home(NULL, NULL);
+    if (err && err != said)
+        printf(C_GREY "  [names] couldn't update your list of names: %s" C_RESET "\n",
+               gs_error_text(err));
+    said = err;
+}
+
 static void refresh_names(void)
 {
-    if (!gs_names_system_stale())
+    if (!gs_names_system_stale()) {
+        refresh_home();
         return;
+    }
     char names[400];
     path_join(names, sizeof(names), volume_root, "System/names");
     char *args[1] = { "names" };
     int id = gs_spawn(names, 1, args);
     if (id < 0) {
         printf(C_GREY "  [names] couldn't start: %s" C_RESET "\n", gs_error_text(id));
-        return;
+    } else {
+        gs_wait(id);
     }
-    gs_wait(id);
+    refresh_home();
 }
 
 /* Runs one command line. Returns 0 if it worked, otherwise the
@@ -726,6 +783,7 @@ static int run(int argc, char **argv)
         return cmd_home();
 
     refresh_names();
+    ask_use_mine();
 
     char path[512];
     if (!find_program(name, path, sizeof(path))) {

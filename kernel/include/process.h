@@ -20,9 +20,11 @@ struct open_file {
     char type[8];
     struct gsfs_node node;
     u64 pos;
-    u8 *buf;                       /* writes collect here until close */
+    u8 *buf;                       /* writes collect here, up to SAVE_PIECE */
     u64 buf_len;
     u64 buf_pages;
+    struct gsfs_writer saver;      /* full pieces go to disk through this */
+    int failed;                    /* a write failed: close keeps the old file */
 };
 
 /* A block of memory a program asked for (GS_CALL_NEW_MEMORY). */
@@ -64,6 +66,9 @@ i64  process_quit(struct process *p, u64 op, u64 arg);   /* GS_CALL_QUIT */
 bool process_quit_asked(void);    /* should the current program's key reads say GS_ERR_QUIT? */
 int  process_wait(int id);
 struct frame *process_exit(struct frame *f, int code);
+/* As process_exit, but for a crash or a stop: files being saved keep
+ * their old contents. */
+struct frame *process_abandon(struct frame *f, int code);
 
 /* Turn a program's path (relative, "Home/...", "..") into a full path. */
 int  path_resolve(struct process *p, const char *in, char *out);
@@ -96,7 +101,9 @@ i64  memory_new(struct process *p, u64 bytes);      /* -> address, or an error *
 int  memory_free(struct process *p, u64 address);
 
 /* Files */
-void files_close_all(struct process *p);
+/* `keep_saves`: finish files being saved (an ordinary exit); false throws
+ * the half-saves away and keeps the old files (a crash or a stop). */
+void files_close_all(struct process *p, bool keep_saves);
 int  file_close(struct process *p, int fd);
 
 #endif

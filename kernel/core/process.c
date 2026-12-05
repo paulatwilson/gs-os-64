@@ -476,11 +476,11 @@ fail:
 /* ---- Ending ---- */
 
 /* Free everything a program had, and record how it ended. */
-static void release(struct task *t, int code)
+static void release(struct task *t, int code, bool keep_saves)
 {
     struct process *p = t->proc;
     if (p) {
-        files_close_all(p);
+        files_close_all(p, keep_saves);
         claim_release_all(t->id);
         console_release_for(t->id);
         mmu_switch(mmu_kernel_space());
@@ -495,20 +495,30 @@ static void release(struct task *t, int code)
     irq_restore(flags);
 }
 
-struct frame *process_exit(struct frame *f, int code)
+static struct frame *end_program(struct frame *f, int code, bool keep_saves)
 {
-    release(task_current(), code);
+    release(task_current(), code, keep_saves);
     u64 flags = irq_save();
     struct frame *nf = sched_exit_current(f);
     irq_restore(flags);
     return nf;
 }
 
+struct frame *process_exit(struct frame *f, int code)
+{
+    return end_program(f, code, true);
+}
+
+struct frame *process_abandon(struct frame *f, int code)
+{
+    return end_program(f, code, false);
+}
+
 /* A program that was asked to stop arrives here (see sched_switch),
  * running in the kernel on its own stack, and ends cleanly. */
 void process_stopped(void)
 {
-    release(task_current(), -2);
+    release(task_current(), -2, false);    /* stopped: half-saves are thrown away */
     task_exit();
 }
 

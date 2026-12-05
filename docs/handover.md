@@ -90,6 +90,12 @@ After each change:
   - Users: the shell's `logout`, `shutdown`, `restart`. `tbdemo` asks "Save changes?" (Don't Save, Cancel, Save) when its text is edited.
   - **For GS/Edit:** handle `TB_EVENT_QUIT` by asking about each edited window, and call `tb_cancel_quit()` on Cancel.
 
+- **Safe saving and no 64 MB limit (5 Dec 2026, Paul's decision; merged, not yet tested in QEMU).** See design-notes (Filesystem). Also fixes the bug found by the GS/Edit session: a failed write (`GS_ERR_TOO_BIG`) then `gs_close` left the file at 0 bytes. Now any write error sets `failed` in `struct open_file`, and close keeps the old file and returns the error.
+  - Tested: a host test of `gsfs.c` under AddressSanitizer: sizes 0 to 1 MB + 1 in one run; 64 MB + 2 bytes saved in 1 MB pieces, one run, read back; overwriting gives the old space back; a disk full mid-save gives `GS_ERR_NO_SPACE`, keeps the old file and gives all the space back (also after remounting); a disk error mid-save keeps the old file; a fragmented disk (a file in 2,989 pieces, with overflow blocks) reads back and its neighbours are untouched; an abandoned save gives all space back; 400 random saves.
+  - **Still to test in QEMU:** a 70 MB save, a program crashing mid-save (the old file must stay), a disk filling mid-save, and GS/Edit saving the 64 MB + 2 byte file from the bug report. A test program for this (`savetest ok|crash|full PATH MB`) was written in the cloud workspace; it isn't in the repo.
+  - **For GS/Edit:** its `GS_ERR_TOO_BIG` message ("it's over 64 MB…") can go; a full disk now comes back as `GS_ERR_NO_SPACE`, with the old file kept.
+  - Known: if the power goes between the switch and freeing the old space, those old blocks stay marked as used (lost space, not lost data) until a disk checker exists.
+
 ## Open items and ideas
 
 - **DONE (5 Dec 2026): the Toolbox's last gaps, all four jobs.** Next is the editor (GS/Edit, being built in another session). The record of the four jobs:

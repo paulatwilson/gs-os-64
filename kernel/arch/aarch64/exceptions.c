@@ -51,7 +51,7 @@ struct frame *sync_handler(struct frame *f)
                         : (ec == 0x00) ? "unknown instruction" : "unexpected exception";
         console_note("\n" C_RED "  %s stopped: %s (address %lx, at %lx)" C_RESET "\n",
                      task_current()->name, why, far, f->elr);
-        return process_exit(f, -1);
+        return process_abandon(f, -1);   /* crashed: half-saves are thrown away */
     }
 
     if (ec == EC_SVC64)

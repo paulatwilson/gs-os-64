@@ -171,14 +171,234 @@ int gs_names_update_home(const struct gsnames_report *r, int *new_clashes)
     struct gs_file_info info;
     bool is_new = gs_info(w.home_list, &info) == GS_ERR_NOT_FOUND;
 
+    /* One update or answer at a time (several shells may be open). A new
+     * list can't be claimed yet: two shells making it at once both build
+     * it from the same packages, so nothing is lost. */
     int err;
+    if (!is_new && (err = gs_claim(w.home_list, true)) != GS_OK)
+        return err;
     gs_db *sys = gs_db_open(w.system_list, GS_DB_READ, &err);
     err = update(w.home_list, folders, places, 1, sys ? gs_db_data(sys) : NULL, r,
                  new_clashes);
     if (sys)
         gs_db_close(sys);
+    if (!is_new)
+        gs_release(w.home_list);
     if (!err && is_new)                 /* your list is yours alone */
         gs_set_access(w.home_list,
                       GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
+    return err;
+}
+
+/* ---- Looking names up (the shell now, the Finder later) ---- */
+
+static bool full(const gs_db_record *r) { return r->count == GSNAMES_FIELDS; }
+
+static bool is_place(const gs_db_record *r, int place)
+{
+    return strcmp(r->field[GSNAMES_F_PLACE], gsnames_place_text(place)) == 0;
+}
+
+/* Is the name on your record h one an /Apps package has (s, filled in)? */
+static bool apps_clash(gs_db *sys, const gs_db_record *h, gs_db_record *s)
+{
+    return h->field[GSNAMES_F_CLASH_ID][0] &&
+           gs_db_find_nocase(sys, h->field[GSNAMES_F_NAME], s) == GS_OK && full(s) &&
+           strcmp(s->field[GSNAMES_F_ID], h->field[GSNAMES_F_CLASH_ID]) == 0 &&
+           is_place(s, GSNAMES_APPS);
+}
+
+/* Does your record h have its name? Yes if the system list doesn't have
+ * it in any capitals, or an /Apps package has it and you said "use
+ * mine". Without the system list, only a name that clashed with nothing
+ * at the last update: a system command must never lose its name. */
+static bool mine_wins(gs_db *sys, const gs_db_record *h)
+{
+    if (!sys)
+        return h->field[GSNAMES_F_CLASH_ID][0] == '\0';
+    gs_db_record s;
+    if (gs_db_find_nocase(sys, h->field[GSNAMES_F_NAME], &s) != GS_OK)
+        return true;
+    return apps_clash(sys, h, &s) && strcmp(h->field[GSNAMES_F_MINE], "yes") == 0;
+}
+
+static bool runnable(const char *path)
+{
+    struct gs_file_info info;
+    return gs_info(path, &info) == GS_OK &&
+           (strcmp(info.type, "APP") == 0 || strcmp(info.type, "BIN") == 0 ||
+            strcmp(info.type, "EXEC") == 0);
+}
+
+/* Without its list, a place is looked in directly, by full name. */
+static bool in_folder(const char *folder, const char *name, char *path, usize size)
+{
+    path_join(path, size, folder, name);
+    return runnable(path);
+}
+
+static void open_lists(const struct gs_names_where *w, gs_db **sys, gs_db **home,
+                       struct gs_names_trouble *t)
+{
+    *sys = gs_db_open(w->system_list, GS_DB_READ, &t->system_err);
+    *home = gs_db_open(w->home_list, GS_DB_READ, &t->home_err);
+}
+
+static void close_lists(gs_db *sys, gs_db *home)
+{
+    if (sys)
+        gs_db_close(sys);
+    if (home)
+        gs_db_close(home);
+}
+
+int gs_names_find(const char *name, char *path, usize size, struct gs_names_trouble *t)
+{
+    struct gs_names_where w;
+    gs_names_where(&w);
+    gs_db *sys, *home;
+    open_lists(&w, &sys, &home, t);
+    gs_db_record s, h;
+    const char *found = NULL;
+
+    /* System/Commands and /Apps. */
+    bool s_ok = sys && gs_db_find(sys, name, &s) == GS_OK && full(&s);
+    if (s_ok && is_place(&s, GSNAMES_COMMANDS)) {
+        found = s.field[GSNAMES_F_PATH];
+    } else if (!sys && (in_folder(w.commands, name, path, size) ||
+                        in_folder(w.apps, name, path, size))) {
+        close_lists(sys, home);
+        return GS_OK;
+    }
+
+    /* Home/Apps: your own name, or an /Apps name you took. */
+    if (!found && home) {
+        bool h_ok = gs_db_find(home, name, &h) == GS_OK ||
+                    (s_ok && gs_db_find_nocase(home, name, &h) == GS_OK);
+        if (h_ok && full(&h) && mine_wins(sys, &h))
+            found = h.field[GSNAMES_F_PATH];
+    }
+    if (!found && s_ok)
+        found = s.field[GSNAMES_F_PATH];
+    if (!found && !home && !(sys && gs_db_find_nocase(sys, name, &s) == GS_OK) &&
+        in_folder(w.home_apps, name, path, size)) {
+        close_lists(sys, home);
+        return GS_OK;
+    }
+
+    int err = GS_ERR_NOT_FOUND;
+    if (found) {
+        strlcpy(path, found, size);
+        err = GS_OK;
+    }
+    close_lists(sys, home);
+    return err;
+}
+
+/* Every runnable item in a folder, for a place without its list. */
+static void each_in_folder(const char *folder, gs_db *sys,
+                           void (*fn)(void *ctx, const char *name), void *ctx)
+{
+    int fd = gs_open(folder, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return;
+    struct gs_file_info info;
+    gs_db_record s;
+    while (gs_read_folder(fd, &info) == 1) {
+        if (info.flags & GS_FLAG_INVISIBLE)
+            continue;
+        if (strcmp(info.type, "APP") != 0 && strcmp(info.type, "BIN") != 0 &&
+            strcmp(info.type, "EXEC") != 0)
+            continue;
+        if (sys && gs_db_find_nocase(sys, info.name, &s) == GS_OK)
+            continue;                   /* a system name comes first */
+        fn(ctx, info.name);
+    }
+    gs_close(fd);
+}
+
+void gs_names_each(void (*fn)(void *ctx, const char *name), void *ctx,
+                   struct gs_names_trouble *t)
+{
+    struct gs_names_where w;
+    gs_names_where(&w);
+    gs_db *sys, *home;
+    open_lists(&w, &sys, &home, t);
+    gs_db_record r;
+    if (sys) {
+        for (int e = gs_db_first(sys, &r); e == GS_OK; e = gs_db_next(sys, &r))
+            fn(ctx, r.field[GSNAMES_F_NAME]);
+    } else {
+        each_in_folder(w.commands, NULL, fn, ctx);
+        each_in_folder(w.apps, NULL, fn, ctx);
+    }
+    if (home) {
+        for (int e = gs_db_first(home, &r); e == GS_OK; e = gs_db_next(home, &r))
+            if (full(&r) && mine_wins(sys, &r))
+                fn(ctx, r.field[GSNAMES_F_NAME]);
+    } else {
+        each_in_folder(w.home_apps, sys, fn, ctx);
+    }
+    close_lists(sys, home);
+}
+
+int gs_names_questions(struct gs_names_question **out, usize *count)
+{
+    *out = NULL;
+    *count = 0;
+    struct gs_names_where w;
+    gs_names_where(&w);
+    struct gs_names_trouble t;
+    gs_db *sys, *home;
+    open_lists(&w, &sys, &home, &t);
+    int err = GS_OK;
+    if (sys && home) {
+        gs_db_record h, s;
+        for (int e = gs_db_first(home, &h); e == GS_OK && !err; e = gs_db_next(home, &h)) {
+            if (!full(&h) || h.field[GSNAMES_F_MINE][0] || !apps_clash(sys, &h, &s))
+                continue;
+            struct gs_names_question *more = realloc(*out, (*count + 1) * sizeof(**out));
+            if (!more) {
+                err = GS_ERR_NO_MEMORY;
+                break;
+            }
+            *out = more;
+            struct gs_names_question *q = &(*out)[(*count)++];
+            strlcpy(q->name, h.field[GSNAMES_F_NAME], sizeof(q->name));
+            strlcpy(q->mine, h.field[GSNAMES_F_PATH], sizeof(q->mine));
+            strlcpy(q->theirs, s.field[GSNAMES_F_PATH], sizeof(q->theirs));
+        }
+    }
+    close_lists(sys, home);
+    if (err) {
+        free(*out);
+        *out = NULL;
+        *count = 0;
+    }
+    return err;
+}
+
+int gs_names_answer(const char *name, bool yes)
+{
+    struct gs_names_where w;
+    gs_names_where(&w);
+    int err = gs_claim(w.home_list, true);
+    if (err)
+        return err;
+    gs_db *home = gs_db_open(w.home_list, GS_DB_WRITE, &err);
+    if (home) {
+        gs_db_record h;
+        err = gs_db_find(home, name, &h);
+        if (!err && !full(&h))
+            err = GS_ERR_BAD_FILE;
+        if (!err) {
+            h.field[GSNAMES_F_MINE] = yes ? "yes" : "no";
+            err = gs_db_update(home, &h);
+        }
+        int close_err = gs_db_close(home);
+        if (!err)
+            err = close_err;
+    }
+    gs_release(w.home_list);
     return err;
 }
