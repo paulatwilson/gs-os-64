@@ -103,9 +103,8 @@ static u32 in_card;                    /* pieces handed over and not yet back */
 static u64 base;
 static bool ready, playing;
 static u32 stream = 0xffffffff;        /* the stream we play on */
-static u64 formats, rates;
+static u64 rates;                      /* the rates the stream can play */
 static u32 channels_max = 2;
-static u32 period_bytes;
 
 #define REG(off) (*(volatile u32 *)(base + (off)))
 
@@ -212,7 +211,6 @@ bool hal_sound_find(void)
         struct pcm_info *s = &info;
         if (s->direction == DIRECTION_OUTPUT && (s->formats & (1ull << FORMAT_S16))) {
             stream = i;
-            formats = s->formats;
             rates = s->rates;
             channels_max = s->channels_max;
             break;
@@ -271,7 +269,6 @@ int hal_sound_start(u32 rate, u32 channels, u32 piece)
         pcm_request(R_PCM_RELEASE);
         return -1;
     }
-    period_bytes = piece;
     p_last = *(volatile u16 *)&p_used.idx;     /* anything from before is old */
     in_card = 0;
     for (int i = 0; i < PIECES; i++)

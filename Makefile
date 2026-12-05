@@ -182,16 +182,20 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@# Each command is a package. Its aliases and description lines, and
 	@# any access lines (run groups, run people, rights: see process.c),
 	@# are in the comment at the top of its .c file; the binary is locked.
+	@# Rights always come from the source. A run list changed in GS/OS
+	@# (access, or System Settings > Apps) is kept: see mkvol runlist.
 	@for c in $(COMMAND_PROGS); do \
 	  src=userland/commands/$$c.c; \
 	  a="$$(sed -n 's/^ \*   aliases = //p' $$src | head -1)"; \
 	  d="$$(sed -n 's/^ \*   description = //p' $$src | head -1)"; \
 	  [ -n "$$d" ] || echo "Warning: $$src has no \"description =\" line"; \
 	  $(MKVOL) app $@ System/Commands/$$c $(BUILD)/programs/$$c $$c "$$a" "$$d" && \
-	  for k in "run groups" "run people" "rights"; do \
+	  for k in "run groups" "run people"; do \
 	    v="$$(sed -n "s/^ \*   $$k = //p" $$src | head -1)"; \
-	    $(MKVOL) setting $@ System/Commands/$$c "$$k" "$$v" || exit 1; \
+	    $(MKVOL) runlist $@ System/Commands/$$c "$$k" "$$v" || exit 1; \
 	  done && \
+	  v="$$(sed -n "s/^ \*   rights = //p" $$src | head -1)"; \
+	  $(MKVOL) setting $@ System/Commands/$$c rights "$$v" || exit 1; \
 	  $(MKVOL) lock $@ System/Commands/$$c/$$c || exit 1; \
 	done
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
@@ -274,7 +278,7 @@ clean:
 # fonts/ada64 with fontTools. The first run sets up Python libraries in
 # build/fontenv (see tools/font-requirements.txt). Output: build/fonts.
 FONT_ENV := $(BUILD)/fontenv
-FONT_SRC := $(wildcard fonts/ada64/*.py fonts/woz40/*.py fonts/estridge86/*.py) tools/build-fonts.py
+FONT_SRC := $(wildcard fonts/ada64/*.py fonts/woz40/*.py fonts/estridge86/*.py fonts/estridge64/*.py) tools/build-fonts.py
 
 fonts: $(BUILD)/fonts/Ada.64.ttf
 

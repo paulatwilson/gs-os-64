@@ -9,6 +9,7 @@
  *   Check box  [x] Match case
  *   Radio set  (•) Down  ( ) Up
  *   Text field [notes.txt____]            a one-line TextEdit area
+ *   Pop-up      sam ▾                     opens a small menu of choices
  *
  * The control with the keys shows black on blue (a text field shows its
  * cursor and white brackets instead). */
@@ -46,8 +47,13 @@ static int text_width(const char *s, const char *end)
 
 /* Frees a control and everything it owns. It must already be off its
  * window's list (window.c does that). */
+static tb_control *pop;              /* the pop-up whose menu is open */
+static int pop_pick, pop_top;
+
 void tbc_free(tb_control *c)
 {
+    if (pop == c)
+        pop = NULL;
     free(c->text);
     free(c->headings);
     for (int i = 0; i < c->count; i++)
@@ -173,6 +179,172 @@ tb_control *tb_new_field(tb_window *w, int row, int col, int cols, const char *t
     return tbt_control(t);
 }
 
+/* ---- Pop-ups ---- */
+
+static int popup_count(tb_control *c)
+{
+    return c->text && c->text[0] ? count_names(c->text) : 0;
+}
+
+/* " name ▾ ": the widest name, a space either side, and the arrow. */
+static void popup_size(tb_control *c)
+{
+    if (!c->fit)
+        return;
+    int widest = 4;                      /* "none" */
+    for (int i = 0; i < popup_count(c); i++) {
+        char name[64];
+        nth_name(c->text, i, name, sizeof(name));
+        int w = text_width(name, NULL);
+        widest = w > widest ? w : widest;
+    }
+    c->columns = widest + 4;
+}
+
+tb_control *tb_new_popup(tb_window *w, int row, int col, int cols, const char *names)
+{
+    tb_control *c = tbc_new(w, TBC_POPUP, row, col, 1, cols);
+    if (c) {
+        c->text = tbx_strdup(names ? names : "");
+        c->fit = cols <= 0;
+        popup_size(c);
+    }
+    return c;
+}
+
+void tb_popup_name(tb_control *c, char *out, usize max)
+{
+    if (!max)
+        return;
+    out[0] = '\0';
+    if (c && c->kind == TBC_POPUP && c->value < popup_count(c))
+        nth_name(c->text, c->value, out, max);
+}
+
+int tbc_popup_open(tb_control *c, tb_event *e)
+{
+    (void)e;
+    if (popup_count(c) == 0) {
+        print("\a");
+        return 1;
+    }
+    pop = c;
+    pop_pick = c->value;
+    pop_top = 0;
+    tbx_invalidate();
+    return 1;
+}
+
+#define POPUP_ROWS 8
+
+int tbc_popup_key(int key, tb_event *e)
+{
+    if (!pop)
+        return 0;
+    tb_control *c = pop;
+    if (c->hidden || c->disabled || tb_front_window() != c->window || popup_count(c) == 0) {
+        pop = NULL;
+        tbx_invalidate();
+        return 0;
+    }
+    int n = popup_count(c), base = GS_KEY_BASE(key);
+    tbx_invalidate();
+    switch (base) {
+    case GS_KEY_UP:        if (pop_pick > 0) pop_pick--; return 1;
+    case GS_KEY_DOWN:      if (pop_pick < n - 1) pop_pick++; return 1;
+    case GS_KEY_HOME:
+    case GS_KEY_PAGE_UP:   pop_pick = 0; return 1;
+    case GS_KEY_END:
+    case GS_KEY_PAGE_DOWN: pop_pick = n - 1; return 1;
+    case GS_KEY_TAB:
+        pop = NULL;
+        return 0;                        /* closed: Tab moves on as usual */
+    }
+    if (key == GS_KEY_ESCAPE) {
+        pop = NULL;
+        return 1;
+    }
+    if (key == GS_KEY_RETURN || key == ' ') {
+        pop = NULL;
+        if (pop_pick == c->value)
+            return 1;
+        c->value = pop_pick;
+        e->kind = TB_EVENT_CONTROL;
+        e->control = c;
+        e->window = c->window;
+        e->item = c->value;
+        return 2;
+    }
+    if (key > ' ' && key < 127) {        /* the next name starting with it */
+        for (int k = 1; k <= n; k++) {
+            int i = (pop_pick + k) % n;
+            char name[64];
+            nth_name(c->text, i, name, sizeof(name));
+            if ((name[0] | 0x20) == (key | 0x20)) {
+                pop_pick = i;
+                break;
+            }
+        }
+        return 1;
+    }
+    return 1;                            /* anything else: ignored while open */
+}
+
+/* The open menu: under the pop-up (or above it, if there's no room),
+ * a tick by the current choice, the highlight blue. */
+void tbc_paint_popup_menu(void)
+{
+    if (!pop || pop->hidden || tb_front_window() != pop->window)
+        return;
+    tb_control *c = pop;
+    int n = popup_count(c);
+    if (!n)
+        return;
+    int screen_rows, screen_cols;
+    tbx_size(&screen_rows, &screen_cols);
+    int widest = 0;
+    for (int i = 0; i < n; i++) {
+        char name[64];
+        nth_name(c->text, i, name, sizeof(name));
+        int w = text_width(name, NULL);
+        widest = w > widest ? w : widest;
+    }
+    int width = widest + 5;              /* "✓ name  " */
+    if (width < c->columns)
+        width = c->columns;
+    int rows = n < POPUP_ROWS ? n : POPUP_ROWS;
+    int top = c->at_row + 1;
+    if (top + rows > screen_rows)
+        top = c->at_row - rows;
+    if (top < 0)
+        top = 0;
+    int left = c->at_column;
+    if (left + width > screen_cols)
+        left = screen_cols - width;
+    if (left < 0)
+        left = 0;
+    if (pop_pick < pop_top)
+        pop_top = pop_pick;
+    if (pop_pick >= pop_top + rows)
+        pop_top = pop_pick - rows + 1;
+
+    tbx_cursor(-1, 0);
+    for (int r = 0; r < rows; r++) {
+        int i = pop_top + r;
+        char name[64], line[80];
+        nth_name(c->text, i, name, sizeof(name));
+        bool lit = i == pop_pick;
+        int bg = lit ? TB_BLUE : TB_DARK_GREY, fg = lit ? TB_BLACK : TB_WHITE;
+        tbx_fill(top + r, left, 1, width, ' ', fg, bg, 0);
+        snprintf(line, sizeof(line), "%s %s", i == c->value ? "\xe2\x9c\x93" : " ", name);  /* ✓ */
+        tbx_text(top + r, left + 1, width - 2, line, fg, bg, 0);
+    }
+    if (pop_top > 0)
+        tbx_text(top, left + width - 1, 1, "\xe2\x96\xb4", TB_GREY, TB_DARK_GREY, 0);
+    if (pop_top + rows < n)
+        tbx_text(top + rows - 1, left + width - 1, 1, "\xe2\x96\xbe", TB_GREY, TB_DARK_GREY, 0);
+}
+
 bool tbc_field(tb_control *c)
 {
     return c && c->kind == TBC_TEXT && (tb_text_get_flags(c->te) & TB_TEXT_SINGLE_LINE);
@@ -248,6 +420,10 @@ void tb_set_value(tb_control *c, int value)
         if (value < 0) value = 0;
     } else if (c->kind == TBC_CHECK) {
         value = value != 0;
+    } else if (c->kind == TBC_POPUP) {
+        int n = popup_count(c);
+        if (value >= n) value = n - 1;
+        if (value < 0) value = 0;
     } else if (c->kind == TBC_RADIO || c->kind == TBC_TABS) {
         int n = c->text ? count_names(c->text) : 1;
         if (value >= n) value = n - 1;
@@ -279,6 +455,14 @@ void tb_set_text(tb_control *c, const char *text)
             c->columns = 4 + text_width(s, NULL);
         else if (c->kind == TBC_RADIO)
             radio_size(c);
+        else if (c->kind == TBC_POPUP) {
+            popup_size(c);
+            if (pop == c)
+                pop = NULL;
+            int n = popup_count(c);
+            if (c->value >= n)
+                c->value = n ? n - 1 : 0;
+        }
         tbx_invalidate();
     }
 }
@@ -334,7 +518,7 @@ bool tbc_takes_keys(tb_control *c)
     if (c->disabled)
         return false;
     return c->kind == TBC_LIST || c->kind == TBC_TEXT || c->kind == TBC_BUTTON
-        || c->kind == TBC_CHECK || c->kind == TBC_RADIO;
+        || c->kind == TBC_CHECK || c->kind == TBC_RADIO || c->kind == TBC_POPUP;
 }
 
 /* ---- Lists ---- */
@@ -587,6 +771,27 @@ static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
     }
 }
 
+/* A closed pop-up: a block like a button, the choice and an arrow. */
+static void paint_popup(tb_control *c, int row, int col, int cols)
+{
+    c->at_row = row;
+    c->at_column = col;
+    char name[64], b[80];
+    bool none = popup_count(c) == 0;
+    if (none)
+        strlcpy(name, "none", sizeof(name));
+    else
+        nth_name(c->text, c->value, name, sizeof(name));
+    int fg, bg;
+    block_colours(c, has_keys(c) || pop == c, false, &fg, &bg);
+    if (none && !c->disabled)
+        fg = TB_GREY;
+    tbx_fill(row, col, 1, cols, ' ', fg, bg, 0);
+    snprintf(b, sizeof(b), " %s", name);
+    tbx_text(row, col, cols - 2, b, fg, bg, 0);
+    tbx_text(row, col + cols - 2, 1, "\xe2\x96\xbe", fg, bg, 0);            /* ▾ */
+}
+
 /* A text field: the TextEdit area, with brackets just outside it. */
 /* A text field is a dark block, a shade lighter while it has the keys;
  * the spaces either side are part of it. */
@@ -627,6 +832,9 @@ void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
         break;
     case TBC_RADIO:
         paint_radio(c, row, col, rows, cols);
+        break;
+    case TBC_POPUP:
+        paint_popup(c, row, col, cols);
         break;
     }
 }

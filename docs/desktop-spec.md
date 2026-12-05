@@ -134,13 +134,13 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
   - Chosen over the kernel (drawing code in the kernel) and the boot loader (a second copy of the GPU driver, and its bar could only measure loading the kernel).
   - The screen is black for a moment before init starts; in QEMU, under a second.
 - **The sequence** (Paul's design, like macOS):
-  1. The logo comes up: the dark screen, the badge and "GS/OS 64", with a cursor flashing after the 4.
+  1. The screen comes up empty for a moment (0.3 s), then the logo fades in (0.7 s): the badge, "GS/OS 64" and the empty bar, with a cursor flashing after the 4 (Paul's design, 5 Dec 2026).
   2. About a second later, the bong.
-  3. The rainbow bar fills with real progress as GS/OS loads what it needs (start-up items, the name list, login ready). With little to load it's quick; it slows naturally as startup grows. No made-up minimum time.
+  3. The rainbow bar fills with real progress as GS/OS loads what it needs (start-up items, the name list, login ready). It glides to each new point at a steady speed (empty to full in 1.5 s, Paul's design), so the filling can be seen, and never runs ahead of the real progress. With little to load it's quick; it slows naturally as startup grows. No made-up minimum time.
   4. When loading is done, the screen fades to black. If the bong is still ringing, the fade waits for it to end, so the sound is never cut short.
   5. Then the login.
 - **A fade** dims the whole picture a step at a time, about 30 steps over half a second.
-- **In stage 1**, before the graphical login exists, the screen stays black after the fade and the text login is on serial, as now. Before sound exists (stage 2), a silent chime of the same length stands in for the bong (Paul's choice), so the screen is up long enough to see.
+- **Until the graphical login exists**, the screen stays black after the fade and the text login is on serial, as now. With no sound card, or a chime that can't be played, a silent chime of the same length stands in (Paul's choice), so the screen is up just as long.
 - **Then the login.** Graphical, once it's built.
 - **After login, the user's mode decides:** CLI drops to text mode; Desktop goes on into the GUI.
 - **CLI mode on a screen** draws its text on the GS/OS screen, in our font. This is a small terminal of our own. The Pi needs it anyway, since it has no Terminal window.
@@ -275,6 +275,55 @@ Tested:
 - Refused as they should be: a compound letter that includes itself (fontTools itself goes round for ever on that one), an OTTO file, a font cut short, a text file. 
 - In QEMU: the name drawn under the badge; a broken font put in its place gives the grey message and the badge and bar still show.
 
+## Stage 2 done (5 Dec 2026): the boot chime
+
+**Decided on the way (Paul's choices):**
+
+- **The startup screen animates** (asked for when he saw it run): it comes up empty, then the logo fades in, and the bar glides to each point of real progress.
+- **The chime is a WAV built on the Mac.** A recipe in the repo (`sounds/startup.py`) is played by a small instrument (`tools/build-sounds.py`, Python's own library only, so nothing to set up) into a standard WAV. It goes on the disk as `System/Sounds/Startup`, type WAV, and GS/OS plays WAV files, so any sound could replace it. Chosen over GS/OS working the sound out live (no file, but no way to play other sounds) and a recording of Paul's own (played the same way, so still possible).
+- **The chime is "Swell"**: E-flat major seventh with a ninth on top (Eb, Bb, G, D, F), a mellow organ-like tone that swells in over 0.12 s and dies away over 3.2 s. Chosen over "Warm bell" (D-flat major 9, struck like a bell) and "Glass" (A major add 9, a quick rising spread; "too Windows"). Our own: not any Apple chime.
+
+**New idea: samples.** Sound is stored as a long list of numbers, each how far the speaker cone is pushed at one moment: 48,000 of them a second for each speaker (stereo), each 16 bits. A WAV file is those numbers with a short header saying how many a second and how many speakers.
+
+What's built:
+
+- **The sound driver:** `kernel/hal/qemu-virt/sound.c`, virtio-sound (QEMU's virtual sound card, virtio device 25). It sets up one playing stream (16-bit, the file's rate and channels), then hands the card the sound in pieces of a twentieth of a second. Each piece is three buffers: which stream, the samples, and an answer the card writes once it has played the piece, so counting answers tells how far the sound has got.
+- **The hardware layer's sound calls** (`hal.h`): `hal_sound_find`, `_can`, `_start`, `_queue`, `_done`, `_waiting`, `_stop`. The Pi will have its own.
+- **The kernel's side:** `kernel/core/sound.c`. The start-up list says `Sound: ready` or `Sound: none`. `GS_CALL_SOUND` (42), system programs only (a sound server that mixes everyone's sounds comes later): `GS_SOUND_PLAY` (a `struct gs_sound`: samples, bytes, rate, channels) copies the samples and returns at once; `GS_SOUND_LEFT` says how many ms are still to play; `GS_SOUND_STOP`. One sound at a time (`GS_ERR_BUSY`); up to 16 MB (`GS_SOUND_MAX`); a kind the card can't play gives the new `GS_ERR_BAD_FORMAT`. On every timer tick the kernel collects played pieces and hands over more, keeping half a second ahead. A sound plays to the end even if its program ends.
+- **libgs:** `gs_sound_play`, `gs_sound_left`, `gs_sound_stop`, and `gs_play_sound(path, &ms)`, which reads a WAV file (16-bit PCM, mono or stereo) and plays it (`userland/lib/sound.c`). Nothing in the file is trusted: every chunk's length is checked against what's left of the file. `gs_wav_parse` does the reading, apart, so it can be tested.
+- **bootscreen** plays `System/Sounds/Startup` about a second after the logo starts to come up, and the fade waits until `gs_sound_left` says it has finished.
+- **`make run`** gives QEMU a sound card played through the Mac's speakers (`-audiodev coreaudio`, `-device virtio-sound-device,streams=1`). One stream, for playing only, so macOS has no reason to ask for the microphone. `QEMU_AUDIO=...` changes where the sound goes (tests record it with `QEMU_AUDIO="wav,path=chime.wav"`). `make run-text` has no sound card. `make sounds` builds the chime; the disk build does it too.
+
+Tested (cloud workspace, QEMU 8.2, on test disks):
+
+- The chime recorded from QEMU's sound card: all 3.2 seconds.
+- A test program (kept out of the repo), 17 checks, run twice: quiet to start; a rate the card can't play and 3 channels refused; a bad address refused; nothing to play is fine; a 1-second sound plays, says about 1000 ms left, refuses a second sound while it plays, and ends after 990 ms; 44.1 kHz mono plays; stop; 30 rounds of play and stop at odd moments, then quiet and playing again; a missing WAV, a text file and the chime itself through `gs_play_sound`.
+- A user's own program is refused (`GS_ERR_DENIED`).
+- The WAV reader fuzzed on Linux under the address and undefined-behaviour checkers: 200,000 damaged copies of the chime (bytes changed, lengths made huge, cut short), each refused or read safely.
+- Start-up frames with the sound: empty screen, the logo fading in, the bar gliding to two thirds (start-up items, login) then on to full (the name list), the chime, then the fade once the chime has finished. Setup, login, `catalog`, `help`; `make run-text` says `Sound: none`.
+- Built and booted from your folder as it stood, with the other sessions' fonts.
+
+Not tested: sound on Paul's Mac (coreaudio), and the new window size there.
+
+## Stage 3 decided (5 Dec 2026): keyboard and mouse
+
+Paul's choices, asked one at a time:
+
+**New idea: virtio input.** QEMU's keyboard, mouse and tablet are all one kind of virtio device. Each sends small events: key down, key up, moved, button pressed. One driver in the hardware layer covers them all.
+
+- **The pointer: both kinds, the tablet in QEMU.** The driver and kernel take "moved by" events (a mouse) and "is at" events (a tablet). `make run` gives QEMU a tablet, so the Mac pointer slides in and out of the window with no grabbing. The Pi's USB mouse fits later with no change above the hardware layer. Chosen over a mouse only (grabbing on the Mac) and a tablet only.
+- **Events reach programs through a new input call.** One system program at a time opens the input and collects events from a queue in the kernel; collecting sleeps until an event comes. If the queue fills, pointer moves are merged, so a key is never lost. Users' programs are refused; they'll get events from the window server. Chosen over posting to a letterbox (16 messages, too few for a moving pointer).
+- **Key numbers are USB's** (HID usage codes) above the hardware layer. The Pi 400's keyboard sends them as they are; QEMU's Linux numbers are converted by a table in the hardware layer. The Mac's Command key arrives as USB's GUI key, the system key in the design notes, as do the Pi key and the Windows key. Chosen over Linux's numbers and our own.
+- **Letters are worked out in libgs, from layout files**, as macOS and Linux desktops do (only Linux's old text console does it in the kernel). Programs get both the key number (for games and shortcuts) and the letter (for typing), as on macOS. Each person picks their layout; the kernel only passes key numbers on. Chosen over the kernel (policy in the kernel) and tables built into libgs.
+- **The first user is the start of `System/windowserver`.** It starts when the startup screen has faded, owns the screen and input, fills the screen with #1C1C24 and shows the pointer. Keys are printed in grey on the serial console as letters, for now. Stage 4's login plugs into it. This changes "the screen stays black after the fade": it shows the dark grey and the pointer instead. Chosen over a throwaway test program.
+- **The pointer is black with a white edge**, the classic IIgs look, drawn with Ink and shown by the display as the hardware pointer. Chosen over white with a dark edge and a rainbow band.
+- **Key repeats are made by the window server.** The hardware layer passes on only real down and up, dropping any repeats a device sends (USB keyboards don't repeat at all). The pause and speed are each person's own settings (default about half a second, then 30 a second), set later in the Keyboard panel. Chosen over the kernel making repeats (a system-wide policy in the kernel) and trusting the device (the Pi would have none).
+- **Layouts are JSON files** (Paul's choice), in `System/Keyboards`, type JSON, no extension. Each key is its USB number, then what it types plain, with Shift, with Alt, with Alt-Shift, plus a section for dead keys (two-step accents, like Alt-E then E for é). JSON has no comments, so notes can't go inside a layout.
+- **Read by our own JSON reader** in libgs, checking every length and depth, fuzzed on Linux under the address checker, like the font and WAV checkers. Chosen over jsmn (it only finds where things are) and cJSON (thousands of lines, a tree of small pieces).
+- **Three layouts:** `British (Mac)` (the default for now, since Paul tests on a Mac), `British` (PC, the Pi 400's UK keyboard) and `US`. A Mac's British keyboard and a PC's put some symbols in different places (Shift-2 is `@` on a Mac, `"` on a PC).
+
+Still to check while building: whether QEMU's Mac window hides the Mac pointer over a tablet; how QEMU passes the Mac's own repeats; whether the `§` and `` ` `` keys come through swapped on a British Mac keyboard; whether QEMU's window keeps Command-key shortcuts for itself.
+
 ## Stages
 
 Paul's steer: start with the startup screen, then drop to text mode and log in through the shell as now. Then build up from there.
@@ -282,8 +331,8 @@ Paul's steer: start with the startup screen, then drop to text mode and log in t
 The build plan's steps 16 to 22 still all happen, but in a new order, because the graphical login now comes before windows. The step numbers are kept in brackets.
 
 1. **Startup screen and our font** (16): the virtio-gpu driver in the hardware layer, the screen interface, Ink, our font (inspired by the IIgs Shaston font), and the startup screen with the badge, "GS/OS 64" in our own lettering and the progress bar. Then the text login on serial, exactly as now. QEMU gets a window; screenshots taken in the cloud workspace with QEMU's `screendump`. The font was brought into this stage (Paul's choice), so the startup screen is complete from the start.
-2. **The boot chime** (21, brought forward): a sound driver in the hardware layer (QEMU's virtio sound device, if it plays on Paul's Mac) and an original chime.
-3. **Keyboard and mouse** (17): QEMU's virtio input devices, in the hardware layer.
+2. **The boot chime** (21, brought forward): a sound driver in the hardware layer (QEMU's virtio sound device) and an original chime. **Done 5 Dec 2026** (above).
+3. **Keyboard and mouse** (17): QEMU's virtio input devices, in the hardware layer. Decided 5 Dec 2026 (above).
 4. **Graphical login** (20, brought forward): round coloured user icons, a password box, Shut Down and Restart.
 5. **CLI on the screen** (new): text mode drawn on the GS/OS screen in our font, so CLI mode works with a screen and no serial line. The serial line keeps working too.
 6. **Windows** (18): title bars, auto-hide, scroll bars, and the Toolbox's graphics back end.
@@ -300,7 +349,6 @@ Asked one at a time, before the stage that needs them.
 - None left. 1080p for now; choosing 720p becomes a Display panel setting later.
 
 **Later stages**
-- The chime: how it's made
 - The graphical login's details
 - The CLI on screen: size, colours, and how it shares the screen with the desktop. It needs a terminal emulator (to understand the escape codes our programs send: colours, cursor moves, the size question). Options to weigh then: our own small one, the parsing part of cterm (github.com/uint23/cterm, ISC licence, a whole X11 app with BDF fonts only), or libvterm. Not needed for stage 1: the text login stays in the Mac's Terminal
 - The Toolbox's graphics back end: how text cells become pixels

@@ -146,6 +146,7 @@ Controls sit inside a window's content, placed by row and column.
 | Check box | `☑` or `☐`, then the name; the name is a white block while it has the keys | Tick box |
 | Radio buttons | `◉` on the one chosen, `○` on the others; the chosen name is a white block while it has the keys | Radio buttons |
 | Text field | A dark block, a shade lighter with the keys | Text box |
+| Pop-up | A block like a button, ` sam ▾`; opens a small menu under it | Pop-up menu |
 | List | Rows with a blue highlight bar, optional columns | Scrolling list with headings you can click to sort |
 | Tabs | `Tasks  Shells  Activity`, the current one underlined | Tabs along the top |
 | Bar | `██████░░░░  60%` | Smooth bar |
@@ -157,6 +158,8 @@ tb_control *tb_new_button(tb_window *w, int row, int column, const char *name, i
 tb_control *tb_new_check(tb_window *w, int row, int column, const char *name);
 tb_control *tb_new_radio(tb_window *w, int row, int column, const char *names, int flags);  /* "Spaces|Tabs", TB_RADIO_DOWN */
 tb_control *tb_new_field(tb_window *w, int row, int column, int columns, const char *text);
+tb_control *tb_new_popup(tb_window *w, int row, int column, int columns, const char *names);  /* "sam|bob"; 0 columns: fit */
+void tb_popup_name(tb_control *c, char *out, usize max);   /* the chosen name */
 usize tb_get_text(tb_control *c, char *out, usize max);
 void tb_focus(tb_control *c);   tb_control *tb_get_focus(tb_window *w);
 void tb_enable(tb_control *c, bool enabled);          /* false greys it out */
@@ -174,6 +177,7 @@ void tb_dispose_control(tb_control *c);                /* free it */
 - **A text field is a one-line TextEdit area** (Paul's decision), made with the `TB_TEXT_SINGLE_LINE` flag. It gets selection, undo, cut, copy, paste and UTF-8 for free. Newlines put into it become spaces; Return, Tab, Up and Down pass on to the window. Tabbing into one selects its text, ready to type over.
 - **How controls look in text** (Paul's decision, 5 Dec 2026: square blocks of colour, no brackets): buttons are blocks in dark grey (238) with white words; the default button is blue (38) with black words; the control with the keys turns white with black words; a text field is a darker block (236), one shade lighter (238) with the keys. Alerts' buttons look the same. Check boxes and radio buttons are symbols (☑ ☐ ◉ ○) in light grey, so ones stacked under each other never join into a bar (Paul's choice, 5 Dec 2026); the one with the keys has a white symbol and its name in a white block.
 - **Greyed out** (built after 0.8): `tb_enable(c, false)` greys a control out, `tb_enable(c, true)` brings it back, `tb_is_enabled(c)` asks. A greyed-out control is a darker block (236) with dim words (242), Tab skips it, and keys never reach it; if it had the keys, the next control gets them. A greyed-out default button means Return does nothing. Lists, tabs, labels and text areas can be greyed out too. Two colours were added for this: `TB_DARKER_GREY` and `TB_DIM_GREY`.
+- **Pop-ups** (built 5 Dec 2026, for System Settings > Apps; Paul's choice, like the IIgs pop-up menus): one control holding its choices, like a radio set. With the keys, Space, Return or Down opens a small menu under it (above it if there's no room), with a tick by the current choice and the highlight blue. Up, Down, Home and End move; a letter jumps to the next name starting with it; Return or Space picks, giving `TB_EVENT_CONTROL` if the choice changed; Esc closes it unchanged; Tab closes it and moves on. With no choices ("") it shows a grey "none" and doesn't open. `tb_set_text` changes the choices and keeps the value if it's still in range. Greyed out and disposing work as for other controls.
 - **Selected text** is blue with black words while its field or area has the keys, grey when it hasn't (as lists do), and not shown when greyed out.
 - A control's value is read and set with `tb_get_value` and `tb_set_value`. For a list, that's the chosen row; for a check box 0 or 1; for a text field, use `tb_get_text` and `tb_set_text`.
 
@@ -353,6 +357,7 @@ After step 7, everything the editor needs is ready.
 
 ## Build progress
 
+- **Pop-ups, done (5 Dec 2026, after 0.8):** `tb_new_popup`, as above. Tested in QEMU in System Settings > Apps: opening, moving, picking, greyed out for a person who can't change the list.
 - **New look and greyed-out controls, done (5 Dec 2026, after 0.8):** controls as blocks of colour, `tb_enable`, as above. Tested in QEMU with `tbdemo`: window 1's "Others greyed out" check box greys out Beep, Loud, the radio buttons and a text field (Tab then skips them); View > Text Settings… has a greyed-out Help button that Tab skips; the Find, Save and "Save changes?" boxes in the new look. The AddressSanitizer test from disposing still passes, as does the Dispose Test.
 - **Disposing, done (5 Dec 2026, after 0.8):** `tb_dispose_window`, `tb_dispose_control`, `tb_dispose_text`, `tb_dispose_menu`, as above. Tested on Linux under AddressSanitizer with 60,000 random rounds of making, disposing, showing, hiding, keys (menus opened too) and painting: no leaks, no use after free. In QEMU, `tbdemo`'s File > Dispose Test makes and disposes 2,000 dialogs (each with a text area, a 20-row list, a field and a button): free memory is the same before and after. With hiding instead of disposing, each run loses about 42 MB.
 - **Polite quit, done (5 Dec 2026, after 0.8):** `TB_EVENT_QUIT` and `tb_cancel_quit`, as above, with the kernel's `GS_CALL_QUIT` and libgs's `gs_quit_programs`. Tested in QEMU with `tbdemo`: logout from another shell (Cancel, then Save through the Save dialog, then Don't Save), shutdown, restart with Esc, an unedited `tbdemo` quitting at once, a listening program that never answers (stopped after 5 seconds), and Ctrl-T's Stop (still instant).

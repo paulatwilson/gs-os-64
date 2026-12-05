@@ -4,9 +4,13 @@
  *   Appearance   CLI Colour: your prompt and welcome
  *   Startup      Start Mode: CLI or GUI (the desktop)
  *   File Colours the colour each file type shows in, in cat
+ *   Apps         who may run each app (run lists, runlist.h)
  *
- * Everything here is yours alone: it's kept in Home/Settings/System
- * Settings.ini (settings.h), which only you can read. A change is saved
+ * Everything but Apps is yours alone: it's kept in Home/Settings/System
+ * Settings.ini (settings.h), which only you can read. Apps changes each
+ * app's own package.info, so it's for everyone; anyone may look, and
+ * only those with U on an app's package.info (its owner and admins, by
+ * default) may change it. A change is saved
  * as soon as it's made, as on a Mac; the shell picks up the colour at
  * its next prompt, and the start mode counts from your next login.
  *
@@ -15,13 +19,16 @@
 
 #include "toolbox.h"
 #include "settings.h"
+#include "names.h"
+#include "runlist.h"
+#include "accounts.h"
 
 #define SIDEBAR_COLS 18
 #define PANEL_COL    (SIDEBAR_COLS + 4)
 #define PANEL_COLS   46
 
-enum { PANEL_APPEARANCE, PANEL_STARTUP, PANEL_FILES, PANELS };
-static const char *const panel_names[PANELS] = { "Appearance", "Startup", "File Colours" };
+enum { PANEL_APPEARANCE, PANEL_STARTUP, PANEL_FILES, PANEL_APPS, PANELS };
+static const char *const panel_names[PANELS] = { "Appearance", "Startup", "File Colours", "Apps" };
 #define WINDOW_ROWS 17
 
 static gs_settings *cfg;
@@ -31,7 +38,7 @@ static int close_item, quit_item;
 static tb_control *sidebar;
 
 /* Each panel's controls, so the panel can be shown or hidden. */
-#define MAX_PANEL_CONTROLS 8
+#define MAX_PANEL_CONTROLS 20
 static tb_control *panel_controls[PANELS][MAX_PANEL_CONTROLS];
 static int panel_count[PANELS];
 static tb_control *panel_first[PANELS];     /* where Tab or Return lands */
@@ -40,6 +47,9 @@ static int shown = -1;
 static tb_control *colour_radio, *preview;
 static tb_control *mode_radio, *mode_note;
 static tb_control *types_list, *type_colour_radio, *defaults_button;
+static tb_control *apps_list, *apps_status, *runs_list, *remove_button, *open_button, *owner_button;
+static tb_control *people_popup, *add_person_button, *groups_popup, *add_group_button;
+static tb_control *rights_label, *apps_note;
 
 /* ---- Building the panels ---- */
 
@@ -125,6 +135,224 @@ static void build_file_colours(void)
     panel_first[p] = types_list;
 }
 
+
+/* ---- Apps: who may run each one ---- */
+
+#define MAX_APPS 128
+struct app {
+    char path[GSNAMES_PATH_MAX + 64];
+    char name[64];
+};
+static struct app apps[MAX_APPS];
+static int app_count;
+static struct gs_run_list run;          /* the chosen app's */
+/* What each row of runs_list is: a group, then the people. */
+static bool run_row_person[2 * GS_RUN_NAMES_MAX];
+static char run_row_name[2 * GS_RUN_NAMES_MAX][GS_RUN_NAME_MAX];
+
+static void read_apps(const char *folder, const char *where)
+{
+    int fd = gs_open(folder, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return;
+    struct gs_file_info info;
+    while (app_count < MAX_APPS && gs_read_folder(fd, &info) == 1) {
+        if (!(info.flags & GS_FLAG_FOLDER) || strcmp(info.type, "APP") != 0)
+            continue;
+        struct app *a = &apps[app_count];
+        path_join(a->path, sizeof(a->path), folder, info.name);
+        strlcpy(a->name, info.name, sizeof(a->name));
+        char row[128];
+        snprintf(row, sizeof(row), "%s|%s", info.name, where);
+        tb_list_set_row(apps_list, app_count, row);
+        app_count++;
+    }
+    gs_close(fd);
+}
+
+static void list_apps(void)
+{
+    struct gs_names_where w;
+    gs_names_where(&w);
+    app_count = 0;
+    read_apps(w.apps, "Apps");
+    read_apps(w.home_apps, "Your Apps");
+    read_apps(w.commands, "Command");
+    tb_list_set_count(apps_list, app_count);
+}
+
+struct people_text { char *out; usize size; };
+
+static void add_person_choice(void *ctx, const char *name)
+{
+    struct people_text *t = ctx;
+    for (int i = 0; i < run.people_count; i++)
+        if (strcmp(run.people[i], name) == 0)
+            return;                          /* on the list already */
+    if (t->out[0])
+        strlcat(t->out, "|", t->size);
+    strlcat(t->out, name, t->size);
+}
+
+/* Everything on the Apps panel, from the chosen app's package.info. */
+static void show_app(void)
+{
+    char text[160];
+    memset(&run, 0, sizeof(run));
+    int at = tb_get_value(apps_list);
+    bool have = app_count > 0 && gs_run_list_read(apps[at].path, &run) == GS_OK;
+    bool can = have && run.can_change;
+
+    if (!have)
+        tb_set_text(apps_status, app_count ? "Its package.info couldn't be read." : "No apps found.");
+    else if (!run.restricted)
+        tb_set_text(apps_status, "Anyone with X may run it.");
+    else {
+        char owner[40];
+        user_name(run.owner, owner, sizeof(owner));
+        bool names = run.group_count + run.people_count > 0;
+        snprintf(text, sizeof(text),
+                 names ? "Its owner (%s), its group (%s), and:" : "Only its owner (%s) and group (%s).",
+                 owner, group_name(run.group));
+        tb_set_text(apps_status, text);
+    }
+
+    int rows = 0;
+    for (int i = 0; i < run.group_count; i++) {
+        snprintf(text, sizeof(text), "%s|group", run.groups[i]);
+        tb_list_set_row(runs_list, rows, text);
+        run_row_person[rows] = false;
+        strlcpy(run_row_name[rows++], run.groups[i], GS_RUN_NAME_MAX);
+    }
+    for (int i = 0; i < run.people_count; i++) {
+        snprintf(text, sizeof(text), "%s|person", run.people[i]);
+        tb_list_set_row(runs_list, rows, text);
+        run_row_person[rows] = true;
+        strlcpy(run_row_name[rows++], run.people[i], GS_RUN_NAME_MAX);
+    }
+    tb_list_set_count(runs_list, rows);
+    tb_show_control(runs_list, run.restricted);
+
+    /* The pop-ups offer only people and groups not on the list, so
+     * nobody can be added twice or by a wrong name. */
+    static char people[1024];
+    people[0] = '\0';
+    struct people_text t = { people, sizeof(people) };
+    if (have)
+        gs_run_people_each(add_person_choice, &t);
+    tb_set_text(people_popup, people);
+    char groups[64] = "";
+    for (int g = 0; g < GS_RUN_GROUP_COUNT && have; g++) {
+        bool listed = false;
+        for (int i = 0; i < run.group_count; i++)
+            if (strcmp(run.groups[i], gs_run_group_names[g]) == 0)
+                listed = true;
+        if (!listed) {
+            if (groups[0])
+                strlcat(groups, "|", sizeof(groups));
+            strlcat(groups, gs_run_group_names[g], sizeof(groups));
+        }
+    }
+    tb_set_text(groups_popup, groups);
+
+    tb_enable(runs_list, rows > 0);
+    tb_enable(remove_button, can && rows > 0);
+    tb_enable(open_button, can && run.restricted);
+    tb_enable(owner_button, can && (!run.restricted || rows > 0));
+    tb_enable(people_popup, can && people[0]);
+    tb_enable(add_person_button, can && people[0]);
+    tb_enable(groups_popup, can && groups[0]);
+    tb_enable(add_group_button, can && groups[0]);
+
+    if (!have || !run.rights[0])
+        snprintf(text, sizeof(text), "Rights: none");
+    else
+        snprintf(text, sizeof(text), "Rights: %s%s", run.rights,
+                 run.rights_count ? "" : " (don't count here)");
+    tb_set_text(rights_label, text);
+
+    if (have && !can) {
+        tb_set_text(apps_note, "Only its owner or an admin can change this.");
+        tb_set_colour(apps_note, TB_YELLOW);
+    } else {
+        tb_set_text(apps_note, "Rights are set when GS/OS is built.");
+        tb_set_colour(apps_note, TB_GREY);
+    }
+}
+
+static void build_apps(void)
+{
+    int p = PANEL_APPS;
+    label(p, 1, "Apps", TB_WHITE);
+    label(p, 2, "Who may run each app. This is for everyone.", TB_GREY);
+    static const int widths[] = { 26 };
+    apps_list = add(p, tb_new_list(win, 3, PANEL_COL, 6, PANEL_COLS, NULL, widths));
+    apps_status = label(p, 9, "", 0);
+    static const int run_widths[] = { 14 };
+    runs_list = add(p, tb_new_list(win, 10, PANEL_COL, 3, 22, NULL, run_widths));
+    remove_button = add(p, tb_new_button(win, 10, PANEL_COL + 24, "Remove", 0));
+    open_button = add(p, tb_new_button(win, 11, PANEL_COL + 24, "Anyone Can Run It", 0));
+    owner_button = add(p, tb_new_button(win, 12, PANEL_COL + 24, "Owner Only", 0));
+    label(p, 13, "Person", 0);
+    people_popup = add(p, tb_new_popup(win, 13, PANEL_COL + 8, 14, ""));
+    add_person_button = add(p, tb_new_button(win, 13, PANEL_COL + 24, "Add", 0));
+    label(p, 14, "Group", 0);
+    groups_popup = add(p, tb_new_popup(win, 14, PANEL_COL + 8, 14, ""));
+    add_group_button = add(p, tb_new_button(win, 14, PANEL_COL + 24, "Add", 0));
+    rights_label = label(p, 15, "", 0);
+    apps_note = label(p, 16, "", TB_GREY);
+    list_apps();
+    panel_first[p] = apps_list;
+}
+
+static void run_list_failed(int err)
+{
+    char m[200];
+    if (err == GS_ERR_DENIED)
+        snprintf(m, sizeof(m), "You can't change who can run %s.", apps[tb_get_value(apps_list)].name);
+    else
+        snprintf(m, sizeof(m), "That couldn't be changed: %s.", gs_error_text(err));
+    tb_alert(TB_STOP, m, "OK");
+}
+
+/* A button on the Apps panel. True if it was one. */
+static bool apps_changed(tb_control *c)
+{
+    const char *path = app_count ? apps[tb_get_value(apps_list)].path : NULL;
+    const char *name = app_count ? apps[tb_get_value(apps_list)].name : "";
+    char who[GS_RUN_NAME_MAX], m[200];
+    int err = GS_OK;
+    if (!path)
+        return c == remove_button || c == open_button || c == owner_button ||
+               c == add_person_button || c == add_group_button;
+    if (c == add_person_button || c == add_group_button) {
+        bool person = c == add_person_button;
+        tb_popup_name(person ? people_popup : groups_popup, who, sizeof(who));
+        if (who[0])
+            err = gs_run_list_add(path, person, who);
+    } else if (c == remove_button) {
+        int r = tb_get_value(runs_list);
+        if (r < run.group_count + run.people_count)
+            err = gs_run_list_remove(path, run_row_person[r], run_row_name[r]);
+    } else if (c == open_button) {
+        snprintf(m, sizeof(m), "Let anyone with X run \xe2\x80\x9c%s\xe2\x80\x9d?", name);
+        if (tb_alert(TB_CAUTION, m, "Anyone Can Run It|Cancel") != 0)    /* Cancel is the default */
+            return true;
+        err = gs_run_list_open(path);
+    } else if (c == owner_button) {
+        snprintf(m, sizeof(m), "Only the owner and owner group may run \xe2\x80\x9c%s\xe2\x80\x9d?", name);
+        if (tb_alert(TB_CAUTION, m, "Owner Only|Cancel") != 0)
+            return true;
+        err = gs_run_list_close(path);
+    } else {
+        return false;
+    }
+    if (err && err != GS_ERR_EXISTS)
+        run_list_failed(err);
+    show_app();
+    return true;
+}
+
 /* The preview in the chosen colour; the desktop note only for GUI. */
 static void update(void)
 {
@@ -139,10 +367,14 @@ static void show_panel(int panel)
     if (panel == shown)
         return;
     shown = panel;
+    tb_set_info(win, panel == PANEL_APPS ? "Apps: who may run each one, for everyone."
+                                         : "Your own settings: other people have theirs.");
     for (int p = 0; p < PANELS; p++)
         for (int i = 0; i < panel_count[p]; i++)
             tb_show_control(panel_controls[p][i], p == panel);
     update();
+    if (panel == PANEL_APPS)
+        show_app();             /* tb_show_control showed the run list too */
 }
 
 /* ---- Saving ---- */
@@ -161,6 +393,8 @@ static void save(void)
 
 static void changed(tb_control *c)
 {
+    if (apps_changed(c))
+        return;
     if (c == colour_radio)
         gs_settings_set_colour(cfg, GS_SET_COLOUR, tb_get_value(c));
     else if (c == mode_radio)
@@ -231,6 +465,7 @@ int main(void)
     build_appearance(colour);
     build_startup(strcmp(mode, "desktop") == 0);
     build_file_colours();
+    build_apps();
     show_panel(PANEL_APPEARANCE);
     tb_show_window(win);
     tb_focus(sidebar);
@@ -243,12 +478,19 @@ int main(void)
                 show_panel(e.item);
             else if (e.control == types_list)
                 show_file_colours();
+            else if (e.control == apps_list)
+                show_app();
             break;
         case TB_EVENT_CONTROL:
             if (e.control == sidebar)
                 tb_focus(panel_first[shown]);       /* Return: into the panel */
             else if (e.control == types_list)
                 tb_focus(type_colour_radio);        /* Return: on to its colour */
+            else if (e.control == apps_list)
+                tb_focus(tb_is_enabled(people_popup) ? people_popup : runs_list);
+            else if (e.control == people_popup || e.control == groups_popup ||
+                     e.control == runs_list)
+                ;                                   /* a choice: nothing saved yet */
             else
                 changed(e.control);
             break;

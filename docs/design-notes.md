@@ -33,7 +33,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - **Desktop mode:** the full graphical Finder
 - **Switching:** the default mode comes from settings; you can swap between CLI and Desktop at any time while running
 - **Startup screen:** dark screen, the disk badge in the centre, "GS/OS 64" beneath with a cursor (the Apple IIe's checkerboard) flashing twice a second after the 4, and a slim progress bar that fills in the rainbow colours
-- **Boot chime:** original, plays at startup
+- **Boot chime:** original, plays at startup: "Swell", E-flat major seventh with a ninth, a mellow organ-like swell (Paul's choice, 5 Dec 2026). A standard WAV, `System/Sounds/Startup`, built on the Mac from `sounds/startup.py`
 - **Login:** pick a user from round coloured icons, then type a password; Shut Down and Restart sit at the bottom
 - **CLI login:** banner with a rainbow strip and version, then type a user name and password; no user list is shown, so a future SSH server never gives user names away. At the computer itself (console 0) a grey line says to type `shutdown` as the user to turn off, with no login needed; anywhere else (SSH) it's just a name that doesn't match. `shutdown` can't be a user name
 - **After CLI login:** the disk badge in text (half-block dots, drawn in `login.c`) with GS/OS 64 under it, then a welcome line with the last login time, then the prompt in the user's home folder
@@ -80,7 +80,13 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - The system itself (init, login) needs no rights: that's how `shutdown` at the login prompt works, at the computer itself only
 - Starting set: `shutdown` and `restart` are `run groups = admin`, `rights = power`. Everything else is open
 - People are matched by user name (capitals count), groups by name (capitals don't)
-- Next: a command (or a System Settings panel) to edit run lists, rights for other powerful things (stopping other people's tasks, changing settings), and people in more than one group, as in Linux
+- **Editing run lists (built 5 Dec 2026).** Paul's decisions: both a command and a panel, sharing one piece of libgs (`runlist.h` / `runlist.c`), so the two can't disagree; the command is part of `access`, so "who may do what" is in one place; anyone with U on `package.info` may change a list (the same rule as any file, so a text editor and the tools agree; by default the owner and admins); rights are shown but only set at build time; a run list changed in GS/OS survives `make`; only real people and groups can be added, picked from pop-ups in the panel (so names can't be wrong) and refused if unknown in the command, with Tab completing them
+- `access <app>` shows the run list and rights under the letters. `access <app> run people + sam` (or `- sam`), `run groups + admin`, `run owner` (owner and owner group only: both lines, empty), `run open` (both lines taken out: anyone with X). `access <app> rights ...` says rights are set when GS/OS is built
+- System Settings > Apps: every app in `/Apps`, `Home/Apps` and `System/Commands`; who may run the chosen one; Person and Group pop-ups (only those not already listed) with Add; Remove; "Anyone Can Run It" and "Owner Only", each after a Caution alert with Cancel the default. Everyone may look; without U on the app's `package.info` the controls are greyed out with a note
+- `make` and GS/OS changes: `mkvol runlist` keeps a note of what it last wrote (`built run groups = admin`, or `(none)` for no line). At `make`, a line that still matches it gets the source's value; one that doesn't was changed in GS/OS and is kept, with a note. Rights always come from the source
+- Someone given `power` who isn't an admin may ask anyone's programs to quit, and stop them, during a shutdown or restart (Paul's decision), since turning off ends them anyway. The kernel's rule (`may_quit` in `process.c`): an admin, the person who started it, or a program with `RIGHT_POWER`. The right is never passed on, so the task menu's Stop still needs admin
+- `shutdown -f` and `restart -f` (Paul's call) turn off at once without asking programs; if other people's programs are running, a yellow warning says how many and needs Y
+- Next: rights for other powerful things (stopping other people's tasks, changing settings), and people in more than one group, as in Linux
 
 **First-time setup**
 
@@ -245,7 +251,7 @@ The desktop is dark, with the six retro rainbow colours as highlights.
 - In CLI mode, the same panels open as text menus
 - Startup panel: start in CLI or Desktop, boot chime on or off, chime volume, log in as a set user or ask each time
 - Access: changing settings is admin only to start; wider access can come later
-- **Built first (5 Dec 2026): System Settings**, for each person's own settings, like macOS's System Settings. Panels so far: Appearance (CLI colour), Startup (start in CLI or GUI) and File Colours (the colour each file type shows in, in cat; defaults match the Finder folder colours, and only changed colours are written to the file). These live in `Home/Settings/System Settings.ini`, not the shared `System/Accounts`, so each person has their own. Panels are built into the app for now, not separate CDev programs
+- **Built first (5 Dec 2026): System Settings**, for each person's own settings, like macOS's System Settings. Panels so far: Appearance (CLI colour), Startup (start in CLI or GUI) and File Colours (the colour each file type shows in, in cat; defaults match the Finder folder colours, and only changed colours are written to the file). These live in `Home/Settings/System Settings.ini`, not the shared `System/Accounts`, so each person has their own. Also Apps (5 Dec 2026): who may run each app, for everyone, changed in each app's `package.info` (see Run lists and rights). Panels are built into the app for now, not separate CDev programs
 
 **Alerts**
 
@@ -422,6 +428,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - **Ink** (piece 2), our drawing library, runs inside programs: smooth rectangles, rounded rectangles, circles, and any outline of lines, curves and arcs, with cut-outs, all in points. The badge is drawn from its shapes each time
 - **Letterboxes** (piece 3; Paul's choices): short messages between running programs. A program opens a letterbox by name; plain names are the system's, others start with the user's name and a slash (`paul/notes`). Who may post is set at opening (anyone, same user and the system, system only); the kernel stamps each message with the sender's task and user. Up to 256 bytes, 16 waiting; collecting sleeps until a post wakes it. First user: init telling `bootscreen` how far start-up has got
 - **Text** (piece 4): fonts are standard TrueType. Every font is checked by our own checker before stb_truetype (v1.28) reads it; Ink fills the letters. No kerning yet
+- **Sound** (stage 2, 5 Dec 2026): the kernel plays one sound at a time for a system program (`GS_CALL_SOUND`), feeding the card from the timer tick; the driver is in the hardware layer (`kernel/hal/qemu-virt/sound.c`, virtio-sound). libgs plays WAV files (`gs_play_sound`), checking every length in the file first. The boot chime is the first user; a sound server that mixes everyone's sounds comes later
 - **Decimals for programs** (piece 2, Paul's choice): programs may use floating point. The kernel saves each program's decimal registers when a different program takes over (`kernel/arch/aarch64/fp.S`); the kernel itself still uses whole numbers only. libgs has `math.h`
 
 **Program memory** (built after 0.7, the first step towards a text editor)
@@ -493,7 +500,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 **Start-up** (like launchd on macOS or systemd on Linux)
 
 1. The kernel starts one program: `System/init`
-2. init starts `System/bootscreen`, the startup screen, first of all (Phase 4; not waited for). As each step below is done (each start-up item, the name list, login), init posts the progress to bootscreen's letterbox and the rainbow bar fills; on the last step it fades to black
+2. init starts `System/bootscreen`, the startup screen, first of all (Phase 4; not waited for). The screen comes up empty, the logo fades in, and the chime plays. As each step below is done (each start-up item, the name list, login), init posts the progress to bootscreen's letterbox and the rainbow bar glides on; once the last step is done and the chime has finished, it fades to black
 3. init starts every program in `System/Startup`: the system's background services, a nod to GS/OS's System.Setup folder
 4. init starts `System/nameupdate -full` once, to bring the name list up to date. It ends when done, so it isn't kept running, and init doesn't wait for it
 5. init starts login, which starts each user's shell
@@ -537,7 +544,7 @@ GS/OS 64 is built in small steps, each ending in something you can see working i
 
 **Phase 4: The desktop**
 
-Planning started 5 Dec 2026: see `docs/desktop-spec.md`. Paul's decisions so far: virtio-gpu in 2D, with the screen interface built around layers, a hardware pointer and changed areas (3D parked); every start shows the same graphical startup screen and chime, then the login, then CLI or Desktop by the user's mode; text login stays on the serial line (and later SSH). The steps below all still happen, in a new order (startup screen, font, chime, input, graphical login, CLI on screen, then windows onwards). Stage 1, piece 1 done (5 Dec 2026): the virtio-gpu driver, the screen call, and `System/bootscreen` filling the screen with our dark grey; `make run` opens a QEMU window, `make run-text` has no screen. Piece 2 done (5 Dec 2026): Ink, decimals for programs, and the badge and empty bar on the startup screen. Our font made (5 Dec 2026), ready for piece 4: Ada.64 and Ada.64 Mono, standard TrueType built with `make fonts` from `fonts/ada64`; "GS/OS 64" is now 26 points (twice 13, so one dot grid is sharp at both). Pieces 3 and 4 done (5 Dec 2026): letterboxes (messages between programs), the bar filling with real progress in six fixed bands, the fade, the font checker with stb_truetype, and "GS/OS 64" in Ada.64. Stage 1 is complete.
+Planning started 5 Dec 2026: see `docs/desktop-spec.md`. Paul's decisions so far: virtio-gpu in 2D, with the screen interface built around layers, a hardware pointer and changed areas (3D parked); every start shows the same graphical startup screen and chime, then the login, then CLI or Desktop by the user's mode; text login stays on the serial line (and later SSH). The steps below all still happen, in a new order (startup screen, font, chime, input, graphical login, CLI on screen, then windows onwards). Stage 1, piece 1 done (5 Dec 2026): the virtio-gpu driver, the screen call, and `System/bootscreen` filling the screen with our dark grey; `make run` opens a QEMU window, `make run-text` has no screen. Piece 2 done (5 Dec 2026): Ink, decimals for programs, and the badge and empty bar on the startup screen. Our font made (5 Dec 2026), ready for piece 4: Ada.64 and Ada.64 Mono, standard TrueType built with `make fonts` from `fonts/ada64`; "GS/OS 64" is now 26 points (twice 13, so one dot grid is sharp at both). Pieces 3 and 4 done (5 Dec 2026): letterboxes (messages between programs), the bar filling with real progress in six fixed bands, the fade, the font checker with stb_truetype, and "GS/OS 64" in Ada.64. Stage 1 is complete. Stage 2 done (5 Dec 2026): the boot chime ("Swell", a WAV built on the Mac), the virtio-sound driver and a sound call, and the startup screen animated (fade in, gliding bar).
 
 16. Graphics: draw to the screen, our font, the startup screen
 17. Mouse and keyboard input

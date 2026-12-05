@@ -261,8 +261,19 @@ tb_control *tb_new_radio(tb_window *w, int row, int column, const char *names, i
 /* A text field `columns` wide, brackets included, holding `text`. */
 tb_control *tb_new_field(tb_window *w, int row, int column, int columns, const char *text);
 
+/* A pop-up: a block showing the chosen name, like the IIgs pop-up menus
+ * (Paul's choice, 5 Dec 2026). With the keys, Space, Return or Down opens
+ * a small menu of the choices under it ("sam|bob"); Up and Down move,
+ * typing a letter jumps to the next name starting with it, Return or
+ * Space picks (TB_EVENT_CONTROL, `item` = the choice, if it changed), Esc
+ * or Tab closes it with nothing changed. `columns` 0 fits the widest name. With no choices ("")
+ * it shows "none" and doesn't open. tb_set_text changes the choices;
+ * tb_get_value is the choice; tb_popup_name gives its name. */
+tb_control *tb_new_popup(tb_window *w, int row, int column, int columns, const char *names);
+void tb_popup_name(tb_control *c, char *out, usize max);
+
 int  tb_get_value(tb_control *c);              /* list: the row; tabs: the tab; bar: percent;
-                                                  check box: 0 or 1; radio set: the choice */
+                                                  check box: 0 or 1; radio set, pop-up: the choice */
 void tb_set_value(tb_control *c, int value);
 void tb_set_text(tb_control *c, const char *text);  /* labels, buttons, check boxes, text fields */
 /* A text field's text (or a label's), as tb_text_get: copies up to

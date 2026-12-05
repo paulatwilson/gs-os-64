@@ -14,6 +14,8 @@
  *   mkvol lock   <image> <path>   (or unlock) the ProDOS lock
  *   mkvol app    <image> <path> <Mac binary> <binary name> [aliases] [description]
  *   mkvol setting <image> <package> <name> [value]   (no value: take it out)
+ *   mkvol runlist <image> <package> <name> [value]   the same for "run groups" or
+ *                                     "run people", keeping a change made in GS/OS
  *                make or update an application package (an APP folder).
  *                aliases: short names, e.g. "gsedit" or "cat, catalog"
  *                description: one line saying what it does, for help
@@ -500,6 +502,100 @@ static void set_package_setting(const char *app, const char *key, const char *va
         die(path, err);
 }
 
+/* Reads one setting from a package's package.info. False if there's no
+ * such line; *out gets the value (ended). */
+static bool get_package_setting(const char *app, const char *key, char *out, usize size)
+{
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/package.info", app);
+    struct gsfs_node n;
+    int err = gsfs_lookup(&fs, path, &n);
+    if (err)
+        die(path, err);
+    if (n.e.data.size > INFO_MAX) {
+        fprintf(stderr, "mkvol: %s is too big to read\n", path);
+        exit(1);
+    }
+    static char old[INFO_MAX];
+    i64 got = gsfs_read(&fs, &n, GSFS_DATA, 0, old, n.e.data.size);
+    if (got < 0)
+        die(path, (int)got);
+    char want[64];
+    snprintf(want, sizeof(want), "%s", key);
+    for (char *c = want; *c; c++)
+        *c = (char)tolower((unsigned char)*c);
+    for (usize i = 0; i < (usize)got;) {
+        usize e = i;
+        while (e < (usize)got && old[e] != '\n')
+            e++;
+        const char *line = old + i, *val;
+        usize len = e - i, vlen;
+        char k[64];
+        i = e < (usize)got ? e + 1 : e;
+        if (split_setting(line, len, k, sizeof(k), &val, &vlen) && !strcmp(k, want)) {
+            snprintf(out, size, "%.*s", (int)vlen, val);
+            return true;
+        }
+    }
+    out[0] = '\0';
+    return false;
+}
+
+/* "admin,sam  bob" as "admin, sam, bob", so lists written differently
+ * compare the same. */
+static void tidy_names(const char *in, char *out, usize size)
+{
+    usize o = 0;
+    out[0] = '\0';
+    for (const char *w = in; *w;) {
+        while (*w == ',' || *w == ' ' || *w == '\t')
+            w++;
+        const char *e = w;
+        while (*e && *e != ',' && *e != ' ' && *e != '\t')
+            e++;
+        if (e > w)
+            o += (usize)snprintf(out + o, o < size ? size - o : 0, "%s%.*s",
+                                 o ? ", " : "", (int)(e - w), w);
+        w = e;
+    }
+}
+
+#define NO_LINE "(none)"
+
+/* A run list line ("run groups" or "run people") from a command's
+ * source, without losing a change made in GS/OS (Paul's decision,
+ * 5 Dec 2026). "built <name>" remembers what make last put there:
+ * - the line still matches it: nobody changed it, so the source's value
+ *   goes in (and is remembered);
+ * - it doesn't: it was changed in GS/OS, so it's kept, with a note.
+ * A package from before "built" lines existed counts as unchanged. */
+static void set_package_run_list(const char *app, const char *key, const char *source)
+{
+    char built_key[80], now[1024], built[1024], a[1100], b[1100], src[1100];
+    snprintf(built_key, sizeof(built_key), "built %s", key);
+    bool has_now = get_package_setting(app, key, now, sizeof(now));
+    bool has_built = get_package_setting(app, built_key, built, sizeof(built));
+
+    if (has_now)
+        tidy_names(now, a, sizeof(a));
+    else
+        snprintf(a, sizeof(a), "%s", NO_LINE);
+    if (has_built)
+        snprintf(b, sizeof(b), "%s", built);
+    else
+        snprintf(b, sizeof(b), "%s", a);       /* only make set it before */
+    tidy_names(source, src, sizeof(src));
+
+    if (strcmp(a, b) != 0) {
+        const char *slash = strrchr(app, '/');
+        fprintf(stderr, "mkvol: %s: %s changed in GS/OS (%s), kept\n",
+                slash ? slash + 1 : app, key, has_now ? (a[0] ? a : "nobody") : "open");
+        return;
+    }
+    set_package_setting(app, key, src);
+    set_package_setting(app, built_key, src[0] ? src : NO_LINE);
+}
+
 /* ---- System/Names ----
  * The same rules GS/OS's System/nameupdate uses (common/gsnames.c), so a disk
  * made on the Mac starts with its list ready. Paths in the list are full,
@@ -608,6 +704,7 @@ static void usage(void)
         "  mkvol defrag <image> [path]\n"
         "  mkvol app    <image> <path> <Mac binary> <binary name> [aliases] [description]\n"
         "  mkvol setting <image> <package> <name> [value]   (no value: take it out)\n"
+        "  mkvol runlist <image> <package> <name> [value]   (keeps a change made in GS/OS)\n"
         "  mkvol names  <image>\n"
         "  mkvol access <image> <path> \"CRUD- -R--- -R---\" [run-as-owner]\n"
         "  mkvol owner  <image> <path> <uid> <group>\n"
@@ -779,6 +876,10 @@ int main(int argc, char **argv)
     } else if (!strcmp(cmd, "setting") && (argc == 5 || argc == 6)) {
         mount_image(image);
         set_package_setting(argv[3], argv[4], argc == 6 ? argv[5] : "");
+    } else if (!strcmp(cmd, "runlist") && (argc == 5 || argc == 6) &&
+               (!strcmp(argv[4], "run groups") || !strcmp(argv[4], "run people"))) {
+        mount_image(image);
+        set_package_run_list(argv[3], argv[4], argc == 6 ? argv[5] : "");
     } else if (!strcmp(cmd, "names") && argc == 3) {
         mount_image(image);
         update_names();

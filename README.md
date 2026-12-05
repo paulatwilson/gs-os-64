@@ -79,9 +79,12 @@ and the Toolbox for windowed programs.
   Settings as `settings`.
 - **System Settings** (`/Apps/System Settings`, or `settings`): your own
   settings, like macOS: panels down the left, the chosen one on the
-  right. Appearance has your CLI colour; Startup has CLI or GUI. Each
-  change is saved at once to your private `Home/Settings/System
-  Settings.ini`, so every person has their own. The shell shows a new
+  right. Appearance has your CLI colour; Startup has CLI or GUI. Apps shows who
+  may run each app, for everyone; an app's owner or an admin can change
+  it there, picking people and groups from pop-ups (that changes the
+  app's own `package.info`). Every other change is saved at once to your
+  private `Home/Settings/System Settings.ini`, so every person has their
+  own. The shell shows a new
   colour at its next prompt
 - **Hidden files**: `gs_set_hidden(path, yes/no)` hides a file or folder
   (needs U). It's its own attribute, apart from the lock. `cat -a` shows
@@ -165,6 +168,24 @@ and the Toolbox for windowed programs.
   gets none. The kernel checks both. `shutdown` and `restart` are for
   admins; at the login prompt, at the computer itself, anyone can type
   `shutdown` as the user to turn off.
+
+  To see or change a run list without a text editor:
+  ```
+  access "/Hard Disk/Apps/GS Edit"                     show it
+  access "/Hard Disk/Apps/GS Edit" run people + sam    sam may run it too
+  access "/Hard Disk/Apps/GS Edit" run people - sam    not any more
+  access "/Hard Disk/Apps/GS Edit" run groups + admin  so may admins
+  access "/Hard Disk/Apps/GS Edit" run owner           owner and owner group only
+  access "/Hard Disk/Apps/GS Edit" run open            anyone with X
+  ```
+  Tab completes people and group names, and only real ones are taken.
+  System Settings > Apps does the same with pop-ups. Changing a list
+  needs U on the app's `package.info` (its owner and admins, by default).
+  Rights can't be changed inside GS/OS: they're set when it's built.
+  Someone given `power` who isn't an admin can ask everyone's programs to
+  quit before turning off. `shutdown -f` and `restart -f` turn off at
+  once, asking nothing (Y to confirm if other people's programs are
+  running).
 - **Homes**: each user has `Apps`, `Desktop`, `Documents`, `Settings` and
   `Startup` in their private home. Apps in `/Apps` are for everyone (admins
   install them); apps in `Home/Apps` are just for you.
@@ -241,7 +262,8 @@ make run
 ```
 
 A QEMU window opens showing the GS/OS screen (for now, the startup
-screen, which fades to black when start-up is done). The text login stays here in Terminal: type in
+screen and its chime, through your Mac's speakers; it fades to black
+when start-up is done). The text login stays here in Terminal: type in
 Terminal, not the window. For no window at all, use `make run-text`.
 
 **4. Quit**
@@ -259,6 +281,7 @@ this; GS/OS 64 changes it so Ctrl-A can reach programs, for Select All.)
 | `make run-kernel` | Boot the kernel directly, skipping the loader |
 | `make new-disk`   | Throw away the disk image and start fresh     |
 | `make clean`      | Delete build files (keeps the disk image)     |
+| `make sounds`     | Build our sounds (the startup chime) into `build/sounds` (needs Python 3, nothing else) |
 | `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Woz.40, Woz.40 Inverse and Estridge.86, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
 
 ## The disk image
@@ -304,6 +327,14 @@ with no value it takes the line out:
 build/tools/mkvol setting hard-disk.img System/Commands/restart "run people" "paul, sam"
 ```
 
+`runlist` does the same for `run groups` or `run people`, but leaves a
+line alone if it was changed inside GS/OS since `mkvol` last set it (the
+Makefile uses this for each command's run list):
+
+```
+build/tools/mkvol runlist hard-disk.img System/Commands/restart "run groups" admin
+```
+
 `names` brings the hidden `System/Names` list up to date from the
 packages in `System/Commands` and `Apps`, and reports any clashes. `make`
 runs it after updating the disk.
@@ -326,7 +357,8 @@ runs it after updating the disk.
 kernel/
   arch/aarch64/    ARM-specific: boot, interrupts, memory maps, power
   hal/qemu-virt/   Hardware layer for QEMU: serial, interrupts, the
-                   screen (virtio-gpu); the Pi 400 gets its own
+                   screen (virtio-gpu), sound (virtio-sound); the Pi
+                   400 gets its own
   core/            The kernel: start-up, timer, memory, scheduler,
                    files, programs and the system calls
   lib/             Kernel helpers
@@ -357,7 +389,9 @@ userland/
                    nameupdate
   commands/        one file per command
   apps/            one file per app (built into an APP package)
-tools/             mkvol, the Mac disk tool; build-fonts.py and
+sounds/            Our sounds as recipes (startup.py: the chime)
+tools/             mkvol, the Mac disk tool; build-sounds.py for our
+                   sounds; build-fonts.py and
                    font-preview.py for our font
 fonts/ada64/       Our font Ada.64 (both faces), as source
 fonts/woz40/       Woz.40, in the style of the Apple II text screen (normal and inverse)
@@ -381,6 +415,7 @@ On the disk:
 /Hard Disk/Users/<name>           each user's private home
 /Hard Disk/System/Startup/        start-up items (tidy)
 /Hard Disk/System/Fonts/          Ada.64 and Ada.64 Mono (TrueType)
+/Hard Disk/System/Sounds/Startup  the startup chime (WAV)
 /Hard Disk/System/Commands/       one package per command (program locked)
 /Hard Disk/Apps/Defrag            the Defrag app (an APP package)
 ```
@@ -415,7 +450,12 @@ into its `package.info` (it warns if the description is missing):
 A command can also say who may run it and what rights it needs, with
 `run groups`, `run people` and `rights` lines there (see `shutdown.c`).
 The Makefile writes them into its `package.info`, and takes them out
-again if they're removed from the source.
+again if they're removed from the source. Rights always follow the
+source. A run list changed inside GS/OS (with `access` or System
+Settings) is kept: `mkvol runlist` remembers what it last wrote, in a
+`built run groups =` line, and only updates a line nobody has changed.
+For one that was changed it prints a note, e.g.
+`mkvol: restart: run people changed in GS/OS (sam), kept`.
 
 Every file has two forks: the data, and the resources (icons, menus and
 so on). Add `GS_OPEN_RESOURCE` to the open mode to use the resource fork;
@@ -436,8 +476,11 @@ Pieces 3 and 4 finish stage 1: the bar fills with real progress as init
 starts things (through letterboxes, a new way for programs to send each
 other messages), the screen fades to black, and "GS/OS 64" is written
 under the badge in Ada.64.
-Next: the boot chime, mouse and keyboard, the graphical login, the CLI
-on screen, windows, the Finder and menus.
+Stage 2 is built: the boot chime. GS/OS 64 has a sound card (virtio-sound),
+and the startup screen fades in, glides its bar along and plays "Swell",
+our own chime, before fading out.
+Next: mouse and keyboard, the graphical login, the CLI on screen,
+windows, the Finder and menus.
 
 ## Licence
 

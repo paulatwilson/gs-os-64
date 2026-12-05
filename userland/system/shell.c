@@ -24,6 +24,7 @@
 
 #include "gs.h"
 #include "names.h"
+#include "runlist.h"
 #include "settings.h"
 
 #define LINE_MAX     512
@@ -280,6 +281,57 @@ static void list_matches(void)
     }
 }
 
+/* The words before `end`, unquoted (only the first few, each cut short). */
+static int words_before(const char *line, int end, char words[][24], int max)
+{
+    int count = 0, i = 0;
+    while (i < end && count < max) {
+        while (i < end && line[i] == ' ')
+            i++;
+        if (i >= end)
+            break;
+        int start = i;
+        char quote = 0;
+        for (; i < end; i++) {
+            char c = line[i];
+            if (quote) {
+                if (c == quote)
+                    quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '\\' && i + 1 < end) {
+                i++;
+            } else if (c == ' ') {
+                break;
+            }
+        }
+        unquote(line + start, i - start, words[count++], 24);
+    }
+    return count;
+}
+
+/* After "access <app> run people" or "run groups", Tab offers people or
+ * groups (see runlist.h), so names are hard to get wrong. 1 people,
+ * 2 groups, 0 neither. */
+static int run_list_word(const char *line, int ws)
+{
+    char w[4][24];
+    if (words_before(line, ws, w, 4) < 4)
+        return 0;
+    if (strcmp(w[0], "access") != 0 && strcmp(w[0], "acc") != 0)
+        return 0;
+    if (strcmp(w[2], "run") != 0)
+        return 0;
+    return strcmp(w[3], "people") == 0 ? 1 : strcmp(w[3], "groups") == 0 ? 2 : 0;
+}
+
+static void match_person(void *ctx, const char *name)
+{
+    const char *part = ctx;
+    if (strncmp(name, part, strlen(part)) == 0)
+        add_match(name, false);
+}
+
 /* Completes the word at the end of `line`. Returns the new length.
  * Draws nothing (but may beep): the caller shows the changed line, and
  * if `*list` comes back true, lists the choices with list_matches. */
@@ -310,7 +362,23 @@ static int complete(char *line, int len, bool listing, bool *list)
     }
 
     match_count = 0;
-    if (first && !slash) {
+    int run_list = first ? 0 : run_list_word(line, ws);
+    if (run_list) {
+        /* "+sam": the + or - stays in front, like a folder part. */
+        folder[0] = '\0';
+        if (word[0] == '+' || word[0] == '-') {
+            folder[0] = word[0];
+            folder[1] = '\0';
+        }
+        strlcpy(part, word + strlen(folder), sizeof(part));
+        if (run_list == 1) {
+            gs_run_people_each(match_person, part);
+        } else {
+            for (int g = 0; g < GS_RUN_GROUP_COUNT; g++)
+                if (strncmp(gs_run_group_names[g], part, strlen(part)) == 0)
+                    add_match(gs_run_group_names[g], false);
+        }
+    } else if (first && !slash) {
         match_commands(part);
     } else {
         char look[LINE_MAX];

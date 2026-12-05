@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build our fonts (TrueType): Ada.64 and Ada.64 Mono from fonts/ada64,
-and the dot fonts: Woz.40 and Woz.40 Inverse from fonts/woz40, and
-Estridge.86 from fonts/estridge86.
+Estridge.64 from fonts/estridge64, and the dot fonts: Woz.40 and Woz.40
+Inverse from fonts/woz40, and Estridge.86 from fonts/estridge86.
 
 Usage: tools/build-fonts.py [output folder]   (default: build/fonts)
 
@@ -119,6 +119,76 @@ def _panose(mono):
     return p
 
 
+# ---- Estridge.64 ----------------------------------------------------------------
+# Smooth like Ada.64 and on its dot grid, in Ada.64 Mono's cell: 8 dots
+# across, 16 down. fonts/estridge64/glyphs.py draws every character in
+# the cell, so there is nothing to place.
+
+def load_module(folder, name):
+    """Load fonts/<folder>/<name>.py as its own module."""
+    import importlib.util
+    path = os.path.join(ROOT, "fonts", folder, name + ".py")
+    spec = importlib.util.spec_from_file_location(f"{name}_{folder}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def build_cells(src, family, out_path):
+    adv = src.CELL_W * DOT
+    order, cmap, glyf = [".notdef"], {}, {}
+    glyf[".notdef"] = tt_glyph(cut(rect(0, 0, src.CELL_W - 1, src.CAP),
+                                   rect(1, 1, src.CELL_W - 2, src.CAP - 1)), 0)
+    names = {}
+    for code, draw in sorted(src.CHARS.items()):
+        if draw in names:                    # one drawing for several code points
+            cmap[code] = names[draw]
+            continue
+        name = "uni%04X" % code if code <= 0xFFFF else "u%05X" % code
+        names[draw] = name
+        order.append(name)
+        glyf[name] = tt_glyph(draw(), 0)
+        cmap[code] = name
+
+    fb = FontBuilder(UPM, isTTF=True)
+    fb.setupGlyphOrder(order)
+    fb.setupCharacterMap(cmap)
+    fb.setupGlyf(glyf)
+    glyf_table = fb.font["glyf"]
+    fb.setupHorizontalMetrics({n: (adv, getattr(glyf_table[n], "xMin", 0)) for n in order})
+    asc, desc = src.LINE_ASC * DOT, -src.LINE_DESC * DOT
+    fb.setupHorizontalHeader(ascent=asc, descent=desc, lineGap=0)
+    fb.setupNameTable({
+        "familyName": family,
+        "styleName": "Regular",
+        "uniqueFontIdentifier": f"{family} Regular {VERSION}",
+        "fullName": f"{family} Regular",
+        "psName": family.replace(".", "").replace(" ", "") + "-Regular",
+        "version": f"Version {VERSION}",
+        "copyright": "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.",
+        "licenseDescription": PF_LICENCE[0],
+        "licenseInfoURL": PF_LICENCE[1],
+    })
+    fb.setupOS2(
+        version=4,
+        achVendID="GS64",
+        fsType=0,
+        usWeightClass=400,
+        sTypoAscender=asc, sTypoDescender=desc, sTypoLineGap=0,
+        usWinAscent=asc, usWinDescent=-desc,
+        sxHeight=src.XH * DOT, sCapHeight=src.CAP * DOT,
+        fsSelection=0x40 | 0x80,          # Regular, use the typo line spacing
+        panose=_panose(True),
+    )
+    fb.setupPost(isFixedPitch=1)
+    gasp = newTable("gasp")
+    gasp.version = 1
+    gasp.gaspRange = {0xFFFF: 0x000A}
+    fb.font["gasp"] = gasp
+    fb.save(out_path)
+    print(f"built {out_path} ({len(order)} glyphs)")
+
+
 # ---- Dot fonts: Woz.40, Estridge.86 -------------------------------------------
 # Old text screen fonts, copied dot for dot. Each dot is a square; the em
 # is one cell high, so a line is exactly one cell and inverse cells join
@@ -127,12 +197,7 @@ def _panose(mono):
 
 def load_dots(folder):
     """Load fonts/<folder>/dots.py (each dot font has its own)."""
-    import importlib.util
-    path = os.path.join(ROOT, "fonts", folder, "dots.py")
-    spec = importlib.util.spec_from_file_location(f"dots_{folder}", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module(folder, "dots")
 
 
 def dot_shape(src, rows, inverse):
@@ -265,6 +330,7 @@ def main():
     build_dots(woz, "Woz.40 Inverse", True, os.path.join(out, "Woz.40 Inverse.ttf"), woz_c, PF_LICENCE)
     build_dots(load_dots("estridge86"), "Estridge.86", False, os.path.join(out, "Estridge.86.ttf"),
                "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.", PF_LICENCE)
+    build_cells(load_module("estridge64", "glyphs"), "Estridge.64", os.path.join(out, "Estridge.64.ttf"))
 
 
 if __name__ == "__main__":

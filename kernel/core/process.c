@@ -693,6 +693,17 @@ void process_stopped(void)
     task_exit();
 }
 
+/* Who may ask a program to quit, or stop it: an admin, the person who
+ * started it, or a program with the power right (shutdown and restart),
+ * since turning off ends every program anyway: asking first only gives
+ * their owners the chance to save (Paul's decision, 5 Dec 2026). The
+ * right is never passed on, so the task menu's Stop still needs admin. */
+static bool may_quit(struct process *asker, struct task *t)
+{
+    return is_admin(asker) || t->proc->real_uid == asker->real_uid ||
+           (asker->rights & RIGHT_POWER);
+}
+
 int process_stop(struct process *asker, int id)
 {
     u64 flags = irq_save();
@@ -702,7 +713,7 @@ int process_stop(struct process *asker, int id)
         err = GS_ERR_NO_TASK;
     else if (!t->proc)
         err = GS_ERR_DENIED;          /* parts of the system can't be stopped */
-    else if (!is_admin(asker) && t->proc->real_uid != asker->real_uid)
+    else if (!may_quit(asker, t))
         err = GS_ERR_DENIED;
     else
         t->stop = true;
@@ -741,7 +752,7 @@ i64 process_quit(struct process *p, u64 op, u64 arg)
         t = task_find((int)arg);
         if (!t || t->state == TASK_DONE)
             r = GS_ERR_NO_TASK;
-        else if (!t->proc || (!is_admin(p) && t->proc->real_uid != p->real_uid))
+        else if (!t->proc || !may_quit(p, t))
             r = GS_ERR_DENIED;        /* the same rule as stopping it */
         else if (!t->quit_listen)
             r = GS_ERR_NOT_LISTENING;

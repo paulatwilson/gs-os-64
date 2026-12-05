@@ -14,6 +14,19 @@
  *   D delete   delete it
  *   X run      run a program or an APP
  *
+ * For an app (an APP package), it also shows and changes who may run it,
+ * and shows its rights (see runlist.h and process.c):
+ *
+ *   access "GS Edit" run people + sam      sam may run it too
+ *   access "GS Edit" run people - sam      not any more
+ *   access "GS Edit" run groups + admin    so may the admin group
+ *   access "GS Edit" run owner             only its owner and owner group
+ *   access "GS Edit" run open              anyone with X (no run list)
+ *
+ * Only real people and groups can be added; Tab completes their names.
+ * Changing a run list needs U on the app's package.info. Rights are set
+ * when GS/OS is built, so they're shown here but can't be changed.
+ *
  * Its package.info (read by the Makefile):
  *   aliases = acc
  *   description = See or set access: C R U D X for owner, group, everyone
@@ -22,6 +35,7 @@
 #include "gs.h"
 #include "accounts.h"
 #include "access_text.h"
+#include "runlist.h"
 
 static const char *const words[5] = { "create", "read", "update", "delete", "run" };
 
@@ -64,10 +78,131 @@ static int parse_what(int count, char **what)
     return letters;
 }
 
+/* ---- Run lists (apps only) ---- */
+
+static void show_names(const char *label, char names[][GS_RUN_NAME_MAX], int count)
+{
+    char text[GS_RUN_LIST_MAX + 64];
+    printf("  %-20s", label);
+    if (!count) {
+        printf(C_GREY "none" C_RESET "\n");
+        return;
+    }
+    gs_run_names_text(names, count, text, sizeof(text));
+    printf(C_GREEN "%s" C_RESET "\n", text);
+}
+
+static void show_run_list(const char *path, const char *owner)
+{
+    struct gs_run_list rl;
+    if (gs_run_list_read(path, &rl) != GS_OK)
+        return;
+    printf("\n  %-20s", "Who can run it:");
+    if (!rl.restricted) {
+        printf("anyone with X " C_GREY "(no run list)" C_RESET "\n");
+    } else {
+        if (rl.group_count + rl.people_count == 0) {
+            printf("only its owner (%s) and its group (%s)\n", owner, group_name(rl.group));
+        } else {
+            printf("its owner (%s), its group (%s), and:\n", owner, group_name(rl.group));
+            show_names("  Groups:", rl.groups, rl.group_count);
+            show_names("  People:", rl.people, rl.people_count);
+        }
+    }
+    printf("  %-20s", "Rights:");
+    if (!rl.rights[0])
+        printf(C_GREY "none" C_RESET "\n");
+    else if (rl.rights_count)
+        printf(C_GREEN "%s" C_RESET "\n", rl.rights);
+    else
+        printf(C_GREY "%s (don't count: the system doesn't own this app)" C_RESET "\n", rl.rights);
+}
+
+static void say_groups(void)
+{
+    printf(C_GREY "  Groups:");
+    for (int i = 0; i < GS_RUN_GROUP_COUNT; i++)
+        printf("%s %s", i ? "," : "", gs_run_group_names[i]);
+    printf(C_RESET "\n");
+}
+
+/* "run ..." after the app's name. False after printing what went wrong. */
+static bool change_run_list(const char *path, const char *name, int argc, char **argv)
+{
+    if (argc < 1) {
+        printf(C_RED "  Say what: run people, run groups, run owner or run open." C_RESET "\n");
+        return false;
+    }
+    int err;
+    if (strcmp(argv[0], "open") == 0 && argc == 1) {
+        if ((err = gs_run_list_open(path)) == GS_OK)
+            return true;
+    } else if (strcmp(argv[0], "owner") == 0 && argc == 1) {
+        if ((err = gs_run_list_close(path)) == GS_OK)
+            return true;
+    } else if (strcmp(argv[0], "people") == 0 || strcmp(argv[0], "groups") == 0) {
+        bool people = argv[0][0] == 'p';
+        int sign = 0;                       /* +1 add, -1 take off */
+        bool any = false;
+        for (int i = 1; i < argc; i++) {
+            const char *w = argv[i];
+            if (w[0] == '+' || w[0] == '-') {
+                sign = w[0] == '+' ? 1 : -1;
+                w++;
+                if (!*w)
+                    continue;
+            }
+            if (!sign) {
+                printf(C_RED "  Put + before names to add them, or - to take them off." C_RESET "\n");
+                return false;
+            }
+            any = true;
+            err = sign > 0 ? gs_run_list_add(path, people, w) : gs_run_list_remove(path, people, w);
+            if (err == GS_ERR_NOT_FOUND) {
+                if (people) {
+                    printf(C_RED "  No one is called %s." C_RESET "\n", w);
+                } else {
+                    printf(C_RED "  There's no group called %s." C_RESET "\n", w);
+                    say_groups();
+                }
+                return false;
+            }
+            if (err == GS_ERR_EXISTS) {
+                printf(C_GREY "  %s %s on the list." C_RESET "\n", w,
+                       sign > 0 ? "is already" : "isn't");
+                continue;
+            }
+            if (err == GS_ERR_TOO_BIG) {
+                printf(C_RED "  The list is full." C_RESET "\n");
+                return false;
+            }
+            if (err)
+                goto failed;
+        }
+        if (!any) {
+            printf(C_RED "  Say who, e.g. run %s + %s" C_RESET "\n", argv[0],
+                   people ? "sam" : "admin");
+            return false;
+        }
+        return true;
+    } else {
+        printf(C_RED "  Say what: run people, run groups, run owner or run open." C_RESET "\n");
+        return false;
+    }
+failed:
+    if (err == GS_ERR_DENIED)
+        printf(C_RED "  You can't change who can run %s: you need U on its package.info." C_RESET "\n",
+               name);
+    else
+        printf(C_RED "  access: %s" C_RESET "\n", gs_error_text(err));
+    return false;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        printf("Usage: access <name> [owner|group|everyone] <C R U D X letters, or none>\n");
+        printf("Usage: access <name> [owner|group|everyone] <C R U D X letters, or none>\n"
+               "       access <app> run people|groups + or - <names>, run owner, run open\n");
         return 1;
     }
     struct gs_file_info info;
@@ -77,8 +212,21 @@ int main(int argc, char **argv)
         return 1;
     }
     u32 perms = info.permissions;
+    bool app = (info.flags & GS_FLAG_FOLDER) && strcmp(info.type, "APP") == 0;
 
-    if (argc >= 3) {
+    if (argc >= 3 && (strcmp(argv[2], "run") == 0 || strcmp(argv[2], "rights") == 0)) {
+        if (!app) {
+            printf(C_RED "  Run lists and rights are only for apps (APP packages)." C_RESET "\n");
+            return 1;
+        }
+        if (argv[2][1] == 'i') {
+            printf(C_RED "  Rights are set when GS/OS is built, so they can't be changed here."
+                   C_RESET "\n");
+            return 1;
+        }
+        if (!change_run_list(argv[1], info.name, argc - 3, argv + 3))
+            return 1;
+    } else if (argc >= 3) {
         i64 all = argc == 3 ? access_parse(argv[2]) : -1;
         if (all >= 0) {
             perms = (perms & GS_PERM_RUN_AS_OWNER) | (u32)all;
@@ -129,5 +277,7 @@ int main(int argc, char **argv)
     printf("\n");
     if (perms & GS_PERM_RUN_AS_OWNER)
         printf(C_GREY "  Runs as its owner." C_RESET "\n");
+    if (app)
+        show_run_list(argv[1], owner);
     return 0;
 }

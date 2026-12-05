@@ -50,7 +50,7 @@ void tbx_invalidate(void);
 /* ---- Windows and controls (window.c, controls.c, alert.c) ---- */
 
 enum { TBC_LABEL, TBC_TABS, TBC_LIST, TBC_BAR, TBC_TEXT,
-       TBC_BUTTON, TBC_CHECK, TBC_RADIO };
+       TBC_BUTTON, TBC_CHECK, TBC_RADIO, TBC_POPUP };
 
 struct list_row {
     char *text;                     /* cells, separated by | */
@@ -75,6 +75,9 @@ struct tb_control {
     int count, room, top;
     /* text areas (textedit.c) */
     tb_text *te;
+    /* pop-ups: where it was last painted, so its menu opens under it */
+    int at_row, at_column;
+    bool fit;                       /* made with 0 columns: fits its names */
 };
 
 struct tb_window {
@@ -119,6 +122,11 @@ tb_control *tbw_default_button(tb_window *w);  /* the one Return presses, or NUL
 int  tbc_button_width(tb_control *c);
 int  tbc_button_number(tb_control *c);          /* from 0, in the order made */
 bool tbc_field(tb_control *c);                  /* a one-line text field? */
+/* Pop-ups (controls.c): keys while one is open come here first; its menu
+ * is painted over everything but menus and alerts. */
+int  tbc_popup_key(int key, tb_event *e);       /* as tbw_key; 0 if none is open */
+int  tbc_popup_open(tb_control *c, tb_event *e);/* a key on a closed one that opens it */
+void tbc_paint_popup_menu(void);
 
 /* ---- Dialogs with hooks (dialog.c), for Standard File ----
  * `started` runs once the dialog is showing. `key` sees each key first

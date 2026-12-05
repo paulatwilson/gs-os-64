@@ -359,6 +359,7 @@ void tbw_paint(void)
     for (tb_window *w = windows; w; w = w->next)
         if (w->shown && (w->flags & TB_WINDOW_FLOATING))
             paint_window(w);
+    tbc_paint_popup_menu();
     tbm_paint_open();
     tba_paint();
 }
@@ -455,6 +456,10 @@ int tbw_key(int key, tb_event *e)
         return 0;
     int base = GS_KEY_BASE(key);
 
+    int used = tbc_popup_key(key, e);   /* an open pop-up menu comes first */
+    if (used)
+        return used;
+
     if (key == GS_KEY_ESCAPE && (w->flags & TB_WINDOW_FLOATING) && (w->flags & TB_WINDOW_CLOSE)) {
         e->kind = TB_EVENT_CLOSE;
         e->window = w;
@@ -472,6 +477,9 @@ int tbw_key(int key, tb_event *e)
     }
     if (f && f->kind == TBC_BUTTON && (key == ' ' || key == GS_KEY_RETURN))
         return press(f, e);
+    if (f && f->kind == TBC_POPUP &&
+        (key == ' ' || key == GS_KEY_RETURN || base == GS_KEY_DOWN))
+        return tbc_popup_open(f, e);
     if (f && f->kind == TBC_CHECK && key == ' ') {
         tb_set_value(f, !f->value);
         return press(f, e);
