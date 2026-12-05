@@ -120,6 +120,15 @@ int gs_db_close(gs_db *db)
 
 usize gs_db_count(gs_db *db) { return db ? db->data.count : 0; }
 
+struct gsdb *gs_db_data(gs_db *db) { return &db->data; }
+
+void gs_db_changed(gs_db *db)
+{
+    if (db->mode == GS_DB_WRITE)
+        db->changed = true;
+    db->next = 0;                       /* the records may have moved */
+}
+
 /* Hand out the record at place `at`, and carry on after it next time. */
 static int give(gs_db *db, i64 at, gs_db_record *out)
 {

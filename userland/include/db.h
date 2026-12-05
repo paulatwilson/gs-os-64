@@ -69,4 +69,11 @@ int gs_db_add(gs_db *db, const gs_db_record *r);
 int gs_db_update(gs_db *db, const gs_db_record *r);
 int gs_db_delete(gs_db *db, const char *key);
 
+/* For library code that works on the records directly (names.c): the
+ * records themselves. After changing them, call gs_db_changed so that
+ * gs_db_close saves them; that also saves an unchanged database, to
+ * bring its date up to date. */
+struct gsdb *gs_db_data(gs_db *db);
+void gs_db_changed(gs_db *db);
+
 #endif

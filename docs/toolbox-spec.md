@@ -84,7 +84,8 @@ void tb_set_title(tb_window *w, const char *title);
 void tb_set_info(tb_window *w, const char *text);      /* the info bar under the title */
 void tb_set_key_bar(tb_window *w, const char *keys);   /* "^S Save  ^O Open  ^Q Quit" */
 void tb_show_window(tb_window *w);                     /* bring to the front */
-void tb_close_window(tb_window *w);
+void tb_close_window(tb_window *w);                    /* hide it; it can be shown again */
+void tb_dispose_window(tb_window *w);                  /* free it, its controls and their text */
 void tb_content_size(tb_window *w, int *rows, int *columns);
 tb_window *tb_front_window(void);                      /* the one keys go to */
 ```
@@ -174,7 +175,13 @@ int tb_run_dialog(tb_window *d);                                    /* until a b
 ```
 
 - **Dialogs** (built in step 4): a centred box like a floating window. The program adds controls, then calls `tb_run_dialog`. It takes every key (no menus or shortcuts) until a button is pressed, and returns that button's number, from 0 in the order made, or -1 for Esc. Check boxes, radio sets and text fields just change; the program reads them afterwards (Paul's decision: the IIgs's `ModalDialog`, cut down so only buttons come back. Returning for any control could be added later as an option).
-- The dialog hides again but keeps its values, so it can be run again (Find Next, say). There's no call to free one yet: make each once and reuse it.
+- The dialog hides again but keeps its values, so it can be run again (Find Next, say). When it's no longer needed, `tb_dispose_window` frees it.
+- **Disposing** (built after 0.8; Paul's decisions: the IIgs word "dispose", and menus freed separately):
+  - `tb_dispose_window(w)` frees a window or dialog with all its controls and text areas (their text and undo too). Its menus stay, since other windows may share them.
+  - `tb_dispose_control(c)` frees one control; if it had the keys, the next control that takes keys gets them. `tb_dispose_text(t)` frees a text area.
+  - `tb_dispose_menu(m)` frees a menu and takes it off every window's bar. A menu open on a disposed window closes.
+  - Events still waiting that name something disposed are dropped. Pointers to it must not be used again.
+  - `tb_close_window` still only hides a window.
 - Since the menus are off while a dialog is up, a dialog gives its text fields the Edit keys itself: ^Z ^Y ^X ^C ^V ^A.
 - Timers wait while a dialog or alert is up (a clock behind it stops until it closes). A resize while one is up still reaches the program afterwards as `TB_EVENT_RESIZE`.
 
@@ -329,6 +336,7 @@ After step 7, everything the editor needs is ready.
 
 ## Build progress
 
+- **Disposing, done (5 Dec 2026, after 0.8):** `tb_dispose_window`, `tb_dispose_control`, `tb_dispose_text`, `tb_dispose_menu`, as above. Tested on Linux under AddressSanitizer with 60,000 random rounds of making, disposing, showing, hiding, keys (menus opened too) and painting: no leaks, no use after free. In QEMU, `tbdemo`'s File > Dispose Test makes and disposes 2,000 dialogs (each with a text area, a 20-row list, a field and a button): free memory is the same before and after. With hiding instead of disposing, each run loses about 42 MB.
 - **Polite quit, done (5 Dec 2026, after 0.8):** `TB_EVENT_QUIT` and `tb_cancel_quit`, as above, with the kernel's `GS_CALL_QUIT` and libgs's `gs_quit_programs`. Tested in QEMU with `tbdemo`: logout from another shell (Cancel, then Save through the Save dialog, then Don't Save), shutdown, restart with Esc, an unedited `tbdemo` quitting at once, a listening program that never answers (stopped after 5 seconds), and Ctrl-T's Stop (still instant).
 - **Step 7, done (5 Dec 2026), version 0.8:** Standard File (`stdfile.c`), as above. Tested in QEMU with `tbdemo` at 100 by 32, 80 by 24 and 60 by 20: Open from Documents, into and out of folders, type-select, the places, opening a file, Save As (name selected up to the dot), Replace?, New Folder, and the refusals (a `/`, a folder's name, a locked file). Also a folder of 60 files with mixed-case names and one with a `|`, for sorting and scrolling. Ctrl-T and the Find dialog checked again afterwards.
 - **Step 4, done (5 Dec 2026):** buttons, check boxes, radio sets, text fields, dialogs (`dialog.c`). Tested in QEMU with `tbdemo`: controls in window 1, Find… (^F), Go to Line… (^G) and View > Text Settings…, at 100 by 32 and 60 by 20. The one-line TextEdit mode was tested with 400,000 random keys and calls on Linux under AddressSanitizer (never a newline, always one line, the cursor always inside the field).
