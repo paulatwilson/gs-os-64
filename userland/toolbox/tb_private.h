@@ -148,6 +148,11 @@ bool tbc_takes_keys(tb_control *c);
 void tba_paint(void);               /* the alert, if one is up */
 void tbx_paint_and_send(void);
 void tbe_redraw(void);              /* Ctrl-L: send everything, note a resize */
+/* Alerts and dialogs: around their key loop, so a polite quit waits
+ * while they're up and is handed out afterwards (event.c). */
+void tbe_modal_start(void);
+void tbe_modal_end(void);
+int  tbe_modal_key(u64 wait);         /* 0 = none; < 0 = being stopped */
 char *tbx_strdup(const char *s);
 void tbx_box(int row, int column, int rows, int columns, int colour);   /* a frame */
 

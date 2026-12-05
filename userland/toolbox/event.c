@@ -10,6 +10,13 @@
 #include "tb_private.h"
 
 static bool started, quitting;
+
+/* Polite quit (GS_CALL_QUIT). `quit_given`: TB_EVENT_QUIT has been handed
+ * out and the program hasn't called tb_cancel_quit, so the next
+ * tb_next_event ends the loop. `quit_held`: the request came while an
+ * alert or dialog was up; it's handed out once that closes. */
+static bool quit_given, quit_held, listening;
+static int modal_depth;
 static bool needs_paint = true;
 static tbx_painter painter;
 
@@ -115,6 +122,9 @@ static bool start(bool popup)
         return false;
     started = true;
     quitting = false;
+    quit_given = quit_held = false;
+    if (!popup)                       /* a pop-up's owner isn't asked */
+        listening = gs_quit(GS_QUIT_LISTEN, 1) == GS_OK;
     needs_paint = true;
     return true;
 }
@@ -129,11 +139,65 @@ void tb_end(void)
     tbx_screen_end();
     tbm_end();
     started = false;
+    if (listening)
+        gs_quit(GS_QUIT_LISTEN, 0);
+    listening = false;
 }
 
 void tb_quit(void)
 {
     quitting = true;
+}
+
+void tb_cancel_quit(void)
+{
+    if (quit_given || quit_held)
+        gs_quit(GS_QUIT_REPLY, GS_QUIT_CANCELLED);
+    quit_given = quit_held = false;
+}
+
+/* ---- Alerts and dialogs during a quit ----
+ * While one is up, a person is involved, so the system is told "asking
+ * the user" and waits as long as needed. When the last one closes, its
+ * 5 seconds start again. A request that comes in meanwhile is held, and
+ * handed out as TB_EVENT_QUIT afterwards. */
+
+static int my_quit_state(void)
+{
+    i64 s = gs_quit(GS_QUIT_STATUS, 0);
+    return s < 0 ? GS_QUIT_NONE : GS_QUIT_STATE(s);
+}
+
+void tbe_modal_start(void)
+{
+    if (modal_depth++ == 0 && listening && my_quit_state() == GS_QUIT_SEEN)
+        gs_quit(GS_QUIT_REPLY, GS_QUIT_ASKING);
+}
+
+void tbe_modal_end(void)
+{
+    if (modal_depth == 0 || --modal_depth > 0 || !listening)
+        return;
+    if (my_quit_state() == GS_QUIT_ASKING)
+        gs_quit(GS_QUIT_REPLY, GS_QUIT_SEEN);
+    if (quit_held) {
+        quit_held = false;
+        tb_event e = { .kind = TB_EVENT_QUIT };
+        push(&e);
+    }
+}
+
+/* A key for an alert or dialog: 0 for none, negative if the program is
+ * being stopped. A quit request is held rather than returned. */
+int tbe_modal_key(u64 wait)
+{
+    int key = gs_get_key(wait);
+    if (key == GS_ERR_QUIT) {
+        gs_quit(GS_QUIT_REPLY, GS_QUIT_ASKING);
+        quit_held = true;
+        return 0;
+    }
+    return key;
 }
 
 void tb_screen_size(int *rows, int *columns)
@@ -150,6 +214,8 @@ bool tb_has(int feature)
 bool tb_next_event(tb_event *e, u64 timeout_ms)
 {
     memset(e, 0, sizeof(*e));
+    if (quit_given)                  /* asked to quit, and not cancelled */
+        quitting = true;
     if (quitting || !started)
         return false;
 
@@ -161,6 +227,8 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             *e = queue[queue_head];
             queue_head = (queue_head + 1) % QUEUE;
             queue_count--;
+            if (e->kind == TB_EVENT_QUIT)
+                quit_given = true;
             return true;
         }
 
@@ -187,6 +255,12 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             wait = timers[t].due - now;
         int key = gs_get_key(wait);
 
+        if (key == GS_ERR_QUIT) {        /* the system asks politely */
+            gs_quit(GS_QUIT_REPLY, GS_QUIT_SEEN);
+            quit_given = true;
+            e->kind = TB_EVENT_QUIT;
+            return true;
+        }
         if (key < 0) {                   /* the system is stopping the program */
             quitting = true;
             e->kind = TB_EVENT_QUIT;

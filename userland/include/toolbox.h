@@ -78,7 +78,7 @@ enum {
     TB_EVENT_TEXT,      /* the text in a text area changed: `text` */
     TB_EVENT_CLOSE,     /* the user asked to close `window` */
     TB_EVENT_RESIZE,    /* the screen changed size: `rows`, `columns` */
-    TB_EVENT_QUIT,      /* the system asks the program to end */
+    TB_EVENT_QUIT,      /* the system asks the program to end: see tb_cancel_quit */
     TB_EVENT_TIMER,     /* a timer went off: `timer` */
     TB_EVENT_MOUSE,     /* graphics only: a click the Toolbox didn't use */
 };
@@ -105,6 +105,18 @@ bool tb_next_event(tb_event *e, u64 timeout_ms);
 
 /* Makes the next tb_next_event return false. */
 void tb_quit(void);
+
+/* Polite quit. At logout, shutdown or restart the system asks Toolbox
+ * programs to quit, and the program gets TB_EVENT_QUIT. It can ask the
+ * user first (tb_alert: "Save changes?"), taking as long as needed while
+ * an alert or dialog is up. Then:
+ *   - to quit, do nothing more (or tb_quit): the next tb_next_event
+ *     returns false, so the loop ends;
+ *   - to say no, call tb_cancel_quit: the logout or shutdown is called
+ *     off and the program carries on.
+ * A program that goes quiet for 5 seconds without an alert or dialog up
+ * is stopped. Ctrl-T's Stop doesn't ask: it always stops at once. */
+void tb_cancel_quit(void);
 
 /* Timers: TB_EVENT_TIMER after `ms`, once or repeating. Returns the
  * timer's number (1 or more), or 0 if there are too many. */

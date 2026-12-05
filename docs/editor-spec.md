@@ -137,8 +137,10 @@ This is the format for all apps' settings from now on, not just GS/Edit's.
 
 ## How it's built
 
-- GS/Edit is mostly a TextEdit area in a Toolbox window. The editor's own code handles the menus, files and settings, so it should be about 300 to 600 lines.
-- It needs Toolbox steps 1 to 7 first (Event, Window, Menu, Controls and Dialogs, TextEdit, Standard File). Steps 1 to 6 are done; step 7 (Standard File) is still to come.
+- GS/Edit is mostly a TextEdit area in a Toolbox window. The editor's own code handles the menus, files and settings: `userland/apps/gsedit.c`, about 770 lines.
+- Built 5 Dec 2026 on Toolbox steps 1 to 7. The Makefile puts it in `/Apps/GS Edit`.
+- Whether a file is text is decided by its contents, as the system does: no known header (from `System/File Types`), and it looks like UTF-8 text.
+- Replace… has Replace (the selected match, then on to the next) and Replace All.
 
 ## Open items
 

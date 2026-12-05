@@ -12,14 +12,16 @@
  *                e.g. "-RUDX -R--X -R--X" (C R U D X for each)
  *   mkvol owner  <image> <path> <uid> <group>
  *   mkvol lock   <image> <path>   (or unlock) the ProDOS lock
- *   mkvol app    <image> <path> <Mac binary> <binary name>
- *                make an application package (an APP folder)
+ *   mkvol app    <image> <path> <Mac binary> <binary name> [aliases]
+ *                make or update an application package (an APP folder).
+ *                aliases: short names, e.g. "gsedit" or "cat, catalog"
  */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <ctype.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include "gsfs.h"
@@ -205,6 +207,226 @@ static const char *detect_type(const char *mac_name, const void *data, u64 len)
     return ft_detect(&table, mac_name, data, len < FT_SNIFF ? len : FT_SNIFF);
 }
 
+/* ---- Application packages ----
+ * package.info follows the settings standard (docs/editor-spec.md):
+ *   binary = defrag      the program inside the package to run
+ *   name = Defrag        the app's full name (the folder's, unless changed)
+ *   aliases = defrag     short names: see docs/names-spec.md for the rules
+ *   id = 7f3a9c21e4b05d88   random, made once, never changed
+ * Updating a package keeps its id, its name and every other line. */
+
+#define INFO_MAX 65536
+
+static const char *reserved_names[] = {
+    "prefix", "pre", "home", "hom", "exit", "logout", "log", NULL
+};
+
+/* a-z, digits and -, starting with a letter, 2 to 16 characters. */
+static bool alias_ok(const char *a, usize len)
+{
+    if (len < 2 || len > 16 || !(a[0] >= 'a' && a[0] <= 'z'))
+        return false;
+    for (usize i = 0; i < len; i++)
+        if (!((a[i] >= 'a' && a[i] <= 'z') || (a[i] >= '0' && a[i] <= '9') || a[i] == '-'))
+            return false;
+    for (int i = 0; reserved_names[i]; i++)
+        if (strlen(reserved_names[i]) == len && !memcmp(reserved_names[i], a, len))
+            return false;
+    return true;
+}
+
+/* Check the aliases given, skipping (and reporting) bad ones and repeats.
+ * Clashes ignore case, so "Cat" repeats "cat". */
+static void clean_aliases(const char *app, const char *given, char *out, usize size)
+{
+    out[0] = '\0';
+    const char *p = given;
+    while (*p) {
+        while (*p == ' ' || *p == ',' || *p == '\t')
+            p++;
+        const char *start = p;
+        while (*p && *p != ' ' && *p != ',' && *p != '\t')
+            p++;
+        usize len = (usize)(p - start);
+        if (!len)
+            continue;
+        if (!alias_ok(start, len)) {
+            fprintf(stderr, "mkvol: %s: alias \"%.*s\" skipped: use a-z, 0-9 and -, "
+                    "starting with a letter, 2 to 16 characters, and not a shell "
+                    "command\n", app, (int)len, start);
+            continue;
+        }
+        bool repeat = false;
+        for (const char *q = out; *q && !repeat;) {
+            const char *e = q;
+            while (*e && *e != ',')
+                e++;
+            repeat = (usize)(e - q) == len && !strncasecmp(q, start, len);
+            q = *e ? e + 2 : e;
+        }
+        if (repeat || strlen(out) + len + 3 > size)
+            continue;
+        if (out[0])
+            strcat(out, ", ");
+        strncat(out, start, len);
+    }
+}
+
+static bool id_ok(const char *v)
+{
+    usize n = 0;
+    for (; isxdigit((unsigned char)v[n]); n++)
+        ;
+    return n == 16 && !v[n];
+}
+
+static void new_id(char out[17])
+{
+    unsigned char r[8];
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd < 0 || read(fd, r, sizeof(r)) != (ssize_t)sizeof(r)) {
+        perror("/dev/urandom");
+        exit(1);
+    }
+    close(fd);
+    for (int i = 0; i < 8; i++)
+        snprintf(out + i * 2, 3, "%02x", r[i]);
+}
+
+/* Split a line into its lower-case setting name and its value. The old
+ * "binary: x" form counts as binary. Returns false for comments and
+ * lines that aren't settings. */
+static bool split_setting(const char *line, usize len, char *key, usize ksize,
+                          const char **val, usize *vlen)
+{
+    usize i = 0;
+    while (i < len && (line[i] == ' ' || line[i] == '\t'))
+        i++;
+    if (i == len || line[i] == '#')
+        return false;
+    usize k = i;
+    while (k < len && line[k] != '=' && line[k] != ':')
+        k++;
+    if (k == len)
+        return false;
+    usize kend = k;
+    while (kend > i && (line[kend - 1] == ' ' || line[kend - 1] == '\t'))
+        kend--;
+    if (kend - i >= ksize)
+        return false;
+    for (usize j = i; j < kend; j++)
+        key[j - i] = (char)tolower((unsigned char)line[j]);
+    key[kend - i] = '\0';
+    if (line[k] == ':' && strcmp(key, "binary"))
+        return false;
+    usize v = k + 1, vend = len;
+    while (v < vend && (line[v] == ' ' || line[v] == '\t'))
+        v++;
+    while (vend > v && (line[vend - 1] == ' ' || line[vend - 1] == '\t' || line[vend - 1] == '\r'))
+        vend--;
+    *val = line + v;
+    *vlen = vend - v;
+    return true;
+}
+
+/* Write a package's package.info, keeping what an older one had.
+ * aliases: NULL keeps the old ones; "" removes them. */
+static void write_package_info(const char *app, const char *bin_name, const char *aliases)
+{
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/package.info", app);
+
+    static char old[INFO_MAX], out[INFO_MAX + 1024];
+    usize old_len = 0;
+    struct gsfs_node n;
+    int err = gsfs_lookup(&fs, path, &n);
+    bool exists = (err == GSFS_OK);
+    if (exists) {
+        if (n.e.data.size > INFO_MAX) {
+            fprintf(stderr, "mkvol: %s is too big to update\n", path);
+            exit(1);
+        }
+        i64 got = gsfs_read(&fs, &n, GSFS_DATA, 0, old, n.e.data.size);
+        if (got < 0)
+            die(path, (int)got);
+        old_len = (usize)got;
+    } else if (err != GSFS_ERR_NOT_FOUND) {
+        die(path, err);
+    }
+
+    const char *slash = strrchr(app, '/');
+    const char *folder = slash ? slash + 1 : app;
+    char clean[512];
+    if (aliases)
+        clean_aliases(app, aliases, clean, sizeof(clean));
+
+    bool have_binary = false, have_name = false, have_aliases = false, have_id = false;
+    usize o = 0;
+    #define OUT(...) (o += (usize)snprintf(out + o, sizeof(out) - o, __VA_ARGS__))
+    if (!exists)
+        OUT("# %s\n", folder);
+    for (usize i = 0; i < old_len;) {
+        usize e = i;
+        while (e < old_len && old[e] != '\n')
+            e++;
+        const char *line = old + i, *val;
+        usize len = e - i, vlen;
+        char key[32];
+        i = e < old_len ? e + 1 : e;
+        if (split_setting(line, len, key, sizeof(key), &val, &vlen)) {
+            if (!strcmp(key, "binary")) {
+                if (!have_binary)
+                    OUT("binary = %s\n", bin_name);
+                have_binary = true;
+                continue;
+            }
+            if (!strcmp(key, "name"))
+                have_name = true;
+            if (!strcmp(key, "aliases") && aliases) {
+                if (!have_aliases && clean[0])
+                    OUT("aliases = %s\n", clean);
+                have_aliases = true;
+                continue;
+            }
+            if (!strcmp(key, "id")) {
+                char v[64];
+                snprintf(v, sizeof(v), "%.*s", (int)vlen, val);
+                if (have_id || !id_ok(v)) {
+                    if (!have_id)
+                        fprintf(stderr, "mkvol: %s: id \"%s\" isn't 16 hex digits, "
+                                "so it's left out and a new one made\n", app, v);
+                    continue;
+                }
+                have_id = true;
+            }
+        }
+        OUT("%.*s\n", (int)len, line);
+    }
+    if (!have_binary)
+        OUT("binary = %s\n", bin_name);
+    if (!have_name)
+        OUT("name = %s\n", folder);
+    if (!have_aliases && aliases && clean[0])
+        OUT("aliases = %s\n", clean);
+    if (!have_id) {
+        char id[17];
+        new_id(id);
+        OUT("id = %s\n", id);
+    }
+    #undef OUT
+    if (o >= sizeof(out)) {
+        fprintf(stderr, "mkvol: %s would be too big\n", path);
+        exit(1);
+    }
+
+    if (!exists && (err = gsfs_create_path(&fs, path, "INI", GSFS_F_INVISIBLE, &n)))
+        die(path, err);
+    if (exists && strncmp(n.e.type, "INI", GSFS_TYPE_MAX) && (err = gsfs_set_type(&fs, &n, "INI")))
+        die(path, err);
+    if ((err = gsfs_write_all(&fs, &n, GSFS_DATA, out, (u64)o)))
+        die(path, err);
+}
+
 static void usage(void)
 {
     fprintf(stderr,
@@ -216,7 +438,7 @@ static void usage(void)
         "  mkvol list   <image> [path]\n"
         "  mkvol delete <image> <path>\n"
         "  mkvol defrag <image> [path]\n"
-        "  mkvol app    <image> <path> <Mac binary> <binary name>\n"
+        "  mkvol app    <image> <path> <Mac binary> <binary name> [aliases]\n"
         "  mkvol access <image> <path> \"CRUD- -R--- -R---\" [run-as-owner]\n"
         "  mkvol owner  <image> <path> <uid> <group>\n"
         "  mkvol lock   <image> <path>\n"
@@ -335,9 +557,9 @@ int main(int argc, char **argv)
         }
         if ((err = gsfs_save(&fs, &n)))
             die(argv[3], err);
-    } else if (!strcmp(cmd, "app") && argc == 6) {
+    } else if (!strcmp(cmd, "app") && (argc == 6 || argc == 7)) {
         /* An application package: a folder of type APP holding the
-         * binary and a hidden package.info naming it. Replaces any old one. */
+         * binary and a hidden package.info naming it. */
         mount_image(image);
         const char *app = argv[3], *bin_name = argv[5];
         struct gsfs_node pkg, n;
@@ -347,7 +569,7 @@ int main(int argc, char **argv)
         if (err)
             die(app, err);
 
-        char path[1024], info[300];
+        char path[1024];
         u64 len;
         void *data = slurp(argv[4], &len);
         snprintf(path, sizeof(path), "%s/%s", app, bin_name);
@@ -358,13 +580,7 @@ int main(int argc, char **argv)
             die(path, err);
         free(data);
 
-        int ilen = snprintf(info, sizeof(info), "binary: %s\n", bin_name);
-        snprintf(path, sizeof(path), "%s/package.info", app);
-        if (gsfs_lookup(&fs, path, &n) == GSFS_ERR_NOT_FOUND &&
-            (err = gsfs_create_path(&fs, path, "TXT", GSFS_F_INVISIBLE, &n)))
-            die(path, err);
-        if ((err = gsfs_write_all(&fs, &n, GSFS_DATA, info, (u64)ilen)))
-            die(path, err);
+        write_package_info(app, bin_name, argc == 7 ? argv[6] : NULL);
     } else if (!strcmp(cmd, "list") && (argc == 3 || argc == 4)) {
         mount_image(image);
         list(argc == 4 ? argv[3] : "");

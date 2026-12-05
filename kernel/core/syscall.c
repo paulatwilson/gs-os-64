@@ -725,6 +725,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_SET_ACCESS:  r = sys_set_access(p, a0, a1); break;
     case GS_CALL_SET_TYPE:    r = sys_set_type(p, a0, a1); break;
     case GS_CALL_STOP:        r = process_stop(p, (int)a0); break;
+    case GS_CALL_QUIT:        r = process_quit(p, a0, a1); break;
     case GS_CALL_RANDOM:      r = sys_random(p, a0, a1); break;
     case GS_CALL_CONSOLE:     r = console_call(p, a0, a1); break;
     case GS_CALL_WAIT_HOTKEY: console_wait_hotkey(); r = GS_OK; break;

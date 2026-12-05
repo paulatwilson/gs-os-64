@@ -253,6 +253,8 @@ int console_read_key(u64 timeout_ms)
         int c;
         if (task_stopping())
             return GS_ERR_NO_TASK;
+        if (process_quit_asked())
+            return GS_ERR_QUIT;          /* until the program replies */
         if ((c = key_source()) >= 0 && take(c, &ch))
             return ch;
         if (waited >= timeout_ms)

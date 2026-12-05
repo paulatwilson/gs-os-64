@@ -9,6 +9,7 @@
 #include "sched.h"
 #include "arch.h"
 #include "console.h"
+#include "timer.h"
 
 #define PROCESS_PAGES ((sizeof(struct process) + PAGE_SIZE - 1) / PAGE_SIZE)
 #define PROGRAM_MAX   (16UL * 1024 * 1024)
@@ -187,6 +188,94 @@ struct elf64_phdr {
 #define PF_W    2
 
 /* Find the program file: a BIN, or the binary named inside an APP. */
+/* If a package.info line is "binary = name" (the settings standard: spaces
+ * optional, any capitals, # for comments), copy the name into out. */
+static bool binary_line(char *line, char *out, usize size)
+{
+    while (*line == ' ' || *line == '\t')
+        line++;
+    static const char key[] = "binary";
+    for (usize i = 0; i < sizeof(key) - 1; i++)
+        if ((line[i] | 0x20) != key[i])
+            return false;
+    char *v = line + sizeof(key) - 1;
+    while (*v == ' ' || *v == '\t')
+        v++;
+    if (*v++ != '=')
+        return false;
+    while (*v == ' ' || *v == '\t')
+        v++;
+    usize len = strlen(v);
+    while (len && (v[len - 1] == ' ' || v[len - 1] == '\t' || v[len - 1] == '\r'))
+        len--;
+    if (!len || len >= size)
+        return false;
+    memcpy(out, v, len);
+    out[len] = '\0';
+    return true;
+}
+
+/* Find the program an application package runs: its hidden package.info
+ * names it on a "binary = name" line. The whole file is read, a piece at
+ * a time. The program must be a BIN inside the package. */
+static int package_binary(struct gsfs *fs, const char *path, struct gsfs_node *prog)
+{
+    char info_path[PATH_LEN], buf[256], line[256], name[GSFS_NAME_MAX + 1];
+    struct gsfs_node info;
+    usize plen = strlen(path);
+    if (plen + 16 >= PATH_LEN)
+        return GS_ERR_BAD_NAME;
+    memcpy(info_path, path, plen);
+    strlcpy(info_path + plen, "/package.info", PATH_LEN - plen);
+    if (gsfs_lookup(fs, info_path, &info))
+        return GS_ERR_NOT_PROGRAM;
+
+    usize used = 0;
+    bool too_long = false, found = false;
+    u64 size = info.e.data.size;
+    for (u64 off = 0; off < size && !found;) {
+        i64 got = gsfs_read(fs, &info, GSFS_DATA, off, buf, sizeof(buf));
+        if (got <= 0)
+            return got < 0 ? (int)got : GS_ERR_NOT_PROGRAM;
+        off += (u64)got;
+        for (i64 i = 0; i < got && !found; i++) {
+            if (buf[i] != '\n') {
+                if (used < sizeof(line) - 1)
+                    line[used++] = buf[i];
+                else
+                    too_long = true;     /* no setting is this long: skip it */
+                continue;
+            }
+            line[used] = '\0';
+            found = !too_long && binary_line(line, name, sizeof(name));
+            used = 0;
+            too_long = false;
+        }
+    }
+    if (!found && used && !too_long) {      /* a last line with no newline */
+        line[used] = '\0';
+        found = binary_line(line, name, sizeof(name));
+    }
+    if (!found)
+        return GS_ERR_NOT_PROGRAM;
+    for (const char *c = name; *c; c++)
+        if (*c == '/')
+            return GS_ERR_NOT_PROGRAM;      /* the program must be inside */
+
+    char bin_path[PATH_LEN];
+    if (plen + 2 + strlen(name) >= PATH_LEN)
+        return GS_ERR_BAD_NAME;
+    memcpy(bin_path, path, plen);
+    bin_path[plen] = '/';
+    strlcpy(bin_path + plen + 1, name, PATH_LEN - plen - 1);
+    int err = gsfs_lookup(fs, bin_path, prog);
+    if (err)
+        return err;
+    if (memcmp(prog->e.type, "BIN", 4) != 0 || (prog->e.flags & GSFS_F_FOLDER))
+        return GS_ERR_NOT_PROGRAM;
+    return GS_OK;
+}
+
 static int find_program(struct process *parent, struct gsfs *fs, const char *path,
                         struct gsfs_node *prog)
 {
@@ -209,47 +298,8 @@ static int find_program(struct process *parent, struct gsfs *fs, const char *pat
     if (memcmp(n.e.type, "APP", 4) != 0 || !(n.e.flags & GSFS_F_FOLDER))
         return GS_ERR_NOT_PROGRAM;
 
-    /* An application package: its hidden package.info names the binary,
-     * on a line like "binary: note pad". */
-    char info_path[PATH_LEN], text[512];
-    struct gsfs_node info;
-    usize plen = strlen(path);
-    if (plen + 16 >= PATH_LEN)
-        return GS_ERR_BAD_NAME;
-    memcpy(info_path, path, plen);
-    strlcpy(info_path + plen, "/package.info", PATH_LEN - plen);
-    if ((err = gsfs_lookup(fs, info_path, &info)))
-        return GS_ERR_NOT_PROGRAM;
-    i64 len = gsfs_read(fs, &info, GSFS_DATA, 0, text, sizeof(text) - 1);
-    if (len < 0)
-        return (int)len;
-    text[len] = '\0';
-
-    for (char *line = text; *line;) {
-        char *end = line;
-        while (*end && *end != '\n')
-            end++;
-        char next = *end;
-        *end = '\0';
-        if (memcmp(line, "binary:", 7) == 0) {
-            char *name = line + 7;
-            while (*name == ' ')
-                name++;
-            char bin_path[PATH_LEN];
-            if (plen + 2 + strlen(name) >= PATH_LEN)
-                return GS_ERR_BAD_NAME;
-            memcpy(bin_path, path, plen);
-            bin_path[plen] = '/';
-            strlcpy(bin_path + plen + 1, name, PATH_LEN - plen - 1);
-            if ((err = gsfs_lookup(fs, bin_path, prog)))
-                return err;
-            return memcmp(prog->e.type, "BIN", 4) == 0 ? GS_OK : GS_ERR_NOT_PROGRAM;
-        }
-        if (!next)
-            break;
-        line = end + 1;
-    }
-    return GS_ERR_NOT_PROGRAM;
+    /* An application package: its hidden package.info names the binary. */
+    return package_binary(fs, path, prog);
 }
 
 static int load_segments(u64 *space, const u8 *image, u64 size)
@@ -476,6 +526,70 @@ int process_stop(struct process *asker, int id)
         t->stop = true;
     irq_restore(flags);
     return err;
+}
+
+/* ---- Asking politely (GS_CALL_QUIT) ----
+ * Only the state lives here. Who to ask, how long to wait and what to do
+ * on Cancel is libgs's job (gs_quit_programs). */
+
+static void set_quit(struct task *t, u8 state)
+{
+    t->quit = state;
+    t->quit_since = timer_ms();
+}
+
+bool process_quit_asked(void)
+{
+    struct task *t = task_current();
+    return t->proc && t->quit_listen && t->quit == GS_QUIT_ASKED;
+}
+
+i64 process_quit(struct process *p, u64 op, u64 arg)
+{
+    u64 flags = irq_save();
+    struct task *me = task_current(), *t;
+    i64 r = GS_OK;
+
+    switch (op) {
+    case GS_QUIT_LISTEN:
+        me->quit_listen = arg != 0;
+        break;
+
+    case GS_QUIT_ASK:
+        t = task_find((int)arg);
+        if (!t || t->state == TASK_DONE)
+            r = GS_ERR_NO_TASK;
+        else if (!t->proc || (!is_admin(p) && t->proc->real_uid != p->real_uid))
+            r = GS_ERR_DENIED;        /* the same rule as stopping it */
+        else if (!t->quit_listen)
+            r = GS_ERR_NOT_LISTENING;
+        else if (t->quit == GS_QUIT_NONE || t->quit == GS_QUIT_CANCELLED)
+            set_quit(t, GS_QUIT_ASKED);   /* already being asked: leave it */
+        break;
+
+    case GS_QUIT_REPLY:
+        if (me->quit == GS_QUIT_NONE)
+            break;                    /* nobody asked: nothing to answer */
+        if (arg == GS_QUIT_SEEN || arg == GS_QUIT_ASKING || arg == GS_QUIT_CANCELLED)
+            set_quit(me, (u8)arg);
+        else
+            r = GS_ERR_BAD_CALL;
+        break;
+
+    case GS_QUIT_STATUS:
+        t = arg ? task_find((int)arg) : me;
+        if (!t || t->state == TASK_DONE)
+            r = GS_ERR_NO_TASK;
+        else
+            r = (i64)((t->quit_listen ? GS_QUIT_LISTENING : 0) | t->quit |
+                      ((t->quit == GS_QUIT_NONE ? 0 : timer_ms() - t->quit_since) << 8));
+        break;
+
+    default:
+        r = GS_ERR_BAD_CALL;
+    }
+    irq_restore(flags);
+    return r;
 }
 
 int process_wait(int id)

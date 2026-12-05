@@ -45,6 +45,17 @@ int  gs_tasks(struct gs_task_info *list, int max);
 int  gs_power(int what);               /* GS_POWER_SHUTDOWN / GS_POWER_RESTART */
 int  gs_system(struct gs_system_info *info);
 int  gs_stop(int task_id);             /* ask a task to stop */
+i64  gs_quit(int what, int arg);       /* GS_QUIT_... (see gs_api.h) */
+/* Politely asks programs to quit, one at a time, before logout or
+ * shutdown (quit.c). Programs that listen are asked: while one asks the
+ * user (Save changes?) it has as long as it needs; one that goes quiet
+ * for 5 seconds is stopped. If none says Cancel, the programs that don't
+ * listen are then stopped, and the result is GS_OK. If one says Cancel,
+ * nothing more is asked or stopped, its name and shell go in `who`, and
+ * the result is GS_ERR_QUIT. Programs on the caller's own console are
+ * left alone (they're waiting for it), and so is the system itself.
+ * `everyone`: all users' programs (needs admin); otherwise just mine. */
+int  gs_quit_programs(bool everyone, char *who, usize max);
 int  gs_random(void *buf, u64 len);
 
 /* ---- Users ---- */

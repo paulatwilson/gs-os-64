@@ -30,6 +30,9 @@ struct task {
     u64 *space;             /* its memory map */
     struct process *proc;   /* NULL for parts of the system */
     bool stop;              /* asked to stop */
+    bool quit_listen;       /* answers polite quit requests (GS_CALL_QUIT) */
+    u8   quit;              /* GS_QUIT_NONE, _ASKED, _SEEN, _ASKING, _CANCELLED */
+    u64  quit_since;        /* ms since boot when `quit` last changed */
 };
 
 typedef void (*task_entry)(void);

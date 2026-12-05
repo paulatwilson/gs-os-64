@@ -109,6 +109,36 @@ static void update_edit_menu(tb_menu *edit, int undo, int redo, tb_text *t)
     tb_set_item(edit, redo, tb_text_can_redo(t) ? 0 : TB_ITEM_DISABLED);
 }
 
+/* Saves the text to `file_path`, asking for a name first if there's none
+ * yet or `ask` is set. False if it wasn't saved. */
+static bool save_text(tb_text *text, tb_window *three, char *file_path, usize max, bool ask)
+{
+    char path[512];
+    strlcpy(path, file_path, sizeof(path));
+    if ((ask || !path[0]) &&
+        !tb_save_file(NULL, file_path[0] ? file_path : "notes.txt", path, sizeof(path)))
+        return false;
+    usize n = tb_text_length(text);
+    char *all = malloc(n + 1);
+    int fd = all ? gs_open(path, GS_OPEN_WRITE, "TXT") : -1;
+    if (fd < 0) {
+        char m[160];
+        snprintf(m, sizeof(m), "It couldn't be saved: %s.",
+                 gs_error_text(fd < 0 ? fd : GS_ERR_NO_MEMORY));
+        tb_alert(TB_STOP, m, "OK");
+        free(all);
+        return false;
+    }
+    tb_text_get(text, all, n + 1);
+    gs_write(fd, all, n);
+    gs_close(fd);
+    free(all);
+    tb_text_saved(text);
+    strlcpy(file_path, path, max);
+    tb_set_title(three, path_name(path));
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     if (!tb_start())
@@ -351,32 +381,21 @@ int main(int argc, char **argv)
                 }
                 tb_show_window(three);
             } else if (e.menu == file && (e.item == save_item || e.item == save_as_item)) {
-                char path[512];
-                strlcpy(path, file_path, sizeof(path));
-                bool go = path[0] && e.item == save_item;
-                if (!go)
-                    go = tb_save_file(NULL, file_path[0] ? file_path : "notes.txt",
-                                      path, sizeof(path));
-                if (go) {
-                    usize n = tb_text_length(text);
-                    char *all = malloc(n + 1);
-                    int fd = all ? gs_open(path, GS_OPEN_WRITE, "TXT") : -1;
-                    if (fd >= 0) {
-                        tb_text_get(text, all, n + 1);
-                        gs_write(fd, all, n);
-                        gs_close(fd);
-                        tb_text_saved(text);
-                        strlcpy(file_path, path, sizeof(file_path));
-                        tb_set_title(three, path_name(path));
-                    } else {
-                        char m[160];
-                        snprintf(m, sizeof(m), "It couldn't be saved: %s.",
-                                 gs_error_text(fd < 0 ? fd : GS_ERR_NO_MEMORY));
-                        tb_alert(TB_STOP, m, "OK");
-                    }
-                    free(all);
-                }
+                save_text(text, three, file_path, sizeof(file_path), e.item == save_as_item);
                 tb_show_window(three);
+            }
+        } else if (e.kind == TB_EVENT_QUIT) {
+            /* Logout, shutdown or restart: ask about unsaved changes.
+             * Doing nothing more means "fine to quit". */
+            if (tb_text_changed(text)) {
+                tb_show_window(three);
+                char m[200];
+                snprintf(m, sizeof(m), "Save changes to \u201c%s\u201d before quitting?",
+                         file_path[0] ? path_name(file_path) : "notes.txt");
+                int r = tb_alert(TB_CAUTION, m, "Don't Save|Cancel|Save");
+                if (r == 1 || r < 0 ||
+                    (r == 2 && !save_text(text, three, file_path, sizeof(file_path), false)))
+                    tb_cancel_quit();
             }
         } else if (e.kind == TB_EVENT_CLOSE && e.window == box) {
             tb_close_window(box);

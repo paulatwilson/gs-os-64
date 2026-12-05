@@ -689,6 +689,12 @@ static int run(int argc, char **argv)
             printf(C_RED "logout can't be used in a script" C_RESET "\n");
             return 1;
         }
+        /* Programs in other shells are asked first, so they can save. */
+        char who[64];
+        if (gs_quit_programs(false, who, sizeof(who)) == GS_ERR_QUIT) {
+            printf(C_RED "  Logout cancelled by %s." C_RESET "\n", who);
+            return 1;
+        }
         gs_exit(GS_EXIT_LOGOUT);              /* login ends the whole session */
     }
     if (strcmp(name, "exit") == 0)

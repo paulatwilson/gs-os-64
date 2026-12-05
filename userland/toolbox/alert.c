@@ -146,11 +146,14 @@ int tb_alert(int kind, const char *message, const char *buttons)
     print("\a");                     /* the beep, a nod to the Apple II */
 
     int result = -1;
+    tbe_modal_start();
     for (;;) {
         tbx_paint_and_send();
-        int key = gs_get_key(TB_FOREVER);
+        int key = tbe_modal_key(TB_FOREVER);
         if (key < 0)
             break;                   /* being stopped */
+        if (key == 0)
+            continue;
         int base = GS_KEY_BASE(key);
         if (key == GS_KEY_REDRAW) {
             tbe_redraw();
@@ -176,6 +179,7 @@ int tb_alert(int kind, const char *message, const char *buttons)
         }
         tbx_invalidate();
     }
+    tbe_modal_end();
     alert.up = false;
     tbx_invalidate();
     return result;

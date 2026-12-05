@@ -69,7 +69,12 @@ while (tb_next_event(&e, TB_FOREVER)) {
 - Keys come as `GS_KEY_` values from libgs, with `GS_KEY_SHIFT`, `GS_KEY_CTRL` and `GS_KEY_ALT` added when the terminal says they were held (Shift-Left, Ctrl-Page Up and so on). Ctrl-Space is `GS_KEY_CTRL_SPACE`.
 - Timers: `tb_set_timer(ms, repeat)` returns a number; `TB_EVENT_TIMER` says which one went off. `tb_stop_timer` stops one.
 - A time limit can be given instead of `TB_FOREVER`; if it runs out, the event is `TB_EVENT_NONE`.
-- **Not built yet: `TB_EVENT_QUIT`.** Today the system ends a program at once when it's stopped, so there's no chance to ask "Save changes?". A polite "please quit" message from the system is a kernel job for later.
+- **Polite quit (`TB_EVENT_QUIT`, built after 0.8).** At logout, shutdown and restart the system asks Toolbox programs to quit before stopping them, so the editor can ask "Save changes?" (Paul's decisions, 5 Dec 2026):
+  - The program gets `TB_EVENT_QUIT`. To quit, it does nothing more (or calls `tb_quit()`): the next `tb_next_event` returns false. To say no, it calls `tb_cancel_quit()`, and the logout or shutdown is called off with a line saying which program cancelled it.
+  - While an alert or dialog is up, the program has as long as it needs (the Toolbox tells the system it's asking the user). Otherwise it gets 5 seconds, then it's stopped.
+  - A request that comes while an alert or dialog is up is held and handed out when it closes.
+  - Ctrl-T's Stop never asks: it's the force quit for stuck programs.
+  - Only programs that listen are asked: `tb_start` listens for its program (`tb_start_popup` doesn't). Programs that don't listen are stopped at once, as before.
 
 ### Window Manager
 
@@ -324,6 +329,7 @@ After step 7, everything the editor needs is ready.
 
 ## Build progress
 
+- **Polite quit, done (5 Dec 2026, after 0.8):** `TB_EVENT_QUIT` and `tb_cancel_quit`, as above, with the kernel's `GS_CALL_QUIT` and libgs's `gs_quit_programs`. Tested in QEMU with `tbdemo`: logout from another shell (Cancel, then Save through the Save dialog, then Don't Save), shutdown, restart with Esc, an unedited `tbdemo` quitting at once, a listening program that never answers (stopped after 5 seconds), and Ctrl-T's Stop (still instant).
 - **Step 7, done (5 Dec 2026), version 0.8:** Standard File (`stdfile.c`), as above. Tested in QEMU with `tbdemo` at 100 by 32, 80 by 24 and 60 by 20: Open from Documents, into and out of folders, type-select, the places, opening a file, Save As (name selected up to the dot), Replace?, New Folder, and the refusals (a `/`, a folder's name, a locked file). Also a folder of 60 files with mixed-case names and one with a `|`, for sorting and scrolling. Ctrl-T and the Find dialog checked again afterwards.
 - **Step 4, done (5 Dec 2026):** buttons, check boxes, radio sets, text fields, dialogs (`dialog.c`). Tested in QEMU with `tbdemo`: controls in window 1, Find… (^F), Go to Line… (^G) and View > Text Settings…, at 100 by 32 and 60 by 20. The one-line TextEdit mode was tested with 400,000 random keys and calls on Linux under AddressSanitizer (never a newline, always one line, the cursor always inside the field).
 

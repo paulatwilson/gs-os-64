@@ -53,6 +53,7 @@ enum {
     GS_CALL_NEW_MEMORY  = 34,   /* (bytes) -> address of a block of zeroed memory */
     GS_CALL_FREE_MEMORY = 35,   /* (address): give a block back */
     GS_CALL_SET_TYPE    = 36,   /* (path, type): needs U; not folders or locked files */
+    GS_CALL_QUIT        = 37,   /* (GS_QUIT_..., argument): a polite "please quit", see below */
     GS_CALL_COUNT
 };
 
@@ -131,6 +132,27 @@ enum {
  * any other code closes just that shell (exit). */
 #define GS_EXIT_LOGOUT      0x4c4f
 
+/* ---- Asking a program to quit (GS_CALL_QUIT) ----
+ * Logout and shutdown ask programs to quit before stopping them, so an
+ * editor can ask "Save changes?". Only programs that listen are asked
+ * (the Toolbox listens for its programs); the rest are stopped as before.
+ * When asked, the program's next key reads give GS_ERR_QUIT until it
+ * replies. The kernel only keeps the state; libgs's gs_quit_programs
+ * does the asking and waiting. */
+#define GS_QUIT_LISTEN      1          /* (1 on, 0 off): this program answers quit requests */
+#define GS_QUIT_ASK         2          /* (task id): ask it to quit; GS_ERR_NOT_LISTENING if it doesn't listen */
+#define GS_QUIT_REPLY       3          /* (GS_QUIT_SEEN, _ASKING or _CANCELLED): about the request to me */
+#define GS_QUIT_STATUS      4          /* (task id, 0 = me) -> state | listening | ms in that state << 8 */
+
+#define GS_QUIT_NONE        0          /* not asked */
+#define GS_QUIT_ASKED       1          /* asked, not yet seen: key reads give GS_ERR_QUIT */
+#define GS_QUIT_SEEN        2          /* seen and working on it: 5 seconds, then stopped */
+#define GS_QUIT_ASKING      3          /* asking the user (Save changes?): no time limit */
+#define GS_QUIT_CANCELLED   4          /* the user said Cancel */
+#define GS_QUIT_LISTENING   0x80       /* in a status: the program listens */
+#define GS_QUIT_STATE(s)    ((s) & 0x0f)
+#define GS_QUIT_MS(s)       ((u64)(s) >> 8)
+
 /* ---- Power ---- */
 #define GS_POWER_SHUTDOWN  1
 #define GS_POWER_RESTART   2
@@ -161,6 +183,8 @@ enum {
     GS_ERR_TOO_BIG       = -28,
     GS_ERR_DENIED        = -29,
     GS_ERR_NO_KEY        = -30,   /* READ_KEY: no key came in time */
+    GS_ERR_QUIT          = -31,   /* READ_KEY: the system asks this program to quit */
+    GS_ERR_NOT_LISTENING = -32,   /* QUIT: the program doesn't answer quit requests */
 };
 
 /* ---- Structures ---- */

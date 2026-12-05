@@ -60,6 +60,8 @@ int  process_spawn_as(struct process *parent, const char *path, int argc, const 
                       const struct gs_identity *who);
 /* Ask a program to stop. It ends the next time it would run. */
 int  process_stop(struct process *asker, int id);
+i64  process_quit(struct process *p, u64 op, u64 arg);   /* GS_CALL_QUIT */
+bool process_quit_asked(void);    /* should the current program's key reads say GS_ERR_QUIT? */
 int  process_wait(int id);
 struct frame *process_exit(struct frame *f, int code);
 

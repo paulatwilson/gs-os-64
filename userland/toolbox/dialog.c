@@ -76,9 +76,10 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
         h->started(h->data);
 
     int result = -1;
+    tbe_modal_start();
     for (;;) {
         tbx_paint_and_send();
-        int key = gs_get_key(TB_FOREVER);
+        int key = tbe_modal_key(TB_FOREVER);
         if (key < 0) {
             tb_quit();               /* the program is being stopped */
             break;
@@ -120,6 +121,7 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
             break;
         }
     }
+    tbe_modal_end();
     tb_close_window(d);
     return result;
 }

@@ -148,10 +148,11 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
 	@for c in $(COMMAND_PROGS); do $(MKVOL) add $@ $(BUILD)/programs/$$c System/Commands/$$c BIN && $(MKVOL) lock $@ System/Commands/$$c; done
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
-	@$(MKVOL) app $@ Apps/Defrag $(BUILD)/programs/defrag defrag
+	@$(MKVOL) app $@ Apps/Defrag $(BUILD)/programs/defrag defrag defrag
+	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit
 	@$(MKVOL) access $@ System/Commands/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
-	@echo "Disk updated: kernel, system programs, File Types, $(words $(COMMAND_PROGS)) commands (locked) and the Defrag app"
+	@echo "Disk updated: kernel, system programs, File Types, $(words $(COMMAND_PROGS)) commands (locked), and the Defrag and GS Edit apps"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself

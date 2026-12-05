@@ -24,6 +24,8 @@ and the Toolbox for windowed programs.
   long names with spaces
 - Fragmentation handled the Linux and macOS way: files placed near their
   folder, in one piece where possible, never refused while there's space
+- A folder's modified date changes when something in it is created,
+  deleted, renamed or moved in or out, as in Unix
 
 **Phase 3: Programs, the shell, users and the task menu**
 
@@ -77,7 +79,9 @@ and the Toolbox for windowed programs.
   text, in `System/Accounts`, which only the system and admins can read.
 - **After login**: your colour, your `Home` (`Users/<name>`, private to
   you), the task menu, and anything in your `Home/Startup` folder (like
-  macOS LaunchAgents). `logout` stops everything you started.
+  macOS LaunchAgents). `logout` stops everything you started. Toolbox
+  programs are asked first, so they can save; Cancel calls the logout
+  off. `shutdown` and `restart` ask the same way.
 - **Several shells at once**: each shell has its own console, so a
   program keeps running in one shell while you use another. Up to 7.
   - `newshell` or **Ctrl-E** opens a new shell and switches to it
@@ -149,7 +153,8 @@ and the Toolbox for windowed programs.
   in a shell of its own, so a `prefix` inside it doesn't move you. If a
   command fails, the script stops and says which line it was.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
-  program and a hidden `package.info` that names it. The first is
+  program and a hidden `package.info` that names it, with `name = value`
+  lines like other settings (`binary = defrag`). The first is
   **Defrag**: type `Defrag` to make every file whole and give back folder
   space straight away. Deleting the `Defrag` folder removes it completely.
 
@@ -208,7 +213,7 @@ build/tools/mkvol get    hard-disk.img "Read Me" readme-copy.txt
 build/tools/mkvol folder hard-disk.img "Documents/Old Ideas"
 build/tools/mkvol delete hard-disk.img "Documents/My Notes"
 build/tools/mkvol defrag hard-disk.img
-build/tools/mkvol app    hard-disk.img "Apps/My App" my-binary "my app"
+build/tools/mkvol app    hard-disk.img "Apps/My App" my-binary "my app" myapp
 build/tools/mkvol access hard-disk.img "Read Me" "-RUD- -R--- -R---"
 build/tools/mkvol lock   hard-disk.img "Read Me"
 ```
@@ -216,6 +221,11 @@ build/tools/mkvol lock   hard-disk.img "Read Me"
 `list` also shows how many pieces each file is in. Leave the type off
 `add` and it's worked out from the file, using the disk's own
 `System/File Types` list (see File types below).
+
+`app` makes or updates a package. The last word is optional: short names
+(aliases) for the app, such as `myapp`, separated by spaces or commas.
+Its hidden `package.info` gets `binary`, `name`, `aliases` and a random
+`id`. Updating keeps the id, the name and any other lines.
 
 ## If something goes wrong
 

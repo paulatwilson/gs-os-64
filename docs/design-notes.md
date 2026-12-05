@@ -117,7 +117,7 @@ The command line is based on ProDOS, with modern long file names.
 - A boxed text window pops up, centred, over the current screen, styled after the IIgs desk accessory menu. It's built on the Toolbox
 - A rainbow strip runs along the top, with the title, such as "GS/OS 64 Tasks", below it and the three tabs on the right
 - Three tabs: Tasks, Shells and Activity. Tab, or Left and Right, moves between them
-- **Tasks:** each task with its state: Active, Background or Waiting. Arrow keys move a blue highlight bar; S stops the task, after a Caution alert (Stop or Keep; Keep is the default)
+- **Tasks:** each task with its state: Active, Background or Waiting. Arrow keys move a blue highlight bar; S stops the task, after a Caution alert (Stop or Keep; Keep is the default). Stop is a force quit: the program isn't asked first
 - **Shells:** each shell, what's running in it, and which is on screen. Return switches to it, N opens a new one, S stops it and everything in it, after a Caution alert
 - Esc closes the menu
 
@@ -152,7 +152,7 @@ The command line is based on ProDOS, with modern long file names.
 - Type a program's name and it runs, if its type is BIN or APP; a script (EXEC) runs the same way. No ProDOS dash needed
 - SYS programs are part of the system: typing one's name says so instead of running it, and Tab doesn't offer them
 - Search order: the current folder, then `/System/Commands`, then `/System`, then `/Apps`, then `Home/Apps` last, so a personal app can't stand in for a system command
-- **Names and aliases (designed 5 Dec 2026, not built):** full design in `docs/names-spec.md`. Every command becomes an APP package whose `package.info` lists its name, aliases and a random id; no installer; `System/Commands` names always win, then `/Apps`, then `Home/Apps`; the current folder moves to last; the 3-letter guess goes; the name lists are `System/Names` and `Home/Settings/Names`, kept in a small Btrieve-style libgs database
+- **Names and aliases (designed 5 Dec 2026, not built):** full design in `docs/names-spec.md`. Every command becomes an APP package whose `package.info` lists its name, aliases and a random id; no installer; `System/Commands` names always win, then `/Apps`, then `Home/Apps`; the current folder moves to last; the 3-letter guess goes; the name lists are `System/Names` and `Home/Settings/Names`, kept in a small Btrieve-style libgs database. Build steps 1 (folder dates) and 2 (`package.info` format) done 5 Dec 2026
 
 **Commands**
 
@@ -312,6 +312,7 @@ The filesystem is a modern successor to the ProDOS volume format.
 - Programs reach the resource fork by adding `GS_OPEN_RESOURCE` to the open mode; reads and writes then work as for the data fork. Writing one fork leaves the other alone. A folder's resource fork can't be opened
 - `copy` copies both forks
 - `cat -v` shows a file's size as both forks together, as ProDOS did
+- A folder's modified date changes when an item in it is created, deleted, renamed, or moved in or out (both folders), as in Unix. Built 5 Dec 2026 (names step 1) in `common/gsfs.c`, so the kernel and `mkvol` both have it. No disk format change. An item's own date doesn't change when it's renamed or moved
 - Copying to FAT or exFAT disks: a hidden `.resource` folder is written alongside, holding each file's resource fork, type code and permissions, so nothing is lost on the round trip
 - Standard folders are named with capitals by default (System, Apps, Documents)
 - The desktop shows the real filesystem names: no translated or display-only names
@@ -321,7 +322,7 @@ The filesystem is a modern successor to the ProDOS volume format.
 - All applications, text or graphical, come as a self-contained package: everything they need is inside, nothing to install, and deleting the package removes the app
 - A package is a folder with the file type APP; the Finder shows it as one app
 - Running the folder runs the app: a file inside holds the instructions, such as which binary to start
-- The instructions file is `package.info`, and it is hidden
+- The instructions file is `package.info`, and it is hidden. It follows the settings standard (type INI): `binary`, `name`, `aliases`, `id` (16 random hex digits, made once) and `maker`; see `docs/names-spec.md`. Built 5 Dec 2026 (names step 2): the kernel reads the whole file for a `binary = name` line (any capitals, spaces optional, `#` comments); the program must be a BIN inside the package, so a `/` in the name is refused. The old `binary:` form is no longer read; `mkvol app` turns it into the new one
 - App settings live in each person's home, in `Home/Settings`, one file per app named after it (`GS Edit.ini`), so they stay private with no extra rules. Deleting a package leaves its settings behind (Paul's decision, 5 Dec 2026: the kernel shouldn't police settings folders inside packages)
 - Settings files are `name = value` lines with the INI type; the standard is in `docs/editor-spec.md`. Built 5 Dec 2026: libgs `settings.h` / `settings.c` (open, read on/off, numbers and text, set, save). Saving keeps comments and unknown lines, leaves a line alone if it already means the same (`ON` for on), and never saves over a file it couldn't read properly (too big, unreadable, or not text)
 
@@ -414,6 +415,18 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - Keys held with Shift, Ctrl or Alt arrive as extra bits on the key (`GS_KEY_SHIFT` and so on), read from the xterm form most terminals send. Ctrl-Space arrives as a 0 byte, so "no key yet" is now its own value, `GS_ERR_NO_KEY`
 - Screen size: the kernel asks the terminal and remembers the answer (24 by 80 if it never answers). On the Pi, the screen driver will simply know it
 - Chosen over the kernel keeping a grid of characters for every console, which would mean writing a terminal emulator now. Phase 4's screen driver may bring that anyway
+
+**Quitting politely** (built after 0.8)
+
+- Logout, shutdown and restart ask programs to quit before stopping them, so an editor can ask "Save changes?". Ctrl-T's Stop doesn't ask: it's the force quit
+- Only programs that say they listen are asked; the Toolbox listens for its programs. The rest are stopped at once, as before, since they couldn't answer anyway
+- Programs are asked one at a time, and the shell of the one being asked comes to the front, so its question can be seen
+- While a program is asking the user, it has as long as it needs. Otherwise it gets 5 seconds, then it's stopped
+- If one says Cancel, the logout or shutdown is called off and the shell says which program cancelled it, e.g. "Logout cancelled by GS Edit (shell 2)." You're left in that program
+- Programs on the asker's own shell are left alone, since they're waiting for it
+- The kernel keeps only the state (`GS_CALL_QUIT`: listen, ask, reply, status); the asking and waiting is in libgs (`gs_quit_programs`), so logout, shutdown and restart share it
+- How it compares: like macOS, where windowed apps are asked and can take as long as they need or cancel. Linux's kernel has no "please quit", only signals; its desktops add a short hold (5 seconds by default) on top
+- Before this, shutdown and restart turned the power off at once, without stopping anything
 
 **The Toolbox** (finished for text in 0.8; full design in `docs/toolbox-spec.md`)
 
