@@ -14,6 +14,7 @@
 #include "mmu.h"
 #include "console.h"
 #include "screen.h"
+#include "sound.h"
 
 #define VERSION "0.8"
 
@@ -79,6 +80,7 @@ void kmain(void)
             (u64)pmm_free_pages() / 256, (u64)pmm_total_pages() / 256);
 
     screen_start();
+    sound_start();
 
     hal_irq_init();
     ok("Interrupt controller");

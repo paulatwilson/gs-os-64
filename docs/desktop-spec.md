@@ -98,8 +98,10 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
 - **Hidden characters as tiny capitals.** GS/Edit shows control characters as Unicode's pictures (␍ and 33 others, U+2400 to U+2421). Each is its short name (CR, ESC, NUL) in capitals 3 dots wide and 5 tall, drawn dot by dot because that's too small for curves. Chosen over pictures for a few (mixed) and one box for all (can't tell them apart).
 - **All of MouseText**, the Apple II's 32 interface symbols: the IIgs set, plus the IIe's running man. Unicode gives both versions their own code points (the IIe's $46 and $47 are U+1FBB2 and U+1FBB3; the IIgs's are U+1FBB4 and U+1FB81), so both fit side by side.
 - **The Apple logos drawn for now** (MouseText $40 and $41, which Unicode leaves out). Our own drawing, in the private use area: solid apple U+F8FF (Apple's own spot for it) and U+F813, open apple U+F812. **To revisit if GS/OS goes public**: the logo is Apple's trademark. Removing them is just deleting two entries.
-- **The terminal cursor** (5 Dec 2026): the Apple IIe's delete character, a 5 by 5 checker, at U+F814 in the private use area, in Ada.64 and Woz.40. In Ada its squares are 1.5 dots (sharp at 26 points, soft at 13), centred on ] to the nearest half dot.
-- **Woz.40 and Woz.40 Inverse** (5 Dec 2026): the Apple IIe's text screen font, dot for dot, with an inverse face. Source and notes in `fonts/woz40/`.
+- **The terminal cursor** (5 Dec 2026): the Apple IIe's delete character, a 5 by 5 checker, at U+F814 in the private use area, in Ada.64, Woz.40 and Estridge.86. In Ada its squares are 1.5 dots (sharp at 26 points, soft at 13), centred on ] to the nearest half dot.
+- **Our own fonts only** (Paul, 5 Dec 2026): "I want us to make our own fonts, not use anyone else's." Other fonts are references for the style, never copied.
+- **Woz.40 and Woz.40 Inverse** (5 Dec 2026): our own font in the style of the Apple II's text screen, with an inverse face. Source and notes in `fonts/woz40/`.
+- **Estridge.86** (5 Dec 2026): our own font in the style of the IBM PC's VGA text screen, all of code page 437, after Don Estridge, who led the IBM PC team. Source and notes in `fonts/estridge86/`. **Estridge.64**, a modern take on it, is next.
 
 **The dot grid** (the root fix for "no hinting"):
 
@@ -132,13 +134,13 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
   - Chosen over the kernel (drawing code in the kernel) and the boot loader (a second copy of the GPU driver, and its bar could only measure loading the kernel).
   - The screen is black for a moment before init starts; in QEMU, under a second.
 - **The sequence** (Paul's design, like macOS):
-  1. The logo comes up: the dark screen, the badge and "GS/OS 64".
+  1. The logo comes up: the dark screen, the badge and "GS/OS 64", with a cursor flashing after the 4.
   2. About a second later, the bong.
   3. The rainbow bar fills with real progress as GS/OS loads what it needs (start-up items, the name list, login ready). With little to load it's quick; it slows naturally as startup grows. No made-up minimum time.
   4. When loading is done, the screen fades to black. If the bong is still ringing, the fade waits for it to end, so the sound is never cut short.
   5. Then the login.
 - **A fade** dims the whole picture a step at a time, about 30 steps over half a second.
-- **In stage 1**, before the graphical login exists, the screen stays black after the fade and the text login is on serial, as now. Before sound exists (stage 2), the bong's place is simply skipped.
+- **In stage 1**, before the graphical login exists, the screen stays black after the fade and the text login is on serial, as now. Before sound exists (stage 2), a silent chime of the same length stands in for the bong (Paul's choice), so the screen is up long enough to see.
 - **Then the login.** Graphical, once it's built.
 - **After login, the user's mode decides:** CLI drops to text mode; Desktop goes on into the GUI.
 - **CLI mode on a screen** draws its text on the GS/OS screen, in our font. This is a small terminal of our own. The Pi needs it anyway, since it has no Terminal window.
@@ -261,6 +263,9 @@ Tested:
   - Not used yet, so not checked: kerning (kern, GPOS). Ink doesn't ask stb for it; text has no kerning yet.
 - **Ink's text** (`userland/ink/font.c`): `ink_open_font` (reads and checks a file), `ink_font_from_memory`, `ink_text_width`, `ink_text`, `ink_font_metrics`. stb hands over each letter's outline and Ink fills it with its own filler, so letters look like Ink's shapes. Sizes are in points (the em is the size).
 - **"GS/OS 64"** in Ada.64 at 26 points, white, centred under the badge on whole points so the strokes stay sharp. If the font can't be used, bootscreen says why (in grey, on the system console) and the screen goes without its name.
+- **The cursor** (Paul's idea, 5 Dec 2026): straight after the 4 of "GS/OS 64", Ada.64's cursor (U+F814, the Apple IIe's checkerboard) flashes twice a second: a quarter of a second on, a quarter off, like a computer waiting to be typed at. The name stays centred on its own. bootscreen waits for init's messages only until the cursor is next due to change. A font without the cursor just has no cursor (Ink gained `ink_font_has`). Tested in QEMU with the disk slowed down so start-up took 10 seconds: GS/OS's own clock showed a change every 250 ms. At normal speed start-up takes under half a second in QEMU, so the cursor has barely shown before the fade; once the chime comes (stage 2), the fade waits for it, so it will flash a few times.
+- **A silent chime until stage 2** (Paul's choice, 5 Dec 2026): start-up is so quick that the screen was gone in under half a second. The fade already waits for the chime to finish, so until the chime exists, a silent one stands in: it "starts" a second after the screen comes up and "rings" for two, so the screen shows for about 3 seconds, the cursor flashing, then fades. The text login on serial is ready straight away, as before. Chosen over a minimum time that stays for good (against the no-made-up-time rule) and leaving it fast until stage 2. Stage 2 replaces the silent chime with the real one's length (`CHIME_START_MS`, `CHIME_MS` in `bootscreen.c`). Tested in QEMU: the bar full at 0.4 s, the fade at 3.4 s.
+- **The Mac window** (5 Dec 2026): `make run` opened a tiny window. QEMU's Mac window starts at 640 by 480, before GS/OS sets 1080p, and with `zoom-to-fit` it keeps that size, only fixing the shape. Now the Makefile uses plain `-display cocoa`, so the window opens at GS/OS's size: on a Retina screen, 960 by 540 points, one screen dot per GS/OS dot. Not tested on a Mac from here.
 - **Retuned for 26 points** (as the font notes asked): the mock-up is now scaled 1.625 points a unit (26 / 16) instead of 1.75. The badge is about 94 by 104 points, the bar 195 by 7, and the bar's bands meet on whole points.
 
 Tested:

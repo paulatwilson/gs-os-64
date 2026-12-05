@@ -173,6 +173,11 @@ static int glyph_for(ink_font *f, u32 c)
     return (g < 0 || (u32)g >= f->glyphs) ? 0 : g;
 }
 
+bool ink_font_has(ink_font *f, u32 c)
+{
+    return glyph_for(f, c) != 0;
+}
+
 float ink_text_width(ink_font *f, float size, const char *text)
 {
     float scale = stbtt_ScaleForMappingEmToPixels(&f->info, size);

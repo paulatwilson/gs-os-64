@@ -259,7 +259,7 @@ this; GS/OS 64 changes it so Ctrl-A can reach programs, for Select All.)
 | `make run-kernel` | Boot the kernel directly, skipping the loader |
 | `make new-disk`   | Throw away the disk image and start fresh     |
 | `make clean`      | Delete build files (keeps the disk image)     |
-| `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Woz.40 and Woz.40 Inverse, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
+| `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Woz.40, Woz.40 Inverse and Estridge.86, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
 
 ## The disk image
 
@@ -360,7 +360,8 @@ userland/
 tools/             mkvol, the Mac disk tool; build-fonts.py and
                    font-preview.py for our font
 fonts/ada64/       Our font Ada.64 (both faces), as source
-fonts/woz40/       Woz.40, the Apple IIe text font (normal and inverse)
+fonts/woz40/       Woz.40, in the style of the Apple II text screen (normal and inverse)
+fonts/estridge86/  Estridge.86, in the style of the IBM PC's VGA text (code page 437)
 disk/              Files copied onto a new disk image
 ```
 

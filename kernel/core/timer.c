@@ -6,6 +6,7 @@
 #include "arch.h"
 #include "hal.h"
 #include "console.h"
+#include "sound.h"
 
 static u64 counter_hz;
 static u64 interval;
@@ -26,6 +27,7 @@ void timer_tick(void)
     ticks++;
     write_sysreg(cntv_tval_el0, interval);  /* set up the next tick */
     console_poll();                         /* collect any keys typed */
+    sound_tick();                           /* keep the sound card fed */
 }
 
 u64 timer_ticks(void) { return ticks; }

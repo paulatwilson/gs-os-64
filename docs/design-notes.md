@@ -32,7 +32,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - **CLI mode:** text only, for people who just want a command line
 - **Desktop mode:** the full graphical Finder
 - **Switching:** the default mode comes from settings; you can swap between CLI and Desktop at any time while running
-- **Startup screen:** dark screen, the disk badge in the centre, "GS/OS 64" beneath, and a slim progress bar that fills in the rainbow colours
+- **Startup screen:** dark screen, the disk badge in the centre, "GS/OS 64" beneath with a cursor (the Apple IIe's checkerboard) flashing twice a second after the 4, and a slim progress bar that fills in the rainbow colours
 - **Boot chime:** original, plays at startup
 - **Login:** pick a user from round coloured icons, then type a password; Shut Down and Restart sit at the bottom
 - **CLI login:** banner with a rainbow strip and version, then type a user name and password; no user list is shown, so a future SSH server never gives user names away. At the computer itself (console 0) a grey line says to type `shutdown` as the user to turn off, with no login needed; anywhere else (SSH) it's just a name that doesn't match. `shutdown` can't be a user name

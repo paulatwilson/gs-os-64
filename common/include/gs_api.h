@@ -58,6 +58,7 @@ enum {
     GS_CALL_SET_HIDDEN  = 39,   /* (path, hidden): needs U */
     GS_CALL_SCREEN      = 40,   /* (GS_SCREEN_..., argument): system programs only, see below */
     GS_CALL_LETTERBOX   = 41,   /* (GS_BOX_..., ...): messages between programs, see below */
+    GS_CALL_SOUND       = 42,   /* (GS_SOUND_..., argument): system programs only, see below */
     GS_CALL_COUNT
 };
 
@@ -194,6 +195,20 @@ enum {
 #define GS_BOX_COLLECT    4          /* (box number, struct gs_message *, wait ms) -> bytes;
                                         GS_ERR_NO_MESSAGE if none came in time */
 
+/* ---- Sound (GS_CALL_SOUND, kernel/core/sound.c) ----
+ * One sound at a time, played by a system program (System/bootscreen's
+ * chime now; a sound server that mixes everyone's sounds later). The
+ * kernel copies the samples and plays them while the program carries on.
+ * Samples are 16-bit, signed, little-endian (as in a WAV file), mono or
+ * stereo, at a rate the sound card supports (44,100 and 48,000 always).
+ * A sound plays to the end even if its program ends. */
+#define GS_SOUND_PLAY     1          /* (struct gs_sound *): GS_ERR_NOT_FOUND if there's no sound card,
+                                        GS_ERR_BUSY if a sound is playing, GS_ERR_BAD_FORMAT if the card
+                                        can't play it, GS_ERR_TOO_BIG over GS_SOUND_MAX bytes */
+#define GS_SOUND_LEFT     2          /* () -> ms still to play, 0 when quiet */
+#define GS_SOUND_STOP     3          /* (): stop now */
+#define GS_SOUND_MAX      (16u * 1024 * 1024)   /* about 87 seconds of CD-quality stereo */
+
 #define GS_POST_SAME_USER 0          /* the box's own user, and the system (the default) */
 #define GS_POST_ANYONE    1
 #define GS_POST_SYSTEM    2          /* system programs only */
@@ -239,6 +254,7 @@ enum {
     GS_ERR_BUSY          = -33,   /* CLAIM: another program has claimed it */
     GS_ERR_NO_MESSAGE    = -34,   /* LETTERBOX: nothing came in time */
     GS_ERR_BOX_FULL      = -35,   /* LETTERBOX: the letterbox is full */
+    GS_ERR_BAD_FORMAT    = -36,   /* SOUND: the sound card can't play that kind of sound */
 };
 
 /* ---- Structures ---- */
@@ -315,6 +331,14 @@ struct gs_message {          /* filled in by GS_BOX_COLLECT */
     u32  length;
     u32  reserved;
     u8   data[GS_MESSAGE_MAX];
+};
+
+struct gs_sound {             /* for GS_SOUND_PLAY */
+    const void *samples;     /* 16-bit, signed, little-endian, channels interleaved */
+    u32  bytes;
+    u32  rate;               /* samples a second, e.g. 48000 */
+    u32  channels;           /* 1 or 2 */
+    u32  reserved;
 };
 
 struct gs_rect {

@@ -58,4 +58,19 @@ int  hal_screen_start(u32 width, u32 height, void *pixels);
 /* Send this area of layer 0 to the screen. Returns 0, or -1. */
 int  hal_screen_show(u32 x, u32 y, u32 width, u32 height);
 
+/* ---- Sound ----
+ * A sound card plays 16-bit samples (signed, little-endian: the WAV
+ * standard), mono or stereo, at a rate it supports. The kernel hands it
+ * pieces of sound, each the same size (one "period"), and keeps it fed:
+ * the card hands each piece back once it has played it, so counting the
+ * pieces back tells how far the sound has got. On QEMU this is
+ * virtio-sound; the Pi gets its own. */
+bool hal_sound_find(void);                          /* is there a card? */
+bool hal_sound_can(u32 rate, u32 channels);        /* can it play this? */
+int  hal_sound_start(u32 rate, u32 channels, u32 piece);   /* 0, or -1 */
+int  hal_sound_queue(const void *samples, u32 bytes);      /* 0, or -1 if full */
+u32  hal_sound_done(void);                          /* pieces played since last asked */
+u32  hal_sound_waiting(void);                       /* pieces the card still holds */
+void hal_sound_stop(void);                          /* stop now; it hands back the rest */
+
 #endif

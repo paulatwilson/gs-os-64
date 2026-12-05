@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build our fonts (TrueType): Ada.64 and Ada.64 Mono from fonts/ada64,
-and Woz.40 and Woz.40 Inverse from fonts/woz40.
+and the dot fonts: Woz.40 and Woz.40 Inverse from fonts/woz40, and
+Estridge.86 from fonts/estridge86.
 
 Usage: tools/build-fonts.py [output folder]   (default: build/fonts)
 
@@ -14,7 +15,6 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "fonts", "ada64"))
-sys.path.insert(0, os.path.join(ROOT, "fonts", "woz40"))
 
 import pathops                                               # noqa: E402
 from fontTools.fontBuilder import FontBuilder                # noqa: E402
@@ -24,7 +24,6 @@ from fontTools.pens.transformPen import TransformPen          # noqa: E402
 from fontTools.ttLib import newTable                         # noqa: E402
 
 import glyphs as G                                           # noqa: E402
-import dots as WOZ                                           # noqa: E402
 from shapes import DOT, rect, cut                            # noqa: E402
 
 VERSION = "0.1"
@@ -120,26 +119,35 @@ def _panose(mono):
     return p
 
 
-# ---- Woz.40 -----------------------------------------------------------------
-# Square dots, 128 font units each; the em is one 8-dot cell, so a line
-# is exactly one cell tall and inverse cells join up with no gaps.
+# ---- Dot fonts: Woz.40, Estridge.86 -------------------------------------------
+# Old text screen fonts, copied dot for dot. Each dot is a square; the em
+# is one cell high, so a line is exactly one cell and inverse cells join
+# up with no gaps. Each font's dots.py gives the cell size, the baseline,
+# the heights of capitals and small letters, and every character.
 
-WOZ_DOT = 128
+def load_dots(folder):
+    """Load fonts/<folder>/dots.py (each dot font has its own)."""
+    import importlib.util
+    path = os.path.join(ROOT, "fonts", folder, "dots.py")
+    spec = importlib.util.spec_from_file_location(f"dots_{folder}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def woz_shape(rows, inverse):
+def dot_shape(src, rows, inverse):
     """The outline of one cell: its dots, or for inverse the cell less its dots."""
-    d = WOZ_DOT
+    d = DOTS_UPM // src.HEIGHT
     dots = pathops.Path()
     for r, row in enumerate(rows):
-        top = (WOZ.BASELINE - r) * d
+        top = (src.BASELINE - r) * d
         x = 0
-        while x < WOZ.WIDTH:                       # one rectangle per run of dots
+        while x < src.WIDTH:                       # one rectangle per run of dots
             if row[x] != "#":
                 x += 1
                 continue
             end = x
-            while end < WOZ.WIDTH and row[end] == "#":
+            while end < src.WIDTH and row[end] == "#":
                 end += 1
             dots.moveTo(x * d, top - d)
             dots.lineTo(end * d, top - d)
@@ -151,51 +159,81 @@ def woz_shape(rows, inverse):
     if not inverse:
         return dots
     cell = pathops.Path()
-    lo, hi = (WOZ.BASELINE - WOZ.HEIGHT) * d, WOZ.BASELINE * d
+    lo, hi = (src.BASELINE - src.HEIGHT) * d, src.BASELINE * d
     cell.moveTo(0, lo)
-    cell.lineTo(WOZ.WIDTH * d, lo)
-    cell.lineTo(WOZ.WIDTH * d, hi)
+    cell.lineTo(src.WIDTH * d, lo)
+    cell.lineTo(src.WIDTH * d, hi)
     cell.lineTo(0, hi)
     cell.close()
     return pathops.op(cell, dots, pathops.PathOp.DIFFERENCE)
 
 
-def build_woz(inverse, out_path):
-    family = "Woz.40 Inverse" if inverse else "Woz.40"
-    d = WOZ_DOT
-    upm = WOZ.HEIGHT * d
-    adv = WOZ.WIDTH * d
-    notdef = ["#######"] + ["#.....#"] * 5 + ["#######", "......."]
-    order, cmap, glyf = [".notdef"], {}, {".notdef": tt_glyph(woz_shape(notdef, inverse), 0)}
-    for codes, rows in WOZ.CHARS:
+DOTS_UPM = 1024
+PF_LICENCE = ("PolyForm Noncommercial License 1.0.0",
+              "https://polyformproject.org/licenses/noncommercial/1.0.0")
+
+
+def build_dots(src, family, inverse, out_path, copyright, licence=None):
+    d = DOTS_UPM // src.HEIGHT
+    if d * src.HEIGHT != DOTS_UPM:
+        sys.exit(f"{family}: {src.HEIGHT} rows don't divide {DOTS_UPM}")
+    adv = src.WIDTH * d
+    # The box shown for a character the font doesn't have: from the top of
+    # the cell to the baseline, one dot clear on the right.
+    notdef = (["#" * (src.WIDTH - 1) + "."]
+              + ["#" + "." * (src.WIDTH - 3) + "#."] * (src.BASELINE - 2)
+              + ["#" * (src.WIDTH - 1) + "."]
+              + ["." * src.WIDTH] * (src.HEIGHT - src.BASELINE))
+    order, cmap = [".notdef"], {}
+    glyf = {".notdef": tt_glyph(dot_shape(src, notdef, inverse), 0)}
+    for codes, rows in src.CHARS:
         name = "uni%04X" % codes[0] if codes[0] <= 0xFFFF else "u%05X" % codes[0]
         if name in glyf:
             sys.exit(f"{family}: U+{codes[0]:04X} is drawn twice")
         order.append(name)
-        glyf[name] = tt_glyph(woz_shape(rows, inverse), 0)
+        glyf[name] = tt_glyph(dot_shape(src, rows, inverse), 0)
         for c in codes:
             if c in cmap:
                 sys.exit(f"{family}: U+{c:04X} is drawn twice")
             cmap[c] = name
+    for code, rects in getattr(src, "SHAPES", {}).items():   # shapes off the dot grid
+        name = "uni%04X" % code
+        if code in cmap:
+            sys.exit(f"{family}: U+{code:04X} is drawn twice")
+        p = pathops.Path()
+        for x0, y0, x1, y1 in rects:
+            p.moveTo(x0 * d, y0 * d)
+            p.lineTo(x1 * d, y0 * d)
+            p.lineTo(x1 * d, y1 * d)
+            p.lineTo(x0 * d, y1 * d)
+            p.close()
+        p = pathops.simplify(p, clockwise=True)
+        if inverse:
+            sys.exit(f"{family}: shapes off the dot grid have no inverse yet")
+        order.append(name)
+        glyf[name] = tt_glyph(p, 0)
+        cmap[code] = name
 
-    fb = FontBuilder(upm, isTTF=True)
+    fb = FontBuilder(DOTS_UPM, isTTF=True)
     fb.setupGlyphOrder(order)
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyf)
     glyf_table = fb.font["glyf"]
     fb.setupHorizontalMetrics({n: (adv, getattr(glyf_table[n], "xMin", 0)) for n in order})
-    asc, desc = WOZ.BASELINE * d, (WOZ.BASELINE - WOZ.HEIGHT) * d
+    asc, desc = src.BASELINE * d, (src.BASELINE - src.HEIGHT) * d
     fb.setupHorizontalHeader(ascent=asc, descent=desc, lineGap=0)
-    fb.setupNameTable({
+    names = {
         "familyName": family,
         "styleName": "Regular",
         "uniqueFontIdentifier": f"{family} Regular {VERSION}",
         "fullName": f"{family} Regular",
         "psName": family.replace(".", "").replace(" ", "") + "-Regular",
         "version": f"Version {VERSION}",
-        "copyright": "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64. "
-                     "Letter shapes from the Apple IIe text screen.",
-    })
+        "copyright": copyright,
+    }
+    if licence:
+        names["licenseDescription"], names["licenseInfoURL"] = licence
+    fb.setupNameTable(names)
     fb.setupOS2(
         version=4,
         achVendID="GS64",
@@ -203,7 +241,7 @@ def build_woz(inverse, out_path):
         usWeightClass=400,
         sTypoAscender=asc, sTypoDescender=desc, sTypoLineGap=0,
         usWinAscent=asc, usWinDescent=-desc,
-        sxHeight=5 * d, sCapHeight=7 * d,
+        sxHeight=src.XH * d, sCapHeight=src.CAP * d,
         fsSelection=0x40 | 0x80,          # Regular, use the typo line spacing
         panose=_panose(True),
     )
@@ -221,8 +259,12 @@ def main():
     os.makedirs(out, exist_ok=True)
     build(False, os.path.join(out, "Ada.64.ttf"))
     build(True, os.path.join(out, "Ada.64 Mono.ttf"))
-    build_woz(False, os.path.join(out, "Woz.40.ttf"))
-    build_woz(True, os.path.join(out, "Woz.40 Inverse.ttf"))
+    woz = load_dots("woz40")
+    woz_c = "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64."
+    build_dots(woz, "Woz.40", False, os.path.join(out, "Woz.40.ttf"), woz_c, PF_LICENCE)
+    build_dots(woz, "Woz.40 Inverse", True, os.path.join(out, "Woz.40 Inverse.ttf"), woz_c, PF_LICENCE)
+    build_dots(load_dots("estridge86"), "Estridge.86", False, os.path.join(out, "Estridge.86.ttf"),
+               "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.", PF_LICENCE)
 
 
 if __name__ == "__main__":

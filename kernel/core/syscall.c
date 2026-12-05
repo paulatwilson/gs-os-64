@@ -14,6 +14,7 @@
 #include "console.h"
 #include "screen.h"
 #include "letterbox.h"
+#include "sound.h"
 #include "kernel.h"
 #include "hal.h"
 #include "pmm.h"
@@ -811,6 +812,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_CONSOLE:     r = console_call(p, a0, a1); break;
     case GS_CALL_SCREEN:      r = screen_call(p, a0, a1); break;
     case GS_CALL_LETTERBOX:   r = letterbox_call(p, a0, a1, a2, a3); break;
+    case GS_CALL_SOUND:       r = sound_call(p, a0, a1); break;
     case GS_CALL_WAIT_HOTKEY: console_wait_hotkey(); r = GS_OK; break;
     case GS_CALL_READ_KEY:    r = console_read_key(a0); break;
     case GS_CALL_NEW_MEMORY:  r = memory_new(p, a0); break;

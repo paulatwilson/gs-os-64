@@ -100,6 +100,8 @@ void ink_dispose_font(ink_font *f);
 
 /* Height above and below the baseline, and the gap between lines, in points. */
 void  ink_font_metrics(ink_font *f, float size, float *ascent, float *descent, float *line_gap);
+/* Whether the font has a letter for character c (Unicode). */
+bool  ink_font_has(ink_font *f, u32 c);
 /* How wide `text` (UTF-8) is, in points. */
 float ink_text_width(ink_font *f, float size, const char *text);
 /* Draw `text` with its baseline at y, starting at x. Returns its width. */

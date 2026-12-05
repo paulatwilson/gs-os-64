@@ -151,7 +151,8 @@ $(MKVOL): $(MKVOL_SRCS) common/include/gsfs.h common/include/gsfs_format.h \
 # updated, so files saved by GS/OS 64 are kept between builds.
 # Ada.64 Mono is built by the same rule as Ada.64 (see "fonts" below);
 # its name has a space, so make is only told about Ada.64.
-$(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf
+$(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+         $(BUILD)/sounds/Startup.wav
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
 	  $(MKVOL) new $@ 64 "Hard Disk" && \
@@ -163,6 +164,8 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) folder $@ System/Fonts
 	@$(MKVOL) add $@ "$(BUILD)/fonts/Ada.64.ttf" "System/Fonts/Ada.64" TTF
 	@$(MKVOL) add $@ "$(BUILD)/fonts/Ada.64 Mono.ttf" "System/Fonts/Ada.64 Mono" TTF
+	@$(MKVOL) folder $@ System/Sounds
+	@$(MKVOL) add $@ $(BUILD)/sounds/Startup.wav System/Sounds/Startup WAV
 	@$(MKVOL) add $@ disk/file-types.txt "System/File Types" TXT
 	$(MKVOL) add $@ $(KERNEL) System/kernel SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/init System/init SYS
@@ -198,7 +201,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
 	@$(MKVOL) names $@
-	@echo "Disk updated: kernel, system programs, File Types, fonts, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit and System Settings apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, fonts, the startup chime, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit and System Settings apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
@@ -218,10 +221,24 @@ QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -echr 0x1d \
 QEMU_SCREEN := -device virtio-gpu-device,xres=1920,yres=1080 \
                -chardev stdio,id=serial0,mux=on,signal=off \
                -serial chardev:serial0 -mon chardev=serial0
-# On a Mac the window is shrunk to fit if 1080p is bigger than the screen.
+# On a Mac the window opens at GS/OS's own size: on a Retina screen,
+# 1920 by 1080 dots is 960 by 540 points, one screen dot per GS/OS dot.
+# (zoom-to-fit was used before, but QEMU opens its window at 640 by 480,
+# before GS/OS sets 1080p, and zoom-to-fit then keeps that small size.)
 ifeq ($(shell uname),Darwin)
-  QEMU_SCREEN += -display cocoa,zoom-to-fit=on
+  QEMU_SCREEN += -display cocoa
 endif
+# The sound card (virtio-sound), played through the Mac's speakers
+# (coreaudio). One stream, for playing only: no recording, so macOS has
+# no reason to ask for the microphone. Elsewhere it's silent unless
+# asked: tests record it with
+# QEMU_AUDIO="wav,path=chime.wav".
+ifeq ($(shell uname),Darwin)
+  QEMU_AUDIO ?= coreaudio
+else
+  QEMU_AUDIO ?= none
+endif
+QEMU_SCREEN += -audiodev $(QEMU_AUDIO),id=sound0 -device virtio-sound-device,audiodev=sound0,streams=1
 # make run-text: no screen at all, as before Phase 4.
 QEMU_TEXT := -nographic
 
@@ -257,7 +274,7 @@ clean:
 # fonts/ada64 with fontTools. The first run sets up Python libraries in
 # build/fontenv (see tools/font-requirements.txt). Output: build/fonts.
 FONT_ENV := $(BUILD)/fontenv
-FONT_SRC := $(wildcard fonts/ada64/*.py fonts/woz40/*.py) tools/build-fonts.py
+FONT_SRC := $(wildcard fonts/ada64/*.py fonts/woz40/*.py fonts/estridge86/*.py) tools/build-fonts.py
 
 fonts: $(BUILD)/fonts/Ada.64.ttf
 
@@ -270,3 +287,15 @@ $(FONT_ENV)/ok: tools/font-requirements.txt
 	touch $@
 
 .PHONY: fonts
+
+# Our sounds (the startup chime), built from their recipes in sounds/ by
+# tools/build-sounds.py: standard WAV files, made with Python's own
+# library, so nothing needs setting up. Output: build/sounds.
+SOUND_SRC := $(wildcard sounds/*.py) tools/build-sounds.py
+
+sounds: $(BUILD)/sounds/Startup.wav
+
+$(BUILD)/sounds/Startup.wav: $(SOUND_SRC)
+	python3 tools/build-sounds.py $(BUILD)/sounds startup
+
+.PHONY: sounds

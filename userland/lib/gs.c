@@ -160,6 +160,13 @@ int  gs_screen_show(u32 x, u32 y, u32 w, u32 h)
     struct gs_rect r = { x, y, w, h };
     return (int)call(GS_CALL_SCREEN, GS_SCREEN_SHOW, (u64)&r, 0);
 }
+int  gs_sound_play(const void *samples, u32 bytes, u32 rate, u32 channels)
+{
+    struct gs_sound s = { samples, bytes, rate, channels, 0 };
+    return (int)call(GS_CALL_SOUND, GS_SOUND_PLAY, (u64)&s, 0);
+}
+i64  gs_sound_left(void)                       { return call(GS_CALL_SOUND, GS_SOUND_LEFT, 0, 0); }
+int  gs_sound_stop(void)                       { return (int)call(GS_CALL_SOUND, GS_SOUND_STOP, 0, 0); }
 int  gs_defrag_file(const char *p)             { return (int)call(GS_CALL_DEFRAG_FILE, (u64)p, 0, 0); }
 i64  gs_compact(const char *p)                 { return call(GS_CALL_COMPACT, (u64)p, 0, 0); }
 int  gs_set_prefix(const char *p)              { return (int)call(GS_CALL_SET_PREFIX, (u64)p, 0, 0); }
@@ -287,6 +294,7 @@ const char *gs_error_text(int err)
     case GS_ERR_BUSY:         return "In use by another program";
     case GS_ERR_NO_MESSAGE:   return "No message came";
     case GS_ERR_BOX_FULL:     return "The letterbox is full";
+    case GS_ERR_BAD_FORMAT:   return "The sound card can't play that kind of sound";
     default:                  return "Unknown error";
     }
 }

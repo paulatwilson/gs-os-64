@@ -168,6 +168,20 @@ int  gs_box_close(int box);
 int  gs_box_post(const char *to, const void *data, u32 length);
 int  gs_box_collect(int box, struct gs_message *message, u64 wait_ms);
 
+/* ---- Sound (see GS_CALL_SOUND in gs_api.h; system programs only) ----
+ * gs_sound_play starts 16-bit samples playing and returns at once;
+ * gs_sound_left says how many ms are still to play (0 when quiet).
+ * gs_play_sound reads a WAV file (16-bit PCM, mono or stereo) and plays
+ * it, filling in *ms with how long it lasts (ms may be NULL). It checks
+ * the file before trusting anything in it; a file it can't play gives
+ * GS_ERR_BAD_FILE or GS_ERR_BAD_FORMAT. */
+int  gs_sound_play(const void *samples, u32 bytes, u32 rate, u32 channels);
+i64  gs_sound_left(void);
+int  gs_sound_stop(void);
+int  gs_play_sound(const char *path, u64 *ms);
+/* The same reader for a WAV already in memory: where its samples are. */
+int  gs_wav_parse(const u8 *file, u64 size, const u8 **samples, u32 *bytes, u32 *rate, u32 *channels);
+
 /* ---- Housekeeping ---- */
 int  gs_defrag_file(const char *path);
 i64  gs_compact(const char *path);                         /* bytes given back */
