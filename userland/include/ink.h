@@ -79,5 +79,30 @@ void ink_add_circle(ink_path *p, float cx, float cy, float radius);
 void ink_fill_path(ink_canvas *c, const ink_path *p, ink_colour colour);
 /* Fill `shape` with `cut` taken out of it (cut may be NULL). */
 void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink_colour colour);
+/* Fill only the part of `shape` that's inside `within`. */
+void ink_fill_within(ink_canvas *c, const ink_path *shape, const ink_path *within, ink_colour colour);
+
+/* ---- Text ----
+ * Fonts are standard TrueType files (our own is Ada.64, in System/Fonts).
+ * Each font is checked before it's used (see userland/ink/fontcheck.c);
+ * one that fails is refused with a reason, and the program carries on
+ * with another. Letters are read by stb_truetype and filled by Ink, so
+ * they're as smooth as Ink's shapes. Sizes are in points: the font's em
+ * (its letter height scale) is `size` points. No kerning yet. */
+typedef struct ink_font ink_font;
+
+/* Read and check a font file. NULL if it can't be used, with the reason
+ * in why (a short phrase, such as "isn't a TrueType font"). */
+ink_font *ink_open_font(const char *path, char *why, int why_size);
+/* The same for a font already in memory (copied, so the caller keeps its own). */
+ink_font *ink_font_from_memory(const void *data, u64 length, const char **why);
+void ink_dispose_font(ink_font *f);
+
+/* Height above and below the baseline, and the gap between lines, in points. */
+void  ink_font_metrics(ink_font *f, float size, float *ascent, float *descent, float *line_gap);
+/* How wide `text` (UTF-8) is, in points. */
+float ink_text_width(ink_font *f, float size, const char *text);
+/* Draw `text` with its baseline at y, starting at x. Returns its width. */
+float ink_text(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text, ink_colour colour);
 
 #endif

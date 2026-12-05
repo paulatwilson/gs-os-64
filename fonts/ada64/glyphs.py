@@ -1036,6 +1036,19 @@ def checkerboard_inverse(b):
     return checker(1)
 
 
+@cell("uniF814", 0xF814)                         # the terminal's cursor
+def cursor(b):
+    """The Apple IIe's delete character, used as the cursor: a checker of
+    5 by 5 squares, as in Woz.40's U+F814, with bigger squares to suit
+    Ada's taller letters. Each square is 1.5 dots (3 at 26 points, so
+    sharp there and at 4K; a little soft at 13). The checker is 7.5 dots
+    square, from half a dot above the baseline: centred on ] (which runs
+    from 2 below to 10 above) to the nearest half dot, so it stays sharp."""
+    s = 1.5
+    return join(*(rect(0.5 + x * s, 0.5 + (4 - y) * s, 0.5 + (x + 1) * s, 0.5 + (5 - y) * s)
+                  for y in range(5) for x in range(5) if (x + y) % 2 == 0))
+
+
 def folder():
     """A folder two cells wide (16 dots), cut in half by the next two."""
     body = ring(1, 0, 15, 8, 1)

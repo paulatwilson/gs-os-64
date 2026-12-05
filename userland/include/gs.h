@@ -159,6 +159,15 @@ int  gs_screen_open(struct gs_screen_info *info);
 int  gs_screen_show(u32 x, u32 y, u32 width, u32 height);
 int  gs_screen_close(void);
 
+/* ---- Letterboxes: messages between programs (see GS_CALL_LETTERBOX in gs_api.h) ----
+ * gs_box_open gives a box number (or an error); gs_box_collect waits up to
+ * `wait_ms` (GS_FOREVER to wait as long as it takes) and gives the
+ * message's length, or GS_ERR_NO_MESSAGE. */
+int  gs_box_open(const char *name, int who_may_post);
+int  gs_box_close(int box);
+int  gs_box_post(const char *to, const void *data, u32 length);
+int  gs_box_collect(int box, struct gs_message *message, u64 wait_ms);
+
 /* ---- Housekeeping ---- */
 int  gs_defrag_file(const char *path);
 i64  gs_compact(const char *path);                         /* bytes given back */

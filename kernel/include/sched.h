@@ -59,6 +59,12 @@ bool task_alive(int id);
 struct task *task_find(int id);       /* call with interrupts off */
 bool task_stopping(void);             /* has the current task been asked to stop? */
 void task_sleep(u64 ms);
+/* Sleep up to `ms`, unless ready(arg) is already true; checked with
+ * interrupts off, so a task_wake that comes after can't be missed. */
+void task_sleep_unless(u64 ms, bool (*ready)(void *arg), void *arg);
+/* Wake a task that's sleeping (call it after making whatever it waits
+ * for ready). Does nothing if it isn't asleep. */
+void task_wake(int id);
 void task_yield(void);
 void task_exit(void);
 struct task *task_current(void);

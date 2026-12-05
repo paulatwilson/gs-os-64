@@ -80,7 +80,7 @@ Phase 4 brings GS/OS 64 a screen, a mouse and the desktop. It's built bit by bit
   - Sizes are in points, so any size works. Desktop text is 13 points; the startup screen's "GS/OS 64" is **26 points** (Paul's choice, 5 Dec 2026: was about 28). 26 is exactly twice 13, so one dot grid is sharp at both, and at 4K (26 and 52 dots). At 28 the name would have been a little soft at 1080p. The fixed-width face's size is set with the CLI on screen (stage 5).
   - The source lives in the repo and the `.ttf` is built on the Mac with **fontTools** (a standard Python library, MIT licence); font editors such as FontForge can open the result.
   - Fonts live in `System/Fonts`, so more can be added.
-  - **Reading fonts: stb_truetype plus a font checker of our own** (Paul's choice). stb_truetype (v1.26, Sean Barrett) is a single-file C library, public domain (or MIT), widely used. We supply the C functions it needs (memory, maths) through its macros.
+  - **Reading fonts: stb_truetype plus a font checker of our own** (Paul's choice). stb_truetype (v1.28, the current version, Sean Barrett) is a single-file C library, public domain (or MIT), widely used. We supply the C functions it needs (memory, maths) through its macros.
     - Its header warns: "NO SECURITY GUARANTEE -- DO NOT USE THIS ON UNTRUSTED FONT FILES"; it does no range checking of the offsets in a file. With TrueType, fonts can come from anywhere, so this matters.
     - So **every font is checked before stb_truetype sees it**: the checker walks the file's tables and outlines and confirms every offset and length stays inside the file. A font that fails is refused, with a message, and the program carries on with the system font.
     - The plan is for stb_truetype to read each letter's outline (`stbtt_GetGlyphShape`) and Ink to fill it, so there's one way of filling smooth shapes. If Ink's letters look worse than stb_truetype's own filler, we'll look again.
@@ -89,7 +89,7 @@ Phase 4 brings GS/OS 64 a screen, a mouse and the desktop. It's built bit by bit
 
 #### Ada.64 made (5 Dec 2026)
 
-The font itself is done and ready for piece 4. stb_truetype, the font checker and the drawing code are not built yet.
+The font itself is done. stb_truetype, the font checker and the drawing code came in piece 4 (below).
 
 **Decided on the way (Paul's choices):**
 
@@ -98,6 +98,8 @@ The font itself is done and ready for piece 4. stb_truetype, the font checker an
 - **Hidden characters as tiny capitals.** GS/Edit shows control characters as Unicode's pictures (␍ and 33 others, U+2400 to U+2421). Each is its short name (CR, ESC, NUL) in capitals 3 dots wide and 5 tall, drawn dot by dot because that's too small for curves. Chosen over pictures for a few (mixed) and one box for all (can't tell them apart).
 - **All of MouseText**, the Apple II's 32 interface symbols: the IIgs set, plus the IIe's running man. Unicode gives both versions their own code points (the IIe's $46 and $47 are U+1FBB2 and U+1FBB3; the IIgs's are U+1FBB4 and U+1FB81), so both fit side by side.
 - **The Apple logos drawn for now** (MouseText $40 and $41, which Unicode leaves out). Our own drawing, in the private use area: solid apple U+F8FF (Apple's own spot for it) and U+F813, open apple U+F812. **To revisit if GS/OS goes public**: the logo is Apple's trademark. Removing them is just deleting two entries.
+- **The terminal cursor** (5 Dec 2026): the Apple IIe's delete character, a 5 by 5 checker, at U+F814 in the private use area, in Ada.64 and Woz.40. In Ada its squares are 1.5 dots (sharp at 26 points, soft at 13), centred on ] to the nearest half dot.
+- **Woz.40 and Woz.40 Inverse** (5 Dec 2026): the Apple IIe's text screen font, dot for dot, with an inverse face. Source and notes in `fonts/woz40/`.
 
 **The dot grid** (the root fix for "no hinting"):
 
@@ -117,7 +119,7 @@ The font itself is done and ready for piece 4. stb_truetype, the font checker an
 - Pictures: `tools/font-preview.py` draws text in both faces at 13 and 26 points, unhinted, on #1C1C24.
 - The files are plain TrueType: `glyf` outlines (no composites, no hinting tables), a `gasp` table asking for smoothing at all sizes, and a format 12 character map (needed for MouseText above U+FFFF; stb_truetype reads it). About 20 KB each. Overlaps are removed at build time, so the outlines fill the same under any fill rule.
 
-**For piece 4:**
+**For piece 4** (all done; see "Piece 4 done" below):
 
 - Put the two `.ttf` files on the disk as `System/Fonts/Ada.64` and `System/Fonts/Ada.64 Mono`, type TTF (the disk build will need `make fonts` first).
 - The badge and bar sizes in piece 2 were scaled for a 28-point name; retune them for 26.
@@ -222,6 +224,51 @@ Tested:
 - Decimals across switches: two programs counting with decimals at once for 15 seconds, 200 million steps each, with the scheduler switching between them about 100 times a second: 0 wrong. The same test on a kernel that didn't save them: about 198 million wrong each, so the test does catch it.
 - Setup, login, the task menu, `tbdemo`, GS Edit and `help` as before.
 - Also built and booted from your folder as it stood (with the other sessions' changes): same picture.
+
+### Piece 3 done (5 Dec 2026): real progress and the fade
+
+**Decided on the way (Paul's choices):**
+
+- **The bar fills in fixed bands.** The full bar is six equal bands, green to blue; filling uncovers them left to right, so the colours never move. Chosen over a squeezed rainbow (all six always showing, shifting as it grows) and repeating stripes.
+- **Letterbox names:** a plain name (`bootscreen`, `windowserver`) is the system's, and only system programs may open one. Anyone else's start with their user name and a slash: `paul/notes`. The kernel checks both, so nobody can take another person's names. Chosen over a reserved list in the kernel and a `system.` prefix.
+
+What's built:
+
+- **Letterboxes** (`kernel/core/letterbox.c`, `GS_CALL_LETTERBOX` 41): `GS_BOX_OPEN` (name, who may post) gives a box number; `GS_BOX_POST` (a `struct gs_post`: to, data, length); `GS_BOX_COLLECT` (box, `struct gs_message`, wait in ms) gives the length or `GS_ERR_NO_MESSAGE`; `GS_BOX_CLOSE`. libgs: `gs_box_open`, `gs_box_post`, `gs_box_collect`, `gs_box_close`.
+  - Who may post: `GS_POST_SAME_USER` (the default: the box's user and the system), `GS_POST_ANYONE`, `GS_POST_SYSTEM`.
+  - Each message is stamped by the kernel with the sender's task and user. Up to 256 bytes; 16 waiting per box (`GS_ERR_BOX_FULL` after that); posting never waits.
+  - Names: up to 31 letters, digits, `.`, `-` or `_`, with one `/` for a user's names. A name is free again when its program closes it or ends.
+  - 4 boxes a program, with room for every program's 4, as claims do.
+  - Collecting sleeps until a message comes or the time is up; posting wakes the owner at once (new in the scheduler: `task_sleep_unless` and `task_wake`). It only wakes the owner if it's waiting in a collect, so a `gs_sleep` elsewhere isn't cut short.
+- **init tells bootscreen** (`userland/include/bootscreen.h`): it counts the steps first (each start-up item, the name list, login), then posts "step n of m" as each is done. Only the latest matters: if bootscreen hasn't opened its letterbox yet, init tries again on its next round (every 20 ms until start-up is done, then every 500 ms as before). The name list's step comes when `nameupdate -full` ends; init still doesn't hold login back for it. With no screen, bootscreen ends and init stops telling it.
+- **bootscreen** opens `bootscreen` (system-only post), draws, then fills the bar with each message. On the last step it fades: 30 steps over half a second, each worked out from the picture as it was, skipping steps if the CPU falls behind. Then it gives the screen back (black) and ends. If init said nothing for a minute it would fade anyway.
+- Ink gained `ink_fill_within` (keep only the part of a shape inside another), so the bar's fill stays inside its rounded track.
+
+Tested:
+
+- A test program (kept out of the repo), 34 checks in QEMU: opening, a name taken twice, bad names, a 5th box, closing, posting to nobody, too big, the stamp, waiting 200 ms for nothing (200 ms), 16 then full, 16 back in order, someone else's box, a sleeping collector woken by a post at once (it waited 300 ms for a post sent after 300 ms), a name free once its program ended; and as paul: plain names and `bob/x` refused, `paul/x` fine, system-only and same-user boxes refused, an anyone box fine, the stamp showing paul's user.
+- Start-up in QEMU, screendumps every 0.08 s: the bar two-thirds filled (tidy and login started), then full (the name list done), then the fade to black, then the text login on serial.
+- `make run-text`: no screen, login straight away.
+- Setup, login, the task menu (8 tasks: bootscreen has ended; memory as before), `tbdemo`.
+
+### Piece 4 done (5 Dec 2026): the name
+
+- **The fonts on the disk:** `System/Fonts/Ada.64` and `System/Fonts/Ada.64 Mono`, type TTF. The disk build now depends on `make fonts`.
+- **stb_truetype v1.28** in `userland/ink/stb_truetype.h`, unchanged. Ink supplies what it needs: memory, and maths from libgs (`math.h` gained `sin`, `cos`, `atan`, `acos`, `log`, `exp`, `pow`, `fmod`; checked against the C library on Linux to about 1 part in 10^11).
+- **The font checker** (`userland/ink/fontcheck.c`), our own, run on every font before stb_truetype sees it. It checks everything stb reads for what Ink asks of it: the table list and that every table lies inside the file; head, hhea, maxp; hmtx long enough; every letter's place in order and inside glyf; every simple outline's contours, flags and points inside its own space; every compound letter's parts real and never including themselves; every Unicode character map stb might choose, including format 4's search numbers (stb trusts them) and format 0's own length. A font that fails is refused with a reason ("has a compound letter that includes itself").
+  - Refused for now: PostScript outlines (CFF, "OTTO"), collections (.ttc), compound letters joined by points.
+  - Ink also keeps a letter number from a character map below the font's count before asking stb for its width (stb doesn't check that).
+  - Not used yet, so not checked: kerning (kern, GPOS). Ink doesn't ask stb for it; text has no kerning yet.
+- **Ink's text** (`userland/ink/font.c`): `ink_open_font` (reads and checks a file), `ink_font_from_memory`, `ink_text_width`, `ink_text`, `ink_font_metrics`. stb hands over each letter's outline and Ink fills it with its own filler, so letters look like Ink's shapes. Sizes are in points (the em is the size).
+- **"GS/OS 64"** in Ada.64 at 26 points, white, centred under the badge on whole points so the strokes stay sharp. If the font can't be used, bootscreen says why (in grey, on the system console) and the screen goes without its name.
+- **Retuned for 26 points** (as the font notes asked): the mock-up is now scaled 1.625 points a unit (26 / 16) instead of 1.75. The badge is about 94 by 104 points, the bar 195 by 7, and the bar's bands meet on whole points.
+
+Tested:
+
+- On Linux under the address and undefined-behaviour checkers: Ada.64 and Ada.64 Mono accepted and drawn; then 400,000 damaged copies (random bytes, big numbers, cut short), each either refused or opened and drawn in full (every printable letter, and widths for code points up to U+30000). Also a version with compound letters and format 0 and 6 character maps, damaged the same way. 
+  - This found two real holes, both fixed: format 0's own length (stb reads that far), and Ink's filler being sent impossible coordinates by a damaged compound letter's scale (the filler now keeps points within a million points and clamps slopes that drift; also tested with 200,000 random paths with huge and tiny numbers).
+- Refused as they should be: a compound letter that includes itself (fontTools itself goes round for ever on that one), an OTTO file, a font cut short, a text file. 
+- In QEMU: the name drawn under the badge; a broken font put in its place gives the grey message and the badge and bar still show.
 
 ## Stages
 

@@ -57,6 +57,7 @@ enum {
     GS_CALL_CLAIM       = 38,   /* (path, GS_CLAIM_...): "I'm using this file", see below */
     GS_CALL_SET_HIDDEN  = 39,   /* (path, hidden): needs U */
     GS_CALL_SCREEN      = 40,   /* (GS_SCREEN_..., argument): system programs only, see below */
+    GS_CALL_LETTERBOX   = 41,   /* (GS_BOX_..., ...): messages between programs, see below */
     GS_CALL_COUNT
 };
 
@@ -174,6 +175,33 @@ enum {
 #define GS_SCREEN_SHOW    2          /* (struct gs_rect *): send this area to the screen */
 #define GS_SCREEN_CLOSE   3          /* (): give it back */
 
+/* ---- Letterboxes (GS_CALL_LETTERBOX, kernel/core/letterbox.c) ----
+ * A program opens a letterbox by name; others post short messages to that
+ * name, and it picks them up when it's ready.
+ *   - Names: up to 31 letters, digits, '.', '-' or '_'. A plain name
+ *     (bootscreen, windowserver) is the system's: only system programs may
+ *     open one. Anyone else's start with their user name and a '/':
+ *     paul/notes. A name is free again when its program closes it or ends.
+ *   - Who may post is set when it's opened (GS_POST_...). The kernel
+ *     refuses anyone else, and stamps each message with the sender's task
+ *     and user, which the sender can't fake.
+ *   - A message is up to GS_MESSAGE_MAX bytes; bigger things go through
+ *     shared memory. Each letterbox holds up to GS_BOX_HOLDS messages;
+ *     posting to a full one gives GS_ERR_BOX_FULL. */
+#define GS_BOX_OPEN       1          /* (name, GS_POST_...) -> box number */
+#define GS_BOX_CLOSE      2          /* (box number) */
+#define GS_BOX_POST       3          /* (struct gs_post *) */
+#define GS_BOX_COLLECT    4          /* (box number, struct gs_message *, wait ms) -> bytes;
+                                        GS_ERR_NO_MESSAGE if none came in time */
+
+#define GS_POST_SAME_USER 0          /* the box's own user, and the system (the default) */
+#define GS_POST_ANYONE    1
+#define GS_POST_SYSTEM    2          /* system programs only */
+
+#define GS_MESSAGE_MAX    256
+#define GS_BOX_HOLDS      16
+#define GS_BOX_NAME       32         /* bytes, with the ending 0 */
+
 /* ---- Power ---- */
 #define GS_POWER_SHUTDOWN  1
 #define GS_POWER_RESTART   2
@@ -209,6 +237,8 @@ enum {
     GS_ERR_QUIT          = -31,   /* READ_KEY: the system asks this program to quit */
     GS_ERR_NOT_LISTENING = -32,   /* QUIT: the program doesn't answer quit requests */
     GS_ERR_BUSY          = -33,   /* CLAIM: another program has claimed it */
+    GS_ERR_NO_MESSAGE    = -34,   /* LETTERBOX: nothing came in time */
+    GS_ERR_BOX_FULL      = -35,   /* LETTERBOX: the letterbox is full */
 };
 
 /* ---- Structures ---- */
@@ -271,6 +301,20 @@ struct gs_screen_info {      /* for GS_SCREEN_OPEN */
     u32  width, height;      /* in dots */
     u32  row_bytes;          /* from the start of one row to the next */
     u32  scale;              /* dots per point: 1 at 720p and 1080p, 2 at 4K */
+};
+
+struct gs_post {             /* for GS_BOX_POST */
+    const char *to;          /* the letterbox's name */
+    const void *data;
+    u32  length;             /* up to GS_MESSAGE_MAX */
+};
+
+struct gs_message {          /* filled in by GS_BOX_COLLECT */
+    int  from_task;          /* stamped by the kernel */
+    u32  from_user;          /* the sender's user number (GS_UID_SYSTEM for the system) */
+    u32  length;
+    u32  reserved;
+    u8   data[GS_MESSAGE_MAX];
 };
 
 struct gs_rect {

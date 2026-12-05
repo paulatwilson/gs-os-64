@@ -420,6 +420,8 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - Lent memory is never the program's to free: taking it back only unmaps it, including when the program ends
 - The driver is in the hardware layer (`kernel/hal/qemu-virt/screen.c`, virtio-gpu in 2D), behind calls built around layers, a hardware pointer and changed areas, so the Pi gets its own
 - **Ink** (piece 2), our drawing library, runs inside programs: smooth rectangles, rounded rectangles, circles, and any outline of lines, curves and arcs, with cut-outs, all in points. The badge is drawn from its shapes each time
+- **Letterboxes** (piece 3; Paul's choices): short messages between running programs. A program opens a letterbox by name; plain names are the system's, others start with the user's name and a slash (`paul/notes`). Who may post is set at opening (anyone, same user and the system, system only); the kernel stamps each message with the sender's task and user. Up to 256 bytes, 16 waiting; collecting sleeps until a post wakes it. First user: init telling `bootscreen` how far start-up has got
+- **Text** (piece 4): fonts are standard TrueType. Every font is checked by our own checker before stb_truetype (v1.28) reads it; Ink fills the letters. No kerning yet
 - **Decimals for programs** (piece 2, Paul's choice): programs may use floating point. The kernel saves each program's decimal registers when a different program takes over (`kernel/arch/aarch64/fp.S`); the kernel itself still uses whole numbers only. libgs has `math.h`
 
 **Program memory** (built after 0.7, the first step towards a text editor)
@@ -491,7 +493,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 **Start-up** (like launchd on macOS or systemd on Linux)
 
 1. The kernel starts one program: `System/init`
-2. init starts `System/bootscreen`, the startup screen, first of all (Phase 4; not waited for)
+2. init starts `System/bootscreen`, the startup screen, first of all (Phase 4; not waited for). As each step below is done (each start-up item, the name list, login), init posts the progress to bootscreen's letterbox and the rainbow bar fills; on the last step it fades to black
 3. init starts every program in `System/Startup`: the system's background services, a nod to GS/OS's System.Setup folder
 4. init starts `System/nameupdate -full` once, to bring the name list up to date. It ends when done, so it isn't kept running, and init doesn't wait for it
 5. init starts login, which starts each user's shell
@@ -535,7 +537,7 @@ GS/OS 64 is built in small steps, each ending in something you can see working i
 
 **Phase 4: The desktop**
 
-Planning started 5 Dec 2026: see `docs/desktop-spec.md`. Paul's decisions so far: virtio-gpu in 2D, with the screen interface built around layers, a hardware pointer and changed areas (3D parked); every start shows the same graphical startup screen and chime, then the login, then CLI or Desktop by the user's mode; text login stays on the serial line (and later SSH). The steps below all still happen, in a new order (startup screen, font, chime, input, graphical login, CLI on screen, then windows onwards). Stage 1, piece 1 done (5 Dec 2026): the virtio-gpu driver, the screen call, and `System/bootscreen` filling the screen with our dark grey; `make run` opens a QEMU window, `make run-text` has no screen. Piece 2 done (5 Dec 2026): Ink, decimals for programs, and the badge and empty bar on the startup screen. Our font made (5 Dec 2026), ready for piece 4: Ada.64 and Ada.64 Mono, standard TrueType built with `make fonts` from `fonts/ada64`; "GS/OS 64" is now 26 points (twice 13, so one dot grid is sharp at both).
+Planning started 5 Dec 2026: see `docs/desktop-spec.md`. Paul's decisions so far: virtio-gpu in 2D, with the screen interface built around layers, a hardware pointer and changed areas (3D parked); every start shows the same graphical startup screen and chime, then the login, then CLI or Desktop by the user's mode; text login stays on the serial line (and later SSH). The steps below all still happen, in a new order (startup screen, font, chime, input, graphical login, CLI on screen, then windows onwards). Stage 1, piece 1 done (5 Dec 2026): the virtio-gpu driver, the screen call, and `System/bootscreen` filling the screen with our dark grey; `make run` opens a QEMU window, `make run-text` has no screen. Piece 2 done (5 Dec 2026): Ink, decimals for programs, and the badge and empty bar on the startup screen. Our font made (5 Dec 2026), ready for piece 4: Ada.64 and Ada.64 Mono, standard TrueType built with `make fonts` from `fonts/ada64`; "GS/OS 64" is now 26 points (twice 13, so one dot grid is sharp at both). Pieces 3 and 4 done (5 Dec 2026): letterboxes (messages between programs), the bar filling with real progress in six fixed bands, the fade, the font checker with stb_truetype, and "GS/OS 64" in Ada.64. Stage 1 is complete.
 
 16. Graphics: draw to the screen, our font, the startup screen
 17. Mouse and keyboard input

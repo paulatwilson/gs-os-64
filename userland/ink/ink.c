@@ -19,7 +19,8 @@
  * (piece 4), so shapes and text look alike.
  *
  * A cut-out is a second path filled the same way; where it covers a dot,
- * that much is taken away from the shape. */
+ * that much is taken away from the shape. Filling "within" a second path
+ * keeps only that much instead (a bar's fill inside its rounded track). */
 
 #include "gs.h"
 #include "ink.h"
@@ -136,8 +137,23 @@ void ink_clear_path(ink_path *p)
     p->has_bounds = false;
 }
 
+/* Points far off any screen (or not numbers at all, from a damaged
+ * font) are brought within a million points, so every sum stays sound. */
+static float sane(float v)
+{
+    if (!(v == v))
+        return 0;
+    if (v > 1e6f)
+        return 1e6f;
+    if (v < -1e6f)
+        return -1e6f;
+    return v;
+}
+
 static void add_point(ink_path *p, float x, float y)
 {
+    x = sane(x);
+    y = sane(y);
     if (p->count == p->room) {
         int room = p->room ? p->room * 2 : 64;
         float *xy = realloc(p->xy, (u64)room * 2 * sizeof(float));
@@ -295,6 +311,10 @@ static void accumulate(float *a, int w, int h, float x0, float y0, float x1, flo
     if (y0 < 0) {
         x -= y0 * dxdy;
         y0 = 0;
+        if (!(x >= 0))
+            x = 0;
+        if (x > w)
+            x = (float)w;
     }
     int y_end = (int)ceilf(y1);
     if (y_end > h)
@@ -306,6 +326,12 @@ static void accumulate(float *a, int w, int h, float x0, float y0, float x1, flo
         float bottom = (float)(y + 1) < y1 ? (float)(y + 1) : y1;
         float dy = bottom - top;
         float xnext = x + dxdy * dy;
+        /* The line lies within 0..w (add_line saw to that), but adding
+         * up a steep slope row by row can drift a little past: keep it in. */
+        if (!(xnext >= 0))
+            xnext = 0;
+        if (xnext > w)
+            xnext = (float)w;
         float d = dy * dir;
         float xa = x < xnext ? x : xnext, xb = x < xnext ? xnext : x;
         float xa_floor = floorf(xa);
@@ -394,7 +420,9 @@ static void rasterise(float *a, int w, int h, const ink_path *p, float scale, in
     }
 }
 
-void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink_colour colour)
+/* Fill `shape`, with `other` either cut out of it (within = false) or
+ * keeping only the part inside it (within = true). */
+static void fill(ink_canvas *c, const ink_path *shape, const ink_path *other, bool within, ink_colour colour)
 {
     if (!shape || !shape->count || !(colour >> 24))
         return;
@@ -410,6 +438,9 @@ void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink
     if (x1 <= x0 || y1 <= y0)
         return;
     int w = x1 - x0;
+    if (within && (!other || !other->count))
+        return;                               /* inside nothing: nothing to draw */
+    const ink_path *cut = other;
     bool cutting = cut && cut->count;
 
     u64 band_size = (u64)(w + 2) * BAND;
@@ -439,7 +470,9 @@ void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink
                 if (cutting) {
                     sum_cut += rb[x];
                     float cc = fabsf(sum_cut);
-                    cover *= 1 - (cc > 1 ? 1 : cc);
+                    if (cc > 1)
+                        cc = 1;
+                    cover *= within ? cc : 1 - cc;
                 }
                 if (cover > 0.002f)
                     dots[x] = mix(dots[x], colour, cover);
@@ -450,9 +483,19 @@ void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink
     mark_changed(c, x0, y0, x1, y1);
 }
 
+void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink_colour colour)
+{
+    fill(c, shape, cut, false, colour);
+}
+
+void ink_fill_within(ink_canvas *c, const ink_path *shape, const ink_path *within, ink_colour colour)
+{
+    fill(c, shape, within, true, colour);
+}
+
 void ink_fill_path(ink_canvas *c, const ink_path *p, ink_colour colour)
 {
-    ink_fill_cut(c, p, NULL, colour);
+    fill(c, p, NULL, false, colour);
 }
 
 /* ---- Simple shapes ---- */

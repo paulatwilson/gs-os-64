@@ -2,6 +2,7 @@
 
 #include "process.h"
 #include "screen.h"
+#include "letterbox.h"
 #include "gs_api.h"
 #include "files.h"
 #include "kernel.h"
@@ -652,6 +653,7 @@ static void release(struct task *t, int code, bool keep_saves)
         console_release_for(t->id);
         memory_take_back_lent(p);      /* the screen's memory isn't the program's to free */
         screen_release_for(t->id);
+        letterbox_release_for(t->id);
         mmu_switch(mmu_kernel_space());
         mmu_free_space(p->space);
         page_free(p, PROCESS_PAGES);

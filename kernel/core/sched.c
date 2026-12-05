@@ -229,6 +229,29 @@ void task_sleep(u64 ms)
     arch_yield();
 }
 
+void task_sleep_unless(u64 ms, bool (*ready)(void *arg), void *arg)
+{
+    u64 t = ms * TICKS_PER_SECOND / 1000;
+    u64 flags = irq_save();
+    if (ready(arg)) {
+        irq_restore(flags);
+        return;
+    }
+    current->wake_tick = timer_ticks() + (t ? t : 1);
+    current->state = TASK_WAITING;
+    irq_restore(flags);
+    arch_yield();
+}
+
+void task_wake(int id)
+{
+    u64 flags = irq_save();
+    struct task *t = task_find(id);
+    if (t && t->state == TASK_WAITING)
+        t->state = TASK_BACKGROUND;
+    irq_restore(flags);
+}
+
 void task_exit(void)
 {
     irq_disable();

@@ -142,6 +142,17 @@ int  gs_rename(const char *a, const char *b)   { return (int)call(GS_CALL_RENAME
 int  gs_lock(const char *p, bool locked)       { return (int)call(GS_CALL_SET_LOCK, (u64)p, locked, 0); }
 int  gs_set_hidden(const char *p, bool hidden) { return (int)call(GS_CALL_SET_HIDDEN, (u64)p, hidden, 0); }
 int  gs_volume(struct gs_volume_info *v)       { return (int)call(GS_CALL_VOLUME, (u64)v, 0, 0); }
+int  gs_box_open(const char *name, int who)    { return (int)call(GS_CALL_LETTERBOX, GS_BOX_OPEN, (u64)name, (u64)who); }
+int  gs_box_close(int box)                     { return (int)call(GS_CALL_LETTERBOX, GS_BOX_CLOSE, (u64)box, 0); }
+int  gs_box_post(const char *to, const void *data, u32 length)
+{
+    struct gs_post p = { to, data, length };
+    return (int)call(GS_CALL_LETTERBOX, GS_BOX_POST, (u64)&p, 0);
+}
+int  gs_box_collect(int box, struct gs_message *m, u64 wait_ms)
+{
+    return (int)call4(GS_CALL_LETTERBOX, GS_BOX_COLLECT, (u64)box, (u64)m, wait_ms);
+}
 int  gs_screen_open(struct gs_screen_info *i)  { return (int)call(GS_CALL_SCREEN, GS_SCREEN_OPEN, (u64)i, 0); }
 int  gs_screen_close(void)                     { return (int)call(GS_CALL_SCREEN, GS_SCREEN_CLOSE, 0, 0); }
 int  gs_screen_show(u32 x, u32 y, u32 w, u32 h)
@@ -274,6 +285,8 @@ const char *gs_error_text(int err)
     case GS_ERR_QUIT:         return "Asked to quit";
     case GS_ERR_NOT_LISTENING: return "Doesn't answer quit requests";
     case GS_ERR_BUSY:         return "In use by another program";
+    case GS_ERR_NO_MESSAGE:   return "No message came";
+    case GS_ERR_BOX_FULL:     return "The letterbox is full";
     default:                  return "Unknown error";
     }
 }

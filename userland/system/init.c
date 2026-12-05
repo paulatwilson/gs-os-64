@@ -1,8 +1,11 @@
 /* init: the first program GS/OS 64 starts. Our launchd (macOS) or
  * systemd (Linux).
  *
- *   - Starts System/bootscreen first: the startup screen. (It does its
- *     drawing and ends; with no screen it ends at once.)
+ *   - Starts System/bootscreen first: the startup screen. As each thing
+ *     below is started (and the name list is up to date), init tells it
+ *     how far start-up has got, through its letterbox, and its rainbow
+ *     bar fills. With no screen, bootscreen ends at once and init stops
+ *     telling it.
  *   - Starts every program in System/Startup: the system's background
  *     services (a nod to GS/OS's System.Setup folder). Tidy is one.
  *   - Starts System/nameupdate once, to bring the list of command and app
@@ -13,6 +16,7 @@
  *     a broken one can't take over the computer. */
 
 #include "gs.h"
+#include "bootscreen.h"
 
 #define MAX_SERVICES   16
 #define MAX_RETRIES    5
@@ -59,6 +63,40 @@ static bool running(int id, const struct gs_task_info *list, int n)
     return false;
 }
 
+/* ---- Telling bootscreen how far start-up has got ---- */
+
+static int boot_id = -1;          /* bootscreen's task, or -1 once it's gone */
+static struct bootscreen_progress progress;
+static bool progress_sent = true;
+
+/* Try to post the latest progress. If bootscreen hasn't opened its
+ * letterbox yet (it's only just started), or the letterbox is full, try
+ * again on the next round; only the latest message matters. */
+static void tell_bootscreen(void)
+{
+    if (boot_id < 0 || progress_sent)
+        return;
+    int err = gs_box_post(BOOTSCREEN_BOX, &progress, sizeof(progress));
+    if (err == GS_OK) {
+        progress_sent = true;
+        return;
+    }
+    struct gs_task_info list[32];
+    int n = gs_tasks(list, 32);
+    if (!running(boot_id, list, n)) {
+        gs_wait(boot_id);         /* no screen, or it's finished */
+        boot_id = -1;
+    }
+}
+
+static void step_done(void)
+{
+    if (progress.step < progress.steps)
+        progress.step++;
+    progress_sent = false;
+    tell_bootscreen();
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -73,25 +111,38 @@ int main(int argc, char **argv)
     char bootscreen[512];
     path_join(bootscreen, sizeof(bootscreen), root, "System/bootscreen");
     char *boot_args[1] = { "bootscreen" };
-    int boot_id = gs_spawn(bootscreen, 1, boot_args);
-    if (boot_id < 0)
+    boot_id = gs_spawn(bootscreen, 1, boot_args);
+    if (boot_id < 0) {
         printf(C_RED "  [init] couldn't start bootscreen: %s" C_RESET "\n", gs_error_text(boot_id));
+        boot_id = -1;
+    }
 
-    /* System services */
+    /* System services. Counted first, so the bar knows how many steps
+     * there are: each one, the name list, and login. */
     char folder[512];
     path_join(folder, sizeof(folder), root, "System/Startup");
+    char items[MAX_SERVICES][64];
+    int item_count = 0;
     int fd = gs_open(folder, GS_OPEN_READ, NULL);
     if (fd >= 0) {
         struct gs_file_info info;
-        while (gs_read_folder(fd, &info) == 1) {
+        while (gs_read_folder(fd, &info) == 1 && item_count < MAX_SERVICES - 1) {
             if (strcmp(info.type, "BIN") != 0 && strcmp(info.type, "SYS") != 0 &&
                 strcmp(info.type, "APP") != 0)        /* programs and background tasks */
                 continue;
-            char path[512];
-            path_join(path, sizeof(path), folder, info.name);
-            add(info.name, path);
+            strlcpy(items[item_count++], info.name, sizeof(items[0]));
         }
         gs_close(fd);
+    }
+    progress.steps = (u32)item_count + 2;
+    progress_sent = false;
+    tell_bootscreen();
+
+    for (int i = 0; i < item_count; i++) {
+        char path[512];
+        path_join(path, sizeof(path), folder, items[i]);
+        add(items[i], path);
+        step_done();
     }
 
     /* The name list: a full update, in case a package changed while the
@@ -109,12 +160,26 @@ int main(int argc, char **argv)
     path_join(login, sizeof(login), root, "System/login");
     add("login", login);
     struct service *the_login = &services[count - 1];
+    step_done();
 
-    /* Keep everything running. */
+    /* Keep everything running. While start-up is still going (the name
+     * list isn't done, or bootscreen hasn't heard), look often; after
+     * that, twice a second is plenty. */
+    bool names_done = names_id < 0;
+    if (names_done)
+        step_done();
     for (;;) {
-        gs_sleep(500);
+        bool starting = !names_done || (boot_id >= 0 && !progress_sent);
+        gs_sleep(starting ? 20 : 500);
         struct gs_task_info list[32];
         int n = gs_tasks(list, 32);
+
+        if (!names_done && !running(names_id, list, n)) {
+            gs_wait(names_id);              /* the name list is up to date */
+            names_done = true;
+            step_done();
+        }
+        tell_bootscreen();
 
         for (int i = 0; i < count; i++) {
             struct service *s = &services[i];

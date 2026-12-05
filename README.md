@@ -241,7 +241,7 @@ make run
 ```
 
 A QEMU window opens showing the GS/OS screen (for now, the startup
-screen's dark grey). The text login stays here in Terminal: type in
+screen, which fades to black when start-up is done). The text login stays here in Terminal: type in
 Terminal, not the window. For no window at all, use `make run-text`.
 
 **4. Quit**
@@ -259,7 +259,7 @@ this; GS/OS 64 changes it so Ctrl-A can reach programs, for Select All.)
 | `make run-kernel` | Boot the kernel directly, skipping the loader |
 | `make new-disk`   | Throw away the disk image and start fresh     |
 | `make clean`      | Delete build files (keeps the disk image)     |
-| `make fonts`      | Build our font, Ada.64 and Ada.64 Mono, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
+| `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Woz.40 and Woz.40 Inverse, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
 
 ## The disk image
 
@@ -346,7 +346,9 @@ userland/
   include/names.h  the name lists (names and aliases)
   include/ink.h    Ink: smooth shapes, drawn in points
   include/math.h   decimal maths (sqrtf, sinf and so on)
-  ink/             Ink itself (built into libink, linked only where used)
+  ink/             Ink itself (built into libink, linked only where used),
+                   with its font code: our font checker and stb_truetype
+  include/bootscreen.h  what init tells the startup screen
   lib/             libgs itself (gs.c calls, memory.c malloc,
                    screen.c full-screen helpers and keys,
                    settings.c app settings, db.c databases,
@@ -358,6 +360,7 @@ userland/
 tools/             mkvol, the Mac disk tool; build-fonts.py and
                    font-preview.py for our font
 fonts/ada64/       Our font Ada.64 (both faces), as source
+fonts/woz40/       Woz.40, the Apple IIe text font (normal and inverse)
 disk/              Files copied onto a new disk image
 ```
 
@@ -376,6 +379,7 @@ On the disk:
 /Hard Disk/System/File Types      the known file types (admins can add)
 /Hard Disk/Users/<name>           each user's private home
 /Hard Disk/System/Startup/        start-up items (tidy)
+/Hard Disk/System/Fonts/          Ada.64 and Ada.64 Mono (TrueType)
 /Hard Disk/System/Commands/       one package per command (program locked)
 /Hard Disk/Apps/Defrag            the Defrag app (an APP package)
 ```
@@ -427,9 +431,12 @@ Stage 1, piece 1 is built: GS/OS 64 has a screen (virtio-gpu, 1080p,
 32-bit colour), and `System/bootscreen` fills it with our dark grey.
 Piece 2 is built too: Ink, our drawing library, draws the badge and the
 empty bar on the startup screen. Programs can use decimal numbers now.
-First, the startup screen every boot shows; then our font, the boot
-chime, mouse and keyboard, the graphical login, the CLI on screen,
-windows, the Finder and menus.
+Pieces 3 and 4 finish stage 1: the bar fills with real progress as init
+starts things (through letterboxes, a new way for programs to send each
+other messages), the screen fades to black, and "GS/OS 64" is written
+under the badge in Ada.64.
+Next: the boot chime, mouse and keyboard, the graphical login, the CLI
+on screen, windows, the Finder and menus.
 
 ## Licence
 

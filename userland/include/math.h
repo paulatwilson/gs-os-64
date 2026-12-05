@@ -17,8 +17,18 @@ static inline double floor(double x) { return __builtin_floor(x); }
 static inline float  ceilf(float x)  { return __builtin_ceilf(x); }
 static inline double ceil(double x)  { return __builtin_ceil(x); }
 
+static inline double trunc(double x) { return __builtin_trunc(x); }
+
 /* userland/lib/math.c. Angles in radians. */
-float sinf(float x);
-float cosf(float x);
+float  sinf(float x);
+float  cosf(float x);
+double sin(double x);
+double cos(double x);
+double atan(double x);
+double acos(double x);       /* -1 <= x <= 1 */
+double log(double x);        /* natural log; x > 0 */
+double exp(double x);
+double pow(double x, double y);
+double fmod(double x, double y);
 
 #endif

@@ -45,7 +45,7 @@ This draws each line in both faces at 13 and 26 points on the desktop grey, unhi
 1. Add a function to `glyphs.py` with `@glyph(name, code, prop=width)`. Give `mono=` if its fixed-width version needs a different width, or `@mono(name, width)` for a different drawing.
 2. `make fonts`, then look at it with `font-preview.py`.
 
-## What's in it (190 characters)
+## What's in it (191 characters)
 
 - Printable ASCII
 - é · ¦ … • ✓ ▪ ▸ ← → ↑ ↓ ↵ ☑ ☐ ◉ ○ ◆ ⌛
@@ -53,3 +53,4 @@ This draws each line in both faces at 13 and 26 points on the desktop grey, unhi
 - Pictures of hidden characters, U+2400 to U+2421 (␍ and the rest), in tiny capitals
 - MouseText: the IIgs set plus the IIe's running man (U+1FBB2, U+1FBB3), mostly in Unicode's "Symbols for Legacy Computing"
 - Our drawing of the Apple logos, in the private use area: solid apple U+F8FF and U+F813, open apple U+F812 (MouseText $40 and $41; see the spec)
+- The terminal cursor, U+F814: the Apple IIe's delete character, a small checkerboard (the same as in Woz.40)

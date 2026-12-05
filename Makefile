@@ -72,7 +72,7 @@ USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
 LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
               common/filetypes.c common/gsdb.c common/gsnames.c
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
-USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h userland/toolbox/*.h)
+USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h userland/toolbox/*.h userland/ink/*.h)
 
 # The Toolbox (windows, menus, controls, dialogs) is a library: a program
 # gets only the parts it uses, so programs without windows stay small.
@@ -149,7 +149,9 @@ $(MKVOL): $(MKVOL_SRCS) common/include/gsfs.h common/include/gsfs_format.h \
 
 # The disk image. Made once; after that only the system files on it are
 # updated, so files saved by GS/OS 64 are kept between builds.
-$(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
+# Ada.64 Mono is built by the same rule as Ada.64 (see "fonts" below);
+# its name has a space, so make is only told about Ada.64.
+$(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
 	  $(MKVOL) new $@ 64 "Hard Disk" && \
@@ -158,6 +160,9 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	fi
 	@$(MKVOL) folder $@ System/Startup
 	@$(MKVOL) folder $@ System/Commands
+	@$(MKVOL) folder $@ System/Fonts
+	@$(MKVOL) add $@ "$(BUILD)/fonts/Ada.64.ttf" "System/Fonts/Ada.64" TTF
+	@$(MKVOL) add $@ "$(BUILD)/fonts/Ada.64 Mono.ttf" "System/Fonts/Ada.64 Mono" TTF
 	@$(MKVOL) add $@ disk/file-types.txt "System/File Types" TXT
 	$(MKVOL) add $@ $(KERNEL) System/kernel SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/init System/init SYS
@@ -193,7 +198,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
 	@$(MKVOL) names $@
-	@echo "Disk updated: kernel, system programs, File Types, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit and System Settings apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, fonts, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit and System Settings apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
@@ -252,7 +257,7 @@ clean:
 # fonts/ada64 with fontTools. The first run sets up Python libraries in
 # build/fontenv (see tools/font-requirements.txt). Output: build/fonts.
 FONT_ENV := $(BUILD)/fontenv
-FONT_SRC := $(wildcard fonts/ada64/*.py) tools/build-fonts.py
+FONT_SRC := $(wildcard fonts/ada64/*.py fonts/woz40/*.py) tools/build-fonts.py
 
 fonts: $(BUILD)/fonts/Ada.64.ttf
 

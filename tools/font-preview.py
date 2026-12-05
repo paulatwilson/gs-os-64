@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Draw sample text in Ada.64 as a picture, to check the letters.
 
-Usage: tools/font-preview.py out.png "text" [more lines...]
+Usage: tools/font-preview.py [--woz] out.png "text" [more lines...]
+
+--woz draws Woz.40 and Woz.40 Inverse instead, at 16 and 32 pixels
+(each dot 2 and 4 pixels square).
 
 Draws each line in both faces at 13 and 26 points, on the desktop's
 dark grey, without hinting (as GS/OS will). Each sample is shown at
@@ -47,13 +50,19 @@ def draw_text(face_path, px, text):
 
 
 def main():
-    out, lines = sys.argv[1], sys.argv[2:]
+    args = sys.argv[1:]
+    woz = args[:1] == ["--woz"]
+    if woz:
+        args = args[1:]
+    out, lines = args[0], args[1:]
+    faces = ("Woz.40", "Woz.40 Inverse") if woz else ("Ada.64", "Ada.64 Mono")
+    sizes = (16, 32) if woz else (13, 26)
     rows = []
-    for face_name in ("Ada.64", "Ada.64 Mono"):
+    for face_name in faces:
         path = os.path.join(FONTS, face_name + ".ttf")
-        for px in (13, 26):
+        for px in sizes:
             for text in lines:
-                rows.append((f"{face_name}, {px} pt", draw_text(path, px, text)))
+                rows.append((f"{face_name}, {px} {'px' if woz else 'pt'}", draw_text(path, px, text)))
     pad = 16
     zoom = lambda r: 6 if r.height <= 16 else 3
     width = max(r.width * (zoom(r) + 1) for _, r in rows) + 3 * pad

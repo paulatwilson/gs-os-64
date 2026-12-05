@@ -1,0 +1,220 @@
+/* Ink's text: TrueType fonts, read by stb_truetype, filled by Ink.
+ *
+ * stb_truetype (v1.28, by Sean Barrett, public domain or MIT; the file is
+ * userland/ink/stb_truetype.h, unchanged) knows the TrueType format: it
+ * finds each letter and hands back its outline, as lines and curves. Ink
+ * fills those outlines with the same smooth filler as its shapes, so text
+ * and shapes look alike (desktop-spec.md, "Reading fonts").
+ *
+ * stb_truetype trusts the files it reads, so no font reaches it before
+ * fontcheck.c has checked it, and Ink only asks it for things the
+ * checker covers: finding a letter, its widths and its outline. A letter
+ * number from the character map is also kept below the font's count of
+ * letters before it's used, since stb doesn't check that for widths. */
+
+#include "ink_font.h"
+#include "ink.h"
+#include "math.h"
+#include <stddef.h>                 /* size_t, for stb_truetype */
+
+/* What stb_truetype needs, supplied from libgs. */
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#define STBTT_ifloor(x)     ((int)floor(x))
+#define STBTT_iceil(x)      ((int)ceil(x))
+#define STBTT_sqrt(x)       sqrt(x)
+#define STBTT_pow(x, y)     pow(x, y)
+#define STBTT_fmod(x, y)    fmod(x, y)
+#define STBTT_cos(x)        cos(x)
+#define STBTT_acos(x)       acos(x)
+#define STBTT_fabs(x)       fabs(x)
+#define STBTT_malloc(x, u)  ((void)(u), malloc(x))
+#define STBTT_free(x, u)    ((void)(u), free(x))
+#define STBTT_assert(x)     ((void)0)        /* the checker has seen to these */
+#define STBTT_strlen(x)     strlen(x)
+#define STBTT_memcpy        memcpy
+#define STBTT_memset        memset
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wsign-compare"
+#pragma clang diagnostic ignored "-Wunused-parameter"
+#include "stb_truetype.h"
+#pragma clang diagnostic pop
+
+#define MAX_FONT_BYTES (16u * 1024 * 1024)
+
+struct ink_font {
+    u8 *data;
+    u64 length;
+    u32 glyphs;
+    stbtt_fontinfo info;
+};
+
+ink_font *ink_font_from_memory(const void *data, u64 length, const char **why)
+{
+    const char *reason = NULL;
+    ink_font *f = NULL;
+    if (length > MAX_FONT_BYTES) {
+        reason = "is too big (over 16 MB)";
+        goto out;
+    }
+    f = calloc(1, sizeof(*f));
+    u8 *copy = malloc(length ? length : 1);
+    if (!f || !copy) {
+        free(copy);
+        reason = "couldn't be read: out of memory";
+        goto out;
+    }
+    memcpy(copy, data, length);
+    f->data = copy;
+    f->length = length;
+    reason = ink_check_font(f->data, f->length, &f->glyphs);
+    if (!reason && !stbtt_InitFont(&f->info, f->data, 0))
+        reason = "couldn't be opened";
+out:
+    if (reason) {
+        if (f)
+            free(f->data);
+        free(f);
+        f = NULL;
+    }
+    if (why)
+        *why = reason;
+    return f;
+}
+
+ink_font *ink_open_font(const char *path, char *why, int why_size)
+{
+    const char *reason = NULL;
+    ink_font *f = NULL;
+    u8 *buf = NULL;
+    struct gs_file_info info;
+    int fd = -1;
+    if (gs_info(path, &info) != GS_OK) {
+        reason = "isn't there";
+        goto out;
+    }
+    if (info.size > MAX_FONT_BYTES) {
+        reason = "is too big (over 16 MB)";
+        goto out;
+    }
+    buf = malloc(info.size ? info.size : 1);
+    fd = gs_open(path, GS_OPEN_READ, NULL);
+    if (!buf || fd < 0) {
+        reason = buf ? "couldn't be opened" : "couldn't be read: out of memory";
+        goto out;
+    }
+    u64 got = 0;
+    while (got < info.size) {
+        i64 n = gs_read(fd, buf + got, info.size - got);
+        if (n <= 0)
+            break;
+        got += (u64)n;
+    }
+    if (got != info.size) {
+        reason = "couldn't be read";
+        goto out;
+    }
+    f = ink_font_from_memory(buf, got, &reason);
+out:
+    if (fd >= 0)
+        gs_close(fd);
+    free(buf);
+    if (why && why_size > 0)
+        strlcpy(why, reason ? reason : "", (usize)why_size);
+    return f;
+}
+
+void ink_dispose_font(ink_font *f)
+{
+    if (!f)
+        return;
+    free(f->data);
+    free(f);
+}
+
+void ink_font_metrics(ink_font *f, float size, float *ascent, float *descent, float *line_gap)
+{
+    int a, d, g;
+    stbtt_GetFontVMetrics(&f->info, &a, &d, &g);
+    float scale = stbtt_ScaleForMappingEmToPixels(&f->info, size);
+    if (ascent) *ascent = a * scale;
+    if (descent) *descent = -d * scale;
+    if (line_gap) *line_gap = g * scale;
+}
+
+/* The next character of UTF-8 text; bad bytes become U+FFFD. */
+static u32 next_char(const char **text)
+{
+    const u8 *s = (const u8 *)*text;
+    u32 c = s[0];
+    int extra = c < 0x80 ? 0 : (c & 0xe0) == 0xc0 ? 1 : (c & 0xf0) == 0xe0 ? 2 : (c & 0xf8) == 0xf0 ? 3 : -1;
+    if (extra < 0) {
+        *text += 1;
+        return 0xfffd;
+    }
+    if (extra)
+        c &= 0x3f >> extra;
+    for (int i = 1; i <= extra; i++) {
+        if ((s[i] & 0xc0) != 0x80) {
+            *text += i;
+            return 0xfffd;
+        }
+        c = c << 6 | (s[i] & 0x3f);
+    }
+    *text += 1 + extra;
+    return c;
+}
+
+/* The letter for character c, kept within the font. */
+static int glyph_for(ink_font *f, u32 c)
+{
+    int g = stbtt_FindGlyphIndex(&f->info, (int)c);
+    return (g < 0 || (u32)g >= f->glyphs) ? 0 : g;
+}
+
+float ink_text_width(ink_font *f, float size, const char *text)
+{
+    float scale = stbtt_ScaleForMappingEmToPixels(&f->info, size);
+    float width = 0;
+    while (*text) {
+        int advance, lsb;
+        stbtt_GetGlyphHMetrics(&f->info, glyph_for(f, next_char(&text)), &advance, &lsb);
+        width += advance * scale;
+    }
+    return width;
+}
+
+float ink_text(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text, ink_colour colour)
+{
+    float scale = stbtt_ScaleForMappingEmToPixels(&f->info, size);
+    ink_path *p = ink_new_path();
+    float pen = x;
+    while (*text) {
+        int g = glyph_for(f, next_char(&text));
+        int advance, lsb;
+        stbtt_GetGlyphHMetrics(&f->info, g, &advance, &lsb);
+        stbtt_vertex *v = NULL;
+        int n = p ? stbtt_GetGlyphShape(&f->info, g, &v) : 0;
+        /* Font units go up from the baseline; the screen goes down. */
+        #define PX(u) (pen + (u) * scale)
+        #define PY(u) (y - (u) * scale)
+        for (int i = 0; i < n; i++) {
+            switch (v[i].type) {
+            case STBTT_vmove:  ink_move_to(p, PX(v[i].x), PY(v[i].y)); break;
+            case STBTT_vline:  ink_line_to(p, PX(v[i].x), PY(v[i].y)); break;
+            case STBTT_vcurve: ink_quad_to(p, PX(v[i].cx), PY(v[i].cy), PX(v[i].x), PY(v[i].y)); break;
+            default:           ink_line_to(p, PX(v[i].x), PY(v[i].y)); break;   /* cubic: CFF only, refused */
+            }
+        }
+        #undef PX
+        #undef PY
+        stbtt_FreeShape(&f->info, v);
+        pen += advance * scale;
+    }
+    if (p) {
+        ink_fill_path(c, p, colour);
+        ink_dispose_path(p);
+    }
+    return pen - x;
+}
