@@ -443,7 +443,7 @@ static void write_package_info(const char *app, const char *bin_name, const char
 }
 
 /* ---- System/Names ----
- * The same rules GS/OS's System/names uses (common/gsnames.c), so a disk
+ * The same rules GS/OS's System/nameupdate uses (common/gsnames.c), so a disk
  * made on the Mac starts with its list ready. Paths in the list are full,
  * as GS/OS writes them: "/Hard Disk/System/Commands/catalog". */
 
@@ -522,7 +522,7 @@ static void update_names(void)
         die("names: out of memory", 0);
 
     /* Hidden, -RUD- -R--- -R---: everyone reads it, only the system
-     * (System/names runs as it) and admins change it. */
+     * (System/nameupdate runs as it) and admins change it. */
     if (!exists && (err = gsfs_create_path(&fs, list, "TXT", GSFS_F_INVISIBLE, &n)))
         die(list, err);
     if (exists && !(n.e.flags & GSFS_F_INVISIBLE) &&

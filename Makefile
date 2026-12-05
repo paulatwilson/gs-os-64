@@ -76,7 +76,7 @@ LIBTB_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBTB_SRCS))
 LIBTB      := $(BUILD)/libtb.a
 USER_LIBS  := $(LIBTB) $(LIBGS_OBJS)
 
-SYSTEM_PROGS  := init login shell taskmenu tidy names
+SYSTEM_PROGS  := init login shell taskmenu tidy nameupdate
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS))
@@ -93,15 +93,17 @@ $(BUILD)/user/%.S.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) --target=aarch64-none-elf -c $< -o $@
 
-$(BUILD)/programs/%: $(BUILD)/user/userland/system/%.c.o $(USER_LIBS) userland/user.ld
+# Each folder's rule is for its own programs only, so an object left from
+# a renamed program (system/names.c.o, say) can't build the wrong one.
+$(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/system/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
 	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
 
-$(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(USER_LIBS) userland/user.ld
+$(patsubst %,$(BUILD)/programs/%,$(APP_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
 	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
 
-$(BUILD)/programs/%: $(BUILD)/user/userland/commands/%.c.o $(USER_LIBS) userland/user.ld
+$(patsubst %,$(BUILD)/programs/%,$(COMMAND_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/commands/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
 	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
 
@@ -150,8 +152,11 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/names System/names SYS
-	@$(MKVOL) access $@ System/names "-RUDX -R--X -R--X" run-as-owner
+	@# System/names was renamed nameupdate in names step 8 (the names
+	@# command has that name now); take the old one off older disks.
+	@$(MKVOL) delete $@ System/names 2>/dev/null || true
+	@$(MKVOL) add $@ $(BUILD)/programs/nameupdate System/nameupdate SYS
+	@$(MKVOL) access $@ System/nameupdate "-RUDX -R--X -R--X" run-as-owner
 	@# Each command is a package. Its aliases and description lines are
 	@# in the comment at the top of its .c file; the binary is locked.
 	@for c in $(COMMAND_PROGS); do \
@@ -164,7 +169,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	done
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
 	@$(MKVOL) app $@ Apps/Defrag $(BUILD)/programs/defrag defrag defrag
-	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit
+	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
 	@$(MKVOL) names $@

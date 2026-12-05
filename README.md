@@ -58,25 +58,31 @@ and the Toolbox for windowed programs.
   Btrieve (`userland/include/db.h`). The file is plain text, one record
   per line, sorted, so `type` shows it. The name lists will be the first
   to use it; `mkvol` shares the same code (`common/gsdb.c`).
-- **Name lists** (being built): libgs reads every app package, checks
+- **Name lists** (built 5 Dec 2026): libgs reads every app package, checks
   its aliases and settles clashes, keeping `System/Names` and your own
   `Home/Settings/Names` up to date (`userland/include/names.h`).
-  `System/names`, a SYS program that runs as the system, updates
+  `System/nameupdate`, a SYS program that runs as the system, updates
   `System/Names` at startup, and the shell starts it before a command
   if `System/Commands` or `/Apps` has changed. It's quiet unless
-  something goes wrong (`names -v` prints everything). `mkvol` writes
+  something goes wrong (`nameupdate -v` prints everything). `mkvol` writes
   `System/Names` too, so a new disk starts with it. The lists are hidden.
   The shell finds commands and apps by name and alias in the lists,
   keeps your own list up to date, and asks once if your app wants a
   name an `/Apps` app has ("use mine?"). If a list can't be read, it
   looks in the folders by full name instead, with a grey note.
+  The `names` command lists name clashes (`names -a`: every name too),
+  and `help` builds its list from `System/Names` and each command's
+  description. At login, your first shell notes clashes found since
+  your last login: in `System/Commands` and `/Apps` for admins, in your
+  `Home/Apps` for everyone. Each clash keeps the date it was found.
+  GS Edit runs as `gsedit` too, and Defrag as `defrag`.
 - **Hidden files**: `gs_set_hidden(path, yes/no)` hides a file or folder
   (needs U). It's its own attribute, apart from the lock. `cat -a` shows
   hidden files.
 - **Claims**: a program can claim a file, "I'm using this, wait your
   turn" (`gs_claim`, `gs_release`). Only one program at a time holds a
   claim; it needs U on the file, and it's freed when the program ends.
-  `names` uses it so only one copy updates the list at a time.
+  `nameupdate` uses it so only one copy updates the list at a time.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,
@@ -160,7 +166,7 @@ and the Toolbox for windowed programs.
   its program locked inside:
   `catalog` (`cat`, `cat -v`), `type`, `create`, `delete`, `rename`,
   `copy`, `move`, `lock`, `unlock`, `online`, `tasks`, `user`,
-  `password`, `access`, `owner`, `filetype`, `newshell`, `exec`, `help`, `restart`,
+  `password`, `access`, `owner`, `filetype`, `newshell`, `exec`, `names`, `help`, `restart`,
   `shutdown`, plus `prefix`, `home`, `exit` and `logout` built into the
   shell. Type `help` to see them all.
 - **File types**: every file has a type. About 100 are listed, with
@@ -302,7 +308,7 @@ userland/
                    screen.c full-screen helpers and keys,
                    settings.c app settings, db.c databases,
                    names.c name lists)
-  system/          init, login, shell, taskmenu, tidy and names
+  system/          init, login, shell, taskmenu, tidy and nameupdate
   commands/        one file per command
   apps/            one file per app (built into an APP package)
 tools/             mkvol, the Mac disk tool
@@ -317,7 +323,7 @@ On the disk:
 /Hard Disk/System/login           login and first-time setup
 /Hard Disk/System/shell           the shell
 /Hard Disk/System/taskmenu        the task menu (Ctrl-T)
-/Hard Disk/System/names           keeps System/Names up to date (runs as owner)
+/Hard Disk/System/nameupdate      keeps System/Names up to date (runs as owner)
 /Hard Disk/System/Names           the list of command and app names (hidden)
 /Hard Disk/System/Accounts        user accounts (system and admins only)
 /Hard Disk/System/File Types      the known file types (admins can add)
@@ -364,8 +370,10 @@ int fd = gs_open("Notes", GS_OPEN_READ | GS_OPEN_RESOURCE, NULL);
 
 ## Next steps
 
-Phase 4: the desktop. Graphics, our font, the startup screen, mouse and
-keyboard, windows, the Finder and menus.
+Phase 4: the desktop. Planning has started in `docs/desktop-spec.md`.
+First, the startup screen every boot shows; then our font, the boot
+chime, mouse and keyboard, the graphical login, the CLI on screen,
+windows, the Finder and menus.
 
 ## Licence
 

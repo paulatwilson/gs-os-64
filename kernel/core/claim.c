@@ -3,7 +3,7 @@
  * A program claims a file by its path to say that only it may work on the
  * file for now; another program asking for the same claim is told it's
  * busy. It doesn't stop anyone reading or writing the file: programs that
- * share a file agree to claim it first (like Unix's flock). System/names
+ * share a file agree to claim it first (like Unix's flock). System/nameupdate
  * uses one so only one copy updates System/Names at a time.
  *
  *   - Claiming needs U (update) on the file, so only someone who could

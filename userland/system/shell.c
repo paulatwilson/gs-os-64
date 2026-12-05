@@ -14,8 +14,10 @@
  *   - Up and down arrows bring back earlier lines
  *   - Tab finishes command and file names
  *   - Before running a command, it brings the name lists up to date if a
- *     folder of commands or apps has changed (System/names does the
+ *     folder of commands or apps has changed (System/nameupdate does the
  *     system's), and asks any "use mine" question (docs/names-spec.md)
+ *   - "shell -since TIME": login starts your first shell this way, with
+ *     your last login time, for the note about new name clashes
  */
 
 #include "gs.h"
@@ -721,7 +723,7 @@ static void ask_use_mine(void)
 }
 
 /* If System/Commands or /Apps changed since System/Names was saved, start
- * System/names and wait for it. It runs as the system, so any user can.
+ * System/nameupdate and wait for it. It runs as the system, so any user can.
  * Then your own list, if Home/Apps or System/Names changed since it was
  * saved: the shell can write your home, so it does that itself. A few
  * folder dates are read; nothing happens if the lists are fresh. */
@@ -737,22 +739,59 @@ static void refresh_home(void)
     said = err;
 }
 
+static void run_nameupdate(void)
+{
+    char names[400];
+    path_join(names, sizeof(names), volume_root, "System/nameupdate");
+    char *args[1] = { "nameupdate" };
+    int id = gs_spawn(names, 1, args);
+    if (id < 0)
+        printf(C_GREY "  [names] couldn't start nameupdate: %s" C_RESET "\n",
+               gs_error_text(id));
+    else
+        gs_wait(id);
+}
+
 static void refresh_names(void)
 {
-    if (!gs_names_system_stale()) {
-        refresh_home();
-        return;
-    }
-    char names[400];
-    path_join(names, sizeof(names), volume_root, "System/names");
-    char *args[1] = { "names" };
-    int id = gs_spawn(names, 1, args);
-    if (id < 0) {
-        printf(C_GREY "  [names] couldn't start: %s" C_RESET "\n", gs_error_text(id));
-    } else {
-        gs_wait(id);
-    }
+    if (gs_names_system_stale())
+        run_nameupdate();
     refresh_home();
+}
+
+/* The login note (docs/names-spec.md, "Telling people about clashes"):
+ * clashes found since your last login, in System/Commands and /Apps for
+ * admins, in your Home/Apps for everyone. nameupdate is run and waited
+ * for first, even if the list looks up to date: it claims the list, so
+ * it waits for the startup check (nameupdate -full) to finish, then has
+ * nothing to do. Then your own list is brought up to date. */
+static void login_note(u64 since, bool admin)
+{
+    run_nameupdate();
+    refresh_home();
+    struct gs_names_clash *c;
+    usize n;
+    struct gs_names_trouble t;
+    if (gs_names_clashes(&c, &n, &t) != GS_OK)
+        return;
+    list_trouble(&t);
+    int count[3] = { 0, 0, 0 };
+    for (usize i = 0; i < n; i++)
+        if (c[i].found > since && (admin || c[i].place == GSNAMES_HOME_APPS))
+            count[c[i].place]++;
+    free(c);
+    static const char *where[3] = { "System/Commands", "/Apps", "your Home/Apps" };
+    bool said = false;
+    for (int p = 0; p < 3; p++) {
+        if (!count[p])
+            continue;
+        printf("  " C_YELLOW "%d new name clash%s in %s." C_RESET " Type " C_WHITE "names"
+               C_RESET " to see %s.\n", count[p], count[p] == 1 ? "" : "es", where[p],
+               count[p] == 1 ? "it" : "them");
+        said = true;
+    }
+    if (said)
+        print("\n");
 }
 
 /* Runs one command line. Returns 0 if it worked, otherwise the
@@ -893,11 +932,19 @@ int main(int argc, char **argv)
     strlcpy(volume_root + 1, vol.name, sizeof(volume_root) - 1);
     gs_get_home(home, sizeof(home));
     struct gs_user_info me;
-    if (gs_get_user(&me) == GS_OK && me.colour < 6)
-        prompt_colour = gs_colours[me.colour];
+    bool admin = false;
+    if (gs_get_user(&me) == GS_OK) {
+        if (me.colour < 6)
+            prompt_colour = gs_colours[me.colour];
+        admin = me.group == GS_GROUP_ADMIN || me.group == GS_GROUP_SYSTEM;
+    }
 
     if (argc == 3 && strcmp(argv[1], "-script") == 0)
         return run_script(argv[2]);
+    bool note = argc == 3 && strcmp(argv[1], "-since") == 0;
+    u64 since = 0;
+    for (const char *d = note ? argv[2] : ""; *d >= '0' && *d <= '9'; d++)
+        since = since * 10 + (u64)(*d - '0');
 
     int s = gs_console(GS_CONSOLE_STATUS, 0);
     if (s >= 0 && GS_CONSOLE_MINE(s) > 0 && (GS_CONSOLE_OPEN(s) & ~3))
@@ -905,6 +952,8 @@ int main(int argc, char **argv)
     else
         print("\n ");
     printf(" Type " C_WHITE "help" C_RESET " for a list of commands.\n\n");
+    if (note)
+        login_note(since, admin);
 
     char line[LINE_MAX], *args[MAX_ARGS];
     for (;;) {

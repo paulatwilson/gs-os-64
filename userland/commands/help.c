@@ -1,48 +1,131 @@
 /* help: list the commands.
  *
+ * The commands and their short names come from System/Names (the shell
+ * brings it up to date first); what each does, from the "description ="
+ * line in its package.info. If the list can't be read, the packages in
+ * System/Commands are read instead. The shell's built-ins have their own
+ * lines here. See docs/names-spec.md.
+ *
  * Its package.info (read by the Makefile):
  *   aliases = hel
  *   description = This list
  */
 
 #include "gs.h"
+#include "names.h"
 
-static const char *commands[][3] = {
-    { "catalog",  "cat", "List a folder; -v for full details, -a for hidden files" },
-    { "prefix",   "pre", "Change folder (built into the shell)" },
-    { "home",     "hom", "Go to your home folder (built into the shell)" },
-    { "type",     "typ", "Show what's in a file" },
-    { "create",   "cre", "Make a folder; -t TYPE makes an empty file" },
-    { "delete",   "del", "Delete files or empty folders" },
-    { "rename",   "ren", "Rename something in the same folder" },
-    { "copy",     "cop", "Copy a file" },
-    { "move",     "mov", "Move a file or folder" },
-    { "filetype", "fil", "Show a file's type, or change it (with a warning)" },
-    { "lock",     "loc", "Protect a file from changes" },
-    { "unlock",   "unl", "Allow changes again" },
-    { "online",   "onl", "List disks" },
-    { "tasks",    "tas", "List running tasks (or press Ctrl-T for the task menu)" },
-    { "user",     "use", "Who you are; admins: user list, user add, user remove" },
-    { "password", "pas", "Change your password" },
-    { "access",   "acc", "See or set access: C R U D X for owner, group, everyone" },
-    { "owner",    "own", "Give something a new owner (admins)" },
-    { "exec",     "exe", "Run a script of commands, one per line" },
-    { "newshell", "new", "Open another shell (or Ctrl-E); Ctrl-N goes to the next" },
-    { "exit",     "",    "Close this shell (built into the shell)" },
-    { "logout",   "log", "Log out, closing every shell (built into the shell)" },
-    { "restart",  "res", "Restart" },
-    { "shutdown", "shu", "Shut down" },
-    { "help",     "hel", "This list" },
+#define MAX_COMMANDS 96
+
+struct command {
+    char id[GSNAMES_ID_MAX];
+    char path[GSNAMES_PATH_MAX];
+    char name[40];
+    char shorts[40];
+    char text[160];
 };
+
+static struct command commands[MAX_COMMANDS];
+static int count;
+
+static const char *built_in[][3] = {
+    { "prefix", "pre", "Change folder (built into the shell)" },
+    { "home",   "hom", "Go to your home folder (built into the shell)" },
+    { "exit",   "",    "Close this shell (built into the shell)" },
+    { "logout", "log", "Log out, closing every shell (built into the shell)" },
+};
+
+static struct command *find(const char *id)
+{
+    for (int i = 0; i < count; i++)
+        if (!strcmp(commands[i].id, id))
+            return &commands[i];
+    if (count == MAX_COMMANDS)
+        return NULL;
+    struct command *c = &commands[count++];
+    memset(c, 0, sizeof(*c));
+    strlcpy(c->id, id, sizeof(c->id));
+    return c;
+}
+
+static void add_short(struct command *c, const char *alias)
+{
+    if (c->shorts[0])
+        strlcat(c->shorts, ", ", sizeof(c->shorts));
+    strlcat(c->shorts, alias, sizeof(c->shorts));
+}
+
+static void from_list(void *ctx, const struct gs_names_entry *e)
+{
+    (void)ctx;
+    if (e->place != GSNAMES_COMMANDS)
+        return;
+    struct command *c = find(e->id);
+    if (!c)
+        return;
+    strlcpy(c->path, e->path, sizeof(c->path));
+    if (e->alias)
+        add_short(c, e->name);
+    else
+        strlcpy(c->name, e->name, sizeof(c->name));
+}
+
+/* Without System/Names: each package's own names, unchecked. */
+static void from_folder(void)
+{
+    struct gs_names_where w;
+    gs_names_where(&w);
+    struct gsnames_package *pkgs = NULL;
+    usize n = 0;
+    gs_names_read_place(w.commands, GSNAMES_COMMANDS, &pkgs, &n, NULL);
+    for (usize i = 0; i < n; i++) {
+        struct command *c = find(pkgs[i].id);
+        if (!c)
+            break;
+        strlcpy(c->path, pkgs[i].path, sizeof(c->path));
+        strlcpy(c->name, pkgs[i].name, sizeof(c->name));
+        for (int a = 0; a < pkgs[i].alias_count; a++)
+            add_short(c, pkgs[i].aliases[a]);
+    }
+    free(pkgs);
+}
 
 int main(void)
 {
+    struct gs_names_trouble t;
+    gs_names_list(from_list, NULL, &t);
+    if (t.system_err) {
+        count = 0;
+        from_folder();
+    }
+    for (int i = 0; i < count; i++)
+        gs_names_description(commands[i].path, commands[i].text, sizeof(commands[i].text));
+    for (int i = 0; i < 4 && count < MAX_COMMANDS; i++) {
+        struct command *c = &commands[count++];
+        memset(c, 0, sizeof(*c));
+        strlcpy(c->name, built_in[i][0], sizeof(c->name));
+        strlcpy(c->shorts, built_in[i][1], sizeof(c->shorts));
+        strlcpy(c->text, built_in[i][2], sizeof(c->text));
+    }
+    for (int i = 1; i < count; i++) {           /* by name: ~30 rows */
+        struct command keep = commands[i];
+        int j = i;
+        for (; j > 0 && strcmp(keep.name, commands[j - 1].name) < 0; j--)
+            commands[j] = commands[j - 1];
+        commands[j] = keep;
+    }
+
     printf("\n" C_GREY "  %-10s %-6s %s" C_RESET "\n", "Command", "Short", "What it does");
-    for (usize i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-        printf("  " C_BLUE "%-10s" C_RESET " %-6s %s\n", commands[i][0], commands[i][1], commands[i][2]);
+    if (t.system_err)
+        printf(C_GREY "  (Can't read System/Names: %s. Read from System/Commands.)" C_RESET
+               "\n", gs_error_text(t.system_err));
+    for (int i = 0; i < count; i++)
+        if (commands[i].name[0])
+            printf("  " C_BLUE "%-10s" C_RESET " %-6s %s\n", commands[i].name,
+                   commands[i].shorts, commands[i].text);
     printf("\n  Names with spaces go in quotes:  " C_WHITE "type \"Read Me\"" C_RESET "\n");
     printf("  Up and down arrows bring back earlier commands.\n");
     printf("  Ctrl-T opens the task menu; its Shells tab lists your shells.\n");
-    printf("  Apps in the Apps folder run by name too, such as " C_WHITE "Defrag" C_RESET ".\n\n");
+    printf("  Apps in the Apps folder run by name too, such as " C_WHITE "Defrag" C_RESET
+           ". " C_WHITE "names -a" C_RESET " lists them.\n\n");
     return 0;
 }

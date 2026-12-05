@@ -227,6 +227,25 @@ bool gsnames_read_info(const char *text, usize len, const char *path, int place,
     return true;
 }
 
+bool gsnames_info_value(const char *text, usize len, const char *key, char *out, usize size)
+{
+    out[0] = '\0';
+    for (usize i = 0; i < len;) {
+        usize e = i;
+        while (e < len && text[e] != '\n')
+            e++;
+        const char *v;
+        usize vlen;
+        bool found = setting(text + i, e - i, key, &v, &vlen);
+        i = e + 1;
+        if (found) {
+            copy(out, size, v, vlen);
+            return true;
+        }
+    }
+    return false;
+}
+
 /* ---- Updating a list ---- */
 
 struct update {
@@ -240,12 +259,13 @@ struct update {
     int err;
 };
 
-/* Is item one of the lines of list? (Clash fields hold one id or path
- * per line, as ids made from paths may have spaces.) */
-static bool has_line(const char *list, const char *item)
+/* Which line of list is item (from 0), or -1? (Clash fields hold one
+ * id or path per line, as ids made from paths may have spaces.) */
+static i64 line_index(const char *list, const char *item)
 {
     usize n = text_len(item);
-    for (const char *p = list; *p;) {
+    i64 line = 0;
+    for (const char *p = list; *p; line++) {
         const char *e = p;
         while (*e && *e != '\n')
             e++;
@@ -254,17 +274,45 @@ static bool has_line(const char *list, const char *item)
             while (i < n && p[i] == item[i])
                 i++;
             if (i == n)
-                return true;
+                return line;
+        }
+        p = *e ? e + 1 : e;
+    }
+    return -1;
+}
+
+bool gsnames_line(const char *list, usize n, char *out, usize size)
+{
+    out[0] = '\0';
+    const char *p = list;
+    for (usize line = 0; *p; line++) {
+        const char *e = p;
+        while (*e && *e != '\n')
+            e++;
+        if (line == n) {
+            copy(out, size, p, (usize)(e - p));
+            return true;
         }
         p = *e ? e + 1 : e;
     }
     return false;
 }
 
-/* Was this clash already known at the last update? */
-static bool clash_known(struct update *u, const char *name, const char *owner_id,
-                        const char *other_id)
+/* When a clash was found, from an old record's "clash found" field:
+ * "0" (not known) for a list from before step 8, or a missing line. */
+static void old_found(const struct gsdb_record *o, usize line, char found[24])
 {
+    if (o->count <= GSNAMES_F_CLASH_FOUND ||
+        !gsnames_line(o->field[GSNAMES_F_CLASH_FOUND], line, found, 24) || !found[0])
+        copy(found, 24, "0", 1);
+}
+
+/* Was this clash already known at the last update? found says when it
+ * was first found: then, or now if it's new. */
+static bool clash_known(struct update *u, const char *name, const char *owner_id,
+                        const char *other_id, char found[24])
+{
+    number_text(u->now, found);
     i64 at = gsdb_find(u->old, name);           /* the same name exactly, */
     if (at < 0)
         at = gsdb_find_nocase(u->old, name);    /* or in other capitals */
@@ -272,8 +320,13 @@ static bool clash_known(struct update *u, const char *name, const char *owner_id
         return false;
     struct gsdb_record o;
     gsdb_get(u->old, (usize)at, &o);
-    return o.count == GSNAMES_FIELDS && same(o.field[GSNAMES_F_ID], owner_id) &&
-           has_line(o.field[GSNAMES_F_CLASH_ID], other_id);
+    if (!GSNAMES_RECORD_OK(o.count) || !same(o.field[GSNAMES_F_ID], owner_id))
+        return false;
+    i64 line = line_index(o.field[GSNAMES_F_CLASH_ID], other_id);
+    if (line < 0)
+        return false;
+    old_found(&o, (usize)line, found);
+    return true;
 }
 
 /* A line added to a clash field, if there's room. */
@@ -310,18 +363,22 @@ static void claim(struct update *u, const struct gsnames_package *p, const char 
         }
         /* Taken by a package that comes first. Every other package
          * that wants it is noted on the owner's record. */
-        bool known = clash_known(u, name, o.field[GSNAMES_F_ID], p->id);
+        char found[24];
+        bool known = clash_known(u, name, o.field[GSNAMES_F_ID], p->id, found);
         if (!known)
             u->new_clashes++;
         say(u->r, !known, "%s wants the name \"%s\", which %s already has", p->path, name,
             o.field[GSNAMES_F_PATH]);
-        static char ids[GSDB_LINE_MAX], paths[GSDB_LINE_MAX];
-        if (!has_line(o.field[GSNAMES_F_CLASH_ID], p->id) &&
+        /* Records made below always have every field. */
+        static char ids[GSDB_LINE_MAX], paths[GSDB_LINE_MAX], dates[GSDB_LINE_MAX];
+        if (o.count == GSNAMES_FIELDS && line_index(o.field[GSNAMES_F_CLASH_ID], p->id) < 0 &&
             add_line(ids, sizeof(ids) / 2, o.field[GSNAMES_F_CLASH_ID], p->id) &&
-            add_line(paths, sizeof(paths) / 2, o.field[GSNAMES_F_CLASH_PATH], p->path)) {
+            add_line(paths, sizeof(paths) / 2, o.field[GSNAMES_F_CLASH_PATH], p->path) &&
+            add_line(dates, sizeof(dates) / 4, o.field[GSNAMES_F_CLASH_FOUND], found)) {
             struct gsdb_record c = o;
             c.field[GSNAMES_F_CLASH_ID] = ids;
             c.field[GSNAMES_F_CLASH_PATH] = paths;
+            c.field[GSNAMES_F_CLASH_FOUND] = dates;
             if (gsdb_replace(&u->fresh, &c, NULL) == GS_ERR_NO_MEMORY)
                 u->err = GS_ERR_NO_MEMORY;  /* too long: the clash is still reported */
         }
@@ -331,14 +388,14 @@ static void claim(struct update *u, const struct gsnames_package *p, const char 
 add:;
     /* Kept from last time if it's the same package: when it was first
      * seen, and the person's answer. */
-    char first[24];
+    char first[24], found[24] = "";
     const char *mine = "", *clash_id = "", *clash_path = "";
     number_text(u->now, first);
     at = gsdb_find_nocase(u->old, name);
     bool same_owner = false;
     if (at >= 0) {
         gsdb_get(u->old, (usize)at, &o);
-        same_owner = o.count == GSNAMES_FIELDS && same(o.field[GSNAMES_F_ID], p->id);
+        same_owner = GSNAMES_RECORD_OK(o.count) && same(o.field[GSNAMES_F_ID], p->id);
         if (same_owner)
             copy(first, sizeof(first), o.field[GSNAMES_F_FIRST_SEEN],
                  text_len(o.field[GSNAMES_F_FIRST_SEEN]));
@@ -348,14 +405,17 @@ add:;
     if (u->system && (at = gsdb_find_nocase(u->system, name)) >= 0) {
         struct gsdb_record s;
         gsdb_get(u->system, (usize)at, &s);
-        if (s.count == GSNAMES_FIELDS) {
+        if (GSNAMES_RECORD_OK(s.count)) {
             clash_id = s.field[GSNAMES_F_ID];
             clash_path = s.field[GSNAMES_F_PATH];
-            bool known = same_owner && same(o.field[GSNAMES_F_CLASH_ID], clash_id);
-            if (known)
+            bool known = same_owner && line_index(o.field[GSNAMES_F_CLASH_ID], clash_id) == 0;
+            if (known) {
                 mine = o.field[GSNAMES_F_MINE];
-            else
+                old_found(&o, 0, found);
+            } else {
                 u->new_clashes++;
+                number_text(u->now, found);
+            }
             bool command = same(s.field[GSNAMES_F_PLACE], gsnames_place_text(GSNAMES_COMMANDS));
             say(u->r, !known, command ?
                 "%s wants the name \"%s\", which the system command %s has" :
@@ -366,7 +426,7 @@ add:;
 
     struct gsdb_record rec = { GSNAMES_FIELDS, {
         name, is_alias ? "alias" : "name", p->id, p->path, gsnames_place_text(p->place),
-        first, clash_id, clash_path, mine } };
+        first, clash_id, clash_path, mine, found } };
     u->err = gsdb_add(&u->fresh, &rec, NULL);
 }
 
@@ -386,7 +446,7 @@ static void claim_all(struct update *u, const struct gsnames_package *p, bool ow
         if (at >= 0) {
             struct gsdb_record o;
             gsdb_get(u->old, (usize)at, &o);
-            had = o.count == GSNAMES_FIELDS && same(o.field[GSNAMES_F_ID], p->id);
+            had = GSNAMES_RECORD_OK(o.count) && same(o.field[GSNAMES_F_ID], p->id);
         }
         if (had == owned)
             claim(u, p, name, k >= 0);

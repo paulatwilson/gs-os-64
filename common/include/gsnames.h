@@ -13,6 +13,12 @@
  *   7 clash path  where that package is, or ""
  *   8 mine        personal lists only: "yes" or "no" once the person has
  *                 said whether their app takes an /Apps name, else ""
+ *   9 clash found when each clash was first found (seconds since 1970),
+ *                 one line per clash id; "0" if not known (step 8)
+ *
+ * Fields 6, 7 and 9 hold one line per clash. Lists from before step 8
+ * have 9 fields: they're still read, and their clashes count as old
+ * (found "0"), so nothing is asked or announced again.
  */
 #ifndef GSNAMES_H
 #define GSNAMES_H
@@ -29,8 +35,14 @@ enum {
 enum {
     GSNAMES_F_NAME, GSNAMES_F_KIND, GSNAMES_F_ID, GSNAMES_F_PATH, GSNAMES_F_PLACE,
     GSNAMES_F_FIRST_SEEN, GSNAMES_F_CLASH_ID, GSNAMES_F_CLASH_PATH, GSNAMES_F_MINE,
+    GSNAMES_F_CLASH_FOUND,
     GSNAMES_FIELDS
 };
+
+/* A record from a name list that has every field (or every field but
+ * "clash found", from before step 8). */
+#define GSNAMES_RECORD_OK(count) \
+    ((count) == GSNAMES_FIELDS || (count) == GSNAMES_F_CLASH_FOUND)
 
 #define GSNAMES_ALIASES_MAX 8
 #define GSNAMES_ALIAS_MAX   16
@@ -66,6 +78,14 @@ const char *gsnames_place_text(int place);
  * "path:" + its path. Bad aliases are skipped with a message. */
 bool gsnames_read_info(const char *text, usize len, const char *path, int place,
                        struct gsnames_package *out, const struct gsnames_report *r);
+
+/* One value from package.info text ("description", say), trimmed, into
+ * out. False (out is "") if there's no such line. */
+bool gsnames_info_value(const char *text, usize len, const char *key, char *out, usize size);
+
+/* Line n (from 0) of a field that holds one item per line, into out
+ * (size at least 1). False (out is "") if it has fewer lines. */
+bool gsnames_line(const char *list, usize n, char *out, usize size);
 
 /* Bring a list up to date from every package in its places, given in
  * priority order (System/Commands, then /Apps; or Home/Apps). For a

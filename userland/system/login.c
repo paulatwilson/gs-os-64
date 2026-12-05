@@ -154,13 +154,15 @@ static bool running(int id, const struct gs_task_info *list, int n)
 }
 
 /* Starts a shell on console `c`. */
-static bool open_shell(struct gs_identity *who, int c, const char *root)
+/* since: the first shell gets your last login time, as "-since TIME", so
+ * it can say which name clashes are new (NULL for the others). */
+static bool open_shell(struct gs_identity *who, int c, const char *root, const char *since)
 {
     char path[400];
     path_join(path, sizeof(path), root, "System/shell");
-    char *args[1] = { "shell" };
+    char *args[3] = { "shell", "-since", (char *)since };
     who->console = (u32)c;
-    int id = gs_spawn_as(path, 1, args, who);
+    int id = gs_spawn_as(path, since ? 3 : 1, args, who);
     who->console = 0;
     if (id < 0) {
         printf(C_RED "  Couldn't start a shell: %s" C_RESET "\n", gs_error_text(id));
@@ -196,6 +198,8 @@ static void session(struct account *a, int index, int count)
         print_date(a->last_login);
         printf(C_RESET "\n");
     }
+    char since[24];
+    snprintf(since, sizeof(since), "%lu", (unsigned long)a->last_login);
     a->last_login = gs_time();
     accounts_save(accounts, count);
     (void)index;
@@ -234,7 +238,7 @@ static void session(struct account *a, int index, int count)
      * until one of them logs out. */
     for (int i = 0; i < GS_CONSOLES; i++)
         shells[i] = -1;
-    open_shell(&who, first, root);
+    open_shell(&who, first, root, since);
     gs_console(GS_CONSOLE_ATTACH, 0);
 
     bool logout = false;
@@ -247,7 +251,7 @@ static void session(struct account *a, int index, int count)
             int c = gs_console(GS_CONSOLE_NEW, (int)a->uid);
             if (c < 0)
                 break;
-            if (open_shell(&who, c, root))
+            if (open_shell(&who, c, root, NULL))
                 gs_console(GS_CONSOLE_SWITCH, c);
             else
                 gs_console(GS_CONSOLE_CLOSE, c);

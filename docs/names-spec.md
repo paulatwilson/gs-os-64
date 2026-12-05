@@ -1,6 +1,6 @@
 # GS/OS 64 Names: specification
 
-5 Dec 2026 · Draft 1: Paul's decisions made; build steps 1 to 7 done
+5 Dec 2026 · Draft 1: Paul's decisions made; build steps 1 to 9 done
 
 This is how GS/OS 64 keeps the names of commands and apps, and their short names (aliases), from clashing. It started with GS/Edit: it should run as `gsedit` as well as `"GS Edit"`, but nothing stopped two apps claiming the same name.
 
@@ -92,7 +92,10 @@ Use yours for gsedit instead? (y/N)
 
 ### What's stored (built 5 Dec 2026)
 
-`common/include/gsnames.h` sets out the record: name (the key), kind (`name` or `alias`), id, path, place (`System/Commands`, `Apps` or `Home/Apps`), first seen, clash ids, clash paths, and "mine" (`yes`, `no` or empty, personal lists only).
+`common/include/gsnames.h` sets out the record: name (the key), kind (`name` or `alias`), id, path, place (`System/Commands`, `Apps` or `Home/Apps`), first seen, clash ids, clash paths, "mine" (`yes`, `no` or empty, personal lists only), and clash found (step 8).
+
+- **Clash found** (step 8, Paul's choice) holds when each clash was first found, one date per clash line, so the login note can tell new clashes from old. A clash that goes away and comes back counts as new.
+- **Lists from before step 8** have 9 fields. They're still read, and their clashes count as old (found `0`, shown as "not known"), so nobody is asked "use mine?" again or told about old clashes. The next update writes all 10 fields.
 
 - **Clash fields** hold every other package that wants the name, one per line. On the system list they're on the owner's record. On a personal list they're on your app's record, naming the system package that has the name.
 - **A package with no id** (or a bad one) uses `path:` plus its path as its id, so it still works (Paul's choice). Renaming or moving it then counts as a new app.
@@ -130,7 +133,7 @@ There are two, kept with the database library below.
 
 | List | Holds | Access |
 | --- | --- | --- |
-| `System/Names` | Everything in `System/Commands` and `/Apps` | Hidden. Everyone reads it; only `System/names` writes it |
+| `System/Names` | Everything in `System/Commands` and `/Apps` | Hidden. Everyone reads it; only `System/nameupdate` writes it |
 | `Home/Settings/Names` | Your `Home/Apps`, and your "use mine" answers | Hidden. Private to you, like your other settings |
 
 Each record:
@@ -163,22 +166,24 @@ Today a folder's modified date doesn't change when something is added to it, del
 
 Checking means comparing a few folder dates with the list's own date. Nothing runs in the background.
 
-- **At startup:** `System/names` does a full check of every package. This catches anything changed on the Mac with `mkvol` while GS/OS was off, and any `package.info` edited in place.
+- **At startup:** `System/nameupdate` does a full check of every package. This catches anything changed on the Mac with `mkvol` while GS/OS was off, and any `package.info` edited in place.
 - **When the shell looks up a name, or does Tab completion:** it reads the dates of `System/Commands`, `/Apps` and `Home/Apps`. If any is at least as new as the list (dates are in whole seconds), the list is brought up to date first.
 
 ### Who updates them
 
-- **`System/Names`** is updated by `System/names`, a small SYS program owned by the system with the "run as owner" flag, like `password`. So any user's shell can start it, and it can write the list, but nobody can edit the list by hand except an admin.
+- **`System/Names`** is updated by `System/nameupdate`, a small SYS program owned by the system with the "run as owner" flag, like `password`. So any user's shell can start it, and it can write the list, but nobody can edit the list by hand except an admin.
 - **`Home/Settings/Names`** is updated by your own shell, which can already write your home.
 - Both use the same libgs code to read packages and apply the rules.
 
-### `System/names` (built 5 Dec 2026, step 5)
+### `System/nameupdate` (built 5 Dec 2026, step 5)
 
-- `names` updates the list only if it's out of date; `names -full` updates it anyway; `-v` prints every message.
-- **The shell** checks the folder dates before every command except its built-ins. If the list is out of date, it starts `System/names` by its path and waits (brought forward from step 7, Paul's choice). Step 7 adds the home list and the lookups.
-- **At startup** init starts `System/names -full` once, just before login, and doesn't wait for it or restart it (Paul's choice). A shell that needs the list early waits for its claim.
-- **One at a time** with a new kernel call, a *claim* (Paul's choice; see "Claims" in `design-notes.md`). `names` claims `System/Names`, waiting if another copy has it, then checks whether the list is still out of date. So a second copy waits, then finds nothing to do. A claim needs U on the file, so nobody else can hold the list up. It's freed when `names` ends, even if it crashes.
-- If `System/Names` is missing, `names` makes it empty first (a claim needs the file) and does a full update.
+Called `System/names` until step 8, when the `names` command took the name (Paul's choice). `mkvol` removes the old one from older disks.
+
+- `nameupdate` updates the list only if it's out of date; `nameupdate -full` updates it anyway; `-v` prints every message.
+- **The shell** checks the folder dates before every command except its built-ins. If the list is out of date, it starts `System/nameupdate` by its path and waits (brought forward from step 7, Paul's choice). Step 7 adds the home list and the lookups.
+- **At startup** init starts `System/nameupdate -full` once, just before login, and doesn't wait for it or restart it (Paul's choice). A shell that needs the list early waits for its claim.
+- **One at a time** with a new kernel call, a *claim* (Paul's choice; see "Claims" in `design-notes.md`). `nameupdate` claims `System/Names`, waiting if another copy has it, then checks whether the list is still out of date. So a second copy waits, then finds nothing to do. A claim needs U on the file, so nobody else can hold the list up. It's freed when `nameupdate` ends, even if it crashes.
+- If `System/Names` is missing, `nameupdate` makes it empty first (a claim needs the file) and does a full update.
 - **Messages:** quiet, except for errors, which are printed in grey like Tidy's (Paul's choice). The clashes are kept in the list for the login note and `names` command (step 8).
 - Owned by the system, `-RUDX -R--X -R--X` with "run as owner" (set by the Makefile, like `password`). `System/Names` is made by it, so it's the system's, `-RUD- -R--- -R---`: everyone reads it, only the system and admins change it.
 
@@ -201,7 +206,7 @@ Checking means comparing a few folder dates with the list's own date. Nothing ru
 - **`mkvol names <image>`** brings `System/Names` up to date with the same shared code (`gsdb.c`, `gsnames.c`), using full paths as GS/OS does. New clashes and bad aliases are printed; known clashes stay quiet. The Makefile runs it last. A damaged list is made again.
 - **Ids** are made once per disk and kept when the disk is rebuilt. So `catalog` has a different id on each disk; that's fine, as ids only matter within one disk.
 - **Hiding (Paul's choice):** hidden is its own attribute, not part of the lock. A new kernel call, `gs_set_hidden(path, yes/no)` (`GS_CALL_SET_HIDDEN`, 39), sets it. It needs U, and works on folders and locked files. `mkvol` makes `System/Names` hidden; libgs hides either list whenever it saves one that isn't (the first time, or after it was damaged).
-- **`help`** still has its own table until step 8, so the descriptions are in two places for now.
+- **`help`** reads the descriptions from each command's `package.info` (step 8), so they're in one place.
 
 ### What an update does
 
@@ -214,8 +219,22 @@ Checking means comparing a few folder dates with the list's own date. Nothing ru
 ## Telling people about clashes
 
 - **At login,** an admin sees a note if new clashes were found in `System/Commands` or `/Apps`: "1 new name clash in /Apps. Type `names` to see it." Everyone sees a note for clashes in their own `Home/Apps`.
-- **`names`** is a new command: it lists every name, its aliases, where it lives, and any clashes.
+- **`names`** is a new command: it lists name clashes, and with `-a` every name, its aliases and where it lives.
 - **`help`** gets its list of commands and short names from `System/Names`. Its hand-written table goes, along with the descriptions it holds today: they move into each command's `package.info` as a `description =` line.
+### Built 5 Dec 2026 (step 8)
+
+- **The login note** (Paul's choices): login starts your first shell as `shell -since TIME`, with your last login time. Before its first prompt the shell runs `System/nameupdate` and waits: that waits for the startup check (`nameupdate -full`) by its claim, then finds nothing to do. Then it updates your own list and counts clashes found since your last login: in `System/Commands` and `/Apps` for admins, in your `Home/Apps` for everyone. The note looks like this, one line per place:
+
+```
+  1 new name clash in /Apps. Type names to see it.
+  1 new name clash in your Home/Apps. Type names to see it.
+```
+
+- Other shells (`newshell`) don't show it. The first login of a new account counts every clash; there are usually none.
+- **`names`** (Paul's choice: clashes first) shows each clash: the name, the package that has it, the one that wants it, your "use mine" answer where there is one, and when it was found. `names -a` first lists every name you can type: the full name, its short names and where it lives. Everyone can run it; the system list is public. Its short name is `nam`.
+- **`help`** gets the commands and their short names from `System/Names` and each one's description from its `package.info`. The built-ins `prefix`, `home`, `exit` and `logout` have their own lines. If the list can't be read, it reads the packages in `System/Commands` instead. Sorted by name.
+- **libgs** (`names.h`): `gs_names_list` (every name you can type), `gs_names_clashes` (every clash in both lists), `gs_names_description` (a package's description). Shared code: `gsnames_info_value`, `gsnames_line`.
+
 - **On the desktop (Phase 4):** the Finder shows the same facts: a Toolbox alert at login, a window listing names, and the "use mine instead?" question as an alert. Nothing about the lists depends on the shell.
 
 ## The database library
@@ -257,7 +276,7 @@ gs_db_close(db);                     /* saves, if opened for writing */
 | An alias breaks the rules | Skipped and reported |
 | Other disks | Only the startup disk's `System/Commands` and `/Apps` count |
 | Guest accounts | Their personal list goes at logout with the rest of their home |
-| Two shells check at once | `System/names` claims the list, so it runs one update at a time; a second start waits, then finds nothing to do |
+| Two shells check at once | `System/nameupdate` claims the list, so it runs one update at a time; a second start waits, then finds nothing to do |
 | `mkvol` makes or updates a disk | It builds commands as packages and writes `System/Names` |
 | Commands are locked | The binary inside each command package stays locked; `mkvol app` unlocks, updates and relocks it, as `mkvol add` does |
 | An older disk with plain commands | `mkvol app` replaces each plain program with its package |
@@ -268,7 +287,7 @@ gs_db_close(db);                     /* saves, if opened for writing */
 2. Kernel: read `binary =` in `package.info`. `mkvol app` writes the new format and updates old packages.
 3. libgs: the database library (sorted file).
 4. libgs: the names code: read packages, check alias rules, apply priority, update a list.
-5. `System/names` (SYS, run as owner), started at startup.
+5. `System/names` (SYS, run as owner), started at startup. Renamed `System/nameupdate` in step 8.
 6. `mkvol`: commands become packages with ids, aliases and descriptions; it writes `System/Names`.
 7. Shell: look names up in the lists, current folder last, drop the 3-letter guess, ask the "use mine" question, check folder dates. Tab completion uses the lists.
 8. `names` command; `help` reads the list; the login note.
@@ -298,3 +317,7 @@ gs_db_close(db);                     /* saves, if opened for writing */
 | Plain programs in `/Apps` or `Home/Apps` | Not run by name; make them packages |
 | Where `help` gets descriptions | Each command's `package.info` (step 8) |
 | Hiding the lists | A new call, `gs_set_hidden`: hidden is its own attribute, apart from the lock |
+| How the login note knows a clash is new | Each clash keeps the date it was found; the note shows those found since your last login |
+| Where the login note is printed | The first shell, after waiting for the startup check |
+| The updater's name | `System/nameupdate`, so the command can be `names` |
+| What `names` shows | Clashes; `names -a` adds every name |

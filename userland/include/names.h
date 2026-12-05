@@ -9,7 +9,7 @@
  * A list is checked by reading a few folder dates: if a place's folder
  * changed at or after the list's own date, the list is out of date.
  * Edits inside a package (its package.info) don't change those dates, so
- * System/names does a full update at startup.
+ * System/nameupdate does a full update at startup.
  */
 #ifndef NAMES_H
 #define NAMES_H
@@ -80,5 +80,35 @@ int gs_names_questions(struct gs_names_question **out, usize *count);
 /* Save your answer for a name in your list ("yes": yours runs). The list
  * is claimed while it changes. */
 int gs_names_answer(const char *name, bool yes);
+
+/* ---- What's in the lists (names, help, the login note; the Finder later) ---- */
+
+/* Every name that can be typed, as the lists have it (no folders are
+ * looked in: check t). The text is valid only during the call to fn. */
+struct gs_names_entry {
+    const char *name;                    /* "catalog", "cat" */
+    bool        alias;                   /* false for the full name */
+    const char *id, *path;               /* the package */
+    int         place;                   /* GSNAMES_COMMANDS, _APPS or _HOME_APPS */
+};
+void gs_names_list(void (*fn)(void *ctx, const struct gs_names_entry *e), void *ctx,
+                   struct gs_names_trouble *t);
+
+/* Every clash in both lists: one package has a name another wants. */
+struct gs_names_clash {
+    char name[GSNAMES_NAME_MAX];         /* the name both want */
+    char has[GSNAMES_PATH_MAX];          /* the package that has it */
+    char wants[GSNAMES_PATH_MAX];        /* the package that wants it */
+    int  place;                          /* where `wants` is: GSNAMES_COMMANDS, ... */
+    char mine[4];                        /* your app wanting an /Apps or system name:
+                                            "yes", "no" or "" (not asked yet) */
+    u64  found;                          /* when it was first found; 0: not known */
+};
+/* *out is made with malloc (free it). GS_OK or GS_ERR_NO_MEMORY; a list
+ * that can't be read is left out and its error set in t. */
+int gs_names_clashes(struct gs_names_clash **out, usize *count, struct gs_names_trouble *t);
+
+/* A package's "description =" line, into out ("" if it has none). */
+bool gs_names_description(const char *package, char *out, usize size);
 
 #endif

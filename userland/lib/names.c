@@ -192,20 +192,23 @@ int gs_names_update_home(const struct gsnames_report *r, int *new_clashes)
 
 /* ---- Looking names up (the shell now, the Finder later) ---- */
 
-static bool full(const gs_db_record *r) { return r->count == GSNAMES_FIELDS; }
+/* Lists from before step 8 have no "clash found" field; they still count. */
+static bool full(const gs_db_record *r) { return GSNAMES_RECORD_OK(r->count); }
 
 static bool is_place(const gs_db_record *r, int place)
 {
     return strcmp(r->field[GSNAMES_F_PLACE], gsnames_place_text(place)) == 0;
 }
 
-/* Is the name on your record h one an /Apps package has (s, filled in)? */
+/* Is the name on your record h one an /Apps package has (s, filled in)?
+ * The system package is the first clash line; any more are other apps
+ * of yours that want the name too. */
 static bool apps_clash(gs_db *sys, const gs_db_record *h, gs_db_record *s)
 {
-    return h->field[GSNAMES_F_CLASH_ID][0] &&
+    char first[GSNAMES_ID_MAX];
+    return gsnames_line(h->field[GSNAMES_F_CLASH_ID], 0, first, sizeof(first)) &&
            gs_db_find_nocase(sys, h->field[GSNAMES_F_NAME], s) == GS_OK && full(s) &&
-           strcmp(s->field[GSNAMES_F_ID], h->field[GSNAMES_F_CLASH_ID]) == 0 &&
-           is_place(s, GSNAMES_APPS);
+           strcmp(s->field[GSNAMES_F_ID], first) == 0 && is_place(s, GSNAMES_APPS);
 }
 
 /* Does your record h have its name? Yes if the system list doesn't have
@@ -401,4 +404,130 @@ int gs_names_answer(const char *name, bool yes)
     }
     gs_release(w.home_list);
     return err;
+}
+
+/* ---- What's in the lists ---- */
+
+static int place_of(const gs_db_record *r)
+{
+    for (int p = GSNAMES_COMMANDS; p <= GSNAMES_HOME_APPS; p++)
+        if (is_place(r, p))
+            return p;
+    return GSNAMES_HOME_APPS;
+}
+
+static void entry(const gs_db_record *r, void (*fn)(void *, const struct gs_names_entry *),
+                  void *ctx)
+{
+    struct gs_names_entry e = { r->field[GSNAMES_F_NAME],
+                                strcmp(r->field[GSNAMES_F_KIND], "alias") == 0,
+                                r->field[GSNAMES_F_ID], r->field[GSNAMES_F_PATH],
+                                place_of(r) };
+    fn(ctx, &e);
+}
+
+void gs_names_list(void (*fn)(void *ctx, const struct gs_names_entry *e), void *ctx,
+                   struct gs_names_trouble *t)
+{
+    struct gs_names_where w;
+    gs_names_where(&w);
+    gs_db *sys, *home;
+    open_lists(&w, &sys, &home, t);
+    gs_db_record r;
+    if (sys)
+        for (int e = gs_db_first(sys, &r); e == GS_OK; e = gs_db_next(sys, &r))
+            if (full(&r))
+                entry(&r, fn, ctx);
+    if (home)
+        for (int e = gs_db_first(home, &r); e == GS_OK; e = gs_db_next(home, &r))
+            if (full(&r) && mine_wins(sys, &r))
+                entry(&r, fn, ctx);
+    close_lists(sys, home);
+}
+
+/* Is path inside folder? */
+static bool inside(const char *path, const char *folder)
+{
+    usize n = strlen(folder);
+    return strncmp(path, folder, n) == 0 && path[n] == '/';
+}
+
+static u64 number(const char *s)
+{
+    u64 n = 0;
+    for (; *s >= '0' && *s <= '9'; s++)
+        n = n * 10 + (u64)(*s - '0');
+    return n;
+}
+
+/* Each clash line of record r, added to *out. */
+static int add_clashes(const gs_db_record *r, bool personal, const struct gs_names_where *w,
+                       struct gs_names_clash **out, usize *count)
+{
+    char other[GSNAMES_PATH_MAX], found[24];
+    for (usize i = 0; gsnames_line(r->field[GSNAMES_F_CLASH_PATH], i, other, sizeof(other));
+         i++) {
+        struct gs_names_clash *more = realloc(*out, (*count + 1) * sizeof(**out));
+        if (!more)
+            return GS_ERR_NO_MEMORY;
+        *out = more;
+        struct gs_names_clash *c = &(*out)[(*count)++];
+        memset(c, 0, sizeof(*c));
+        strlcpy(c->name, r->field[GSNAMES_F_NAME], sizeof(c->name));
+        if (personal && !inside(other, w->home_apps)) {
+            /* Your app wants a name a system package has. */
+            strlcpy(c->has, other, sizeof(c->has));
+            strlcpy(c->wants, r->field[GSNAMES_F_PATH], sizeof(c->wants));
+            c->place = GSNAMES_HOME_APPS;
+            strlcpy(c->mine, r->field[GSNAMES_F_MINE], sizeof(c->mine));
+        } else {
+            strlcpy(c->has, r->field[GSNAMES_F_PATH], sizeof(c->has));
+            strlcpy(c->wants, other, sizeof(c->wants));
+            c->place = personal ? GSNAMES_HOME_APPS :
+                       inside(other, w->commands) ? GSNAMES_COMMANDS : GSNAMES_APPS;
+        }
+        if (r->count > GSNAMES_F_CLASH_FOUND &&
+            gsnames_line(r->field[GSNAMES_F_CLASH_FOUND], i, found, sizeof(found)))
+            c->found = number(found);
+    }
+    return GS_OK;
+}
+
+int gs_names_clashes(struct gs_names_clash **out, usize *count, struct gs_names_trouble *t)
+{
+    *out = NULL;
+    *count = 0;
+    struct gs_names_where w;
+    gs_names_where(&w);
+    gs_db *sys, *home;
+    open_lists(&w, &sys, &home, t);
+    int err = GS_OK;
+    gs_db_record r;
+    if (sys)
+        for (int e = gs_db_first(sys, &r); e == GS_OK && !err; e = gs_db_next(sys, &r))
+            if (full(&r))
+                err = add_clashes(&r, false, &w, out, count);
+    if (home)
+        for (int e = gs_db_first(home, &r); e == GS_OK && !err; e = gs_db_next(home, &r))
+            if (full(&r))
+                err = add_clashes(&r, true, &w, out, count);
+    close_lists(sys, home);
+    if (err) {
+        free(*out);
+        *out = NULL;
+        *count = 0;
+    }
+    return err;
+}
+
+bool gs_names_description(const char *package, char *out, usize size)
+{
+    out[0] = '\0';
+    usize len;
+    char *text = read_info(package, &len);
+    if (!text)
+        return false;
+    bool found = gsnames_info_value(text, len, "description", out, size);
+    free(text);
+    return found;
 }
