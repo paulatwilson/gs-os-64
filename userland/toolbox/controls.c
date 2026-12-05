@@ -537,16 +537,33 @@ static void paint_button(tb_control *c, int row, int col, int cols)
     tbx_text(row, col, cols, b, fg, bg, 0);
 }
 
+/* Check boxes and radio buttons are symbols, not blocks, so ones stacked
+ * under each other never join into a bar (Paul's choice, 5 Dec 2026):
+ * the symbol, a space, then the name, which turns into a white block
+ * while it has the keys. */
+static int paint_choice(tb_control *c, int row, int col, int cols, const char *symbol,
+                        const char *name, bool lit)
+{
+    if (cols <= 0)
+        return 0;
+    int sym = c->disabled ? TB_DIM_GREY : lit ? TB_WHITE : TB_LIGHT_GREY;
+    int x = tbx_text(row, col, cols, symbol, sym, TB_DEFAULT, 0);
+    char b[72];
+    snprintf(b, sizeof(b), "  %s ", name);         /* the space, then " name " */
+    if (lit) {
+        x += tbx_text(row, col + x, cols - x, " ", TB_DEFAULT, TB_DEFAULT, 0);
+        x += tbx_text(row, col + x, cols - x, b + 1, TB_BLACK, TB_WHITE, 0);
+    } else {
+        x += tbx_text(row, col + x, cols - x, b, c->disabled ? TB_DIM_GREY : TB_DEFAULT,
+                      TB_DEFAULT, 0);
+    }
+    return x;
+}
+
 static void paint_check(tb_control *c, int row, int col, int cols)
 {
-    bool focus = has_keys(c);
-    int fg, bg;
-    block_colours(c, focus, false, &fg, &bg);
-    int x = tbx_text(row, col, cols, c->value ? " \xe2\x9c\x93 " : "   ", fg, bg, 0);   /* ✓ */
-    if (x < cols)
-        x += tbx_text(row, col + x, cols - x, " ", TB_DEFAULT, TB_DEFAULT, 0);
-    tbx_text(row, col + x, cols - x, c->text ? c->text : "",
-             c->disabled ? TB_DIM_GREY : focus ? TB_WHITE : TB_DEFAULT, TB_DEFAULT, 0);
+    paint_choice(c, row, col, cols, c->value ? "\xe2\x98\x91" : "\xe2\x98\x90",   /* ☑ ☐ */
+                 c->text ? c->text : "", has_keys(c));
 }
 
 static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
@@ -558,21 +575,15 @@ static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
     for (int i = 0; i < n; i++) {
         char name[64];
         nth_name(c->text, i, name, sizeof(name));
-        bool on = i == c->value, lit = focus && on;
+        bool on = i == c->value;
         int r = down ? row + i : row, at = down ? col : x;
         if (down && i >= rows)
             break;
         int room = col + cols - at;
         if (room <= 0)
             break;
-        int fg, bg;
-        block_colours(c, lit, false, &fg, &bg);
-        int w = tbx_text(r, at, room, on ? " \xe2\x97\x8f " : "   ", fg, bg, 0);   /* ● */
-        if (w < room)
-            w += tbx_text(r, at + w, room - w, " ", TB_DEFAULT, TB_DEFAULT, 0);
-        w += tbx_text(r, at + w, room - w, name,
-                      c->disabled ? TB_DIM_GREY : lit ? TB_WHITE : TB_DEFAULT, TB_DEFAULT, 0);
-        x += w + 2;
+        x += paint_choice(c, r, at, room, on ? "\xe2\x97\x89" : "\xe2\x97\x8b",   /* ◉ ○ */
+                          name, focus && on) + 1;
     }
 }
 

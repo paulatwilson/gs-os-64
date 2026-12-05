@@ -265,7 +265,9 @@ static bool has_line(const char *list, const char *item)
 static bool clash_known(struct update *u, const char *name, const char *owner_id,
                         const char *other_id)
 {
-    i64 at = gsdb_find_nocase(u->old, name);
+    i64 at = gsdb_find(u->old, name);           /* the same name exactly, */
+    if (at < 0)
+        at = gsdb_find_nocase(u->old, name);    /* or in other capitals */
     if (at < 0)
         return false;
     struct gsdb_record o;

@@ -16,5 +16,10 @@ void files_unlock(void);
 /* Opens a file by path. Call with the files lock held. */
 int file_open(const char *path, struct gsfs_node *out);
 
+/* Claims (claim.c): "I'm using this file, wait your turn". */
+struct process;
+i64  claim_call(struct process *p, const char *path, u64 what);
+void claim_release_all(int task);
+
 
 #endif

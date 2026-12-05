@@ -152,7 +152,7 @@ The command line is based on ProDOS, with modern long file names.
 - Type a program's name and it runs, if its type is BIN or APP; a script (EXEC) runs the same way. No ProDOS dash needed
 - SYS programs are part of the system: typing one's name says so instead of running it, and Tab doesn't offer them
 - Search order: the current folder, then `/System/Commands`, then `/System`, then `/Apps`, then `Home/Apps` last, so a personal app can't stand in for a system command
-- **Names and aliases (designed 5 Dec 2026, not built):** full design in `docs/names-spec.md`. Every command becomes an APP package whose `package.info` lists its name, aliases and a random id; no installer; `System/Commands` names always win, then `/Apps`, then `Home/Apps`; the current folder moves to last; the 3-letter guess goes; the name lists are `System/Names` and `Home/Settings/Names`, kept in a small Btrieve-style libgs database. Build steps 1 to 4 (folder dates, `package.info` format, the database library, the libgs names code) done 5 Dec 2026. A package with no id uses its path as its id, so it still works (Paul's choice); renaming or moving it then counts as a new app
+- **Names and aliases (designed 5 Dec 2026, not built):** full design in `docs/names-spec.md`. Every command becomes an APP package whose `package.info` lists its name, aliases and a random id; no installer; `System/Commands` names always win, then `/Apps`, then `Home/Apps`; the current folder moves to last; the 3-letter guess goes; the name lists are `System/Names` and `Home/Settings/Names`, kept in a small Btrieve-style libgs database. Build steps 1 to 5 (folder dates, `package.info` format, the database library, the libgs names code, `System/names`) done 5 Dec 2026. A package with no id uses its path as its id, so it still works (Paul's choice); renaming or moving it then counts as a new app
 
 **Commands**
 
@@ -429,6 +429,14 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - How it compares: like macOS, where windowed apps are asked and can take as long as they need or cancel. Linux's kernel has no "please quit", only signals; its desktops add a short hold (5 seconds by default) on top
 - Before this, shutdown and restart turned the power off at once, without stopping anything
 
+**Claims** (built 5 Dec 2026, for names step 5)
+
+- A program can claim a file: "I'm using this, wait your turn". Only one program at a time holds a claim on a file; another asking is told it's busy, or waits. It doesn't stop anyone reading or writing the file: programs that share a file agree to claim it first, like Unix's `flock`
+- Paul's decisions: a kernel call (not a lock file, and not checking the task list, which can miss two copies started together); a claim belongs to a file, not a free-form name, so only someone who could change the file can make others wait; called "claim", since "lock" already means read-only
+- Claiming needs U (update) on the file. A claim belongs to the file's full path. It's freed by `gs_release`, or when the program ends, even if it crashes or is stopped
+- The kernel only keeps the claims (`GS_CALL_CLAIM`: try or release, `kernel/core/claim.c`, about 100 lines); waiting is libgs's job (`gs_claim(path, wait)` tries again every 20 ms), so the kernel never blocks here. Up to 4 claims per program; a fifth gives `GS_ERR_TOO_MANY`. The kernel has room for every program's 4 (32 programs, 128 places), so one program or user can never use up the places `names` needs. Busy is `GS_ERR_BUSY` (-33)
+- `System/names` is its first user: it claims `System/Names` before updating it
+
 **The Toolbox** (finished for text in 0.8; full design in `docs/toolbox-spec.md`)
 
 - One library of managers (Event, Window, Menu, Control, Dialog, TextEdit, Standard File), named after the IIgs Toolbox
@@ -442,7 +450,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - Step 7, Standard File, done (5 Dec 2026), and with it version 0.8: `tb_open_file` and `tb_save_file`. Laid out like macOS (Paul's decision): places down the left (Home, Documents, Desktop, Apps, the disk), the folder's contents on the right, folders first, A to Z ignoring case. Moving through the places shows each at once; Return or Right goes into a folder, Left or Backspace goes up; typing a name's first letters jumps to it. Open shows only the types asked for. Save has a "Save as:" field (the name is selected up to its last dot, so typing keeps ".txt"), a New Folder button (Paul's decision), and asks before replacing a file. Each starts in the folder the program last used, or the shell's current folder the first time (Paul's decision). The paths given back are full ones, not `Home/…`
 - Standard File reacts to lists as well as buttons through a private hook in the dialog loop, so the public `tb_run_dialog` still returns only for buttons (Paul's decision)
 - A list's highlight is now blue only on the list that has the keys, and grey on any other, so you can tell the places from the files
-- New look (Paul's decision, 5 Dec 2026): controls are square blocks of colour instead of brackets. Buttons, check boxes and radio buttons are dark grey blocks; the default button is blue; the control with the keys turns white; text fields are darker blocks. Alerts match
+- New look (Paul's decision, 5 Dec 2026): controls are square blocks of colour instead of brackets. Buttons are dark grey blocks; the default button is blue; the control with the keys turns white; text fields are darker blocks. Alerts match. Check boxes and radio buttons are symbols (☑ ☐ ◉ ○), so stacked ones don't join into a bar; the one with the keys has its name in a white block
 - Greyed-out controls (built after 0.8): `tb_enable(c, false)`. Darker and dim, skipped by Tab, ignored by keys; a greyed-out default button means Return does nothing
 - Disposing (built after 0.8): `tb_dispose_window` frees a window or dialog with all its controls and text; `tb_dispose_control`, `tb_dispose_text` and `tb_dispose_menu` free one thing. "Dispose" is the IIgs Toolbox's word (Paul's decision). A window's menus aren't freed with it, since windows can share a menu bar (Paul's decision). Closing a window still only hides it
 
@@ -450,8 +458,9 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 1. The kernel starts one program: `System/init`
 2. init starts every program in `System/Startup`: the system's background services, a nod to GS/OS's System.Setup folder
-3. init starts login, which starts each user's shell
-4. init restarts anything that stops; a service that fails 5 times in quick succession is given up on
+3. init starts `System/names -full` once, to bring the name list up to date. It ends when done, so it isn't kept running, and init doesn't wait for it
+4. init starts login, which starts each user's shell
+5. init restarts anything that stops (except `names`); a service that fails 5 times in quick succession is given up on
 
 - Built: a `Startup` folder in each user's home, started when they log in (like macOS LaunchAgents)
 

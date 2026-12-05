@@ -481,6 +481,7 @@ static void release(struct task *t, int code)
     struct process *p = t->proc;
     if (p) {
         files_close_all(p);
+        claim_release_all(t->id);
         console_release_for(t->id);
         mmu_switch(mmu_kernel_space());
         mmu_free_space(p->space);

@@ -205,8 +205,7 @@ static int open_count(void)
     return n;
 }
 
-/* A free document with an empty window. Windows can't be freed, so a
- * closed one is used again. NULL if all are in use. */
+/* A free document with a new, empty window. NULL if all are in use. */
 static struct doc *new_doc(const char *title)
 {
     struct doc *d = NULL;
@@ -217,17 +216,22 @@ static struct doc *new_doc(const char *title)
         tb_alert(TB_STOP, "There are too many windows open. Close one first.", "OK");
         return NULL;
     }
+    d->w = tb_new_window(title, 0, 0, TB_WINDOW_CLOSE);
     if (!d->w) {
-        d->w = tb_new_window(title, 0, 0, TB_WINDOW_CLOSE);
-        tb_set_key_bar(d->w, "^S Save  ^O Open  ^F Find  ^Z Undo  ^Q Quit  ^Space Menus");
-        tb_set_menu_bar(d->w, bar, 4);
-        d->mark = tb_new_label(d->w, TB_TITLE_BAR, 0, 11, "");
-        tb_set_colour(d->mark, TB_YELLOW);
-        d->t = tb_new_text(d->w, 0, 0, 0, 0, 0);
-    } else {
-        tb_set_title(d->w, title);
-        tb_text_set(d->t, "", 0);
+        tb_alert(TB_STOP, "There isn't enough memory for another window.", "OK");
+        return NULL;
     }
+    tb_set_key_bar(d->w, "^S Save  ^O Open  ^F Find  ^Z Undo  ^Q Quit  ^Space Menus");
+    tb_set_menu_bar(d->w, bar, 4);
+    d->mark = tb_new_label(d->w, TB_TITLE_BAR, 0, 11, "");
+    d->t = tb_new_text(d->w, 0, 0, 0, 0, 0);
+    if (!d->t || !d->mark) {
+        tb_dispose_window(d->w);
+        d->w = NULL;
+        tb_alert(TB_STOP, "There isn't enough memory for another window.", "OK");
+        return NULL;
+    }
+    tb_set_colour(d->mark, TB_YELLOW);
     d->in_use = true;
     strlcpy(d->title, title, sizeof(d->title));
     d->path[0] = '\0';
@@ -473,8 +477,13 @@ static void close_doc(struct doc *d)
 {
     if (!ask_save(d))
         return;
+    /* Frees the window with its text area, text and undo. The menus
+     * stay: every window shares them. */
+    tb_dispose_window(d->w);
     d->in_use = false;
-    tb_close_window(d->w);
+    d->w = NULL;
+    d->t = NULL;
+    d->mark = NULL;
     if (!open_count())
         new_untitled();    /* GS/Edit stays open (Paul's decision); Quit ends it */
 }

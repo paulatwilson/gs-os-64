@@ -137,8 +137,8 @@ Controls sit inside a window's content, placed by row and column.
 | Control | Text version | Graphics version |
 | --- | --- | --- |
 | Button | A block of colour, ` Save `: grey; the default blue; the one with the keys white | GS/OS button; the default has the thick ring |
-| Check box | A small grey block, ` ✓ ` when ticked, then the name | Tick box |
-| Radio buttons | A small grey block each, ` ● ` on the one chosen | Radio buttons |
+| Check box | `☑` or `☐`, then the name; the name is a white block while it has the keys | Tick box |
+| Radio buttons | `◉` on the one chosen, `○` on the others; the chosen name is a white block while it has the keys | Radio buttons |
 | Text field | A dark block, a shade lighter with the keys | Text box |
 | List | Rows with a blue highlight bar, optional columns | Scrolling list with headings you can click to sort |
 | Tabs | `Tasks  Shells  Activity`, the current one underlined | Tabs along the top |
@@ -163,7 +163,7 @@ void tb_focus(tb_control *c);   tb_control *tb_get_focus(tb_window *w);
 - **A row of buttons:** at row `TB_BUTTON_ROW`, buttons go in a row of their own under the content, right-aligned, in the order made. In graphics the desktop can lay that row out its own way.
 - **A radio set is one control** holding all its choices (Paul's decision): its value is the choice that's on, from 0. Across the row, or one to a row with `TB_RADIO_DOWN`.
 - **A text field is a one-line TextEdit area** (Paul's decision), made with the `TB_TEXT_SINGLE_LINE` flag. It gets selection, undo, cut, copy, paste and UTF-8 for free. Newlines put into it become spaces; Return, Tab, Up and Down pass on to the window. Tabbing into one selects its text, ready to type over.
-- **How controls look in text** (Paul's decision, 5 Dec 2026: square blocks of colour, no brackets): buttons, check boxes and radio buttons are blocks in dark grey (238) with white words; the default button is blue (38) with black words; the control with the keys turns white with black words; a text field is a darker block (236), one shade lighter (238) with the keys. Alerts' buttons look the same.
+- **How controls look in text** (Paul's decision, 5 Dec 2026: square blocks of colour, no brackets): buttons are blocks in dark grey (238) with white words; the default button is blue (38) with black words; the control with the keys turns white with black words; a text field is a darker block (236), one shade lighter (238) with the keys. Alerts' buttons look the same. Check boxes and radio buttons are symbols (☑ ☐ ◉ ○) in light grey, so ones stacked under each other never join into a bar (Paul's choice, 5 Dec 2026); the one with the keys has a white symbol and its name in a white block.
 - **Greyed out** (built after 0.8): `tb_enable(c, false)` greys a control out, `tb_enable(c, true)` brings it back, `tb_is_enabled(c)` asks. A greyed-out control is a darker block (236) with dim words (242), Tab skips it, and keys never reach it; if it had the keys, the next control gets them. A greyed-out default button means Return does nothing. Lists, tabs, labels and text areas can be greyed out too. Two colours were added for this: `TB_DARKER_GREY` and `TB_DIM_GREY`.
 - **Selected text** is blue with black words while its field or area has the keys, grey when it hasn't (as lists do), and not shown when greyed out.
 - A control's value is read and set with `tb_get_value` and `tb_set_value`. For a list, that's the chosen row; for a check box 0 or 1; for a text field, use `tb_get_text` and `tb_set_text`.
@@ -185,7 +185,7 @@ int tb_run_dialog(tb_window *d);                                    /* until a b
   - Events still waiting that name something disposed are dropped. Pointers to it must not be used again.
   - `tb_close_window` still only hides a window.
 - Since the menus are off while a dialog is up, a dialog gives its text fields the Edit keys itself: ^Z ^Y ^X ^C ^V ^A.
-- Timers wait while a dialog or alert is up (a clock behind it stops until it closes). A resize while one is up still reaches the program afterwards as `TB_EVENT_RESIZE`.
+- **Timers during a dialog or alert** (Paul's decision, 5 Dec 2026: don't lose ticks): they keep counting, but the program's code doesn't run until the box closes, so a clock behind it pauses. Each timer that went off is handed over once, straight after it closes (a repeating one doesn't come in a burst). Checked in QEMU: `tbdemo`'s clock read 0:00:10 when Find… opened, still 0:00:10 six seconds later behind it, and 0:00:18 within half a second of closing it; the same with an alert. This was already how the Toolbox worked: no code change was needed. A resize while one is up still reaches the program afterwards as `TB_EVENT_RESIZE`.
 
 - **Alerts** come in three kinds, as in the design notes: `TB_NOTE` (blue), `TB_CAUTION` (yellow) and `TB_STOP` (red). Return presses the default button and Esc always cancels. Stop alerts also go to the system log, once there is one.
 - **In text:** an alert is a centred box with a coloured top strip, an `i`, `!` or `x` sign, the message and the buttons. It beeps with `\a`.

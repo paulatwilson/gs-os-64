@@ -64,6 +64,11 @@ int  gs_spawn_as(const char *path, int argc, char **argv, const struct gs_identi
 int  gs_set_owner(const char *path, u32 uid, u32 group);
 int  gs_set_access(const char *path, u32 permissions);
 int  gs_set_type(const char *path, const char *type);   /* needs U; see filetype */
+/* "I'm using this file, wait your turn": only one program at a time may
+ * claim a file (needs U on it). wait: try again until it's free; else
+ * GS_ERR_BUSY at once. Freed by gs_release, or when the program ends. */
+int  gs_claim(const char *path, bool wait);
+int  gs_release(const char *path);
 
 /* ---- Keyboard and screen ---- */
 int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */

@@ -252,6 +252,11 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         if (t >= 0 && timers[t].due <= now) {
             e->kind = TB_EVENT_TIMER;
             e->timer = timers[t].id;
+            /* Timers are only checked here, between events, so while an
+             * alert or dialog is up they wait, and any that went off are
+             * handed over as soon as it closes, once each (Paul's
+             * decision, 5 Dec 2026: don't lose ticks, but don't run the
+             * program's code behind a dialog either). */
             if (timers[t].every) {
                 timers[t].due += timers[t].every;
                 if (timers[t].due <= now)    /* fell behind: don't fire in a burst */

@@ -1,6 +1,6 @@
 # GS/OS 64 Names: specification
 
-5 Dec 2026 · Draft 1: Paul's decisions made, nothing built yet
+5 Dec 2026 · Draft 1: Paul's decisions made; build steps 1 to 5 done
 
 This is how GS/OS 64 keeps the names of commands and apps, and their short names (aliases), from clashing. It started with GS/Edit: it should run as `gsedit` as well as `"GS Edit"`, but nothing stopped two apps claiming the same name.
 
@@ -12,7 +12,7 @@ This is how GS/OS 64 keeps the names of commands and apps, and their short names
 4. **Priority decides clashes.** `System/Commands` always wins, then `/Apps`, then `Home/Apps`. Within one folder, the package seen first keeps the name.
 5. **The packages are the truth.** The name lists are built from them and can always be rebuilt.
 6. **Light on the disk.** Nothing watches the disk. The lists are checked only when needed, by reading a few folder dates.
-7. **Kept out of the kernel.** The only kernel-side change is a few lines in the filesystem so a folder's date changes when its contents do. No new system call and no disk format change.
+7. **Kept out of the kernel.** The kernel-side changes are a few lines in the filesystem so a folder's date changes when its contents do, and one small call, a claim, so only one update runs at a time (Paul's choice in step 5). No disk format change.
 
 ## Packages
 
@@ -159,6 +159,15 @@ Checking means comparing a few folder dates with the list's own date. Nothing ru
 - **`Home/Settings/Names`** is updated by your own shell, which can already write your home.
 - Both use the same libgs code to read packages and apply the rules.
 
+### `System/names` (built 5 Dec 2026, step 5)
+
+- `names` updates the list only if it's out of date; `names -full` updates it anyway; `-v` prints every message. The shell won't run SYS programs by name, so the shell (step 7) starts it by its path.
+- **At startup** init starts `System/names -full` once, just before login, and doesn't wait for it or restart it (Paul's choice). A shell that needs the list early waits for its claim.
+- **One at a time** with a new kernel call, a *claim* (Paul's choice; see "Claims" in `design-notes.md`). `names` claims `System/Names`, waiting if another copy has it, then checks whether the list is still out of date. So a second copy waits, then finds nothing to do. A claim needs U on the file, so nobody else can hold the list up. It's freed when `names` ends, even if it crashes.
+- If `System/Names` is missing, `names` makes it empty first (a claim needs the file) and does a full update.
+- **Messages:** quiet, except for errors, which are printed in grey like Tidy's (Paul's choice). The clashes are kept in the list for the login note and `names` command (step 8).
+- Owned by the system, `-RUDX -R--X -R--X` with "run as owner" (set by the Makefile, like `password`). `System/Names` is made by it, so it's the system's, `-RUD- -R--- -R---`: everyone reads it, only the system and admins change it.
+
 ### What an update does
 
 1. Read every package in the place: its id, name and aliases.
@@ -213,7 +222,7 @@ gs_db_close(db);                     /* saves, if opened for writing */
 | An alias breaks the rules | Skipped and reported |
 | Other disks | Only the startup disk's `System/Commands` and `/Apps` count |
 | Guest accounts | Their personal list goes at logout with the rest of their home |
-| Two shells check at once | `System/names` runs one update at a time; a second start waits, then finds nothing to do |
+| Two shells check at once | `System/names` claims the list, so it runs one update at a time; a second start waits, then finds nothing to do |
 | `mkvol` makes or updates a disk | It builds commands as packages and writes `System/Names` |
 | Commands are locked | The binary inside each command package stays locked; `mkvol add` unlocks, updates and relocks it, as now |
 

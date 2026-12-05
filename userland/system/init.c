@@ -3,6 +3,8 @@
  *
  *   - Starts every program in System/Startup: the system's background
  *     services (a nod to GS/OS's System.Setup folder). Tidy is one.
+ *   - Starts System/names once, to bring the list of command and app
+ *     names up to date (it ends when it's done, so it isn't kept running).
  *   - Starts login, which asks who's there and starts their shell.
  *   - Keeps them running: if one stops, it's started again. A service
  *     that keeps failing straight away is given up on after 5 tries, so
@@ -81,6 +83,16 @@ int main(int argc, char **argv)
         }
         gs_close(fd);
     }
+
+    /* The name list: a full update, in case a package changed while the
+     * system was off. Not waited for: a shell that needs the list first
+     * waits for names's claim on it. */
+    char names[512];
+    path_join(names, sizeof(names), root, "System/names");
+    char *names_args[2] = { "names", "-full" };
+    int names_id = gs_spawn(names, 2, names_args);
+    if (names_id < 0)
+        printf(C_RED "  [init] couldn't start names: %s" C_RESET "\n", gs_error_text(names_id));
 
     /* Login, last, so it's the one reading the keyboard. */
     char login[512];

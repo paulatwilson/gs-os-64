@@ -54,6 +54,7 @@ enum {
     GS_CALL_FREE_MEMORY = 35,   /* (address): give a block back */
     GS_CALL_SET_TYPE    = 36,   /* (path, type): needs U; not folders or locked files */
     GS_CALL_QUIT        = 37,   /* (GS_QUIT_..., argument): a polite "please quit", see below */
+    GS_CALL_CLAIM       = 38,   /* (path, GS_CLAIM_...): "I'm using this file", see below */
     GS_CALL_COUNT
 };
 
@@ -139,6 +140,13 @@ enum {
  * When asked, the program's next key reads give GS_ERR_QUIT until it
  * replies. The kernel only keeps the state; libgs's gs_quit_programs
  * does the asking and waiting. */
+/* ---- Claims (GS_CALL_CLAIM, kernel/core/claim.c) ----
+ * Only one program at a time may claim a file; others get GS_ERR_BUSY.
+ * Needs U on the file. Freed on release or when the program ends.
+ * libgs gs_claim waits; the call itself never does. */
+#define GS_CLAIM_TRY      1          /* claim it, or GS_ERR_BUSY */
+#define GS_CLAIM_RELEASE  2          /* give it back */
+
 #define GS_QUIT_LISTEN      1          /* (1 on, 0 off): this program answers quit requests */
 #define GS_QUIT_ASK         2          /* (task id): ask it to quit; GS_ERR_NOT_LISTENING if it doesn't listen */
 #define GS_QUIT_REPLY       3          /* (GS_QUIT_SEEN, _ASKING or _CANCELLED): about the request to me */
@@ -185,6 +193,7 @@ enum {
     GS_ERR_NO_KEY        = -30,   /* READ_KEY: no key came in time */
     GS_ERR_QUIT          = -31,   /* READ_KEY: the system asks this program to quit */
     GS_ERR_NOT_LISTENING = -32,   /* QUIT: the program doesn't answer quit requests */
+    GS_ERR_BUSY          = -33,   /* CLAIM: another program has claimed it */
 };
 
 /* ---- Structures ---- */

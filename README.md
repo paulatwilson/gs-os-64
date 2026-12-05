@@ -56,8 +56,14 @@ and the Toolbox for windowed programs.
   to use it; `mkvol` shares the same code (`common/gsdb.c`).
 - **Name lists** (being built): libgs reads every app package, checks
   its aliases and settles clashes, keeping `System/Names` and your own
-  `Home/Settings/Names` up to date (`userland/include/names.h`). The shell
-  doesn't use them yet.
+  `Home/Settings/Names` up to date (`userland/include/names.h`).
+  `System/names`, a SYS program that runs as the system, updates
+  `System/Names` at startup; it's quiet unless something goes wrong
+  (`names -v` prints everything). The shell doesn't use the lists yet.
+- **Claims**: a program can claim a file, "I'm using this, wait your
+  turn" (`gs_claim`, `gs_release`). Only one program at a time holds a
+  claim; it needs U on the file, and it's freed when the program ends.
+  `names` uses it so only one copy updates the list at a time.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,
@@ -274,7 +280,7 @@ userland/
                    screen.c full-screen helpers and keys,
                    settings.c app settings, db.c databases,
                    names.c name lists)
-  system/          init, login, shell, taskmenu and tidy
+  system/          init, login, shell, taskmenu, tidy and names
   commands/        one file per command
   apps/            one file per app (built into an APP package)
 tools/             mkvol, the Mac disk tool
@@ -289,6 +295,8 @@ On the disk:
 /Hard Disk/System/login           login and first-time setup
 /Hard Disk/System/shell           the shell
 /Hard Disk/System/taskmenu        the task menu (Ctrl-T)
+/Hard Disk/System/names           keeps System/Names up to date (runs as owner)
+/Hard Disk/System/Names           the list of command and app names
 /Hard Disk/System/Accounts        user accounts (system and admins only)
 /Hard Disk/System/File Types      the known file types (admins can add)
 /Hard Disk/Users/<name>           each user's private home

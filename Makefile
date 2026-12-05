@@ -76,7 +76,7 @@ LIBTB_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBTB_SRCS))
 LIBTB      := $(BUILD)/libtb.a
 USER_LIBS  := $(LIBTB) $(LIBGS_OBJS)
 
-SYSTEM_PROGS  := init login shell taskmenu tidy
+SYSTEM_PROGS  := init login shell taskmenu tidy names
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS))
@@ -148,6 +148,8 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/names System/names SYS
+	@$(MKVOL) access $@ System/names "-RUDX -R--X -R--X" run-as-owner
 	@for c in $(COMMAND_PROGS); do $(MKVOL) add $@ $(BUILD)/programs/$$c System/Commands/$$c BIN && $(MKVOL) lock $@ System/Commands/$$c; done
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
 	@$(MKVOL) app $@ Apps/Defrag $(BUILD)/programs/defrag defrag defrag

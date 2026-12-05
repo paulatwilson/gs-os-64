@@ -49,6 +49,17 @@ int  gs_get_user(struct gs_user_info *u) { return (int)call(GS_CALL_GET_USER, (u
 int  gs_set_owner(const char *p, u32 uid, u32 g) { return (int)call(GS_CALL_SET_OWNER, (u64)p, uid, g); }
 int  gs_set_access(const char *p, u32 perms)     { return (int)call(GS_CALL_SET_ACCESS, (u64)p, perms, 0); }
 int  gs_set_type(const char *p, const char *type) { return (int)call(GS_CALL_SET_TYPE, (u64)p, (u64)type, 0); }
+int  gs_release(const char *p) { return (int)call(GS_CALL_CLAIM, (u64)p, GS_CLAIM_RELEASE, 0); }
+
+int gs_claim(const char *path, bool wait)
+{
+    for (;;) {
+        int err = (int)call(GS_CALL_CLAIM, (u64)path, GS_CLAIM_TRY, 0);
+        if (err != GS_ERR_BUSY || !wait)
+            return err;
+        gs_sleep(20);
+    }
+}
 int  gs_console(int what, int arg) { return (int)call(GS_CALL_CONSOLE, (u64)what, (u64)arg, 0); }
 int  gs_wait_hotkey(void)       { return (int)call(GS_CALL_WAIT_HOTKEY, 0, 0, 0); }
 int  gs_read_key(u64 ms)        { return (int)call(GS_CALL_READ_KEY, ms, 0, 0); }
@@ -254,6 +265,7 @@ const char *gs_error_text(int err)
     case GS_ERR_NO_KEY:       return "No key pressed";
     case GS_ERR_QUIT:         return "Asked to quit";
     case GS_ERR_NOT_LISTENING: return "Doesn't answer quit requests";
+    case GS_ERR_BUSY:         return "In use by another program";
     default:                  return "Unknown error";
     }
 }
