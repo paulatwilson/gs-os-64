@@ -9,13 +9,14 @@
  *   - ^B opens a floating window over it; Esc closes that
  *   - step 6: a third window, "notes.txt", is a TextEdit area. Edit,
  *     Search and View work on it. `tbdemo FILE` opens a file in it
- *     (nothing is saved)
  *   - a clock from a once-a-second timer, the last key by name, and how
  *     many bytes the last screen update sent (only changes are sent)
  *   - Ctrl-L redraws everything; resize the terminal, then press Ctrl-L
  *   - step 4: window 1 has a button, a check box and a radio set (Tab
  *     moves between them); Search has Find… (^F) and Go to Line… (^G)
  *     dialogs, and View has Text Settings…, which uses every control
+ *   - step 7: File > Open… (^O), Save (^S) and Save As… use Standard
+ *     File, and open into or save from window 3
  *   - Q quits */
 
 #include "toolbox.h"
@@ -116,6 +117,7 @@ int main(int argc, char **argv)
     tb_menu *file = tb_new_menu("File");
     int open_item = tb_add_item(file, "Open\xe2\x80\xa6", 'O', 0);
     int save_item = tb_add_item(file, "Save", 'S', 0);
+    int save_as_item = tb_add_item(file, "Save As\xe2\x80\xa6", 0, 0);
     tb_add_separator(file);
     int float_item = tb_add_item(file, "Floating Window", 'B', 0);
     tb_add_separator(file);
@@ -198,6 +200,10 @@ int main(int argc, char **argv)
         tb_text_set(text, sample, sizeof(sample) - 1);
     free(loaded);
     char find_what[64] = "the";
+    /* Step 7: the file window 3 shows, for Save (empty until opened or saved). */
+    char file_path[512] = "";
+    if (argc > 1)
+        strlcpy(file_path, argv[1], sizeof(file_path));
 
     if (argc > 1)
         tb_show_window(three);
@@ -330,7 +336,48 @@ int main(int argc, char **argv)
                 tb_text_set_flags(text, (ticked & TB_ITEM_TICKED) ? flags | flag : flags & ~flag);
                 (void)read_only_item;
             }
-            (void)open_item; (void)save_item;
+            if (e.menu == file && e.item == open_item) {
+                char path[512];
+                if (tb_open_file("Open which file?", "TXT,MD,C,H,INI", path, sizeof(path))) {
+                    char *got = load(path, &len);
+                    if (got) {
+                        tb_text_set(text, got, len);
+                        free(got);
+                        strlcpy(file_path, path, sizeof(file_path));
+                        tb_set_title(three, path_name(path));
+                    } else {
+                        tb_alert(TB_STOP, "That file couldn't be read.", "OK");
+                    }
+                }
+                tb_show_window(three);
+            } else if (e.menu == file && (e.item == save_item || e.item == save_as_item)) {
+                char path[512];
+                strlcpy(path, file_path, sizeof(path));
+                bool go = path[0] && e.item == save_item;
+                if (!go)
+                    go = tb_save_file(NULL, file_path[0] ? file_path : "notes.txt",
+                                      path, sizeof(path));
+                if (go) {
+                    usize n = tb_text_length(text);
+                    char *all = malloc(n + 1);
+                    int fd = all ? gs_open(path, GS_OPEN_WRITE, "TXT") : -1;
+                    if (fd >= 0) {
+                        tb_text_get(text, all, n + 1);
+                        gs_write(fd, all, n);
+                        gs_close(fd);
+                        tb_text_saved(text);
+                        strlcpy(file_path, path, sizeof(file_path));
+                        tb_set_title(three, path_name(path));
+                    } else {
+                        char m[160];
+                        snprintf(m, sizeof(m), "It couldn't be saved: %s.",
+                                 gs_error_text(fd < 0 ? fd : GS_ERR_NO_MEMORY));
+                        tb_alert(TB_STOP, m, "OK");
+                    }
+                    free(all);
+                }
+                tb_show_window(three);
+            }
         } else if (e.kind == TB_EVENT_CLOSE && e.window == box) {
             tb_close_window(box);
         } else if (e.kind == TB_EVENT_CONTROL && e.window == one) {

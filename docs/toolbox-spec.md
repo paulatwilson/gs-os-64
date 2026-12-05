@@ -1,6 +1,6 @@
 # GS/OS 64 Toolbox: specification
 
-5 Dec 2026 · Draft 2: Paul's decisions added; steps 1 to 6 built
+5 Dec 2026 · Draft 2: Paul's decisions added; steps 1 to 7 built (version 0.8)
 
 The Toolbox is GS/OS 64's library for programs with windows, menus and dialogs. A program is written once against the Toolbox. Run in the CLI, it appears in text. Run on the desktop (Phase 4), it appears as real windows. The name and the way it's split into managers come from the Apple IIgs Toolbox.
 
@@ -121,7 +121,7 @@ Item flags: `TB_ITEM_DISABLED` and `TB_ITEM_TICKED`.
 - **While a menu is open** it takes every key, but timers still go off, so a clock behind it keeps ticking. A menu taller than the screen scrolls, with small arrows on its frame.
 - **The Window menu (text only):** added at the end of the bar when the program has more than one full-screen window showing. It lists them in the order they were made, ticks the front one, and choosing one brings it forward. The program isn't told; `tb_front_window` says which is in front.
 - **The bar only appears** on a full-screen window that has menus or a Window menu. Floating windows have no bar.
-  - On a Mac, macOS may use Ctrl-Space to switch keyboard input sources. If it's turned on in System Settings, Terminal never sees the key. To check.
+  - On a Mac, macOS can use Ctrl-Space to switch keyboard input sources, and then Terminal never sees the key. Checked on Paul's Mac (5 Dec 2026): with those shortcuts off, Ctrl-Space works in QEMU. On other Macs, turn them off in System Settings > Keyboard > Keyboard Shortcuts > Input Sources.
 - **The system menu (the disk badge):** in graphics, the desktop adds it. In text, Ctrl-T already does that job.
 
 ### Control Manager
@@ -221,8 +221,42 @@ bool tb_open_file(const char *prompt, const char *types, char *path, usize max);
 bool tb_save_file(const char *prompt, const char *suggested, char *path, usize max);
 ```
 
-- These show a folder's contents (only the listed types, plus folders) and let you go into folders and back out with `..`. `Home` and the disks appear at the top.
-- Save asks before replacing an existing file, using a Caution alert.
+Built in step 7 (`stdfile.c`). Laid out like macOS (Paul's decision):
+
+```
+┌───────────────────────────────────────────────────────────┐
+│ rainbow strip                                             │
+│  Open                                                     │
+│  Home/Documents                       (the folder, grey)  │
+│  Open which file?                                         │
+│                                                           │
+│  Places          Name                     Type    Size    │
+│  Home            ▸ Letters                DIR             │
+│  Documents         notes.txt              TXT     2 KB    │
+│  Desktop           todo.md                MD      1 KB    │
+│  Apps                                                     │
+│  ▪ Hard Disk                                              │
+│                                                           │
+│                                  [ Cancel ]  [< Open >]   │
+│  ← Up a folder  → Into a folder  Tab Next  Esc Cancel     │
+└───────────────────────────────────────────────────────────┘
+```
+
+- **Places** down the left: Home, Documents, Desktop, Apps and the disk (one today; `gs_volume` names it). Moving the highlight shows that place at once. Return or Right moves to the files. The place you're in is highlighted; none is if you're elsewhere.
+- **Files** on the right: folders first (marked ▸), then files, A to Z ignoring case. Hidden items aren't shown. An APP package shows as a file, not a folder to go into. Open shows only the listed types (`"TXT,MD"`, any case; NULL or `""` for all); Save shows every file, so you can see what's there.
+- **Keys:** Return or Right goes into a folder; Left or Backspace goes up, highlighting the folder you came from. Return on a file opens it (Open) or puts its name in the field (Save). Typing a name's first letters jumps to it. Tab and Shift-Tab move between the field, the places, the files and the buttons.
+- **The highlight** is blue on the list with the keys and grey on the other (now true of every list).
+- **Where it starts** (Paul's decision): the folder this program last used (an Open or Save that went ahead), or the shell's current folder the first time. Save As on a file with a folder in its name (`"/Hard Disk/Users/paul/notes.txt"`) starts in that folder. If none can be read: home, then the disk.
+- **The folder line** shows `Home/…` inside your home, as the shell does. The path given back is always the full one, `/Hard Disk/Users/paul/notes.txt`, since only the shell knows `Home`.
+- **Save:** a "Save as:" field above the lists, starting with the suggested name selected up to its last dot, so typing replaces "notes" and keeps ".txt" (as macOS does). Moving onto a file in the list puts its name in the field.
+  - Replacing a file asks first: a Caution alert, "“notes.txt” is already here. Replace it?", with Replace and Cancel (the default).
+  - It refuses, with a Stop alert: a blank name, a `/` in it, over 255 bytes, a folder's name, a locked file, a file you have no U access to, and a new file in a folder you have no C access to. (The kernel decides access for real; Standard File checks the same rule first so it can say why.)
+  - **New Folder** (Paul's decision) asks for a name, makes the folder and goes into it.
+- A folder that can't be read (no R access) gives a Stop alert and you stay where you were.
+- Neither call opens or writes the file: the program does that with the path.
+- A `|` in a name shows as `¦` in the list (the list uses `|` between its cells); the real name is given back.
+- **How it's built** (Paul's decision): `tb_run_dialog` still returns only for buttons. Standard File uses a private hook in the same loop (`tbd_run` in `tb_private.h`) to react to keys and list picks as well.
+- **Size:** as big as fits, up to 84 columns by 18 rows of content; the sidebar keeps 16 columns down to a 54-column screen.
 
 ## What text ignores or simplifies
 
@@ -286,9 +320,11 @@ After step 7, everything the editor needs is ready.
 4. **Several windows in text:** front window only, with a Window menu. And only one Toolbox program per shell: for another, open another shell.
 5. **Build order:** TextEdit (step 6) straight after menus, to unblock the editor sooner; then controls and dialogs (step 4), then Standard File (step 7).
 6. **Controls and dialogs (step 4):** text fields reuse TextEdit; a radio set is one control; `tb_run_dialog` returns only for buttons; Shift-Tab moves out of a multi-line text area.
+7. **Standard File (step 7):** laid out like macOS, with places down the left and a list on the right; starts in the folder last used; a private hook in the dialog loop (the public call is unchanged); Save has a New Folder button.
 
 ## Build progress
 
+- **Step 7, done (5 Dec 2026), version 0.8:** Standard File (`stdfile.c`), as above. Tested in QEMU with `tbdemo` at 100 by 32, 80 by 24 and 60 by 20: Open from Documents, into and out of folders, type-select, the places, opening a file, Save As (name selected up to the dot), Replace?, New Folder, and the refusals (a `/`, a folder's name, a locked file). Also a folder of 60 files with mixed-case names and one with a `|`, for sorting and scrolling. Ctrl-T and the Find dialog checked again afterwards.
 - **Step 4, done (5 Dec 2026):** buttons, check boxes, radio sets, text fields, dialogs (`dialog.c`). Tested in QEMU with `tbdemo`: controls in window 1, Find… (^F), Go to Line… (^G) and View > Text Settings…, at 100 by 32 and 60 by 20. The one-line TextEdit mode was tested with 400,000 random keys and calls on Linux under AddressSanitizer (never a newline, always one line, the cursor always inside the field).
 
 - **Step 6, done (5 Dec 2026):** TextEdit (`textedit.c`), as described above. Tested with 1.2 million random key presses and calls on Linux under AddressSanitizer (after each: the cursor on screen, line counts right; undoing everything gives back the starting text), and in QEMU with `tbdemo`'s third window and a 3 MB file. Ctrl-C was taken off the reserved list (only the shell uses it). QEMU's own key moved from Ctrl-A to Ctrl-] (Paul's decision), so Ctrl-A reaches programs.

@@ -14,7 +14,7 @@
 #include "mmu.h"
 #include "console.h"
 
-#define VERSION "0.7"
+#define VERSION "0.8"
 
 extern bool mmu_enabled(void);
 

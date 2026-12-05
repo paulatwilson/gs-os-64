@@ -119,6 +119,22 @@ int  tbc_button_width(tb_control *c);
 int  tbc_button_number(tb_control *c);          /* from 0, in the order made */
 bool tbc_field(tb_control *c);                  /* a one-line text field? */
 
+/* ---- Dialogs with hooks (dialog.c), for Standard File ----
+ * `started` runs once the dialog is showing. `key` sees each key first
+ * and returns true if it used it. `after` sees what each other key did:
+ * an event (a button pressed, a list row picked), or TB_EVENT_NONE if
+ * the key was used without one (the list highlight moved, say). It
+ * returns TBD_GO_ON to carry on, or the number tbd_run should return.
+ * Esc always ends the dialog with -1. */
+#define TBD_GO_ON  (-100)
+struct tbd_hooks {
+    void (*started)(void *data);
+    bool (*key)(int key, void *data);
+    int  (*after)(tb_event *e, void *data);
+    void *data;
+};
+int tbd_run(tb_window *d, const struct tbd_hooks *h);
+
 /* ---- Text areas (textedit.c) ---- */
 int  tbt_key(tb_text *t, int key, tb_event *e);   /* as tbw_key */
 tb_control *tbt_control(tb_text *t);

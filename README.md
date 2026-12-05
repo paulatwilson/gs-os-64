@@ -3,7 +3,8 @@
 A hobby operating system for 64-bit ARM, imagined as the modern
 successor to ProDOS and GS/OS.
 
-This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X access.
+This is **version 0.8**: build plan Phases 1, 2 and 3 are done, plus C R U D X access,
+and the Toolbox for windowed programs.
 
 ## What it does so far
 
@@ -47,7 +48,7 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
   `Home/Settings/<app>.ini`, private to them, as `name = value` lines.
   libgs reads and writes them (`userland/include/settings.h`), keeping
   comments and any lines the app doesn't know.
-- **The Toolbox** (being built): windows, menus, controls and dialogs
+- **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,
   the Event Manager, full-screen windows, menus, what the task menu
@@ -55,14 +56,17 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
   the editing area (typing, Shift-arrow selection, undo by word, find,
   replace, cut, copy and paste, word wrap, line numbers), and controls
   and dialogs (buttons, check boxes, radio buttons, text fields,
-  `tb_new_dialog` and `tb_run_dialog`). Try `tbdemo`:
+  `tb_new_dialog` and `tb_run_dialog`), and Standard File, the Open and
+  Save dialogs (`tb_open_file`, `tb_save_file`), laid out like macOS with
+  places down the left and the folder on the right. Try `tbdemo`:
   Ctrl-Space opens the menus (arrow keys, Return, Esc), shortcuts like
   ^B work without opening them, the Window menu switches between its
   three windows (the third, notes.txt, is a TextEdit area), and ^Q
   quits. Window 1 has a button, a check box and radio buttons (Tab
   moves between them, Space presses). ^F (Find…), ^G (Go to Line…) and
-  View > Text Settings… open dialogs. `tbdemo FILE` opens a file in it
-  (nothing is saved). See `docs/toolbox-spec.md`.
+  View > Text Settings… open dialogs. File > Open… (^O), Save (^S) and
+  Save As… use the Open and Save dialogs with the third window.
+  `tbdemo FILE` opens a file in it. See `docs/toolbox-spec.md`.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   It starts everything in `System/Startup`, then **login**, and restarts
   anything that stops (giving up after 5 quick failures).

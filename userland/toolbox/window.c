@@ -453,7 +453,7 @@ int tbw_key(int key, tb_event *e)
         case GS_KEY_HOME:      to = 0; break;
         case GS_KEY_END:       to = f->count - 1; break;
         case GS_KEY_RETURN:
-            if (f->count == 0)
+            if (f->count == 0 || f->value < 0)
                 return 1;
             e->kind = TB_EVENT_CONTROL;
             e->control = f;

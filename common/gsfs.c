@@ -452,6 +452,41 @@ static int save_entry(struct gsfs *fs, const struct gsfs_node *n)
 
 int gsfs_reload(struct gsfs *fs, struct gsfs_node *node);
 
+/* A folder's contents changed: give it today's date. The entry is read
+ * fresh from disk, so an out-of-date copy can't undo other changes.
+ * `goal` is the folder's first data block, to check it's the same folder.
+ * The header is written by commit(). */
+static int touch_folder_at(struct gsfs *fs, u64 block, u32 index, u64 goal)
+{
+    if (!block)
+        return GSFS_OK;
+    if (index == GSFS_ROOT_INDEX) {
+        fs->sb.root.modified = now(fs);
+        return GSFS_OK;
+    }
+    int err = read_block(fs, block, fs->block);
+    if (err)
+        return err;
+    struct gsfs_entry *e = (void *)(fs->block + index * GSFS_ENTRY_SIZE);
+    if (!(e->flags & GSFS_F_USED) || !(e->flags & GSFS_F_FOLDER) ||
+        !e->data.extent_count || e->data.extents[0].start != goal)
+        return GSFS_OK;   /* the folder has moved since: nothing to date */
+    e->modified = now(fs);
+    return write_blocks(fs, block, 1, fs->block);
+}
+
+static int touch_folder(struct gsfs *fs, struct gsfs_node *folder)
+{
+    folder->e.modified = now(fs);
+    return touch_folder_at(fs, folder->block, folder->index, folder_goal(folder));
+}
+
+/* The folder an item is in. */
+static int touch_parent(struct gsfs *fs, const struct gsfs_node *n)
+{
+    return touch_folder_at(fs, n->parent_block, n->parent_index, n->goal);
+}
+
 /* ---- Volumes ---- */
 
 int gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64 (*clock)(void))
@@ -608,6 +643,8 @@ void gsfs_root(struct gsfs *fs, struct gsfs_node *out)
     out->block = GSFS_SUPER_BLOCK;
     out->index = GSFS_ROOT_INDEX;
     out->goal = folder_goal(out);
+    out->parent_block = 0;
+    out->parent_index = 0;
 }
 
 int gsfs_reload(struct gsfs *fs, struct gsfs_node *node)
@@ -648,6 +685,8 @@ static int slot_next(struct gsfs *fs, const struct gsfs_node *folder, u64 *pos,
             out->block = b;
             out->index = idx;
             out->goal = folder_goal(folder);
+            out->parent_block = folder->block;
+            out->parent_index = folder->index;
             (*pos)++;
             return 1;
         }
@@ -886,6 +925,8 @@ static int take_slot(struct gsfs *fs, struct gsfs_node *folder, struct gsfs_node
         slot->index = 0;
     }
     slot->goal = folder_goal(folder);
+    slot->parent_block = folder->block;
+    slot->parent_index = folder->index;
     return GSFS_OK;
 }
 
@@ -930,7 +971,7 @@ int gsfs_create(struct gsfs *fs, struct gsfs_node *folder, const char *name,
         slot.e.data.extents[0] = (struct gsfs_extent){ start, 1 };
     }
 
-    if ((err = save_entry(fs, &slot)))
+    if ((err = save_entry(fs, &slot)) || (err = touch_folder(fs, folder)))
         return err;
     if (out)
         *out = slot;
@@ -961,7 +1002,7 @@ int gsfs_move(struct gsfs *fs, struct gsfs_node *node, struct gsfs_node *to_fold
     if (folder_goal(to_folder) == node->goal) {
         /* Same folder: just a new name. */
         set_name(&node->e, new_name, len);
-        if ((err = save_entry(fs, node)))
+        if ((err = save_entry(fs, node)) || (err = touch_folder(fs, to_folder)))
             return err;
         return commit(fs);
     }
@@ -979,6 +1020,11 @@ int gsfs_move(struct gsfs *fs, struct gsfs_node *node, struct gsfs_node *to_fold
         node->e.flags = 0;
         err = save_entry(fs, node);
     }
+    /* Both folders have changed. */
+    if (!err)
+        err = touch_parent(fs, node);
+    if (!err)
+        err = touch_folder(fs, to_folder);
     *node = slot;
     if (err)
         return err;
@@ -1060,7 +1106,7 @@ int gsfs_delete(struct gsfs *fs, struct gsfs_node *node)
     if ((err = free_fork(fs, &node->e.data)) || (err = free_fork(fs, &node->e.resource)))
         return err;
     node->e.flags = 0;
-    if ((err = save_entry(fs, node)))
+    if ((err = save_entry(fs, node)) || (err = touch_parent(fs, node)))
         return err;
     return commit(fs);
 }

@@ -44,6 +44,10 @@ struct gsfs_node {
     u64 block;                        /* where the entry is stored */
     u32 index;
     u64 goal;                         /* where its data would ideally go: near its folder */
+    /* Where its folder's entry is stored, so the folder's date can change
+     * when this item is deleted or moved. In memory only. 0 = no folder. */
+    u64 parent_block;
+    u32 parent_index;
 };
 
 /* Volumes */

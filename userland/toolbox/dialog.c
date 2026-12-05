@@ -56,6 +56,14 @@ static bool edit_key(tb_window *d, int key)
 
 int tb_run_dialog(tb_window *d)
 {
+    return tbd_run(d, NULL);
+}
+
+/* The loop behind tb_run_dialog. Standard File passes hooks, so it can
+ * react to lists and keys as well as buttons; the public call passes
+ * none. Esc always ends it with -1. */
+int tbd_run(tb_window *d, const struct tbd_hooks *h)
+{
     if (!d)
         return -1;
     tb_show_window(d);
@@ -64,6 +72,8 @@ int tb_run_dialog(tb_window *d)
     tb_control *f = tbw_focus(d);
     if (f)
         tb_focus(f);
+    if (h && h->started)
+        h->started(h->data);
 
     int result = -1;
     for (;;) {
@@ -79,6 +89,10 @@ int tb_run_dialog(tb_window *d)
             tbe_redraw();
             continue;
         }
+        if (h && h->key && h->key(key, h->data)) {
+            tbx_invalidate();
+            continue;
+        }
         if (edit_key(d, key))
             continue;
         tb_event e;
@@ -91,6 +105,16 @@ int tb_run_dialog(tb_window *d)
         tbx_invalidate();
         if (used == 2 && e.kind == TB_EVENT_CLOSE)
             break;                   /* Esc */
+        if (h && h->after) {
+            if (used == 1)
+                e.kind = TB_EVENT_NONE;
+            int r = h->after(&e, h->data);
+            if (r != TBD_GO_ON) {
+                result = r;
+                break;
+            }
+            continue;
+        }
         if (used == 2 && e.kind == TB_EVENT_CONTROL && e.control->kind == TBC_BUTTON) {
             result = tbc_button_number(e.control);
             break;

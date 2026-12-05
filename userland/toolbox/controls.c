@@ -403,6 +403,8 @@ static void paint_row(tb_control *l, int row, int col, int cols, const char *cel
     }
 }
 
+static bool has_keys(tb_control *c);
+
 static void paint_list(tb_control *l, int row, int col, int rows, int cols)
 {
     int first = row;
@@ -413,20 +415,26 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
     }
     if (rows <= 0)
         return;
-    /* Scroll so the highlight shows. */
-    if (l->value < l->top)
+    /* Scroll so the highlight shows. (Inside the Toolbox a list's
+     * value can be -1: nothing chosen, as in Standard File's sidebar.) */
+    if (l->value >= 0 && l->value < l->top)
         l->top = l->value;
     if (l->value >= l->top + rows)
         l->top = l->value - rows + 1;
     if (l->top > l->count - rows)
         l->top = l->count - rows > 0 ? l->count - rows : 0;
+    if (l->top < 0)
+        l->top = 0;
+    /* The highlight is blue on the list with the keys, grey on another. */
+    bool keys = has_keys(l);
     for (int i = 0; i < rows; i++) {
         int n = l->top + i;
         if (n >= l->count)
             break;
         bool chosen = n == l->value;
         paint_row(l, first + i, col, cols, l->items[n].text, l->items[n].colour,
-                  chosen ? TB_BLUE : TB_DEFAULT, chosen ? TB_BLACK : TB_DEFAULT);
+                  chosen ? (keys ? TB_BLUE : TB_DARK_GREY) : TB_DEFAULT,
+                  chosen ? (keys ? TB_BLACK : TB_WHITE) : TB_DEFAULT);
     }
     /* More above or below: small arrows on the right. */
     if (l->top > 0)

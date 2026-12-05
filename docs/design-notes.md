@@ -134,7 +134,7 @@ The command line is based on ProDOS, with modern long file names.
 
 - Columns: Name, Type, Size, Modified, Owner, Group, Access
 - Access is three blocks of five letters: owner, group, everyone, always in the order C R U D X, e.g. `-RUD- -R--- -R---`
-- Green is allowed, a grey dash is not; "runs as owner" shows after it when set
+- Green is allowed, a grey dash is not; "runs as owner" and "locked" show after it when set
 - Names come from `System/Users`, a public list with no passwords
 
 **Scripts** (`exec`, built after 0.7)
@@ -415,7 +415,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - Screen size: the kernel asks the terminal and remembers the answer (24 by 80 if it never answers). On the Pi, the screen driver will simply know it
 - Chosen over the kernel keeping a grid of characters for every console, which would mean writing a terminal emulator now. Phase 4's screen driver may bring that anyway
 
-**The Toolbox** (being built; full design in `docs/toolbox-spec.md`)
+**The Toolbox** (finished for text in 0.8; full design in `docs/toolbox-spec.md`)
 
 - One library of managers (Event, Window, Menu, Control, Dialog, TextEdit, Standard File), named after the IIgs Toolbox
 - Programs are written once: in text now, real windows in Phase 4. Text quietly leaves out what it can't do
@@ -425,7 +425,9 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - Step 6, TextEdit, done (5 Dec 2026): an editing area (`tb_new_text`) kept in a gap buffer. Arrows, Home, End, Page Up and Down, Ctrl-arrows by word, Shift to select; undo and redo grouped by word; find, replace all, go to line; cut, copy and paste through the Scrap (per program for now); word wrap, line numbers, read-only, tabs as spaces, auto-indent; UTF-8, with wide characters taking two cells. It can keep the window's info bar showing the line and column. Try it in `tbdemo`'s third window
 - Ctrl-C is no longer reserved in Toolbox programs: only the shell uses it, so programs can have it for Copy
 - Step 4, controls and dialogs, done (5 Dec 2026): buttons (`[ Cancel ]`, the default `[< Find >]`), check boxes (`[x] Match case`), radio sets (`(•) Down  ( ) Up`, one control holding all the choices) and text fields (`[notes.txt___]`, a one-line TextEdit area, so selection, undo, cut, copy and paste come free). Tab and Shift-Tab move between them; Space presses, ticks or moves; Return presses the focused button or the default. Dialogs: `tb_new_dialog` makes one, the program adds controls, and `tb_run_dialog` runs it until a button is pressed, returning its number (or -1 for Esc). The dialog keeps its values, so it can be run again. Paul's decisions: text fields reuse TextEdit; a radio set is one control; only buttons end a dialog (the IIgs's ModalDialog, cut down); in a multi-line text area Tab types, so Shift-Tab moves on out of it. A dialog gives its text fields ^Z ^Y ^X ^C ^V ^A itself, since the menus are off while it's up
-- Order from here (Paul's decision): the Open and Save dialogs (step 7), then version 0.8
+- Step 7, Standard File, done (5 Dec 2026), and with it version 0.8: `tb_open_file` and `tb_save_file`. Laid out like macOS (Paul's decision): places down the left (Home, Documents, Desktop, Apps, the disk), the folder's contents on the right, folders first, A to Z ignoring case. Moving through the places shows each at once; Return or Right goes into a folder, Left or Backspace goes up; typing a name's first letters jumps to it. Open shows only the types asked for. Save has a "Save as:" field (the name is selected up to its last dot, so typing keeps ".txt"), a New Folder button (Paul's decision), and asks before replacing a file. Each starts in the folder the program last used, or the shell's current folder the first time (Paul's decision). The paths given back are full ones, not `Home/…`
+- Standard File reacts to lists as well as buttons through a private hook in the dialog loop, so the public `tb_run_dialog` still returns only for buttons (Paul's decision)
+- A list's highlight is now blue only on the list that has the keys, and grey on any other, so you can tell the places from the files
 
 **Start-up** (like launchd on macOS or systemd on Linux)
 
@@ -444,7 +446,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 ## Build plan
 
-GS/OS 64 is built in small steps, each ending in something you can see working in QEMU. Phases 1, 2 and 3 are done (version 0.7). Early on, QEMU loads the kernel directly; our own boot loader takes over once the filesystem exists.
+GS/OS 64 is built in small steps, each ending in something you can see working in QEMU. Phases 1, 2 and 3 are done (version 0.7), and the Toolbox (version 0.8). Early on, QEMU loads the kernel directly; our own boot loader takes over once the filesystem exists.
 
 **Phase 1: Foundations**
 

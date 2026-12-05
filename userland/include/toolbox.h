@@ -285,6 +285,33 @@ int tb_alert(int kind, const char *message, const char *buttons);
 tb_window *tb_new_dialog(const char *title, int rows, int columns);
 int tb_run_dialog(tb_window *d);
 
+/* ---- Standard File ----
+ *
+ * The Open and Save dialogs, the same in every program. Like macOS:
+ * places down the left (Home, Documents, Desktop, Apps, the disk), the
+ * folder's contents on the right, folders first. Return or Right goes
+ * into a folder; Left or Backspace goes up; typing a name's first
+ * letters jumps to it. Each starts in the folder the program last
+ * used, or the shell's current folder the first time.
+ *
+ *     char path[512];
+ *     if (tb_open_file("Open which file?", "TXT,MD", path, sizeof(path)))
+ *         ... open path ...
+ *
+ * tb_open_file shows folders and only files of the listed types ("TXT,MD",
+ * any case; NULL or "" for all). tb_save_file starts with `suggested` in
+ * its name field ("notes.txt"); a suggested path with a folder in it
+ * ("/Hard Disk/Users/paul/notes.txt", for Save As) starts in that folder.
+ * Save has a New Folder button, and asks before replacing a file (a
+ * Caution alert); it refuses a locked file, a folder's name, or a folder
+ * you can't add to. Neither makes or opens the file: the program does.
+ *
+ * Both put the full path ("/Hard Disk/Users/paul/notes.txt") into `path`,
+ * which has room for `max` bytes, and return true; or false for Cancel
+ * or Esc. Prompts of NULL give "Open which file?" and "Save as:". */
+bool tb_open_file(const char *prompt, const char *types, char *path, usize max);
+bool tb_save_file(const char *prompt, const char *suggested, char *path, usize max);
+
 /* ---- TextEdit ----
  *
  * An editing area in a window: typing, moving, selecting, undo, find,
