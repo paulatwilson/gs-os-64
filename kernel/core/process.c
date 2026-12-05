@@ -199,7 +199,10 @@ static int find_program(struct process *parent, struct gsfs *fs, const char *pat
     if (!(n.e.permissions & GS_ACCESS(GS_PERM_RUN, GS_PERM_RUN, GS_PERM_RUN)))
         return GS_ERR_DENIED;
 
-    if (memcmp(n.e.type, "BIN", 4) == 0 && !(n.e.flags & GSFS_F_FOLDER)) {
+    /* BIN: a program you run. SYS: part of the system; programs may start
+     * one, but the shell won't run it by name. */
+    if ((memcmp(n.e.type, "BIN", 4) == 0 || memcmp(n.e.type, "SYS", 4) == 0) &&
+        !(n.e.flags & GSFS_F_FOLDER)) {
         *prog = n;
         return GS_OK;
     }

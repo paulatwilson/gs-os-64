@@ -28,7 +28,7 @@ Read these first. They're in the GS/OS 64 Project and in Paul's folder:
 - **Source on Paul's Mac:** `~/Documents/dev.nosync/gs-os-64` (connected through the desktop app). This is the master copy.
 - **Build and run on the Mac:** `make run`. `make new-disk` starts a fresh disk. Paul quits QEMU with Ctrl-A then X.
 - **Mac tools:** Homebrew `qemu`, `llvm` and `lld`.
-- **Remote writes:** `Makefile` is a protected name. Write it as `Makefile.txt`, then `mv -f Makefile.txt Makefile` with device_bash.
+- **Remote writes:** device_commit_files won't write `Makefile` by name. Either commit it as `Makefile.txt` and `mv -f` it, or send it in a bundle (below), where `cat` over it works.
 - **Replacing existing files:** device_commit_files refuses files this chat hasn't read, and tar can't replace them (deleting isn't allowed). What works: commit a `.tgz` bundle into `build/`, unpack it to a scratch folder with device_bash, then `cat new > old` for each file.
 - **Before writing:** check `git status` and file times on the Mac. Another session may be working there too; merge rather than overwrite.
 - **Deleting on the Mac:** needs `device_request_delete_permission` first.
@@ -54,7 +54,7 @@ After each change:
 ## What's built (version 0.7)
 
 - **Phases 1 to 3 of the build plan:** boot, memory protection, preemptive multitasking, our boot loader, virtio disk, the GSFS filesystem with forks and fragmentation handling, user-mode programs, system calls, libgs, init, login with first-time setup, the shell, commands, the Ctrl-T task menu, Tidy and the Defrag app.
-- **Shell:** up/down history and Tab completion. Tab completes commands, files, `Home` and `/Hard Disk`; Tab twice lists the choices.
+- **Shell:** up/down history, moving along the line (Left, Right, Home, End, Delete) and Tab completion. Tab completes commands, files, `Home` and `/Hard Disk`; Tab twice lists the choices.
 - **Access:** C R U D X for owner, group and everyone, stored in the 16-bit field.
   - Disk format version 2. Version 1 disks are upgraded automatically by the kernel and `mkvol`.
   - Shown by `cat -v` and set with `access`.
@@ -81,23 +81,29 @@ After each change:
   - The kernel asks the terminal its size (`ESC [6n`) and picks the answer out of the keys; after two unanswered questions it stops asking.
   - libgs `userland/lib/screen.c`: `gs_full_screen`, `gs_move_to`, `gs_clear_screen`, `gs_clear_line`, `gs_show_cursor`, `gs_screen_size`, `gs_get_key` (arrow keys etc. as `GS_KEY_...` values in `gs.h`). Also `memmove`.
   - "Program stopped" messages now go through `console_note`, so they're recorded on the program's own console.
+- **File types:** about 100 in `disk/file-types.txt`, with a MIME column (extensions and MIME from Apache `mime.types`, Apache 2.0; not freedesktop, which is GPL). SYS (system and background tasks, not run by name), BIN, APP, EXEC (scripts, run by name), DAT (unknown), plus TXT, MD, PNG and so on. The list is `System/File Types` (from `disk/file-types.txt`). Detection (header, then extension, then text, then DAT) is in `common/filetypes.c`, shared by libgs and `mkvol`. `filetype` shows or changes a type; `GS_CALL_SET_TYPE` (36) needs U. The header rule is enforced by `filetype`, not the kernel.
 
 ## Open items and ideas
 
-- **Next big step:** Phase 4, the desktop (graphics, font, startup screen, windows, Finder).
-- **Next step: design the text editor.** Paul chose to write GS/OS 64's own editor rather than port Vim (Vim needs a full Unix C library) or a small Unix editor like kilo.
+- **Next step for this session: build the Toolbox.** Spec: `docs/toolkit-spec.md` (draft 1). One library of managers (Event, Window, Menu, Control, Dialog, TextEdit, Standard File) with a text back end now and a graphics one in Phase 4. Programs are written once; text is a cut-down version that ignores what it can't do.
+  - Follow the spec's build plan in order: screen grid and Event Manager, Window, Menu, Controls and Dialogs, then move Ctrl-T onto it, then TextEdit, then Standard File.
+  - Before starting, ask Paul the four "For Paul to decide" questions at the end of the spec, one at a time.
+  - Paul is designing the editor in another session, against this spec. Don't build the editor here.
+- **Next big step after that:** Phase 4, the desktop (graphics, font, startup screen, windows, Finder).
+- **Text editor (being designed in another session):** it will be built on the Toolbox. Paul chose to write GS/OS 64's own editor rather than port Vim (Vim needs a full Unix C library) or a small Unix editor like kilo.
   - Agreed direction so far: a small full-screen editor in GS/OS style, friendly rather than modal (no Vim-style modes), with a menu or shortcut bar shown on screen. Maybe 1,000 to 2,000 lines. It could later become the desktop's text editor in Phase 4.
   - Start by sketching the design (screen layout, keys, how files are opened and saved, name, where it lives: a command or an APP) as 2 or 3 options with a recommendation, for Paul to review before any code.
   - The building blocks are ready: `malloc`/`free`/`realloc`, `memmove`, `gs_full_screen`, `gs_move_to`, `gs_clear_screen`, `gs_clear_line`, `gs_show_cursor`, `gs_screen_size`, `gs_get_key` and `GS_KEY_...` values (see `userland/include/gs.h`).
   - It must handle `GS_KEY_REDRAW` (Ctrl-L) by drawing the whole screen again, and call `gs_screen_size` then too.
   - Things to think about: files are written whole when closed (`GS_OPEN_WRITE` replaces contents on close, up to `WRITE_MAX`), so saving is simple; there's no way yet to know if the terminal is resized except Ctrl-L.
-- **To do first, before the editor: shell arrow-key tidy-up.** The shell (`userland/system/shell.c`, around the "Arrow keys arrive as ESC [ A" comment) still decodes arrow keys itself. Move it to libgs's `gs_get_key`, so key decoding lives in one place and the Pi keyboard driver only has to be wired in once.
-  - Keep everything that works today: up/down history, Tab completion (Tab twice lists choices), backspace, Ctrl-C, and `-script` mode for `exec`.
-  - `gs_get_key` also gives Left, Right, Home, End and Delete, so moving the cursor within the line could come with it. Ask Paul before adding that, as it's new behaviour.
-  - Test in QEMU on a test disk: history, Tab completion, a script run with `exec`, and typing fast (type-ahead must not be lost).
+- **Done (5 Dec 2026): shell arrow-key tidy-up.** The shell's `read_line` now uses `gs_get_key`, so key decoding lives in one place. Tested in QEMU on a test disk: history, Tab completion (and Tab twice), backspace, Ctrl-C, Esc, an `exec` script, and fast typing.
+  - Paul then chose cursor movement in the shell: Left, Right, Home, End and Delete now work, typing and backspace work mid-line, and Tab completes the word before the cursor, keeping the rest. Tested in QEMU, including what the screen shows.
+  - Long lines that wrap onto more rows now edit properly: the shell asks the screen width at each prompt, works out the row and column of every position, and moves up and down rows as needed. All drawing goes through one `update` function that redraws from the first change. Letters like é (several bytes in UTF-8) count as one. Tested at 20 and 120 columns.
+  - Test driver tip: the kernel sends the size question a byte at a time, so look for `ESC [6n` in all the output so far, not in each read (otherwise answers are missed and the kernel stops asking).
+  - Still not handled: if a program leaves the cursor mid-row (output with no final newline), the prompt starts mid-row and wrapped-line moves are off. Wide characters (emoji, Chinese) count as one column, not two.
 - **Commands designed but not built:** `format`, `desktop` (both best left until Phase 4).
 - **Mock-ups:** the desktop mock-up in `designs.html` is an early sketch that's partly superseded.
 - **Paul's CLI list:** several shells was the last item on it.
 - **Version number:** not yet bumped for the work since 0.7; ask Paul if it should be 0.8.
-- **Git:** none of the work since 0.7 is committed on the Mac yet.
+- **Git:** Paul committed at 00:18 on 5 Dec ("shell ad kernel updates"). File types, the shell cursor movement and the Toolbox spec came after that and aren't committed yet.
 - **Testing tip:** a throwaway `ticker` program (prints a line every 0.3 s) is handy for testing background output. It isn't in the source; build it by hand and `mkvol add` it to a test disk.

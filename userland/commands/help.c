@@ -12,6 +12,7 @@ static const char *commands[][3] = {
     { "rename",   "ren", "Rename something in the same folder" },
     { "copy",     "cop", "Copy a file" },
     { "move",     "mov", "Move a file or folder" },
+    { "filetype", "fil", "Show a file's type, or change it (with a warning)" },
     { "lock",     "loc", "Protect a file from changes" },
     { "unlock",   "unl", "Allow changes again" },
     { "online",   "onl", "List disks" },

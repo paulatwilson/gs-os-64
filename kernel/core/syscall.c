@@ -410,6 +410,40 @@ static i64 sys_set_access(struct process *p, u64 path_u, u64 perms)
     return err;
 }
 
+/* Changes a file's type. Needs U (update) on the file, like changing
+ * its contents. Folders keep DIR or APP, and locked files can't change.
+ * Which types make sense for a file (its header, System/File Types) is
+ * policy, checked by the filetype command, not here. */
+static i64 sys_set_type(struct process *p, u64 path_u, u64 type_u)
+{
+    char path[PATH_LEN], type[8] = "";
+    int err = user_path(p, path_u, path);
+    if (err)
+        return err;
+    if ((err = copy_string_in(p, type, type_u, sizeof(type))))
+        return err;
+    usize len = strlen(type);
+    if (len == 0 || len > 5)
+        return GS_ERR_BAD_NAME;
+    for (usize i = 0; i < len; i++)
+        if (!((type[i] >= 'A' && type[i] <= 'Z') || (type[i] >= '0' && type[i] <= '9')))
+            return GS_ERR_BAD_NAME;
+    if (!memcmp(type, "DIR", 4) || !memcmp(type, "APP", 4))
+        return GS_ERR_BAD_NAME;          /* folder types */
+    struct gsfs *fs = files_lock();
+    struct gsfs_node n;
+    if (!(err = checked_lookup(p, fs, path, GS_PERM_UPDATE, &n))) {
+        if (n.e.flags & GSFS_F_FOLDER)
+            err = GS_ERR_IS_FOLDER;
+        else if (n.e.flags & GSFS_F_LOCKED)
+            err = GS_ERR_LOCKED;
+        else
+            err = gsfs_set_type(fs, &n, type);
+    }
+    files_unlock();
+    return err;
+}
+
 static i64 sys_set_owner(struct process *p, u64 path_u, u64 uid, u64 group)
 {
     char path[PATH_LEN];
@@ -689,6 +723,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_GET_USER:    r = sys_get_user(p, a0); break;
     case GS_CALL_SET_OWNER:   r = sys_set_owner(p, a0, a1, a2); break;
     case GS_CALL_SET_ACCESS:  r = sys_set_access(p, a0, a1); break;
+    case GS_CALL_SET_TYPE:    r = sys_set_type(p, a0, a1); break;
     case GS_CALL_STOP:        r = process_stop(p, (int)a0); break;
     case GS_CALL_RANDOM:      r = sys_random(p, a0, a1); break;
     case GS_CALL_CONSOLE:     r = console_call(p, a0, a1); break;

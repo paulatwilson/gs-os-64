@@ -221,7 +221,8 @@ static void session(struct account *a, int index, int count)
     int fd = gs_open(startup, GS_OPEN_READ, NULL);
     if (fd >= 0) {
         while (gs_read_folder(fd, &info) == 1) {
-            if (strcmp(info.type, "BIN") != 0 && strcmp(info.type, "APP") != 0)
+            if (strcmp(info.type, "BIN") != 0 && strcmp(info.type, "SYS") != 0 &&
+                strcmp(info.type, "APP") != 0)        /* programs and background tasks */
                 continue;
             path_join(path, sizeof(path), startup, info.name);
             start_as(path, info.name, &who);

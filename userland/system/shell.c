@@ -28,8 +28,39 @@ static int history_count;
 
 /* ---- The prompt ---- */
 
+static int screen_cols = 80;     /* the screen's width, asked at each prompt */
+static int prompt_width;         /* how many columns the prompt takes */
+
+/* How many columns the first n bytes of s take on screen. A letter like
+ * e-acute is several bytes (UTF-8): only its first byte counts. */
+static bool follow_on(char c) { return ((u8)c & 0xC0) == 0x80; }
+
+static int text_width(const char *s, int n)
+{
+    int w = 0;
+    for (int i = 0; i < n; i++)
+        if (!follow_on(s[i]))
+            w++;
+    return w;
+}
+
+/* After writing up to the very last column of a row, a terminal leaves
+ * the cursor sitting on that last column until the next character comes.
+ * If the text ended there (`column` is a multiple of the width), step
+ * onto the next row now, so the cursor is where we think it is. */
+static void settle(int column)
+{
+    if (column > 0 && column % screen_cols == 0)
+        print(" \r");
+}
+
 static void show_prompt(void)
 {
+    int rows;
+    gs_screen_size(&rows, &screen_cols);
+    if (screen_cols < 2)
+        screen_cols = 80;
+
     char prefix[512];
     gs_get_prefix(prefix, sizeof(prefix));
     usize hl = strlen(home);
@@ -48,9 +79,13 @@ static void show_prompt(void)
     int open = 0;
     for (int i = 1; i < GS_CONSOLES; i++)
         open += (GS_CONSOLE_OPEN(s) >> i) & 1;
-    if (s >= 0 && open > 1)
+    prompt_width = text_width(shown, (int)strlen(shown)) + 3;      /* "shown ] " */
+    if (s >= 0 && open > 1) {
         printf(C_GREY "%d " C_RESET, GS_CONSOLE_MINE(s));
+        prompt_width += 2;
+    }
     printf("%s%s " C_WHITE "]" C_RESET " ", prompt_colour, shown);
+    settle(prompt_width);
 }
 
 /* ---- Tab completion ----
@@ -64,7 +99,6 @@ static void show_prompt(void)
 
 #define MAX_MATCHES 128
 
-static void erase_back(int n);
 
 static char matches[MAX_MATCHES][256];
 static bool match_is_folder[MAX_MATCHES];
@@ -102,7 +136,8 @@ static void match_folder(const char *folder, const char *part, int kind)
             continue;
         bool app = strcmp(info.type, "APP") == 0;
         bool folder_item = (info.flags & GS_FLAG_FOLDER) && !app;
-        if (kind == MATCH_PROGRAMS && !folder_item && !app && strcmp(info.type, "BIN") != 0)
+        if (kind == MATCH_PROGRAMS && !folder_item && !app && strcmp(info.type, "BIN") != 0 &&
+            strcmp(info.type, "EXEC") != 0)
             continue;
         if (kind == MATCH_FOLDERS && !folder_item)
             continue;
@@ -210,10 +245,9 @@ static void list_matches(void)
             width = w;
     }
     width += 2;
-    int columns = 78 / width;
+    int columns = (screen_cols - 2) / width;
     if (columns < 1)
         columns = 1;
-    print("\n");
     for (int m = 0; m < match_count; m++) {
         char name[260];
         strlcpy(name, matches[m], sizeof(name));
@@ -225,9 +259,12 @@ static void list_matches(void)
     }
 }
 
-/* Completes the word at the end of `line`. Returns the new length. */
-static int complete(char *line, int len, bool listing)
+/* Completes the word at the end of `line`. Returns the new length.
+ * Draws nothing (but may beep): the caller shows the changed line, and
+ * if `*list` comes back true, lists the choices with list_matches. */
+static int complete(char *line, int len, bool listing, bool *list)
 {
+    *list = false;
     bool first;
     int ws = word_start(line, len, &first);
     char word[LINE_MAX];
@@ -288,9 +325,7 @@ static int complete(char *line, int len, bool listing)
     bool done = (match_count == 1);
     if (!done && keep <= (int)strlen(part)) {
         if (listing) {
-            list_matches();
-            show_prompt();
-            gs_write(GS_STDOUT, line, (u64)len);
+            *list = true;
         } else {
             print("\a");
         }
@@ -332,29 +367,91 @@ static int complete(char *line, int len, bool listing)
     if (ws + (int)o >= LINE_MAX)
         return len;
 
-    /* Show it: rub out the old word, type the new one. */
-    erase_back(len - ws);
     memcpy(line + ws, out, o);
     len = ws + (int)o;
     line[len] = '\0';
-    print(line + ws);
     return len;
 }
 
-/* ---- Reading a line, with backspace, history and Tab ---- */
+/* ---- Reading a line, with backspace, history and Tab ----
+ *
+ * A long line wraps onto the rows below, so positions on screen are
+ * counted in columns from the start of the prompt: column n is on row
+ * n / screen_cols (counting from the prompt's row) at n % screen_cols
+ * across. Moving the cursor between two positions may mean going up or
+ * down rows, not just left and right.
+ *
+ * `shown` is what's on screen now. After each key, update() compares
+ * the new line with it and redraws only from the first difference. */
 
-static void erase_back(int n)
+static char shown[LINE_MAX];
+static int  shown_len, shown_cur;
+
+static int column_of(const char *line, int i) { return prompt_width + text_width(line, i); }
+
+static void move_cursor(int from, int to)
 {
-    for (int i = 0; i < n; i++)
-        print("\b \b");
+    int up = from / screen_cols - to / screen_cols;
+    int across = to % screen_cols - from % screen_cols;
+    if (up > 0)      printf("\x1b[%dA", up);
+    else if (up < 0) printf("\x1b[%dB", -up);
+    if (across > 0)      printf("\x1b[%dC", across);
+    else if (across < 0) printf("\x1b[%dD", -across);
+}
+
+/* Shows `line` with the cursor before byte `cur`. */
+static void update(const char *line, int len, int cur)
+{
+    int from = column_of(shown, shown_cur);
+    int d = 0;
+    while (d < len && d < shown_len && line[d] == shown[d])
+        d++;
+    while (d > 0 && follow_on(line[d]))      /* start of a whole letter */
+        d--;
+    if (d < len || d < shown_len) {
+        move_cursor(from, column_of(line, d));
+        gs_write(GS_STDOUT, line + d, (u64)(len - d));
+        from = column_of(line, len);
+        if (len > d)
+            settle(from);
+        print("\x1b[J");                     /* clear old text after it */
+    }
+    move_cursor(from, column_of(line, cur));
+    memcpy(shown, line, (usize)len);
+    shown_len = len;
+    shown_cur = cur;
+}
+
+/* Moves to the end of the line and onto a fresh row. */
+static void finish_line(const char *line, int len, const char *after)
+{
+    update(line, len, len);
+    print(after);
+    if (column_of(line, len) % screen_cols != 0 || after[0])
+        print("\n");                         /* else settle already did it */
+}
+
+/* True if the letter just before `cur` is still waiting for more of its
+ * bytes (a UTF-8 letter is typed as 2 to 4 bytes in a quick burst). */
+static bool letter_unfinished(const char *line, int cur)
+{
+    int start = cur;
+    while (start > 0 && follow_on(line[start - 1]))
+        start--;
+    if (start == 0)
+        return false;
+    u8 lead = (u8)line[--start];
+    int need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    return cur - start < need;
 }
 
 static int read_line(char *line)
 {
-    int len = 0, hist = history_count;
+    int len = 0, cur = 0, hist = history_count;
     int oldest = history_count > HISTORY ? history_count - HISTORY : 0;
     bool last_was_tab = false;
     line[0] = '\0';
+    shown_len = shown_cur = 0;
 
     for (;;) {
         /* gs_get_key turns arrow keys and the like (which arrive as
@@ -368,39 +465,78 @@ static int read_line(char *line)
             int want = hist + (c == GS_KEY_UP ? -1 : 1);
             if (want >= oldest && want <= history_count) {
                 hist = want;
-                erase_back(len);
                 if (hist == history_count)
                     line[0] = '\0';
                 else
                     strlcpy(line, history[hist % HISTORY], LINE_MAX);
-                len = (int)strlen(line);
-                print(line);
+                len = cur = (int)strlen(line);
             }
+        } else if (c == GS_KEY_LEFT) {
+            while (cur > 0 && follow_on(line[--cur]))
+                ;
+        } else if (c == GS_KEY_RIGHT) {
+            if (cur < len)
+                while (++cur < len && follow_on(line[cur]))
+                    ;
+        } else if (c == GS_KEY_HOME) {
+            cur = 0;
+        } else if (c == GS_KEY_END) {
+            cur = len;
         } else if (c == GS_KEY_TAB) {
+            /* Complete the word before the cursor; keep what's after it. */
             tab = true;
-            len = complete(line, len, last_was_tab);
+            char rest[LINE_MAX];
+            strlcpy(rest, line + cur, sizeof(rest));
+            int rest_len = len - cur;
+            line[cur] = '\0';
+            bool list;
+            int head = complete(line, cur, last_was_tab, &list);
+            if (head + rest_len >= LINE_MAX)
+                head = cur;             /* no room: leave the word as it was */
+            line[head] = '\0';
+            strlcat(line, rest, LINE_MAX);
+            cur = head;
+            len = head + rest_len;
+            if (list) {
+                finish_line(line, len, "");
+                list_matches();
+                show_prompt();
+                shown_len = shown_cur = 0;   /* draw the line again below */
+            }
         } else if (c == GS_KEY_RETURN) {
-            print("\n");
+            finish_line(line, len, "");
             line[len] = '\0';
             return len;
         } else if (c == GS_KEY_BACKSPACE) {
-            if (len > 0) {
-                len--;
-                line[len] = '\0';
-                erase_back(1);
+            if (cur > 0) {
+                int start = cur;
+                while (start > 0 && follow_on(line[--start]))
+                    ;
+                memmove(line + start, line + cur, (usize)(len - cur + 1));
+                len -= cur - start;
+                cur = start;
+            }
+        } else if (c == GS_KEY_DELETE) {
+            if (cur < len) {
+                int end = cur + 1;
+                while (end < len && follow_on(line[end]))
+                    end++;
+                memmove(line + cur, line + end, (usize)(len - end + 1));
+                len -= end - cur;
             }
         } else if (c == 3) {            /* Ctrl-C: start again */
-            print("^C\n");
+            finish_line(line, len, "^C");
             line[0] = '\0';
             return 0;
         } else if (c >= 32 && c < 256 && len < LINE_MAX - 1) {
-            char ch = (char)c;
-            line[len++] = ch;
-            line[len] = '\0';
-            gs_write(GS_STDOUT, &ch, 1);
+            memmove(line + cur + 1, line + cur, (usize)(len - cur + 1));
+            line[cur++] = (char)c;
+            len++;
         }
-        /* Other special keys (Left, Right, Esc...) are ignored for now. */
+        /* Other special keys (Esc, Page Up...) are ignored. */
         last_was_tab = tab;
+        if (!letter_unfinished(line, cur))
+            update(line, len, cur);
     }
 }
 
@@ -471,12 +607,24 @@ static int cmd_home(void)
 
 /* ---- Finding and running programs ---- */
 
+/* What can be run by typing its name: programs (BIN), application
+ * packages (APP) and scripts (EXEC). SYS programs are part of the system:
+ * the system starts them, never the prompt, so they're only noted. */
+static bool runnable_type(const char *type)
+{
+    return strcmp(type, "BIN") == 0 || strcmp(type, "APP") == 0 || strcmp(type, "EXEC") == 0;
+}
+
+static bool found_system_part;   /* the name was a SYS program */
+
 static bool is_program(const char *path)
 {
     struct gs_file_info info;
     if (gs_info(path, &info))
         return false;
-    return strcmp(info.type, "BIN") == 0 || strcmp(info.type, "APP") == 0;
+    if (strcmp(info.type, "SYS") == 0)
+        found_system_part = true;
+    return runnable_type(info.type);
 }
 
 /* Search order: the current folder, then System/Commands, System, Apps
@@ -484,6 +632,7 @@ static bool is_program(const char *path)
  * stand in for a system command. */
 static bool find_program(const char *name, char *path, usize size)
 {
+    found_system_part = false;
     if (strchr(name, '/') || strncmp(name, "Home", 4) == 0) {
         strlcpy(path, name, size);
         return is_program(path);
@@ -512,8 +661,7 @@ static bool find_program(const char *name, char *path, usize size)
             struct gs_file_info info;
             bool found = false;
             while (gs_read_folder(fd, &info) == 1) {
-                if (strncmp(info.name, name, 3) == 0 &&
-                    (strcmp(info.type, "BIN") == 0 || strcmp(info.type, "APP") == 0)) {
+                if (strncmp(info.name, name, 3) == 0 && runnable_type(info.type)) {
                     path_join(path, size, folder, info.name);
                     found = true;
                     break;
@@ -551,9 +699,27 @@ static int run(int argc, char **argv)
 
     char path[512];
     if (!find_program(name, path, sizeof(path))) {
-        printf(C_RED "There's no command or program called \"%s\"." C_RESET
-               " Type " C_WHITE "help" C_RESET " for a list.\n", name);
+        if (found_system_part)
+            printf(C_RED "\"%s\" is part of the system, so it can't be run by name." C_RESET "\n",
+                   name);
+        else
+            printf(C_RED "There's no command or program called \"%s\"." C_RESET
+                   " Type " C_WHITE "help" C_RESET " for a list.\n", name);
         return 1;
+    }
+
+    /* A script (EXEC): run it in a shell of its own, as exec does. */
+    struct gs_file_info info;
+    if (gs_info(path, &info) == GS_OK && strcmp(info.type, "EXEC") == 0) {
+        char shell[400];
+        path_join(shell, sizeof(shell), volume_root, "System/shell");
+        char *script_args[3] = { "shell", "-script", path };
+        int sid = gs_spawn(shell, 3, script_args);
+        if (sid < 0) {
+            printf(C_RED "%s: %s" C_RESET "\n", name, gs_error_text(sid));
+            return 1;
+        }
+        return gs_wait(sid);
     }
 
     int id = gs_spawn(path, argc, argv);

@@ -1,0 +1,165 @@
+# GS/OS 64 file types
+#
+# Each line: TYPE  extensions  MIME-type  header  description
+#
+#   TYPE        up to 5 capital letters or digits: what cat shows
+#   extensions  the endings files from other computers use, separated by
+#               commas, or - for none
+#   MIME-type   the standard Internet name for the type, or - for none
+#   header      where the file's signature starts (a byte count), a colon,
+#               then the signature in hex; or - for none
+#
+# A file's type is worked out from its header first (it can't be wrong),
+# then its extension, then whether it looks like text. Anything else is
+# DAT. When several types share a header (DOCX, XLSX and EPUB are all ZIP
+# inside), the extension decides between them; otherwise the first one
+# listed wins, so the general type goes before the ones built on it.
+#
+# A file with a known header can only be given a type whose header
+# matches. A type can have extra lines, one per extra header, with - for
+# its extensions and MIME type.
+#
+# Headers are only listed when they're long or unusual enough that a text
+# file can't start with them by chance (so BMP and Windows .exe, whose
+# headers are just "BM" and "MZ", go by extension).
+#
+# Folders are DIR, and application packages are APP: those aren't listed.
+#
+# Extensions and MIME types follow the Apache HTTP Server's mime.types
+# (Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0) and the
+# IANA media types registry. The headers come from each format's published
+# specification.
+
+# ---- GS/OS 64's own ----
+BIN    -                 application/x-executable  0:7F454C46            Program
+SYS    -                 application/x-executable  0:7F454C46            Part of the system
+EXEC   exec              text/plain                -                     Script of commands (run with its name)
+DAT    -                 application/octet-stream  -                     Data (type unknown)
+
+# ---- Text ----
+TXT    txt,text,log,conf text/plain                -                     Text
+MD     md,markdown       text/markdown             -                     Markdown text
+CSV    csv               text/csv                  -                     Comma-separated values
+TSV    tsv               text/tab-separated-values -                     Tab-separated values
+HTML   html,htm          text/html                 -                     Web page
+CSS    css               text/css                  -                     Web page styles
+XML    xml,xsl           application/xml           -                     XML data
+JSON   json              application/json          -                     JSON data
+YAML   yaml,yml          application/yaml          -                     YAML data
+TOML   toml              application/toml          -                     TOML settings
+INI    ini,cfg           text/plain                -                     Settings
+RTF    rtf               application/rtf           0:7B5C727466          Rich text
+TEX    tex               application/x-tex         -                     TeX document
+
+# ---- Program source ----
+C      c,h               text/x-c                  -                     C source
+CPP    cpp,cc,cxx,hpp,hh text/x-c                  -                     C++ source
+ASM    s,asm             text/x-asm                -                     Assembly source
+BAS    bas               text/plain                -                     BASIC source
+JS     js,mjs            text/javascript           -                     JavaScript
+PY     py                text/x-python            -                     Python
+RB     rb                text/x-ruby               -                     Ruby
+PL     pl,pm             text/x-perl               -                     Perl
+SH     sh                application/x-sh          -                     Unix shell script
+SWIFT  swift             text/x-swift              -                     Swift source
+GO     go                text/x-go                 -                     Go source
+RS     rs                text/x-rust               -                     Rust source
+JAVA   java              text/x-java-source        -                     Java source
+KT     kt                text/x-kotlin             -                     Kotlin source
+PHP    php               application/x-httpd-php   -                     PHP
+SQL    sql               application/x-sql         -                     SQL
+LUA    lua               text/x-lua                -                     Lua
+
+# ---- Pictures ----
+PNG    png               image/png                 0:89504E470D0A1A0A    PNG picture
+GIF    gif               image/gif                 0:47494638            GIF picture
+JPG    jpg,jpeg,jpe      image/jpeg                0:FFD8FF              JPEG picture
+WEBP   webp              image/webp                8:57454250            WebP picture
+HEIC   heic              image/heic                4:6674797068656963    HEIC photo
+HEIC   -                 -                         4:6674797068656978    HEIC photo
+HEIF   heif              image/heif                4:667479706D696631    HEIF picture
+AVIF   avif              image/avif                4:6674797061766966    AVIF picture
+TIFF   tif,tiff          image/tiff                0:49492A00            TIFF picture
+TIFF   -                 -                         0:4D4D002A            TIFF picture
+BMP    bmp               image/bmp                 -                     Bitmap picture
+ICO    ico               image/x-icon              0:00000100            Windows icon
+ICNS   icns              image/icns                0:69636E73            Mac icon
+SVG    svg               image/svg+xml             -                     SVG drawing
+PSD    psd               image/vnd.adobe.photoshop 0:38425053            Photoshop picture
+TGA    tga               image/x-tga               -                     Targa picture
+
+# ---- Sound ----
+WAV    wav               audio/x-wav               8:57415645            WAV sound
+AIFF   aif,aiff,aifc     audio/x-aiff              8:41494646            AIFF sound
+AIFF   -                 -                         8:41494643            AIFF sound
+MP3    mp3,mp2           audio/mpeg                0:494433              MP3 sound
+MP3    -                 -                         0:FFFB                MP3 sound
+MP3    -                 -                         0:FFF3                MP3 sound
+MP3    -                 -                         0:FFF2                MP3 sound
+AAC    aac               audio/x-aac               0:FFF1                AAC sound
+AAC    -                 -                         0:FFF9                AAC sound
+M4A    m4a               audio/mp4                 4:667479704D344120    MPEG-4 sound
+FLAC   flac              audio/x-flac              0:664C6143            FLAC sound
+OGG    ogg,oga,opus,spx  audio/ogg                 0:4F676753            Ogg sound
+MIDI   mid,midi          audio/midi                0:4D546864            MIDI music
+
+# ---- Video ----
+MOV    mov,qt            video/quicktime           4:6674797071742020    QuickTime video
+3GP    3gp               video/3gpp                4:66747970336770      3GP video
+M4V    m4v               video/x-m4v               4:667479704D345620    MPEG-4 video
+MP4    mp4               video/mp4                 4:66747970            MP4 video
+AVI    avi               video/x-msvideo           8:41564920            AVI video
+MKV    mkv               video/x-matroska          0:1A45DFA3            Matroska video
+WEBM   webm              video/webm                0:1A45DFA3            WebM video
+MPEG   mpg,mpeg          video/mpeg                0:000001BA            MPEG video
+MPEG   -                 -                         0:000001B3            MPEG video
+WMV    wmv               video/x-ms-wmv            0:3026B2758E66CF11    Windows Media video
+FLV    flv               video/x-flv               0:464C5601            Flash video
+
+# ---- Archives and disk images ----
+ZIP    zip               application/zip           0:504B0304            ZIP archive
+ZIP    -                 -                         0:504B0506            ZIP archive (empty)
+GZ     gz,tgz            application/gzip          0:1F8B                gzip archive
+BZ2    bz2               application/x-bzip2       0:425A68              bzip2 archive
+XZ     xz                application/x-xz          0:FD377A585A00        xz archive
+7Z     7z                application/x-7z-compressed 0:377ABCAF271C      7-Zip archive
+RAR    rar               application/x-rar-compressed 0:526172211A07     RAR archive
+TAR    tar               application/x-tar         257:7573746172        tar archive
+JAR    jar               application/java-archive  0:504B0304            Java archive
+APK    apk               application/vnd.android.package-archive 0:504B0304 Android app
+DEB    deb               application/x-debian-package 0:213C617263683E   Debian package
+RPM    rpm               application/x-rpm         0:EDABEEDB            RPM package
+DMG    dmg               application/x-apple-diskimage -                Mac disk image
+ISO    iso               application/x-iso9660-image -                   CD or DVD image
+
+# ---- Apple II ----
+DSK    dsk               -                         -                     Apple II disk image (DOS order)
+PO     po                -                         -                     Apple II disk image (ProDOS order)
+2MG    2mg               -                         0:32494D47            Apple II disk image (2IMG)
+WOZ    woz               -                         0:574F5A31            Apple II disk image (WOZ)
+WOZ    -                 -                         0:574F5A32            Apple II disk image (WOZ)
+
+# ---- Documents ----
+PDF    pdf               application/pdf           0:25504446            PDF document
+DOC    doc               application/msword        0:D0CF11E0A1B11AE1    Word document (old)
+XLS    xls               application/vnd.ms-excel  0:D0CF11E0A1B11AE1    Excel spreadsheet (old)
+PPT    ppt               application/vnd.ms-powerpoint 0:D0CF11E0A1B11AE1 PowerPoint deck (old)
+DOCX   docx              application/vnd.openxmlformats-officedocument.wordprocessingml.document 0:504B0304 Word document
+XLSX   xlsx              application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 0:504B0304 Excel spreadsheet
+PPTX   pptx              application/vnd.openxmlformats-officedocument.presentationml.presentation 0:504B0304 PowerPoint deck
+ODT    odt               application/vnd.oasis.opendocument.text 0:504B0304 OpenDocument text
+ODS    ods               application/vnd.oasis.opendocument.spreadsheet 0:504B0304 OpenDocument spreadsheet
+ODP    odp               application/vnd.oasis.opendocument.presentation 0:504B0304 OpenDocument presentation
+EPUB   epub              application/epub+zip      0:504B0304            E-book
+
+# ---- Fonts ----
+TTF    ttf               font/ttf                  0:0001000000          TrueType font
+OTF    otf               font/otf                  0:4F54544F            OpenType font
+WOFF   woff              font/woff                 0:774F4646            Web font
+WOFF2  woff2             font/woff2                0:774F4632            Web font (WOFF 2)
+EOT    eot               application/vnd.ms-fontobject -                 Embedded web font
+
+# ---- Other programs and data ----
+EXE    exe,dll,com,msi   application/x-msdownload  -                     Windows program
+WASM   wasm              application/wasm          0:0061736D            WebAssembly program
+DB     sqlite,sqlite3,db application/vnd.sqlite3   0:53514C69746520666F726D6174203300 SQLite database

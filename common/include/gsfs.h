@@ -86,6 +86,7 @@ int  gsfs_move(struct gsfs *fs, struct gsfs_node *node, struct gsfs_node *to_fol
 int  gsfs_set_flags(struct gsfs *fs, struct gsfs_node *node, u32 set, u32 clear);
 /* Save changes made directly to a node's entry (owner, permissions). */
 int  gsfs_save(struct gsfs *fs, struct gsfs_node *node);
+int  gsfs_set_type(struct gsfs *fs, struct gsfs_node *node, const char *type);
 
 /* Fragmentation */
 int  gsfs_pieces(struct gsfs *fs, const struct gsfs_node *node, int fork, u64 *pieces);

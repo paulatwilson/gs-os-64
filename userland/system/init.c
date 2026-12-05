@@ -72,7 +72,8 @@ int main(int argc, char **argv)
     if (fd >= 0) {
         struct gs_file_info info;
         while (gs_read_folder(fd, &info) == 1) {
-            if (strcmp(info.type, "BIN") != 0 && strcmp(info.type, "APP") != 0)
+            if (strcmp(info.type, "BIN") != 0 && strcmp(info.type, "SYS") != 0 &&
+                strcmp(info.type, "APP") != 0)        /* programs and background tasks */
                 continue;
             char path[512];
             path_join(path, sizeof(path), folder, info.name);

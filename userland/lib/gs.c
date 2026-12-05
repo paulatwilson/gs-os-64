@@ -47,6 +47,7 @@ int  gs_random(void *b, u64 n)  { return (int)call(GS_CALL_RANDOM, (u64)b, n, 0)
 int  gs_get_user(struct gs_user_info *u) { return (int)call(GS_CALL_GET_USER, (u64)u, 0, 0); }
 int  gs_set_owner(const char *p, u32 uid, u32 g) { return (int)call(GS_CALL_SET_OWNER, (u64)p, uid, g); }
 int  gs_set_access(const char *p, u32 perms)     { return (int)call(GS_CALL_SET_ACCESS, (u64)p, perms, 0); }
+int  gs_set_type(const char *p, const char *type) { return (int)call(GS_CALL_SET_TYPE, (u64)p, (u64)type, 0); }
 int  gs_console(int what, int arg) { return (int)call(GS_CALL_CONSOLE, (u64)what, (u64)arg, 0); }
 int  gs_wait_hotkey(void)       { return (int)call(GS_CALL_WAIT_HOTKEY, 0, 0, 0); }
 int  gs_read_key(u64 ms)        { return (int)call(GS_CALL_READ_KEY, ms, 0, 0); }

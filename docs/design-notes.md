@@ -124,6 +124,8 @@ The command line is based on ProDOS, with modern long file names.
 **Line editing**
 
 - Up and down arrows bring back earlier lines
+- Left and Right move along the line, Home and End jump to its ends, and Delete removes the character under the cursor. Typing and backspace work where the cursor is; Tab completes the word just before it
+- Long lines wrap onto more rows and can be edited across the wrap: the shell asks the screen width at each prompt and moves between rows as needed
 - Tab finishes a command or file name; names with spaces are quoted for you, folders get a `/`
 - When several names match, Tab fills in what they share; Tab again lists them
 - After `prefix` (or `pre`), Tab offers only folders, since that's all it can go into
@@ -147,7 +149,8 @@ The command line is based on ProDOS, with modern long file names.
 
 **Running programs**
 
-- Type a program's name and it runs, if its type is APP or BIN; no ProDOS dash needed
+- Type a program's name and it runs, if its type is BIN or APP; a script (EXEC) runs the same way. No ProDOS dash needed
+- SYS programs are part of the system: typing one's name says so instead of running it, and Tab doesn't offer them
 - Search order: the current folder, then `/System/Commands`, then `/System`, then `/Apps`, then `Home/Apps` last, so a personal app can't stand in for a system command
 
 **Commands**
@@ -166,6 +169,7 @@ Every command also answers to its first three letters. A future 8-bit or 16-bit 
 | `move` | `mov` | Move a file |
 | `type` | `typ` | Show a text file |
 | `lock` / `unlock` | | Protect a file from changes |
+| `filetype` | `fil` | Show a file's type, or change it (with a warning) |
 | `access` | `acc` | See or set access, e.g. `access "My Notes" everyone R` |
 | `owner` | `own` | Set owner and group |
 | `online` | `onl` | List disks |
@@ -312,7 +316,7 @@ The filesystem is a modern successor to the ProDOS volume format.
 - The desktop shows the real filesystem names: no translated or display-only names
 - Each disk is named when it is formatted, and that name is its root, as in ProDOS: `/Hard Disk/Projects`
 - File types are up to 5 characters, to leave room for many more types
-- Types follow GS/OS style: SYS for system programs, a separate type for applications, BIN for plain binary files
+- Types follow GS/OS style (see File types below)
 - All applications, text or graphical, come as a self-contained package: everything they need is inside, nothing to install, and deleting the package removes the app
 - A package is a folder with the file type APP; the Finder shows it as one app
 - Running the folder runs the app: a file inside holds the instructions, such as which binary to start
@@ -331,6 +335,33 @@ Note Pad          (APP)
     Paul
     Guest
 ```
+
+**File types** (built after 0.7)
+
+| Type | Means |
+| --- | --- |
+| SYS | Part of the system: kernel, init, login, shell, task menu, tidy and other background tasks. The system and other programs start these; the prompt won't run them by name |
+| BIN | A program you run |
+| APP | An application package: a folder with everything the app needs, settings included |
+| EXEC | A script of commands; type its name to run it (`exec FILE` runs any text file) |
+| TXT, MD, CSV, HTML, JSON, C, PY… | Text and program source |
+| PNG, GIF, JPG, HEIC, WAV, MP3, FLAC, MOV, MP4… | Pictures, sound and video |
+| PDF, DOCX, XLSX, EPUB, ZIP, GZ, DMG… | Documents, archives and disk images |
+| DSK, PO, 2MG, WOZ | Apple II disk images |
+| TTF, OTF, WOFF… | Fonts |
+| DAT | Data the system couldn't identify; never run or shown as text |
+| DIR | A folder |
+
+- The known types live in `System/File Types`, a text file admins can add to, like the GS/OS file type descriptors. Each line gives the type, its extensions, its MIME type (the standard Internet name, such as `image/png`), its header (where it starts and its bytes) and a description; a type can have more than one line, one per header
+- It starts with about 100 common types. Extensions and MIME types follow the Apache HTTP Server's `mime.types` (Apache License 2.0) and the IANA registry; headers come from each format's published specification. The freedesktop.org list wasn't used: it's GPL, which doesn't fit GS/OS 64's licence
+- Headers are only listed when a text file can't start with them by chance (so BMP's "BM" and Windows' "MZ" go by extension), because a matching header locks a file's type
+- Several types can share a header (DOCX, XLSX and EPUB are ZIP inside; MKV and WebM): the extension picks between them, otherwise the first listed wins
+- A file coming in from outside gets its type in this order: its header (which always wins: a file called `x.txt` that starts with `%PDF` is a PDF), then its extension (`.md` is MD), then TXT if it looks like text, otherwise DAT
+- GS/OS 64's own files keep the type they were saved with; nothing is re-guessed
+- `filetype FILE` shows a type; `filetype FILE TYPE` changes it, after a red warning and a Y to confirm
+- A file with a known header can only be given a type whose header matches: a PNG stays PNG, and a program (ELF) can only be BIN or SYS. Folders are always DIR or APP; locked files must be unlocked first
+- The kernel's part is only the mechanism: changing a type needs U (update) on the file. The header rule is policy, applied by `filetype`, so another program could still change a type directly
+- `mkvol add` on the Mac works out the type the same way when none is given
 
 **On-disk format (version 1, built in Phase 2)**
 
@@ -380,6 +411,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - When it leaves full-screen, or ends or crashes, the console is redrawn from its record, as if the program had never covered it
 - System messages about a program, like why it was stopped, are now recorded on its console too, so they survive redraws and don't appear on another shell's screen
 - libgs has screen helpers (`gs_move_to`, `gs_clear_screen`, `gs_clear_line`, `gs_show_cursor`, `gs_screen_size`) and `gs_get_key`, which turns arrow keys, Home, End, Page Up and Down, Insert and Delete into single key values
+- The shell reads its keys through `gs_get_key` too, so key decoding lives in one place (5 Dec 2026)
 - Screen size: the kernel asks the terminal and remembers the answer (24 by 80 if it never answers). On the Pi, the screen driver will simply know it
 - Chosen over the kernel keeping a grid of characters for every console, which would mean writing a terminal emulator now. Phase 4's screen driver may bring that anyway
 

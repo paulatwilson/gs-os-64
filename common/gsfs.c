@@ -995,6 +995,12 @@ int gsfs_save(struct gsfs *fs, struct gsfs_node *node)
     return err ? err : commit(fs);
 }
 
+int gsfs_set_type(struct gsfs *fs, struct gsfs_node *node, const char *type)
+{
+    set_type(&node->e, type);
+    return gsfs_save(fs, node);
+}
+
 int gsfs_set_flags(struct gsfs *fs, struct gsfs_node *node, u32 set, u32 clear)
 {
     u32 allowed = GSFS_F_LOCKED | GSFS_F_INVISIBLE;

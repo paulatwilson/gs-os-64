@@ -57,7 +57,8 @@ USER_INCLUDES := -Iuserland/include -Icommon/include
 USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
                -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
                -mgeneral-regs-only -O2 -g -Wall -Wextra -std=gnu11 $(USER_INCLUDES) $(EXTRA_CFLAGS)
-LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c
+LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
+              common/filetypes.c
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
 USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h)
 
@@ -106,13 +107,14 @@ $(BUILD)/obj/%.S.o: %.S
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 # The Mac disk tool, built with the same filesystem code as GS/OS 64.
-$(MKVOL): tools/mkvol.c common/gsfs.c common/include/gsfs.h common/include/gsfs_format.h
+$(MKVOL): tools/mkvol.c common/gsfs.c common/filetypes.c common/include/gsfs.h \
+          common/include/gsfs_format.h common/include/filetypes.h
 	@mkdir -p $(dir $@)
-	$(HOSTCC) -O2 -Wall -Itools/host -Icommon/include tools/mkvol.c common/gsfs.c -o $@
+	$(HOSTCC) -O2 -Wall -Itools/host -Icommon/include tools/mkvol.c common/gsfs.c common/filetypes.c -o $@
 
 # The disk image. Made once; after that only the system files on it are
 # updated, so files saved by GS/OS 64 are kept between builds.
-$(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt
+$(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
 	  $(MKVOL) new $@ 64 "Hard Disk" && \
@@ -121,18 +123,19 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt
 	fi
 	@$(MKVOL) folder $@ System/Startup
 	@$(MKVOL) folder $@ System/Commands
+	@$(MKVOL) add $@ disk/file-types.txt "System/File Types" TXT
 	$(MKVOL) add $@ $(KERNEL) System/kernel SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/init System/init BIN
-	@$(MKVOL) add $@ $(BUILD)/programs/login System/login BIN
-	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell BIN
-	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu BIN
-	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy BIN
+	@$(MKVOL) add $@ $(BUILD)/programs/init System/init SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/login System/login SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
 	@for c in $(COMMAND_PROGS); do $(MKVOL) add $@ $(BUILD)/programs/$$c System/Commands/$$c BIN && $(MKVOL) lock $@ System/Commands/$$c; done
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
 	@$(MKVOL) app $@ Apps/Defrag $(BUILD)/programs/defrag defrag
 	@$(MKVOL) access $@ System/Commands/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
-	@echo "Disk updated: kernel, init, login, shell, task menu, tidy, $(words $(COMMAND_PROGS)) commands (locked) and the Defrag app"
+	@echo "Disk updated: kernel, system programs, File Types, $(words $(COMMAND_PROGS)) commands (locked) and the Defrag app"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself

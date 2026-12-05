@@ -51,6 +51,7 @@ int  gs_get_user(struct gs_user_info *info);
 int  gs_spawn_as(const char *path, int argc, char **argv, const struct gs_identity *who);
 int  gs_set_owner(const char *path, u32 uid, u32 group);
 int  gs_set_access(const char *path, u32 permissions);
+int  gs_set_type(const char *path, const char *type);   /* needs U; see filetype */
 
 /* ---- Keyboard and screen ---- */
 int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */

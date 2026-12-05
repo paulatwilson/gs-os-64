@@ -24,6 +24,7 @@
 #include <unistd.h>
 #include "gsfs.h"
 #include "access_text.h"
+#include "filetypes.h"
 
 static int image_fd = -1;
 static struct gsfs fs;
@@ -163,13 +164,32 @@ static void defrag_folder(struct gsfs_node *folder, int depth)
     }
 }
 
+/* Works out a file's type from the disk's own System/File Types list:
+ * its header, then the Mac file's extension, then text or DAT. */
+static const char *detect_type(const char *mac_name, const void *data, u64 len)
+{
+    static struct ft_table table;
+    struct gsfs_node n;
+    if (gsfs_lookup(&fs, "System/File Types", &n)) {
+        fprintf(stderr, "mkvol: no type given, and this disk has no System/File Types "
+                        "to work one out from. Add a TYPE.\n");
+        exit(1);
+    }
+    static char text[65536];
+    i64 got = gsfs_read(&fs, &n, GSFS_DATA, 0, text, sizeof(text));
+    if (got < 0)
+        die("System/File Types", (int)got);
+    ft_parse(&table, text, (usize)got);
+    return ft_detect(&table, mac_name, data, len < FT_SNIFF ? len : FT_SNIFF);
+}
+
 static void usage(void)
 {
     fprintf(stderr,
         "usage:\n"
         "  mkvol new    <image> <size MB> <volume name>\n"
         "  mkvol folder <image> <path>\n"
-        "  mkvol add    <image> <Mac file> <path> <TYPE>\n"
+        "  mkvol add    <image> <Mac file> <path> [TYPE]   (no TYPE: worked out)\n"
         "  mkvol get    <image> <path> <Mac file>\n"
         "  mkvol list   <image> [path]\n"
         "  mkvol delete <image> <path>\n"
@@ -200,25 +220,33 @@ int main(int argc, char **argv)
         err = gsfs_create_path(&fs, argv[3], NULL, GSFS_F_FOLDER, &n);
         if (err && err != GSFS_ERR_EXISTS)
             die(argv[3], err);
-    } else if (!strcmp(cmd, "add") && argc == 6) {
+    } else if (!strcmp(cmd, "add") && (argc == 5 || argc == 6)) {
         mount_image(image);
         u64 len;
         void *data = slurp(argv[3], &len);
+        const char *type = argc == 6 ? argv[5] : detect_type(argv[3], data, len);
+        if (argc == 5)
+            printf("%s: type %s\n", argv[4], type);
         struct gsfs_node n;
         bool created = false;
         err = gsfs_lookup(&fs, argv[4], &n);
         if (err == GSFS_ERR_NOT_FOUND) {
-            err = gsfs_create_path(&fs, argv[4], argv[5], 0, &n);
+            err = gsfs_create_path(&fs, argv[4], type, 0, &n);
             created = (err == GSFS_OK);
         }
         if (err)
             die(argv[4], err);
+
         /* Updating a locked file (like the system's commands): unlock it,
          * write the new version, lock it again, as an installer would. */
         bool was_locked = (n.e.flags & GSFS_F_LOCKED) != 0;
         n.e.flags &= ~(u32)GSFS_F_LOCKED;
+        /* Replacing a file: a type given on purpose wins over the old one. */
+        if (!created && argc == 6 && strncmp(n.e.type, type, GSFS_TYPE_MAX) != 0 &&
+            (err = gsfs_set_type(&fs, &n, type)))
+            die(argv[4], err);
         /* Programs must be runnable, even ones added by an older mkvol. */
-        if (!strcmp(argv[5], "BIN") || !strcmp(argv[5], "SYS"))
+        if (!strcmp(type, "BIN") || !strcmp(type, "SYS"))
             n.e.permissions = (u16)((n.e.permissions & GSFS_A_RUN_AS_OWNER) | GSFS_A_NEW_PROGRAM);
         if ((err = gsfs_write_all(&fs, &n, GSFS_DATA, data, len))) {
             if (created)

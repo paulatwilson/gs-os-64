@@ -52,6 +52,7 @@ enum {
     GS_CALL_READ_KEY    = 33,   /* (timeout ms) -> a key, or 0 if none came */
     GS_CALL_NEW_MEMORY  = 34,   /* (bytes) -> address of a block of zeroed memory */
     GS_CALL_FREE_MEMORY = 35,   /* (address): give a block back */
+    GS_CALL_SET_TYPE    = 36,   /* (path, type): needs U; not folders or locked files */
     GS_CALL_COUNT
 };
 

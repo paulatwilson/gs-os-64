@@ -92,7 +92,7 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
   is idle: it makes fragmented files whole and gives back space from
   emptied folders. An ordinary program, using only the public API.
 - **The shell**: ProDOS style, with a coloured prompt, `Home`, quotes for
-  names with spaces, up/down history, three-letter short names, and Tab
+  names with spaces, up/down history, moving along the line with Left, Right, Home, End and Delete, three-letter short names, and Tab
   to finish command and file names (Tab twice lists the choices; after
   `prefix` it offers only folders).
 - **`cat -v`** shows each item's owner, group and access: three blocks
@@ -101,9 +101,21 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
 - **Commands**, each a separate program in `System/Commands`:
   `catalog` (`cat`, `cat -v`), `type`, `create`, `delete`, `rename`,
   `copy`, `move`, `lock`, `unlock`, `online`, `tasks`, `user`,
-  `password`, `access`, `owner`, `newshell`, `exec`, `help`, `restart`,
+  `password`, `access`, `owner`, `filetype`, `newshell`, `exec`, `help`, `restart`,
   `shutdown`, plus `prefix`, `home`, `exit` and `logout` built into the
   shell. Type `help` to see them all.
+- **File types**: every file has a type. About 100 are listed, with
+  their extensions and MIME types, in `System/File Types`, which admins
+  can add to:
+  - **SYS** part of the system (kernel, init, login, shell, task menu,
+    tidy); the system starts these, and the prompt won't run them by name
+  - **BIN** a program you run; **APP** an app package
+  - **EXEC** a script: type its name to run it
+  - **TXT**, **MD**, **PNG**, **PDF** and so on; **DAT** for data the
+    system couldn't identify
+  - `filetype "Notes"` shows a file's type; `filetype "Notes" MD`
+    changes it, after a warning. A file whose header says what it is (a
+    PNG, a PDF, a program) can only have a type that matches it
 - **Scripts**: `exec "Set Up"` runs a text file of commands, one per
   line, as if each were typed. Blank lines and lines starting with `#`
   are skipped, and each line is shown in grey as it runs. The script runs
@@ -163,6 +175,7 @@ You can look inside it or add files from your Mac with `mkvol`:
 build/tools/mkvol list   hard-disk.img
 build/tools/mkvol list   hard-disk.img System
 build/tools/mkvol add    hard-disk.img "my notes.txt" "Documents/My Notes" TXT
+build/tools/mkvol add    hard-disk.img "photo.png" "Documents/Photo"     (type worked out)
 build/tools/mkvol get    hard-disk.img "Read Me" readme-copy.txt
 build/tools/mkvol folder hard-disk.img "Documents/Old Ideas"
 build/tools/mkvol delete hard-disk.img "Documents/My Notes"
@@ -172,7 +185,9 @@ build/tools/mkvol access hard-disk.img "Read Me" "-RUD- -R--- -R---"
 build/tools/mkvol lock   hard-disk.img "Read Me"
 ```
 
-`list` also shows how many pieces each file is in.
+`list` also shows how many pieces each file is in. Leave the type off
+`add` and it's worked out from the file, using the disk's own
+`System/File Types` list (see File types below).
 
 ## If something goes wrong
 
@@ -215,6 +230,7 @@ On the disk:
 /Hard Disk/System/shell           the shell
 /Hard Disk/System/taskmenu        the task menu (Ctrl-T)
 /Hard Disk/System/Accounts        user accounts (system and admins only)
+/Hard Disk/System/File Types      the known file types (admins can add)
 /Hard Disk/Users/<name>           each user's private home
 /Hard Disk/System/Startup/        start-up items (tidy)
 /Hard Disk/System/Commands/       one program per command (locked)
