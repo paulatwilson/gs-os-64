@@ -8,7 +8,8 @@
  * Built so far: the Event Manager and the text screen it draws through
  * (step 1), windows (step 2), menus (step 3), and what the task menu
  * needs (step 5, brought forward): floating windows, tabs, lists, bars,
- * labels and alerts. Then TextEdit (step 6).
+ * labels and alerts. Then TextEdit (step 6), and buttons, check boxes,
+ * radio buttons, text fields and dialogs (step 4).
  *
  *     #include "toolbox.h"
  *     int main(void)
@@ -181,10 +182,31 @@ void tb_set_menu_bar(tb_window *w, tb_menu **menus, int count);
  * Keys: Up, Down, Page Up, Page Down, Home and End move a list's
  * highlight, and Return picks the row (TB_EVENT_CONTROL, `item` = the
  * row). Left and Right change tabs (TB_EVENT_CONTROL, `item` = the new
- * tab). Tab moves between controls that take keys; if there's only one,
- * Tab changes tabs instead. Keys no control uses come as TB_EVENT_KEY. */
+ * tab). Tab moves between controls that take keys, and Shift-Tab goes
+ * back; if there's only one, Tab changes tabs instead. In a text area
+ * Tab types, so Shift-Tab moves on out of it. Keys no control uses come
+ * as TB_EVENT_KEY.
+ *
+ * Buttons, check boxes and radio buttons (step 4):
+ *
+ *     [ Cancel ]  [< Find >]      the default button has < >
+ *     [x] Match case              a check box
+ *     (•) Down  ( ) Up            a radio set: one control, one choice on
+ *
+ * Space presses the button that has the focus, ticks or unticks a check
+ * box, and moves a radio set on to its next choice; the arrows move a
+ * radio set too. Return presses the button with the focus, or else the
+ * default button. In a window each gives TB_EVENT_CONTROL (`control`;
+ * for a radio set `item` is the new choice). In a dialog, buttons end
+ * tb_run_dialog instead, and check boxes and radio sets just change.
+ *
+ * A text field is a one-line TextEdit area: [notes.txt____]. It has
+ * selection, undo, cut, copy and paste; Return and Tab pass on to the
+ * window. Tabbing into one selects what's in it. Each change gives
+ * TB_EVENT_TEXT in a window. */
 
 #define TB_TITLE_BAR  (-1)
+#define TB_BUTTON_ROW (-2)     /* buttons: in a row along the bottom, right-aligned */
 
 tb_control *tb_new_label(tb_window *w, int row, int column, int columns, const char *text);
 tb_control *tb_new_tabs(tb_window *w, int row, int column, const char *names);   /* "Tasks|Shells" */
@@ -194,9 +216,35 @@ tb_control *tb_new_bar(tb_window *w, int row, int column, int columns);         
 tb_control *tb_new_list(tb_window *w, int row, int column, int rows, int columns,
                         const char *headings, const int *widths);
 
-int  tb_get_value(tb_control *c);              /* list: the row; tabs: the tab; bar: percent */
+/* A button. With TB_BUTTON_DEFAULT, Return presses it. At row
+ * TB_BUTTON_ROW it goes in the row of buttons at the bottom of the
+ * window (the column is then ignored). In a dialog with no default set,
+ * the last button made is the default, as in alerts. */
+#define TB_BUTTON_DEFAULT  1
+tb_control *tb_new_button(tb_window *w, int row, int column, const char *name, int flags);
+
+/* A check box: value 0 or 1. */
+tb_control *tb_new_check(tb_window *w, int row, int column, const char *name);
+
+/* A radio set: "Spaces|Tabs". Its value is the choice that's on, from 0.
+ * Across the row, or with TB_RADIO_DOWN one choice to a row. */
+#define TB_RADIO_DOWN  1
+tb_control *tb_new_radio(tb_window *w, int row, int column, const char *names, int flags);
+
+/* A text field `columns` wide, brackets included, holding `text`. */
+tb_control *tb_new_field(tb_window *w, int row, int column, int columns, const char *text);
+
+int  tb_get_value(tb_control *c);              /* list: the row; tabs: the tab; bar: percent;
+                                                  check box: 0 or 1; radio set: the choice */
 void tb_set_value(tb_control *c, int value);
-void tb_set_text(tb_control *c, const char *text);
+void tb_set_text(tb_control *c, const char *text);  /* labels, buttons, check boxes, text fields */
+/* A text field's text (or a label's), as tb_text_get: copies up to
+ * `max` bytes, adding a 0 if there's room, and returns the whole length. */
+usize tb_get_text(tb_control *c, char *out, usize max);
+/* Which control has the keys; tb_focus moves them (a text field's text
+ * is then selected). */
+void tb_focus(tb_control *c);
+tb_control *tb_get_focus(tb_window *w);
 void tb_set_colour(tb_control *c, int colour);  /* a TB_ colour */
 void tb_show_control(tb_control *c, bool show);
 
@@ -216,6 +264,26 @@ void tb_list_set_colour(tb_control *list, int row, int column, int colour);
 
 enum { TB_NOTE, TB_CAUTION, TB_STOP };
 int tb_alert(int kind, const char *message, const char *buttons);
+
+/* A dialog: a centred box, like a floating window, with controls added
+ * by the program. `rows` and `columns` are the size of its content; a
+ * row of buttons at TB_BUTTON_ROW goes below that.
+ *
+ *     tb_window *d = tb_new_dialog("Find", 3, 40);
+ *     tb_control *what = tb_new_field(d, 0, 0, 40, "");
+ *     tb_control *cs = tb_new_check(d, 2, 0, "Match case");
+ *     tb_new_button(d, TB_BUTTON_ROW, 0, "Cancel", 0);
+ *     tb_new_button(d, TB_BUTTON_ROW, 0, "Find", TB_BUTTON_DEFAULT);
+ *     if (tb_run_dialog(d) == 1) { ... tb_get_text(what, ...) ... }
+ *
+ * tb_run_dialog shows it and handles keys until a button is pressed. It
+ * returns that button's number, from 0 in the order the buttons were
+ * made, or -1 if Esc cancelled it. The dialog is then hidden but keeps
+ * its values, so it can be run again (Find Next, say). Timers wait
+ * while it's up. There's no call to free a dialog yet: make each one
+ * once and reuse it. */
+tb_window *tb_new_dialog(const char *title, int rows, int columns);
+int tb_run_dialog(tb_window *d);
 
 /* ---- TextEdit ----
  *
@@ -250,6 +318,8 @@ int tb_alert(int kind, const char *message, const char *buttons);
 #define TB_TEXT_AUTO_INDENT  16    /* Return keeps the line's indent */
 #define TB_TEXT_INFO_BAR     32    /* keep the window's info bar showing
                                       "Line 3 of 13 · Column 7", or what's selected */
+#define TB_TEXT_SINGLE_LINE  64    /* one line, as in a text field: newlines put in
+                                      become spaces; Return, Tab, Up and Down pass on */
 
 /* `rows` or `columns` of 0 take the rest of the window, following its
  * size. The area starts empty. */

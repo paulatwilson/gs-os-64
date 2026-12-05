@@ -1,6 +1,6 @@
 # GS/OS 64: Handover
 
-Paste this into a new chat to carry on. Last updated 5 Dec 2026 (02:30), version 0.7 plus PAN, several shells, resource forks, `exec`, memory blocks with malloc, and full-screen programs.
+Paste this into a new chat to carry on. Last updated 5 Dec 2026 (11:45), version 0.7 plus PAN, several shells, resource forks, `exec`, memory blocks with malloc, and full-screen programs.
 
 ## The project
 
@@ -87,15 +87,16 @@ After each change:
 
 - **NEXT FOR THE NEW CHAT: finish the Toolbox.** Spec: `docs/toolbox-spec.md` (draft 2, decisions made, read it first). Paul is designing the text editor in another chat against this spec: don't build the editor here.
   - **The name is the Toolbox** (after the IIgs), prefix `tb_`. Paul's decisions: Ctrl-Space opens menus; Shift-arrows select text (no fallback key); front window only in text, with a Window menu; one Toolbox program per shell (another program needs another shell).
-  - **Start here:** step 4, controls and dialogs. Paul confirmed Ctrl-Space reaches `tbdemo` in Terminal on his Mac.
+  - **Start here:** step 7, Standard File (`tb_open_file`, `tb_save_file`), built on step 4's dialogs, list and text field. Then the version becomes 0.8.
+  - **Done: step 4, controls and dialogs (5 Dec 2026, `controls.c`, `dialog.c`, `window.c`).** Buttons (`TB_BUTTON_DEFAULT`, `TB_BUTTON_ROW` for a right-aligned row along the bottom), check boxes, radio sets (one control, `"Spaces|Tabs"`, `TB_RADIO_DOWN`), text fields (`tb_new_field`: a one-line TextEdit area, new flag `TB_TEXT_SINGLE_LINE`), `tb_get_text`, `tb_focus`. `tb_new_dialog` / `tb_run_dialog`: returns the button's number or -1 for Esc; the dialog keeps its values and can be rerun. A dialog handles ^Z ^Y ^X ^C ^V ^A for its fields itself. Paul's decisions: fields reuse TextEdit; one control per radio set; only buttons end a dialog (IIgs `ModalDialog` cut down; returning on any control could be an option later); Shift-Tab moves out of a multi-line text area. Try it in `tbdemo`: window 1's controls, ^F, ^G, View > Text Settings…
+  - Step 4 loose ends: timers wait while a dialog or alert is up; no call to free a dialog or control yet; no disabled controls yet. A program's own Edit menu acts on whatever it chooses, so the editor will need to aim Cut/Copy/Paste at the focused field when a window has several text controls.
   - **Order (Paul's decision, 5 Dec):** TextEdit straight after menus (done), then step 4, then step 7.
   - **Done:** step 6, TextEdit (`userland/toolbox/textedit.c`, 5 Dec): gap buffer, moving by character, word, row and page, Shift selection, undo and redo by word, find, replace all, go to line, cut, copy and paste through the Scrap, word wrap, line numbers, read-only, Tab as spaces, auto-indent, wide characters, and `TB_TEXT_INFO_BAR` for "Line 3 of 13 · Column 7". Try it in `tbdemo`'s third window, or `tbdemo FILE`. Ctrl-C is no longer reserved (Paul's decision). Step 2 (full-screen windows, switching, `tb_front_window`), step 3 (Menu Manager in `menu.c`: bar, Ctrl-Space, shortcuts, ticks, disabled, separators, scrolling, reserved-key warning printed at `tb_end`, Window menu), step 1 (screen grid with change-only drawing, Event Manager: keys, timers, Ctrl-L, resize, shell switches) and step 5 (Ctrl-T runs on the Toolbox). For step 5 these were built early: floating windows, tabs (can sit in the title bar via `TB_TITLE_BAR`), lists with columns, bars, labels, alerts (`tb_alert`: last button is the default, Esc gives -1, first letter presses a button), and `tb_start_popup()` for system pop-ups.
   - **To do, in this order:**
-    1. Step 4: buttons, check boxes, radio buttons, text fields; dialogs (`tb_new_dialog`, `tb_run_dialog`). A text field could reuse TextEdit (one row, no wrap). Note: a TextEdit area takes Tab, so Tab can't move focus out of it; a dialog with a multi-line text area needs another way (Shift-Tab, say).
-    2. Step 7, Standard File: Open and Save dialogs.
+    1. Step 7, Standard File: Open and Save dialogs.
   - **Ctrl-A under QEMU (Paul's decision, 5 Dec):** QEMU's own key is now Ctrl-] (`-echr 0x1d`), so Ctrl-A reaches GS/OS for Select All. Quit QEMU with Ctrl-] then X.
   - **Loose ends:** a polite "please quit" from the system (today a stopped program ends at once, so `TB_EVENT_QUIT` can't happen and the editor couldn't ask "Save changes?"): a small kernel job, before the editor ships. Remove `tbdemo` (temporary, not in help) once real programs cover it.
-  - **Code:** `userland/include/toolbox.h` (public), `userland/toolbox/`: `tb_private.h` (shared structs, grid calls), `text_screen.c` (grid, flush, back end start/end), `event.c` (loop, timers, painting), `window.c` (windows, layout, key routing to controls), `controls.c`, `alert.c`. Built as `build/libtb.a` and linked only where used. Painting: managers paint the whole screen into the grid on any change (`tbx_invalidate`), the grid sends only differences.
+  - **Code:** `userland/include/toolbox.h` (public), `userland/toolbox/`: `tb_private.h` (shared structs, grid calls), `text_screen.c` (grid, flush, back end start/end), `event.c` (loop, timers, painting), `window.c` (windows, layout, button row, key routing to controls), `controls.c`, `alert.c`, `dialog.c`, `menu.c`, `textedit.c`. Built as `build/libtb.a` and linked only where used. Painting: managers paint the whole screen into the grid on any change (`tbx_invalidate`), the grid sends only differences.
   - **Keys (libgs):** `GS_ERR_NO_KEY` is READ_KEY's "no key" (0 is Ctrl-Space); `gs_get_key` adds `GS_KEY_SHIFT/CTRL/ALT` bits from xterm codes; `GS_KEY_CTRL_SPACE`; `snprintf` in libgs.
 - **Bugs fixed on 5 Dec 2026 (all root causes):**
   - libgs `malloc` reused freed small pieces 16 bytes off (free listed the program's address, malloc took it for the header), so pieces crept into their neighbours. Found when the new task menu crashed after a few refreshes. Tested with a 400,000-round stress test on Linux under AddressSanitizer.
@@ -125,5 +126,5 @@ After each change:
 - **Mock-ups:** the desktop mock-up in `designs.html` is an early sketch that's partly superseded.
 - **Paul's CLI list:** several shells was the last item on it.
 - **Version number (Paul's decision, 5 Dec):** stays 0.7 until the Toolbox is finished (after step 7), then becomes 0.8.
-- **Git:** last commit d798ee9 (Paul, 5 Dec, "toolbox updates"): everything up to and including TextEdit. Not committed yet: the Ctrl-] change to the Makefile and the doc updates after it.
+- **Git:** last commit fb84e54 ("make file fix"). Not committed yet: Toolbox step 4 (controls, dialogs, `tbdemo` dialogs) and its doc updates, plus the other session's `design-notes.md` / `editor-spec.md` changes (settings in `Home/Settings`).
 - **Testing tip:** a throwaway `ticker` program (prints a line every 0.3 s) is handy for testing background output. It isn't in the source; build it by hand and `mkvol add` it to a test disk.

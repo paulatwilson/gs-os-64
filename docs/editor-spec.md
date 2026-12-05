@@ -21,7 +21,7 @@ Samples of the screen: https://claude.ai/artifact/Hb1PoWTFHtA6L5kzpbPtrK (layout
 | Several files | Yes, each in its own window, with a Window menu |
 | Tab key | Puts in spaces, 4 by default; both can be changed |
 | Line numbers | On by default; a View menu switch turns them off |
-| Settings | One file per user inside the package, as `name = value` lines |
+| Settings | One file per person, in their home: `Home/Settings/GS Edit.ini`, as `name = value` lines |
 
 ## The screen
 
@@ -98,16 +98,16 @@ These come from the Toolbox's TextEdit:
 
 ## Settings
 
-Each person has their own settings file inside the package, as the design notes say for every app:
+Each person's settings are in their own home, which is already private:
 
 ```
-/Apps/GS Edit/              (APP)
-    package.info            hidden: which program to run, name, icon
-    gsedit                  the program
-    Settings/
-        Paul/               owned by Paul
-            GS Edit.ini     (INI)
+Home/Settings/              made at login if missing, like Apps and Documents
+    GS Edit.ini             (INI), named after the app
 ```
+
+- No new system call and no kernel work: the home's own access (`CRUD- ----- -----`) keeps the file private.
+- The package itself stays read-only for everyone but the admin who installed it.
+- Deleting the app leaves your settings behind. They're small, and they come back if the app is installed again.
 
 What the file holds:
 
@@ -132,7 +132,8 @@ This is the format for all apps' settings from now on, not just GS/Edit's.
 - Values: `on` / `off`, whole numbers, or text (everything after the `=`, with the spaces at its ends trimmed).
 - Lines starting with `#` are comments. Blank lines are ignored.
 - When an app saves, it keeps any lines it doesn't know, so comments and older settings survive.
-- libgs gets one shared reader and writer, so every app works the same way: load a file, get or set a value, and save.
+- libgs has one shared reader and writer (`userland/include/settings.h`, built 5 Dec 2026), so every app works the same way: open, get or set a value, and save.
+- Names are matched without caring about capitals. A file over 64 KB, or one that couldn't be read, is never saved over.
 
 ## How it's built
 
@@ -142,6 +143,6 @@ This is the format for all apps' settings from now on, not just GS/Edit's.
 ## Open items
 
 1. **Typing `gsedit`:** today the shell runs a package by its folder name (`"GS Edit"`). For `gsedit` to work as well, the shell needs another way to find it, for example a command name in `package.info`. This needs designing.
-2. **Making each user's Settings folder:** `/Apps` is admin-only, so a user can't make their own folder there. Something with the right access has to make `Settings/<user>`, owned by that user. That could be login, when an app is first run, or a system call. This needs designing, and it affects every app.
+2. **`Home/Settings`:** done. Login adds it to each home, private.
 3. **Ctrl-C:** take it off the Toolbox spec's reserved list.
 4. **Ctrl-Space on a Mac:** macOS may use it to switch keyboard input sources (the Toolbox spec notes this too). To check.

@@ -153,7 +153,7 @@ int tb_alert(int kind, const char *message, const char *buttons)
             break;                   /* being stopped */
         int base = GS_KEY_BASE(key);
         if (key == GS_KEY_REDRAW) {
-            tbx_screen_redraw();
+            tbe_redraw();
         } else if (key == GS_KEY_ESCAPE) {
             break;
         } else if (key == GS_KEY_RETURN) {

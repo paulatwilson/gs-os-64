@@ -1,6 +1,6 @@
 # GS/OS 64 Toolbox: specification
 
-5 Dec 2026 · Draft 2: Paul's decisions added; steps 1, 2, 3, 5 and 6 built
+5 Dec 2026 · Draft 2: Paul's decisions added; steps 1 to 6 built
 
 The Toolbox is GS/OS 64's library for programs with windows, menus and dialogs. A program is written once against the Toolbox. Run in the CLI, it appears in text. Run on the desktop (Phase 4), it appears as real windows. The name and the way it's split into managers come from the Apple IIgs Toolbox.
 
@@ -140,8 +140,25 @@ Controls sit inside a window's content, placed by row and column.
 | Label | Text | Text, in any font the desktop offers |
 | Picture | Left out, or its text alternative | The picture |
 
-- **Tab** moves between controls, Space toggles or presses, and Return presses the default button.
-- A control's value is read and set with `tb_get_value` and `tb_set_value`. For a list, that's the chosen row; for a text field, use `tb_get_text`.
+```c
+tb_control *tb_new_button(tb_window *w, int row, int column, const char *name, int flags);  /* TB_BUTTON_DEFAULT */
+tb_control *tb_new_check(tb_window *w, int row, int column, const char *name);
+tb_control *tb_new_radio(tb_window *w, int row, int column, const char *names, int flags);  /* "Spaces|Tabs", TB_RADIO_DOWN */
+tb_control *tb_new_field(tb_window *w, int row, int column, int columns, const char *text);
+usize tb_get_text(tb_control *c, char *out, usize max);
+void tb_focus(tb_control *c);   tb_control *tb_get_focus(tb_window *w);
+```
+
+- **Tab** moves between controls and **Shift-Tab** goes back. In a multi-line text area Tab types, so there Shift-Tab moves on out of it (Paul's decision).
+- **Space** presses the focused button, ticks or unticks a check box, and moves a radio set to its next choice. The arrows move a radio set too.
+- **Return** presses the focused button, or else the default button (a list or a multi-line text area uses Return itself).
+- In a window, each gives `TB_EVENT_CONTROL`; for a radio set `item` is the new choice. In a dialog, see below.
+- **The default button:** made with `TB_BUTTON_DEFAULT`. In a dialog with none marked, the last button is the default, as in alerts.
+- **A row of buttons:** at row `TB_BUTTON_ROW`, buttons go in a row of their own under the content, right-aligned, in the order made. In graphics the desktop can lay that row out its own way.
+- **A radio set is one control** holding all its choices (Paul's decision): its value is the choice that's on, from 0. Across the row, or one to a row with `TB_RADIO_DOWN`.
+- **A text field is a one-line TextEdit area** (Paul's decision), made with the `TB_TEXT_SINGLE_LINE` flag. It gets selection, undo, cut, copy, paste and UTF-8 for free. Newlines put into it become spaces; Return, Tab, Up and Down pass on to the window. Tabbing into one selects its text, ready to type over.
+- **The focused control** shows black on blue; a focused text field shows its cursor and white brackets.
+- A control's value is read and set with `tb_get_value` and `tb_set_value`. For a list, that's the chosen row; for a check box 0 or 1; for a text field, use `tb_get_text` and `tb_set_text`.
 
 ### Dialog Manager
 
@@ -150,6 +167,11 @@ int tb_alert(int kind, const char *message, const char *buttons);   /* "Save|Don
 tb_window *tb_new_dialog(const char *title, int rows, int columns); /* then add controls */
 int tb_run_dialog(tb_window *d);                                    /* until a button closes it */
 ```
+
+- **Dialogs** (built in step 4): a centred box like a floating window. The program adds controls, then calls `tb_run_dialog`. It takes every key (no menus or shortcuts) until a button is pressed, and returns that button's number, from 0 in the order made, or -1 for Esc. Check boxes, radio sets and text fields just change; the program reads them afterwards (Paul's decision: the IIgs's `ModalDialog`, cut down so only buttons come back. Returning for any control could be added later as an option).
+- The dialog hides again but keeps its values, so it can be run again (Find Next, say). There's no call to free one yet: make each once and reuse it.
+- Since the menus are off while a dialog is up, a dialog gives its text fields the Edit keys itself: ^Z ^Y ^X ^C ^V ^A.
+- Timers wait while a dialog or alert is up (a clock behind it stops until it closes). A resize while one is up still reaches the program afterwards as `TB_EVENT_RESIZE`.
 
 - **Alerts** come in three kinds, as in the design notes: `TB_NOTE` (blue), `TB_CAUTION` (yellow) and `TB_STOP` (red). Return presses the default button and Esc always cancels. Stop alerts also go to the system log, once there is one.
 - **In text:** an alert is a centred box with a coloured top strip, an `i`, `!` or `x` sign, the message and the buttons. It beeps with `\a`.
@@ -263,8 +285,11 @@ After step 7, everything the editor needs is ready.
 3. **Selecting text:** Shift-arrows only, the standard way. No fallback key.
 4. **Several windows in text:** front window only, with a Window menu. And only one Toolbox program per shell: for another, open another shell.
 5. **Build order:** TextEdit (step 6) straight after menus, to unblock the editor sooner; then controls and dialogs (step 4), then Standard File (step 7).
+6. **Controls and dialogs (step 4):** text fields reuse TextEdit; a radio set is one control; `tb_run_dialog` returns only for buttons; Shift-Tab moves out of a multi-line text area.
 
 ## Build progress
+
+- **Step 4, done (5 Dec 2026):** buttons, check boxes, radio sets, text fields, dialogs (`dialog.c`). Tested in QEMU with `tbdemo`: controls in window 1, Find… (^F), Go to Line… (^G) and View > Text Settings…, at 100 by 32 and 60 by 20. The one-line TextEdit mode was tested with 400,000 random keys and calls on Linux under AddressSanitizer (never a newline, always one line, the cursor always inside the field).
 
 - **Step 6, done (5 Dec 2026):** TextEdit (`textedit.c`), as described above. Tested with 1.2 million random key presses and calls on Linux under AddressSanitizer (after each: the cursor on screen, line counts right; undoing everything gives back the starting text), and in QEMU with `tbdemo`'s third window and a 3 MB file. Ctrl-C was taken off the reserved list (only the shell uses it). QEMU's own key moved from Ctrl-A to Ctrl-] (Paul's decision), so Ctrl-A reaches programs.
 

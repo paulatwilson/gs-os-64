@@ -255,6 +255,8 @@ static int digits(usize n)
  * area `cols` wide. At least one column is always left for the text. */
 static int gutter(tb_text *t, int cols)
 {
+    if (t->flags & TB_TEXT_SINGLE_LINE)
+        return 0;                       /* a text field: its brackets are the margin */
     int g = (t->flags & TB_TEXT_LINE_NUMBERS) ? digits(t->lines) + 3 : 1;
     return g < cols ? g : cols - 1;
 }
@@ -279,7 +281,7 @@ static struct row layout(tb_text *t, usize p, int width)
 {
     struct row r;
     usize len = length(t), start = p, brk = 0;
-    bool wrap = t->flags & TB_TEXT_WRAP;
+    bool wrap = (t->flags & TB_TEXT_WRAP) && !(t->flags & TB_TEXT_SINGLE_LINE);
     int x = 0;
     for (;;) {
         if (p >= len) {
@@ -439,7 +441,7 @@ static void show_cursor(tb_text *t, int rows, int width)
                 set_top(t, prev_row(t, t->top, width));
         }
     }
-    if (!(t->flags & TB_TEXT_WRAP)) {
+    if (!(t->flags & TB_TEXT_WRAP) || (t->flags & TB_TEXT_SINGLE_LINE)) {
         int x = x_of(t, cr, t->cursor);
         if (x < t->left)
             t->left = x;
@@ -492,8 +494,12 @@ static bool raw_insert(tb_text *t, usize pos, const char *s, usize n)
         return false;
     move_gap(t, pos);
     memcpy(t->buf + t->gap, s, n);
+    if (t->flags & TB_TEXT_SINGLE_LINE)  /* a text field keeps to one line */
+        for (usize i = 0; i < n; i++)
+            if (t->buf[t->gap + i] == '\n' || t->buf[t->gap + i] == '\r')
+                t->buf[t->gap + i] = ' ';
+    usize k = count_in(t->buf + t->gap, n);
     t->gap += n;
-    usize k = count_in(s, n);
     t->lines += k;
     if (t->cursor >= pos) {
         t->cursor += n;
@@ -808,6 +814,13 @@ static int keys(tb_text *t, int key, tb_event *e)
     usize p = t->cursor, from = sel_from(t), to = sel_to(t);
     bool vertical = false;
 
+    /* A text field leaves Return, Tab, Up and Down to the dialog. */
+    if ((t->flags & TB_TEXT_SINGLE_LINE)
+        && (base == GS_KEY_RETURN || base == GS_KEY_TAB
+            || (base >= GS_KEY_UP && base <= GS_KEY_DOWN)
+            || base == GS_KEY_PAGE_UP || base == GS_KEY_PAGE_DOWN))
+        return 0;
+
     switch (base) {
     case GS_KEY_LEFT:
         p = ctrl ? word_left(t, p) : (!shift && from != to) ? from : prev_char(t, p);
@@ -909,7 +922,10 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
     int g = gutter(t, cols);
     int width = cols - g;
     show_cursor(t, rows, width);
-    tbx_fill(row, col, rows, cols, ' ', TB_DEFAULT, TB_DEFAULT, 0);
+    if (t->flags & TB_TEXT_SINGLE_LINE)          /* a text field: [notes.txt____] */
+        tbx_fill(row, col, rows, cols, '_', TB_DARK_GREY, TB_DEFAULT, 0);
+    else
+        tbx_fill(row, col, rows, cols, ' ', TB_DEFAULT, TB_DEFAULT, 0);
 
     tb_window *w = t->control->window;
     bool focused = tbw_focus(w) == t->control && tb_front_window() == w;
@@ -999,6 +1015,11 @@ tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, i
     return t;
 }
 
+tb_control *tbt_control(tb_text *t)
+{
+    return t->control;
+}
+
 bool tb_text_set(tb_text *t, const char *text, usize len)
 {
     usize cap = len + 4096;
@@ -1006,6 +1027,10 @@ bool tb_text_set(tb_text *t, const char *text, usize len)
     if (!b)
         return false;
     memcpy(b, text, len);
+    if (t->flags & TB_TEXT_SINGLE_LINE)
+        for (usize i = 0; i < len; i++)
+            if (b[i] == '\n' || b[i] == '\r')
+                b[i] = ' ';
     free(t->buf);
     t->buf = b;
     t->cap = cap;
@@ -1013,7 +1038,7 @@ bool tb_text_set(tb_text *t, const char *text, usize len)
     t->gap_end = cap;
     t->cursor = t->anchor = t->top = 0;
     t->cursor_line = t->top_line = 0;
-    t->lines = count_in(text, len) + 1;
+    t->lines = count_in(b, len) + 1;
     t->left = 0;
     t->goal_x = -1;
     forget_all(t);

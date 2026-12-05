@@ -13,6 +13,9 @@
  *   - a clock from a once-a-second timer, the last key by name, and how
  *     many bytes the last screen update sent (only changes are sent)
  *   - Ctrl-L redraws everything; resize the terminal, then press Ctrl-L
+ *   - step 4: window 1 has a button, a check box and a radio set (Tab
+ *     moves between them); Search has Find… (^F) and Go to Line… (^G)
+ *     dialogs, and View has Text Settings…, which uses every control
  *   - Q quits */
 
 #include "toolbox.h"
@@ -128,14 +131,16 @@ int main(int argc, char **argv)
     int all_item = tb_add_item(edit, "Select All", 'A', 0);
     tb_add_item(edit, "Ticket", 'T', TB_ITEM_DISABLED);   /* Ctrl-T is reserved: a warning */
     tb_menu *search = tb_new_menu("Search");
-    int find_item = tb_add_item(search, "Find Next", 'F', 0);
-    int back_item = tb_add_item(search, "Find Previous", 'R', 0);
+    int find_item = tb_add_item(search, "Find\xe2\x80\xa6", 'F', 0);
+    int again_item = tb_add_item(search, "Find Again", 'R', 0);
     int replace_item = tb_add_item(search, "Replace All tea with coffee", 0, 0);
-    int line_item = tb_add_item(search, "Go to Line 3", 'G', 0);
+    int line_item = tb_add_item(search, "Go to Line\xe2\x80\xa6", 'G', 0);
     tb_menu *view = tb_new_menu("View");
     int wrap_item = tb_add_item(view, "Word Wrap", 'W', TB_ITEM_TICKED);
     int numbers_item = tb_add_item(view, "Line Numbers", 0, TB_ITEM_TICKED);
     int read_only_item = tb_add_item(view, "Read Only", 0, 0);
+    tb_add_separator(view);
+    int settings_item = tb_add_item(view, "Text Settings\xe2\x80\xa6", 0, 0);
     tb_menu *bar[] = { file, edit, search, view };
 
     /* Window 1: facts about the screen and the keys. */
@@ -152,6 +157,12 @@ int main(int argc, char **argv)
     tb_set_text(chose, "(none yet)");
     tb_set_text(field(one, 7, "Text test", TB_DEFAULT),
                 "\xc2\xa3 \xc3\xa9 \xe6\x97\xa5\xe6\x9c\xac \xf0\x9f\x8c\x88 wide ones take two cells");
+    /* Step 4: controls in a window. Each gives TB_EVENT_CONTROL. */
+    tb_control *last_control = field(one, 9, "Last control", TB_PURPLE);
+    tb_set_text(last_control, "(Tab to the controls below, then Space)");
+    tb_control *beep = tb_new_button(one, 11, 2, "Beep", 0);
+    tb_control *loud = tb_new_check(one, 11, 14, "Loud");
+    tb_control *pet = tb_new_radio(one, 11, 26, "Cat|Dog|Hamster", 0);
 
     /* Window 2: a list, to show a different window's content. */
     tb_window *two = tb_new_window("Second window", 0, 0, TB_WINDOW_CLOSE);
@@ -199,6 +210,31 @@ int main(int argc, char **argv)
     tb_new_label(box, 2, 0, 36, "Esc closes it.");
     tb_close_window(box);
 
+    /* Step 4: dialogs, made once and run as often as needed. */
+    tb_window *find = tb_new_dialog("Find", 3, 44);
+    tb_control *find_field = tb_new_field(find, 0, 0, 44, "the");
+    tb_control *find_case = tb_new_check(find, 2, 0, "Match case");
+    tb_control *find_way = tb_new_radio(find, 2, 20, "Down|Up", 0);
+    tb_new_button(find, TB_BUTTON_ROW, 0, "Cancel", 0);
+    tb_new_button(find, TB_BUTTON_ROW, 0, "Find", TB_BUTTON_DEFAULT);
+
+    tb_window *go = tb_new_dialog("Go to Line", 1, 30);
+    tb_new_label(go, 0, 0, 6, "Line:");
+    tb_control *go_field = tb_new_field(go, 0, 6, 10, "1");
+    tb_new_button(go, TB_BUTTON_ROW, 0, "Cancel", 0);
+    tb_new_button(go, TB_BUTTON_ROW, 0, "Go", 0);          /* the last: the default */
+
+    tb_window *settings = tb_new_dialog("Text Settings", 7, 40);
+    tb_control *set_wrap = tb_new_check(settings, 0, 0, "Word wrap");
+    tb_control *set_numbers = tb_new_check(settings, 1, 0, "Line numbers");
+    tb_new_label(settings, 3, 0, 10, "Tab key:");
+    tb_control *set_tab = tb_new_radio(settings, 3, 11, "Puts in spaces|Puts in a tab", TB_RADIO_DOWN);
+    tb_new_label(settings, 6, 0, 10, "Tab width:");
+    tb_control *set_width = tb_new_field(settings, 6, 11, 6, "4");
+    tb_new_button(settings, TB_BUTTON_ROW, 0, "Help", 0);
+    tb_new_button(settings, TB_BUTTON_ROW, 0, "Cancel", 0);
+    tb_new_button(settings, TB_BUTTON_ROW, 0, "OK", TB_BUTTON_DEFAULT);
+
     tb_set_timer(1000, true);
     tb_event e;
     char b[80];
@@ -222,21 +258,68 @@ int main(int argc, char **argv)
                 else if (e.item == paste_item) tb_text_paste(text);
                 else if (e.item == all_item)   tb_text_select_all(text);
             } else if (e.menu == search) {
-                /* Find what's selected, if it's short, or the last thing. */
-                char sel[64];
-                usize n = tb_text_get_selected(text, sel, sizeof(sel));
-                if (n > 0 && n < sizeof(sel))
-                    strlcpy(find_what, sel, sizeof(find_what));
-                if (e.item == find_item || e.item == back_item) {
-                    bool found = tb_text_find(text, find_what, e.item == back_item ? TB_FIND_BACKWARDS : 0);
-                    if (!found)
-                        tb_alert(TB_NOTE, "Not found.", "OK");
+                bool look = e.item == again_item;
+                if (e.item == find_item) {
+                    /* Start from what's selected, if it's short. */
+                    char sel[64];
+                    usize n = tb_text_get_selected(text, sel, sizeof(sel));
+                    if (n > 0 && n < sizeof(sel))
+                        tb_set_text(find_field, sel);
+                    look = tb_run_dialog(find) == 1;
+                    tb_get_text(find_field, find_what, sizeof(find_what));
+                }
+                if (look) {
+                    int how = (tb_get_value(find_case) ? TB_FIND_MATCH_CASE : 0)
+                            | (tb_get_value(find_way) == 1 ? TB_FIND_BACKWARDS : 0);
+                    tb_show_window(three);
+                    if (!find_what[0] || !tb_text_find(text, find_what, how)) {
+                        snprintf(b, sizeof(b), "\u201c%s\u201d wasn't found.", find_what);
+                        tb_alert(TB_NOTE, b, "OK");
+                    }
                 } else if (e.item == replace_item) {
                     usize n = tb_text_replace_all(text, "tea", "coffee", 0);
                     snprintf(b, sizeof(b), "Replaced %lu.", n);
                     tb_alert(TB_NOTE, b, "OK");
-                } else if (e.item == line_item) {
-                    tb_text_go_to_line(text, 3);
+                } else if (e.item == line_item && tb_run_dialog(go) == 1) {
+                    char num[16];
+                    tb_get_text(go_field, num, sizeof(num));
+                    usize line = 0;
+                    for (char *p = num; *p >= '0' && *p <= '9'; p++)
+                        line = line * 10 + (usize)(*p - '0');
+                    tb_show_window(three);
+                    if (line < 1 || line > tb_text_lines(text)) {
+                        snprintf(b, sizeof(b), "There's no line %s. Lines go from 1 to %lu.",
+                                 num, tb_text_lines(text));
+                        tb_alert(TB_CAUTION, b, "OK");
+                    } else {
+                        tb_text_go_to_line(text, line);
+                    }
+                }
+            } else if (e.menu == view && e.item == settings_item) {
+                int flags = tb_text_get_flags(text);
+                tb_set_value(set_wrap, (flags & TB_TEXT_WRAP) != 0);
+                tb_set_value(set_numbers, (flags & TB_TEXT_LINE_NUMBERS) != 0);
+                tb_set_value(set_tab, (flags & TB_TEXT_TAB_SPACES) ? 0 : 1);
+                int pressed;
+                while ((pressed = tb_run_dialog(settings)) == 0)
+                    tb_alert(TB_NOTE, "Tab and Shift-Tab move between the controls. "
+                             "Space ticks a box or moves the radio buttons; "
+                             "the arrows move them too. Return presses OK and Esc cancels.", "OK");
+                if (pressed == 2) {
+                    flags &= ~(TB_TEXT_WRAP | TB_TEXT_LINE_NUMBERS | TB_TEXT_TAB_SPACES);
+                    if (tb_get_value(set_wrap))      flags |= TB_TEXT_WRAP;
+                    if (tb_get_value(set_numbers))   flags |= TB_TEXT_LINE_NUMBERS;
+                    if (tb_get_value(set_tab) == 0)  flags |= TB_TEXT_TAB_SPACES;
+                    tb_text_set_flags(text, flags);
+                    tb_set_item(view, wrap_item, (flags & TB_TEXT_WRAP) ? TB_ITEM_TICKED : 0);
+                    tb_set_item(view, numbers_item, (flags & TB_TEXT_LINE_NUMBERS) ? TB_ITEM_TICKED : 0);
+                    char num[8];
+                    tb_get_text(set_width, num, sizeof(num));
+                    int width = 0;
+                    for (char *p = num; *p >= '0' && *p <= '9'; p++)
+                        width = width * 10 + (*p - '0');
+                    if (width >= 1)
+                        tb_text_set_tab_width(text, width);
                 }
             } else if (e.menu == view) {      /* tick or untick */
                 int ticked = tb_get_item(view, e.item) ^ TB_ITEM_TICKED;
@@ -250,6 +333,14 @@ int main(int argc, char **argv)
             (void)open_item; (void)save_item;
         } else if (e.kind == TB_EVENT_CLOSE && e.window == box) {
             tb_close_window(box);
+        } else if (e.kind == TB_EVENT_CONTROL && e.window == one) {
+            if (e.control == beep)
+                print(tb_get_value(loud) ? "\a\a\a" : "\a");
+            static const char *const pets[] = { "Cat", "Dog", "Hamster" };
+            snprintf(b, sizeof(b), "%s (Loud %s, pet %s)",
+                     e.control == beep ? "Beep pressed" : e.control == loud ? "Loud changed" : "Pet changed",
+                     tb_get_value(loud) ? "on" : "off", pets[tb_get_value(pet)]);
+            tb_set_text(last_control, b);
         }
         tb_set_text(edited, tb_text_changed(text) ? " edited " : "");
         update_edit_menu(edit, undo_item, redo_item, text);

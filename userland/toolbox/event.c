@@ -92,8 +92,10 @@ void tbx_paint_and_send(void)
 }
 
 /* Ctrl-L, or back to the front: send everything again, and check the
- * size, since the terminal may have been resized meanwhile. */
-static void redraw(void)
+ * size, since the terminal may have been resized meanwhile. Alerts and
+ * dialogs use this too, so a resize while one is up still reaches the
+ * program afterwards. */
+void tbe_redraw(void)
 {
     if (tbx_screen_redraw()) {
         tb_event e = { .kind = TB_EVENT_RESIZE };
@@ -196,7 +198,7 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             continue;
         }
         if (key == GS_KEY_REDRAW) {
-            redraw();
+            tbe_redraw();
             continue;
         }
         /* Menus get the key first (an open menu takes every key;

@@ -43,18 +43,26 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
   are the building blocks for a text editor. Keys held with Shift,
   Ctrl or Alt are read too (Shift-Left, Ctrl-Page Up), and Ctrl-Space
   reaches programs.
+- **App settings**: each app keeps each person's settings in
+  `Home/Settings/<app>.ini`, private to them, as `name = value` lines.
+  libgs reads and writes them (`userland/include/settings.h`), keeping
+  comments and any lines the app doesn't know.
 - **The Toolbox** (being built): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,
   the Event Manager, full-screen windows, menus, what the task menu
   needs (floating windows, tabs, lists, bars and alerts), and TextEdit,
   the editing area (typing, Shift-arrow selection, undo by word, find,
-  replace, cut, copy and paste, word wrap, line numbers). Try `tbdemo`:
+  replace, cut, copy and paste, word wrap, line numbers), and controls
+  and dialogs (buttons, check boxes, radio buttons, text fields,
+  `tb_new_dialog` and `tb_run_dialog`). Try `tbdemo`:
   Ctrl-Space opens the menus (arrow keys, Return, Esc), shortcuts like
   ^B work without opening them, the Window menu switches between its
   three windows (the third, notes.txt, is a TextEdit area), and ^Q
-  quits. `tbdemo FILE` opens a file in it (nothing is saved). See
-  `docs/toolbox-spec.md`.
+  quits. Window 1 has a button, a check box and radio buttons (Tab
+  moves between them, Space presses). ^F (Find…), ^G (Go to Line…) and
+  View > Text Settings… open dialogs. `tbdemo FILE` opens a file in it
+  (nothing is saved). See `docs/toolbox-spec.md`.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   It starts everything in `System/Startup`, then **login**, and restarts
   anything that stops (giving up after 5 quick failures).
@@ -90,8 +98,8 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
   everyone can read. Admins can do everything. `System/Users` is a public
   list of names (no passwords) so any program can show "paul" rather
   than a number. Older disks are upgraded automatically.
-- **Homes**: each user has `Apps`, `Desktop`, `Documents` and `Startup`
-  in their private home. Apps in `/Apps` are for everyone (admins
+- **Homes**: each user has `Apps`, `Desktop`, `Documents`, `Settings` and
+  `Startup` in their private home. Apps in `/Apps` are for everyone (admins
   install them); apps in `Home/Apps` are just for you.
 - **The task menu**: press **Ctrl-T** anywhere. It's the first program
   built on the Toolbox: a centred box over whatever is on screen. Three tabs, Tasks,
@@ -235,8 +243,10 @@ userland/
   include/toolbox.h  the Toolbox: windows, menus, controls, dialogs
   toolbox/         the Toolbox itself (built into libtb, linked only
                    into programs that use it)
+  include/settings.h  app settings files (Home/Settings)
   lib/             libgs itself (gs.c calls, memory.c malloc,
-                   screen.c full-screen helpers and keys)
+                   screen.c full-screen helpers and keys,
+                   settings.c app settings)
   system/          init, login, shell, taskmenu and tidy
   commands/        one file per command
   apps/            one file per app (built into an APP package)

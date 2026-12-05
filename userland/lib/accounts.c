@@ -347,5 +347,8 @@ int account_make_home(const struct account *a)
         make_owned(sub, a, GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE,
                                      GS_PERM_READ, GS_PERM_READ));
     }
+    /* Each app's settings for this person (settings.h): private. */
+    path_join(sub, sizeof(sub), home, "Settings");
+    make_owned(sub, a, GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
     return GS_OK;
 }

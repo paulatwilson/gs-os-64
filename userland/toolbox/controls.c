@@ -1,11 +1,17 @@
-/* The Toolbox's Control Manager, text version: labels, tabs, lists and
- * bars so far (text areas are TextEdit's, in textedit.c). Buttons, check boxes, radio buttons and text fields come
- * with step 4.
+/* The Toolbox's Control Manager, text version (text areas are
+ * TextEdit's, in textedit.c; keys are handled in window.c).
  *
- *   Tabs   Tasks  Shells  Activity    the current one white and underlined
- *   List   rows with a blue highlight bar, columns, a grey heading row
- *   Bar    ██████░░░░  60%
- *   Label  text */
+ *   Tabs       Tasks  Shells  Activity    the current one white and underlined
+ *   List       rows with a blue highlight bar, columns, a grey heading row
+ *   Bar        ██████░░░░  60%
+ *   Label      text
+ *   Button     [ Cancel ]  [< Find >]     the default has < >
+ *   Check box  [x] Match case
+ *   Radio set  (•) Down  ( ) Up
+ *   Text field [notes.txt____]            a one-line TextEdit area
+ *
+ * The control with the keys shows black on blue (a text field shows its
+ * cursor and white brackets instead). */
 
 #include "tb_private.h"
 
@@ -64,6 +70,129 @@ tb_control *tb_new_bar(tb_window *w, int row, int col, int cols)
     return tbc_new(w, TBC_BAR, row, col, 1, cols);
 }
 
+/* Counts the |-separated names in `names`. */
+static int count_names(const char *names)
+{
+    int n = 1;
+    for (const char *s = names; *s; s++)
+        n += *s == '|';
+    return n;
+}
+
+/* Copies the n-th |-separated name into out. */
+static void nth_name(const char *names, int n, char *out, usize max)
+{
+    const char *s = names;
+    for (int i = 0; i < n && s; i++) {
+        s = strchr(s, '|');
+        if (s)
+            s++;
+    }
+    usize len = 0;
+    if (s)
+        while (s[len] && s[len] != '|')
+            len++;
+    if (len >= max)
+        len = max - 1;
+    if (s)
+        memcpy(out, s, len);
+    out[len] = '\0';
+}
+
+tb_control *tb_new_button(tb_window *w, int row, int col, const char *name, int flags)
+{
+    tb_control *c = tbc_new(w, TBC_BUTTON, row, col, 1, 0);
+    if (c) {
+        c->text = tbx_strdup(name);
+        c->flags = flags;
+        c->columns = tbc_button_width(c);
+    }
+    return c;
+}
+
+tb_control *tb_new_check(tb_window *w, int row, int col, const char *name)
+{
+    tb_control *c = tbc_new(w, TBC_CHECK, row, col, 1, 4 + text_width(name, NULL));
+    if (c)
+        c->text = tbx_strdup(name);
+    return c;
+}
+
+/* Across: "(•) Spaces  ( ) Tabs". Down: one to a row. */
+static void radio_size(tb_control *c)
+{
+    int n = count_names(c->text), widest = 0, across = 0;
+    for (int i = 0; i < n; i++) {
+        char name[64];
+        nth_name(c->text, i, name, sizeof(name));
+        int w = 4 + text_width(name, NULL);
+        widest = w > widest ? w : widest;
+        across += w + (i ? 2 : 0);
+    }
+    bool down = c->flags & TB_RADIO_DOWN;
+    c->rows = down ? n : 1;
+    c->columns = down ? widest : across;
+}
+
+tb_control *tb_new_radio(tb_window *w, int row, int col, const char *names, int flags)
+{
+    tb_control *c = tbc_new(w, TBC_RADIO, row, col, 1, 1);
+    if (c) {
+        c->text = tbx_strdup(names);
+        c->flags = flags;
+        if (c->text)
+            radio_size(c);
+    }
+    return c;
+}
+
+/* The text area sits inside the brackets, so it's 2 narrower. */
+tb_control *tb_new_field(tb_window *w, int row, int col, int cols, const char *text)
+{
+    if (cols < 3)
+        cols = 3;
+    tb_text *t = tb_new_text(w, row, col + 1, 1, cols - 2, TB_TEXT_SINGLE_LINE);
+    if (!t)
+        return NULL;
+    if (text)
+        tb_text_set(t, text, strlen(text));
+    return tbt_control(t);
+}
+
+bool tbc_field(tb_control *c)
+{
+    return c && c->kind == TBC_TEXT && (tb_text_get_flags(c->te) & TB_TEXT_SINGLE_LINE);
+}
+
+int tbc_button_width(tb_control *c)
+{
+    bool deflt = tbw_default_button(c->window) == c || (c->flags & TB_BUTTON_DEFAULT);
+    return text_width(c->text ? c->text : "", NULL) + 4 + (deflt ? 2 : 0);
+}
+
+int tbc_button_number(tb_control *c)
+{
+    int n = 0;
+    for (tb_control *k = c->window->controls; k && k != c; k = k->next)
+        n += k->kind == TBC_BUTTON;
+    return n;
+}
+
+void tb_focus(tb_control *c)
+{
+    if (!c || c->hidden || !tbc_takes_keys(c))
+        return;
+    c->window->focus = c;
+    if (tbc_field(c))
+        tb_text_select_all(c->te);
+    tbx_invalidate();
+}
+
+tb_control *tb_get_focus(tb_window *w)
+{
+    return w ? tbw_focus(w) : NULL;
+}
+
 tb_control *tb_new_list(tb_window *w, int row, int col, int rows, int cols,
                         const char *headings, const int *widths)
 {
@@ -102,6 +231,12 @@ void tb_set_value(tb_control *c, int value)
     } else if (c->kind == TBC_BAR) {
         if (value > 100) value = 100;
         if (value < 0) value = 0;
+    } else if (c->kind == TBC_CHECK) {
+        value = value != 0;
+    } else if (c->kind == TBC_RADIO || c->kind == TBC_TABS) {
+        int n = c->text ? count_names(c->text) : 1;
+        if (value >= n) value = n - 1;
+        if (value < 0) value = 0;
     }
     if (c->value != value) {
         c->value = value;
@@ -113,14 +248,41 @@ void tb_set_text(tb_control *c, const char *text)
 {
     if (!c)
         return;
+    if (c->kind == TBC_TEXT) {              /* a text field, or any text area */
+        tb_text_set(c->te, text, strlen(text));
+        return;
+    }
     if (c->text && strcmp(c->text, text) == 0)
         return;
     char *s = tbx_strdup(text);
     if (s) {
         free(c->text);
         c->text = s;
+        if (c->kind == TBC_BUTTON)
+            c->columns = tbc_button_width(c);
+        else if (c->kind == TBC_CHECK)
+            c->columns = 4 + text_width(s, NULL);
+        else if (c->kind == TBC_RADIO)
+            radio_size(c);
         tbx_invalidate();
     }
+}
+
+usize tb_get_text(tb_control *c, char *out, usize max)
+{
+    if (!c)
+        return 0;
+    if (c->kind == TBC_TEXT)
+        return tb_text_get(c->te, out, max);
+    const char *s = c->text ? c->text : "";
+    usize len = strlen(s);
+    if (max) {
+        usize n = len < max ? len : max;
+        memcpy(out, s, n);
+        if (n < max)
+            out[n] = '\0';
+    }
+    return len;
 }
 
 void tb_set_colour(tb_control *c, int colour)
@@ -141,7 +303,8 @@ void tb_show_control(tb_control *c, bool show)
 
 bool tbc_takes_keys(tb_control *c)
 {
-    return c->kind == TBC_LIST || c->kind == TBC_TEXT;
+    return c->kind == TBC_LIST || c->kind == TBC_TEXT || c->kind == TBC_BUTTON
+        || c->kind == TBC_CHECK || c->kind == TBC_RADIO;
 }
 
 /* ---- Lists ---- */
@@ -306,6 +469,60 @@ static void paint_bar(tb_control *c, int row, int col, int cols)
     tbx_text(row, col + width, cols - width, percent, TB_DEFAULT, TB_DEFAULT, 0);
 }
 
+static bool has_keys(tb_control *c)
+{
+    return tb_front_window() == c->window && tbw_focus(c->window) == c;
+}
+
+static void paint_button(tb_control *c, int row, int col, int cols)
+{
+    char b[80];
+    bool deflt = tbw_default_button(c->window) == c;
+    snprintf(b, sizeof(b), deflt ? "[< %s >]" : "[ %s ]", c->text ? c->text : "");
+    bool focus = has_keys(c);
+    tbx_text(row, col, cols, b, focus ? TB_BLACK : TB_WHITE, focus ? TB_BLUE : TB_DEFAULT,
+             !focus && deflt ? TB_BOLD : 0);
+}
+
+static void paint_check(tb_control *c, int row, int col, int cols)
+{
+    bool focus = has_keys(c);
+    int fg = focus ? TB_BLACK : TB_DEFAULT, bg = focus ? TB_BLUE : TB_DEFAULT;
+    int x = tbx_text(row, col, cols, c->value ? "[x] " : "[ ] ", fg, bg, 0);
+    tbx_text(row, col + x, cols - x, c->text ? c->text : "", fg, bg, 0);
+}
+
+static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
+{
+    if (!c->text)
+        return;
+    bool focus = has_keys(c), down = c->flags & TB_RADIO_DOWN;
+    int n = count_names(c->text), x = col;
+    for (int i = 0; i < n; i++) {
+        char name[64], b[72];
+        nth_name(c->text, i, name, sizeof(name));
+        snprintf(b, sizeof(b), "%s %s", i == c->value ? "(\xe2\x80\xa2)" : "( )", name);   /* • */
+        bool lit = focus && i == c->value;
+        int r = down ? row + i : row, at = down ? col : x;
+        if (down && i >= rows)
+            break;
+        int room = col + cols - at;
+        if (room <= 0)
+            break;
+        x += tbx_text(r, at, room, b, lit ? TB_BLACK : TB_DEFAULT, lit ? TB_BLUE : TB_DEFAULT,
+                      i == c->value && !lit ? TB_BOLD : 0) + 2;
+    }
+}
+
+/* A text field: the TextEdit area, with brackets just outside it. */
+static void paint_field(tb_control *c, int row, int col, int cols)
+{
+    int colour = has_keys(c) ? TB_WHITE : TB_GREY;
+    tbx_text(row, col - 1, 1, "[", colour, TB_DEFAULT, 0);
+    tbt_paint(c->te, row, col, 1, cols);
+    tbx_text(row, col + cols, 1, "]", colour, TB_DEFAULT, 0);
+}
+
 void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
 {
     switch (c->kind) {
@@ -322,7 +539,19 @@ void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
         paint_bar(c, row, col, cols);
         break;
     case TBC_TEXT:
-        tbt_paint(c->te, row, col, rows, cols);
+        if (tbc_field(c))
+            paint_field(c, row, col, cols);
+        else
+            tbt_paint(c->te, row, col, rows, cols);
+        break;
+    case TBC_BUTTON:
+        paint_button(c, row, col, cols);
+        break;
+    case TBC_CHECK:
+        paint_check(c, row, col, cols);
+        break;
+    case TBC_RADIO:
+        paint_radio(c, row, col, rows, cols);
         break;
     }
 }

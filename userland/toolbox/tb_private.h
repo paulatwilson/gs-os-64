@@ -49,7 +49,8 @@ void tbx_invalidate(void);
 
 /* ---- Windows and controls (window.c, controls.c, alert.c) ---- */
 
-enum { TBC_LABEL, TBC_TABS, TBC_LIST, TBC_BAR, TBC_TEXT };
+enum { TBC_LABEL, TBC_TABS, TBC_LIST, TBC_BAR, TBC_TEXT,
+       TBC_BUTTON, TBC_CHECK, TBC_RADIO };
 
 struct list_row {
     char *text;                     /* cells, separated by | */
@@ -63,6 +64,7 @@ struct tb_control {
     int row, column, rows, columns;
     bool hidden;
     int value;
+    int flags;                      /* TB_BUTTON_DEFAULT, TB_RADIO_DOWN */
     int colour;
     char *text;                     /* label text; tab names "a|b|c" */
     /* lists */
@@ -83,6 +85,7 @@ struct tb_window {
     tb_window *made_next;           /* all windows, in the order made */
     tb_menu **menus;                /* the menu bar */
     int nmenus;
+    bool dialog;                    /* made by tb_new_dialog */
 };
 
 /* ---- Menus (menu.c) ---- */
@@ -111,9 +114,14 @@ void tbm_end(void);                 /* tb_end: closes menus, prints warnings */
 
 tb_control *tbc_new(tb_window *w, int kind, int row, int col, int rows, int cols);
 tb_control *tbw_focus(tb_window *w); /* the control that gets keys, or NULL */
+tb_control *tbw_default_button(tb_window *w);  /* the one Return presses, or NULL */
+int  tbc_button_width(tb_control *c);
+int  tbc_button_number(tb_control *c);          /* from 0, in the order made */
+bool tbc_field(tb_control *c);                  /* a one-line text field? */
 
 /* ---- Text areas (textedit.c) ---- */
 int  tbt_key(tb_text *t, int key, tb_event *e);   /* as tbw_key */
+tb_control *tbt_control(tb_text *t);
 void tbt_paint(tb_text *t, int row, int column, int rows, int columns);
 
 void tbw_paint(void);               /* windows, then any alert, into the grid */
@@ -123,6 +131,7 @@ void tbc_paint(tb_control *c, int row, int column, int rows, int columns);
 bool tbc_takes_keys(tb_control *c);
 void tba_paint(void);               /* the alert, if one is up */
 void tbx_paint_and_send(void);
+void tbe_redraw(void);              /* Ctrl-L: send everything, note a resize */
 char *tbx_strdup(const char *s);
 void tbx_box(int row, int column, int rows, int columns, int colour);   /* a frame */
 

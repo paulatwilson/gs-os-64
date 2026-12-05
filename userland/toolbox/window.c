@@ -15,7 +15,10 @@
  *   └──────────────────────────────┘
  *
  * A full-screen window: a thin rainbow strip, the title on a rule, the
- * info bar if set, the content, then a rule and the key bar if set. */
+ * info bar if set, the content, then a rule and the key bar if set.
+ *
+ * Buttons at row TB_BUTTON_ROW go in a row of their own under the
+ * content, right-aligned, with a blank row above (dialogs use this). */
 
 #include "tb_private.h"
 
@@ -117,18 +120,28 @@ struct layout {
     int title_row;
     int content_row, content_col, content_rows, content_cols;
     int keys_row;                           /* -1 if none */
+    int buttons_row;                        /* -1 if none */
 };
+
+static bool has_button_row(tb_window *w)
+{
+    for (tb_control *c = w->controls; c; c = c->next)
+        if (c->kind == TBC_BUTTON && c->row == TB_BUTTON_ROW && !c->hidden)
+            return true;
+    return false;
+}
 
 static void layout(tb_window *w, struct layout *l)
 {
     int rows, cols;
     tbx_size(&rows, &cols);
     bool keys = w->keys[0] != '\0';
+    bool buttons = has_button_row(w);
     if (w->flags & TB_WINDOW_FLOATING) {
         int cr = w->rows, cc = w->columns;
         if (cc > cols - 4) cc = cols - 4;
         if (cc < 1) cc = 1;
-        int extra = 5 + (keys ? 1 : 0);
+        int extra = 5 + (keys ? 1 : 0) + (buttons ? 2 : 0);
         if (cr > rows - extra) cr = rows - extra;
         if (cr < 1) cr = 1;
         l->width = cc + 4;
@@ -143,7 +156,8 @@ static void layout(tb_window *w, struct layout *l)
         l->content_col = l->left + 2;
         l->content_rows = cr;
         l->content_cols = cc;
-        l->keys_row = keys ? l->content_row + cr : -1;
+        l->buttons_row = buttons ? l->content_row + cr + 1 : -1;
+        l->keys_row = keys ? l->content_row + cr + (buttons ? 2 : 0) : -1;
     } else {
         l->top = l->left = 0;
         l->width = cols;
@@ -154,9 +168,10 @@ static void layout(tb_window *w, struct layout *l)
         l->content_col = 0;
         l->content_cols = cols;
         l->keys_row = keys ? rows - 1 : -1;
-        l->content_rows = (keys ? rows - 2 : rows) - l->content_row;
+        l->content_rows = (keys ? rows - 2 : rows) - l->content_row - (buttons ? 2 : 0);
         if (l->content_rows < 0)
             l->content_rows = 0;
+        l->buttons_row = buttons ? l->content_row + l->content_rows + 1 : -1;
     }
 }
 
@@ -235,6 +250,28 @@ static void paint_full(tb_window *w, struct layout *l)
     }
 }
 
+/* The row of buttons, right-aligned to the content, two spaces apart. */
+static void paint_button_row(tb_window *w, struct layout *l)
+{
+    int width = -2;
+    for (tb_control *c = w->controls; c; c = c->next)
+        if (c->kind == TBC_BUTTON && c->row == TB_BUTTON_ROW && !c->hidden)
+            width += tbc_button_width(c) + 2;
+    int x = l->content_col + l->content_cols - width;
+    if (x < l->content_col)
+        x = l->content_col;
+    for (tb_control *c = w->controls; c; c = c->next) {
+        if (c->kind == TBC_BUTTON && c->row == TB_BUTTON_ROW && !c->hidden) {
+            int bw = tbc_button_width(c);
+            int room = l->content_col + l->content_cols - x;
+            if (room <= 0)
+                break;
+            tbc_paint(c, l->buttons_row, x, 1, bw < room ? bw : room);
+            x += bw + 2;
+        }
+    }
+}
+
 static void paint_window(tb_window *w)
 {
     struct layout l;
@@ -243,9 +280,13 @@ static void paint_window(tb_window *w)
         paint_floating(w, &l);
     else
         paint_full(w, &l);
+    if (l.buttons_row >= 0)
+        paint_button_row(w, &l);
     for (tb_control *c = w->controls; c; c = c->next) {
-        if (c->hidden || c->row == TB_TITLE_BAR || c->row >= l.content_rows || c->column >= l.content_cols)
+        if (c->hidden || c->row < 0 || c->row >= l.content_rows || c->column >= l.content_cols)
             continue;
+        if (c->kind == TBC_BUTTON)
+            c->columns = tbc_button_width(c);     /* [< >] if it became the default */
         /* 0 rows or columns (text areas): the rest of the window. */
         int rows = c->rows > 0 ? c->rows : l.content_rows - c->row;
         int cols = c->columns > 0 ? c->columns : l.content_cols - c->column;
@@ -291,6 +332,49 @@ tb_control *tbw_focus(tb_window *w)
     return w->focus;
 }
 
+/* Moves the keys to the next control that takes them (by 1), or the
+ * one before (by -1), in the order they were made, going round. */
+static int next_control(tb_window *w, tb_control *f, int by)
+{
+    tb_control *list[64];
+    int n = 0, at = 0;
+    for (tb_control *c = w->controls; c && n < 64; c = c->next)
+        if (usable(c)) {
+            if (c == f)
+                at = n;
+            list[n++] = c;
+        }
+    if (n)
+        tb_focus(list[(at + by + n) % n]);
+    return 1;
+}
+
+/* A button pressed, a box ticked, a radio set changed. */
+static int press(tb_control *c, tb_event *e)
+{
+    e->kind = TB_EVENT_CONTROL;
+    e->control = c;
+    e->window = c->window;
+    e->item = c->value;
+    tbx_invalidate();
+    return 2;
+}
+
+/* The button Return presses: one made with TB_BUTTON_DEFAULT, or in a
+ * dialog the last button. */
+tb_control *tbw_default_button(tb_window *w)
+{
+    tb_control *last = NULL;
+    for (tb_control *c = w->controls; c; c = c->next) {
+        if (c->kind != TBC_BUTTON || c->hidden)
+            continue;
+        if (c->flags & TB_BUTTON_DEFAULT)
+            return c;
+        last = c;
+    }
+    return w->dialog ? last : NULL;
+}
+
 static tb_control *first_tabs(tb_window *w)
 {
     for (tb_control *c = w->controls; c; c = c->next)
@@ -327,10 +411,36 @@ int tbw_key(int key, tb_event *e)
     }
 
     tb_control *f = tbw_focus(w);
+    bool area = f && f->kind == TBC_TEXT && !tbc_field(f);
+    if (area && key == (GS_KEY_TAB | GS_KEY_SHIFT))
+        return next_control(w, f, 1);    /* Tab types here, so Shift-Tab moves on */
     if (f && f->kind == TBC_TEXT) {
         int used = tbt_key(f->te, key, e);
         if (used)
             return used;
+    }
+    if (f && f->kind == TBC_BUTTON && (key == ' ' || key == GS_KEY_RETURN))
+        return press(f, e);
+    if (f && f->kind == TBC_CHECK && key == ' ') {
+        tb_set_value(f, !f->value);
+        return press(f, e);
+    }
+    if (f && f->kind == TBC_RADIO) {
+        int n = 1, to = -1;
+        for (const char *s = f->text; s && *s; s++)
+            n += *s == '|';
+        if (key == ' ')
+            to = (f->value + 1) % n;
+        else if (base == GS_KEY_LEFT || base == GS_KEY_UP)
+            to = f->value > 0 ? f->value - 1 : 0;
+        else if (base == GS_KEY_RIGHT || base == GS_KEY_DOWN)
+            to = f->value < n - 1 ? f->value + 1 : n - 1;
+        if (to >= 0) {
+            if (to == f->value)
+                return 1;
+            tb_set_value(f, to);
+            return press(f, e);
+        }
     }
     if (f && f->kind == TBC_LIST) {
         int visible = f->rows - (f->headings ? 1 : 0);
@@ -359,6 +469,14 @@ int tbw_key(int key, tb_event *e)
         }
     }
 
+    /* Return presses the default button (a list or text area with the
+     * keys used it already). */
+    if (key == GS_KEY_RETURN) {
+        tb_control *d = tbw_default_button(w);
+        if (d)
+            return press(d, e);
+    }
+
     tb_control *tabs = first_tabs(w);
     if (tabs && (base == GS_KEY_LEFT || base == GS_KEY_RIGHT))
         return change_tab(tabs, base == GS_KEY_RIGHT ? 1 : -1, w, e);
@@ -370,17 +488,7 @@ int tbw_key(int key, tb_event *e)
         int by = (key & GS_KEY_SHIFT) ? -1 : 1;
         if (takers < 2)
             return tabs ? change_tab(tabs, by, w, e) : 0;
-        /* Move to the next (or, with Shift, the previous) control. */
-        tb_control *list[32];
-        int n = 0, at = 0;
-        for (tb_control *c = w->controls; c && n < 32; c = c->next)
-            if (usable(c)) {
-                if (c == f)
-                    at = n;
-                list[n++] = c;
-            }
-        w->focus = list[(at + by + n) % n];
-        return 1;
+        return next_control(w, f, by);
     }
     return 0;
 }

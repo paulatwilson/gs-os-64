@@ -61,7 +61,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - Deleting needs D on the item itself; renaming needs U on the item; moving it to another folder needs D on the item and C on the new folder
 - New items start as: folders `CRUD- -R--- -R---`, files `-RUD- -R--- -R---`, programs `-RUDX -R--X -R--X`, APP packages `CRUDX -R--X -R--X`
 - A program needs X to run; with no X for anyone, not even an admin can run it
-- Homes (`Users/<name>`) are `CRUD- ----- -----`, private all the way down. Each has `Apps`, `Desktop`, `Documents` and `Startup`, added at login if missing
+- Homes (`Users/<name>`) are `CRUD- ----- -----`, private all the way down. Each has `Apps`, `Desktop`, `Documents`, `Settings` and `Startup`, added at login if missing (`Settings` is private: `CRUD- ----- -----`)
 - Apps: `/Apps` is for everyone and only admins install there; `Home/Apps` is just for you. Whoever installs an app owns it, so they can always delete it
 - Admins can do everything, with no second password prompt (a sudo-style confirmation could come later)
 - A "run as owner" flag (like Unix setuid) lets `password` update the accounts file for ordinary users; only admins may set it
@@ -321,7 +321,8 @@ The filesystem is a modern successor to the ProDOS volume format.
 - A package is a folder with the file type APP; the Finder shows it as one app
 - Running the folder runs the app: a file inside holds the instructions, such as which binary to start
 - The instructions file is `package.info`, and it is hidden
-- App settings live inside the package, in a `Settings` folder with one folder per user, each owned by that user; deleting the package removes everything
+- App settings live in each person's home, in `Home/Settings`, one file per app named after it (`GS Edit.ini`), so they stay private with no extra rules. Deleting a package leaves its settings behind (Paul's decision, 5 Dec 2026: the kernel shouldn't police settings folders inside packages)
+- Settings files are `name = value` lines with the INI type; the standard is in `docs/editor-spec.md`. Built 5 Dec 2026: libgs `settings.h` / `settings.c` (open, read on/off, numbers and text, set, save). Saving keeps comments and unknown lines, leaves a line alone if it already means the same (`ON` for on), and never saves over a file it couldn't read properly (too big, unreadable, or not text)
 
 Example package:
 
@@ -331,9 +332,6 @@ Note Pad          (APP)
   note pad        the program
   Help
   Sounds
-  Settings
-    Paul
-    Guest
 ```
 
 **File types** (built after 0.7)
@@ -425,7 +423,8 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - Built so far: the screen grid and the Event Manager (step 1), full-screen windows and switching between them (step 2), and menus (step 3): a menu bar opened with Ctrl-Space, Ctrl-letter shortcuts, ticked and disabled items, and a Window menu added in text when a program has several windows. Try them with `tbdemo`. Step 5 was brought forward: the task menu (Ctrl-T) runs on the Toolbox, with floating windows, tabs, lists, bars and alerts. Its "Stop?" question is a Caution alert
 - Step 6, TextEdit, done (5 Dec 2026): an editing area (`tb_new_text`) kept in a gap buffer. Arrows, Home, End, Page Up and Down, Ctrl-arrows by word, Shift to select; undo and redo grouped by word; find, replace all, go to line; cut, copy and paste through the Scrap (per program for now); word wrap, line numbers, read-only, tabs as spaces, auto-indent; UTF-8, with wide characters taking two cells. It can keep the window's info bar showing the line and column. Try it in `tbdemo`'s third window
 - Ctrl-C is no longer reserved in Toolbox programs: only the shell uses it, so programs can have it for Copy
-- Order from here (Paul's decision): buttons, check boxes, text fields and dialogs next (step 4), then the Open and Save dialogs (step 7)
+- Step 4, controls and dialogs, done (5 Dec 2026): buttons (`[ Cancel ]`, the default `[< Find >]`), check boxes (`[x] Match case`), radio sets (`(•) Down  ( ) Up`, one control holding all the choices) and text fields (`[notes.txt___]`, a one-line TextEdit area, so selection, undo, cut, copy and paste come free). Tab and Shift-Tab move between them; Space presses, ticks or moves; Return presses the focused button or the default. Dialogs: `tb_new_dialog` makes one, the program adds controls, and `tb_run_dialog` runs it until a button is pressed, returning its number (or -1 for Esc). The dialog keeps its values, so it can be run again. Paul's decisions: text fields reuse TextEdit; a radio set is one control; only buttons end a dialog (the IIgs's ModalDialog, cut down); in a multi-line text area Tab types, so Shift-Tab moves on out of it. A dialog gives its text fields ^Z ^Y ^X ^C ^V ^A itself, since the menus are off while it's up
+- Order from here (Paul's decision): the Open and Save dialogs (step 7), then version 0.8
 
 **Start-up** (like launchd on macOS or systemd on Linux)
 
