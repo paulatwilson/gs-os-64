@@ -11,6 +11,9 @@
  *   - Starts System/nameupdate once, to bring the list of command and app
  *     names up to date (it ends when it's done, so it isn't kept running).
  *   - Starts login, which asks who's there and starts their shell.
+ *   - Starts System/windowserver once the startup screen has faded: it
+ *     takes the screen, the keyboard and the pointer. With no screen it
+ *     ends straight away, which is fine: it isn't started again.
  *   - Keeps them running: if one stops, it's started again. A service
  *     that keeps failing straight away is given up on after 5 tries, so
  *     a broken one can't take over the computer. */
@@ -29,6 +32,7 @@ struct service {
     int  retries;
     u64  started;
     bool given_up;
+    bool may_finish;       /* ending with 0 means "nothing to do": don't restart it */
 };
 
 static struct service services[MAX_SERVICES];
@@ -168,8 +172,11 @@ int main(int argc, char **argv)
     bool names_done = names_id < 0;
     if (names_done)
         step_done();
+    char windowserver[512];
+    path_join(windowserver, sizeof(windowserver), root, "System/windowserver");
+    bool windowserver_started = false;
     for (;;) {
-        bool starting = !names_done || (boot_id >= 0 && !progress_sent);
+        bool starting = !names_done || (boot_id >= 0 && !progress_sent) || !windowserver_started;
         gs_sleep(starting ? 20 : 500);
         struct gs_task_info list[32];
         int n = gs_tasks(list, 32);
@@ -185,8 +192,11 @@ int main(int argc, char **argv)
             struct service *s = &services[i];
             if (s->given_up || (s->id >= 0 && running(s->id, list, n)))
                 continue;
-            if (s->id >= 0)
-                gs_wait(s->id);              /* collect how it ended */
+            int code = s->id >= 0 ? gs_wait(s->id) : -1;   /* collect how it ended */
+            if (s->may_finish && code == 0) {
+                s->given_up = true;          /* finished: it had nothing to do */
+                continue;
+            }
 
             if (s == the_login) {            /* login always comes back */
                 start(s);
@@ -202,6 +212,21 @@ int main(int argc, char **argv)
             }
             printf(C_GREY "\n  [init] %s stopped; starting it again." C_RESET "\n", s->name);
             start(s);
+        }
+
+        /* The window server, once the startup screen has given the
+         * screen back. (After the check above: `list` is from before it
+         * started.) */
+        if (!windowserver_started) {
+            if (boot_id >= 0 && !running(boot_id, list, n)) {
+                gs_wait(boot_id);
+                boot_id = -1;
+            }
+            if (boot_id < 0) {
+                add("windowserver", windowserver);
+                services[count - 1].may_finish = true;
+                windowserver_started = true;
+            }
         }
     }
 }

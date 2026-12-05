@@ -282,7 +282,7 @@ this; GS/OS 64 changes it so Ctrl-A can reach programs, for Select All.)
 | `make new-disk`   | Throw away the disk image and start fresh     |
 | `make clean`      | Delete build files (keeps the disk image)     |
 | `make sounds`     | Build our sounds (the startup chime) into `build/sounds` (needs Python 3, nothing else) |
-| `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Woz.40, Woz.40 Inverse and Estridge.86, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
+| `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Estridge.64, Woz.40, Woz.40 Inverse and Estridge.86, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
 
 ## The disk image
 
@@ -396,6 +396,7 @@ tools/             mkvol, the Mac disk tool; build-sounds.py for our
 fonts/ada64/       Our font Ada.64 (both faces), as source
 fonts/woz40/       Woz.40, in the style of the Apple II text screen (normal and inverse)
 fonts/estridge86/  Estridge.86, in the style of the IBM PC's VGA text (code page 437)
+fonts/estridge64/  Estridge.64, a modern take on the IBM PC's VGA text (code page 437)
 disk/              Files copied onto a new disk image
 ```
 
@@ -479,8 +480,9 @@ under the badge in Ada.64.
 Stage 2 is built: the boot chime. GS/OS 64 has a sound card (virtio-sound),
 and the startup screen fades in, glides its bar along and plays "Swell",
 our own chime, before fading out.
-Next: mouse and keyboard, the graphical login, the CLI on screen,
-windows, the Finder and menus.
+GS/Term is built too: with Start in set to CLI, the shell appears on the
+GS/OS screen in Ada.64 Mono (keys still come over the serial line).
+Next: mouse and keyboard, the graphical login, windows, the Finder and menus.
 
 ## Licence
 

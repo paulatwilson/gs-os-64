@@ -61,6 +61,8 @@ int gs_claim(const char *path, bool wait)
     }
 }
 int  gs_console(int what, int arg) { return (int)call(GS_CALL_CONSOLE, (u64)what, (u64)arg, 0); }
+int  gs_console_mirror(void *buf, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_MIRROR, (u64)buf, len); }
+int  gs_console_type(const void *keys, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_TYPE, (u64)keys, len); }
 int  gs_wait_hotkey(void)       { return (int)call(GS_CALL_WAIT_HOTKEY, 0, 0, 0); }
 int  gs_read_key(u64 ms)        { return (int)call(GS_CALL_READ_KEY, ms, 0, 0); }
 int  gs_free_memory(void *block) { return (int)call(GS_CALL_FREE_MEMORY, (u64)block, 0, 0); }
@@ -159,6 +161,23 @@ int  gs_screen_show(u32 x, u32 y, u32 w, u32 h)
 {
     struct gs_rect r = { x, y, w, h };
     return (int)call(GS_CALL_SCREEN, GS_SCREEN_SHOW, (u64)&r, 0);
+}
+int  gs_screen_pointer(const u32 *pixels, u32 hot_x, u32 hot_y)
+{
+    if (!pixels)
+        return (int)call(GS_CALL_SCREEN, GS_SCREEN_POINTER, 0, 0);
+    struct gs_pointer p = { pixels, hot_x, hot_y };
+    return (int)call(GS_CALL_SCREEN, GS_SCREEN_POINTER, (u64)&p, 0);
+}
+int  gs_screen_pointer_at(u32 x, u32 y)
+{
+    return (int)call(GS_CALL_SCREEN, GS_SCREEN_POINTER_AT, (u64)x | (u64)y << 32, 0);
+}
+int  gs_input_open(struct gs_input_info *i)    { return (int)call(GS_CALL_INPUT, GS_INPUT_OPEN, (u64)i, 0); }
+int  gs_input_close(void)                      { return (int)call(GS_CALL_INPUT, GS_INPUT_CLOSE, 0, 0); }
+int  gs_input_collect(struct gs_input_event *e, int max, u64 wait_ms)
+{
+    return (int)call4(GS_CALL_INPUT, GS_INPUT_COLLECT, (u64)e, max > 0 ? (u64)max : 0, wait_ms);
 }
 int  gs_sound_play(const void *samples, u32 bytes, u32 rate, u32 channels)
 {

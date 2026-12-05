@@ -32,6 +32,7 @@
 #define VIRTIO_MAGIC        0x74726976     /* "virt" */
 #define VIRTIO_DEVICE_BLOCK 2
 #define VIRTIO_DEVICE_GPU   16
+#define VIRTIO_DEVICE_INPUT 18
 
 #define VIRTIO_STATUS_ACK         1
 #define VIRTIO_STATUS_DRIVER      2

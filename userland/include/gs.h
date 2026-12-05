@@ -72,6 +72,8 @@ int  gs_release(const char *path);
 
 /* ---- Keyboard and screen ---- */
 int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */
+int  gs_console_mirror(void *buf, u32 len);   /* GS/Term: screen bytes since last time */
+int  gs_console_type(const void *keys, u32 len);   /* the window server: keys for the front console */
 int  gs_wait_hotkey(void);             /* waits for Ctrl-T */
 /* One byte from the keyboard, 0 to 255 (0 is Ctrl-Space), or
  * GS_ERR_NO_KEY if none came in time. Most programs want gs_get_key. */
@@ -158,6 +160,20 @@ int  gs_volume(struct gs_volume_info *info);
 int  gs_screen_open(struct gs_screen_info *info);
 int  gs_screen_show(u32 x, u32 y, u32 width, u32 height);
 int  gs_screen_close(void);
+/* The pointer, drawn by the display on top of the screen (the screen's
+ * owner only). gs_screen_pointer sets its picture, GS_POINTER_SIZE dots
+ * square, and shows it; NULL hides it. gs_screen_pointer_at moves its
+ * hot spot, in dots. */
+int  gs_screen_pointer(const u32 *pixels, u32 hot_x, u32 hot_y);
+int  gs_screen_pointer_at(u32 x, u32 y);
+
+/* ---- Keyboard and pointer (system programs only: see GS_CALL_INPUT in gs_api.h) ----
+ * The window server's: gs_input_collect waits up to wait_ms (GS_FOREVER
+ * to wait as long as it takes) and gives how many events it filled in,
+ * 0 if none came. Letters come from keyboard.h. */
+int  gs_input_open(struct gs_input_info *info);
+int  gs_input_collect(struct gs_input_event *events, int max, u64 wait_ms);
+int  gs_input_close(void);
 
 /* ---- Letterboxes: messages between programs (see GS_CALL_LETTERBOX in gs_api.h) ----
  * gs_box_open gives a box number (or an error); gs_box_collect waits up to

@@ -98,10 +98,11 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
 - **Hidden characters as tiny capitals.** GS/Edit shows control characters as Unicode's pictures (␍ and 33 others, U+2400 to U+2421). Each is its short name (CR, ESC, NUL) in capitals 3 dots wide and 5 tall, drawn dot by dot because that's too small for curves. Chosen over pictures for a few (mixed) and one box for all (can't tell them apart).
 - **All of MouseText**, the Apple II's 32 interface symbols: the IIgs set, plus the IIe's running man. Unicode gives both versions their own code points (the IIe's $46 and $47 are U+1FBB2 and U+1FBB3; the IIgs's are U+1FBB4 and U+1FB81), so both fit side by side.
 - **The Apple logos drawn for now** (MouseText $40 and $41, which Unicode leaves out). Our own drawing, in the private use area: solid apple U+F8FF (Apple's own spot for it) and U+F813, open apple U+F812. **To revisit if GS/OS goes public**: the logo is Apple's trademark. Removing them is just deleting two entries.
-- **The terminal cursor** (5 Dec 2026): the Apple IIe's delete character, a 5 by 5 checker, at U+F814 in the private use area, in Ada.64, Woz.40 and Estridge.86. In Ada its squares are 1.5 dots (sharp at 26 points, soft at 13), centred on ] to the nearest half dot.
+- **The terminal cursor** (5 Dec 2026): the Apple IIe's delete character, a 5 by 5 checker, at U+F814 in the private use area, in Ada.64, Woz.40, Estridge.86 and Estridge.64. In Ada and Estridge its squares are 1.5 dots (sharp at 26 points, soft at 13), centred on ] to the nearest half dot.
 - **Our own fonts only** (Paul, 5 Dec 2026): "I want us to make our own fonts, not use anyone else's." Other fonts are references for the style, never copied.
 - **Woz.40 and Woz.40 Inverse** (5 Dec 2026): our own font in the style of the Apple II's text screen, with an inverse face. Source and notes in `fonts/woz40/`.
-- **Estridge.86** (5 Dec 2026): our own font in the style of the IBM PC's VGA text screen, all of code page 437, after Don Estridge, who led the IBM PC team. Source and notes in `fonts/estridge86/`. **Estridge.64**, a modern take on it, is next.
+- **Estridge.86** (5 Dec 2026): our own font in the style of the IBM PC's VGA text screen, all of code page 437, after Don Estridge, who led the IBM PC team. Source and notes in `fonts/estridge86/`.
+- **Estridge.64** (5 Dec 2026): our own modern take on the VGA font, the smooth sibling of Estridge.86, for the terminal. All of code page 437 plus the cursor, in Ada.64 Mono's 8 by 16 dot cell. Paul chose the "modern" look of three sketches: 2-dot upright strokes and 1-dot level ones (the PC look), smooth round corners, no slab feet, round box corners. Chosen over keeping the slab feet and over corners cut at an angle. Source and notes in `fonts/estridge64/`.
 
 **The dot grid** (the root fix for "no hinting"):
 
@@ -305,7 +306,7 @@ Tested (cloud workspace, QEMU 8.2, on test disks):
 
 Not tested: sound on Paul's Mac (coreaudio), and the new window size there.
 
-## Stage 3 decided (5 Dec 2026): keyboard and mouse
+## Stage 3 done (5 Dec 2026): keyboard and mouse
 
 Paul's choices, asked one at a time:
 
@@ -322,7 +323,44 @@ Paul's choices, asked one at a time:
 - **Read by our own JSON reader** in libgs, checking every length and depth, fuzzed on Linux under the address checker, like the font and WAV checkers. Chosen over jsmn (it only finds where things are) and cJSON (thousands of lines, a tree of small pieces).
 - **Three layouts:** `British (Mac)` (the default for now, since Paul tests on a Mac), `British` (PC, the Pi 400's UK keyboard) and `US`. A Mac's British keyboard and a PC's put some symbols in different places (Shift-2 is `@` on a Mac, `"` on a PC).
 
-Still to check while building: whether QEMU's Mac window hides the Mac pointer over a tablet; how QEMU passes the Mac's own repeats; whether the `§` and `` ` `` keys come through swapped on a British Mac keyboard; whether QEMU's window keeps Command-key shortcuts for itself.
+**Decided on the way (Paul's choice): the window server lends the screen to GS/Term.** GS/Term (stage 5, built early by another session) also wanted the screen. Now GS/Term asks the window server for it through the `windowserver` letterbox. The window server hides its pointer and gives the screen back, but keeps the keyboard and types each key into the front console, as the serial line would. When GS/Term ends (logout), it takes the screen back. One owner of input, as the spec says. Chosen over the window server giving up the keyboard too (two programs decoding keys) and only starting in Desktop mode (no keyboard for the CLI on screen).
+
+### What's built
+
+- **The driver:** `kernel/hal/qemu-virt/input.c`, virtio-input (device 18), for up to 4 devices. It asks each what it is (a keyboard has the A key; a mouse moves by; a tablet is at), hands it 64 buffers and uses its interrupt. Linux key numbers become USB ones by one table. Repeats are dropped (value 2, or a "down" for a key already down). Moves and positions are gathered until the end of each report, then sent before any button changes in it, so a click lands where the pointer is. A tablet's range is scaled to 0 to 65535, to the nearest step.
+- **Device interrupts:** the first in GS/OS. The GIC needed each one aimed at CPU 0 (`GICD_ITARGETSR` in `board.c`). When an input interrupt wakes the window server and the CPU was idle, it runs at once, not at the next heartbeat.
+- **The hardware pointer:** `hal_pointer_image`, `hal_pointer_move`, `hal_pointer_hide` in `hal.h`, on virtio-gpu's pointer queue (queue 1) in `screen.c`. A 64 by 64 picture with real see-through.
+- **The kernel's side:** `kernel/core/input.c`, `GS_CALL_INPUT` (43): `GS_INPUT_OPEN`, `_COLLECT` (up to 32 events a call, sleeping until one comes), `_CLOSE`, system programs only, one at a time. A queue of 256; from three-quarters full, a move is merged into the one before it if that was a move too (never across a click); a full queue counts events as lost. The start-up list says `Keyboard and pointer: keyboard tablet` (or `none`). The screen call gained `GS_SCREEN_POINTER` and `GS_SCREEN_POINTER_AT`; the pointer is hidden when the screen is given back. `GS_CONSOLE_TYPE` (14, system only) types bytes into the front console as if from serial, Ctrl-T, Ctrl-N and Ctrl-E included.
+- **Stopping wakes:** a program asked to stop while asleep (a long `gs_sleep`, waiting for a message or a key) is woken, so it stops at once, not up to a minute later. Found when the window server took a minute to stop. Every kernel wait loops and checks again, so waking early is safe.
+- **JSON:** `userland/include/json.h`, `userland/lib/json.c`, our own reader (RFC 8259). Every string checked as proper UTF-8, nesting at most 64 deep, text at most 4 MB. A key used twice in one object and `\u0000` are refused. Errors give the line: "line 12: expected , or ]".
+- **Layouts:** `userland/include/keyboard.h`, `userland/lib/keyboard.c`: `gs_keyboard_open`, `gs_keyboard_type` (a key and the modifiers held give 0, 1 or 2 characters), dead keys, Caps Lock (Shift's letter only where the plain one is a small letter, so 2 stays 2), `gs_key_name`. Ctrl or the system key held types nothing (a shortcut).
+- **The layout files:** `disk/keyboards/*.json`, on the disk in `System/Keyboards` under their own `"name"`: `British (Mac)`, `British`, `US`. One key per line, so they're easy to read and change. British (Mac) follows the key numbers QEMU's Mac window sends: the § key as 0x64, the ` key by Z as 0x35.
+- **`System/windowserver`** (`userland/system/windowserver.c`): init starts it once the startup screen has gone (a service that may finish: with no screen it ends with 0 and isn't restarted). It fills the screen with #1C1C24, shows the pointer (black, white edge, drawn with Ink on whole points so its straight edges are crisp), follows the tablet or mouse, keeps track of the modifier keys one by one (letting go of one Shift with the other held still counts), makes repeats (500 ms, then every 33 ms), and prints keys and clicks in grey on the system console. While lent, keys go to the front console as xterm's codes (arrows `ESC [ A`, with modifiers `ESC [ 1 ; m A`, Backspace 127, Ctrl and a letter its control code).
+- **GS/Term:** asks for the screen each time it finds it busy (`userland/include/windowserver.h`, `WINDOWSERVER_LEND_SCREEN`), so it works whichever starts first.
+- **`make run`** adds `-device virtio-keyboard-device -device virtio-tablet-device`. `make run-text` has neither.
+
+### Tested (cloud workspace, QEMU 8.2, test disks)
+
+A small VNC client (kept out of the repo) stands in for the Mac window: it moves the tablet, clicks and types, and receives the pointer's picture from QEMU. QEMU's `screendump` doesn't include the hardware pointer, so screenshots are the screen with that picture drawn on at the pointer's place.
+
+- The screen dark grey with the pointer; clicks reported at exactly the dots sent, corners included (0,0 and 1919,1079); right button and wheel.
+- Keys through QEMU's monitor: `@` `"` `#` `€` on British (Mac); Alt-E then E gives é, then U gives Ü, then X gives ´x; Caps Lock gives A but 2 stays 2; § and ±; F5; keypad; Ctrl-C and Command-Q type nothing; a held key repeats 30 times in 1.5 s.
+- A mouse instead of a tablet: moves from the middle, stopping at the screen's edges.
+- The queue, with a test program (kept out of the repo) not collecting for 5 s while 1,200 moves and 6 key presses came in at 1,000 a second: 212 events, every key in order, moves merged after three-quarters full, nothing lost, the last position exact.
+- Stopping the window server from the task menu: it stops at once (after the fix above), init starts it again, and the pointer comes back.
+- With GS/Term: a CLI login, GS/Term borrows the screen (pointer hidden), and keys typed in the "window" run `cat -v` and type `@é#` at the prompt; Up brings back history; Ctrl-T opens the task menu; `logout` typed there ends GS/Term and the window server takes the screen back with the pointer.
+- `make run-text`: `Keyboard and pointer: none`, no window server, login and `tbdemo` as before.
+- The JSON reader and layouts on Linux under the address and undefined-behaviour checkers: 30 layout tests, 11 broken layouts refused with reasons, and 200,000 damaged files, each refused or read safely, agreeing every time with a strict standard check.
+
+Found along the way: QEMU itself drops whole reports when a device's 64 buffers fill in one instant (1,200 moves sent in under a millisecond). A real mouse sends 60 to 125 a second, and GS/OS hands buffers back at once from the interrupt.
+
+### Not tested, and known
+
+- Not on Paul's Mac: whether the Mac pointer shows on top of GS/OS's in the window (two pointers), whether § and ` come through swapped on a British Mac keyboard, and whether QEMU's window keeps Command-key shortcuts (Command-Q quits QEMU).
+- The Alt layers of `British (Mac)` and `British` are from what macOS's and Windows' layouts type, not checked against real machines. Left Alt is treated as AltGr on the PC layout.
+- The layout, repeat pause and speed are the defaults: per-person settings wait for the graphical login. Before anyone logs in, keys and clicks are printed at the login prompt on serial, so they can land in the middle of it.
+- **Waiting for several things at once:** there's no call to wait for input and a letter together. The window server waits for input at most 100 ms, then looks at its letterbox, and while the screen is lent it checks every half second whether the borrower has ended. Cheap, but it is polling: the root fix is a kernel call to wait for any of several things (input, letterboxes, a time), which the window server will need for windows anyway. To ask Paul.
+- A mouse moves one dot per step, with no speed or acceleration yet (the Mouse panel).
 
 ## Stages
 
@@ -332,9 +370,16 @@ The build plan's steps 16 to 22 still all happen, but in a new order, because th
 
 1. **Startup screen and our font** (16): the virtio-gpu driver in the hardware layer, the screen interface, Ink, our font (inspired by the IIgs Shaston font), and the startup screen with the badge, "GS/OS 64" in our own lettering and the progress bar. Then the text login on serial, exactly as now. QEMU gets a window; screenshots taken in the cloud workspace with QEMU's `screendump`. The font was brought into this stage (Paul's choice), so the startup screen is complete from the start.
 2. **The boot chime** (21, brought forward): a sound driver in the hardware layer (QEMU's virtio sound device) and an original chime. **Done 5 Dec 2026** (above).
-3. **Keyboard and mouse** (17): QEMU's virtio input devices, in the hardware layer. Decided 5 Dec 2026 (above).
+3. **Keyboard and mouse** (17): QEMU's virtio input devices, in the hardware layer. **Done 5 Dec 2026** (above).
 4. **Graphical login** (20, brought forward): round coloured user icons, a password box, Shut Down and Restart.
 5. **CLI on the screen** (new): text mode drawn on the GS/OS screen in our font, so CLI mode works with a screen and no serial line. The serial line keeps working too.
+   **Built early (5 Dec 2026), as GS/Term** (`userland/system/gsterm.c`, `System/gsterm`). Paul chose to build it before stage 3, with keys still coming over the serial line. Since stage 3 the window server lends it the screen and types the keyboard's keys into the consoles (stage 3, above). Login starts it when `start in = cli` and a screen is there. It ends by itself when the last shell closes, leaving the screen black.
+   - **How it gets the text:** the kernel copies every byte sent to the serial screen into a 16 KB mirror (`GS_CONSOLE_MIRROR`, 12, system only, in `console.c`). The first call starts the copy and redraws the front console. If the copy fills up, the rest is dropped and the front console is redrawn once GS/Term catches up. A copy of the serial output was chosen over reading each console's record, because full-screen programs and the task menu aren't recorded.
+   - **Size:** `GS_CONSOLE_SET_SIZE` (13, system only) makes `GS_CONSOLE_SIZE` answer with GS/Term's grid without asking the serial terminal. Both stop when GS/Term ends.
+   - **Look:** Ada.64 Mono at 26 points (a 16 by 32 dot cell), so 120 by 33 at 1080p, centred, on the startup screen's #1C1C24 with #DCDCDC text. The cursor is U+F814, flashing every 250 ms and steady while text arrives.
+   - **Escape codes:** only the ones GS/OS programs send: SGR (16, 256 and 24-bit colours, bold, underline, reverse), cursor moves, J, K, L, M, P, @, X, S, T, scrolling regions, ?7, ?25, ?1049, and ESC 7 and 8. Others are skipped.
+   - **Speed:** each letter is drawn once with Ink, the first time it's needed, and kept as coverage. Only changed rows are sent to the screen.
+   - **Tested in QEMU:** the welcome and shell, GS/Edit full-screen at 120 by 33, the task menu, and logout to black.
 6. **Windows** (18): title bars, auto-hide, scroll bars, and the Toolbox's graphics back end.
 7. **Finder, menus, Bin and disk icons** (19).
 8. **Control Panel, Task Manager and alerts** (20).
@@ -343,6 +388,8 @@ The build plan's steps 16 to 22 still all happen, but in a new order, because th
 
 ## Still to decide
 
+- **Waiting for several things at once** (from stage 3): a kernel call to wait for input, letterboxes and a time together, so the window server needn't look at its letterbox every 100 ms.
+
 Asked one at a time, before the stage that needs them.
 
 **Stage 1**
@@ -350,7 +397,7 @@ Asked one at a time, before the stage that needs them.
 
 **Later stages**
 - The graphical login's details
-- The CLI on screen: size, colours, and how it shares the screen with the desktop. It needs a terminal emulator (to understand the escape codes our programs send: colours, cursor moves, the size question). Options to weigh then: our own small one, the parsing part of cterm (github.com/uint23/cterm, ISC licence, a whole X11 app with BDF fonts only), or libvterm. Not needed for stage 1: the text login stays in the Mac's Terminal
+- The CLI on screen: **the terminal emulator is settled: our own (GS/Term, stage 5, built 5 Dec 2026).** Still open: how it shares the screen with the desktop. It needed a terminal emulator (to understand the escape codes our programs send: colours, cursor moves, the size question). Options to weigh then: our own small one, the parsing part of cterm (github.com/uint23/cterm, ISC licence, a whole X11 app with BDF fonts only), or libvterm. Not needed for stage 1: the text login stays in the Mac's Terminal
 - The Toolbox's graphics back end: how text cells become pixels
 
 ## Not doing (for now)

@@ -59,6 +59,7 @@ enum {
     GS_CALL_SCREEN      = 40,   /* (GS_SCREEN_..., argument): system programs only, see below */
     GS_CALL_LETTERBOX   = 41,   /* (GS_BOX_..., ...): messages between programs, see below */
     GS_CALL_SOUND       = 42,   /* (GS_SOUND_..., argument): system programs only, see below */
+    GS_CALL_INPUT       = 43,   /* (GS_INPUT_..., ...): keyboard and pointer, system programs only, see below */
     GS_CALL_COUNT
 };
 
@@ -115,6 +116,10 @@ enum {
 #define GS_CONSOLE_REQUESTS 9          /* () -> new-shell requests waiting; clears them */
 #define GS_CONSOLE_FULL_SCREEN 10      /* (1 on, 0 off): see below */
 #define GS_CONSOLE_SIZE     11         /* () -> rows << 16 | columns */
+#define GS_CONSOLE_MIRROR   12         /* (buffer, length) -> bytes: system only (GS/Term) */
+#define GS_CONSOLE_SET_SIZE 13         /* (rows << 16 | columns, 0 = ask): system only */
+#define GS_CONSOLE_TYPE     14         /* (bytes, length up to 256): type them, as if from the
+                                          serial line; system only (the window server) */
 #define GS_CONSOLE_OPEN(s)  ((s) & 0xff)
 #define GS_CONSOLE_FRONT(s) (((s) >> 8) & 0xff)
 #define GS_CONSOLE_MINE(s)  (((s) >> 16) & 0xff)
@@ -127,6 +132,12 @@ enum {
  * cleared and the program is sent GS_KEY_REDRAW, so it draws itself
  * again. When it leaves full-screen (or ends), the console is redrawn
  * from its record, as if the program had never covered it. */
+/* GS/Term draws the text consoles on the graphics screen. It gets a
+ * copy of every byte sent to the screen (GS_CONSOLE_MIRROR: the first
+ * call starts the copy and redraws the front console; it never waits)
+ * and says how big its screen is (GS_CONSOLE_SET_SIZE), so GS_CONSOLE_SIZE
+ * answers with that instead of asking the serial terminal. Both stop
+ * when GS/Term ends. */
 #define GS_KEY_REDRAW       0x0c       /* Ctrl-L: please draw the screen again */
 
 #define GS_KEY_TASK_MENU    0x14       /* Ctrl-T */
@@ -175,6 +186,12 @@ enum {
                                         GS_ERR_BUSY if another program has it */
 #define GS_SCREEN_SHOW    2          /* (struct gs_rect *): send this area to the screen */
 #define GS_SCREEN_CLOSE   3          /* (): give it back */
+/* The pointer, drawn by the display itself on top of the screen. Its
+ * picture is GS_POINTER_SIZE by GS_POINTER_SIZE dots, 0xAARRGGBB with
+ * real see-through. It's hidden when the screen is given back. */
+#define GS_SCREEN_POINTER    4       /* (struct gs_pointer *): set its picture and show it; NULL hides it */
+#define GS_SCREEN_POINTER_AT 5       /* (x | y << 32): move its hot spot there, in dots */
+#define GS_POINTER_SIZE   64
 
 /* ---- Letterboxes (GS_CALL_LETTERBOX, kernel/core/letterbox.c) ----
  * A program opens a letterbox by name; others post short messages to that
@@ -216,6 +233,34 @@ enum {
 #define GS_MESSAGE_MAX    256
 #define GS_BOX_HOLDS      16
 #define GS_BOX_NAME       32         /* bytes, with the ending 0 */
+
+/* ---- Keyboard and pointer (GS_CALL_INPUT, kernel/core/input.c) ----
+ * One system program at a time (the window server) takes every key
+ * press, pointer move and click from the keyboards, mice and tablets.
+ * Others get them from it. Keys are USB key numbers (HID usages): 0x04
+ * is A, 0x28 Return, 0xE1 left Shift; turning them into letters is
+ * libgs's job, from the person's keyboard layout. Only real presses and
+ * releases come: repeats are the window server's to make.
+ * Events wait in a queue of GS_INPUT_QUEUE. If it's nearly full, pointer
+ * moves are merged into the last one, so keys and clicks aren't lost. */
+#define GS_INPUT_OPEN     1          /* (struct gs_input_info *): GS_ERR_NOT_FOUND if there are no devices,
+                                        GS_ERR_BUSY if another program has them */
+#define GS_INPUT_COLLECT  2          /* (struct gs_input_event *, max, wait ms) -> how many, up to 32 at a time
+                                        (0 if none came in time) */
+#define GS_INPUT_CLOSE    3          /* (): give them back */
+#define GS_INPUT_QUEUE    256
+
+#define GS_INPUT_KEY_DOWN    1       /* code: USB key number */
+#define GS_INPUT_KEY_UP      2
+#define GS_INPUT_BUTTON_DOWN 3       /* code: 1 left, 2 right, 3 middle */
+#define GS_INPUT_BUTTON_UP   4
+#define GS_INPUT_MOVE        5       /* x, y: a mouse moved by this much */
+#define GS_INPUT_AT          6       /* x, y: a tablet is here, 0 to 65535 across and down the screen */
+#define GS_INPUT_WHEEL       7       /* x: across, y: down, in clicks */
+
+#define GS_INPUT_HAS_KEYBOARD 1
+#define GS_INPUT_HAS_MOUSE    2
+#define GS_INPUT_HAS_TABLET   4
 
 /* ---- Power ---- */
 #define GS_POWER_SHUTDOWN  1
@@ -317,6 +362,23 @@ struct gs_screen_info {      /* for GS_SCREEN_OPEN */
     u32  width, height;      /* in dots */
     u32  row_bytes;          /* from the start of one row to the next */
     u32  scale;              /* dots per point: 1 at 720p and 1080p, 2 at 4K */
+};
+
+struct gs_pointer {          /* for GS_SCREEN_POINTER */
+    const u32 *pixels;       /* GS_POINTER_SIZE * GS_POINTER_SIZE dots, 0xAARRGGBB, straight (not premultiplied) */
+    u32  hot_x, hot_y;       /* the dot that points */
+};
+
+struct gs_input_info {       /* for GS_INPUT_OPEN */
+    u32  devices;            /* GS_INPUT_HAS_... */
+    u32  lost;               /* events lost since start-up because the queue was full */
+};
+
+struct gs_input_event {      /* for GS_INPUT_COLLECT */
+    u16  kind;               /* GS_INPUT_... */
+    u16  code;
+    i32  x, y;
+    u32  ms;                 /* when it came, in ms since start-up */
 };
 
 struct gs_post {             /* for GS_BOX_POST */

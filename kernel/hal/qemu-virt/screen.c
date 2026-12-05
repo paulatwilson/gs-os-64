@@ -31,15 +31,20 @@
 #define CMD_RESOURCE_FLUSH        0x0104
 #define CMD_TRANSFER_TO_HOST_2D   0x0105
 #define CMD_RESOURCE_ATTACH_BACKING 0x0106
+#define CMD_UPDATE_CURSOR         0x0300
+#define CMD_MOVE_CURSOR           0x0301
 #define RESP_OK_NODATA            0x1100
 #define RESP_OK_DISPLAY_INFO      0x1101
 
 /* B8G8R8X8: blue, green, red, then a spare byte, in memory order; so a
  * u32 dot reads 0xXXRRGGBB, the way we write colours. */
 #define FORMAT_B8G8R8X8           2
+/* The same with real see-through in the spare byte: the pointer's. */
+#define FORMAT_B8G8R8A8           1
 
 #define MAX_SCANOUTS 16
 #define RESOURCE_ID  1                 /* layer 0's picture */
+#define POINTER_ID   2                 /* the pointer's picture */
 
 struct hdr {
     u32 type;
@@ -113,6 +118,27 @@ static union {
     struct hdr hdr;
     struct display_info info;
 } answer __attribute__((aligned(16)));
+
+/* The pointer queue (queue 1): one descriptor per command, no answer.
+ * MOVE only changes where it is; UPDATE also sets its picture, or hides
+ * it (picture 0). */
+struct update_cursor {
+    struct hdr hdr;
+    u32 scanout_id, x, y, padding;
+    u32 resource_id, hot_x, hot_y, padding2;
+};
+
+static struct vq_desc pdesc[QSIZE] __attribute__((aligned(16)));
+static struct vq_avail pavail __attribute__((aligned(16)));
+static struct vq_used pused __attribute__((aligned(16)));
+static struct update_cursor pcmd __attribute__((aligned(16)));
+static u16 plast_used;
+static bool pointer_queue;             /* queue 1 is set up */
+static bool pointer_made;              /* POINTER_ID exists, with its memory attached */
+static u32 pointer_x, pointer_y, pointer_hot_x, pointer_hot_y;
+static bool pointer_shown;
+/* The pointer's picture, which the card copies from. */
+static u32 pointer_pixels[HAL_POINTER_SIZE * HAL_POINTER_SIZE] __attribute__((aligned(4096)));
 
 static u64 base;
 static u16 last_used;
@@ -195,8 +221,7 @@ bool hal_screen_find(u32 *width, u32 *height)
     if (!(REG(VIRTIO_STATUS) & VIRTIO_STATUS_FEATURES_OK))
         return false;
 
-    /* Queue 0: commands. (Queue 1, for the hardware pointer, comes with
-     * the mouse.) */
+    /* Queue 0: commands. */
     REG(VIRTIO_QUEUE_SEL) = 0;
     if (REG(VIRTIO_QUEUE_NUM_MAX) < QSIZE)
         return false;
@@ -209,6 +234,21 @@ bool hal_screen_find(u32 *width, u32 *height)
     REG(VIRTIO_QUEUE_USED_HIGH)  = (u32)((u64)&used >> 32);
     REG(VIRTIO_QUEUE_READY) = 1;
     last_used = 0;
+
+    /* Queue 1: the hardware pointer. */
+    REG(VIRTIO_QUEUE_SEL) = 1;
+    if (REG(VIRTIO_QUEUE_NUM_MAX) >= QSIZE) {
+        REG(VIRTIO_QUEUE_NUM) = QSIZE;
+        REG(VIRTIO_QUEUE_DESC_LOW)   = (u32)(u64)pdesc;
+        REG(VIRTIO_QUEUE_DESC_HIGH)  = (u32)((u64)pdesc >> 32);
+        REG(VIRTIO_QUEUE_AVAIL_LOW)  = (u32)(u64)&pavail;
+        REG(VIRTIO_QUEUE_AVAIL_HIGH) = (u32)((u64)&pavail >> 32);
+        REG(VIRTIO_QUEUE_USED_LOW)   = (u32)(u64)&pused;
+        REG(VIRTIO_QUEUE_USED_HIGH)  = (u32)((u64)&pused >> 32);
+        REG(VIRTIO_QUEUE_READY) = 1;
+        plast_used = 0;
+        pointer_queue = true;
+    }
 
     REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER |
                          VIRTIO_STATUS_FEATURES_OK | VIRTIO_STATUS_DRIVER_OK;
@@ -290,4 +330,100 @@ int hal_screen_show(u32 x, u32 y, u32 width, u32 height)
     if (send(sizeof(struct flush), sizeof(struct hdr)) != RESP_OK_NODATA)
         return -1;
     return 0;
+}
+
+/* ---- The hardware pointer ---- */
+
+/* Send pcmd on the pointer queue and wait until the card has taken it. */
+static int send_pointer(u32 type)
+{
+    u64 flags = irq_save();
+    pcmd.hdr = (struct hdr){ .type = type };
+    pcmd.scanout_id = 0;
+    pdesc[0] = (struct vq_desc){ (u64)&pcmd, sizeof(pcmd), 0, 0 };
+    pavail.ring[pavail.idx % QSIZE] = 0;
+    dsb();
+    pavail.idx++;
+    dsb();
+    REG(VIRTIO_QUEUE_NOTIFY) = 1;
+    while (*(volatile u16 *)&pused.idx == plast_used)
+        ;
+    plast_used++;
+    REG(VIRTIO_INTERRUPT_ACK) = REG(VIRTIO_INTERRUPT_STATUS);
+    dsb();
+    irq_restore(flags);
+    return 0;
+}
+
+int hal_pointer_image(const u32 *pixels, u32 hot_x, u32 hot_y)
+{
+    if (!ready || !screen_width || !pointer_queue)
+        return -1;
+    if (hot_x >= HAL_POINTER_SIZE || hot_y >= HAL_POINTER_SIZE)
+        return -1;
+    memcpy(pointer_pixels, pixels, sizeof(pointer_pixels));
+
+    if (!pointer_made) {
+        start_command(CMD_RESOURCE_CREATE_2D, sizeof(struct create_2d));
+        cmd.create.resource_id = POINTER_ID;
+        cmd.create.format = FORMAT_B8G8R8A8;
+        cmd.create.width = HAL_POINTER_SIZE;
+        cmd.create.height = HAL_POINTER_SIZE;
+        if (send(sizeof(struct create_2d), sizeof(struct hdr)) != RESP_OK_NODATA)
+            return -1;
+        start_command(CMD_RESOURCE_ATTACH_BACKING, sizeof(struct attach_backing));
+        cmd.attach.resource_id = POINTER_ID;
+        cmd.attach.nr_entries = 1;
+        cmd.attach.entry.addr = (u64)pointer_pixels;
+        cmd.attach.entry.length = sizeof(pointer_pixels);
+        if (send(sizeof(struct attach_backing), sizeof(struct hdr)) != RESP_OK_NODATA)
+            return -1;
+        pointer_made = true;
+    }
+
+    /* The card copies the picture from our memory... */
+    start_command(CMD_TRANSFER_TO_HOST_2D, sizeof(struct transfer_2d));
+    cmd.transfer.r = (struct rect){ 0, 0, HAL_POINTER_SIZE, HAL_POINTER_SIZE };
+    cmd.transfer.resource_id = POINTER_ID;
+    if (send(sizeof(struct transfer_2d), sizeof(struct hdr)) != RESP_OK_NODATA)
+        return -1;
+
+    /* ...and shows it as the pointer. */
+    pointer_hot_x = hot_x;
+    pointer_hot_y = hot_y;
+    memset(&pcmd, 0, sizeof(pcmd));
+    pcmd.x = pointer_x;
+    pcmd.y = pointer_y;
+    pcmd.resource_id = POINTER_ID;
+    pcmd.hot_x = hot_x;
+    pcmd.hot_y = hot_y;
+    pointer_shown = true;
+    return send_pointer(CMD_UPDATE_CURSOR);
+}
+
+int hal_pointer_move(u32 x, u32 y)
+{
+    if (!pointer_queue)
+        return -1;
+    pointer_x = x;
+    pointer_y = y;
+    if (!pointer_shown)
+        return 0;
+    memset(&pcmd, 0, sizeof(pcmd));
+    pcmd.x = x;
+    pcmd.y = y;
+    pcmd.resource_id = POINTER_ID;
+    pcmd.hot_x = pointer_hot_x;
+    pcmd.hot_y = pointer_hot_y;
+    return send_pointer(CMD_MOVE_CURSOR);
+}
+
+void hal_pointer_hide(void)
+{
+    if (!pointer_queue || !pointer_shown)
+        return;
+    memset(&pcmd, 0, sizeof(pcmd));
+    pcmd.resource_id = 0;              /* no picture: hidden */
+    send_pointer(CMD_UPDATE_CURSOR);
+    pointer_shown = false;
 }

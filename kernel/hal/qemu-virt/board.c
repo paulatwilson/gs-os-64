@@ -51,6 +51,7 @@ u64 hal_rtc_seconds(void)
 #define GICD_CTLR        (GICD_BASE + 0x000)
 #define GICD_ISENABLER   (GICD_BASE + 0x100)
 #define GICD_IPRIORITYR  (GICD_BASE + 0x400)
+#define GICD_ITARGETSR   (GICD_BASE + 0x800)
 #define GICC_CTLR        (GICC_BASE + 0x000)
 #define GICC_PMR         (GICC_BASE + 0x004)
 #define GICC_IAR         (GICC_BASE + 0x00C)
@@ -66,6 +67,10 @@ void hal_irq_init(void)
 void hal_irq_enable(u32 irq)
 {
     *(volatile u8 *)(GICD_IPRIORITYR + irq) = 0xa0;
+    /* Device interrupts (32 and up, "SPIs") reach no CPU until they're
+     * aimed at one: send them to CPU 0, the only one we use. */
+    if (irq >= 32)
+        *(volatile u8 *)(GICD_ITARGETSR + irq) = 0x01;
     REG32(GICD_ISENABLER + 4 * (irq / 32)) = 1u << (irq % 32);
 }
 

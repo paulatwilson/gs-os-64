@@ -244,6 +244,26 @@ static void stop_all(u32 uid)
     }
 }
 
+/* GS/Term ends by itself once the shells have closed; if it hasn't
+ * after a second, it's stopped. */
+static void end_term(int id)
+{
+    for (int tries = 0; tries < 20; tries++) {
+        struct gs_task_info list[32];
+        int n = gs_tasks(list, 32);
+        bool alive = false;
+        for (int i = 0; i < n; i++)
+            if (list[i].id == id && strcmp(list[i].state, "Done") != 0)
+                alive = true;
+        if (!alive)
+            break;
+        gs_sleep(50);
+        if (tries == 19)
+            gs_stop(id);
+    }
+    gs_wait(id);
+}
+
 /* Task ids of the shells, by console; -1 = none. */
 static int shells[GS_CONSOLES];
 
@@ -307,6 +327,7 @@ static void session(struct account *a, int index, int count)
     }
     if (strcmp(mode, "desktop") == 0)
         printf(C_GREY "  The desktop isn't built yet, so you're in the CLI for now." C_RESET "\n");
+    bool on_screen = strcmp(mode, "cli") == 0;
     char since[24];
     snprintf(since, sizeof(since), "%lu", (unsigned long)a->last_login);
     a->last_login = gs_time();
@@ -348,6 +369,17 @@ static void session(struct account *a, int index, int count)
         shells[i] = -1;
     open_shell(&who, first, root, since);
     gs_console(GS_CONSOLE_ATTACH, 0);
+
+    /* The CLI on the screen: GS/Term draws the consoles there, and ends
+     * by itself when the last shell has closed. */
+    int term = -1;
+    if (on_screen) {
+        path_join(path, sizeof(path), root, "System/gsterm");
+        char *args[1] = { "gsterm" };
+        term = gs_spawn(path, 1, args);
+        if (term < 0)
+            printf(C_RED "  Couldn't start GS/Term: %s" C_RESET "\n", gs_error_text(term));
+    }
 
     /* Console 0 is behind the shell now: clearing it here wipes its
      * record (the login prompts), so nobody sees them after logout. */
@@ -397,6 +429,8 @@ static void session(struct account *a, int index, int count)
         }
     }
     stop_all(a->uid);
+    if (term >= 0)
+        end_term(term);
     gs_clear_screen();          /* and anything the session printed on console 0 */
     printf("\n  " C_GREY "Logged out." C_RESET "\n");
 }

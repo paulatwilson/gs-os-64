@@ -1,0 +1,203 @@
+/* GS/OS 64 keyboard and pointer: the kernel's side.
+ *
+ * Like the screen and sound, the kernel keeps only the mechanism:
+ *
+ *   - At start-up it asks the hardware layer for keyboards, mice and
+ *     tablets, and starts their interrupts.
+ *   - Each interrupt, it collects their events (already USB key numbers,
+ *     moves and positions, from the hardware layer) into one queue.
+ *   - One system program at a time opens the input (GS_INPUT_OPEN): the
+ *     window server. It collects the events, sleeping until one comes.
+ *     Everyone else gets their keys and clicks from it.
+ *   - The queue holds GS_INPUT_QUEUE events. Once it's three-quarters
+ *     full, a pointer move is merged into the one before it, if that was
+ *     a move too, so the space left goes to keys and clicks. A move is
+ *     never merged across a click, so a click always lands where the
+ *     pointer was. If it fills right up, events are counted as lost.
+ *
+ * Letters, repeats, where the pointer is and what it's over are the
+ * window server's business, not the kernel's. */
+
+#include "input.h"
+#include "hal.h"
+#include "gs_api.h"
+#include "process.h"
+#include "sched.h"
+#include "timer.h"
+#include "arch.h"
+#include "kernel.h"
+
+#define SOFT_LIMIT (GS_INPUT_QUEUE * 3 / 4)
+
+static u32 devices;                    /* GS_INPUT_HAS_..., 0 if none */
+static int owner;                      /* task id of the program using it, 0 if none */
+static bool owner_waiting;             /* it's asleep in a collect */
+static u32 lost;
+
+/* The queue. Changed by the interrupt handler and by collect, each with
+ * interrupts off. */
+static struct gs_input_event queue[GS_INPUT_QUEUE];
+static u32 first, count;
+
+void input_start(void)
+{
+    devices = hal_input_start();
+    if (!devices) {
+        kprintf("  " C_GREY "--" C_RESET "  Keyboard and pointer: none\n");
+        return;
+    }
+    kprintf("  " C_GREEN "ok" C_RESET "  Keyboard and pointer:%s%s%s\n",
+            devices & GS_INPUT_HAS_KEYBOARD ? " keyboard" : "",
+            devices & GS_INPUT_HAS_MOUSE ? " mouse" : "",
+            devices & GS_INPUT_HAS_TABLET ? " tablet" : "");
+}
+
+static struct gs_input_event *last_event(void)
+{
+    return count ? &queue[(first + count - 1) % GS_INPUT_QUEUE] : NULL;
+}
+
+/* Add one event. Interrupts are off. */
+static void push(const struct hal_input_event *h, u32 ms)
+{
+    bool pointer = h->kind == HAL_INPUT_MOVE || h->kind == HAL_INPUT_AT;
+    if (pointer && count >= SOFT_LIMIT) {
+        struct gs_input_event *e = last_event();
+        if (e && e->kind == h->kind) {
+            if (h->kind == HAL_INPUT_MOVE) {   /* moved by: add them up */
+                e->x += h->x;
+                e->y += h->y;
+            } else {                           /* is at: only the newest matters */
+                e->x = h->x;
+                e->y = h->y;
+            }
+            e->ms = ms;
+            return;
+        }
+    }
+    if (count == GS_INPUT_QUEUE) {
+        lost++;
+        return;
+    }
+    /* The hardware layer's kinds are GS/OS's kinds. */
+    queue[(first + count) % GS_INPUT_QUEUE] =
+        (struct gs_input_event){ h->kind, h->code, h->x, h->y, (u32)ms };
+    count++;
+}
+
+bool input_interrupt(u32 irq)
+{
+    if (!devices || !hal_input_owns_irq(irq))
+        return false;
+    struct hal_input_event got[2 * HAL_INPUT_ROOM];
+    u32 ms = (u32)timer_ms();
+    int n;
+    bool any = false;
+    /* Until the hardware layer has nothing more (it stops early when
+     * `got` is nearly full). */
+    while ((n = hal_input_read(got, (int)(sizeof(got) / sizeof(got[0])))) > 0) {
+        if (owner)                     /* nobody listening: drop them */
+            for (int i = 0; i < n; i++)
+                push(&got[i], ms);
+        any = true;
+    }
+    if (any && owner && owner_waiting) {
+        owner_waiting = false;
+        task_wake(owner);
+    }
+    return true;
+}
+
+static bool has_events(void *arg)
+{
+    (void)arg;
+    if (count > 0)
+        return true;
+    owner_waiting = true;
+    return false;
+}
+
+static i64 collect(struct process *p, int me, u64 events_u, u64 max, u64 wait_ms)
+{
+    if (owner != me)
+        return GS_ERR_DENIED;          /* open it first */
+    if (max > GS_INPUT_QUEUE)
+        max = GS_INPUT_QUEUE;
+    u64 start = timer_ms();
+    u64 deadline = wait_ms > ~0ULL - start ? ~0ULL : start + wait_ms;   /* GS_FOREVER: no end */
+    struct gs_input_event out[32];
+
+    for (;;) {
+        u64 flags = irq_save();
+        owner_waiting = false;
+        if (count > 0) {
+            u64 n = 0;
+            while (n < max && n < 32 && count > 0) {
+                out[n++] = queue[first];
+                first = (first + 1) % GS_INPUT_QUEUE;
+                count--;
+            }
+            irq_restore(flags);
+            if (copy_to_user(p, events_u, out, n * sizeof(out[0])))
+                return GS_ERR_BAD_ADDRESS;
+            return (i64)n;
+        }
+        irq_restore(flags);
+
+        u64 now = timer_ms();
+        if (now >= deadline || task_stopping())
+            return 0;
+        u64 nap = deadline - now;
+        if (nap > 60000)
+            nap = 60000;               /* long waits go a minute at a time */
+        task_sleep_unless(nap, has_events, NULL);
+    }
+}
+
+i64 input_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
+{
+    /* Only the system's own programs: everyone else gets keys and clicks
+     * from the window server. */
+    if (!p || p->uid != GS_UID_SYSTEM)
+        return GS_ERR_DENIED;
+    int me = task_current()->id;
+
+    switch (op) {
+    case GS_INPUT_OPEN: {
+        if (!devices)
+            return GS_ERR_NOT_FOUND;
+        u64 flags = irq_save();
+        if (owner && owner != me) {
+            irq_restore(flags);
+            return GS_ERR_BUSY;
+        }
+        if (!owner) {                  /* start afresh: nothing from before */
+            owner = me;
+            first = count = 0;
+        }
+        struct gs_input_info info = { devices, lost };
+        irq_restore(flags);
+        if (copy_to_user(p, a1, &info, sizeof(info)))
+            return GS_ERR_BAD_ADDRESS;
+        return GS_OK;
+    }
+    case GS_INPUT_COLLECT:
+        return collect(p, me, a1, a2, a3);
+    case GS_INPUT_CLOSE:
+        input_release_for(me);
+        return GS_OK;
+    default:
+        return GS_ERR_BAD_CALL;
+    }
+}
+
+void input_release_for(int task_id)
+{
+    u64 flags = irq_save();
+    if (owner == task_id) {
+        owner = 0;
+        owner_waiting = false;
+        first = count = 0;
+    }
+    irq_restore(flags);
+}

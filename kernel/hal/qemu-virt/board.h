@@ -12,6 +12,7 @@
 #define VIRTIO_MMIO_BASE   0x0a000000UL   /* 32 virtio slots */
 #define VIRTIO_MMIO_STRIDE 0x200UL
 #define VIRTIO_MMIO_COUNT  32
+#define VIRTIO_MMIO_IRQ    48          /* slot n interrupts on 48 + n (GIC SPI 16 + n) */
 
 #define RAM_BASE        0x40000000UL
 #define RAM_SIZE        (512UL * 1024 * 1024)   /* matches -m 512M */

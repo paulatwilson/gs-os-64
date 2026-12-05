@@ -9,6 +9,7 @@
 #include "timer.h"
 #include "process.h"
 #include "console.h"
+#include "input.h"
 
 #define EC_SVC64 0x15   /* "svc" instruction: a yield or system call */
 
@@ -71,8 +72,14 @@ struct frame *irq_handler(struct frame *f)
         return sched_tick(f);
     }
 
-    if (irq < 1020)            /* 1020+ means "nothing pending" */
-        hal_irq_eoi(irq);
+    if (irq >= 1020)           /* 1020+ means "nothing pending" */
+        return f;
+    bool input = input_interrupt(irq);
+    hal_irq_eoi(irq);
+    /* A key or a move has woken the window server: if the CPU was idle,
+     * let it run now rather than at the next heartbeat. */
+    if (input && task_current()->id == 0)
+        return sched_switch(f);
     return f;
 }
 

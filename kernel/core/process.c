@@ -2,6 +2,7 @@
 
 #include "process.h"
 #include "screen.h"
+#include "input.h"
 #include "letterbox.h"
 #include "gs_api.h"
 #include "files.h"
@@ -653,6 +654,7 @@ static void release(struct task *t, int code, bool keep_saves)
         console_release_for(t->id);
         memory_take_back_lent(p);      /* the screen's memory isn't the program's to free */
         screen_release_for(t->id);
+        input_release_for(t->id);
         letterbox_release_for(t->id);
         mmu_switch(mmu_kernel_space());
         mmu_free_space(p->space);
@@ -715,8 +717,15 @@ int process_stop(struct process *asker, int id)
         err = GS_ERR_DENIED;          /* parts of the system can't be stopped */
     else if (!may_quit(asker, t))
         err = GS_ERR_DENIED;
-    else
+    else {
         t->stop = true;
+        /* Wake it if it's asleep (a long gs_sleep, or waiting for a
+         * message or a key), so it stops now rather than when its wait
+         * ends, up to a minute later. Every kernel wait loops and checks
+         * again, so waking early is safe. */
+        if (t->state == TASK_WAITING)
+            t->state = TASK_BACKGROUND;
+    }
     irq_restore(flags);
     return err;
 }

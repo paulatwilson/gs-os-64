@@ -69,7 +69,42 @@ static u8 size_reply[16];              /* the answer so far: ESC [ rows ; cols R
 static u32 size_reply_len;
 static int size_unanswered;            /* questions in a row with no answer */
 
+/* The mirror: one system program (GS/Term) may get a copy of every byte
+ * sent to the screen, to draw the text on the graphics screen. If it
+ * falls behind and the copy fills up, the rest is dropped and the front
+ * console is redrawn once it catches up, so its screen comes right. */
+#define MIRROR   16384
+static u8 mirror[MIRROR];
+static u32 mirror_head, mirror_tail;
+static volatile int mirror_owner;      /* task id, 0 = none */
+static bool mirror_lost;
+static volatile bool size_fixed;       /* GS/Term has said the size */
+
 /* ---- Small helpers ---- */
+
+/* Every byte for the screen goes through here (interrupts off). */
+static void put(char ch)
+{
+    hal_console_putc(ch);
+    if (!mirror_owner || mirror_lost)
+        return;
+    u32 next = (mirror_head + 1) % MIRROR;
+    if (next == mirror_tail) {
+        mirror_lost = true;
+        return;
+    }
+    if (ch == '\n') {                  /* the serial line sends \r\n: so do we */
+        mirror[mirror_head] = '\r';
+        mirror_head = next;
+        next = (mirror_head + 1) % MIRROR;
+        if (next == mirror_tail) {
+            mirror_lost = true;
+            return;
+        }
+    }
+    mirror[mirror_head] = (u8)ch;
+    mirror_head = next;
+}
 
 static int my_console(void)
 {
@@ -178,6 +213,30 @@ static bool size_reply_take(int c)    /* interrupts off */
     return true;
 }
 
+/* One key byte, from the serial line or typed by the window server:
+ * the system's own keys (Ctrl-T, Ctrl-N, Ctrl-E) are acted on, the rest
+ * go to the front console. Interrupts off. */
+static void key_byte(int c)
+{
+    if (c == GS_KEY_TASK_MENU) {
+        hotkey_count++;
+        return;
+    }
+    if (c == GS_KEY_NEXT_SHELL || c == GS_KEY_NEW_SHELL) {
+        if (!focus_held()) {          /* not while the task menu is up */
+            if (c == GS_KEY_NEXT_SHELL) {
+                int n = next_open(front);
+                if (n > 0)
+                    set_front(n);
+            } else {
+                request_shell();
+            }
+        }
+        return;
+    }
+    deliver(c);
+}
+
 /* From the heartbeat: move waiting keys into the front console's buffer. */
 void console_poll(void)
 {
@@ -185,23 +244,7 @@ void console_poll(void)
     while ((c = hal_console_getc()) >= 0) {
         if (size_asking && size_reply_take(c))
             continue;
-        if (c == GS_KEY_TASK_MENU) {
-            hotkey_count++;
-            continue;
-        }
-        if (c == GS_KEY_NEXT_SHELL || c == GS_KEY_NEW_SHELL) {
-            if (!focus_held()) {      /* not while the task menu is up */
-                if (c == GS_KEY_NEXT_SHELL) {
-                    int n = next_open(front);
-                    if (n > 0)
-                        set_front(n);
-                } else {
-                    request_shell();
-                }
-            }
-            continue;
-        }
-        deliver(c);
+        key_byte(c);
     }
 }
 
@@ -307,7 +350,7 @@ i64 console_write(const u8 *buf, u64 len)
             u64 flags = irq_save();
             if (focus_mine()) {                     /* the task menu: screen only */
                 for (u64 i = 0; i < n; i++)
-                    hal_console_putc((char)chunk[i]);
+                    put((char)chunk[i]);
                 irq_restore(flags);
                 break;
             }
@@ -328,7 +371,7 @@ i64 console_write(const u8 *buf, u64 len)
                 on_screen = false;
             if (on_screen)
                 for (u64 i = 0; i < n; i++)
-                    hal_console_putc((char)chunk[i]);
+                    put((char)chunk[i]);
             irq_restore(flags);
             break;
         }
@@ -365,7 +408,7 @@ void console_note(const char *fmt, ...)
         record(k, (const u8 *)b.text, b.len);
     if (c == front && !focus_held())
         for (u32 i = 0; i < b.len; i++)
-            hal_console_putc(b.text[i]);
+            put(b.text[i]);
     irq_restore(flags);
 }
 
@@ -386,7 +429,7 @@ static void redraw(void)
      * line wrapping back on (the Toolbox turns it off), clear. */
     static const char reset[] = "\x1b[?1049l\x1b[0m\x1b[?25h\x1b[?7h\x1b[2J\x1b[H";
     for (const char *s = reset; *s; s++)
-        hal_console_putc(*s);
+        put(*s);
 
     /* A full-screen program draws itself: ask it to. */
     flags = irq_save();
@@ -420,7 +463,7 @@ static void redraw(void)
         }
     }
     for (u32 i = 0; i < count; i++)
-        hal_console_putc((char)k->out[(start + i) % HISTORY]);
+        put((char)k->out[(start + i) % HISTORY]);
 
     redrawing = false;
 }
@@ -465,6 +508,10 @@ void console_release_for(int id)
     u64 flags = irq_save();
     if (focus == id)
         focus = 0;
+    if (mirror_owner == id) {
+        mirror_owner = 0;
+        size_fixed = false;
+    }
     for (int c = 0; c < GS_CONSOLES; c++) {
         if (cons[c].full_screen == id) {
             cons[c].full_screen = 0;
@@ -484,14 +531,14 @@ static i64 size_query(void)
     bool may_ask = focus_mine() || (c == front && !focus_held() && !redrawing && !redraw_wanted);
     /* A terminal that hasn't answered twice won't: stop asking, so
      * programs don't wait each time. They get the size last known. */
-    if (may_ask && size_unanswered < 2) {
+    if (may_ask && !size_fixed && size_unanswered < 2) {
         static const char ask[] = "\x1b" "7" "\x1b[999;999H\x1b[6n\x1b" "8";
         u64 flags = irq_save();
         size_reply_len = 0;
         size_answered = false;
         size_asking = true;
         for (const char *s = ask; *s; s++)
-            hal_console_putc(*s);
+            put(*s);
         irq_restore(flags);
 
         for (int waited = 0; waited < 300 && !size_answered; waited += 10)
@@ -543,7 +590,7 @@ static void stop_programs_on(int c)
     }
 }
 
-i64 console_call(struct process *p, u64 op, u64 arg)
+i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
 {
     bool system = p && p->uid == GS_UID_SYSTEM;
     i64 r = GS_OK;
@@ -657,6 +704,74 @@ i64 console_call(struct process *p, u64 op, u64 arg)
 
     case GS_CONSOLE_SIZE:
         return size_query();
+
+    case GS_CONSOLE_MIRROR: {         /* (buffer, length) -> bytes */
+        if (!system)
+            return GS_ERR_DENIED;
+        int me = task_current()->id;
+        u8 chunk[256];
+        u64 got = 0;
+        flags = irq_save();
+        if (mirror_owner != me) {
+            if (mirror_owner && task_alive(mirror_owner)) {
+                irq_restore(flags);
+                return GS_ERR_BUSY;
+            }
+            mirror_owner = me;          /* new: start with a full redraw */
+            mirror_head = mirror_tail = 0;
+            mirror_lost = false;
+            redraw_wanted = true;
+        }
+        irq_restore(flags);
+        while (got < arg2) {
+            u64 n = 0;
+            flags = irq_save();
+            while (n < sizeof(chunk) && got + n < arg2 && mirror_tail != mirror_head) {
+                chunk[n++] = mirror[mirror_tail];
+                mirror_tail = (mirror_tail + 1) % MIRROR;
+            }
+            if (mirror_tail == mirror_head && mirror_lost) {
+                mirror_lost = false;    /* caught up: put the screen right */
+                redraw_wanted = true;
+            }
+            irq_restore(flags);
+            if (!n)
+                break;
+            if (copy_to_user(p, arg + got, chunk, n))
+                return GS_ERR_BAD_ADDRESS;
+            got += n;
+        }
+        return (i64)got;
+    }
+
+    case GS_CONSOLE_SET_SIZE:         /* (rows << 16 | columns), 0 = ask again */
+        if (!system)
+            return GS_ERR_DENIED;
+        if (arg) {
+            u32 rows = GS_SIZE_ROWS(arg), cols = GS_SIZE_COLUMNS(arg);
+            if (rows < 2 || rows >= 1000 || cols < 10 || cols >= 1000)
+                return GS_ERR_BAD_CALL;
+            screen_rows = (int)rows;
+            screen_cols = (int)cols;
+        }
+        size_fixed = arg != 0;
+        size_unanswered = 0;
+        return GS_OK;
+
+    case GS_CONSOLE_TYPE: {           /* (buffer, length): keys from the keyboard */
+        if (!system)
+            return GS_ERR_DENIED;
+        if (arg2 > 256)
+            return GS_ERR_TOO_BIG;
+        u8 keys[256];
+        if (copy_from_user(p, keys, arg, arg2))
+            return GS_ERR_BAD_ADDRESS;
+        flags = irq_save();
+        for (u64 i = 0; i < arg2; i++)
+            key_byte(keys[i]);
+        irq_restore(flags);
+        return GS_OK;
+    }
 
     case GS_CONSOLE_ATTACH:
         if (!system)

@@ -14,6 +14,7 @@
 #include "mmu.h"
 #include "console.h"
 #include "screen.h"
+#include "input.h"
 #include "sound.h"
 
 #define VERSION "0.8"
@@ -84,6 +85,7 @@ void kmain(void)
 
     hal_irq_init();
     ok("Interrupt controller");
+    input_start();
 
     sched_init();
     ok("Scheduler");

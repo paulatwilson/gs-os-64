@@ -17,6 +17,6 @@ void console_start(void);                   /* starts the task that redraws */
 void console_note(const char *fmt, ...);
 
 struct process;
-i64  console_call(struct process *p, u64 op, u64 arg);   /* GS_CALL_CONSOLE */
+i64  console_call(struct process *p, u64 op, u64 arg, u64 arg2);   /* GS_CALL_CONSOLE */
 
 #endif

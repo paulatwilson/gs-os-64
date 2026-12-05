@@ -85,7 +85,7 @@ LIBINK_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBINK_SRCS))
 LIBINK      := $(BUILD)/libink.a
 USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBGS_OBJS)
 
-SYSTEM_PROGS  := init bootscreen login shell taskmenu tidy nameupdate
+SYSTEM_PROGS  := init bootscreen login shell taskmenu gsterm tidy nameupdate windowserver
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS))
@@ -151,8 +151,11 @@ $(MKVOL): $(MKVOL_SRCS) common/include/gsfs.h common/include/gsfs_format.h \
 # updated, so files saved by GS/OS 64 are kept between builds.
 # Ada.64 Mono is built by the same rule as Ada.64 (see "fonts" below);
 # its name has a space, so make is only told about Ada.64.
+# Keyboard layouts (JSON): each goes on the disk under its own "name".
+KEYBOARDS := $(wildcard disk/keyboards/*.json)
+
 $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
-         $(BUILD)/sounds/Startup.wav
+         $(BUILD)/sounds/Startup.wav $(KEYBOARDS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
 	  $(MKVOL) new $@ 64 "Hard Disk" && \
@@ -167,12 +170,20 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) folder $@ System/Sounds
 	@$(MKVOL) add $@ $(BUILD)/sounds/Startup.wav System/Sounds/Startup WAV
 	@$(MKVOL) add $@ disk/file-types.txt "System/File Types" TXT
+	@$(MKVOL) folder $@ System/Keyboards
+	@for f in $(KEYBOARDS); do \
+	  n="$$(sed -n 's/^  "name": "\(.*\)",$$/\1/p' $$f | head -1)"; \
+	  [ -n "$$n" ] || { echo "$$f has no \"name\" line"; exit 1; }; \
+	  $(MKVOL) add $@ $$f "System/Keyboards/$$n" JSON || exit 1; \
+	done
 	$(MKVOL) add $@ $(KERNEL) System/kernel SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/init System/init SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/bootscreen System/bootscreen SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/windowserver System/windowserver SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/login System/login SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/gsterm System/gsterm SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
 	@# System/names was renamed nameupdate in names step 8 (the names
 	@# command has that name now); take the old one off older disks.
@@ -205,7 +216,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
 	@$(MKVOL) names $@
-	@echo "Disk updated: kernel, system programs, File Types, fonts, the startup chime, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit and System Settings apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit and System Settings apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
@@ -222,7 +233,10 @@ QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -echr 0x1d \
 # the serial line, with the text login, stays here in Terminal.
 # signal=off passes Ctrl-C to GS/OS rather than quitting QEMU; mux=on
 # keeps QEMU's own keys (Ctrl-] then X to quit) on the serial line.
+# The keyboard and a tablet (virtio-input): with a tablet the Mac pointer
+# moves in and out of the window freely, with no grabbing.
 QEMU_SCREEN := -device virtio-gpu-device,xres=1920,yres=1080 \
+               -device virtio-keyboard-device -device virtio-tablet-device \
                -chardev stdio,id=serial0,mux=on,signal=off \
                -serial chardev:serial0 -mon chardev=serial0
 # On a Mac the window opens at GS/OS's own size: on a Retina screen,

@@ -73,4 +73,52 @@ u32  hal_sound_done(void);                          /* pieces played since last 
 u32  hal_sound_waiting(void);                       /* pieces the card still holds */
 void hal_sound_stop(void);                          /* stop now; it hands back the rest */
 
+/* ---- Hardware pointer (part of the screen) ----
+ * The mouse pointer, drawn by the display itself on top of everything,
+ * so moving it never touches the framebuffer. Its picture is 64 by 64
+ * dots, 0xAARRGGBB with real see-through (AA), straight (not
+ * premultiplied). The hot spot is the dot that points. */
+#define HAL_POINTER_SIZE 64
+int  hal_pointer_image(const u32 *pixels, u32 hot_x, u32 hot_y);   /* 0, or -1 */
+int  hal_pointer_move(u32 x, u32 y);                                /* where the hot spot is */
+void hal_pointer_hide(void);
+
+/* ---- Input: keyboards, mice and tablets ----
+ * Each board turns its own devices' events into these, so nothing above
+ * changes on the Pi. Keys are USB key numbers (HID usage codes, page 7):
+ * 0x04 is A, 0xE1 is left Shift. The driver passes on only real presses
+ * and releases: repeats a device makes itself are dropped (the window
+ * server makes its own). Pointers come in two kinds: a mouse says how
+ * far it moved (HAL_INPUT_MOVE, in its own steps), a tablet where it is
+ * (HAL_INPUT_AT, 0 to 65535 across and down the whole screen). A
+ * pointer's move comes before any button change in the same report. */
+#define HAL_INPUT_KEY_DOWN    1     /* code: USB key number */
+#define HAL_INPUT_KEY_UP      2
+#define HAL_INPUT_BUTTON_DOWN 3     /* code: 1 left, 2 right, 3 middle, 4 and up others */
+#define HAL_INPUT_BUTTON_UP   4
+#define HAL_INPUT_MOVE        5     /* x, y: moved by */
+#define HAL_INPUT_AT          6     /* x, y: 0 to 65535 */
+#define HAL_INPUT_WHEEL       7     /* x: across, y: down, in clicks */
+
+#define HAL_INPUT_HAS_KEYBOARD 1
+#define HAL_INPUT_HAS_MOUSE    2
+#define HAL_INPUT_HAS_TABLET   4
+
+struct hal_input_event {
+    u16 kind;
+    u16 code;
+    i32 x, y;
+};
+
+/* Find the devices and start them, interrupts included (call after
+ * hal_irq_init). Returns HAL_INPUT_HAS_... bits, 0 if there are none. */
+u32  hal_input_start(void);
+/* Is this interrupt one of the input devices'? */
+bool hal_input_owns_irq(u32 irq);
+/* Collect waiting events into `out` (room for `max`, at least
+ * HAL_INPUT_ROOM). Returns how many; 0 when there are none. Call with
+ * interrupts off. */
+#define HAL_INPUT_ROOM 32
+int  hal_input_read(struct hal_input_event *out, int max);
+
 #endif

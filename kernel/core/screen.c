@@ -98,6 +98,29 @@ static i64 show(int me, struct process *p, u64 rect_u)
     return hal_screen_show(r.x, r.y, r.width, r.height) ? GS_ERR_IO : GS_OK;
 }
 
+/* Set the pointer's picture (copied: the program can reuse its own), or
+ * hide it with NULL. */
+static i64 pointer(int me, struct process *p, u64 pointer_u)
+{
+    if (!pixels)
+        return GS_ERR_NOT_FOUND;
+    if (owner != me)
+        return GS_ERR_DENIED;
+    if (!pointer_u) {
+        hal_pointer_hide();
+        return GS_OK;
+    }
+    struct gs_pointer ptr;
+    if (copy_from_user(p, &ptr, pointer_u, sizeof(ptr)))
+        return GS_ERR_BAD_ADDRESS;
+    if (ptr.hot_x >= GS_POINTER_SIZE || ptr.hot_y >= GS_POINTER_SIZE)
+        return GS_ERR_BAD_CALL;
+    static u32 picture[GS_POINTER_SIZE * GS_POINTER_SIZE];   /* under screen_lock */
+    if (copy_from_user(p, picture, (u64)ptr.pixels, sizeof(picture)))
+        return GS_ERR_BAD_ADDRESS;
+    return hal_pointer_image(picture, ptr.hot_x, ptr.hot_y) ? GS_ERR_IO : GS_OK;
+}
+
 i64 screen_call(struct process *p, u64 op, u64 arg)
 {
     /* Only the system's own programs: a user's program never touches the
@@ -117,10 +140,28 @@ i64 screen_call(struct process *p, u64 op, u64 arg)
         break;
     case GS_SCREEN_CLOSE:
         if (owner == me) {
+            hal_pointer_hide();
             memory_free(p, lent_at);
             owner = 0;
         }
         r = GS_OK;
+        break;
+    case GS_SCREEN_POINTER:
+        r = pointer(me, p, arg);
+        break;
+    case GS_SCREEN_POINTER_AT:
+        if (!pixels)
+            r = GS_ERR_NOT_FOUND;
+        else if (owner != me)
+            r = GS_ERR_DENIED;
+        else {
+            u32 x = (u32)arg, y = (u32)(arg >> 32);
+            if (x >= WIDTH)
+                x = WIDTH - 1;
+            if (y >= HEIGHT)
+                y = HEIGHT - 1;
+            r = hal_pointer_move(x, y) ? GS_ERR_IO : GS_OK;
+        }
         break;
     default:
         r = GS_ERR_BAD_CALL;
@@ -134,7 +175,9 @@ i64 screen_call(struct process *p, u64 op, u64 arg)
 void screen_release_for(int task_id)
 {
     lock_take(&screen_lock);
-    if (owner == task_id)
+    if (owner == task_id) {
+        hal_pointer_hide();
         owner = 0;
+    }
     lock_give(&screen_lock);
 }
