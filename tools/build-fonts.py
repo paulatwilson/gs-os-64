@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build our fonts (TrueType): Ada.64 and Ada.64 Mono from fonts/ada64,
-Estridge.64 from fonts/estridge64, Kare.64 from fonts/kare64, and the dot fonts: Woz.40 and Woz.40
+Estridge.64 from fonts/estridge64, Kare.64 from fonts/kare64, Peddle.64 from
+fonts/peddle64, and the dot fonts: Woz.40 and Woz.40
 Inverse from fonts/woz40, and Estridge.86 from fonts/estridge86.
 
 Usage: tools/build-fonts.py [output folder]   (default: build/fonts)
@@ -37,6 +38,31 @@ def tt_glyph(path, dx):
         clean = pathops.simplify(path, clockwise=True)
         clean.draw(Cu2QuPen(TransformPen(pen, (1, 0, 0, 1, dx, 0)), max_err=1.0, reverse_direction=False))
     return pen.glyph()
+
+
+STRICT = ("Peddle.64", "Peddle.8", "Peddle.8 Inverse")   # fonts that must pass check_bounds
+
+
+def check_bounds(font, family):
+    """Find any glyph that pokes out of its box: left of 0, past its
+    advance, or above or below the line. Stops the build for the fonts in
+    STRICT; warns for the others. For the fonts in cells (Ada.64's j hangs
+    left on purpose, so it isn't checked)."""
+    glyf, hmtx, hhea = font["glyf"], font["hmtx"], font["hhea"]
+    bad = []
+    for name in font.getGlyphOrder():
+        g = glyf[name]
+        if g.numberOfContours == 0:
+            continue
+        g.recalcBounds(glyf)
+        adv = hmtx[name][0]
+        if g.xMin < 0 or g.xMax > adv or g.yMin < hhea.descent or g.yMax > hhea.ascent:
+            bad.append(f"{name} ({g.xMin}, {g.yMin}) to ({g.xMax}, {g.yMax}), box (0, {hhea.descent}) to ({adv}, {hhea.ascent})")
+    if bad:
+        report = f"{family}: outside the box:\n  " + "\n  ".join(bad)
+        if family in STRICT:
+            sys.exit(report)
+        print("warning: " + report)
 
 
 def notdef():
@@ -189,6 +215,7 @@ def build_cells(src, family, out_path):
     gasp.version = 1
     gasp.gaspRange = {0xFFFF: 0x000A}
     fb.font["gasp"] = gasp
+    check_bounds(fb.font, family)
     fb.save(out_path)
     print(f"built {out_path} ({len(order)} glyphs)")
 
@@ -333,6 +360,7 @@ def build_dots(src, family, inverse, out_path, copyright, licence=None):
     gasp.version = 1
     gasp.gaspRange = {0xFFFF: 0x000A}
     fb.font["gasp"] = gasp
+    check_bounds(fb.font, family)
     fb.save(out_path)
     print(f"built {out_path} ({len(order)} glyphs)")
 
@@ -352,6 +380,7 @@ def main():
     build_dots(load_dots("kare12"), "Kare.12", False, os.path.join(out, "Kare.12.ttf"),
                "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.", PF_LICENCE)
     build_cells(load_module("kare64", "glyphs"), "Kare.64", os.path.join(out, "Kare.64.ttf"))
+    build_cells(load_module("peddle64", "glyphs"), "Peddle.64", os.path.join(out, "Peddle.64.ttf"))
     peddle = load_dots("peddle8")
     peddle_c = "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64."
     build_dots(peddle, "Peddle.8", False, os.path.join(out, "Peddle.8.ttf"), peddle_c, PF_LICENCE)

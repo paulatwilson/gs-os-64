@@ -293,7 +293,7 @@ clean:
 # fonts/ada64 with fontTools. The first run sets up Python libraries in
 # build/fontenv (see tools/font-requirements.txt). Output: build/fonts.
 FONT_ENV := $(BUILD)/fontenv
-FONT_SRC := $(wildcard fonts/ada64/*.py fonts/woz40/*.py fonts/estridge86/*.py fonts/estridge64/*.py fonts/kare12/*.py fonts/kare64/*.py fonts/peddle8/*.py) tools/build-fonts.py
+FONT_SRC := $(wildcard fonts/ada64/*.py fonts/woz40/*.py fonts/estridge86/*.py fonts/estridge64/*.py fonts/kare12/*.py fonts/kare64/*.py fonts/peddle8/*.py fonts/peddle64/*.py) tools/build-fonts.py
 
 fonts: $(BUILD)/fonts/Ada.64.ttf
 

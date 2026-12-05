@@ -5,7 +5,7 @@ Our own font in the style of the Commodore PET's text screen, after Chuck Peddle
 - **Peddle.8**: light dots on the background
 - **Peddle.8 Inverse**: each character a solid cell with its dots cut out, like the PET's reverse text
 
-Drawn by us, dot by dot. The PET's own font was only a reference for the style. A smooth sibling, Peddle.64, is to come.
+Drawn by us, dot by dot. The PET's own font was only a reference for the style. Its smooth sibling is Peddle.64, in `fonts/peddle64/`.
 
 ## Build
 
