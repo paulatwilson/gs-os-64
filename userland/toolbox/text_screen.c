@@ -103,6 +103,7 @@ static const u8 colour_code[TB_COLOURS] = {
     [TB_DEFAULT] = 0, [TB_BLACK] = 16, [TB_DARK_GREY] = 238, [TB_GREY] = 245,
     [TB_LIGHT_GREY] = 250, [TB_WHITE] = 231, [TB_GREEN] = 70, [TB_YELLOW] = 214,
     [TB_ORANGE] = 208, [TB_RED] = 160, [TB_PURPLE] = 91, [TB_BLUE] = 38,
+    [TB_DARKER_GREY] = 236, [TB_DIM_GREY] = 242,
 };
 
 static struct cell pen;             /* the colours the terminal is set to */

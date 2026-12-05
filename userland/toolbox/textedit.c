@@ -922,14 +922,19 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
     int g = gutter(t, cols);
     int width = cols - g;
     show_cursor(t, rows, width);
-    if (t->flags & TB_TEXT_SINGLE_LINE)          /* a text field: [notes.txt____] */
-        tbx_fill(row, col, rows, cols, '_', TB_DARK_GREY, TB_DEFAULT, 0);
-    else
-        tbx_fill(row, col, rows, cols, ' ', TB_DEFAULT, TB_DEFAULT, 0);
-
     tb_window *w = t->control->window;
     bool focused = tbw_focus(w) == t->control && tb_front_window() == w;
-    usize len = length(t), from = sel_from(t), to = sel_to(t);
+    bool greyed = t->control->disabled;
+    /* A text field is a dark block, a shade lighter with the keys. */
+    int base_bg = !(t->flags & TB_TEXT_SINGLE_LINE) ? TB_DEFAULT
+                : focused ? TB_DARK_GREY : TB_DARKER_GREY;
+    int base_fg = greyed ? TB_DIM_GREY : (t->flags & TB_TEXT_SINGLE_LINE) ? TB_WHITE : TB_DEFAULT;
+    tbx_fill(row, col, rows, cols, ' ', base_fg, base_bg, 0);
+    /* The selection is blue with the keys, grey without (as in lists),
+     * and not shown at all when greyed out. */
+    int sel_fg = focused ? TB_BLACK : TB_WHITE;
+    int sel_bg = focused ? TB_BLUE : TB_DARK_GREY;
+    usize len = length(t), from = sel_from(t), to = greyed ? sel_from(t) : sel_to(t);
     usize p = t->top, line = t->top_line;
     int nd = digits(t->lines);
 
@@ -951,9 +956,9 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
             int sx = x - t->left;
             if (sx >= 0 && sx < width) {
                 u32 raw = at(t, q);
-                int colour = sel ? TB_BLACK
-                           : (raw < 32 && raw != '\t') || raw == 127 ? TB_GREY : TB_DEFAULT;
-                int bg = sel ? TB_BLUE : TB_DEFAULT;
+                int colour = sel ? sel_fg
+                           : (raw < 32 && raw != '\t') || raw == 127 ? TB_GREY : base_fg;
+                int bg = sel ? sel_bg : base_bg;
                 int span = cw <= width - sx ? cw : width - sx;
                 if (c == ' ' || cw > span) {    /* a tab, or a wide one cut off at the edge */
                     tbx_fill(row + i, col + g + sx, 1, span, ' ', colour, bg, 0);
@@ -970,7 +975,7 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
         if (ri.ends_line && ri.end < len && ri.end >= from && ri.end < to) {
             int sx = x - t->left;
             if (sx >= 0 && sx < width)
-                tbx_fill(row + i, col + g + sx, 1, 1, ' ', TB_BLACK, TB_BLUE, 0);
+                tbx_fill(row + i, col + g + sx, 1, 1, ' ', sel_fg, sel_bg, 0);
         }
         /* The cursor. */
         if (focused && t->cursor >= p && (t->cursor < ri.next || (ri.next == len && t->cursor == len && ri.ends_line && ri.end == len))) {

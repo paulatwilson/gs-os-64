@@ -54,6 +54,10 @@ and the Toolbox for windowed programs.
   Btrieve (`userland/include/db.h`). The file is plain text, one record
   per line, sorted, so `type` shows it. The name lists will be the first
   to use it; `mkvol` shares the same code (`common/gsdb.c`).
+- **Name lists** (being built): libgs reads every app package, checks
+  its aliases and settles clashes, keeping `System/Names` and your own
+  `Home/Settings/Names` up to date (`userland/include/names.h`). The shell
+  doesn't use them yet.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,
@@ -255,7 +259,8 @@ kernel/
   include/         Kernel headers
 common/            Shared by kernel, boot loader, programs and mkvol:
                    filesystem, disk driver, the API, formatting, dates,
-                   databases (gsdb.c: libgs and mkvol only)
+                   databases and name rules (gsdb.c, gsnames.c:
+                   libgs and mkvol only)
 loader/            The boot loader
 userland/
   include/gs.h     libgs: the library programs use
@@ -264,9 +269,11 @@ userland/
                    into programs that use it)
   include/settings.h  app settings files (Home/Settings)
   include/db.h     databases: records found by a key
+  include/names.h  the name lists (names and aliases)
   lib/             libgs itself (gs.c calls, memory.c malloc,
                    screen.c full-screen helpers and keys,
-                   settings.c app settings, db.c databases)
+                   settings.c app settings, db.c databases,
+                   names.c name lists)
   system/          init, login, shell, taskmenu and tidy
   commands/        one file per command
   apps/            one file per app (built into an APP package)

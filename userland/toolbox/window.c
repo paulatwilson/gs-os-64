@@ -429,7 +429,7 @@ tb_control *tbw_default_button(tb_window *w)
 static tb_control *first_tabs(tb_window *w)
 {
     for (tb_control *c = w->controls; c; c = c->next)
-        if (c->kind == TBC_TABS && !c->hidden)
+        if (c->kind == TBC_TABS && !c->hidden && !c->disabled)
             return c;
     return NULL;
 }
@@ -524,8 +524,10 @@ int tbw_key(int key, tb_event *e)
      * keys used it already). */
     if (key == GS_KEY_RETURN) {
         tb_control *d = tbw_default_button(w);
-        if (d)
+        if (d && !d->disabled)
             return press(d, e);
+        if (d)
+            return 0;                /* greyed out: Return does nothing */
     }
 
     tb_control *tabs = first_tabs(w);

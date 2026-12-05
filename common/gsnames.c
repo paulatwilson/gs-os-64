@@ -294,7 +294,9 @@ static void claim(struct update *u, const struct gsnames_package *p, const char 
     if (u->err)
         return;
     struct gsdb_record o;
-    i64 at = gsdb_find_nocase(&u->fresh, name);
+    i64 at = gsdb_find(&u->fresh, name);        /* the same name exactly, */
+    if (at < 0)
+        at = gsdb_find_nocase(&u->fresh, name); /* or in other capitals */
     if (at >= 0) {
         gsdb_get(&u->fresh, (usize)at, &o);
         if (same(o.field[GSNAMES_F_ID], p->id)) {

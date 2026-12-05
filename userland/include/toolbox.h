@@ -53,6 +53,8 @@ enum {
     TB_DEFAULT = 0,                 /* the screen's own colour */
     TB_BLACK, TB_DARK_GREY, TB_GREY, TB_LIGHT_GREY, TB_WHITE,
     TB_GREEN, TB_YELLOW, TB_ORANGE, TB_RED, TB_PURPLE, TB_BLUE,
+    TB_DARKER_GREY,                 /* behind fields and greyed-out controls */
+    TB_DIM_GREY,                    /* the words of greyed-out controls */
     TB_COLOURS
 };
 
@@ -267,6 +269,12 @@ usize tb_get_text(tb_control *c, char *out, usize max);
 /* Which control has the keys; tb_focus moves them (a text field's text
  * is then selected). */
 void tb_focus(tb_control *c);
+/* Greys a control out (false) or back (true). A greyed-out control is
+ * drawn in dim grey, Tab skips it, and keys never reach it; if it had
+ * the keys, the next control gets them. A greyed-out default button
+ * means Return does nothing. Controls start enabled. */
+void tb_enable(tb_control *c, bool enabled);
+bool tb_is_enabled(tb_control *c);
 /* Frees one control and what it holds (a list's rows, a field's text).
  * If it had the keys, the next control that takes keys gets them. */
 void tb_dispose_control(tb_control *c);

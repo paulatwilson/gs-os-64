@@ -228,6 +228,8 @@ int main(int argc, char **argv)
     tb_control *beep = tb_new_button(one, 11, 2, "Beep", 0);
     tb_control *loud = tb_new_check(one, 11, 14, "Loud");
     tb_control *pet = tb_new_radio(one, 11, 26, "Cat|Dog|Hamster", 0);
+    tb_control *grey = tb_new_check(one, 13, 2, "Others greyed out");
+    tb_control *demo_field = tb_new_field(one, 15, 3, 24, "a text field");
 
     /* Window 2: a list, to show a different window's content. */
     tb_window *two = tb_new_window("Second window", 0, 0, TB_WINDOW_CLOSE);
@@ -300,7 +302,8 @@ int main(int argc, char **argv)
     tb_control *set_tab = tb_new_radio(settings, 3, 11, "Puts in spaces|Puts in a tab", TB_RADIO_DOWN);
     tb_new_label(settings, 6, 0, 10, "Tab width:");
     tb_control *set_width = tb_new_field(settings, 6, 11, 6, "4");
-    tb_new_button(settings, TB_BUTTON_ROW, 0, "Help", 0);
+    tb_control *help = tb_new_button(settings, TB_BUTTON_ROW, 0, "Help", 0);
+    tb_enable(help, false);          /* there's no help yet: greyed out */
     tb_new_button(settings, TB_BUTTON_ROW, 0, "Cancel", 0);
     tb_new_button(settings, TB_BUTTON_ROW, 0, "OK", TB_BUTTON_DEFAULT);
 
@@ -437,9 +440,17 @@ int main(int argc, char **argv)
         } else if (e.kind == TB_EVENT_CONTROL && e.window == one) {
             if (e.control == beep)
                 print(tb_get_value(loud) ? "\a\a\a" : "\a");
+            if (e.control == grey) {
+                bool on = !tb_get_value(grey);
+                tb_enable(beep, on);
+                tb_enable(loud, on);
+                tb_enable(pet, on);
+                tb_enable(demo_field, on);
+            }
             static const char *const pets[] = { "Cat", "Dog", "Hamster" };
             snprintf(b, sizeof(b), "%s (Loud %s, pet %s)",
-                     e.control == beep ? "Beep pressed" : e.control == loud ? "Loud changed" : "Pet changed",
+                     e.control == beep ? "Beep pressed" : e.control == loud ? "Loud changed"
+                     : e.control == grey ? "Greyed out changed" : "Pet changed",
                      tb_get_value(loud) ? "on" : "off", pets[tb_get_value(pet)]);
             tb_set_text(last_control, b);
         }

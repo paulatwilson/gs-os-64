@@ -63,6 +63,7 @@ struct tb_control {
     tb_control *next;               /* the window's controls, in order made */
     int row, column, rows, columns;
     bool hidden;
+    bool disabled;                  /* greyed out (tb_enable) */
     int value;
     int flags;                      /* TB_BUTTON_DEFAULT, TB_RADIO_DOWN */
     int colour;

@@ -73,7 +73,10 @@ static int wrap(const char *msg, int width, int row, int col, bool paint)
 
 static int button_width(int i)
 {
-    return (int)strlen(alert.names[i]) + 4 + (i == alert.count - 1 ? 2 : 0);
+    int w = 0;
+    for (const char *s = alert.names[i]; *s;)
+        w += tbx_char_width(tbx_utf8_next(&s));
+    return w + 2;                    /* " name " */
 }
 
 void tba_paint(void)
@@ -113,11 +116,12 @@ void tba_paint(void)
     int row = top + height - 2;
     for (int i = 0; i < alert.count; i++) {
         char b[40];
-        bool deflt = i == alert.count - 1;
-        snprintf(b, sizeof(b), deflt ? "[< %s >]" : "[ %s ]", alert.names[i]);
-        bool current = i == alert.current;
-        x += tbx_text(row, x, button_width(i), b, current ? TB_BLACK : TB_WHITE,
-                      current ? colour : TB_DEFAULT, current ? 0 : TB_BOLD * deflt);
+        snprintf(b, sizeof(b), " %s ", alert.names[i]);
+        /* Blocks, as in dialogs: the one with the keys white, the
+         * default (the last) blue, the others grey. */
+        bool current = i == alert.current, deflt = i == alert.count - 1;
+        x += tbx_text(row, x, button_width(i), b, current || deflt ? TB_BLACK : TB_WHITE,
+                      current ? TB_WHITE : deflt ? TB_BLUE : TB_DARK_GREY, 0);
         x += 2;
     }
 }

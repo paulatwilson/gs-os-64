@@ -181,7 +181,8 @@ bool tbc_field(tb_control *c)
 int tbc_button_width(tb_control *c)
 {
     bool deflt = tbw_default_button(c->window) == c || (c->flags & TB_BUTTON_DEFAULT);
-    return text_width(c->text ? c->text : "", NULL) + 4 + (deflt ? 2 : 0);
+    (void)deflt;                     /* every button is " name ", default or not */
+    return text_width(c->text ? c->text : "", NULL) + 2;
 }
 
 int tbc_button_number(tb_control *c)
@@ -315,8 +316,23 @@ void tb_show_control(tb_control *c, bool show)
     }
 }
 
+void tb_enable(tb_control *c, bool enabled)
+{
+    if (!c || c->disabled == !enabled)
+        return;
+    c->disabled = !enabled;
+    tbx_invalidate();                /* tbw_focus moves the keys on if need be */
+}
+
+bool tb_is_enabled(tb_control *c)
+{
+    return c && !c->disabled;
+}
+
 bool tbc_takes_keys(tb_control *c)
 {
+    if (c->disabled)
+        return false;
     return c->kind == TBC_LIST || c->kind == TBC_TEXT || c->kind == TBC_BUTTON
         || c->kind == TBC_CHECK || c->kind == TBC_RADIO;
 }
@@ -446,9 +462,13 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
         if (n >= l->count)
             break;
         bool chosen = n == l->value;
-        paint_row(l, first + i, col, cols, l->items[n].text, l->items[n].colour,
-                  chosen ? (keys ? TB_BLUE : TB_DARK_GREY) : TB_DEFAULT,
-                  chosen ? (keys ? TB_BLACK : TB_WHITE) : TB_DEFAULT);
+        if (l->disabled)
+            paint_row(l, first + i, col, cols, l->items[n].text, NULL,
+                      chosen ? TB_DARKER_GREY : TB_DEFAULT, TB_DIM_GREY);
+        else
+            paint_row(l, first + i, col, cols, l->items[n].text, l->items[n].colour,
+                      chosen ? (keys ? TB_BLUE : TB_DARK_GREY) : TB_DEFAULT,
+                      chosen ? (keys ? TB_BLACK : TB_WHITE) : TB_DEFAULT);
     }
     /* More above or below: small arrows on the right. */
     if (l->top > 0)
@@ -470,8 +490,9 @@ static void paint_tabs(tb_control *c, int row, int col, int cols)
         memcpy(name, s, len);
         name[len] = '\0';
         bool current = n == c->value;
-        x += tbx_text(row, x, col + cols - x, name, current ? TB_WHITE : TB_GREY, TB_DEFAULT,
-                      current ? TB_UNDERLINE | TB_BOLD : 0);
+        int colour = c->disabled ? TB_DIM_GREY : current ? TB_WHITE : TB_GREY;
+        x += tbx_text(row, x, col + cols - x, name, colour, TB_DEFAULT,
+                      current && !c->disabled ? TB_UNDERLINE | TB_BOLD : 0);
         x += 2;
         n++;
         s = bar ? bar + 1 : s + len;
@@ -496,22 +517,36 @@ static bool has_keys(tb_control *c)
     return tb_front_window() == c->window && tbw_focus(c->window) == c;
 }
 
+/* Buttons, check boxes and radio buttons are blocks of colour (Paul's
+ * choice, 5 Dec 2026): grey, the default blue, the one with the keys
+ * white, and greyed-out ones dark with dim words. */
+static void block_colours(tb_control *c, bool lit, bool blue, int *fg, int *bg)
+{
+    if (c->disabled)  { *fg = TB_DIM_GREY; *bg = TB_DARKER_GREY; }
+    else if (lit)     { *fg = TB_BLACK;    *bg = TB_WHITE; }
+    else if (blue)    { *fg = TB_BLACK;    *bg = TB_BLUE; }
+    else              { *fg = TB_WHITE;    *bg = TB_DARK_GREY; }
+}
+
 static void paint_button(tb_control *c, int row, int col, int cols)
 {
     char b[80];
-    bool deflt = tbw_default_button(c->window) == c;
-    snprintf(b, sizeof(b), deflt ? "[< %s >]" : "[ %s ]", c->text ? c->text : "");
-    bool focus = has_keys(c);
-    tbx_text(row, col, cols, b, focus ? TB_BLACK : TB_WHITE, focus ? TB_BLUE : TB_DEFAULT,
-             !focus && deflt ? TB_BOLD : 0);
+    snprintf(b, sizeof(b), " %s ", c->text ? c->text : "");
+    int fg, bg;
+    block_colours(c, has_keys(c), tbw_default_button(c->window) == c, &fg, &bg);
+    tbx_text(row, col, cols, b, fg, bg, 0);
 }
 
 static void paint_check(tb_control *c, int row, int col, int cols)
 {
     bool focus = has_keys(c);
-    int fg = focus ? TB_BLACK : TB_DEFAULT, bg = focus ? TB_BLUE : TB_DEFAULT;
-    int x = tbx_text(row, col, cols, c->value ? "[x] " : "[ ] ", fg, bg, 0);
-    tbx_text(row, col + x, cols - x, c->text ? c->text : "", fg, bg, 0);
+    int fg, bg;
+    block_colours(c, focus, false, &fg, &bg);
+    int x = tbx_text(row, col, cols, c->value ? " \xe2\x9c\x93 " : "   ", fg, bg, 0);   /* ✓ */
+    if (x < cols)
+        x += tbx_text(row, col + x, cols - x, " ", TB_DEFAULT, TB_DEFAULT, 0);
+    tbx_text(row, col + x, cols - x, c->text ? c->text : "",
+             c->disabled ? TB_DIM_GREY : focus ? TB_WHITE : TB_DEFAULT, TB_DEFAULT, 0);
 }
 
 static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
@@ -521,35 +556,42 @@ static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
     bool focus = has_keys(c), down = c->flags & TB_RADIO_DOWN;
     int n = count_names(c->text), x = col;
     for (int i = 0; i < n; i++) {
-        char name[64], b[72];
+        char name[64];
         nth_name(c->text, i, name, sizeof(name));
-        snprintf(b, sizeof(b), "%s %s", i == c->value ? "(\xe2\x80\xa2)" : "( )", name);   /* • */
-        bool lit = focus && i == c->value;
+        bool on = i == c->value, lit = focus && on;
         int r = down ? row + i : row, at = down ? col : x;
         if (down && i >= rows)
             break;
         int room = col + cols - at;
         if (room <= 0)
             break;
-        x += tbx_text(r, at, room, b, lit ? TB_BLACK : TB_DEFAULT, lit ? TB_BLUE : TB_DEFAULT,
-                      i == c->value && !lit ? TB_BOLD : 0) + 2;
+        int fg, bg;
+        block_colours(c, lit, false, &fg, &bg);
+        int w = tbx_text(r, at, room, on ? " \xe2\x97\x8f " : "   ", fg, bg, 0);   /* ● */
+        if (w < room)
+            w += tbx_text(r, at + w, room - w, " ", TB_DEFAULT, TB_DEFAULT, 0);
+        w += tbx_text(r, at + w, room - w, name,
+                      c->disabled ? TB_DIM_GREY : lit ? TB_WHITE : TB_DEFAULT, TB_DEFAULT, 0);
+        x += w + 2;
     }
 }
 
 /* A text field: the TextEdit area, with brackets just outside it. */
+/* A text field is a dark block, a shade lighter while it has the keys;
+ * the spaces either side are part of it. */
 static void paint_field(tb_control *c, int row, int col, int cols)
 {
-    int colour = has_keys(c) ? TB_WHITE : TB_GREY;
-    tbx_text(row, col - 1, 1, "[", colour, TB_DEFAULT, 0);
+    int bg = !c->disabled && has_keys(c) ? TB_DARK_GREY : TB_DARKER_GREY;
+    tbx_fill(row, col - 1, 1, 1, ' ', TB_DEFAULT, bg, 0);
     tbt_paint(c->te, row, col, 1, cols);
-    tbx_text(row, col + cols, 1, "]", colour, TB_DEFAULT, 0);
+    tbx_fill(row, col + cols, 1, 1, ' ', TB_DEFAULT, bg, 0);
 }
 
 void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
 {
     switch (c->kind) {
     case TBC_LABEL:
-        tbx_text(row, col, cols, c->text, c->colour, TB_DEFAULT, 0);
+        tbx_text(row, col, cols, c->text, c->disabled ? TB_DIM_GREY : c->colour, TB_DEFAULT, 0);
         break;
     case TBC_TABS:
         paint_tabs(c, row, col, cols);

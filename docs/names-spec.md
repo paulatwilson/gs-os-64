@@ -89,6 +89,16 @@ Use yours for gsedit instead? (y/N)
 - A personal app can never take a name from `System/Commands`.
 - If a system name later arrives that a personal app already uses, the system name wins and it's reported the same way.
 
+### What's stored (built 5 Dec 2026)
+
+`common/include/gsnames.h` sets out the record: name (the key), kind (`name` or `alias`), id, path, place (`System/Commands`, `Apps` or `Home/Apps`), first seen, clash ids, clash paths, and "mine" (`yes`, `no` or empty, personal lists only).
+
+- **Clash fields** hold every other package that wants the name, one per line. On the system list they're on the owner's record. On a personal list they're on your app's record, naming the system package that has the name.
+- **A package with no id** (or a bad one) uses `path:` plus its path as its id, so it still works (Paul's choice). Renaming or moving it then counts as a new app.
+- **An alias that's the full name in other capitals** (`defrag` for Defrag) is kept, since typing is case sensitive. Only another package clashes.
+- **A reserved full name** (an app called `Exit`) loses just that name; its aliases still work.
+- **`package.info` is read by a small reader in `common/gsnames.c`**, following the settings standard, so `mkvol` and libgs read packages the same way (libgs `settings.c` can't be used by `mkvol`).
+
 ## Search order
 
 When you type a name, the shell looks in this order:
