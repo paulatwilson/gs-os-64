@@ -53,16 +53,57 @@ int  gs_set_owner(const char *path, u32 uid, u32 group);
 int  gs_set_access(const char *path, u32 permissions);
 
 /* ---- Keyboard and screen ---- */
-int  gs_console(int what);             /* GS_CONSOLE_GRAB / GS_CONSOLE_RELEASE */
+int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */
 int  gs_wait_hotkey(void);             /* waits for Ctrl-T */
 int  gs_read_key(u64 timeout_ms);      /* a key, or 0 if none came in time */
 /* Reads a line, with backspace. If `hidden`, nothing is shown (passwords).
  * Returns the length, or -1 if Ctrl-C was pressed. */
 int  gs_read_line(char *buf, int max, bool hidden);
 
+/* ---- Full-screen programs (screen.c) ----
+ * Rows and columns count from 1, from the top left. */
+int  gs_full_screen(bool on);          /* see GS_CONSOLE_FULL_SCREEN in gs_api.h */
+void gs_screen_size(int *rows, int *columns);
+void gs_move_to(int row, int column);
+void gs_clear_screen(void);
+void gs_clear_line(void);              /* from the cursor to the end of its line */
+void gs_show_cursor(bool show);
+
+/* A key, with special keys as one GS_KEY_ value each; 0 if none came in
+ * time (or one we don't know). Ordinary keys are their character;
+ * Ctrl-A to Ctrl-Z are 1 to 26. Wait for ever with GS_FOREVER. */
+int  gs_get_key(u64 timeout_ms);
+#define GS_FOREVER          (~0UL)
+#define GS_KEY_BACKSPACE    8
+#define GS_KEY_TAB          9
+#define GS_KEY_RETURN       13
+#define GS_KEY_ESCAPE       27
+#define GS_KEY_UP           0x101
+#define GS_KEY_DOWN         0x102
+#define GS_KEY_LEFT         0x103
+#define GS_KEY_RIGHT        0x104
+#define GS_KEY_HOME         0x105
+#define GS_KEY_END          0x106
+#define GS_KEY_PAGE_UP      0x107
+#define GS_KEY_PAGE_DOWN    0x108
+#define GS_KEY_INSERT       0x109
+#define GS_KEY_DELETE       0x10a  /* the forward delete key */
+
 /* The six user colours, 0 to 5 */
 extern const char *const gs_colours[6];
 extern const char *const gs_colour_names[6];
+
+/* ---- Memory (memory.c) ----
+ * malloc and friends work as in standard C. Big pieces (over 32 KB) go
+ * back to the system when freed; small ones are kept for reuse. */
+void *malloc(usize bytes);
+void *calloc(usize count, usize size);
+void *realloc(void *p, usize bytes);
+void  free(void *p);
+/* Whole blocks straight from the system, in 4 KB pages, zeroed. Most
+ * programs should use malloc instead. NULL if there isn't room. */
+void *gs_new_memory(u64 bytes);
+int   gs_free_memory(void *block);
 
 /* ---- Files ---- */
 int  gs_open(const char *path, int mode, const char *type);
@@ -102,6 +143,7 @@ void  strlcpy(char *dst, const char *src, usize size);
 void  strlcat(char *dst, const char *src, usize size);
 void *memcpy(void *dst, const void *src, usize n);
 void *memset(void *dst, int c, usize n);
+void *memmove(void *dst, const void *src, usize n);   /* may overlap */
 int   memcmp(const void *a, const void *b, usize n);
 
 /* ---- Paths ---- */

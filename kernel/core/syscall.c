@@ -3,7 +3,10 @@
  *
  * Every pointer a program passes in is checked before the kernel touches
  * it, and every file operation is checked against the file's owner,
- * group and permissions (see access.c). */
+ * group and permissions (see access.c). The kernel never works on a
+ * program's memory in place: it copies in, works on its own copy, and
+ * copies out (copy_from_user, copy_to_user). With PAN on, the CPU
+ * enforces this. */
 
 #include "gs_api.h"
 #include "process.h"
@@ -21,6 +24,7 @@ void psci_system_off(void);
 void psci_system_reset(void);
 
 #define WRITE_MAX (64UL * 1024 * 1024)
+#define CONSOLE_CHUNK 256      /* console reads and writes go via the stack */
 
 /* ---- Helpers ---- */
 
@@ -95,6 +99,9 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
         return err;
     if (type_u && (err = copy_string_in(p, type, type_u, sizeof(type))))
         return err;
+    /* Every file has two forks; GS_OPEN_RESOURCE picks the resource fork. */
+    int fork = (mode & GS_OPEN_RESOURCE) ? GSFS_RESOURCE : GSFS_DATA;
+    mode &= ~(u64)GS_OPEN_RESOURCE;
     if (mode != GS_OPEN_READ && mode != GS_OPEN_WRITE)
         return GS_ERR_BAD_CALL;
 
@@ -112,6 +119,10 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
         if (err)
             return err;
         of->kind = (of->node.e.flags & GSFS_F_FOLDER) ? FD_FOLDER : FD_FILE;
+        if (of->kind == FD_FOLDER && fork == GSFS_RESOURCE) {
+            of->kind = FD_NONE;
+            return GS_ERR_IS_FOLDER;     /* a folder's forks hold its catalog */
+        }
     } else {
         struct gsfs_node folder;
         err = checked_lookup(p, fs, path, GS_PERM_UPDATE, &of->node);
@@ -133,6 +144,7 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
         of->kind = FD_FILE;
     }
     of->mode = (int)mode;
+    of->fork = fork;
     of->pos = 0;
     of->buf = NULL;
     of->buf_len = of->buf_pages = 0;
@@ -158,7 +170,7 @@ int file_close(struct process *p, int fd)
                 make_mine(p, fs, &n);
         }
         if (!err)
-            err = gsfs_write_all(fs, &n, GSFS_DATA, of->buf ? of->buf : (u8 *)"", of->buf_len);
+            err = gsfs_write_all(fs, &n, of->fork, of->buf ? of->buf : (u8 *)"", of->buf_len);
         files_unlock();
         if (of->buf)
             page_free(of->buf, of->buf_pages);
@@ -174,7 +186,7 @@ void files_close_all(struct process *p)
             file_close(p, i);
 }
 
-static i64 file_write(struct open_file *of, u64 buf, u64 len)
+static i64 file_write(struct process *p, struct open_file *of, u64 buf, u64 len)
 {
     if (of->mode != GS_OPEN_WRITE)
         return GS_ERR_BAD_FILE;
@@ -195,22 +207,42 @@ static i64 file_write(struct open_file *of, u64 buf, u64 len)
         of->buf = bigger;
         of->buf_pages = pages;
     }
-    memcpy(of->buf + of->buf_len, (const void *)buf, len);
+    if (copy_from_user(p, of->buf + of->buf_len, buf, len))
+        return GS_ERR_BAD_ADDRESS;
     of->buf_len += len;
     return (i64)len;
 }
 
-static i64 file_read(struct open_file *of, u64 buf, u64 len)
+/* Reads a page at a time into the kernel, copying each out to the program. */
+static i64 file_read(struct process *p, struct open_file *of, u64 buf, u64 len)
 {
     if (of->mode != GS_OPEN_READ || of->kind != FD_FILE)
         return GS_ERR_BAD_FILE;
+    u8 *page = page_alloc(1);
+    if (!page)
+        return GS_ERR_NO_MEMORY;
     struct gsfs *fs = files_lock();
-    int err = refresh(fs, of);
-    i64 n = err ? err : gsfs_read(fs, &of->node, GSFS_DATA, of->pos, (void *)buf, len);
-    files_unlock();
-    if (n > 0)
+    i64 total = refresh(fs, of);
+    while (total >= 0 && (u64)total < len) {
+        u64 want = len - (u64)total > PAGE_SIZE ? PAGE_SIZE : len - (u64)total;
+        i64 n = gsfs_read(fs, &of->node, of->fork, of->pos, page, want);
+        if (n < 0) {
+            if (total == 0)
+                total = n;
+            break;
+        }
+        if (n > 0 && copy_to_user(p, buf + (u64)total, page, (u64)n)) {
+            total = GS_ERR_BAD_ADDRESS;
+            break;
+        }
         of->pos += (u64)n;
-    return n;
+        total += n;
+        if ((u64)n < want)
+            break;               /* the end of the file */
+    }
+    files_unlock();
+    page_free(page, 1);
+    return total;
 }
 
 static i64 sys_read_folder(struct process *p, i64 fd, u64 info_u)
@@ -223,12 +255,15 @@ static i64 sys_read_folder(struct process *p, i64 fd, u64 info_u)
 
     struct gsfs *fs = files_lock();
     struct gsfs_node item;
+    struct gs_file_info info;
     int r = refresh(fs, of);
     if (r == GS_OK)
         r = gsfs_folder_next(fs, &of->node, &of->pos, &item);
     if (r == 1)
-        fill_info(fs, &item, (struct gs_file_info *)info_u);
+        fill_info(fs, &item, &info);
     files_unlock();
+    if (r == 1 && copy_to_user(p, info_u, &info, sizeof(info)))
+        return GS_ERR_BAD_ADDRESS;
     return r;
 }
 
@@ -243,10 +278,13 @@ static i64 sys_info(struct process *p, u64 path_u, u64 info_u)
 
     struct gsfs *fs = files_lock();
     struct gsfs_node n;
+    struct gs_file_info info;
     err = checked_lookup(p, fs, path, 0, &n);
     if (!err)
-        fill_info(fs, &n, (struct gs_file_info *)info_u);
+        fill_info(fs, &n, &info);
     files_unlock();
+    if (!err)
+        err = copy_to_user(p, info_u, &info, sizeof(info));
     return err;
 }
 
@@ -414,10 +452,7 @@ static i64 copy_out_string(struct process *p, u64 buf, u64 len, const char *s)
     usize n = strlen(s) + 1;
     if (n > len)
         return GS_ERR_TOO_BIG;
-    if (!user_range_ok(p, buf, n, true))
-        return GS_ERR_BAD_ADDRESS;
-    memcpy((void *)buf, s, n);
-    return GS_OK;
+    return copy_to_user(p, buf, s, n);
 }
 
 /* ---- Programs and tasks ---- */
@@ -431,15 +466,15 @@ static i64 sys_spawn(struct process *p, u64 path_u, u64 argc, u64 argv_u, u64 wh
         return err;
     if (argc > 32)
         return GS_ERR_TOO_MANY;
-    if (argc && !user_range_ok(p, argv_u, argc * 8, false))
+    u64 arg_ptrs[32];
+    if (argc && copy_from_user(p, arg_ptrs, argv_u, argc * 8))
         return GS_ERR_BAD_ADDRESS;
     if (who_u) {
         /* Starting a program as someone else: only the system (login). */
         if (p->uid != GS_UID_SYSTEM)
             return GS_ERR_DENIED;
-        if (!user_range_ok(p, who_u, sizeof(who), false))
+        if (copy_from_user(p, &who, who_u, sizeof(who)))
             return GS_ERR_BAD_ADDRESS;
-        memcpy(&who, (const void *)who_u, sizeof(who));
         who.name[sizeof(who.name) - 1] = '\0';
         who.home[sizeof(who.home) - 1] = '\0';
         if (who.home[0] != '/')
@@ -453,8 +488,7 @@ static i64 sys_spawn(struct process *p, u64 path_u, u64 argc, u64 argv_u, u64 wh
     const char *argv[33];
     usize used = 0;
     for (u64 i = 0; i < argc; i++) {
-        u64 s = ((const u64 *)argv_u)[i];
-        if ((err = copy_string_in(p, store + used, s, PAGE_SIZE - used)))
+        if ((err = copy_string_in(p, store + used, arg_ptrs[i], PAGE_SIZE - used)))
             goto out;
         argv[i] = store + used;
         used += strlen(store + used) + 1;
@@ -467,17 +501,15 @@ out:
 
 static i64 sys_get_user(struct process *p, u64 info_u)
 {
-    if (!user_range_ok(p, info_u, sizeof(struct gs_user_info), true))
-        return GS_ERR_BAD_ADDRESS;
-    struct gs_user_info *u = (void *)info_u;
-    memset(u, 0, sizeof(*u));
-    u->uid = p->uid;
-    u->group = p->gid;
-    u->real_uid = p->real_uid;
-    u->colour = p->colour;
-    strlcpy(u->name, p->user_name, sizeof(u->name));
-    strlcpy(u->home, p->home, sizeof(u->home));
-    return GS_OK;
+    struct gs_user_info u;
+    memset(&u, 0, sizeof(u));
+    u.uid = p->uid;
+    u.group = p->gid;
+    u.real_uid = p->real_uid;
+    u.colour = p->colour;
+    strlcpy(u.name, p->user_name, sizeof(u.name));
+    strlcpy(u.home, p->home, sizeof(u.home));
+    return copy_to_user(p, info_u, &u, sizeof(u));
 }
 
 /* Admins see every task; everyone else sees only their own programs. */
@@ -489,35 +521,37 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
     if (!user_range_ok(p, info_u, max * sizeof(struct gs_task_info), true))
         return GS_ERR_BAD_ADDRESS;
     int n = task_list(list, MAX_TASKS);
-    struct gs_task_info *out = (void *)info_u;
     int shown = 0;
     for (int i = 0; i < n && (u64)shown < max; i++) {
         struct process *tp = list[i].proc;
         if (!is_admin(p) && (!tp || tp->real_uid != p->real_uid))
             continue;
-        struct gs_task_info *t = &out[shown++];
-        memset(t, 0, sizeof(*t));
-        t->id = list[i].id;
-        t->uid = tp ? tp->real_uid : GS_UID_SYSTEM;
-        strlcpy(t->name, list[i].name, sizeof(t->name));
-        strlcpy(t->state, task_state_name(list[i].state), sizeof(t->state));
-        t->ticks = list[i].ticks;
-        t->is_program = tp != NULL;
+        struct gs_task_info t;
+        memset(&t, 0, sizeof(t));
+        t.id = list[i].id;
+        t.uid = tp ? tp->real_uid : GS_UID_SYSTEM;
+        strlcpy(t.name, list[i].name, sizeof(t.name));
+        strlcpy(t.state, task_state_name(list[i].state), sizeof(t.state));
+        t.ticks = list[i].ticks;
+        t.is_program = tp != NULL;
+        t.console = tp ? tp->console : 0;
+        if (copy_to_user(p, info_u + (u64)shown * sizeof(t), &t, sizeof(t)))
+            return GS_ERR_BAD_ADDRESS;
+        shown++;
     }
     return shown;
 }
 
 static i64 sys_volume(struct process *p, u64 info_u)
 {
-    if (!user_range_ok(p, info_u, sizeof(struct gs_volume_info), true))
-        return GS_ERR_BAD_ADDRESS;
-    struct gs_volume_info *v = (void *)info_u;
+    struct gs_volume_info v;
+    memset(&v, 0, sizeof(v));
     struct gsfs *fs = files_lock();
-    strlcpy(v->name, gsfs_volume_name(fs), sizeof(v->name));
-    v->total_bytes = gsfs_total_bytes(fs);
-    v->free_bytes = gsfs_free_bytes(fs);
+    strlcpy(v.name, gsfs_volume_name(fs), sizeof(v.name));
+    v.total_bytes = gsfs_total_bytes(fs);
+    v.free_bytes = gsfs_free_bytes(fs);
     files_unlock();
-    return GS_OK;
+    return copy_to_user(p, info_u, &v, sizeof(v));
 }
 
 /* Housekeeping primitives. Deciding *when* to use them is up to
@@ -569,8 +603,8 @@ static i64 sys_random(struct process *p, u64 buf, u64 len)
         sha256_finish(&s, pool);
         u8 out[32];
         sha256(pool, sizeof(pool), out);
-        for (u64 i = 0; i < 32 && done + i < len; i++)
-            ((u8 *)buf)[done + i] = out[i];
+        if (copy_to_user(p, buf + done, out, len - done < 32 ? len - done : 32))
+            return GS_ERR_BAD_ADDRESS;
     }
     return GS_OK;
 }
@@ -594,8 +628,24 @@ struct frame *syscall_dispatch(struct frame *f)
             r = GS_ERR_BAD_FILE;
         else if (!user_range_ok(p, a1, a2, false))
             r = GS_ERR_BAD_ADDRESS;
-        else
-            r = of->kind == FD_CONSOLE ? console_write((const u8 *)a1, a2) : file_write(of, a1, a2);
+        else if (of->kind != FD_CONSOLE)
+            r = file_write(p, of, a1, a2);
+        else {
+            /* To the screen a piece at a time, via a kernel copy. */
+            u8 chunk[CONSOLE_CHUNK];
+            r = (i64)a2;
+            for (u64 done = 0; done < a2;) {
+                u64 n = a2 - done > sizeof(chunk) ? sizeof(chunk) : a2 - done;
+                i64 w = copy_from_user(p, chunk, a1 + done, n);
+                if (!w)
+                    w = console_write(chunk, n);
+                if (w < 0) {
+                    r = w;
+                    break;
+                }
+                done += n;
+            }
+        }
         break;
     }
     case GS_CALL_READ: {
@@ -604,8 +654,15 @@ struct frame *syscall_dispatch(struct frame *f)
             r = GS_ERR_BAD_FILE;
         else if (!user_range_ok(p, a1, a2, true))
             r = GS_ERR_BAD_ADDRESS;
-        else
-            r = of->kind == FD_CONSOLE ? console_read((u8 *)a1, a2) : file_read(of, a1, a2);
+        else if (of->kind != FD_CONSOLE)
+            r = file_read(p, of, a1, a2);
+        else {
+            /* Keys come a piece at a time: a short read is normal. */
+            u8 chunk[CONSOLE_CHUNK];
+            r = console_read(chunk, a2 > sizeof(chunk) ? sizeof(chunk) : a2);
+            if (r > 0 && copy_to_user(p, a1, chunk, (u64)r))
+                r = GS_ERR_BAD_ADDRESS;
+        }
         break;
     }
     case GS_CALL_OPEN:        r = sys_open(p, a0, a1, a2); break;
@@ -634,30 +691,24 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_SET_ACCESS:  r = sys_set_access(p, a0, a1); break;
     case GS_CALL_STOP:        r = process_stop(p, (int)a0); break;
     case GS_CALL_RANDOM:      r = sys_random(p, a0, a1); break;
-    case GS_CALL_CONSOLE:
-        if (a0 == GS_CONSOLE_GRAB)
-            r = console_grab();
-        else {
-            console_release();
-            r = GS_OK;
-        }
-        break;
+    case GS_CALL_CONSOLE:     r = console_call(p, a0, a1); break;
     case GS_CALL_WAIT_HOTKEY: console_wait_hotkey(); r = GS_OK; break;
     case GS_CALL_READ_KEY:    r = console_read_key(a0); break;
+    case GS_CALL_NEW_MEMORY:  r = memory_new(p, a0); break;
+    case GS_CALL_FREE_MEMORY: r = memory_free(p, a0); break;
     case GS_CALL_SYSTEM:
-        if (!user_range_ok(p, a0, sizeof(struct gs_system_info), true)) {
-            r = GS_ERR_BAD_ADDRESS;
-        } else {
-            struct gs_system_info *si = (void *)a0;
-            struct task list[MAX_TASKS];
-            si->memory_total = (u64)pmm_total_pages() * PAGE_SIZE;
-            si->memory_free = (u64)pmm_free_pages() * PAGE_SIZE;
-            si->ticks = timer_ticks();
-            si->idle_ticks = sched_idle_ticks();
-            si->task_count = (u32)task_list(list, MAX_TASKS);
-            r = GS_OK;
-        }
+    {
+        struct gs_system_info si;
+        struct task list[MAX_TASKS];
+        memset(&si, 0, sizeof(si));
+        si.memory_total = (u64)pmm_total_pages() * PAGE_SIZE;
+        si.memory_free = (u64)pmm_free_pages() * PAGE_SIZE;
+        si.ticks = timer_ticks();
+        si.idle_ticks = sched_idle_ticks();
+        si.task_count = (u32)task_list(list, MAX_TASKS);
+        r = copy_to_user(p, a0, &si, sizeof(si));
         break;
+    }
     case GS_CALL_POWER:
         kprintf("\n");
         if (a0 == GS_POWER_SHUTDOWN)

@@ -7,7 +7,11 @@
  *   - the task menu (Ctrl-T)
  *   - anything in their Home/Startup folder (like macOS LaunchAgents)
  *   - their shell
- * When the shell ends (logout), everything they started is stopped. */
+ *   - their first shell, on its own console
+ * They can open more shells (newshell, Ctrl-E, the task menu); login
+ * starts each one on a new console. `exit` closes one shell; when the
+ * last closes, or one of them logs out, everything they started is
+ * stopped. The task menu and start-up items use the system console. */
 
 #include "gs.h"
 #include "accounts.h"
@@ -138,6 +142,34 @@ static void stop_all(u32 uid)
     }
 }
 
+/* Task ids of the shells, by console; -1 = none. */
+static int shells[GS_CONSOLES];
+
+static bool running(int id, const struct gs_task_info *list, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (list[i].id == id && strcmp(list[i].state, "Done") != 0)
+            return true;
+    return false;
+}
+
+/* Starts a shell on console `c`. */
+static bool open_shell(struct gs_identity *who, int c, const char *root)
+{
+    char path[400];
+    path_join(path, sizeof(path), root, "System/shell");
+    char *args[1] = { "shell" };
+    who->console = (u32)c;
+    int id = gs_spawn_as(path, 1, args, who);
+    who->console = 0;
+    if (id < 0) {
+        printf(C_RED "  Couldn't start a shell: %s" C_RESET "\n", gs_error_text(id));
+        return false;
+    }
+    shells[c] = id;
+    return true;
+}
+
 static void session(struct account *a, int index, int count)
 {
     char home[512], root[300], path[700];
@@ -146,6 +178,16 @@ static void session(struct account *a, int index, int count)
     strlcpy(root, "/", sizeof(root));
     strlcat(root, v.name, sizeof(root));
     accounts_home(a, home, sizeof(home));
+
+    /* Shell 1 gets its own console. Login moves onto it just long
+     * enough to say welcome, so the welcome is part of that shell. */
+    int first = gs_console(GS_CONSOLE_NEW, (int)a->uid);
+    if (first < 0) {
+        printf(C_RED "  Couldn't open a console: %s" C_RESET "\n", gs_error_text(first));
+        return;
+    }
+    gs_console(GS_CONSOLE_ATTACH, first);
+    gs_console(GS_CONSOLE_SWITCH, first);
 
     printf("\n  %sWelcome%s, %s." C_RESET "\n", gs_colours[a->colour],
            a->last_login ? " back" : "", a->name);
@@ -187,16 +229,56 @@ static void session(struct account *a, int index, int count)
         gs_close(fd);
     }
 
-    /* The shell: the session lasts as long as it does. */
-    path_join(path, sizeof(path), root, "System/shell");
-    char *args[1] = { "shell" };
-    int id = gs_spawn_as(path, 1, args, &who);
-    if (id < 0) {
-        printf(C_RED "  Couldn't start the shell: %s" C_RESET "\n", gs_error_text(id));
-    } else {
-        gs_wait(id);
+    /* The shells: the session lasts until the last one closes, or
+     * until one of them logs out. */
+    for (int i = 0; i < GS_CONSOLES; i++)
+        shells[i] = -1;
+    open_shell(&who, first, root);
+    gs_console(GS_CONSOLE_ATTACH, 0);
+
+    bool logout = false;
+    for (;;) {
+        gs_sleep(100);
+
+        /* New shells asked for (newshell, Ctrl-E, the task menu). */
+        int wanted = gs_console(GS_CONSOLE_REQUESTS, 0);
+        for (int i = 0; i < wanted; i++) {
+            int c = gs_console(GS_CONSOLE_NEW, (int)a->uid);
+            if (c < 0)
+                break;
+            if (open_shell(&who, c, root))
+                gs_console(GS_CONSOLE_SWITCH, c);
+            else
+                gs_console(GS_CONSOLE_CLOSE, c);
+        }
+
+        /* Shells that have ended. */
+        struct gs_task_info list[32];
+        int n = gs_tasks(list, 32), left = 0;
+        for (int c = 1; c < GS_CONSOLES; c++) {
+            if (shells[c] < 0)
+                continue;
+            if (running(shells[c], list, n)) {
+                left++;
+                continue;
+            }
+            if (gs_wait(shells[c]) == GS_EXIT_LOGOUT)
+                logout = true;
+            shells[c] = -1;
+            gs_console(GS_CONSOLE_CLOSE, c);    /* stops anything left on it */
+        }
+        if (logout || !left)
+            break;
     }
 
+    /* Close the rest; the system console comes back to the front. */
+    for (int c = 1; c < GS_CONSOLES; c++) {
+        if (shells[c] >= 0) {
+            gs_console(GS_CONSOLE_CLOSE, c);
+            gs_wait(shells[c]);
+            shells[c] = -1;
+        }
+    }
     stop_all(a->uid);
     printf("\n  " C_GREY "Logged out." C_RESET "\n");
 }

@@ -12,5 +12,11 @@ int  console_grab(void);
 void console_release(void);
 void console_release_for(int task_id);
 void console_wait_hotkey(void);
+void console_start(void);                   /* starts the task that redraws */
+/* A system message about the current program (recorded; never waits). */
+void console_note(const char *fmt, ...);
+
+struct process;
+i64  console_call(struct process *p, u64 op, u64 arg);   /* GS_CALL_CONSOLE */
 
 #endif

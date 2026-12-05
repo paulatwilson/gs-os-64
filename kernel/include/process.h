@@ -15,6 +15,7 @@ enum fd_kind { FD_NONE = 0, FD_CONSOLE, FD_FILE, FD_FOLDER };
 struct open_file {
     enum fd_kind kind;
     int mode;                      /* GS_OPEN_READ / GS_OPEN_WRITE */
+    int fork;                      /* GSFS_DATA or GSFS_RESOURCE */
     char path[PATH_LEN];
     char type[8];
     struct gsfs_node node;
@@ -24,14 +25,25 @@ struct open_file {
     u64 buf_pages;
 };
 
+/* A block of memory a program asked for (GS_CALL_NEW_MEMORY). */
+#define MAX_BLOCKS 512
+struct mem_block {
+    u64 start;                     /* program address */
+    u64 pages;
+};
+
 struct process {
     u64 *space;
+    struct mem_block blocks[MAX_BLOCKS];   /* kept in address order */
+    int block_count;
+    u64 block_pages;               /* their total size, in pages */
     char prefix[PATH_LEN];         /* current folder */
     char home[PATH_LEN];
     u32 uid, gid;                  /* who it acts as */
     u32 real_uid;                  /* who started it */
     u32 colour;
     char user_name[32];
+    int console;                   /* which console it uses (0 = the system's) */
     struct open_file files[MAX_FILES];
 };
 
@@ -54,9 +66,14 @@ struct frame *process_exit(struct frame *f, int code);
 /* Turn a program's path (relative, "Home/...", "..") into a full path. */
 int  path_resolve(struct process *p, const char *in, char *out);
 
-/* Safe access to a program's memory from the kernel. */
+/* Safe access to a program's memory from the kernel. With PAN on, these
+ * are the only way: any other kernel access to program memory faults.
+ * They return GS_OK, or GS_ERR_BAD_ADDRESS if the range isn't the
+ * program's (or isn't writable, for copy_to_user). */
 bool user_range_ok(struct process *p, u64 addr, u64 len, bool write);
 int  copy_string_in(struct process *p, char *dst, u64 user_src, usize max);
+int  copy_from_user(struct process *p, void *dst, u64 user_src, u64 len);
+int  copy_to_user(struct process *p, u64 user_dst, const void *src, u64 len);
 
 /* Permissions */
 bool is_admin(const struct process *p);
@@ -70,6 +87,11 @@ int  checked_lookup(struct process *p, struct gsfs *fs, const char *path, int wa
 int  checked_parent(struct process *p, struct gsfs *fs, const char *path, int want,
                     struct gsfs_node *out);
 /* Sticky folders: only an item's owner (or an admin) may remove it. */
+
+/* Memory blocks (memory.c). They are all given back when the program
+ * ends, with the rest of its map. */
+i64  memory_new(struct process *p, u64 bytes);      /* -> address, or an error */
+int  memory_free(struct process *p, u64 address);
 
 /* Files */
 void files_close_all(struct process *p);

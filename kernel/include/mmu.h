@@ -4,14 +4,24 @@
 
 #include "types.h"
 
-/* Where programs live in their own map: a 1 GB area. */
+/* Where programs live in their own map: a 1 GB area.
+ *
+ *   USER_BASE   the program itself (code, then data), up to 256 MB
+ *   HEAP_BASE   memory blocks the program asks for while it runs
+ *   HEAP_END    a gap of one unmapped page, then the stack
+ *   USER_END    the top of the stack */
 #define USER_BASE   0x100000000UL
 #define USER_END    0x140000000UL
+#define USER_STACK_PAGES 16                                  /* 64 KB */
+#define HEAP_BASE   (USER_BASE + 0x10000000UL)
+#define HEAP_END    (USER_END - (USER_STACK_PAGES + 1) * 4096UL)
 
 #define MAP_WRITE   1
 #define MAP_EXEC    2
 
 u64 *mmu_kernel_space(void);
+/* A new, empty map for a program, with its own ASID. NULL if out of
+ * memory or ASIDs. */
 u64 *mmu_new_space(void);
 void mmu_free_space(u64 *space);
 void mmu_switch(u64 *space);
@@ -19,8 +29,16 @@ void mmu_switch(u64 *space);
 /* Map one 4 KB page. Returns 0 on success. */
 int  mmu_map(u64 *space, u64 va, u64 pa, u32 flags);
 
+/* Take one page out of a map, and out of the CPU's cache of
+ * translations. Returns the physical page that was there (for the
+ * caller to free), or 0 if nothing was mapped. */
+u64  mmu_unmap(u64 *space, u64 va);
+
 /* The physical address behind a program address, or 0 if it isn't
  * mapped (or isn't writable, when asked). */
 u64  mmu_lookup(u64 *space, u64 va, bool want_write);
+
+/* Is PAN on right now? (For the start-up report.) */
+bool mmu_pan_on(void);
 
 #endif

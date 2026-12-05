@@ -135,7 +135,9 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt
 	@echo "Disk updated: kernel, init, login, shell, task menu, tidy, $(words $(COMMAND_PROGS)) commands (locked) and the Defrag app"
 	@touch $@
 
-QEMU_FLAGS := -M virt -cpu cortex-a72 -m 512M -nographic \
+# The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
+# is still built for the Cortex-A72 (ARMv8.0) and checks for PAN at start-up.
+QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -nographic \
               -global virtio-mmio.force-legacy=false \
               -drive file=$(DISK),format=raw,if=none,id=hd0 \
               -device virtio-blk-device,drive=hd0

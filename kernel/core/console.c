@@ -1,60 +1,226 @@
 /* GS/OS 64 console: the keyboard and screen that programs share.
  *
- *   - Keys are collected 100 times a second into a buffer.
- *   - Ctrl-T is the task menu key: it never reaches programs; instead it
- *     wakes whichever program is waiting for it (the task menu).
- *   - One program can "grab" the console (the task menu does): until it
- *     lets go, other programs wait to read or write. */
+ * There are several consoles (GS_CONSOLES). Console 0 is the system's,
+ * where init and login live; each shell gets one of the others. Only
+ * the front console is on screen, a bit like the Linux text consoles.
+ *
+ *   - Keys are collected 100 times a second into the front console's
+ *     buffer, so type-ahead stays with the shell it was typed into.
+ *   - Every console keeps a record of what was printed on it (the last
+ *     HISTORY bytes). Programs on a console that isn't in front keep
+ *     running: their output goes into the record. Bringing a console to
+ *     the front clears the screen and plays its record back.
+ *   - Some keys never reach programs:
+ *       Ctrl-T  the task menu (wakes whoever waits for it)
+ *       Ctrl-N  the next shell (Ctrl-Tab once the Pi keyboard driver exists)
+ *       Ctrl-E  a new shell (login is told, and starts one)
+ *   - One program can "grab" the screen (the task menu does): until it
+ *     lets go, it gets the keys and other programs wait to print on the
+ *     front console. What it draws isn't recorded.
+ *   - One program on each console can be "full-screen" (an editor, say).
+ *     What it draws isn't recorded either; when its console comes back
+ *     to the front it's sent GS_KEY_REDRAW and draws itself again. Other
+ *     programs on that console are recorded but not shown, so they don't
+ *     scribble over it; they appear when it leaves full-screen and the
+ *     console is redrawn from its record.
+ *   - The screen's size is asked of the terminal on the other end of the
+ *     serial line, which answers as if keys were typed (see
+ *     size_query). On the Pi the screen driver will simply know it. */
 
 #include "console.h"
 #include "gs_api.h"
 #include "hal.h"
 #include "sched.h"
+#include "process.h"
 #include "arch.h"
+#include "kernel.h"
+#include "format.h"
+#include <stdarg.h>
 
-#define RING 512
+#define RING     512
+#define HISTORY  16384
 
-static volatile u8 ring[RING];
-static volatile u32 head, tail;
+struct console {
+    bool open;
+    u32 owner;                         /* real uid of the session using it */
+    u8 in[RING];
+    u32 head, tail;
+    u8 out[HISTORY];
+    u32 out_next;                      /* where the next byte goes */
+    bool out_full;                     /* has it gone all the way round? */
+    int full_screen;                   /* task id drawing the whole screen, 0 = none */
+};
+
+static struct console cons[GS_CONSOLES];
+static volatile int front;             /* the console on screen */
+static volatile int focus;             /* task id holding the screen, 0 = none */
 static volatile u64 hotkey_count;
-static volatile int focus;            /* task id holding the console, 0 = none */
+static volatile bool redraw_wanted;    /* front changed; the console task redraws */
+static volatile bool redrawing;
+static volatile int shell_requests;    /* new shells asked for, for login */
 
-/* From the heartbeat: move waiting keys into the buffer. */
+/* The screen's size, and a size question waiting for the terminal's answer. */
+static volatile int screen_rows = 24, screen_cols = 80;
+static volatile bool size_asking, size_answered;
+static u8 size_reply[16];              /* the answer so far: ESC [ rows ; cols R */
+static u32 size_reply_len;
+static int size_unanswered;            /* questions in a row with no answer */
+
+/* ---- Small helpers ---- */
+
+static int my_console(void)
+{
+    struct process *p = task_current()->proc;
+    return p ? p->console : 0;
+}
+
+static bool focus_held(void)
+{
+    int f = focus;
+    if (f && !task_alive(f)) {        /* the holder has gone: let go for it */
+        focus = 0;
+        return false;
+    }
+    return f != 0;
+}
+
+static bool focus_mine(void)
+{
+    return focus_held() && focus == task_current()->id;
+}
+
+static int open_count(void)
+{
+    int n = 0;
+    for (int i = 1; i < GS_CONSOLES; i++)
+        n += cons[i].open;
+    return n;
+}
+
+/* The next open shell console after `from`, round the loop (interrupts off). */
+static int next_open(int from)
+{
+    for (int k = 1; k < GS_CONSOLES; k++) {
+        int c = (from + k) % GS_CONSOLES;
+        if (c && cons[c].open)
+            return c;
+    }
+    return -1;
+}
+
+static void set_front(int c)          /* interrupts off */
+{
+    if (c != front) {
+        front = c;
+        redraw_wanted = true;
+    }
+}
+
+static bool request_shell(void)       /* interrupts off */
+{
+    if (open_count() == 0)            /* no one is logged in */
+        return false;
+    if (open_count() + shell_requests >= GS_CONSOLES - 1)
+        return false;
+    shell_requests++;
+    return true;
+}
+
+/* ---- Keys ---- */
+
+static void deliver(int c)             /* interrupts off */
+{
+    struct console *k = &cons[front];
+    u32 next = (k->head + 1) % RING;
+    if (next != k->tail) {
+        k->in[k->head] = (u8)c;
+        k->head = next;
+    }
+}
+
+/* While a size question is out, watch the keys for the terminal's answer,
+ * ESC [ rows ; cols R. Returns true if `c` was part of it. Anything else
+ * (real keys typed at the same moment) is passed on as normal. */
+static bool size_reply_take(int c)    /* interrupts off */
+{
+    u32 n = size_reply_len;
+    bool fits = (n == 0) ? c == 0x1b
+              : (n == 1) ? c == '['
+              : (c >= '0' && c <= '9') || c == ';' || c == 'R';
+    if (!fits || n == sizeof(size_reply)) {
+        for (u32 i = 0; i < n; i++)
+            deliver(size_reply[i]);
+        size_reply_len = 0;
+        return n > 0 && c == 0x1b ? size_reply_take(c) : false;
+    }
+    size_reply[size_reply_len++] = (u8)c;
+    if (c != 'R')
+        return true;
+
+    /* The whole answer: read the two numbers. */
+    int rows = 0, cols = 0, *num = &rows;
+    for (u32 i = 2; i < size_reply_len - 1; i++) {
+        if (size_reply[i] == ';')
+            num = &cols;
+        else
+            *num = *num * 10 + (size_reply[i] - '0');
+    }
+    size_reply_len = 0;
+    if (rows >= 2 && rows < 1000 && cols >= 10 && cols < 1000) {
+        screen_rows = rows;
+        screen_cols = cols;
+    }
+    size_asking = false;
+    size_answered = true;
+    return true;
+}
+
+/* From the heartbeat: move waiting keys into the front console's buffer. */
 void console_poll(void)
 {
     int c;
     while ((c = hal_console_getc()) >= 0) {
+        if (size_asking && size_reply_take(c))
+            continue;
         if (c == GS_KEY_TASK_MENU) {
             hotkey_count++;
             continue;
         }
-        u32 next = (head + 1) % RING;
-        if (next != tail) {
-            ring[head] = (u8)c;
-            head = next;
+        if (c == GS_KEY_NEXT_SHELL || c == GS_KEY_NEW_SHELL) {
+            if (!focus_held()) {      /* not while the task menu is up */
+                if (c == GS_KEY_NEXT_SHELL) {
+                    int n = next_open(front);
+                    if (n > 0)
+                        set_front(n);
+                } else {
+                    request_shell();
+                }
+            }
+            continue;
         }
+        deliver(c);
     }
 }
 
-static bool my_turn(void)
+/* Which console's keys may this task read just now? -1 = none yet. */
+static int key_source(void)
 {
-    int f = focus;
-    if (f == 0 || f == task_current()->id)
-        return true;
-    if (!task_alive(f)) {            /* the holder has gone: let go for it */
-        focus = 0;
-        return true;
-    }
-    return false;
+    if (focus_mine())
+        return front;
+    int c = my_console();
+    if (c == front && focus_held())   /* the task menu has the keys */
+        return -1;
+    return c;
 }
 
-static int take(u8 *out)
+static int take(int c, u8 *out)
 {
     u64 flags = irq_save();
     int got = 0;
-    if (head != tail) {
-        *out = ring[tail];
-        tail = (tail + 1) % RING;
+    struct console *k = &cons[c];
+    if (k->head != k->tail) {
+        *out = k->in[k->tail];
+        k->tail = (k->tail + 1) % RING;
         got = 1;
     }
     irq_restore(flags);
@@ -65,15 +231,16 @@ i64 console_read(u8 *buf, u64 len)
 {
     if (!len)
         return 0;
+    int c;
     for (;;) {
         if (task_stopping())
             return GS_ERR_NO_TASK;
-        if (my_turn() && take(&buf[0]))
+        if ((c = key_source()) >= 0 && take(c, &buf[0]))
             break;
         task_sleep(10);
     }
     u64 n = 1;
-    while (n < len && take(&buf[n]))
+    while (n < len && take(c, &buf[n]))
         n++;
     return (i64)n;
 }
@@ -82,11 +249,12 @@ int console_read_key(u64 timeout_ms)
 {
     u64 waited = 0;
     for (;;) {
-        u8 c;
+        u8 ch;
+        int c;
         if (task_stopping())
             return GS_ERR_NO_TASK;
-        if (my_turn() && take(&c))
-            return c;
+        if ((c = key_source()) >= 0 && take(c, &ch))
+            return ch;
         if (waited >= timeout_ms)
             return 0;
         task_sleep(10);
@@ -94,26 +262,166 @@ int console_read_key(u64 timeout_ms)
     }
 }
 
+/* ---- Output ---- */
+
+static void record(struct console *k, const u8 *buf, u64 n)
+{
+    for (u64 i = 0; i < n; i++) {
+        k->out[k->out_next++] = buf[i];
+        if (k->out_next == HISTORY) {
+            k->out_next = 0;
+            k->out_full = true;
+        }
+    }
+}
+
 i64 console_write(const u8 *buf, u64 len)
 {
-    while (!my_turn()) {
-        if (task_stopping())
-            return GS_ERR_NO_TASK;
-        task_sleep(20);
-    }
     u8 chunk[256];
+    int c = my_console();
     for (u64 done = 0; done < len;) {
         u64 n = len - done > sizeof(chunk) ? sizeof(chunk) : len - done;
         for (u64 i = 0; i < n; i++)
             chunk[i] = buf[done + i];
-        u64 flags = irq_save();
-        for (u64 i = 0; i < n; i++)
-            hal_console_putc((char)chunk[i]);
-        irq_restore(flags);
+        for (;;) {
+            if (task_stopping())
+                return GS_ERR_NO_TASK;
+            u64 flags = irq_save();
+            if (focus_mine()) {                     /* the task menu: screen only */
+                for (u64 i = 0; i < n; i++)
+                    hal_console_putc((char)chunk[i]);
+                irq_restore(flags);
+                break;
+            }
+            struct console *k = &cons[c];
+            bool on_screen = c == front;
+            if (on_screen && (focus_held() || redrawing || redraw_wanted)) {
+                irq_restore(flags);                 /* wait our turn */
+                task_sleep(20);
+                continue;
+            }
+            /* A full-screen program's drawing isn't recorded: it draws
+             * again when asked. Others' output is recorded but kept off
+             * the screen while it's covered. */
+            bool drawer = k->full_screen && k->full_screen == task_current()->id;
+            if ((c == 0 || k->open) && !drawer)     /* a closed console: nowhere to go */
+                record(k, chunk, n);
+            if (k->full_screen && !drawer)
+                on_screen = false;
+            if (on_screen)
+                for (u64 i = 0; i < n; i++)
+                    hal_console_putc((char)chunk[i]);
+            irq_restore(flags);
+            break;
+        }
         done += n;
     }
     return (i64)len;
 }
+
+/* A message from the system about the current program, such as why it
+ * was stopped. It goes into the program's console record, so it is
+ * still there after a redraw, and on screen only if that console is in
+ * front. Safe to call from an exception: it never waits. */
+struct note_buf { char text[200]; u32 len; };
+
+static void note_put(char ch, void *ctx)
+{
+    struct note_buf *b = ctx;
+    if (b->len < sizeof(b->text))
+        b->text[b->len++] = ch;
+}
+
+void console_note(const char *fmt, ...)
+{
+    struct note_buf b = { .len = 0 };
+    va_list ap;
+    va_start(ap, fmt);
+    vformat(note_put, &b, fmt, ap);
+    va_end(ap);
+
+    u64 flags = irq_save();
+    int c = my_console();
+    struct console *k = &cons[c];
+    if (c == 0 || k->open)
+        record(k, (const u8 *)b.text, b.len);
+    if (c == front && !focus_held())
+        for (u32 i = 0; i < b.len; i++)
+            hal_console_putc(b.text[i]);
+    irq_restore(flags);
+}
+
+/* Clears the screen and plays back the front console's record. */
+static void redraw(void)
+{
+    u64 flags = irq_save();
+    if (!redraw_wanted || focus_held()) {
+        irq_restore(flags);
+        return;
+    }
+    redraw_wanted = false;
+    redrawing = true;
+    struct console *k = &cons[front];
+    irq_restore(flags);
+
+    /* Leave any full-screen mode, reset colours, show the cursor, clear. */
+    static const char reset[] = "\x1b[?1049l\x1b[0m\x1b[?25h\x1b[2J\x1b[H";
+    for (const char *s = reset; *s; s++)
+        hal_console_putc(*s);
+
+    /* A full-screen program draws itself: ask it to. */
+    flags = irq_save();
+    if (k->full_screen) {
+        u32 next = (k->head + 1) % RING;
+        if (next != k->tail) {
+            k->in[k->head] = GS_KEY_REDRAW;
+            k->head = next;
+        }
+        redrawing = false;
+        irq_restore(flags);
+        return;
+    }
+    irq_restore(flags);
+
+    /* Writers to the front console wait while we're redrawing, so the
+     * record can't change under us. When it has gone round, start
+     * after the oldest line break, so we never begin halfway through a
+     * colour code. */
+    u32 start = 0, count = k->out_next;
+    if (k->out_full) {
+        start = k->out_next;
+        count = HISTORY;
+        for (u32 i = 0; i < HISTORY; i++) {
+            u8 ch = k->out[(start + i) % HISTORY];
+            if (ch == '\n') {
+                start = (start + i + 1) % HISTORY;
+                count = HISTORY - i - 1;
+                break;
+            }
+        }
+    }
+    for (u32 i = 0; i < count; i++)
+        hal_console_putc((char)k->out[(start + i) % HISTORY]);
+
+    redrawing = false;
+}
+
+/* A system task that does the redrawing, so the heartbeat never has to. */
+static void console_task(void)
+{
+    for (;;) {
+        if (redraw_wanted)
+            redraw();
+        task_sleep(10);
+    }
+}
+
+void console_start(void)
+{
+    task_create("Console", console_task);
+}
+
+/* ---- The task menu's grab ---- */
 
 int console_grab(void)
 {
@@ -132,10 +440,57 @@ void console_release(void)
         focus = 0;
 }
 
+/* A task has ended: let go of anything it held. */
 void console_release_for(int id)
 {
+    u64 flags = irq_save();
     if (focus == id)
         focus = 0;
+    for (int c = 0; c < GS_CONSOLES; c++) {
+        if (cons[c].full_screen == id) {
+            cons[c].full_screen = 0;
+            if (c == front)
+                redraw_wanted = true;   /* put back what it covered */
+        }
+    }
+    irq_restore(flags);
+}
+
+/* Asks the terminal how big it is: save the cursor, move it as far as it
+ * will go, ask where it is, put it back. The answer arrives like typing
+ * and is picked out by size_reply_take. */
+static i64 size_query(void)
+{
+    int c = my_console();
+    bool may_ask = focus_mine() || (c == front && !focus_held() && !redrawing && !redraw_wanted);
+    /* A terminal that hasn't answered twice won't: stop asking, so
+     * programs don't wait each time. They get the size last known. */
+    if (may_ask && size_unanswered < 2) {
+        static const char ask[] = "\x1b" "7" "\x1b[999;999H\x1b[6n\x1b" "8";
+        u64 flags = irq_save();
+        size_reply_len = 0;
+        size_answered = false;
+        size_asking = true;
+        for (const char *s = ask; *s; s++)
+            hal_console_putc(*s);
+        irq_restore(flags);
+
+        for (int waited = 0; waited < 300 && !size_answered; waited += 10)
+            task_sleep(10);
+
+        flags = irq_save();
+        if (size_asking) {               /* no answer: give back anything held */
+            for (u32 i = 0; i < size_reply_len; i++)
+                deliver(size_reply[i]);
+            size_reply_len = 0;
+            size_asking = false;
+            size_unanswered++;
+        } else {
+            size_unanswered = 0;
+        }
+        irq_restore(flags);
+    }
+    return ((i64)screen_rows << 16) | screen_cols;
 }
 
 void console_wait_hotkey(void)
@@ -143,4 +498,153 @@ void console_wait_hotkey(void)
     u64 seen = hotkey_count;
     while (hotkey_count == seen && !task_stopping())
         task_sleep(20);
+}
+
+/* ---- Managing consoles (GS_CALL_CONSOLE) ---- */
+
+static bool valid(u64 c)
+{
+    return c < GS_CONSOLES;
+}
+
+/* Stops every program on console `c`, except the one asking. */
+static void stop_programs_on(int c)
+{
+    struct task list[MAX_TASKS];
+    int n = task_list(list, MAX_TASKS);
+    int me = task_current()->id;
+    for (int i = 0; i < n; i++) {
+        if (list[i].id == me || list[i].state == TASK_DONE)
+            continue;
+        u64 flags = irq_save();
+        struct task *t = task_find(list[i].id);
+        if (t && t->proc && t->proc->console == c)
+            t->stop = true;
+        irq_restore(flags);
+    }
+}
+
+i64 console_call(struct process *p, u64 op, u64 arg)
+{
+    bool system = p && p->uid == GS_UID_SYSTEM;
+    i64 r = GS_OK;
+    u64 flags;
+
+    switch (op) {
+    case GS_CONSOLE_GRAB:
+        return console_grab();
+    case GS_CONSOLE_RELEASE:
+        console_release();
+        return GS_OK;
+
+    case GS_CONSOLE_STATUS: {
+        flags = irq_save();
+        u64 bits = 0;
+        for (int i = 0; i < GS_CONSOLES; i++)
+            if (i == 0 || cons[i].open)
+                bits |= 1UL << i;
+        r = (i64)(bits | ((u64)front << 8) | ((u64)my_console() << 16));
+        irq_restore(flags);
+        return r;
+    }
+
+    case GS_CONSOLE_SWITCH:
+        if (!valid(arg) || arg == 0)
+            return GS_ERR_NOT_FOUND;
+        flags = irq_save();
+        if (!cons[arg].open)
+            r = GS_ERR_NOT_FOUND;
+        else if (!is_admin(p) && cons[arg].owner != p->real_uid)
+            r = GS_ERR_DENIED;
+        else
+            set_front((int)arg);
+        irq_restore(flags);
+        return r;
+
+    case GS_CONSOLE_REQUEST:
+        flags = irq_save();
+        if (open_count() == 0)
+            r = GS_ERR_NOT_FOUND;
+        else if (!is_admin(p) && cons[front].owner != p->real_uid)
+            r = GS_ERR_DENIED;
+        else if (!request_shell())
+            r = GS_ERR_TOO_MANY;
+        irq_restore(flags);
+        return r;
+
+    case GS_CONSOLE_REQUESTS:
+        if (!system)
+            return GS_ERR_DENIED;
+        flags = irq_save();
+        r = shell_requests;
+        shell_requests = 0;
+        irq_restore(flags);
+        return r;
+
+    case GS_CONSOLE_NEW:
+        if (!system)
+            return GS_ERR_DENIED;
+        flags = irq_save();
+        r = GS_ERR_TOO_MANY;
+        for (int i = 1; i < GS_CONSOLES; i++) {
+            struct console *k = &cons[i];
+            if (!k->open) {
+                k->open = true;
+                k->owner = (u32)arg;
+                k->head = k->tail = 0;
+                k->out_next = 0;
+                k->out_full = false;
+                k->full_screen = 0;
+                r = i;
+                break;
+            }
+        }
+        irq_restore(flags);
+        return r;
+
+    case GS_CONSOLE_CLOSE:
+        if (!system)
+            return GS_ERR_DENIED;
+        if (!valid(arg) || arg == 0)
+            return GS_ERR_NOT_FOUND;
+        stop_programs_on((int)arg);
+        flags = irq_save();
+        cons[arg].open = false;
+        if (front == (int)arg) {
+            int n = next_open((int)arg);
+            set_front(n > 0 ? n : 0);
+        }
+        irq_restore(flags);
+        return GS_OK;
+
+    case GS_CONSOLE_FULL_SCREEN: {
+        int c = my_console(), me = task_current()->id;
+        flags = irq_save();
+        struct console *k = &cons[c];
+        if (arg) {
+            if (k->full_screen && k->full_screen != me && task_alive(k->full_screen))
+                r = GS_ERR_DENIED;          /* someone else is drawing there */
+            else
+                k->full_screen = me;
+        } else if (k->full_screen == me) {
+            k->full_screen = 0;
+            if (c == front)
+                redraw_wanted = true;       /* put back what it covered */
+        }
+        irq_restore(flags);
+        return r;
+    }
+
+    case GS_CONSOLE_SIZE:
+        return size_query();
+
+    case GS_CONSOLE_ATTACH:
+        if (!system)
+            return GS_ERR_DENIED;
+        if (!valid(arg) || (arg && !cons[arg].open))
+            return GS_ERR_NOT_FOUND;
+        p->console = (int)arg;
+        return GS_OK;
+    }
+    return GS_ERR_BAD_CALL;
 }

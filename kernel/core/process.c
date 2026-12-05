@@ -11,7 +11,6 @@
 #include "console.h"
 
 #define PROCESS_PAGES ((sizeof(struct process) + PAGE_SIZE - 1) / PAGE_SIZE)
-#define STACK_PAGES   16                       /* 64 KB program stack */
 #define PROGRAM_MAX   (16UL * 1024 * 1024)
 #define MAX_ARGS      32
 
@@ -106,17 +105,46 @@ bool user_range_ok(struct process *p, u64 addr, u64 len, bool write)
     return true;
 }
 
+/* These are the only places the kernel touches a program's memory
+ * through the program's own addresses: everywhere else, PAN stops it. */
 int copy_string_in(struct process *p, char *dst, u64 user_src, usize max)
 {
+    int err = GS_ERR_BAD_NAME;
+    user_access_begin();
     for (usize i = 0; i < max; i++) {
         if (i == 0 || ((user_src + i) & (PAGE_SIZE - 1)) == 0)
-            if (!user_range_ok(p, user_src + i, 1, false))
-                return GS_ERR_BAD_ADDRESS;
+            if (!user_range_ok(p, user_src + i, 1, false)) {
+                err = GS_ERR_BAD_ADDRESS;
+                break;
+            }
         dst[i] = *(const char *)(user_src + i);
-        if (!dst[i])
-            return GS_OK;
+        if (!dst[i]) {
+            err = GS_OK;
+            break;
+        }
     }
-    return GS_ERR_BAD_NAME;
+    user_access_end();
+    return err;
+}
+
+int copy_from_user(struct process *p, void *dst, u64 user_src, u64 len)
+{
+    if (!user_range_ok(p, user_src, len, false))
+        return GS_ERR_BAD_ADDRESS;
+    user_access_begin();
+    memcpy(dst, (const void *)user_src, len);
+    user_access_end();
+    return GS_OK;
+}
+
+int copy_to_user(struct process *p, u64 user_dst, const void *src, u64 len)
+{
+    if (!user_range_ok(p, user_dst, len, true))
+        return GS_ERR_BAD_ADDRESS;
+    user_access_begin();
+    memcpy((void *)user_dst, src, len);
+    user_access_end();
+    return GS_OK;
 }
 
 /* Write into another map (not the current one) via physical addresses. */
@@ -234,7 +262,7 @@ static int load_segments(u64 *space, const u8 *image, u64 size)
         const struct elf64_phdr *ph = (const void *)(image + eh->phoff + (u64)i * eh->phentsize);
         if (ph->type != PT_LOAD || ph->memsz == 0)
             continue;
-        if (ph->vaddr < USER_BASE || ph->vaddr + ph->memsz > USER_END - STACK_PAGES * PAGE_SIZE ||
+        if (ph->vaddr < USER_BASE || ph->vaddr + ph->memsz > HEAP_BASE ||
             ph->filesz > ph->memsz || ph->offset + ph->filesz > size)
             return GS_ERR_NOT_PROGRAM;
 
@@ -315,7 +343,7 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         goto fail;
     u64 entry = ((struct elf64_header *)image)->entry;
 
-    for (u64 i = 1; i <= STACK_PAGES; i++) {
+    for (u64 i = 1; i <= USER_STACK_PAGES; i++) {
         void *page = page_alloc(1);
         if (!page || mmu_map(space, USER_END - i * PAGE_SIZE, (u64)page, MAP_WRITE)) {
             err = GS_ERR_NO_MEMORY;
@@ -351,6 +379,7 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         strlcpy(p->user_name, who->name, sizeof(p->user_name));
         strlcpy(p->home, who->home, PATH_LEN);
         strlcpy(p->prefix, who->home, PATH_LEN);
+        p->console = who->console < GS_CONSOLES ? (int)who->console : 0;
     } else if (parent) {
         p->uid = parent->uid;
         p->gid = parent->gid;
@@ -359,6 +388,7 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         strlcpy(p->user_name, parent->user_name, sizeof(p->user_name));
         strlcpy(p->home, parent->home, PATH_LEN);
         strlcpy(p->prefix, parent->prefix, PATH_LEN);
+        p->console = parent->console;
     } else {
         strlcpy(p->user_name, "system", sizeof(p->user_name));
         strlcpy(p->home, volume_root, PATH_LEN);

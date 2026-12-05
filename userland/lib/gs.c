@@ -47,9 +47,16 @@ int  gs_random(void *b, u64 n)  { return (int)call(GS_CALL_RANDOM, (u64)b, n, 0)
 int  gs_get_user(struct gs_user_info *u) { return (int)call(GS_CALL_GET_USER, (u64)u, 0, 0); }
 int  gs_set_owner(const char *p, u32 uid, u32 g) { return (int)call(GS_CALL_SET_OWNER, (u64)p, uid, g); }
 int  gs_set_access(const char *p, u32 perms)     { return (int)call(GS_CALL_SET_ACCESS, (u64)p, perms, 0); }
-int  gs_console(int what)       { return (int)call(GS_CALL_CONSOLE, (u64)what, 0, 0); }
+int  gs_console(int what, int arg) { return (int)call(GS_CALL_CONSOLE, (u64)what, (u64)arg, 0); }
 int  gs_wait_hotkey(void)       { return (int)call(GS_CALL_WAIT_HOTKEY, 0, 0, 0); }
 int  gs_read_key(u64 ms)        { return (int)call(GS_CALL_READ_KEY, ms, 0, 0); }
+int  gs_free_memory(void *block) { return (int)call(GS_CALL_FREE_MEMORY, (u64)block, 0, 0); }
+
+void *gs_new_memory(u64 bytes)
+{
+    i64 r = call(GS_CALL_NEW_MEMORY, bytes, 0, 0);
+    return r < 0 ? NULL : (void *)r;
+}
 
 int gs_spawn_as(const char *path, int argc, char **argv, const struct gs_identity *who)
 {
@@ -280,6 +287,23 @@ void *memset(void *dst, int c, usize n)
     u8 *d = dst;
     while (n--)
         *d++ = (u8)c;
+    return dst;
+}
+
+/* Like memcpy, but the two may overlap (for sliding text along). */
+void *memmove(void *dst, const void *src, usize n)
+{
+    u8 *d = dst;
+    const u8 *s = src;
+    if (d < s) {
+        while (n--)
+            *d++ = *s++;
+    } else if (d > s) {
+        d += n;
+        s += n;
+        while (n--)
+            *--d = *--s;
+    }
     return dst;
 }
 

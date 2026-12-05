@@ -3,7 +3,9 @@
  * Started by login for each user. It waits for Ctrl-T, then takes over
  * the screen with a boxed menu:
  *   Up/Down  move the highlight      S    stop the task (asks first)
- *   Tab      Tasks / Activity view   Esc  close
+ *   Tab      Tasks, Shells, Activity Esc  close
+ * The Shells tab lists your shells: Return switches to one, N opens a
+ * new one and S stops one, with everything running in it.
  * It sees what its user may see: admins see everything, others their own
  * programs. The screen underneath is put back as it was afterwards. */
 
@@ -17,7 +19,18 @@
 
 static struct gs_task_info tasks[32];
 static int count, selected;
-static bool activity;
+enum { VIEW_TASKS, VIEW_SHELLS, VIEW_ACTIVITY, VIEWS };
+static int view;
+static const char *const view_names[VIEWS] = { "Tasks", "Shells", "Activity" };
+
+/* The Shells tab */
+struct shell_row {
+    int console;
+    int shell_id;            /* the shell's task id, or -1 */
+    const char *running;     /* what's running in it, or NULL at the prompt */
+};
+static struct shell_row shells[GS_CONSOLES];
+static int shell_count, front;
 static u64 last_ticks[64], last_total, last_idle;
 static u64 cpu_used[64];
 static u64 cpu_percent;
@@ -62,8 +75,6 @@ static void frame(int rows)
 static void refresh_data(void)
 {
     count = gs_tasks(tasks, 32);
-    if (selected >= count)
-        selected = count ? count - 1 : 0;
 
     struct gs_system_info si;
     gs_system(&si);
@@ -77,8 +88,43 @@ static void refresh_data(void)
     }
     for (int i = 0; i < count; i++)
         last_ticks[tasks[i].id % 64] = tasks[i].ticks;
+
+    /* Shells: each open console, its shell (the first task called
+     * "shell" on it) and the newest other program there. */
+    int st = gs_console(GS_CONSOLE_STATUS, 0);
+    front = GS_CONSOLE_FRONT(st);
+    shell_count = 0;
+    for (int c = 1; c < GS_CONSOLES; c++) {
+        if (!((GS_CONSOLE_OPEN(st) >> c) & 1))
+            continue;
+        struct shell_row *r = &shells[shell_count++];
+        r->console = c;
+        r->shell_id = -1;
+        r->running = NULL;
+        int newest = -1;
+        for (int i = 0; i < count; i++) {
+            if (tasks[i].console != c || !tasks[i].is_program || strcmp(tasks[i].state, "Done") == 0)
+                continue;
+            if (strcmp(tasks[i].name, "shell") == 0 && (r->shell_id < 0 || tasks[i].id < r->shell_id))
+                r->shell_id = tasks[i].id;
+            if (newest < 0 || tasks[i].id > tasks[newest].id)
+                newest = i;
+        }
+        if (newest >= 0 && tasks[newest].id != r->shell_id)
+            r->running = tasks[newest].name;
+    }
     last_total = si.ticks;
     last_idle = si.idle_ticks;
+
+    int rows_now = view == VIEW_SHELLS ? shell_count : count;
+    if (selected >= rows_now)
+        selected = rows_now ? rows_now - 1 : 0;
+}
+
+static int list_rows(void)
+{
+    int n = view == VIEW_SHELLS ? shell_count : count;
+    return 9 + (n > 12 ? 12 : n);
 }
 
 static void bar(char *out, u64 percent, int width)
@@ -96,14 +142,42 @@ static void bar(char *out, u64 percent, int width)
 static void draw(void)
 {
     char line[160];
-    int rows = activity ? 14 : 9 + (count > 12 ? 12 : count);
+    int rows = view == VIEW_ACTIVITY ? 14 : list_rows();
     print("\x1b[2J");
     frame(rows);
-    at(4, 3);
-    printf(C_WHITE "\xe2\x94\x82" C_RESET "  " C_WHITE "%-*s" C_RESET C_WHITE "\xe2\x94\x82" C_RESET,
-           WIDTH - 4, activity ? "GS/OS 64 Activity" : "GS/OS 64 Tasks");
 
-    if (!activity) {
+    /* Title, with the tabs on the right: the current one in white. */
+    char title[40] = "GS/OS 64 ";
+    strlcat(title, view_names[view], sizeof(title));
+    at(4, 3);
+    printf(C_WHITE "\xe2\x94\x82" C_RESET "  " C_WHITE "%-*s" C_RESET, 26, title);
+    for (int v = 0; v < VIEWS; v++)
+        printf("%s%s" C_RESET "%s", v == view ? C_WHITE "\x1b[4m" : C_GREY, view_names[v],
+               v + 1 < VIEWS ? " " : "");
+    at(4, 3 + WIDTH - 1);
+    printf(C_WHITE "\xe2\x94\x82" C_RESET);
+
+    if (view == VIEW_SHELLS) {
+        box_line(6, C_GREY, " Shell      Running");
+        for (int i = 0; i < shell_count && i < 12; i++) {
+            struct shell_row *r = &shells[i];
+            char name[16] = "Shell ";
+            char num[4] = { (char)('0' + r->console), 0 };
+            strlcat(name, num, sizeof(name));
+            const char *what = r->running ? r->running : "(prompt)";
+            const char *where = r->console == front ? "On screen" : "";
+            at(7 + i, 3);
+            printf(C_WHITE "\xe2\x94\x82" C_RESET);
+            if (i == selected)
+                printf(HIGHLIGHT "  %-10s %-20s %-14s" C_RESET, name, what, where);
+            else
+                printf("  %-10s %s%-20s" C_RESET " " C_GREEN "%-14s" C_RESET, name,
+                       r->running ? "" : C_GREY, what, where);
+            at(7 + i, 3 + WIDTH - 1);
+            printf(C_WHITE "\xe2\x94\x82" C_RESET);
+        }
+        box_line(rows - 1, C_YELLOW, "Return Switch  N New  S Stop  Tab  Esc");
+    } else if (view == VIEW_TASKS) {
         box_line(6, C_GREY, " Task              State          CPU");
         for (int i = 0; i < count && i < 12; i++) {
             const char *state_colour = strcmp(tasks[i].state, "Active") == 0 ? C_GREEN
@@ -119,7 +193,7 @@ static void draw(void)
             at(7 + i, 3 + WIDTH - 1);
             printf(C_WHITE "\xe2\x94\x82" C_RESET);
         }
-        box_line(rows - 1, C_YELLOW, "Up/Down Move  S Stop  Tab Activity  Esc Close");
+        box_line(rows - 1, C_YELLOW, "Up/Down Move  S Stop  Tab Shells  Esc Close");
     } else {
         struct gs_system_info si;
         struct gs_volume_info v;
@@ -152,41 +226,89 @@ static void draw(void)
     at(rows + 2, 1);
 }
 
+/* What to do once the menu has closed (it lets go of the screen first). */
+static int switch_to;            /* a console to bring to the front, or 0 */
+
+/* Asks a yes/no question on the bottom line. */
+static bool confirm(const char *msg)
+{
+    box_line(list_rows() - 1, C_RED, msg);
+    int k = 0;
+    while (!k)
+        k = gs_read_key(1000);
+    return k == 'y' || k == 'Y';
+}
+
+static void show_error(int err)
+{
+    if (err) {
+        box_line(list_rows() - 1, C_RED, gs_error_text(err));
+        gs_sleep(1200);
+    }
+}
+
 /* Returns true to keep the menu open. */
 static bool handle(int key)
 {
+    int rows_now = view == VIEW_SHELLS ? shell_count : view == VIEW_TASKS ? count : 0;
+
     if (key == 27) {                          /* Esc, or an arrow key */
         int k2 = gs_read_key(60);
         if (k2 == '[') {
             int k3 = gs_read_key(60);
             if (k3 == 'A' && selected > 0)
                 selected--;
-            else if (k3 == 'B' && selected + 1 < count)
+            else if (k3 == 'B' && selected + 1 < rows_now)
                 selected++;
+            else if (k3 == 'C' || k3 == 'D') {          /* Right / Left: other tabs */
+                view = (view + (k3 == 'C' ? 1 : VIEWS - 1)) % VIEWS;
+                selected = 0;
+            }
             return true;
         }
         return false;
     }
     if (key == '\t') {
-        activity = !activity;
+        view = (view + 1) % VIEWS;
+        selected = 0;
         return true;
     }
-    if ((key == 's' || key == 'S') && !activity && count) {
+
+    if (view == VIEW_SHELLS) {
+        if ((key == '\r' || key == '\n') && shell_count) {
+            switch_to = shells[selected].console;
+            return false;
+        }
+        if (key == 'n' || key == 'N') {       /* login opens it and switches to it */
+            int err = gs_console(GS_CONSOLE_REQUEST, 0);
+            if (err == GS_ERR_TOO_MANY) {
+                box_line(list_rows() - 1, C_RED, "That's the most shells there can be");
+                gs_sleep(1200);
+            } else {
+                show_error(err);
+            }
+            return err != GS_OK;
+        }
+        if ((key == 's' || key == 'S') && shell_count && shells[selected].shell_id >= 0) {
+            char msg[80] = "Stop Shell ";
+            char num[4] = { (char)('0' + shells[selected].console), 0 };
+            strlcat(msg, num, sizeof(msg));
+            strlcat(msg, " and what's in it? Y to stop", sizeof(msg));
+            if (confirm(msg)) {
+                show_error(gs_stop(shells[selected].shell_id));
+                gs_sleep(300);              /* give login a moment to close it */
+            }
+        }
+        return true;
+    }
+
+    if ((key == 's' || key == 'S') && view == VIEW_TASKS && count) {
         struct gs_task_info *t = &tasks[selected];
-        int rows = 9 + (count > 12 ? 12 : count);
         char msg[80] = "Stop ";
         strlcat(msg, t->name, sizeof(msg));
         strlcat(msg, "? Y to stop, any other key to keep it", sizeof(msg));
-        box_line(rows - 1, C_RED, msg);
-        int k = 0;
-        while (!k)
-            k = gs_read_key(1000);
-        if (k == 'y' || k == 'Y') {
-            int err = gs_stop(t->id);
-            if (err) {
-                box_line(rows - 1, C_RED, gs_error_text(err));
-                gs_sleep(1200);
-            }
+        if (confirm(msg)) {
+            show_error(gs_stop(t->id));
             gs_sleep(150);
         }
         return true;
@@ -201,11 +323,12 @@ int main(int argc, char **argv)
 
     for (;;) {
         gs_wait_hotkey();
-        if (gs_console(GS_CONSOLE_GRAB) != GS_OK)
+        if (gs_console(GS_CONSOLE_GRAB, 0) != GS_OK)
             continue;
         print(ALT_SCREEN_ON);
         selected = 0;
-        activity = false;
+        view = VIEW_TASKS;
+        switch_to = 0;
         refresh_data();
         draw();
         for (;;) {
@@ -218,6 +341,8 @@ int main(int argc, char **argv)
             draw();
         }
         print(ALT_SCREEN_OFF);
-        gs_console(GS_CONSOLE_RELEASE);
+        gs_console(GS_CONSOLE_RELEASE, 0);
+        if (switch_to)
+            gs_console(GS_CONSOLE_SWITCH, switch_to);
     }
 }

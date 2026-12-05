@@ -29,6 +29,32 @@ static inline void arch_yield(void) { __asm__ volatile("svc #0" ::: "memory"); }
 
 static inline u32 arch_current_el(void) { return (read_sysreg(CurrentEL) >> 2) & 3; }
 
+/* PAN ("privileged access never"): while it is on, the kernel can't touch
+ * program memory at all, so a kernel bug can't quietly read or write a
+ * program's data. The kernel turns it off only for the moment it copies
+ * to or from a program (see copy_from_user and copy_to_user).
+ * Older CPUs (ARMv8.0, like the Cortex-A72) don't have it; mmu_init checks.
+ * The instructions are spelled out as numbers because the assembler,
+ * targeting the A72, doesn't know them. */
+extern bool arch_has_pan;
+
+#define PSTATE_PAN (1UL << 22)
+
+static inline void user_access_begin(void)
+{
+    if (arch_has_pan)
+        __asm__ volatile(".inst 0xd500409f" ::: "memory");   /* msr pan, #0 */
+}
+
+static inline void user_access_end(void)
+{
+    if (arch_has_pan)
+        __asm__ volatile(".inst 0xd500419f" ::: "memory");   /* msr pan, #1 */
+}
+
+/* The PSTATE bits a new kernel task starts with, on top of its mode. */
+static inline u64 arch_kernel_pstate(void) { return arch_has_pan ? PSTATE_PAN : 0; }
+
 void mmu_init(void);
 void exceptions_init(void);
 

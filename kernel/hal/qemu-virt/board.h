@@ -2,7 +2,7 @@
 #ifndef BOARD_H
 #define BOARD_H
 
-#define BOARD_NAME      "QEMU virt (Cortex-A72)"
+#define BOARD_NAME      "QEMU virt (Cortex-A76)"
 
 #define UART0_BASE      0x09000000UL   /* PL011 serial port */
 #define GICD_BASE       0x08000000UL   /* GICv2 distributor */

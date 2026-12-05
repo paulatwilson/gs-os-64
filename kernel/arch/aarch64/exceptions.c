@@ -8,6 +8,7 @@
 #include "sched.h"
 #include "timer.h"
 #include "process.h"
+#include "console.h"
 
 #define EC_SVC64 0x15   /* "svc" instruction: a yield or system call */
 
@@ -48,8 +49,8 @@ struct frame *sync_handler(struct frame *f)
         u64 far = read_sysreg(far_el1);
         const char *why = (ec == 0x24 || ec == 0x20) ? "bad memory access"
                         : (ec == 0x00) ? "unknown instruction" : "unexpected exception";
-        kprintf("\n" C_RED "  %s stopped: %s (address %lx, at %lx)" C_RESET "\n",
-                task_current()->name, why, far, f->elr);
+        console_note("\n" C_RED "  %s stopped: %s (address %lx, at %lx)" C_RESET "\n",
+                     task_current()->name, why, far, f->elr);
         return process_exit(f, -1);
     }
 

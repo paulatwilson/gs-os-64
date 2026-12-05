@@ -11,6 +11,10 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
 
 - Boots with the rainbow banner; memory protection and caches on
 - Heartbeat timer and true preemptive multitasking
+- Each program has its own memory map with its own ASID. With PAN on
+  (QEMU now runs a Cortex-A76), the kernel can only touch a program's
+  memory through checked copies, so a kernel bug can't quietly read or
+  write it
 
 **Phase 2: Disks and files**
 
@@ -28,6 +32,15 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
   number, like ProDOS, GS/OS, Linux and macOS. See
   `common/include/gs_api.h`.
 - **libgs**: the C library programs use (`userland/include/gs.h`).
+- **Memory while running**: programs can ask for more memory and give it
+  back. libgs has `malloc`, `calloc`, `realloc` and `free`. Big pieces
+  go straight back to the system when freed. A program that runs off the
+  end of its memory is stopped.
+- **Full-screen programs**: libgs can move the cursor, clear, find the
+  screen size and read arrow keys and other special keys as single keys.
+  A full-screen program is asked to redraw itself when you switch back
+  to its shell, and the shell's screen comes back when it ends. These
+  are the building blocks for a text editor.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   It starts everything in `System/Startup`, then **login**, and restarts
   anything that stops (giving up after 5 quick failures).
@@ -39,6 +52,18 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
 - **After login**: your colour, your `Home` (`Users/<name>`, private to
   you), the task menu, and anything in your `Home/Startup` folder (like
   macOS LaunchAgents). `logout` stops everything you started.
+- **Several shells at once**: each shell has its own console, so a
+  program keeps running in one shell while you use another. Up to 7.
+  - `newshell` or **Ctrl-E** opens a new shell and switches to it
+  - **Ctrl-N** goes to the next shell. (Ctrl-Tab is the plan, but over a
+    terminal it arrives as a plain Tab. It comes with the Pi keyboard
+    driver.)
+  - Switching back puts the shell's recent output back on screen,
+    including anything printed while you were away
+  - With more than one open, the prompt starts with the shell's number:
+    `2 Home ]`
+  - `exit` closes this shell; closing the last one logs you out.
+    `logout` closes them all
 - **Access**, enforced by the kernel: the owner, the group and everyone
   else each get five letters, C R U D X:
   - **C** create: add things inside a folder
@@ -54,25 +79,36 @@ This is **version 0.7**: build plan Phases 1, 2 and 3 are done, plus C R U D X a
 - **Homes**: each user has `Apps`, `Desktop`, `Documents` and `Startup`
   in their private home. Apps in `/Apps` are for everyone (admins
   install them); apps in `Home/Apps` are just for you.
-- **The task menu**: press **Ctrl-T** anywhere. Up/Down to move, S to
-  stop a task, Tab for the Activity view, Esc to close. (Over a terminal
-  Ctrl+Alt+Esc can't be detected, so Ctrl-T is used, the same key macOS
-  and BSD terminals use for task status.)
+- **The task menu**: press **Ctrl-T** anywhere. Three tabs, Tasks,
+  Shells and Activity: Tab (or Left/Right) moves between them, Esc
+  closes.
+  - Tasks: Up/Down to move, S to stop a task
+  - Shells: every shell and what's running in it. Return switches to
+    it, N opens a new one, S stops it and everything in it
+
+  Over a terminal Ctrl+Alt+Esc can't be detected, so Ctrl-T is used,
+  the same key macOS and BSD terminals use for task status.
 - **Tidy**: a start-up item that keeps the disk healthy when the computer
   is idle: it makes fragmented files whole and gives back space from
   emptied folders. An ordinary program, using only the public API.
 - **The shell**: ProDOS style, with a coloured prompt, `Home`, quotes for
   names with spaces, up/down history, three-letter short names, and Tab
-  to finish command and file names (Tab twice lists the choices).
+  to finish command and file names (Tab twice lists the choices; after
+  `prefix` it offers only folders).
 - **`cat -v`** shows each item's owner, group and access: three blocks
   of five letters (owner, group, everyone), always C R U D X. Green is
   allowed, a grey dash is not.
 - **Commands**, each a separate program in `System/Commands`:
   `catalog` (`cat`, `cat -v`), `type`, `create`, `delete`, `rename`,
   `copy`, `move`, `lock`, `unlock`, `online`, `tasks`, `user`,
-  `password`, `access`, `owner`, `help`, `restart`, `shutdown`, plus
-  `prefix`, `home` and `logout` built into the shell. Type `help` to see
-  them all.
+  `password`, `access`, `owner`, `newshell`, `exec`, `help`, `restart`,
+  `shutdown`, plus `prefix`, `home`, `exit` and `logout` built into the
+  shell. Type `help` to see them all.
+- **Scripts**: `exec "Set Up"` runs a text file of commands, one per
+  line, as if each were typed. Blank lines and lines starting with `#`
+  are skipped, and each line is shown in grey as it runs. The script runs
+  in a shell of its own, so a `prefix` inside it doesn't move you. If a
+  command fails, the script stops and says which line it was.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it. The first is
   **Defrag**: type `Defrag` to make every file whole and give back folder
@@ -161,7 +197,8 @@ common/            Shared by kernel, boot loader, programs and mkvol:
 loader/            The boot loader
 userland/
   include/gs.h     libgs: the library programs use
-  lib/             libgs itself
+  lib/             libgs itself (gs.c calls, memory.c malloc,
+                   screen.c full-screen helpers and keys)
   system/          init, login, shell, taskmenu and tidy
   commands/        one file per command
   apps/            one file per app (built into an APP package)
@@ -200,11 +237,18 @@ Save it as `userland/commands/hello.c` and run `make`. It's built and
 copied to `System/Commands` automatically, so typing `hello` in the
 shell runs it straight away.
 
+Every file has two forks: the data, and the resources (icons, menus and
+so on). Add `GS_OPEN_RESOURCE` to the open mode to use the resource fork;
+reading and writing then work just the same:
+
+```c
+int fd = gs_open("Notes", GS_OPEN_READ | GS_OPEN_RESOURCE, NULL);
+```
+
 ## Next steps
 
 Phase 4: the desktop. Graphics, our font, the startup screen, mouse and
-keyboard, windows, the Finder and menus. Also worth adding first: a
-system call for resource forks, so `copy` can copy them too.
+keyboard, windows, the Finder and menus.
 
 ## Licence
 

@@ -13,6 +13,7 @@ static u8 bitmap[MAX_PAGES / 8];
 static u64 ram_base;
 static usize total_pages;
 static usize free_pages;
+static usize first_free;               /* no free page comes before this one */
 
 extern char __kernel_end[];
 
@@ -33,6 +34,7 @@ void pmm_init(void)
     for (usize i = 0; i < reserved; i++)
         mark(i);
     free_pages = total_pages - reserved;
+    first_free = reserved;
 }
 
 void *page_alloc(usize count)
@@ -40,13 +42,18 @@ void *page_alloc(usize count)
     u64 flags = irq_save();
     usize run = 0;
 
-    for (usize i = 0; i < total_pages; i++) {
+    /* Start at the first free page, not the start of RAM: with memory
+     * nearly full, searching from the start every time gets very slow. */
+    for (usize i = first_free; i < total_pages; i++) {
         run = used(i) ? 0 : run + 1;
         if (run == count) {
             usize first = i + 1 - count;
             for (usize j = first; j <= i; j++)
                 mark(j);
             free_pages -= count;
+            if (first == first_free)
+                while (first_free < total_pages && used(first_free))
+                    first_free++;
             irq_restore(flags);
             void *p = (void *)(ram_base + first * PAGE_SIZE);
             memset(p, 0, count * PAGE_SIZE);
@@ -62,6 +69,8 @@ void page_free(void *addr, usize count)
 {
     u64 flags = irq_save();
     usize first = ((u64)addr - ram_base) / PAGE_SIZE;
+    if (first < first_free)
+        first_free = first;
     for (usize i = first; i < first + count; i++) {
         if (used(i)) {
             unmark(i);

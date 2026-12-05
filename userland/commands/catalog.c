@@ -1,6 +1,7 @@
 /* catalog (cat): list a folder, like ProDOS CATALOG.
  *   cat              short listing of the current folder
  *   cat -v [folder]  full listing: type, size, modified, owner, group, access
+ *                    (the size counts both forks, data and resources)
  *   cat -a           include hidden files
  *
  * Access is three blocks of letters: the owner, the group, then everyone
@@ -114,7 +115,7 @@ int main(int argc, char **argv)
         }
         char size[16] = "-";
         if (!(info.flags & GS_FLAG_FOLDER))
-            size_text(size, info.size);
+            size_text(size, info.size + info.resource_size);   /* both forks, as in ProDOS */
         char owner[32];
         user_name(info.owner, owner, sizeof(owner));
         owner[7] = '\0';

@@ -82,7 +82,7 @@ int task_create(const char *name, task_entry entry)
         return -1;
     struct frame *f = first_frame(stack);
     f->elr = (u64)entry;
-    f->spsr = SPSR_EL1H_IRQ_ON;
+    f->spsr = SPSR_EL1H_IRQ_ON | arch_kernel_pstate();
     f->x[30] = (u64)task_exit;     /* returning from the task ends it */
     t->frame = f;
     t->space = mmu_kernel_space();
@@ -160,7 +160,7 @@ struct frame *sched_switch(struct frame *f)
      * into the kernel instead, to end cleanly on its own kernel stack. */
     if (next->stop && next->proc && (next->frame->spsr & 0xf) == 0) {
         next->frame->elr = (u64)process_stopped;
-        next->frame->spsr = SPSR_EL1H_IRQ_ON;
+        next->frame->spsr = SPSR_EL1H_IRQ_ON | arch_kernel_pstate();
     }
     if (next->space != current->space)
         mmu_switch(next->space);

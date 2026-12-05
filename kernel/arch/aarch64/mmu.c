@@ -5,7 +5,15 @@
  *
  * Each program gets its own map: a copy of the kernel's entries (which
  * the program itself can't touch), plus its own pages in the user area,
- * USER_BASE to USER_END. Switching programs means switching maps. */
+ * USER_BASE to USER_END. Switching programs means switching maps.
+ *
+ * Each map also has an ASID (address space ID), a small number the CPU
+ * tags that program's cached translations with. Because the tags keep
+ * programs apart, switching maps doesn't have to throw the cache (the
+ * TLB) away: a program coming back to the CPU finds its translations
+ * still there. A program's tagged entries are cleared only when its map
+ * is freed, before the ASID is given to anyone else. The kernel's own
+ * map is ASID 0; its entries are "global", the same in every map. */
 
 #include "arch.h"
 #include "mmu.h"
@@ -31,6 +39,19 @@
 #define MAIR_NORMAL 1
 
 static u64 kernel_l1[512] __attribute__((aligned(4096)));
+
+/* Which map holds each ASID. 8-bit ASIDs work on every ARMv8 CPU; we use
+ * the first 64, more than the most programs that can run at once. */
+#define ASIDS 64
+static u64 *asid_owner[ASIDS];
+
+bool arch_has_pan;
+
+/* Has this CPU got PAN? (ARMv8.1 and later.) */
+static bool cpu_has_pan(void)
+{
+    return ((read_sysreg(id_aa64mmfr1_el1) >> 20) & 0xf) != 0;
+}
 
 void mmu_init(void)
 {
@@ -59,8 +80,18 @@ void mmu_init(void)
     sctlr |= (1UL << 0)    /* M: MMU on */
            | (1UL << 2)    /* C: data cache on */
            | (1UL << 12);  /* I: instruction cache on */
+    sctlr &= ~(1UL << 23); /* SPAN clear: every exception turns PAN on */
     write_sysreg(sctlr_el1, sctlr);
     isb();
+
+    arch_has_pan = cpu_has_pan();
+    user_access_end();     /* PAN on from here */
+    isb();
+}
+
+bool mmu_pan_on(void)
+{
+    return arch_has_pan && (read_sysreg(s3_0_c4_c2_3) & PSTATE_PAN);   /* the PAN register */
 }
 
 bool mmu_enabled(void)
@@ -73,13 +104,19 @@ u64 *mmu_kernel_space(void)
     return kernel_l1;
 }
 
+static u64 asid_of(u64 *space)
+{
+    for (u64 i = 1; i < ASIDS; i++)
+        if (asid_owner[i] == space)
+            return i;
+    return 0;      /* the kernel's map */
+}
+
+/* The ASID goes in the top 16 bits of the map's address. */
 void mmu_switch(u64 *space)
 {
-    dsb();
-    write_sysreg(ttbr0_el1, (u64)space);
-    isb();
-    __asm__ volatile("tlbi vmalle1" ::: "memory");
-    dsb();
+    dsb();         /* finish any writes to the new map's tables first */
+    write_sysreg(ttbr0_el1, (u64)space | (asid_of(space) << 48));
     isb();
 }
 
@@ -90,7 +127,18 @@ u64 *mmu_new_space(void)
         return NULL;
     l1[0] = kernel_l1[0];
     l1[1] = kernel_l1[1];
-    return l1;
+
+    u64 flags = irq_save();
+    for (u64 i = 1; i < ASIDS; i++) {
+        if (!asid_owner[i]) {
+            asid_owner[i] = l1;
+            irq_restore(flags);
+            return l1;
+        }
+    }
+    irq_restore(flags);
+    page_free(l1, 1);
+    return NULL;
 }
 
 /* Find (or make) the next-level table under an entry. */
@@ -133,6 +181,26 @@ int mmu_map(u64 *space, u64 va, u64 pa, u32 flags)
     return 0;
 }
 
+u64 mmu_unmap(u64 *space, u64 va)
+{
+    if (va < USER_BASE || va >= USER_END)
+        return 0;
+    u64 *e = page_entry(space, va, false);
+    if (!e || !(*e & 1))
+        return 0;
+    u64 pa = *e & ADDR_MASK;
+    *e = 0;
+
+    /* Forget the old translation (tagged with this map's ASID), so the
+     * program can't reach the page once it belongs to someone else. */
+    dsb();
+    __asm__ volatile("tlbi vae1, %0" :: "r"((asid_of(space) << 48) | ((va >> 12) & 0xfffffffffffUL))
+                     : "memory");
+    dsb();
+    isb();
+    return pa;
+}
+
 u64 mmu_lookup(u64 *space, u64 va, bool want_write)
 {
     if (va < USER_BASE || va >= USER_END)
@@ -149,6 +217,16 @@ u64 mmu_lookup(u64 *space, u64 va, bool want_write)
  * Must not be the map currently in use. */
 void mmu_free_space(u64 *space)
 {
+    /* First forget every translation tagged with its ASID, so nothing
+     * can reach its pages once they belong to someone else. */
+    u64 asid = asid_of(space);
+    if (asid) {
+        dsb();
+        __asm__ volatile("tlbi aside1, %0" :: "r"(asid << 48) : "memory");
+        dsb();
+        isb();
+    }
+
     for (u64 i = USER_BASE >> 30; i < (USER_END >> 30); i++) {
         if (!(space[i] & 1))
             continue;
@@ -165,4 +243,10 @@ void mmu_free_space(u64 *space)
         page_free(l2, 1);
     }
     page_free(space, 1);
+
+    if (asid) {
+        u64 flags = irq_save();
+        asid_owner[asid] = NULL;
+        irq_restore(flags);
+    }
 }

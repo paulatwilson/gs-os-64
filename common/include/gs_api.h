@@ -19,7 +19,7 @@ enum {
     GS_CALL_EXIT        = 0,    /* (code) */
     GS_CALL_WRITE       = 1,    /* (fd, buf, len) -> bytes */
     GS_CALL_READ        = 2,    /* (fd, buf, len) -> bytes */
-    GS_CALL_OPEN        = 3,    /* (path, mode, type) -> fd */
+    GS_CALL_OPEN        = 3,    /* (path, mode [| GS_OPEN_RESOURCE], type) -> fd */
     GS_CALL_CLOSE       = 4,    /* (fd) */
     GS_CALL_INFO        = 5,    /* (path, struct gs_file_info *) */
     GS_CALL_READ_FOLDER = 6,    /* (fd, struct gs_file_info *) -> 1 item, 0 end */
@@ -47,9 +47,11 @@ enum {
     GS_CALL_SET_ACCESS  = 28,   /* (path, permissions): owner or admin */
     GS_CALL_STOP        = 29,   /* (task id) */
     GS_CALL_RANDOM      = 30,   /* (buf, len) */
-    GS_CALL_CONSOLE     = 31,   /* (GS_CONSOLE_GRAB / GS_CONSOLE_RELEASE) */
+    GS_CALL_CONSOLE     = 31,   /* (GS_CONSOLE_..., argument): see below */
     GS_CALL_WAIT_HOTKEY = 32,   /* () waits for the task menu key, Ctrl-T */
     GS_CALL_READ_KEY    = 33,   /* (timeout ms) -> a key, or 0 if none came */
+    GS_CALL_NEW_MEMORY  = 34,   /* (bytes) -> address of a block of zeroed memory */
+    GS_CALL_FREE_MEMORY = 35,   /* (address): give a block back */
     GS_CALL_COUNT
 };
 
@@ -61,6 +63,7 @@ enum {
 /* ---- Open modes ---- */
 #define GS_OPEN_READ   1
 #define GS_OPEN_WRITE  2     /* contents are replaced when the file is closed */
+#define GS_OPEN_RESOURCE 0x100 /* add to either: use the resource fork, not the data fork */
 
 /* ---- File flags (match the disk format) ---- */
 #define GS_FLAG_FOLDER     0x02
@@ -89,10 +92,43 @@ enum {
 #define GS_ACCESS(owner, group, everyone) \
     (((owner) << GS_PERM_OWNER_SHIFT) | ((group) << GS_PERM_GROUP_SHIFT) | (everyone))
 
-/* ---- Console ---- */
+/* ---- Console ----
+ * There are GS_CONSOLES consoles, each with its own keys and its own
+ * record of what was printed. Console 0 is the system's (init, login);
+ * each shell gets one of the others. Only the front one is on screen. */
+#define GS_CONSOLES         8
 #define GS_CONSOLE_GRAB     1          /* only this task may use the screen */
 #define GS_CONSOLE_RELEASE  2
+#define GS_CONSOLE_STATUS   3          /* () -> open bits 0-7, front << 8, mine << 16 */
+#define GS_CONSOLE_SWITCH   4          /* (console): bring it to the front */
+#define GS_CONSOLE_REQUEST  5          /* (): ask login for another shell */
+#define GS_CONSOLE_NEW      6          /* (uid) -> console: system only (login) */
+#define GS_CONSOLE_CLOSE    7          /* (console): stops what's on it; system only */
+#define GS_CONSOLE_ATTACH   8          /* (console): move the caller to it; system only */
+#define GS_CONSOLE_REQUESTS 9          /* () -> new-shell requests waiting; clears them */
+#define GS_CONSOLE_FULL_SCREEN 10      /* (1 on, 0 off): see below */
+#define GS_CONSOLE_SIZE     11         /* () -> rows << 16 | columns */
+#define GS_CONSOLE_OPEN(s)  ((s) & 0xff)
+#define GS_CONSOLE_FRONT(s) (((s) >> 8) & 0xff)
+#define GS_CONSOLE_MINE(s)  (((s) >> 16) & 0xff)
+#define GS_SIZE_ROWS(s)     (((s) >> 16) & 0xffff)
+#define GS_SIZE_COLUMNS(s)  ((s) & 0xffff)
+
+/* Full-screen programs (an editor, say) draw the whole screen themselves.
+ * While one is full-screen, what it prints isn't kept in its console's
+ * record. When its console comes back to the front, the screen is
+ * cleared and the program is sent GS_KEY_REDRAW, so it draws itself
+ * again. When it leaves full-screen (or ends), the console is redrawn
+ * from its record, as if the program had never covered it. */
+#define GS_KEY_REDRAW       0x0c       /* Ctrl-L: please draw the screen again */
+
 #define GS_KEY_TASK_MENU    0x14       /* Ctrl-T */
+#define GS_KEY_NEXT_SHELL   0x0e       /* Ctrl-N, until the Pi keyboard brings Ctrl-Tab */
+#define GS_KEY_NEW_SHELL    0x05       /* Ctrl-E */
+
+/* A shell ending with this code ends the whole session (logout);
+ * any other code closes just that shell (exit). */
+#define GS_EXIT_LOGOUT      0x4c4f
 
 /* ---- Power ---- */
 #define GS_POWER_SHUTDOWN  1
@@ -151,6 +187,7 @@ struct gs_task_info {
     char state[12];          /* "Active", "Background", "Waiting" */
     u64  ticks;              /* CPU used, in heartbeats */
     int  is_program;         /* 1 = a program, 0 = part of the system */
+    int  console;            /* which console it uses (0 = the system's) */
 };
 
 struct gs_identity {         /* for GS_CALL_SPAWN_AS */
@@ -159,6 +196,7 @@ struct gs_identity {         /* for GS_CALL_SPAWN_AS */
     u32  colour;             /* 0 to 5: green, yellow, orange, red, purple, blue */
     char name[32];
     char home[256];
+    u32  console;            /* the console it uses */
 };
 
 struct gs_user_info {

@@ -11,6 +11,8 @@
 #include "files.h"
 #include "process.h"
 #include "gs_api.h"
+#include "mmu.h"
+#include "console.h"
 
 #define VERSION "0.7"
 
@@ -65,6 +67,8 @@ void kmain(void)
 
     mmu_init();
     ok(mmu_enabled() ? "Memory map (MMU on, caches on)" : "Memory map FAILED");
+    ok(mmu_pan_on() ? "Program memory: own map per program, ASIDs, PAN on"
+                    : "Program memory: own map per program, ASIDs (no PAN on this CPU)");
 
     pmm_init();
     kprintf("  " C_GREEN "ok" C_RESET "  Memory manager: %lu MB free of %lu MB\n",
@@ -75,6 +79,7 @@ void kmain(void)
 
     sched_init();
     ok("Scheduler");
+    console_start();
 
     timer_init();
     kprintf("  " C_GREEN "ok" C_RESET "  Heartbeat: %u ticks a second\n", TICKS_PER_SECOND);

@@ -20,7 +20,10 @@ static const char *commands[][3] = {
     { "password", "pas", "Change your password" },
     { "access",   "acc", "See or set access: C R U D X for owner, group, everyone" },
     { "owner",    "own", "Give something a new owner (admins)" },
-    { "logout",   "log", "Log out (built into the shell)" },
+    { "exec",     "exe", "Run a script of commands, one per line" },
+    { "newshell", "new", "Open another shell (or Ctrl-E); Ctrl-N goes to the next" },
+    { "exit",     "",    "Close this shell (built into the shell)" },
+    { "logout",   "log", "Log out, closing every shell (built into the shell)" },
     { "restart",  "res", "Restart" },
     { "shutdown", "shu", "Shut down" },
     { "help",     "hel", "This list" },
@@ -33,6 +36,7 @@ int main(void)
         printf("  " C_BLUE "%-10s" C_RESET " %-6s %s\n", commands[i][0], commands[i][1], commands[i][2]);
     printf("\n  Names with spaces go in quotes:  " C_WHITE "type \"Read Me\"" C_RESET "\n");
     printf("  Up and down arrows bring back earlier commands.\n");
+    printf("  Ctrl-T opens the task menu; its Shells tab lists your shells.\n");
     printf("  Apps in the Apps folder run by name too, such as " C_WHITE "Defrag" C_RESET ".\n\n");
     return 0;
 }

@@ -65,7 +65,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - Apps: `/Apps` is for everyone and only admins install there; `Home/Apps` is just for you. Whoever installs an app owns it, so they can always delete it
 - Admins can do everything, with no second password prompt (a sudo-style confirmation could come later)
 - A "run as owner" flag (like Unix setuid) lets `password` update the accounts file for ordinary users; only admins may set it
-- Login runs as the system; it starts the user's task menu, their `Home/Startup` items and their shell. `logout` stops everything they started
+- Login runs as the system; it starts the user's task menu, their `Home/Startup` items and their first shell, then any more shells they ask for. `logout` stops everything they started
 - Disks from before 0.7 are upgraded once, automatically, the first time they're used
 
 **First-time setup**
@@ -98,19 +98,35 @@ The command line is based on ProDOS, with modern long file names.
 - Built into the shell, because only the shell can change its own current folder: `home` and changing folder (`prefix`). Everything else is a separate program
 - `Home` is the one agreed exception to "what you see is what's on disk"
 
+**Several shells** (built after 0.7)
+
+- You can have up to 7 shells at once, so programs in one keep running while you use another
+- Each shell has its own console: its own keys, and a record of its last 16 KB of output. Only the front one is on screen, like the Linux text consoles
+- Console 0 is the system's (init, login, the task menu and start-up items); shells use 1 to 7
+- Switching clears the screen and plays the shell's record back, so you see what it printed while you were away
+- `newshell` (short `new`) or **Ctrl-E** opens a new shell and switches to it
+- **Ctrl-N** goes to the next shell. Ctrl-Tab is the intended key, but over a terminal it arrives as a plain Tab, so it can't be told apart from Tab completion. Ctrl-Tab comes with the Pi keyboard driver, like Ctrl+Alt+Esc
+- With more than one shell open, the prompt starts with its number in grey: `2 Home ]`
+- `exit` closes this shell; closing the last one logs you out. `logout` ends the whole session, every shell included
+- Closing a shell stops everything running in it
+- Login runs the session: it opens a console for each new shell, notices when one ends, and closes its console
+- Ctrl-T, Ctrl-N and Ctrl-E never reach programs; Ctrl-N and Ctrl-E do nothing while the task menu is open
+
 **Task menu**
 
 - A boxed text window pops up over the current screen, styled after the IIgs desk accessory menu
-- A rainbow strip runs along the top, with the title "GS/OS 64 Tasks" below it
-- Lists each task with its state: Active, Background or Waiting
-- Arrow keys move a blue highlight bar
-- S stops the task (after a confirm), Esc closes the menu. Switching with Return comes with the desktop, where there's something to switch to
+- A rainbow strip runs along the top, with the title, such as "GS/OS 64 Tasks", below it and the three tabs on the right
+- Three tabs: Tasks, Shells and Activity. Tab, or Left and Right, moves between them
+- **Tasks:** each task with its state: Active, Background or Waiting. Arrow keys move a blue highlight bar; S stops the task (after a confirm)
+- **Shells:** each shell, what's running in it, and which is on screen. Return switches to it, N opens a new one, S stops it and everything in it (after a confirm)
+- Esc closes the menu
 
 **Line editing**
 
 - Up and down arrows bring back earlier lines
 - Tab finishes a command or file name; names with spaces are quoted for you, folders get a `/`
 - When several names match, Tab fills in what they share; Tab again lists them
+- After `prefix` (or `pre`), Tab offers only folders, since that's all it can go into
 
 **Access in `cat -v`** (GS/OS 64's own style)
 
@@ -118,6 +134,16 @@ The command line is based on ProDOS, with modern long file names.
 - Access is three blocks of five letters: owner, group, everyone, always in the order C R U D X, e.g. `-RUD- -R--- -R---`
 - Green is allowed, a grey dash is not; "runs as owner" shows after it when set
 - Names come from `System/Users`, a public list with no passwords
+
+**Scripts** (`exec`, built after 0.7)
+
+- `exec FILE` runs a text file of commands, one per line, as if each were typed
+- It's a separate program: it starts a shell of its own that reads the script (`shell -script FILE`), so the script uses exactly the same command handling as the prompt
+- Because the script has its own shell, `prefix` and `home` inside it don't change your folder, like running a script in Unix
+- Blank lines and lines starting with `#` are skipped; each line is shown in grey, after a `]`, as it runs
+- The first command that fails stops the script, with the line number; `exec` then fails too, so a script that calls another stops as well
+- `logout` can't be used in a script; `exit` ends the script early
+- Scripts can be up to 64 KB
 
 **Running programs**
 
@@ -148,7 +174,9 @@ Every command also answers to its first three letters. A future 8-bit or 16-bit 
 | `user` | `use` | Show who you are |
 | `password` | `pas` | Change your password |
 | `desktop` | `des` | Switch to Desktop mode |
-| `logout` | `log` | Log out |
+| `newshell` | `new` | Open another shell and switch to it (or Ctrl-E) |
+| `exit` | | Close this shell (built into the shell) |
+| `logout` | `log` | Log out, closing every shell |
 | `restart` | `res` | Restart |
 | `shutdown` | `shu` | Shut down |
 | `help` | `hel` | Help |
@@ -276,6 +304,9 @@ The filesystem is a modern successor to the ProDOS volume format.
 - Long names with spaces are allowed
 - Each file has an owner and a group, with C R U D X access for the owner, group and everyone else (see Accounts and access)
 - Files have two parts, as in GS/OS: a data fork (the content) and a resource fork (icon, menus, layouts, words, sounds)
+- Programs reach the resource fork by adding `GS_OPEN_RESOURCE` to the open mode; reads and writes then work as for the data fork. Writing one fork leaves the other alone. A folder's resource fork can't be opened
+- `copy` copies both forks
+- `cat -v` shows a file's size as both forks together, as ProDOS did
 - Copying to FAT or exFAT disks: a hidden `.resource` folder is written alongside, holding each file's resource fork, type code and permissions, so nothing is lost on the round trip
 - Standard folders are named with capitals by default (System, Apps, Documents)
 - The desktop shows the real filesystem names: no translated or display-only names
@@ -327,9 +358,30 @@ Note Pad          (APP)
 Programs never touch hardware or the disk directly: they ask the kernel through numbered system calls, as ProDOS, GS/OS, Linux and macOS programs do.
 
 - Programs run in user mode, each in its own protected memory; one that crashes is stopped without affecting anything else
+- Each program's memory map has its own ASID. On CPUs with PAN (ARMv8.1 and later; QEMU runs a Cortex-A76), the kernel can't touch program memory except through `copy_from_user` and `copy_to_user`. The code is still built for the Cortex-A72 and checks for PAN at start-up
 - Calls are made the 64-bit ARM way: call number in x8, parameters in x0 to x5, `svc #0`, result in x0; negative results are error codes
 - The full list lives in `gs_api.h`; **libgs** (`gs.h`) wraps every call as a C function, plus printing, strings and paths
 - The kernel keeps only mechanisms (disk, memory, tasks); policies like housekeeping live in programs
+
+**Program memory** (built after 0.7, the first step towards a text editor)
+
+- Each program's 1 GB map: the program itself (up to 256 MB), then the heap area, then a 64 KB stack at the top
+- A program asks for more memory in **blocks** of whole 4 KB pages (`GS_CALL_NEW_MEMORY`) and can hand any block back (`GS_CALL_FREE_MEMORY`); the pages go back to the system straight away
+- Each block is followed by an unmapped guard page, so a program that runs off the end of a block is stopped instead of spoiling the next one
+- The system always keeps 2 MB free for itself; a program can have up to 512 blocks
+- `malloc`, `calloc`, `realloc` and `free` in libgs share blocks out in smaller pieces. Pieces up to 32 KB come in 12 sizes, cut from pools that double from 64 KB to 1 MB, and are kept for reuse when freed. Bigger pieces get their own block and go straight back to the system
+- Chosen over a grow-only heap (Unix `sbrk`) so memory can be given back while a program runs, and over GS/OS-style movable handles, which are awkward in C
+
+**Full-screen programs** (built after 0.7)
+
+- A program such as an editor can turn on full-screen mode for its console (`gs_full_screen`)
+- What it draws isn't kept in the console's record. When its console comes back to the front, the screen is cleared and the program is sent a Redraw key (Ctrl-L), and it draws itself again
+- Other programs' output on that console is recorded but kept off the screen until it leaves full-screen
+- When it leaves full-screen, or ends or crashes, the console is redrawn from its record, as if the program had never covered it
+- System messages about a program, like why it was stopped, are now recorded on its console too, so they survive redraws and don't appear on another shell's screen
+- libgs has screen helpers (`gs_move_to`, `gs_clear_screen`, `gs_clear_line`, `gs_show_cursor`, `gs_screen_size`) and `gs_get_key`, which turns arrow keys, Home, End, Page Up and Down, Insert and Delete into single key values
+- Screen size: the kernel asks the terminal and remembers the answer (24 by 80 if it never answers). On the Pi, the screen driver will simply know it
+- Chosen over the kernel keeping a grid of characters for every console, which would mean writing a terminal emulator now. Phase 4's screen driver may bring that anyway
 
 **Start-up** (like launchd on macOS or systemd on Linux)
 
@@ -372,22 +424,23 @@ GS/OS 64 is built in small steps, each ending in something you can see working i
 12. First commands: `cat`, `type`, `create`, `delete`, `rename`, `copy`, `move`
 13. Users: first-time setup for the admin, CLI login, access groups, permissions
 14. Task menu and Activity view in text mode
+15. Several shells, each on its own console, with a Shells tab in the task menu
 
 **Phase 4: The desktop**
 
-15. Graphics: draw to the screen, our font, the startup screen
-16. Mouse and keyboard input
-17. Windows: title bars, auto-hide, scroll bars
-18. Finder, menus, Bin and disk icons
-19. Desktop login, Control Panel, Task Manager, alerts
-20. Sound: the boot chime and alert beep
-21. Packages: APP folders with `package.info`
+16. Graphics: draw to the screen, our font, the startup screen
+17. Mouse and keyboard input
+18. Windows: title bars, auto-hide, scroll bars
+19. Finder, menus, Bin and disk icons
+20. Desktop login, Control Panel, Task Manager, alerts
+21. Sound: the boot chime and alert beep
+22. Packages: APP folders with `package.info`
 
 **Phase 5: Real hardware**
 
-22. Pi 400 hardware layer: serial, timer, SD card, screen
-23. Boot from an SD card on the Pi 400
-24. USB, for the Pi 400's built-in keyboard
+23. Pi 400 hardware layer: serial, timer, SD card, screen
+24. Boot from an SD card on the Pi 400
+25. USB, for the Pi 400's built-in keyboard
 
 ## Still to design
 

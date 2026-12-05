@@ -1,9 +1,34 @@
 /* copy: copy a file. If the destination is a folder, the copy goes
- * inside it with the same name. The copy keeps the file's type. */
+ * inside it with the same name. The copy keeps the file's type, and
+ * both its forks: the data, and the resources (icons, menus...). */
 
 #include "gs.h"
 
 static char buf[64 * 1024];
+
+/* Copies one fork. `fork` is 0 for the data, GS_OPEN_RESOURCE for the
+ * resources. The data goes first, so the new file already exists, with
+ * its type, by the time its resources are written. */
+static int copy_fork(const char *from, const char *to, const char *type, int fork)
+{
+    int in = gs_open(from, GS_OPEN_READ | fork, NULL);
+    if (in < 0)
+        return in;
+    int out = gs_open(to, GS_OPEN_WRITE | fork, type);
+    if (out < 0) {
+        gs_close(in);
+        return out;
+    }
+    i64 n;
+    while ((n = gs_read(in, buf, sizeof(buf))) > 0)
+        if (gs_write(out, buf, (u64)n) != n) {
+            n = GS_ERR_IO;
+            break;
+        }
+    gs_close(in);
+    int err = gs_close(out);
+    return n < 0 ? (int)n : err;
+}
 
 int main(int argc, char **argv)
 {
@@ -33,20 +58,11 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    int in = gs_open(argv[1], GS_OPEN_READ, NULL);
-    int out = gs_open(to, GS_OPEN_WRITE, from.type);
-    if (in < 0 || out < 0) {
-        printf(C_RED "copy: %s" C_RESET "\n", gs_error_text(in < 0 ? in : out));
-        return 1;
-    }
-    i64 n;
-    while ((n = gs_read(in, buf, sizeof(buf))) > 0)
-        if (gs_write(out, buf, (u64)n) != n)
-            break;
-    gs_close(in);
-    err = gs_close(out);
-    if (n < 0 || err) {
-        printf(C_RED "copy: %s" C_RESET "\n", gs_error_text(n < 0 ? (int)n : err));
+    err = copy_fork(argv[1], to, from.type, 0);
+    if (!err && from.resource_size)
+        err = copy_fork(argv[1], to, NULL, GS_OPEN_RESOURCE);
+    if (err) {
+        printf(C_RED "copy: %s" C_RESET "\n", gs_error_text(err));
         return 1;
     }
     return 0;
