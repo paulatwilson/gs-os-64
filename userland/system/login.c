@@ -417,8 +417,10 @@ static void session(struct account *a, int index, int count)
         path_join(path, sizeof(path), root, "System/gsterm");
         char *args[1] = { "gsterm" };
         term = gs_spawn(path, 1, args);
-        if (term < 0)
+        if (term < 0) {
+            gs_serial_loud();
             printf(C_RED "  Couldn't start GS/Term: %s" C_RESET "\n", gs_error_text(term));
+        }
     }
 
     /* Console 0 is behind the shell now: clearing it here wipes its
@@ -458,6 +460,15 @@ static void session(struct account *a, int index, int count)
         }
         if (logout || !left)
             break;
+
+        /* GS/Term gone with shells still open (it failed, or was
+         * stopped): the serial line talks again, so the session isn't
+         * lost. */
+        if (term >= 0 && !running(term, list, n)) {
+            gs_wait(term);
+            term = -1;
+            gs_serial_loud();
+        }
     }
 
     /* Close the rest; the system console comes back to the front. */
@@ -504,6 +515,7 @@ static void shut_down(int what)
 /* ---- The login screen ---- */
 
 static int box = -1;                  /* our letterbox, "login" */
+#define WINDOW_CHECK_MS 1000          /* how often the login screen is checked on */
 static int window_id = -1;            /* System/loginwindow's task, or -1 */
 
 static bool alive(int id)
@@ -600,6 +612,16 @@ static int type_key(struct typing *t, int c)
 
 enum { NOBODY, LOGGED_IN_SERIAL, LOGGED_IN_SCREEN };
 
+/* While GS/OS is on the screen, the serial line keeps quiet: no login
+ * there, no copy of the session (Paul's choice, 5 Dec 2026). It says so
+ * once; Return typed there brings it back (the kernel does that). It
+ * comes back by itself if the login screen or GS/Term stops unexpectedly. */
+static void quiet_serial(void)
+{
+    gs_serial_quiet("\n\n  " C_GREY "GS/OS 64 is on the screen. Press Return here to use this terminal."
+                    C_RESET "\n");
+}
+
 /* A letter from the login screen. Returns LOGGED_IN_SCREEN with *who set
  * when its password is right. */
 static int letter(const struct gs_message *m, int count, int *who)
@@ -631,9 +653,45 @@ static int letter(const struct gs_message *m, int count, int *who)
     case LOGIN_RESTART:
         shut_down(GS_POWER_RESTART);
         break;
+    case LOGIN_ON_SCREEN:
+        quiet_serial();
+        break;
     }
     memset(&l, 0, sizeof(l));
     return result;
+}
+
+/* Before the serial prompt: if the login screen is starting, wait until it
+ * says it's showing (serial then goes quiet, with no prompt left on it),
+ * or until it ends (no screen, or it failed: serial is the way in). Not
+ * for ever: after WINDOW_WAIT_MS the prompt comes anyway. At start-up the
+ * login screen waits for the startup screen to finish (a few seconds). */
+#define WINDOW_WAIT_MS 15000
+
+static void wait_for_window(int count)
+{
+    u64 until = gs_uptime() + WINDOW_WAIT_MS;
+    while (window_id >= 0 && gs_uptime() < until) {
+        if (!alive(window_id)) {
+            gs_wait(window_id);
+            window_id = -1;
+            return;
+        }
+        gs_bell_wait(GS_BELL(BELL_BOX), 200);
+        struct gs_message m;
+        while (gs_box_collect(box, &m, 0) >= 0) {
+            struct login_message l;
+            if (m.from_user != GS_UID_SYSTEM || m.length < sizeof(l))
+                continue;
+            memcpy(&l, m.data, sizeof(l));
+            if (l.kind == LOGIN_ON_SCREEN) {
+                quiet_serial();
+                return;
+            }
+            int who;
+            letter(&m, count, &who);         /* nothing else comes first, but be fair */
+        }
+    }
 }
 
 /* The serial prompts and the login screen at once. Returns who logged in
@@ -651,7 +709,15 @@ static int wait_for_someone(int count, bool here)
     gs_console_key_bell(BELL_KEY);
     int who = -1, how = NOBODY;
     while (how == NOBODY) {
-        u32 rang = gs_bell_wait(GS_BELL(BELL_KEY) | GS_BELL(BELL_BOX), GS_FOREVER);
+        u32 rang = gs_bell_wait(GS_BELL(BELL_KEY) | GS_BELL(BELL_BOX), WINDOW_CHECK_MS);
+
+        /* The login screen gone by itself (no screen, or it failed): the
+         * serial line is the way in, so it talks again. */
+        if (window_id >= 0 && !alive(window_id)) {
+            gs_wait(window_id);
+            window_id = -1;
+            gs_serial_loud();
+        }
 
         if (rang & GS_BELL(BELL_BOX)) {
             struct gs_message m;
@@ -722,6 +788,7 @@ int main(int argc, char **argv)
             continue;
         }
 
+        wait_for_window(count);
         rainbow();
         printf("  " C_WHITE "GS/OS 64" C_RESET "\n");
         bool here = at_the_computer();

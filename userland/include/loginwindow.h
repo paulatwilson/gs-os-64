@@ -16,7 +16,11 @@
  *     (programs still running are asked to quit first, as for `shutdown`
  *     at the login prompt).
  *   - After first-time setup on serial, login posts LOGIN_PEOPLE_CHANGED
- *     and the login screen reads the list of people again. */
+ *     and the login screen reads the list of people again.
+ *   - Once it's on the screen, the login screen posts LOGIN_ON_SCREEN.
+ *     Login then quietens the serial line (Paul's choice, 5 Dec 2026): it
+ *     says GS/OS is on the screen, and Return typed there brings the
+ *     serial login back. */
 #ifndef LOGINWINDOW_H
 #define LOGINWINDOW_H
 
@@ -34,6 +38,7 @@
 #define LOGIN_WRONG          5     /* the password doesn't match */
 #define LOGIN_GO_AWAY        6     /* someone logged in on serial: fade and end */
 #define LOGIN_PEOPLE_CHANGED 7     /* read the list of people again */
+#define LOGIN_ON_SCREEN      8     /* the login screen is showing */
 
 struct login_message {
     u32  kind;                     /* LOGIN_... */

@@ -167,6 +167,18 @@ The font itself is done. stb_truetype, the font checker and the drawing code cam
 
 ### Text login stays on the serial line
 
+**Quiet while GS/OS is on the screen (Paul's choice B, 5 Dec 2026).** Once GS/Term existed, the session showed twice: in the window and in Terminal. Now:
+- When the login screen is showing, it posts `LOGIN_ON_SCREEN`; login writes one grey line to the serial line ("GS/OS 64 is on the screen. Press Return here to use this terminal.") and makes it quiet (`gs_serial_quiet`, kernel `GS_CONSOLE_QUIET` 16). The consoles still reach GS/Term through the mirror; only the serial line stops.
+- Return typed on the serial line makes it talk again (in the kernel, so it works at the login and in a session): the front console is redrawn there and both work. Other keys typed there while it's quiet are dropped.
+- It talks again by itself if the login screen ends without anyone logging in (login checks once a second), if GS/Term won't start, or if GS/Term stops while shells are open (`gs_serial_loud`, `GS_CONSOLE_LOUD` 17).
+- The kernel's own messages (start-up, `kprintf`) and "program stopped" notes always reach the serial line.
+- No stray prompt: before printing the serial login, login waits for the login screen to say it's showing (then serial goes quiet with only its line) or to end (then the prompt comes as before), up to 15 seconds (`wait_for_window`). The prompt is still in console 0's record, so Return shows it.
+- With no screen (`make run-text`, the Pi before its screen driver) nothing changes: the login screen ends at once and the serial login is as before.
+- After a serial session logs out and the login screen comes back, the serial line goes quiet again, with its line.
+- Chosen over keeping both as they were (the session twice) and over turning serial off in `make run` (no way in if the screen fails).
+- Tested in QEMU: the line at the login screen; a screen login with nothing on serial; Return mid-session showing the session on serial and typing there; Return at the login screen giving the serial login, then logging in there and out; GS/Term stopped from the task menu bringing serial back; `make run-text` unchanged.
+- Test scripts: press Return on serial first, or log in on the screen (monitor `sendkey`), or use `make run-text`.
+
 - The text login (today's CLI login) stays on the serial line, as well as being what a future SSH server uses. It's the same code for both.
 - Why:
   - test scripts drive GS/OS through serial; a graphical-only login would mean clicking through it from screenshots

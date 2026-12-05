@@ -807,6 +807,11 @@ int main(int argc, char **argv)
         }
         dirty = 0;
         show();
+        static bool said;                    /* once: login quietens serial */
+        if (!said) {
+            tell_login(LOGIN_ON_SCREEN);
+            said = true;
+        }
 
         if (phase == LEAVING) {
             fade_to(BACKGROUND);             /* GS/Term starts on the same colour */

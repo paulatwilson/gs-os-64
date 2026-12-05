@@ -63,6 +63,8 @@ int gs_claim(const char *path, bool wait)
 int  gs_console(int what, int arg) { return (int)call(GS_CALL_CONSOLE, (u64)what, (u64)arg, 0); }
 int  gs_console_mirror(void *buf, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_MIRROR, (u64)buf, len); }
 int  gs_console_type(const void *keys, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_TYPE, (u64)keys, len); }
+int  gs_serial_quiet(const char *note) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_QUIET, (u64)note, note ? strlen(note) : 0); }
+int  gs_serial_loud(void) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_LOUD, 0, 0); }
 int  gs_console_key_bell(int bell) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_KEY_BELL, (u64)(i64)bell, 0); }
 int  gs_wait_hotkey(void)       { return (int)call(GS_CALL_WAIT_HOTKEY, 0, 0, 0); }
 int  gs_read_key(u64 ms)        { return (int)call(GS_CALL_READ_KEY, ms, 0, 0); }

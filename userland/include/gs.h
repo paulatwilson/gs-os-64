@@ -74,6 +74,8 @@ int  gs_release(const char *path);
 int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */
 int  gs_console_mirror(void *buf, u32 len);   /* GS/Term: screen bytes since last time */
 int  gs_console_type(const void *keys, u32 len);   /* the window server: keys for the front console */
+int  gs_serial_quiet(const char *note);   /* say note on the serial line, then keep the consoles off it; system only */
+int  gs_serial_loud(void);                /* the consoles on the serial line again; system only */
 int  gs_console_key_bell(int bell);   /* ring this bell (0-31) when a key comes on my console; -1 for none */
 int  gs_wait_hotkey(void);             /* waits for Ctrl-T */
 /* One byte from the keyboard, 0 to 255 (0 is Ctrl-Space), or

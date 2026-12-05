@@ -40,6 +40,7 @@
 #define CURSOR_CODE 0xF814
 #define MAX_ROWS    200
 #define MAX_COLS    400
+#define MIRROR_READ 16384                  /* as much as the kernel keeps */
 
 /* ---- The screen and the font ---- */
 
@@ -304,6 +305,7 @@ static struct picture {
     bool mixed;
     int w, h;                              /* in dots */
     u8 *dots;
+    u8 *changed;                           /* dots to draw again: 1 each */
     int text_cols, text_rows;              /* 0 x 0: Full */
 } pictures[CONSOLES], *pic = &pictures[0];
 
@@ -389,6 +391,25 @@ static void fit_layout(struct layout *l, int c, int r)
     last_size = size;
 }
 
+/* The grid has just changed size: keep the text that still fits, in
+ * place, so a program's output stays when it changes back. */
+static void keep_text(int old_cols, int old_rows)
+{
+    struct cell *g = screens[0].cells;
+    int keep_rows = old_rows < rows ? old_rows : rows;
+    int keep_cols = old_cols < cols ? old_cols : cols;
+    struct cell b = blank();
+    for (int i = 0; i < keep_rows; i++) {
+        int r = cols <= old_cols ? i : keep_rows - 1 - i;   /* never over a row still to move */
+        memmove(&g[r * cols], &g[r * old_cols], (usize)keep_cols * sizeof(struct cell));
+        for (int c = keep_cols; c < cols; c++)
+            g[r * cols + c] = b;
+    }
+    for (int r = keep_rows; r < rows; r++)
+        for (int c = 0; c < cols; c++)
+            g[r * cols + c] = b;
+}
+
 static void set_text_size(int c, int r)
 {
     if (c <= 0 || r <= 0)
@@ -400,11 +421,12 @@ static void set_text_size(int c, int r)
     pic->text_cols = c > 0 && r > 0 ? c : 0;
     pic->text_rows = c > 0 && r > 0 ? r : 0;
     if (which == 0) {
+        int old_cols = cols, old_rows = rows;
         use_layout(&main_layout);
+        keep_text(old_cols, old_rows);
         scroll_top = 0;
         scroll_bottom = rows - 1;
-        move_to(0, 0);
-        clear_rows(0, rows);
+        move_to(pen.row, pen.col);
     }
     repaint();
 }
@@ -425,7 +447,14 @@ static void set_picture(int w, int h)
 {
     if (pic->w != w || pic->h != h || !pic->dots) {
         free(pic->dots);
+        free(pic->changed);
         pic->dots = calloc((usize)w * h, 1);
+        pic->changed = calloc((usize)w * h, 1);
+        if (!pic->dots || !pic->changed) {
+            free(pic->dots);
+            free(pic->changed);
+            pic->dots = pic->changed = NULL;
+        }
         pic->w = pic->dots ? w : 0;
         pic->h = pic->dots ? h : 0;
     }
@@ -434,8 +463,10 @@ static void set_picture(int w, int h)
 
 static void set_dot(int x, int y, int colour)
 {
-    if (x >= 0 && y >= 0 && x < pic->w && y < pic->h)
+    if (x >= 0 && y >= 0 && x < pic->w && y < pic->h) {
         pic->dots[y * pic->w + x] = (u8)colour;
+        pic->changed[y * pic->w + x] = 1;
+    }
 }
 
 static void draw_line(int x0, int y0, int x1, int y1, int colour)
@@ -491,6 +522,7 @@ static void picture_code(char *s)
         return;
     } else if (!strcmp(cmd, "clear") && n >= 2) {
         memset(pic->dots, v[1] & 0xff, (usize)pic->w * pic->h);
+        memset(pic->changed, 1, (usize)pic->w * pic->h);
         touch(0, 0, pic->w - 1, pic->h - 1);
     } else if (!strcmp(cmd, "plot") && n >= 4) {
         set_dot(v[1], v[2], v[3]);
@@ -674,13 +706,24 @@ static void csi(u8 final)
 
 static void take(u8 b)
 {
-    /* Watch for the kernel's redraw: another console may be in front. */
+    /* Watch for the kernel's redraw: another console may be in front.
+     * A string search that never looks back (Knuth-Morris-Pratt). */
     enum { RESET_LEN = sizeof(kernel_reset) - 1 };
-    static char last[RESET_LEN];
-    memmove(last, last + 1, RESET_LEN - 1);
-    last[RESET_LEN - 1] = (char)b;
-    if (b == 'H' && !memcmp(last, kernel_reset, RESET_LEN))
+    static int matched, fail[RESET_LEN];
+    if (!fail[RESET_LEN - 1])
+        for (int i = 1, k = 0; i < RESET_LEN; i++) {
+            while (k && kernel_reset[i] != kernel_reset[k])
+                k = fail[k - 1] < 0 ? 0 : fail[k - 1];
+            if (kernel_reset[i] == kernel_reset[k])
+                k++;
+            fail[i] = k ? k : -1;          /* -1: worked out, and zero */
+        }
+    while (matched && (char)b != kernel_reset[matched])
+        matched = fail[matched - 1] < 0 ? 0 : fail[matched - 1];
+    if ((char)b == kernel_reset[matched] && ++matched == RESET_LEN) {
+        matched = 0;
         front_changed();
+    }
 
     switch (state) {
     case GROUND:
@@ -841,25 +884,30 @@ static void draw_picture(void)
 {
     int bw = cols * cw, bh = rows * ch;
     int bottom = top + (rows - (pic->mixed ? (rows > 4 ? 4 : rows) : 0)) * ch;
-    float s = (float)canvas.scale;
-    int y_top = top + pd_y0 * bh / pic->h, y_end = y_top;
     for (int y = pd_y0; y < pd_y1; y++) {
         int y0 = top + y * bh / pic->h, y1 = top + (y + 1) * bh / pic->h;
         if (y0 >= bottom)
             break;
         if (y1 > bottom)
             y1 = bottom;
-        y_end = y1;
+        int first = -1, last = -1;             /* this row's changed dots */
         for (int x = pd_x0; x < pd_x1; x++) {
+            if (!pic->changed[y * pic->w + x])
+                continue;
+            pic->changed[y * pic->w + x] = 0;
             int x0 = left + x * bw / pic->w, x1 = left + (x + 1) * bw / pic->w;
-            u32 colour = lores_colours[pic->dots[y * pic->w + x] & 15];
-            ink_rect(&canvas, (float)x0 / s, (float)y0 / s, (float)(x1 - x0) / s, (float)(y1 - y0) / s,
-                     INK_HEX(colour));
+            u32 colour = 0xff000000u | lores_colours[pic->dots[y * pic->w + x] & 15];
+            u32 *p = canvas.pixels + (u64)y0 * canvas.stride;
+            for (int py = y0; py < y1; py++, p += canvas.stride)   /* whole dots: no need for ink_rect */
+                for (int px = x0; px < x1; px++)
+                    p[px] = colour;
+            if (first < 0)
+                first = x0;
+            last = x1;
         }
+        if (first >= 0 && !repaint_all)        /* only what changed goes to the screen */
+            gs_screen_show((u32)first, (u32)y0, (u32)(last - first), (u32)(y1 - y0));
     }
-    int x_left = left + pd_x0 * bw / pic->w, x_end = left + pd_x1 * bw / pic->w;
-    if (!repaint_all && y_end > y_top)
-        gs_screen_show((u32)x_left, (u32)y_top, (u32)(x_end - x_left), (u32)(y_end - y_top));
 }
 
 static void draw(void)
@@ -868,8 +916,10 @@ static void draw(void)
         ink_fill(&canvas, INK_HEX(BACKGROUND));
         for (int r = 0; r < rows; r++)
             dirty[r] = true;
-        if (picture_showing())
+        if (picture_showing()) {
+            memset(pic->changed, 1, (usize)pic->w * pic->h);
             touch(0, 0, pic->w - 1, pic->h - 1);
+        }
     }
     int hide = hidden_rows();
     int first = -1, last = -1;
@@ -958,7 +1008,7 @@ int main(int argc, char **argv)
         grid_cells = 80 * 48;              /* room for GS/BASIC's 80 x 24 too */
     screens[0].cells = malloc(grid_cells * sizeof(struct cell));
     screens[1].cells = malloc(grid_cells * sizeof(struct cell));
-    u8 *bytes = malloc(4096);
+    u8 *bytes = malloc(MIRROR_READ);
     if (!screens[0].cells || !screens[1].cells || !bytes) {
         printf(C_RED "  [gsterm] not enough memory" C_RESET "\n");
         gs_screen_close();
@@ -971,10 +1021,10 @@ int main(int argc, char **argv)
 
     gs_console(GS_CONSOLE_SET_SIZE, rows << 16 | cols);
 
-    u64 now = gs_uptime(), blink = now + BLINK_MS, checked = now;
+    u64 now = gs_uptime(), blink = now + BLINK_MS, checked = now, drawn = 0;
     cursor_lit = true;
     for (;;) {
-        int n = gs_console_mirror(bytes, 4096);
+        int n = gs_console_mirror(bytes, MIRROR_READ);
         if (n == GS_ERR_BUSY) {
             printf(C_GREY "  [gsterm] already running" C_RESET "\n");
             break;
@@ -992,14 +1042,19 @@ int main(int argc, char **argv)
             dirty[pen.row] = true;
             blink = now + BLINK_MS;
         }
-        draw();
+        if (n == 0 || now >= drawn + FRAME_MS) {
+            draw();                        /* at most once a frame while bytes pour in */
+            drawn = now;
+        }
         if (now >= checked + 250) {
             checked = now;
             if (!shells_open())
                 break;                     /* logged out */
         }
-        if (n < 4096)
+        if (n == 0)
             gs_sleep(FRAME_MS);
+        else if (n < MIRROR_READ)
+            gs_sleep(2);                   /* busy (a picture, say): keep up, or the kernel redraws */
     }
 
     ink_fill(&canvas, INK_HEX(0x000000));

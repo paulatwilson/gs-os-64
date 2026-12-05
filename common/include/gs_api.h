@@ -124,6 +124,13 @@ enum {
 #define GS_CONSOLE_KEY_BELL 15         /* (bell 0-31, or -1 for none): ring it when a key comes
                                           on the caller's console (login waits on serial and its
                                           letterbox at once) */
+#define GS_CONSOLE_QUIET    16         /* (note, length up to 256): write the note to the serial
+                                          line only, then stop sending the consoles there (they
+                                          still reach GS/Term); Return typed on it undoes this.
+                                          System only. -> 1 if it was quiet already */
+#define GS_CONSOLE_LOUD     17         /* (): send the consoles to the serial line again,
+                                          redrawing the front one there. System only.
+                                          -> 1 if it was quiet */
 #define GS_CONSOLE_OPEN(s)  ((s) & 0xff)
 #define GS_CONSOLE_FRONT(s) (((s) >> 8) & 0xff)
 #define GS_CONSOLE_MINE(s)  (((s) >> 16) & 0xff)

@@ -269,10 +269,17 @@ make run
 
 A QEMU window opens showing the GS/OS screen: the startup screen and
 its chime, through your Mac's speakers, then the login screen: click
-your icon and type your password. The text login stays here in
-Terminal too; log in on either. The shell then appears in the window
-(in Desktop mode too, until the desktop is built), and you can type in
-either. For no window at all, use `make run-text`.
+your icon and type your password. The shell then appears in the window
+(in Desktop mode too, until the desktop is built).
+
+Terminal (the serial line) shows the start-up messages, then keeps
+quiet while GS/OS is on the screen: "GS/OS 64 is on the screen. Press
+Return here to use this terminal." Press Return there and the login (or
+your session, as it stands) appears in Terminal too, and you can type
+in either. It also comes back by itself if the screen stops working,
+and it always shows messages about programs that were stopped. For no
+window at all, use `make run-text`: then Terminal is the only way in,
+as before.
 
 **Screen sizes.** GS/OS uses whatever size the window asks for. From
 2560 by 1440 up, it draws 2 dots for every point, so things stay their
@@ -537,8 +544,8 @@ shows as their own picture in a ring of their colour (20 pictures in
 change yours in System Settings), with the time and date and the
 badge in a menu bar at the top. Click one (or use the arrow keys), type
 the password and press Return. The badge's menu has Restart and Shut
-Down. Serial still works: whichever you use first wins, and the session
-shows on both.
+Down. Serial still works: Terminal keeps quiet while GS/OS is on the
+screen, and Return there brings the serial login back.
 Next: windows, the Finder and menus.
 
 ## Licence

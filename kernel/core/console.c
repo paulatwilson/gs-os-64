@@ -82,12 +82,20 @@ static volatile int mirror_owner;      /* task id, 0 = none */
 static bool mirror_lost;
 static volatile bool size_fixed;       /* GS/Term has said the size */
 
+/* The serial line can be quiet (Paul's choice, 5 Dec 2026): while GS/OS is
+ * on the screen, the serial line shows no login and no copy of the
+ * session; the consoles still go to GS/Term through the mirror. Return
+ * typed on the serial line brings it back (GS_CONSOLE_QUIET, _LOUD).
+ * The kernel's own messages (kprintf) always go to it. */
+static volatile bool serial_quiet;
+
 /* ---- Small helpers ---- */
 
 /* Every byte for the screen goes through here (interrupts off). */
 static void put(char ch)
 {
-    hal_console_putc(ch);
+    if (!serial_quiet)
+        hal_console_putc(ch);
     if (!mirror_owner || mirror_lost)
         return;
     u32 next = (mirror_head + 1) % MIRROR;
@@ -241,11 +249,24 @@ static void key_byte(int c)
     deliver(c);
 }
 
+/* The serial line talks again, showing the front console as it stands.
+ * Interrupts off. */
+static void serial_loud(void)
+{
+    serial_quiet = false;
+    redraw_wanted = true;
+}
+
 /* From the heartbeat: move waiting keys into the front console's buffer. */
 void console_poll(void)
 {
     int c;
     while ((c = hal_console_getc()) >= 0) {
+        if (serial_quiet) {               /* only Return, to bring it back */
+            if (c == '\r' || c == '\n')
+                serial_loud();
+            continue;
+        }
         if (size_asking && size_reply_take(c))
             continue;
         key_byte(c);
@@ -413,6 +434,12 @@ void console_note(const char *fmt, ...)
     if (c == front && !focus_held())
         for (u32 i = 0; i < b.len; i++)
             put(b.text[i]);
+    if (serial_quiet)                  /* a quiet serial line still hears about trouble */
+        for (u32 i = 0; i < b.len; i++) {
+            if (b.text[i] == '\n')
+                hal_console_putc('\r');
+            hal_console_putc(b.text[i]);
+        }
     irq_restore(flags);
 }
 
@@ -777,6 +804,38 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
             key_byte(keys[i]);
         irq_restore(flags);
         return GS_OK;
+    }
+
+    case GS_CONSOLE_QUIET: {          /* (note, length): say it on the serial line, then quiet */
+        if (!system)
+            return GS_ERR_DENIED;
+        if (arg2 > 256)
+            return GS_ERR_TOO_BIG;
+        char note[256];
+        if (arg2 && copy_from_user(p, note, arg, arg2))
+            return GS_ERR_BAD_ADDRESS;
+        flags = irq_save();
+        bool was = serial_quiet;
+        if (!was)
+            for (u64 i = 0; i < arg2; i++) {
+                if (note[i] == '\n')
+                    hal_console_putc('\r');
+                hal_console_putc(note[i]);
+            }
+        serial_quiet = true;
+        irq_restore(flags);
+        return was;
+    }
+
+    case GS_CONSOLE_LOUD: {           /* (): the serial line again, showing the front console */
+        if (!system)
+            return GS_ERR_DENIED;
+        flags = irq_save();
+        bool was = serial_quiet;
+        if (was)
+            serial_loud();
+        irq_restore(flags);
+        return was;
     }
 
     case GS_CONSOLE_KEY_BELL: {       /* (bell, or -1): ring it when a key comes on my console */
