@@ -444,6 +444,24 @@ static i64 sys_set_type(struct process *p, u64 path_u, u64 type_u)
     return err;
 }
 
+/* Hidden (the GS/OS invisible flag): catalog and the file dialogs leave
+ * it out. Its own attribute, apart from the lock. Needs U, like the
+ * file's type; works on folders and locked files too. */
+static i64 sys_set_hidden(struct process *p, u64 path_u, u64 hidden)
+{
+    char path[PATH_LEN];
+    int err = user_path(p, path_u, path);
+    if (err)
+        return err;
+    struct gsfs *fs = files_lock();
+    struct gsfs_node n;
+    if (!(err = checked_lookup(p, fs, path, GS_PERM_UPDATE, &n)))
+        err = hidden ? gsfs_set_flags(fs, &n, GSFS_F_INVISIBLE, 0)
+                     : gsfs_set_flags(fs, &n, 0, GSFS_F_INVISIBLE);
+    files_unlock();
+    return err;
+}
+
 static i64 sys_set_owner(struct process *p, u64 path_u, u64 uid, u64 group)
 {
     char path[PATH_LEN];
@@ -724,6 +742,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_SET_OWNER:   r = sys_set_owner(p, a0, a1, a2); break;
     case GS_CALL_SET_ACCESS:  r = sys_set_access(p, a0, a1); break;
     case GS_CALL_SET_TYPE:    r = sys_set_type(p, a0, a1); break;
+    case GS_CALL_SET_HIDDEN:  r = sys_set_hidden(p, a0, a1); break;
     case GS_CALL_STOP:        r = process_stop(p, (int)a0); break;
     case GS_CALL_QUIT:        r = process_quit(p, a0, a1); break;
     case GS_CALL_CLAIM: {

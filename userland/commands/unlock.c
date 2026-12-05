@@ -1,4 +1,9 @@
-/* unlock: let locked files be changed again. */
+/* unlock: let locked files be changed again.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = unl
+ *   description = Allow changes again
+ */
 
 #include "gs.h"
 

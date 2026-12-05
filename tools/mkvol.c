@@ -12,9 +12,14 @@
  *                e.g. "-RUDX -R--X -R--X" (C R U D X for each)
  *   mkvol owner  <image> <path> <uid> <group>
  *   mkvol lock   <image> <path>   (or unlock) the ProDOS lock
- *   mkvol app    <image> <path> <Mac binary> <binary name> [aliases]
+ *   mkvol app    <image> <path> <Mac binary> <binary name> [aliases] [description]
  *                make or update an application package (an APP folder).
  *                aliases: short names, e.g. "gsedit" or "cat, catalog"
+ *                description: one line saying what it does, for help
+ *                A plain program (BIN) already at <path>, like the
+ *                commands older disks have, is replaced by the package.
+ *   mkvol names  <image>   bring System/Names, the hidden list of command
+ *                and app names, up to date (docs/names-spec.md)
  */
 
 #include <stdio.h>
@@ -27,6 +32,7 @@
 #include "gsfs.h"
 #include "access_text.h"
 #include "filetypes.h"
+#include "gsnames.h"
 
 static int image_fd = -1;
 static struct gsfs fs;
@@ -213,26 +219,20 @@ static const char *detect_type(const char *mac_name, const void *data, u64 len)
  *   name = Defrag        the app's full name (the folder's, unless changed)
  *   aliases = defrag     short names: see docs/names-spec.md for the rules
  *   id = 7f3a9c21e4b05d88   random, made once, never changed
+ *   description = ...    one line saying what it does, for help
  * Updating a package keeps its id, its name and every other line. */
 
 #define INFO_MAX 65536
 
-static const char *reserved_names[] = {
-    "prefix", "pre", "home", "hom", "exit", "logout", "log", NULL
-};
-
-/* a-z, digits and -, starting with a letter, 2 to 16 characters. */
+/* The alias rules are shared with GS/OS: gsnames_alias_ok (common/gsnames.c). */
 static bool alias_ok(const char *a, usize len)
 {
-    if (len < 2 || len > 16 || !(a[0] >= 'a' && a[0] <= 'z'))
+    char one[GSNAMES_ALIAS_MAX + 2];
+    if (len > GSNAMES_ALIAS_MAX)
         return false;
-    for (usize i = 0; i < len; i++)
-        if (!((a[i] >= 'a' && a[i] <= 'z') || (a[i] >= '0' && a[i] <= '9') || a[i] == '-'))
-            return false;
-    for (int i = 0; reserved_names[i]; i++)
-        if (strlen(reserved_names[i]) == len && !memcmp(reserved_names[i], a, len))
-            return false;
-    return true;
+    memcpy(one, a, len);
+    one[len] = '\0';
+    return gsnames_alias_ok(one);
 }
 
 /* Check the aliases given, skipping (and reporting) bad ones and repeats.
@@ -330,8 +330,9 @@ static bool split_setting(const char *line, usize len, char *key, usize ksize,
 }
 
 /* Write a package's package.info, keeping what an older one had.
- * aliases: NULL keeps the old ones; "" removes them. */
-static void write_package_info(const char *app, const char *bin_name, const char *aliases)
+ * aliases, description: NULL keeps the old ones; "" removes them. */
+static void write_package_info(const char *app, const char *bin_name, const char *aliases,
+                               const char *description)
 {
     char path[1024];
     snprintf(path, sizeof(path), "%s/package.info", app);
@@ -360,7 +361,13 @@ static void write_package_info(const char *app, const char *bin_name, const char
     if (aliases)
         clean_aliases(app, aliases, clean, sizeof(clean));
 
+    /* A description is one line: anything after a line break is dropped. */
+    char desc[512] = "";
+    if (description)
+        snprintf(desc, sizeof(desc), "%.*s", (int)strcspn(description, "\r\n"), description);
+
     bool have_binary = false, have_name = false, have_aliases = false, have_id = false;
+    bool have_desc = false;
     usize o = 0;
     #define OUT(...) (o += (usize)snprintf(out + o, sizeof(out) - o, __VA_ARGS__))
     if (!exists)
@@ -388,6 +395,12 @@ static void write_package_info(const char *app, const char *bin_name, const char
                 have_aliases = true;
                 continue;
             }
+            if (!strcmp(key, "description") && description) {
+                if (!have_desc && desc[0])
+                    OUT("description = %s\n", desc);
+                have_desc = true;
+                continue;
+            }
             if (!strcmp(key, "id")) {
                 char v[64];
                 snprintf(v, sizeof(v), "%.*s", (int)vlen, val);
@@ -408,6 +421,8 @@ static void write_package_info(const char *app, const char *bin_name, const char
         OUT("name = %s\n", folder);
     if (!have_aliases && aliases && clean[0])
         OUT("aliases = %s\n", clean);
+    if (!have_desc && description && desc[0])
+        OUT("description = %s\n", desc);
     if (!have_id) {
         char id[17];
         new_id(id);
@@ -427,6 +442,101 @@ static void write_package_info(const char *app, const char *bin_name, const char
         die(path, err);
 }
 
+/* ---- System/Names ----
+ * The same rules GS/OS's System/names uses (common/gsnames.c), so a disk
+ * made on the Mac starts with its list ready. Paths in the list are full,
+ * as GS/OS writes them: "/Hard Disk/System/Commands/catalog". */
+
+static void names_say(void *ctx, const char *message, bool is_new)
+{
+    (void)ctx;
+    if (is_new)
+        fprintf(stderr, "mkvol: names: %s\n", message);
+}
+
+static const struct gsnames_report names_report = { names_say, NULL };
+
+/* Read every package (APP folder) in one place. */
+static void read_place(const char *folder, int place, struct gsnames_package **pkgs,
+                       usize *count)
+{
+    struct gsfs_node dir, item, info;
+    int err = gsfs_lookup(&fs, folder, &dir);
+    if (err == GSFS_ERR_NOT_FOUND)
+        return;
+    if (err)
+        die(folder, err);
+    static char text[INFO_MAX];
+    u64 pos = 0;
+    while ((err = gsfs_folder_next(&fs, &dir, &pos, &item)) == 1) {
+        if (!(item.e.flags & GSFS_F_FOLDER) || strncmp(item.e.type, "APP", GSFS_TYPE_MAX))
+            continue;
+        char path[1024], full[GSNAMES_PATH_MAX];
+        snprintf(path, sizeof(path), "%s/%s/package.info", folder, item.e.name);
+        snprintf(full, sizeof(full), "/%s/%s/%s", gsfs_volume_name(&fs), folder, item.e.name);
+        usize len = 0;
+        if (gsfs_lookup(&fs, path, &info) == GSFS_OK && info.e.data.size <= INFO_MAX) {
+            i64 got = gsfs_read(&fs, &info, GSFS_DATA, 0, text, info.e.data.size);
+            len = got > 0 ? (usize)got : 0;
+        }
+        *pkgs = realloc(*pkgs, (*count + 1) * sizeof(**pkgs));
+        if (!*pkgs)
+            die("names: out of memory", 0);
+        if (gsnames_read_info(text, len, full, place, &(*pkgs)[*count], &names_report))
+            (*count)++;
+    }
+    if (err < 0)
+        die(folder, err);
+}
+
+static void update_names(void)
+{
+    struct gsnames_package *pkgs = NULL;
+    usize count = 0;
+    read_place("System/Commands", GSNAMES_COMMANDS, &pkgs, &count);
+    read_place("Apps", GSNAMES_APPS, &pkgs, &count);
+
+    const char *list = "System/Names";
+    struct gsdb db;
+    gsdb_init(&db);
+    struct gsfs_node n;
+    int err = gsfs_lookup(&fs, list, &n);
+    bool exists = (err == GSFS_OK);
+    if (err && err != GSFS_ERR_NOT_FOUND)
+        die(list, err);
+    if (exists && n.e.data.size) {
+        char *old = malloc(n.e.data.size);
+        i64 got = old ? gsfs_read(&fs, &n, GSFS_DATA, 0, old, n.e.data.size) : -1;
+        /* A damaged list is only ever built from the packages, so it's
+         * started again (as GS/OS does). */
+        if (got < 0 || gsdb_parse(&db, old, (usize)got))
+            fprintf(stderr, "mkvol: %s was damaged, so it's made again\n", list);
+        free(old);
+    }
+
+    if (gsnames_update(&db, pkgs, count, NULL, (u64)time(NULL), &names_report) < 0)
+        die("names: out of memory", 0);
+    usize len;
+    char *text = gsdb_text(&db, &len);
+    if (!text)
+        die("names: out of memory", 0);
+
+    /* Hidden, -RUD- -R--- -R---: everyone reads it, only the system
+     * (System/names runs as it) and admins change it. */
+    if (!exists && (err = gsfs_create_path(&fs, list, "TXT", GSFS_F_INVISIBLE, &n)))
+        die(list, err);
+    if (exists && !(n.e.flags & GSFS_F_INVISIBLE) &&
+        (err = gsfs_set_flags(&fs, &n, GSFS_F_INVISIBLE, 0)))
+        die(list, err);
+    if (exists && strncmp(n.e.type, "TXT", GSFS_TYPE_MAX) && (err = gsfs_set_type(&fs, &n, "TXT")))
+        die(list, err);
+    if ((err = gsfs_write_all(&fs, &n, GSFS_DATA, text, (u64)len)))
+        die(list, err);
+    free(text);
+    gsdb_free(&db);
+    free(pkgs);
+}
+
 static void usage(void)
 {
     fprintf(stderr,
@@ -438,7 +548,8 @@ static void usage(void)
         "  mkvol list   <image> [path]\n"
         "  mkvol delete <image> <path>\n"
         "  mkvol defrag <image> [path]\n"
-        "  mkvol app    <image> <path> <Mac binary> <binary name> [aliases]\n"
+        "  mkvol app    <image> <path> <Mac binary> <binary name> [aliases] [description]\n"
+        "  mkvol names  <image>\n"
         "  mkvol access <image> <path> \"CRUD- -R--- -R---\" [run-as-owner]\n"
         "  mkvol owner  <image> <path> <uid> <group>\n"
         "  mkvol lock   <image> <path>\n"
@@ -557,13 +668,31 @@ int main(int argc, char **argv)
         }
         if ((err = gsfs_save(&fs, &n)))
             die(argv[3], err);
-    } else if (!strcmp(cmd, "app") && (argc == 6 || argc == 7)) {
+    } else if (!strcmp(cmd, "app") && argc >= 6 && argc <= 8) {
         /* An application package: a folder of type APP holding the
          * binary and a hidden package.info naming it. */
         mount_image(image);
         const char *app = argv[3], *bin_name = argv[5];
         struct gsfs_node pkg, n;
         err = gsfs_lookup(&fs, app, &pkg);
+        if (err == GSFS_OK && !(pkg.e.flags & GSFS_F_FOLDER)) {
+            /* Older disks have each command as a plain program where its
+             * package now goes. Replace it (it's locked, so unlock it
+             * first). Anything else in the way is left for a person. */
+            if (strncmp(pkg.e.type, "BIN", GSFS_TYPE_MAX)) {
+                fprintf(stderr, "mkvol: %s is a %.*s file, not a program: move it "
+                        "out of the way first\n", app, GSFS_TYPE_MAX, pkg.e.type);
+                exit(1);
+            }
+            if ((err = gsfs_set_flags(&fs, &pkg, 0, GSFS_F_LOCKED)) ||
+                (err = gsfs_delete(&fs, &pkg)))
+                die(app, err);
+            printf("%s: the plain program is now a package\n", app);
+            err = GSFS_ERR_NOT_FOUND;
+        } else if (err == GSFS_OK && strncmp(pkg.e.type, "APP", GSFS_TYPE_MAX)) {
+            fprintf(stderr, "mkvol: %s is a folder, not a package (APP)\n", app);
+            exit(1);
+        }
         if (err == GSFS_ERR_NOT_FOUND)
             err = gsfs_create_path(&fs, app, "APP", GSFS_F_FOLDER, &pkg);
         if (err)
@@ -576,11 +705,21 @@ int main(int argc, char **argv)
         if (gsfs_lookup(&fs, path, &n) == GSFS_ERR_NOT_FOUND &&
             (err = gsfs_create_path(&fs, path, "BIN", 0, &n)))
             die(path, err);
+        /* A locked binary (every command's is) is unlocked, updated and
+         * locked again, as mkvol add does. */
+        bool was_locked = (n.e.flags & GSFS_F_LOCKED) != 0;
+        n.e.flags &= ~(u32)GSFS_F_LOCKED;
         if ((err = gsfs_write_all(&fs, &n, GSFS_DATA, data, len)))
+            die(path, err);
+        if (was_locked && (err = gsfs_set_flags(&fs, &n, GSFS_F_LOCKED, 0)))
             die(path, err);
         free(data);
 
-        write_package_info(app, bin_name, argc == 7 ? argv[6] : NULL);
+        write_package_info(app, bin_name, argc >= 7 ? argv[6] : NULL,
+                           argc == 8 ? argv[7] : NULL);
+    } else if (!strcmp(cmd, "names") && argc == 3) {
+        mount_image(image);
+        update_names();
     } else if (!strcmp(cmd, "list") && (argc == 3 || argc == 4)) {
         mount_image(image);
         list(argc == 4 ? argv[3] : "");

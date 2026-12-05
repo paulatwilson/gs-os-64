@@ -1,6 +1,6 @@
 # GS/OS 64 Toolbox: specification
 
-5 Dec 2026 · Draft 2: Paul's decisions added; steps 1 to 7 built (version 0.8)
+5 Dec 2026 · Draft 2: Paul's decisions added; steps 1 to 7 built (version 0.8), then the last gaps: polite quit, disposing, greyed-out controls, the new look, and timers during dialogs
 
 The Toolbox is GS/OS 64's library for programs with windows, menus and dialogs. A program is written once against the Toolbox. Run in the CLI, it appears in text. Run on the desktop (Phase 4), it appears as real windows. The name and the way it's split into managers come from the Apple IIgs Toolbox.
 
@@ -47,7 +47,9 @@ while (tb_next_event(&e, TB_FOREVER)) {
     case TB_EVENT_KEY:     /* e.key, a key nothing else used */ break;
     case TB_EVENT_CONTROL: /* e.control changed or was pressed */ break;
     case TB_EVENT_CLOSE:   /* e.window's close was asked for */ break;
-    case TB_EVENT_QUIT:    /* the system wants the program to end */ break;
+    case TB_EVENT_QUIT:    /* logout or shutdown: ask "Save changes?", then
+                              do nothing to quit, or tb_cancel_quit() */ break;
+    case TB_EVENT_FRONT:   /* e.window came to the front (the Window menu) */ break;
     }
 }
 ```
@@ -60,13 +62,15 @@ while (tb_next_event(&e, TB_FOREVER)) {
 | `TB_EVENT_TEXT` | The text in a text area changed (so the program can mark the file as edited) |
 | `TB_EVENT_CLOSE` | The user asked to close a window |
 | `TB_EVENT_RESIZE` | A window changed size (in text: the terminal did) |
-| `TB_EVENT_QUIT` | The system asks the program to end (logout, shut down) |
+| `TB_EVENT_QUIT` | The system asks the program to end (logout, shut down, restart). See Polite quit below |
+| `TB_EVENT_FRONT` | The user brought a window to the front with the Window menu (text only) |
 | `TB_EVENT_TIMER` | A timer the program set has gone off (the task menu refreshes once a second) |
 | `TB_EVENT_MOUSE` | Graphics only: a click the Toolbox didn't handle itself |
 
 - Redraws are handled inside the Toolbox and never reach the program. This includes `GS_KEY_REDRAW` (Ctrl-L) and coming back to the front after a shell switch.
 - `tb_next_event` returns false when the program should end (after `tb_quit()`).
 - Keys come as `GS_KEY_` values from libgs, with `GS_KEY_SHIFT`, `GS_KEY_CTRL` and `GS_KEY_ALT` added when the terminal says they were held (Shift-Left, Ctrl-Page Up and so on). Ctrl-Space is `GS_KEY_CTRL_SPACE`.
+- Quitting: `tb_quit()` ends the loop; `tb_cancel_quit()` says no to the system's request to quit.
 - Timers: `tb_set_timer(ms, repeat)` returns a number; `TB_EVENT_TIMER` says which one went off. `tb_stop_timer` stops one.
 - A time limit can be given instead of `TB_FOREVER`; if it runs out, the event is `TB_EVENT_NONE`.
 - **Polite quit (`TB_EVENT_QUIT`, built after 0.8).** At logout, shutdown and restart the system asks Toolbox programs to quit before stopping them, so the editor can ask "Save changes?" (Paul's decisions, 5 Dec 2026):
@@ -116,6 +120,7 @@ void tb_add_separator(tb_menu *m);
 void tb_set_item(tb_menu *m, int item, int flags);    /* enable, disable, tick */
 int  tb_get_item(tb_menu *m, int item);               /* its flags */
 void tb_set_menu_bar(tb_window *w, tb_menu **menus, int count);
+void tb_dispose_menu(tb_menu *m);                     /* free it; it leaves every bar */
 ```
 
 Item flags: `TB_ITEM_DISABLED` and `TB_ITEM_TICKED`.
@@ -153,6 +158,9 @@ tb_control *tb_new_radio(tb_window *w, int row, int column, const char *names, i
 tb_control *tb_new_field(tb_window *w, int row, int column, int columns, const char *text);
 usize tb_get_text(tb_control *c, char *out, usize max);
 void tb_focus(tb_control *c);   tb_control *tb_get_focus(tb_window *w);
+void tb_enable(tb_control *c, bool enabled);          /* false greys it out */
+bool tb_is_enabled(tb_control *c);
+void tb_dispose_control(tb_control *c);                /* free it */
 ```
 
 - **Tab** moves between controls and **Shift-Tab** goes back. In a multi-line text area Tab types, so there Shift-Tab moves on out of it (Paul's decision).
@@ -206,6 +214,7 @@ usize tb_text_replace_all(tb_text *t, const char *what, const char *with, int fl
 void  tb_text_cut(tb_text *t);  void tb_text_copy(tb_text *t);  void tb_text_paste(tb_text *t);
 void  tb_text_undo(tb_text *t); void tb_text_redo(tb_text *t);
 bool  tb_text_changed(tb_text *t);  void tb_text_saved(tb_text *t);
+void  tb_dispose_text(tb_text *t);                       /* free it, its text and undo */
 ```
 
 - **Size:** 0 rows or columns take the rest of the window and follow its size, which is what an editor wants.
@@ -235,7 +244,7 @@ bool tb_open_file(const char *prompt, const char *types, char *path, usize max);
 bool tb_save_file(const char *prompt, const char *suggested, char *path, usize max);
 ```
 
-Built in step 7 (`stdfile.c`). Laid out like macOS (Paul's decision):
+Built in step 7 (`stdfile.c`). Laid out like macOS (Paul's decision). In the picture, Cancel and Open are the colour blocks described under Control Manager (Open, the default, in blue):
 
 ```
 ┌───────────────────────────────────────────────────────────┐
@@ -251,7 +260,7 @@ Built in step 7 (`stdfile.c`). Laid out like macOS (Paul's decision):
 │  Apps                                                     │
 │  ▪ Hard Disk                                              │
 │                                                           │
-│                                  [ Cancel ]  [< Open >]   │
+│                                    Cancel    Open         │
 │  ← Up a folder  → Into a folder  Tab Next  Esc Cancel     │
 └───────────────────────────────────────────────────────────┘
 ```
@@ -335,6 +344,11 @@ After step 7, everything the editor needs is ready.
 5. **Build order:** TextEdit (step 6) straight after menus, to unblock the editor sooner; then controls and dialogs (step 4), then Standard File (step 7).
 6. **Controls and dialogs (step 4):** text fields reuse TextEdit; a radio set is one control; `tb_run_dialog` returns only for buttons; Shift-Tab moves out of a multi-line text area.
 7. **Standard File (step 7):** laid out like macOS, with places down the left and a list on the right; starts in the folder last used; a private hook in the dialog loop (the public call is unchanged); Save has a New Folder button.
+8. **Polite quit:** a flag per program, set by the kernel; 5 seconds, unless the program is asking the user (then no limit); logout, shutdown and restart ask first, Ctrl-T's Stop doesn't; Cancel calls the whole logout or shutdown off and names the program.
+9. **Disposing:** new `tb_dispose_...` calls (the IIgs word); closing still only hides; menus are freed separately, since windows can share them.
+10. **The look in text:** buttons and text fields are square blocks of colour, not brackets; check boxes and radio buttons are symbols (☑ ☐ ◉ ○), so stacked ones don't join.
+11. **Greyed out:** `tb_enable(c, bool)`; a greyed-out default button means Return does nothing.
+12. **Timers during dialogs and alerts:** don't lose ticks; the program's code doesn't run behind a box.
 
 ## Build progress
 

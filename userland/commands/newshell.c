@@ -3,7 +3,12 @@
  * Each shell has its own console, so programs in one keep running while
  * you use another. Login starts the shell; this just asks for it.
  * Ctrl-E does the same from anywhere, Ctrl-N goes to the next shell, and
- * the task menu (Ctrl-T) has a Shells tab. */
+ * the task menu (Ctrl-T) has a Shells tab.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = new
+ *   description = Open another shell (or Ctrl-E); Ctrl-N goes to the next
+ */
 
 #include "gs.h"
 

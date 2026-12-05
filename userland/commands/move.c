@@ -1,5 +1,10 @@
 /* move: move a file or folder. If the destination is a folder, it goes
- * inside it and keeps its name. */
+ * inside it and keeps its name.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = mov
+ *   description = Move a file or folder
+ */
 
 #include "gs.h"
 

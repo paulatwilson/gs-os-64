@@ -143,6 +143,7 @@ This is the format for all apps' settings from now on, not just GS/Edit's.
 - ^F again finds the next match at once while the last match is still selected. After the cursor moves, ^F opens the Find dialog, so the search can be changed.
 - Closing the last window opens an empty Untitled one, so GS/Edit stays open until Quit (Paul's decision, 5 Dec 2026).
 - Replace… has Replace (the selected match, then on to the next) and Replace All.
+- The buttons in Find, Replace and Go to Line are never greyed out, even with an empty field: an empty search just does nothing (Paul's decision, 5 Dec 2026). Greying them would need a Toolbox change, since a program can't see typing while its dialog is up.
 
 ## Open items
 

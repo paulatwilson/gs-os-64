@@ -1,4 +1,9 @@
-/* delete: delete files, or empty folders. */
+/* delete: delete files, or empty folders.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = del
+ *   description = Delete files or empty folders
+ */
 
 #include "gs.h"
 

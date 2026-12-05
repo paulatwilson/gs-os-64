@@ -1,6 +1,6 @@
 # GS/OS 64 Names: specification
 
-5 Dec 2026 · Draft 1: Paul's decisions made; build steps 1 to 5 done
+5 Dec 2026 · Draft 1: Paul's decisions made; build steps 1 to 6 done
 
 This is how GS/OS 64 keeps the names of commands and apps, and their short names (aliases), from clashing. It started with GS/Edit: it should run as `gsedit` as well as `"GS Edit"`, but nothing stopped two apps claiming the same name.
 
@@ -12,7 +12,7 @@ This is how GS/OS 64 keeps the names of commands and apps, and their short names
 4. **Priority decides clashes.** `System/Commands` always wins, then `/Apps`, then `Home/Apps`. Within one folder, the package seen first keeps the name.
 5. **The packages are the truth.** The name lists are built from them and can always be rebuilt.
 6. **Light on the disk.** Nothing watches the disk. The lists are checked only when needed, by reading a few folder dates.
-7. **Kept out of the kernel.** The kernel-side changes are a few lines in the filesystem so a folder's date changes when its contents do, and one small call, a claim, so only one update runs at a time (Paul's choice in step 5). No disk format change.
+7. **Kept out of the kernel.** The kernel-side changes are a few lines in the filesystem so a folder's date changes when its contents do, one small call, a claim, so only one update runs at a time (Paul's choice in step 5), and one to hide a file (step 6). No disk format change.
 
 ## Packages
 
@@ -49,6 +49,7 @@ maker = Paul Wilson
 | `aliases` | Short names, separated by spaces or commas. Optional |
 | `id` | A random 16-digit hex number, made once when the package is first built. It never changes, even in new versions |
 | `maker` | Who made it, for people to read. Optional |
+| `description` | One line saying what it does, shown by `help`. Optional (built in step 6) |
 
 - The kernel already reads `package.info` to find the binary. Its reader changes from `binary:` to `binary =` (a one-line change). `mkvol` rewrites old packages.
 - The kernel ignores every other line, so names need no more kernel work.
@@ -161,12 +162,34 @@ Checking means comparing a few folder dates with the list's own date. Nothing ru
 
 ### `System/names` (built 5 Dec 2026, step 5)
 
-- `names` updates the list only if it's out of date; `names -full` updates it anyway; `-v` prints every message. The shell won't run SYS programs by name, so the shell (step 7) starts it by its path.
+- `names` updates the list only if it's out of date; `names -full` updates it anyway; `-v` prints every message.
+- **The shell** checks the folder dates before every command except its built-ins. If the list is out of date, it starts `System/names` by its path and waits (brought forward from step 7, Paul's choice). Step 7 adds the home list and the lookups.
 - **At startup** init starts `System/names -full` once, just before login, and doesn't wait for it or restart it (Paul's choice). A shell that needs the list early waits for its claim.
 - **One at a time** with a new kernel call, a *claim* (Paul's choice; see "Claims" in `design-notes.md`). `names` claims `System/Names`, waiting if another copy has it, then checks whether the list is still out of date. So a second copy waits, then finds nothing to do. A claim needs U on the file, so nobody else can hold the list up. It's freed when `names` ends, even if it crashes.
 - If `System/Names` is missing, `names` makes it empty first (a claim needs the file) and does a full update.
 - **Messages:** quiet, except for errors, which are printed in grey like Tidy's (Paul's choice). The clashes are kept in the list for the login note and `names` command (step 8).
 - Owned by the system, `-RUDX -R--X -R--X` with "run as owner" (set by the Makefile, like `password`). `System/Names` is made by it, so it's the system's, `-RUD- -R--- -R---`: everyone reads it, only the system and admins change it.
+
+### `mkvol` (built 5 Dec 2026, step 6)
+
+- **Commands are packages.** The Makefile builds each command as an APP package in `System/Commands`, with its program locked inside.
+- **Where the names come from (Paul's choice):** two lines at the end of the comment at the top of each command's `.c` file. The Makefile reads them and passes them to `mkvol app`; it warns if `description` is missing.
+
+```c
+/* catalog (cat): list a folder, like ProDOS CATALOG.
+ *   ...
+ * Its package.info (read by the Makefile):
+ *   aliases = cat
+ *   description = List a folder; -v for full details, -a for hidden files
+ */
+```
+
+- **`mkvol app <image> <path> <binary> <name> [aliases] [description]`.** Leave a word off to keep the old value; `""` removes it. A locked binary is unlocked, updated and locked again. The alias rules are now the shared `gsnames_alias_ok`.
+- **Older disks (Paul's choice):** a plain program (BIN) where a package should go is replaced by the package, with a message. Anything else in the way (another kind of file, or a plain folder) is refused, so nothing a person made is deleted.
+- **`mkvol names <image>`** brings `System/Names` up to date with the same shared code (`gsdb.c`, `gsnames.c`), using full paths as GS/OS does. New clashes and bad aliases are printed; known clashes stay quiet. The Makefile runs it last. A damaged list is made again.
+- **Ids** are made once per disk and kept when the disk is rebuilt. So `catalog` has a different id on each disk; that's fine, as ids only matter within one disk.
+- **Hiding (Paul's choice):** hidden is its own attribute, not part of the lock. A new kernel call, `gs_set_hidden(path, yes/no)` (`GS_CALL_SET_HIDDEN`, 39), sets it. It needs U, and works on folders and locked files. `mkvol` makes `System/Names` hidden; libgs hides either list whenever it saves one that isn't (the first time, or after it was damaged).
+- **`help`** still has its own table until step 8, so the descriptions are in two places for now.
 
 ### What an update does
 
@@ -224,7 +247,8 @@ gs_db_close(db);                     /* saves, if opened for writing */
 | Guest accounts | Their personal list goes at logout with the rest of their home |
 | Two shells check at once | `System/names` claims the list, so it runs one update at a time; a second start waits, then finds nothing to do |
 | `mkvol` makes or updates a disk | It builds commands as packages and writes `System/Names` |
-| Commands are locked | The binary inside each command package stays locked; `mkvol add` unlocks, updates and relocks it, as now |
+| Commands are locked | The binary inside each command package stays locked; `mkvol app` unlocks, updates and relocks it, as `mkvol add` does |
+| An older disk with plain commands | `mkvol app` replaces each plain program with its package |
 
 ## Build plan
 
@@ -257,3 +281,6 @@ gs_db_close(db);                     /* saves, if opened for writing */
 | Where the lists live | `System/Names` and `Home/Settings/Names` |
 | Reporting clashes | A note at login and a `names` command; the facts are stored so the Finder can show them too |
 | Safe saving | Later, before the file index |
+| Where a command's aliases and description are written | Two lines at the end of the comment at the top of its `.c` file |
+| Plain commands on older disks | `mkvol` replaces each with its package |
+| Hiding the lists | A new call, `gs_set_hidden`: hidden is its own attribute, apart from the lock |

@@ -5,7 +5,12 @@
  * The script runs in a shell of its own, so it can change folder with
  * prefix or home without changing yours. Blank lines and lines starting
  * with # are skipped. If a command fails, the script stops there and
- * says which line it was. */
+ * says which line it was.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = exe
+ *   description = Run a script of commands, one per line
+ */
 
 #include "gs.h"
 

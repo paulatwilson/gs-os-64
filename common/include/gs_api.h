@@ -55,6 +55,7 @@ enum {
     GS_CALL_SET_TYPE    = 36,   /* (path, type): needs U; not folders or locked files */
     GS_CALL_QUIT        = 37,   /* (GS_QUIT_..., argument): a polite "please quit", see below */
     GS_CALL_CLAIM       = 38,   /* (path, GS_CLAIM_...): "I'm using this file", see below */
+    GS_CALL_SET_HIDDEN  = 39,   /* (path, hidden): needs U */
     GS_CALL_COUNT
 };
 

@@ -1,5 +1,10 @@
 /* shutdown: turn the computer off. Programs are asked to quit first,
- * so they can save; if one says Cancel, the computer stays on. */
+ * so they can save; if one says Cancel, the computer stays on.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = shu
+ *   description = Shut down
+ */
 
 #include "gs.h"
 

@@ -1,4 +1,9 @@
-/* online: list the disks, like the ProDOS ON_LINE call. */
+/* online: list the disks, like the ProDOS ON_LINE call.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = onl
+ *   description = List disks
+ */
 
 #include "gs.h"
 

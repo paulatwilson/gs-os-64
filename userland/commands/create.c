@@ -1,6 +1,11 @@
 /* create: make a folder, like ProDOS CREATE.
  *   create "Old Ideas"          a new folder
- *   create -t TXT "My Notes"    a new, empty file of that type */
+ *   create -t TXT "My Notes"    a new, empty file of that type
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = cre
+ *   description = Make a folder; -t TYPE makes an empty file
+ */
 
 #include "gs.h"
 

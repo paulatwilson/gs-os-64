@@ -1,5 +1,10 @@
 /* restart: restart the computer. Programs are asked to quit first,
- * so they can save; if one says Cancel, the computer carries on. */
+ * so they can save; if one says Cancel, the computer carries on.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = res
+ *   description = Restart
+ */
 
 #include "gs.h"
 

@@ -5,7 +5,12 @@
  * This program "runs as owner" (the system), like Unix's passwd, so it
  * can update the accounts file that ordinary users can't read. It only
  * ever changes the password of the person who started it, unless they're
- * an admin. */
+ * an admin.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = pas
+ *   description = Change your password
+ */
 
 #include "gs.h"
 #include "accounts.h"

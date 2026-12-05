@@ -1,4 +1,9 @@
-/* type: show what's in a file. */
+/* type: show what's in a file.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = typ
+ *   description = Show what's in a file
+ */
 
 #include "gs.h"
 

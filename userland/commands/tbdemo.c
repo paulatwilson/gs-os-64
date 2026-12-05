@@ -17,7 +17,11 @@
  *     dialogs, and View has Text Settings…, which uses every control
  *   - step 7: File > Open… (^O), Save (^S) and Save As… use Standard
  *     File, and open into or save from window 3
- *   - Q quits */
+ *   - Q quits
+ *
+ * Its package.info (read by the Makefile):
+ *   description = Try out the Toolbox (temporary)
+ */
 
 #include "toolbox.h"
 #include "tb_private.h"         /* only for tbx_bytes_sent */

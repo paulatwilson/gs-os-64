@@ -145,6 +145,11 @@ static int update(const char *list_path, const char *const *folders, const int *
         if (!err)
             err = close_err;
     }
+    /* The lists are hidden, as mkvol makes them. One made here (the
+     * first time, or after it was damaged) is hidden now. */
+    struct gs_file_info info;
+    if (!err && gs_info(list_path, &info) == GS_OK && !(info.flags & GS_FLAG_INVISIBLE))
+        err = gs_set_hidden(list_path, true);
     return err;
 }
 

@@ -1,6 +1,11 @@
 /* copy: copy a file. If the destination is a folder, the copy goes
  * inside it with the same name. The copy keeps the file's type, and
- * both its forks: the data, and the resources (icons, menus...). */
+ * both its forks: the data, and the resources (icons, menus...).
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = cop
+ *   description = Copy a file
+ */
 
 #include "gs.h"
 

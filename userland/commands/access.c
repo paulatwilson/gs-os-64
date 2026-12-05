@@ -12,7 +12,12 @@
  *   R read     open a file; look inside a folder
  *   U update   change it, or rename it
  *   D delete   delete it
- *   X run      run a program or an APP */
+ *   X run      run a program or an APP
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = acc
+ *   description = See or set access: C R U D X for owner, group, everyone
+ */
 
 #include "gs.h"
 #include "accounts.h"

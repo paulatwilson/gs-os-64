@@ -1,6 +1,6 @@
 # GS/OS 64: Handover
 
-Paste this into a new chat to carry on. Last updated 5 Dec 2026 (14:40), version 0.8: names steps 1 to 5 (folder dates, `package.info` format, database library, names code, `System/names` with kernel claims) built. Before that: the Toolbox finished for text, PAN, several shells, resource forks, `exec`, memory blocks with malloc, and full-screen programs.
+Paste this into a new chat to carry on. Last updated 5 Dec 2026 (14:40), version 0.8: names steps 1 to 6 (folder dates, `package.info` format, database library, names code, `System/names` with kernel claims, commands as packages and `mkvol names`) built. Before that: the Toolbox finished for text, PAN, several shells, resource forks, `exec`, memory blocks with malloc, and full-screen programs.
 
 ## The project
 
@@ -135,6 +135,7 @@ After each change:
   - Window menu switches now send `TB_EVENT_FRONT` (Paul's decision, 5 Dec 2026; `choose` in `menu.c`), so marks and greyed items update at once. Tested in QEMU.
   - Closing the last window leaves an empty Untitled window: GS/Edit stays open until Quit (Paul's decision, 5 Dec 2026; tested in QEMU).
   - ^F again finds the next match at once while the last match is still selected; after moving, ^F opens the Find dialog (tested in QEMU).
+  - Closing a file disposes its window (`tb_dispose_window`), so its text and undo are freed. Tested in QEMU: three 4 MB files open, close two: 497 MB free before, 504 MB after (the version that only hid windows stayed at 497). Its Find, Replace and Go to Line dialogs checked in the new look: no layout changes needed.
   - It must handle `GS_KEY_REDRAW` (Ctrl-L) by drawing the whole screen again, and call `gs_screen_size` then too.
   - Things to think about: files are written whole when closed (`GS_OPEN_WRITE` replaces contents on close, up to `WRITE_MAX`), so saving is simple; there's no way yet to know if the terminal is resized except Ctrl-L.
 - **Done (5 Dec 2026): shell arrow-key tidy-up.** The shell's `read_line` now uses `gs_get_key`, so key decoding lives in one place. Tested in QEMU on a test disk: history, Tab completion (and Tab twice), backspace, Ctrl-C, Esc, an `exec` script, and fast typing.
@@ -142,7 +143,7 @@ After each change:
   - Long lines that wrap onto more rows now edit properly: the shell asks the screen width at each prompt, works out the row and column of every position, and moves up and down rows as needed. All drawing goes through one `update` function that redraws from the first change. Letters like é (several bytes in UTF-8) count as one. Tested at 20 and 120 columns.
   - Test driver tip: the kernel sends the size question a byte at a time, so look for `ESC [6n` in all the output so far, not in each read (otherwise answers are missed and the kernel stops asking).
   - Still not handled: if a program leaves the cursor mid-row (output with no final newline), the prompt starts mid-row and wrapped-line moves are off. Wide characters (emoji, Chinese) count as one column, not two.
-- **Names and aliases (designed 5 Dec 2026, being built):** spec in `docs/names-spec.md`, all of Paul's decisions made. Steps 1 to 5 of 9 done; step 6 (`mkvol`: commands become packages, it writes `System/Names`) is next. It answers GS/Edit's open item 1 (typing `gsedit`).
+- **Names and aliases (designed 5 Dec 2026, being built):** spec in `docs/names-spec.md`, all of Paul's decisions made. Steps 1 to 6 of 9 done; step 7 (the shell looks names up) is next. It answers GS/Edit's open item 1 (typing `gsedit`).
   - Every command becomes an APP package. `package.info` moves to `name = value` lines: `binary`, `name`, `aliases`, a random `id`, `maker`. The kernel's reader changes from `binary:` to `binary =`.
   - No installer: drop a package in and it works. Priority: `System/Commands` always wins, then `/Apps`, then `Home/Apps` (a personal app can take an `/Apps` name after a warning, asked once).
   - The 3-letter guess goes; the current folder is searched last; clashes ignore case.
@@ -177,11 +178,20 @@ After each change:
     - `names`: makes an empty `System/Names` if missing (a claim needs the file), claims it, checks if it's still stale (unless `-full`), updates, releases. Makefile: `System/names` SYS, `-RUDX -R--X -R--X` run-as-owner.
     - Fixed in `gsnames.c`: a clash already known was called new again when a name and an alias differ only in capitals (`Defrag` and `defrag`). `clash_known` now looks for the exact name first, as `claim` does.
     - Tested in QEMU on a test disk with a test program (kept out of the repo), 16 checks: claim, claiming twice, another program gets busy, `names` waits while it's claimed and then finds nothing to do, release, a claim freed when its program ends, missing file, the limit of 4, and as an ordinary user: can't claim or write `System/Names`, but `names` runs for them and updates it. Startup builds the list quietly; a clash (`Other Defrag` wanting `defrag`) is kept in the list.
-    - Not done: the shell doesn't start `names` yet (step 7).
-  - Facts found: `GS_OPEN_WRITE` frees old blocks before writing (not safe if power goes); rename refuses an existing name; GSFS entries have no stable id; short names are also hard-coded in `help.c`.
+    - Shell (brought forward from step 7, Paul's choice): `refresh_names` in `shell.c` runs before every command except the built-ins. If `gs_names_system_stale()`, it starts `System/names` and waits. Tested: an admin renames an app in `/Apps` and the next command updates its path in the list; the same for bob, an ordinary user.
+    - Step 7 still to do: the home list, looking names up, the "use mine" question, Tab completion from the lists.
+  - **Step 6 done (5 Dec 2026):** commands are packages; `mkvol` writes `System/Names`; a new hide call.
+    - Paul's choices: each command's `aliases =` and `description =` are two lines at the end of the comment at the top of its `.c` file (the Makefile reads them with sed and warns if the description is missing); `mkvol app` replaces a plain program (BIN) left by an older disk with the package (anything else in the way is refused); hidden is its own attribute, set by a new kernel call, not part of the lock.
+    - `mkvol app <image> <path> <binary> <name> [aliases] [description]`: leave a word off to keep it, `""` removes it. A locked binary is unlocked, updated and relocked. Alias rules now come from `gsnames_alias_ok`. The Makefile locks `System/Commands/<c>/<c>` and gives `password/password` its run-as-owner.
+    - `mkvol names <image>`: reads the packages in `System/Commands` and `Apps` with `gsfs`, applies `gsnames_update`, writes `System/Names` hidden, TXT, `-RUD- -R--- -R---`. Prints new clashes and bad aliases only. The Makefile runs it last; its rule now builds `gsdb.c`, `gsnames.c` and `format.c` into `mkvol`.
+    - Kernel: `GS_CALL_SET_HIDDEN` (39), `sys_set_hidden` in `syscall.c`: needs U, works on folders and locked files. libgs `gs_set_hidden(path, hidden)`. libgs `names.c` hides a list after saving it if it isn't already.
+    - Tested: `mkvol` on scratch disks (a rebuild keeps every id; a locked plain `catalog` becomes a package; a TXT file or a plain folder in the way is refused; a clash and a bad alias are reported once, then quiet; description kept when left off, removed with `""`). A disk built from the last commit (plain commands) upgraded by the new `make`, twice, then booted. In QEMU on a fresh test disk: commands run by full and short name; `cat -v` shows the binary locked and `delete` refuses it; `password` (run as owner inside its package) works for bob; a test program (kept out of the repo) checked the hide call 14 ways, including bob refused on others' files; `System/Names` deleted by an admin is rebuilt by GS/OS and hidden.
+    - Not tested: Paul's own `hard-disk.img` (only a disk built the same way from the last commit).
+    - Known: `help` keeps its own table until step 8, so descriptions are in two places for now. `tbdemo` is a package too (description only, no alias). Ids are random per disk, so `catalog`'s id differs between disks (they only matter within one).
+  - Facts found: `GS_OPEN_WRITE` frees old blocks before writing (not safe if power goes); rename refuses an existing name; GSFS entries have no stable id; short names are also hard-coded in `help.c` (until step 8).
 - **Commands designed but not built:** `format`, `desktop` (both best left until Phase 4).
 - **Mock-ups:** the desktop mock-up in `designs.html` is an early sketch that's partly superseded.
 - **Paul's CLI list:** several shells was the last item on it.
 - **Version number:** 0.8 since step 7 (5 Dec), as Paul decided (`VERSION` in `kernel/core/main.c`).
-- **Git:** last commit 94b47c8 ("Button coour fixes"), which has jobs 1 to 3 of the Toolbox's last gaps. Not committed yet: job 4 (a comment in `event.c`), the check box and radio button symbols (`controls.c`), and their docs; also names step 5, from the names session.
+- **Git:** last commit 2336876 ("Toolbox complete"), which has the Toolbox's last gaps and most of names step 5. Not committed yet: the shell's `refresh_names` (step 5), names step 6 (Makefile, `mkvol.c`, the hide call, each command's `.c` header) and their docs.
 - **Testing tip:** a throwaway `ticker` program (prints a line every 0.3 s) is handy for testing background output. It isn't in the source; build it by hand and `mkvol add` it to a test disk.

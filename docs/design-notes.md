@@ -152,7 +152,7 @@ The command line is based on ProDOS, with modern long file names.
 - Type a program's name and it runs, if its type is BIN or APP; a script (EXEC) runs the same way. No ProDOS dash needed
 - SYS programs are part of the system: typing one's name says so instead of running it, and Tab doesn't offer them
 - Search order: the current folder, then `/System/Commands`, then `/System`, then `/Apps`, then `Home/Apps` last, so a personal app can't stand in for a system command
-- **Names and aliases (designed 5 Dec 2026, not built):** full design in `docs/names-spec.md`. Every command becomes an APP package whose `package.info` lists its name, aliases and a random id; no installer; `System/Commands` names always win, then `/Apps`, then `Home/Apps`; the current folder moves to last; the 3-letter guess goes; the name lists are `System/Names` and `Home/Settings/Names`, kept in a small Btrieve-style libgs database. Build steps 1 to 5 (folder dates, `package.info` format, the database library, the libgs names code, `System/names`) done 5 Dec 2026. A package with no id uses its path as its id, so it still works (Paul's choice); renaming or moving it then counts as a new app
+- **Names and aliases (designed 5 Dec 2026, not built):** full design in `docs/names-spec.md`. Every command becomes an APP package whose `package.info` lists its name, aliases and a random id; no installer; `System/Commands` names always win, then `/Apps`, then `Home/Apps`; the current folder moves to last; the 3-letter guess goes; the name lists are `System/Names` and `Home/Settings/Names`, kept in a small Btrieve-style libgs database. Build steps 1 to 6 (folder dates, `package.info` format, the database library, the libgs names code, `System/names`, `mkvol`) done 5 Dec 2026. Every command is now a package with its program locked inside; its aliases and description are two lines in the comment at the top of its `.c` file, which the Makefile passes to `mkvol app` (Paul's choice). `mkvol app` replaces a plain program from an older disk with its package (Paul's choice), and `mkvol names` writes `System/Names`. `System/names` runs at startup, and the shell starts it before a command when `System/Commands` or `/Apps` has changed. A package with no id uses its path as its id, so it still works (Paul's choice); renaming or moving it then counts as a new app
 
 **Commands**
 
@@ -436,6 +436,13 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - Claiming needs U (update) on the file. A claim belongs to the file's full path. It's freed by `gs_release`, or when the program ends, even if it crashes or is stopped
 - The kernel only keeps the claims (`GS_CALL_CLAIM`: try or release, `kernel/core/claim.c`, about 100 lines); waiting is libgs's job (`gs_claim(path, wait)` tries again every 20 ms), so the kernel never blocks here. Up to 4 claims per program; a fifth gives `GS_ERR_TOO_MANY`. The kernel has room for every program's 4 (32 programs, 128 places), so one program or user can never use up the places `names` needs. Busy is `GS_ERR_BUSY` (-33)
 - `System/names` is its first user: it claims `System/Names` before updating it
+
+**Hidden files** (built 5 Dec 2026, for names step 6)
+
+- Hidden (the GS/OS "invisible" flag) is its own attribute, apart from the lock (Paul's decision). The flag was already on disk; only `mkvol` could set it
+- `gs_set_hidden(path, yes/no)` (`GS_CALL_SET_HIDDEN`, 39) sets it. It needs U on the item, like changing its type, and works on folders and locked files: hiding doesn't change what's in it
+- `catalog` and the file dialogs leave hidden items out; `cat -a` shows them
+- The name lists are its first user: libgs hides a list whenever it saves one that isn't hidden
 
 **The Toolbox** (finished for text in 0.8; full design in `docs/toolbox-spec.md`)
 

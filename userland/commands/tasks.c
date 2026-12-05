@@ -1,4 +1,9 @@
-/* tasks: list everything that's running, like the task menu. */
+/* tasks: list everything that's running, like the task menu.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = tas
+ *   description = List running tasks (or press Ctrl-T for the task menu)
+ */
 
 #include "gs.h"
 

@@ -6,7 +6,12 @@
  * The known types are listed in System/File Types. A file whose header
  * says what it is (a PNG, a PDF, a program) can only be given a type
  * that matches that header: a PNG stays PNG, a program is BIN or SYS.
- * Folders are always DIR or APP. */
+ * Folders are always DIR or APP.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = fil
+ *   description = Show a file's type, or change it (with a warning)
+ */
 
 #include "gs.h"
 #include "filetypes.h"

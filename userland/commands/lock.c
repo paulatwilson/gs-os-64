@@ -1,4 +1,9 @@
-/* lock: protect files from being changed, renamed or deleted. */
+/* lock: protect files from being changed, renamed or deleted.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = loc
+ *   description = Protect a file from changes
+ */
 
 #include "gs.h"
 

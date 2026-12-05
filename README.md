@@ -58,8 +58,14 @@ and the Toolbox for windowed programs.
   its aliases and settles clashes, keeping `System/Names` and your own
   `Home/Settings/Names` up to date (`userland/include/names.h`).
   `System/names`, a SYS program that runs as the system, updates
-  `System/Names` at startup; it's quiet unless something goes wrong
-  (`names -v` prints everything). The shell doesn't use the lists yet.
+  `System/Names` at startup, and the shell starts it before a command
+  if `System/Commands` or `/Apps` has changed. It's quiet unless
+  something goes wrong (`names -v` prints everything). `mkvol` writes
+  `System/Names` too, so a new disk starts with it. The lists are hidden.
+  The shell doesn't look names up in the lists yet.
+- **Hidden files**: `gs_set_hidden(path, yes/no)` hides a file or folder
+  (needs U). It's its own attribute, apart from the lock. `cat -a` shows
+  hidden files.
 - **Claims**: a program can claim a file, "I'm using this, wait your
   turn" (`gs_claim`, `gs_release`). Only one program at a time holds a
   claim; it needs U on the file, and it's freed when the program ends.
@@ -143,7 +149,8 @@ and the Toolbox for windowed programs.
 - **`cat -v`** shows each item's owner, group and access: three blocks
   of five letters (owner, group, everyone), always C R U D X. Green is
   allowed, a grey dash is not.
-- **Commands**, each a separate program in `System/Commands`:
+- **Commands**, each a package in `System/Commands` (like an app), with
+  its program locked inside:
   `catalog` (`cat`, `cat -v`), `type`, `create`, `delete`, `rename`,
   `copy`, `move`, `lock`, `unlock`, `online`, `tasks`, `user`,
   `password`, `access`, `owner`, `filetype`, `newshell`, `exec`, `help`, `restart`,
@@ -227,7 +234,8 @@ build/tools/mkvol get    hard-disk.img "Read Me" readme-copy.txt
 build/tools/mkvol folder hard-disk.img "Documents/Old Ideas"
 build/tools/mkvol delete hard-disk.img "Documents/My Notes"
 build/tools/mkvol defrag hard-disk.img
-build/tools/mkvol app    hard-disk.img "Apps/My App" my-binary "my app" myapp
+build/tools/mkvol app    hard-disk.img "Apps/My App" my-binary "my app" myapp "What it does"
+build/tools/mkvol names  hard-disk.img
 build/tools/mkvol access hard-disk.img "Read Me" "-RUD- -R--- -R---"
 build/tools/mkvol lock   hard-disk.img "Read Me"
 ```
@@ -236,10 +244,17 @@ build/tools/mkvol lock   hard-disk.img "Read Me"
 `add` and it's worked out from the file, using the disk's own
 `System/File Types` list (see File types below).
 
-`app` makes or updates a package. The last word is optional: short names
-(aliases) for the app, such as `myapp`, separated by spaces or commas.
-Its hidden `package.info` gets `binary`, `name`, `aliases` and a random
-`id`. Updating keeps the id, the name and any other lines.
+`app` makes or updates a package. The last two are optional: short names
+(aliases) for the app, such as `myapp`, separated by spaces or commas,
+and a one-line description for `help`. Its hidden `package.info` gets
+`binary`, `name`, `aliases`, `description` and a random `id`. Updating
+keeps the id, the name and any other lines; leave a word off to keep the
+old value, or give `""` to remove it. A plain program already where the
+package goes (each command on older disks) is replaced by the package.
+
+`names` brings the hidden `System/Names` list up to date from the
+packages in `System/Commands` and `Apps`, and reports any clashes. `make`
+runs it after updating the disk.
 
 ## If something goes wrong
 
@@ -296,12 +311,12 @@ On the disk:
 /Hard Disk/System/shell           the shell
 /Hard Disk/System/taskmenu        the task menu (Ctrl-T)
 /Hard Disk/System/names           keeps System/Names up to date (runs as owner)
-/Hard Disk/System/Names           the list of command and app names
+/Hard Disk/System/Names           the list of command and app names (hidden)
 /Hard Disk/System/Accounts        user accounts (system and admins only)
 /Hard Disk/System/File Types      the known file types (admins can add)
 /Hard Disk/Users/<name>           each user's private home
 /Hard Disk/System/Startup/        start-up items (tidy)
-/Hard Disk/System/Commands/       one program per command (locked)
+/Hard Disk/System/Commands/       one package per command (program locked)
 /Hard Disk/Apps/Defrag            the Defrag app (an APP package)
 ```
 
@@ -318,8 +333,19 @@ int main(int argc, char **argv)
 ```
 
 Save it as `userland/commands/hello.c` and run `make`. It's built and
-copied to `System/Commands` automatically, so typing `hello` in the
-shell runs it straight away.
+packaged in `System/Commands` automatically, so typing `hello` in the
+shell runs it straight away. Give it a short name and a description at
+the end of the comment at the top of the file; the Makefile reads them
+into its `package.info` (it warns if the description is missing):
+
+```c
+/* hello: say hello.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = hi
+ *   description = Say hello
+ */
+```
 
 Every file has two forks: the data, and the resources (icons, menus and
 so on). Add `GS_OPEN_RESOURCE` to the open mode to use the resource fork;

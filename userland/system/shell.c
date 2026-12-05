@@ -12,9 +12,12 @@
  *   - "shell -script FILE" runs a script instead (that's how exec works)
  *   - Up and down arrows bring back earlier lines
  *   - Tab finishes command and file names
+ *   - Before running a command, it brings System/Names up to date if a
+ *     folder of commands or apps has changed (System/names does it)
  */
 
 #include "gs.h"
+#include "names.h"
 
 #define LINE_MAX     512
 #define MAX_ARGS     32
@@ -677,6 +680,24 @@ static bool find_program(const char *name, char *path, usize size)
 
 static bool scripted;            /* running a script for exec, not the keyboard */
 
+/* If System/Commands or /Apps changed since System/Names was saved, start
+ * System/names and wait for it. It runs as the system, so any user can.
+ * A few folder dates are read; nothing happens if the list is fresh. */
+static void refresh_names(void)
+{
+    if (!gs_names_system_stale())
+        return;
+    char names[400];
+    path_join(names, sizeof(names), volume_root, "System/names");
+    char *args[1] = { "names" };
+    int id = gs_spawn(names, 1, args);
+    if (id < 0) {
+        printf(C_GREY "  [names] couldn't start: %s" C_RESET "\n", gs_error_text(id));
+        return;
+    }
+    gs_wait(id);
+}
+
 /* Runs one command line. Returns 0 if it worked, otherwise the
  * program's exit code (or 1), so a script can stop at a failure. */
 static int run(int argc, char **argv)
@@ -703,6 +724,8 @@ static int run(int argc, char **argv)
         return cmd_prefix(argc, argv);
     if (strcmp(name, "home") == 0 || strcmp(name, "hom") == 0)
         return cmd_home();
+
+    refresh_names();
 
     char path[512];
     if (!find_program(name, path, sizeof(path))) {

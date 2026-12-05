@@ -1,4 +1,9 @@
-/* rename: give a file or folder a new name, in the same folder. */
+/* rename: give a file or folder a new name, in the same folder.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = ren
+ *   description = Rename something in the same folder
+ */
 
 #include "gs.h"
 

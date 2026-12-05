@@ -148,6 +148,7 @@ int  gs_create_folder(const char *path);
 int  gs_delete(const char *path);
 int  gs_rename(const char *from, const char *to);         /* rename or move */
 int  gs_lock(const char *path, bool locked);
+int  gs_set_hidden(const char *path, bool hidden);   /* needs U; not the lock */
 int  gs_volume(struct gs_volume_info *info);
 
 /* ---- Housekeeping ---- */

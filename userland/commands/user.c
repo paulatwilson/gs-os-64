@@ -2,7 +2,12 @@
  *   user                       who you are
  *   user list                  everyone (admins)
  *   user add <name> [admin]    a new user, asked for a password (admins)
- *   user remove <name>         remove a user (admins); their home is kept */
+ *   user remove <name>         remove a user (admins); their home is kept
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = use
+ *   description = Who you are; admins: user list, user add, user remove
+ */
 
 #include "gs.h"
 #include "accounts.h"

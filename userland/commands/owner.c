@@ -1,6 +1,11 @@
 /* owner: give something a new owner and group (admins only).
  *   owner "Old Ideas" Sam            Sam owns it, in Sam's group
- *   owner "Old Ideas" Sam users      ...in the users group */
+ *   owner "Old Ideas" Sam users      ...in the users group
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = own
+ *   description = Give something a new owner (admins)
+ */
 
 #include "gs.h"
 #include "accounts.h"

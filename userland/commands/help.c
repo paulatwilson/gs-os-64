@@ -1,4 +1,9 @@
-/* help: list the commands. */
+/* help: list the commands.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = hel
+ *   description = This list
+ */
 
 #include "gs.h"
 

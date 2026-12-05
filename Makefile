@@ -125,10 +125,12 @@ $(BUILD)/obj/%.S.o: %.S
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 # The Mac disk tool, built with the same filesystem code as GS/OS 64.
-$(MKVOL): tools/mkvol.c common/gsfs.c common/filetypes.c common/include/gsfs.h \
-          common/include/gsfs_format.h common/include/filetypes.h
+MKVOL_SRCS := tools/mkvol.c common/gsfs.c common/filetypes.c common/gsdb.c common/gsnames.c \
+              common/format.c
+$(MKVOL): $(MKVOL_SRCS) common/include/gsfs.h common/include/gsfs_format.h \
+          common/include/filetypes.h common/include/gsdb.h common/include/gsnames.h
 	@mkdir -p $(dir $@)
-	$(HOSTCC) -O2 -Wall -Itools/host -Icommon/include tools/mkvol.c common/gsfs.c common/filetypes.c -o $@
+	$(HOSTCC) -O2 -Wall -Itools/host -Icommon/include $(MKVOL_SRCS) -o $@
 
 # The disk image. Made once; after that only the system files on it are
 # updated, so files saved by GS/OS 64 are kept between builds.
@@ -150,13 +152,23 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt
 	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/names System/names SYS
 	@$(MKVOL) access $@ System/names "-RUDX -R--X -R--X" run-as-owner
-	@for c in $(COMMAND_PROGS); do $(MKVOL) add $@ $(BUILD)/programs/$$c System/Commands/$$c BIN && $(MKVOL) lock $@ System/Commands/$$c; done
+	@# Each command is a package. Its aliases and description lines are
+	@# in the comment at the top of its .c file; the binary is locked.
+	@for c in $(COMMAND_PROGS); do \
+	  src=userland/commands/$$c.c; \
+	  a="$$(sed -n 's/^ \*   aliases = //p' $$src | head -1)"; \
+	  d="$$(sed -n 's/^ \*   description = //p' $$src | head -1)"; \
+	  [ -n "$$d" ] || echo "Warning: $$src has no \"description =\" line"; \
+	  $(MKVOL) app $@ System/Commands/$$c $(BUILD)/programs/$$c $$c "$$a" "$$d" && \
+	  $(MKVOL) lock $@ System/Commands/$$c/$$c || exit 1; \
+	done
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
 	@$(MKVOL) app $@ Apps/Defrag $(BUILD)/programs/defrag defrag defrag
 	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit
-	@$(MKVOL) access $@ System/Commands/password "-RUDX -R--X -R--X" run-as-owner
+	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
-	@echo "Disk updated: kernel, system programs, File Types, $(words $(COMMAND_PROGS)) commands (locked), and the Defrag and GS Edit apps"
+	@$(MKVOL) names $@
+	@echo "Disk updated: kernel, system programs, File Types, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag and GS Edit apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself

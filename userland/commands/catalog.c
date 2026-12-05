@@ -6,7 +6,12 @@
  *
  * Access is three blocks of letters: the owner, the group, then everyone
  * else. Each is C R U D X: create (in a folder), read, update, delete,
- * run. A letter in green is allowed; a grey dash is not. */
+ * run. A letter in green is allowed; a grey dash is not.
+ *
+ * Its package.info (read by the Makefile):
+ *   aliases = cat
+ *   description = List a folder; -v for full details, -a for hidden files
+ */
 
 #include "gs.h"
 #include "accounts.h"
