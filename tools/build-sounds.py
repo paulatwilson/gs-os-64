@@ -102,14 +102,17 @@ def render(recipe):
 
 def build(name, folder):
     recipe = load_recipe(name)
+    lead_frames = int(getattr(recipe, "LEAD_IN", 0) * RATE)
     data = render(recipe)
     path = os.path.join(folder, recipe.FILE + ".wav")
     with wave.open(path, "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(RATE)
+        if lead_frames:
+            w.writeframesraw(bytes(lead_frames * 4))
         w.writeframes(data)
-    print(f"  {path}: {recipe.LENGTH:.1f} s")
+    print(f"  {path}: {recipe.LENGTH + lead_frames / RATE:.1f} s")
 
 
 def main():

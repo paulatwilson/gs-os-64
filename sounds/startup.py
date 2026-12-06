@@ -10,6 +10,7 @@ on the disk as System/Sounds/Startup (type WAV).
 """
 
 FILE = "Startup"
+LEAD_IN = 1.3         # seconds of playback before the chord, for sleeping headphones
 LENGTH = 3.2          # seconds, including the fade at the end
 ATTACK = 0.12         # seconds to swell up to full strength
 RELEASE = 0.5         # seconds of fade at the end

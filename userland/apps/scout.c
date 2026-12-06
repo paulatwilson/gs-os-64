@@ -5,20 +5,35 @@
 #include "date.h"
 #include "icons.h"
 #include "ink.h"
+#include "names.h"
 
 #define SCOUT_PATH 1024
 
 enum { OPEN, NEW_FOLDER, RENAME, GET_INFO, UP, HOME, APPS, DISK, QUIT };
 enum { NAME, TYPE, SIZE, MODIFIED, OWNER, GROUP, ACCESS, FLAGS, COLUMN_COUNT };
+enum { FOLDER_ENTRY, SHARED_APP, PERSONAL_APP, SYSTEM_APP };
+
+struct scout_item {
+    struct gs_file_info info;
+    int origin;
+    bool name_clash;
+};
+
+struct listing {
+    struct scout_item *items;
+    int count, room;
+};
 
 struct scout {
     tb_window *window;
     tb_control *list;
     tb_menu *file, *jump;
     char folder[SCOUT_PATH], root[257], home[SCOUT_PATH];
-    struct gs_file_info *items;
+    struct scout_item *items;
     int count;
     bool icons;                     /* on the desktop: the list shows icons */
+    bool apps_view;
+    struct gs_names_where places;
     int sort_column;
     bool descending;
 };
@@ -118,10 +133,23 @@ static void format_access(u32 permissions, char out[18])
     access_block_text(permissions, out + 12);
 }
 
-static void set_detail_row(tb_control *list, int row, const struct gs_file_info *item)
+static const char *item_folder(const struct scout *s, const struct scout_item *item)
 {
-    char name[sizeof(item->name)], owner[32], size[24] = "-";
-    strlcpy(name, item->name, sizeof(name));
+    switch (item->origin) {
+    case SHARED_APP:   return s->places.apps;
+    case PERSONAL_APP: return s->places.home_apps;
+    case SYSTEM_APP:   return s->places.utilities;
+    default:           return s->folder;
+    }
+}
+
+static void set_detail_row(tb_control *list, int row, const struct scout_item *entry)
+{
+    const struct gs_file_info *item = &entry->info;
+    char name[sizeof(item->name) + 16], owner[32], size[24] = "-";
+    static const char *const origins[] = {"", "Shared: ", "Personal: ", "System: "};
+    snprintf(name, sizeof(name), "%s%s", entry->name_clash ? origins[entry->origin] : "",
+             item->name);
     /* The list API uses a vertical bar as its column separator. */
     for (char *p = name; *p; p++)
         if (*p == '|')
@@ -134,7 +162,7 @@ static void set_detail_row(tb_control *list, int row, const struct gs_file_info 
     format_access(item->permissions, access);
     user_name(item->owner, owner, sizeof(owner));
 
-    char cells[448];
+    char cells[464];
     snprintf(cells, sizeof(cells),
              "%s|%s|%s|%s|%s|%s|%s|%s%s",
              name, item->type, size, modified, owner, group_name(item->group), access,
@@ -185,22 +213,40 @@ static int compare_column(const struct gs_file_info *a, const struct gs_file_inf
     }
 }
 
-static void sort_items(struct scout *s)
+static int folded_name(const char *a, const char *b)
 {
-    if (s->sort_column < 0)
+    while (*a || *b) {
+        int x = (u8)*a++, y = (u8)*b++;
+        if (x >= 'A' && x <= 'Z')
+            x += 'a' - 'A';
+        if (y >= 'A' && y <= 'Z')
+            y += 'a' - 'A';
+        if (x != y)
+            return x - y;
+    }
+    return 0;
+}
+
+static void sort_items(struct scout *s, int column, bool descending)
+{
+    if (column < 0)
         return;
 
     /* Shell sort uses constant extra space and keeps records intact. */
     for (int gap = s->count / 2; gap; gap /= 2) {
         for (int i = gap; i < s->count; i++) {
-            struct gs_file_info item = s->items[i];
+            struct scout_item item = s->items[i];
             int j = i;
             while (j >= gap) {
-                const struct gs_file_info *previous = &s->items[j - gap];
-                int order = compare_column(previous, &item, s->sort_column);
+                const struct scout_item *previous = &s->items[j - gap];
+                int order = s->apps_view && column == NAME ?
+                    folded_name(previous->info.name, item.info.name) :
+                    compare_column(&previous->info, &item.info, column);
                 if (!order)
-                    order = strcmp(previous->name, item.name);
-                if (s->descending ? order >= 0 : order <= 0)
+                    order = strcmp(previous->info.name, item.info.name);
+                if (!order)
+                    order = previous->origin - item.origin;
+                if (descending ? order >= 0 : order <= 0)
                     break;
                 s->items[j] = *previous;
                 j -= gap;
@@ -210,16 +256,16 @@ static void sort_items(struct scout *s)
     }
 }
 
-static void fill_list(struct scout *s, const char *selected)
+static void fill_list(struct scout *s, const char *selected, int origin)
 {
     int row = 0;
     tb_list_set_count(s->list, 0);
     for (int i = 0; i < s->count; i++) {
-        const struct gs_file_info *item = &s->items[i];
+        const struct scout_item *item = &s->items[i];
         set_detail_row(s->list, i, item);
         if (s->icons)
-            tb_list_set_icon(s->list, i, item_icon(s->folder, item));
-        if (selected && strcmp(selected, item->name) == 0)
+            tb_list_set_icon(s->list, i, item_icon(item_folder(s, item), &item->info));
+        if (selected && origin == item->origin && strcmp(selected, item->info.name) == 0)
             row = i;
     }
     tb_set_value(s->list, row);
@@ -227,76 +273,129 @@ static void fill_list(struct scout *s, const char *selected)
 
 static void sort_by(struct scout *s, int column)
 {
-    char selected[sizeof(s->items[0].name)];
+    char selected[sizeof(s->items[0].info.name)];
     int row = tb_get_value(s->list);
+    int origin = FOLDER_ENTRY;
     selected[0] = '\0';
-    if (row >= 0 && row < s->count)
-        strlcpy(selected, s->items[row].name, sizeof(selected));
-    s->descending = s->sort_column == column && !s->descending;
+    if (row >= 0 && row < s->count) {
+        strlcpy(selected, s->items[row].info.name, sizeof(selected));
+        origin = s->items[row].origin;
+    }
+    int previous = s->apps_view && s->sort_column < 0 ? NAME : s->sort_column;
+    s->descending = previous == column && !s->descending;
     s->sort_column = column;
-    sort_items(s);
-    fill_list(s, selected);
+    sort_items(s, column, s->descending);
+    fill_list(s, selected, origin);
     tb_list_set_sort(s->list, column, s->descending);
 }
 
-static int browse(struct scout *s, const char *path, const char *selected)
+static int read_listing(struct listing *list, const char *path, int origin)
 {
     int fd = gs_open(path, GS_OPEN_READ, NULL);
     if (fd < 0)
         return fd;
 
-    struct gs_file_info entry, *items = NULL;
-    int result, count = 0, room = 0;
+    struct gs_file_info entry;
+    int result;
     while ((result = gs_read_folder(fd, &entry)) == 1) {
         if (entry.flags & GS_FLAG_INVISIBLE)
             continue;
-        if (count == room) {
-            if (room > 0x3fffffff) {
+        if (origin != FOLDER_ENTRY &&
+            (!(entry.flags & GS_FLAG_FOLDER) || strcmp(entry.type, "APP") != 0))
+            continue;
+        if (list->count == list->room) {
+            if (list->room > 0x3fffffff) {
                 result = GS_ERR_NO_MEMORY;
                 break;
             }
-            room = room ? room * 2 : 16;
-            void *next = realloc(items, (usize)room * sizeof(*items));
+            int room = list->room ? list->room * 2 : 16;
+            void *next = realloc(list->items, (usize)room * sizeof(*list->items));
             if (!next) {
                 result = GS_ERR_NO_MEMORY;
                 break;
             }
-            items = next;
+            list->items = next;
+            list->room = room;
         }
-        items[count++] = entry;
+        list->items[list->count++] = (struct scout_item){.info = entry, .origin = origin};
     }
     gs_close(fd);
+    return result;
+}
+
+static void take_listing(struct scout *s, const struct listing *list, const char *path)
+{
+    free(s->items);
+    s->items = list->items;
+    s->count = list->count;
+    s->apps_view = path == NULL;
+    if (path && path != s->folder)
+        strlcpy(s->folder, path, sizeof(s->folder));
+    tb_set_title(s->window, path ? path_name(path) : "Apps");
+    char info[SCOUT_PATH + 32];
+    if (path)
+        snprintf(info, sizeof(info), "%d items  %s", s->count, path);
+    else
+        snprintf(info, sizeof(info), "%d apps", s->count);
+    tb_set_info(s->window, info);
+}
+
+static int browse(struct scout *s, const char *path, const char *selected)
+{
+    struct listing list = {0};
+    int result = read_listing(&list, path, FOLDER_ENTRY);
     if (result < 0) {
-        free(items);
+        free(list.items);
         return result;
     }
-
-    free(s->items);
-    s->items = items;
-    s->count = count;
-    if (path != s->folder)
-        strlcpy(s->folder, path, sizeof(s->folder));
-    tb_set_title(s->window, path_name(path));
-    char info[SCOUT_PATH + 32];
-    snprintf(info, sizeof(info), "%d items  %s", count, path);
-    tb_set_info(s->window, info);
-
-    sort_items(s);
-    fill_list(s, selected);
+    take_listing(s, &list, path);
+    sort_items(s, s->sort_column, s->descending);
+    tb_list_set_sort(s->list, s->sort_column, s->descending);
+    fill_list(s, selected, FOLDER_ENTRY);
     return GS_OK;
 }
 
-static const struct gs_file_info *selected_item(const struct scout *s)
+static int browse_apps(struct scout *s)
+{
+    struct listing list = {0};
+    const char *folders[] = {s->places.apps, s->home[0] ? s->places.home_apps : NULL,
+                             s->places.utilities};
+    for (int i = 0; i < 3; i++) {
+        if (!folders[i])
+            continue;
+        int result = read_listing(&list, folders[i], SHARED_APP + i);
+        if (result < 0 && result != GS_ERR_NOT_FOUND && result != GS_ERR_DENIED) {
+            free(list.items);
+            return result;
+        }
+    }
+    take_listing(s, &list, NULL);
+    sort_items(s, NAME, false);
+    for (int i = 1; i < s->count; i++) {
+        if (folded_name(s->items[i - 1].info.name, s->items[i].info.name) == 0) {
+            s->items[i - 1].name_clash = true;
+            s->items[i].name_clash = true;
+        }
+    }
+    int column = s->sort_column < 0 ? NAME : s->sort_column;
+    if (column != NAME || s->descending)
+        sort_items(s, column, s->descending);
+    tb_list_set_sort(s->list, column, s->descending);
+    fill_list(s, NULL, FOLDER_ENTRY);
+    return GS_OK;
+}
+
+static const struct scout_item *selected_item(const struct scout *s)
 {
     int row = tb_get_value(s->list);
     return row >= 0 && row < s->count ? &s->items[row] : NULL;
 }
 
-static bool child_path(const struct scout *s, const char *name, char path[SCOUT_PATH])
+static bool child_path(const char *folder, const char *name, char path[SCOUT_PATH])
 {
-    if (strlen(s->folder) + 1 + strlen(name) >= SCOUT_PATH)
+    if (strlen(folder) + 1 + strlen(name) >= SCOUT_PATH)
         return false;
-    path_join(path, SCOUT_PATH, s->folder, name);
+    path_join(path, SCOUT_PATH, folder, name);
     return true;
 }
 
@@ -305,7 +404,7 @@ static void change_name(struct scout *s, const struct gs_file_info *item)
     const char *title = item ? "Rename" : "New Folder";
     const char *failure = item ? "Couldn't rename the item" : "Couldn't create the folder";
     char path[SCOUT_PATH];
-    if (item && !child_path(s, item->name, path)) {
+    if (item && !child_path(s->folder, item->name, path)) {
         show_error(failure, GS_ERR_BAD_NAME);
         return;
     }
@@ -326,12 +425,12 @@ static void change_name(struct scout *s, const struct gs_file_info *item)
         return;
     }
     tb_focus(field);
-    char name[sizeof(s->items[0].name) + 1];
+    char name[sizeof(s->items[0].info.name) + 1];
     while (tb_run_dialog(dialog) == 1) {
         usize len = tb_get_text(field, name, sizeof(name));
-        if (!len || len >= sizeof(s->items[0].name) || strchr(name, '/') ||
+        if (!len || len >= sizeof(s->items[0].info.name) || strchr(name, '/') ||
             strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
-            (!item && !child_path(s, name, path))) {
+            (!item && !child_path(s->folder, name, path))) {
             show_error(failure, GS_ERR_BAD_NAME);
             continue;
         }
@@ -354,11 +453,12 @@ static void change_name(struct scout *s, const struct gs_file_info *item)
 
 static int get_info(struct scout *s)
 {
-    const struct gs_file_info *item = selected_item(s);
+    const struct scout_item *item = selected_item(s);
     if (!item)
         return GS_OK;
     char path[SCOUT_PATH];
-    if (!child_path(s, item->name, path))
+    const char *folder = item_folder(s, item);
+    if (!child_path(folder, item->info.name, path))
         return GS_ERR_BAD_NAME;
     struct gs_file_info info;
     int err = gs_info(path, &info);
@@ -378,7 +478,7 @@ static int get_info(struct scout *s)
     char access[18];
     format_access(info.permissions, access);
 
-    char details[640];
+    char details[SCOUT_PATH + 640];
     snprintf(details, sizeof(details),
              "Name:      %s\nType:      %s\n%s\nCreated:   %s\nModified:  %s\n"
              "Owner:     %s\nGroup:     %s\nAccess:    %s%s%s%s",
@@ -386,6 +486,10 @@ static int get_info(struct scout *s)
              access, info.permissions & GS_PERM_RUN_AS_OWNER ? "\nRuns as owner" : "",
              info.flags & GS_FLAG_LOCKED ? "\nLocked" : "",
              info.flags & GS_FLAG_INVISIBLE ? "\nHidden" : "");
+    if (s->apps_view) {
+        strlcat(details, "\nLocation:  ", sizeof(details));
+        strlcat(details, folder, sizeof(details));
+    }
 
     tb_window *dialog = tb_new_dialog("Get Info", 12, 60);
     if (!dialog)
@@ -404,11 +508,12 @@ static int get_info(struct scout *s)
 
 static int open_selection(struct scout *s)
 {
-    const struct gs_file_info *entry = selected_item(s);
-    if (!entry)
+    const struct scout_item *item = selected_item(s);
+    if (!item)
         return GS_OK;
+    const struct gs_file_info *entry = &item->info;
     char path[SCOUT_PATH];
-    if (!child_path(s, entry->name, path))
+    if (!child_path(item_folder(s, item), entry->name, path))
         return GS_ERR_BAD_NAME;
     bool app = strcmp(entry->type, "APP") == 0;
     if (!app && (entry->flags & GS_FLAG_FOLDER))
@@ -431,6 +536,8 @@ static int go_to(struct scout *s, int action)
     char path[SCOUT_PATH];
     switch (action) {
     case UP:
+        if (s->apps_view)
+            return browse(s, s->folder, NULL);
         if (strcmp(s->folder, s->root) == 0)
             return GS_OK;
         strlcpy(path, s->folder, sizeof(path));
@@ -439,8 +546,7 @@ static int go_to(struct scout *s, int action)
     case HOME:
         return s->home[0] ? browse(s, s->home, NULL) : GS_ERR_NOT_FOUND;
     case APPS:
-        path_join(path, sizeof(path), s->root, "Apps");
-        return browse(s, path, NULL);
+        return browse_apps(s);
     case DISK:
         return browse(s, s->root, NULL);
     }
@@ -459,6 +565,7 @@ int main(void)
     snprintf(s.root, sizeof(s.root), "/%s", volume.name);
     if (gs_get_home(s.home, sizeof(s.home)) < 0)
         s.home[0] = '\0';
+    gs_names_where(&s.places);
     if (!tb_start())
         return 1;
 
@@ -515,8 +622,9 @@ int main(void)
     tb_event event;
     while (err >= 0) {
         int selected_flags = selected_item(&s) ? 0 : TB_ITEM_DISABLED;
+        tb_set_item(s.file, make_folder, s.apps_view ? TB_ITEM_DISABLED : 0);
         tb_set_item(s.file, info, selected_flags);
-        tb_set_item(s.file, rename, selected_flags);
+        tb_set_item(s.file, rename, s.apps_view ? TB_ITEM_DISABLED : selected_flags);
         if (!tb_next_event(&event, TB_FOREVER))
             break;
         int action = -1;
@@ -559,14 +667,14 @@ int main(void)
         }
         if (action == QUIT)
             break;
-        if (action == NEW_FOLDER) {
+        if (action == NEW_FOLDER && !s.apps_view) {
             change_name(&s, NULL);
             continue;
         }
-        if (action == RENAME) {
-            const struct gs_file_info *item = selected_item(&s);
+        if (action == RENAME && !s.apps_view) {
+            const struct scout_item *item = selected_item(&s);
             if (item)
-                change_name(&s, item);
+                change_name(&s, &item->info);
             continue;
         }
         if (action == GET_INFO) {

@@ -75,10 +75,10 @@
 #define BAR_FILL_MS   1500.0f              /* empty to full, gliding */
 #define FRAME_MS      20
 
-/* The boot chime: it starts about a second after the logo begins to come
- * up (the spec's sequence), and the fade waits for it to end. */
-#define CHIME_START_MS 1000
-#define CHIME_MS       2000                /* the silent chime's length */
+/* The startup WAV begins with 1.3 seconds of silence so the audio output
+ * can wake before the chord. Start playback with the empty screen so the
+ * chord still follows the logo by about a second. */
+#define CHIME_MS       3300                /* fallback including the lead-in */
 #define CHIME_PATH     "System/Sounds/Startup"
 
 #define FADE_STEPS    30
@@ -360,7 +360,8 @@ int main(int argc, char **argv)
     /* 1. The empty screen, for a moment. */
     ink_fill(&canvas, BACKGROUND);
     show_changes();
-    u64 up = gs_uptime();
+    u64 chime_ms = start_chime();
+    u64 chime_ends = gs_uptime() + chime_ms;
     gs_sleep(EMPTY_MS);
 
     /* 2. The badge, the name and the cursor fade in. */
@@ -374,18 +375,13 @@ int main(int argc, char **argv)
      * caught up and the chime has finished. Whichever comes next decides
      * how long to wait for a message. */
     u64 now = gs_uptime(), heard = now, last_frame = now;
-    u64 chime_at = up + EMPTY_MS + CHIME_START_MS, chime_ends = 0;
-    bool chimed = false, done = box < 0;
+    bool done = box < 0;
     float target = 0, shown = 0;
     blink = now + BLINK_MS;
     for (;;) {
         now = gs_uptime();
         if (!done && now >= heard + QUIET_MS)
             done = true;               /* init has gone quiet: don't stay for ever */
-        if (!chimed && now >= chime_at) {
-            chime_ends = now + start_chime();
-            chimed = true;
-        }
         if (shown < target) {
             shown += (float)(now - last_frame) / BAR_FILL_MS;
             if (shown > target)
@@ -396,7 +392,7 @@ int main(int argc, char **argv)
         last_frame = now;
         flash_cursor(now);
         show_changes();
-        if (done && shown >= target && chimed && now >= chime_ends) {
+        if (done && shown >= target && now >= chime_ends) {
             /* The card may be a moment behind the clock: let it finish. */
             i64 left = gs_sound_left();
             if (left <= 0)
@@ -410,9 +406,7 @@ int main(int argc, char **argv)
             until = blink;
         if (shown < target && now + FRAME_MS < until)
             until = now + FRAME_MS;
-        if (!chimed && chime_at < until)
-            until = chime_at;
-        if (chimed && chime_ends < until)
+        if (now < chime_ends && chime_ends < until)
             until = chime_ends;
         u64 wait = until > now ? until - now : 0;
         if (done || box < 0) {

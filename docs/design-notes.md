@@ -319,7 +319,7 @@ The first build uses a Toolbox list to browse folders and launch apps. The deskt
 - New Folder, Rename and read-only Get Info work in both views. Rename keeps the item in its folder. Folder colour editing is planned.
 - **Edit:** Undo, Cut, Copy, Paste, Select All
 - **View:** As Icons, As List and sorting by any detail column. Show Hidden Files is planned.
-- **Jump:** Home, Apps, System, disks, recent folders
+- **Jump:** Home, Apps, System, disks, recent folders. Apps combines shared, personal and system application packages, labelling names that clash.
 - **Special:** Empty Bin, Restart, Shut Down
 - The Toolbox adds the Window menu when two or more Scout windows are open.
 

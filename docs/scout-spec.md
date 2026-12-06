@@ -63,3 +63,11 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - Scout and the CLI `rename` command use `gs_rename_in_folder(path, name)`. This is an explicit mode of the existing rename/move call, approved by Paul. The kernel checks the name and collision under the filesystem lock. `move` keeps path mode, which can move an item into an existing folder.
 - Verified in local QEMU on a private test disk: created and inspected folders in both views and in the text shell, and confirmed that a duplicate name leaves the existing folder intact.
 - Verified Rename in both desktop views and in the text shell, including a collision with the existing Apps folder. The CLI checks covered a successful file rename with its contents preserved, a folder-name collision, a locked file and moving a file into Apps.
+
+## One Apps view
+
+- **Jump → Apps** combines the application packages in `/Apps`, `Home/Apps` and `System/Utilities`. It uses the names library's locations for the signed-in person, so System Settings appears alongside shared and personal apps.
+- Show every package when app names clash, including names differing only by case (Paul's choice). Prefix the clashing names with Shared, Personal or System so the origin stays visible on a narrow icon label. Open uses the exact package path. The shell keeps its existing name and alias rules.
+- Get Info shows the package's real folder. New Folder and Rename are disabled in this combined view. Browse the real folders to manage their contents.
+- Verified in local QEMU on a private test disk with two packages named GS Edit. Both appeared in List and Icon views. Opening Shared launched GS Edit, while opening Personal launched the separate test binary in the personal package.
+- The desktop's single Apps icon will open this same view. Automatic launch at Desktop login and the layer for Apps, Home, Common and personal desktop items need the coordinated login and window server work.
