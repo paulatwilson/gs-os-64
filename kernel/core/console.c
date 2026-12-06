@@ -27,7 +27,11 @@
  *     console is redrawn from its record.
  *   - The screen's size is asked of the terminal on the other end of the
  *     serial line, which answers as if keys were typed (see
- *     size_query). On the Pi the screen driver will simply know it. */
+ *     size_query). On the Pi the screen driver will simply know it.
+ *   - On the desktop a shell console can have a window of its own (GS/Term
+ *     in a window, desktop-spec piece 4 step 7): its own size, and its own
+ *     copy of everything printed on it, so every window keeps up at once,
+ *     in front or not. See "Windows" below. */
 
 #include "console.h"
 #include "gs_api.h"
@@ -54,6 +58,12 @@ struct console {
     int full_screen;                   /* task id drawing the whole screen, 0 = none */
     int key_watcher;                   /* rung when a key comes (GS_CONSOLE_KEY_BELL), 0 = none */
     u32 key_bell;
+    /* Its window (see "Windows"): */
+    int win_owner;                     /* the GS/Term drawing it, 0 = none */
+    int win_rows, win_cols;
+    u32 win_head, win_tail;            /* into win_copy[console] */
+    bool win_lost;                     /* the copy filled up */
+    bool win_replay;                   /* start the copy again from the record */
 };
 
 static struct console cons[GS_CONSOLES];
@@ -81,6 +91,43 @@ static u32 mirror_head, mirror_tail;
 static volatile int mirror_owner;      /* task id, 0 = none */
 static bool mirror_lost;
 static volatile bool size_fixed;       /* GS/Term has said the size */
+
+/* Windows. A system program (GS/Term) may give a shell console a window
+ * of its own (GS_CONSOLE_SET_SIZE naming the console). From then on that
+ * console has its own size, and everything printed on it is copied for
+ * that program alone (GS_CONSOLE_MIRROR naming it), in front or not;
+ * nothing waits for the front. Keys are typed into it by name
+ * (GS_CONSOLE_TYPE naming it). The copy starts with the console's
+ * record, and starts again from it if it ever fills up. */
+#define WIN_COPY 32768                 /* room for a whole record and more */
+static u8 win_copy[GS_CONSOLES][WIN_COPY];
+
+static bool windowed(int c)            /* interrupts off */
+{
+    return c > 0 && c < GS_CONSOLES && cons[c].win_owner != 0;
+}
+
+static void win_put(struct console *k, int c, u8 ch)   /* interrupts off */
+{
+    if (k->win_lost || k->win_replay)
+        return;
+    u32 next = (k->win_head + 1) % WIN_COPY;
+    if (next == k->win_tail) {
+        k->win_lost = true;
+        return;
+    }
+    win_copy[c][k->win_head] = ch;
+    k->win_head = next;
+}
+
+static void win_puts(struct console *k, int c, const u8 *buf, u64 n)
+{
+    for (u64 i = 0; i < n; i++) {
+        if (buf[i] == '\n')
+            win_put(k, c, '\r');      /* as the serial line sends it */
+        win_put(k, c, buf[i]);
+    }
+}
 
 /* The serial line can be quiet (Paul's choice, 5 Dec 2026): while GS/OS is
  * on the screen, the serial line shows no login and no copy of the
@@ -179,9 +226,9 @@ static bool request_shell(void)       /* interrupts off */
 
 /* ---- Keys ---- */
 
-static void deliver(int c)             /* interrupts off */
+static void deliver_to(int to, int c)  /* interrupts off */
 {
-    struct console *k = &cons[front];
+    struct console *k = &cons[to];
     u32 next = (k->head + 1) % RING;
     if (next != k->tail) {
         k->in[k->head] = (u8)c;
@@ -189,6 +236,11 @@ static void deliver(int c)             /* interrupts off */
     }
     if (k->key_watcher)
         task_ring(k->key_watcher, k->key_bell);
+}
+
+static void deliver(int c)             /* interrupts off */
+{
+    deliver_to(front, c);
 }
 
 /* While a size question is out, watch the keys for the terminal's answer,
@@ -387,6 +439,19 @@ i64 console_write(const u8 *buf, u64 len)
                 break;
             }
             struct console *k = &cons[c];
+            bool drawer = k->full_screen && k->full_screen == task_current()->id;
+            if (windowed(c)) {                      /* its own window: never waits */
+                if (!drawer)
+                    record(k, chunk, n);
+                if (!k->full_screen || drawer)
+                    win_puts(k, c, chunk, n);
+                if (c == front && !serial_quiet && !focus_held() && !redrawing && !redraw_wanted &&
+                    (!k->full_screen || drawer))
+                    for (u64 i = 0; i < n; i++)
+                        hal_console_putc((char)chunk[i]);
+                irq_restore(flags);
+                break;
+            }
             bool on_screen = c == front;
             if (on_screen && (focus_held() || redrawing || redraw_wanted)) {
                 irq_restore(flags);                 /* wait our turn */
@@ -396,7 +461,6 @@ i64 console_write(const u8 *buf, u64 len)
             /* A full-screen program's drawing isn't recorded: it draws
              * again when asked. Others' output is recorded but kept off
              * the screen while it's covered. */
-            bool drawer = k->full_screen && k->full_screen == task_current()->id;
             if ((c == 0 || k->open) && !drawer)     /* a closed console: nowhere to go */
                 record(k, chunk, n);
             if (k->full_screen && !drawer)
@@ -440,7 +504,9 @@ void console_note(const char *fmt, ...)
     struct console *k = &cons[c];
     if (c == 0 || k->open)
         record(k, (const u8 *)b.text, b.len);
-    if (c == front && !focus_held())
+    if (windowed(c))
+        win_puts(k, c, (const u8 *)b.text, b.len);
+    else if (c == front && !focus_held())
         for (u32 i = 0; i < b.len; i++)
             put(b.text[i]);
     if (serial_quiet)                  /* a quiet serial line still hears about trouble */
@@ -471,8 +537,14 @@ static void redraw(void)
     for (const char *s = reset; *s; s++)
         put(*s);
 
-    /* A full-screen program draws itself: ask it to. */
+    /* A full-screen program draws itself: ask it to (unless it's in a
+     * window, which is drawn already; the serial line just shows less). */
     flags = irq_save();
+    if (k->full_screen && windowed(front)) {
+        redrawing = false;
+        irq_restore(flags);
+        return;
+    }
     if (k->full_screen) {
         u32 next = (k->head + 1) % RING;
         if (next != k->tail) {
@@ -555,8 +627,12 @@ void console_release_for(int id)
     for (int c = 0; c < GS_CONSOLES; c++) {
         if (cons[c].key_watcher == id)
             cons[c].key_watcher = 0;
+        if (cons[c].win_owner == id)
+            cons[c].win_owner = 0;      /* back to an ordinary console */
         if (cons[c].full_screen == id) {
             cons[c].full_screen = 0;
+            if (windowed(c))
+                cons[c].win_replay = true;
             if (c == front)
                 redraw_wanted = true;   /* put back what it covered */
         }
@@ -570,6 +646,13 @@ void console_release_for(int id)
 static i64 size_query(void)
 {
     int c = my_console();
+    u64 wf = irq_save();
+    if (windowed(c)) {                 /* its window's size: nothing to ask */
+        i64 r = ((i64)cons[c].win_rows << 16) | cons[c].win_cols;
+        irq_restore(wf);
+        return r;
+    }
+    irq_restore(wf);
     bool may_ask = focus_mine() || (c == front && !focus_held() && !redrawing && !redraw_wanted);
     /* A terminal that hasn't answered twice won't: stop asking, so
      * programs don't wait each time. They get the size last known. */
@@ -606,6 +689,75 @@ void console_wait_hotkey(void)
     u64 seen = hotkey_count;
     while (hotkey_count == seen && !task_stopping())
         task_sleep(20);
+}
+
+/* Starts console c's window copy again: the reset the kernel's redraw
+ * sends, then its record, or, for a full-screen program, a request to
+ * draw itself. The copy is empty when this is called, and the record
+ * fits in it. Interrupts off. */
+static void win_restart(int c)
+{
+    struct console *k = &cons[c];
+    static const char reset[] = "\x1b[?1049l\x1b[0m\x1b[?25h\x1b[?7h\x1b[2J\x1b[H";
+    k->win_head = k->win_tail = 0;
+    k->win_lost = k->win_replay = false;
+    win_puts(k, c, (const u8 *)reset, sizeof(reset) - 1);
+    if (k->full_screen) {
+        deliver_to(c, GS_KEY_REDRAW);
+        return;
+    }
+    u32 start = 0, count = k->out_next;
+    if (k->out_full) {                 /* from after the oldest line break, as redraw does */
+        start = k->out_next;
+        count = HISTORY;
+        for (u32 i = 0; i < HISTORY; i++) {
+            if (k->out[(start + i) % HISTORY] == '\n') {
+                start = (start + i + 1) % HISTORY;
+                count = HISTORY - i - 1;
+                break;
+            }
+        }
+    }
+    for (u32 i = 0; i < count; i++) {
+        u8 ch = k->out[(start + i) % HISTORY];
+        win_puts(k, c, &ch, 1);
+    }
+}
+
+/* The console named in a call's top half (console + 1; 0: none). */
+static int named_console(u64 arg2)
+{
+    return (int)(arg2 >> 32) - 1;
+}
+
+/* Reads console c's window copy for its owner (GS_CONSOLE_MIRROR). */
+static i64 win_read(struct process *p, int c, u64 buf, u64 len)
+{
+    u8 chunk[256];
+    u64 got = 0;
+    int me = task_current()->id;
+    while (got < len) {
+        u64 n = 0;
+        u64 flags = irq_save();
+        struct console *k = &cons[c];
+        if (!k->open || k->win_owner != me) {
+            irq_restore(flags);
+            return got ? (i64)got : GS_ERR_NOT_FOUND;
+        }
+        if (k->win_tail == k->win_head && (k->win_lost || k->win_replay))
+            win_restart(c);            /* caught up: start again from the record */
+        while (n < sizeof(chunk) && got + n < len && k->win_tail != k->win_head) {
+            chunk[n++] = win_copy[c][k->win_tail];
+            k->win_tail = (k->win_tail + 1) % WIN_COPY;
+        }
+        irq_restore(flags);
+        if (!n)
+            break;
+        if (copy_to_user(p, buf + got, chunk, n))
+            return GS_ERR_BAD_ADDRESS;
+        got += n;
+    }
+    return (i64)got;
 }
 
 /* ---- Managing consoles (GS_CALL_CONSOLE) ---- */
@@ -705,6 +857,7 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
                 k->out_full = false;
                 k->clear_seen = 0;
                 k->full_screen = 0;
+                k->win_owner = 0;
                 r = i;
                 break;
             }
@@ -720,6 +873,7 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         stop_programs_on((int)arg);
         flags = irq_save();
         cons[arg].open = false;
+        cons[arg].win_owner = 0;
         if (front == (int)arg) {
             int n = next_open((int)arg);
             set_front(n > 0 ? n : 0);
@@ -740,6 +894,8 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
                 k->full_screen = me;
         } else if (k->full_screen == me) {
             k->full_screen = 0;
+            if (windowed(c))
+                k->win_replay = true;       /* its window too */
             if (c == front)
                 redraw_wanted = true;       /* put back what it covered */
         }
@@ -753,6 +909,12 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
     case GS_CONSOLE_MIRROR: {         /* (buffer, length) -> bytes */
         if (!system)
             return GS_ERR_DENIED;
+        if (arg2 >> 32) {             /* (buffer, length | (console + 1) << 32): its window's copy */
+            int c = named_console(arg2);
+            if (c <= 0 || c >= GS_CONSOLES)
+                return GS_ERR_NOT_FOUND;
+            return win_read(p, c, arg, arg2 & 0xffffffffu);
+        }
         int me = task_current()->id;
         u8 chunk[256];
         u64 got = 0;
@@ -792,6 +954,42 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
     case GS_CONSOLE_SET_SIZE:         /* (rows << 16 | columns), 0 = ask again */
         if (!system)
             return GS_ERR_DENIED;
+        if (arg2 >> 32) {             /* (size, (console + 1) << 32): its window; 0 = no window */
+            int c = named_console(arg2), me = task_current()->id;
+            u32 rows = GS_SIZE_ROWS(arg), cols = GS_SIZE_COLUMNS(arg);
+            if (c <= 0 || c >= GS_CONSOLES)
+                return GS_ERR_NOT_FOUND;
+            if (arg && (rows < 2 || rows >= 1000 || cols < 10 || cols >= 1000))
+                return GS_ERR_BAD_CALL;
+            flags = irq_save();
+            struct console *k = &cons[c];
+            if (!k->open) {
+                r = GS_ERR_NOT_FOUND;
+            } else if (k->win_owner && k->win_owner != me && task_alive(k->win_owner)) {
+                r = GS_ERR_BUSY;                /* another window has it */
+            } else if (!arg) {
+                if (k->win_owner == me) {
+                    k->win_owner = 0;
+                    if (c == front)
+                        redraw_wanted = true;
+                }
+            } else {
+                bool fresh = k->win_owner != me;
+                bool changed = (int)rows != k->win_rows || (int)cols != k->win_cols;
+                k->win_owner = me;
+                k->win_rows = (int)rows;
+                k->win_cols = (int)cols;
+                if (fresh) {
+                    k->win_head = k->win_tail = 0;
+                    k->win_lost = false;
+                    k->win_replay = true;       /* starts with the record (win_read) */
+                } else if (changed && k->full_screen) {
+                    deliver_to(c, GS_KEY_REDRAW);   /* a new size: draw again */
+                }
+            }
+            irq_restore(flags);
+            return r;
+        }
         if (arg) {
             u32 rows = GS_SIZE_ROWS(arg), cols = GS_SIZE_COLUMNS(arg);
             if (rows < 2 || rows >= 1000 || cols < 10 || cols >= 1000)
@@ -806,14 +1004,26 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
     case GS_CONSOLE_TYPE: {           /* (buffer, length): keys from the keyboard */
         if (!system)
             return GS_ERR_DENIED;
-        if (arg2 > 256)
+        int to = named_console(arg2);   /* length | (console + 1) << 32: into that one */
+        u64 len = arg2 & 0xffffffffu;
+        if (len > 256)
             return GS_ERR_TOO_BIG;
+        if (to >= 0 && (to == 0 || to >= GS_CONSOLES || !cons[to].open))
+            return GS_ERR_NOT_FOUND;
         u8 keys[256];
-        if (copy_from_user(p, keys, arg, arg2))
+        if (copy_from_user(p, keys, arg, len))
             return GS_ERR_BAD_ADDRESS;
         flags = irq_save();
-        for (u64 i = 0; i < arg2; i++)
-            key_byte(keys[i]);
+        for (u64 i = 0; i < len; i++) {
+            if (to < 0)
+                key_byte(keys[i]);
+            else if (keys[i] == GS_KEY_TASK_MENU)
+                hotkey_count++;
+            else if (keys[i] == GS_KEY_NEW_SHELL)
+                request_shell();
+            else
+                deliver_to(to, keys[i]);  /* Ctrl-N too: the window's program handles it */
+        }
         irq_restore(flags);
         return GS_OK;
     }

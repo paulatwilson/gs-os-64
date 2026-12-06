@@ -880,7 +880,27 @@ Tested in QEMU (text, a fresh test disk, 6 Dec 2026):
 
 Found for bit 2: the shell has no `>` (nothing to check there); `copy` never writes over an existing file; `filetype` asks "Change it?" before finding the file is claimed.
 
+Paul accepted bit 1 (6 Dec 2026, 20:22), tested on his Mac with `claimtest`.
+
 Known: a claim on a file its holder deletes stays until the program ends or releases it by the old path (which no longer finds it); harmless, since ids are never reused. Defrag can't rewrite a claimed file (it needs U).
+
+### Piece 4, step 5, bit 2 done (6 Dec 2026): refusals name the program, and each program knows its app
+
+- **Question 58: who holds a claim** (Paul's choice A). `GS_CLAIM_HOLDER` (path) gives the holder's task id, or 0; it needs only to find the file. libgs: `gs_claim_holder(path)`, and `gs_error_about(path, err)`, which is `gs_error_text` except that a busy file names its program, "In use by GS Edit", or "In use by another program" if it isn't one of yours (the task list shows only your own). Chosen over keeping the general message and over the holder giving a description with each claim.
+- **Question 59: name and UUID from the package** (Paul's choice A). A program's task name was already its package's (the shell and `open` run the APP folder, so GS Edit runs as "GS Edit"; plain commands as their own name). New: the kernel keeps which app it is, `struct process.app_id`: the APP folder's UUID, or a plain program's own (`find_program`), shown as `gs_task_info.app`. It stays the same if the app is renamed or moved, or its program replaced. For bit 5: "is this app already running for this person?" by UUID, and its letterbox can be named after the UUID within today's letterbox rules. Chosen over the name alone and over a display name in `package.info`.
+- **The programs that write files, checked:**
+  - `delete`, `rename`, `move`: "In use by GS Edit" (`gs_error_about`).
+  - `filetype`: says the file is in use before asking "Change it?", not after.
+  - `copy`: nothing to do. It only reads the file it copies, and never writes over an existing file.
+  - The shell has no `>`.
+  - `System/nameupdate` and the name lists: nothing to do. They claim the lists they write, and a holder is never refused.
+  - Tidy and Defrag (`housekeep.c`): a claimed file is left as it is, saying who has it.
+  - **For other sessions** (their files, not changed here): GS Edit (`gsedit.c`, `why`), GS BASIC (`gsbasic.c`, `say`) and Scout (`scout.c`, `show_error`) already show "In use by another program" when refused. To name the program, each can use `gs_error_about(path, err)` in place of `gs_error_text(err)`. GS Edit's claiming its own files comes with bit 4.
+- `claimtest` (in the tree since f8cac1c, test only) gained `-tasks`: each of your programs with its app UUID.
+
+Tested in QEMU (text, a fresh test disk): with `notes.txt` claimed by `claimtest` in shell 2, from shell 3 `delete`, `rename`, `move` and `filetype ... BAS` all said "In use by claimtest" (`filetype` without asking first). `claimtest -tasks` showed GS Edit (running in shell 1) as "GS Edit" with app `01a24d1b-6f8d-7b9d-8aad-f4e9504980cb`, the same UUID as its folder `/Main Drive/Apps/GS Edit`; the three shells shared one app UUID; the system's own tasks show none. Text unchanged: the 27 Linux byte-for-byte runs identical, no errors. The merged tree (with the other sessions' work in progress) builds cleanly. Not tested: a busy file held by another person's program (it should say "another program").
+
+Paul accepted bit 2 (6 Dec 2026, 20:51).
 
 ## Scout at Desktop login
 
@@ -909,6 +929,43 @@ Needed first for Scout: dragging icons onto the Bin. Scout already has Move to B
 1. The window server: the picture, over, left, the answer and the pointer signs, drop, done and Esc. Tested with `windowtest` (drag a box from one window into another).
 2. The Toolbox: picking several items in lists and icon grids (Paul's ask, 6 Dec 2026: highlight several and drag them together; how you pick them to be asked before this bit), `tb_start_drag`, `TB_EVENT_DRAG_OVER` and `TB_EVENT_DROP`, `tb_drag_answer`; lists and icon grids start a drag by themselves and light the row under the pointer.
 3. Scout: drag to the Bin, into folders, windows and the desktop; the move and copy rules; the Bin lights up.
+
+### Drag and drop, bit 1 built (6 Dec 2026): the window server carries a drag
+
+Not yet hand-tested by Paul or committed. Changed: `windowserver.h`, `userland/system/windowserver.c`, libgs `userland/lib/windowserver.c`, `windowtest.c`. No kernel change.
+
+- **The protocol** (`windowserver.h`, "Drag and drop"): `WINDOWSERVER_DRAG` (23) and `WINDOWSERVER_DRAG_ANSWER` (24); events `WS_DRAG_OVER` (13), `WS_DRAG_LEFT` (14), `WS_DROP` (15) and `WS_DRAG_DONE` (16); answers `WS_DRAG_NO`, `_MOVE`, `_COPY`. The share holds a head, the items (a file id and where its path is), the paths, then the picture (at most 1024 by 1024 dots, premultiplied, drawn already faded by the program). The list's room is fixed at 256 KB.
+- **libgs:** `gs_drag_new`, `gs_drag_picture`, `gs_drag_add_file`, `gs_drag_free`, `gs_window_drag`, `gs_window_drag_answer`; for drops `gs_drop_open`, `gs_drop_file`, `gs_drop_close` (which checks the list again).
+- **The window server:** a drag is taken only from the window whose press is still held, and one at a time. A share it's given is always opened and dropped, so a refused one isn't kept for ever. The picture is drawn over everything, the menu bar included. On a drop it copies the list (not the picture) into a share of its own and gives it to the target, since only a share's maker may give it. The starter gets `WS_DRAG_DONE`, then its `WS_BUTTON_UP`. Esc ends a drag; other keys are held back while one is on. A change in the keys held (the system key) asks the window under it again. Nobody took it: the picture slides back in 200 ms. A window closing mid-drag is handled either way round.
+- **The pointer's signs:** a red badge with a bar (no) or a green one with a + (copy), below the arrow's right; plain for move.
+- **A press on the desktop layer is now held** like one in a window (`captured`), so it gets moves and the button's letting go, and Scout can start drags from desktop icons in bit 3. The Toolbox ignores both for now.
+- **`windowtest`:** each window has a chip (top right). Press it and move 4 points to drag it, as a pretend file. Windows 1 and 3 take it (a move, or a copy with the system key held) and light up while it's over them; Window 2 says no. Each shows what was dropped on it and how its own last drag ended.
+
+Tested in QEMU on the Mac (hvf, a test disk, 2560 by 1440): chip 3 dragged over Window 1 (lit, the faded chip above it), let go: Window 1 "dropped (move, 1 item): /Pretend/Window 3 chip", Window 3 "my last drag: moved"; over Window 2: not lit, let go, the chip slid back, "nobody took it"; over the empty desktop, the same; Esc over Window 1: unlit, "nobody took it"; the system key held over Window 1: "dropped (copy...)", "copied". A double-click on Main Drive still opened Scout. Not seen: the pointer's signs (QEMU's screendump doesn't show the pointer), for Paul to check by hand.
+
+Known: after Esc the press is still held, so the window it started in gets moves again until it's let go (the Toolbox must start only one drag a press, bit 2).
+
+## GS/Term in windows (piece 4, step 7): decisions (6 Dec 2026)
+
+- **Question 63: step 7 now, Paste later** (Paul's choice A). Built ahead of step 5's bits 2 to 5 and step 6. Edit's Paste is there, greyed, until the Scrap program exists. Chosen over building the Scrap first and over keeping the planned order.
+- **Question 64: no GS/Term window at Desktop login** (Paul's answer). CLI mode is exactly as before (GS/Term on the whole screen). In Desktop mode you open GS Term from Apps when you want a shell. This replaces step 7's "Desktop mode opens one at login".
+- **Question 65: the Apps item is `System/Utilities/GS Term`** (Paul's choice A), with Scout, Defrag and System Settings; it shows in Scout's Apps view. A name can't hold "/", so it's "GS Term".
+
+### Built (6 Dec 2026), not yet hand-tested by Paul or committed
+
+Changed: `kernel/core/console.c`, `common/include/gs_api.h`, libgs `gs.c`, `gs.h`, `keyboard.c`, `keyboard.h`, `userland/system/gsterm.c`, `login.c`, `windowserver.c` (one rule), the `Makefile` (the GS Term app), and new `userland/apps/terminal.c`. No new kernel call.
+
+- **The kernel** (`console.c`, "Windows"): a shell console can have a window of its own. The three GS/Term calls take a console in the second argument's top half: `GS_CONSOLE_SET_SIZE` gives it its own size (and makes the caller its window), `GS_CONSOLE_MIRROR` reads everything printed on it, in front or not (a 32 KB copy each, starting with its record, started again from the record if it fills up), and `GS_CONSOLE_TYPE` types into it. Nothing on a windowed console waits for the front. A new size sends a full-screen program `GS_KEY_REDRAW`. libgs: `gs_console_window`, `gs_console_window_read`, `gs_console_type_into`.
+- **One GS/Term per window** (`gsterm --window N`, run as the system by login). Its terminal code is unchanged; it draws into a picture of its own and copies what changed into the window's free picture. Letters in the Toolbox's cell, 8 by 16 points, 4 points of padding; opens at 80 by 24. Resizing goes by whole cells and keeps the text; GS Edit and GS BASIC inside lay themselves out again.
+- **Keys** typed into the window go to its shell (libgs `gs_key_terminal`: the same codes the window server types in CLI mode). Ctrl-N does nothing in a window (one window per shell). Ctrl-E opens another shell, in a window.
+- **Menus:** Shell (New Shell, Close Shell), Edit (Paste, greyed). Shortcuts: system key (Ctrl-Option on the Mac) and N, W, and M to zoom.
+- **Closing:** the close box, Close Shell, or `exit` closes the window and its shell. `logout` in a window ends the session.
+- **GS Term app** (`terminal.c`, alias `term`): asks login for another shell, as `newshell` does; login opens it in a window on the desktop (in CLI mode, an ordinary new shell).
+- **Window server:** a second copy of the same program cascades instead of landing on the first one's remembered place (`name_has_window`).
+
+Tested in QEMU (hvf, 2560 by 1440, fresh test disks): GS Term from Scout's Apps and `term` on the serial shell each open a window; typing, `catalog` with icons, `help`; resizing bigger and smaller, with GS Edit inside following; Ctrl-Option-N opens a second, cascaded window; GS BASIC counting in a back window keeps going and shows when it's uncovered; the close box and `exit` close windows and shells. CLI mode: full screen as before, Ctrl-E, GS Edit, Ctrl-N with the record played back.
+
+Known: the window's inside is GS/Term's #1C1C24, the same as the desktop, so where it meets the desktop it has no edge. Each window plays its own GS BASIC sound (no "front only" yet). The GS Term app uses the default app icon. The window server's own copy of the key codes (`terminal_bytes`) could now use libgs's.
 
 ## Stages
 

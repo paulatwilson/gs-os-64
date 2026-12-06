@@ -349,8 +349,33 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
                 return true;
             continue;
         }
+        /* Drag and drop: the press held, and drags over our windows. */
+        if (in.kind == TBX_MOVED || in.kind == TBX_LET_GO || in.kind == TBX_DRAG_OVER) {
+            int used = in.kind == TBX_MOVED ? tbw_moved(in.x, in.y, e)
+                     : in.kind == TBX_LET_GO ? tbw_let_go(e)
+                     : tbw_drag_over(in.window, in.row, in.col, in.mods, e);
+            needs_paint = true;
+            if (used == 2)
+                return true;
+            continue;
+        }
+        if (in.kind == TBX_DRAG_LEFT) {
+            tbw_drag_left();
+            needs_paint = true;
+            continue;
+        }
+        if (in.kind == TBX_DROP) {
+            tbw_drop(in.window, in.row, in.col, in.mods, in.how, e);
+            needs_paint = true;
+            return true;
+        }
+        if (in.kind == TBX_DRAG_DONE) {
+            tbw_drag_done(in.how, e);
+            return true;
+        }
         if (in.kind == TBX_CLICK || in.kind == TBX_FOCUS_CLICK) {
             bool focus_only = in.kind == TBX_FOCUS_CLICK;
+            tbw_press_at(in.x, in.y, in.mods);
             int used = focus_only ? 0 : tbc_popup_click(in.window, in.row, in.col, e);
             if (used == 0)
                 used = tbw_click(in.window, in.row, in.col, focus_only, e);

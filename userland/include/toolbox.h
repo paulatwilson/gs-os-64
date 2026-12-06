@@ -90,6 +90,16 @@ enum {
     TB_EVENT_SELECT,    /* a list's highlight moved: `control`, `item` = the row
                            (Return on the row still gives TB_EVENT_CONTROL) */
     TB_EVENT_COLUMN,    /* a list heading was clicked: `control`, `item` = the column */
+    /* Drag and drop (desktop only; see "Drag and drop" below): */
+    TB_EVENT_DRAG_START,/* the picked rows of `control` are being dragged: call
+                           tb_start_drag now, or do nothing to say no */
+    TB_EVENT_DRAG_OVER, /* a drag is over `window`: `control` and `item` the list
+                           and row under the pointer (NULL, -1: none); `flip` the
+                           system key held. Answer with tb_drag_answer */
+    TB_EVENT_DROP,      /* it was dropped there: as DRAG_OVER, `how` TB_DRAG_MOVE or
+                           _COPY (the answer given); tb_drag_file gives the files */
+    TB_EVENT_DRAG_DONE, /* a drag this program started, from `control`, has ended:
+                           `how` TB_DRAG_NO (nobody took it), _MOVE or _COPY */
 };
 
 typedef struct tb_event {
@@ -103,6 +113,9 @@ typedef struct tb_event {
     int item;
     tb_control *control;
     tb_text *text;      /* TB_EVENT_TEXT: the text area */
+    int how;            /* TB_EVENT_DROP, _DRAG_DONE: TB_DRAG_ */
+    bool flip;          /* TB_EVENT_DRAG_OVER, _DROP: the system key (or Ctrl-Alt)
+                           is held, which flips move and copy */
 } tb_event;
 
 /* Waits up to `timeout_ms` (or TB_FOREVER) for the next event. Redraws
@@ -349,6 +362,59 @@ void tb_list_set_icon(tb_control *list, int row, const struct ink_picture *icon)
  * row's picture and first column as its label. Selection, row numbers
  * and events carry across views. Text keeps the list layout. */
 void tb_list_icon_grid(tb_control *list, bool on);
+
+/* Picking several rows (Paul's choice, 6 Dec 2026: as on macOS, Linux
+ * and Windows). With tb_list_pick_several on, on the desktop: a click
+ * picks one row; Shift-click picks every row from the last one clicked
+ * to this one; the system key (or Ctrl-Alt) and a click picks or unpicks
+ * one row, keeping the rest. Each gives TB_EVENT_SELECT. tb_get_value is
+ * the row last clicked or moved to; tb_set_value, and the arrows, pick
+ * just that row. A click on a row already picked keeps the others picked
+ * until the button's let go, so they can be dragged together. Text has
+ * no mouse, so there only one row is ever picked. Fewer rows than before
+ * (tb_list_set_count) picks just the value's row again.
+ * tb_list_picked works on every list: without several, only the value's
+ * row is picked. */
+void tb_list_pick_several(tb_control *list, bool on);
+bool tb_list_picked(tb_control *list, int row);
+void tb_list_pick(tb_control *list, int row, bool on);   /* several only */
+int  tb_list_picked_count(tb_control *list);
+
+/* ---- Drag and drop ----
+ *
+ * Desktop only (desktop-spec, "Drag and drop"); nothing here happens in
+ * text. A drag holds files: each a path and a file id.
+ *
+ * Starting: with tb_list_drags on, pressing on a picked row (or tile)
+ * and moving 4 points before letting go gives TB_EVENT_DRAG_START, once
+ * a press. The program then calls tb_start_drag with the picked rows'
+ * files (tb_list_picked says which); the Toolbox draws them, faded, with
+ * a count when there are several, and the window server carries them.
+ * When it ends the program gets TB_EVENT_DRAG_DONE.
+ *
+ * Taking: any window may be dropped on. As a drag moves over it, the
+ * program gets TB_EVENT_DRAG_OVER each time the row under the pointer
+ * changes (or the system key goes down or up), and answers with
+ * tb_drag_answer: no, move or copy, and the row to light (a folder that
+ * would take it), or -1 to light none (the drop goes to the window). The
+ * pointer shows a "no" sign or a + to match. Not answering is no.
+ * Let go over a yes: TB_EVENT_DROP. The program that takes the files
+ * moves or copies them itself.
+ *
+ * tb_drag_count and tb_drag_file give the files: in TB_EVENT_DROP, the
+ * ones dropped; in TB_EVENT_DRAG_OVER, the ones being dragged if this
+ * program started the drag (0 if another did). Good until the next
+ * tb_next_event. */
+#define TB_DRAG_NO    0
+#define TB_DRAG_MOVE  1
+#define TB_DRAG_COPY  2
+void tb_list_drags(tb_control *list, bool on);
+/* `ids`: `count` file ids of 16 bytes (gs_file_info.id), or NULL. False
+ * if it can't start: not on the desktop, no press held, or no memory. */
+bool tb_start_drag(tb_control *list, int count, const char *const *paths, const u8 (*ids)[16]);
+void tb_drag_answer(int how, int row);
+int  tb_drag_count(void);
+const char *tb_drag_file(int i, u8 id[16]);   /* NULL past the end; `id` may be NULL */
 
 /* ---- Dialog Manager ----
  *

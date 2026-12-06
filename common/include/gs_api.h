@@ -169,6 +169,18 @@ enum {
  * and says how big its screen is (GS_CONSOLE_SET_SIZE), so GS_CONSOLE_SIZE
  * answers with that instead of asking the serial terminal. Both stop
  * when GS/Term ends. */
+/* GS/Term in a window (desktop-spec, piece 4 step 7): the same three
+ * calls, naming a shell console as (console + 1) << 32 in the second
+ * argument, give that console a window of its own. GS_CONSOLE_SET_SIZE
+ * (size, named) makes the caller its window (GS_ERR_BUSY if another has
+ * it) with that size, which GS_CONSOLE_SIZE then answers on it; a new
+ * size sends a full-screen program GS_KEY_REDRAW; size 0 ends the
+ * window. GS_CONSOLE_MIRROR (buffer, length | named) reads everything
+ * printed on that console, in front or not, starting with its record
+ * (as a redraw does) and starting again from it if the copy fills up;
+ * GS_ERR_NOT_FOUND once the console has closed. GS_CONSOLE_TYPE (keys,
+ * length | named) types into it: Ctrl-T and Ctrl-E act as ever, Ctrl-N
+ * goes to it. Nothing on a windowed console waits for the front. */
 #define GS_KEY_REDRAW       0x0c       /* Ctrl-L: please draw the screen again */
 
 #define GS_KEY_TASK_MENU    0x14       /* Ctrl-T */
@@ -196,6 +208,8 @@ enum {
  * the program ends. libgs gs_claim waits; the call itself never does. */
 #define GS_CLAIM_TRY      1          /* claim it, or GS_ERR_BUSY */
 #define GS_CLAIM_RELEASE  2          /* give it back */
+#define GS_CLAIM_HOLDER   3          /* -> the task id holding it, 0 if none
+                                        (needs only to find the file) */
 
 #define GS_QUIT_LISTEN      1          /* (1 on, 0 off): this program answers quit requests */
 #define GS_QUIT_ASK         2          /* (task id): ask it to quit; GS_ERR_NOT_LISTENING if it doesn't listen */
@@ -422,6 +436,8 @@ struct gs_task_info {
     u64  ticks;              /* CPU used, in heartbeats */
     int  is_program;         /* 1 = a program, 0 = part of the system */
     int  console;            /* which console it uses (0 = the system's) */
+    u8   app[16];            /* which app it is: its APP folder's id, or a plain
+                                program's own; all 0 for the system's tasks */
 };
 
 struct gs_identity {         /* for GS_CALL_SPAWN_AS */

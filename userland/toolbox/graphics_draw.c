@@ -502,6 +502,10 @@ static void list_row(int row, int col, int cols, int look)
     case TBP_ROW_CHOSEN:      ink_round_rect(cv, x, Y(row), w, CH, 4, BLUE); break;
     case TBP_ROW_CHOSEN_AWAY: ink_round_rect(cv, x, Y(row), w, CH, 4, AWAY); break;
     case TBP_ROW_GREY_CHOSEN: ink_round_rect(cv, x, Y(row), w, CH, 4, CONTROL_OFF); break;
+    case TBP_ROW_TARGET:      /* a drag would drop on it (question 61) */
+        ink_round_rect(cv, x, Y(row), w, CH, 4, AWAY);
+        ring(x, Y(row), w, CH, 4, 1.5f, BLUE);
+        break;
     case TBP_ROW_HEADING:     ink_rect(cv, x, Y(row) + CH - 1, w, 0.8f, EDGE); break;
     default: break;
     }
@@ -513,7 +517,8 @@ static int list_cell(int row, int col, int max, const char *text, int colour, in
     float size = TEXT_SIZE;
     switch (look) {
     case TBP_ROW_HEADING:     c = HEADING; size = SMALL_SIZE; break;
-    case TBP_ROW_CHOSEN:      c = WHITE; break;
+    case TBP_ROW_CHOSEN:
+    case TBP_ROW_TARGET:      c = WHITE; break;
     case TBP_ROW_CHOSEN_AWAY: c = TEXT; break;
     case TBP_ROW_GREY:
     case TBP_ROW_GREY_CHOSEN: c = DIM; break;
@@ -541,6 +546,10 @@ static void grid_item(int row, int col, int cols, const char *name,
     float center = X(col) + X(cols) / 2;
     float y = Y(row + TBC_TILE_ROWS - 1);
     bool dimmed = look == TBP_ROW_GREY || look == TBP_ROW_GREY_CHOSEN;
+    if (look == TBP_ROW_TARGET) {       /* a drag would drop on it: lit behind the icon */
+        ink_round_rect(cv, center - 30, y - 52, 60, 52, 8, AWAY);
+        ring(center - 30, y - 52, 60, 52, 8, 1.5f, BLUE);
+    }
     if (icon) {
         const float size = 44;
         ink_draw_picture(cv, icon, center - size / 2, y - size - 2, size, size,
@@ -601,6 +610,17 @@ static void character(int row, int col, int span, u32 ch, int look)
                  : look == TBP_CHAR_CONTROL ? HEADING : TEXT;
     if (ch)
         put_letter(row, col, ch, c);
+}
+
+/* A drag's count (question 60): white on a red pill, from x, y. */
+void tbgd_badge(float x, float y, int count)
+{
+    char n[16];
+    snprintf(n, sizeof(n), "%d", count);
+    float tw = ink_text_width(font, TEXT_SIZE, n), h = 20;
+    float w = tw + 12 > h ? tw + 12 : h;
+    ink_round_rect(cv, x, y, w, h, h / 2, INK_HEX(0xe03a3e));
+    ink_text(cv, font, TEXT_SIZE, x + (w - tw) / 2, y + (h - CH) / 2 + base, n, WHITE);
 }
 
 /* ---- A window's picture ---- */

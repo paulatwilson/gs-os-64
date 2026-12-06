@@ -413,6 +413,7 @@ tb_control *tb_new_list(tb_window *w, int row, int col, int rows, int cols,
     if (headings)
         c->headings = tbx_strdup(headings);
     c->sort_column = -1;
+    c->target = -1;
     /* As many columns as there are widths, up to the last (0 or not). */
     c->ncolumns = 1;
     if (widths) {
@@ -428,6 +429,19 @@ tb_control *tb_new_list(tb_window *w, int row, int col, int rows, int cols,
 
 /* ---- Values ---- */
 
+/* Several: just this row picked (none if it's past the end). */
+static void pick_only(tb_control *l, int row)
+{
+    for (int i = 0; i < l->count; i++) {
+        bool on = i == row;
+        if (l->items[i].picked != on) {
+            l->items[i].picked = on;
+            tbx_invalidate();
+        }
+    }
+    l->anchor = row;
+}
+
 int tb_get_value(tb_control *c)
 {
     return c ? c->value : 0;
@@ -441,6 +455,8 @@ void tb_set_value(tb_control *c, int value)
         c->last_click = 0;
         if (value >= c->count) value = c->count - 1;
         if (value < 0) value = 0;
+        if (c->several)
+            pick_only(c, value);
     } else if (c->kind == TBC_BAR) {
         if (value > 100) value = 100;
         if (value < 0) value = 0;
@@ -612,9 +628,14 @@ void tb_list_set_count(tb_control *l, int n)
         free(l->items[i].text);
         memset(&l->items[i], 0, sizeof(l->items[i]));
     }
+    int was = l->count;
     l->count = n;
     if (l->value >= n)
         l->value = n ? n - 1 : 0;
+    if (l->several && (n < was || was == 0))
+        pick_only(l, l->value);
+    if (l->target >= n)
+        l->target = -1;
     tbx_invalidate();
 }
 
@@ -665,6 +686,45 @@ void tb_list_icon_grid(tb_control *list, bool on)
     list->last_click = 0;
     list->top = list->value > 0 ? list->value : 0;
     tbx_invalidate();
+}
+
+void tb_list_pick_several(tb_control *l, bool on)
+{
+    if (!l || l->kind != TBC_LIST || l->several == on)
+        return;
+    l->several = on;
+    pick_only(l, on ? l->value : -1);
+    tbx_invalidate();
+}
+
+bool tb_list_picked(tb_control *l, int row)
+{
+    if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count)
+        return false;
+    return l->several ? l->items[row].picked : row == l->value;
+}
+
+void tb_list_pick(tb_control *l, int row, bool on)
+{
+    if (!l || l->kind != TBC_LIST || !l->several || row < 0 || row >= l->count ||
+        l->items[row].picked == on)
+        return;
+    l->items[row].picked = on;
+    tbx_invalidate();
+}
+
+int tb_list_picked_count(tb_control *l)
+{
+    int n = 0;
+    for (int i = 0; l && l->kind == TBC_LIST && i < l->count; i++)
+        n += tb_list_picked(l, i);
+    return n;
+}
+
+void tb_list_drags(tb_control *l, bool on)
+{
+    if (l && l->kind == TBC_LIST)
+        l->drags = on;
 }
 
 int tbc_grid_columns(const tb_control *list)
@@ -755,9 +815,11 @@ static void paint_grid(tb_control *list, int row, int col, int tiles)
             char name[256];
             cell_text(item->text, 0, name, sizeof(name));
             int look = list->disabled ? TBP_ROW_GREY : TBP_ROW_PLAIN;
-            if (n == list->value)
+            if (tb_list_picked(list, n))
                 look = list->disabled ? TBP_ROW_GREY_CHOSEN :
                        keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY;
+            if (n == list->target && !list->disabled)
+                look = TBP_ROW_TARGET;
             tbp->grid_item(row + dy * TBC_TILE_ROWS, col + dx * TBC_TILE_COLUMNS,
                            TBC_TILE_COLUMNS, name, item->icon, look);
         }
@@ -800,13 +862,14 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
         int n = l->top + i;
         if (n >= l->count)
             break;
-        bool chosen = n == l->value;
+        bool chosen = tb_list_picked(l, n);
         if (l->disabled)
             paint_row(l, first + i, col, cols, l->items[n].text, NULL, l->items[n].icon,
                       chosen ? TBP_ROW_GREY_CHOSEN : TBP_ROW_GREY);
         else
             paint_row(l, first + i, col, cols, l->items[n].text, l->items[n].colour,
-                      l->items[n].icon, !chosen ? TBP_ROW_PLAIN : keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY);
+                      l->items[n].icon, n == l->target ? TBP_ROW_TARGET :
+                      !chosen ? TBP_ROW_PLAIN : keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY);
     }
     /* More above or below: small arrows on the right. */
     if (l->top > 0)

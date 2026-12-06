@@ -239,9 +239,11 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) app $@ System/Utilities/Defrag $(BUILD)/programs/defrag defrag defrag "Tidy a drive so files sit in one piece"
 	@$(MKVOL) app $@ "System/Utilities/System Settings" $(BUILD)/programs/settings settings settings "Change the system settings"
 	@$(MKVOL) app $@ System/Utilities/Scout $(BUILD)/programs/scout scout scout "Browse disks and folders, and open apps"
+	@$(MKVOL) app $@ "System/Utilities/GS Term" $(BUILD)/programs/terminal terminal term "A new shell, in a window on the desktop"
 	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@$(MKVOL) app $@ "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
 	@$(MKVOL) app $@ "Apps/Window Test" $(BUILD)/programs/windowtest windowtest windowtest "Three test windows for the desktop (temporary)"
+	@$(MKVOL) app $@ "Apps/Drag Test" $(BUILD)/programs/dragtest dragtest dragtest "Picking several and drag and drop in the Toolbox (temporary)"
 	@# Icons: the standard ones, then each app's own.
 	@$(MKVOL) folder $@ System/Icons
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \
@@ -253,6 +255,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) icon $@ "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $@ "Apps/GS BASIC" disk/icons/app-gsbasic.svg
 	@$(MKVOL) icon $@ "Apps/Window Test" disk/icons/app-windowtest.svg
+	@$(MKVOL) icon $@ "Apps/Drag Test" disk/icons/app-windowtest.svg
 	@$(MKVOL) icon $@ System/Commands/mount disk/icons/app-mount.svg
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"

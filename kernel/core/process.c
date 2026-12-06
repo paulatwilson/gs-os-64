@@ -393,9 +393,13 @@ static bool inside_package(struct gsfs *fs, const char *path)
 }
 
 /* Find the program file: a BIN, or the binary named inside an APP, and
- * check `r` may run it. `rights` gets what its package lets it do. */
+ * check `r` may run it. `rights` gets what its package lets it do, and
+ * `app_id` which app it is: the APP folder's id, or a plain program's own
+ * (Paul's choice, question 59: it stays the same if the app is renamed,
+ * moved or its program replaced). */
 static int find_program(struct process *parent, struct gsfs *fs, const char *path,
-                        const struct runner *r, struct gsfs_node *prog, u32 *rights)
+                        const struct runner *r, struct gsfs_node *prog, u32 *rights,
+                        u8 app_id[16])
 {
     *rights = 0;
     struct gsfs_node n;
@@ -416,6 +420,7 @@ static int find_program(struct process *parent, struct gsfs *fs, const char *pat
         if (!r->system && inside_package(fs, path))
             return GS_ERR_DENIED;
         *prog = n;
+        memcpy(app_id, n.e.id, 16);
         return GS_OK;
     }
     if (memcmp(n.e.type, "APP", 4) != 0 || !(n.e.flags & GSFS_F_FOLDER))
@@ -448,6 +453,7 @@ static int find_program(struct process *parent, struct gsfs *fs, const char *pat
     if (n.e.owner == GS_UID_SYSTEM && info_node.e.owner == GS_UID_SYSTEM &&
         prog->e.owner == GS_UID_SYSTEM)
         *rights = info.rights;
+    memcpy(app_id, n.e.id, 16);
     return GS_OK;
 }
 
@@ -535,7 +541,8 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
     struct gsfs *fs = files_lock();
     struct gsfs_node prog;
     u32 rights;
-    int err = find_program(parent, fs, path, &r, &prog, &rights);
+    u8 app_id[16];
+    int err = find_program(parent, fs, path, &r, &prog, &rights, app_id);
     if (err) {
         files_unlock();
         return err;
@@ -627,6 +634,7 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         p->gid = prog.e.group;
     }
     p->rights = rights;            /* never passed on: each program gets its own */
+    memcpy(p->app_id, app_id, sizeof(p->app_id));
     /* Launched on the desktop: no console. What it prints goes nowhere,
      * and the Toolbox gives it windows. */
     if (flags & GS_SPAWN_DESKTOP)

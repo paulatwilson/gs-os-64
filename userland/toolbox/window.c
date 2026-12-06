@@ -734,11 +734,122 @@ static int nth(const char *names, int n, char *out, usize max)
     }
 }
 
+/* ---- The press, for picking several and dragging ----
+ * The keys held at a click and where it was, in points; the list row it
+ * picked, whether moving now starts a drag (once a press), and whether
+ * letting go picks just that row (a click on one of several picked). */
+static struct {
+    int x, y, mods;
+    tb_control *list;
+    int row;
+    bool armed, collapse;
+} hold;
+
+/* Is this control still there (not disposed)? */
+static bool alive(const tb_control *c)
+{
+    for (tb_window *w = made; c && w; w = w->made_next)
+        for (tb_control *k = w->controls; k; k = k->next)
+            if (k == c)
+                return true;
+    return false;
+}
+
+void tbw_press_at(int x, int y, int mods)
+{
+    hold.x = x;
+    hold.y = y;
+    hold.mods = mods;
+    hold.list = NULL;
+    hold.armed = hold.collapse = false;
+}
+
+bool tbw_press(tb_control **list, int *x, int *y)
+{
+    if (!hold.list || !alive(hold.list))
+        return false;
+    *list = hold.list;
+    *x = hold.x;
+    *y = hold.y;
+    return true;
+}
+
+int tbw_moved(int x, int y, tb_event *e)
+{
+    if (!hold.armed || !alive(hold.list))
+        return 0;
+    if (x - hold.x < 4 && hold.x - x < 4 && y - hold.y < 4 && hold.y - y < 4)
+        return 1;
+    hold.armed = hold.collapse = false;    /* one drag a press */
+    e->kind = TB_EVENT_DRAG_START;
+    e->control = hold.list;
+    e->window = hold.list->window;
+    e->item = hold.row;
+    return 2;
+}
+
+int tbw_let_go(tb_event *e)
+{
+    tb_control *l = hold.list;
+    bool collapse = hold.collapse && alive(l) && hold.row < l->count;
+    hold.list = NULL;
+    hold.armed = hold.collapse = false;
+    if (!collapse)
+        return 0;
+    tb_set_value(l, hold.row);
+    e->kind = TB_EVENT_SELECT;
+    e->control = l;
+    e->window = l->window;
+    e->item = l->value;
+    return 2;
+}
+
+/* The row of a list at a cell within it: -1 for none, -2 for the
+ * headings. */
+static int row_at(tb_control *c, int dr, int dc)
+{
+    int tiles = tbc_grid_columns(c);
+    int at = dr - (c->headings ? 1 : 0);
+    if (tiles) {
+        int x = dc / TBC_TILE_COLUMNS;
+        int y = dr / TBC_TILE_ROWS;
+        if (x >= tiles || y >= c->at_rows / TBC_TILE_ROWS)
+            return -1;
+        at = y * tiles + x;
+    }
+    if (at < 0)
+        return -2;
+    int row = c->top + at;
+    return row < c->count ? row : -1;
+}
+
+/* A click on a row of a list that picks several, with Shift or the
+ * system key: a range, or one row more or less. */
+static void pick_with_keys(tb_control *c, int row)
+{
+    c->last_click = 0;
+    if (hold.mods & 1) {                    /* Shift: from the last row clicked */
+        int from = c->anchor >= 0 && c->anchor < c->count ? c->anchor : row;
+        int lo = from < row ? from : row, hi = from < row ? row : from;
+        bool keep = TBX_COMMAND_MODS(hold.mods);  /* both: add the range */
+        for (int i = 0; i < c->count; i++)
+            if (i >= lo && i <= hi)
+                tb_list_pick(c, i, true);
+            else if (!keep)
+                tb_list_pick(c, i, false);
+    } else {
+        tb_list_pick(c, row, !c->items[row].picked);
+        c->anchor = row;
+    }
+    c->value = row;
+    tbx_invalidate();
+}
+
 /* What a click does to a control: as a key would, at the place clicked
  * (`dr`, `dc`: the cell within the control). */
 static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_event *e)
 {
-    if (focus_only && (c->kind != TBC_LIST || !c->double_click))
+    if (focus_only && c->kind != TBC_LIST)
         return 1;
     char name[64];
     switch (c->kind) {
@@ -795,16 +906,10 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
     case TBC_LIST: {
         if (!focus_only)
             tb_focus(c);
-        int tiles = tbc_grid_columns(c);
-        int at = dr - (c->headings ? 1 : 0);
-        if (tiles) {
-            int x = dc / TBC_TILE_COLUMNS;
-            int y = dr / TBC_TILE_ROWS;
-            if (x >= tiles || y >= c->at_rows / TBC_TILE_ROWS)
-                return 1;
-            at = y * tiles + x;
-        }
-        if (at < 0) {
+        int row = row_at(c, dr, dc);
+        if (row == -1)
+            return 1;
+        if (row == -2) {
             if (focus_only || !c->clickable_headers)
                 return 1;
             int column = tbc_list_column_at(c, dc);
@@ -816,31 +921,59 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
             e->item = column;
             return 2;
         }
-        int row = c->top + at;
-        if (row >= c->count)
-            return 1;
         e->control = c;
         e->window = c->window;
         e->item = row;
+        hold.list = c;
+        hold.row = row;
+        if (focus_only) {
+            /* The click that brought its window forward picks nothing, but
+             * rows already picked can be dragged from it. */
+            hold.armed = c->drags && tb_list_picked(c, row);
+            if (!c->double_click)
+                return 1;
+        }
+        if (c->several && !focus_only && ((hold.mods & 1) || TBX_COMMAND_MODS(hold.mods))) {
+            pick_with_keys(c, row);
+            hold.armed = c->drags && c->items[row].picked;
+            e->kind = TB_EVENT_SELECT;
+            return 2;
+        }
+        /* A press on one of several picked keeps them all until it's let go. */
+        bool keep = c->several && !focus_only && c->items[row].picked &&
+                    tb_list_picked_count(c) > 1;
+        hold.collapse = keep;
+        if (!focus_only)
+            hold.armed = c->drags;
         if (c->double_click) {
             u64 now = gs_uptime();
             bool twice = !focus_only && c->last_click && c->last_click == click_sequence - 1 &&
                          row == c->click_row && now - c->click_time <= 500;
             if (twice) {
-                tb_set_value(c, row);
+                hold.armed = false;         /* opening, not dragging */
+                if (keep) {
+                    c->value = c->anchor = row;  /* opens them all: they stay picked */
+                    hold.collapse = false;
+                } else {
+                    tb_set_value(c, row);
+                }
                 e->kind = TB_EVENT_CONTROL;
                 return 2;
             }
-            if (!focus_only)
+            if (keep)
+                c->value = c->anchor = row;
+            else if (!focus_only)
                 tb_set_value(c, row);
             c->last_click = click_sequence;
             c->click_time = now;
             c->click_row = row;
             if (focus_only)
                 return 1;
-        } else if (row == c->value) {
+        } else if (row == c->value && !keep) {
             e->kind = TB_EVENT_CONTROL;
             return 2;
+        } else if (keep) {
+            c->value = c->anchor = row;
         } else {
             tb_set_value(c, row);
         }
@@ -872,4 +1005,134 @@ int tbw_click(tb_window *w, int row, int col, bool focus_only, tb_event *e)
             hit = c;
     }
     return hit ? click_control(hit, row - hit->at_row, col - hit->at_column, focus_only, e) : 0;
+}
+
+/* ---- A drag over a window ----
+ * What the program was last asked about, so it's asked again only when
+ * the row under the pointer (or the system key) changes; and the row
+ * lit, if it said yes. */
+static struct {
+    tb_window *w;
+    tb_control *c;
+    int item;
+    bool flip;
+} over;
+static tb_control *lit;
+
+static void light(tb_control *c, int row)
+{
+    if (lit && alive(lit) && lit->target != -1) {
+        lit->target = -1;
+        tbx_invalidate();
+    }
+    lit = c;
+    if (c && c->target != row) {
+        c->target = row;
+        tbx_invalidate();
+    }
+}
+
+/* The list, and its row, at a cell of a window's surface. */
+static tb_control *list_at(tb_window *w, int row, int col, int *item)
+{
+    tb_control *hit = NULL;
+    for (tb_control *c = w ? w->controls : NULL; c; c = c->next) {
+        if (c->hidden || c->at_rows <= 0 || c->at_columns <= 0)
+            continue;
+        if (row >= c->at_row && row < c->at_row + c->at_rows &&
+            col >= c->at_column && col < c->at_column + c->at_columns)
+            hit = c;
+    }
+    *item = -1;
+    if (!hit || hit->kind != TBC_LIST || hit->disabled)
+        return NULL;
+    int r = row_at(hit, row - hit->at_row, col - hit->at_column);
+    *item = r >= 0 ? r : -1;
+    return hit;
+}
+
+int tbw_drag_over(tb_window *w, int row, int col, int mods, tb_event *e)
+{
+    int item;
+    tb_control *c = list_at(w, row, col, &item);
+    bool flip = TBX_COMMAND_MODS(mods);
+    if (over.w == w && over.c == c && over.item == item && over.flip == flip)
+        return 1;                            /* the window server keeps the answer */
+    light(NULL, -1);
+    if (over.w == w)
+        tbg_drag_answer(w, TB_DRAG_NO);      /* no, until it answers for this place */
+    over.w = w;
+    over.c = c;
+    over.item = item;
+    over.flip = flip;
+    e->kind = TB_EVENT_DRAG_OVER;
+    e->window = w;
+    e->control = c;
+    e->item = item;
+    e->flip = flip;
+    return 2;
+}
+
+void tbw_drag_left(void)
+{
+    light(NULL, -1);
+    over.w = NULL;
+}
+
+int tbw_drop(tb_window *w, int row, int col, int mods, int how, tb_event *e)
+{
+    int item;
+    tb_control *c = list_at(w, row, col, &item);
+    tbw_drag_left();
+    e->kind = TB_EVENT_DROP;
+    e->window = w;
+    e->control = c;
+    e->item = item;
+    e->flip = TBX_COMMAND_MODS(mods);
+    e->how = how;
+    return 2;
+}
+
+static tb_control *drag_from;
+
+void tbw_drag_done(int how, tb_event *e)
+{
+    e->kind = TB_EVENT_DRAG_DONE;
+    e->control = alive(drag_from) ? drag_from : NULL;
+    e->window = e->control ? e->control->window : NULL;
+    e->item = -1;
+    e->how = how;
+    drag_from = NULL;
+}
+
+void tb_drag_answer(int how, int row)
+{
+    if (!over.w || how < TB_DRAG_NO || how > TB_DRAG_COPY)
+        return;
+    tbg_drag_answer(over.w, how);
+    bool on = how != TB_DRAG_NO && over.c && row >= 0 && row < over.c->count;
+    light(on ? over.c : NULL, row);
+}
+
+bool tb_start_drag(tb_control *list, int count, const char *const *paths, const u8 (*ids)[16])
+{
+    tb_control *l;
+    int x, y;
+    if (!tbx_graphics || !list || count <= 0 || !paths || !tbw_press(&l, &x, &y) || l != list)
+        return false;
+    if (!tbg_start_drag(list, x, y, count, paths, ids))
+        return false;
+    drag_from = list;
+    hold.collapse = false;
+    return true;
+}
+
+int tb_drag_count(void)
+{
+    return tbx_graphics ? tbg_drop_count() : 0;
+}
+
+const char *tb_drag_file(int i, u8 id[16])
+{
+    return tbx_graphics ? tbg_drop_file(i, id) : NULL;
 }

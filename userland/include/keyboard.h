@@ -103,4 +103,11 @@ const char *gs_key_name(u16 key, char *buf, int size);
 /* A character as UTF-8, with a 0 at the end. buf needs 5 bytes. */
 int  gs_utf8(u32 c, char *buf);
 
+/* The bytes a terminal sends for a key (xterm's codes, as the serial line
+ * brings them and gs_get_key reads them): Ctrl and a letter is its control
+ * code, arrows ESC [ A, Delete ESC [ 3 ~, and so on; otherwise the
+ * characters it typed (`chars`, `n` of them) as UTF-8. `out` needs 16
+ * bytes. Gives how many (0: nothing to send). GS/Term in a window. */
+int  gs_key_terminal(u16 key, u32 mods, const u32 *chars, int n, char out[16]);
+
 #endif

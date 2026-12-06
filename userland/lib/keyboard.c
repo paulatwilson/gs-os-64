@@ -307,3 +307,53 @@ int gs_utf8(u32 c, char *b)
     b[n] = 0;
     return n;
 }
+
+/* ---- What a terminal sends for a key (keyboard.h) ----
+ * The same codes the window server types into the consoles. */
+static int special_bytes(u16 code, u32 m, char *b)
+{
+    int x = 1 + (m & GS_MOD_SHIFT ? 1 : 0) + (m & GS_MOD_ALT ? 2 : 0) + (m & GS_MOD_CTRL ? 4 : 0);
+    char letter = 0;
+    int tilde = 0;
+    switch (code) {
+    case 0x52: letter = 'A'; break;              /* Up */
+    case 0x51: letter = 'B'; break;              /* Down */
+    case 0x4f: letter = 'C'; break;              /* Right */
+    case 0x50: letter = 'D'; break;              /* Left */
+    case 0x4a: letter = 'H'; break;              /* Home */
+    case 0x4d: letter = 'F'; break;              /* End */
+    case 0x49: tilde = 2; break;                 /* Insert */
+    case 0x4c: tilde = 3; break;                 /* Delete */
+    case 0x4b: tilde = 5; break;                 /* Page Up */
+    case 0x4e: tilde = 6; break;                 /* Page Down */
+    case GS_USB_ESCAPE:    b[0] = 0x1b; return 1;
+    case GS_USB_BACKSPACE: b[0] = 0x7f; return 1;   /* as a Mac's Terminal sends it */
+    case GS_USB_TAB:
+        if (m & GS_MOD_SHIFT) { memcpy(b, "\x1b[Z", 3); return 3; }
+        b[0] = '\t';
+        return 1;
+    default:
+        return 0;
+    }
+    if (letter)
+        return x > 1 ? snprintf(b, 16, "\x1b[1;%d%c", x, letter) : snprintf(b, 16, "\x1b[%c", letter);
+    return x > 1 ? snprintf(b, 16, "\x1b[%d;%d~", tilde, x) : snprintf(b, 16, "\x1b[%d~", tilde);
+}
+
+int gs_key_terminal(u16 key, u32 mods, const u32 *chars, int n, char out[16])
+{
+    int len = 0;
+    if (mods & GS_MOD_CTRL) {
+        /* Ctrl and a letter is its control code (Ctrl-C is 3), Ctrl-Space 0. */
+        if (key >= 0x04 && key <= 0x1d && !(mods & (GS_MOD_ALT | GS_MOD_SYSTEM)))
+            out[len++] = (char)(key - 0x04 + 1);
+        else if (key == GS_USB_SPACE)
+            out[len++] = 0;
+        else
+            len = special_bytes(key, mods, out);
+    } else if ((len = special_bytes(key, mods, out)) == 0) {
+        for (int i = 0; i < n && len < 12; i++)
+            len += gs_utf8(chars[i], out + len);
+    }
+    return len;
+}

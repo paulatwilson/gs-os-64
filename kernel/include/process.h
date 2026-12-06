@@ -55,6 +55,8 @@ struct process {
     int console;                   /* which console it uses (0 = the system's;
                                       GS_CONSOLE_DESKTOP: none, launched on the desktop) */
     u32 rights;                    /* RIGHT_...: what its package lets it do */
+    u8  app_id[16];                /* which app it is: its APP folder's id, or a
+                                      plain program's own (gs_task_info.app) */
     struct open_file files[MAX_FILES];
 };
 

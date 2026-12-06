@@ -76,9 +76,45 @@ int gs_claim(const char *path, bool wait)
         gs_sleep(20);
     }
 }
+
+int gs_claim_holder(const char *path)
+{
+    int r = (int)call(GS_CALL_CLAIM, (u64)path, GS_CLAIM_HOLDER, 0);
+    return r > 0 ? r : 0;
+}
+
+const char *gs_error_about(const char *path, int err)
+{
+    static char text[64];
+    if (err != GS_ERR_BUSY)
+        return gs_error_text(err);
+    int holder = gs_claim_holder(path);
+    struct gs_task_info list[32];
+    int n = holder ? gs_tasks(list, 32) : 0;
+    for (int i = 0; i < n; i++)
+        if (list[i].id == holder) {
+            snprintf(text, sizeof(text), "In use by %s", list[i].name);
+            return text;
+        }
+    return gs_error_text(err);          /* "In use by another program" */
+}
 int  gs_console(int what, int arg) { return (int)call(GS_CALL_CONSOLE, (u64)what, (u64)arg, 0); }
 int  gs_console_mirror(void *buf, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_MIRROR, (u64)buf, len); }
 int  gs_console_type(const void *keys, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_TYPE, (u64)keys, len); }
+#define NAMED(c) ((u64)((c) + 1) << 32)
+int  gs_console_window(int console, int rows, int cols)
+{
+    u64 size = rows > 0 && cols > 0 ? (u64)rows << 16 | (u64)cols : 0;
+    return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_SET_SIZE, size, NAMED(console));
+}
+int  gs_console_window_read(int console, void *buf, u32 len)
+{
+    return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_MIRROR, (u64)buf, len | NAMED(console));
+}
+int  gs_console_type_into(int console, const void *keys, u32 len)
+{
+    return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_TYPE, (u64)keys, len | NAMED(console));
+}
 int  gs_serial_quiet(const char *note) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_QUIET, (u64)note, note ? strlen(note) : 0); }
 int  gs_serial_loud(void) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_LOUD, 0, 0); }
 int  gs_console_key_bell(int bell) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_KEY_BELL, (u64)(i64)bell, 0); }

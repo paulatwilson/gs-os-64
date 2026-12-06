@@ -73,12 +73,23 @@ int  gs_set_type(const char *path, const char *type);   /* needs U; see filetype
  * claim a file (needs U on it). wait: try again until it's free; else
  * GS_ERR_BUSY at once. Freed by gs_release, or when the program ends. */
 int  gs_claim(const char *path, bool wait);
+/* The task id of the program holding a claim on the file, 0 if none. */
+int  gs_claim_holder(const char *path);
+/* gs_error_text, but for GS_ERR_BUSY it names the program holding the
+ * file: "In use by GS Edit" (or "In use by another program" if it isn't
+ * one of yours). The text is kept until the next call. */
+const char *gs_error_about(const char *path, int err);
 int  gs_release(const char *path);
 
 /* ---- Keyboard and screen ---- */
 int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */
 int  gs_console_mirror(void *buf, u32 len);   /* GS/Term: screen bytes since last time */
 int  gs_console_type(const void *keys, u32 len);   /* the window server: keys for the front console */
+/* GS/Term in a window: give a shell console its own window and size (0, 0
+ * ends it), read what's printed on it, type into it. See gs_api.h. */
+int  gs_console_window(int console, int rows, int cols);
+int  gs_console_window_read(int console, void *buf, u32 len);
+int  gs_console_type_into(int console, const void *keys, u32 len);
 int  gs_serial_quiet(const char *note);   /* say note on the serial line, then keep the consoles off it; system only */
 int  gs_serial_loud(void);                /* the consoles on the serial line again; system only */
 int  gs_console_key_bell(int bell);   /* ring this bell (0-31) when a key comes on my console; -1 for none */

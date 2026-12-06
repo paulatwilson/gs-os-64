@@ -34,6 +34,7 @@ void tbgd_end(bool front);
 extern const struct tbp_drawing tbp_summing;
 void tbgd_sum_start(void);
 u64  tbgd_sum(void);
+void tbgd_badge(float x, float y, int count);
 
 struct tbg_window {
     struct gs_window gw;
@@ -53,6 +54,35 @@ static u32 next_number = 1;         /* 0 is the alert */
 static tb_window *server_front;     /* the one the window server says is in front */
 static struct tbg_window alert_win;
 static bool stopped;                /* refused, or the window server has gone */
+
+/* Drag and drop: the left button held (so moves matter), the drag the
+ * window server is asking about, the drop just given (open until the
+ * next wait), and a copy of the files of a drag this program started. */
+static bool held;
+static u32 over_drag;
+static struct gs_drop drop;
+static bool drop_open;
+static char **own_paths;
+static u8 (*own_ids)[16];
+static int own_count;
+
+static void forget_own(void)
+{
+    for (int i = 0; i < own_count; i++)
+        free(own_paths[i]);
+    free(own_paths);
+    free(own_ids);
+    own_paths = NULL;
+    own_ids = NULL;
+    own_count = 0;
+}
+
+static void close_drop(void)
+{
+    if (drop_open)
+        gs_drop_close(&drop);
+    drop_open = false;
+}
 
 /* Keys and window news waiting to be handed out. */
 #define KEYS 32
@@ -119,6 +149,9 @@ void tbg_end(void)
         }
     }
     close_window(&alert_win);
+    close_drop();
+    forget_own();
+    held = false;
     gs_quit(GS_QUIT_BELL, -1);
     if (box >= 0)
         gs_box_close(box);
@@ -443,8 +476,21 @@ static bool take_news(struct tbx_input *in)
     bool is_alert = number == 0;
     tb_window *w = is_alert ? NULL : window_numbered(number);
     struct tbg_window *g = is_alert ? &alert_win : w ? w->gfx : NULL;
-    if (!g || !g->open)
-        return false;                   /* closed since */
+    if (e.kind == WS_DRAG_DONE) {       /* our drag has ended, wherever it came from */
+        forget_own();
+        in->kind = TBX_DRAG_DONE;
+        in->how = e.x == WS_DRAG_COPY ? TB_DRAG_COPY : e.x == WS_DRAG_MOVE ? TB_DRAG_MOVE : TB_DRAG_NO;
+        return true;
+    }
+    if (!g || !g->open || !w) {
+        if (e.kind == WS_DROP) {        /* a share given to a window since closed: let it go */
+            struct gs_drop d;
+            if (gs_drop_open(&e, &d) == GS_OK)
+                gs_drop_close(&d);
+        }
+        if (!g || !g->open)
+            return false;               /* closed since */
+    }
     if (gs_window_note(&g->gw, &e)) {   /* a picture is free again */
         tbx_invalidate();
         return false;
@@ -461,6 +507,49 @@ static bool take_news(struct tbx_input *in)
         in->window = w;
         in->row = e.y / (16 * (i32)g->gw.scale);
         in->col = e.x / (8 * (i32)g->gw.scale);
+        in->x = e.x / (i32)g->gw.scale;
+        in->y = e.y / (i32)g->gw.scale;
+        in->mods = (int)e.mods;
+        held = !is_alert;
+        return true;
+    case WS_BUTTON_UP:
+        if (e.code != 1 || !held)
+            return false;
+        held = false;
+        in->kind = TBX_LET_GO;
+        return true;
+    case WS_MOVED:
+        if (!held || is_alert)
+            return false;
+        in->kind = TBX_MOVED;
+        in->x = e.x / (i32)g->gw.scale;
+        in->y = e.y / (i32)g->gw.scale;
+        return true;
+    case WS_DRAG_OVER:
+    case WS_DROP:
+        if (!w)
+            return false;               /* not over an alert: the window server says so */
+        in->window = w;
+        in->row = e.y / (16 * (i32)g->gw.scale);
+        in->col = e.x / (8 * (i32)g->gw.scale);
+        in->x = e.x / (i32)g->gw.scale;
+        in->y = e.y / (i32)g->gw.scale;
+        in->mods = (int)e.mods;
+        if (e.kind == WS_DRAG_OVER) {
+            over_drag = e.code;
+            in->kind = TBX_DRAG_OVER;
+            return true;
+        }
+        close_drop();
+        if (gs_drop_open(&e, &drop) != GS_OK)
+            return false;               /* a list that doesn't check out: nothing dropped */
+        drop_open = true;
+        in->kind = TBX_DROP;
+        in->how = drop.how == WS_DRAG_COPY ? TB_DRAG_COPY : TB_DRAG_MOVE;
+        return true;
+    case WS_DRAG_LEFT:
+        in->kind = TBX_DRAG_LEFT;
+        in->window = w;
         return true;
     case WS_CLOSE:
         in->kind = TBX_CLOSE;
@@ -513,6 +602,7 @@ static bool take_news(struct tbx_input *in)
 
 void tbg_wait(u64 wait, struct tbx_input *in)
 {
+    close_drop();                       /* good until the next event only */
     bool forever = wait == TB_FOREVER;
     u64 until = forever ? 0 : gs_uptime() + wait;
     for (;;) {
@@ -552,4 +642,184 @@ void tbg_wait(u64 wait, struct tbx_input *in)
             return;
         }
     }
+}
+
+/* ---- Drag and drop ---- */
+
+/* The first column's words of a row. */
+static void first_cell(const char *cells, char *out, usize max)
+{
+    usize n = 0;
+    while (cells && cells[n] && cells[n] != '|' && n + 1 < max)
+        n++;
+    if (cells)
+        memcpy(out, cells, n);
+    out[n] = '\0';
+}
+
+static int cells_in(const char *s)
+{
+    int n = 0;
+    while (*s)
+        n += tbx_char_width(tbx_utf8_next(&s));
+    return n;
+}
+
+/* The picture (question 60): the picked rows or tiles that show, where
+ * they are in the window, picked-looking and faded, and a count when
+ * there are several. It's held where the press was, and kept to cells,
+ * so the rows and tiles draw as they do in the window. */
+#define DRAG_SHOWN 64                   /* rows or tiles drawn, at most */
+#define FADE 0xb0                       /* how much shows, of 255 */
+bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const *paths,
+                    const u8 (*ids)[16])
+{
+    tb_window *w = l->window;
+    struct tbg_window *g = w ? w->gfx : NULL;
+    if (!g || !g->open || stopped || !g->gw.scale)
+        return false;
+    int s = (int)g->gw.scale;
+    struct shown { int n, row, col, cols; } it[DRAG_SHOWN];
+    int k = 0, tiles = tbc_grid_columns(l);
+    char name[256];
+    if (tiles) {
+        int lines = l->at_rows / TBC_TILE_ROWS;
+        for (int dy = 0; dy < lines; dy++)
+            for (int dx = 0; dx < tiles && k < DRAG_SHOWN; dx++) {
+                int n = l->top + dy * tiles + dx;
+                if (n < l->count && tb_list_picked(l, n))
+                    it[k++] = (struct shown){ n, l->at_row + dy * TBC_TILE_ROWS,
+                                               l->at_column + dx * TBC_TILE_COLUMNS, TBC_TILE_COLUMNS };
+            }
+    } else {
+        int first = l->at_row + (l->headings ? 1 : 0);
+        int rows = l->at_rows - (l->headings ? 1 : 0);
+        for (int i = 0; i < rows && k < DRAG_SHOWN; i++) {
+            int n = l->top + i;
+            if (n >= l->count)
+                break;
+            if (!tb_list_picked(l, n))
+                continue;
+            first_cell(l->items[n].text, name, sizeof(name));
+            int cols = 1 + (l->icons ? 2 : 0) + cells_in(name) + 2;
+            if (cols > l->at_columns)
+                cols = l->at_columns;
+            it[k++] = (struct shown){ n, first + i, l->at_column, cols };
+        }
+    }
+    /* The count's badge, in points: at the top right of the first row's
+     * pill or tile's icon, or by the pointer if none show. */
+    int bx = px + 8, by = py - 26;
+    if (k && tiles) {
+        bx = it[0].col * 8 + 62;
+        by = it[0].row * 16 - 2;
+    } else if (k) {
+        bx = (it[0].col + it[0].cols) * 8 - 16;
+        by = it[0].row * 16 - 10;
+    }
+    bool badge = count > 1 || k == 0;
+    /* The cells it covers: the rows and tiles, the press, and the badge. */
+    int prow = py / 16, pcol = px / 8;
+    int r0 = prow, r1 = prow + 1, c0 = pcol, c1 = pcol + 1;
+    if (badge) {
+        if (by / 16 < r0) r0 = by / 16 - (by < 0);
+        if ((by + 20) / 16 + 1 > r1) r1 = (by + 20) / 16 + 1;
+        if (bx / 8 < c0) c0 = bx / 8;
+        if ((bx + 40) / 8 + 1 > c1) c1 = (bx + 40) / 8 + 1;
+    }
+    for (int i = 0; i < k; i++) {
+        int rows = tiles ? TBC_TILE_ROWS : 1;
+        if (it[i].row < r0) r0 = it[i].row;
+        if (it[i].row + rows > r1) r1 = it[i].row + rows;
+        if (it[i].col < c0) c0 = it[i].col;
+        if (it[i].col + it[i].cols > c1) c1 = it[i].col + it[i].cols;
+    }
+    int max_r = WS_DRAG_PICTURE_MAX / s / 16, max_c = WS_DRAG_PICTURE_MAX / s / 8;
+    if (r1 - r0 > max_r) {
+        r0 = prow - max_r / 2 > r0 ? prow - max_r / 2 : r0;
+        r1 = r0 + max_r;
+    }
+    if (c1 - c0 > max_c) {
+        c0 = pcol - max_c / 2 > c0 ? pcol - max_c / 2 : c0;
+        c1 = c0 + max_c;
+    }
+    u32 pw = (u32)((c1 - c0) * 8 * s), ph = (u32)((r1 - r0) * 16 * s);
+    gs_drag *d = gs_drag_new(pw, ph, (px - c0 * 8) * s, (py - r0 * 16) * s);
+    if (!d)
+        return false;
+    u32 *pic = gs_drag_picture(d);
+    ink_canvas c;
+    ink_canvas_init(&c, pic, (int)pw, (int)ph, (int)pw, s);
+    const struct tbp_drawing *dr = &tbp_graphics_drawing;
+    tbgd_begin(&c, false);
+    for (int i = 0; i < k; i++) {
+        const struct list_row *item = &l->items[it[i].n];
+        first_cell(item->text, name, sizeof(name));
+        int row = it[i].row - r0, col = it[i].col - c0;
+        if (tiles) {
+            dr->grid_item(row, col, it[i].cols, name, item->icon, TBP_ROW_CHOSEN);
+        } else {
+            dr->list_row(row, col, it[i].cols, TBP_ROW_CHOSEN);
+            int used = l->icons ? dr->list_icon(row, col + 1, item->icon, TBP_ROW_CHOSEN) : 0;
+            dr->list_cell(row, col + 1 + used, it[i].cols - 2 - used, name, 0, TBP_ROW_CHOSEN);
+        }
+    }
+    for (u32 i = 0; i < pw * ph; i++) {  /* faded: premultiplied, so every part */
+        u32 v = pic[i], out = 0;
+        for (int shift = 0; shift < 32; shift += 8)
+            out |= (((v >> shift) & 0xff) * FADE / 255) << shift;
+        pic[i] = out;
+    }
+    if (badge)
+        tbgd_badge((float)(bx - c0 * 8), (float)(by - r0 * 16), count);
+    tbgd_end(false);
+
+    /* The files, and a copy kept to answer tb_drag_file while it's over us. */
+    forget_own();
+    own_paths = calloc((usize)count, sizeof(*own_paths));
+    own_ids = calloc((usize)count, sizeof(*own_ids));
+    bool ok = own_paths && own_ids;
+    for (int i = 0; ok && i < count; i++) {
+        own_paths[i] = tbx_strdup(paths[i]);
+        ok = own_paths[i] && gs_drag_add_file(d, paths[i], ids ? ids[i] : NULL) == GS_OK;
+        if (ids)
+            memcpy(own_ids[i], ids[i], 16);
+        own_count = i + 1;
+    }
+    if (!ok) {
+        gs_drag_free(d);
+        forget_own();
+        return false;
+    }
+    if (gs_window_drag(&g->gw, d) != GS_OK) {
+        forget_own();
+        return false;
+    }
+    return true;
+}
+
+void tbg_drag_answer(tb_window *w, int how)
+{
+    if (w && w->gfx && w->gfx->open)
+        gs_window_drag_answer(&w->gfx->gw, over_drag,
+                              how == TB_DRAG_COPY ? WS_DRAG_COPY : how == TB_DRAG_MOVE ? WS_DRAG_MOVE
+                                                                                   : WS_DRAG_NO);
+}
+
+int tbg_drop_count(void)
+{
+    return drop_open ? (int)drop.count : own_count;
+}
+
+const char *tbg_drop_file(int i, u8 id[16])
+{
+    if (i < 0)
+        return NULL;
+    if (drop_open)
+        return gs_drop_file(&drop, (u32)i, id);
+    if (i >= own_count)
+        return NULL;
+    if (id)
+        memcpy(id, own_ids[i], 16);
+    return own_paths[i];
 }

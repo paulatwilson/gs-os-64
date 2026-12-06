@@ -38,7 +38,8 @@ void tbx_size(int *rows, int *columns);
 #define TBP_NONE     8               /* a pop-up with no choices */
 /* Rows of a list. */
 enum { TBP_ROW_HEADING, TBP_ROW_PLAIN, TBP_ROW_CHOSEN, TBP_ROW_CHOSEN_AWAY,
-       TBP_ROW_GREY, TBP_ROW_GREY_CHOSEN };
+       TBP_ROW_GREY, TBP_ROW_GREY_CHOSEN,
+       TBP_ROW_TARGET };                /* graphics: a drag would drop on it */
 /* Text areas (added together): a one-line field, with the keys, greyed. */
 #define TBP_FIELD    1
 #define TBP_KEYS     2
@@ -138,6 +139,7 @@ struct list_row {
     char *text;                     /* cells, separated by | */
     u8 colour[8];
     const struct ink_picture *icon; /* the program's; NULL for none */
+    bool picked;                    /* tb_list_pick_several: one of the rows picked */
 };
 
 struct tb_control {
@@ -160,6 +162,10 @@ struct tb_control {
     bool icon_grid;                 /* tb_list_icon_grid */
     bool clickable_headers;
     bool double_click;
+    bool several;                   /* tb_list_pick_several */
+    bool drags;                     /* tb_list_drags */
+    int anchor;                     /* several: where a Shift-click's range starts */
+    int target;                     /* graphics: the row lit under a drag, or -1 */
     u64 last_click, click_time;
     int click_row;
     int sort_column;                /* -1 when no sort indicator is shown */
@@ -285,14 +291,23 @@ extern u32 tbx_bytes_sent;        /* by the last flush, for testing */
 
 /* What the loops wait for: a key, a click, or a window event. */
 enum { TBX_NOTHING, TBX_KEY, TBX_REDRAW, TBX_QUIT, TBX_STOPPING,
-       TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU, TBX_RESIZE, TBX_FOCUS_CLICK };
+       TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU, TBX_RESIZE, TBX_FOCUS_CLICK,
+       /* graphics, drag and drop: */
+       TBX_MOVED,                 /* the pointer moved while a press is held */
+       TBX_LET_GO,                /* the press was let go */
+       TBX_DRAG_OVER, TBX_DRAG_LEFT, TBX_DROP, TBX_DRAG_DONE };
 struct tbx_input {
     int kind;
     int key;                      /* TBX_KEY */
-    tb_window *window;            /* TBX_CLICK, _CLOSE, _FRONT, _MENU, _RESIZE */
-    int row, col;                 /* TBX_CLICK: the cell, in the window's surface;
-                                     TBX_MENU: the menu and the item (the desktop's bar) */
+    tb_window *window;            /* TBX_CLICK, _CLOSE, _FRONT, _MENU, _RESIZE, the drags */
+    int row, col;                 /* TBX_CLICK, _DRAG_OVER, _DROP: the cell, in the window's
+                                     surface; TBX_MENU: the menu and the item (the desktop's bar) */
+    int x, y;                     /* graphics: where the pointer is, in points in the surface */
+    int mods;                     /* graphics: GS_MOD_ keys held */
+    int how;                      /* TBX_DROP, _DRAG_DONE: TB_DRAG_ */
 };
+/* The system key held, or Ctrl-Alt where it can't be used. */
+#define TBX_COMMAND_MODS(m) (((m) & 8) || (((m) & 2) && ((m) & 4)))
 /* Graphics: the system key (or Ctrl-Alt) and a letter, 'A' to 'Z': a
  * shortcut on the desktop, for any item, reserved letters too. If no menu
  * uses it, tbx_plain_key turns it into Ctrl and the letter, as in text
@@ -332,6 +347,24 @@ void tbw_paint_one(tb_window *w);
 /* A click in a window's surface (window.c): as tbw_key. */
 int  tbw_click(tb_window *w, int row, int col, bool focus_only, tb_event *e);
 void tbw_cancel_click(void);
+/* Drag and drop (window.c): a click's keys and point (before tbw_click),
+ * the pointer moving and letting go while it's held (as tbw_key), and
+ * the press, for tb_start_drag: its list and point in points. */
+void tbw_press_at(int x, int y, int mods);
+int  tbw_moved(int x, int y, tb_event *e);
+int  tbw_let_go(tb_event *e);
+bool tbw_press(tb_control **list, int *x, int *y);
+/* A drag over a window (window.c): as tbw_key; and its end there. */
+int  tbw_drag_over(tb_window *w, int row, int col, int mods, tb_event *e);
+void tbw_drag_left(void);
+int  tbw_drop(tb_window *w, int row, int col, int mods, int how, tb_event *e);
+void tbw_drag_done(int how, tb_event *e);
+/* Graphics (graphics.c): starting a drag, answering, and its files. */
+bool tbg_start_drag(tb_control *list, int x, int y, int count, const char *const *paths,
+                    const u8 (*ids)[16]);
+void tbg_drag_answer(tb_window *w, int how);
+int  tbg_drop_count(void);
+const char *tbg_drop_file(int i, u8 id[16]);
 /* A click while a pop-up's menu is open (controls.c): 0 if none is. */
 int  tbc_popup_click(tb_window *w, int row, int col, tb_event *e);
 /* Brings a window to the front without telling the window server (it

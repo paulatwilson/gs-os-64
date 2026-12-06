@@ -694,6 +694,8 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
         t.ticks = list[i].ticks;
         t.is_program = tp != NULL;
         t.console = tp ? tp->console : 0;
+        if (tp)
+            memcpy(t.app, tp->app_id, sizeof(t.app));
         if (copy_to_user(p, info_u + (u64)shown * sizeof(t), &t, sizeof(t)))
             return GS_ERR_BAD_ADDRESS;
         shown++;

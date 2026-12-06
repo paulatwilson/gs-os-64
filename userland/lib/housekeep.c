@@ -40,7 +40,7 @@ static void walk(const char *path, const struct hk_options *opt, struct hk_repor
             } else {
                 r->files_left++;
                 if (opt->verbose)
-                    printf("  %s: left as it is (%s)\n", child, gs_error_text(err));
+                    printf("  %s: left as it is (%s)\n", child, gs_error_about(child, err));
             }
         }
         if (opt->pause_ms)

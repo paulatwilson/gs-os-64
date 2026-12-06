@@ -17,7 +17,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         int err = gs_delete(argv[i]);
         if (err) {
-            printf(C_RED "delete: %s: %s" C_RESET "\n", argv[i], gs_error_text(err));
+            printf(C_RED "delete: %s: %s" C_RESET "\n", argv[i], gs_error_about(argv[i], err));
             status = 1;
         }
     }

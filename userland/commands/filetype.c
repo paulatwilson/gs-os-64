@@ -161,6 +161,10 @@ int main(int argc, char **argv)
         printf(C_RED "filetype: %s is locked; unlock it first" C_RESET "\n", name);
         return 1;
     }
+    if (gs_claim_holder(name)) {        /* say so before asking, not after */
+        printf(C_RED "filetype: %s: %s" C_RESET "\n", name, gs_error_about(name, GS_ERR_BUSY));
+        return 1;
+    }
 
     warning_box(info.name, info.type, type);
     int k;
@@ -173,7 +177,7 @@ int main(int argc, char **argv)
     }
     err = gs_set_type(name, type);
     if (err) {
-        printf(C_RED "filetype: %s: %s" C_RESET "\n", name, gs_error_text(err));
+        printf(C_RED "filetype: %s: %s" C_RESET "\n", name, gs_error_about(name, err));
         return 1;
     }
     printf(C_GREEN "  %s is now %s" C_RESET " (%s).\n", info.name, type, describe(type));

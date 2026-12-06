@@ -1317,6 +1317,17 @@ static bool program_has_window(int task, int except)
     return false;
 }
 
+/* Has another copy of the same program a window open? (GS/Term runs one
+ * copy per shell window: each new one cascades rather than landing on
+ * the last one's remembered place.) */
+static bool name_has_window(const char *program, int except)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++)
+        if (i != except && windows[i].used && strcmp(windows[i].program, program) == 0)
+            return true;
+    return false;
+}
+
 static void place(struct window *w, int index, const struct ws_new_window *m)
 {
     i32 x, y;
@@ -1333,7 +1344,7 @@ static void place(struct window *w, int index, const struct ws_new_window *m)
             x = ((i32)screen.width - frame_w(w)) / 2;
             y = pts(BAR_H) + ((i32)screen.height - pts(BAR_H) - frame_h(w)) / 3;
         }
-    } else if (!program_has_window(w->task, index) &&
+    } else if (!program_has_window(w->task, index) && !name_has_window(w->program, index) &&
                remembered(w->program, &x, &y, &w->restore_w, &w->restore_h)) {
         x = pts(x);
         y = pts(y);
@@ -2406,8 +2417,7 @@ static void desktop_button(bool down, u16 button)
         resize_h = windows[i].h;
         break;
     case PART_INSIDE: {
-        if (was_front)
-            captured = i;
+        captured = i;                    /* held, a raising click too: a drag may start from it */
         struct window *w = &windows[i];
         tell(w, was_front ? WS_BUTTON_DOWN : WS_FOCUS_CLICK, button,
              x - inside_x(w), y - inside_y(w), NULL, 0);

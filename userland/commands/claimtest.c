@@ -3,6 +3,7 @@
  *   claimtest -w FILE    save "changed" over it now
  *   claimtest -W FILE    start saving over it, wait for Return, then finish
  *   claimtest -many      make c0..c69 and claim until refused
+ *   claimtest -tasks     list your programs with their app ids
  *
  * Its package.info (read by the Makefile):
  *   description = Test: hold claims until Return
@@ -35,6 +36,17 @@ int main(int argc, char **argv)
 {
     if (argc == 3 && (!strcmp(argv[1], "-w") || !strcmp(argv[1], "-W"))) {
         save(argv[2], argv[1][1] == 'W');
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "-tasks")) {
+        struct gs_task_info list[32];
+        int n = gs_tasks(list, 32);
+        for (int i = 0; i < n; i++) {
+            printf("%3d %-16s app ", list[i].id, list[i].name);
+            for (int b = 0; b < 16; b++)
+                printf("%02x", list[i].app[b]);
+            printf("\n");
+        }
         return 0;
     }
     if (argc == 2 && !strcmp(argv[1], "-many")) {

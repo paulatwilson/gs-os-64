@@ -302,6 +302,19 @@ static void end_term(int id)
 
 /* Task ids of the shells, by console; -1 = none. */
 static int shells[GS_CONSOLES];
+/* On the desktop, each new shell's GS/Term window (gsterm --window N), by
+ * console; -1 = none. */
+static int windows[GS_CONSOLES];
+
+/* GS/Term in a window for console `c` (desktop-spec, piece 4 step 7). */
+static void open_window(int c, const char *root)
+{
+    char path[400], number[8];
+    path_join(path, sizeof(path), root, "System/gsterm");
+    snprintf(number, sizeof(number), "%d", c);
+    char *args[3] = { "gsterm", "--window", number };
+    windows[c] = gs_spawn(path, 3, args);
+}
 
 static bool running(int id, const struct gs_task_info *list, int n)
 {
@@ -454,7 +467,7 @@ static void session(struct account *a, int index, int count)
     /* The shells: the session lasts until the last one closes, or
      * until one of them logs out. */
     for (int i = 0; i < GS_CONSOLES; i++)
-        shells[i] = -1;
+        shells[i] = windows[i] = -1;
     open_shell(&who, first, root, since);
     gs_console(GS_CONSOLE_ATTACH, 0);
 
@@ -495,22 +508,33 @@ static void session(struct account *a, int index, int count)
     for (;;) {
         gs_sleep(100);
 
-        /* New shells asked for (newshell, Ctrl-E, the task menu). */
+        /* New shells asked for (newshell, Ctrl-E, the task menu, GS Term
+         * from Apps). On the desktop each opens in a window of its own. */
         int wanted = gs_console(GS_CONSOLE_REQUESTS, 0);
         for (int i = 0; i < wanted; i++) {
             int c = gs_console(GS_CONSOLE_NEW, (int)a->uid);
             if (c < 0)
                 break;
-            if (open_shell(&who, c, root, NULL))
+            if (open_shell(&who, c, root, NULL)) {
                 gs_console(GS_CONSOLE_SWITCH, c);
-            else
+                if (desktop)
+                    open_window(c, root);
+            } else {
                 gs_console(GS_CONSOLE_CLOSE, c);
+            }
         }
 
-        /* Shells that have ended. */
+        /* Shells that have ended, and windows closed (which closes their
+         * shell: the window's program has gone, so the console goes). */
         struct gs_task_info list[32];
         int n = gs_tasks(list, 32), left = 0;
         for (int c = 1; c < GS_CONSOLES; c++) {
+            if (windows[c] >= 0 && !running(windows[c], list, n)) {
+                gs_wait(windows[c]);
+                windows[c] = -1;
+                if (shells[c] >= 0)
+                    gs_console(GS_CONSOLE_CLOSE, c);   /* stops the shell and what's on it */
+            }
             if (shells[c] < 0)
                 continue;
             if (running(shells[c], list, n)) {
@@ -537,12 +561,17 @@ static void session(struct account *a, int index, int count)
         }
     }
 
-    /* Close the rest; the system console comes back to the front. */
+    /* Close the rest; the system console comes back to the front. A
+     * window ends by itself once its console has closed. */
     for (int c = 1; c < GS_CONSOLES; c++) {
         if (shells[c] >= 0) {
             gs_console(GS_CONSOLE_CLOSE, c);
             gs_wait(shells[c]);
             shells[c] = -1;
+        }
+        if (windows[c] >= 0) {
+            end_term(windows[c]);
+            windows[c] = -1;
         }
     }
     stop_all(a->uid);

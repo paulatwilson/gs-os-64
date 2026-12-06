@@ -95,7 +95,8 @@ and the Toolbox for windowed programs.
   claim; it needs U on the file, and it's freed when the program ends.
   Claims are binding: while one is held, no other program (admins
   included) may save over, rename, move, delete or retype the file
-  ("In use by another program"); reading and copying still work. A claim
+  ("In use by GS Edit", naming the program holding it); reading and
+  copying still work. A claim
   is on the file itself (its id), whatever path names it. Up to 64 per
   program. `nameupdate` uses it so only one copy updates the list at a
   time.

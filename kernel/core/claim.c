@@ -13,6 +13,8 @@
  *   - A claim belongs to the file itself, by its id (struct gsfs_entry.id),
  *     not to the path as typed: every spelling of the path is the same
  *     claim, and it stays with the file if the holder renames or moves it.
+ *   - GS_CLAIM_HOLDER says which task holds it (0: nobody), so a refusal
+ *     can name the program: "notes.txt is in use by GS Edit".
  *   - It's freed by GS_CLAIM_RELEASE, or when the program ends, even if
  *     it crashes or is stopped.
  *   - Waiting is libgs's job (gs_claim tries again until it's free), so
@@ -79,7 +81,7 @@ int claim_busy(const struct gsfs_entry *e)
 
 i64 claim_call(struct process *p, const char *path, u64 what)
 {
-    if (what != GS_CLAIM_TRY && what != GS_CLAIM_RELEASE)
+    if (what != GS_CLAIM_TRY && what != GS_CLAIM_RELEASE && what != GS_CLAIM_HOLDER)
         return GS_ERR_BAD_CALL;
     int task = task_current()->id;
     struct gsfs *fs = files_lock();
@@ -91,7 +93,10 @@ i64 claim_call(struct process *p, const char *path, u64 what)
         lock_take(&claims_lock);
         if (what == GS_CLAIM_TRY)
             err = take(task, n.e.id);
-        else {
+        else if (what == GS_CLAIM_HOLDER) {     /* who has it, so it can be named */
+            int i = find(n.e.id);
+            err = i >= 0 ? claims[i].task : 0;
+        } else {
             int i = find(n.e.id);
             if (i >= 0 && claims[i].task == task)
                 claims[i].task = 0;

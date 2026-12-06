@@ -19,7 +19,7 @@ int main(int argc, char **argv)
     }
     int err = gs_rename_in_folder(argv[1], argv[2]);
     if (err) {
-        printf(C_RED "rename: %s: %s" C_RESET "\n", argv[1], gs_error_text(err));
+        printf(C_RED "rename: %s: %s" C_RESET "\n", argv[1], gs_error_about(argv[1], err));
         return 1;
     }
     return 0;
