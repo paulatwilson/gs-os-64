@@ -108,6 +108,7 @@ static int upper(int c) { return c >= 'a' && c <= 'z' ? c - 32 : c; }
 
 static char out_buf[4096];
 static int out_len;
+static u64 emitted, text_mark;                /* bytes sent; and when the text was last sent whole */
 
 static void flush(void)
 {
@@ -119,6 +120,7 @@ static void flush(void)
 
 static void emit(const char *s, int n)
 {
+    emitted += (u64)n;
     for (int i = 0; i < n; i++) {
         if (out_len == (int)sizeof(out_buf))
             flush();
@@ -213,6 +215,8 @@ static char dos_buf[256];
 static int dos_len;
 static void dos_char(int c);
 
+static void send_text(void);
+
 static void screen_new_line(void)
 {
     col = win_left;
@@ -224,6 +228,12 @@ static void screen_new_line(void)
         sh_scroll(win_top, win_bottom);
     }
     goto_cursor();
+    /* The kernel replays only a console's last 16 KB after a redraw, so
+     * a flood of text can push the scroll area out of it; then lines
+     * stop scrolling. Send the whole text again every 8 KB, as with
+     * the pictures (code_sent). */
+    if (emitted - text_mark >= 8192)
+        send_text();
 }
 
 static void new_line(void)
@@ -384,6 +394,7 @@ static void code_sent(int n)
 
 static void send_text(void)
 {
+    text_mark = emitted;
     if (!sh_text) {                           /* no copy: just the settings */
         set_scroll();
         if (style != 255)
@@ -1754,12 +1765,10 @@ static void set_text_mode(int mode)
     else
         snprintf(b, sizeof(b), "\x1b]6464;text;0;0\x1b\\");
     emits(b);
+    /* 40 and 80 columns are always 24 rows: GS/Term draws them in its
+     * own box, whatever size Full is (22 rows at 2560 x 1440). */
     scr_cols = mode ? mode : term_cols;
     scr_rows = mode ? 24 : term_rows;
-    if (scr_cols > term_cols)
-        scr_cols = term_cols;
-    if (scr_rows > term_rows)
-        scr_rows = term_rows;
     text_window();
     home();
 }

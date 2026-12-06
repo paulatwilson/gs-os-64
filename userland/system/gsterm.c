@@ -34,6 +34,7 @@
 
 #define FONT_PATH   "System/Fonts/Ada.64 Mono"
 #define FONT_SIZE   26.0f
+#define WOZ_PATH    "System/Fonts/Woz.40"  /* GS/BASIC's 40 and 80 columns */
 #define BACKGROUND  0x1c1c24u              /* as the startup screen */
 #define FOREGROUND  0xdcdcdcu
 #define BLINK_MS    250
@@ -47,6 +48,8 @@
 
 static ink_canvas canvas;
 static ink_font *font;
+static ink_font *woz;                      /* Woz.40: 7 x 8 dots a letter; NULL if missing */
+static ink_font *letter_font;              /* the font of the layout in use */
 static int cw, ch, base;                   /* a cell, and its baseline, in dots */
 static int left, top;                      /* where the grid starts, in dots */
 static int rows, cols;
@@ -58,11 +61,13 @@ static int rows, cols;
 struct layout {
     int cols, rows, cw, ch, base, left, top;
     int wide;                              /* 2: each letter drawn twice as wide */
+    int tall;                              /* each letter row drawn this many times */
     float size;                            /* the font's size, in points */
     int id;                                /* 0 Full, 1 the other size (for the letter cache) */
+    ink_font *font;                        /* Ada.64 Mono, or Woz.40 for GS/BASIC */
 };
 static struct layout full_layout, main_layout;
-static int wide = 1, size_id;
+static int wide = 1, tall = 1, size_id;
 static float font_size = FONT_SIZE;
 static usize grid_cells;                   /* room in each grid */
 
@@ -76,7 +81,9 @@ static void use_layout(const struct layout *l)
     left = l->left;
     top = l->top;
     wide = l->wide;
+    tall = l->tall;
     font_size = l->size;
+    letter_font = l->font;
     size_id = l->id;
 }
 
@@ -94,7 +101,7 @@ static void forget_letters(void)
 
 static const u8 *letter(u32 code)
 {
-    if (code != ' ' && !ink_font_has(font, code))
+    if (code != ' ' && !ink_font_has(letter_font, code))
         code = '?';
     u32 key = code | (u32)size_id << 24;   /* one letter at each size */
     u32 i = (key * 2654435761u) % CACHE;
@@ -106,9 +113,9 @@ static const u8 *letter(u32 code)
     }
     if (cache[i].cover)                    /* full (it never should be) */
         return NULL;
-    int lw = cw / wide;                    /* drawn once, at the usual width */
-    u32 *dots = calloc((usize)lw * ch, 4);
-    u8 *cover = malloc((usize)lw * ch);
+    int lw = cw / wide, lh = ch / tall;    /* drawn once, at the usual size */
+    u32 *dots = calloc((usize)lw * lh, 4);
+    u8 *cover = malloc((usize)lw * lh);
     if (!dots || !cover) {
         free(dots);
         free(cover);
@@ -133,9 +140,10 @@ static const u8 *letter(u32 code)
     }
     text[len] = 0;
     ink_canvas c;
-    ink_canvas_init(&c, dots, lw, ch, lw, canvas.scale);
-    ink_text(&c, font, font_size, 0, (float)base / canvas.scale, text, INK_HEX(0xffffff));
-    for (int k = 0; k < lw * ch; k++)
+    int ls = letter_font == woz ? 1 : canvas.scale;   /* Woz.40: one pixel a dot */
+    ink_canvas_init(&c, dots, lw, lh, lw, ls);
+    ink_text(&c, letter_font, font_size, 0, (float)(base / tall) / ls, text, INK_HEX(0xffffff));
+    for (int k = 0; k < lw * lh; k++)
         cover[k] = (u8)(dots[k] >> 8);     /* white on black: any channel will do */
     free(dots);
     cache[i].code = key;
@@ -427,14 +435,52 @@ static void place(struct layout *l)        /* in the middle of the screen */
     l->top = (canvas.height - l->rows * l->ch) / 2;
 }
 
+/* GS/BASIC's sizes in Woz.40, as an Apple IIe: 7 x 8 dots a letter,
+ * 80 columns at whole pixels a dot, 40 columns the same letters twice as
+ * wide. Dots are a little wider than tall (6 x 5 pixels in 40 columns at
+ * 1080p), so 40 x 24 is 280 x 192 dots, as the Hi-Res picture. Each dot
+ * is drawn from one pixel of the letter, so it stays sharp. 0 if the
+ * screen is too small or there is no Woz.40. */
+static int woz_layout(struct layout *l, int c, int r)
+{
+    if (!woz)
+        return 0;
+    int kx = canvas.width / (80 * 7);              /* pixels a dot across, in 80 columns */
+    int ky = canvas.height / (r * 8);
+    int most = (kx * 10 + 3) / 6;                  /* no taller than 40 columns' 6 x 5 */
+    if (ky > most)
+        ky = most;
+    if (kx < 1 || ky < 1)
+        return 0;
+    float ascent, descent;
+    ink_font_metrics(woz, 8.0f, &ascent, &descent, NULL);
+    l->font = woz;
+    l->size = 8.0f;                                /* an em is 8 pixels: one a dot */
+    l->wide = c <= 40 ? 2 * kx : kx;
+    l->tall = ky;
+    l->cw = 7 * l->wide;
+    l->base = (int)floorf(ascent + 0.5f) * ky;
+    l->ch = 8 * ky;
+    return 1;
+}
+
 /* c x r letters, as big as fit; up to 40 columns, twice as wide. */
 static void fit_layout(struct layout *l, int c, int r)
 {
     static float last_size;
-    l->wide = c <= 40 ? 2 : 1;
     l->cols = c;
     l->rows = r;
     l->id = 1;
+    if (woz_layout(l, c, r)) {
+        place(l);
+        if (last_size != -1)
+            forget_letters();                      /* Ada.64's letters at the old size */
+        last_size = -1;
+        return;
+    }
+    l->wide = c <= 40 ? 2 : 1;
+    l->tall = 1;
+    l->font = font;
     float kx = (float)canvas.width / ((float)l->wide * c * full_layout.cw);
     float ky = (float)canvas.height / ((float)r * full_layout.ch);
     float size = FONT_SIZE * (kx < ky ? kx : ky);
@@ -1251,18 +1297,32 @@ static void draw_cell(int r, int c)
     bool underline = k->attr & UNDERLINE;
     int line = base + canvas.scale;            /* the underline: one point below the baseline, a point thick */
     u32 *dot = canvas.pixels + (u64)(top + r * ch) * canvas.stride + left + c * cw;
-    int lw = cw / wide;                        /* letters are kept at the usual width */
+    /* Each letter row is worked out once, then drawn wide times across
+     * and tall times down: a screen of text is millions of dots, and a
+     * flood of text redraws it every frame. */
+    int lw = cw / wide;                        /* letters are kept at the usual size */
+    u32 *prev = NULL;
+    int prev_ly = -1;
     for (int y = 0; y < ch; y++, dot += canvas.stride) {
-        for (int x = 0; x < cw; x++) {
-            int i = y * lw + x / wide;
-            u32 a = cover ? cover[i] : 0;
-            if (underline && y >= line && y < line + canvas.scale)
-                a = 255;
-            u32 out = mix(bg, fg, a);
-            if (cursor && cursor[i])
-                out = mix(out & 0xffffff, FOREGROUND, cursor[i]);
-            dot[x] = out;
+        int ly = y / tall;
+        bool under = underline && y >= line && y < line + canvas.scale;
+        if (prev && ly == prev_ly && !under) {
+            memcpy(dot, prev, (usize)cw * 4);  /* the same letter row again */
+            continue;
         }
+        const u8 *cv = cover ? cover + ly * lw : NULL;
+        const u8 *cu = cursor ? cursor + ly * lw : NULL;
+        u32 *d = dot;
+        for (int lx = 0; lx < lw; lx++) {
+            u32 a = under ? 255 : cv ? cv[lx] : 0;
+            u32 out = mix(bg, fg, a);
+            if (cu && cu[lx])
+                out = mix(out & 0xffffff, FOREGROUND, cu[lx]);
+            for (int k = 0; k < wide; k++)
+                *d++ = out;
+        }
+        prev = under ? NULL : dot;
+        prev_ly = ly;
     }
 }
 
@@ -1417,7 +1477,10 @@ int main(int argc, char **argv)
     ch = base + (int)floorf(descent + 0.5f) * s;
     cols = clamp(canvas.width / cw, 10, MAX_COLS);
     rows = clamp(canvas.height / ch, 2, MAX_ROWS);
-    full_layout = (struct layout){ cols, rows, cw, ch, base, 0, 0, 1, FONT_SIZE, 0 };
+    full_layout = (struct layout){ cols, rows, cw, ch, base, 0, 0, 1, 1, FONT_SIZE, 0, font };
+    letter_font = font;
+    system_path(path, sizeof(path), WOZ_PATH);
+    woz = ink_open_font(path, why, sizeof(why));   /* missing: Ada.64 Mono, stretched */
     place(&full_layout);
 
     make_palette();

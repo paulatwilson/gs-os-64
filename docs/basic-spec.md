@@ -452,6 +452,15 @@ Found: **notes sound about 0.1 to 0.3 s longer than asked,** so short gaps betwe
 
 Tested: on the Mac, all 90 samples and the 262 unit tests the same as before, with no sanitiser errors, and the codes timed to the ms (staccato, rests, legato, `N`). In QEMU, a two-voice tune (melody and bass) with every note right, at the right speed.
 
+## Fixes after stage 7
+
+- **Woz.40 in 40 and 80 columns (6 Dec 2026).** 40 columns was Ada.64 Mono drawn twice as wide, which looked stretched. **Paul's choice:** GS/Term now draws GS/BASIC's 40 and 80 columns in our Woz.40, as an Apple IIe: 80 columns has the same letters half as wide. Full (`PR#100`) stays Ada.64 Mono. Each letter is drawn once at one pixel a dot, then each dot is drawn as a block of whole pixels (6 × 5 in 40 columns at 1080p, 3 × 5 in 80), so it stays sharp. The box is now 1,680 × 960 at 1080p (was 1,792 × 1,080), and pictures fill the same box, so a Hi-Res dot is exactly 6 × 5 pixels. Woz.40 is on the disk at `System/Fonts/Woz.40`; without it, GS/Term goes back to the old way. In `gsterm.c` (`woz_layout`) and the `Makefile`. Tested in QEMU from screenshots: 40 columns with inverse and small letters, Lo-Res with 4 text lines, 80 columns, and Full again after `BYE`.
+- **A flood of text stopped scrolling (6 Dec 2026).** Paul's `10 PRINT "HELLO WORLD": GOTO 10` showed one line near the bottom of an empty screen, at 2560 × 1440. Three causes:
+  - **BASIC used only 22 rows.** It capped 40 and 80 columns at the Full screen's rows, which is 22 at 2560 × 1440, but GS/Term draws them 24 rows high. Now 40 and 80 columns are always 24 rows (`set_text_mode`).
+  - **GS/Term fell behind.** It redrew every text row each frame, one dot at a time, about 3 million dots at that size. The kernel's 16 KB copy buffer overflowed, and the kernel redrew the screen over and over. Now `draw_cell` works out each letter row once, then copies it across and down. In the test, redraws fell from 25 to none.
+  - **After a redraw, nothing scrolled.** The kernel replays a console's last 16 KB, which had lost BASIC's scroll area, so each line landed on the same row. Paul's choice: BASIC now sends its whole text again every 8 KB of output, as it already did for pictures (`screen_new_line`, `send_text`).
+  - Tested: on the Mac, all samples and unit tests the same as before. In QEMU at 2560 × 1440, the loop scrolls in all 24 rows, a console switch (Ctrl-E, Ctrl-N) brings it back right, and Ctrl-C shows `BREAK IN 10` and `]`. 40 columns, 80 columns and Full still look right.
+
 ## Open questions
 
 None yet.

@@ -168,6 +168,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) folder $@ System/Fonts
 	@$(MKVOL) add $@ "$(BUILD)/fonts/Ada.64.ttf" "System/Fonts/Ada.64" TTF
 	@$(MKVOL) add $@ "$(BUILD)/fonts/Ada.64 Mono.ttf" "System/Fonts/Ada.64 Mono" TTF
+	@$(MKVOL) add $@ "$(BUILD)/fonts/Woz.40.ttf" "System/Fonts/Woz.40" TTF
 	@$(MKVOL) folder $@ System/Sounds
 	@$(MKVOL) add $@ $(BUILD)/sounds/Startup.wav System/Sounds/Startup WAV
 	@# Each person's picture (the login screen): named as in each SVG's
