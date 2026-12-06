@@ -536,7 +536,16 @@ Pieces, in order: shared memory; the window server stacking plain windows; the T
 - **GS/Term's menus: a small set now** (Paul's choice A, 6 Dec 2026). Shell: New Shell, Close Shell. Edit: Paste (types the Scrap into the shell). Shortcuts with the system key (Ctrl-Alt as the fallback). The menu format the Toolbox sends to the window server lives in libgs, so GS/Term uses the same one. Copy comes later, with selecting text by mouse. Chosen over no menus (an empty bar, no Paste) and over the full set now (selection and a View menu: too much for piece 3).
 - **GUI-only features in text: the Toolbox notices and says so** (Paul's choice B, 6 Dec 2026). No flag for programmers to get right. The Toolbox knows which of its calls are GUI-only. In text, if one is made while the program is handling a menu choice, the Toolbox shows a Note, "This needs the desktop.", and greys that item out for the rest of the run. Works because a program handles one event at a time. A GUI-only call made later (from a timer, say) can't be tied to an item and is quietly ignored, as rule 2 already says. Chosen over a flag that hides items (relies on the programmer) and over both.
 - **Dialogs and alerts on the desktop: their own window, centred over the program's window, blocking only that program** (Paul's choice A, 6 Dec 2026). The new-window message says which window a dialog belongs to; the window server centres it over that window and keeps it in front of it. The program's other windows can't be used until it closes (a click brings the dialog forward, with a beep once alert beeps exist); every other program carries on. Fits `tb_run_dialog`, which already waits. Chosen over macOS-style sheets (a Toolbox dialog blocks the whole program anyway; more window server code) and over the whole desktop waiting, as on the IIgs (one program's question would freeze everyone's windows).
-- Piece 3's design questions are all answered (6 Dec 2026). Next: the build plan, in steps, for Paul to approve before any code.
+- Piece 3's design questions are all answered (6 Dec 2026).
+- **Pieces renumbered** (Paul's choice, 6 Dec 2026): piece 3 is the Toolbox in a real window (steps 1 to 4 below); piece 4 is two copies safely, the Scrap and GS/Term in windows (steps 5 to 7); piece 5 is the look (pinstripes, info bar, auto-hide, scroll bars). Paul hand-tests each step.
+  1. Drawing calls, text unchanged. **Done** (below).
+  2. The launch flag, `open`, and the graphics back end: `open tbdemo` in a real window; dialogs centred over their window.
+  3. Menus in the desktop's bar: the menu format in libgs, drawn by the window server; Ctrl-Space, system-key-Space (Ctrl-Alt fallback), Left to the badge menu.
+  4. Resizing (live, whole cells, smallest sizes) and the IIgs zoom; measure making a 15 MB share while dragging.
+  5. One GUI copy per person (`TB_EVENT_OPEN`); document windows that claim their files; binding claims in the kernel (U and D); settings write only what changed. (GS Edit's one new call written into `editor-spec.md` for the GS/Edit session.)
+  6. The Scrap program.
+  7. GS/Term in windows: a copy of each shell's output, one window per shell, Shell and Edit menus, Paste; Desktop mode opens one at login.
+  8. Tidy up: the "This needs the desktop" note, docs, Project copies, the live design doc.
 - To ask in piece 4: the scroll bars count as part of the frame (question 8), so the window server would draw them; how they look and how the program tells the server what's scrolled.
 
 ### Piece 1 done (6 Dec 2026): shares
@@ -596,6 +605,20 @@ Known, and for later:
 - The window server only redraws when something changes, so a program that draws a new picture straight after the last (an animation) gets as many frames as the window server can copy.
 - A program's own Ctrl-C isn't a way to stop it (as before): Ctrl-T's Stop is.
 - Not tested on your Mac.
+
+### Piece 3, step 1 done (6 Dec 2026): drawing calls, text unchanged
+
+**What changed.** The Toolbox's managers (windows, menus, controls, alerts, TextEdit) used to write characters and colours straight into the text grid. Now they call drawing calls that say what to draw ("a button, the default, with the keys", "a list row, chosen", "a character, selected"), and the text back end turns each into the same cells as before.
+
+- The calls are a table, `struct tbp_drawing` in `userland/toolbox/tb_private.h`, used as `tbp->button(...)`. The text back end's table is in the new `userland/toolbox/text_draw.c`. The graphics back end will be a second table, chosen at `tb_start` (step 2).
+- The text look (block colours, ☑ ◉ symbols, the rainbow strip, box lines) now lives only in `text_draw.c`. The managers keep the layout (where things go, in cells).
+- The grid calls (`tbx_text`, `tbx_fill`, `tbx_box`, `tbx_clear`) are used only by the text back end now.
+
+**Tested.**
+
+- On Linux, under the address and undefined-behaviour checkers: `tbdemo` and a new test program for tabs, bars, pop-ups and greyed-out controls, driven by 9 key scripts (window 1's controls, every menu, TextEdit with selection, undo and find, Find, Go to Line, Text Settings and its alert, the floating window, Open and Save with folders, Replace?, New Folder and the refusals, "Save changes?", lists) at 100 by 32, 80 by 24 and 60 by 20. Everything sent to the screen was compared byte for byte with the build from before the change: all 27 runs identical.
+- In QEMU on a test disk, old and new builds side by side, screens captured with colours: System Settings (panels, Apps, a pop-up's alert), GS Edit (typing, selection, Find, menus, "Save changes?", Open), and Ctrl-T's three tabs: identical (the clock aside).
+- Tools kept in the cloud workspace, not the repo: the Linux stand-ins for the gs_ calls and the key scripts.
 
 ## Stages
 

@@ -278,14 +278,10 @@ void tbm_paint_bar(tb_window *w, int row, int columns)
     int at[MAX_MENUS];
     int n = bar_menus(w, menus);
     title_columns(menus, n, at);
-    tbx_fill(row, 0, 1, columns, ' ', TB_DEFAULT, TB_DEFAULT, 0);
+    tbp->menu_bar(row, columns);
     for (int i = 0; i < n; i++) {
         bool open = now.open && now.window == w && now.menu == i;
-        int len = width_of(menus[i]->title);
-        if (open)
-            tbx_fill(row, at[i] - 1, 1, len + 2, ' ', TB_DEFAULT, TB_BLUE, 0);
-        tbx_text(row, at[i], columns - at[i], menus[i]->title,
-                 open ? TB_BLACK : TB_WHITE, open ? TB_BLUE : TB_DEFAULT, 0);
+        tbp->menu_title(row, at[i], columns - at[i], menus[i]->title, open);
     }
 }
 
@@ -293,7 +289,7 @@ void tbm_paint_open(void)
 {
     if (!now.open)
         return;
-    tbx_cursor(-1, 0);                  /* no text cursor while a menu is open */
+    tbp->cursor(-1, 0);                 /* no text cursor while a menu is open */
     tb_window *w = now.window;
     tb_menu *menus[MAX_MENUS];
     int at[MAX_MENUS];
@@ -339,36 +335,23 @@ void tbm_paint_open(void)
     if (now.item >= now.top + shown)
         now.top = now.item - shown + 1;
 
-    tbx_fill(top, left, shown + 2, width, ' ', TB_DEFAULT, TB_DEFAULT, 0);
-    tbx_box(top, left, shown + 2, width, TB_WHITE);
+    tbp->menu_box(top, left, shown, width);
     for (int r = 0; r < shown; r++) {
         int i = now.top + r;
         int row = top + 1 + r;
         struct tbm_item *it = &m->items[i];
-        if (it->separator) {
-            tbx_fill(row, left, 1, 1, 0x251c, TB_WHITE, TB_DEFAULT, 0);              /* ├ */
-            tbx_fill(row, left + 1, 1, width - 2, 0x2500, TB_GREY, TB_DEFAULT, 0);   /* ─ */
-            tbx_fill(row, left + width - 1, 1, 1, 0x2524, TB_WHITE, TB_DEFAULT, 0);  /* ┤ */
-            continue;
-        }
-        bool lit = i == now.item;
-        bool off = it->flags & TB_ITEM_DISABLED;
-        int bg = lit ? TB_BLUE : TB_DEFAULT;
-        int fg = lit ? TB_BLACK : off ? TB_DARK_GREY : TB_DEFAULT;
-        tbx_fill(row, left + 1, 1, width - 2, ' ', TB_DEFAULT, bg, 0);
-        if (it->flags & TB_ITEM_TICKED)
-            tbx_text(row, left + 2, 1, "\xe2\x9c\x93", lit ? TB_BLACK : TB_GREEN, bg, 0);   /* ✓ */
-        tbx_text(row, left + 4, width - 6, it->text, fg, bg, 0);
-        if (it->text_shortcut) {
-            char k[3] = { '^', (char)it->shortcut, '\0' };
-            tbx_text(row, left + width - 4, 2, k, lit ? TB_BLACK : TB_GREY, bg, 0);
-        }
+        if (it->separator)
+            tbp->menu_separator(row, left, width);
+        else
+            tbp->menu_item(row, left, width, it->text, it->flags & TB_ITEM_TICKED,
+                           it->text_shortcut ? it->shortcut : 0, i == now.item,
+                           it->flags & TB_ITEM_DISABLED);
     }
     /* More above or below: small arrows on the frame. */
     if (now.top > 0)
-        tbx_text(top, left + width - 3, 1, "\xe2\x96\xb4", TB_GREY, TB_DEFAULT, 0);
+        tbp->more(top, left + width - 3, false, false);
     if (now.top + shown < m->count)
-        tbx_text(top + shown + 1, left + width - 3, 1, "\xe2\x96\xbe", TB_GREY, TB_DEFAULT, 0);
+        tbp->more(top + shown + 1, left + width - 3, true, false);
 }
 
 /* ---- Keys ---- */

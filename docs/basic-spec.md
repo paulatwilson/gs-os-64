@@ -89,9 +89,9 @@ GS/BASIC sends graphics as OSC codes: `ESC ] 6464 ; command ST`. (`ST` is `ESC \
 | `clear;<colour>` | Fill the picture with one colour |
 | `plot;<x>;<y>;<colour>` | One dot |
 | `line;<x1>;<y1>;<x2>;<y2>;<colour>` | A straight line |
-| `palette;<line>;<16 colours>` | Super Hi-Res: the colours for one line |
+| `shr;<offset>;<hex>` | Super Hi-Res: bytes into GS/Term's copy of bank $E1's $2000 to $9FFF, from offset (0 is $2000). Dots, each line's control byte and the 16 palettes are all there, so GS/Term shows them as a IIgs does. Up to 160 bytes a code (6 Dec 2026; this takes the place of a `palette` code) |
 | `show;<page>` | Show Hi-Res page 1 or 2 |
-| `draw;<page>` | Which picture `clear`, `plot` and `line` draw on: 0 Lo-Res, 1 or 2 a Hi-Res page, 3 Double Lo-Res, 4 Double Hi-Res in colour (140 wide), 5 Double Hi-Res one dot at a time (560 wide; colour 0 is off, any other on). Lets a program draw on a page that isn't showing (6 Dec 2026) |
+| `draw;<page>` | Which picture `clear`, `plot` and `line` draw on: 0 Lo-Res, 1 or 2 a Hi-Res page, 3 Double Lo-Res, 4 Double Hi-Res in colour (140 wide), 5 Double Hi-Res one dot at a time (560 wide; colour 0 is off, any other on), 6 Super Hi-Res in 320 dots, 7 Super Hi-Res in 640 dots (colours 0 to 3). Lets a program draw on a page that isn't showing (6 Dec 2026) |
 | `text;<columns>;<rows>` | Change the text size: 40 × 24, 80 × 24, or 0 × 0 for Full |
 
 GS/Term already reads OSC codes and skips them (`gsterm.c`, the `OSC` state), so this goes there.
@@ -296,6 +296,43 @@ Known:
 - **Not tested yet:** switching consoles while a double picture shows.
 - **Double Hi-Res has one page.** A IIe's page 2 ($4000 aux and main) isn't there. Black and white applies only to Double Hi-Res (a IIgs shows every mode in black and white).
 - **Colours don't fringe** at the edges, as with Hi-Res.
+
+## Stage 6 done (6 Dec 2026)
+
+Super Hi-Res works, in GS/Term and from BASIC.
+
+**Paul's choice (6 Dec 2026):** `PEEK` and `POKE` take IIgs addresses past 64 KB, so Super Hi-Res is reached at bank $E1, as on a IIgs. `BSAVE` and `BLOAD` work there too, and with no address they save and load the 32 KB picture file.
+
+| Command | What it does |
+| --- | --- |
+| `SHGR` | Super Hi-Res, 320 × 200, cleared, with 4 text lines. Every line uses palette 0, set to the IIgs's usual 16 colours |
+| `SHGR 640` | The same, 640 × 200. Palette 0 is the IIgs's usual 640 colours: each dot is 0 to 3, and which 4 colours those are changes along the line (black, blue, yellow, white, then black, red, green, white), so colours mix as on a IIgs |
+| `SHCOLOR=` | 0 to 15 (0 to 3 after `SHGR 640`) |
+| `SHPLOT x,y`, `SHPLOT x,y TO x,y`, `SHPLOT TO x,y` | Dots and lines, as `HPLOT` |
+| `PALETTE n,r,g,b` | Colour n of palette 0; red, green and blue are 0 to 15. The picture changes colour at once, as on a IIgs |
+| `PEEK(14753792)`, `POKE 14753792,v` | Bank $E1, $2000: the first dots. Control bytes from 14785792 ($E19D00), palettes from 14786048 ($E19E00). Banks $00 and $E0 are main memory, $01 and $E1 aux (only their pictures are kept) |
+| `POKE 49193,193` / `1` | Super Hi-Res on or off, as the IIgs's NEWVIDEO switch. `PEEK(49193)` reads it. `TEXT`, `GR`, `HGR` and the others turn it off |
+| `BSAVE name` | With Super Hi-Res showing: the 32 KB picture file, type PIC |
+| `BLOAD name` | A 32 KB file loads into Super Hi-Res. `BLOAD name,A$E12000` works too, and `BSAVE name,A$E12000,L$8000` |
+
+How it works:
+
+- **BASIC keeps the 32 KB as bytes**, and so does GS/Term (one copy per console, made when first used). Every change goes to GS/Term as it's made, as `shr` codes of up to 160 bytes. A whole picture is about 70 KB of codes.
+- **Each line is shown as its control byte says:** 320 or 640 dots, and which palette. So a real IIgs picture shows right, even one that mixes 320 and 640 lines. GS/Term shows it 640 dots wide.
+- **The palette** changes the whole picture at once, so a program can cycle colours.
+
+Tested:
+
+- On the Mac (sanitisers on): all 262 unit tests pass and all 90 samples give the same results as in stage 5, with no sanitiser errors.
+- My own tests: `SHPLOT` dots read back with `PEEK`, `PALETTE` bytes, control bytes, `SHCOLOR=4` after `SHGR 640` (`?ILLEGAL QUANTITY`), `SHGR 300` (the same), `BSAVE` and `BLOAD` with and without addresses, aux memory through bank $01 and $E1, and `POKE 49193`.
+- In QEMU on a test disk, from screenshots: 320 colour bars and a circle; `PALETTE` changing two colours at once; 640 lines and colours; a picture `BSAVE`d, then `BLOAD`ed from text and shown with `POKE 49193,193`; 100 lines switched to 640 by their control bytes. Switching consoles (Ctrl-E, then Ctrl-N) keeps Super Hi-Res and Double Hi-Res pictures.
+
+Known:
+
+- **After a console switch, a text line under the picture can be lost.** It happens with Hi-Res too, so it's older than stage 6. The picture comes back right.
+- **Aux Double Hi-Res and Super Hi-Res are kept apart.** On a real IIgs they share bank $E1's $2000 to $3FFF.
+- **Fill mode** (bit 5 of a line's control byte) isn't drawn.
+- **No packed pictures:** only the plain 32 KB file loads (not PNT, type $C0).
 
 ## Open questions
 

@@ -195,26 +195,6 @@ static u32 shown_as(tb_text *t, u32 c, int x, int *width)
     return c;
 }
 
-static void encode(u32 c, char *s)
-{
-    if (c < 0x80) {
-        *s++ = (char)c;
-    } else if (c < 0x800) {
-        *s++ = (char)(0xc0 | (c >> 6));
-        *s++ = (char)(0x80 | (c & 0x3f));
-    } else if (c < 0x10000) {
-        *s++ = (char)(0xe0 | (c >> 12));
-        *s++ = (char)(0x80 | ((c >> 6) & 0x3f));
-        *s++ = (char)(0x80 | (c & 0x3f));
-    } else {
-        *s++ = (char)(0xf0 | (c >> 18));
-        *s++ = (char)(0x80 | ((c >> 12) & 0x3f));
-        *s++ = (char)(0x80 | ((c >> 6) & 0x3f));
-        *s++ = (char)(0x80 | (c & 0x3f));
-    }
-    *s = '\0';
-}
-
 static bool is_space(u32 c)
 {
     return c == ' ' || c == '\t' || c == '\n';
@@ -925,15 +905,9 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
     tb_window *w = t->control->window;
     bool focused = tbw_focus(w) == t->control && tb_front_window() == w;
     bool greyed = t->control->disabled;
-    /* A text field is a dark block, a shade lighter with the keys. */
-    int base_bg = !(t->flags & TB_TEXT_SINGLE_LINE) ? TB_DEFAULT
-                : focused ? TB_DARK_GREY : TB_DARKER_GREY;
-    int base_fg = greyed ? TB_DIM_GREY : (t->flags & TB_TEXT_SINGLE_LINE) ? TB_WHITE : TB_DEFAULT;
-    tbx_fill(row, col, rows, cols, ' ', base_fg, base_bg, 0);
-    /* The selection is blue with the keys, grey without (as in lists),
-     * and not shown at all when greyed out. */
-    int sel_fg = focused ? TB_BLACK : TB_WHITE;
-    int sel_bg = focused ? TB_BLUE : TB_DARK_GREY;
+    tbp->text_area(row, col, rows, cols, ((t->flags & TB_TEXT_SINGLE_LINE) ? TBP_FIELD : 0)
+                   | (focused ? TBP_KEYS : 0) | (greyed ? TBP_AREA_GREYED : 0));
+    /* The selection isn't shown at all when greyed out. */
     usize len = length(t), from = sel_from(t), to = greyed ? sel_from(t) : sel_to(t);
     usize p = t->top, line = t->top_line;
     int nd = digits(t->lines);
@@ -943,7 +917,7 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
         if ((t->flags & TB_TEXT_LINE_NUMBERS) && (p == 0 || at(t, p - 1) == '\n')) {
             char num[24];
             snprintf(num, sizeof(num), "%*lu", nd + 1, line + 1);
-            tbx_text(row + i, col, g, num, TB_GREY, TB_DEFAULT, 0);
+            tbp->line_number(row + i, col, g, num);
         }
         /* The characters. */
         int x = 0;
@@ -956,17 +930,11 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
             int sx = x - t->left;
             if (sx >= 0 && sx < width) {
                 u32 raw = at(t, q);
-                int colour = sel ? sel_fg
-                           : (raw < 32 && raw != '\t') || raw == 127 ? TB_GREY : base_fg;
-                int bg = sel ? sel_bg : base_bg;
+                int look = sel ? TBP_CHAR_SELECTED
+                         : (raw < 32 && raw != '\t') || raw == 127 ? TBP_CHAR_CONTROL : TBP_CHAR_PLAIN;
                 int span = cw <= width - sx ? cw : width - sx;
-                if (c == ' ' || cw > span) {    /* a tab, or a wide one cut off at the edge */
-                    tbx_fill(row + i, col + g + sx, 1, span, ' ', colour, bg, 0);
-                } else {
-                    char s[5];
-                    encode(c, s);
-                    tbx_text(row + i, col + g + sx, span, s, colour, bg, 0);
-                }
+                /* A tab, or a wide one cut off at the edge, is blank. */
+                tbp->character(row + i, col + g + sx, span, c == ' ' || cw > span ? 0 : c, look);
             }
             x += cw;
             q += n;
@@ -975,7 +943,7 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
         if (ri.ends_line && ri.end < len && ri.end >= from && ri.end < to) {
             int sx = x - t->left;
             if (sx >= 0 && sx < width)
-                tbx_fill(row + i, col + g + sx, 1, 1, ' ', sel_fg, sel_bg, 0);
+                tbp->character(row + i, col + g + sx, 1, 0, TBP_CHAR_SELECTED);
         }
         /* The cursor. */
         if (focused && t->cursor >= p && (t->cursor < ri.next || (ri.next == len && t->cursor == len && ri.ends_line && ri.end == len))) {
@@ -984,7 +952,7 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
                 cx = width - 1;
             if (cx < 0)
                 cx = 0;
-            tbx_cursor(row + i, col + g + cx);
+            tbp->cursor(row + i, col + g + cx);
         }
         if (ri.ends_line)
             line++;

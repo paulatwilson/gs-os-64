@@ -461,7 +461,9 @@ userland/
   include/gs.h     libgs: the library programs use
   include/toolbox.h  the Toolbox: windows, menus, controls, dialogs
   toolbox/         the Toolbox itself (built into libtb, linked only
-                   into programs that use it)
+                   into programs that use it); the managers say what to
+                   draw through drawing calls, and text_draw.c draws it
+                   in text
   include/settings.h  app settings files (Home/Settings)
   include/db.h     databases: records found by a key
   include/names.h  the name lists (names and aliases)

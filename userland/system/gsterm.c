@@ -308,16 +308,40 @@ static void move_to(int r, int c)
  * lights dot d of its 4 when bit (d + 1) % 4 of N is set: magenta (1)
  * is the 4th dot and dark blue (2) the 1st, as on an Apple IIe. Page 5
  * in `draw;5` is the same picture, but plot and line work on its 560
- * single dots (colour 0 off, anything else on). */
+ * single dots (colour 0 off, anything else on).
+ *
+ * Super Hi-Res (page 6) is kept as the IIgs keeps it, bank $E1's $2000
+ * to $9FFF: 200 lines of 160 bytes, a control byte for each line ($9D00)
+ * and 16 palettes ($9E00). `shr;<offset>;<hex>` writes bytes there. A
+ * line's control byte picks its palette and, with bit 7, 640 dots (2
+ * bits each) instead of 320 (4 bits each). It shows 640 dots wide, so a
+ * 320 dot is two. `draw;6` plots in 320 dots, `draw;7` in 640. */
 
 #define CONSOLES 16
-#define PAGES 5                            /* Lo-Res, Hi-Res 1 and 2, Double Lo-Res and Hi-Res */
+#define PAGES 7                            /* Lo-Res, Hi-Res 1 and 2, Double Lo-Res and Hi-Res, Super Hi-Res */
 #define DOTS_PAGE 5                        /* draw;5: Double Hi-Res, one dot at a time */
-#define MOST_DOTS (560 * 192)
+#define SHR 6                              /* Super Hi-Res; draw;7 is it in 640 dots */
+#define SHR_BYTES 0x8000
+#define SHR_DOTS 32000                     /* bytes of dots; then the control bytes and palettes */
+#define MOST_DOTS (640 * 200)
 
-static int page_w(int k) { return k == 0 ? 40 : k <= 2 ? 280 : k == 3 ? 80 : k == 4 ? 140 : 560; }
-static int page_h(int k) { return k == 0 || k == 3 ? 48 : 192; }
-static int store_of(int k) { return k == DOTS_PAGE ? 4 : k; }   /* the page that keeps k's dots */
+static int page_w(int k) { return k == 0 ? 40 : k <= 2 ? 280 : k == 3 ? 80 : k == 4 ? 140 : k == 6 ? 320 : k == 7 ? 640 : 560; }
+static int page_h(int k) { return k == 0 || k == 3 ? 48 : k >= SHR ? 200 : 192; }
+static int store_of(int k) { return k == DOTS_PAGE ? 4 : k == 7 ? SHR : k; }   /* the page that keeps k's dots */
+
+/* Super Hi-Res dot x of 640 on line y, as a colour. */
+static u32 shr_colour(const u8 *m, int x, int y)
+{
+    static const u8 group[4] = { 8, 12, 0, 4 };   /* 640 dots: which 4 of the palette */
+    int scb = m[0x7d00 + y], b = m[y * 160 + x / 4], i;
+    if (scb & 0x80)
+        i = (b >> (6 - 2 * (x & 3)) & 3) + group[x & 3];
+    else
+        i = x & 2 ? b & 15 : b >> 4;
+    const u8 *c = &m[0x7e00 + (scb & 15) * 32 + i * 2];
+    u32 r = c[1] & 15, g = c[0] >> 4, bl = c[0] & 15;
+    return 0xff000000u | r * 17 << 16 | g * 17 << 8 | bl * 17;
+}
 static bool dot_lit(const u8 *colours, int x, int y)   /* Double Hi-Res dot x of 560 */
 {
     return colours[y * 140 + x / 4] >> ((x + 1) & 3) & 1;
@@ -477,7 +501,7 @@ static void front_changed(void)
 static u8 *page(int k)                     /* made when first used; k < PAGES */
 {
     if (!pic->pages[k])
-        pic->pages[k] = calloc((usize)page_w(k) * page_h(k), 1);
+        pic->pages[k] = calloc(k == SHR ? SHR_BYTES : (usize)page_w(k) * page_h(k), 1);
     return pic->pages[k];
 }
 
@@ -500,7 +524,7 @@ static void show_page(int k, bool mixed, bool mono)
     pic->shown = k;
     pic->dots = d;
     pic->mono = k == 4 && mono;
-    pic->w = pic->mono ? 560 : page_w(k);
+    pic->w = pic->mono ? 560 : k == SHR ? 640 : page_w(k);
     pic->h = page_h(k);
     pic_dirty = false;                     /* the old page's area may not fit this one */
     memset(pic->changed, 1, (usize)pic->w * pic->h);
@@ -514,6 +538,7 @@ static int aim_w, aim_h;
 static bool aim_shown;
 
 static bool aim_single;                    /* draw;5: one Double Hi-Res dot at a time */
+static int aim_page;                       /* as draw; named it */
 
 /* x in the aimed page's dots, to the shown page's (which may be 140 or
  * 560 wide for the same Double Hi-Res picture). */
@@ -522,7 +547,14 @@ static int shown_x(int x) { return x * pic->w / aim_w; }
 static void set_dot(int x, int y, int colour)
 {
     if (x >= 0 && y >= 0 && x < aim_w && y < aim_h) {
-        if (aim_single) {
+        if (aim_page == SHR) {             /* 320 dots: 4 bits each, left one high */
+            u8 *b = &aim_dots[y * 160 + x / 2];
+            *b = x & 1 ? (u8)((*b & 0xf0) | (colour & 15)) : (u8)((*b & 0x0f) | (colour & 15) << 4);
+        } else if (aim_page == 7) {        /* 640 dots: 2 bits each */
+            u8 *b = &aim_dots[y * 160 + x / 4];
+            int s = 6 - 2 * (x & 3);
+            *b = (u8)((*b & ~(3 << s)) | (colour & 3) << s);
+        } else if (aim_single) {
             u8 *c = &aim_dots[y * 140 + x / 4], bit = (u8)(1 << ((x + 1) & 3));
             *c = colour ? *c | bit : *c & (u8)~bit;
         } else {
@@ -553,12 +585,54 @@ static void draw_line(int x0, int y0, int x1, int y1, int colour)
     }
 }
 
+static int hex_digit(char c)
+{
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 :
+           c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+/* shr;<offset>;<hex>: bytes into Super Hi-Res, from offset (0 is $2000
+ * of bank $E1). A control byte or palette colour changes many dots, so
+ * then the whole picture is drawn again. */
+static void shr_bytes(const char *s)
+{
+    u8 *m = page(SHR);
+    int off = 0;
+    while (*s >= '0' && *s <= '9' && off < SHR_BYTES)
+        off = off * 10 + (*s++ - '0');
+    if (!m || *s++ != ';')
+        return;
+    int first = off;
+    for (; off < SHR_BYTES; off++, s += 2) {
+        int h = hex_digit(s[0]), l = h < 0 ? -1 : hex_digit(s[1]);
+        if (l < 0)
+            break;
+        m[off] = (u8)(h << 4 | l);
+    }
+    if (!(pic->on && pic->shown == SHR && pic->dots == m) || off == first)
+        return;
+    if (off > SHR_DOTS) {
+        memset(pic->changed, 1, (usize)pic->w * pic->h);
+        touch(0, 0, pic->w - 1, pic->h - 1);
+        return;
+    }
+    for (int i = first; i < off; i++)
+        memset(&pic->changed[i / 160 * 640 + i % 160 * 4], 1, 4);
+    touch(first % 160 * 4, first / 160, (off - 1) % 160 * 4 + 3, (off - 1) / 160);
+    if (off / 160 != first / 160)          /* more than one line: all of them, side to side */
+        touch(0, first / 160, 639, (off - 1) / 160);
+}
+
 /* ESC ] 6464 ; <command> ; <numbers> ST */
 static void picture_code(char *s)
 {
     char *word[10];
     int n = 0;
     word[n++] = s;
+    if (!strncmp(s, "shr;", 4)) {          /* shr;<offset>;<hex>: Super Hi-Res bytes */
+        shr_bytes(s + 4);
+        return;
+    }
     for (; *s && n < 10; s++)
         if (*s == ';') {
             *s = 0;
@@ -594,7 +668,9 @@ static void picture_code(char *s)
             show_page(3, mixed, false);
         } else if (!strcmp(word[1], "dhgr") || !strcmp(word[1], "dhgrbw")) {
             show_page(4, mixed, word[1][4] != 0);
-        }                                  /* others: not drawn yet */
+        } else if (!strcmp(word[1], "shr320") || !strcmp(word[1], "shr640")) {
+            show_page(SHR, mixed, false);  /* each line's control byte picks 320 or 640 */
+        }
         return;
     }
     if (!strcmp(cmd, "show") && n >= 2) {  /* flip Hi-Res pages */
@@ -603,7 +679,7 @@ static void picture_code(char *s)
         return;
     }
     if (!strcmp(cmd, "draw") && n >= 2) {
-        if (v[1] >= 0 && v[1] <= DOTS_PAGE)
+        if (v[1] >= 0 && v[1] <= 7)
             pic->aim = v[1];
         return;
     }
@@ -612,12 +688,16 @@ static void picture_code(char *s)
     if (!aim_dots)
         return;
     aim_single = pic->aim == DOTS_PAGE;
+    aim_page = pic->aim;
     aim_w = page_w(pic->aim);
     aim_h = page_h(pic->aim);
     aim_shown = pic->on && pic->shown == store && pic->dots == aim_dots;
     if (!strcmp(cmd, "clear") && n >= 2) {
         int c = aim_single ? (v[1] ? 15 : 0) : v[1] & 0xff;
-        memset(aim_dots, c, (usize)page_w(store) * aim_h);
+        if (store == SHR)
+            memset(aim_dots, aim_page == 7 ? (v[1] & 3) * 0x55 : (v[1] & 15) * 0x11, SHR_DOTS);
+        else
+            memset(aim_dots, c, (usize)page_w(store) * aim_h);
         if (aim_shown) {
             memset(pic->changed, 1, (usize)pic->w * pic->h);
             touch(0, 0, pic->w - 1, pic->h - 1);
@@ -640,7 +720,7 @@ static void picture_code(char *s)
 enum { GROUND, ESCAPE, CSI, OSC, SKIP_ONE } state;
 static int params[16], nparams;
 static bool private_mode;
-static char osc[160];                      /* an OSC code so far */
+static char osc[400];                      /* an OSC code so far */
 static int osc_len;
 static u32 utf8_code;
 static int utf8_left;
@@ -1014,6 +1094,8 @@ static void draw_picture(void)
             u32 colour;
             if (pic->mono) {
                 colour = dot_lit(pic->dots, x, y) ? 0xffffffffu : 0xff000000u;
+            } else if (pic->shown == SHR) {
+                colour = shr_colour(pic->dots, x, y);
             } else {
                 u8 d = pic->dots[y * pic->w + x];
                 bool hi = pic->shown == 1 || pic->shown == 2;

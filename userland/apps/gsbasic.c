@@ -23,12 +23,12 @@
  * a file, CATALOG and BYE (as in ProDOS BASIC), Ctrl-C (BREAK), the three
  * text widths (PR#0, PR#3, PR#100) and our own keywords for later stages.
  *
- * Stages 1 to 5: text BASIC, Lo-Res (GR, COLOR=, PLOT, HLIN, VLIN, SCRN),
+ * Stages 1 to 6: text BASIC, Lo-Res (GR, COLOR=, PLOT, HLIN, VLIN, SCRN),
  * Hi-Res (HGR, HGR2, HCOLOR=, HPLOT, HSCRN), ProDOS BASIC's file
- * commands (data files, BSAVE and BLOAD, CHAIN and more), and Double
- * Lo-Res and Hi-Res (DGR, DHGR, DHGRBW, with the IIe's aux memory). Other graphics
- * statements are understood but answer ?NOT SUPPORTED ERROR until
- * GS/Term can draw them (stage 6).
+ * commands (data files, BSAVE and BLOAD, CHAIN and more), Double
+ * Lo-Res and Hi-Res (DGR, DHGR, DHGRBW, with the IIe's aux memory), and
+ * Super Hi-Res (SHGR, SHCOLOR=, SHPLOT, PALETTE, with the IIgs's bank
+ * $E1). Shape tables answer ?NOT SUPPORTED ERROR.
  *
  * How it works:
  *   - Each line is turned into tokens when it's typed or loaded: keywords
@@ -296,7 +296,21 @@ static bool mono;                             /* Double Hi-Res in black and whit
 static bool store80;                          /* 49153 on, 49152 off: page 2 then means aux */
 static u8 aux_lores[LORES_H][LORES_W];        /* Double Lo-Res's even columns: colours */
 static u8 aux_hires[0x2000];                  /* Double Hi-Res's aux half: Apple II bytes */
-static u8 stale;                              /* GS/Term's copies to send again: a bit per page */
+static u8 stale = 1 << 6;                     /* GS/Term's copies to send again: a bit per page */
+
+/* Super Hi-Res, as on a IIgs: bank $E1's $2000 to $9FFF. 200 lines of
+ * 160 bytes ($2000), a control byte per line ($9D00: bit 7 for 640
+ * dots, the low 4 bits the palette) and 16 palettes of 16 colours
+ * ($9E00: 2 bytes each, $0RGB). GS/Term gets every change as it's made
+ * (`shr;<offset>;<hex>`), so it's stale only before it's first sent. */
+#define SHR_DOTS 32000
+#define SHR_SCB 0x7d00
+#define SHR_PALETTES 0x7e00
+static u8 shr[0x8000];
+static bool shr_on;                           /* 49193 bit 7: Super Hi-Res shows */
+static bool shr640;                           /* SHGR 640: SHPLOT uses 640 dots */
+static int shr_colour;
+static int shr_x, shr_y;                      /* the last dot SHPLOT drew */
 
 /* When another console comes to the front and back, the kernel clears
  * GS/Term and plays back this console's last 16 KB (MIRROR in
@@ -306,6 +320,8 @@ static u8 stale;                              /* GS/Term's copies to send again:
  * and inverse or a hidden cursor if they're on. */
 static int code_bytes;                        /* since the text settings were sent */
 
+static void code_sent(int n);
+
 static void picture_code(const char *fmt, int a, int b, int c, int d, int e)
 {
     char code[80];
@@ -313,6 +329,11 @@ static void picture_code(const char *fmt, int a, int b, int c, int d, int e)
     n += snprintf(code + n, sizeof(code) - n, fmt, a, b, c, d, e);
     n += snprintf(code + n, sizeof(code) - n, "\x1b\\");
     emits(code);
+    code_sent(n);
+}
+
+static void code_sent(int n)
+{
     code_bytes += n;
     if (code_bytes >= 8192) {
         code_bytes = 0;
@@ -333,8 +354,54 @@ static void aim(int page)
     sent_aim = page;
 }
 
+/* Super Hi-Res bytes off to off + n, to GS/Term: a line (160) a code. */
+static void shr_send(int off, int n)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    while (n > 0) {
+        int k = n < 160 ? n : 160;
+        char code[360];
+        int len = snprintf(code, sizeof(code), "\x1b]6464;shr;%d;", off);
+        for (int i = 0; i < k; i++) {
+            code[len++] = hex[shr[off + i] >> 4];
+            code[len++] = hex[shr[off + i] & 15];
+        }
+        code[len++] = '\x1b';
+        code[len++] = '\\';
+        emit(code, len);
+        code_sent(len);
+        off += k;
+        n -= k;
+    }
+}
+
+static void shr_load(int off, const u8 *data, usize n)   /* off from $E1/2000 */
+{
+    if (off < 0 || off >= (int)sizeof(shr))
+        return;
+    if (n > sizeof(shr) - (usize)off)
+        n = sizeof(shr) - (usize)off;
+    memcpy(shr + off, data, n);
+    shr_send(off, (int)n);
+}
+
+/* One SHPLOT dot, in 320 or 640 dots. No code sent. */
+static void shr_dot(int x, int y)
+{
+    if (shr640) {
+        u8 *b = &shr[y * 160 + x / 4];
+        int s = 6 - 2 * (x & 3);
+        *b = (u8)((*b & ~(3 << s)) | (shr_colour & 3) << s);
+    } else {
+        u8 *b = &shr[y * 160 + x / 2];
+        *b = x & 1 ? (u8)((*b & 0xf0) | shr_colour) : (u8)((*b & 0x0f) | shr_colour << 4);
+    }
+}
+
 static int shown_page(void)                   /* -1 for text */
 {
+    if (shr_on)
+        return 6;
     if (!graphics)
         return -1;
     if (lores_shown)
@@ -444,6 +511,8 @@ static void send_mode(void)
         picture_code(p ? "mode;dgr;%d" : "mode;gr;%d", mixed, 0, 0, 0, 0);
     else if (p == 4)
         picture_code(mono ? "mode;dhgrbw;%d" : "mode;dhgr;%d", mixed, 0, 0, 0, 0);
+    else if (p == 6)
+        picture_code(shr640 ? "mode;shr640;%d" : "mode;shr320;%d", mixed, 0, 0, 0, 0);
     else if (p > 0)
         picture_code("mode;hgr%d;%d", p, mixed, 0, 0, 0);
     else
@@ -517,6 +586,36 @@ static void hplot_to(int x1, int y1)
     hires_x = x1;
     hires_y = y1;
 }
+
+static void shplot(int x, int y)
+{
+    shr_dot(x, y);
+    aim(shr640 ? 7 : 6);
+    picture_code("plot;%d;%d;%d", x, y, shr_colour, 0, 0);
+    shr_x = x;
+    shr_y = y;
+}
+
+static void shplot_to(int x1, int y1)         /* as hplot_to */
+{
+    int x = shr_x, y = shr_y;
+    int dx = x1 > x ? x1 - x : x - x1, sx = x < x1 ? 1 : -1;
+    int dy = y1 > y ? y1 - y : y - y1, sy = y < y1 ? 1 : -1;
+    int err = dx - dy;
+    for (;;) {
+        shr_dot(x, y);
+        if (x == x1 && y == y1)
+            break;
+        int e2 = 2 * err;
+        if (e2 > -dy) err -= dy, x += sx;
+        if (e2 < dx) err += dx, y += sy;
+    }
+    aim(shr640 ? 7 : 6);
+    picture_code("line;%d;%d;%d;%d;%d", shr_x, shr_y, x1, y1, shr_colour);
+    shr_x = x1;
+    shr_y = y1;
+}
+
 
 /* PLOT, HLIN and VLIN: one Lo-Res or Double Lo-Res dot, no code sent. */
 static void lores_dot(int x, int y)
@@ -650,6 +749,17 @@ static void send_picture(int page)
     static const int width[] = { LORES_W, HIRES_W, HIRES_W, 2 * LORES_W, DHIRES_W };
     aim(page);
     picture_code("clear;0", 0, 0, 0, 0, 0);
+    if (page == 6) {                          /* the lines with dots, then the colours */
+        for (int y = 0; y < 200; y++)
+            for (int i = 0; i < 160; i++)
+                if (shr[y * 160 + i]) {
+                    shr_send(y * 160, 160);
+                    break;
+                }
+        shr_send(SHR_SCB, (int)sizeof(shr) - SHR_SCB);
+        stale &= (u8)~(1 << 6);
+        return;
+    }
     int w = width[page], h = page == 0 || page == 3 ? LORES_H : HIRES_H;
     int dots[HIRES_W];
     for (int y = 0; y < h; y++) {
@@ -957,8 +1067,8 @@ static void back_space(void)
 static void leave(void)
 {
     emits("\x1b[0m");
-    if (graphics) {
-        graphics = false;
+    if (graphics || shr_on) {
+        graphics = shr_on = false;
         send_mode();
     }
     if (text_mode != 0)
@@ -2031,7 +2141,7 @@ static val function(void)
     case K_TAN: r.n = check_num(tan(x)); break;
     case K_ATN: r.n = atan(x); break;
     case K_PEEK: {
-        int addr = to_int(x, -65535, 65535);
+        int addr = to_int(x, -65535, 0xffffff);
         if (!failed)
             r.n = peek(addr < 0 ? addr + 65536 : addr);
         break;
@@ -2391,8 +2501,36 @@ static bool soft_switch(int addr)
     return true;
 }
 
+/* Addresses past 64 KB, as a IIgs counts them: bank * 65536 + address.
+ * Bank $E1's $2000 to $9FFF is Super Hi-Res. Banks $00 and $E0 are main
+ * memory, and $01 and $E1 aux; we keep only their pictures. */
+static int big_peek(long addr)
+{
+    int bank = (int)(addr >> 16), off = (int)(addr & 0xffff);
+    if (bank == 0xe1 && off >= 0x2000 && off < 0xa000)
+        return shr[off - 0x2000];
+    if (bank == 0 || bank == 0xe0 || bank == 1 || bank == 0xe1) {
+        int m = memory_peek(off, bank & 1);
+        return m < 0 ? 0 : m;
+    }
+    return 0;
+}
+
+static void big_poke(long addr, int v)
+{
+    int bank = (int)(addr >> 16), off = (int)(addr & 0xffff);
+    if (bank == 0xe1 && off >= 0x2000 && off < 0xa000) {
+        u8 b = (u8)v;
+        shr_load(off - 0x2000, &b, 1);
+    } else if (bank == 0 || bank == 0xe0 || bank == 1 || bank == 0xe1) {
+        memory_poke(off, v, bank & 1);
+    }
+}
+
 static int peek(int addr)
 {
+    if (addr > 0xffff)
+        return big_peek(addr);
     if (soft_switch(addr))
         return 0;
     switch (addr) {
@@ -2417,6 +2555,7 @@ static int peek(int addr)
     case 0xC01F: return text_mode != 40 ? 128 : 0;   /* 80 columns (or Full) */
     case 0xC018: return store80 ? 128 : 0;
     case 0xC021: return mono ? 128 : 0;       /* the IIgs's colour or black and white */
+    case 0xC029: return shr_on ? 0xc1 : 0x01; /* the IIgs's NEWVIDEO: bit 7 Super Hi-Res */
     case 0xC000:                              /* the keyboard: bit 7 set if a key waits */
         poll_keys();
         return keys_waiting() ? keyq[kq_head] | 0x80 : last_key;
@@ -2434,6 +2573,10 @@ static int peek(int addr)
 
 static void poke(int addr, int v)
 {
+    if (addr > 0xffff) {
+        big_poke(addr, v);
+        return;
+    }
     if (soft_switch(addr))
         return;
     switch (addr) {
@@ -2450,6 +2593,13 @@ static void poke(int addr, int v)
     case 0xC000: store80 = false; send_mode(); break;   /* 80STORE off (49152) */
     case 0xC001: store80 = true; send_mode(); break;    /* on (49153) */
     case 0xC021: mono = v & 0x80; send_mode(); break;   /* 49185: the IIgs's black and white */
+    case 0xC029:                              /* 49193: bit 7 shows Super Hi-Res */
+        shr_on = v & 0x80;
+        if (shr_on)
+            graphics = true;
+        send_mode();
+        text_window();
+        break;
     default: memory_poke(addr, v, aux_bank()); break;     /* pictures; anything else does nothing here */
     }
 }
@@ -2484,7 +2634,7 @@ static void call(int addr)
     case 0xF328: break;                       /* CALL -3288: tidy after ONERR (nothing to do) */
     case 0xF3E4:                              /* CALL -3100: show Hi-Res page 1, full */
         graphics = true;
-        mixed = lores_shown = page2_shown = double_shown = false;
+        mixed = lores_shown = page2_shown = double_shown = shr_on = false;
         send_mode();
         break;
     case 0xF3F2: hires_clear(0); break;       /* CALL -3086: clear Hi-Res to black */
@@ -2494,10 +2644,51 @@ static void call(int addr)
     }
 }
 
-static int address_expr(void)
+static int address_expr(void)                 /* up to $FFFFFF, as a IIgs counts */
 {
-    int a = int_expr(-65535, 65535);
+    int a = int_expr(-65535, 0xffffff);
     return a < 0 ? a + 65536 : a;
+}
+
+/* SHGR or SHGR 640: Super Hi-Res, cleared, with 4 text lines. Every
+ * line uses palette 0, set to the IIgs's usual colours for the mode. */
+static void do_shgr(void)
+{
+    static const u16 colours[2][16] = {
+        { 0x000, 0x777, 0x841, 0x72c, 0x00f, 0x080, 0xf70, 0xd00,
+          0xfa9, 0xff0, 0x0e0, 0x4df, 0xdaf, 0x78f, 0xccc, 0xfff },
+        { 0x000, 0x00f, 0xff0, 0xfff, 0x000, 0xd00, 0x0e0, 0xfff,
+          0x000, 0x00f, 0xff0, 0xfff, 0x000, 0xd00, 0x0e0, 0xfff },
+    };
+    int w = 320;
+    if (!at_end()) {
+        w = int_expr(0, 640);
+        if (failed)
+            return;
+        if (w != 320 && w != 640) {
+            fail(E_ILLEGAL_QUANTITY);
+            return;
+        }
+    }
+    shr640 = w == 640;
+    if (shr640)
+        shr_colour &= 3;
+    memset(shr, 0, SHR_DOTS);
+    memset(shr + SHR_SCB, shr640 ? 0x80 : 0, 200);
+    for (int i = 0; i < 16; i++) {
+        shr[SHR_PALETTES + 2 * i] = (u8)(colours[shr640][i] & 0xff);
+        shr[SHR_PALETTES + 2 * i + 1] = (u8)(colours[shr640][i] >> 8);
+    }
+    aim(6);
+    picture_code("clear;0", 0, 0, 0, 0, 0);
+    shr_send(SHR_SCB, (int)sizeof(shr) - SHR_SCB);
+    stale &= (u8)~(1 << 6);
+    graphics = shr_on = mixed = true;
+    send_mode();
+    text_window();
+    row = scr_rows - 1;
+    col = 0;
+    goto_cursor();
 }
 
 /* ---- Statements ---- */
@@ -3292,8 +3483,8 @@ static void exec_statement(void)
     case K_FLASH: set_style(127); break;
     case K_NORMAL: set_style(255); break;
     case K_TEXT:
-        if (graphics) {
-            graphics = false;
+        if (graphics || shr_on) {
+            graphics = shr_on = false;
             send_mode();
         }
         row = scr_rows - 1;
@@ -3305,6 +3496,7 @@ static void exec_statement(void)
         graphics = true;
         mixed = true;
         lores_shown = true;
+        shr_on = false;
         double_shown = store80 = t == K_DGR;
         page2_shown = false;
         memset(lores, 0, sizeof(lores));
@@ -3366,7 +3558,7 @@ static void exec_statement(void)
     case K_HGR:                               /* Hi-Res page 1, cleared, with 4 text lines */
     case K_HGR2:                              /* page 2, cleared, full */
         graphics = true;
-        lores_shown = false;
+        lores_shown = shr_on = false;
         double_shown = store80 = false;
         mixed = t == K_HGR;
         page2_shown = t == K_HGR2;
@@ -3381,7 +3573,7 @@ static void exec_statement(void)
     case K_DHGR:                              /* Double Hi-Res, cleared, with 4 text lines: colour */
     case K_DHGRBW:                            /* black and white (POKE 49185,128) */
         graphics = true;
-        lores_shown = page2_shown = false;
+        lores_shown = page2_shown = shr_on = false;
         double_shown = store80 = mixed = true;
         mono = t == K_DHGRBW;
         hires_page = 1;
@@ -3418,6 +3610,48 @@ static void exec_statement(void)
             ip++;
             to = true;
         }
+        break;
+    }
+    case K_SHGR: do_shgr(); break;
+    case K_SHCOLOR: {
+        int n = int_expr(0, shr640 ? 3 : 15);
+        if (!failed)
+            shr_colour = n;
+        break;
+    }
+    case K_SHPLOT: {                          /* SHPLOT x,y [TO x,y ...] or SHPLOT TO x,y ... */
+        bool to = *ip == K_TO;
+        if (to)
+            ip++;
+        for (;;) {
+            int x = int_expr(0, (shr640 ? 640 : 320) - 1);
+            if (failed || !expect(','))
+                return;
+            int y = int_expr(0, 199);
+            if (failed)
+                return;
+            if (to)
+                shplot_to(x, y);
+            else
+                shplot(x, y);
+            if (*ip != K_TO)
+                break;
+            ip++;
+            to = true;
+        }
+        break;
+    }
+    case K_PALETTE: {                         /* PALETTE n, red, green, blue: palette 0's colour n */
+        int v[4];
+        for (int i = 0; i < 4; i++) {
+            if (i && !expect(','))
+                return;
+            v[i] = int_expr(0, 15);
+            if (failed)
+                return;
+        }
+        u8 c[2] = { (u8)(v[2] << 4 | v[3]), (u8)v[1] };
+        shr_load(SHR_PALETTES + 2 * v[0], c, 2);
         break;
     }
     case K_TRACE: trace = true; break;
@@ -3458,9 +3692,9 @@ static void exec_statement(void)
     case K_BYE: quit_now(0); break;
     case K_CATALOG: do_catalog(NULL); break;
     default:
-        /* Graphics (stages 5 and 6), shape tables, tape, machine code. */
+        /* Shape tables, tape, machine code. */
         if (t == K_DRAW ||
-            t == K_XDRAW || t == K_ROT || t == K_SCALE || t == K_SHLOAD || t == K_SHGR || t == K_SHCOLOR || t == K_SHPLOT || t == K_PALETTE ||
+            t == K_XDRAW || t == K_ROT || t == K_SCALE || t == K_SHLOAD ||
             t == K_STORE || t == K_RECALL || t == K_AMP || t == K_LOAD || t == K_SAVE)
             fail(E_NOT_SUPPORTED);
         else
@@ -4229,6 +4463,12 @@ static void do_bsave(const char *name, const char *rest)
         return;
     long a = o.v['A' - 'A'], l = o.v['L' - 'A'];
     int p = shown_page();
+    if (!o.has['A' - 'A'] && !o.has['L' - 'A'] && p == 6) {
+        int err = write_whole(name, shr, sizeof(shr), "PIC");   /* the IIgs's picture file */
+        if (err < 0)
+            fail(dos_error(err));
+        return;
+    }
     if (!o.has['A' - 'A'] && !o.has['L' - 'A'] && p >= 0) {
         save_picture(name, p);                /* ours: the picture showing */
         return;
@@ -4237,7 +4477,7 @@ static void do_bsave(const char *name, const char *rest)
         fail(E_INVALID_PARAM);                /* ProDOS asks for both for a new file; we always do */
         return;
     }
-    if (a + l > 0x10000) {
+    if (a > 0xffffff || (a & 0xffff) + l > 0x10000) {   /* within one bank */
         fail(E_RANGE);
         return;
     }
@@ -4247,7 +4487,7 @@ static void do_bsave(const char *name, const char *rest)
         return;
     }
     for (long i = 0; i < l; i++) {
-        int m = memory_peek((int)(a + i), aux_bank());
+        int m = a > 0xffff ? big_peek(a + i) : memory_peek((int)(a + i), aux_bank());
         bytes[i] = (u8)(m < 0 ? 0 : m);       /* only picture memory is kept */
     }
     int err = write_whole(name, bytes, (usize)l, "BIN");
@@ -4256,10 +4496,26 @@ static void do_bsave(const char *name, const char *rest)
         fail(dos_error(err));
 }
 
+/* BLOAD past 64 KB: bank $E1's Super Hi-Res, or main or aux memory. */
+static void big_load(long a, const u8 *bytes, usize n)
+{
+    int bank = (int)(a >> 16), off = (int)(a & 0xffff);
+    if (bank == 0xe1 && off < 0x2000 && off + (long)n > 0x2000) {
+        usize k = (usize)(0x2000 - off);      /* aux Lo-Res, then Super Hi-Res */
+        memory_load(off, bytes, k, true);
+        big_load(a + (long)k, bytes + k, n - k);
+    } else if (bank == 0xe1 && off >= 0x2000) {
+        shr_load(off - 0x2000, bytes, n < 0xa000 - (usize)off ? n : 0xa000 - (usize)off);
+    } else if (bank == 0 || bank == 0xe0 || bank == 1 || bank == 0xe1) {
+        memory_load(off, bytes, n, bank & 1);
+    }
+}
+
 /* BLOAD name[,Aaddr][,Llength][,Boffset]. With no A: Lo-Res ($400) if the
  * file is 1 KB or less, Double Lo-Res if it's 2 KB, Double Hi-Res if
- * it's 16 KB (aux, then main, as BSAVE makes them), else Hi-Res page 1
- * ($2000). (ProDOS keeps the address with the file; GS/OS doesn't.) */
+ * it's 16 KB (aux, then main, as BSAVE makes them), Super Hi-Res if it's
+ * 32 KB (the IIgs's picture file, at $E1/2000), else Hi-Res page 1
+ * ($2000). An address past 64 KB is a IIgs one, as $E12000. (ProDOS keeps the address with the file; GS/OS doesn't.) */
 static void do_bload(const char *name, const char *rest)
 {
     struct dos_opts o;
@@ -4276,11 +4532,14 @@ static void do_bload(const char *name, const char *rest)
     usize n = from < size ? size - from : 0;
     if (o.has['L' - 'A'] && (usize)o.v['L' - 'A'] < n)
         n = (usize)o.v['L' - 'A'];
-    long a = o.has['A' - 'A'] ? o.v['A' - 'A'] : size <= 0x400 || size == 0x800 ? 0x400 : 0x2000;
+    long a = o.has['A' - 'A'] ? o.v['A' - 'A'] : size <= 0x400 || size == 0x800 ? 0x400 :
+             size == 0x8000 ? 0xe12000 : 0x2000;
     const u8 *bytes = (const u8 *)data + from;
     usize half = a == 0x400 ? 0x400 : 0x2000;
-    if (a > 0xffff) {
+    if (a > 0xffffff || (a > 0xffff && (a & 0xffff) + (long)n > 0x10000)) {
         fail(E_RANGE);
+    } else if (a > 0xffff) {
+        big_load(a, bytes, n);
     } else if (!o.has['A' - 'A'] && (size == 0x800 || size == 0x4000) && n == size) {
         memory_load((int)a, bytes, half, true);           /* a double picture */
         memory_load((int)a, bytes + half, half, false);

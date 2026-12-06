@@ -25,7 +25,6 @@
 static tb_window *windows;          /* back to front */
 static tb_window *made;             /* in the order made */
 
-static const int rainbow[6] = { TB_GREEN, TB_YELLOW, TB_ORANGE, TB_RED, TB_PURPLE, TB_BLUE };
 
 tb_window *tb_new_window(const char *title, int rows, int columns, int flags)
 {
@@ -262,43 +261,17 @@ static void paint_title_controls(tb_window *w, int row, int right_edge)
 
 static void paint_floating(tb_window *w, struct layout *l)
 {
-    tbx_fill(l->top, l->left, l->height, l->width, ' ', TB_DEFAULT, TB_DEFAULT, 0);
-    tbx_box(l->top, l->left, l->height, l->width, TB_WHITE);
-    int inner = l->width - 2;
-    for (int i = 0; i < 6; i++) {
-        int from = inner * i / 6, to = inner * (i + 1) / 6;
-        tbx_fill(l->top + 1, l->left + 1 + from, 1, to - from, ' ', TB_DEFAULT, rainbow[i], 0);
-    }
-    tbx_text(l->title_row, l->left + 3, l->width - 6, w->title, TB_WHITE, TB_DEFAULT, TB_BOLD);
+    tbp->floating_frame(l->top, l->left, l->height, l->width, l->title_row,
+                        w->title, w->info, l->keys_row, w->keys);
     paint_title_controls(w, l->title_row, l->left + l->width - 3);
-    if (w->info[0])
-        tbx_text(l->title_row + 1, l->left + 3, l->width - 6, w->info, TB_GREY, TB_DEFAULT, 0);
-    if (l->keys_row >= 0)
-        tbx_text(l->keys_row, l->left + 3, l->width - 6, w->keys, TB_YELLOW, TB_DEFAULT, 0);
 }
 
 static void paint_full(tb_window *w, struct layout *l)
 {
-    int cols = l->width;
-    tbx_fill(0, 0, l->height, cols, ' ', TB_DEFAULT, TB_DEFAULT, 0);
-    for (int i = 0; i < 6; i++) {
-        int from = cols * i / 6, to = cols * (i + 1) / 6;
-        tbx_fill(0, from, 1, to - from, 0x2584, rainbow[i], TB_DEFAULT, 0);   /* ▄ */
-    }
+    tbp->full_frame(l->height, l->width, l->title_row, w->title, w->info, l->keys_row, w->keys);
     if (l->menu_row >= 0)
-        tbm_paint_bar(w, l->menu_row, cols);
-    int t = l->title_row;
-    tbx_fill(t, 0, 1, cols, 0x2500, TB_GREY, TB_DEFAULT, 0);
-    int used = tbx_text(t, 4, cols - 8, " ", TB_DEFAULT, TB_DEFAULT, 0);
-    used += tbx_text(t, 4 + used, cols - 8 - used, w->title, TB_WHITE, TB_DEFAULT, TB_BOLD);
-    tbx_text(t, 4 + used, 1, " ", TB_DEFAULT, TB_DEFAULT, 0);
-    paint_title_controls(w, t, cols - 3);
-    if (w->info[0])
-        tbx_text(t + 1, 1, cols - 2, w->info, TB_GREY, TB_DEFAULT, 0);
-    if (l->keys_row >= 0) {
-        tbx_fill(l->keys_row - 1, 0, 1, cols, 0x2500, TB_GREY, TB_DEFAULT, 0);
-        tbx_text(l->keys_row, 1, cols - 2, w->keys, TB_YELLOW, TB_DEFAULT, 0);
-    }
+        tbm_paint_bar(w, l->menu_row, l->width);
+    paint_title_controls(w, l->title_row, l->width - 3);
 }
 
 /* The row of buttons, right-aligned to the content, two spaces apart. */
@@ -349,8 +322,7 @@ static void paint_window(tb_window *w)
 
 void tbw_paint(void)
 {
-    tbx_clear(TB_DEFAULT);
-    tbx_cursor(-1, 0);
+    tbp->clear();
     /* In text only the front full-screen window shows, with any floating
      * windows in front of it. */
     tb_window *base = tbw_base_window();

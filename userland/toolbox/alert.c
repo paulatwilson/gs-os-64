@@ -25,9 +25,6 @@ static struct {
     int count, current;
 } alert;
 
-static const int kind_colour[3] = { TB_BLUE, TB_YELLOW, TB_RED };
-static const char *const kind_sign[3] = { "i", "!", "x" };
-
 /* Breaks the message into lines of at most `width` columns, at spaces.
  * Returns the number of lines; with `paint`, draws them too. */
 static int wrap(const char *msg, int width, int row, int col, bool paint)
@@ -59,7 +56,7 @@ static int wrap(const char *msg, int width, int row, int col, bool paint)
             usize n = (usize)(end - s) < sizeof(line) - 1 ? (usize)(end - s) : sizeof(line) - 1;
             memcpy(line, s, n);
             line[n] = '\0';
-            tbx_text(row + lines, col, width, line, TB_DEFAULT, TB_DEFAULT, 0);
+            tbp->message(row + lines, col, width, line);
         }
         lines++;
         s = end;
@@ -83,7 +80,7 @@ void tba_paint(void)
 {
     if (!alert.up)
         return;
-    tbx_cursor(-1, 0);
+    tbp->cursor(-1, 0);
     int rows, cols;
     tbx_size(&rows, &cols);
 
@@ -104,24 +101,16 @@ void tba_paint(void)
         height = rows;
     int top = (rows - height) / 2, left = (cols - width) / 2;
 
-    tbx_fill(top, left, height, width, ' ', TB_DEFAULT, TB_DEFAULT, 0);
-    tbx_box(top, left, height, width, TB_WHITE);
-    int colour = kind_colour[alert.kind];
-    tbx_fill(top + 1, left + 1, 1, width - 2, ' ', TB_DEFAULT, colour, 0);
-    tbx_text(top + 3, left + 3, 1, kind_sign[alert.kind], colour, TB_DEFAULT, TB_BOLD);
+    tbp->alert_box(top, left, height, width, alert.kind);
     wrap(alert.message, text_width, top + 3, left + 7, true);
 
     /* Buttons, on the right, the default last. */
     int x = left + width - 2 - buttons + 2;
     int row = top + height - 2;
     for (int i = 0; i < alert.count; i++) {
-        char b[40];
-        snprintf(b, sizeof(b), " %s ", alert.names[i]);
-        /* Blocks, as in dialogs: the one with the keys white, the
-         * default (the last) blue, the others grey. */
-        bool current = i == alert.current, deflt = i == alert.count - 1;
-        x += tbx_text(row, x, button_width(i), b, current || deflt ? TB_BLACK : TB_WHITE,
-                      current ? TB_WHITE : deflt ? TB_BLUE : TB_DARK_GREY, 0);
+        /* As in dialogs: the default is the last. */
+        int state = (i == alert.current ? TBP_LIT : 0) | (i == alert.count - 1 ? TBP_DEFAULT : 0);
+        x += tbp->button(row, x, button_width(i), alert.names[i], state);
         x += 2;
     }
 }

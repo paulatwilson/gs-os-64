@@ -328,21 +328,17 @@ void tbc_paint_popup_menu(void)
     if (pop_pick >= pop_top + rows)
         pop_top = pop_pick - rows + 1;
 
-    tbx_cursor(-1, 0);
+    tbp->cursor(-1, 0);
     for (int r = 0; r < rows; r++) {
         int i = pop_top + r;
-        char name[64], line[80];
+        char name[64];
         nth_name(c->text, i, name, sizeof(name));
-        bool lit = i == pop_pick;
-        int bg = lit ? TB_BLUE : TB_DARK_GREY, fg = lit ? TB_BLACK : TB_WHITE;
-        tbx_fill(top + r, left, 1, width, ' ', fg, bg, 0);
-        snprintf(line, sizeof(line), "%s %s", i == c->value ? "\xe2\x9c\x93" : " ", name);  /* ✓ */
-        tbx_text(top + r, left + 1, width - 2, line, fg, bg, 0);
+        tbp->popup_item(top + r, left, width, name, i == c->value, i == pop_pick);
     }
     if (pop_top > 0)
-        tbx_text(top, left + width - 1, 1, "\xe2\x96\xb4", TB_GREY, TB_DARK_GREY, 0);
+        tbp->more(top, left + width - 1, false, true);
     if (pop_top + rows < n)
-        tbx_text(top + rows - 1, left + width - 1, 1, "\xe2\x96\xbe", TB_GREY, TB_DARK_GREY, 0);
+        tbp->more(top + rows - 1, left + width - 1, true, true);
 }
 
 bool tbc_field(tb_control *c)
@@ -600,9 +596,9 @@ static void cell_text(const char *cells, int n, char *out, usize max)
 }
 
 static void paint_row(tb_control *l, int row, int col, int cols, const char *cells,
-                      const u8 *colours, int background, int fallback)
+                      const u8 *colours, int look)
 {
-    tbx_fill(row, col, 1, cols, ' ', TB_DEFAULT, background, 0);
+    tbp->list_row(row, col, cols, look);
     int x = col + 1;
     int end = col + cols;
     for (int i = 0; i < l->ncolumns && x < end; i++) {
@@ -611,8 +607,7 @@ static void paint_row(tb_control *l, int row, int col, int cols, const char *cel
         int width = i < l->ncolumns - 1 ? l->widths[i] : end - x;
         if (x + width > end)
             width = end - x;
-        int colour = colours && colours[i] && background == TB_DEFAULT ? colours[i] : fallback;
-        tbx_text(row, x, width - 1, text, colour, background, 0);
+        tbp->list_cell(row, x, width - 1, text, colours ? colours[i] : 0, look);
         x += width;
     }
 }
@@ -623,7 +618,7 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
 {
     int first = row;
     if (l->headings) {
-        paint_row(l, row, col, cols, l->headings, NULL, TB_DEFAULT, TB_GREY);
+        paint_row(l, row, col, cols, l->headings, NULL, TBP_ROW_HEADING);
         first++;
         rows--;
     }
@@ -648,17 +643,16 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
         bool chosen = n == l->value;
         if (l->disabled)
             paint_row(l, first + i, col, cols, l->items[n].text, NULL,
-                      chosen ? TB_DARKER_GREY : TB_DEFAULT, TB_DIM_GREY);
+                      chosen ? TBP_ROW_GREY_CHOSEN : TBP_ROW_GREY);
         else
             paint_row(l, first + i, col, cols, l->items[n].text, l->items[n].colour,
-                      chosen ? (keys ? TB_BLUE : TB_DARK_GREY) : TB_DEFAULT,
-                      chosen ? (keys ? TB_BLACK : TB_WHITE) : TB_DEFAULT);
+                      !chosen ? TBP_ROW_PLAIN : keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY);
     }
     /* More above or below: small arrows on the right. */
     if (l->top > 0)
-        tbx_text(first, col + cols - 1, 1, "\xe2\x96\xb4", TB_GREY, TB_DEFAULT, 0);
+        tbp->more(first, col + cols - 1, false, false);
     if (l->top + rows < l->count)
-        tbx_text(first + rows - 1, col + cols - 1, 1, "\xe2\x96\xbe", TB_GREY, TB_DEFAULT, 0);
+        tbp->more(first + rows - 1, col + cols - 1, true, false);
 }
 
 static void paint_tabs(tb_control *c, int row, int col, int cols)
@@ -673,27 +667,11 @@ static void paint_tabs(tb_control *c, int row, int col, int cols)
             len = sizeof(name) - 1;
         memcpy(name, s, len);
         name[len] = '\0';
-        bool current = n == c->value;
-        int colour = c->disabled ? TB_DIM_GREY : current ? TB_WHITE : TB_GREY;
-        x += tbx_text(row, x, col + cols - x, name, colour, TB_DEFAULT,
-                      current && !c->disabled ? TB_UNDERLINE | TB_BOLD : 0);
+        x += tbp->tab(row, x, col + cols - x, name, n == c->value, c->disabled);
         x += 2;
         n++;
         s = bar ? bar + 1 : s + len;
     }
-}
-
-static void paint_bar(tb_control *c, int row, int col, int cols)
-{
-    char percent[8];
-    snprintf(percent, sizeof(percent), " %3d%%", c->value);
-    int width = cols - 5;
-    if (width < 1)
-        width = 1;
-    int fill = c->value * width / 100;
-    tbx_fill(row, col, 1, fill, 0x2588, c->colour, TB_DEFAULT, 0);             /* █ */
-    tbx_fill(row, col + fill, 1, width - fill, 0x2591, TB_GREY, TB_DEFAULT, 0); /* ░ */
-    tbx_text(row, col + width, cols - width, percent, TB_DEFAULT, TB_DEFAULT, 0);
 }
 
 static bool has_keys(tb_control *c)
@@ -701,53 +679,21 @@ static bool has_keys(tb_control *c)
     return tb_front_window() == c->window && tbw_focus(c->window) == c;
 }
 
-/* Buttons, check boxes and radio buttons are blocks of colour (Paul's
- * choice, 5 Dec 2026): grey, the default blue, the one with the keys
- * white, and greyed-out ones dark with dim words. */
-static void block_colours(tb_control *c, bool lit, bool blue, int *fg, int *bg)
+/* A control's state for drawing: has the keys, greyed out. */
+static int state_of(tb_control *c, bool lit)
 {
-    if (c->disabled)  { *fg = TB_DIM_GREY; *bg = TB_DARKER_GREY; }
-    else if (lit)     { *fg = TB_BLACK;    *bg = TB_WHITE; }
-    else if (blue)    { *fg = TB_BLACK;    *bg = TB_BLUE; }
-    else              { *fg = TB_WHITE;    *bg = TB_DARK_GREY; }
+    return (lit ? TBP_LIT : 0) | (c->disabled ? TBP_GREYED : 0);
 }
 
 static void paint_button(tb_control *c, int row, int col, int cols)
 {
-    char b[80];
-    snprintf(b, sizeof(b), " %s ", c->text ? c->text : "");
-    int fg, bg;
-    block_colours(c, has_keys(c), tbw_default_button(c->window) == c, &fg, &bg);
-    tbx_text(row, col, cols, b, fg, bg, 0);
-}
-
-/* Check boxes and radio buttons are symbols, not blocks, so ones stacked
- * under each other never join into a bar (Paul's choice, 5 Dec 2026):
- * the symbol, a space, then the name, which turns into a white block
- * while it has the keys. */
-static int paint_choice(tb_control *c, int row, int col, int cols, const char *symbol,
-                        const char *name, bool lit)
-{
-    if (cols <= 0)
-        return 0;
-    int sym = c->disabled ? TB_DIM_GREY : lit ? TB_WHITE : TB_LIGHT_GREY;
-    int x = tbx_text(row, col, cols, symbol, sym, TB_DEFAULT, 0);
-    char b[72];
-    snprintf(b, sizeof(b), "  %s ", name);         /* the space, then " name " */
-    if (lit) {
-        x += tbx_text(row, col + x, cols - x, " ", TB_DEFAULT, TB_DEFAULT, 0);
-        x += tbx_text(row, col + x, cols - x, b + 1, TB_BLACK, TB_WHITE, 0);
-    } else {
-        x += tbx_text(row, col + x, cols - x, b, c->disabled ? TB_DIM_GREY : TB_DEFAULT,
-                      TB_DEFAULT, 0);
-    }
-    return x;
+    tbp->button(row, col, cols, c->text ? c->text : "",
+                state_of(c, has_keys(c)) | (tbw_default_button(c->window) == c ? TBP_DEFAULT : 0));
 }
 
 static void paint_check(tb_control *c, int row, int col, int cols)
 {
-    paint_choice(c, row, col, cols, c->value ? "\xe2\x98\x91" : "\xe2\x98\x90",   /* ☑ ☐ */
-                 c->text ? c->text : "", has_keys(c));
+    tbp->choice(row, col, cols, false, c->value, c->text ? c->text : "", state_of(c, has_keys(c)));
 }
 
 static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
@@ -766,8 +712,7 @@ static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
         int room = col + cols - at;
         if (room <= 0)
             break;
-        x += paint_choice(c, r, at, room, on ? "\xe2\x97\x89" : "\xe2\x97\x8b",   /* ◉ ○ */
-                          name, focus && on) + 1;
+        x += tbp->choice(r, at, room, true, on, name, state_of(c, focus && on)) + 1;
     }
 }
 
@@ -776,38 +721,28 @@ static void paint_popup(tb_control *c, int row, int col, int cols)
 {
     c->at_row = row;
     c->at_column = col;
-    char name[64], b[80];
+    char name[64];
     bool none = popup_count(c) == 0;
     if (none)
         strlcpy(name, "none", sizeof(name));
     else
         nth_name(c->text, c->value, name, sizeof(name));
-    int fg, bg;
-    block_colours(c, has_keys(c) || pop == c, false, &fg, &bg);
-    if (none && !c->disabled)
-        fg = TB_GREY;
-    tbx_fill(row, col, 1, cols, ' ', fg, bg, 0);
-    snprintf(b, sizeof(b), " %s", name);
-    tbx_text(row, col, cols - 2, b, fg, bg, 0);
-    tbx_text(row, col + cols - 2, 1, "\xe2\x96\xbe", fg, bg, 0);            /* ▾ */
+    tbp->popup(row, col, cols, name, state_of(c, has_keys(c) || pop == c) | (none ? TBP_NONE : 0));
 }
 
-/* A text field: the TextEdit area, with brackets just outside it. */
-/* A text field is a dark block, a shade lighter while it has the keys;
- * the spaces either side are part of it. */
+/* A text field: the TextEdit area, with its block a space wider each side. */
 static void paint_field(tb_control *c, int row, int col, int cols)
 {
-    int bg = !c->disabled && has_keys(c) ? TB_DARK_GREY : TB_DARKER_GREY;
-    tbx_fill(row, col - 1, 1, 1, ' ', TB_DEFAULT, bg, 0);
+    int look = TBP_FIELD | (has_keys(c) ? TBP_KEYS : 0) | (c->disabled ? TBP_AREA_GREYED : 0);
+    tbp->field_ends(row, col, cols, look);
     tbt_paint(c->te, row, col, 1, cols);
-    tbx_fill(row, col + cols, 1, 1, ' ', TB_DEFAULT, bg, 0);
 }
 
 void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
 {
     switch (c->kind) {
     case TBC_LABEL:
-        tbx_text(row, col, cols, c->text, c->disabled ? TB_DIM_GREY : c->colour, TB_DEFAULT, 0);
+        tbp->label(row, col, cols, c->text, c->colour, c->disabled);
         break;
     case TBC_TABS:
         paint_tabs(c, row, col, cols);
@@ -816,7 +751,7 @@ void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
         paint_list(c, row, col, rows, cols);
         break;
     case TBC_BAR:
-        paint_bar(c, row, col, cols);
+        tbp->bar(row, col, cols, c->value, c->colour);
         break;
     case TBC_TEXT:
         if (tbc_field(c))

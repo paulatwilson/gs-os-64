@@ -317,6 +317,14 @@ A program can ask with `tb_has(TB_FEATURE_PICTURES)` and similar, but it never h
 
 This isn't designed yet, on purpose. It will depend on how the desktop's window server works. The rule is just that every `tb_` call above must have an obvious graphics meaning. Anything that only makes sense in text, such as the key bar, gets a sensible graphics form, here a strip at the bottom of the window.
 
+**Designed 6 Dec 2026 (Paul's decisions, in `desktop-spec.md`, stage 6).** In short:
+
+- A program launched from a shell gets text; one launched in the GUI (`open`, the Finder later) gets graphics. The kernel marks how it was launched; programs never choose.
+- Cells stay for placing things (8 by 16 points each); buttons, lists and the rest are drawn properly with Ink; text areas stay in Ada.64 Mono.
+- **Drawing calls (built, piece 3 step 1):** the managers say what to draw through a table of calls (`struct tbp_drawing` in `tb_private.h`: frames, menus, alerts, buttons, choices, pop-ups, list rows and cells, tabs, bars, labels, text areas and their characters). Each back end has its own table: text in `text_draw.c`, graphics to come. Only the back ends know about colours of blocks, symbols, cells or dots.
+- The window server draws each window's frame and the menu bar; the Toolbox draws only the inside, and describes its menus to the window server.
+- In text, a GUI-only call made while handling a menu choice shows a Note ("This needs the desktop.") and greys that item out.
+
 ## Moving Ctrl-T onto the Toolbox
 
 Once the Toolbox has floating windows, tabs, lists, bars and alerts, the task menu is rewritten on top of it:

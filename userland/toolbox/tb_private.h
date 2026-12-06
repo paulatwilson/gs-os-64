@@ -14,9 +14,82 @@
 
 #include "toolbox.h"
 
-/* ---- The screen grid ---- */
+/* ---- The screen, in cells ---- */
 
+/* How many rows and columns the managers lay things out in. */
 void tbx_size(int *rows, int *columns);
+
+/* ---- Drawing calls (desktop-spec, stage 6: Paul's choice A) ----
+ *
+ * The managers say *what* to draw, in cells, and the back end in use
+ * draws it its own way: the text back end as blocks of colour and
+ * characters in the grid (text_draw.c), the graphics back end with Ink.
+ * Only the back ends know about colours of blocks, symbols, cells or
+ * dots. Positions are rows and columns from the top left; a `max` or
+ * `cols` clips. Calls that put down text return the columns used. */
+
+/* States for buttons, pop-ups and choices (added together). */
+#define TBP_LIT      1               /* it has the keys */
+#define TBP_DEFAULT  2               /* the default button (Return) */
+#define TBP_GREYED   4               /* greyed out */
+#define TBP_NONE     8               /* a pop-up with no choices */
+/* Rows of a list. */
+enum { TBP_ROW_HEADING, TBP_ROW_PLAIN, TBP_ROW_CHOSEN, TBP_ROW_CHOSEN_AWAY,
+       TBP_ROW_GREY, TBP_ROW_GREY_CHOSEN };
+/* Text areas (added together): a one-line field, with the keys, greyed. */
+#define TBP_FIELD    1
+#define TBP_KEYS     2
+#define TBP_AREA_GREYED 4
+/* Characters in a text area. */
+enum { TBP_CHAR_PLAIN, TBP_CHAR_CONTROL, TBP_CHAR_SELECTED };
+
+struct tbp_drawing {
+    /* The whole screen, empty, with no text cursor. */
+    void (*clear)(void);
+    /* Where the text cursor shows; a row of -1 hides it. */
+    void (*cursor)(int row, int col);
+    /* Window frames. A full-screen window: the rainbow, the title on a
+     * rule, the info line and the key bar (a row of -1: none). A floating
+     * one: a box with the rainbow inside its top. */
+    void (*full_frame)(int rows, int cols, int title_row, const char *title,
+                       const char *info, int keys_row, const char *keys);
+    void (*floating_frame)(int top, int left, int height, int width, int title_row,
+                           const char *title, const char *info, int keys_row, const char *keys);
+    /* Menus: the bar, its titles, an open menu's box, separators and items.
+     * `shortcut` is the letter shown, or 0. */
+    void (*menu_bar)(int row, int cols);
+    int  (*menu_title)(int row, int col, int max, const char *title, bool open);
+    void (*menu_box)(int top, int left, int rows, int width);
+    void (*menu_separator)(int row, int left, int width);
+    void (*menu_item)(int row, int left, int width, const char *text, bool ticked,
+                      int shortcut, bool lit, bool disabled);
+    /* "More above" or "more below" marks on a menu, list or pop-up menu. */
+    void (*more)(int row, int col, bool down, bool on_popup);
+    /* An alert's box with its coloured strip and sign (TB_NOTE...), and a
+     * line of its message. */
+    void (*alert_box)(int top, int left, int height, int width, int kind);
+    int  (*message)(int row, int col, int max, const char *text);
+    /* Controls. */
+    int  (*label)(int row, int col, int max, const char *text, int colour, bool greyed);
+    int  (*tab)(int row, int col, int max, const char *name, bool current, bool greyed);
+    void (*bar)(int row, int col, int cols, int value, int colour);
+    int  (*button)(int row, int col, int cols, const char *name, int state);
+    int  (*choice)(int row, int col, int cols, bool radio, bool on, const char *name, int state);
+    void (*popup)(int row, int col, int cols, const char *name, int state);
+    void (*popup_item)(int row, int left, int width, const char *name, bool ticked, bool lit);
+    void (*list_row)(int row, int col, int cols, int look);
+    int  (*list_cell)(int row, int col, int max, const char *text, int colour, int look);
+    /* Text areas: the area, the ends of a field, line numbers and
+     * characters (`ch` 0: blank, as for a tab). */
+    void (*text_area)(int row, int col, int rows, int cols, int look);
+    void (*field_ends)(int row, int col, int cols, int look);
+    void (*line_number)(int row, int col, int width, const char *number);
+    void (*character)(int row, int col, int span, u32 ch, int look);
+};
+extern const struct tbp_drawing *tbp;    /* the back end in use */
+extern const struct tbp_drawing tbp_text_drawing;
+
+/* ---- The text back end's grid (text_screen.c, text_draw.c only) ---- */
 
 /* Fills the whole grid with spaces in this background colour. */
 void tbx_clear(int background);
@@ -168,7 +241,7 @@ void tbe_modal_start(void);
 void tbe_modal_end(void);
 int  tbe_modal_key(u64 wait);         /* 0 = none; < 0 = being stopped */
 char *tbx_strdup(const char *s);
-void tbx_box(int row, int column, int rows, int columns, int colour);   /* a frame */
+void tbx_box(int row, int column, int rows, int columns, int colour);   /* a frame (text back end) */
 
 /* ---- The back end (text now; graphics in Phase 4) ---- */
 bool tbx_screen_start(bool popup);
