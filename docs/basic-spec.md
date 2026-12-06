@@ -85,13 +85,13 @@ GS/BASIC sends graphics as OSC codes: `ESC ] 6464 ; command ST`. (`ST` is `ESC \
 
 | Code | Meaning |
 | --- | --- |
-| `mode;<name>;<mixed>` | Change mode: `text`, `gr`, `dgr`, `hgr1`, `hgr2`, `dhgr`, `shr320` or `shr640`. Mixed is 1 or 0. |
+| `mode;<name>;<mixed>` | Change mode: `text`, `gr`, `dgr`, `hgr1`, `hgr2`, `dhgr`, `dhgrbw`, `shr320` or `shr640`. Mixed is 1 or 0. |
 | `clear;<colour>` | Fill the picture with one colour |
 | `plot;<x>;<y>;<colour>` | One dot |
 | `line;<x1>;<y1>;<x2>;<y2>;<colour>` | A straight line |
 | `palette;<line>;<16 colours>` | Super Hi-Res: the colours for one line |
 | `show;<page>` | Show Hi-Res page 1 or 2 |
-| `draw;<page>` | Which picture `clear`, `plot` and `line` draw on: 0 Lo-Res, 1 or 2 a Hi-Res page. Lets a program draw on a page that isn't showing (6 Dec 2026) |
+| `draw;<page>` | Which picture `clear`, `plot` and `line` draw on: 0 Lo-Res, 1 or 2 a Hi-Res page, 3 Double Lo-Res, 4 Double Hi-Res in colour (140 wide), 5 Double Hi-Res one dot at a time (560 wide; colour 0 is off, any other on). Lets a program draw on a page that isn't showing (6 Dec 2026) |
 | `text;<columns>;<rows>` | Change the text size: 40 × 24, 80 × 24, or 0 × 0 for Full |
 
 GS/Term already reads OSC codes and skips them (`gsterm.c`, the `OSC` state), so this goes there.
@@ -258,6 +258,44 @@ Known:
 - **`BSAVE` saves zeros outside picture memory:** only pictures are kept as Apple II memory.
 - **The text page isn't in memory:** `PEEK` and `POKE` at $400 to $7FF read and change Lo-Res dots, not letters.
 - **`RENAME` onto a file that exists gives `DUPLICATE FILE NAME`,** as in ProDOS (jsbasic overwrites it). jsbasic's unit tests leave a `DATA2` file, so they pass only once in a folder.
+
+## Stage 5 done (6 Dec 2026)
+
+Double Lo-Res and Double Hi-Res work, in GS/Term and from BASIC. The code is in 29512f4.
+
+**Paul's choices (6 Dec 2026):** the double pictures are kept as Apple IIe memory, aux included, so `PEEK`, `POKE`, `BSAVE` and `BLOAD` work on them. Black and white is picked with the IIgs's switch, `POKE 49185,128` (`POKE 49185,0` for colour), and with two easy words, `DHGR` and `DHGRBW`.
+
+| Command | What it does |
+| --- | --- |
+| `DGR` | Double Lo-Res, 80 × 48, cleared, with 4 text lines. `COLOR=`, `PLOT`, `HLIN`, `VLIN` and `SCRN` then use 80 columns |
+| `DHGR` | Double Hi-Res in colour, 140 × 192, cleared, with 4 text lines. `HCOLOR=` is 0 to 15 (the Lo-Res colours); `HPLOT` and `HSCRN` use 140 columns |
+| `DHGRBW` | The same picture in black and white: 560 × 192. `HCOLOR=0` is black, any other white. `HSCRN` gives 0 or 15 |
+| `POKE 49185,128` / `0` | Black and white or colour, as the IIgs's switch. `PEEK(49185)` reads it |
+| `POKE -16290,0` / `-16289,0` | Double on or off, as the IIe's AN3 switch, for the picture showing |
+| `POKE 49153,0` / `49152,0` | 80STORE on or off. With it on, `POKE -16299,0` makes `PEEK` and `POKE` reach aux memory and `-16300` main, as on a IIe. `DGR` and `DHGR` turn it on; `GR`, `HGR` and `HGR2` turn it off. `PEEK(49176)` reads it |
+| `BSAVE name` | Ours: with no `A` and `L`, saves the picture showing. Double ones are aux, then main: 2 KB for Double Lo-Res, 16 KB for Double Hi-Res (the usual IIe file) |
+| `BLOAD name` | With no `A`, a 2 KB file loads as Double Lo-Res and a 16 KB file as Double Hi-Res |
+
+How it works:
+
+- **Memory is shared as on a IIe.** Double Lo-Res's odd columns are the Lo-Res picture (main $400) and its even columns are aux $400. Double Hi-Res's main half is Hi-Res page 1 ($2000), and its other half is aux $2000. So `GR` after `DGR` shows the odd columns, as on a IIe.
+- **Double Hi-Res colours:** 4 dots make one colour. Colour N lights dot d of the 4 when bit (d + 1) mod 4 of N is set, so magenta (1) is the 4th dot (aux byte $08) and dark blue (2) the 1st, as in the Apple IIe's tables. This keeps the Lo-Res colour numbers.
+- **Aux Lo-Res** keeps each colour turned one bit right, as a IIe shows it.
+- **Hi-Res bytes now always come back as they went in.** A dark dot filled in between two coloured dots now keeps its own byte's top bit. Before, a rare byte could change its top bit when read back. This makes Double Hi-Res's main half exact.
+- **GS/Term** keeps Double Lo-Res (80 × 48) and Double Hi-Res (140 × 192 colours, shown as colours or as 560 black and white dots), made when first used. A picture that shares memory with another (Lo-Res and Double Lo-Res, Hi-Res page 1 and Double Hi-Res) is sent again only when it shows after the other has changed.
+
+Tested:
+
+- On the Mac (sanitisers on): all 262 unit tests pass and all 90 samples give the same results as in stage 4, with no sanitiser errors.
+- My own tests: `SCRN`, `HSCRN`, aux and main `PEEK`, `POKE 49185`, 80STORE, `BSAVE` and `BLOAD` of both double pictures, `CALL -3082` in Double Hi-Res, `HCOLOR=12` in Hi-Res (gives `?ILLEGAL QUANTITY`). 3,000 random `POKE`s each into Hi-Res and into Double Hi-Res (main and aux) all `PEEK` back the same, except the unused 8 bytes in every 128, as before.
+- In QEMU on a test disk, from screenshots: Double Hi-Res colour bars (all 16), a circle and lines; Double Lo-Res stripes; 70 lines in black and white at 560 dots; and a Double Hi-Res picture `BSAVE`d, cleared and `BLOAD`ed back.
+
+Known:
+
+- **The aux Lo-Res colour turn** (right, not left) is from memory of IIe tables; no source we found confirms it. If a real IIe Double Lo-Res file loads with wrong colours, swap `ror4` and `rol4` in `gsbasic.c`.
+- **Not tested yet:** switching consoles while a double picture shows.
+- **Double Hi-Res has one page.** A IIe's page 2 ($4000 aux and main) isn't there. Black and white applies only to Double Hi-Res (a IIgs shows every mode in black and white).
+- **Colours don't fringe** at the edges, as with Hi-Res.
 
 ## Open questions
 
