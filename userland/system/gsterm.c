@@ -298,21 +298,35 @@ static void move_to(int r, int c)
  * Lo-Res dots are wider than tall, as on an Apple II. Mixed mode shows
  * the bottom 4 text rows under it.
  *
- * A console has three pictures, each made when first used: Lo-Res (0)
- * and the two Hi-Res pages (1 and 2). One shows; clear, plot and line
- * draw on the one `draw;<n>` names, so a program can draw on a page
- * while the other shows. */
+ * A console has five pictures, each made when first used: Lo-Res (0),
+ * the two Hi-Res pages (1 and 2), Double Lo-Res (3) and Double Hi-Res
+ * (4). One shows; clear, plot and line draw on the one `draw;<n>`
+ * names, so a program can draw on a page while the other shows.
+ *
+ * Double Hi-Res is kept as 140 x 192 colours (Lo-Res numbers), 4 dots
+ * each, and shows in colour or as 560 black and white dots. Colour N
+ * lights dot d of its 4 when bit (d + 1) % 4 of N is set: magenta (1)
+ * is the 4th dot and dark blue (2) the 1st, as on an Apple IIe. Page 5
+ * in `draw;5` is the same picture, but plot and line work on its 560
+ * single dots (colour 0 off, anything else on). */
 
 #define CONSOLES 16
-#define PAGES 3                            /* Lo-Res, Hi-Res 1, Hi-Res 2 */
-#define MOST_DOTS (280 * 192)
+#define PAGES 5                            /* Lo-Res, Hi-Res 1 and 2, Double Lo-Res and Hi-Res */
+#define DOTS_PAGE 5                        /* draw;5: Double Hi-Res, one dot at a time */
+#define MOST_DOTS (560 * 192)
 
-static int page_w(int k) { return k ? 280 : 40; }
-static int page_h(int k) { return k ? 192 : 48; }
+static int page_w(int k) { return k == 0 ? 40 : k <= 2 ? 280 : k == 3 ? 80 : k == 4 ? 140 : 560; }
+static int page_h(int k) { return k == 0 || k == 3 ? 48 : 192; }
+static int store_of(int k) { return k == DOTS_PAGE ? 4 : k; }   /* the page that keeps k's dots */
+static bool dot_lit(const u8 *colours, int x, int y)   /* Double Hi-Res dot x of 560 */
+{
+    return colours[y * 140 + x / 4] >> ((x + 1) & 3) & 1;
+}
 
 static struct picture {
     bool on;                               /* showing, not text */
     bool mixed;
+    bool mono;                             /* Double Hi-Res in black and white */
     int shown;                             /* which page shows */
     int aim;                               /* which page clear, plot and line draw on */
     int w, h;                              /* the shown page's size, in dots */
@@ -460,7 +474,7 @@ static void front_changed(void)
     set_text_size(pic->text_cols, pic->text_rows);
 }
 
-static u8 *page(int k)                     /* made when first used */
+static u8 *page(int k)                     /* made when first used; k < PAGES */
 {
     if (!pic->pages[k])
         pic->pages[k] = calloc((usize)page_w(k) * page_h(k), 1);
@@ -469,9 +483,10 @@ static u8 *page(int k)                     /* made when first used */
 
 /* Show page k. Only a Hi-Res page flip with the same mixed setting
  * skips the full repaint: its dots are just all drawn again. */
-static void show_page(int k, bool mixed)
+static void show_page(int k, bool mixed, bool mono)
 {
-    bool flip = pic->on && pic->shown && k && pic->mixed == mixed;
+    bool flip = pic->on && (pic->shown == 1 || pic->shown == 2) && (k == 1 || k == 2) &&
+                pic->mixed == mixed;
     u8 *d = page(k);
     if (!pic->changed)
         pic->changed = calloc(MOST_DOTS, 1);
@@ -484,7 +499,8 @@ static void show_page(int k, bool mixed)
     pic->mixed = mixed;
     pic->shown = k;
     pic->dots = d;
-    pic->w = page_w(k);
+    pic->mono = k == 4 && mono;
+    pic->w = pic->mono ? 560 : page_w(k);
     pic->h = page_h(k);
     pic_dirty = false;                     /* the old page's area may not fit this one */
     memset(pic->changed, 1, (usize)pic->w * pic->h);
@@ -497,12 +513,27 @@ static u8 *aim_dots;                       /* the page being drawn on */
 static int aim_w, aim_h;
 static bool aim_shown;
 
+static bool aim_single;                    /* draw;5: one Double Hi-Res dot at a time */
+
+/* x in the aimed page's dots, to the shown page's (which may be 140 or
+ * 560 wide for the same Double Hi-Res picture). */
+static int shown_x(int x) { return x * pic->w / aim_w; }
+
 static void set_dot(int x, int y, int colour)
 {
     if (x >= 0 && y >= 0 && x < aim_w && y < aim_h) {
-        aim_dots[y * aim_w + x] = (u8)colour;
-        if (aim_shown)
-            pic->changed[y * aim_w + x] = 1;
+        if (aim_single) {
+            u8 *c = &aim_dots[y * 140 + x / 4], bit = (u8)(1 << ((x + 1) & 3));
+            *c = colour ? *c | bit : *c & (u8)~bit;
+        } else {
+            aim_dots[y * aim_w + x] = (u8)colour;
+        }
+        if (aim_shown) {
+            int x0 = shown_x(x), x1 = shown_x(x + 1);
+            do
+                pic->changed[y * pic->w + x0] = 1;
+            while (++x0 < x1);
+        }
     }
 }
 
@@ -556,42 +587,51 @@ static void picture_code(char *s)
             pic->mixed = mixed;
             repaint();
         } else if (!strcmp(word[1], "gr")) {
-            show_page(0, mixed);
+            show_page(0, mixed, false);
         } else if (!strcmp(word[1], "hgr1") || !strcmp(word[1], "hgr2")) {
-            show_page(word[1][3] - '0', mixed);
+            show_page(word[1][3] - '0', mixed, false);
+        } else if (!strcmp(word[1], "dgr")) {
+            show_page(3, mixed, false);
+        } else if (!strcmp(word[1], "dhgr") || !strcmp(word[1], "dhgrbw")) {
+            show_page(4, mixed, word[1][4] != 0);
         }                                  /* others: not drawn yet */
         return;
     }
     if (!strcmp(cmd, "show") && n >= 2) {  /* flip Hi-Res pages */
-        if (pic->on && pic->shown && (v[1] == 1 || v[1] == 2))
-            show_page(v[1], pic->mixed);
+        if (pic->on && (pic->shown == 1 || pic->shown == 2) && (v[1] == 1 || v[1] == 2))
+            show_page(v[1], pic->mixed, false);
         return;
     }
     if (!strcmp(cmd, "draw") && n >= 2) {
-        if (v[1] >= 0 && v[1] < PAGES)
+        if (v[1] >= 0 && v[1] <= DOTS_PAGE)
             pic->aim = v[1];
         return;
     }
-    aim_dots = page(pic->aim);
+    int store = store_of(pic->aim);
+    aim_dots = page(store);
     if (!aim_dots)
         return;
+    aim_single = pic->aim == DOTS_PAGE;
     aim_w = page_w(pic->aim);
     aim_h = page_h(pic->aim);
-    aim_shown = pic->on && pic->shown == pic->aim && pic->dots == aim_dots;
+    aim_shown = pic->on && pic->shown == store && pic->dots == aim_dots;
     if (!strcmp(cmd, "clear") && n >= 2) {
-        memset(aim_dots, v[1] & 0xff, (usize)aim_w * aim_h);
+        int c = aim_single ? (v[1] ? 15 : 0) : v[1] & 0xff;
+        memset(aim_dots, c, (usize)page_w(store) * aim_h);
         if (aim_shown) {
-            memset(pic->changed, 1, (usize)aim_w * aim_h);
-            touch(0, 0, aim_w - 1, aim_h - 1);
+            memset(pic->changed, 1, (usize)pic->w * pic->h);
+            touch(0, 0, pic->w - 1, pic->h - 1);
         }
     } else if (!strcmp(cmd, "plot") && n >= 4) {
         set_dot(v[1], v[2], v[3]);
         if (aim_shown)
-            touch(v[1], v[2], v[1], v[2]);
+            touch(shown_x(v[1]), v[2], shown_x(v[1] + 1) - 1, v[2]);
     } else if (!strcmp(cmd, "line") && n >= 6) {
         draw_line(v[1], v[2], v[3], v[4], v[5]);
-        if (aim_shown)
-            touch(v[1], v[2], v[3], v[4]);
+        if (aim_shown) {
+            int lo = v[1] < v[3] ? v[1] : v[3], hi = v[1] < v[3] ? v[3] : v[1];
+            touch(shown_x(lo), v[2], shown_x(hi + 1) - 1, v[4]);
+        }
     }
 }
 
@@ -971,8 +1011,14 @@ static void draw_picture(void)
                 continue;
             pic->changed[y * pic->w + x] = 0;
             int x0 = left + x * bw / pic->w, x1 = left + (x + 1) * bw / pic->w;
-            u8 d = pic->dots[y * pic->w + x];
-            u32 colour = 0xff000000u | (pic->shown ? hires_colours[d & 7] : lores_colours[d & 15]);
+            u32 colour;
+            if (pic->mono) {
+                colour = dot_lit(pic->dots, x, y) ? 0xffffffffu : 0xff000000u;
+            } else {
+                u8 d = pic->dots[y * pic->w + x];
+                bool hi = pic->shown == 1 || pic->shown == 2;
+                colour = 0xff000000u | (hi ? hires_colours[d & 7] : lores_colours[d & 15]);
+            }
             u32 *p = canvas.pixels + (u64)y0 * canvas.stride;
             for (int py = y0; py < y1; py++, p += canvas.stride)   /* whole dots: no need for ink_rect */
                 for (int px = x0; px < x1; px++)

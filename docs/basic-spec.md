@@ -205,7 +205,7 @@ Known:
 
 ## Stage 4 done (6 Dec 2026)
 
-Files work, as in ProDOS BASIC, all in `gsbasic.c`. Not committed yet.
+Files work, as in ProDOS BASIC, all in `gsbasic.c`. Committed in 6324e09.
 
 **Paul's choice (6 Dec 2026):** option 3 of 3: the program commands, data files, and `BSAVE` and `BLOAD` for pictures.
 

@@ -23,11 +23,12 @@
  * a file, CATALOG and BYE (as in ProDOS BASIC), Ctrl-C (BREAK), the three
  * text widths (PR#0, PR#3, PR#100) and our own keywords for later stages.
  *
- * Stages 1 to 4: text BASIC, Lo-Res (GR, COLOR=, PLOT, HLIN, VLIN, SCRN),
- * Hi-Res (HGR, HGR2, HCOLOR=, HPLOT, HSCRN), and ProDOS BASIC's file
- * commands (data files, BSAVE and BLOAD, CHAIN and more). Other graphics
+ * Stages 1 to 5: text BASIC, Lo-Res (GR, COLOR=, PLOT, HLIN, VLIN, SCRN),
+ * Hi-Res (HGR, HGR2, HCOLOR=, HPLOT, HSCRN), ProDOS BASIC's file
+ * commands (data files, BSAVE and BLOAD, CHAIN and more), and Double
+ * Lo-Res and Hi-Res (DGR, DHGR, DHGRBW, with the IIe's aux memory). Other graphics
  * statements are understood but answer ?NOT SUPPORTED ERROR until
- * GS/Term can draw them (stages 5 and 6).
+ * GS/Term can draw them (stage 6).
  *
  * How it works:
  *   - Each line is turned into tokens when it's typed or loaded: keywords
@@ -261,13 +262,19 @@ static void set_style(int s)
 /* ---- Pictures ----
  * We keep every dot here, so SCRN can read them back, and send GS/Term
  * short codes to draw them (docs/basic-spec.md). Other terminals skip
- * the codes, so over serial you see only the text. */
+ * the codes, so over serial you see only the text.
+ *
+ * GS/Term keeps five pictures, as pages: 0 Lo-Res, 1 and 2 the Hi-Res
+ * pages, 3 Double Lo-Res, 4 Double Hi-Res (and 5, the same picture
+ * drawn one of its 560 dots at a time). */
 
 #define LORES_W 40
 #define LORES_H 48
 
 #define HIRES_W 280
 #define HIRES_H 192
+
+#define DHIRES_W 140                          /* in colour; 560 dots in black and white */
 
 static u8 lores[LORES_H][LORES_W];
 static int lores_colour;
@@ -280,6 +287,16 @@ static bool mixed = true;                     /* 4 text lines under it */
 static bool lores_shown = true;               /* Lo-Res, not Hi-Res: -16298 and -16297 */
 static bool page2_shown;                      /* Hi-Res page 2: -16300 and -16299 */
 static int sent_aim = -1;                     /* the page GS/Term draws on, as last told */
+
+/* The double modes, as on an Apple IIe: half their dots are in aux
+ * memory (see "Picture memory"). Double Lo-Res's odd columns are the
+ * Lo-Res picture, and Double Hi-Res's main half is Hi-Res page 1. */
+static bool double_shown;                     /* -16290 on, -16289 off (AN3); DGR and DHGR */
+static bool mono;                             /* Double Hi-Res in black and white: 49185 bit 7 */
+static bool store80;                          /* 49153 on, 49152 off: page 2 then means aux */
+static u8 aux_lores[LORES_H][LORES_W];        /* Double Lo-Res's even columns: colours */
+static u8 aux_hires[0x2000];                  /* Double Hi-Res's aux half: Apple II bytes */
+static u8 stale;                              /* GS/Term's copies to send again: a bit per page */
 
 /* When another console comes to the front and back, the kernel clears
  * GS/Term and plays back this console's last 16 KB (MIRROR in
@@ -307,18 +324,8 @@ static void picture_code(const char *fmt, int a, int b, int c, int d, int e)
     }
 }
 
-static void send_mode(void)
-{
-    if (graphics && lores_shown)
-        picture_code("mode;gr;%d", mixed, 0, 0, 0, 0);
-    else if (graphics)
-        picture_code("mode;hgr%d;%d", page2_shown ? 2 : 1, mixed, 0, 0, 0);
-    else
-        picture_code("mode;text;0", 0, 0, 0, 0, 0);
-}
-
-/* Tells GS/Term which page the next dots go on: 0 Lo-Res, 1 and 2 the
- * Hi-Res pages. Sent only when it changes. */
+/* Tells GS/Term which page the next dots go on. Sent only when it
+ * changes. */
 static void aim(int page)
 {
     if (page != sent_aim)
@@ -326,18 +333,165 @@ static void aim(int page)
     sent_aim = page;
 }
 
+static int shown_page(void)                   /* -1 for text */
+{
+    if (!graphics)
+        return -1;
+    if (lores_shown)
+        return double_shown ? 3 : 0;
+    if (double_shown)
+        return 4;
+    return page2_shown && !store80 ? 2 : 1;
+}
+
+static bool aux_bank(void) { return store80 && page2_shown; }   /* PEEK and POKE reach aux */
+
+static int dgr_dot(int x, int y) { return x & 1 ? lores[y][x / 2] : aux_lores[y][x / 2]; }
+
+/* Double Hi-Res: 80 bytes a row, aux and main in turn, 7 dots each.
+ * Colour N lights dot d of its 4 when bit (d + 1) % 4 of N is set:
+ * magenta (1) is the 4th dot and dark blue (2) the 1st, as on an Apple
+ * IIe, so the colours are Lo-Res's. */
+static int hires_row_start(int y) { return y % 8 * 0x400 + y / 8 % 8 * 0x80 + y / 64 * 0x28; }
+static int hires_byte(int page, int y, int bx);
+static void hires_decode_row(const u8 *bytes, u8 *out);
+
+static void dhgr_row(int y, u8 *b)            /* the row's 80 bytes */
+{
+    for (int i = 0; i < 40; i++) {
+        b[2 * i] = aux_hires[hires_row_start(y) + i];
+        b[2 * i + 1] = (u8)hires_byte(0, y, i);
+    }
+}
+
+static bool row_lit(const u8 *b, int d) { return b[d / 7] >> (d % 7) & 1; }
+
+static void row_set(u8 *b, int d, bool lit)
+{
+    if (lit)
+        b[d / 7] |= (u8)(1 << (d % 7));
+    else
+        b[d / 7] &= (u8)~(1 << (d % 7));
+}
+
+static int row_colour(const u8 *b, int x)     /* colour x of 140 */
+{
+    int n = 0;
+    for (int i = 0; i < 4; i++)
+        if (row_lit(b, 4 * x + i))
+            n |= 1 << ((i + 1) & 3);
+    return n;
+}
+
+static void row_paint(u8 *b, int x, int colour)
+{
+    for (int i = 0; i < 4; i++)
+        row_set(b, 4 * x + i, colour >> ((i + 1) & 3) & 1);
+}
+
+/* Writes a row back. Main bytes are Hi-Res page 1's: only the dots of
+ * the bytes that changed are worked out again. */
+static void dhgr_put_row(int y, const u8 *b)
+{
+    u8 main_bytes[40], dots[HIRES_W];
+    bool changed = false;
+    for (int i = 0; i < 40; i++) {
+        aux_hires[hires_row_start(y) + i] = b[2 * i] & 0x7f;
+        main_bytes[i] = (u8)hires_byte(0, y, i);
+        if ((main_bytes[i] & 0x7f) != (b[2 * i + 1] & 0x7f)) {
+            main_bytes[i] = (main_bytes[i] & 0x80) | (b[2 * i + 1] & 0x7f);
+            changed = true;
+        }
+    }
+    if (!changed)
+        return;
+    hires_decode_row(main_bytes, dots);
+    for (int i = 0; i < 40; i++)
+        if (main_bytes[i] != hires_byte(0, y, i))
+            memcpy(&hires[0][y][i * 7], &dots[i * 7], 7);
+    stale |= 1 << 1;                          /* GS/Term's Hi-Res page 1 */
+}
+
+static int dhgr_colour(int x, int y)
+{
+    u8 b[80];
+    dhgr_row(y, b);
+    return row_colour(b, x);
+}
+
+static void dhgr_clear(int colour)            /* also Hi-Res page 1, as on a IIe */
+{
+    u8 b[80] = { 0 };
+    for (int x = 0; x < DHIRES_W; x++)
+        row_paint(b, x, colour);
+    for (int y = 0; y < HIRES_H; y++)
+        dhgr_put_row(y, b);
+    if (!colour)
+        memset(hires[0], 0, sizeof(hires[0]));   /* as HGR leaves it */
+    aim(4);
+    picture_code("clear;%d", colour, 0, 0, 0, 0);
+    stale = (u8)((stale | 1 << 1) & ~(1 << 4));
+}
+
+static void send_picture(int page);
+
+static void send_mode(void)
+{
+    int p = shown_page();
+    if (p >= 0 && stale >> p & 1)
+        send_picture(p);
+    if (p == 0 || p == 3)
+        picture_code(p ? "mode;dgr;%d" : "mode;gr;%d", mixed, 0, 0, 0, 0);
+    else if (p == 4)
+        picture_code(mono ? "mode;dhgrbw;%d" : "mode;dhgr;%d", mixed, 0, 0, 0, 0);
+    else if (p > 0)
+        picture_code("mode;hgr%d;%d", p, mixed, 0, 0, 0);
+    else
+        picture_code("mode;text;0", 0, 0, 0, 0, 0);
+}
+
 static void hires_clear(int colour)           /* the page HPLOT draws on */
 {
+    if (double_shown) {
+        dhgr_clear(mono ? (colour ? 15 : 0) : colour);
+        return;
+    }
+    colour &= 7;
     memset(hires[hires_page - 1], colour, sizeof(hires[0]));
     aim(hires_page);
     picture_code("clear;%d", colour, 0, 0, 0, 0);
+    if (hires_page == 1)
+        stale |= 1 << 4;                      /* Double Hi-Res's main half */
 }
+
+/* One HPLOT dot, on the picture showing: Hi-Res, or Double Hi-Res in
+ * colour (x up to 139) or black and white (up to 559). No code sent. */
+static void hires_dot(int x, int y)
+{
+    if (double_shown) {
+        u8 b[80];
+        dhgr_row(y, b);
+        if (mono)
+            row_set(b, x, hires_colour != 0);
+        else
+            row_paint(b, x, hires_colour);
+        dhgr_put_row(y, b);
+    } else {
+        hires[hires_page - 1][y][x] = (u8)(hires_colour & 7);
+        if (hires_page == 1)
+            stale |= 1 << 4;
+    }
+}
+
+static int hplot_width(void) { return double_shown ? (mono ? 4 * DHIRES_W : DHIRES_W) : HIRES_W; }
+static int hplot_aim(void) { return double_shown ? (mono ? 5 : 4) : hires_page; }
+static int hplot_colour(void) { return double_shown ? (mono ? hires_colour != 0 : hires_colour) : hires_colour & 7; }
 
 static void hplot(int x, int y)
 {
-    hires[hires_page - 1][y][x] = (u8)hires_colour;
-    aim(hires_page);
-    picture_code("plot;%d;%d;%d", x, y, hires_colour, 0, 0);
+    hires_dot(x, y);
+    aim(hplot_aim());
+    picture_code("plot;%d;%d;%d", x, y, hplot_colour(), 0, 0);
     hires_x = x;
     hires_y = y;
 }
@@ -351,17 +505,31 @@ static void hplot_to(int x1, int y1)
     int dy = y1 > y ? y1 - y : y - y1, sy = y < y1 ? 1 : -1;
     int err = dx - dy;
     for (;;) {
-        hires[hires_page - 1][y][x] = (u8)hires_colour;
+        hires_dot(x, y);
         if (x == x1 && y == y1)
             break;
         int e2 = 2 * err;
         if (e2 > -dy) err -= dy, x += sx;
         if (e2 < dx) err += dx, y += sy;
     }
-    aim(hires_page);
-    picture_code("line;%d;%d;%d;%d;%d", hires_x, hires_y, x1, y1, hires_colour);
+    aim(hplot_aim());
+    picture_code("line;%d;%d;%d;%d;%d", hires_x, hires_y, x1, y1, hplot_colour());
     hires_x = x1;
     hires_y = y1;
+}
+
+/* PLOT, HLIN and VLIN: one Lo-Res or Double Lo-Res dot, no code sent. */
+static void lores_dot(int x, int y)
+{
+    if (!double_shown) {
+        lores[y][x] = (u8)lores_colour;
+        stale |= 1 << 3;
+    } else if (x & 1) {
+        lores[y][x / 2] = (u8)lores_colour;
+        stale |= 1 << 0;
+    } else {
+        aux_lores[y][x / 2] = (u8)lores_colour;
+    }
 }
 
 /* ---- Picture memory, laid out as on an Apple II ----
@@ -375,7 +543,16 @@ static void hplot_to(int x1, int y1)
  * would light it: green and orange on odd columns, violet and blue on
  * even ones. Going back, two lit dots side by side are white, a lone dot
  * takes the colour of its column, and a dark dot between two dots of
- * the same colour takes that colour too, so a colour fill stays solid. */
+ * the same colour takes that colour too, so a colour fill stays solid.
+ * Bytes always come back as they went in.
+ *
+ * The double modes, as on an Apple IIe, use aux memory as well: $400 to
+ * $7FF and $2000 to $3FFF in aux, reached when 80STORE is on (49153;
+ * DGR and DHGR turn it on) and page 2 picked (-16299). Aux Lo-Res keeps
+ * each colour turned one bit right, as a IIe shows it. */
+
+static int ror4(int c) { return (c >> 1 | c << 3) & 15; }
+static int rol4(int c) { return (c << 1 | c >> 3) & 15; }
 
 static bool lores_spot(int off, int *row, int *col_)   /* off from $400; false for a gap */
 {
@@ -396,8 +573,6 @@ static bool hires_spot(int off, int *y, int *bx)        /* off from the page's s
     *bx = t % 0x28;
     return true;
 }
-
-static int hires_row_start(int y) { return y % 8 * 0x400 + y / 8 % 8 * 0x80 + y / 64 * 0x28; }
 
 static bool hires_lit(int c, int x)
 {
@@ -434,35 +609,62 @@ static void hires_decode_row(const u8 *bytes, u8 *out)  /* 40 bytes into 280 dot
         else
             out[x] = (x & 1) ? (high ? 5 : 1) : (high ? 6 : 2);
     }
-    for (int x = 1; x < HIRES_W - 1; x++)
+    for (int x = 1; x < HIRES_W - 1; x++)     /* a fill keeps its byte's top bit */
         if (!lit[x + 1] && lit[x] && lit[x + 2] && out[x - 1] == out[x + 1] &&
-            out[x - 1] != 3 && out[x - 1] != 7)
+            out[x - 1] != 3 && out[x - 1] != 7 && (out[x - 1] >= 4) == (out[x] >= 4))
             out[x] = out[x - 1];
 }
 
-/* The byte at addr, or -1 if it isn't picture memory. */
-static int memory_peek(int addr)
+/* The byte at addr, or -1 if it isn't picture memory. aux: aux memory. */
+static int memory_peek(int addr, bool aux)
 {
     int r, c;
-    if (addr >= 0x400 && addr < 0x800)
-        return lores_spot(addr - 0x400, &r, &c) ? lores[2 * r][c] | lores[2 * r + 1][c] << 4 : 0;
+    if (addr >= 0x400 && addr < 0x800) {
+        if (!lores_spot(addr - 0x400, &r, &c))
+            return 0;
+        if (aux)
+            return ror4(aux_lores[2 * r][c]) | ror4(aux_lores[2 * r + 1][c]) << 4;
+        return lores[2 * r][c] | lores[2 * r + 1][c] << 4;
+    }
+    if (aux && addr >= 0x2000 && addr < 0x4000)
+        return aux_hires[addr - 0x2000];
     if (addr >= 0x2000 && addr < 0x6000)
         return hires_spot((addr - 0x2000) & 0x1fff, &r, &c) ? hires_byte(addr >= 0x4000, r, c) : 0;
     return -1;
 }
 
-/* Sends a whole picture again: 0 Lo-Res, 1 and 2 the Hi-Res pages. One
- * code per run of dots of one colour. */
+static int picture_dot(int page, int x, int y)
+{
+    switch (page) {
+    case 0: return lores[y][x];
+    case 1: case 2: return hires[page - 1][y][x];
+    case 3: return dgr_dot(x, y);
+    default: return dhgr_colour(x, y);
+    }
+}
+
+/* Sends a whole picture again (a page, as for aim). One code per run of
+ * dots of one colour. */
 static void send_picture(int page)
 {
+    static const int width[] = { LORES_W, HIRES_W, HIRES_W, 2 * LORES_W, DHIRES_W };
     aim(page);
     picture_code("clear;0", 0, 0, 0, 0, 0);
-    int w = page ? HIRES_W : LORES_W, h = page ? HIRES_H : LORES_H;
+    int w = width[page], h = page == 0 || page == 3 ? LORES_H : HIRES_H;
+    int dots[HIRES_W];
     for (int y = 0; y < h; y++) {
-        const u8 *dots = page ? hires[page - 1][y] : lores[y];
+        if (page == 4) {
+            u8 b[80];
+            dhgr_row(y, b);
+            for (int x = 0; x < w; x++)
+                dots[x] = row_colour(b, x);
+        } else {
+            for (int x = 0; x < w; x++)
+                dots[x] = picture_dot(page, x, y);
+        }
         for (int x = 0; x < w; x++) {
             int c = dots[x], end = x;
-            if (c == 0 || (page && c == 4))
+            if (c == 0 || ((page == 1 || page == 2) && c == 4))
                 continue;                     /* black */
             while (end + 1 < w && dots[end + 1] == c)
                 end++;
@@ -473,20 +675,65 @@ static void send_picture(int page)
             x = end;
         }
     }
+    stale &= (u8)~(1 << page);
+}
+
+static void show_stale(void)                  /* the picture showing, if it's out of date */
+{
+    int p = shown_page();
+    if (p >= 0 && stale >> p & 1)
+        send_picture(p);
+}
+
+/* Double Hi-Res colours x0 to x1 of row y, to GS/Term, if it shows. */
+static void send_dhgr_span(int y, int d0, int d1)        /* dots of 560 */
+{
+    if (shown_page() != 4) {
+        stale |= 1 << 4;
+        return;
+    }
+    u8 b[80];
+    dhgr_row(y, b);
+    aim(4);
+    for (int x = d0 / 4; x <= d1 / 4; x++)
+        picture_code("plot;%d;%d;%d", x, y, row_colour(b, x), 0, 0);
 }
 
 /* POKE into picture memory: false if addr isn't picture memory. */
-static bool memory_poke(int addr, int v)
+static bool memory_poke(int addr, int v, bool aux)
 {
     int r, c;
     if (addr >= 0x400 && addr < 0x800) {
-        if (lores_spot(addr - 0x400, &r, &c)) {
+        if (!lores_spot(addr - 0x400, &r, &c))
+            return true;
+        if (aux) {
+            aux_lores[2 * r][c] = (u8)rol4(v & 15);
+            aux_lores[2 * r + 1][c] = (u8)rol4(v >> 4);
+        } else {
             lores[2 * r][c] = (u8)(v & 15);
             lores[2 * r + 1][c] = (u8)(v >> 4);
+        }
+        int x = aux ? 2 * c : 2 * c + 1;      /* in Double Lo-Res */
+        if (shown_page() == 3) {
+            aim(3);
+            picture_code("plot;%d;%d;%d", x, 2 * r, dgr_dot(x, 2 * r), 0, 0);
+            picture_code("plot;%d;%d;%d", x, 2 * r + 1, dgr_dot(x, 2 * r + 1), 0, 0);
+            if (!aux)
+                stale |= 1 << 0;
+        } else if (!aux) {
             aim(0);
             picture_code("plot;%d;%d;%d", c, 2 * r, v & 15, 0, 0);
             picture_code("plot;%d;%d;%d", c, 2 * r + 1, v >> 4, 0, 0);
+            stale |= 1 << 3;
+        } else {
+            stale |= 1 << 3;
         }
+        return true;
+    }
+    if (aux && addr >= 0x2000 && addr < 0x4000) {
+        aux_hires[addr - 0x2000] = (u8)(v & 0x7f);
+        if (hires_spot(addr - 0x2000, &r, &c))
+            send_dhgr_span(r, c * 14, c * 14 + 6);
         return true;
     }
     if (addr >= 0x2000 && addr < 0x6000) {
@@ -497,12 +744,21 @@ static bool memory_poke(int addr, int v)
                 bytes[i] = (u8)hires_byte(page, r, i);
             bytes[c] = (u8)v;
             hires_decode_row(bytes, dots);
+            bool dhgr = page == 0 && shown_page() == 4;
             for (int x = 0; x < HIRES_W; x++) {
                 if (dots[x] != hires[page][r][x]) {
                     hires[page][r][x] = dots[x];
+                    if (dhgr)
+                        continue;
                     aim(page + 1);
                     picture_code("plot;%d;%d;%d", x, r, dots[x], 0, 0);
                 }
+            }
+            if (dhgr) {
+                send_dhgr_span(r, c * 14 + 7, c * 14 + 13);
+                stale |= 1 << 1;
+            } else if (page == 0) {
+                stale |= 1 << 4;
             }
         }
         return true;
@@ -510,8 +766,9 @@ static bool memory_poke(int addr, int v)
     return false;
 }
 
-/* BLOAD: bytes into memory. Only picture memory keeps them. */
-static void memory_load(int addr, const u8 *data, usize n)
+/* BLOAD: bytes into memory (aux: aux memory). Only picture memory keeps
+ * them. */
+static void memory_load(int addr, const u8 *data, usize n, bool aux)
 {
     static u8 image[2][0x2000];               /* the Hi-Res pages as bytes */
     bool lo = false, hi[2] = { false, false };
@@ -519,10 +776,14 @@ static void memory_load(int addr, const u8 *data, usize n)
         int a = addr + (int)i, r, c;
         if (a >= 0x400 && a < 0x800) {
             if (lores_spot(a - 0x400, &r, &c)) {
-                lores[2 * r][c] = data[i] & 15;
-                lores[2 * r + 1][c] = data[i] >> 4;
+                u8 (*pic)[LORES_W] = aux ? aux_lores : lores;
+                pic[2 * r][c] = (u8)(aux ? rol4(data[i] & 15) : data[i] & 15);
+                pic[2 * r + 1][c] = (u8)(aux ? rol4(data[i] >> 4) : data[i] >> 4);
                 lo = true;
             }
+        } else if (aux && a >= 0x2000 && a < 0x4000) {
+            aux_hires[a - 0x2000] = data[i] & 0x7f;
+            stale |= 1 << 4;
         } else if (a >= 0x2000 && a < 0x6000) {
             int page = a >= 0x4000;
             if (!hi[page]) {                  /* first, the page as it is now */
@@ -540,10 +801,17 @@ static void memory_load(int addr, const u8 *data, usize n)
             continue;
         for (int y = 0; y < HIRES_H; y++)
             hires_decode_row(image[page] + hires_row_start(y), hires[page][y]);
-        send_picture(page + 1);
+        if (page == 0)
+            stale |= 1 << 4;
+        if (!aux)
+            send_picture(page + 1);
     }
-    if (lo)
-        send_picture(0);
+    if (lo) {
+        stale |= 1 << 3;
+        if (!aux)
+            send_picture(0);
+    }
+    show_stale();
 }
 
 /* The whole screen for text, or the bottom 4 lines under a picture
@@ -1014,8 +1282,8 @@ static bool parse_number(const char *s, int n, bool spaces, double *out, int *us
     X(COS, "COS") X(SIN, "SIN") X(TAN, "TAN") X(ATN, "ATN") X(PEEK, "PEEK") X(LEN, "LEN") \
     X(STR, "STR$") X(VAL, "VAL") X(ASC, "ASC") X(CHR, "CHR$") X(LEFT, "LEFT$") \
     X(RIGHT, "RIGHT$") X(MID, "MID$") X(HSCRN, "HSCRN") \
-    /* ours: graphics to come (docs/basic-spec.md), and ProDOS's BYE and CATALOG */ \
-    X(DGR, "DGR") X(DHGR, "DHGR") X(SHGR, "SHGR") X(SHCOLOR, "SHCOLOR=") \
+    /* ours: the double modes and Super Hi-Res (docs/basic-spec.md), and ProDOS's BYE and CATALOG */ \
+    X(DGR, "DGR") X(DHGR, "DHGR") X(DHGRBW, "DHGRBW") X(SHGR, "SHGR") X(SHCOLOR, "SHCOLOR=") \
     X(SHPLOT, "SHPLOT") X(PALETTE, "PALETTE") X(BYE, "BYE") X(CATALOG, "CATALOG")
 
 enum {
@@ -1819,22 +2087,29 @@ static val function(void)
         r.len = a.len - start < m ? a.len - start : m;
         break;
     }
-    case K_SCRN: {                            /* a Lo-Res dot's colour */
-        int sx = to_int(x, 0, LORES_W - 1);
+    case K_SCRN: {                            /* a Lo-Res (or Double Lo-Res) dot's colour */
+        int sx = to_int(x, 0, (double_shown ? 2 * LORES_W : LORES_W) - 1);
         if (failed || !expect(','))
             break;
         int sy = int_expr(0, LORES_H - 1);
         if (!failed)
-            r.n = lores[sy][sx];
+            r.n = double_shown ? dgr_dot(sx, sy) : lores[sy][sx];
         break;
     }
     case K_HSCRN: {                           /* a Hi-Res dot's colour, on the page HPLOT draws on */
-        int sx = to_int(x, 0, HIRES_W - 1);
+        int sx = to_int(x, 0, hplot_width() - 1);
         if (failed || !expect(','))
             break;
         int sy = int_expr(0, HIRES_H - 1);
-        if (!failed)
+        if (failed)
+            break;
+        if (!double_shown) {
             r.n = hires[hires_page - 1][sy][sx];
+        } else {
+            u8 b[80];
+            dhgr_row(sy, b);
+            r.n = mono ? (row_lit(b, sx) ? 15 : 0) : row_colour(b, sx);
+        }
         break;
     }
     default:                                  /* USR */
@@ -2094,7 +2369,9 @@ static int random_byte(void) { return (int)(rnd(1) * 256) & 0xff; }
 
 /* The display switches: reading or writing them flips them, as on an
  * Apple II. -16304 picture, -16303 text, -16302 full, -16301 mixed,
- * -16300 page 1, -16299 page 2, -16298 Lo-Res, -16297 Hi-Res. */
+ * -16300 page 1, -16299 page 2, -16298 Lo-Res, -16297 Hi-Res, and the
+ * Apple IIe's -16290 double on, -16289 double off. With 80STORE on,
+ * page 1 and 2 pick main or aux memory, not the page shown. */
 static bool soft_switch(int addr)
 {
     switch (addr) {
@@ -2106,6 +2383,8 @@ static bool soft_switch(int addr)
     case 0xC055: page2_shown = true; break;
     case 0xC056: lores_shown = true; break;
     case 0xC057: lores_shown = false; break;
+    case 0xC05E: double_shown = true; break;
+    case 0xC05F: double_shown = false; break;
     default: return false;
     }
     send_mode();
@@ -2136,6 +2415,8 @@ static int peek(int addr)
     case 0xC01D: return lores_shown ? 0 : 128;
     case 0xC01E: return mousetext ? 128 : 0;  /* MouseText asked for */
     case 0xC01F: return text_mode != 40 ? 128 : 0;   /* 80 columns (or Full) */
+    case 0xC018: return store80 ? 128 : 0;
+    case 0xC021: return mono ? 128 : 0;       /* the IIgs's colour or black and white */
     case 0xC000:                              /* the keyboard: bit 7 set if a key waits */
         poll_keys();
         return keys_waiting() ? keyq[kq_head] | 0x80 : last_key;
@@ -2145,7 +2426,7 @@ static int peek(int addr)
             pop_key();
         return last_key;
     default: {
-        int m = memory_peek(addr);
+        int m = memory_peek(addr, aux_bank());
         return m < 0 ? 0 : m;
     }
     }
@@ -2166,7 +2447,10 @@ static void poke(int addr, int v)
     case 216: if (v < 128) onerr_line = -1; break;
     case 230: hires_page = v == 64 ? 2 : 1; break;
     case 0xC010: poll_keys(); if (keys_waiting()) pop_key(); break;
-    default: memory_poke(addr, v); break;     /* pictures; anything else does nothing here */
+    case 0xC000: store80 = false; send_mode(); break;   /* 80STORE off (49152) */
+    case 0xC001: store80 = true; send_mode(); break;    /* on (49153) */
+    case 0xC021: mono = v & 0x80; send_mode(); break;   /* 49185: the IIgs's black and white */
+    default: memory_poke(addr, v, aux_bank()); break;     /* pictures; anything else does nothing here */
     }
 }
 
@@ -2200,7 +2484,7 @@ static void call(int addr)
     case 0xF328: break;                       /* CALL -3288: tidy after ONERR (nothing to do) */
     case 0xF3E4:                              /* CALL -3100: show Hi-Res page 1, full */
         graphics = true;
-        mixed = lores_shown = page2_shown = false;
+        mixed = lores_shown = page2_shown = double_shown = false;
         send_mode();
         break;
     case 0xF3F2: hires_clear(0); break;       /* CALL -3086: clear Hi-Res to black */
@@ -3017,12 +3301,18 @@ static void exec_statement(void)
         text_window();
         break;
     case K_GR:                                /* Lo-Res, cleared, with 4 text lines */
+    case K_DGR:                               /* Double Lo-Res, the same */
         graphics = true;
         mixed = true;
         lores_shown = true;
+        double_shown = store80 = t == K_DGR;
+        page2_shown = false;
         memset(lores, 0, sizeof(lores));
+        if (double_shown)
+            memset(aux_lores, 0, sizeof(aux_lores));
+        stale = (u8)((stale | (double_shown ? 1 : 8)) & ~(double_shown ? 8 : 1));
         send_mode();
-        aim(0);
+        aim(double_shown ? 3 : 0);
         picture_code("clear;0", 0, 0, 0, 0, 0);
         text_window();
         row = scr_rows - 1;
@@ -3036,36 +3326,37 @@ static void exec_statement(void)
         break;
     }
     case K_PLOT: {
-        int x = int_expr(0, LORES_W - 1);
+        int x = int_expr(0, (double_shown ? 2 * LORES_W : LORES_W) - 1);
         if (failed || !expect(','))
             return;
         int y = int_expr(0, LORES_H - 1);
         if (failed)
             return;
-        lores[y][x] = (u8)lores_colour;
-        aim(0);
+        lores_dot(x, y);
+        aim(double_shown ? 3 : 0);
         picture_code("plot;%d;%d;%d", x, y, lores_colour, 0, 0);
         break;
     }
     case K_HLIN:                              /* HLIN x1, x2 AT y */
     case K_VLIN: {                            /* VLIN y1, y2 AT x */
         bool h = t == K_HLIN;
-        int a = int_expr(0, (h ? LORES_W : LORES_H) - 1);
+        int w = double_shown ? 2 * LORES_W : LORES_W;
+        int a = int_expr(0, (h ? w : LORES_H) - 1);
         if (failed || !expect(','))
             return;
-        int b = int_expr(0, (h ? LORES_W : LORES_H) - 1);
+        int b = int_expr(0, (h ? w : LORES_H) - 1);
         if (failed || !expect(K_AT))
             return;
-        int at = int_expr(0, (h ? LORES_H : LORES_W) - 1);
+        int at = int_expr(0, (h ? LORES_H : w) - 1);
         if (failed)
             return;
         for (int i = a < b ? a : b; i <= (a < b ? b : a); i++) {
             if (h)
-                lores[at][i] = (u8)lores_colour;
+                lores_dot(i, at);
             else
-                lores[i][at] = (u8)lores_colour;
+                lores_dot(at, i);
         }
-        aim(0);
+        aim(double_shown ? 3 : 0);
         if (h)
             picture_code("line;%d;%d;%d;%d;%d", a, at, b, at, lores_colour);
         else
@@ -3076,6 +3367,7 @@ static void exec_statement(void)
     case K_HGR2:                              /* page 2, cleared, full */
         graphics = true;
         lores_shown = false;
+        double_shown = store80 = false;
         mixed = t == K_HGR;
         page2_shown = t == K_HGR2;
         hires_page = t == K_HGR2 ? 2 : 1;
@@ -3086,8 +3378,22 @@ static void exec_statement(void)
         col = 0;
         goto_cursor();
         break;
+    case K_DHGR:                              /* Double Hi-Res, cleared, with 4 text lines: colour */
+    case K_DHGRBW:                            /* black and white (POKE 49185,128) */
+        graphics = true;
+        lores_shown = page2_shown = false;
+        double_shown = store80 = mixed = true;
+        mono = t == K_DHGRBW;
+        hires_page = 1;
+        dhgr_clear(0);
+        send_mode();
+        text_window();
+        row = scr_rows - 1;
+        col = 0;
+        goto_cursor();
+        break;
     case K_HCOLOR: {
-        int n = int_expr(0, 7);
+        int n = int_expr(0, double_shown ? 15 : 7);
         if (!failed)
             hires_colour = n;
         break;
@@ -3097,7 +3403,7 @@ static void exec_statement(void)
         if (to)
             ip++;
         for (;;) {
-            int x = int_expr(0, HIRES_W - 1);
+            int x = int_expr(0, hplot_width() - 1);
             if (failed || !expect(','))
                 return;
             int y = int_expr(0, HIRES_H - 1);
@@ -3154,8 +3460,7 @@ static void exec_statement(void)
     default:
         /* Graphics (stages 5 and 6), shape tables, tape, machine code. */
         if (t == K_DRAW ||
-            t == K_XDRAW || t == K_ROT || t == K_SCALE || t == K_SHLOAD || t == K_DGR ||
-            t == K_DHGR || t == K_SHGR || t == K_SHCOLOR || t == K_SHPLOT || t == K_PALETTE ||
+            t == K_XDRAW || t == K_ROT || t == K_SCALE || t == K_SHLOAD || t == K_SHGR || t == K_SHCOLOR || t == K_SHPLOT || t == K_PALETTE ||
             t == K_STORE || t == K_RECALL || t == K_AMP || t == K_LOAD || t == K_SAVE)
             fail(E_NOT_SUPPORTED);
         else
@@ -3896,12 +4201,38 @@ static void pick_file(const char *name, const char *rest, int mode)
     fcol = 0;
 }
 
+/* BSAVE with no A and L: the picture showing, as the Apple II files
+ * for it. Double ones are aux memory, then main: 2 KB for Double
+ * Lo-Res and 16 KB for Double Hi-Res. */
+static void save_picture(const char *name, int page)
+{
+    static const int start[] = { 0x400, 0x2000, 0x4000, 0x400, 0x2000 };
+    int len = page == 0 || page == 3 ? 0x400 : 0x2000, two = page >= 3;
+    u8 *bytes = malloc((usize)len * 2);
+    if (!bytes) {
+        fail(E_NO_BUFFERS);
+        return;
+    }
+    for (int half = 0; half <= two; half++)
+        for (int i = 0; i < len; i++)
+            bytes[half * len + i] = (u8)memory_peek(start[page] + i, two && half == 0);
+    int err = write_whole(name, bytes, (usize)len << two, "BIN");
+    free(bytes);
+    if (err < 0)
+        fail(dos_error(err));
+}
+
 static void do_bsave(const char *name, const char *rest)
 {
     struct dos_opts o;
     if (!need_name(name) || !parse_opts(rest, "AL", &o))
         return;
     long a = o.v['A' - 'A'], l = o.v['L' - 'A'];
+    int p = shown_page();
+    if (!o.has['A' - 'A'] && !o.has['L' - 'A'] && p >= 0) {
+        save_picture(name, p);                /* ours: the picture showing */
+        return;
+    }
     if (!o.has['A' - 'A'] || !o.has['L' - 'A']) {
         fail(E_INVALID_PARAM);                /* ProDOS asks for both for a new file; we always do */
         return;
@@ -3916,7 +4247,7 @@ static void do_bsave(const char *name, const char *rest)
         return;
     }
     for (long i = 0; i < l; i++) {
-        int m = memory_peek((int)(a + i));
+        int m = memory_peek((int)(a + i), aux_bank());
         bytes[i] = (u8)(m < 0 ? 0 : m);       /* only picture memory is kept */
     }
     int err = write_whole(name, bytes, (usize)l, "BIN");
@@ -3926,8 +4257,9 @@ static void do_bsave(const char *name, const char *rest)
 }
 
 /* BLOAD name[,Aaddr][,Llength][,Boffset]. With no A: Lo-Res ($400) if the
- * file is 1 KB or less, else Hi-Res page 1 ($2000). (ProDOS keeps the
- * address with the file; GS/OS doesn't.) */
+ * file is 1 KB or less, Double Lo-Res if it's 2 KB, Double Hi-Res if
+ * it's 16 KB (aux, then main, as BSAVE makes them), else Hi-Res page 1
+ * ($2000). (ProDOS keeps the address with the file; GS/OS doesn't.) */
 static void do_bload(const char *name, const char *rest)
 {
     struct dos_opts o;
@@ -3944,11 +4276,17 @@ static void do_bload(const char *name, const char *rest)
     usize n = from < size ? size - from : 0;
     if (o.has['L' - 'A'] && (usize)o.v['L' - 'A'] < n)
         n = (usize)o.v['L' - 'A'];
-    long a = o.has['A' - 'A'] ? o.v['A' - 'A'] : size <= 0x400 ? 0x400 : 0x2000;
-    if (a > 0xffff)
+    long a = o.has['A' - 'A'] ? o.v['A' - 'A'] : size <= 0x400 || size == 0x800 ? 0x400 : 0x2000;
+    const u8 *bytes = (const u8 *)data + from;
+    usize half = a == 0x400 ? 0x400 : 0x2000;
+    if (a > 0xffff) {
         fail(E_RANGE);
-    else
-        memory_load((int)a, (const u8 *)data + from, n);
+    } else if (!o.has['A' - 'A'] && (size == 0x800 || size == 0x4000) && n == size) {
+        memory_load((int)a, bytes, half, true);           /* a double picture */
+        memory_load((int)a, bytes + half, half, false);
+    } else {
+        memory_load((int)a, bytes, n, aux_bank());
+    }
     free(data);
 }
 
