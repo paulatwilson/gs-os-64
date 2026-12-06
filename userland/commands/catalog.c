@@ -207,12 +207,12 @@ int main(int argc, char **argv)
         } else if (!folder)
             size_text(size, info.size + info.resource_size);   /* both forks, as in ProDOS */
         char owner[32];
-        user_name(info.owner, owner, sizeof(owner));
+        user_name(&info.owner, owner, sizeof(owner));
         owner[7] = '\0';
 
         printf("  %s%-17s" C_RESET " %-5s %7s ", colour, name, info.type, size);
         print_date(info.modified, now.year);
-        printf(" %-7s %-6s ", owner, group_name(info.group));
+        printf(" %-7s %-6s ", owner, group_name(&info.group));
         print_access(info.permissions);
         if (info.permissions & GS_PERM_RUN_AS_OWNER)
             printf(" " C_ORANGE "runs as owner" C_RESET);

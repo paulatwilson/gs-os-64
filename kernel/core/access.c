@@ -7,7 +7,7 @@
  *   - C on a folder lets you add things to it.
  *   - U on an item lets you change or rename it; D lets you delete it.
  *   - X lets you run a program or an APP package.
- *   - The system itself (uid 0) and the admin group may do everything,
+ *   - The system itself and the admin group may do everything,
  *     except change a file another program has claimed (claim.c).
  */
 
@@ -16,9 +16,30 @@
 #include "kernel.h"
 #include "files.h"
 
+/* Owners and groups are ids. The system's and the admin group's are
+ * this disk's own (files_builtin), never fixed in the code. */
+u32 who_bits(const gs_id *uid, const gs_id *gid)
+{
+    if (is_system_id(uid))
+        return GS_WHO_SYSTEM | GS_WHO_ADMIN;
+    if (gs_id_set(gid) && gs_id_same(gid, files_builtin(GS_ID_ADMIN_GROUP)))
+        return GS_WHO_ADMIN;
+    return 0;
+}
+
+bool is_system_id(const gs_id *id)
+{
+    return gs_id_set(id) && gs_id_same(id, files_builtin(GS_ID_SYSTEM));
+}
+
+bool is_system(const struct process *p)
+{
+    return !p || (who_bits(&p->uid, &p->gid) & GS_WHO_SYSTEM);
+}
+
 bool is_admin(const struct process *p)
 {
-    return !p || p->uid == GS_UID_SYSTEM || p->gid == GS_GROUP_ADMIN;
+    return !p || (who_bits(&p->uid, &p->gid) & GS_WHO_ADMIN);
 }
 
 bool may(const struct process *p, const struct gsfs_entry *e, int want)
@@ -26,9 +47,9 @@ bool may(const struct process *p, const struct gsfs_entry *e, int want)
     if (is_admin(p))
         return true;
     u32 letters;
-    if (e->owner == p->uid)
+    if (gs_id_set(&e->owner) && gs_id_same(&e->owner, &p->uid))
         letters = (e->permissions >> GS_PERM_OWNER_SHIFT) & GS_PERM_ALL;
-    else if (e->group == p->gid)
+    else if (gs_id_set(&e->group) && gs_id_same(&e->group, &p->gid))
         letters = (e->permissions >> GS_PERM_GROUP_SHIFT) & GS_PERM_ALL;
     else
         letters = e->permissions & GS_PERM_ALL;

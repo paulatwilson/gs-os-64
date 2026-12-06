@@ -72,12 +72,12 @@ static bool allowed(const struct gs_file_info *info, int want)
     struct gs_user_info u;
     if (gs_get_user(&u) != GS_OK)
         return true;
-    if (u.uid == GS_UID_SYSTEM || u.group == GS_GROUP_ADMIN)
+    if (u.who & GS_WHO_ADMIN)
         return true;
     int letters;
-    if (info->owner == u.uid)
+    if (gs_id_same(&info->owner, &u.uid))
         letters = (info->permissions >> GS_PERM_OWNER_SHIFT) & GS_PERM_ALL;
-    else if (info->group == u.group)
+    else if (gs_id_same(&info->group, &u.group))
         letters = (info->permissions >> GS_PERM_GROUP_SHIFT) & GS_PERM_ALL;
     else
         letters = info->permissions & GS_PERM_ALL;
@@ -367,6 +367,7 @@ static void open_file(const char *given, bool must_exist)
         return;
     }
     strlcpy(d->path, path, sizeof(d->path));
+    tb_window_file(d->w, d->path);   /* reopened with it after a restart */
     if (b) {
         d->crlf = crlf_to_lf(b, &len);
         d->read_only = !allowed(&info, GS_PERM_UPDATE) || (info.flags & GS_FLAG_LOCKED);
@@ -449,6 +450,7 @@ static bool save_doc(struct doc *d, bool ask_name)
         return false;
     tb_text_saved(d->t);
     strlcpy(d->path, path, sizeof(d->path));
+    tb_window_file(d->w, d->path);
     set_title(d, path_name(path));
     if (d->read_only) {
         d->read_only = false;
@@ -498,14 +500,6 @@ static void quit_all(bool system_asked)
                 tb_cancel_quit();
             return;
         }
-    /* The files open now come back at the next login (only used when
-     * the system asked; Untitled windows have nothing to reopen). */
-    const char *paths[MAX_DOCS];
-    int count = 0;
-    for (int i = 0; i < MAX_DOCS; i++)
-        if (docs[i].in_use && docs[i].path[0])
-            paths[count++] = docs[i].path;
-    tb_reopen_files(count, paths);
     tb_quit();
 }
 

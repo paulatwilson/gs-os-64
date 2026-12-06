@@ -20,14 +20,17 @@
 #define GSFS_FORMAT_H
 
 #include <stdint.h>
+#include "gs_id.h"
 
 #define GSFS_MAGIC            "GSOS64FS"
-#define GSFS_VERSION          3        /* 3: every entry has an id; 2: C R U D X access.
+#define GSFS_VERSION          4        /* 4: owners and groups are ids, each disk has its own
+                                           built-in ids; 3: every entry has an id;
+                                           2: C R U D X access.
                                            Older disks are refused: build a new one. */
 #define GSFS_BLOCK_SIZE       4096
 #define GSFS_SUPER_BLOCK      1
 #define GSFS_BITMAP_START     2
-#define GSFS_NAME_MAX         255
+#define GSFS_NAME_MAX         251
 #define GSFS_TYPE_MAX         5
 #define GSFS_INLINE_EXTENTS   4
 #define GSFS_ENTRY_SIZE       512
@@ -102,21 +105,19 @@ struct gsfs_entry {
     uint16_t name_length;
     uint16_t permissions;
     char     type[8];                               /* e.g. "TXT", "SYS", "APP" */
-    uint32_t aux_type;                              /* ProDOS-style extra info */
-    uint32_t owner;
-    uint32_t group;
-    uint32_t reserved1;
+    gs_id    owner;                                 /* a person (or the system) */
+    gs_id    group;
     uint64_t created;                               /* seconds since 1970 */
     uint64_t modified;
     struct gsfs_fork data;
     struct gsfs_fork resource;
+    uint32_t aux_type;                              /* ProDOS-style extra info */
     char     name[GSFS_NAME_MAX + 1];               /* UTF-8, case sensitive */
     /* The file's own id: a UUID (version 7: the time it was made, in
      * milliseconds, then random bits). Given when the file or folder is
      * made and never changed: renaming, moving and saving keep it; a copy
      * is a new file, so it gets a new one. */
     uint8_t  id[16];
-    uint8_t  reserved2[16];
 };
 
 /* Block 1: the volume header */
@@ -128,7 +129,10 @@ struct gsfs_super {
     uint64_t bitmap_start;
     uint64_t bitmap_blocks;
     uint64_t free_blocks;
-    uint8_t  reserved[464];
+    /* Made fresh by mkvol for each disk, never fixed in the code. A new
+     * file belongs to the system until the kernel gives it an owner. */
+    struct gs_builtin_ids builtin;
+    uint8_t  reserved[464 - sizeof(struct gs_builtin_ids)];
     struct gsfs_entry root;                         /* the volume's root folder */
 };
 

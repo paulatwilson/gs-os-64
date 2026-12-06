@@ -1,4 +1,5 @@
-/* libgs: playing WAV files.
+/* libgs: sound, through Music Shop (musicshop.h), and reading
+ * WAV files.
  *
  * A WAV file (the standard, from Microsoft and IBM, 1991) is a "RIFF"
  * file: a short header, then chunks, each a four-letter name, a length,
@@ -16,6 +17,7 @@
  * says GS_ERR_BAD_FORMAT. */
 
 #include "gs.h"
+#include "musicshop.h"
 
 #define WAV_MAX (GS_SOUND_MAX + 64 * 1024)   /* the samples, plus room for other chunks */
 
@@ -75,6 +77,81 @@ int gs_wav_parse(const u8 *file, u64 size, const u8 **samples, u32 *bytes, u32 *
     return GS_ERR_BAD_FILE;                     /* no samples */
 }
 
+/* ---- Asking Music Shop ---- */
+
+/* Posts a letter to the server. At start-up it may not have opened its
+ * letterbox yet (init starts it first, but not waited for), so a missing
+ * box is tried again for up to a second. */
+static int post(u32 kind, u32 arg, u32 count, const void *data, u32 bytes)
+{
+    struct sound_letter l;
+    l.kind = kind;
+    l.arg = arg;
+    l.count = count;
+    if (bytes)
+        memcpy(l.data, data, bytes);
+    u32 length = (u32)(sizeof(l) - sizeof(l.data)) + bytes;
+    int err = gs_box_post(MUSICSHOP_BOX, &l, length);
+    for (int tries = 0; err == GS_ERR_NOT_FOUND && gs_uptime() < 60000 && tries < 50; tries++) {
+        gs_sleep(20);
+        err = gs_box_post(MUSICSHOP_BOX, &l, length);
+    }
+    for (int tries = 0; err == GS_ERR_BOX_FULL && tries < 100; tries++) {   /* the server's behind */
+        gs_sleep(5);
+        err = gs_box_post(MUSICSHOP_BOX, &l, length);
+    }
+    return err;
+}
+
+int gs_sound_chip(const u8 (*pairs)[2], int count, bool set_only)
+{
+    for (int at = 0; at < count; at += SOUND_CHIP_PAIRS) {
+        int n = count - at < SOUND_CHIP_PAIRS ? count - at : SOUND_CHIP_PAIRS;
+        int err = post(SOUND_CHIP, set_only, (u32)n, pairs + at, (u32)n * 2);
+        if (err)
+            return err;
+    }
+    return GS_OK;
+}
+
+int gs_sound_chip_memory(u32 at, const u8 *bytes, int n)
+{
+    for (int done = 0; done < n; done += SOUND_LETTER_DATA) {
+        int k = n - done < SOUND_LETTER_DATA ? n - done : SOUND_LETTER_DATA;
+        int err = post(SOUND_CHIP_MEMORY, at + (u32)done, (u32)k, bytes + done, (u32)k);
+        if (err)
+            return err;
+    }
+    return GS_OK;
+}
+
+int gs_sound_chip_volume(int volume)
+{
+    return post(SOUND_CHIP_VOLUME, (u32)(volume & 15), 0, NULL, 0);
+}
+
+int gs_sound_clicks(const u32 (*runs)[2], int n, bool more)
+{
+    if (n == 0)
+        return post(SOUND_CLICKS, more, 0, NULL, 0);
+    for (int at = 0; at < n; at += SOUND_CLICK_RUNS) {
+        int k = n - at < SOUND_CLICK_RUNS ? n - at : SOUND_CLICK_RUNS;
+        bool last = at + k >= n;
+        int err = post(SOUND_CLICKS, last ? more : true, (u32)k, runs + at, (u32)k * 8);
+        if (err)
+            return err;
+    }
+    return GS_OK;
+}
+
+int gs_sound_quiet(void)
+{
+    return post(SOUND_QUIET, 0, 0, NULL, 0);
+}
+
+/* A WAV file: read into a share, checked here (so a bad file is reported
+ * to its program), and the share given to the server, which plays it and
+ * lets go of it. */
 int gs_play_sound(const char *path, u64 *ms)
 {
     if (ms)
@@ -85,12 +162,14 @@ int gs_play_sound(const char *path, u64 *ms)
         return err;
     if (info.size > WAV_MAX)
         return GS_ERR_TOO_BIG;
-    u8 *file = malloc(info.size ? info.size : 1);
-    if (!file)
-        return GS_ERR_NO_MEMORY;
+    struct gs_share_info share;
+    int number = gs_share_make(info.size ? info.size : 1, &share);
+    if (number < 0)
+        return number;
+    u8 *file = (u8 *)(usize)share.address;
     int fd = gs_open(path, GS_OPEN_READ, NULL);
     if (fd < 0) {
-        free(file);
+        gs_share_drop(number);
         return fd;
     }
     u64 got = 0;
@@ -106,11 +185,17 @@ int gs_play_sound(const char *path, u64 *ms)
     u32 bytes, rate, channels;
     err = gs_wav_parse(file, got, &samples, &bytes, &rate, &channels);
     if (!err) {
-        /* The kernel copies the samples, so ours can go straight away. */
-        err = gs_sound_play(samples, bytes, rate, channels);
+        int server = gs_box_owner(MUSICSHOP_BOX);
+        for (int tries = 0; server < 0 && gs_uptime() < 60000 && tries < 50; tries++) {
+            gs_sleep(20);                       /* start-up: it's on its way */
+            server = gs_box_owner(MUSICSHOP_BOX);
+        }
+        err = server < 0 ? GS_ERR_NOT_FOUND : gs_share_give(number, server, GS_SHARE_READ_ONLY);
+        if (!err)
+            err = post(SOUND_WAV, (u32)number, (u32)got, NULL, 0);
         if (!err && ms)
             *ms = (u64)bytes * 1000 / ((u64)rate * channels * 2);
     }
-    free(file);
+    gs_share_drop(number);                      /* the server keeps its own hold */
     return err;
 }

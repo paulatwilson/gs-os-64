@@ -526,14 +526,33 @@ static int touch_parent(struct gsfs *fs, const struct gsfs_node *n)
 
 void gsfs_make_id(u8 id[16], u64 ms, const u8 random[10])
 {
-    for (int i = 0; i < 6; i++)
-        id[i] = (u8)(ms >> (40 - 8 * i));
-    memcpy(id + 6, random, 10);
-    id[6] = (u8)(0x70 | (id[6] & 0x0f));        /* version 7 */
-    id[8] = (u8)(0x80 | (id[8] & 0x3f));        /* the RFC 9562 variant */
+    gs_id made;
+    gs_id_make(&made, ms, random);
+    memcpy(id, made.b, 16);
 }
 
 /* ---- Volumes ---- */
+
+/* Every built-in id set, and no two the same: otherwise the system and
+ * a group, say, would be one and the same to the access checks. */
+static bool builtin_ok(const struct gs_builtin_ids *ids)
+{
+    for (int i = 0; i < GS_BUILTIN_COUNT; i++) {
+        if (!gs_id_set(&ids->id[i]))
+            return false;
+        for (int j = 0; j < i; j++)
+            if (gs_id_same(&ids->id[i], &ids->id[j]))
+                return false;
+    }
+    return true;
+}
+
+/* A new item belongs to the system until someone takes it. */
+static void owned_by_system(struct gsfs *fs, struct gsfs_entry *e)
+{
+    e->owner = fs->sb.builtin.id[GS_ID_SYSTEM];
+    e->group = fs->sb.builtin.id[GS_ID_SYSTEM_GROUP];
+}
 
 int gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64 (*clock)(void))
 {
@@ -563,6 +582,10 @@ int gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64
     fs->sb.bitmap_start = GSFS_BITMAP_START;
     fs->sb.bitmap_blocks = bitmap_blocks;
     fs->sb.free_blocks = total;
+    for (int i = 0; i < GS_BUILTIN_COUNT; i++)
+        new_id(fs->sb.builtin.id[i].b);
+    if (!builtin_ok(&fs->sb.builtin))
+        return GSFS_ERR_BAD_VOLUME;
 
     /* Clear the map, then mark the header and map blocks as used. */
     memset(fs->bmap, 0, GSFS_BLOCK_SIZE);
@@ -585,6 +608,7 @@ int gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64
     set_type(root, "DIR");
     root->created = root->modified = now(fs);
     new_id(root->id);
+    owned_by_system(fs, root);
     root->data.size = GSFS_BLOCK_SIZE;
     root->data.extent_count = 1;
     root->data.extents[0] = (struct gsfs_extent){ start, 1 };
@@ -624,12 +648,13 @@ int gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*clock)(void))
      * while the format is still settling, an older disk is rebuilt. */
     if (fs->sb.version < GSFS_VERSION)
         return GSFS_ERR_OLD_VOLUME;
-    return GSFS_OK;
+    return builtin_ok(&fs->sb.builtin) ? GSFS_OK : GSFS_ERR_BAD_VOLUME;
 }
 
 const char *gsfs_volume_name(struct gsfs *fs) { return fs->sb.root.name; }
 u64 gsfs_free_bytes(struct gsfs *fs)  { return fs->sb.free_blocks * GSFS_BLOCK_SIZE; }
 u64 gsfs_total_bytes(struct gsfs *fs) { return fs->sb.total_blocks * GSFS_BLOCK_SIZE; }
+const struct gs_builtin_ids *gsfs_builtin(struct gsfs *fs) { return &fs->sb.builtin; }
 
 /* ---- Finding things ---- */
 
@@ -989,6 +1014,7 @@ int gsfs_create(struct gsfs *fs, struct gsfs_node *folder, const char *name,
 
     memset(&slot.e, 0, sizeof(slot.e));
     fs->new_id(slot.e.id);
+    owned_by_system(fs, &slot.e);
     slot.e.flags = GSFS_F_USED | (flags & ~GSFS_F_USED);
     /* What a new item starts with: see gsfs_format.h. */
     bool app = type && strlen(type) == 3 && !memcmp(type, "APP", 3);

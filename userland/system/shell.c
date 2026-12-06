@@ -1018,7 +1018,7 @@ int main(int argc, char **argv)
     if (gs_get_user(&me) == GS_OK) {
         if (me.colour < 6)
             login_colour = (int)me.colour;
-        admin = me.group == GS_GROUP_ADMIN || me.group == GS_GROUP_SYSTEM;
+        admin = (me.who & GS_WHO_ADMIN) != 0;
     }
 
     if (argc == 3 && strcmp(argv[1], "-script") == 0)

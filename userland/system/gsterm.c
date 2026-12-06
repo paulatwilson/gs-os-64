@@ -36,7 +36,6 @@
 #include "ink.h"
 #include "math.h"
 #include "windowserver.h"
-#include "ensoniq.h"
 #include "icons.h"
 #include "keyboard.h"
 
@@ -692,203 +691,6 @@ static void shr_bytes(const char *s)
         touch(0, first / 160, 639, (off - 1) / 160);
 }
 
-/* ---- Sound: GS/BASIC's speaker clicks and Ensoniq chip ----
- * Only system programs may play sound, so GS/BASIC sends its sound here
- * (docs/basic-spec.md, stage 7):
- *
- *   click;<id>;<more>;<gap>x<count>,...  Apple II speaker clicks: count
- *       clicks, each gap µs after the one before; more is 1 if the burst
- *       goes on in the next code. The speaker moves one way, then the
- *       other, at each click, and drifts back to the middle in between,
- *       as a real one does.
- *   doc;<id>;<op>;<data>  the IIgs's Ensoniq chip (ensoniq.h): w (or s,
- *       which starts nothing) registers written, 4 hex digits each;
- *       m<address> memory bytes, 2 hex digits each; v the volume, 0-15.
- *       Each console has its own chip, made when first used; only the
- *       front one's plays.
- *
- * The kernel plays a console's output again when it comes back to the
- * front, so each console's last id is kept, and an id that isn't newer is
- * skipped (clicks over a second old too: the id is GS/BASIC's time in ms,
- * times 1000). The chip and the clicks are mixed in pieces of 20 ms,
- * added to the end of what's playing (gs_sound_add) so they join with no
- * gap, keeping about SOUND_AHEAD ms waiting (sound_tick). A burst of
- * clicks waits until it ends, or an eighth of a second is ready. */
-#define SOUND_RATE  48000
-#define SOUND_MOST  (SOUND_RATE * 10)     /* click samples that may wait: 10 s */
-#define SOUND_AHEAD 120
-#define SOUND_PIECE (SOUND_RATE / 50)
-
-static struct {
-    short *samples;                        /* clicks waiting: from r to n */
-    u32 r, n;
-    bool ended;                            /* the burst is over: play what's here */
-    bool in_burst, playing;
-    double t;                              /* µs since the burst started */
-    u64 made;                              /* samples made since then */
-    float level, in, out;                  /* the speaker: where it's pushed, and where it is */
-} snd;
-static u64 heard[CONSOLES];
-static struct doc *docs[CONSOLES];
-static u8 doc_vol[CONSOLES];
-static double doc_phase;                   /* chip steps owed */
-static int doc_last;                       /* its last output */
-static bool no_sound_card;
-
-static void sound_make(u64 upto)           /* samples to time upto, at the speaker's level */
-{
-    if (!snd.samples)
-        snd.samples = malloc(SOUND_MOST * sizeof(short));
-    if (snd.n == SOUND_MOST && snd.r) {
-        memmove(snd.samples, snd.samples + snd.r, (snd.n - snd.r) * sizeof(short));
-        snd.n -= snd.r;
-        snd.r = 0;
-    }
-    for (; snd.made < upto; snd.made++) {
-        snd.out = snd.level - snd.in + 0.995f * snd.out;   /* drifts back to the middle */
-        snd.in = snd.level;
-        if (snd.samples && snd.n < SOUND_MOST)
-            snd.samples[snd.n++] = (short)(snd.out * 6000);
-    }
-}
-
-static void sound_tick(void)
-{
-    int k = (int)(pic - pictures);
-    struct doc *d = docs[k];
-    u32 waiting = snd.n - snd.r;
-    if (!snd.playing && waiting && (snd.ended || waiting >= SOUND_RATE / 8))
-        snd.playing = true;
-    bool chip = d && doc_running(d);
-    if ((!chip && !snd.playing) || no_sound_card)
-        return;
-    i64 left = gs_sound_left();
-    if (left < 0)
-        left = 0;
-    static short piece[SOUND_PIECE];
-    double steps = d ? (double)doc_rate(d) / SOUND_RATE : 0;
-    for (; left < SOUND_AHEAD && (chip || snd.playing); left += 1000 * SOUND_PIECE / SOUND_RATE) {
-        for (int i = 0; i < SOUND_PIECE; i++) {
-            int v = 0;
-            if (snd.playing && snd.r < snd.n)
-                v = snd.samples[snd.r++];
-            if (chip) {
-                for (doc_phase += steps; doc_phase >= 1; doc_phase--)
-                    doc_last = doc_step(d);
-                v += doc_last * doc_vol[k] / 15 / 4;
-            }
-            piece[i] = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-        }
-        if (snd.r >= snd.n) {
-            snd.r = snd.n = 0;
-            snd.playing = false;
-        }
-        int err = gs_sound_add(piece, sizeof(piece), SOUND_RATE, 1);
-        if (err == GS_ERR_NOT_FOUND || err == GS_ERR_DENIED)
-            no_sound_card = true;
-        if (err)
-            break;
-        chip = d && doc_running(d);
-    }
-}
-
-/* The code's id, and whether it's new for the console in front. */
-static bool sound_id(char **s, u64 *id)
-{
-    *id = 0;
-    while (**s >= '0' && **s <= '9')
-        *id = *id * 10 + (u64)(*(*s)++ - '0');
-    int k = (int)(pic - pictures);
-    bool fresh = *id > heard[k];
-    if (fresh)
-        heard[k] = *id;
-    if (**s != ';')
-        return false;
-    (*s)++;
-    return fresh;
-}
-
-static void click_code(char *s)            /* after "click;" */
-{
-    u64 id;
-    if (!sound_id(&s, &id) || id / 1000 + 1000 < gs_uptime())
-        return;
-    bool more = *s == '1';
-    if (*s)
-        s++;
-    if (*s == ';')
-        s++;
-    if (!snd.in_burst) {
-        snd.in_burst = true;
-        snd.ended = false;
-        snd.t = 0;
-        snd.made = 0;
-        snd.level = 1;
-        snd.in = snd.out = 0;
-    }
-    while (*s >= '0' && *s <= '9') {
-        u32 gap = 0, count = 0;
-        while (*s >= '0' && *s <= '9')
-            gap = gap * 10 + (u32)(*s++ - '0');
-        if (*s++ != 'x')
-            break;
-        while (*s >= '0' && *s <= '9')
-            count = count * 10 + (u32)(*s++ - '0');
-        if (*s == ',')
-            s++;
-        for (u32 i = 0; i < count && snd.n < SOUND_MOST; i++) {
-            snd.t += gap;
-            sound_make((u64)(snd.t * SOUND_RATE / 1e6));
-            snd.level = -snd.level;
-        }
-    }
-    if (!more) {
-        sound_make(snd.made + SOUND_RATE / 50);   /* let the speaker settle */
-        snd.in_burst = false;
-        snd.ended = true;
-    }
-    sound_tick();
-}
-
-static void doc_code(char *s)              /* after "doc;" */
-{
-    u64 id;
-    if (!sound_id(&s, &id))
-        return;
-    int k = (int)(pic - pictures);
-    if (!docs[k]) {
-        docs[k] = malloc(sizeof(struct doc));
-        if (!docs[k])
-            return;
-        doc_reset(docs[k]);
-        doc_vol[k] = 15;
-    }
-    struct doc *d = docs[k];
-    char op = *s++;
-    if (op == 'v') {
-        int v = 0;
-        for (s++; *s >= '0' && *s <= '9'; s++)
-            v = v * 10 + (*s - '0');
-        doc_vol[k] = (u8)(v & 15);
-    } else if (op == 'm') {
-        u32 at = 0;
-        while (*s >= '0' && *s <= '9')
-            at = at * 10 + (u32)(*s++ - '0');
-        if (*s++ != ';')
-            return;
-        for (; hex_digit(s[0]) >= 0 && hex_digit(s[1]) >= 0; s += 2)
-            d->ram[at++ & 0xffff] = (u8)(hex_digit(s[0]) << 4 | hex_digit(s[1]));
-    } else if (op == 'w' || op == 's') {
-        if (*s++ != ';')
-            return;
-        for (; hex_digit(s[0]) >= 0 && hex_digit(s[1]) >= 0 && hex_digit(s[2]) >= 0 &&
-               hex_digit(s[3]) >= 0; s += 4)
-            doc_write(d, hex_digit(s[0]) << 4 | hex_digit(s[1]),
-                      (u8)(hex_digit(s[2]) << 4 | hex_digit(s[3])), op == 'w');
-    }
-    sound_tick();
-}
-
 /* ---- Icons (ESC ] 6464 ; icon ; <fallback> ; <path> ST) ----
  * The next two letters (cat's two leading spaces) show the icon instead.
  * Only icon files are drawn: those in System/Icons, or a package's Icon
@@ -995,14 +797,6 @@ static void picture_code(char *s)
     char *word[10];
     int n = 0;
     word[n++] = s;
-    if (!strncmp(s, "click;", 6)) {        /* GS/BASIC's speaker (see "Sound") */
-        click_code(s + 6);
-        return;
-    }
-    if (!strncmp(s, "doc;", 4)) {          /* GS/BASIC's Ensoniq chip (see "Sound") */
-        doc_code(s + 4);
-        return;
-    }
     if (!strncmp(s, "icon;", 5)) {         /* cat's icons (see "Icons") */
         icon_code(s + 5);
         return;
@@ -1901,7 +1695,6 @@ static int window_main(int console)
             present();
             drawn = now;
         }
-        sound_tick();
         if (n == 0)
             gs_bell_wait(GS_BELL(WIN_BELL_BOX), FRAME_MS);
         else if (n < MIRROR_READ)
@@ -2004,7 +1797,6 @@ int main(int argc, char **argv)
             draw();                        /* at most once a frame while bytes pour in */
             drawn = now;
         }
-        sound_tick();                      /* a piece of GS/BASIC's sound waiting to play */
         if (now >= checked + 250) {
             checked = now;
             if (!shells_open())

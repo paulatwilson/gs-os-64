@@ -46,7 +46,10 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 
 **Accounts and access** (accounts built in 0.6; C R U D X access in 0.7)
 
-- Accounts live in `System/Accounts`, readable only by the system and admins; `System/Users` is a public list of names, numbers and groups, with no passwords
+- Accounts live in `System/Accounts`, readable only by the system and admins; `System/Users` is a public list of names, ids and groups, with no passwords
+- **People and groups are ids** (format version 4, 6 Dec 2026, questions 64 to 66): every person, group, owner and group on disk, and every running program's identity, is a 16-byte UUID (`common/include/gs_id.h`). Only all zeros is fixed, meaning "not set". Each disk makes its own ids for the system and the built-in groups (system, admin, users, guest) when `mkvol` builds it, kept in the volume header; `gs_volume` gives them (`struct gs_volume_info.builtin`). A new person gets a new id from `user add` or setup. The account files write ids in full, lowercase with hyphens (Paul's choice): `name:id:group id:colour:mode:salt:hash:last login`, and `System/Users` is `name:id:group id`
+- Programs never compare against the built-in ids: the kernel works out "the system" and "an admin" and says so with `GS_WHO_SYSTEM` and `GS_WHO_ADMIN`, in `gs_user_info.who`, `gs_task_info.who` and each letter's `from_who` (Paul's choice). Letters also carry the sender's id, `from_user`
+- Someone with no account on this disk (a file from another disk, or a removed person) shows as "unknown" and gets everyone's access only, until an admin uses `owner`. A new person who takes a removed person's name gets nothing of theirs: run lists and owners hold the old id
 - Passwords are never stored: only a random salt and a PBKDF2-SHA256 hash
 - Every program runs as a user and group. Each item has an owner and a group, and five letters each for the owner, the group and everyone else:
 
@@ -291,6 +294,16 @@ Windows keep the GS/OS parts, drawn flat and dark.
 - Scroll bar: slim pill over the content, no arrows
 - Resize grip in the bottom-right corner
 
+## Sound
+
+Every program's sound goes through one place (Paul's choice, 6 Dec 2026): `System/musicshop`, the only program that calls the kernel's sound call. init starts it first, before the startup screen.
+
+- Programs ask through its letterbox, with libgs calls (`musicshop.h`): Ensoniq chip registers, memory and volume; Apple II speaker clicks; WAV files (`gs_play_sound`, in a share). No escape codes.
+- Each program gets its own chip and speaker, made when first used and dropped when the program ends (a bell from GS_BELL_ON_END).
+- Everything is mixed and heard, in front or not (Paul's choice). Stereo, 48,000 a second, 20 ms pieces, about 120 ms kept ready.
+- The chip and speaker code moved from GS/Term (which used to make GS/BASIC's sound from escape codes in its output; that route is gone) into the server. GS/BASIC and the startup chime use the server; so does Solitaire.
+- Later: a program asking to go quiet while it's behind; a volume per program.
+
 ## Solitaire
 
 The first game (6 Dec 2026). Klondike, Windows-style. Paul's choices:
@@ -301,6 +314,12 @@ The first game (6 Dec 2026). Klondike, Windows-style. Paul's choices:
 - Draw 1 by default, Draw 3 in the Game menu. A change applies from the next game (at once if nothing's been played).
 - Moves and time in the info bar, nothing else. Undo counts as a move.
 - No Toolbox drawing area exists yet, so it draws its own window with Ink through the window server, like Window Test.
+- Pips only in the middle; the corners show just the rank. Each machine has a splash of GS/OS colour.
+- Court cards are our own 8-bit characters, in the suit's red or black with gold crowns: King a gorilla, Queen a wisp, Jack a one-eyed alien.
+- Winning: the deck spills over the table and the three characters, in GS/OS colours, jump out of the foundations and eat it, then line up over the banner.
+- It lives in `Apps/Games`, which has the Games folder icon.
+- Music for the win: our own tune on its own Ensoniq chip (lead, bass, hi-hat), looping through the feast, then a fanfare for the bow. Played through Music Shop.
+- Apps in subfolders of /Apps (like Apps/Games) aren't in the name list, so `solitaire` isn't found at a prompt; they're opened from Scout (Paul's choice, 6 Dec 2026).
 
 ## Scout, folders and Bin
 
@@ -415,8 +434,8 @@ Note Pad          (APP)
 - 4 KB blocks. Block 0 is reserved for a boot block, block 1 holds the volume header, then a free-space map with one bit per block
 - The root folder's entry sits inside the volume header, and its name is the volume name
 - Like ProDOS, folders hold each item's details directly, in fixed 512-byte entries
-- Each entry holds: name (up to 255 bytes), type (up to 5 characters), ProDOS-style aux type, flags (folder, hidden, locked), owner, group, access, created and modified times, and the data and resource forks
-- Access is 16 bits: five letters each for owner (bits 10 to 14), group (5 to 9) and everyone (0 to 4), plus "run as owner" (bit 15). Format version 3 (version 2 brought C R U D X; version 1 used Unix read/write/run)
+- Each entry holds: name (up to 251 bytes, 255 before version 4), type (up to 5 characters), ProDOS-style aux type, flags (folder, hidden, locked), owner and group (16-byte ids since version 4), access, created and modified times, and the data and resource forks
+- Access is 16 bits: five letters each for owner (bits 10 to 14), group (5 to 9) and everyone (0 to 4), plus "run as owner" (bit 15). Format version 4 (6 Dec 2026: owner and group ids, the disk's built-in ids in the volume header; version 3 brought file ids, version 2 C R U D X; version 1 used Unix read/write/run). A new item belongs to the system until the kernel gives it to whoever made it
 - Each entry has its own id, a 16-byte UUID (version 7: the time it was made in milliseconds, then random bits), given when the file or folder is made and never changed: renaming, moving, saving and the Bin keep it; a copy gets a new one. In the entry's spare bytes, so entries stay 512 bytes. Shown to programs in `struct gs_file_info.id`. The kernel makes them with `random_fill` (also behind `GS_CALL_RANDOM`), `mkvol` with the Mac's random source (Paul's choices, 6 Dec 2026, questions 53, 55 and 57)
 - Each fork keeps its first four runs of blocks in the entry; more runs go in a chain of overflow blocks (255 runs each), so a file is never refused while space remains
 - Folders double in size when they fill up

@@ -376,7 +376,7 @@ static void send_events(void)
 struct window {
     bool used;
     int  task;
-    u32  uid;
+    gs_id uid;
     u32  number;                         /* the program's own number */
     char box[32];
     char title[WS_TITLE_MAX];
@@ -1288,7 +1288,7 @@ static void remember(const struct window *w)
     gs_settings_save(s);
     gs_settings_close(s);
     if (!existed)
-        gs_set_owner(path, person.uid, person.group);   /* the person's own file */
+        gs_set_owner(path, &person.uid, &person.group);   /* the person's own file */
 }
 
 /* Keep a frame (x, y in dots) on the screen: below the menu bar, and all
@@ -1494,7 +1494,7 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     if (m->width == 0 || m->height == 0 || m->width > (u32)sw || m->height > (u32)sh)
         return false;
     bool layer = (m->flags & WS_WINDOW_DESKTOP) != 0;
-    if (layer && (m->flags != WS_WINDOW_DESKTOP || msg->from_user != person.uid ||
+    if (layer && (m->flags != WS_WINDOW_DESKTOP || !gs_id_same(&msg->from_user, &person.uid) ||
                   desktop_layer >= 0 || sh <= BAR_H || m->height > (u32)(sh - BAR_H)))
         return false;
     int i = 0;
@@ -2591,7 +2591,7 @@ static void desktop_key(u16 code, const u32 *chars, int n)
 static void window_letter(const struct gs_message *m, u32 kind)
 {
     if (kind == WINDOWSERVER_DESKTOP || kind == WINDOWSERVER_DESKTOP_END) {
-        if (m->from_user != GS_UID_SYSTEM)
+        if (!(m->from_who & GS_WHO_SYSTEM))
             return;                      /* only login says so */
         if (kind == WINDOWSERVER_DESKTOP && m->length >= sizeof(struct ws_desktop)) {
             struct ws_desktop d;
@@ -2605,7 +2605,7 @@ static void window_letter(const struct gs_message *m, u32 kind)
     /* Windows: only the desktop's person, or the system, and not while
      * the screen is lent. A window that can't be shown is refused, so
      * its program isn't left waiting. */
-    bool allowed = desktop && lend == LEND_NONE && (m->from_user == person.uid || m->from_user == GS_UID_SYSTEM);
+    bool allowed = desktop && lend == LEND_NONE && (gs_id_same(&m->from_user, &person.uid) || (m->from_who & GS_WHO_SYSTEM));
     if (kind == WINDOWSERVER_NEW_WINDOW) {
         if (m->length < sizeof(struct ws_new_window))
             return;
@@ -3047,7 +3047,7 @@ int main(int argc, char **argv)
                 u32 kind;
                 memcpy(&kind, m.data, sizeof(kind));
                 if (kind == WINDOWSERVER_LEND_SCREEN) {
-                    if (len < (int)sizeof(struct windowserver_message) || m.from_user != GS_UID_SYSTEM)
+                    if (len < (int)sizeof(struct windowserver_message) || !(m.from_who & GS_WHO_SYSTEM))
                         continue;              /* only system programs borrow the screen */
                     struct windowserver_message w;
                     memcpy(&w, m.data, sizeof(w));

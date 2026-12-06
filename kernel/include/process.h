@@ -48,8 +48,8 @@ struct process {
     u64 block_pages;               /* their total size, in pages */
     char prefix[PATH_LEN];         /* current folder */
     char home[PATH_LEN];
-    u32 uid, gid;                  /* who it acts as */
-    u32 real_uid;                  /* who started it */
+    gs_id uid, gid;                /* who it acts as */
+    gs_id real_uid;                /* who started it */
     u32 colour;
     char user_name[32];
     int console;                   /* which console it uses (0 = the system's;
@@ -101,7 +101,13 @@ int  copy_from_user(struct process *p, void *dst, u64 user_src, u64 len);
 int  copy_to_user(struct process *p, u64 user_dst, const void *src, u64 len);
 
 /* Permissions */
+/* The system itself (no process means the kernel), and the system or
+ * the admin group. See access.c. */
+bool is_system(const struct process *p);
+bool is_system_id(const gs_id *id);
 bool is_admin(const struct process *p);
+/* GS_WHO_... for an identity. */
+u32  who_bits(const gs_id *uid, const gs_id *gid);
 bool may(const struct process *p, const struct gsfs_entry *e, int want);
 /* Finds a path, checking the program may pass through every folder on
  * the way and, if `want` is set, may read/write/run the item itself. */

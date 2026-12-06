@@ -18,6 +18,7 @@ enum { FOLDER_ENTRY, SHARED_APP, PERSONAL_APP, SYSTEM_APP };
 
 struct scout_item {
     struct gs_file_info info;
+    u32 host_owner, host_group;     /* a Mac file's owner and group numbers */
     int origin;
     bool name_clash;
 };
@@ -190,8 +191,8 @@ static void set_detail_row(tb_control *list, int row, const struct scout_item *e
     if (host_view) {
         char modified[24], cells[464], host_owner[24], host_group[24];
         format_date(item->modified, modified, sizeof(modified));
-        snprintf(host_owner, sizeof(host_owner), "%u", item->owner);
-        snprintf(host_group, sizeof(host_group), "%u", item->group);
+        snprintf(host_owner, sizeof(host_owner), "%u", entry->host_owner);
+        snprintf(host_group, sizeof(host_group), "%u", entry->host_group);
         if (!(item->flags & GS_FLAG_FOLDER))
             snprintf(size, sizeof(size), "%lu", item->size);
         snprintf(cells, sizeof(cells), "%s|%s|%s|%s|%s|%s|%03u|",
@@ -206,12 +207,12 @@ static void set_detail_row(tb_control *list, int row, const struct scout_item *e
     char modified[24], access[18];
     format_date(item->modified, modified, sizeof(modified));
     format_access(item->permissions, access);
-    user_name(item->owner, owner, sizeof(owner));
+    user_name(&item->owner, owner, sizeof(owner));
 
     char cells[464];
     snprintf(cells, sizeof(cells),
              "%s|%s|%s|%s|%s|%s|%s|%s%s",
-             name, item->type, size, modified, owner, group_name(item->group), access,
+             name, item->type, size, modified, owner, group_name(&item->group), access,
              item->permissions & GS_PERM_RUN_AS_OWNER ? "Runs as owner " : "",
              item->flags & GS_FLAG_LOCKED ? "Locked" : "");
     tb_list_set_row(list, row, cells);
@@ -237,15 +238,15 @@ static int compare_column(const struct gs_file_info *a, const struct gs_file_inf
     case MODIFIED:
         return compare_number(a->modified, b->modified);
     case OWNER: {
-        if (a->owner == b->owner)
+        if (gs_id_same(&a->owner, &b->owner))
             return 0;
         char first[32], second[32];
-        user_name(a->owner, first, sizeof(first));
-        user_name(b->owner, second, sizeof(second));
+        user_name(&a->owner, first, sizeof(first));
+        user_name(&b->owner, second, sizeof(second));
         return strcmp(first, second);
     }
     case GROUP:
-        return strcmp(group_name(a->group), group_name(b->group));
+        return strcmp(group_name(&a->group), group_name(&b->group));
     case ACCESS:
         return compare_number(a->permissions & ~GS_PERM_RUN_AS_OWNER,
                               b->permissions & ~GS_PERM_RUN_AS_OWNER);
@@ -499,6 +500,9 @@ static void take_listing(struct scout *s, const struct listing *list, const char
     s->b->apps_view = path == NULL;
     if (path && path != s->b->folder)
         strlcpy(s->b->folder, path, sizeof(s->b->folder));
+    /* Reopened at the next login with this: the folder, or for the Apps
+     * view (not a folder of its own) the word --apps. */
+    tb_window_file(s->b->window, path ? path : "--apps");
     tb_set_title(s->b->window, path ? path_name(path) : "Apps");
     char info[SCOUT_PATH + 32];
     if (path)
@@ -573,8 +577,8 @@ static int browse_host(struct scout *s, const char *path)
             item->info.size = values[0];
             item->info.created = values[1];
             item->info.modified = values[2];
-            item->info.owner = values[3];
-            item->info.group = values[4];
+            item->host_owner = (u32)values[3];
+            item->host_group = (u32)values[4];
             item->info.permissions = values[5];
         }
         if (!end)
@@ -590,6 +594,7 @@ static int browse_host(struct scout *s, const char *path)
     s->b->apps_view = false;
     if (path != s->b->host_folder)
         strlcpy(s->b->host_folder, path, sizeof(s->b->host_folder));
+    tb_window_file(s->b->window, NULL);    /* the Mac's folders aren't reopened */
     tb_set_title(s->b->window, *path ? path_name(path) : "Host Computer");
     char status[HOST_PATH_LIMIT + 32];
     snprintf(status, sizeof(status), "%d items  Host Computer/%s", s->b->count, path);
@@ -1076,7 +1081,7 @@ static int get_info(struct scout *s)
     char created[24], modified[24], size[100], owner[32];
     format_date(info.created, created, sizeof(created));
     format_date(info.modified, modified, sizeof(modified));
-    user_name(info.owner, owner, sizeof(owner));
+    user_name(&info.owner, owner, sizeof(owner));
     if (info.flags & GS_FLAG_FOLDER) {
         snprintf(size, sizeof(size), "Contains:  %lu items", info.items);
     } else {
@@ -1090,7 +1095,7 @@ static int get_info(struct scout *s)
     snprintf(details, sizeof(details),
              "Name:      %s\nType:      %s\n%s\nCreated:   %s\nModified:  %s\n"
              "Owner:     %s\nGroup:     %s\nAccess:    %s%s%s%s",
-             info.name, info.type, size, created, modified, owner, group_name(info.group),
+             info.name, info.type, size, created, modified, owner, group_name(&info.group),
              access, info.permissions & GS_PERM_RUN_AS_OWNER ? "\nRuns as owner" : "",
              info.flags & GS_FLAG_LOCKED ? "\nLocked" : "",
              info.flags & GS_FLAG_INVISIBLE ? "\nHidden" : "");
@@ -1692,6 +1697,21 @@ static void take_drop(struct scout *s, const tb_event *e)
     free(paths);
 }
 
+/* Folders named when Scout starts (login passes the ones that were open,
+ * desktop-spec "Reopening windows"): each in its own window; --apps is
+ * the Apps view. One that's gone is skipped. How many opened. */
+static int open_args(struct scout *s, int argc, char **argv, int first)
+{
+    int opened = 0;
+    for (int i = first; i < argc; i++) {
+        bool apps = strcmp(argv[i], "--apps") == 0;
+        int err = apps ? open_view(s, VIEW_APPS, NULL, NULL, true) : open_folder(s, argv[i]);
+        if (err >= 0)
+            opened++;
+    }
+    return opened;
+}
+
 int main(int argc, char **argv)
 {
     struct scout s = {.sort_column = -1};
@@ -1731,7 +1751,7 @@ int main(int argc, char **argv)
     int restore_bin = tb_add_item(s.file, "Put Back", 0, 0);
     int host_copy = tb_add_item(s.file, "Copy to Home", 0, 0);
     int host_refresh = tb_add_item(s.file, "Refresh Host Folder", 0, 0);
-    bool login_launch = s.icons && argc == 2 && strcmp(argv[1], "--desktop") == 0;
+    bool login_launch = s.icons && argc >= 2 && strcmp(argv[1], "--desktop") == 0;
     /* Several windows on the desktop: Close Window always, and Quit too
      * unless Scout keeps the desktop. */
     int close_window = s.icons ? tb_add_item(s.file, "Close Window", 'W', 0) : -1;
@@ -1758,9 +1778,11 @@ int main(int argc, char **argv)
     for (int i = 0; i < COLUMN_COUNT; i++)
         sort_items_menu[i] = tb_add_item(view, sort_labels[i], 0, 0);
 
-    if (login_launch && start_desktop(&s, volume.name)) {
+    bool desktop = login_launch && start_desktop(&s, volume.name);
+    if (desktop)
         tb_set_menu_bar(s.desktop, s.menus, 4);
-    } else {
+    int opened = open_args(&s, argc, argv, login_launch ? 2 : 1);
+    if (!desktop && !opened) {
         err = open_folder(&s, s.root);
         if (err < 0)
             show_error("Couldn't read the disk", err);

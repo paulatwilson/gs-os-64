@@ -95,16 +95,22 @@ static void show_names(const char *label, char names[][GS_RUN_NAME_MAX], int cou
 static void show_run_list(const char *path, const char *owner)
 {
     struct gs_run_list rl;
-    if (gs_run_list_read(path, &rl) != GS_OK)
+    int err = gs_run_list_read(path, &rl);
+    if (err == GS_ERR_BAD_FORMAT) {
+        printf("\n  %-20s" C_RED "nobody: its run list is damaged" C_RESET "\n", "Who can run it:");
+        printf(C_GREY "  Use run open or run owner to start it again." C_RESET "\n");
+        return;
+    }
+    if (err != GS_OK)
         return;
     printf("\n  %-20s", "Who can run it:");
     if (!rl.restricted) {
         printf("anyone with X " C_GREY "(no run list)" C_RESET "\n");
     } else {
         if (rl.group_count + rl.people_count == 0) {
-            printf("only its owner (%s) and its group (%s)\n", owner, group_name(rl.group));
+            printf("only its owner (%s) and its group (%s)\n", owner, group_name(&rl.group));
         } else {
-            printf("its owner (%s), its group (%s), and:\n", owner, group_name(rl.group));
+            printf("its owner (%s), its group (%s), and:\n", owner, group_name(&rl.group));
             show_names("  Groups:", rl.groups, rl.group_count);
             show_names("  People:", rl.people, rl.people_count);
         }
@@ -255,10 +261,10 @@ int main(int argc, char **argv)
     struct gs_user_info me;
     gs_get_user(&me);
     char owner[40];
-    if (info.owner == me.uid)
+    if (gs_id_same(&info.owner, &me.uid))
         strlcpy(owner, "you", sizeof(owner));
     else
-        user_name(info.owner, owner, sizeof(owner));
+        user_name(&info.owner, owner, sizeof(owner));
 
     char label[64];
     printf("  " C_WHITE "%s" C_RESET "\n", info.name);
@@ -268,7 +274,7 @@ int main(int argc, char **argv)
     printf("  %-20s", label);
     describe((perms >> GS_PERM_OWNER_SHIFT) & GS_PERM_ALL);
     strlcpy(label, "Group (", sizeof(label));
-    strlcat(label, group_name(info.group), sizeof(label));
+    strlcat(label, group_name(&info.group), sizeof(label));
     strlcat(label, "):", sizeof(label));
     printf("\n  %-20s", label);
     describe((perms >> GS_PERM_GROUP_SHIFT) & GS_PERM_ALL);

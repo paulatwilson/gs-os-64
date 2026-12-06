@@ -14,7 +14,9 @@
  *   mkvol defrag <image> [path]   make every fragmented file whole again
  *   mkvol access <image> <path> "<owner> <group> <everyone>" [run-as-owner]
  *                e.g. "-RUDX -R--X -R--X" (C R U D X for each)
- *   mkvol owner  <image> <path> <uid> <group>
+ *   mkvol owner  <image> <path> <owner> <group>
+ *                each an id, or this disk's own: system for the owner;
+ *                system, admin, users or guest for the group
  *   mkvol lock   <image> <path>   (or unlock) the ProDOS lock
  *   mkvol app    <image> <path> <Mac binary> <binary name> [aliases] [description]
  *   mkvol setting <image> <package> <name> [value]   (no value: take it out)
@@ -32,6 +34,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <ctype.h>
 #include <fcntl.h>
@@ -573,6 +576,59 @@ static void tidy_names(const char *in, char *out, usize size)
     }
 }
 
+/* One of this disk's own ids, by name ("system", or a built-in group's
+ * name), or an id written out. Each disk makes its own (gs_id.h), so a
+ * name always means the disk being built. */
+static bool builtin_word(const char *word, usize len, bool group, gs_id *out)
+{
+    static const struct {
+        const char *name;
+        bool group;
+        enum gs_builtin which;
+    } words[] = {
+        { "system", false, GS_ID_SYSTEM },     { "system", true, GS_ID_SYSTEM_GROUP },
+        { "admin", true, GS_ID_ADMIN_GROUP },  { "users", true, GS_ID_USERS_GROUP },
+        { "guest", true, GS_ID_GUEST_GROUP },
+    };
+    for (usize i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+        if (words[i].group == group && strlen(words[i].name) == len &&
+            !strncasecmp(words[i].name, word, len)) {
+            *out = gsfs_builtin(&fs)->id[words[i].which];
+            return true;
+        }
+    return gs_id_parse(word, len, out) && gs_id_set(out);
+}
+
+/* A run list from a command's source, as the ids GS/OS reads: groups may
+ * be named ("run groups = admin"); people can only be ids, since nobody
+ * has an account on a disk being built. */
+static void run_list_ids(const char *key, const char *in, char *out, usize size)
+{
+    bool groups = !strcmp(key, "run groups");
+    usize o = 0;
+    out[0] = '\0';
+    for (const char *w = in; *w;) {
+        while (*w == ',' || *w == ' ' || *w == '\t')
+            w++;
+        const char *e = w;
+        while (*e && *e != ',' && *e != ' ' && *e != '\t')
+            e++;
+        if (e == w)
+            break;
+        gs_id id;
+        char text[GS_ID_TEXT_SIZE];
+        if (groups ? !builtin_word(w, (usize)(e - w), true, &id)
+                   : !(gs_id_parse(w, (usize)(e - w), &id) && gs_id_set(&id))) {
+            fprintf(stderr, "mkvol: %s: \"%.*s\" isn't %s\n", key, (int)(e - w), w,
+                    groups ? "a built-in group or an id" : "an id");
+            exit(1);
+        }
+        gs_id_text(&id, text);
+        o += (usize)snprintf(out + o, o < size ? size - o : 0, "%s%s", o ? ", " : "", text);
+        w = e;
+    }
+}
+
 #define NO_LINE "(none)"
 
 /* A run list line ("run groups" or "run people") from a command's
@@ -584,7 +640,7 @@ static void tidy_names(const char *in, char *out, usize size)
  * A package from before "built" lines existed counts as unchanged. */
 static void set_package_run_list(const char *app, const char *key, const char *source)
 {
-    char built_key[80], now[1024], built[1024], a[1100], b[1100], src[1100];
+    char built_key[80], now[2048], built[2048], a[2100], b[2100], src[2100];
     snprintf(built_key, sizeof(built_key), "built %s", key);
     bool has_now = get_package_setting(app, key, now, sizeof(now));
     bool has_built = get_package_setting(app, built_key, built, sizeof(built));
@@ -597,7 +653,7 @@ static void set_package_run_list(const char *app, const char *key, const char *s
         snprintf(b, sizeof(b), "%s", built);
     else
         snprintf(b, sizeof(b), "%s", a);       /* only make set it before */
-    tidy_names(source, src, sizeof(src));
+    run_list_ids(key, source, src, sizeof(src));
 
     if (strcmp(a, b) != 0) {
         const char *slash = strrchr(app, '/');
@@ -725,7 +781,7 @@ static void usage(void)
         "  mkvol runlist <image> <package> <name> [value]   (keeps a change made in GS/OS)\n"
         "  mkvol names  <image>\n"
         "  mkvol access <image> <path> \"CRUD- -R--- -R---\" [run-as-owner]\n"
-        "  mkvol owner  <image> <path> <uid> <group>\n"
+        "  mkvol owner  <image> <path> <owner> <group>\n"
         "  mkvol lock   <image> <path>\n"
         "  mkvol unlock <image> <path>\n");
     exit(2);
@@ -887,9 +943,10 @@ int main(int argc, char **argv)
                 return 2;
             }
             n.e.permissions = (u16)(a | (argc == 6 ? GSFS_A_RUN_AS_OWNER : 0));
-        } else {
-            n.e.owner = (u32)strtoul(argv[4], NULL, 10);
-            n.e.group = (u32)strtoul(argv[5], NULL, 10);
+        } else if (!builtin_word(argv[4], strlen(argv[4]), false, &n.e.owner) ||
+                   !builtin_word(argv[5], strlen(argv[5]), true, &n.e.group)) {
+            fprintf(stderr, "mkvol: owner: give ids, or system and a built-in group\n");
+            return 2;
         }
         if ((err = gsfs_save(&fs, &n)))
             die(argv[3], err);

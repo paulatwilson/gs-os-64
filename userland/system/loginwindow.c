@@ -633,7 +633,7 @@ static void pointer_moved(const struct ws_event *e)
 
 static void events_letter(const struct gs_message *m)
 {
-    if (m->from_user != GS_UID_SYSTEM || m->length < 2 * sizeof(u32))
+    if (!(m->from_who & GS_WHO_SYSTEM) || m->length < 2 * sizeof(u32))
         return;
     struct windowserver_events letter;
     memset(&letter, 0, sizeof(letter));
@@ -657,7 +657,7 @@ static void events_letter(const struct gs_message *m)
 
 static void login_letter(const struct gs_message *m)
 {
-    if (m->from_user != GS_UID_SYSTEM || m->length < sizeof(u32))
+    if (!(m->from_who & GS_WHO_SYSTEM) || m->length < sizeof(u32))
         return;
     u32 kind;
     memcpy(&kind, m->data, sizeof(kind));

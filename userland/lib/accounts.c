@@ -1,7 +1,8 @@
 /* User accounts: see accounts.h.
  *
  * File format: one line per account, fields separated by ":"
- *   name:uid:group:colour:mode:salt (hex):hash (hex):last login
+ *   name:id:group id:colour:mode:salt (hex):hash (hex):last login
+ * Ids are written out in full (gs_id.h).
  */
 
 #include "accounts.h"
@@ -35,15 +36,32 @@ void accounts_home(const struct account *a, char *out, usize size)
     path_join(out, size, users, a->name);
 }
 
-const char *group_name(u32 group)
+const gs_id *builtin_id(enum gs_builtin which)
 {
-    switch (group) {
-    case GS_GROUP_SYSTEM: return "system";
-    case GS_GROUP_ADMIN:  return "admin";
-    case GS_GROUP_USERS:  return "users";
-    case GS_GROUP_GUEST:  return "guest";
-    default:              return "?";
+    static struct gs_builtin_ids ids;
+    static bool loaded;
+    if (!loaded) {
+        struct gs_volume_info v;
+        loaded = gs_volume(&v) == GS_OK;
+        if (loaded)
+            ids = v.builtin;
     }
+    return &ids.id[which];
+}
+
+const char *group_name(const gs_id *group)
+{
+    static const struct {
+        enum gs_builtin which;
+        const char *name;
+    } groups[] = {
+        { GS_ID_SYSTEM_GROUP, "system" }, { GS_ID_ADMIN_GROUP, "admin" },
+        { GS_ID_USERS_GROUP, "users" },   { GS_ID_GUEST_GROUP, "guest" },
+    };
+    for (int i = 0; i < 4; i++)
+        if (gs_id_set(group) && gs_id_same(group, builtin_id(groups[i].which)))
+            return groups[i].name;
+    return "unknown";
 }
 
 /* ---- Hex and numbers ---- */
@@ -111,8 +129,9 @@ static bool parse_line(char *line, struct account *a)
         return false;
     memset(a, 0, sizeof(*a));
     strlcpy(a->name, field[0], sizeof(a->name));
-    a->uid = (u32)to_number(field[1]);
-    a->group = (u32)to_number(field[2]);
+    if (!gs_id_parse(field[1], strlen(field[1]), &a->uid) || !gs_id_set(&a->uid) ||
+        !gs_id_parse(field[2], strlen(field[2]), &a->group) || !gs_id_set(&a->group))
+        return false;
     a->colour = (u32)to_number(field[3]) % 6;
     strlcpy(a->mode, field[4], sizeof(a->mode));
     a->last_login = to_number(field[7]);
@@ -123,7 +142,7 @@ static bool parse_line(char *line, struct account *a)
 
 int accounts_load(struct account *list, int max, int *bad_line)
 {
-    char path[512], chunk[512], line[256];
+    char path[512], chunk[512], line[320];
     int count = 0, number = 1, err = GS_OK;
     usize used = 0;
     if (bad_line)
@@ -179,11 +198,11 @@ int accounts_save(const struct account *list, int count)
         return fd;
     for (int i = 0; i < count; i++) {
         const struct account *a = &list[i];
-        char line[200], num[24], salt[33], hash[65];
+        char line[320], num[24], id[GS_ID_TEXT_SIZE], salt[33], hash[65];
         strlcpy(line, a->name, sizeof(line));
         strlcat(line, ":", sizeof(line));
-        number_text(num, a->uid);        strlcat(line, num, sizeof(line)); strlcat(line, ":", sizeof(line));
-        number_text(num, a->group);      strlcat(line, num, sizeof(line)); strlcat(line, ":", sizeof(line));
+        gs_id_text(&a->uid, id);         strlcat(line, id, sizeof(line));  strlcat(line, ":", sizeof(line));
+        gs_id_text(&a->group, id);       strlcat(line, id, sizeof(line));  strlcat(line, ":", sizeof(line));
         number_text(num, a->colour);     strlcat(line, num, sizeof(line)); strlcat(line, ":", sizeof(line));
         strlcat(line, a->mode, sizeof(line));                              strlcat(line, ":", sizeof(line));
         to_hex(salt, a->salt, 16);       strlcat(line, salt, sizeof(line)); strlcat(line, ":", sizeof(line));
@@ -196,15 +215,15 @@ int accounts_save(const struct account *list, int count)
     if (err)
         return err;
     /* Only the system and admins may read it. */
-    gs_set_owner(path, GS_UID_SYSTEM, GS_GROUP_ADMIN);
+    gs_set_owner(path, builtin_id(GS_ID_SYSTEM), builtin_id(GS_ID_ADMIN_GROUP));
     gs_set_access(path, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, GS_PERM_READ | GS_PERM_UPDATE, 0));
     return users_list_save(list, count);
 }
 
 /* ---- The public list: System/Users ----
  *
- * Names, numbers and groups only, never passwords, so any program can
- * show "paul" instead of 1000. Rewritten every time the accounts are
+ * Names, ids and groups only, never passwords, so any program can show
+ * "paul" instead of an id. One line each: name:id:group id. Rewritten every time the accounts are
  * saved, so the two always agree. */
 
 static void users_list_path(char *out, usize size)
@@ -222,26 +241,26 @@ int users_list_save(const struct account *list, int count)
     if (fd < 0)
         return fd;
     for (int i = 0; i < count; i++) {
-        char line[80], num[24];
+        char line[128], id[GS_ID_TEXT_SIZE];
         strlcpy(line, list[i].name, sizeof(line));
         strlcat(line, ":", sizeof(line));
-        number_text(num, list[i].uid);   strlcat(line, num, sizeof(line)); strlcat(line, ":", sizeof(line));
-        number_text(num, list[i].group); strlcat(line, num, sizeof(line)); strlcat(line, "\n", sizeof(line));
+        gs_id_text(&list[i].uid, id);   strlcat(line, id, sizeof(line)); strlcat(line, ":", sizeof(line));
+        gs_id_text(&list[i].group, id); strlcat(line, id, sizeof(line)); strlcat(line, "\n", sizeof(line));
         gs_write(fd, line, strlen(line));
     }
     int err = gs_close(fd);
     if (err)
         return err;
-    gs_set_owner(path, GS_UID_SYSTEM, GS_GROUP_SYSTEM);
+    gs_set_owner(path, builtin_id(GS_ID_SYSTEM), builtin_id(GS_ID_SYSTEM_GROUP));
     gs_set_access(path, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, GS_PERM_READ, GS_PERM_READ));
     return GS_OK;
 }
 
-void user_name(u32 uid, char *out, usize size)
+void user_name(const gs_id *uid, char *out, usize size)
 {
-    static char text[2048];
+    static char text[MAX_ACCOUNTS * 112];
     static bool loaded;
-    if (uid == GS_UID_SYSTEM) {
+    if (gs_id_same(uid, builtin_id(GS_ID_SYSTEM))) {
         strlcpy(out, "system", size);
         return;
     }
@@ -258,13 +277,10 @@ void user_name(u32 uid, char *out, usize size)
     }
     for (char *line = text; *line; ) {
         char *colon = strchr(line, ':');
+        gs_id id;
         if (!colon)
             break;
-        u64 v = 0;
-        char *p = colon + 1;
-        while (*p >= '0' && *p <= '9')
-            v = v * 10 + (u64)(*p++ - '0');
-        if (v == uid) {
+        if (gs_id_parse(colon + 1, GS_ID_TEXT_SIZE - 1, &id) && gs_id_same(&id, uid)) {
             usize n = (usize)(colon - line) + 1;
             strlcpy(out, line, n < size ? n : size);
             return;
@@ -274,7 +290,7 @@ void user_name(u32 uid, char *out, usize size)
             break;
         line = nl + 1;
     }
-    number_text(out, uid);              /* unknown: show the number */
+    strlcpy(out, "unknown", size);
 }
 
 int accounts_find(const struct account *list, int count, const char *name)
@@ -285,21 +301,12 @@ int accounts_find(const struct account *list, int count, const char *name)
     return -1;
 }
 
-int accounts_find_uid(const struct account *list, int count, u32 uid)
+int accounts_find_uid(const struct account *list, int count, const gs_id *uid)
 {
     for (int i = 0; i < count; i++)
-        if (list[i].uid == uid)
+        if (gs_id_same(&list[i].uid, uid))
             return i;
     return -1;
-}
-
-u32 accounts_next_uid(const struct account *list, int count)
-{
-    u32 uid = GS_UID_FIRST_USER;
-    for (int i = 0; i < count; i++)
-        if (list[i].uid >= uid)
-            uid = list[i].uid + 1;
-    return uid;
 }
 
 /* ---- Passwords ---- */
@@ -350,7 +357,7 @@ static void make_owned(const char *path, const struct account *a, u32 access)
 {
     if (gs_create_folder(path) != GS_OK)
         return;                         /* already there (or can't): leave it */
-    gs_set_owner(path, a->uid, a->group);
+    gs_set_owner(path, &a->uid, &a->group);
     gs_set_access(path, access);
 }
 
@@ -451,7 +458,7 @@ int account_give_picture(const struct account *a, const struct account *all, int
         return GS_ERR_NOT_FOUND;
     int free_count = n;
     for (int i = 0; i < count; i++) {
-        if (all[i].uid == a->uid || !account_picture(&all[i], name, sizeof(name)))
+        if (gs_id_same(&all[i].uid, &a->uid) || !account_picture(&all[i], name, sizeof(name)))
             continue;
         for (int k = 0; k < n; k++)
             if (!taken[k] && strcmp(names[k], name) == 0) {
@@ -484,7 +491,7 @@ int account_give_picture(const struct account *a, const struct account *all, int
     int err = gs_settings_save(s);
     gs_settings_close(s);
     if (!err && is_new)
-        gs_set_owner(path, a->uid, a->group);  /* theirs, not the system's */
+        gs_set_owner(path, &a->uid, &a->group);  /* theirs, not the system's */
     return err;
 }
 
@@ -504,12 +511,12 @@ int account_colour(const struct account *a)
 
 /* A colour at random for a new person, one nobody else has where it can
  * (Paul's choice, 5 Dec 2026), so rings on the login screen differ. */
-int account_pick_colour(const struct account *all, int count, u32 skip_uid)
+int account_pick_colour(const struct account *all, int count, const gs_id *skip_uid)
 {
     bool taken[6] = { false };
     int free_count = 6;
     for (int i = 0; i < count; i++) {
-        if (all[i].uid == skip_uid)
+        if (gs_id_same(&all[i].uid, skip_uid))
             continue;
         int c = account_colour(&all[i]);
         if (!taken[c]) {

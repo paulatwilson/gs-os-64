@@ -150,12 +150,12 @@ static bool allowed(const struct gs_file_info *info, int want)
     struct gs_user_info u;
     if (gs_get_user(&u) != GS_OK)
         return true;
-    if (u.uid == GS_UID_SYSTEM || u.group == GS_GROUP_ADMIN)
+    if (u.who & GS_WHO_ADMIN)
         return true;
     int letters;
-    if (info->owner == u.uid)
+    if (gs_id_same(&info->owner, &u.uid))
         letters = (info->permissions >> GS_PERM_OWNER_SHIFT) & GS_PERM_ALL;
-    else if (info->group == u.group)
+    else if (gs_id_same(&info->group, &u.group))
         letters = (info->permissions >> GS_PERM_GROUP_SHIFT) & GS_PERM_ALL;
     else
         letters = info->permissions & GS_PERM_ALL;

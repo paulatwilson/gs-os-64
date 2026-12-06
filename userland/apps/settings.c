@@ -233,20 +233,23 @@ static void show_app(void)
     char text[160];
     memset(&run, 0, sizeof(run));
     int at = tb_get_value(apps_list);
-    bool have = app_count > 0 && gs_run_list_read(apps[at].path, &run) == GS_OK;
+    int err = app_count > 0 ? gs_run_list_read(apps[at].path, &run) : GS_ERR_NOT_FOUND;
+    bool have = err == GS_OK;
     bool can = have && run.can_change;
 
-    if (!have)
+    if (err == GS_ERR_BAD_FORMAT)
+        tb_set_text(apps_status, "Its run list is damaged, so nobody can run it.");
+    else if (!have)
         tb_set_text(apps_status, app_count ? "Its package.info couldn't be read." : "No apps found.");
     else if (!run.restricted)
         tb_set_text(apps_status, "Anyone with X may run it.");
     else {
         char owner[40];
-        user_name(run.owner, owner, sizeof(owner));
+        user_name(&run.owner, owner, sizeof(owner));
         bool names = run.group_count + run.people_count > 0;
         snprintf(text, sizeof(text),
                  names ? "Its owner (%s), its group (%s), and:" : "Only its owner (%s) and group (%s).",
-                 owner, group_name(run.group));
+                 owner, group_name(&run.group));
         tb_set_text(apps_status, text);
     }
 

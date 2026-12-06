@@ -1,7 +1,8 @@
 /* init: the first program GS/OS 64 starts. Our launchd (macOS) or
  * systemd (Linux).
  *
- *   - Starts System/bootscreen first: the startup screen. As each thing
+ *   - Starts System/musicshop first, which plays every program's sound.
+ *   - Then System/bootscreen: the startup screen. As each thing
  *     below is started (and the name list is up to date), init tells it
  *     how far start-up has got, through its letterbox, and its rainbow
  *     bar fills. With no screen, bootscreen ends at once and init stops
@@ -111,7 +112,15 @@ int main(int argc, char **argv)
     char root[300] = "/";
     strlcat(root, vol.name, sizeof(root));
 
-    /* The startup screen, first of all. Not waited for. */
+    /* Music Shop, the sound server, before anything that might make a sound (the
+     * startup chime): every program's sound goes through it. Kept
+     * running like the services below. Not waited for: libgs tries a
+     * moment longer if its letterbox isn't open yet. */
+    char musicshop[512];
+    path_join(musicshop, sizeof(musicshop), root, "System/musicshop");
+    add("musicshop", musicshop);
+
+    /* The startup screen. Not waited for. */
     char bootscreen[512];
     path_join(bootscreen, sizeof(bootscreen), root, "System/bootscreen");
     char *boot_args[1] = { "bootscreen" };

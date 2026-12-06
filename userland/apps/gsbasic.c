@@ -45,6 +45,7 @@
 #include "gs.h"
 #include "math.h"
 #include "ensoniq.h"
+#include "musicshop.h"
 
 /* ---- Errors ---- */
 
@@ -440,52 +441,36 @@ static void send_text(void)
  * takes about that, and a second click in one statement 0.2 ms more.
  * So a click loop gives about the note it gave on an Apple II.
  *
- * Clicks close together make a burst. It's sent to GS/Term, which makes
- * the sound (only system programs may play sound), as
- * `click;<id>;<more>;<gap>x<count>,...`: count clicks, each gap µs after
- * the one before. more is 1 if the burst goes on in the next code. A
- * burst ends after 0.1 s of the clock with no click, or when the program
- * waits for a key or ends. While clicking, the program isn't let run
- * more than 0.3 s ahead of the sound.
- *
- * The id goes up with every code (it's the time in ms, times 1000), so
- * GS/Term can skip codes it has heard: the kernel plays a console's
- * output again when it comes back to the front. */
+ * Clicks close together make a burst. It goes to Music Shop
+ * (musicshop.h) as runs: count clicks, each gap µs after the one
+ * before, and whether the burst goes on in the next letter. A burst ends
+ * after 0.1 s of the clock with no click, or when the program waits for
+ * a key or ends. While clicking, the program isn't let run more than
+ * 0.3 s ahead of the sound. */
 static u64 vclock;                            /* µs of pretend Apple II time */
 static bool clicking;                         /* in a burst */
-static u64 burst_v0, burst_ms0, last_click, sound_id;
-static u32 run_gap, run_n;                    /* clicks not yet in click_text */
-static char click_text[320];
-static int click_len;
-
-static u64 next_sound_id(void)
-{
-    u64 id = gs_uptime() * 1000;
-    sound_id = id > sound_id ? id : sound_id + 1;
-    return sound_id;
-}
+static u64 burst_v0, burst_ms0, last_click;
+static u32 run_gap, run_n;                    /* clicks not yet in runs */
+static u32 runs[SOUND_CLICK_RUNS][2];         /* gap µs, count */
+static int run_count;
 
 static void click_send(bool more)
 {
-    if (!click_len && more)
+    if (!run_count && more)
         return;
-    char head[64];
-    int n = snprintf(head, sizeof(head), "\x1b]6464;click;%lu;%d;", (unsigned long)next_sound_id(), more);
-    emit(head, n);
-    emit(click_text, click_len);
-    emits("\x1b\\");
-    code_sent(n + click_len + 2);
-    click_len = 0;
+    gs_sound_clicks((const u32 (*)[2])runs, run_count, more);
+    run_count = 0;
 }
 
-static void click_run(void)                   /* run_n clicks into click_text */
+static void click_run(void)                   /* run_n clicks into runs */
 {
     if (!run_n)
         return;
-    if (click_len > (int)sizeof(click_text) - 24)
+    if (run_count == SOUND_CLICK_RUNS)
         click_send(true);
-    click_len += snprintf(click_text + click_len, sizeof(click_text) - (usize)click_len,
-                          "%ux%u,", (unsigned)run_gap, (unsigned)run_n);
+    runs[run_count][0] = run_gap;
+    runs[run_count][1] = run_n;
+    run_count++;
     run_n = 0;
 }
 
@@ -507,7 +492,7 @@ static void speaker_click(void)
         burst_v0 = last_click = vclock;
         burst_ms0 = gs_uptime();
         run_n = 0;
-        click_len = 0;
+        run_count = 0;
     }
     u32 gap = (u32)(vclock - last_click);
     if (run_n && gap != run_gap)
@@ -534,29 +519,22 @@ static void speaker_click(void)
  *                  (so the first read after setting the address is spare)
  *   49214, 49215   the address, low and high
  * We keep a copy of the chip, brought up to time (by the clock) before
- * it's read or written, so a program can see a voice stop. GS/Term makes
- * the sound from its own copy, sent as `doc;<id>;<op>;<data>`:
- *   w  registers written: 4 hex digits each, register then value
- *   s  the same, but only set (nothing starts): to bring GS/Term's copy
- *      up to date
- *   m<address>  memory bytes, 2 hex digits each
- *   v  the volume, 0 to 15
- * Registers go at the end of each statement; memory waits until a
- * register goes (it makes no sound alone), and goes first. GS/Term only
- * sees the console in front, so while ours isn't, nothing is sent; when
- * it comes back, the registers and the changed memory are sent again. */
+ * it's read or written, so a program can see a voice stop. The sound
+ * server (musicshop.h) keeps the copy that makes the sound; we send it
+ * the registers written, the memory and the volume. Registers go at the
+ * end of each statement; memory waits until a register goes (it makes no
+ * sound alone), and goes first. It plays whether our shell is in front
+ * or not (Paul's choice, 6 Dec 2026). */
 static struct doc *doc;                       /* made when first used */
 static u8 glu_ctrl = 15, glu_data;
 static u16 glu_addr;
 static u64 doc_ms;                            /* our copy's time */
-static char doc_regs[320];                    /* registers written, not yet sent */
+static u8 doc_regs[SOUND_CHIP_PAIRS][2];      /* registers written, not yet sent */
 static int doc_regs_len;
-static u8 doc_mem[128];                       /* memory written, from doc_mem_at */
+static u8 doc_mem[SOUND_LETTER_DATA];         /* memory written, from doc_mem_at */
 static int doc_mem_len, doc_mem_at;
-static bool in_front = true, doc_behind;
 #define WAVES_AT 0xEC00                       /* our commands' waves, to the top (see WAVE) */
-static u8 waves_made;                         /* which of them are in the chip's memory */      /* GS/Term's copy is out of date */
-static u8 doc_pages[256];                     /* memory pages written while behind */
+static u8 waves_made;                         /* which of them are in the chip's memory */
 
 static bool doc_make(void)
 {
@@ -583,47 +561,14 @@ static void doc_catch_up(void)                /* run our copy to now */
     doc_ms = now;
 }
 
-static void doc_code(const char *op, const char *data, int len)
-{
-    char head[64];
-    int n = snprintf(head, sizeof(head), "\x1b]6464;doc;%lu;%s;", (unsigned long)next_sound_id(), op);
-    emit(head, n);
-    emit(data, len);
-    emits("\x1b\\");
-    code_sent(n + len + 2);
-}
-
-static const char hex_digits[] = "0123456789ABCDEF";
-
-static int put_hex4(char *t, int r, int v)    /* register and value: 4 hex digits */
-{
-    t[0] = hex_digits[r >> 4 & 15];
-    t[1] = hex_digits[r & 15];
-    t[2] = hex_digits[v >> 4 & 15];
-    t[3] = hex_digits[v & 15];
-    return 4;
-}
-
-static void doc_send_mem(int at, const u8 *b, int n)
-{
-    const char *hex = hex_digits;
-    char t[260], op[8];
-    for (int i = 0; i < n; i++) {
-        t[2 * i] = hex[b[i] >> 4];
-        t[2 * i + 1] = hex[b[i] & 15];
-    }
-    snprintf(op, sizeof(op), "m%d", at);
-    doc_code(op, t, 2 * n);
-}
-
-static void doc_flush(void)                   /* what's waiting, to GS/Term */
+static void doc_flush(void)                   /* what's waiting, to Music Shop */
 {
     if (doc_mem_len) {
-        doc_send_mem(doc_mem_at, doc_mem, doc_mem_len);
+        gs_sound_chip_memory((u32)doc_mem_at, doc_mem, doc_mem_len);
         doc_mem_len = 0;
     }
     if (doc_regs_len) {
-        doc_code("w", doc_regs, doc_regs_len);
+        gs_sound_chip((const u8 (*)[2])doc_regs, doc_regs_len, false);
         doc_regs_len = 0;
     }
 }
@@ -631,13 +576,8 @@ static void doc_flush(void)                   /* what's waiting, to GS/Term */
 static void doc_mem_write(int at, u8 v)
 {
     doc->ram[at] = v;
-    if (!in_front) {
-        doc_pages[at >> 8] = 1;
-        doc_behind = true;
-        return;
-    }
     if (doc_mem_len && (at != doc_mem_at + doc_mem_len || doc_mem_len == (int)sizeof(doc_mem))) {
-        doc_send_mem(doc_mem_at, doc_mem, doc_mem_len);
+        gs_sound_chip_memory((u32)doc_mem_at, doc_mem, doc_mem_len);
         doc_mem_len = 0;
     }
     if (!doc_mem_len)
@@ -649,60 +589,16 @@ static void doc_reg_write(int r, u8 v)
 {
     doc_catch_up();
     doc_write(doc, r, v, true);
-    if (!in_front) {
-        doc_behind = true;
-        return;
-    }
-    if (doc_regs_len > (int)sizeof(doc_regs) - 4)
+    if (doc_regs_len == SOUND_CHIP_PAIRS)
         doc_flush();
-    doc_regs_len += put_hex4(doc_regs + doc_regs_len, r & 0xff, v);
+    doc_regs[doc_regs_len][0] = (u8)r;
+    doc_regs[doc_regs_len][1] = v;
+    doc_regs_len++;
 }
 
 static void doc_volume(void)
 {
-    if (!in_front) {
-        doc_behind = true;
-        return;
-    }
-    char v[4];
-    doc_code("v", v, snprintf(v, sizeof(v), "%d", glu_ctrl & 15));
-}
-
-/* Our console came back to the front: GS/Term's copy again. */
-static void doc_resend(void)
-{
-    doc_behind = false;
-    doc_catch_up();
-    for (int p = 0; p < 256; p++)
-        if (doc_pages[p]) {
-            doc_pages[p] = 0;
-            doc_send_mem(p << 8, doc->ram + (p << 8), 128);
-            doc_send_mem((p << 8) + 128, doc->ram + (p << 8) + 128, 128);
-        }
-    char t[320];
-    int n = 0;
-    for (int r = 0; r < 0xE2; r++) {
-        if (r == 0xE0)
-            continue;
-        n += put_hex4(t + n, r, doc->reg[r]);
-        if (n > (int)sizeof(t) - 5) {
-            doc_code("s", t, n);
-            n = 0;
-        }
-    }
-    if (n)
-        doc_code("s", t, n);
-    doc_volume();
-}
-
-static void check_front(void)                 /* is our console in front? */
-{
-    int s = gs_console(GS_CONSOLE_STATUS, 0);
-    if (s < 0)
-        return;
-    in_front = (s >> 8 & 0xff) == (s >> 16 & 0xff);
-    if (in_front && doc_behind && doc)
-        doc_resend();
+    gs_sound_chip_volume(glu_ctrl & 15);
 }
 
 static int glu_peek(int addr)
@@ -1962,8 +1858,6 @@ static void take_key(int k)
 
 static void poll_keys(void)
 {
-    if (doc)
-        check_front();                        /* the sound chip may need sending again */
     notes_due();
     flush();
     for (;;) {
@@ -1995,8 +1889,6 @@ static int wait_key(void)
         int k = gs_get_key(t);
         if (k)                                /* 0: a note is due */
             take_key(k);
-        if (doc)
-            check_front();
     }
 }
 

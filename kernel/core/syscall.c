@@ -67,7 +67,7 @@ static int refresh(struct gsfs *fs, struct open_file *of)
 static void fill_info(struct gsfs *fs, const struct gsfs_node *n, struct gs_file_info *info)
 {
     memset(info, 0, sizeof(*info));
-    memcpy(info->name, n->e.name, sizeof(info->name));
+    memcpy(info->name, n->e.name, sizeof(n->e.name));
     memcpy(info->type, n->e.type, sizeof(info->type));
     info->flags = n->e.flags & ~GSFS_F_USED;
     info->permissions = n->e.permissions;
@@ -478,7 +478,7 @@ out:
 static int owned_item(struct process *p, struct gsfs *fs, const char *path, struct gsfs_node *n)
 {
     int err = checked_lookup(p, fs, path, 0, n);
-    if (!err && !is_admin(p) && n->e.owner != p->uid)
+    if (!err && !is_admin(p) && !gs_id_same(&n->e.owner, &p->uid))
         err = GS_ERR_DENIED;
     return err;
 }
@@ -569,7 +569,7 @@ static i64 sys_set_hidden(struct process *p, u64 path_u, u64 hidden)
     return err;
 }
 
-static i64 sys_set_owner(struct process *p, u64 path_u, u64 uid, u64 group)
+static i64 sys_set_owner(struct process *p, u64 path_u, u64 owner_u, u64 group_u)
 {
     char path[PATH_LEN];
     if (!is_admin(p))
@@ -577,11 +577,17 @@ static i64 sys_set_owner(struct process *p, u64 path_u, u64 uid, u64 group)
     int err = user_path(p, path_u, path);
     if (err)
         return err;
+    gs_id owner, group;
+    if (copy_from_user(p, &owner, owner_u, sizeof(owner)) ||
+        copy_from_user(p, &group, group_u, sizeof(group)))
+        return GS_ERR_BAD_ADDRESS;
+    if (!gs_id_set(&owner) || !gs_id_set(&group))
+        return GS_ERR_BAD_CALL;            /* everything has an owner and a group */
     struct gsfs *fs = files_lock();
     struct gsfs_node n;
     if (!(err = gsfs_lookup(fs, path, &n))) {
-        n.e.owner = (u32)uid;
-        n.e.group = (u32)group;
+        n.e.owner = owner;
+        n.e.group = group;
         err = gsfs_save(fs, &n);
     }
     files_unlock();
@@ -630,10 +636,12 @@ static i64 sys_spawn(struct process *p, u64 path_u, u64 argc, u64 argv_u, u64 wh
         return GS_ERR_BAD_ADDRESS;
     if (who_u) {
         /* Starting a program as someone else: only the system (login). */
-        if (p->uid != GS_UID_SYSTEM)
+        if (!is_system(p))
             return GS_ERR_DENIED;
         if (copy_from_user(p, &who, who_u, sizeof(who)))
             return GS_ERR_BAD_ADDRESS;
+        if (!gs_id_set(&who.uid) || !gs_id_set(&who.group))
+            return GS_ERR_BAD_CALL;
         who.name[sizeof(who.name) - 1] = '\0';
         who.home[sizeof(who.home) - 1] = '\0';
         if (who.home[0] != '/')
@@ -665,6 +673,7 @@ static i64 sys_get_user(struct process *p, u64 info_u)
     u.uid = p->uid;
     u.group = p->gid;
     u.real_uid = p->real_uid;
+    u.who = who_bits(&p->uid, &p->gid);
     u.colour = p->colour;
     strlcpy(u.name, p->user_name, sizeof(u.name));
     strlcpy(u.home, p->home, sizeof(u.home));
@@ -683,12 +692,13 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
     int shown = 0;
     for (int i = 0; i < n && (u64)shown < max; i++) {
         struct process *tp = list[i].proc;
-        if (!is_admin(p) && (!tp || tp->real_uid != p->real_uid))
+        if (!is_admin(p) && (!tp || !gs_id_same(&tp->real_uid, &p->real_uid)))
             continue;
         struct gs_task_info t;
         memset(&t, 0, sizeof(t));
         t.id = list[i].id;
-        t.uid = tp ? tp->real_uid : GS_UID_SYSTEM;
+        t.uid = tp ? tp->real_uid : *files_builtin(GS_ID_SYSTEM);
+        t.who = is_system_id(&t.uid) ? GS_WHO_SYSTEM | GS_WHO_ADMIN : 0;
         strlcpy(t.name, list[i].name, sizeof(t.name));
         strlcpy(t.state, task_state_name(list[i].state), sizeof(t.state));
         t.ticks = list[i].ticks;
@@ -711,6 +721,7 @@ static i64 sys_volume(struct process *p, u64 info_u)
     strlcpy(v.name, gsfs_volume_name(fs), sizeof(v.name));
     v.total_bytes = gsfs_total_bytes(fs);
     v.free_bytes = gsfs_free_bytes(fs);
+    v.builtin = *gsfs_builtin(fs);
     files_unlock();
     return copy_to_user(p, info_u, &v, sizeof(v));
 }
@@ -802,7 +813,7 @@ static i64 bell_call(struct process *p, u64 op, u64 a1, u64 a2)
     u64 flags = irq_save();
     struct task *t = task_find((int)a1);
     bool ok = t && t->proc && t->state != TASK_DONE &&
-              (p->uid == GS_UID_SYSTEM || t->proc->uid == p->uid);
+              (is_system(p) || gs_id_same(&t->proc->uid, &p->uid));
     bool found = t && t->proc && t->state != TASK_DONE;
     irq_restore(flags);
     if (!found)
@@ -985,7 +996,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_POWER:
         /* Only the system itself (login, at the computer) or a program
          * whose package gives it "rights = power" (see process.c). */
-        if (p->real_uid != GS_UID_SYSTEM && !(p->rights & RIGHT_POWER)) {
+        if (!is_system_id(&p->real_uid) && !(p->rights & RIGHT_POWER)) {
             r = GS_ERR_DENIED;
             break;
         }

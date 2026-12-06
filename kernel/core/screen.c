@@ -174,7 +174,7 @@ i64 screen_call(struct process *p, u64 op, u64 arg)
     }
     /* Otherwise only the system's own programs: a user's program never
      * touches the screen directly (it draws into its windows instead). */
-    if (!p || p->uid != GS_UID_SYSTEM)
+    if (!p || !is_system(p))
         return GS_ERR_DENIED;
     int me = task_current()->id;
 

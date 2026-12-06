@@ -57,7 +57,7 @@ int gs_borrow_screen(int box, const char *box_name, u32 how, struct gs_screen_in
         if (len < 0)
             return len;
         struct windowserver_message w;
-        if (len < (int)sizeof(u32) || m.from_user != GS_UID_SYSTEM)
+        if (len < (int)sizeof(u32) || !(m.from_who & GS_WHO_SYSTEM))
             continue;
         memcpy(&w, m.data, sizeof(u32));
         if (w.kind == WINDOWSERVER_LENT)
@@ -298,7 +298,7 @@ int gs_window_close(struct gs_window *w)
 int gs_window_events(const struct gs_message *m, u32 *window, struct ws_event *events)
 {
     struct ws_window_events e;
-    if (m->from_user != GS_UID_SYSTEM || m->length < 3 * sizeof(u32))
+    if (!(m->from_who & GS_WHO_SYSTEM) || m->length < 3 * sizeof(u32))
         return -1;
     memset(&e, 0, sizeof(e));
     memcpy(&e, m->data, m->length < sizeof(e) ? m->length : sizeof(e));

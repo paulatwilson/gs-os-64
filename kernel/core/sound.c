@@ -243,7 +243,7 @@ i64 sound_call(struct process *p, u64 op, u64 arg)
 {
     /* Only the system's own programs, as with the screen. A sound server
      * will play everyone else's sounds. */
-    if (!p || p->uid != GS_UID_SYSTEM)
+    if (!p || !is_system(p))
         return GS_ERR_DENIED;
     switch (op) {
     case GS_SOUND_PLAY:

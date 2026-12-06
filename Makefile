@@ -86,7 +86,7 @@ LIBINK_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBINK_SRCS))
 LIBINK      := $(BUILD)/libink.a
 USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBGS_OBJS)
 
-SYSTEM_PROGS  := init bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver
+SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS))
@@ -198,6 +198,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) add $@ $(BUILD)/programs/init System/init SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/bootscreen System/bootscreen SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/windowserver System/windowserver SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/musicshop System/musicshop SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/login System/login SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/loginwindow System/loginwindow SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
@@ -246,7 +247,11 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) setting $@ "Apps/GS Edit" opens "TXT, BAS, INI, EXEC, MD, CSV, TSV, HTML, CSS, C, CPP, ASM, JS, PY, RB, PL, SWIFT, GO, RS, JAVA, KT, LUA, JSON, XML, SH, SVG"
 	@$(MKVOL) app $@ "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
 	@$(MKVOL) app $@ "Apps/Window Test" $(BUILD)/programs/windowtest windowtest windowtest "Three test windows for the desktop (temporary)"
-	@$(MKVOL) app $@ Apps/Solitaire $(BUILD)/programs/solitaire solitaire solitaire "Klondike, with four retro computers as the suits"
+	@# Games have their own folder in Apps (Paul's choice, 6 Dec 2026); older
+	@# disks had Solitaire in Apps itself, so it's moved, keeping its id.
+	@$(MKVOL) folder $@ Apps/Games
+	@$(MKVOL) move $@ Apps/Solitaire Apps/Games 2>/dev/null || true
+	@$(MKVOL) app $@ Apps/Games/Solitaire $(BUILD)/programs/solitaire solitaire solitaire "Klondike, with four retro computers as the suits"
 	@# Icons: the standard ones, then each app's own.
 	@$(MKVOL) folder $@ System/Icons
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \
@@ -258,7 +263,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) icon $@ "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $@ "Apps/GS BASIC" disk/icons/app-gsbasic.svg
 	@$(MKVOL) icon $@ "Apps/Window Test" disk/icons/app-windowtest.svg
-	@$(MKVOL) icon $@ Apps/Solitaire disk/icons/app-solitaire.svg
+	@$(MKVOL) icon $@ Apps/Games/Solitaire disk/icons/app-solitaire.svg
 	@$(MKVOL) icon $@ System/Commands/mount disk/icons/app-mount.svg
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"

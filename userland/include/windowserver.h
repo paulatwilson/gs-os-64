@@ -367,10 +367,11 @@ struct ws_drag_answer {
 
 struct ws_desktop {
     u32  kind;                         /* WINDOWSERVER_DESKTOP */
-    u32  uid, group;
+    gs_id uid, group;
     char name[32];
-    char home[200];
+    char home[184];                    /* so it fits in a letter */
 };
+_Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a letter");
 
 /* Window events, besides WS_KEY and the buttons (code: the picture for WS_FREE). */
 #define WS_CLOSE       5               /* the close box was clicked */

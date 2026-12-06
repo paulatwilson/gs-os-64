@@ -140,14 +140,16 @@ void tb_quit(void);
  * is stopped. Ctrl-T's Stop doesn't ask: it always stops at once. */
 void tb_cancel_quit(void);
 
-/* Reopening after a restart. When a program on the desktop quits because
- * the system asked (logout, restart, shutdown), the Toolbox writes it in
- * Home/Settings/Reopen.ini, and at the next desktop login it's opened
- * again. Without this call it's given the arguments it was started
- * with; with it, it's given these files (the documents open at the
- * time) instead. Call it any time before tb_end; each
- * call replaces the last. Copies are kept. */
-void tb_reopen_files(int count, const char *const *paths);
+/* The file (or folder) a window shows, or NULL for none (Untitled). A
+ * window that shows neither may give a word starting with -- that the
+ * program understands as an argument (Scout's Apps view: --apps).
+ * Say it when a window opens a file and when Save As gives it a new one.
+ * The Toolbox keeps every desktop program's windows in the person's
+ * Home/Settings/Reopen.ini as they change, so after a logout, restart,
+ * shutdown or crash the program is opened again at the next login, given
+ * these files as its arguments. Quitting takes it out of the list.
+ * (Later the Toolbox claims the file here too: desktop-spec, step 5.) */
+void tb_window_file(tb_window *w, const char *path);
 
 /* Timers: TB_EVENT_TIMER after `ms`, once or repeating. Returns the
  * timer's number (1 or more), or 0 if there are too many. */

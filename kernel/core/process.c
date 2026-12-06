@@ -14,6 +14,7 @@
 #include "arch.h"
 #include "console.h"
 #include "timer.h"
+#include "gs_run_ids.h"
 
 #define PROCESS_PAGES ((sizeof(struct process) + PAGE_SIZE - 1) / PAGE_SIZE)
 #define PROGRAM_MAX   (16UL * 1024 * 1024)
@@ -211,39 +212,47 @@ struct elf64_phdr {
  * package.info and its program), so a copy of the program elsewhere, or
  * someone's own package claiming "rights = power", gets none. */
 
-#define RUN_LIST_MAX 256
+#define INFO_VALUE_MAX 256
 
 struct package_info {
     char binary[GSFS_NAME_MAX + 1];
     bool has_run_list;              /* a "run groups" or "run people" line */
-    char run_groups[RUN_LIST_MAX];
-    char run_people[RUN_LIST_MAX];
+    struct gs_run_ids run_groups;
+    struct gs_run_ids run_people;
     u32 rights;
 };
 
 /* Who is asking to run something. */
 struct runner {
     bool system;                    /* the system itself: may run anything */
-    u32 uid, gid;
-    const char *name;
+    gs_id uid, gid;
 };
 
-/* If the line is "<key> = value", copy the value into out. */
-static bool info_line(const char *line, const char *key, char *out, usize size)
+/* If the line is "<key> = value", where its value starts. */
+static const char *info_value(const char *line, const char *key)
 {
     while (*line == ' ' || *line == '\t')
         line++;
     usize k = strlen(key);
     for (usize i = 0; i < k; i++)
         if ((line[i] | 0x20) != key[i])
-            return false;
+            return NULL;
     const char *v = line + k;
     while (*v == ' ' || *v == '\t')
         v++;
     if (*v++ != '=')
-        return false;
+        return NULL;
     while (*v == ' ' || *v == '\t')
         v++;
+    return v;
+}
+
+/* If the line is "<key> = value", copy the value into out. */
+static bool info_line(const char *line, const char *key, char *out, usize size)
+{
+    const char *v = info_value(line, key);
+    if (!v)
+        return false;
     usize len = strlen(v);
     while (len && (v[len - 1] == ' ' || v[len - 1] == '\t' || v[len - 1] == '\r'))
         len--;
@@ -255,17 +264,21 @@ static bool info_line(const char *line, const char *key, char *out, usize size)
 }
 
 /* One line of package.info. The first of each setting wins, as when
- * programs read settings. */
-static void package_line(const char *line, struct package_info *info, bool seen[4])
+ * programs read settings. False if a run list can't be read: then
+ * nobody can tell who may run it, so it isn't run. */
+static bool package_line(const char *line, struct package_info *info, bool seen[4])
 {
-    char v[RUN_LIST_MAX];
+    char v[INFO_VALUE_MAX];
+    const char *list;
     if (!seen[0] && info_line(line, "binary", info->binary, sizeof(info->binary)) &&
         info->binary[0]) {
         seen[0] = true;
-    } else if (!seen[1] && info_line(line, "run groups", info->run_groups, RUN_LIST_MAX)) {
+    } else if (!seen[1] && (list = info_value(line, "run groups"))) {
         seen[1] = info->has_run_list = true;
-    } else if (!seen[2] && info_line(line, "run people", info->run_people, RUN_LIST_MAX)) {
+        return gs_run_ids_parse(list, &info->run_groups);
+    } else if (!seen[2] && (list = info_value(line, "run people"))) {
         seen[2] = info->has_run_list = true;
+        return gs_run_ids_parse(list, &info->run_people);
     } else if (!seen[3] && info_line(line, "rights", v, sizeof(v))) {
         seen[3] = true;
         /* Names separated by commas; ones this kernel doesn't know are skipped. */
@@ -280,14 +293,15 @@ static void package_line(const char *line, struct package_info *info, bool seen[
             w = e;
         }
     }
+    return true;
 }
 
 /* Reads a package's package.info, a piece at a time. A line too long to
- * be a setting is skipped. */
+ * be a setting, or a run list that can't be read, stops it being run. */
 static int read_package_info(struct gsfs *fs, const char *path, struct gsfs_node *node,
                              struct package_info *info)
 {
-    char info_path[PATH_LEN], buf[256], line[RUN_LIST_MAX + 32];
+    char info_path[PATH_LEN], buf[256], line[GS_RUN_VALUE_SIZE + 32];
     usize plen = strlen(path);
     if (plen + 16 >= PATH_LEN)
         return GS_ERR_BAD_NAME;
@@ -299,7 +313,6 @@ static int read_package_info(struct gsfs *fs, const char *path, struct gsfs_node
     memset(info, 0, sizeof(*info));
     bool seen[4] = { false, false, false, false };
     usize used = 0;
-    bool too_long = false;
     u64 size = node->e.data.size;
     for (u64 off = 0; off < size;) {
         i64 got = gsfs_read(fs, node, GSFS_DATA, off, buf, sizeof(buf));
@@ -308,60 +321,21 @@ static int read_package_info(struct gsfs *fs, const char *path, struct gsfs_node
         off += (u64)got;
         for (i64 i = 0; i < got; i++) {
             if (buf[i] != '\n') {
-                if (used < sizeof(line) - 1)
-                    line[used++] = buf[i];
-                else
-                    too_long = true;
+                if (!buf[i] || used == sizeof(line) - 1)
+                    return GS_ERR_BAD_FORMAT;
+                line[used++] = buf[i];
                 continue;
             }
             line[used] = '\0';
-            if (!too_long)
-                package_line(line, info, seen);
+            if (!package_line(line, info, seen))
+                return GS_ERR_BAD_FORMAT;
             used = 0;
-            too_long = false;
         }
     }
-    if (used && !too_long) {                /* a last line with no newline */
-        line[used] = '\0';
-        package_line(line, info, seen);
-    }
+    line[used] = '\0';                     /* a last line with no newline */
+    if (used && !package_line(line, info, seen))
+        return GS_ERR_BAD_FORMAT;
     return seen[0] ? GS_OK : GS_ERR_NOT_PROGRAM;
-}
-
-static const char *group_word(u32 gid)
-{
-    switch (gid) {
-    case GS_GROUP_SYSTEM: return "system";
-    case GS_GROUP_ADMIN:  return "admin";
-    case GS_GROUP_USERS:  return "users";
-    case GS_GROUP_GUEST:  return "guest";
-    default:              return NULL;
-    }
-}
-
-/* Is `name` in the comma-separated list? Group names ignore capitals;
- * user names don't, as at the login prompt. */
-static bool listed(const char *list, const char *name, bool any_case)
-{
-    if (!name || !*name)
-        return false;
-    usize n = strlen(name);
-    for (const char *w = list; *w;) {
-        while (*w == ',' || *w == ' ' || *w == '\t')
-            w++;
-        const char *e = w;
-        while (*e && *e != ',' && *e != ' ' && *e != '\t')
-            e++;
-        if ((usize)(e - w) == n) {
-            usize i = 0;
-            while (i < n && (any_case ? (w[i] | 0x20) == (name[i] | 0x20) : w[i] == name[i]))
-                i++;
-            if (i == n)
-                return true;
-        }
-        w = e;
-    }
-    return false;
 }
 
 static bool may_run_package(const struct runner *r, const struct gsfs_node *pkg,
@@ -369,10 +343,10 @@ static bool may_run_package(const struct runner *r, const struct gsfs_node *pkg,
 {
     if (r->system || !info->has_run_list)
         return true;
-    if (pkg->e.owner == r->uid || pkg->e.group == r->gid)
+    if (gs_id_same(&pkg->e.owner, &r->uid) || gs_id_same(&pkg->e.group, &r->gid))
         return true;
-    return listed(info->run_groups, group_word(r->gid), true) ||
-           listed(info->run_people, r->name, false);
+    return gs_run_ids_has(&info->run_groups, &r->gid) ||
+           gs_run_ids_has(&info->run_people, &r->uid);
 }
 
 /* Is the folder holding `path` an application package? */
@@ -450,8 +424,9 @@ static int find_program(struct process *parent, struct gsfs *fs, const char *pat
     if (memcmp(prog->e.type, "BIN", 4) != 0 || (prog->e.flags & GSFS_F_FOLDER))
         return GS_ERR_NOT_PROGRAM;
 
-    if (n.e.owner == GS_UID_SYSTEM && info_node.e.owner == GS_UID_SYSTEM &&
-        prog->e.owner == GS_UID_SYSTEM)
+    const gs_id *system = files_builtin(GS_ID_SYSTEM);
+    if (gs_id_same(&n.e.owner, system) && gs_id_same(&info_node.e.owner, system) &&
+        gs_id_same(&prog->e.owner, system))
         *rights = info.rights;
     memcpy(app_id, n.e.id, 16);
     return GS_OK;
@@ -521,21 +496,16 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
     /* Who it will run as: login's new identity, else the parent's. */
     struct runner r;
     if (who) {
-        r.system = false;
         r.uid = who->uid;
         r.gid = who->group;
-        r.name = who->name;
     } else if (parent) {
-        r.system = parent->uid == GS_UID_SYSTEM;
         r.uid = parent->uid;
         r.gid = parent->gid;
-        r.name = parent->user_name;
     } else {
-        r.system = true;
-        r.uid = GS_UID_SYSTEM;
-        r.gid = GS_GROUP_SYSTEM;
-        r.name = "system";
+        r.uid = *files_builtin(GS_ID_SYSTEM);
+        r.gid = *files_builtin(GS_ID_SYSTEM_GROUP);
     }
+    r.system = (who_bits(&r.uid, &r.gid) & GS_WHO_SYSTEM) != 0;
 
     /* Read the whole program file into the kernel. */
     struct gsfs *fs = files_lock();
@@ -623,6 +593,8 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         strlcpy(p->prefix, parent->prefix, PATH_LEN);
         p->console = parent->console;
     } else {
+        p->uid = p->real_uid = r.uid;
+        p->gid = r.gid;
         strlcpy(p->user_name, "system", sizeof(p->user_name));
         strlcpy(p->home, volume_root, PATH_LEN);
         strlcpy(p->prefix, volume_root, PATH_LEN);
@@ -721,7 +693,7 @@ void process_stopped(void)
  * right is never passed on, so the task menu's Stop still needs admin. */
 static bool may_quit(struct process *asker, struct task *t)
 {
-    return is_admin(asker) || t->proc->real_uid == asker->real_uid ||
+    return is_admin(asker) || gs_id_same(&t->proc->real_uid, &asker->real_uid) ||
            (asker->rights & RIGHT_POWER);
 }
 

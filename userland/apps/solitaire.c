@@ -28,6 +28,8 @@
 #include "settings.h"
 #include "windowserver.h"
 #include "keyboard.h"
+#include "musicshop.h"
+#include "ensoniq.h"                         /* DOC_CLOCK */
 
 /* ---- The game ---- */
 
@@ -381,94 +383,98 @@ static void card_back(ink_canvas *c, float x, float y)
     ink_badge(c, x + CW / 2, y + CH / 2, 0.42f);
 }
 
-/* ---- The court cards: three original characters of the screen age ----
+/* ---- The court cards: three original 8-bit characters ----
  *
- * King: Vector, a monarch drawn in wireframe lines.
- * Queen: Daisy, a robot built from a daisy-wheel printer.
- * Jack: Glitch, who lives in a CRT telly and winks.
+ * King: a gorilla in a crown. Queen: a wisp in a crown, arms up, her
+ * tail trailing away. Jack: a one-eyed alien with an aerial. Our own characters, drawn
+ * as pixel art in the suit's red or black (Paul's notes), on a light
+ * panel 52 by 62 points with the suit's machine at its top left.
  *
- * Kept simple (Paul's note): each is drawn in the suit's red or black on
- * a light panel 52 by 62 points, with the suit's machine at its top left. */
+ * Each is a grid 13 pixels wide: # the suit colour, l a lighter shade
+ * of it, w white, g gold (the crowns), k near black, . nothing. */
 
 #define PANEL_W 52
 #define PANEL_H 62
 
-static ink_path *line, *outline;
+static const char *const king_px[] = {
+    "...g..g..g...",
+    "...gggwggg...",
+    "...#######...",
+    "..#########..",
+    "..##wk#kw##..",
+    "..#lllllll#..",
+    ".##llklkll##.",
+    ".##lkkkkkl##.",
+    "####lllll####",
+    "#############",
+    "##.#######.##",
+    "##.##lll##.##",
+    "##.#lllll#.##",
+    "ll.#######.ll",
+    "ll.##...##.ll",
+    NULL,
+};
+static const char *const queen_px[] = {
+    "...g..g..g...",
+    "...gggwggg...",
+    "...#######...",
+    "..#########..",
+    "..##w###w##..",
+    "#.#########.#",
+    "##.##ww###.##",
+    "...##ww####..",
+    "...########..",
+    "....########.",
+    ".....#######.",
+    "......######.",
+    ".......#####.",
+    "........###..",
+    ".........#...",
+    NULL,
+};
+static const char *const jack_px[] = {
+    ".....###.....",
+    "......#......",
+    "....#####....",
+    "...#######...",
+    "..##wwwww##..",
+    "..#wwkkkww#..",
+    "..#wwkkkww#..",
+    "..##wwwww##..",
+    "..#########..",
+    "..##w###w##..",
+    "..###www###..",
+    ".###########.",
+    ".#l#l###l#l#.",
+    ".#.##.#.##.#.",
+    "#..#..#..#..#",
+    NULL,
+};
 
-/* A line along `line`, `width` points wide. */
-static void stroke(ink_canvas *c, float width, ink_colour colour)
+static void pixels(ink_canvas *c, const char *const *rows, float x, float y, float px,
+                   ink_colour ink, ink_colour light)
 {
-    ink_clear_path(outline);
-    ink_stroke(outline, line, width, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
-    ink_fill_path(c, outline, colour);
+    for (int r = 0; rows[r]; r++)
+        for (int k = 0; rows[r][k]; k++) {
+            char ch = rows[r][k];
+            ink_colour colour = ch == '#' ? ink : ch == 'l' ? light : ch == 'w' ? INK_HEX(0xffffff)
+                              : ch == 'g' ? INK_HEX(0xfdb827) : INK_HEX(0x1c1c24);
+            if (ch != '.')
+                ink_rect(c, x + k * px, y + r * px, px + 0.4f, px + 0.4f, colour);
+        }
 }
-
-#define M(u, v) (ink_clear_path(line), ink_move_to(line, x + (u), y + (v)))
-#define L(u, v) ink_line_to(line, x + (u), y + (v))
-
-static void king(ink_canvas *c, float x, float y, ink_colour ink)
-{
-    M(16, 22); L(17, 11); L(21.5f, 17); L(26, 9); L(30.5f, 17); L(35, 11); L(36, 22);
-    ink_close(line); stroke(c, 1.6f, ink);                         /* the crown */
-    M(16, 25); L(36, 25); L(38, 34); L(26, 50); L(14, 34);
-    ink_close(line); stroke(c, 1.6f, ink);                         /* the face */
-    M(19, 32); L(23, 32); stroke(c, 1.8f, ink);                    /* eyes */
-    M(29, 32); L(33, 32); stroke(c, 1.8f, ink);
-    M(22, 40); L(30, 40); stroke(c, 1.6f, ink);                    /* mouth */
-    M(10, 60); L(16, 53); L(36, 53); L(42, 60); stroke(c, 1.6f, ink);   /* shoulders */
-}
-
-static void queen(ink_canvas *c, float x, float y, ink_colour ink, ink_colour panel)
-{
-    for (int k = 0; k < 8; k++) {                                  /* the daisy wheel */
-        float a = (float)k * (float)M_PI / 4;
-        ink_circle(c, x + 26 + cosf(a) * 7, y + 12 + sinf(a) * 7, 2.2f, ink);
-    }
-    ink_circle(c, x + 26, y + 12, 2.5f, panel);
-    ink_round_rect(c, x + 9, y + 20, 6, 20, 3, ink);               /* paper curls */
-    ink_round_rect(c, x + 37, y + 20, 6, 20, 3, ink);
-    ink_round_rect(c, x + 14, y + 20, 24, 21, 4, ink);             /* her head */
-    ink_round_rect(c, x + 17, y + 23, 18, 13, 2, panel);           /* the LCD face */
-    ink_rect(c, x + 20, y + 26, 2.5f, 3, ink);
-    ink_rect(c, x + 29.5f, y + 26, 2.5f, 3, ink);
-    ink_rect(c, x + 21, y + 32, 10, 1.6f, ink);
-    ink_round_rect(c, x + 8, y + 45, 36, 15, 3, ink);              /* the printer */
-    ink_rect(c, x + 12, y + 49, 28, 2, panel);                     /* its slot */
-}
-
-static void jack(ink_canvas *c, float x, float y, ink_colour ink, ink_colour panel)
-{
-    M(24, 16); L(18, 7); stroke(c, 1.4f, ink);                     /* the aerial */
-    M(28, 16); L(34, 7); stroke(c, 1.4f, ink);
-    M(14, 49); L(12, 57); stroke(c, 2, ink);                       /* legs */
-    M(38, 49); L(40, 57); stroke(c, 2, ink);
-    ink_round_rect(c, x + 6, y + 16, 40, 34, 5, ink);              /* the cabinet */
-    ink_round_rect(c, x + 10, y + 20, 26, 26, 4, panel);           /* the screen */
-    ink_circle(c, x + 41, y + 27, 2, panel);                       /* a knob */
-    ink_circle(c, x + 18, y + 29, 2.6f, ink);                      /* one eye open */
-    M(25, 29.5f); L(28, 27.5f); L(31, 29.5f); stroke(c, 1.6f, ink); /* one winking */
-    M(16, 35); ink_quad_to(line, x + 23, y + 42, x + 31, y + 35); stroke(c, 1.8f, ink);
-    ink_rect(c, x + 10, y + 38.5f, 26, 1.2f, panel);               /* the picture jumps */
-}
-
-#undef M
-#undef L
 
 static void court(ink_canvas *c, u8 card, float x, float y)
 {
     int r = RANK(card), s = SUIT(card);
-    ink_colour ink = RED(card) ? INK_RED : INK_BLACK;
-    ink_colour panel = RED(card) ? INK_HEX(0xfff0e6) : INK_HEX(0xeef0f6);
-    if (!line) line = ink_new_path();
-    if (!outline) outline = ink_new_path();
+    bool red = RED(card);
+    ink_colour ink = red ? INK_RED : INK_BLACK;
     ink_round_rect(c, x, y, PANEL_W, PANEL_H, 4, ink);
-    ink_round_rect(c, x + 1.5f, y + 1.5f, PANEL_W - 3, PANEL_H - 3, 3, panel);
-    if (line && outline) {
-        if (r == 12) king(c, x, y, ink);
-        else if (r == 11) queen(c, x, y, ink, panel);
-        else jack(c, x, y, ink, panel);
-    }
-    machine(c, s, x + 3.5f, y + 3.5f, 10, ink);                   /* the suit */
+    ink_round_rect(c, x + 1.5f, y + 1.5f, PANEL_W - 3, PANEL_H - 3, 3,
+                   red ? INK_HEX(0xfff0e6) : INK_HEX(0xeef0f6));
+    pixels(c, r == 12 ? king_px : r == 11 ? queen_px : jack_px, x + 5.2f, y + 11.5f, 3.2f,
+           ink, red ? INK_HEX(0xf2a0a3) : INK_HEX(0x8a8a98));
+    machine(c, s, x + 3, y + 3, 10, ink);                         /* the suit */
 }
 
 static void card_face(ink_canvas *c, u8 card, float x, float y)
@@ -534,17 +540,49 @@ static struct {                     /* a press, and what it may turn into */
     float x, y;                     /* the pointer now */
 } press;
 
-static struct {                     /* the end: cards going up, then bouncing */
-    int stage;                      /* 0 none, 1 going up, 2 bouncing, 3 done */
-    int pile, left;
-    float x, y, vx, vy;
+static struct {                     /* the end: cards going up, then the feast */
+    int stage;                      /* 0 none, 1 going up, 2 the feast, 3 done */
+    int frame;
 } finish;
+
+/* The feast: the 52 cards spill on to the table, and the gorilla, the wisp
+ * and the alien jump out of the foundations and eat them, one by one. */
+static struct {
+    float x, y;                     /* top left */
+    u8 card;
+    bool eaten;
+    u8 bites;                       /* chunks taken out of it so far */
+    float bx[3], by[3];             /* where, from its top left */
+} spilt[CARDS];
+
+#define CRUMBS 96                   /* bits flying off the cards */
+static struct crumb {
+    float x, y, vx, vy;
+    int life;                       /* frames left; 0 when free */
+    ink_colour colour;
+} crumbs[CRUMBS];
+
+#define CRITTERS 3
+static struct critter {
+    const char *const *look[2];     /* mouth shut, mouth open */
+    ink_colour colour, light;
+    float x, y, vy;                 /* top left; vy while jumping */
+    int target;                     /* the card it's after, or -1 */
+    int munch;                      /* frames left chewing */
+    bool landed;
+} critters[CRITTERS];
+
+#define CRITTER_PX 4                /* points a pixel: 52 by 60 */
+#define CRITTER_W  (13 * CRITTER_PX)
+#define CRITTER_H  (15 * CRITTER_PX)
 
 static u64 started_ms, stopped_ms;  /* the clock: from the first move */
 static u64 last_click_ms;
 static int last_click_pile = -1;
 static int draw_setting = 1;
 enum { M_NEW, M_UNDO, M_SEP1, M_DRAW1, M_DRAW3, M_SEP2, M_QUIT };
+
+static bool being_eaten(int card);
 
 static bool dragged(int p, int k) { return press.dragging && p == press.pile && k >= press.from; }
 
@@ -553,6 +591,13 @@ static void render_board(void)
     ink_canvas c;
     ink_canvas_init(&c, board, (int)win.width, (int)win.height, (int)win.width, (int)scale);
     ink_fill(&c, FELT);
+    if (finish.stage >= 2) {                        /* the feast: what's left of the deck */
+        for (int i = 0; i < CARDS; i++)
+            if (!spilt[i].eaten && !being_eaten(i))
+                card_face(&c, spilt[i].card, spilt[i].x, spilt[i].y);
+        board_stale = false;
+        return;
+    }
     for (int p = 0; p < PILES; p++) {
         slot(&c, p);
         int n = g.count[p], first = 0;
@@ -584,6 +629,10 @@ static void set_info(void)
     }
 }
 
+static void draw_critters(ink_canvas *c);
+static void draw_chewed(ink_canvas *c);
+static void banner(ink_canvas *c);
+
 static void present(void)
 {
     if (board_stale)
@@ -600,6 +649,14 @@ static void present(void)
         float step = press.pile >= TABLE ? up_step(press.pile) : UP;
         for (int k = press.from; k < g.count[press.pile]; k++)
             card(&c, g.cards[press.pile][k], press.x - press.dx, press.y - press.dy + (float)(k - press.from) * step);
+    }
+    if (finish.stage >= 2) {                        /* the feast's eaters, and the banner */
+        ink_canvas c;
+        ink_canvas_init(&c, win.pictures[b], (int)win.width, (int)win.height, (int)win.width, (int)scale);
+        draw_chewed(&c);
+        draw_critters(&c);
+        if (finish.stage == 3)
+            banner(&c);
     }
     gs_window_show(&win, b, 0, 0, (i32)win.width, (i32)win.height);
     show_wanted = false;
@@ -628,8 +685,11 @@ static void update_menus(void)
     gs_window_menus(&win, b);                       /* it keeps b */
 }
 
+static void music_stop(void);
+
 static void new_game(void)
 {
+    music_stop();
     deal(draw_setting);
     started_ms = stopped_ms = 0;
     finish.stage = 0;
@@ -685,14 +745,14 @@ static int drop_target(void)
     return best;
 }
 
+static void start_feast(void);
+
 static void after_move(void)
 {
     changed();
     if (won()) {
         stopped_ms = gs_uptime();
-        finish.stage = 2;
-        finish.pile = FOUND;
-        finish.left = 0;
+        start_feast();
     } else if (all_open() && next_up() >= 0) {
         finish.stage = 1;                           /* the rest go up by themselves */
     }
@@ -786,28 +846,407 @@ static void button_up(void)
         changed();                                  /* back where it came from */
 }
 
-/* The banner at the end, over the bouncing cards. */
+/* ---- The feast's music ----
+ * Our own tune, played on our own Ensoniq chip through Music Shop
+ * (musicshop.h): a square-wave lead, a triangle bass and a noise hi-hat,
+ * in sixteenths of TICK_MS. It loops while the feast goes on; the bow
+ * gets a short fanfare. Notes are MIDI numbers (60 is middle C), 0 a rest. */
+
+#define TICK_MS 110
+struct note { u8 pitch, len; };
+
+static const struct note lead[] = {
+    {72,2},{76,2},{79,2},{76,2},{84,4},{79,4},
+    {77,2},{81,2},{84,2},{81,2},{89,4},{84,4},
+    {79,2},{83,2},{86,2},{83,2},{91,2},{89,2},{86,2},{83,2},
+    {84,4},{79,2},{76,2},{72,8},
+    {81,2},{79,2},{77,2},{76,2},{77,4},{74,4},
+    {79,2},{77,2},{76,2},{74,2},{76,4},{72,4},
+    {74,2},{76,2},{77,2},{79,2},{81,2},{83,2},{84,2},{86,2},
+    {84,6},{0,2},{84,2},{84,2},{84,4},
+};
+static const struct note bass[] = {          /* a bar each: root and octave, in eighths */
+    {48,2},{60,2},{48,2},{60,2},{48,2},{60,2},{48,2},{60,2},
+    {53,2},{65,2},{53,2},{65,2},{53,2},{65,2},{53,2},{65,2},
+    {55,2},{67,2},{55,2},{67,2},{55,2},{67,2},{55,2},{67,2},
+    {48,2},{60,2},{48,2},{60,2},{48,2},{60,2},{48,2},{60,2},
+    {53,2},{65,2},{53,2},{65,2},{53,2},{65,2},{53,2},{65,2},
+    {48,2},{60,2},{48,2},{60,2},{48,2},{60,2},{48,2},{60,2},
+    {55,2},{67,2},{55,2},{67,2},{55,2},{67,2},{55,2},{67,2},
+    {48,2},{60,2},{48,2},{60,2},{48,4},{0,4},
+};
+static const struct note hats[] = { {1,1},{0,1} };          /* a tick on every eighth */
+static const struct note fanfare[] = { {72,2},{76,2},{79,2},{84,3},{0,1},{79,1},{84,8} };
+
+#define VOICES 4
+enum { V_LEAD, V_BASS, V_HAT, V_CHOMP };
+static const struct {
+    u8 page, size, volume;                    /* table start and size (256 << size), loudness */
+} voices[VOICES] = { { 0x10, 0, 0x50 }, { 0x11, 0, 0x90 }, { 0x20, 4, 0x28 }, { 0x20, 4, 0x80 } };
+
+static struct {
+    bool on, loop, made;
+    u64 started;
+    const struct note *song[VOICES];
+    int length[VOICES];
+    int at[VOICES];                            /* the next note */
+    u64 next[VOICES], off[VOICES];             /* ms from `started`: next note, this one's end */
+    u64 chomp_off;                             /* uptime the crunch stops, or 0 */
+} music;
+
+static u8 regs[64][2];
+static int reg_count;
+
+static void reg(int r, int v)
+{
+    if (reg_count < 64) {
+        regs[reg_count][0] = (u8)r;
+        regs[reg_count][1] = (u8)v;
+        reg_count++;
+    }
+}
+
+static void regs_send(void)
+{
+    if (reg_count)
+        gs_sound_chip((const u8 (*)[2])regs, reg_count, false);
+    reg_count = 0;
+}
+
+/* The waves, in the chip's memory: a narrow square, a triangle, noise. */
+static void make_waves(void)
+{
+    static u8 w[4096];
+    for (int i = 0; i < 256; i++)
+        w[i] = i < 64 ? 224 : 32;
+    gs_sound_chip_memory(0x1000, w, 256);
+    for (int i = 0; i < 256; i++)
+        w[i] = (u8)(i < 128 ? 1 + i * 2 : 255 - (i - 128) * 2);
+    gs_sound_chip_memory(0x1100, w, 256);
+    u32 r = 0x2545F491;
+    for (int i = 0; i < 4096; i++) {
+        r ^= r << 13;
+        r ^= r >> 17;
+        r ^= r << 5;
+        w[i] = (u8)(1 + r % 255);              /* never 0: that stops the voice */
+    }
+    gs_sound_chip_memory(0x2000, w, 4096);
+    reg(0xE1, (VOICES - 1) * 2);               /* only our voices: a faster, finer chip */
+    for (int o = 0; o < VOICES; o++)
+        reg(0xA0 + o, 1);
+    regs_send();
+    gs_sound_chip_volume(15);
+    music.made = true;
+}
+
+static void voice_note(int o, int pitch)
+{
+    if (!pitch) {
+        reg(0xA0 + o, 1);
+        return;
+    }
+    double hz = 440.0;
+    for (int k = 69; k < pitch; k++) hz *= 1.0594630943592953;
+    for (int k = 69; k > pitch; k--) hz /= 1.0594630943592953;
+    if (o == V_HAT)
+        hz = 6000;
+    if (o == V_CHOMP)
+        hz = 700 + (double)(random32() % 400);   /* a crunch, never quite the same */
+    double rate = DOC_CLOCK / (double)(VOICES + 2);
+    double f = hz * 131072 / rate / (o == V_HAT ? 16 : 1);
+    int res = 0;
+    while (res < 7 && f * 2 < 65535.5) {
+        f *= 2;
+        res++;
+    }
+    u32 fr = f > 65535 ? 65535 : f < 1 ? 1 : (u32)(f + 0.5);
+    reg(0x80 + o, voices[o].page);
+    reg(0xC0 + o, voices[o].size << 3 | res);
+    reg(0x40 + o, voices[o].volume);
+    reg(0x00 + o, (int)(fr & 0xff));
+    reg(0x20 + o, (int)(fr >> 8));
+    reg(0xA0 + o, 0);
+}
+
+static void music_start(bool loop)
+{
+    if (!music.made)
+        make_waves();
+    music.on = true;
+    music.loop = loop;
+    music.started = gs_uptime();
+    music.song[V_LEAD] = loop ? lead : fanfare;
+    music.length[V_LEAD] = loop ? (int)(sizeof(lead) / sizeof(lead[0])) : (int)(sizeof(fanfare) / sizeof(fanfare[0]));
+    music.song[V_BASS] = loop ? bass : NULL;
+    music.length[V_BASS] = loop ? (int)(sizeof(bass) / sizeof(bass[0])) : 0;
+    music.song[V_HAT] = loop ? hats : NULL;
+    music.length[V_HAT] = loop ? 2 : 0;
+    for (int o = 0; o < VOICES; o++) {
+        music.at[o] = 0;
+        music.next[o] = music.off[o] = 0;
+        reg(0xA0 + o, 1);
+    }
+}
+
+static void music_stop(void)
+{
+    if (!music.on)
+        return;
+    music.on = false;
+    for (int o = 0; o < VOICES; o++)
+        reg(0xA0 + o, 1);
+    regs_send();
+}
+
+/* A crunch, on its own voice, over the music. */
+static void chomp_sound(void)
+{
+    if (!music.made)
+        return;
+    voice_note(V_CHOMP, 1);
+    music.chomp_off = gs_uptime() + 70;
+    regs_send();
+}
+
+/* Called often (every 16 ms in the feast): starts and ends notes on time. */
+static void music_tick(void)
+{
+    if (music.chomp_off && gs_uptime() >= music.chomp_off) {
+        music.chomp_off = 0;
+        reg(0xA0 + V_CHOMP, 1);
+        regs_send();
+    }
+    if (!music.on)
+        return;
+    u64 now = gs_uptime() - music.started;
+    bool going = false;
+    for (int o = 0; o < VOICES; o++) {
+        if (!music.song[o])
+            continue;
+        if (music.off[o] && now >= music.off[o]) {
+            reg(0xA0 + o, 1);                  /* a little gap before the next note */
+            music.off[o] = 0;
+        }
+        while (now >= music.next[o]) {
+            if (music.at[o] == music.length[o]) {
+                if (!music.loop)
+                    break;
+                music.at[o] = 0;
+            }
+            const struct note *n = &music.song[o][music.at[o]++];
+            u64 len = (u64)n->len * TICK_MS;
+            voice_note(o, n->pitch);
+            music.off[o] = n->pitch ? music.next[o] + (o == V_HAT ? 25 : len - len / 6) : 0;
+            music.next[o] += len;
+        }
+        if (music.loop || music.at[o] < music.length[o] || music.off[o])
+            going = true;
+    }
+    regs_send();
+    if (!going)
+        music.on = false;
+}
+
+/* The banner at the end, under the three eaters. */
 static void banner(ink_canvas *c)
 {
     float w = (float)win.width / scale, h = (float)win.height / scale;
     u32 secs = (u32)((stopped_ms - started_ms) / 1000);
     char line[80];
     snprintf(line, sizeof(line), "You won in %u:%02u with %u moves!", secs / 60, secs % 60, g.moves);
-    ink_round_rect(c, w / 2 - 170, h / 2 - 44, 340, 88, 10, INK_HEX(0x1c1c24));
+    float top = h / 2 + 10;
+    ink_round_rect(c, w / 2 - 170, top, 340, 88, 10, INK_HEX(0x1c1c24));
     for (int i = 0; i < 6; i++)
-        ink_rect(c, w / 2 - 150, h / 2 - 32 + i * 2, 300, 2, ink_rainbow[i]);
+        ink_rect(c, w / 2 - 150, top + 12 + i * 2, 300, 2, ink_rainbow[i]);
     if (font) {
         float tw = ink_text_width(font, 18, line);
-        ink_text(c, font, 18, w / 2 - tw / 2, h / 2 + 8, line, INK_HEX(0xffffff));
+        ink_text(c, font, 18, w / 2 - tw / 2, top + 52, line, INK_HEX(0xffffff));
         const char *again = "Click for a new game";
         tw = ink_text_width(font, 13, again);
-        ink_text(c, font, 13, w / 2 - tw / 2, h / 2 + 30, again, INK_HEX(0xc8c8d4));
+        ink_text(c, font, 13, w / 2 - tw / 2, top + 74, again, INK_HEX(0xc8c8d4));
     }
 }
 
-/* One step of the end: a card goes up, or the bouncing moves on a frame.
- * The bouncing draws straight on to the table without clearing it, so
- * each card leaves a trail, as Windows' Solitaire did. */
+/* The feast's three eaters: the court cards' characters, in GS/OS colours,
+ * each with a second picture, its mouth open. */
+static const char *const gorilla_munch[] = {
+    "...g..g..g...", "...gggwggg...", "...#######...", "..#########..", "..##wk#kw##..",
+    "..#lllllll#..", ".##llklkll##.", ".##kkkkkkk##.", "####lkkkl####", "#############",
+    "##.#######.##", "##.##lll##.##", "##.#lllll#.##", "ll.#######.ll", "ll.##...##.ll", NULL,
+};
+static const char *const wisp_munch[] = {
+    "...g..g..g...", "...gggwggg...", "...#######...", "..#########..", "..##w###w##..",
+    "#.#########.#", "##.#kkkk##.##", "...#kkkk###..", "...########..", "....########.",
+    ".....#######.", "......######.", ".......#####.", "........###..", ".........#...", NULL,
+};
+static const char *const alien_munch[] = {
+    ".....###.....", "......#......", "....#####....", "...#######...", "..##wwwww##..",
+    "..#wwkkkww#..", "..#wwkkkww#..", "..##wwwww##..", "..#########..", "..#kkkkkkk#..",
+    "..##kkkkk##..", ".###########.", ".#l#l###l#l#.", ".#.##.#.##.#.", "#..#..#..#..#", NULL,
+};
+
+static void draw_critters(ink_canvas *c)
+{
+    for (int i = 0; i < CRITTERS; i++) {
+        struct critter *k = &critters[i];
+        bool open = k->munch > 0 && (k->munch / 4) % 2 == 0;
+        /* Each moves its own way: the gorilla stomps, the wisp sways, the alien hops. */
+        float t = (float)finish.frame, bob = 0;
+        if (k->landed && finish.stage == 2 && !k->munch)
+            bob = i == 0 ? (float)((finish.frame / 6) % 2) * 2
+                : i == 1 ? sinf(t * 0.15f) * 4
+                : -fabsf(sinf(t * 0.35f)) * 8;
+        pixels(c, k->look[open], k->x, k->y + bob, CRITTER_PX, k->colour, k->light);
+    }
+}
+
+static void start_feast(void)
+{
+    float w = (float)win.width / scale, h = (float)win.height / scale;
+    int n = 0;
+    for (int f = FOUND; f < TABLE; f++)            /* spill the foundations across the table */
+        for (int k = 0; k < g.count[f]; k++) {
+            spilt[n].card = g.cards[f][k];
+            spilt[n].x = (float)(random32() % (u32)(w - CW - 16)) + 8;
+            spilt[n].y = (float)(random32() % (u32)(h - CH - 16)) + 8;
+            spilt[n].eaten = false;
+            spilt[n].bites = 0;
+            n++;
+        }
+    for (; n < CARDS; n++)
+        spilt[n].eaten = true;
+    static const struct { const char *const *shut, *const *open; u32 colour, light; int from; } who[CRITTERS] = {
+        { king_px,  gorilla_munch, 0xf5821f, 0xf9b77e, FOUND },
+        { queen_px, wisp_munch,    0x963d97, 0xc99acb, FOUND + 1 },
+        { jack_px,  alien_munch,   0x61bb46, 0xa6dc93, FOUND + 3 },
+    };
+    for (int i = 0; i < CRITTERS; i++) {           /* out of the foundations, with a jump */
+        struct critter *k = &critters[i];
+        k->look[0] = who[i].shut;
+        k->look[1] = who[i].open;
+        k->colour = INK_HEX(who[i].colour);
+        k->light = INK_HEX(who[i].light);
+        k->x = pile_x(who[i].from) + (CW - CRITTER_W) / 2;
+        k->y = TOP_Y + CH - CRITTER_H;
+        k->vy = -9 - (float)i;
+        k->target = -1;
+        k->munch = 0;
+        k->landed = false;
+    }
+    memset(crumbs, 0, sizeof(crumbs));
+    finish.stage = 2;
+    finish.frame = 0;
+    board_stale = true;
+    music_start(true);
+}
+
+static bool being_eaten(int card)
+{
+    for (int i = 0; i < CRITTERS; i++)
+        if (critters[i].munch > 0 && critters[i].target == card)
+            return true;
+    return false;
+}
+
+static void chomp_sound(void);
+
+/* A bite out of the card critter k is chewing: a chunk from the edge
+ * nearest its mouth, crumbs flying, and a crunch. */
+static void bite(struct critter *k)
+{
+    int t = k->target;
+    if (t < 0 || spilt[t].bites >= 3)
+        return;
+    int n = spilt[t].bites++;
+    static const float across[3] = { 22, 50, 36 }, down[3] = { 0, 2, 16 };   /* left, right, then deep in the middle */
+    spilt[t].bx[n] = across[n] + (float)((int)(random32() % 7) - 3);
+    spilt[t].by[n] = down[n];
+    float cx = spilt[t].x + spilt[t].bx[n], cy = spilt[t].y + spilt[t].by[n];
+    ink_colour shades[4] = { INK_HEX(0xffffff), INK_HEX(0xffffff), INK_HEX(0xd0262d), INK_HEX(0x1c1c24) };
+    for (int i = 0, made = 0; i < CRUMBS && made < 14; i++) {
+        struct crumb *b = &crumbs[i];
+        if (b->life)
+            continue;
+        b->x = cx;
+        b->y = cy;
+        b->vx = (float)((int)(random32() % 13) - 6) * 0.6f;
+        b->vy = -(float)(random32() % 6) - 2;
+        b->life = 18 + (int)(random32() % 12);
+        b->colour = shades[random32() % 4];
+        made++;
+    }
+    chomp_sound();
+}
+
+/* The card being chewed: shaking, with its bites taken out, so what's
+ * under it shows through. Drawn on its own and copied over dot by dot. */
+static void draw_chewed(ink_canvas *c)
+{
+    static u32 *card_dots;
+    int s = (int)scale, w = CW * s, h = CH * s;
+    if (!card_dots && !(card_dots = malloc((usize)w * h * 4)))
+        return;
+    for (int i = 0; i < CARDS; i++) {
+        if (spilt[i].eaten || !being_eaten(i))
+            continue;
+        memset(card_dots, 0, (usize)w * h * 4);
+        ink_canvas cc;
+        ink_canvas_init(&cc, card_dots, w, h, w, s);
+        card_face(&cc, spilt[i].card, 0, 0);
+        float shake = (finish.frame % 2 ? 1.5f : -1.5f);
+        int ox = (int)((spilt[i].x + shake) * (float)s), oy = (int)(spilt[i].y * (float)s);
+        for (int y = 0; y < h; y++) {
+            int sy = oy + y;
+            if (sy < 0 || sy >= c->height)
+                continue;
+            for (int x = 0; x < w; x++) {
+                int sx = ox + x;
+                u32 p = card_dots[y * w + x];
+                if (sx < 0 || sx >= c->width || (p >> 24) < 0x80)
+                    continue;
+                bool bitten = false;
+                for (int b = 0; b < spilt[i].bites && !bitten; b++) {
+                    float dx = (float)x / (float)s - spilt[i].bx[b], dy = (float)y / (float)s - spilt[i].by[b];
+                    float r = 15 + (float)((b * 7 + i) % 4);
+                    /* a bite: a round chunk with a toothy edge */
+                    float teeth = 1.6f * sinf(atan2f(dy, dx) * 9);
+                    bitten = dx * dx + dy * dy < (r + teeth) * (r + teeth);
+                }
+                if (!bitten)
+                    c->pixels[(u64)sy * c->stride + sx] = p;
+            }
+        }
+    }
+    for (int i = 0; i < CRUMBS; i++)
+        if (crumbs[i].life)
+            ink_rect(c, crumbs[i].x, crumbs[i].y, 4, 4, crumbs[i].colour);
+}
+
+/* The nearest card no one else is after. */
+static int nearest(const struct critter *k)
+{
+    int best = -1;
+    float best_d = 0;
+    for (int i = 0; i < CARDS; i++) {
+        if (spilt[i].eaten)
+            continue;
+        bool taken = false;
+        for (int j = 0; j < CRITTERS; j++)
+            if (&critters[j] != k && critters[j].target == i)
+                taken = true;
+        if (taken)
+            continue;
+        float dx = spilt[i].x - k->x, dy = spilt[i].y - k->y, d = dx * dx + dy * dy;
+        if (best < 0 || d < best_d) {
+            best = i;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
+/* One step of the end: a card goes up by itself, or the feast moves on a
+ * frame. Returns nothing; asks for a new picture. */
 static void finish_step(void)
 {
     if (finish.stage == 1) {
@@ -820,43 +1259,72 @@ static void finish_step(void)
     }
     if (finish.stage != 2)
         return;
-    if (board_stale)
-        render_board();
-    ink_canvas c;
-    ink_canvas_init(&c, board, (int)win.width, (int)win.height, (int)win.width, (int)scale);
+    finish.frame++;
     float w = (float)win.width / scale, h = (float)win.height / scale;
-    if (!finish.left) {                             /* launch the next: kings first */
-        for (int tries = 0; !g.count[finish.pile] && tries < 4; tries++)
-            finish.pile = finish.pile + 1 < TABLE ? finish.pile + 1 : FOUND;
-        if (!g.count[finish.pile]) {
-            finish.stage = 3;
-            banner(&c);
-            show_wanted = true;
-            return;
+    bool any = false;
+    for (int i = 0; i < CRITTERS; i++) {
+        struct critter *k = &critters[i];
+        if (!k->landed) {                           /* the jump out */
+            k->vy += 0.8f;
+            k->y += k->vy;
+            k->x += (float)(i - 1) * 2.5f;
+            if (k->vy > 0 && k->y >= TABLE_Y) {
+                k->y = TABLE_Y;
+                k->landed = true;
+            }
+            any = true;
+            continue;
         }
-        card_place(finish.pile, g.count[finish.pile] - 1, &finish.x, &finish.y);
-        finish.vx = (float)(random32() % 9 + 3);
-        if (random32() & 1)
-            finish.vx = -finish.vx;
-        finish.vy = -(float)(random32() % 8);
-        finish.left = 1;
-        int p = --g.count[finish.pile] ? finish.pile : -1;   /* the next card shows under it */
-        if (p < 0)
-            slot(&c, finish.pile);
-        else
-            card(&c, g.cards[p][g.count[p] - 1], pile_x(p), TOP_Y);
+        if (k->munch > 0) {                         /* chewing: three bites, then it's gone */
+            k->munch--;
+            if (k->target >= 0 && (k->munch == 20 || k->munch == 14 || k->munch == 8))
+                bite(k);
+            if (k->munch == 4 && k->target >= 0) {
+                spilt[k->target].eaten = true;
+                k->target = -1;
+                board_stale = true;
+            }
+            any = true;
+            continue;
+        }
+        if (k->target < 0 || spilt[k->target].eaten)
+            k->target = nearest(k);
+        if (k->target < 0)
+            continue;
+        any = true;
+        /* It stands over the card's top edge, mouth on it, so the bites show. */
+        float tx = spilt[k->target].x + (CW - CRITTER_W) / 2, ty = spilt[k->target].y - CRITTER_H * 0.55f;
+        float dx = tx - k->x, dy = ty - k->y, d = sqrtf(dx * dx + dy * dy);
+        float speed = 5 + (float)finish.frame / 120;   /* a little faster as they fill up */
+        if (d <= speed) {
+            k->x = tx;
+            k->y = ty;
+            k->munch = 24;                          /* chomp, chomp, chomp */
+            board_stale = true;                     /* the card leaves the table to shake */
+        } else {
+            k->x += dx / d * speed;
+            k->y += dy / d * speed;
+        }
     }
-    finish.vy += 0.9f;
-    finish.x += finish.vx;
-    finish.y += finish.vy;
-    if (finish.y + CH > h) {
-        finish.y = h - CH;
-        finish.vy = -finish.vy * 0.75f;
+    for (int i = 0; i < CRUMBS; i++) {             /* the crumbs fly and fall */
+        struct crumb *b = &crumbs[i];
+        if (!b->life)
+            continue;
+        b->life--;
+        b->vy += 0.5f;
+        b->x += b->vx;
+        b->y += b->vy;
+        if (b->y > h)
+            b->life = 0;
+        any = true;
     }
-    card_face(&c, g.cards[finish.pile][g.count[finish.pile]], finish.x, finish.y);
-    if (finish.x + CW < 0 || finish.x > w) {
-        finish.left = 0;
-        finish.pile = finish.pile + 1 < TABLE ? finish.pile + 1 : FOUND;
+    if (!any) {                                     /* all eaten: line up for a bow */
+        for (int i = 0; i < CRITTERS; i++) {
+            critters[i].x = w / 2 - 1.5f * CRITTER_W - 20 + (float)i * (CRITTER_W + 20);
+            critters[i].y = h / 2 - CRITTER_H - 6;
+        }
+        finish.stage = 3;
+        music_start(false);                    /* the fanfare for the bow */
     }
     show_wanted = true;
 }
@@ -975,6 +1443,7 @@ int main(void)
     for (;;) {
         if (finish.stage == 1 || finish.stage == 2)
             finish_step();
+        music_tick();
         update_menus();                             /* only what changed is sent */
         set_info();
         if (show_wanted)
@@ -982,7 +1451,7 @@ int main(void)
 
         u64 wait = GS_FOREVER;
         if (finish.stage == 1) wait = 90;
-        else if (finish.stage == 2) wait = 16;
+        else if (finish.stage == 2 || music.on) wait = 16;
         else if (started_ms && !stopped_ms) wait = 1000 - (gs_uptime() - started_ms) % 1000;
         gs_bell_wait(GS_BELL(BELL_BOX), wait);
 

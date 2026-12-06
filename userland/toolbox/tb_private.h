@@ -192,6 +192,7 @@ struct tb_window {
     int min_rows, min_columns, max_rows, max_columns;   /* tb_set_size_limits; 0 the usual */
     int zoom_rows, zoom_columns;    /* tb_set_zoom_size; 0 the screen */
     char *keep;                     /* tb_keep_place_as, or NULL */
+    char *file;                     /* tb_window_file, or NULL */
     struct tbg_window *gfx;         /* graphics: its window on the desktop, or NULL */
 };
 
@@ -266,6 +267,14 @@ void tbx_paint_and_send(void);
 void tbe_redraw(void);              /* Ctrl-L: send everything, note a resize */
 /* Disposing (window.c, menu.c): queued events naming any of these go. */
 void tbe_forget(tb_window *w, tb_control *c, tb_text *t, tb_menu *m);
+/* The files of the windows shown (not dialogs), in the order made. */
+int  tbw_shown_files(const char **out, int max);
+/* Reopening after a restart (reopen.c): this program's line in
+ * Home/Settings/Reopen.ini, kept up to date as its windows change. */
+void tbr_start(void);               /* desktop programs only */
+void tbr_changed(void);             /* a window shown, hidden, gone, or given a file */
+void tbr_hold(bool hold);           /* the system asked to quit: keep the line as it is */
+void tbr_end(bool keep);            /* keep: ended by the system, so reopen it */
 void tbm_forget_window(tb_window *w); /* closes a menu open on its bar */
 void tbc_free(tb_control *c);         /* a control and all it owns */
 void tbt_free(tb_text *t);            /* a text area's buffer and undo */

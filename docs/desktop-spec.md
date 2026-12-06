@@ -943,6 +943,37 @@ Paul answered the remaining questions before the building, so later sessions can
 
 **Order from here:** bit 3 (settings) and bit 4 (document windows) in the step 5 session; meanwhile the UUID index session does people and groups as UUIDs (questions 64 to 66) and then the index, since both change `gsfs_format.h`, `gsfs.c` and `mkvol`; then bit 5, which needs both.
 
+### People and groups as UUIDs: done (6 Dec 2026)
+
+Questions 64 to 66, built by the UUID index session. **Format version 4: run `make new-disk`.** Decided along the way (Paul's choices):
+
+- The account files write ids with hyphens, lowercase. A damaged `System/Accounts` stops login and names the line; setup runs only when the file is missing.
+- `gs_volume` gives the disk's 5 built-in ids. Programs don't compare against them: the kernel says "system" or "admin" with `GS_WHO_SYSTEM` and `GS_WHO_ADMIN` (`gs_user_info.who`, `gs_task_info.who`, a letter's `from_who`).
+- Run lists hold ids only, up to 32 on one line. `mkvol` turns `run groups = admin` in a command's source into this disk's admin group id; people can only be ids there. A run list that isn't all ids, or is too long, stops the app running for anyone (the kernel says "bad format"); `access ... run open` or `run owner` starts it again. `access` and System Settings still take and show names.
+
+What changed: `gsfs_entry` has `gs_id owner, group` (the aux type moved after the forks, the name is 251 bytes, still 512 bytes an entry); the volume header has `struct gs_builtin_ids`; new items belong to the system (`gsfs_create`). `GS_CALL_SET_OWNER` takes two `gs_id` pointers, `GS_CONSOLE_NEW` a pointer to the person's id (`gs_console_new`). `struct ws_desktop`'s home is 184 bytes so it still fits a letter. `GS_SETTINGS_MAX_VALUE` is 1536, for a full run list. libgs: `gs_new_id`, `builtin_id`, `group_name` and `user_name` take ids. Scout keeps a Mac file's owner and group numbers beside the item.
+
+Tested in QEMU on a fresh disk: setup makes alice (admin); she adds bob (users) and makes a file in her home; bob is refused her home and her file, owns his own, and `restart` (run groups = admin) refuses him; after a reboot all of it holds, and alice sees bob's files as his. A run list naming bob lets him run `tasks`; after bob is removed and a new bob added, the list shows "unknown" and the new bob is refused. Run lists with 32 ids run; 33, a name, a 1,500-character line refused; the first of two lines wins. A Desktop-mode login reaches Scout's desktop. The 27 Toolbox text runs are byte for byte the same (the test stub in `build/test-tools/host/stub.c` now has the new `gs_file_info` and `gs_user_info`, and stand-ins for settings, `gs_argc` and `gs_random`, which the Toolbox now uses).
+
+### Removing a person: decisions (6 Dec 2026)
+
+Paul's rules, from the reused-name test (a new person given a removed person's name found the old home, owned by the old id: the ids kept it safe, but it was left behind):
+
+- **Removing someone removes everything they own**, anywhere on the disk, not just their home. They come off every run list too.
+- **They're logged out straight away.**
+- **The filesystem's rules still apply** to the admin doing it. A locked item, or one another program has claimed, isn't forced: the admin is asked what to do with it.
+- **Anything kept goes to the admin doing the removal**, so nothing is left owned by an id nobody has. The account goes last.
+- **Order (A):** the UUID index comes first, with two keys, file id and owner id, so "everything Bob owns" is one look-up. Removing a person is built on it. Until then `user remove` stays as it is.
+
+### The UUID index: decisions (6 Dec 2026)
+
+- **On each disk, kept by GSFS** (A), for the kernel and `mkvol` alike; the boot loader only reads.
+- **Two keys:** file id, and owner id (for removing a person; later quotas and "everything Bob owns").
+- **Each file id's record: where its entry is, and its folder's id** (A). One read finds it; following folder ids up to the root gives every folder above it, so opening by id checks R all the way down like a path does. Moving a folder changes only its own record.
+- **Where it lives: blocks the volume header points to** (A), like HFS+'s catalogue. In no folder, so no program can see, open, rename or delete it. It grows block by block. `mkvol` can print it and check it against the disk.
+- If an update is cut short, the index is rebuilt from the folders at the next start; the folders always win.
+- Bits: 1, a B-tree module in `common/` (tested on the Mac against a plain list); 2, the index on disk, kept by `mkvol` and GSFS; 3, recovery; 4, opening by id; 5, removing a person.
+
 ## Scout at Desktop login
 
 Login starts Scout as the signed-in person via the existing `open` launcher. The window server accepts one frameless desktop layer for that person, composites it below ordinary windows and routes exposed clicks to it. Scout uses Toolbox icon grids for Apps, Home, Common, personal Desktop entries and the startup drive. Its browser opens above those icons. See [scout-spec.md](scout-spec.md).

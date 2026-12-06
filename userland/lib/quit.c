@@ -49,9 +49,9 @@ int gs_quit_programs(bool everyone, char *who, usize max)
         struct gs_task_info *t = &list[i];
         if (!t->is_program || strcmp(t->state, "Done") == 0)
             continue;
-        if (t->uid == GS_UID_SYSTEM || t->console == mine)
+        if ((t->who & GS_WHO_SYSTEM) || t->console == mine)
             continue;                 /* the system, and those waiting for us */
-        if (!everyone && t->uid != me.real_uid)
+        if (!everyone && !gs_id_same(&t->uid, &me.real_uid))
             continue;
 
         i64 r = gs_quit(GS_QUIT_ASK, t->id);

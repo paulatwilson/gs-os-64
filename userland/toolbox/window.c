@@ -99,12 +99,32 @@ void tb_show_window(tb_window *w)
     *p = w;
     w->shown = true;
     tbx_invalidate();
+    tbr_changed();
 }
 
 void tb_close_window(tb_window *w)
 {
     w->shown = false;
     tbx_invalidate();
+    tbr_changed();
+}
+
+void tb_window_file(tb_window *w, const char *path)
+{
+    if (!w)
+        return;
+    free(w->file);
+    w->file = path && path[0] ? tbx_strdup(path) : NULL;
+    tbr_changed();
+}
+
+int tbw_shown_files(const char **out, int max)
+{
+    int n = 0;
+    for (tb_window *w = made; w && n < max; w = w->made_next)
+        if (w->shown && w->file && !w->dialog)
+            out[n++] = w->file;
+    return n;
 }
 
 /* ---- Disposing: giving the memory back ---- */
@@ -154,10 +174,12 @@ void tb_dispose_window(tb_window *w)
         tbg_forget(w);
     free(w->title);
     free(w->keep);
+    free(w->file);
     free(w->info);
     free(w->keys);
     free(w->menus);                  /* the bar's list; the menus stay */
     free(w);
+    tbr_changed();
     tbx_invalidate();
 }
 

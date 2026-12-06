@@ -19,7 +19,7 @@ static int need_admin(void)
 {
     struct gs_user_info me;
     gs_get_user(&me);
-    if (me.group == GS_GROUP_ADMIN || me.uid == GS_UID_SYSTEM)
+    if (me.who & GS_WHO_ADMIN)
         return 0;
     printf(C_RED "  Only admins can do that." C_RESET "\n");
     return 1;
@@ -35,7 +35,7 @@ int main(int argc, char **argv)
         int colour = gs_settings_colour(s, GS_SET_COLOUR, (int)(me.colour % 6));
         gs_settings_close(s);
         printf("  You are %s%s" C_RESET ", in the %s group.\n", gs_colours[colour],
-               me.name, group_name(me.group));
+               me.name, group_name(&me.group));
         printf(C_GREY "  Home: %s" C_RESET "\n", me.home);
         return 0;
     }
@@ -51,7 +51,7 @@ int main(int argc, char **argv)
         /* Colours are each person's own (System Settings), so not here. */
         printf(C_GREY "  %-20s %s" C_RESET "\n", "Name", "Group");
         for (int i = 0; i < n; i++)
-            printf("  %-20s %s\n", list[i].name, group_name(list[i].group));
+            printf("  %-20s %s\n", list[i].name, group_name(&list[i].group));
         return 0;
     }
 
@@ -82,9 +82,10 @@ int main(int argc, char **argv)
         struct account *a = &list[n];
         memset(a, 0, sizeof(*a));
         strlcpy(a->name, argv[2], sizeof(a->name));
-        a->uid = accounts_next_uid(list, n);
-        a->group = (argc == 4 && strcmp(argv[3], "admin") == 0) ? GS_GROUP_ADMIN : GS_GROUP_USERS;
-        a->colour = (u32)account_pick_colour(list, n, a->uid);   /* their own setting from first login */
+        gs_new_id(&a->uid);
+        a->group = *builtin_id(argc == 4 && strcmp(argv[3], "admin") == 0 ? GS_ID_ADMIN_GROUP
+                                                                          : GS_ID_USERS_GROUP);
+        a->colour = (u32)account_pick_colour(list, n, &a->uid);   /* their own setting from first login */
         strlcpy(a->mode, "cli", sizeof(a->mode));
 
         char pw[64], again[64];
@@ -112,7 +113,7 @@ int main(int argc, char **argv)
         }
         char picture[GS_PICTURE_NAME_MAX];
         account_give_picture(a, list, n + 1);   /* a picture for the login screen */
-        printf("  Added %s%s" C_RESET ", in the %s group", gs_colours[a->colour], a->name, group_name(a->group));
+        printf("  Added %s%s" C_RESET ", in the %s group", gs_colours[a->colour], a->name, group_name(&a->group));
         if (account_picture(a, picture, sizeof(picture)))
             printf(", with the picture \"%s\"", picture);
         printf(".\n");
@@ -128,15 +129,15 @@ int main(int argc, char **argv)
             printf(C_RED "  There's no user called %s." C_RESET "\n", argv[2]);
             return 1;
         }
-        if (list[i].uid == me.real_uid) {
+        if (gs_id_same(&list[i].uid, &me.real_uid)) {
             printf(C_RED "  You can't remove yourself." C_RESET "\n");
             return 1;
         }
         int admins = 0;
         for (int k = 0; k < n; k++)
-            if (list[k].group == GS_GROUP_ADMIN)
+            if (gs_id_same(&list[k].group, builtin_id(GS_ID_ADMIN_GROUP)))
                 admins++;
-        if (list[i].group == GS_GROUP_ADMIN && admins == 1) {
+        if (gs_id_same(&list[i].group, builtin_id(GS_ID_ADMIN_GROUP)) && admins == 1) {
             printf(C_RED "  That's the last admin, so they have to stay." C_RESET "\n");
             return 1;
         }

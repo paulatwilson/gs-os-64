@@ -48,7 +48,7 @@
 
 struct console {
     bool open;
-    u32 owner;                         /* real uid of the session using it */
+    gs_id owner;                       /* the person using it (real uid) */
     u8 in[RING];
     u32 head, tail;
     u8 out[HISTORY];
@@ -786,7 +786,7 @@ static void stop_programs_on(int c)
 
 i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
 {
-    bool system = p && p->uid == GS_UID_SYSTEM;
+    bool system = p && is_system(p);
     i64 r = GS_OK;
     u64 flags;
 
@@ -815,7 +815,7 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         flags = irq_save();
         if (!cons[arg].open)
             r = GS_ERR_NOT_FOUND;
-        else if (!is_admin(p) && cons[arg].owner != p->real_uid)
+        else if (!is_admin(p) && !gs_id_same(&cons[arg].owner, &p->real_uid))
             r = GS_ERR_DENIED;
         else
             set_front((int)arg);
@@ -826,7 +826,7 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         flags = irq_save();
         if (open_count() == 0)
             r = GS_ERR_NOT_FOUND;
-        else if (!is_admin(p) && cons[front].owner != p->real_uid)
+        else if (!is_admin(p) && !gs_id_same(&cons[front].owner, &p->real_uid))
             r = GS_ERR_DENIED;
         else if (!request_shell())
             r = GS_ERR_TOO_MANY;
@@ -842,16 +842,19 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         irq_restore(flags);
         return r;
 
-    case GS_CONSOLE_NEW:
+    case GS_CONSOLE_NEW: {
         if (!system)
             return GS_ERR_DENIED;
+        gs_id person;
+        if (copy_from_user(p, &person, arg, sizeof(person)))
+            return GS_ERR_BAD_ADDRESS;
         flags = irq_save();
         r = GS_ERR_TOO_MANY;
         for (int i = 1; i < GS_CONSOLES; i++) {
             struct console *k = &cons[i];
             if (!k->open) {
                 k->open = true;
-                k->owner = (u32)arg;
+                k->owner = person;
                 k->head = k->tail = 0;
                 k->out_next = 0;
                 k->out_full = false;
@@ -864,6 +867,7 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         }
         irq_restore(flags);
         return r;
+    }
 
     case GS_CONSOLE_CLOSE:
         if (!system)

@@ -466,3 +466,7 @@ Tested: on the Mac, all 90 samples and the 262 unit tests the same as before, wi
 ## Open questions
 
 None yet.
+
+## Sound now goes to Music Shop (6 Dec 2026)
+
+GS/BASIC's speaker clicks and Ensoniq chip no longer go to GS/Term as `click;` and `doc;` escape codes. They go to `System/musicshop` with libgs calls (`musicshop.h`: `gs_sound_clicks`, `gs_sound_chip`, `gs_sound_chip_memory`, `gs_sound_chip_volume`), and they're heard whether GS/BASIC's shell is in front or not (Paul's choice). GS/Term has no sound code now. See design-notes, "Sound".

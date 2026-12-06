@@ -60,7 +60,17 @@ int  gs_stop(int id)            { return (int)call(GS_CALL_STOP, (u64)id, 0, 0);
 i64  gs_quit(int what, int arg) { return call(GS_CALL_QUIT, (u64)what, (u64)(i64)arg, 0); }
 int  gs_random(void *b, u64 n)  { return (int)call(GS_CALL_RANDOM, (u64)b, n, 0); }
 int  gs_get_user(struct gs_user_info *u) { return (int)call(GS_CALL_GET_USER, (u64)u, 0, 0); }
-int  gs_set_owner(const char *p, u32 uid, u32 g) { return (int)call(GS_CALL_SET_OWNER, (u64)p, uid, g); }
+int  gs_set_owner(const char *p, const gs_id *o, const gs_id *g) { return (int)call(GS_CALL_SET_OWNER, (u64)p, (u64)o, (u64)g); }
+
+void gs_new_id(gs_id *id)
+{
+    static u64 start_ms;
+    if (!start_ms)
+        start_ms = gs_time() * 1000 - gs_uptime();
+    u8 random[10];
+    gs_random(random, sizeof(random));
+    gs_id_make(id, start_ms + gs_uptime(), random);
+}
 int  gs_set_access(const char *p, u32 perms)     { return (int)call(GS_CALL_SET_ACCESS, (u64)p, perms, 0); }
 int  gs_set_type(const char *p, const char *type) { return (int)call(GS_CALL_SET_TYPE, (u64)p, (u64)type, 0); }
 int  gs_release(const char *p) { return (int)call(GS_CALL_CLAIM, (u64)p, GS_CLAIM_RELEASE, 0); }
@@ -102,6 +112,7 @@ const char *gs_error_about(const char *path, int err)
     return gs_error_text(err);          /* "In use by another program" */
 }
 int  gs_console(int what, int arg) { return (int)call(GS_CALL_CONSOLE, (u64)what, (u64)arg, 0); }
+int  gs_console_new(const gs_id *person) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_NEW, (u64)person, 0); }
 int  gs_console_mirror(void *buf, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_MIRROR, (u64)buf, len); }
 int  gs_console_type(const void *keys, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_TYPE, (u64)keys, len); }
 #define NAMED(c) ((u64)((c) + 1) << 32)

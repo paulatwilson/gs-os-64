@@ -1,13 +1,18 @@
 /* Run lists and rights: see runlist.h. The kernel's side is in
- * kernel/core/process.c (find_program); the two must read the lines the
- * same way: names between commas or spaces, groups in any capitals,
- * people exactly. */
+ * kernel/core/process.c (find_program); both read the lines with
+ * common/include/gs_run_ids.h. The lists hold ids; people and groups are
+ * named only here, for the person changing them. */
 
 #include "gs.h"
 #include "settings.h"
 #include "runlist.h"
+#include "accounts.h"
+#include "gs_run_ids.h"
 
 const char *const gs_run_group_names[GS_RUN_GROUP_COUNT] = { "admin", "users", "guest" };
+static const enum gs_builtin group_ids[GS_RUN_GROUP_COUNT] = {
+    GS_ID_ADMIN_GROUP, GS_ID_USERS_GROUP, GS_ID_GUEST_GROUP
+};
 
 /* ---- Names ---- */
 
@@ -19,15 +24,21 @@ static bool same_any_case(const char *a, const char *b)
     return *a == *b;
 }
 
-const char *gs_run_group(const char *name)
+static int group_index(const char *name)
 {
     for (int i = 0; i < GS_RUN_GROUP_COUNT; i++)
         if (same_any_case(name, gs_run_group_names[i]))
-            return gs_run_group_names[i];
-    return NULL;
+            return i;
+    return -1;
 }
 
-/* System/Users: "name:uid:group" lines, public. */
+const char *gs_run_group(const char *name)
+{
+    int i = group_index(name);
+    return i < 0 ? NULL : gs_run_group_names[i];
+}
+
+/* System/Users: "name:id:group id" lines, public. */
 static i64 read_users(char *text, usize size)
 {
     struct gs_volume_info v;
@@ -46,20 +57,23 @@ static i64 read_users(char *text, usize size)
     return n;
 }
 
-void gs_run_people_each(void (*fn)(void *ctx, const char *name), void *ctx)
+/* Each person in System/Users, with their id, in the list's order. */
+static void people_each(void (*fn)(void *ctx, const char *name, const gs_id *id), void *ctx)
 {
-    static char text[4096];
+    static char text[MAX_ACCOUNTS * 112];
     if (read_users(text, sizeof(text)) <= 0)
         return;
     for (char *line = text; *line;) {
         char *nl = strchr(line, '\n');
         char *colon = strchr(line, ':');
-        if (colon && (!nl || colon < nl) && colon - line < GS_RUN_NAME_MAX) {
+        gs_id id;
+        if (colon && (!nl || colon < nl) && colon - line < GS_RUN_NAME_MAX &&
+            gs_id_parse(colon + 1, GS_ID_TEXT_SIZE - 1, &id)) {
             char name[GS_RUN_NAME_MAX];
             memcpy(name, line, (usize)(colon - line));
             name[colon - line] = '\0';
             if (name[0])
-                fn(ctx, name);
+                fn(ctx, name, &id);
         }
         if (!nl)
             break;
@@ -67,40 +81,45 @@ void gs_run_people_each(void (*fn)(void *ctx, const char *name), void *ctx)
     }
 }
 
-struct person_find { const char *want; bool found; };
+struct names_only { void (*fn)(void *ctx, const char *name); void *ctx; };
 
-static void person_match(void *ctx, const char *name)
+static void name_only(void *ctx, const char *name, const gs_id *id)
+{
+    (void)id;
+    struct names_only *n = ctx;
+    n->fn(n->ctx, name);
+}
+
+void gs_run_people_each(void (*fn)(void *ctx, const char *name), void *ctx)
+{
+    struct names_only n = { fn, ctx };
+    people_each(name_only, &n);
+}
+
+struct person_find { const char *want; bool found; gs_id id; };
+
+static void person_match(void *ctx, const char *name, const gs_id *id)
 {
     struct person_find *f = ctx;
-    if (strcmp(f->want, name) == 0)
+    if (!f->found && strcmp(f->want, name) == 0) {
         f->found = true;
+        f->id = *id;
+    }
+}
+
+/* A person's id from their name (capitals count, as at login). */
+static bool person_id(const char *name, gs_id *id)
+{
+    struct person_find f = { name, false, { { 0 } } };
+    people_each(person_match, &f);
+    *id = f.id;
+    return f.found;
 }
 
 bool gs_run_person(const char *name)
 {
-    struct person_find f = { name, false };
-    gs_run_people_each(person_match, &f);
-    return f.found;
-}
-
-/* Splits "a, b c" into names. Returns how many (at most max). */
-static int split_names(const char *text, char names[][GS_RUN_NAME_MAX], int max)
-{
-    int count = 0;
-    for (const char *w = text; *w;) {
-        while (*w == ',' || *w == ' ' || *w == '\t')
-            w++;
-        const char *e = w;
-        while (*e && *e != ',' && *e != ' ' && *e != '\t')
-            e++;
-        if (e > w && count < max && e - w < GS_RUN_NAME_MAX) {
-            memcpy(names[count], w, (usize)(e - w));
-            names[count][e - w] = '\0';
-            count++;
-        }
-        w = e;
-    }
-    return count;
+    gs_id id;
+    return person_id(name, &id);
 }
 
 void gs_run_names_text(char names[][GS_RUN_NAME_MAX], int count, char *out, usize size)
@@ -110,6 +129,19 @@ void gs_run_names_text(char names[][GS_RUN_NAME_MAX], int count, char *out, usiz
         if (i)
             strlcat(out, ", ", size);
         strlcat(out, names[i], size);
+    }
+}
+
+/* A list's ids, as package.info has them: "id, id". */
+static void ids_text(const struct gs_run_ids *ids, char *out, usize size)
+{
+    out[0] = '\0';
+    for (unsigned i = 0; i < ids->count; i++) {
+        char text[GS_ID_TEXT_SIZE];
+        gs_id_text(&ids->id[i], text);
+        if (i)
+            strlcat(out, ", ", size);
+        strlcat(out, text, size);
     }
 }
 
@@ -126,12 +158,12 @@ static bool may(const struct gs_file_info *info, int want)
     struct gs_user_info u;
     if (gs_get_user(&u) != GS_OK)
         return false;
-    if (u.uid == GS_UID_SYSTEM || u.group == GS_GROUP_ADMIN)
+    if (u.who & GS_WHO_ADMIN)
         return true;
     int letters;
-    if (info->owner == u.uid)
+    if (gs_id_same(&info->owner, &u.uid))
         letters = (info->permissions >> GS_PERM_OWNER_SHIFT) & GS_PERM_ALL;
-    else if (info->group == u.group)
+    else if (gs_id_same(&info->group, &u.group))
         letters = (info->permissions >> GS_PERM_GROUP_SHIFT) & GS_PERM_ALL;
     else
         letters = info->permissions & GS_PERM_ALL;
@@ -165,14 +197,24 @@ int gs_run_list_read(const char *package, struct gs_run_list *rl)
     if (err)
         return err;
 
-    char line[GS_RUN_LIST_MAX], binary[256];
+    static char line[GS_SETTINGS_MAX_VALUE + 1];
+    char binary[256];
+    struct gs_run_ids ids;
     if (gs_settings_text(s, GS_RUN_GROUPS, line, sizeof(line), NULL)) {
         rl->restricted = true;
-        rl->group_count = split_names(line, rl->groups, GS_RUN_NAMES_MAX);
+        if (!gs_run_ids_parse(line, &ids))
+            err = GS_ERR_BAD_FORMAT;
+        else
+            for (unsigned i = 0; i < ids.count; i++)
+                strlcpy(rl->groups[rl->group_count++], group_name(&ids.id[i]), GS_RUN_NAME_MAX);
     }
     if (gs_settings_text(s, GS_RUN_PEOPLE, line, sizeof(line), NULL)) {
         rl->restricted = true;
-        rl->people_count = split_names(line, rl->people, GS_RUN_NAMES_MAX);
+        if (!gs_run_ids_parse(line, &ids))
+            err = GS_ERR_BAD_FORMAT;
+        else
+            for (unsigned i = 0; i < ids.count; i++)
+                user_name(&ids.id[i], rl->people[rl->people_count++], GS_RUN_NAME_MAX);
     }
     gs_settings_text(s, GS_RIGHTS, rl->rights, sizeof(rl->rights), NULL);
     gs_settings_text(s, "binary", binary, sizeof(binary), NULL);
@@ -186,10 +228,11 @@ int gs_run_list_read(const char *package, struct gs_run_list *rl)
     struct gs_file_info prog;
     char prog_path[600];
     path_join(prog_path, sizeof(prog_path), package, binary);
-    rl->rights_count = pkg.owner == GS_UID_SYSTEM && file.owner == GS_UID_SYSTEM &&
+    const gs_id *system = builtin_id(GS_ID_SYSTEM);
+    rl->rights_count = gs_id_same(&pkg.owner, system) && gs_id_same(&file.owner, system) &&
                        binary[0] && gs_info(prog_path, &prog) == GS_OK &&
-                       prog.owner == GS_UID_SYSTEM;
-    return GS_OK;
+                       gs_id_same(&prog.owner, system);
+    return err;
 }
 
 /* ---- Changing ---- */
@@ -203,16 +246,15 @@ static int save(gs_settings *s)
 
 static int change(const char *package, bool people, const char *name, bool add)
 {
-    char proper[GS_RUN_NAME_MAX];
+    gs_id want;
     if (people) {
-        if (!gs_run_person(name))
+        if (!person_id(name, &want))
             return GS_ERR_NOT_FOUND;
-        strlcpy(proper, name, sizeof(proper));
     } else {
-        const char *g = gs_run_group(name);
-        if (!g)
+        int g = group_index(name);
+        if (g < 0)
             return GS_ERR_NOT_FOUND;
-        strlcpy(proper, g, sizeof(proper));
+        want = *builtin_id(group_ids[g]);
     }
 
     gs_settings *s;
@@ -223,44 +265,43 @@ static int change(const char *package, bool people, const char *name, bool add)
 
     const char *key = people ? GS_RUN_PEOPLE : GS_RUN_GROUPS;
     const char *other = people ? GS_RUN_GROUPS : GS_RUN_PEOPLE;
-    char line[GS_RUN_LIST_MAX], other_line[GS_RUN_LIST_MAX];
-    static char names[GS_RUN_NAMES_MAX + 1][GS_RUN_NAME_MAX];
+    static char line[GS_SETTINGS_MAX_VALUE + 1], other_line[GS_SETTINGS_MAX_VALUE + 1];
+    static struct gs_run_ids ids;
     bool had = gs_settings_text(s, key, line, sizeof(line), NULL);
     bool had_other = gs_settings_text(s, other, other_line, sizeof(other_line), NULL);
-    int count = had ? split_names(line, names, GS_RUN_NAMES_MAX) : 0;
+    ids.count = 0;
+    if (had && !gs_run_ids_parse(line, &ids)) {
+        gs_settings_close(s);
+        return GS_ERR_BAD_FORMAT;           /* fix it with open or close first */
+    }
 
     int at = -1;
-    for (int i = 0; i < count && at < 0; i++)
-        if (people ? strcmp(names[i], proper) == 0 : same_any_case(names[i], proper))
-            at = i;
+    for (unsigned i = 0; i < ids.count && at < 0; i++)
+        if (gs_id_same(&ids.id[i], &want))
+            at = (int)i;
 
     if (add) {
         if (at >= 0) {
             gs_settings_close(s);
             return GS_ERR_EXISTS;
         }
-        if (count >= GS_RUN_NAMES_MAX) {
+        if (ids.count >= GS_RUN_IDS_MAX) {
             gs_settings_close(s);
             return GS_ERR_TOO_BIG;
         }
-        strlcpy(names[count++], proper, GS_RUN_NAME_MAX);
+        ids.id[ids.count++] = want;
     } else {
         if (at < 0) {
             gs_settings_close(s);
             return GS_ERR_EXISTS;
         }
-        for (int i = at; i + 1 < count; i++)
-            strlcpy(names[i], names[i + 1], GS_RUN_NAME_MAX);
-        count--;
+        for (unsigned i = (unsigned)at; i + 1 < ids.count; i++)
+            ids.id[i] = ids.id[i + 1];
+        ids.count--;
     }
 
-    char text[GS_RUN_LIST_MAX + GS_RUN_NAME_MAX + 4];
-    gs_run_names_text(names, count, text, sizeof(text));
-    if (strlen(text) + strlen(key) + 3 >= GS_RUN_LIST_MAX) {
-        gs_settings_close(s);
-        return GS_ERR_TOO_BIG;          /* the kernel would skip the line */
-    }
-    err = gs_settings_set_text(s, key, text);
+    ids_text(&ids, line, sizeof(line));
+    err = gs_settings_set_text(s, key, line);
     /* Adding to an open app makes it restricted; the other line goes in
      * empty, so the file says plainly who else may run it: nobody. */
     if (err == GS_OK && add && !had && !had_other)

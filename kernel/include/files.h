@@ -8,6 +8,9 @@
 void files_start(void);
 bool files_mounted(void);
 const char *files_volume_name(void);
+/* This disk's id for the system or a built-in group (all zeros if there's
+ * no disk). */
+const gs_id *files_builtin(enum gs_builtin which);
 
 /* Every use of the filesystem by a task happens inside these. */
 struct gsfs *files_lock(void);

@@ -55,7 +55,6 @@ struct gsfs_node {
 /* Volumes */
 int  gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64 (*now)(void));
 int  gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*now)(void));
-/* An older volume is upgraded once, by whoever may write to it. */
 /* Lays out a version 7 UUID: 48 bits of milliseconds since 1970, then
  * 74 random bits (from `random`, 10 bytes), with the version and
  * variant bits set. Whoever mounts the disk for writing gives
@@ -65,6 +64,8 @@ const char *gsfs_volume_name(struct gsfs *fs);
 int  gsfs_rename_volume(struct gsfs *fs, const char *name);
 u64  gsfs_free_bytes(struct gsfs *fs);
 u64  gsfs_total_bytes(struct gsfs *fs);
+/* The ids this disk made for the system and the built-in groups. */
+const struct gs_builtin_ids *gsfs_builtin(struct gsfs *fs);
 
 /* Finding things. Paths are "/Volume Name/Folder/File" or relative
  * to the root: "Folder/File". Names are case sensitive. */

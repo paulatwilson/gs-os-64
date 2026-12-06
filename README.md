@@ -102,6 +102,10 @@ and the Toolbox for windowed programs.
   time.
 - **File ids**: every file and folder has its own id, a UUID (version 7),
   kept when it's renamed, moved or saved; a copy gets a new one.
+- **People and groups are ids too** (disk format 4): each person gets a
+  UUID, and each disk makes its own for the system and the built-in
+  groups. A new person who takes a removed person's name gets nothing of
+  theirs. Older disks are refused: `make new-disk`.
 - **Bells**: a program can sleep until any of several things happens,
   like the Amiga's signals. Each has 32 bells; it gives each thing it
   waits on a bell (a letterbox, the keyboard, the screen coming free),
@@ -122,14 +126,20 @@ and the Toolbox for windowed programs.
   draws their frames, and lets them be dragged, brought forward and
   closed. Try `windowtest` from the serial line (`/Apps/Window Test`,
   temporary). CLI mode is unchanged.
-- **Solitaire** (6 Dec 2026): Klondike on the desktop, in `/Apps/Solitaire`
+- **Music Shop, the sound server** (6 Dec 2026): `System/musicshop` plays every program's
+  sound, mixed: each program's own Ensoniq chip, Apple II speaker clicks and WAV
+  files, asked for with libgs calls (`musicshop.h`). init starts it first.
+  GS/BASIC, the startup chime and Solitaire use it; GS/Term no longer makes sound.
+- **Solitaire** (6 Dec 2026): Klondike on the desktop, in `/Apps/Games/Solitaire`
   (`userland/apps/solitaire.c`, drawn with Ink through the window server). The
   suits are four retro computers drawn as little machines: Apple ][ and ZX
   Spectrum in red, Commodore 64 and IBM PC in black; the backs carry the GS/OS
   64 badge. Drag cards, click the deck, double-click to send a card up,
   right-click to send everything up. Game menu: New Game, Undo, Draw One or
   Draw Three (kept in `Home/Settings/Solitaire.ini`). Moves and time in the
-  info bar; winning sets the cards bouncing.
+  info bar. Winning starts a feast: the deck spills across the table and the
+  court cards' gorilla, wisp and alien jump out and eat it, to our own 8-bit
+  tune.
 - **Toolbox programs on the desktop** (Phase 4 stage 6, piece 3, 6 Dec 2026): in
   Desktop mode, `open PROGRAM` (for example `open gsedit notes.txt`) launches a
   Toolbox program in real windows, with dialogs and alerts centred over their
@@ -567,7 +577,7 @@ On the disk:
 /Main Drive/System/Commands/       one package per command (program locked)
 /Main Drive/System/Utilities/     the system's apps: Scout, System Settings, Defrag
 /Main Drive/System/Icons/         the standard icons (SVG): folders, drives, Bin, documents
-/Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC, Solitaire
+/Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC; games in Apps/Games (Solitaire)
 ```
 
 ## Writing your own program

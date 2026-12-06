@@ -13,6 +13,7 @@
 #define GS_API_H
 
 #include "types.h"
+#include "gs_id.h"
 
 /* ---- Call numbers ---- */
 enum {
@@ -43,7 +44,7 @@ enum {
     GS_CALL_SYSTEM      = 24,   /* (struct gs_system_info *): memory and CPU */
     GS_CALL_SPAWN_AS    = 25,   /* (path, argc, argv, struct gs_identity *): system only */
     GS_CALL_GET_USER    = 26,   /* (struct gs_user_info *) */
-    GS_CALL_SET_OWNER   = 27,   /* (path, uid, group): admin only */
+    GS_CALL_SET_OWNER   = 27,   /* (path, gs_id *owner, gs_id *group): admin only */
     GS_CALL_SET_ACCESS  = 28,   /* (path, permissions): owner or admin */
     GS_CALL_STOP        = 29,   /* (task id) */
     GS_CALL_RANDOM      = 30,   /* (buf, len) */
@@ -97,13 +98,13 @@ enum {
 
 #define GS_RENAME_IN_FOLDER 1        /* second argument is a name in the same folder */
 
-/* ---- Users and groups ---- */
-#define GS_UID_SYSTEM       0          /* the system itself: init, login, tidy */
-#define GS_UID_FIRST_USER   1000
-#define GS_GROUP_SYSTEM     0
-#define GS_GROUP_ADMIN      1          /* can do everything */
-#define GS_GROUP_USERS      2
-#define GS_GROUP_GUEST      3
+/* ---- People and groups ----
+ * Each is an id (gs_id.h). The system's own and the built-in groups'
+ * are made fresh for each disk and kept in its header (gs_volume gives
+ * them). Programs needn't compare against them: the kernel says whether
+ * someone is the system or an admin with these bits. */
+#define GS_WHO_SYSTEM       0x01       /* the system itself: init, login, tidy */
+#define GS_WHO_ADMIN        0x02       /* the admin group, or the system: can do everything */
 
 /* ---- Access: C R U D X for the owner, the group and everyone ----
  * (see gsfs_format.h). GS_PERM_ values are one person's five letters. */
@@ -131,7 +132,7 @@ enum {
 #define GS_CONSOLE_STATUS   3          /* () -> open bits 0-7, front << 8, mine << 16 */
 #define GS_CONSOLE_SWITCH   4          /* (console): bring it to the front */
 #define GS_CONSOLE_REQUEST  5          /* (): ask login for another shell */
-#define GS_CONSOLE_NEW      6          /* (uid) -> console: system only (login) */
+#define GS_CONSOLE_NEW      6          /* (gs_id *person) -> console: system only (login) */
 #define GS_CONSOLE_CLOSE    7          /* (console): stops what's on it; system only */
 #define GS_CONSOLE_ATTACH   8          /* (console): move the caller to it; system only */
 #define GS_CONSOLE_REQUESTS 9          /* () -> new-shell requests waiting; clears them */
@@ -415,8 +416,8 @@ struct gs_file_info {
     u32  flags;
     u16  permissions;
     u16  reserved;
-    u32  owner;
-    u32  group;
+    gs_id owner;
+    gs_id group;
     u64  size;               /* data fork */
     u64  resource_size;
     u64  created;            /* seconds since 1970 */
@@ -430,7 +431,8 @@ struct gs_file_info {
 
 struct gs_task_info {
     int  id;
-    u32  uid;                /* who it runs as (real user) */
+    gs_id uid;               /* who it runs as (the person who started it) */
+    u32  who;                /* GS_WHO_...: about uid */
     char name[24];
     char state[12];          /* "Active", "Background", "Waiting" */
     u64  ticks;              /* CPU used, in heartbeats */
@@ -441,8 +443,8 @@ struct gs_task_info {
 };
 
 struct gs_identity {         /* for GS_CALL_SPAWN_AS */
-    u32  uid;
-    u32  group;
+    gs_id uid;
+    gs_id group;
     u32  colour;             /* 0 to 5: green, yellow, orange, red, purple, blue */
     char name[32];
     char home[256];
@@ -450,9 +452,10 @@ struct gs_identity {         /* for GS_CALL_SPAWN_AS */
 };
 
 struct gs_user_info {
-    u32  uid;                /* who the program is acting as */
-    u32  group;
-    u32  real_uid;           /* who started it */
+    gs_id uid;               /* who the program is acting as */
+    gs_id group;
+    gs_id real_uid;          /* who started it */
+    u32  who;                /* GS_WHO_...: about uid and group */
     u32  colour;
     char name[32];
     char home[256];
@@ -505,9 +508,10 @@ struct gs_post {             /* for GS_BOX_POST */
 
 struct gs_message {          /* filled in by GS_BOX_COLLECT */
     int  from_task;          /* stamped by the kernel */
-    u32  from_user;          /* the sender's user number (GS_UID_SYSTEM for the system) */
+    u32  from_who;           /* GS_WHO_...: about the sender */
     u32  length;
     u32  reserved;
+    gs_id from_user;         /* the person the sender acts as */
     u8   data[GS_MESSAGE_MAX];
 };
 
@@ -527,6 +531,7 @@ struct gs_volume_info {
     char name[256];
     u64  total_bytes;
     u64  free_bytes;
+    struct gs_builtin_ids builtin;   /* this disk's system and built-in group ids */
 };
 
 

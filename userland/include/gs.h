@@ -69,7 +69,8 @@ int  gs_random(void *buf, u64 len);
 /* ---- Users ---- */
 int  gs_get_user(struct gs_user_info *info);
 int  gs_spawn_as(const char *path, int argc, char **argv, const struct gs_identity *who);
-int  gs_set_owner(const char *path, u32 uid, u32 group);
+int  gs_set_owner(const char *path, const gs_id *owner, const gs_id *group);
+void gs_new_id(gs_id *id);                /* a fresh id (gs_id.h) */
 int  gs_set_access(const char *path, u32 permissions);
 int  gs_set_type(const char *path, const char *type);   /* needs U; see filetype */
 /* "I'm using this file, wait your turn": only one program at a time may
@@ -86,6 +87,7 @@ int  gs_release(const char *path);
 
 /* ---- Keyboard and screen ---- */
 int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */
+int  gs_console_new(const gs_id *person);   /* login: a console for them */
 int  gs_console_mirror(void *buf, u32 len);   /* GS/Term: screen bytes since last time */
 int  gs_console_type(const void *keys, u32 len);   /* the window server: keys for the front console */
 /* GS/Term in a window: give a shell console its own window and size (0, 0

@@ -27,8 +27,8 @@ int main(int argc, char **argv)
         printf(C_RED "  password: can't read the accounts (%s)" C_RESET "\n", gs_error_text(n));
         return 1;
     }
-    int mine = accounts_find_uid(list, n, me.real_uid);
-    bool admin = mine >= 0 && list[mine].group == GS_GROUP_ADMIN;
+    int mine = accounts_find_uid(list, n, &me.real_uid);
+    bool admin = mine >= 0 && gs_id_same(&list[mine].group, builtin_id(GS_ID_ADMIN_GROUP));
 
     int target = mine;
     if (argc == 2) {

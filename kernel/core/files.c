@@ -83,3 +83,9 @@ const char *files_volume_name(void)
 {
     return gsfs_volume_name(&fs);
 }
+
+/* Fixed once the disk is mounted, so no lock is needed. */
+const gs_id *files_builtin(enum gs_builtin which)
+{
+    return &gsfs_builtin(&fs)->id[which];
+}

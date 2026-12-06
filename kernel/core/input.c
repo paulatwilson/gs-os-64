@@ -161,7 +161,7 @@ i64 input_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
 {
     /* Only the system's own programs: everyone else gets keys and clicks
      * from the window server. */
-    if (!p || p->uid != GS_UID_SYSTEM)
+    if (!p || !is_system(p))
         return GS_ERR_DENIED;
     int me = task_current()->id;
 

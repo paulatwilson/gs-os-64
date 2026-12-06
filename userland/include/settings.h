@@ -38,7 +38,7 @@ typedef struct gs_settings gs_settings;
 
 #define GS_SETTINGS_MAX_FILE  (64 * 1024)   /* a bigger file isn't read */
 #define GS_SETTINGS_MAX_NAME  64
-#define GS_SETTINGS_MAX_VALUE 1024
+#define GS_SETTINGS_MAX_VALUE 1536            /* room for a run list of 32 ids */
 
 /* Home/Settings/<app>.ini. NULL if the app name isn't usable as a file
  * name (empty, has a /, starts with a dot) or memory ran out. */

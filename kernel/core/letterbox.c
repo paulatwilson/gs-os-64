@@ -39,7 +39,7 @@
 
 struct box {
     int   task;                       /* the owner's task id; 0 when free */
-    u32   uid;                        /* the owner's user */
+    gs_id uid;                        /* who the owner acts as */
     int   who;                        /* GS_POST_... */
     char  name[GS_BOX_NAME];
     struct gs_message *queue;         /* GS_BOX_HOLDS messages, oldest at `first` */
@@ -76,7 +76,7 @@ static int check_name(struct process *p, const char *name)
     if (slash && (slash == name || slash[1] == 0))
         return GS_ERR_BAD_NAME;                  /* "/x" or "paul/" */
 
-    if (p->uid == GS_UID_SYSTEM)
+    if (is_system(p))
         return GS_OK;                            /* the system may open any name */
     if (!slash)
         return GS_ERR_DENIED;                    /* plain names are the system's */
@@ -180,6 +180,7 @@ static i64 box_post(struct process *p, int me, u64 post_u)
         return GS_ERR_BAD_ADDRESS;
     m.from_task = me;                         /* the stamp: the sender can't choose these */
     m.from_user = p->uid;
+    m.from_who = who_bits(&p->uid, &p->gid);
     m.length = post.length;
 
     lock_take(&boxes_lock);
@@ -192,8 +193,8 @@ static i64 box_post(struct process *p, int me, u64 post_u)
     } else {
         struct box *b = &boxes[i];
         bool allowed = b->who == GS_POST_ANYONE ||
-                       p->uid == GS_UID_SYSTEM ||
-                       (b->who == GS_POST_SAME_USER && p->uid == b->uid);
+                       is_system(p) ||
+                       (b->who == GS_POST_SAME_USER && gs_id_same(&p->uid, &b->uid));
         if (!allowed) {
             r = GS_ERR_DENIED;
         } else if (b->count == GS_BOX_HOLDS) {

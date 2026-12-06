@@ -26,7 +26,8 @@ static int others_programs(void)
         return 0;
     int n = gs_tasks(list, 64), count = 0;
     for (int i = 0; i < n; i++)
-        if (list[i].is_program && list[i].uid != GS_UID_SYSTEM && list[i].uid != me.real_uid)
+        if (list[i].is_program && !(list[i].who & GS_WHO_SYSTEM) &&
+            !gs_id_same(&list[i].uid, &me.real_uid))
             count++;
     return count;
 }

@@ -11,8 +11,8 @@
 
 struct account {
     char name[ACCOUNT_NAME_MAX];
-    u32  uid;
-    u32  group;              /* GS_GROUP_ADMIN, _USERS or _GUEST */
+    gs_id uid;               /* theirs alone, made when the account is */
+    gs_id group;             /* this disk's admin, users or guest group */
     u32  colour;             /* 0 to 5 */
     char mode[8];            /* "cli" or "desktop" */
     u8   salt[16];
@@ -28,8 +28,7 @@ void accounts_home(const struct account *a, char *out, usize size);
 int  accounts_load(struct account *list, int max, int *bad_line);
 int  accounts_save(const struct account *list, int count);
 int  accounts_find(const struct account *list, int count, const char *name);
-int  accounts_find_uid(const struct account *list, int count, u32 uid);
-u32  accounts_next_uid(const struct account *list, int count);
+int  accounts_find_uid(const struct account *list, int count, const gs_id *uid);
 
 void account_set_password(struct account *a, const char *password);
 bool account_check_password(const struct account *a, const char *password);
@@ -41,11 +40,16 @@ bool account_name_reserved(const char *name);
 /* Makes the home folder (and its Startup folder) owned by the user. */
 int  account_make_home(const struct account *a);
 
-const char *group_name(u32 group);
+/* This disk's id for the system or a built-in group (gs_id.h). */
+const gs_id *builtin_id(enum gs_builtin which);
+/* "system", "admin", "users", "guest", or "unknown". */
+const char *group_name(const gs_id *group);
 
 /* The public System/Users list: anyone may read it. */
 int  users_list_save(const struct account *list, int count);
-void user_name(u32 uid, char *out, usize size);    /* "paul", or the number */
+/* "paul", "system", or "unknown" for someone with no account here (a file
+ * from another disk, say). */
+void user_name(const gs_id *uid, char *out, usize size);
 
 /* ---- Pictures: each person's own (System/Pictures/People) ---- */
 #define GS_PICTURE_NAME_MAX 64
@@ -65,6 +69,6 @@ int  account_give_picture(const struct account *a, const struct account *all, in
 /* ---- Colours: each person's own (System Settings), 0 to 5 ---- */
 int  account_colour(const struct account *a);
 /* At random, one nobody else (but skip_uid) has where it can. */
-int  account_pick_colour(const struct account *all, int count, u32 skip_uid);
+int  account_pick_colour(const struct account *all, int count, const gs_id *skip_uid);
 
 #endif

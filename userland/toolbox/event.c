@@ -8,7 +8,6 @@
  * with here and never reach the program. */
 
 #include "tb_private.h"
-#include "settings.h"
 
 static bool started, quitting;
 
@@ -149,72 +148,22 @@ static bool start(bool popup)
     if (!popup)                       /* a pop-up's owner isn't asked */
         listening = gs_quit(GS_QUIT_LISTEN, 1) == GS_OK;
     needs_paint = true;
+    if (!popup)
+        tbr_start();
     return true;
 }
 
 bool tb_start(void)       { return start(false); }
 bool tb_start_popup(void) { return start(true); }
 
-/* ---- Reopening after a restart (tb_reopen_files) ---- */
-
-#define REOPEN_MAX 32
-static char *reopen[REOPEN_MAX];
-static int reopen_count = -1;          /* -1: never said, so reopen with no files */
-
-void tb_reopen_files(int count, const char *const *paths)
-{
-    for (int i = 0; i < reopen_count; i++)
-        free(reopen[i]);
-    reopen_count = 0;
-    for (int i = 0; i < count && reopen_count < REOPEN_MAX; i++) {
-        usize n = strlen(paths[i]) + 1;
-        char *copy = malloc(n);
-        if (copy) {
-            memcpy(copy, paths[i], n);
-            reopen[reopen_count++] = copy;
-        }
-    }
-}
-
-/* Writes this program into Home/Settings/Reopen.ini: "Program <tag>" is
- * how it was started, "Program <tag> file <n>" each file to give it.
- * Login reads them at the next desktop login and empties the file. The
- * tag is random: programs are asked to quit one at a time, and the
- * settings file keeps every copy's lines. */
-static void remember_for_reopen(void)
-{
-    if (gs_argc < 1 || !gs_argv || !gs_argv[0])
-        return;
-    gs_settings *s = gs_settings_open("Reopen");
-    if (!s)
-        return;
-    u32 tag = 0;
-    gs_random(&tag, sizeof(tag));
-    char name[GS_SETTINGS_MAX_NAME + 1];
-    snprintf(name, sizeof(name), "Program %08x", tag);
-    gs_settings_set_text(s, name, gs_argv[0]);
-    int files = reopen_count >= 0 ? reopen_count : 0;
-    for (int i = 0; i < files; i++) {
-        char key[GS_SETTINGS_MAX_NAME + 1];
-        snprintf(key, sizeof(key), "%s file %d", name, i + 1);
-        gs_settings_set_text(s, key, reopen[i]);
-    }
-    gs_settings_save(s);
-    gs_settings_close(s);
-}
-
 void tb_end(void)
 {
     if (!started)
         return;
-    /* Ending because the system asked (and nobody said Cancel): a
-     * desktop program is opened again at the next login. A program that
-     * was never told its files is given the ones it was started with. */
-    if (quit_given && tbx_graphics && gs_on_desktop()) {
-        if (reopen_count < 0)
-            tb_reopen_files(gs_argc > 1 ? gs_argc - 1 : 0, (const char *const *)gs_argv + 1);
-        remember_for_reopen();
-    }
+    /* Ended because the system asked (and nobody said Cancel): its line
+     * stays, so it's opened again at the next login. Quit by the person:
+     * the line goes. */
+    tbr_end(quit_given);
     tbx_screen_end();
     tbm_end();
     started = false;
@@ -233,6 +182,7 @@ void tb_cancel_quit(void)
     if (quit_given || quit_held)
         gs_quit(GS_QUIT_REPLY, GS_QUIT_CANCELLED);
     quit_given = quit_held = false;
+    tbr_hold(false);                 /* the session goes on: keep the line up to date */
 }
 
 /* ---- Alerts and dialogs during a quit ----
@@ -288,6 +238,7 @@ void tbe_modal_wait(u64 wait, struct tbx_input *in)
     if (in->kind == TBX_QUIT) {
         gs_quit(GS_QUIT_REPLY, GS_QUIT_ASKING);
         quit_held = true;
+        tbr_hold(true);
         in->kind = TBX_NOTHING;
     }
 }
@@ -325,8 +276,10 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             *e = queue[queue_head];
             queue_head = (queue_head + 1) % QUEUE;
             queue_count--;
-            if (e->kind == TB_EVENT_QUIT)
+            if (e->kind == TB_EVENT_QUIT) {
                 quit_given = true;
+                tbr_hold(true);
+            }
             return true;
         }
 
@@ -363,6 +316,7 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         if (in.kind == TBX_QUIT) {       /* the system asks politely */
             gs_quit(GS_QUIT_REPLY, GS_QUIT_SEEN);
             quit_given = true;
+            tbr_hold(true);              /* windows closed from here on still reopen */
             e->kind = TB_EVENT_QUIT;
             return true;
         }

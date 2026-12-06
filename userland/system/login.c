@@ -203,8 +203,8 @@ static void setup(void)
         strlcpy(a.mode, "desktop", sizeof(a.mode));
     }
 
-    a.uid = GS_UID_FIRST_USER;
-    a.group = GS_GROUP_ADMIN;
+    gs_new_id(&a.uid);
+    a.group = *builtin_id(GS_ID_ADMIN_GROUP);
     account_set_password(&a, password);
     memset(password, 0, sizeof(password));
 
@@ -248,7 +248,7 @@ static int personal_settings(const struct account *a, const char *home, char *mo
         if (!had_mode)
             gs_settings_set_text(s, GS_SET_START_IN, mode);
         if (gs_settings_save(s) == GS_OK && is_new)
-            gs_set_owner(path, a->uid, a->group);    /* theirs, not the system's */
+            gs_set_owner(path, &a->uid, &a->group);    /* theirs, not the system's */
     }
     gs_settings_close(s);
     return colour;
@@ -263,13 +263,13 @@ static void start_as(const char *path, const char *name, const struct gs_identit
 }
 
 /* Stop everything a user left running. */
-static void stop_all(u32 uid)
+static void stop_all(const gs_id *uid)
 {
     for (int tries = 0; tries < 50; tries++) {
         struct gs_task_info list[32];
         int n = gs_tasks(list, 32), left = 0;
         for (int i = 0; i < n; i++) {
-            if (list[i].is_program && list[i].uid == uid && strcmp(list[i].state, "Done") != 0) {
+            if (list[i].is_program && gs_id_same(&list[i].uid, uid) && strcmp(list[i].state, "Done") != 0) {
                 gs_stop(list[i].id);
                 left++;
             }
@@ -347,48 +347,6 @@ static int box = -1;                  /* our letterbox, "login" */
 static int power_after;               /* GS_POWER_... chosen from the desktop's badge menu, 0 if none */
 static char reopen_file[600];         /* the person's Home/Settings/Reopen.ini, "" outside a session */
 
-/* ---- Reopening what was open (the Toolbox's tb_reopen_files) ----
- * Desktop programs the system asked to quit write themselves into
- * Reopen.ini as "Program <tag> = how it was started", with "Program
- * <tag> file <n> = a file" for each document. At the next desktop login
- * each is opened again, as `open` would, then the file is emptied so
- * nothing opens twice. Scout isn't in the list's hands: login starts it. */
-#define REOPEN_ARGS 34
-
-static void reopen_programs(const struct gs_identity *who, const char *open_path,
-                            const char *scout)
-{
-    gs_settings *s = gs_settings_open_file(reopen_file);
-    if (!s)
-        return;
-    char name[GS_SETTINGS_MAX_NAME + 1];
-    for (int i = 0; gs_settings_name_at(s, i, name, sizeof(name)); i++) {
-        if (strncmp(name, "Program ", 8) != 0 || strchr(name + 8, ' '))   /* not "... file n" */
-            continue;
-        static char program[GS_SETTINGS_MAX_VALUE + 1];
-        static char files[REOPEN_ARGS - 2][GS_SETTINGS_MAX_VALUE + 1];
-        if (!gs_settings_text(s, name, program, sizeof(program), NULL) || !program[0] ||
-            strcmp(program, scout) == 0)
-            continue;
-        char *args[REOPEN_ARGS + 1];
-        int argc = 0;
-        args[argc++] = "open";
-        args[argc++] = program;
-        for (int f = 0; f < REOPEN_ARGS - 2; f++) {
-            char key[GS_SETTINGS_MAX_NAME + 16];
-            snprintf(key, sizeof(key), "%s file %d", name, f + 1);
-            if (!gs_settings_text(s, key, files[f], sizeof(files[f]), NULL))
-                break;
-            args[argc++] = files[f];
-        }
-        args[argc] = NULL;
-        int id = gs_spawn_as(open_path, argc, args, who);
-        if (id >= 0)
-            gs_wait(id);              /* open returns at once; the program runs on */
-    }
-    gs_settings_close(s);
-}
-
 /* Tell the window server a desktop session starts (d) or ends (NULL). */
 static void tell_desktop(const struct account *a, const char *home)
 {
@@ -404,6 +362,142 @@ static void tell_desktop(const struct account *a, const char *home)
     gs_box_post(WINDOWSERVER_BOX, &d, sizeof(d));
 }
 
+/* ---- Reopening what was open (desktop-spec, "Reopening windows") ----
+ * The Toolbox keeps each desktop program's windows in the person's
+ * Reopen.ini as they change ("Program <tag> = how it was started", then
+ * "Program <tag> file <n> = a file or folder"), and login keeps the
+ * number of GS/Term windows there ("GS Term windows = 2"). Nothing is
+ * done at logout or shutdown. At a desktop login the list is read, a
+ * fresh one is started, and everything in it is opened again: Scout's
+ * folders go to the Scout login starts. */
+#define REOPEN_PROGRAMS 16
+#define REOPEN_FILES    32
+#define TERM_WINDOWS    "GS Term windows"
+
+struct reopen {
+    char *program;
+    char *files[REOPEN_FILES];
+    int count;
+};
+
+static char *copy_of(const char *s)
+{
+    usize n = strlen(s) + 1;
+    char *c = malloc(n);
+    if (c)
+        memcpy(c, s, n);
+    return c;
+}
+
+static bool is_scout(const char *program, const char *scout)
+{
+    if (strcmp(program, scout) == 0)
+        return true;
+    const char *name = path_name(program);
+    const char *want = "scout";
+    for (; *name && *want; name++, want++)
+        if ((*name | 0x20) != *want)
+            return false;
+    return !*name && !*want;
+}
+
+/* Reads the list: the programs (Scout's folders gathered into `scout_args`)
+ * and the number of GS/Term windows. */
+static int read_reopen(struct reopen *list, const char *scout, struct reopen *scout_args,
+                       int *terms)
+{
+    int n = 0;
+    *terms = 0;
+    gs_settings *s = gs_settings_open_file(reopen_file);
+    if (!s)
+        return 0;
+    i64 t = gs_settings_number(s, TERM_WINDOWS, 0);
+    *terms = t < 0 ? 0 : t > GS_CONSOLES - 1 ? GS_CONSOLES - 1 : (int)t;
+    char name[GS_SETTINGS_MAX_NAME + 1];
+    static char value[GS_SETTINGS_MAX_VALUE + 1];
+    for (int i = 0; gs_settings_name_at(s, i, name, sizeof(name)); i++) {
+        if (strncmp(name, "Program ", 8) != 0 || strchr(name + 8, ' '))
+            continue;                 /* not a program line ("... file 1") */
+        if (!gs_settings_text(s, name, value, sizeof(value), NULL) || !value[0])
+            continue;
+        struct reopen *r = is_scout(value, scout) ? scout_args : n < REOPEN_PROGRAMS ? &list[n] : NULL;
+        if (!r)
+            continue;
+        if (r != scout_args && !(r->program = copy_of(value)))
+            continue;
+        for (int f = 0; r->count < REOPEN_FILES; f++) {
+            char key[GS_SETTINGS_MAX_NAME + 16];
+            snprintf(key, sizeof(key), "%s file %d", name, f + 1);
+            if (!gs_settings_text(s, key, value, sizeof(value), NULL))
+                break;
+            char *c = copy_of(value);
+            if (c)
+                r->files[r->count++] = c;
+        }
+        if (r != scout_args)
+            n++;
+    }
+    gs_settings_close(s);
+    return n;
+}
+
+/* A fresh, empty list, the person's own (login is the system, and the
+ * person's programs must be able to write it). */
+static void fresh_reopen(const struct account *a)
+{
+    gs_delete(reopen_file);
+    if (gs_create(reopen_file, "INI") == GS_OK) {
+        gs_set_owner(reopen_file, &a->uid, &a->group);
+        gs_set_access(reopen_file, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
+    }
+}
+
+/* `open PROGRAM ARGS...` as the person, as Scout and the shell would. */
+static void open_as(const struct gs_identity *who, const char *open_path, const char *program,
+                    const char *first, struct reopen *r)
+{
+    char *args[REOPEN_FILES + 4];
+    int argc = 0;
+    args[argc++] = "open";
+    args[argc++] = (char *)program;
+    if (first)
+        args[argc++] = (char *)first;
+    for (int f = 0; f < r->count; f++)
+        args[argc++] = r->files[f];
+    args[argc] = NULL;
+    int id = gs_spawn_as(open_path, argc, args, who);
+    if (id < 0 || gs_wait(id) != 0) {     /* open returns at once; the program runs on */
+        if (first) {                      /* Scout */
+            gs_serial_loud();
+            printf(C_RED "  Couldn't start Scout. Use open scout from the shell to try again."
+                   C_RESET "\n");
+        }
+    }
+}
+
+static void free_reopen(struct reopen *r)
+{
+    free(r->program);
+    for (int f = 0; f < r->count; f++)
+        free(r->files[f]);
+    memset(r, 0, sizeof(*r));
+}
+
+/* Keeps the number of GS/Term windows in the list, when it changes. */
+static void note_terms(int count)
+{
+    static int noted = -1;
+    if (!reopen_file[0] || count == noted)
+        return;
+    gs_settings *s = gs_settings_open_file(reopen_file);
+    if (!s)
+        return;
+    gs_settings_set_number(s, TERM_WINDOWS, count);
+    if (gs_settings_save(s) == GS_OK)
+        noted = count;
+    gs_settings_close(s);
+}
+
 /* Letters during a session: the desktop's badge menu (from the window
  * server). Returns true to end the session. */
 static bool session_letters(void)
@@ -412,7 +506,7 @@ static bool session_letters(void)
     bool end = false;
     while (box >= 0 && gs_box_collect(box, &m, 0) >= 0) {
         struct login_message l;
-        if (m.from_user != GS_UID_SYSTEM || m.length < sizeof(u32))
+        if (!(m.from_who & GS_WHO_SYSTEM) || m.length < sizeof(u32))
             continue;
         memset(&l, 0, sizeof(l));
         memcpy(&l, m.data, m.length < sizeof(l) ? m.length : sizeof(l));
@@ -422,8 +516,6 @@ static bool session_letters(void)
          * so a program with unsaved work can ask "Save changes?" (its
          * Cancel keeps the session going). */
         char who[64];
-        if (reopen_file[0])
-            gs_delete(reopen_file);   /* filled again by the programs that quit */
         if (gs_quit_programs(true, who, sizeof(who)) == GS_ERR_QUIT) {
             printf(C_RED "  %s cancelled by %s." C_RESET "\n",
                    l.kind == LOGIN_LOG_OUT ? "Log out" : l.kind == LOGIN_RESTART ? "Restart"
@@ -450,7 +542,7 @@ static void session(struct account *a, int index, int count)
 
     /* Shell 1 gets its own console. Login moves onto it just long
      * enough to say welcome, so the welcome is part of that shell. */
-    int first = gs_console(GS_CONSOLE_NEW, (int)a->uid);
+    int first = gs_console_new(&a->uid);
     if (first < 0) {
         printf(C_RED "  Couldn't open a console: %s" C_RESET "\n", gs_error_text(first));
         return;
@@ -531,24 +623,37 @@ static void session(struct account *a, int index, int count)
         }
     }
 
+    int reopen_terms = 0;
     if (desktop) {
         tell_desktop(a, home);
-        /* Run the normal GUI launcher as the signed-in person so Scout
-         * gets both their identity and the kernel's desktop launch flag. */
+        /* What was open last time, then a fresh list for this session. */
         char scout[sizeof(path)];
         path_join(scout, sizeof(scout), root, "System/Utilities/Scout");
         path_join(path, sizeof(path), root, "System/Commands/open");
-        char *args[] = { "open", scout, "--desktop" };
-        int launcher = gs_spawn_as(path, 3, args, &who);
-        if (launcher < 0 || gs_wait(launcher) != 0) {
-            gs_serial_loud();
-            printf(C_RED "  Couldn't start Scout. Use open scout from the shell to try again."
-                   C_RESET "\n");
+        static struct reopen list[REOPEN_PROGRAMS], scout_args;
+        int count = read_reopen(list, scout, &scout_args, &reopen_terms);
+        fresh_reopen(a);
+        /* Run the normal GUI launcher as the signed-in person so Scout
+         * gets both their identity and the kernel's desktop launch flag. */
+        open_as(&who, path, scout, "--desktop", &scout_args);
+        free_reopen(&scout_args);
+        for (int i = 0; i < count; i++) {
+            open_as(&who, path, list[i].program, NULL, &list[i]);
+            free_reopen(&list[i]);
         }
-        reopen_programs(&who, path, scout);
     }
-    /* Used once: in CLI mode too, so an old list can't come back later. */
-    gs_delete(reopen_file);
+
+    /* The GS/Term windows that were open: each a new shell, as GS Term
+     * in Utilities would make. */
+    for (int i = 0; i < reopen_terms; i++) {
+        int c = gs_console_new(&a->uid);
+        if (c < 0)
+            break;
+        if (open_shell(&who, c, root, NULL))
+            open_window(c, root);
+        else
+            gs_console(GS_CONSOLE_CLOSE, c);
+    }
 
     /* Console 0 is behind the shell now: clearing it here wipes its
      * record (the login prompts), so nobody sees them after logout. */
@@ -562,7 +667,7 @@ static void session(struct account *a, int index, int count)
          * from Apps). On the desktop each opens in a window of its own. */
         int wanted = gs_console(GS_CONSOLE_REQUESTS, 0);
         for (int i = 0; i < wanted; i++) {
-            int c = gs_console(GS_CONSOLE_NEW, (int)a->uid);
+            int c = gs_console_new(&a->uid);
             if (c < 0)
                 break;
             if (open_shell(&who, c, root, NULL)) {
@@ -596,6 +701,12 @@ static void session(struct account *a, int index, int count)
             shells[c] = -1;
             gs_console(GS_CONSOLE_CLOSE, c);    /* stops anything left on it */
         }
+        if (desktop && !logout) {     /* the list keeps the number of GS/Term windows */
+            int open = 0;
+            for (int c = 1; c < GS_CONSOLES; c++)
+                open += windows[c] >= 0;
+            note_terms(open);
+        }
         if (session_letters())
             logout = true;
         if (logout || !left)
@@ -624,7 +735,7 @@ static void session(struct account *a, int index, int count)
             windows[c] = -1;
         }
     }
-    stop_all(a->uid);
+    stop_all(&a->uid);
     reopen_file[0] = '\0';
     if (desktop)
         tell_desktop(NULL, NULL);
@@ -773,7 +884,7 @@ static void quiet_serial(void)
  * when its password is right. */
 static int letter(const struct gs_message *m, int count, int *who)
 {
-    if (m->from_user != GS_UID_SYSTEM || m->length < sizeof(struct login_message))
+    if (!(m->from_who & GS_WHO_SYSTEM) || m->length < sizeof(struct login_message))
         return NOBODY;
     struct login_message l;
     memcpy(&l, m->data, sizeof(l));
@@ -828,7 +939,7 @@ static void wait_for_window(int count)
         struct gs_message m;
         while (gs_box_collect(box, &m, 0) >= 0) {
             struct login_message l;
-            if (m.from_user != GS_UID_SYSTEM || m.length < sizeof(l))
+            if (!(m.from_who & GS_WHO_SYSTEM) || m.length < sizeof(l))
                 continue;
             memcpy(&l, m.data, sizeof(l));
             if (l.kind == LOGIN_ON_SCREEN) {
