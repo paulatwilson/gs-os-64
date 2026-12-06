@@ -660,13 +660,44 @@ What you see: in Desktop mode, `open tbdemo` (or `open gsedit notes.txt`, `open 
 **Known, and for later:**
 
 - No menus on the desktop yet (step 3): menu shortcuts work, Ctrl-Space does nothing there, and the text-only Window menu isn't added.
-- The info bar and key bar don't show on the desktop yet (the frame draws them, piece 5), so Standard File's folder line and TextEdit's "Line 3 of 13" are missing. Title-bar controls (tbdemo's "edited") sit in a row of their own at the top.
+- (Fixed the same day: the info bar and key bar now show, in the frame; see "The frame, as in the designs".) Title-bar controls (tbdemo's "edited") sit in a row of their own at the top.
 - A click in a text area gives it the keys but doesn't yet move the cursor to where you clicked; selecting by dragging isn't there either.
-- Alerts have an empty title bar with close and zoom boxes (the window server's usual frame).
+- (Fixed the same day: alerts have no title bar, as in the designs.)
 - Wide characters (Chinese, emoji) aren't in Ada.64 or Ada.64 Mono: they show as boxes or ?.
 - `open` in CLI mode (with a screen but no desktop session) starts the program, which is refused and ends without a word. To make it say so, the window server would need to answer "is there a desktop for me?".
 - No resizing or zoom yet (step 4). `print("\a")` beeps go nowhere (alert beeps are stage 9).
 - Not tested on your Mac.
+
+### The frame, as in the designs (6 Dec 2026, Paul's choice A: brought forward from piece 5)
+
+The window server now draws each window's frame as in `docs/designs.html` (Window, Task Manager), measured from its drawing:
+
+- **The window:** dark (#2c2c38), with 8-point rounded corners. A window's picture is clipped to the rounded corners at the bottom (and at the top for alerts), blended into what's behind.
+- **The title bar:** 28 points, #383848, the title in white in Ada.64 at 12 points. Six rainbow pinstripes (1.5 points, 3.5 apart) run either side of the title, from 34 points in, with a gap round the title.
+- **The close box:** a 14-point red square with a 1.5-point edge and a pale red inside (the red a quarter strong over the title bar). **The zoom box:** the same in green, with a smaller 8-point box in its top left corner.
+- **A window at the back:** no stripes, its title grey, and its boxes grey outlines, as GS/OS did. (The designs only show the front window; this is my reading. Paul to confirm.)
+- **The info bar:** a 16-point strip (#32323f) under the title bar, its words in Ada.64 at 11 points (#a8a8b8). A tab in the words puts the rest on the right, as in the design ("6 items … 412 GB free"). **The key bar:** the same strip along the bottom. Each shows only when the program sets words for it, so the frame grows by 16 points. Both drag the window, as the title bar does.
+- **Alerts** have no title bar, as in the designs: the rounded box with its coloured strip and a faint edge (`WS_WINDOW_ALERT`, `gs_window_new_alert`).
+- New letter: `WINDOWSERVER_SET_TEXT` (`struct ws_window_text`, `gs_window_text`), which the Toolbox sends when `tb_set_info` or `tb_set_key_bar` change. So TextEdit's "Line 3 of 13 · Column 7" and the key bars show on the desktop.
+- Still to come with resizing (step 4): the resize grip, scroll bars and auto-hide.
+
+Tested in QEMU at 2 dots a point: `tbdemo`'s three windows (the front with stripes, the others plain), notes.txt's info bar following the cursor and its key bar, the floating window's close box closing it, Find's dialog, a Note alert and the "Save changes?" Caution alert with no title bar, and `windowtest`'s windows in the new frame.
+
+### Speed (6 Dec 2026, being measured; Paul's choice A: measure first, then fix the biggest cause)
+
+Paul found the desktop jerky on his Mac. What's known:
+
+- The GPU (virtio-gpu in 2D) only shows the finished picture and the pointer. All drawing is done by the CPU: Ink in each program, and the window server putting the windows together.
+- QEMU was running with no `-accel`, so on the M1 it works through every ARM instruction in software.
+
+Built to measure:
+
+- **`make run ACCEL=hvf`** (Makefile): `-accel hvf -cpu host`, so GS/OS runs on the M1 itself through macOS's Hypervisor.framework. The kernel already uses the virtual timer (the one hvf gives a guest), starts at EL1 or EL2, and powers off through PSCI with `hvc`, so it may run as it is. **Not known:** it can't be tried in the cloud workspace (Linux, no hvf).
+- **Frame Times** (the badge menu, temporary): ticked, the menu bar shows how many times a second the window server drew the screen, and on average how long drawing took and how long showing it took (copying it to the display), with the slowest, over the last second.
+
+First numbers (cloud workspace, emulated, 2560 by 1440 at 2 dots a point, dragging `tbdemo`'s window about): **5 a second, draw 118 ms, show 1 ms, slowest 180 ms.** So the time goes on the window server's own drawing, not on the GPU's copying. Likely causes, to check after Paul's numbers: each step of a drag redraws one rectangle covering both where the window was and where it went; every frame fills its whole window shape with Ink before the picture covers it; and the emulated CPU.
+
+To measure on the Mac: Frame Times on, drag a window about for a few seconds, and read the bar; then the same with `make run ACCEL=hvf`.
 
 ## Stages
 

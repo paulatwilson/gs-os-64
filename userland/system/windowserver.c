@@ -300,8 +300,6 @@ static void send_events(void)
 #define GREY_TEXT      INK_HEX(0x8a8a96)
 #define WHITE          INK_HEX(0xffffff)
 #define HIGHLIGHT      INK_HEX(0x009ddc)
-#define FRAME          INK_HEX(0x2a2a34)
-#define FRAME_BACK     INK_HEX(0x24242e)
 
 #define FONT_PATH      "System/Fonts/Ada.64"
 #define SMALL          13.0f
@@ -313,10 +311,18 @@ static void send_events(void)
 #define MENU_W         150.0f
 #define ITEM_H         24.0f
 #define MENU_PAD       5.0f
-#define TITLE_H        22                /* points: the title bar */
-#define EDGE_W         1                 /* points: the frame's edge */
-#define BOX            12.0f             /* close and zoom boxes */
-#define BOX_IN         8.0f              /* from the frame's side */
+/* The frame (docs/designs.html, Window), in points. */
+#define TITLE_H        28                /* the title bar */
+#define BAR_TEXT_H     16                /* the info bar, and the key bar */
+#define CORNER         8.0f              /* the window's rounded corners */
+#define BOX            14.0f             /* close and zoom boxes */
+#define BOX_IN         12.0f             /* from the frame's side */
+#define BOX_TOP        8.0f              /* from the frame's top */
+#define STRIPES_IN     34.0f             /* pinstripes start this far in from each side */
+#define TITLE_BAR      INK_HEX(0x383848)
+#define TEXT_BAR       INK_HEX(0x32323f)
+#define BAR_WORDS      INK_HEX(0xa8a8b8)
+#define DIM_BOX        INK_HEX(0x6a6a80)
 #define CASCADE        24                /* points between cascaded windows */
 #define KEEP_SHOWING   40                /* points of a title bar kept on the screen */
 
@@ -338,6 +344,9 @@ struct window {
     u32 *pics[2];
     int  shown;                          /* the picture on screen, -1 until the first SHOW */
     bool modal;                          /* a dialog: its program's other windows wait */
+    bool alert;                          /* no title bar */
+    char info[WS_TEXT_MAX];              /* the info bar's words, "" for none */
+    char keys[WS_TEXT_MAX];              /* the key bar's */
 };
 
 static bool desktop;                     /* a desktop session is on */
@@ -371,10 +380,13 @@ static void damage(i32 x, i32 y, i32 w, i32 h)
     if (y + h > dmg_y1) dmg_y1 = y + h;
 }
 
-static i32 frame_w(const struct window *w) { return (i32)w->w + 2 * pts(EDGE_W); }
-static i32 frame_h(const struct window *w) { return (i32)w->h + pts(TITLE_H) + pts(EDGE_W); }
-static i32 inside_x(const struct window *w) { return w->x + pts(EDGE_W); }
-static i32 inside_y(const struct window *w) { return w->y + pts(TITLE_H); }
+static i32 info_h(const struct window *w) { return w->info[0] ? pts(BAR_TEXT_H) : 0; }
+static i32 keys_h(const struct window *w) { return w->keys[0] ? pts(BAR_TEXT_H) : 0; }
+static i32 frame_w(const struct window *w) { return (i32)w->w; }
+static i32 title_h(const struct window *w) { return w->alert ? 0 : pts(TITLE_H); }
+static i32 frame_h(const struct window *w) { return title_h(w) + info_h(w) + (i32)w->h + keys_h(w); }
+static i32 inside_x(const struct window *w) { return w->x; }
+static i32 inside_y(const struct window *w) { return w->y + title_h(w) + info_h(w); }
 
 static void damage_window(const struct window *w)
 {
@@ -395,8 +407,17 @@ static float middle(float y, float size)
 
 static bool menu_open;
 static int menu_item = -1;
-static const char *const menu_names[3] = { "Log Out", "Restart", "Shut Down" };
-#define MENU_ITEMS 3
+static const char *const menu_names[4] = { "Log Out", "Restart", "Shut Down", "Frame Times" };
+#define MENU_ITEMS 4
+
+/* Frame Times (temporary, for measuring speed; desktop-spec, "Speed"):
+ * the bar shows how many times a second the screen was drawn again, and
+ * on average how long drawing it here took and how long showing it took
+ * (copying it to the display), with the slowest, over the last second. */
+static bool timing;
+static u64 t_since, t_draw, t_show, t_worst;
+static u32 t_frames;
+static char timing_text[96];
 
 static void draw_bar(ink_canvas *c, float ox, float oy, float sw)
 {
@@ -425,6 +446,11 @@ static void draw_bar(ink_canvas *c, float ox, float oy, float sw)
     float nw = ink_text_width(font, SMALL, name);
     ink_text(c, font, SMALL, whole(sw - CLOCK_RIGHT - tw - 20 - nw) - ox, middle(BAR_H / 2.0f, SMALL) - oy,
              name, GREY_TEXT);
+    if (timing && timing_text[0]) {
+        float fw = ink_text_width(font, SMALL, timing_text);
+        ink_text(c, font, SMALL, whole(sw - CLOCK_RIGHT - tw - 40 - nw - fw) - ox,
+                 middle(BAR_H / 2.0f, SMALL) - oy, timing_text, HIGHLIGHT);
+    }
 }
 
 static float menu_h(void) { return MENU_PAD * 2 + ITEM_H * MENU_ITEMS; }
@@ -443,6 +469,9 @@ static void draw_menu(ink_canvas *c, float ox, float oy)
         if (font)
             ink_text(c, font, SMALL, MENU_X + 16 - ox, middle(y + ITEM_H / 2, SMALL) - oy, menu_names[i],
                      i == menu_item ? WHITE : TEXT);
+        if (font && i == 3 && timing)            /* ticked while on */
+            ink_text(c, font, SMALL, MENU_X + MENU_W - 26 - ox, middle(y + ITEM_H / 2, SMALL) - oy,
+                     "\xe2\x9c\x93", i == menu_item ? WHITE : TEXT);
     }
 }
 
@@ -451,25 +480,104 @@ static void damage_menu(void)
     damage(0, 0, pts((i32)(MENU_X + MENU_W + 2)), pts((i32)(BAR_H + 4 + menu_h())));
 }
 
-/* The frame: a plain one for now (piece 4 brings the pinstripes). */
+/* A ring: the round rectangle less one `width` inside it. */
+static void ring(ink_canvas *c, float x, float y, float w, float h, float r, float width,
+                 ink_colour colour)
+{
+    ink_path *outer = ink_new_path(), *inner = ink_new_path();
+    if (outer && inner) {
+        ink_add_round_rect(outer, x, y, w, h, r);
+        ink_add_round_rect(inner, x + width, y + width, w - 2 * width, h - 2 * width,
+                           r > width ? r - width : 0);
+        ink_fill_cut(c, outer, inner, colour);
+    }
+    ink_dispose_path(outer);
+    ink_dispose_path(inner);
+}
+
+/* `a` laid over `b`, a quarter strong: the boxes' pale fill. */
+static ink_colour tint(ink_colour a, ink_colour b)
+{
+    u32 r = (((a >> 16) & 0xff) + 3 * ((b >> 16) & 0xff)) / 4;
+    u32 g = (((a >> 8) & 0xff) + 3 * ((b >> 8) & 0xff)) / 4;
+    u32 bl = ((a & 0xff) + 3 * (b & 0xff)) / 4;
+    return INK_RGB(r, g, bl);
+}
+
+/* An info bar or key bar's words: a tab puts the rest on the right. */
+static void bar_words(ink_canvas *c, const char *text, float x, float y, float fw)
+{
+    if (!font || !text[0])
+        return;
+    char left[WS_TEXT_MAX];
+    strlcpy(left, text, sizeof(left));
+    char *tab = strchr(left, '\t');
+    if (tab)
+        *tab = '\0';
+    float base = middle(y + BAR_TEXT_H / 2.0f, 11.0f);
+    ink_text(c, font, 11.0f, x + 10, base, left, BAR_WORDS);
+    if (tab && tab[1]) {
+        float tw = ink_text_width(font, 11.0f, tab + 1);
+        ink_text(c, font, 11.0f, whole(x + fw - 10 - tw), base, tab + 1, BAR_WORDS);
+    }
+}
+
+/* The frame, as in the designs: a dark rounded window; the title bar
+ * with the rainbow pinstripes either side of the title, the close box (a
+ * red square, pale inside) and the zoom box (a green box with a smaller
+ * one in its corner); the info bar under it and the key bar along the
+ * bottom, when the program sets them. A window at the back has no
+ * stripes and grey boxes, as on the IIgs. */
 static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy, bool is_front)
 {
     float s = (float)scale();
     float x = w->x / s - ox, y = w->y / s - oy;
     float fw = frame_w(w) / s, fh = frame_h(w) / s;
-    ink_rect(c, x, y, fw, fh, EDGE);
-    ink_rect(c, x + EDGE_W, y + EDGE_W, fw - 2 * EDGE_W, TITLE_H - EDGE_W, is_front ? FRAME : FRAME_BACK);
-    float by = y + (TITLE_H - BOX) / 2;
-    ink_rect(c, x + BOX_IN, by, BOX, BOX, is_front ? ink_rainbow[3] : EDGE);              /* close: red */
-    ink_rect(c, x + fw - BOX_IN - BOX, by, BOX, BOX, is_front ? ink_rainbow[0] : EDGE);   /* zoom: green */
-    ink_rect(c, x + fw - BOX_IN - BOX + 3, by + 3, BOX - 6, BOX - 6, is_front ? FRAME : FRAME_BACK);
-    if (font && w->title[0]) {
-        float tw = ink_text_width(font, SMALL, w->title);
-        float room = fw - 2 * (BOX_IN + BOX + 8);
-        if (tw <= room)
-            ink_text(c, font, SMALL, whole(x + (fw - tw) / 2), middle(y + TITLE_H / 2.0f, SMALL),
-                     w->title, is_front ? TEXT : GREY_TEXT);
+    ink_round_rect(c, x, y, fw, fh, CORNER, PANEL);
+    if (w->alert)                        /* the alert draws its own strip; its edge goes on top */
+        return;
+    ink_round_rect(c, x, y, fw, TITLE_H + CORNER, CORNER, TITLE_BAR);
+    ink_rect(c, x, y + TITLE_H, fw, CORNER, PANEL);
+    if (w->info[0]) {
+        ink_rect(c, x, y + TITLE_H, fw, BAR_TEXT_H, TEXT_BAR);
+        bar_words(c, w->info, x, y + TITLE_H, fw);
     }
+    if (w->keys[0]) {
+        float ky = y + fh - BAR_TEXT_H;
+        ink_round_rect(c, x, ky - CORNER, fw, BAR_TEXT_H + CORNER, CORNER, TEXT_BAR);
+        bar_words(c, w->keys, x, ky, fw);
+    }
+
+    /* The title, and the stripes up to a gap round it. */
+    float tw = font && w->title[0] ? ink_text_width(font, 12.0f, w->title) : 0;
+    float room = fw - 2 * STRIPES_IN - 20;
+    if (tw > room)
+        tw = 0;                          /* too narrow: stripes only */
+    float tx = whole(x + (fw - tw) / 2);
+    if (tw > 0)
+        ink_text(c, font, 12.0f, tx, y + 19, w->title, is_front ? WHITE : GREY_TEXT);
+    if (is_front) {
+        float left_end = tw > 0 ? tx - 10 : x + fw - STRIPES_IN;
+        float right_start = tw > 0 ? tx + tw + 10 : left_end;
+        for (int i = 0; i < 6; i++) {
+            float sy = y + 6 + i * 3.5f;
+            if (left_end > x + STRIPES_IN)
+                ink_rect(c, x + STRIPES_IN, sy, left_end - (x + STRIPES_IN), 1.5f, ink_rainbow[i]);
+            if (x + fw - STRIPES_IN > right_start)
+                ink_rect(c, right_start, sy, x + fw - STRIPES_IN - right_start, 1.5f, ink_rainbow[i]);
+        }
+    }
+
+    /* The boxes. */
+    float cx = x + BOX_IN, zx = x + fw - BOX_IN - BOX, by = y + BOX_TOP;
+    ink_colour red = is_front ? ink_rainbow[3] : DIM_BOX, green = is_front ? ink_rainbow[0] : DIM_BOX;
+    if (is_front) {
+        ink_round_rect(c, cx, by, BOX, BOX, 1, tint(red, TITLE_BAR));
+        ink_round_rect(c, zx, by, BOX, BOX, 1, tint(green, TITLE_BAR));
+    }
+    ring(c, cx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, red);
+    ring(c, zx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, green);
+    ring(c, zx - 0.75f, by - 0.75f, 8 + 1.5f, 8 + 1.5f, 1.5f, 1.5f, green);
 }
 
 /* Copy the part of a window's picture inside the area being drawn. */
@@ -485,8 +593,40 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
     const u32 *pic = w->pics[w->shown];
     u32 *dots = (u32 *)screen.pixels;
     u32 stride = screen.row_bytes / 4;
-    for (i32 y = y0; y < y1; y++)
-        memcpy(dots + (u64)y * stride + x0, pic + (u64)(y - iy) * w->w + (x0 - ix), (u64)(x1 - x0) * 4);
+    /* With no key bar the inside's bottom corners are the window's: they
+     * are rounded, blending into what's behind. */
+    i32 r = w->keys[0] ? 0 : pts((i32)CORNER);
+    i32 rt = w->alert ? pts((i32)CORNER) : 0;    /* an alert's top corners too */
+    i32 bottom = iy + (i32)w->h;
+    for (i32 y = y0; y < y1; y++) {
+        u32 *to = dots + (u64)y * stride;
+        const u32 *from = pic + (u64)(y - iy) * w->w - ix;
+        bool at_bottom = r && y >= bottom - r, at_top = rt && y < iy + rt;
+        if (!at_bottom && !at_top) {
+            memcpy(to + x0, from + x0, (u64)(x1 - x0) * 4);
+            continue;
+        }
+        float dy = at_top ? (float)(iy + rt - y) - 0.5f : (float)(y - (bottom - r)) + 0.5f;
+        i32 rr = at_top ? rt : r;
+        for (i32 x = x0; x < x1; x++) {
+            float dx = x < ix + rr ? (float)(ix + rr - x) - 0.5f
+                     : x >= ix + (i32)w->w - rr ? (float)(x - (ix + (i32)w->w - rr)) + 0.5f : 0;
+            float cover = 1;
+            if (dx > 0) {
+                cover = (float)rr - sqrtf(dx * dx + dy * dy) + 0.5f;
+                cover = cover < 0 ? 0 : cover > 1 ? 1 : cover;
+            }
+            if (cover >= 1) {
+                to[x] = from[x];
+            } else if (cover > 0) {
+                u32 a = from[x], b = to[x], k = (u32)(cover * 256);
+                u32 red = (((a >> 16) & 0xff) * k + ((b >> 16) & 0xff) * (256 - k)) >> 8;
+                u32 green = (((a >> 8) & 0xff) * k + ((b >> 8) & 0xff) * (256 - k)) >> 8;
+                u32 blue = ((a & 0xff) * k + (b & 0xff) * (256 - k)) >> 8;
+                to[x] = 0xff000000u | red << 16 | green << 8 | blue;
+            }
+        }
+    }
 }
 
 /* Draw everything in the damaged area again, and show it. */
@@ -508,6 +648,7 @@ static void paint(void)
     if (x0 >= x1 || y0 >= y1)
         return;
 
+    u64 started = gs_uptime();
     ink_canvas c;
     u32 stride = screen.row_bytes / 4;
     ink_canvas_init(&c, (u32 *)screen.pixels + (u64)y0 * stride + x0, x1 - x0, y1 - y0, (int)stride, s);
@@ -520,11 +661,33 @@ static void paint(void)
                 continue;
             draw_frame(&c, w, ox, oy, order[i] == front);
             draw_inside(w, x0, y0, x1 - x0, y1 - y0);
+            if (w->alert)                /* a faint edge, as in the designs */
+                ring(&c, w->x / (float)s - ox, w->y / (float)s - oy, frame_w(w) / (float)s,
+                     frame_h(w) / (float)s, CORNER, 0.8f, EDGE);
         }
         draw_bar(&c, ox, oy, (float)screen.width / s);
         draw_menu(&c, ox, oy);
     }
+    u64 drawn = gs_uptime();
     gs_screen_show((u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0));
+    if (timing) {
+        u64 now = gs_uptime();
+        t_frames++;
+        t_draw += drawn - started;
+        t_show += now - drawn;
+        if (now - started > t_worst)
+            t_worst = now - started;
+        if (now - t_since >= 1000) {
+            snprintf(timing_text, sizeof(timing_text),
+                     "%u a second  \xc2\xb7  draw %lu ms  \xc2\xb7  show %lu ms  \xc2\xb7  slowest %lu ms",
+                     (u32)(t_frames * 1000 / (now - t_since)), (unsigned long)(t_draw / t_frames),
+                     (unsigned long)(t_show / t_frames), (unsigned long)t_worst);
+            t_since = now;
+            t_frames = 0;
+            t_draw = t_show = t_worst = 0;
+            damage(0, 0, (i32)screen.width, pts(BAR_H));   /* shown at the next drawing */
+        }
+    }
 }
 
 static void paint_all(void)
@@ -680,14 +843,14 @@ static void place(struct window *w, int index, const struct ws_new_window *m)
 {
     i32 x, y;
     if (m->place == WS_PLACE_AT) {
-        x = pts(m->x) - pts(EDGE_W);
+        x = pts(m->x);
         y = pts(m->y) - pts(TITLE_H);
     } else if (m->place == WS_PLACE_CENTRE) {
         int p = m->parent >= 0 ? find_window(w->task, (u32)m->parent) : -1;
         if (p >= 0 && p != index) {      /* over the window it belongs to */
             const struct window *o = &windows[p];
             x = o->x + (frame_w(o) - frame_w(w)) / 2;
-            y = o->y + pts(TITLE_H) + ((i32)o->h - frame_h(w)) / 3;
+            y = o->y + title_h(o) + ((i32)o->h - frame_h(w)) / 3;
         } else {
             x = ((i32)screen.width - frame_w(w)) / 2;
             y = pts(BAR_H) + ((i32)screen.height - pts(BAR_H) - frame_h(w)) / 3;
@@ -777,6 +940,7 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     w->h = m->height * (u32)scale();
     w->shown = -1;
     w->modal = (m->flags & WS_WINDOW_MODAL) != 0;
+    w->alert = (m->flags & WS_WINDOW_ALERT) != 0;
     memcpy(w->box, m->box, sizeof(w->box));
     w->box[sizeof(w->box) - 1] = '\0';
     memcpy(w->title, m->title, sizeof(w->title));
@@ -887,16 +1051,18 @@ static int window_at(i32 x, i32 y, int *part)
         if (x < w->x || y < w->y || x >= w->x + frame_w(w) || y >= w->y + frame_h(w))
             continue;
         i32 s = scale();
-        i32 by = w->y + pts(TITLE_H) / 2 - (i32)(BOX * s) / 2;
-        if (y < inside_y(w)) {
-            *part = PART_TITLE;
-            if (y >= by && y < by + (i32)(BOX * s)) {
+        i32 by = w->y + (i32)(BOX_TOP * s);
+        if (y < w->y + title_h(w) + info_h(w)) {
+            *part = PART_TITLE;              /* the info bar drags too */
+            if (y >= by - s && y < by + (i32)(BOX * s) + s) {
                 if (x >= w->x + (i32)(BOX_IN * s) - s && x < w->x + (i32)((BOX_IN + BOX) * s) + s)
                     *part = PART_CLOSE;
                 else if (x >= w->x + frame_w(w) - (i32)((BOX_IN + BOX) * s) - s &&
                          x < w->x + frame_w(w) - (i32)(BOX_IN * s) + s)
                     *part = PART_ZOOM;
             }
+        } else if (y >= inside_y(w) + (i32)w->h) {
+            *part = PART_TITLE;              /* the key bar: drags, as the title does */
         } else {
             *part = PART_INSIDE;
         }
@@ -939,6 +1105,14 @@ static void choose(int item)
         tell_login(LOGIN_RESTART);
     else if (item == 2)
         tell_login(LOGIN_SHUT_DOWN);
+    else if (item == 3) {
+        timing = !timing;
+        t_since = gs_uptime();
+        t_frames = 0;
+        t_draw = t_show = t_worst = 0;
+        timing_text[0] = '\0';
+        damage(0, 0, (i32)screen.width, pts(BAR_H));
+    }
 }
 
 static void desktop_button(bool down, u16 button)
@@ -1106,6 +1280,22 @@ static void window_letter(const struct gs_message *m, u32 kind)
             struct ws_show s;
             memcpy(&s, m->data, sizeof(s));
             show_window(m, &s);
+        }
+        break;
+    case WINDOWSERVER_SET_TEXT:
+        if (m->length >= sizeof(struct ws_window_text)) {
+            struct ws_window_text t;
+            memcpy(&t, m->data, sizeof(t));
+            t.text[sizeof(t.text) - 1] = '\0';
+            int i = find_window(m->from_task, t.window);
+            if (i < 0 || t.which > WS_KEY_BAR)
+                break;
+            struct window *w = &windows[i];
+            if (w->shown >= 0)
+                damage_window(w);            /* its size may change */
+            strlcpy(t.which == WS_INFO_BAR ? w->info : w->keys, t.text, WS_TEXT_MAX);
+            if (w->shown >= 0)
+                damage_window(w);
         }
         break;
     case WINDOWSERVER_CLOSE_WINDOW:

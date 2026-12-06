@@ -367,6 +367,63 @@ Known:
 - **Shapes draw only on Hi-Res**, not Double or Super Hi-Res, as in Applesoft.
 - **`STORE`, `RECALL` and `&` still answer `?NOT SUPPORTED ERROR`** (tape and machine code).
 
+## Stage 7, part 2 done: the Apple II speaker (6 Dec 2026)
+
+**Paul's choice (6 Dec 2026):** sound in three parts: the Apple II way (the speaker), the IIgs way (the Ensoniq chip, through its addresses), then new commands on top. Only system programs may play sound, so GS/Term plays it for BASIC. The kernel got one small change for this: `gs_sound_add` (the `GS_SOUND_MORE` flag) adds samples to the end of the sound playing, so a stream has no gaps (1688bb5).
+
+| What | What it does |
+| --- | --- |
+| `PEEK(-16336)`, `POKE -16336,0` (or 49200) | Clicks the speaker |
+| `CHR$(7)`, `CALL -198`, errors | The bell: 1,000 Hz for 0.1 s, as an Apple II's |
+
+How it works:
+
+- **Clicks are timed by a pretend Apple II clock,** because we run far faster than an Apple II. Each statement takes 1 ms of it, as in Applesoft, and a second click in one statement 0.2 ms more. So a click loop gives about the note it gave on an Apple II (`X = PEEK(-16336): NEXT` is about 227 Hz).
+- **Clicks close together make a burst,** sent to GS/Term as `click;<id>;<more>;<gap>x<count>,...`. A burst ends after 0.1 s of the clock with no click, or when the program waits for a key or ends. While clicking, the program can't run more than 0.3 s ahead of the sound.
+- **GS/Term makes the samples** (48,000 a second): the speaker moves one way, then the other, at each click, and drifts back to the middle in between. It adds a quarter of a second at a time to what's playing.
+- **The id** goes up with every code (the time in ms, times 1000). The kernel plays a console's output again when it comes back to the front; GS/Term skips ids it has had, and ids over a second old.
+
+Tested:
+
+- On the Mac (sanitisers on): all 262 unit tests pass and all 90 samples give the same results as before, with no sanitiser errors.
+- In QEMU, with the sound written to a WAV file and measured: a `PEEK` loop at about 227 Hz for 0.9 s, the bell at 1,000 Hz for 0.1 s, and three notes made with delay loops.
+
+Known:
+
+- **Machine-code tone routines** (`POKE`d in, then `CALL 768`, say) don't sound: we have no 6502.
+- **Only the console in front is heard.**
+
+## Stage 7, part 3 done: the IIgs's Ensoniq chip (6 Dec 2026)
+
+**Paul's choice (6 Dec 2026):** BASIC keeps a copy of the chip and sends GS/Term only the changes; GS/Term makes the sound.
+
+A program reaches the chip as on a IIgs, through the Sound GLU:
+
+| Address | What it does |
+| --- | --- |
+| 49212 ($C03C) | Control: bit 6 the chip's 64 KB memory (else its registers), bit 5 the address goes up by one after each byte, bits 0-3 the volume |
+| 49213 ($C03D) | Data. A read gives the byte fetched by the read before, as on a IIgs (so the first read after setting the address is spare) |
+| 49214, 49215 | The address, low and high |
+
+The chip's rules (32 voices, wave tables of 256 bytes to 32 KB, free-run, one-shot and swap, a 0 byte stopping a voice) are in `userland/include/ensoniq.h`, which BASIC and GS/Term both use, so they agree. They follow MAME's es5503, written again.
+
+How it works:
+
+- **BASIC's copy runs by the clock,** brought up to time when it's read or written. So a program can see a one-shot voice stop (bit 0 of its control register).
+- **GS/Term gets `doc` codes:** registers written (sent at the end of each statement), memory bytes (sent before the next register, as they make no sound alone), and the volume. Each console has its own chip in GS/Term, made when first used; only the front console's plays.
+- **Changing consoles:** GS/Term only sees the console in front. While ours isn't, BASIC sends nothing; when it comes back (checked when keys are read), it sends the registers and the changed memory again.
+- **GS/Term mixes the chip and the clicks** in pieces of 20 ms, about 0.12 s ahead.
+
+Tested:
+
+- On the Mac (sanitisers on): all 262 unit tests pass and all 90 samples give the same results as before, with no sanitiser errors. My own test: a wave written and read back, a voice started and stopped, a one-shot voice stopping by itself.
+- In QEMU, with the sound written to a WAV file and measured: a triangle wave at 440 Hz, then 440 and 554 Hz together (a chord). Quiet while another console was in front, playing again when it came back. A one-shot voice ended by itself.
+
+Known:
+
+- **Sync mode plays as free-run, the output channels are mixed into one,** and interrupts can only be read (`$E0`), as BASIC has no way to take them.
+- **Up to about 0.12 s late,** as GS/Term keeps that much waiting to play.
+
 ## Open questions
 
 None yet.

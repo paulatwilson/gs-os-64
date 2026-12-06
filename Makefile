@@ -3,6 +3,7 @@
 #   make run        boot GS/OS 64 in QEMU, via our own boot loader: a window
 #                   shows the screen, the text login stays in Terminal
 #   make run-text   the same with no screen at all (quick CLI, test scripts)
+#   make run ACCEL=hvf   on a Mac: run on the M1 itself (much faster), not emulated
 #   make run-kernel boot the kernel directly (skips the boot loader)
 #   make new-disk   throw away the disk image and make a fresh one
 #   make clean      remove build files (keeps the disk image)
@@ -236,7 +237,18 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 # file.locking=on: QEMU locks the disk image while GS/OS runs, so mkvol
 # (and so make) won't change it underneath a running system. On a Mac,
 # QEMU says it's using "POSIX file locks" because of this: that's fine.
-QEMU_FLAGS := -M virt -cpu cortex-a76 -m 512M -echr 0x1d \
+# ACCEL=hvf (on a Mac): run GS/OS on the M1 itself through macOS's
+# Hypervisor.framework, rather than QEMU working through every
+# instruction in software. Much faster, if GS/OS runs under it: being
+# measured (desktop-spec, "Speed"). make run ACCEL=hvf
+ACCEL ?=
+ifeq ($(ACCEL),hvf)
+  QEMU_CPU := -accel hvf -cpu host
+else
+  QEMU_CPU := -cpu cortex-a76
+endif
+
+QEMU_FLAGS := -M virt $(QEMU_CPU) -m 512M -echr 0x1d \
               -global virtio-mmio.force-legacy=false \
               -drive file=$(DISK),format=raw,if=none,id=hd0,file.locking=on \
               -device virtio-blk-device,drive=hd0

@@ -95,6 +95,7 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_CLOSE_WINDOW 12   /* program -> window server: struct ws_window */
 #define WINDOWSERVER_SET_TITLE    13   /* program -> window server: struct ws_window */
 #define WINDOWSERVER_FRONT        14   /* program -> window server: struct ws_window: bring it forward */
+#define WINDOWSERVER_SET_TEXT     15   /* program -> window server: struct ws_window_text */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
@@ -110,6 +111,7 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
  * it's up, a click on any of that program's other windows only brings
  * it forward. Every other program carries on. */
 #define WS_WINDOW_MODAL 1
+#define WS_WINDOW_ALERT 2              /* an alert: no title bar, as in the designs */
 
 struct ws_new_window {
     u32  kind;                         /* WINDOWSERVER_NEW_WINDOW */
@@ -135,6 +137,19 @@ struct ws_window {
     u32  kind;                         /* WINDOWSERVER_CLOSE_WINDOW, _SET_TITLE or _FRONT */
     u32  window;
     char title[WS_TITLE_MAX];          /* SET_TITLE */
+};
+
+/* The words the frame shows for a window: the info bar under the title
+ * (a tab splits it: the part after goes on the right) and the key bar
+ * along the bottom. Empty: no bar. */
+#define WS_INFO_BAR     0
+#define WS_KEY_BAR      1
+#define WS_TEXT_MAX     160
+struct ws_window_text {
+    u32  kind;                         /* WINDOWSERVER_SET_TEXT */
+    u32  window;
+    u32  which;                        /* WS_INFO_BAR or WS_KEY_BAR */
+    char text[WS_TEXT_MAX];
 };
 
 struct ws_desktop {
@@ -181,12 +196,17 @@ int  gs_window_new(struct gs_window *w, const char *box_name, u32 number, const 
  * program's number for it), and modal (WS_WINDOW_MODAL). */
 int  gs_window_new_dialog(struct gs_window *w, const char *box_name, u32 number, const char *title,
                           u32 width, u32 height, u32 parent);
+/* The same for an alert: modal, and with no title bar. */
+int  gs_window_new_alert(struct gs_window *w, const char *box_name, u32 number,
+                         u32 width, u32 height, u32 parent);
 /* The picture to draw into next, or -1 if neither is free yet (wait for
  * a WS_FREE). Each picture is width by height dots, width dots a row. */
 int  gs_window_back(struct gs_window *w);
 /* Picture `which` is drawn: show it. (x, y, wide, high: what changed.) */
 int  gs_window_show(struct gs_window *w, int which, i32 x, i32 y, i32 wide, i32 high);
 int  gs_window_title(struct gs_window *w, const char *title);
+/* The info bar or key bar's words (WS_INFO_BAR, WS_KEY_BAR); "" for none. */
+int  gs_window_text(struct gs_window *w, u32 which, const char *text);
 /* Takes it off the screen and lets go of its pictures. */
 int  gs_window_close(struct gs_window *w);
 /* A letter from the window server: if it's window events, copies them

@@ -44,6 +44,7 @@
 
 #include "gs.h"
 #include "math.h"
+#include "ensoniq.h"
 
 /* ---- Errors ---- */
 
@@ -446,14 +447,19 @@ static u32 run_gap, run_n;                    /* clicks not yet in click_text */
 static char click_text[320];
 static int click_len;
 
+static u64 next_sound_id(void)
+{
+    u64 id = gs_uptime() * 1000;
+    sound_id = id > sound_id ? id : sound_id + 1;
+    return sound_id;
+}
+
 static void click_send(bool more)
 {
     if (!click_len && more)
         return;
-    u64 id = gs_uptime() * 1000;
-    sound_id = id > sound_id ? id : sound_id + 1;
     char head[64];
-    int n = snprintf(head, sizeof(head), "\x1b]6464;click;%lu;%d;", (unsigned long)sound_id, more);
+    int n = snprintf(head, sizeof(head), "\x1b]6464;click;%lu;%d;", (unsigned long)next_sound_id(), more);
     emit(head, n);
     emit(click_text, click_len);
     emits("\x1b\\");
@@ -508,8 +514,232 @@ static void speaker_click(void)
     }
 }
 
+/* ---- Sound: the IIgs's Ensoniq chip ----
+ * A IIgs program reaches the chip (ensoniq.h) through the Sound GLU:
+ *   49212 ($C03C)  control: bit 6 the chip's memory (else its registers),
+ *                  bit 5 the address goes up by one after each byte,
+ *                  bits 0-3 the volume
+ *   49213 ($C03D)  data. Reading gives the byte fetched by the last read
+ *                  (so the first read after setting the address is spare)
+ *   49214, 49215   the address, low and high
+ * We keep a copy of the chip, brought up to time (by the clock) before
+ * it's read or written, so a program can see a voice stop. GS/Term makes
+ * the sound from its own copy, sent as `doc;<id>;<op>;<data>`:
+ *   w  registers written: 4 hex digits each, register then value
+ *   s  the same, but only set (nothing starts): to bring GS/Term's copy
+ *      up to date
+ *   m<address>  memory bytes, 2 hex digits each
+ *   v  the volume, 0 to 15
+ * Registers go at the end of each statement; memory waits until a
+ * register goes (it makes no sound alone), and goes first. GS/Term only
+ * sees the console in front, so while ours isn't, nothing is sent; when
+ * it comes back, the registers and the changed memory are sent again. */
+static struct doc *doc;                       /* made when first used */
+static u8 glu_ctrl = 15, glu_data;
+static u16 glu_addr;
+static u64 doc_ms;                            /* our copy's time */
+static char doc_regs[320];                    /* registers written, not yet sent */
+static int doc_regs_len;
+static u8 doc_mem[128];                       /* memory written, from doc_mem_at */
+static int doc_mem_len, doc_mem_at;
+static bool in_front = true, doc_behind;      /* GS/Term's copy is out of date */
+static u8 doc_pages[256];                     /* memory pages written while behind */
+
+static bool doc_make(void)
+{
+    if (!doc) {
+        doc = malloc(sizeof(*doc));
+        if (!doc)
+            return false;
+        doc_reset(doc);
+        doc_ms = gs_uptime();
+    }
+    return true;
+}
+
+static void doc_catch_up(void)                /* run our copy to now */
+{
+    u64 now = gs_uptime();
+    if (doc_running(doc)) {
+        u64 ms = now - doc_ms;
+        if (ms > 60000)
+            ms = 60000;
+        for (u64 n = ms * doc_rate(doc) / 1000; n > 0 && doc_running(doc); n--)
+            doc_step(doc);
+    }
+    doc_ms = now;
+}
+
+static void doc_code(const char *op, const char *data, int len)
+{
+    char head[64];
+    int n = snprintf(head, sizeof(head), "\x1b]6464;doc;%lu;%s;", (unsigned long)next_sound_id(), op);
+    emit(head, n);
+    emit(data, len);
+    emits("\x1b\\");
+    code_sent(n + len + 2);
+}
+
+static const char hex_digits[] = "0123456789ABCDEF";
+
+static int put_hex4(char *t, int r, int v)    /* register and value: 4 hex digits */
+{
+    t[0] = hex_digits[r >> 4 & 15];
+    t[1] = hex_digits[r & 15];
+    t[2] = hex_digits[v >> 4 & 15];
+    t[3] = hex_digits[v & 15];
+    return 4;
+}
+
+static void doc_send_mem(int at, const u8 *b, int n)
+{
+    const char *hex = hex_digits;
+    char t[260], op[8];
+    for (int i = 0; i < n; i++) {
+        t[2 * i] = hex[b[i] >> 4];
+        t[2 * i + 1] = hex[b[i] & 15];
+    }
+    snprintf(op, sizeof(op), "m%d", at);
+    doc_code(op, t, 2 * n);
+}
+
+static void doc_flush(void)                   /* what's waiting, to GS/Term */
+{
+    if (doc_mem_len) {
+        doc_send_mem(doc_mem_at, doc_mem, doc_mem_len);
+        doc_mem_len = 0;
+    }
+    if (doc_regs_len) {
+        doc_code("w", doc_regs, doc_regs_len);
+        doc_regs_len = 0;
+    }
+}
+
+static void doc_mem_write(int at, u8 v)
+{
+    doc->ram[at] = v;
+    if (!in_front) {
+        doc_pages[at >> 8] = 1;
+        doc_behind = true;
+        return;
+    }
+    if (doc_mem_len && (at != doc_mem_at + doc_mem_len || doc_mem_len == (int)sizeof(doc_mem))) {
+        doc_send_mem(doc_mem_at, doc_mem, doc_mem_len);
+        doc_mem_len = 0;
+    }
+    if (!doc_mem_len)
+        doc_mem_at = at;
+    doc_mem[doc_mem_len++] = v;
+}
+
+static void doc_reg_write(int r, u8 v)
+{
+    doc_catch_up();
+    doc_write(doc, r, v, true);
+    if (!in_front) {
+        doc_behind = true;
+        return;
+    }
+    if (doc_regs_len > (int)sizeof(doc_regs) - 4)
+        doc_flush();
+    doc_regs_len += put_hex4(doc_regs + doc_regs_len, r & 0xff, v);
+}
+
+static void doc_volume(void)
+{
+    if (!in_front) {
+        doc_behind = true;
+        return;
+    }
+    char v[4];
+    doc_code("v", v, snprintf(v, sizeof(v), "%d", glu_ctrl & 15));
+}
+
+/* Our console came back to the front: GS/Term's copy again. */
+static void doc_resend(void)
+{
+    doc_behind = false;
+    doc_catch_up();
+    for (int p = 0; p < 256; p++)
+        if (doc_pages[p]) {
+            doc_pages[p] = 0;
+            doc_send_mem(p << 8, doc->ram + (p << 8), 128);
+            doc_send_mem((p << 8) + 128, doc->ram + (p << 8) + 128, 128);
+        }
+    char t[320];
+    int n = 0;
+    for (int r = 0; r < 0xE2; r++) {
+        if (r == 0xE0)
+            continue;
+        n += put_hex4(t + n, r, doc->reg[r]);
+        if (n > (int)sizeof(t) - 5) {
+            doc_code("s", t, n);
+            n = 0;
+        }
+    }
+    if (n)
+        doc_code("s", t, n);
+    doc_volume();
+}
+
+static void check_front(void)                 /* is our console in front? */
+{
+    int s = gs_console(GS_CONSOLE_STATUS, 0);
+    if (s < 0)
+        return;
+    in_front = (s >> 8 & 0xff) == (s >> 16 & 0xff);
+    if (in_front && doc_behind && doc)
+        doc_resend();
+}
+
+static int glu_peek(int addr)
+{
+    if (!doc_make())
+        return 0;
+    switch (addr) {
+    case 0xC03C: return glu_ctrl;             /* bit 7 clear: never busy */
+    case 0xC03E: return glu_addr & 0xff;
+    case 0xC03F: return glu_addr >> 8;
+    }
+    int v = glu_data;                         /* fetched by the last read */
+    if (glu_ctrl & 0x40) {
+        glu_data = doc->ram[glu_addr];
+    } else {
+        doc_catch_up();
+        glu_data = doc_read(doc, glu_addr);
+    }
+    if (glu_ctrl & 0x20)
+        glu_addr++;
+    return v;
+}
+
+static void glu_poke(int addr, int v)
+{
+    if (!doc_make())
+        return;
+    switch (addr) {
+    case 0xC03C:
+        if ((v & 15) != (glu_ctrl & 15)) {
+            glu_ctrl = (u8)(v & 0x7f);
+            doc_volume();
+        }
+        glu_ctrl = (u8)(v & 0x7f);
+        return;
+    case 0xC03E: glu_addr = (u16)((glu_addr & 0xff00) | v); return;
+    case 0xC03F: glu_addr = (u16)((glu_addr & 0xff) | v << 8); return;
+    }
+    if (glu_ctrl & 0x40)
+        doc_mem_write(glu_addr, (u8)v);
+    else
+        doc_reg_write(glu_addr & 0xff, (u8)v);
+    if (glu_ctrl & 0x20)
+        glu_addr++;
+}
+
 static void statement_time(void)              /* after each statement */
 {
+    if (doc_regs_len)
+        doc_flush();
     vclock += 1000;
     if (clicking && vclock - last_click > 100000)
         sound_end();
@@ -1417,6 +1647,8 @@ static void take_key(int k)
 
 static void poll_keys(void)
 {
+    if (doc)
+        check_front();                        /* the sound chip may need sending again */
     flush();
     for (;;) {
         int k = gs_get_key(0);
@@ -1437,9 +1669,12 @@ static int wait_key(void)
         if (keys_waiting())
             return pop_key();
         sound_end();
+        doc_flush();
         flush();
         show_cursor(true);
         take_key(gs_get_key(GS_FOREVER));
+        if (doc)
+            check_front();
     }
 }
 
@@ -2829,6 +3064,7 @@ static int peek(int addr)
     case 0xC018: return store80 ? 128 : 0;
     case 0xC021: return mono ? 128 : 0;       /* the IIgs's colour or black and white */
     case 0xC029: return shr_on ? 0xc1 : 0x01; /* the IIgs's NEWVIDEO: bit 7 Super Hi-Res */
+    case 0xC03C: case 0xC03D: case 0xC03E: case 0xC03F: return glu_peek(addr);   /* sound */
     case 0xC000:                              /* the keyboard: bit 7 set if a key waits */
         poll_keys();
         return keys_waiting() ? keyq[kq_head] | 0x80 : last_key;
@@ -2866,6 +3102,7 @@ static void poke(int addr, int v)
     case 0xC000: store80 = false; send_mode(); break;   /* 80STORE off (49152) */
     case 0xC001: store80 = true; send_mode(); break;    /* on (49153) */
     case 0xC021: mono = v & 0x80; send_mode(); break;   /* 49185: the IIgs's black and white */
+    case 0xC03C: case 0xC03D: case 0xC03E: case 0xC03F: glu_poke(addr, v); break;   /* sound */
     case 0xC029:                              /* 49193: bit 7 shows Super Hi-Res */
         shr_on = v & 0x80;
         if (shr_on)
@@ -4147,6 +4384,7 @@ static void run(void)
     }
     running = false;
     sound_end();
+    doc_flush();
     io_mode = out_slot = in_slot = 0;         /* back at the ] prompt: the screen and keyboard */
     flush_all();                              /* files the program wrote, even if not closed */
     if (failed)

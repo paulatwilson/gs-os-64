@@ -149,6 +149,13 @@ int gs_window_new_dialog(struct gs_window *w, const char *box_name, u32 number, 
                        (i32)parent, WS_WINDOW_MODAL);
 }
 
+int gs_window_new_alert(struct gs_window *w, const char *box_name, u32 number,
+                        u32 width, u32 height, u32 parent)
+{
+    return make_window(w, box_name, number, "", width, height, WS_PLACE_CENTRE, 0, 0,
+                       (i32)parent, WS_WINDOW_MODAL | WS_WINDOW_ALERT);
+}
+
 int gs_window_back(struct gs_window *w)
 {
     for (int i = 0; i < 2; i++)
@@ -178,6 +185,17 @@ static int post_window(u32 kind, struct gs_window *w, const char *title)
     m.window = w->number;
     if (title)
         strlcpy(m.title, title, sizeof(m.title));
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
+int gs_window_text(struct gs_window *w, u32 which, const char *text)
+{
+    struct ws_window_text m;
+    memset(&m, 0, sizeof(m));
+    m.kind = WINDOWSERVER_SET_TEXT;
+    m.window = w->number;
+    m.which = which;
+    strlcpy(m.text, text ? text : "", sizeof(m.text));
     return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
 }
 

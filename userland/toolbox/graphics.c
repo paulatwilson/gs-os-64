@@ -33,6 +33,8 @@ struct tbg_window {
     u32  number;                    /* our number for it, given to the window server */
     bool open;                      /* asked for, and not closed */
     char title[WS_TITLE_MAX];       /* as the window server has it */
+    char info[WS_TEXT_MAX];         /* the info bar's and key bar's words, as it has them */
+    char keys[WS_TEXT_MAX];
     u64  drawn;                     /* what its drawing calls added up to, last drawn */
     bool drawn_ok;                  /* `drawn` is on the screen */
 };
@@ -94,7 +96,7 @@ static void close_window(struct tbg_window *g)
     if (g->open)
         gs_window_close(&g->gw);
     g->open = false;
-    g->title[0] = '\0';
+    g->title[0] = g->info[0] = g->keys[0] = '\0';
     g->drawn_ok = false;
 }
 
@@ -211,9 +213,19 @@ void tbg_paint_and_send(void)
     for (tb_window *w = tbw_back(); w; w = w->next) {
         if (!w->shown || !open_window(w))
             continue;
-        if (strcmp(w->gfx->title, w->title) != 0) {
-            strlcpy(w->gfx->title, w->title, sizeof(w->gfx->title));
-            gs_window_title(&w->gfx->gw, w->title);
+        struct tbg_window *g = w->gfx;
+        if (strcmp(g->title, w->title) != 0) {
+            strlcpy(g->title, w->title, sizeof(g->title));
+            gs_window_title(&g->gw, w->title);
+        }
+        /* The info bar and key bar are the frame's: sent as words. */
+        if (strncmp(g->info, w->info, sizeof(g->info) - 1) != 0) {
+            strlcpy(g->info, w->info, sizeof(g->info));
+            gs_window_text(&g->gw, WS_INFO_BAR, w->info);
+        }
+        if (strncmp(g->keys, w->keys, sizeof(g->keys) - 1) != 0) {
+            strlcpy(g->keys, w->keys, sizeof(g->keys));
+            gs_window_text(&g->gw, WS_KEY_BAR, w->keys);
         }
         int rows, cols;
         tbw_surface(w, &rows, &cols);
@@ -236,8 +248,8 @@ void tbg_paint_and_send(void)
         tba_size(&rows, &cols);
         if (!alert_win.open) {
             u32 parent = front && front->gfx ? front->gfx->number : 0;
-            if (gs_window_new_dialog(&alert_win.gw, box_name, 0, "", (u32)cols * 8, (u32)rows * 16,
-                                     parent) == GS_OK)
+            if (gs_window_new_alert(&alert_win.gw, box_name, 0, (u32)cols * 8, (u32)rows * 16,
+                                    parent) == GS_OK)
                 alert_win.open = true;
         }
         if (alert_win.open)
