@@ -182,7 +182,9 @@ static void serve(FILE *in, FILE *out, int root)
             break;
         *end = 0;
         @autoreleasepool {
-            if (!strncmp(line, "BROWSE ", 7)) {
+            if (!strcmp(line, "HOSTTYPE")) {
+                fputs("OK 3\nmac", out);
+            } else if (!strncmp(line, "BROWSE ", 7)) {
                 int requested = open_folder(root, line + 7);
                 NSData *data = requested < 0 ? nil : listing(requested, YES);
                 if (data) {

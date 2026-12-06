@@ -367,6 +367,40 @@ svg("drive-sd", "SD card", drive_sd(R))
 svg("drive-usb", "USB drive", drive_usb(P))
 svg("disk-image", "Disk image", disk_image(Y))
 
+# Drives that belong to another computer's system, for mounting local
+# drives: a drive with a big label. Our own drawings, not the real logos.
+def drive_os(label, glyph):
+    return (f'<path d="M8,22 Q8,18 12,18 H52 Q56,18 56,22 V50 Q56,54 52,54 H12 Q8,54 8,50 Z" fill="{GR4}"/>'
+            f'<rect x="8" y="10" width="48" height="40" rx="4" fill="{GR5}"/>'
+            f'<rect x="11" y="10" width="42" height="1.6" rx="0.8" fill="{GR4}"/>'
+            f'<rect x="13" y="14" width="38" height="28" rx="3" fill="{label}"/>'
+            + glyph +
+            f'<circle cx="50" cy="46" r="1.8" fill="{G}"/>'
+            f'<rect x="14" y="45" width="14" height="2" rx="1" fill="{GR4}"/>')
+penguin = (f'<ellipse cx="32" cy="29" rx="7.5" ry="10.5" fill="{INK}"/>'
+           f'<ellipse cx="32" cy="31.5" rx="4.8" ry="7.5" fill="{PAPER}"/>'
+           f'<circle cx="29.8" cy="22.5" r="1.6" fill="{PAPER}"/><circle cx="34.2" cy="22.5" r="1.6" fill="{PAPER}"/>'
+           f'<circle cx="30.1" cy="22.8" r="0.7" fill="{INK}"/><circle cx="33.9" cy="22.8" r="0.7" fill="{INK}"/>'
+           f'<path d="M30,25 H34 L32,27.4 Z" fill="{O}"/>'
+           f'<ellipse cx="28.8" cy="39.6" rx="2.8" ry="1.3" fill="{O}"/><ellipse cx="35.2" cy="39.6" rx="2.8" ry="1.3" fill="{O}"/>')
+berry = (f'<ellipse cx="28.5" cy="19.5" rx="4" ry="1.8" fill="{dark(G,0.2)}" transform="rotate(-25 28.5 19.5)"/>'
+         f'<ellipse cx="35.5" cy="19.5" rx="4" ry="1.8" fill="{dark(G,0.2)}" transform="rotate(25 35.5 19.5)"/>'
+         + "".join(f'<circle cx="{x}" cy="{y}" r="3.3" fill="{dark(R,0.25)}"/><circle cx="{x}" cy="{y-0.4}" r="2.9" fill="{R}"/>'
+                   f'<circle cx="{x-1}" cy="{y-1.3}" r="0.8" fill="{light(R,0.5)}"/>'
+                   for y, xs in [(25, [28.5, 35.5]), (30, [25.5, 32, 38.5]), (35, [28.5, 35.5]), (39.5, [32])] for x in xs))
+window = (f'<rect x="21" y="18" width="22" height="20" rx="1.5" fill="{PAPER}"/>'
+          + "".join(f'<rect x="{x}" y="{y}" width="8.4" height="7.4" rx="0.6" fill="{light(B,0.45)}"/>'
+                    for x in (23, 32.6) for y in (20, 28.6)))
+a, r = 3.6, 3.4
+cmd = (f'<g fill="none" stroke="{PAPER}" stroke-width="2.2" stroke-linecap="round">'
+       + "".join(f'<circle cx="{32+sx*(a+r)}" cy="{28+sy*(a+r)}" r="{r}"/>' for sx in (-1, 1) for sy in (-1, 1))
+       + "".join(f'<path d="M{32+k*a},{28-a-r} V{28+a+r}"/><path d="M{32-a-r},{28+k*a} H{32+a+r}"/>' for k in (-1, 1))
+       + '</g>')
+svg("drive-linux", "Linux drive", drive_os(Y, penguin))
+svg("drive-pi", "Raspberry Pi drive", drive_os(PAPER, berry))
+svg("drive-windows", "Windows drive", drive_os(B, window))
+svg("drive-mac", "Mac drive", drive_os(P, cmd))
+
 # Mount: an Apple II disk with a magnifying glass over it, as it looks inside one
 svg("app-mount", "Mount",
     f'<g transform="translate(2,2) scale(0.8)">' + disk_image(Y) + '</g>'

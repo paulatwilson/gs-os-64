@@ -40,6 +40,7 @@ struct scout {
     bool icons;                     /* on the desktop: the list shows icons */
     bool apps_view;
     bool host_view;
+    bool host_mounted;
     char host_folder[HOST_PATH_LIMIT];
     struct gs_names_where places;
     int sort_column;
@@ -745,6 +746,12 @@ static int go_to(struct scout *s, int action)
 static int open_desktop_icon(struct scout *s, const tb_event *event)
 {
     int action = DISK;
+    if (event->control == s->desktop_drive && event->item == 1 && s->host_mounted) {
+        int err = browse_host(s, "");
+        if (!err)
+            tb_show_window(s->window);
+        return err;
+    }
     if (event->control == s->desktop_icons) {
         int row = event->item;
         if (row < 0)
@@ -808,7 +815,7 @@ int main(int argc, char **argv)
     int apps = tb_add_item(s.jump, "Apps", 0, 0);
     int common = tb_add_item(s.jump, "Common", 0, 0);
     int disk = tb_add_item(s.jump, volume.name, 0, 0);
-    int host = tb_add_item(s.jump, "Host Computer", 0, 0);
+    int host = tb_add_item(s.jump, "Local Host", 0, 0);
     int as_icons = -1, as_list = -1;
     if (s.icons) {
         as_icons = tb_add_item(view, "As Icons", 0, 0);
@@ -925,6 +932,21 @@ int main(int argc, char **argv)
         }
         if (action == HOST || action == HOST_REFRESH) {
             int result = browse_host(&s, action == HOST ? "" : s.host_folder);
+            if (!result && action == HOST && s.desktop && !s.host_mounted) {
+                char *type;
+                int type_err = host_type(&type);
+                if (!type_err) {
+                    const char *icon = "Drive SSD";
+                    if (!strcmp(type, "mac")) icon = "Drive Mac";
+                    else if (!strcmp(type, "linux")) icon = "Drive Linux";
+                    else if (!strcmp(type, "windows")) icon = "Drive Windows";
+                    else if (!strcmp(type, "pi")) icon = "Drive Pi";
+                    tb_list_set_row(s.desktop_drive, 1, "Local Host");
+                    tb_list_set_icon(s.desktop_drive, 1, standard_icon(icon));
+                    s.host_mounted = true;
+                    gs_free_memory(type);
+                }
+            }
             if (result == HOST_ERROR_REPORTED)
                 tb_alert(TB_STOP, "Couldn't read the Mac folder.", "OK");
             else if (result < 0)

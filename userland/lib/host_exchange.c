@@ -119,6 +119,13 @@ static int request_data(char *request, char **data, u64 *size)
     return err;
 }
 
+int host_type(char **type)
+{
+    char request[] = "HOSTTYPE\n";
+    u64 size;
+    return request_data(request, type, &size);
+}
+
 int host_list(const char *directory, char **data)
 {
     char request[HOST_PATH_LIMIT + 16];

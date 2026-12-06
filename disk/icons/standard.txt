@@ -19,6 +19,10 @@ drive-nvme|Drive NVMe
 drive-hdd|Drive HDD
 drive-sd|Drive SD
 drive-usb|Drive USB
+drive-linux|Drive Linux
+drive-pi|Drive Pi
+drive-windows|Drive Windows
+drive-mac|Drive Mac
 disk-image|Disk Image
 bin-empty|Bin
 bin-full|Bin Full
