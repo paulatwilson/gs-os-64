@@ -4,12 +4,15 @@
  *   claimtest -W FILE    start saving over it, wait for Return, then finish
  *   claimtest -many      make c0..c69 and claim until refused
  *   claimtest -tasks     list your programs with their app ids
+ *   claimtest -set FILE NAME VALUE   open a settings file, set one line,
+ *                        wait for Return, then save (two copies at once)
  *
  * Its package.info (read by the Makefile):
  *   description = Test: hold claims until Return
  */
 
 #include "gs.h"
+#include "settings.h"
 
 static void wait_return(const char *what)
 {
@@ -32,8 +35,25 @@ static void save(const char *path, bool slow)
     printf("save %s: %s\n", path, err ? gs_error_text(err) : "saved");
 }
 
+/* Opens the settings file first, so a save from another copy lands while
+ * this one still has the old lines. */
+static void set_one(const char *path, const char *name, const char *value)
+{
+    gs_settings *s = gs_settings_open_file(path);
+    int err = gs_settings_set_text(s, name, value);
+    printf("set %s = %s: %s\n", name, value, err ? gs_error_text(err) : "ok");
+    wait_return("Not saved yet.");
+    err = gs_settings_save(s);
+    printf("save %s: %s\n", path, err ? gs_error_about(path, err) : "saved");
+    gs_settings_close(s);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 5 && !strcmp(argv[1], "-set")) {
+        set_one(argv[2], argv[3], argv[4]);
+        return 0;
+    }
     if (argc == 3 && (!strcmp(argv[1], "-w") || !strcmp(argv[1], "-W"))) {
         save(argv[2], argv[1][1] == 'W');
         return 0;

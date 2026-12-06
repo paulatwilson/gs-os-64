@@ -381,6 +381,7 @@ struct window {
     char box[32];
     char title[WS_TITLE_MAX];
     char program[24];
+    char keep[64];                       /* its name in Windows.ini: the program's, or "program: key" */
     i32  x, y;                           /* the frame's top left, in dots */
     u32  w, h;                           /* the inside, in dots */
     int  shares[2];
@@ -401,6 +402,8 @@ struct window {
     i32  your_x, your_y;
     u32  your_w, your_h;
     i32  restore_w, restore_h;
+    i32  restore_x, restore_y;           /* where it was left, in dots: it goes back there with
+                                            its size, as its first size may not fit there */
     bool modal;                          /* a dialog: its program's other windows wait */
     bool alert;                          /* no title bar */
     bool desktop_layer;
@@ -1281,7 +1284,7 @@ static void remember(const struct window *w)
     } else {
         snprintf(value, sizeof(value), "%d, %d", (int)(x / k), (int)(y / k));
     }
-    gs_settings_set_text(s, w->program, value);
+    gs_settings_set_text(s, w->keep, value);
     gs_settings_save(s);
     gs_settings_close(s);
     if (!existed)
@@ -1309,21 +1312,26 @@ static void keep_on_screen(const struct window *w, i32 *x, i32 *y, bool whole_wi
     *y = *y / s * s;
 }
 
+/* The desktop layer doesn't count: it isn't a window that's placed (so
+ * Scout's first browser still goes where it was left). */
 static bool program_has_window(int task, int except)
 {
     for (int i = 0; i < MAX_WINDOWS; i++)
-        if (i != except && windows[i].used && windows[i].task == task)
+        if (i != except && windows[i].used && !windows[i].desktop_layer &&
+            windows[i].task == task)
             return true;
     return false;
 }
 
-/* Has another copy of the same program a window open? (GS/Term runs one
- * copy per shell window: each new one cascades rather than landing on
- * the last one's remembered place.) */
-static bool name_has_window(const char *program, int except)
+/* Has another window the same name in Windows.ini open? Another copy of
+ * the same program (GS/Term runs one copy per shell window: each new one
+ * cascades rather than landing on the last one's remembered place), or
+ * a window with the same key (the same folder in Scout). */
+static bool name_has_window(const char *keep, int except)
 {
     for (int i = 0; i < MAX_WINDOWS; i++)
-        if (i != except && windows[i].used && strcmp(windows[i].program, program) == 0)
+        if (i != except && windows[i].used && !windows[i].desktop_layer &&
+            strcmp(windows[i].keep, keep) == 0)
             return true;
     return false;
 }
@@ -1344,10 +1352,13 @@ static void place(struct window *w, int index, const struct ws_new_window *m)
             x = ((i32)screen.width - frame_w(w)) / 2;
             y = pts(BAR_H) + ((i32)screen.height - pts(BAR_H) - frame_h(w)) / 3;
         }
-    } else if (!program_has_window(w->task, index) && !name_has_window(w->program, index) &&
-               remembered(w->program, &x, &y, &w->restore_w, &w->restore_h)) {
-        x = pts(x);
-        y = pts(y);
+    } else if ((m->keep[0] || !program_has_window(w->task, index)) &&
+               !name_has_window(w->keep, index) &&
+               remembered(w->keep, &x, &y, &w->restore_w, &w->restore_h)) {
+        /* Its program's first window, or one with a key of its own (each
+         * folder in Scout): where that was left. */
+        x = w->restore_x = pts(x);
+        y = w->restore_y = pts(y);
     } else {
         /* Cascade: each a little down and right of the last; back to the
          * start when one wouldn't fit. */
@@ -1517,6 +1528,16 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     for (int k = 0; k < n; k++)
         if (list[k].id == w->task)
             strlcpy(w->program, list[k].name, sizeof(w->program));
+    char key[sizeof(m->keep) + 1];
+    memcpy(key, m->keep, sizeof(m->keep));
+    key[sizeof(m->keep)] = '\0';
+    for (char *c = key; *c; c++)
+        if (*c == '=' || *c == '#' || (u8)*c < ' ')
+            *c = '_';                                /* nothing that would break its line */
+    if (key[0])
+        snprintf(w->keep, sizeof(w->keep), "%s: %s", w->program, key);
+    else
+        strlcpy(w->keep, w->program, sizeof(w->keep));
     w->used = true;
     w->restore_w = w->restore_h = -1;
     if (layer) {
@@ -1788,7 +1809,7 @@ static void set_rules(const struct gs_message *msg, const struct ws_size_rules *
         u32 nw, nh;
         snap(w, (i32)(w->rules.base_w + (u32)w->restore_w * w->rules.step_w) * scale(),
              (i32)(w->rules.base_h + (u32)w->restore_h * w->rules.step_h) * scale(), &nw, &nh, true);
-        move_and_size(w, w->x, w->y, nw, nh);
+        move_and_size(w, w->restore_x, w->restore_y, nw, nh);
     }
     w->restore_w = w->restore_h = -1;            /* only ever the first rules */
 }
@@ -2206,13 +2227,13 @@ static void start_drag(const struct gs_message *msg, const struct ws_drag *m)
 static void drag_answer(const struct gs_message *msg, const struct ws_drag_answer *a)
 {
     int i = find_window(msg->from_task, a->window);
-    if (!drag.on || i < 0 || i != drag.over || a->drag != drag.number || a->answer > WS_DRAG_COPY)
+    if (!drag.on || i < 0 || i != drag.over || a->drag != drag.number || a->answer > WS_DRAG_OPEN)
         return;                          /* an answer about a drag, or a place, since gone */
     drag.answer = a->answer;
-    set_sign(a->answer == WS_DRAG_COPY ? SIGN_COPY : a->answer == WS_DRAG_MOVE ? SIGN_NONE : SIGN_NO);
+    set_sign(a->answer == WS_DRAG_COPY ? SIGN_COPY : a->answer == WS_DRAG_NO ? SIGN_NO : SIGN_NONE);
 }
 
-/* Let go (drop) or Esc. Over a window that said move or copy, it gets a
+/* Let go (drop) or Esc. Over a window that said yes, it gets a
  * copy of the list in a share of its own; the starter is told how it
  * ended. Nobody took it: the picture slides back. */
 static void end_drag(bool drop)

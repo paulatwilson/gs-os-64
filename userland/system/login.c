@@ -876,9 +876,19 @@ int main(int argc, char **argv)
         gs_box_bell(box, BELL_BOX);
 
     for (;;) {
-        int count = accounts_load(accounts, MAX_ACCOUNTS);
+        int bad_line;
+        int count = accounts_load(accounts, MAX_ACCOUNTS, &bad_line);
+        if (count < 0 && count != GS_ERR_NOT_FOUND) {
+            if (bad_line)
+                printf("  Login stopped: damaged System/Accounts, line %d.\n", bad_line);
+            else
+                printf("  Login stopped: System/Accounts: %s.\n", gs_error_text(count));
+            /* init restarts login if it exits. Keep the diagnostic visible. */
+            for (;;)
+                gs_sleep(60000);
+        }
         start_window();               /* its welcome note, or the people */
-        if (count <= 0) {
+        if (count == GS_ERR_NOT_FOUND) {
             setup();
             tell_window(LOGIN_PEOPLE_CHANGED);
             continue;

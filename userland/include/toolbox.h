@@ -96,10 +96,10 @@ enum {
     TB_EVENT_DRAG_OVER, /* a drag is over `window`: `control` and `item` the list
                            and row under the pointer (NULL, -1: none); `flip` the
                            system key held. Answer with tb_drag_answer */
-    TB_EVENT_DROP,      /* it was dropped there: as DRAG_OVER, `how` TB_DRAG_MOVE or
-                           _COPY (the answer given); tb_drag_file gives the files */
+    TB_EVENT_DROP,      /* it was dropped there: as DRAG_OVER, `how` TB_DRAG_MOVE,
+                           _COPY or _OPEN (the answer given); tb_drag_file gives the files */
     TB_EVENT_DRAG_DONE, /* a drag this program started, from `control`, has ended:
-                           `how` TB_DRAG_NO (nobody took it), _MOVE or _COPY */
+                           `how` TB_DRAG_NO (nobody took it), _MOVE, _COPY or _OPEN */
 };
 
 typedef struct tb_event {
@@ -195,6 +195,12 @@ void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_row
  * way, as by default. Kept within its smallest and largest size. Only
  * windows that resize zoom. Ignored in text. */
 void tb_set_zoom_size(tb_window *w, int rows, int columns);
+/* Keep this window's place and size on the desktop under its own key (up
+ * to 35 characters) rather than the program's name, so it reopens where
+ * the last window with that key was left: each folder in Scout keeps its
+ * own. Call it before the window is first drawn (straight after making
+ * it). Ignored in text. */
+void tb_keep_place_as(tb_window *w, const char *key);
 tb_window *tb_front_window(void);                      /* the one keys go to, or NULL */
 
 /* ---- Menu Manager ----
@@ -395,11 +401,13 @@ int  tb_list_picked_count(tb_control *list);
  * Taking: any window may be dropped on. As a drag moves over it, the
  * program gets TB_EVENT_DRAG_OVER each time the row under the pointer
  * changes (or the system key goes down or up), and answers with
- * tb_drag_answer: no, move or copy, and the row to light (a folder that
- * would take it), or -1 to light none (the drop goes to the window). The
- * pointer shows a "no" sign or a + to match. Not answering is no.
+ * tb_drag_answer: no, move, copy or open, and the row to light (a folder
+ * or app that would take it), or -1 to light none (the drop goes to the
+ * window). The pointer shows a "no" sign or a + to match. Not answering
+ * is no. Open is an app taking files to open them: nothing moves, so the
+ * system key doesn't flip it and there's no + (Paul's answer, 6 Dec 2026).
  * Let go over a yes: TB_EVENT_DROP. The program that takes the files
- * moves or copies them itself.
+ * moves, copies or opens them itself.
  *
  * tb_drag_count and tb_drag_file give the files: in TB_EVENT_DROP, the
  * ones dropped; in TB_EVENT_DRAG_OVER, the ones being dragged if this
@@ -408,6 +416,7 @@ int  tb_list_picked_count(tb_control *list);
 #define TB_DRAG_NO    0
 #define TB_DRAG_MOVE  1
 #define TB_DRAG_COPY  2
+#define TB_DRAG_OPEN  3
 void tb_list_drags(tb_control *list, bool on);
 /* `ids`: `count` file ids of 16 bytes (gs_file_info.id), or NULL. False
  * if it can't start: not on the desktop, no press held, or no memory. */

@@ -122,6 +122,14 @@ and the Toolbox for windowed programs.
   draws their frames, and lets them be dragged, brought forward and
   closed. Try `windowtest` from the serial line (`/Apps/Window Test`,
   temporary). CLI mode is unchanged.
+- **Solitaire** (6 Dec 2026): Klondike on the desktop, in `/Apps/Solitaire`
+  (`userland/apps/solitaire.c`, drawn with Ink through the window server). The
+  suits are four retro computers drawn as little machines: Apple ][ and ZX
+  Spectrum in red, Commodore 64 and IBM PC in black; the backs carry the GS/OS
+  64 badge. Drag cards, click the deck, double-click to send a card up,
+  right-click to send everything up. Game menu: New Game, Undo, Draw One or
+  Draw Three (kept in `Home/Settings/Solitaire.ini`). Moves and time in the
+  info bar; winning sets the cards bouncing.
 - **Toolbox programs on the desktop** (Phase 4 stage 6, piece 3, 6 Dec 2026): in
   Desktop mode, `open PROGRAM` (for example `open gsedit notes.txt`) launches a
   Toolbox program in real windows, with dialogs and alerts centred over their
@@ -559,7 +567,7 @@ On the disk:
 /Main Drive/System/Commands/       one package per command (program locked)
 /Main Drive/System/Utilities/     the system's apps: Scout, System Settings, Defrag
 /Main Drive/System/Icons/         the standard icons (SVG): folders, drives, Bin, documents
-/Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC
+/Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC, Solitaire
 ```
 
 ## Writing your own program

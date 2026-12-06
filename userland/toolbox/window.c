@@ -153,6 +153,7 @@ void tb_dispose_window(tb_window *w)
     if (tbx_graphics)
         tbg_forget(w);
     free(w->title);
+    free(w->keep);
     free(w->info);
     free(w->keys);
     free(w->menus);                  /* the bar's list; the menus stay */
@@ -312,6 +313,13 @@ void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_row
     w->max_rows = max_rows > 0 ? max_rows : 0;
     w->max_columns = max_columns > 0 ? max_columns : 0;
     tbx_invalidate();                /* the graphics back end sends the new rules */
+}
+
+void tb_keep_place_as(tb_window *w, const char *key)
+{
+    char *s = key && *key ? tbx_strdup(key) : NULL;
+    free(w->keep);
+    w->keep = s;
 }
 
 void tb_set_zoom_size(tb_window *w, int rows, int columns)
@@ -1107,7 +1115,7 @@ void tbw_drag_done(int how, tb_event *e)
 
 void tb_drag_answer(int how, int row)
 {
-    if (!over.w || how < TB_DRAG_NO || how > TB_DRAG_COPY)
+    if (!over.w || how < TB_DRAG_NO || how > TB_DRAG_OPEN)
         return;
     tbg_drag_answer(over.w, how);
     bool on = how != TB_DRAG_NO && over.c && row >= 0 && row < over.c->count;

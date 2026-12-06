@@ -192,6 +192,9 @@ static bool open_window(tb_window *w)
         server_front->gfx->open)
         err = gs_window_new_dialog(&g->gw, box_name, g->number, w->title, (u32)cols * 8,
                                    (u32)rows * 16, server_front->gfx->number);
+    else if (w->keep && !w->dialog)
+        err = gs_window_new_kept(&g->gw, box_name, g->number, w->title, (u32)cols * 8,
+                                 (u32)rows * 16, w->keep);
     else
         err = gs_window_new(&g->gw, box_name, g->number, w->title, (u32)cols * 8, (u32)rows * 16,
                             w->dialog ? WS_PLACE_CENTRE : WS_PLACE_ANY, 0, 0);
@@ -479,7 +482,8 @@ static bool take_news(struct tbx_input *in)
     if (e.kind == WS_DRAG_DONE) {       /* our drag has ended, wherever it came from */
         forget_own();
         in->kind = TBX_DRAG_DONE;
-        in->how = e.x == WS_DRAG_COPY ? TB_DRAG_COPY : e.x == WS_DRAG_MOVE ? TB_DRAG_MOVE : TB_DRAG_NO;
+        in->how = e.x == WS_DRAG_COPY ? TB_DRAG_COPY : e.x == WS_DRAG_MOVE ? TB_DRAG_MOVE
+                : e.x == WS_DRAG_OPEN ? TB_DRAG_OPEN : TB_DRAG_NO;
         return true;
     }
     if (!g || !g->open || !w) {
@@ -545,7 +549,8 @@ static bool take_news(struct tbx_input *in)
             return false;               /* a list that doesn't check out: nothing dropped */
         drop_open = true;
         in->kind = TBX_DROP;
-        in->how = drop.how == WS_DRAG_COPY ? TB_DRAG_COPY : TB_DRAG_MOVE;
+        in->how = drop.how == WS_DRAG_COPY ? TB_DRAG_COPY : drop.how == WS_DRAG_OPEN ? TB_DRAG_OPEN
+                : TB_DRAG_MOVE;
         return true;
     case WS_DRAG_LEFT:
         in->kind = TBX_DRAG_LEFT;
@@ -803,7 +808,7 @@ void tbg_drag_answer(tb_window *w, int how)
     if (w && w->gfx && w->gfx->open)
         gs_window_drag_answer(&w->gfx->gw, over_drag,
                               how == TB_DRAG_COPY ? WS_DRAG_COPY : how == TB_DRAG_MOVE ? WS_DRAG_MOVE
-                                                                                   : WS_DRAG_NO);
+                              : how == TB_DRAG_OPEN ? WS_DRAG_OPEN : WS_DRAG_NO);
 }
 
 int tbg_drop_count(void)

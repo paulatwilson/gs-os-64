@@ -103,7 +103,8 @@ static int make_pair(u32 width, u32 height, int shares[2], u32 *pictures[2])
 }
 
 static int make_window(struct gs_window *w, const char *box_name, u32 number, const char *title,
-                       u32 width, u32 height, u32 place, i32 x, i32 y, i32 parent, u32 flags)
+                       u32 width, u32 height, u32 place, i32 x, i32 y, i32 parent, u32 flags,
+                       const char *keep)
 {
     memset(w, 0, sizeof(*w));
     w->shares[0] = w->shares[1] = -1;
@@ -140,6 +141,8 @@ static int make_window(struct gs_window *w, const char *box_name, u32 number, co
     strlcpy(m.title, title ? title : "", sizeof(m.title));
     m.parent = parent;
     m.flags = flags;
+    if (keep)
+        strlcpy(m.keep, keep, sizeof(m.keep));
     if ((err = gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m))) != GS_OK)
         goto fail;
     return GS_OK;
@@ -155,28 +158,34 @@ fail:
 int gs_window_new(struct gs_window *w, const char *box_name, u32 number, const char *title,
                   u32 width, u32 height, u32 place, i32 x, i32 y)
 {
-    return make_window(w, box_name, number, title, width, height, place, x, y, -1, 0);
+    return make_window(w, box_name, number, title, width, height, place, x, y, -1, 0, NULL);
+}
+
+int gs_window_new_kept(struct gs_window *w, const char *box_name, u32 number, const char *title,
+                       u32 width, u32 height, const char *keep)
+{
+    return make_window(w, box_name, number, title, width, height, WS_PLACE_ANY, 0, 0, -1, 0, keep);
 }
 
 int gs_window_new_desktop(struct gs_window *w, const char *box_name, u32 number,
                           u32 width, u32 height)
 {
     return make_window(w, box_name, number, "", width, height, WS_PLACE_ANY, 0, 0,
-                       -1, WS_WINDOW_DESKTOP);
+                       -1, WS_WINDOW_DESKTOP, NULL);
 }
 
 int gs_window_new_dialog(struct gs_window *w, const char *box_name, u32 number, const char *title,
                          u32 width, u32 height, u32 parent)
 {
     return make_window(w, box_name, number, title, width, height, WS_PLACE_CENTRE, 0, 0,
-                       (i32)parent, WS_WINDOW_MODAL);
+                       (i32)parent, WS_WINDOW_MODAL, NULL);
 }
 
 int gs_window_new_alert(struct gs_window *w, const char *box_name, u32 number,
                         u32 width, u32 height, u32 parent)
 {
     return make_window(w, box_name, number, "", width, height, WS_PLACE_CENTRE, 0, 0,
-                       (i32)parent, WS_WINDOW_MODAL | WS_WINDOW_ALERT);
+                       (i32)parent, WS_WINDOW_MODAL | WS_WINDOW_ALERT, NULL);
 }
 
 int gs_window_back(struct gs_window *w)
@@ -660,7 +669,7 @@ int gs_drop_open(const struct ws_event *e, struct gs_drop *d)
     d->base = (const u8 *)info.address;
     d->bytes = head.bytes;
     d->count = head.count;
-    d->how = e->chars[1] == WS_DRAG_COPY ? WS_DRAG_COPY : WS_DRAG_MOVE;
+    d->how = e->chars[1] == WS_DRAG_COPY || e->chars[1] == WS_DRAG_OPEN ? e->chars[1] : WS_DRAG_MOVE;
     return GS_OK;
 }
 

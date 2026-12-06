@@ -43,7 +43,7 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "list") == 0) {
         if (need_admin())
             return 1;
-        int n = accounts_load(list, MAX_ACCOUNTS);
+        int n = accounts_load(list, MAX_ACCOUNTS, NULL);
         if (n < 0) {
             printf(C_RED "  user: %s" C_RESET "\n", gs_error_text(n));
             return 1;
@@ -58,9 +58,11 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "add") == 0 && (argc == 3 || argc == 4)) {
         if (need_admin())
             return 1;
-        int n = accounts_load(list, MAX_ACCOUNTS);
-        if (n < 0)
-            n = 0;
+        int n = accounts_load(list, MAX_ACCOUNTS, NULL);
+        if (n < 0) {
+            printf(C_RED "  user: %s" C_RESET "\n", gs_error_text(n));
+            return 1;
+        }
         if (!account_name_ok(argv[2])) {
             printf(C_RED "  Use letters, numbers, - _ or . only, up to 31 of them." C_RESET "\n");
             return 1;
@@ -120,7 +122,7 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "remove") == 0 && argc == 3) {
         if (need_admin())
             return 1;
-        int n = accounts_load(list, MAX_ACCOUNTS);
+        int n = accounts_load(list, MAX_ACCOUNTS, NULL);
         int i = n > 0 ? accounts_find(list, n, argv[2]) : -1;
         if (i < 0) {
             printf(C_RED "  There's no user called %s." C_RESET "\n", argv[2]);

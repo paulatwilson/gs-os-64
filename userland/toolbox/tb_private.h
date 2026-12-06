@@ -191,6 +191,7 @@ struct tb_window {
     int desk_rows, desk_columns;    /* desktop: its content's size once resized; 0 as made */
     int min_rows, min_columns, max_rows, max_columns;   /* tb_set_size_limits; 0 the usual */
     int zoom_rows, zoom_columns;    /* tb_set_zoom_size; 0 the screen */
+    char *keep;                     /* tb_keep_place_as, or NULL */
     struct tbg_window *gfx;         /* graphics: its window on the desktop, or NULL */
 };
 

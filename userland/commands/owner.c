@@ -18,7 +18,7 @@ int main(int argc, char **argv)
         printf("Usage: owner <name> <user> [group]\n");
         return 1;
     }
-    int n = accounts_load(list, MAX_ACCOUNTS);
+    int n = accounts_load(list, MAX_ACCOUNTS, NULL);
     int i = n > 0 ? accounts_find(list, n, argv[2]) : -1;
     u32 uid, group;
     if (strcmp(argv[2], "system") == 0) {

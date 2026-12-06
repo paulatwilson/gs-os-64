@@ -136,6 +136,9 @@ struct ws_new_window {
     char title[WS_TITLE_MAX];
     i32  parent;                       /* the window it belongs to (its number), or -1 */
     u32  flags;                        /* WS_WINDOW_MODAL */
+    char keep[36];                     /* "": its place is kept as the program's; else under
+                                          "program: keep" in Windows.ini, so each window with
+                                          its own key (a folder in Scout) keeps its own */
 };
 
 struct ws_show {
@@ -177,7 +180,10 @@ struct ws_show {
  * WINDOWSERVER_ZOOM (gs_window_zoom) does what the zoom box does.
  * Home/Settings/Windows.ini keeps each program's place and size
  * (`GS Edit = 420, 300, 100, 40`: points, then steps), your size if it
- * was zoomed; its first window reopens at that size once its rules come. */
+ * was zoomed; its first window reopens at that size once its rules come.
+ * A window made with a key (ws_new_window's `keep`) has a line of its own,
+ * `Scout: 0a1b... = ...`, and reopens there whenever no other window
+ * with that key is open. */
 struct ws_size_rules {
     u32  kind;                         /* WINDOWSERVER_SIZE_RULES */
     u32  window;
@@ -305,11 +311,12 @@ void gs_menus_free(gs_menus *b);
  *      own and the desktop layer included) gets WS_DRAG_OVER each time
  *      the pointer moves or a key like the system key changes, and
  *      WS_DRAG_LEFT when it leaves. It answers with WINDOWSERVER_DRAG_ANSWER
- *      (gs_window_drag_answer): WS_DRAG_NO, _MOVE or _COPY, which sets the
- *      pointer's sign (a "no" sign, the plain arrow, or a +). Until it
+ *      (gs_window_drag_answer): WS_DRAG_NO, _MOVE, _COPY or _OPEN, which
+ *      sets the pointer's sign (a "no" sign, the plain arrow, a +, or the
+ *      plain arrow: an app opening the files, never moving them). Until it
  *      answers, the answer is no. Frames, the menu bar and a program
  *      with a dialog up never take drops.
- *   3. Letting go over a window that said move or copy: it gets WS_DROP
+ *   3. Letting go over a window that said move, copy or open: it gets WS_DROP
  *      with a copy of the list, in a share of its own (gs_drop_open). It
  *      does the moving or copying itself, with its own rights. The
  *      starter gets WS_DRAG_DONE with the answer, then its press's
@@ -330,6 +337,7 @@ void gs_menus_free(gs_menus *b);
 #define WS_DRAG_NO            0
 #define WS_DRAG_MOVE          1
 #define WS_DRAG_COPY          2
+#define WS_DRAG_OPEN          3            /* an app opens them: nothing moves */
 
 struct ws_drag_head {
     u32  magic;                          /* WS_DRAG_MAGIC */
@@ -354,7 +362,7 @@ struct ws_drag_answer {
     u32  kind;                           /* WINDOWSERVER_DRAG_ANSWER */
     u32  window;
     u32  drag;                           /* the drag's number, from WS_DRAG_OVER's code */
-    u32  answer;                         /* WS_DRAG_NO, _MOVE or _COPY */
+    u32  answer;                         /* WS_DRAG_NO, _MOVE, _COPY or _OPEN */
 };
 
 struct ws_desktop {
@@ -412,6 +420,11 @@ struct gs_window {
  * It appears at the first gs_window_show. */
 int  gs_window_new(struct gs_window *w, const char *box_name, u32 number, const char *title,
                    u32 width, u32 height, u32 place, i32 x, i32 y);
+/* The same, with its place and size kept in Windows.ini under its own
+ * key (up to 35 characters) rather than the program's name: it reopens
+ * where the last window with that key was left. */
+int  gs_window_new_kept(struct gs_window *w, const char *box_name, u32 number, const char *title,
+                        u32 width, u32 height, const char *keep);
 int  gs_window_new_desktop(struct gs_window *w, const char *box_name, u32 number,
                            u32 width, u32 height);
 /* The same for a dialog or alert: centred over window `parent` (the
@@ -477,7 +490,7 @@ struct gs_drop {
     int  share;
     const u8 *base;
     u32  bytes, count;
-    u32  how;                          /* WS_DRAG_MOVE or WS_DRAG_COPY */
+    u32  how;                          /* WS_DRAG_MOVE, _COPY or _OPEN */
 };
 int  gs_drop_open(const struct ws_event *e, struct gs_drop *d);
 const char *gs_drop_file(const struct gs_drop *d, u32 i, u8 id[16]);

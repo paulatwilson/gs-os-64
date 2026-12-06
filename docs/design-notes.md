@@ -102,6 +102,7 @@ The colour and mode are stored with the account at first, then copied into the p
 - Runs as text questions in CLI mode, or as a window on the desktop
 - Guest is off by default; an admin can turn it on in the Users panel
 - Setup never runs again once an admin exists
+- Setup runs only when `System/Accounts` is missing (Paul's choice, 6 Dec 2026). If the file is there but damaged, empty or unreadable, login stops and names the bad line, and both account files are left alone. `user add` refuses too, rather than treating the file as empty
 
 ## Command line
 
@@ -290,6 +291,17 @@ Windows keep the GS/OS parts, drawn flat and dark.
 - Scroll bar: slim pill over the content, no arrows
 - Resize grip in the bottom-right corner
 
+## Solitaire
+
+The first game (6 Dec 2026). Klondike, Windows-style. Paul's choices:
+
+- Suits are retro computers: Apple ][, Commodore 64, IBM PC, ZX Spectrum. Drawn as the machines themselves, not their makers' logos (trademarks).
+- Classic red and black: Apple ][ and Spectrum red, C64 and IBM PC black.
+- The backs carry the GS/OS 64 badge (`ink_badge`).
+- Draw 1 by default, Draw 3 in the Game menu. A change applies from the next game (at once if nothing's been played).
+- Moves and time in the info bar, nothing else. Undo counts as a move.
+- No Toolbox drawing area exists yet, so it draws its own window with Ink through the window server, like Window Test.
+
 ## Scout, folders and Bin
 
 [Scout](scout-spec.md) is the desktop file manager. Folders are colour-coded automatically.
@@ -358,7 +370,7 @@ The filesystem is a modern successor to the ProDOS volume format.
 - Each package carries its own icon: a hidden SVG file called `Icon` at its top, 64 by 64 units, in the shapes Ink can read. Apps without one show `System/Icons/App`. Full rules in `docs/names-spec.md` (Icon)
 - App settings live in each person's home, in `Home/Settings`, one file per app named after it (`GS Edit.ini`), so they stay private with no extra rules. Deleting a package leaves its settings behind (Paul's decision, 5 Dec 2026: the kernel shouldn't police settings folders inside packages)
 - Databases (built 5 Dec 2026, names step 3): libgs `db.h` / `db.c` keep files of records found by a key, like Btrieve. Paul's choice: plain text for now, one record per line, fields between tabs (tabs, newlines and backslashes written as `\t`, `\n`, `\\`), up to 12 fields, sorted by the first field ignoring capitals, then exactly. Keys are unique. The core (`common/gsdb.c`) is shared with `mkvol`, and kept out of the kernel. A file that can't be read properly is never saved over. It can become a B-tree later without changing the calls
-- Settings files are `name = value` lines with the INI type; the standard is in `docs/editor-spec.md`. Built 5 Dec 2026: libgs `settings.h` / `settings.c` (open, read on/off, numbers and text, set, save). Saving keeps comments and unknown lines, leaves a line alone if it already means the same (`ON` for on), and never saves over a file it couldn't read properly (too big, unreadable, or not text)
+- Settings files are `name = value` lines with the INI type; the standard is in `docs/editor-spec.md`. Built 5 Dec 2026: libgs `settings.h` / `settings.c` (open, read on/off, numbers and text, set, save). Saving keeps comments and unknown lines, leaves a line alone if it already means the same (`ON` for on), and never saves over a file it couldn't read properly (too big, unreadable, or not text). Since 6 Dec 2026 (stage 6, step 5, bit 3) saving reads the file again and puts in only this copy's changes, under a brief claim, so two copies don't undo each other's (the later save wins for the same setting)
 
 Example package:
 

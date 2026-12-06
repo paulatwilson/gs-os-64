@@ -902,6 +902,29 @@ Tested in QEMU (text, a fresh test disk): with `notes.txt` claimed by `claimtest
 
 Paul accepted bit 2 (6 Dec 2026, 20:51).
 
+### Piece 4, step 5, bit 3 built (6 Dec 2026): settings write only what changed
+
+Not yet hand-tested by Paul or committed. Changed: libgs `settings.c` and `settings.h`, and `claimtest.c` (test only). No kernel change. Bundle `build/step5-bit3.tgz`, md5s `build/step5-bit3.md5`, patch `build/step5-bit3.patch`; before, `build/md5-step5-bit3-start.txt`.
+
+What you see: two copies of an app with the same settings file open (two System Settings, two GS Edits, an app and the window server) no longer undo each other's changes. Each change is kept; for the same setting, the later save wins (question 60).
+
+How it works (all in libgs, so every program that uses settings gets it):
+
+- **Each copy remembers what it changed** since opening or its last save: the setting's name and new value, or that it was taken out. A second change to the same setting replaces the first.
+- **Saving:** makes the file if it's missing (`gs_create`, which refuses if another copy got there first, so it's safe), claims it, reads it again, puts this copy's changes in, writes it if that changed anything, and lets go. Afterwards the copy's settings read as the file does, the other copy's changes included.
+- **The claim is brief:** a save waits up to a second for one held by someone else (the file open in GS Edit after bit 4, say), then gives "In use by ..." (`GS_ERR_BUSY`). A second, so the window server can't hang on it.
+- **A file that can't be read properly** is still never saved over, but it's judged when saving, not when opening: one that was fixed in between now saves. A damaged file with nothing changed still gives `GS_ERR_BAD_FILE`, as before.
+- **`claimtest -set FILE NAME VALUE`** sets one line, waits for Return, then saves, so two copies can overlap on purpose.
+
+Tested in QEMU:
+
+- Text, a fresh disk, shells 1 and 2: shell 1 set `wrap = on` and waited; shell 2 set `tabs = 8` and saved; shell 1 saved: the file had both. **The tree before lost `tabs = 8`.** The same line: shell 2 saved `colour = Green`, then shell 1 `colour = Red`: Red. With `claimtest t.ini` holding the file in shell 2, a save from shell 1 said "In use by claimtest" after a second, the file unchanged. A new file was made private (owner read, update, delete).
+- Desktop (2560 by 1440): two System Settings windows; one picked Red, then the other (still showing Blue) picked Pocket calculator: the file had both, and a new GS Term's prompt was red. `Windows.ini` still saves on closing.
+- Text unchanged: System Settings, GS Edit, the open dialog and the task menu captured (`qcmp.py`) on the old and new trees: the same, apart from the random login picture, CPU percentages, and `t.ini`'s size (the fix itself).
+- Merged with the other sessions' work in progress (Makefile, window server, Toolbox, GS Edit, Scout) at 21:56: builds cleanly, the same results.
+
+Known: a copy that changes a setting and changes it back still counts it as a change, so its save puts back its own value over the other copy's. A program that already holds a claim on its own settings file would lose that claim when settings save (nobody does).
+
 ### Piece 4, step 5: the rest of the decisions (6 Dec 2026, questions 60 to 67)
 
 Paul answered the remaining questions before the building, so later sessions can carry on from here.
@@ -975,7 +998,7 @@ Not yet hand-tested by Paul. The code went in with Paul's commit `18fb106`. Chan
 - **While dragging over its own windows** a program can already see the files (`tb_drag_count` during `TB_EVENT_DRAG_OVER`), so Scout can decide move or copy by drive. A drag from another program shows 0 files until the drop: the window server doesn't share the list before then.
 - **`TB_EVENT_DRAG_DONE`** to the program that started it: `how` no, move or copy, and the list it came from.
 - **The window server now holds a raising click** (`captured`) like any other press, so a drag can start from a window in the back, as on macOS. Only the Toolbox and `windowtest` read `WS_BUTTON_UP` and `WS_MOVED`, and both are fine with it.
-- **`dragtest`** (Apps/Drag Test): Left, an icon grid on "drive A", and Right, a list on "drive B", of pretend files. Another drive copies; the same drive moves; the system key flips it. A folder lights up and takes the drop; back where they came from says no. Each window's info bar says what happened. Nothing on the disk changes.
+- **`dragtest`** (Apps/Drag Test): Left, an icon grid on "drive A", and Right, a list on "drive B", of pretend files. Another drive copies; the same drive moves; the system key flips it. A folder lights up and takes the drop; back where they came from says no. Each window's info bar says what happened. Nothing on the disk changes. Removed after bit 3 (Paul, 6 Dec 2026): Scout does the same for real.
 
 The 27 Toolbox text checks (`build/test-tools/host`, now with stubs for the new graphics calls) give the same bytes as before the change, with no checker errors.
 
@@ -999,6 +1022,24 @@ Changed: `userland/apps/scout.c` only. No Toolbox or kernel change.
 - **After a drop** Scout reads its browser and desktop again; also on `TB_EVENT_DRAG_DONE` when another program moved or copied Scout's files.
 
 Tested in QEMU (hvf, a test disk, 2560 by 1440): a folder row dragged onto the Desktop row moved there; a row dragged to the Bin (lit while over it) moved, the Bin showed full, and Put Back put it back; two desktop files, picked with the system key and a click, dragged into a desktop folder (lit, a count of 2) moved; with the system key, a folder dropped on the desktop made "box copy" with its three files; a clash in Documents gave the alert, and Replace replaced it; Home dragged to the Bin and a folder dropped back on the desktop did nothing; an item dragged from the Bin's window to the desktop moved, its Put Back note gone. Not seen: the pointer's signs. Not tested: another drive (there's only one).
+
+### Drag and drop, bit 4 built (6 Dec 2026): dropping files on apps
+
+Paul's answers (6 Dec 2026):
+
+- **Built before one GUI copy per person** (step 5, bit 5, not built yet): a drop on an app in Scout starts a new copy with the files, as `open APP FILES` does. Bit 5 will hand them to the running copy instead.
+- **Which files an app opens:** an `opens` line in its package.info, GS/OS types: `opens = TXT, BAS`. Set in the Makefile with `mkvol setting`. Only GS Edit has one so far (its text types). Chosen over any file to any app and over MIME types.
+- **No light, no sign** over an app that can't open the files: the "no" sign, as macOS.
+- **Several files:** the app lights only if it opens every one; then all open in one copy.
+- **A new answer, open** (`TB_DRAG_OPEN`, `WS_DRAG_OPEN`): the plain pointer, never a +; the system key doesn't flip it; nothing moves. Chosen over reusing move.
+
+Changed: `windowserver.h`, `system/windowserver.c` (accepts the answer; plain pointer), `lib/windowserver.c` (`gs_drop.how`), `toolbox.h`, `toolbox/graphics.c`, `toolbox/window.c`, `apps/scout.c`, `apps/gsedit.c`, `Makefile`. No kernel change. The 27 text checks are the same byte for byte.
+
+- **Scout:** an app row or desktop app icon takes a drop (`DROP_APP`) if its package.info lists every file's type (folders never). Another program's drag shows no files until the drop, so it lights then and is asked again at the drop. The drop starts the app with the paths (`gs_spawn_on_desktop`). `TB_EVENT_DRAG_DONE` with open doesn't reread the folders.
+- **GS Edit:** its windows answer open to any drag (the files aren't known until the drop) and open each dropped file as File > Open would; a folder or a file that isn't text says so.
+- **Not yet:** double-clicking a document in Scout still says "Opening documents will come in a later step" (it needs a way to pick the app for a type).
+
+Tested in QEMU (hvf, a test disk): note.txt dragged from the desktop over GS Edit's row in Apps lit it, GS BASIC's didn't; dropped, GS Edit opened note.txt and the file stayed on the desktop. data.json dropped on GS Edit's window opened in a second window. pic.png over GS Edit's row didn't light, and dropping did nothing. Paul to check the pointer's signs by hand.
 
 ## GS/Term in windows (piece 4, step 7): decisions (6 Dec 2026)
 

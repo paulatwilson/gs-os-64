@@ -134,7 +134,7 @@ static void read_people(void)
     static struct account list[MAX_ACCOUNTS];
     for (int i = 0; i < count; i++)
         ink_dispose_picture(people[i].picture);
-    int n = accounts_load(list, MAX_ACCOUNTS);
+    int n = accounts_load(list, MAX_ACCOUNTS, NULL);
     count = 0;
     for (int i = 0; i < n; i++) {
         struct person *p = &people[count++];

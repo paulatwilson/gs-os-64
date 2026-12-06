@@ -25,7 +25,7 @@ void accounts_path(char *out, usize size);
 void accounts_home(const struct account *a, char *out, usize size);
 
 /* Returns how many accounts, or an error (GS_ERR_NOT_FOUND if none yet). */
-int  accounts_load(struct account *list, int max);
+int  accounts_load(struct account *list, int max, int *bad_line);
 int  accounts_save(const struct account *list, int count);
 int  accounts_find(const struct account *list, int count, const char *name);
 int  accounts_find_uid(const struct account *list, int count, u32 uid);

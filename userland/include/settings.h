@@ -12,6 +12,9 @@
  * - Lines starting with # are comments; blank lines are ignored. A line
  *   with no = is skipped too.
  * - Saving keeps every line the app didn't change, comments included.
+ * - Two copies (or two apps) can have the same file open: saving reads the
+ *   file again and puts in only this copy's changes, so the other copy's
+ *   are kept. For the same setting, the later save wins.
  *
  * Use:
  *
@@ -61,9 +64,12 @@ int  gs_settings_set_text(gs_settings *s, const char *name, const char *value);
  * wasn't there. */
 int  gs_settings_remove(gs_settings *s, const char *name);
 
-/* Writes the file if anything changed, making Home/Settings first if
- * it's missing. GS_ERR_BAD_FILE if the file couldn't be read when it was
- * opened (so it isn't overwritten). */
+/* Writes this copy's changes into the file as it is now, if there are
+ * any, making Home/Settings first if it's missing. It holds a claim on the
+ * file while it saves, waiting up to a second for one held by someone
+ * else (then GS_ERR_BUSY). GS_ERR_BAD_FILE if the file can't be read
+ * properly (so it isn't overwritten). Afterwards the settings read as the
+ * file does, the other copy's changes included. */
 int  gs_settings_save(gs_settings *s);
 
 /* A colour, written as its name ("Blue", see gs_colour_names): 0 to 5,

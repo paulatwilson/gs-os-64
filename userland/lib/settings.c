@@ -1,18 +1,38 @@
 /* App settings: see settings.h.
  *
  * The file is kept as its lines, so saving writes back everything the app
- * didn't change: comments, blank lines, settings from other versions. */
+ * didn't change: comments, blank lines, settings from other versions.
+ *
+ * Two copies of an app (or two apps sharing a file) can each have it open.
+ * So each copy remembers only what it changed, and saving reads the file
+ * again, puts those changes into it and writes it back, holding a claim on
+ * the file meanwhile so nobody saves in between. The other copy's changes
+ * are kept; for the same setting the later save wins (desktop-spec,
+ * question 60). */
 
 #include "settings.h"
+
+/* One change this copy made: the setting's name, and its new value, or
+ * NULL when it was taken out. */
+struct change {
+    char *name;
+    char *value;
+};
 
 struct gs_settings {
     char path[512];
     char **lines;
     int  count, room;
+    struct change *changes;     /* since opening or the last save */
+    int  change_count, change_room;
     bool in_home;       /* Home/Settings/...: make the folder on save */
+    bool bad_path;      /* the path was cut short: never save */
     bool damaged;       /* couldn't be read properly: never save over it */
-    bool changed;
 };
+
+/* A claim lasts only as long as a save, so waiting this long means
+ * something else is holding the file (open in GS Edit, say). */
+#define CLAIM_WAIT_MS 1000
 
 /* ---- Small helpers ---- */
 
@@ -161,7 +181,7 @@ gs_settings *gs_settings_open_file(const char *path)
         return NULL;
     strlcpy(s->path, path, sizeof(s->path));
     if (strlen(path) >= sizeof(s->path))
-        s->damaged = true;              /* cut short: not the file asked for */
+        s->bad_path = s->damaged = true;   /* cut short: not the file asked for */
     else
         read_file(s);
     return s;
@@ -185,13 +205,32 @@ gs_settings *gs_settings_open(const char *app)
     return s;
 }
 
+static void free_lines(gs_settings *s)
+{
+    for (int i = 0; i < s->count; i++)
+        free(s->lines[i]);
+    free(s->lines);
+    s->lines = NULL;
+    s->count = s->room = 0;
+}
+
+static void free_changes(gs_settings *s)
+{
+    for (int i = 0; i < s->change_count; i++) {
+        free(s->changes[i].name);
+        free(s->changes[i].value);
+    }
+    free(s->changes);
+    s->changes = NULL;
+    s->change_count = s->change_room = 0;
+}
+
 void gs_settings_close(gs_settings *s)
 {
     if (!s)
         return;
-    for (int i = 0; i < s->count; i++)
-        free(s->lines[i]);
-    free(s->lines);
+    free_lines(s);
+    free_changes(s);
     free(s);
 }
 
@@ -278,11 +317,46 @@ static bool good_value(const char *value)
     return true;
 }
 
-int gs_settings_set_text(gs_settings *s, const char *name, const char *value)
+/* Remembers that this copy set (value) or took out (NULL) a setting, for
+ * the next save. A later change to the same setting replaces the earlier. */
+static int note_change(gs_settings *s, const char *name, const char *value)
 {
-    if (!s || !name || !value || !good_name(name) || !good_value(value))
-        return GS_ERR_BAD_NAME;
+    char *n = copy_text(name, strlen(name));
+    char *v = value ? copy_text(value, strlen(value)) : NULL;
+    if (!n || (value && !v)) {
+        free(n);
+        free(v);
+        return GS_ERR_NO_MEMORY;
+    }
+    for (int i = 0; i < s->change_count; i++)
+        if (same_name(s->changes[i].name, strlen(s->changes[i].name), name)) {
+            free(s->changes[i].name);
+            free(s->changes[i].value);
+            s->changes[i].name = n;
+            s->changes[i].value = v;
+            return GS_OK;
+        }
+    if (s->change_count == s->change_room) {
+        int room = s->change_room ? s->change_room * 2 : 8;
+        struct change *bigger = realloc(s->changes, (usize)room * sizeof(*bigger));
+        if (!bigger) {
+            free(n);
+            free(v);
+            return GS_ERR_NO_MEMORY;
+        }
+        s->changes = bigger;
+        s->change_room = room;
+    }
+    s->changes[s->change_count].name = n;
+    s->changes[s->change_count].value = v;
+    s->change_count++;
+    return GS_OK;
+}
 
+/* Sets the line itself: 1 if it changed, 0 if it already said so, or an
+ * error. */
+static int put(gs_settings *s, const char *name, const char *value)
+{
     const char *old;
     usize old_len;
     int i = find(s, name, &old, &old_len);
@@ -295,7 +369,7 @@ int gs_settings_set_text(gs_settings *s, const char *name, const char *value)
     while (v_len > 0 && is_space(v[v_len - 1]))
         v_len--;
     if (i >= 0 && old_len == v_len && memcmp(old, v, v_len) == 0)
-        return GS_OK;                   /* already so: keep the line as written */
+        return 0;                       /* already so: keep the line as written */
 
     usize size = strlen(name) + v_len + 4;
     char *line = malloc(size);
@@ -312,24 +386,39 @@ int gs_settings_set_text(gs_settings *s, const char *name, const char *value)
         free(line);
         return GS_ERR_NO_MEMORY;
     }
-    s->changed = true;
-    return GS_OK;
+    return 1;
+}
+
+/* Takes out every line setting it, or the next would show. True if there
+ * was one. */
+static bool take_out(gs_settings *s, const char *name)
+{
+    const char *v;
+    usize v_len;
+    int i;
+    bool any = false;
+    while ((i = find(s, name, &v, &v_len)) >= 0) {
+        free(s->lines[i]);
+        memmove(&s->lines[i], &s->lines[i + 1], (usize)(s->count - i - 1) * sizeof(char *));
+        s->count--;
+        any = true;
+    }
+    return any;
+}
+
+int gs_settings_set_text(gs_settings *s, const char *name, const char *value)
+{
+    if (!s || !name || !value || !good_name(name) || !good_value(value))
+        return GS_ERR_BAD_NAME;
+    int r = put(s, name, value);
+    return r > 0 ? note_change(s, name, value) : r;
 }
 
 int gs_settings_remove(gs_settings *s, const char *name)
 {
     if (!s || !name)
         return GS_ERR_BAD_NAME;
-    const char *v;
-    usize v_len;
-    int i;
-    while ((i = find(s, name, &v, &v_len)) >= 0) {   /* every copy, or the next would show */
-        free(s->lines[i]);
-        memmove(&s->lines[i], &s->lines[i + 1], (usize)(s->count - i - 1) * sizeof(char *));
-        s->count--;
-        s->changed = true;
-    }
-    return GS_OK;
+    return take_out(s, name) ? note_change(s, name, NULL) : GS_OK;
 }
 
 /* A line that already means the same (ON for on, 007 for 7) is left as
@@ -353,31 +442,20 @@ int gs_settings_set_number(gs_settings *s, const char *name, i64 n)
 
 /* ---- Saving ---- */
 
-int gs_settings_save(gs_settings *s)
+static int claim_briefly(const char *path)
 {
-    if (!s)
-        return GS_ERR_BAD_CALL;
-    if (s->damaged)
-        return GS_ERR_BAD_FILE;
-    if (!s->changed)
-        return GS_OK;
-
-    struct gs_file_info info;
-    bool is_new = gs_info(s->path, &info) == GS_ERR_NOT_FOUND;
-    if (s->in_home) {
-        /* Login makes Home/Settings, but it may have been deleted. */
-        char folder[512];
-        strlcpy(folder, s->path, sizeof(folder));
-        char *slash = folder + strlen(folder);
-        while (slash > folder && *slash != '/')
-            slash--;
-        *slash = '\0';
-        if (gs_info(folder, &info) == GS_ERR_NOT_FOUND && gs_create_folder(folder) == GS_OK)
-            gs_set_access(folder, GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
+    for (int waited = 0;; waited += 20) {
+        int err = gs_claim(path, false);
+        if (err != GS_ERR_BUSY || waited >= CLAIM_WAIT_MS)
+            return err;
+        gs_sleep(20);
     }
+}
 
-    /* Put the whole file together first, so it goes to the system in one
-     * write (GS_OPEN_WRITE replaces the contents on close). */
+/* Writes the lines as the whole file, in one write (GS_OPEN_WRITE
+ * replaces the contents on close). */
+static int write_lines(gs_settings *s)
+{
     usize total = 0;
     for (int i = 0; i < s->count; i++)
         total += strlen(s->lines[i]) + 1;
@@ -402,13 +480,75 @@ int gs_settings_save(gs_settings *s)
         err = GS_ERR_IO;
     free(text);
     int close_err = gs_close(fd);
-    if (err == GS_OK)
-        err = close_err;
-    if (err == GS_OK) {
-        s->changed = false;
-        if (is_new)                     /* settings are private */
-            gs_set_access(s->path, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
+    return err == GS_OK ? close_err : err;
+}
+
+int gs_settings_save(gs_settings *s)
+{
+    if (!s)
+        return GS_ERR_BAD_CALL;
+    if (s->bad_path || (s->damaged && s->change_count == 0))
+        return GS_ERR_BAD_FILE;         /* as before: unread, so unsaved */
+    if (s->change_count == 0)
+        return GS_OK;
+
+    struct gs_file_info info;
+    if (s->in_home) {
+        /* Login makes Home/Settings, but it may have been deleted. */
+        char folder[512];
+        strlcpy(folder, s->path, sizeof(folder));
+        char *slash = folder + strlen(folder);
+        while (slash > folder && *slash != '/')
+            slash--;
+        *slash = '\0';
+        if (gs_info(folder, &info) == GS_ERR_NOT_FOUND && gs_create_folder(folder) == GS_OK)
+            gs_set_access(folder, GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
     }
+
+    /* Only a file that's there can be claimed. Creating it fails if
+     * another copy got there first, which is fine: it's there now. */
+    int err = gs_create(s->path, "INI");
+    if (err == GS_OK)                   /* settings are private */
+        gs_set_access(s->path, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
+    else if (err != GS_ERR_EXISTS)
+        return err;
+    if ((err = claim_briefly(s->path)) != GS_OK)
+        return err;
+
+    /* The file as it is now, with this copy's changes put in. */
+    gs_settings *now = calloc(1, sizeof(*now));
+    if (!now) {
+        gs_release(s->path);
+        return GS_ERR_NO_MEMORY;
+    }
+    strlcpy(now->path, s->path, sizeof(now->path));
+    read_file(now);
+    if (now->damaged)
+        err = GS_ERR_BAD_FILE;          /* a bad read can't wipe the file */
+    bool differs = false;
+    for (int i = 0; i < s->change_count && err == GS_OK; i++) {
+        struct change *c = &s->changes[i];
+        int r = c->value ? put(now, c->name, c->value) : take_out(now, c->name);
+        if (r < 0)
+            err = r;
+        else if (r > 0)
+            differs = true;
+    }
+    if (err == GS_OK && differs)
+        err = write_lines(now);
+    gs_release(s->path);
+
+    if (err == GS_OK) {                 /* see the other copy's changes too */
+        free_lines(s);
+        s->lines = now->lines;
+        s->count = now->count;
+        s->room = now->room;
+        now->lines = NULL;
+        now->count = now->room = 0;
+        s->damaged = false;
+        free_changes(s);
+    }
+    gs_settings_close(now);
     return err;
 }
 

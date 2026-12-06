@@ -241,9 +241,12 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) app $@ System/Utilities/Scout $(BUILD)/programs/scout scout scout "Browse disks and folders, and open apps"
 	@$(MKVOL) app $@ "System/Utilities/GS Term" $(BUILD)/programs/terminal terminal term "A new shell, in a window on the desktop"
 	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
+	@# The file types an app opens: Scout lights its icon only for those
+	@# (desktop-spec, "Drag and drop, bit 4").
+	@$(MKVOL) setting $@ "Apps/GS Edit" opens "TXT, BAS, INI, EXEC, MD, CSV, TSV, HTML, CSS, C, CPP, ASM, JS, PY, RB, PL, SWIFT, GO, RS, JAVA, KT, LUA, JSON, XML, SH, SVG"
 	@$(MKVOL) app $@ "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
 	@$(MKVOL) app $@ "Apps/Window Test" $(BUILD)/programs/windowtest windowtest windowtest "Three test windows for the desktop (temporary)"
-	@$(MKVOL) app $@ "Apps/Drag Test" $(BUILD)/programs/dragtest dragtest dragtest "Picking several and drag and drop in the Toolbox (temporary)"
+	@$(MKVOL) app $@ Apps/Solitaire $(BUILD)/programs/solitaire solitaire solitaire "Klondike, with four retro computers as the suits"
 	@# Icons: the standard ones, then each app's own.
 	@$(MKVOL) folder $@ System/Icons
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \
@@ -255,7 +258,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) icon $@ "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $@ "Apps/GS BASIC" disk/icons/app-gsbasic.svg
 	@$(MKVOL) icon $@ "Apps/Window Test" disk/icons/app-windowtest.svg
-	@$(MKVOL) icon $@ "Apps/Drag Test" disk/icons/app-windowtest.svg
+	@$(MKVOL) icon $@ Apps/Solitaire disk/icons/app-solitaire.svg
 	@$(MKVOL) icon $@ System/Commands/mount disk/icons/app-mount.svg
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
@@ -270,7 +273,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	  $(MKVOL) access $@ "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
 	done
 	@$(MKVOL) names $@
-	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings and Window Test apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Solitaire and Window Test apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself

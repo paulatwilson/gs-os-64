@@ -121,35 +121,53 @@ static bool parse_line(char *line, struct account *a)
            account_name_ok(a->name);
 }
 
-int accounts_load(struct account *list, int max)
+int accounts_load(struct account *list, int max, int *bad_line)
 {
-    char path[512];
-    static char text[MAX_ACCOUNTS * 200];
+    char path[512], chunk[512], line[256];
+    int count = 0, number = 1, err = GS_OK;
+    usize used = 0;
+    if (bad_line)
+        *bad_line = 0;
     accounts_path(path, sizeof(path));
     int fd = gs_open(path, GS_OPEN_READ, NULL);
     if (fd < 0)
         return fd;
-    i64 len = gs_read(fd, text, sizeof(text) - 1);
-    gs_close(fd);
-    if (len < 0)
-        return (int)len;
-    text[len] = '\0';
-
-    int count = 0;
-    char *line = text;
-    while (*line && count < max) {
-        char *end = line;
-        while (*end && *end != '\n')
-            end++;
-        char next = *end;
-        *end = '\0';
-        if (*line && parse_line(line, &list[count]))
-            count++;
-        if (!next)
+    for (;;) {
+        i64 got = gs_read(fd, chunk, sizeof(chunk));
+        if (got < 0) {
+            err = (int)got;
             break;
-        line = end + 1;
+        }
+        /* Accept a final record without a newline. */
+        if (!got && !used)
+            break;
+        for (i64 i = 0; i < (got ? got : 1); i++) {
+            char c = got ? chunk[i] : '\n';
+            if (c == '\n') {
+                line[used] = 0;
+                if (count == max || !parse_line(line, &list[count])) {
+                    err = GS_ERR_BAD_FORMAT;
+                    break;
+                }
+                count++;
+                number++;
+                used = 0;
+            } else if (!c || used == sizeof(line) - 1) {
+                err = GS_ERR_BAD_FORMAT;
+                break;
+            } else {
+                line[used++] = c;
+            }
+        }
+        if (err || !got)
+            break;
     }
-    return count;
+    gs_close(fd);
+    if (!err && !count)
+        err = GS_ERR_BAD_FORMAT;
+    if (err == GS_ERR_BAD_FORMAT && bad_line)
+        *bad_line = number;
+    return err ? err : count;
 }
 
 int accounts_save(const struct account *list, int count)

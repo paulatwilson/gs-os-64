@@ -764,6 +764,22 @@ static void menu_chosen(tb_menu *m, int item, struct doc *d)
     }
 }
 
+/* Files dropped on a window open here, each as File > Open would; one
+ * that isn't text says so (desktop-spec, "Drag and drop, bit 4"). The
+ * names are copied first: an alert reads events, which ends them. */
+static void open_dropped(void)
+{
+    int count = tb_drag_count();
+    char (*paths)[PATH_MAX_LEN] = count > 0 ? malloc((usize)count * PATH_MAX_LEN) : NULL;
+    if (!paths)
+        return;
+    for (int i = 0; i < count; i++)
+        strlcpy(paths[i], tb_drag_file(i, NULL), PATH_MAX_LEN);
+    for (int i = 0; i < count; i++)
+        open_file(paths[i], true);
+    free(paths);
+}
+
 int main(int argc, char **argv)
 {
     if (!tb_start())
@@ -789,6 +805,10 @@ int main(int argc, char **argv)
             close_doc(d);
         else if (e.kind == TB_EVENT_QUIT)
             quit_all(true);
+        else if (e.kind == TB_EVENT_DRAG_OVER)
+            tb_drag_answer(TB_DRAG_OPEN, -1);   /* files shown only at the drop */
+        else if (e.kind == TB_EVENT_DROP)
+            open_dropped();
         update();          /* after every event, TB_EVENT_FRONT included */
     }
     tb_end();

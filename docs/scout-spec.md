@@ -82,3 +82,16 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - The Apps, Home and Common shortcuts use the real folder's metadata and the same `gs_item_icon` lookup as browser rows. The generic Folder icon is the fallback.
 - This step covers the startup drive. The Bin and additional drive icons are still planned.
 - Verified in local QEMU on a private test disk at 2560 × 1440. Signed in graphically, opened every desktop shortcut and a folder from the signed-in user's Desktop, and logged out. Ordinary windows received clicks over covered icons. A separate CLI-mode boot showed GS/Term. All 27 Toolbox text captures matched the baseline byte for byte.
+
+## A window for each folder (built 6 Dec 2026)
+
+Two bugs Paul found: every folder opened in the same window, and windows didn't keep their place, size or view.
+
+- **Paul's choices (6 Dec 2026):** each folder opens in a window of its own, from the desktop and from inside other windows, as the IIgs Finder did. Up a Folder (and Backspace or Left) opens the folder it's in. Opening a folder that's already open brings its window to the front. In text there's still one window, which goes wherever it's sent.
+- **Its place and size** are kept by the window server in `Windows.ini`, under the folder's id: `Scout: 01a24d6b... = 264, 136, 83, 10`. So a folder keeps its window when it's renamed or moved. Apps is kept as `Scout: Apps`; a Mac folder by a number made from its path.
+- **Its view and sort** are kept by Scout in `Home/Settings/Scout.ini`, hidden, one line a folder: `01a24d6b... = icons, Size, reversed`. Written when you change them.
+- **File:** Close Window (the system key and W) on the desktop; Quit Scout too when Scout wasn't started for the desktop. A window whose folder goes away (moved, binned) closes.
+- **New calls:** the Toolbox's `tb_keep_place_as(window, key)`, and libgs's `gs_window_new_kept` (a `keep` key in `ws_new_window`). No kernel change.
+- **Window server fixes:** the desktop layer no longer counts as a program's first window (so Scout's windows were never put back); and a window put back at a smaller size now goes exactly where it was left (it was pushed left while it still had its first, bigger size).
+- Changed: `apps/scout.c`, `system/windowserver.c`, `lib/windowserver.c`, `include/windowserver.h`, `toolbox/window.c`, `toolbox/graphics.c`, `toolbox/tb_private.h`, `include/toolbox.h`.
+- Tested in QEMU (hvf, a fresh test disk, 2560 by 1440): Home then Documents from the desktop, two windows; Documents set to As Icons, made smaller and moved; both closed; after a restart and a new login both came back where and how they were left, Documents as icons. Double-clicking Documents inside Home brought the open Documents window forward, with no second copy. Up a Folder and Backspace in Home opened Users. Text Scout (`scout` on the serial shell) went into System in its one window and quit. Not run: the 27 Toolbox text checks (text code untouched: one new field and one call that text ignores).

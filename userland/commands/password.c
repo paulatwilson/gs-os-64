@@ -22,7 +22,7 @@ int main(int argc, char **argv)
     struct gs_user_info me;
     gs_get_user(&me);
 
-    int n = accounts_load(list, MAX_ACCOUNTS);
+    int n = accounts_load(list, MAX_ACCOUNTS, NULL);
     if (n <= 0) {
         printf(C_RED "  password: can't read the accounts (%s)" C_RESET "\n", gs_error_text(n));
         return 1;
