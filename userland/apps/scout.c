@@ -454,6 +454,8 @@ static bool start_desktop(struct scout *s, const char *volume_name)
     tb_list_double_click(s->desktop_icons, true);
     tb_list_double_click(s->desktop_drive, true);
     tb_list_double_click(s->desktop_bin, true);
+    tb_list_pick_several(s->desktop_icons, true);
+    tb_list_drags(s->desktop_icons, true);
     tb_list_set_row(s->desktop_bin, 0, "Bin");
     for (int i = 0; i < DESKTOP_PLACES; i++) {
         tb_list_set_row(s->desktop_icons, i, desktop_places[i].name);
@@ -654,17 +656,18 @@ static int bin_metadata(struct scout *s, const char *name, char path[SCOUT_PATH]
     return GS_OK;
 }
 
-static int move_to_bin(struct scout *s, const struct scout_item *item)
+/* Into the Bin, noting where it came from for Put Back. The windows
+ * aren't refreshed here. */
+static int path_to_bin(struct scout *s, const char *source)
 {
-    char bin[SCOUT_PATH], source[SCOUT_PATH], metadata[SCOUT_PATH];
+    char bin[SCOUT_PATH], metadata[SCOUT_PATH];
     int err = bin_folder(s, bin);
     if (err != GS_OK)
         return err;
-    if (!child_path(item_folder(s, item), item->info.name, source))
+    usize bin_len = strlen(bin);
+    if (!strcmp(source, bin) || (!strncmp(source, bin, bin_len) && source[bin_len] == '/'))
         return GS_ERR_BAD_NAME;
-    if (!strcmp(source, bin) || !strcmp(s->folder, bin))
-        return GS_ERR_BAD_NAME;
-    err = bin_metadata(s, item->info.name, metadata);
+    err = bin_metadata(s, path_name(source), metadata);
     if (err != GS_OK)
         return err;
     err = gs_create(metadata, "TXT");
@@ -684,6 +687,15 @@ static int move_to_bin(struct scout *s, const struct scout_item *item)
         err = gs_rename(source, bin);
     if (err != GS_OK)
         gs_delete(metadata);
+    return err;
+}
+
+static int move_to_bin(struct scout *s, const struct scout_item *item)
+{
+    char source[SCOUT_PATH];
+    if (!child_path(item_folder(s, item), item->info.name, source))
+        return GS_ERR_BAD_NAME;
+    int err = path_to_bin(s, source);
     if (err == GS_OK) {
         err = browse(s, s->folder, NULL);
         if (s->desktop)
@@ -966,6 +978,370 @@ static int open_desktop_icon(struct scout *s, tb_control *control, int row)
     return err;
 }
 
+/* ---- Drag and drop (desktop-spec, "Drag and drop", bit 3) ----
+ * Dragged: the browser's rows and the desktop's own items. The drive and
+ * the Apps, Home, Common and Documents icons stay put (Paul's answer, 6
+ * Dec 2026) but take drops, as does the Bin. Move or copy (question 62):
+ * the same drive moves, another copies, the system key flips it; the Bin
+ * always moves. A name already there asks Replace or Stop; a copy into
+ * its own folder is "name copy" (Paul's answers, 6 Dec 2026). */
+
+enum { DROP_NONE, DROP_FOLDER, DROP_BIN };
+
+static bool takes_drops(const struct gs_file_info *info)
+{
+    return (info->flags & GS_FLAG_FOLDER) && strcmp(info->type, "APP") != 0;
+}
+
+/* Where a drop at this place would go: the folder, and the row to light
+ * (-1: none). */
+static int drop_target(struct scout *s, const tb_event *e, char folder[SCOUT_PATH], int *light)
+{
+    *light = -1;
+    folder[0] = '\0';
+    if (e->window == s->window) {
+        if (s->host_view)
+            return DROP_NONE;
+        if (e->control == s->list && e->item >= 0 && e->item < s->count &&
+            takes_drops(&s->items[e->item].info)) {
+            const struct scout_item *item = &s->items[e->item];
+            if (!child_path(item_folder(s, item), item->info.name, folder))
+                return DROP_NONE;
+            *light = e->item;
+        } else if (s->apps_view) {
+            return DROP_NONE;
+        } else {
+            strlcpy(folder, s->folder, SCOUT_PATH);
+        }
+    } else if (s->desktop && e->window == s->desktop) {
+        if (e->control == s->desktop_bin && e->item == 0) {
+            *light = 0;
+            return DROP_BIN;
+        }
+        if (e->control == s->desktop_drive && e->item == 0) {
+            strlcpy(folder, s->root, SCOUT_PATH);
+            *light = 0;
+        } else if (e->control == s->desktop_icons && e->item >= 0 && e->item < DESKTOP_PLACES) {
+            place_path(s, desktop_places[e->item].action, folder);
+            *light = e->item;
+        } else if (e->control == s->desktop_icons && e->item >= DESKTOP_PLACES &&
+                   e->item - DESKTOP_PLACES < s->desktop_items.count &&
+                   takes_drops(&s->desktop_items.items[e->item - DESKTOP_PLACES].info)) {
+            const struct gs_file_info *info = &s->desktop_items.items[e->item - DESKTOP_PLACES].info;
+            if (!child_path(s->desktop_path, info->name, folder))
+                return DROP_NONE;
+            *light = e->item;
+        } else if (e->control == s->desktop_drive && e->item == 1) {
+            return DROP_NONE;               /* Local Host: not a GS/OS folder */
+        } else {
+            strlcpy(folder, s->desktop_path, SCOUT_PATH);
+        }
+    } else {
+        return DROP_NONE;
+    }
+    char bin[SCOUT_PATH];
+    if (!folder[0])
+        return DROP_NONE;
+    if (s->home[0] && child_path(s->home, ".Bin", bin) && !strcmp(folder, bin))
+        return DROP_BIN;                    /* the Bin's own window */
+    return DROP_FOLDER;
+}
+
+/* The folder a path is in, as a length of it. */
+static usize parent_length(const char *path)
+{
+    usize at = (usize)(path_name(path) - path);
+    return at > 1 ? at - 1 : 1;
+}
+
+static bool in_folder(const char *path, const char *folder)
+{
+    usize n = parent_length(path);
+    return strlen(folder) == n && !strncmp(path, folder, n);
+}
+
+/* `path` is `folder`, or inside it. */
+static bool within(const char *path, const char *folder)
+{
+    usize n = strlen(folder);
+    return !strncmp(path, folder, n) && (path[n] == '\0' || path[n] == '/');
+}
+
+/* The drive: the first part of a path. */
+static bool same_drive(const char *a, const char *b)
+{
+    const char *ea = strchr(a + 1, '/'), *eb = strchr(b + 1, '/');
+    usize na = ea ? (usize)(ea - a) : strlen(a), nb = eb ? (usize)(eb - b) : strlen(b);
+    return na == nb && !strncmp(a, b, na);
+}
+
+static int drag_rule(struct scout *s, int kind, const char *folder, bool flip,
+                     int count, const char *const *paths)
+{
+    if (kind == DROP_NONE)
+        return TB_DRAG_NO;
+    char bin[SCOUT_PATH];
+    bool have_bin = s->home[0] && child_path(s->home, ".Bin", bin);
+    bool move = !flip;
+    if (count > 0 && kind == DROP_FOLDER)
+        move = same_drive(paths[0], folder) != flip;
+    for (int i = 0; i < count; i++) {
+        if (within(folder, paths[i]))
+            return TB_DRAG_NO;              /* a folder into itself */
+        if (kind == DROP_BIN && have_bin && within(paths[i], bin))
+            return TB_DRAG_NO;              /* already in the Bin */
+        if (kind == DROP_FOLDER && move && in_folder(paths[i], folder))
+            return TB_DRAG_NO;              /* already there */
+    }
+    if (kind == DROP_BIN)
+        return TB_DRAG_MOVE;
+    return move ? TB_DRAG_MOVE : TB_DRAG_COPY;
+}
+
+static void start_drag(struct scout *s, tb_control *list)
+{
+    int rows = list == s->list ? s->count : list == s->desktop_icons ?
+               DESKTOP_PLACES + s->desktop_items.count : 0;
+    if (!rows || (list == s->list && s->host_view))
+        return;
+    char (*buf)[SCOUT_PATH] = malloc((usize)rows * SCOUT_PATH);
+    const char **paths = malloc((usize)rows * sizeof(*paths));
+    u8 (*ids)[16] = malloc((usize)rows * 16);
+    int n = 0;
+    for (int row = 0; buf && paths && ids && row < rows; row++) {
+        if (!tb_list_picked(list, row))
+            continue;
+        const struct scout_item *item;
+        const char *folder;
+        if (list == s->list) {
+            item = &s->items[row];
+            folder = item_folder(s, item);
+        } else if (row < DESKTOP_PLACES) {
+            tb_list_pick(list, row, false); /* these stay put */
+            continue;
+        } else {
+            item = &s->desktop_items.items[row - DESKTOP_PLACES];
+            folder = s->desktop_path;
+        }
+        if (!child_path(folder, item->info.name, buf[n]))
+            continue;
+        memcpy(ids[n], item->info.id, 16);
+        paths[n] = buf[n];
+        n++;
+    }
+    if (n)
+        tb_start_drag(list, n, paths, (const u8 (*)[16])ids);
+    free(buf);
+    free(paths);
+    free(ids);
+}
+
+static void answer_drag(struct scout *s, const tb_event *e)
+{
+    char folder[SCOUT_PATH];
+    int light;
+    int kind = drop_target(s, e, folder, &light);
+    int count = tb_drag_count();
+    const char **paths = count ? malloc((usize)count * sizeof(*paths)) : NULL;
+    if (count && !paths) {
+        tb_drag_answer(TB_DRAG_NO, -1);
+        return;
+    }
+    for (int i = 0; i < count; i++)
+        paths[i] = tb_drag_file(i, NULL);
+    tb_drag_answer(drag_rule(s, kind, folder, e->flip, count, paths), light);
+    free(paths);
+}
+
+static char copy_buffer[64 * 1024];
+
+/* One fork: 0 the data, GS_OPEN_RESOURCE the resources (as copy does). */
+static int copy_fork(const char *from, const char *to, const char *type, int fork)
+{
+    int in = gs_open(from, GS_OPEN_READ | fork, NULL);
+    if (in < 0)
+        return in;
+    int out = gs_open(to, GS_OPEN_WRITE | fork, type);
+    if (out < 0) {
+        gs_close(in);
+        return out;
+    }
+    i64 n;
+    while ((n = gs_read(in, copy_buffer, sizeof(copy_buffer))) > 0)
+        if (gs_write(out, copy_buffer, (u64)n) != n) {
+            n = GS_ERR_IO;
+            break;
+        }
+    gs_close(in);
+    int err = gs_close(out);
+    return n < 0 ? (int)n : err;
+}
+
+/* A file with both forks, or a folder and everything in it. */
+static int copy_item(const char *from, const char *to)
+{
+    struct gs_file_info info;
+    int err = gs_info(from, &info);
+    if (err != GS_OK)
+        return err;
+    if (!(info.flags & GS_FLAG_FOLDER)) {
+        err = copy_fork(from, to, info.type, 0);
+        if (err == GS_OK && info.resource_size)
+            err = copy_fork(from, to, NULL, GS_OPEN_RESOURCE);
+        return err;
+    }
+    err = gs_create_folder(to);
+    if (err != GS_OK)
+        return err;
+    if (strcmp(info.type, "DIR") != 0)
+        gs_set_type(to, info.type);         /* an APP folder stays one */
+    int fd = gs_open(from, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return fd;
+    struct gs_file_info entry;
+    int result;
+    while ((result = gs_read_folder(fd, &entry)) == 1) {
+        char a[SCOUT_PATH], b[SCOUT_PATH];
+        if (!child_path(from, entry.name, a) || !child_path(to, entry.name, b)) {
+            result = GS_ERR_BAD_NAME;
+            break;
+        }
+        result = copy_item(a, b);
+        if (result < 0)
+            break;
+        if (entry.flags & GS_FLAG_INVISIBLE)
+            gs_set_hidden(b, true);
+    }
+    gs_close(fd);
+    return result < 0 ? result : GS_OK;
+}
+
+static int remove_item(const char *path)
+{
+    struct gs_file_info info;
+    int err = gs_info(path, &info);
+    if (err == GS_OK && (info.flags & GS_FLAG_FOLDER))
+        err = delete_contents(path);
+    return err < 0 ? err : gs_delete(path);
+}
+
+/* "name copy", then "name copy 2", ...: the first free one in `folder`. */
+static int copy_name(const char *folder, const char *name, char path[SCOUT_PATH])
+{
+    struct gs_file_info info;
+    for (int n = 1; n < 1000; n++) {
+        char want[sizeof(info.name) + 16];
+        if (n == 1)
+            snprintf(want, sizeof(want), "%s copy", name);
+        else
+            snprintf(want, sizeof(want), "%s copy %d", name, n);
+        if (strlen(want) >= sizeof(info.name) || !child_path(folder, want, path))
+            return GS_ERR_BAD_NAME;
+        int err = gs_info(path, &info);
+        if (err == GS_ERR_NOT_FOUND)
+            return GS_OK;
+        if (err != GS_OK)
+            return err;
+    }
+    return GS_ERR_EXISTS;
+}
+
+/* After a move or copy: both the browser and the desktop. */
+static void refresh_views(struct scout *s)
+{
+    if (s->apps_view)
+        browse_apps(s);
+    else if (!s->host_view && browse(s, s->folder, NULL) != GS_OK)
+        browse(s, s->root, NULL);           /* its folder was moved away */
+    if (s->desktop)
+        refresh_desktop(s);
+}
+
+/* One file of a drop. Returns false to stop the rest. */
+static bool drop_one(struct scout *s, int kind, const char *folder, int how, const char *source)
+{
+    const char *name = path_name(source);
+    char message[SCOUT_PATH + 80];
+    int err;
+    if (kind == DROP_BIN) {
+        err = path_to_bin(s, source);
+        if (err != GS_OK) {
+            snprintf(message, sizeof(message), "Couldn't move \"%s\" to the Bin", name);
+            show_error(message, err);
+        }
+        return err == GS_OK;
+    }
+    char dest[SCOUT_PATH], bin[SCOUT_PATH];
+    bool copy = how == TB_DRAG_COPY;
+    if (copy && in_folder(source, folder)) {
+        err = copy_name(folder, name, dest);
+    } else if (!child_path(folder, name, dest)) {
+        err = GS_ERR_BAD_NAME;
+    } else {
+        struct gs_file_info there;
+        err = gs_info(dest, &there);
+        if (err == GS_OK && within(source, dest)) {
+            err = GS_ERR_EXISTS;            /* replacing it would take the source too */
+        } else if (err == GS_OK) {
+            snprintf(message, sizeof(message),
+                     "\"%s\" is already in \"%s\". Replace it?", name, path_name(folder));
+            if (tb_alert(TB_CAUTION, message, "Replace|Stop") != 0)
+                return false;
+            err = remove_item(dest);
+        } else if (err == GS_ERR_NOT_FOUND) {
+            err = GS_OK;
+        }
+    }
+    if (err == GS_OK)
+        err = copy ? copy_item(source, dest) : gs_rename(source, dest);
+    if (err != GS_OK) {
+        snprintf(message, sizeof(message), "Couldn't %s \"%s\"", copy ? "copy" : "move", name);
+        show_error(message, err);
+        return false;
+    }
+    /* Moved out of the Bin: Put Back's note goes. */
+    if (!copy && s->home[0] && child_path(s->home, ".Bin", bin) && in_folder(source, bin)) {
+        char metadata[SCOUT_PATH];
+        if (bin_metadata(s, name, metadata) == GS_OK)
+            gs_delete(metadata);
+    }
+    return true;
+}
+
+static void take_drop(struct scout *s, const tb_event *e)
+{
+    char folder[SCOUT_PATH];
+    int light;
+    int kind = drop_target(s, e, folder, &light);
+    /* The files are good only until the next event, and an alert reads
+     * events: keep copies. */
+    int count = tb_drag_count();
+    char (*buf)[SCOUT_PATH] = count ? malloc((usize)count * SCOUT_PATH) : NULL;
+    const char **paths = count ? malloc((usize)count * sizeof(*paths)) : NULL;
+    if (!count || !buf || !paths) {
+        free(buf);
+        free(paths);
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        strlcpy(buf[i], tb_drag_file(i, NULL), SCOUT_PATH);
+        paths[i] = buf[i];
+    }
+    /* Asked again with the files known (another program's drag shows
+     * none until now); it must still say yes. */
+    int how = drag_rule(s, kind, folder, e->flip, count, paths);
+    if (how != TB_DRAG_NO) {
+        if (kind == DROP_FOLDER && !strcmp(folder, s->desktop_path))
+            gs_create_folder(folder);       /* made when first used */
+        for (int i = 0; i < count; i++)
+            if (!drop_one(s, kind, folder, how, paths[i]))
+                break;
+        refresh_views(s);
+    }
+    free(buf);
+    free(paths);
+}
+
 int main(int argc, char **argv)
 {
     struct scout s = {.sort_column = -1};
@@ -1035,6 +1411,8 @@ int main(int argc, char **argv)
         sort_items_menu[i] = tb_add_item(view, sort_labels[i], 0, 0);
     tb_list_clickable_headers(s.list, true);
     tb_list_double_click(s.list, true);
+    tb_list_pick_several(s.list, true);
+    tb_list_drags(s.list, true);
     tb_menu *menus[] = {s.file, view, s.jump, special};
     tb_set_menu_bar(s.window, menus, 4);
     tb_show_window(s.window);
@@ -1091,6 +1469,23 @@ int main(int argc, char **argv)
                 break;
             if (event.window == s.window)
                 tb_close_window(s.window);
+            continue;
+        }
+        if (event.kind == TB_EVENT_DRAG_START) {
+            start_drag(&s, event.control);
+            continue;
+        }
+        if (event.kind == TB_EVENT_DRAG_OVER) {
+            answer_drag(&s, &event);
+            continue;
+        }
+        if (event.kind == TB_EVENT_DROP) {
+            take_drop(&s, &event);
+            continue;
+        }
+        if (event.kind == TB_EVENT_DRAG_DONE) {
+            if (event.how != TB_DRAG_NO)
+                refresh_views(&s);      /* moved by another program, or by us */
             continue;
         }
         bool desktop_event = s.desktop && event.window == s.desktop;

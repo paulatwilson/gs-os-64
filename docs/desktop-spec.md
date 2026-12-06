@@ -902,6 +902,24 @@ Tested in QEMU (text, a fresh test disk): with `notes.txt` claimed by `claimtest
 
 Paul accepted bit 2 (6 Dec 2026, 20:51).
 
+### Piece 4, step 5: the rest of the decisions (6 Dec 2026, questions 60 to 67)
+
+Paul answered the remaining questions before the building, so later sessions can carry on from here.
+
+- **Question 60 (bit 3): two copies change the same setting: the later save wins, for that line only** (A). Every other change from both copies is kept. Chosen over the first save winning and over the second copy asking (a dialog inside libgs, during background saves).
+- **Question 61 (bit 4): a read-only window can still be typed in** (A). Save is greyed out; Save As keeps the changes under a new name; "Save changes?" on closing offers Save As. Chosen over view only and over Save asking to save a copy.
+- **Question 62 (bit 4): when the other copy lets go, the window stays read only** (A). Its note changes to "notes.txt is no longer open elsewhere. Open it again to change it." The Toolbox checks (`gs_claim_holder`) when the window comes to the front, not all the time. Reopening loads the latest from disk. Chosen over becoming editable by itself (old text could undo the other copy's save) and over a "Try Again" button (needs reloading in the Toolbox).
+- **Question 63 (bit 5): letterbox names are `PERSON-UUID/APP-UUID`**, 32 + 1 + 32 = 65 characters, always the same length, never clashing; the letterbox name limit becomes 65 (Paul's choice, replacing "user name/" names, which could run out of room).
+- **Question 64: people and groups become UUIDs everywhere, before bit 5** (B, "get it all over and done with"). Owners and groups on disk, every running program's identity, access checks, accounts (`System/Users`, login, `user`, `password`, settings), `gs_api.h`'s structures. Its own job. Chosen over giving people UUIDs now and switching the rest later, and over folding it into bit 5.
+- **Question 65: room in the entry: the longest name becomes 251 bytes** (A, was 255), so owner and group (16 bytes each) fit in a 512-byte entry. A new disk (no upgrades). Chosen over dropping the aux type and over 1024-byte entries.
+- **Question 66: no fixed ids in the code** (A, Paul: hard-coded ids are "a recipe for disaster down the line"). `mkvol` makes fresh UUIDs for the system and the built-in groups (admin and the rest) when it builds a disk, kept in the volume header; the kernel reads them at start-up and compares against them. Only all zeros is fixed, meaning "not set". A file from another GS/OS 64 disk has owners this disk doesn't know: shown as unknown, everyone's access only, until an admin uses `owner`. Chosen over fixed well-known UUIDs and over keeping them in `System/Users` and `System/Groups` (the kernel would need those files to know who the admins are).
+- **Question 67 (bit 5): `open` hands the running copy the file's UUID, not its path** (C). 16 bytes in a letter, and it still works if the file moves. Needs a way to find a file by its UUID: **the UUID index, now its own job** (Paul, 6 Dec 2026: "we really need the index/Btrieve now"), handed to another session. Chosen over raising the letter size to 1 KB for a path and over the path in a share.
+
+- **Question 68 (bit 5): `open GS Edit` with no file, when it's already running, brings its front window forward** (A), as clicking a running app does on macOS; nothing new is made (if it has no windows, nothing shows). Chosen over a new empty window and over "forward, or an empty window if it has none".
+- **Given (not asked):** if two `open`s race and both launch, the second copy finds the letterbox already taken in `tb_start`, hands its file to the first and quits.
+
+**Order from here:** bit 3 (settings) and bit 4 (document windows) in the step 5 session; meanwhile the UUID index session does people and groups as UUIDs (questions 64 to 66) and then the index, since both change `gsfs_format.h`, `gsfs.c` and `mkvol`; then bit 5, which needs both.
+
 ## Scout at Desktop login
 
 Login starts Scout as the signed-in person via the existing `open` launcher. The window server accepts one frameless desktop layer for that person, composites it below ordinary windows and routes exposed clicks to it. Scout uses Toolbox icon grids for Apps, Home, Common, personal Desktop entries and the startup drive. Its browser opens above those icons. See [scout-spec.md](scout-spec.md).
@@ -932,7 +950,7 @@ Needed first for Scout: dragging icons onto the Bin. Scout already has Move to B
 
 ### Drag and drop, bit 1 built (6 Dec 2026): the window server carries a drag
 
-Not yet hand-tested by Paul or committed. Changed: `windowserver.h`, `userland/system/windowserver.c`, libgs `userland/lib/windowserver.c`, `windowtest.c`. No kernel change.
+Committed (6 Dec 2026). Changed: `windowserver.h`, `userland/system/windowserver.c`, libgs `userland/lib/windowserver.c`, `windowtest.c`. No kernel change.
 
 - **The protocol** (`windowserver.h`, "Drag and drop"): `WINDOWSERVER_DRAG` (23) and `WINDOWSERVER_DRAG_ANSWER` (24); events `WS_DRAG_OVER` (13), `WS_DRAG_LEFT` (14), `WS_DROP` (15) and `WS_DRAG_DONE` (16); answers `WS_DRAG_NO`, `_MOVE`, `_COPY`. The share holds a head, the items (a file id and where its path is), the paths, then the picture (at most 1024 by 1024 dots, premultiplied, drawn already faded by the program). The list's room is fixed at 256 KB.
 - **libgs:** `gs_drag_new`, `gs_drag_picture`, `gs_drag_add_file`, `gs_drag_free`, `gs_window_drag`, `gs_window_drag_answer`; for drops `gs_drop_open`, `gs_drop_file`, `gs_drop_close` (which checks the list again).
@@ -943,7 +961,44 @@ Not yet hand-tested by Paul or committed. Changed: `windowserver.h`, `userland/s
 
 Tested in QEMU on the Mac (hvf, a test disk, 2560 by 1440): chip 3 dragged over Window 1 (lit, the faded chip above it), let go: Window 1 "dropped (move, 1 item): /Pretend/Window 3 chip", Window 3 "my last drag: moved"; over Window 2: not lit, let go, the chip slid back, "nobody took it"; over the empty desktop, the same; Esc over Window 1: unlit, "nobody took it"; the system key held over Window 1: "dropped (copy...)", "copied". A double-click on Main Drive still opened Scout. Not seen: the pointer's signs (QEMU's screendump doesn't show the pointer), for Paul to check by hand.
 
-Known: after Esc the press is still held, so the window it started in gets moves again until it's let go (the Toolbox must start only one drag a press, bit 2).
+Known: after Esc the press is still held, so the window it started in gets moves again until it's let go. The Toolbox starts only one drag a press (bit 2).
+
+### Drag and drop, bit 2 built (6 Dec 2026): the Toolbox
+
+Picking several: **Shift-click and the system key and a click** (Paul's answer, 6 Dec 2026: "just like in macOS, Linux and Windows"; Ctrl-Option where there's no system key). No box dragged on empty space for now.
+
+Not yet hand-tested by Paul. The code went in with Paul's commit `18fb106`. Changed: `toolbox.h`, `tb_private.h`, `controls.c`, `window.c`, `event.c`, `graphics.c`, `graphics_draw.c`; one rule in `windowserver.c`; new `userland/apps/dragtest.c` (Apps/Drag Test, temporary) and its two `Makefile` lines. No kernel change.
+
+- **Picking several** (`tb_list_pick_several`, `tb_list_picked`, `tb_list_pick`, `tb_list_picked_count`): a click picks one row; Shift-click picks the range from the last row clicked; the system key and a click picks or unpicks one; both keys add the range. Each gives `TB_EVENT_SELECT`. `tb_set_value` and the arrows pick just that row. A plain press on one of several picked keeps them all until it's let go (so they can be dragged); let go without moving, just that row is picked. A double-click on one of several keeps them all picked. Fewer rows (`tb_list_set_count`) picks just the value's row again. `tb_list_picked` works on every list: without several, it's the value's row. Text has no mouse, so it's unchanged.
+- **Starting a drag** (`tb_list_drags`, `TB_EVENT_DRAG_START`, `tb_start_drag`): a press on a picked row or tile that moves 4 points gives `TB_EVENT_DRAG_START`, once a press. The program answers with `tb_start_drag(list, count, paths, ids)`. The Toolbox draws the picture: the picked rows or tiles that show, where they are in the window, in the picked look, faded to 70%, and a red count at the top right of the first one when there are several. It's kept to cells and to the 1024-dot limit around the pointer.
+- **Taking a drop** (`TB_EVENT_DRAG_OVER`, `tb_drag_answer`, `TB_EVENT_DROP`): any window. The program is asked again only when the list row under the pointer (or the system key, `flip`) changes; the Toolbox first sets the window server's answer back to no, so a program that doesn't answer says no. `tb_drag_answer(how, row)` gives move, copy or no, and the row to light (a folder), or -1 to light none (the drop goes to the window). The lit row: a grey round rectangle with a blue ring (behind the icon in a grid). `TB_EVENT_DROP` has `how`, the list and row, and `tb_drag_count` and `tb_drag_file` give the files until the next event.
+- **While dragging over its own windows** a program can already see the files (`tb_drag_count` during `TB_EVENT_DRAG_OVER`), so Scout can decide move or copy by drive. A drag from another program shows 0 files until the drop: the window server doesn't share the list before then.
+- **`TB_EVENT_DRAG_DONE`** to the program that started it: `how` no, move or copy, and the list it came from.
+- **The window server now holds a raising click** (`captured`) like any other press, so a drag can start from a window in the back, as on macOS. Only the Toolbox and `windowtest` read `WS_BUTTON_UP` and `WS_MOVED`, and both are fine with it.
+- **`dragtest`** (Apps/Drag Test): Left, an icon grid on "drive A", and Right, a list on "drive B", of pretend files. Another drive copies; the same drive moves; the system key flips it. A folder lights up and takes the drop; back where they came from says no. Each window's info bar says what happened. Nothing on the disk changes.
+
+The 27 Toolbox text checks (`build/test-tools/host`, now with stubs for the new graphics calls) give the same bytes as before the change, with no checker errors.
+
+Tested in QEMU (hvf, a test disk, 2560 by 1440): click, Shift-click and system-key-click picked 4 rows of the list; dragged into the grid: faded rows and a count of 4, "4 copied here", "my last drag: copied". In the grid, Shift-click then a drag onto Left folder: the folder lit, "moved away", the three gone. A plain click on one of 4 picked: 1 picked. Back onto its own window: "nobody took it". The system key held over the grid: "1 moved here". A tile dragged from the window in the back onto Right folder's row: the row lit, "1 copied into Right folder". Esc mid-drag: "nobody took it", the rows still picked. Scout still opens Main Drive and folders with a double-click. Not seen: the pointer's signs (as in bit 1).
+
+### Drag and drop, bit 3 built (6 Dec 2026): Scout
+
+Paul's answers (6 Dec 2026):
+
+- **A name already there:** an alert, "Replace it?", with Replace and Stop (Stop the default). Stop ends the rest of the drop.
+- **The system key, dropped back in their own folder:** a copy named "name copy", then "name copy 2", as on macOS.
+- **The drive and the Apps, Home, Common and Documents icons stay put:** they can't be dragged, but take drops (into that folder). So Home can't go to the Bin.
+
+Changed: `userland/apps/scout.c` only. No Toolbox or kernel change.
+
+- **Dragged:** the browser's rows (not in the Local Host view) and the desktop's own items, with picking several on. Picked fixed icons are unpicked when a drag starts.
+- **Taking drops:** a folder row (not an APP), the window's background (its folder; not in the Apps or Local Host views), the desktop's background (the Desktop folder, made if missing), a desktop folder, the fixed icons, the drive (the top of the drive) and the Bin. The Bin's own window counts as the Bin.
+- **Move or copy** (question 62): the same drive (a path's first part) moves, another copies, the system key flips it; the Bin always moves. No: a folder into itself or inside itself, a move into the folder it's already in, the Bin's own items into the Bin.
+- **The Bin** uses Move to Bin's code (now `path_to_bin`), so Put Back works. Dragged out of the Bin, an item's Put Back note is deleted.
+- **Copy** is Scout's own: both forks, and whole folders with everything in them (hidden items stay hidden; an APP folder stays one). Replace deletes the old one first, a folder with everything in it; not if the dropped item is inside it.
+- **After a drop** Scout reads its browser and desktop again; also on `TB_EVENT_DRAG_DONE` when another program moved or copied Scout's files.
+
+Tested in QEMU (hvf, a test disk, 2560 by 1440): a folder row dragged onto the Desktop row moved there; a row dragged to the Bin (lit while over it) moved, the Bin showed full, and Put Back put it back; two desktop files, picked with the system key and a click, dragged into a desktop folder (lit, a count of 2) moved; with the system key, a folder dropped on the desktop made "box copy" with its three files; a clash in Documents gave the alert, and Replace replaced it; Home dragged to the Bin and a folder dropped back on the desktop did nothing; an item dragged from the Bin's window to the desktop moved, its Put Back note gone. Not seen: the pointer's signs. Not tested: another drive (there's only one).
 
 ## GS/Term in windows (piece 4, step 7): decisions (6 Dec 2026)
 
