@@ -436,6 +436,12 @@ Known:
 - **Plays on:** `NOTE` starts the note and the program goes on, so notes on several voices make a chord. `PAUSE n` waits n hundredths (`WAIT` is taken by Applesoft).
 - **Waves:** `SINE`, `SQUARE`, `SAW`, `TRIANGLE`, `NOISE`, or a number: the address in the chip's memory of a wave you `POKE`d yourself. The 5 waves are one table each (256 bytes) at the top of the chip's memory, shared by all voices.
 
+**The simple commands are done (6 Dec 2026, not committed yet):** `WAVE`, `NOTE`, `VOLUME` and `PAUSE`, in "Sound: our own commands" in `gsbasic.c`. The waves sit at `$EC00` up (`NOISE`, 4 KB, at `$F000`), written when first used, and again if a `POKE` writes over them. A voice with no `WAVE` plays `SINE`, at volume 12. `NOTE` picks the chip's resolution so the pitch is as exact as it can be. Notes are stopped on time by the statements (every 8th checks), by `PAUSE`, and while keys are waited for.
+
+Tested: on the Mac, all 90 samples and the 262 unit tests the same as before, no sanitiser errors. In QEMU: C4, E4, G4, C5 in turn, a chord of three waves, noise, and 440 Hz, all at the right pitch.
+
+Found: **notes sound about 0.1 to 0.3 s longer than asked,** so short gaps between notes vanish. The cause is the kernel's clock: in QEMU, `gs_uptime` runs about 20% slow (a 20 s `PAUSE` took 24.2 s by the Mac's clock; notes of 0.5 to 4 s came out 1.27 times as long). `timer_ms` counts ticks, and each tick is set from when the last was handled, so lateness adds up. The sound itself plays in real time, so it outlasts the notes. Passed to the kernel session (6 Dec 2026).
+
 ## Open questions
 
 None yet.

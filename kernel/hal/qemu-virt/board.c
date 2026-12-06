@@ -59,6 +59,7 @@ u64 hal_rtc_seconds(void)
  * addresses. */
 
 static bool gic3;
+static u32 seen_cpu, seen_version;            /* what the check read, for the start-up list */
 
 #define GICD_CTLR        (GICD_BASE + 0x000)
 #define GICD_IGROUPR     (GICD_BASE + 0x080)
@@ -87,15 +88,23 @@ static bool gic3;
 #define ICC_READ(r)      ({ u64 _v; __asm__ volatile("mrs %0, " r : "=r"(_v)); _v; })
 #define ICC_WRITE(r, v)  __asm__ volatile("msr " r ", %0" :: "r"((u64)(v)))
 
-/* A GICv3 is there when the CPU says it has the register side (its ID
- * register's GIC field) and the distributor says it's version 3 or 4. */
+/* Which is it? The distributor says, in its ID register. A GICv2 keeps it
+ * at 0xFE8 (that address is safe to read on both); a GICv3 at 0xFFE8,
+ * which a GICv2 doesn't have (reading it there stops the CPU), so it's
+ * only asked once the GICv2 one hasn't answered. The CPU's ID register
+ * isn't a sure sign (a CPU can have the GICv3 register side while paired
+ * with a GICv2, as the Pi 400's is): it's read only to show in the
+ * start-up list. */
+#define GICD_PIDR2_V2    (GICD_BASE + 0xFE8)
+
 static bool find_gic3(void)
 {
-    u64 pfr0 = read_sysreg(id_aa64pfr0_el1);
-    if (((pfr0 >> 24) & 0xf) == 0)
+    seen_cpu = (u32)(read_sysreg(id_aa64pfr0_el1) >> 24) & 0xf;
+    seen_version = (REG32(GICD_PIDR2_V2) >> 4) & 0xf;
+    if (seen_version == 1 || seen_version == 2)
         return false;
-    u32 arch = (REG32(GICD_PIDR2_V3) >> 4) & 0xf;
-    return arch == 3 || arch == 4;
+    seen_version = (REG32(GICD_PIDR2_V3) >> 4) & 0xf;
+    return seen_version == 3 || seen_version == 4;
 }
 
 static void wait_distributor(void)
@@ -129,7 +138,28 @@ void hal_irq_init(void)
     isb();
 }
 
-const char *hal_irq_name(void) { return gic3 ? "GICv3" : "GICv2"; }
+const char *hal_irq_name(void)
+{
+    static char name[40];
+    static const char hex[] = "0123456789abcdef";
+    const char *base = gic3 ? "GICv3" : "GICv2";
+    int n = 0;
+    while (base[n]) {
+        name[n] = base[n];
+        n++;
+    }
+    /* ", CPU 1, version 3": what the check read (to find a wrong answer). */
+    const char *mid = ", CPU ";
+    for (int i = 0; mid[i]; i++)
+        name[n++] = mid[i];
+    name[n++] = hex[seen_cpu & 0xf];
+    const char *ver = ", version ";
+    for (int i = 0; ver[i]; i++)
+        name[n++] = ver[i];
+    name[n++] = hex[seen_version & 0xf];
+    name[n] = '\0';
+    return name;
+}
 
 void hal_irq_enable(u32 irq)
 {
