@@ -130,6 +130,8 @@ void tb_dispose_window(tb_window *w)
     }
     tbm_forget_window(w);
     tbe_forget(w, NULL, NULL, NULL);
+    if (tbx_graphics)
+        tbg_forget(w);
     free(w->title);
     free(w->info);
     free(w->keys);
@@ -150,6 +152,11 @@ tb_window *tb_front_window(void)
 tb_window *tbw_first_made(void)
 {
     return made;
+}
+
+tb_window *tbw_back(void)
+{
+    return windows;
 }
 
 /* In text only the front full-screen window shows. */
@@ -181,8 +188,52 @@ static bool has_button_row(tb_window *w)
     return false;
 }
 
+static bool has_title_controls(tb_window *w)
+{
+    for (tb_control *c = w->controls; c; c = c->next)
+        if (c->row == TB_TITLE_BAR && !c->hidden)
+            return true;
+    return false;
+}
+
+/* On the desktop every window is its own surface: the window server draws
+ * the frame (title, close and zoom boxes), so the surface holds a margin,
+ * any title-bar controls, the content and the row of buttons. A window
+ * made with 0 rows or columns gets a usual size. */
+#define DESKTOP_ROWS 24
+#define DESKTOP_COLUMNS 76
+
+static void layout_desktop(tb_window *w, struct layout *l)
+{
+    bool buttons = has_button_row(w);
+    bool titled = has_title_controls(w);
+    l->top = l->left = 0;
+    l->menu_row = -1;
+    l->keys_row = -1;
+    l->title_row = titled ? 1 : -1;
+    l->content_row = titled ? 3 : 1;
+    l->content_col = 2;
+    l->content_rows = w->rows > 0 ? w->rows : DESKTOP_ROWS;
+    l->content_cols = w->columns > 0 ? w->columns : DESKTOP_COLUMNS;
+    l->buttons_row = buttons ? l->content_row + l->content_rows + 1 : -1;
+    l->height = buttons ? l->buttons_row + 2 : l->content_row + l->content_rows + 1;
+    l->width = l->content_cols + 4;
+}
+
+void tbw_surface(tb_window *w, int *rows, int *columns)
+{
+    struct layout l;
+    layout_desktop(w, &l);
+    *rows = l.height;
+    *columns = l.width;
+}
+
 static void layout(tb_window *w, struct layout *l)
 {
+    if (tbx_graphics) {
+        layout_desktop(w, l);
+        return;
+    }
     int rows, cols;
     tbx_size(&rows, &cols);
     bool keys = w->keys[0] != '\0';
@@ -300,10 +351,16 @@ static void paint_window(tb_window *w)
 {
     struct layout l;
     layout(w, &l);
-    if (w->flags & TB_WINDOW_FLOATING)
+    for (tb_control *c = w->controls; c; c = c->next)
+        c->at_rows = c->at_columns = 0;      /* not painted, until it is */
+    if (tbx_graphics) {
+        if (l.title_row >= 0)
+            paint_title_controls(w, l.title_row, l.width - 3);
+    } else if (w->flags & TB_WINDOW_FLOATING) {
         paint_floating(w, &l);
-    else
+    } else {
         paint_full(w, &l);
+    }
     if (l.buttons_row >= 0)
         paint_button_row(w, &l);
     for (tb_control *c = w->controls; c; c = c->next) {
@@ -318,6 +375,20 @@ static void paint_window(tb_window *w)
         if (c->column + cols > l.content_cols) cols = l.content_cols - c->column;
         tbc_paint(c, l.content_row + c->row, l.content_col + c->column, rows, cols);
     }
+}
+
+/* Graphics: one window's inside, into the surface being painted. */
+void tbw_paint_one(tb_window *w)
+{
+    tbp->clear();
+    paint_window(w);
+    if (w == tb_front_window())
+        tbc_paint_popup_menu();
+}
+
+void tbw_to_front(tb_window *w)
+{
+    tb_show_window(w);
 }
 
 void tbw_paint(void)
@@ -531,4 +602,136 @@ int tbw_key(int key, tb_event *e)
         return next_control(w, f, by);
     }
     return 0;
+}
+
+/* ---- Clicks (on the desktop) ---- */
+
+static int cells_of(const char *s)
+{
+    int w = 0;
+    while (*s)
+        w += tbx_char_width(tbx_utf8_next(&s));
+    return w;
+}
+
+/* The `n`th of "a|b|c", and how many there are. */
+static int nth(const char *names, int n, char *out, usize max)
+{
+    int i = 0;
+    const char *s = names ? names : "";
+    for (;;) {
+        const char *bar = strchr(s, '|');
+        usize len = bar ? (usize)(bar - s) : strlen(s);
+        if (i == n && out) {
+            if (len >= max)
+                len = max - 1;
+            memcpy(out, s, len);
+            out[len] = '\0';
+        }
+        i++;
+        if (!bar)
+            return i;
+        s = bar + 1;
+    }
+}
+
+/* What a click does to a control: as a key would, at the place clicked
+ * (`dr`, `dc`: the cell within the control). */
+static int click_control(tb_control *c, int dr, int dc, tb_event *e)
+{
+    char name[64];
+    switch (c->kind) {
+    case TBC_BUTTON:
+        tb_focus(c);
+        return press(c, e);
+    case TBC_CHECK:
+        tb_focus(c);
+        tb_set_value(c, !c->value);
+        return press(c, e);
+    case TBC_RADIO: {
+        tb_focus(c);
+        int n = nth(c->text, -1, NULL, 0), to = -1;
+        if (c->flags & TB_RADIO_DOWN) {
+            to = dr < n ? dr : -1;
+        } else {
+            int x = 0;                       /* as painted: symbol, "  name ", a space */
+            for (int i = 0; i < n && to < 0; i++) {
+                nth(c->text, i, name, sizeof(name));
+                int width = cells_of(name) + 4;
+                if (dc < x + width)
+                    to = i;
+                x += width + 1;
+            }
+        }
+        if (to < 0 || to == c->value)
+            return 1;
+        tb_set_value(c, to);
+        return press(c, e);
+    }
+    case TBC_POPUP:
+        tb_focus(c);
+        return tbc_popup_open(c, e);
+    case TBC_TABS: {
+        int n = nth(c->text, -1, NULL, 0), x = 0;
+        for (int i = 0; i < n; i++) {
+            nth(c->text, i, name, sizeof(name));
+            int width = cells_of(name);
+            if (dc < x + width + 2) {
+                if (i == c->value)
+                    return 1;
+                c->value = i;
+                e->kind = TB_EVENT_CONTROL;
+                e->control = c;
+                e->window = c->window;
+                e->item = i;
+                tbx_invalidate();
+                return 2;
+            }
+            x += width + 2;
+        }
+        return 1;
+    }
+    case TBC_LIST: {
+        tb_focus(c);
+        int at = dr - (c->headings ? 1 : 0);
+        if (at < 0)
+            return 1;                        /* the headings */
+        int row = c->top + at;
+        if (row >= c->count)
+            return 1;
+        e->control = c;
+        e->window = c->window;
+        e->item = row;
+        if (row == c->value) {               /* the chosen row again: as Return */
+            e->kind = TB_EVENT_CONTROL;
+            return 2;
+        }
+        tb_set_value(c, row);
+        e->kind = TB_EVENT_SELECT;
+        return 2;
+    }
+    case TBC_TEXT:
+        tb_focus(c);                         /* putting the cursor where clicked: later */
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* The control a click lands on: the last made (drawn on top) of those
+ * that take clicks; labels and bars don't. */
+int tbw_click(tb_window *w, int row, int col, tb_event *e)
+{
+    if (!w)
+        return 0;
+    tb_control *hit = NULL;
+    for (tb_control *c = w->controls; c; c = c->next) {
+        if (c->hidden || c->disabled || c->at_rows <= 0 || c->at_columns <= 0 ||
+            c->kind == TBC_LABEL || c->kind == TBC_BAR)
+            continue;
+        if (row >= c->at_row && row < c->at_row + c->at_rows &&
+            col >= c->at_column && col < c->at_column + c->at_columns)
+            hit = c;
+    }
+    return hit ? click_control(hit, row - hit->at_row, col - hit->at_column, e) : 0;
 }

@@ -361,12 +361,21 @@ static bool session_letters(void)
             continue;
         memset(&l, 0, sizeof(l));
         memcpy(&l, m.data, m.length < sizeof(l) ? m.length : sizeof(l));
-        if (l.kind == LOGIN_LOG_OUT) {
-            end = true;
-        } else if (l.kind == LOGIN_RESTART || l.kind == LOGIN_SHUT_DOWN) {
-            end = true;
-            power_after = l.kind == LOGIN_RESTART ? GS_POWER_RESTART : GS_POWER_SHUTDOWN;
+        if (l.kind != LOGIN_LOG_OUT && l.kind != LOGIN_RESTART && l.kind != LOGIN_SHUT_DOWN)
+            continue;
+        /* Ask the session's programs first, as the shell's logout does,
+         * so a program with unsaved work can ask "Save changes?" (its
+         * Cancel keeps the session going). */
+        char who[64];
+        if (gs_quit_programs(true, who, sizeof(who)) == GS_ERR_QUIT) {
+            printf(C_RED "  %s cancelled by %s." C_RESET "\n",
+                   l.kind == LOGIN_LOG_OUT ? "Log out" : l.kind == LOGIN_RESTART ? "Restart"
+                   : "Shut down", who);
+            continue;
         }
+        end = true;
+        if (l.kind != LOGIN_LOG_OUT)
+            power_after = l.kind == LOGIN_RESTART ? GS_POWER_RESTART : GS_POWER_SHUTDOWN;
     }
     return end;
 }

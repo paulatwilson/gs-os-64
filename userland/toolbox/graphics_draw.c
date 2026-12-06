@@ -1,0 +1,707 @@
+/* The graphics back end's drawing calls: each thing the managers ask for
+ * (tb_private.h, "Drawing calls"), drawn properly with Ink into a
+ * window's picture (desktop-spec, stage 6, Paul's choice B).
+ *
+ * Cells still place things: a cell is 8 by 16 points. Buttons, check
+ * boxes, radio buttons, pop-ups, lists, tabs and bars are drawn as shapes
+ * in the look of the approved designs (docs/designs.html): rounded, on
+ * the window's dark grey, in Ada.64. Text areas stay in Ada.64 Mono, one
+ * letter a cell, so columns line up.
+ *
+ * The window server draws the frame (title bar, close and zoom boxes), so
+ * frames and the text menu bar draw nothing here. */
+
+#include "tb_private.h"
+#include "ink.h"
+#include "math.h"
+#include "keyboard.h"                   /* gs_utf8 */
+
+#define CW 8.0f                       /* a cell, in points */
+#define CH 16.0f
+#define X(col) ((float)(col) * CW)
+#define Y(row) ((float)(row) * CH)
+
+/* The designs' colours. */
+#define BACK        INK_HEX(0x2c2c38)   /* a window's inside */
+#define TEXT        INK_HEX(0xe6e6ee)
+#define SOFT_TEXT   INK_HEX(0xc8c8d4)
+#define HEADING     INK_HEX(0x8a8a96)
+#define DIM         INK_HEX(0x5c5c6c)
+#define CONTROL     INK_HEX(0x383848)   /* buttons, pop-ups, unticked boxes */
+#define CONTROL_OFF INK_HEX(0x30303c)   /* greyed out */
+#define EDGE        INK_HEX(0x4a4a5c)
+#define WELL        INK_HEX(0x1c1c24)   /* text fields and areas */
+#define AWAY        INK_HEX(0x4a4a5c)   /* a list's highlight without the keys */
+#define BLUE        INK_HEX(0x009ddc)
+#define DARK_TEXT   INK_HEX(0x1c1c24)
+#define WHITE       INK_HEX(0xffffff)
+
+#define TEXT_SIZE   12.0f               /* Ada.64 */
+#define SMALL_SIZE  11.0f               /* list headings */
+
+static ink_canvas *cv;
+static ink_font *font, *mono;
+static float mono_size;                 /* so a letter is exactly a cell wide */
+static float base, mono_base;           /* the baseline, down from a cell's top */
+static int caret_row = -1, caret_col;
+static ink_colour accent = BLUE;        /* default buttons: an alert's own colour */
+
+static ink_colour colour_of(int tb, ink_colour fallback)
+{
+    switch (tb) {
+    case TB_BLACK:       return DARK_TEXT;
+    case TB_DARK_GREY:   return CONTROL;
+    case TB_GREY:        return HEADING;
+    case TB_LIGHT_GREY:  return SOFT_TEXT;
+    case TB_WHITE:       return WHITE;
+    case TB_GREEN:       return INK_HEX(0x61bb46);
+    case TB_YELLOW:      return INK_HEX(0xfdb827);
+    case TB_ORANGE:      return INK_HEX(0xf5821f);
+    case TB_RED:         return INK_HEX(0xe03a3e);
+    case TB_PURPLE:      return INK_HEX(0x963d97);
+    case TB_BLUE:        return BLUE;
+    case TB_DARKER_GREY: return CONTROL_OFF;
+    case TB_DIM_GREY:    return DIM;
+    default:             return fallback;
+    }
+}
+
+/* ---- Fonts ---- */
+
+static float baseline(ink_font *f, float size)
+{
+    float a, d;
+    ink_font_metrics(f, size, &a, &d, NULL);
+    return (CH - (a + d)) / 2 + a;
+}
+
+bool tbgd_open_fonts(void)
+{
+    struct gs_volume_info vol;
+    char path[300], why[120];
+    if (gs_volume(&vol) != GS_OK)
+        return false;
+    snprintf(path, sizeof(path), "/%s/System/Fonts/Ada.64", vol.name);
+    font = ink_open_font(path, why, sizeof(why));
+    snprintf(path, sizeof(path), "/%s/System/Fonts/Ada.64 Mono", vol.name);
+    mono = ink_open_font(path, why, sizeof(why));
+    if (!font || !mono)
+        return false;
+    float one = ink_text_width(mono, 1.0f, "M");
+    mono_size = one > 0 ? CW / one : 13.0f;
+    base = baseline(font, TEXT_SIZE);
+    mono_base = baseline(mono, mono_size);
+    return true;
+}
+
+/* Cells a piece of text takes in the layout (as text would). */
+static int cells_of(const char *s)
+{
+    int w = 0;
+    while (*s)
+        w += tbx_char_width(tbx_utf8_next(&s));
+    return w;
+}
+
+/* The cells a text call takes, as text would count them. */
+static int message_cells(const char *t, int max)
+{
+    int n = cells_of(t ? t : "");
+    return n < max ? n : max;
+}
+
+/* Text in Ada.64 from (x, the row's baseline), cut to `max` cells' room. */
+static void words(float x, int row, int max, const char *text, ink_colour colour, float size)
+{
+    if (!text || !*text || max <= 0)
+        return;
+    char cut[256];
+    strlcpy(cut, text, sizeof(cut));
+    float room = X(max);
+    usize n = strlen(cut);
+    while (n > 0 && ink_text_width(font, size, cut) > room) {
+        do
+            n--;
+        while (n > 0 && (cut[n] & 0xc0) == 0x80);
+        cut[n] = '\0';
+    }
+    float b = size == TEXT_SIZE ? base : baseline(font, size);
+    ink_text(cv, font, size, x, Y(row) + b, cut, colour);
+}
+
+/* ---- Mono letters, each drawn once and kept as coverage ---- */
+
+#define CACHE 512
+static struct { u32 code; int scale; u8 *cover; } cache[CACHE];
+
+static const u8 *letter(u32 code)
+{
+    int s = cv->scale;
+    u32 i = (code * 2654435761u) % CACHE;
+    for (int n = 0; n < CACHE; n++, i = (i + 1) % CACHE) {
+        if (cache[i].cover && cache[i].code == code && cache[i].scale == s)
+            return cache[i].cover;
+        if (!cache[i].cover)
+            break;
+    }
+    if (cache[i].cover)
+        return NULL;                    /* full */
+    int w = (int)CW * s, h = (int)CH * s;
+    u32 *dots = calloc((usize)w * h, 4);
+    u8 *cover = malloc((usize)w * h);
+    if (!dots || !cover) {
+        free(dots);
+        free(cover);
+        return NULL;
+    }
+    char text[5];
+    int len = gs_utf8(code, text);
+    text[len] = '\0';
+    ink_canvas c;
+    ink_canvas_init(&c, dots, w, h, w, s);
+    ink_text(&c, mono, mono_size, 0, mono_base, text, INK_HEX(0xffffff));
+    for (int k = 0; k < w * h; k++)
+        cover[k] = (u8)(dots[k] >> 8);  /* white on black: any channel will do */
+    free(dots);
+    cache[i].code = code;
+    cache[i].scale = s;
+    cache[i].cover = cover;
+    return cover;
+}
+
+static void put_letter(int row, int col, u32 code, ink_colour colour)
+{
+    if (code == ' ' || !code)
+        return;
+    if (!ink_font_has(mono, code))
+        code = '?';
+    const u8 *cover = letter(code);
+    if (!cover)
+        return;
+    int s = cv->scale, w = (int)CW * s, h = (int)CH * s;
+    int x0 = col * w, y0 = row * h;
+    u32 cr = (colour >> 16) & 0xff, cg = (colour >> 8) & 0xff, cb = colour & 0xff;
+    for (int y = 0; y < h; y++) {
+        int py = y0 + y;
+        if (py < 0 || py >= cv->height)
+            continue;
+        u32 *line = cv->pixels + (usize)py * cv->stride;
+        for (int x = 0; x < w; x++) {
+            int px = x0 + x;
+            u32 a = cover[y * w + x];
+            if (!a || px < 0 || px >= cv->width)
+                continue;
+            u32 d = line[px];
+            u32 r = (cr * a + ((d >> 16) & 0xff) * (255 - a)) / 255;
+            u32 g = (cg * a + ((d >> 8) & 0xff) * (255 - a)) / 255;
+            u32 b = (cb * a + (d & 0xff) * (255 - a)) / 255;
+            line[px] = 0xff000000u | r << 16 | g << 8 | b;
+        }
+    }
+}
+
+/* ---- Shapes ---- */
+
+/* A ring: the round rectangle less one `width` inside it. */
+static void ring(float x, float y, float w, float h, float r, float width, ink_colour colour)
+{
+    ink_path *outer = ink_new_path(), *inner = ink_new_path();
+    if (outer && inner) {
+        ink_add_round_rect(outer, x, y, w, h, r);
+        ink_add_round_rect(inner, x + width, y + width, w - 2 * width, h - 2 * width,
+                           r > width ? r - width : 0);
+        ink_fill_cut(cv, outer, inner, colour);
+    }
+    ink_dispose_path(outer);
+    ink_dispose_path(inner);
+}
+
+static void tick(float x, float y, float size, ink_colour colour)
+{
+    ink_path *line = ink_new_path(), *out = ink_new_path();
+    if (line && out) {
+        ink_move_to(line, x + size * 0.22f, y + size * 0.52f);
+        ink_line_to(line, x + size * 0.42f, y + size * 0.72f);
+        ink_line_to(line, x + size * 0.78f, y + size * 0.30f);
+        ink_stroke(out, line, size * 0.14f, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+        ink_fill_path(cv, out, colour);
+    }
+    ink_dispose_path(line);
+    ink_dispose_path(out);
+}
+
+static void triangle(float cx, float cy, float size, bool down, ink_colour colour)
+{
+    ink_path *p = ink_new_path();
+    if (!p)
+        return;
+    float h = size * 0.5f;
+    if (down) {
+        ink_move_to(p, cx - size / 2, cy - h / 2);
+        ink_line_to(p, cx + size / 2, cy - h / 2);
+        ink_line_to(p, cx, cy + h / 2);
+    } else {
+        ink_move_to(p, cx - size / 2, cy + h / 2);
+        ink_line_to(p, cx + size / 2, cy + h / 2);
+        ink_line_to(p, cx, cy - h / 2);
+    }
+    ink_close(p);
+    ink_fill_path(cv, p, colour);
+    ink_dispose_path(p);
+}
+
+static void chevron(float cx, float cy, ink_colour colour)
+{
+    ink_path *line = ink_new_path(), *out = ink_new_path();
+    if (line && out) {
+        ink_move_to(line, cx - 3.5f, cy - 1.5f);
+        ink_line_to(line, cx, cy + 2);
+        ink_line_to(line, cx + 3.5f, cy - 1.5f);
+        ink_stroke(out, line, 1.4f, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+        ink_fill_path(cv, out, colour);
+    }
+    ink_dispose_path(line);
+    ink_dispose_path(out);
+}
+
+/* ---- The calls ---- */
+
+static void clear(void)
+{
+    ink_fill(cv, BACK);
+    caret_row = -1;
+    accent = BLUE;
+}
+
+static void cursor(int row, int col)
+{
+    caret_row = row;
+    caret_col = col;
+}
+
+static void no_frame(int a, int b, int c, const char *d, const char *e, int f, const char *g)
+{
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g;
+}
+
+static void no_floating_frame(int a, int b, int c, int d, int e, const char *f, const char *g,
+                              int h, const char *i)
+{
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i;
+}
+
+/* Menus go in the desktop's bar (piece 3, step 3); none are drawn here. */
+static void no_menu_bar(int row, int cols) { (void)row; (void)cols; }
+static int  no_menu_title(int row, int col, int max, const char *t, bool open)
+{
+    (void)row; (void)col; (void)max; (void)open;
+    return cells_of(t);
+}
+static void no_menu_box(int a, int b, int c, int d) { (void)a; (void)b; (void)c; (void)d; }
+static void no_menu_separator(int a, int b, int c) { (void)a; (void)b; (void)c; }
+static void no_menu_item(int a, int b, int c, const char *d, bool e, int f, bool g, bool h)
+{
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h;
+}
+
+static void more(int row, int col, bool down, bool on_popup)
+{
+    (void)on_popup;
+    triangle(X(col) + CW / 2, Y(row) + CH / 2, 7, down, HEADING);
+}
+
+/* An alert: the coloured strip along the top and its sign (designs.html,
+ * Alerts): a blue circle with an i, a yellow triangle with !, a red
+ * octagon with a cross. The sign sits where the text one does. */
+static void alert_box(int top, int left, int height, int width, int kind)
+{
+    (void)height; (void)width;
+    static const u32 colours[3] = { 0x009ddc, 0xfdb827, 0xe03a3e };
+    ink_colour c = INK_HEX(colours[kind]);
+    accent = c;                         /* its default button too (design-notes, Alerts) */
+    ink_rect(cv, 0, 0, ink_width(cv), 4, c);
+    float cx = X(left + 3) + CW / 2 + 2, cy = Y(top + 3) + CH;
+    ink_path *p = ink_new_path(), *mark = ink_new_path(), *out = ink_new_path();
+    if (!p || !mark || !out)
+        goto done;
+    if (kind == TB_NOTE) {
+        ink_add_circle(p, cx, cy, 13);
+        ink_fill_path(cv, p, c);
+        ink_add_circle(mark, cx, cy - 6, 1.8f);
+        ink_fill_path(cv, mark, DARK_TEXT);
+        ink_add_round_rect(out, cx - 1.5f, cy - 2, 3, 10, 1.5f);
+        ink_fill_path(cv, out, DARK_TEXT);
+    } else if (kind == TB_CAUTION) {
+        ink_move_to(p, cx, cy - 13);
+        ink_line_to(p, cx + 14, cy + 11);
+        ink_line_to(p, cx - 14, cy + 11);
+        ink_close(p);
+        ink_fill_path(cv, p, c);
+        ink_add_round_rect(mark, cx - 1.5f, cy - 5, 3, 10, 1.5f);
+        ink_fill_path(cv, mark, DARK_TEXT);
+        ink_add_circle(out, cx, cy + 7.5f, 1.8f);
+        ink_fill_path(cv, out, DARK_TEXT);
+    } else {
+        for (int i = 0; i < 8; i++) {
+            float a = 3.14159265f / 8 + i * 3.14159265f / 4;
+            float px = cx + 14 * cosf(a), py = cy + 14 * sinf(a);
+            if (i == 0)
+                ink_move_to(p, px, py);
+            else
+                ink_line_to(p, px, py);
+        }
+        ink_close(p);
+        ink_fill_path(cv, p, c);
+        ink_move_to(mark, cx - 5, cy - 5);
+        ink_line_to(mark, cx + 5, cy + 5);
+        ink_move_to(mark, cx + 5, cy - 5);
+        ink_line_to(mark, cx - 5, cy + 5);
+        ink_stroke(out, mark, 3, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+        ink_fill_path(cv, out, DARK_TEXT);
+    }
+done:
+    ink_dispose_path(p);
+    ink_dispose_path(mark);
+    ink_dispose_path(out);
+}
+
+static int message(int row, int col, int max, const char *text)
+{
+    words(X(col), row, max, text, TEXT, TEXT_SIZE);
+    int n = cells_of(text);
+    return n < max ? n : max;
+}
+
+static int label(int row, int col, int max, const char *text, int colour, bool greyed)
+{
+    words(X(col), row, max, text, greyed ? DIM : colour_of(colour, TEXT), TEXT_SIZE);
+    int n = cells_of(text);
+    return n < max ? n : max;
+}
+
+/* Tabs: the current one white with a blue line under it. */
+static int tab(int row, int col, int max, const char *name, bool current, bool greyed)
+{
+    int n = cells_of(name);
+    if (n > max)
+        n = max;
+    ink_colour c = greyed ? DIM : current ? WHITE : HEADING;
+    words(X(col), row, max, name, c, TEXT_SIZE);
+    if (current && !greyed) {
+        float w = ink_text_width(font, TEXT_SIZE, name);
+        if (w > X(max))
+            w = X(max);
+        ink_round_rect(cv, X(col), Y(row) + CH - 2, w, 2, 1, BLUE);
+    }
+    return n;
+}
+
+static void bar(int row, int col, int cols, int value, int colour)
+{
+    int width = cols - 5;
+    if (width < 1)
+        width = 1;
+    float x = X(col), w = X(width) - 4, y = Y(row) + CH / 2 - 3;
+    ink_round_rect(cv, x, y, w, 6, 3, CONTROL);
+    if (value > 0)
+        ink_round_rect(cv, x, y, w * (value > 100 ? 100 : value) / 100.0f, 6, 3,
+                       colour_of(colour, BLUE));
+    char percent[8];
+    snprintf(percent, sizeof(percent), "%d%%", value);
+    float pw = ink_text_width(font, TEXT_SIZE, percent);
+    ink_text(cv, font, TEXT_SIZE, X(col + cols) - pw, Y(row) + base, percent, TEXT);
+}
+
+/* Buttons (designs.html, Alerts): rounded, dark grey; the default in
+ * blue with a ring round it; the one with the keys with a white edge. */
+static int button(int row, int col, int cols, const char *name, int state)
+{
+    int n = cells_of(name) + 2;
+    if (n > cols)
+        n = cols;
+    float x = X(col) + 1, y = Y(row) + 1, w = X(n) - 2, h = CH - 2;
+    bool greyed = state & TBP_GREYED, deflt = (state & TBP_DEFAULT) && !greyed;
+    ink_round_rect(cv, x, y, w, h, 5, greyed ? CONTROL_OFF : deflt ? accent : CONTROL);
+    if (deflt)
+        ring(x - 3.5f, y - 3.5f, w + 7, h + 7, 8, 1.6f, accent);
+    if ((state & TBP_LIT) && !greyed)
+        ring(x, y, w, h, 5, 1.4f, WHITE);
+    float tw = ink_text_width(font, TEXT_SIZE, name);
+    ink_text(cv, font, TEXT_SIZE, x + (w - tw) / 2, Y(row) + base, name,
+             greyed ? DIM : deflt ? DARK_TEXT : TEXT);
+    return n;
+}
+
+/* Check boxes and radio buttons: a rounded box or a circle, blue when on. */
+static int choice(int row, int col, int cols, bool radio, bool on, const char *name, int state)
+{
+    if (cols <= 0)
+        return 0;
+    bool greyed = state & TBP_GREYED;
+    float size = 12, x = X(col) + 0.5f, y = Y(row) + (CH - size) / 2;
+    ink_colour fill = greyed ? CONTROL_OFF : on ? BLUE : CONTROL;
+    if (radio) {
+        ink_circle(cv, x + size / 2, y + size / 2, size / 2, fill);
+        if (on)
+            ink_circle(cv, x + size / 2, y + size / 2, 2.5f, greyed ? DIM : WHITE);
+    } else {
+        ink_round_rect(cv, x, y, size, size, 3, fill);
+        if (on)
+            tick(x, y, size, greyed ? DIM : WHITE);
+    }
+    if ((state & TBP_LIT) && !greyed) {
+        if (radio)
+            ring(x - 2, y - 2, size + 4, size + 4, size / 2 + 2, 1.4f, WHITE);
+        else
+            ring(x - 2, y - 2, size + 4, size + 4, 5, 1.4f, WHITE);
+    }
+    words(X(col + 3) - 4, row, cols - 3, name, greyed ? DIM : TEXT, TEXT_SIZE);
+    int n = 4 + cells_of(name);
+    return n < cols ? n : cols;
+}
+
+/* A pop-up (designs.html, Control Panel): a dark rounded box with the
+ * choice and a chevron. */
+static void popup(int row, int col, int cols, const char *name, int state)
+{
+    bool greyed = state & TBP_GREYED;
+    float x = X(col) + 1, y = Y(row) + 1, w = X(cols) - 2, h = CH - 2;
+    ink_round_rect(cv, x, y, w, h, 5, greyed ? CONTROL_OFF : CONTROL);
+    if ((state & TBP_LIT) && !greyed)
+        ring(x, y, w, h, 5, 1.4f, WHITE);
+    ink_colour c = greyed ? DIM : (state & TBP_NONE) ? HEADING : TEXT;
+    words(x + 7, row, cols - 3, name, c, TEXT_SIZE);
+    chevron(X(col + cols) - 10, Y(row) + CH / 2, c);
+}
+
+static void popup_item(int row, int left, int width, const char *name, bool ticked, bool lit)
+{
+    ink_rect(cv, X(left), Y(row), X(width), CH, CONTROL);
+    if (lit)
+        ink_round_rect(cv, X(left) + 2, Y(row), X(width) - 4, CH, 4, BLUE);
+    if (ticked)
+        tick(X(left) + 3, Y(row) + 2, 12, lit ? WHITE : TEXT);
+    words(X(left + 2) + 2, row, width - 3, name, lit ? WHITE : TEXT, TEXT_SIZE);
+}
+
+/* Lists (designs.html, Task Manager): the chosen row a blue bar (grey
+ * without the keys), headings small and grey over a rule. */
+static void list_row(int row, int col, int cols, int look)
+{
+    float x = X(col), w = X(cols);
+    switch (look) {
+    case TBP_ROW_CHOSEN:      ink_round_rect(cv, x, Y(row), w, CH, 4, BLUE); break;
+    case TBP_ROW_CHOSEN_AWAY: ink_round_rect(cv, x, Y(row), w, CH, 4, AWAY); break;
+    case TBP_ROW_GREY_CHOSEN: ink_round_rect(cv, x, Y(row), w, CH, 4, CONTROL_OFF); break;
+    case TBP_ROW_HEADING:     ink_rect(cv, x, Y(row) + CH - 1, w, 0.8f, EDGE); break;
+    default: break;
+    }
+}
+
+static int list_cell(int row, int col, int max, const char *text, int colour, int look)
+{
+    ink_colour c;
+    float size = TEXT_SIZE;
+    switch (look) {
+    case TBP_ROW_HEADING:     c = HEADING; size = SMALL_SIZE; break;
+    case TBP_ROW_CHOSEN:      c = WHITE; break;
+    case TBP_ROW_CHOSEN_AWAY: c = TEXT; break;
+    case TBP_ROW_GREY:
+    case TBP_ROW_GREY_CHOSEN: c = DIM; break;
+    default:                  c = colour_of(colour, TEXT); break;
+    }
+    words(X(col), row, max, text, c, size);
+    int n = cells_of(text);
+    return n < max ? n : max;
+}
+
+/* ---- Text areas ---- */
+
+static int area_look;
+
+static void text_area(int row, int col, int rows, int cols, int look)
+{
+    area_look = look;
+    if (!(look & TBP_FIELD))
+        ink_rect(cv, X(col), Y(row), X(cols), Y(rows), WELL);
+}
+
+/* A field: a dark well, its edge blue while it has the keys. */
+static void field_ends(int row, int col, int cols, int look)
+{
+    float x = X(col - 1) + 2, y = Y(row), w = X(cols + 2) - 4, h = CH;
+    bool keys = (look & TBP_KEYS) && !(look & TBP_AREA_GREYED);
+    ink_round_rect(cv, x, y, w, h, 4, keys ? BLUE : EDGE);
+    ink_round_rect(cv, x + 1, y + 1, w - 2, h - 2, 3, WELL);
+}
+
+static void line_number(int row, int col, int width, const char *number)
+{
+    for (int i = 0; i < width && number[i]; i++)
+        put_letter(row, col + i, (u8)number[i], HEADING);
+}
+
+static void character(int row, int col, int span, u32 ch, int look)
+{
+    bool keys = area_look & TBP_KEYS;
+    if (look == TBP_CHAR_SELECTED)
+        ink_rect(cv, X(col), Y(row), X(span), CH, keys ? BLUE : AWAY);
+    ink_colour c = (area_look & TBP_AREA_GREYED) ? DIM
+                 : look == TBP_CHAR_SELECTED ? WHITE
+                 : look == TBP_CHAR_CONTROL ? HEADING : TEXT;
+    if (ch)
+        put_letter(row, col, ch, c);
+}
+
+/* ---- A window's picture ---- */
+
+void tbgd_begin(ink_canvas *c)
+{
+    cv = c;
+    caret_row = -1;
+}
+
+/* The text cursor: a thin white bar, in the front window only. */
+void tbgd_end(bool front)
+{
+    if (front && caret_row >= 0)
+        ink_rect(cv, X(caret_col), Y(caret_row) + 1, 1.5f, CH - 2, WHITE);
+    cv = NULL;
+}
+
+const struct tbp_drawing tbp_graphics_drawing = {
+    .clear = clear,
+    .cursor = cursor,
+    .full_frame = no_frame,
+    .floating_frame = no_floating_frame,
+    .menu_bar = no_menu_bar,
+    .menu_title = no_menu_title,
+    .menu_box = no_menu_box,
+    .menu_separator = no_menu_separator,
+    .menu_item = no_menu_item,
+    .more = more,
+    .alert_box = alert_box,
+    .message = message,
+    .label = label,
+    .tab = tab,
+    .bar = bar,
+    .button = button,
+    .choice = choice,
+    .popup = popup,
+    .popup_item = popup_item,
+    .list_row = list_row,
+    .list_cell = list_cell,
+    .text_area = text_area,
+    .field_ends = field_ends,
+    .line_number = line_number,
+    .character = character,
+};
+
+/* ---- Has a window changed? ----
+ * The same calls, but only mixed into a number (no dots), so a window
+ * whose drawing calls are all the same as last time isn't drawn again. */
+
+static u64 sum;
+
+static void mix(u64 v)
+{
+    sum = (sum ^ v) * 0x100000001b3ull;
+}
+
+static void mix_text(const char *s)
+{
+    if (!s) {
+        mix(0);
+        return;
+    }
+    while (*s)
+        mix((u8)*s++);
+    mix(0x1f);
+}
+
+#define M2(a, b)          (mix((u64)(a)), mix((u64)(b)))
+static void h_clear(void) { mix(1); }
+static void h_cursor(int r, int c) { mix(2); M2(r, c); }
+static void h_frame(int a, int b, int c, const char *d, const char *e, int f, const char *g)
+{
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g;
+}
+static void h_floating(int a, int b, int c, int d, int e, const char *f, const char *g, int h,
+                       const char *i)
+{
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i;
+}
+static void h_more(int r, int c, bool d, bool p) { mix(3); M2(r, c); M2(d, p); }
+static void h_alert_box(int t, int l, int h, int w, int k) { mix(4); M2(t, l); M2(h, w); mix(k); }
+static int h_message(int r, int c, int m, const char *t) { mix(5); M2(r, c); mix(m); mix_text(t); return message_cells(t, m); }
+static int h_label(int r, int c, int m, const char *t, int col, bool g)
+{
+    mix(6); M2(r, c); M2(m, col); mix(g); mix_text(t);
+    return message_cells(t, m);
+}
+static int h_tab(int r, int c, int m, const char *n, bool cur, bool g)
+{
+    mix(7); M2(r, c); M2(m, cur); mix(g); mix_text(n);
+    return message_cells(n, m);
+}
+static void h_bar(int r, int c, int n, int v, int col) { mix(8); M2(r, c); M2(n, v); mix(col); }
+static int h_button(int r, int c, int n, const char *t, int s)
+{
+    mix(9); M2(r, c); M2(n, s); mix_text(t);
+    int w = cells_of(t) + 2;
+    return w < n ? w : n;
+}
+static int h_choice(int r, int c, int n, bool radio, bool on, const char *t, int s)
+{
+    mix(10); M2(r, c); M2(n, s); M2(radio, on); mix_text(t);
+    if (n <= 0)
+        return 0;
+    int w = 4 + cells_of(t);
+    return w < n ? w : n;
+}
+static void h_popup(int r, int c, int n, const char *t, int s) { mix(11); M2(r, c); M2(n, s); mix_text(t); }
+static void h_popup_item(int r, int l, int w, const char *t, bool tick, bool lit)
+{
+    mix(12); M2(r, l); M2(w, tick); mix(lit); mix_text(t);
+}
+static void h_list_row(int r, int c, int n, int look) { mix(13); M2(r, c); M2(n, look); }
+static int h_list_cell(int r, int c, int m, const char *t, int col, int look)
+{
+    mix(14); M2(r, c); M2(m, col); mix(look); mix_text(t);
+    return message_cells(t, m);
+}
+static void h_text_area(int r, int c, int n, int k, int look) { mix(15); M2(r, c); M2(n, k); mix(look); }
+static void h_field_ends(int r, int c, int n, int look) { mix(16); M2(r, c); M2(n, look); }
+static void h_line_number(int r, int c, int w, const char *t) { mix(17); M2(r, c); mix(w); mix_text(t); }
+static void h_character(int r, int c, int s, u32 ch, int look) { mix(18); M2(r, c); M2(s, ch); mix(look); }
+
+const struct tbp_drawing tbp_summing = {
+    .clear = h_clear,
+    .cursor = h_cursor,
+    .full_frame = h_frame,
+    .floating_frame = h_floating,
+    .menu_bar = no_menu_bar,
+    .menu_title = no_menu_title,
+    .menu_box = no_menu_box,
+    .menu_separator = no_menu_separator,
+    .menu_item = no_menu_item,
+    .more = h_more,
+    .alert_box = h_alert_box,
+    .message = h_message,
+    .label = h_label,
+    .tab = h_tab,
+    .bar = h_bar,
+    .button = h_button,
+    .choice = h_choice,
+    .popup = h_popup,
+    .popup_item = h_popup_item,
+    .list_row = h_list_row,
+    .list_cell = h_list_cell,
+    .text_area = h_text_area,
+    .field_ends = h_field_ends,
+    .line_number = h_line_number,
+    .character = h_character,
+};
+
+void tbgd_sum_start(void) { sum = 0xcbf29ce484222325ull; }
+u64  tbgd_sum(void) { return sum; }

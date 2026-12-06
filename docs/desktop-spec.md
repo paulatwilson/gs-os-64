@@ -539,7 +539,7 @@ Pieces, in order: shared memory; the window server stacking plain windows; the T
 - Piece 3's design questions are all answered (6 Dec 2026).
 - **Pieces renumbered** (Paul's choice, 6 Dec 2026): piece 3 is the Toolbox in a real window (steps 1 to 4 below); piece 4 is two copies safely, the Scrap and GS/Term in windows (steps 5 to 7); piece 5 is the look (pinstripes, info bar, auto-hide, scroll bars). Paul hand-tests each step.
   1. Drawing calls, text unchanged. **Done** (below).
-  2. The launch flag, `open`, and the graphics back end: `open tbdemo` in a real window; dialogs centred over their window.
+  2. The launch flag, `open`, and the graphics back end: `open tbdemo` in a real window; dialogs centred over their window. **Done** (below).
   3. Menus in the desktop's bar: the menu format in libgs, drawn by the window server; Ctrl-Space, system-key-Space (Ctrl-Alt fallback), Left to the badge menu.
   4. Resizing (live, whole cells, smallest sizes) and the IIgs zoom; measure making a 15 MB share while dragging.
   5. One GUI copy per person (`TB_EVENT_OPEN`); document windows that claim their files; binding claims in the kernel (U and D); settings write only what changed. (GS Edit's one new call written into `editor-spec.md` for the GS/Edit session.)
@@ -619,6 +619,51 @@ Known, and for later:
 - On Linux, under the address and undefined-behaviour checkers: `tbdemo` and a new test program for tabs, bars, pop-ups and greyed-out controls, driven by 9 key scripts (window 1's controls, every menu, TextEdit with selection, undo and find, Find, Go to Line, Text Settings and its alert, the floating window, Open and Save with folders, Replace?, New Folder and the refusals, "Save changes?", lists) at 100 by 32, 80 by 24 and 60 by 20. Everything sent to the screen was compared byte for byte with the build from before the change: all 27 runs identical.
 - In QEMU on a test disk, old and new builds side by side, screens captured with colours: System Settings (panels, Apps, a pop-up's alert), GS Edit (typing, selection, Find, menus, "Save changes?", Open), and Ctrl-T's three tabs: identical (the clock aside).
 - Tools kept in the cloud workspace, not the repo: the Linux stand-ins for the gs_ calls and the key scripts.
+
+### Piece 3, step 2 done (6 Dec 2026): Toolbox programs in real windows
+
+What you see: in Desktop mode, `open tbdemo` (or `open gsedit notes.txt`, `open settings`) typed on the serial line opens the program in real windows on the desktop. Buttons, check boxes, radio buttons, pop-ups, lists, tabs and bars are drawn with Ink in the look of the approved designs; text areas and fields are in Ada.64 Mono. Dialogs (Find, Go to Line, Open and Save) and alerts are windows of their own, centred over the window they belong to. Typing `tbdemo` at a prompt still gives text, as before.
+
+**Launching in the GUI (kernel):**
+
+- `GS_CALL_SPAWN` takes a fourth argument, `GS_SPAWN_DESKTOP`; libgs `gs_spawn_on_desktop`. Anyone may ask for it for a program they start; it isn't passed on to programs that one starts.
+- Such a program has no console: its console is `GS_CONSOLE_DESKTOP` (8). What it prints goes nowhere, it never gets console keys, and it can't take a console's screen or key bell. `GS_CONSOLE_STATUS` reports 8 as its console, which is how libgs `gs_on_desktop()` (and so `tb_start`) knows. The kernel sets it, so a program can't fake it. `console.c` treats 8 as "none" everywhere.
+- **`open`** (`userland/commands/open.c`): finds the program as the shell does (name lists, then the current folder; a name with a / is a path), launches it on the desktop and gives the prompt back at once. It refuses when there's no screen.
+- **Polite quit by bell:** `GS_QUIT_BELL` (5): ring this bell when I'm asked to quit. A GUI program sleeps on bells, not keys, so this is how it hears a logout. The Toolbox uses it.
+
+**The Toolbox's graphics back end** (`userland/toolbox/graphics.c`, `graphics_draw.c`):
+
+- Chosen in `tb_start` when `gs_on_desktop()`; pop-ups (`tb_start_popup`, the task menu) stay text.
+- Each shown Toolbox window becomes a window on the desktop (`gs_window_new`) the first time it's painted; hiding it closes it there; disposing it forgets it. Titles follow `tb_set_title`. A program bringing a window forward (`tb_show_window`) tells the window server with a new letter, `WINDOWSERVER_FRONT`.
+- **Sizes:** a window's inside is its cells (8 by 16 points each) plus a margin: a cell's row top and bottom, two columns each side, any title-bar controls, and the row of buttons. A window made with 0 rows or columns gets 76 by 24.
+- **Drawing:** the same drawing calls as text (`struct tbp_drawing`), drawn with Ink: rounded buttons (the default blue with a ring; an alert's default in the alert's colour, as the design notes ask), check boxes with a tick, radio buttons, pop-ups with a chevron and their menu, lists with the blue highlight (grey without the keys) and headings over a rule, tabs underlined in blue, bars, fields as dark wells with a blue edge when they have the keys, and alerts with their strip and sign (circle i, triangle !, octagon x). Mono letters are drawn once each and kept (as GS/Term does). The text cursor is a thin white bar.
+- **Only what changed is drawn:** each window's drawing calls are first added up into a number (no dots drawn); a window whose number matches what's on the screen isn't drawn again. Measured in QEMU at 2 dots a point: about 20 ms for a key in `tbdemo`'s window 1 (all three windows each time was about 140 ms).
+- **Keys:** the window server's keys become the same `GS_KEY_` values as in text (arrows, Home, End, Page Up and Down, Delete, Return, Esc, Backspace, Tab and Shift-Tab, Shift, Ctrl and Alt bits; letters as UTF-8 bytes). Shortcuts: the system key and a letter, or Ctrl-Alt and a letter, or Ctrl and a letter as in text.
+- **Clicks:** a click becomes the cell it landed in, and goes to the topmost control there that takes clicks: a button presses, a check box ticks, a radio button chooses (the one under the pointer), a pop-up opens (and its menu picks the row clicked; anywhere else closes it), a list row is chosen (the chosen row again acts as Return), a tab changes, a field or text area takes the keys.
+- **The window server's news:** the close box gives `TB_EVENT_CLOSE` (in a dialog or alert, as Esc); a window brought forward with a click gives `TB_EVENT_FRONT`; a refused window ends the program (it has nothing to show).
+- **Dialogs and alerts** (Paul's choice A): their own window (`gs_window_new_dialog`), centred over the window they belong to. The window server keeps them modal for their program only: a click on any of that program's other windows brings the dialog forward. `struct ws_new_window` gained `parent` and `flags` (`WS_WINDOW_MODAL`).
+- The event loops (`event.c`, `dialog.c`, `alert.c`) now wait through one call, `tbx_wait`, which gives keys, clicks and window news from either back end.
+
+**Also fixed:** the desktop's badge menu (Log Out, Restart, Shut Down, from piece 2) ended the session without asking programs to quit first, so unsaved work could be lost; only the shell's `logout` asked. Login now asks first (`gs_quit_programs`), as `logout` does, and Cancel keeps the session.
+
+**Tested in QEMU at 2560 by 1440 (2 dots a point), test disk in Desktop mode:**
+
+- `open tbdemo`: three windows, cascaded, window 1 at the front with the keys on Beep (white edge). Clicks on Dog and Loud; a click into the text field, then typing (the field's edge turns blue). Ctrl-F: the Find dialog centred over the window; a click on the window behind left the dialog in front; "zebra" and Return: window 3 came forward and a Note alert over it; Return closed it. A click on Second window's title brought it forward; clicks and arrows on its list. Ctrl-O: Standard File's Open dialog, Esc.
+- Typing into notes.txt, then Log Out from the badge menu: tbdemo's "Save changes?" Caution alert (Save in yellow, ringed); Cancel kept the session.
+- `open gsedit Documents/hello.txt`: typed a line, Ctrl-Q, "Save the changes?", S saved it; `type` showed the file.
+- `open settings`: the panels; a click opened the Picture pop-up's menu, a click on Breadbox computer chose it.
+- Text unchanged: the Linux byte-for-byte runs (27, as in step 1) and System Settings, GS Edit and Ctrl-T in QEMU in CLI mode, compared with the build before step 1 (only the task menu's CPU figures differ).
+
+**Known, and for later:**
+
+- No menus on the desktop yet (step 3): menu shortcuts work, Ctrl-Space does nothing there, and the text-only Window menu isn't added.
+- The info bar and key bar don't show on the desktop yet (the frame draws them, piece 5), so Standard File's folder line and TextEdit's "Line 3 of 13" are missing. Title-bar controls (tbdemo's "edited") sit in a row of their own at the top.
+- A click in a text area gives it the keys but doesn't yet move the cursor to where you clicked; selecting by dragging isn't there either.
+- Alerts have an empty title bar with close and zoom boxes (the window server's usual frame).
+- Wide characters (Chinese, emoji) aren't in Ada.64 or Ada.64 Mono: they show as boxes or ?.
+- `open` in CLI mode (with a screen but no desktop session) starts the program, which is refused and ends without a word. To make it say so, the window server would need to answer "is there a desktop for me?".
+- No resizing or zoom yet (step 4). `print("\a")` beeps go nowhere (alert beeps are stage 9).
+- Not tested on your Mac.
 
 ## Stages
 

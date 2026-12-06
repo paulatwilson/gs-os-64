@@ -49,7 +49,8 @@ struct process {
     u32 real_uid;                  /* who started it */
     u32 colour;
     char user_name[32];
-    int console;                   /* which console it uses (0 = the system's) */
+    int console;                   /* which console it uses (0 = the system's;
+                                      GS_CONSOLE_DESKTOP: none, launched on the desktop) */
     u32 rights;                    /* RIGHT_...: what its package lets it do */
     struct open_file files[MAX_FILES];
 };
@@ -68,9 +69,10 @@ void process_init(const char *volume_name);
 /* Starts a program (BIN) or application package (APP).
  * `path` is a full path. Returns the new task's id, or an error. */
 int  process_spawn(struct process *parent, const char *path, int argc, const char *const *argv);
-/* The same, but as another user (used by login). */
+/* The same, but as another user (used by login), and with GS_SPAWN_
+ * flags (see gs_api.h). */
 int  process_spawn_as(struct process *parent, const char *path, int argc, const char *const *argv,
-                      const struct gs_identity *who);
+                      const struct gs_identity *who, int flags);
 /* Ask a program to stop. It ends the next time it would run. */
 int  process_stop(struct process *asker, int id);
 i64  process_quit(struct process *p, u64 op, u64 arg);   /* GS_CALL_QUIT */

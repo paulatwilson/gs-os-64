@@ -203,6 +203,13 @@ void tbx_size(int *r, int *c)
     *c = columns;
 }
 
+/* Graphics: the surface being painted (a window's inside, in cells). */
+void tbx_set_size(int r, int c)
+{
+    rows = r;
+    columns = c;
+}
+
 void tbx_clear(int background)
 {
     for (int i = 0; i < rows * columns; i++)
@@ -340,6 +347,8 @@ void tbx_flush(void)
 
 bool tbx_screen_redraw(void)
 {
+    if (tbx_graphics)
+        return false;               /* each window is drawn whole anyway */
     int r, c;
     gs_screen_size(&r, &c);
     bool changed = r != rows || c != columns;
@@ -353,8 +362,15 @@ bool tbx_screen_redraw(void)
 /* Full-screen: the kernel keeps this shell's screen and puts it back
  * afterwards. Pop-up: grab the screen from whoever has it, and draw on
  * the terminal's second screen, which the terminal swaps back after. */
+bool tbx_graphics;
+
 bool tbx_screen_start(bool as_popup)
 {
+    /* Launched on the desktop: real windows (a pop-up is always text). */
+    if (!as_popup && gs_on_desktop()) {
+        tbx_graphics = tbg_start();
+        return tbx_graphics;
+    }
     int err;
     if (as_popup) {
         err = gs_console(GS_CONSOLE_GRAB, 0);
@@ -386,6 +402,11 @@ bool tbx_screen_start(bool as_popup)
 
 void tbx_screen_end(void)
 {
+    if (tbx_graphics) {
+        tbg_end();
+        tbx_graphics = false;
+        return;
+    }
     send_str("\x1b[0m\x1b[?7h\x1b[?25h");
     if (popup) {
         send_str("\x1b[?1049l");
@@ -399,6 +420,28 @@ void tbx_screen_end(void)
     free(shown);
     want = shown = NULL;
     rows = columns = 0;
+}
+
+/* ---- Waiting for input ---- */
+
+void tbx_wait(u64 wait, struct tbx_input *in)
+{
+    memset(in, 0, sizeof(*in));
+    if (tbx_graphics) {
+        tbg_wait(wait, in);
+        return;
+    }
+    int key = gs_get_key(wait);
+    if (key == GS_ERR_QUIT)
+        in->kind = TBX_QUIT;            /* the system asks politely */
+    else if (key < 0)
+        in->kind = TBX_STOPPING;        /* the system is stopping the program */
+    else if (key == GS_KEY_REDRAW)
+        in->kind = TBX_REDRAW;
+    else if (key > 0) {
+        in->kind = TBX_KEY;
+        in->key = key;
+    }
 }
 
 char *tbx_strdup(const char *s)

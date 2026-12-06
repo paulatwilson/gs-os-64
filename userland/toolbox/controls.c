@@ -49,6 +49,7 @@ static int text_width(const char *s, const char *end)
  * window's list (window.c does that). */
 static tb_control *pop;              /* the pop-up whose menu is open */
 static int pop_pick, pop_top;
+static int pop_at_top, pop_at_left, pop_at_rows, pop_at_width;   /* where its menu was painted */
 
 void tbc_free(tb_control *c)
 {
@@ -329,6 +330,10 @@ void tbc_paint_popup_menu(void)
         pop_top = pop_pick - rows + 1;
 
     tbp->cursor(-1, 0);
+    pop_at_top = top;
+    pop_at_left = left;
+    pop_at_rows = rows;
+    pop_at_width = width;
     for (int r = 0; r < rows; r++) {
         int i = pop_top + r;
         char name[64];
@@ -339,6 +344,29 @@ void tbc_paint_popup_menu(void)
         tbp->more(top, left + width - 1, false, true);
     if (pop_top + rows < n)
         tbp->more(top + rows - 1, left + width - 1, true, true);
+}
+
+/* Graphics: a click while a pop-up's menu is open picks the row clicked,
+ * or anywhere else closes it. */
+int tbc_popup_click(tb_window *w, int row, int col, tb_event *e)
+{
+    if (!pop)
+        return 0;
+    tb_control *c = pop;
+    pop = NULL;
+    tbx_invalidate();
+    if (c->window != w || row < pop_at_top || row >= pop_at_top + pop_at_rows ||
+        col < pop_at_left || col >= pop_at_left + pop_at_width)
+        return 1;                        /* closed */
+    int pick = pop_top + (row - pop_at_top);
+    if (pick == c->value || pick >= popup_count(c))
+        return 1;
+    c->value = pick;
+    e->kind = TB_EVENT_CONTROL;
+    e->control = c;
+    e->window = c->window;
+    e->item = c->value;
+    return 2;
 }
 
 bool tbc_field(tb_control *c)
@@ -740,6 +768,10 @@ static void paint_field(tb_control *c, int row, int col, int cols)
 
 void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
 {
+    c->at_row = row;
+    c->at_column = col;
+    c->at_rows = rows;
+    c->at_columns = cols;
     switch (c->kind) {
     case TBC_LABEL:
         tbp->label(row, col, cols, c->text, c->colour, c->disabled);

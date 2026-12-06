@@ -113,6 +113,11 @@ and the Toolbox for windowed programs.
   draws their frames, and lets them be dragged, brought forward and
   closed. Try `windowtest` from the serial line (`/Apps/Window Test`,
   temporary). CLI mode is unchanged.
+- **Toolbox programs on the desktop** (Phase 4 stage 6, piece 3, 6 Dec 2026): in
+  Desktop mode, `open PROGRAM` (for example `open gsedit notes.txt`) launches a
+  Toolbox program in real windows, with dialogs and alerts centred over their
+  window; typed without `open` it runs in text, as before. Menus on the desktop,
+  resizing and the frame's info bar are still to come. See `docs/desktop-spec.md`.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,
@@ -462,8 +467,8 @@ userland/
   include/toolbox.h  the Toolbox: windows, menus, controls, dialogs
   toolbox/         the Toolbox itself (built into libtb, linked only
                    into programs that use it); the managers say what to
-                   draw through drawing calls, and text_draw.c draws it
-                   in text
+                   draw through drawing calls; text_draw.c draws them in
+                   text, graphics.c and graphics_draw.c on the desktop
   include/settings.h  app settings files (Home/Settings)
   include/db.h     databases: records found by a key
   include/names.h  the name lists (names and aliases)

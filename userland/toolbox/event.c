@@ -103,6 +103,13 @@ void tbx_invalidate(void)
 
 void tbx_paint_and_send(void)
 {
+    if (tbx_graphics) {
+        if (needs_paint) {
+            needs_paint = false;
+            tbg_paint_and_send();
+        }
+        return;
+    }
     if (needs_paint) {
         needs_paint = false;
         if (painter)
@@ -202,28 +209,31 @@ void tbe_modal_end(void)
     }
 }
 
-/* A key for an alert or dialog: 0 for none, negative if the program is
- * being stopped. A quit request is held rather than returned. */
-int tbe_modal_key(u64 wait)
+void tbe_modal_wait(u64 wait, struct tbx_input *in)
 {
-    int key = gs_get_key(wait);
-    if (key == GS_ERR_QUIT) {
+    tbx_wait(wait, in);
+    if (in->kind == TBX_QUIT) {
         gs_quit(GS_QUIT_REPLY, GS_QUIT_ASKING);
         quit_held = true;
-        return 0;
+        in->kind = TBX_NOTHING;
     }
-    return key;
 }
 
 void tb_screen_size(int *rows, int *columns)
 {
+    struct gs_screen_info s;
+    if (tbx_graphics && gs_display_size(&s) == GS_OK && s.scale) {
+        *rows = (int)(s.height / s.scale / 16);      /* the desktop, in cells */
+        *columns = (int)(s.width / s.scale / 8);
+        return;
+    }
     tbx_size(rows, columns);
 }
 
 bool tb_has(int feature)
 {
     (void)feature;
-    return false;                    /* text can't do any of them */
+    return tbx_graphics;             /* text can't do any of them */
 }
 
 bool tb_next_event(tb_event *e, u64 timeout_ms)
@@ -273,26 +283,48 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         u64 wait = forever ? TB_FOREVER : (give_up > now ? give_up - now : 0);
         if (t >= 0 && timers[t].due - now < wait)
             wait = timers[t].due - now;
-        int key = gs_get_key(wait);
+        struct tbx_input in;
+        tbx_wait(wait, &in);
+        int key = in.key;
 
-        if (key == GS_ERR_QUIT) {        /* the system asks politely */
+        if (in.kind == TBX_QUIT) {       /* the system asks politely */
             gs_quit(GS_QUIT_REPLY, GS_QUIT_SEEN);
             quit_given = true;
             e->kind = TB_EVENT_QUIT;
             return true;
         }
-        if (key < 0) {                   /* the system is stopping the program */
+        if (in.kind == TBX_STOPPING) {   /* the system is stopping the program */
             quitting = true;
             e->kind = TB_EVENT_QUIT;
             return true;
         }
-        if (key == 0) {                  /* no key in time */
+        if (in.kind == TBX_NOTHING) {    /* nothing in time */
             if (!forever && gs_uptime() >= give_up)
                 return true;             /* TB_EVENT_NONE */
             continue;
         }
-        if (key == GS_KEY_REDRAW) {
+        if (in.kind == TBX_REDRAW) {
             tbe_redraw();
+            continue;
+        }
+        /* Graphics: the window server's news. */
+        if (in.kind == TBX_CLOSE) {      /* its close box */
+            e->kind = TB_EVENT_CLOSE;
+            e->window = in.window;
+            return true;
+        }
+        if (in.kind == TBX_FRONT) {      /* brought forward with a click */
+            e->kind = TB_EVENT_FRONT;
+            e->window = in.window;
+            return true;
+        }
+        if (in.kind == TBX_CLICK) {
+            int used = tbc_popup_click(in.window, in.row, in.col, e);
+            if (used == 0)
+                used = tbw_click(in.window, in.row, in.col, e);
+            needs_paint = true;
+            if (used == 2)
+                return true;
             continue;
         }
         /* Menus get the key first (an open menu takes every key;

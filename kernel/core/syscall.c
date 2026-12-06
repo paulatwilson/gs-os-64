@@ -567,7 +567,7 @@ static i64 copy_out_string(struct process *p, u64 buf, u64 len, const char *s)
 
 /* ---- Programs and tasks ---- */
 
-static i64 sys_spawn(struct process *p, u64 path_u, u64 argc, u64 argv_u, u64 who_u)
+static i64 sys_spawn(struct process *p, u64 path_u, u64 argc, u64 argv_u, u64 who_u, u64 flags)
 {
     char path[PATH_LEN];
     struct gs_identity who;
@@ -603,7 +603,7 @@ static i64 sys_spawn(struct process *p, u64 path_u, u64 argc, u64 argv_u, u64 wh
         argv[i] = store + used;
         used += strlen(store + used) + 1;
     }
-    err = process_spawn_as(p, path, (int)argc, argv, who_u ? &who : NULL);
+    err = process_spawn_as(p, path, (int)argc, argv, who_u ? &who : NULL, (int)flags);
 out:
     page_free(store, 1);
     return err;
@@ -812,8 +812,10 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_SET_PREFIX:  r = sys_set_prefix(p, a0); break;
     case GS_CALL_GET_PREFIX:  r = copy_out_string(p, a0, a1, p->prefix); break;
     case GS_CALL_GET_HOME:    r = copy_out_string(p, a0, a1, p->home); break;
-    case GS_CALL_SPAWN:       r = sys_spawn(p, a0, a1, a2, 0); break;
-    case GS_CALL_SPAWN_AS:    r = sys_spawn(p, a0, a1, a2, a3 ? a3 : (u64)-1); break;
+    case GS_CALL_SPAWN:
+        r = a3 & ~(u64)GS_SPAWN_DESKTOP ? GS_ERR_BAD_CALL : sys_spawn(p, a0, a1, a2, 0, a3);
+        break;
+    case GS_CALL_SPAWN_AS:    r = sys_spawn(p, a0, a1, a2, a3 ? a3 : (u64)-1, 0); break;
     case GS_CALL_WAIT:        r = process_wait((int)a0); break;
     case GS_CALL_SLEEP:       task_sleep(a0); r = GS_OK; break;
     case GS_CALL_TIME:        r = (i64)hal_rtc_seconds(); break;

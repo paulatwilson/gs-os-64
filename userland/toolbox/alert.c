@@ -23,6 +23,7 @@ static struct {
     const char *message;
     char names[MAX_BUTTONS][24];
     int count, current;
+    int button_row, button_x[MAX_BUTTONS];   /* where they were last painted, for clicks */
 } alert;
 
 /* Breaks the message into lines of at most `width` columns, at spaces.
@@ -76,6 +77,27 @@ static int button_width(int i)
     return w + 2;                    /* " name " */
 }
 
+/* The box's size on a screen of rows by cols, and the room for the
+ * message and the buttons. */
+static void measure(int rows, int cols, int *height, int *width, int *text_width, int *buttons)
+{
+    *buttons = 0;
+    for (int i = 0; i < alert.count; i++)
+        *buttons += button_width(i) + 2;
+    *width = 44;
+    if (*buttons + 4 > *width)
+        *width = *buttons + 4;
+    if (*width > cols - 2)
+        *width = cols - 2;
+    *text_width = *width - 10;
+    if (*text_width < 4)
+        *text_width = 4;
+    int lines = wrap(alert.message, *text_width, 0, 0, false);
+    *height = lines + 6;
+    if (*height > rows)
+        *height = rows;
+}
+
 void tba_paint(void)
 {
     if (!alert.up)
@@ -83,22 +105,8 @@ void tba_paint(void)
     tbp->cursor(-1, 0);
     int rows, cols;
     tbx_size(&rows, &cols);
-
-    int buttons = 0;
-    for (int i = 0; i < alert.count; i++)
-        buttons += button_width(i) + 2;
-    int width = 44;
-    if (buttons + 4 > width)
-        width = buttons + 4;
-    if (width > cols - 2)
-        width = cols - 2;
-    int text_width = width - 10;
-    if (text_width < 4)
-        text_width = 4;
-    int lines = wrap(alert.message, text_width, 0, 0, false);
-    int height = lines + 6;
-    if (height > rows)
-        height = rows;
+    int height, width, text_width, buttons;
+    measure(rows, cols, &height, &width, &text_width, &buttons);
     int top = (rows - height) / 2, left = (cols - width) / 2;
 
     tbp->alert_box(top, left, height, width, alert.kind);
@@ -107,12 +115,36 @@ void tba_paint(void)
     /* Buttons, on the right, the default last. */
     int x = left + width - 2 - buttons + 2;
     int row = top + height - 2;
+    alert.button_row = row;
     for (int i = 0; i < alert.count; i++) {
         /* As in dialogs: the default is the last. */
         int state = (i == alert.current ? TBP_LIT : 0) | (i == alert.count - 1 ? TBP_DEFAULT : 0);
+        alert.button_x[i] = x;
         x += tbp->button(row, x, button_width(i), alert.names[i], state);
         x += 2;
     }
+}
+
+bool tba_up(void)
+{
+    return alert.up;
+}
+
+/* Graphics: the alert's own window is the box (its edge a margin). */
+void tba_size(int *rows, int *cols)
+{
+    int text_width, buttons;
+    measure(40, 72, rows, cols, &text_width, &buttons);
+}
+
+int tba_click(int row, int col)
+{
+    if (!alert.up || row != alert.button_row)
+        return -1;
+    for (int i = 0; i < alert.count; i++)
+        if (col >= alert.button_x[i] && col < alert.button_x[i] + button_width(i))
+            return i;
+    return -1;
 }
 
 int tb_alert(int kind, const char *message, const char *buttons)
@@ -142,13 +174,25 @@ int tb_alert(int kind, const char *message, const char *buttons)
     tbe_modal_start();
     for (;;) {
         tbx_paint_and_send();
-        int key = tbe_modal_key(TB_FOREVER);
-        if (key < 0)
+        struct tbx_input in;
+        tbe_modal_wait(TB_FOREVER, &in);
+        if (in.kind == TBX_STOPPING)
             break;                   /* being stopped */
-        if (key == 0)
+        if (in.kind == TBX_CLOSE && in.window == NULL)
+            break;                   /* its close box: as Esc */
+        if (in.kind == TBX_CLICK && in.window == NULL) {
+            int b = tba_click(in.row, in.col);
+            if (b >= 0) {
+                result = b;
+                break;
+            }
             continue;
+        }
+        if (in.kind != TBX_KEY && in.kind != TBX_REDRAW)
+            continue;
+        int key = in.key;
         int base = GS_KEY_BASE(key);
-        if (key == GS_KEY_REDRAW) {
+        if (in.kind == TBX_REDRAW) {
             tbe_redraw();
         } else if (key == GS_KEY_ESCAPE) {
             break;

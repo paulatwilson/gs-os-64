@@ -36,6 +36,11 @@
 /* ---- Programs ---- */
 void gs_exit(int code) __attribute__((noreturn));
 int  gs_spawn(const char *path, int argc, char **argv);   /* start, don't wait */
+/* Start it in the GUI (the `open` command): it has no console, and the
+ * Toolbox gives it windows. Don't wait for it. */
+int  gs_spawn_on_desktop(const char *path, int argc, char **argv);
+/* Was I launched in the GUI? (My console is GS_CONSOLE_DESKTOP.) */
+bool gs_on_desktop(void);
 int  gs_wait(int task_id);                                 /* its exit code */
 int  gs_run(const char *path, int argc, char **argv);     /* start and wait */
 void gs_sleep(u64 ms);

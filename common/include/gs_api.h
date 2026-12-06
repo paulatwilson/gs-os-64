@@ -30,7 +30,7 @@ enum {
     GS_CALL_SET_PREFIX  = 11,   /* (path) */
     GS_CALL_GET_PREFIX  = 12,   /* (buf, len) */
     GS_CALL_GET_HOME    = 13,   /* (buf, len) */
-    GS_CALL_SPAWN       = 14,   /* (path, argc, argv) -> task id */
+    GS_CALL_SPAWN       = 14,   /* (path, argc, argv, GS_SPAWN_...) -> task id */
     GS_CALL_WAIT        = 15,   /* (task id) -> exit code */
     GS_CALL_SLEEP       = 16,   /* (milliseconds) */
     GS_CALL_TIME        = 17,   /* () -> seconds since 1970 */
@@ -64,6 +64,14 @@ enum {
     GS_CALL_SHARE       = 45,   /* (GS_SHARE_..., ...): memory two programs can both see, see below */
     GS_CALL_COUNT
 };
+
+/* ---- Starting programs (GS_CALL_SPAWN) ----
+ * GS_SPAWN_DESKTOP launches it in the GUI (the `open` command, the Finder
+ * later): it gets no console, so what it prints goes nowhere, and the
+ * Toolbox gives it real windows (desktop-spec, stage 6, Paul's choice A).
+ * Only the launcher can ask for it, and it isn't passed on to programs
+ * that one starts. */
+#define GS_SPAWN_DESKTOP 1
 
 /* ---- Standard file numbers ---- */
 #define GS_STDIN   0
@@ -107,6 +115,8 @@ enum {
  * record of what was printed. Console 0 is the system's (init, login);
  * each shell gets one of the others. Only the front one is on screen. */
 #define GS_CONSOLES         8
+#define GS_CONSOLE_DESKTOP  GS_CONSOLES   /* a program launched on the desktop: no console
+                                          (GS_SPAWN_DESKTOP); CONSOLE_STATUS says so */
 #define GS_CONSOLE_GRAB     1          /* only this task may use the screen */
 #define GS_CONSOLE_RELEASE  2
 #define GS_CONSOLE_STATUS   3          /* () -> open bits 0-7, front << 8, mine << 16 */
@@ -178,6 +188,7 @@ enum {
 #define GS_QUIT_ASK         2          /* (task id): ask it to quit; GS_ERR_NOT_LISTENING if it doesn't listen */
 #define GS_QUIT_REPLY       3          /* (GS_QUIT_SEEN, _ASKING or _CANCELLED): about the request to me */
 #define GS_QUIT_STATUS      4          /* (task id, 0 = me) -> state | listening | ms in that state << 8 */
+#define GS_QUIT_BELL        5          /* (bell 0-31, or -1 for none): ring it when I'm asked to quit */
 
 #define GS_QUIT_NONE        0          /* not asked */
 #define GS_QUIT_ASKED       1          /* asked, not yet seen: key reads give GS_ERR_QUIT */

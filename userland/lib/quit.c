@@ -62,7 +62,7 @@ int gs_quit_programs(bool everyone, char *who, usize max)
         if (r < 0)
             continue;                 /* ended already, or not ours to ask */
 
-        if (t->console > 0 && t->console != mine) {
+        if (t->console > 0 && t->console < GS_CONSOLES && t->console != mine) {
             show(t->console);
             switched = true;
         }
@@ -73,7 +73,7 @@ int gs_quit_programs(bool everyone, char *who, usize max)
             int state = GS_QUIT_STATE(s);
             if (state == GS_QUIT_CANCELLED) {
                 if (who && max) {
-                    if (t->console > 0)
+                    if (t->console > 0 && t->console < GS_CONSOLES)
                         snprintf(who, max, "%s (shell %d)", t->name, t->console);
                     else
                         snprintf(who, max, "%s", t->name);

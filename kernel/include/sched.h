@@ -46,6 +46,7 @@ struct task {
     bool quit_listen;       /* answers polite quit requests (GS_CALL_QUIT) */
     u8   quit;              /* GS_QUIT_NONE, _ASKED, _SEEN, _ASKING, _CANCELLED */
     u64  quit_since;        /* ms since boot when `quit` last changed */
+    u32  quit_bell;         /* rung when it's asked to quit (GS_QUIT_BELL), 0 if none */
     u32  bells;             /* bells rung and not yet taken (GS_CALL_BELL) */
     u32  bell_mask;         /* the bells it's asleep waiting for, 0 if none */
 };

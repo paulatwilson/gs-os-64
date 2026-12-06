@@ -499,11 +499,11 @@ static const char *last_part(const char *path)
 
 int process_spawn(struct process *parent, const char *path, int argc, const char *const *argv)
 {
-    return process_spawn_as(parent, path, argc, argv, NULL);
+    return process_spawn_as(parent, path, argc, argv, NULL, 0);
 }
 
 int process_spawn_as(struct process *parent, const char *path, int argc, const char *const *argv,
-                     const struct gs_identity *who)
+                     const struct gs_identity *who, int flags)
 {
     if (argc < 0 || argc > MAX_ARGS)
         return GS_ERR_TOO_MANY;
@@ -623,6 +623,10 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         p->gid = prog.e.group;
     }
     p->rights = rights;            /* never passed on: each program gets its own */
+    /* Launched on the desktop: no console. What it prints goes nowhere,
+     * and the Toolbox gives it windows. */
+    if (flags & GS_SPAWN_DESKTOP)
+        p->console = GS_CONSOLE_DESKTOP;
     for (int i = 0; i < 3; i++)
         p->files[i].kind = FD_CONSOLE;
 
@@ -768,8 +772,20 @@ i64 process_quit(struct process *p, u64 op, u64 arg)
             r = GS_ERR_DENIED;        /* the same rule as stopping it */
         else if (!t->quit_listen)
             r = GS_ERR_NOT_LISTENING;
-        else if (t->quit == GS_QUIT_NONE || t->quit == GS_QUIT_CANCELLED)
+        else if (t->quit == GS_QUIT_NONE || t->quit == GS_QUIT_CANCELLED) {
             set_quit(t, GS_QUIT_ASKED);   /* already being asked: leave it */
+            if (t->quit_bell)             /* a program that waits on bells, not keys */
+                task_ring(t->id, t->quit_bell);
+        }
+        break;
+
+    case GS_QUIT_BELL:
+        if ((i64)arg == -1)
+            me->quit_bell = 0;
+        else if (arg > 31)
+            r = GS_ERR_BAD_CALL;
+        else
+            me->quit_bell = GS_BELL(arg);
         break;
 
     case GS_QUIT_REPLY:

@@ -154,7 +154,7 @@ static int bar_menus(tb_window *w, tb_menu **out)
             k++;
         }
     }
-    if (k >= 2) {
+    if (k >= 2 && !tbx_graphics) {      /* text only: on the desktop they're side by side */
         window_menu.count = k;
         out[n++] = &window_menu;
     }
@@ -410,7 +410,8 @@ int tbm_key(int key, tb_event *e)
         close_menu();                /* its window went away */
 
     if (!now.open) {
-        if (key == GS_KEY_CTRL_SPACE && n > 0) {
+        /* On the desktop the menus go in the desktop's bar (step 3). */
+        if (key == GS_KEY_CTRL_SPACE && n > 0 && !tbx_graphics) {
             open_menu(w, 0, menus);
             return 1;
         }

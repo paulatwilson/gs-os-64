@@ -337,6 +337,7 @@ struct window {
     int  shares[2];
     u32 *pics[2];
     int  shown;                          /* the picture on screen, -1 until the first SHOW */
+    bool modal;                          /* a dialog: its program's other windows wait */
 };
 
 static bool desktop;                     /* a desktop session is on */
@@ -577,6 +578,19 @@ static void set_front(int i)
     }
 }
 
+static int find_window(int task, u32 number);
+
+/* The dialog a program has up (the newest, if several), unless it's
+ * window `i` itself: -1 if none. */
+static int modal_for(int task, int i)
+{
+    int dialog = -1;
+    for (int k = 0; k < order_count; k++)
+        if (windows[order[k]].modal && windows[order[k]].task == task)
+            dialog = order[k];
+    return dialog == i ? -1 : dialog;
+}
+
 /* ---- Where windows go ---- */
 
 static void window_settings_path(char *out, usize size)
@@ -669,8 +683,15 @@ static void place(struct window *w, int index, const struct ws_new_window *m)
         x = pts(m->x) - pts(EDGE_W);
         y = pts(m->y) - pts(TITLE_H);
     } else if (m->place == WS_PLACE_CENTRE) {
-        x = ((i32)screen.width - frame_w(w)) / 2;
-        y = pts(BAR_H) + ((i32)screen.height - pts(BAR_H) - frame_h(w)) / 3;
+        int p = m->parent >= 0 ? find_window(w->task, (u32)m->parent) : -1;
+        if (p >= 0 && p != index) {      /* over the window it belongs to */
+            const struct window *o = &windows[p];
+            x = o->x + (frame_w(o) - frame_w(w)) / 2;
+            y = o->y + pts(TITLE_H) + ((i32)o->h - frame_h(w)) / 3;
+        } else {
+            x = ((i32)screen.width - frame_w(w)) / 2;
+            y = pts(BAR_H) + ((i32)screen.height - pts(BAR_H) - frame_h(w)) / 3;
+        }
     } else if (!program_has_window(w->task, index) && remembered(w->program, &x, &y)) {
         x = pts(x);
         y = pts(y);
@@ -755,6 +776,7 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     w->w = m->width * (u32)scale();
     w->h = m->height * (u32)scale();
     w->shown = -1;
+    w->modal = (m->flags & WS_WINDOW_MODAL) != 0;
     memcpy(w->box, m->box, sizeof(w->box));
     w->box[sizeof(w->box) - 1] = '\0';
     memcpy(w->title, m->title, sizeof(w->title));
@@ -972,6 +994,13 @@ static void desktop_button(bool down, u16 button)
     int part, i = window_at(x, y, &part);
     if (i < 0)
         return;
+    /* While a program has a dialog up, its other windows only bring the
+     * dialog forward. */
+    int dialog = modal_for(windows[i].task, i);
+    if (dialog >= 0) {
+        set_front(dialog);
+        return;
+    }
     bool was_front = i == front;
     set_front(i);
     switch (part) {
@@ -1081,6 +1110,7 @@ static void window_letter(const struct gs_message *m, u32 kind)
         break;
     case WINDOWSERVER_CLOSE_WINDOW:
     case WINDOWSERVER_SET_TITLE:
+    case WINDOWSERVER_FRONT:
         if (m->length >= sizeof(struct ws_window)) {
             struct ws_window w;
             memcpy(&w, m->data, sizeof(w));
@@ -1089,6 +1119,9 @@ static void window_letter(const struct gs_message *m, u32 kind)
                 break;
             if (kind == WINDOWSERVER_CLOSE_WINDOW) {
                 remove_window(i);
+            } else if (kind == WINDOWSERVER_FRONT) {
+                if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0)
+                    set_front(i);
             } else {
                 memcpy(windows[i].title, w.title, sizeof(windows[i].title));
                 windows[i].title[sizeof(windows[i].title) - 1] = '\0';

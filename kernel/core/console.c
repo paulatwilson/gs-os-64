@@ -116,10 +116,13 @@ static void put(char ch)
     mirror_head = next;
 }
 
+/* The caller's console, or -1 for a program launched on the desktop,
+ * which has none (GS_CONSOLE_DESKTOP). */
 static int my_console(void)
 {
     struct process *p = task_current()->proc;
-    return p ? p->console : 0;
+    int c = p ? p->console : 0;
+    return c >= 0 && c < GS_CONSOLES ? c : -1;
 }
 
 static bool focus_held(void)
@@ -279,6 +282,8 @@ static int key_source(void)
     if (focus_mine())
         return front;
     int c = my_console();
+    if (c < 0)                        /* on the desktop: never any keys */
+        return -1;
     if (c == front && focus_held())   /* the task menu has the keys */
         return -1;
     return c;
@@ -365,6 +370,8 @@ i64 console_write(const u8 *buf, u64 len)
 {
     u8 chunk[256];
     int c = my_console();
+    if (c < 0)                        /* on the desktop: it goes nowhere */
+        return (i64)len;
     for (u64 done = 0; done < len;) {
         u64 n = len - done > sizeof(chunk) ? sizeof(chunk) : len - done;
         for (u64 i = 0; i < n; i++)
@@ -426,8 +433,10 @@ void console_note(const char *fmt, ...)
     vformat(note_put, &b, fmt, ap);
     va_end(ap);
 
-    u64 flags = irq_save();
     int c = my_console();
+    if (c < 0)
+        return;
+    u64 flags = irq_save();
     struct console *k = &cons[c];
     if (c == 0 || k->open)
         record(k, (const u8 *)b.text, b.len);
@@ -642,7 +651,8 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         for (int i = 0; i < GS_CONSOLES; i++)
             if (i == 0 || cons[i].open)
                 bits |= 1UL << i;
-        r = (i64)(bits | ((u64)front << 8) | ((u64)my_console() << 16));
+        int mine = my_console();
+        r = (i64)(bits | ((u64)front << 8) | ((u64)(mine < 0 ? GS_CONSOLE_DESKTOP : mine) << 16));
         irq_restore(flags);
         return r;
     }
@@ -719,6 +729,8 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
 
     case GS_CONSOLE_FULL_SCREEN: {
         int c = my_console(), me = task_current()->id;
+        if (c < 0)
+            return GS_ERR_DENIED;           /* no console to fill */
         flags = irq_save();
         struct console *k = &cons[c];
         if (arg) {
@@ -842,6 +854,8 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         int c = my_console();
         if ((i64)arg != -1 && arg > 31)
             return GS_ERR_BAD_CALL;
+        if (c < 0)
+            return GS_ERR_DENIED;
         flags = irq_save();
         struct console *k = &cons[c];
         if ((i64)arg == -1) {

@@ -79,28 +79,41 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
     tbe_modal_start();
     for (;;) {
         tbx_paint_and_send();
-        int key = tbe_modal_key(TB_FOREVER);
-        if (key < 0) {
+        struct tbx_input in;
+        tbe_modal_wait(TB_FOREVER, &in);
+        if (in.kind == TBX_STOPPING) {
             tb_quit();               /* the program is being stopped */
             break;
         }
-        if (key == 0)
-            continue;
-        if (key == GS_KEY_REDRAW) {
+        if (in.kind == TBX_REDRAW) {
             tbe_redraw();
             continue;
         }
-        if (h && h->key && h->key(key, h->data)) {
-            tbx_invalidate();
-            continue;
-        }
-        if (edit_key(d, key))
-            continue;
+        if (in.kind == TBX_CLOSE && in.window == d)
+            break;                   /* its close box: as Esc */
         tb_event e;
         memset(&e, 0, sizeof(e));
-        int used = tbw_key(key, &e);
-        if (used == 0) {
-            print("\a");             /* a key nothing here uses */
+        int used;
+        if (in.kind == TBX_CLICK && in.window == d) {
+            used = tbc_popup_click(d, in.row, in.col, &e);
+            if (used == 0)
+                used = tbw_click(d, in.row, in.col, &e);
+            if (used == 0)
+                continue;
+        } else if (in.kind == TBX_KEY) {
+            int key = in.key;
+            if (h && h->key && h->key(key, h->data)) {
+                tbx_invalidate();
+                continue;
+            }
+            if (edit_key(d, key))
+                continue;
+            used = tbw_key(key, &e);
+            if (used == 0) {
+                print("\a");         /* a key nothing here uses */
+                continue;
+            }
+        } else {
             continue;
         }
         tbx_invalidate();

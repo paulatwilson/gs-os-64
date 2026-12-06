@@ -36,6 +36,17 @@ int  gs_spawn(const char *path, int argc, char **argv)
     return (int)call(GS_CALL_SPAWN, (u64)path, (u64)argc, (u64)argv);
 }
 
+int gs_spawn_on_desktop(const char *path, int argc, char **argv)
+{
+    return (int)call4(GS_CALL_SPAWN, (u64)path, (u64)argc, (u64)argv, GS_SPAWN_DESKTOP);
+}
+
+bool gs_on_desktop(void)
+{
+    i64 s = call(GS_CALL_CONSOLE, GS_CONSOLE_STATUS, 0, 0);
+    return s >= 0 && GS_CONSOLE_MINE(s) == GS_CONSOLE_DESKTOP;
+}
+
 int  gs_wait(int id)            { return (int)call(GS_CALL_WAIT, (u64)id, 0, 0); }
 void gs_sleep(u64 ms)           { call(GS_CALL_SLEEP, ms, 0, 0); }
 u64  gs_time(void)              { return (u64)call(GS_CALL_TIME, 0, 0, 0); }

@@ -14,6 +14,8 @@
 
 #include "toolbox.h"
 
+struct tbx_input;                   /* below, with the back ends */
+
 /* ---- The screen, in cells ---- */
 
 /* How many rows and columns the managers lay things out in. */
@@ -148,8 +150,9 @@ struct tb_control {
     int count, room, top;
     /* text areas (textedit.c) */
     tb_text *te;
-    /* pop-ups: where it was last painted, so its menu opens under it */
-    int at_row, at_column;
+    /* where it was last painted, so a pop-up's menu opens under it and a
+     * click can find it (in the cells of the window's own surface) */
+    int at_row, at_column, at_rows, at_columns;
     bool fit;                       /* made with 0 columns: fits its names */
 };
 
@@ -163,6 +166,7 @@ struct tb_window {
     tb_menu **menus;                /* the menu bar */
     int nmenus;
     bool dialog;                    /* made by tb_new_dialog */
+    struct tbg_window *gfx;         /* graphics: its window on the desktop, or NULL */
 };
 
 /* ---- Menus (menu.c) ---- */
@@ -239,15 +243,58 @@ void tbt_free(tb_text *t);            /* a text area's buffer and undo */
  * while they're up and is handed out afterwards (event.c). */
 void tbe_modal_start(void);
 void tbe_modal_end(void);
-int  tbe_modal_key(u64 wait);         /* 0 = none; < 0 = being stopped */
+/* Input for an alert or dialog: as tbx_wait, but a quit request is held
+ * (TBX_NOTHING) and handed out once the last one closes. */
+void tbe_modal_wait(u64 wait, struct tbx_input *in);
 char *tbx_strdup(const char *s);
 void tbx_box(int row, int column, int rows, int columns, int colour);   /* a frame (text back end) */
 
-/* ---- The back end (text now; graphics in Phase 4) ---- */
+/* ---- The back ends ----
+ * Text (text_screen.c, text_draw.c) or graphics (graphics.c,
+ * graphics_draw.c), chosen at tb_start: graphics when the program was
+ * launched on the desktop (desktop-spec, stage 6, Paul's choice A). */
+extern bool tbx_graphics;
 bool tbx_screen_start(bool popup);
 void tbx_screen_end(void);
 void tbx_flush(void);             /* send the cells that changed */
 bool tbx_screen_redraw(void);     /* clear and send everything; true if the size changed */
 extern u32 tbx_bytes_sent;        /* by the last flush, for testing */
+
+/* What the loops wait for: a key, a click, or a window event. */
+enum { TBX_NOTHING, TBX_KEY, TBX_REDRAW, TBX_QUIT, TBX_STOPPING,
+       TBX_CLICK, TBX_CLOSE, TBX_FRONT };
+struct tbx_input {
+    int kind;
+    int key;                      /* TBX_KEY */
+    tb_window *window;            /* TBX_CLICK, _CLOSE, _FRONT */
+    int row, col;                 /* TBX_CLICK: the cell, in the window's surface */
+};
+/* Waits up to `wait` ms (or TB_FOREVER). */
+void tbx_wait(u64 wait, struct tbx_input *in);
+void tbx_set_size(int rows, int columns);   /* graphics: the surface being painted */
+
+/* Graphics only (graphics.c). */
+bool tbg_start(void);
+void tbg_end(void);
+void tbg_paint_and_send(void);      /* every window that changed */
+void tbg_wait(u64 wait, struct tbx_input *in);
+void tbg_forget(tb_window *w);      /* a window is being disposed */
+/* A window's surface on the desktop, in cells (window.c). */
+void tbw_surface(tb_window *w, int *rows, int *columns);
+extern const struct tbp_drawing tbp_graphics_drawing;
+/* Painting one window's inside, into the current surface (window.c). */
+void tbw_paint_one(tb_window *w);
+/* A click in a window's surface (window.c): as tbw_key. */
+int  tbw_click(tb_window *w, int row, int col, tb_event *e);
+/* A click while a pop-up's menu is open (controls.c): 0 if none is. */
+int  tbc_popup_click(tb_window *w, int row, int col, tb_event *e);
+/* Brings a window to the front without telling the window server (it
+ * told us). */
+void tbw_to_front(tb_window *w);
+tb_window *tbw_back(void);          /* all windows, back to front (then ->next) */
+/* The alert, if one is up (alert.c): its size, and a click on it. */
+bool tba_up(void);
+void tba_size(int *rows, int *columns);
+int  tba_click(int row, int col);   /* the button clicked, or -1 */
 
 #endif

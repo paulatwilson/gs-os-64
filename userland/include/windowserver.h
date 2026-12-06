@@ -94,6 +94,7 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_SHOW         11   /* program -> window server: struct ws_show */
 #define WINDOWSERVER_CLOSE_WINDOW 12   /* program -> window server: struct ws_window */
 #define WINDOWSERVER_SET_TITLE    13   /* program -> window server: struct ws_window */
+#define WINDOWSERVER_FRONT        14   /* program -> window server: struct ws_window: bring it forward */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
@@ -104,6 +105,12 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 
 #define WS_TITLE_MAX    64
 
+/* A dialog or alert (Paul's choice, 6 Dec 2026): centred over the window
+ * it belongs to (`parent`, the program's own number for it), and while
+ * it's up, a click on any of that program's other windows only brings
+ * it forward. Every other program carries on. */
+#define WS_WINDOW_MODAL 1
+
 struct ws_new_window {
     u32  kind;                         /* WINDOWSERVER_NEW_WINDOW */
     u32  window;                       /* the program's own number for it */
@@ -113,6 +120,8 @@ struct ws_new_window {
     i32  shares[2];                    /* its two pictures, given to the window server */
     char box[32];                      /* the program's letterbox, for its events */
     char title[WS_TITLE_MAX];
+    i32  parent;                       /* the window it belongs to (its number), or -1 */
+    u32  flags;                        /* WS_WINDOW_MODAL */
 };
 
 struct ws_show {
@@ -123,7 +132,7 @@ struct ws_show {
 };
 
 struct ws_window {
-    u32  kind;                         /* WINDOWSERVER_CLOSE_WINDOW or _SET_TITLE */
+    u32  kind;                         /* WINDOWSERVER_CLOSE_WINDOW, _SET_TITLE or _FRONT */
     u32  window;
     char title[WS_TITLE_MAX];          /* SET_TITLE */
 };
@@ -168,6 +177,10 @@ struct gs_window {
  * It appears at the first gs_window_show. */
 int  gs_window_new(struct gs_window *w, const char *box_name, u32 number, const char *title,
                    u32 width, u32 height, u32 place, i32 x, i32 y);
+/* The same for a dialog or alert: centred over window `parent` (the
+ * program's number for it), and modal (WS_WINDOW_MODAL). */
+int  gs_window_new_dialog(struct gs_window *w, const char *box_name, u32 number, const char *title,
+                          u32 width, u32 height, u32 parent);
 /* The picture to draw into next, or -1 if neither is free yet (wait for
  * a WS_FREE). Each picture is width by height dots, width dots a row. */
 int  gs_window_back(struct gs_window *w);
