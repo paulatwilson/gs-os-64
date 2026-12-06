@@ -8,9 +8,24 @@
 #include "lock.h"
 #include "virtio_blk.h"
 #include "process.h"
+#include "timer.h"
 
 static struct gsfs fs;
 static bool mounted;
+
+/* A new file id: the clock in milliseconds (the time of day at start-up,
+ * plus the milliseconds since), then random bits. Called with the files
+ * lock held. */
+static void new_id(u8 id[16])
+{
+    static u64 start_ms;
+    if (!start_ms)
+        start_ms = hal_rtc_seconds() * 1000 - timer_ms();
+    u8 random[10];
+    random_fill(random, sizeof(random));
+    gsfs_make_id(id, start_ms + timer_ms(), random);
+}
+
 static struct lock fs_lock;
 
 struct gsfs *files_lock(void)
@@ -45,21 +60,12 @@ void files_start(void)
     kprintf("  " C_GREEN "ok" C_RESET "  Disk: %lu MB\n", disk->sectors / 2048);
 
     files_lock();
+    fs.new_id = new_id;
     int err = gsfs_mount(&fs, disk, hal_rtc_seconds);
     files_unlock();
     if (err) {
         kprintf("  " C_RED "!!" C_RESET "  Volume: %s\n", gsfs_error(err));
         return;
-    }
-    if (gsfs_needs_upgrade(&fs)) {
-        files_lock();
-        err = gsfs_upgrade(&fs);
-        files_unlock();
-        if (err) {
-            kprintf("  " C_RED "!!" C_RESET "  Volume upgrade: %s\n", gsfs_error(err));
-            return;
-        }
-        kprintf("  " C_GREEN "ok" C_RESET "  Volume upgraded to the new access letters\n");
     }
     mounted = true;
     process_init(gsfs_volume_name(&fs));

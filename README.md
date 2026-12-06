@@ -93,7 +93,14 @@ and the Toolbox for windowed programs.
 - **Claims**: a program can claim a file, "I'm using this, wait your
   turn" (`gs_claim`, `gs_release`). Only one program at a time holds a
   claim; it needs U on the file, and it's freed when the program ends.
-  `nameupdate` uses it so only one copy updates the list at a time.
+  Claims are binding: while one is held, no other program (admins
+  included) may save over, rename, move, delete or retype the file
+  ("In use by another program"); reading and copying still work. A claim
+  is on the file itself (its id), whatever path names it. Up to 64 per
+  program. `nameupdate` uses it so only one copy updates the list at a
+  time.
+- **File ids**: every file and folder has its own id, a UUID (version 7),
+  kept when it's renamed, moved or saved; a copy gets a new one.
 - **Bells**: a program can sleep until any of several things happens,
   like the Amiga's signals. Each has 32 bells; it gives each thing it
   waits on a bell (a letterbox, the keyboard, the screen coming free),
@@ -183,7 +190,7 @@ and the Toolbox for windowed programs.
   everyone can read. Admins can do everything, except where an app's run
   list leaves them out (below). `System/Users` is a public
   list of names (no passwords) so any program can show "paul" rather
-  than a number. Older disks are upgraded automatically.
+  than a number.
 - **Run lists and rights**: who may run an app lives inside the app, in
   its hidden `package.info`, so deleting the app takes its rules with it:
   ```
@@ -401,7 +408,9 @@ pointer); choose the size you want with `SCREEN=` instead.
 GS/OS 64's main drive is the file `hard-disk.img`. It's made the first
 time you build. After that, only the system files on it are
 updated, so anything GS/OS 64 saves is kept. Disks made by older
-versions are upgraded automatically.
+versions aren't upgraded: GS/OS 64, the boot loader and `mkvol` refuse
+them, and `make` stops with "Made by an older GS/OS 64: make a new
+disk". Run `make new-disk` (this throws away what's on the disk).
 
 You can look inside it or add files from your Mac with `mkvol`:
 

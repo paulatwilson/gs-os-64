@@ -17,7 +17,14 @@
  *
  * Zooming (step 4, bit 3): Window 1 gives its own zoomed size (500 by
  * 300 points); Window 3 zooms to the most it may be (its largest);
- * Window 2, a fixed size, has no zoom box. */
+ * Window 2, a fixed size, has no zoom box.
+ *
+ * Drag and drop (desktop-spec, "Drag and drop", bit 1): each window has a
+ * chip, its colour with its name, at the top right. Press on it and move
+ * 4 points to drag it, as a pretend file named after the window. Windows
+ * 1 and 3 take drops (a move, or a copy with the system key held) and
+ * show what came; Window 2 says no. The window it came from shows how
+ * the drag ended. */
 
 #include "gs.h"
 #include "ink.h"
@@ -46,7 +53,17 @@ struct win {
     char typed[40];
     u32 want_w, want_h;                  /* dots: the size the window server gave it */
     u64 resize_ms;                       /* how long the last resize took; 0 none yet */
+    bool pressed;                        /* the chip is pressed, no drag yet */
+    i32 press_x, press_y;                /* where, in dots */
+    bool over;                           /* a drag is over it, and it said yes */
+    char dropped[120];                   /* what was dropped on it last */
+    char drag_end[40];                   /* how its own last drag ended */
 };
+
+#define CHIP_W 70                        /* the chip, in points, from the inside's top right */
+#define CHIP_H 26
+#define CHIP_IN 18
+#define DRAG_AFTER 4                     /* points moved before a press becomes a drag */
 
 static struct win wins[WINDOWS];
 static ink_font *font;
@@ -97,10 +114,55 @@ static void draw(int i)
                  "Drag the grip in the corner to resize. Tab: slow.",
                  INK_HEX(0xc8c8d4));
     }
+    float cx = w - CHIP_W - CHIP_IN, cy = 16;
+    ink_round_rect(&c, cx - 2, cy - 2, CHIP_W + 4, CHIP_H + 4, 7, INK_HEX(0xffffff));
+    ink_round_rect(&c, cx, cy, CHIP_W, CHIP_H, 5, specs[i].colour);
+    if (font) {
+        char chip[12];
+        snprintf(chip, sizeof(chip), "chip %d", i + 1);
+        ink_text(&c, font, 13, cx + 12, cy + 18, chip, INK_HEX(0xffffff));
+        if (v->dropped[0])
+            ink_text(&c, font, 13, 20, h - 58, v->dropped, INK_HEX(0xffffff));
+        if (v->drag_end[0])
+            ink_text(&c, font, 13, 20, h - 36, v->drag_end, INK_HEX(0xffffff));
+    }
+    if (v->over)                         /* lit while a drag it takes is over it */
+        for (float k = 0; k < 3; k++) {
+            ink_rect(&c, k, k, w - 2 * k, 1, INK_HEX(0xffffff));
+            ink_rect(&c, k, h - 1 - k, w - 2 * k, 1, INK_HEX(0xffffff));
+            ink_rect(&c, k, k, 1, h - 2 * k, INK_HEX(0xffffff));
+            ink_rect(&c, w - 1 - k, k, 1, h - 2 * k, INK_HEX(0xffffff));
+        }
     if (v->dot_x >= 0)
         ink_circle(&c, v->dot_x, v->dot_y, 6, INK_HEX(0xffffff));
     gs_window_show(&v->w, b, 0, 0, (i32)v->w.width, (i32)v->w.height);
     v->dirty = false;
+}
+
+/* The chip, faded, under the pointer: drawn with Ink into the drag's
+ * picture, held where it was pressed. */
+static void start_drag(struct win *v)
+{
+    int me = (int)(v - wins);
+    u32 s = v->w.scale, pw = (CHIP_W + 4) * s, ph = (CHIP_H + 4) * s;
+    float cx = (float)(v->w.width / s) - CHIP_W - CHIP_IN;
+    i32 hot_x = v->press_x - (i32)((cx - 2) * (float)s), hot_y = v->press_y - (i32)(14 * s);
+    gs_drag *d = gs_drag_new(pw, ph, hot_x, hot_y);
+    if (!d)
+        return;
+    ink_canvas c;
+    ink_canvas_init(&c, gs_drag_picture(d), (int)pw, (int)ph, (int)pw, (int)s);
+    ink_round_rect(&c, 0, 0, CHIP_W + 4, CHIP_H + 4, 7, INK_HEX(0xffffff) & 0xb0ffffff);
+    ink_round_rect(&c, 2, 2, CHIP_W, CHIP_H, 5, specs[me].colour & 0xb0ffffff);
+    if (font) {
+        char chip[12];
+        snprintf(chip, sizeof(chip), "chip %d", me + 1);
+        ink_text(&c, font, 13, 14, 20, chip, INK_HEX(0xffffff) & 0xb0ffffff);
+    }
+    char path[48];
+    snprintf(path, sizeof(path), "/Pretend/%s chip", specs[me].title);
+    gs_drag_add_file(d, path, NULL);
+    gs_window_drag(&v->w, d);
 }
 
 static void event(struct win *v, const struct ws_event *e)
@@ -114,10 +176,61 @@ static void event(struct win *v, const struct ws_event *e)
         v->want_w = (u32)e->x;
         v->want_h = (u32)e->y;
         break;
-    case WS_BUTTON_DOWN:
+    case WS_BUTTON_DOWN: {
         v->clicks++;
         v->dot_x = (float)e->x / v->w.scale;
         v->dot_y = (float)e->y / v->w.scale;
+        float wd = (float)(v->w.width / v->w.scale);
+        float cx = wd - CHIP_W - CHIP_IN;
+        v->pressed = e->code == 1 && v->dot_x >= cx && v->dot_x < cx + CHIP_W && v->dot_y >= 16 &&
+                     v->dot_y < 16 + CHIP_H;
+        v->press_x = e->x;
+        v->press_y = e->y;
+        break;
+    }
+    case WS_BUTTON_UP:
+        v->pressed = false;
+        return;
+    case WS_MOVED: {
+        i32 far = DRAG_AFTER * (i32)v->w.scale;
+        if (!v->pressed || (e->x - v->press_x < far && v->press_x - e->x < far &&
+                            e->y - v->press_y < far && v->press_y - e->y < far))
+            return;
+        v->pressed = false;              /* one drag a press */
+        start_drag(v);
+        return;
+    }
+    case WS_DRAG_OVER: {
+        /* Window 2 says no; the others move, or copy with the system key. */
+        int me = (int)(v - wins);
+        u32 answer = me == 1 ? WS_DRAG_NO : (e->mods & GS_MOD_SYSTEM) ? WS_DRAG_COPY : WS_DRAG_MOVE;
+        gs_window_drag_answer(&v->w, e->code, answer);
+        if (v->over == (answer != WS_DRAG_NO))
+            return;
+        v->over = answer != WS_DRAG_NO;
+        break;
+    }
+    case WS_DRAG_LEFT:
+        if (!v->over)
+            return;
+        v->over = false;
+        break;
+    case WS_DROP: {
+        struct gs_drop d;
+        if (gs_drop_open(e, &d) != GS_OK) {
+            snprintf(v->dropped, sizeof(v->dropped), "a drop came, but its list couldn't be read");
+            break;
+        }
+        const char *path = gs_drop_file(&d, 0, NULL);
+        snprintf(v->dropped, sizeof(v->dropped), "dropped (%s, %u item%s): %s",
+                 d.how == WS_DRAG_COPY ? "copy" : "move", d.count, d.count == 1 ? "" : "s",
+                 path ? path : "?");
+        gs_drop_close(&d);
+        break;
+    }
+    case WS_DRAG_DONE:
+        snprintf(v->drag_end, sizeof(v->drag_end), "my last drag: %s",
+                 e->x == WS_DRAG_MOVE ? "moved" : e->x == WS_DRAG_COPY ? "copied" : "nobody took it");
         break;
     case WS_KEY:
         for (int k = 0; k < e->count; k++) {

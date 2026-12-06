@@ -104,6 +104,8 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_SIZE_RULES   19   /* program -> window server: struct ws_size_rules */
 #define WINDOWSERVER_PICTURES     21   /* program -> window server: struct ws_pictures (a new size) */
 #define WINDOWSERVER_ZOOM         22   /* program -> window server: struct ws_window (the Window menu's Zoom) */
+#define WINDOWSERVER_DRAG         23   /* program -> window server: struct ws_drag (Drag and drop, below) */
+#define WINDOWSERVER_DRAG_ANSWER  24   /* program -> window server: struct ws_drag_answer */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
@@ -288,6 +290,73 @@ int  gs_menus_add_menu(gs_menus *b, const char *title);       /* its number, or 
 int  gs_menus_add_item(gs_menus *b, const char *text, int shortcut, u32 flags);
 void gs_menus_free(gs_menus *b);
 
+/* ---- Drag and drop (desktop-spec, "Drag and drop: decisions";
+ * questions 58 to 62) ----
+ *
+ * The window server carries a drag; programs decide what it means.
+ *
+ *   1. While a press inside one of its windows is still held, a program
+ *      starts a drag (gs_window_drag): a share holding the picture to
+ *      show under the pointer and the list of files, given read-only,
+ *      named by WINDOWSERVER_DRAG. A drag asked for at any other time is
+ *      refused (WS_DRAG_DONE, WS_DRAG_NO), as is one while another is on.
+ *   2. The window server draws the picture above every window, following
+ *      the pointer. The window under it (any program's, the starter's
+ *      own and the desktop layer included) gets WS_DRAG_OVER each time
+ *      the pointer moves or a key like the system key changes, and
+ *      WS_DRAG_LEFT when it leaves. It answers with WINDOWSERVER_DRAG_ANSWER
+ *      (gs_window_drag_answer): WS_DRAG_NO, _MOVE or _COPY, which sets the
+ *      pointer's sign (a "no" sign, the plain arrow, or a +). Until it
+ *      answers, the answer is no. Frames, the menu bar and a program
+ *      with a dialog up never take drops.
+ *   3. Letting go over a window that said move or copy: it gets WS_DROP
+ *      with a copy of the list, in a share of its own (gs_drop_open). It
+ *      does the moving or copying itself, with its own rights. The
+ *      starter gets WS_DRAG_DONE with the answer, then its press's
+ *      WS_BUTTON_UP. Esc, or letting go anywhere else, ends it with
+ *      WS_DRAG_NO, and the picture slides back to where it started.
+ *
+ * The share holds, in order: struct ws_drag_head, `count` struct
+ * ws_drag_item, the paths (each ending in a 0 byte, placed from the
+ * share's start), then at `picture` the picture: `width` by `height`
+ * dots, 0xAARRGGBB premultiplied as Ink draws it (fresh dots are
+ * see-through), drawn already faded. The pointer holds it at hot_x,
+ * hot_y. The copy dropped holds everything before the picture, with
+ * width and height 0. */
+#define WS_DRAG_MAGIC         0x47415244u  /* "DRAG" */
+#define WS_DRAG_FILES         1            /* the only kind so far (question 59) */
+#define WS_DRAG_LIST_BYTES    (256 * 1024) /* the head, items and paths; the picture follows */
+#define WS_DRAG_PICTURE_MAX   1024         /* dots across and down, at most */
+#define WS_DRAG_NO            0
+#define WS_DRAG_MOVE          1
+#define WS_DRAG_COPY          2
+
+struct ws_drag_head {
+    u32  magic;                          /* WS_DRAG_MAGIC */
+    u32  bytes;                          /* all of it */
+    u32  kind;                           /* WS_DRAG_FILES */
+    u32  count;                          /* items */
+    u32  picture;                        /* where the picture starts */
+    u32  width, height;                  /* the picture, in dots */
+    i32  hot_x, hot_y;                   /* where the pointer holds it, in dots from its top left */
+};
+struct ws_drag_item {
+    u8   id[16];                         /* the file's id (gs_file_info.id) */
+    u32  path;                           /* where its path is */
+};
+
+struct ws_drag {
+    u32  kind;                           /* WINDOWSERVER_DRAG */
+    u32  window;                         /* the window the press is in */
+    i32  share;
+};
+struct ws_drag_answer {
+    u32  kind;                           /* WINDOWSERVER_DRAG_ANSWER */
+    u32  window;
+    u32  drag;                           /* the drag's number, from WS_DRAG_OVER's code */
+    u32  answer;                         /* WS_DRAG_NO, _MOVE or _COPY */
+};
+
 struct ws_desktop {
     u32  kind;                         /* WINDOWSERVER_DESKTOP */
     u32  uid, group;
@@ -308,6 +377,12 @@ struct ws_desktop {
                                           y the description's number (see Menus above) */
 #define WS_RESIZED     11              /* the inside is now x by y dots (see Resizing above) */
 #define WS_FOCUS_CLICK 12              /* click that raised a window; only starts a click pair */
+#define WS_DRAG_OVER   13              /* a drag is over the inside at x, y: answer it (code: the drag) */
+#define WS_DRAG_LEFT   14              /* the drag has left it, or ended there (code: the drag) */
+#define WS_DROP        15              /* dropped at x, y (code: the drag; chars[0] the share holding
+                                          the list, given read-only; chars[1] WS_DRAG_MOVE or _COPY) */
+#define WS_DRAG_DONE   16              /* to the window a drag started from: it's over
+                                          (code: the drag; x: WS_DRAG_NO, _MOVE or _COPY) */
 
 #define WS_WINDOW_EVENTS_MAX 9
 struct ws_window_events {              /* fits a letter (GS_MESSAGE_MAX) */
@@ -380,6 +455,33 @@ int  gs_window_close(struct gs_window *w);
 int  gs_window_events(const struct gs_message *m, u32 *window, struct ws_event *events);
 /* Call for each event of a window: it notes WS_FREE (and says true). */
 bool gs_window_note(struct gs_window *w, const struct ws_event *e);
+
+/* Drag and drop (see above). Build a drag with gs_drag_new (the picture
+ * `width` by `height` dots, held by the pointer at hot_x, hot_y), draw
+ * into gs_drag_picture (see-through to start with), add the files, then
+ * gs_window_drag while the press is still held; it frees the drag
+ * whatever happens. GS_ERR_TOO_BIG: the list is full. */
+typedef struct gs_drag gs_drag;
+gs_drag *gs_drag_new(u32 width, u32 height, i32 hot_x, i32 hot_y);
+u32 *gs_drag_picture(gs_drag *d);
+int  gs_drag_add_file(gs_drag *d, const char *path, const u8 id[16]);
+void gs_drag_free(gs_drag *d);
+int  gs_window_drag(struct gs_window *w, gs_drag *d);
+/* The answer to a WS_DRAG_OVER (its code is the drag). */
+int  gs_window_drag_answer(struct gs_window *w, u32 drag, u32 answer);
+
+/* A WS_DROP's list: gs_drop_open opens it (and checks it), gs_drop_file
+ * gives item `i`'s path (and its id, if `id` isn't NULL), NULL past the
+ * end; gs_drop_close lets it go. Close every drop, even one not wanted. */
+struct gs_drop {
+    int  share;
+    const u8 *base;
+    u32  bytes, count;
+    u32  how;                          /* WS_DRAG_MOVE or WS_DRAG_COPY */
+};
+int  gs_drop_open(const struct ws_event *e, struct gs_drop *d);
+const char *gs_drop_file(const struct gs_drop *d, u32 i, u8 id[16]);
+void gs_drop_close(struct gs_drop *d);
 
 /* Borrow the screen (libgs, userland/lib/windowserver.c). `box` is the
  * caller's own open letterbox and `box_name` its name; nothing else

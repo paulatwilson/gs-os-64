@@ -91,6 +91,39 @@ static void outline(ink_path *p, const float (*pts)[2], int n)
     ink_close(p);
 }
 
+/* Its sign while dragging (question 61): none, a "no" sign, or a + to
+ * say it will copy: a small badge below the arrow's right. */
+enum { SIGN_NONE, SIGN_NO, SIGN_COPY };
+static int pointer_sign;
+
+#define SIGN_X (TIP_X + 17.0f)            /* the badge's middle, in points */
+#define SIGN_Y (TIP_Y + 21.0f)
+#define SIGN_R 6.0f
+
+static void draw_sign(ink_canvas *pc, ink_path *p, int sign)
+{
+    if (sign == SIGN_NONE)
+        return;
+    ink_circle(pc, SIGN_X, SIGN_Y, SIGN_R + 1, INK_HEX(0xFFFFFF));
+    ink_circle(pc, SIGN_X, SIGN_Y, SIGN_R, sign == SIGN_NO ? INK_HEX(0xd83a3a) : INK_HEX(0x2f9e4a));
+    ink_path *line = ink_new_path();
+    if (!line)
+        return;
+    if (sign == SIGN_NO) {               /* a bar across, as a no-entry sign */
+        ink_move_to(line, SIGN_X - 3.5f, SIGN_Y);
+        ink_line_to(line, SIGN_X + 3.5f, SIGN_Y);
+    } else {                             /* a + */
+        ink_move_to(line, SIGN_X - 3.5f, SIGN_Y);
+        ink_line_to(line, SIGN_X + 3.5f, SIGN_Y);
+        ink_move_to(line, SIGN_X, SIGN_Y - 3.5f);
+        ink_line_to(line, SIGN_X, SIGN_Y + 3.5f);
+    }
+    ink_clear_path(p);
+    ink_stroke(p, line, 1.6f, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+    ink_fill_path(pc, p, INK_HEX(0xFFFFFF));
+    ink_dispose_path(line);
+}
+
 static bool make_pointer(void)
 {
     ink_canvas pc;
@@ -105,6 +138,7 @@ static bool make_pointer(void)
     ink_clear_path(p);
     outline(p, arrow, 7);
     ink_fill_path(&pc, p, INK_HEX(0x000000));
+    draw_sign(&pc, p, pointer_sign);
     ink_dispose_path(p);
 
     /* Ink mixes into see-through dots as premultiplied colour (a half-
@@ -1036,6 +1070,8 @@ static void draw_grip(ink_canvas *c, const struct window *w, float ox, float oy)
     ink_dispose_path(shape);
 }
 
+static void draw_drag(i32 rx0, i32 ry0, i32 rx1, i32 ry1);
+
 /* Draw everything in the damaged area again, and show it. */
 static void paint(void)
 {
@@ -1077,6 +1113,7 @@ static void paint(void)
         }
         draw_bar(&c, ox, oy, (float)screen.width / s);
         draw_open(&c, ox, oy);
+        draw_drag(x0, y0, x1, y1);
     }
     u64 drawn = gs_uptime();
     gs_screen_show((u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0));
@@ -1346,9 +1383,12 @@ static i32 drag_dx, drag_dy;
 static int captured = -1;                /* the window a press inside went to, until let go */
 static int close_pressed = -1;           /* close box pressed, acts when let go over it */
 
+static void drag_window_gone(int i);
+
 static void remove_window(int i)
 {
     struct window *w = &windows[i];
+    drag_window_gone(i);
     if (desktop_layer == i)
         desktop_layer = -1;
     if (resizing == i) resizing = -1;            /* nothing held on a window that's gone */
@@ -1575,11 +1615,14 @@ static void start_desktop(const struct ws_desktop *d)
         paint_all();
 }
 
+static void drag_stop_now(void);
+
 static void end_desktop(void)
 {
     for (int i = 0; i < MAX_WINDOWS; i++)
         if (windows[i].used)
             remove_window(i);
+    drag_stop_now();
     desktop = false;
     open_menu = open_item = open_owner = -1;
     drawn = false;
@@ -1977,6 +2020,280 @@ static void set_menu_item(const struct gs_message *msg, const struct ws_menu_ite
     }
 }
 
+/* ---- Drag and drop (windowserver.h, "Drag and drop"; questions 58 to 62) ---- */
+
+#define SLIDE_MS       200               /* a drag nobody took slides back this long */
+#define SLIDE_EVERY_MS 16
+
+static struct {
+    bool on;                             /* a drag is on */
+    bool sliding;                        /* it ended with nothing taken: the picture slides back */
+    int  from;                           /* the window it started from */
+    u16  number;                         /* this drag's, counted */
+    int  share;                          /* the program's share, open while the picture shows */
+    const u8 *base;
+    u32  list;                           /* the bytes before the picture: what's dropped */
+    const u32 *pic;
+    i32  w, h, hot_x, hot_y;             /* the picture, in dots */
+    i32  x, y;                           /* where its top left is drawn */
+    i32  home_x, home_y;                 /* where it started */
+    i32  slide_x, slide_y;               /* where the slide back started */
+    u64  slide_start;
+    int  over;                           /* the window under the pointer, or -1 */
+    u32  answer;                         /* its answer: WS_DRAG_... */
+} drag = { .from = -1, .over = -1 };
+static u16 drags;                        /* drags so far, for their numbers */
+
+static void set_sign(int sign)
+{
+    if (sign == pointer_sign)
+        return;
+    pointer_sign = sign;
+    if (pointer_shown)
+        make_pointer();
+}
+
+static void damage_drag(void)
+{
+    damage(drag.x, drag.y, drag.w, drag.h);
+}
+
+/* The window a drop at x, y would go to: the inside of a window (the
+ * desktop layer's too), not a frame or the menu bar, and not a program
+ * with a dialog up. -1 for none. */
+static int drag_target(i32 x, i32 y)
+{
+    if (y < pts(BAR_H))
+        return -1;
+    int part, i = window_at(x, y, &part);
+    if (i < 0) {
+        i = desktop_layer;
+        if (i < 0)
+            return -1;
+        const struct window *w = &windows[i];
+        if (w->shown < 0 || x < 0 || x >= (i32)w->w || y < w->y || y - w->y >= (i32)w->h)
+            return -1;
+    } else if (part != PART_INSIDE) {
+        return -1;
+    }
+    if (modal_for(windows[i].task, i) >= 0)
+        return -1;
+    return i;
+}
+
+static void tell_over(void)
+{
+    if (drag.over < 0)
+        return;
+    struct window *w = &windows[drag.over];
+    tell(w, WS_DRAG_OVER, drag.number, (i32)at_x - inside_x(w), (i32)at_y - inside_y(w), NULL, 0);
+}
+
+static void drag_moved(void)
+{
+    damage_drag();
+    drag.x = (i32)at_x - drag.hot_x;
+    drag.y = (i32)at_y - drag.hot_y;
+    damage_drag();
+    int t = drag_target((i32)at_x, (i32)at_y);
+    if (t != drag.over) {
+        if (drag.over >= 0)
+            tell(&windows[drag.over], WS_DRAG_LEFT, drag.number, 0, 0, NULL, 0);
+        drag.over = t;
+        drag.answer = WS_DRAG_NO;        /* no, until it answers */
+        set_sign(SIGN_NO);
+    }
+    tell_over();
+}
+
+/* The system key (or another) went down or up: the window under the
+ * drag is asked again, as move may become copy. */
+static void drag_keys_changed(void)
+{
+    if (drag.on && desktop && have_screen)
+        tell_over();
+}
+
+/* Lets go of the picture at once: no slide. */
+static void drag_stop_now(void)
+{
+    if (!drag.on && !drag.sliding)
+        return;
+    damage_drag();
+    gs_share_drop(drag.share);
+    drag.on = drag.sliding = false;
+    drag.share = 0;
+    drag.pic = NULL;
+    drag.from = drag.over = -1;
+    set_sign(SIGN_NONE);
+}
+
+static void drag_window_gone(int i)
+{
+    if (drag.on && drag.from == i) {     /* where it came from has gone: so has the drag */
+        if (drag.over >= 0 && drag.over != i)
+            tell(&windows[drag.over], WS_DRAG_LEFT, drag.number, 0, 0, NULL, 0);
+        drag_stop_now();
+    } else if (drag.on && drag.over == i) {
+        drag.over = -1;
+        drag.answer = WS_DRAG_NO;
+        set_sign(SIGN_NO);
+    } else if (drag.sliding && drag.from == i) {
+        drag.from = -1;
+    }
+}
+
+/* WINDOWSERVER_DRAG: only from the window whose press is still held,
+ * and not while another drag is on. A drag refused is told so. */
+static void start_drag(const struct gs_message *msg, const struct ws_drag *m)
+{
+    int i = find_window(msg->from_task, m->window);
+    u16 number = ++drags ? drags : ++drags;
+    /* A share given to us is opened and dropped even when refused, or it
+     * would be kept for us for ever. Never one we hold already. */
+    struct gs_share_info info;
+    bool opened = m->share > 0 && !share_in_use(m->share) && !((drag.on || drag.sliding) && m->share == drag.share) &&
+                  gs_share_open(m->share, &info) == GS_OK;
+    struct ws_drag_head head;
+    bool ok = opened && i >= 0 && i == captured && !drag.on && info.bytes >= sizeof(head);
+    if (ok) {
+        memcpy(&head, (const void *)info.address, sizeof(head));
+        ok = head.magic == WS_DRAG_MAGIC && head.kind == WS_DRAG_FILES && head.bytes <= info.bytes &&
+             head.picture >= sizeof(head) && head.picture % 4 == 0 && head.picture <= head.bytes &&
+             head.width <= WS_DRAG_PICTURE_MAX && head.height <= WS_DRAG_PICTURE_MAX &&
+             (u64)head.picture + (u64)head.width * head.height * 4 <= head.bytes &&
+             head.hot_x >= -WS_DRAG_PICTURE_MAX && head.hot_x <= 2 * WS_DRAG_PICTURE_MAX &&
+             head.hot_y >= -WS_DRAG_PICTURE_MAX && head.hot_y <= 2 * WS_DRAG_PICTURE_MAX;
+    }
+    if (!ok) {
+        if (opened)
+            gs_share_drop(m->share);
+        if (i >= 0)
+            tell(&windows[i], WS_DRAG_DONE, number, WS_DRAG_NO, 0, NULL, 0);
+        return;
+    }
+    drag_stop_now();                     /* a slide still going ends here */
+    drag.on = true;
+    drag.from = i;
+    drag.number = number;
+    drag.share = m->share;
+    drag.base = (const u8 *)info.address;
+    drag.list = head.picture;
+    drag.pic = (const u32 *)(drag.base + head.picture);
+    drag.w = (i32)head.width;
+    drag.h = (i32)head.height;
+    drag.hot_x = head.hot_x;
+    drag.hot_y = head.hot_y;
+    drag.home_x = drag.x = (i32)at_x - drag.hot_x;
+    drag.home_y = drag.y = (i32)at_y - drag.hot_y;
+    drag.over = -1;
+    drag.answer = WS_DRAG_NO;
+    set_sign(SIGN_NO);
+    drag_moved();
+}
+
+static void drag_answer(const struct gs_message *msg, const struct ws_drag_answer *a)
+{
+    int i = find_window(msg->from_task, a->window);
+    if (!drag.on || i < 0 || i != drag.over || a->drag != drag.number || a->answer > WS_DRAG_COPY)
+        return;                          /* an answer about a drag, or a place, since gone */
+    drag.answer = a->answer;
+    set_sign(a->answer == WS_DRAG_COPY ? SIGN_COPY : a->answer == WS_DRAG_MOVE ? SIGN_NONE : SIGN_NO);
+}
+
+/* Let go (drop) or Esc. Over a window that said move or copy, it gets a
+ * copy of the list in a share of its own; the starter is told how it
+ * ended. Nobody took it: the picture slides back. */
+static void end_drag(bool drop)
+{
+    if (!drag.on)
+        return;
+    u32 result = WS_DRAG_NO;
+    if (drop && drag.over >= 0 && drag.answer != WS_DRAG_NO) {
+        struct window *t = &windows[drag.over];
+        struct gs_share_info info;
+        int s = gs_share_make(drag.list, &info);
+        if (s > 0) {
+            u8 *p = (u8 *)info.address;
+            memcpy(p, drag.base, drag.list);
+            struct ws_drag_head head;
+            memcpy(&head, p, sizeof(head));
+            head.magic = WS_DRAG_MAGIC;  /* as checked, whatever it says now */
+            head.kind = WS_DRAG_FILES;
+            head.bytes = head.picture = drag.list;
+            head.width = head.height = 0;
+            head.hot_x = head.hot_y = 0;
+            memcpy(p, &head, sizeof(head));
+            if (gs_share_give(s, t->task, GS_SHARE_READ_ONLY) == GS_OK) {
+                u32 chars[2] = { (u32)s, drag.answer };
+                tell(t, WS_DROP, drag.number, (i32)at_x - inside_x(t), (i32)at_y - inside_y(t), chars, 2);
+                result = drag.answer;
+            }
+            gs_share_drop(s);            /* it's the target's now */
+        }
+    }
+    if (drag.over >= 0)
+        tell(&windows[drag.over], WS_DRAG_LEFT, drag.number, 0, 0, NULL, 0);
+    tell(&windows[drag.from], WS_DRAG_DONE, drag.number, (i32)result, 0, NULL, 0);
+    if (result != WS_DRAG_NO) {
+        drag_stop_now();
+        return;
+    }
+    drag.on = false;
+    drag.over = -1;
+    drag.sliding = true;
+    drag.slide_x = drag.x;
+    drag.slide_y = drag.y;
+    drag.slide_start = gs_uptime();
+    set_sign(SIGN_NONE);
+}
+
+static void slide_step(void)
+{
+    u64 t = gs_uptime() - drag.slide_start;
+    if (t >= SLIDE_MS) {
+        drag_stop_now();
+        return;
+    }
+    damage_drag();
+    float k = (float)t / SLIDE_MS;
+    k = 1 - (1 - k) * (1 - k);           /* quick, then slowing */
+    drag.x = drag.slide_x + (i32)((float)(drag.home_x - drag.slide_x) * k);
+    drag.y = drag.slide_y + (i32)((float)(drag.home_y - drag.slide_y) * k);
+    damage_drag();
+}
+
+/* The picture, over everything else in the area being drawn again. */
+static void draw_drag(i32 rx0, i32 ry0, i32 rx1, i32 ry1)
+{
+    if ((!drag.on && !drag.sliding) || !drag.pic)
+        return;
+    i32 x0 = drag.x > rx0 ? drag.x : rx0, y0 = drag.y > ry0 ? drag.y : ry0;
+    i32 x1 = drag.x + drag.w < rx1 ? drag.x + drag.w : rx1;
+    i32 y1 = drag.y + drag.h < ry1 ? drag.y + drag.h : ry1;
+    u32 *dots = (u32 *)screen.pixels;
+    u32 stride = screen.row_bytes / 4;
+    for (i32 y = y0; y < y1; y++) {
+        u32 *to = dots + (u64)y * stride;
+        const u32 *from = drag.pic + (u64)(y - drag.y) * (u32)drag.w;
+        for (i32 x = x0; x < x1; x++) {
+            u32 a = from[x - drag.x], k = a >> 24;
+            if (k == 0)
+                continue;
+            if (k == 255) {
+                to[x] = a;
+                continue;
+            }
+            u32 b = to[x], out = 0xff000000u;   /* premultiplied: a + b * (1 - its cover) */
+            for (int shift = 0; shift < 24; shift += 8) {
+                u32 v = ((a >> shift) & 0xff) + (((b >> shift) & 0xff) * (255 - k) + 127) / 255;
+                out |= (v > 255 ? 255 : v) << shift;
+            }
+            to[x] = out;
+        }
+    }
+}
+
 static void desktop_button(bool down, u16 button)
 {
     i32 x = (i32)at_x, y = (i32)at_y;
@@ -1987,6 +2304,7 @@ static void desktop_button(bool down, u16 button)
         return;
     }
     if (!down) {
+        end_drag(true);                  /* let go: dropped, if anyone takes it */
         if (resizing >= 0)
             remember(&windows[resizing]);
         resizing = -1;
@@ -2053,6 +2371,7 @@ static void desktop_button(bool down, u16 button)
                 set_front(dialog);
             } else if (w->shown >= 0 && x >= 0 && x < (i32)w->w &&
                        y >= w->y && y - w->y < (i32)w->h) {
+                captured = desktop_layer;    /* its press, till let go: it may start a drag */
                 tell(w, WS_BUTTON_DOWN, button, x, y - w->y, NULL, 0);
             }
         }
@@ -2100,7 +2419,9 @@ static void desktop_button(bool down, u16 button)
 static void desktop_moved(void)
 {
     i32 x = (i32)at_x, y = (i32)at_y;
-    if (resizing >= 0) {
+    if (drag.on) {
+        drag_moved();
+    } else if (resizing >= 0) {
         struct window *w = &windows[resizing];
         u32 nw, nh;
         snap(w, (i32)resize_w + (x - resize_x), (i32)resize_h + (y - resize_y), &nw, &nh, false);
@@ -2156,6 +2477,11 @@ static void desktop_moved(void)
 static void desktop_key(u16 code, const u32 *chars, int n)
 {
     bool command = (mods & GS_MOD_SYSTEM) || ((mods & GS_MOD_CTRL) && (mods & GS_MOD_ALT));
+    if (drag.on) {                       /* Esc ends it; other keys wait till it's over */
+        if (code == GS_USB_ESCAPE)
+            end_drag(false);
+        return;
+    }
     if (code == GS_USB_SPACE && command) {
         if (open_menu >= 0)
             close_menus();
@@ -2311,6 +2637,20 @@ static void window_letter(const struct gs_message *m, u32 kind)
             new_pictures(m, &pics);
         }
         break;
+    case WINDOWSERVER_DRAG:
+        if (m->length >= sizeof(struct ws_drag)) {
+            struct ws_drag d;
+            memcpy(&d, m->data, sizeof(d));
+            start_drag(m, &d);
+        }
+        break;
+    case WINDOWSERVER_DRAG_ANSWER:
+        if (m->length >= sizeof(struct ws_drag_answer)) {
+            struct ws_drag_answer a;
+            memcpy(&a, m->data, sizeof(a));
+            drag_answer(m, &a);
+        }
+        break;
     case WINDOWSERVER_MENU_ITEM:
         if (m->length >= sizeof(struct ws_menu_item_flags)) {
             struct ws_menu_item_flags f;
@@ -2450,6 +2790,7 @@ static void handle(const struct gs_input_event *e)
         if (gs_key_is_modifier(e->code)) {
             mod_keys |= (u8)(1u << (e->code - 0xe0));
             update_mods();
+            drag_keys_changed();
             break;
         }
         key(e->code, false);
@@ -2461,6 +2802,7 @@ static void handle(const struct gs_input_event *e)
         if (gs_key_is_modifier(e->code) && e->code != GS_USB_CAPS_LOCK) {
             mod_keys &= (u8)~(1u << (e->code - 0xe0));
             update_mods();
+            drag_keys_changed();
         }
         if (e->code == held) {
             if (repeats && have_screen)
@@ -2625,6 +2967,8 @@ int main(int argc, char **argv)
         u64 now = gs_uptime(), wait = GS_FOREVER;
         if (held)
             wait = next_repeat > now ? next_repeat - now : 0;
+        if (drag.sliding && wait > SLIDE_EVERY_MS)
+            wait = SLIDE_EVERY_MS;     /* the picture sliding back */
         if (desktop) {                 /* the menu bar's clock, each minute */
             u64 to_minute = (60 - gs_time() % 60) * 1000;
             if (to_minute < wait)
@@ -2687,6 +3031,8 @@ int main(int argc, char **argv)
         if ((rang & GS_BELL(BELL_SCREEN)) && !have_screen)
             screen_free();
 
+        if (drag.sliding)
+            slide_step();
         paint();                       /* whatever changed on the desktop */
     }
 }

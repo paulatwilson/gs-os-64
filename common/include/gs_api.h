@@ -188,8 +188,12 @@ enum {
  * does the asking and waiting. */
 /* ---- Claims (GS_CALL_CLAIM, kernel/core/claim.c) ----
  * Only one program at a time may claim a file; others get GS_ERR_BUSY.
- * Needs U on the file. Freed on release or when the program ends.
- * libgs gs_claim waits; the call itself never does. */
+ * Binding: while it's held, every other program (admins and the system
+ * too) gets GS_ERR_BUSY for anything needing U or D on the file: saving
+ * over it, renaming, moving, deleting, setting its type. Reading works.
+ * A claim is on the file itself (its id), whatever path names it.
+ * Needs U on the file. Up to 64 per program. Freed on release or when
+ * the program ends. libgs gs_claim waits; the call itself never does. */
 #define GS_CLAIM_TRY      1          /* claim it, or GS_ERR_BUSY */
 #define GS_CLAIM_RELEASE  2          /* give it back */
 
@@ -383,7 +387,7 @@ enum {
     GS_ERR_NO_KEY        = -30,   /* READ_KEY: no key came in time */
     GS_ERR_QUIT          = -31,   /* READ_KEY: the system asks this program to quit */
     GS_ERR_NOT_LISTENING = -32,   /* QUIT: the program doesn't answer quit requests */
-    GS_ERR_BUSY          = -33,   /* CLAIM: another program has claimed it */
+    GS_ERR_BUSY          = -33,   /* another program has claimed the file */
     GS_ERR_NO_MESSAGE    = -34,   /* LETTERBOX: nothing came in time */
     GS_ERR_BOX_FULL      = -35,   /* LETTERBOX: the letterbox is full */
     GS_ERR_BAD_FORMAT    = -36,   /* SOUND: the sound card can't play that kind of sound */
@@ -406,6 +410,8 @@ struct gs_file_info {
     u64  pieces;             /* files: how many runs of blocks it's in */
     u64  items;              /* folders: how many items */
     u64  blocks;             /* folders: blocks it uses */
+    u8   id[16];             /* the file's own id, a UUID (version 7): kept on
+                                renaming and moving, new for a copy */
 };
 
 struct gs_task_info {

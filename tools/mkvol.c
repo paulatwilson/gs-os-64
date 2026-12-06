@@ -60,6 +60,16 @@ static int file_write(struct block_device *d, u64 sector, u32 count, const void 
 
 static u64 clock_now(void) { return (u64)time(NULL); }
 
+/* A new file id: milliseconds since 1970, then random bits (version 7). */
+static void new_file_id(u8 id[16])
+{
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    u8 random[10];
+    arc4random_buf(random, sizeof(random));
+    gsfs_make_id(id, (u64)t.tv_sec * 1000 + (u64)t.tv_nsec / 1000000, random);
+}
+
 static struct block_device dev = { "image", 0, file_read, file_write, NULL };
 
 static void die(const char *what, int err)
@@ -108,9 +118,8 @@ static void open_image(const char *path, bool create, u64 size_mb)
 static void mount_image(const char *path)
 {
     open_image(path, false, 0);
+    fs.new_id = new_file_id;
     int err = gsfs_mount(&fs, &dev, clock_now);
-    if (!err && gsfs_needs_upgrade(&fs) && !(err = gsfs_upgrade(&fs)))
-        fprintf(stderr, "%s: upgraded to the new access letters (C R U D X)\n", path);
     if (err)
         die(path, err);
 }
@@ -732,6 +741,7 @@ int main(int argc, char **argv)
 
     if (!strcmp(cmd, "new") && argc == 5) {
         open_image(image, true, strtoull(argv[3], NULL, 10));
+        fs.new_id = new_file_id;
         if ((err = gsfs_format(&fs, &dev, argv[4], clock_now)))
             die("format", err);
     } else if (!strcmp(cmd, "volume") && argc == 4) {

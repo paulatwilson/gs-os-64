@@ -77,7 +77,8 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 ## Desktop login and icons
 
 - Desktop login starts Scout as the signed-in person through the existing `open` launcher. CLI login continues to use GS/Term. No kernel changes are needed for Scout startup or the desktop layer.
-- The Toolbox's `tb_new_desktop` creates one frameless layer per session, below ordinary windows. Scout reuses the Toolbox icon grid for Apps, Home, Common and the visible contents of `Home/Desktop`. The startup drive appears on the right under its volume name.
+- The Toolbox's `tb_new_desktop` creates one frameless layer per session, below ordinary windows. Scout reuses the Toolbox icon grid for Apps, Home, Common, Documents and the visible contents of `Home/Desktop`. The startup drive appears on the right under its volume name.
 - Common opens the real shared folder and uses its existing access controls. Apps opens the combined view. Closing a Scout browser window leaves the desktop icons available, and logout clears the layer.
+- The Apps, Home and Common shortcuts use the real folder's metadata and the same `gs_item_icon` lookup as browser rows. The generic Folder icon is the fallback.
 - This step covers the startup drive. The Bin and additional drive icons are still planned.
 - Verified in local QEMU on a private test disk at 2560 × 1440. Signed in graphically, opened every desktop shortcut and a folder from the signed-in user's Desktop, and logged out. Ordinary windows received clicks over covered icons. A separate CLI-mode boot showed GS/Term. All 27 Toolbox text captures matched the baseline byte for byte.

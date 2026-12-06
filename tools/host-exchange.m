@@ -47,8 +47,17 @@ static NSData *listing(int directory, BOOL include_folders)
         BOOL folder = S_ISDIR(info.st_mode);
         if (!S_ISREG(info.st_mode) && !(include_folders && folder))
             continue;
-        if (include_folders)
-            [data appendBytes:folder ? "D " : "F " length:2];
+        if (include_folders) {
+            char metadata[160];
+            int length = snprintf(metadata, sizeof(metadata), "%c %llu %llu %llu %u %u %u ",
+                                  folder ? 'D' : 'F',
+                                  (unsigned long long)info.st_size,
+                                  (unsigned long long)info.st_birthtimespec.tv_sec,
+                                  (unsigned long long)info.st_mtimespec.tv_sec,
+                                  (unsigned)info.st_uid, (unsigned)info.st_gid,
+                                  (unsigned)(info.st_mode & 0777));
+            [data appendBytes:metadata length:(NSUInteger)length];
+        }
         [data appendBytes:name length:strlen(name)];
         [data appendBytes:"\n" length:1];
         if (data.length > LIST_LIMIT) {

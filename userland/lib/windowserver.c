@@ -541,3 +541,151 @@ int gs_window_open_menus(struct gs_window *w)
 {
     return post_window(WINDOWSERVER_OPEN_MENUS, w, NULL);
 }
+
+/* ---- Drag and drop (windowserver.h, "Drag and drop") ---- */
+
+/* The drag is built straight into its share: items go up from the head,
+ * paths come down from the end of the list, the picture follows. */
+struct gs_drag {
+    int  share;
+    u8  *base;
+    u32  width, height;
+    i32  hot_x, hot_y;
+    u32  count;
+    u32  paths;                          /* where the lowest path starts */
+};
+
+gs_drag *gs_drag_new(u32 width, u32 height, i32 hot_x, i32 hot_y)
+{
+    if (width > WS_DRAG_PICTURE_MAX || height > WS_DRAG_PICTURE_MAX)
+        return NULL;
+    gs_drag *d = calloc(1, sizeof(*d));
+    if (!d)
+        return NULL;
+    struct gs_share_info info;
+    d->share = gs_share_make(WS_DRAG_LIST_BYTES + (u64)width * height * 4, &info);
+    if (d->share < 0) {
+        free(d);
+        return NULL;
+    }
+    d->base = (u8 *)info.address;      /* fresh, so the picture is see-through */
+    d->width = width;
+    d->height = height;
+    d->hot_x = hot_x;
+    d->hot_y = hot_y;
+    d->paths = WS_DRAG_LIST_BYTES;
+    return d;
+}
+
+u32 *gs_drag_picture(gs_drag *d)
+{
+    return d ? (u32 *)(d->base + WS_DRAG_LIST_BYTES) : NULL;
+}
+
+int gs_drag_add_file(gs_drag *d, const char *path, const u8 id[16])
+{
+    if (!d || !path)
+        return GS_ERR_BAD_CALL;
+    u32 len = (u32)strlen(path) + 1;
+    u32 items_end = (u32)(sizeof(struct ws_drag_head) + (d->count + 1) * sizeof(struct ws_drag_item));
+    if (len > d->paths || d->paths - len < items_end)
+        return GS_ERR_TOO_BIG;
+    d->paths -= len;
+    memcpy(d->base + d->paths, path, len);
+    struct ws_drag_item it;
+    memset(&it, 0, sizeof(it));
+    if (id)
+        memcpy(it.id, id, sizeof(it.id));
+    it.path = d->paths;
+    memcpy(d->base + sizeof(struct ws_drag_head) + d->count * sizeof(it), &it, sizeof(it));
+    d->count++;
+    return GS_OK;
+}
+
+void gs_drag_free(gs_drag *d)
+{
+    if (!d)
+        return;
+    gs_share_drop(d->share);
+    free(d);
+}
+
+int gs_window_drag(struct gs_window *w, gs_drag *d)
+{
+    if (!d)
+        return GS_ERR_BAD_CALL;
+    struct ws_drag_head head = {
+        WS_DRAG_MAGIC, (u32)(WS_DRAG_LIST_BYTES + (u64)d->width * d->height * 4), WS_DRAG_FILES,
+        d->count, WS_DRAG_LIST_BYTES, d->width, d->height, d->hot_x, d->hot_y,
+    };
+    memcpy(d->base, &head, sizeof(head));
+    int server = server_task();
+    int err = server < 0 ? server : gs_share_give(d->share, server, GS_SHARE_READ_ONLY);
+    if (!err) {
+        struct ws_drag m = { WINDOWSERVER_DRAG, w->number, d->share };
+        err = gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+    }
+    gs_drag_free(d);                   /* the window server holds it now, until the drag ends */
+    return err;
+}
+
+int gs_window_drag_answer(struct gs_window *w, u32 drag, u32 answer)
+{
+    struct ws_drag_answer m = { WINDOWSERVER_DRAG_ANSWER, w->number, drag, answer };
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
+int gs_drop_open(const struct ws_event *e, struct gs_drop *d)
+{
+    memset(d, 0, sizeof(*d));
+    if (!e || e->kind != WS_DROP || e->count < 2)
+        return GS_ERR_BAD_CALL;
+    struct gs_share_info info;
+    int share = (int)e->chars[0];
+    int err = gs_share_open(share, &info);
+    if (err)
+        return err;
+    struct ws_drag_head head;
+    if (info.bytes < sizeof(head)) {
+        gs_share_drop(share);
+        return GS_ERR_BAD_FORMAT;
+    }
+    memcpy(&head, (const void *)info.address, sizeof(head));
+    if (head.magic != WS_DRAG_MAGIC || head.kind != WS_DRAG_FILES || head.bytes > info.bytes ||
+        head.count > (head.bytes - sizeof(head)) / sizeof(struct ws_drag_item)) {
+        gs_share_drop(share);
+        return GS_ERR_BAD_FORMAT;
+    }
+    d->share = share;
+    d->base = (const u8 *)info.address;
+    d->bytes = head.bytes;
+    d->count = head.count;
+    d->how = e->chars[1] == WS_DRAG_COPY ? WS_DRAG_COPY : WS_DRAG_MOVE;
+    return GS_OK;
+}
+
+const char *gs_drop_file(const struct gs_drop *d, u32 i, u8 id[16])
+{
+    if (!d || !d->base || i >= d->count)
+        return NULL;
+    struct ws_drag_item it;
+    memcpy(&it, d->base + sizeof(struct ws_drag_head) + i * sizeof(it), sizeof(it));
+    if (it.path >= d->bytes)
+        return NULL;
+    u32 end = it.path;
+    while (end < d->bytes && d->base[end])
+        end++;
+    if (end == d->bytes)
+        return NULL;                   /* not ended inside the list: skipped */
+    if (id)
+        memcpy(id, it.id, sizeof(it.id));
+    return (const char *)(d->base + it.path);
+}
+
+void gs_drop_close(struct gs_drop *d)
+{
+    if (d && d->base)
+        gs_share_drop(d->share);
+    if (d)
+        memset(d, 0, sizeof(*d));
+}

@@ -522,6 +522,17 @@ static int touch_parent(struct gsfs *fs, const struct gsfs_node *n)
     return touch_folder_at(fs, n->parent_block, n->parent_index, n->goal);
 }
 
+/* ---- Ids ---- */
+
+void gsfs_make_id(u8 id[16], u64 ms, const u8 random[10])
+{
+    for (int i = 0; i < 6; i++)
+        id[i] = (u8)(ms >> (40 - 8 * i));
+    memcpy(id + 6, random, 10);
+    id[6] = (u8)(0x70 | (id[6] & 0x0f));        /* version 7 */
+    id[8] = (u8)(0x80 | (id[8] & 0x3f));        /* the RFC 9562 variant */
+}
+
 /* ---- Volumes ---- */
 
 int gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64 (*clock)(void))
@@ -530,10 +541,14 @@ int gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64
     if (!name_ok(name, len))
         return GSFS_ERR_BAD_NAME;
 
+    void (*new_id)(u8 id[16]) = fs->new_id;     /* set by the caller */
     memset(fs, 0, sizeof(*fs));
+    fs->new_id = new_id;
     fs->dev = dev;
     fs->now = clock;
     fs->bmap_index = -1;
+    if (!new_id)
+        return GSFS_ERR_LOCKED;
 
     u64 total = dev->sectors / SECTORS_PER_BLOCK;
     u64 bitmap_blocks = (total + BITS_PER_BLOCK - 1) / BITS_PER_BLOCK;
@@ -569,6 +584,7 @@ int gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64
     set_name(root, name, len);
     set_type(root, "DIR");
     root->created = root->modified = now(fs);
+    new_id(root->id);
     root->data.size = GSFS_BLOCK_SIZE;
     root->data.extent_count = 1;
     root->data.extents[0] = (struct gsfs_extent){ start, 1 };
@@ -590,7 +606,9 @@ int gsfs_rename_volume(struct gsfs *fs, const char *name)
 
 int gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*clock)(void))
 {
+    void (*new_id)(u8 id[16]) = fs->new_id;     /* set by the caller, if writing */
     memset(fs, 0, sizeof(*fs));
+    fs->new_id = new_id;
     fs->dev = dev;
     fs->now = clock;
     fs->bmap_index = -1;
@@ -600,82 +618,13 @@ int gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*clock)(void))
     memcpy(&fs->sb, fs->block, sizeof(fs->sb));
 
     if (memcmp(fs->sb.magic, GSFS_MAGIC, 8) != 0 ||
-        fs->sb.version < 1 || fs->sb.version > GSFS_VERSION ||
-        fs->sb.block_size != GSFS_BLOCK_SIZE)
+        fs->sb.version > GSFS_VERSION || fs->sb.block_size != GSFS_BLOCK_SIZE)
         return GSFS_ERR_BAD_VOLUME;
+    /* No upgrading, in the kernel or anywhere (Paul's choice, 6 Dec 2026):
+     * while the format is still settling, an older disk is rebuilt. */
+    if (fs->sb.version < GSFS_VERSION)
+        return GSFS_ERR_OLD_VOLUME;
     return GSFS_OK;
-}
-
-bool gsfs_needs_upgrade(struct gsfs *fs)
-{
-    return fs->sb.version < GSFS_VERSION;
-}
-
-/* ---- Upgrading a version 1 volume ----
- *
- * Version 1 used Unix-style read/write/run. Version 2 uses C R U D X.
- * Each person's old letters become:
- *   read            -> R
- *   run on a folder -> R (it meant "go through")
- *   run on a file   -> X
- *   write           -> U and D, plus C on a folder
- * except in an old "only owners may delete" folder (like the shared
- * Documents), where write for the group and everyone becomes C only. */
-
-static u16 upgrade_access(u16 old, bool folder, bool app)
-{
-    bool sticky = (old & 01000) != 0;
-    u16 out = (old & 04000) ? GSFS_A_RUN_AS_OWNER : 0;
-    for (int who = 0; who < 3; who++) {             /* 0 owner, 1 group, 2 everyone */
-        u32 rwx = (old >> (6 - 3 * who)) & 7;
-        u32 a = 0;
-        if (rwx & 4) a |= GSFS_A_READ;
-        if (rwx & 1) a |= (folder && !app) ? GSFS_A_READ : GSFS_A_RUN;
-        if (app && (rwx & 1)) a |= GSFS_A_READ;
-        if (rwx & 2) {
-            if (folder) a |= GSFS_A_CREATE;
-            if (!(folder && sticky && who > 0)) a |= GSFS_A_UPDATE | GSFS_A_DELETE;
-        }
-        out |= (u16)(a << (10 - 5 * who));
-    }
-    return out;
-}
-
-static bool is_app(const struct gsfs_entry *e)
-{
-    return (e->flags & GSFS_F_FOLDER) && !memcmp(e->type, "APP", 4);
-}
-
-static int upgrade_folder(struct gsfs *fs, struct gsfs_node *folder, int depth)
-{
-    if (depth > 64)
-        return GSFS_ERR_IO;
-    u64 pos = 0;
-    struct gsfs_node item;
-    int r, err;
-    while ((r = gsfs_folder_next(fs, folder, &pos, &item)) == 1) {
-        bool f = (item.e.flags & GSFS_F_FOLDER) != 0;
-        item.e.permissions = upgrade_access(item.e.permissions, f, is_app(&item.e));
-        if ((err = save_entry(fs, &item)))
-            return err;
-        if (f && (err = upgrade_folder(fs, &item, depth + 1)))
-            return err;
-    }
-    return r < 0 ? r : GSFS_OK;
-}
-
-int gsfs_upgrade(struct gsfs *fs)
-{
-    if (!gsfs_needs_upgrade(fs))
-        return GSFS_OK;
-    struct gsfs_node root;
-    gsfs_root(fs, &root);
-    int err = upgrade_folder(fs, &root, 0);
-    if (err)
-        return err;
-    fs->sb.root.permissions = upgrade_access(fs->sb.root.permissions, true, false);
-    fs->sb.version = GSFS_VERSION;
-    return commit(fs);
 }
 
 const char *gsfs_volume_name(struct gsfs *fs) { return fs->sb.root.name; }
@@ -1032,11 +981,14 @@ int gsfs_create(struct gsfs *fs, struct gsfs_node *folder, const char *name,
     struct gsfs_node slot;
     if (gsfs_find(fs, folder, name, len, &slot) == GSFS_OK)
         return GSFS_ERR_EXISTS;
+    if (!fs->new_id)
+        return GSFS_ERR_LOCKED;                 /* mounted read only */
     int err = take_slot(fs, folder, &slot);
     if (err)
         return err;
 
     memset(&slot.e, 0, sizeof(slot.e));
+    fs->new_id(slot.e.id);
     slot.e.flags = GSFS_F_USED | (flags & ~GSFS_F_USED);
     /* What a new item starts with: see gsfs_format.h. */
     bool app = type && strlen(type) == 3 && !memcmp(type, "APP", 3);
@@ -1384,6 +1336,7 @@ const char *gsfs_error(int err)
     case GSFS_ERR_TOO_SMALL:   return "Disk too small";
     case GSFS_ERR_FOLDER_FULL: return "Folder can't grow: disk too full";
     case GSFS_ERR_NO_GAP:      return "No single gap big enough yet";
+    case GSFS_ERR_OLD_VOLUME:  return "Made by an older GS/OS 64: make a new disk (make new-disk)";
     default:                   return "Unknown error";
     }
 }

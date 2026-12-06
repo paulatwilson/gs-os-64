@@ -20,6 +20,8 @@ int file_open(const char *path, struct gsfs_node *out);
 struct process;
 i64  claim_call(struct process *p, const char *path, u64 what);
 void claim_release_all(int task);
+/* GS_ERR_BUSY if another program has claimed the file (U and D refused). */
+int  claim_busy(const struct gsfs_entry *e);
 
 
 #endif

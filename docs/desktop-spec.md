@@ -848,9 +848,67 @@ Paul accepted bit 3 (6 Dec 2026, 18:25).
 
 Known: when a program's first window reopens at a remembered size, its first picture is the size it was made, shown for a moment with the new space plain, until the program draws at the new size (the usual catching up). `tb_set_zoom_size` isn't called by any program yet; GS Edit's 100 columns is for the GS/Edit session.
 
+### Piece 4, step 5: decisions (6 Dec 2026)
+
+Step 5 is built in five bits, each tested before the next (Paul's plan, 6 Dec 2026): 1, binding claims in the kernel; 2, every program that writes files checked; 3, settings write only what changed; 4, document windows claim their files (`tb_window_file`); 5, one GUI copy per person (`TB_EVENT_OPEN`).
+
+- **Question 53: a claim is on the file itself, by a UUID in its entry** (Paul's choice B). Every file and folder gets a 16-byte UUID. Chosen over where the entry sits on the disk (changes when the file moves) and over tidying the path into one spelling (a spelling we forget slips past).
+- **Question 54: 64 claims a program, in a fixed table** (Paul's choice A). About 40 KB in all, less than the old table of paths. Chosen over 256 each (192 KB, mostly empty) and a table that grows (more kernel code; one program could use up memory).
+- **Question 55: UUID version 7, the time first, then random** (Paul's choice B, because the Scout session is building the Bin). UUIDs sort by age, which suits an index later. Chosen over version 4 (all random) and a counter kept by the disk (repeats across disks).
+- **Given (not asked):** a new file or folder gets a new UUID; a copy gets a new one; renaming, moving, saving, the Bin and back keep it.
+- **Question 56 and 57: no upgrade code, in the kernel or anywhere** (Paul's rule and choice B). Upgrading is kernel bloat. While the format is still settling, an older disk is refused and rebuilt with `make new-disk`; the old version 1 to 2 upgrade went too. Chosen over the kernel upgrading at mount, files getting ids when next touched, and `mkvol` upgrading on the Mac.
+- **A Btrieve-style database now?** Paul asked (6 Dec 2026). Not for step 5: a claim check needs no lookup on disk (the kernel already has the entry, so its id). A UUID index (finding a file by id, for aliases and the Bin) and turning libgs's `db.c` into a B-tree are later jobs, once something needs them and they're measured.
+
+### Piece 4, step 5, bit 1 done (6 Dec 2026): file ids and binding claims
+
+What you see: in a shell, `rename`, `move`, `delete`, `filetype` and saving over a file another program has claimed say "In use by another program", however the path is typed; `copy` from it still works. Older disks are refused.
+
+How it works:
+
+- **Format version 3** (`gsfs_format.h`): `struct gsfs_entry` gains `id[16]`, taken from its spare bytes, so entries stay 512 bytes. `gsfs_make_id` (`gsfs.c`) lays out a version 7 UUID from milliseconds and 10 random bytes; whoever mounts a disk for writing gives `gsfs.new_id`. The kernel's (`files.c`) uses the clock at start-up plus `timer_ms`, and `random_fill` (`syscall.c`, now also behind `GS_CALL_RANDOM`); `mkvol`'s uses the Mac's clock and `arc4random_buf`. The boot loader mounts read only, with none. The root folder gets one at format, every new item in `gsfs_create`.
+- **No upgrading:** `gsfs_mount` gives `GSFS_ERR_OLD_VOLUME` for an older disk ("Made by an older GS/OS 64: make a new disk (make new-disk)"); `gsfs_needs_upgrade`, `gsfs_upgrade` and the kernel's and `mkvol`'s calls to them are gone.
+- **Claims by id** (`claim.c`): the table holds the program and the file's id, 64 a program (2,048 places). `claim_busy(entry)` says `GS_ERR_BUSY` if another program holds it. It's called wherever U or D is checked: in `checked_lookup` (`access.c`, for admins too), and in `sys_delete` and `sys_rename`, which check D and U themselves. So it covers saving over, set type, hidden, defrag of one file and compacting a folder, as well as delete, rename and move. A save that began before the claim fails at its end (`close_file`), keeping the old file. The holder itself is never refused, so `nameupdate` and the name lists still write what they claim.
+- **`struct gs_file_info.id`:** every program can see a file's id (for the Bin).
+
+Tested in QEMU (text, a fresh test disk, 6 Dec 2026):
+
+- With `notes.txt` claimed in shell 2 by a test program (`claimtest`, not kept): from shell 3, saving over it by `notes.txt`, `Documents/../notes.txt` and `/Main Drive/Users/paul/notes.txt` all said "In use by another program"; so did `rename`, `move`, `delete` (full path) and `filetype ... BAS`. `copy notes.txt copy.txt` worked, and the copy had a new id. Shell 1's save, begun before the claim, failed at its end with the same message and the file was untouched.
+- 64 claims held, the 65th "Too many". After letting go: saved over and renamed fine; the id was the same after the save and the rename (`01a24ced-49c9-7878-adb2-b670cd6bbd0b`, made 19:55:49 that day).
+- Login, `nameupdate` and the shell's name lists work (they claim and write their own files).
+- `make` on the old disk stops with "Made by an older GS/OS 64: make a new disk (make new-disk)".
+- Text unchanged: the 27 Linux byte-for-byte Toolbox runs (under the address checker) identical to the tree before; no errors. (`build/test-tools/host/gstub.c` gained a `tbg_zoom` stand-in, missing since bit 3.)
+
+Found for bit 2: the shell has no `>` (nothing to check there); `copy` never writes over an existing file; `filetype` asks "Change it?" before finding the file is claimed.
+
+Known: a claim on a file its holder deletes stays until the program ends or releases it by the old path (which no longer finds it); harmless, since ids are never reused. Defrag can't rewrite a claimed file (it needs U).
+
 ## Scout at Desktop login
 
 Login starts Scout as the signed-in person via the existing `open` launcher. The window server accepts one frameless desktop layer for that person, composites it below ordinary windows and routes exposed clicks to it. Scout uses Toolbox icon grids for Apps, Home, Common, personal Desktop entries and the startup drive. Its browser opens above those icons. See [scout-spec.md](scout-spec.md).
+
+## Drag and drop: decisions (6 Dec 2026)
+
+Needed first for Scout: dragging icons onto the Bin. Scout already has Move to Bin and Put Back in its File menu.
+
+- **Question 58: the window server carries a drag** (Paul's choice A). The program hands over a picture and what's being dragged; the window server draws the picture above every window, following the pointer, and tells the window it's let go over what was dropped there. Works between any programs later (a file dropped on GS Edit), and needs no kernel change. Chosen over Scout drawing it alone (the picture hides behind other windows; no other program gets drops) and over building it in the Toolbox first (built twice).
+- **Question 59: a drag holds files only, for now** (Paul's choice A). A list of files and folders, each with its path and file id. Covers the Bin, moving between folders and dropping a file on an app; the format leaves room for other kinds later. Chosen over files and text (more now, nothing needs it) and over any data typed by MIME (most code).
+- **Question 60: the drag shows the icons, faded, with their names** (Paul's choice A), and a count when there are several. Roughly macOS; the icons are already drawn. Chosen over dotted outlines (IIgs and classic Mac; cheap but hard to see) and over one icon with a count (can't see which files).
+- **Question 61: the target lights up** (Paul's choice A). While dragging, the window under the pointer is told where the pointer is; the program lights the folder or Bin underneath and says whether it would take the drop. If not, the pointer shows a "no" sign. As on macOS and the IIgs Finder. Chosen over no sign until the drop and over the window server outlining whole windows (can't tell the Bin from the rest of the desktop).
+- **Question 62: the drive decides move or copy** (Paul's choice A). The same drive moves; another drive copies; the system key held flips it, and the pointer shows a + when it will copy. The Bin always moves. As on macOS and the IIgs Finder. Chosen over always moving (a drop on a USB stick takes the files off your drive) and over asking Move or Copy at every drop.
+
+**How it works (plan; small calls, Paul to change any):**
+
+- **Starting:** a press on an item that moves 4 points before letting go starts a drag. The program (through the Toolbox) posts `WINDOWSERVER_DRAG` naming its window and a share holding the picture (already faded, drawn by the program with Ink) and the list of files. Only while that press is still held; otherwise refused.
+- **While dragging:** the window server draws the picture above every window, following the pointer. The window under the pointer gets `WS_DRAG_OVER` (where, and the keys held) as the pointer moves, and `WS_DRAG_LEFT` when the pointer leaves it. It answers with `WINDOWSERVER_DRAG_ANSWER`: no, move or copy, which sets the pointer's sign. Until it answers, the answer is no.
+- **Letting go:** over a window that said move or copy, it gets `WS_DROP` and the share, given read-only. The program that started the drag gets `WS_DRAG_DONE` (dropped, or not). Esc, or letting go where nobody takes it, ends the drag with nothing moved, and the picture slides back.
+- **Who does the work:** the program the files are dropped on does the move or copy itself, with its own rights. The window server never touches files. The Bin is on Scout's desktop layer, so dropping on it goes from Scout to Scout through the window server.
+- **No kernel change:** messages, plus the shares that already exist.
+
+**Built in three bits, each hand-tested:**
+
+1. The window server: the picture, over, left, the answer and the pointer signs, drop, done and Esc. Tested with `windowtest` (drag a box from one window into another).
+2. The Toolbox: picking several items in lists and icon grids (Paul's ask, 6 Dec 2026: highlight several and drag them together; how you pick them to be asked before this bit), `tb_start_drag`, `TB_EVENT_DRAG_OVER` and `TB_EVENT_DROP`, `tb_drag_answer`; lists and icon grids start a drag by themselves and light the row under the pointer.
+3. Scout: drag to the Bin, into folders, windows and the desktop; the move and copy rules; the Bin lights up.
 
 ## Stages
 

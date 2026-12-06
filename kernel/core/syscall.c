@@ -25,6 +25,7 @@
 #include "arch.h"
 #include "sha256.h"
 #include "filetype.h"
+#include "lock.h"
 
 void psci_system_off(void);
 void psci_system_reset(void);
@@ -76,6 +77,7 @@ static void fill_info(struct gsfs *fs, const struct gsfs_node *n, struct gs_file
     info->resource_size = n->e.resource.size;
     info->created = n->e.created;
     info->modified = n->e.modified;
+    memcpy(info->id, n->e.id, sizeof(info->id));
     if (n->e.flags & GSFS_F_FOLDER)
         gsfs_folder_usage(fs, n, &info->items, &info->blocks);
     else
@@ -189,6 +191,10 @@ static int close_file(struct process *p, int fd, bool keep)
             if (!err) {
                 err = gsfs_lookup(fs, of->path, &n);
                 bool fresh = err == GSFS_ERR_NOT_FOUND;
+                /* Claimed by another program since this save began: the
+                 * old file stays (claim.c). */
+                if (!err)
+                    err = claim_busy(&n.e);
                 char old[GSFS_TYPE_MAX + 1] = "", type[8];
                 if (!fresh)
                     memcpy(old, n.e.type, GSFS_TYPE_MAX);
@@ -406,7 +412,8 @@ static i64 sys_delete(struct process *p, u64 path_u)
     struct gsfs_node folder, n;
     if (!(err = checked_parent(p, fs, path, 0, &folder)) &&
         !(err = gsfs_find(fs, &folder, last_part(path), strlen(last_part(path)), &n)))
-        err = may(p, &n.e, GS_PERM_DELETE) ? gsfs_delete(fs, &n) : GS_ERR_DENIED;
+        err = !may(p, &n.e, GS_PERM_DELETE) ? GS_ERR_DENIED
+            : claim_busy(&n.e) ? GS_ERR_BUSY : gsfs_delete(fs, &n);
     files_unlock();
     return err;
 }
@@ -459,6 +466,8 @@ static i64 sys_rename(struct process *p, u64 old_u, u64 new_u, u64 mode)
         err = GS_ERR_DENIED;
         goto out;
     }
+    if ((err = claim_busy(&item.e)))        /* another program has claimed it */
+        goto out;
     err = gsfs_move(fs, &item, &dest, name);
 out:
     files_unlock();
@@ -738,22 +747,37 @@ static i64 sys_compact(struct process *p, u64 path_u)
 
 /* Random numbers, for things like password salts: a pool stirred with
  * SHA-256 and the timer's fine-grained counter. */
-static i64 sys_random(struct process *p, u64 buf, u64 len)
+/* Random bytes: SHA-256 over a pool stirred with the counters and clock
+ * each time. Used by GS_CALL_RANDOM and for new file ids. */
+void random_fill(void *out, usize len)
 {
     static u8 pool[32];
     static u64 calls;
-    if (len > 4096 || !user_range_ok(p, buf, len, true))
-        return GS_ERR_BAD_ADDRESS;
-    for (u64 done = 0; done < len; done += 32) {
+    static struct lock random_lock;
+    lock_take(&random_lock);
+    for (usize done = 0; done < len; done += 32) {
         struct sha256 s;
         u64 mix[4] = { read_sysreg(cntvct_el0), timer_ticks(), hal_rtc_seconds(), ++calls };
         sha256_start(&s);
         sha256_add(&s, pool, sizeof(pool));
         sha256_add(&s, mix, sizeof(mix));
         sha256_finish(&s, pool);
-        u8 out[32];
-        sha256(pool, sizeof(pool), out);
-        if (copy_to_user(p, buf + done, out, len - done < 32 ? len - done : 32))
+        u8 piece[32];
+        sha256(pool, sizeof(pool), piece);
+        memcpy((u8 *)out + done, piece, len - done < 32 ? len - done : 32);
+    }
+    lock_give(&random_lock);
+}
+
+static i64 sys_random(struct process *p, u64 buf, u64 len)
+{
+    if (len > 4096 || !user_range_ok(p, buf, len, true))
+        return GS_ERR_BAD_ADDRESS;
+    u8 out[32];
+    for (u64 done = 0; done < len; done += 32) {
+        u64 n = len - done < 32 ? len - done : 32;
+        random_fill(out, n);
+        if (copy_to_user(p, buf + done, out, n))
             return GS_ERR_BAD_ADDRESS;
     }
     return GS_OK;

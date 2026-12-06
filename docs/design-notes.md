@@ -66,7 +66,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - Admins can do everything, with no second password prompt (a sudo-style confirmation could come later), except run a package whose run list leaves them out (below)
 - A "run as owner" flag (like Unix setuid) lets `password` update the accounts file for ordinary users; only admins may set it
 - Login runs as the system; it starts the user's task menu, their `Home/Startup` items and their first shell, then any more shells they ask for. `logout` stops everything they started
-- Disks from before 0.7 are upgraded once, automatically, the first time they're used
+- Older disks are not upgraded: since format version 3 (6 Dec 2026, Paul's choice) the kernel, the boot loader and `mkvol` refuse them with "Made by an older GS/OS 64: make a new disk (make new-disk)". There is no upgrade code anywhere while the format is still settling
 
 **Run lists and rights** (Paul's design, 5 Dec 2026: the security lives in each APP package)
 
@@ -404,7 +404,8 @@ Note Pad          (APP)
 - The root folder's entry sits inside the volume header, and its name is the volume name
 - Like ProDOS, folders hold each item's details directly, in fixed 512-byte entries
 - Each entry holds: name (up to 255 bytes), type (up to 5 characters), ProDOS-style aux type, flags (folder, hidden, locked), owner, group, access, created and modified times, and the data and resource forks
-- Access is 16 bits: five letters each for owner (bits 10 to 14), group (5 to 9) and everyone (0 to 4), plus "run as owner" (bit 15). Format version 2; version 1 disks used Unix read/write/run and are upgraded automatically
+- Access is 16 bits: five letters each for owner (bits 10 to 14), group (5 to 9) and everyone (0 to 4), plus "run as owner" (bit 15). Format version 3 (version 2 brought C R U D X; version 1 used Unix read/write/run)
+- Each entry has its own id, a 16-byte UUID (version 7: the time it was made in milliseconds, then random bits), given when the file or folder is made and never changed: renaming, moving, saving and the Bin keep it; a copy gets a new one. In the entry's spare bytes, so entries stay 512 bytes. Shown to programs in `struct gs_file_info.id`. The kernel makes them with `random_fill` (also behind `GS_CALL_RANDOM`), `mkvol` with the Mac's random source (Paul's choices, 6 Dec 2026, questions 53, 55 and 57)
 - Each fork keeps its first four runs of blocks in the entry; more runs go in a chain of overflow blocks (255 runs each), so a file is never refused while space remains
 - Folders double in size when they fill up
 - One filesystem implementation is shared by the kernel, the boot loader and the Mac tool `mkvol`
@@ -481,10 +482,10 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 **Claims** (built 5 Dec 2026, for names step 5)
 
-- A program can claim a file: "I'm using this, wait your turn". Only one program at a time holds a claim on a file; another asking is told it's busy, or waits. It doesn't stop anyone reading or writing the file: programs that share a file agree to claim it first, like Unix's `flock`
+- A program can claim a file: "I'm using this, wait your turn". Only one program at a time holds a claim on a file; another asking is told it's busy, or waits. Since 6 Dec 2026 claims are binding (Paul's choice): while one is held, every other program, admins and the system too, gets `GS_ERR_BUSY` for anything needing U or D on the file (saving over it, renaming, moving, deleting, setting its type); reading and copying still work. A save already under way when the claim is made fails at its end, keeping the old file
 - Paul's decisions: a kernel call (not a lock file, and not checking the task list, which can miss two copies started together); a claim belongs to a file, not a free-form name, so only someone who could change the file can make others wait; called "claim", since "lock" already means read-only
-- Claiming needs U (update) on the file. A claim belongs to the file's full path. It's freed by `gs_release`, or when the program ends, even if it crashes or is stopped
-- The kernel only keeps the claims (`GS_CALL_CLAIM`: try or release, `kernel/core/claim.c`, about 100 lines); waiting is libgs's job (`gs_claim(path, wait)` tries again every 20 ms), so the kernel never blocks here. Up to 4 claims per program; a fifth gives `GS_ERR_TOO_MANY`. The kernel has room for every program's 4 (32 programs, 128 places), so one program or user can never use up the places `nameupdate` needs. Busy is `GS_ERR_BUSY` (-33)
+- Claiming needs U (update) on the file. A claim belongs to the file itself, by its id, so every spelling of the path is the same claim, and it stays with the file if the holder renames or moves it (until 6 Dec 2026 it was the path as typed). It's freed by `gs_release`, or when the program ends, even if it crashes or is stopped
+- The kernel only keeps the claims (`GS_CALL_CLAIM`: try or release, `kernel/core/claim.c`, about 100 lines); waiting is libgs's job (`gs_claim(path, wait)` tries again every 20 ms), so the kernel never blocks here. Up to 64 claims per program (4 until 6 Dec 2026; Paul's choice, question 54); one more gives `GS_ERR_TOO_MANY`. The kernel has room for every program's 64 (32 programs, 2,048 places of 20 bytes, about 40 KB), so one program or user can never use up the places others need. Busy is `GS_ERR_BUSY` (-33)
 - `System/nameupdate` is its first user: it claims `System/Names` before updating it
 
 **Hidden files** (built 5 Dec 2026, for names step 6)

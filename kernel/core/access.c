@@ -7,12 +7,14 @@
  *   - C on a folder lets you add things to it.
  *   - U on an item lets you change or rename it; D lets you delete it.
  *   - X lets you run a program or an APP package.
- *   - The system itself (uid 0) and the admin group may do everything.
+ *   - The system itself (uid 0) and the admin group may do everything,
+ *     except change a file another program has claimed (claim.c).
  */
 
 #include "process.h"
 #include "gs_api.h"
 #include "kernel.h"
+#include "files.h"
 
 bool is_admin(const struct process *p)
 {
@@ -38,6 +40,8 @@ int checked_lookup(struct process *p, struct gsfs *fs, const char *path, int wan
 {
     if (is_admin(p)) {
         int err = gsfs_lookup(fs, path, out);
+        if (!err && (want & (GS_PERM_UPDATE | GS_PERM_DELETE)))
+            err = claim_busy(&out->e);        /* claims bind admins too */
         return err;
     }
 
@@ -75,6 +79,12 @@ int checked_lookup(struct process *p, struct gsfs *fs, const char *path, int wan
     }
     if (want && !may(p, &cur.e, want))
         return GS_ERR_DENIED;
+    /* Another program's claim: nobody else may change it (claim.c). */
+    if (want & (GS_PERM_UPDATE | GS_PERM_DELETE)) {
+        int err = claim_busy(&cur.e);
+        if (err)
+            return err;
+    }
     *out = cur;
     return GS_OK;
 }

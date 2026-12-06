@@ -22,7 +22,8 @@
 #include <stdint.h>
 
 #define GSFS_MAGIC            "GSOS64FS"
-#define GSFS_VERSION          2        /* 2: C R U D X access (1 was Unix rwx) */
+#define GSFS_VERSION          3        /* 3: every entry has an id; 2: C R U D X access.
+                                           Older disks are refused: build a new one. */
 #define GSFS_BLOCK_SIZE       4096
 #define GSFS_SUPER_BLOCK      1
 #define GSFS_BITMAP_START     2
@@ -110,7 +111,12 @@ struct gsfs_entry {
     struct gsfs_fork data;
     struct gsfs_fork resource;
     char     name[GSFS_NAME_MAX + 1];               /* UTF-8, case sensitive */
-    uint8_t  reserved2[32];
+    /* The file's own id: a UUID (version 7: the time it was made, in
+     * milliseconds, then random bits). Given when the file or folder is
+     * made and never changed: renaming, moving and saving keep it; a copy
+     * is a new file, so it gets a new one. */
+    uint8_t  id[16];
+    uint8_t  reserved2[16];
 };
 
 /* Block 1: the volume header */

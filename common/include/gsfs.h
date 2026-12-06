@@ -22,6 +22,7 @@ enum {
     GSFS_ERR_TOO_SMALL = -10,
     GSFS_ERR_FOLDER_FULL = -11,
     GSFS_ERR_NO_GAP    = -12,   /* defrag: no single gap big enough */
+    GSFS_ERR_OLD_VOLUME= -13,   /* made by an older GS/OS 64: build a new disk */
 };
 
 #define GSFS_ROOT_INDEX 0xffffffffu
@@ -30,6 +31,7 @@ struct gsfs {
     struct block_device *dev;
     struct gsfs_super sb;
     u64 (*now)(void);                 /* current time, seconds since 1970 */
+    void (*new_id)(u8 id[16]);        /* a new file id (gsfs_make_id); NULL: read only */
     u8  block[GSFS_BLOCK_SIZE] __attribute__((aligned(16)));   /* scratch */
     u8  bmap[GSFS_BLOCK_SIZE] __attribute__((aligned(16)));    /* cached map block */
     u8  runs[GSFS_BLOCK_SIZE] __attribute__((aligned(16)));    /* cached overflow block */
@@ -54,8 +56,11 @@ struct gsfs_node {
 int  gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64 (*now)(void));
 int  gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*now)(void));
 /* An older volume is upgraded once, by whoever may write to it. */
-bool gsfs_needs_upgrade(struct gsfs *fs);
-int  gsfs_upgrade(struct gsfs *fs);
+/* Lays out a version 7 UUID: 48 bits of milliseconds since 1970, then
+ * 74 random bits (from `random`, 10 bytes), with the version and
+ * variant bits set. Whoever mounts the disk for writing gives
+ * gsfs.new_id, built on this with its own clock and random source. */
+void gsfs_make_id(u8 id[16], u64 ms, const u8 random[10]);
 const char *gsfs_volume_name(struct gsfs *fs);
 int  gsfs_rename_volume(struct gsfs *fs, const char *name);
 u64  gsfs_free_bytes(struct gsfs *fs);
