@@ -116,8 +116,10 @@ and the Toolbox for windowed programs.
 - **Toolbox programs on the desktop** (Phase 4 stage 6, piece 3, 6 Dec 2026): in
   Desktop mode, `open PROGRAM` (for example `open gsedit notes.txt`) launches a
   Toolbox program in real windows, with dialogs and alerts centred over their
-  window; typed without `open` it runs in text, as before. Menus on the desktop,
-  resizing and the frame's info bar are still to come. See `docs/desktop-spec.md`.
+  window; typed without `open` it runs in text, as before. Its menus are in the
+  desktop's bar (click a title, or Ctrl-Space, or the system key and Space; Left
+  reaches the badge menu), greyed while a dialog is up. Resizing is still to come.
+  See `docs/desktop-spec.md`.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,

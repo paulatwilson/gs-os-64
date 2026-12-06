@@ -307,10 +307,17 @@ static void send_events(void)
 #define BADGE_X        20.0f
 #define BADGE_UNIT     0.225f
 #define CLOCK_RIGHT    14.0f
-#define MENU_X         6.0f
-#define MENU_W         150.0f
+#define MENU_X         6.0f              /* the badge menu's left edge */
+#define MENU_MIN_W     150.0f
 #define ITEM_H         24.0f
+#define SEP_H          9.0f              /* a separator's row */
 #define MENU_PAD       5.0f
+#define MENU_TEXT_IN   26.0f             /* an item's words, from the menu's left edge */
+#define MENU_TICK_IN   10.0f             /* its tick */
+#define MORE_H         14.0f             /* "more above" / "more below" rows of a tall menu */
+#define TITLES_X       42.0f             /* the first menu title on the bar */
+#define TITLE_PAD      9.0f              /* either side of a title */
+#define SHORTCUT_UNIT  0.12f             /* the badge drawn by a shortcut's letter */
 /* The frame (docs/designs.html, Window), in points. */
 #define TITLE_H        28                /* the title bar */
 #define BAR_TEXT_H     16                /* the info bar, and the key bar */
@@ -347,6 +354,8 @@ struct window {
     bool alert;                          /* no title bar */
     char info[WS_TEXT_MAX];              /* the info bar's words, "" for none */
     char keys[WS_TEXT_MAX];              /* the key bar's */
+    i32  parent;                         /* a dialog's: the program's number for its window, or -1 */
+    struct bar *bar;                     /* its menus, or NULL (windowserver.h, "Menus") */
 };
 
 static bool desktop;                     /* a desktop session is on */
@@ -405,11 +414,6 @@ static float middle(float y, float size)
     return whole(y + (ascent - descent) / 2);
 }
 
-static bool menu_open;
-static int menu_item = -1;
-static const char *const menu_names[4] = { "Log Out", "Restart", "Shut Down", "Frame Times" };
-#define MENU_ITEMS 4
-
 /* Frame Times (temporary, for measuring speed; desktop-spec, "Speed"):
  * the bar shows how many times a second the screen was drawn again, and
  * on average how long drawing it here took and how long showing it took
@@ -419,14 +423,251 @@ static u64 t_since, t_draw, t_show, t_worst, t_last;
 static u32 t_frames;
 static char timing_text[96];
 
+/* ---- Menus: the bar and the open menu (windowserver.h, "Menus") ----
+ *
+ * The bar shows the badge, then the front window's menus, with no
+ * program name (Paul's choice A, question 32). Menu 0 is the badge's
+ * own; a program's menus are 1 on. While the front window is a dialog or
+ * alert, the bar shows the menus of the window it belongs to, greyed out
+ * (question 34). Every menu opens by a click (and stays open) or by
+ * pressing, dragging and letting go; from the keyboard, with the system
+ * key and Space (Ctrl-Alt-Space too), or Ctrl-Space in a Toolbox program
+ * (question 19). Shortcuts are shown as a tiny badge and the letter
+ * (question 35). */
+
+struct bar {                             /* a window's menus, copied from the program's share */
+    u32  number;                         /* the description's number */
+    u8  *data;                           /* the copy, checked */
+    int  nmenus, nitems;
+    struct ws_menu_entry *menus;         /* in `data` */
+    struct ws_menu_entry_item *items;
+};
+
+struct item {                            /* an item as shown */
+    const char *text;
+    int  shortcut;
+    int  flags;                          /* WS_ITEM_... */
+};
+
+static const char *const badge_names[4] = { "Log Out", "Restart", "Shut Down", "Frame Times" };
+#define BADGE_ITEMS 4
+
+static int open_menu = -1;               /* -1 none, 0 the badge's, 1 on the bar's */
+static int open_item = -1;               /* the highlighted item, or -1 */
+static int open_top;                     /* the first item shown, if it scrolls */
+static int open_owner = -1;              /* the window whose menu is open */
+
+/* Where the open menu was last drawn (points), for clicks. */
+static bool drawn;
+static float drawn_x, drawn_y, drawn_w, drawn_h;
+static int drawn_n;
+static float drawn_ys[WS_MENU_ITEMS_MAX];    /* each item's top, -1 if not shown */
+
+static int find_window(int task, u32 number);
+
+/* The window whose menus the bar shows, or -1; `greyed` while it has a
+ * dialog or alert up. */
+static int bar_window(bool *greyed)
+{
+    *greyed = false;
+    int i = front;
+    for (int depth = 0; i >= 0 && windows[i].modal && depth < 8; depth++) {
+        *greyed = true;
+        i = windows[i].parent >= 0 ? find_window(windows[i].task, (u32)windows[i].parent) : -1;
+    }
+    if (i < 0 && *greyed) {              /* the window it belonged to has gone: the program's newest */
+        for (int k = order_count - 1; k >= 0 && i < 0; k--)
+            if (windows[order[k]].task == windows[front].task && windows[order[k]].bar)
+                i = order[k];
+    }
+    return i >= 0 && windows[i].bar ? i : -1;
+}
+
+static int menu_count(void)              /* menus on the bar, besides the badge's */
+{
+    bool greyed;
+    int w = bar_window(&greyed);
+    return w >= 0 ? windows[w].bar->nmenus : 0;
+}
+
+static const char *bar_text(const struct bar *b, u32 at)
+{
+    return (const char *)b->data + at;
+}
+
+/* Menu m's items, as shown. */
+static int get_items(int m, struct item *out)
+{
+    if (m == 0) {
+        for (int i = 0; i < BADGE_ITEMS; i++)
+            out[i] = (struct item){ badge_names[i], 0, i == 3 && timing ? WS_ITEM_TICKED : 0 };
+        return BADGE_ITEMS;
+    }
+    bool greyed;
+    int w = bar_window(&greyed);
+    if (w < 0 || m < 1 || m > windows[w].bar->nmenus)
+        return 0;
+    const struct bar *b = windows[w].bar;
+    const struct ws_menu_entry *e = &b->menus[m - 1];
+    for (u32 k = 0; k < e->count; k++) {
+        const struct ws_menu_entry_item *it = &b->items[e->first + k];
+        out[k] = (struct item){ bar_text(b, it->text), it->shortcut,
+                                it->flags | (greyed ? WS_ITEM_DISABLED : 0) };
+    }
+    return (int)e->count;
+}
+
+static bool selectable(const struct item *it)
+{
+    return !(it->flags & (WS_ITEM_DISABLED | WS_ITEM_SEPARATOR));
+}
+
+static float item_h(const struct item *it)
+{
+    return it->flags & WS_ITEM_SEPARATOR ? SEP_H : ITEM_H;
+}
+
+/* Menu m's title on the bar (points): its highlight's left and width.
+ * False if it isn't there (or doesn't fit beside the name and clock). */
+static bool title_at(int m, float *x, float *w)
+{
+    if (m == 0) {
+        *x = BADGE_X - 13;
+        *w = 26;
+        return true;
+    }
+    bool greyed;
+    int i = bar_window(&greyed);
+    if (i < 0 || !font)
+        return false;
+    const struct bar *b = windows[i].bar;
+    float at = TITLES_X - TITLE_PAD;
+    float limit = (float)screen.width / scale() - 300;   /* room for the name and the clock */
+    for (int k = 0; k < b->nmenus && k < m; k++) {
+        float tw = whole(ink_text_width(font, SMALL, bar_text(b, b->menus[k].title))) + 2 * TITLE_PAD;
+        if (at + tw > limit)
+            return false;
+        if (k == m - 1) {
+            *x = at;
+            *w = tw;
+            return true;
+        }
+        at += tw;
+    }
+    return false;
+}
+
+/* The next selectable item of menu m from `from`, going `by`, wrapping
+ * round; -1 if none. */
+static int step_item(int m, int from, int by)
+{
+    static struct item items[WS_MENU_ITEMS_MAX];
+    int n = get_items(m, items);
+    for (int k = 1; k <= n; k++) {
+        int i = ((from + by * k) % n + n) % n;
+        if (selectable(&items[i]))
+            return i;
+    }
+    return -1;
+}
+
+/* Lays out the open menu: its place and size (points), and each item's
+ * top (ys, -1 for those scrolled out of sight). A menu taller than the
+ * screen scrolls, keeping the highlighted item in sight, with a row for
+ * "more above" and "more below". */
+static void lay_out(const struct item *items, int n, float *x, float *y, float *w, float *h,
+                    float *ys, bool *more_up, bool *more_down)
+{
+    float text = 0;
+    bool keys = false;
+    for (int i = 0; i < n; i++) {
+        if (items[i].flags & WS_ITEM_SEPARATOR)
+            continue;
+        float tw = font ? ink_text_width(font, SMALL, items[i].text) : 0;
+        if (tw > text)
+            text = tw;
+        keys |= items[i].shortcut != 0;
+    }
+    float width = whole(MENU_TEXT_IN + text + (keys ? 48 : 18));
+    if (width < MENU_MIN_W)
+        width = MENU_MIN_W;
+    float sw = (float)screen.width / scale(), sh = (float)screen.height / scale();
+    float tx = MENU_X, tw;
+    if (open_menu > 0 && !title_at(open_menu, &tx, &tw))
+        tx = TITLES_X;
+    if (tx + width > sw - 4)
+        tx = sw - 4 - width;
+    if (tx < 4)
+        tx = 4;
+    *x = tx;
+    *w = width;
+    *y = BAR_H + 2;
+
+    float full = 2 * MENU_PAD, room = sh - *y - 6;
+    for (int i = 0; i < n; i++)
+        full += item_h(&items[i]);
+    *more_up = *more_down = false;
+    if (full <= room) {
+        open_top = 0;
+        float at = *y + MENU_PAD;
+        for (int i = 0; i < n; i++) {
+            ys[i] = at;
+            at += item_h(&items[i]);
+        }
+        *h = full;
+        return;
+    }
+    /* Too tall: it scrolls. */
+    *h = room;
+    if (open_top > n - 1)
+        open_top = n - 1;
+    if (open_top < 0)
+        open_top = 0;
+    if (open_item >= 0 && open_item < open_top)
+        open_top = open_item;
+    float first = *y + MENU_PAD + MORE_H, end = *y + room - MENU_PAD - MORE_H;
+    for (;;) {
+        int last = open_top - 1;
+        float at = first;
+        for (int i = 0; i < n; i++) {
+            ys[i] = -1;
+            if (i >= open_top && last == i - 1 && at + item_h(&items[i]) <= end) {
+                ys[i] = at;
+                at += item_h(&items[i]);
+                last = i;
+            }
+        }
+        if (open_item > last && open_top < open_item) {
+            open_top++;                  /* bring the highlighted item into sight */
+            continue;
+        }
+        *more_up = open_top > 0;
+        *more_down = last < n - 1;
+        return;
+    }
+}
+
 static void draw_bar(ink_canvas *c, float ox, float oy, float sw)
 {
     ink_rect(c, -ox, -oy, sw, BAR_H, BAR);
-    if (menu_open)
+    if (open_menu == 0)
         ink_round_rect(c, BADGE_X - 13 - ox, 2 - oy, 26, BAR_H - 4, 5, HIGHLIGHT & 0x59ffffff);
     ink_badge(c, BADGE_X - ox, BAR_H / 2.0f - oy, BADGE_UNIT);
     if (!font)
         return;
+    /* The front window's menus. */
+    bool greyed;
+    int bw = bar_window(&greyed);
+    for (int m = 1; bw >= 0 && m <= windows[bw].bar->nmenus; m++) {
+        float tx, tw;
+        if (!title_at(m, &tx, &tw))
+            break;
+        const struct bar *b = windows[bw].bar;
+        if (open_menu == m)
+            ink_round_rect(c, tx - ox, 2 - oy, tw, BAR_H - 4, 5, HIGHLIGHT & 0x59ffffff);
+        ink_text(c, font, SMALL, tx + TITLE_PAD - ox, middle(BAR_H / 2.0f, SMALL) - oy,
+                 bar_text(b, b->menus[m - 1].title), greyed ? GREY_TEXT : open_menu == m ? WHITE : TEXT);
+    }
     static const char *days[7] = { "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed" };
     static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
@@ -453,31 +694,92 @@ static void draw_bar(ink_canvas *c, float ox, float oy, float sw)
     }
 }
 
-static float menu_h(void) { return MENU_PAD * 2 + ITEM_H * MENU_ITEMS; }
-
-static void draw_menu(ink_canvas *c, float ox, float oy)
+/* A small triangle pointing up or down: "more" in a tall menu. */
+static void more_mark(ink_canvas *c, float cx, float cy, bool down)
 {
-    if (!menu_open)
+    ink_path *p = ink_new_path();
+    if (!p)
         return;
-    float h = menu_h();
-    ink_round_rect(c, MENU_X - ox, BAR_H + 2 - oy, MENU_W, h, 8, EDGE);
-    ink_round_rect(c, MENU_X + 1 - ox, BAR_H + 3 - oy, MENU_W - 2, h - 2, 7, PANEL);
-    for (int i = 0; i < MENU_ITEMS; i++) {
-        float y = BAR_H + 2 + MENU_PAD + i * ITEM_H;
-        if (i == menu_item)
-            ink_round_rect(c, MENU_X + 5 - ox, y - oy, MENU_W - 10, ITEM_H, 4, HIGHLIGHT);
-        if (font)
-            ink_text(c, font, SMALL, MENU_X + 16 - ox, middle(y + ITEM_H / 2, SMALL) - oy, menu_names[i],
-                     i == menu_item ? WHITE : TEXT);
-        if (font && i == 3 && timing)            /* ticked while on */
-            ink_text(c, font, SMALL, MENU_X + MENU_W - 26 - ox, middle(y + ITEM_H / 2, SMALL) - oy,
-                     "\xe2\x9c\x93", i == menu_item ? WHITE : TEXT);
-    }
+    float d = down ? 1 : -1;
+    ink_move_to(p, cx - 4, cy - 2 * d);
+    ink_line_to(p, cx + 4, cy - 2 * d);
+    ink_line_to(p, cx, cy + 3 * d);
+    ink_close(p);
+    ink_fill_path(c, p, GREY_TEXT);
+    ink_dispose_path(p);
 }
 
-static void damage_menu(void)
+/* The open menu, as in the designs (System menu): a dark rounded panel
+ * with a thin edge, the highlight a blue rounded bar, separators grey
+ * lines; ticks on the left, shortcuts on the right as the tiny badge
+ * and the letter; greyed items in grey. */
+static void draw_open(ink_canvas *c, float ox, float oy)
 {
-    damage(0, 0, pts((i32)(MENU_X + MENU_W + 2)), pts((i32)(BAR_H + 4 + menu_h())));
+    drawn = false;
+    if (open_menu < 0)
+        return;
+    static struct item items[WS_MENU_ITEMS_MAX];
+    int n = get_items(open_menu, items);
+    float x, y, w, h;
+    bool up, down;
+    lay_out(items, n, &x, &y, &w, &h, drawn_ys, &up, &down);
+    drawn = true;
+    drawn_x = x; drawn_y = y; drawn_w = w; drawn_h = h; drawn_n = n;
+
+    ink_round_rect(c, x - ox, y - oy, w, h, 8, EDGE);
+    ink_round_rect(c, x + 1 - ox, y + 1 - oy, w - 2, h - 2, 7, PANEL);
+    for (int i = 0; i < n; i++) {
+        float iy = drawn_ys[i];
+        if (iy < 0)
+            continue;
+        const struct item *it = &items[i];
+        if (it->flags & WS_ITEM_SEPARATOR) {
+            ink_rect(c, x + 8 - ox, iy + SEP_H / 2 - 0.4f - oy, w - 16, 0.8f, EDGE);
+            continue;
+        }
+        bool lit = i == open_item && selectable(it);
+        if (lit)
+            ink_round_rect(c, x + 5 - ox, iy - oy, w - 10, ITEM_H, 4, HIGHLIGHT);
+        if (!font)
+            continue;
+        ink_colour col = it->flags & WS_ITEM_DISABLED ? GREY_TEXT : lit ? WHITE : TEXT;
+        float base = middle(iy + ITEM_H / 2, SMALL) - oy;
+        if (it->flags & WS_ITEM_TICKED)
+            ink_text(c, font, SMALL, x + MENU_TICK_IN - ox, base, "\xe2\x9c\x93", col);
+        ink_text(c, font, SMALL, x + MENU_TEXT_IN - ox, base, it->text, col);
+        if (it->shortcut) {
+            char letter[2] = { (char)it->shortcut, 0 };
+            float lw = ink_text_width(font, SMALL, letter);
+            float lx = whole(x + w - 14 - lw);
+            ink_text(c, font, SMALL, lx - ox, base, letter, col);
+            float bx = lx - 4 - 36 * SHORTCUT_UNIT, by = iy + ITEM_H / 2;
+            ink_badge(c, bx - ox, by - oy, SHORTCUT_UNIT);
+            if (it->flags & WS_ITEM_DISABLED)     /* faded, like the words */
+                ink_rect(c, bx - 6 - ox, by - 6 - oy, 12, 12, PANEL & 0x9effffff);
+        }
+    }
+    if (up)
+        more_mark(c, x + w / 2 - ox, y + MENU_PAD + MORE_H / 2 - oy, false);
+    if (down)
+        more_mark(c, x + w / 2 - ox, y + h - MENU_PAD - MORE_H / 2 - oy, true);
+}
+
+/* The bar and the open menu, before and after a change. */
+static void damage_open(void)
+{
+    damage(0, 0, (i32)screen.width, pts(BAR_H));
+    if (drawn)
+        damage(pts((i32)drawn_x) - scale(), pts((i32)drawn_y) - scale(), pts((i32)drawn_w) + 3 * scale(),
+               pts((i32)drawn_h) + 3 * scale());
+    if (open_menu >= 0) {
+        static struct item items[WS_MENU_ITEMS_MAX];
+        static float ys[WS_MENU_ITEMS_MAX];
+        int n = get_items(open_menu, items);
+        float x, y, w, h;
+        bool up, down;
+        lay_out(items, n, &x, &y, &w, &h, ys, &up, &down);
+        damage(pts((i32)x) - scale(), pts((i32)y) - scale(), pts((i32)w) + 3 * scale(), pts((i32)h) + 3 * scale());
+    }
 }
 
 /* A ring: the round rectangle less one `width` inside it. */
@@ -684,7 +986,7 @@ static void paint(void)
                      frame_h(w) / (float)s, CORNER, 0.8f, EDGE);
         }
         draw_bar(&c, ox, oy, (float)screen.width / s);
-        draw_menu(&c, ox, oy);
+        draw_open(&c, ox, oy);
     }
     u64 drawn = gs_uptime();
     gs_screen_show((u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0));
@@ -740,10 +1042,15 @@ static void tell(struct window *w, u8 kind, u16 code, i32 x, i32 y, const u32 *c
     gs_box_post(w->box, &e, (u32)(3 * sizeof(u32) + sizeof(struct ws_event)));
 }
 
+static void close_menus(void);
+
 static void set_front(int i)
 {
     if (front == i)
         return;
+    if (open_menu > 0)
+        close_menus();                   /* the bar's menus are the old front window's */
+    damage(0, 0, (i32)screen.width, pts(BAR_H));
     if (front >= 0) {
         tell(&windows[front], WS_BACK, 0, 0, 0, NULL, 0);
         damage_window(&windows[front]);
@@ -910,11 +1217,24 @@ static int find_window(int task, u32 number)
     return -1;
 }
 
+static void free_bar(struct bar *b)
+{
+    if (b) {
+        free(b->data);
+        free(b);
+    }
+}
+
 static void remove_window(int i)
 {
     struct window *w = &windows[i];
     if (w->shown >= 0)
         damage_window(w);
+    if (open_owner == i)
+        close_menus();
+    free_bar(w->bar);
+    w->bar = NULL;
+    damage(0, 0, (i32)screen.width, pts(BAR_H));
     for (int k = 0; k < 2; k++)
         if (w->shares[k] > 0)
             gs_share_drop(w->shares[k]);
@@ -964,6 +1284,7 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     w->h = m->height * (u32)scale();
     w->shown = -1;
     w->modal = (m->flags & WS_WINDOW_MODAL) != 0;
+    w->parent = m->parent;
     w->alert = (m->flags & WS_WINDOW_ALERT) != 0;
     memcpy(w->box, m->box, sizeof(w->box));
     w->box[sizeof(w->box) - 1] = '\0';
@@ -1058,7 +1379,8 @@ static void end_desktop(void)
         if (windows[i].used)
             remove_window(i);
     desktop = false;
-    menu_open = false;
+    open_menu = open_item = open_owner = -1;
+    drawn = false;
     front = -1;
     if (have_screen)
         paint_all();
@@ -1101,15 +1423,6 @@ static i32 drag_dx, drag_dy;
 static int captured = -1;                /* the window a press inside went to, until let go */
 static int close_pressed = -1;           /* close box pressed, acts when let go over it */
 
-static int menu_item_at(i32 x, i32 y)
-{
-    float px = (float)x / scale(), py = (float)y / scale();
-    if (px < MENU_X || px >= MENU_X + MENU_W || py < BAR_H + 2 + MENU_PAD)
-        return -1;
-    int i = (int)((py - (BAR_H + 2 + MENU_PAD)) / ITEM_H);
-    return i < MENU_ITEMS ? i : -1;
-}
-
 static void tell_login(u32 kind)
 {
     struct login_message m;
@@ -1118,11 +1431,9 @@ static void tell_login(u32 kind)
     gs_box_post(LOGIN_BOX, &m, sizeof(m));
 }
 
-static void choose(int item)
+/* The badge menu's items. */
+static void badge_choose(int item)
 {
-    menu_open = false;
-    menu_item = -1;
-    damage_menu();
     if (item == 0)
         tell_login(LOGIN_LOG_OUT);
     else if (item == 1)
@@ -1136,6 +1447,216 @@ static void choose(int item)
         t_draw = t_show = t_worst = 0;
         timing_text[0] = '\0';
         damage(0, 0, (i32)screen.width, pts(BAR_H));
+    }
+}
+
+static void close_menus(void)
+{
+    if (open_menu < 0)
+        return;
+    damage_open();
+    open_menu = open_item = open_owner = -1;
+}
+
+/* Opens menu m (0: the badge's); from the keyboard, its first item is
+ * highlighted. */
+static void open_at(int m, bool keyboard)
+{
+    damage_open();
+    bool greyed;
+    open_menu = m;
+    open_owner = m > 0 ? bar_window(&greyed) : -1;
+    open_top = 0;
+    open_item = keyboard ? step_item(m, -1, 1) : -1;
+    damage_open();
+}
+
+/* From the keyboard: the first of the front window's menus, or the
+ * badge's if it has none. */
+static void open_bar(void)
+{
+    open_at(menu_count() > 0 ? 1 : 0, true);
+}
+
+/* The highlighted item is chosen: the badge's own, or a WS_MENU for the
+ * window whose menus they are. Nothing happens on a greyed item. */
+static void choose_item(void)
+{
+    static struct item items[WS_MENU_ITEMS_MAX];
+    int m = open_menu, i = open_item, owner = open_owner;
+    int n = m >= 0 ? get_items(m, items) : 0;
+    if (i < 0 || i >= n || !selectable(&items[i]))
+        return;
+    close_menus();
+    if (m == 0) {
+        badge_choose(i);
+        return;
+    }
+    bool greyed;
+    int w = bar_window(&greyed);
+    if (w < 0 || w != owner || greyed)
+        return;
+    tell(&windows[w], WS_MENU, (u16)(m - 1), i, (i32)windows[w].bar->number, NULL, 0);
+}
+
+/* The menu whose title is at (x, y) on the bar (0: the badge), or -1. */
+static int title_hit(i32 x, i32 y)
+{
+    if (y < 0 || y >= pts(BAR_H))
+        return -1;
+    float px = (float)x / scale();
+    if (px < BADGE_X + 14)
+        return 0;
+    for (int m = 1; m <= menu_count(); m++) {
+        float tx, tw;
+        if (!title_at(m, &tx, &tw))
+            break;
+        if (px >= tx && px < tx + tw)
+            return m;
+    }
+    return -1;
+}
+
+/* The item of the open menu at (x, y), as last drawn; -2 on the menu but
+ * not on an item (an edge, a "more" row); -1 off it. */
+static int item_hit(i32 x, i32 y)
+{
+    if (!drawn)
+        return -1;
+    float px = (float)x / scale(), py = (float)y / scale();
+    if (px < drawn_x || px >= drawn_x + drawn_w || py < drawn_y || py >= drawn_y + drawn_h)
+        return -1;
+    if (px < drawn_x + 5 || px >= drawn_x + drawn_w - 5)
+        return -2;
+    static struct item items[WS_MENU_ITEMS_MAX];
+    int n = get_items(open_menu, items);
+    if (n != drawn_n)
+        return -2;
+    for (int i = 0; i < n; i++)
+        if (drawn_ys[i] >= 0 && py >= drawn_ys[i] && py < drawn_ys[i] + item_h(&items[i]))
+            return items[i].flags & WS_ITEM_SEPARATOR ? -2 : i;
+    return -2;
+}
+
+/* ---- Menu descriptions from programs ---- */
+
+/* Does the word at `at` end (a 0 byte) within the copy, and within
+ * WS_MENU_TEXT_MAX? */
+static bool word_ends(const u8 *data, u64 at, u64 bytes)
+{
+    for (u64 k = 0; k < WS_MENU_TEXT_MAX && at + k < bytes; k++)
+        if (data[at + k] == 0)
+            return true;
+    return false;
+}
+
+/* A checked copy of a description: every place inside it, every word
+ * ending within it and short enough. NULL if anything is wrong. */
+static struct bar *read_bar(const u8 *p, u64 have)
+{
+    struct ws_menus_head head;
+    if (have < sizeof(head))
+        return NULL;
+    memcpy(&head, p, sizeof(head));
+    if (head.magic != WS_MENUS_MAGIC || head.bytes > have || head.bytes > WS_MENUS_BYTES_MAX ||
+        head.menus == 0 || head.menus > WS_MENUS_MAX || head.items > WS_MENUS_MAX * WS_MENU_ITEMS_MAX)
+        return NULL;
+    u64 words = sizeof(head) + (u64)head.menus * sizeof(struct ws_menu_entry) +
+                (u64)head.items * sizeof(struct ws_menu_entry_item);
+    if (words > head.bytes)
+        return NULL;
+    struct bar *b = calloc(1, sizeof(*b));
+    u8 *data = malloc(head.bytes);
+    if (!b || !data) {
+        free(b);
+        free(data);
+        return NULL;
+    }
+    memcpy(data, p, head.bytes);         /* check the copy: the program can't change it now */
+    b->data = data;
+    b->nmenus = (int)head.menus;
+    b->nitems = (int)head.items;
+    b->menus = (struct ws_menu_entry *)(data + sizeof(head));
+    b->items = (struct ws_menu_entry_item *)(b->menus + head.menus);
+    #define WORD_OK(at) ((at) >= words && (at) < head.bytes && word_ends(data, at, head.bytes))
+    for (int m = 0; m < b->nmenus; m++) {
+        struct ws_menu_entry *e = &b->menus[m];
+        if (!WORD_OK(e->title) || e->count > WS_MENU_ITEMS_MAX || (u64)e->first + e->count > head.items)
+            goto bad;
+    }
+    for (int i = 0; i < b->nitems; i++) {
+        struct ws_menu_entry_item *it = &b->items[i];
+        if (!WORD_OK(it->text))
+            goto bad;
+        if (it->shortcut < 'A' || it->shortcut > 'Z')
+            it->shortcut = 0;
+        it->flags &= WS_ITEM_DISABLED | WS_ITEM_TICKED | WS_ITEM_SEPARATOR;
+    }
+    #undef WORD_OK
+    return b;
+bad:
+    free_bar(b);
+    return NULL;
+}
+
+static bool share_in_use(int share);
+
+static void set_menus(const struct gs_message *msg, const struct ws_menus *m)
+{
+    int i = find_window(msg->from_task, m->window);
+    struct bar *b = NULL;
+    if (m->share > 0) {
+        /* Never a share we already hold for a window's picture: dropping
+         * it would take the picture away. */
+        if (share_in_use(m->share))
+            return;
+        struct gs_share_info info;
+        if (gs_share_open(m->share, &info) != GS_OK)
+            return;
+        if (i >= 0)
+            b = read_bar((const u8 *)info.address, info.bytes);
+        gs_share_drop(m->share);
+        if (!b)
+            return;                      /* a bad description: keep the old one */
+        b->number = m->number;
+    }
+    if (i < 0) {
+        free_bar(b);
+        return;
+    }
+    bool open_here = open_owner == i;
+    if (open_here)
+        damage_open();
+    free_bar(windows[i].bar);
+    windows[i].bar = b;
+    if (open_here) {
+        /* Still open if its menu is still there. */
+        if (!b || open_menu > b->nmenus) {
+            open_menu = open_item = open_owner = -1;
+        } else {
+            static struct item items[WS_MENU_ITEMS_MAX];
+            int n = get_items(open_menu, items);
+            if (open_item >= n || (open_item >= 0 && !selectable(&items[open_item])))
+                open_item = -1;
+        }
+    }
+    damage_open();
+}
+
+static void set_menu_item(const struct gs_message *msg, const struct ws_menu_item_flags *f)
+{
+    int i = find_window(msg->from_task, f->window);
+    if (i < 0 || !windows[i].bar || f->menu >= (u32)windows[i].bar->nmenus)
+        return;
+    struct bar *b = windows[i].bar;
+    if (f->item >= b->menus[f->menu].count)
+        return;
+    struct ws_menu_entry_item *it = &b->items[b->menus[f->menu].first + f->item];
+    it->flags = (u8)((it->flags & WS_ITEM_SEPARATOR) | (f->flags & (WS_ITEM_DISABLED | WS_ITEM_TICKED)));
+    if (open_owner == i && open_menu == (int)f->menu + 1) {
+        if (open_item == (int)f->item && !selectable(&(struct item){ "", 0, it->flags }))
+            open_item = -1;
+        damage_open();
     }
 }
 
@@ -1164,28 +1685,42 @@ static void desktop_button(bool down, u16 button)
             tell(w, WS_BUTTON_UP, button, x - inside_x(w), y - inside_y(w), NULL, 0);
             captured = -1;
         }
-        if (menu_open && menu_item_at(x, y) >= 0)
-            choose(menu_item_at(x, y));
+        if (open_menu >= 0) {            /* pressed on a title, dragged down, let go */
+            int item = item_hit(x, y);
+            if (item >= 0) {
+                open_item = item;
+                choose_item();
+            }
+        }
         return;
     }
 
-    /* The menu bar and the badge menu. */
-    if (menu_open) {
-        int item = menu_item_at(x, y);
+    /* The menu bar and the open menu. A click on a title opens its menu,
+     * which stays open; on the open one's title again, closes it. */
+    int title = title_hit(x, y);
+    if (open_menu >= 0) {
+        int item = item_hit(x, y);
         if (item >= 0) {
-            choose(item);
+            open_item = item;
+            choose_item();               /* nothing on a greyed item: it stays open */
             return;
         }
-        menu_open = false;
-        damage_menu();
-        if (y < pts(BAR_H))
-            return;                      /* a click on the badge again closes it */
-    } else if (y < pts(BAR_H)) {
-        if (x < pts((i32)(BADGE_X + 14))) {
-            menu_open = true;
-            menu_item = -1;
-            damage_menu();
+        if (item == -2)
+            return;
+        if (title >= 0) {
+            if (title == open_menu)
+                close_menus();
+            else
+                open_at(title, false);
+            return;
         }
+        close_menus();
+        if (y < pts(BAR_H))
+            return;
+    } else if (title >= 0) {
+        open_at(title, false);
+        return;
+    } else if (y < pts(BAR_H)) {
         return;
     }
 
@@ -1238,28 +1773,114 @@ static void desktop_moved(void)
     } else if (captured >= 0) {
         struct window *w = &windows[captured];
         tell(w, WS_MOVED, 0, x - inside_x(w), y - inside_y(w), NULL, 0);
-    } else if (menu_open) {
-        int item = menu_item_at(x, y);
-        if (item != menu_item) {
-            menu_item = item;
-            damage_menu();
+    } else if (open_menu >= 0) {
+        /* Along the bar, the menus follow the pointer; over the open
+         * menu, the highlight does. */
+        int title = title_hit(x, y);
+        if (title >= 0 && title != open_menu) {
+            open_at(title, false);
+            return;
+        }
+        int item = item_hit(x, y);
+        if (item == -1)
+            return;
+        if (item >= 0) {
+            static struct item items[WS_MENU_ITEMS_MAX];
+            int n = get_items(open_menu, items);
+            if (item >= n || !selectable(&items[item]))
+                item = -1;
+        } else {
+            item = -1;
+        }
+        if (item != open_item) {
+            open_item = item;
+            damage_open();
         }
     }
 }
 
-/* A key on the desktop: Esc closes the badge menu; otherwise it goes to
- * the front window. */
+/* A key on the desktop. The system key and Space (or Ctrl-Alt-Space, where
+ * the system key can't be used) opens the bar, or closes it. While a menu
+ * is open it takes every key (as in text): Left and Right move between
+ * menus, the badge's included, Up, Down, Home and End between items,
+ * Return chooses, Esc or Ctrl-Space closes, a letter jumps to the menu
+ * starting with it; a shortcut closes it and goes to the front window.
+ * Otherwise keys go to the front window. */
 static void desktop_key(u16 code, const u32 *chars, int n)
 {
-    if (menu_open) {
-        if (code == GS_USB_ESCAPE) {
-            menu_open = false;
-            damage_menu();
-        }
+    bool command = (mods & GS_MOD_SYSTEM) || ((mods & GS_MOD_CTRL) && (mods & GS_MOD_ALT));
+    if (code == GS_USB_SPACE && command) {
+        if (open_menu >= 0)
+            close_menus();
+        else
+            open_bar();
         return;
     }
-    if (front >= 0)
-        tell(&windows[front], WS_KEY, code, 0, 0, chars, n);
+    if (open_menu < 0) {
+        if (front >= 0)
+            tell(&windows[front], WS_KEY, code, 0, 0, chars, n);
+        return;
+    }
+    int menus = menu_count() + 1;        /* with the badge's */
+    switch (code) {
+    case GS_USB_ESCAPE:
+        close_menus();
+        return;
+    case GS_USB_SPACE:
+        if (mods & GS_MOD_CTRL)
+            close_menus();
+        return;
+    case GS_USB_LEFT_ARROW:
+        open_at((open_menu + menus - 1) % menus, true);
+        return;
+    case GS_USB_RIGHT_ARROW:
+        open_at((open_menu + 1) % menus, true);
+        return;
+    case GS_USB_UP_ARROW:
+        open_item = step_item(open_menu, open_item < 0 ? 0 : open_item, -1);
+        damage_open();
+        return;
+    case GS_USB_DOWN_ARROW:
+        open_item = step_item(open_menu, open_item, 1);
+        damage_open();
+        return;
+    case 0x4a:                           /* Home */
+    case 0x4b:                           /* Page Up */
+        open_item = step_item(open_menu, -1, 1);
+        damage_open();
+        return;
+    case 0x4d:                           /* End */
+    case 0x4e:                           /* Page Down */
+        open_item = step_item(open_menu, 0, -1);
+        damage_open();
+        return;
+    case GS_USB_RETURN:
+    case GS_USB_KEYPAD_ENTER:
+        choose_item();
+        return;
+    }
+    if (command && code >= 0x04 && code <= 0x1d) {   /* a shortcut */
+        close_menus();
+        if (front >= 0)
+            tell(&windows[front], WS_KEY, code, 0, 0, chars, n);
+        return;
+    }
+    /* A letter: the next menu whose title starts with it. */
+    if (n > 0 && chars[0] < 128 && !(mods & GS_MOD_CTRL)) {
+        bool greyed;
+        int w = bar_window(&greyed);
+        u32 k = chars[0] | 0x20;
+        for (int j = 1; w >= 0 && j < menus; j++) {
+            int m = (open_menu + j) % menus;
+            if (m == 0)
+                continue;
+            const struct bar *b = windows[w].bar;
+            if (((u8)bar_text(b, b->menus[m - 1].title)[0] | 0x20) == k) {
+                open_at(m, true);
+                break;
+            }
+        }
+    }
 }
 
 /* A letter about windows or the desktop. */
@@ -1322,6 +1943,21 @@ static void window_letter(const struct gs_message *m, u32 kind)
                 damage_window(w);
         }
         break;
+    case WINDOWSERVER_MENUS:
+        if (m->length >= sizeof(struct ws_menus)) {
+            struct ws_menus d;
+            memcpy(&d, m->data, sizeof(d));
+            set_menus(m, &d);
+        }
+        break;
+    case WINDOWSERVER_MENU_ITEM:
+        if (m->length >= sizeof(struct ws_menu_item_flags)) {
+            struct ws_menu_item_flags f;
+            memcpy(&f, m->data, sizeof(f));
+            set_menu_item(m, &f);
+        }
+        break;
+    case WINDOWSERVER_OPEN_MENUS:
     case WINDOWSERVER_CLOSE_WINDOW:
     case WINDOWSERVER_SET_TITLE:
     case WINDOWSERVER_FRONT:
@@ -1331,7 +1967,14 @@ static void window_letter(const struct gs_message *m, u32 kind)
             int i = find_window(m->from_task, w.window);
             if (i < 0)
                 break;
-            if (kind == WINDOWSERVER_CLOSE_WINDOW) {
+            if (kind == WINDOWSERVER_OPEN_MENUS) {
+                if (i == front) {            /* Ctrl-Space: only from the front window */
+                    if (open_menu >= 0)
+                        close_menus();
+                    else
+                        open_bar();
+                }
+            } else if (kind == WINDOWSERVER_CLOSE_WINDOW) {
                 remove_window(i);
             } else if (kind == WINDOWSERVER_FRONT) {
                 if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0)
@@ -1420,6 +2063,14 @@ static void handle(const struct gs_input_event *e)
                e->kind == GS_INPUT_BUTTON_DOWN ? "down" : "up", at_x, at_y);
         break;
     case GS_INPUT_WHEEL:
+        if (desktop && have_screen && open_menu >= 0 && e->y) {
+            open_top += e->y > 0 ? 1 : -1;   /* a tall menu scrolls */
+            if (open_top < 0)
+                open_top = 0;
+            open_item = -1;
+            damage_open();
+            break;
+        }
         if (!have_screen || desktop)
             break;                    /* scrolling comes with scroll bars */
         printf(C_GREY "  [windowserver] wheel %d across, %d down" C_RESET "\n", (int)e->x, (int)e->y);

@@ -63,7 +63,7 @@ while (tb_next_event(&e, TB_FOREVER)) {
 | `TB_EVENT_CLOSE` | The user asked to close a window |
 | `TB_EVENT_RESIZE` | A window changed size (in text: the terminal did) |
 | `TB_EVENT_QUIT` | The system asks the program to end (logout, shut down, restart). See Polite quit below |
-| `TB_EVENT_FRONT` | The user brought a window to the front with the Window menu (text only) |
+| `TB_EVENT_FRONT` | The user brought a window to the front with the Window menu, or (on the desktop) with a click |
 | `TB_EVENT_SELECT` | A list's highlight moved (`control`, `item` = the row), so a sidebar can show its panel at once. Return on the row is still `TB_EVENT_CONTROL` (added 5 Dec 2026 for System Settings) |
 | `TB_EVENT_TIMER` | A timer the program set has gone off (the task menu refreshes once a second) |
 | `TB_EVENT_MOUSE` | Graphics only: a click the Toolbox didn't handle itself |
@@ -131,10 +131,11 @@ Item flags: `TB_ITEM_DISABLED` and `TB_ITEM_TICKED`.
 - **Opening the menu bar in text:** Ctrl-Space opens it with the first menu dropped down (Paul's decision). Left and Right move between menus, Up and Down between items (skipping separators and disabled items, and wrapping round), Home and End go to the first and last, Return chooses, and Esc or Ctrl-Space closes. Typing a menu's first letter jumps to that menu. A shortcut works while a menu is open too.
 - **Choosing** gives `TB_EVENT_MENU` with `menu`, `item` (the number `tb_add_item` returned; separators take a number too) and `window`.
 - **While a menu is open** it takes every key, but timers still go off, so a clock behind it keeps ticking. A menu taller than the screen scrolls, with small arrows on its frame.
-- **The Window menu (text only):** added at the end of the bar when the program has more than one full-screen window showing. It lists them in the order they were made, ticks the front one, and choosing one brings it forward. The program gets `TB_EVENT_FRONT` with `window`, so it can update its menus and marks for that window (Paul's decision, 5 Dec 2026: like the Mac's activate event; not sent for the program's own `tb_show_window`, which it already knows about). `tb_front_window` also says which is in front.
+- **The Window menu (text and the desktop; on the desktop since piece 3 step 3, Paul's choice B):** added at the end of the bar when the program has more than one full-screen window showing. It lists them in the order they were made, ticks the front one, and choosing one brings it forward. The program gets `TB_EVENT_FRONT` with `window`, so it can update its menus and marks for that window (Paul's decision, 5 Dec 2026: like the Mac's activate event; not sent for the program's own `tb_show_window`, which it already knows about). `tb_front_window` also says which is in front.
 - **The bar only appears** on a full-screen window that has menus or a Window menu. Floating windows have no bar.
   - On a Mac, macOS can use Ctrl-Space to switch keyboard input sources, and then Terminal never sees the key. Checked on Paul's Mac (5 Dec 2026): with those shortcuts off, Ctrl-Space works in QEMU. On other Macs, turn them off in System Settings > Keyboard > Keyboard Shortcuts > Input Sources.
 - **The system menu (the disk badge):** in graphics, the desktop adds it. In text, Ctrl-T already does that job.
+- **On the desktop (built, piece 3 step 3, 6 Dec 2026):** the window server draws the bar and the menus; the Toolbox describes each window's bar to it (libgs `gs_menus_...` and `gs_window_menus`, which send only what changed) and gets choices back as `TB_EVENT_MENU`, as in text. Ctrl-Space asks the window server to open the bar. Every shortcut works there, reserved letters too, with the system key (or Ctrl-Alt); Ctrl and a letter works as in text. A floating window shows the bar of the window behind it; while a dialog or alert is up, the bar is greyed. See `desktop-spec.md`, "Piece 3, step 3 done".
 
 ### Control Manager
 

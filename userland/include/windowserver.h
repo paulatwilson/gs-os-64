@@ -28,6 +28,8 @@
 
 #define WINDOWSERVER_BOX "windowserver"
 
+typedef struct gs_menus gs_menus;   /* a menu bar's description (Menus, below) */
+
 #define WINDOWSERVER_LEND_SCREEN 1     /* borrower -> window server */
 #define WINDOWSERVER_LENT        2     /* window server -> borrower: open it now */
 #define WINDOWSERVER_EVENTS      3     /* window server -> borrower: keys and clicks */
@@ -96,6 +98,9 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_SET_TITLE    13   /* program -> window server: struct ws_window */
 #define WINDOWSERVER_FRONT        14   /* program -> window server: struct ws_window: bring it forward */
 #define WINDOWSERVER_SET_TEXT     15   /* program -> window server: struct ws_window_text */
+#define WINDOWSERVER_MENUS        16   /* program -> window server: struct ws_menus */
+#define WINDOWSERVER_MENU_ITEM    17   /* program -> window server: struct ws_menu_item_flags */
+#define WINDOWSERVER_OPEN_MENUS   18   /* program -> window server: struct ws_window (Ctrl-Space) */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
@@ -152,6 +157,82 @@ struct ws_window_text {
     char text[WS_TEXT_MAX];
 };
 
+/* ---- Menus (desktop-spec, piece 3 step 3; Paul's choices, questions 18
+ * and 32 to 35) ----
+ *
+ * One menu bar along the top of the screen, the window server's: the
+ * badge, then the front window's menus. The window server draws the bar
+ * and opens the menus; the program only describes them, per window:
+ *
+ *   1. The whole description goes in a share (it can be bigger than a
+ *      letter): the program makes it, gives it to the window server,
+ *      posts WINDOWSERVER_MENUS and drops it at once. The window server
+ *      opens it, copies what it needs and drops it too, so the program
+ *      never writes to one the window server is reading.
+ *   2. After that, a tick or a greyed item changing is one small letter,
+ *      WINDOWSERVER_MENU_ITEM. libgs works out which to send
+ *      (gs_window_menus), so programs never think about it.
+ *   3. A choice comes back as a WS_MENU event for the window: `code` the
+ *      menu, `x` the item (both from 0), `y` the description's number,
+ *      so a choice made from a description since replaced can be told.
+ *   4. WINDOWSERVER_OPEN_MENUS (Ctrl-Space in a Toolbox program) asks the
+ *      window server to open the bar from the keyboard, if the window is
+ *      at the front.
+ *
+ * While a program has a dialog or alert up, its menus stay in the bar,
+ * greyed out, and nothing in them can be chosen (question 34).
+ *
+ * The share holds, in order: struct ws_menus_head, `menus` struct
+ * ws_menu_entry, `items` struct ws_menu_entry_item (every menu's items,
+ * one after another), then the words, each ending in a 0 byte. Word
+ * places are counted from the share's start. */
+#define WS_MENUS_MAGIC     0x554e454du   /* "MENU" */
+#define WS_MENUS_MAX       16            /* menus on one bar */
+#define WS_MENU_ITEMS_MAX  128           /* items in one menu */
+#define WS_MENUS_BYTES_MAX 65536
+#define WS_MENU_TEXT_MAX   64            /* bytes in a title or an item, with its 0 */
+
+#define WS_ITEM_DISABLED   1             /* greyed out */
+#define WS_ITEM_TICKED     2
+#define WS_ITEM_SEPARATOR  4             /* a line; its words are "" */
+
+struct ws_menus_head {
+    u32  magic;                          /* WS_MENUS_MAGIC */
+    u32  bytes;                          /* all of it */
+    u32  menus, items;
+};
+struct ws_menu_entry {
+    u32  title;                          /* where its title is */
+    u32  first, count;                   /* its items */
+};
+struct ws_menu_entry_item {
+    u32  text;                           /* where its words are */
+    u8   shortcut;                       /* 'A' to 'Z' (shown with the badge), or 0 */
+    u8   flags;                          /* WS_ITEM_... */
+    u16  unused;
+};
+
+struct ws_menus {
+    u32  kind;                           /* WINDOWSERVER_MENUS */
+    u32  window;
+    i32  share;                          /* the description; 0: no menus */
+    u32  number;                         /* the description's number, echoed in WS_MENU */
+};
+struct ws_menu_item_flags {
+    u32  kind;                           /* WINDOWSERVER_MENU_ITEM */
+    u32  window;
+    u32  menu, item;
+    u32  flags;                          /* WS_ITEM_DISABLED, WS_ITEM_TICKED */
+};
+
+/* Building a description (libgs): add menus and their items in order,
+ * then hand it to gs_window_menus. Words longer than WS_MENU_TEXT_MAX
+ * are cut short; past the limits, adding fails (-1). */
+gs_menus *gs_menus_new(void);
+int  gs_menus_add_menu(gs_menus *b, const char *title);       /* its number, or -1 */
+int  gs_menus_add_item(gs_menus *b, const char *text, int shortcut, u32 flags);
+void gs_menus_free(gs_menus *b);
+
 struct ws_desktop {
     u32  kind;                         /* WINDOWSERVER_DESKTOP */
     u32  uid, group;
@@ -166,6 +247,8 @@ struct ws_desktop {
 #define WS_FREE        8               /* picture `code` may be drawn into again */
 #define WS_REFUSED     9               /* the window can't be shown: no desktop, too big, too many,
                                           or its pictures weren't given; gs_window_close it */
+#define WS_MENU        10              /* a menu item was chosen: code the menu, x the item,
+                                          y the description's number (see Menus above) */
 
 #define WS_WINDOW_EVENTS_MAX 9
 struct ws_window_events {              /* fits a letter (GS_MESSAGE_MAX) */
@@ -184,6 +267,8 @@ struct gs_window {
     int  shares[2];
     int  showing;                      /* the picture on the screen, -1 before the first */
     bool is_free[2];                   /* may be drawn into */
+    gs_menus *menus_sent;              /* its menus as the window server has them (gs_window_menus) */
+    u32  menus_number;                 /* that description's number */
 };
 
 /* Opens a window: makes its two pictures (fresh, so see-through black),
@@ -207,6 +292,15 @@ int  gs_window_show(struct gs_window *w, int which, i32 x, i32 y, i32 wide, i32 
 int  gs_window_title(struct gs_window *w, const char *title);
 /* The info bar or key bar's words (WS_INFO_BAR, WS_KEY_BAR); "" for none. */
 int  gs_window_text(struct gs_window *w, u32 which, const char *text);
+/* Its menus: sends the window server only what changed since last time
+ * (a new description, or the ticks and greys that differ). Keeps `b`
+ * (the caller mustn't use or free it afterwards). NULL: no menus.
+ * gs_window_menu_number gives the description's number now, to check a
+ * WS_MENU against. */
+int  gs_window_menus(struct gs_window *w, gs_menus *b);
+u32  gs_window_menu_number(const struct gs_window *w);
+/* Ctrl-Space: asks the window server to open the bar from the keyboard. */
+int  gs_window_open_menus(struct gs_window *w);
 /* Takes it off the screen and lets go of its pictures. */
 int  gs_window_close(struct gs_window *w);
 /* A letter from the window server: if it's window events, copies them

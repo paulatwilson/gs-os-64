@@ -282,10 +282,15 @@ else
 endif
 SCREEN_W := $(word 1,$(subst x, ,$(SCREEN)))
 SCREEN_H := $(word 2,$(subst x, ,$(SCREEN)))
+# QEMU's control socket, used by make paste to type the Mac's
+# clipboard into GS/OS (tools/paste.py). Test runs can move it.
+QMP_SOCK ?= $(BUILD)/qmp.sock
+LAYOUT ?= british-mac
 QEMU_SCREEN := -device virtio-gpu-device,xres=$(SCREEN_W),yres=$(SCREEN_H) \
                -device virtio-keyboard-device -device virtio-tablet-device \
                -chardev stdio,id=serial0,mux=on,signal=off \
-               -serial chardev:serial0 -mon chardev=serial0
+               -serial chardev:serial0 -mon chardev=serial0 \
+               -qmp unix:$(QMP_SOCK),server=on,wait=off
 # On a Mac the window opens at GS/OS's own size. (zoom-to-fit was used
 # before, but QEMU opens its window at 640 by 480, before GS/OS sets its
 # size, and zoom-to-fit then keeps that small size.)
@@ -305,6 +310,10 @@ endif
 QEMU_SCREEN += -audiodev $(QEMU_AUDIO),id=sound0 -device virtio-sound-device,audiodev=sound0,streams=1
 # make run-text: no screen at all, as before Phase 4.
 QEMU_TEXT := -nographic
+
+paste:
+	python3 tools/paste.py --socket $(QMP_SOCK) --layout $(LAYOUT)
+.PHONY: paste
 
 # Extra QEMU options for a single run, e.g. for a test script:
 #   make run DISK=/tmp/test.img QEMU_EXTRA="-display none"

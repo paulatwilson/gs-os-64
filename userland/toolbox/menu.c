@@ -154,10 +154,33 @@ static int bar_menus(tb_window *w, tb_menu **out)
             k++;
         }
     }
-    if (k >= 2 && !tbx_graphics) {      /* text only: on the desktop they're side by side */
+    /* In text and on the desktop alike (Paul's choice B, question 33):
+     * on the desktop it's the keyboard's way to a window buried behind
+     * others. */
+    if (k >= 2) {
         window_menu.count = k;
         out[n++] = &window_menu;
     }
+    return n;
+}
+
+/* The window whose bar `w` shows: a floating window shows the bar of the
+ * full-size window behind it (as in text); a dialog has none. */
+static tb_window *bar_owner(tb_window *w)
+{
+    if (!w || w->dialog)
+        return NULL;
+    return w->flags & TB_WINDOW_FLOATING ? tbw_base_window() : w;
+}
+
+int tbm_bar_menus(tb_window *w, tb_menu **out, int max)
+{
+    tb_window *owner = bar_owner(w);
+    tb_menu *menus[MAX_MENUS];
+    int n = owner ? bar_menus(owner, menus) : 0;
+    if (n > max)
+        n = max;
+    memcpy(out, menus, (usize)n * sizeof(*out));
     return n;
 }
 
@@ -379,17 +402,19 @@ static int choose(tb_menu **menus, int menu, int i, tb_event *e)
     return 2;
 }
 
-/* A Ctrl-letter shortcut on `w`'s menus. */
+/* A Ctrl-letter shortcut on `w`'s menus; on the desktop, the system key
+ * and a letter (TBX_COMMAND), which works for reserved letters too. */
 static int shortcut(tb_window *w, int key, tb_event *e)
 {
-    if (key < 1 || key > 26)
+    bool command = key & TBX_COMMAND;
+    int letter = command ? key & 0xff : 'A' + key - 1;
+    if (command ? letter < 'A' || letter > 'Z' : key < 1 || key > 26)
         return 0;
-    int letter = 'A' + key - 1;
     for (int m = 0; m < w->nmenus; m++) {
         tb_menu *menu = w->menus[m];
         for (int i = 0; i < menu->count; i++) {
             struct tbm_item *it = &menu->items[i];
-            if (it->shortcut == letter && it->text_shortcut && selectable(menu, i)) {
+            if (it->shortcut == letter && (it->text_shortcut || command) && selectable(menu, i)) {
                 now.window = w;
                 return choose(w->menus, m, i, e);
             }
@@ -410,8 +435,12 @@ int tbm_key(int key, tb_event *e)
         close_menu();                /* its window went away */
 
     if (!now.open) {
-        /* On the desktop the menus go in the desktop's bar (step 3). */
-        if (key == GS_KEY_CTRL_SPACE && n > 0 && !tbx_graphics) {
+        /* On the desktop the window server opens its bar (question 19). */
+        if (key == GS_KEY_CTRL_SPACE && tbx_graphics) {
+            tbg_open_menus();
+            return 1;
+        }
+        if (key == GS_KEY_CTRL_SPACE && n > 0) {
             open_menu(w, 0, menus);
             return 1;
         }
@@ -472,4 +501,20 @@ int tbm_key(int key, tb_event *e)
         return used ? used : 1;
     }
     return 1;
+}
+
+/* ---- The desktop's bar ---- */
+
+/* An item chosen from the desktop's bar, in window `w`'s menus. */
+int tbm_desktop_choice(tb_window *w, int menu, int item, tb_event *e)
+{
+    tb_window *owner = bar_owner(w);
+    if (!owner)
+        return 0;
+    tb_menu *menus[MAX_MENUS];
+    int n = bar_menus(owner, menus);
+    if (menu < 0 || menu >= n || !selectable(menus[menu], item))
+        return 0;                    /* changed since it was chosen */
+    now.window = owner;
+    return choose(menus, menu, item, e);
 }

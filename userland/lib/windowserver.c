@@ -207,6 +207,7 @@ int gs_window_title(struct gs_window *w, const char *title)
 int gs_window_close(struct gs_window *w)
 {
     int err = post_window(WINDOWSERVER_CLOSE_WINDOW, w, NULL);
+    gs_menus_free(w->menus_sent);
     for (int i = 0; i < 2; i++)
         if (w->shares[i] >= 0)
             gs_share_drop(w->shares[i]);   /* the window server lets go of its side too */
@@ -236,4 +237,236 @@ bool gs_window_note(struct gs_window *w, const struct ws_event *e)
         return false;
     w->is_free[e->code] = true;
     return true;
+}
+
+/* ---- Menus (windowserver.h, "Menus") ---- */
+
+struct gs_menus {
+    int nmenus;
+    struct ws_menu_entry menu[WS_MENUS_MAX];     /* title: a place in `text` */
+    int nitems, room;
+    struct ws_menu_entry_item *items;            /* text: a place in `text` */
+    char *text;
+    u32 tlen, troom;
+    bool failed;                                 /* something didn't fit: never sent */
+};
+
+gs_menus *gs_menus_new(void)
+{
+    return calloc(1, sizeof(gs_menus));
+}
+
+void gs_menus_free(gs_menus *b)
+{
+    if (!b)
+        return;
+    free(b->items);
+    free(b->text);
+    free(b);
+}
+
+/* Keeps a word (cut to WS_MENU_TEXT_MAX, at a whole character); its place. */
+static i64 add_text(gs_menus *b, const char *t)
+{
+    usize n = strlen(t ? t : "");
+    if (n > WS_MENU_TEXT_MAX - 1) {
+        n = WS_MENU_TEXT_MAX - 1;
+        while (n && ((u8)t[n] & 0xc0) == 0x80)   /* not halfway through a letter */
+            n--;
+    }
+    if (b->tlen + n + 1 > b->troom) {
+        u32 room = b->troom ? b->troom * 2 : 512;
+        while (room < b->tlen + n + 1)
+            room *= 2;
+        char *more = realloc(b->text, room);
+        if (!more)
+            return -1;
+        b->text = more;
+        b->troom = room;
+    }
+    u32 at = b->tlen;
+    if (n)
+        memcpy(b->text + at, t, n);
+    b->text[at + n] = '\0';
+    b->tlen += (u32)n + 1;
+    return at;
+}
+
+int gs_menus_add_menu(gs_menus *b, const char *title)
+{
+    if (!b || b->failed || b->nmenus == WS_MENUS_MAX) {
+        if (b)
+            b->failed = true;
+        return -1;
+    }
+    i64 at = add_text(b, title);
+    if (at < 0) {
+        b->failed = true;
+        return -1;
+    }
+    struct ws_menu_entry *m = &b->menu[b->nmenus];
+    m->title = (u32)at;
+    m->first = (u32)b->nitems;
+    m->count = 0;
+    return b->nmenus++;
+}
+
+int gs_menus_add_item(gs_menus *b, const char *text, int shortcut, u32 flags)
+{
+    if (!b || b->failed || !b->nmenus || b->menu[b->nmenus - 1].count == WS_MENU_ITEMS_MAX) {
+        if (b)
+            b->failed = true;
+        return -1;
+    }
+    if (b->nitems == b->room) {
+        int room = b->room ? b->room * 2 : 32;
+        struct ws_menu_entry_item *more = realloc(b->items, (usize)room * sizeof(*more));
+        if (!more) {
+            b->failed = true;
+            return -1;
+        }
+        b->items = more;
+        b->room = room;
+    }
+    if (flags & WS_ITEM_SEPARATOR)
+        text = "";
+    i64 at = add_text(b, text);
+    if (at < 0) {
+        b->failed = true;
+        return -1;
+    }
+    if (shortcut >= 'a' && shortcut <= 'z')
+        shortcut -= 'a' - 'A';
+    struct ws_menu_entry_item *it = &b->items[b->nitems++];
+    it->text = (u32)at;
+    it->shortcut = shortcut >= 'A' && shortcut <= 'Z' ? (u8)shortcut : 0;
+    it->flags = (u8)(flags & (WS_ITEM_DISABLED | WS_ITEM_TICKED | WS_ITEM_SEPARATOR));
+    it->unused = 0;
+    return (int)b->menu[b->nmenus - 1].count++;
+}
+
+/* The same menus, titles, items, words and shortcuts? (Ticks and greys
+ * may differ.) */
+static bool same_shape(const gs_menus *a, const gs_menus *b)
+{
+    if (a->nmenus != b->nmenus || a->nitems != b->nitems)
+        return false;
+    for (int i = 0; i < a->nmenus; i++)
+        if (a->menu[i].count != b->menu[i].count ||
+            strcmp(a->text + a->menu[i].title, b->text + b->menu[i].title) != 0)
+            return false;
+    for (int i = 0; i < a->nitems; i++) {
+        const struct ws_menu_entry_item *x = &a->items[i], *y = &b->items[i];
+        if (x->shortcut != y->shortcut || (x->flags & WS_ITEM_SEPARATOR) != (y->flags & WS_ITEM_SEPARATOR) ||
+            strcmp(a->text + x->text, b->text + y->text) != 0)
+            return false;
+    }
+    return true;
+}
+
+/* The whole description, in a share given to the window server. */
+static int send_menus(struct gs_window *w, const gs_menus *b, u32 number)
+{
+    struct ws_menus m = { WINDOWSERVER_MENUS, w->number, 0, number };
+    if (!b || !b->nmenus)
+        return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+    u32 words = (u32)(sizeof(struct ws_menus_head) + b->nmenus * sizeof(struct ws_menu_entry) +
+                      b->nitems * sizeof(struct ws_menu_entry_item));
+    u32 bytes = words + b->tlen;
+    if (bytes > WS_MENUS_BYTES_MAX)
+        return GS_ERR_TOO_BIG;
+    int server = server_task();
+    if (server < 0)
+        return server;
+    struct gs_share_info info;
+    int s = gs_share_make(bytes, &info);
+    if (s < 0)
+        return s;
+    u8 *p = (u8 *)info.address;
+    struct ws_menus_head head = { WS_MENUS_MAGIC, bytes, (u32)b->nmenus, (u32)b->nitems };
+    memcpy(p, &head, sizeof(head));
+    struct ws_menu_entry *menus = (struct ws_menu_entry *)(p + sizeof(head));
+    struct ws_menu_entry_item *items = (struct ws_menu_entry_item *)(menus + b->nmenus);
+    for (int i = 0; i < b->nmenus; i++) {
+        menus[i] = b->menu[i];
+        menus[i].title += words;
+    }
+    for (int i = 0; i < b->nitems; i++) {
+        items[i] = b->items[i];
+        items[i].text += words;
+    }
+    memcpy(p + words, b->text, b->tlen);
+    int err = gs_share_give(s, server, GS_SHARE_READ_ONLY);
+    if (!err) {
+        m.share = s;
+        err = gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+    }
+    gs_share_drop(s);                /* the window server holds it now, until it's copied it */
+    return err;
+}
+
+/* More ticks and greys changed than this: send it all again (one letter
+ * rather than many: a letterbox holds only GS_BOX_HOLDS). */
+#define ITEM_LETTERS_MAX 4
+
+int gs_window_menus(struct gs_window *w, gs_menus *b)
+{
+    if (b && (b->failed || !b->nmenus)) {
+        bool failed = b->failed;
+        gs_menus_free(b);
+        if (failed)
+            return GS_ERR_TOO_BIG;
+        b = NULL;
+    }
+    gs_menus *old = w->menus_sent;
+    if (!b && !old)
+        return GS_OK;
+    if (b && old && same_shape(old, b)) {
+        int changed = 0;
+        for (int i = 0; i < b->nitems; i++)
+            if (b->items[i].flags != old->items[i].flags)
+                changed++;
+        if (changed == 0) {
+            gs_menus_free(b);
+            return GS_OK;
+        }
+        if (changed <= ITEM_LETTERS_MAX) {
+            for (int m = 0; m < b->nmenus; m++)
+                for (u32 k = 0; k < b->menu[m].count; k++) {
+                    struct ws_menu_entry_item *now = &b->items[b->menu[m].first + k];
+                    struct ws_menu_entry_item *was = &old->items[b->menu[m].first + k];
+                    if (now->flags == was->flags)
+                        continue;
+                    struct ws_menu_item_flags f = { WINDOWSERVER_MENU_ITEM, w->number, (u32)m, k,
+                                                    now->flags & (WS_ITEM_DISABLED | WS_ITEM_TICKED) };
+                    int err = gs_box_post(WINDOWSERVER_BOX, &f, sizeof(f));
+                    if (err) {
+                        gs_menus_free(b);
+                        return err;      /* the rest go next time: it's still different */
+                    }
+                    was->flags = now->flags;
+                }
+            gs_menus_free(b);
+            return GS_OK;
+        }
+    }
+    int err = send_menus(w, b, w->menus_number + 1);
+    if (err) {
+        gs_menus_free(b);
+        return err;                      /* nothing changed: tried again next time */
+    }
+    w->menus_number++;
+    gs_menus_free(old);
+    w->menus_sent = b;
+    return GS_OK;
+}
+
+u32 gs_window_menu_number(const struct gs_window *w)
+{
+    return w->menus_number;
+}
+
+int gs_window_open_menus(struct gs_window *w)
+{
+    return post_window(WINDOWSERVER_OPEN_MENUS, w, NULL);
 }

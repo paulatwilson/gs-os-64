@@ -199,6 +199,35 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     }
 }
 
+/* The menus its bar shows, to the window server: libgs sends only what
+ * changed. Every shortcut is given, reserved letters too: on the desktop
+ * they use the system key. */
+static void send_menus(tb_window *w)
+{
+    tb_menu *menus[WS_MENUS_MAX];
+    int n = tbm_bar_menus(w, menus, WS_MENUS_MAX);
+    gs_menus *b = n > 0 ? gs_menus_new() : NULL;
+    for (int m = 0; b && m < n; m++) {
+        gs_menus_add_menu(b, menus[m]->title);
+        for (int i = 0; i < menus[m]->count; i++) {
+            struct tbm_item *it = &menus[m]->items[i];
+            u32 flags = it->separator ? WS_ITEM_SEPARATOR
+                      : (it->flags & TB_ITEM_DISABLED ? WS_ITEM_DISABLED : 0) |
+                        (it->flags & TB_ITEM_TICKED ? WS_ITEM_TICKED : 0);
+            gs_menus_add_item(b, it->text ? it->text : "", it->shortcut, flags);
+        }
+    }
+    if (gs_window_menus(&w->gfx->gw, b) == GS_ERR_BOX_FULL)
+        tbx_invalidate();            /* the window server is busy: again soon */
+}
+
+void tbg_open_menus(void)
+{
+    tb_window *w = tb_front_window();
+    if (w && w->gfx && w->gfx->open)
+        gs_window_open_menus(&w->gfx->gw);
+}
+
 void tbg_paint_and_send(void)
 {
     if (stopped)
@@ -227,6 +256,7 @@ void tbg_paint_and_send(void)
             strlcpy(g->keys, w->keys, sizeof(g->keys));
             gs_window_text(&g->gw, WS_KEY_BAR, w->keys);
         }
+        send_menus(w);
         int rows, cols;
         tbw_surface(w, &rows, &cols);
         paint(w->gfx, rows, cols, w, w == front && !tba_up());
@@ -298,7 +328,11 @@ static void key_from(const struct ws_event *e)
         push_key(GS_KEY_CTRL_SPACE);
         return;
     }
-    if (e->code >= 0x04 && e->code <= 0x1d && (command || (m & GS_MOD_CTRL))) {
+    if (e->code >= 0x04 && e->code <= 0x1d && command) {
+        push_key(TBX_COMMAND | ('A' + e->code - 0x04));   /* a shortcut on the desktop */
+        return;
+    }
+    if (e->code >= 0x04 && e->code <= 0x1d && (m & GS_MOD_CTRL)) {
         push_key(e->code - 0x04 + 1);   /* a letter's control code: Ctrl-A is 1 */
         return;
     }
@@ -384,6 +418,16 @@ static bool take_news(struct tbx_input *in)
     case WS_BACK:
         tbx_invalidate();               /* its text cursor goes */
         return false;
+    case WS_MENU:
+        /* From the description the window server has now? (Not one
+         * replaced since, whose items may be numbered differently.) */
+        if (!w || (u32)e.y != gs_window_menu_number(&g->gw))
+            return false;
+        in->kind = TBX_MENU;
+        in->window = w;
+        in->row = e.code;
+        in->col = e.x;
+        return true;
     case WS_REFUSED:
         stopped = true;                 /* no desktop for it: it can't show anything */
         in->kind = TBX_STOPPING;

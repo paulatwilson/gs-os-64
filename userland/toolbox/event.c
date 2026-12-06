@@ -209,9 +209,25 @@ void tbe_modal_end(void)
     }
 }
 
+int tbx_plain_key(int key)
+{
+    if (!(key & TBX_COMMAND))
+        return key;
+    int letter = key & 0xff;
+    if (letter < 'A' || letter > 'Z' || strchr("HIJM", letter))
+        return 0;
+    return letter - 'A' + 1;
+}
+
 void tbe_modal_wait(u64 wait, struct tbx_input *in)
 {
     tbx_wait(wait, in);
+    if (in->kind == TBX_KEY && (in->key & TBX_COMMAND)) {
+        /* A dialog's fields take ^X ^C ^V and so on: the system key works too. */
+        in->key = tbx_plain_key(in->key);
+        if (!in->key)
+            in->kind = TBX_NOTHING;
+    }
     if (in->kind == TBX_QUIT) {
         gs_quit(GS_QUIT_REPLY, GS_QUIT_ASKING);
         quit_held = true;
@@ -318,6 +334,13 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             e->window = in.window;
             return true;
         }
+        if (in.kind == TBX_MENU) {       /* chosen from the desktop's bar */
+            int used = tbm_desktop_choice(in.window, in.row, in.col, e);
+            needs_paint = true;
+            if (used == 2)
+                return true;
+            continue;
+        }
         if (in.kind == TBX_CLICK) {
             int used = tbc_popup_click(in.window, in.row, in.col, e);
             if (used == 0)
@@ -332,6 +355,11 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
          * controls. */
         if (!painter) {
             int used = tbm_key(key, e);
+            if (used == 0 && (key & TBX_COMMAND)) {
+                key = tbx_plain_key(key);    /* no menu used it: Ctrl and the letter */
+                if (!key)
+                    continue;
+            }
             if (used == 0)
                 used = tbw_key(key, e);
             if (used == 2)

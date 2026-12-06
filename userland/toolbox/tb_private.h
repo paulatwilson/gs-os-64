@@ -262,16 +262,30 @@ extern u32 tbx_bytes_sent;        /* by the last flush, for testing */
 
 /* What the loops wait for: a key, a click, or a window event. */
 enum { TBX_NOTHING, TBX_KEY, TBX_REDRAW, TBX_QUIT, TBX_STOPPING,
-       TBX_CLICK, TBX_CLOSE, TBX_FRONT };
+       TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU };
 struct tbx_input {
     int kind;
     int key;                      /* TBX_KEY */
-    tb_window *window;            /* TBX_CLICK, _CLOSE, _FRONT */
-    int row, col;                 /* TBX_CLICK: the cell, in the window's surface */
+    tb_window *window;            /* TBX_CLICK, _CLOSE, _FRONT, _MENU */
+    int row, col;                 /* TBX_CLICK: the cell, in the window's surface;
+                                     TBX_MENU: the menu and the item (the desktop's bar) */
 };
+/* Graphics: the system key (or Ctrl-Alt) and a letter, 'A' to 'Z': a
+ * shortcut on the desktop, for any item, reserved letters too. If no menu
+ * uses it, tbx_plain_key turns it into Ctrl and the letter, as in text
+ * (0, dropped, for H, I, J and M: they'd be Backspace, Tab and Return). */
+#define TBX_COMMAND   0x8000
+int tbx_plain_key(int key);
 /* Waits up to `wait` ms (or TB_FOREVER). */
 void tbx_wait(u64 wait, struct tbx_input *in);
 void tbx_set_size(int rows, int columns);   /* graphics: the surface being painted */
+
+/* Menus on the desktop (menu.c, graphics.c): the menus a window's bar
+ * shows (the Window menu last, if needed); a choice from the desktop's
+ * bar (as tbw_key); and Ctrl-Space asking the window server to open it. */
+int  tbm_bar_menus(tb_window *w, tb_menu **out, int max);
+int  tbm_desktop_choice(tb_window *w, int menu, int item, tb_event *e);
+void tbg_open_menus(void);
 
 /* Graphics only (graphics.c). */
 bool tbg_start(void);
