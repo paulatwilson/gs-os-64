@@ -275,9 +275,12 @@ gl = {
                  f'<circle cx="38" cy="42.6" r="1.6" fill="{light(P,0.5)}"/>'),
     # Home: you, as on the login screen: head and shoulders
     "home": f'<circle cx="32" cy="31" r="5.5" fill="{INK}"/><path d="M21,49 Q21,38.5 32,38.5 Q43,38.5 43,49 Z" fill="{INK}"/>',
+    # Commands: a little screen with the ] prompt and checker cursor, as GS BASIC's
+    "commands": (f'<rect x="18" y="25" width="28" height="22" rx="2.5" fill="{INK}"/>'
+                 + prompt(23.5, 41.5, 1.25, G)),
 }
 cols = {"system": B, "apps": O, "documents": P, "games": G, "music": R, "pictures": Y, "plain": GR2, "home": G,
-        "desktop": B, "startup": R, "settings": P}
+        "desktop": B, "startup": R, "settings": P, "commands": GR3}
 for k in gl:
     svg("folder-" + k, f"{k.title()} folder", folder(cols[k], gl[k]))
 
@@ -349,6 +352,15 @@ svg("drive-nvme", "NVMe drive", drive_nvme(G))
 svg("drive-sd", "SD card", drive_sd(R))
 svg("drive-usb", "USB drive", drive_usb(P))
 svg("disk-image", "Disk image", disk_image(Y))
+
+# Mount: an Apple II disk with a magnifying glass over it, as it looks inside one
+svg("app-mount", "Mount",
+    f'<g transform="translate(2,2) scale(0.8)">' + disk_image(Y) + '</g>'
+    f'<g transform="rotate(45 49 49)"><rect x="45.5" y="47" width="7" height="17" rx="3" fill="{dark(Y,0.45)}"/>'
+    f'<rect x="46.5" y="47" width="3" height="16" rx="1.5" fill="{Y}"/></g>'
+    f'<circle cx="40" cy="40" r="12" fill="{GR5}"/>'
+    f'<circle cx="40" cy="40" r="9" fill="{light(B,0.55)}" opacity="0.9"/>'
+    f'<path d="M33.5,37 Q35,32.5 40,31.5" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>')
 
 # ======================================================================
 # Bin (unchanged)

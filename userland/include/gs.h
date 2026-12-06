@@ -146,6 +146,8 @@ void  free(void *p);
 void *gs_new_memory(u64 bytes);
 int   gs_free_memory(void *block);
 
+i64 gs_exchange(int op, void *bytes, u64 len);
+
 /* ---- Files ---- */
 int  gs_open(const char *path, int mode, const char *type);
 int  gs_close(int fd);
@@ -157,6 +159,7 @@ int  gs_create(const char *path, const char *type);
 int  gs_create_folder(const char *path);
 int  gs_delete(const char *path);
 int  gs_rename(const char *from, const char *to);         /* rename or move */
+int  gs_rename_in_folder(const char *path, const char *name); /* rename only */
 int  gs_lock(const char *path, bool locked);
 int  gs_set_hidden(const char *path, bool hidden);   /* needs U; not the lock */
 int  gs_volume(struct gs_volume_info *info);

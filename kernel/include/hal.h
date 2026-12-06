@@ -17,6 +17,11 @@ void hal_console_init(void);
 void hal_console_putc(char c);
 int  hal_console_getc(void);          /* -1 if no key waiting */
 
+/* Optional host byte transport */
+bool hal_exchange_init(void);
+int hal_exchange_getc(void);
+bool hal_exchange_putc(u8 byte);
+
 /* Clock: seconds since 1 Jan 1970 */
 u64  hal_rtc_seconds(void);
 

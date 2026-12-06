@@ -253,6 +253,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) icon $@ "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $@ "Apps/GS BASIC" disk/icons/app-gsbasic.svg
 	@$(MKVOL) icon $@ "Apps/Window Test" disk/icons/app-windowtest.svg
+	@$(MKVOL) icon $@ System/Commands/mount disk/icons/app-mount.svg
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
 	@# Common: files for everyone. Everyone may read; only admins write
@@ -353,16 +354,24 @@ paste:
 
 # Extra QEMU options for a single run, e.g. for a test script:
 #   make run DISK=/tmp/test.img QEMU_EXTRA="-display none"
+# Set EXCHANGE_SOCKET to enable the second UART for tools/exchange.py.
+EXCHANGE_SOCKET ?=
+ifneq ($(strip $(EXCHANGE_SOCKET)),)
+QEMU_EXCHANGE := -chardev "socket,id=exchange,path=$(EXCHANGE_SOCKET),server=on,wait=off" -serial chardev:exchange
+# Make the first serial port explicit so -serial below selects the second.
+QEMU_TEXT := -display none -serial mon:stdio
+endif
+
 QEMU_EXTRA ?=
 
 run: $(LOADER_BIN) $(DISK)
-	$(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXTRA) -bios $(LOADER_BIN)
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -bios $(LOADER_BIN)
 
 run-text: $(LOADER_BIN) $(DISK)
-	$(QEMU) $(QEMU_FLAGS) $(QEMU_TEXT) $(QEMU_EXTRA) -bios $(LOADER_BIN)
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_TEXT) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -bios $(LOADER_BIN)
 
 run-kernel: $(KERNEL) $(DISK)
-	$(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXTRA) -kernel $(KERNEL)
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -kernel $(KERNEL)
 
 new-disk:
 	rm -f $(DISK)

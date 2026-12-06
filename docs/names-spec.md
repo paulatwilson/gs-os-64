@@ -75,7 +75,7 @@ Every app should carry its own icon inside its package, so deleting the app take
 | Name | Used for |
 | --- | --- |
 | `App` | An app with no icon of its own |
-| `Folder`, `Folder System`, `Folder Apps`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures`, `Folder Home`, `Folder Desktop`, `Folder Startup`, `Folder Settings` | Folders |
+| `Folder`, `Folder System`, `Folder Apps`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures`, `Folder Home`, `Folder Desktop`, `Folder Startup`, `Folder Settings`, `Folder Commands` | Folders |
 | `Drive SSD`, `Drive NVMe`, `Drive HDD`, `Drive SD`, `Drive USB`, `Disk Image` | Drives on the desktop, chosen by the kind of drive. One the system can't tell uses `Drive SSD` |
 | `Bin`, `Bin Full` | The Bin |
 | `Document Text`, `Document Picture`, `Document Sound` | Files, by the kind of type: text/, image/ or audio/ in its MIME type (`System/File Types`) |

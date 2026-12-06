@@ -1987,8 +1987,8 @@ static int wait_key(void)
         notes_due();
         sound_end();
         doc_flush();
+        show_cursor(true);                    /* before flush, so it is sent now */
         flush();
-        show_cursor(true);
         u64 t = GS_FOREVER, now = notes_next ? gs_uptime() : 0;
         if (notes_next)
             t = notes_next > now ? notes_next - now : 1;

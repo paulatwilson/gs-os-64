@@ -19,6 +19,7 @@ struct image {
     enum image_format format;
     int sectors_per_track;
     bool dos_order;
+    bool dos_catalog_in_prodos_order;
 };
 
 static unsigned le16(const u8 *p)
@@ -47,18 +48,19 @@ static bool ends_with(const char *path, const char *suffix)
     return true;
 }
 
+/* Convert either way between these two orders on a 16-sector track. */
+static const u8 sector_order[] = {0, 14, 13, 12, 11, 10, 9, 8,
+                                  7, 6, 5, 4, 3, 2, 1, 15};
+
 static bool prodos_block(const struct image *img, unsigned block, u8 *out)
 {
     if ((u64)block * BLOCK_BYTES + BLOCK_BYTES > img->size)
         return false;
     if (img->dos_order) {
-        /* ProDOS logical sectors expressed as DOS-order sector indices. */
-        static const u8 order[] = {0, 14, 13, 12, 11, 10, 9, 8,
-                                   7, 6, 5, 4, 3, 2, 1, 15};
         const u8 *track = img->data + (block / 8) * 16 * SECTOR_BYTES;
         unsigned sector = (block % 8) * 2;
-        memcpy(out, track + order[sector] * SECTOR_BYTES, SECTOR_BYTES);
-        memcpy(out + SECTOR_BYTES, track + order[sector + 1] * SECTOR_BYTES,
+        memcpy(out, track + sector_order[sector] * SECTOR_BYTES, SECTOR_BYTES);
+        memcpy(out + SECTOR_BYTES, track + sector_order[sector + 1] * SECTOR_BYTES,
                SECTOR_BYTES);
     } else {
         memcpy(out, img->data + block * BLOCK_BYTES, BLOCK_BYTES);
@@ -74,7 +76,7 @@ static bool is_prodos(struct image *img)
     const u8 *header = block + 4;
     unsigned blocks = le16(header + 37);
     unsigned bitmap = le16(header + 35);
-    if (le16(block) || header[0] <= 0xf0 || header[0] > 0xff ||
+    if (le16(block) || (header[0] >> 4) != 15 || !(header[0] & 15) ||
         header[31] != 39 || header[32] != 13 ||
         bitmap < 3 || bitmap >= blocks || blocks > img->size / BLOCK_BYTES)
         return false;
@@ -87,16 +89,21 @@ static const u8 *dos_sector(const struct image *img, unsigned track,
 {
     if (track >= FLOPPY_TRACKS || sector >= (unsigned)img->sectors_per_track)
         return NULL;
+    if (img->dos_catalog_in_prodos_order)
+        sector = sector_order[sector];
     return img->data + (track * img->sectors_per_track + sector) * SECTOR_BYTES;
 }
 
-static bool is_dos(struct image *img)
+static bool is_dos(struct image *img, bool prodos_order)
 {
     unsigned sectors = img->size / (FLOPPY_TRACKS * SECTOR_BYTES);
     if ((sectors != 13 && sectors != 16) ||
         img->size != sectors * FLOPPY_TRACKS * SECTOR_BYTES)
         return false;
+    if (prodos_order && sectors != 16)
+        return false;
     img->sectors_per_track = sectors;
+    img->dos_catalog_in_prodos_order = prodos_order;
     const u8 *vtoc = dos_sector(img, 17, 0);
     if (vtoc[0x34] != FLOPPY_TRACKS || vtoc[0x35] != sectors ||
         le16(vtoc + 0x36) != SECTOR_BYTES || vtoc[0x27] != 122 ||
@@ -120,28 +127,30 @@ static bool detect_image(struct image *img, const char *path)
         img->data += offset;
         img->size = bytes;
         if (format == 1)
-            return is_prodos(img);
-        if (is_dos(img))
+            return is_prodos(img) || is_dos(img, true);
+        if (is_dos(img, false))
             return true;
         img->dos_order = img->size == FLOPPY_TRACKS * 16 * SECTOR_BYTES;
         return img->dos_order && is_prodos(img);
     }
 
-    if (is_dos(img))
-        return true;
     if (img->size == FLOPPY_TRACKS * 16 * SECTOR_BYTES) {
         img->dos_order = ends_with(path, ".do") || ends_with(path, ".dsk");
-        if (is_prodos(img))
+        if (is_prodos(img) || is_dos(img, !img->dos_order))
             return true;
         img->dos_order = !img->dos_order;
+        return is_prodos(img) || is_dos(img, !img->dos_order);
     }
-    return is_prodos(img);
+    return is_prodos(img) || is_dos(img, false);
 }
 
 static void disk_name(char *out, const u8 *bytes, unsigned len, bool dos)
 {
     for (unsigned i = 0; i < len; i++) {
         unsigned ch = dos ? bytes[i] & 0x7f : bytes[i];
+        /* Early DOS catalogues can store letters as inverse video. */
+        if (dos && ch < 32)
+            ch += 64;
         out[i] = ch >= 32 && ch <= 126 ? (char)ch : '?';
     }
     while (dos && len && out[len - 1] == ' ')
@@ -284,7 +293,9 @@ int main(int argc, char **argv)
     u64 used = 0;
     if (fd >= 0) {
         while (used < info.size) {
-            i64 n = gs_read(fd, data + used, info.size - used);
+            u64 remaining = info.size - used;
+            u64 chunk = remaining > 64 * 1024 ? 64 * 1024 : remaining;
+            i64 n = gs_read(fd, data + used, chunk);
             if (n <= 0)
                 break;
             used += (u64)n;

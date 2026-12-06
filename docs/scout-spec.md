@@ -22,7 +22,7 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - Scout's own icon is the system badge with a smiling face, in its package's hidden `Icon`.
 - Where Scout finds icons (all SVG, drawn with Ink; rules in the [names specification](names-spec.md#icon)):
   - An app package: `gs_app_icon(package, path, size)` from `icons.h`. It gives the package's `Icon`, or `System/Icons/App`.
-  - Folders: `System/Icons/Folder`, or `Folder System` and `Folder Apps` at the top of the drive, `Folder Home` for your home, and in your home `Folder Apps`, `Folder Desktop`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures`, `Folder Settings` and `Folder Startup` (Desktop, Startup and Settings added 6 Dec 2026).
+  - Folders: `System/Icons/Folder`, or `Folder System` and `Folder Apps` at the top of the drive, `Folder Commands` for System/Commands (added 6 Dec 2026), `Folder Home` for your home, and in your home `Folder Apps`, `Folder Desktop`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures`, `Folder Settings` and `Folder Startup` (Desktop, Startup and Settings added 6 Dec 2026).
   - Drives: `Drive SSD`, `Drive NVMe`, `Drive HDD`, `Drive SD`, `Drive USB` or `Disk Image`, by the kind of drive; `Drive SSD` when it can't tell.
   - The Bin: `Bin`, or `Bin Full`.
   - Files: `Document <TYPE>`, then `Document Text`, `Document Picture` or `Document Sound` by the MIME type in `System/File Types`, then `Document`.
@@ -53,3 +53,13 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - The first Full Details layout uses the existing Toolbox list. It shows file sizes in bytes, local modification dates and the existing access letters. Package sizes are blank pending the shared size helper. Narrow text terminals clip the rightmost columns. Verified the layout and text folder navigation in local QEMU on the Scout test disk.
 - **Clickable columns built (6 Dec 2026):** click any heading or choose its sort item in View. The first click sorts ascending, and another click on the same column reverses it. The arrow shows the direction, the highlighted item follows its row, and the sort applies to folders opened afterwards. The Toolbox exposes opt-in heading clicks as `TB_EVENT_COLUMN`. Scout compares the underlying metadata, so byte counts and modification times sort numerically.
 - Verified Name in both directions, numeric Size ordering (9, 314 and 1000 bytes), and keyboard sorting via View in local QEMU. All 27 Toolbox text output files matched the baseline byte for byte.
+
+## File actions
+
+- **New Folder** creates a named folder in the current folder, refreshes the current view and selects the new item. The name stays in the dialog if the filesystem refuses it, so it can be corrected. Scout uses the existing `gs_create_folder` call.
+- **Get Info** reads the current metadata with `gs_info`. The read-only view shows the name, type, dates, owner, group, access and flags. For a file it shows the total and both fork sizes. For a folder or app package it shows the item count.
+- **Rename** starts with the current name selected, keeps the item in its folder and selects it again under the new name. It shares the name dialog with New Folder. Rename reports a collision if a file or folder already has that name.
+- The File menu uses the system key with N for New Folder, I for Get Info and R for Rename (Ctrl-Option on Paul's Mac).
+- Scout and the CLI `rename` command use `gs_rename_in_folder(path, name)`. This is an explicit mode of the existing rename/move call, approved by Paul. The kernel checks the name and collision under the filesystem lock. `move` keeps path mode, which can move an item into an existing folder.
+- Verified in local QEMU on a private test disk: created and inspected folders in both views and in the text shell, and confirmed that a duplicate name leaves the existing folder intact.
+- Verified Rename in both desktop views and in the text shell, including a collision with the existing Apps folder. The CLI checks covered a successful file rename with its contents preserved, a folder-name collision, a locked file and moving a file into Apps.

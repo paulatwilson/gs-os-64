@@ -41,6 +41,32 @@ int hal_console_getc(void)
     return (int)(REG32(UART_DR) & 0xff);
 }
 
+/* The optional second port carries raw bytes, independent of the console. */
+bool hal_exchange_init(void)
+{
+    if ((REG32(UART1_BASE + 0xfe0) & 0xff) != 0x11 ||
+        (REG32(UART1_BASE + 0xfe4) & 0xff) != 0x10)
+        return false;
+    REG32(UART1_BASE + 0x2c) = (3 << 5) | (1 << 4); /* 8 bits, FIFO */
+    REG32(UART1_BASE + 0x30) = (1 << 9) | (1 << 8) | 1;
+    return true;
+}
+
+int hal_exchange_getc(void)
+{
+    if (REG32(UART1_BASE + 0x18) & FR_RXFE)
+        return -1;
+    return (int)(REG32(UART1_BASE) & 0xff);
+}
+
+bool hal_exchange_putc(u8 byte)
+{
+    if (REG32(UART1_BASE + 0x18) & FR_TXFF)
+        return false;
+    REG32(UART1_BASE) = byte;
+    return true;
+}
+
 /* ---- PL031 real-time clock ---- */
 
 u64 hal_rtc_seconds(void)

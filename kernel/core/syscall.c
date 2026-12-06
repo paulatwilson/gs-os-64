@@ -411,28 +411,40 @@ static i64 sys_delete(struct process *p, u64 path_u)
     return err;
 }
 
-/* Rename or move. If the new path is an existing folder, the item moves
- * into it and keeps its name. */
-static i64 sys_rename(struct process *p, u64 old_u, u64 new_u)
+/* In path mode an existing destination folder can mean move into it.
+ * In rename-only mode the destination is a name in the original folder. */
+static i64 sys_rename(struct process *p, u64 old_u, u64 new_u, u64 mode)
 {
+    if (mode != 0 && mode != GS_RENAME_IN_FOLDER)
+        return GS_ERR_BAD_CALL;
+    bool in_folder = mode == GS_RENAME_IN_FOLDER;
     char from[PATH_LEN], to[PATH_LEN];
-    int err;
-    if ((err = user_path(p, old_u, from)) || (err = user_path(p, new_u, to)))
+    int err = user_path(p, old_u, from);
+    if (err)
+        return err;
+    err = in_folder ? copy_string_in(p, to, new_u, sizeof(to)) : user_path(p, new_u, to);
+    if (err)
         return err;
 
     usize flen = strlen(from);
-    if (memcmp(to, from, flen) == 0 && to[flen] == '/')
+    const char *from_name = last_part(from);
+    if (in_folder && (usize)(from_name - from) + strlen(to) >= sizeof(from))
+        return GS_ERR_BAD_NAME;
+    if (!in_folder && memcmp(to, from, flen) == 0 && to[flen] == '/')
         return GS_ERR_BAD_NAME;            /* can't move a folder into itself */
 
     struct gsfs *fs = files_lock();
     struct gsfs_node from_folder, item, dest;
     const char *name;
     if ((err = checked_parent(p, fs, from, 0, &from_folder)) ||
-        (err = gsfs_find(fs, &from_folder, last_part(from), strlen(last_part(from)), &item)))
+        (err = gsfs_find(fs, &from_folder, from_name, strlen(from_name), &item)))
         goto out;
-    if (checked_lookup(p, fs, to, 0, &dest) == GS_OK && (dest.e.flags & GSFS_F_FOLDER) &&
+    if (in_folder) {
+        dest = from_folder;
+        name = to;
+    } else if (checked_lookup(p, fs, to, 0, &dest) == GS_OK && (dest.e.flags & GSFS_F_FOLDER) &&
         strlen(to) != flen) {
-        name = last_part(from);              /* into a folder, keeping its name */
+        name = from_name;                    /* into a folder, keeping its name */
     } else {
         name = last_part(to);
         if ((err = checked_parent(p, fs, to, 0, &dest)))
@@ -775,6 +787,53 @@ static i64 bell_call(struct process *p, u64 op, u64 a1, u64 a2)
     return GS_OK;
 }
 
+static i64 sys_exchange(struct process *p, u64 op, u64 address, u64 len)
+{
+    static int owner;
+    int task = task_current()->id;
+    if (!is_admin(p))
+        return GS_ERR_DENIED;
+    if (op == GS_EXCHANGE_OPEN) {
+        u64 flags = irq_save();
+        int err = GS_OK;
+        if (owner && owner != task && task_alive(owner))
+            err = GS_ERR_BUSY;
+        else if (!hal_exchange_init())
+            err = GS_ERR_NOT_FOUND;
+        else
+            owner = task;
+        irq_restore(flags);
+        return err;
+    }
+    if (owner != task)
+        return GS_ERR_DENIED;
+
+    u8 bytes[256];
+    if (len > sizeof(bytes))
+        len = sizeof(bytes);
+    u64 done = 0;
+    if (op == GS_EXCHANGE_WRITE) {
+        if (copy_from_user(p, bytes, address, len))
+            return GS_ERR_BAD_ADDRESS;
+        while (done < len && hal_exchange_putc(bytes[done]))
+            done++;
+    } else if (op == GS_EXCHANGE_READ) {
+        if (!user_range_ok(p, address, len, true))
+            return GS_ERR_BAD_ADDRESS;
+        while (done < len) {
+            int byte = hal_exchange_getc();
+            if (byte < 0)
+                break;
+            bytes[done++] = (u8)byte;
+        }
+        if (done && copy_to_user(p, address, bytes, done))
+            return GS_ERR_BAD_ADDRESS;
+    } else {
+        return GS_ERR_BAD_CALL;
+    }
+    return (i64)done;
+}
+
 struct frame *syscall_dispatch(struct frame *f)
 {
     struct process *p = task_current()->proc;
@@ -829,13 +888,14 @@ struct frame *syscall_dispatch(struct frame *f)
         }
         break;
     }
+    case GS_CALL_EXCHANGE:    r = sys_exchange(p, a0, a1, a2); break;
     case GS_CALL_OPEN:        r = sys_open(p, a0, a1, a2); break;
     case GS_CALL_CLOSE:       r = file_close(p, (int)a0); break;
     case GS_CALL_INFO:        r = sys_info(p, a0, a1); break;
     case GS_CALL_READ_FOLDER: r = sys_read_folder(p, (i64)a0, a1); break;
     case GS_CALL_CREATE:      r = sys_create(p, a0, a1, a2); break;
     case GS_CALL_DELETE:      r = sys_delete(p, a0); break;
-    case GS_CALL_RENAME:      r = sys_rename(p, a0, a1); break;
+    case GS_CALL_RENAME:      r = sys_rename(p, a0, a1, a2); break;
     case GS_CALL_SET_LOCK:    r = sys_set_lock(p, a0, a1); break;
     case GS_CALL_SET_PREFIX:  r = sys_set_prefix(p, a0); break;
     case GS_CALL_GET_PREFIX:  r = copy_out_string(p, a0, a1, p->prefix); break;

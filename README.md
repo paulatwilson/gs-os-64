@@ -312,6 +312,28 @@ that has changed first, so after an update just run it again.
 `make new-disk` throws away everything on the old disk, people and
 files included.
 
+### Exchange files with the Mac
+
+Start GS/OS with `make run EXCHANGE_SOCKET=build/exchange.sock`. In a
+second Mac terminal at the project root, run
+`python3 tools/exchange.py "$HOME/GS Exchange"` with the folder you want
+to share. The folder must already exist. Leave the helper running.
+
+From a GS/OS administrator shell:
+
+```text
+exchange list
+exchange get "Utilities.po"
+mount "Utilities.po"
+exchange put "MY.NOTES" "GS Notes.txt"
+```
+
+`exchange get` copies into the current GS/OS folder unless you give it a
+destination path. `exchange put` copies the data fork to the Mac folder.
+Both commands refuse existing destinations. Content changes in the Mac
+folder are visible on the next `exchange list`. The share covers files
+in the selected folder and transfers up to 64 MiB per file.
+
 ### The first time: make your account
 
 A new disk has nobody on it yet. The window says "Welcome to GS/OS 64.
@@ -615,7 +637,7 @@ badge in a menu bar at the top. Click one (or use the arrow keys), type
 the password and press Return. The badge's menu has Restart and Shut
 Down. Serial still works: Terminal keeps quiet while GS/OS is on the
 screen, and Return there brings the serial login back.
-Phase 4 continues with [Scout](docs/scout-spec.md), the desktop file manager. Scout browses folders in a sortable detail list or a resizable icon grid, and launches apps from the desktop.
+Phase 4 continues with [Scout](docs/scout-spec.md), the desktop file manager. Scout browses in a sortable detail list or a resizable icon grid, creates folders, renames items, shows file details and launches apps from the desktop.
 
 ## Licence
 

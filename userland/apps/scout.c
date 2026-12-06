@@ -8,7 +8,7 @@
 
 #define SCOUT_PATH 1024
 
-enum { OPEN, UP, HOME, APPS, DISK, QUIT };
+enum { OPEN, NEW_FOLDER, RENAME, GET_INFO, UP, HOME, APPS, DISK, QUIT };
 enum { NAME, TYPE, SIZE, MODIFIED, OWNER, GROUP, ACCESS, FLAGS, COLUMN_COUNT };
 
 struct scout {
@@ -102,6 +102,22 @@ static void show_error(const char *action, int err)
     tb_alert(TB_STOP, message, "OK");
 }
 
+static void format_date(u64 seconds, char *out, usize size)
+{
+    struct date_time d;
+    date_from_seconds(seconds, &d);
+    snprintf(out, size, "%04d-%02d-%02d %02d:%02d", d.year, d.month, d.day, d.hour, d.minute);
+}
+
+static void format_access(u32 permissions, char out[18])
+{
+    access_block_text(permissions >> GS_PERM_OWNER_SHIFT, out);
+    out[5] = ' ';
+    access_block_text(permissions >> GS_PERM_GROUP_SHIFT, out + 6);
+    out[11] = ' ';
+    access_block_text(permissions, out + 12);
+}
+
 static void set_detail_row(tb_control *list, int row, const struct gs_file_info *item)
 {
     char name[sizeof(item->name)], owner[32], size[24] = "-";
@@ -113,23 +129,16 @@ static void set_detail_row(tb_control *list, int row, const struct gs_file_info 
 
     if (!(item->flags & GS_FLAG_FOLDER))
         snprintf(size, sizeof(size), "%lu", item->size + item->resource_size);
-    struct date_time modified;
-    date_from_seconds(item->modified, &modified);
+    char modified[24], access[18];
+    format_date(item->modified, modified, sizeof(modified));
+    format_access(item->permissions, access);
     user_name(item->owner, owner, sizeof(owner));
-
-    u32 permissions = item->permissions;
-    char own[6], group[6], other[6];
-    access_block_text(permissions >> GS_PERM_OWNER_SHIFT, own);
-    access_block_text(permissions >> GS_PERM_GROUP_SHIFT, group);
-    access_block_text(permissions, other);
 
     char cells[448];
     snprintf(cells, sizeof(cells),
-             "%s|%s|%s|%04d-%02d-%02d %02d:%02d|%s|%s|%s %s %s|%s%s",
-             name, item->type, size, modified.year, modified.month, modified.day,
-             modified.hour, modified.minute, owner, group_name(item->group),
-             own, group, other,
-             permissions & GS_PERM_RUN_AS_OWNER ? "Runs as owner " : "",
+             "%s|%s|%s|%s|%s|%s|%s|%s%s",
+             name, item->type, size, modified, owner, group_name(item->group), access,
+             item->permissions & GS_PERM_RUN_AS_OWNER ? "Runs as owner " : "",
              item->flags & GS_FLAG_LOCKED ? "Locked" : "");
     tb_list_set_row(list, row, cells);
 }
@@ -230,7 +239,7 @@ static void sort_by(struct scout *s, int column)
     tb_list_set_sort(s->list, column, s->descending);
 }
 
-static int browse(struct scout *s, const char *path)
+static int browse(struct scout *s, const char *path, const char *selected)
 {
     int fd = gs_open(path, GS_OPEN_READ, NULL);
     if (fd < 0)
@@ -265,31 +274,145 @@ static int browse(struct scout *s, const char *path)
     free(s->items);
     s->items = items;
     s->count = count;
-    strlcpy(s->folder, path, sizeof(s->folder));
+    if (path != s->folder)
+        strlcpy(s->folder, path, sizeof(s->folder));
     tb_set_title(s->window, path_name(path));
     char info[SCOUT_PATH + 32];
     snprintf(info, sizeof(info), "%d items  %s", count, path);
     tb_set_info(s->window, info);
 
     sort_items(s);
-    fill_list(s, NULL);
+    fill_list(s, selected);
+    return GS_OK;
+}
+
+static const struct gs_file_info *selected_item(const struct scout *s)
+{
+    int row = tb_get_value(s->list);
+    return row >= 0 && row < s->count ? &s->items[row] : NULL;
+}
+
+static bool child_path(const struct scout *s, const char *name, char path[SCOUT_PATH])
+{
+    if (strlen(s->folder) + 1 + strlen(name) >= SCOUT_PATH)
+        return false;
+    path_join(path, SCOUT_PATH, s->folder, name);
+    return true;
+}
+
+static void change_name(struct scout *s, const struct gs_file_info *item)
+{
+    const char *title = item ? "Rename" : "New Folder";
+    const char *failure = item ? "Couldn't rename the item" : "Couldn't create the folder";
+    char path[SCOUT_PATH];
+    if (item && !child_path(s, item->name, path)) {
+        show_error(failure, GS_ERR_BAD_NAME);
+        return;
+    }
+    tb_window *dialog = tb_new_dialog(title, 3, 40);
+    if (!dialog) {
+        show_error(failure, GS_ERR_NO_MEMORY);
+        return;
+    }
+    tb_control *label = tb_new_label(dialog, 0, 0, 40,
+                                     item ? "New name:" : "Name of the new folder:");
+    tb_control *field = tb_new_field(dialog, 2, 0, 40, item ? item->name : "untitled folder");
+    tb_control *cancel = tb_new_button(dialog, TB_BUTTON_ROW, 0, "Cancel", 0);
+    tb_control *confirm = tb_new_button(dialog, TB_BUTTON_ROW, 0,
+                                        item ? "Rename" : "Create", TB_BUTTON_DEFAULT);
+    if (!label || !field || !cancel || !confirm) {
+        tb_dispose_window(dialog);
+        show_error(failure, GS_ERR_NO_MEMORY);
+        return;
+    }
+    tb_focus(field);
+    char name[sizeof(s->items[0].name) + 1];
+    while (tb_run_dialog(dialog) == 1) {
+        usize len = tb_get_text(field, name, sizeof(name));
+        if (!len || len >= sizeof(s->items[0].name) || strchr(name, '/') ||
+            strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
+            (!item && !child_path(s, name, path))) {
+            show_error(failure, GS_ERR_BAD_NAME);
+            continue;
+        }
+        if (item && strcmp(item->name, name) == 0)
+            break;
+        int err = item ? gs_rename_in_folder(path, name) : gs_create_folder(path);
+        if (err != GS_OK) {
+            show_error(failure, err);
+            continue;
+        }
+        const char *refresh_error = item ? "Item renamed, but couldn't refresh the list" :
+                                           "Folder created, but couldn't refresh the list";
+        err = browse(s, s->folder, name);
+        if (err != GS_OK)
+            show_error(refresh_error, err);
+        break;
+    }
+    tb_dispose_window(dialog);
+}
+
+static int get_info(struct scout *s)
+{
+    const struct gs_file_info *item = selected_item(s);
+    if (!item)
+        return GS_OK;
+    char path[SCOUT_PATH];
+    if (!child_path(s, item->name, path))
+        return GS_ERR_BAD_NAME;
+    struct gs_file_info info;
+    int err = gs_info(path, &info);
+    if (err != GS_OK)
+        return err;
+
+    char created[24], modified[24], size[100], owner[32];
+    format_date(info.created, created, sizeof(created));
+    format_date(info.modified, modified, sizeof(modified));
+    user_name(info.owner, owner, sizeof(owner));
+    if (info.flags & GS_FLAG_FOLDER) {
+        snprintf(size, sizeof(size), "Contains:  %lu items", info.items);
+    } else {
+        snprintf(size, sizeof(size), "Size:      %lu bytes\n           %lu data, %lu resource",
+                 info.size + info.resource_size, info.size, info.resource_size);
+    }
+    char access[18];
+    format_access(info.permissions, access);
+
+    char details[640];
+    snprintf(details, sizeof(details),
+             "Name:      %s\nType:      %s\n%s\nCreated:   %s\nModified:  %s\n"
+             "Owner:     %s\nGroup:     %s\nAccess:    %s%s%s%s",
+             info.name, info.type, size, created, modified, owner, group_name(info.group),
+             access, info.permissions & GS_PERM_RUN_AS_OWNER ? "\nRuns as owner" : "",
+             info.flags & GS_FLAG_LOCKED ? "\nLocked" : "",
+             info.flags & GS_FLAG_INVISIBLE ? "\nHidden" : "");
+
+    tb_window *dialog = tb_new_dialog("Get Info", 12, 60);
+    if (!dialog)
+        return GS_ERR_NO_MEMORY;
+    tb_text *text = tb_new_text(dialog, 0, 0, 12, 60, TB_TEXT_READ_ONLY | TB_TEXT_WRAP);
+    tb_control *done = tb_new_button(dialog, TB_BUTTON_ROW, 0, "OK", TB_BUTTON_DEFAULT);
+    if (!text || !done || !tb_text_set(text, details, strlen(details))) {
+        tb_dispose_window(dialog);
+        return GS_ERR_NO_MEMORY;
+    }
+    tb_focus(done);
+    tb_run_dialog(dialog);
+    tb_dispose_window(dialog);
     return GS_OK;
 }
 
 static int open_selection(struct scout *s)
 {
-    int row = tb_get_value(s->list);
-    if (row < 0 || row >= s->count)
+    const struct gs_file_info *entry = selected_item(s);
+    if (!entry)
         return GS_OK;
-
-    const struct gs_file_info *entry = &s->items[row];
     char path[SCOUT_PATH];
-    if (strlen(s->folder) + 1 + strlen(entry->name) >= sizeof(path))
+    if (!child_path(s, entry->name, path))
         return GS_ERR_BAD_NAME;
-    path_join(path, sizeof(path), s->folder, entry->name);
     bool app = strcmp(entry->type, "APP") == 0;
     if (!app && (entry->flags & GS_FLAG_FOLDER))
-        return browse(s, path);
+        return browse(s, path, NULL);
 
     if (!app && strcmp(entry->type, "BIN") != 0) {
         tb_alert(TB_NOTE, "Opening documents will come in a later step.", "OK");
@@ -312,14 +435,14 @@ static int go_to(struct scout *s, int action)
             return GS_OK;
         strlcpy(path, s->folder, sizeof(path));
         path[path_name(path) - path - 1] = '\0';
-        return browse(s, path);
+        return browse(s, path, NULL);
     case HOME:
-        return s->home[0] ? browse(s, s->home) : GS_ERR_NOT_FOUND;
+        return s->home[0] ? browse(s, s->home, NULL) : GS_ERR_NOT_FOUND;
     case APPS:
         path_join(path, sizeof(path), s->root, "Apps");
-        return browse(s, path);
+        return browse(s, path, NULL);
     case DISK:
-        return browse(s, s->root);
+        return browse(s, s->root, NULL);
     }
     return GS_OK;
 }
@@ -355,7 +478,10 @@ int main(void)
         return 1;
     }
 
+    int make_folder = tb_add_item(s.file, "New Folder", s.icons ? 'N' : 0, 0);
     int open = tb_add_item(s.file, "Open", 'O', 0);
+    int info = tb_add_item(s.file, "Get Info", s.icons ? 'I' : 0, 0);
+    int rename = tb_add_item(s.file, "Rename", 'R', 0);
     int quit = tb_add_item(s.file, "Quit Scout", 'Q', 0);
     int up = tb_add_item(s.jump, "Up a Folder", 0, 0);
     int home = tb_add_item(s.jump, "Home", 0, 0);
@@ -382,12 +508,17 @@ int main(void)
     tb_show_window(s.window);
     tb_focus(s.list);
 
-    err = browse(&s, s.root);
+    err = browse(&s, s.root, NULL);
     if (err < 0)
         show_error("Couldn't read the disk", err);
 
     tb_event event;
-    while (err >= 0 && tb_next_event(&event, TB_FOREVER)) {
+    while (err >= 0) {
+        int selected_flags = selected_item(&s) ? 0 : TB_ITEM_DISABLED;
+        tb_set_item(s.file, info, selected_flags);
+        tb_set_item(s.file, rename, selected_flags);
+        if (!tb_next_event(&event, TB_FOREVER))
+            break;
         int action = -1;
         if (event.kind == TB_EVENT_CLOSE || event.kind == TB_EVENT_QUIT)
             break;
@@ -414,7 +545,10 @@ int main(void)
             (event.key == GS_KEY_LEFT || event.key == GS_KEY_BACKSPACE))
             action = UP;
         if (event.kind == TB_EVENT_MENU && event.menu == s.file) {
+            if (event.item == make_folder) action = NEW_FOLDER;
             if (event.item == open) action = OPEN;
+            if (event.item == info) action = GET_INFO;
+            if (event.item == rename) action = RENAME;
             if (event.item == quit) action = QUIT;
         }
         if (event.kind == TB_EVENT_MENU && event.menu == s.jump) {
@@ -425,6 +559,22 @@ int main(void)
         }
         if (action == QUIT)
             break;
+        if (action == NEW_FOLDER) {
+            change_name(&s, NULL);
+            continue;
+        }
+        if (action == RENAME) {
+            const struct gs_file_info *item = selected_item(&s);
+            if (item)
+                change_name(&s, item);
+            continue;
+        }
+        if (action == GET_INFO) {
+            int result = get_info(&s);
+            if (result < 0)
+                show_error("Couldn't get info", result);
+            continue;
+        }
         int result = action == OPEN ? open_selection(&s) : go_to(&s, action);
         if (result < 0)
             show_error("Couldn't open the selection", result);

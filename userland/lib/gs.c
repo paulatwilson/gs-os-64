@@ -62,6 +62,11 @@ int  gs_set_access(const char *p, u32 perms)     { return (int)call(GS_CALL_SET_
 int  gs_set_type(const char *p, const char *type) { return (int)call(GS_CALL_SET_TYPE, (u64)p, (u64)type, 0); }
 int  gs_release(const char *p) { return (int)call(GS_CALL_CLAIM, (u64)p, GS_CLAIM_RELEASE, 0); }
 
+i64 gs_exchange(int op, void *bytes, u64 len)
+{
+    return call(GS_CALL_EXCHANGE, op, (u64)bytes, len);
+}
+
 int gs_claim(const char *path, bool wait)
 {
     for (;;) {
@@ -155,6 +160,10 @@ int  gs_create(const char *p, const char *type){ return (int)call(GS_CALL_CREATE
 int  gs_create_folder(const char *p)           { return (int)call(GS_CALL_CREATE, (u64)p, 0, 1); }
 int  gs_delete(const char *p)                  { return (int)call(GS_CALL_DELETE, (u64)p, 0, 0); }
 int  gs_rename(const char *a, const char *b)   { return (int)call(GS_CALL_RENAME, (u64)a, (u64)b, 0); }
+int  gs_rename_in_folder(const char *path, const char *name)
+{
+    return (int)call(GS_CALL_RENAME, (u64)path, (u64)name, GS_RENAME_IN_FOLDER);
+}
 int  gs_lock(const char *p, bool locked)       { return (int)call(GS_CALL_SET_LOCK, (u64)p, locked, 0); }
 int  gs_set_hidden(const char *p, bool hidden) { return (int)call(GS_CALL_SET_HIDDEN, (u64)p, hidden, 0); }
 int  gs_volume(struct gs_volume_info *v)       { return (int)call(GS_CALL_VOLUME, (u64)v, 0, 0); }

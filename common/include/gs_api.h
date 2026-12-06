@@ -25,7 +25,7 @@ enum {
     GS_CALL_READ_FOLDER = 6,    /* (fd, struct gs_file_info *) -> 1 item, 0 end */
     GS_CALL_CREATE      = 7,    /* (path, type, is_folder) */
     GS_CALL_DELETE      = 8,    /* (path) */
-    GS_CALL_RENAME      = 9,    /* (old path, new path): rename or move */
+    GS_CALL_RENAME      = 9,    /* (old path, new path or name, mode) */
     GS_CALL_SET_LOCK    = 10,   /* (path, locked) */
     GS_CALL_SET_PREFIX  = 11,   /* (path) */
     GS_CALL_GET_PREFIX  = 12,   /* (buf, len) */
@@ -62,8 +62,14 @@ enum {
     GS_CALL_INPUT       = 43,   /* (GS_INPUT_..., ...): keyboard and pointer, system programs only, see below */
     GS_CALL_BELL        = 44,   /* (GS_BELL_..., ...): wait for any of several things, see below */
     GS_CALL_SHARE       = 45,   /* (GS_SHARE_..., ...): memory two programs can both see, see below */
+    GS_CALL_EXCHANGE    = 46,   /* optional host serial byte stream */
     GS_CALL_COUNT
 };
+
+/* Optional host serial transport. The task owns it until it exits. */
+#define GS_EXCHANGE_OPEN  0
+#define GS_EXCHANGE_READ  1
+#define GS_EXCHANGE_WRITE 2
 
 /* ---- Starting programs (GS_CALL_SPAWN) ----
  * GS_SPAWN_DESKTOP launches it in the GUI (the `open` command, the Finder
@@ -87,6 +93,8 @@ enum {
 #define GS_FLAG_FOLDER     0x02
 #define GS_FLAG_INVISIBLE  0x04
 #define GS_FLAG_LOCKED     0x08
+
+#define GS_RENAME_IN_FOLDER 1        /* second argument is a name in the same folder */
 
 /* ---- Users and groups ---- */
 #define GS_UID_SYSTEM       0          /* the system itself: init, login, tidy */

@@ -12,6 +12,7 @@ folder-home|Folder Home
 folder-desktop|Folder Desktop
 folder-startup|Folder Startup
 folder-settings|Folder Settings
+folder-commands|Folder Commands
 drive-ssd|Drive SSD
 drive-nvme|Drive NVMe
 drive-hdd|Drive HDD

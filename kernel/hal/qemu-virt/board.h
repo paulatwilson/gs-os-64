@@ -5,6 +5,7 @@
 #define BOARD_NAME      "QEMU virt (Cortex-A76)"
 
 #define UART0_BASE      0x09000000UL   /* PL011 serial port */
+#define UART1_BASE      0x09040000UL   /* optional second PL011 */
 #define GICD_BASE       0x08000000UL   /* the distributor (GICv2 and GICv3) */
 #define GICC_BASE       0x08010000UL   /* GICv2 CPU interface */
 #define GICR_BASE       0x080A0000UL   /* GICv3 redistributor, CPU 0 (QEMU under hvf) */
