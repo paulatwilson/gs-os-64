@@ -23,8 +23,9 @@
  * a file, CATALOG and BYE (as in ProDOS BASIC), Ctrl-C (BREAK), the three
  * text widths (PR#0, PR#3, PR#100) and our own keywords for later stages.
  *
- * Stages 1 to 3: text BASIC, Lo-Res (GR, COLOR=, PLOT, HLIN, VLIN, SCRN)
- * and Hi-Res (HGR, HGR2, HCOLOR=, HPLOT, HSCRN). Other graphics
+ * Stages 1 to 4: text BASIC, Lo-Res (GR, COLOR=, PLOT, HLIN, VLIN, SCRN),
+ * Hi-Res (HGR, HGR2, HCOLOR=, HPLOT, HSCRN), and ProDOS BASIC's file
+ * commands (data files, BSAVE and BLOAD, CHAIN and more). Other graphics
  * statements are understood but answer ?NOT SUPPORTED ERROR until
  * GS/Term can draw them (stages 5 and 6).
  *
@@ -45,7 +46,13 @@
 
 /* ---- Errors ---- */
 
+/* 2 to 21 (but 16) are ProDOS BASIC's file errors, printed as ProDOS
+ * prints them: no ? and no ERROR. */
 enum {
+    E_RANGE = 2, E_WRITE_PROTECTED = 4, E_END_OF_DATA = 5, E_PATH_NOT_FOUND = 6,
+    E_IO = 8, E_DISK_FULL = 9, E_FILE_LOCKED = 10, E_INVALID_PARAM = 11,
+    E_NO_BUFFERS = 12, E_FILE_TYPE = 13, E_NOT_DIRECT = 15, E_DIR_FULL = 17,
+    E_FILE_NOT_OPEN = 18, E_DUPLICATE = 19, E_FILE_BUSY = 20,
     E_NEXT_WITHOUT_FOR = 0, E_SYNTAX = 16, E_RETURN_WITHOUT_GOSUB = 22,
     E_OUT_OF_DATA = 42, E_ILLEGAL_QUANTITY = 53, E_OVERFLOW = 69,
     E_OUT_OF_MEMORY = 77, E_UNDEF_STATEMENT = 90, E_BAD_SUBSCRIPT = 107,
@@ -66,7 +73,16 @@ static const struct { int code; const char *text; } error_texts[] = {
     { E_TOO_COMPLEX, "FORMULA TOO COMPLEX" }, { E_CANT_CONTINUE, "CAN'T CONTINUE" },
     { E_UNDEF_FUNCTION, "UNDEF'D FUNCTION" }, { E_NOT_SUPPORTED, "NOT SUPPORTED" },
     { E_REENTER, "RE-ENTER" }, { E_BREAK, "BREAK" },
+    { E_RANGE, "RANGE ERROR" }, { E_WRITE_PROTECTED, "WRITE PROTECTED" },
+    { E_END_OF_DATA, "END OF DATA" }, { E_PATH_NOT_FOUND, "PATH NOT FOUND" },
+    { E_IO, "I/O ERROR" }, { E_DISK_FULL, "DISK FULL" }, { E_FILE_LOCKED, "FILE LOCKED" },
+    { E_INVALID_PARAM, "INVALID PARAMETER" }, { E_NO_BUFFERS, "NO BUFFERS AVAILABLE" },
+    { E_FILE_TYPE, "FILE TYPE MISMATCH" }, { E_NOT_DIRECT, "NOT DIRECT COMMAND" },
+    { E_DIR_FULL, "DIRECTORY FULL" }, { E_FILE_NOT_OPEN, "FILE NOT OPEN" },
+    { E_DUPLICATE, "DUPLICATE FILE NAME" }, { E_FILE_BUSY, "FILE BUSY" },
 };
+
+static bool file_error(int code) { return code >= 2 && code <= 21 && code != E_SYNTAX; }
 
 static bool failed;
 static int fail_code;
@@ -147,7 +163,22 @@ static void show_cursor(bool on)
     }
 }
 
-static void new_line(void)
+/* Where output goes: the screen, or a file after WRITE (Ctrl-D
+ * commands, below), or the clock after PR#4. */
+static int io_mode;                           /* 0, or 'r' or 'w': READ or WRITE picked a file */
+static int fcol;                              /* the column in that file, for PRINT's commas */
+static int out_slot, in_slot;                 /* 4 after PR#4 or IN#4: the clock */
+enum { MON_C = 1, MON_I = 2, MON_O = 4 };
+static int monico;                            /* MON C, I, O: show commands, file input, file output */
+static void file_put(int c);
+static void clock_char(int c);
+static bool mousetext;                        /* PEEK(49182); we've no MouseText pictures */
+static bool dos_on;                           /* after Ctrl-D: a ProDOS command, up to Return */
+static char dos_buf[256];
+static int dos_len;
+static void dos_char(int c);
+
+static void screen_new_line(void)
 {
     col = win_left;
     if (row < win_bottom - 1)
@@ -159,10 +190,27 @@ static void new_line(void)
     goto_cursor();
 }
 
+static void new_line(void)
+{
+    if (dos_on) {                             /* PRINT CHR$(4);"CATALOG" ends here */
+        dos_char(13);
+        return;
+    }
+    if (io_mode == 'w') {
+        file_put('\n');
+        if (!(monico & MON_O))
+            return;
+    } else if (out_slot == 4) {
+        clock_char(13);
+        return;
+    }
+    screen_new_line();
+}
+
 static void line_feed(void)
 {
     int c = col;
-    new_line();
+    screen_new_line();
     col = c;
     goto_cursor();
 }
@@ -316,6 +364,188 @@ static void hplot_to(int x1, int y1)
     hires_y = y1;
 }
 
+/* ---- Picture memory, laid out as on an Apple II ----
+ * Lo-Res is at $400 to $7FF (two dots a byte; the text shares it on an
+ * Apple II, but we don't keep text there), and the Hi-Res pages are at
+ * $2000 and $4000 (7 dots a byte, and the top bit picks the colours).
+ * PEEK, POKE, BSAVE and BLOAD use it, so real Apple II pictures load.
+ *
+ * We keep a colour for every dot, as jsbasic does, so bytes are worked
+ * out from the dots and back. A Hi-Res dot shows only where an Apple II
+ * would light it: green and orange on odd columns, violet and blue on
+ * even ones. Going back, two lit dots side by side are white, a lone dot
+ * takes the colour of its column, and a dark dot between two dots of
+ * the same colour takes that colour too, so a colour fill stays solid. */
+
+static bool lores_spot(int off, int *row, int *col_)   /* off from $400; false for a gap */
+{
+    int t = off % 0x80;
+    if (t >= 0x78)
+        return false;                         /* the 8 unused bytes in each 128 */
+    *row = t / 0x28 * 8 + off / 0x80;
+    *col_ = t % 0x28;
+    return true;
+}
+
+static bool hires_spot(int off, int *y, int *bx)        /* off from the page's start */
+{
+    int r = off % 0x400, t = r % 0x80;
+    if (t >= 0x78)
+        return false;
+    *y = t / 0x28 * 64 + r / 0x80 * 8 + off / 0x400;
+    *bx = t % 0x28;
+    return true;
+}
+
+static int hires_row_start(int y) { return y % 8 * 0x400 + y / 8 % 8 * 0x80 + y / 64 * 0x28; }
+
+static bool hires_lit(int c, int x)
+{
+    return c == 3 || c == 7 || ((c == 1 || c == 5) && (x & 1)) || ((c == 2 || c == 6) && !(x & 1));
+}
+
+static int hires_byte(int page, int y, int bx)          /* page 0 or 1 */
+{
+    int v = 0, high = 0;
+    for (int i = 0; i < 7; i++) {
+        int x = bx * 7 + i, c = hires[page][y][x];
+        if (hires_lit(c, x))
+            v |= 1 << i;
+        if (c >= 4)
+            high++;
+        else if (c)
+            high--;
+    }
+    return high > 0 ? v | 0x80 : v;
+}
+
+static void hires_decode_row(const u8 *bytes, u8 *out)  /* 40 bytes into 280 dots */
+{
+    bool lit[HIRES_W + 2];                    /* lit[x + 1]: dot x is on */
+    lit[0] = lit[HIRES_W + 1] = false;
+    for (int x = 0; x < HIRES_W; x++)
+        lit[x + 1] = bytes[x / 7] >> (x % 7) & 1;
+    for (int x = 0; x < HIRES_W; x++) {
+        bool high = bytes[x / 7] & 0x80;
+        if (!lit[x + 1])
+            out[x] = high ? 4 : 0;
+        else if (lit[x] || lit[x + 2])
+            out[x] = high ? 7 : 3;
+        else
+            out[x] = (x & 1) ? (high ? 5 : 1) : (high ? 6 : 2);
+    }
+    for (int x = 1; x < HIRES_W - 1; x++)
+        if (!lit[x + 1] && lit[x] && lit[x + 2] && out[x - 1] == out[x + 1] &&
+            out[x - 1] != 3 && out[x - 1] != 7)
+            out[x] = out[x - 1];
+}
+
+/* The byte at addr, or -1 if it isn't picture memory. */
+static int memory_peek(int addr)
+{
+    int r, c;
+    if (addr >= 0x400 && addr < 0x800)
+        return lores_spot(addr - 0x400, &r, &c) ? lores[2 * r][c] | lores[2 * r + 1][c] << 4 : 0;
+    if (addr >= 0x2000 && addr < 0x6000)
+        return hires_spot((addr - 0x2000) & 0x1fff, &r, &c) ? hires_byte(addr >= 0x4000, r, c) : 0;
+    return -1;
+}
+
+/* Sends a whole picture again: 0 Lo-Res, 1 and 2 the Hi-Res pages. One
+ * code per run of dots of one colour. */
+static void send_picture(int page)
+{
+    aim(page);
+    picture_code("clear;0", 0, 0, 0, 0, 0);
+    int w = page ? HIRES_W : LORES_W, h = page ? HIRES_H : LORES_H;
+    for (int y = 0; y < h; y++) {
+        const u8 *dots = page ? hires[page - 1][y] : lores[y];
+        for (int x = 0; x < w; x++) {
+            int c = dots[x], end = x;
+            if (c == 0 || (page && c == 4))
+                continue;                     /* black */
+            while (end + 1 < w && dots[end + 1] == c)
+                end++;
+            if (end == x)
+                picture_code("plot;%d;%d;%d", x, y, c, 0, 0);
+            else
+                picture_code("line;%d;%d;%d;%d;%d", x, y, end, y, c);
+            x = end;
+        }
+    }
+}
+
+/* POKE into picture memory: false if addr isn't picture memory. */
+static bool memory_poke(int addr, int v)
+{
+    int r, c;
+    if (addr >= 0x400 && addr < 0x800) {
+        if (lores_spot(addr - 0x400, &r, &c)) {
+            lores[2 * r][c] = (u8)(v & 15);
+            lores[2 * r + 1][c] = (u8)(v >> 4);
+            aim(0);
+            picture_code("plot;%d;%d;%d", c, 2 * r, v & 15, 0, 0);
+            picture_code("plot;%d;%d;%d", c, 2 * r + 1, v >> 4, 0, 0);
+        }
+        return true;
+    }
+    if (addr >= 0x2000 && addr < 0x6000) {
+        int page = addr >= 0x4000;
+        if (hires_spot((addr - 0x2000) & 0x1fff, &r, &c)) {
+            u8 bytes[40], dots[HIRES_W];
+            for (int i = 0; i < 40; i++)
+                bytes[i] = (u8)hires_byte(page, r, i);
+            bytes[c] = (u8)v;
+            hires_decode_row(bytes, dots);
+            for (int x = 0; x < HIRES_W; x++) {
+                if (dots[x] != hires[page][r][x]) {
+                    hires[page][r][x] = dots[x];
+                    aim(page + 1);
+                    picture_code("plot;%d;%d;%d", x, r, dots[x], 0, 0);
+                }
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+/* BLOAD: bytes into memory. Only picture memory keeps them. */
+static void memory_load(int addr, const u8 *data, usize n)
+{
+    static u8 image[2][0x2000];               /* the Hi-Res pages as bytes */
+    bool lo = false, hi[2] = { false, false };
+    for (usize i = 0; i < n && addr + (long)i < 0x10000; i++) {
+        int a = addr + (int)i, r, c;
+        if (a >= 0x400 && a < 0x800) {
+            if (lores_spot(a - 0x400, &r, &c)) {
+                lores[2 * r][c] = data[i] & 15;
+                lores[2 * r + 1][c] = data[i] >> 4;
+                lo = true;
+            }
+        } else if (a >= 0x2000 && a < 0x6000) {
+            int page = a >= 0x4000;
+            if (!hi[page]) {                  /* first, the page as it is now */
+                memset(image[page], 0, sizeof(image[page]));
+                for (int off = 0; off < 0x2000; off++)
+                    if (hires_spot(off, &r, &c))
+                        image[page][off] = (u8)hires_byte(page, r, c);
+                hi[page] = true;
+            }
+            image[page][(a - 0x2000) & 0x1fff] = data[i];
+        }
+    }
+    for (int page = 0; page < 2; page++) {
+        if (!hi[page])
+            continue;
+        for (int y = 0; y < HIRES_H; y++)
+            hires_decode_row(image[page] + hires_row_start(y), hires[page][y]);
+        send_picture(page + 1);
+    }
+    if (lo)
+        send_picture(0);
+}
+
 /* The whole screen for text, or the bottom 4 lines under a picture
  * (the Apple II keeps them for text even when the picture is full). */
 static void text_window(void)
@@ -335,6 +565,8 @@ static void set_text_mode(int mode)
 {
     char b[48];
     text_mode = mode;
+    if (mode == 40)
+        mousetext = false;                    /* 40 columns has no 80-column codes */
     if (mode)
         snprintf(b, sizeof(b), "\x1b]6464;text;%d;24\x1b\\", mode);
     else
@@ -350,9 +582,6 @@ static void set_text_mode(int mode)
     home();
 }
 
-static void dos_char(int c);
-static bool dos_on;
-
 static void put_char(int c)
 {
     c &= 0x7f;                                /* an Apple II has 7-bit letters */
@@ -360,11 +589,24 @@ static void put_char(int c)
         dos_char(c);
         return;
     }
+    if (c == 4) {                             /* Ctrl-D: a ProDOS command follows */
+        dos_on = true;
+        dos_len = 0;
+        return;
+    }
+    if (io_mode == 'w') {
+        file_put(c == 13 ? '\n' : c);
+        if (!(monico & MON_O))
+            return;
+    } else if (out_slot == 4) {
+        clock_char(c);
+        return;
+    }
     if (c >= 32 && c != 127) {
         char ch = (char)c;
         emit(&ch, 1);
         if (++col >= win_left + win_width)
-            new_line();
+            screen_new_line();
         if (speed < 255) {
             flush();
             gs_sleep((u64)((256 - speed) * (256 - speed) / 600));
@@ -372,7 +614,7 @@ static void put_char(int c)
         return;
     }
     switch (c) {
-    case 13: new_line(); break;
+    case 13: screen_new_line(); break;
     case 10: line_feed(); break;
     case 7: emits("\a"); break;
     case 8:
@@ -381,10 +623,31 @@ static void put_char(int c)
             goto_cursor();
         }
         break;
-    case 4: dos_on = true; break;          /* Ctrl-D: a ProDOS command follows */
     case 17:                               /* Ctrl-Q: leave 80 columns, as on the Apple IIe */
         if (text_mode == 80)
             set_text_mode(40);
+        break;
+    /* The Apple IIe's 80-column codes, as jsbasic: on in 80 columns and Full. */
+    case 14: if (text_mode != 40) set_style(255); break;     /* Ctrl-N: normal */
+    case 15: if (text_mode != 40) set_style(63); break;      /* Ctrl-O: inverse */
+    case 24: if (text_mode != 40) mousetext = false; break;  /* Ctrl-X */
+    case 27: if (text_mode != 40) mousetext = true; break;   /* Esc: MouseText (we draw letters) */
+    case 25:                               /* Ctrl-Y: cursor to the window's top left */
+        if (text_mode != 40) {
+            row = win_top;
+            col = win_left;
+            goto_cursor();
+        }
+        break;
+    case 26:                               /* Ctrl-Z: clear the cursor's line */
+        if (text_mode != 40) {
+            int c0 = col;
+            col = win_left;
+            goto_cursor();
+            clear_eol();
+            col = c0;
+            goto_cursor();
+        }
         break;
     }
 }
@@ -397,9 +660,13 @@ static void put_str(const char *s, int n)
 
 static void put_text(const char *s) { put_str(s, (int)strlen(s)); }
 
+static int out_col(void) { return io_mode == 'w' ? fcol : col - win_left; }
+
 static void start_line(void)                 /* a new line, unless we're at the start of one */
 {
-    if (col != win_left)
+    if (out_slot == 4 && io_mode != 'w')
+        return;
+    if (out_col() != 0)
         new_line();
 }
 
@@ -436,8 +703,12 @@ static void leave(void)
     flush();
 }
 
+static void flush_all(void);
+
 __attribute__((noreturn)) static void quit_now(int code)
 {
+    io_mode = out_slot = 0;
+    flush_all();                              /* files a program left open */
     leave();
     gs_exit(code);
 }
@@ -1863,6 +2134,8 @@ static int peek(int addr)
     case 0xC01B: return mixed ? 128 : 0;
     case 0xC01C: return page2_shown ? 128 : 0;
     case 0xC01D: return lores_shown ? 0 : 128;
+    case 0xC01E: return mousetext ? 128 : 0;  /* MouseText asked for */
+    case 0xC01F: return text_mode != 40 ? 128 : 0;   /* 80 columns (or Full) */
     case 0xC000:                              /* the keyboard: bit 7 set if a key waits */
         poll_keys();
         return keys_waiting() ? keyq[kq_head] | 0x80 : last_key;
@@ -1871,7 +2144,10 @@ static int peek(int addr)
         if (keys_waiting())
             pop_key();
         return last_key;
-    default: return 0;
+    default: {
+        int m = memory_peek(addr);
+        return m < 0 ? 0 : m;
+    }
     }
 }
 
@@ -1890,7 +2166,7 @@ static void poke(int addr, int v)
     case 216: if (v < 128) onerr_line = -1; break;
     case 230: hires_page = v == 64 ? 2 : 1; break;
     case 0xC010: poll_keys(); if (keys_waiting()) pop_key(); break;
-    default: break;                           /* anything else does nothing here */
+    default: memory_poke(addr, v); break;     /* pictures; anything else does nothing here */
     }
 }
 
@@ -2007,11 +2283,11 @@ static void do_print(void)
         } else if (t == ',') {
             ip++;
             newline = false;
-            int at = col - win_left, next = at + 16 - at % 16;
-            if (next >= win_width)
+            int at = out_col(), next = at + 16 - at % 16;
+            if (next >= win_width && io_mode != 'w')
                 new_line();
             else
-                while (col - win_left < next)
+                for (int i = at; i < next; i++)
                     put_char(' ');
         } else if (t == K_TAB || t == K_SPC) {
             ip++;
@@ -2027,7 +2303,7 @@ static void do_print(void)
             } else {
                 if (n == 0)
                     n = 256;
-                while (col - win_left + 1 < n)
+                for (int i = out_col() + 1; i < n; i++)
                     put_char(' ');
             }
         } else {
@@ -2092,6 +2368,38 @@ static bool item_number(const char *s, int len, double *out)
     return *out <= 1.70141183e38 && *out >= -1.70141183e38;
 }
 
+/* Where INPUT and GET read from: the keyboard, a file after READ, or
+ * the clock after IN#4. */
+enum { FROM_KEYS, FROM_FILE, FROM_CLOCK };
+static int file_line(char *buf, int max);
+static int file_get(void);
+static char clock_buf[48];
+
+static int input_from(void) { return io_mode == 'r' ? FROM_FILE : in_slot == 4 ? FROM_CLOCK : FROM_KEYS; }
+
+/* A line for INPUT, after its prompt: -1 for Ctrl-C, -2 at a file's end.
+ * A file's lines aren't shown, and there's no prompt (MON I shows both). */
+static int get_line(char *buf, int max, const char *prompt, int plen)
+{
+    int from = input_from();
+    if (from == FROM_FILE) {
+        int n = file_line(buf, max);
+        if (n >= 0 && (monico & MON_I)) {
+            put_str(prompt, plen);
+            put_str(buf, n);
+            new_line();
+        }
+        return n;
+    }
+    put_str(prompt, plen);
+    if (from == FROM_CLOCK) {
+        strlcpy(buf, clock_buf, (usize)max);
+        clock_buf[0] = '\0';
+        return (int)strlen(buf);
+    }
+    return read_line(buf, max);
+}
+
 static void do_input(void)
 {
     if (direct()) {
@@ -2108,14 +2416,14 @@ static void do_input(void)
             return;
     }
     const u8 *first_var = ip;
+    bool typed = input_from() == FROM_KEYS;   /* a typed colon ends an item; a file's doesn't */
 again:
     ip = first_var;
-    put_str(prompt, plen);
     char buf[256];
-    int n = read_line(buf, 240);
+    int n = get_line(buf, 240, prompt, plen);
     if (n < 0) {
         ip = stmt_start;
-        fail(E_BREAK);
+        fail(n == -2 ? E_END_OF_DATA : E_BREAK);
         return;
     }
     const char *p = buf;
@@ -2127,17 +2435,16 @@ again:
         if (failed)
             return;
         if (!more) {                          /* not enough: ask for the rest */
-            put_text("??");
-            if ((n = read_line(buf, 240)) < 0) {
+            if ((n = get_line(buf, 240, "??", 2)) < 0) {
                 ip = stmt_start;
-                fail(E_BREAK);
+                fail(n == -2 ? E_END_OF_DATA : E_BREAK);
                 return;
             }
             p = buf;
             left = n;
         }
         char item[256];
-        int len = take_item(&p, &left, item, &more, true);
+        int len = take_item(&p, &left, item, &more, typed);
         if (type == V_STR) {
             set_str(c, item, len);
         } else {
@@ -2178,12 +2485,24 @@ static void do_get(void)
     struct cell *c = ref(&type);
     if (failed)
         return;
-    int k = wait_key();
-    show_cursor(false);
-    if (k < 0) {
-        ip = stmt_start;
-        fail(E_BREAK);
-        return;
+    int k, from = input_from();
+    if (from == FROM_FILE) {
+        if ((k = file_get()) < 0) {
+            fail(E_END_OF_DATA);
+            return;
+        }
+    } else if (from == FROM_CLOCK) {
+        k = clock_buf[0] ? clock_buf[0] : 13;
+        if (k != 13)
+            memmove(clock_buf, clock_buf + 1, strlen(clock_buf));
+    } else {
+        k = wait_key();
+        show_cursor(false);
+        if (k < 0) {
+            ip = stmt_start;
+            fail(E_BREAK);
+            return;
+        }
     }
     if (type == V_STR) {
         char ch = (char)k;
@@ -2236,7 +2555,7 @@ static void do_read(void)
         } else {
             double d;
             if (!item_number(item, len, &d)) {
-                fail(E_SYNTAX);
+                fail(E_TYPE_MISMATCH);        /* as jsbasic; a real Apple II says SYNTAX */
                 return;
             }
             val v = num_val(d);
@@ -2334,9 +2653,14 @@ static void do_return(bool jump)
 
 static void do_on(void)
 {
-    int n = int_expr(0, 255);
+    double x = num_expr().n;
     if (failed)
         return;
+    if (x < 0 || x >= 256) {                  /* as jsbasic: -0.1 is too small, not 0 */
+        fail(E_ILLEGAL_QUANTITY);
+        return;
+    }
+    int n = (int)x;
     int kind = *ip;
     if (kind != K_GOTO && kind != K_GOSUB) {
         fail(E_SYNTAX);
@@ -2466,8 +2790,11 @@ static void stop_here(void)                   /* the program's lines may have go
     cur_line = -1;
 }
 
+static void close_all(void);
+
 static void run_from_start(void)
 {
+    close_all();                              /* as ProDOS's RUN */
     clear_vars();
     can_cont = false;
     if (*ip == T_NUM) {
@@ -2482,17 +2809,33 @@ static void run_from_start(void)
     }
 }
 
-static void do_pr(void)
+/* PR#: 0 40 columns, 3 80 columns, 100 Full (ours), 4 the clock, as
+ * jsbasic's ThunderClock. PR#0 after the clock just stops it. */
+static void pr_slot(int slot)
 {
-    int slot = int_expr(0, 255);
-    if (failed)
+    if (slot == 4) {
+        out_slot = 4;
         return;
+    }
+    if (slot == 0 && out_slot == 4) {
+        out_slot = 0;
+        return;
+    }
+    if (slot == 0 || slot == 3 || slot == 100)
+        out_slot = 0;
     if (slot == 0 && text_mode != 40)
         set_text_mode(40);
     else if (slot == 3)
         set_text_mode(80);
     else if (slot == 100)
         set_text_mode(0);
+}
+
+static void do_pr(void)
+{
+    int slot = int_expr(0, 255);
+    if (!failed)
+        pr_slot(slot);
 }
 
 static void do_wait(void)
@@ -2774,7 +3117,12 @@ static void exec_statement(void)
     case K_TRACE: trace = true; break;
     case K_NOTRACE: trace = false; break;
     case K_PR: do_pr(); break;
-    case K_IN: int_expr(0, 255); break;    /* the keyboard is the only input */
+    case K_IN: {                              /* IN#4: the clock; anything else, the keyboard */
+        int slot = int_expr(0, 255);
+        if (!failed)
+            in_slot = slot == 4 ? 4 : 0;
+        break;
+    }
     case K_POKE: {
         int addr = address_expr();
         if (failed || !expect(','))
@@ -2831,6 +3179,8 @@ static void handle_error(void)
     int code = fail_code;
     failed = false;
     bool in_program = stmt_line >= 0;
+    io_mode = out_slot = in_slot = 0;         /* errors go to the screen, as with ProDOS */
+    dos_on = false;
 
     if (onerr_line >= 0 && in_program && code != E_ILLEGAL_DIRECT && code != E_CANT_CONTINUE) {
         err_code = code;
@@ -2862,12 +3212,14 @@ static void handle_error(void)
         }
     } else {
         emits("\a");
+        const char *q = file_error(code) ? "" : "?";
+        const char *e = file_error(code) ? "" : " ERROR";
         if (in_program) {
             can_cont = false;
             error_stopped = true;
-            snprintf(b, sizeof(b), "?%s ERROR IN %d", error_text(code), stmt_num);
+            snprintf(b, sizeof(b), "%s%s%s IN %d", q, error_text(code), e, stmt_num);
         } else {
-            snprintf(b, sizeof(b), "?%s ERROR", error_text(code));
+            snprintf(b, sizeof(b), "%s%s%s", q, error_text(code), e);
         }
     }
     put_text(b);
@@ -2914,12 +3266,28 @@ static void run(void)
             handle_error();
     }
     running = false;
+    io_mode = out_slot = in_slot = 0;         /* back at the ] prompt: the screen and keyboard */
+    flush_all();                              /* files the program wrote, even if not closed */
+    if (failed)
+        handle_error();
     flush();
 }
 
-/* ---- Files: LOAD, SAVE, RUN with a name, CATALOG (as in ProDOS BASIC) ---- */
+/* ---- Files, as in ProDOS BASIC ----
+ * Typed at the ] prompt, or printed after Ctrl-D (PRINT CHR$(4);"OPEN F").
+ *   Programs are text files (.bas, type TXT): LOAD, SAVE, RUN name,
+ *   CHAIN name (keeps the variables) and -name.
+ *   Data files are text too: OPEN name[,Ln], APPEND, READ name[,Rn][,Bn],
+ *   WRITE name[,Rn][,Bn], POSITION name,Rn, FLUSH and CLOSE. As in
+ *   jsbasic, an open file is kept whole in memory; it's written back by
+ *   CLOSE, FLUSH, RUN, BYE, or when the program ends.
+ *   Pictures: BSAVE name,Aaddr,Llength and BLOAD name[,Aaddr], as Apple
+ *   II memory (see "Picture memory").
+ *   And CATALOG, PREFIX, CREATE, DELETE, RENAME, LOCK, UNLOCK, MON,
+ *   NOMON, PR# and IN#.
+ * Errors are ProDOS's (PATH NOT FOUND and so on), and ONERR catches them. */
 
-enum { P_NONE, P_LOAD, P_RUN };
+enum { P_NONE, P_LOAD, P_RUN, P_CHAIN };
 static int pending;
 static char pending_path[256];
 
@@ -2934,34 +3302,56 @@ static void say(const char *what, const char *name, int err)
 
 static bool has_dot(const char *path) { return strchr(path_name(path), '.') != NULL; }
 
-static bool load_file(const char *name)
+static bool same_name(const char *a, const char *b)   /* ignoring case */
 {
-    char path[256];
+    while (*a && upper((u8)*a) == upper((u8)*b))
+        a++, b++;
+    return upper((u8)*a) == upper((u8)*b);
+}
+
+/* A GS/OS error as the ProDOS one. */
+static int dos_error(int err)
+{
+    switch (err) {
+    case GS_ERR_NOT_FOUND: case GS_ERR_NOT_FOLDER: case GS_ERR_BAD_VOLUME: return E_PATH_NOT_FOUND;
+    case GS_ERR_EXISTS: return E_DUPLICATE;
+    case GS_ERR_NO_SPACE: case GS_ERR_TOO_BIG: return E_DISK_FULL;
+    case GS_ERR_FOLDER_FULL: return E_DIR_FULL;
+    case GS_ERR_LOCKED: case GS_ERR_DENIED: case GS_ERR_NOT_EMPTY: return E_FILE_LOCKED;
+    case GS_ERR_BUSY: return E_FILE_BUSY;
+    case GS_ERR_BAD_NAME: return E_SYNTAX;
+    case GS_ERR_IS_FOLDER: return E_FILE_TYPE;
+    case GS_ERR_NO_MEMORY: return E_NO_BUFFERS;
+    default: return E_IO;
+    }
+}
+
+/* A whole file into memory, with a 0 after it. */
+static int read_whole(const char *path, char **out, usize *out_len)
+{
     struct gs_file_info info;
-    strlcpy(path, name, sizeof(path));
     int err = gs_info(path, &info);
-    if (err == GS_ERR_NOT_FOUND && !has_dot(name)) {
-        strlcat(path, ".bas", sizeof(path));
-        if (gs_info(path, &info) != GS_OK)
-            strlcpy(path, name, sizeof(path));
-        else
-            err = GS_OK;
-    }
-    int fd = err < 0 ? err : gs_open(path, GS_OPEN_READ, NULL);
-    if (fd < 0) {
-        say("CAN'T LOAD", name, fd);
-        return false;
-    }
+    if (err < 0)
+        return err;
+    if (info.flags & GS_FLAG_FOLDER)
+        return GS_ERR_IS_FOLDER;
+    int fd = gs_open(path, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return fd;
     usize size = 0, room = 16384;
     char *text = malloc(room);
     for (;;) {
         if (!text) {
             gs_close(fd);
-            say("CAN'T LOAD", name, GS_ERR_NO_MEMORY);
-            return false;
+            return GS_ERR_NO_MEMORY;
         }
         i64 got = gs_read(fd, text + size, room - size - 1);
-        if (got <= 0)
+        if (got < 0) {
+            free(text);
+            gs_close(fd);
+            return (int)got;
+        }
+        if (got == 0)
             break;
         size += (usize)got;
         if (size + 1 == room) {
@@ -2974,9 +3364,71 @@ static bool load_file(const char *name)
     }
     gs_close(fd);
     text[size] = '\0';
+    *out = text;
+    *out_len = size;
+    return GS_OK;
+}
 
-    clear_program();
-    int file_line = 0, last_num = -1;
+/* A whole file from memory. A new file gets the type given. */
+static int write_whole(const char *path, const void *data, usize len, const char *type)
+{
+    struct gs_file_info info;
+    bool is_new = gs_info(path, &info) == GS_ERR_NOT_FOUND;
+    int fd = gs_open(path, GS_OPEN_WRITE, is_new ? type : NULL);
+    if (fd < 0)
+        return fd;
+    int err = GS_OK;
+    usize done = 0;
+    while (done < len) {
+        i64 put = gs_write(fd, (const char *)data + done, len - done);
+        if (put <= 0) {
+            err = put < 0 ? (int)put : GS_ERR_IO;
+            break;
+        }
+        done += (usize)put;
+    }
+    int closed = gs_close(fd);
+    return err == GS_OK && closed < 0 ? closed : err;
+}
+
+/* The file a program name means: as given, or with .bas added. */
+static void program_file(const char *name, char *path, usize size)
+{
+    struct gs_file_info info;
+    strlcpy(path, name, size);
+    if (!has_dot(name) && gs_info(path, &info) == GS_ERR_NOT_FOUND) {
+        strlcat(path, ".bas", size);
+        if (gs_info(path, &info) != GS_OK)
+            strlcpy(path, name, size);
+    }
+}
+
+/* LOAD, RUN and CHAIN: CHAIN keeps the variables. */
+static bool load_file(const char *name, bool chain)
+{
+    char path[256];
+    program_file(name, path, sizeof(path));
+    char *text;
+    usize size;
+    int err = read_whole(path, &text, &size);
+    if (err < 0) {
+        say("CAN'T LOAD", name, err);
+        return false;
+    }
+
+    if (chain) {
+        for (int i = 0; i < nlines; i++)
+            free_line(&lines[i]);
+        nlines = 0;
+        for (int i = 0; i < NSLOTS; i++)
+            fns[i].body = NULL;               /* they pointed into the old program */
+        sp = 0;
+        onerr_line = -1;
+        can_resume = can_cont = false;
+    } else {
+        clear_program();
+    }
+    int file_line_num = 0, last_num = -1;
     bool ok = true;
     for (char *p = text; *p && ok;) {
         char *end = p;
@@ -2986,7 +3438,7 @@ static bool load_file(const char *name)
         *end = '\0';
         if (end > p && end[-1] == '\r')
             end[-1] = '\0';
-        file_line++;
+        file_line_num++;
         for (char *q = p; *q; q++)
             if (*q == '\t')
                 *q = ' ';
@@ -3024,7 +3476,7 @@ static bool load_file(const char *name)
     free(text);
     if (!ok) {
         char b[300];
-        snprintf(b, sizeof(b), "CAN'T LOAD %s: LINE %d OF THE FILE ISN'T A BASIC LINE", name, file_line);
+        snprintf(b, sizeof(b), "CAN'T LOAD %s: LINE %d OF THE FILE ISN'T A BASIC LINE", name, file_line_num);
         clear_program();
         start_line();
         put_text(b);
@@ -3039,7 +3491,6 @@ static bool load_file(const char *name)
 static void save_file(const char *name)
 {
     char path[256];
-    struct gs_file_info info;
     strlcpy(path, name, sizeof(path));
     if (!has_dot(path))
         strlcat(path, ".bas", sizeof(path));
@@ -3048,50 +3499,243 @@ static void save_file(const char *name)
         size += strlen(lines[i].text) + 8;
     char *text = malloc(size), *o = text;
     if (!text) {
-        say("CAN'T SAVE", path, GS_ERR_NO_MEMORY);
+        fail(E_NO_BUFFERS);
         return;
     }
-    for (int i = 0; i < nlines; i++) {
+    for (int i = 0; i < nlines; i++)
         o += snprintf(o, size - (usize)(o - text), "%d %s\n", lines[i].num, lines[i].text);
-    }
-    bool is_new = gs_info(path, &info) == GS_ERR_NOT_FOUND;
-    int fd = gs_open(path, GS_OPEN_WRITE, is_new ? "TXT" : NULL);
-    int err = fd < 0 ? fd : GS_OK;
-    if (fd >= 0) {
-        usize n = (usize)(o - text), done = 0;
-        while (done < n) {
-            i64 put = gs_write(fd, text + done, n - done);
-            if (put <= 0) {
-                err = put < 0 ? (int)put : GS_ERR_IO;
-                break;
-            }
-            done += (usize)put;
-        }
-        int closed = gs_close(fd);
-        if (err == GS_OK && closed < 0)
-            err = closed;
-    }
+    int err = write_whole(path, text, (usize)(o - text), "TXT");
     free(text);
     if (err < 0)
-        say("CAN'T SAVE", path, err);
+        fail(dos_error(err));
     else
         strlcpy(program_path, path, sizeof(program_path));
 }
 
+/* ---- Data files ---- */
+
+#define MAX_FILES 8                           /* as ProDOS */
+
+struct dfile {
+    bool open, dirty, locked;
+    char name[256];                           /* as the program gave it */
+    char *data;
+    usize len, room, pos;
+    int reclen;                               /* 1, or the record length from OPEN name,Ln */
+};
+
+static struct dfile dfiles[MAX_FILES];
+static struct dfile *io_file;                 /* the one READ or WRITE picked */
+
+static struct dfile *find_file(const char *name)
+{
+    for (int i = 0; i < MAX_FILES; i++)
+        if (dfiles[i].open && same_name(dfiles[i].name, name))
+            return &dfiles[i];
+    return NULL;
+}
+
+static bool flush_file(struct dfile *f)
+{
+    if (!f->dirty)
+        return true;
+    int err = write_whole(f->name, f->data ? f->data : "", f->len, "TXT");
+    if (err < 0) {
+        fail(dos_error(err));
+        return false;
+    }
+    f->dirty = false;
+    return true;
+}
+
+static void forget_file(struct dfile *f)
+{
+    if (io_file == f) {
+        io_file = NULL;
+        io_mode = 0;
+    }
+    free(f->data);
+    memset(f, 0, sizeof(*f));
+}
+
+static void close_file(struct dfile *f)
+{
+    flush_file(f);
+    forget_file(f);                           /* even if it couldn't be written */
+}
+
+static void flush_all(void)
+{
+    for (int i = 0; i < MAX_FILES; i++)
+        if (dfiles[i].open)
+            flush_file(&dfiles[i]);
+}
+
+static void close_all(void)
+{
+    for (int i = 0; i < MAX_FILES; i++)
+        if (dfiles[i].open)
+            close_file(&dfiles[i]);
+}
+
+/* OPEN: a new file is made at once, empty, as ProDOS does. Opening one
+ * that's open already starts it again. */
+static struct dfile *open_file(const char *name, int reclen)
+{
+    struct dfile *f = find_file(name);
+    if (f)
+        close_file(f);
+    if (failed)
+        return NULL;
+    for (f = dfiles; f < dfiles + MAX_FILES && f->open; f++)
+        ;
+    if (f == dfiles + MAX_FILES) {
+        fail(E_NO_BUFFERS);
+        return NULL;
+    }
+    struct gs_file_info info;
+    int err = gs_info(name, &info);
+    char *data = NULL;
+    usize len = 0;
+    if (err == GS_ERR_NOT_FOUND)
+        err = write_whole(name, "", 0, "TXT");
+    else if (err == GS_OK)
+        err = read_whole(name, &data, &len);
+    if (err < 0) {
+        fail(dos_error(err));
+        return NULL;
+    }
+    f->open = true;
+    f->locked = gs_info(name, &info) == GS_OK && (info.flags & GS_FLAG_LOCKED);
+    strlcpy(f->name, name, sizeof(f->name));
+    f->data = data;
+    f->len = len;
+    f->room = data ? len + 1 : 0;
+    f->reclen = reclen > 0 ? reclen : 1;
+    return f;
+}
+
+static void file_put(int c)
+{
+    struct dfile *f = io_file;
+    if (f->pos + 1 >= f->room) {
+        usize room = f->room ? f->room : 4096;
+        while (room <= f->pos + 1)
+            room *= 2;
+        char *more = f->data ? realloc(f->data, room) : malloc(room);
+        if (!more) {
+            io_mode = 0;
+            fail(E_NO_BUFFERS);
+            return;
+        }
+        f->data = more;
+        f->room = room;
+    }
+    while (f->len < f->pos)
+        f->data[f->len++] = 0;                /* a record past the end: fill the gap */
+    f->data[f->pos++] = (char)c;
+    if (f->pos > f->len)
+        f->len = f->pos;
+    f->dirty = true;
+    fcol = c == '\n' ? 0 : fcol + 1;
+}
+
+/* One line of the file: -2 at its end. A line ends with Return, a new
+ * line, both, or a 0 (the gap after a record). */
+static int file_line(char *buf, int max)
+{
+    struct dfile *f = io_file;
+    if (f->pos >= f->len)
+        return -2;
+    int n = 0;
+    while (f->pos < f->len) {
+        char c = f->data[f->pos++];
+        if (c == '\r') {
+            if (f->pos < f->len && f->data[f->pos] == '\n')
+                f->pos++;
+            break;
+        }
+        if (c == '\n' || c == 0)
+            break;
+        if (n < max - 1)
+            buf[n++] = c;
+    }
+    buf[n] = '\0';
+    return n;
+}
+
+static int file_get(void)                     /* for GET: -1 at the end */
+{
+    struct dfile *f = io_file;
+    if (f->pos >= f->len)
+        return -1;
+    int c = (u8)f->data[f->pos++];
+    if (c == '\r' && f->pos < f->len && f->data[f->pos] == '\n')
+        f->pos++;
+    return c == '\n' ? 13 : c;
+}
+
+/* ---- The clock (PR#4 and IN#4), as jsbasic's ThunderClock ----
+ * A letter printed to it picks the form; INPUT then reads the time. */
+
+static void clock_char(int c)
+{
+    static const char *const days[] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+    static const char *const months[] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                          "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
+    u64 now = gs_time();
+    struct date_time d;
+    date_from_seconds(now, &d);
+    int day = (int)((now / 86400 + 4) % 7);   /* 1 Jan 1970 was a Thursday */
+    int h12 = d.hour % 12 ? d.hour % 12 : 12;
+    switch (c) {
+    case ' ':                                 /* 12/06 16;32;55.000 */
+        snprintf(clock_buf, sizeof(clock_buf), "%02d/%02d %02d;%02d;%02d.000",
+                 d.month, d.day, d.hour, d.minute, d.second);
+        break;
+    case '#':                                 /* month, weekday, date, hour, minute, second */
+        snprintf(clock_buf, sizeof(clock_buf), "%d,%d,%d,%d,%d,%d",
+                 d.month, day, d.day, d.hour, d.minute, d.second);
+        break;
+    case '&': case '<':                       /* SUN DEC  6 16:32:55 */
+        snprintf(clock_buf, sizeof(clock_buf), "%s %s %2d %2d:%02d:%02d",
+                 days[day], months[d.month - 1], d.day, d.hour, d.minute, d.second);
+        break;
+    default:                                  /* SUN DEC  6  4:32:55 PM */
+        snprintf(clock_buf, sizeof(clock_buf), "%s %s %2d %2d:%02d:%02d %s",
+                 days[day], months[d.month - 1], d.day, h12, d.minute, d.second,
+                 d.hour < 12 ? "AM" : "PM");
+        break;
+    }
+}
+
+/* ---- CATALOG ---- */
+
 static void do_catalog(const char *folder)
 {
+    static const char *const months[] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                          "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
     char path[256];
     if (folder && *folder)
         strlcpy(path, folder, sizeof(path));
     else if (gs_get_prefix(path, sizeof(path)) < 0)
         strlcpy(path, "/", sizeof(path));
-    int fd = gs_open(path, GS_OPEN_READ, NULL);
+    struct gs_file_info info;
+    int err = gs_info(path, &info);
+    if (err == GS_OK && !(info.flags & GS_FLAG_FOLDER))
+        err = GS_ERR_NOT_FOLDER;
+    int fd = err < 0 ? err : gs_open(path, GS_OPEN_READ, NULL);
     if (fd < 0) {
-        say("CAN'T CATALOG", path, fd);
+        fail(dos_error(fd));
         return;
     }
-    struct gs_file_info info;
+    bool wide = win_width >= 60;              /* 80 columns: wider names, and the time */
+    int name_w = wide ? 30 : 15;
     start_line();
+    put_text(path);
+    new_line();
+    new_line();
+    int count = 0;
     while (gs_read_folder(fd, &info) == 1) {
         if (info.flags & GS_FLAG_INVISIBLE)
             continue;
@@ -3100,71 +3744,312 @@ static void do_catalog(const char *folder)
             break_pending = false;
             break;
         }
-        char b[300];
+        char b[400], size[16], date[24];
         bool is_folder = info.flags & GS_FLAG_FOLDER;
-        snprintf(b, sizeof(b), "%s%s", info.name, is_folder ? "/" : "");
-        put_text(b);
-        int w = (int)strlen(b);
-        if (!is_folder) {
-            while (w++ < 24)
-                put_char(' ');
-            put_text(" ");
-            put_text(info.type);
+        if (is_folder)
+            size[0] = '\0';
+        else
+            snprintf(size, sizeof(size), "%u", (unsigned)info.size);
+        if (!info.modified) {
+            strlcpy(date, "<NO DATE>", sizeof(date));
+        } else {
+            struct date_time d;
+            date_from_seconds(info.modified, &d);
+            if (wide)
+                snprintf(date, sizeof(date), "%2d-%s-%02d %2d:%02d", d.day, months[d.month - 1],
+                         d.year % 100, d.hour, d.minute);
+            else
+                snprintf(date, sizeof(date), "%2d-%s-%02d", d.day, months[d.month - 1], d.year % 100);
         }
+        snprintf(b, sizeof(b), "%c%s%s", info.flags & GS_FLAG_LOCKED ? '*' : ' ', info.name,
+                 is_folder ? "/" : "");
+        put_text(b);
+        for (int w = (int)strlen(b); w < name_w + 1; w++)
+            put_char(' ');
+        snprintf(b, sizeof(b), " %-4s%7s %s", is_folder ? "DIR" : info.type, size, date);
+        put_text(b);
         new_line();
+        count++;
     }
     gs_close(fd);
+    char b[32];
+    snprintf(b, sizeof(b), "%d %s", count, count == 1 ? "FILE" : "FILES");
+    new_line();
+    put_text(b);
+    new_line();
 }
 
-/* A ProDOS command: typed at the ] prompt, or printed after Ctrl-D
- * (PRINT CHR$(4);"PR#3"). True if it was one. */
-static bool dos_command(const char *s)
+/* ---- The commands ---- */
+
+/* Options after the name: ,L16 ,R3 ,B0 ,A$2000 ,TBIN. Slot, drive and
+ * volume (S, D, V) are allowed and skipped. False (and a failure) for
+ * one that isn't allowed. */
+struct dos_opts {
+    long v[26];
+    bool has[26];
+    char type[8];
+};
+
+static bool parse_opts(const char *s, const char *allowed, struct dos_opts *o)
+{
+    memset(o, 0, sizeof(*o));
+    for (;;) {
+        while (*s == ' ')
+            s++;
+        if (!*s)
+            return true;
+        if (*s++ != ',')
+            break;
+        while (*s == ' ')
+            s++;
+        int letter = upper((u8)*s);
+        if (!is_alpha(letter) || (!strchr(allowed, letter) && !strchr("SDV", letter)))
+            break;
+        s++;
+        while (*s == ' ')
+            s++;
+        if (letter == 'T') {                  /* a file type, as TXT or BIN */
+            int n = 0;
+            while (is_alnum((u8)*s) && n < 7)
+                o->type[n++] = (char)upper((u8)*s++);
+            o->type[n] = '\0';
+            if (!n)
+                break;
+        } else {
+            long v = 0;
+            bool any = false;
+            if (*s == '$') {
+                s++;
+                for (;; s++) {
+                    int c = upper((u8)*s), d = is_digit(c) ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                    if (d < 0 || v > 0xffffff)
+                        break;
+                    v = v * 16 + d;
+                    any = true;
+                }
+            } else {
+                while (is_digit((u8)*s) && v <= 0xffffff) {
+                    v = v * 10 + (*s++ - '0');
+                    any = true;
+                }
+            }
+            if (!any)
+                break;
+            o->v[letter - 'A'] = v;
+        }
+        o->has[letter - 'A'] = true;
+    }
+    fail(E_INVALID_PARAM);
+    return false;
+}
+
+/* The name after a command: up to a comma, without quotes or spaces at
+ * either end. *rest is what follows. */
+static void take_name(const char *s, char *name, usize size, const char **rest)
 {
     while (*s == ' ')
         s++;
+    if (*s == '"')
+        s++;
+    usize n = 0;
+    while (*s && *s != ',') {
+        if (n + 1 < size)
+            name[n++] = *s;
+        s++;
+    }
+    while (n > 0 && (name[n - 1] == ' ' || name[n - 1] == '"'))
+        n--;
+    name[n] = '\0';
+    *rest = s;
+}
+
+static bool need_name(const char *name)
+{
+    if (!*name)
+        fail(E_SYNTAX);
+    return *name != '\0';
+}
+
+/* READ and WRITE: which file, and where. A file opened with ,Ln has
+ * records: ,Rn picks one (from 0) and ,Bn a byte in it. A text file
+ * goes on from where it was, ,Bn bytes on. */
+static void pick_file(const char *name, const char *rest, int mode)
+{
+    struct dos_opts o;
+    if (!need_name(name) || !parse_opts(rest, "RB", &o))
+        return;
+    struct dfile *f = find_file(name);
+    if (!f) {
+        fail(E_FILE_NOT_OPEN);
+        return;
+    }
+    if (mode == 'w' && f->locked) {
+        fail(E_FILE_LOCKED);
+        return;
+    }
+    if (f->reclen > 1)
+        f->pos = (usize)f->reclen * (usize)o.v['R' - 'A'] + (usize)o.v['B' - 'A'];
+    else
+        f->pos += (usize)o.v['B' - 'A'];
+    io_file = f;
+    io_mode = mode;
+    fcol = 0;
+}
+
+static void do_bsave(const char *name, const char *rest)
+{
+    struct dos_opts o;
+    if (!need_name(name) || !parse_opts(rest, "AL", &o))
+        return;
+    long a = o.v['A' - 'A'], l = o.v['L' - 'A'];
+    if (!o.has['A' - 'A'] || !o.has['L' - 'A']) {
+        fail(E_INVALID_PARAM);                /* ProDOS asks for both for a new file; we always do */
+        return;
+    }
+    if (a + l > 0x10000) {
+        fail(E_RANGE);
+        return;
+    }
+    u8 *bytes = malloc((usize)l + 1);
+    if (!bytes) {
+        fail(E_NO_BUFFERS);
+        return;
+    }
+    for (long i = 0; i < l; i++) {
+        int m = memory_peek((int)(a + i));
+        bytes[i] = (u8)(m < 0 ? 0 : m);       /* only picture memory is kept */
+    }
+    int err = write_whole(name, bytes, (usize)l, "BIN");
+    free(bytes);
+    if (err < 0)
+        fail(dos_error(err));
+}
+
+/* BLOAD name[,Aaddr][,Llength][,Boffset]. With no A: Lo-Res ($400) if the
+ * file is 1 KB or less, else Hi-Res page 1 ($2000). (ProDOS keeps the
+ * address with the file; GS/OS doesn't.) */
+static void do_bload(const char *name, const char *rest)
+{
+    struct dos_opts o;
+    if (!need_name(name) || !parse_opts(rest, "ALB", &o))
+        return;
+    char *data;
+    usize size;
+    int err = read_whole(name, &data, &size);
+    if (err < 0) {
+        fail(dos_error(err));
+        return;
+    }
+    usize from = (usize)o.v['B' - 'A'];
+    usize n = from < size ? size - from : 0;
+    if (o.has['L' - 'A'] && (usize)o.v['L' - 'A'] < n)
+        n = (usize)o.v['L' - 'A'];
+    long a = o.has['A' - 'A'] ? o.v['A' - 'A'] : size <= 0x400 ? 0x400 : 0x2000;
+    if (a > 0xffff)
+        fail(E_RANGE);
+    else
+        memory_load((int)a, (const u8 *)data + from, n);
+    free(data);
+}
+
+/* A ProDOS command. typed: at the ] prompt, where READ is BASIC's and a
+ * word that isn't a command is a BASIC line (false). After Ctrl-D, a
+ * word that isn't a command is a SYNTAX ERROR. True if it was one. */
+static bool dos_command(const char *s, bool typed)
+{
+    while (*s == ' ')
+        s++;
+    if (!typed) {
+        io_mode = 0;                          /* any command ends READ and WRITE */
+        if (monico & MON_C) {
+            put_text(s);
+            new_line();
+        }
+        if (!*s)
+            return true;                      /* Ctrl-D alone just ends them */
+    }
+    if (*s == '-') {                          /* -name: run it */
+        char name[256];
+        const char *rest;
+        take_name(s + 1, name, sizeof(name), &rest);
+        if (need_name(name)) {
+            pending = P_RUN;
+            strlcpy(pending_path, name, sizeof(pending_path));
+            if (running)
+                stop_here();
+        }
+        return true;
+    }
     char word[16];
     int n = 0;
     while (is_alpha((u8)*s) && n < 15)
         word[n++] = (char)upper((u8)*s++);
     word[n] = '\0';
-    if (is_alpha((u8)*s))
-        return false;
-    if (strcmp(word, "PR") == 0) {
+    if (is_alpha((u8)*s)) {
+        if (!typed)
+            fail(E_SYNTAX);
+        return !typed;
+    }
+    if (strcmp(word, "PR") == 0 || strcmp(word, "IN") == 0) {
         while (*s == ' ')
             s++;
-        if (*s != '#')
-            return false;
+        if (*s != '#') {
+            if (!typed)
+                fail(E_SYNTAX);
+            return !typed;
+        }
         s++;
         int slot = 0;
         while (*s == ' ')
             s++;
-        while (is_digit((u8)*s))
+        while (is_digit((u8)*s) && slot < 1000)
             slot = slot * 10 + (*s++ - '0');
-        if (slot == 0 && text_mode != 40)
-            set_text_mode(40);
-        else if (slot == 3)
-            set_text_mode(80);
-        else if (slot == 100)
-            set_text_mode(0);
+        if (word[0] == 'P')
+            pr_slot(slot);
+        else
+            in_slot = slot == 4 ? 4 : 0;
         return true;
     }
-    /* The rest: a file or folder name, with or without quotes. */
+    if (strcmp(word, "MON") == 0 || strcmp(word, "NOMON") == 0) {
+        int bits = 0;
+        for (; *s; s++) {
+            int c = upper((u8)*s);
+            bits |= c == 'C' ? MON_C : c == 'I' ? MON_I : c == 'O' ? MON_O : 0;
+        }
+        if (word[0] == 'M')
+            monico |= bits;
+        else
+            monico &= ~bits;
+        return true;
+    }
+
     while (*s == ' ')
         s++;
-    if (*s == '=')
+    if (typed && *s == '=')
         return false;                         /* CAT = 5 is a variable */
-    char name[256];
-    if (*s == '"')
-        s++;
-    strlcpy(name, s, sizeof(name));
-    int len = (int)strlen(name);
-    while (len > 0 && (name[len - 1] == ' ' || name[len - 1] == '"'))
-        name[--len] = '\0';
+    char name[256], name2[256];
+    const char *rest;
+    take_name(s, name, sizeof(name), &rest);
 
     if (strcmp(word, "BYE") == 0 && !*name)
         quit_now(0);
     if (strcmp(word, "CATALOG") == 0 || strcmp(word, "CAT") == 0) {
         do_catalog(name);
+        return true;
+    }
+    if (strcmp(word, "PREFIX") == 0) {
+        if (*name) {
+            int err = gs_set_prefix(name);
+            if (err < 0)
+                fail(dos_error(err));
+        } else {
+            char path[256];
+            if (gs_get_prefix(path, sizeof(path)) < 0)
+                strlcpy(path, "/", sizeof(path));
+            start_line();
+            put_text(path);
+            new_line();
+        }
         return true;
     }
     if (strcmp(word, "SAVE") == 0) {
@@ -3177,18 +4062,123 @@ static bool dos_command(const char *s)
         }
         return true;
     }
-    if ((strcmp(word, "LOAD") == 0 || strcmp(word, "RUN") == 0) && *name && !is_digit((u8)*name)) {
-        pending = word[0] == 'L' ? P_LOAD : P_RUN;
+    if ((strcmp(word, "LOAD") == 0 || strcmp(word, "RUN") == 0 || strcmp(word, "CHAIN") == 0) &&
+        *name && !is_digit((u8)*name)) {
+        pending = word[0] == 'L' ? P_LOAD : word[0] == 'R' ? P_RUN : P_CHAIN;
         strlcpy(pending_path, name, sizeof(pending_path));
         if (running)
-            stop_here();                      /* LOAD and RUN end the program */
+            stop_here();                      /* LOAD, RUN and CHAIN end the program */
         return true;
     }
-    return false;
+    if (strcmp(word, "BSAVE") == 0) {
+        do_bsave(name, rest);
+        return true;
+    }
+    if (strcmp(word, "BLOAD") == 0) {
+        do_bload(name, rest);
+        return true;
+    }
+    if (strcmp(word, "CREATE") == 0) {        /* a folder, or with ,T a file of that type */
+        struct dos_opts o;
+        if (need_name(name) && parse_opts(rest, "T", &o)) {
+            int err = o.has['T' - 'A'] ? gs_create(name, o.type) : gs_create_folder(name);
+            if (err < 0)
+                fail(dos_error(err));
+        }
+        return true;
+    }
+    if (strcmp(word, "DELETE") == 0 || strcmp(word, "LOCK") == 0 || strcmp(word, "UNLOCK") == 0) {
+        struct dos_opts o;
+        if (need_name(name) && parse_opts(rest, "", &o)) {
+            struct dfile *f = find_file(name);
+            int err;
+            if (word[0] == 'D') {
+                if (f)
+                    forget_file(f);           /* deleted: nothing to write back */
+                err = gs_delete(name);
+            } else {
+                err = gs_lock(name, word[0] == 'L');
+                if (f && err == GS_OK)
+                    f->locked = word[0] == 'L';
+            }
+            if (err < 0)
+                fail(dos_error(err));
+        }
+        return true;
+    }
+    if (strcmp(word, "RENAME") == 0) {
+        struct dos_opts o;
+        if (*rest == ',')
+            take_name(rest + 1, name2, sizeof(name2), &rest);
+        else
+            name2[0] = '\0';
+        if (need_name(name) && need_name(name2) && parse_opts(rest, "", &o)) {
+            struct dfile *f = find_file(name);
+            if (f)
+                close_file(f);
+            int err = failed ? GS_OK : gs_rename(name, name2);
+            if (err < 0)
+                fail(dos_error(err));
+        }
+        return true;
+    }
+    if (strcmp(word, "CLOSE") == 0 || strcmp(word, "FLUSH") == 0) {
+        bool closing = word[0] == 'C';
+        if (!*name) {
+            if (closing)
+                close_all();
+            else
+                flush_all();
+        } else {
+            struct dfile *f = find_file(name);
+            if (f && closing)
+                close_file(f);
+            else if (f)
+                flush_file(f);
+        }
+        return true;
+    }
+    if (strcmp(word, "OPEN") == 0 || strcmp(word, "APPEND") == 0 || strcmp(word, "POSITION") == 0 ||
+        strcmp(word, "WRITE") == 0 || (strcmp(word, "READ") == 0 && !typed)) {
+        if (typed) {
+            fail(E_NOT_DIRECT);               /* as ProDOS: these are for programs */
+            return true;
+        }
+        if (word[0] == 'R' || word[0] == 'W') {
+            pick_file(name, rest, word[0] == 'R' ? 'r' : 'w');
+            return true;
+        }
+        struct dos_opts o;
+        if (!need_name(name) || !parse_opts(rest, word[0] == 'P' ? "R" : "L", &o))
+            return true;
+        if (word[0] == 'P') {                 /* POSITION name,Rn: n lines on */
+            struct dfile *f = find_file(name);
+            if (!f) {
+                fail(E_FILE_NOT_OPEN);
+                return true;
+            }
+            for (long i = 0; i < o.v['R' - 'A']; i++) {
+                while (f->pos < f->len && f->data[f->pos] != '\n' && f->data[f->pos] != '\r' &&
+                       f->data[f->pos] != 0)
+                    f->pos++;
+                if (f->pos >= f->len) {
+                    fail(E_END_OF_DATA);
+                    return true;
+                }
+                if (f->data[f->pos++] == '\r' && f->pos < f->len && f->data[f->pos] == '\n')
+                    f->pos++;
+            }
+            return true;
+        }
+        struct dfile *f = open_file(name, (int)o.v['L' - 'A']);
+        if (f && word[0] == 'A')
+            f->pos = f->len;                  /* APPEND: carry on at the end */
+        return true;
+    }
+    if (!typed)
+        fail(E_SYNTAX);
+    return !typed;
 }
-
-static char dos_buf[256];
-static int dos_len;
 
 static void dos_char(int c)
 {
@@ -3196,7 +4186,7 @@ static void dos_char(int c)
         dos_on = false;
         dos_buf[dos_len] = '\0';
         dos_len = 0;
-        dos_command(dos_buf);
+        dos_command(dos_buf, false);
     } else if (dos_len < (int)sizeof(dos_buf) - 1) {
         dos_buf[dos_len++] = (char)c;
     }
@@ -3206,9 +4196,15 @@ static void dos_char(int c)
 
 static u8 direct_tok[10 * 256 + 16];
 
-static void start_program(void)
+static void start_program(bool keep_vars)
 {
-    clear_vars();
+    close_all();                              /* as ProDOS's RUN */
+    if (failed) {
+        stmt_line = -1;
+        handle_error();
+    }
+    if (!keep_vars)
+        clear_vars();
     can_cont = false;
     if (!nlines)
         return;
@@ -3221,8 +4217,8 @@ static void do_pending(void)
     while (pending != P_NONE) {
         int what = pending;
         pending = P_NONE;
-        if (load_file(pending_path) && what == P_RUN)
-            start_program();
+        if (load_file(pending_path, what == P_CHAIN) && what != P_LOAD)
+            start_program(what == P_CHAIN);
     }
 }
 
@@ -3253,8 +4249,13 @@ static void type_line(const char *s)
         can_cont = false;
         return;
     }
-    if (dos_command(s))
+    if (dos_command(s, true)) {
+        if (failed) {
+            stmt_line = -1;
+            handle_error();
+        }
         return;
+    }
     tokenise(s, direct_tok);
     cur_line = -1;
     cur_num = -1;
@@ -3276,9 +4277,9 @@ int main(int argc, char **argv)
     set_text_mode(40);
 
     if (argc > 1) {                           /* gsbasic hello.bas */
-        if (!load_file(argv[1]))
+        if (!load_file(argv[1], false))
             quit_now(1);
-        start_program();
+        start_program(false);
         do_pending();
         quit_now(error_stopped ? 1 : 0);
     }

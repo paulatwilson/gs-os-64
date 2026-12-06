@@ -101,6 +101,7 @@ GS/Term already reads OSC codes and skips them (`gsterm.c`, the `OSC` state), so
 - **Programs are text files** (`.bas`, type TXT), so GS/Edit can open them. ProDOS kept BASIC programs as tokens (type BAS), but text is easier to read and share.
 - **Running a program:** `gsbasic hello.bas`, or `gsbasic` alone for the `]` prompt.
 - **Inside BASIC:** `LOAD`, `SAVE`, `RUN`, `LIST`, `NEW` and `CATALOG`, as in ProDOS BASIC.
+- **Data files, pictures and the rest** (stage 4, Paul's choice of the three options, 6 Dec 2026): ProDOS BASIC's file commands, with `BSAVE` and `BLOAD` for pictures. See "Stage 4 done".
 
 ## Building it, in stages
 
@@ -114,7 +115,7 @@ GS/Term already reads OSC codes and skips them (`gsterm.c`, the `OSC` state), so
 
 ## Stage 1 done (5 Dec 2026)
 
-`userland/apps/gsbasic.c` (about 3,000 lines), packaged as `/Apps/GS BASIC`, run as `gsbasic` or `basic`. Not committed yet.
+`userland/apps/gsbasic.c` (about 3,000 lines), packaged as `/Apps/GS BASIC`, run as `gsbasic` or `basic`. Committed in b5f86c5.
 
 - **Lines are kept as tokens.** Keywords become one byte, numbers and strings are stored ready to use, and names become a slot (first two letters and the type, as in Applesoft). The typed text is kept too, for LIST and SAVE.
 - **Everything in the text part of the language works:** the statements and functions in jsbasic's table, plus the `]` prompt, LIST, NEW, DEL, CONT, TRACE, ONERR and RESUME (with `PEEK(222)` and `PEEK(218)`), Ctrl-C (`BREAK IN n`, with ONERR able to catch it), `PR#0`, `PR#3`, `PR#100` and Ctrl-Q, and the common PEEK, POKE and CALL addresses (the text window 32 to 37, the keyboard -16384 and -16368, HOME -936 and so on).
@@ -143,7 +144,7 @@ Known:
 
 ## Stage 2 done (5 Dec 2026)
 
-Lo-Res works, in GS/Term and from BASIC. Not committed yet.
+Lo-Res works, in GS/Term and from BASIC. Committed in ed9455a.
 
 **GS/Term** (`gsterm.c`) now reads `ESC ] 6464` codes:
 
@@ -172,7 +173,7 @@ Known:
 
 ## Stage 3 done (6 Dec 2026)
 
-Hi-Res works, in GS/Term and from BASIC. Not committed yet.
+Hi-Res works, in GS/Term and from BASIC. Committed in 4a08675.
 
 **Paul's choice (6 Dec 2026):** GS/Term keeps both Hi-Res pages, so a program can draw on one while the other shows, and flipping is instant. A new code, `draw;<page>`, says which page the dots go on.
 
@@ -199,8 +200,64 @@ Tested:
 Known:
 
 - **Samples that still stop, as in jsbasic:** `randommaze` (machine code at `CALL 1002`), `wizardscastle` (`DEFINT` isn't Applesoft), `pacman` and `protonelectron` (see stage 1).
-- **Unit test gaps from stage 1, not fixed yet:** `ON -0.1 GOTO` should give `?ILLEGAL QUANTITY` (it falls through), and `READ` of a word into a number variable should give `?TYPE MISMATCH` (it gives `?SYNTAX ERROR`, which is what a real Apple II does). `PEEK(49182)` and `PEEK(49183)` (MouseText and 80 columns) aren't there.
+- **Unit test gaps from stage 1** (*fixed in stage 4*): `ON -0.1 GOTO` should give `?ILLEGAL QUANTITY` (it falls through), and `READ` of a word into a number variable should give `?TYPE MISMATCH` (it gives `?SYNTAX ERROR`, which is what a real Apple II does). `PEEK(49182)` and `PEEK(49183)` (MouseText and 80 columns) aren't there.
 - **The kernel's copy buffer (16 KB)** is unchanged. GS/Term keeps up in every test now, and GS/BASIC's resent settings cover a replay, so a bigger `MIRROR` is a safety margin only.
+
+## Stage 4 done (6 Dec 2026)
+
+Files work, as in ProDOS BASIC, all in `gsbasic.c`. Not committed yet.
+
+**Paul's choice (6 Dec 2026):** option 3 of 3: the program commands, data files, and `BSAVE` and `BLOAD` for pictures.
+
+The commands are typed at `]` or printed after `CHR$(4)`. Names are found from the prefix (the current folder), as in the shell.
+
+| Command | What it does |
+| --- | --- |
+| `LOAD`, `SAVE`, `RUN name` | As in stage 1 |
+| `CHAIN name` | Runs another program and keeps the variables |
+| `-name` | Runs a program |
+| `OPEN name[,Ln]` | Opens a data file, and makes it if it's new. `,L` gives it records of that length |
+| `READ name[,Rn][,Bn]` | `INPUT` and `GET` now read the file. `,R` picks a record |
+| `WRITE name[,Rn][,Bn]` | `PRINT` (and `LIST`) now write to the file |
+| `APPEND name` | Opens a file at its end |
+| `POSITION name,Rn` | Skips n lines |
+| `FLUSH [name]`, `CLOSE [name]` | Writes the file to the disk; `CLOSE` also closes it. No name: all files |
+| `BSAVE name,Aaddr,Llength` | Saves memory: `BSAVE PIC,A$2000,L$2000` saves Hi-Res page 1 (type BIN) |
+| `BLOAD name[,Aaddr]` | Loads it back. With no `A`: a file of 1 KB or less goes to Lo-Res, a bigger one to Hi-Res page 1 |
+| `CATALOG [folder]` | Now with sizes and dates (and times in 80 columns); `*` marks a locked file |
+| `PREFIX [folder]` | Shows or changes the current folder |
+| `CREATE name[,Ttype]` | Makes a folder, or with `,T` an empty file of that type |
+| `DELETE`, `RENAME old,new`, `LOCK`, `UNLOCK` | As ProDOS |
+| `MON C,I,O`, `NOMON` | Shows commands, lines read from files, and lines written |
+| `PR#4`, `IN#4` | The clock, as jsbasic's ThunderClock: `INPUT "#";MO,DW,DT,HR,MN,S` |
+
+How it works:
+
+- **Data files are text files** (type TXT), one line for each `PRINT`, so GS/Edit can open them. Lines can end with Return, a new line or both.
+- **An open file is kept whole in memory,** as jsbasic does, because GS/OS writes a file only when it's closed. It's written to the disk by `CLOSE`, `FLUSH`, `RUN`, `BYE`, or when the program ends. Up to 8 files can be open, as in ProDOS.
+- **Errors are ProDOS's,** with its numbers for `PEEK(222)`: `PATH NOT FOUND` (6), `END OF DATA` (5), `FILE LOCKED` (10), `DUPLICATE FILE NAME` (19) and so on. They print without `?` and `ERROR`, as in ProDOS, and `ONERR` catches them. An error also ends `READ`, `WRITE`, `PR#4` and `IN#4`, so the message shows on the screen.
+- **`OPEN`, `READ`, `WRITE`, `APPEND` and `POSITION` are for programs,** as in ProDOS: typed at `]` they give `NOT DIRECT COMMAND`. Typed at `]`, `READ` is BASIC's own.
+- **Pictures are kept as Apple II memory:** Lo-Res at $400 to $7FF, Hi-Res pages at $2000 and $4000. So `PEEK` and `POKE` there read and change dots, and a Hi-Res picture saved on a real Apple II (`BSAVE`d from $2000, 8 KB) loads.
+- **Hi-Res colours follow the Apple II when saved.** We keep a colour for each dot, but an Apple II byte holds 7 dots and one colour bit. So a green dot is saved only on an odd column, and a violet one only on an even column. Loading back, two lit dots side by side are white, a lone dot takes its column's colour, and a dark dot between two dots of one colour takes that colour, so filled shapes stay solid. A thin white line on black comes back in green and violet dots, as on an Apple II.
+- **Ctrl-D commands now run when the `PRINT` ends.** Before, `PRINT CHR$(4);"CATALOG"` waited for the next Return.
+
+Also:
+
+- **The three gaps from stage 1 are fixed:** `ON -0.1 GOTO` gives `?ILLEGAL QUANTITY`, `READ` of a word into a number gives `?TYPE MISMATCH` (as jsbasic; a real Apple II says `?SYNTAX`), and `PEEK(49182)` and `PEEK(49183)` read MouseText and 80 columns.
+- **The Apple IIe's 80-column codes,** as jsbasic: in 80 columns and Full, `CHR$(14)` normal, `CHR$(15)` inverse, `CHR$(25)` cursor to the top left, `CHR$(26)` clears the line, and `CHR$(27)` and `CHR$(24)` turn MouseText on and off. We've no MouseText pictures, so letters still show as letters.
+
+Tested:
+
+- On the Mac (sanitisers on, a stand-in libgs with real files): all 262 of jsbasic's unit tests pass, the DOS tests included. All 90 samples give the same results as in stage 3, with no sanitiser errors. The samples that read files work: `readsector` (the star map), `basic` (options 13 and 19), and `thunderclock`.
+- My own tests: `CREATE`, `PREFIX`, `POSITION`, `GET` from a file, `LIST` into a file, `RENAME`, `LOCK` (and `DELETE` of a locked file gives 10), a missing folder (6), Lo-Res and Hi-Res `BSAVE` and `BLOAD` with `PEEK`, `POKE`, `SCRN` and `HSCRN`, `CHAIN` keeping a variable, `MON`, `SAVE` and `LOAD`, and errors typed at `]`.
+- In QEMU on a test disk, from screenshots: a program draws colour bands and a circle, `BSAVE`s it, clears the screen, `BLOAD`s it back, writes and reads a scores file; then `CATALOG` in 80 columns and `DELETE` of a missing file.
+
+Known:
+
+- **`BLOAD` with no `A` guesses the address** from the size: ProDOS keeps the address with the file, and GS/OS has nowhere to keep it.
+- **`BSAVE` saves zeros outside picture memory:** only pictures are kept as Apple II memory.
+- **The text page isn't in memory:** `PEEK` and `POKE` at $400 to $7FF read and change Lo-Res dots, not letters.
+- **`RENAME` onto a file that exists gives `DUPLICATE FILE NAME`,** as in ProDOS (jsbasic overwrites it). jsbasic's unit tests leave a `DATA2` file, so they pass only once in a folder.
 
 ## Open questions
 
