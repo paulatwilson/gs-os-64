@@ -37,6 +37,10 @@
 #include "ink.h"
 #include "keyboard.h"
 #include "windowserver.h"
+#include "loginwindow.h"
+#include "settings.h"
+#include "math.h"
+#include "date.h"
 
 #define BACKGROUND      INK_HEX(0x1C1C24)
 #define REPEAT_DELAY_MS 500           /* hold this long before a key repeats */
@@ -277,6 +281,824 @@ static void send_events(void)
     out_count = 0;
 }
 
+
+/* ==== The desktop: windows (Phase 4 stage 6, desktop-spec.md) ====
+ *
+ * In a desktop session (login posts WINDOWSERVER_DESKTOP) the window
+ * server keeps the screen: the dark desktop, the slim menu bar with the
+ * badge menu, and programs' windows stacked on it. It draws each
+ * window's frame; the inside is the program's picture, copied from its
+ * share (windowserver.h). Paul's choices: the window server draws the
+ * frame; a new window goes where its program suggests, else where that
+ * program's window was last, else cascaded; a click on a window at the
+ * back brings it forward, acting at once only on the frame. */
+
+#define BAR            INK_HEX(0x2a2a34)
+#define PANEL          INK_HEX(0x2c2c38)
+#define EDGE           INK_HEX(0x4a4a5c)
+#define TEXT           INK_HEX(0xe6e6ee)
+#define GREY_TEXT      INK_HEX(0x8a8a96)
+#define WHITE          INK_HEX(0xffffff)
+#define HIGHLIGHT      INK_HEX(0x009ddc)
+#define FRAME          INK_HEX(0x2a2a34)
+#define FRAME_BACK     INK_HEX(0x24242e)
+
+#define FONT_PATH      "System/Fonts/Ada.64"
+#define SMALL          13.0f
+#define BAR_H          24                /* points */
+#define BADGE_X        20.0f
+#define BADGE_UNIT     0.225f
+#define CLOCK_RIGHT    14.0f
+#define MENU_X         6.0f
+#define MENU_W         150.0f
+#define ITEM_H         24.0f
+#define MENU_PAD       5.0f
+#define TITLE_H        22                /* points: the title bar */
+#define EDGE_W         1                 /* points: the frame's edge */
+#define BOX            12.0f             /* close and zoom boxes */
+#define BOX_IN         8.0f              /* from the frame's side */
+#define CASCADE        24                /* points between cascaded windows */
+#define KEEP_SHOWING   40                /* points of a title bar kept on the screen */
+
+#define BELL_GONE      3                 /* a program with windows has ended */
+
+#define MAX_WINDOWS    32
+
+struct window {
+    bool used;
+    int  task;
+    u32  uid;
+    u32  number;                         /* the program's own number */
+    char box[32];
+    char title[WS_TITLE_MAX];
+    char program[24];
+    i32  x, y;                           /* the frame's top left, in dots */
+    u32  w, h;                           /* the inside, in dots */
+    int  shares[2];
+    u32 *pics[2];
+    int  shown;                          /* the picture on screen, -1 until the first SHOW */
+};
+
+static bool desktop;                     /* a desktop session is on */
+static struct ws_desktop person;
+static ink_font *font;
+static struct window windows[MAX_WINDOWS];
+static int order[MAX_WINDOWS], order_count;   /* shown windows, back to front */
+static int front = -1;                   /* the window keys go to */
+static i32 cascade_x, cascade_y;         /* points */
+
+static int scale(void) { return (int)screen.scale; }
+static i32 pts(i32 points) { return points * scale(); }
+
+/* ---- Damage: what to draw again ---- */
+
+static i32 dmg_x0, dmg_y0, dmg_x1, dmg_y1;
+static bool dmg;
+
+static void damage(i32 x, i32 y, i32 w, i32 h)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    if (!dmg) {
+        dmg_x0 = x; dmg_y0 = y; dmg_x1 = x + w; dmg_y1 = y + h;
+        dmg = true;
+        return;
+    }
+    if (x < dmg_x0) dmg_x0 = x;
+    if (y < dmg_y0) dmg_y0 = y;
+    if (x + w > dmg_x1) dmg_x1 = x + w;
+    if (y + h > dmg_y1) dmg_y1 = y + h;
+}
+
+static i32 frame_w(const struct window *w) { return (i32)w->w + 2 * pts(EDGE_W); }
+static i32 frame_h(const struct window *w) { return (i32)w->h + pts(TITLE_H) + pts(EDGE_W); }
+static i32 inside_x(const struct window *w) { return w->x + pts(EDGE_W); }
+static i32 inside_y(const struct window *w) { return w->y + pts(TITLE_H); }
+
+static void damage_window(const struct window *w)
+{
+    damage(w->x, w->y, frame_w(w), frame_h(w));
+}
+
+/* ---- Drawing ---- */
+
+static float whole(float v) { return floorf(v + 0.5f); }
+
+static float middle(float y, float size)
+{
+    float ascent = size * 0.75f, descent = size * 0.25f;
+    if (font)
+        ink_font_metrics(font, size, &ascent, &descent, NULL);
+    return whole(y + (ascent - descent) / 2);
+}
+
+static bool menu_open;
+static int menu_item = -1;
+static const char *const menu_names[3] = { "Log Out", "Restart", "Shut Down" };
+#define MENU_ITEMS 3
+
+static void draw_bar(ink_canvas *c, float ox, float oy, float sw)
+{
+    ink_rect(c, -ox, -oy, sw, BAR_H, BAR);
+    if (menu_open)
+        ink_round_rect(c, BADGE_X - 13 - ox, 2 - oy, 26, BAR_H - 4, 5, HIGHLIGHT & 0x59ffffff);
+    ink_badge(c, BADGE_X - ox, BAR_H / 2.0f - oy, BADGE_UNIT);
+    if (!font)
+        return;
+    static const char *days[7] = { "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed" };
+    static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    u64 secs = gs_time();
+    struct date_time d;
+    date_from_seconds(secs, &d);
+    char text[48];
+    snprintf(text, sizeof(text), "%s %d %s  %02d:%02d", days[(secs / 86400) % 7], d.day,
+             months[d.month - 1], d.hour, d.minute);
+    float tw = ink_text_width(font, SMALL, text);
+    ink_text(c, font, SMALL, whole(sw - CLOCK_RIGHT - tw) - ox, middle(BAR_H / 2.0f, SMALL) - oy, text, TEXT);
+    /* The person's name, left of the clock. */
+    char name[40];
+    strlcpy(name, person.name, sizeof(name));
+    if (name[0] >= 'a' && name[0] <= 'z')
+        name[0] = (char)(name[0] - 'a' + 'A');
+    float nw = ink_text_width(font, SMALL, name);
+    ink_text(c, font, SMALL, whole(sw - CLOCK_RIGHT - tw - 20 - nw) - ox, middle(BAR_H / 2.0f, SMALL) - oy,
+             name, GREY_TEXT);
+}
+
+static float menu_h(void) { return MENU_PAD * 2 + ITEM_H * MENU_ITEMS; }
+
+static void draw_menu(ink_canvas *c, float ox, float oy)
+{
+    if (!menu_open)
+        return;
+    float h = menu_h();
+    ink_round_rect(c, MENU_X - ox, BAR_H + 2 - oy, MENU_W, h, 8, EDGE);
+    ink_round_rect(c, MENU_X + 1 - ox, BAR_H + 3 - oy, MENU_W - 2, h - 2, 7, PANEL);
+    for (int i = 0; i < MENU_ITEMS; i++) {
+        float y = BAR_H + 2 + MENU_PAD + i * ITEM_H;
+        if (i == menu_item)
+            ink_round_rect(c, MENU_X + 5 - ox, y - oy, MENU_W - 10, ITEM_H, 4, HIGHLIGHT);
+        if (font)
+            ink_text(c, font, SMALL, MENU_X + 16 - ox, middle(y + ITEM_H / 2, SMALL) - oy, menu_names[i],
+                     i == menu_item ? WHITE : TEXT);
+    }
+}
+
+static void damage_menu(void)
+{
+    damage(0, 0, pts((i32)(MENU_X + MENU_W + 2)), pts((i32)(BAR_H + 4 + menu_h())));
+}
+
+/* The frame: a plain one for now (piece 4 brings the pinstripes). */
+static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy, bool is_front)
+{
+    float s = (float)scale();
+    float x = w->x / s - ox, y = w->y / s - oy;
+    float fw = frame_w(w) / s, fh = frame_h(w) / s;
+    ink_rect(c, x, y, fw, fh, EDGE);
+    ink_rect(c, x + EDGE_W, y + EDGE_W, fw - 2 * EDGE_W, TITLE_H - EDGE_W, is_front ? FRAME : FRAME_BACK);
+    float by = y + (TITLE_H - BOX) / 2;
+    ink_rect(c, x + BOX_IN, by, BOX, BOX, is_front ? ink_rainbow[3] : EDGE);              /* close: red */
+    ink_rect(c, x + fw - BOX_IN - BOX, by, BOX, BOX, is_front ? ink_rainbow[0] : EDGE);   /* zoom: green */
+    ink_rect(c, x + fw - BOX_IN - BOX + 3, by + 3, BOX - 6, BOX - 6, is_front ? FRAME : FRAME_BACK);
+    if (font && w->title[0]) {
+        float tw = ink_text_width(font, SMALL, w->title);
+        float room = fw - 2 * (BOX_IN + BOX + 8);
+        if (tw <= room)
+            ink_text(c, font, SMALL, whole(x + (fw - tw) / 2), middle(y + TITLE_H / 2.0f, SMALL),
+                     w->title, is_front ? TEXT : GREY_TEXT);
+    }
+}
+
+/* Copy the part of a window's picture inside the area being drawn. */
+static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
+{
+    i32 ix = inside_x(w), iy = inside_y(w);
+    i32 x0 = ix > rx ? ix : rx, y0 = iy > ry ? iy : ry;
+    i32 x1 = ix + (i32)w->w, y1 = iy + (i32)w->h;
+    if (x1 > rx + rw) x1 = rx + rw;
+    if (y1 > ry + rh) y1 = ry + rh;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    const u32 *pic = w->pics[w->shown];
+    u32 *dots = (u32 *)screen.pixels;
+    u32 stride = screen.row_bytes / 4;
+    for (i32 y = y0; y < y1; y++)
+        memcpy(dots + (u64)y * stride + x0, pic + (u64)(y - iy) * w->w + (x0 - ix), (u64)(x1 - x0) * 4);
+}
+
+/* Draw everything in the damaged area again, and show it. */
+static void paint(void)
+{
+    if (!dmg || !have_screen) {
+        dmg = false;
+        return;
+    }
+    dmg = false;
+    i32 s = scale();
+    /* Whole points, so shapes and text land where they would on the full screen. */
+    i32 x0 = dmg_x0 / s * s, y0 = dmg_y0 / s * s;
+    i32 x1 = (dmg_x1 + s - 1) / s * s, y1 = (dmg_y1 + s - 1) / s * s;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (i32)screen.width) x1 = (i32)screen.width;
+    if (y1 > (i32)screen.height) y1 = (i32)screen.height;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+
+    ink_canvas c;
+    u32 stride = screen.row_bytes / 4;
+    ink_canvas_init(&c, (u32 *)screen.pixels + (u64)y0 * stride + x0, x1 - x0, y1 - y0, (int)stride, s);
+    float ox = (float)(x0 / s), oy = (float)(y0 / s);
+    ink_fill(&c, BACKGROUND);
+    if (desktop) {
+        for (int i = 0; i < order_count; i++) {
+            const struct window *w = &windows[order[i]];
+            if (w->x >= x1 || w->y >= y1 || w->x + frame_w(w) <= x0 || w->y + frame_h(w) <= y0)
+                continue;
+            draw_frame(&c, w, ox, oy, order[i] == front);
+            draw_inside(w, x0, y0, x1 - x0, y1 - y0);
+        }
+        draw_bar(&c, ox, oy, (float)screen.width / s);
+        draw_menu(&c, ox, oy);
+    }
+    gs_screen_show((u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0));
+}
+
+static void paint_all(void)
+{
+    damage(0, 0, (i32)screen.width, (i32)screen.height);
+    paint();
+}
+
+/* ---- Telling programs ---- */
+
+static void tell(struct window *w, u8 kind, u16 code, i32 x, i32 y, const u32 *chars, int n)
+{
+    struct ws_window_events e;
+    memset(&e, 0, sizeof(e));
+    e.kind = WINDOWSERVER_WINDOW_EVENTS;
+    e.window = w->number;
+    e.count = 1;
+    struct ws_event *ev = &e.events[0];
+    ev->kind = kind;
+    ev->code = code;
+    ev->mods = mods;
+    ev->x = x;
+    ev->y = y;
+    for (int i = 0; i < n && i < 2; i++)
+        ev->chars[ev->count++] = chars[i];
+    gs_box_post(w->box, &e, (u32)(3 * sizeof(u32) + sizeof(struct ws_event)));
+}
+
+static void set_front(int i)
+{
+    if (front == i)
+        return;
+    if (front >= 0) {
+        tell(&windows[front], WS_BACK, 0, 0, 0, NULL, 0);
+        damage_window(&windows[front]);
+    }
+    front = i;
+    if (i >= 0) {
+        /* to the top of the stack */
+        int at = -1;
+        for (int k = 0; k < order_count; k++)
+            if (order[k] == i)
+                at = k;
+        if (at >= 0) {
+            for (int k = at; k < order_count - 1; k++)
+                order[k] = order[k + 1];
+            order[order_count - 1] = i;
+        }
+        tell(&windows[i], WS_FRONT, 0, 0, 0, NULL, 0);
+        damage_window(&windows[i]);
+    }
+}
+
+/* ---- Where windows go ---- */
+
+static void window_settings_path(char *out, usize size)
+{
+    snprintf(out, size, "%s/Settings/Windows.ini", person.home);
+}
+
+static i32 number(const char *t)
+{
+    while (*t == ' ')
+        t++;
+    bool minus = *t == '-';
+    if (minus)
+        t++;
+    i32 n = 0;
+    while (*t >= '0' && *t <= '9' && n < 100000)
+        n = n * 10 + (*t++ - '0');
+    return minus ? -n : n;
+}
+
+static bool remembered(const char *program, i32 *x, i32 *y)
+{
+    char path[260], value[64];
+    window_settings_path(path, sizeof(path));
+    gs_settings *s = gs_settings_open_file(path);
+    if (!s)
+        return false;
+    bool ok = gs_settings_text(s, program, value, sizeof(value), "") && value[0];
+    gs_settings_close(s);
+    if (!ok)
+        return false;
+    char *comma = strchr(value, ',');
+    if (!comma)
+        return false;
+    *x = number(value);
+    *y = number(comma + 1);
+    return true;
+}
+
+static void remember(const struct window *w)
+{
+    char path[260], value[64];
+    window_settings_path(path, sizeof(path));
+    struct gs_file_info info;
+    bool existed = gs_info(path, &info) == GS_OK;
+    gs_settings *s = gs_settings_open_file(path);
+    if (!s)
+        return;
+    snprintf(value, sizeof(value), "%d, %d", (int)(w->x / scale()), (int)(w->y / scale()));
+    gs_settings_set_text(s, w->program, value);
+    gs_settings_save(s);
+    gs_settings_close(s);
+    if (!existed)
+        gs_set_owner(path, person.uid, person.group);   /* the person's own file */
+}
+
+/* Keep a frame (x, y in dots) on the screen: below the menu bar, and all
+ * of it showing if it fits; otherwise enough of its title bar to grab. */
+static void keep_on_screen(const struct window *w, i32 *x, i32 *y, bool whole_window)
+{
+    i32 sw = (i32)screen.width, sh = (i32)screen.height, s = scale();
+    i32 fw = frame_w(w), fh = frame_h(w);
+    if (whole_window && fw <= sw) {
+        if (*x + fw > sw) *x = sw - fw;
+        if (*x < 0) *x = 0;
+    } else {
+        if (*x > sw - pts(KEEP_SHOWING)) *x = sw - pts(KEEP_SHOWING);
+        if (*x + fw < pts(KEEP_SHOWING)) *x = pts(KEEP_SHOWING) - fw;
+    }
+    if (whole_window && fh <= sh - pts(BAR_H) && *y + fh > sh)
+        *y = sh - fh;
+    if (*y > sh - pts(TITLE_H)) *y = sh - pts(TITLE_H);
+    if (*y < pts(BAR_H)) *y = pts(BAR_H);
+    *x = *x / s * s;
+    *y = *y / s * s;
+}
+
+static bool program_has_window(int task, int except)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++)
+        if (i != except && windows[i].used && windows[i].task == task)
+            return true;
+    return false;
+}
+
+static void place(struct window *w, int index, const struct ws_new_window *m)
+{
+    i32 x, y;
+    if (m->place == WS_PLACE_AT) {
+        x = pts(m->x) - pts(EDGE_W);
+        y = pts(m->y) - pts(TITLE_H);
+    } else if (m->place == WS_PLACE_CENTRE) {
+        x = ((i32)screen.width - frame_w(w)) / 2;
+        y = pts(BAR_H) + ((i32)screen.height - pts(BAR_H) - frame_h(w)) / 3;
+    } else if (!program_has_window(w->task, index) && remembered(w->program, &x, &y)) {
+        x = pts(x);
+        y = pts(y);
+    } else {
+        /* Cascade: each a little down and right of the last; back to the
+         * start when one wouldn't fit. */
+        if (cascade_x == 0 || pts(cascade_x) + frame_w(w) > (i32)screen.width ||
+            pts(cascade_y) + frame_h(w) > (i32)screen.height) {
+            cascade_x = 40;
+            cascade_y = BAR_H + 20;
+        }
+        x = pts(cascade_x);
+        y = pts(cascade_y);
+        cascade_x += CASCADE;
+        cascade_y += CASCADE;
+    }
+    keep_on_screen(w, &x, &y, true);
+    w->x = x;
+    w->y = y;
+}
+
+/* ---- Windows coming and going ---- */
+
+static int find_window(int task, u32 number)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++)
+        if (windows[i].used && windows[i].task == task && windows[i].number == number)
+            return i;
+    return -1;
+}
+
+static void remove_window(int i)
+{
+    struct window *w = &windows[i];
+    if (w->shown >= 0)
+        damage_window(w);
+    for (int k = 0; k < 2; k++)
+        if (w->shares[k] > 0)
+            gs_share_drop(w->shares[k]);
+    int at = -1;
+    for (int k = 0; k < order_count; k++)
+        if (order[k] == i)
+            at = k;
+    if (at >= 0) {
+        for (int k = at; k < order_count - 1; k++)
+            order[k] = order[k + 1];
+        order_count--;
+    }
+    memset(w, 0, sizeof(*w));
+    if (front == i) {
+        front = -1;
+        if (order_count)
+            set_front(order[order_count - 1]);
+    }
+}
+
+static bool share_in_use(int share)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++)
+        if (windows[i].used && (windows[i].shares[0] == share || windows[i].shares[1] == share))
+            return true;
+    return false;
+}
+
+static bool new_window(const struct gs_message *msg, const struct ws_new_window *m)
+{
+    if (find_window(msg->from_task, m->window) >= 0)
+        return false;                                /* that number is in use */
+    i32 sw = (i32)screen.width / scale(), sh = (i32)screen.height / scale();
+    if (m->width == 0 || m->height == 0 || (i32)m->width > sw || (i32)m->height > sh)
+        return false;
+    int i = 0;
+    while (i < MAX_WINDOWS && windows[i].used)
+        i++;
+    if (i == MAX_WINDOWS)
+        return false;
+    struct window *w = &windows[i];
+    memset(w, 0, sizeof(*w));
+    w->task = msg->from_task;
+    w->uid = msg->from_user;
+    w->number = m->window;
+    w->w = m->width * (u32)scale();
+    w->h = m->height * (u32)scale();
+    w->shown = -1;
+    memcpy(w->box, m->box, sizeof(w->box));
+    w->box[sizeof(w->box) - 1] = '\0';
+    memcpy(w->title, m->title, sizeof(w->title));
+    w->title[sizeof(w->title) - 1] = '\0';
+
+    for (int k = 0; k < 2; k++) {
+        struct gs_share_info info;
+        if (m->shares[k] <= 0 || share_in_use(m->shares[k]) ||
+            gs_share_open(m->shares[k], &info) != GS_OK) {
+            for (int j = 0; j < k; j++)
+                gs_share_drop(w->shares[j]);
+            memset(w, 0, sizeof(*w));
+            return false;
+        }
+        w->shares[k] = m->shares[k];
+        w->pics[k] = (u32 *)info.address;
+        if (info.bytes < (u64)w->w * w->h * 4) {     /* too small for the size asked */
+            for (int j = 0; j <= k; j++)
+                gs_share_drop(w->shares[j]);
+            memset(w, 0, sizeof(*w));
+            return false;
+        }
+    }
+    struct gs_task_info list[32];
+    int n = gs_tasks(list, 32);
+    for (int k = 0; k < n; k++)
+        if (list[k].id == w->task)
+            strlcpy(w->program, list[k].name, sizeof(w->program));
+    w->used = true;
+    place(w, i, m);
+    if (gs_bell_on_end(w->task, BELL_GONE) == GS_ERR_NO_TASK)
+        remove_window(i);                            /* it's gone already */
+    return true;
+}
+
+static void show_window(const struct gs_message *msg, const struct ws_show *m)
+{
+    int i = find_window(msg->from_task, m->window);
+    if (i < 0 || m->which > 1)
+        return;
+    struct window *w = &windows[i];
+    int old = w->shown;
+    w->shown = (int)m->which;
+    if (old < 0) {
+        order[order_count++] = i;                    /* it appears, at the front */
+        set_front(i);
+        damage_window(w);
+    } else {
+        i32 x = m->x, y = m->y, wd = m->w, ht = m->h;
+        if (x < 0) { wd += x; x = 0; }
+        if (y < 0) { ht += y; y = 0; }
+        if (x + wd > (i32)w->w) wd = (i32)w->w - x;
+        if (y + ht > (i32)w->h) ht = (i32)w->h - y;
+        damage(inside_x(w) + x, inside_y(w) + y, wd, ht);
+    }
+    if (old >= 0 && old != w->shown)
+        tell(w, WS_FREE, (u16)old, 0, 0, NULL, 0);
+}
+
+static void windows_gone(void)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++)
+        if (windows[i].used && gs_bell_on_end(windows[i].task, BELL_GONE) == GS_ERR_NO_TASK)
+            remove_window(i);
+}
+
+static void start_desktop(const struct ws_desktop *d)
+{
+    person = *d;
+    person.name[sizeof(person.name) - 1] = '\0';
+    person.home[sizeof(person.home) - 1] = '\0';
+    desktop = true;
+    cascade_x = 0;
+    if (!font) {
+        char path[300], why[120];
+        struct gs_volume_info vol;
+        if (gs_volume(&vol) == GS_OK) {
+            snprintf(path, sizeof(path), "/%s/%s", vol.name, FONT_PATH);
+            font = ink_open_font(path, why, sizeof(why));
+            if (!font)
+                printf(C_GREY "  [windowserver] %s %s, so there's no text" C_RESET "\n", FONT_PATH, why);
+        }
+    }
+    if (have_screen)
+        paint_all();
+}
+
+static void end_desktop(void)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++)
+        if (windows[i].used)
+            remove_window(i);
+    desktop = false;
+    menu_open = false;
+    front = -1;
+    if (have_screen)
+        paint_all();
+}
+
+/* ---- The pointer on the desktop ---- */
+
+enum { PART_NONE, PART_TITLE, PART_CLOSE, PART_ZOOM, PART_INSIDE };
+
+static int window_at(i32 x, i32 y, int *part)
+{
+    for (int k = order_count - 1; k >= 0; k--) {
+        const struct window *w = &windows[order[k]];
+        if (x < w->x || y < w->y || x >= w->x + frame_w(w) || y >= w->y + frame_h(w))
+            continue;
+        i32 s = scale();
+        i32 by = w->y + pts(TITLE_H) / 2 - (i32)(BOX * s) / 2;
+        if (y < inside_y(w)) {
+            *part = PART_TITLE;
+            if (y >= by && y < by + (i32)(BOX * s)) {
+                if (x >= w->x + (i32)(BOX_IN * s) - s && x < w->x + (i32)((BOX_IN + BOX) * s) + s)
+                    *part = PART_CLOSE;
+                else if (x >= w->x + frame_w(w) - (i32)((BOX_IN + BOX) * s) - s &&
+                         x < w->x + frame_w(w) - (i32)(BOX_IN * s) + s)
+                    *part = PART_ZOOM;
+            }
+        } else {
+            *part = PART_INSIDE;
+        }
+        return order[k];
+    }
+    *part = PART_NONE;
+    return -1;
+}
+
+static int dragging = -1;                /* the window whose title bar is held */
+static i32 drag_dx, drag_dy;
+static int captured = -1;                /* the window a press inside went to, until let go */
+static int close_pressed = -1;           /* close box pressed, acts when let go over it */
+
+static int menu_item_at(i32 x, i32 y)
+{
+    float px = (float)x / scale(), py = (float)y / scale();
+    if (px < MENU_X || px >= MENU_X + MENU_W || py < BAR_H + 2 + MENU_PAD)
+        return -1;
+    int i = (int)((py - (BAR_H + 2 + MENU_PAD)) / ITEM_H);
+    return i < MENU_ITEMS ? i : -1;
+}
+
+static void tell_login(u32 kind)
+{
+    struct login_message m;
+    memset(&m, 0, sizeof(m));
+    m.kind = kind;
+    gs_box_post(LOGIN_BOX, &m, sizeof(m));
+}
+
+static void choose(int item)
+{
+    menu_open = false;
+    menu_item = -1;
+    damage_menu();
+    if (item == 0)
+        tell_login(LOGIN_LOG_OUT);
+    else if (item == 1)
+        tell_login(LOGIN_RESTART);
+    else if (item == 2)
+        tell_login(LOGIN_SHUT_DOWN);
+}
+
+static void desktop_button(bool down, u16 button)
+{
+    i32 x = (i32)at_x, y = (i32)at_y;
+    if (button != 1) {
+        if (captured >= 0)
+            tell(&windows[captured], down ? WS_BUTTON_DOWN : WS_BUTTON_UP, button,
+                 x - inside_x(&windows[captured]), y - inside_y(&windows[captured]), NULL, 0);
+        return;
+    }
+    if (!down) {
+        if (dragging >= 0) {
+            remember(&windows[dragging]);
+            dragging = -1;
+        }
+        if (close_pressed >= 0) {
+            int part, i = window_at(x, y, &part);
+            if (i == close_pressed && part == PART_CLOSE)
+                tell(&windows[i], WS_CLOSE, 0, 0, 0, NULL, 0);
+            close_pressed = -1;
+        }
+        if (captured >= 0) {
+            struct window *w = &windows[captured];
+            tell(w, WS_BUTTON_UP, button, x - inside_x(w), y - inside_y(w), NULL, 0);
+            captured = -1;
+        }
+        if (menu_open && menu_item_at(x, y) >= 0)
+            choose(menu_item_at(x, y));
+        return;
+    }
+
+    /* The menu bar and the badge menu. */
+    if (menu_open) {
+        int item = menu_item_at(x, y);
+        if (item >= 0) {
+            choose(item);
+            return;
+        }
+        menu_open = false;
+        damage_menu();
+        if (y < pts(BAR_H))
+            return;                      /* a click on the badge again closes it */
+    } else if (y < pts(BAR_H)) {
+        if (x < pts((i32)(BADGE_X + 14))) {
+            menu_open = true;
+            menu_item = -1;
+            damage_menu();
+        }
+        return;
+    }
+
+    int part, i = window_at(x, y, &part);
+    if (i < 0)
+        return;
+    bool was_front = i == front;
+    set_front(i);
+    switch (part) {
+    case PART_TITLE:
+        dragging = i;
+        drag_dx = x - windows[i].x;
+        drag_dy = y - windows[i].y;
+        break;
+    case PART_CLOSE:
+        close_pressed = i;
+        break;
+    case PART_ZOOM:
+        break;                           /* zooming comes with resizing (piece 3) */
+    case PART_INSIDE:
+        if (was_front) {                 /* a window at the back only comes forward */
+            captured = i;
+            struct window *w = &windows[i];
+            tell(w, WS_BUTTON_DOWN, button, x - inside_x(w), y - inside_y(w), NULL, 0);
+        }
+        break;
+    }
+}
+
+static void desktop_moved(void)
+{
+    i32 x = (i32)at_x, y = (i32)at_y;
+    if (dragging >= 0) {
+        struct window *w = &windows[dragging];
+        i32 nx = x - drag_dx, ny = y - drag_dy;
+        keep_on_screen(w, &nx, &ny, false);
+        if (nx != w->x || ny != w->y) {
+            damage_window(w);
+            w->x = nx;
+            w->y = ny;
+            damage_window(w);
+        }
+    } else if (captured >= 0) {
+        struct window *w = &windows[captured];
+        tell(w, WS_MOVED, 0, x - inside_x(w), y - inside_y(w), NULL, 0);
+    } else if (menu_open) {
+        int item = menu_item_at(x, y);
+        if (item != menu_item) {
+            menu_item = item;
+            damage_menu();
+        }
+    }
+}
+
+/* A key on the desktop: Esc closes the badge menu; otherwise it goes to
+ * the front window. */
+static void desktop_key(u16 code, const u32 *chars, int n)
+{
+    if (menu_open) {
+        if (code == GS_USB_ESCAPE) {
+            menu_open = false;
+            damage_menu();
+        }
+        return;
+    }
+    if (front >= 0)
+        tell(&windows[front], WS_KEY, code, 0, 0, chars, n);
+}
+
+/* A letter about windows or the desktop. */
+static void window_letter(const struct gs_message *m, u32 kind)
+{
+    if (kind == WINDOWSERVER_DESKTOP || kind == WINDOWSERVER_DESKTOP_END) {
+        if (m->from_user != GS_UID_SYSTEM)
+            return;                      /* only login says so */
+        if (kind == WINDOWSERVER_DESKTOP && m->length >= sizeof(struct ws_desktop)) {
+            struct ws_desktop d;
+            memcpy(&d, m->data, sizeof(d));
+            start_desktop(&d);
+        } else if (kind == WINDOWSERVER_DESKTOP_END) {
+            end_desktop();
+        }
+        return;
+    }
+    /* Windows: only the desktop's person, or the system, and not while
+     * the screen is lent. A window that can't be shown is refused, so
+     * its program isn't left waiting. */
+    bool allowed = desktop && lend == LEND_NONE && (m->from_user == person.uid || m->from_user == GS_UID_SYSTEM);
+    if (kind == WINDOWSERVER_NEW_WINDOW) {
+        if (m->length < sizeof(struct ws_new_window))
+            return;
+        struct ws_new_window w;
+        memcpy(&w, m->data, sizeof(w));
+        w.box[sizeof(w.box) - 1] = '\0';
+        if (!allowed || !new_window(m, &w)) {
+            struct window refused;
+            memset(&refused, 0, sizeof(refused));
+            refused.number = w.window;
+            memcpy(refused.box, w.box, sizeof(refused.box));
+            tell(&refused, WS_REFUSED, 0, 0, 0, NULL, 0);
+        }
+        return;
+    }
+    if (!allowed)
+        return;
+    switch (kind) {
+    case WINDOWSERVER_SHOW:
+        if (m->length >= sizeof(struct ws_show)) {
+            struct ws_show s;
+            memcpy(&s, m->data, sizeof(s));
+            show_window(m, &s);
+        }
+        break;
+    case WINDOWSERVER_CLOSE_WINDOW:
+    case WINDOWSERVER_SET_TITLE:
+        if (m->length >= sizeof(struct ws_window)) {
+            struct ws_window w;
+            memcpy(&w, m->data, sizeof(w));
+            int i = find_window(m->from_task, w.window);
+            if (i < 0)
+                break;
+            if (kind == WINDOWSERVER_CLOSE_WINDOW) {
+                remove_window(i);
+            } else {
+                memcpy(windows[i].title, w.title, sizeof(windows[i].title));
+                windows[i].title[sizeof(windows[i].title) - 1] = '\0';
+                damage(windows[i].x, windows[i].y, frame_w(&windows[i]), pts(TITLE_H));
+            }
+        }
+        break;
+    }
+}
+
 static void key(u16 code, bool repeat)
 {
     u32 out[2];
@@ -286,6 +1108,10 @@ static void key(u16 code, bool repeat)
             type_into_console(code, out, n);
         else
             queue(WS_KEY, code, out, n);
+        return;
+    }
+    if (desktop && have_screen) {
+        desktop_key(code, out, n);
         return;
     }
     if (!have_screen || repeat)
@@ -317,12 +1143,16 @@ static void handle(const struct gs_input_event *e)
         /* 0 is the left (top) edge of the screen, 65535 the right (bottom). */
         move_pointer(((i64)e->x * screen.width + 32767) / 65535, ((i64)e->y * screen.height + 32767) / 65535);
         moved = true;
+        if (desktop && have_screen)
+            desktop_moved();
         break;
     case GS_INPUT_MOVE:
         /* One mouse step is one dot for now; speed and acceleration
          * come with the Mouse panel. */
         move_pointer(at_x + e->x, at_y + e->y);
         moved = true;
+        if (desktop && have_screen)
+            desktop_moved();
         break;
     case GS_INPUT_BUTTON_DOWN:
     case GS_INPUT_BUTTON_UP:
@@ -335,12 +1165,16 @@ static void handle(const struct gs_input_event *e)
         }
         if (!have_screen)
             break;                    /* GS/Term has no use for clicks yet */
+        if (desktop) {
+            desktop_button(e->kind == GS_INPUT_BUTTON_DOWN, e->code);
+            break;
+        }
         printf(C_GREY "  [windowserver] %s button %s at %ld, %ld" C_RESET "\n", button_name(e->code),
                e->kind == GS_INPUT_BUTTON_DOWN ? "down" : "up", at_x, at_y);
         break;
     case GS_INPUT_WHEEL:
-        if (!have_screen)
-            break;
+        if (!have_screen || desktop)
+            break;                    /* scrolling comes with scroll bars */
         printf(C_GREY "  [windowserver] wheel %d across, %d down" C_RESET "\n", (int)e->x, (int)e->y);
         break;
     case GS_INPUT_KEY_DOWN:
@@ -411,10 +1245,7 @@ static void take_screen(void)
     have_screen = true;
     ink_canvas_init(&canvas, (u32 *)screen.pixels, (int)screen.width, (int)screen.height,
                     (int)(screen.row_bytes / 4), (int)screen.scale);
-    ink_fill(&canvas, BACKGROUND);
-    int x, y, w, h;
-    if (ink_take_changed(&canvas, &x, &y, &w, &h))
-        gs_screen_show((u32)x, (u32)y, (u32)w, (u32)h);
+    paint_all();                       /* the desktop, or plain grey */
     show_pointer();
 }
 
@@ -499,7 +1330,9 @@ int main(int argc, char **argv)
     if (!err)
         gs_screen_close();             /* take_screen opens it properly */
 
-    int box = gs_box_open(WINDOWSERVER_BOX, GS_POST_SYSTEM);
+    /* Anyone may post: programs ask for windows. Lending the screen and
+     * the desktop session are still for system programs only. */
+    int box = gs_box_open(WINDOWSERVER_BOX, GS_POST_ANYONE);
     if (box < 0)
         printf(C_RED "  [windowserver] can't open its letterbox: %s" C_RESET "\n", gs_error_text(box));
     else
@@ -529,7 +1362,20 @@ int main(int argc, char **argv)
         u64 now = gs_uptime(), wait = GS_FOREVER;
         if (held)
             wait = next_repeat > now ? next_repeat - now : 0;
-        u32 rang = gs_bell_wait(GS_BELL(BELL_INPUT) | GS_BELL(BELL_BOX) | GS_BELL(BELL_SCREEN), wait);
+        if (desktop) {                 /* the menu bar's clock, each minute */
+            u64 to_minute = (60 - gs_time() % 60) * 1000;
+            if (to_minute < wait)
+                wait = to_minute;
+        }
+        u32 rang = gs_bell_wait(GS_BELL(BELL_INPUT) | GS_BELL(BELL_BOX) | GS_BELL(BELL_SCREEN) |
+                                GS_BELL(BELL_GONE), wait);
+        static u64 last_minute;
+        if (desktop && gs_time() / 60 != last_minute) {
+            last_minute = gs_time() / 60;
+            damage(0, 0, (i32)screen.width, pts(BAR_H));
+        }
+        if (rang & GS_BELL(BELL_GONE))
+            windows_gone();
 
         if (rang & GS_BELL(BELL_INPUT)) {
             int n;
@@ -558,17 +1404,26 @@ int main(int argc, char **argv)
             struct gs_message m;
             int len;
             while ((len = gs_box_collect(box, &m, 0)) >= 0) {
-                if (len < (int)sizeof(struct windowserver_message) || m.from_user != GS_UID_SYSTEM)
-                    continue;                  /* not one of ours */
-                struct windowserver_message w;
-                memcpy(&w, m.data, sizeof(w));
-                if (w.kind == WINDOWSERVER_LEND_SCREEN)
+                if (len < (int)sizeof(u32))
+                    continue;
+                u32 kind;
+                memcpy(&kind, m.data, sizeof(kind));
+                if (kind == WINDOWSERVER_LEND_SCREEN) {
+                    if (len < (int)sizeof(struct windowserver_message) || m.from_user != GS_UID_SYSTEM)
+                        continue;              /* only system programs borrow the screen */
+                    struct windowserver_message w;
+                    memcpy(&w, m.data, sizeof(w));
                     asked_to_lend(&w);
+                } else {
+                    window_letter(&m, kind);
+                }
             }
         }
 
         /* The screen has been given back. */
         if ((rang & GS_BELL(BELL_SCREEN)) && !have_screen)
             screen_free();
+
+        paint();                       /* whatever changed on the desktop */
     }
 }

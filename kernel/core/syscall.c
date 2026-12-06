@@ -15,6 +15,7 @@
 #include "screen.h"
 #include "input.h"
 #include "letterbox.h"
+#include "share.h"
 #include "sound.h"
 #include "kernel.h"
 #include "hal.h"
@@ -725,6 +726,11 @@ static i64 bell_call(struct process *p, u64 op, u64 a1, u64 a2)
 {
     if (op == GS_BELL_WAIT)
         return (i64)task_bell_wait((u32)a1, a2);
+    if (op == GS_BELL_ON_END) {
+        if ((i64)a2 < -1 || (i64)a2 > 31)
+            return GS_ERR_BAD_CALL;
+        return task_watch(task_current()->id, (int)a1, (i64)a2 < 0 ? 0 : GS_BELL(a2));
+    }
     if (op != GS_BELL_RING)
         return GS_ERR_BAD_CALL;
     u64 flags = irq_save();
@@ -837,6 +843,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_SOUND:       r = sound_call(p, a0, a1); break;
     case GS_CALL_INPUT:       r = input_call(p, a0, a1, a2, a3); break;
     case GS_CALL_BELL:        r = bell_call(p, a0, a1, a2); break;
+    case GS_CALL_SHARE:       r = share_call(p, a0, a1, a2, a3); break;
     case GS_CALL_WAIT_HOTKEY: console_wait_hotkey(); r = GS_OK; break;
     case GS_CALL_READ_KEY:    r = console_read_key(a0); break;
     case GS_CALL_NEW_MEMORY:  r = memory_new(p, a0); break;

@@ -99,6 +99,20 @@ and the Toolbox for windowed programs.
   waits on a bell (a letterbox, the keyboard, the screen coming free),
   then `gs_bell_wait` sleeps until one rings. The window server uses
   them, so it only wakes when there's something to do.
+- **Shares** (Phase 4 stage 6, 6 Dec 2026): memory two programs can
+  both see. A program makes one (`gs_share_make`), gives it to another
+  program (`gs_share_give`, read-only if it likes) and posts it the
+  number; that program opens it (`gs_share_open`) and sees the same
+  pages. It lasts until everyone has dropped it (`gs_share_drop`) or
+  ended. The maker pays for it. A window's pictures will reach the
+  window server this way. Code: `kernel/core/share.c`.
+- **Windows** (Phase 4 stage 6, piece 2, 6 Dec 2026): in Desktop mode the
+  screen shows an empty desktop with the menu bar (Log Out, Restart,
+  Shut Down in the badge menu). Programs open windows with
+  `gs_window_new` (`windowserver.h`); the window server stacks them,
+  draws their frames, and lets them be dragged, brought forward and
+  closed. Try `windowtest` from the serial line (`/Apps/Window Test`,
+  temporary). CLI mode is unchanged.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
   later. Done so far: the screen grid, which sends only what changed,
@@ -247,46 +261,89 @@ and the Toolbox for windowed programs.
 
 ## Run it on your Mac
 
-You only need to do steps 1 and 2 once.
+### Set up (once)
 
-**1. Install Homebrew** (skip if you have it)
+1. **Install Homebrew**, the Mac's tool installer: follow the steps at
+   https://brew.sh
+2. **Install the tools GS/OS 64 is built with.** In Terminal, type:
+   ```
+   brew install qemu llvm lld
+   ```
+3. **Check you have Python 3:**
+   ```
+   python3 --version
+   ```
+   If it isn't there, your Mac offers to install Apple's command line
+   tools. Say yes, then try again.
+4. **Go to the GS/OS 64 folder** (wherever you put it):
+   ```
+   cd ~/Documents/gs-os-64
+   ```
+5. **Build it:**
+   ```
+   make
+   ```
+   The first time takes a few minutes and needs the internet: it sets
+   up the font tools, builds everything, and makes GS/OS 64's disk,
+   `hard-disk.img`.
 
-Follow the instructions at https://brew.sh
+### Start it
 
-**2. Install the tools**
+Always from the GS/OS 64 folder in Terminal. `make run` builds anything
+that has changed first, so after an update just run it again.
 
-```
-brew install qemu llvm lld
-```
+| To start GS/OS 64…                     | Type                          |
+| -------------------------------------- | ----------------------------- |
+| in a window (the usual way)            | `make run`                    |
+| in a window of another size            | `make run SCREEN=3840x2160` (see Screen sizes below) |
+| with no window, in Terminal only       | `make run-text`               |
+| on a fresh, empty disk                 | `make new-disk`, then `make run` |
 
-**3. Build and run**
+`make new-disk` throws away everything on the old disk, people and
+files included.
 
-Open Terminal in the `gsos64` folder, then type:
+### The first time: make your account
 
-```
-make run
-```
+A new disk has nobody on it yet. The window says "Welcome to GS/OS 64.
+Finish setting up in the terminal." In Terminal, answer the questions:
 
-A QEMU window opens showing the GS/OS screen: the startup screen and
-its chime, through your Mac's speakers, then the login screen: click
-your icon and type your password. The shell then appears in the window
-(in Desktop mode too, until the desktop is built).
+1. your user name
+2. a password, typed twice
+3. a colour (1 to 6)
+4. 1 for the command line (CLI), or 2 for the desktop (not built yet,
+   so you get the command line for now)
 
-Terminal (the serial line) shows the start-up messages, then keeps
-quiet while GS/OS is on the screen: "GS/OS 64 is on the screen. Press
-Return here to use this terminal." Press Return there and the login (or
-your session, as it stands) appears in Terminal too, and you can type
-in either. It also comes back by itself if the screen stops working,
-and it always shows messages about programs that were stopped. For no
-window at all, use `make run-text`: then Terminal is the only way in,
-as before.
+Then log in in the window.
 
-**Screen sizes.** GS/OS uses whatever size the window asks for. From
-2560 by 1440 up, it draws 2 dots for every point, so things stay their
-usual size and look sharper (like a Mac's Retina screen). On a Mac,
-`make run` uses 2560 by 1440, which gives a window about 1280 by 720
-on a Retina screen. Elsewhere it uses 1920 by 1080. To pick another
-size, add `SCREEN=` with the width and height:
+### What you'll see
+
+- The startup screen and the chime, then the login screen.
+- **To log in:** click your picture (or use the arrow keys and press
+  Return), type your password, and press Return.
+- The command line appears in the window. Type `help` to see the
+  commands.
+- **Terminal** shows the start-up messages, then "GS/OS 64 is on the
+  screen. Press Return here to use this terminal." Press Return there
+  if you'd like the command line in Terminal too; you can then type in
+  either. Terminal also comes back by itself if the window stops
+  working, and always shows messages about programs that were stopped.
+
+### Stop it
+
+- Type `logout`, then choose **Shut Down** from the disk badge at the
+  top left of the login screen.
+- Or, in Terminal: press `Ctrl-]`, let go, then press `X`. Closing the
+  window does the same. (QEMU normally uses Ctrl-A for this; GS/OS 64
+  changes it so Ctrl-A can reach programs, for Select All.)
+
+### Screen sizes
+
+GS/OS uses whatever size the window asks for. From 2560 by 1440 up, it
+draws 2 dots for every point, so things stay their usual size and look
+sharper (like a Mac's Retina screen). On a Mac, `make run` uses 2560 by
+1440, which gives a window about 1280 by 720 on a Retina screen.
+Elsewhere it uses 1920 by 1080. To pick another size, add `SCREEN=`
+with the width and height:
 
 | Command                        | Size        | Dots a point | On a Retina Mac          |
 | ------------------------------ | ----------- | ------------ | ------------------------ |
@@ -300,11 +357,6 @@ back to 1920 by 1080. Terminal's start-up list shows what it chose, e.g.
 `Screen: 2560 by 1440, 32-bit colour (14 MB), 2 dots a point`.
 Resizing the window afterwards stretches the picture (and distorts the
 pointer); choose the size you want with `SCREEN=` instead.
-
-**4. Quit**
-
-Press `Ctrl-]`, let go, then press `X` (or close the QEMU window). (QEMU normally uses Ctrl-A for
-this; GS/OS 64 changes it so Ctrl-A can reach programs, for Select All.)
 
 ## Commands
 

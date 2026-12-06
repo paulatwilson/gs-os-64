@@ -275,6 +275,16 @@ i64 letterbox_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
     case GS_BOX_CLOSE:   return box_close(me, a1);
     case GS_BOX_POST:    return box_post(p, me, a1);
     case GS_BOX_COLLECT: return box_collect(p, me, a1, a2, a3);
+    case GS_BOX_OWNER: {
+        char name[GS_BOX_NAME + 1];
+        if (copy_string_in(p, name, a1, sizeof(name)))
+            return GS_ERR_BAD_ADDRESS;
+        lock_take(&boxes_lock);
+        int i = find(name);
+        i64 r = i < 0 ? GS_ERR_NOT_FOUND : boxes[i].task;
+        lock_give(&boxes_lock);
+        return r;
+    }
     case GS_BOX_BELL: {
         if (a1 >= MAX_BOXES || (i64)a2 < -1 || (i64)a2 > 31)
             return a1 >= MAX_BOXES ? GS_ERR_NOT_FOUND : GS_ERR_BAD_CALL;

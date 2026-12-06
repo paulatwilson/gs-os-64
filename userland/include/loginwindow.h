@@ -39,6 +39,8 @@
 #define LOGIN_GO_AWAY        6     /* someone logged in on serial: fade and end */
 #define LOGIN_PEOPLE_CHANGED 7     /* read the list of people again */
 #define LOGIN_ON_SCREEN      8     /* the login screen is showing */
+/* The window server to login, from the desktop's badge menu */
+#define LOGIN_LOG_OUT        9     /* end the session (Restart and Shut Down use LOGIN_RESTART and _SHUT_DOWN) */
 
 struct login_message {
     u32  kind;                     /* LOGIN_... */

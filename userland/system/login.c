@@ -25,6 +25,7 @@
 #include "accounts.h"
 #include "settings.h"
 #include "loginwindow.h"
+#include "windowserver.h"
 
 /* Bells: login sleeps until a key comes on serial or a letter comes. */
 #define BELL_KEY 0
@@ -200,7 +201,7 @@ static void setup(void)
     strlcpy(a.mode, "cli", sizeof(a.mode));
     if (ask("Mode (1 or 2, Return for CLI): ", line, sizeof(line), false) > 0 && line[0] == '2') {
         strlcpy(a.mode, "desktop", sizeof(a.mode));
-        printf(C_GREY "  Noted. The desktop isn't built yet, so you'll start in the CLI for now." C_RESET "\n");
+        printf(C_GREY "  Noted. The desktop is still being built: it has no Finder yet." C_RESET "\n");
     }
 
     a.uid = GS_UID_FIRST_USER;
@@ -330,6 +331,46 @@ static bool open_shell(struct gs_identity *who, int c, const char *root, const c
     return true;
 }
 
+static int box = -1;                  /* our letterbox, "login" */
+static int power_after;               /* GS_POWER_... chosen from the desktop's badge menu, 0 if none */
+
+/* Tell the window server a desktop session starts (d) or ends (NULL). */
+static void tell_desktop(const struct account *a, const char *home)
+{
+    struct ws_desktop d;
+    memset(&d, 0, sizeof(d));
+    d.kind = a ? WINDOWSERVER_DESKTOP : WINDOWSERVER_DESKTOP_END;
+    if (a) {
+        d.uid = a->uid;
+        d.group = a->group;
+        strlcpy(d.name, a->name, sizeof(d.name));
+        strlcpy(d.home, home, sizeof(d.home));
+    }
+    gs_box_post(WINDOWSERVER_BOX, &d, sizeof(d));
+}
+
+/* Letters during a session: the desktop's badge menu (from the window
+ * server). Returns true to end the session. */
+static bool session_letters(void)
+{
+    struct gs_message m;
+    bool end = false;
+    while (box >= 0 && gs_box_collect(box, &m, 0) >= 0) {
+        struct login_message l;
+        if (m.from_user != GS_UID_SYSTEM || m.length < sizeof(u32))
+            continue;
+        memset(&l, 0, sizeof(l));
+        memcpy(&l, m.data, m.length < sizeof(l) ? m.length : sizeof(l));
+        if (l.kind == LOGIN_LOG_OUT) {
+            end = true;
+        } else if (l.kind == LOGIN_RESTART || l.kind == LOGIN_SHUT_DOWN) {
+            end = true;
+            power_after = l.kind == LOGIN_RESTART ? GS_POWER_RESTART : GS_POWER_SHUTDOWN;
+        }
+    }
+    return end;
+}
+
 static void session(struct account *a, int index, int count)
 {
     char home[512], root[300], path[700];
@@ -362,11 +403,16 @@ static void session(struct account *a, int index, int count)
         print_date(a->last_login);
         printf(C_RESET "\n");
     }
-    if (strcmp(mode, "desktop") == 0)
-        printf(C_GREY "  The desktop isn't built yet, so you're in the CLI for now." C_RESET "\n");
-    bool on_screen = true;      /* GS/Term ends at once if there's no screen. The
-                                   desktop isn't built yet, so Desktop mode is
-                                   the CLI on the screen for now (Paul's choice) */
+    /* Desktop mode: the desktop on the screen (Paul's choice, 6 Dec 2026:
+     * an empty desktop until the Finder exists), and this shell on the
+     * serial line. CLI mode: GS/Term on the screen, which ends at once if
+     * there's no screen. With no screen, Desktop mode is the CLI. */
+    struct gs_screen_info display;
+    bool desktop = strcmp(mode, "desktop") == 0 && gs_display_size(&display) == GS_OK;
+    if (desktop)
+        printf(C_GREY "  The desktop is on the screen. It's still being built: it has no Finder yet,\n"
+               "  so start programs from here." C_RESET "\n");
+    bool on_screen = !desktop;
     char since[24];
     snprintf(since, sizeof(since), "%lu", (unsigned long)a->last_login);
     a->last_login = gs_time();
@@ -423,6 +469,9 @@ static void session(struct account *a, int index, int count)
         }
     }
 
+    if (desktop)
+        tell_desktop(a, home);
+
     /* Console 0 is behind the shell now: clearing it here wipes its
      * record (the login prompts), so nobody sees them after logout. */
     gs_clear_screen();
@@ -458,6 +507,8 @@ static void session(struct account *a, int index, int count)
             shells[c] = -1;
             gs_console(GS_CONSOLE_CLOSE, c);    /* stops anything left on it */
         }
+        if (session_letters())
+            logout = true;
         if (logout || !left)
             break;
 
@@ -480,6 +531,8 @@ static void session(struct account *a, int index, int count)
         }
     }
     stop_all(a->uid);
+    if (desktop)
+        tell_desktop(NULL, NULL);
     if (term >= 0)
         end_term(term);
     gs_clear_screen();          /* and anything the session printed on console 0 */
@@ -514,7 +567,6 @@ static void shut_down(int what)
 
 /* ---- The login screen ---- */
 
-static int box = -1;                  /* our letterbox, "login" */
 #define WINDOW_CHECK_MS 1000          /* how often the login screen is checked on */
 static int window_id = -1;            /* System/loginwindow's task, or -1 */
 
@@ -800,5 +852,10 @@ int main(int argc, char **argv)
         if (i < 0)
             continue;
         session(&accounts[i], i, count);
+        if (power_after) {               /* Restart or Shut Down from the desktop */
+            int what = power_after;
+            power_after = 0;
+            shut_down(what);
+        }
     }
 }

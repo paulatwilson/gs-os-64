@@ -33,7 +33,9 @@ struct open_file {
 struct mem_block {
     u64 start;                     /* program address */
     u64 pages;
-    bool lent;                     /* the system's memory, shown to the program */
+    bool lent;                     /* not the program's to free: the system's, or a share */
+    bool counted;                  /* counts in block_pages (its own, or a share it made) */
+    bool share;                    /* a share's memory (share.c): only share.c takes it away */
 };
 
 struct process {
@@ -115,6 +117,13 @@ int  memory_free(struct process *p, u64 address);
 i64  memory_lend(struct process *p, u64 pa, u64 pages);
 /* Take back everything lent, before a program's map is freed. */
 void memory_take_back_lent(struct process *p);
+/* Shares (share.c): is there room for `pages` more pages of memory? */
+bool memory_room(u64 pages);
+/* Map a share's pages (listed in `pa`) into the program, writable or
+ * not, counted in its memory or not. Returns the address, or an error. */
+i64  memory_map_share(struct process *p, const u64 *pa, u64 pages, bool write, bool counted);
+/* Take a share's block back out of the program's map (pages not freed). */
+void memory_unmap_share(struct process *p, u64 address);
 
 /* Files */
 /* `keep_saves`: finish files being saved (an ordinary exit); false throws

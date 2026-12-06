@@ -159,6 +159,7 @@ int  gs_box_collect(int box, struct gs_message *m, u64 wait_ms)
     return (int)call4(GS_CALL_LETTERBOX, GS_BOX_COLLECT, (u64)box, (u64)m, wait_ms);
 }
 int  gs_screen_open(struct gs_screen_info *i)  { return (int)call(GS_CALL_SCREEN, GS_SCREEN_OPEN, (u64)i, 0); }
+int  gs_display_size(struct gs_screen_info *i) { return (int)call(GS_CALL_SCREEN, GS_SCREEN_SIZE, (u64)i, 0); }
 int  gs_screen_close(void)                     { return (int)call(GS_CALL_SCREEN, GS_SCREEN_CLOSE, 0, 0); }
 int  gs_screen_show(u32 x, u32 y, u32 w, u32 h)
 {
@@ -182,7 +183,16 @@ int  gs_input_bell(int bell)                   { return (int)call(GS_CALL_INPUT,
 int  gs_screen_bell(int bell)                  { return (int)call(GS_CALL_SCREEN, GS_SCREEN_BELL, (u64)bell, 0); }
 u32  gs_bell_wait(u32 bells, u64 ms)           { return (u32)call(GS_CALL_BELL, GS_BELL_WAIT, bells, ms); }
 int  gs_bell_ring(int task, u32 bells)         { return (int)call(GS_CALL_BELL, GS_BELL_RING, (u64)task, bells); }
+int  gs_box_owner(const char *name)            { return (int)call(GS_CALL_LETTERBOX, GS_BOX_OWNER, (u64)name, 0); }
+int  gs_bell_on_end(int task, int bell)        { return (int)call(GS_CALL_BELL, GS_BELL_ON_END, (u64)task, (u64)(i64)bell); }
 int  gs_box_bell(int box, int bell)            { return (int)call(GS_CALL_LETTERBOX, GS_BOX_BELL, (u64)box, (u64)(i64)bell); }
+int  gs_share_make(u64 bytes, struct gs_share_info *i) { return (int)call(GS_CALL_SHARE, GS_SHARE_MAKE, bytes, (u64)i); }
+int  gs_share_give(int share, int task, int flags)
+{
+    return (int)call4(GS_CALL_SHARE, GS_SHARE_GIVE, (u64)share, (u64)task, (u64)flags);
+}
+int  gs_share_open(int share, struct gs_share_info *i) { return (int)call(GS_CALL_SHARE, GS_SHARE_OPEN, (u64)share, (u64)i); }
+int  gs_share_drop(int share)                  { return (int)call(GS_CALL_SHARE, GS_SHARE_DROP, (u64)share, 0); }
 int  gs_input_collect(struct gs_input_event *e, int max, u64 wait_ms)
 {
     return (int)call4(GS_CALL_INPUT, GS_INPUT_COLLECT, (u64)e, max > 0 ? (u64)max : 0, wait_ms);

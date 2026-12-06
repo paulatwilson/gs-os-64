@@ -70,6 +70,11 @@ void task_wake(int id);
 /* Bells: ring bits on a task; it wakes if it's waiting for any of them.
  * Safe from interrupts. */
 void task_ring(int id, u32 bits);
+/* Ring `watcher`'s bell (bits) once, when task `watched` ends (bits 0 to
+ * stop watching). GS_ERR_NO_TASK if it has ended already. */
+int  task_watch(int watcher, int watched, u32 bits);
+/* Task `id` is ending: ring everyone watching it, and drop its own watches. */
+void task_watch_ended(int id);
 /* Sleep up to `ms` until any bell in `mask` rings; take and return those
  * rung (0 if the time ran out or the task is being stopped). */
 u32  task_bell_wait(u32 mask, u64 ms);

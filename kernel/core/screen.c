@@ -165,8 +165,15 @@ static i64 pointer(int me, struct process *p, u64 pointer_u)
 
 i64 screen_call(struct process *p, u64 op, u64 arg)
 {
-    /* Only the system's own programs: a user's program never touches the
-     * screen directly (it will draw into its windows instead). */
+    /* Anyone may ask the screen's size and scale (to lay out windows). */
+    if (op == GS_SCREEN_SIZE && p) {
+        if (!pixels)
+            return GS_ERR_NOT_FOUND;
+        struct gs_screen_info info = { 0, WIDTH, HEIGHT, WIDTH * 4, SCALE };
+        return copy_to_user(p, arg, &info, sizeof(info)) ? GS_ERR_BAD_ADDRESS : GS_OK;
+    }
+    /* Otherwise only the system's own programs: a user's program never
+     * touches the screen directly (it draws into its windows instead). */
     if (!p || p->uid != GS_UID_SYSTEM)
         return GS_ERR_DENIED;
     int me = task_current()->id;

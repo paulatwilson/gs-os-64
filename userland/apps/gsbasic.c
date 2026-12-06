@@ -23,9 +23,10 @@
  * a file, CATALOG and BYE (as in ProDOS BASIC), Ctrl-C (BREAK), the three
  * text widths (PR#0, PR#3, PR#100) and our own keywords for later stages.
  *
- * Stages 1 and 2: text BASIC and Lo-Res (GR, COLOR=, PLOT, HLIN, VLIN,
- * SCRN). Other graphics statements are understood but answer
- * ?NOT SUPPORTED ERROR until GS/Term can draw them (stages 3 to 6).
+ * Stages 1 to 3: text BASIC, Lo-Res (GR, COLOR=, PLOT, HLIN, VLIN, SCRN)
+ * and Hi-Res (HGR, HGR2, HCOLOR=, HPLOT, HSCRN). Other graphics
+ * statements are understood but answer ?NOT SUPPORTED ERROR until
+ * GS/Term can draw them (stages 5 and 6).
  *
  * How it works:
  *   - Each line is turned into tokens when it's typed or loaded: keywords
@@ -217,26 +218,102 @@ static void set_style(int s)
 #define LORES_W 40
 #define LORES_H 48
 
+#define HIRES_W 280
+#define HIRES_H 192
+
 static u8 lores[LORES_H][LORES_W];
 static int lores_colour;
+static u8 hires[2][HIRES_H][HIRES_W];         /* the two Hi-Res pages */
+static int hires_colour = 7;                  /* as jsbasic */
+static int hires_x, hires_y;                  /* the last dot HPLOT drew */
+static int hires_page = 1;                    /* the page HPLOT draws on: PEEK and POKE 230 */
 static bool graphics;                         /* a picture is showing */
 static bool mixed = true;                     /* 4 text lines under it */
+static bool lores_shown = true;               /* Lo-Res, not Hi-Res: -16298 and -16297 */
+static bool page2_shown;                      /* Hi-Res page 2: -16300 and -16299 */
+static int sent_aim = -1;                     /* the page GS/Term draws on, as last told */
+
+/* When another console comes to the front and back, the kernel clears
+ * GS/Term and plays back this console's last 16 KB (MIRROR in
+ * console.c). A flood of dots would leave none of our text settings in
+ * it, and the next text would land at the top, under the picture. So
+ * every 8 KB of codes we send them again: the scroll area, the cursor,
+ * and inverse or a hidden cursor if they're on. */
+static int code_bytes;                        /* since the text settings were sent */
 
 static void picture_code(const char *fmt, int a, int b, int c, int d, int e)
 {
     char code[80];
     int n = snprintf(code, sizeof(code), "\x1b]6464;");
     n += snprintf(code + n, sizeof(code) - n, fmt, a, b, c, d, e);
-    snprintf(code + n, sizeof(code) - n, "\x1b\\");
+    n += snprintf(code + n, sizeof(code) - n, "\x1b\\");
     emits(code);
+    code_bytes += n;
+    if (code_bytes >= 8192) {
+        code_bytes = 0;
+        set_scroll();
+        if (style != 255)
+            set_style(style);
+        if (!cursor_shown)
+            emits("\x1b[?25l");
+    }
 }
 
 static void send_mode(void)
 {
-    if (graphics)
+    if (graphics && lores_shown)
         picture_code("mode;gr;%d", mixed, 0, 0, 0, 0);
+    else if (graphics)
+        picture_code("mode;hgr%d;%d", page2_shown ? 2 : 1, mixed, 0, 0, 0);
     else
         picture_code("mode;text;0", 0, 0, 0, 0, 0);
+}
+
+/* Tells GS/Term which page the next dots go on: 0 Lo-Res, 1 and 2 the
+ * Hi-Res pages. Sent only when it changes. */
+static void aim(int page)
+{
+    if (page != sent_aim)
+        picture_code("draw;%d", page, 0, 0, 0, 0);
+    sent_aim = page;
+}
+
+static void hires_clear(int colour)           /* the page HPLOT draws on */
+{
+    memset(hires[hires_page - 1], colour, sizeof(hires[0]));
+    aim(hires_page);
+    picture_code("clear;%d", colour, 0, 0, 0, 0);
+}
+
+static void hplot(int x, int y)
+{
+    hires[hires_page - 1][y][x] = (u8)hires_colour;
+    aim(hires_page);
+    picture_code("plot;%d;%d;%d", x, y, hires_colour, 0, 0);
+    hires_x = x;
+    hires_y = y;
+}
+
+/* HPLOT TO: a line from the last dot, with the same dots as jsbasic's
+ * plot_to (GS/Term draws it the same way), sent as one code. */
+static void hplot_to(int x1, int y1)
+{
+    int x = hires_x, y = hires_y;
+    int dx = x1 > x ? x1 - x : x - x1, sx = x < x1 ? 1 : -1;
+    int dy = y1 > y ? y1 - y : y - y1, sy = y < y1 ? 1 : -1;
+    int err = dx - dy;
+    for (;;) {
+        hires[hires_page - 1][y][x] = (u8)hires_colour;
+        if (x == x1 && y == y1)
+            break;
+        int e2 = 2 * err;
+        if (e2 > -dy) err -= dy, x += sx;
+        if (e2 < dx) err += dx, y += sy;
+    }
+    aim(hires_page);
+    picture_code("line;%d;%d;%d;%d;%d", hires_x, hires_y, x1, y1, hires_colour);
+    hires_x = x1;
+    hires_y = y1;
 }
 
 /* The whole screen for text, or the bottom 4 lines under a picture
@@ -1480,11 +1557,15 @@ static val function(void)
             r.n = lores[sy][sx];
         break;
     }
-    case K_HSCRN:
-        if (expect(','))
-            num_expr();
-        fail(E_NOT_SUPPORTED);
+    case K_HSCRN: {                           /* a Hi-Res dot's colour, on the page HPLOT draws on */
+        int sx = to_int(x, 0, HIRES_W - 1);
+        if (failed || !expect(','))
+            break;
+        int sy = int_expr(0, HIRES_H - 1);
+        if (!failed)
+            r.n = hires[hires_page - 1][sy][sx];
         break;
+    }
     default:                                  /* USR */
         fail(E_NOT_SUPPORTED);
         break;
@@ -1741,7 +1822,8 @@ static val expr(void)
 static int random_byte(void) { return (int)(rnd(1) * 256) & 0xff; }
 
 /* The display switches: reading or writing them flips them, as on an
- * Apple II. -16304 picture, -16303 text, -16302 full, -16301 mixed. */
+ * Apple II. -16304 picture, -16303 text, -16302 full, -16301 mixed,
+ * -16300 page 1, -16299 page 2, -16298 Lo-Res, -16297 Hi-Res. */
 static bool soft_switch(int addr)
 {
     switch (addr) {
@@ -1749,7 +1831,10 @@ static bool soft_switch(int addr)
     case 0xC051: graphics = false; break;
     case 0xC052: mixed = false; break;
     case 0xC053: mixed = true; break;
-    case 0xC054: case 0xC055: case 0xC056: case 0xC057: return true;   /* pages, Hi-Res: later */
+    case 0xC054: page2_shown = false; break;
+    case 0xC055: page2_shown = true; break;
+    case 0xC056: lores_shown = true; break;
+    case 0xC057: lores_shown = false; break;
     default: return false;
     }
     send_mode();
@@ -1773,6 +1858,11 @@ static int peek(int addr)
     case 218: return err_num & 0xff;
     case 219: return (err_num >> 8) & 0xff;
     case 222: return err_code;
+    case 230: return hires_page == 2 ? 64 : 32;
+    case 0xC01A: return graphics ? 0 : 128;   /* the display switches, read back */
+    case 0xC01B: return mixed ? 128 : 0;
+    case 0xC01C: return page2_shown ? 128 : 0;
+    case 0xC01D: return lores_shown ? 0 : 128;
     case 0xC000:                              /* the keyboard: bit 7 set if a key waits */
         poll_keys();
         return keys_waiting() ? keyq[kq_head] | 0x80 : last_key;
@@ -1798,6 +1888,7 @@ static void poke(int addr, int v)
     case 37: if (v < scr_rows) { row = v; goto_cursor(); } break;
     case 50: set_style(v == 63 ? 63 : v == 127 ? 127 : 255); break;
     case 216: if (v < 128) onerr_line = -1; break;
+    case 230: hires_page = v == 64 ? 2 : 1; break;
     case 0xC010: poll_keys(); if (keys_waiting()) pop_key(); break;
     default: break;                           /* anything else does nothing here */
     }
@@ -1831,6 +1922,13 @@ static void call(int addr)
         show_cursor(false);
         break;
     case 0xF328: break;                       /* CALL -3288: tidy after ONERR (nothing to do) */
+    case 0xF3E4:                              /* CALL -3100: show Hi-Res page 1, full */
+        graphics = true;
+        mixed = lores_shown = page2_shown = false;
+        send_mode();
+        break;
+    case 0xF3F2: hires_clear(0); break;       /* CALL -3086: clear Hi-Res to black */
+    case 0xF3F6: hires_clear(hires_colour); break;   /* CALL -3082: to the HCOLOR */
     case 0xFF3A: case 0xFBE4: emits("\a"); break;   /* the bell */
     default: fail(E_NOT_SUPPORTED); break;
     }
@@ -2578,8 +2676,10 @@ static void exec_statement(void)
     case K_GR:                                /* Lo-Res, cleared, with 4 text lines */
         graphics = true;
         mixed = true;
+        lores_shown = true;
         memset(lores, 0, sizeof(lores));
         send_mode();
+        aim(0);
         picture_code("clear;0", 0, 0, 0, 0, 0);
         text_window();
         row = scr_rows - 1;
@@ -2600,6 +2700,7 @@ static void exec_statement(void)
         if (failed)
             return;
         lores[y][x] = (u8)lores_colour;
+        aim(0);
         picture_code("plot;%d;%d;%d", x, y, lores_colour, 0, 0);
         break;
     }
@@ -2621,10 +2722,53 @@ static void exec_statement(void)
             else
                 lores[i][at] = (u8)lores_colour;
         }
+        aim(0);
         if (h)
             picture_code("line;%d;%d;%d;%d;%d", a, at, b, at, lores_colour);
         else
             picture_code("line;%d;%d;%d;%d;%d", at, a, at, b, lores_colour);
+        break;
+    }
+    case K_HGR:                               /* Hi-Res page 1, cleared, with 4 text lines */
+    case K_HGR2:                              /* page 2, cleared, full */
+        graphics = true;
+        lores_shown = false;
+        mixed = t == K_HGR;
+        page2_shown = t == K_HGR2;
+        hires_page = t == K_HGR2 ? 2 : 1;
+        send_mode();
+        hires_clear(0);
+        text_window();
+        row = scr_rows - 1;
+        col = 0;
+        goto_cursor();
+        break;
+    case K_HCOLOR: {
+        int n = int_expr(0, 7);
+        if (!failed)
+            hires_colour = n;
+        break;
+    }
+    case K_HPLOT: {                           /* HPLOT x,y [TO x,y ...] or HPLOT TO x,y ... */
+        bool to = *ip == K_TO;
+        if (to)
+            ip++;
+        for (;;) {
+            int x = int_expr(0, HIRES_W - 1);
+            if (failed || !expect(','))
+                return;
+            int y = int_expr(0, HIRES_H - 1);
+            if (failed)
+                return;
+            if (to)
+                hplot_to(x, y);
+            else
+                hplot(x, y);
+            if (*ip != K_TO)
+                break;
+            ip++;
+            to = true;
+        }
         break;
     }
     case K_TRACE: trace = true; break;
@@ -2660,8 +2804,8 @@ static void exec_statement(void)
     case K_BYE: quit_now(0); break;
     case K_CATALOG: do_catalog(NULL); break;
     default:
-        /* Graphics (stages 3 to 6), shape tables, tape, machine code. */
-        if (t == K_HGR || t == K_HGR2 || t == K_HCOLOR || t == K_HPLOT || t == K_DRAW ||
+        /* Graphics (stages 5 and 6), shape tables, tape, machine code. */
+        if (t == K_DRAW ||
             t == K_XDRAW || t == K_ROT || t == K_SCALE || t == K_SHLOAD || t == K_DGR ||
             t == K_DHGR || t == K_SHGR || t == K_SHCOLOR || t == K_SHPLOT || t == K_PALETTE ||
             t == K_STORE || t == K_RECALL || t == K_AMP || t == K_LOAD || t == K_SAVE)

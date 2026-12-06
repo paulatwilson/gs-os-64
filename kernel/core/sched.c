@@ -9,6 +9,7 @@
  * only when nobody else wants the CPU. */
 
 #include "sched.h"
+#include "gs_api.h"
 #include "arch.h"
 #include "pmm.h"
 #include "timer.h"
@@ -267,6 +268,56 @@ void task_ring(int id, u32 bits)
             t->state = TASK_BACKGROUND;
     }
     irq_restore(flags);
+}
+
+/* Bells rung when a task ends (GS_BELL_ON_END): one place for each pair
+ * of tasks, so the table can never fill. */
+static struct { int watcher, watched; u32 bits; } watches[MAX_TASKS * MAX_TASKS];
+
+int task_watch(int watcher, int watched, u32 bits)
+{
+    u64 flags = irq_save();
+    struct task *t = task_find(watched);
+    int r = GS_OK, free_slot = -1, found = -1;
+    if (!t || t->state == TASK_DONE) {
+        r = GS_ERR_NO_TASK;
+    } else {
+        for (int i = 0; i < MAX_TASKS * MAX_TASKS; i++) {
+            if (watches[i].watcher == watcher && watches[i].watched == watched)
+                found = i;
+            else if (!watches[i].watcher && free_slot < 0)
+                free_slot = i;
+        }
+        if (found >= 0 && !bits)
+            watches[found].watcher = 0;
+        else if (found >= 0)
+            watches[found].bits = bits;
+        else if (bits && free_slot >= 0)
+            watches[free_slot] = (typeof(watches[0])){ watcher, watched, bits };
+        else if (bits)
+            r = GS_ERR_TOO_MANY;          /* can't happen: one place per pair */
+    }
+    irq_restore(flags);
+    return r;
+}
+
+void task_watch_ended(int id)
+{
+    for (int i = 0; i < MAX_TASKS * MAX_TASKS; i++) {
+        u64 flags = irq_save();
+        int watcher = 0;
+        u32 bits = 0;
+        if (watches[i].watcher && watches[i].watched == id) {
+            watcher = watches[i].watcher;
+            bits = watches[i].bits;
+            watches[i].watcher = 0;
+        } else if (watches[i].watcher == id) {
+            watches[i].watcher = 0;       /* it can't be rung any more */
+        }
+        irq_restore(flags);
+        if (watcher)
+            task_ring(watcher, bits);
+    }
 }
 
 /* For task_sleep_unless (interrupts off): rung already, or say what we wait for. */

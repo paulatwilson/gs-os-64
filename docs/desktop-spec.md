@@ -505,6 +505,80 @@ Keys through QEMU's monitor (`sendkey`), clicks through a small VNC client, scre
 - Typing on serial after GS/Term starts shows the welcome twice on serial (GS/Term's first redraw replays the console). It was like this before stage 4.
 - No Caps Lock warning in the password field yet.
 
+## Stage 6 (windows): decisions so far
+
+Pieces, in order: shared memory; the window server stacking plain windows; the Toolbox's graphics back end (`tbdemo` in a real window); the look. Each with Paul's questions first and a screenshot once working.
+
+- **Shared memory: the program makes the block and gives it** (Paul's choice A, 5 Dec 2026). A program asks the kernel for a block and names the program it gives it to; the kernel gives the block a number, which the program posts (for windows, to the window server). The kernel keeps the block until both have let go. The receiver can be given it read-only. The memory counts against the maker's own limits. General, so a sound server or a shared clipboard can use it later. Like macOS's IOSurface and Wayland. Chosen over the window server making and lending each block (the server pays for every window) and over named blocks like letterboxes (more names to manage; blocks outliving both programs).
+- **Two pictures per window: double buffering** (Paul's choice B, 6 Dec 2026). The program draws into the back picture while the screen shows the front one, then posts "swap". The window server swaps them and says when the old one is free to draw into again, so a half-drawn picture (tearing) never reaches the screen. Twice the memory per window (a full-screen window at 2K is about 15 MB a picture). The Toolbox does the swapping, so programs never see it. Like macOS and Wayland. Chosen over one picture and accepting the odd flicker, and over the window server keeping its own copy of each window (it would pay for every window again, and copy on every change).
+- **Resizing makes new pictures at the exact size** (Paul's choice A, 6 Dec 2026). The program makes a new pair that fits; once the window server has swapped to them, the old pair is freed. No memory wasted, smallest code. How quick a 15 MB block is to make while dragging is to be measured in QEMU; if it's slow, rounding blocks up can be added inside the Toolbox later with nothing else changing. Chosen over blocks rounded up (smoother, some waste, a shrink rule) and screen-sized pictures (about 30 MB for every window).
+- **Live resizing** (Paul's choice A, 6 Dec 2026). The program draws again at each size while the grip is dragged, so the content reflows as you go, as on macOS today. Moving a window is always live (the window server only copies the same picture to a new place). If measuring shows live resizing is too slow, the window server can fall back to an outline without the program knowing. Chosen over an outline drawn once on letting go (IIgs and classic Mac) and over stretching the old picture until letting go (blurry mid-drag).
+- **The name: shares** (Paul's choice A, 6 Dec 2026). Calls `gs_share_make`, `gs_share_give`, `gs_share_open`, `gs_share_drop`. Plain, says what it does, clashes with nothing. Chosen over noticeboards (could be read as a circuit board) and slates.
+- **The window server draws the frame; the program draws only the inside** (Paul's choice B, 6 Dec 2026). The frame is the title bar with its pinstripes, the close and zoom boxes, the info bar, the key bar strip and the resize grip. Every window looks the same; a frozen program's window can still be dragged or closed; the frame code lives in one place, not in every program; on resizing the frame keeps up at once while the inside catches up. The info bar's and key bar's text are sent to the window server as words. The shares (two pictures) hold only the inside. "The window server never draws inside windows" still holds. Chosen over the Toolbox drawing the whole window (a frozen program freezes its frame; frames could differ) and over the Toolbox drawing the frame and telling the server where its parts are (frame code in every program, and the server trusting each program's map).
+- **Where a new window appears: the program suggests, the window server decides** (Paul's choice C, 6 Dec 2026). A program may suggest a spot, ask to be centred (dialogs), or say nothing. The window server keeps every window on the screen, cascades windows with no suggestion (each a little down and right of the last), and remembers where each program's windows were last, so a program opens where it was left. Chosen over the program placing its windows alone (piles up, can go off screen) and the window server placing everything (programs can't place a dialog or palette).
+- **A click on a window at the back** (Paul's choice C, 6 Dec 2026): it comes to the front. Clicks on the frame act at once (dragging the title bar, the close and zoom boxes, the resize grip, the scroll bars); clicks inside only bring the window forward, and a second click acts, as on the IIgs. Roughly macOS. Chosen over the first click only ever bringing it forward (IIgs, classic Mac) and over every click acting at once (Windows, most Linux desktops).
+- **Desktop mode, until the Finder exists: an empty desktop with GS/Term in a window** (Paul's choice A, 6 Dec 2026). The dark desktop and the slim menu bar, the badge menu with Log Out, Restart and Shut Down, and GS/Term as an ordinary window, so commands can be typed and programs started, their windows opening beside it. CLI mode stays exactly as now (GS/Term on the whole screen). This answers "how the CLI and the desktop share the screen" in Still to decide. Chosen over an empty desktop alone (programs started from serial) and over a key flipping between a whole-screen GS/Term and the desktop.
+- **The Toolbox in a real window: cells for placing, real graphics for drawing** (Paul's choice B, 6 Dec 2026). A cell becomes an 8 by 16 point box, used only to place things. Buttons, check boxes, radio buttons, pop-ups, lists, tabs, bars and alerts are drawn properly with Ink (rounded, smooth, in Ada.64); text areas (GS Edit) stay in Ada.64 Mono so columns line up. Keeps "write once": GS Edit, System Settings and the task menu run in a window unchanged. Chosen over drawing the cell grid as GS/Term does (looks like a terminal in a window) and over programs measuring in points in graphics (two layouts per program).
+- To ask in piece 4: the scroll bars count as part of the frame (question 8), so the window server would draw them; how they look and how the program tells the server what's scrolled.
+
+### Piece 1 done (6 Dec 2026): shares
+
+**New idea: shared memory.** Each program has its own map of memory, so normally no program can see another's. A share is a block of memory put into two programs' maps at once: the same pages, seen by both. Nothing is copied.
+
+What's built:
+
+- **The call:** `GS_CALL_SHARE` (45), in `kernel/core/share.c`. libgs: `gs_share_make(bytes, &info)`, `gs_share_give(number, task, flags)`, `gs_share_open(number, &info)`, `gs_share_drop(number)`. `struct gs_share_info`: number, writable, address, bytes.
+- **Make:** fresh zeroed pages, mapped into the maker, counted in its memory. Up to `GS_SHARE_MAX` (64 MB, enough for a 4K window's picture).
+- **Give:** maker only, to a running task, with `GS_SHARE_READ_ONLY` if wanted. Giving again before it's opened changes the flag; once it's open there, `GS_ERR_EXISTS`.
+- **Open:** only a program it was given to. Read-only shares are mapped read-only, so writing to one stops the program. Opening twice gives the same address.
+- **Drop:** unmaps it. The pages go back to the system when nobody holds it and nobody has an unopened gift. A program ending drops everything it holds or was given (`share_release_for`, before its map is freed).
+- **Limits:** each program may hold 64 shares (`GS_SHARE_HOLDS`), and the table has room for every program's 64, so it can't fill. A share has 4 places: the maker and 3 others. Numbers count up and aren't reused soon.
+- **Memory blocks** (`memory.c`): a share sits in the program's block list, marked as a share. `gs_free_memory` refuses its address (drop it instead). `memory_map_share` maps a list of pages that needn't be side by side, so a big share never needs one long run of free memory.
+
+Tested in QEMU (test disk, a test program kept out of the repo), 25 checks: nothing and over 64 MB refused; 10,000 bytes gives 3 zeroed writable pages; `gs_free_memory` refused; giving to yourself, to no such task, an unknown share and unknown flags all refused; a child given it read-only reads every byte, opens twice at the same place, can't give or free it, and drops it; a child not given it is refused; a child writing to a read-only share is stopped and the share is unchanged; a child given it writable changes a byte the maker then sees; a child given it just before the maker drops it still opens and reads it, and after that it's gone; 16 MB filled and summed by a child; 64 shares then "too many"; 50 rounds of 1 MB made and dropped with free memory unchanged. Free memory was the same before and after the whole run (520,888 KB). The login screen and a CLI session as before.
+
+Not tested yet: a share between two different people's programs (only one person logs in at a time today); the speed of making a 15 MB share while resizing (piece 3).
+
+### Piece 2 done (6 Dec 2026): the window server stacks windows
+
+What you see: Desktop mode logs in to an empty desktop (the dark background, the slim menu bar with the badge, the person's name and the clock). `windowtest` (`/Apps/Window Test`, temporary like `tbdemo`), started from the serial line, opens three windows; they cascade, can be dragged by the title bar, come forward when clicked, take clicks and keys, and close from the close box. The badge menu has Log Out, Restart and Shut Down.
+
+How it works (`windowserver.h` has the whole conversation):
+
+- **The program's side** (libgs, `userland/lib/windowserver.c`): `gs_window_new` makes the window's two pictures as shares, gives them to the window server read-only and posts `WINDOWSERVER_NEW_WINDOW` (size in points, a suggested place, its letterbox, the title). `gs_window_back` says which picture is free to draw into; `gs_window_show` posts `WINDOWSERVER_SHOW`; `gs_window_title`, `gs_window_close`; `gs_window_events` and `gs_window_note` read the letters that come back. The window appears at its first SHOW.
+- **Double buffering:** the window server shows the picture named in SHOW from then on, and gives the one it showed before back with a `WS_FREE` event. A program never draws into a picture on the screen.
+- **Events** (`struct ws_window_events`): `WS_KEY`, the buttons and `WS_MOVED` (only while a press inside is held), measured in dots from the inside's top left; `WS_CLOSE` (the close box: the program decides); `WS_FRONT`, `WS_BACK`; `WS_FREE`; `WS_REFUSED` (no desktop session, too big, too many, or its pictures weren't given).
+- **The window server** (`userland/system/windowserver.c`): keeps up to 32 windows, back to front. It works out what changed, draws that area again in one go (desktop, frames, each window's inside copied from its picture, the menu bar, the badge menu), then shows it, so nothing is seen half drawn. The frame is plain for now: title bar, name, red close box, green zoom box (zooming comes with resizing). Clicks follow Paul's choices: a window at the back comes forward; a click inside acts only if it was already at the front; the frame acts at once. Keys go to the front window. Esc closes the badge menu.
+- **Where windows go:** a suggested place (`WS_PLACE_AT`), centred (`WS_PLACE_CENTRE`), or else where that program's window was last (only for its first window), else cascaded 24 points down and right. Always kept on the screen, below the menu bar. Places are remembered per program in `Home/Settings/Windows.ini` (`Window Test = 420, 300`, in points), the person's own file, written when a drag ends (small call, Paul to change).
+- **Who may open windows:** the desktop's person (and the system), only during a desktop session. The window server's letterbox now takes post from anyone; borrowing the screen and the session messages are still for system programs only.
+- **Login:** in Desktop mode (with a screen) login posts `WINDOWSERVER_DESKTOP` instead of starting GS/Term, with a note that there's no Finder yet so programs start from the serial line. The badge menu posts `LOGIN_LOG_OUT`, `LOGIN_RESTART` or `LOGIN_SHUT_DOWN` to login, which ends the session (then restarts or shuts down, asking programs to quit as usual). CLI mode is unchanged. With no screen, Desktop mode is the CLI.
+
+New kernel pieces, small:
+
+- **`GS_BOX_OWNER`** (`gs_box_owner`): the task id of the program that opened a letterbox, so a program knows who to give its pictures to.
+- **`GS_BELL_ON_END`** (`gs_bell_on_end(task, bell)`): ring my bell once when that task ends. The window server uses it to take away a crashed or stopped program's windows at once, with no checking round. In `sched.c`, one place for each pair of tasks, so it can't fill.
+- **`GS_SCREEN_SIZE`** (`gs_display_size`): any program may ask the screen's size and dots per point.
+
+Tested in QEMU at 2K (2560 by 1440, 2 dots a point), clicks through a small VNC client, keys through the monitor:
+
+- Desktop mode: the empty desktop with the menu bar; `windowtest`'s three windows cascaded, the front one with coloured boxes and the others grey; a click inside Window 1 at the back brought it forward and counted no click; a second click left a dot where it landed; "hi!" typed into it; Window 1 dragged across the screen; Window 3's close box closed it; the badge menu, then Log Out back to the login screen.
+- Logging in again: Window 1 opened where it had been dragged; the others cascaded.
+- A program that opens a centred window and then crashes: its window went away as it was stopped.
+- Restart from the badge menu: GS/OS restarted.
+- CLI mode: GS/Term as before; `windowtest` there is refused and ends.
+- With no screen (`make run-text`): `windowtest` says it can't open a window.
+- Shares' 25 checks again, all passing, no memory lost.
+
+Known, and for later:
+
+- The frame is plain (piece 4: pinstripes, info bar, auto-hide, scroll bars, resize grip).
+- No resizing or zooming yet (piece 3, with the Toolbox).
+- The badge menu works by pointer and Esc only; Ctrl-Space comes with the Toolbox's menus.
+- Each drag redraws the area the window left and the area it went to as one rectangle, so a long diagonal drag redraws more than it needs to. Fast enough in QEMU; to measure on the Mac.
+- The window server only redraws when something changes, so a program that draws a new picture straight after the last (an animation) gets as many frames as the window server can copy.
+- A program's own Ctrl-C isn't a way to stop it (as before): Ctrl-T's Stop is.
+- Not tested on your Mac.
+
 ## Stages
 
 Paul's steer: start with the startup screen, then drop to text mode and log in through the shell as now. Then build up from there.
@@ -537,7 +611,7 @@ Asked one at a time, before the stage that needs them.
 - None left. 1080p for now; choosing 720p becomes a Display panel setting later.
 
 **Later stages**
-- The CLI on screen: **the terminal emulator is settled: our own (GS/Term, stage 5, built 5 Dec 2026).** Sharing the screen: for now the window server lends it to GS/Term (stage 3). Still open: how the CLI and the desktop share it once there are windows. It needed a terminal emulator (to understand the escape codes our programs send: colours, cursor moves, the size question). Options to weigh then: our own small one, the parsing part of cterm (github.com/uint23/cterm, ISC licence, a whole X11 app with BDF fonts only), or libvterm. Not needed for stage 1: the text login stays in the Mac's Terminal
+- The CLI on screen: **the terminal emulator is settled: our own (GS/Term, stage 5, built 5 Dec 2026).** Sharing the screen: settled 6 Dec 2026 (stage 6): CLI mode lends the whole screen to GS/Term as now; Desktop mode shows GS/Term in a window. It needed a terminal emulator (to understand the escape codes our programs send: colours, cursor moves, the size question). Options to weigh then: our own small one, the parsing part of cterm (github.com/uint23/cterm, ISC licence, a whole X11 app with BDF fonts only), or libvterm. Not needed for stage 1: the text login stays in the Mac's Terminal
 - The Toolbox's graphics back end: how text cells become pixels
 - **The screen follows the window (Paul's choice, 5 Dec 2026: C, for later, around the windows stage).** When the QEMU window (or a monitor) changes size, GS/OS changes its own screen size to match, as a desktop app does, so nothing is ever stretched. Why: resizing QEMU's Mac window stretches the picture, and QEMU's own pointer layer isn't rescaled (a QEMU fault: it sizes the pointer only when it's sent; restarting GS/OS fixes it), and GS/Term shows odd things when stretched. Needs: the display telling GS/OS its new size (virtio-gpu's display event; checked on the Mac first), the screen changing size while programs run, and every program that draws coping with that. Chosen over leaving it as QEMU's bug and over only re-sending the pointer.
 

@@ -65,3 +65,142 @@ int gs_borrow_screen(int box, const char *box_name, u32 how, struct gs_screen_in
     }
     return gs_screen_open(info);
 }
+
+/* ---- Windows: the program's side ---- */
+
+static int server_task(void)
+{
+    return gs_box_owner(WINDOWSERVER_BOX);
+}
+
+int gs_window_new(struct gs_window *w, const char *box_name, u32 number, const char *title,
+                  u32 width, u32 height, u32 place, i32 x, i32 y)
+{
+    memset(w, 0, sizeof(*w));
+    w->shares[0] = w->shares[1] = -1;
+    w->showing = -1;
+    struct gs_screen_info screen;
+    int err = gs_display_size(&screen);
+    if (err)
+        return err;
+    if (width == 0 || height == 0 || width * screen.scale > screen.width ||
+        height * screen.scale > screen.height)
+        return GS_ERR_TOO_BIG;
+    int server = server_task();
+    if (server < 0)
+        return server;
+
+    w->number = number;
+    w->scale = screen.scale;
+    w->width = width * screen.scale;
+    w->height = height * screen.scale;
+    u64 bytes = (u64)w->width * w->height * 4;
+    for (int i = 0; i < 2; i++) {
+        struct gs_share_info info;
+        int s = gs_share_make(bytes, &info);
+        if (s < 0) {
+            err = s;
+            goto fail;
+        }
+        w->shares[i] = s;
+        w->pictures[i] = (u32 *)info.address;
+        w->is_free[i] = true;
+        if ((err = gs_share_give(s, server, GS_SHARE_READ_ONLY)) != GS_OK)
+            goto fail;
+    }
+
+    struct ws_new_window m;
+    memset(&m, 0, sizeof(m));
+    m.kind = WINDOWSERVER_NEW_WINDOW;
+    m.window = number;
+    m.width = width;
+    m.height = height;
+    m.place = place;
+    m.x = x;
+    m.y = y;
+    m.shares[0] = w->shares[0];
+    m.shares[1] = w->shares[1];
+    strlcpy(m.box, box_name, sizeof(m.box));
+    strlcpy(m.title, title ? title : "", sizeof(m.title));
+    if ((err = gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m))) != GS_OK)
+        goto fail;
+    return GS_OK;
+
+fail:
+    for (int i = 0; i < 2; i++)
+        if (w->shares[i] >= 0)
+            gs_share_drop(w->shares[i]);
+    memset(w, 0, sizeof(*w));
+    return err;
+}
+
+int gs_window_back(struct gs_window *w)
+{
+    for (int i = 0; i < 2; i++)
+        if (w->is_free[i] && i != w->showing)
+            return i;
+    return -1;
+}
+
+int gs_window_show(struct gs_window *w, int which, i32 x, i32 y, i32 wide, i32 high)
+{
+    if (which < 0 || which > 1 || !w->is_free[which])
+        return GS_ERR_BAD_CALL;
+    struct ws_show m = { WINDOWSERVER_SHOW, w->number, (u32)which, x, y, wide, high };
+    int err = gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+    if (err)
+        return err;
+    w->is_free[which] = false;          /* until the window server gives it back */
+    w->showing = which;
+    return GS_OK;
+}
+
+static int post_window(u32 kind, struct gs_window *w, const char *title)
+{
+    struct ws_window m;
+    memset(&m, 0, sizeof(m));
+    m.kind = kind;
+    m.window = w->number;
+    if (title)
+        strlcpy(m.title, title, sizeof(m.title));
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
+int gs_window_title(struct gs_window *w, const char *title)
+{
+    return post_window(WINDOWSERVER_SET_TITLE, w, title);
+}
+
+int gs_window_close(struct gs_window *w)
+{
+    int err = post_window(WINDOWSERVER_CLOSE_WINDOW, w, NULL);
+    for (int i = 0; i < 2; i++)
+        if (w->shares[i] >= 0)
+            gs_share_drop(w->shares[i]);   /* the window server lets go of its side too */
+    memset(w, 0, sizeof(*w));
+    w->shares[0] = w->shares[1] = -1;
+    return err;
+}
+
+int gs_window_events(const struct gs_message *m, u32 *window, struct ws_event *events)
+{
+    struct ws_window_events e;
+    if (m->from_user != GS_UID_SYSTEM || m->length < 3 * sizeof(u32))
+        return -1;
+    memset(&e, 0, sizeof(e));
+    memcpy(&e, m->data, m->length < sizeof(e) ? m->length : sizeof(e));
+    if (e.kind != WINDOWSERVER_WINDOW_EVENTS || e.count > WS_WINDOW_EVENTS_MAX ||
+        m->length < 3 * sizeof(u32) + e.count * sizeof(struct ws_event))
+        return -1;
+    *window = e.window;
+    memcpy(events, e.events, e.count * sizeof(struct ws_event));
+    return (int)e.count;
+}
+
+bool gs_window_note(struct gs_window *w, const struct ws_event *e)
+{
+    if (e->kind != WS_FREE || e->code > 1)
+        return false;
+    w->is_free[e->code] = true;
+    return true;
+}

@@ -163,6 +163,9 @@ int  gs_volume(struct gs_volume_info *info);
 int  gs_screen_open(struct gs_screen_info *info);
 int  gs_screen_show(u32 x, u32 y, u32 width, u32 height);
 int  gs_screen_close(void);
+/* The graphics screen's size and dots per point, for any program (no
+ * pixels: those are the window server's). GS_ERR_NOT_FOUND with no screen. */
+int  gs_display_size(struct gs_screen_info *info);
 /* The pointer, drawn by the display on top of the screen (whoever holds
  * the keyboard and pointer, or the screen's owner if nobody does). gs_screen_pointer sets its picture, GS_POINTER_SIZE dots
  * square, and shows it; NULL hides it. gs_screen_pointer_at moves its
@@ -187,6 +190,9 @@ int  gs_screen_bell(int bell);         /* ring this bell once, when the screen i
  * waiting. GS_FOREVER waits as long as it takes. */
 u32  gs_bell_wait(u32 bells, u64 wait_ms);
 int  gs_bell_ring(int task_id, u32 bells);
+/* Ring my bell (0-31) once, when task `task_id` ends; -1 stops watching.
+ * GS_ERR_NO_TASK if it has ended already. */
+int  gs_bell_on_end(int task_id, int bell);
 
 /* ---- Letterboxes: messages between programs (see GS_CALL_LETTERBOX in gs_api.h) ----
  * gs_box_open gives a box number (or an error); gs_box_collect waits up to
@@ -197,6 +203,18 @@ int  gs_box_close(int box);
 int  gs_box_post(const char *to, const void *data, u32 length);
 int  gs_box_collect(int box, struct gs_message *message, u64 wait_ms);
 int  gs_box_bell(int box, int bell);   /* ring this bell (0-31) on each post; -1 for none */
+int  gs_box_owner(const char *name);   /* the task id of the program that opened it */
+
+/* ---- Shares: memory programs can both see (see GS_CALL_SHARE in gs_api.h) ----
+ * gs_share_make gives a share number and fills in where it is in your
+ * memory. gs_share_give(number, task, flags) lets another program open it
+ * (GS_SHARE_READ_ONLY: it can only read); tell it the number by letterbox.
+ * gs_share_open maps a share given to you; gs_share_drop lets go of it.
+ * Its memory goes back when everyone has dropped it or ended. */
+int  gs_share_make(u64 bytes, struct gs_share_info *info);
+int  gs_share_give(int share, int task, int flags);
+int  gs_share_open(int share, struct gs_share_info *info);
+int  gs_share_drop(int share);
 
 /* ---- Sound (see GS_CALL_SOUND in gs_api.h; system programs only) ----
  * gs_sound_play starts 16-bit samples playing and returns at once;

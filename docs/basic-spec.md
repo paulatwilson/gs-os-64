@@ -17,6 +17,7 @@ It needs no new kernel calls (see "Keep the kernel small"). Everything is in use
 | Name | GS/BASIC, run as `gsbasic`, with `basic` as an alias |
 | Text width | Three modes: 40 columns, 80 columns and Full (GS/Term's whole window), changed as in Applesoft; `PR#100` for Full |
 | Ctrl-C | Stops the program with `BREAK IN <line>`, like Applesoft; `CONT` carries on |
+| Shape of the screen | Like an Apple II: text and pictures fill the same wide box. 40-column letters are twice as wide as 80-column ones, and Lo-Res dots are wider than tall (5 Dec 2026) |
 | Super Hi-Res commands | `SHGR` (320 × 200) or `SHGR 640`, `SHCOLOR=` 0 to 15, `SHPLOT x,y` and `SHPLOT x1,y1 TO x2,y2`, `PALETTE n, red, green, blue` (each 0 to 15, as on the IIgs) |
 
 ## The starting point: jsbasic
@@ -47,7 +48,7 @@ The port is a rewrite in C that follows jsbasic's rules closely. Its main file, 
 
 ## The screen modes
 
-Each mode is a grid of dots. GS/Term draws each dot as a square block, as large as fits in the window, with the background colour around it.
+Each mode is a grid of dots. The picture fills the same box as the text, like an Apple II screen, so dots aren't always square: Lo-Res dots are wider than tall, as on an Apple II (Paul's choice, 5 Dec 2026).
 
 | Mode | Start with | Dots | Colours |
 | --- | --- | --- | --- |
@@ -90,6 +91,7 @@ GS/BASIC sends graphics as OSC codes: `ESC ] 6464 ; command ST`. (`ST` is `ESC \
 | `line;<x1>;<y1>;<x2>;<y2>;<colour>` | A straight line |
 | `palette;<line>;<16 colours>` | Super Hi-Res: the colours for one line |
 | `show;<page>` | Show Hi-Res page 1 or 2 |
+| `draw;<page>` | Which picture `clear`, `plot` and `line` draw on: 0 Lo-Res, 1 or 2 a Hi-Res page. Lets a program draw on a page that isn't showing (6 Dec 2026) |
 | `text;<columns>;<rows>` | Change the text size: 40 × 24, 80 × 24, or 0 × 0 for Full |
 
 GS/Term already reads OSC codes and skips them (`gsterm.c`, the `OSC` state), so this goes there.
@@ -133,11 +135,72 @@ Tested:
 
 Known:
 
-- **40 columns doesn't show big letters yet.** GS/Term skips the new `text` code until it learns it (stage 2).
+- **40 columns doesn't show big letters yet.** GS/Term skips the new `text` code until it learns it (stage 2). *Done in stage 2.*
 - **Programs run much faster than on an Apple II,** so delay loops such as `FOR I = 1 TO 500: NEXT` are almost instant.
 - **Names are read as jsbasic reads them.** A name that starts with a keyword breaks, as in Applesoft (`TOTAL` is `TO TAL`). A keyword inside a name is fine (`SCORE` works), which is kinder than Applesoft.
 - **`CHR$(4)` starts a ProDOS command anywhere in a line,** not only at the start.
 - **The test disk was used for all tests.** `hard-disk.img` hasn't been updated, because QEMU had it open.
+
+## Stage 2 done (5 Dec 2026)
+
+Lo-Res works, in GS/Term and from BASIC. Not committed yet.
+
+**GS/Term** (`gsterm.c`) now reads `ESC ] 6464` codes:
+
+- **`text;<cols>;<rows>`:** 80 × 24 letters as big as fit; 40 × 24 the same letters twice as wide, so both fill the same box (1,792 × 1,080 at 1080p). `0;0` goes back to Full. The text that still fits is kept, so a program's output stays on screen after it ends.
+- **`mode;text|gr;<mixed>`, `clear`, `plot` and `line`:** the picture fills the text's box. Mixed mode shows the bottom 4 text rows. Other modes are skipped for now.
+- **Each console keeps its own copy** of its picture and text size. GS/Term spots the kernel's redraw (which it sends when another console comes to the front) and switches to that console's copy. The task menu and other pop-ups use the second screen, which is always Full, with no picture.
+- **It keeps up with a flood of dots:** it redraws only the dots that changed, sends only those parts to the screen, draws at most once a frame, and reads 16 KB at a time. Before this, it fell behind, and the kernel's redraws kept cutting in.
+
+**GS/BASIC** (`gsbasic.c`):
+
+- **`GR`, `COLOR=`, `PLOT`, `HLIN`, `VLIN` and `SCRN`,** as in jsbasic. The 40 × 48 dots are kept in BASIC, so `SCRN` reads them back. `GR` clears to black and leaves the bottom 4 lines for text. `TEXT` goes back to text.
+- **The display switches:** `POKE` or `PEEK` of -16304 (picture), -16303 (text), -16302 (full) and -16301 (mixed).
+- **Leaving BASIC** turns the picture off and goes back to Full.
+
+Tested:
+
+- On the Mac (sanitisers on): jsbasic's Lo-Res samples, with their codes played back into a picture. The turtle and heart pictures come out right. `SCRN`, `COLOR=` above 15 and the range errors match jsbasic.
+- In QEMU on a test disk, from screenshots: a test picture (16 colour bars and a circle), full screen and back to mixed, the turtle sample, `PR#3` with a picture, a new shell (Ctrl-E) and back (Ctrl-N) while a program draws (the picture comes back), the task menu over a picture, Ctrl-C during a flood of random dots (`BREAK IN 20` shows), `ONERR` catching Ctrl-C, BYE, and `gsbasic hello.bas` from the shell (its output stays).
+- Rod's Color Pattern (millions of dots): GS/Term keeps up; no kernel redraws while it runs.
+
+Known:
+
+- **The kernel's copy buffer for GS/Term (16 KB) is the same size as each console's record (16 KB).** If GS/Term ever falls behind, the redraw that follows can overflow it again. GS/Term keeps up now, but making `MIRROR` bigger in `console.c` (64 KB) would be a safer margin. Not changed: it's the kernel.
+- **After a kernel redraw, a console's record may start part-way through a code,** and old codes such as the scroll area may be gone. Rare now that GS/Term keeps up. *Fixed in stage 3: GS/BASIC sends the scroll area and cursor again every 8 KB.*
+- **Over serial, the dots aren't shown,** only the text (as planned).
+
+## Stage 3 done (6 Dec 2026)
+
+Hi-Res works, in GS/Term and from BASIC. Not committed yet.
+
+**Paul's choice (6 Dec 2026):** GS/Term keeps both Hi-Res pages, so a program can draw on one while the other shows, and flipping is instant. A new code, `draw;<page>`, says which page the dots go on.
+
+**GS/Term** (`gsterm.c`):
+
+- **`mode;hgr1` and `mode;hgr2`:** 280 × 192 dots in the same box as the text, in jsbasic's 8 colours. Mixed mode shows the bottom 4 text rows, as for Lo-Res.
+- **Three pictures per console,** each made when first used: Lo-Res and the two Hi-Res pages. `draw;<n>` picks the one that `clear`, `plot` and `line` change. Dots drawn on a hidden page aren't drawn on the screen until it shows.
+- **`show;<page>` and page flips:** flipping between Hi-Res pages draws the dots again without clearing the screen.
+- **Lines follow jsbasic's steps exactly,** so `HSCRN` in BASIC gives the dots you see (checked on 200,000 random lines).
+- **Faster screen updates:** each run of changed dot rows goes to the screen in one call, not one call per row. Each call waits on the graphics card, and Hi-Res has 192 rows: before this, GS/Term fell behind 3 times in 15 seconds of string art; now it doesn't fall behind.
+
+**GS/BASIC** (`gsbasic.c`):
+
+- **`HGR`, `HGR2`, `HCOLOR=`, `HPLOT` (with `TO`, and `HPLOT TO`) and `HSCRN`,** as in jsbasic. Both pages' dots are kept in BASIC. `HPLOT x1,y1 TO x2,y2` sends one `line` code. `HGR` clears page 1 and shows it with 4 text lines; `HGR2` clears page 2 and shows it full screen.
+- **The switches:** -16300 and -16299 (page 1 or 2), -16298 and -16297 (Lo-Res or Hi-Res), `PEEK` and `POKE 230` (the page HPLOT draws on: 32 or 64), and reading the display state at -16358 to -16355 (49178 to 49181).
+- **The CALLs jsbasic has:** -3100 (show Hi-Res page 1, full), -3086 (clear to black), -3082 (clear to the HCOLOR).
+- **After a console switch, text lands in the right place.** The kernel plays back a console's last 16 KB when it comes to the front again. A flood of dots left no cursor or scroll area in it, so `BREAK IN` went to the top row, under the picture. GS/BASIC now sends the scroll area and cursor again every 8 KB of dot codes.
+
+Tested:
+
+- On the Mac (sanitisers on): all 90 of jsbasic's samples run to the end or are cut short (endless loops), with no sanitiser errors. The Hi-Res samples' codes, played back as GS/Term does, give the right pictures (Boy's Surface, Mandelbrot, string art, Sierpinski). Page flipping with `POKE 230` and the page switches. The unit tests' Hi-Res and display-state checks pass.
+- In QEMU on a test disk, from screenshots: a test picture (colour bars, a circle from `HPLOT TO`, a triangle) with `HSCRN` and `PEEK(230)` below it; 60 page flips while drawing on the hidden page; Boy's Surface (full screen); endless string art for 15 seconds (no kernel redraws), a new shell (Ctrl-E) and back (Ctrl-N) while it draws (the picture comes back), then Ctrl-C (`BREAK IN 100` shows under it); Rod's Lo-Res pattern still keeps up.
+
+Known:
+
+- **Samples that still stop, as in jsbasic:** `randommaze` (machine code at `CALL 1002`), `wizardscastle` (`DEFINT` isn't Applesoft), `pacman` and `protonelectron` (see stage 1).
+- **Unit test gaps from stage 1, not fixed yet:** `ON -0.1 GOTO` should give `?ILLEGAL QUANTITY` (it falls through), and `READ` of a word into a number variable should give `?TYPE MISMATCH` (it gives `?SYNTAX ERROR`, which is what a real Apple II does). `PEEK(49182)` and `PEEK(49183)` (MouseText and 80 columns) aren't there.
+- **The kernel's copy buffer (16 KB)** is unchanged. GS/Term keeps up in every test now, and GS/BASIC's resent settings cover a replay, so a bigger `MIRROR` is a safety margin only.
 
 ## Open questions
 

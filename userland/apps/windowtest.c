@@ -1,0 +1,165 @@
+/* windowtest: three plain windows, to try the window server (Phase 4,
+ * stage 6, piece 2). Temporary, like tbdemo: real programs get windows
+ * through the Toolbox from piece 3.
+ *
+ * Each window draws its inside with Ink into its two pictures (shares
+ * given to the window server). It shows how many clicks it has had, a
+ * dot where the last one landed, the keys typed into it, and whether
+ * it's at the front. The close box closes a window; the program ends
+ * when the last one has gone. */
+
+#include "gs.h"
+#include "ink.h"
+#include "windowserver.h"
+#include "keyboard.h"
+
+#define WINDOWS 3
+#define BELL_BOX 0
+
+static const struct { const char *title; u32 w, h; ink_colour colour; } specs[WINDOWS] = {
+    { "Window 1", 360, 220, INK_HEX(0x2f6b3a) },
+    { "Window 2", 320, 200, INK_HEX(0x6b3a2f) },
+    { "Window 3", 420, 260, INK_HEX(0x2f4a6b) },
+};
+
+struct win {
+    struct gs_window w;
+    bool open, front, dirty;
+    int clicks;
+    float dot_x, dot_y;                  /* points, -1 if no click yet */
+    char typed[40];
+};
+
+static struct win wins[WINDOWS];
+static ink_font *font;
+
+static void draw(int i)
+{
+    struct win *v = &wins[i];
+    int b = gs_window_back(&v->w);
+    if (b < 0)
+        return;                          /* both busy: wait for WS_FREE */
+    ink_canvas c;
+    ink_canvas_init(&c, v->w.pictures[b], (int)v->w.width, (int)v->w.height, (int)v->w.width, (int)v->w.scale);
+    ink_fill(&c, specs[i].colour);
+    float w = (float)specs[i].w;
+    ink_round_rect(&c, 12, 12, w - 24, 34, 6, INK_HEX(0x000000) & 0x40ffffff);
+    if (font) {
+        char line[80];
+        ink_text(&c, font, 26, 20, 40, specs[i].title, INK_HEX(0xffffff));
+        snprintf(line, sizeof(line), "%s  ·  clicks: %d", v->front ? "at the front" : "at the back", v->clicks);
+        ink_text(&c, font, 13, 20, 72, line, INK_HEX(0xe6e6ee));
+        snprintf(line, sizeof(line), "typed: %s", v->typed);
+        ink_text(&c, font, 13, 20, 94, line, INK_HEX(0xe6e6ee));
+        ink_text(&c, font, 13, 20, (float)specs[i].h - 14, "Click inside, type, drag the title bar.",
+                 INK_HEX(0xc8c8d4));
+    }
+    if (v->dot_x >= 0)
+        ink_circle(&c, v->dot_x, v->dot_y, 6, INK_HEX(0xffffff));
+    gs_window_show(&v->w, b, 0, 0, (i32)v->w.width, (i32)v->w.height);
+    v->dirty = false;
+}
+
+static void event(struct win *v, const struct ws_event *e)
+{
+    if (gs_window_note(&v->w, e))
+        return;
+    switch (e->kind) {
+    case WS_FRONT: v->front = true; break;
+    case WS_BACK:  v->front = false; break;
+    case WS_BUTTON_DOWN:
+        v->clicks++;
+        v->dot_x = (float)e->x / v->w.scale;
+        v->dot_y = (float)e->y / v->w.scale;
+        break;
+    case WS_KEY:
+        for (int k = 0; k < e->count; k++) {
+            u32 ch = e->chars[k];
+            usize len = strlen(v->typed);
+            if (ch == '\r') {
+                v->typed[0] = '\0';
+            } else if (ch == 8 || ch == 127) {
+                while (len > 0 && (v->typed[len - 1] & 0xc0) == 0x80)
+                    len--;                       /* back over a whole UTF-8 letter */
+                if (len > 0)
+                    v->typed[len - 1] = '\0';
+            } else if (ch >= 32 && len + 5 < sizeof(v->typed)) {
+                len += (usize)gs_utf8(ch, v->typed + len);
+                v->typed[len] = '\0';
+            }
+        }
+        break;
+    case WS_REFUSED: {
+        static bool said;
+        if (!said)
+            printf("windowtest: the window server refused its windows: windows need the desktop\n"
+                   "(Desktop mode, on the screen).\n");
+        said = true;
+    }
+        /* fall through */
+    case WS_CLOSE:
+        gs_window_close(&v->w);
+        v->open = false;
+        return;
+    default:
+        return;
+    }
+    v->dirty = true;
+}
+
+int main(void)
+{
+    struct gs_user_info me;
+    gs_get_user(&me);
+    char box_name[GS_BOX_NAME];
+    snprintf(box_name, sizeof(box_name), "%s/windowtest", me.name);
+    int box = gs_box_open(box_name, GS_POST_SAME_USER);
+    if (box < 0) {
+        printf("windowtest: can't open its letterbox: %s\n", gs_error_text(box));
+        return 1;
+    }
+    gs_box_bell(box, BELL_BOX);
+
+    struct gs_volume_info vol;
+    char path[300], why[120];
+    gs_volume(&vol);
+    snprintf(path, sizeof(path), "/%s/System/Fonts/Ada.64", vol.name);
+    font = ink_open_font(path, why, sizeof(why));
+
+    int open = 0;
+    for (int i = 0; i < WINDOWS; i++) {
+        int err = gs_window_new(&wins[i].w, box_name, (u32)i, specs[i].title, specs[i].w, specs[i].h,
+                                WS_PLACE_ANY, 0, 0);
+        if (err) {
+            printf("windowtest: can't open a window: %s\n", gs_error_text(err));
+            break;
+        }
+        wins[i].open = true;
+        wins[i].dot_x = -1;
+        draw(i);
+        open++;
+    }
+
+    while (open) {
+        gs_bell_wait(GS_BELL(BELL_BOX), GS_FOREVER);
+        struct gs_message m;
+        while (gs_box_collect(box, &m, 0) >= 0) {
+            u32 window;
+            struct ws_event ev[WS_WINDOW_EVENTS_MAX];
+            int n = gs_window_events(&m, &window, ev);
+            if (n < 0 || window >= WINDOWS || !wins[window].open)
+                continue;
+            for (int k = 0; k < n && wins[window].open; k++)
+                event(&wins[window], &ev[k]);
+        }
+        open = 0;
+        for (int i = 0; i < WINDOWS; i++) {
+            if (!wins[i].open)
+                continue;
+            open++;
+            if (wins[i].dirty)
+                draw(i);
+        }
+    }
+    return 0;
+}

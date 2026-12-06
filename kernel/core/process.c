@@ -4,6 +4,7 @@
 #include "screen.h"
 #include "input.h"
 #include "letterbox.h"
+#include "share.h"
 #include "gs_api.h"
 #include "files.h"
 #include "kernel.h"
@@ -652,10 +653,12 @@ static void release(struct task *t, int code, bool keep_saves)
         files_close_all(p, keep_saves);
         claim_release_all(t->id);
         console_release_for(t->id);
+        share_release_for(t->id, p);   /* shares are unmapped, freed only when nobody holds them */
         memory_take_back_lent(p);      /* the screen's memory isn't the program's to free */
         screen_release_for(t->id);
         input_release_for(t->id);
         letterbox_release_for(t->id);
+        task_watch_ended(t->id);       /* rings anyone waiting for it to end */
         mmu_switch(mmu_kernel_space());
         mmu_free_space(p->space);
         page_free(p, PROCESS_PAGES);

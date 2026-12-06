@@ -61,6 +61,7 @@ enum {
     GS_CALL_SOUND       = 42,   /* (GS_SOUND_..., argument): system programs only, see below */
     GS_CALL_INPUT       = 43,   /* (GS_INPUT_..., ...): keyboard and pointer, system programs only, see below */
     GS_CALL_BELL        = 44,   /* (GS_BELL_..., ...): wait for any of several things, see below */
+    GS_CALL_SHARE       = 45,   /* (GS_SHARE_..., ...): memory two programs can both see, see below */
     GS_CALL_COUNT
 };
 
@@ -207,6 +208,8 @@ enum {
 #define GS_SCREEN_POINTER_AT 5       /* (x | y << 32): move its hot spot there, in dots */
 #define GS_SCREEN_BELL    6          /* (bell 0-31): ring it once, when the screen is next given back;
                                         opening the screen yourself ends the watch. One watcher. */
+#define GS_SCREEN_SIZE    7          /* (struct gs_screen_info *): its size and scale, pixels 0.
+                                        Any program may ask; GS_ERR_NOT_FOUND with no screen */
 #define GS_POINTER_SIZE   64
 
 /* ---- Letterboxes (GS_CALL_LETTERBOX, kernel/core/letterbox.c) ----
@@ -228,6 +231,7 @@ enum {
 #define GS_BOX_COLLECT    4          /* (box number, struct gs_message *, wait ms) -> bytes;
                                         GS_ERR_NO_MESSAGE if none came in time */
 #define GS_BOX_BELL       5          /* (box number, bell 0-31, or -1 for none): ring it on each post */
+#define GS_BOX_OWNER      6          /* (name) -> the task id of the program that opened it */
 
 /* ---- Sound (GS_CALL_SOUND, kernel/core/sound.c) ----
  * One sound at a time, played by a system program (System/bootscreen's
@@ -290,6 +294,31 @@ enum {
 #define GS_BELL(n)        (1u << (n))
 #define GS_BELL_WAIT      1          /* (bells, wait ms) -> the bells rung (and taken), 0 if none in time */
 #define GS_BELL_RING      2          /* (task id, bells): another program of the same user, or any for the system */
+#define GS_BELL_ON_END    3          /* (task id, bell 0-31, or -1 to stop): ring my bell once, when that task ends.
+                                        GS_ERR_NO_TASK if it has ended already. Any task may be watched */
+
+/* ---- Shares (GS_CALL_SHARE, kernel/core/share.c) ----
+ * A share is a block of memory two or more programs can all see (Paul's
+ * choices, 6 Dec 2026). The program that makes it gives it to another
+ * program by task id, then tells it the share's number (by letterbox);
+ * that program opens it, and the same memory appears in its map. A
+ * window's pictures go to the window server this way.
+ *   - The maker pays: it counts against the maker's memory, and only the
+ *     maker may give it. It can be given read-only (GS_SHARE_READ_ONLY).
+ *   - A share lasts until everyone holding it (or given it) has dropped
+ *     it or ended; then its memory goes back to the system.
+ *   - Each program may hold up to GS_SHARE_HOLDS shares, made, given or
+ *     open, with room for every program's, so the table never fills.
+ *     A share may be held by up to 4 programs, the maker included.
+ *   - Numbers aren't reused soon, so an old number won't reach a new share.
+ *   - gs_free_memory refuses a share's address: drop it instead. */
+#define GS_SHARE_MAKE      1         /* (bytes, struct gs_share_info *) -> share number; it's opened for you */
+#define GS_SHARE_GIVE      2         /* (number, task id, flags): maker only; GS_ERR_EXISTS if already open there */
+#define GS_SHARE_OPEN      3         /* (number, struct gs_share_info *): only if it was given to you */
+#define GS_SHARE_DROP      4         /* (number): let go of it (and unmap it) */
+#define GS_SHARE_READ_ONLY 1         /* GIVE: the other program can read it but not change it */
+#define GS_SHARE_MAX       (64ull * 1024 * 1024)   /* bytes: a 4K window's picture is about 33 MB */
+#define GS_SHARE_HOLDS     64
 
 /* ---- Power ---- */
 #define GS_POWER_SHUTDOWN  1
@@ -391,6 +420,13 @@ struct gs_screen_info {      /* for GS_SCREEN_OPEN */
     u32  width, height;      /* in dots */
     u32  row_bytes;          /* from the start of one row to the next */
     u32  scale;              /* dots per point: 1 at 720p and 1080p, 2 at 4K */
+};
+
+struct gs_share_info {       /* for GS_SHARE_MAKE and GS_SHARE_OPEN */
+    i32  number;
+    u32  writable;           /* 1 if you may change it */
+    u64  address;            /* where it is in your memory */
+    u64  bytes;              /* whole pages */
 };
 
 struct gs_pointer {          /* for GS_SCREEN_POINTER */
