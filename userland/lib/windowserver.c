@@ -158,6 +158,13 @@ int gs_window_new(struct gs_window *w, const char *box_name, u32 number, const c
     return make_window(w, box_name, number, title, width, height, place, x, y, -1, 0);
 }
 
+int gs_window_new_desktop(struct gs_window *w, const char *box_name, u32 number,
+                          u32 width, u32 height)
+{
+    return make_window(w, box_name, number, "", width, height, WS_PLACE_ANY, 0, 0,
+                       -1, WS_WINDOW_DESKTOP);
+}
+
 int gs_window_new_dialog(struct gs_window *w, const char *box_name, u32 number, const char *title,
                          u32 width, u32 height, u32 parent)
 {
@@ -220,6 +227,11 @@ int gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r)
     r->kind = WINDOWSERVER_SIZE_RULES;
     r->window = w->number;
     return gs_box_post(WINDOWSERVER_BOX, r, sizeof(*r));
+}
+
+int gs_window_zoom(struct gs_window *w)
+{
+    return post_window(WINDOWSERVER_ZOOM, w, NULL);
 }
 
 int gs_window_resize(struct gs_window *w, u32 width, u32 height)

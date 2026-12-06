@@ -275,12 +275,26 @@ gl = {
                  f'<circle cx="38" cy="42.6" r="1.6" fill="{light(P,0.5)}"/>'),
     # Home: you, as on the login screen: head and shoulders
     "home": f'<circle cx="32" cy="31" r="5.5" fill="{INK}"/><path d="M21,49 Q21,38.5 32,38.5 Q43,38.5 43,49 Z" fill="{INK}"/>',
+    # Common: files for everyone: three smiling friends in the rainbow's colours,
+    # the middle one in front, a rainbow along the folder's foot
+    "common": "".join(
+        f'<circle cx="{x}" cy="{y}" r="{r+1.2}" fill="{BEIGE}"/>'
+        f'<path d="M{x-w-1.2},{f} Q{x-w-1.2},{y+r+2} {x},{y+r+2} Q{x+w+1.2},{y+r+2} {x+w+1.2},{f} Z" fill="{BEIGE}"/>'
+        f'<path d="M{x-w},{f} Q{x-w},{y+r+3.2} {x},{y+r+3.2} Q{x+w},{y+r+3.2} {x+w},{f} Z" fill="{c}"/>'
+        f'<circle cx="{x}" cy="{y}" r="{r}" fill="{c}"/>'
+        f'<circle cx="{x-r*0.38:.2f}" cy="{y-r*0.15:.2f}" r="{r*0.14:.2f}" fill="{INK}"/>'
+        f'<circle cx="{x+r*0.38:.2f}" cy="{y-r*0.15:.2f}" r="{r*0.14:.2f}" fill="{INK}"/>'
+        f'<path d="M{x-r*0.45:.2f},{y+r*0.25:.2f} Q{x},{y+r*0.75:.2f} {x+r*0.45:.2f},{y+r*0.25:.2f}" fill="none" stroke="{INK}" stroke-width="{r*0.16:.2f}" stroke-linecap="round"/>'
+        for x, y, r, w, f, c in [(21.5, 29, 5, 7.5, 47.6, G), (42.5, 29, 5, 7.5, 47.6, B), (32, 31, 6, 9, 47.6, R)])
+        + '<clipPath id="foot"><rect x="6" y="19" width="52" height="35" rx="4"/></clipPath><g clip-path="url(#foot)">'
+        + "".join(f'<rect x="{6+i*52/6:.2f}" y="49" width="{52/6+0.05:.2f}" height="5" fill="{c}"/>' for i, c in enumerate(RAIN))
+        + '</g>',
     # Commands: a little screen with the ] prompt and checker cursor, as GS BASIC's
     "commands": (f'<rect x="18" y="25" width="28" height="22" rx="2.5" fill="{INK}"/>'
                  + prompt(23.5, 41.5, 1.25, G)),
 }
 cols = {"system": B, "apps": O, "documents": P, "games": G, "music": R, "pictures": Y, "plain": GR2, "home": G,
-        "desktop": B, "startup": R, "settings": P, "commands": GR3}
+        "desktop": B, "startup": R, "settings": P, "commands": GR3, "common": BEIGE}
 for k in gl:
     svg("folder-" + k, f"{k.title()} folder", folder(cols[k], gl[k]))
 

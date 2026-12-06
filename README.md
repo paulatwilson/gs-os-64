@@ -106,9 +106,10 @@ and the Toolbox for windowed programs.
   pages. It lasts until everyone has dropped it (`gs_share_drop`) or
   ended. The maker pays for it. A window's pictures will reach the
   window server this way. Code: `kernel/core/share.c`.
-- **Windows** (Phase 4 stage 6, piece 2, 6 Dec 2026): in Desktop mode the
-  screen shows an empty desktop with the menu bar (Log Out, Restart,
-  Shut Down in the badge menu). Programs open windows with
+- **Windows** (Phase 4 stage 6, piece 2, 6 Dec 2026): Desktop mode shows
+  the menu bar (Log Out, Restart and Shut Down in the badge menu) and starts
+  Scout with Apps, Home, Common, personal desktop items and the startup drive.
+  Programs open windows with
   `gs_window_new` (`windowserver.h`); the window server stacks them,
   draws their frames, and lets them be dragged, brought forward and
   closed. Try `windowtest` from the serial line (`/Apps/Window Test`,
@@ -118,9 +119,9 @@ and the Toolbox for windowed programs.
   Toolbox program in real windows, with dialogs and alerts centred over their
   window; typed without `open` it runs in text, as before. Its menus are in the
   desktop's bar (click a title, or Ctrl-Space, or the system key and Space; Left
-  reaches the badge menu), greyed while a dialog is up. Resizing has begun: the window server draws the
-  resize grip and resizes windows live in whole steps (`windowtest` shows it);
-  Toolbox windows and zoom come next.
+  reaches the badge menu), greyed while a dialog is up. Windows resize live in whole steps with the grip,
+  and zoom with the zoom box or the Window menu's Zoom (the system key and M);
+  each program's place and size are kept in `Home/Settings/Windows.ini`.
   See `docs/desktop-spec.md`.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
@@ -312,27 +313,18 @@ that has changed first, so after an update just run it again.
 `make new-disk` throws away everything on the old disk, people and
 files included.
 
-### Exchange files with the Mac
+### Browse a Mac folder in Scout
 
-Start GS/OS with `make run EXCHANGE_SOCKET=build/exchange.sock`. In a
-second Mac terminal at the project root, run
-`python3 tools/exchange.py "$HOME/GS Exchange"` with the folder you want
-to share. The folder must already exist. Leave the helper running.
+On macOS, start GS/OS with the usual `make run`. In Scout, choose
+**Jump → Host Computer** to browse the Mac home folder inside GS/OS.
+Open folders in Scout and use **Jump → Up a Folder** to go back.
+Choose **File → Copy to Home** to import a selected file, or
+**File → Refresh Host Folder** to see changes.
 
-From a GS/OS administrator shell:
-
-```text
-exchange list
-exchange get "Utilities.po"
-mount "Utilities.po"
-exchange put "MY.NOTES" "GS Notes.txt"
-```
-
-`exchange get` copies into the current GS/OS folder unless you give it a
-destination path. `exchange put` copies the data fork to the Mac folder.
-Both commands refuse existing destinations. Content changes in the Mac
-folder are visible on the next `exchange list`. The share covers files
-in the selected folder and transfers up to 64 MiB per file.
+Host browsing is available to GS/OS administrators. It begins in the
+Mac account's home folder. Set `GS_HOST_ROOT` when starting QEMU to use
+a different starting folder. `exchange put <GS/OS path> <Mac name>`
+sends a file to the last Mac folder opened in Scout.
 
 ### The first time: make your account
 
@@ -637,7 +629,7 @@ badge in a menu bar at the top. Click one (or use the arrow keys), type
 the password and press Return. The badge's menu has Restart and Shut
 Down. Serial still works: Terminal keeps quiet while GS/OS is on the
 screen, and Return there brings the serial login back.
-Phase 4 continues with [Scout](docs/scout-spec.md), the desktop file manager. Scout browses in a sortable detail list or a resizable icon grid. Its Apps view combines shared apps, personal apps and system utilities.
+Phase 4 continues with [Scout](docs/scout-spec.md), the desktop file manager. Scout browses in a sortable detail list or a resizable icon grid. Double-click a folder or app in either view or on the desktop to open it. The Apps view combines shared apps, personal apps and system utilities.
 
 ## Licence
 

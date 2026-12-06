@@ -29,7 +29,7 @@
 #define BELL_QUIT 1
 
 bool tbgd_open_fonts(void);
-void tbgd_begin(ink_canvas *c);
+void tbgd_begin(ink_canvas *c, bool desktop_layer);
 void tbgd_end(bool front);
 extern const struct tbp_drawing tbp_summing;
 void tbgd_sum_start(void);
@@ -153,7 +153,9 @@ static bool open_window(tb_window *w)
     int rows, cols;
     tbw_surface(w, &rows, &cols);
     int err;
-    if (w->dialog && server_front && server_front != w && server_front->gfx &&
+    if (w->flags & TBW_DESKTOP_LAYER)
+        err = gs_window_new_desktop(&g->gw, box_name, g->number, (u32)cols * 8, (u32)rows * 16);
+    else if (w->dialog && server_front && server_front != w && server_front->gfx &&
         server_front->gfx->open)
         err = gs_window_new_dialog(&g->gw, box_name, g->number, w->title, (u32)cols * 8,
                                    (u32)rows * 16, server_front->gfx->number);
@@ -206,7 +208,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     ink_canvas c;
     ink_canvas_init(&c, g->gw.pictures[b], (int)g->gw.width, (int)g->gw.height,
                     (int)g->gw.width, (int)g->gw.scale);
-    tbgd_begin(&c);
+    tbgd_begin(&c, w && (w->flags & TBW_DESKTOP_LAYER));
     draw_calls(rows, cols, w);
     tbgd_end(front);
     if (gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height) == GS_OK) {
@@ -235,6 +237,8 @@ static void send_rules(tb_window *w)
         r.min_h = (u32)(mr + min_r) * 16;
         r.max_w = max_c ? (u32)(mc + max_c) * 8 : 0;
         r.max_h = max_r ? (u32)(mr + max_r) * 16 : 0;
+        r.zoom_w = w->zoom_columns ? (u32)(mc + w->zoom_columns) * 8 : 0;
+        r.zoom_h = w->zoom_rows ? (u32)(mr + w->zoom_rows) * 16 : 0;
     }
     struct tbg_window *g = w->gfx;
     r.kind = WINDOWSERVER_SIZE_RULES;
@@ -267,6 +271,12 @@ static void send_menus(tb_window *w)
     }
     if (gs_window_menus(&w->gfx->gw, b) == GS_ERR_BOX_FULL)
         tbx_invalidate();            /* the window server is busy: again soon */
+}
+
+void tbg_zoom(tb_window *w)
+{
+    if (w && w->gfx && w->gfx->open)
+        gs_window_zoom(&w->gfx->gw);
 }
 
 void tbg_open_menus(void)
@@ -312,7 +322,8 @@ void tbg_paint_and_send(void)
     }
 
     /* The program brought a window forward itself (tb_show_window): say so. */
-    if (front && front != server_front && front->gfx && front->gfx->open) {
+    if (front && !(front->flags & TBW_DESKTOP_LAYER) && front != server_front &&
+        front->gfx && front->gfx->open) {
         struct ws_window m;
         memset(&m, 0, sizeof(m));
         m.kind = WINDOWSERVER_FRONT;
@@ -443,9 +454,10 @@ static bool take_news(struct tbx_input *in)
         key_from(&e);
         return false;
     case WS_BUTTON_DOWN:
+    case WS_FOCUS_CLICK:
         if (e.code != 1)
             return false;
-        in->kind = TBX_CLICK;
+        in->kind = e.kind == WS_FOCUS_CLICK ? TBX_FOCUS_CLICK : TBX_CLICK;
         in->window = w;
         in->row = e.y / (16 * (i32)g->gw.scale);
         in->col = e.x / (8 * (i32)g->gw.scale);
@@ -457,6 +469,7 @@ static bool take_news(struct tbx_input *in)
     case WS_FRONT:
         if (!w)
             return false;
+        tbw_cancel_click();
         server_front = w;
         if (w == tb_front_window())
             return false;
@@ -465,6 +478,7 @@ static bool take_news(struct tbx_input *in)
         in->window = w;
         return true;
     case WS_BACK:
+        tbw_cancel_click();
         tbx_invalidate();               /* its text cursor goes */
         return false;
     case WS_RESIZED: {

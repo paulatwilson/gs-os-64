@@ -4,12 +4,12 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 
 ## Agreed design
 
-- Scout browses disks and folders, opens files and launches programs. The goal is for Desktop mode to start Scout at login.
+- Scout browses disks and folders, opens files and launches programs. Desktop mode starts Scout at login.
 - Scout is a Toolbox program with a graphical version and a text version where the same controls make sense.
 - GUI launches use the kernel's desktop launch flag via `gs_spawn_on_desktop`, as `open` does today.
 - One GUI copy of each program runs per person. Opening another file in a running program will use `TB_EVENT_OPEN` once stage 6, piece 3, step 5 is built.
 - The desktop has disk icons down the right and the Bin at bottom right. The Bin's icon changes when full. Folder colours and symbols follow the [design notes](design-notes.md#scout-folders-and-bin) and [approved mock-ups](designs.html).
-- Scout draws the disk and Bin icons and handles their clicks (Paul's choice, 6 December 2026). The window server keeps Scout's desktop layer behind ordinary windows and routes clicks on exposed parts to Scout. The layer needs a shared interface to be agreed with the window server session before implementation.
+- Scout draws the desktop icons and handles their clicks (Paul's choice, 6 December 2026). The window server keeps Scout's desktop layer behind ordinary windows and routes clicks on exposed parts to Scout.
 - The agreed menus are File, Edit, View, Jump and Special. Shortcuts show the system badge. On Paul's Mac, Ctrl-Option stands in for the system key.
 - Scout uses the Toolbox's automatic Window menu whenever two or more Scout windows are open (Paul's choice, 6 December 2026).
 - APP packages appear as applications. See the [names specification](names-spec.md) for packages and aliases.
@@ -22,7 +22,7 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - Scout's own icon is the system badge with a smiling face, in its package's hidden `Icon`.
 - Where Scout finds icons (all SVG, drawn with Ink; rules in the [names specification](names-spec.md#icon)):
   - An app package: `gs_app_icon(package, path, size)` from `icons.h`. It gives the package's `Icon`, or `System/Icons/App`.
-  - Folders: `System/Icons/Folder`, or `Folder System` and `Folder Apps` at the top of the drive, `Folder Commands` for System/Commands (added 6 Dec 2026), `Folder Home` for your home, and in your home `Folder Apps`, `Folder Desktop`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures`, `Folder Settings` and `Folder Startup` (Desktop, Startup and Settings added 6 Dec 2026).
+  - Folders: `System/Icons/Folder`, or `Folder System` and `Folder Apps` and `Folder Common` at the top of the drive, `Folder Commands` for System/Commands (added 6 Dec 2026), `Folder Home` for your home, and in your home `Folder Apps`, `Folder Desktop`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures`, `Folder Settings` and `Folder Startup` (Desktop, Startup and Settings added 6 Dec 2026).
   - Drives: `Drive SSD`, `Drive NVMe`, `Drive HDD`, `Drive SD`, `Drive USB` or `Disk Image`, by the kind of drive; `Drive SSD` when it can't tell.
   - The Bin: `Bin`, or `Bin Full`.
   - Files: `Document <TYPE>`, then `Document Text`, `Document Picture` or `Document Sound` by the MIME type in `System/File Types`, then `Document`.
@@ -52,6 +52,8 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - Verified the row icons in local QEMU on a private test disk. GS Edit, GS BASIC and Window Test displayed their package icons and a test package without an `Icon` displayed the standard app icon. Independently reproduced the 27 byte-for-byte text checks against the preceding commit.
 - The first Full Details layout uses the existing Toolbox list. It shows file sizes in bytes, local modification dates and the existing access letters. Package sizes are blank pending the shared size helper. Narrow text terminals clip the rightmost columns. Verified the layout and text folder navigation in local QEMU on the Scout test disk.
 - **Clickable columns built (6 Dec 2026):** click any heading or choose its sort item in View. The first click sorts ascending, and another click on the same column reverses it. The arrow shows the direction, the highlighted item follows its row, and the sort applies to folders opened afterwards. The Toolbox exposes opt-in heading clicks as `TB_EVENT_COLUMN`. Scout compares the underlying metadata, so byte counts and modification times sort numerically.
+- A single click selects an item. Double-click the same item to open a folder or launch an app, in List view, Icon view and on the desktop. Return and File → Open also activate the selection.
+- On a Scout window behind another app, the first click raises the window. A second click on the same item within 500 ms completes the double-click.
 - Verified Name in both directions, numeric Size ordering (9, 314 and 1000 bytes), and keyboard sorting via View in local QEMU. All 27 Toolbox text output files matched the baseline byte for byte.
 
 ## File actions
@@ -70,4 +72,12 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - Show every package when app names clash, including names differing only by case (Paul's choice). Prefix the clashing names with Shared, Personal or System so the origin stays visible on a narrow icon label. Open uses the exact package path. The shell keeps its existing name and alias rules.
 - Get Info shows the package's real folder. New Folder and Rename are disabled in this combined view. Browse the real folders to manage their contents.
 - Verified in local QEMU on a private test disk with two packages named GS Edit. Both appeared in List and Icon views. Opening Shared launched GS Edit, while opening Personal launched the separate test binary in the personal package.
-- The desktop's single Apps icon will open this same view. Automatic launch at Desktop login and the layer for Apps, Home, Common and personal desktop items need the coordinated login and window server work.
+- The desktop's single Apps icon opens this same view.
+
+## Desktop login and icons
+
+- Desktop login starts Scout as the signed-in person through the existing `open` launcher. CLI login continues to use GS/Term. No kernel changes are needed for Scout startup or the desktop layer.
+- The Toolbox's `tb_new_desktop` creates one frameless layer per session, below ordinary windows. Scout reuses the Toolbox icon grid for Apps, Home, Common and the visible contents of `Home/Desktop`. The startup drive appears on the right under its volume name.
+- Common opens the real shared folder and uses its existing access controls. Apps opens the combined view. Closing a Scout browser window leaves the desktop icons available, and logout clears the layer.
+- This step covers the startup drive. The Bin and additional drive icons are still planned.
+- Verified in local QEMU on a private test disk at 2560 × 1440. Signed in graphically, opened every desktop shortcut and a folder from the signed-in user's Desktop, and logged out. Ordinary windows received clicks over covered icons. A separate CLI-mode boot showed GS/Term. All 27 Toolbox text captures matched the baseline byte for byte.

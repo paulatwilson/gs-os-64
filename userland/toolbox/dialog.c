@@ -97,7 +97,7 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
         if (in.kind == TBX_CLICK && in.window == d) {
             used = tbc_popup_click(d, in.row, in.col, &e);
             if (used == 0)
-                used = tbw_click(d, in.row, in.col, &e);
+                used = tbw_click(d, in.row, in.col, false, &e);
             if (used == 0)
                 continue;
         } else if (in.kind == TBX_KEY) {

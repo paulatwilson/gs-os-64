@@ -765,6 +765,8 @@ What you see: in Desktop mode the bar shows the badge, then the front window's m
 - **Where a zoomed window sits: it grows from where it is** (Paul's choice A, question 48). The top-left corner stays put and the window grows right and down; if that would take it off the screen, it slides up or left just enough to fit (the window server's existing keep-on-screen code). The default zoom (the screen below the menu bar) fills the screen, so it ends up there anyway. Zooming back returns the window to your size and your place, as on the IIgs. Chosen over always moving to the top left below the menu bar (a 100-column GS Edit would jump to the far left) and over centring (it always moves, even when it would fit).
 - **Moving or resizing a zoomed window: resizing ends the zoom, moving doesn't** (Paul's choice A, question 49). Dragging the grip makes the new size your size and clears the window's zoomed flag; the next zoom zooms again. Moving it keeps it zoomed, and the zoom box still takes it back to your old size and place. As on the IIgs and classic Mac: the zoom box always does something you can see. Chosen over both ending the zoom (nudging a zoomed window aside loses your size) and over neither (after shrinking a zoomed window, the zoom box could go back to the size it already is, and seem to do nothing).
 - **Closing a zoomed window saves your size, not the zoomed one** (Paul's choice A, question 50). If a window is closed or its program quits while zoomed, `Windows.ini` gets your size and place from before the zoom (`remember` uses the kept size when the zoomed flag is set). It reopens as you last set it up yourself; one click zooms it again. Fits question 43: the zoomed size can change between runs. Chosen over saving what's on the screen (it would reopen big but not zoomed, with your own size lost).
+- **Zooming a window already at its zoomed size: it fills the screen instead** (Paul's choice A, question 51). If a window not marked zoomed already matches its zoomed size (dragged there, or opened at it), the zoom box zooms it to the screen below the menu bar (within its largest size); zooming back returns it to the size it was. The zoom box always does something. Chosen over doing nothing (seems broken in that case) and over shrinking to the smallest size (not what a zoom box suggests).
+- Bit 3's design questions (47 to 51) are all answered (6 Dec 2026).
 - Step 4's design questions are all answered (6 Dec 2026). Built in three bits, each hand-tested (Paul's choice): 1, the window server's side, with `windowtest`; 2, Toolbox windows; 3, zoom. Left to measure while building: how quick a 15 MB share is to make while dragging (question 11), and whether live resizing needs the outline fallback (question 12). Left to check: that no button row reaches the grip's corner in a resizable window (question 40).
 
 ### Piece 3, step 4, bit 1 done (6 Dec 2026): the window server resizes windows
@@ -818,6 +820,37 @@ Tested in QEMU (2560 by 1440, 2 dots a point, emulated), Desktop mode:
 Paul accepted bit 2 (6 Dec 2026, 16:58).
 
 Known: a window's size isn't remembered yet and zoom does nothing (bit 3); spotted in GS Edit, not looked into: at the end of a wrapped row that's exactly full, the text cursor shows just before the last letter (TextEdit's drawing, not resizing).
+
+### Piece 3, step 4, bit 3 done (6 Dec 2026): zoom
+
+What you see: in Desktop mode, every window that resizes has the green zoom box; dialogs, alerts, floating windows and fixed-size windows have none (`windowtest`'s Window 2 lost its box). A click zooms the window, growing from where it is; another click puts it back where and how big it was. On the desktop a Toolbox program's Window menu has Zoom first, with the system key and M (Ctrl-Option-M on the Mac). Each program's first window reopens at the place and size it was left.
+
+How it works:
+
+- **The rules** (`struct ws_size_rules`): two new numbers, `zoom_w` and `zoom_h`, the zoomed inside in points (0: the screen below the menu bar). The Toolbox fills them from `tb_set_zoom_size` (question 47; `graphics.c`, `send_rules`; `window.c`).
+- **The window server** (`zoom`): a window keeps a zoomed flag and your size and place. Zooming snaps the zoomed size to the window's steps and limits within the whole screen below the menu bar (`snap`'s new `anywhere`), keeps the top left and slides the window back on screen if it must (`move_and_size`, `keep_on_screen`; question 48). A window already at its zoomed size zooms to the screen instead (question 51). Dragging the grip clears the flag; moving doesn't (question 49). The program is told with `WS_RESIZED`, as for the grip. Only resizable windows have the box (`draw_frame`, `window_at`).
+- **`WINDOWSERVER_ZOOM`** (libgs `gs_window_zoom`): does what the zoom box does. The Toolbox sends it for the Window menu's Zoom (`tbg_zoom`).
+- **The Window menu** (`menu.c`, `bar_menus`): on the desktop, Zoom (shortcut M) when the window can zoom, a line, then the windows if more than one; `listed_from` says where the list starts. The system key and M is found by `shortcut`. In text: no Zoom, and the menu only with more than one window, as before.
+- **`Windows.ini`** (`remember`, `remembered`): `Window Test = 64, 68, 500, 300`: the place in points, then the size in the window's steps (cells for the Toolbox, points for `windowtest`'s Window 1); your size if the window is zoomed (question 50). Written after a move, a resize and a zoom. A program's first window takes the size when its first rules come (`set_rules`, `restore_w`).
+- **`windowtest`:** Window 1 gives its own zoomed size, 500 by 300 points; Window 3 zooms to its largest.
+
+Tested in QEMU (2560 by 1440, 2 dots a point, emulated), Desktop mode, on the tree merged with the Scout session's desktop layer (e00611e and the changes after it):
+
+- `windowtest`: Window 3 zoomed to 636 by 484 (its largest, 77 by 30 cells) from where it was, and back to 420 by 260 in place. Window 1 to its own 500 by 300 and back. Window 1 dragged by hand to exactly 500 by 300, then zoomed: it filled the screen below the bar, 1280 by 668 (question 51), and came back. Window 2: no zoom box.
+- `Windows.ini` after zooming back: `Window Test = 64, 68, 500, 300`.
+- Scout: the Window menu shows Zoom with the badge and M; choosing it fills the screen; the system key and M (`sendkey meta_l-m`) zooms it back. Shrunk, quit and opened again: it came back at 109 by 13 cells, where it was left.
+- `tbdemo` with a temporary `tb_set_zoom_size(one, 0, 60)` (not kept): zoomed to full height and 86 columns (its smallest, since 60 is too narrow for its controls); its Window menu showed Zoom, a line and its three windows; the Open dialog has no zoom box.
+- Text unchanged: the 27 Linux byte-for-byte runs (under the address checker) identical to the tree before, both before and after merging; no errors. The menus host test passes with the same counts.
+
+Paul accepted bit 3 (6 Dec 2026, 18:25).
+
+**Scroll bars stay in piece 5** (Paul's choice A, question 52, 6 Dec 2026). Step 5 comes next, as planned. Chosen over bringing scroll bars forward now (clashes with the Scout session's list work in `controls.c`) and over designing them now and building later.
+
+Known: when a program's first window reopens at a remembered size, its first picture is the size it was made, shown for a moment with the new space plain, until the program draws at the new size (the usual catching up). `tb_set_zoom_size` isn't called by any program yet; GS Edit's 100 columns is for the GS/Edit session.
+
+## Scout at Desktop login
+
+Login starts Scout as the signed-in person via the existing `open` launcher. The window server accepts one frameless desktop layer for that person, composites it below ordinary windows and routes exposed clicks to it. Scout uses Toolbox icon grids for Apps, Home, Common, personal Desktop entries and the startup drive. Its browser opens above those icons. See [scout-spec.md](scout-spec.md).
 
 ## Stages
 

@@ -13,7 +13,11 @@
  * as Toolbox windows will. Each shows its size and how long the last
  * resize took to make its two new pictures. Tab makes it pretend to be
  * a slow program (a second's wait before each resize), to see the old
- * picture kept in place while it catches up. */
+ * picture kept in place while it catches up.
+ *
+ * Zooming (step 4, bit 3): Window 1 gives its own zoomed size (500 by
+ * 300 points); Window 3 zooms to the most it may be (its largest);
+ * Window 2, a fixed size, has no zoom box. */
 
 #include "gs.h"
 #include "ink.h"
@@ -29,9 +33,9 @@ static const struct {
     const char *title; u32 w, h; ink_colour colour;
     struct ws_size_rules rules;          /* step 0: a fixed size */
 } specs[WINDOWS] = {
-    { "Window 1", 360, 220, INK_HEX(0x2f6b3a), { 0, 0, 1, 1, 0, 0, 240, 140, 0, 0 } },
+    { "Window 1", 360, 220, INK_HEX(0x2f6b3a), { 0, 0, 1, 1, 0, 0, 240, 140, 0, 0, 500, 300 } },
     { "Window 2", 320, 200, INK_HEX(0x6b3a2f), { 0 } },
-    { "Window 3", 420, 260, INK_HEX(0x2f4a6b), { 0, 0, 8, 16, 20, 4, 260, 132, 640, 484 } },
+    { "Window 3", 420, 260, INK_HEX(0x2f4a6b), { 0, 0, 8, 16, 20, 4, 260, 132, 640, 484, 0, 0 } },
 };
 
 struct win {

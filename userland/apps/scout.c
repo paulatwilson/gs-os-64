@@ -4,12 +4,14 @@
 #include "accounts.h"
 #include "date.h"
 #include "icons.h"
+#include "host_exchange.h"
 #include "ink.h"
 #include "names.h"
 
 #define SCOUT_PATH 1024
 
-enum { OPEN, NEW_FOLDER, RENAME, GET_INFO, UP, HOME, APPS, DISK, QUIT };
+enum { OPEN, NEW_FOLDER, RENAME, GET_INFO, UP, HOME, APPS, COMMON, DISK,
+       HOST, HOST_REFRESH, HOST_COPY, QUIT };
 enum { NAME, TYPE, SIZE, MODIFIED, OWNER, GROUP, ACCESS, FLAGS, COLUMN_COUNT };
 enum { FOLDER_ENTRY, SHARED_APP, PERSONAL_APP, SYSTEM_APP };
 
@@ -27,12 +29,18 @@ struct listing {
 struct scout {
     tb_window *window;
     tb_control *list;
+    tb_window *desktop;
+    tb_control *desktop_icons, *desktop_drive;
+    char desktop_path[SCOUT_PATH];
+    struct listing desktop_items;
     tb_menu *file, *jump;
     char folder[SCOUT_PATH], root[257], home[SCOUT_PATH];
     struct scout_item *items;
     int count;
     bool icons;                     /* on the desktop: the list shows icons */
     bool apps_view;
+    bool host_view;
+    char host_folder[HOST_PATH_LIMIT];
     struct gs_names_where places;
     int sort_column;
     bool descending;
@@ -133,6 +141,14 @@ static void format_access(u32 permissions, char out[18])
     access_block_text(permissions, out + 12);
 }
 
+static void escape_list_name(char *name)
+{
+    /* The list API uses a vertical bar as its column separator. */
+    for (char *p = name; *p; p++)
+        if (*p == '|')
+            *p = '/';
+}
+
 static const char *item_folder(const struct scout *s, const struct scout_item *item)
 {
     switch (item->origin) {
@@ -143,17 +159,20 @@ static const char *item_folder(const struct scout *s, const struct scout_item *i
     }
 }
 
-static void set_detail_row(tb_control *list, int row, const struct scout_item *entry)
+static void set_detail_row(tb_control *list, int row, const struct scout_item *entry,
+                           bool host_view)
 {
     const struct gs_file_info *item = &entry->info;
     char name[sizeof(item->name) + 16], owner[32], size[24] = "-";
     static const char *const origins[] = {"", "Shared: ", "Personal: ", "System: "};
     snprintf(name, sizeof(name), "%s%s", entry->name_clash ? origins[entry->origin] : "",
              item->name);
-    /* The list API uses a vertical bar as its column separator. */
-    for (char *p = name; *p; p++)
-        if (*p == '|')
-            *p = '/';
+    escape_list_name(name);
+
+    if (host_view) {
+        tb_list_set_row(list, row, name);
+        return;
+    }
 
     if (!(item->flags & GS_FLAG_FOLDER))
         snprintf(size, sizeof(size), "%lu", item->size + item->resource_size);
@@ -262,9 +281,12 @@ static void fill_list(struct scout *s, const char *selected, int origin)
     tb_list_set_count(s->list, 0);
     for (int i = 0; i < s->count; i++) {
         const struct scout_item *item = &s->items[i];
-        set_detail_row(s->list, i, item);
+        set_detail_row(s->list, i, item, s->host_view);
         if (s->icons)
-            tb_list_set_icon(s->list, i, item_icon(item_folder(s, item), &item->info));
+            tb_list_set_icon(s->list, i, s->host_view ?
+                             standard_icon(item->info.flags & GS_FLAG_FOLDER ?
+                                           "folder-plain" : "doc-generic") :
+                             item_icon(item_folder(s, item), &item->info));
         if (selected && origin == item->origin && strcmp(selected, item->info.name) == 0)
             row = i;
     }
@@ -323,11 +345,89 @@ static int read_listing(struct listing *list, const char *path, int origin)
     return result;
 }
 
+static const struct { const char *name, *icon; int action; } desktop_places[] = {
+    {"Apps", "Folder Apps", APPS}, {"Home", "Folder Home", HOME},
+    {"Common", "Folder", COMMON},
+};
+enum { DESKTOP_PLACES = sizeof(desktop_places) / sizeof(desktop_places[0]) };
+
+static void refresh_desktop(struct scout *s)
+{
+    struct listing list = {0};
+    int err = read_listing(&list, s->desktop_path, FOLDER_ENTRY);
+    if (err != GS_OK && err != GS_ERR_NOT_FOUND && err != GS_ERR_DENIED) {
+        free(list.items);
+        return;
+    }
+    int selected = tb_get_value(s->desktop_icons);
+    const char *selected_name = selected >= DESKTOP_PLACES &&
+        selected - DESKTOP_PLACES < s->desktop_items.count ?
+        s->desktop_items.items[selected - DESKTOP_PLACES].info.name : NULL;
+    int row = selected >= 0 && selected < DESKTOP_PLACES ? selected : 0;
+
+    tb_list_set_count(s->desktop_icons, DESKTOP_PLACES + list.count);
+    for (int i = 0; i < list.count; i++) {
+        const struct gs_file_info *item = &list.items[i].info;
+        char name[sizeof(item->name)];
+        strlcpy(name, item->name, sizeof(name));
+        escape_list_name(name);
+        tb_list_set_row(s->desktop_icons, DESKTOP_PLACES + i, name);
+        tb_list_set_icon(s->desktop_icons, DESKTOP_PLACES + i,
+                         item_icon(s->desktop_path, item));
+        if (selected_name && strcmp(selected_name, item->name) == 0)
+            row = DESKTOP_PLACES + i;
+    }
+    tb_set_value(s->desktop_icons, row);
+    free(s->desktop_items.items);
+    s->desktop_items = list;
+}
+
+static bool start_desktop(struct scout *s, const char *volume_name)
+{
+    s->desktop = tb_new_desktop();
+    if (!s->desktop)
+        return false;
+    path_join(s->desktop_path, sizeof(s->desktop_path), s->home, "Desktop");
+    int rows, columns;
+    tb_content_size(s->desktop, &rows, &columns);
+    const int drive_columns = 15;
+    if (rows < 4 || columns <= drive_columns + 13) {
+        tb_dispose_window(s->desktop);
+        s->desktop = NULL;
+        return false;
+    }
+    s->desktop_icons = tb_new_list(s->desktop, 0, 0, 0, columns - drive_columns, NULL, NULL);
+    s->desktop_drive = tb_new_list(s->desktop, 0, columns - drive_columns, 0,
+                                  drive_columns, NULL, NULL);
+    if (!s->desktop_icons || !s->desktop_drive) {
+        tb_dispose_window(s->desktop);
+        s->desktop = NULL;
+        return false;
+    }
+    tb_list_icon_grid(s->desktop_icons, true);
+    tb_list_icon_grid(s->desktop_drive, true);
+    tb_list_double_click(s->desktop_icons, true);
+    tb_list_double_click(s->desktop_drive, true);
+    for (int i = 0; i < DESKTOP_PLACES; i++) {
+        tb_list_set_row(s->desktop_icons, i, desktop_places[i].name);
+        tb_list_set_icon(s->desktop_icons, i, standard_icon(desktop_places[i].icon));
+    }
+    char drive_name[sizeof(s->root)];
+    strlcpy(drive_name, volume_name, sizeof(drive_name));
+    escape_list_name(drive_name);
+    tb_list_set_row(s->desktop_drive, 0, drive_name);
+    tb_list_set_icon(s->desktop_drive, 0, standard_icon("Drive SSD"));
+    refresh_desktop(s);
+    tb_focus(s->desktop_icons);
+    return true;
+}
+
 static void take_listing(struct scout *s, const struct listing *list, const char *path)
 {
     free(s->items);
     s->items = list->items;
     s->count = list->count;
+    s->host_view = false;
     s->apps_view = path == NULL;
     if (path && path != s->folder)
         strlcpy(s->folder, path, sizeof(s->folder));
@@ -352,6 +452,65 @@ static int browse(struct scout *s, const char *path, const char *selected)
     sort_items(s, s->sort_column, s->descending);
     tb_list_set_sort(s->list, s->sort_column, s->descending);
     fill_list(s, selected, FOLDER_ENTRY);
+    return GS_OK;
+}
+
+static int browse_host(struct scout *s, const char *path)
+{
+    char *names;
+    int err = host_list(path, &names);
+    if (err)
+        return err;
+
+    int count = 0;
+    for (const char *name = names; *name;) {
+        const char *end = strchr(name, '\n');
+        usize length = end ? (usize)(end - name) : strlen(name);
+        if (length > 2 && length - 2 < sizeof(s->items[0].info.name) &&
+            name[1] == ' ' && (name[0] == 'D' || name[0] == 'F'))
+            count++;
+        name += length + (end != NULL);
+    }
+    struct listing list = {0};
+    if (count) {
+        list.items = malloc((usize)count * sizeof(*list.items));
+        if (!list.items) {
+            gs_free_memory(names);
+            return GS_ERR_NO_MEMORY;
+        }
+    }
+    for (char *name = names; *name;) {
+        char *end = strchr(name, '\n');
+        if (end)
+            *end = 0;
+        usize length = strlen(name);
+        if (length > 2 && length - 2 < sizeof(s->items[0].info.name) &&
+            name[1] == ' ' && (name[0] == 'D' || name[0] == 'F')) {
+            struct scout_item *item = &list.items[list.count++];
+            *item = (struct scout_item){0};
+            if (name[0] == 'D')
+                item->info.flags = GS_FLAG_FOLDER;
+            strlcpy(item->info.name, name + 2, sizeof(item->info.name));
+        }
+        if (!end)
+            break;
+        name = end + 1;
+    }
+    gs_free_memory(names);
+
+    free(s->items);
+    s->items = list.items;
+    s->count = list.count;
+    s->host_view = true;
+    s->apps_view = false;
+    if (path != s->host_folder)
+        strlcpy(s->host_folder, path, sizeof(s->host_folder));
+    tb_set_title(s->window, *path ? path_name(path) : "Host Computer");
+    char status[HOST_PATH_LIMIT + 32];
+    snprintf(status, sizeof(status), "%d items  Host Computer/%s", s->count, path);
+    tb_set_info(s->window, status);
+    sort_items(s, s->sort_column, s->descending);
+    fill_list(s, NULL, FOLDER_ENTRY);
     return GS_OK;
 }
 
@@ -446,6 +605,8 @@ static void change_name(struct scout *s, const struct gs_file_info *item)
         err = browse(s, s->folder, name);
         if (err != GS_OK)
             show_error(refresh_error, err);
+        if (s->desktop && strcmp(s->folder, s->desktop_path) == 0)
+            refresh_desktop(s);
         break;
     }
     tb_dispose_window(dialog);
@@ -506,18 +667,18 @@ static int get_info(struct scout *s)
     return GS_OK;
 }
 
-static int open_selection(struct scout *s)
+static int open_item(struct scout *s, const char *folder, const struct gs_file_info *entry)
 {
-    const struct scout_item *item = selected_item(s);
-    if (!item)
-        return GS_OK;
-    const struct gs_file_info *entry = &item->info;
     char path[SCOUT_PATH];
-    if (!child_path(item_folder(s, item), entry->name, path))
+    if (!child_path(folder, entry->name, path))
         return GS_ERR_BAD_NAME;
     bool app = strcmp(entry->type, "APP") == 0;
-    if (!app && (entry->flags & GS_FLAG_FOLDER))
-        return browse(s, path, NULL);
+    if (!app && (entry->flags & GS_FLAG_FOLDER)) {
+        int err = browse(s, path, NULL);
+        if (err == GS_OK)
+            tb_show_window(s->window);
+        return err;
+    }
 
     if (!app && strcmp(entry->type, "BIN") != 0) {
         tb_alert(TB_NOTE, "Opening documents will come in a later step.", "OK");
@@ -531,12 +692,37 @@ static int open_selection(struct scout *s)
     return gs_spawn_on_desktop(path, 1, args);
 }
 
+static int open_selection(struct scout *s)
+{
+    const struct scout_item *item = selected_item(s);
+    if (!item)
+        return GS_OK;
+    if (!s->host_view)
+        return open_item(s, item_folder(s, item), &item->info);
+    if (!(item->info.flags & GS_FLAG_FOLDER))
+        return GS_OK;
+
+    char path[HOST_PATH_LIMIT];
+    int length = snprintf(path, sizeof(path), "%s%s%s", s->host_folder,
+                          *s->host_folder ? "/" : "", item->info.name);
+    if (length < 0 || (usize)length >= sizeof(path))
+        return GS_ERR_BAD_NAME;
+    return browse_host(s, path);
+}
+
 static int go_to(struct scout *s, int action)
 {
     char path[SCOUT_PATH];
     switch (action) {
     case UP:
-        if (s->apps_view)
+        if (s->host_view && *s->host_folder) {
+            strlcpy(path, s->host_folder, sizeof(path));
+            const char *name = path_name(path);
+            char *slash = name == path ? path : path + (name - path - 1);
+            *slash = 0;
+            return browse_host(s, path);
+        }
+        if (s->apps_view || s->host_view)
             return browse(s, s->folder, NULL);
         if (strcmp(s->folder, s->root) == 0)
             return GS_OK;
@@ -547,13 +733,36 @@ static int go_to(struct scout *s, int action)
         return s->home[0] ? browse(s, s->home, NULL) : GS_ERR_NOT_FOUND;
     case APPS:
         return browse_apps(s);
+    case COMMON:
+        path_join(path, sizeof(path), s->root, "Common");
+        return browse(s, path, NULL);
     case DISK:
         return browse(s, s->root, NULL);
     }
     return GS_OK;
 }
 
-int main(void)
+static int open_desktop_icon(struct scout *s, const tb_event *event)
+{
+    int action = DISK;
+    if (event->control == s->desktop_icons) {
+        int row = event->item;
+        if (row < 0)
+            return GS_OK;
+        if (row >= DESKTOP_PLACES) {
+            int i = row - DESKTOP_PLACES;
+            return i < s->desktop_items.count ?
+                open_item(s, s->desktop_path, &s->desktop_items.items[i].info) : GS_OK;
+        }
+        action = desktop_places[row].action;
+    }
+    int err = go_to(s, action);
+    if (err == GS_OK)
+        tb_show_window(s->window);
+    return err;
+}
+
+int main(int argc, char **argv)
 {
     struct scout s = {.sort_column = -1};
     struct gs_volume_info volume;
@@ -589,11 +798,17 @@ int main(void)
     int open = tb_add_item(s.file, "Open", 'O', 0);
     int info = tb_add_item(s.file, "Get Info", s.icons ? 'I' : 0, 0);
     int rename = tb_add_item(s.file, "Rename", 'R', 0);
-    int quit = tb_add_item(s.file, "Quit Scout", 'Q', 0);
+    int host_copy = tb_add_item(s.file, "Copy to Home", 0, 0);
+    int host_refresh = tb_add_item(s.file, "Refresh Host Folder", 0, 0);
+    bool login_launch = s.icons && argc == 2 && strcmp(argv[1], "--desktop") == 0;
+    int quit = tb_add_item(s.file, login_launch ? "Close Window" : "Quit Scout",
+                           login_launch ? 'W' : 'Q', 0);
     int up = tb_add_item(s.jump, "Up a Folder", 0, 0);
     int home = tb_add_item(s.jump, "Home", 0, 0);
     int apps = tb_add_item(s.jump, "Apps", 0, 0);
+    int common = tb_add_item(s.jump, "Common", 0, 0);
     int disk = tb_add_item(s.jump, volume.name, 0, 0);
+    int host = tb_add_item(s.jump, "Host Computer", 0, 0);
     int as_icons = -1, as_list = -1;
     if (s.icons) {
         as_icons = tb_add_item(view, "As Icons", 0, 0);
@@ -610,26 +825,59 @@ int main(void)
     for (int i = 0; i < COLUMN_COUNT; i++)
         sort_items_menu[i] = tb_add_item(view, sort_labels[i], 0, 0);
     tb_list_clickable_headers(s.list, true);
+    tb_list_double_click(s.list, true);
     tb_menu *menus[] = {s.file, view, s.jump};
     tb_set_menu_bar(s.window, menus, 3);
     tb_show_window(s.window);
     tb_focus(s.list);
 
-    err = browse(&s, s.root, NULL);
-    if (err < 0)
-        show_error("Couldn't read the disk", err);
+    if (login_launch && start_desktop(&s, volume.name)) {
+        strlcpy(s.folder, s.root, sizeof(s.folder));
+        tb_close_window(s.window);
+    } else {
+        err = browse(&s, s.root, NULL);
+        if (err < 0)
+            show_error("Couldn't read the disk", err);
+    }
 
     tb_event event;
     while (err >= 0) {
-        int selected_flags = selected_item(&s) ? 0 : TB_ITEM_DISABLED;
-        tb_set_item(s.file, make_folder, s.apps_view ? TB_ITEM_DISABLED : 0);
-        tb_set_item(s.file, info, selected_flags);
-        tb_set_item(s.file, rename, s.apps_view ? TB_ITEM_DISABLED : selected_flags);
+        const struct scout_item *selected = selected_item(&s);
+        int selected_flags = selected ? 0 : TB_ITEM_DISABLED;
+        bool host_folder_selected = s.host_view && selected &&
+                                    (selected->info.flags & GS_FLAG_FOLDER);
+        bool local_folder = !s.apps_view && !s.host_view;
+        tb_set_item(s.file, make_folder, local_folder ? 0 : TB_ITEM_DISABLED);
+        tb_set_item(s.file, info, s.host_view ? TB_ITEM_DISABLED : selected_flags);
+        tb_set_item(s.file, open, s.host_view && !host_folder_selected ?
+                    TB_ITEM_DISABLED : selected_flags);
+        tb_set_item(s.file, rename, local_folder ? selected_flags : TB_ITEM_DISABLED);
+        tb_set_item(s.file, host_copy, s.host_view && !host_folder_selected && s.home[0] ?
+                    selected_flags : TB_ITEM_DISABLED);
+        tb_set_item(s.file, host_refresh, s.host_view ? 0 : TB_ITEM_DISABLED);
         if (!tb_next_event(&event, TB_FOREVER))
             break;
         int action = -1;
-        if (event.kind == TB_EVENT_CLOSE || event.kind == TB_EVENT_QUIT)
+        if (event.kind == TB_EVENT_QUIT)
             break;
+        if (event.kind == TB_EVENT_CLOSE) {
+            if (!s.desktop)
+                break;
+            if (event.window == s.window)
+                tb_close_window(s.window);
+            continue;
+        }
+        if (s.desktop && event.window == s.desktop) {
+            if (event.kind == TB_EVENT_FRONT)
+                refresh_desktop(&s);
+            if (event.kind == TB_EVENT_CONTROL &&
+                (event.control == s.desktop_icons || event.control == s.desktop_drive)) {
+                int result = open_desktop_icon(&s, &event);
+                if (result < 0)
+                    show_error("Couldn't open the desktop item", result);
+            }
+            continue;
+        }
         if (event.kind == TB_EVENT_COLUMN && event.control == s.list) {
             sort_by(&s, event.item);
             continue;
@@ -657,16 +905,47 @@ int main(void)
             if (event.item == open) action = OPEN;
             if (event.item == info) action = GET_INFO;
             if (event.item == rename) action = RENAME;
+            if (event.item == host_copy) action = HOST_COPY;
+            if (event.item == host_refresh) action = HOST_REFRESH;
             if (event.item == quit) action = QUIT;
         }
         if (event.kind == TB_EVENT_MENU && event.menu == s.jump) {
             if (event.item == up) action = UP;
             if (event.item == home) action = HOME;
             if (event.item == apps) action = APPS;
+            if (event.item == common) action = COMMON;
             if (event.item == disk) action = DISK;
+            if (event.item == host) action = HOST;
         }
-        if (action == QUIT)
-            break;
+        if (action == QUIT) {
+            if (!s.desktop)
+                break;
+            tb_close_window(s.window);
+            continue;
+        }
+        if (action == HOST || action == HOST_REFRESH) {
+            int result = browse_host(&s, action == HOST ? "" : s.host_folder);
+            if (result == HOST_ERROR_REPORTED)
+                tb_alert(TB_STOP, "Couldn't read the Mac folder.", "OK");
+            else if (result < 0)
+                show_error("Couldn't connect to Host Computer", result);
+            continue;
+        }
+        if (action == HOST_COPY) {
+            const struct scout_item *item = selected_item(&s);
+            char path[SCOUT_PATH];
+            if (s.host_view && item && !(item->info.flags & GS_FLAG_FOLDER) && s.home[0] &&
+                child_path(s.home, item->info.name, path)) {
+                int result = host_get(s.host_folder, item->info.name, path);
+                if (result == HOST_ERROR_REPORTED)
+                    tb_alert(TB_STOP, "Couldn't read the selected Mac file.", "OK");
+                else if (result < 0)
+                    show_error("Couldn't copy the file", result);
+                else
+                    tb_alert(TB_NOTE, "Copied to Home.", "OK");
+            }
+            continue;
+        }
         if (action == NEW_FOLDER && !s.apps_view) {
             change_name(&s, NULL);
             continue;
@@ -684,11 +963,14 @@ int main(void)
             continue;
         }
         int result = action == OPEN ? open_selection(&s) : go_to(&s, action);
-        if (result < 0)
+        if (result == HOST_ERROR_REPORTED)
+            tb_alert(TB_STOP, "Couldn't read the Mac folder.", "OK");
+        else if (result < 0)
             show_error("Couldn't open the selection", result);
     }
 
     free(s.items);
+    free(s.desktop_items.items);
     tb_end();
     forget_icons();
     return err < 0;

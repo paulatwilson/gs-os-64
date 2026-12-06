@@ -68,12 +68,12 @@ static const struct ft_type *file_type(const char *name)
     return ft_find(types, name);
 }
 
-/* A folder with its own icon: System and Apps at the top of the drive,
+/* A folder with its own icon: System, Apps and Common at the top of the drive,
  * System/Commands, your home, and Apps, Desktop, Documents, Games, Music, Pictures,
  * Settings and Startup in it. */
 static const char *special_folder(const char *folder, const char *name)
 {
-    static const char *top[] = { "System", "Apps" };
+    static const char *top[] = { "System", "Apps", "Common" };
     static const char *mine[] = { "Apps", "Desktop", "Documents", "Games", "Music",
                                   "Pictures", "Settings", "Startup" };
     struct gs_volume_info vol;

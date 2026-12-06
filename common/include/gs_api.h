@@ -70,6 +70,7 @@ enum {
 #define GS_EXCHANGE_OPEN  0
 #define GS_EXCHANGE_READ  1
 #define GS_EXCHANGE_WRITE 2
+#define GS_EXCHANGE_CLOSE 3
 
 /* ---- Starting programs (GS_CALL_SPAWN) ----
  * GS_SPAWN_DESKTOP launches it in the GUI (the `open` command, the Finder

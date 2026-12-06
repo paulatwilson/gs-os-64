@@ -103,6 +103,7 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_OPEN_MENUS   18   /* program -> window server: struct ws_window (Ctrl-Space) */
 #define WINDOWSERVER_SIZE_RULES   19   /* program -> window server: struct ws_size_rules */
 #define WINDOWSERVER_PICTURES     21   /* program -> window server: struct ws_pictures (a new size) */
+#define WINDOWSERVER_ZOOM         22   /* program -> window server: struct ws_window (the Window menu's Zoom) */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
@@ -119,6 +120,8 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
  * it forward. Every other program carries on. */
 #define WS_WINDOW_MODAL 1
 #define WS_WINDOW_ALERT 2              /* an alert: no title bar, as in the designs */
+#define WS_WINDOW_DESKTOP 4            /* one frameless layer behind all regular windows */
+#define WS_DESKTOP_BAR_POINTS 24
 
 struct ws_new_window {
     u32  kind;                         /* WINDOWSERVER_NEW_WINDOW */
@@ -159,7 +162,20 @@ struct ws_show {
  *
  * Sizes in the rules are the inside's, in points. A window with cells
  * (the Toolbox: 8 by 16) gives its cell as the step and the room round
- * the cells as `base`; a window with none gives a step of 1. */
+ * the cells as `base`; a window with none gives a step of 1.
+ *
+ * Zooming (questions 13, 42, 47 to 51): only a window that can be
+ * resized has a zoom box. It switches between your size and the zoomed
+ * size: `zoom_w` by `zoom_h` (0: the screen below the menu bar), snapped
+ * and kept within the limits like any size. The window grows from where
+ * it is, sliding back on to the screen if it must; zooming back returns
+ * your size and place. Dragging the grip ends the zoom; moving doesn't.
+ * A window not zoomed but already at its zoomed size zooms to the
+ * screen instead. The program is told with WS_RESIZED, as for the grip;
+ * WINDOWSERVER_ZOOM (gs_window_zoom) does what the zoom box does.
+ * Home/Settings/Windows.ini keeps each program's place and size
+ * (`GS Edit = 420, 300, 100, 40`: points, then steps), your size if it
+ * was zoomed; its first window reopens at that size once its rules come. */
 struct ws_size_rules {
     u32  kind;                         /* WINDOWSERVER_SIZE_RULES */
     u32  window;
@@ -167,6 +183,7 @@ struct ws_size_rules {
     u32  base_w, base_h;               /* the inside is base + whole steps */
     u32  min_w, min_h;                 /* smallest inside (0: one step) */
     u32  max_w, max_h;                 /* largest inside (0: the screen) */
+    u32  zoom_w, zoom_h;               /* zoomed inside (0: the screen below the menu bar) */
 };
 
 struct ws_pictures {
@@ -177,7 +194,7 @@ struct ws_pictures {
 };
 
 struct ws_window {
-    u32  kind;                         /* WINDOWSERVER_CLOSE_WINDOW, _SET_TITLE or _FRONT */
+    u32  kind;                         /* WINDOWSERVER_CLOSE_WINDOW, _SET_TITLE, _FRONT or _ZOOM */
     u32  window;
     char title[WS_TITLE_MAX];          /* SET_TITLE */
 };
@@ -290,6 +307,7 @@ struct ws_desktop {
 #define WS_MENU        10              /* a menu item was chosen: code the menu, x the item,
                                           y the description's number (see Menus above) */
 #define WS_RESIZED     11              /* the inside is now x by y dots (see Resizing above) */
+#define WS_FOCUS_CLICK 12              /* click that raised a window; only starts a click pair */
 
 #define WS_WINDOW_EVENTS_MAX 9
 struct ws_window_events {              /* fits a letter (GS_MESSAGE_MAX) */
@@ -319,6 +337,8 @@ struct gs_window {
  * It appears at the first gs_window_show. */
 int  gs_window_new(struct gs_window *w, const char *box_name, u32 number, const char *title,
                    u32 width, u32 height, u32 place, i32 x, i32 y);
+int  gs_window_new_desktop(struct gs_window *w, const char *box_name, u32 number,
+                           u32 width, u32 height);
 /* The same for a dialog or alert: centred over window `parent` (the
  * program's number for it), and modal (WS_WINDOW_MODAL). */
 int  gs_window_new_dialog(struct gs_window *w, const char *box_name, u32 number, const char *title,
@@ -344,6 +364,8 @@ u32  gs_window_menu_number(const struct gs_window *w);
 /* Resizing (see Resizing above). Rules in points; `r`'s kind and window
  * are filled in. */
 int  gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r);
+/* Zooms the window or zooms it back, as its zoom box does (see Resizing). */
+int  gs_window_zoom(struct gs_window *w);
 /* After a WS_RESIZED: two new pictures, `width` by `height` dots, given
  * to the window server; the old pair is let go. Both new ones are free to
  * draw into. On failure the old pair is kept. */

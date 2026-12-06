@@ -438,6 +438,7 @@ void tb_set_value(tb_control *c, int value)
     if (!c)
         return;
     if (c->kind == TBC_LIST) {
+        c->last_click = 0;
         if (value >= c->count) value = c->count - 1;
         if (value < 0) value = 0;
     } else if (c->kind == TBC_BAR) {
@@ -548,6 +549,14 @@ bool tbc_takes_keys(tb_control *c)
 
 /* ---- Lists ---- */
 
+void tb_list_double_click(tb_control *list, bool on)
+{
+    if (!list || list->kind != TBC_LIST)
+        return;
+    list->double_click = on;
+    list->last_click = 0;
+}
+
 void tb_list_clickable_headers(tb_control *list, bool on)
 {
     if (!list || list->kind != TBC_LIST || list->clickable_headers == on)
@@ -587,6 +596,7 @@ void tb_list_set_count(tb_control *l, int n)
 {
     if (!l || l->kind != TBC_LIST || n < 0)
         return;
+    l->last_click = 0;
     if (n > l->room) {
         int room = l->room ? l->room : 16;
         while (room < n)
@@ -623,6 +633,7 @@ void tb_list_set_row(tb_control *l, int row, const char *cells)
     if (s) {
         free(r->text);
         r->text = s;
+        l->last_click = 0;
         tbx_invalidate();
     }
 }
@@ -651,6 +662,7 @@ void tb_list_icon_grid(tb_control *list, bool on)
         !tb_has(TB_FEATURE_PICTURES))
         return;
     list->icon_grid = on;
+    list->last_click = 0;
     list->top = list->value > 0 ? list->value : 0;
     tbx_invalidate();
 }

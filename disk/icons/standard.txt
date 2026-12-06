@@ -13,6 +13,7 @@ folder-desktop|Folder Desktop
 folder-startup|Folder Startup
 folder-settings|Folder Settings
 folder-commands|Folder Commands
+folder-common|Folder Common
 drive-ssd|Drive SSD
 drive-nvme|Drive NVMe
 drive-hdd|Drive HDD

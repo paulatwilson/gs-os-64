@@ -158,6 +158,9 @@ void tb_screen_size(int *rows, int *columns);
 #define TB_WINDOW_AUTO_HIDE 16
 
 tb_window *tb_new_window(const char *title, int rows, int columns, int flags);
+/* A fixed, frameless layer under ordinary windows. One per desktop session.
+ * Its controls use the usual Toolbox layout and events. Text returns NULL. */
+tb_window *tb_new_desktop(void);
 void tb_set_title(tb_window *w, const char *title);
 void tb_set_info(tb_window *w, const char *text);      /* the info bar under the title */
 void tb_set_key_bar(tb_window *w, const char *keys);   /* "^S Save  ^O Open  ^Q Quit" */
@@ -174,6 +177,11 @@ void tb_content_size(tb_window *w, int *rows, int *columns);
  * cells, replacing the one worked out from its controls. 0: the usual
  * (smallest: what its controls need; largest: the screen). Ignored in text. */
 void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_rows, int max_columns);
+/* The size its zoom box (and the Window menu's Zoom, the system key and
+ * M) gives its content on the desktop, in cells; 0 fills the screen that
+ * way, as by default. Kept within its smallest and largest size. Only
+ * windows that resize zoom. Ignored in text. */
+void tb_set_zoom_size(tb_window *w, int rows, int columns);
 tb_window *tb_front_window(void);                      /* the one keys go to, or NULL */
 
 /* ---- Menu Manager ----
@@ -320,6 +328,11 @@ void tb_list_set_colour(tb_control *list, int row, int column, int colour);
  * clear it. */
 void tb_list_clickable_headers(tb_control *list, bool on);
 void tb_list_set_sort(tb_control *list, int column, bool descending);
+
+/* Opt in to mouse activation by double-click. A single click selects;
+ * two clicks on the same item within 500 ms give TB_EVENT_CONTROL.
+ * Return still activates the selected item. This also applies in Icon view. */
+void tb_list_double_click(tb_control *list, bool on);
 
 /* Row icons, for lists that ask for them (Scout's List view). With
  * tb_list_icons on, the graphics version draws each row's icon at the

@@ -303,7 +303,7 @@ static void send_events(void)
 
 #define FONT_PATH      "System/Fonts/Ada.64"
 #define SMALL          13.0f
-#define BAR_H          24                /* points */
+#define BAR_H          WS_DESKTOP_BAR_POINTS
 #define BADGE_X        20.0f
 #define BADGE_UNIT     0.225f
 #define CLOCK_RIGHT    14.0f
@@ -360,8 +360,16 @@ struct window {
     u32  next_w, next_h;
     u32  pair;                           /* PICTURES letters had: WS_FREE's x */
     struct ws_size_rules rules;          /* step_w 0: not resizable */
+    /* Zooming (windowserver.h, "Resizing"): your size and place, kept
+     * while it's zoomed; and the size from Windows.ini, in steps, until
+     * its rules come (-1: none). */
+    bool zoomed;
+    i32  your_x, your_y;
+    u32  your_w, your_h;
+    i32  restore_w, restore_h;
     bool modal;                          /* a dialog: its program's other windows wait */
     bool alert;                          /* no title bar */
+    bool desktop_layer;
     char info[WS_TEXT_MAX];              /* the info bar's words, "" for none */
     char keys[WS_TEXT_MAX];              /* the key bar's */
     i32  parent;                         /* a dialog's: the program's number for its window, or -1 */
@@ -374,6 +382,7 @@ static ink_font *font;
 static struct window windows[MAX_WINDOWS];
 static int order[MAX_WINDOWS], order_count;   /* shown windows, back to front */
 static int front = -1;                   /* the window keys go to */
+static int desktop_layer = -1;           /* outside the ordinary window stack */
 static i32 cascade_x, cascade_y;         /* points */
 
 static int scale(void) { return (int)screen.scale; }
@@ -402,10 +411,11 @@ static void damage(i32 x, i32 y, i32 w, i32 h)
 static i32 info_h(const struct window *w) { return w->info[0] ? pts(BAR_TEXT_H) : 0; }
 static i32 keys_h(const struct window *w) { return w->keys[0] ? pts(BAR_TEXT_H) : 0; }
 static i32 frame_w(const struct window *w) { return (i32)w->w; }
-static i32 title_h(const struct window *w) { return w->alert ? 0 : pts(TITLE_H); }
+static i32 title_h(const struct window *w) { return w->alert || w->desktop_layer ? 0 : pts(TITLE_H); }
 static i32 frame_h(const struct window *w) { return title_h(w) + info_h(w) + (i32)w->h + keys_h(w); }
 static i32 inside_x(const struct window *w) { return w->x; }
 static i32 inside_y(const struct window *w) { return w->y + title_h(w) + info_h(w); }
+static bool resizable(const struct window *w) { return w->rules.step_w && w->rules.step_h; }
 
 static void damage_window(const struct window *w)
 {
@@ -933,11 +943,14 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     ink_colour red = is_front ? ink_rainbow[3] : DIM_BOX, green = is_front ? ink_rainbow[0] : DIM_BOX;
     if (is_front) {
         ink_round_rect(c, cx, by, BOX, BOX, 1, tint(red, TITLE_BAR));
-        ink_round_rect(c, zx, by, BOX, BOX, 1, tint(green, TITLE_BAR));
+        if (resizable(w))
+            ink_round_rect(c, zx, by, BOX, BOX, 1, tint(green, TITLE_BAR));
     }
     ring(c, cx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, red);
-    ring(c, zx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, green);
-    ring(c, zx - 0.75f, by - 0.75f, 8 + 1.5f, 8 + 1.5f, 1.5f, 1.5f, green);
+    if (resizable(w)) {                  /* only a window that resizes zooms (question 42) */
+        ring(c, zx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, green);
+        ring(c, zx - 0.75f, by - 0.75f, 8 + 1.5f, 8 + 1.5f, 1.5f, 1.5f, green);
+    }
 }
 
 /* The dot of the inside at (x, y), counted from its top left: from the
@@ -963,7 +976,7 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
     u32 stride = screen.row_bytes / 4;
     /* With no key bar the inside's bottom corners are the window's: they
      * are rounded, blending into what's behind. */
-    i32 r = w->keys[0] ? 0 : pts((i32)CORNER);
+    i32 r = w->desktop_layer || w->keys[0] ? 0 : pts((i32)CORNER);
     i32 rt = w->alert ? pts((i32)CORNER) : 0;    /* an alert's top corners too */
     i32 bottom = iy + (i32)w->h;
     i32 pic_x1 = ix + (i32)w->pw;                /* where the picture stops, across */
@@ -1001,8 +1014,6 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
         }
     }
 }
-
-static bool resizable(const struct window *w) { return w->rules.step_w && w->rules.step_h; }
 
 /* The resize grip, as in the designs: two short diagonal lines in the
  * frame's bottom-right corner, over the inside or at the key bar's end. */
@@ -1051,6 +1062,8 @@ static void paint(void)
     float ox = (float)(x0 / s), oy = (float)(y0 / s);
     ink_fill(&c, BACKGROUND);
     if (desktop) {
+        if (desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
+            draw_inside(&windows[desktop_layer], x0, y0, x1 - x0, y1 - y0);
         for (int i = 0; i < order_count; i++) {
             const struct window *w = &windows[order[i]];
             if (w->x >= x1 || w->y >= y1 || w->x + frame_w(w) <= x0 || w->y + frame_h(w) <= y0)
@@ -1182,7 +1195,9 @@ static i32 number(const char *t)
     return minus ? -n : n;
 }
 
-static bool remembered(const char *program, i32 *x, i32 *y)
+/* A program's line in Windows.ini: its place in points, then its size
+ * in steps if it has one (`*steps_w` -1 if not). */
+static bool remembered(const char *program, i32 *x, i32 *y, i32 *steps_w, i32 *steps_h)
 {
     char path[260], value[64];
     window_settings_path(path, sizeof(path));
@@ -1193,11 +1208,19 @@ static bool remembered(const char *program, i32 *x, i32 *y)
     gs_settings_close(s);
     if (!ok)
         return false;
-    char *comma = strchr(value, ',');
-    if (!comma)
+    i32 n[4];
+    int count = 0;
+    for (char *t = value; t && count < 4; t = strchr(t, ',')) {
+        if (*t == ',')
+            t++;
+        n[count++] = number(t);
+    }
+    if (count < 2)
         return false;
-    *x = number(value);
-    *y = number(comma + 1);
+    *x = n[0];
+    *y = n[1];
+    *steps_w = count == 4 && n[2] >= 0 ? n[2] : -1;
+    *steps_h = count == 4 && n[3] >= 0 ? n[3] : -1;
     return true;
 }
 
@@ -1210,7 +1233,17 @@ static void remember(const struct window *w)
     gs_settings *s = gs_settings_open_file(path);
     if (!s)
         return;
-    snprintf(value, sizeof(value), "%d, %d", (int)(w->x / scale()), (int)(w->y / scale()));
+    /* Your size and place, not the zoomed ones (question 50). */
+    i32 k = scale(), x = w->zoomed ? w->your_x : w->x, y = w->zoomed ? w->your_y : w->y;
+    u32 iw = w->zoomed ? w->your_w : w->w, ih = w->zoomed ? w->your_h : w->h;
+    if (resizable(w)) {
+        const struct ws_size_rules *r = &w->rules;
+        i32 pw = (i32)iw / k - (i32)r->base_w, ph = (i32)ih / k - (i32)r->base_h;
+        snprintf(value, sizeof(value), "%d, %d, %d, %d", (int)(x / k), (int)(y / k),
+                 (int)(pw > 0 ? pw / (i32)r->step_w : 0), (int)(ph > 0 ? ph / (i32)r->step_h : 0));
+    } else {
+        snprintf(value, sizeof(value), "%d, %d", (int)(x / k), (int)(y / k));
+    }
     gs_settings_set_text(s, w->program, value);
     gs_settings_save(s);
     gs_settings_close(s);
@@ -1263,7 +1296,8 @@ static void place(struct window *w, int index, const struct ws_new_window *m)
             x = ((i32)screen.width - frame_w(w)) / 2;
             y = pts(BAR_H) + ((i32)screen.height - pts(BAR_H) - frame_h(w)) / 3;
         }
-    } else if (!program_has_window(w->task, index) && remembered(w->program, &x, &y)) {
+    } else if (!program_has_window(w->task, index) &&
+               remembered(w->program, &x, &y, &w->restore_w, &w->restore_h)) {
         x = pts(x);
         y = pts(y);
     } else {
@@ -1315,6 +1349,8 @@ static int close_pressed = -1;           /* close box pressed, acts when let go 
 static void remove_window(int i)
 {
     struct window *w = &windows[i];
+    if (desktop_layer == i)
+        desktop_layer = -1;
     if (resizing == i) resizing = -1;            /* nothing held on a window that's gone */
     if (dragging == i) dragging = -1;
     if (captured == i) captured = -1;
@@ -1346,6 +1382,8 @@ static void remove_window(int i)
         front = -1;
         if (order_count)
             set_front(order[order_count - 1]);
+        else if (desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
+            set_front(desktop_layer);
     }
 }
 
@@ -1391,7 +1429,11 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     if (find_window(msg->from_task, m->window) >= 0)
         return false;                                /* that number is in use */
     i32 sw = (i32)screen.width / scale(), sh = (i32)screen.height / scale();
-    if (m->width == 0 || m->height == 0 || (i32)m->width > sw || (i32)m->height > sh)
+    if (m->width == 0 || m->height == 0 || m->width > (u32)sw || m->height > (u32)sh)
+        return false;
+    bool layer = (m->flags & WS_WINDOW_DESKTOP) != 0;
+    if (layer && (m->flags != WS_WINDOW_DESKTOP || msg->from_user != person.uid ||
+                  desktop_layer >= 0 || sh <= BAR_H || m->height > (u32)(sh - BAR_H)))
         return false;
     int i = 0;
     while (i < MAX_WINDOWS && windows[i].used)
@@ -1409,6 +1451,7 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     w->modal = (m->flags & WS_WINDOW_MODAL) != 0;
     w->parent = m->parent;
     w->alert = (m->flags & WS_WINDOW_ALERT) != 0;
+    w->desktop_layer = layer;
     memcpy(w->box, m->box, sizeof(w->box));
     w->box[sizeof(w->box) - 1] = '\0';
     memcpy(w->title, m->title, sizeof(w->title));
@@ -1424,7 +1467,13 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
         if (list[k].id == w->task)
             strlcpy(w->program, list[k].name, sizeof(w->program));
     w->used = true;
-    place(w, i, m);
+    w->restore_w = w->restore_h = -1;
+    if (layer) {
+        desktop_layer = i;
+        w->y = pts(BAR_H);
+    } else {
+        place(w, i, m);
+    }
     if (gs_bell_on_end(w->task, BELL_GONE) == GS_ERR_NO_TASK)
         remove_window(i);                            /* it's gone already */
     return true;
@@ -1456,8 +1505,12 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
     }
     w->shown = (int)m->which;
     if (old < 0) {
-        order[order_count++] = i;                    /* it appears, at the front */
-        set_front(i);
+        if (!w->desktop_layer) {
+            order[order_count++] = i;
+            set_front(i);
+        } else if (front < 0) {
+            set_front(i);
+        }
         damage_window(w);
     } else {
         i32 x = m->x, y = m->y, wd = m->w, ht = m->h;
@@ -1476,7 +1529,7 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
 static void new_pictures(const struct gs_message *msg, const struct ws_pictures *m)
 {
     int i = find_window(msg->from_task, m->window);
-    if (i < 0)
+    if (i < 0 || windows[i].desktop_layer)
         return;
     struct window *w = &windows[i];
     w->pair++;                               /* counted even if refused: the program counts it */
@@ -1554,7 +1607,7 @@ static int window_at(i32 x, i32 y, int *part)
             if (y >= by - s && y < by + (i32)(BOX * s) + s) {
                 if (x >= w->x + (i32)(BOX_IN * s) - s && x < w->x + (i32)((BOX_IN + BOX) * s) + s)
                     *part = PART_CLOSE;
-                else if (x >= w->x + frame_w(w) - (i32)((BOX_IN + BOX) * s) - s &&
+                else if (resizable(w) && x >= w->x + frame_w(w) - (i32)((BOX_IN + BOX) * s) - s &&
                          x < w->x + frame_w(w) - (i32)(BOX_IN * s) + s)
                     *part = PART_ZOOM;
             }
@@ -1586,8 +1639,11 @@ static i32 snap_side(i32 want, u32 step, u32 base, i32 least, i32 most)
 }
 
 /* The inside's size for a wanted one (in dots), following the window's
- * rules and keeping the frame on the screen. */
-static void snap(const struct window *w, i32 want_w, i32 want_h, u32 *out_w, u32 *out_h)
+ * rules and keeping the frame on the screen: within the room to the
+ * screen's right and bottom edges from where it is, or, with `anywhere`,
+ * the room the whole screen below the menu bar has (zooming, which then
+ * slides the window back on). */
+static void snap(const struct window *w, i32 want_w, i32 want_h, u32 *out_w, u32 *out_h, bool anywhere)
 {
     const struct ws_size_rules *r = &w->rules;
     i32 s = scale();
@@ -1596,8 +1652,9 @@ static void snap(const struct window *w, i32 want_w, i32 want_h, u32 *out_w, u32
     if (least_w < MIN_INSIDE_W)
         least_w = MIN_INSIDE_W;
     /* The room to the screen's right and bottom edges. */
-    i32 room_w = ((i32)screen.width - w->x) / s;
-    i32 room_h = ((i32)screen.height - inside_y(w) - keys_h(w)) / s;
+    i32 room_w = ((i32)screen.width - (anywhere ? 0 : w->x)) / s;
+    i32 room_h = ((i32)screen.height - keys_h(w) -
+                  (anywhere ? pts(BAR_H) + title_h(w) + info_h(w) : inside_y(w))) / s;
     i32 most_w = r->max_w && (i32)r->max_w < room_w ? (i32)r->max_w : room_w;
     i32 most_h = r->max_h && (i32)r->max_h < room_h ? (i32)r->max_h : room_h;
     *out_w = (u32)(snap_side(want_w / s, r->step_w, r->base_w, least_w, most_w) * s);
@@ -1617,10 +1674,49 @@ static void set_size(struct window *w, u32 nw, u32 nh)
     tell(w, WS_RESIZED, 0, (i32)nw, (i32)nh, NULL, 0);
 }
 
+/* Moves the frame to (x, y) and makes the inside `nw` by `nh` dots, kept
+ * on the screen. */
+static void move_and_size(struct window *w, i32 x, i32 y, u32 nw, u32 nh)
+{
+    damage_window(w);
+    w->x = x;
+    w->y = y;
+    set_size(w, nw, nh);
+    keep_on_screen(w, &w->x, &w->y, true);
+    damage_window(w);
+}
+
+/* The zoom box, or the Window menu's Zoom (questions 13, 47 to 51). */
+static void zoom(struct window *w)
+{
+    if (!resizable(w) || w->modal || w->alert)
+        return;
+    if (w->zoomed) {                     /* back to your size and place */
+        w->zoomed = false;
+        move_and_size(w, w->your_x, w->your_y, w->your_w, w->your_h);
+    } else {
+        i32 s = scale();
+        u32 nw, nh;
+        snap(w, w->rules.zoom_w ? (i32)w->rules.zoom_w * s : (i32)screen.width,
+             w->rules.zoom_h ? (i32)w->rules.zoom_h * s : (i32)screen.height, &nw, &nh, true);
+        if (nw == w->w && nh == w->h)    /* already there: the screen instead (question 51) */
+            snap(w, (i32)screen.width, (i32)screen.height, &nw, &nh, true);
+        if (nw == w->w && nh == w->h)
+            return;                      /* it can't be any bigger */
+        w->your_x = w->x;
+        w->your_y = w->y;
+        w->your_w = w->w;
+        w->your_h = w->h;
+        w->zoomed = true;
+        move_and_size(w, w->x, w->y, nw, nh);   /* grows from where it is (question 48) */
+    }
+    remember(w);                         /* your size, even while zoomed (question 50) */
+}
+
 static void set_rules(const struct gs_message *msg, const struct ws_size_rules *r)
 {
     int i = find_window(msg->from_task, r->window);
-    if (i < 0)
+    if (i < 0 || windows[i].desktop_layer)
         return;
     struct window *w = &windows[i];
     i32 sw = (i32)screen.width / scale(), sh = (i32)screen.height / scale();
@@ -1630,7 +1726,17 @@ static void set_rules(const struct gs_message *msg, const struct ws_size_rules *
         (i32)r->base_w > sw || (i32)r->base_h > sh)
         memset(&w->rules, 0, sizeof(w->rules));   /* an alert, or nonsense: a fixed size */
     if (was != resizable(w) && w->shown >= 0)
-        damage_window(w);                         /* the grip comes or goes */
+        damage_window(w);                         /* the grip and zoom box come or go */
+    if (!resizable(w))
+        w->zoomed = false;
+    else if (w->restore_w >= 0 && w->restore_h >= 0) {
+        /* Its first rules: the size it was left at (Windows.ini). */
+        u32 nw, nh;
+        snap(w, (i32)(w->rules.base_w + (u32)w->restore_w * w->rules.step_w) * scale(),
+             (i32)(w->rules.base_h + (u32)w->restore_h * w->rules.step_h) * scale(), &nw, &nh, true);
+        move_and_size(w, w->x, w->y, nw, nh);
+    }
+    w->restore_w = w->restore_h = -1;            /* only ever the first rules */
 }
 
 
@@ -1881,6 +1987,8 @@ static void desktop_button(bool down, u16 button)
         return;
     }
     if (!down) {
+        if (resizing >= 0)
+            remember(&windows[resizing]);
         resizing = -1;
         if (dragging >= 0) {
             remember(&windows[dragging]);
@@ -1937,8 +2045,19 @@ static void desktop_button(bool down, u16 button)
     }
 
     int part, i = window_at(x, y, &part);
-    if (i < 0)
+    if (i < 0) {
+        if (desktop_layer >= 0) {
+            struct window *w = &windows[desktop_layer];
+            int dialog = modal_for(w->task, desktop_layer);
+            if (dialog >= 0) {
+                set_front(dialog);
+            } else if (w->shown >= 0 && x >= 0 && x < (i32)w->w &&
+                       y >= w->y && y - w->y < (i32)w->h) {
+                tell(w, WS_BUTTON_DOWN, button, x, y - w->y, NULL, 0);
+            }
+        }
         return;
+    }
     /* While a program has a dialog up, its other windows only bring the
      * dialog forward. */
     int dialog = modal_for(windows[i].task, i);
@@ -1958,7 +2077,8 @@ static void desktop_button(bool down, u16 button)
         close_pressed = i;
         break;
     case PART_ZOOM:
-        break;                           /* zooming comes in step 4, bit 3 */
+        zoom(&windows[i]);               /* acts at once, as the IIgs's did */
+        break;
     case PART_GRIP:
         resizing = i;
         resize_x = x;
@@ -1966,13 +2086,14 @@ static void desktop_button(bool down, u16 button)
         resize_w = windows[i].w;
         resize_h = windows[i].h;
         break;
-    case PART_INSIDE:
-        if (was_front) {                 /* a window at the back only comes forward */
+    case PART_INSIDE: {
+        if (was_front)
             captured = i;
-            struct window *w = &windows[i];
-            tell(w, WS_BUTTON_DOWN, button, x - inside_x(w), y - inside_y(w), NULL, 0);
-        }
+        struct window *w = &windows[i];
+        tell(w, was_front ? WS_BUTTON_DOWN : WS_FOCUS_CLICK, button,
+             x - inside_x(w), y - inside_y(w), NULL, 0);
         break;
+    }
     }
 }
 
@@ -1982,7 +2103,9 @@ static void desktop_moved(void)
     if (resizing >= 0) {
         struct window *w = &windows[resizing];
         u32 nw, nh;
-        snap(w, (i32)resize_w + (x - resize_x), (i32)resize_h + (y - resize_y), &nw, &nh);
+        snap(w, (i32)resize_w + (x - resize_x), (i32)resize_h + (y - resize_y), &nw, &nh, false);
+        if (nw != w->w || nh != w->h)
+            w->zoomed = false;               /* the grip ends the zoom (question 49) */
         set_size(w, nw, nh);
     } else if (dragging >= 0) {
         struct window *w = &windows[dragging];
@@ -2157,7 +2280,7 @@ static void window_letter(const struct gs_message *m, u32 kind)
             memcpy(&t, m->data, sizeof(t));
             t.text[sizeof(t.text) - 1] = '\0';
             int i = find_window(m->from_task, t.window);
-            if (i < 0 || t.which > WS_KEY_BAR)
+            if (i < 0 || windows[i].desktop_layer || t.which > WS_KEY_BAR)
                 break;
             struct window *w = &windows[i];
             if (w->shown >= 0)
@@ -2199,6 +2322,7 @@ static void window_letter(const struct gs_message *m, u32 kind)
     case WINDOWSERVER_CLOSE_WINDOW:
     case WINDOWSERVER_SET_TITLE:
     case WINDOWSERVER_FRONT:
+    case WINDOWSERVER_ZOOM:
         if (m->length >= sizeof(struct ws_window)) {
             struct ws_window w;
             memcpy(&w, m->data, sizeof(w));
@@ -2214,6 +2338,9 @@ static void window_letter(const struct gs_message *m, u32 kind)
                 }
             } else if (kind == WINDOWSERVER_CLOSE_WINDOW) {
                 remove_window(i);
+            } else if (kind == WINDOWSERVER_ZOOM) {
+                if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0)
+                    zoom(&windows[i]);
             } else if (kind == WINDOWSERVER_FRONT) {
                 if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0)
                     set_front(i);

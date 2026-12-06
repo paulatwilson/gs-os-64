@@ -354,7 +354,7 @@ paste:
 
 # Extra QEMU options for a single run, e.g. for a test script:
 #   make run DISK=/tmp/test.img QEMU_EXTRA="-display none"
-# Set EXCHANGE_SOCKET to enable the second UART for tools/exchange.py.
+# Set EXCHANGE_SOCKET to enable the second UART for an external exchange helper.
 EXCHANGE_SOCKET ?=
 ifneq ($(strip $(EXCHANGE_SOCKET)),)
 QEMU_EXCHANGE := -chardev "socket,id=exchange,path=$(EXCHANGE_SOCKET),server=on,wait=off" -serial chardev:exchange
@@ -364,14 +364,26 @@ endif
 
 QEMU_EXTRA ?=
 
-run: $(LOADER_BIN) $(DISK)
-	$(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -bios $(LOADER_BIN)
+ifeq ($(shell uname),Darwin)
+ifeq ($(strip $(EXCHANGE_SOCKET)),)
+HOST_SHARE ?= 1
+ifeq ($(HOST_SHARE),1)
+HOST_EXCHANGE := $(BUILD)/tools/host-exchange
+$(HOST_EXCHANGE): tools/host-exchange.m
+	@mkdir -p $(dir $@)
+	$(HOSTCC) -O2 -Wall -Wextra -fobjc-arc -framework Foundation $< -o $@
+endif
+endif
+endif
+
+run: $(LOADER_BIN) $(DISK) $(HOST_EXCHANGE)
+	$(HOST_EXCHANGE) $(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -bios $(LOADER_BIN)
 
 run-text: $(LOADER_BIN) $(DISK)
 	$(QEMU) $(QEMU_FLAGS) $(QEMU_TEXT) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -bios $(LOADER_BIN)
 
-run-kernel: $(KERNEL) $(DISK)
-	$(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -kernel $(KERNEL)
+run-kernel: $(KERNEL) $(DISK) $(HOST_EXCHANGE)
+	$(HOST_EXCHANGE) $(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -kernel $(KERNEL)
 
 new-disk:
 	rm -f $(DISK)

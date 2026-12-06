@@ -21,9 +21,16 @@
  * content, right-aligned, with a blank row above (dialogs use this). */
 
 #include "tb_private.h"
+#include "windowserver.h"
 
 static tb_window *windows;          /* back to front */
 static tb_window *made;             /* in the order made */
+static u64 click_sequence;
+
+void tbw_cancel_click(void)
+{
+    click_sequence++;
+}
 
 
 tb_window *tb_new_window(const char *title, int rows, int columns, int flags)
@@ -43,6 +50,19 @@ tb_window *tb_new_window(const char *title, int rows, int columns, int flags)
     *p = w;
     tb_show_window(w);
     return w;
+}
+
+tb_window *tb_new_desktop(void)
+{
+    struct gs_screen_info screen;
+    if (!tb_has(TB_FEATURE_PICTURES) || gs_display_size(&screen) != GS_OK || !screen.scale)
+        return NULL;
+    int height = (int)(screen.height / screen.scale) - WS_DESKTOP_BAR_POINTS;
+    int rows = height / 16 - 2;
+    int columns = (int)(screen.width / screen.scale / 8) - 4;
+    if (rows < 1 || columns < 1)
+        return NULL;
+    return tb_new_window("", rows, columns, TB_WINDOW_FIXED_SIZE | TBW_DESKTOP_LAYER);
 }
 
 static void set_string(char **field, const char *text)
@@ -292,6 +312,13 @@ void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_row
     w->max_rows = max_rows > 0 ? max_rows : 0;
     w->max_columns = max_columns > 0 ? max_columns : 0;
     tbx_invalidate();                /* the graphics back end sends the new rules */
+}
+
+void tb_set_zoom_size(tb_window *w, int rows, int columns)
+{
+    w->zoom_rows = rows > 0 ? rows : 0;
+    w->zoom_columns = columns > 0 ? columns : 0;
+    tbx_invalidate();                /* sent with the rules */
 }
 
 static void layout(tb_window *w, struct layout *l)
@@ -709,8 +736,10 @@ static int nth(const char *names, int n, char *out, usize max)
 
 /* What a click does to a control: as a key would, at the place clicked
  * (`dr`, `dc`: the cell within the control). */
-static int click_control(tb_control *c, int dr, int dc, tb_event *e)
+static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_event *e)
 {
+    if (focus_only && (c->kind != TBC_LIST || !c->double_click))
+        return 1;
     char name[64];
     switch (c->kind) {
     case TBC_BUTTON:
@@ -764,7 +793,8 @@ static int click_control(tb_control *c, int dr, int dc, tb_event *e)
         return 1;
     }
     case TBC_LIST: {
-        tb_focus(c);
+        if (!focus_only)
+            tb_focus(c);
         int tiles = tbc_grid_columns(c);
         int at = dr - (c->headings ? 1 : 0);
         if (tiles) {
@@ -775,7 +805,7 @@ static int click_control(tb_control *c, int dr, int dc, tb_event *e)
             at = y * tiles + x;
         }
         if (at < 0) {
-            if (!c->clickable_headers)
+            if (focus_only || !c->clickable_headers)
                 return 1;
             int column = tbc_list_column_at(c, dc);
             if (column < 0)
@@ -792,11 +822,28 @@ static int click_control(tb_control *c, int dr, int dc, tb_event *e)
         e->control = c;
         e->window = c->window;
         e->item = row;
-        if (row == c->value) {               /* the chosen row again: as Return */
+        if (c->double_click) {
+            u64 now = gs_uptime();
+            bool twice = !focus_only && c->last_click && c->last_click == click_sequence - 1 &&
+                         row == c->click_row && now - c->click_time <= 500;
+            if (twice) {
+                tb_set_value(c, row);
+                e->kind = TB_EVENT_CONTROL;
+                return 2;
+            }
+            if (!focus_only)
+                tb_set_value(c, row);
+            c->last_click = click_sequence;
+            c->click_time = now;
+            c->click_row = row;
+            if (focus_only)
+                return 1;
+        } else if (row == c->value) {
             e->kind = TB_EVENT_CONTROL;
             return 2;
+        } else {
+            tb_set_value(c, row);
         }
-        tb_set_value(c, row);
         e->kind = TB_EVENT_SELECT;
         return 2;
     }
@@ -810,8 +857,9 @@ static int click_control(tb_control *c, int dr, int dc, tb_event *e)
 
 /* The control a click lands on: the last made (drawn on top) of those
  * that take clicks; labels and bars don't. */
-int tbw_click(tb_window *w, int row, int col, tb_event *e)
+int tbw_click(tb_window *w, int row, int col, bool focus_only, tb_event *e)
 {
+    tbw_cancel_click();
     if (!w)
         return 0;
     tb_control *hit = NULL;
@@ -823,5 +871,5 @@ int tbw_click(tb_window *w, int row, int col, tb_event *e)
             col >= c->at_column && col < c->at_column + c->at_columns)
             hit = c;
     }
-    return hit ? click_control(hit, row - hit->at_row, col - hit->at_column, e) : 0;
+    return hit ? click_control(hit, row - hit->at_row, col - hit->at_column, focus_only, e) : 0;
 }

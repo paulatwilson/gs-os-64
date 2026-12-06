@@ -808,6 +808,11 @@ static i64 sys_exchange(struct process *p, u64 op, u64 address, u64 len)
     if (owner != task)
         return GS_ERR_DENIED;
 
+    if (op == GS_EXCHANGE_CLOSE) {
+        owner = 0;
+        return GS_OK;
+    }
+
     u8 bytes[256];
     if (len > sizeof(bytes))
         len = sizeof(bytes);

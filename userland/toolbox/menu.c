@@ -132,9 +132,10 @@ void tb_set_menu_bar(tb_window *w, tb_menu **menus, int count)
 #define MAX_MENUS 16
 #define MAX_LISTED 16
 
-static struct tbm_item window_items[MAX_LISTED];
+static struct tbm_item window_items[MAX_LISTED + 2];
 static tb_window *window_list[MAX_LISTED];
-static tb_menu window_menu = { "Window", window_items, 0, MAX_LISTED };
+static int listed_from;             /* window_items' first window: after Zoom and a line */
+static tb_menu window_menu = { "Window", window_items, 0, MAX_LISTED + 2 };
 
 /* The menus on `w`'s bar, the Window menu last if it's needed. */
 static int bar_menus(tb_window *w, tb_menu **out)
@@ -144,21 +145,28 @@ static int bar_menus(tb_window *w, tb_menu **out)
         out[n++] = w->menus[i];
     tb_window *front = tbw_base_window();
     int k = 0;
-    for (tb_window *x = tbw_first_made(); x && k < MAX_LISTED; x = x->made_next) {
-        if (x->shown && !(x->flags & TB_WINDOW_FLOATING)) {
-            window_list[k] = x;
-            window_items[k] = (struct tbm_item){
-                .text = x->title,
-                .flags = x == front ? TB_ITEM_TICKED : 0,
-            };
-            k++;
-        }
+    for (tb_window *x = tbw_first_made(); x && k < MAX_LISTED; x = x->made_next)
+        if (x->shown && !(x->flags & (TB_WINDOW_FLOATING | TBW_DESKTOP_LAYER)))
+            window_list[k++] = x;
+    /* On the desktop, a window that zooms has Zoom first, the system key
+     * and M (questions 44 to 46); the list of windows follows a line, if
+     * there's more than one. In text there's no Zoom, and the menu shows
+     * only with more than one window (question 33), as before. */
+    bool zoom = tbx_graphics && tbw_resizable(w);
+    int i = 0;
+    if (zoom) {
+        window_items[i++] = (struct tbm_item){ .text = "Zoom", .shortcut = 'M' };
+        if (k >= 2)
+            window_items[i++] = (struct tbm_item){ .text = "", .separator = true };
     }
-    /* In text and on the desktop alike (Paul's choice B, question 33):
-     * on the desktop it's the keyboard's way to a window buried behind
-     * others. */
-    if (k >= 2) {
-        window_menu.count = k;
+    listed_from = i;
+    for (int j = 0; j < k && k >= 2; j++)
+        window_items[i++] = (struct tbm_item){
+            .text = window_list[j]->title,
+            .flags = window_list[j] == front ? TB_ITEM_TICKED : 0,
+        };
+    if (i > 0) {
+        window_menu.count = i;
         out[n++] = &window_menu;
     }
     return n;
@@ -387,12 +395,17 @@ static int choose(tb_menu **menus, int menu, int i, tb_event *e)
     tb_window *w = now.window;
     close_menu();
     if (menus[menu] == &window_menu) {
+        if (i < listed_from) {           /* Zoom: the window server does it */
+            tbg_zoom(w);
+            return 1;
+        }
+        tb_window *x = window_list[i - listed_from];
         tb_window *was = tb_front_window();
-        tb_show_window(window_list[i]);
-        if (window_list[i] == was)
+        tb_show_window(x);
+        if (x == was)
             return 1;
         e->kind = TB_EVENT_FRONT;
-        e->window = window_list[i];
+        e->window = x;
         return 2;
     }
     e->kind = TB_EVENT_MENU;
@@ -419,6 +432,17 @@ static int shortcut(tb_window *w, int key, tb_event *e)
                 return choose(w->menus, m, i, e);
             }
         }
+    }
+    /* The Window menu's Zoom, on the desktop: the system key and M. */
+    if (command) {
+        tb_menu *menus[MAX_MENUS];
+        int n = bar_menus(w, menus);
+        if (n > 0 && menus[n - 1] == &window_menu)
+            for (int i = 0; i < listed_from; i++)
+                if (window_items[i].shortcut == letter) {
+                    now.window = w;
+                    return choose(menus, n - 1, i, e);
+                }
     }
     return 0;
 }

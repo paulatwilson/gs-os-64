@@ -342,16 +342,20 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             return true;
         }
         if (in.kind == TBX_MENU) {       /* chosen from the desktop's bar */
+            tbw_cancel_click();
             int used = tbm_desktop_choice(in.window, in.row, in.col, e);
             needs_paint = true;
             if (used == 2)
                 return true;
             continue;
         }
-        if (in.kind == TBX_CLICK) {
-            int used = tbc_popup_click(in.window, in.row, in.col, e);
+        if (in.kind == TBX_CLICK || in.kind == TBX_FOCUS_CLICK) {
+            bool focus_only = in.kind == TBX_FOCUS_CLICK;
+            int used = focus_only ? 0 : tbc_popup_click(in.window, in.row, in.col, e);
             if (used == 0)
-                used = tbw_click(in.window, in.row, in.col, e);
+                used = tbw_click(in.window, in.row, in.col, focus_only, e);
+            else
+                tbw_cancel_click();
             needs_paint = true;
             if (used == 2)
                 return true;
@@ -360,6 +364,7 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         /* Menus get the key first (an open menu takes every key;
          * otherwise Ctrl-Space and shortcuts), then the front window's
          * controls. */
+        tbw_cancel_click();
         if (!painter) {
             int used = tbm_key(key, e);
             if (used == 0 && (key & TBX_COMMAND)) {

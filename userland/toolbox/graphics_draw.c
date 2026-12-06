@@ -40,6 +40,7 @@
 #define SMALL_SIZE  11.0f               /* list headings */
 
 static ink_canvas *cv;
+static bool on_desktop_layer;
 static ink_font *font, *mono;
 static float mono_size;                 /* so a letter is exactly a cell wide */
 static float base, mono_base;           /* the baseline, down from a cell's top */
@@ -276,7 +277,7 @@ static void chevron(float cx, float cy, ink_colour colour)
 
 static void clear(void)
 {
-    ink_fill(cv, BACK);
+    ink_fill(cv, on_desktop_layer ? WELL : BACK);
     caret_row = -1;
     accent = BLUE;
 }
@@ -604,9 +605,10 @@ static void character(int row, int col, int span, u32 ch, int look)
 
 /* ---- A window's picture ---- */
 
-void tbgd_begin(ink_canvas *c)
+void tbgd_begin(ink_canvas *c, bool desktop_layer)
 {
     cv = c;
+    on_desktop_layer = desktop_layer;
     caret_row = -1;
 }
 

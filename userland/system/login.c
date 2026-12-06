@@ -201,7 +201,6 @@ static void setup(void)
     strlcpy(a.mode, "cli", sizeof(a.mode));
     if (ask("Mode (1 or 2, Return for CLI): ", line, sizeof(line), false) > 0 && line[0] == '2') {
         strlcpy(a.mode, "desktop", sizeof(a.mode));
-        printf(C_GREY "  Noted. The desktop is still being built: it has no Finder yet." C_RESET "\n");
     }
 
     a.uid = GS_UID_FIRST_USER;
@@ -412,15 +411,10 @@ static void session(struct account *a, int index, int count)
         print_date(a->last_login);
         printf(C_RESET "\n");
     }
-    /* Desktop mode: the desktop on the screen (Paul's choice, 6 Dec 2026:
-     * an empty desktop until the Finder exists), and this shell on the
-     * serial line. CLI mode: GS/Term on the screen, which ends at once if
-     * there's no screen. With no screen, Desktop mode is the CLI. */
+    /* Desktop mode shows Scout and leaves this shell on the serial line.
+     * CLI mode uses GS/Term when there is a screen. */
     struct gs_screen_info display;
     bool desktop = strcmp(mode, "desktop") == 0 && gs_display_size(&display) == GS_OK;
-    if (desktop)
-        printf(C_GREY "  The desktop is on the screen. It's still being built: it has no Finder yet,\n"
-               "  so start programs from here." C_RESET "\n");
     bool on_screen = !desktop;
     char since[24];
     snprintf(since, sizeof(since), "%lu", (unsigned long)a->last_login);
@@ -465,8 +459,7 @@ static void session(struct account *a, int index, int count)
     gs_console(GS_CONSOLE_ATTACH, 0);
 
     /* The CLI on the screen: GS/Term draws the consoles there, and ends
-     * by itself when the last shell has closed. (Desktop mode too, until
-     * the desktop exists.) */
+     * by itself when the last shell has closed. */
     int term = -1;
     if (on_screen) {
         path_join(path, sizeof(path), root, "System/gsterm");
@@ -478,8 +471,21 @@ static void session(struct account *a, int index, int count)
         }
     }
 
-    if (desktop)
+    if (desktop) {
         tell_desktop(a, home);
+        /* Run the normal GUI launcher as the signed-in person so Scout
+         * gets both their identity and the kernel's desktop launch flag. */
+        char scout[sizeof(path)];
+        path_join(scout, sizeof(scout), root, "System/Utilities/Scout");
+        path_join(path, sizeof(path), root, "System/Commands/open");
+        char *args[] = { "open", scout, "--desktop" };
+        int launcher = gs_spawn_as(path, 3, args, &who);
+        if (launcher < 0 || gs_wait(launcher) != 0) {
+            gs_serial_loud();
+            printf(C_RED "  Couldn't start Scout. Use open scout from the shell to try again."
+                   C_RESET "\n");
+        }
+    }
 
     /* Console 0 is behind the shell now: clearing it here wipes its
      * record (the login prompts), so nobody sees them after logout. */

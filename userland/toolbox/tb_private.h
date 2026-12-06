@@ -159,6 +159,9 @@ struct tb_control {
     bool icons;                     /* tb_list_icons */
     bool icon_grid;                 /* tb_list_icon_grid */
     bool clickable_headers;
+    bool double_click;
+    u64 last_click, click_time;
+    int click_row;
     int sort_column;                /* -1 when no sort indicator is shown */
     bool sort_descending;
     /* text areas (textedit.c) */
@@ -181,6 +184,7 @@ struct tb_window {
     bool dialog;                    /* made by tb_new_dialog */
     int desk_rows, desk_columns;    /* desktop: its content's size once resized; 0 as made */
     int min_rows, min_columns, max_rows, max_columns;   /* tb_set_size_limits; 0 the usual */
+    int zoom_rows, zoom_columns;    /* tb_set_zoom_size; 0 the screen */
     struct tbg_window *gfx;         /* graphics: its window on the desktop, or NULL */
 };
 
@@ -248,6 +252,7 @@ void tbc_paint(tb_control *c, int row, int column, int rows, int columns);
 bool tbc_takes_keys(tb_control *c);
 int tbc_list_column_at(const tb_control *list, int offset);
 enum { TBC_TILE_ROWS = 4, TBC_TILE_COLUMNS = 12 };
+#define TBW_DESKTOP_LAYER 32
 int tbc_grid_columns(const tb_control *list);
 void tba_paint(void);               /* the alert, if one is up */
 void tbx_paint_and_send(void);
@@ -280,7 +285,7 @@ extern u32 tbx_bytes_sent;        /* by the last flush, for testing */
 
 /* What the loops wait for: a key, a click, or a window event. */
 enum { TBX_NOTHING, TBX_KEY, TBX_REDRAW, TBX_QUIT, TBX_STOPPING,
-       TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU, TBX_RESIZE };
+       TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU, TBX_RESIZE, TBX_FOCUS_CLICK };
 struct tbx_input {
     int kind;
     int key;                      /* TBX_KEY */
@@ -304,6 +309,7 @@ void tbx_set_size(int rows, int columns);   /* graphics: the surface being paint
 int  tbm_bar_menus(tb_window *w, tb_menu **out, int max);
 int  tbm_desktop_choice(tb_window *w, int menu, int item, tb_event *e);
 void tbg_open_menus(void);
+void tbg_zoom(tb_window *w);        /* the Window menu's Zoom: as its zoom box does */
 
 /* Graphics only (graphics.c). */
 bool tbg_start(void);
@@ -324,7 +330,8 @@ extern const struct tbp_drawing tbp_graphics_drawing;
 /* Painting one window's inside, into the current surface (window.c). */
 void tbw_paint_one(tb_window *w);
 /* A click in a window's surface (window.c): as tbw_key. */
-int  tbw_click(tb_window *w, int row, int col, tb_event *e);
+int  tbw_click(tb_window *w, int row, int col, bool focus_only, tb_event *e);
+void tbw_cancel_click(void);
 /* A click while a pop-up's menu is open (controls.c): 0 if none is. */
 int  tbc_popup_click(tb_window *w, int row, int col, tb_event *e);
 /* Brings a window to the front without telling the window server (it

@@ -66,6 +66,8 @@ while (tb_next_event(&e, TB_FOREVER)) {
 | `TB_EVENT_FRONT` | The user brought a window to the front with the Window menu, or (on the desktop) with a click |
 | `TB_EVENT_SELECT` | A list's highlight moved (`control`, `item` = the row), so a sidebar can show its panel at once. Return on the row is still `TB_EVENT_CONTROL` (added 5 Dec 2026 for System Settings) |
 | `TB_EVENT_COLUMN` | A click on a list heading enabled with `tb_list_clickable_headers`. The event gives the list in `control` and the zero-based column in `item`. The program sorts its data and calls `tb_list_set_sort` to show the direction. |
+
+`tb_list_double_click(list, true)` makes a click select an item and requires two consecutive clicks on the same item within 500 ms for mouse activation. It works in the detail list and icon grid. The window server reports the click that raises a window as `WS_FOCUS_CLICK`. An opted-in list can remember it as the first click of the pair. Return still gives `TB_EVENT_CONTROL`.
 | `TB_EVENT_TIMER` | A timer the program set has gone off (the task menu refreshes once a second) |
 | `TB_EVENT_MOUSE` | Graphics only: a click the Toolbox didn't handle itself |
 
@@ -98,7 +100,11 @@ tb_window *tb_front_window(void);                      /* the one keys go to */
 
 Flags: `TB_WINDOW_CLOSE`, `TB_WINDOW_FIXED_SIZE`, `TB_WINDOW_FLOATING` (a small box over others, like the task menu) and `TB_WINDOW_AUTO_HIDE`.
 
-**Resizing on the desktop** (Paul's choices, desktop-spec questions 38 to 42, built 6 Dec 2026). Every ordinary window can be resized with its grip, a whole cell (8 by 16 points) at a time; floating windows, dialogs and windows made with `TB_WINDOW_FIXED_SIZE` keep their size. Controls made with 0 rows or columns stretch to fill, so programs need do nothing; each resize gives `TB_EVENT_RESIZE`. A window can't be made so small that any control, shown or hidden, no longer fits in full (hidden ones count, so a program showing one panel at a time, like System Settings, fits every panel); stretching controls keep about 4 rows by 10 columns. `tb_set_size_limits(w, min_rows, min_columns, max_rows, max_columns)` replaces that with the program's own (content cells; 0 the usual; ignored in text). `TB_WINDOW_ZOOM` and `TB_WINDOW_RESIZE` are gone: no program used them, and every ordinary window now resizes (and will zoom).
+`tb_new_desktop()` opens the session's fixed, frameless desktop layer beneath ordinary windows. It uses the usual controls and events. The window server draws the layer before the window stack and routes clicks on exposed parts to it. The call returns NULL in text mode.
+
+**Resizing on the desktop** (Paul's choices, desktop-spec questions 38 to 42, built 6 Dec 2026). Every ordinary window can be resized with its grip, a whole cell (8 by 16 points) at a time; floating windows, dialogs and windows made with `TB_WINDOW_FIXED_SIZE` keep their size. Controls made with 0 rows or columns stretch to fill, so programs need do nothing; each resize gives `TB_EVENT_RESIZE`. A window can't be made so small that any control, shown or hidden, no longer fits in full (hidden ones count, so a program showing one panel at a time, like System Settings, fits every panel); stretching controls keep about 4 rows by 10 columns. `tb_set_size_limits(w, min_rows, min_columns, max_rows, max_columns)` replaces that with the program's own (content cells; 0 the usual; ignored in text). `TB_WINDOW_ZOOM` and `TB_WINDOW_RESIZE` are gone: no program used them, and every ordinary window now resizes and zooms.
+
+**Zooming on the desktop** (Paul's choices, desktop-spec questions 13, 42 to 51, built 6 Dec 2026). Every window that resizes has a zoom box; dialogs, floating windows, alerts and `TB_WINDOW_FIXED_SIZE` windows have none. Zoom switches between your size and the zoomed size, which by default fills the screen below the menu bar. `tb_set_zoom_size(w, rows, columns)` gives the program's own (content cells; 0 fills the screen that way; kept within the smallest and largest size; ignored in text), so GS Edit could call `tb_set_zoom_size(w, 0, 100)`. On the desktop the Window menu shows whenever the front window can zoom: Zoom (the system key and M) first, then a line and the list of windows if there's more than one. In text the Window menu is unchanged: no Zoom, and only with more than one window. Programs get `TB_EVENT_RESIZE` as for the grip. A window's place and size are kept in `Home/Settings/Windows.ini` by the window server, so a program's first window reopens as it was left.
 
 How a window looks in text:
 
@@ -300,7 +306,7 @@ Built in step 7 (`stdfile.c`). Laid out like macOS (Paul's decision). In the pic
 | Colours | The six rainbow colours, greys, black and white. Others go to the nearest |
 | The mouse | Ignored. Everything has keys |
 | Several windows on screen | Front window only; the Window menu switches |
-| Moving, resizing, zooming, auto-hide | Ignored. Windows fill the screen; floating ones are centred. `TB_WINDOW_FIXED_SIZE` and `tb_set_size_limits` change nothing |
+| Moving, resizing, zooming, auto-hide | Ignored. Windows fill the screen; floating ones are centred. `TB_WINDOW_FIXED_SIZE`, `tb_set_size_limits` and `tb_set_zoom_size` change nothing |
 | Drag and drop | Ignored |
 | Tooltips | Shown in the info bar instead |
 | Smooth scrolling and animation | Jumps straight to the end result |
