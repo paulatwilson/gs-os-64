@@ -118,7 +118,9 @@ and the Toolbox for windowed programs.
   Toolbox program in real windows, with dialogs and alerts centred over their
   window; typed without `open` it runs in text, as before. Its menus are in the
   desktop's bar (click a title, or Ctrl-Space, or the system key and Space; Left
-  reaches the badge menu), greyed while a dialog is up. Resizing is still to come.
+  reaches the badge menu), greyed while a dialog is up. Resizing has begun: the window server draws the
+  resize grip and resizes windows live in whole steps (`windowtest` shows it);
+  Toolbox windows and zoom come next.
   See `docs/desktop-spec.md`.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop

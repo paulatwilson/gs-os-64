@@ -101,6 +101,8 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_MENUS        16   /* program -> window server: struct ws_menus */
 #define WINDOWSERVER_MENU_ITEM    17   /* program -> window server: struct ws_menu_item_flags */
 #define WINDOWSERVER_OPEN_MENUS   18   /* program -> window server: struct ws_window (Ctrl-Space) */
+#define WINDOWSERVER_SIZE_RULES   19   /* program -> window server: struct ws_size_rules */
+#define WINDOWSERVER_PICTURES     21   /* program -> window server: struct ws_pictures (a new size) */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
@@ -136,6 +138,42 @@ struct ws_show {
     u32  window;
     u32  which;                        /* the picture just drawn: 0 or 1 */
     i32  x, y, w, h;                   /* what changed, in dots from the inside's top left */
+};
+
+/* ---- Resizing (desktop-spec, piece 3 step 4; questions 11, 12, 38 to 40) ----
+ *
+ *   1. The program says how its window may be resized, with
+ *      WINDOWSERVER_SIZE_RULES (gs_window_size_rules), at any time. With
+ *      no rules (or a step of 0) the window keeps its size and has no grip.
+ *   2. The window server draws the resize grip and, while it's dragged,
+ *      rounds the inside to `base` plus whole steps, within the smallest
+ *      and largest size and the screen. The frame follows the pointer.
+ *   3. Each time the size changes it tells the program with a WS_RESIZED
+ *      event (x, y: the inside's new width and height, in dots).
+ *   4. The program makes two pictures at the new size and posts
+ *      WINDOWSERVER_PICTURES (gs_window_resize), lets go of the old pair,
+ *      then draws and shows as usual. The window server keeps showing the
+ *      old picture, pinned to the inside's top left (new space filled
+ *      with the window's colour, extra cropped), until the first SHOW of
+ *      the new pair; then it lets go of the old pair, which is freed.
+ *
+ * Sizes in the rules are the inside's, in points. A window with cells
+ * (the Toolbox: 8 by 16) gives its cell as the step and the room round
+ * the cells as `base`; a window with none gives a step of 1. */
+struct ws_size_rules {
+    u32  kind;                         /* WINDOWSERVER_SIZE_RULES */
+    u32  window;
+    u32  step_w, step_h;               /* grows and shrinks by these; 0: not resizable */
+    u32  base_w, base_h;               /* the inside is base + whole steps */
+    u32  min_w, min_h;                 /* smallest inside (0: one step) */
+    u32  max_w, max_h;                 /* largest inside (0: the screen) */
+};
+
+struct ws_pictures {
+    u32  kind;                         /* WINDOWSERVER_PICTURES */
+    u32  window;
+    u32  width, height;                /* the new pictures' size, in dots */
+    i32  shares[2];                    /* given to the window server, as for a new window */
 };
 
 struct ws_window {
@@ -244,11 +282,14 @@ struct ws_desktop {
 #define WS_CLOSE       5               /* the close box was clicked */
 #define WS_FRONT       6               /* it came to the front (keys come to it now) */
 #define WS_BACK        7               /* another window came in front of it */
-#define WS_FREE        8               /* picture `code` may be drawn into again */
+#define WS_FREE        8               /* picture `code` may be drawn into again
+                                          (x: which pair, counting resizes, so a
+                                          note about the old pair is ignored) */
 #define WS_REFUSED     9               /* the window can't be shown: no desktop, too big, too many,
                                           or its pictures weren't given; gs_window_close it */
 #define WS_MENU        10              /* a menu item was chosen: code the menu, x the item,
                                           y the description's number (see Menus above) */
+#define WS_RESIZED     11              /* the inside is now x by y dots (see Resizing above) */
 
 #define WS_WINDOW_EVENTS_MAX 9
 struct ws_window_events {              /* fits a letter (GS_MESSAGE_MAX) */
@@ -267,6 +308,7 @@ struct gs_window {
     int  shares[2];
     int  showing;                      /* the picture on the screen, -1 before the first */
     bool is_free[2];                   /* may be drawn into */
+    u32  pair;                         /* how many times it's been resized (WS_FREE's x) */
     gs_menus *menus_sent;              /* its menus as the window server has them (gs_window_menus) */
     u32  menus_number;                 /* that description's number */
 };
@@ -299,6 +341,13 @@ int  gs_window_text(struct gs_window *w, u32 which, const char *text);
  * WS_MENU against. */
 int  gs_window_menus(struct gs_window *w, gs_menus *b);
 u32  gs_window_menu_number(const struct gs_window *w);
+/* Resizing (see Resizing above). Rules in points; `r`'s kind and window
+ * are filled in. */
+int  gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r);
+/* After a WS_RESIZED: two new pictures, `width` by `height` dots, given
+ * to the window server; the old pair is let go. Both new ones are free to
+ * draw into. On failure the old pair is kept. */
+int  gs_window_resize(struct gs_window *w, u32 width, u32 height);
 /* Ctrl-Space: asks the window server to open the bar from the keyboard. */
 int  gs_window_open_menus(struct gs_window *w);
 /* Takes it off the screen and lets go of its pictures. */

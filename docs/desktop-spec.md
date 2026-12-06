@@ -761,7 +761,33 @@ What you see: in Desktop mode the bar shows the badge, then the front window's m
 - **A keyboard way to zoom: a Zoom item in the Window menu; resizing by pointer only** (Paul's choice A, question 44). Zoom switches sizes exactly as the zoom box does, with a shortcut (letter to agree); fine resizing stays with the grip. Desktop only (zooming means nothing in text). Programs don't change. Chosen over a resize-with-arrows mode as well (more window server code, a mode to explain) and over no keys for now.
 - **When the Window menu shows: on the desktop, whenever the front window can zoom** (Paul's choice A, question 45). On the desktop the Window menu is there even with one window: Zoom first, then a separator and the list of windows (only if there's more than one). In text nothing changes: the menu shows only with more than one window, and has no Zoom, so text stays byte for byte the same. Updates question 33 for the desktop. Chosen over keeping the more-than-one-window rule (one-window programs such as Settings and Scout would have no Zoom key) and over Zoom in the badge menu (a window action among system ones).
 - **Zoom's shortcut: the system key and M** (Paul's choice A, question 46). M is reserved in text, so no program uses it and it can never clash; Zoom is desktop-only, where the system key works with any letter. On a Mac: Ctrl-Option-M. Chosen over L (reserved too, but means redraw in text) and over no shortcut (three or four keys through the menu).
-- Step 4's design questions are all answered (6 Dec 2026). Left to measure while building: how quick a 15 MB share is to make while dragging (question 11), and whether live resizing needs the outline fallback (question 12). Left to check: that no button row reaches the grip's corner in a resizable window (question 40).
+- Step 4's design questions are all answered (6 Dec 2026). Built in three bits, each hand-tested (Paul's choice): 1, the window server's side, with `windowtest`; 2, Toolbox windows; 3, zoom. Left to measure while building: how quick a 15 MB share is to make while dragging (question 11), and whether live resizing needs the outline fallback (question 12). Left to check: that no button row reaches the grip's corner in a resizable window (question 40).
+
+### Piece 3, step 4, bit 1 done (6 Dec 2026): the window server resizes windows
+
+What you see: in Desktop mode, `open windowtest`. Window 3 has the resize grip (two short diagonal lines) in its bottom-right corner; dragging it resizes the window live, a whole cell (8 by 16 points) at a time, between its smallest and largest size. Window 1 resizes by the point; Window 2 has no grip and keeps its size. Each shows its size and how long the last resize took. Tab in a window makes `windowtest` pretend to be slow (a second's wait before each resize), to see the old picture kept in place while it catches up.
+
+How it works (`windowserver.h`, "Resizing"):
+
+- **`WINDOWSERVER_SIZE_RULES`** (`struct ws_size_rules`, libgs `gs_window_size_rules`): step, base, smallest and largest, in points, sent at any time. No rules, or a step of 0: a fixed size, no grip. Refused (made fixed) for alerts and for steps or bases bigger than the screen.
+- **Snapping** (`snap`, `snap_side`): the inside is base plus whole steps, at least the smallest (or one step) and 120 points wide (so the boxes and some title fit), at most the largest and the room to the screen's right and bottom edges. The frame follows the pointer at once; the program is told only when the size changes (**`WS_RESIZED`**, x and y the new size in dots).
+- **New pictures** (**`WINDOWSERVER_PICTURES`**, `struct ws_pictures`, libgs `gs_window_resize`): libgs makes the new pair (shared code with opening a window, `make_pair`), gives them, posts the letter and lets go of the old pair. The window server keeps the new pair aside until its first SHOW, showing the old picture until then pinned to the inside's top left, with new space in the window's colour (#2c2c38) and anything extra cropped (`draw_inside`, `inside_dot`); then it lets go of the old pair, which the kernel frees. A newer pair that comes before the last was shown replaces it.
+- **Stale notes:** each pair is numbered (`pair` in `struct gs_window` and the window server's window), and `WS_FREE` carries it in x, so a "picture free" note about the old pair, arriving after a resize, is ignored (`gs_window_note`).
+- **The grip** (`draw_grip`): drawn by the window server over the inside's bottom-right corner, or at the key bar's right-hand end (the key bar's right-hand words stop short of it). Its corner, 16 points square, takes the press (`PART_GRIP`) and acts at once, bringing the window forward.
+- **Fixed on the way:** a window closing while its title bar, close box or inside was held (or now its grip) left the window server pointing at the empty slot. `remove_window` now lets go of all four.
+
+Tested in QEMU at 2560 by 1440 (2 dots a point, emulated), Desktop mode, `open windowtest`:
+
+- Window 3 dragged out: 70 by 22 cells (exactly 20 across and 6 down more), the frame following; shrunk past its smallest: 260 by 132 points (30 by 8 cells); grown past its largest: 636 by 484 (77 by 30, the most whole cells within 640).
+- Slow (Tab) and grown: the old 476 by 340 picture pinned at the top left with the new space plain, then the new picture a second later.
+- Window 1 by the point: 397 by 243. Window 2: no grip.
+- **Making the two new pictures (question 11), emulated:** 5 ms for two 1.5 MB pictures, 8 to 22 ms for 2.5 to 3.2 MB, 21 to 53 ms for two 4.8 MB. A full-screen window's 15 MB pair is still to measure (bit 2), and on the Mac under hvf.
+- `tbdemo` on the desktop as before (no grips: Toolbox windows send no rules until bit 2). The menus host test (20,000 rounds, 200,000 damaged descriptions) passes with the same counts as before.
+- Not changed in bit 1: the Toolbox and anything in text.
+
+Paul hand-tested bit 1 on his Mac (6 Dec 2026, 16:35): Windows 1 and 3 resize. (Toolbox windows such as `tbdemo`'s don't yet: bit 2.)
+
+Known, and for bit 2 or 3: windows still don't remember their size; the zoom box does nothing yet, and dialogs show one though they won't zoom (question 42); `windowtest`'s own words overlap when it's made very small (its layout, not the window server's).
 
 ## Stages
 

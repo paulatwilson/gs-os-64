@@ -6,7 +6,14 @@
  * given to the window server). It shows how many clicks it has had, a
  * dot where the last one landed, the keys typed into it, and whether
  * it's at the front. The close box closes a window; the program ends
- * when the last one has gone. */
+ * when the last one has gone.
+ *
+ * Resizing (piece 3, step 4): Window 1 resizes by the point, Window 2
+ * keeps its size, and Window 3 resizes by whole cells of 8 by 16 points,
+ * as Toolbox windows will. Each shows its size and how long the last
+ * resize took to make its two new pictures. Tab makes it pretend to be
+ * a slow program (a second's wait before each resize), to see the old
+ * picture kept in place while it catches up. */
 
 #include "gs.h"
 #include "ink.h"
@@ -16,10 +23,15 @@
 #define WINDOWS 3
 #define BELL_BOX 0
 
-static const struct { const char *title; u32 w, h; ink_colour colour; } specs[WINDOWS] = {
-    { "Window 1", 360, 220, INK_HEX(0x2f6b3a) },
-    { "Window 2", 320, 200, INK_HEX(0x6b3a2f) },
-    { "Window 3", 420, 260, INK_HEX(0x2f4a6b) },
+/* Sizes are the inside's, in points. Window 3's are 20 + 8 a cell across
+ * and 4 + 16 a cell down. */
+static const struct {
+    const char *title; u32 w, h; ink_colour colour;
+    struct ws_size_rules rules;          /* step 0: a fixed size */
+} specs[WINDOWS] = {
+    { "Window 1", 360, 220, INK_HEX(0x2f6b3a), { 0, 0, 1, 1, 0, 0, 240, 140, 0, 0 } },
+    { "Window 2", 320, 200, INK_HEX(0x6b3a2f), { 0 } },
+    { "Window 3", 420, 260, INK_HEX(0x2f4a6b), { 0, 0, 8, 16, 20, 4, 260, 132, 640, 484 } },
 };
 
 struct win {
@@ -28,21 +40,31 @@ struct win {
     int clicks;
     float dot_x, dot_y;                  /* points, -1 if no click yet */
     char typed[40];
+    u32 want_w, want_h;                  /* dots: the size the window server gave it */
+    u64 resize_ms;                       /* how long the last resize took; 0 none yet */
 };
 
 static struct win wins[WINDOWS];
 static ink_font *font;
+static bool slow;                        /* Tab: wait a second before each resize */
 
 static void draw(int i)
 {
     struct win *v = &wins[i];
+    if (v->want_w && (v->want_w != v->w.width || v->want_h != v->w.height)) {
+        if (slow)
+            gs_sleep(1000);
+        u64 started = gs_uptime();
+        if (gs_window_resize(&v->w, v->want_w, v->want_h) == GS_OK)
+            v->resize_ms = gs_uptime() - started + 1;    /* 1 so 0 ms still shows */
+    }
     int b = gs_window_back(&v->w);
     if (b < 0)
         return;                          /* both busy: wait for WS_FREE */
     ink_canvas c;
     ink_canvas_init(&c, v->w.pictures[b], (int)v->w.width, (int)v->w.height, (int)v->w.width, (int)v->w.scale);
     ink_fill(&c, specs[i].colour);
-    float w = (float)specs[i].w;
+    float w = (float)(v->w.width / v->w.scale), h = (float)(v->w.height / v->w.scale);
     ink_round_rect(&c, 12, 12, w - 24, 34, 6, INK_HEX(0x000000) & 0x40ffffff);
     if (font) {
         char line[80];
@@ -51,7 +73,24 @@ static void draw(int i)
         ink_text(&c, font, 13, 20, 72, line, INK_HEX(0xe6e6ee));
         snprintf(line, sizeof(line), "typed: %s", v->typed);
         ink_text(&c, font, 13, 20, 94, line, INK_HEX(0xe6e6ee));
-        ink_text(&c, font, 13, 20, (float)specs[i].h - 14, "Click inside, type, drag the title bar.",
+        const struct ws_size_rules *r = &specs[i].rules;
+        if (r->step_w) {
+            if (r->step_w > 1)
+                snprintf(line, sizeof(line), "size: %d by %d points  \xc2\xb7  %d by %d cells", (int)w, (int)h,
+                         (int)((w - r->base_w) / r->step_w), (int)((h - r->base_h) / r->step_h));
+            else
+                snprintf(line, sizeof(line), "size: %d by %d points", (int)w, (int)h);
+            ink_text(&c, font, 13, 20, 116, line, INK_HEX(0xe6e6ee));
+            if (v->resize_ms) {
+                snprintf(line, sizeof(line), "last resize: %d ms for two %d KB pictures",
+                         (int)(v->resize_ms - 1), (int)((u64)v->w.width * v->w.height * 4 / 1024));
+                ink_text(&c, font, 13, 20, 138, line, INK_HEX(0xe6e6ee));
+            }
+        }
+        ink_text(&c, font, 13, 20, h - 14,
+                 !r->step_w ? "This one keeps its size." :
+                 slow ? "Slow: on (Tab to switch). Drag the grip to resize." :
+                 "Drag the grip in the corner to resize. Tab: slow.",
                  INK_HEX(0xc8c8d4));
     }
     if (v->dot_x >= 0)
@@ -67,6 +106,10 @@ static void event(struct win *v, const struct ws_event *e)
     switch (e->kind) {
     case WS_FRONT: v->front = true; break;
     case WS_BACK:  v->front = false; break;
+    case WS_RESIZED:
+        v->want_w = (u32)e->x;
+        v->want_h = (u32)e->y;
+        break;
     case WS_BUTTON_DOWN:
         v->clicks++;
         v->dot_x = (float)e->x / v->w.scale;
@@ -76,7 +119,11 @@ static void event(struct win *v, const struct ws_event *e)
         for (int k = 0; k < e->count; k++) {
             u32 ch = e->chars[k];
             usize len = strlen(v->typed);
-            if (ch == '\r') {
+            if (ch == '\t') {
+                slow = !slow;
+                for (int k2 = 0; k2 < WINDOWS; k2++)
+                    wins[k2].dirty = true;
+            } else if (ch == '\r') {
                 v->typed[0] = '\0';
             } else if (ch == 8 || ch == 127) {
                 while (len > 0 && (v->typed[len - 1] & 0xc0) == 0x80)
@@ -136,6 +183,10 @@ int main(void)
         }
         wins[i].open = true;
         wins[i].dot_x = -1;
+        if (specs[i].rules.step_w) {
+            struct ws_size_rules r = specs[i].rules;
+            gs_window_size_rules(&wins[i].w, &r);
+        }
         draw(i);
         open++;
     }

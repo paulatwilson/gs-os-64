@@ -236,8 +236,8 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@for a in Defrag "System Settings" Scout; do \
 	  $(MKVOL) move $@ "Apps/$$a" System/Utilities 2>/dev/null || true; \
 	done
-	@$(MKVOL) app $@ System/Utilities/Defrag $(BUILD)/programs/defrag defrag defrag
-	@$(MKVOL) app $@ "System/Utilities/System Settings" $(BUILD)/programs/settings settings settings
+	@$(MKVOL) app $@ System/Utilities/Defrag $(BUILD)/programs/defrag defrag defrag "Tidy a drive so files sit in one piece"
+	@$(MKVOL) app $@ "System/Utilities/System Settings" $(BUILD)/programs/settings settings settings "Change the system settings"
 	@$(MKVOL) app $@ System/Utilities/Scout $(BUILD)/programs/scout scout scout "Browse disks and folders, and open apps"
 	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@$(MKVOL) app $@ "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"

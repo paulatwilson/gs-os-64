@@ -73,6 +73,35 @@ static int server_task(void)
     return gs_box_owner(WINDOWSERVER_BOX);
 }
 
+/* Two pictures `width` by `height` dots, given to the window server
+ * read-only. On failure nothing is kept. */
+static int make_pair(u32 width, u32 height, int shares[2], u32 *pictures[2])
+{
+    int server = server_task();
+    if (server < 0)
+        return server;
+    shares[0] = shares[1] = -1;
+    u64 bytes = (u64)width * height * 4;
+    int err = GS_OK;
+    for (int i = 0; i < 2; i++) {
+        struct gs_share_info info;
+        int s = gs_share_make(bytes, &info);
+        if (s < 0) {
+            err = s;
+            break;
+        }
+        shares[i] = s;
+        pictures[i] = (u32 *)info.address;
+        if ((err = gs_share_give(s, server, GS_SHARE_READ_ONLY)) != GS_OK)
+            break;
+    }
+    if (err)
+        for (int i = 0; i < 2; i++)
+            if (shares[i] >= 0)
+                gs_share_drop(shares[i]);
+    return err;
+}
+
 static int make_window(struct gs_window *w, const char *box_name, u32 number, const char *title,
                        u32 width, u32 height, u32 place, i32 x, i32 y, i32 parent, u32 flags)
 {
@@ -86,28 +115,15 @@ static int make_window(struct gs_window *w, const char *box_name, u32 number, co
     if (width == 0 || height == 0 || width * screen.scale > screen.width ||
         height * screen.scale > screen.height)
         return GS_ERR_TOO_BIG;
-    int server = server_task();
-    if (server < 0)
-        return server;
-
     w->number = number;
     w->scale = screen.scale;
     w->width = width * screen.scale;
     w->height = height * screen.scale;
-    u64 bytes = (u64)w->width * w->height * 4;
-    for (int i = 0; i < 2; i++) {
-        struct gs_share_info info;
-        int s = gs_share_make(bytes, &info);
-        if (s < 0) {
-            err = s;
-            goto fail;
-        }
-        w->shares[i] = s;
-        w->pictures[i] = (u32 *)info.address;
-        w->is_free[i] = true;
-        if ((err = gs_share_give(s, server, GS_SHARE_READ_ONLY)) != GS_OK)
-            goto fail;
+    if ((err = make_pair(w->width, w->height, w->shares, w->pictures)) != GS_OK) {
+        memset(w, 0, sizeof(*w));
+        return err;
     }
+    w->is_free[0] = w->is_free[1] = true;
 
     struct ws_new_window m;
     memset(&m, 0, sizeof(m));
@@ -199,6 +215,48 @@ int gs_window_text(struct gs_window *w, u32 which, const char *text)
     return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
 }
 
+int gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r)
+{
+    r->kind = WINDOWSERVER_SIZE_RULES;
+    r->window = w->number;
+    return gs_box_post(WINDOWSERVER_BOX, r, sizeof(*r));
+}
+
+int gs_window_resize(struct gs_window *w, u32 width, u32 height)
+{
+    if (width == 0 || height == 0)
+        return GS_ERR_BAD_CALL;
+    if (width == w->width && height == w->height)
+        return GS_OK;
+    struct ws_pictures m;
+    memset(&m, 0, sizeof(m));
+    u32 *pictures[2];
+    int err = make_pair(width, height, m.shares, pictures);
+    if (err)
+        return err;
+    m.kind = WINDOWSERVER_PICTURES;
+    m.window = w->number;
+    m.width = width;
+    m.height = height;
+    if ((err = gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m))) != GS_OK) {
+        gs_share_drop(m.shares[0]);
+        gs_share_drop(m.shares[1]);
+        return err;
+    }
+    /* The window server keeps the old pair until it shows the new one. */
+    for (int i = 0; i < 2; i++) {
+        gs_share_drop(w->shares[i]);
+        w->shares[i] = m.shares[i];
+        w->pictures[i] = pictures[i];
+        w->is_free[i] = true;
+    }
+    w->showing = -1;
+    w->pair++;
+    w->width = width;
+    w->height = height;
+    return GS_OK;
+}
+
 int gs_window_title(struct gs_window *w, const char *title)
 {
     return post_window(WINDOWSERVER_SET_TITLE, w, title);
@@ -235,7 +293,8 @@ bool gs_window_note(struct gs_window *w, const struct ws_event *e)
 {
     if (e->kind != WS_FREE || e->code > 1)
         return false;
-    w->is_free[e->code] = true;
+    if ((u32)e->x == w->pair)                /* not a note about an old pair */
+        w->is_free[e->code] = true;
     return true;
 }
 

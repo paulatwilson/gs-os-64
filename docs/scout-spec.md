@@ -18,6 +18,7 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 
 - Scout is a system app: the package `System/Utilities/Scout`, run as `scout` (Paul's choice, 6 December 2026). System Settings and Defrag are there too. `System/Utilities` is searched after `System/Commands` and before `/Apps`, and its names can't be taken by anyone's own app.
 - The Makefile builds the package; it is no longer packaged by hand. Older disks with `Apps/Scout`, `Apps/System Settings` or `Apps/Defrag` have them moved, keeping their ids and run lists.
+- Verified Scout's move in local QEMU on a copy of the original test disk. The standard build moved the old package, preserved its id and installed the SVG icon byte for byte. `open scout` launched the migrated package and Return opened the System folder.
 - Scout's own icon is the system badge with a smiling face, in its package's hidden `Icon`.
 - Where Scout finds icons (all SVG, drawn with Ink; rules in the [names specification](names-spec.md#icon)):
   - An app package: `gs_app_icon(package, path, size)` from `icons.h`. It gives the package's `Icon`, or `System/Icons/App`.
@@ -43,6 +44,6 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - Clicking a column heading sorts by that field. Clicking the same heading reverses the order. The heading shows the sort direction.
 - Add Icon view under the View menu after List view. Coordinate the reusable list heading and row icon work with the Toolbox session.
 - The Toolbox owns reusable list headers, sort indicators, row icons and icon views. Scout supplies the entries, the selected sort field and the actions to take when an item is opened.
-- The Scout session takes the Toolbox work after the window resizing session hands over the shared files. Start with opt-in clickable list headings and a sort indicator. Run the Toolbox byte-for-byte text checks against the pre-change build.
+- The Scout session takes the Toolbox work after the window resizing session hands over the shared files. Start with opt-in list row icons, then add clickable headings and a sort indicator. Run the Toolbox byte-for-byte text checks against the pre-change build after each change.
 - Read metadata through the existing `gs_read_folder` and `gs_info` APIs, with `gs_volume` for volume information. Reuse the existing account name and access formatting helpers. Share any new filesystem helpers in userland, including package size if needed. Kernel changes require Paul's approval.
 - The first Full Details layout uses the existing Toolbox list. It shows file sizes in bytes, local modification dates and the existing access letters. Package sizes are blank pending the shared size helper. Narrow text terminals clip the rightmost columns. Verified the layout and text folder navigation in local QEMU on the Scout test disk.

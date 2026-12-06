@@ -331,6 +331,8 @@ static void send_events(void)
 #define BAR_WORDS      INK_HEX(0xa8a8b8)
 #define DIM_BOX        INK_HEX(0x6a6a80)
 #define CASCADE        24                /* points between cascaded windows */
+#define GRIP           16                /* the resize grip's corner, points square */
+#define MIN_INSIDE_W   120               /* no narrower: the boxes and some title fit */
 #define KEEP_SHOWING   40                /* points of a title bar kept on the screen */
 
 #define BELL_GONE      3                 /* a program with windows has ended */
@@ -349,7 +351,15 @@ struct window {
     u32  w, h;                           /* the inside, in dots */
     int  shares[2];
     u32 *pics[2];
+    u32  pw, ph;                         /* the pictures' size, in dots (w, h until resized) */
     int  shown;                          /* the picture on screen, -1 until the first SHOW */
+    /* Resizing (windowserver.h, "Resizing"): a new pair waits here until
+     * its first SHOW; the old pair stays on the screen till then. */
+    int  next_shares[2];
+    u32 *next_pics[2];
+    u32  next_w, next_h;
+    u32  pair;                           /* PICTURES letters had: WS_FREE's x */
+    struct ws_size_rules rules;          /* step_w 0: not resizable */
     bool modal;                          /* a dialog: its program's other windows wait */
     bool alert;                          /* no title bar */
     char info[WS_TEXT_MAX];              /* the info bar's words, "" for none */
@@ -824,8 +834,9 @@ static ink_colour tint(ink_colour a, ink_colour b)
     return INK_RGB(r, g, bl);
 }
 
-/* An info bar or key bar's words: a tab puts the rest on the right. */
-static void bar_words(ink_canvas *c, const char *text, float x, float y, float fw)
+/* An info bar or key bar's words: a tab puts the rest on the right.
+ * `right` points are kept clear at the right-hand end (for the grip). */
+static void bar_words(ink_canvas *c, const char *text, float x, float y, float fw, float right)
 {
     if (!font || !text[0])
         return;
@@ -838,7 +849,7 @@ static void bar_words(ink_canvas *c, const char *text, float x, float y, float f
     ink_text(c, font, 11.0f, x + 10, base, left, BAR_WORDS);
     if (tab && tab[1]) {
         float tw = ink_text_width(font, 11.0f, tab + 1);
-        ink_text(c, font, 11.0f, whole(x + fw - 10 - tw), base, tab + 1, BAR_WORDS);
+        ink_text(c, font, 11.0f, whole(x + fw - 10 - right - tw), base, tab + 1, BAR_WORDS);
     }
 }
 
@@ -860,12 +871,12 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     top_round_rect(c, x, y, fw, TITLE_H, CORNER, TITLE_BAR);
     if (w->info[0]) {
         ink_rect(c, x, y + TITLE_H, fw, BAR_TEXT_H, TEXT_BAR);
-        bar_words(c, w->info, x, y + TITLE_H, fw);
+        bar_words(c, w->info, x, y + TITLE_H, fw, 0);
     }
     if (w->keys[0]) {
         float ky = y + fh - BAR_TEXT_H;
         bottom_round_rect(c, x, ky, fw, BAR_TEXT_H, CORNER, TEXT_BAR);
-        bar_words(c, w->keys, x, ky, fw);
+        bar_words(c, w->keys, x, ky, fw, w->rules.step_w ? GRIP - 4 : 0);
     }
 
     /* The title, and the stripes up to a gap round it. */
@@ -900,6 +911,14 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     ring(c, zx - 0.75f, by - 0.75f, 8 + 1.5f, 8 + 1.5f, 1.5f, 1.5f, green);
 }
 
+/* The dot of the inside at (x, y), counted from its top left: from the
+ * picture, or the window's own colour where the picture doesn't reach
+ * (while a resize catches up; windowserver.h, "Resizing"). */
+static u32 inside_dot(const struct window *w, const u32 *pic, i32 x, i32 y)
+{
+    return (u32)x < w->pw && (u32)y < w->ph ? pic[(u64)y * w->pw + (u64)x] : PANEL;
+}
+
 /* Copy the part of a window's picture inside the area being drawn. */
 static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
 {
@@ -918,12 +937,16 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
     i32 r = w->keys[0] ? 0 : pts((i32)CORNER);
     i32 rt = w->alert ? pts((i32)CORNER) : 0;    /* an alert's top corners too */
     i32 bottom = iy + (i32)w->h;
+    i32 pic_x1 = ix + (i32)w->pw;                /* where the picture stops, across */
     for (i32 y = y0; y < y1; y++) {
         u32 *to = dots + (u64)y * stride;
-        const u32 *from = pic + (u64)(y - iy) * w->w - ix;
         bool at_bottom = r && y >= bottom - r, at_top = rt && y < iy + rt;
         if (!at_bottom && !at_top) {
-            memcpy(to + x0, from + x0, (u64)(x1 - x0) * 4);
+            i32 copy_end = (u32)(y - iy) < w->ph ? (pic_x1 < x1 ? pic_x1 : x1) : x0;
+            if (copy_end > x0)
+                memcpy(to + x0, pic + (u64)(y - iy) * w->pw + (u64)(x0 - ix), (u64)(copy_end - x0) * 4);
+            for (i32 x = copy_end > x0 ? copy_end : x0; x < x1; x++)
+                to[x] = PANEL;
             continue;
         }
         float dy = at_top ? (float)(iy + rt - y) - 0.5f : (float)(y - (bottom - r)) + 0.5f;
@@ -936,10 +959,11 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
                 cover = (float)rr - sqrtf(dx * dx + dy * dy) + 0.5f;
                 cover = cover < 0 ? 0 : cover > 1 ? 1 : cover;
             }
+            u32 a = cover > 0 ? inside_dot(w, pic, x - ix, y - iy) : 0;
             if (cover >= 1) {
-                to[x] = from[x];
+                to[x] = a;
             } else if (cover > 0) {
-                u32 a = from[x], b = to[x], k = (u32)(cover * 256);
+                u32 b = to[x], k = (u32)(cover * 256);
                 u32 red = (((a >> 16) & 0xff) * k + ((b >> 16) & 0xff) * (256 - k)) >> 8;
                 u32 green = (((a >> 8) & 0xff) * k + ((b >> 8) & 0xff) * (256 - k)) >> 8;
                 u32 blue = ((a & 0xff) * k + (b & 0xff) * (256 - k)) >> 8;
@@ -947,6 +971,29 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
             }
         }
     }
+}
+
+static bool resizable(const struct window *w) { return w->rules.step_w && w->rules.step_h; }
+
+/* The resize grip, as in the designs: two short diagonal lines in the
+ * frame's bottom-right corner, over the inside or at the key bar's end. */
+static void draw_grip(ink_canvas *c, const struct window *w, float ox, float oy)
+{
+    if (!resizable(w))
+        return;
+    float s = (float)scale();
+    float rx = (w->x + frame_w(w)) / s - ox, by = (w->y + frame_h(w)) / s - oy;
+    ink_path *line = ink_new_path(), *shape = ink_new_path();
+    if (line && shape) {
+        ink_move_to(line, rx - 14, by - 4);
+        ink_line_to(line, rx - 4, by - 14);
+        ink_move_to(line, rx - 9, by - 3.5f);
+        ink_line_to(line, rx - 3.5f, by - 9);
+        ink_stroke(shape, line, 1.2f, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+        ink_fill_path(c, shape, DIM_BOX);
+    }
+    ink_dispose_path(line);
+    ink_dispose_path(shape);
 }
 
 /* Draw everything in the damaged area again, and show it. */
@@ -981,6 +1028,7 @@ static void paint(void)
                 continue;
             draw_frame(&c, w, ox, oy, order[i] == front);
             draw_inside(w, x0, y0, x1 - x0, y1 - y0);
+            draw_grip(&c, w, ox, oy);
             if (w->alert)                /* a faint edge, as in the designs */
                 ring(&c, w->x / (float)s - ox, w->y / (float)s - oy, frame_w(w) / (float)s,
                      frame_h(w) / (float)s, CORNER, 0.8f, EDGE);
@@ -1225,9 +1273,23 @@ static void free_bar(struct bar *b)
     }
 }
 
+/* What the pointer is holding, until the button is let go. */
+static int resizing = -1;                /* the window whose grip is held */
+static i32 resize_x, resize_y;           /* where the pointer was then, in dots */
+static u32 resize_w, resize_h;           /* and the inside's size */
+
+static int dragging = -1;                /* the window whose title bar is held */
+static i32 drag_dx, drag_dy;
+static int captured = -1;                /* the window a press inside went to, until let go */
+static int close_pressed = -1;           /* close box pressed, acts when let go over it */
+
 static void remove_window(int i)
 {
     struct window *w = &windows[i];
+    if (resizing == i) resizing = -1;            /* nothing held on a window that's gone */
+    if (dragging == i) dragging = -1;
+    if (captured == i) captured = -1;
+    if (close_pressed == i) close_pressed = -1;
     if (w->shown >= 0)
         damage_window(w);
     if (open_owner == i)
@@ -1235,9 +1297,12 @@ static void remove_window(int i)
     free_bar(w->bar);
     w->bar = NULL;
     damage(0, 0, (i32)screen.width, pts(BAR_H));
-    for (int k = 0; k < 2; k++)
+    for (int k = 0; k < 2; k++) {
         if (w->shares[k] > 0)
             gs_share_drop(w->shares[k]);
+        if (w->next_shares[k] > 0)
+            gs_share_drop(w->next_shares[k]);
+    }
     int at = -1;
     for (int k = 0; k < order_count; k++)
         if (order[k] == i)
@@ -1257,10 +1322,39 @@ static void remove_window(int i)
 
 static bool share_in_use(int share)
 {
-    for (int i = 0; i < MAX_WINDOWS; i++)
-        if (windows[i].used && (windows[i].shares[0] == share || windows[i].shares[1] == share))
+    for (int i = 0; i < MAX_WINDOWS; i++) {
+        const struct window *w = &windows[i];
+        if (w->used && (w->shares[0] == share || w->shares[1] == share ||
+                        w->next_shares[0] == share || w->next_shares[1] == share))
             return true;
+    }
     return false;
+}
+
+/* Opens a program's two pictures, each at least `width` by `height` dots.
+ * On failure nothing is kept. */
+static bool open_pair(const i32 shares[2], u32 width, u32 height, int out[2], u32 *pics[2])
+{
+    out[0] = out[1] = 0;
+    for (int k = 0; k < 2; k++) {
+        struct gs_share_info info;
+        if (shares[k] <= 0 || share_in_use(shares[k]) || (k == 1 && shares[1] == shares[0]) ||
+            gs_share_open(shares[k], &info) != GS_OK) {
+            if (k == 1)
+                gs_share_drop(out[0]);
+            out[0] = 0;
+            return false;
+        }
+        out[k] = shares[k];
+        pics[k] = (u32 *)info.address;
+        if (info.bytes < (u64)width * height * 4) {     /* too small for the size given */
+            for (int j = 0; j <= k; j++)
+                gs_share_drop(out[j]);
+            out[0] = out[1] = 0;
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool new_window(const struct gs_message *msg, const struct ws_new_window *m)
@@ -1280,8 +1374,8 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     w->task = msg->from_task;
     w->uid = msg->from_user;
     w->number = m->window;
-    w->w = m->width * (u32)scale();
-    w->h = m->height * (u32)scale();
+    w->w = w->pw = m->width * (u32)scale();
+    w->h = w->ph = m->height * (u32)scale();
     w->shown = -1;
     w->modal = (m->flags & WS_WINDOW_MODAL) != 0;
     w->parent = m->parent;
@@ -1291,23 +1385,9 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     memcpy(w->title, m->title, sizeof(w->title));
     w->title[sizeof(w->title) - 1] = '\0';
 
-    for (int k = 0; k < 2; k++) {
-        struct gs_share_info info;
-        if (m->shares[k] <= 0 || share_in_use(m->shares[k]) ||
-            gs_share_open(m->shares[k], &info) != GS_OK) {
-            for (int j = 0; j < k; j++)
-                gs_share_drop(w->shares[j]);
-            memset(w, 0, sizeof(*w));
-            return false;
-        }
-        w->shares[k] = m->shares[k];
-        w->pics[k] = (u32 *)info.address;
-        if (info.bytes < (u64)w->w * w->h * 4) {     /* too small for the size asked */
-            for (int j = 0; j <= k; j++)
-                gs_share_drop(w->shares[j]);
-            memset(w, 0, sizeof(*w));
-            return false;
-        }
+    if (!open_pair(m->shares, w->w, w->h, w->shares, w->pics)) {
+        memset(w, 0, sizeof(*w));
+        return false;
     }
     struct gs_task_info list[32];
     int n = gs_tasks(list, 32);
@@ -1328,6 +1408,23 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         return;
     struct window *w = &windows[i];
     int old = w->shown;
+    if (w->next_shares[0] > 0) {
+        /* The first picture of a new size: the old pair goes (the program
+         * has let go of it already, so it's freed now). */
+        for (int k = 0; k < 2; k++) {
+            gs_share_drop(w->shares[k]);
+            w->shares[k] = w->next_shares[k];
+            w->pics[k] = w->next_pics[k];
+            w->next_shares[k] = 0;
+        }
+        w->pw = w->next_w;
+        w->ph = w->next_h;
+        w->shown = (int)m->which;
+        if (old >= 0) {
+            damage_window(w);
+            return;                          /* no WS_FREE: the old pair is gone */
+        }
+    }
     w->shown = (int)m->which;
     if (old < 0) {
         order[order_count++] = i;                    /* it appears, at the front */
@@ -1342,7 +1439,30 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         damage(inside_x(w) + x, inside_y(w) + y, wd, ht);
     }
     if (old >= 0 && old != w->shown)
-        tell(w, WS_FREE, (u16)old, 0, 0, NULL, 0);
+        tell(w, WS_FREE, (u16)old, (i32)w->pair, 0, NULL, 0);
+}
+
+/* WINDOWSERVER_PICTURES: a resized window's new pair (windowserver.h,
+ * "Resizing"). Kept aside until its first SHOW. */
+static void new_pictures(const struct gs_message *msg, const struct ws_pictures *m)
+{
+    int i = find_window(msg->from_task, m->window);
+    if (i < 0)
+        return;
+    struct window *w = &windows[i];
+    w->pair++;                               /* counted even if refused: the program counts it */
+    for (int k = 0; k < 2; k++)              /* a pair not shown yet is replaced */
+        if (w->next_shares[k] > 0) {
+            gs_share_drop(w->next_shares[k]);
+            w->next_shares[k] = 0;
+        }
+    u32 most_w = screen.width, most_h = screen.height;
+    if (m->width == 0 || m->height == 0 || m->width > most_w || m->height > most_h)
+        return;
+    if (!open_pair(m->shares, m->width, m->height, w->next_shares, w->next_pics))
+        return;
+    w->next_w = m->width;
+    w->next_h = m->height;
 }
 
 static void windows_gone(void)
@@ -1388,7 +1508,7 @@ static void end_desktop(void)
 
 /* ---- The pointer on the desktop ---- */
 
-enum { PART_NONE, PART_TITLE, PART_CLOSE, PART_ZOOM, PART_INSIDE };
+enum { PART_NONE, PART_TITLE, PART_CLOSE, PART_ZOOM, PART_INSIDE, PART_GRIP };
 
 static int window_at(i32 x, i32 y, int *part)
 {
@@ -1398,7 +1518,9 @@ static int window_at(i32 x, i32 y, int *part)
             continue;
         i32 s = scale();
         i32 by = w->y + (i32)(BOX_TOP * s);
-        if (y < w->y + title_h(w) + info_h(w)) {
+        if (resizable(w) && x >= w->x + frame_w(w) - pts(GRIP) && y >= w->y + frame_h(w) - pts(GRIP)) {
+            *part = PART_GRIP;               /* over the inside's corner, or the key bar's end */
+        } else if (y < w->y + title_h(w) + info_h(w)) {
             *part = PART_TITLE;              /* the info bar drags too */
             if (y >= by - s && y < by + (i32)(BOX * s) + s) {
                 if (x >= w->x + (i32)(BOX_IN * s) - s && x < w->x + (i32)((BOX_IN + BOX) * s) + s)
@@ -1418,10 +1540,70 @@ static int window_at(i32 x, i32 y, int *part)
     return -1;
 }
 
-static int dragging = -1;                /* the window whose title bar is held */
-static i32 drag_dx, drag_dy;
-static int captured = -1;                /* the window a press inside went to, until let go */
-static int close_pressed = -1;           /* close box pressed, acts when let go over it */
+/* ---- Resizing (windowserver.h, "Resizing"; questions 38 to 40) ---- */
+
+/* One side: `want` points rounded to base + whole steps, within the
+ * smallest and largest (in points). */
+static i32 snap_side(i32 want, u32 step, u32 base, i32 least, i32 most)
+{
+    i32 lo = least <= (i32)base ? 0 : (least - (i32)base + (i32)step - 1) / (i32)step;
+    i32 hi = most <= (i32)base ? 0 : (most - (i32)base) / (i32)step;
+    if (hi < lo)
+        hi = lo;                             /* the smallest wins over the room there is */
+    i32 n = want <= (i32)base ? 0 : (want - (i32)base + (i32)step / 2) / (i32)step;
+    if (n < lo) n = lo;
+    if (n > hi) n = hi;
+    return (i32)base + n * (i32)step;
+}
+
+/* The inside's size for a wanted one (in dots), following the window's
+ * rules and keeping the frame on the screen. */
+static void snap(const struct window *w, i32 want_w, i32 want_h, u32 *out_w, u32 *out_h)
+{
+    const struct ws_size_rules *r = &w->rules;
+    i32 s = scale();
+    i32 least_w = r->min_w ? (i32)r->min_w : (i32)(r->base_w + r->step_w);
+    i32 least_h = r->min_h ? (i32)r->min_h : (i32)(r->base_h + r->step_h);
+    if (least_w < MIN_INSIDE_W)
+        least_w = MIN_INSIDE_W;
+    /* The room to the screen's right and bottom edges. */
+    i32 room_w = ((i32)screen.width - w->x) / s;
+    i32 room_h = ((i32)screen.height - inside_y(w) - keys_h(w)) / s;
+    i32 most_w = r->max_w && (i32)r->max_w < room_w ? (i32)r->max_w : room_w;
+    i32 most_h = r->max_h && (i32)r->max_h < room_h ? (i32)r->max_h : room_h;
+    *out_w = (u32)(snap_side(want_w / s, r->step_w, r->base_w, least_w, most_w) * s);
+    *out_h = (u32)(snap_side(want_h / s, r->step_h, r->base_h, least_h, most_h) * s);
+}
+
+/* The inside becomes `nw` by `nh` dots: the frame follows at once, and the
+ * program is told so it can draw at the new size. */
+static void set_size(struct window *w, u32 nw, u32 nh)
+{
+    if (nw == w->w && nh == w->h)
+        return;
+    damage_window(w);
+    w->w = nw;
+    w->h = nh;
+    damage_window(w);
+    tell(w, WS_RESIZED, 0, (i32)nw, (i32)nh, NULL, 0);
+}
+
+static void set_rules(const struct gs_message *msg, const struct ws_size_rules *r)
+{
+    int i = find_window(msg->from_task, r->window);
+    if (i < 0)
+        return;
+    struct window *w = &windows[i];
+    i32 sw = (i32)screen.width / scale(), sh = (i32)screen.height / scale();
+    bool was = resizable(w);
+    w->rules = *r;
+    if (w->alert || r->step_w == 0 || r->step_h == 0 || (i32)r->step_w > sw || (i32)r->step_h > sh ||
+        (i32)r->base_w > sw || (i32)r->base_h > sh)
+        memset(&w->rules, 0, sizeof(w->rules));   /* an alert, or nonsense: a fixed size */
+    if (was != resizable(w) && w->shown >= 0)
+        damage_window(w);                         /* the grip comes or goes */
+}
+
 
 static void tell_login(u32 kind)
 {
@@ -1670,6 +1852,7 @@ static void desktop_button(bool down, u16 button)
         return;
     }
     if (!down) {
+        resizing = -1;
         if (dragging >= 0) {
             remember(&windows[dragging]);
             dragging = -1;
@@ -1746,7 +1929,14 @@ static void desktop_button(bool down, u16 button)
         close_pressed = i;
         break;
     case PART_ZOOM:
-        break;                           /* zooming comes with resizing (piece 3) */
+        break;                           /* zooming comes in step 4, bit 3 */
+    case PART_GRIP:
+        resizing = i;
+        resize_x = x;
+        resize_y = y;
+        resize_w = windows[i].w;
+        resize_h = windows[i].h;
+        break;
     case PART_INSIDE:
         if (was_front) {                 /* a window at the back only comes forward */
             captured = i;
@@ -1760,7 +1950,12 @@ static void desktop_button(bool down, u16 button)
 static void desktop_moved(void)
 {
     i32 x = (i32)at_x, y = (i32)at_y;
-    if (dragging >= 0) {
+    if (resizing >= 0) {
+        struct window *w = &windows[resizing];
+        u32 nw, nh;
+        snap(w, (i32)resize_w + (x - resize_x), (i32)resize_h + (y - resize_y), &nw, &nh);
+        set_size(w, nw, nh);
+    } else if (dragging >= 0) {
         struct window *w = &windows[dragging];
         i32 nx = x - drag_dx, ny = y - drag_dy;
         keep_on_screen(w, &nx, &ny, false);
@@ -1948,6 +2143,20 @@ static void window_letter(const struct gs_message *m, u32 kind)
             struct ws_menus d;
             memcpy(&d, m->data, sizeof(d));
             set_menus(m, &d);
+        }
+        break;
+    case WINDOWSERVER_SIZE_RULES:
+        if (m->length >= sizeof(struct ws_size_rules)) {
+            struct ws_size_rules r;
+            memcpy(&r, m->data, sizeof(r));
+            set_rules(m, &r);
+        }
+        break;
+    case WINDOWSERVER_PICTURES:
+        if (m->length >= sizeof(struct ws_pictures)) {
+            struct ws_pictures pics;
+            memcpy(&pics, m->data, sizeof(pics));
+            new_pictures(m, &pics);
         }
         break;
     case WINDOWSERVER_MENU_ITEM:

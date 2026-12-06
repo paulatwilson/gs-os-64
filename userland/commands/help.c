@@ -3,7 +3,7 @@
  * The commands and their short names come from System/Names (the shell
  * brings it up to date first); what each does, from the "description ="
  * line in its package.info. If the list can't be read, the packages in
- * System/Commands are read instead. The shell's built-ins have their own
+ * System/Commands and System/Utilities are read instead. The shell's built-ins have their own
  * lines here. See docs/names-spec.md.
  *
  * Its package.info (read by the Makefile):
@@ -57,7 +57,7 @@ static void add_short(struct command *c, const char *alias)
 static void from_list(void *ctx, const struct gs_names_entry *e)
 {
     (void)ctx;
-    if (e->place != GSNAMES_COMMANDS)
+    if (e->place != GSNAMES_COMMANDS && e->place != GSNAMES_UTILITIES)
         return;
     struct command *c = find(e->id);
     if (!c)
@@ -70,13 +70,11 @@ static void from_list(void *ctx, const struct gs_names_entry *e)
 }
 
 /* Without System/Names: each package's own names, unchecked. */
-static void from_folder(void)
+static void from_place(const char *folder, int place)
 {
-    struct gs_names_where w;
-    gs_names_where(&w);
     struct gsnames_package *pkgs = NULL;
     usize n = 0;
-    gs_names_read_place(w.commands, GSNAMES_COMMANDS, &pkgs, &n, NULL);
+    gs_names_read_place(folder, place, &pkgs, &n, NULL);
     for (usize i = 0; i < n; i++) {
         struct command *c = find(pkgs[i].id);
         if (!c)
@@ -87,6 +85,14 @@ static void from_folder(void)
             add_short(c, pkgs[i].aliases[a]);
     }
     free(pkgs);
+}
+
+static void from_folder(void)
+{
+    struct gs_names_where w;
+    gs_names_where(&w);
+    from_place(w.commands, GSNAMES_COMMANDS);
+    from_place(w.utilities, GSNAMES_UTILITIES);
 }
 
 int main(void)
@@ -106,7 +112,7 @@ int main(void)
         strlcpy(c->shorts, built_in[i][1], sizeof(c->shorts));
         strlcpy(c->text, built_in[i][2], sizeof(c->text));
     }
-    for (int i = 1; i < count; i++) {           /* by name: ~30 rows */
+    for (int i = 1; i < count; i++) {           /* by name: ~35 rows */
         struct command keep = commands[i];
         int j = i;
         for (; j > 0 && strcmp(keep.name, commands[j - 1].name) < 0; j--)
@@ -116,7 +122,7 @@ int main(void)
 
     printf("\n" C_GREY "  %-10s %-6s %s" C_RESET "\n", "Command", "Short", "What it does");
     if (t.system_err)
-        printf(C_GREY "  (Can't read System/Names: %s. Read from System/Commands.)" C_RESET
+        printf(C_GREY "  (Can't read System/Names: %s. Read from System/Commands and Utilities.)" C_RESET
                "\n", gs_error_text(t.system_err));
     for (int i = 0; i < count; i++)
         if (commands[i].name[0])
@@ -125,7 +131,7 @@ int main(void)
     printf("\n  Names with spaces go in quotes:  " C_WHITE "type \"Read Me\"" C_RESET "\n");
     printf("  Up and down arrows bring back earlier commands.\n");
     printf("  Ctrl-T opens the task menu; its Shells tab lists your shells.\n");
-    printf("  Apps in the Apps folder run by name too, such as " C_WHITE "Defrag" C_RESET
+    printf("  Apps in the Apps folder run by name too, such as " C_WHITE "\"GS Edit\"" C_RESET
            ". " C_WHITE "names -a" C_RESET " lists them.\n\n");
     return 0;
 }

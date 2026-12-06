@@ -295,7 +295,7 @@ Called `System/names` until step 8, when the `names` command took the name (Paul
 
 - Other shells (`newshell`) don't show it. The first login of a new account counts every clash; there are usually none.
 - **`names`** (Paul's choice: clashes first) shows each clash: the name, the package that has it, the one that wants it, your "use mine" answer where there is one, and when it was found. `names -a` first lists every name you can type: the full name, its short names and where it lives. Everyone can run it; the system list is public. Its short name is `nam`.
-- **`help`** gets the commands and their short names from `System/Names` and each one's description from its `package.info`. The built-ins `prefix`, `home`, `exit` and `logout` have their own lines. If the list can't be read, it reads the packages in `System/Commands` instead. Sorted by name.
+- **`help`** gets the commands (System/Commands and System/Utilities) and their short names from `System/Names` and each one's description from its `package.info`. The built-ins `prefix`, `home`, `exit` and `logout` have their own lines. If the list can't be read, it reads the packages in `System/Commands` and `System/Utilities` instead. Sorted by name.
 - **libgs** (`names.h`): `gs_names_list` (every name you can type), `gs_names_clashes` (every clash in both lists), `gs_names_description` (a package's description). Shared code: `gsnames_info_value`, `gsnames_line`.
 
 - **On the desktop (Phase 4):** the Finder shows the same facts: a Toolbox alert at login, a window listing names, and the "use mine instead?" question as an alert. Nothing about the lists depends on the shell.
