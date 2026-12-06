@@ -332,13 +332,13 @@ QEMU_SCREEN := -device virtio-gpu-device,xres=$(SCREEN_W),yres=$(SCREEN_H) \
 ifeq ($(shell uname),Darwin)
   QEMU_SCREEN += -display cocoa
 endif
-# The sound card (virtio-sound), played through the Mac's speakers
-# (coreaudio). One stream, for playing only: no recording, so macOS has
-# no reason to ask for the microphone. Elsewhere it's silent unless
-# asked: tests record it with
+# The sound card (virtio-sound) plays through the Mac's selected output.
+# Request 48 kHz from Core Audio for Bluetooth headphones such as AirPods.
+# One stream, for playback only. Elsewhere it's silent unless requested:
+# tests record it with
 # QEMU_AUDIO="wav,path=chime.wav".
 ifeq ($(shell uname),Darwin)
-  QEMU_AUDIO ?= coreaudio
+  QEMU_AUDIO ?= coreaudio,out.frequency=48000
 else
   QEMU_AUDIO ?= none
 endif

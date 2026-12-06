@@ -515,6 +515,17 @@ static int list_cell(int row, int col, int max, const char *text, int colour, in
     return n < max ? n : max;
 }
 
+/* A row's icon: 16 points square, at the start of the row, two cells
+ * wide. Dimmed on a greyed-out list. */
+#define ICON_CELLS 2
+static int list_icon(int row, int col, const struct ink_picture *icon, int look)
+{
+    if (icon && look != TBP_ROW_HEADING)
+        ink_draw_picture(cv, icon, X(col), Y(row), CH, CH,
+                         look == TBP_ROW_GREY || look == TBP_ROW_GREY_CHOSEN ? 0.4f : 1.0f);
+    return ICON_CELLS;
+}
+
 /* ---- Text areas ---- */
 
 static int area_look;
@@ -591,6 +602,7 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .popup_item = popup_item,
     .list_row = list_row,
     .list_cell = list_cell,
+    .list_icon = list_icon,
     .text_area = text_area,
     .field_ends = field_ends,
     .line_number = line_number,
@@ -670,6 +682,11 @@ static int h_list_cell(int r, int c, int m, const char *t, int col, int look)
     mix(14); M2(r, c); M2(m, col); mix(look); mix_text(t);
     return message_cells(t, m);
 }
+static int h_list_icon(int r, int c, const struct ink_picture *icon, int look)
+{
+    mix(19); M2(r, c); mix((u64)(usize)icon); mix(look);
+    return ICON_CELLS;
+}
 static void h_text_area(int r, int c, int n, int k, int look) { mix(15); M2(r, c); M2(n, k); mix(look); }
 static void h_field_ends(int r, int c, int n, int look) { mix(16); M2(r, c); M2(n, look); }
 static void h_line_number(int r, int c, int w, const char *t) { mix(17); M2(r, c); mix(w); mix_text(t); }
@@ -697,6 +714,7 @@ const struct tbp_drawing tbp_summing = {
     .popup_item = h_popup_item,
     .list_row = h_list_row,
     .list_cell = h_list_cell,
+    .list_icon = h_list_icon,
     .text_area = h_text_area,
     .field_ends = h_field_ends,
     .line_number = h_line_number,

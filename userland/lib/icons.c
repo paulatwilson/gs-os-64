@@ -1,6 +1,9 @@
 /* Icons: where the system finds them. See icons.h. */
 
 #include "icons.h"
+#include "filetypes.h"
+
+#define GS_PATH_ICON 1024                /* a path, as long as a list shows */
 
 void gs_standard_icon(const char *name, char *path, usize size)
 {
@@ -21,4 +24,143 @@ void gs_app_icon(const char *package, char *path, usize size)
         strcmp(info.type, "SVG") == 0 && info.size > 0 && info.size <= GS_ICON_MAX)
         return;
     gs_standard_icon("App", path, size);
+}
+
+/* An SVG file Ink might use: there, not a folder, not too big. */
+static bool usable(const char *path)
+{
+    struct gs_file_info info;
+    return gs_info(path, &info) == GS_OK && !(info.flags & GS_FLAG_FOLDER) &&
+           info.size > 0 && info.size <= GS_ICON_MAX;
+}
+
+/* A standard icon if it's there: its path in `path`. */
+static bool standard_there(const char *name, char *path, usize size)
+{
+    gs_standard_icon(name, path, size);
+    return usable(path);
+}
+
+/* System/File Types, read the first time a file's kind is wanted. */
+static struct ft_table *types;
+
+static const struct ft_type *file_type(const char *name)
+{
+    if (!types) {
+        types = calloc(1, sizeof(*types));
+        if (!types)
+            return NULL;
+        struct gs_volume_info vol;
+        char root[300] = "/", path[400];
+        if (gs_volume(&vol) == GS_OK)
+            strlcpy(root + 1, vol.name, sizeof(root) - 1);
+        path_join(path, sizeof(path), root, "System/File Types");
+        char *text = malloc(65536);
+        int fd = text ? gs_open(path, GS_OPEN_READ, NULL) : -1;
+        if (fd >= 0) {
+            i64 n = gs_read(fd, text, 65536);
+            gs_close(fd);
+            if (n > 0)
+                ft_parse(types, text, (usize)n);
+        }
+        free(text);
+    }
+    return ft_find(types, name);
+}
+
+/* A folder with its own icon: System and Apps at the top of the drive,
+ * your home, and Documents, Games, Music and Pictures in it. */
+static const char *special_folder(const char *folder, const char *name)
+{
+    static const char *top[] = { "System", "Apps" };
+    static const char *mine[] = { "Documents", "Games", "Music", "Pictures" };
+    struct gs_volume_info vol;
+    char root[300] = "/", home[GS_PATH_ICON], path[GS_PATH_ICON];
+    if (gs_volume(&vol) == GS_OK)
+        strlcpy(root + 1, vol.name, sizeof(root) - 1);
+    if (strcmp(folder, root) == 0)
+        for (usize i = 0; i < sizeof(top) / sizeof(top[0]); i++)
+            if (strcmp(name, top[i]) == 0)
+                return top[i];
+    if (gs_get_home(home, sizeof(home)) < 0)
+        return NULL;
+    path_join(path, sizeof(path), folder, name);
+    if (strcmp(path, home) == 0)
+        return "Home";
+    if (strcmp(folder, home) == 0)
+        for (usize i = 0; i < sizeof(mine) / sizeof(mine[0]); i++)
+            if (strcmp(name, mine[i]) == 0)
+                return mine[i];
+    return NULL;
+}
+
+void gs_item_icon(const char *folder, const struct gs_file_info *item,
+                  char *path, usize size, const char **fallback)
+{
+    char name[64];
+    if (strcmp(item->type, "APP") == 0) {
+        char package[GS_PATH_ICON];
+        path_join(package, sizeof(package), folder, item->name);
+        *fallback = "App";
+        gs_app_icon(package, path, size);
+        return;
+    }
+    if (item->flags & GS_FLAG_FOLDER) {
+        *fallback = "Folder";
+        const char *special = special_folder(folder, item->name);
+        if (special) {
+            snprintf(name, sizeof(name), "Folder %s", special);
+            if (standard_there(name, path, size))
+                return;
+        }
+        gs_standard_icon("Folder", path, size);
+        return;
+    }
+    *fallback = "Document";
+    if (item->type[0]) {
+        snprintf(name, sizeof(name), "Document %s", item->type);
+        if (standard_there(name, path, size))
+            return;
+    }
+    const struct ft_type *t = file_type(item->type);
+    const char *kind = !t ? NULL
+                     : strncmp(t->mime, "text/", 5) == 0 ? "Document Text"
+                     : strncmp(t->mime, "image/", 6) == 0 ? "Document Picture"
+                     : strncmp(t->mime, "audio/", 6) == 0 ? "Document Sound" : NULL;
+    if (kind && standard_there(kind, path, size))
+        return;
+    gs_standard_icon("Document", path, size);
+}
+
+/* Full, with no "." or ".." in it, so it means just what it says. */
+static bool plain_path(const char *path)
+{
+    if (path[0] != '/')
+        return false;
+    for (const char *p = path; p; p = strchr(p + 1, '/')) {
+        const char *part = p + 1;
+        usize len = 0;
+        while (part[len] && part[len] != '/')
+            len++;
+        if ((len == 1 && part[0] == '.') || (len == 2 && part[0] == '.' && part[1] == '.'))
+            return false;
+    }
+    return true;
+}
+
+bool gs_is_icon_path(const char *path)
+{
+    if (!plain_path(path))
+        return false;
+    char icons[GS_PATH_ICON];
+    gs_standard_icon("", icons, sizeof(icons));
+    usize n = strlen(icons);
+    if (n + 1 < sizeof(icons) && (!n || icons[n - 1] != '/')) {
+        icons[n++] = '/';
+        icons[n] = 0;
+    }
+    if (strncmp(path, icons, n) == 0 && path[n] && !strchr(path + n, '/'))
+        return true;
+    const char *last = path_name(path);
+    return last != path + 1 && strcmp(last, "Icon") == 0 && last[-1] == '/';
 }

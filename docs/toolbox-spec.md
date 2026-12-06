@@ -61,7 +61,7 @@ while (tb_next_event(&e, TB_FOREVER)) {
 | `TB_EVENT_CONTROL` | A button was pressed, a box ticked, a list item picked, a tab changed |
 | `TB_EVENT_TEXT` | The text in a text area changed (so the program can mark the file as edited) |
 | `TB_EVENT_CLOSE` | The user asked to close a window |
-| `TB_EVENT_RESIZE` | A window changed size (in text: the terminal did) |
+| `TB_EVENT_RESIZE` | A window changed size: on the desktop, `window` was resized with its grip (`rows`, `columns`: its content's new size); in text, the terminal did |
 | `TB_EVENT_QUIT` | The system asks the program to end (logout, shut down, restart). See Polite quit below |
 | `TB_EVENT_FRONT` | The user brought a window to the front with the Window menu, or (on the desktop) with a click |
 | `TB_EVENT_SELECT` | A list's highlight moved (`control`, `item` = the row), so a sidebar can show its panel at once. Return on the row is still `TB_EVENT_CONTROL` (added 5 Dec 2026 for System Settings) |
@@ -95,7 +95,9 @@ void tb_content_size(tb_window *w, int *rows, int *columns);
 tb_window *tb_front_window(void);                      /* the one keys go to */
 ```
 
-Flags: `TB_WINDOW_CLOSE`, `TB_WINDOW_ZOOM`, `TB_WINDOW_RESIZE`, `TB_WINDOW_FLOATING` (a small box over others, like the task menu) and `TB_WINDOW_AUTO_HIDE`.
+Flags: `TB_WINDOW_CLOSE`, `TB_WINDOW_FIXED_SIZE`, `TB_WINDOW_FLOATING` (a small box over others, like the task menu) and `TB_WINDOW_AUTO_HIDE`.
+
+**Resizing on the desktop** (Paul's choices, desktop-spec questions 38 to 42, built 6 Dec 2026). Every ordinary window can be resized with its grip, a whole cell (8 by 16 points) at a time; floating windows, dialogs and windows made with `TB_WINDOW_FIXED_SIZE` keep their size. Controls made with 0 rows or columns stretch to fill, so programs need do nothing; each resize gives `TB_EVENT_RESIZE`. A window can't be made so small that any control, shown or hidden, no longer fits in full (hidden ones count, so a program showing one panel at a time, like System Settings, fits every panel); stretching controls keep about 4 rows by 10 columns. `tb_set_size_limits(w, min_rows, min_columns, max_rows, max_columns)` replaces that with the program's own (content cells; 0 the usual; ignored in text). `TB_WINDOW_ZOOM` and `TB_WINDOW_RESIZE` are gone: no program used them, and every ordinary window now resizes (and will zoom).
 
 How a window looks in text:
 
@@ -296,7 +298,7 @@ Built in step 7 (`stdfile.c`). Laid out like macOS (Paul's decision). In the pic
 | Colours | The six rainbow colours, greys, black and white. Others go to the nearest |
 | The mouse | Ignored. Everything has keys |
 | Several windows on screen | Front window only; the Window menu switches |
-| Moving, resizing, zooming, auto-hide | Ignored. Windows fill the screen; floating ones are centred |
+| Moving, resizing, zooming, auto-hide | Ignored. Windows fill the screen; floating ones are centred. `TB_WINDOW_FIXED_SIZE` and `tb_set_size_limits` change nothing |
 | Drag and drop | Ignored |
 | Tooltips | Shown in the info bar instead |
 | Smooth scrolling and animation | Jumps straight to the end result |

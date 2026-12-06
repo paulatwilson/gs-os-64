@@ -601,6 +601,24 @@ void tb_list_set_colour(tb_control *l, int row, int column, int colour)
     }
 }
 
+void tb_list_icons(tb_control *l, bool on)
+{
+    if (l && l->kind == TBC_LIST && l->icons != on) {
+        l->icons = on;
+        tbx_invalidate();
+    }
+}
+
+void tb_list_set_icon(tb_control *l, int row, const struct ink_picture *icon)
+{
+    if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count)
+        return;
+    if (l->items[row].icon != icon) {
+        l->items[row].icon = icon;
+        tbx_invalidate();
+    }
+}
+
 /* ---- Painting ---- */
 
 /* Copies the n-th |-separated part of `cells` into out. */
@@ -624,7 +642,7 @@ static void cell_text(const char *cells, int n, char *out, usize max)
 }
 
 static void paint_row(tb_control *l, int row, int col, int cols, const char *cells,
-                      const u8 *colours, int look)
+                      const u8 *colours, const struct ink_picture *icon, int look)
 {
     tbp->list_row(row, col, cols, look);
     int x = col + 1;
@@ -635,7 +653,13 @@ static void paint_row(tb_control *l, int row, int col, int cols, const char *cel
         int width = i < l->ncolumns - 1 ? l->widths[i] : end - x;
         if (x + width > end)
             width = end - x;
-        tbp->list_cell(row, x, width - 1, text, colours ? colours[i] : 0, look);
+        int used = 0;                       /* the icon's room, in the first column */
+        if (i == 0 && l->icons) {
+            used = tbp->list_icon(row, x, icon, look);
+            if (used > width)
+                used = width;
+        }
+        tbp->list_cell(row, x + used, width - used - 1, text, colours ? colours[i] : 0, look);
         x += width;
     }
 }
@@ -646,7 +670,7 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
 {
     int first = row;
     if (l->headings) {
-        paint_row(l, row, col, cols, l->headings, NULL, TBP_ROW_HEADING);
+        paint_row(l, row, col, cols, l->headings, NULL, NULL, TBP_ROW_HEADING);
         first++;
         rows--;
     }
@@ -670,11 +694,11 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
             break;
         bool chosen = n == l->value;
         if (l->disabled)
-            paint_row(l, first + i, col, cols, l->items[n].text, NULL,
+            paint_row(l, first + i, col, cols, l->items[n].text, NULL, l->items[n].icon,
                       chosen ? TBP_ROW_GREY_CHOSEN : TBP_ROW_GREY);
         else
             paint_row(l, first + i, col, cols, l->items[n].text, l->items[n].colour,
-                      !chosen ? TBP_ROW_PLAIN : keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY);
+                      l->items[n].icon, !chosen ? TBP_ROW_PLAIN : keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY);
     }
     /* More above or below: small arrows on the right. */
     if (l->top > 0)

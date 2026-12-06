@@ -5,6 +5,11 @@
  *                    an APP package shows the total of everything in it)
  *   cat -a           include hidden files
  *
+ * Each row starts with two spaces. Before them goes a GS/Term code
+ * naming the item's icon (ESC ] 6464 ; icon ; <fallback> ; <path> ST),
+ * so on the screen GS/Term draws the icon in those two cells. The serial
+ * line skips the code and shows the spaces, as before.
+ *
  * Names are coloured by type: each person's own file colours, from their
  * System Settings (the File Colours panel, or by hand for any type; see
  * settings.h). Without one, a type has its default: folders white, APP
@@ -24,6 +29,7 @@
 #include "accounts.h"
 #include "access_text.h"
 #include "settings.h"
+#include "icons.h"
 
 /* Your System Settings, read once; NULL if there's no memory for them
  * (then everything gets its default). */
@@ -102,6 +108,24 @@ static void print_block(u32 letters)
     print(C_RESET);
 }
 
+/* The item's icon, for GS/Term to draw in the next two cells. Not sent
+ * if the path is too long for GS/Term or has control characters in it. */
+static void print_icon(const char *folder, const struct gs_file_info *info)
+{
+    if (!folder[0])
+        return;
+    char path[1024];
+    const char *fallback;
+    gs_item_icon(folder, info, path, sizeof(path), &fallback);
+    usize n = strlen(path);
+    if (n > 300)
+        return;
+    for (usize i = 0; i < n; i++)
+        if ((u8)path[i] < 0x20 || path[i] == 0x7f)
+            return;
+    printf("\033]6464;icon;%s;%s\033\\", fallback, path);
+}
+
 static void print_access(u32 p)
 {
     print_block((p >> GS_PERM_OWNER_SHIFT) & GS_PERM_ALL);
@@ -138,6 +162,15 @@ int main(int argc, char **argv)
 
     settings = gs_settings_open(GS_SYSTEM_SETTINGS);
 
+    /* The folder's full path, for the icons: our own prefix tidies it
+     * ("." and ".." and Home), and ends with us. */
+    char here[1024] = "";
+    if (gs_set_prefix(path) == GS_OK) {
+        if (gs_get_prefix(here, sizeof(here)) < 0)
+            here[0] = '\0';
+        path = here[0] ? here : ".";        /* we're in it now */
+    }
+
     struct date_time now;
     date_from_seconds(gs_time(), &now);
 
@@ -153,6 +186,7 @@ int main(int argc, char **argv)
         bool app = strcmp(info.type, "APP") == 0;
         bool folder = (info.flags & GS_FLAG_FOLDER) && !app;
         const char *colour = type_colour(&info);
+        print_icon(here, &info);
         if (!verbose) {
             printf("  %s%-24s" C_RESET " %s\n", colour, info.name, info.type);
             continue;

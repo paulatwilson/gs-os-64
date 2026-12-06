@@ -11,7 +11,14 @@
  * Waiting: the program sleeps on bells (its letterbox, and a polite quit
  * request), not on keys, since it has no console. The window server's
  * keys become the same GS_KEY_ values the text back end gives, and a
- * click becomes the cell it landed in. */
+ * click becomes the cell it landed in.
+ *
+ * Resizing (piece 3, step 4): each ordinary window tells the window server
+ * its rules (whole cells of 8 by 16 points, the room round its content,
+ * and its smallest size, worked out from its controls). When the window
+ * server says the size changed, the content takes the new size, the
+ * pictures are made again to fit at the next paint, and the program gets
+ * TB_EVENT_RESIZE. */
 
 #include "tb_private.h"
 #include "ink.h"
@@ -37,6 +44,7 @@ struct tbg_window {
     char keys[WS_TEXT_MAX];
     u64  drawn;                     /* what its drawing calls added up to, last drawn */
     bool drawn_ok;                  /* `drawn` is on the screen */
+    struct ws_size_rules rules;     /* as the window server has them */
 };
 
 static int box = -1;
@@ -98,6 +106,7 @@ static void close_window(struct tbg_window *g)
     g->open = false;
     g->title[0] = g->info[0] = g->keys[0] = '\0';
     g->drawn_ok = false;
+    memset(&g->rules, 0, sizeof(g->rules));
 }
 
 void tbg_end(void)
@@ -182,6 +191,13 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     tbp->cursor(front, 0);
     u64 sum = tbgd_sum();
     tbp = &tbp_graphics_drawing;
+    /* The pictures fit the surface: after a resize, a new pair. */
+    u32 need_w = (u32)cols * 8 * g->gw.scale, need_h = (u32)rows * 16 * g->gw.scale;
+    if (need_w != g->gw.width || need_h != g->gw.height) {
+        if (gs_window_resize(&g->gw, need_w, need_h) != GS_OK)
+            return;                     /* no memory now: tried again at the next paint */
+        g->drawn_ok = false;
+    }
     if (g->drawn_ok && g->drawn == sum)
         return;
     int b = gs_window_back(&g->gw);
@@ -197,6 +213,38 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
         g->drawn = sum;
         g->drawn_ok = true;
     }
+}
+
+/* Its resizing rules, to the window server when they change: whole
+ * cells, the room round the content as the base, its smallest and
+ * largest content (tbw_limits). None for dialogs, floating windows and
+ * TB_WINDOW_FIXED_SIZE. */
+static void send_rules(tb_window *w)
+{
+    struct ws_size_rules r;
+    memset(&r, 0, sizeof(r));
+    if (tbw_resizable(w)) {
+        int mr, mc, min_r, min_c, max_r, max_c;
+        tbw_margins(w, &mr, &mc);
+        tbw_limits(w, &min_r, &min_c, &max_r, &max_c);
+        r.step_w = 8;
+        r.step_h = 16;
+        r.base_w = (u32)mc * 8;
+        r.base_h = (u32)mr * 16;
+        r.min_w = (u32)(mc + min_c) * 8;
+        r.min_h = (u32)(mr + min_r) * 16;
+        r.max_w = max_c ? (u32)(mc + max_c) * 8 : 0;
+        r.max_h = max_r ? (u32)(mr + max_r) * 16 : 0;
+    }
+    struct tbg_window *g = w->gfx;
+    r.kind = WINDOWSERVER_SIZE_RULES;
+    r.window = g->number;
+    if (memcmp(&r, &g->rules, sizeof(r)) == 0)
+        return;
+    if (gs_window_size_rules(&g->gw, &r) == GS_OK)
+        g->rules = r;
+    else
+        tbx_invalidate();               /* the window server is busy: again soon */
 }
 
 /* The menus its bar shows, to the window server: libgs sends only what
@@ -257,6 +305,7 @@ void tbg_paint_and_send(void)
             gs_window_text(&g->gw, WS_KEY_BAR, w->keys);
         }
         send_menus(w);
+        send_rules(w);
         int rows, cols;
         tbw_surface(w, &rows, &cols);
         paint(w->gfx, rows, cols, w, w == front && !tba_up());
@@ -418,6 +467,18 @@ static bool take_news(struct tbx_input *in)
     case WS_BACK:
         tbx_invalidate();               /* its text cursor goes */
         return false;
+    case WS_RESIZED: {
+        /* Its new size, in dots, less the room round the content, in
+         * cells. The pictures follow at the next paint. */
+        if (!w)
+            return false;
+        int mr, mc;
+        tbw_margins(w, &mr, &mc);
+        tbw_set_desktop_size(w, e.y / (16 * (i32)g->gw.scale) - mr, e.x / (8 * (i32)g->gw.scale) - mc);
+        in->kind = TBX_RESIZE;
+        in->window = w;
+        return true;
+    }
     case WS_MENU:
         /* From the description the window server has now? (Not one
          * replaced since, whose items may be numbered differently.) */

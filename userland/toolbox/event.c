@@ -329,6 +329,13 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             e->window = in.window;
             return true;
         }
+        if (in.kind == TBX_RESIZE) {     /* resized with its grip */
+            e->kind = TB_EVENT_RESIZE;
+            e->window = in.window;
+            tb_content_size(in.window, &e->rows, &e->columns);
+            needs_paint = true;
+            return true;
+        }
         if (in.kind == TBX_FRONT) {      /* brought forward with a click */
             e->kind = TB_EVENT_FRONT;
             e->window = in.window;

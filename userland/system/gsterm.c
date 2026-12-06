@@ -24,13 +24,17 @@
  *     server lends GS/Term the screen and types the keyboard's keys into
  *     the front console (stage 3).
  *   - When the last shell closes (logout), GS/Term clears the screen and
- *     ends. */
+ *     ends.
+ *   - Icons: `cat` sends ESC ] 6464 ; icon ; <fallback> ; <path> ST
+ *     before a row's two leading spaces, and GS/Term draws the icon in
+ *     those two cells. The serial line skips the code. See "Icons". */
 
 #include "gs.h"
 #include "ink.h"
 #include "math.h"
 #include "windowserver.h"
 #include "ensoniq.h"
+#include "icons.h"
 
 #define FONT_PATH   "System/Fonts/Ada.64 Mono"
 #define FONT_SIZE   26.0f
@@ -178,7 +182,12 @@ static void make_palette(void)
 #define UNDERLINE 2
 #define REVERSE   4
 
-struct cell { u32 code, fg, bg; u8 attr; };
+struct cell {
+    u32 code, fg, bg;
+    u8 attr;
+    u8 part;                               /* an icon's left (0) or right (1) half */
+    u16 icon;                              /* 0, or an icon slot + 1 ("Icons") */
+};
 
 struct grid { struct cell *cells; };
 static struct grid screens[2];             /* the main screen and the second (?1049) */
@@ -198,9 +207,11 @@ static int scroll_top, scroll_bottom;      /* the scrolling area, rows inclusive
 
 static struct cell *at(int r, int c) { return &screens[which].cells[r * cols + c]; }
 
+static int icon_waiting, icon_half;        /* the next two letters' icon (slot + 1) */
+
 static struct cell blank(void)
 {
-    struct cell b = { ' ', FOREGROUND, pen.bg, 0 };   /* cleared in the pen's background */
+    struct cell b = { ' ', FOREGROUND, pen.bg, 0, 0, 0 };   /* cleared in the pen's background */
     return b;
 }
 
@@ -266,6 +277,7 @@ static void scroll(int r0, int r1, int n)
 
 static void line_feed(void)
 {
+    icon_waiting = 0;                      /* an icon stays on its own row */
     if (pen.row == scroll_bottom)
         scroll(scroll_top, scroll_bottom, 1);
     else if (pen.row < rows - 1)
@@ -284,6 +296,10 @@ static void put_letter(u32 code)
     k->fg = pen.fg;
     k->bg = pen.bg;
     k->attr = pen.attr;
+    k->icon = (u16)icon_waiting;
+    k->part = (u8)icon_half;
+    if (icon_waiting && ++icon_half == 2)
+        icon_waiting = 0;
     dirty[pen.row] = true;
     if (pen.col < cols - 1)
         pen.col++;
@@ -867,6 +883,106 @@ static void doc_code(char *s)              /* after "doc;" */
     sound_tick();
 }
 
+/* ---- Icons (ESC ] 6464 ; icon ; <fallback> ; <path> ST) ----
+ * The next two letters (cat's two leading spaces) show the icon instead.
+ * Only icon files are drawn: those in System/Icons, or a package's Icon
+ * (gs_is_icon_path), SVG and 64 KB at most. If Ink can't read one, the
+ * standard icon named by <fallback> (App, Folder or Document) is drawn.
+ * Each icon is read once, kept by path and modified date, and drawn once
+ * for each cell size and background, then copied into cells. */
+
+#define ICON_SLOTS 64
+static struct icon_slot {
+    char path[320];
+    u64 modified;
+    ink_picture *pic;                      /* NULL: no picture (none drawn) */
+    u32 *dots;                             /* drawn: dots_w x dots_h on dots_bg */
+    int dots_w, dots_h;
+    u32 dots_bg;
+} slots[ICON_SLOTS];
+static int slots_used, next_evict;
+
+static bool icon_info(const char *path, struct gs_file_info *info)
+{
+    return gs_is_icon_path(path) && gs_info(path, info) == GS_OK &&
+           !(info->flags & GS_FLAG_FOLDER) && !strcmp(info->type, "SVG") &&
+           info->size > 0 && info->size <= GS_ICON_MAX;
+}
+
+/* A slot for this file as it is now, reading it if need be; -1: none. */
+static int icon_slot(const char *path)
+{
+    struct gs_file_info info;
+    if (strlen(path) >= sizeof(slots[0].path) || !icon_info(path, &info))
+        return -1;
+    int i = -1;
+    for (int n = 0; n < slots_used && i < 0; n++)
+        if (!strcmp(slots[n].path, path)) {
+            if (slots[n].modified == info.modified)
+                return slots[n].pic ? n : -1;
+            i = n;                         /* changed: read it again, in its slot */
+        }
+    if (i < 0)
+        i = slots_used < ICON_SLOTS ? slots_used++ : next_evict++ % ICON_SLOTS;
+    struct icon_slot *k = &slots[i];
+    if (k->pic)
+        ink_dispose_picture(k->pic);
+    free(k->dots);
+    memset(k, 0, sizeof(*k));
+    for (int g = 0; g < 2; g++)            /* cells still showing the old one forget it */
+        for (usize n = 0; n < grid_cells; n++)
+            if (screens[g].cells[n].icon == i + 1)
+                screens[g].cells[n].icon = 0;
+    strlcpy(k->path, path, sizeof(k->path));
+    k->modified = info.modified;
+    char why[80];
+    k->pic = ink_open_picture(path, why, sizeof(why));
+    return k->pic ? i : -1;
+}
+
+static void icon_code(char *s)             /* after "icon;": <fallback>;<path> */
+{
+    char *path = strchr(s, ';');
+    if (!path)
+        return;
+    *path++ = 0;
+    int i = icon_slot(path);
+    if (i < 0 && s[0] && !strchr(s, '/')) {
+        char standard[400];
+        gs_standard_icon(s, standard, sizeof(standard));
+        i = icon_slot(standard);
+    }
+    icon_waiting = i + 1;                  /* none (0) still takes the two cells' place */
+    icon_half = 0;
+}
+
+/* The icon drawn two cells wide and one high, on this background. */
+static const u32 *icon_dots(int slot, u32 bg)
+{
+    struct icon_slot *k = &slots[slot];
+    int w = 2 * cw, h = ch;
+    if (!k->pic)
+        return NULL;
+    if (k->dots && k->dots_w == w && k->dots_h == h && k->dots_bg == bg)
+        return k->dots;
+    free(k->dots);
+    k->dots = malloc((usize)w * h * 4);
+    if (!k->dots)
+        return NULL;
+    k->dots_w = w;
+    k->dots_h = h;
+    k->dots_bg = bg;
+    ink_canvas c;
+    int s = canvas.scale;
+    ink_canvas_init(&c, k->dots, w, h, w, s);
+    ink_fill(&c, INK_HEX(bg & 0xffffff));
+    float side = (float)(w < h ? w : h) / s;
+    float margin = side / 8;               /* a little room round it, as a letter has */
+    ink_draw_picture(&c, k->pic, ((float)w / s - side) / 2 + margin,
+                     ((float)h / s - side) / 2 + margin, side - 2 * margin, side - 2 * margin, 1.0f);
+    return k->dots;
+}
+
 /* ESC ] 6464 ; <command> ; <numbers> ST */
 static void picture_code(char *s)
 {
@@ -879,6 +995,10 @@ static void picture_code(char *s)
     }
     if (!strncmp(s, "doc;", 4)) {          /* GS/BASIC's Ensoniq chip (see "Sound") */
         doc_code(s + 4);
+        return;
+    }
+    if (!strncmp(s, "icon;", 5)) {         /* cat's icons (see "Icons") */
+        icon_code(s + 5);
         return;
     }
     if (!strncmp(s, "shr;", 4)) {          /* shr;<offset>;<hex>: Super Hi-Res bytes */
@@ -1289,6 +1409,14 @@ static void draw_cell(int r, int c)
         u32 t = fg;
         fg = bg;
         bg = t;
+    }
+    const u32 *icon = k->icon && k->icon <= slots_used ? icon_dots(k->icon - 1, bg) : NULL;
+    if (icon) {
+        u32 *row = canvas.pixels + (u64)(top + r * ch) * canvas.stride + left + c * cw;
+        const u32 *from = icon + k->part * cw;
+        for (int y = 0; y < ch; y++, row += canvas.stride, from += 2 * cw)
+            memcpy(row, from, (usize)cw * 4);
+        return;
     }
     const u8 *cover = k->code == ' ' ? NULL : letter(k->code);
     const u8 *cursor = NULL;

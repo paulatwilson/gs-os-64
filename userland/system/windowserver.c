@@ -834,8 +834,31 @@ static ink_colour tint(ink_colour a, ink_colour b)
     return INK_RGB(r, g, bl);
 }
 
+/* Words cut to fit `room` points: whole letters off the end, then "…". */
+static void fit_words(char *text, float size, float room)
+{
+    if (ink_text_width(font, size, text) <= room)
+        return;
+    const char *dots = "\xe2\x80\xa6";
+    float dw = ink_text_width(font, size, dots);
+    usize n = strlen(text);
+    while (n > 0) {
+        do
+            n--;
+        while (n > 0 && ((u8)text[n] & 0xc0) == 0x80);   /* back over a whole letter */
+        text[n] = '\0';
+        if (ink_text_width(font, size, text) + dw <= room)
+            break;
+    }
+    while (n > 0 && text[n - 1] == ' ')
+        text[--n] = '\0';
+    strlcat(text, dots, WS_TEXT_MAX);
+}
+
 /* An info bar or key bar's words: a tab puts the rest on the right.
- * `right` points are kept clear at the right-hand end (for the grip). */
+ * `right` points are kept clear at the right-hand end (for the grip).
+ * Words that don't fit are cut short, so nothing goes past the window's
+ * edge however narrow it's made: the right-hand part goes first. */
 static void bar_words(ink_canvas *c, const char *text, float x, float y, float fw, float right)
 {
     if (!font || !text[0])
@@ -844,13 +867,19 @@ static void bar_words(ink_canvas *c, const char *text, float x, float y, float f
     strlcpy(left, text, sizeof(left));
     char *tab = strchr(left, '\t');
     if (tab)
-        *tab = '\0';
+        *tab++ = '\0';
+    float room = fw - 20 - right, gap = 16;
     float base = middle(y + BAR_TEXT_H / 2.0f, 11.0f);
-    ink_text(c, font, 11.0f, x + 10, base, left, BAR_WORDS);
-    if (tab && tab[1]) {
-        float tw = ink_text_width(font, 11.0f, tab + 1);
-        ink_text(c, font, 11.0f, whole(x + fw - 10 - right - tw), base, tab + 1, BAR_WORDS);
+    float lw = ink_text_width(font, 11.0f, left);
+    if (tab && tab[0]) {
+        float tw = ink_text_width(font, 11.0f, tab);
+        if (lw + gap + tw <= room)
+            ink_text(c, font, 11.0f, whole(x + fw - 10 - right - tw), base, tab, BAR_WORDS);
     }
+    if (room <= 0)
+        return;
+    fit_words(left, 11.0f, room);
+    ink_text(c, font, 11.0f, x + 10, base, left, BAR_WORDS);
 }
 
 /* The frame, as in the designs: a dark rounded window; the title bar

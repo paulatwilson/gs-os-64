@@ -274,6 +274,13 @@ static void list_row(int row, int col, int cols, int look)
     tbx_fill(row, col, 1, cols, ' ', TB_DEFAULT, row_background(look), 0);
 }
 
+/* Text has no room for icons: they take no columns. */
+static int list_icon(int row, int col, const struct ink_picture *icon, int look)
+{
+    (void)row; (void)col; (void)icon; (void)look;
+    return 0;
+}
+
 static int list_cell(int row, int col, int max, const char *text, int colour, int look)
 {
     int bg = row_background(look);
@@ -345,6 +352,7 @@ const struct tbp_drawing tbp_text_drawing = {
     .popup_item = popup_item,
     .list_row = list_row,
     .list_cell = list_cell,
+    .list_icon = list_icon,
     .text_area = text_area,
     .field_ends = field_ends,
     .line_number = line_number,

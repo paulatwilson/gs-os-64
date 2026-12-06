@@ -789,6 +789,30 @@ Paul hand-tested bit 1 on his Mac (6 Dec 2026, 16:35): Windows 1 and 3 resize. (
 
 Known, and for bit 2 or 3: windows still don't remember their size; the zoom box does nothing yet, and dialogs show one though they won't zoom (question 42); `windowtest`'s own words overlap when it's made very small (its layout, not the window server's).
 
+### Piece 3, step 4, bit 2 done (6 Dec 2026): Toolbox windows resize
+
+What you see: in Desktop mode, every ordinary Toolbox window (`open tbdemo`, `open gsedit`, `open settings`) has the grip, and resizes live a cell at a time; text areas re-wrap and stretching controls fill the window as it changes. Floating windows and dialogs keep their size. The info bar's and key bar's words are cut short with "…" when the window gets too narrow.
+
+How it works:
+
+- **The rules** (`graphics.c`, `send_rules`): each ordinary window tells the window server: steps of 8 by 16 points, the base (the room round its content: margins, title-bar controls, the button row), and its smallest (and any largest) content, sent again whenever they change.
+- **The smallest size** (`tbw_limits`, `window.c`; question 41): where every control fits in full. Stretching controls (0 rows or columns) count as 4 rows by 10 columns; title-bar controls and the button row count across. **Hidden controls count too** (my call, on top of question 41: System Settings shows one panel at a time by hiding the others, so each panel must fit when shown without the window changing size by itself; Paul to change). The window server's own floor (120 points across) still applies. `tb_set_size_limits` replaces it.
+- **Which windows** (`tbw_resizable`; question 42): not floating windows, dialogs or `TB_WINDOW_FIXED_SIZE` (new, in `toolbox.h`; `TB_WINDOW_ZOOM` and `TB_WINDOW_RESIZE` taken out, as no program used them).
+- **A resize** (`WS_RESIZED`): the content takes the new size (`desk_rows`, `desk_columns` in `tb_window`; the size the program made it with is kept as it was), and the program gets **`TB_EVENT_RESIZE`** with `window` and the content's new size. At the next paint the pictures are made again to fit the surface (`gs_window_resize`), so several resizes waiting are handled in one.
+- **The bars' words** (`bar_words`, `fit_words` in the window server): the right-hand part goes first, then the words are cut a letter at a time and end in "…". Before, words longer than the window spilled past its edge (found when narrowing notes.txt).
+
+Tested in QEMU (2560 by 1440, 2 dots a point, emulated), Desktop mode:
+
+- `tbdemo`'s window 1 grown to 29 by 101 cells (its "Content" line followed), and shrunk to its smallest, 16 by 86: its labels are made 70 columns wide from column 16, so nothing narrower fits them in full (the rule working as chosen).
+- notes.txt (a stretching text area with line numbers): re-wrapped narrower and wider; smallest about 4 rows by 11 columns (the title gives way to stripes); grown to the screen's edges; its key bar cut to "^Q Q…" before the grip.
+- System Settings shrunk to its smallest, then Apps and File Colours shown: every panel fits.
+- GS Edit: the text re-wraps as the window narrows.
+- **15 MB (question 11), emulated:** two 12.5 MB pictures (`windowtest`'s Window 1 dragged to nearly the whole screen) took 90 ms to make, so a full-screen 15 MB pair is about 110 ms emulated: about 9 new sizes a second at most while dragging a whole-screen window. Paul to measure under hvf (Window 1's "last resize" line). If it's too slow there, rounding sizes up inside the Toolbox (question 11) or the outline (question 12) can come later.
+- Text unchanged: the Linux byte-for-byte runs (27: tbdemo and tbextra, 9 key scripts at three sizes, under the address checker), merged tree against Paul's tree just before: all identical, no errors. The menus host test passes, same counts.
+- Merged with the Scout session's changes to `toolbox.h` and `tb_private.h` (row icons), which arrived meanwhile.
+
+Known: a window's size isn't remembered yet and zoom does nothing (bit 3); spotted in GS Edit, not looked into: at the end of a wrapped row that's exactly full, the text cursor shows just before the last letter (TextEdit's drawing, not resizing).
+
 ## Stages
 
 Paul's steer: start with the startup screen, then drop to text mode and log in through the shell as now. Then build up from there.

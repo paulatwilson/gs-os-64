@@ -213,8 +213,8 @@ static void layout_desktop(tb_window *w, struct layout *l)
     l->title_row = titled ? 1 : -1;
     l->content_row = titled ? 3 : 1;
     l->content_col = 2;
-    l->content_rows = w->rows > 0 ? w->rows : DESKTOP_ROWS;
-    l->content_cols = w->columns > 0 ? w->columns : DESKTOP_COLUMNS;
+    l->content_rows = w->desk_rows > 0 ? w->desk_rows : w->rows > 0 ? w->rows : DESKTOP_ROWS;
+    l->content_cols = w->desk_columns > 0 ? w->desk_columns : w->columns > 0 ? w->columns : DESKTOP_COLUMNS;
     l->buttons_row = buttons ? l->content_row + l->content_rows + 1 : -1;
     l->height = buttons ? l->buttons_row + 2 : l->content_row + l->content_rows + 1;
     l->width = l->content_cols + 4;
@@ -226,6 +226,72 @@ void tbw_surface(tb_window *w, int *rows, int *columns)
     layout_desktop(w, &l);
     *rows = l.height;
     *columns = l.width;
+}
+
+/* ---- Resizing on the desktop (desktop-spec, piece 3 step 4: questions
+ * 38, 41 and 42) ---- */
+
+#define STRETCH_ROWS    4           /* a control made with 0 rows keeps at least these */
+#define STRETCH_COLUMNS 10
+
+bool tbw_resizable(tb_window *w)
+{
+    return !w->dialog && !(w->flags & (TB_WINDOW_FLOATING | TB_WINDOW_FIXED_SIZE));
+}
+
+void tbw_margins(tb_window *w, int *rows, int *columns)
+{
+    struct layout l;
+    layout_desktop(w, &l);
+    *rows = l.height - l.content_rows;
+    *columns = l.width - l.content_cols;
+}
+
+/* The smallest content where every control still fits in full: worked out
+ * from the controls unless the program gave its own (Paul's choice A,
+ * question 41). Hidden controls count too: a program showing one panel
+ * at a time (System Settings) hides the others, and each must fit when
+ * it's shown, without the window changing size by itself. */
+void tbw_limits(tb_window *w, int *min_rows, int *min_columns, int *max_rows, int *max_columns)
+{
+    int rows = 1, cols = 1, title = 0, buttons = -2;
+    for (tb_control *c = w->controls; c; c = c->next) {
+        if (c->row == TB_TITLE_BAR) {
+            title += c->columns + 1;
+        } else if (c->row == TB_BUTTON_ROW) {
+            if (c->kind == TBC_BUTTON)
+                buttons += tbc_button_width(c) + 2;
+        } else if (c->row >= 0) {
+            int r = c->row + (c->rows > 0 ? c->rows : STRETCH_ROWS);
+            int k = c->column + (c->columns > 0 ? c->columns : STRETCH_COLUMNS);
+            if (r > rows) rows = r;
+            if (k > cols) cols = k;
+        }
+    }
+    if (title > cols) cols = title;
+    if (buttons > cols) cols = buttons;
+    *min_rows = w->min_rows > 0 ? w->min_rows : rows;
+    *min_columns = w->min_columns > 0 ? w->min_columns : cols;
+    *max_rows = w->max_rows;
+    *max_columns = w->max_columns;
+}
+
+void tbw_set_desktop_size(tb_window *w, int rows, int columns)
+{
+    if (rows < 1) rows = 1;
+    if (columns < 1) columns = 1;
+    w->desk_rows = rows;
+    w->desk_columns = columns;
+    tbx_invalidate();
+}
+
+void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_rows, int max_columns)
+{
+    w->min_rows = min_rows > 0 ? min_rows : 0;
+    w->min_columns = min_columns > 0 ? min_columns : 0;
+    w->max_rows = max_rows > 0 ? max_rows : 0;
+    w->max_columns = max_columns > 0 ? max_columns : 0;
+    tbx_invalidate();                /* the graphics back end sends the new rules */
 }
 
 static void layout(tb_window *w, struct layout *l)

@@ -79,7 +79,9 @@ enum {
     TB_EVENT_CONTROL,   /* a control changed or was pressed: `control` (step 4) */
     TB_EVENT_TEXT,      /* the text in a text area changed: `text` */
     TB_EVENT_CLOSE,     /* the user asked to close `window` */
-    TB_EVENT_RESIZE,    /* the screen changed size: `rows`, `columns` */
+    TB_EVENT_RESIZE,    /* text: the screen changed size; desktop: `window` was
+                           resized. `rows`, `columns`: the new size (on the
+                           desktop, of the window's content) */
     TB_EVENT_QUIT,      /* the system asks the program to end: see tb_cancel_quit */
     TB_EVENT_TIMER,     /* a timer went off: `timer` */
     TB_EVENT_MOUSE,     /* graphics only: a click the Toolbox didn't use */
@@ -138,12 +140,20 @@ void tb_screen_size(int *rows, int *columns);
  * a centred box. For a floating window, rows and columns are the size
  * of its content; a full-screen window takes what the screen has
  * (tb_content_size says how much). Esc asks to close a floating window
- * that has TB_WINDOW_CLOSE: the program gets TB_EVENT_CLOSE. */
+ * that has TB_WINDOW_CLOSE: the program gets TB_EVENT_CLOSE.
+ *
+ * On the desktop every ordinary window can be resized with its grip, a
+ * whole cell at a time, and the program gets TB_EVENT_RESIZE; controls
+ * made with 0 rows or columns stretch to fill. It can't be made so small
+ * that a control no longer fits (stretching ones keep about 4 rows by 10
+ * columns), unless tb_set_size_limits says otherwise. TB_WINDOW_FIXED_SIZE
+ * keeps a window the size it was made; floating windows and dialogs
+ * always keep theirs. In text, the front window fills the screen as
+ * before. */
 
-#define TB_WINDOW_CLOSE     1
-#define TB_WINDOW_ZOOM      2
-#define TB_WINDOW_RESIZE    4
-#define TB_WINDOW_FLOATING  8
+#define TB_WINDOW_CLOSE      1
+#define TB_WINDOW_FIXED_SIZE 2
+#define TB_WINDOW_FLOATING   8
 #define TB_WINDOW_AUTO_HIDE 16
 
 tb_window *tb_new_window(const char *title, int rows, int columns, int flags);
@@ -159,6 +169,10 @@ void tb_close_window(tb_window *w);                     /* hide it; it can be sh
  * Events still waiting that name it are dropped. */
 void tb_dispose_window(tb_window *w);
 void tb_content_size(tb_window *w, int *rows, int *columns);
+/* The smallest and largest size of a window's content on the desktop, in
+ * cells, replacing the one worked out from its controls. 0: the usual
+ * (smallest: what its controls need; largest: the screen). Ignored in text. */
+void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_rows, int max_columns);
 tb_window *tb_front_window(void);                      /* the one keys go to, or NULL */
 
 /* ---- Menu Manager ----
@@ -299,6 +313,17 @@ void tb_show_control(tb_control *c, bool show);
 void tb_list_set_count(tb_control *list, int rows);
 void tb_list_set_row(tb_control *list, int row, const char *cells);
 void tb_list_set_colour(tb_control *list, int row, int column, int colour);
+
+/* Row icons, for lists that ask for them (Scout's List view). With
+ * tb_list_icons on, the graphics version draws each row's icon at the
+ * start of its first column, a row high and two cells wide, and moves
+ * that column's text along to make room (its heading too). Text shows no
+ * icons and its layout doesn't change. A row with no icon gets the
+ * room, empty. The program keeps each picture (from ink_open_picture)
+ * for as long as the list shows it: the list only points to it. */
+struct ink_picture;
+void tb_list_icons(tb_control *list, bool on);
+void tb_list_set_icon(tb_control *list, int row, const struct ink_picture *icon);
 
 /* ---- Dialog Manager ----
  *

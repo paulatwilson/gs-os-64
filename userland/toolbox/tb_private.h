@@ -15,6 +15,7 @@
 #include "toolbox.h"
 
 struct tbx_input;                   /* below, with the back ends */
+struct ink_picture;                 /* a list row's icon (ink.h) */
 
 /* ---- The screen, in cells ---- */
 
@@ -81,6 +82,10 @@ struct tbp_drawing {
     void (*popup_item)(int row, int left, int width, const char *name, bool ticked, bool lit);
     void (*list_row)(int row, int col, int cols, int look);
     int  (*list_cell)(int row, int col, int max, const char *text, int colour, int look);
+    /* A row's icon (NULL: none, just the room) at the start of its first
+     * column, in a list with icons on. Returns the columns it takes: none
+     * in text, so text is laid out as before. */
+    int  (*list_icon)(int row, int col, const struct ink_picture *icon, int look);
     /* Text areas: the area, the ends of a field, line numbers and
      * characters (`ch` 0: blank, as for a tab). */
     void (*text_area)(int row, int col, int rows, int cols, int look);
@@ -130,6 +135,7 @@ enum { TBC_LABEL, TBC_TABS, TBC_LIST, TBC_BAR, TBC_TEXT,
 struct list_row {
     char *text;                     /* cells, separated by | */
     u8 colour[8];
+    const struct ink_picture *icon; /* the program's; NULL for none */
 };
 
 struct tb_control {
@@ -148,6 +154,7 @@ struct tb_control {
     int widths[8], ncolumns;
     struct list_row *items;
     int count, room, top;
+    bool icons;                     /* tb_list_icons */
     /* text areas (textedit.c) */
     tb_text *te;
     /* where it was last painted, so a pop-up's menu opens under it and a
@@ -166,6 +173,8 @@ struct tb_window {
     tb_menu **menus;                /* the menu bar */
     int nmenus;
     bool dialog;                    /* made by tb_new_dialog */
+    int desk_rows, desk_columns;    /* desktop: its content's size once resized; 0 as made */
+    int min_rows, min_columns, max_rows, max_columns;   /* tb_set_size_limits; 0 the usual */
     struct tbg_window *gfx;         /* graphics: its window on the desktop, or NULL */
 };
 
@@ -262,11 +271,11 @@ extern u32 tbx_bytes_sent;        /* by the last flush, for testing */
 
 /* What the loops wait for: a key, a click, or a window event. */
 enum { TBX_NOTHING, TBX_KEY, TBX_REDRAW, TBX_QUIT, TBX_STOPPING,
-       TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU };
+       TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU, TBX_RESIZE };
 struct tbx_input {
     int kind;
     int key;                      /* TBX_KEY */
-    tb_window *window;            /* TBX_CLICK, _CLOSE, _FRONT, _MENU */
+    tb_window *window;            /* TBX_CLICK, _CLOSE, _FRONT, _MENU, _RESIZE */
     int row, col;                 /* TBX_CLICK: the cell, in the window's surface;
                                      TBX_MENU: the menu and the item (the desktop's bar) */
 };
@@ -295,6 +304,13 @@ void tbg_wait(u64 wait, struct tbx_input *in);
 void tbg_forget(tb_window *w);      /* a window is being disposed */
 /* A window's surface on the desktop, in cells (window.c). */
 void tbw_surface(tb_window *w, int *rows, int *columns);
+/* Desktop resizing: can it be resized; the cells round its content (the
+ * surface less the content); its smallest and largest content (0: no
+ * largest); and its new content size. */
+bool tbw_resizable(tb_window *w);
+void tbw_margins(tb_window *w, int *rows, int *columns);
+void tbw_limits(tb_window *w, int *min_rows, int *min_columns, int *max_rows, int *max_columns);
+void tbw_set_desktop_size(tb_window *w, int rows, int columns);
 extern const struct tbp_drawing tbp_graphics_drawing;
 /* Painting one window's inside, into the current surface (window.c). */
 void tbw_paint_one(tb_window *w);
