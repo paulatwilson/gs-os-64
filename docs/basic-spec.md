@@ -111,7 +111,7 @@ GS/Term already reads OSC codes and skips them (`gsterm.c`, the `OSC` state), so
 4. **Files:** `LOAD`, `SAVE`, `CATALOG`, and the file commands for programs.
 5. **Double Lo-Res and Double Hi-Res.**
 6. **Super Hi-Res.**
-7. **Later, maybe:** shape tables (`DRAW`, `XDRAW`), sound, and new commands that use Ink (smooth circles, text in any of our fonts).
+7. **Later, maybe:** shape tables (`DRAW`, `XDRAW`; *done 6 Dec 2026*), sound, and new commands that use Ink (smooth circles, text in any of our fonts).
 
 ## Stage 1 done (5 Dec 2026)
 
@@ -334,6 +334,38 @@ Known:
 - **Aux Double Hi-Res and Super Hi-Res are kept apart.** On a real IIgs they share bank $E1's $2000 to $3FFF.
 - **Fill mode** (bit 5 of a line's control byte) isn't drawn.
 - **No packed pictures:** only the plain 32 KB file loads (not PNT, type $C0).
+
+## Stage 7, part 1 done: shape tables (6 Dec 2026)
+
+**Paul's choice (6 Dec 2026):** shape tables first, then sound and Ink commands later, if at all.
+
+| Command | What it does |
+| --- | --- |
+| `DRAW n [AT x,y]` | Draws shape n of the table, in the `HCOLOR`, on the Hi-Res page `HPLOT` uses. With no `AT`, it starts where the last dot was |
+| `XDRAW n [AT x,y]` | The same, but flips each dot, so a second `XDRAW` takes it away again |
+| `ROT=` | 0 to 255; turns the shape in 64ths of a circle |
+| `SCALE=` | 0 to 255; each move is made that many times (0 is 256). It starts at 1 |
+| `SHLOAD name` | Ours reads a file (Applesoft read a tape). The table goes just under $9600, and $E8 and $E9 point at it |
+| `PEEK(234)` | How many dots the last `DRAW` or `XDRAW` found already lit |
+
+How it works:
+
+- **Main memory that isn't a picture is now kept as plain bytes** (64 KB). So a table can be `POKE`d, `BLOAD`ed (as `BLOAD SHAPES,A$6000`) or `SHLOAD`ed, and `PEEK` and `BSAVE` read it back. Before, those bytes were lost.
+- **The table is found as in Applesoft:** its address at $E8 and $E9, `SCALE=` at $E7, `ROT=` at $F9. The table is laid out as Applesoft's, so real shape files work.
+- **Dots change the page's bytes as Applesoft does:** `DRAW` sets the dot's bit and the byte's top bit to the `HCOLOR`; `XDRAW` flips them. So a one-dot-wide line shows the colour of its column, as on an Apple II.
+- **`ROT=` in quarter turns (0, 16, 32, 48) is exact.** In between, each step goes along and sometimes to the side, by the angle's cosine and sine. At small scales they look like the nearest quarter turn, as on an Apple II, but the dots may not match a real one exactly.
+- **Moves past the edge wrap** to the other side.
+
+Tested:
+
+- On the Mac (sanitisers on): all 262 unit tests pass and all 90 samples give the same results as in stage 6, with no sanitiser errors.
+- My own tests: the Apple II manual's square shape; `DRAW` twice (120 hits); `XDRAW` twice leaves the page empty; `ROT=16`; `SCALE=0`; `DRAW 2` with one shape (`?ILLEGAL QUANTITY`); `BSAVE` of the table and `SHLOAD` of it.
+- In QEMU on a test disk, from screenshots: 16 shapes in 16 turns and colours, big ones at `SCALE=12`, an `XDRAW` pair that cancels. Switching consoles (Ctrl-E, then Ctrl-N) keeps the picture.
+
+Known:
+
+- **Shapes draw only on Hi-Res**, not Double or Super Hi-Res, as in Applesoft.
+- **`STORE`, `RECALL` and `&` still answer `?NOT SUPPORTED ERROR`** (tape and machine code).
 
 ## Open questions
 

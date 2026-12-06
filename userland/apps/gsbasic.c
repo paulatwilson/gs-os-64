@@ -28,7 +28,7 @@
  * commands (data files, BSAVE and BLOAD, CHAIN and more), Double
  * Lo-Res and Hi-Res (DGR, DHGR, DHGRBW, with the IIe's aux memory), and
  * Super Hi-Res (SHGR, SHCOLOR=, SHPLOT, PALETTE, with the IIgs's bank
- * $E1). Shape tables answer ?NOT SUPPORTED ERROR.
+ * $E1). Stage 7: shape tables (DRAW, XDRAW, ROT=, SCALE=, SHLOAD).
  *
  * How it works:
  *   - Each line is turned into tokens when it's typed or loaded: keywords
@@ -725,6 +725,12 @@ static void lores_dot(int x, int y)
  * DGR and DHGR turn it on) and page 2 picked (-16299). Aux Lo-Res keeps
  * each colour turned one bit right, as a IIe shows it. */
 
+/* Main memory that isn't a picture, kept as plain bytes, so a program
+ * can POKE, PEEK, BLOAD and BSAVE anything there (a shape table, say).
+ * Nothing else reads it, except the shape table's address and settings
+ * (see "Shape tables"). SCALE= starts at 1. */
+static u8 ram[0x10000] = { [0xE7] = 1 };
+
 static int ror4(int c) { return (c >> 1 | c << 3) & 15; }
 static int rol4(int c) { return (c << 1 | c >> 3) & 15; }
 
@@ -979,6 +985,8 @@ static void memory_load(int addr, const u8 *data, usize n, bool aux)
                 hi[page] = true;
             }
             image[page][(a - 0x2000) & 0x1fff] = data[i];
+        } else if (!aux) {
+            ram[a] = data[i];
         }
     }
     for (int page = 0; page < 2; page++) {
@@ -997,6 +1005,81 @@ static void memory_load(int addr, const u8 *data, usize n, bool aux)
             send_picture(0);
     }
     show_stale();
+}
+
+/* ---- Shape tables ----
+ * As in Applesoft: the table's address is at $E8 and $E9, SCALE= at
+ * $E7, ROT= at $F9, and $EA counts the dots DRAW or XDRAW found lit.
+ * The table is a count, a spare byte, then 2 bytes per shape: where it
+ * starts, from the table's start. Each shape byte holds up to 3 moves
+ * (bits 0-2, 3-5, 6-7): bits 0-1 the way (up, right, down, left), bit 2
+ * plot first. A 0 byte ends the shape; moves left over that are all 0
+ * are skipped. Each move is made SCALE times (0 is 256).
+ *
+ * ROT= turns the shape in 64ths of a circle. Quarter turns (0, 16, 32,
+ * 48) are exact. In between, each step goes along and sometimes to the
+ * side, by the angle's cosine and sine; at small scales they look like
+ * the nearest quarter turn, as on an Apple II, but the dots may not
+ * match a real one exactly.
+ *
+ * Dots go on the Hi-Res page HPLOT draws on, by changing its bytes as
+ * Applesoft does: DRAW sets the dot's bit and the byte's top bit to the
+ * HCOLOR; XDRAW flips them, so a second XDRAW takes the shape away.
+ * Moves past the edge wrap to the other side. */
+
+static int memory_read(int a)                 /* main memory, any kind */
+{
+    a &= 0xffff;
+    int m = memory_peek(a, false);
+    return m < 0 ? ram[a] : m;
+}
+
+static bool shape_dot(int x, int y, bool flip) /* true if it was lit */
+{
+    int addr = 0x2000 * hires_page + hires_row_start(y) + x / 7;
+    int old = memory_peek(addr, false), bit = 1 << x % 7, c = hires_colour & 7;
+    int v = (hires_lit(c, x) ? bit : 0) | (c >= 4 ? 0x80 : 0);
+    int now = flip ? old ^ v : (old & ~(bit | 0x80)) | v;
+    if (now != old)
+        memory_poke(addr, now, false);
+    return old & bit;
+}
+
+static void draw_shape(int n, bool flip)
+{
+    static const int dx[] = { 0, 1, 0, -1 }, dy[] = { -1, 0, 1, 0 };
+    int table = ram[0xE8] | ram[0xE9] << 8;
+    if (n < 1 || n > memory_read(table)) {
+        fail(E_ILLEGAL_QUANTITY);
+        return;
+    }
+    int at = table + (memory_read(table + 2 * n) | memory_read(table + 2 * n + 1) << 8);
+    int rot = ram[0xF9] & 63, turn = rot >> 4, scale = ram[0xE7] ? ram[0xE7] : 256;
+    double angle = (rot & 15) * 3.14159265358979 / 32;
+    int along = (int)(256 * cos(angle) + 0.5), side = (int)(256 * sin(angle) + 0.5);
+    int x = hires_x, y = hires_y, acc1 = 128, acc2 = 128, hits = 0;
+    for (int left = 0x10000; left > 0; left--, at++) {   /* a shape with no end stops */
+        int b = memory_read(at);
+        if (!b)
+            break;
+        int moves = b >> 6 ? 3 : b >> 3 ? 2 : 1;
+        for (int i = 0; i < moves; i++) {
+            int m = b >> 3 * i & 7, d = (m + turn) & 3, s = (d + 1) & 3;
+            for (int k = 0; k < scale; k++) {
+                if (m & 4)
+                    hits += shape_dot(x, y, flip);
+                if ((acc1 += along) >= 256)
+                    acc1 -= 256, x += dx[d], y += dy[d];
+                if ((acc2 += side) >= 256)
+                    acc2 -= 256, x += dx[s], y += dy[s];
+                x = (x + HIRES_W) % HIRES_W;
+                y = (y + HIRES_H) % HIRES_H;
+            }
+        }
+    }
+    hires_x = x;
+    hires_y = y;
+    ram[0xEA] = (u8)hits;
 }
 
 /* The whole screen for text, or the bottom 4 lines under a picture
@@ -2588,7 +2671,7 @@ static int big_peek(long addr)
         return shr[off - 0x2000];
     if (bank == 0 || bank == 0xe0 || bank == 1 || bank == 0xe1) {
         int m = memory_peek(off, bank & 1);
-        return m < 0 ? 0 : m;
+        return m >= 0 ? m : bank & 1 ? 0 : ram[off];
     }
     return 0;
 }
@@ -2600,7 +2683,8 @@ static void big_poke(long addr, int v)
         u8 b = (u8)v;
         shr_load(off - 0x2000, &b, 1);
     } else if (bank == 0 || bank == 0xe0 || bank == 1 || bank == 0xe1) {
-        memory_poke(off, v, bank & 1);
+        if (!memory_poke(off, v, bank & 1) && !(bank & 1))
+            ram[off] = (u8)v;
     }
 }
 
@@ -2643,7 +2727,7 @@ static int peek(int addr)
         return last_key;
     default: {
         int m = memory_peek(addr, aux_bank());
-        return m < 0 ? 0 : m;
+        return m < 0 ? ram[addr] : m;
     }
     }
 }
@@ -2677,7 +2761,10 @@ static void poke(int addr, int v)
         send_mode();
         text_window();
         break;
-    default: memory_poke(addr, v, aux_bank()); break;     /* pictures; anything else does nothing here */
+    default:                                  /* pictures, or plain memory */
+        if (!memory_poke(addr, v, aux_bank()))
+            ram[addr] = (u8)v;
+        break;
     }
 }
 
@@ -2730,6 +2817,43 @@ static int address_expr(void)                 /* up to $FFFFFF, as a IIgs counts
 
 /* SHGR or SHGR 640: Super Hi-Res, cleared, with 4 text lines. Every
  * line uses palette 0, set to the IIgs's usual colours for the mode. */
+static int dos_error(int err);
+static int read_whole(const char *path, char **out, usize *out_len);
+
+/* SHLOAD name: ours reads a file, where Applesoft read a tape. The
+ * table goes just under HIMEM ($9600, as in ProDOS BASIC), and $E8 and
+ * $E9 point at it. */
+static void do_shload(void)
+{
+    val v = expr();
+    if (failed)
+        return;
+    if (!v.is_str) {
+        fail(E_TYPE_MISMATCH);
+        return;
+    }
+    char name[256];
+    memcpy(name, v.s, (usize)v.len);
+    name[v.len] = 0;
+    char *data;
+    usize n;
+    int err = read_whole(name, &data, &n);
+    if (err < 0) {
+        fail(dos_error(err));
+        return;
+    }
+    if (n > 0x9600 - 0x6000) {               /* above Hi-Res page 2 */
+        free(data);
+        fail(E_OUT_OF_MEMORY);
+        return;
+    }
+    int at = 0x9600 - (int)n;
+    memcpy(ram + at, data, n);
+    free(data);
+    ram[0xE8] = (u8)at;
+    ram[0xE9] = (u8)(at >> 8);
+}
+
 static void do_shgr(void)
 {
     static const u16 colours[2][16] = {
@@ -3690,6 +3814,33 @@ static void exec_statement(void)
         }
         break;
     }
+    case K_DRAW:                              /* DRAW n [AT x,y], XDRAW n [AT x,y] */
+    case K_XDRAW: {
+        int n = int_expr(0, 255);
+        if (failed)
+            return;
+        if (*ip == K_AT) {
+            ip++;
+            int x = int_expr(0, HIRES_W - 1);
+            if (failed || !expect(','))
+                return;
+            int y = int_expr(0, HIRES_H - 1);
+            if (failed)
+                return;
+            hires_x = x;
+            hires_y = y;
+        }
+        draw_shape(n, t == K_XDRAW);
+        break;
+    }
+    case K_ROT:
+    case K_SCALE: {
+        int n = int_expr(0, 255);
+        if (!failed)
+            ram[t == K_ROT ? 0xF9 : 0xE7] = (u8)n;
+        break;
+    }
+    case K_SHLOAD: do_shload(); break;
     case K_SHGR: do_shgr(); break;
     case K_SHCOLOR: {
         int n = int_expr(0, shr640 ? 3 : 15);
@@ -3770,10 +3921,8 @@ static void exec_statement(void)
     case K_BYE: quit_now(0); break;
     case K_CATALOG: do_catalog(NULL); break;
     default:
-        /* Shape tables, tape, machine code. */
-        if (t == K_DRAW ||
-            t == K_XDRAW || t == K_ROT || t == K_SCALE || t == K_SHLOAD ||
-            t == K_STORE || t == K_RECALL || t == K_AMP || t == K_LOAD || t == K_SAVE)
+        /* Tape and machine code. */
+        if (t == K_STORE || t == K_RECALL || t == K_AMP || t == K_LOAD || t == K_SAVE)
             fail(E_NOT_SUPPORTED);
         else
             fail(E_SYNTAX);
@@ -4566,7 +4715,7 @@ static void do_bsave(const char *name, const char *rest)
     }
     for (long i = 0; i < l; i++) {
         int m = a > 0xffff ? big_peek(a + i) : memory_peek((int)(a + i), aux_bank());
-        bytes[i] = (u8)(m < 0 ? 0 : m);       /* only picture memory is kept */
+        bytes[i] = (u8)(m < 0 ? ram[a + i] : m);
     }
     int err = write_whole(name, bytes, (usize)l, "BIN");
     free(bytes);
