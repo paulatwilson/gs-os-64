@@ -627,6 +627,7 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
     if (cutting)
         mask_path[n] = cut;
 
+    bool solid = (colour >> 24) == 0xff && masks == 0;   /* fully covered dots are just set */
     for (int top = y0; top < y1; top += BAND) {
         int h = y1 - top < BAND ? y1 - top : BAND;
         u64 used = (u64)(w + 2) * h;
@@ -641,6 +642,17 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
             u32 *dots = c->pixels + (u64)(top + y) * c->stride + x0;
             float *ra = a + (u64)y * (w + 2);
             float sum = 0, sums[MAX_WITHIN + 1] = { 0 };
+            if (solid) {
+                for (int x = 0; x < w; x++) {
+                    sum += ra[x];
+                    float cover = fabsf(sum);
+                    if (cover >= 0.998f)
+                        dots[x] = colour;
+                    else if (cover > 0.002f)
+                        dots[x] = mix(dots[x], colour, cover);
+                }
+                continue;
+            }
             for (int x = 0; x < w; x++) {
                 sum += ra[x];
                 float cover = fabsf(sum);
@@ -696,12 +708,6 @@ static void fill_one(ink_canvas *c, void (*add)(ink_path *, float, float, float,
     ink_dispose_path(p);
 }
 
-static void add_rect5(ink_path *p, float x, float y, float w, float h, float unused)
-{
-    (void)unused;
-    ink_add_rect(p, x, y, w, h);
-}
-
 static void add_circle5(ink_path *p, float cx, float cy, float r, float u1, float u2)
 {
     (void)u1;
@@ -709,9 +715,50 @@ static void add_circle5(ink_path *p, float cx, float cy, float r, float u1, floa
     ink_add_circle(p, cx, cy, r);
 }
 
+/* A rectangle needs no shape filling: each dot's share of it is the
+ * product of how much of its row and its column the rectangle covers,
+ * so only the edges are mixed and the rest is set straight. */
 void ink_rect(ink_canvas *c, float x, float y, float w, float h, ink_colour colour)
 {
-    fill_one(c, add_rect5, x, y, w, h, 0, colour);
+    if (!(colour >> 24) || w <= 0 || h <= 0)
+        return;
+    float s = (float)c->scale;
+    float fx0 = x * s, fy0 = y * s, fx1 = (x + w) * s, fy1 = (y + h) * s;
+    int x0 = (int)floorf(fx0), y0 = (int)floorf(fy0), x1 = (int)ceilf(fx1), y1 = (int)ceilf(fy1);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > c->width) x1 = c->width;
+    if (y1 > c->height) y1 = c->height;
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    bool opaque = (colour >> 24) == 0xff;
+    /* The fully covered columns: everything between needs no mixing. */
+    int in0 = (int)ceilf(fx0), in1 = (int)floorf(fx1);
+    if (in0 < x0) in0 = x0;
+    if (in1 > x1) in1 = x1;
+    for (int py = y0; py < y1; py++) {
+        float top = fy0 > py ? fy0 : (float)py, bottom = fy1 < py + 1 ? fy1 : (float)(py + 1);
+        float cy = bottom - top;
+        if (cy <= 0)
+            continue;
+        u32 *row = c->pixels + (u64)py * c->stride;
+        for (int px = x0; px < x1; px++) {
+            float cover = cy;
+            if (px < in0 || px >= in1) {
+                float l = fx0 > px ? fx0 : (float)px, r = fx1 < px + 1 ? fx1 : (float)(px + 1);
+                cover *= r - l > 0 ? r - l : 0;
+            } else if (cy >= 0.998f && opaque) {
+                int run = in1 - px;          /* the middle of a whole row: set straight */
+                for (int k = 0; k < run; k++)
+                    row[px + k] = colour;
+                px = in1 - 1;
+                continue;
+            }
+            if (cover > 0.002f)
+                row[px] = mix(row[px], colour, cover);
+        }
+    }
+    mark_changed(c, x0, y0, x1, y1);
 }
 
 void ink_round_rect(ink_canvas *c, float x, float y, float w, float h, float radius, ink_colour colour)

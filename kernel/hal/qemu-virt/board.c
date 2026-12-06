@@ -1,7 +1,9 @@
-/* QEMU virt board: serial port (PL011) and interrupt controller (GICv2). */
+/* QEMU virt board: serial port (PL011) and interrupt controller (GICv2,
+ * or GICv3 under hvf). */
 
 #include "hal.h"
 #include "board.h"
+#include "arch.h"
 
 #define REG32(addr) (*(volatile u32 *)(addr))
 
@@ -46,34 +48,127 @@ u64 hal_rtc_seconds(void)
     return REG32(RTC_BASE + 0x00);
 }
 
-/* ---- GICv2 interrupt controller ---- */
+/* ---- The interrupt controller: GICv2 or GICv3 ----
+ *
+ * QEMU's virt board has a GICv2 (as the Pi 400 does). Under hvf on a Mac
+ * (make run ACCEL=hvf), QEMU uses macOS's own controller, a GICv3
+ * (Paul's choice A, 6 Dec 2026: support both, and check which is there).
+ * A GICv2 is talked to through memory addresses; a GICv3's CPU side is
+ * special CPU registers, with a "redistributor" per CPU holding CPU 0's
+ * own interrupts (the timer among them). Both are at QEMU's fixed
+ * addresses. */
+
+static bool gic3;
 
 #define GICD_CTLR        (GICD_BASE + 0x000)
+#define GICD_IGROUPR     (GICD_BASE + 0x080)
 #define GICD_ISENABLER   (GICD_BASE + 0x100)
 #define GICD_IPRIORITYR  (GICD_BASE + 0x400)
 #define GICD_ITARGETSR   (GICD_BASE + 0x800)
+#define GICD_IROUTER     (GICD_BASE + 0x6000)
+#define GICD_PIDR2_V3    (GICD_BASE + 0xFFE8)
 #define GICC_CTLR        (GICC_BASE + 0x000)
 #define GICC_PMR         (GICC_BASE + 0x004)
 #define GICC_IAR         (GICC_BASE + 0x00C)
 #define GICC_EOIR        (GICC_BASE + 0x010)
 
+#define GICR_WAKER       (GICR_BASE + 0x0014)
+#define GICR_SGI         (GICR_BASE + 0x10000)      /* CPU 0's interrupts 0 to 31 */
+#define GICR_IGROUPR0    (GICR_SGI + 0x080)
+#define GICR_ISENABLER0  (GICR_SGI + 0x100)
+#define GICR_IPRIORITYR  (GICR_SGI + 0x400)
+
+/* The GICv3 CPU registers, by number (older assemblers don't know their names). */
+#define ICC_PMR_EL1      "S3_0_C4_C6_0"
+#define ICC_IAR1_EL1     "S3_0_C12_C12_0"
+#define ICC_EOIR1_EL1    "S3_0_C12_C12_1"
+#define ICC_SRE_EL1      "S3_0_C12_C12_5"
+#define ICC_IGRPEN1_EL1  "S3_0_C12_C12_7"
+#define ICC_READ(r)      ({ u64 _v; __asm__ volatile("mrs %0, " r : "=r"(_v)); _v; })
+#define ICC_WRITE(r, v)  __asm__ volatile("msr " r ", %0" :: "r"((u64)(v)))
+
+/* A GICv3 is there when the CPU says it has the register side (its ID
+ * register's GIC field) and the distributor says it's version 3 or 4. */
+static bool find_gic3(void)
+{
+    u64 pfr0 = read_sysreg(id_aa64pfr0_el1);
+    if (((pfr0 >> 24) & 0xf) == 0)
+        return false;
+    u32 arch = (REG32(GICD_PIDR2_V3) >> 4) & 0xf;
+    return arch == 3 || arch == 4;
+}
+
+static void wait_distributor(void)
+{
+    for (int i = 0; i < 1000000 && (REG32(GICD_CTLR) & (1u << 31)); i++)
+        ;                                         /* RWP: a change still going through */
+}
+
 void hal_irq_init(void)
 {
-    REG32(GICD_CTLR) = 1;          /* distributor on */
-    REG32(GICC_PMR)  = 0xff;       /* let every priority through */
-    REG32(GICC_CTLR) = 1;          /* CPU interface on */
+    gic3 = find_gic3();
+    if (!gic3) {
+        REG32(GICD_CTLR) = 1;          /* distributor on */
+        REG32(GICC_PMR)  = 0xff;       /* let every priority through */
+        REG32(GICC_CTLR) = 1;          /* CPU interface on */
+        return;
+    }
+    /* Distributor: affinity routing, group 1 on. */
+    REG32(GICD_CTLR) = (1u << 4) | (1u << 1) | (1u << 0);
+    wait_distributor();
+    /* Wake CPU 0's redistributor. */
+    REG32(GICR_WAKER) &= ~(1u << 1);
+    for (int i = 0; i < 1000000 && (REG32(GICR_WAKER) & (1u << 2)); i++)
+        ;
+    REG32(GICR_IGROUPR0) = 0xffffffffu;           /* its interrupts: group 1 */
+    /* The CPU side: through registers, every priority through, group 1 on. */
+    ICC_WRITE(ICC_SRE_EL1, ICC_READ(ICC_SRE_EL1) | 1);
+    isb();
+    ICC_WRITE(ICC_PMR_EL1, 0xff);
+    ICC_WRITE(ICC_IGRPEN1_EL1, 1);
+    isb();
 }
+
+const char *hal_irq_name(void) { return gic3 ? "GICv3" : "GICv2"; }
 
 void hal_irq_enable(u32 irq)
 {
+    if (gic3 && irq < 32) {            /* CPU 0's own (the timer): its redistributor */
+        *(volatile u8 *)(GICR_IPRIORITYR + irq) = 0xa0;
+        REG32(GICR_ISENABLER0) = 1u << irq;
+        return;
+    }
     *(volatile u8 *)(GICD_IPRIORITYR + irq) = 0xa0;
     /* Device interrupts (32 and up, "SPIs") reach no CPU until they're
      * aimed at one: send them to CPU 0, the only one we use. */
-    if (irq >= 32)
-        *(volatile u8 *)(GICD_ITARGETSR + irq) = 0x01;
+    if (irq >= 32) {
+        if (gic3) {
+            REG32(GICD_IGROUPR + 4 * (irq / 32)) |= 1u << (irq % 32);
+            *(volatile u64 *)(GICD_IROUTER + 8 * irq) = 0;     /* CPU 0 (affinity 0.0.0.0) */
+        } else {
+            *(volatile u8 *)(GICD_ITARGETSR + irq) = 0x01;
+        }
+    }
     REG32(GICD_ISENABLER + 4 * (irq / 32)) = 1u << (irq % 32);
+    if (gic3)
+        wait_distributor();
 }
 
-u32 hal_irq_ack(void)        { return REG32(GICC_IAR) & 0x3ff; }
-void hal_irq_eoi(u32 irq)    { REG32(GICC_EOIR) = irq; }
+u32 hal_irq_ack(void)
+{
+    if (gic3)
+        return (u32)ICC_READ(ICC_IAR1_EL1) & 0xffffff;
+    return REG32(GICC_IAR) & 0x3ff;
+}
+
+void hal_irq_eoi(u32 irq)
+{
+    if (gic3) {
+        ICC_WRITE(ICC_EOIR1_EL1, irq);
+        isb();
+    } else {
+        REG32(GICC_EOIR) = irq;
+    }
+}
+
 u32 hal_timer_irq(void)      { return TIMER_IRQ; }

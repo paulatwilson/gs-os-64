@@ -415,7 +415,7 @@ static const char *const menu_names[4] = { "Log Out", "Restart", "Shut Down", "F
  * on average how long drawing it here took and how long showing it took
  * (copying it to the display), with the slowest, over the last second. */
 static bool timing;
-static u64 t_since, t_draw, t_show, t_worst;
+static u64 t_since, t_draw, t_show, t_worst, t_last;
 static u32 t_frames;
 static char timing_text[96];
 
@@ -495,6 +495,24 @@ static void ring(ink_canvas *c, float x, float y, float w, float h, float r, flo
     ink_dispose_path(inner);
 }
 
+/* A rectangle with its top (or bottom) corners rounded: plain rectangles
+ * (quick) with a small rounded piece at each corner. */
+static void top_round_rect(ink_canvas *c, float x, float y, float w, float h, float r, ink_colour col)
+{
+    ink_rect(c, x + r, y, w - 2 * r, r, col);
+    ink_rect(c, x, y + r, w, h - r, col);
+    ink_round_rect(c, x, y, 2 * r, 2 * r, r, col);
+    ink_round_rect(c, x + w - 2 * r, y, 2 * r, 2 * r, r, col);
+}
+
+static void bottom_round_rect(ink_canvas *c, float x, float y, float w, float h, float r, ink_colour col)
+{
+    ink_rect(c, x, y, w, h - r, col);
+    ink_rect(c, x + r, y + h - r, w - 2 * r, r, col);
+    ink_round_rect(c, x, y + h - 2 * r, 2 * r, 2 * r, r, col);
+    ink_round_rect(c, x + w - 2 * r, y + h - 2 * r, 2 * r, 2 * r, r, col);
+}
+
 /* `a` laid over `b`, a quarter strong: the boxes' pale fill. */
 static ink_colour tint(ink_colour a, ink_colour b)
 {
@@ -533,18 +551,18 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     float s = (float)scale();
     float x = w->x / s - ox, y = w->y / s - oy;
     float fw = frame_w(w) / s, fh = frame_h(w) / s;
-    ink_round_rect(c, x, y, fw, fh, CORNER, PANEL);
+    /* Only the bars: the window's picture covers the rest, its corners
+     * rounded as it's copied (draw_inside). */
     if (w->alert)                        /* the alert draws its own strip; its edge goes on top */
         return;
-    ink_round_rect(c, x, y, fw, TITLE_H + CORNER, CORNER, TITLE_BAR);
-    ink_rect(c, x, y + TITLE_H, fw, CORNER, PANEL);
+    top_round_rect(c, x, y, fw, TITLE_H, CORNER, TITLE_BAR);
     if (w->info[0]) {
         ink_rect(c, x, y + TITLE_H, fw, BAR_TEXT_H, TEXT_BAR);
         bar_words(c, w->info, x, y + TITLE_H, fw);
     }
     if (w->keys[0]) {
         float ky = y + fh - BAR_TEXT_H;
-        ink_round_rect(c, x, ky - CORNER, fw, BAR_TEXT_H + CORNER, CORNER, TEXT_BAR);
+        bottom_round_rect(c, x, ky, fw, BAR_TEXT_H, CORNER, TEXT_BAR);
         bar_words(c, w->keys, x, ky, fw);
     }
 
@@ -672,12 +690,18 @@ static void paint(void)
     gs_screen_show((u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0));
     if (timing) {
         u64 now = gs_uptime();
+        if (started - t_last > 500) {        /* after a pause: count afresh from here, */
+            t_since = started;               /* so the rate is of the drawing, not the pause */
+            t_frames = 0;
+            t_draw = t_show = t_worst = 0;
+        }
+        t_last = now;
         t_frames++;
         t_draw += drawn - started;
         t_show += now - drawn;
         if (now - started > t_worst)
             t_worst = now - started;
-        if (now - t_since >= 1000) {
+        if (now - t_since >= 1000 && t_frames > 1) {
             snprintf(timing_text, sizeof(timing_text),
                      "%u a second  \xc2\xb7  draw %lu ms  \xc2\xb7  show %lu ms  \xc2\xb7  slowest %lu ms",
                      (u32)(t_frames * 1000 / (now - t_since)), (unsigned long)(t_draw / t_frames),

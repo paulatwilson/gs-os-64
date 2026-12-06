@@ -29,6 +29,25 @@ static inline void arch_yield(void) { __asm__ volatile("svc #0" ::: "memory"); }
 
 static inline u32 arch_current_el(void) { return (read_sysreg(CurrentEL) >> 2) & 3; }
 
+/* Code just written into memory (a program being loaded): push it out of
+ * the data cache and drop any old copy from the instruction cache, so the
+ * CPU runs what was written. Real ARM chips (the M1 under hvf, the Pi)
+ * keep the two caches apart; QEMU's emulation doesn't, which is why
+ * leaving this out only showed under hvf. */
+static inline void arch_push_code(const void *start, u64 len)    /* each piece written... */
+{
+    u64 ctr = read_sysreg(ctr_el0);
+    u64 line = 4UL << ((ctr >> 16) & 0xf);          /* the smallest data cache line */
+    u64 a = (u64)start & ~(line - 1), end = (u64)start + len;
+    for (; a < end; a += line)
+        __asm__ volatile("dc cvau, %0" :: "r"(a) : "memory");
+}
+
+static inline void arch_code_ready(void)                         /* ...then once at the end */
+{
+    __asm__ volatile("dsb ish\n\tic ialluis\n\tdsb ish\n\tisb" ::: "memory");
+}
+
 /* PAN ("privileged access never"): while it is on, the kernel can't touch
  * program memory at all, so a kernel bug can't quietly read or write a
  * program's data. The kernel turns it off only for the moment it copies

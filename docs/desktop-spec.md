@@ -699,6 +699,19 @@ First numbers (cloud workspace, emulated, 2560 by 1440 at 2 dots a point, draggi
 
 To measure on the Mac: Frame Times on, drag a window about for a few seconds, and read the bar; then the same with `make run ACCEL=hvf`.
 
+**Paul's first numbers (his Mac, `make run`, emulated):** draw 320 ms a frame, show 0 ms. And under `ACCEL=hvf` the kernel started and mounted the disk, then the screen stayed black: nothing after it, before init.
+
+**Found and fixed (6 Dec 2026):**
+
+- **Drawing:** a breakdown in the cloud gave about 98 of 111 ms to window frames. Ink drew every shape, plain rectangles too, through its general smooth-shape filler, mixing each dot with decimals even where the shape covers it fully; and the frame filled each window's whole rounded shape before its picture covered it. Now `ink_rect` works out each dot's share from its row and column (edges mixed, the rest set straight), the shape filler sets fully covered dots straight, and the frame draws only its bars (top and bottom corners rounded with small pieces), the picture's corners being rounded as it's copied. Cloud, dragging: **draw 16 ms, 19 a second** (was 118 ms, 5 a second); it looks the same. Every program's Ink drawing gains too.
+- **hvf (likely cause):** the kernel never told the CPU when it had written new code. Real ARM chips keep separate data and instruction caches, so a program just loaded can run stale bytes; QEMU's emulation doesn't model the caches, so it never showed. Now `load_segments` pushes each code page out of the data cache (`dc cvau`) and drops old instructions (`ic ialluis`) before the program runs (`arch_push_code`, `arch_code_ready` in `arch.h`). The Pi 400 would have needed this too. **Not known** until Paul tries it: whether that was the only thing stopping hvf.
+- Frame Times counted the pause before a drag as part of it ("0 a second"); it now counts from the first frame after a pause.
+- Still to do if needed: a drag redraws one rectangle covering both where the window was and where it went.
+
+**Paul's numbers after the drawing fix (his Mac, `make run`): 50 a second, draw 8 ms, show 3 ms, slowest 20 ms: "smooth as butter".** hvf still stopped after the disk.
+
+**hvf, the real cause: the interrupt controller** (Paul's choice A, 6 Dec 2026). Under hvf QEMU uses macOS's own interrupt controller, a GICv3 (`info qtree` showed `hvf-arm-gicv3`); the kernel only knew GICv2, so no heartbeat ever came and the idle task waited for ever. Now the hardware layer (`kernel/hal/qemu-virt/board.c`) supports both: at start-up it checks the CPU's ID register (`ID_AA64PFR0_EL1`, GIC field) and the distributor's version (`GICD_PIDR2`), and sets up a GICv3 (affinity routing, CPU 0's redistributor at `0x080A0000` woken, its own interrupts such as the timer enabled there, device interrupts routed to CPU 0, the CPU side through its registers) or a GICv2 as before. The start-up list says which ("Interrupt controller (GICv3)"). Tested in the cloud under QEMU's emulated GICv3 (`-M virt,gic-version=3`): the heartbeat, init, the login on serial, and the desktop with keys and the pointer; and GICv2 as before. **Not known:** hvf itself, until Paul tries it. The instruction-cache fix above stays: it's needed on real ARM chips either way.
+
 ## Stages
 
 Paul's steer: start with the startup screen, then drop to text mode and log in through the shell as now. Then build up from there.

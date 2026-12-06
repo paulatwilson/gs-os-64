@@ -84,7 +84,7 @@ void kmain(void)
     sound_start();
 
     hal_irq_init();
-    ok("Interrupt controller");
+    kprintf("  " C_GREEN "ok" C_RESET "  Interrupt controller (%s)\n", hal_irq_name());
     input_start();
 
     sched_init();

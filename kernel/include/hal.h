@@ -22,6 +22,7 @@ u64  hal_rtc_seconds(void);
 
 /* Interrupt controller */
 void hal_irq_init(void);
+const char *hal_irq_name(void);     /* which controller it found, for the start-up list */
 void hal_irq_enable(u32 irq);
 u32  hal_irq_ack(void);
 void hal_irq_eoi(u32 irq);

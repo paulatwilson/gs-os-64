@@ -424,6 +424,18 @@ Known:
 - **Sync mode plays as free-run, the output channels are mixed into one,** and interrupts can only be read (`$E0`), as BASIC has no way to take them.
 - **Up to about 0.12 s late,** as GS/Term keeps that much waiting to play.
 
+## Stage 7, part 4: new sound commands (to do)
+
+**Paul's choice (6 Dec 2026):** both kinds, simple commands first (as `WAVE`, `NOTE`, `VOLUME`), then a tune command on top (as `PLAY "C D E"`). `POKE` and `PEEK` at 49212 to 49215 stay, and the new commands go through the same chip, so programs can mix the two.
+
+**Paul's choices for the simple commands (6 Dec 2026):**
+
+- **Voices:** `WAVE v,"SINE"` picks a voice's sound, `NOTE v,pitch,length` plays it, `VOLUME v,n` sets its loudness. Voices 1 to 32 are the chip's 32 voices (0 to 31), so `NOTE` and `POKE` share them.
+- **Pitch:** a string is a note name (`"A4"`, `"C#5"`, `"Bb3"`), a number is Hz.
+- **Length:** in hundredths of a second.
+- **Plays on:** `NOTE` starts the note and the program goes on, so notes on several voices make a chord. `PAUSE n` waits n hundredths (`WAIT` is taken by Applesoft).
+- **Waves:** `SINE`, `SQUARE`, `SAW`, `TRIANGLE`, `NOISE`, or a number: the address in the chip's memory of a wave you `POKE`d yourself. The 5 waves are one table each (256 bytes) at the top of the chip's memory, shared by all voices.
+
 ## Open questions
 
 None yet.

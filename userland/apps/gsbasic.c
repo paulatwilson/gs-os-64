@@ -542,7 +542,9 @@ static char doc_regs[320];                    /* registers written, not yet sent
 static int doc_regs_len;
 static u8 doc_mem[128];                       /* memory written, from doc_mem_at */
 static int doc_mem_len, doc_mem_at;
-static bool in_front = true, doc_behind;      /* GS/Term's copy is out of date */
+static bool in_front = true, doc_behind;
+#define WAVES_AT 0xEC00                       /* our commands' waves, to the top (see WAVE) */
+static u8 waves_made;                         /* which of them are in the chip's memory */      /* GS/Term's copy is out of date */
 static u8 doc_pages[256];                     /* memory pages written while behind */
 
 static bool doc_make(void)
@@ -728,16 +730,110 @@ static void glu_poke(int addr, int v)
     case 0xC03E: glu_addr = (u16)((glu_addr & 0xff00) | v); return;
     case 0xC03F: glu_addr = (u16)((glu_addr & 0xff) | v << 8); return;
     }
-    if (glu_ctrl & 0x40)
+    if (glu_ctrl & 0x40) {
+        if (glu_addr >= WAVES_AT)
+            waves_made = 0;                   /* our waves written over: make them again when used */
         doc_mem_write(glu_addr, (u8)v);
-    else
+    } else {
         doc_reg_write(glu_addr & 0xff, (u8)v);
+    }
     if (glu_ctrl & 0x20)
         glu_addr++;
 }
 
+/* ---- Sound: our own commands, on the same chip ----
+ *   WAVE v,"SINE"      voice v (1 to 32) plays SINE, SQUARE, SAW,
+ *                      TRIANGLE or NOISE from the next NOTE on
+ *   WAVE v,addr[,size] or a wave of your own in the chip's memory
+ *                      (size 256 to 32768 bytes; addr a whole number
+ *                      of sizes)
+ *   VOLUME v,n         0 to 15, at once (12 to start with)
+ *   NOTE v,pitch[,len] pitch a note name ("A4", "C#5", "Bb3", or "EB4")
+ *                      or Hz; 0 stops the voice. len in hundredths of a
+ *                      second; left out or 0, it plays on. The program
+ *                      doesn't wait
+ *   PAUSE n            waits n hundredths of a second
+ * Voices 1 to 32 are the chip's 0 to 31, so POKE can change them too.
+ * Our waves sit at the top of the chip's memory ($EC00 up), written when
+ * first used: SINE, SQUARE, SAW and TRIANGLE 256 bytes each, NOISE 4 KB.
+ * Notes are stopped on time by the statements, by PAUSE, and while
+ * keys are waited for. */
+enum { WAVE_SINE, WAVE_SQUARE, WAVE_SAW, WAVE_TRIANGLE, WAVE_NOISE };
+static const char *const wave_names[] = { "SINE", "SQUARE", "SAW", "TRIANGLE", "NOISE" };
+static struct {
+    u8 page, size;                            /* table start (register $80) and size (256 << size) */
+    bool noise, set;                          /* set: WAVE was used */
+    u8 volume;                                /* 0 to 15 */
+    u64 end;                                  /* ms the note stops, or 0 */
+} voice[32];
+static u64 notes_next;                        /* the first note's end, or 0 */
+
+static void make_wave(int w)
+{
+    if (waves_made & 1 << w)
+        return;
+    waves_made |= (u8)(1 << w);
+    if (w == WAVE_NOISE) {
+        u32 r = 0x2545F491;
+        for (int i = 0; i < 4096; i++) {
+            r ^= r << 13;
+            r ^= r >> 17;
+            r ^= r << 5;
+            doc_mem_write(0xF000 + i, (u8)(1 + r % 255));   /* never 0: that stops the voice */
+        }
+        return;
+    }
+    for (int i = 0; i < 256; i++) {
+        int b;
+        switch (w) {
+        case WAVE_SINE:   b = 128 + (int)floor(127 * sin(i * 3.14159265358979 / 128) + 0.5); break;
+        case WAVE_SQUARE: b = i < 128 ? 224 : 32; break;
+        case WAVE_SAW:    b = 1 + i * 254 / 255; break;
+        default:          b = i < 128 ? 1 + i * 2 : 255 - (i - 128) * 2; break;
+        }
+        doc_mem_write(WAVES_AT + w * 256 + i, (u8)b);
+    }
+}
+
+static void set_wave(int o, int w)
+{
+    voice[o].noise = w == WAVE_NOISE;
+    voice[o].page = (u8)(w == WAVE_NOISE ? 0xF0 : (WAVES_AT >> 8) + w);
+    voice[o].size = w == WAVE_NOISE ? 4 : 0;
+    voice[o].set = true;
+}
+
+static void voice_stop(int o)
+{
+    doc_catch_up();
+    doc_reg_write(0xA0 + o, doc->reg[0xA0 + o] | 1);
+    voice[o].end = 0;
+}
+
+static void notes_due(void)                   /* stops the notes whose time is up */
+{
+    if (!notes_next)
+        return;
+    u64 now = gs_uptime();
+    if (now < notes_next)
+        return;
+    notes_next = 0;
+    for (int o = 0; o < 32; o++) {
+        if (voice[o].end && voice[o].end <= now)
+            voice_stop(o);
+        if (voice[o].end && (!notes_next || voice[o].end < notes_next))
+            notes_next = voice[o].end;
+    }
+    doc_flush();
+    flush();
+}
+
+
 static void statement_time(void)              /* after each statement */
 {
+    static u8 n;
+    if (notes_next && !(++n & 7))
+        notes_due();
     if (doc_regs_len)
         doc_flush();
     vclock += 1000;
@@ -1649,6 +1745,7 @@ static void poll_keys(void)
 {
     if (doc)
         check_front();                        /* the sound chip may need sending again */
+    notes_due();
     flush();
     for (;;) {
         int k = gs_get_key(0);
@@ -1668,11 +1765,17 @@ static int wait_key(void)
         }
         if (keys_waiting())
             return pop_key();
+        notes_due();
         sound_end();
         doc_flush();
         flush();
         show_cursor(true);
-        take_key(gs_get_key(GS_FOREVER));
+        u64 t = GS_FOREVER, now = notes_next ? gs_uptime() : 0;
+        if (notes_next)
+            t = notes_next > now ? notes_next - now : 1;
+        int k = gs_get_key(t);
+        if (k)                                /* 0: a note is due */
+            take_key(k);
         if (doc)
             check_front();
     }
@@ -1900,7 +2003,9 @@ static bool parse_number(const char *s, int n, bool spaces, double *out, int *us
     X(RIGHT, "RIGHT$") X(MID, "MID$") X(HSCRN, "HSCRN") \
     /* ours: the double modes and Super Hi-Res (docs/basic-spec.md), and ProDOS's BYE and CATALOG */ \
     X(DGR, "DGR") X(DHGR, "DHGR") X(DHGRBW, "DHGRBW") X(SHGR, "SHGR") X(SHCOLOR, "SHCOLOR=") \
-    X(SHPLOT, "SHPLOT") X(PALETTE, "PALETTE") X(BYE, "BYE") X(CATALOG, "CATALOG")
+    X(SHPLOT, "SHPLOT") X(PALETTE, "PALETTE") X(BYE, "BYE") X(CATALOG, "CATALOG") \
+    /* ours: sound (Stage 7, part 4) */ \
+    X(WAVE, "WAVE") X(NOTE, "NOTE") X(VOLUME, "VOLUME") X(PAUSE, "PAUSE")
 
 enum {
     K_BEFORE_FIRST = 0x7f,
@@ -3864,6 +3969,168 @@ static void do_pr(void)
         pr_slot(slot);
 }
 
+static void do_pause(void)
+{
+    int n = int_expr(0, 360000);
+    if (failed)
+        return;
+    sound_end();
+    doc_flush();
+    vclock += (u64)n * 10000;
+    u64 end = gs_uptime() + (u64)n * 10;
+    for (;;) {
+        poll_keys();                          /* sends what's waiting, and stops notes due */
+        if (break_pending) {
+            break_pending = false;
+            ip = stmt_start;
+            fail(E_BREAK);
+            return;
+        }
+        u64 now = gs_uptime();
+        if (now >= end)
+            return;
+        u64 t = end - now;
+        if (notes_next && notes_next > now && notes_next - now < t)
+            t = notes_next - now;
+        int k = gs_get_key(t);                /* a key ends the wait early, to be seen */
+        if (k)
+            take_key(k);
+    }
+}
+
+/* WAVE, VOLUME, NOTE and PAUSE: see "Sound: our own commands". */
+static int voice_expr(void)                   /* 1 to 32, as the chip's 0 to 31 */
+{
+    int v = int_expr(1, 32);
+    return failed || !doc_make() ? -1 : v - 1;
+}
+
+static void do_wave(void)
+{
+    int o = voice_expr();
+    if (o < 0 || !expect(','))
+        return;
+    val w = expr();
+    if (failed)
+        return;
+    if (w.is_str) {
+        for (int i = 0; i < 5; i++)
+            if (w.len == (int)strlen(wave_names[i]) && !memcmp(w.s, wave_names[i], (usize)w.len)) {
+                set_wave(o, i);
+                return;
+            }
+        fail(E_ILLEGAL_QUANTITY);
+        return;
+    }
+    int addr = to_int(w.n, 0, 65535), size = 256;
+    if (!failed && *ip == ',') {
+        ip++;
+        size = int_expr(256, 32768);
+    }
+    int n = 0;
+    while (256 << n < size)
+        n++;
+    if (failed || 256 << n != size || addr % size) {
+        fail(E_ILLEGAL_QUANTITY);
+        return;
+    }
+    voice[o].noise = false;
+    voice[o].page = (u8)(addr >> 8);
+    voice[o].size = (u8)n;
+    voice[o].set = true;
+}
+
+static void do_volume(void)
+{
+    int o = voice_expr();
+    if (o < 0 || !expect(','))
+        return;
+    int n = int_expr(0, 15);
+    if (failed)
+        return;
+    voice[o].volume = (u8)(n + 1);            /* 0 means never set */
+    doc_reg_write(0x40 + o, (u8)(n * 17));
+}
+
+/* A note name as Hz: a letter, then # or + (sharp) or B, b or - (flat),
+ * then the octave (4 if left out: "A" is 440 Hz). 0 if it isn't one. */
+static double note_hz(const char *s, int len)
+{
+    static const int semis[7] = { 9, 11, 0, 2, 4, 5, 7 };   /* A to G, from C */
+    int i = 0;
+    if (len < 1)
+        return 0;
+    int c = upper((u8)s[i++]);
+    if (c < 'A' || c > 'G')
+        return 0;
+    int semi = semis[c - 'A'];
+    for (; i < len && (s[i] == '#' || s[i] == '+' || s[i] == 'B' || s[i] == 'b' || s[i] == '-'); i++)
+        semi += s[i] == '#' || s[i] == '+' ? 1 : -1;
+    int octave = 4;
+    if (i < len && is_digit(s[i]))
+        octave = s[i++] - '0';
+    if (i != len)
+        return 0;
+    return 440 * pow(2, (12 * (octave + 1) + semi - 69) / 12.0);
+}
+
+static void do_note(void)
+{
+    int o = voice_expr();
+    if (o < 0 || !expect(','))
+        return;
+    val p = expr();
+    if (failed)
+        return;
+    double hz = p.is_str ? note_hz(p.s, p.len) : p.n;
+    if (p.is_str && hz == 0)
+        fail(E_ILLEGAL_QUANTITY);
+    if (!p.is_str && (hz != hz || hz < 0 || hz > 100000))
+        fail(E_ILLEGAL_QUANTITY);
+    int len = 0;
+    if (!failed && *ip == ',') {
+        ip++;
+        len = int_expr(0, 360000);
+    }
+    if (failed)
+        return;
+    if (hz == 0) {
+        voice_stop(o);
+        return;
+    }
+    if (!voice[o].set)
+        set_wave(o, WAVE_SINE);
+    if (!voice[o].volume)
+        voice[o].volume = 13;                 /* 12, plus 1 */
+    if (voice[o].page >= WAVES_AT >> 8)
+        make_wave(voice[o].noise ? WAVE_NOISE : voice[o].page - (WAVES_AT >> 8));
+    /* The whole table goes round rate * f / 2^(17 + resolution) times a
+     * second, whatever its size. NOISE goes 16 times slower, so it has
+     * 256 bytes a cycle, as the other waves do. */
+    doc_catch_up();
+    double f = hz * 131072 / doc_rate(doc) / (voice[o].noise ? 16 : 1);
+    int res = 0;
+    while (res < 7 && f * 2 < 65535.5) {
+        f *= 2;
+        res++;
+    }
+    u32 fr = f > 65535 ? 65535 : (u32)(f + 0.5);
+    if (!fr)
+        fr = 1;
+    doc_reg_write(0x80 + o, voice[o].page);
+    doc_reg_write(0xC0 + o, (u8)(voice[o].size << 3 | res));
+    doc_reg_write(0x40 + o, (u8)((voice[o].volume - 1) * 17));
+    doc_reg_write(0x00 + o, (u8)fr);
+    doc_reg_write(0x20 + o, (u8)(fr >> 8));
+    doc_reg_write(0xA0 + o, 0);               /* free-run, from the start if it was stopped */
+    voice[o].end = 0;
+    if (len) {
+        voice[o].end = gs_uptime() + (u64)len * 10;
+        if (!notes_next || voice[o].end < notes_next)
+            notes_next = voice[o].end;
+    }
+}
+
 static void do_wait(void)
 {
     int addr = address_expr(), mask = 0, flip = 0;
@@ -4268,6 +4535,10 @@ static void exec_statement(void)
         num_expr();                           /* memory isn't laid out as on an Apple II */
         break;
     case K_WAIT: do_wait(); break;
+    case K_WAVE: do_wave(); break;
+    case K_NOTE: do_note(); break;
+    case K_VOLUME: do_volume(); break;
+    case K_PAUSE: do_pause(); break;
     case K_BYE: quit_now(0); break;
     case K_CATALOG: do_catalog(NULL); break;
     default:

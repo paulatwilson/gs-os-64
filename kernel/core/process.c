@@ -484,7 +484,11 @@ static int load_segments(u64 *space, const u8 *image, u64 size)
         int err = write_into(space, ph->vaddr, image + ph->offset, ph->filesz);
         if (err)
             return err;
+        if (ph->flags & PF_X)                 /* its code: make sure the CPU sees it */
+            for (u64 va = first; va < ph->vaddr + ph->memsz; va += PAGE_SIZE)
+                arch_push_code((void *)(mmu_lookup(space, va, false) & ~(PAGE_SIZE - 1)), PAGE_SIZE);
     }
+    arch_code_ready();
     return GS_OK;
 }
 
