@@ -77,7 +77,7 @@ and the Toolbox for windowed programs.
   `Home/Apps` for everyone. Each clash keeps the date it was found.
   GS Edit runs as `gsedit` too, Defrag as `defrag`, and System
   Settings as `settings`.
-- **System Settings** (`/Apps/System Settings`, or `settings`): your own
+- **System Settings** (`/Main Drive/System/Utilities/System Settings`, or `settings`): your own
   settings, like macOS: panels down the left, the chosen one on the
   right. Appearance has your CLI colour and your picture for the login
   screen; Startup has CLI or GUI. Apps shows who
@@ -198,12 +198,12 @@ and the Toolbox for windowed programs.
 
   To see or change a run list without a text editor:
   ```
-  access "/Hard Disk/Apps/GS Edit"                     show it
-  access "/Hard Disk/Apps/GS Edit" run people + sam    sam may run it too
-  access "/Hard Disk/Apps/GS Edit" run people - sam    not any more
-  access "/Hard Disk/Apps/GS Edit" run groups + admin  so may admins
-  access "/Hard Disk/Apps/GS Edit" run owner           owner and owner group only
-  access "/Hard Disk/Apps/GS Edit" run open            anyone with X
+  access "/Main Drive/Apps/GS Edit"                     show it
+  access "/Main Drive/Apps/GS Edit" run people + sam    sam may run it too
+  access "/Main Drive/Apps/GS Edit" run people - sam    not any more
+  access "/Main Drive/Apps/GS Edit" run groups + admin  so may admins
+  access "/Main Drive/Apps/GS Edit" run owner           owner and owner group only
+  access "/Main Drive/Apps/GS Edit" run open            anyone with X
   ```
   Tab completes people and group names, and only real ones are taken.
   System Settings > Apps does the same with pop-ups. Changing a list
@@ -382,7 +382,7 @@ pointer); choose the size you want with `SCREEN=` instead.
 
 ## The disk image
 
-GS/OS 64's hard disk is the file `hard-disk.img`. It's made the first
+GS/OS 64's main drive is the file `hard-disk.img`. It's made the first
 time you build. After that, only the system files on it are
 updated, so anything GS/OS 64 saves is kept. Disks made by older
 versions are upgraded automatically.
@@ -400,6 +400,9 @@ build/tools/mkvol delete hard-disk.img "Documents/My Notes"
 build/tools/mkvol defrag hard-disk.img
 build/tools/mkvol app    hard-disk.img "Apps/My App" my-binary "my app" myapp "What it does"
 build/tools/mkvol names  hard-disk.img
+build/tools/mkvol volume hard-disk.img "Main Drive"   rename the drive, then run names
+build/tools/mkvol move   hard-disk.img "Apps/My App" System/Utilities
+build/tools/mkvol icon   hard-disk.img "Apps/My App" icon.svg
 build/tools/mkvol access hard-disk.img "Read Me" "-RUD- -R--- -R---"
 build/tools/mkvol lock   hard-disk.img "Read Me"
 ```
@@ -509,26 +512,28 @@ disk/              Files copied onto a new disk image (keyboards/: the
 On the disk:
 
 ```
-/Hard Disk/System/kernel          the kernel (SYS)
-/Hard Disk/System/init            the first program
-/Hard Disk/System/bootscreen      the startup screen
-/Hard Disk/System/windowserver    owns the screen, keyboard and pointer
-/Hard Disk/System/Keyboards/      keyboard layouts (JSON): British (Mac), British, US
-/Hard Disk/System/login           login and first-time setup
-/Hard Disk/System/loginwindow     the login screen
-/Hard Disk/System/shell           the shell
-/Hard Disk/System/taskmenu        the task menu (Ctrl-T)
-/Hard Disk/System/nameupdate      keeps System/Names up to date (runs as owner)
-/Hard Disk/System/Names           the list of command and app names (hidden)
-/Hard Disk/System/Accounts        user accounts (system and admins only)
-/Hard Disk/System/File Types      the known file types (admins can add)
-/Hard Disk/Users/<name>           each user's private home
-/Hard Disk/System/Startup/        start-up items (tidy)
-/Hard Disk/System/Fonts/          Ada.64 and Ada.64 Mono (TrueType)
-/Hard Disk/System/Sounds/Startup  the startup chime (WAV)
-/Hard Disk/System/Pictures/People/ the people's pictures (SVG), one each on the login screen
-/Hard Disk/System/Commands/       one package per command (program locked)
-/Hard Disk/Apps/Defrag            the Defrag app (an APP package)
+/Main Drive/System/kernel          the kernel (SYS)
+/Main Drive/System/init            the first program
+/Main Drive/System/bootscreen      the startup screen
+/Main Drive/System/windowserver    owns the screen, keyboard and pointer
+/Main Drive/System/Keyboards/      keyboard layouts (JSON): British (Mac), British, US
+/Main Drive/System/login           login and first-time setup
+/Main Drive/System/loginwindow     the login screen
+/Main Drive/System/shell           the shell
+/Main Drive/System/taskmenu        the task menu (Ctrl-T)
+/Main Drive/System/nameupdate      keeps System/Names up to date (runs as owner)
+/Main Drive/System/Names           the list of command and app names (hidden)
+/Main Drive/System/Accounts        user accounts (system and admins only)
+/Main Drive/System/File Types      the known file types (admins can add)
+/Main Drive/Users/<name>           each user's private home
+/Main Drive/System/Startup/        start-up items (tidy)
+/Main Drive/System/Fonts/          Ada.64 and Ada.64 Mono (TrueType)
+/Main Drive/System/Sounds/Startup  the startup chime (WAV)
+/Main Drive/System/Pictures/People/ the people's pictures (SVG), one each on the login screen
+/Main Drive/System/Commands/       one package per command (program locked)
+/Main Drive/System/Utilities/     the system's apps: Scout, System Settings, Defrag
+/Main Drive/System/Icons/         the standard icons (SVG): folders, drives, Bin, documents
+/Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC
 ```
 
 ## Writing your own program
@@ -608,7 +613,7 @@ badge in a menu bar at the top. Click one (or use the arrow keys), type
 the password and press Return. The badge's menu has Restart and Shut
 Down. Serial still works: Terminal keeps quiet while GS/OS is on the
 screen, and Return there brings the serial login back.
-Next: windows, the Finder and menus.
+Phase 4 continues with window resizing and [Scout](docs/scout-spec.md), the desktop file manager. Scout's first build browses folders in a list and launches apps from the desktop.
 
 ## Licence
 

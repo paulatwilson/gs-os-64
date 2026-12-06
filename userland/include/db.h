@@ -3,7 +3,7 @@
  * common/include/gsdb.h for its layout); mkvol uses the same code.
  *
  *     int err;
- *     gs_db *db = gs_db_open("/Hard Disk/System/Names", GS_DB_READ, &err);
+ *     gs_db *db = gs_db_open("/Main Drive/System/Names", GS_DB_READ, &err);
  *     gs_db_record r;
  *     if (gs_db_find(db, "cat", &r) == GS_OK)
  *         ... r.field[0] is "cat", r.field[1] the next field ...

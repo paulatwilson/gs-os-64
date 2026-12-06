@@ -2,7 +2,7 @@
  * Shared, unchanged, by the kernel, the boot loader and the Mac tools.
  *
  * A modern take on the ProDOS volume:
- *   - The volume's name is the name of its root folder: /Hard Disk
+ *   - The volume's name is the name of its root folder: /Main Drive
  *   - Like ProDOS, a folder holds each file's details directly
  *   - Every file has a type (up to 5 characters) instead of an extension
  *   - Every file has two forks: data, and resources (icons, menus...)

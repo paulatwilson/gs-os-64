@@ -207,6 +207,7 @@ static void list_apps(void)
     struct gs_names_where w;
     gs_names_where(&w);
     app_count = 0;
+    read_apps(w.utilities, "System");
     read_apps(w.apps, "Apps");
     read_apps(w.home_apps, "Your Apps");
     read_apps(w.commands, "Command");

@@ -14,7 +14,7 @@
  *   │  Documents       notes.txt                TXT     2 KB    │
  *   │  Desktop         todo.md                  MD      1 KB    │
  *   │  Apps                                                     │
- *   │  ▪ Hard Disk                                              │
+ *   │  ▪ Main Drive                                              │
  *   │                                                           │
  *   │                                  [ Cancel ]  [< Open >]   │
  *   │  ← Up a folder  → Into a folder  Tab Next  Esc Cancel     │
@@ -35,7 +35,7 @@
  * shell's current folder the first time (Paul's decision). Save As on a
  * file that has a folder in its name starts in that folder.
  *
- * Paths given back are full ones, "/Hard Disk/Users/paul/notes.txt",
+ * Paths given back are full ones, "/Main Drive/Users/paul/notes.txt",
  * not "Home/notes.txt": the system doesn't know "Home" (only the shell
  * does). The folder line shows "Home/…" to match the shell's prompt. */
 
@@ -125,7 +125,7 @@ static bool join(char *out, usize size, const char *folder, const char *name)
     return true;
 }
 
-/* The disk's root is "/Hard Disk": the one path with a single slash. */
+/* The disk's root is "/Main Drive": the one path with a single slash. */
 static bool at_root(const char *path)
 {
     return path[0] == '/' && !strchr(path + 1, '/');
@@ -697,7 +697,7 @@ static void place(struct sf *sf)
     sf->d->columns = w;
 
     int top = sf->saving ? 3 : 2;
-    int side = w >= 50 ? 16 : 13;   /* room for "Documents", "▪ Hard Disk" */
+    int side = w >= 50 ? 16 : 13;   /* room for "Documents", "▪ Main Drive" */
     sf->prompt->columns = w - 1;
     if (sf->field) {
         sf->field->column = 1;      /* inside its [ ] */
@@ -765,7 +765,7 @@ bool tb_save_file(const char *prompt, const char *suggested, char *path, usize m
         sf->home[0] = '\0';
     fill_places(sf);
 
-    /* "notes.txt", or "/Hard Disk/Users/paul/notes.txt" for Save As on
+    /* "notes.txt", or "/Main Drive/Users/paul/notes.txt" for Save As on
      * a file already open: then start in its folder. */
     const char *name = suggested ? path_name(suggested) : "";
     char wanted[SF_PATH] = "";

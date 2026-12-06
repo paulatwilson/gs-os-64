@@ -112,6 +112,7 @@ bool gsnames_alias_ok(const char *a)
 const char *gsnames_place_text(int place)
 {
     return place == GSNAMES_COMMANDS ? "System/Commands" :
+           place == GSNAMES_UTILITIES ? "System/Utilities" :
            place == GSNAMES_APPS ? "Apps" : "Home/Apps";
 }
 
@@ -417,8 +418,10 @@ add:;
                 number_text(u->now, found);
             }
             bool command = same(s.field[GSNAMES_F_PLACE], gsnames_place_text(GSNAMES_COMMANDS));
+            bool utility = same(s.field[GSNAMES_F_PLACE], gsnames_place_text(GSNAMES_UTILITIES));
             say(u->r, !known, command ?
-                "%s wants the name \"%s\", which the system command %s has" :
+                "%s wants the name \"%s\", which the system command %s has" : utility ?
+                "%s wants the name \"%s\", which the system app %s has" :
                 "%s wants the name \"%s\", which %s in /Apps has for everyone",
                 p->path, name, clash_path);
         }

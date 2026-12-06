@@ -2,6 +2,10 @@
  * Uses exactly the same filesystem code as GS/OS 64 itself.
  *
  *   mkvol new    <image> <size MB> <volume name>
+ *   mkvol volume <image> <new name>   rename the volume (its root folder)
+ *   mkvol move   <image> <path> <to folder>   move an item, keeping its name
+ *   mkvol icon   <image> <package> <SVG file>  give an app package its icon
+ *                (the hidden SVG file Icon inside it; docs/names-spec.md)
  *   mkvol folder <image> <path>
  *   mkvol add    <image> <Mac file> <path> <TYPE>
  *   mkvol get    <image> <path> <Mac file>
@@ -599,7 +603,7 @@ static void set_package_run_list(const char *app, const char *key, const char *s
 /* ---- System/Names ----
  * The same rules GS/OS's System/nameupdate uses (common/gsnames.c), so a disk
  * made on the Mac starts with its list ready. Paths in the list are full,
- * as GS/OS writes them: "/Hard Disk/System/Commands/catalog". */
+ * as GS/OS writes them: "/Main Drive/System/Commands/catalog". */
 
 static void names_say(void *ctx, const char *message, bool is_new)
 {
@@ -648,6 +652,7 @@ static void update_names(void)
     struct gsnames_package *pkgs = NULL;
     usize count = 0;
     read_place("System/Commands", GSNAMES_COMMANDS, &pkgs, &count);
+    read_place("System/Utilities", GSNAMES_UTILITIES, &pkgs, &count);
     read_place("Apps", GSNAMES_APPS, &pkgs, &count);
 
     const char *list = "System/Names";
@@ -696,6 +701,9 @@ static void usage(void)
     fprintf(stderr,
         "usage:\n"
         "  mkvol new    <image> <size MB> <volume name>\n"
+        "  mkvol volume <image> <new name>\n"
+        "  mkvol move   <image> <path> <to folder>\n"
+        "  mkvol icon   <image> <package> <SVG file>\n"
         "  mkvol folder <image> <path>\n"
         "  mkvol add    <image> <Mac file> <path> [TYPE]   (no TYPE: worked out)\n"
         "  mkvol get    <image> <path> <Mac file>\n"
@@ -725,6 +733,55 @@ int main(int argc, char **argv)
         open_image(image, true, strtoull(argv[3], NULL, 10));
         if ((err = gsfs_format(&fs, &dev, argv[4], clock_now)))
             die("format", err);
+    } else if (!strcmp(cmd, "volume") && argc == 4) {
+        mount_image(image);
+        if ((err = gsfs_rename_volume(&fs, argv[3])))
+            die(argv[3], err);
+    } else if (!strcmp(cmd, "move") && argc == 5) {
+        /* The folder is made if it's missing. A package keeps its id and
+         * its run lists, as it's the same folder. */
+        mount_image(image);
+        struct gsfs_node n, to;
+        if ((err = gsfs_lookup(&fs, argv[3], &n)))
+            die(argv[3], err);
+        err = gsfs_lookup(&fs, argv[4], &to);
+        if (err == GSFS_ERR_NOT_FOUND)
+            err = gsfs_create_path(&fs, argv[4], NULL, GSFS_F_FOLDER, &to);
+        if (err)
+            die(argv[4], err);
+        if ((err = gsfs_move(&fs, &n, &to, n.e.name)))
+            die(argv[3], err);
+    } else if (!strcmp(cmd, "icon") && argc == 5) {
+        /* An app's icon: the hidden file Icon at the top of its package,
+         * an SVG of at most 64 KB (docs/names-spec.md, Icon). */
+        mount_image(image);
+        struct gsfs_node pkg, n;
+        if ((err = gsfs_lookup(&fs, argv[3], &pkg)))
+            die(argv[3], err);
+        if (!(pkg.e.flags & GSFS_F_FOLDER) || strncmp(pkg.e.type, "APP", GSFS_TYPE_MAX) != 0) {
+            fprintf(stderr, "mkvol: %s isn't an app package\n", argv[3]);
+            return 1;
+        }
+        u64 len;
+        char *data = slurp(argv[4], &len);
+        if (len > 64 * 1024 || !memmem(data, len, "<svg", 4)) {
+            fprintf(stderr, "mkvol: %s isn't an SVG of 64 KB or less\n", argv[4]);
+            return 1;
+        }
+        char path[2 * GSFS_NAME_MAX + 8];
+        snprintf(path, sizeof(path), "%s/Icon", argv[3]);
+        err = gsfs_lookup(&fs, path, &n);
+        if (err == GSFS_ERR_NOT_FOUND)
+            err = gsfs_create_path(&fs, path, "SVG", 0, &n);
+        if (!err && strncmp(n.e.type, "SVG", GSFS_TYPE_MAX) != 0)
+            err = gsfs_set_type(&fs, &n, "SVG");
+        if (!err)
+            err = gsfs_write_all(&fs, &n, GSFS_DATA, data, len);
+        if (!err && !(n.e.flags & GSFS_F_INVISIBLE))
+            err = gsfs_set_flags(&fs, &n, GSFS_F_INVISIBLE, 0);
+        if (err)
+            die(path, err);
+        free(data);
     } else if (!strcmp(cmd, "folder") && argc == 4) {
         mount_image(image);
         struct gsfs_node n;

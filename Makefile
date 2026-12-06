@@ -152,14 +152,21 @@ $(MKVOL): $(MKVOL_SRCS) common/include/gsfs.h common/include/gsfs_format.h \
 # updated, so files saved by GS/OS 64 are kept between builds.
 # Ada.64 Mono is built by the same rule as Ada.64 (see "fonts" below);
 # its name has a space, so make is only told about Ada.64.
+# Files for everyone, in /Common (BASIC programs and the like).
+COMMON_FILES := $(wildcard disk/common/*)
+
 # Keyboard layouts (JSON): each goes on the disk under its own "name".
 KEYBOARDS := $(wildcard disk/keyboards/*.json)
 
+# Icons (SVG): the standard ones listed in disk/icons/standard.txt go in
+# System/Icons; each app gets its own as the hidden Icon in its package.
+ICONS := $(wildcard disk/icons/*.svg) disk/icons/standard.txt
+
 $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
-         $(BUILD)/sounds/Startup.wav $(BUILD)/pictures/ok $(KEYBOARDS)
+         $(BUILD)/sounds/Startup.wav $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
-	  $(MKVOL) new $@ 64 "Hard Disk" && \
+	  $(MKVOL) new $@ 64 "Main Drive" && \
 	  for d in System Apps Users; do $(MKVOL) folder $@ $$d; done && \
 	  $(MKVOL) add $@ disk/readme.txt "Read Me" TXT; \
 	fi
@@ -222,13 +229,41 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	  $(MKVOL) lock $@ System/Commands/$$c/$$c || exit 1; \
 	done
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
-	@$(MKVOL) app $@ Apps/Defrag $(BUILD)/programs/defrag defrag defrag
+	@# The system's own apps live in System/Utilities (Paul's choice, 6 Dec
+	@# 2026). Older disks had them in Apps: they're moved, so each keeps its
+	@# id and any run list changed in GS/OS.
+	@$(MKVOL) folder $@ System/Utilities
+	@for a in Defrag "System Settings" Scout; do \
+	  $(MKVOL) move $@ "Apps/$$a" System/Utilities 2>/dev/null || true; \
+	done
+	@$(MKVOL) app $@ System/Utilities/Defrag $(BUILD)/programs/defrag defrag defrag
+	@$(MKVOL) app $@ "System/Utilities/System Settings" $(BUILD)/programs/settings settings settings
+	@$(MKVOL) app $@ System/Utilities/Scout $(BUILD)/programs/scout scout scout "Browse disks and folders, and open apps"
 	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@$(MKVOL) app $@ "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
-	@$(MKVOL) app $@ "Apps/System Settings" $(BUILD)/programs/settings settings settings
 	@$(MKVOL) app $@ "Apps/Window Test" $(BUILD)/programs/windowtest windowtest windowtest "Three test windows for the desktop (temporary)"
+	@# Icons: the standard ones, then each app's own.
+	@$(MKVOL) folder $@ System/Icons
+	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \
+	  $(MKVOL) add $@ "disk/icons/$$f.svg" "System/Icons/$$n" SVG || exit 1; \
+	done
+	@$(MKVOL) icon $@ System/Utilities/Defrag disk/icons/app-defrag.svg
+	@$(MKVOL) icon $@ "System/Utilities/System Settings" disk/icons/app-settings.svg
+	@$(MKVOL) icon $@ System/Utilities/Scout disk/icons/app-scout.svg
+	@$(MKVOL) icon $@ "Apps/GS Edit" disk/icons/app-gsedit.svg
+	@$(MKVOL) icon $@ "Apps/GS BASIC" disk/icons/app-gsbasic.svg
+	@$(MKVOL) icon $@ "Apps/Window Test" disk/icons/app-windowtest.svg
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
+	@# Common: files for everyone. Everyone may read; only admins write
+	@# (admins pass every access check). Each file in disk/common goes on.
+	@$(MKVOL) folder $@ Common
+	@$(MKVOL) access $@ Common "CRUD- -R--- -R---"
+	@for f in $(COMMON_FILES); do \
+	  n="$$(basename "$$f")"; \
+	  $(MKVOL) add $@ "$$f" "Common/$$n" TXT && \
+	  $(MKVOL) access $@ "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
+	done
 	@$(MKVOL) names $@
 	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings and Window Test apps, and System/Names"
 	@touch $@

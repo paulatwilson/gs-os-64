@@ -19,7 +19,7 @@
 #define PROGRAM_MAX   (16UL * 1024 * 1024)
 #define MAX_ARGS      32
 
-static char volume_root[GSFS_NAME_MAX + 2];    /* "/Hard Disk" */
+static char volume_root[GSFS_NAME_MAX + 2];    /* "/Main Drive" */
 
 #define MAX_EXITS 32
 static struct { int id; int code; bool used; } exits[MAX_EXITS];

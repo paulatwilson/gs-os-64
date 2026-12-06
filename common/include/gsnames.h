@@ -7,7 +7,7 @@
  *   1 kind        "name" (the app's full name) or "alias"
  *   2 id          the package's id; "path:<path>" if it has none
  *   3 path        where the package is
- *   4 place       "System/Commands", "Apps" or "Home/Apps"
+ *   4 place       "System/Commands", "System/Utilities", "Apps" or "Home/Apps"
  *   5 first seen  when this package got the name (seconds since 1970)
  *   6 clash id    another package that wants this name, or ""
  *   7 clash path  where that package is, or ""
@@ -28,6 +28,7 @@
 
 enum {
     GSNAMES_COMMANDS,             /* System/Commands: always wins */
+    GSNAMES_UTILITIES,            /* System/Utilities: the system's own apps, always win too */
     GSNAMES_APPS,                 /* /Apps */
     GSNAMES_HOME_APPS,            /* Home/Apps */
 };

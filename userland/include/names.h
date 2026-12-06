@@ -20,10 +20,11 @@
 
 /* Where everything is, on the startup disk and for this user. */
 struct gs_names_where {
-    char commands[GSNAMES_PATH_MAX];     /* /Hard Disk/System/Commands */
-    char apps[GSNAMES_PATH_MAX];         /* /Hard Disk/Apps */
+    char commands[GSNAMES_PATH_MAX];     /* /Main Drive/System/Commands */
+    char utilities[GSNAMES_PATH_MAX];    /* /Main Drive/System/Utilities */
+    char apps[GSNAMES_PATH_MAX];         /* /Main Drive/Apps */
     char home_apps[GSNAMES_PATH_MAX];    /* Home/Apps, in full */
-    char system_list[GSNAMES_PATH_MAX];  /* /Hard Disk/System/Names */
+    char system_list[GSNAMES_PATH_MAX];  /* /Main Drive/System/Names */
     char home_list[GSNAMES_PATH_MAX];    /* Home/Settings/Names, in full */
 };
 void gs_names_where(struct gs_names_where *w);
@@ -89,7 +90,7 @@ struct gs_names_entry {
     const char *name;                    /* "catalog", "cat" */
     bool        alias;                   /* false for the full name */
     const char *id, *path;               /* the package */
-    int         place;                   /* GSNAMES_COMMANDS, _APPS or _HOME_APPS */
+    int         place;                   /* GSNAMES_COMMANDS, _UTILITIES, _APPS or _HOME_APPS */
 };
 void gs_names_list(void (*fn)(void *ctx, const struct gs_names_entry *e), void *ctx,
                    struct gs_names_trouble *t);

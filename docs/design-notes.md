@@ -30,7 +30,7 @@ GS/OS 64 is written in C, with a little assembly where the hardware needs it, an
 GS/OS 64 has two modes, and supports several users with their own logins.
 
 - **CLI mode:** text only, for people who just want a command line
-- **Desktop mode:** the full graphical Finder
+- **Desktop mode:** the graphical desktop with Scout, the file manager
 - **Switching:** the default mode comes from settings; you can swap between CLI and Desktop at any time while running
 - **Startup screen:** dark screen, the disk badge in the centre, "GS/OS 64" beneath with a cursor (the Apple IIe's checkerboard) flashing twice a second after the 4, and a slim progress bar that fills in the rainbow colours
 - **Boot chime:** original, plays at startup: "Swell", E-flat major seventh with a ninth, a mellow organ-like swell (Paul's choice, 5 Dec 2026). A standard WAV, `System/Sounds/Startup`, built on the Mac from `sounds/startup.py`
@@ -62,7 +62,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - New items start as: folders `CRUD- -R--- -R---`, files `-RUD- -R--- -R---`, programs `-RUDX -R--X -R--X`, APP packages `CRUDX -R--X -R--X`
 - A program needs X to run; with no X for anyone, not even an admin can run it
 - Homes (`Users/<name>`) are `CRUD- ----- -----`, private all the way down. Each has `Apps`, `Desktop`, `Documents`, `Settings` and `Startup`, added at login if missing (`Settings` is private: `CRUD- ----- -----`)
-- Apps: `/Apps` is for everyone and only admins install there; `Home/Apps` is just for you. Whoever installs an app owns it, so they can always delete it
+- Apps: `/Apps` is for everyone and only admins install there; `Home/Apps` is just for you. The system's own apps (Scout, System Settings, Defrag) are in `System/Utilities` (Paul's choice, 6 Dec 2026). Whoever installs an app owns it, so they can always delete it
 - Admins can do everything, with no second password prompt (a sudo-style confirmation could come later), except run a package whose run list leaves them out (below)
 - A "run as owner" flag (like Unix setuid) lets `password` update the accounts file for ordinary users; only admins may set it
 - Login runs as the system; it starts the user's task menu, their `Home/Startup` items and their first shell, then any more shells they ask for. `logout` stops everything they started
@@ -174,7 +174,7 @@ The command line is based on ProDOS, with modern long file names.
 
 - Type a program's name and it runs, if its type is BIN or APP; a script (EXEC) runs the same way. No ProDOS dash needed
 - SYS programs are part of the system: typing one's name says so instead of running it, and Tab doesn't offer them
-- Search order (from 5 Dec 2026, names step 7): the built-ins, then the name lists (`System/Commands`, then `/Apps`, then `Home/Apps` with your "use mine" answers), then the current folder last, so a file there can't stand in for a real command. A name with a `/` runs from that path
+- Search order (from 5 Dec 2026, names step 7): the built-ins, then the name lists (`System/Commands`, then `System/Utilities`, then `/Apps`, then `Home/Apps` with your "use mine" answers), then the current folder last, so a file there can't stand in for a real command. A name with a `/` runs from that path
 - **Names and aliases (designed 5 Dec 2026, all 9 steps built):** full design in `docs/names-spec.md`. Every command becomes an APP package whose `package.info` lists its name, aliases and a random id; no installer; `System/Commands` names always win, then `/Apps`, then `Home/Apps`; the current folder moves to last; the 3-letter guess goes; the name lists are `System/Names` and `Home/Settings/Names`, kept in a small Btrieve-style libgs database. Build steps 1 to 6 (folder dates, `package.info` format, the database library, the libgs names code, `System/names` (now `System/nameupdate`), `mkvol`) done 5 Dec 2026. Every command is now a package with its program locked inside; its aliases and description are two lines in the comment at the top of its `.c` file, which the Makefile passes to `mkvol app` (Paul's choice). `mkvol app` replaces a plain program from an older disk with its package (Paul's choice), and `mkvol names` writes `System/Names`. `System/nameupdate` runs at startup, and the shell starts it before a command when `System/Commands` or `/Apps` has changed. A package with no id uses its path as its id, so it still works (Paul's choice); renaming or moving it then counts as a new app. Step 7 done 5 Dec 2026: the shell looks names up in the lists, keeps your own list up to date, asks "use mine?" once, and Tab offers names from the lists. If a list can't be read, the shell looks in its folders by full name, with a grey note (Paul's choice). A script (`exec`) never asks "use mine?": it uses No for now and the question waits for the prompt (Paul's choice). Plain programs (not packages) in `/Apps` and `Home/Apps` are no longer found by name (Paul's choice: every app is a package). Step 8 done 5 Dec 2026: the `names` command shows clashes (`names -a` adds every name; Paul's choice), `help` builds its list from `System/Names` and each command's `description =` line, and the first shell after login notes clashes found since your last login (Paul's choices: each clash keeps the date it was found; the first shell prints the note, after waiting for the startup check). To free the name for the command, the updater `System/names` became `System/nameupdate` (Paul's choice). Step 9 done 5 Dec 2026: GS Edit runs as `gsedit`
 
 **Commands**
@@ -290,13 +290,16 @@ Windows keep the GS/OS parts, drawn flat and dark.
 - Scroll bar: slim pill over the content, no arrows
 - Resize grip in the bottom-right corner
 
-## Finder, folders and Bin
+## Scout, folders and Bin
 
-The file manager keeps the name Finder, and folders are colour-coded automatically.
+[Scout](scout-spec.md) is the desktop file manager. Folders are colour-coded automatically.
+
+The first build uses a Toolbox list to browse folders and launch apps. The desktop icons and folder colours are planned.
 
 - Disk icons stack down the right of the desktop, each with its own colour
 - The Bin sits bottom right, under the disks
 - The Bin changes when full: lid tips open, coloured scraps show
+- Scout draws and handles the disk and Bin icons on a layer the window server keeps behind ordinary windows
 - Empty the Bin from the Special menu
 - Plain folders take the colour of what is mostly inside them
 - Users can change any folder's colour; their choice always wins
@@ -304,20 +307,20 @@ The file manager keeps the name Finder, and folders are colour-coded automatical
 | Folder type | Colour | Icon |
 | --- | --- | --- |
 | System | Blue | Gear |
-| Apps | Orange | Diamond |
-| Documents | Purple | Page |
+| Apps | Orange | Box |
+| Documents | Purple | Page with lines |
 | Games | Green | Gamepad |
 | Music | Red | Note |
 | Pictures | Yellow | Mountains |
 
-**Finder menus** (macOS-style contents under GS/OS-style names)
+**Scout menus**
 
 - **File:** New Folder, Open, Close Window, Get Info (type, size, owner, permissions, colour), Duplicate, Rename, Move to Bin, Find, Eject
 - **Edit:** Undo, Cut, Copy, Paste, Select All
 - **View:** As Icons, As List, Sort by Name, Date, Type or Size, Show Hidden Files
 - **Jump:** Home, Apps, System, disks, recent folders
 - **Special:** Empty Bin, Restart, Shut Down
-- No Window menu
+- The Toolbox adds the Window menu when two or more Scout windows are open.
 
 **Shortcut key**
 
@@ -341,13 +344,15 @@ The filesystem is a modern successor to the ProDOS volume format.
 - Copying to FAT or exFAT disks: a hidden `.resource` folder is written alongside, holding each file's resource fork, type code and permissions, so nothing is lost on the round trip
 - Standard folders are named with capitals by default (System, Apps, Documents)
 - The desktop shows the real filesystem names: no translated or display-only names
-- Each disk is named when it is formatted, and that name is its root, as in ProDOS: `/Hard Disk/Projects`
+- Each disk is named when it is formatted, and that name is its root, as in ProDOS: `/Main Drive/Projects`
+- The startup drive is called **Main Drive** (Paul's choice, 6 Dec 2026; it was Hard Disk), since most drives today are SSDs. `mkvol volume <image> <name>` renames an existing disk; run `mkvol names` after it so the names list has the new paths
 - File types are up to 5 characters, to leave room for many more types
 - Types follow GS/OS style (see File types below)
 - All applications, text or graphical, come as a self-contained package: everything they need is inside, nothing to install, and deleting the package removes the app
 - A package is a folder with the file type APP; the Finder shows it as one app
 - Running the folder runs the app: a file inside holds the instructions, such as which binary to start
 - The instructions file is `package.info`, and it is hidden. It follows the settings standard (type INI): `binary`, `name`, `aliases`, `id` (16 random hex digits, made once) and `maker`; see `docs/names-spec.md`. Built 5 Dec 2026 (names step 2): the kernel reads the whole file for a `binary = name` line (any capitals, spaces optional, `#` comments); the program must be a BIN inside the package, so a `/` in the name is refused. The old `binary:` form is no longer read; `mkvol app` turns it into the new one
+- Each package carries its own icon: a hidden SVG file called `Icon` at its top, 64 by 64 units, in the shapes Ink can read. Apps without one show `System/Icons/App`. Full rules in `docs/names-spec.md` (Icon)
 - App settings live in each person's home, in `Home/Settings`, one file per app named after it (`GS Edit.ini`), so they stay private with no extra rules. Deleting a package leaves its settings behind (Paul's decision, 5 Dec 2026: the kernel shouldn't police settings folders inside packages)
 - Databases (built 5 Dec 2026, names step 3): libgs `db.h` / `db.c` keep files of records found by a key, like Btrieve. Paul's choice: plain text for now, one record per line, fields between tabs (tabs, newlines and backslashes written as `\t`, `\n`, `\\`), up to 12 fields, sorted by the first field ignoring capitals, then exactly. Keys are unique. The core (`common/gsdb.c`) is shared with `mkvol`, and kept out of the kernel. A file that can't be read properly is never saved over. It can become a B-tree later without changing the calls
 - Settings files are `name = value` lines with the INI type; the standard is in `docs/editor-spec.md`. Built 5 Dec 2026: libgs `settings.h` / `settings.c` (open, read on/off, numbers and text, set, save). Saving keeps comments and unknown lines, leaves a line alone if it already means the same (`ON` for on), and never saves over a file it couldn't read properly (too big, unreadable, or not text)
@@ -356,7 +361,8 @@ Example package:
 
 ```
 Note Pad          (APP)
-  package.info    hidden: which binary to run, name, icon
+  package.info    hidden: which binary to run, name, aliases
+  Icon            hidden: the app's icon, an SVG (see docs/names-spec.md, Icon)
   note pad        the program
   Help
   Sounds
@@ -404,7 +410,7 @@ Note Pad          (APP)
 
 - **Prevented:** a file's data is placed near its folder, in one run where possible, and space is only chosen once the whole file is known (as with ext4)
 - **Fixed quietly:** the Tidy program makes files of 20 MB or less that have spilled past their four built-in runs whole again, when the computer is idle (the size rule macOS uses)
-- **Fixed on demand:** the **Defrag** app (`Apps/Defrag`, an APP package) makes every file whole and gives back folder space straight away, like Linux's e4defrag. `mkvol defrag` does the same from the Mac
+- **Fixed on demand:** the **Defrag** app (`System/Utilities/Defrag`, an APP package) makes every file whole and gives back folder space straight away, like Linux's e4defrag. `mkvol defrag` does the same from the Mac
 - Defrag copies first, then switches the entry, then frees the old blocks, so a file is never left half-moved
 - If there is no single gap big enough, the file is left as it is
 - **Tidy (a start-up program):** starts 3 minutes after boot and checks once a minute. If the computer was at least half idle, it walks the disk one item at a time, making fragmented files whole and compacting folders where at least half the space is wasted. It holds the files lock only briefly for each item
@@ -556,7 +562,7 @@ Planning started 5 Dec 2026: see `docs/desktop-spec.md`. Paul's decisions so far
 16. Graphics: draw to the screen, our font, the startup screen
 17. Mouse and keyboard input
 18. Windows: title bars, auto-hide, scroll bars
-19. Finder, menus, Bin and disk icons
+19. Scout, menus, Bin and disk icons
 20. Desktop login, Control Panel, Task Manager, alerts
 21. Sound: the boot chime and alert beep
 22. Packages: APP folders with `package.info`

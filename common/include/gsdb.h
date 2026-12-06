@@ -4,8 +4,8 @@
  * The file is plain text, so it can be read with `type`:
  *
  *     # GS/OS 64 database: one record per line, fields between tabs
- *     cat	alias	3f2a9c1e4b05d881	/Hard Disk/System/Commands/catalog
- *     catalog	name	3f2a9c1e4b05d881	/Hard Disk/System/Commands/catalog
+ *     cat	alias	3f2a9c1e4b05d881	/Main Drive/System/Commands/catalog
+ *     catalog	name	3f2a9c1e4b05d881	/Main Drive/System/Commands/catalog
  *
  * - The first field is the key. Keys are unique and never empty.
  * - Records are sorted by key, ignoring capitals first, so "Cat" sits

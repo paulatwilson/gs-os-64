@@ -57,6 +57,7 @@ int  gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*now)(void));
 bool gsfs_needs_upgrade(struct gsfs *fs);
 int  gsfs_upgrade(struct gsfs *fs);
 const char *gsfs_volume_name(struct gsfs *fs);
+int  gsfs_rename_volume(struct gsfs *fs, const char *name);
 u64  gsfs_free_bytes(struct gsfs *fs);
 u64  gsfs_total_bytes(struct gsfs *fs);
 

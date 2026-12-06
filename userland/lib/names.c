@@ -15,6 +15,7 @@ void gs_names_where(struct gs_names_where *w)
     gs_get_home(home, sizeof(home));
 
     path_join(w->commands, sizeof(w->commands), root, "System/Commands");
+    path_join(w->utilities, sizeof(w->utilities), root, "System/Utilities");
     path_join(w->apps, sizeof(w->apps), root, "Apps");
     path_join(w->system_list, sizeof(w->system_list), root, "System/Names");
     path_join(w->home_apps, sizeof(w->home_apps), home, "Apps");
@@ -98,8 +99,8 @@ bool gs_names_system_stale(void)
 {
     struct gs_names_where w;
     gs_names_where(&w);
-    const char *folders[] = { w.commands, w.apps };
-    return gs_names_stale(w.system_list, folders, 2);
+    const char *folders[] = { w.commands, w.utilities, w.apps };
+    return gs_names_stale(w.system_list, folders, 3);
 }
 
 bool gs_names_home_stale(void)
@@ -157,9 +158,9 @@ int gs_names_update_system(const struct gsnames_report *r, int *new_clashes)
 {
     struct gs_names_where w;
     gs_names_where(&w);
-    const char *folders[] = { w.commands, w.apps };
-    const int places[] = { GSNAMES_COMMANDS, GSNAMES_APPS };
-    return update(w.system_list, folders, places, 2, NULL, r, new_clashes);
+    const char *folders[] = { w.commands, w.utilities, w.apps };
+    const int places[] = { GSNAMES_COMMANDS, GSNAMES_UTILITIES, GSNAMES_APPS };
+    return update(w.system_list, folders, places, 3, NULL, r, new_clashes);
 }
 
 int gs_names_update_home(const struct gsnames_report *r, int *new_clashes)
@@ -264,11 +265,13 @@ int gs_names_find(const char *name, char *path, usize size, struct gs_names_trou
     gs_db_record s, h;
     const char *found = NULL;
 
-    /* System/Commands and /Apps. */
+    /* System/Commands, System/Utilities and /Apps. The system's own
+     * (commands and utilities) always win. */
     bool s_ok = sys && gs_db_find(sys, name, &s) == GS_OK && full(&s);
-    if (s_ok && is_place(&s, GSNAMES_COMMANDS)) {
+    if (s_ok && (is_place(&s, GSNAMES_COMMANDS) || is_place(&s, GSNAMES_UTILITIES))) {
         found = s.field[GSNAMES_F_PATH];
     } else if (!sys && (in_folder(w.commands, name, path, size) ||
+                        in_folder(w.utilities, name, path, size) ||
                         in_folder(w.apps, name, path, size))) {
         close_lists(sys, home);
         return GS_OK;
@@ -333,6 +336,7 @@ void gs_names_each(void (*fn)(void *ctx, const char *name), void *ctx,
             fn(ctx, r.field[GSNAMES_F_NAME]);
     } else {
         each_in_folder(w.commands, NULL, fn, ctx);
+        each_in_folder(w.utilities, NULL, fn, ctx);
         each_in_folder(w.apps, NULL, fn, ctx);
     }
     if (home) {
@@ -484,7 +488,8 @@ static int add_clashes(const gs_db_record *r, bool personal, const struct gs_nam
             strlcpy(c->has, r->field[GSNAMES_F_PATH], sizeof(c->has));
             strlcpy(c->wants, other, sizeof(c->wants));
             c->place = personal ? GSNAMES_HOME_APPS :
-                       inside(other, w->commands) ? GSNAMES_COMMANDS : GSNAMES_APPS;
+                       inside(other, w->commands) ? GSNAMES_COMMANDS :
+                       inside(other, w->utilities) ? GSNAMES_UTILITIES : GSNAMES_APPS;
         }
         if (r->count > GSNAMES_F_CLASH_FOUND &&
             gsnames_line(r->field[GSNAMES_F_CLASH_FOUND], i, found, sizeof(found)))

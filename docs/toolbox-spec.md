@@ -264,7 +264,7 @@ Built in step 7 (`stdfile.c`). Laid out like macOS (Paul's decision). In the pic
 │  Documents         notes.txt              TXT     2 KB    │
 │  Desktop           todo.md                MD      1 KB    │
 │  Apps                                                     │
-│  ▪ Hard Disk                                              │
+│  ▪ Main Drive                                              │
 │                                                           │
 │                                    Cancel    Open         │
 │  ← Up a folder  → Into a folder  Tab Next  Esc Cancel     │
@@ -275,8 +275,8 @@ Built in step 7 (`stdfile.c`). Laid out like macOS (Paul's decision). In the pic
 - **Files** on the right: folders first (marked ▸), then files, A to Z ignoring case. Hidden items aren't shown. An APP package shows as a file, not a folder to go into. Open shows only the listed types (`"TXT,MD"`, any case; NULL or `""` for all); Save shows every file, so you can see what's there.
 - **Keys:** Return or Right goes into a folder; Left or Backspace goes up, highlighting the folder you came from. Return on a file opens it (Open) or puts its name in the field (Save). Typing a name's first letters jumps to it. Tab and Shift-Tab move between the field, the places, the files and the buttons.
 - **The highlight** is blue on the list with the keys and grey on the other (now true of every list).
-- **Where it starts** (Paul's decision): the folder this program last used (an Open or Save that went ahead), or the shell's current folder the first time. Save As on a file with a folder in its name (`"/Hard Disk/Users/paul/notes.txt"`) starts in that folder. If none can be read: home, then the disk.
-- **The folder line** shows `Home/…` inside your home, as the shell does. The path given back is always the full one, `/Hard Disk/Users/paul/notes.txt`, since only the shell knows `Home`.
+- **Where it starts** (Paul's decision): the folder this program last used (an Open or Save that went ahead), or the shell's current folder the first time. Save As on a file with a folder in its name (`"/Main Drive/Users/paul/notes.txt"`) starts in that folder. If none can be read: home, then the disk.
+- **The folder line** shows `Home/…` inside your home, as the shell does. The path given back is always the full one, `/Main Drive/Users/paul/notes.txt`, since only the shell knows `Home`.
 - **Save:** a "Save as:" field above the lists, starting with the suggested name selected up to its last dot, so typing replaces "notes" and keeps ".txt" (as macOS does). Moving onto a file in the list puts its name in the field.
   - Replacing a file asks first: a Caution alert, "“notes.txt” is already here. Replace it?", with Replace and Cancel (the default).
   - It refuses, with a Stop alert: a blank name, a `/` in it, over 255 bytes, a folder's name, a locked file, a file you have no U access to, and a new file in a folder you have no C access to. (The kernel decides access for real; Standard File checks the same rule first so it can say why.)

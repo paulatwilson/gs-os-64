@@ -1,0 +1,25 @@
+# The standard icons, put in System/Icons (docs/names-spec.md, Icon).
+# Each line: the file here | its name in System/Icons
+app-generic|App
+folder-plain|Folder
+folder-system|Folder System
+folder-apps|Folder Apps
+folder-documents|Folder Documents
+folder-games|Folder Games
+folder-music|Folder Music
+folder-pictures|Folder Pictures
+folder-home|Folder Home
+drive-ssd|Drive SSD
+drive-nvme|Drive NVMe
+drive-hdd|Drive HDD
+drive-sd|Drive SD
+drive-usb|Drive USB
+disk-image|Disk Image
+bin-empty|Bin
+bin-full|Bin Full
+doc-generic|Document
+doc-text|Document Text
+doc-picture|Document Picture
+doc-sound|Document Sound
+doc-basic|Document BAS
+doc-settings|Document INI

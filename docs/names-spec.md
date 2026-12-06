@@ -18,16 +18,79 @@ This is how GS/OS 64 keeps the names of commands and apps, and their short names
 
 Every command and app is an APP package: a folder holding the program and a hidden `package.info`.
 
+- `System/Commands`: the commands.
+- `System/Utilities`: the system's own apps: Scout, System Settings and Defrag (Paul's choice, 6 Dec 2026). Like commands, they always keep their names.
+- `/Apps`: apps for everyone, installed by admins.
+- `Home/Apps`: your own apps.
+
 ```
 System/Commands/
     catalog           (APP)
         package.info  hidden
         catalog       the program (BIN), locked
+System/Utilities/
+    Scout             (APP)
+        package.info  hidden
+        Icon          hidden, the app's icon (SVG)
+        scout         the program (BIN)
 /Apps/
     GS Edit           (APP)
         package.info  hidden
+        Icon          hidden, the app's icon (SVG)
         gsedit        the program (BIN)
 ```
+
+### Icon
+
+Every app should carry its own icon inside its package, so deleting the app takes its icon with it. Designed 6 Dec 2026; not built yet.
+
+**Where the system looks**
+
+- The icon is a file called `Icon`, with that exact spelling, at the top of the package (`/Apps/GS Edit/Icon`). It has the type SVG and is hidden, like `package.info`.
+- Its name is fixed, so `package.info` has no `icon` line. Nothing has to be kept in step.
+- If the package has no `Icon`, or the system can't use it, the standard app icon `System/Icons/App` is shown instead. A bad icon never stops an app from being listed or run.
+
+**Format**
+
+- SVG, using only the part that Ink's reader takes (`userland/ink/svg.c`): rect, circle, ellipse, line, polyline, polygon, path, g, clipPath. Flat colours, opacity, strokes and transforms are allowed.
+- Gradients, patterns, filters, masks, dashes, text, images, the even-odd fill rule and `<style>` sheets are not allowed. Ink refuses a file that uses any of them.
+- Use a square `viewBox="0 0 64 64"`. Keep the drawing inside 4 to 60, so icons line up with each other.
+- At most 64 KB. Give it a `<title>` with the app's name.
+- It must still be clear at 16 dots, the size used in the List view and the system menu. Use a few bold shapes, and no fine lines under 2 units.
+- **House style:** a characterful retro object (a typewriter, a beige computer, a mixing desk), lit from the top left (light top, mid face, dark side) and led by one of the six rainbow colours. Documents follow the same idea: each type its own object. Round shapes are for people's pictures, so apps don't use them. Scout's icon is the system badge with a smiling face. The icons are in `disk/icons/`, made by `tools/icons.py`; the preview page is the GS/OS 64 icons artifact.
+
+**Who reads it**
+
+- The kernel doesn't read it, so it needs no new kernel call. Only programs read it: Scout, the system menu's Running list, the Task Manager and System Settings > Apps.
+- One shared libgs call finds it, so every program shows the same icon: `gs_app_icon(package, path, size)` in `icons.h` (built 6 Dec 2026). It gives the package's `Icon` if it's an SVG file of 64 KB or less, otherwise `System/Icons/App`. The program then loads it with Ink; if Ink refuses it, the program shows `System/Icons/App` instead.
+- `gs_standard_icon(name, path, size)` gives a standard icon's full path, such as `Folder System`.
+- The file is treated as untrusted. Ink's reader limits its size, how deeply it nests and its numbers, and anything outside those limits is refused.
+- A program may keep icons it has already read, keyed by the package's path and the date its `Icon` was last changed.
+- Only someone with U on the package can change its icon. For `/Apps`, that is the admin who installed it.
+
+**Standard icons** (`System/Icons`, all SVG, same format)
+
+| Name | Used for |
+| --- | --- |
+| `App` | An app with no icon of its own |
+| `Folder`, `Folder System`, `Folder Apps`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures`, `Folder Home` | Folders |
+| `Drive SSD`, `Drive NVMe`, `Drive HDD`, `Drive SD`, `Drive USB`, `Disk Image` | Drives on the desktop, chosen by the kind of drive. One the system can't tell uses `Drive SSD` |
+| `Bin`, `Bin Full` | The Bin |
+| `Document Text`, `Document Picture`, `Document Sound` | Files, by the kind of type: text/, image/ or audio/ in its MIME type (`System/File Types`) |
+| `Document BAS`, `Document INI`, and `Document <TYPE>` for any other type that needs its own | One type |
+| `Document` | Any other file |
+
+A file's icon is looked for in this order: `Document <TYPE>`, then the kind from its MIME type, then `Document`. The list of standard icons and their files is `disk/icons/standard.txt`.
+
+**Building packages**
+
+- `mkvol icon <image> <package> <SVG file>` adds or replaces the package's `Icon`. It sets the SVG type, hides it, and refuses a file over 64 KB or one with no `<svg` in it. Built 6 Dec 2026.
+- The Makefile gives each app its icon after making the packages, and puts the standard icons in `System/Icons`.
+
+**Not yet**
+
+- Icons for the documents an app makes, such as GS Edit's own file icon.
+- Folder colours chosen by the person. The folder icons have their colour drawn in, so changing it needs either a recolour step in Ink or folders drawn in code. This is still to be decided.
 
 ### package.info
 
@@ -108,11 +171,11 @@ Use yours for gsedit instead? (y/N)
 When you type a name, the shell looks in this order:
 
 1. The built-ins.
-2. The name lists: `System/Commands`, then `/Apps`, then `Home/Apps` (with your "use mine" answers applied).
+2. The name lists: `System/Commands`, then `System/Utilities`, then `/Apps`, then `Home/Apps` (with your "use mine" answers applied). Commands and utilities always keep their names; only an `/Apps` name can be taken by your own app.
 3. The current folder, **last**.
 
 - Moving the current folder from first to last means a file called `catalog` in your folder can no longer stand in for the real one.
-- A name with a `/` in it (`./myprog`, `/Hard Disk/Tools/x`) is run from that path, as now.
+- A name with a `/` in it (`./myprog`, `/Main Drive/Tools/x`) is run from that path, as now.
 - Programs in `System` itself are SYS, so they aren't searched by name.
 
 ### The shell (built 5 Dec 2026, step 7)

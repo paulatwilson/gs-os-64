@@ -31,7 +31,7 @@
 #define MAX_ARGS     32
 #define HISTORY      16
 
-static char volume_root[300];       /* "/Hard Disk" */
+static char volume_root[300];       /* "/Main Drive" */
 static char home[512];
 static const char *prompt_colour = C_BLUE;
 static int login_colour = 5;        /* from login, if your settings say none */
@@ -733,7 +733,7 @@ static void list_trouble(const struct gs_names_trouble *t)
 }
 
 /* Search order (docs/names-spec.md): the name lists, which hold
- * System/Commands, then /Apps, then your Home/Apps (with your "use mine"
+ * System/Commands, then System/Utilities, then /Apps, then your Home/Apps (with your "use mine"
  * answers), and the current folder last, so a file there can't stand in
  * for a real command. A name with a / is run from that path. */
 static bool find_program(const char *name, char *path, usize size)
@@ -856,14 +856,15 @@ static void login_note(u64 since, bool admin)
     if (gs_names_clashes(&c, &n, &t) != GS_OK)
         return;
     list_trouble(&t);
-    int count[3] = { 0, 0, 0 };
+    int count[4] = { 0, 0, 0, 0 };
     for (usize i = 0; i < n; i++)
         if (c[i].found > since && (admin || c[i].place == GSNAMES_HOME_APPS))
             count[c[i].place]++;
     free(c);
-    static const char *where[3] = { "System/Commands", "/Apps", "your Home/Apps" };
+    static const char *where[4] = { "System/Commands", "System/Utilities", "/Apps",
+                                    "your Home/Apps" };
     bool said = false;
-    for (int p = 0; p < 3; p++) {
+    for (int p = 0; p < 4; p++) {
         if (!count[p])
             continue;
         printf("  " C_YELLOW "%d new name clash%s in %s." C_RESET " Type " C_WHITE "names"

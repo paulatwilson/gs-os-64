@@ -348,12 +348,12 @@ int tb_run_dialog(tb_window *d);
  * tb_open_file shows folders and only files of the listed types ("TXT,MD",
  * any case; NULL or "" for all). tb_save_file starts with `suggested` in
  * its name field ("notes.txt"); a suggested path with a folder in it
- * ("/Hard Disk/Users/paul/notes.txt", for Save As) starts in that folder.
+ * ("/Main Drive/Users/paul/notes.txt", for Save As) starts in that folder.
  * Save has a New Folder button, and asks before replacing a file (a
  * Caution alert); it refuses a locked file, a folder's name, or a folder
  * you can't add to. Neither makes or opens the file: the program does.
  *
- * Both put the full path ("/Hard Disk/Users/paul/notes.txt") into `path`,
+ * Both put the full path ("/Main Drive/Users/paul/notes.txt") into `path`,
  * which has room for `max` bytes, and return true; or false for Cancel
  * or Esc. Prompts of NULL give "Open which file?" and "Save as:". */
 bool tb_open_file(const char *prompt, const char *types, char *path, usize max);

@@ -98,7 +98,7 @@ static void draw_badge(float bx, float by, float u)
     ink_badge(&canvas, bx, by, u);
 }
 
-/* A file in the system, by its full path: "/Hard Disk/System/...". */
+/* A file in the system, by its full path: "/Main Drive/System/...". */
 static void system_path(char *path, usize size, const char *in_system)
 {
     struct gs_volume_info vol;

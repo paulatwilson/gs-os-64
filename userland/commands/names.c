@@ -19,6 +19,7 @@
 static const char *place_text(int place)
 {
     return place == GSNAMES_COMMANDS ? "System/Commands" :
+           place == GSNAMES_UTILITIES ? "System/Utilities" :
            place == GSNAMES_APPS ? "/Apps" : "Home/Apps";
 }
 
@@ -75,8 +76,10 @@ static bool show_clashes(bool heading)
         printf("    Has it:    %s\n", c[i].has);
         printf("    Wants it:  %s\n", c[i].wants);
         /* Your app wanting an /Apps name: your answer decides. */
-        usize cl = strlen(w.commands);
-        bool command = strncmp(c[i].has, w.commands, cl) == 0 && c[i].has[cl] == '/';
+        /* A system command or utility always keeps its name. */
+        usize cl = strlen(w.commands), ul = strlen(w.utilities);
+        bool command = (strncmp(c[i].has, w.commands, cl) == 0 && c[i].has[cl] == '/') ||
+                       (strncmp(c[i].has, w.utilities, ul) == 0 && c[i].has[ul] == '/');
         if (c[i].place == GSNAMES_HOME_APPS && !command &&
             strncmp(c[i].wants, w.home_apps, strlen(w.home_apps)) == 0 &&
             strncmp(c[i].has, w.home_apps, strlen(w.home_apps)) != 0) {

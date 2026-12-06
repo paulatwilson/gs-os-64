@@ -576,6 +576,18 @@ int gsfs_format(struct gsfs *fs, struct block_device *dev, const char *name, u64
     return commit(fs);
 }
 
+/* Rename the volume: its root folder's name, so every full path changes
+ * with it ("/Main Drive/Apps" becomes "/Main Drive/Apps"). */
+int gsfs_rename_volume(struct gsfs *fs, const char *name)
+{
+    usize len = strlen(name);
+    if (!name_ok(name, len))
+        return GSFS_ERR_BAD_NAME;
+    set_name(&fs->sb.root, name, len);
+    fs->sb.root.modified = now(fs);
+    return commit(fs);
+}
+
 int gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*clock)(void))
 {
     memset(fs, 0, sizeof(*fs));

@@ -1,0 +1,48 @@
+# Scout
+
+Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 2026.
+
+## Agreed design
+
+- Scout browses disks and folders, opens files and launches programs. The goal is for Desktop mode to start Scout at login.
+- Scout is a Toolbox program with a graphical version and a text version where the same controls make sense.
+- GUI launches use the kernel's desktop launch flag via `gs_spawn_on_desktop`, as `open` does today.
+- One GUI copy of each program runs per person. Opening another file in a running program will use `TB_EVENT_OPEN` once stage 6, piece 3, step 5 is built.
+- The desktop has disk icons down the right and the Bin at bottom right. The Bin's icon changes when full. Folder colours and symbols follow the [design notes](design-notes.md#scout-folders-and-bin) and [approved mock-ups](designs.html).
+- Scout draws the disk and Bin icons and handles their clicks (Paul's choice, 6 December 2026). The window server keeps Scout's desktop layer behind ordinary windows and routes clicks on exposed parts to Scout. The layer needs a shared interface to be agreed with the window server session before implementation.
+- The agreed menus are File, Edit, View, Jump and Special. Shortcuts show the system badge. On Paul's Mac, Ctrl-Option stands in for the system key.
+- Scout uses the Toolbox's automatic Window menu whenever two or more Scout windows are open (Paul's choice, 6 December 2026).
+- APP packages appear as applications. See the [names specification](names-spec.md) for packages and aliases.
+
+## Where Scout lives, and its icons
+
+- Scout is a system app: the package `System/Utilities/Scout`, run as `scout` (Paul's choice, 6 December 2026). System Settings and Defrag are there too. `System/Utilities` is searched after `System/Commands` and before `/Apps`, and its names can't be taken by anyone's own app.
+- The Makefile builds the package; it is no longer packaged by hand. Older disks with `Apps/Scout`, `Apps/System Settings` or `Apps/Defrag` have them moved, keeping their ids and run lists.
+- Scout's own icon is the system badge with a smiling face, in its package's hidden `Icon`.
+- Where Scout finds icons (all SVG, drawn with Ink; rules in the [names specification](names-spec.md#icon)):
+  - An app package: `gs_app_icon(package, path, size)` from `icons.h`. It gives the package's `Icon`, or `System/Icons/App`.
+  - Folders: `System/Icons/Folder`, or `Folder System`, `Folder Apps`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures` or `Folder Home` for those folders.
+  - Drives: `Drive SSD`, `Drive NVMe`, `Drive HDD`, `Drive SD`, `Drive USB` or `Disk Image`, by the kind of drive; `Drive SSD` when it can't tell.
+  - The Bin: `Bin`, or `Bin Full`.
+  - Files: `Document <TYPE>`, then `Document Text`, `Document Picture` or `Document Sound` by the MIME type in `System/File Types`, then `Document`.
+  - `gs_standard_icon(name, path, size)` gives the full path of any of these.
+- If Ink can't read an icon, show the standard one in its place. A bad icon never stops an item being listed or opened.
+
+## First build
+
+- Browse the boot volume in an ordinary Toolbox list. Return or **File → Open** opens the selected folder. **Jump** goes to Home, Apps, the volume root or the parent folder. Left and Backspace also go up.
+- From graphical Scout, Open launches a selected APP package or BIN through `gs_spawn_on_desktop`. From text Scout, the same list browses folders. Hidden entries are omitted.
+- Use a closed app when testing a launch. Reopening a running app depends on stage 6 step 5. Document opening, the desktop icon layer and starting Scout at login are later work.
+- Verified on 6 December 2026 in local QEMU on a fresh test disk with Scout manually packaged. Opened Scout from the GUI launch command, browsed from the volume root into Apps with Return, and launched GS Edit with Ctrl-Option-O. Also browsed into Apps and back from the text shell.
+
+## List and icon views
+
+- **Default List view (Paul's choice):** show Name, Type, Size, Modified, Owner, Group and Access, with the file flags shown by `cat -v`. Regular file sizes include both forks. Application sizes include the package contents.
+- Show the application's own icon beside its name, with a standard application icon when the package has none. The icon is the package's hidden `Icon` file (SVG), found with `gs_app_icon`; see the [names specification](names-spec.md#icon).
+- Verified the 29 draft SVGs with Ink on the Mac. Each was within the 64 KB limit, parsed with a 64 × 64 viewBox and produced visible pixels when drawn at 16 dots.
+- Clicking a column heading sorts by that field. Clicking the same heading reverses the order. The heading shows the sort direction.
+- Add Icon view under the View menu after List view. Coordinate the reusable list heading and row icon work with the Toolbox session.
+- The Toolbox owns reusable list headers, sort indicators, row icons and icon views. Scout supplies the entries, the selected sort field and the actions to take when an item is opened.
+- The Scout session takes the Toolbox work after the window resizing session hands over the shared files. Start with opt-in clickable list headings and a sort indicator. Run the Toolbox byte-for-byte text checks against the pre-change build.
+- Read metadata through the existing `gs_read_folder` and `gs_info` APIs, with `gs_volume` for volume information. Reuse the existing account name and access formatting helpers. Share any new filesystem helpers in userland, including package size if needed. Kernel changes require Paul's approval.
+- The first Full Details layout uses the existing Toolbox list. It shows file sizes in bytes, local modification dates and the existing access letters. Package sizes are blank pending the shared size helper. Narrow text terminals clip the rightmost columns. Verified the layout and text folder navigation in local QEMU on the Scout test disk.
