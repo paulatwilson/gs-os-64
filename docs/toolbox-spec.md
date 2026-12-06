@@ -65,6 +65,7 @@ while (tb_next_event(&e, TB_FOREVER)) {
 | `TB_EVENT_QUIT` | The system asks the program to end (logout, shut down, restart). See Polite quit below |
 | `TB_EVENT_FRONT` | The user brought a window to the front with the Window menu, or (on the desktop) with a click |
 | `TB_EVENT_SELECT` | A list's highlight moved (`control`, `item` = the row), so a sidebar can show its panel at once. Return on the row is still `TB_EVENT_CONTROL` (added 5 Dec 2026 for System Settings) |
+| `TB_EVENT_COLUMN` | A click on a list heading enabled with `tb_list_clickable_headers`. The event gives the list in `control` and the zero-based column in `item`. The program sorts its data and calls `tb_list_set_sort` to show the direction. |
 | `TB_EVENT_TIMER` | A timer the program set has gone off (the task menu refreshes once a second) |
 | `TB_EVENT_MOUSE` | Graphics only: a click the Toolbox didn't handle itself |
 
@@ -151,6 +152,7 @@ Controls sit inside a window's content, placed by row and column.
 | Text field | A dark block, a shade lighter with the keys | Text box |
 | Pop-up | A block like a button, ` sam ▾`; opens a small menu under it | Pop-up menu |
 | List | Rows with a blue highlight bar, optional columns | Scrolling list with headings you can click to sort |
+| Icon grid | The same list | Larger pictures with names underneath, in rows that reflow as the window resizes |
 | Tabs | `Tasks  Shells  Activity`, the current one underlined | Tabs along the top |
 | Bar | `██████░░░░  60%` | Smooth bar |
 | Label | Text | Text, in any font the desktop offers |

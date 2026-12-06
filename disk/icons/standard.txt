@@ -9,6 +9,9 @@ folder-games|Folder Games
 folder-music|Folder Music
 folder-pictures|Folder Pictures
 folder-home|Folder Home
+folder-desktop|Folder Desktop
+folder-startup|Folder Startup
+folder-settings|Folder Settings
 drive-ssd|Drive SSD
 drive-nvme|Drive NVMe
 drive-hdd|Drive HDD

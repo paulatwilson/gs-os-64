@@ -17,12 +17,15 @@ struct open_file {
     int mode;                      /* GS_OPEN_READ / GS_OPEN_WRITE */
     int fork;                      /* GSFS_DATA or GSFS_RESOURCE */
     char path[PATH_LEN];
-    char type[8];
+    char type[8];                  /* writing: the type the program gave, or "" */
     struct gsfs_node node;
     u64 pos;
     u8 *buf;                       /* writes collect here, up to SAVE_PIECE */
     u64 buf_len;
     u64 buf_pages;
+    u8 *head;                      /* the first page saved, once buf has gone to disk */
+    u64 head_len;
+    bool head_lost;                /* no room to keep it: the type goes by the name */
     struct gsfs_writer saver;      /* full pieces go to disk through this */
     int failed;                    /* a write failed: close keeps the old file */
 };

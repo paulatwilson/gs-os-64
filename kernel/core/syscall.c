@@ -24,6 +24,7 @@
 #include "timer.h"
 #include "arch.h"
 #include "sha256.h"
+#include "filetype.h"
 
 void psci_system_off(void);
 void psci_system_reset(void);
@@ -149,12 +150,7 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
             return GS_ERR_LOCKED;
         if (err && err != GS_ERR_NOT_FOUND)
             return err;
-        if (type[0])
-            strlcpy(of->type, type, sizeof(of->type));
-        else if (err == GS_OK)
-            memcpy(of->type, of->node.e.type, sizeof(of->type));
-        else
-            strlcpy(of->type, "TXT", sizeof(of->type));
+        strlcpy(of->type, type, sizeof(of->type));   /* worked out at close (filetype.c) */
         of->kind = FD_FILE;
     }
     of->mode = (int)mode;
@@ -162,6 +158,9 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
     of->pos = 0;
     of->buf = NULL;
     of->buf_len = of->buf_pages = 0;
+    of->head = NULL;
+    of->head_len = 0;
+    of->head_lost = false;
     of->failed = 0;
     if (mode == GS_OPEN_WRITE)                   /* near the old file, or its folder */
         gsfs_writer_start(&of->saver, err == GS_OK ? of->node.goal : new_goal);
@@ -189,10 +188,26 @@ static int close_file(struct process *p, int fd, bool keep)
             struct gsfs_node n;
             if (!err) {
                 err = gsfs_lookup(fs, of->path, &n);
-                if (err == GSFS_ERR_NOT_FOUND) {
-                    err = gsfs_create_path(fs, of->path, of->type, 0, &n);
+                bool fresh = err == GSFS_ERR_NOT_FOUND;
+                char old[GSFS_TYPE_MAX + 1] = "", type[8];
+                if (!fresh)
+                    memcpy(old, n.e.type, GSFS_TYPE_MAX);
+                if (of->fork == GSFS_DATA) {     /* the system says what it is */
+                    const u8 *head = of->head ? of->head : of->buf ? of->buf : (const u8 *)"";
+                    u64 len = of->head || of->head_lost ? of->head_len : of->buf_len;
+                    filetype_at_save(fs, last_part(of->path), of->type, old, head, len, type);
+                } else {
+                    strlcpy(type, of->type[0] ? of->type : old[0] ? old : "TXT", sizeof(type));
+                }
+                if (fresh) {
+                    err = gsfs_create_path(fs, of->path, type, 0, &n);
                     if (!err)
                         make_mine(p, fs, &n);
+                } else if (!err && !filetype_same(old, type)) {
+                    /* saved with the new contents, in the same write */
+                    memset(n.e.type, 0, sizeof(n.e.type));
+                    for (usize i = 0; i < GSFS_TYPE_MAX && type[i]; i++)
+                        n.e.type[i] = type[i];
                 }
             }
             if (err)
@@ -204,6 +219,9 @@ static int close_file(struct process *p, int fd, bool keep)
         if (of->buf)
             page_free(of->buf, of->buf_pages);
         of->buf = NULL;
+        if (of->head)
+            page_free(of->head, 1);
+        of->head = NULL;
     }
     of->kind = FD_NONE;
     return err;
@@ -260,6 +278,16 @@ static i64 file_write(struct process *p, struct open_file *of, u64 buf, u64 len)
         of->buf_len += take;
         done += take;
         if (of->buf_len == SAVE_PIECE) {
+            /* Keep the start: the file's type is worked out from it at close. */
+            if (!of->head && !of->head_lost && of->fork == GSFS_DATA) {
+                of->head = page_alloc(1);
+                if (of->head) {
+                    memcpy(of->head, of->buf, PAGE_SIZE);
+                    of->head_len = PAGE_SIZE;
+                } else {
+                    of->head_lost = true;      /* no room: judged by its name alone */
+                }
+            }
             struct gsfs *fs = files_lock();
             int err = gsfs_writer_add(fs, &of->saver, of->buf, SAVE_PIECE);
             files_unlock();

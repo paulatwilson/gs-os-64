@@ -412,6 +412,7 @@ tb_control *tb_new_list(tb_window *w, int row, int col, int rows, int cols,
         return NULL;
     if (headings)
         c->headings = tbx_strdup(headings);
+    c->sort_column = -1;
     /* As many columns as there are widths, up to the last (0 or not). */
     c->ncolumns = 1;
     if (widths) {
@@ -547,6 +548,41 @@ bool tbc_takes_keys(tb_control *c)
 
 /* ---- Lists ---- */
 
+void tb_list_clickable_headers(tb_control *list, bool on)
+{
+    if (!list || list->kind != TBC_LIST || list->clickable_headers == on)
+        return;
+    list->clickable_headers = on;
+}
+
+void tb_list_set_sort(tb_control *list, int column, bool descending)
+{
+    if (!list || list->kind != TBC_LIST || column < -1 || column >= list->ncolumns)
+        return;
+    if (list->sort_column == column && list->sort_descending == descending)
+        return;
+    list->sort_column = column;
+    list->sort_descending = descending;
+    tbx_invalidate();
+}
+
+static int list_column_width(const tb_control *list, int column, int remaining)
+{
+    int width = column < list->ncolumns - 1 ? list->widths[column] : remaining;
+    return width < remaining ? width : remaining;
+}
+
+int tbc_list_column_at(const tb_control *list, int offset)
+{
+    int pos = 1;                    /* left padding before the first cell */
+    for (int i = 0; i < list->ncolumns && pos < list->at_columns; i++) {
+        pos += list_column_width(list, i, list->at_columns - pos);
+        if (offset < pos)
+            return i;
+    }
+    return -1;
+}
+
 void tb_list_set_count(tb_control *l, int n)
 {
     if (!l || l->kind != TBC_LIST || n < 0)
@@ -609,6 +645,23 @@ void tb_list_icons(tb_control *l, bool on)
     }
 }
 
+void tb_list_icon_grid(tb_control *list, bool on)
+{
+    if (!list || list->kind != TBC_LIST || list->icon_grid == on ||
+        !tb_has(TB_FEATURE_PICTURES))
+        return;
+    list->icon_grid = on;
+    list->top = list->value > 0 ? list->value : 0;
+    tbx_invalidate();
+}
+
+int tbc_grid_columns(const tb_control *list)
+{
+    if (!list->icon_grid || !tb_has(TB_FEATURE_PICTURES) || list->at_rows < TBC_TILE_ROWS)
+        return 0;
+    return (list->at_columns - 1) / TBC_TILE_COLUMNS;
+}
+
 void tb_list_set_icon(tb_control *l, int row, const struct ink_picture *icon)
 {
     if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count)
@@ -650,24 +703,67 @@ static void paint_row(tb_control *l, int row, int col, int cols, const char *cel
     for (int i = 0; i < l->ncolumns && x < end; i++) {
         char text[128];
         cell_text(cells, i, text, sizeof(text));
-        int width = i < l->ncolumns - 1 ? l->widths[i] : end - x;
-        if (x + width > end)
-            width = end - x;
+        int width = list_column_width(l, i, end - x);
         int used = 0;                       /* the icon's room, in the first column */
         if (i == 0 && l->icons) {
             used = tbp->list_icon(row, x, icon, look);
             if (used > width)
                 used = width;
         }
-        tbp->list_cell(row, x + used, width - used - 1, text, colours ? colours[i] : 0, look);
+        int mark = look == TBP_ROW_HEADING && i == l->sort_column && width > used + 1;
+        tbp->list_cell(row, x + used, width - used - 1 - mark, text,
+                       colours ? colours[i] : 0, look);
+        if (mark)
+            tbp->more(row, x + width - 2, l->sort_descending, false);
         x += width;
     }
 }
 
 static bool has_keys(tb_control *c);
 
+static void paint_grid(tb_control *list, int row, int col, int tiles)
+{
+    int lines = list->at_rows / TBC_TILE_ROWS;
+    int total = list->count / tiles + (list->count % tiles != 0);
+    int top = list->top / tiles;
+    int selected = list->value / tiles;
+    if (list->value >= 0 && selected < top)
+        top = selected;
+    if (list->value >= 0 && selected - top >= lines)
+        top = selected - lines + 1;
+    if (top > total - lines)
+        top = total > lines ? total - lines : 0;
+    list->top = top * tiles;
+
+    bool keys = has_keys(list);
+    int n = list->top;
+    for (int dy = 0; dy < lines && n < list->count; dy++) {
+        for (int dx = 0; dx < tiles && n < list->count; dx++, n++) {
+            const struct list_row *item = &list->items[n];
+            char name[256];
+            cell_text(item->text, 0, name, sizeof(name));
+            int look = list->disabled ? TBP_ROW_GREY : TBP_ROW_PLAIN;
+            if (n == list->value)
+                look = list->disabled ? TBP_ROW_GREY_CHOSEN :
+                       keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY;
+            tbp->grid_item(row + dy * TBC_TILE_ROWS, col + dx * TBC_TILE_COLUMNS,
+                           TBC_TILE_COLUMNS, name, item->icon, look);
+        }
+    }
+    int right = col + list->at_columns - 1;
+    if (top > 0)
+        tbp->more(row, right, false, false);
+    if (n < list->count)
+        tbp->more(row + lines * TBC_TILE_ROWS - 1, right, true, false);
+}
+
 static void paint_list(tb_control *l, int row, int col, int rows, int cols)
 {
+    int tiles = tbc_grid_columns(l);
+    if (tiles > 0) {
+        paint_grid(l, row, col, tiles);
+        return;
+    }
     int first = row;
     if (l->headings) {
         paint_row(l, row, col, cols, l->headings, NULL, NULL, TBP_ROW_HEADING);

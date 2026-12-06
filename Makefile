@@ -256,12 +256,13 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
 	@# Common: files for everyone. Everyone may read; only admins write
-	@# (admins pass every access check). Each file in disk/common goes on.
+	@# (admins pass every access check). Each file in disk/common goes on,
+	@# its type worked out from System/File Types (features.bas: BAS).
 	@$(MKVOL) folder $@ Common
 	@$(MKVOL) access $@ Common "CRUD- -R--- -R---"
 	@for f in $(COMMON_FILES); do \
 	  n="$$(basename "$$f")"; \
-	  $(MKVOL) add $@ "$$f" "Common/$$n" TXT && \
+	  $(MKVOL) add $@ "$$f" "Common/$$n" auto && \
 	  $(MKVOL) access $@ "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
 	done
 	@$(MKVOL) names $@

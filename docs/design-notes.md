@@ -317,7 +317,7 @@ The first build uses a Toolbox list to browse folders and launch apps. The deskt
 
 - **File:** New Folder, Open, Close Window, Get Info (type, size, owner, permissions, colour), Duplicate, Rename, Move to Bin, Find, Eject
 - **Edit:** Undo, Cut, Copy, Paste, Select All
-- **View:** As Icons, As List, Sort by Name, Date, Type or Size, Show Hidden Files
+- **View:** As Icons, As List and sorting by any detail column. Show Hidden Files is planned.
 - **Jump:** Home, Apps, System, disks, recent folders
 - **Special:** Empty Bin, Restart, Shut Down
 - The Toolbox adds the Window menu when two or more Scout windows are open.

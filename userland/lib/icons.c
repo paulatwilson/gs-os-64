@@ -69,11 +69,13 @@ static const struct ft_type *file_type(const char *name)
 }
 
 /* A folder with its own icon: System and Apps at the top of the drive,
- * your home, and Documents, Games, Music and Pictures in it. */
+ * your home, and Apps, Desktop, Documents, Games, Music, Pictures,
+ * Settings and Startup in it. */
 static const char *special_folder(const char *folder, const char *name)
 {
     static const char *top[] = { "System", "Apps" };
-    static const char *mine[] = { "Documents", "Games", "Music", "Pictures" };
+    static const char *mine[] = { "Apps", "Desktop", "Documents", "Games", "Music",
+                                  "Pictures", "Settings", "Startup" };
     struct gs_volume_info vol;
     char root[300] = "/", home[GS_PATH_ICON], path[GS_PATH_ICON];
     if (gs_volume(&vol) == GS_OK)

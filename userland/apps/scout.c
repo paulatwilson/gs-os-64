@@ -9,6 +9,7 @@
 #define SCOUT_PATH 1024
 
 enum { OPEN, UP, HOME, APPS, DISK, QUIT };
+enum { NAME, TYPE, SIZE, MODIFIED, OWNER, GROUP, ACCESS, FLAGS, COLUMN_COUNT };
 
 struct scout {
     tb_window *window;
@@ -18,6 +19,8 @@ struct scout {
     struct gs_file_info *items;
     int count;
     bool icons;                     /* on the desktop: the list shows icons */
+    int sort_column;
+    bool descending;
 };
 
 /* ---- Icons (docs/scout-spec.md, "Where Scout lives, and its icons") ----
@@ -131,6 +134,102 @@ static void set_detail_row(tb_control *list, int row, const struct gs_file_info 
     tb_list_set_row(list, row, cells);
 }
 
+static int compare_number(u64 a, u64 b)
+{
+    return (a > b) - (a < b);
+}
+
+static int compare_column(const struct gs_file_info *a, const struct gs_file_info *b, int column)
+{
+    switch (column) {
+    case TYPE:
+        return strcmp(a->type, b->type);
+    case SIZE: {
+        bool a_blank = a->flags & GS_FLAG_FOLDER;
+        bool b_blank = b->flags & GS_FLAG_FOLDER;
+        if (a_blank || b_blank)
+            return compare_number(b_blank, a_blank);
+        return compare_number(a->size + a->resource_size, b->size + b->resource_size);
+    }
+    case MODIFIED:
+        return compare_number(a->modified, b->modified);
+    case OWNER: {
+        if (a->owner == b->owner)
+            return 0;
+        char first[32], second[32];
+        user_name(a->owner, first, sizeof(first));
+        user_name(b->owner, second, sizeof(second));
+        return strcmp(first, second);
+    }
+    case GROUP:
+        return strcmp(group_name(a->group), group_name(b->group));
+    case ACCESS:
+        return compare_number(a->permissions & ~GS_PERM_RUN_AS_OWNER,
+                              b->permissions & ~GS_PERM_RUN_AS_OWNER);
+    case FLAGS:
+        return compare_number((a->flags & GS_FLAG_LOCKED) +
+                              (a->permissions & GS_PERM_RUN_AS_OWNER),
+                              (b->flags & GS_FLAG_LOCKED) +
+                              (b->permissions & GS_PERM_RUN_AS_OWNER));
+    default:
+        return strcmp(a->name, b->name);
+    }
+}
+
+static void sort_items(struct scout *s)
+{
+    if (s->sort_column < 0)
+        return;
+
+    /* Shell sort uses constant extra space and keeps records intact. */
+    for (int gap = s->count / 2; gap; gap /= 2) {
+        for (int i = gap; i < s->count; i++) {
+            struct gs_file_info item = s->items[i];
+            int j = i;
+            while (j >= gap) {
+                const struct gs_file_info *previous = &s->items[j - gap];
+                int order = compare_column(previous, &item, s->sort_column);
+                if (!order)
+                    order = strcmp(previous->name, item.name);
+                if (s->descending ? order >= 0 : order <= 0)
+                    break;
+                s->items[j] = *previous;
+                j -= gap;
+            }
+            s->items[j] = item;
+        }
+    }
+}
+
+static void fill_list(struct scout *s, const char *selected)
+{
+    int row = 0;
+    tb_list_set_count(s->list, 0);
+    for (int i = 0; i < s->count; i++) {
+        const struct gs_file_info *item = &s->items[i];
+        set_detail_row(s->list, i, item);
+        if (s->icons)
+            tb_list_set_icon(s->list, i, item_icon(s->folder, item));
+        if (selected && strcmp(selected, item->name) == 0)
+            row = i;
+    }
+    tb_set_value(s->list, row);
+}
+
+static void sort_by(struct scout *s, int column)
+{
+    char selected[sizeof(s->items[0].name)];
+    int row = tb_get_value(s->list);
+    selected[0] = '\0';
+    if (row >= 0 && row < s->count)
+        strlcpy(selected, s->items[row].name, sizeof(selected));
+    s->descending = s->sort_column == column && !s->descending;
+    s->sort_column = column;
+    sort_items(s);
+    fill_list(s, selected);
+    tb_list_set_sort(s->list, column, s->descending);
+}
+
 static int browse(struct scout *s, const char *path)
 {
     int fd = gs_open(path, GS_OPEN_READ, NULL);
@@ -172,13 +271,8 @@ static int browse(struct scout *s, const char *path)
     snprintf(info, sizeof(info), "%d items  %s", count, path);
     tb_set_info(s->window, info);
 
-    tb_list_set_count(s->list, 0);
-    for (int i = 0; i < count; i++) {
-        set_detail_row(s->list, i, &items[i]);
-        if (s->icons)
-            tb_list_set_icon(s->list, i, item_icon(path, &items[i]));
-    }
-    tb_set_value(s->list, 0);
+    sort_items(s);
+    fill_list(s, NULL);
     return GS_OK;
 }
 
@@ -232,7 +326,7 @@ static int go_to(struct scout *s, int action)
 
 int main(void)
 {
-    struct scout s = {0};
+    struct scout s = {.sort_column = -1};
     struct gs_volume_info volume;
     int err = gs_volume(&volume);
     if (err < 0) {
@@ -255,7 +349,8 @@ int main(void)
                          s.icons ? icon_widths : widths);
     s.file = tb_new_menu("File");
     s.jump = tb_new_menu("Jump");
-    if (!s.window || !s.list || !s.file || !s.jump) {
+    tb_menu *view = tb_new_menu("View");
+    if (!s.window || !s.list || !s.file || !s.jump || !view) {
         tb_end();
         return 1;
     }
@@ -266,10 +361,24 @@ int main(void)
     int home = tb_add_item(s.jump, "Home", 0, 0);
     int apps = tb_add_item(s.jump, "Apps", 0, 0);
     int disk = tb_add_item(s.jump, volume.name, 0, 0);
-    if (s.icons)
+    int as_icons = -1, as_list = -1;
+    if (s.icons) {
+        as_icons = tb_add_item(view, "As Icons", 0, 0);
+        as_list = tb_add_item(view, "As List", 0, TB_ITEM_TICKED);
+        tb_add_separator(view);
         tb_list_icons(s.list, true);
-    tb_menu *menus[] = {s.file, s.jump};
-    tb_set_menu_bar(s.window, menus, 2);
+        tb_set_size_limits(s.window, 5, 14, 0, 0);
+    }
+    static const char *const sort_labels[COLUMN_COUNT] = {
+        "Sort by Name", "Sort by Type", "Sort by Size", "Sort by Modified",
+        "Sort by Owner", "Sort by Group", "Sort by Access", "Sort by Flags"
+    };
+    int sort_items_menu[COLUMN_COUNT];
+    for (int i = 0; i < COLUMN_COUNT; i++)
+        sort_items_menu[i] = tb_add_item(view, sort_labels[i], 0, 0);
+    tb_list_clickable_headers(s.list, true);
+    tb_menu *menus[] = {s.file, view, s.jump};
+    tb_set_menu_bar(s.window, menus, 3);
     tb_show_window(s.window);
     tb_focus(s.list);
 
@@ -282,6 +391,23 @@ int main(void)
         int action = -1;
         if (event.kind == TB_EVENT_CLOSE || event.kind == TB_EVENT_QUIT)
             break;
+        if (event.kind == TB_EVENT_COLUMN && event.control == s.list) {
+            sort_by(&s, event.item);
+            continue;
+        }
+        if (event.kind == TB_EVENT_MENU && event.menu == view) {
+            if (s.icons && (event.item == as_icons || event.item == as_list)) {
+                bool grid = event.item == as_icons;
+                tb_list_icon_grid(s.list, grid);
+                tb_set_item(view, as_icons, grid ? TB_ITEM_TICKED : 0);
+                tb_set_item(view, as_list, grid ? 0 : TB_ITEM_TICKED);
+            } else {
+                for (int i = 0; i < COLUMN_COUNT; i++)
+                    if (event.item == sort_items_menu[i])
+                        sort_by(&s, i);
+            }
+            continue;
+        }
         if (event.kind == TB_EVENT_CONTROL && event.control == s.list)
             action = OPEN;
         if (event.kind == TB_EVENT_KEY &&

@@ -7,7 +7,7 @@
  *   mkvol icon   <image> <package> <SVG file>  give an app package its icon
  *                (the hidden SVG file Icon inside it; docs/names-spec.md)
  *   mkvol folder <image> <path>
- *   mkvol add    <image> <Mac file> <path> <TYPE>
+ *   mkvol add    <image> <Mac file> <path> [TYPE or auto]
  *   mkvol get    <image> <path> <Mac file>
  *   mkvol list   <image> [path]
  *   mkvol delete <image> <path>
@@ -705,7 +705,8 @@ static void usage(void)
         "  mkvol move   <image> <path> <to folder>\n"
         "  mkvol icon   <image> <package> <SVG file>\n"
         "  mkvol folder <image> <path>\n"
-        "  mkvol add    <image> <Mac file> <path> [TYPE]   (no TYPE: worked out)\n"
+        "  mkvol add    <image> <Mac file> <path> [TYPE]   (no TYPE: worked out;\n"
+        "               auto: worked out, and set on a file that's there too)\n"
         "  mkvol get    <image> <path> <Mac file>\n"
         "  mkvol list   <image> [path]\n"
         "  mkvol delete <image> <path>\n"
@@ -792,7 +793,8 @@ int main(int argc, char **argv)
         mount_image(image);
         u64 len;
         void *data = slurp(argv[3], &len);
-        const char *type = argc == 6 ? argv[5] : detect_type(argv[3], data, len);
+        bool given = argc == 6 && strcmp(argv[5], "auto") != 0;
+        const char *type = given ? argv[5] : detect_type(argv[3], data, len);
         if (argc == 5)
             printf("%s: type %s\n", argv[4], type);
         struct gsfs_node n;
@@ -809,7 +811,7 @@ int main(int argc, char **argv)
          * write the new version, lock it again, as an installer would. */
         bool was_locked = (n.e.flags & GSFS_F_LOCKED) != 0;
         n.e.flags &= ~(u32)GSFS_F_LOCKED;
-        /* Replacing a file: a type given on purpose wins over the old one. */
+        /* Replacing a file: a type given on purpose (or "auto") wins over the old one. */
         if (!created && argc == 6 && strncmp(n.e.type, type, GSFS_TYPE_MAX) != 0 &&
             (err = gsfs_set_type(&fs, &n, type)))
             die(argv[4], err);

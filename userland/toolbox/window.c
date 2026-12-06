@@ -611,13 +611,19 @@ int tbw_key(int key, tb_event *e)
         }
     }
     if (f && f->kind == TBC_LIST) {
+        int tiles = tbc_grid_columns(f);
+        int stride = tiles > 0 ? tiles : 1;
         int visible = f->rows - (f->headings ? 1 : 0);
+        int page = tiles > 0 ? (f->at_rows / TBC_TILE_ROWS) * tiles :
+                   visible > 1 ? visible - 1 : 1;
         int to = f->value;
         switch (base) {
-        case GS_KEY_UP:        to--; break;
-        case GS_KEY_DOWN:      to++; break;
-        case GS_KEY_PAGE_UP:   to -= visible > 1 ? visible - 1 : 1; break;
-        case GS_KEY_PAGE_DOWN: to += visible > 1 ? visible - 1 : 1; break;
+        case GS_KEY_LEFT:      to = tiles ? to - 1 : -100; break;
+        case GS_KEY_RIGHT:     to = tiles ? to + 1 : -100; break;
+        case GS_KEY_UP:        to -= stride; break;
+        case GS_KEY_DOWN:      to += stride; break;
+        case GS_KEY_PAGE_UP:   to -= page; break;
+        case GS_KEY_PAGE_DOWN: to += page; break;
         case GS_KEY_HOME:      to = 0; break;
         case GS_KEY_END:       to = f->count - 1; break;
         case GS_KEY_RETURN:
@@ -759,9 +765,27 @@ static int click_control(tb_control *c, int dr, int dc, tb_event *e)
     }
     case TBC_LIST: {
         tb_focus(c);
+        int tiles = tbc_grid_columns(c);
         int at = dr - (c->headings ? 1 : 0);
-        if (at < 0)
-            return 1;                        /* the headings */
+        if (tiles) {
+            int x = dc / TBC_TILE_COLUMNS;
+            int y = dr / TBC_TILE_ROWS;
+            if (x >= tiles || y >= c->at_rows / TBC_TILE_ROWS)
+                return 1;
+            at = y * tiles + x;
+        }
+        if (at < 0) {
+            if (!c->clickable_headers)
+                return 1;
+            int column = tbc_list_column_at(c, dc);
+            if (column < 0)
+                return 1;
+            e->kind = TB_EVENT_COLUMN;
+            e->control = c;
+            e->window = c->window;
+            e->item = column;
+            return 2;
+        }
         int row = c->top + at;
         if (row >= c->count)
             return 1;

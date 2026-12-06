@@ -89,6 +89,7 @@ enum {
                            menu); not sent for the program's own tb_show_window */
     TB_EVENT_SELECT,    /* a list's highlight moved: `control`, `item` = the row
                            (Return on the row still gives TB_EVENT_CONTROL) */
+    TB_EVENT_COLUMN,    /* a list heading was clicked: `control`, `item` = the column */
 };
 
 typedef struct tb_event {
@@ -314,6 +315,12 @@ void tb_list_set_count(tb_control *list, int rows);
 void tb_list_set_row(tb_control *list, int row, const char *cells);
 void tb_list_set_colour(tb_control *list, int row, int column, int colour);
 
+/* Clickable headings are opt-in. A click reports the zero-based column.
+ * The program sorts its data and sets the indicator. Use column -1 to
+ * clear it. */
+void tb_list_clickable_headers(tb_control *list, bool on);
+void tb_list_set_sort(tb_control *list, int column, bool descending);
+
 /* Row icons, for lists that ask for them (Scout's List view). With
  * tb_list_icons on, the graphics version draws each row's icon at the
  * start of its first column, a row high and two cells wide, and moves
@@ -324,6 +331,11 @@ void tb_list_set_colour(tb_control *list, int row, int column, int colour);
 struct ink_picture;
 void tb_list_icons(tb_control *list, bool on);
 void tb_list_set_icon(tb_control *list, int row, const struct ink_picture *icon);
+
+/* Show the same items as an icon grid on the desktop. Each tile uses the
+ * row's picture and first column as its label. Selection, row numbers
+ * and events carry across views. Text keeps the list layout. */
+void tb_list_icon_grid(tb_control *list, bool on);
 
 /* ---- Dialog Manager ----
  *

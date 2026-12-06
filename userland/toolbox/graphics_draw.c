@@ -110,6 +110,21 @@ static int message_cells(const char *t, int max)
     return n < max ? n : max;
 }
 
+/* Trim at a character boundary. Returns the width of the fitted text. */
+static float fit_words(char *text, float size, float room)
+{
+    usize n = strlen(text);
+    float width = ink_text_width(font, size, text);
+    while (n > 0 && width > room) {
+        do
+            n--;
+        while (n > 0 && (text[n] & 0xc0) == 0x80);
+        text[n] = '\0';
+        width = ink_text_width(font, size, text);
+    }
+    return width;
+}
+
 /* Text in Ada.64 from (x, the row's baseline), cut to `max` cells' room. */
 static void words(float x, int row, int max, const char *text, ink_colour colour, float size)
 {
@@ -117,14 +132,7 @@ static void words(float x, int row, int max, const char *text, ink_colour colour
         return;
     char cut[256];
     strlcpy(cut, text, sizeof(cut));
-    float room = X(max);
-    usize n = strlen(cut);
-    while (n > 0 && ink_text_width(font, size, cut) > room) {
-        do
-            n--;
-        while (n > 0 && (cut[n] & 0xc0) == 0x80);
-        cut[n] = '\0';
-    }
+    fit_words(cut, size, X(max));
     float b = size == TEXT_SIZE ? base : baseline(font, size);
     ink_text(cv, font, size, x, Y(row) + b, cut, colour);
 }
@@ -526,6 +534,36 @@ static int list_icon(int row, int col, const struct ink_picture *icon, int look)
     return ICON_CELLS;
 }
 
+static void grid_item(int row, int col, int cols, const char *name,
+                      const struct ink_picture *icon, int look)
+{
+    float center = X(col) + X(cols) / 2;
+    float y = Y(row + TBC_TILE_ROWS - 1);
+    bool dimmed = look == TBP_ROW_GREY || look == TBP_ROW_GREY_CHOSEN;
+    if (icon) {
+        const float size = 44;
+        ink_draw_picture(cv, icon, center - size / 2, y - size - 2, size, size,
+                         dimmed ? 0.4f : 1.0f);
+    }
+
+    char label[256];
+    strlcpy(label, name, sizeof(label));
+    float room = X(cols) - 14;
+    float width = ink_text_width(font, TEXT_SIZE, label);
+    if (width > room) {
+        fit_words(label, TEXT_SIZE, room - ink_text_width(font, TEXT_SIZE, "..."));
+        strlcat(label, "...", sizeof(label));
+        width = ink_text_width(font, TEXT_SIZE, label);
+    }
+    if (look == TBP_ROW_CHOSEN || look == TBP_ROW_CHOSEN_AWAY || look == TBP_ROW_GREY_CHOSEN) {
+        ink_colour fill = look == TBP_ROW_CHOSEN ? BLUE :
+                          look == TBP_ROW_CHOSEN_AWAY ? AWAY : CONTROL_OFF;
+        ink_round_rect(cv, center - width / 2 - 5, y, width + 10, CH - 1, 4, fill);
+    }
+    ink_text(cv, font, TEXT_SIZE, center - width / 2, y + base, label,
+             dimmed ? DIM : look == TBP_ROW_CHOSEN ? WHITE : TEXT);
+}
+
 /* ---- Text areas ---- */
 
 static int area_look;
@@ -603,6 +641,7 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .list_row = list_row,
     .list_cell = list_cell,
     .list_icon = list_icon,
+    .grid_item = grid_item,
     .text_area = text_area,
     .field_ends = field_ends,
     .line_number = line_number,
@@ -687,6 +726,11 @@ static int h_list_icon(int r, int c, const struct ink_picture *icon, int look)
     mix(19); M2(r, c); mix((u64)(usize)icon); mix(look);
     return ICON_CELLS;
 }
+static void h_grid_item(int r, int c, int w, const char *name,
+                        const struct ink_picture *icon, int look)
+{
+    mix(20); M2(r, c); M2(w, look); mix((u64)(usize)icon); mix_text(name);
+}
 static void h_text_area(int r, int c, int n, int k, int look) { mix(15); M2(r, c); M2(n, k); mix(look); }
 static void h_field_ends(int r, int c, int n, int look) { mix(16); M2(r, c); M2(n, look); }
 static void h_line_number(int r, int c, int w, const char *t) { mix(17); M2(r, c); mix(w); mix_text(t); }
@@ -715,6 +759,7 @@ const struct tbp_drawing tbp_summing = {
     .list_row = h_list_row,
     .list_cell = h_list_cell,
     .list_icon = h_list_icon,
+    .grid_item = h_grid_item,
     .text_area = h_text_area,
     .field_ends = h_field_ends,
     .line_number = h_line_number,

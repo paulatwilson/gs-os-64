@@ -261,10 +261,23 @@ gl = {
               f'<path d="M32.6,26 Q40,28 39,35 Q37,31 32.6,31 Z" fill="{INK}"/>'),
     "pictures": f'<path d="M20,46 L29,31 L35,40 L39,35 L46,46 Z" fill="{INK}"/><circle cx="40" cy="28" r="3" fill="{INK}"/>',
     "plain": "",
+    # Desktop: a little screen with a menu bar
+    "desktop": (f'<rect x="19" y="26" width="26" height="18" rx="2.5" fill="{INK}"/>'
+                f'<rect x="22" y="29" width="20" height="12" rx="1" fill="{light(B,0.55)}"/>'
+                f'<rect x="22" y="29" width="20" height="2.4" fill="{PAPER}"/>'
+                f'<rect x="29" y="44" width="6" height="3" fill="{INK}"/><rect x="24" y="47" width="16" height="2.6" rx="1.3" fill="{INK}"/>'),
+    # Startup: a play button, for what runs when you log in
+    "startup": f'<circle cx="32" cy="37.5" r="10" fill="{INK}"/><path d="M29,32 L38.5,37.5 L29,43 Z" fill="{R}"/>',
+    # Settings: two sliders
+    "settings": (f'<rect x="19" y="30" width="26" height="3.2" rx="1.6" fill="{INK}"/><circle cx="27" cy="31.6" r="4" fill="{INK}"/>'
+                 f'<circle cx="27" cy="31.6" r="1.6" fill="{light(P,0.5)}"/>'
+                 f'<rect x="19" y="41" width="26" height="3.2" rx="1.6" fill="{INK}"/><circle cx="38" cy="42.6" r="4" fill="{INK}"/>'
+                 f'<circle cx="38" cy="42.6" r="1.6" fill="{light(P,0.5)}"/>'),
     # Home: you, as on the login screen: head and shoulders
     "home": f'<circle cx="32" cy="31" r="5.5" fill="{INK}"/><path d="M21,49 Q21,38.5 32,38.5 Q43,38.5 43,49 Z" fill="{INK}"/>',
 }
-cols = {"system": B, "apps": O, "documents": P, "games": G, "music": R, "pictures": Y, "plain": GR2, "home": G}
+cols = {"system": B, "apps": O, "documents": P, "games": G, "music": R, "pictures": Y, "plain": GR2, "home": G,
+        "desktop": B, "startup": R, "settings": P}
 for k in gl:
     svg("folder-" + k, f"{k.title()} folder", folder(cols[k], gl[k]))
 

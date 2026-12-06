@@ -615,7 +615,7 @@ badge in a menu bar at the top. Click one (or use the arrow keys), type
 the password and press Return. The badge's menu has Restart and Shut
 Down. Serial still works: Terminal keeps quiet while GS/OS is on the
 screen, and Return there brings the serial login back.
-Phase 4 continues with window resizing and [Scout](docs/scout-spec.md), the desktop file manager. Scout's first build browses folders in a list and launches apps from the desktop.
+Phase 4 continues with [Scout](docs/scout-spec.md), the desktop file manager. Scout browses folders in a sortable detail list or a resizable icon grid, and launches apps from the desktop.
 
 ## Licence
 

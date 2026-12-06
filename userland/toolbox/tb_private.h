@@ -86,6 +86,8 @@ struct tbp_drawing {
      * column, in a list with icons on. Returns the columns it takes: none
      * in text, so text is laid out as before. */
     int  (*list_icon)(int row, int col, const struct ink_picture *icon, int look);
+    void (*grid_item)(int row, int col, int width, const char *name,
+                      const struct ink_picture *icon, int look);
     /* Text areas: the area, the ends of a field, line numbers and
      * characters (`ch` 0: blank, as for a tab). */
     void (*text_area)(int row, int col, int rows, int cols, int look);
@@ -155,6 +157,10 @@ struct tb_control {
     struct list_row *items;
     int count, room, top;
     bool icons;                     /* tb_list_icons */
+    bool icon_grid;                 /* tb_list_icon_grid */
+    bool clickable_headers;
+    int sort_column;                /* -1 when no sort indicator is shown */
+    bool sort_descending;
     /* text areas (textedit.c) */
     tb_text *te;
     /* where it was last painted, so a pop-up's menu opens under it and a
@@ -240,6 +246,9 @@ int  tbw_key(int key, tb_event *e); /* 0 not used, 1 used, 2 used and *e filled 
 void tbw_content_origin(tb_window *w, int *row, int *column, int *rows, int *columns);
 void tbc_paint(tb_control *c, int row, int column, int rows, int columns);
 bool tbc_takes_keys(tb_control *c);
+int tbc_list_column_at(const tb_control *list, int offset);
+enum { TBC_TILE_ROWS = 4, TBC_TILE_COLUMNS = 12 };
+int tbc_grid_columns(const tb_control *list);
 void tba_paint(void);               /* the alert, if one is up */
 void tbx_paint_and_send(void);
 void tbe_redraw(void);              /* Ctrl-L: send everything, note a resize */
