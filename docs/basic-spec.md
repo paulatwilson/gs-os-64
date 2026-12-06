@@ -440,7 +440,17 @@ Known:
 
 Tested: on the Mac, all 90 samples and the 262 unit tests the same as before, no sanitiser errors. In QEMU: C4, E4, G4, C5 in turn, a chord of three waves, noise, and 440 Hz, all at the right pitch.
 
-Found: **notes sound about 0.1 to 0.3 s longer than asked,** so short gaps between notes vanish. The cause is the kernel's clock: in QEMU, `gs_uptime` runs about 20% slow (a 20 s `PAUSE` took 24.2 s by the Mac's clock; notes of 0.5 to 4 s came out 1.27 times as long). `timer_ms` counts ticks, and each tick is set from when the last was handled, so lateness adds up. The sound itself plays in real time, so it outlasts the notes. Passed to the kernel session (6 Dec 2026).
+Found: **notes sound about 0.1 to 0.3 s longer than asked,** so short gaps between notes vanish. The cause is the kernel's clock: in QEMU, `gs_uptime` runs about 20% slow (a 20 s `PAUSE` took 24.2 s by the Mac's clock; notes of 0.5 to 4 s came out 1.27 times as long). `timer_ms` counts ticks, and each tick is set from when the last was handled, so lateness adds up. The sound itself plays in real time, so it outlasts the notes. Passed to the kernel session (6 Dec 2026). With its `timer.c` change (not committed when tested), a 4 s tune took 4.1 s.
+
+**`PLAY` is done (6 Dec 2026). Paul's choices:** music letters, as in GW-BASIC and QBasic, and the tune plays while the program goes on.
+
+- `PLAY v,"T120 O4 L8 C D E C"`: notes `A` to `G` with `#`, `+` or `-`, a length after each (1 to 64, `4` a quarter) and dots; `N n` (1 to 84, C0 up; 0 a rest); `R n` or `P n` a rest; `L n` the length from now on; `O n` (0 to 8), `>` and `<`; `T n` (32 to 255 quarters a minute); `MN`, `ML`, `MS` (7/8, all or 3/4 of each note sounds). `MF` and `MB` do nothing. Octaves match `NOTE`: `O4 C` is `"C4"`, middle C.
+- A `PLAY` on a voice still playing waits its turn. Octave, length, tempo and style carry on from one `PLAY` to the next on that voice.
+- The whole tune is checked first, so a mistake is an `ILLEGAL QUANTITY ERROR` at the `PLAY`, not halfway through.
+- Notes are timed from where the last one should have started, not from when it was seen, so a tune doesn't drift.
+- `NOTE v,0` stops voice v's tune too. Ctrl-C stops all tunes and timed notes.
+
+Tested: on the Mac, all 90 samples and the 262 unit tests the same as before, with no sanitiser errors, and the codes timed to the ms (staccato, rests, legato, `N`). In QEMU, a two-voice tune (melody and bass) with every note right, at the right speed.
 
 ## Open questions
 
