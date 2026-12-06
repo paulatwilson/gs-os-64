@@ -141,6 +141,39 @@ static int style = 255;                       /* POKE 50: 255 normal, 63 inverse
 static int speed = 255;
 static bool cursor_shown = true;
 
+/* A copy of the text on screen: a letter and a style (as `style`) for
+ * each place. It's sent again with the pictures (see code_sent), so a
+ * console switch never loses text. */
+static u8 *sh_text, *sh_style;
+static int sh_rows, sh_cols;
+
+static void sh_clear(void)
+{
+    if (sh_text) {
+        memset(sh_text, ' ', (usize)sh_rows * sh_cols);
+        memset(sh_style, 255, (usize)sh_rows * sh_cols);
+    }
+}
+
+static void sh_put(int r, int c, int ch)
+{
+    if (sh_text && r >= 0 && c >= 0 && r < sh_rows && c < sh_cols) {
+        sh_text[r * sh_cols + c] = (u8)ch;
+        sh_style[r * sh_cols + c] = (u8)style;
+    }
+}
+
+static void sh_scroll(int top, int bottom)    /* rows top to bottom - 1 up one, side to side */
+{
+    if (!sh_text || top < 0 || bottom > sh_rows || bottom - top < 1)
+        return;
+    usize w = (usize)sh_cols;
+    memmove(sh_text + top * w, sh_text + (top + 1) * w, (usize)(bottom - top - 1) * w);
+    memmove(sh_style + top * w, sh_style + (top + 1) * w, (usize)(bottom - top - 1) * w);
+    memset(sh_text + (bottom - 1) * w, ' ', w);
+    memset(sh_style + (bottom - 1) * w, 255, w);
+}
+
 static void goto_cursor(void)
 {
     char b[32];
@@ -187,6 +220,7 @@ static void screen_new_line(void)
     else {
         row = win_bottom - 1;
         emits("\n");                          /* at the bottom: the window scrolls */
+        sh_scroll(win_top, win_bottom);
     }
     goto_cursor();
 }
@@ -218,8 +252,10 @@ static void line_feed(void)
 
 static void clear_eol(void)
 {
-    for (int c = col; c < win_left + win_width; c++)
+    for (int c = col; c < win_left + win_width; c++) {
         emit(" ", 1);
+        sh_put(row, c, ' ');
+    }
     goto_cursor();
 }
 
@@ -241,6 +277,7 @@ static void home(void)
 {
     if (win_left == 0 && win_top == 0 && win_width == scr_cols && win_bottom == scr_rows) {
         emits("\x1b[2J");
+        sh_clear();
     } else {
         for (row = win_top; row < win_bottom; row++) {
             col = win_left;
@@ -313,14 +350,17 @@ static int shr_colour;
 static int shr_x, shr_y;                      /* the last dot SHPLOT drew */
 
 /* When another console comes to the front and back, the kernel clears
- * GS/Term and plays back this console's last 16 KB (MIRROR in
- * console.c). A flood of dots would leave none of our text settings in
- * it, and the next text would land at the top, under the picture. So
- * every 8 KB of codes we send them again: the scroll area, the cursor,
- * and inverse or a hidden cursor if they're on. */
-static int code_bytes;                        /* since the text settings were sent */
+ * GS/Term and plays back this console's record: its last 16 KB, from
+ * the last clear screen on (HISTORY in console.c). A flood of dots would
+ * push our text and text settings out of it. So every 8 KB of codes we
+ * clear the screen's text, which starts the record afresh, and send the
+ * text again from our copy, with the scroll area, the style and a
+ * hidden cursor. GS/Term keeps each console's pictures and text size
+ * itself, so they needn't be in the record. */
+static int code_bytes;                        /* since the text was sent */
 
 static void code_sent(int n);
+static void send_text(void);
 
 static void picture_code(const char *fmt, int a, int b, int c, int d, int e)
 {
@@ -337,12 +377,47 @@ static void code_sent(int n)
     code_bytes += n;
     if (code_bytes >= 8192) {
         code_bytes = 0;
+        send_text();
+    }
+}
+
+static void send_text(void)
+{
+    if (!sh_text) {                           /* no copy: just the settings */
         set_scroll();
         if (style != 255)
             set_style(style);
         if (!cursor_shown)
             emits("\x1b[?25l");
+        return;
     }
+    emits("\x1b[0m\x1b[2J");
+    int now = 255;
+    for (int r = 0; r < sh_rows; r++) {
+        const u8 *t = sh_text + r * sh_cols, *st = sh_style + r * sh_cols;
+        int end = sh_cols;
+        while (end > 0 && t[end - 1] == ' ' && st[end - 1] == 255)
+            end--;
+        if (!end)
+            continue;
+        char b[32];
+        snprintf(b, sizeof(b), "\x1b[%d;1H", r + 1);
+        emits(b);
+        for (int c = 0; c < end; c++) {
+            if (st[c] != now) {
+                now = st[c];
+                emits(now == 63 ? "\x1b[0;7m" : now == 127 ? "\x1b[0;5;7m" : "\x1b[0m");
+            }
+            emit((const char *)&t[c], 1);
+        }
+    }
+    if (now != 255)
+        emits("\x1b[0m");
+    set_scroll();
+    if (style != 255)
+        set_style(style);
+    if (!cursor_shown)
+        emits("\x1b[?25l");
 }
 
 /* Tells GS/Term which page the next dots go on. Sent only when it
@@ -983,6 +1058,7 @@ static void put_char(int c)
     if (c >= 32 && c != 127) {
         char ch = (char)c;
         emit(&ch, 1);
+        sh_put(row, col, c);
         if (++col >= win_left + win_width)
             screen_new_line();
         if (speed < 255) {
@@ -1059,6 +1135,7 @@ static void back_space(void)
     }
     goto_cursor();
     emit(" ", 1);
+    sh_put(row, col, ' ');
     goto_cursor();
 }
 
@@ -2616,6 +2693,7 @@ static void call(int addr)
         row = win_bottom - 1;
         goto_cursor();
         emits("\n");
+        sh_scroll(win_top, win_bottom);
         row = r;
         col = c;
         goto_cursor();
@@ -4868,6 +4946,16 @@ int main(int argc, char **argv)
         term_rows = rows;
         term_cols = cols;
     }
+    sh_rows = term_rows < 24 ? 24 : term_rows;  /* 40 x 24 may be more than the terminal */
+    sh_cols = term_cols < 80 ? 80 : term_cols;
+    sh_text = malloc((usize)sh_rows * sh_cols);
+    sh_style = malloc((usize)sh_rows * sh_cols);
+    if (!sh_text || !sh_style) {
+        free(sh_text);
+        free(sh_style);
+        sh_text = sh_style = NULL;
+    }
+    sh_clear();
     gs_random(&rng, sizeof(rng));
     if (!rng)
         rng = 1;

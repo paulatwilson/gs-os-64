@@ -327,9 +327,10 @@ Tested:
 - My own tests: `SHPLOT` dots read back with `PEEK`, `PALETTE` bytes, control bytes, `SHCOLOR=4` after `SHGR 640` (`?ILLEGAL QUANTITY`), `SHGR 300` (the same), `BSAVE` and `BLOAD` with and without addresses, aux memory through bank $01 and $E1, and `POKE 49193`.
 - In QEMU on a test disk, from screenshots: 320 colour bars and a circle; `PALETTE` changing two colours at once; 640 lines and colours; a picture `BSAVE`d, then `BLOAD`ed from text and shown with `POKE 49193,193`; 100 lines switched to 640 by their control bytes. Switching consoles (Ctrl-E, then Ctrl-N) keeps Super Hi-Res and Double Hi-Res pictures.
 
+**Fixed after stage 6 (6 Dec 2026):** after a console switch, a text line under a picture could be lost. The kernel plays back a console's last 16 KB, and a lot of drawing pushed the text out of it. Now BASIC keeps a copy of the text on screen, and every 8 KB of picture codes it clears the text and sends it again. Clearing starts the kernel's record afresh, so the record always holds the whole text. GS/Term keeps each console's pictures itself. Tested in QEMU: the Super Hi-Res test that lost a line keeps it now.
+
 Known:
 
-- **After a console switch, a text line under the picture can be lost.** It happens with Hi-Res too, so it's older than stage 6. The picture comes back right.
 - **Aux Double Hi-Res and Super Hi-Res are kept apart.** On a real IIgs they share bank $E1's $2000 to $3FFF.
 - **Fill mode** (bit 5 of a line's control byte) isn't drawn.
 - **No packed pictures:** only the plain 32 KB file loads (not PNT, type $C0).
