@@ -623,12 +623,114 @@ static void shr_bytes(const char *s)
         touch(0, first / 160, 639, (off - 1) / 160);
 }
 
+/* ---- Sound: GS/BASIC's speaker clicks ----
+ * Only system programs may play sound, so GS/BASIC sends its Apple II
+ * speaker clicks here: `click;<id>;<more>;<gap>x<count>,...` (count
+ * clicks, each gap µs after the one before; more is 1 if the burst goes
+ * on in the next code). We turn them into samples: the speaker moves
+ * one way, then the other, at each click, and drifts back to the middle
+ * in between, as a real one does.
+ *
+ * The kernel plays a console's output again when it comes back to the
+ * front, so each console's last id is kept, and an id that isn't newer,
+ * or is from over a second ago (the id is GS/BASIC's time in ms, times
+ * 1000), is skipped. Samples are played when the burst ends, or in
+ * pieces of a quarter of a second while it goes on. The kernel plays one
+ * sound at a time, so a piece waits (sound_tick) while one plays. */
+#define SOUND_RATE 48000
+#define SOUND_MOST (SOUND_RATE * 10)      /* samples that may wait: 10 s */
+
+static struct {
+    short *samples;                        /* waiting to be played: 16-bit */
+    u32 n;
+    bool ended;                            /* the burst is over: play what's here */
+    bool in_burst;
+    double t;                              /* µs since the burst started */
+    u64 made;                              /* samples made since then */
+    float level, in, out;                  /* the speaker: where it's pushed, and where it is */
+} snd;
+static u64 heard[CONSOLES];
+
+static void sound_make(u64 upto)           /* samples to time upto, at the speaker's level */
+{
+    if (!snd.samples)
+        snd.samples = malloc(SOUND_MOST * sizeof(short));
+    for (; snd.made < upto; snd.made++) {
+        snd.out = snd.level - snd.in + 0.995f * snd.out;   /* drifts back to the middle */
+        snd.in = snd.level;
+        if (snd.samples && snd.n < SOUND_MOST)
+            snd.samples[snd.n++] = (short)(snd.out * 6000);
+    }
+}
+
+static void sound_tick(void)
+{
+    if (!snd.n || (!snd.ended && snd.n < SOUND_RATE / 4))
+        return;
+    int err = gs_sound_play(snd.samples, snd.n * 2, SOUND_RATE, 1);
+    if (err == GS_ERR_BUSY)
+        return;                            /* the last piece is still playing */
+    snd.n = 0;                             /* played, or no sound card */
+}
+
+static void click_code(char *s)            /* after "click;" */
+{
+    u64 id = 0;
+    while (*s >= '0' && *s <= '9')
+        id = id * 10 + (u64)(*s++ - '0');
+    int k = (int)(pic - pictures);
+    bool stale = id <= heard[k] || id / 1000 + 1000 < gs_uptime();
+    if (id > heard[k])
+        heard[k] = id;
+    if (stale || *s++ != ';')
+        return;
+    bool more = *s == '1';
+    if (*s)
+        s++;
+    if (*s == ';')
+        s++;
+    if (!snd.in_burst) {
+        snd.in_burst = true;
+        snd.ended = false;
+        snd.t = 0;
+        snd.made = 0;
+        snd.level = 1;
+        snd.in = snd.out = 0;
+    }
+    while (*s >= '0' && *s <= '9') {
+        u32 gap = 0, count = 0;
+        while (*s >= '0' && *s <= '9')
+            gap = gap * 10 + (u32)(*s++ - '0');
+        if (*s++ != 'x')
+            break;
+        while (*s >= '0' && *s <= '9')
+            count = count * 10 + (u32)(*s++ - '0');
+        if (*s == ',')
+            s++;
+        for (u32 i = 0; i < count && snd.n < SOUND_MOST; i++) {
+            snd.t += gap;
+            sound_make((u64)(snd.t * SOUND_RATE / 1e6));
+            snd.level = -snd.level;
+        }
+    }
+    if (!more) {
+        sound_make(snd.made + SOUND_RATE / 50);   /* let the speaker settle */
+        snd.in_burst = false;
+        snd.ended = true;
+    }
+    sound_tick();
+}
+
 /* ESC ] 6464 ; <command> ; <numbers> ST */
 static void picture_code(char *s)
 {
     char *word[10];
     int n = 0;
     word[n++] = s;
+    if (!strncmp(s, "click;", 6)) {        /* GS/BASIC's speaker (see "Sound") */
+        click_code(s + 6);
+        return;
+    }
     if (!strncmp(s, "shr;", 4)) {          /* shr;<offset>;<hex>: Super Hi-Res bytes */
         shr_bytes(s + 4);
         return;
@@ -1258,6 +1360,7 @@ int main(int argc, char **argv)
             draw();                        /* at most once a frame while bytes pour in */
             drawn = now;
         }
+        sound_tick();                      /* a piece of GS/BASIC's sound waiting to play */
         if (now >= checked + 250) {
             checked = now;
             if (!shells_open())

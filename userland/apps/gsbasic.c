@@ -420,6 +420,116 @@ static void send_text(void)
         emits("\x1b[?25l");
 }
 
+/* ---- Sound: the Apple II's speaker ----
+ * On an Apple II, each PEEK or POKE of $C030 (-16336) clicks the
+ * speaker, and a program makes a note by clicking fast enough. We run
+ * far faster than an Apple II, so clicks are timed by a pretend Apple II
+ * clock instead (vclock): each statement takes 1 ms of it, as Applesoft
+ * takes about that, and a second click in one statement 0.2 ms more.
+ * So a click loop gives about the note it gave on an Apple II.
+ *
+ * Clicks close together make a burst. It's sent to GS/Term, which makes
+ * the sound (only system programs may play sound), as
+ * `click;<id>;<more>;<gap>x<count>,...`: count clicks, each gap µs after
+ * the one before. more is 1 if the burst goes on in the next code. A
+ * burst ends after 0.1 s of the clock with no click, or when the program
+ * waits for a key or ends. While clicking, the program isn't let run
+ * more than 0.3 s ahead of the sound.
+ *
+ * The id goes up with every code (it's the time in ms, times 1000), so
+ * GS/Term can skip codes it has heard: the kernel plays a console's
+ * output again when it comes back to the front. */
+static u64 vclock;                            /* µs of pretend Apple II time */
+static bool clicking;                         /* in a burst */
+static u64 burst_v0, burst_ms0, last_click, sound_id;
+static u32 run_gap, run_n;                    /* clicks not yet in click_text */
+static char click_text[320];
+static int click_len;
+
+static void click_send(bool more)
+{
+    if (!click_len && more)
+        return;
+    u64 id = gs_uptime() * 1000;
+    sound_id = id > sound_id ? id : sound_id + 1;
+    char head[64];
+    int n = snprintf(head, sizeof(head), "\x1b]6464;click;%lu;%d;", (unsigned long)sound_id, more);
+    emit(head, n);
+    emit(click_text, click_len);
+    emits("\x1b\\");
+    code_sent(n + click_len + 2);
+    click_len = 0;
+}
+
+static void click_run(void)                   /* run_n clicks into click_text */
+{
+    if (!run_n)
+        return;
+    if (click_len > (int)sizeof(click_text) - 24)
+        click_send(true);
+    click_len += snprintf(click_text + click_len, sizeof(click_text) - (usize)click_len,
+                          "%ux%u,", (unsigned)run_gap, (unsigned)run_n);
+    run_n = 0;
+}
+
+static void sound_end(void)                   /* the burst is over */
+{
+    if (!clicking)
+        return;
+    click_run();
+    click_send(false);
+    clicking = false;
+}
+
+static void speaker_click(void)
+{
+    if (clicking && vclock - last_click > 100000)
+        sound_end();
+    if (!clicking) {
+        clicking = true;
+        burst_v0 = last_click = vclock;
+        burst_ms0 = gs_uptime();
+        run_n = 0;
+        click_len = 0;
+    }
+    u32 gap = (u32)(vclock - last_click);
+    if (run_n && gap != run_gap)
+        click_run();
+    run_gap = gap;
+    run_n++;
+    last_click = vclock;
+    vclock += 200;
+    i64 ahead = (i64)((vclock - burst_v0) / 1000) - (i64)(gs_uptime() - burst_ms0);
+    if (ahead > 300) {                        /* don't run far ahead of the sound */
+        click_run();
+        click_send(true);
+        flush();
+        gs_sleep((u64)(ahead - 150));
+    }
+}
+
+static void statement_time(void)              /* after each statement */
+{
+    vclock += 1000;
+    if (clicking && vclock - last_click > 100000)
+        sound_end();
+}
+
+/* The bell (Ctrl-G): 1,000 Hz for 0.1 s, as an Apple II's. */
+static void bell(void)
+{
+    sound_end();
+    u64 v = vclock;
+    vclock = last_click + 200000;             /* a burst of its own */
+    for (int i = 0; i < 200; i++) {
+        speaker_click();
+        vclock += 300;                        /* 500 µs between clicks, with the 200 */
+    }
+    sound_end();
+    vclock = v > vclock ? v : vclock;
+    emits("\a");
+}
+
 /* Tells GS/Term which page the next dots go on. Sent only when it
  * changes. */
 static void aim(int page)
@@ -1153,7 +1263,7 @@ static void put_char(int c)
     switch (c) {
     case 13: screen_new_line(); break;
     case 10: line_feed(); break;
-    case 7: emits("\a"); break;
+    case 7: bell(); break;
     case 8:
         if (col > win_left) {
             col--;
@@ -1326,6 +1436,7 @@ static int wait_key(void)
         }
         if (keys_waiting())
             return pop_key();
+        sound_end();
         flush();
         show_cursor(true);
         take_key(gs_get_key(GS_FOREVER));
@@ -2645,6 +2756,7 @@ static int random_byte(void) { return (int)(rnd(1) * 256) & 0xff; }
 static bool soft_switch(int addr)
 {
     switch (addr) {
+    case 0xC030: speaker_click(); return true;   /* the speaker: no picture change */
     case 0xC050: graphics = true; break;
     case 0xC051: graphics = false; break;
     case 0xC052: mixed = false; break;
@@ -2804,7 +2916,7 @@ static void call(int addr)
         break;
     case 0xF3F2: hires_clear(0); break;       /* CALL -3086: clear Hi-Res to black */
     case 0xF3F6: hires_clear(hires_colour); break;   /* CALL -3082: to the HCOLOR */
-    case 0xFF3A: case 0xFBE4: emits("\a"); break;   /* the bell */
+    case 0xFF3A: case 0xFBE4: bell(); break;   /* the bell */
     default: fail(E_NOT_SUPPORTED); break;
     }
 }
@@ -3532,6 +3644,7 @@ static void do_wait(void)
             fail(E_BREAK);
             return;
         }
+        sound_end();
         gs_sleep(10);
     }
 }
@@ -3977,7 +4090,7 @@ static void handle_error(void)
             strlcpy(b, "BREAK", sizeof(b));
         }
     } else {
-        emits("\a");
+        bell();
         const char *q = file_error(code) ? "" : "?";
         const char *e = file_error(code) ? "" : " ERROR";
         if (in_program) {
@@ -4026,12 +4139,14 @@ static void run(void)
         depth = 0;
         jumped = false;
         exec_statement();
+        statement_time();
         if (!failed && running && !jumped && !at_end())
             fail(E_SYNTAX);
         if (failed)
             handle_error();
     }
     running = false;
+    sound_end();
     io_mode = out_slot = in_slot = 0;         /* back at the ] prompt: the screen and keyboard */
     flush_all();                              /* files the program wrote, even if not closed */
     if (failed)
@@ -5058,7 +5173,7 @@ static void type_line(const char *s)
             num = num * 10 + (*s++ - '0');
         if (num > 63999) {
             start_line();
-            emits("\a");
+            bell();
             put_text("?SYNTAX ERROR");
             new_line();
             return;

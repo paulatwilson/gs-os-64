@@ -250,13 +250,22 @@ enum {
  * kernel copies the samples and plays them while the program carries on.
  * Samples are 16-bit, signed, little-endian (as in a WAV file), mono or
  * stereo, at a rate the sound card supports (44,100 and 48,000 always).
- * A sound plays to the end even if its program ends. */
+ * A sound plays to the end even if its program ends.
+ * To stream (make a sound a bit at a time), hand each bit over with
+ * GS_SOUND_MORE in flags: it follows the sound playing now with no gap,
+ * if that sound is the same program's, at the same rate and channels
+ * (else GS_ERR_BAD_FORMAT). If nothing is playing it just starts. While
+ * more than 2 seconds (or 8 bits) wait, it says GS_ERR_BUSY: try again a
+ * little later. GS_SOUND_LEFT counts all the bits; GS_SOUND_STOP drops
+ * them all. */
 #define GS_SOUND_PLAY     1          /* (struct gs_sound *): GS_ERR_NOT_FOUND if there's no sound card,
-                                        GS_ERR_BUSY if a sound is playing, GS_ERR_BAD_FORMAT if the card
-                                        can't play it, GS_ERR_TOO_BIG over GS_SOUND_MAX bytes */
+                                        GS_ERR_BUSY if a sound is playing (see GS_SOUND_MORE above),
+                                        GS_ERR_BAD_FORMAT if the card can't play it,
+                                        GS_ERR_TOO_BIG over GS_SOUND_MAX bytes */
 #define GS_SOUND_LEFT     2          /* () -> ms still to play, 0 when quiet */
 #define GS_SOUND_STOP     3          /* (): stop now */
 #define GS_SOUND_MAX      (16u * 1024 * 1024)   /* about 87 seconds of CD-quality stereo */
+#define GS_SOUND_MORE     1          /* struct gs_sound flags: add to the end of the sound playing */
 
 #define GS_POST_SAME_USER 0          /* the box's own user, and the system (the default) */
 #define GS_POST_ANYONE    1
@@ -476,7 +485,7 @@ struct gs_sound {             /* for GS_SOUND_PLAY */
     u32  bytes;
     u32  rate;               /* samples a second, e.g. 48000 */
     u32  channels;           /* 1 or 2 */
-    u32  reserved;
+    u32  flags;              /* GS_SOUND_MORE, or 0 */
 };
 
 struct gs_rect {

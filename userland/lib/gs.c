@@ -213,6 +213,11 @@ int  gs_sound_play(const void *samples, u32 bytes, u32 rate, u32 channels)
     struct gs_sound s = { samples, bytes, rate, channels, 0 };
     return (int)call(GS_CALL_SOUND, GS_SOUND_PLAY, (u64)&s, 0);
 }
+int  gs_sound_add(const void *samples, u32 bytes, u32 rate, u32 channels)
+{
+    struct gs_sound s = { samples, bytes, rate, channels, GS_SOUND_MORE };
+    return (int)call(GS_CALL_SOUND, GS_SOUND_PLAY, (u64)&s, 0);
+}
 i64  gs_sound_left(void)                       { return call(GS_CALL_SOUND, GS_SOUND_LEFT, 0, 0); }
 int  gs_sound_stop(void)                       { return (int)call(GS_CALL_SOUND, GS_SOUND_STOP, 0, 0); }
 int  gs_defrag_file(const char *p)             { return (int)call(GS_CALL_DEFRAG_FILE, (u64)p, 0, 0); }

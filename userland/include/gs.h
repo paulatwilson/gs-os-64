@@ -223,12 +223,16 @@ int  gs_share_drop(int share);
 
 /* ---- Sound (see GS_CALL_SOUND in gs_api.h; system programs only) ----
  * gs_sound_play starts 16-bit samples playing and returns at once;
+ * gs_sound_add is the same, for streaming: the samples follow your
+ * sound playing now with no gap (GS_SOUND_MORE). GS_ERR_BUSY means
+ * enough is waiting: try again a little later.
  * gs_sound_left says how many ms are still to play (0 when quiet).
  * gs_play_sound reads a WAV file (16-bit PCM, mono or stereo) and plays
  * it, filling in *ms with how long it lasts (ms may be NULL). It checks
  * the file before trusting anything in it; a file it can't play gives
  * GS_ERR_BAD_FILE or GS_ERR_BAD_FORMAT. */
 int  gs_sound_play(const void *samples, u32 bytes, u32 rate, u32 channels);
+int  gs_sound_add(const void *samples, u32 bytes, u32 rate, u32 channels);
 i64  gs_sound_left(void);
 int  gs_sound_stop(void);
 int  gs_play_sound(const char *path, u64 *ms);
