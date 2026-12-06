@@ -3,7 +3,7 @@
 #   make run        boot GS/OS 64 in QEMU, via our own boot loader: a window
 #                   shows the screen, the text login stays in Terminal
 #   make run-text   the same with no screen at all (quick CLI, test scripts)
-#   make run ACCEL=hvf   on a Mac: run on the M1 itself (much faster), not emulated
+#   make run ACCEL=tcg   emulate the CPU (on a Mac, make run uses the M1 itself: hvf)
 #   make run-kernel boot the kernel directly (skips the boot loader)
 #   make new-disk   throw away the disk image and make a fresh one
 #   make clean      remove build files (keeps the disk image)
@@ -237,11 +237,18 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 # file.locking=on: QEMU locks the disk image while GS/OS runs, so mkvol
 # (and so make) won't change it underneath a running system. On a Mac,
 # QEMU says it's using "POSIX file locks" because of this: that's fine.
-# ACCEL=hvf (on a Mac): run GS/OS on the M1 itself through macOS's
+# ACCEL=hvf: run GS/OS on the M1 itself through macOS's
 # Hypervisor.framework, rather than QEMU working through every
-# instruction in software. Much faster, if GS/OS runs under it: being
-# measured (desktop-spec, "Speed"). make run ACCEL=hvf
-ACCEL ?=
+# instruction in software (ACCEL=tcg). The default on a Mac (Paul's
+# choice, 6 Dec 2026): about 60 frames a second against 50, and drawing
+# four times quicker (desktop-spec, "Speed"). make run ACCEL=tcg gives
+# the emulated way back: worth testing both now and then, since each
+# catches mistakes the other forgives.
+ifeq ($(shell uname),Darwin)
+  ACCEL ?= hvf
+else
+  ACCEL ?= tcg
+endif
 ifeq ($(ACCEL),hvf)
   QEMU_CPU := -accel hvf -cpu host
 else

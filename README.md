@@ -302,6 +302,7 @@ that has changed first, so after an update just run it again.
 | in a window (the usual way)            | `make run`                    |
 | in a window of another size            | `make run SCREEN=3840x2160` (see Screen sizes below) |
 | with no window, in Terminal only       | `make run-text`               |
+| emulated, not on the M1 itself (on a Mac `make run` uses hvf, which is much faster) | `make run ACCEL=tcg` |
 | on a fresh, empty disk                 | `make new-disk`, then `make run` |
 
 `make new-disk` throws away everything on the old disk, people and

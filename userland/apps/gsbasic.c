@@ -810,7 +810,216 @@ static void voice_stop(int o)
     voice[o].end = 0;
 }
 
-static void notes_due(void)                   /* stops the notes whose time is up */
+static void voice_play(int o, double hz)      /* starts voice o at hz, until stopped */
+{
+    if (!voice[o].set)
+        set_wave(o, WAVE_SINE);
+    if (!voice[o].volume)
+        voice[o].volume = 13;                 /* 12, plus 1 */
+    if (voice[o].page >= WAVES_AT >> 8)
+        make_wave(voice[o].noise ? WAVE_NOISE : voice[o].page - (WAVES_AT >> 8));
+    /* The whole table goes round rate * f / 2^(17 + resolution) times a
+     * second, whatever its size. NOISE goes 16 times slower, so it has
+     * 256 bytes a cycle, as the other waves do. */
+    doc_catch_up();
+    double f = hz * 131072 / doc_rate(doc) / (voice[o].noise ? 16 : 1);
+    int res = 0;
+    while (res < 7 && f * 2 < 65535.5) {
+        f *= 2;
+        res++;
+    }
+    u32 fr = f > 65535 ? 65535 : (u32)(f + 0.5);
+    if (!fr)
+        fr = 1;
+    doc_reg_write(0x80 + o, voice[o].page);
+    doc_reg_write(0xC0 + o, (u8)(voice[o].size << 3 | res));
+    doc_reg_write(0x40 + o, (u8)((voice[o].volume - 1) * 17));
+    doc_reg_write(0x00 + o, (u8)fr);
+    doc_reg_write(0x20 + o, (u8)(fr >> 8));
+    doc_reg_write(0xA0 + o, 0);               /* free-run, from the start if it was stopped */
+    voice[o].end = 0;
+}
+
+static void note_end(int o, u64 ms)           /* voice o stops at ms */
+{
+    voice[o].end = ms;
+    if (!notes_next || ms < notes_next)
+        notes_next = ms;
+}
+
+/* PLAY v,"tune": music letters, as in GW-BASIC and QBasic's PLAY:
+ *   A to G   a note, then # or + (sharp) or - (flat), then its length
+ *            (1 a whole note, 4 a quarter, up to 64), then dots (each
+ *            adds half)
+ *   N n      note n (1 to 84, C0 up; 0 a rest), as long as L says
+ *   R n, P n a rest       L n  the length from now on (4 to start with)
+ *   O n      the octave, 0 to 8 (4 to start with: O4 C is middle C,
+ *            "C4" in NOTE)       > <  an octave up or down
+ *   T n      quarter notes a minute, 32 to 255 (120 to start with)
+ *   MN ML MS notes 7/8 of their length (normal), all of it (legato),
+ *            or 3/4 (staccato).  MF and MB are allowed and do nothing.
+ * Spaces don't count. The tune plays while the program goes on; a PLAY
+ * on a voice still playing one waits its turn. Octave, length, tempo
+ * and style carry on from one PLAY to the next on a voice. */
+static struct tune {
+    char *s;                                  /* the tunes waiting, joined */
+    int len, pos, size;
+    u8 octave, length, style, tempo_set;      /* style: eighths of a note that sound */
+    int tempo;
+    u64 next;                                 /* ms of the next note, or 0: none playing */
+    bool legato_on;                           /* a legato note sounds, with no end */
+} tunes[32];
+
+static void tune_reset(struct tune *t)
+{
+    if (!t->tempo_set) {
+        t->octave = 4;
+        t->length = 4;
+        t->style = 7;
+        t->tempo = 120;
+        t->tempo_set = 1;
+    }
+}
+
+static void tune_drop(int o)                  /* stops voice o's tune */
+{
+    free(tunes[o].s);
+    tunes[o].s = NULL;
+    tunes[o].len = tunes[o].pos = tunes[o].size = 0;
+    tunes[o].next = 0;
+    tunes[o].legato_on = false;
+}
+
+static int tune_num(struct tune *t, int none)
+{
+    if (t->pos >= t->len || !is_digit(t->s[t->pos]))
+        return none;
+    int n = 0;
+    while (t->pos < t->len && is_digit(t->s[t->pos]) && n < 100000)
+        n = n * 10 + t->s[t->pos++] - '0';
+    return n;
+}
+
+/* The next note or rest of a tune: 1, with *midi (-1 a rest) and *ms;
+ * 0 at its end; -1 if it's wrong. Changes t's octave and the like. */
+static int tune_step(struct tune *t, int *midi, double *ms)
+{
+    static const int semis[7] = { 9, 11, 0, 2, 4, 5, 7 };
+    for (;;) {
+        while (t->pos < t->len && t->s[t->pos] == ' ')
+            t->pos++;
+        if (t->pos >= t->len)
+            return 0;
+        int c = upper((u8)t->s[t->pos++]), n, len = t->length;
+        switch (c) {
+        case 'A': case 'B': case 'C': case 'D': case 'E': case 'F': case 'G':
+            n = semis[c - 'A'];
+            while (t->pos < t->len && (t->s[t->pos] == '#' || t->s[t->pos] == '+' || t->s[t->pos] == '-'))
+                n += t->s[t->pos++] == '-' ? -1 : 1;
+            *midi = 12 * (t->octave + 1) + n;
+            len = tune_num(t, t->length);
+            break;
+        case 'N':
+            n = tune_num(t, -1);
+            if (n < 0 || n > 84)
+                return -1;
+            *midi = n ? n + 11 : -1;
+            break;
+        case 'R': case 'P':
+            *midi = -1;
+            len = tune_num(t, t->length);
+            break;
+        case 'O':
+            n = tune_num(t, -1);
+            if (n < 0 || n > 8)
+                return -1;
+            t->octave = (u8)n;
+            continue;
+        case '>': if (t->octave < 8) t->octave++; continue;
+        case '<': if (t->octave > 0) t->octave--; continue;
+        case 'L':
+            n = tune_num(t, -1);
+            if (n < 1 || n > 64)
+                return -1;
+            t->length = (u8)n;
+            continue;
+        case 'T':
+            n = tune_num(t, -1);
+            if (n < 32 || n > 255)
+                return -1;
+            t->tempo = n;
+            continue;
+        case 'M':
+            c = t->pos < t->len ? upper((u8)t->s[t->pos++]) : 0;
+            if (c == 'N' || c == 'L' || c == 'S')
+                t->style = c == 'N' ? 7 : c == 'L' ? 8 : 6;
+            else if (c != 'F' && c != 'B')
+                return -1;
+            continue;
+        default:
+            return -1;
+        }
+        if (len < 1 || len > 64)
+            return -1;
+        *ms = 240000.0 / ((double)len * t->tempo);
+        while (t->pos < t->len && t->s[t->pos] == '.') {
+            t->pos++;
+            *ms *= 1.5;
+        }
+        return 1;
+    }
+}
+
+/* Plays the tunes' notes that are due. */
+static void tunes_due(u64 now)
+{
+    for (int o = 0; o < 32; o++) {
+        struct tune *t = &tunes[o];
+        if (!t->s)
+            continue;
+        if (now > t->next + 1000)
+            t->next = now;                    /* far behind (the console was away): catch up */
+        while (t->s && t->next <= now) {
+            int midi;
+            double ms;
+            int r = tune_step(t, &midi, &ms);
+            if (r <= 0) {                     /* its end (it was checked by PLAY) */
+                if (t->legato_on)
+                    voice_stop(o);
+                tune_drop(o);
+                break;
+            }
+            u64 at = t->next;
+            t->next = at + (u64)(ms + 0.5);
+            if (midi < 0) {
+                if (t->legato_on)
+                    voice_stop(o);
+                t->legato_on = false;
+                continue;
+            }
+            voice_play(o, 440 * pow(2, (midi - 69) / 12.0));
+            t->legato_on = t->style == 8;
+            if (!t->legato_on)
+                note_end(o, at + (u64)(ms * t->style / 8 + 0.5));
+        }
+        if (t->s && (!notes_next || t->next < notes_next))
+            notes_next = t->next;
+    }
+}
+
+static void sound_quiet(void)                 /* Ctrl-C: the tunes and timed notes stop */
+{
+    for (int o = 0; o < 32; o++)
+        if (tunes[o].s || voice[o].end) {
+            tune_drop(o);
+            voice_stop(o);
+        }
+    notes_next = 0;
+    if (doc)
+        doc_flush();
+}
+
+static void notes_due(void)                   /* stops the notes whose time is up, and plays tunes */
 {
     if (!notes_next)
         return;
@@ -824,6 +1033,7 @@ static void notes_due(void)                   /* stops the notes whose time is u
         if (voice[o].end && (!notes_next || voice[o].end < notes_next))
             notes_next = voice[o].end;
     }
+    tunes_due(now);
     doc_flush();
     flush();
 }
@@ -2005,7 +2215,7 @@ static bool parse_number(const char *s, int n, bool spaces, double *out, int *us
     X(DGR, "DGR") X(DHGR, "DHGR") X(DHGRBW, "DHGRBW") X(SHGR, "SHGR") X(SHCOLOR, "SHCOLOR=") \
     X(SHPLOT, "SHPLOT") X(PALETTE, "PALETTE") X(BYE, "BYE") X(CATALOG, "CATALOG") \
     /* ours: sound (Stage 7, part 4) */ \
-    X(WAVE, "WAVE") X(NOTE, "NOTE") X(VOLUME, "VOLUME") X(PAUSE, "PAUSE")
+    X(WAVE, "WAVE") X(NOTE, "NOTE") X(VOLUME, "VOLUME") X(PAUSE, "PAUSE") X(PLAY, "PLAY")
 
 enum {
     K_BEFORE_FIRST = 0x7f,
@@ -3982,6 +4192,7 @@ static void do_pause(void)
         poll_keys();                          /* sends what's waiting, and stops notes due */
         if (break_pending) {
             break_pending = false;
+            sound_quiet();
             ip = stmt_start;
             fail(E_BREAK);
             return;
@@ -4095,42 +4306,69 @@ static void do_note(void)
     if (failed)
         return;
     if (hz == 0) {
+        tune_drop(o);
         voice_stop(o);
         return;
     }
-    if (!voice[o].set)
-        set_wave(o, WAVE_SINE);
-    if (!voice[o].volume)
-        voice[o].volume = 13;                 /* 12, plus 1 */
-    if (voice[o].page >= WAVES_AT >> 8)
-        make_wave(voice[o].noise ? WAVE_NOISE : voice[o].page - (WAVES_AT >> 8));
-    /* The whole table goes round rate * f / 2^(17 + resolution) times a
-     * second, whatever its size. NOISE goes 16 times slower, so it has
-     * 256 bytes a cycle, as the other waves do. */
-    doc_catch_up();
-    double f = hz * 131072 / doc_rate(doc) / (voice[o].noise ? 16 : 1);
-    int res = 0;
-    while (res < 7 && f * 2 < 65535.5) {
-        f *= 2;
-        res++;
-    }
-    u32 fr = f > 65535 ? 65535 : (u32)(f + 0.5);
-    if (!fr)
-        fr = 1;
-    doc_reg_write(0x80 + o, voice[o].page);
-    doc_reg_write(0xC0 + o, (u8)(voice[o].size << 3 | res));
-    doc_reg_write(0x40 + o, (u8)((voice[o].volume - 1) * 17));
-    doc_reg_write(0x00 + o, (u8)fr);
-    doc_reg_write(0x20 + o, (u8)(fr >> 8));
-    doc_reg_write(0xA0 + o, 0);               /* free-run, from the start if it was stopped */
-    voice[o].end = 0;
-    if (len) {
-        voice[o].end = gs_uptime() + (u64)len * 10;
-        if (!notes_next || voice[o].end < notes_next)
-            notes_next = voice[o].end;
-    }
+    voice_play(o, hz);
+    if (len)
+        note_end(o, gs_uptime() + (u64)len * 10);
 }
 
+static void do_play(void)
+{
+    int o = voice_expr();
+    if (o < 0 || !expect(','))
+        return;
+    val p = expr();
+    if (failed)
+        return;
+    if (!p.is_str) {
+        fail(E_TYPE_MISMATCH);
+        return;
+    }
+    struct tune *t = &tunes[o];
+    tune_reset(t);
+    struct tune check = *t;                   /* tried first, so a mistake is found here */
+    check.s = (char *)p.s;
+    check.len = p.len;
+    check.pos = 0;
+    int midi, r;
+    double ms;
+    while ((r = tune_step(&check, &midi, &ms)) > 0)
+        ;
+    if (r < 0) {
+        fail(E_ILLEGAL_QUANTITY);
+        return;
+    }
+    if (t->len + p.len + 1 > t->size) {       /* joined to what's waiting */
+        if (t->pos > 0) {
+            memmove(t->s, t->s + t->pos, (usize)(t->len - t->pos));
+            t->len -= t->pos;
+            t->pos = 0;
+        }
+        if (t->len + p.len + 1 > 65536) {
+            fail(E_OUT_OF_MEMORY);
+            return;
+        }
+        int size = t->len + p.len + 256;
+        char *s = realloc(t->s, (usize)size);
+        if (!s) {
+            fail(E_OUT_OF_MEMORY);
+            return;
+        }
+        t->s = s;
+        t->size = size;
+    }
+    bool idle = !t->next;
+    memcpy(t->s + t->len, p.s, (usize)p.len);
+    t->len += p.len;
+    t->s[t->len++] = ' ';                     /* so "C" "4" don't join into C4 */
+    if (idle) {
+        t->next = gs_uptime();
+        tunes_due(t->next);                   /* its first note now */
+    }
+}
 static void do_wait(void)
 {
     int addr = address_expr(), mask = 0, flip = 0;
@@ -4539,6 +4777,7 @@ static void exec_statement(void)
     case K_NOTE: do_note(); break;
     case K_VOLUME: do_volume(); break;
     case K_PAUSE: do_pause(); break;
+    case K_PLAY: do_play(); break;
     case K_BYE: quit_now(0); break;
     case K_CATALOG: do_catalog(NULL); break;
     default:
@@ -4625,6 +4864,7 @@ static void run(void)
             poll_keys();
         if (break_pending) {
             break_pending = false;
+            sound_quiet();
             stmt_start = ip;
             stmt_line = cur_line;
             stmt_num = cur_num;
