@@ -383,13 +383,12 @@ static void card_back(ink_canvas *c, float x, float y)
 
 /* ---- The court cards: three original characters of the screen age ----
  *
- * King: Vector, a monarch drawn in glowing wireframe lines.
+ * King: Vector, a monarch drawn in wireframe lines.
  * Queen: Daisy, a robot built from a daisy-wheel printer.
- * Jack: Glitch, who lives in a CRT telly and winks as the picture jumps.
+ * Jack: Glitch, who lives in a CRT telly and winks.
  *
- * Each sits in a dark panel 52 by 62 points, framed in the suit's red or
- * black, with the suit's machine on a white tile at the top left. Each
- * suit gives the character its own GS/OS colour. */
+ * Kept simple (Paul's note): each is drawn in the suit's red or black on
+ * a light panel 52 by 62 points, with the suit's machine at its top left. */
 
 #define PANEL_W 52
 #define PANEL_H 62
@@ -404,127 +403,72 @@ static void stroke(ink_canvas *c, float width, ink_colour colour)
     ink_fill_path(c, outline, colour);
 }
 
-/* The same line twice: a soft wide glow, then the bright line. */
-static void glow(ink_canvas *c, ink_colour colour)
+#define M(u, v) (ink_clear_path(line), ink_move_to(line, x + (u), y + (v)))
+#define L(u, v) ink_line_to(line, x + (u), y + (v))
+
+static void king(ink_canvas *c, float x, float y, ink_colour ink)
 {
-    stroke(c, 3.2f, (colour & 0x00ffffff) | 0x55000000);
-    stroke(c, 1.1f, colour);
+    M(16, 22); L(17, 11); L(21.5f, 17); L(26, 9); L(30.5f, 17); L(35, 11); L(36, 22);
+    ink_close(line); stroke(c, 1.6f, ink);                         /* the crown */
+    M(16, 25); L(36, 25); L(38, 34); L(26, 50); L(14, 34);
+    ink_close(line); stroke(c, 1.6f, ink);                         /* the face */
+    M(19, 32); L(23, 32); stroke(c, 1.8f, ink);                    /* eyes */
+    M(29, 32); L(33, 32); stroke(c, 1.8f, ink);
+    M(22, 40); L(30, 40); stroke(c, 1.6f, ink);                    /* mouth */
+    M(10, 60); L(16, 53); L(36, 53); L(42, 60); stroke(c, 1.6f, ink);   /* shoulders */
 }
 
-static const u32 accent[4] = { 0x61bb46, 0x009ddc, 0xfdb827, 0xf5821f };  /* per suit */
-
-static void king(ink_canvas *c, float x, float y, ink_colour hue)
+static void queen(ink_canvas *c, float x, float y, ink_colour ink, ink_colour panel)
 {
-    #define L(u, v) ink_line_to(line, x + (u), y + (v))
-    #define M(u, v) (ink_clear_path(line), ink_move_to(line, x + (u), y + (v)))
-    M(15, 21); L(16, 10); L(20.5f, 16); L(26, 7); L(31.5f, 16); L(36, 10); L(37, 21);
-    ink_close(line); glow(c, hue);                                 /* the crown */
-    M(26, 7); L(26, 3); glow(c, hue);
-    M(15, 23); L(37, 23); L(39, 31); L(35, 43); L(26, 48); L(17, 43); L(13, 31);
-    ink_close(line); glow(c, hue);                                 /* the face */
-    M(18, 30); L(21, 28); L(24, 30); L(21, 32); ink_close(line); glow(c, hue);   /* eyes */
-    M(28, 30); L(31, 28); L(34, 30); L(31, 32); ink_close(line); glow(c, hue);
-    M(26, 31); L(24.5f, 37); L(27.5f, 37); glow(c, hue);          /* nose */
-    M(21, 40); L(31, 40); glow(c, hue);                            /* mouth */
-    M(17, 43); L(21, 52); L(26, 57); L(31, 52); L(35, 43); glow(c, hue);   /* the beard */
-    M(21, 52); L(26, 48); L(31, 52); glow(c, hue);
-    M(3, 62); L(8, 53); L(18, 50); glow(c, hue);                   /* shoulders */
-    M(49, 62); L(44, 53); L(34, 50); glow(c, hue);
-    #undef L
-    #undef M
-}
-
-static void queen(ink_canvas *c, float x, float y, ink_colour hue)
-{
-    ink_colour paper = INK_HEX(0xf3f2ec), grey = INK_HEX(0x9aa0a8), dark = INK_HEX(0x2e2e3a);
-    /* Her hair: curls of tractor-feed paper either side, holes down each edge. */
-    for (int side = 0; side < 2; side++) {
-        float hx = side ? x + 38 : x + 7;
-        ink_round_rect(c, hx, y + 17, 7, 26, 3.5f, paper);
-        for (int k = 0; k < 6; k++)
-            ink_circle(c, hx + (side ? 5.3f : 1.7f), y + 20 + k * 4, 0.7f, grey);
-        ink_rect(c, hx + 1, y + 28, 5, 0.8f, grey);           /* the fold */
+    for (int k = 0; k < 8; k++) {                                  /* the daisy wheel */
+        float a = (float)k * (float)M_PI / 4;
+        ink_circle(c, x + 26 + cosf(a) * 7, y + 12 + sinf(a) * 7, 2.2f, ink);
     }
-    /* Her crown: the daisy wheel, petals round a hub. */
-    for (int k = 0; k < 12; k++) {
-        float a = (float)k * (float)M_PI / 6;
-        ink_circle(c, x + 26 + cosf(a) * 8, y + 10 + sinf(a) * 8, 2.1f, hue);
-    }
-    ink_circle(c, x + 26, y + 10, 5.5f, paper);
-    ink_circle(c, x + 26, y + 10, 2.2f, hue);
-    /* Her head: an LCD face in a grey case. */
-    ink_round_rect(c, x + 13, y + 18, 26, 22, 4, grey);
-    ink_round_rect(c, x + 15.5f, y + 20.5f, 21, 15, 2, hue);
-    ink_rect(c, x + 19, y + 24, 3, 4, dark);                  /* pixel eyes */
-    ink_rect(c, x + 30, y + 24, 3, 4, dark);
-    ink_rect(c, x + 20, y + 31, 12, 1.6f, dark);              /* a pixel smile */
-    ink_rect(c, x + 18.5f, y + 29.4f, 1.6f, 1.6f, dark);
-    ink_rect(c, x + 32, y + 29.4f, 1.6f, 1.6f, dark);
-    ink_circle(c, x + 18, y + 38, 0.9f, INK_HEX(0xe03a3e));   /* a power light */
-    /* Her body: the printer, paper coming out of it. */
-    ink_rect(c, x + 22, y + 40, 8, 4, grey);
-    ink_round_rect(c, x + 6, y + 44, 40, 18, 3, grey);
-    ink_rect(c, x + 10, y + 48, 32, 2, dark);                 /* the slot */
-    ink_rect(c, x + 14, y + 41, 24, 8, paper);                /* the page */
-    for (int k = 0; k < 3; k++)
-        ink_rect(c, x + 17, y + 42.5f + k * 2, 14 - k * 4, 0.8f, grey);
-    for (int i = 0; i < 6; i++)                                /* a rainbow badge */
-        ink_rect(c, x + 12 + i * 4.8f, y + 55, 4.8f, 3, ink_rainbow[i]);
+    ink_circle(c, x + 26, y + 12, 2.5f, panel);
+    ink_round_rect(c, x + 9, y + 20, 6, 20, 3, ink);               /* paper curls */
+    ink_round_rect(c, x + 37, y + 20, 6, 20, 3, ink);
+    ink_round_rect(c, x + 14, y + 20, 24, 21, 4, ink);             /* her head */
+    ink_round_rect(c, x + 17, y + 23, 18, 13, 2, panel);           /* the LCD face */
+    ink_rect(c, x + 20, y + 26, 2.5f, 3, ink);
+    ink_rect(c, x + 29.5f, y + 26, 2.5f, 3, ink);
+    ink_rect(c, x + 21, y + 32, 10, 1.6f, ink);
+    ink_round_rect(c, x + 8, y + 45, 36, 15, 3, ink);              /* the printer */
+    ink_rect(c, x + 12, y + 49, 28, 2, panel);                     /* its slot */
 }
 
-static void jack(ink_canvas *c, float x, float y, ink_colour hue)
+static void jack(ink_canvas *c, float x, float y, ink_colour ink, ink_colour panel)
 {
-    ink_colour white = INK_HEX(0xffffff), dark = INK_HEX(0x1c1c24);
-    #define L(u, v) ink_line_to(line, x + (u), y + (v))
-    #define M(u, v) (ink_clear_path(line), ink_move_to(line, x + (u), y + (v)))
-    M(24, 15); L(17, 5); stroke(c, 1.2f, INK_HEX(0x9aa0a8));      /* the aerial */
-    M(28, 15); L(37, 4); stroke(c, 1.2f, INK_HEX(0x9aa0a8));
-    ink_circle(c, x + 17, y + 5, 1.8f, hue);
-    ink_circle(c, x + 37, y + 4, 1.8f, hue);
-    M(13, 47); L(10, 57); stroke(c, 2, hue);                        /* legs */
-    M(39, 47); L(42, 57); stroke(c, 2, hue);
-    ink_round_rect(c, x + 4, y + 15, 44, 34, 5, hue);               /* the cabinet */
-    ink_circle(c, x + 42, y + 25, 2.4f, dark);                      /* knobs */
-    ink_circle(c, x + 42, y + 33, 2.4f, dark);
-    for (int k = 0; k < 3; k++)
-        ink_rect(c, x + 39.5f, y + 39 + k * 2.2f, 5, 1, dark);      /* the speaker */
-    /* The screen: test-card bars, with one band jumped sideways. */
-    float sx = x + 8, sy = y + 19, sw = 28, sh = 26;
-    ink_round_rect(c, sx - 1, sy - 1, sw + 2, sh + 2, 4, dark);
-    for (int i = 0; i < 6; i++)
-        ink_rect(c, sx + i * sw / 6, sy, sw / 6 + 0.05f, sh, ink_rainbow[i]);
-    ink_rect(c, sx, sy + 15, sw, 3, dark);
-    for (int i = 0; i < 6; i++) {
-        float bx = sx + 3 + i * sw / 6, bw = sw / 6 + 0.05f;
-        if (bx + bw > sx + sw) bw = sx + sw - bx;
-        if (bw > 0) ink_rect(c, bx, sy + 15, bw, 3, ink_rainbow[i]);
-    }
-    for (float v = 1; v < sh; v += 2)                              /* scanlines */
-        ink_rect(c, sx, sy + v, sw, 0.6f, (dark & 0x00ffffff) | 0x40000000);
-    /* His face: one eye open, one winking, a wide grin. */
-    ink_circle(c, x + 16, y + 27, 3.2f, white);
-    ink_circle(c, x + 16.6f, y + 27.4f, 1.5f, dark);
-    M(25, 27.5f); L(28, 25.5f); L(31, 27.5f); stroke(c, 1.6f, white);
-    M(14, 34); ink_quad_to(line, x + 22, y + 42, x + 31, y + 33); stroke(c, 1.8f, white);
-    #undef L
-    #undef M
+    M(24, 16); L(18, 7); stroke(c, 1.4f, ink);                     /* the aerial */
+    M(28, 16); L(34, 7); stroke(c, 1.4f, ink);
+    M(14, 49); L(12, 57); stroke(c, 2, ink);                       /* legs */
+    M(38, 49); L(40, 57); stroke(c, 2, ink);
+    ink_round_rect(c, x + 6, y + 16, 40, 34, 5, ink);              /* the cabinet */
+    ink_round_rect(c, x + 10, y + 20, 26, 26, 4, panel);           /* the screen */
+    ink_circle(c, x + 41, y + 27, 2, panel);                       /* a knob */
+    ink_circle(c, x + 18, y + 29, 2.6f, ink);                      /* one eye open */
+    M(25, 29.5f); L(28, 27.5f); L(31, 29.5f); stroke(c, 1.6f, ink); /* one winking */
+    M(16, 35); ink_quad_to(line, x + 23, y + 42, x + 31, y + 35); stroke(c, 1.8f, ink);
+    ink_rect(c, x + 10, y + 38.5f, 26, 1.2f, panel);               /* the picture jumps */
 }
+
+#undef M
+#undef L
 
 static void court(ink_canvas *c, u8 card, float x, float y)
 {
     int r = RANK(card), s = SUIT(card);
-    ink_colour ink = RED(card) ? INK_RED : INK_BLACK, hue = INK_HEX(accent[s]);
+    ink_colour ink = RED(card) ? INK_RED : INK_BLACK;
+    ink_colour panel = RED(card) ? INK_HEX(0xfff0e6) : INK_HEX(0xeef0f6);
     if (!line) line = ink_new_path();
     if (!outline) outline = ink_new_path();
     ink_round_rect(c, x, y, PANEL_W, PANEL_H, 4, ink);
-    ink_round_rect(c, x + 2, y + 2, PANEL_W - 4, PANEL_H - 4, 2.5f, INK_HEX(0x1c1c24));
+    ink_round_rect(c, x + 1.5f, y + 1.5f, PANEL_W - 3, PANEL_H - 3, 3, panel);
     if (line && outline) {
-        if (r == 12) king(c, x, y, hue);
-        else if (r == 11) queen(c, x, y, hue);
-        else jack(c, x, y, hue);
+        if (r == 12) king(c, x, y, ink);
+        else if (r == 11) queen(c, x, y, ink, panel);
+        else jack(c, x, y, ink, panel);
     }
-    ink_round_rect(c, x + 3, y + 3, 13, 13, 2.5f, INK_HEX(0xffffff));   /* the suit */
-    machine(c, s, x + 4, y + 4, 11, ink);
+    machine(c, s, x + 3.5f, y + 3.5f, 10, ink);                   /* the suit */
 }
 
 static void card_face(ink_canvas *c, u8 card, float x, float y)

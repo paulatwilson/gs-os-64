@@ -414,6 +414,26 @@ int gs_settings_set_text(gs_settings *s, const char *name, const char *value)
     return r > 0 ? note_change(s, name, value) : r;
 }
 
+bool gs_settings_name_at(gs_settings *s, int index, char *out, usize size)
+{
+    if (!s || index < 0 || !out || size == 0)
+        return false;
+    for (int i = 0; i < s->count; i++) {
+        const char *name, *value;
+        usize name_len, value_len;
+        if (!split(s->lines[i], &name, &name_len, &value, &value_len))
+            continue;
+        if (index-- > 0)
+            continue;
+        if (name_len >= size)
+            return false;
+        memcpy(out, name, name_len);
+        out[name_len] = '\0';
+        return true;
+    }
+    return false;
+}
+
 int gs_settings_remove(gs_settings *s, const char *name)
 {
     if (!s || !name)

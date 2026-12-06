@@ -345,6 +345,49 @@ static bool open_shell(struct gs_identity *who, int c, const char *root, const c
 
 static int box = -1;                  /* our letterbox, "login" */
 static int power_after;               /* GS_POWER_... chosen from the desktop's badge menu, 0 if none */
+static char reopen_file[600];         /* the person's Home/Settings/Reopen.ini, "" outside a session */
+
+/* ---- Reopening what was open (the Toolbox's tb_reopen_files) ----
+ * Desktop programs the system asked to quit write themselves into
+ * Reopen.ini as "Program <tag> = how it was started", with "Program
+ * <tag> file <n> = a file" for each document. At the next desktop login
+ * each is opened again, as `open` would, then the file is emptied so
+ * nothing opens twice. Scout isn't in the list's hands: login starts it. */
+#define REOPEN_ARGS 34
+
+static void reopen_programs(const struct gs_identity *who, const char *open_path,
+                            const char *scout)
+{
+    gs_settings *s = gs_settings_open_file(reopen_file);
+    if (!s)
+        return;
+    char name[GS_SETTINGS_MAX_NAME + 1];
+    for (int i = 0; gs_settings_name_at(s, i, name, sizeof(name)); i++) {
+        if (strncmp(name, "Program ", 8) != 0 || strchr(name + 8, ' '))   /* not "... file n" */
+            continue;
+        static char program[GS_SETTINGS_MAX_VALUE + 1];
+        static char files[REOPEN_ARGS - 2][GS_SETTINGS_MAX_VALUE + 1];
+        if (!gs_settings_text(s, name, program, sizeof(program), NULL) || !program[0] ||
+            strcmp(program, scout) == 0)
+            continue;
+        char *args[REOPEN_ARGS + 1];
+        int argc = 0;
+        args[argc++] = "open";
+        args[argc++] = program;
+        for (int f = 0; f < REOPEN_ARGS - 2; f++) {
+            char key[GS_SETTINGS_MAX_NAME + 16];
+            snprintf(key, sizeof(key), "%s file %d", name, f + 1);
+            if (!gs_settings_text(s, key, files[f], sizeof(files[f]), NULL))
+                break;
+            args[argc++] = files[f];
+        }
+        args[argc] = NULL;
+        int id = gs_spawn_as(open_path, argc, args, who);
+        if (id >= 0)
+            gs_wait(id);              /* open returns at once; the program runs on */
+    }
+    gs_settings_close(s);
+}
 
 /* Tell the window server a desktop session starts (d) or ends (NULL). */
 static void tell_desktop(const struct account *a, const char *home)
@@ -379,6 +422,8 @@ static bool session_letters(void)
          * so a program with unsaved work can ask "Save changes?" (its
          * Cancel keeps the session going). */
         char who[64];
+        if (reopen_file[0])
+            gs_delete(reopen_file);   /* filled again by the programs that quit */
         if (gs_quit_programs(true, who, sizeof(who)) == GS_ERR_QUIT) {
             printf(C_RED "  %s cancelled by %s." C_RESET "\n",
                    l.kind == LOGIN_LOG_OUT ? "Log out" : l.kind == LOGIN_RESTART ? "Restart"
@@ -400,6 +445,8 @@ static void session(struct account *a, int index, int count)
     strlcpy(root, "/", sizeof(root));
     strlcat(root, v.name, sizeof(root));
     accounts_home(a, home, sizeof(home));
+    path_join(path, sizeof(path), home, "Settings/Reopen.ini");
+    strlcpy(reopen_file, path, sizeof(reopen_file));
 
     /* Shell 1 gets its own console. Login moves onto it just long
      * enough to say welcome, so the welcome is part of that shell. */
@@ -498,7 +545,10 @@ static void session(struct account *a, int index, int count)
             printf(C_RED "  Couldn't start Scout. Use open scout from the shell to try again."
                    C_RESET "\n");
         }
+        reopen_programs(&who, path, scout);
     }
+    /* Used once: in CLI mode too, so an old list can't come back later. */
+    gs_delete(reopen_file);
 
     /* Console 0 is behind the shell now: clearing it here wipes its
      * record (the login prompts), so nobody sees them after logout. */
@@ -575,6 +625,7 @@ static void session(struct account *a, int index, int count)
         }
     }
     stop_all(a->uid);
+    reopen_file[0] = '\0';
     if (desktop)
         tell_desktop(NULL, NULL);
     if (term >= 0)

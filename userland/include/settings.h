@@ -64,6 +64,10 @@ int  gs_settings_set_text(gs_settings *s, const char *name, const char *value);
  * wasn't there. */
 int  gs_settings_remove(gs_settings *s, const char *name);
 
+/* The names in the file, in order: copies the one at `index` (from 0)
+ * into out. False once there are no more (or it doesn't fit). */
+bool gs_settings_name_at(gs_settings *s, int index, char *out, usize size);
+
 /* Writes this copy's changes into the file as it is now, if there are
  * any, making Home/Settings first if it's missing. It holds a claim on the
  * file while it saves, waiting up to a second for one held by someone

@@ -1063,6 +1063,15 @@ Tested in QEMU (hvf, 2560 by 1440, fresh test disks): GS Term from Scout's Apps 
 
 Known: the window's inside is GS/Term's #1C1C24, the same as the desktop, so where it meets the desktop it has no edge. Each window plays its own GS BASIC sound (no "front only" yet). The GS Term app uses the default app icon. The window server's own copy of the key codes (`terminal_bytes`) could now use libgs's.
 
+## Reopening windows after logout or shutdown (6 Dec 2026)
+
+Paul asked for it (bug: "GS/OS doesn't remember what windows were open"). Built, not yet hand-tested.
+
+- **What comes back:** each desktop program that was open, with its documents. GS/Edit reopens its saved files; Untitled windows don't come back (they were offered "Save changes?" first). GS/Term windows and Scout are left to login, which starts them anyway.
+- **How:** when the system asks a desktop program to quit and it does, the Toolbox (in `tb_end`) writes it to `Home/Settings/Reopen.ini`: `Program <random tag> = how it was started`, then `Program <tag> file <n> = a file`. A program calls `tb_reopen_files` to name its open documents; without it, it gets back the arguments it was started with. No new kernel call: the start-up code keeps `argc` and `argv` in `gs_argc` and `gs_argv`.
+- **Login:** empties the file before asking programs to quit from the badge menu (so a Cancel halfway leaves no half list), and at the next login, in Desktop mode, opens each one after Scout as `open` would, then deletes the file. It's deleted in CLI mode too, so an old list can't come back later.
+- Known: a logout typed in a shell (`logout`) doesn't empty the file first, so after a Cancel there, a program that had already quit may come back at the next login too.
+
 ## Stages
 
 Paul's steer: start with the startup screen, then drop to text mode and log in through the shell as now. Then build up from there.

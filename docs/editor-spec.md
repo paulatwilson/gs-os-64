@@ -143,7 +143,7 @@ This is the format for all apps' settings from now on, not just GS/Edit's.
 - Built 5 Dec 2026 on Toolbox steps 1 to 7. The Makefile puts it in `/Apps/GS Edit`.
 - Whether a file is text is decided by its contents, as the system does: no known header (from `System/File Types`), and it looks like UTF-8 text.
 - ^F again finds the next match at once while the last match is still selected. After the cursor moves, ^F opens the Find dialog, so the search can be changed.
-- Closing the last window opens an empty Untitled one, so GS/Edit stays open until Quit (Paul's decision, 5 Dec 2026).
+- Closing the last window quits GS/Edit and frees its memory (Paul's decision, 6 Dec 2026; replaces the 5 Dec one that opened an empty Untitled window).
 - Replace… has Replace (the selected match, then on to the next) and Replace All.
 - The buttons in Find, Replace and Go to Line are never greyed out, even with an empty field: an empty search just does nothing (Paul's decision, 5 Dec 2026). Greying them would need a Toolbox change, since a program can't see typing while its dialog is up.
 

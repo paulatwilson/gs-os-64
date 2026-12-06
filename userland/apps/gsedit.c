@@ -483,8 +483,8 @@ static void close_doc(struct doc *d)
     d->w = NULL;
     d->t = NULL;
     d->mark = NULL;
-    if (!open_count())
-        new_untitled();    /* GS/Edit stays open (Paul's decision); Quit ends it */
+    /* The last window closed ends GS/Edit: main's loop stops when no
+     * document is open, and the memory goes back (Paul, 6 Dec 2026). */
 }
 
 /* Quit, from the menu or because the system asks (logout, shutdown).
@@ -498,6 +498,14 @@ static void quit_all(bool system_asked)
                 tb_cancel_quit();
             return;
         }
+    /* The files open now come back at the next login (only used when
+     * the system asked; Untitled windows have nothing to reopen). */
+    const char *paths[MAX_DOCS];
+    int count = 0;
+    for (int i = 0; i < MAX_DOCS; i++)
+        if (docs[i].in_use && docs[i].path[0])
+            paths[count++] = docs[i].path;
+    tb_reopen_files(count, paths);
     tb_quit();
 }
 
