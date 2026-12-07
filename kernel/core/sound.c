@@ -31,7 +31,16 @@
  * bound the kernel's memory, at most PARTS parts are kept, and a bit is
  * refused (GS_ERR_BUSY, try again a little later) while more than
  * MORE_SECONDS are still to play. GS_SOUND_LEFT counts every part;
- * GS_SOUND_STOP drops them all. */
+ * GS_SOUND_STOP drops them all.
+ *
+ * The card stays open (Paul, 7 Dec 2026). It's started at start-up, at
+ * Music Shop's rate, and is not stopped when a sound ends: with nothing
+ * to play it just plays silence. Closing it after every sound let
+ * Bluetooth headphones (AirPods) go to sleep, so the next sound was lost,
+ * or half lost, while they woke: the chime some boots and not others,
+ * and games' short effects nearly always. Now the Mac's output is woken
+ * once, while the kernel starts, and stays awake. Only a sound at another
+ * rate or channel count, or GS_SOUND_STOP, sets the card up again. */
 
 #include "sound.h"
 #include "hal.h"
@@ -48,8 +57,27 @@
 #define PARTS           8              /* sounds (parts) waiting, the playing one included */
 #define MORE_SECONDS    2              /* GS_SOUND_MORE is refused while more than this waits */
 #define IN_CARD         16             /* at least the most pieces the card holds */
+#define OPEN_RATE       48000          /* the card is opened at start-up as Music Shop plays: */
+#define OPEN_CHANNELS   2              /* 48,000 a second, stereo (musicshop.c) */
 
 static bool have_card;
+static bool card_open;                 /* started, at open_rate and open_channels */
+static u32  open_rate, open_channels;
+
+/* Set the card up for this rate and channel count and start it, unless
+ * it's already going that way. 0, or -1. */
+static int card_ready(u32 rate, u32 channels)
+{
+    if (card_open && open_rate == rate && open_channels == channels)
+        return 0;
+    card_open = false;
+    if (hal_sound_start(rate, channels, rate / PIECES_A_SECOND * 2 * channels))
+        return -1;
+    card_open = true;
+    open_rate = rate;
+    open_channels = channels;
+    return 0;
+}
 
 /* One sound handed to GS_SOUND_PLAY: the kernel's copy of its samples. */
 struct part {
@@ -78,6 +106,8 @@ static struct {
 void sound_start(void)
 {
     have_card = hal_sound_find();
+    if (have_card && card_ready(OPEN_RATE, OPEN_CHANNELS))
+        kprintf("  " C_YELLOW "!!" C_RESET "  Sound: the card wouldn't start; it will be tried again at the first sound\n");
     if (have_card)
         kprintf("  " C_GREEN "ok" C_RESET "  Sound: ready\n");
     else
@@ -119,10 +149,14 @@ static void drop_first(void)
         now_playing.sending--;
 }
 
-/* Stop and free everything. Interrupts are off. */
-static void finish(void)
+/* Free everything. With close_card the card is stopped too (GS_SOUND_STOP);
+ * otherwise it's left going, playing silence. Interrupts are off. */
+static void finish(bool close_card)
 {
-    hal_sound_stop();
+    if (close_card) {
+        hal_sound_stop();
+        card_open = false;
+    }
     while (now_playing.count)
         drop_first();
     now_playing.left = 0;
@@ -146,7 +180,7 @@ void sound_tick(void)
             drop_first();
     }
     if (now_playing.sending >= now_playing.count && hal_sound_waiting() == 0)
-        finish();                                /* all played (or the count went astray) */
+        finish(false);                           /* all played (or the count went astray) */
     else
         feed();
 }
@@ -197,7 +231,7 @@ static i64 play(struct process *p, u64 sound_u)
             r = GS_ERR_BUSY;                     /* enough waits: try again a little later */
     } else {
         u32 piece = s.rate / PIECES_A_SECOND * frame;
-        if (hal_sound_start(s.rate, s.channels, piece))
+        if (card_ready(s.rate, s.channels))
             r = GS_ERR_IO;
         else {
             now_playing.first = now_playing.sending = 0;
@@ -252,8 +286,8 @@ i64 sound_call(struct process *p, u64 op, u64 arg)
         return left();
     case GS_SOUND_STOP: {
         u64 flags = irq_save();
-        if (now_playing.count)
-            finish();
+        if (now_playing.count || card_open)
+            finish(true);                        /* the card too: what it holds is dropped */
         irq_restore(flags);
         return GS_OK;
     }

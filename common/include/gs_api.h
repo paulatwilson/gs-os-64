@@ -173,7 +173,8 @@ enum {
 #define GS_CONSOLE_SET_SIZE 13         /* (rows << 16 | columns, 0 = ask): system only;
                                           naming a console, also its owner */
 #define GS_CONSOLE_TYPE     14         /* (bytes, length up to 256): type them, as if from the
-                                          serial line; system only (the window server);
+                                          serial line; system only (the window server), and
+                                          the terminal into its person's front console;
                                           naming a console, also its owner's window */
 #define GS_CONSOLE_KEY_BELL 15         /* (bell 0-31, or -1 for none): ring it when a key comes
                                           on the caller's console (login waits on serial and its

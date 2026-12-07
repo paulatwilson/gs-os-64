@@ -1108,7 +1108,18 @@ In three parts: **1**, the desktop's GS/Term as the person; **2**, CLI mode's, t
 
 All three parts built and tested; **merged into Paul's folder (7 Dec 2026, ~15:56), not committed.** The GPU session had changed `gs_api.h` and `process.c` meanwhile (other parts of them); the patch applied cleanly to a fresh copy with that work, built, and gave the same results (`p2`, `p4`, `p5`, `c1`, `d1`); then applied to the folder, every file matching the fresh copy. Patch, test scripts and screenshots in `build/scrap-bit3/` (`bit3.patch`).
 
-**Paul (7 Dec): CLI mode's GS/Term needs a Paste too.** To design next.
+**Paul (7 Dec): CLI mode's GS/Term needs a Paste too.**
+
+- **Question 91: the system key and V** (A; Ctrl-Option-V on the Mac, Ctrl-Alt-V too), as in a GS/Term window. Chosen over Shift-Insert (many keyboards, the Pi 400's and Macs', have no Insert) and over both. Ctrl-V stays the programs' (GS Edit in the shell).
+
+Built and tested; **merged into Paul's folder (7 Dec 2026, ~16:07), not committed** (on a fresh copy after db843fe the patch applied cleanly, built, and `c3.py` and `p5.py` gave the same results; then applied to the folder, every file matching). Patch `build/scrap-bit3/cli-paste.patch`:
+
+- **Window server:** while GS/Term borrows a picture, the system key and V (or Ctrl-Alt-V) isn't typed: it posts GS/Term `WINDOWSERVER_PASTE` (40).
+- **Kernel:** the terminal login named may type into the front console (unnamed `GS_CONSOLE_TYPE`), only while that console is its person's.
+- **libgs:** `gs_picture_pastes(box)` counts the pastes asked for (kept too if one comes while `gs_show_picture` waits).
+- **GS/Term:** pastes the Scrap into the shell in front, as Edit > Paste does in a window (the same filtering of control keys).
+
+Tested in QEMU, CLI mode (`c3.py`): "cat -v" copied in GS Edit in the shell; at the prompt the system key and V typed it (`c11-pasted.png`), Return ran it; Ctrl-Alt-V typed it again (`c12-ctrl-alt-v.png`). A GS/Term window's Paste the same as before (`p5.py`).
 
 **Part 1, the desktop's GS/Term:**
 

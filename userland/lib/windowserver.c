@@ -69,7 +69,10 @@ int gs_borrow_screen(int box, const char *box_name, u32 how, struct gs_screen_in
 /* ---- Borrowing a picture (CLI mode's GS/Term, which runs as the
  * person: windowserver.h, WINDOWSERVER_SHOW_PICTURE) ---- */
 
-/* Waits up to `ms` for a letter of `kind` from the system. */
+static int pastes;                     /* WINDOWSERVER_PASTE letters not yet counted out */
+
+/* Waits up to `ms` for a letter of `kind` from the system; any paste
+ * asked for meanwhile is kept for gs_picture_pastes. */
 static int wait_for(int box, u32 kind, u64 ms)
 {
     u64 until = gs_uptime() + ms;
@@ -87,7 +90,26 @@ static int wait_for(int box, u32 kind, u64 ms)
         memcpy(&k, m.data, sizeof(k));
         if (k == kind)
             return GS_OK;
+        if (k == WINDOWSERVER_PASTE)
+            pastes++;
     }
+}
+
+int gs_picture_pastes(int box)
+{
+    struct gs_message m;
+    int len;
+    while ((len = gs_box_collect(box, &m, 0)) >= 0) {
+        u32 k;
+        if (len >= (int)sizeof(k) && (m.from_who & GS_WHO_SYSTEM)) {
+            memcpy(&k, m.data, sizeof(k));
+            if (k == WINDOWSERVER_PASTE)
+                pastes++;
+        }
+    }
+    int n = pastes;
+    pastes = 0;
+    return n;
 }
 
 int gs_borrow_picture(int box, const char *box_name, struct gs_screen_info *info)

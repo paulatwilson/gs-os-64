@@ -1590,10 +1590,20 @@ static void window_menus(void)
     gs_window_menus(&win, b);              /* it keeps b */
 }
 
-/* Edit > Paste: the Scrap's text typed into the shell, as if from the
- * keyboard (desktop-spec, GS/Term's menus). A new line is Return; other
+/* Edit > Paste (in a window), or the system key and V (CLI mode,
+ * question 91): the Scrap's text typed into the shell, as if from the
+ * keyboard (desktop-spec, GS/Term's menus); in CLI mode, the shell in
+ * front. A new line is Return; other
  * control keys (Ctrl-T, Ctrl-E, Esc and the rest) are left out, so a
  * paste can only ever type text. */
+static void type_keys(const char *keys, u32 n)
+{
+    if (win_console > 0)
+        gs_console_type_into(win_console, keys, n);
+    else
+        gs_console_type(keys, n);
+}
+
 static void paste(void)
 {
     struct gs_scrap s;
@@ -1612,12 +1622,12 @@ static void paste(void)
             continue;
         keys[n++] = c;
         if (n == sizeof(keys)) {
-            gs_console_type_into(win_console, keys, n);
+            type_keys(keys, n);
             n = 0;
         }
     }
     if (n)
-        gs_console_type_into(win_console, keys, n);
+        type_keys(keys, n);
     gs_scrap_done(&s);
 }
 
@@ -1916,6 +1926,8 @@ int main(int argc, char **argv)
             if (!shells_open())
                 break;                     /* logged out */
         }
+        for (int p = gs_picture_pastes(cli_box); p > 0; p--)
+            paste();                       /* the system key and V (question 91) */
         if (n == 0)
             gs_sleep(FRAME_MS);
         else if (n < MIRROR_READ)

@@ -3340,6 +3340,13 @@ static void key(u16 code, bool repeat)
     u32 out[2];
     int n = gs_keyboard_type(layout, &typing, code, mods, out);
     if (lend == LEND_GIVEN) {
+        bool command = (mods & GS_MOD_SYSTEM) || ((mods & GS_MOD_CTRL) && (mods & GS_MOD_ALT));
+        if (lend_how == WINDOWSERVER_SHOW_PICTURE && command && code == 0x19) {   /* V: paste */
+            u32 paste = WINDOWSERVER_PASTE;
+            if (!repeat)
+                gs_box_post(lend_box, &paste, sizeof(paste));
+            return;
+        }
         if (lend_how != WINDOWSERVER_SEND_EVENTS)
             type_into_console(code, out, n);
         else

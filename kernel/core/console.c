@@ -1047,9 +1047,15 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
             return GS_ERR_TOO_BIG;
         if (to >= 0 && (to == 0 || to >= GS_CONSOLES || !cons[to].open))
             return GS_ERR_NOT_FOUND;
-        /* The front console's keys are the system's (the window server);
-         * a window's, its owner's program that holds the window. */
-        if (!system && (to < 0 || !owns_console(p, to) || cons[to].win_owner != task_current()->id))
+        /* The front console's keys are the system's (the window server),
+         * and the terminal's (CLI mode's GS/Term pasting, question 91)
+         * while the front console is its person's; a window's, its
+         * owner's program that holds the window. */
+        if (!system && to < 0 &&
+            !(mirror_person && mirror_owner == task_current()->id &&
+              front > 0 && cons[front].open && gs_id_same(&cons[front].owner, &mirror_uid)))
+            return GS_ERR_DENIED;
+        if (!system && to >= 0 && (!owns_console(p, to) || cons[to].win_owner != task_current()->id))
             return GS_ERR_DENIED;
         u8 keys[256];
         if (copy_from_user(p, keys, arg, len))

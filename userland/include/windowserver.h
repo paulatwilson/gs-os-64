@@ -26,7 +26,8 @@
  *          WINDOWSERVER_PICTURE_SHOW for each part it changed; the window
  *          server copies that part onto the screen and answers
  *          WINDOWSERVER_PICTURE_SHOWN. Keys are typed into the front
- *          console, as TYPE_KEYS. Only system programs, and the task
+ *          console, as TYPE_KEYS, except the system key and V (or
+ *          Ctrl-Alt-V), which posts it WINDOWSERVER_PASTE. Only system programs, and the task
  *          login named (WINDOWSERVER_TERMINAL), may borrow this way.
  *   4. When the borrower closes the screen or ends, the window server
  *      takes it back. */
@@ -58,6 +59,8 @@ struct windowserver_message {
 #define WINDOWSERVER_TERMINAL      37  /* login -> window server: struct ws_terminal */
 #define WINDOWSERVER_PICTURE_SHOW  38  /* borrower -> window server: struct ws_picture_show */
 #define WINDOWSERVER_PICTURE_SHOWN 39  /* window server -> borrower: shown; draw on */
+#define WINDOWSERVER_PASTE         40  /* window server -> picture borrower: the system key and V
+                                          (question 91): paste the Scrap */
 
 struct ws_terminal {                   /* CLI mode's GS/Term (a task id; 0: none) */
     u32  kind;
@@ -74,6 +77,8 @@ struct ws_picture_show {               /* a part of the picture, in dots */
  * it's on the screen). GS_ERR_NOT_FOUND: no screen. */
 int gs_borrow_picture(int box, const char *box_name, struct gs_screen_info *info);
 int gs_show_picture(int box, u32 x, u32 y, u32 width, u32 height);
+/* How many pastes were asked for (WINDOWSERVER_PASTE) since last time. */
+int gs_picture_pastes(int box);
 
 /* One key or click, as the window server sends it. Positions are in
  * dots, as on the screen. */

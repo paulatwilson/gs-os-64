@@ -1,0 +1,62 @@
+/* Foundry: GS/OS 64's GPU drawing library (docs/gpu-spec.md, part 3).
+ *
+ * Foundry draws with the GPU, where Ink draws with the CPU. It runs
+ * inside the program that uses it, like Ink and the Toolbox, and is the
+ * only part of the system that speaks the card's own language (virgl in
+ * QEMU; the Pi's later). Programs never see that language.
+ *
+ * Pictures. A picture is a block of dots in memory the program holds (a
+ * share), 0xAARRGGBB like Ink's. Draw into it with Ink as usual, then
+ * foundry_upload the area you changed, so the GPU sees it. After the GPU
+ * draws into a picture, foundry_download copies it back into memory.
+ *
+ * A frame:
+ *
+ *     foundry_frame(target);                          start drawing into a picture
+ *     foundry_fill(&area, 0xff202028);                a colour
+ *     foundry_picture(sprite, NULL, &where, 1.0f);    a picture, stretched to fit
+ *     foundry_picture(glow, NULL, &where, 0.5f);      half see-through
+ *     foundry_frame_done();                           send it, wait until drawn
+ *
+ * See-through. Colours and dots are 0xAARRGGBB as in Ink: AA is how solid
+ * (not premultiplied). A BGRX picture is always solid. `opacity` (0 to 1)
+ * makes the whole picture more see-through still.
+ *
+ * With no GPU, foundry_start says GS_ERR_NOT_FOUND: draw with Ink instead.
+ *
+ * Later: triangles and depth, for 3D. */
+#ifndef FOUNDRY_H
+#define FOUNDRY_H
+
+#include "gs.h"
+
+/* Start: opens this program's GPU context and makes Foundry's fixed
+ * shaders. GS_OK, or GS_ERR_NOT_FOUND with no GPU. Again is fine. */
+int  foundry_start(void);
+
+/* A picture from a share you hold: `offset` bytes in, `row_bytes` from
+ * one row to the next. format: GS_GPU_BGRX (solid) or GS_GPU_BGRA.
+ * use: GS_GPU_DRAW_FROM and/or GS_GPU_DRAW_INTO. Returns its number (> 0)
+ * or an error. */
+int  foundry_new_picture(int share, u32 offset, u32 width, u32 height, u32 row_bytes,
+                         u32 format, u32 use);
+void foundry_drop(int picture);
+
+/* Copy an area (NULL: all of it) to the GPU after drawing with the CPU,
+ * or back into memory after drawing with the GPU (waits until it's in). */
+int  foundry_upload(int picture, const struct gs_rect *area);
+int  foundry_download(int picture, const struct gs_rect *area);
+
+/* ---- A frame ---- */
+void foundry_frame(int target);                 /* target needs GS_GPU_DRAW_INTO */
+void foundry_fill(const struct gs_rect *to, u32 colour);
+/* Draw `from` (NULL: all) of a picture into `to`, stretched to fit. */
+void foundry_picture(int picture, const struct gs_rect *from, const struct gs_rect *to,
+                     float opacity);
+/* Stretched pictures: false (the start) keeps dots square and sharp, for
+ * pixel art; true blends neighbouring dots, for smooth scaling. */
+void foundry_smooth(bool on);
+/* Send the frame and wait until the GPU has drawn it. GS_OK or an error. */
+int  foundry_frame_done(void);
+
+#endif

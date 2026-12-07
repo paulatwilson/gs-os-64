@@ -84,7 +84,11 @@ LIBTB      := $(BUILD)/libtb.a
 LIBINK_SRCS := $(wildcard userland/ink/*.c)
 LIBINK_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBINK_SRCS))
 LIBINK      := $(BUILD)/libink.a
-USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBGS_OBJS)
+# Foundry, the GPU drawing library (docs/gpu-spec.md): the same.
+LIBFOUNDRY_SRCS := $(wildcard userland/foundry/*.c)
+LIBFOUNDRY_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBFOUNDRY_SRCS))
+LIBFOUNDRY      := $(BUILD)/libfoundry.a
+USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBFOUNDRY) $(LIBGS_OBJS)
 
 SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
@@ -103,6 +107,10 @@ $(LIBTB): $(LIBTB_OBJS)
 	$(AR) rcs $@ $^
 
 $(LIBINK): $(LIBINK_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
+
+$(LIBFOUNDRY): $(LIBFOUNDRY_OBJS)
 	@rm -f $@ 2>/dev/null || true
 	$(AR) rcs $@ $^
 
