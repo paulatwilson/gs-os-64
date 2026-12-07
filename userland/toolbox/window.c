@@ -109,13 +109,87 @@ void tb_close_window(tb_window *w)
     tbr_changed();
 }
 
-void tb_window_file(tb_window *w, const char *path)
+/* ---- Claims: a window's file is the window's while it shows it ----
+ *
+ * The kernel keeps one claim a program for each file, so two windows of
+ * the same program showing the same file share it: it's let go when the
+ * last of them stops showing it. Released by the path it was claimed by,
+ * which still finds it: nobody else can move or rename a claimed file. */
+
+static void let_go(tb_window *w)
+{
+    if (w->claimed) {
+        bool shared = false;
+        for (tb_window *o = made; o; o = o->made_next)
+            if (o != w && o->claimed && strcmp(o->claimed, w->claimed) == 0)
+                shared = true;
+        if (!shared)
+            gs_release(w->claimed);
+        free(w->claimed);
+        w->claimed = NULL;
+    }
+    w->held = w->tell_held = false;
+}
+
+int tb_window_file(tb_window *w, const char *path)
 {
     if (!w)
-        return;
-    free(w->file);
-    w->file = path && path[0] ? tbx_strdup(path) : NULL;
+        return GS_OK;
+    if (!(w->file && path && strcmp(w->file, path) == 0)) {
+        let_go(w);
+        free(w->file);
+        w->file = path && path[0] ? tbx_strdup(path) : NULL;
+    }
     tbr_changed();
+    /* Once another program's, it stays read only until the window is
+     * given another file (Paul's choice, 7 Dec 2026): its text may be
+     * older than what the other program saved. */
+    if (w->held)
+        return GS_ERR_BUSY;
+    if (w->claimed || !w->file || strncmp(w->file, "--", 2) == 0)
+        return GS_OK;
+    struct gs_file_info info;
+    if (gs_info(w->file, &info) != GS_OK || (info.flags & GS_FLAG_FOLDER))
+        return GS_OK;                /* new (claimed when saved), or a folder */
+    int err = gs_claim(w->file, false);
+    if (err == GS_OK) {
+        w->claimed = tbx_strdup(w->file);
+    } else if (err == GS_ERR_BUSY) {
+        w->held = w->tell_held = true;
+        return GS_ERR_BUSY;
+    }
+    return GS_OK;                    /* not ours to change anyway (no U, locked) */
+}
+
+bool tb_window_read_only(tb_window *w)
+{
+    return w && w->held;
+}
+
+/* The message box for a window whose file is another program's, once,
+ * the first time it's shown. From tb_next_event, so the program has
+ * finished making the window first. */
+void tbw_tell_held(void)
+{
+    for (tb_window *w = made; w; w = w->made_next) {
+        if (!w->tell_held || !w->shown)
+            continue;
+        w->tell_held = false;
+        const char *name = path_name(w->file);
+        char who[32] = "another program";
+        int holder = gs_claim_holder(w->file);
+        struct gs_task_info list[32];
+        int n = holder ? gs_tasks(list, 32) : 0;
+        for (int i = 0; i < n; i++)
+            if (list[i].id == holder)
+                strlcpy(who, list[i].name, sizeof(who));
+        char m[400];
+        snprintf(m, sizeof(m), "\xe2\x80\x9c%s\xe2\x80\x9d is open in %s, so this window is "
+                 "read only. You can still type, and Save As will keep your changes.",
+                 name, who);
+        tb_alert(TB_NOTE, m, "OK");
+        return;                      /* one at a time; the next on the next event */
+    }
 }
 
 int tbw_shown_files(const char **out, int max)
@@ -174,6 +248,7 @@ void tb_dispose_window(tb_window *w)
         tbg_forget(w);
     free(w->title);
     free(w->keep);
+    let_go(w);
     free(w->file);
     free(w->info);
     free(w->keys);

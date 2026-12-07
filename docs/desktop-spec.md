@@ -925,13 +925,43 @@ Tested in QEMU:
 
 Known: a copy that changes a setting and changes it back still counts it as a change, so its save puts back its own value over the other copy's. A program that already holds a claim on its own settings file would lose that claim when settings save (nobody does).
 
+### Piece 4, step 5, bit 4 built (7 Dec 2026): document windows claim their files
+
+Paul accepted bit 4 (7 Dec 2026). Changed: the Toolbox (`window.c`, `event.c`, `tb_private.h`, `toolbox.h`) and GS Edit (`gsedit.c`). No kernel change. Patch, test scripts and screenshots in `build/step5-bit4/`.
+
+Decided (7 Dec 2026, Paul):
+
+- **How a program knows (A):** `tb_window_file` returns `GS_OK`, or `GS_ERR_BUSY` if another program has the file; `tb_window_read_only(w)` asks at any time. The program greys its own Save. Chosen over a new event (every app handling it) and over the Toolbox greying a flagged Save item (the Toolbox knowing what menu items mean).
+- **Telling the person: a message box** when the window is first shown, from the Toolbox, so every app gets it. Then the title bar's "read only" mark. Chosen over a note strip in the window and over sharing the info bar.
+- **When the other copy lets go: nothing** (B). The window stays read only and no message shows; open the file again to change it. **This replaces question 62's changing note.** Chosen over a message box once and over a message at Save.
+
+What you see: open a file another program has (a second GS Edit, say) and a message box says "“notes.txt” is open in GS Edit, so this window is read only. You can still type, and Save As will keep your changes." ("another program" if it isn't one of yours). The title bar says "read only"; you can type; Save is greyed; Save As saves a copy and the window becomes that file's, claimed and changeable; closing with changes asks "Save As… / Don't Save / Cancel" (question 61). Meanwhile, while a window shows a file, nobody else can save over, rename, move or delete it ("In use by GS Edit").
+
+How it works:
+
+- **`tb_window_file(w, path)` claims the file** (`gs_claim`, no waiting), as well as noting it for reopening. Not folders, `--` words or a file that doesn't exist yet (that's claimed when it's given again after the first save, as GS Edit does). A file we may not change (no U, locked) isn't claimed and isn't "read only" here: the program already knows that (GS Edit's own read only, with no typing).
+- **The claim goes** when the window is disposed or given another file (Save As). The kernel keeps one claim a program for each file, so two windows of one program showing the same file share it; it's let go when the last of them stops. Released by the path it was claimed by, which still finds it, since nobody else can move a claimed file.
+- **Once read only, stays read only** until the window is given another file, even if given the same file again (question 62 as changed above).
+- **The message box** is shown from `tb_next_event` (`tbw_tell_held`), so the program has finished making the window first; one at a time.
+- **GS Edit claims before reading.** It used to read the file and then say which it was: another copy could have saved in between. Now it makes (or reuses) the window, says the file, then reads it; if the read fails, the window goes (or the Untitled one goes back as it was). New `drop_doc`, shared with Close.
+
+Tested in QEMU (a throwaway disk; `build/step5-bit4/`):
+
+- Text, over serial (`t1.py`, `t3.py`): with `notes.txt` held by `claimtest` in shell 1, `gsedit notes.txt` in shell 2 showed the message box ("open in claimtest"); after OK, typing worked, Ctrl-S did nothing, the File menu skipped the greyed Save to Save As; Save As `copy.txt` saved it, and then from shell 3 `delete copy.txt` said "In use by GS Edit" while `notes.txt` was still claimtest's; Ctrl-S worked again; after Quit, `copy.txt` deleted. Quitting with changes in a read-only window: "Save As… / Don't Save / Cancel".
+- `t2.py`: GS Edit with `notes.txt` open: `delete`, `rename` and `claimtest -w` refused, "In use by GS Edit"; GS Edit's own Save worked. `t4.py`: `gsedit new.txt` (not there yet): Ctrl-S made it and claimed it ("In use by GS Edit"); Close let it go (deleted).
+- Desktop, 1280 by 800 (`dtest.py`): two GS Edits on `notes.txt` (`open` starts a second copy until bit 5): the second showed the message box (`d1-message.png`), then "read only" in its title bar, typing allowed (`d2-readonly.png`).
+- Text unchanged: the 27 Toolbox text runs byte for byte the same as before, no checker errors (`build/test-tools/host/stub.c` gained stand-ins for `gs_claim`, `gs_release`, `gs_claim_holder`, `gs_tasks`).
+- Merged into Paul's folder (7 Dec, ~03:40; none of the five files had changed since the copy); the folder, with other sessions' work in progress, builds cleanly.
+
+Known: Scout's folder windows aren't claimed (folders are skipped), so a folder shown in Scout can still be renamed or moved elsewhere. The Toolbox stand-ins on the Mac never report a holder, so the text runs don't cover the message box (QEMU does).
+
 ### Piece 4, step 5: the rest of the decisions (6 Dec 2026, questions 60 to 67)
 
 Paul answered the remaining questions before the building, so later sessions can carry on from here.
 
 - **Question 60 (bit 3): two copies change the same setting: the later save wins, for that line only** (A). Every other change from both copies is kept. Chosen over the first save winning and over the second copy asking (a dialog inside libgs, during background saves).
 - **Question 61 (bit 4): a read-only window can still be typed in** (A). Save is greyed out; Save As keeps the changes under a new name; "Save changes?" on closing offers Save As. Chosen over view only and over Save asking to save a copy.
-- **Question 62 (bit 4): when the other copy lets go, the window stays read only** (A). Its note changes to "notes.txt is no longer open elsewhere. Open it again to change it." The Toolbox checks (`gs_claim_holder`) when the window comes to the front, not all the time. Reopening loads the latest from disk. Chosen over becoming editable by itself (old text could undo the other copy's save) and over a "Try Again" button (needs reloading in the Toolbox).
+- **Question 62 (bit 4): when the other copy lets go, the window stays read only** (A). *Changed 7 Dec 2026 (Paul): no note and no check; the read-only message is now a message box when the window opens, and nothing shows when the other copy lets go. See "bit 4 built".* Was: Its note changes to "notes.txt is no longer open elsewhere. Open it again to change it." The Toolbox checks (`gs_claim_holder`) when the window comes to the front, not all the time. Reopening loads the latest from disk. Chosen over becoming editable by itself (old text could undo the other copy's save) and over a "Try Again" button (needs reloading in the Toolbox).
 - **Question 63 (bit 5): letterbox names are `PERSON-UUID/APP-UUID`**, 32 + 1 + 32 = 65 characters, always the same length, never clashing; the letterbox name limit becomes 65 (Paul's choice, replacing "user name/" names, which could run out of room).
 - **Question 64: people and groups become UUIDs everywhere, before bit 5** (B, "get it all over and done with"). Owners and groups on disk, every running program's identity, access checks, accounts (`System/Users`, login, `user`, `password`, settings), `gs_api.h`'s structures. Its own job. Chosen over giving people UUIDs now and switching the rest later, and over folding it into bit 5.
 - **Question 65: room in the entry: the longest name becomes 251 bytes** (A, was 255), so owner and group (16 bytes each) fit in a 512-byte entry. A new disk (no upgrades). Chosen over dropping the aux type and over 1024-byte entries.
@@ -1311,15 +1341,15 @@ New messages: `WINDOWSERVER_SETTINGS` (33, System Settings: read my settings aga
 
 **The saver kit** (`userland/savers/saver.c`, `saver.h`): borrowing the screen, a copy of the desktop (the base), 30 frames a second, the password box. Each saver gives `saver_start`, `saver_update` and `saver_draw`. Lasting changes go into the base; moving things are drawn on the screen each frame; only the areas touched are sent to the display. The Makefile builds each `.c` in `userland/savers` (but `saver.c`) with the kit, and puts it in `System/Screen Savers` under the name on its `name =` comment line.
 
-**The four savers:**
-- **Tiny People** (`tinypeople.c`): the desktop dims, and a cut-away house shows the crew who make GS/OS work. One turns the crank for the cogs, one pulls the switchboard levers, one stokes the boiler with bits, one paints the big screen, one pedals the power bike, one stacks files off the conveyor into the disk, and a runner carries letters up and down the ladder between the letterboxes. Rainbow smoke from the chimney.
+**The four savers** (reworked the same night after Paul's notes: each must keep the whole screen changing, against burn-in):
+- **Tiny People** (`tinypeople.c`): the desktop dims, and a cut-away house shows the crew who make GS/OS work. One turns the crank for the cogs, one pulls the switchboard levers, one stokes the boiler with bits, one paints the big screen, one pedals the power bike, one stacks files off the conveyor into the disk, and a runner carries letters up and down the ladder between the letterboxes. Rainbow smoke from the chimney. The whole house drifts slowly round the screen. The launch crew on the roof send rockets looping round the screen with rainbow trails; each blows a crater in the desktop, and after 28 the desktop is painted back in a sweep.
 - **Munchers** (`munchers.c`): Solitaire's gorilla, wisp and alien eat the desktop a bite at a time, crumbs flying in its colours. When it's nearly gone they sit back, happy, and it grows back bite by bite.
-- **Rat Race** (`ratrace.c`): brick floors and ladders go up over the desktop. The Ratbags mouse chases cheese with the rats after it; it gnaws holes to trap them, a trapped rat goes home when the hole knits back, and now and then a cat strolls along a floor and everyone scatters. Uses the game's own sprites (`apps/ratbags/art.h`); the cat is new.
-- **Brickie** (`brickie.c`): a builder lays a brick wall across the desktop, up on his scaffold as it rises (each course the other way, no walking back). He steps back, cheers, it wobbles, and it falls in a heap with dust. His hat flies off. He sweeps up and starts again.
+- **Ratbags** (`ratbags_saver.c`; it was Rat Race): brick floors and ladders go up over the dimmed desktop. The Ratbags mouse chases cheese with the rats after it; it gnaws holes to trap them (and hops over its own), a trapped rat goes home when the hole knits back, and the cat strolls along a floor now and then. Anyone going back and forth without getting anywhere wanders off somewhere else for a bit (the mouse used to get stuck by a hole). One rat at a time gets loose all over the desktop, gnawing holes and running off with chunks of it to drop somewhere else, until the cat chases it off the screen. Every 80 seconds the house comes down and a new one goes up in a different shape. Uses the game's own sprites (`apps/ratbags/art.h`); the cat is new. The Makefile takes the old Rat Race off older disks.
+- **Brickie** (`brickie.c`): a crew of four builders (each in their own hat and vest) put up a brick wall fast, each on a scaffold as it rises, in a new place and size each time, over the dimmed desktop. They cheer; then the monster (our own: purple, one horn, orange spikes) stomps in, roars and smashes lumps out of it, bricks flying, while the crew run for it. It stomps off and the crew patch the holes. Every third visit it knocks the whole wall down, and the next one goes up somewhere else.
 
 **Tested** (cloud workspace, QEMU 8.2, a test disk logged in on the screen at 1920 by 1080):
 - The picture behind Scout's icons, and changed in System Settings shows at once.
-- Each of the four savers starting after 1 minute idle, running, and drawn over different pictures.
+- Each of the four savers starting after 1 minute idle, running, and drawn over different pictures; the reworked three again for up to 2 minutes each (the house drifting and rockets cratering; Ratbags' loose rat, cat chase and a new house; Brickie's build, smashes, patching and a knock-down and new wall).
 - Waking: the box comes up; a wrong password shakes it and says so; the right one returns to the desktop.
 - Try It Now starts the saver at once; unlocking returns to the desktop with System Settings still open.
 - Built and run on the tree merged with the other session's work in progress (context menus, text areas).

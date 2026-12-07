@@ -4,7 +4,13 @@
  * pulls the levers on the switchboard, one stokes the processor's boiler
  * with bits, one stacks files on the conveyor to the disk, one paints
  * the screen, one pedals the power bike, and a runner carries letters
- * up and down the ladder between the letterboxes.
+ * up and down the ladder between the letterboxes. Up on the roof, the
+ * launch crew send rockets looping round the screen; each one blows a
+ * crater in the desktop, and when it's full of holes the desktop is
+ * painted back in a sweep.
+ *
+ * Against burn-in, the whole house drifts slowly about the screen, and
+ * the rockets and craters keep the rest of it changing.
  *
  *   name = Tiny People
  *
@@ -187,17 +193,182 @@ static float smoke_t;
 static u32 screen_dots[46 * 13];    /* the picture on the big screen, being painted */
 static int paint_at;
 
+/* ---- Rockets ---- */
+
+static float hx, hy, vx, vy, sw, sh;   /* the house's place (drifting) and speed; the screen */
+static u32 *dimmed;                 /* the dimmed desktop, for painting back */
+static ink_canvas *base;
+
+#define ROCKETS 4
+#define PUFFS   160
+#define SPARKS  120
+#define CRATERS_FULL 28
+#define VOIDC INK_HEX(0x0a0a0e)
+
+static struct rocket { bool on; float x, y, vx, vy, tx, ty, age; } rockets[ROCKETS];
+static struct puff { float x, y, age; ink_colour colour; } puffs[PUFFS];
+static struct spark { float x, y, vx, vy, life; ink_colour colour; } sparks[SPARKS];
+static float launch_wait, launched_at = -10, paint_x = -1;
+static int craters, next_puff;
+
+static void puff_at(float x, float y, ink_colour colour)
+{
+    puffs[next_puff] = (struct puff){ x, y, 0.001f, colour };
+    next_puff = (next_puff + 1) % PUFFS;
+}
+
+static void crater(float x, float y)
+{
+    float r = (8 + saver_random() * 9) * P;
+    ink_circle(base, x, y, r * 1.35f, (ink_colour)0x903a2418u);   /* scorched */
+    ink_circle(base, x, y, r, VOIDC);
+    for (int i = 0; i < 6; i++) {
+        float a = saver_random() * 6.2832f;
+        ink_circle(base, x + cosf(a) * r, y + sinf(a) * r, r * (0.25f + saver_random() * 0.25f), VOIDC);
+    }
+    saver_changed(x - r * 1.6f, y - r * 1.6f, r * 3.2f, r * 3.2f);
+    for (int i = 0, n = 0; i < SPARKS && n < 26; i++)
+        if (sparks[i].life <= 0) {
+            float a = saver_random() * 6.2832f, sp = (40 + saver_random() * 120) * P / 4;
+            sparks[i] = (struct spark){ x, y, cosf(a) * sp, sinf(a) * sp - 30, 0.6f + saver_random() * 0.6f,
+                                        ink_rainbow[saver_random_below(6)] };
+            n++;
+        }
+    if (++craters >= CRATERS_FULL && paint_x < 0)
+        paint_x = 0;                                    /* full of holes: paint it back */
+}
+
+static void rockets_update(float dt)
+{
+    float roof_x = hx + HW / 2.0f * P, roof_y = hy - 18 * P;
+    if ((launch_wait -= dt) <= 0) {
+        launch_wait = 2.5f + saver_random() * 2.5f;
+        for (int i = 0; i < ROCKETS; i++)
+            if (!rockets[i].on) {
+                struct rocket *k = &rockets[i];
+                k->on = true;
+                k->x = roof_x;
+                k->y = roof_y;
+                k->vx = (saver_random() - 0.5f) * 60;
+                k->vy = -90 * P / 4;
+                k->age = 0;
+                do {                                    /* somewhere off the house */
+                    k->tx = 20 + saver_random() * (sw - 40);
+                    k->ty = 40 + saver_random() * (sh - 60);
+                } while (k->tx > hx - 20 * P && k->tx < hx + (HW + 20) * P &&
+                         k->ty > hy - 60 * P && k->ty < hy + (HH + 10) * P);
+                launched_at = 0;
+                break;
+            }
+    }
+    launched_at += dt;
+    for (int i = 0; i < ROCKETS; i++) {
+        struct rocket *k = &rockets[i];
+        if (!k->on)
+            continue;
+        k->age += dt;
+        float dx = k->tx - k->x, dy = k->ty - k->y, d = sqrtf(dx * dx + dy * dy);
+        float speed = (70 + k->age * 50) * P / 4, wobble = sinf(k->age * 7 + (float)i) * 40;
+        if (k->age > 0.6f) {                            /* up off the roof first, then it loops in */
+            float want_x = dx / d * speed - dy / d * wobble, want_y = dy / d * speed + dx / d * wobble;
+            k->vx += (want_x - k->vx) * dt * 2.2f;
+            k->vy += (want_y - k->vy) * dt * 2.2f;
+        }
+        k->x += k->vx * dt;
+        k->y += k->vy * dt;
+        static float puff_t;
+        if ((puff_t += dt) > 0.03f) {
+            puff_t = 0;
+            puff_at(k->x, k->y, ink_rainbow[(int)(k->age * 8) % 6]);
+        }
+        if (d < 10 * P / 4 || k->age > 12) {
+            crater(k->x, k->y);
+            k->on = false;
+        }
+    }
+    for (int i = 0; i < PUFFS; i++)
+        if (puffs[i].age > 0 && (puffs[i].age += dt) > 1.2f)
+            puffs[i].age = 0;
+    for (int i = 0; i < SPARKS; i++) {
+        struct spark *p = &sparks[i];
+        if (p->life <= 0)
+            continue;
+        p->life -= dt;
+        p->vy += 160 * dt;
+        p->x += p->vx * dt;
+        p->y += p->vy * dt;
+    }
+    if (paint_x >= 0) {                                 /* painting the desktop back, left to right */
+        float to = paint_x + sw / 4 * dt;
+        saver_restore(dimmed, paint_x, 0, to - paint_x + 1, sh);
+        paint_x = to;
+        if (paint_x > sw) {
+            paint_x = -1;
+            craters = 0;
+        }
+    }
+}
+
+static void rockets_draw(void)
+{
+    for (int i = 0; i < PUFFS; i++)
+        if (puffs[i].age > 0) {
+            float r = (1.5f + puffs[i].age * 4) * P / 2;
+            u32 a = (u32)((1.2f - puffs[i].age) / 1.2f * 200);
+            ink_circle(c, puffs[i].x, puffs[i].y, r, (puffs[i].colour & 0x00ffffffu) | a << 24);
+            saver_drawn(puffs[i].x - r, puffs[i].y - r, 2 * r, 2 * r);
+        }
+    for (int i = 0; i < SPARKS; i++)
+        if (sparks[i].life > 0) {
+            ink_rect(c, sparks[i].x, sparks[i].y, P, P, sparks[i].colour);
+            saver_drawn(sparks[i].x, sparks[i].y, P, P);
+        }
+    for (int i = 0; i < ROCKETS; i++) {
+        struct rocket *k = &rockets[i];
+        if (!k->on)
+            continue;
+        float sp = sqrtf(k->vx * k->vx + k->vy * k->vy);
+        float ux = sp > 0 ? k->vx / sp : 0, uy = sp > 0 ? k->vy / sp : -1;    /* along it */
+        float nx = -uy, ny = ux, L = 6 * P, Wd = 1.6f * P;
+        ink_path *p = ink_new_path();
+        if (!p)
+            continue;
+        ink_move_to(p, k->x + ux * L, k->y + uy * L);                       /* the nose */
+        ink_line_to(p, k->x + nx * Wd, k->y + ny * Wd);
+        ink_line_to(p, k->x - ux * L * 0.6f + nx * Wd, k->y - uy * L * 0.6f + ny * Wd);
+        ink_line_to(p, k->x - ux * L * 0.6f - nx * Wd, k->y - uy * L * 0.6f - ny * Wd);
+        ink_line_to(p, k->x - nx * Wd, k->y - ny * Wd);
+        ink_close(p);
+        ink_fill_path(c, p, WHITE);
+        ink_clear_path(p);
+        ink_move_to(p, k->x - ux * L * 0.3f + nx * Wd, k->y - uy * L * 0.3f + ny * Wd);   /* fins */
+        ink_line_to(p, k->x - ux * L * 0.8f + nx * Wd * 2.2f, k->y - uy * L * 0.8f + ny * Wd * 2.2f);
+        ink_line_to(p, k->x - ux * L * 0.8f - nx * Wd * 2.2f, k->y - uy * L * 0.8f - ny * Wd * 2.2f);
+        ink_line_to(p, k->x - ux * L * 0.3f - nx * Wd, k->y - uy * L * 0.3f - ny * Wd);
+        ink_close(p);
+        ink_fill_path(c, p, R);
+        ink_dispose_path(p);
+        ink_circle(c, k->x - ux * L * 0.9f, k->y - uy * L * 0.9f, Wd * (1 + (float)((int)(k->age * 20) % 2) * 0.5f), Y);
+        saver_drawn(k->x - L * 1.3f, k->y - L * 1.3f, L * 2.6f, L * 2.6f);
+    }
+}
+
 void saver_start(struct saver *s)
 {
     /* From the smoke's top (50 above the house) to the base's foot (HH + 4). */
-    P = floorf(saver_min(s->w * 0.9f / HW, (s->h - 40) * 0.92f / (HH + 54)) * 2) / 2;
+    P = floorf(saver_min(s->w * 0.6f / HW, (s->h - 40) * 0.7f / (HH + 54)) * 2) / 2;
     if (P < 1)
         P = 1;
-    ox = floorf((s->w - HW * P) / 2);
-    oy = floorf((s->h - (HH + 54) * P) / 2 + 50 * P + 12);
+    sw = s->w;
+    sh = s->h;
+    hx = (s->w - HW * P) / 2;
+    hy = (s->h - (HH + 54) * P) / 2 + 50 * P + 12;
+    vx = 9 * P / 4;
+    vy = 6 * P / 4;
     saver_dim_base(DUSK, 70);                           /* the desktop, dimmed behind */
-    c = s->base;
-    house_still();
+    dimmed = saver_copy_base();
+    base = s->base;
+    launch_wait = 2;
     for (int i = 0; i < 5; i++)
         box_x[i] = 10 + (float)i * 22;
     for (int i = 0; i < 46 * 13; i++)
@@ -207,6 +378,14 @@ void saver_start(struct saver *s)
 void saver_update(struct saver *s, float dt)
 {
     (void)s;
+    /* The house drifts, bouncing off the screen's edges. */
+    hx += vx * dt;
+    hy += vy * dt;
+    if (hx < 10 * P && vx < 0) vx = -vx;
+    if (hx + (HW + 10) * P > sw && vx > 0) vx = -vx;
+    if (hy - 55 * P < 26 && vy < 0) vy = -vy;
+    if (hy + (HH + 5) * P > sh && vy > 0) vy = -vy;
+    rockets_update(dt);
     /* The runner: up and down the ladder, posting a letter at each floor. */
     if (letter_wait > 0) {
         letter_wait -= dt;
@@ -266,6 +445,10 @@ void saver_draw(struct saver *s)
 {
     c = s->screen;
     float t = s->t;
+    ox = floorf(hx);
+    oy = floorf(hy);
+    rockets_draw();
+    house_still();
     bool step = ((int)(t * 6)) % 2;
 
     /* The big screen: the picture as painted so far. */
@@ -353,6 +536,11 @@ void saver_draw(struct saver *s)
         r(197, y, 8, 5, WHITE);
         r(198, y + 1, 6, 1, R);
     }
+
+    /* The launch crew on the roof: a pad at the ridge, arms up as one goes. */
+    r(HW / 2.0f - 6, -20, 12, 2, METAL2);
+    person(HW / 2.0f - 13, -18, launched_at < 0.8f ? ARMS_UP : STAND, INK_HEX(0xe8e8e8), DARK, false);
+    person(HW / 2.0f + 8, -18, launched_at < 0.8f ? ARMS_UP : STAND, Y, INK_HEX(0x804020), true);
 
     saver_drawn(ox - 10 * P, oy - 60 * P, (HW + 20) * P, (HH + 70) * P);
 }

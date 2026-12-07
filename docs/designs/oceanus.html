@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oceanus · design pack</title>
+<style>
+:root{--bg:#120d0a;--panel:#1c1511;--line:#3a2c22;--ink:#efe6d8;--dim:#a8998a;--o:#F5821F;--y:#FDB827;--b:#6cc0dc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Helvetica Neue",Arial,sans-serif}
+main{max-width:1100px;margin:auto;padding:40px 22px 80px}
+h1{font:italic 700 64px/1 Georgia,serif;letter-spacing:-2px;margin:0;color:var(--o)}
+h2{font:700 13px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--y);margin:56px 0 14px}
+p,li{max-width:76ch;color:#ddd2c2}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:18px}
+header .tag{font:13px ui-monospace,Menlo,monospace;color:var(--dim)}
+canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.screen{width:100%;aspect-ratio:640/400;background:#000;border-radius:6px;outline:1px solid var(--line)}
+.screen:focus{outline:2px solid var(--o)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+button,input{font:13px ui-monospace,Menlo,monospace;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px}
+button{cursor:pointer}button:hover{border-color:var(--dim)}
+input{width:120px;border-radius:6px}
+.keys{font:13px ui-monospace,Menlo,monospace;color:var(--dim)}
+kbd{font:12px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:1px 6px;color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{color:var(--dim);font-weight:600}
+code{font:13px ui-monospace,Menlo,monospace;color:#f2c89a}
+.sheet{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.sheet figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.sheet figcaption{font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--dim);text-align:center}
+.sheet figcaption b{color:var(--ink);display:block}
+.sheet canvas{background:#7f8a96}
+.sw{display:inline-flex;align-items:center;gap:6px;margin:0 16px 8px 0;font:12px ui-monospace,Menlo,monospace;color:var(--dim)}
+.sw i{width:18px;height:18px;border-radius:3px;display:inline-block;outline:1px solid #0008}
+.pal h3{font:600 14px/1 ui-monospace,Menlo,monospace;color:var(--ink);margin:18px 0 8px}
+.mapwrap{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+#mini{width:384px;height:384px;border-radius:4px;outline:1px solid var(--line);cursor:crosshair}
+.icons{display:flex;gap:28px;align-items:flex-end;flex-wrap:wrap}
+.icons figure{margin:0;text-align:center;font:12px ui-monospace,Menlo,monospace;color:var(--dim)}
+.icons .tile{background:#f3f2ec;border-radius:10px;padding:10px;display:inline-block}
+.icons .tile.dark{background:#1c1c24}
+</style></head>
+<body><main>
+<header><div><h1>Oceanus</h1><div class="tag">A colony on Titan · design pack</div></div><div class="tag">GS/OS 64 · Apps/Games/Oceanus · draft 1, 7 Dec 2026</div></header>
+
+<p>This pack goes with <code>docs/titan-spec.md</code>. It shows the look: the load screen, a playable mock-up of the game screen, the random map maker, the terrain tiles, the buildings, the colours and the icon. Every picture is drawn in code with plain rectangles, the way the real game will draw them.</p>
+<p><b>The mock-up is not the game.</b> It plays a small slice of phase 1: place buildings, watch air, water and food, and survive the long night. Its rates are first guesses, there to feel out the balance. Pipes, workers and dangers aren't in it yet.</p>
+
+<h2>1 · Load screen</h2>
+<canvas id="load" class="screen" width="640" height="400" tabindex="0" aria-label="Oceanus load screen"></canvas>
+<div class="row"><button id="replay">Replay the landing</button><span class="keys">Click the screen to go to the game below.</span></div>
+<p>The Oceanus comes down through the orange haze onto the ice, while the story types itself out underneath. The landing is the loading bar: the ship touches down when loading is done. The haze hides Saturn, as it really does from Titan's surface.</p>
+
+<h2>2 · Play the mock-up</h2>
+<canvas id="game" class="screen" width="640" height="400" tabindex="0" aria-label="Oceanus game screen mock-up"></canvas>
+<div class="row keys"><span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> or <kbd>WASD</kbd> scroll, or drag the map</span><span>Click a building on the right, then click the map</span><span>Right-click removes</span><span><kbd>Esc</kbd> puts the building down</span><span><kbd>Space</kbd> pause · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed</span></div>
+<p><b>Try this:</b> ice mine → melter → splitter gives air. A greenhouse needs water and power. A dome adds beds, so settlers can come. Burners give lots of power, but they burn the air you made, which is Titan's twist. The reactor is the way out. A lake pump must sit on the shore, beside a methane lake.</p>
+<p>The screen is 640 by 400 points, drawn at 2× in whole steps, with 16-point tiles. The map view is 34 by 23 tiles. In the real game the top strip is the window's own menu bar (Game, Build, Moons, Reports, Speed), from the Toolbox.</p>
+
+<h2>3 · The random map</h2>
+<div class="mapwrap">
+<canvas id="mini" width="128" height="128" aria-label="Whole map, one point per tile"></canvas>
+<div>
+<div class="row"><label class="keys" for="seed">Seed</label><input id="seed" inputmode="numeric"><button id="newmap">New colony on a new map</button></div>
+<p>The whole 128 by 128 map, one point per tile. Click it to jump the game view there. The amber dot is the Oceanus.</p>
+<p>How a map is made, from one seed number (it goes in the save file):</p>
+<ol>
+<li>Three layers of smooth noise: one for lakes, one for dunes, one for mountains.</li>
+<li><b>North</b> (the top) gets a big bonus towards lakes, like Kraken Mare. The far south gets a few small ones, like Ontario Lacus.</li>
+<li><b>Dunes</b> form in a band just south of the middle: the equator.</li>
+<li><b>Mountains</b> are the highest noise, and they're shown in light grey.</li>
+<li>Four or five <b>craters</b>: a ring of mountain round a smooth floor.</li>
+<li><b>River channels</b> wander north from the high ground towards the lakes.</li>
+<li>Any dry tile touching a lake becomes <b>shore</b>.</li>
+<li>The <b>landing site</b> is the flat, dry spot nearest the centre with room around it.</li>
+</ol>
+</div></div>
+
+<h2>4 · Terrain tiles</h2>
+<div class="sheet" id="tiles"></div>
+
+<h2>5 · Buildings</h2>
+<div class="sheet" id="blds"></div>
+<p>Seen from straight above and lit from the top left, like the icons. The amber lights are people's windows; at night they glow. Animated parts: the burner's flame, the reactor's core and the turbine's blades. Tunnels join up with whatever's next to them.</p>
+
+<h2>6 · Colours</h2>
+<div class="pal" id="pal"></div>
+
+<h2>7 · Icon</h2>
+<div class="icons" id="icons"></div>
+<p>A habitat dome on a slab of ice, with a lit door and a beacon on its mast. It follows the house style: a characterful object, lit from the top left (light top, mid face, dark side), led by orange, with no gradients or text. The file is <code>docs/designs/oceanus-icon.svg</code>. It goes in the package as <code>/Apps/Games/Oceanus/Icon</code>.</p>
+
+<h2>8 · Mock-up numbers</h2>
+<p>First guesses, per second of game time at normal speed. One Titan day is 120 seconds: 60 light, 60 dark. Every person uses 0.02 of air, water and food a second. Storage is 400 of each in the hull, plus 300 a tank.</p>
+<table id="nums"><thead><tr><th>Building</th><th>Size</th><th>Parts</th><th>Power</th><th>Uses and makes</th></tr></thead><tbody></tbody></table>
+</main>
+
+<script>
+/* ---------- basics ---------- */
+const W=640,H=400,T=16,MW=128,MH=128;
+const VX=0,VY=12,VW=544,VH=368,PX=544,SY=380;
+const FONT={" ":"...................................","A":".###.#...##...#######...##...##...#","B":"####.#...##...#####.#...##...#####.","C":".###.#...##....#....#....#...#.###.","D":"####.#...##...##...##...##...#####.","E":"######....#....####.#....#....#####","F":"######....#....####.#....#....#....","G":".###.#...##....#.####...##...#.####","H":"#...##...##...#######...##...##...#","I":".###...#....#....#....#....#...###.","J":"..###...#....#....#....#.#..#..##..","K":"#...##..#.#.#..##...#.#..#..#.#...#","L":"#....#....#....#....#....#....#####","M":"#...###.###.#.##.#.##...##...##...#","N":"#...##...###..##.#.##..###...##...#","O":".###.#...##...##...##...##...#.###.","P":"####.#...##...#####.#....#....#....","Q":".###.#...##...##...##.#.##..#..##.#","R":"####.#...##...#####.#.#..#..#.#...#","S":".###.#...##.....###.....##...#.###.","T":"#####..#....#....#....#....#....#..","U":"#...##...##...##...##...##...#.###.","V":"#...##...##...##...##...#.#.#...#..","W":"#...##...##...##.#.##.#.###.###...#","X":"#...##...#.#.#...#...#.#.#...##...#","Y":"#...##...#.#.#...#....#....#....#..","Z":"#####....#...#...#...#...#....#####","0":".###.#...##..###.#.###..##...#.###.","1":"..#...##....#....#....#....#...###.","2":".###.#...#....#...#...#...#...#####","3":"#####...#...#.....#.....##...#.###.","4":"...#...##..#.#.#..#.#####...#....#.","5":"######....####.....#....##...#.###.","6":"..##..#...#....####.#...##...#.###.","7":"#####....#...#...#...#....#....#...","8":".###.#...##...#.###.#...##...#.###.","9":".###.#...##...#.####....#...#..##..",".":"................................#..",",":"...........................#...#...","!":"..#....#....#....#....#.........#..","?":".###.#...#....#...#...#.........#..","-":"...............#####...............",":":".......#...................#.......","/":"....#...#....#...#...#....#...#....","'":"..#....#...#.......................","%":"##..###.#....#...#...#....#.###..##","+":".......#....#..#####..#....#......."};
+const extra={'>':['#....','.#...','..#..','...#.','..#..','.#...','#....'],'|':['..#..','..#..','..#..','..#..','..#..','..#..','..#..'],'(':['...#.','..#..','.#...','.#...','.#...','..#..','...#.'],')':['.#...','..#..','...#.','...#.','...#.','..#..','.#...'],'=':['.....','.....','#####','.....','#####','.....','.....']};
+for(const k in extra)FONT[k]=extra[k].join('');
+const R=(c,x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
+function txt(c,s,x,y,col,sc=1){s=String(s).toUpperCase();c.fillStyle=col;for(const ch of s){const g=FONT[ch]||FONT['?'];if(ch!==' ')for(let i=0;i<35;i++)if(g[i]==='#')c.fillRect(x+(i%5)*sc,y+((i/5)|0)*sc,sc,sc);x+=6*sc}return x}
+const tw=(s,sc=1)=>String(s).length*6*sc-sc;
+function hsh(x,y,k=0){let n=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul((k|0)+1,1442695041);n=Math.imul(n^(n>>>13),1274126177);n^=n>>>16;return(n>>>0)/4294967296}
+function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function vnoise(sd,x,y,sc){const fx=x/sc,fy=y/sc,x0=Math.floor(fx),y0=Math.floor(fy),s=v=>v*v*(3-2*v),u=s(fx-x0),w=s(fy-y0);const a=hsh(x0,y0,sd),b=hsh(x0+1,y0,sd),c=hsh(x0,y0+1,sd),d=hsh(x0+1,y0+1,sd);return a+(b-a)*u+(c-a)*w+(a-b-c+d)*u*w}
+const fbm=(sd,x,y,sc)=>vnoise(sd,x,y,sc)*.6+vnoise(sd+7,x,y,sc/2)*.28+vnoise(sd+13,x,y,sc/4)*.12;
+function disc(c,cx,cy,r,col){c.fillStyle=col;for(let yy=-r;yy<r;yy++){const m=yy+.5,hw=Math.round(Math.sqrt(Math.max(0,r*r-m*m)));c.fillRect(cx-hw,cy+yy,hw*2,1)}}
+function pix(c,w,h,fn){for(let y=0;y<h;y++)for(let x=0;x<w;x++){const col=fn(x,y);if(col){c.fillStyle=col;c.fillRect(x,y,1,1)}}}
+function plate(c,w=16,h=16){R(c,1,1,w-2,h-2,'#4a4f57');R(c,1,1,w-2,1,'#6a717b');R(c,1,1,1,h-2,'#6a717b');R(c,1,h-2,w-2,1,'#2f343a');R(c,w-2,1,1,h-2,'#2f343a')}
+
+/* ---------- colours ---------- */
+const PAL={
+ 'Sky and haze':{'haze high':'#3b1f0e','haze':'#7a4318','haze low':'#b8682a','horizon':'#d98a3c','tholin specks':'#e0904a'},
+ 'Ground':{'ice':'#7f8a96','ice light':'#97a2ad','ice dark':'#6c7783','crater floor':'#8b96a1','mountain':'#a7b1bb','mountain shade':'#55606b','channel':'#66717c','dune':'#3d2c22','dune crest':'#56402f','shore':'#4b4640','lake':'#0b1115','lake glint':'#2c4250'},
+ 'Colony':{'hull':'#cfc8b8','hull light':'#ece6d6','metal':'#4a4f57','metal light':'#6a717b','glass':'#679bb0','window amber':'#FDB827','lamp glow':'#ffb84a','grow light':'#a04a8e','crops':'#61BB46','hazard':'#FDB827','reactor core':'#6cd6ff'},
+ 'Screen':{'panel':'#1a1512','status bar':'#120d0a','lead orange':'#F5821F','text':'#efe6d8','dim text':'#a8998a','warning':'#E03A3E'}
+};
+
+/* ---------- terrain ---------- */
+const ICE=0,DUNE=1,LAKE=2,SHORE=3,CRATER=4,MTN=5,CHAN=6;
+const TNAME=['Ice bedrock','Dune sand','Methane lake','Shore','Crater floor','Mountain','River channel'];
+const TNOTE=['Build anywhere. Ice mines dig it','Build on it. Dune storms bury things here','No building. Lake pumps work beside it','Build on it. The only place for a lake pump','Smooth and flat. Good building land','No building','Build on it. Good for pipes'];
+const MINI=['#7f8a96','#3d2c22','#0b1115','#4b4640','#8b96a1','#a7b1bb','#66717c'];
+let map=new Uint8Array(MW*MH),seed=0;
+const at=(x,y)=>(x<0||y<0||x>=MW||y>=MH)?MTN:map[y*MW+x];
+function genMap(sd){
+ const r=rng(sd);
+ for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+  const lat=y/MH;let t=ICE;
+  if(fbm(sd+300,x,y,12)>.69)t=MTN;
+  const dd=Math.abs(lat-.6)/.14;
+  if(t===ICE&&dd<1&&fbm(sd+200,x,y,9)>.42+dd*.18)t=DUNE;
+  map[y*MW+x]=t}
+ const nc=4+(r()*2|0);
+ for(let i=0;i<nc;i++){const cx=8+r()*(MW-16)|0,cy=20+r()*(MH-30)|0,rad=4+r()*5|0;
+  for(let y=-rad-1;y<=rad+1;y++)for(let x=-rad-1;x<=rad+1;x++){const d=Math.hypot(x,y),X=cx+x,Y=cy+y;if(X<0||Y<0||X>=MW||Y>=MH)continue;
+   if(d<rad-.6)map[Y*MW+X]=CRATER;else if(d<rad+.8&&hsh(X,Y,sd)<.85)map[Y*MW+X]=MTN}}
+ for(let i=0;i<5;i++){let x=10+r()*(MW-20)|0,y=60+r()*50|0;
+  for(let s=0;s<140&&y>0;s++){const t=map[y*MW+x];if(t===ICE||t===DUNE||t===CRATER)map[y*MW+x]=CHAN;
+   const nx=x+(r()<.5?-1:1);if(r()<.45&&nx>0&&nx<MW-1&&at(nx,y)!==MTN)x=nx;else if(at(x,y-1)!==MTN)y--;else x=Math.min(MW-2,Math.max(1,nx))}}
+ for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const lat=y/MH,n=fbm(sd+100,x,y,14);
+  const bonus=Math.max(0,.38-lat)*1.4;
+  if(n+bonus>.85||(lat>.86&&n>.74))map[y*MW+x]=LAKE}
+ const nb=[];for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)if(map[y*MW+x]!==LAKE&&map[y*MW+x]!==MTN&&[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>at(x+a,y+b)===LAKE))nb.push(y*MW+x);
+ for(const i of nb)map[i]=SHORE;
+ buildTerrain()}
+const okLand=t=>t===ICE||t===CRATER||t===CHAN||t===DUNE;
+function landingSite(){
+ for(let rad=0;rad<60;rad++)for(let dy=-rad;dy<=rad;dy++)for(let dx=-rad;dx<=rad;dx++){
+  if(Math.max(Math.abs(dx),Math.abs(dy))!==rad)continue;
+  const x0=64+dx-3,y0=72+dy-3;let ok=true;
+  for(let y=y0;y<y0+7&&ok;y++)for(let x=x0;x<x0+8&&ok;x++)if(!okLand(at(x,y)))ok=false;
+  if(ok)return[x0+2,y0+2]}
+ return[62,70]}
+
+function drawTile(c,px,py,x,y,t){
+ const h=k=>hsh(x,y,k);
+ if(t===ICE||t===CRATER||t===CHAN){
+  const base=t===ICE?'#7f8a96':t===CRATER?'#8b96a1':'#66717c';R(c,px,py,16,16,base);
+  const n=t===CRATER?4:10;
+  for(let k=0;k<n;k++){const sx=h(k)*16|0,sy=h(k+20)*16|0;R(c,px+sx,py+sy,1+(h(k+40)*2|0),1,h(k+60)<.5?(t===CHAN?'#5a646f':'#6c7783'):(t===CHAN?'#727d88':'#97a2ad'))}
+  if(t===ICE&&h(90)<.18){let cx=h(91)*10|0,cy=h(92)*10|0;for(let i=0;i<7;i++)R(c,px+cx+i,py+cy+((i*h(93)*2)|0),1,1,'#5f6a76')}
+  if(t===CHAN)for(let i=0;i<3;i++){const sx=3+i*5+(h(100+i)*2|0);R(c,px+sx,py+(h(110+i)*6|0),1,6+(h(120+i)*5|0),'#727d88')}
+ }else if(t===DUNE){R(c,px,py,16,16,'#3d2c22');
+  for(let r=0;r<16;r+=5)for(let i=0;i<16;i++){const wx=x*16+i,yy=r+Math.round(Math.sin(wx/3.2+y*1.7)*1.2)+1;if(yy>=0&&yy<15){R(c,px+i,py+yy,1,1,'#56402f');R(c,px+i,py+yy+1,1,1,'#2c1f18')}}
+ }else if(t===LAKE){R(c,px,py,16,16,'#0b1115');
+  for(let k=0;k<3;k++){const sy=h(k)*16|0,sx=h(k+5)*10|0;R(c,px+sx,py+sy,3+(h(k+9)*5|0),1,'#111b21')}
+ }else if(t===SHORE){R(c,px,py,16,16,'#4b4640');
+  for(let k=0;k<14;k++)R(c,px+(h(k)*16|0),py+(h(k+30)*16|0),1+(h(k+50)*2|0),1,h(k+70)<.5?'#5d5750':'#3a3631');
+  if(at(x,y-1)===LAKE)R(c,px,py,16,3,'#2a2a28');if(at(x,y+1)===LAKE)R(c,px,py+13,16,3,'#2a2a28');
+  if(at(x-1,y)===LAKE)R(c,px,py,3,16,'#2a2a28');if(at(x+1,y)===LAKE)R(c,px+13,py,3,16,'#2a2a28');
+ }else if(t===MTN){R(c,px,py,16,16,'#6a7480');const off=h(1)*4|0;
+  for(let j=0;j<16;j++)for(let i=0;i<16;i++){const s=i+j+off;R(c,px+i,py+j,1,1,s<12?'#a7b1bb':s<15?'#8a949e':s<22?'#6a7480':'#55606b')}
+  for(let k=0;k<4;k++)R(c,px+(h(k+5)*14|0),py+(h(k+9)*14|0),2,2,'#4b5460')}}
+const terr=document.createElement('canvas');terr.width=MW*T;terr.height=MH*T;
+function buildTerrain(){const c=terr.getContext('2d');for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)drawTile(c,x*T,y*T,x,y,map[y*MW+x])}
+
+/* ---------- buildings ---------- */
+const GC={LIVING:'#009DDC',LIFE:'#6cc0dc',POWER:'#FDB827',FOOD:'#61BB46',INDUSTRY:'#F5821F',SPACE:'#963D97',MOVE:'#a8998a'};
+const B={
+ hull:{name:'OCEANUS HULL',full:'The Oceanus. Home for the first twelve',w:3,h:2,cost:0,grp:'LIVING',fx:{power:6,o2:.1},beds:12,store:400},
+ dome:{name:'HABITAT',full:'Habitat dome: 20 beds',w:2,h:2,cost:30,grp:'LIVING',fx:{power:-2},beds:20},
+ mine:{name:'ICE MINE',full:'Ice mine: digs ice',w:1,h:1,cost:10,grp:'LIFE',fx:{power:-1,ice:1.2}},
+ melter:{name:'MELTER',full:'Melter: ice into water',w:1,h:1,cost:10,grp:'LIFE',fx:{power:-1,ice:-1,water:1}},
+ splitter:{name:'SPLITTER',full:'Splitter: water into air (oxygen)',w:1,h:1,cost:15,grp:'LIFE',fx:{power:-3,water:-.5,o2:.45}},
+ scrubber:{name:'SCRUBBER',full:'Scrubber: methane from the air',w:1,h:1,cost:12,grp:'INDUSTRY',fx:{power:-1,ch4:.3}},
+ pump:{name:'LAKE PUMP',full:'Lake pump: methane from a lake. On the shore only',w:1,h:1,cost:12,grp:'INDUSTRY',fx:{power:-1,ch4:1},shore:true},
+ green:{name:'GREENHOUSE',full:'Greenhouse: water and light into food',w:2,h:2,cost:25,grp:'FOOD',fx:{power:-4,water:-.3,food:1}},
+ burner:{name:'BURNER',full:'Methane burner: big power, but it burns air',w:1,h:1,cost:15,grp:'POWER',fx:{power:9,ch4:-.4,o2:-.8,water:.2}},
+ wind:{name:'TURBINE',full:'Wind turbine: a little free power',w:1,h:1,cost:6,grp:'POWER',fx:{power:1}},
+ reactor:{name:'REACTOR',full:'Fission reactor: lots of clean power',w:2,h:2,cost:80,grp:'POWER',fx:{power:30}},
+ tank:{name:'TANK',full:'Tank: holds 300 more of everything',w:1,h:1,cost:5,grp:'INDUSTRY',fx:{},store:300},
+ pad:{name:'LANDING PAD',full:'Landing pad: for ships from Earth (phase 3)',w:2,h:2,cost:20,grp:'SPACE',fx:{}},
+ tunnel:{name:'TUNNEL',full:'Tunnel: heated walkway. Drag to lay a line',w:1,h:1,cost:1,grp:'MOVE',fx:{}}
+};
+const BUILD=['dome','mine','melter','splitter','green','burner','wind','reactor','scrubber','pump','tank','pad','tunnel'];
+const SPR={
+ hull(c){R(c,8,27,38,3,'rgba(0,0,0,.25)');
+  for(const[x,y]of[[6,3],[38,3],[6,26],[38,26]]){R(c,x,y,4,3,'#3a3f46');R(c,x+1,y+1,2,1,'#6a717b')}
+  R(c,8,6,1,4,'#6a717b');R(c,40,6,1,4,'#6a717b');R(c,8,22,1,4,'#6a717b');R(c,40,22,1,4,'#6a717b');
+  pix(c,48,32,(x,y)=>{const sx=Math.min(40,Math.max(10,x)),d=Math.hypot(x-sx,y-16);if(d>7.5)return null;
+   if(x<5)return'#7d776c';if(x>=20&&x<=23)return y<=11?'#ffb066':y>=21?'#c45f10':'#F5821F';
+   if((y===14||y===15)&&[27,28,31,32,35,36].includes(x))return'#FDB827';
+   return y<=11?'#ece6d6':y>=21?'#9e978a':'#cfc8b8'});
+  R(c,44,12,3,3,'#3a3f46');R(c,44,17,3,3,'#3a3f46')},
+ dome(c){pix(c,32,32,(x,y)=>{const dx=x-15.5,dy=y-15.5,d=Math.hypot(dx,dy);
+  if(d>15.5)return(d<16.6&&dx+dy>4)?'rgba(0,0,0,.3)':null;
+  if(d>13.5)return dx+dy<0?'#6a717b':'#40464e';
+  if(d<4.5)return d<2.5?'#ffe0a0':'#ffb84a';
+  if(dx+dy<-12&&d<12.5)return'#a8d2e0';
+  if((x-3)%6===0||(y-3)%6===0)return'#3f6878';
+  return dx+dy>9?'#4c7a8c':'#679bb0'})},
+ green(c){R(c,2,2,30,30,'rgba(0,0,0,.3)');R(c,1,1,30,30,'#3a3f46');R(c,3,3,26,26,'#a04a8e');
+  for(let r=0;r<5;r++){const yy=5+r*5;R(c,4,yy,24,2,'#61BB46');R(c,4,yy+2,24,1,'#3f7f2e')}
+  for(let x=3;x<29;x+=7)R(c,x,3,1,26,'#d9a6d0');R(c,3,3,26,1,'#e9c4e2');R(c,1,30,30,1,'#22262b')},
+ mine(c){disc(c,8,8,6,'#3a3f46');disc(c,8,8,4,'#1c2024');R(c,1,7,14,2,'#FDB827');R(c,1,8,14,1,'#c98a12');R(c,7,1,2,14,'#FDB827');R(c,8,1,1,14,'#c98a12');R(c,2,2,2,2,'#c9d3dc');R(c,12,12,2,2,'#c9d3dc');R(c,13,3,1,1,'#c9d3dc')},
+ melter(c){plate(c);disc(c,7,8,5,'#2f7f9e');disc(c,6,7,2,'#6cc0dc');R(c,12,2,2,12,'#c4502a');R(c,12,2,1,12,'#e07a4a')},
+ splitter(c){plate(c);disc(c,5,7,3,'#e8e8e8');R(c,3,5,1,1,'#ffffff');disc(c,11,7,3,'#7cc3e8');R(c,3,12,10,1,'#2f343a');R(c,7,11,2,3,'#FDB827')},
+ scrubber(c){plate(c);for(let y=5;y<14;y+=2)R(c,3,y,10,1,'#2a2e33');R(c,2,2,12,2,'#F5821F')},
+ pump(c){R(c,1,4,14,8,'#5f6b78');R(c,1,4,14,1,'#8a929c');R(c,0,7,16,2,'#F5821F');R(c,0,7,16,1,'#ffb066');disc(c,5,8,2,'#3a3f46');R(c,10,5,4,6,'#c9d3dc')},
+ burner(c){R(c,1,1,14,14,'#3a3f46');R(c,1,1,14,1,'#5a616b');for(let i=0;i<4;i++){R(c,1+i*4,14,2,1,'#FDB827')}disc(c,8,8,5,'#22262b');disc(c,8,8,3,'#4a2a18')},
+ wind(c){disc(c,9,9,3,'rgba(0,0,0,.3)');disc(c,8,8,3,'#8a929c');disc(c,8,8,2,'#c9d3dc')},
+ reactor(c){pix(c,32,32,(x,y)=>{if(x<3||y<3||x>28||y>28)return((x+y)>>2)%2?'#FDB827':'#1c1c24';
+  const dx=x-15.5,dy=y-15.5,d=Math.hypot(dx,dy);
+  if(d<9.5)return dx+dy<-6?'#eef2f5':dx+dy>6?'#9aa3ad':'#c9d3dc';
+  return hsh(x,y,3)<.12?'#7a7f86':'#8a8f96'})},
+ tank(c){disc(c,9,9,7,'rgba(0,0,0,.3)');disc(c,8,8,7,'#5f6b78');disc(c,8,8,6,'#9aa3ad');disc(c,7,7,3,'#c9d3dc');disc(c,8,8,1,'#5f6b78')},
+ pad(c){pix(c,32,32,(x,y)=>{const dx=x-15.5,dy=y-15.5,d=Math.hypot(dx,dy);if(d>15)return null;if(d>13.5)return'#3a3f46';
+  if(d>10.5&&d<12&&((Math.atan2(dy,dx)+Math.PI)*4/Math.PI|0)%2===0)return'#FDB827';return'#2a2e33'});
+  R(c,11,10,2,12,'#FDB827');R(c,19,10,2,12,'#FDB827');R(c,11,15,10,2,'#FDB827')},
+ tunnel(c){drawTunnel(c,0,0,true,true,true,true,0)}
+};
+function drawTunnel(c,px,py,u,d,l,r,night){
+ const base='#9aa3ad',edge='#5f6b78';R(c,px+5,py+5,6,6,base);
+ if(u)R(c,px+5,py,6,5,base);if(d)R(c,px+5,py+11,6,5,base);if(l)R(c,px,py+5,5,6,base);if(r)R(c,px+11,py+5,5,6,base);
+ if(!u)R(c,px+5,py+4,6,1,'#c9d3dc');if(!d)R(c,px+5,py+11,6,1,edge);if(!l)R(c,px+4,py+5,1,6,'#c9d3dc');if(!r)R(c,px+11,py+5,1,6,edge);
+ if(u||d){if(!l)R(c,px+4,py+(u?0:5),1,u&&d?16:(u?11:11),'#c9d3dc');if(!r)R(c,px+11,py+(u?0:5),1,u&&d?16:11,edge)}
+ if(l||r){if(!u)R(c,px+(l?0:5),py+4,l&&r?16:11,1,'#c9d3dc');if(!d)R(c,px+(l?0:5),py+11,l&&r?16:11,1,edge)}
+ R(c,px+7,py+7,2,2,night?'#ffd27a':'#FDB827')}
+const sprite={};
+for(const k in SPR){const b=B[k],cv=document.createElement('canvas');cv.width=b.w*T;cv.height=b.h*T;SPR[k](cv.getContext('2d'));sprite[k]=cv}
+function drawAnim(c,b,px,py,t){
+ if(b.type==='burner'&&b.on){const f=(t*12|0)%3;disc(c,px+8,py+8,f===0?3:2,'#F5821F');disc(c,px+8,py+8,1,'#FDB827')}
+ if(b.type==='reactor'){const p=1+(Math.sin(t*3)+1);disc(c,px+16,py+16,Math.round(p)+1,'#6cd6ff');disc(c,px+16,py+16,1,'#e8fbff')}
+ if(b.type==='wind'){const a=t*(b.on?2.4:0);for(let i=0;i<3;i++){const g=a+i*2.094;for(let r=2;r<8;r++)R(c,px+8+Math.round(Math.cos(g)*r),py+8+Math.round(Math.sin(g)*r),1,1,'#e8eef2')}R(c,px+7,py+7,2,2,'#5f6b78')}}
+
+/* ---------- game state ---------- */
+let G;
+const occ=new Int32Array(MW*MH);
+function newGame(sd){
+ seed=sd>>>0;document.getElementById('seed').value=seed;genMap(seed);occ.fill(-1);
+ G={b:[],res:{o2:200,water:200,ice:40,ch4:0,food:300,parts:200},pop:12,t:0,speed:1,grow:0,tool:null,hover:-1,msg:'THE OCEANUS HAS LANDED',msgT:6,warnT:0,cam:[0,0],mouse:null,drag:null,last:{}};
+ const[hx,hy]=landingSite();place('hull',hx,hy,true);
+ G.cam=[hx*T+24-VW/2,hy*T+16-VH/2];clampCam();drawMini()}
+function clampCam(){G.cam[0]=Math.max(0,Math.min(MW*T-VW,G.cam[0]));G.cam[1]=Math.max(0,Math.min(MH*T-VH,G.cam[1]))}
+function canPlace(type,x,y){const b=B[type];let shore=false;
+ for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){const X=x+i,Y=y+j;if(X<0||Y<0||X>=MW||Y>=MH)return false;const t=map[Y*MW+X];
+  if(t===LAKE||t===MTN||occ[Y*MW+X]>=0)return false;if(t===SHORE&&[[1,0],[-1,0],[0,1],[0,-1]].some(([a,c])=>at(X+a,Y+c)===LAKE))shore=true}
+ if(b.shore&&!shore)return false;return true}
+function place(type,x,y,free){if(!canPlace(type,x,y))return false;const b=B[type];
+ if(!free){if(G.res.parts<b.cost){say('NOT ENOUGH PARTS',true);return false}G.res.parts-=b.cost}
+ const o={type,x,y,on:true};G.b.push(o);reindex();drawMini();return true}
+function remove(x,y){const i=occ[y*MW+x];if(i<0)return;const o=G.b[i];if(o.type==='hull'){say('THE HULL STAYS',true);return}
+ G.b.splice(i,1);G.res.parts+=Math.floor(B[o.type].cost/2);reindex();drawMini()}
+function reindex(){occ.fill(-1);G.b.forEach((o,i)=>{const b=B[o.type];for(let j=0;j<b.h;j++)for(let k=0;k<b.w;k++)occ[(o.y+j)*MW+o.x+k]=i})}
+function say(s,warn){G.msg=s;G.msgT=4;if(warn)G.warnT=4}
+function caps(){let s=0;for(const o of G.b)s+=B[o.type].store||0;return s}
+function beds(){let s=0;for(const o of G.b)s+=B[o.type].beds||0;return s}
+
+/* ---------- simulation ---------- */
+const RES=['o2','water','ice','ch4','food'];
+function step(dt){
+ const r=G.res,cap=caps();let sup=0,dem=0;
+ for(const o of G.b){const fx=B[o.type].fx;o.on=true;
+  for(const k of RES)if((fx[k]||0)<0&&r[k]<=0)o.on=false;
+  if(o.type==='wind')o.on=true;
+  if(fx.power>0&&o.on)sup+=fx.power;else if(fx.power<0)dem-=fx.power}
+ const ratio=dem>0?Math.min(1,sup/dem):1;G.last={sup,dem};
+ for(const o of G.b){const fx=B[o.type].fx;if(!o.on)continue;const e=fx.power<0?ratio:1;
+  for(const k of RES)if(fx[k])r[k]+=fx[k]*e*dt}
+ for(const k of['o2','water','food'])r[k]-=G.pop*.02*dt;
+ let short=null;for(const k of['o2','water','food'])if(r[k]<=0)short=k;
+ for(const k of RES)r[k]=Math.max(0,Math.min(cap,r[k]));
+ if(short){G.warnT=1;G.msg=short==='o2'?'AIR IS RUNNING OUT':short==='water'?'NO WATER LEFT':'NO FOOD LEFT';G.msgT=1;
+  G.grow-=dt;if(G.grow<-30&&G.pop>0){G.pop--;G.grow=0;say('A COLONIST HAS DIED',true)}}
+ else if(beds()>G.pop&&r.o2>20&&r.water>20&&r.food>20){G.grow+=dt;if(G.grow>25){G.grow=0;G.pop++;say('A NEW COLONIST HAS ARRIVED')}}
+ else G.grow=Math.max(0,G.grow)}
+
+/* ---------- drawing the game ---------- */
+const gc=document.getElementById('game'),g=gc.getContext('2d');g.imageSmoothingEnabled=false;
+const haze=[...Array(70)].map((_,i)=>({x:hsh(i,1)*VW,y:hsh(i,2)*VH,v:4+hsh(i,3)*8,s:hsh(i,4)<.2?2:1}));
+const SPEEDS=[0,1,3,8],SPDTXT=['||','>','>>','>>>'];
+function darkness(){const ph=(G.t/120)%1,light=.5+.5*Math.cos(ph*2*Math.PI);const k=Math.max(0,Math.min(1,(.55-light)/.35));return .45*k*k*(3-2*k)}
+function drawGame(t,dt){
+ const cx=Math.round(G.cam[0]),cy=Math.round(G.cam[1]);
+ g.save();g.beginPath();g.rect(VX,VY,VW,VH);g.clip();
+ g.drawImage(terr,cx,cy,VW,VH,VX,VY,VW,VH);
+ const tx0=cx/T|0,ty0=cy/T|0;
+ for(let y=ty0;y<=ty0+24&&y<MH;y++)for(let x=tx0;x<=tx0+35&&x<MW;x++)
+  if(map[y*MW+x]===LAKE&&hsh(x,y,(t*1.5|0))<.06)R(g,VX+x*T-cx+(hsh(x,y,7)*10|0),VY+y*T-cy+(hsh(x,y,8)*14|0),4,1,'#2c4250');
+ const dk=darkness(),night=dk>.2;
+ for(const o of G.b){const b=B[o.type],px=VX+o.x*T-cx,py=VY+o.y*T-cy;if(px<-48||py<-48||px>VW||py>VH+12)continue;
+  if(o.type==='tunnel'){const n=(a,c)=>{const i=occ[(o.y+c)*MW+o.x+a];return o.y+c>=0&&o.y+c<MH&&o.x+a>=0&&o.x+a<MW&&i>=0};drawTunnel(g,px,py,n(0,-1),n(0,1),n(-1,0),n(1,0),night)}
+  else g.drawImage(sprite[o.type],px,py);
+  drawAnim(g,o,px,py,t)}
+ if(dk>0){R(g,VX,VY,VW,VH,`rgba(14,6,0,${dk})`);
+  g.globalCompositeOperation='lighter';
+  for(const o of G.b){const b=B[o.type];if(o.type==='tunnel'||o.type==='pad'||o.type==='tank')continue;
+   const px=VX+o.x*T-cx+b.w*8,py=VY+o.y*T-cy+b.h*8,rad=Math.max(b.w,b.h)*14;if(px<-60||py<-60||px>VW+60||py>VH+60)continue;
+   const gr=g.createRadialGradient(px,py,2,px,py,rad);gr.addColorStop(0,`rgba(255,170,60,${dk*.9})`);gr.addColorStop(1,'rgba(255,170,60,0)');g.fillStyle=gr;g.fillRect(px-rad,py-rad,rad*2,rad*2)}
+  g.globalCompositeOperation='source-over'}
+ for(const p of haze){p.y+=p.v*dt;p.x+=Math.sin(t*.5+p.v)*dt*3;if(p.y>VH){p.y=0;p.x=Math.random()*VW}R(g,VX+(p.x|0),VY+(p.y|0),p.s,p.s,'rgba(224,144,74,.55)')}
+ if(G.tool&&G.mouse&&G.mouse[0]<PX&&G.mouse[1]>=VY&&G.mouse[1]<SY){const[mx,my]=tileAt(G.mouse),b=B[G.tool],ok=canPlace(G.tool,mx,my)&&G.res.parts>=b.cost;
+  g.globalAlpha=.6;g.drawImage(sprite[G.tool],VX+mx*T-cx,VY+my*T-cy);g.globalAlpha=1;
+  g.strokeStyle=ok?'#61BB46':'#E03A3E';g.lineWidth=1;g.strokeRect(VX+mx*T-cx+.5,VY+my*T-cy+.5,b.w*T-1,b.h*T-1)}
+ g.restore();
+ /* top strip */
+ R(g,0,0,W,VY,'#2a1e16');R(g,0,VY-1,W,1,'#0a0705');
+ let x=6;for(const m of['GAME','BUILD','MOONS','REPORTS','SPEED'])x=txt(g,m,x,3,'#efe6d8')+12;
+ const day=Math.floor(G.t/120)+1,ph=(G.t/120)%1,part=ph<.25||ph>.75?'LIGHT':'DARK';
+ const dtxt=`TITAN DAY ${day} - ${part}`;txt(g,dtxt,W-6-tw(dtxt),3,part==='DARK'?'#6cc0dc':'#FDB827');
+ if(G.msgT>0){const col=G.warnT>0?((t*4|0)%2?'#E03A3E':'#ff8a8a'):'#F5821F';txt(g,G.msg,x+10,3,col)}
+ drawPanel();drawStatus(t)}
+function drawPanel(){
+ R(g,PX,VY,W-PX,SY-VY,'#1a1512');R(g,PX,VY,1,SY-VY,'#3a2c22');
+ txt(g,'BUILD',PX+8,VY+6,'#F5821F');
+ BUILD.forEach((k,i)=>{const b=B[k],y=VY+18+i*22,sel=G.tool===k,hov=G.hover===i;
+  if(sel)R(g,PX+2,y,W-PX-4,21,'#3a2414');else if(hov)R(g,PX+2,y,W-PX-4,21,'#261c15');
+  if(sel){g.strokeStyle='#F5821F';g.strokeRect(PX+2.5,y+.5,W-PX-5,20)}
+  R(g,PX+4,y+2,2,17,GC[b.grp]);R(g,PX+8,y+2,17,17,'#7f8a96');
+  g.drawImage(sprite[k],PX+8,y+2,b.w>1?16:16,b.h>1?16:16);
+  txt(g,b.name,PX+28,y+3,G.res.parts>=b.cost?'#efe6d8':'#6a5c50');
+  txt(g,b.cost+' PARTS',PX+28,y+12,'#a8998a')});
+ const k=G.hover>=0?BUILD[G.hover]:G.tool;
+ if(k){const b=B[k];const lines=[];
+  for(const[n,v]of Object.entries(b.fx)){const nm={power:'POWER',o2:'AIR',water:'WATER',ice:'ICE',ch4:'CH4',food:'FOOD'}[n];lines.push([`${nm} ${v>0?'+':''}${v}`,v>0?'#61BB46':'#ff8a8a'])}
+  if(b.beds)lines.push([`BEDS ${b.beds}`,'#6cc0dc']);if(b.store)lines.push([`STORE +${b.store}`,'#6cc0dc']);
+  lines.slice(0,4).forEach(([s,c],i)=>txt(g,s,PX+8,SY-40+i*9,c))}}
+function drawStatus(t){
+ R(g,0,SY,W,H-SY,'#120d0a');R(g,0,SY,W,1,'#3a2c22');
+ const r=G.res,p=G.last.sup-G.last.dem,bd=beds();
+ const segs=[['PWR',(p>=0?'+':'')+Math.round(p),p<0?'#E03A3E':'#FDB827'],['AIR',r.o2|0,r.o2<40?'#E03A3E':'#efe6d8'],['WATER',r.water|0,r.water<40?'#E03A3E':'#6cc0dc'],['ICE',r.ice|0,'#c9d3dc'],['CH4',r.ch4|0,'#F5821F'],['FOOD',r.food|0,r.food<40?'#E03A3E':'#61BB46'],['PARTS',r.parts|0,'#efe6d8'],['POP',`${G.pop}/${bd}`,'#efe6d8']];
+ let x=6;for(const[l,v,c]of segs){x=txt(g,l,x,SY+7,'#a8998a')+4;x=txt(g,v,x,SY+7,c)+10}
+ SPDTXT.forEach((s,i)=>{const bx=W-4-(4-i)*24,on=G.speed===i;R(g,bx,SY+3,22,14,on?'#F5821F':'#261c15');txt(g,s,bx+11-Math.floor(tw(s)/2),SY+7,on?'#1a1512':'#efe6d8')})}
+
+/* ---------- input ---------- */
+function mpos(e){const r=gc.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
+function tileAt([x,y]){return[Math.floor((x-VX+Math.round(G.cam[0]))/T),Math.floor((y-VY+Math.round(G.cam[1]))/T)]}
+const keys={};
+gc.addEventListener('contextmenu',e=>e.preventDefault());
+gc.addEventListener('mousemove',e=>{G.mouse=mpos(e);const[x,y]=G.mouse;
+ G.hover=(x>=PX&&y>=VY+18)?Math.floor((y-VY-18)/22):-1;if(G.hover>=BUILD.length)G.hover=-1;
+ if(G.drag){G.cam[0]=G.drag[2]-(x-G.drag[0]);G.cam[1]=G.drag[3]-(y-G.drag[1]);clampCam()}
+ else if(G.paint&&G.tool==='tunnel'&&x<PX&&y>=VY&&y<SY){const[tx,ty]=tileAt(G.mouse);place('tunnel',tx,ty)}});
+gc.addEventListener('mouseleave',()=>{G.mouse=null;G.hover=-1;G.drag=null;G.paint=false});
+gc.addEventListener('mousedown',e=>{gc.focus();const[x,y]=mpos(e);
+ if(y>=SY){SPDTXT.forEach((s,i)=>{const bx=W-4-(4-i)*24;if(x>=bx&&x<bx+22)G.speed=i});return}
+ if(x>=PX){if(G.hover>=0){const k=BUILD[G.hover];G.tool=G.tool===k?null:k}return}
+ if(y<VY)return;const[tx,ty]=tileAt([x,y]);
+ if(e.button===2){remove(tx,ty);return}
+ if(G.tool){place(G.tool,tx,ty);if(G.tool==='tunnel')G.paint=true}else G.drag=[x,y,G.cam[0],G.cam[1]]});
+addEventListener('mouseup',()=>{if(G){G.drag=null;G.paint=false}});
+gc.addEventListener('keydown',e=>{const k=e.key.toLowerCase();
+ if(['arrowleft','arrowright','arrowup','arrowdown',' '].includes(k))e.preventDefault();
+ keys[k]=true;if(k===' ')G.speed=G.speed?0:1;if(k>='1'&&k<='3')G.speed=+k;if(k==='escape')G.tool=null});
+gc.addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+gc.addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+
+/* ---------- minimap ---------- */
+const mc=document.getElementById('mini'),m=mc.getContext('2d');
+function drawMini(){if(!G)return;for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)R(m,x,y,1,1,MINI[map[y*MW+x]]);
+ for(const o of G.b){const b=B[o.type];R(m,o.x,o.y,b.w,b.h,o.type==='hull'?'#FDB827':'#F5821F')}}
+mc.addEventListener('click',e=>{const r=mc.getBoundingClientRect(),x=(e.clientX-r.left)*MW/r.width,y=(e.clientY-r.top)*MH/r.height;G.cam=[x*T-VW/2,y*T-VH/2];clampCam();gc.scrollIntoView({behavior:'smooth',block:'center'});gc.focus({preventScroll:true})});
+document.getElementById('newmap').onclick=()=>{const v=parseInt(document.getElementById('seed').value,10);newGame(isNaN(v)||v===seed?(Math.random()*1e9|0):v)};
+
+/* ---------- load screen ---------- */
+const lc=document.getElementById('load'),l=lc.getContext('2d');let L0=performance.now();if(location.hash==="#landed")L0-=20000;
+const STORY=["2187. FUSION POWER NEEDS HELIUM-3.","EARTH HAS ALMOST NONE. SATURN'S AIR IS FULL OF IT.","TITAN IS THE ONLY PLACE OUT HERE PEOPLE CAN LIVE.","SIX YEARS OUT FROM EARTH, THE OCEANUS IS LANDING.","TWELVE COLONISTS. ONE JOB:","BUILD A HOME, THEN REACH FOR SATURN'S SKY."];
+const SKY=['#2a1408','#3b1f0e','#4f2a12','#653515','#7a4318','#90501e','#a55d24','#b8682a','#c8752f','#d98a3c'];
+function drawLoad(now){const t=(now-L0)/1000;
+ SKY.forEach((c,i)=>R(l,0,i*26,W,26,c));
+ for(let i=0;i<6;i++){const y=40+i*34+((Math.sin(t*.2+i)*3)|0);R(l,0,y,W,2,'rgba(255,190,120,.07)')}
+ R(l,0,260,W,140,'#6f7a86');
+ for(let x=0;x<W;x++){const h=6+Math.round(Math.sin(x/37)*5+Math.sin(x/11+1)*2);R(l,x,260-h,1,h,'#2c1f18');R(l,x,260-h,1,1,'#4a3424')}
+ R(l,40,262,180,3,'#0b1115');R(l,60,265,120,2,'#0b1115');
+ for(let i=0;i<60;i++)R(l,hsh(i,9)*W|0,262+hsh(i,8)*138|0,2,1,hsh(i,7)<.5?'#97a2ad':'#5f6a76');
+ const p=Math.min(1,t/6),e=1-(1-p)*(1-p),sy=Math.round(-30+e*300),sx=W/2+20;
+ if(p<1){const f=(t*15|0)%2;for(let i=0;i<10+f*4;i++){R(l,sx-6+(i%3)*4-(i>8?2:0),sy+8+i*2,Math.max(1,6-i/2|0),2,i<4?'#FDB827':'#F5821F')}}
+ if(p>.8&&p<1)for(let i=0;i<20;i++){const a=hsh(i,(t*8)|0);R(l,sx-30+a*60|0,272+hsh(i,5)*8|0,2,1,'#c9d3dc')}
+ if(p>=1){for(const[dx,dy]of[[-16,10],[12,10]])R(l,sx+dx,sy+dy-2,4,3,'#3a3f46')}
+ l.fillStyle='#cfc8b8';l.fillRect(sx-18,sy-6,36,14);disc(l,sx-18,sy+1,7,'#cfc8b8');disc(l,sx+18,sy+1,7,'#cfc8b8');
+ R(l,sx-22,sy-6,44,3,'#ece6d6');R(l,sx-22,sy+5,44,3,'#9e978a');R(l,sx-6,sy-7,4,15,'#F5821F');
+ for(let i=0;i<4;i++)R(l,sx+2+i*4,sy-1,2,2,p>=1&&(t*2|0)%2?'#ffe0a0':'#FDB827');
+ const ts='OCEANUS',sc=6,tx=(W-tw(ts,sc))/2;txt(l,ts,tx+3,33,'#2a1608',sc);txt(l,ts,tx,30,'#FDB827',sc);
+ const st='A COLONY ON TITAN';txt(l,st,(W-tw(st,2))/2,84,'#2a1608',2);
+ l.fillStyle='rgba(18,13,10,.72)';l.fillRect(14,284,W-28,104);
+ const shown=Math.max(0,(t-.6)/1.1);
+ STORY.forEach((s,i)=>{if(shown<i)return;const n=Math.min(s.length,Math.floor((shown-i)*48));txt(l,s.slice(0,n),24,292+i*15,i>=4?'#FDB827':'#efe6d8',1)});
+ R(l,24,382,W-48,2,'#3a2c22');R(l,24,382,(W-48)*p|0,2,'#F5821F');
+ if(p>=1&&shown>6.5&&(t*2|0)%2){const c='CLICK TO BEGIN';txt(l,c,W-24-tw(c),370,'#F5821F')}}
+lc.addEventListener('click',()=>{gc.scrollIntoView({behavior:'smooth',block:'center'});gc.focus({preventScroll:true})});
+document.getElementById('replay').onclick=()=>{L0=performance.now()};
+
+/* ---------- sheets ---------- */
+function fig(parent,cv,scale,cap){const f=document.createElement('figure');cv.style.width=cv.width*scale+'px';cv.style.height=cv.height*scale+'px';f.append(cv);const fc=document.createElement('figcaption');fc.innerHTML=cap;f.append(fc);parent.append(f)}
+const tl=document.getElementById('tiles');
+TNAME.forEach((n,t)=>{const cv=document.createElement('canvas');cv.width=48;cv.height=48;const c=cv.getContext('2d');
+ const save=map;map=new Uint8Array(MW*MH).fill(t);if(t===SHORE){map.fill(ICE);map[0]=LAKE;map[1]=LAKE;map[2]=LAKE;for(let i=1;i<=3;i++)for(let j=0;j<3;j++)map[i*MW+j]=SHORE}
+ for(let y=0;y<3;y++)for(let x=0;x<3;x++)drawTile(c,x*16,y*16,x,y+1,t===SHORE?map[(y+1)*MW+x]:t);
+ map=save;fig(tl,cv,2,`<b>${n}</b>${TNOTE[t]}`)});
+const bl=document.getElementById('blds');
+['hull',...BUILD].forEach(k=>{const b=B[k],cv=document.createElement('canvas');cv.width=b.w*T;cv.height=b.h*T;const c=cv.getContext('2d');c.drawImage(sprite[k],0,0);
+ if(k==='burner')disc(c,8,8,3,'#F5821F'),disc(c,8,8,1,'#FDB827');if(k==='reactor')disc(c,16,16,3,'#6cd6ff');if(k==='wind')drawAnim(c,{type:'wind',on:false},0,0,.3);
+ fig(bl,cv,b.w>2?2:3,`<b>${b.full.split(':')[0]}</b>${b.w}×${b.h} tiles${b.cost?` · ${b.cost} parts`:''}`)});
+const pal=document.getElementById('pal');
+for(const[grp,cols]of Object.entries(PAL)){const h=document.createElement('h3');h.textContent=grp;pal.append(h);const d=document.createElement('div');
+ for(const[n,c]of Object.entries(cols))d.insertAdjacentHTML('beforeend',`<span class="sw"><i style="background:${c}"></i>${n} ${c}</span>`);pal.append(d)}
+const nums=document.querySelector('#nums tbody');
+['hull',...BUILD].forEach(k=>{const b=B[k],fx=Object.entries(b.fx).filter(([n])=>n!=='power').map(([n,v])=>`${{o2:'air',water:'water',ice:'ice',ch4:'methane',food:'food'}[n]} ${v>0?'+':''}${v}`);
+ if(b.beds)fx.push(`${b.beds} beds`);if(b.store)fx.push(`stores ${b.store}`);if(b.shore)fx.push('shore only');
+ nums.insertAdjacentHTML('beforeend',`<tr><td>${b.full.split(':')[0]}</td><td>${b.w}×${b.h}</td><td>${b.cost||'(lands)'}</td><td>${b.fx.power?(b.fx.power>0?'+':'')+b.fx.power:''}</td><td>${fx.join(', ')}</td></tr>`)});
+{const s="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" width=\"64\" height=\"64\"><title>Oceanus</title>\n<ellipse cx=\"34\" cy=\"57\" rx=\"27\" ry=\"4\" fill=\"#1c1c24\" opacity=\"0.28\"/>\n<polygon points=\"4,46 30,38 60,44 34,54\" fill=\"#c9d3dc\"/>\n<polygon points=\"4,46 34,54 34,58 4,50\" fill=\"#8e9aa6\"/>\n<polygon points=\"34,54 60,44 60,48 34,58\" fill=\"#5f6b78\"/>\n<path d=\"M12,46 A20,20 0 0 1 52,46 Z\" fill=\"#F5821F\"/>\n<path d=\"M32,26 A20,20 0 0 1 52,46 L32,46 Z\" fill=\"#c45f10\"/>\n<path d=\"M16,44 A16,16 0 0 1 32,28 L32,31 A13,13 0 0 0 19,44 Z\" fill=\"#ffb066\"/>\n<path d=\"M15,46 A17,17 0 0 1 49,46 L45,46 A13,13 0 0 0 19,46 Z\" fill=\"#1c1c24\" opacity=\"0.18\"/>\n<rect x=\"28\" y=\"38\" width=\"8\" height=\"8\" rx=\"1\" fill=\"#2a1e18\"/>\n<rect x=\"29\" y=\"39\" width=\"6\" height=\"7\" fill=\"#FDB827\"/>\n<rect x=\"31.5\" y=\"39\" width=\"1\" height=\"7\" fill=\"#c98a12\"/>\n<rect x=\"20\" y=\"36\" width=\"4\" height=\"3\" fill=\"#FDB827\"/>\n<rect x=\"40\" y=\"36\" width=\"4\" height=\"3\" fill=\"#d99a1c\"/>\n<rect x=\"31\" y=\"14\" width=\"2\" height=\"13\" fill=\"#5f6b78\"/>\n<rect x=\"31\" y=\"14\" width=\"1\" height=\"13\" fill=\"#c9d3dc\"/>\n<circle cx=\"32\" cy=\"13\" r=\"2.5\" fill=\"#FDB827\"/>\n<circle cx=\"31.3\" cy=\"12.3\" r=\"1\" fill=\"#fff3c4\"/>\n</svg>";document.getElementById('icons').innerHTML=[64,32,16].map(z=>`<figure><span class="tile">${s.replace('width="64" height="64"',`width="${z}" height="${z}"`)}</span><br>${z}</figure>`).join('')+`<figure><span class="tile dark">${s}</span><br>on dark</figure>`}
+
+/* ---------- loop ---------- */
+newGame(20871);
+let last=performance.now();
+function loop(now){const dt=Math.min(.1,(now-last)/1000);last=now;const t=now/1000;
+ const pan=320*dt;if(keys.arrowleft||keys.a)G.cam[0]-=pan;if(keys.arrowright||keys.d)G.cam[0]+=pan;if(keys.arrowup||keys.w)G.cam[1]-=pan;if(keys.arrowdown||keys.s)G.cam[1]+=pan;clampCam();
+ const gd=dt*SPEEDS[G.speed];if(gd>0){G.t+=gd;step(gd)}
+ if(G.msgT>0)G.msgT-=dt;if(G.warnT>0)G.warnT-=dt;
+ drawGame(t,dt);drawLoad(now);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body></html>

@@ -345,6 +345,17 @@ The first game (6 Dec 2026). Klondike, Windows-style. Paul's choices:
 - Music for the win: our own tune on its own Ensoniq chip (lead, bass, hi-hat), looping through the feast, then a fanfare for the bow. Played through Music Shop.
 - Apps in subfolders of /Apps (like Apps/Games) aren't in the name list, so `solitaire` isn't found at a prompt; they're opened from Scout (Paul's choice, 6 Dec 2026).
 
+## Rex Rocket
+
+The third game (7 Dec 2026), built overnight; every call was made without Paul and is listed in [rexrocket-spec.md](rexrocket-spec.md) with **(to check)** marks.
+
+- A side-scrolling run-and-gun, Duke Nukem and Commander Keen in spirit, our own hero (Rex), villain (Dr Sprocket), robots, city and tune.
+- Drawn at 320 by 200 into its own picture, then scaled into the window by the largest whole zoom that fits, black round it, so pixels stay square and the window can be resized or zoomed.
+- Fixed steps of 1/60 s; positions in 1/256ths of a pixel.
+- Levels are text files in the package (`Levels/1.txt` to `4.txt`), so they can be changed in GS Edit. A bad file shows its line, never crashes.
+- **Held keys**, for every game: the window server now tells the front window when a key is let go (`WS_KEY_UP`, 17), and the Toolbox keeps which keys are down, `tb_key_held(usb)`, by USB key number, so it's the same key on any layout. All are let go when the window goes to the back. Doom will need the same.
+- **Shared game pieces** in `userland/apps/common/`: `chiptune.h` (tunes and effects on the game's own Ensoniq chip, through Music Shop) and `letters.h` (our 5 by 7 letters). Ratbags and Oceanus still carry their own copies of the same code; moving them over is for Paul to decide.
+
 ## Scout, folders and Bin
 
 [Scout](scout-spec.md) is the desktop file manager. Folders are colour-coded automatically.

@@ -1,6 +1,6 @@
 # GS/OS 64: Handover
 
-Paste this into a new chat to carry on. Last updated 7 Dec 2026 (03:15). Read this top part first; it points to the rest. Older detail is further down.
+Paste this into a new chat to carry on. Last updated 7 Dec 2026 (03:45). Read this top part first; it points to the rest. Older detail is further down.
 
 ## Start here
 
@@ -17,21 +17,20 @@ Phase 4 (the desktop), stage 6 (windows), piece 4 (two copies safely, the Scrap,
 1. Binding claims in the kernel: done, committed (f8cac1c).
 2. Every program that writes files checked; refusals name the program ("In use by GS Edit"): done, committed (18fb106).
 3. Settings write only what changed: built, waiting for Paul's hand test (desktop-spec, "bit 3 built").
-4. **Next: document windows claim their files.**
-5. Then: one GUI copy per person; `open` hands the running copy the file's id. **Now unblocked**: the UUID index is done.
+4. Document windows claim their files: done, accepted by Paul 7 Dec (desktop-spec, "bit 4 built").
+5. **Next: one GUI copy per person; `open` hands the running copy the file's id.** Unblocked: the UUID index is done.
 
 After step 5: step 6, the Scrap (copy and paste between programs); step 7, GS/Term in windows (built); piece 5, the rest of the look (scroll bars among it).
 
-## Next chat: step 5, bit 4 (document windows claim their files)
+## Next chat: step 5, bit 5 (one GUI copy per person)
 
-- **What it is** (desktop-spec, "Stage 6 (windows): decisions so far", "The same file in two copies"): a window says which file it shows with `tb_window_file` (it's in `toolbox.h` already, added for reopening windows; skip folders and `--` words such as Scout's `--apps`), and the Toolbox claims the file. If another program holds it, the window opens read only with a note; Save As still works. The claim goes when the window closes, moves with Save As, and the kernel frees it if the program ends.
-- **Decided already:** question 61, a read-only window can still be typed in (Save greyed, Save As keeps the changes, "Save changes?" offers Save As); question 62, when the other copy lets go the window stays read only, and its note changes ("notes.txt is no longer open elsewhere. Open it again to change it."), checked when the window comes to the front (desktop-spec, "Piece 4, step 5: the rest of the decisions").
-- **New since it was planned** (desktop-spec, "Bit 4, opening by id"): `gs_info_open(fd, &info, path)` says where an open file is now, so a window can follow a move or rename; every save follows the file's id (moved: saved in its new home; deleted, locked or claimed: refused, old file kept); `gs_open_id` opens by id. `claimtest` (in the tree) holds claims for tests.
-- **Then bit 5** (questions 63, 67, 68): letterbox names `PERSON-UUID/APP-UUID`; `open` hands the running copy the file's id in a letter; `open GS Edit` with no file brings its front window forward.
+- **Bit 4 is built** (desktop-spec, "Piece 4, step 5, bit 4 built"): `tb_window_file` claims the file and returns `GS_ERR_BUSY` if another program has it; `tb_window_read_only(w)`; the Toolbox shows a message box once; GS Edit greys Save and claims before reading. Paul changed question 62: nothing shows when the other copy lets go.
+- **What bit 5 is** (questions 63, 67, 68; desktop-spec, "Piece 4, step 5: the rest of the decisions"): letterbox names `PERSON-UUID/APP-UUID`; `open` hands the running copy the file's id in a letter (`gs_open_id` opens it; `gs_task_info.app` says which app a task is); `open GS Edit` with no file brings its front window forward. Until then, `open` starts a second copy, which bit 4 makes safe.
+- **Tools:** `claimtest` (in the tree) holds claims; `build/step5-bit4/` has the serial and desktop test scripts (`t1.py` to `t4.py`, `dtest.py`, `dsetup.py` for a Desktop-mode disk).
 
 Paste to start it:
 
-> We're working on GS/OS 64, my hobby operating system. This session builds **piece 4, step 5, bit 4: document windows claim their files**, then bit 5. Read `docs/handover.md` from my Mac folder `~/Documents/dev.nosync/gs-os-64` (the master copy), starting with "Start here" and "Next chat: step 5, bit 4", then the desktop-spec sections it lists. Other sessions are changing the Toolbox, the window server and Scout right now. Work locally (the cloud workspace isn't working). Same way of working as always: short chunks, British English, no em dashes; one design question at a time with 2 or 3 options and a recommendation; test in QEMU on a throwaway disk with screenshots; text output byte-for-byte unchanged; merge with patches against a fresh copy, never overwrite; keep the docs up to date. First, suggest how to split bit 4 into testable bits and ask me the first design question.
+> We're working on GS/OS 64, my hobby operating system. This session builds **piece 4, step 5, bit 5: one GUI copy per person**. Read `docs/handover.md` from my Mac folder `~/Documents/dev.nosync/gs-os-64` (the master copy), starting with "Start here" and "Next chat: step 5, bit 5", then the desktop-spec sections it lists. Other sessions may be changing the Toolbox, the window server and Scout. Work locally (the cloud workspace isn't working). Same way of working as always: short chunks, British English, no em dashes; one design question at a time with 2 or 3 options and a recommendation; test in QEMU on a throwaway disk with screenshots; text output byte-for-byte unchanged; merge with patches against a fresh copy, never overwrite; keep the docs up to date. First, suggest how to split bit 5 into testable bits and ask me the first design question.
 
 ## Waiting for Paul's hand test
 
@@ -39,18 +38,20 @@ Paste to start it:
 - The setup assistant (desktop-spec, "The setup assistant").
 - GS/Term in windows (desktop-spec, "GS/Term in windows").
 - Drag and drop, bits 3 and 4 (desktop-spec, "Drag and drop, bit 3 built", "bit 4 built").
-- Removing a person, `addo user remove` (desktop-spec, "Bit 5, removing a person"): merged 7 Dec ~03:00, not committed.
+- Removing a person, `addo user remove` (desktop-spec, "Bit 5, removing a person"): committed in 7aacaa4.
+- **Rex Rocket** (7 Dec 2026, built overnight, not committed): a side-scrolling run-and-gun in `/Apps/Games/Rex Rocket`. Every design call is in `docs/rexrocket-spec.md`, the guesses marked **(to check)**; design-notes, "Rex Rocket". New for games: held keys (`tb_key_held` in `graphics.c`, `WS_KEY_UP` from the window server). Tested on Linux under the address checker (a harness with 32 checks, from running and jumping to beating the boss) and in QEMU under TCG (title, running and jumping on held keys, firing, a robot's hit). Not tested on the Mac: the speed with hvf (under TCG the window server drew 4 frames a second for its 960 by 600 window, Ratbags 7), and the sound.
 
 ## Done lately (the detail is in desktop-spec)
 
 - **People and groups as ids** (disk format 4): "People and groups as UUIDs: done"; design-notes, "People and groups are ids".
 - **The UUID index, bits 1 to 5** (disk format 5): a B-tree on each disk (file id, owner and group records), rebuilt if a change is cut short; open by id (`gs_open_id`, `GS_OPEN_BY_ID`); where an open file is now (`gs_info_open`); saves follow the file's id; `cat -i` shows ids; a JumpLink's id opens what it points to; everything a person owns (`gs_open_owned`); `addo user remove`. See "The UUID index: decisions", "Bit 4, opening by id" and "Bit 5, removing a person". Possible later: a System Settings page for removing people (on libgs `removal.h`); "everything a group has" for groups people make (`gsfs_held_next` with `GSFS_IX_GROUP` is ready).
+- **Step 5, bit 4: document windows claim their files** (accepted 7 Dec): "Piece 4, step 5, bit 4 built".
 - **addo**, admin power only when asked: `docs/addo-spec.md` (committed 832249e).
 - **JumpLinks, right-click menus, desktop backgrounds and a screen saver framework** (another session, committed e45533d).
 
 ## Other sessions working now
 
-At 03:15 on 7 Dec, uncommitted changes from other sessions were in the Toolbox (`controls.c`, `event.c`, `graphics.c`, `graphics_draw.c`, `stdfile.c`, `textedit.c`, `window.c`, `tb_private.h`, `toolbox.h`), the window server, Scout, GS Edit, System Settings, login and `userland/savers/`. Merge around them.
+At 03:45 on 7 Dec, uncommitted changes from other sessions were in the Makefile, `userland/savers/`, `docs/titan-spec.md` and `docs/designs/` (Oceanus). Step 5 bit 4's own uncommitted changes: `window.c`, `event.c`, `tb_private.h`, `toolbox.h`, `gsedit.c`. Merge around them.
 
 ## Testing on the Mac
 
@@ -213,7 +214,7 @@ After each change:
 
 ## Open items and ideas
 
-- **Desktop pictures and screen savers (7 Dec 2026, built, not committed, not yet tried on Paul's Mac).** Ten desktop pictures (`disk/backgrounds`, `tools/backgrounds.py`), drawn once by the window server behind a see-through desktop layer; four screen savers in `System/Screen Savers` (`userland/savers`: Tiny People, Munchers, Rat Race, Brickie), started after the idle time; waking always asks for the password, checked by login (`LOGIN_UNLOCK`). System Settings has a Desktop panel with Try It Now. Details, tests and what's not known: `desktop-spec.md` ("Desktop pictures and screen savers"). Testing tip: a test disk set up on serial, then logged in on the screen with `sendkey`; set `screen saver after = 1` in the person's `System Settings.ini` with `mkvol add`.
+- **Desktop pictures and screen savers (7 Dec 2026, built; Paul tried the first version on his Mac).** Ten desktop pictures (`disk/backgrounds`, `tools/backgrounds.py`), drawn once by the window server behind a see-through desktop layer; four screen savers in `System/Screen Savers` (`userland/savers`: Tiny People, Munchers, Ratbags, Brickie; reworked against burn-in after Paul's first look), started after the idle time; waking always asks for the password, checked by login (`LOGIN_UNLOCK`). System Settings has a Desktop panel with Try It Now. Details, tests and what's not known: `desktop-spec.md` ("Desktop pictures and screen savers"). Testing tip: a test disk set up on serial, then logged in on the screen with `sendkey`; set `screen saver after = 1` in the person's `System Settings.ini` with `mkvol add`.
 
 - **DONE (5 Dec 2026): the Toolbox's last gaps, all four jobs.** Next is the editor (GS/Edit, being built in another session). The record of the four jobs:
 - **The Toolbox's last gaps (Paul's decision, 5 Dec).** Paul is building and testing step 7 on his Mac meanwhile. In this order, options to Paul before coding each:

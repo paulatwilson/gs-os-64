@@ -471,6 +471,8 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
                                           the list, given read-only; chars[1] WS_DRAG_MOVE or _COPY) */
 #define WS_DRAG_DONE   16              /* to the window a drag started from: it's over
                                           (code: the drag; x: WS_DRAG_NO, _MOVE or _COPY) */
+#define WS_KEY_UP      17              /* a key was let go (code: the USB key number), to the
+                                          front window, so games can tell which keys are held */
 
 #define WS_WINDOW_EVENTS_MAX 9
 struct ws_window_events {              /* fits a letter (GS_MESSAGE_MAX) */

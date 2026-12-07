@@ -431,6 +431,14 @@ void tbg_paint_and_send(void)
  * gives (gs.h). Letters typed come as UTF-8 bytes, one key each, as they
  * do from a terminal. On the desktop, shortcuts use the system key, or
  * Ctrl-Alt where it can't be used; Ctrl alone still works, as in text. */
+/* Keys held down, by USB number, for tb_key_held. */
+static u32 keys_held[8];
+
+bool tb_key_held(int usb)
+{
+    return usb >= 0 && usb < 256 && (keys_held[usb / 32] >> (usb % 32) & 1);
+}
+
 static void key_from(const struct ws_event *e)
 {
     u32 m = e->mods;
@@ -540,7 +548,13 @@ static bool take_news(struct tbx_input *in)
     }
     switch (e.kind) {
     case WS_KEY:
+        if (e.code < 256)
+            keys_held[e.code / 32] |= 1u << (e.code % 32);
         key_from(&e);
+        return false;
+    case WS_KEY_UP:
+        if (e.code < 256)
+            keys_held[e.code / 32] &= ~(1u << (e.code % 32));
         return false;
     case WS_BUTTON_DOWN:
     case WS_FOCUS_CLICK:
@@ -560,11 +574,13 @@ static bool take_news(struct tbx_input *in)
             return false;
         held = false;
         in->kind = TBX_LET_GO;
+        in->window = w;
         return true;
     case WS_MOVED:
         if (!held || is_alert)
             return false;
         in->kind = TBX_MOVED;
+        in->window = w;
         in->x = e.x / (i32)g->gw.scale;
         in->y = e.y / (i32)g->gw.scale;
         return true;
@@ -613,6 +629,7 @@ static bool take_news(struct tbx_input *in)
         return true;
     case WS_BACK:
         if (w) w->background = true;
+        memset(keys_held, 0, sizeof keys_held);   /* its keys go to another window now */
         tbw_cancel_click();
         tbx_invalidate();               /* its text cursor goes */
         return false;

@@ -1,22 +1,31 @@
-/* Brickie: a builder turns up and lays a brick wall across the desktop,
- * course by course, up on his scaffold as it rises. He steps back, gives
- * it a thumbs up... it wobbles, and down it comes. He sweeps up, puts
- * his hat back on, and starts again.
+/* Brickie: a crew of builders put up a brick wall on the desktop, fast,
+ * up on their scaffolds as it rises. They cheer... and the monster stomps
+ * in and smashes lumps out of it, roaring, then stomps off. The crew come
+ * back and patch the holes. Every third visit it knocks the whole lot
+ * down, and they start a new wall somewhere else.
+ *
+ * Against burn-in: the desktop is dimmed, each wall goes up in a new
+ * place and size, and the monster crosses most of the screen.
  *
  *   name = Brickie
- */
+ *
+ * The monster is our own (purple, one horn, orange spikes). */
 
 #include "saver.h"
 
-#define COURSES  14
-#define MAX_COLS 40
-#define LAY_S    0.16f              /* one brick */
-#define WALK     2.6f               /* bricks a second, walking */
+#define MAX_COURSES 32
+#define MAX_COLS    64
+#define BUILDERS    4
+#define RUBBLE      2200
+#define PUFFS       64
+#define LAY_S       0.08f
+#define VOID_KEEP   120             /* how much of the desktop's brightness is kept */
 
-static float PX, BW, BH;            /* a pixel; a brick's width and height */
-static float wall_x, ground;        /* the wall's left, the ground's top */
-static int wall_cols;               /* whole bricks a course */
-static u32 *original;
+static float PX, BW, BH, MP, W, H, ground;
+static float wall_x;
+static int wall_cols, courses;
+static u8 laid[MAX_COURSES][MAX_COLS + 1], claimed[MAX_COURSES][MAX_COLS + 1];
+static u32 *dimmed;
 static ink_canvas *base;
 
 #define BRICK  INK_HEX(0xb85a40)
@@ -26,7 +35,7 @@ static ink_canvas *base;
 #define POLE   INK_HEX(0x9aa0a8)
 #define PLANK  INK_HEX(0xb08850)
 
-/* The builder: 16 by 18. */
+/* The builders: 16 by 18. */
 static const char *const looks[7][18] = {
     { ".....yyyyy......", "....yyyyyyy.....", "...YYYYYYYYY....", ".....sssss......", ".....skssk......",
       ".....sssss......", ".....skkks......", "....wooooow.....", "...wwoOOOoww....", "...swooooows....",
@@ -58,41 +67,84 @@ static const char *const looks[7][18] = {
       ".....bb.bb.ttt..", ".....bb.bb......", "....BBB.BBB....." },                      /* sweeping */
 };
 enum { STAND, WALK1, WALK2, LAY, HOORAY, OH_NO, SWEEP };
-static const ink_colour colours[10] = {
-    INK_HEX(0xfdb827), INK_HEX(0xd89a10), INK_HEX(0xf0c8a0), INK_HEX(0x1c1418), INK_HEX(0xf5821f),
-    INK_HEX(0xe8e8e0), INK_HEX(0x3a5aa0), INK_HEX(0x6a4020), INK_HEX(0xf4f4f0), INK_HEX(0x9aa0a8) };
+/* Each builder's colours: hat, hat's shade, skin, dark, vest, stripe,
+ * jeans, boots, sleeves, tools. The hats and vests differ. */
+static const ink_colour crew_colours[4][10] = {
+    { INK_HEX(0xfdb827), INK_HEX(0xd89a10), INK_HEX(0xf0c8a0), INK_HEX(0x1c1418), INK_HEX(0xf5821f),
+      INK_HEX(0xe8e8e0), INK_HEX(0x3a5aa0), INK_HEX(0x6a4020), INK_HEX(0xf4f4f0), INK_HEX(0x9aa0a8) },
+    { INK_HEX(0xf4f4f0), INK_HEX(0xc8c8c8), INK_HEX(0xc89870), INK_HEX(0x1c1418), INK_HEX(0x61bb46),
+      INK_HEX(0xe8e8e0), INK_HEX(0x2a3a6a), INK_HEX(0x3a2a20), INK_HEX(0xf4f4f0), INK_HEX(0x9aa0a8) },
+    { INK_HEX(0xe03a3e), INK_HEX(0xa82a2e), INK_HEX(0x8a5a3a), INK_HEX(0x1c1418), INK_HEX(0xfdb827),
+      INK_HEX(0xe8e8e0), INK_HEX(0x4a4a5a), INK_HEX(0x6a4020), INK_HEX(0xf4f4f0), INK_HEX(0x9aa0a8) },
+    { INK_HEX(0x009ddc), INK_HEX(0x0078a8), INK_HEX(0xf0c8a0), INK_HEX(0x1c1418), INK_HEX(0xf5821f),
+      INK_HEX(0xe8e8e0), INK_HEX(0x3a5aa0), INK_HEX(0x2a2a2a), INK_HEX(0xf4f4f0), INK_HEX(0x9aa0a8) },
+};
 #define KEYS "yYskoObBwt"
+
+/* The monster: 26 by 28, facing right. */
+static const char *const monster_looks[4][28] = {
+    { /* walk1 */
+      "...............yy.........", "..............yyy.........", "............######........", "...........########.......",
+      "..........##wwk#####......", "..........##wkk######.....", "..........############....", "..........#############...",
+      "..........######kkkkkkk...", "..........#####wkwkwkw....", "...........###########....", ".....o.....#########......",
+      "....ooo...##########......", "...ooo#..###lllll####.....", "...oo#####llllllll###.....", "..oo######lllllllll##dd...",
+      "..o#######lllllllll#ddd...", ".oo#######lllllllll##.dd..", ".o########lllllllll##.....", "o#########llllllll###.....",
+      "##..######lllllll####.....", "#....#####lllll#####......", "......##############......", "......######..######......",
+      "......#####....#####......", "......#####....#####......", ".....######...######......", ".....dddddd...dddddd......",
+    },
+    { /* walk2 */
+      "...............yy.........", "..............yyy.........", "............######........", "...........########.......",
+      "..........##wwk#####......", "..........##wkk######.....", "..........############....", "..........#############...",
+      "..........######kkkkkkk...", "..........#####wkwkwkw....", "...........###########....", ".....o.....#########......",
+      "....ooo...##########......", "...ooo#..###lllll####.....", "...oo#####llllllll###.....", "..oo######lllllllll##dd...",
+      "..o#######lllllllll#ddd...", ".oo#######lllllllll##.dd..", ".o########lllllllll##.....", "o#########llllllll###.....",
+      "##..######lllllll####.....", "#....#####lllll#####......", "......##############......", "......######..######......",
+      ".......#####...#####......", "......#####.....####......", "......#####.....#####.....", ".....dddddd.....ddddd.....",
+    },
+    { /* roar */
+      "...............yy.........", "..............yyy.........", "............######........", "...........########.......",
+      "..........##wwk#####......", "..........##wkk######.....", "..........############....", "..........#############...",
+      "..........#####wkwkwkwk...", "..........####kkkkkkkk....", "..........####kkkkkkk.....", "...........####wkwkwk.....",
+      "....ooo...##########......", "...ooo#..###lllll####.....", "...oo#####llllllll###.....", "..oo######lllllllll##dd...",
+      "..o#######lllllllll#ddd...", ".oo#######lllllllll##.dd..", ".o########lllllllll##.....", "o#########llllllll###.....",
+      "##..######lllllll####.....", "#....#####lllll#####......", "......##############......", "......######..######......",
+      "......#####....#####......", "......#####....#####......", ".....######...######......", ".....dddddd...dddddd......",
+    },
+    { /* smash */
+      "...............yy.........", "..............yyy.........", "............######........", "...........########.......",
+      "..........##wwk#####......", "..........##wkk######.....", "..........############....", "..........#############...",
+      "..........######kkkkkkk...", "..........#####wkwkwkw....", "...........###########....", ".....o.....#########...dd.",
+      "....ooo...##########..ddd.", "...ooo#..###lllll#####dd..", "...oo#####llllllll####....", "..oo######lllllllll##.....",
+      "..o#######lllllllll#......", ".oo#######lllllllll##.dd..", ".o########lllllllll##.....", "o#########llllllll###.....",
+      "##..######lllllll####.....", "#....#####lllll#####......", "......##############......", "......######..######......",
+      "......#####....#####......", "......#####....#####......", ".....######...######......", ".....dddddd...dddddd......",
+    },
+};
+enum { M_WALK1, M_WALK2, M_ROAR, M_SMASH };
+static const ink_colour monster_colours[7] = {
+    INK_HEX(0x7a4aa8), INK_HEX(0xc9a8e8), INK_HEX(0x4a2a70), INK_HEX(0xffffff),
+    INK_HEX(0x141018), INK_HEX(0xfdb827), INK_HEX(0xf5821f) };
+#define MONSTER_KEYS "#ldwkyo"
 
 /* ---- The wall ---- */
 
-static int laid;                    /* bricks laid so far */
 static int per_course(int course) { return course % 2 ? wall_cols + 1 : wall_cols; }   /* halves at the ends */
-static int total;
 
-/* Where brick n is, and how wide. */
-static void brick_at(int n, float *x, float *y, float *w, int *course_out)
+static void brick_at(int course, int n, float *x, float *y, float *w)
 {
-    int course = 0;
-    while (n >= per_course(course)) {
-        n -= per_course(course);
-        course++;
-    }
-    if (course % 2)
-        n = per_course(course) - 1 - n;          /* odd courses go right to left: no walking back */
-    float left = wall_x, width = BW;
-    if (course % 2) {                       /* this course starts and ends with half bricks */
-        if (n == 0) width = BW / 2;
-        else left += BW / 2 + (float)(n - 1) * BW;
-        if (n == wall_cols) width = BW / 2;
+    *w = BW;
+    if (course % 2 == 0) {
+        *x = wall_x + (float)n * BW;
+    } else if (n == 0) {
+        *x = wall_x;
+        *w = BW / 2;
+    } else if (n == wall_cols) {
+        *x = wall_x + (float)wall_cols * BW - BW / 2;
+        *w = BW / 2;
     } else {
-        left += (float)n * BW;
+        *x = wall_x + BW / 2 + (float)(n - 1) * BW;
     }
-    if (course % 2 && n == 0)
-        left = wall_x;
-    *x = left;
     *y = ground - (float)(course + 1) * BH;
-    *w = width;
-    if (course_out) *course_out = course;
 }
 
 static void draw_brick(ink_canvas *c, float x, float y, float w, int n)
@@ -103,265 +155,412 @@ static void draw_brick(ink_canvas *c, float x, float y, float w, int n)
     ink_rect(c, x + PX * 0.5f, y + PX * 0.5f, w - PX, PX * 0.7f, BRICK2);
 }
 
-/* ---- The story ---- */
+static void lay(int course, int n)
+{
+    float x, y, w;
+    brick_at(course, n, &x, &y, &w);
+    draw_brick(base, x, y, w, course * 7 + n);
+    saver_changed(x, y, w, BH);
+    laid[course][n] = 1;
+}
 
-enum { BUILDING, DOWN, ADMIRE, WOBBLE, FALL, SWEEPING };
-static int stage = BUILDING;
-static float stage_t, lay_t;
-static float man_x, man_y, man_tx;  /* his left, his feet; where he's walking to */
-static bool facing_left;
-static float hat_x, hat_y, hat_vy;  /* the hat, once it's flown */
+/* Every brick in the course below that it would sit on is there. */
+static bool supported(int course, int n)
+{
+    if (course == 0)
+        return true;
+    float x, y, w;
+    brick_at(course, n, &x, &y, &w);
+    for (int m = 0; m < per_course(course - 1); m++) {
+        float bx, by, bw;
+        brick_at(course - 1, m, &bx, &by, &bw);
+        if (bx < x + w - 0.5f && bx + bw > x + 0.5f && !laid[course - 1][m])
+            return false;
+    }
+    return true;
+}
 
-static struct rubble { float x, y, w, vx, vy, turn, spin; int n; bool rest; } bricks[COURSES * (MAX_COLS + 1)];
-static struct puff { float x, y, age; } puffs[32];
+static int missing(void)
+{
+    int n = 0;
+    for (int c = 0; c < courses; c++)
+        for (int k = 0; k < per_course(c); k++)
+            n += !laid[c][k];
+    return n;
+}
+
+/* ---- Rubble and dust ---- */
+
+static struct rubble { float x, y, w, vx, vy, turn, spin, rest; int n; bool on; } rubble[RUBBLE];
+static struct puff { float x, y, age; } puffs[PUFFS];
 
 static void puff(float x, float y)
 {
-    for (int i = 0; i < 32; i++)
-        if (puffs[i].age <= 0 || puffs[i].age > 1.2f) {
+    for (int i = 0; i < PUFFS; i++)
+        if (puffs[i].age <= 0) {
             puffs[i] = (struct puff){ x, y, 0.01f };
             return;
         }
 }
 
-static float scaffold(void)          /* the plank's height above the ground he stands on */
+/* Knock a brick out: it flies off (away from `from_x`). */
+static void knock(int course, int n, float from_x, float force)
 {
-    int course = 0, n = laid;
-    while (course < COURSES && n >= per_course(course))
-        n -= per_course(course), course++;
-    return course > 3 ? (float)(course - 3) * BH : 0;
+    if (!laid[course][n])
+        return;
+    float x, y, w;
+    brick_at(course, n, &x, &y, &w);
+    laid[course][n] = 0;
+    saver_restore(dimmed, x, y, w, BH);
+    for (int i = 0; i < RUBBLE; i++)
+        if (!rubble[i].on) {
+            float away = x + w / 2 > from_x ? 1 : -1;
+            rubble[i] = (struct rubble){ x, y, w, away * (40 + saver_random() * 160) * force * PX / 4,
+                                         -(saver_random() * 180) * force * PX / 4, 0,
+                                         (saver_random() - 0.5f) * 10, 0, course * 7 + n, true };
+            return;
+        }
+}
+
+static void rubble_update(float dt)
+{
+    for (int i = 0; i < RUBBLE; i++) {
+        struct rubble *b = &rubble[i];
+        if (!b->on)
+            continue;
+        if (b->rest > 0) {                          /* on the ground: fades away */
+            if ((b->rest += dt) > 4)
+                b->on = false;
+            continue;
+        }
+        b->vy += 900 * dt * PX / 4;
+        b->x += b->vx * dt;
+        b->y += b->vy * dt;
+        b->turn += b->spin * dt;
+        if (b->y + BH >= ground) {
+            b->y = ground - BH;
+            if (b->vy > 120) {
+                if (saver_random() < 0.12f)
+                    puff(b->x + b->w / 2, ground);
+                b->vy = -b->vy * 0.3f;
+                b->vx *= 0.6f;
+                b->spin *= 0.5f;
+            } else {
+                b->rest = 0.001f;
+                b->turn = 0;
+            }
+        }
+    }
+    for (int i = 0; i < PUFFS; i++)
+        if (puffs[i].age > 0 && (puffs[i].age += dt) > 1.2f)
+            puffs[i].age = 0;
+}
+
+/* ---- The crew ---- */
+
+enum { WORK, LAYING, FLEE, CHEER };
+static struct builder {
+    float x, feet, tx, ty;          /* his left and feet; where he's going */
+    int state, course, n;           /* the brick he's after, or course -1 */
+    float t;
+    bool left;
+} crew[BUILDERS];
+
+static bool choose_brick(struct builder *b)
+{
+    for (int c = 0; c < courses; c++) {
+        int best = -1;
+        float best_d = 1e9f;
+        for (int k = 0; k < per_course(c); k++) {
+            if (laid[c][k] || claimed[c][k] || !supported(c, k))
+                continue;
+            float x, y, w;
+            brick_at(c, k, &x, &y, &w);
+            float d = fabsf(x - b->x);
+            if (d < best_d)
+                best_d = d, best = k;
+        }
+        if (best >= 0) {
+            b->course = c;
+            b->n = best;
+            claimed[c][best] = 1;
+            return true;
+        }
+    }
+    b->course = -1;
+    return false;
+}
+
+static void move_toward(struct builder *b, float dt, float speed)
+{
+    float dx = b->tx - b->x, dy = b->ty - b->feet;
+    float sx = speed * dt, sy = speed * 0.8f * dt;
+    if (fabsf(dx) > 0.5f)
+        b->left = dx < 0;
+    b->x += fabsf(dx) < sx ? dx : (dx > 0 ? sx : -sx);
+    b->feet += fabsf(dy) < sy ? dy : (dy > 0 ? sy : -sy);
+}
+
+static bool there(const struct builder *b) { return fabsf(b->tx - b->x) < 0.5f && fabsf(b->ty - b->feet) < 0.5f; }
+
+/* ---- The story ---- */
+
+enum { BUILD, ADMIRE, MONSTER_IN, SMASHING, MONSTER_OUT };
+static int stage = BUILD, visits, smashes;
+static float stage_t;
+static float mx, mstep;             /* the monster's left; its walking clock */
+static int mdir, mlook;             /* which way it faces; its picture */
+static bool collapse;
+
+static void new_wall(void)
+{
+    memset(laid, 0, sizeof(laid));
+    memset(claimed, 0, sizeof(claimed));
+    int most = (int)(H * 0.6f / BH);
+    if (most > MAX_COURSES) most = MAX_COURSES;
+    courses = 14 + saver_random_below(most > 14 ? most - 13 : 1);
+    wall_cols = (int)((0.4f + saver_random() * 0.3f) * W / BW);
+    if (wall_cols > MAX_COLS - 1) wall_cols = MAX_COLS - 1;
+    float width = (float)wall_cols * BW;
+    wall_x = 2 * BW + saver_random() * (W - width - 4 * BW);
+    for (int i = 0; i < BUILDERS; i++)
+        crew[i].course = -1;
 }
 
 void saver_start(struct saver *s)
 {
+    W = s->w;
+    H = s->h;
     base = s->base;
+    saver_dim_base(SAVER_DARK, VOID_KEEP);
+    dimmed = saver_copy_base();
     PX = floorf(s->h / 260);
     if (PX < 2) PX = 2;
     BW = 12 * PX;
     BH = 6 * PX;
-    wall_cols = (int)(s->w * 0.55f / BW);
-    if (wall_cols > MAX_COLS) wall_cols = MAX_COLS;
-    wall_x = floorf((s->w - (float)wall_cols * BW) / 2);
-    ground = s->h - 10 * PX;
-    total = 0;
-    for (int c = 0; c < COURSES; c++)
-        total += per_course(c);
-    /* The ground: a strip of paving under the wall. */
-    ink_rect(base, 0, ground, s->w, s->h - ground, INK_HEX(0x5a5a64));
-    ink_rect(base, 0, ground, s->w, PX, INK_HEX(0x8a8a96));
-    for (float x = 0; x < s->w; x += 16 * PX)
-        ink_rect(base, x, ground + PX, PX * 0.6f, s->h - ground, INK_HEX(0x4a4a54));
-    /* The pile of bricks he works from. */
-    for (int k = 0; k < 4; k++)
-        for (int i = 0; i < 4 - k; i++)
-            draw_brick(base, wall_x - 7 * BW + (float)i * BW + (float)k * BW / 2, ground - (float)(k + 1) * BH, BW, i + k);
-    original = saver_copy_base();                    /* the desktop with the ground: what's left when the wall goes */
-    man_x = wall_x - 2 * BW;
-    man_tx = wall_x;
-    man_y = ground;
+    MP = PX * 2.4f;
+    ground = s->h;
+    new_wall();
+    for (int i = 0; i < BUILDERS; i++) {
+        crew[i].x = i % 2 ? W + 20 * PX : -20 * PX;     /* they arrive from both sides */
+        crew[i].feet = ground;
+        crew[i].state = WORK;
+        crew[i].course = -1;
+    }
 }
 
-static void say_pose(int *pose, struct saver *s)
-{
-    bool step = (int)(s->t * 7) % 2;
-    *pose = fabsf(man_tx - man_x) > 0.5f ? (step ? WALK1 : WALK2) : STAND;
-}
+static float monster_w(void) { return 26 * MP; }
 
 void saver_update(struct saver *s, float dt)
 {
+    (void)s;
     stage_t += dt;
-    float speed = WALK * BW;
-    if (fabsf(man_tx - man_x) > 0.5f) {             /* walking somewhere */
-        float d = man_tx - man_x, stepx = speed * dt;
-        facing_left = d < 0;
-        man_x += fabsf(d) < stepx ? d : (d > 0 ? stepx : -stepx);
+    rubble_update(dt);
+    float speed = 9 * BW;
+
+    /* The crew. */
+    for (int i = 0; i < BUILDERS; i++) {
+        struct builder *b = &crew[i];
+        if (stage == MONSTER_IN || stage == SMASHING || stage == MONSTER_OUT) {
+            if (b->state != FLEE) {                  /* run for it */
+                if (b->course >= 0)
+                    claimed[b->course][b->n] = 0;
+                b->course = -1;
+                b->state = FLEE;
+                b->tx = mdir > 0 ? W - 4 * BW - (float)i * 3 * BW : 2 * BW + (float)i * 3 * BW;
+                b->ty = ground;
+            }
+            move_toward(b, dt, speed * 1.3f);
+            continue;
+        }
+        if (stage == ADMIRE) {
+            b->state = CHEER;
+            b->ty = ground;
+            move_toward(b, dt, speed);
+            continue;
+        }
+        if (b->state == FLEE || b->state == CHEER)
+            b->state = WORK;
+        if (b->state == LAYING) {
+            if ((b->t -= dt) <= 0) {
+                lay(b->course, b->n);
+                claimed[b->course][b->n] = 0;
+                b->course = -1;
+                b->state = WORK;
+            }
+            continue;
+        }
+        if (b->course < 0 && !choose_brick(b)) {
+            b->ty = ground;                          /* nothing to lay just now: down */
+            move_toward(b, dt, speed);
+            continue;
+        }
+        float x, y, w;
+        brick_at(b->course, b->n, &x, &y, &w);
+        b->tx = x + w / 2 - 16 * PX;                 /* beside it, trowel to it */
+        b->ty = y + BH + 4 * PX;
+        if (b->ty > ground) b->ty = ground;
+        move_toward(b, dt, speed);
+        if (there(b)) {
+            b->state = LAYING;
+            b->t = LAY_S;
+            b->left = false;
+        }
     }
 
     switch (stage) {
-    case BUILDING: {
-        float x, y, w;
-        int course;
-        brick_at(laid, &x, &y, &w, &course);
-        man_y = ground - scaffold();
-        bool back = course % 2;                      /* laying right to left */
-        man_tx = back ? x + 2 * PX : x + w - 14 * PX;
-        if (fabsf(man_tx - man_x) > 0.5f)
-            break;
-        facing_left = back;
-        lay_t += dt;
-        if (lay_t >= LAY_S) {
-            lay_t = 0;
-            draw_brick(base, x, y, w, laid);
-            saver_changed(x, y, w, BH);
-            if (++laid >= total) {
-                stage = DOWN;
-                stage_t = 0;
-            }
-        }
-        break;
-    }
-    case DOWN:                                       /* down off the scaffold, and back to look */
-        man_y += (ground - man_y) * dt * 4;
-        man_tx = wall_x - 5 * BW;
-        if (fabsf(man_tx - man_x) < 0.5f && ground - man_y < 1) {
-            man_y = ground;
+    case BUILD:
+        if (!missing()) {
             stage = ADMIRE;
             stage_t = 0;
-            facing_left = false;
         }
         break;
     case ADMIRE:
-        if (stage_t > 2.2f) {
-            stage = WOBBLE;
+        if (stage_t > 2.2f) {                        /* here it comes */
+            stage = MONSTER_IN;
             stage_t = 0;
-            saver_restore(original, 0, ground - (float)(COURSES + 6) * BH, s->w, (float)(COURSES + 6) * BH);
-            for (int i = 0; i < total; i++) {
-                struct rubble *b = &bricks[i];
-                int course;
-                brick_at(i, &b->x, &b->y, &b->w, &course);
-                b->n = i;
-                b->vx = (saver_random() - 0.3f) * 160 * PX / 4 + (float)course * 10;
-                b->vy = -saver_random() * 60;
-                b->turn = 0;
-                b->spin = (saver_random() - 0.5f) * 6;
-                b->rest = false;
-            }
-            /* the scaffold too: it's in the base, under where the wall was */
+            visits++;
+            collapse = visits % 3 == 0;
+            smashes = 3 + saver_random_below(3);
+            mdir = wall_x + (float)wall_cols * BW / 2 < W / 2 ? -1 : 1;   /* from the side with more room */
+            mdir = -mdir;
+            mx = mdir > 0 ? -monster_w() - 10 : W + 10;
         }
         break;
-    case WOBBLE:
+    case MONSTER_IN: {
+        mstep += dt;
+        mlook = (int)(mstep * 3) % 2 ? M_WALK2 : M_WALK1;
+        float stop = mdir > 0 ? wall_x - monster_w() * 0.7f : wall_x + (float)wall_cols * BW - monster_w() * 0.3f;
+        mx += (float)mdir * 2.6f * BW * dt;
+        if ((mdir > 0 && mx >= stop) || (mdir < 0 && mx <= stop)) {
+            mx = stop;
+            stage = SMASHING;
+            stage_t = 0;
+            mlook = M_ROAR;
+        }
+        break;
+    }
+    case SMASHING:
+        mlook = stage_t < 0.7f ? M_ROAR : stage_t < 1.1f ? M_SMASH : M_WALK1;
+        if (stage_t >= 1.1f && stage_t - dt < 1.1f) {          /* the blow lands */
+            if (collapse) {
+                for (int c = 0; c < courses; c++)
+                    for (int k = 0; k < per_course(c); k++)
+                        knock(c, k, mx + monster_w() / 2, 1.2f);
+                for (int i = 0; i < 10; i++)
+                    puff(wall_x + saver_random() * (float)wall_cols * BW, ground);
+                smashes = 0;
+            } else {
+                float edge = mdir > 0 ? wall_x : wall_x + (float)wall_cols * BW;
+                float inward = (float)(5 - smashes) * 1.6f * BW + saver_random() * 2 * BW;
+                float px = edge + (float)mdir * inward;
+                float py = ground - (0.25f + saver_random() * 0.6f) * 28 * MP;
+                float reach = 2.2f * BW;
+                for (int c = 0; c < courses; c++)
+                    for (int k = 0; k < per_course(c); k++) {
+                        float x, y, w;
+                        brick_at(c, k, &x, &y, &w);
+                        float dx = x + w / 2 - px, dy = (y + BH / 2 - py) * 1.6f;
+                        if (dx * dx + dy * dy < reach * reach)
+                            knock(c, k, mx + monster_w() / 2, 1);
+                    }
+                puff(px, py);
+                smashes--;
+            }
+        }
         if (stage_t > 1.6f) {
-            stage = FALL;
             stage_t = 0;
-            hat_x = man_x + 4 * PX;
-            hat_y = man_y - 18 * PX;
-            hat_vy = -260;
-        }
-        break;
-    case FALL: {
-        for (int i = 0; i < total; i++) {
-            struct rubble *b = &bricks[i];
-            float course = (ground - b->y) / BH - 1;
-            if (b->rest || stage_t < ((float)COURSES - 1 - course) * 0.05f)   /* the top goes first */
-                continue;
-            b->vy += 900 * dt;
-            b->x += b->vx * dt;
-            b->y += b->vy * dt;
-            b->turn += b->spin * dt;
-            if (b->y + BH >= ground) {
-                b->y = ground - BH;
-                if (b->vy > 120) {
-                    if (saver_random() < 0.08f)
-                        puff(b->x + b->w / 2, ground);
-                    b->vy = -b->vy * 0.3f;
-                    b->vx *= 0.6f;
-                    b->spin *= 0.5f;
-                } else {
-                    b->rest = true;
-                    b->turn = 0;
-                }
+            if (smashes <= 0) {
+                stage = MONSTER_OUT;
+                mdir = -mdir;                            /* off the way it came */
             }
         }
-        hat_vy += 900 * dt;
-        hat_y += hat_vy * dt;
-        hat_x -= 60 * dt;
-        if (hat_y > ground - 3 * PX) hat_y = ground - 3 * PX, hat_vy = 0;
-        if (stage_t > 4.5f) {
-            stage = SWEEPING;
+        break;
+    case MONSTER_OUT:
+        mstep += dt;
+        mlook = (int)(mstep * 3) % 2 ? M_WALK2 : M_WALK1;
+        mx += (float)mdir * 3 * BW * dt;
+        if (mx < -monster_w() - 20 || mx > W + 20) {
+            stage = BUILD;
             stage_t = 0;
+            if (collapse)
+                new_wall();                              /* knocked flat: start again elsewhere */
         }
         break;
     }
-    case SWEEPING:                                   /* sweep across, the rubble fading */
-        man_tx = wall_x + (float)wall_cols * BW + 6 * BW;
-        if (fabsf(man_tx - man_x) < 0.5f) {
-            stage = BUILDING;
-            stage_t = 0;
-            laid = 0;
-            man_tx = wall_x;
-        }
-        break;
-    }
-    for (int i = 0; i < 32; i++)
-        if (puffs[i].age > 0)
-            puffs[i].age += dt;
 }
 
-void saver_draw(struct saver *s)
+static void draw_rubble(ink_canvas *c)
 {
-    ink_canvas *c = s->screen;
-    /* The scaffold, as high as he is. */
-    float plank = scaffold();
-    if (stage == BUILDING && plank > 0) {
-        float left = wall_x - BW, right = wall_x + (float)wall_cols * BW + BW;
-        for (float x = left; x <= right; x += 6 * BW)
-            ink_rect(c, x, ground - plank, PX, plank, POLE);
-        ink_rect(c, left, ground - plank, right - left + PX, 2 * PX, PLANK);
-        saver_drawn(left, ground - plank, right - left + 2 * PX, plank);
-    }
-
-    /* The wall moving, or in pieces. */
-    if (stage == WOBBLE) {
-        float lean = sinf(stage_t * 9) * stage_t * 0.9f;
-        for (int i = 0; i < total; i++) {
-            float x, y, w;
-            int course;
-            brick_at(i, &x, &y, &w, &course);
-            draw_brick(c, x + lean * (float)(course + 1) * PX * 0.5f, y, w, i);
-        }
-        float h = (float)COURSES * BH;
-        saver_drawn(wall_x - 4 * BW, ground - h, (float)wall_cols * BW + 8 * BW, h);
-    } else if (stage == FALL || stage == SWEEPING) {
-        for (int i = 0; i < total; i++) {
-            struct rubble *b = &bricks[i];
-            if (stage == SWEEPING && b->x + b->w < man_x + 4 * PX)
-                continue;                        /* swept up already */
+    for (int i = 0; i < RUBBLE; i++) {
+        struct rubble *b = &rubble[i];
+        if (!b->on)
+            continue;
+        float cx = b->x + b->w / 2, cy = b->y + BH / 2, cs = cosf(b->turn), sn = sinf(b->turn);
+        float hw = b->w / 2, hh = BH / 2;
+        u32 alpha = b->rest > 3 ? (u32)((4 - b->rest) * 255) : 255;
+        ink_colour colour = ((b->n % 3 ? BRICK : BRICK2) & 0x00ffffffu) | alpha << 24;
+        if (b->turn == 0) {
+            ink_rect(c, b->x, b->y, b->w, BH, colour);
+        } else {
             ink_path *p = ink_new_path();
             if (!p)
-                break;
-            float cx = b->x + b->w / 2, cy = b->y + BH / 2, cs = cosf(b->turn), sn = sinf(b->turn);
-            float hw = b->w / 2, hh = BH / 2;
+                return;
             float px[4] = { -hw, hw, hw, -hw }, py[4] = { -hh, -hh, hh, hh };
             for (int k = 0; k < 4; k++) {
                 float x = cx + px[k] * cs - py[k] * sn, y = cy + px[k] * sn + py[k] * cs;
                 if (k == 0) ink_move_to(p, x, y); else ink_line_to(p, x, y);
             }
             ink_close(p);
-            ink_fill_path(c, p, b->n % 3 ? BRICK : BRICK2);
+            ink_fill_path(c, p, colour);
             ink_dispose_path(p);
-            saver_drawn(cx - hw - hh, cy - hw - hh, 2 * (hw + hh), 2 * (hw + hh));
         }
-        for (int i = 0; i < 32; i++)
-            if (puffs[i].age > 0 && puffs[i].age < 1.2f) {
-                float r = (4 + puffs[i].age * 14) * PX;
-                ink_circle(c, puffs[i].x, puffs[i].y - r / 2, r,
-                           (u32)((1.2f - puffs[i].age) / 1.2f * 120) << 24 | 0xc8c0b0);
-                saver_drawn(puffs[i].x - r, puffs[i].y - 1.5f * r, 2 * r, 2 * r);
-            }
-        if (stage == FALL || stage == SWEEPING) {     /* his hat, on the ground */
-            ink_rect(c, hat_x, hat_y, 7 * PX, 2 * PX, colours[0]);
-            ink_rect(c, hat_x - PX, hat_y + 2 * PX, 9 * PX, PX, colours[1]);
-            saver_drawn(hat_x - PX, hat_y, 9 * PX, 3 * PX);
+        saver_drawn(cx - hw - hh, cy - hw - hh, 2 * (hw + hh), 2 * (hw + hh));
+    }
+    for (int i = 0; i < PUFFS; i++)
+        if (puffs[i].age > 0) {
+            float r = (4 + puffs[i].age * 14) * PX;
+            ink_circle(c, puffs[i].x, puffs[i].y - r / 2, r,
+                       (u32)((1.2f - puffs[i].age) / 1.2f * 120) << 24 | 0xc8c0b0);
+            saver_drawn(puffs[i].x - r, puffs[i].y - 1.5f * r, 2 * r, 2 * r);
+        }
+}
+
+void saver_draw(struct saver *s)
+{
+    ink_canvas *c = s->screen;
+    draw_rubble(c);
+
+    for (int i = 0; i < BUILDERS; i++) {
+        struct builder *b = &crew[i];
+        /* His scaffold: a plank under his feet, poles to the ground. */
+        if (b->feet < ground - 1) {
+            float left = b->x - 2 * BW + 8 * PX, width = 4 * BW;
+            ink_rect(c, left, b->feet, width, 2 * PX, PLANK);
+            ink_rect(c, left + PX, b->feet, PX, ground - b->feet, POLE);
+            ink_rect(c, left + width - 2 * PX, b->feet, PX, ground - b->feet, POLE);
+            saver_drawn(left, b->feet, width, ground - b->feet);
+        }
+        bool moving = !there(b);
+        bool step = (int)(s->t * 9 + (float)i) % 2;
+        int pose = b->state == FLEE ? (step ? OH_NO : WALK1)
+                 : b->state == CHEER ? ((int)(s->t * 3 + (float)i) % 2 ? HOORAY : STAND)
+                 : b->state == LAYING ? LAY
+                 : moving ? (step ? WALK1 : WALK2) : STAND;
+        float x = b->x, y = b->feet - 18 * PX;
+        saver_pixels(c, looks[pose], 18, x, y, PX, KEYS, crew_colours[i % 4], b->left);
+        saver_drawn(x, y, 16 * PX, 18 * PX);
+        if (b->state == WORK && b->course >= 0) {    /* a brick in his hand */
+            float hx = x + (b->left ? 10 : -2) * PX;
+            ink_rect(c, hx, y + 9 * PX, 6 * PX, 3 * PX, BRICK);
+            saver_drawn(hx, y + 9 * PX, 6 * PX, 3 * PX);
         }
     }
 
-    /* Him. */
-    int pose;
-    say_pose(&pose, s);
-    if (stage == BUILDING && pose == STAND)
-        pose = lay_t < LAY_S / 2 ? LAY : STAND;
-    if (stage == ADMIRE)
-        pose = stage_t > 0.8f ? HOORAY : STAND;
-    if (stage == WOBBLE)
-        pose = STAND;
-    if (stage == FALL)
-        pose = OH_NO;
-    if (stage == SWEEPING)
-        pose = (int)(s->t * 6) % 2 ? SWEEP : OH_NO;
-    float x = man_x, y = man_y - 18 * PX;
-    saver_pixels(c, looks[pose], 18, x, y, PX, KEYS, colours, facing_left);
-    saver_drawn(x, y, 16 * PX, 18 * PX);
-    if (pose == LAY || (stage == BUILDING && pose == STAND)) {       /* a brick in his other hand */
-        ink_rect(c, x + (facing_left ? 10 : -2) * PX, y + 9 * PX, 6 * PX, 3 * PX, BRICK);
+    if (stage >= MONSTER_IN) {
+        float y = ground - 28 * MP;
+        float bob = mlook == M_WALK2 ? MP : 0;
+        saver_pixels(c, monster_looks[mlook], 28, mx, y + bob, MP, MONSTER_KEYS, monster_colours, mdir < 0);
+        saver_drawn(mx, y, monster_w(), 28 * MP + MP);
     }
 }

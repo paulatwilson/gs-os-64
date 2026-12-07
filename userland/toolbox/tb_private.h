@@ -198,6 +198,9 @@ struct tb_window {
     int zoom_rows, zoom_columns;    /* tb_set_zoom_size; 0 the screen */
     char *keep;                     /* tb_keep_place_as, or NULL */
     char *file;                     /* tb_window_file, or NULL */
+    char *claimed;                  /* the file claimed for it, as given, or NULL */
+    bool held;                      /* the file is another program's: read only */
+    bool tell_held;                 /* say so once, when it's first shown */
     struct tbg_window *gfx;         /* graphics: its window on the desktop, or NULL */
 };
 
@@ -289,6 +292,7 @@ int  tbw_shown_files(const char **out, int max);
  * Home/Settings/Reopen.ini, kept up to date as its windows change. */
 void tbr_start(void);               /* desktop programs only */
 void tbr_changed(void);             /* a window shown, hidden, gone, or given a file */
+void tbw_tell_held(void);           /* "open in GS Edit, so read only", once a window */
 void tbr_hold(bool hold);           /* the system asked to quit: keep the line as it is */
 void tbr_end(bool keep);            /* keep: ended by the system, so reopen it */
 void tbm_forget_window(tb_window *w); /* closes a menu open on its bar */

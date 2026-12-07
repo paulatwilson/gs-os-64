@@ -84,7 +84,10 @@ enum {
                            desktop, of the window's content) */
     TB_EVENT_QUIT,      /* the system asks the program to end: see tb_cancel_quit */
     TB_EVENT_TIMER,     /* a timer went off: `timer` */
-    TB_EVENT_MOUSE,     /* graphics only: a click the Toolbox didn't use */
+    TB_EVENT_MOUSE,     /* graphics only, in a window with a painter: the button
+                           pressed where no control is (`how` TB_MOUSE_DOWN), the
+                           pointer moved while it's held (TB_MOUSE_MOVED), or let
+                           go (TB_MOUSE_UP); `x`, `y` say where (see below) */
     TB_EVENT_FRONT,     /* the user brought `window` to the front (the Window
                            menu); not sent for the program's own tb_show_window */
     TB_EVENT_SELECT,    /* a list's highlight moved: `control`, `item` = the row
@@ -117,10 +120,19 @@ typedef struct tb_event {
     int item;
     tb_control *control;
     tb_text *text;      /* TB_EVENT_TEXT: the text area */
-    int how;            /* TB_EVENT_DROP, _DRAG_DONE: TB_DRAG_ */
+    int how;            /* TB_EVENT_DROP, _DRAG_DONE: TB_DRAG_; TB_EVENT_MOUSE: TB_MOUSE_ */
     bool flip;          /* TB_EVENT_DRAG_OVER, _DROP: the system key (or Ctrl-Alt)
                            is held, which flips move and copy */
+    int x, y;           /* TB_EVENT_MOUSE, TB_EVENT_CONTEXT: the pointer, in points
+                           from the top left of the window's surface (where a
+                           painter's canvas starts) */
 } tb_event;
+
+/* TB_EVENT_MOUSE's `how`. The window server only tells of the pointer
+ * moving while the button is held, so there's no hovering. */
+#define TB_MOUSE_DOWN   1
+#define TB_MOUSE_MOVED  2
+#define TB_MOUSE_UP     3
 
 /* Waits up to `timeout_ms` (or TB_FOREVER) for the next event. Redraws
  * are dealt with inside and never reach the program: Ctrl-L, and coming
@@ -152,8 +164,18 @@ void tb_cancel_quit(void);
  * Home/Settings/Reopen.ini as they change, so after a logout, restart,
  * shutdown or crash the program is opened again at the next login, given
  * these files as its arguments. Quitting takes it out of the list.
- * (Later the Toolbox claims the file here too: desktop-spec, step 5.) */
-void tb_window_file(tb_window *w, const char *path);
+ *
+ * The Toolbox also claims the file for the window (not folders or --
+ * words), so no other program can change it while it's shown; the claim
+ * goes when the window is disposed or given another file. Say the file
+ * before reading it, so nobody can save over it in between. A file that
+ * doesn't exist yet is claimed when it's given again after the first save.
+ * Returns GS_ERR_BUSY if another program has the file: the window is read
+ * only (Save greyed, Save As works; the Toolbox tells the person, once,
+ * when the window is first shown), and stays so until it's given another
+ * file. Otherwise GS_OK. */
+int  tb_window_file(tb_window *w, const char *path);
+bool tb_window_read_only(tb_window *w);   /* tb_window_file said GS_ERR_BUSY */
 
 /* Timers: TB_EVENT_TIMER after `ms`, once or repeating. Returns the
  * timer's number (1 or more), or 0 if there are too many. */
@@ -195,6 +217,11 @@ struct ink_canvas;
 void tb_set_painter(tb_window *w, void (*paint)(struct ink_canvas *));
 void tb_redraw_window(tb_window *w);
 bool tb_window_background(const tb_window *w);
+/* Is this key held down now? `usb` is the key's USB number (GS_USB_... in
+ * keyboard.h; letters are 0x04 for A to 0x1d for Z), so it's the same key
+ * whatever the keyboard layout. For games. The front window's keys only;
+ * all are let go when it goes to the back. Always false in text. */
+bool tb_key_held(int usb);
 void tb_set_title(tb_window *w, const char *title);
 void tb_set_info(tb_window *w, const char *text);      /* the info bar under the title */
 void tb_set_key_bar(tb_window *w, const char *keys);   /* "^S Save  ^O Open  ^Q Quit" */

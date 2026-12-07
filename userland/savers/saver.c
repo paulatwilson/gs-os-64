@@ -111,13 +111,65 @@ u32 *saver_copy_base(void)
 
 void saver_restore(const u32 *copy, float x, float y, float w, float h)
 {
-    struct area a;
-    if (!copy || !to_dots(x, y, w, h, &a))
+    /* Exactly the area, to the nearest dot: no margin, or a brick put
+     * back would nick its neighbours' edges. */
+    float k = (float)screen.scale;
+    struct area a = { (i32)floorf(x * k + 0.5f), (i32)floorf(y * k + 0.5f),
+                      (i32)floorf((x + w) * k + 0.5f), (i32)floorf((y + h) * k + 0.5f) };
+    if (a.x0 < 0) a.x0 = 0;
+    if (a.y0 < 0) a.y0 = 0;
+    if (a.x1 > (i32)screen.width) a.x1 = (i32)screen.width;
+    if (a.y1 > (i32)screen.height) a.y1 = (i32)screen.height;
+    if (!copy || a.x0 >= a.x1 || a.y0 >= a.y1)
         return;
     for (i32 r = a.y0; r < a.y1; r++)
         memcpy(base + (u64)r * screen.width + a.x0, copy + (u64)r * screen.width + a.x0,
                (u64)(a.x1 - a.x0) * 4);
     saver_changed(x, y, w, h);
+}
+
+u32 *saver_take(float x, float y, float w, float h, int *w_dots, int *h_dots)
+{
+    i32 x0 = (i32)(x * screen.scale), y0 = (i32)(y * screen.scale);
+    i32 dw = (i32)(w * screen.scale), dh = (i32)(h * screen.scale);
+    if (dw <= 0 || dh <= 0)
+        return NULL;
+    u32 *piece = malloc((u64)dw * dh * 4);
+    if (!piece)
+        return NULL;
+    for (i32 r = 0; r < dh; r++)
+        for (i32 c = 0; c < dw; c++) {
+            i32 sx = x0 + c, sy = y0 + r;
+            piece[(u64)r * dw + c] = sx >= 0 && sy >= 0 && sx < (i32)screen.width && sy < (i32)screen.height
+                ? base[(u64)sy * screen.width + sx] : SAVER_DARK;
+        }
+    *w_dots = dw;
+    *h_dots = dh;
+    return piece;
+}
+
+void saver_place(const u32 *piece, int w_dots, int h_dots, float x, float y, bool on_screen)
+{
+    if (!piece)
+        return;
+    i32 x0 = (i32)(x * screen.scale), y0 = (i32)(y * screen.scale);
+    u32 stride = on_screen ? screen.row_bytes / 4 : screen.width;
+    u32 *to = on_screen ? (u32 *)screen.pixels : base;
+    for (i32 r = 0; r < h_dots; r++) {
+        i32 ty = y0 + r;
+        if (ty < 0 || ty >= (i32)screen.height)
+            continue;
+        for (i32 c = 0; c < w_dots; c++) {
+            i32 tx = x0 + c;
+            if (tx >= 0 && tx < (i32)screen.width)
+                to[(u64)ty * stride + tx] = piece[(u64)r * w_dots + c];
+        }
+    }
+    float k = (float)screen.scale;
+    if (on_screen)
+        saver_drawn(x, y, (float)w_dots / k, (float)h_dots / k);
+    else
+        saver_changed(x, y, (float)w_dots / k, (float)h_dots / k);
 }
 
 void saver_dim_base(ink_colour toward, int keep)

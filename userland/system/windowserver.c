@@ -3300,6 +3300,11 @@ static void handle(const struct gs_input_event *e)
             update_mods();
             drag_keys_changed();
         }
+        /* The front window hears keys being let go, so a game can
+         * tell which are held (tb_key_held). Not while a menu or a
+         * drag has the keys. */
+        if (desktop && have_screen && lend != LEND_GIVEN && open_menu < 0 && !drag.on && front >= 0)
+            tell(&windows[front], WS_KEY_UP, e->code, 0, 0, NULL, 0);
         if (e->code == held) {
             if (repeats && have_screen)
                 printf(C_GREY "  [windowserver] it repeated %u times" C_RESET "\n", repeats);

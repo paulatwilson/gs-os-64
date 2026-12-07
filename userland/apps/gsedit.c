@@ -23,7 +23,8 @@ struct doc {
     char path[PATH_MAX_LEN];   /* full path, or "" for Untitled */
     char title[64];
     bool crlf;                 /* the file had CR LF line endings */
-    bool read_only;
+    bool read_only;            /* we may not change the file: no typing */
+    bool held;                 /* another program has it: typing, but Save As only */
     char type[8];              /* its file type ("BAS"), or "" until first saved */
 };
 
@@ -295,10 +296,21 @@ static struct doc *new_doc(const char *title)
     strlcpy(d->title, title, sizeof(d->title));
     d->path[0] = '\0';
     d->type[0] = '\0';
-    d->crlf = d->read_only = false;
+    d->crlf = d->read_only = d->held = false;
     tb_text_set_flags(d->t, text_flags(d));
     tb_text_set_tab_width(d->t, tab_width);
     return d;
+}
+
+/* Frees the window with its text area, text and undo, and lets go of its
+ * file. The menus stay: every window shares them. */
+static void drop_doc(struct doc *d)
+{
+    tb_dispose_window(d->w);
+    d->in_use = false;
+    d->w = NULL;
+    d->t = NULL;
+    d->mark = NULL;
 }
 
 static void new_untitled(void)
@@ -390,8 +402,7 @@ static void open_file(const char *given, bool must_exist)
 
     struct gs_file_info info;
     int err = gs_info(path, &info);
-    char *b = NULL;
-    usize len = 0;
+    bool exists = err == GS_OK;
     if (err == GS_ERR_NOT_FOUND && !must_exist) {
         /* made on the first save */
     } else if (err < 0) {
@@ -401,34 +412,51 @@ static void open_file(const char *given, bool must_exist)
     } else if (info.flags & GS_FLAG_FOLDER) {
         stop_alert("", path_name(path), " is a folder, so it can't be opened in GS/Edit.");
         return;
-    } else {
-        b = load(path, info.size, &len, &err);
-        if (!b) {
-            char m[300];
-            snprintf(m, sizeof(m), " couldn't be read: %s.",
-                     err == GS_ERR_DENIED ? "you don't have R access to it" : why(err));
-            stop_alert("", path_name(path), m);
-            return;
-        }
-        if (!is_text(b, len)) {
-            stop_alert("", path_name(path), " isn't a text file, so GS/Edit can't open it.");
-            free(b);
-            return;
-        }
     }
 
     /* An untouched Untitled window in front is used for the file. */
+    char old_title[64] = "";
     struct doc *d = doc_for(tb_front_window());
-    if (d && !d->path[0] && !tb_text_changed(d->t) && tb_text_length(d->t) == 0)
+    if (d && !d->path[0] && !tb_text_changed(d->t) && tb_text_length(d->t) == 0) {
+        strlcpy(old_title, d->title, sizeof(old_title));
         set_title(d, path_name(path));
-    else
+    } else {
         d = new_doc(path_name(path));
-    if (!d) {
-        free(b);
-        return;
     }
+    if (!d)
+        return;
     strlcpy(d->path, path, sizeof(d->path));
-    tb_window_file(d->w, d->path);   /* reopened with it after a restart */
+    /* The window claims the file before it's read, so no other program
+     * can save over it in between; reopened with it after a restart. */
+    d->held = tb_window_file(d->w, d->path) == GS_ERR_BUSY;
+
+    char *b = NULL;
+    usize len = 0;
+    if (exists) {
+        char m[300];
+        if ((err = gs_info(path, &info)) < 0)   /* as it is now it's claimed */
+            snprintf(m, sizeof(m), " couldn't be opened: %s.", why(err));
+        else if (!(b = load(path, info.size, &len, &err)))
+            snprintf(m, sizeof(m), " couldn't be read: %s.",
+                     err == GS_ERR_DENIED ? "you don't have R access to it" : why(err));
+        else if (!is_text(b, len))
+            snprintf(m, sizeof(m), " isn't a text file, so GS/Edit can't open it.");
+        else
+            m[0] = '\0';
+        if (m[0]) {
+            free(b);
+            if (old_title[0]) {        /* the Untitled window goes back as it was */
+                tb_window_file(d->w, NULL);
+                d->path[0] = '\0';
+                d->held = false;
+                set_title(d, old_title);
+            } else {
+                drop_doc(d);
+            }
+            stop_alert("", path_name(path), m);
+            return;
+        }
+    }
     if (b) {
         d->crlf = crlf_to_lf(b, &len);
         strlcpy(d->type, info.type, sizeof(d->type));
@@ -508,7 +536,7 @@ static bool save_doc(struct doc *d, bool ask_name)
     char path[PATH_MAX_LEN];
     const char *type = NULL;
     strlcpy(path, d->path, sizeof(path));
-    if (ask_name || !path[0] || d->read_only) {
+    if (ask_name || !path[0] || d->read_only || d->held) {
         int choice = kind_of(d->type, d->path[0] ? path_name(d->path) : NULL);
         char suggest[PATH_MAX_LEN];
         if (d->path[0])
@@ -526,7 +554,7 @@ static bool save_doc(struct doc *d, bool ask_name)
         strlcpy(d->type, type, sizeof(d->type));
     tb_text_saved(d->t);
     strlcpy(d->path, path, sizeof(d->path));
-    tb_window_file(d->w, d->path);
+    d->held = tb_window_file(d->w, d->path) == GS_ERR_BUSY;   /* claims a new file */
     set_title(d, path_name(path));
     if (d->read_only) {
         d->read_only = false;
@@ -544,9 +572,11 @@ static bool ask_save(struct doc *d)
     char m[400];
     snprintf(m, sizeof(m), "Save the changes to \xe2\x80\x9c%s\xe2\x80\x9d?",
              d->title);
-    int b = tb_alert(TB_CAUTION, m, "Save|Don't Save|Cancel");
+    /* A file another program has can only be saved under a new name. */
+    int b = tb_alert(TB_CAUTION, m, d->held ? "Save As\xe2\x80\xa6|Don't Save|Cancel"
+                                            : "Save|Don't Save|Cancel");
     if (b == 0)
-        return save_doc(d, false);
+        return save_doc(d, d->held);
     return b == 1;
 }
 
@@ -554,13 +584,7 @@ static void close_doc(struct doc *d)
 {
     if (!ask_save(d))
         return;
-    /* Frees the window with its text area, text and undo. The menus
-     * stay: every window shares them. */
-    tb_dispose_window(d->w);
-    d->in_use = false;
-    d->w = NULL;
-    d->t = NULL;
-    d->mark = NULL;
+    drop_doc(d);
     /* The last window closed ends GS/Edit: main's loop stops when no
      * document is open, and the memory goes back (Paul, 6 Dec 2026). */
 }
@@ -787,7 +811,7 @@ static void update(void)
     for (int i = 0; i < MAX_DOCS; i++) {
         struct doc *d = &docs[i];
         if (d->in_use)
-            tb_set_text(d->mark, d->read_only ? " read only "
+            tb_set_text(d->mark, d->read_only || d->held ? " read only "
                                  : tb_text_changed(d->t) ? " edited " : "");
     }
     struct doc *d = doc_for(tb_front_window());
@@ -799,6 +823,7 @@ static void update(void)
     tb_set_item(edit_menu, cut_item, change);
     tb_set_item(edit_menu, paste_item, change);
     tb_set_item(search_menu, replace_item, change);
+    tb_set_item(file_menu, save_item, d->held ? TB_ITEM_DISABLED : 0);
     tb_set_item(file_menu, revert_item,
                 d->path[0] && tb_text_changed(d->t) ? 0 : TB_ITEM_DISABLED);
 }

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><title>Oceanus</title>
+<ellipse cx="34" cy="57" rx="27" ry="4" fill="#1c1c24" opacity="0.28"/>
+<polygon points="4,46 30,38 60,44 34,54" fill="#c9d3dc"/>
+<polygon points="4,46 34,54 34,58 4,50" fill="#8e9aa6"/>
+<polygon points="34,54 60,44 60,48 34,58" fill="#5f6b78"/>
+<path d="M12,46 A20,20 0 0 1 52,46 Z" fill="#F5821F"/>
+<path d="M32,26 A20,20 0 0 1 52,46 L32,46 Z" fill="#c45f10"/>
+<path d="M16,44 A16,16 0 0 1 32,28 L32,31 A13,13 0 0 0 19,44 Z" fill="#ffb066"/>
+<path d="M15,46 A17,17 0 0 1 49,46 L45,46 A13,13 0 0 0 19,46 Z" fill="#1c1c24" opacity="0.18"/>
+<rect x="28" y="38" width="8" height="8" rx="1" fill="#2a1e18"/>
+<rect x="29" y="39" width="6" height="7" fill="#FDB827"/>
+<rect x="31.5" y="39" width="1" height="7" fill="#c98a12"/>
+<rect x="20" y="36" width="4" height="3" fill="#FDB827"/>
+<rect x="40" y="36" width="4" height="3" fill="#d99a1c"/>
+<rect x="31" y="14" width="2" height="13" fill="#5f6b78"/>
+<rect x="31" y="14" width="1" height="13" fill="#c9d3dc"/>
+<circle cx="32" cy="13" r="2.5" fill="#FDB827"/>
+<circle cx="31.3" cy="12.3" r="1" fill="#fff3c4"/>
+</svg>

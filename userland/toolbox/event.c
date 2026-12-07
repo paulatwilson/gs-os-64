@@ -19,6 +19,10 @@ static bool quit_given, quit_held, listening;
 static int modal_depth;
 static bool needs_paint = true;
 static tbx_painter painter;
+/* A press held in a window with a painter (TB_EVENT_MOUSE), and where
+ * the pointer last was. */
+static tb_window *mouse_window;
+static int mouse_x, mouse_y;
 
 /* Events waiting to be handed out (a resize, say), oldest first. */
 #define QUEUE 16
@@ -269,6 +273,7 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         quitting = true;
     if (quitting || !started)
         return false;
+    tbw_tell_held();
 
     bool forever = timeout_ms == TB_FOREVER;
     u64 give_up = forever ? 0 : gs_uptime() + timeout_ms;
@@ -377,6 +382,23 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
                 return true;
             continue;
         }
+        /* A press held in a painted window, given to the program
+         * (TB_EVENT_MOUSE): its moves and its letting go go there too. */
+        if ((in.kind == TBX_MOVED || in.kind == TBX_LET_GO) && mouse_window &&
+            in.window != mouse_window)
+            mouse_window = NULL;          /* gone since, or another window's */
+        if ((in.kind == TBX_MOVED || in.kind == TBX_LET_GO) && mouse_window) {
+            e->kind = TB_EVENT_MOUSE;
+            e->how = in.kind == TBX_MOVED ? TB_MOUSE_MOVED : TB_MOUSE_UP;
+            e->window = mouse_window;
+            e->x = in.kind == TBX_MOVED ? in.x : mouse_x;
+            e->y = in.kind == TBX_MOVED ? in.y : mouse_y;
+            mouse_x = e->x;
+            mouse_y = e->y;
+            if (in.kind == TBX_LET_GO)
+                mouse_window = NULL;
+            return true;
+        }
         /* Drag and drop: the press held, and drags over our windows. */
         if (in.kind == TBX_MOVED || in.kind == TBX_LET_GO || in.kind == TBX_DRAG_OVER) {
             int used = in.kind == TBX_MOVED ? tbw_moved(in.x, in.y, e)
@@ -413,6 +435,8 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             e->control = tbw_list_at(in.window, in.row, in.col, &e->item);
             e->rows = in.row;
             e->columns = in.col;
+            e->x = in.x;
+            e->y = in.y;
             return true;
         }
         if (in.kind == TBX_CLICK || in.kind == TBX_FOCUS_CLICK) {
@@ -432,6 +456,17 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             needs_paint = true;
             if (used == 2)
                 return true;
+            if (used == 0 && !focus_only && in.window && in.window->paint) {
+                mouse_window = in.window;    /* the program's own drawing: its click */
+                mouse_x = in.x;
+                mouse_y = in.y;
+                e->kind = TB_EVENT_MOUSE;
+                e->how = TB_MOUSE_DOWN;
+                e->window = in.window;
+                e->x = in.x;
+                e->y = in.y;
+                return true;
+            }
             continue;
         }
         /* Menus get the key first (an open menu takes every key;

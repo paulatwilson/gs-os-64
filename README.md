@@ -140,6 +140,15 @@ and the Toolbox for windowed programs.
   info bar. Winning starts a feast: the deck spills across the table and the
   court cards' gorilla, wisp and alien jump out and eat it, to our own 8-bit
   tune.
+- **Rex Rocket** (7 Dec 2026): a side-scrolling run-and-gun in `/Apps/Games/Rex Rocket`
+  (`userland/apps/rexrocket.c`, spec in `docs/rexrocket-spec.md`), in the spirit of
+  the early 90s shareware platformers, all our own. Four levels (text files in the
+  package's `Levels` folder) and a boss, drawn at 320 by 200 and scaled up by whole
+  steps. Run, jump, fire, duck, key cards, crates, cracked walls, conveyors, acid,
+  one-liners. Sound through Music Shop. New for every game: held keys
+  (`tb_key_held`, with the window server's new `WS_KEY_UP`). Shared game pieces in
+  `userland/apps/common/`: `chiptune.h` (tunes and effects) and `letters.h` (5 by 7
+  letters).
 - **Toolbox programs on the desktop** (Phase 4 stage 6, piece 3, 6 Dec 2026): in
   Desktop mode, `open PROGRAM` (for example `open gsedit notes.txt`) launches a
   Toolbox program in real windows, with dialogs and alerts centred over their

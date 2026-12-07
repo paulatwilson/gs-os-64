@@ -1,21 +1,37 @@
-# Titan Colony: game spec
+# Oceanus: game spec
 
 7 Dec 2026 · Draft 1, for Paul's review
 
 A colony builder set on Saturn's moon Titan, in the spirit of SimCity, and our own game. You land with a few people and a pile of crates, then grow the colony for as long as you like. There's no end and no win screen. The game is about managing resources: turning Titan's air, ice and lakes into everything people need, then reaching out to other moons for what Titan lacks.
 
+- **The design pack:** `docs/designs/oceanus.html`. Open it in a browser. It has the load screen, a playable mock-up of the game screen, the random map maker, the terrain tiles, the buildings, the colours and the icon. Online: https://claude.ai/artifact/TLLUsZcLuXebKCpDkeLedF
+- **The icon:** `docs/designs/oceanus-icon.svg`. It goes in the package as `/Apps/Games/Oceanus/Icon`.
+
 The science is real where we can make it real. Where the game bends it, this spec says **game licence**.
+
+## The story
+
+Shown on the load screen and at the start of a new game.
+
+> **2187.** Fusion power works, but it needs helium-3. Earth has almost none, and the Moon's supply is nearly mined out. Saturn's air holds more helium-3 than humanity could ever use, but Saturn is too far from Earth to mine without a base nearby.
+>
+> Titan is the only place out there where people could live. Its thick air blocks radiation, and you can walk outside with just a warm suit and an air mask, with no pressure suit. Its ice gives water, and its seas hold fuel.
+>
+> The ship **Oceanus** spent six years crossing to Saturn. It carries twelve colonists, a hold full of crates, and one job: build a home that can feed itself, then reach up and mine Saturn's sky. Earth's lights depend on it.
+
+The game opens with the Oceanus landing: twelve colonists and its crates of parts. The ship's hull becomes the colony's first building.
 
 ## Paul's decisions
 
 | Question | Decision |
 | --- | --- |
-| Name | Titan Colony |
+| Name | Oceanus, after the ship that lands the first colonists. Oceanus was the Titan of the great ocean |
 | Goal | None. Keep growing the colony |
 | Time | Real time, with pause and speed controls, as in SimCity |
 | View | Top-down tiles |
 | Later | A 3D fly-through of colonies and mines, as the test bed for Doom |
 | Focus | Resource management, built on real Titan science |
+| Map | Made at random for each new game. The game in progress can always be saved |
 
 ## Titan: the facts the game uses
 
@@ -58,6 +74,7 @@ The science is real where we can make it real. Where the game bends it, this spe
 | Parts | Workshops (plastics + carbon + metal) | Every building |
 | Rocket fuel | Fuel plant (methane + oxygen, or hydrogen + oxygen) | Ships to other moons |
 | Reactor fuel | Earth only | Reactors |
+| Helium-3 | Scoop ships dipping into Saturn's air | Export to Earth: the colony's main income, and the reason it exists |
 
 Every resource is stored, and stores have a limit, so you need tanks, silos and sheds.
 
@@ -121,9 +138,10 @@ Titan has almost no metal near the surface. That's why the colony has to reach o
 | Iapetus | One side is coated in dark, carbon-rich dust | Lots of carbon |
 | Phoebe | A dark, captured moon of rock and ice | **Metal.** Game licence: we don't know how much metal Phoebe has, but rock is our best bet |
 | Rhea, Dione, Tethys | Ice moons with old, cratered faces | Ice, and some rock (and so a little metal) in craters |
+| Saturn | Hydrogen and helium air, with helium-3 in it. No surface | The big aim. Scoop ships dip into the upper air, fill up, and climb back to the orbital depot. Needs a lot of rocket fuel and metal |
 | Earth | Everything, very slowly | Reactor fuel, rare parts, and settlers. Ships take years of game time, and you pay in exports |
 
-**Trade with Earth.** You export what's rare on Earth and cheap on Titan (heavy hydrocarbons, tholin chemicals, ring ice for science). You import reactor fuel and rare parts.
+**Trade with Earth.** You export helium-3 above all, plus what's rare on Earth and cheap on Titan (heavy hydrocarbons, tholin chemicals, ring ice for science). Earth's rating of the colony rises with every helium-3 shipment, and so does the flow of settlers. You import reactor fuel and rare parts.
 
 ## Dangers
 
@@ -168,6 +186,8 @@ None of these ends the game. The colony can shrink, but it can always rebuild.
 - **Overlays** (from the Reports menu): power, heat, pipes, morale, and danger.
 - **Reports:** a window for each resource, with charts of the last few seasons.
 
+**The map is made at random** for each new game, from a seed number. The seed goes in the save file. Lakes go to the north, dunes to the equator, and ice everywhere else, as on the real Titan.
+
 **Terrain tiles:** ice bedrock, dune sand, lake (methane), shore, crater, mountain (can't build), and old river channel (good for pipes).
 
 ## Sound
@@ -180,18 +200,39 @@ Our own pixel letters and our own art only (see the own-fonts rule). No font fil
 
 ## Saving
 
-The game saves the whole colony to one file, and loads it again. Autosave at the start of each Titan season. To confirm: where save files live.
+The game saves the whole colony to one file, and loads it again. Autosave at the start of each Titan season. Saves live in `Home/Settings/Oceanus/`, one file per colony (Paul's choice).
 
 ## Phases
 
 1. **Titan only.** Map, terrain, buildings, pipes and power, the core chains (ice, water, oxygen, power, food), people, time controls, saving.
 2. **Industry.** Plastics, ammonia, parts, storage limits, dangers, reports and overlays.
-3. **Space.** Launch pad, the system map, Hyperion, then the other moons, cargo routes, and trade with Earth.
+3. **Space.** Launch pad, the system map, Hyperion, then the other moons, cargo routes, trade with Earth, and helium-3 scooping at Saturn.
 4. **3D fly-through.** Fly a drone through the colony and the mines in first person. It's the test bed for the Doom port.
 
 ## Still to decide
 
-- Where save files live.
-- Whether the map is made at random or hand-drawn (or a choice of landing sites).
-- Starting kit: how many people and crates.
-- The look: colours and tile style. A design pack in `docs/designs/`, as for Ratbags, would settle this.
+- Starting kit: how many crates, and what's in them (twelve colonists is set by the story).
+
+## Phase 1 built (7 December 2026)
+
+The program is `userland/apps/oceanus.c`, with its parts in `userland/apps/oceanus/` (`art.h`, `world.h`, `score.h`, `audio.h`). It is on the disk as `Apps/Games/Oceanus`. It uses the Toolbox for the window, menus and dialogs, Ink for drawing, and Music Shop for the music and sounds.
+
+What works:
+
+- a title screen with the story, then a new colony on a random 128 × 128 map (the same seed gives the same map as the design pack);
+- thirteen buildings and tunnels, placed by clicking or dragging, and removed with a right-click (half the parts come back);
+- power, air, water, ice, methane, food and parts, people arriving and dying, day and night;
+- pause and three speeds, the whole-map view (Tab), and our own music (M);
+- saving and opening colonies in `Home/Settings/Oceanus/`, with an autosave each Titan day and on quitting. The last colony carries on at the next start.
+
+Simplified for now:
+
+- tunnels carry people, pipes and power all at once, and every building must link back to the hull by tunnel;
+- there are no seasons, dangers, overlays or reports yet. Those come in phase 2.
+
+Toolbox addition: windows with a painter now get `TB_EVENT_MOUSE` (down, moved, up) with `x` and `y` in points, for clicks that no control uses. Right-clicks (`TB_EVENT_CONTEXT`) now carry `x` and `y` too.
+
+Known niggles:
+
+- Return does nothing in the Open Colony list (the list takes the key). Clicking Open works.
+- Typing `open oceanus` doesn't find the game, as with the other games in `Apps/Games`.

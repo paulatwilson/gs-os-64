@@ -77,6 +77,7 @@ while (tb_next_event(&e, TB_FOREVER)) {
 - Quitting: `tb_quit()` ends the loop; `tb_cancel_quit()` says no to the system's request to quit.
 - Timers: `tb_set_timer(ms, repeat)` returns a number; `TB_EVENT_TIMER` says which one went off. `tb_stop_timer` stops one.
 - A time limit can be given instead of `TB_FOREVER`; if it runs out, the event is `TB_EVENT_NONE`.
+- **Held keys (7 Dec 2026, for games).** `tb_key_held(usb)` says whether a key is down now, by its USB number (`GS_USB_...` in `keyboard.h`; letters are 0x04 for A to 0x1d for Z), so it's the same key on any layout. The window server sends the front window `WS_KEY_UP` when a key is let go; the Toolbox keeps the rest. All keys count as let go when the window goes to the back. Always false in text. Keys still come as `TB_EVENT_KEY` too. Modifier keys (Shift, Ctrl, Alt, the system key) aren't tracked, as they never come as keys.
 - **Polite quit (`TB_EVENT_QUIT`, built after 0.8).** At logout, shutdown and restart the system asks Toolbox programs to quit before stopping them, so the editor can ask "Save changes?" (Paul's decisions, 5 Dec 2026):
   - The program gets `TB_EVENT_QUIT`. To quit, it does nothing more (or calls `tb_quit()`): the next `tb_next_event` returns false. To say no, it calls `tb_cancel_quit()`, and the logout or shutdown is called off with a line saying which program cancelled it.
   - While an alert or dialog is up, the program has as long as it needs (the Toolbox tells the system it's asking the user). Otherwise it gets 5 seconds, then it's stopped.

@@ -48,6 +48,11 @@ ink_colour saver_base_colour(float x, float y);
  * and putting part of such a copy back into the base. */
 u32  *saver_copy_base(void);
 void  saver_restore(const u32 *copy, float x, float y, float w, float h);
+/* Part of the base as dots (malloc'd, NULL if no memory; *w_dots and
+ * *h_dots its size), and putting such a piece back, into the base or on
+ * the screen (for one frame). Parts off the screen are skipped. */
+u32  *saver_take(float x, float y, float w, float h, int *w_dots, int *h_dots);
+void  saver_place(const u32 *piece, int w_dots, int h_dots, float x, float y, bool on_screen);
 /* The whole base mixed toward a colour, `keep` out of 256 left as it was. */
 void  saver_dim_base(ink_colour toward, int keep);
 /* Pixel art: rows of characters; each character found in `keys` is drawn
