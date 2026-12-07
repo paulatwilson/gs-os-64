@@ -29,7 +29,8 @@
 - **Seen in QEMU:** a blast, a leak and mending it, and the danger overlay on a crowded colony. Screenshots in `build/oceanus-shots/`.
 - **Mac only:** the harvester and ammonia plant are tested in the simulation test, not yet seen on screen.
 - **Morale** now starts from each home's own morale (`homes_mood` in `world.h`).
-- **Faint puff:** a leak's gas puff is hard to see; the blinking pink mark carries it. Could be made stronger if Paul wants.
+- **Smooth art (7 Dec 2026):** every building is now drawn by Ink in `oceanus/smooth.h` (curves, shading, soft shadows), kept as a picture for the current size and copied each frame. Moving parts (blades, flames, glows, leaks, frost) are drawn live. The old pixel sprites are gone from `art.h`. Tested in QEMU at 1x and 3x; CPU 1 to 2%. Not yet checked: the placing preview and night. The ground is still pixel art: next step. Sample sheets: `build/oceanus-art/`. The GPU plan is in `docs/gpu-handover.md`.
+- **Leak puff:** now drawn smooth and much easier to see.
 - **Two copies at once:** the desktop reopens apps at login, and a test disk gathered two copies of Oceanus. The OS's "one copy per person" (desktop-spec, step 5 bit 5) fixes this once it's merged. Nothing to do in Oceanus.
 - **Mouse wheel:** it can't zoom the map. The Toolbox doesn't pass wheel turns to programs (`TBX_WHEEL` stops in `event.c`). It would need a small add-only Toolbox event. Ask Paul first.
 

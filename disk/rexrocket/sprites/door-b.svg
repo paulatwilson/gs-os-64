@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" aria-label="door-b">
+<defs><linearGradient id="door" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a8d8ff"/><stop offset="0.5" stop-color="#40a0ff"/><stop offset="1" stop-color="#1a4a9a"/></linearGradient><linearGradient id="frame" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a9b4c8"/><stop offset="1" stop-color="#4c5664"/></linearGradient></defs>
+<rect width="16" height="16" fill="#181420"/><rect x="2" width="12" height="16" fill="url(#door)"/><rect x="0" y="0" width="2.2" height="16" rx="0.3" fill="url(#frame)" /><rect x="13.8" y="0" width="2.2" height="16" rx="0.3" fill="url(#frame)" />
+</svg>

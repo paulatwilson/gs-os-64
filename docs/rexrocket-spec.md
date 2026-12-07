@@ -1,6 +1,6 @@
 # Rex Rocket: game spec
 
-7 Dec 2026 · **Draft 2**, Paul's decisions from his first play. **Build step 1 built** (7 Dec): pushing, level 1 reworked, the test harness and the level checker. Waiting for Paul to play it.
+7 Dec 2026 · **Draft 2**, Paul's decisions from his first play. **Build steps 1 and 1b built** (7 Dec): pushing, level 1 reworked, the test harness and the level checker; then smooth SVG art filling the window. Waiting for Paul to play it.
 
 A side-scrolling platformer in the spirit of the early 90s shareware games (Duke Nukem, Commander Keen). Our own game: our own hero, villain, robots, city, art and music.
 
@@ -117,7 +117,7 @@ Rex's wrist computer, and his friend. In the spirit of the wrist computers and t
 
 - **The case:** chunky and home-made. Gaffer tape, safety pins, a studded strap, and band stickers (Easter eggs below).
 - **The screen:** amber phosphor, with scanlines and a slight flicker. It boots with a beep and types letter by letter, with chip-tune bleeps through Music Shop.
-- **Her face:** amber pixel art. An undercut with a spiky fringe, heavy eyeliner, a nose ring, a cheeky grin. She blinks, rolls her eyes and winks.
+- **Her face:** amber, on her screen. An undercut with a spiky fringe, heavy eyeliner, a nose ring, a cheeky grin. She blinks, rolls her eyes and winks.
 - **Her personality:** sharp, sarcastic, fiercely loyal. The brains to Rex's bluster.
 
 ### When she appears
@@ -140,12 +140,12 @@ Placeholders in the right spirit:
 
 Four stickers on Shrapnel's case, a tribute to Paul's favourite bands: **Depeche Mode, Pet Shop Boys, New Order, The Clash**.
 
-- The band names in our own pixel letters, on our own sticker shapes and colours. **No real logos and no album art** (they belong to the bands and their designers).
+- The band names in our own letters, on our own sticker shapes and colours. **No real logos and no album art** (they belong to the bands and their designers).
 - Shrapnel may drop a song title now and then as a nod. Titles only, never lyrics.
 
 ### The sticker close-up
 
-During any briefing, **Down, Down, S** turns Rex's wrist over: the back of Shrapnel's case, big and pixel-sharp, every sticker in detail. Shrapnel: *"Oi. Eyes up here."* (Paul writes)
+During any briefing, **Down, Down, S** turns Rex's wrist over: the back of Shrapnel's case, big and sharp, every sticker in detail. Shrapnel: *"Oi. Eyes up here."* (Paul writes)
 
 The combo is printed on a flyer in the record shop's window.
 
@@ -193,8 +193,11 @@ Big, shaded pictures of the characters, to show them off and show what GS/OS can
 
 ## Screen
 
-- Drawn at **320 by 200**: a play area of 320 by 176 (20 by 11 tiles of 16 points) and a 24-point bar along the bottom.
-- Scaled into the window by the largest whole zoom that fits, black round it.
+- Laid out at **320 by 200** game units: a play area of 320 by 176 (20 by 11 tiles of 16 units) and a 24-unit bar along the bottom.
+- **Fills the window at any size** (Paul, 7 Dec, step 1b), keeping the 16 by 10 shape: black bars only where the window's shape differs. Always 20 by 11 tiles.
+- **Smooth, not blocky** (Paul, 7 Dec: "same vibe, just less blocky and more GS/OS cool and slick"). Every tile, sprite, pick-up and layer of the backdrop is an SVG in the package's `Pictures` folder, made by `tools/rexrocket/sprites.py` in game units. Ink draws each once at the window's scale into a cache, then the game copies it each frame (flipped, upside down or flashed white as needed). A resize redraws the cache.
+- **Text in Ada.64**, GS/OS's own font (Paul's call), drawn by Ink.
+- A missing or broken picture shows the "bad file" screen with its name, never crashes.
 - **The bar:** health, score, key cards, the weapon in hand, chips and disks, the machine's picture, the level name.
 
 ## The levels
@@ -259,7 +262,7 @@ Robots as above. Chip 100, disk 100, cracked wall 50, crate 25, soda 50, pizza 1
 
 ## Rex's one-liners (Paul writes)
 
-Placeholders, in capitals in our 5 by 7 letters: level start ("TIME TO ROCK."), soda ("FIZZY. LIKE MY PERSONALITY."), pizza ("EXTRA CHEESE. EXTRA ME."), key card ("SHINY."), door ("ACCESS GRANTED. OBVIOUSLY."), crate ("SPECIAL DELIVERY."), hurt ("OW. RUDE."), dying ("I MEANT TO DO THAT."), hack done ("REX HAS LEFT THE BUILDING."), boss ("SCRAP METAL. NEXT.").
+Placeholders, in capitals in Ada.64: level start ("TIME TO ROCK."), soda ("FIZZY. LIKE MY PERSONALITY."), pizza ("EXTRA CHEESE. EXTRA ME."), key card ("SHINY."), door ("ACCESS GRANTED. OBVIOUSLY."), crate ("SPECIAL DELIVERY."), hurt ("OW. RUDE."), dying ("I MEANT TO DO THAT."), hack done ("REX HAS LEFT THE BUILDING."), boss ("SCRAP METAL. NEXT.").
 
 Shrapnel's lines and Rex's take turns: when she's talking, he doesn't.
 
@@ -277,7 +280,8 @@ In `tools/rexrocket/`, on Linux. Both #include the real `rexrocket.c` against th
 
 - **`harness.c`** plays the game from a script: hold keys, run steps, check where Rex and the tiles are, save pictures. Runs under the address and undefined-behaviour checkers. Scripts and small test levels are in `tests/`.
 - **`levelcheck.c`** explores a level as a player could, using the game's own `step_rex` for every move: walks, jumps of every height and length, running jumps, dropping through ledges, pushing crates. A state is where Rex stands, his key cards, and the map (crates move, doors open). It reports anything that can't be reached, and every dead end, one line per layout of crates.
-- **`artsheet.c`** draws draft 2's new art on five sheets at 3 times size: Shrapnel's briefing, the stickers on the back of her case, Maddox's shop, the weapons, and the people. The sprites are the game's own (`rexrocket/art.h`); the three scenes are first drafts for Paul's notes, and move into the game at steps 4 and 6. Pictures of the first pass: `build/rexrocket/draft2/art/`.
+- **`sprites.py`** writes the game's 66 pictures to `disk/rexrocket/sprites/`; the Makefile puts them in the package. The harness draws with them and Ink, so `shot name w h` saves the real game at any window size (after `make`, which builds the font).
+- The pixel art sheet (`artsheet.c`, `rexrocket/art.h`) was retired with step 1b. Its pictures are still in `build/rexrocket/draft2/art/`.
 - **`run.sh`**, from the top of the tree: builds both, runs the tests (test level 2 has a dead end on purpose and must fail), then checks the reworked levels. Level 1 takes about a second.
 
 Not checked yet: weapons (cracked walls, breaking crates), robots and health. They come in with the steps that add them.
@@ -288,7 +292,8 @@ So each piece can be played before the next:
 
 1. Pushable crates and steel boxes, and level 1 reworked. Rex unarmed. **Built 7 Dec, waiting for Paul to play.**
    - Close-ups (7 Dec): Rex, Shrapnel, Maddox, the stickers and the Reapers poster, as shaded SVGs ("Close-ups"). Waiting for Paul's notes.
-   - First art for the rest (7 Dec): Shrapnel's face (talking, blinking, winking), Maddox Grim and his tricorn, the three weapons (to pick up and held), their shots, the shop door, and drafts of the briefing, the sticker close-up and the shop. Waiting for Paul's notes.
+   - First art for the rest (7 Dec): Shrapnel's face, Maddox and his tricorn, the three weapons, their shots, the shop door, and drafts of the briefing, the sticker close-up and the shop. Drawn as pixel art, retired with 1b; each comes back as SVG with the step that uses it (2, 4 and 6).
+   - **1b, smooth art** (7 Dec): every picture redrawn as SVG, filling the window, text in Ada.64 ("Screen"). Tested in QEMU at 960 by 600 and zoomed to the full screen. Waiting for Paul to play.
 2. The weapons.
 3. Chips, disks, the machine and the bar.
 4. Shrapnel: briefings and tips.

@@ -1,10 +1,10 @@
 /* Rex Rocket on Linux, for the test harness and the level checker.
  *
  * The real game is #included whole, against the real GS/OS headers, so
- * the tools always test the code that ships. Only the calls the game
- * makes into GS/OS and the Toolbox are stood in for, below: level files
- * come from a folder on this machine, sound goes nowhere, and held keys
- * come from rr_keys. The window and menu calls are only used by the
+ * the tools always test the code that ships, and Ink is built in as it
+ * is on GS/OS. Only the calls into GS/OS and the Toolbox are stood in
+ * for, below: files come from folders on this machine (levels, pictures,
+ * the font), sound goes nowhere, and held keys come from rr_keys. The window and menu calls are only used by the
  * game's main(), which the tools never run. */
 #define main rexrocket_main
 #include "rexrocket.c"
@@ -13,8 +13,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static const char *rr_levels = "disk/rexrocket";   /* where 1.txt to 4.txt are */
+static const char *rr_pictures = "disk/rexrocket/sprites";
+static const char *rr_fonts = "build/fonts";       /* Ada.64.ttf, made by make */
 static bool rr_keys[256];                           /* held keys, by USB number */
 static FILE *rr_file;                               /* the one open file */
 static u64 rr_clock;
@@ -39,17 +42,41 @@ int gs_volume(struct gs_volume_info *info)
     return GS_OK;
 }
 
-/* "/Main Drive/Apps/Games/Rex Rocket/Levels/1.txt" reads rr_levels/1.txt. */
+/* Where a GS/OS path is on this machine: ".../Rex Rocket/Levels/1.txt" is
+ * rr_levels/1.txt; ".../Pictures/x.svg", rr_pictures/x.svg;
+ * ".../System/Fonts/Ada.64", rr_fonts/Ada.64.ttf. */
+static void rr_path(const char *path, char *real, usize size)
+{
+    const char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    if (strstr(path, "/Pictures/"))
+        snprintf(real, size, "%s/%s", rr_pictures, name);
+    else if (strstr(path, "/System/Fonts/"))
+        snprintf(real, size, "%s/%s.ttf", rr_fonts, name);
+    else
+        snprintf(real, size, "%s/%s", rr_levels, name);
+}
+
 int gs_open(const char *path, int mode, const char *type)
 {
     (void)mode, (void)type;
-    const char *name = strrchr(path, '/');
     char real[512];
-    snprintf(real, sizeof real, "%s/%s", rr_levels, name ? name + 1 : path);
+    rr_path(path, real, sizeof real);
     if (rr_file)
         return -1;
     rr_file = fopen(real, "rb");
     return rr_file ? 3 : -1;
+}
+int gs_info(const char *path, struct gs_file_info *info)
+{
+    char real[512];
+    struct stat st;
+    rr_path(path, real, sizeof real);
+    memset(info, 0, sizeof *info);
+    if (stat(real, &st) != 0)
+        return -1;
+    info->size = (u64)st.st_size;
+    return GS_OK;
 }
 i64 gs_read(int fd, void *buf, u64 len) { return fd == 3 && rr_file ? (i64)fread(buf, 1, len, rr_file) : -1; }
 int gs_close(int fd)
@@ -95,7 +122,7 @@ void tb_set_menu_bar(tb_window *w, tb_menu **menus, int count) { (void)w, (void)
 
 /* ---- Shared by the tools ---- */
 
-/* Set up the game's memory, as main() does. */
+/* Read the pictures and the font, as main() does. */
 static void rr_init(void)
 {
     static bool done;
@@ -103,14 +130,9 @@ static void rr_init(void)
         return;
     done = true;
     srand(1);
-    fb = calloc(VW * VH, 4);
-    far_layer = calloc(512 * PLAY_H, 4);
-    near_layer = calloc(512 * PLAY_H, 4);
-    if (!fb || !far_layer || !near_layer) {
-        fprintf(stderr, "out of memory\n");
-        exit(2);
-    }
-    palette_init();
+    pictures_ok = load_pictures();
+    if (!pictures_ok)
+        fprintf(stderr, "pictures: %s: %s\n", bad_file, bad_line);
 }
 
 /* Start level n, as the title screen does. False if the file is bad. */
@@ -156,24 +178,12 @@ static void rr_chunk(FILE *f, const char *type, const u8 *data, u32 n)
 }
 static bool rr_write_png(const char *path, u32 *px, int w, int h);
 
-/* Paint the game, as the window does. */
-static bool rr_save_png(const char *path, int zoom)
+/* Paint the game into a w by h canvas, as the window does. */
+static bool rr_save_png(const char *path, int w, int h)
 {
-    int w = VW * zoom, h = VH * zoom;
     u32 *px = malloc((usize)w * (usize)h * 4);
     ink_canvas c = {px, w, h, w, 1, 0, 0, 0, 0};
     paint(&c);
-    return rr_write_png(path, px, w, h);
-}
-
-/* The 320 by 200 picture as it is now, zoomed. */
-static bool rr_save_fb(const char *path, int zoom)
-{
-    int w = VW * zoom, h = VH * zoom;
-    u32 *px = malloc((usize)w * (usize)h * 4);
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
-            px[y * w + x] = fb[(y / zoom) * VW + x / zoom];
     return rr_write_png(path, px, w, h);
 }
 

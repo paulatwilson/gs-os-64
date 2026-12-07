@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" aria-label="girder-2">
+<defs><linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0d060"/><stop offset="0.3" stop-color="#d0a020"/><stop offset="1" stop-color="#3a2810"/></linearGradient></defs>
+<rect x="0.2" y="0.4" width="15.6" height="15.2" rx="0.8" fill="url(#beam)" stroke="#201810" stroke-width="0.6" /><path d="M1 4 L5 12 L9 4 L13 12 L15 8" stroke="#201810" stroke-width="1.2" fill="none" opacity="0.7"/><circle cx="2" cy="2.4" r="0.7" fill="#f0d060" stroke="#201810" stroke-width="0.35" /><circle cx="14" cy="2.4" r="0.7" fill="#f0d060" stroke="#201810" stroke-width="0.35" /><circle cx="2" cy="13.6" r="0.7" fill="#f0d060" stroke="#201810" stroke-width="0.35" /><circle cx="14" cy="13.6" r="0.7" fill="#f0d060" stroke="#201810" stroke-width="0.35" />
+</svg>

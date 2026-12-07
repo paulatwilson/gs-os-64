@@ -350,7 +350,7 @@ The first game (6 Dec 2026). Klondike, Windows-style. Paul's choices:
 The third game (7 Dec 2026), built overnight; every call was made without Paul and is listed in [rexrocket-spec.md](rexrocket-spec.md) with **(to check)** marks.
 
 - A side-scrolling run-and-gun, Duke Nukem and Commander Keen in spirit, our own hero (Rex), villain (Dr Sprocket), robots, city and tune.
-- Drawn at 320 by 200 into its own picture, then scaled into the window by the largest whole zoom that fits, black round it, so pixels stay square and the window can be resized or zoomed.
+- Laid out at 320 by 200 game units. Since draft 2's step 1b, everything is an SVG drawn by Ink at the window's own scale, filling the window at any size with black bars only where its shape differs. Each picture is drawn once into a cache per size and copied each frame, so Ink's cost is paid on a resize, not every frame. A cached tile covers every dot of its box, rounded up, so tiles meet with no seams at any scale.
 - Fixed steps of 1/60 s; positions in 1/256ths of a pixel.
 - Levels are text files in the package (`Levels/1.txt` to `4.txt`), so they can be changed in GS Edit. A bad file shows its line, never crashes.
 - **Held keys**, for every game: the window server now tells the front window when a key is let go (`WS_KEY_UP`, 17), and the Toolbox keeps which keys are down, `tb_key_held(usb)`, by USB key number, so it's the same key on any layout. All are let go when the window goes to the back. Doom will need the same.

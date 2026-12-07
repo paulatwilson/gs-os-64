@@ -185,7 +185,7 @@ $(BUILD)/user/userland/apps/ratbags.c.o: $(wildcard userland/apps/ratbags/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/rexrocket/*.txt) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+$(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
          $(BUILD)/sounds/Startup.wav $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -302,6 +302,9 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@$(MKVOL) icon $@ "Apps/Games/Rex Rocket" docs/designs/rexrocket-icon.svg
 	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Levels"
 	@for f in disk/rexrocket/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Levels/$${f##*/}" TXT || exit 1; done
+	@# Its pictures: SVGs drawn by tools/rexrocket/sprites.py, in the game's units.
+	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Pictures"
+	@for f in disk/rexrocket/sprites/*.svg; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Pictures/$${f##*/}" SVG || exit 1; done
 	@# Icons: the standard ones, then each app's own.
 	@$(MKVOL) folder $@ System/Icons
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \

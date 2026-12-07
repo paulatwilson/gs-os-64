@@ -1029,6 +1029,44 @@ Known: options (`--apps`) aren't handed over, so `open Scout --apps` with Scout 
 
 Not tested yet: a drop on a running app in Scout (it goes through `gs_spawn_on_desktop`, so it should hand over too); a file moved between `open` and the running copy opening it.
 
+### Piece 4, step 6: the Scrap (7 Dec 2026)
+
+Copy and paste between programs (the decision is under "Stage 6 (windows): decisions so far": one Scrap for each person, kept in memory by a small system program started by login; the Toolbox reaches it by letterbox, big copies go in a share). Today each program's Toolbox keeps its own (`textedit.c`).
+
+Built in four bits, each tested before the next:
+
+1. **The Scrap program and libgs calls** (`gs_scrap_put`, `gs_scrap_get`), with a small test command. Tested over serial between two shells.
+2. **The Toolbox uses it:** `tb_text_cut`, `tb_text_copy` and `tb_text_paste` go through libgs, so every app gets it unchanged; if the Scrap can't be reached, the program's own scrap as now. Tested between GS Edit and System Settings, and GUI and text copies; the 27 text runs byte for byte the same.
+3. **GS/Term's Paste** types the Scrap into the shell (no longer greyed).
+4. **Tidying:** logout, big copies, docs, the hand-test list.
+
+Copying from GS/Term stays for later, with selecting text by mouse.
+
+Decided:
+
+- **Question 77: the program is `System/Scrap`** (A), named as on the IIgs and in the Toolbox. Chosen over `Clipboard` (other systems' word) and `scrapkeeper` (clunky).
+- **Question 78: at logout the Scrap is emptied** (A). The Scrap program ends with the session; nothing is written to disk, so a copied password doesn't outlive it. Keeping it to the next login could be added inside the Scrap program alone later. Chosen over saving it in `Home/Settings` at logout and over keeping it running until shutdown.
+- **Found (not asked):** there is one session at a time on the whole computer (one `login`; serial and the screen are two ways into it, and extra shells belong to it), so one Scrap a person is one Scrap a session. At logout login stops every program the person runs (`stop_all`).
+- **Question 79: the Scrap runs as the person, like any app** (A). Login starts it in each session, as it does the task menu; its letterbox is `PERSON/APP` like every app's, found the way `open` finds a running app. Only the person's programs and the system may post. Logout ends it, which empties it (question 78). GS/Term (the system) can still reach it. Chosen over a system program with a plain letterbox `scrap`, started and stopped by login, and over one system program from start-up to shutdown told to empty at each logout (a lost message would show the last person's Scrap).
+- **Question 80: several kinds at once, each labelled with its file type** (A), as the IIgs Scrap Manager and classic Mac did. A copy may put in, say, TXT and a picture; a paste takes the kind it understands. The Toolbox puts in only TXT for now. Chosen over one kind at a time (a picture program couldn't offer its text too) and over plain text with no label (pictures would change the format).
+- **Question 81: the Scrap keeps its own copy** (A). A copy hands the kinds over in a share; the Scrap copies them into its own memory (counted against it, not the program copied from); a paste gets a read-only share back. Paste works after the program copied from has quit or crashed. Chosen over the program copied from keeping it and the Scrap asking it at paste time (lost if it quits; a frozen program hangs a paste; every app answering requests).
+- **Question 82: up to 64 MB a copy, the share limit** (A). Bigger says "Too big to copy" and the Scrap keeps what it had. No new limit. To check in QEMU how a big copy does at 512 MB (it's briefly there three times: the app, the share, the Scrap). Chosen over 16 MB (one more number) and 1 MB (Select All on a long file would fail).
+- **Question 83: bit 1 is tested with a real command for everyone** (B): showing the Scrap and putting a file into it from a shell, useful in CLI mode and on the serial line. Its name, options and help to design. Chosen over a test program kept in the tree (`claimtest`'s way) and one outside it.
+- **Question 84: the command is `scrap`** (A), with switches as `cat` has (letters together in any order). The word used everywhere else; no clash with the program `System/Scrap` (another folder, and the shell never runs system programs by name). Chosen over `clip` (a second word for one thing) and a pair such as `toscrap` and `fromscrap`.
+- **Question 85: a small set of switches** (A). `scrap` prints the Scrap's text ("The Scrap is empty." if none); `scrap FILE` puts a file's text in, replacing what was there (not text: "Only text can go in the Scrap for now"); `scrap -v` lists each kind and its size; `scrap -e` empties it. Chosen over adding `-t TYPE` now (nothing pastes pictures yet; it can come with them) and over only printing and putting in.
+
+### Piece 4, step 6, bit 1 built (7 Dec 2026): the Scrap program and `scrap`
+
+Built and tested in a copy (`$TMPDIR/opencode/scrap/work`, base beside it), not merged. Patch, test script and serial log in `build/scrap-bit1/` (`bit1.patch`, against the folder as of 14:20). No kernel change.
+
+- **`System/Scrap`** (source `userland/system/scrapserver.c`, since the command is already `scrap` in the build): login starts it after the task menu, as the person. It opens `PERSON/APP` (its own file's id); a second copy finds the name taken and ends. The Scrap is one share: a table (up to 8 kinds, each a file type, place and length), then the kinds. A copy's share is checked (the table read once, every kind inside the share) and copied into a new share of its own. A paste is given that share read only; if it can't be (a share has room for 4 holders), a copy of it.
+- **libgs** (`scrap.c`, `gs.h`): `gs_scrap_put(kinds, count)` (0 empties), `gs_scrap_get(type, &scrap)` and `gs_scrap_done`, `gs_scrap_list`. Each call posts a letter naming the caller's answer box (`PERSON/scrap.TASK`, opened the first time) and waits up to a second; answers must come from the Scrap and carry the call's number, and a late one's share is let go. `GS_ERR_NOT_FOUND`: the Scrap isn't running (or, for get, has none of that kind).
+- **`scrap`** (`userland/commands/scrap.c`), as question 85. A file counts as text as the system judges it (`ft_looks_like_text`, and no zero bytes). Text that doesn't end in a newline gets one when shown, so the prompt starts on its own line.
+
+Tested in QEMU (text, a fresh throwaway disk, `t1.py`): empty at first; `scrap "/Main Drive/Read Me"`, then `scrap -v` ("TXT 314 B") and `scrap` (the text); from shell 2 the same Scrap; the kernel refused ("Only text can go in the Scrap for now"), a folder, a missing file, `-e` with a file, two files; `-e`, `-ve`, `-v FILE`; `tasks` shows Scrap; after logout and login, empty.
+
+Not yet tested: a big copy (bit 4); the system (GS/Term) reaching the person's Scrap (bit 3 needs a way to name the person).
+
 ### People and groups as UUIDs: done (6 Dec 2026)
 
 Questions 64 to 66, built by the UUID index session. **Format version 4: run `make new-disk`.** Decided along the way (Paul's choices):

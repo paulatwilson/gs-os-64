@@ -84,6 +84,21 @@ static void sm_shadow(ink_canvas *c, float cx, float cy, float rx, float ry)
     sm_stop(&g, 0, 0x70000000); sm_stop(&g, .55f, 0x58000000); sm_stop(&g, 1, 0);
     sm_shade(c, P, NULL, &g);
 }
+/* A lamp's glow: brightest in the middle, fading to nothing at radius r. */
+static void sm_glow(ink_canvas *c, float cx, float cy, float r, u32 rgb, float alpha)
+{
+    if (alpha <= 0 || r <= 0)
+        return;
+    u32 a = (u32)((alpha > 1 ? 1 : alpha) * 255);
+    ink_clear_path(P);
+    sm_oval(P, cx, cy, r, r);
+    ink_gradient g = sm_rad(cx, cy, r, r, 0, 0);
+    sm_stop(&g, 0, a << 24 | rgb);
+    sm_stop(&g, .35f, (a * 3 / 5) << 24 | rgb);
+    sm_stop(&g, .7f, (a / 5) << 24 | rgb);
+    sm_stop(&g, 1, rgb);
+    sm_shade(c, P, NULL, &g);
+}
 /* The same for something square: rounded boxes, each a little bigger and fainter. */
 static void sm_box_shadow(ink_canvas *c, float x, float y, float w, float h, float r)
 {
@@ -990,6 +1005,6 @@ static void sm_marker(ink_canvas *c, float cx, float cy, u32 colour)
     ink_clear_path(P);
     sm_oval(P, cx, cy, 2.1f, 2.1f);
     ink_gradient g = sm_rad(cx, cy, 2.1f, 2.1f, -.4f, -.4f);
-    sm_stop(&g, 0, 0xffffffff); sm_stop(&g, .35f, INK_HEX(colour)); sm_stop(&g, 1, INK_HEX(colour) & 0xff808080u);
+    sm_stop(&g, 0, 0xffffffff); sm_stop(&g, .35f, INK_HEX(colour)); sm_stop(&g, 1, 0xff000000u | ((colour >> 1) & 0x7f7f7fu));
     sm_shade(c, P, NULL, &g);
 }

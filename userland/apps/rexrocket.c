@@ -10,10 +10,9 @@
 #include "gs.h"
 #include "ink.h"
 #include "toolbox.h"
+#include "math.h"
 #include "keyboard.h"
-#include "common/letters.h"
 #include "common/chiptune.h"
-#include "rexrocket/art.h"
 #include "rexrocket/score.h"
 
 enum { VW = 320, VH = 200, PLAY_H = 176, T = 16, FP = 256 };
@@ -38,15 +37,14 @@ struct shot { bool on; int x, y, vx, vy; };
 struct spark { int life, x, y, vx, vy; u32 colour; };
 struct pop { int life, x, y; char text[12]; };
 
-static u32 *fb;                        /* the 320 by 200 picture */
-static u32 *far_layer, *near_layer;    /* 512 by 176 each, repeating across */
-static u32 sky[PLAY_H];
-static u32 tile_art[128][T * T];       /* this theme's tiles */
 
 static char map[MAX_H][MAX_W];
 static u8 cracks[MAX_H][MAX_W];
 static int map_w, map_h, theme, level;
-static char level_name[32], bad_line[48];
+static char level_name[32], bad_line[96];
+static char bad_file[48];                /* the file that couldn't be read */
+static const char *bad_what = "BAD LEVEL FILE";
+static bool pictures_ok;
 
 static struct {
     int x, y, vx, vy, face, hp, hurt, cool, coyote, buffer, keys, anim;
@@ -171,8 +169,6 @@ static struct thing *new_thing(enum kind kind, int x, int y, int w, int h, int h
     return t;
 }
 
-static void build_tiles(void);
-static void build_backdrop(void);
 
 static bool load_level(void)
 {
@@ -282,8 +278,6 @@ static bool load_level(void)
     if (starts != 1 || (exits != 1 && !(exits == 0 && bosses == 1)) || !map_h)
         return false;
     bad_line[0] = 0;
-    build_tiles();
-    build_backdrop();
     return true;
 }
 
@@ -303,6 +297,8 @@ static void start_level(void)
     level_score = score;
     say_time = 0;
     if (!load_level()) {
+        snprintf(bad_file, sizeof bad_file, "LEVELS/%d.TXT", level);
+        bad_what = "BAD LEVEL FILE";
         scene = BAD_FILE;
         return;
     }
@@ -1076,396 +1072,262 @@ static void step(void)
     step_effects();
 }
 
+/* ---- Pictures ----
+ *
+ * Every picture is an SVG in the package's Pictures folder, made by
+ * tools/rexrocket/sprites.py, in the game's own units (a tile is 16 by
+ * 16). Ink draws each once at the window's scale, see-through where it's
+ * empty, and each frame copies it from there: smooth at any size, and as
+ * quick as copying. A picture is drawn again only when the scale
+ * changes. */
+
+enum {
+    P_REX_STAND, P_REX_RUN1, P_REX_RUN2, P_REX_RUN3, P_REX_JUMP, P_REX_DUCK,
+    P_WALKER1, P_WALKER2, P_DRONE1, P_DRONE2, P_TURRET,
+    P_SODA, P_PIZZA, P_FLOPPY, P_CARD_R, P_CARD_B, P_CARD_Y, P_BLASTER,
+    P_WALL, P_CRACKED = P_WALL + 4, P_GIRDER = P_CRACKED + 4, P_LEDGE = P_GIRDER + 4,   /* each + the theme */
+    P_CRATE = P_LEDGE + 4, P_STEEL, P_SPIKES, P_BELT, P_BELT_ARROW, P_ACID, P_DOOR_R = P_ACID + 3, P_DOOR_B, P_DOOR_Y,
+    P_EXIT, P_SHOT = P_EXIT + 2, P_BOLT, P_FLASH, P_MECH, P_FAR = P_MECH + 2, P_NEAR = P_FAR + 4, P_SKY = P_NEAR + 4, P_MOON = P_SKY + 4, P_LOGO,
+    LOOKS
+};
+static const char *const look_names[LOOKS] = {
+    "rex-stand", "rex-run1", "rex-run2", "rex-run3", "rex-jump", "rex-duck",
+    "walker-1", "walker-2", "drone-1", "drone-2", "turret",
+    "soda", "pizza", "floppy", "card-r", "card-b", "card-y", "blaster",
+    "wall-0", "wall-1", "wall-2", "wall-3", "cracked-0", "cracked-1", "cracked-2", "cracked-3",
+    "girder-0", "girder-1", "girder-2", "girder-3", "ledge-0", "ledge-1", "ledge-2", "ledge-3",
+    "crate", "steel", "spikes", "belt", "belt-arrow", "acid-0", "acid-1", "acid-2", "door-r", "door-b", "door-y",
+    "exit-0", "exit-1", "shot", "bolt", "flash", "mech-0", "mech-1",
+    "far-0", "far-1", "far-2", "far-3", "near-0", "near-1", "near-2", "near-3",
+    "sky-0", "sky-1", "sky-2", "sky-3", "moon", "logo",
+};
+
+/* A picture drawn at a size: k is 1 (as in the game) or 2 (twice as big). */
+struct drawn { u32 *px; int w, h; float scale; };
+static struct { ink_picture *pic; float w, h; struct drawn at[2]; } looks[LOOKS];
+static ink_font *font;
+
+/* Read every picture, and the font. False, with the reason in bad_line,
+ * if a picture can't be read. */
+static bool load_pictures(void)
+{
+    struct gs_volume_info volume;
+    char path[240], why[80];
+    gs_volume(&volume);
+    snprintf(path, sizeof path, "/%s/System/Fonts/Ada.64", volume.name);
+    font = ink_open_font(path, why, sizeof why);
+    for (int i = 0; i < LOOKS; i++) {
+        snprintf(path, sizeof path, "/%s/Apps/Games/Rex Rocket/Pictures/%s.svg", volume.name, look_names[i]);
+        looks[i].pic = ink_open_picture(path, why, sizeof why);
+        if (!looks[i].pic) {
+            snprintf(bad_file, sizeof bad_file, "PICTURES/%s.SVG", look_names[i]);
+            strlcpy(bad_line, why, sizeof bad_line);
+            return false;
+        }
+        ink_picture_size(looks[i].pic, &looks[i].w, &looks[i].h);
+    }
+    return true;
+}
+
 /* ---- Drawing ---- */
 
-static void pixel(int x, int y, u32 c)
+/* Where the game's 320 by 200 is on the window's canvas, and how big. */
+static struct {
+    ink_canvas *c;
+    float s;                           /* dots per game unit */
+    int ox, oy;                        /* where (0, 0) is, in dots */
+    int x0, y0, x1, y1;                /* draw only inside this, in dots */
+} view;
+
+static int dot_x(float x) { return view.ox + (int)floorf(x * view.s + 0.5f); }
+static int dot_y(float y) { return view.oy + (int)floorf(y * view.s + 0.5f); }
+
+/* Draw only inside this box (game units), or anywhere. */
+static void clip_to(float x, float y, float w, float h)
 {
-    if ((unsigned)x < VW && (unsigned)y < VH)
-        fb[y * VW + x] = c;
+    view.x0 = dot_x(x), view.y0 = dot_y(y), view.x1 = dot_x(x + w), view.y1 = dot_y(y + h);
+    if (view.x0 < 0) view.x0 = 0;
+    if (view.y0 < 0) view.y0 = 0;
+    if (view.x1 > view.c->width) view.x1 = view.c->width;
+    if (view.y1 > view.c->height) view.y1 = view.c->height;
 }
-static void box(int x, int y, int w, int h, u32 c)
+static void clip_all(void) { clip_to(0, 0, VW, VH); }
+
+/* `a` (0 to 256) of c over the dot d. Pictures' dots have their colour
+ * already scaled by how solid they are, so `over` adds; a plain colour
+ * is mixed. */
+static u32 over(u32 d, u32 s)
 {
-    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = x + w > VW ? VW : x + w, y1 = y + h > VH ? VH : y + h;
-    for (int j = y0; j < y1; j++)
+    u32 a = s >> 24;
+    if (a == 255)
+        return s;
+    u32 out = 0xff000000u;
+    for (int shift = 0; shift < 24; shift += 8)
+        out |= (((s >> shift) & 255) + ((d >> shift) & 255) * (255 - a) / 255) << shift;
+    return out;
+}
+static u32 mix_in(u32 d, u32 c, int a)
+{
+    u32 out = 0xff000000u;
+    for (int shift = 0; shift < 24; shift += 8) {
+        int dv = (d >> shift) & 255, cv = (c >> shift) & 255;
+        out |= (u32)(dv + (cv - dv) * a / 256) << shift;
+    }
+    return out;
+}
+
+/* A box in game units, `a` (out of 256) solid. */
+static void shade(float x, float y, float w, float h, u32 c, int a)
+{
+    int x0 = dot_x(x), y0 = dot_y(y), x1 = dot_x(x + w), y1 = dot_y(y + h);
+    if (x0 < view.x0) x0 = view.x0;
+    if (y0 < view.y0) y0 = view.y0;
+    if (x1 > view.x1) x1 = view.x1;
+    if (y1 > view.y1) y1 = view.y1;
+    for (int j = y0; j < y1; j++) {
+        u32 *row = view.c->pixels + (usize)j * (usize)view.c->stride;
         for (int i = x0; i < x1; i++)
-            fb[j * VW + i] = c;
-}
-/* A see-through box: a is how much of c, out of 256. */
-static void shade(int x, int y, int w, int h, u32 c, int a)
-{
-    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = x + w > VW ? VW : x + w, y1 = y + h > VH ? VH : y + h;
-    for (int j = y0; j < y1; j++)
-        for (int i = x0; i < x1; i++) {
-            u32 d = fb[j * VW + i];
-            u32 r = (((d >> 16) & 255) * (256 - a) + ((c >> 16) & 255) * a) >> 8;
-            u32 g = (((d >> 8) & 255) * (256 - a) + ((c >> 8) & 255) * a) >> 8;
-            u32 b = ((d & 255) * (256 - a) + (c & 255) * a) >> 8;
-            fb[j * VW + i] = 0xff000000u | r << 16 | g << 8 | b;
-        }
-}
-static int text_width(const char *s, int size) { return (int)strlen(s) * 6 * size - size; }
-static void text(int x, int y, const char *s, int size, u32 c)
-{
-    for (; *s; s++, x += 6 * size) {
-        const char *g = game_letter((u8)*s);
-        if (g)
-            for (int i = 0; i < 35; i++)
-                if (g[i] == '#')
-                    box(x + i % 5 * size, y + i / 5 * size, size, size, c);
+            row[i] = a >= 256 ? c : mix_in(row[i], c, a);
     }
 }
-static void text_shadow(int x, int y, const char *s, int size, u32 c)
+static void box(float x, float y, float w, float h, u32 c) { shade(x, y, w, h, c, 256); }
+
+/* Smooth shapes, through Ink (which works in points). */
+static float pt(int dots) { return (float)dots / (float)view.c->scale; }
+static void rounded(float x, float y, float w, float h, float r, u32 c)
 {
-    text(x + size, y + size, s, size, 0xff0a0812);
+    float k = view.s / (float)view.c->scale;
+    ink_round_rect(view.c, pt(dot_x(x)), pt(dot_y(y)), w * k, h * k, r * k, c);
+}
+static void dot(float x, float y, float r, u32 c)
+{
+    float k = view.s / (float)view.c->scale;
+    ink_circle(view.c, pt(dot_x(x)), pt(dot_y(y)), r * k, c);
+}
+
+/* Text in Ada.64, GS/OS's own font: `size` as the old letters were (1
+ * is 7 units tall), its top at y. */
+static float em(int size) { return 9.4f * (float)size; }
+static float text_width(const char *s, int size) { return font ? ink_text_width(font, em(size), s) : 0; }
+static void text(float x, float y, const char *s, int size, u32 c)
+{
+    if (font)
+        ink_text(view.c, font, em(size) * view.s / (float)view.c->scale, pt(dot_x(x)), pt(dot_y(y + 7.0f * (float)size)), s, c);
+}
+static void text_shadow(float x, float y, const char *s, int size, u32 c)
+{
+    text(x + 0.8f * (float)size, y + 0.8f * (float)size, s, size, 0xff0a0812);
     text(x, y, s, size, c);
 }
-static void centred(int y, const char *s, int size, u32 c) { text_shadow((VW - text_width(s, size)) / 2, y, s, size, c); }
+static void centred(float y, const char *s, int size, u32 c) { text_shadow((VW - text_width(s, size)) / 2, y, s, size, c); }
 
-/* A sprite at x, y (screen pixels); `tint` replaces 'c'; `white` flashes it. */
-static void sprite(const struct sprite *sp, int x, int y, bool flip, u32 tint, bool white, int scale)
+/* Picture `id`, its top left at x, y (game units), k times its size. */
+enum { FLIP = 1, UPSIDE_DOWN = 2, WHITE = 4 };
+static void draw_at(int id, float x, float y, int k, int how)
 {
-    for (int j = 0; j < sp->h; j++)
-        for (int i = 0; i < sp->w; i++) {
-            char ch = sp->rows[j][flip ? sp->w - 1 - i : i];
-            if (ch == '.')
+    struct drawn *d = &looks[id].at[k - 1];
+    if (!d->px || d->scale != view.s) {
+        free(d->px);
+        d->w = (int)ceilf(looks[id].w * view.s * (float)k);
+        d->h = (int)ceilf(looks[id].h * view.s * (float)k);
+        d->px = calloc((usize)d->w * (usize)d->h, 4);
+        d->scale = view.s;
+        if (!d->px)
+            return;
+        /* Big enough to cover every dot of its box, so tiles meet with
+         * no seams at any scale (the box is rounded up to whole dots). */
+        float fw = (float)d->w / looks[id].w, fh = (float)d->h / looks[id].h, fit = fw > fh ? fw : fh;
+        ink_canvas c;
+        ink_canvas_init(&c, d->px, d->w, d->h, d->w, 1);
+        ink_draw_picture(&c, looks[id].pic, 0, 0, looks[id].w * fit, looks[id].h * fit, 1);
+    }
+    int dx = dot_x(x), dy = dot_y(y);
+    int i0 = view.x0 - dx > 0 ? view.x0 - dx : 0, i1 = view.x1 - dx < d->w ? view.x1 - dx : d->w;
+    int j0 = view.y0 - dy > 0 ? view.y0 - dy : 0, j1 = view.y1 - dy < d->h ? view.y1 - dy : d->h;
+    for (int j = j0; j < j1; j++) {
+        const u32 *src = d->px + (usize)(how & UPSIDE_DOWN ? d->h - 1 - j : j) * (usize)d->w;
+        u32 *row = view.c->pixels + (usize)(dy + j) * (usize)view.c->stride + dx;
+        for (int i = i0; i < i1; i++) {
+            u32 s = src[how & FLIP ? d->w - 1 - i : i], a = s >> 24;
+            if (!a)
                 continue;
-            u32 c = ch == 'c' && tint ? tint : palette[(int)ch];
-            if (!c)
-                continue;
-            if (white)
-                c = ch == 'k' ? 0xffffffff : 0xffffe0e0;
-            if (scale == 1)
-                pixel(x + i, y + j, c);
-            else
-                box(x + i * scale, y + j * scale, scale, scale, c);
+            if (how & WHITE)
+                s = a << 24 | a << 16 | a << 8 | a;
+            row[i] = over(row[i], s);
         }
+    }
 }
+static void draw(int id, float x, float y, int how) { draw_at(id, x, y, 1, how); }
 
-/* Tiles: drawn once per level into tile_art for its theme. */
-static u32 *tile_px;
-static void tpx(int x, int y, u32 c)
-{
-    if ((unsigned)x < T && (unsigned)y < T)
-        tile_px[y * T + x] = c;
-}
-static void tbox(int x, int y, int w, int h, u32 c)
-{
-    for (int j = y; j < y + h; j++)
-        for (int i = x; i < x + w; i++)
-            tpx(i, j, c);
-}
-struct theme_colours { u32 wall, hi, lo, mortar, beam, beam_hi, sky_top, sky_low; };
-static const struct theme_colours themes[] = {
-    {0xff6a4a7a, 0xff8c6aa0, 0xff47305a, 0xff2a1c38, 0xffe0a030, 0xffffd070, 0xff0d0624, 0xff8a2f6a},
-    {0xff4a5e3c, 0xff6a7f52, 0xff2f3d26, 0xff1c2618, 0xff7a8a90, 0xffaabbc0, 0xff070a07, 0xff1d2a1a},
-    {0xff5a6070, 0xff7c8496, 0xff3a3f4c, 0xff23262f, 0xffd0a020, 0xfff0d060, 0xff12131a, 0xff3a2a3a},
-    {0xff3c3458, 0xff5a5080, 0xff26203a, 0xff14101f, 0xffb0b8c8, 0xffe0e8f0, 0xff03030b, 0xff2a1650},
-};
-static void build_tiles(void)
-{
-    const struct theme_colours *p = &themes[theme];
-    memset(tile_art, 0, sizeof tile_art);
-    /* Wall: bricks (city, sewer, tower) or panels (factory). */
-    tile_px = tile_art['#'];
-    if (theme == 2) {
-        tbox(0, 0, 16, 16, p->wall);
-        tbox(0, 0, 16, 1, p->hi);
-        tbox(0, 0, 1, 16, p->hi);
-        tbox(15, 0, 1, 16, p->lo);
-        tbox(0, 15, 16, 1, p->lo);
-        tpx(3, 3, p->lo); tpx(12, 3, p->lo); tpx(3, 12, p->lo); tpx(12, 12, p->lo);
-    } else
-        for (int j = 0; j < 2; j++) {
-            int y = j * 8;
-            tbox(0, y, 16, 8, p->mortar);
-            tbox(0, y, 16, 7, p->wall);
-            tbox(0, y, 16, 1, p->hi);
-            tbox(0, y + 6, 16, 1, p->lo);
-            tbox(j ? 4 : 12, y, 1, 7, p->mortar);
-        }
-    /* Cracked wall: the wall, with cracks. */
-    memcpy(tile_art['%'], tile_art['#'], sizeof tile_art['#']);
-    tile_px = tile_art['%'];
-    static const u8 crack[][2] = {{7, 1}, {7, 2}, {6, 3}, {6, 4}, {7, 5}, {8, 6}, {8, 7}, {9, 8}, {8, 9},
-                                  {7, 10}, {7, 11}, {6, 12}, {10, 8}, {11, 9}, {12, 9}, {5, 4}, {4, 5}, {3, 5}};
-    for (unsigned i = 0; i < sizeof crack / sizeof crack[0]; i++)
-        tpx(crack[i][0], crack[i][1], 0xff0c0810);
-    /* Girder. */
-    tile_px = tile_art['='];
-    tbox(0, 0, 16, 16, p->beam);
-    tbox(0, 0, 16, 2, p->beam_hi);
-    tbox(0, 14, 16, 2, 0xff201810);
-    for (int i = 0; i < 16; i += 4) {
-        tbox(i, 4 + (i / 4 % 2) * 5, 4, 1, 0xff201810);
-    }
-    tpx(2, 3, p->beam_hi); tpx(13, 3, p->beam_hi); tpx(2, 11, p->beam_hi); tpx(13, 11, p->beam_hi);
-    /* Ledge: a thin plank. */
-    tile_px = tile_art['-'];
-    tbox(0, 0, 16, 4, p->beam);
-    tbox(0, 0, 16, 1, p->beam_hi);
-    tbox(0, 4, 16, 1, 0xff100c14);
-    tbox(2, 5, 2, 3, p->lo);
-    tbox(12, 5, 2, 3, p->lo);
-    /* Crate. */
-    tile_px = tile_art['C'];
-    tbox(0, 0, 16, 16, 0xff3a2210);
-    tbox(1, 1, 14, 14, 0xffb07a3c);
-    tbox(1, 1, 14, 2, 0xffd8a060);
-    tbox(1, 13, 14, 2, 0xff7a4e22);
-    for (int i = 2; i < 14; i++) {
-        tpx(i, i, 0xff7a4e22);
-        tpx(15 - i, i, 0xff7a4e22);
-    }
-    tbox(6, 6, 4, 4, 0xffd8a060);
-    tpx(7, 7, 0xff3a2210);
-    /* Steel box: riveted plates, nothing breaks it. */
-    tile_px = tile_art['K'];
-    tbox(0, 0, 16, 16, 0xff1c2028);
-    tbox(1, 1, 14, 14, 0xff6c7888);
-    tbox(1, 1, 14, 1, 0xffb8c4d4);
-    tbox(1, 1, 1, 14, 0xff9aa6b6);
-    tbox(1, 14, 14, 1, 0xff3e4652);
-    tbox(14, 1, 1, 14, 0xff4c5664);
-    tbox(3, 7, 10, 2, 0xff4c5664);
-    tbox(3, 7, 10, 1, 0xff9aa6b6);
-    for (int j = 0; j < 2; j++)
-        for (int i = 0; i < 2; i++) {
-            tpx(3 + i * 9, 3 + j * 9, 0xffdce4ee);
-            tpx(4 + i * 9, 4 + j * 9, 0xff2a3038);
-        }
-    /* Spikes. */
-    tile_px = tile_art['^'];
-    tbox(0, 13, 16, 3, 0xff4a4f60);
-    for (int s = 0; s < 4; s++)
-        for (int j = 0; j < 9; j++) {
-            int half = j / 3;
-            tbox(s * 4 + 2 - half, 4 + j, half * 2 + 1, 1, j < 2 ? 0xffffffff : 0xffc8d0e0);
-        }
-}
+/* ---- The scenes ---- */
 
-/* Tiles that move, drawn each frame. */
-static void draw_tile(int x, int y, char c)
+/* Each tile, at x, y on the screen (game units). */
+static void draw_tile(float x, float y, char c)
 {
-    if (tile_art[(int)c][0] || tile_art[(int)c][T * T - 1] || c == '-' || c == '^') {
-        const u32 *src = tile_art[(int)c];
-        for (int j = 0; j < T; j++) {
-            int yy = y + j;
-            if ((unsigned)yy >= PLAY_H)
-                continue;
-            for (int i = 0; i < T; i++) {
-                u32 v = src[j * T + i];
-                if (v && (unsigned)(x + i) < VW)
-                    fb[yy * VW + x + i] = v;
-            }
-        }
-        return;
-    }
     switch (c) {
+    case '#': draw(P_WALL + theme, x, y, 0); break;
+    case '%': draw(P_CRACKED + theme, x, y, 0); break;
+    case '=': draw(P_GIRDER + theme, x, y, 0); break;
+    case '-': draw(P_LEDGE + theme, x, y, 0); break;
+    case 'C': draw(P_CRATE, x, y, 0); break;
+    case 'K': draw(P_STEEL, x, y, 0); break;
+    case '^': draw(P_SPIKES, x, y, 0); break;
+    case '~': draw(P_ACID + (steps / 8) % 3, x, y, 0); break;
     case '<':
-    case '>': {
-        box(x, y, 16, 16, 0xff22242c);
-        box(x, y, 16, 3, 0xff3c404c);
-        box(x, y + 13, 16, 3, 0xff111218);
+    case '>': {                        /* the belt, its arrows sliding along */
+        draw(P_BELT, x, y, 0);
         int off = (steps / 3) % 8;
         if (c == '<')
             off = 7 - off;
-        for (int k = -1; k < 3; k++) {
-            int cx = x + k * 8 + off;
-            for (int j = 0; j < 4; j++) {
-                int d = c == '>' ? j : 3 - j;
-                box(cx + d, y + 5 + j, 2, 1, 0xffffcc33);
-                box(cx + d, y + 11 - j, 2, 1, 0xffffcc33);
-            }
-        }
-        break;
-    }
-    case '~': {
-        box(x, y + 3, 16, 13, 0xff2a8a1a);
-        for (int i = 0; i < 16; i++) {
-            int w = ((x + i) / 2 + steps / 6) % 6;
-            int top = w < 3 ? w : 6 - w;
-            box(x + i, y + 1 + top, 1, 2, 0xff7dff4a);
-        }
-        if ((steps / 8 + x / 16) % 9 == 0)
-            box(x + (x / 16 * 5) % 12 + 2, y + 6, 2, 2, 0xffc8ff9a);
+        clip_to(x, y, T, T);
+        for (int k = -1; k < 3; k++)
+            draw(P_BELT_ARROW, x + (float)(k * 8 + off), y, c == '<' ? FLIP : 0);
+        clip_all();
         break;
     }
     case 'R':
     case 'B':
-    case 'Y': {
-        u32 col = c == 'R' ? 0xffff4050 : c == 'B' ? 0xff40a0ff : 0xffffd030;
-        box(x, y, 16, 16, 0xff181420);
-        box(x + 2, y, 12, 16, col);
+    case 'Y':
+        draw(c == 'R' ? P_DOOR_R : c == 'B' ? P_DOOR_B : P_DOOR_Y, x, y, 0);
         for (int j = 0; j < 16; j += 4)
-            shade(x + 2, y + (j + steps / 4) % 16, 12, 2, 0xffffffff, 110);
-        box(x, y, 2, 16, 0xff6c7686);
-        box(x + 14, y, 2, 16, 0xff6c7686);
+            shade(x + 2, y + (float)((j + steps / 4) % 16), 12, 2, 0xffffffff, 90);
+        break;
+    case 'E':                          /* a door two tiles tall, on this tile's floor */
+        draw(P_EXIT + (steps / 20) % 2, x - 1, y - 16, 0);
         break;
     }
-    case 'E': {
-        /* The exit: a door two tiles tall, standing on this tile's floor. */
-        box(x - 1, y - 16, 18, 32, 0xff6c7686);
-        box(x + 1, y - 14, 14, 30, 0xff0a0a12);
-        box(x + 2, y - 13, 12, 28, (steps / 20) % 2 ? 0xff1c3a24 : 0xff163020);
-        for (int j = 0; j < 5; j++) {   /* an arrow, pointing up */
-            box(x + 8 - j, y - 9 + j, j * 2, 1, 0xff61ff7a);
-        }
-        box(x + 7, y - 4, 2, 6, 0xff61ff7a);
-        break;
-    }
-    }
-}
-
-static void build_backdrop(void)
-{
-    const struct theme_colours *p = &themes[theme];
-    for (int y = 0; y < PLAY_H; y++) {
-        int a = y * 256 / PLAY_H;
-        u32 t = p->sky_top, b = p->sky_low;
-        u32 r = (((t >> 16) & 255) * (256 - a) + ((b >> 16) & 255) * a) >> 8;
-        u32 g = (((t >> 8) & 255) * (256 - a) + ((b >> 8) & 255) * a) >> 8;
-        u32 bl = ((t & 255) * (256 - a) + (b & 255) * a) >> 8;
-        sky[y] = 0xff000000u | r << 16 | g << 8 | bl;
-    }
-    memset(far_layer, 0, 512 * PLAY_H * 4);
-    memset(near_layer, 0, 512 * PLAY_H * 4);
-    u32 seed = 12345u + (u32)level * 777u;
-#define RND(n) ((seed = seed * 1103515245u + 12345u), (int)((seed >> 16) % (u32)(n)))
-    for (int layer = 0; layer < 2; layer++) {
-        u32 *l = layer ? near_layer : far_layer;
-        int x = 0;
-        while (x < 512) {
-            int w, h;
-            u32 body, light;
-            if (theme == 0 || theme == 3) {
-                w = 20 + RND(36);
-                h = layer ? 30 + RND(60) : 50 + RND(80);
-                if (theme == 3)
-                    h = layer ? 6 + RND(20) : 20 + RND(40);
-                body = layer ? 0xff1a1230 : 0xff2a1d4a;
-                light = layer ? (RND(2) ? 0xffff7ad5 : 0xff7ef9ff) : 0xffffd36b;
-                if (theme == 3)
-                    body = layer ? 0xff0e0a1e : 0xff1a1236;
-            } else if (theme == 1) {
-                w = 40 + RND(40);
-                h = layer ? 40 + RND(50) : PLAY_H;
-                body = layer ? 0xff22301e : 0xff141c12;
-                light = 0xff3c5232;
-            } else {
-                w = 30 + RND(40);
-                h = layer ? 50 + RND(70) : 90 + RND(60);
-                body = layer ? 0xff262a36 : 0xff1c1e28;
-                light = 0xff6a4a28;
-            }
-            if (x + w > 512)
-                w = 512 - x;
-            for (int j = PLAY_H - h; j < PLAY_H; j++)
-                for (int i = x; i < x + w; i++) {
-                    u32 c = body;
-                    int lx = i - x, ly = j - (PLAY_H - h);
-                    if (theme == 0 || theme == 3) {
-                        if (lx > 2 && lx < w - 2 && lx % 5 < 2 && ly % 6 > 2 && ly > 3 &&
-                            ((u32)(i * 7 + j * 13 + layer) % 11) < (layer ? 2 : 3))
-                            c = light;
-                    } else if (theme == 1) {
-                        if (layer == 0)
-                            c = ((j / 6 + (i / 12) % 2) % 2 == 0 && ((i + (j / 6 % 2) * 6) % 12 == 0)) ||
-                                        j % 6 == 0
-                                    ? 0xff0e140c
-                                    : body;
-                        else if (ly < 6)
-                            c = light;     /* a pipe's top edge */
-                        else if (lx % 16 == 0 && ly % 10 < 2)
-                            c = 0xff52704a;
-                    } else {
-                        if (layer == 0 && (lx % 10 == 0 || ly % 10 == 0 || (lx + ly) % 10 == 0))
-                            c = 0xff262a38;
-                        if (layer == 1 && ly < 4 && (lx / 4) % 2)
-                            c = light;
-                    }
-                    l[j * 512 + i] = c;
-                }
-            x += w + (theme == 1 && layer ? 30 + RND(60) : RND(10));
-        }
-    }
-    /* Stars and a moon for the night skies; pipes stay dark. */
-    if (theme == 0 || theme == 3)
-        for (int i = 0; i < 70; i++) {
-            int sx = RND(512), sy = RND(PLAY_H - 40);
-            if (!far_layer[sy * 512 + sx])
-                far_layer[sy * 512 + sx] = 0xffc8c8e8 - (u32)RND(3) * 0x202020;
-        }
-#undef RND
 }
 
 static void draw_backdrop(void)
 {
-    for (int y = 0; y < PLAY_H; y++) {
-        u32 *row = fb + y * VW;
-        const u32 *f = far_layer + y * 512, *n = near_layer + y * 512;
-        int fo = cam_x / 4, no = cam_x / 2;
-        for (int x = 0; x < VW; x++) {
-            u32 c = n[(x + no) & 511];
-            if (!c)
-                c = f[(x + fo) & 511];
-            row[x] = c ? c : sky[y];
-        }
+    draw(P_SKY + theme, 0, 0, 0);
+    if (theme == 0 && scene != TITLE && scene != WIN)
+        draw(P_MOON, 240 - (float)(cam_x / 16), 14, 0);
+    for (int layer = 0; layer < 2; layer++) {
+        float off = (float)((cam_x / (layer ? 2 : 4)) % 512);
+        draw((layer ? P_NEAR : P_FAR) + theme, -off, 0, 0);
+        draw((layer ? P_NEAR : P_FAR) + theme, 512 - off, 0, 0);
     }
-    if (theme == 0 && scene != TITLE && scene != WIN)   /* the moon */
-        for (int j = -14; j <= 14; j++)
-            for (int i = -14; i <= 14; i++)
-                if (i * i + j * j <= 196) {
-                    int x = 260 - cam_x / 16 + i, y = 34 + j;
-                    if ((unsigned)x < VW && fb[y * VW + x] == sky[y])
-                        fb[y * VW + x] = (i + 4) * (i + 4) + (j - 3) * (j - 3) < 30 ? 0xffe8d8a0 : 0xfffff0c0;
-                }
     if (theme == 3 && (steps % 400) < 6)  /* lightning */
         shade(0, 0, VW, PLAY_H, 0xffd8d0ff, 70);
 }
 
-static void draw_boss(struct thing *t, int x, int y)
+static void draw_boss(struct thing *t, float x, float y)
 {
-    bool white = t->flash > 0 && t->flash % 2;
-    u32 body = white ? 0xffffffff : 0xff5a6478, dark = white ? 0xffe0e0e0 : 0xff343a4a,
-        hi = white ? 0xffffffff : 0xff8c96aa;
-    int step = (steps / 8) % 2;
-    /* Legs. */
-    box(x + 6, y + 30 + step, 10, 14 - step, dark);
-    box(x + 28, y + 30 + (1 - step), 10, 14 - (1 - step), dark);
-    box(x + 3, y + 40, 16, 4, body);
-    box(x + 25, y + 40, 16, 4, body);
-    /* Body. */
-    box(x + 2, y + 12, 40, 22, 0xff16121c);
-    box(x + 3, y + 13, 38, 20, body);
-    box(x + 3, y + 13, 38, 2, hi);
-    for (int i = 0; i < 5; i++)
-        box(x + 6 + i * 7, y + 27, 4, 4, (steps / 6 + i) % 5 == 0 ? 0xffff2f45 : 0xffffcc33);
-    /* Cannon arm, on the side it faces. */
-    int ax = t->face > 0 ? x + 36 : x - 6;
-    box(ax, y + 16, 14, 6, dark);
-    box(t->face > 0 ? ax + 10 : ax, y + 15, 4, 8, 0xff16121c);
-    /* The cockpit: Dr Sprocket in a glass dome. */
-    box(x + 12, y + 2, 20, 12, 0xff16121c);
-    box(x + 13, y + 3, 18, 10, 0xff3a6080);
-    box(x + 18, y + 5, 8, 7, 0xffc8e080);     /* his face, a bit green */
-    box(x + 18, y + 4, 8, 2, 0xffe8e8f0);      /* white hair */
-    box(x + 19, y + 7, 2, 1, 0xff16121c);
-    box(x + 23, y + 7, 2, 1, 0xff16121c);
-    box(x + 20, y + 10, 4, 1, 0xff6a1020);
-    shade(x + 13, y + 3, 6, 4, 0xffffffff, 80);
-    /* The eye. */
-    box(x + 14, y + 18, 16, 5, 0xff16121c);
-    box(x + 15 + (t->face > 0 ? 8 : 0), y + 19, 6, 3, 0xffff2f45);
+    int how = (t->face < 0 ? FLIP : 0) | (t->flash > 0 && t->flash % 2 ? WHITE : 0);
+    draw(P_MECH + (steps / 8) % 2, x - 8, y, how);
+    for (int i = 0; i < 5; i++)          /* its lights, chasing */
+        rounded(x + 6 + (float)(i * 7), y + 27, 4, 4, 1.2f, (steps / 6 + i) % 5 == 0 ? 0xffff2f45 : 0xffffcc33);
 }
 
 static void draw_hud(void)
 {
     box(0, PLAY_H, VW, VH - PLAY_H, 0xff0c0b16);
-    box(0, PLAY_H, VW, 1, 0xff3a3a5a);
+    box(0, PLAY_H, VW, 0.6f, 0xff3a3a5a);
     text(4, PLAY_H + 4, "HEALTH", 1, 0xff9a98c0);
     for (int i = 0; i < MAX_HP; i++)
-        box(4 + i * 8, PLAY_H + 13, 6, 7, i < rex.hp ? (rex.hp <= 2 && steps / 15 % 2 ? 0xffffa0a0 : 0xffe0303a)
-                                                     : 0xff2a2838);
+        rounded(4 + (float)(i * 8), PLAY_H + 13, 6, 7, 1.5f,
+                i < rex.hp ? (rex.hp <= 2 && steps / 15 % 2 ? 0xffffa0a0 : 0xffe0303a) : 0xff2a2838);
     char s[32];
     text(82, PLAY_H + 4, "SCORE", 1, 0xff9a98c0);
     snprintf(s, sizeof s, "%06d", score);
@@ -1473,7 +1335,7 @@ static void draw_hud(void)
     text(136, PLAY_H + 4, "CARDS", 1, 0xff9a98c0);
     static const u32 card_colours[] = {0xffff4050, 0xff40a0ff, 0xffffd030};
     for (int i = 0; i < 3; i++)
-        box(136 + i * 11, PLAY_H + 13, 9, 7, rex.keys & (1 << i) ? card_colours[i] : 0xff2a2838);
+        rounded(136 + (float)(i * 11), PLAY_H + 13, 9, 7, 1.5f, rex.keys & (1 << i) ? card_colours[i] : 0xff2a2838);
     if (rex.power)
         text(176, PLAY_H + 13, "X2", 1, 0xffffa62b);
     snprintf(s, sizeof s, "LEVEL %d", level);
@@ -1485,11 +1347,10 @@ static void draw_speech(void)
 {
     if (!say_time || !say_text)
         return;
-    int w = text_width(say_text, 1) + 12, x = (VW - w) / 2, y = 6;
-    box(x, y, w, 15, 0xff16121c);
-    box(x + 1, y + 1, w - 2, 13, 0xfff8f4e8);
-    box(x + 14, y + 15, 5, 2, 0xff16121c);
-    box(x + 15, y + 14, 3, 2, 0xfff8f4e8);
+    float w = text_width(say_text, 1) + 12, x = (VW - w) / 2, y = 6;
+    rounded(x - 0.6f, y - 0.6f, w + 1.2f, 16.2f, 4, 0xff16121c);
+    rounded(x, y, w, 15, 3.6f, 0xfff8f4e8);
+    rounded(x + 14, y + 13, 5, 5, 1, 0xfff8f4e8);
     text(x + 6, y + 4, say_text, 1, 0xff16121c);
 }
 
@@ -1504,40 +1365,40 @@ static void draw_play(void)
             char c = at(tx, ty);
             if (c == '.' || ty < 0 || ty >= map_h || tx < 0 || tx >= map_w || sliding(tx, ty))
                 continue;
-            draw_tile(tx * T - ox, ty * T - oy, c);
+            draw_tile((float)(tx * T - ox), (float)(ty * T - oy), c);
         }
     /* Crates on the move, where they are now. */
     for (int i = 0; i < MAX_SLIDES; i++) {
         struct slide *s = &slides[i];
         if (s->on)
-            draw_tile(s->tx * T - ox - s->dx * (s->left >> 8), s->ty * T - oy - s->dy * (s->left >> 8), at(s->tx, s->ty));
+            draw_tile((float)(s->tx * T - ox - s->dx * (s->left >> 8)), (float)(s->ty * T - oy - s->dy * (s->left >> 8)),
+                      at(s->tx, s->ty));
     }
     if (map_h * T - oy < PLAY_H + 16) {  /* the exit's door can reach into the row below the map */
         for (int tx = ox >> 4; tx <= (ox + VW) >> 4; tx++)
             if (at(tx, (oy + PLAY_H) >> 4) == 'E')
-                draw_tile(tx * T - ox, ((oy + PLAY_H) >> 4) * T - oy, 'E');
+                draw_tile((float)(tx * T - ox), (float)(((oy + PLAY_H) >> 4) * T - oy), 'E');
     }
     /* Things. */
-    static const u32 key_colours[128] = {['r'] = 0xffff4050, ['b'] = 0xff40a0ff, ['y'] = 0xffffd030};
     for (int i = 0; i < thing_count; i++) {
         struct thing *t = &things[i];
         if (t->kind == NOTHING)
             continue;
-        int x = (t->x >> 8) - ox, y = (t->y >> 8) - oy;
+        float x = (float)((t->x >> 8) - ox), y = (float)((t->y >> 8) - oy);
         if (x < -64 || x > VW + 64 || y < -64 || y > PLAY_H + 64)
             continue;
-        bool white = t->flash > 0 && t->flash % 2;
+        int how = (t->face < 0 ? FLIP : 0) | (t->flash > 0 && t->flash % 2 ? WHITE : 0);
         switch (t->kind) {
         case WALKER:
-            sprite((steps / 10) % 2 ? &walker1 : &walker2, x - 1, y - 2, t->face < 0, 0, white, 1);
+            draw((steps / 10) % 2 ? P_WALKER1 : P_WALKER2, x - 1, y - 2, how);
             break;
         case DRONE:
-            sprite((steps / 4) % 2 ? &drone1 : &drone2, x - 1, y - 2, t->face < 0, 0, white, 1);
+            draw((steps / 4) % 2 ? P_DRONE1 : P_DRONE2, x - 1, y - 2, how);
             break;
         case TURRET:
-            sprite(&turret, x - 2, y - 5, t->face < 0, 0, white, 1);
+            draw(P_TURRET, x - 2, y - 5, how);
             if (t->state)
-                box(t->face > 0 ? x + 14 : x - 4, y + 1, 3, 3, 0xffffe08a);
+                draw(P_FLASH, t->face > 0 ? x + 13 : x - 5, y - 1, 0);
             break;
         case BOSS:
             if (t->state == 2 && (t->timer / 3) % 2)
@@ -1545,10 +1406,10 @@ static void draw_play(void)
             draw_boss(t, x, y);
             break;
         case ITEM: {
-            int bob = t->state == 1 ? ((steps / 8 + i) % 4 == 0 ? -1 : 0) : 0;
-            const struct sprite *sp = t->item == 's' ? &soda : t->item == 'p' ? &pizza
-                                    : t->item == '*' ? &floppy : t->item == 'G' ? &blaster : &card;
-            sprite(sp, x - 2, y - 2 + bob, false, key_colours[(int)t->item & 127], false, 1);
+            float bob = t->state == 1 ? ((steps / 8 + i) % 4 == 0 ? -1 : 0) : 0;
+            int id = t->item == 's' ? P_SODA : t->item == 'p' ? P_PIZZA : t->item == '*' ? P_FLOPPY : t->item == 'G' ? P_BLASTER
+                   : t->item == 'r' ? P_CARD_R : t->item == 'b' ? P_CARD_B : P_CARD_Y;
+            draw(id, x - 2, y - 2 + bob, 0);
             break;
         }
         default:
@@ -1557,62 +1418,44 @@ static void draw_play(void)
     }
     /* Rex. */
     if (scene != WIN && !(rex.hurt && (rex.hurt / 3) % 2 && scene == PLAY)) {
-        int x = (rex.x >> 8) - ox - 3, y = (rex.y >> 8) - oy - 2;
-        const struct sprite *f = &rex_stand;
+        float x = (float)((rex.x >> 8) - ox - 3), y = (float)((rex.y >> 8) - oy - 2);
+        int f = P_REX_STAND;
         if (scene == DEAD)
-            f = &rex_jump;
+            f = P_REX_JUMP;
         else if (rex.duck) {
-            f = &rex_duck;
-            y = (rex.y >> 8) - oy - 10;
+            f = P_REX_DUCK;
+            y = (float)((rex.y >> 8) - oy - 10);
         } else if (!rex.ground)
-            f = &rex_jump;
+            f = P_REX_JUMP;
         else if (rex.vx) {
-            static const struct sprite *const run[] = {&rex_run1, &rex_run2, &rex_run3, &rex_run2};
+            static const int run[] = {P_REX_RUN1, P_REX_RUN2, P_REX_RUN3, P_REX_RUN2};
             f = run[(rex.anim / 6) % 4];
         }
-        if (scene == DEAD) {             /* upside down, falling away */
-            for (int j = 0; j < 24; j++)
-                for (int i = 0; i < 16; i++) {
-                    char ch = f->rows[23 - j][rex.face < 0 ? 15 - i : i];
-                    if (ch != '.' && palette[(int)ch])
-                        pixel(x + i, y + j, palette[(int)ch]);
-                }
-        } else
-            sprite(f, x, y, rex.face < 0, 0, false, 1);
-        if (rex.cool > 8 && scene == PLAY) {   /* the muzzle flash */
-            int my = rex.duck ? y + 17 : y + 12;
-            int mx = rex.face > 0 ? x + 16 : x - 4;
-            box(mx, my, 4, 3, 0xffffe08a);
-            box(mx + (rex.face > 0 ? 1 : 0), my - 1, 2, 5, 0xffffa62b);
-        }
+        draw(f, x, y, (rex.face < 0 ? FLIP : 0) | (scene == DEAD ? UPSIDE_DOWN : 0));
+        if (rex.cool > 8 && scene == PLAY)   /* the muzzle flash */
+            draw(P_FLASH, rex.face > 0 ? x + 15 : x - 5, rex.duck ? y + 15 : y + 10, 0);
     }
     /* Shots, bolts, sparks, points. */
     for (int i = 0; i < MAX_SHOTS; i++)
-        if (shots[i].on) {
-            int x = (shots[i].x >> 8) - ox, y = (shots[i].y >> 8) - oy;
-            box(x, y, 6, 2, 0xffffe08a);
-            box(x + (shots[i].vx > 0 ? 4 : 0), y, 2, 2, 0xffffffff);
-        }
+        if (shots[i].on)
+            draw(P_SHOT, (float)((shots[i].x >> 8) - ox - 1), (float)((shots[i].y >> 8) - oy - 2), shots[i].vx < 0 ? FLIP : 0);
     for (int i = 0; i < MAX_BOLTS; i++)
-        if (bolts[i].on) {
-            int x = (bolts[i].x >> 8) - ox, y = (bolts[i].y >> 8) - oy;
-            box(x, y, 4, 4, (steps / 3) % 2 ? 0xffff2f45 : 0xffff9aa8);
-            box(x + 1, y + 1, 2, 2, 0xffffffff);
-        }
+        if (bolts[i].on)
+            draw(P_BOLT, (float)((bolts[i].x >> 8) - ox - 1), (float)((bolts[i].y >> 8) - oy - 1), 0);
     for (int i = 0; i < MAX_SPARKS; i++)
         if (sparks[i].life > 0) {
-            int x = (sparks[i].x >> 8) - ox, y = (sparks[i].y >> 8) - oy;
+            float x = (float)(sparks[i].x - ox * FP) / FP, y = (float)(sparks[i].y - oy * FP) / FP;
             if (y < PLAY_H)
-                box(x, y, sparks[i].life > 20 ? 2 : 1, sparks[i].life > 20 ? 2 : 1, sparks[i].colour);
+                dot(x, y, sparks[i].life > 20 ? 1.1f : 0.6f, sparks[i].colour);
         }
     for (int i = 0; i < MAX_POPS; i++)
         if (pops[i].life > 0 && pops[i].y - oy < PLAY_H - 8)
-            text_shadow(pops[i].x - ox, pops[i].y - oy, pops[i].text, 1, 0xffffd447);
+            text_shadow((float)(pops[i].x - ox), (float)(pops[i].y - oy), pops[i].text, 1, 0xffffd447);
     /* The boss's health. */
     if (boss && boss->kind == BOSS && boss->state == 1) {
         text_shadow(60, 26, "DR SPROCKET", 1, 0xffff9aa8);
-        box(130, 26, 130, 7, 0xff16121c);
-        box(131, 27, boss->hp * 128 / 40, 5, 0xffff2f45);
+        rounded(130, 26, 130, 7, 2, 0xff16121c);
+        rounded(131, 27, (float)(boss->hp * 128 / 40), 5, 1.6f, 0xffff2f45);
     }
     draw_speech();
     draw_hud();
@@ -1625,7 +1468,7 @@ static void draw_play(void)
     }
     if (scene == BOSS_DOWN && scene_time < 180) {
         shade(0, 50, VW, 50, 0xff000000, 170);
-        centred(62, "MEGA-MECH DOWN!", 2, 0xffffd447);
+        centred(62, "MEGA-P_MECH DOWN!", 2, 0xffffd447);
     }
     if (paused) {
         shade(0, 70, VW, 36, 0xff000000, 170);
@@ -1638,33 +1481,21 @@ static void draw_title(void)
     cam_x = steps / 2;
     draw_backdrop();
     shade(0, 0, VW, VH, 0xff000000, 60);
-    /* The name: big letters, shaded from gold to red. */
-    const char *name = "REX ROCKET";
-    int size = 4, w = text_width(name, size), x0 = (VW - w) / 2, y0 = 18;
-    text(x0 + 3, y0 + 3, name, size, 0xff16121c);
-    text(x0 + 2, y0 + 2, name, size, 0xff16121c);
-    text(x0, y0, name, size, 0xffffffff);
-    for (int y = y0; y < y0 + 7 * size; y++)
-        for (int x = x0; x < x0 + w; x++)
-            if (fb[y * VW + x] == 0xffffffff) {
-                int a = (y - y0) * 255 / (7 * size);
-                fb[y * VW + x] = a < 128 ? 0xff000000u | 0xff << 16 | (u32)(0xe0 - a / 2) << 8 | 0x40
-                                         : 0xff000000u | 0xff << 16 | (u32)(0x90 - (a - 128) / 2) << 8 | 0x30;
-            }
+    draw(P_LOGO, (VW - looks[P_LOGO].w) / 2, 14, 0);
     centred(52, "RUN AND GUN THROUGH NEON CITY", 1, 0xff7ef9ff);
     shade(14, 68, VW - 28, 44, 0xff0a0812, 170);
     centred(73, "NEON CITY, 1993. DR SPROCKET HAS SWITCHED", 1, 0xffe0dcf0);
     centred(84, "EVERY ROBOT IN TOWN TO EVIL.", 1, 0xffe0dcf0);
     centred(98, "GOOD THING REX ROCKET IS IN TOWN.", 1, 0xffffd447);
     /* Rex, big, and a walker for him to sort out. */
-    sprite(&rex_stand, 6, 124, false, 0, false, 2);
-    sprite((steps / 10) % 2 ? &walker1 : &walker2, 276, 156, true, 0, false, 2);
+    draw_at(P_REX_STAND, 6, 124, 2, 0);
+    draw_at((steps / 10) % 2 ? P_WALKER1 : P_WALKER2, 276, 156, 2, FLIP);
     box(0, PLAY_H, VW, VH - PLAY_H, 0xff16121c);
     if ((steps / 30) % 2)
         centred(128, "PRESS SPACE TO ROCK", 2, 0xffffffff);
     centred(152, "ARROWS RUN   Z JUMP   X FIRE", 1, 0xffc0bcd8);
     centred(164, "DOWN DUCKS   UP AT A DOOR LEAVES", 1, 0xffc0bcd8);
-    centred(190, "AN ORIGINAL GS/OS 64 GAME", 1, 0xff6a6890);
+    centred(186, "AN ORIGINAL GS/OS 64 GAME", 1, 0xff6a6890);
 }
 
 static void draw_win(void)
@@ -1677,11 +1508,11 @@ static void draw_win(void)
     centred(26, "NEON CITY IS SAVED", 2, 0xffffd447);
     centred(52, "DR SPROCKET'S ROBOTS ARE SCRAP.", 1, 0xffe0dcf0);
     centred(64, "THE POLICE HAVE COME OUT OF HIDING.", 1, 0xffe0dcf0);
-    centred(76, "REX HAS GONE FOR PIZZA.", 1, 0xffe0dcf0);
+    centred(76, "REX HAS GONE FOR P_PIZZA.", 1, 0xffe0dcf0);
     char s[32];
     snprintf(s, sizeof s, "FINAL SCORE %06d", score);
     centred(100, s, 2, 0xffffffff);
-    sprite(&pizza, 150, 122, false, 0, false, 2);
+    draw_at(P_PIZZA, 144, 122, 2, 0);
     if ((steps / 30) % 2)
         centred(170, "PRESS SPACE TO PLAY AGAIN", 1, 0xffc0bcd8);
 }
@@ -1689,51 +1520,40 @@ static void draw_win(void)
 static void draw_bad_file(void)
 {
     box(0, 0, VW, VH, 0xff10101a);
-    centred(70, "BAD LEVEL FILE", 2, 0xffff4050);
-    char s[48];
-    snprintf(s, sizeof s, "LEVELS/%d.TXT", level);
-    centred(96, s, 1, 0xffffffff);
+    centred(70, bad_what, 2, 0xffff4050);
+    centred(96, bad_file, 1, 0xffffffff);
     centred(110, bad_line, 1, 0xffffd447);
     centred(140, "SPACE FOR THE TITLE", 1, 0xffc0bcd8);
 }
 
-/* Draw the game, then scale it into the window's canvas. */
+/* Draw the game into the window's canvas, as big as fits, keeping its
+ * shape, black round it. */
 static void paint(ink_canvas *c)
 {
+    view.c = c;
+    view.s = (float)c->width / VW < (float)c->height / VH ? (float)c->width / VW : (float)c->height / VH;
+    view.ox = (c->width - (int)floorf(VW * view.s + 0.5f)) / 2;
+    view.oy = (c->height - (int)floorf(VH * view.s + 0.5f)) / 2;
+    clip_all();
     switch (scene) {
     case TITLE: draw_title(); break;
     case WIN: draw_win(); break;
     case BAD_FILE: draw_bad_file(); break;
     default: draw_play(); break;
     }
-    int z = c->width / VW < c->height / VH ? c->width / VW : c->height / VH;
-    if (z < 1)
-        z = 1;
-    int w = VW * z < c->width ? VW * z : c->width, h = VH * z < c->height ? VH * z : c->height;
-    int ox = (c->width - w) / 2, oy = (c->height - h) / 2;
+    /* Black round it: anything drawn past the edges goes too. */
+    int x1 = dot_x(VW), y1 = dot_y(VH);
     for (int y = 0; y < c->height; y++) {
         u32 *row = c->pixels + (usize)y * (usize)c->stride;
-        if (y < oy || y >= oy + h) {
+        if (y < view.oy || y >= y1) {
             for (int x = 0; x < c->width; x++)
                 row[x] = 0xff000000;
             continue;
         }
-        for (int x = 0; x < ox; x++)
+        for (int x = 0; x < view.ox; x++)
             row[x] = 0xff000000;
-        for (int x = ox + w; x < c->width; x++)
+        for (int x = x1; x < c->width; x++)
             row[x] = 0xff000000;
-        int sy = (y - oy) / z;
-        if ((y - oy) % z && y > oy) {    /* the same as the row above */
-            memcpy(row + ox, row - c->stride + ox, (usize)w * 4);
-            continue;
-        }
-        const u32 *src = fb + sy * VW;
-        u32 *d = row + ox;
-        for (int x = 0; x < w / z; x++) {
-            u32 v = src[x];
-            for (int k = 0; k < z; k++)
-                *d++ = v;
-        }
     }
     c->changed_x0 = c->changed_y0 = 0;
     c->changed_x1 = c->width;
@@ -1767,11 +1587,10 @@ static void input(int k)
     bool go = k == ' ' || k == GS_KEY_RETURN || k == 'z' || k == 'Z';
     if (scene == TITLE && go)
         new_game();
-    else if ((scene == WIN || scene == BAD_FILE) && go) {
+    else if ((scene == WIN || (scene == BAD_FILE && pictures_ok)) && go) {
         scene = TITLE;
         theme = 0;
         level = 1;
-        build_backdrop();
         chip_silence();
     }
 }
@@ -1785,16 +1604,7 @@ int main(void)
         printf("Rex Rocket needs the desktop.\n");
         return 1;
     }
-    fb = malloc(VW * VH * 4);
-    far_layer = malloc(512 * PLAY_H * 4);
-    near_layer = malloc(512 * PLAY_H * 4);
-    if (!fb || !far_layer || !near_layer) {
-        tb_end();
-        printf("Rex Rocket: not enough memory.\n");
-        return 1;
-    }
-    palette_init();
-    memset(fb, 0, VW * VH * 4);
+    pictures_ok = load_pictures();
 
     /* As big as fits: three times on a big screen, twice on most. */
     struct gs_screen_info screen;
@@ -1825,9 +1635,12 @@ int main(void)
 
     /* The title has the city behind it. */
     scene = TITLE;
+    if (!pictures_ok) {                  /* says which, and stays there */
+        scene = BAD_FILE;
+        bad_what = "BAD PICTURE FILE";
+    }
     level = 1;
     theme = 0;
-    build_backdrop();
     static const struct chip_part tune[] = {
         {rr_lead, CHIP_COUNT(rr_lead), 0, 72, 0, 0, 0},
         {rr_bass, CHIP_COUNT(rr_bass), 2, 104, 0, 0, 0},

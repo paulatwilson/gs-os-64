@@ -12,7 +12,7 @@
  *     hold right jump        hold these keys, let go of the rest
  *     hold                   let go of everything
  *     run 30                 run 30 steps of 1/60 s
- *     shot name              save the picture as name.png
+ *     shot name [w h]        save the picture as name.png (640 by 400, or w by h)
  *     show                   print where Rex is
  *     row 5                  print a row of the map (Rex as @)
  *     expect rex 12 11       fail unless Rex stands in tile 12,11
@@ -89,10 +89,10 @@ static void command(char *s)
             rr_clock += 16;
             step();
         }
-    } else if (!strcmp(c, "shot") && n == 2) {
+    } else if (!strcmp(c, "shot") && (n == 2 || n == 4)) {
         char path[512];
         snprintf(path, sizeof path, "%s/%s.png", pictures, words[1]);
-        if (!rr_save_png(path, 2))
+        if (!rr_save_png(path, n == 4 ? atoi(words[2]) : 640, n == 4 ? atoi(words[3]) : 400))
             fail("can't save the picture");
     } else if (!strcmp(c, "show")) {
         printf("line %d: rex tile %d,%d at %d,%d%s hp %d scene %d\n", line_no, rex_tx(), rex_ty(), rex.x >> 8,

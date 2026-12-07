@@ -143,8 +143,8 @@ and the Toolbox for windowed programs.
 - **Rex Rocket** (7 Dec 2026): a side-scrolling run-and-gun in `/Apps/Games/Rex Rocket`
   (`userland/apps/rexrocket.c`, spec in `docs/rexrocket-spec.md`), in the spirit of
   the early 90s shareware platformers, all our own. Four levels (text files in the
-  package's `Levels` folder) and a boss, drawn at 320 by 200 and scaled up by whole
-  steps. Run, jump, fire, duck, key cards, crates, cracked walls, conveyors, acid,
+  package's `Levels` folder) and a boss, laid out at 320 by 200 and drawn smooth by Ink
+  at any window size (SVG pictures in the package's `Pictures` folder, text in Ada.64). Run, jump, fire, duck, key cards, crates, cracked walls, conveyors, acid,
   one-liners. Sound through Music Shop. New for every game: held keys
   (`tb_key_held`, with the window server's new `WS_KEY_UP`). Shared game pieces in
   `userland/apps/common/`: `chiptune.h` (tunes and effects) and `letters.h` (5 by 7
@@ -567,7 +567,7 @@ tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and
                    font-preview.py for our font; user-pictures.py for
                    the people's pictures; rexrocket/, Rex Rocket's
-                   test harness and level checker
+                   test harness, level checker and picture makers
 fonts/ada64/       Our font Ada.64 (both faces), as source
 fonts/woz40/       Woz.40, in the style of the Apple II text screen (normal and inverse)
 fonts/estridge86/  Estridge.86, in the style of the IBM PC's VGA text (code page 437)

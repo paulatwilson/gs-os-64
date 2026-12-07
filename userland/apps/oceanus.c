@@ -316,19 +316,14 @@ static void draw_terrain(void)
     }
 }
 
-/* A soft lamp glow, drawn by Ink: its points are dots / scale. */
-static ink_canvas *paint_canvas;
-static void glow(int x, int y, float r, u32 colour, float alpha)
-{
-    if (alpha <= 0)
-        return;
-    u32 a = (u32)(alpha * 255);
-    ink_circle(paint_canvas, (float)(ox + x * D) / (float)canvas_scale, (float)(oy + y * D) / (float)canvas_scale,
-               r * (float)D / (float)canvas_scale, (a << 24) | colour);
-}
-
 /* The map view's own Ink canvas, in game points: its top left is (VX, VY). */
 static ink_canvas view_ink;
+
+/* A soft lamp glow on the map, at game point (x, y): clipped to the view. */
+static void glow(int x, int y, float r, u32 colour, float alpha)
+{
+    sm_glow(&view_ink, (float)(x - VX), (float)(y - VY), r, colour, alpha);
+}
 
 static void draw_building(const struct building *b, int px, int py, bool night)
 {
@@ -526,9 +521,7 @@ static void draw_map_view(void)
             if (px < -40 || py < -40 || px > VX + vw + 40 || py > VY + vh + 40)
                 continue;
             float r = (float)(d->w > d->h ? d->w : d->h) * 11;
-            glow(px, py, r, colour, dk * .12f);
-            glow(px, py, r * .7f, colour, dk * .14f);
-            glow(px, py, r * .4f, colour, dk * .18f);
+            glow(px, py, r * 1.2f, colour, dk * .7f);
         }
     }
     if (overlay)
@@ -869,7 +862,6 @@ static void draw_title(void)
 
 static void paint(ink_canvas *c)
 {
-    paint_canvas = c;
     canvas_scale = c->scale > 0 ? c->scale : 1;
     dots = c->pixels;
     dots_w = c->width;
