@@ -116,9 +116,9 @@ static void show_prompt(void)
     if (admin_on) {
         /* Gold, with the admin icon in the two cells before the ]: GS/Term
          * draws it (as for cat's icons); elsewhere they're just spaces. */
-        printf(C_GOLD "%s \x1b]6464;icon;App;%s/System/Icons/Admin\x1b\\  ]" C_RESET " "
+        printf(C_GOLD "%s\x1b]6464;icon;App;%s/System/Icons/Admin\x1b\\  ]" C_RESET " "
                CURSOR_GOLD, shown, volume_root);
-        prompt_width += 2;
+        prompt_width += 1;             /* "shown" + icon + "] " */
     } else {
         /* The usual cursor, even if an admin shell was stopped mid-prompt. */
         printf("%s%s " C_WHITE "]" C_RESET " " CURSOR_BACK, prompt_colour, shown);

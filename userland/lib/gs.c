@@ -206,6 +206,22 @@ i64  gs_read(int fd, void *buf, u64 len)       { return call(GS_CALL_READ, (u64)
 i64  gs_write(int fd, const void *buf, u64 len){ return call(GS_CALL_WRITE, (u64)fd, (u64)buf, len); }
 int  gs_info(const char *p, struct gs_file_info *i) { return (int)call(GS_CALL_INFO, (u64)p, (u64)i, 0); }
 int  gs_read_folder(int fd, struct gs_file_info *i) { return (int)call(GS_CALL_READ_FOLDER, (u64)fd, (u64)i, 0); }
+int gs_real_path(const char *path, char *out, usize size)
+{
+    return (int)call(GS_CALL_REAL_PATH, (u64)path, (u64)out, size);
+}
+int gs_jumplink(const char *target, const char *link)
+{
+    return (int)call(GS_CALL_JUMPLINK, (u64)target, (u64)link, 0);
+}
+int gs_readlink(const char *link, char *target, usize size)
+{
+    return (int)call(GS_CALL_READLINK, (u64)link, (u64)target, size);
+}
+int gs_entry_info(const char *path, struct gs_file_info *info)
+{
+    return (int)call(GS_CALL_ENTRY_INFO, (u64)path, (u64)info, 0);
+}
 int  gs_create(const char *p, const char *type){ return (int)call(GS_CALL_CREATE, (u64)p, (u64)type, 0); }
 int  gs_create_folder(const char *p)           { return (int)call(GS_CALL_CREATE, (u64)p, 0, 1); }
 int  gs_delete(const char *p)                  { return (int)call(GS_CALL_DELETE, (u64)p, 0, 0); }

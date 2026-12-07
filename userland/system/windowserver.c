@@ -454,8 +454,30 @@ static i32 inside_x(const struct window *w) { return w->x; }
 static i32 inside_y(const struct window *w) { return w->y + title_h(w) + info_h(w); }
 static bool resizable(const struct window *w) { return w->rules.step_w && w->rules.step_h; }
 
+/* The glow under each window (Paul's choice, 7 Dec 2026): like LEDs
+ * under something, in the person's own colour, just enough to tell
+ * windows apart, and no more (Paul, 7 Dec 2026: "really really subtle").
+ * It spreads GLOW points round the frame, dropped GLOW_DROP
+ * points so more of it shows below. */
+#define GLOW        6
+#define GLOW_DROP   2
+#define GLOW_LAYERS 4
+
+/* A window's frame and its glow, in dots. */
+static void window_area(const struct window *w, i32 *x, i32 *y, i32 *fw, i32 *fh)
+{
+    i32 g = pts(GLOW);
+    *x = w->x - g;
+    *y = w->y - g + pts(GLOW_DROP);
+    *fw = frame_w(w) + 2 * g;
+    *fh = frame_h(w) + 2 * g;
+}
+
 static void damage_window(const struct window *w)
 {
+    i32 x, y, fw, fh;
+    window_area(w, &x, &y, &fw, &fh);
+    damage(x, y, fw, fh);
     damage(w->x, w->y, frame_w(w), frame_h(w));
 }
 
@@ -990,6 +1012,53 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     }
 }
 
+/* The person's colour (0 to 5), from their own System Settings: read at
+ * the desktop's start, and again when the file has changed since (checked
+ * when a window comes to the front, so a change in System Settings shows
+ * the next time you switch windows). */
+static int glow_colour = 5;
+static u64 glow_file_time;
+
+static bool read_glow_colour(void)
+{
+    char path[260];
+    snprintf(path, sizeof(path), "%s/Settings/System Settings.ini", person.home);
+    struct gs_file_info info;
+    u64 when = gs_info(path, &info) == GS_OK ? info.modified + 1 : 0;   /* 0: no file */
+    if (when == glow_file_time)
+        return false;
+    glow_file_time = when;
+    gs_settings *s = gs_settings_open_file(path);
+    int was = glow_colour;
+    glow_colour = gs_settings_colour(s, GS_SET_COLOUR, 5);
+    gs_settings_close(s);
+    return glow_colour != was;
+}
+
+/* Layers of the colour, each a little wider and all faint, so together
+ * they're strongest at the frame and fade out. The front window glows a
+ * little more than those behind it. */
+static void draw_glow(ink_canvas *c, const struct window *w, float ox, float oy, bool is_front)
+{
+    float s = (float)scale();
+    float x = w->x / s - ox, y = w->y / s - oy + GLOW_DROP;
+    float fw = frame_w(w) / s, fh = frame_h(w) / s;
+    u32 alpha = is_front ? 9 : 3;                 /* out of 255, each layer */
+    ink_colour colour = (ink_rainbow[glow_colour] & 0x00ffffffu) | alpha << 24;
+    ink_path *outer = ink_new_path(), *frame = ink_new_path();
+    if (outer && frame) {
+        ink_add_round_rect(frame, w->x / s - ox, w->y / s - oy, fw, fh, CORNER);
+        for (int i = 1; i <= GLOW_LAYERS; i++) {
+            float e = (float)GLOW * i / GLOW_LAYERS;
+            ink_clear_path(outer);
+            ink_add_round_rect(outer, x - e, y - e, fw + 2 * e, fh + 2 * e, CORNER + e);
+            ink_fill_cut(c, outer, frame, colour);
+        }
+    }
+    ink_dispose_path(outer);
+    ink_dispose_path(frame);
+}
+
 /* The dot of the inside at (x, y), counted from its top left: from the
  * picture, or the window's own colour where the picture doesn't reach
  * (while a resize catches up; windowserver.h, "Resizing"). */
@@ -1105,6 +1174,11 @@ static void paint(void)
             draw_inside(&windows[desktop_layer], x0, y0, x1 - x0, y1 - y0);
         for (int i = 0; i < order_count; i++) {
             const struct window *w = &windows[order[i]];
+            i32 ax, ay, aw, ah;
+            window_area(w, &ax, &ay, &aw, &ah);
+            if (ax >= x1 || ay >= y1 || ax + aw <= x0 || ay + ah <= y0)
+                continue;
+            draw_glow(&c, w, ox, oy, order[i] == front);
             if (w->x >= x1 || w->y >= y1 || w->x + frame_w(w) <= x0 || w->y + frame_h(w) <= y0)
                 continue;
             draw_frame(&c, w, ox, oy, order[i] == front);
@@ -1186,6 +1260,8 @@ static void set_front(int i)
         damage_window(&windows[front]);
     }
     front = i;
+    if (desktop && read_glow_colour())   /* changed in System Settings since */
+        damage(0, 0, (i32)screen.width, (i32)screen.height);
     if (i >= 0) {
         /* to the top of the stack */
         int at = -1;
@@ -1633,6 +1709,8 @@ static void start_desktop(const struct ws_desktop *d)
     person.home[sizeof(person.home) - 1] = '\0';
     desktop = true;
     cascade_x = 0;
+    glow_file_time = (u64)-1;
+    read_glow_colour();
     if (!font) {
         char path[300], why[120];
         struct gs_volume_info vol;
@@ -2329,6 +2407,26 @@ static void draw_drag(i32 rx0, i32 ry0, i32 rx1, i32 ry1)
 static void desktop_button(bool down, u16 button)
 {
     i32 x = (i32)at_x, y = (i32)at_y;
+    if (button == 2 && down && captured < 0 && y >= pts(BAR_H)) {
+        close_menus();
+        int part, i = window_at(x, y, &part);
+        if (i < 0) {
+            i = desktop_layer;
+            part = PART_INSIDE;
+        }
+        if (i >= 0 && part == PART_INSIDE) {
+            struct window *w = &windows[i];
+            int dialog = modal_for(w->task, i);
+            if (dialog >= 0)
+                set_front(dialog);
+            else {
+                if (i != desktop_layer)
+                    set_front(i);
+                tell(w, WS_BUTTON_DOWN, button, x - inside_x(w), y - inside_y(w), NULL, 0);
+            }
+        }
+        return;
+    }
     if (button != 1) {
         if (captured >= 0)
             tell(&windows[captured], down ? WS_BUTTON_DOWN : WS_BUTTON_UP, button,

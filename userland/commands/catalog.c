@@ -187,8 +187,14 @@ int main(int argc, char **argv)
         bool folder = (info.flags & GS_FLAG_FOLDER) && !app;
         const char *colour = type_colour(&info);
         print_icon(here, &info);
+        char link[512], target[512], suffix[520] = "";
+        if (info.flags & GS_FLAG_JUMPLINK) {
+            path_join(link, sizeof(link), path, info.name);
+            if (gs_readlink(link, target, sizeof(target)) == GS_OK)
+                snprintf(suffix, sizeof(suffix), " -> %s", target);
+        }
         if (!verbose) {
-            printf("  %s%-24s" C_RESET " %s\n", colour, info.name, info.type);
+            printf("  %s%-24s" C_RESET " %s%s\n", colour, info.name, info.type, suffix);
             continue;
         }
 
@@ -220,7 +226,7 @@ int main(int argc, char **argv)
             printf(" " C_YELLOW "locked" C_RESET);
         if (info.flags & GS_FLAG_INVISIBLE)
             printf(" " C_GREY "hidden" C_RESET);
-        printf("\n");
+        printf("%s\n", suffix);
     }
     gs_close(fd);
     if (settings)

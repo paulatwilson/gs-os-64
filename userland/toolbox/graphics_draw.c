@@ -531,18 +531,39 @@ static int list_cell(int row, int col, int max, const char *text, int colour, in
 
 /* A row's icon: 16 points square, at the start of the row, two cells
  * wide. Dimmed on a greyed-out list. */
+static void link_badge(float x, float y, float size)
+{
+    ink_round_rect(cv, x, y, size, size, 2, WHITE);
+    ink_rect(cv, x + size * .18f, y + size * .35f, size * .16f, size * .45f, BLUE);
+    ink_rect(cv, x + size * .18f, y + size * .35f, size * .5f, size * .16f, BLUE);
+    ink_path *arrow = ink_new_path();
+    if (arrow) {
+        ink_move_to(arrow, x + size * .55f, y + size * .12f);
+        ink_line_to(arrow, x + size * .88f, y + size * .42f);
+        ink_line_to(arrow, x + size * .55f, y + size * .73f);
+        ink_fill_path(cv, arrow, BLUE);
+        ink_dispose_path(arrow);
+    }
+}
+
 #define ICON_CELLS 2
 static int list_icon(int row, int col, const struct ink_picture *icon, int look)
 {
+    bool link = (look & TBP_LINK_BADGE) != 0;
+    look &= ~TBP_LINK_BADGE;
     if (icon && look != TBP_ROW_HEADING)
         ink_draw_picture(cv, icon, X(col), Y(row), CH, CH,
                          look == TBP_ROW_GREY || look == TBP_ROW_GREY_CHOSEN ? 0.4f : 1.0f);
+    if (link)
+        link_badge(X(col), Y(row) + CH - 9, 9);
     return ICON_CELLS;
 }
 
 static void grid_item(int row, int col, int cols, const char *name,
                       const struct ink_picture *icon, int look)
 {
+    bool link = (look & TBP_LINK_BADGE) != 0;
+    look &= ~TBP_LINK_BADGE;
     float center = X(col) + X(cols) / 2;
     float y = Y(row + TBC_TILE_ROWS - 1);
     bool dimmed = look == TBP_ROW_GREY || look == TBP_ROW_GREY_CHOSEN;
@@ -555,6 +576,9 @@ static void grid_item(int row, int col, int cols, const char *name,
         ink_draw_picture(cv, icon, center - size / 2, y - size - 2, size, size,
                          dimmed ? 0.4f : 1.0f);
     }
+
+    if (link)
+        link_badge(center - 23, y - 18, 16);
 
     char label[256];
     strlcpy(label, name, sizeof(label));

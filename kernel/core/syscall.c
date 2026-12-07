@@ -46,13 +46,80 @@ static struct open_file *get_file(struct process *p, i64 fd)
     return &p->files[fd];
 }
 
-static int user_path(struct process *p, u64 user_ptr, char *out)
+/* Expand intermediate JumpLinks for every filesystem operation. Entry operations
+ * keep the final component so a dangling link can still be inspected or moved. */
+static const char *next_slash(const char *s)
+{
+    while (*s && *s != '/')
+        s++;
+    return *s ? s : NULL;
+}
+
+static int expand_links(struct process *p, struct gsfs *fs, char *path, bool follow)
+{
+    for (int hops = 0; hops <= 32; hops++) {
+        struct gsfs_node node;
+        gsfs_root(fs, &node);
+        const char *part = next_slash(path + 1);
+        usize volume = part ? (usize)(part - path - 1) : strlen(path + 1);
+        if (volume != node.e.name_length || memcmp(path + 1, node.e.name, volume))
+            return GS_ERR_NOT_FOUND;
+        while (part) {
+            const char *name = part + 1;
+            part = next_slash(name);
+            if (!part && !follow)
+                return GS_OK;
+            if (!(node.e.flags & GSFS_F_FOLDER))
+                return GS_ERR_NOT_FOLDER;
+            if (!may(p, &node.e, GS_PERM_READ))
+                return GS_ERR_DENIED;
+            struct gsfs_node child;
+            int err = gsfs_find(fs, &node, name, part ? (usize)(part - name) : strlen(name), &child);
+            if (err)
+                return !part && err == GS_ERR_NOT_FOUND ? GS_OK : err;
+            node = child;
+            if (!(node.e.flags & GS_FLAG_JUMPLINK))
+                continue;
+            if (!may(p, &node.e, GS_PERM_READ))
+                return GS_ERR_DENIED;
+            char next[PATH_LEN];
+            usize n = node.e.data.size;
+            if (!n || n >= sizeof(next) || (part && strlen(part) >= sizeof(next) - n))
+                return GS_ERR_BAD_NAME;
+            if (gsfs_read(fs, &node, GSFS_DATA, 0, next, n) != (i64)n)
+                return GS_ERR_IO;
+            next[n] = 0;
+            if (next[0] != '/' || strlen(next) != n)
+                return GS_ERR_BAD_NAME;
+            if (part)
+                strlcpy(next + n, part, sizeof(next) - n);
+            strlcpy(path, next, PATH_LEN);
+            break;
+        }
+        if (!(node.e.flags & GS_FLAG_JUMPLINK))
+            return GS_OK;
+    }
+    return GS_ERR_BAD_NAME;
+}
+
+static int user_path_mode(struct process *p, u64 user_ptr, char *out, bool follow)
 {
     char raw[PATH_LEN];
     int err = copy_string_in(p, raw, user_ptr, sizeof(raw));
     if (err)
         return err;
-    return path_resolve(p, raw, out);
+    err = path_resolve(p, raw, out);
+    if (!err) {
+        struct gsfs *fs = files_lock();
+        err = expand_links(p, fs, out, follow);
+        files_unlock();
+    }
+    return err;
+}
+
+static int user_path(struct process *p, u64 ptr, char *out)
+{
+    return user_path_mode(p, ptr, out, true);
 }
 
 /* The file's entry may have moved (renamed, or its folder tidied):
@@ -359,10 +426,10 @@ static i64 sys_read_folder(struct process *p, i64 fd, u64 info_u)
     return r;
 }
 
-static i64 sys_info(struct process *p, u64 path_u, u64 info_u)
+static i64 sys_info(struct process *p, u64 path_u, u64 info_u, bool follow)
 {
     char path[PATH_LEN];
-    int err = user_path(p, path_u, path);
+    int err = user_path_mode(p, path_u, path, follow);
     if (err)
         return err;
     if (!user_range_ok(p, info_u, sizeof(struct gs_file_info), true))
@@ -383,7 +450,7 @@ static i64 sys_info(struct process *p, u64 path_u, u64 info_u)
 static i64 sys_create(struct process *p, u64 path_u, u64 type_u, u64 is_folder)
 {
     char path[PATH_LEN], type[8] = "";
-    int err = user_path(p, path_u, path);
+    int err = user_path_mode(p, path_u, path, false);
     if (err)
         return err;
     if (type_u && (err = copy_string_in(p, type, type_u, sizeof(type))))
@@ -402,10 +469,63 @@ static i64 sys_create(struct process *p, u64 path_u, u64 type_u, u64 is_folder)
     return err;
 }
 
+static i64 sys_jumplink(struct process *p, u64 target_u, u64 link_u)
+{
+    char raw[PATH_LEN], target[PATH_LEN], link[PATH_LEN];
+    int err = copy_string_in(p, raw, target_u, sizeof(raw));
+    if (!err && !raw[0])
+        err = GS_ERR_BAD_NAME;
+    if (!err)
+        err = path_resolve(p, raw, target);
+    if (!err)
+        err = user_path_mode(p, link_u, link, false);
+    if (err)
+        return err;
+    struct gsfs *fs = files_lock();
+    struct gsfs_node parent, node;
+    err = checked_parent(p, fs, link, GS_PERM_CREATE, &parent);
+    if (!err)
+        err = gsfs_create(fs, &parent, last_part(link), "JUMP", GS_FLAG_JUMPLINK, &node);
+    if (!err) {
+        make_mine(p, fs, &node);
+        err = gsfs_write_all(fs, &node, GSFS_DATA, target, strlen(target));
+        if (err)
+            gsfs_delete(fs, &node);
+    }
+    files_unlock();
+    return err;
+}
+
+static i64 sys_readlink(struct process *p, u64 link_u, u64 buf, u64 size)
+{
+    char link[PATH_LEN], target[PATH_LEN];
+    int err = user_path_mode(p, link_u, link, false);
+    if (err)
+        return err;
+    struct gsfs *fs = files_lock();
+    struct gsfs_node node;
+    err = checked_lookup(p, fs, link, GS_PERM_READ, &node);
+    if (!err) {
+        u64 n = node.e.data.size;
+        if (!(node.e.flags & GS_FLAG_JUMPLINK))
+            err = GS_ERR_BAD_CALL;
+        else if (n >= sizeof(target) || n >= size)
+            err = GS_ERR_TOO_BIG;
+        else if (gsfs_read(fs, &node, GSFS_DATA, 0, target, n) != (i64)n)
+            err = GS_ERR_IO;
+        else {
+            target[n] = 0;
+            err = copy_to_user(p, buf, target, n + 1);
+        }
+    }
+    files_unlock();
+    return err;
+}
+
 static i64 sys_delete(struct process *p, u64 path_u)
 {
     char path[PATH_LEN];
-    int err = user_path(p, path_u, path);
+    int err = user_path_mode(p, path_u, path, false);
     if (err)
         return err;
     struct gsfs *fs = files_lock();
@@ -426,10 +546,10 @@ static i64 sys_rename(struct process *p, u64 old_u, u64 new_u, u64 mode)
         return GS_ERR_BAD_CALL;
     bool in_folder = mode == GS_RENAME_IN_FOLDER;
     char from[PATH_LEN], to[PATH_LEN];
-    int err = user_path(p, old_u, from);
+    int err = user_path_mode(p, old_u, from, false);
     if (err)
         return err;
-    err = in_folder ? copy_string_in(p, to, new_u, sizeof(to)) : user_path(p, new_u, to);
+    err = in_folder ? copy_string_in(p, to, new_u, sizeof(to)) : user_path_mode(p, new_u, to, false);
     if (err)
         return err;
 
@@ -698,6 +818,7 @@ static i64 sys_get_user(struct process *p, u64 info_u)
     u.real_uid = p->real_uid;
     u.who = process_who(p);
     u.real_who = p->admin_on ? GS_WHO_ADMIN : 0;
+    u.task = task_current()->id;
     u.colour = p->colour;
     strlcpy(u.name, p->user_name, sizeof(u.name));
     strlcpy(u.home, p->home, sizeof(u.home));
@@ -855,8 +976,19 @@ static i64 bell_call(struct process *p, u64 op, u64 a1, u64 a2)
 static i64 sys_exchange(struct process *p, u64 op, u64 address, u64 len)
 {
     static int owner;
+    static int allowed;              /* a task an admin let in (GS_EXCHANGE_ALLOW) */
     int task = task_current()->id;
-    if (!is_admin(p))
+    if (op == GS_EXCHANGE_ALLOW) {
+        if (!is_admin(p))
+            return GS_ERR_DENIED;
+        if (!task_alive((int)address))
+            return GS_ERR_NO_TASK;
+        allowed = (int)address;
+        return GS_OK;
+    }
+    /* Admins with admin on, or the one task an admin let in, while it
+     * lives (task ids are never used again). */
+    if (!is_admin(p) && !(allowed && task == allowed && task_alive(allowed)))
         return GS_ERR_DENIED;
     if (op == GS_EXCHANGE_OPEN) {
         u64 flags = irq_save();
@@ -961,7 +1093,17 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_EXCHANGE:    r = sys_exchange(p, a0, a1, a2); break;
     case GS_CALL_OPEN:        r = sys_open(p, a0, a1, a2); break;
     case GS_CALL_CLOSE:       r = file_close(p, (int)a0); break;
-    case GS_CALL_INFO:        r = sys_info(p, a0, a1); break;
+    case GS_CALL_INFO:        r = sys_info(p, a0, a1, true); break;
+    case GS_CALL_REAL_PATH: {
+        char path[PATH_LEN];
+        r = user_path(p, a0, path);
+        if (!r)
+            r = copy_out_string(p, a1, a2, path);
+        break;
+    }
+    case GS_CALL_ENTRY_INFO:  r = sys_info(p, a0, a1, false); break;
+    case GS_CALL_JUMPLINK:    r = sys_jumplink(p, a0, a1); break;
+    case GS_CALL_READLINK:    r = sys_readlink(p, a0, a1, a2); break;
     case GS_CALL_READ_FOLDER: r = sys_read_folder(p, (i64)a0, a1); break;
     case GS_CALL_CREATE:      r = sys_create(p, a0, a1, a2); break;
     case GS_CALL_DELETE:      r = sys_delete(p, a0); break;

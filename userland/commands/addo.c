@@ -1,6 +1,12 @@
 /* addo ("admin do"): run one command as admin.
  *   addo <command> [args]   e.g. addo user add sam
  *   addo                    an admin shell, until you type exit
+ *   addo --reason "Scout wants to open the host computer." <command> ...
+ *                           the reason is shown when it asks
+ *
+ * On the desktop it asks in a box of its own (the Toolbox), drawn by this
+ * system program, so an app can't fake it or see what's typed. That's how
+ * Scout opens the host drive: addo --reason ... exchange allow <task>.
  *
  * Being in the admin group isn't enough to do admin things: admin has to
  * be on, and only addo turns it on, for the one command it runs and
@@ -23,6 +29,7 @@
 #include "gs.h"
 #include "accounts.h"
 #include "names.h"
+#include "toolbox.h"
 
 #define TRIES 3
 
@@ -91,8 +98,70 @@ static int ask(int n, int mine)
     return -1;
 }
 
+/* The same on the desktop, in a box. */
+static int ask_box(int n, int mine, const char *reason)
+{
+    if (!tb_start())
+        return -1;
+    bool admin = mine >= 0 && is_admin_account(&list[mine]);
+    tb_window *d = tb_new_dialog("Admin", 7, 46);
+    tb_new_label(d, 0, 0, 46, reason && *reason ? reason : "This needs admin.");
+    tb_new_label(d, 1, 0, 46, admin ? "Type your password to allow it."
+                                    : "An admin needs to type their name and password.");
+    tb_new_label(d, 3, 0, 10, "Name:");
+    tb_control *name_field = NULL;
+    if (admin)
+        tb_new_label(d, 3, 11, 35, list[mine].name);
+    else
+        name_field = tb_new_field(d, 3, 10, 36, "");
+    tb_new_label(d, 4, 0, 10, "Password:");
+    tb_control *pw_field = tb_new_password_field(d, 4, 10, 36);
+    tb_control *message = tb_new_label(d, 6, 0, 46, "");
+    tb_set_colour(message, TB_RED);
+    tb_new_button(d, TB_BUTTON_ROW, 0, "Cancel", 0);
+    tb_new_button(d, TB_BUTTON_ROW, 0, "OK", TB_BUTTON_DEFAULT);
+
+    int result = -1;
+    for (int tries = 0; tries < TRIES; tries++) {
+        tb_focus(name_field ? name_field : pw_field);
+        if (tb_run_dialog(d) != 1)
+            break;                     /* Cancel or Esc */
+        int who = mine;
+        if (name_field) {
+            char name[ACCOUNT_NAME_MAX];
+            tb_get_text(name_field, name, sizeof(name));
+            who = accounts_find(list, n, name);
+        }
+        char pw[64];
+        tb_get_text(pw_field, pw, sizeof(pw));
+        tb_set_text(pw_field, "");
+        bool ok = who >= 0 && is_admin_account(&list[who]) &&
+                  account_check_password(&list[who], pw);
+        memset(pw, 0, sizeof(pw));
+        if (ok) {
+            result = who;
+            break;
+        }
+        gs_sleep(2000);                /* slows down guessing */
+        tb_set_text(message, "That's not right.");
+        if (tries == TRIES - 1)
+            tb_alert(TB_STOP, "Wrong 3 times, so not this time.", "OK");
+    }
+    tb_end();
+    return result;
+}
+
 int main(int argc, char **argv)
 {
+    const char *reason = NULL;
+    if (argc >= 3 && !strcmp(argv[1], "--reason")) {
+        reason = argv[2];
+        argv[2] = argv[0];
+        argv += 2;
+        argc -= 2;
+    }
+    bool desktop = gs_on_desktop();
+
     struct gs_volume_info vol;
     gs_volume(&vol);
     volume_root[0] = '/';
@@ -133,11 +202,17 @@ int main(int argc, char **argv)
          * something else in unseen. */
         char commands[400];
         path_join(commands, sizeof(commands), volume_root, "System/Commands/");
-        if (argc >= 2 && strncmp(path, commands, strlen(commands)))
-            printf(C_GREY "  This runs %s" C_RESET "\n", path);
-        if (mine >= 0 && !is_admin_account(&list[mine]))
-            printf("  You're not an admin, so an admin needs to say yes.\n");
-        who = ask(n, mine);
+        if (desktop) {
+            who = ask_box(n, mine, reason);
+        } else {
+            if (reason)
+                printf("  %s\n", reason);
+            if (argc >= 2 && strncmp(path, commands, strlen(commands)))
+                printf(C_GREY "  This runs %s" C_RESET "\n", path);
+            if (mine >= 0 && !is_admin_account(&list[mine]))
+                printf("  You're not an admin, so an admin needs to say yes.\n");
+            who = ask(n, mine);
+        }
         if (who < 0)
             return 1;
     }

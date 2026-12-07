@@ -1230,6 +1230,131 @@ int gsfs_lookup(struct gsfs *fs, const char *path, struct gsfs_node *out)
     return GSFS_OK;
 }
 
+/* ---- Finding things by id ----
+ * The index gives each item's folder id and slot. Following folder ids
+ * up to the root gives every folder above it; then the walk comes back
+ * down from the root, reading each entry at its slot, so every step is
+ * checked against the folders themselves. An entry without the id the
+ * index promised means the index is wrong: it's built again. */
+
+#define IX_WRONG 1                    /* found_by_id: the index is wrong */
+
+/* The item in slot `slot` of `folder`, which must be in use. */
+static int slot_at(struct gsfs *fs, const struct gsfs_node *folder, u64 slot,
+                   struct gsfs_node *out)
+{
+    if (!(folder->e.flags & GSFS_F_FOLDER) || slot >= folder->e.data.size / GSFS_ENTRY_SIZE)
+        return GSFS_ERR_NOT_FOUND;
+    u64 b = folder_block(&folder->e.data, slot / GSFS_ENTRIES_PER_BLOCK);
+    if (!b)
+        return GSFS_ERR_IO;
+    if (read_block(fs, b, fs->block))
+        return GSFS_ERR_IO;
+    u32 idx = (u32)(slot % GSFS_ENTRIES_PER_BLOCK);
+    const struct gsfs_entry *e = (const void *)(fs->block + idx * GSFS_ENTRY_SIZE);
+    if (!(e->flags & GSFS_F_USED))
+        return GSFS_ERR_NOT_FOUND;
+    memcpy(&out->e, e, GSFS_ENTRY_SIZE);
+    out->block = b;
+    out->index = idx;
+    out->goal = folder_goal(folder);
+    out->parent_block = folder->block;
+    out->parent_index = folder->index;
+    memcpy(out->folder, folder->e.id, sizeof(out->folder));
+    out->slot = slot;
+    return GSFS_OK;
+}
+
+static bool path_add(char *path, usize size, usize *len, const char *name, usize n)
+{
+    if (!path)
+        return true;
+    if (*len + 1 + n >= size)
+        return false;
+    path[(*len)++] = '/';
+    memcpy(path + *len, name, n);
+    *len += n;
+    path[*len] = '\0';
+    return true;
+}
+
+/* Each item's id and where the index says it is, the item first, its
+ * folder next, up to the root. */
+static struct { u8 id[16]; struct gsfs_ix_place place; } ix_chain[GSFS_IX_DEPTH + 1];
+
+static int found_by_id(struct gsfs *fs, const u8 id[16], struct gsfs_node *out,
+                       gsfs_folder_fn check, void *ctx, char *path, usize size)
+{
+    static const u8 none[16];
+    u32 n = 0;
+    const u8 *cur = id;
+    for (;;) {
+        if (n > GSFS_IX_DEPTH)
+            return IX_WRONG;            /* a loop, or deeper than any walk */
+        int err = gsfs_index_place(fs, cur, &ix_chain[n].place);
+        if (err == GSFS_ERR_NOT_FOUND)
+            return n ? IX_WRONG : err;  /* a folder above it must be there */
+        if (err == GSFS_ERR_BAD_VOLUME)
+            return IX_WRONG;
+        if (err)
+            return err;
+        memcpy(ix_chain[n].id, cur, 16);
+        if (ix_chain[n].place.slot == GSFS_IX_ROOT)
+            break;
+        cur = ix_chain[n].place.folder;
+        n++;
+    }
+    if (memcmp(ix_chain[n].place.folder, none, 16) || memcmp(ix_chain[n].id, fs->sb.root.id, 16))
+        return IX_WRONG;
+
+    /* Back down. The check sees each folder as soon as it's confirmed, but
+     * its answer only counts once the item itself is: if the index is
+     * wrong below, the folders it named aren't the item's at all. */
+    struct gsfs_node node;
+    gsfs_root(fs, &node);
+    usize len = 0;
+    if (path && size)
+        path[0] = '\0';
+    bool fits = path_add(path, size, &len, node.e.name, node.e.name_length);
+    int refused = GSFS_OK;
+    while (n--) {
+        if (check && !refused)
+            refused = check(ctx, &node);
+        struct gsfs_node next;
+        int err = slot_at(fs, &node, ix_chain[n].place.slot, &next);
+        if (err == GSFS_ERR_NOT_FOUND)
+            return IX_WRONG;
+        if (err)
+            return err;
+        if (memcmp(next.e.id, ix_chain[n].id, 16) || (n && !(next.e.flags & GSFS_F_FOLDER)))
+            return IX_WRONG;
+        fits = fits && path_add(path, size, &len, next.e.name, next.e.name_length);
+        node = next;
+    }
+    if (refused)
+        return refused;
+    if (!fits)
+        return GSFS_ERR_BAD_NAME;
+    *out = node;
+    return GSFS_OK;
+}
+
+int gsfs_find_id(struct gsfs *fs, const u8 id[16], struct gsfs_node *out,
+                 gsfs_folder_fn check, void *ctx, char *path, usize size)
+{
+    int err = found_by_id(fs, id, out, check, ctx, path, size);
+    if (err != IX_WRONG)
+        return err;
+    /* The folders always win: build the index again from them. */
+    u64 dups;
+    fs->ix_bad = true;
+    if (!fs->new_id || gsfs_index_rebuild(fs, &fs->ix_items, &dups) != GSFS_OK)
+        return GSFS_ERR_BAD_VOLUME;
+    fs->ix_rebuilt = true;
+    err = found_by_id(fs, id, out, check, ctx, path, size);
+    return err == IX_WRONG ? GSFS_ERR_BAD_VOLUME : err;
+}
+
 /* ---- Reading and writing ---- */
 
 i64 gsfs_read(struct gsfs *fs, const struct gsfs_node *node, int fork,

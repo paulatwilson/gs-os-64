@@ -183,6 +183,10 @@ static usize prev_char(tb_text *t, usize p)
  * their Unicode picture (␍ for a carriage return). */
 static u32 shown_as(tb_text *t, u32 c, int x, int *width)
 {
+    if (t->flags & TB_TEXT_HIDDEN) {       /* a password: every letter a dot */
+        *width = 1;
+        return 0x2022;
+    }
     if (c == '\t') {
         *width = t->tab_width - x % t->tab_width;
         return ' ';
@@ -1154,7 +1158,7 @@ void tb_text_set_tab_width(tb_text *t, int width)
 void tb_text_copy(tb_text *t)
 {
     usize from = sel_from(t), to = sel_to(t);
-    if (from == to)
+    if (from == to || (t->flags & TB_TEXT_HIDDEN))
         return;
     char *s = copy_out(t, from, to);
     if (!s)
@@ -1166,7 +1170,7 @@ void tb_text_copy(tb_text *t)
 
 void tb_text_cut(tb_text *t)
 {
-    if (sel_from(t) == sel_to(t) || (t->flags & TB_TEXT_READ_ONLY))
+    if (sel_from(t) == sel_to(t) || (t->flags & (TB_TEXT_READ_ONLY | TB_TEXT_HIDDEN)))
         return;
     tb_text_copy(t);
     new_step(t);

@@ -1,4 +1,9 @@
-/* Its package.info (read by the Makefile):
+/* exchange: files to and from the host computer.
+ *   exchange allow <task>   let that task use the host until it ends; needs
+ *                           admin on. Scout runs it through addo, which asks
+ *                           for the password first (docs/addo-spec.md)
+ *
+ * Its package.info (read by the Makefile):
  *   description = List and transfer files in the Mac exchange folder
  */
 
@@ -53,6 +58,15 @@ static int upload(const char *source, const char *name)
 
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "allow")) {
+        int task = 0;
+        for (const char *d = argv[2]; *d >= '0' && *d <= '9'; d++)
+            task = task * 10 + (*d - '0');
+        int err = (int)gs_exchange(GS_EXCHANGE_ALLOW, (void *)(usize)task, 0);
+        if (err)
+            printf("exchange: %s\n", gs_error_text(err));
+        return err != GS_OK;
+    }
     bool list = argc == 2 && !strcmp(argv[1], "list");
     bool get = (argc == 3 || argc == 4) && !strcmp(argv[1], "get");
     bool put = argc == 4 && !strcmp(argv[1], "put");

@@ -98,6 +98,8 @@ enum {
                            system key held. Answer with tb_drag_answer */
     TB_EVENT_DROP,      /* it was dropped there: as DRAG_OVER, `how` TB_DRAG_MOVE,
                            _COPY or _OPEN (the answer given); tb_drag_file gives the files */
+    TB_EVENT_CONTEXT,      /* secondary click, control and item under pointer */
+    TB_EVENT_CONTEXT_CHOICE, /* item indexes the names passed to tb_context_menu */
     TB_EVENT_DRAG_DONE, /* a drag this program started, from `control`, has ended:
                            `how` TB_DRAG_NO (nobody took it), _MOVE, _COPY or _OPEN */
 };
@@ -319,6 +321,9 @@ tb_control *tb_new_radio(tb_window *w, int row, int column, const char *names, i
 
 /* A text field `columns` wide, brackets included, holding `text`. */
 tb_control *tb_new_field(tb_window *w, int row, int column, int columns, const char *text);
+/* The same for a password: what's typed shows as dots (TB_TEXT_HIDDEN).
+ * Clear it with tb_set_text(c, "") once it's been read. */
+tb_control *tb_new_password_field(tb_window *w, int row, int column, int columns);
 
 /* A pop-up: a block showing the chosen name, like the IIgs pop-up menus
  * (Paul's choice, 5 Dec 2026). With the keys, Space, Return or Down opens
@@ -329,6 +334,7 @@ tb_control *tb_new_field(tb_window *w, int row, int column, int columns, const c
  * it shows "none" and doesn't open. tb_set_text changes the choices;
  * tb_get_value is the choice; tb_popup_name gives its name. */
 tb_control *tb_new_popup(tb_window *w, int row, int column, int columns, const char *names);
+void tb_context_menu(const tb_event *click, const char *names);
 void tb_popup_name(tb_control *c, char *out, usize max);
 
 int  tb_get_value(tb_control *c);              /* list: the row; tabs: the tab; bar: percent;
@@ -379,6 +385,7 @@ void tb_list_double_click(tb_control *list, bool on);
  * for as long as the list shows it: the list only points to it. */
 struct ink_picture;
 void tb_list_icons(tb_control *list, bool on);
+void tb_list_link_badge(tb_control *list, int row, bool on);
 void tb_list_set_icon(tb_control *list, int row, const struct ink_picture *icon);
 
 /* Show the same items as an icon grid on the desktop. Each tile uses the
@@ -536,6 +543,8 @@ bool tb_save_file(const char *prompt, const char *suggested, char *path, usize m
                                       "Line 3 of 13 · Column 7", or what's selected */
 #define TB_TEXT_SINGLE_LINE  64    /* one line, as in a text field: newlines put in
                                       become spaces; Return, Tab, Up and Down pass on */
+#define TB_TEXT_HIDDEN      128    /* a password: shown as dots, and never cut or
+                                      copied to the Scrap */
 
 /* `rows` or `columns` of 0 take the rest of the window, following its
  * size. The area starts empty. */

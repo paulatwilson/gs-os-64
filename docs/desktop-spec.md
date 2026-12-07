@@ -997,6 +997,18 @@ Decided for bit 3 (7 Dec 2026): **the disk is marked around each change** (A, ov
 
 Tested: every possible stopping point (stopped after 0, 1, 2... writes) of 10 kinds of change (add, add into a full folder so it grows, again, replace, move a file, move a folder, delete, owner, make a folder, compact), 215 in all: after each, the next mount gives an exact index (179 needed a rebuild). Moves: the file is in exactly one place afterwards, contents intact. The rebuild itself stopped at each of its 142 writes: the next mount still recovers. GS/OS: a move cut short on the Mac, then booted: the kernel rebuilt the index and finished the move. Six rounds of GS/OS killed during typed-ahead changes: exact each time. Bit 2's random test: exact. The 27 Toolbox text runs: identical. Bundle: `build/index-bit3.tgz`.
 
+**Bit 4, opening by id: in four parts** (7 Dec 2026): 4a, finding an item by its id in GSFS (tested on the Mac); 4b, the kernel opening it for reading, with the full access checks; 4c, saving to a file opened by id (at close, found by its id again: moved, access checked at its new home; deleted or claimed, the save refused and the old file kept); 4d, libgs, a way to try it in the CLI, the docs.
+
+Decided for bit 4 (7 Dec 2026): **a flag on the open call, `GS_OPEN_BY_ID`** (A), the 16-byte id where the path goes. Reading, writing and the resource fork work as before, and there's no new call number to clash with addo's. Chosen over a call of its own (most of open's code twice) and over turning the id into a path first (the file could move in between, and a program would learn the names of folders it may not read).
+
+Decided for bit 4 (7 Dec 2026): **a program can ask an open file where it is now** (A): its path and info as they are at that moment, even after a move. For files opened by path too. Chosen over the open writing the path back (out of date once the file moves) and over the file handle alone (no window title, no claim by path). How it's asked: still to decide.
+
+**Paul's rule (7 Dec 2026): no app is a special case.** GS Edit, Scout and every other app use the same calls, through libgs and the Toolbox, in the same way. Nothing is built for one app alone.
+
+**Bit 4a done (7 Dec 2026): `gsfs_find_id`.** Up from the id through the index to the root, noting each folder id and slot; then back down from the root, reading each entry at its slot and checking it has the id the index promised (and that each one above is a folder). Each folder above is shown to the caller's check, root first, as a path walk would; its answer only counts once the item itself is confirmed. Gives the node (the same as `gsfs_lookup`'s) and, if asked, the path. A wrong index (a wrong id at a slot, an empty slot, past a folder's end, a folder above with no record, a loop, more than `GSFS_IX_DEPTH` deep, not ending at the root) is rebuilt and the search tried once more; read only (the boot loader), it's `GSFS_ERR_BAD_VOLUME`. An id the index doesn't have is `GSFS_ERR_NOT_FOUND` (the index is trusted for that: checking would mean walking every folder). `mkvol id <image> <path>` prints an item's id, `mkvol find <image> <id>` its path. Changed: `gsfs.c`, `gsfs.h`, `mkvol.c`.
+
+Tested: `build/index-bit4/findid_test.c` (under the address checker, a disk in memory): random adds, moves (folders too) and deletes, then every item found by id, its path, node and the folders shown checked against the walk and `gsfs_lookup`; up to 1,719 items, 22 folders deep, 5 seeds; a check refusing one folder refuses exactly the items under it; a made-up id, a path too long; the index broken 9 ways (each found right, after a rebuild); read only: refused; mounted again: the same. Two broken copies of `gsfs_find_id` (no id check; no rebuild) fail it. On a disk the Makefile made: the root, folders, a package and a file each found by their id; `mkvol index` clean.
+
 ## Scout at Desktop login
 
 Login starts Scout as the signed-in person via the existing `open` launcher. The window server accepts one frameless desktop layer for that person, composites it below ordinary windows and routes exposed clicks to it. Scout uses Toolbox icon grids for Apps, Home, Common, personal Desktop entries and the startup drive. Its browser opens above those icons. See [scout-spec.md](scout-spec.md).
@@ -1162,6 +1174,10 @@ Known:
 - A cursor isn't movable inside a field: typing and Backspace work at the end only.
 - Renaming drive 0 after setup isn't offered: paths programs kept themselves (Windows.ini, reopen lists) would still name the old drive.
 - The text setup on serial doesn't ask for a keyboard.
+
+## The window glow (7 Dec 2026)
+
+Paul's choice: windows had no edge against the desktop, so each now has a soft glow under it, like LEDs under something, in the person's own colour (`colour` in their System Settings). Very subtle (Paul's note, 7 Dec 2026: the first try, 14 points wide, looked fuzzy): four faint layers spreading 6 points, dropped 2 points so a touch more shows below; windows behind glow at a third of the front one's strength. `draw_glow`, `window_area` and `read_glow_colour` in `windowserver.c`; damage now covers the glow. A colour changed in System Settings shows the next time a window comes to the front. Tested in QEMU: Scout and GS Edit overlapping, purple (`build/glow/window-glow.png`). Not hand-tested or committed.
 
 ## Stages
 

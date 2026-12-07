@@ -505,8 +505,7 @@ void tbw_paint_one(tb_window *w)
 {
     tbp->clear();
     paint_window(w);
-    if (w == tb_front_window())
-        tbc_paint_popup_menu();
+    tbc_paint_popup_menu(w);
 }
 
 void tbw_to_front(tb_window *w)
@@ -525,7 +524,7 @@ void tbw_paint(void)
     for (tb_window *w = windows; w; w = w->next)
         if (w->shown && (w->flags & TB_WINDOW_FLOATING))
             paint_window(w);
-    tbc_paint_popup_menu();
+    tbc_paint_popup_menu(tb_front_window());
     tbm_paint_open();
     tba_paint();
 }
@@ -1063,7 +1062,7 @@ static void light(tb_control *c, int row)
 }
 
 /* The list, and its row, at a cell of a window's surface. */
-static tb_control *list_at(tb_window *w, int row, int col, int *item)
+tb_control *tbw_list_at(tb_window *w, int row, int col, int *item)
 {
     tb_control *hit = NULL;
     for (tb_control *c = w ? w->controls : NULL; c; c = c->next) {
@@ -1084,7 +1083,7 @@ static tb_control *list_at(tb_window *w, int row, int col, int *item)
 int tbw_drag_over(tb_window *w, int row, int col, int mods, tb_event *e)
 {
     int item;
-    tb_control *c = list_at(w, row, col, &item);
+    tb_control *c = tbw_list_at(w, row, col, &item);
     bool flip = TBX_COMMAND_MODS(mods);
     if (over.w == w && over.c == c && over.item == item && over.flip == flip)
         return 1;                            /* the window server keeps the answer */
@@ -1112,7 +1111,7 @@ void tbw_drag_left(void)
 int tbw_drop(tb_window *w, int row, int col, int mods, int how, tb_event *e)
 {
     int item;
-    tb_control *c = list_at(w, row, col, &item);
+    tb_control *c = tbw_list_at(w, row, col, &item);
     tbw_drag_left();
     e->kind = TB_EVENT_DROP;
     e->window = w;

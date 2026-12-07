@@ -875,6 +875,8 @@ static void usage(void)
         "  mkvol runlist <image> <package> <name> [value]   (keeps a change made in GS/OS)\n"
         "  mkvol names  <image>\n"
         "  mkvol index  <image>\n"
+        "  mkvol id     <image> <path>      (the item's id)\n"
+        "  mkvol find   <image> <id>        (the item's path, through the index)\n"
         "  mkvol access <image> <path> \"CRUD- -R--- -R---\" [run-as-owner]\n"
         "  mkvol owner  <image> <path> <owner> <group>\n"
         "  mkvol lock   <image> <path>\n"
@@ -1110,6 +1112,31 @@ int main(int argc, char **argv)
     } else if (!strcmp(cmd, "index") && argc == 3) {
         mount_image(image);
         check_index();
+    } else if (!strcmp(cmd, "id") && argc == 4) {
+        mount_image(image);
+        struct gsfs_node n;
+        if ((err = gsfs_lookup(&fs, argv[3], &n)))
+            die(argv[3], err);
+        char text[GS_ID_TEXT_SIZE];
+        gs_id_text((const gs_id *)n.e.id, text);
+        printf("%s\n", text);
+    } else if (!strcmp(cmd, "find") && argc == 4) {
+        mount_image(image);
+        fs.ix_rebuilt = false;        /* mounting has said so already */
+        gs_id id;
+        struct gsfs_node n;
+        char path[4096];
+        if (!gs_id_parse(argv[3], strlen(argv[3]), &id)) {
+            fprintf(stderr, "mkvol: \"%s\" isn't an id (like 01a24ced-49c9-7878-adb2-b670cd6bbd0b)\n",
+                    argv[3]);
+            return 2;
+        }
+        if ((err = gsfs_find_id(&fs, id.b, &n, NULL, NULL, path, sizeof(path))))
+            die(argv[3], err);
+        if (fs.ix_rebuilt)
+            fprintf(stderr, "mkvol: the index was wrong, so it was built again: %llu items\n",
+                    (unsigned long long)fs.ix_items);
+        printf("%s\n", path);
     } else if (!strcmp(cmd, "list") && (argc == 3 || argc == 4)) {
         mount_image(image);
         list(argc == 4 ? argv[3] : "");

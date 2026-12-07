@@ -48,6 +48,7 @@ static int text_width(const char *s, const char *end)
 /* Frees a control and everything it owns. It must already be off its
  * window's list (window.c does that). */
 static tb_control *pop;              /* the pop-up whose menu is open */
+static tb_control context;
 static int pop_pick, pop_top;
 static int pop_at_top, pop_at_left, pop_at_rows, pop_at_width;   /* where its menu was painted */
 
@@ -180,7 +181,37 @@ tb_control *tb_new_field(tb_window *w, int row, int col, int cols, const char *t
     return tbt_control(t);
 }
 
+tb_control *tb_new_password_field(tb_window *w, int row, int col, int cols)
+{
+    if (cols < 3)
+        cols = 3;
+    tb_text *t = tb_new_text(w, row, col + 1, 1, cols - 2, TB_TEXT_SINGLE_LINE | TB_TEXT_HIDDEN);
+    return t ? tbt_control(t) : NULL;
+}
+
 /* ---- Pop-ups ---- */
+
+void tbc_close_popup(void)
+{
+    pop = NULL;
+    tbx_invalidate();
+}
+
+void tb_context_menu(const tb_event *click, const char *names)
+{
+    if (click->kind != TB_EVENT_CONTEXT)
+        return;
+    free(context.text);
+    context.text = tbx_strdup(names);
+    context.window = click->window;
+    context.at_row = click->rows - 1;
+    context.at_column = click->columns;
+    context.value = -1;
+    pop = &context;
+    pop_pick = pop_top = 0;
+    pop_at_rows = 0;
+    tbx_invalidate();
+}
 
 static int popup_count(tb_control *c)
 {
@@ -243,7 +274,7 @@ int tbc_popup_key(int key, tb_event *e)
     if (!pop)
         return 0;
     tb_control *c = pop;
-    if (c->hidden || c->disabled || tb_front_window() != c->window || popup_count(c) == 0) {
+    if (c->hidden || c->disabled || (c != &context && tb_front_window() != c->window) || popup_count(c) == 0) {
         pop = NULL;
         tbx_invalidate();
         return 0;
@@ -270,7 +301,7 @@ int tbc_popup_key(int key, tb_event *e)
         if (pop_pick == c->value)
             return 1;
         c->value = pop_pick;
-        e->kind = TB_EVENT_CONTROL;
+        e->kind = c == &context ? TB_EVENT_CONTEXT_CHOICE : TB_EVENT_CONTROL;
         e->control = c;
         e->window = c->window;
         e->item = c->value;
@@ -293,9 +324,9 @@ int tbc_popup_key(int key, tb_event *e)
 
 /* The open menu: under the pop-up (or above it, if there's no room),
  * a tick by the current choice, the highlight blue. */
-void tbc_paint_popup_menu(void)
+void tbc_paint_popup_menu(tb_window *w)
 {
-    if (!pop || pop->hidden || tb_front_window() != pop->window)
+    if (!pop || pop->hidden || w != pop->window || (pop != &context && w != tb_front_window()))
         return;
     tb_control *c = pop;
     int n = popup_count(c);
@@ -362,7 +393,7 @@ int tbc_popup_click(tb_window *w, int row, int col, tb_event *e)
     if (pick == c->value || pick >= popup_count(c))
         return 1;
     c->value = pick;
-    e->kind = TB_EVENT_CONTROL;
+    e->kind = c == &context ? TB_EVENT_CONTEXT_CHOICE : TB_EVENT_CONTROL;
     e->control = c;
     e->window = c->window;
     e->item = c->value;
@@ -734,6 +765,15 @@ int tbc_grid_columns(const tb_control *list)
     return (list->at_columns - 1) / TBC_TILE_COLUMNS;
 }
 
+void tb_list_link_badge(tb_control *list, int row, bool on)
+{
+    if (list && list->kind == TBC_LIST && row >= 0 && row < list->count &&
+        list->items[row].link_badge != on) {
+        list->items[row].link_badge = on;
+        tbx_invalidate();
+    }
+}
+
 void tb_list_set_icon(tb_control *l, int row, const struct ink_picture *icon)
 {
     if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count)
@@ -769,6 +809,8 @@ static void cell_text(const char *cells, int n, char *out, usize max)
 static void paint_row(tb_control *l, int row, int col, int cols, const char *cells,
                       const u8 *colours, const struct ink_picture *icon, int look)
 {
+    int icon_look = look;
+    look &= ~TBP_LINK_BADGE;
     tbp->list_row(row, col, cols, look);
     int x = col + 1;
     int end = col + cols;
@@ -778,7 +820,7 @@ static void paint_row(tb_control *l, int row, int col, int cols, const char *cel
         int width = list_column_width(l, i, end - x);
         int used = 0;                       /* the icon's room, in the first column */
         if (i == 0 && l->icons) {
-            used = tbp->list_icon(row, x, icon, look);
+            used = tbp->list_icon(row, x, icon, icon_look);
             if (used > width)
                 used = width;
         }
@@ -821,7 +863,7 @@ static void paint_grid(tb_control *list, int row, int col, int tiles)
             if (n == list->target && !list->disabled)
                 look = TBP_ROW_TARGET;
             tbp->grid_item(row + dy * TBC_TILE_ROWS, col + dx * TBC_TILE_COLUMNS,
-                           TBC_TILE_COLUMNS, name, item->icon, look);
+                           TBC_TILE_COLUMNS, name, item->icon, look | (item->link_badge ? TBP_LINK_BADGE : 0));
         }
     }
     int right = col + list->at_columns - 1;
@@ -868,8 +910,8 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
                       chosen ? TBP_ROW_GREY_CHOSEN : TBP_ROW_GREY);
         else
             paint_row(l, first + i, col, cols, l->items[n].text, l->items[n].colour,
-                      l->items[n].icon, n == l->target ? TBP_ROW_TARGET :
-                      !chosen ? TBP_ROW_PLAIN : keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY);
+                      l->items[n].icon, (l->items[n].link_badge ? TBP_LINK_BADGE : 0) | (n == l->target ? TBP_ROW_TARGET :
+                      !chosen ? TBP_ROW_PLAIN : keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY));
     }
     /* More above or below: small arrows on the right. */
     if (l->top > 0)

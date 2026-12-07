@@ -64,6 +64,10 @@ enum {
     GS_CALL_BELL        = 44,   /* (GS_BELL_..., ...): wait for any of several things, see below */
     GS_CALL_SHARE       = 45,   /* (GS_SHARE_..., ...): memory two programs can both see, see below */
     GS_CALL_EXCHANGE    = 46,   /* optional host serial byte stream */
+    GS_CALL_JUMPLINK    = 47,   /* (target, new path) */
+    GS_CALL_READLINK    = 48,   /* (path, buffer, size) */
+    GS_CALL_ENTRY_INFO  = 49,   /* inspect the final directory entry */
+    GS_CALL_REAL_PATH   = 50,   /* (path, buffer, size), following JumpLinks */
     GS_CALL_COUNT
 };
 
@@ -72,6 +76,9 @@ enum {
 #define GS_EXCHANGE_READ  1
 #define GS_EXCHANGE_WRITE 2
 #define GS_EXCHANGE_CLOSE 3
+#define GS_EXCHANGE_ALLOW 4   /* (task id): admin only. Lets that task use the
+                                 exchange until it ends, without admin on; how
+                                 Scout opens the host drive after the addo box */
 
 /* ---- Starting programs (GS_CALL_SPAWN) ----
  * GS_SPAWN_DESKTOP launches it in the GUI (the `open` command, the Finder
@@ -92,6 +99,7 @@ enum {
 #define GS_OPEN_RESOURCE 0x100 /* add to either: use the resource fork, not the data fork */
 
 /* ---- File flags (match the disk format) ---- */
+#define GS_FLAG_JUMPLINK   0x10
 #define GS_FLAG_FOLDER     0x02
 #define GS_FLAG_INVISIBLE  0x04
 #define GS_FLAG_LOCKED     0x08
@@ -465,6 +473,7 @@ struct gs_user_info {
     char home[256];
     u32  real_who;           /* GS_WHO_ADMIN: started with admin on (addo), even
                                 if it now runs as its owner (run as owner) */
+    int  task;               /* this program's own task id */
 };
 
 struct gs_system_info {

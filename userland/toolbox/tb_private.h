@@ -37,6 +37,7 @@ void tbx_size(int *rows, int *columns);
 #define TBP_GREYED   4               /* greyed out */
 #define TBP_NONE     8               /* a pop-up with no choices */
 /* Rows of a list. */
+#define TBP_LINK_BADGE 0x100
 enum { TBP_ROW_HEADING, TBP_ROW_PLAIN, TBP_ROW_CHOSEN, TBP_ROW_CHOSEN_AWAY,
        TBP_ROW_GREY, TBP_ROW_GREY_CHOSEN,
        TBP_ROW_TARGET };                /* graphics: a drag would drop on it */
@@ -139,6 +140,7 @@ struct list_row {
     char *text;                     /* cells, separated by | */
     u8 colour[8];
     const struct ink_picture *icon; /* the program's; NULL for none */
+    bool link_badge;
     bool picked;                    /* tb_list_pick_several: one of the rows picked */
 };
 
@@ -233,7 +235,9 @@ bool tbc_field(tb_control *c);                  /* a one-line text field? */
  * is painted over everything but menus and alerts. */
 int  tbc_popup_key(int key, tb_event *e);       /* as tbw_key; 0 if none is open */
 int  tbc_popup_open(tb_control *c, tb_event *e);/* a key on a closed one that opens it */
-void tbc_paint_popup_menu(void);
+void tbc_paint_popup_menu(tb_window *w);
+void tbc_close_popup(void);
+tb_control *tbw_list_at(tb_window *w, int row, int col, int *item);
 
 /* ---- Dialogs with hooks (dialog.c), for Standard File ----
  * `started` runs once the dialog is showing. `key` sees each key first
@@ -304,7 +308,7 @@ extern u32 tbx_bytes_sent;        /* by the last flush, for testing */
 
 /* What the loops wait for: a key, a click, or a window event. */
 enum { TBX_NOTHING, TBX_KEY, TBX_REDRAW, TBX_QUIT, TBX_STOPPING,
-       TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU, TBX_RESIZE, TBX_FOCUS_CLICK,
+       TBX_CONTEXT, TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU, TBX_RESIZE, TBX_FOCUS_CLICK,
        /* graphics, drag and drop: */
        TBX_MOVED,                 /* the pointer moved while a press is held */
        TBX_LET_GO,                /* the press was let go */

@@ -66,7 +66,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - A program needs X to run; with no X for anyone, not even an admin can run it
 - Homes (`Users/<name>`) are `CRUD- ----- -----`, private all the way down. Each has `Apps`, `Desktop`, `Documents`, `Settings` and `Startup`, added at login if missing (`Settings` is private: `CRUD- ----- -----`)
 - Apps: `/Apps` is for everyone and only admins install there; `Home/Apps` is just for you. The system's own apps (Scout, System Settings, Defrag) are in `System/Utilities` (Paul's choice, 6 Dec 2026). Whoever installs an app owns it, so they can always delete it
-- Admins can do everything, with no second password prompt (a sudo-style confirmation could come later), except run a package whose run list leaves them out (below)
+- Admins can do everything, except run a package whose run list leaves them out (below), but only with admin on: login never turns it on, and `addo` ("admin do") turns it on for one command after asking for their password (built 7 Dec 2026). Full design in `docs/addo-spec.md`
 - A "run as owner" flag (like Unix setuid) lets `password` update the accounts file for ordinary users; only admins may set it
 - Login runs as the system; it starts the user's task menu, their `Home/Startup` items and their first shell, then any more shells they ask for. `logout` stops everything they started
 - Older disks are not upgraded: since format version 3 (6 Dec 2026, Paul's choice) the kernel, the boot loader and `mkvol` refuse them with "Made by an older GS/OS 64: make a new disk (make new-disk)". There is no upgrade code anywhere while the format is still settling

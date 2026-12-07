@@ -171,6 +171,10 @@ i64  gs_read(int fd, void *buf, u64 len);
 i64  gs_write(int fd, const void *buf, u64 len);
 int  gs_info(const char *path, struct gs_file_info *info);
 int  gs_read_folder(int fd, struct gs_file_info *info);   /* 1 = item, 0 = end */
+int gs_real_path(const char *path, char *out, usize size);
+int gs_jumplink(const char *target, const char *link);
+int gs_readlink(const char *link, char *target, usize size);
+int gs_entry_info(const char *path, struct gs_file_info *info);
 int  gs_create(const char *path, const char *type);
 int  gs_create_folder(const char *path);
 int  gs_delete(const char *path);

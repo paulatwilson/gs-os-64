@@ -507,16 +507,16 @@ static bool take_news(struct tbx_input *in)
         return false;
     case WS_BUTTON_DOWN:
     case WS_FOCUS_CLICK:
-        if (e.code != 1)
+        if (e.code != 1 && (e.code != 2 || is_alert))
             return false;
-        in->kind = e.kind == WS_FOCUS_CLICK ? TBX_FOCUS_CLICK : TBX_CLICK;
+        in->kind = e.code == 2 ? TBX_CONTEXT : e.kind == WS_FOCUS_CLICK ? TBX_FOCUS_CLICK : TBX_CLICK;
         in->window = w;
         in->row = e.y / (16 * (i32)g->gw.scale);
         in->col = e.x / (8 * (i32)g->gw.scale);
         in->x = e.x / (i32)g->gw.scale;
         in->y = e.y / (i32)g->gw.scale;
         in->mods = (int)e.mods;
-        held = !is_alert;
+        held = e.code == 1 && !is_alert;
         return true;
     case WS_BUTTON_UP:
         if (e.code != 1 || !held)

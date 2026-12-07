@@ -348,6 +348,7 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             return true;
         }
         if (in.kind == TBX_FRONT) {      /* brought forward with a click */
+            tbc_close_popup();
             e->kind = TB_EVENT_FRONT;
             e->window = in.window;
             return true;
@@ -382,6 +383,16 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         }
         if (in.kind == TBX_DRAG_DONE) {
             tbw_drag_done(in.how, e);
+            return true;
+        }
+        if (in.kind == TBX_CONTEXT) {
+            tbc_close_popup();
+            tbw_cancel_click();
+            e->kind = TB_EVENT_CONTEXT;
+            e->window = in.window;
+            e->control = tbw_list_at(in.window, in.row, in.col, &e->item);
+            e->rows = in.row;
+            e->columns = in.col;
             return true;
         }
         if (in.kind == TBX_CLICK || in.kind == TBX_FOCUS_CLICK) {

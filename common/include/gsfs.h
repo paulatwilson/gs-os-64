@@ -149,6 +149,17 @@ int  gsfs_compact_folder(struct gsfs *fs, struct gsfs_node *folder, u64 *freed_b
 /* The index. Where an item's entry is, from its id: GSFS_ERR_NOT_FOUND
  * if no item has it; GSFS_ERR_BAD_VOLUME if the index can't be used. */
 int  gsfs_index_place(struct gsfs *fs, const u8 id[16], struct gsfs_ix_place *out);
+/* Find an item by its id: the index says where, and each step down from
+ * the root is checked against the folders. `check`, if given, is shown
+ * each folder above the item, the root first, and gives GSFS_OK or an
+ * error (below 0), which stops the search and is returned; it must only
+ * look. `path`, if given, gets "/Volume/Folder/Name" (GSFS_ERR_BAD_NAME
+ * if it's longer than `size`). An index found wrong is built again (if
+ * the disk is writable, setting ix_rebuilt) and the search tried once
+ * more; GSFS_ERR_BAD_VOLUME if that can't be done. */
+typedef int (*gsfs_folder_fn)(void *ctx, const struct gsfs_node *folder);
+int  gsfs_find_id(struct gsfs *fs, const u8 id[16], struct gsfs_node *out,
+                  gsfs_folder_fn check, void *ctx, char *path, usize size);
 /* Build the index again from every folder. Mounting does this by itself
  * when the last change to it didn't finish, or it can't be opened.
  * Folders deeper than GSFS_IX_DEPTH stop it (GSFS_ERR_BAD_VOLUME). Two
