@@ -1,25 +1,49 @@
 # Episode 01 — full script and demo plan
 
-This is a first-person draft to make your own. The project’s personal origin
-is not recorded in the source, so add your own story at the marked point.
-Technical details below describe the first recorded commit, `929dbec`.
+This is a first-person draft to make your own. Technical details below describe
+the first recorded commit, `929dbec`.
 
-## Opening — slide 1
+## Opening — the thought experiment
 
-“Today I want to show you a project I’ve been building: an operating system
-called GS/OS 64. The idea is to imagine what Apple’s ProDOS and GS/OS might
-have become if they had continued into the modern era — and then actually
-build something inspired by that idea.
+“What if the Apple II series had never been discontinued? What if ProDOS and
+GS/OS had kept evolving? What would a modern version of those systems look
+and feel like in 2026?
 
-“This is a hobby project, and it’s also a way to explore how a computer works
-when you start at the bottom. In this first episode I’ll explain the design,
-the pieces that make it work, and the filesystem. Then we’ll boot the earliest
-version I have recorded and try it out.”
+“That thought experiment is where this project started. I wanted to explore
+how those ideas might have grown up: what you would keep, what you would
+change, and how you could make something that still felt connected to those
+computers while running on modern hardware.
 
-**Personal insert:** Say what drew you to this project, what the Apple II or
-IIgs means to you, and what you hope to learn or make. These are yours to tell.
+“This is GS/OS 64, a hobby operating system inspired by that question. In
+this first episode I’ll explain the idea, the design and the filesystem, and
+then boot the earliest version I have recorded.”
 
-## The design — slides 2–3
+## The spark — why build it now?
+
+“For a while it was just a thought experiment. Then I started watching people
+using AI to help them tackle retro-computing projects. Bazyar Codes was using
+it to help port retro games to the Apple IIgs, and I’d been watching Action
+Retro too. Then I came across someone making their own operating system with
+the help of large language models. That made me think: perhaps it was time to
+try my idea for real.
+
+“I want to be clear about what that means. This wasn’t simply a case of asking
+Claude to build an operating system and waiting for the result. There was a
+lot of planning and design: deciding what the system should be, thinking
+through how its pieces should fit together, making choices, trying things,
+and working through what happened.
+
+“This series is about showing you that process as well as the result: the
+ideas, the design decisions, the development, and how the system changed as
+it came together.”
+
+**On-screen credits / video description:**
+
+- Bazyar Codes: https://www.youtube.com/@BazyarCodes
+- Action Retro: https://www.youtube.com/watch?v=HEheu_r9UGw
+- The operating-system project that helped inspire me: https://www.youtube.com/watch?v=OnTmXMM7lDE
+
+## The design
 
 “I wanted a system that feels small enough to understand, with parts that can
 be reused. Multitasking is part of the design from the start. And most of the
@@ -32,7 +56,7 @@ accounts and a command line. The earlier steps are described in my design
 notes, but I can’t honestly show each of them as separate commits. What you’re
 about to see is the earliest recorded version.”
 
-## Building the machine — slides 4–6
+## Building the machine
 
 “GS/OS 64 is written mostly in C, with a little assembly for the parts that
 need to speak directly to the processor. It targets 64-bit ARM. For this
@@ -52,7 +76,7 @@ libgs, wraps those calls so C programs can use them more conveniently. The
 timer drives preemptive multitasking: the system can switch between tasks,
 rather than waiting for one program to give up control.”
 
-## The filesystem — slides 7–9
+## The filesystem
 
 “The disk is not just a Linux filesystem with a different name. GS/OS 64 has
 its own filesystem, GSFS. It takes ideas from ProDOS and GS/OS but has its own
@@ -77,7 +101,7 @@ the group and everyone else. The five letters are C, R, U, D and X: create,
 read, update, delete and execute. What a permission means depends on whether
 we’re talking about a file or a folder. I’ll show the listing in a moment.”
 
-## The command line — slides 10–11
+## The command line
 
 “The shell gives us the prompt, remembers previous commands and lets us move
 around. Most commands are separate programs stored on the disk. That makes a
@@ -90,7 +114,7 @@ current folder and `home` brings us back. For changing things there’s
 users, permissions and tasks. You don’t need to remember them all — `help` is
 there on the machine.”
 
-## Live demo — slide 12, then switch to the OS
+## Live demo — switch to the OS
 
 **Before recording:** Use a separate worktree and its own new disk image.
 `make run` builds and starts this snapshot. On its first boot, create a
