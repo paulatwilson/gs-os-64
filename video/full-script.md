@@ -70,19 +70,23 @@ login. Login sets up the user’s session and starts the shell.”
 
 “Programs run in user mode, with their own protected memory. When a program
 needs to use a file or another system service, it asks the kernel through a
-system call. The `libgs` library provides C functions for those calls.
+system call. The `libgs` library provides C functions for those calls.”
+
+## 9 · Inside the kernel
 
 “The kernel handles processes, scheduling, memory and access checks. Below
 that, GSFS handles the filesystem format, while the disk driver reads and
 writes blocks. Hardware-specific code is kept in a separate layer. That
 gives the rest of the system a clearer boundary when I come to support
-another machine.
+another machine.”
+
+## 10 · The timer and scheduler
 
 “The ARM timer raises an interrupt through the GICv2 interrupt controller.
 The kernel’s interrupt handler updates the timer and calls the scheduler,
 which can save the current task’s state and switch to another task.”
 
-## 9 · Following a file request
+## 11 · Following a file request
 
 “Let’s follow a command through the system. If I type `type` followed by a
 filename, the shell finds and starts the `type` program.
@@ -93,7 +97,7 @@ looks up the file and reads its data fork; the virtio block driver reads from
 the virtual disk. The data comes back to the program, which writes it to
 standard output and the serial console.”
 
-## 10–11 · The filesystem
+## 12–13 · The filesystem
 
 “GSFS is the filesystem I’ve built for GS/OS 64. It takes ideas from ProDOS
 and GS/OS: the volume name forms the root of a path, files have type codes,
@@ -116,14 +120,14 @@ implementation, so they all understand the same format. The format supports
 resource forks at this stage; copying them through the system API is still
 work for later.”
 
-## 12 · Users and access
+## 14 · Users and access
 
 “Each item has an owner, a group and permissions for those two and for
 everyone else. The rights are create, read, update, delete and execute.
 They apply differently to files and folders: create, for example, lets you
 add things inside a folder. We’ll look at the permissions in a listing.”
 
-## 13 · The command line
+## 15 · The command line
 
 “The shell gives us a prompt and keeps command history. `prefix` changes the
 current folder and `home` takes us back. Most of the other commands are
@@ -132,7 +136,7 @@ separate programs stored on the disk.
 “There are commands to list and read files, make folders, copy and move
 things, and manage users and access. Let’s try a few.”
 
-## 14 · Live demo
+## 16 · Live demo
 
 **Preparation:** Run `make run` from this episode’s worktree, using its own
 fresh disk. Create a disposable administrator on first boot and choose CLI

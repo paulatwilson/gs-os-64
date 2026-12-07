@@ -21,15 +21,18 @@ corresponds to the number in the deck.
    timer or memory paths. User programs call libgs; system calls enter the
    kernel; GSFS and the block driver provide disk access. Mention protected
    memory, the timer and scheduling.
-9. **File request:** Follow `type <file>` through the shell, program, libgs,
+9. **Inside the kernel:** Introduce the process scheduler, memory manager,
+   file access, GSFS and disk driver, each with its own space on screen.
+10. **Timer and scheduler:** ARM timer → GICv2 → interrupt handler → scheduler.
+11. **File request:** Follow `type <file>` through the shell, program, libgs,
    kernel, GSFS and disk driver, then back to the terminal.
-10. **GSFS:** Named volume roots, long names, type codes and data/resource
+12. **GSFS:** Named volume roots, long names, type codes and data/resource
    forks. Explain that full resource-fork copying was still future work.
-11. **On disk:** 4 KB blocks, reserved boot block, volume header, bitmap,
+13. **On disk:** 4 KB blocks, reserved boot block, volume header, bitmap,
     folder entries and runs of blocks. The diagram is schematic, not to scale.
-12. **Access:** Owner, group and everyone; C R U D X. Point out `cat -v` in
+14. **Access:** Owner, group and everyone; C R U D X. Point out `cat -v` in
     the demo.
-13. **CLI:** Shell built-ins versus separate commands. Introduce the command
+15. **CLI:** Shell built-ins versus separate commands. Introduce the command
     groups briefly, then show them in use.
-14. **Demo:** Boot from the isolated disk; run `help`, `online`, `cat`,
+16. **Demo:** Boot from the isolated disk; run `help`, `online`, `cat`,
     `cat -v`, `create`, `prefix`, `home` and Ctrl-T. Rehearse first.
