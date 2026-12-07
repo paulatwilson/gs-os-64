@@ -1,135 +1,137 @@
-# Episode 01 — full script and demo plan
+# Episode 01 — GS/OS 64
 
-This is a first-person draft to make your own. Technical details below describe
-the first recorded commit, `929dbec`.
+A draft for the first video. Slide numbers match `slides.html`. The demo uses
+this branch's operating system and its own disk image.
 
-## Opening — the thought experiment
+## 1–2 · The idea
 
-“What if the Apple II series had never been discontinued? What if ProDOS and
-GS/OS had kept evolving? What would a modern version of those systems look
-and feel like in 2026?
+“What if the Apple II had never been discontinued? What if ProDOS and GS/OS
+had continued to evolve? What would they look and feel like in 2026?
 
-“That thought experiment is where this project started. I wanted to explore
-how those ideas might have grown up: what you would keep, what you would
-change, and how you could make something that still felt connected to those
-computers while running on modern hardware.
+“That thought experiment is where GS/OS 64 started. I wanted to take some of
+the ideas I liked from those systems and see what I could build for modern
+hardware.
 
-“This is GS/OS 64, a hobby operating system inspired by that question. In
-this first episode I’ll explain the idea, the design and the filesystem, and
-then boot the earliest version I have recorded.”
+“In this episode I’ll explain the design, the filesystem and how the pieces
+fit together. Then I’ll boot it and show you around the command line.”
 
-## The spark — why build it now?
+## 3 · How I got started
 
-“For a while it was just a thought experiment. Then I started watching people
-using AI to help them tackle retro-computing projects. Bazyar Codes was using
-it to help port retro games to the Apple IIgs, and I’d been watching Action
-Retro too. Then I came across someone making their own operating system with
-the help of large language models. That made me think: perhaps it was time to
-try my idea for real.
+“I’d been watching Bazyar Codes use AI to help port retro games to the Apple
+IIgs, as well as videos from Action Retro. Then I saw Wagners Tech Talk
+building an operating system with the help of large language models. That
+convinced me to give this a try.
 
-“I want to be clear about what that means. This wasn’t simply a case of asking
-Claude to build an operating system and waiting for the result. There was a
-lot of planning and design: deciding what the system should be, thinking
-through how its pieces should fit together, making choices, trying things,
-and working through what happened.
+“I’ve used Claude to help build GS/OS 64. There’s also been a lot of planning
+and design, and that’s what I want to take you through in this series.”
 
-“This series is about showing you that process as well as the result: the
-ideas, the design decisions, the development, and how the system changed as
-it came together.”
-
-**On-screen credits / video description:**
+**Links for the video description:**
 
 - Bazyar Codes: https://www.youtube.com/@BazyarCodes
 - Action Retro: https://www.youtube.com/watch?v=HEheu_r9UGw
-- The operating-system project that helped inspire me: https://www.youtube.com/watch?v=OnTmXMM7lDE
+- Wagners Tech Talk: https://www.youtube.com/watch?v=OnTmXMM7lDE
 
-## The design
+## 4–5 · The design and the machine
 
-“I wanted a system that feels small enough to understand, with parts that can
-be reused. Multitasking is part of the design from the start. And most of the
-commands you type are individual programs, rather than features permanently
-built into the shell.
+“GS/OS 64 has its own boot loader, kernel and filesystem. The kernel handles
+things like memory, scheduling and access to files. Programs such as login,
+the shell and the commands run separately from it.
 
-## Building the machine
+“The system is written mostly in C, with some ARM assembly for the parts
+that need it. I build it on my Mac and run it in QEMU, which gives it an
+emulated 64-bit ARM computer and a virtual disk. The Raspberry Pi 400 is a
+future target.”
 
-“GS/OS 64 is written mostly in C, with a little assembly for the parts that
-need to speak directly to the processor. It targets 64-bit ARM. For this
-episode I’m developing on a Mac and running the system inside QEMU, which
-provides an emulated computer. The design also has a Raspberry Pi 400 in mind
-for later; in this version that’s a goal, not a completed hardware port.
+## 6 · Starting the system
 
-“When the machine starts, my boot loader finds the kernel on the disk and
-starts it. The kernel gets the foundations ready — memory, the timer, tasks,
-and access to the disk — then starts the first user-space program, init.
-Init starts the system’s startup programs and login. After a user logs in,
-their shell starts and we finally get a prompt.
+“Here’s the path from boot to the command line. The boot loader mounts the
+GS/OS filesystem, finds `System/kernel`, loads it into memory and starts it.
 
-“Programs run in user mode, each in its own protected memory. When a program
-needs the kernel to do something, it makes a system call. A small library,
-libgs, wraps those calls so C programs can use them more conveniently. The
-timer drives preemptive multitasking: the system can switch between tasks,
-rather than waiting for one program to give up control.”
+“The kernel sets up memory, interrupts and the scheduler, then mounts the
+disk. It starts `init`, which runs the system startup programs and starts
+login. Login sets up the user’s session and starts the shell.”
 
-## The filesystem
+## 7 · The architecture
 
-“The disk is not just a Linux filesystem with a different name. GS/OS 64 has
-its own filesystem, GSFS. It takes ideas from ProDOS and GS/OS but has its own
-format. A disk’s name is the root of its paths. Names can be long and contain
-spaces, and they are case-sensitive. Files carry type codes, so the system
-doesn’t have to rely on a filename extension to know what something is.
+“Programs run in user mode, with their own protected memory. When a program
+needs to use a file or another system service, it asks the kernel through a
+system call. The `libgs` library provides C functions for those calls.
 
-“Files can have a data fork for their contents and a resource fork for other
-associated data — an idea familiar from the Apple world. In this early build,
-the README still lists the system call needed for copying resource forks as
-future work, so I won’t pretend every operation supports them yet.
+“The kernel handles processes, scheduling, memory and access checks. Below
+that, GSFS handles the filesystem format, while the disk driver reads and
+writes blocks. Hardware-specific code is kept in a separate layer. That
+gives the rest of the system a clearer boundary when I come to support
+another machine.
 
-“Underneath, the disk is organised in four-kilobyte blocks. There’s a volume
-header and a bitmap that records which blocks are free. Folders hold entries
-with the item’s name, type, dates, ownership, access and the locations of its
-forks. Space for a fork is recorded as runs of blocks, with overflow blocks
-when more runs are needed. The same filesystem implementation is shared by
-the boot loader, kernel and the host-side disk tool.
+“A hardware timer interrupts the system so the scheduler can switch between
+tasks. Programs don’t have to wait for another task to finish before they
+can run.”
 
-“Files and folders also have an owner, a group and permissions for the owner,
-the group and everyone else. The five letters are C, R, U, D and X: create,
-read, update, delete and execute. What a permission means depends on whether
-we’re talking about a file or a folder. I’ll show the listing in a moment.”
+## 8 · Following a file request
 
-## The command line
+“Let’s follow a command through the system. If I type `type` followed by a
+filename, the shell finds and starts the `type` program.
 
-“The shell gives us the prompt, remembers previous commands and lets us move
-around. Most commands are separate programs stored on the disk. That makes a
-nice distinction: the shell runs a tool, the tool asks the kernel for a
-service, and the kernel does the protected work.
+“The program calls `gs_open` and `gs_read` through libgs. Those become system
+calls. The kernel checks whether the user can read the file, and GSFS finds
+its data on the volume. The block driver reads the virtual disk. The data
+comes back to the program, which writes it to the terminal.”
 
-“For looking around there’s `cat`, `type` and `online`; `prefix` changes the
-current folder and `home` brings us back. For changing things there’s
-`create`, `copy`, `move`, `rename` and `delete`. There are also commands for
-users, permissions and tasks. You don’t need to remember them all — `help` is
-there on the machine.”
+## 9–10 · The filesystem
 
-## Live demo — switch to the OS
+“GSFS is the filesystem I’ve built for GS/OS 64. It takes ideas from ProDOS
+and GS/OS: the volume name forms the root of a path, files have type codes,
+and a file can have both a data fork and a resource fork. Names can be long,
+contain spaces and are case-sensitive.
 
-**Before recording:** Use a separate worktree and its own new disk image.
-`make run` builds and starts this snapshot. On its first boot, create a
-disposable administrator and select CLI mode. Rehearse the prompts and keep
-any credentials off camera. The first version’s QEMU escape is Ctrl-A, then X.
+“On disk, GSFS uses four-kilobyte blocks. Block zero is reserved for a boot
+block. Block one holds the volume header, including the root folder entry.
+After that is a bitmap that records which blocks are in use.
 
-1. **Boot and setup.** Let the boot and first-time setup be visible; log in.
-   Say: “That’s our boot loader, kernel, setup and login getting us to a
-   working shell.”
-2. **Discover the system.** Enter `help`, then `online`. Explain that the
-   first lists commands and the second shows volumes.
-3. **Explore home.** Enter `home`, `cat`, then `cat -v`. Point out item types,
-   ownership and the three groups of permissions in the verbose listing.
-4. **Create and navigate.** Enter `create "Old Ideas"`, `cat`, then
-   `prefix "Old Ideas"`. Run `prefix` to show the current path and `home` to
-   return. Use a fresh recording disk or a different name if the folder exists.
-5. **Tasks.** Press Ctrl-T, show the list, use Tab for the Activity view if
-   available, and Escape to close. Avoid stopping essential system tasks.
-6. **Close.** “That is the earliest snapshot: a real shell on top of a
-   custom kernel and filesystem. Next time I’ll start building a shared text
-   toolbox — menus, windows and controls before we have a desktop.”
+“Folders contain entries for their files. An entry holds the name, type,
+dates, ownership and permissions, along with the locations of the file’s
+forks. Each fork records its first four runs of blocks in the entry; if it
+needs more, it can use overflow blocks. A run is a sequence of consecutive
+blocks, which lets the filesystem describe a file without listing every
+block individually.
 
-Commands and controls are backed by this snapshot’s README and source, but
-should still be tested interactively on the recording machine.
+“The boot loader, the kernel and the host-side disk tool share the filesystem
+implementation, so they all understand the same format. The format supports
+resource forks at this stage; copying them through the system API is still
+work for later.”
+
+## 11 · Users and access
+
+“Each item has an owner, a group and permissions for those two and for
+everyone else. The rights are create, read, update, delete and execute.
+They apply differently to files and folders: create, for example, lets you
+add things inside a folder. We’ll look at the permissions in a listing.”
+
+## 12 · The command line
+
+“The shell gives us a prompt and keeps command history. `prefix` changes the
+current folder and `home` takes us back. Most of the other commands are
+separate programs stored on the disk.
+
+“There are commands to list and read files, make folders, copy and move
+things, and manage users and access. Let’s try a few.”
+
+## 13 · Live demo
+
+**Preparation:** Run `make run` from this episode’s worktree, using its own
+fresh disk. Create a disposable administrator on first boot and choose CLI
+mode. Keep credentials off camera. QEMU quits with Ctrl-A, then X. Rehearse
+the commands before recording.
+
+1. **Boot and log in.** Show the startup messages and first-time setup.
+2. **Find the commands.** Run `help`. “This lists the commands available.”
+3. **Find the disk.** Run `online`. “This shows the available volumes.”
+4. **Look at home.** Run `home`, then `cat`. “This lists the current folder.”
+   Run `cat -v` and point out the type, owner and access columns.
+5. **Make a folder.** Run `create "Old Ideas"`, then `cat` to show it.
+   Run `prefix "Old Ideas"` to enter it, `prefix` to show the current path,
+   then `home` to return. Use a fresh disk or a different name if needed.
+6. **Show running tasks.** Press Ctrl-T. Use the arrow keys to move around,
+   Tab for Activity, then Esc to close.
+7. **Finish.** “That’s the command-line system. Next time I’ll show you the
+   text toolbox: the menus, windows and controls used by programs.”
