@@ -1,6 +1,6 @@
 # addo: admin only when asked
 
-Designed 7 Dec 2026. Status: steps 1 to 4 built 7 Dec 2026 (the CLI), and the desktop box with Scout's host drive. Reopening an app as admin is still to do.
+Designed 7 Dec 2026. Status: steps 1 to 4 built 7 Dec 2026 (the CLI), and the desktop box with Scout's host drive. Reopening an app as admin is built (Log Viewer uses it); its icon in the box and the padlock are still to do.
 
 ## Why
 
@@ -101,7 +101,13 @@ desktop admin. Instead only the host part gets admin:
 - Programs learn their own task id from `gs_user_info.task` (new).
 - After OK, Scout tries again. After Cancel, nothing happens.
 
-### Reopening an app as admin (still to do)
+### Reopening an app as admin (partly built 7 Dec 2026)
+
+Built: `gs_reopen_as_admin(reason)` in libgs runs `addo --reason <reason>
+<app> <args>` (no `--reopen` was needed: addo already starts the command
+on the desktop with admin on). The app quits straight away; on OK addo
+opens it again. Log Viewer uses it on the desktop (in a shell it still
+says `addo log`). Still to do: the app's icon in the box, and the padlock.
 
 - An app calls one libgs function, `gs_reopen_as_admin(reason)`. This runs
   `addo --reopen <app> <args>` with the app's own path and arguments.

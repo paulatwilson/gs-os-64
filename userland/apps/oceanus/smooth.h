@@ -8,7 +8,8 @@
  * size changes (the window's zoom or the map's).
  *
  * The moving parts (turbine blades, flames, glows, dust, a leak's gas) are
- * drawn live, straight onto the map, each frame (sm_live).
+ * drawn live, straight onto the map, each frame (sm_live); with the
+ * GPU, they're kept pictures it moves, turns and fades (sm_live_gpu).
  *
  * Ink mixes into a see-through canvas as "premultiplied" colour (each
  * dot's colour already scaled by how solid it is), so copying a kept
@@ -751,7 +752,11 @@ struct smooth {
     int dpp;                          /* dots a point it was drawn at; 0: not drawn */
     int w, h;                         /* in dots */
     u32 *px;                          /* premultiplied */
+    foundry_kept gk;                  /* the same on the GPU (sm_on_gpu) */
+    int gk_dpp;                       /* the dpp it was kept at */
+    u32 gk_gen;                       /* sm_gen when it was kept */
 };
+static u32 sm_gen = 1;                /* goes up when Foundry forgets every kept picture */
 static struct smooth sm_kind[KINDS], sm_tunnel[16], sm_icon[KINDS];
 
 static void sm_forget(struct smooth *s)
@@ -828,9 +833,46 @@ static void sm_blit(const struct smooth *s, int px, int py, int fade)
             u32 r = ((sc >> 16) & 255) + ((d >> 16) & 255) * ia / 255;
             u32 g = ((sc >> 8) & 255) + ((d >> 8) & 255) * ia / 255;
             u32 b = (sc & 255) + (d & 255) * ia / 255;
-            *dst = 0xff000000u | (r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b);
+            u32 o = a + (d >> 24) * ia / 255;            /* solid stays solid; a layer stays see-through */
+            *dst = (o > 255 ? 255 : o) << 24 | (r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 |
+                   (b > 255 ? 255 : b);
         }
     }
+}
+
+/* A kept picture on the GPU (Foundry's kept pictures): copied there the
+ * first time, and again after it's drawn at a new size. NULL if there's
+ * no room. */
+static const foundry_kept *sm_on_gpu(const struct smooth *cs)
+{
+    struct smooth *s = (struct smooth *)cs;
+    if (!s || !s->px)
+        return NULL;
+    if (s->gk_gen == sm_gen && s->gk_dpp == s->dpp)
+        return &s->gk;
+    u32 row, *d = foundry_keep((u32)s->w, (u32)s->h, &s->gk, &row);
+    if (!d)
+        return NULL;
+    for (int y = 0; y < s->h; y++)
+        memcpy(d + (usize)y * row, s->px + (usize)y * s->w, (usize)s->w * 4);
+    if (foundry_kept_done(&s->gk) != GS_OK)
+        return NULL;
+    s->gk_gen = sm_gen;
+    s->gk_dpp = s->dpp;
+    return &s->gk;
+}
+/* As sm_blit, drawn by the GPU into the frame (the caller clips): false
+ * if it couldn't be, so the caller can blit it instead. */
+static bool sm_draw_gpu(const struct smooth *s, int px, int py, int fade)
+{
+    if (!s || !s->px || s->dpp != D)
+        return true;                  /* nothing to draw, as sm_blit */
+    const foundry_kept *k = sm_on_gpu(s);
+    if (!k)
+        return false;
+    struct gs_rect to = { (u32)(ox + (px - SM_M) * D), (u32)(oy + (py - SM_M) * D), (u32)s->w, (u32)s->h };
+    foundry_draw_kept(k, &to, (float)fade / 256.0f);
+    return true;
 }
 
 /* The build panel's icon: the kind drawn at this size, shrunk to fit a box
@@ -884,15 +926,39 @@ static void sm_blit_icon(const struct smooth *s, int px, int py)
 /* ---- Moving parts, drawn live each frame ----
  * `c` is the map view's canvas: its points are game points less (ax, ay). */
 
+/* How big a burner's flame is now: it flickers. */
+static float sm_flicker(u32 ms)
+{
+    return .85f + .15f * sinf((float)ms / 60.0f) * sinf((float)ms / 97.0f);
+}
 static void sm_flame(ink_canvas *c, float cx, float cy, float r, u32 ms)
 {
-    float f = .85f + .15f * sinf((float)ms / 60.0f) * sinf((float)ms / 97.0f);
+    float f = sm_flicker(ms);
     ink_clear_path(P);
     sm_oval(P, cx, cy, r * f, r * f);
     ink_gradient g = sm_rad(cx, cy, r * f, r * f, 0, 0);
     sm_stop(&g, 0, INK_HEX(0xfff0c0)); sm_stop(&g, .3f, INK_HEX(0xfdb827)); sm_stop(&g, .7f, 0xe0f5821f);
     sm_stop(&g, 1, 0);
     sm_shade(c, P, NULL, &g);
+}
+
+/* Rimed with frost: a frozen building. */
+static void sm_frost(ink_canvas *c, const struct building *b, float x, float y)
+{
+    if (!(b->flags & F_FROZEN))
+        return;
+    sm_init();
+    int w = kinds[b->kind].w * T, h = kinds[b->kind].h * T;
+    bool round = b->kind == DOME || b->kind == TANK || b->kind == SILO || b->kind == PAD || b->kind == MINE;
+    ink_clear_path(P);
+    if (round) sm_oval(P, x + (float)w / 2, y + (float)h / 2, (float)w / 2 - .4f, (float)h / 2 - .4f);
+    else ink_add_round_rect(P, x + 1, y + 1, (float)w - 2, (float)h - 2, 2);
+    ink_gradient g = sm_lin(x, y, x + (float)w, y + (float)h);
+    sm_stop(&g, 0, 0x90f4fbff); sm_stop(&g, 1, 0x60b8d8e8);
+    sm_shade(c, P, NULL, &g);
+    for (int i = 0; i < 5; i++)
+        sm_line(c, NULL, x + hf(i, b->x, 3) * (float)w, y + hf(b->y, i, 4) * (float)h,
+                x + hf(i, b->x, 3) * (float)w + 1.6f, y + hf(b->y, i, 4) * (float)h + 1.6f, .35f, 0xd0ffffff);
 }
 
 static void sm_live(ink_canvas *c, const struct building *b, float x, float y, u32 ms)
@@ -956,19 +1022,7 @@ static void sm_live(ink_canvas *c, const struct building *b, float x, float y, u
     case TUNNEL:
         break;
     }
-    if (b->flags & F_FROZEN) {                       /* rimed with frost */
-        int w = kinds[b->kind].w * T, h = kinds[b->kind].h * T;
-        bool round = b->kind == DOME || b->kind == TANK || b->kind == SILO || b->kind == PAD || b->kind == MINE;
-        ink_clear_path(P);
-        if (round) sm_oval(P, x + (float)w / 2, y + (float)h / 2, (float)w / 2 - .4f, (float)h / 2 - .4f);
-        else ink_add_round_rect(P, x + 1, y + 1, (float)w - 2, (float)h - 2, 2);
-        ink_gradient g = sm_lin(x, y, x + (float)w, y + (float)h);
-        sm_stop(&g, 0, 0x90f4fbff); sm_stop(&g, 1, 0x60b8d8e8);
-        sm_shade(c, P, NULL, &g);
-        for (int i = 0; i < 5; i++)
-            sm_line(c, NULL, x + hf(i, b->x, 3) * (float)w, y + hf(b->y, i, 4) * (float)h,
-                    x + hf(i, b->x, 3) * (float)w + 1.6f, y + hf(b->y, i, 4) * (float)h + 1.6f, .35f, 0xd0ffffff);
-    }
+    sm_frost(c, b, x, y);
     if (b->flags & F_LEAK) {                         /* gas puffing out of a leak */
         int w = kinds[b->kind].w * T, h = kinds[b->kind].h * T;
         for (int i = 0; i < 4; i++) {
@@ -1007,4 +1061,227 @@ static void sm_marker(ink_canvas *c, float cx, float cy, u32 colour)
     ink_gradient g = sm_rad(cx, cy, 2.1f, 2.1f, -.4f, -.4f);
     sm_stop(&g, 0, 0xffffffff); sm_stop(&g, .35f, INK_HEX(colour)); sm_stop(&g, 1, 0xff000000u | ((colour >> 1) & 0x7f7f7fu));
     sm_shade(c, P, NULL, &g);
+}
+
+/* ---- Moving parts and glows on the GPU (paint_gpu) ----
+ * Each is drawn once with Ink into a Foundry kept picture at the current
+ * size, centred in a box of whole points, and the GPU draws it every
+ * frame: moved, stretched, turned and faded. They're kept again after
+ * foundry_forget_kept (a new zoom: sm_gen goes up). Frost stays on Ink:
+ * each building's is different and it doesn't move. */
+
+struct sm_sprite {
+    foundry_kept k;
+    u32 gen;                          /* sm_gen when kept; 0: never */
+    int dpp;
+    int w, h;                         /* the box, in points */
+    bool ok;
+};
+typedef void (*sm_painter)(ink_canvas *c, float cx, float cy, u32 arg);
+
+/* Keep it at this size, if it isn't already: false if there's no room. */
+static bool sm_sprite_keep(struct sm_sprite *s, int w, int h, sm_painter paint, u32 arg)
+{
+    if (s->gen == sm_gen && s->dpp == D)
+        return s->ok;
+    s->gen = sm_gen;
+    s->dpp = D;
+    s->w = w;
+    s->h = h;
+    s->ok = false;
+    u32 row, *d = foundry_keep((u32)(w * D), (u32)(h * D), &s->k, &row);
+    if (!d)
+        return false;
+    ink_canvas c;
+    ink_canvas_init(&c, d, w * D, h * D, (int)row, D);
+    sm_init();
+    paint(&c, (float)w / 2, (float)h / 2, arg);
+    s->ok = foundry_kept_done(&s->k) == GS_OK;
+    return s->ok;
+}
+
+/* Draw it centred on game point (px, py) of the map (ox, oy and D in
+ * use), `scale` times as big, turned by `turn` (radians, clockwise).
+ * In a frame, premultiplied. */
+static void sm_sprite_draw(const struct sm_sprite *s, float px, float py, float scale, float opacity,
+                           float turn)
+{
+    if (!s->ok || opacity <= 0)
+        return;
+    float w = (float)(s->w * D) * scale, h = (float)(s->h * D) * scale;
+    float x = (float)ox + px * (float)D - w / 2, y = (float)oy + py * (float)D - h / 2;
+    struct gs_rect to = { (u32)(i32)floorf(x + .5f), (u32)(i32)floorf(y + .5f), (u32)(w + .5f), (u32)(h + .5f) };
+    foundry_smooth(scale != 1 || turn != 0);
+    if (turn != 0)
+        foundry_draw_kept_turned(&s->k, &to, opacity, turn);
+    else
+        foundry_draw_kept(&s->k, &to, opacity);
+}
+
+/* The painters: each centred on (cx, cy). */
+enum { SM_GLOW_R = 20 };              /* a kept glow's radius, in points: stretched to fit */
+static void sp_glow(ink_canvas *c, float cx, float cy, u32 rgb) { sm_glow(c, cx, cy, SM_GLOW_R, rgb, 1); }
+static void sp_flame(ink_canvas *c, float cx, float cy, u32 arg)
+{
+    (void)arg;
+    ink_clear_path(P);
+    sm_oval(P, cx, cy, 4.4f, 4.4f);
+    ink_gradient g = sm_rad(cx, cy, 4.4f, 4.4f, 0, 0);
+    sm_stop(&g, 0, INK_HEX(0xfff0c0)); sm_stop(&g, .3f, INK_HEX(0xfdb827)); sm_stop(&g, .7f, 0xe0f5821f);
+    sm_stop(&g, 1, 0);
+    sm_shade(c, P, NULL, &g);
+}
+static void sp_pyro(ink_canvas *c, float cx, float cy, u32 arg)
+{
+    (void)arg;
+    ink_clear_path(P);
+    sm_oval(P, cx, cy, 3.4f, 3.4f);
+    ink_gradient g = sm_rad(cx, cy, 3.4f, 3.4f, 0, 0);
+    sm_stop(&g, 0, INK_HEX(0xffe0a0)); sm_stop(&g, .4f, 0xc0f5821f); sm_stop(&g, 1, 0);
+    sm_shade(c, P, NULL, &g);
+}
+static void sp_core(ink_canvas *c, float cx, float cy, u32 on)
+{
+    ink_clear_path(P);
+    sm_oval(P, cx, cy, 3.6f, 3.6f);
+    ink_gradient g = sm_rad(cx, cy, 3.6f, 3.6f, 0, 0);
+    sm_stop(&g, 0, on ? INK_HEX(0xe8fbff) : INK_HEX(0x8a929c));
+    sm_stop(&g, .45f, on ? INK_HEX(0x6cd6ff) : INK_HEX(0x5f6b78)); sm_stop(&g, 1, 0);
+    sm_shade(c, P, NULL, &g);
+}
+/* The turbine's three blades at angle 0: their shadow (pass 0) or themselves. */
+static void sp_blades(ink_canvas *c, float bx, float by, u32 pass)
+{
+    for (int i = 0; i < 3; i++) {
+        float g = (float)i * 2.0944f, ca = cosf(g), sa = sinf(g);
+        ink_clear_path(P);
+        ink_move_to(P, bx - sa * .9f, by + ca * .9f);
+        ink_quad_to(P, bx + ca * 4 - sa * 1.6f, by + sa * 4 + ca * 1.6f, bx + ca * 7.6f, by + sa * 7.6f);
+        ink_quad_to(P, bx + ca * 4 + sa * .5f, by + sa * 4 - ca * .5f, bx + sa * .9f, by - ca * .9f);
+        ink_close(P);
+        ink_fill_path(c, P, pass ? INK_HEX(0xe8eef2) : 0x50000000);
+        if (pass) {
+            ink_clear_path(Q); ink_clear_path(R);
+            ink_move_to(Q, bx, by); ink_line_to(Q, bx + ca * 7, by + sa * 7);
+            ink_stroke(R, Q, .3f, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+            ink_fill_path(c, R, 0x30000000);
+        }
+    }
+}
+static void sp_hub(ink_canvas *c, float cx, float cy, u32 arg)
+{
+    (void)arg;
+    sm_ball(c, cx, cy, 1.4f, 0xffffff, 0xb7bec7, 0x5f6b78);
+}
+/* A puff (dust, gas) at its biggest, radius `r` tenths of a point, solid. */
+static u32 sp_puff_colour;
+static void sp_puff(ink_canvas *c, float cx, float cy, u32 r)
+{
+    ink_clear_path(P);
+    sm_oval(P, cx, cy, (float)r / 10, (float)r / 10);
+    ink_fill_path(c, P, 0xff000000u | sp_puff_colour);
+}
+static void sp_tunnel_lamp(ink_canvas *c, float cx, float cy, u32 night)
+{
+    sm_tunnel_lamp(c, cx - 8, cy - 8, night);
+}
+static void sp_marker(ink_canvas *c, float cx, float cy, u32 colour) { sm_marker(c, cx, cy, colour); }
+
+enum { SM_GLOWS = 5 };              /* the lamps' colours, and the blasts' */
+static const u32 sm_glow_rgb[SM_GLOWS] = { 0xffaa3c, 0xd060c0, 0x6cd6ff, 0xf5821f, 0xfdb827 };
+static struct sm_sprite sp_glows[SM_GLOWS], sp_fl, sp_py, sp_cores[2], sp_bl[2], sp_hb, sp_dust, sp_gas,
+                        sp_lamps[2], sp_marks[8];
+
+/* The kept glow for a colour (one of sm_glow_rgb), or NULL. */
+static const struct sm_sprite *sm_glow_sprite(u32 rgb)
+{
+    for (int i = 0; i < SM_GLOWS; i++)
+        if (sm_glow_rgb[i] == rgb)
+            return &sp_glows[i];
+    return NULL;
+}
+/* A glow of radius r, faded `alpha`, as sm_glow, from the GPU. */
+static void sm_glow_gpu(float px, float py, float r, u32 rgb, float alpha)
+{
+    const struct sm_sprite *s = sm_glow_sprite(rgb);
+    if (s && r > 0)
+        sm_sprite_draw(s, px, py, r / SM_GLOW_R, alpha > 1 ? 1 : alpha, 0);
+}
+
+/* Keep every moving part at this size: false if one has no room on the
+ * GPU (then they're drawn with Ink). `marks` are the trouble lights'
+ * colours, `nmarks` of them. */
+static bool sm_sprites_ready(const u32 *marks, int nmarks)
+{
+    bool ok = true;
+    for (int i = 0; i < SM_GLOWS; i++)
+        ok &= sm_sprite_keep(&sp_glows[i], SM_GLOW_R * 2, SM_GLOW_R * 2, sp_glow, sm_glow_rgb[i]);
+    ok &= sm_sprite_keep(&sp_fl, 10, 10, sp_flame, 0);
+    ok &= sm_sprite_keep(&sp_py, 8, 8, sp_pyro, 0);
+    for (u32 i = 0; i < 2; i++) {
+        ok &= sm_sprite_keep(&sp_cores[i], 8, 8, sp_core, i);
+        ok &= sm_sprite_keep(&sp_bl[i], 18, 18, sp_blades, i);
+        ok &= sm_sprite_keep(&sp_lamps[i], 8, 8, sp_tunnel_lamp, i);
+    }
+    ok &= sm_sprite_keep(&sp_hb, 4, 4, sp_hub, 0);
+    sp_puff_colour = 0x8a6a4a;
+    ok &= sm_sprite_keep(&sp_dust, 6, 6, sp_puff, 24);
+    sp_puff_colour = 0xeef4f8;
+    ok &= sm_sprite_keep(&sp_gas, 10, 10, sp_puff, 48);
+    for (int i = 0; i < nmarks && i < 8; i++)
+        ok &= sm_sprite_keep(&sp_marks[i], 8, 8, sp_marker, marks[i]);
+    return ok;
+}
+
+/* sm_live and sm_tunnel_lamp from the GPU: x, y the footprint's top left
+ * in game points of the map. Frost is left to sm_frost (Ink). */
+static void sm_live_gpu(const struct building *b, float x, float y, u32 ms, bool night)
+{
+    switch (b->kind) {
+    case BURNER:
+        if (b->on) sm_sprite_draw(&sp_fl, x + 8, y + 7.6f, sm_flicker(ms), 1, 0);
+        break;
+    case PYRO:
+        if (b->on) sm_sprite_draw(&sp_py, x + 7, y + 7, 1, .75f + .25f * sinf((float)ms / 240.0f), 0);
+        break;
+    case REACTOR: {
+        float p = b->on ? .5f + .5f * sinf((float)ms / 330.0f) : 0;
+        sm_sprite_draw(&sp_cores[b->on ? 1 : 0], x + 16, y + 16, 1, b->on ? .55f + .45f * p : .8f, 0);
+        break;
+    }
+    case WIND: {
+        float a = b->on ? (float)ms / 420.0f : 0;
+        a -= 6.2831853f * floorf(a / 6.2831853f);
+        sm_sprite_draw(&sp_bl[0], x + 9.4f, y + 9.4f, 1, 1, a);
+        sm_sprite_draw(&sp_bl[1], x + 8, y + 8, 1, 1, a);
+        sm_sprite_draw(&sp_hb, x + 8, y + 8, 1, 1, 0);
+        break;
+    }
+    case HARVEST:
+        if (b->on)
+            for (int i = 0; i < 4; i++) {
+                float t = (float)((ms / 40 + (u32)i * 13) % 50) / 50.0f;
+                sm_sprite_draw(&sp_dust, x + 15 + t * 3, y + 8 + sinf((float)i * 2.1f) * 3 * t,
+                               (.8f + t * 1.6f) / 2.4f, (float)(u32)((1 - t) * 120) / 255.0f, 0);
+            }
+        break;
+    case TUNNEL:
+        sm_sprite_draw(&sp_lamps[night ? 1 : 0], x + 8, y + 8, 1, 1, 0);
+        break;
+    }
+    if (b->flags & F_LEAK) {
+        int w = kinds[b->kind].w * T, h = kinds[b->kind].h * T;
+        for (int i = 0; i < 4; i++) {
+            float t = (float)((ms / 30 + (u32)i * 19) % 76) / 76.0f;
+            float px = x + (float)w * .7f + t * 6 + sinf(t * 6 + (float)i) * 1.5f, py = y + (float)h * .3f - t * 12;
+            sm_sprite_draw(&sp_gas, px, py, (1.4f + t * 3.4f) / 4.8f, (float)(u32)((1 - t) * 190) / 255.0f, 0);
+        }
+    }
+    foundry_smooth(false);
+}
+/* A trouble light from the GPU: `why` indexes the colours given to sm_sprites_ready. */
+static void sm_marker_gpu(int why, float cx, float cy)
+{
+    if (why >= 0 && why < 8)
+        sm_sprite_draw(&sp_marks[why], cx, cy, 1, 1, 0);
 }

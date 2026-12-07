@@ -131,8 +131,10 @@ int main(void)
                    commands[i].shorts, commands[i].text);
     printf("\n  Names with spaces go in quotes:  " C_WHITE "type \"Read Me\"" C_RESET "\n");
     printf("  Up and down arrows bring back earlier commands.\n");
-    printf("  Ctrl-T opens the task menu; its Shells tab lists your shells.\n");
     printf("  Apps in the Apps folder run by name too, such as " C_WHITE "\"GS Edit\"" C_RESET
            ". " C_WHITE "names -a" C_RESET " lists them.\n\n");
+    printf("  Keys:  " C_WHITE "Ctrl-E" C_RESET " a new shell    " C_WHITE "Ctrl-N" C_RESET " the next shell\n");
+    printf("         " C_WHITE "Ctrl-T" C_RESET " the task menu: your programs and shells (Tab for its tabs)\n");
+    printf("         " C_WHITE "Ctrl-C" C_RESET " clears the line you're typing\n\n");
     return 0;
 }

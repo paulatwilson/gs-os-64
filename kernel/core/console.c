@@ -70,6 +70,7 @@ static struct console cons[GS_CONSOLES];
 static volatile int front;             /* the console on screen */
 static volatile int focus;             /* task id holding the screen, 0 = none */
 static volatile u64 hotkey_count;
+static volatile int hotkey_from;       /* GS_HOTKEY_...: where the last Ctrl-T came from */
 static volatile bool redraw_wanted;    /* front changed; the console task redraws */
 static volatile bool redrawing;
 static volatile int shell_requests;    /* new shells asked for, for login */
@@ -292,10 +293,12 @@ static bool size_reply_take(int c)    /* interrupts off */
 
 /* One key byte, from the serial line or typed by the window server:
  * the system's own keys (Ctrl-T, Ctrl-N, Ctrl-E) are acted on, the rest
- * go to the front console. Interrupts off. */
-static void key_byte(int c)
+ * go to the front console. `from`: GS_HOTKEY_SERIAL or _SCREEN, so the
+ * task menu knows where to show itself. Interrupts off. */
+static void key_byte(int c, int from)
 {
     if (c == GS_KEY_TASK_MENU) {
+        hotkey_from = from;
         hotkey_count++;
         return;
     }
@@ -334,7 +337,7 @@ void console_poll(void)
         }
         if (size_asking && size_reply_take(c))
             continue;
-        key_byte(c);
+        key_byte(c, GS_HOTKEY_SERIAL);
     }
 }
 
@@ -695,11 +698,12 @@ static i64 size_query(void)
     return ((i64)screen_rows << 16) | screen_cols;
 }
 
-void console_wait_hotkey(void)
+int console_wait_hotkey(void)
 {
     u64 seen = hotkey_count;
     while (hotkey_count == seen && !task_stopping())
         task_sleep(20);
+    return hotkey_from;
 }
 
 /* Starts console c's window copy again: the reset the kernel's redraw
@@ -901,10 +905,13 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
     }
 
     case GS_CONSOLE_CLOSE:
-        if (!system)
-            return GS_ERR_DENIED;
         if (!valid(arg) || arg == 0)
             return GS_ERR_NOT_FOUND;
+        /* The system (login), or the person's program holding the
+         * console's window: GS/Term closing a window closes its shell
+         * (desktop-spec, "Stage 8", question 107). */
+        if (!system && !(owns_console(p, (int)arg) && cons[arg].win_owner == task_current()->id))
+            return GS_ERR_DENIED;
         stop_programs_on((int)arg);
         flags = irq_save();
         cons[arg].open = false;
@@ -1063,9 +1070,11 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         flags = irq_save();
         for (u64 i = 0; i < len; i++) {
             if (to < 0)
-                key_byte(keys[i]);
-            else if (keys[i] == GS_KEY_TASK_MENU)
+                key_byte(keys[i], GS_HOTKEY_SCREEN);
+            else if (keys[i] == GS_KEY_TASK_MENU) {
+                hotkey_from = GS_HOTKEY_SCREEN;
                 hotkey_count++;
+            }
             else if (keys[i] == GS_KEY_NEW_SHELL)
                 request_shell();
             else

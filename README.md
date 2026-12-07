@@ -154,7 +154,7 @@ and the Toolbox for windowed programs.
   Desktop mode, `open PROGRAM` (for example `open gsedit notes.txt`) launches a
   Toolbox program in real windows, with dialogs and alerts centred over their
   window; typed without `open` it runs in text, as before. Its menus are in the
-  desktop's bar (click a title, or Ctrl-Space, or the system key and Space; Left
+  desktop's bar (click a title, or the system key and Space; Left
   reaches the badge menu), greyed while a dialog is up. Windows resize live in whole steps with the grip,
   and zoom with the zoom box or the Window menu's Zoom (the system key and M);
   each program's place and size are kept in `Home/Settings/Windows.ini`.
@@ -310,6 +310,16 @@ and the Toolbox for windowed programs.
 - **GS/Term runs as you**, not as the system: on the desktop each window
   is yours, and in CLI mode it draws into a picture the window server
   shows, so no program of yours ever touches the screen itself.
+- **GS/Term on the desktop is a Toolbox program** (7 Dec 2026): one for
+  each person, with a window for each shell. Ctrl keys are the shell's,
+  exactly as on the serial line (Ctrl-N brings the next shell's window
+  forward, Ctrl-E opens one, Ctrl-T is the task menu); the system key
+  (Ctrl-Option on a Mac) works the menus. Its menus, resizing and zoom
+  are the Toolbox's.
+- **Full-screen windows** (7 Dec 2026): the blue box beside the zoom box
+  (or the system key and Return, or Window > Full Screen) fills the whole
+  screen with the window, no frame or bar. Rest the pointer at the top to
+  bring its title bar down; its blue box takes it back.
 - **`addo user remove bob`** removes a person and everything they own,
   anywhere on the drive, after showing what that is and asking for their
   name to be typed. It asks about anything locked or in use; anything
@@ -700,7 +710,10 @@ and the startup screen fades in, glides its bar along and plays "Swell",
 our own chime, before fading out.
 GS/Term is built too: with Start in set to CLI, the shell appears on the
 GS/OS screen in Ada.64 Mono. Keys come over the serial line, and (since
-stage 3) from the keyboard in QEMU's window.
+stage 3) from the keyboard in QEMU's window. (Since 7 Dec 2026 CLI mode is
+the desktop without Scout: each shell is a full-screen GS/Term window,
+looking as before, and `open`, Task Manager and alerts open as windows
+over it.)
 Stage 3 is built: the keyboard and the pointer. In `make run`, QEMU's window
 has a keyboard and a tablet. The window server shows the pointer (black, with
 a white edge) on a dark grey screen and follows it, and turns keys into

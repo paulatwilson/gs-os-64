@@ -154,6 +154,7 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_SAVER_NOW    34   /* the person -> window server: start the screen saver now */
 #define WINDOWSERVER_UNLOCKED     35   /* login -> window server: the password was right */
 #define WINDOWSERVER_END_SESSION  41   /* the person -> window server: struct ws_end_session */
+#define WINDOWSERVER_FULL_SCREEN  42   /* program -> window server: struct ws_full_screen */
 
 /* Log Out, Restart or Shut Down, asked by any program of the desktop's
  * person (Scout's Special menu; desktop-spec, "Stage 7", bit 2). The
@@ -303,6 +304,24 @@ struct ws_window {
     u32  kind;                         /* WINDOWSERVER_CLOSE_WINDOW, _SET_TITLE, _FRONT or _ZOOM */
     u32  window;
     char title[WS_TITLE_MAX];          /* SET_TITLE */
+};
+
+/* Full-screen windows (desktop-spec, "Stage 8", questions 108 to 112).
+ * A window that can zoom can fill the whole screen, menu bar and all,
+ * with no frame. It stacks like any other window: another brought
+ * forward sits over it, with the bar. Its blue box (between the title
+ * and the zoom box), the system key and Return, or WINDOWSERVER_FULL_SCREEN
+ * (gs_window_full_screen) switch it; switching back puts it where it was,
+ * at the size it was. While it's in front the bar is hidden: the system
+ * key and Space brings it up, and with the pointer resting at the top
+ * edge the window's own title bar slides down, its blue box taking it
+ * back. The program is told its new size (WS_RESIZED) and WS_FULL_SCREEN
+ * (code 1 on, 0 off). The inside is the whole screen, whatever the
+ * window's steps; dots past the program's picture take its edge's colour. */
+struct ws_full_screen {
+    u32  kind;                         /* WINDOWSERVER_FULL_SCREEN */
+    u32  window;
+    u32  on;                           /* 1 full-screen, 0 back */
 };
 
 /* The words the frame shows for a window: the info bar under the title
@@ -521,7 +540,11 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
 #define WS_BACK        7               /* another window came in front of it */
 #define WS_FREE        8               /* picture `code` may be drawn into again
                                           (x: which pair, counting resizes, so a
-                                          note about the old pair is ignored) */
+                                          note about the old pair is ignored;
+                                          y: WS_FREE_GPU if the window server is
+                                          drawing with the GPU, so a program's own
+                                          GPU pictures are what it shows) */
+#define WS_FREE_GPU    1
 #define WS_REFUSED     9               /* the window can't be shown: no desktop, too big, too many,
                                           or its pictures weren't given; gs_window_close it */
 #define WS_MENU        10              /* a menu item was chosen: code the menu, x the item,
@@ -538,6 +561,7 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
                                           front window, so games can tell which keys are held */
 #define WS_HOVER       19              /* the pointer came over scroll strip `code` (from 1),
                                           or left them all (code 0): see Scroll strips */
+#define WS_FULL_SCREEN 21              /* it went full-screen (code 1) or back (code 0) */
 #define WS_SYSTEM_KEY  20              /* to the window under the pointer: the system key (or
                                           Ctrl-Alt) is held (code 1), or no longer, or the pointer
                                           has left (code 0), so it can show its scroll pills */
@@ -608,6 +632,7 @@ u32  gs_window_menu_number(const struct gs_window *w);
 int  gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r);
 /* Zooms the window or zooms it back, as its zoom box does (see Resizing). */
 int  gs_window_zoom(struct gs_window *w);
+int  gs_window_full_screen(struct gs_window *w, bool on);   /* see ws_full_screen */
 /* After a WS_RESIZED: two new pictures, `width` by `height` dots, given
  * to the window server; the old pair is let go. Both new ones are free to
  * draw into. On failure the old pair is kept. */

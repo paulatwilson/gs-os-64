@@ -26,11 +26,13 @@
 #include "math.h"
 #include "settings.h"
 #include "toolbox.h"
+#include "foundry.h"
 #include "oceanus/art.h"
 #include "oceanus/world.h"
 #include "oceanus/smooth.h"
 #include "oceanus/ground.h"
 #include "oceanus/audio.h"
+#include "oceanus/times.h"             /* TEMPORARY: frame times */
 
 enum scene { TITLE, PLAY };
 static enum scene scene = TITLE;
@@ -48,6 +50,15 @@ static int view_h(void) { return (VH + mz - 1) / mz; }
 
 /* The camera: the map point at the view's top left. */
 static int cam_x, cam_y;
+/* Ground tiles kept ready round the view (ground_view): an arrow press
+ * moves T * 3 / mz points, so this many tiles. */
+static int ground_ring(void)
+{
+#ifdef OT_NO_AHEAD
+    return 0;                                  /* TEMPORARY: the "before" timing build */
+#endif
+    return (3 + mz - 1) / mz;
+}
 static void clamp_cam(void)
 {
     if (cam_x > MW * T - view_w()) cam_x = MW * T - view_w();
@@ -304,10 +315,14 @@ static void draw_building(const struct building *b, int px, int py, bool night)
         int x = b->x, y = b->y;
         int mask = (building_at(x, y - 1) >= 0) | (building_at(x, y + 1) >= 0) << 1 |
                    (building_at(x - 1, y) >= 0) << 2 | (building_at(x + 1, y) >= 0) << 3;
+        OT_MARK();
         sm_blit(sm_get_tunnel(mask, D), px, py, 256);
+        OT_ADD(OT_BUILD);
         sm_tunnel_lamp(&view_ink, vx, vy, night);
     } else {
+        OT_MARK();
         sm_blit(sm_get(b->kind, D), px, py, 256);
+        OT_ADD(OT_BUILD);
     }
     sm_live(&view_ink, b, vx, vy, ms);              /* moving parts, frost and leaks */
     int w = kinds[b->kind].w * T;
@@ -315,6 +330,7 @@ static void draw_building(const struct building *b, int px, int py, bool night)
      * of power; blue, frozen; pink, leaking; grey, a storm. */
     if (b->why != OK && b->kind != TUNNEL && (ms / 500) % 2)
         sm_marker(&view_ink, vx + (float)w - 3, vy + 3, why_colour[b->why]);
+    OT_ADD(OT_LIVE);
 }
 
 static void outline(int x, int y, int w, int h, u32 c)
@@ -443,6 +459,7 @@ static void draw_legend(void)
 
 static void draw_map_view(void)
 {
+    OT_MARK();
     clip(VX, VY, VX + VW, VY + VH);
     /* Zoomed: a map pixel is mz points, so draw with bigger dots, keeping
      * the view's top left where it is. */
@@ -455,6 +472,7 @@ static void draw_map_view(void)
         ink_canvas_init(&view_ink, dots + (usize)cy0 * dots_stride + cx0, x1 - cx0, y1 - cy0, dots_stride, D);
     }
     int vw = view_w(), vh = view_h();
+    ground_view(cam_x, cam_y, vw, vh, ground_ring());
     ground_draw(cam_x, cam_y, vw, vh);
     int tx0 = cam_x / T, ty0 = cam_y / T;
     for (int y = ty0; y <= ty0 + vh / T + 1 && y < MH; y++)
@@ -462,6 +480,7 @@ static void draw_map_view(void)
             if (map[y * MW + x] == LAKE && hsh(x, y, (int)(ms / 666)) < 0x0f5c28f5u)
                 fill(VX + x * T - cam_x + (int)(hf(x, y, 7) * 10), VY + y * T - cam_y + (int)(hf(x, y, 8) * 14), 4,
                      1, RGB(0x2c4250));
+    OT_ADD(OT_GROUND);
     float dk = darkness();
     bool night = dk > .2f;
     for (int n = 0; n < C.nb; n++) {
@@ -477,6 +496,7 @@ static void draw_map_view(void)
         const struct kind *d = &kinds[b->kind];
         outline(VX + b->x * T - cam_x - 1, VY + b->y * T - cam_y - 1, d->w * T + 2, d->h * T + 2, RGB(0xffffff));
     }
+    OT_ADD(OT_LIVE);
     if (dk > 0) {
         fill(VX, VY, vw, vh, RGBA(0x0e0600, (u32)(dk * 255)));
         for (int n = 0; n < C.nb; n++) {
@@ -496,6 +516,7 @@ static void draw_map_view(void)
             glow(px, py, r * 1.2f, colour, dk * .7f);
         }
     }
+    OT_ADD(OT_NIGHT);
     if (overlay)
         draw_overlay(vw, vh);
     for (int i = 0; i < 8; i++)                /* blasts: a flash that fades */
@@ -522,6 +543,7 @@ static void draw_map_view(void)
     if (overlay)
         draw_legend();
     noclip();
+    OT_ADD(OT_LIVE);
 }
 
 static void draw_top(void)
@@ -853,12 +875,357 @@ static void paint(ink_canvas *c)
         draw_title();
         return;
     }
+#ifdef OCEANUS_TIMES
+    u64 ot_started = ot_now();
+#endif
     draw_map_view();
+    OT_MARK();
     draw_top();
     draw_panel();
     draw_status();
     if (show_map)
         draw_whole_map();
+    OT_ADD(OT_PANELS);
+#ifdef OCEANUS_TIMES
+    ot_frame_done(ot_started);
+#endif
+}
+
+/* ---- Drawing with the GPU (toolbox.h, "Games"; docs/gpu-spec.md, step 4) ----
+ *
+ * The same picture as paint, in layers the GPU stacks:
+ *            the room round the game: one GPU fill
+ *   ground   scrolling: only the strips that come into view are drawn;
+ *            all of it at a new zoom, or when a pad comes or goes
+ *            the lakes' ripples: GPU fills
+ *            the buildings: kept pictures on the GPU (sm_draw_gpu), each
+ *            with its moving parts, trouble light and tunnel lamp
+ *            (sm_live_gpu: kept pictures the GPU moves, turns and fades)
+ *   live     redrawn: frost
+ *            the night: one GPU fill over the view
+ *            lamp glows and blasts: kept glows the GPU fades
+ *   lights   redrawn: the overlay, the ghost
+ *            the haze: GPU fills
+ *   ui       redrawn: zoom buttons, legend, top bar, panel, status bar,
+ *            the whole map; the title
+ * Each redrawn layer is marked only where it's drawn, and the Toolbox
+ * sends only tiles that changed. With no room on the GPU for the moving
+ * parts, Ink draws them into the live and lights layers instead. */
+
+static tb_layer *ly_ground, *ly_live, *ly_lights, *ly_ui;
+static u32 ground_gen;                         /* goes up when the ground layer must be drawn again */
+
+static void use_layer(tb_layer *l)
+{
+    ink_canvas *c = tb_layer_canvas(l);
+    dots = c->pixels;
+    dots_stride = c->stride;
+}
+/* Mark a box in points (at the D, ox and oy in use), within the clip. */
+static void mark(tb_layer *l, int x, int y, int w, int h)
+{
+    int x0 = ox + x * D, y0 = oy + y * D, x1 = x0 + w * D, y1 = y0 + h * D;
+    x0 = x0 < cx0 ? cx0 : x0;
+    y0 = y0 < cy0 ? cy0 : y0;
+    x1 = x1 > cx1 ? cx1 : x1;
+    y1 = y1 > cy1 ? cy1 : y1;
+    if (x0 < x1 && y0 < y1)
+        tb_layer_changed(l, x0, y0, x1 - x0, y1 - y0);
+}
+static void gpu_clip(void)
+{
+    struct gs_rect r = { (u32)cx0, (u32)cy0, (u32)(cx1 - cx0), (u32)(cy1 - cy0) };
+    foundry_clip(&r);
+}
+static void gpu_fill(int x, int y, int w, int h, u32 c)
+{
+    struct gs_rect r = { (u32)(ox + x * D), (u32)(oy + y * D), (u32)(w * D), (u32)(h * D) };
+    foundry_fill(&r, c);
+}
+static void glow_marked(tb_layer *l, int x, int y, float r, u32 colour, float alpha)
+{
+    glow(x, y, r, colour, alpha);
+    int k = (int)r + 2;
+    mark(l, x - k, y - k, k * 2, k * 2);
+}
+
+/* Draw a part of the scrolling ground layer: world dots are map points
+ * times D. ground_draw draws whole tiles at ox, oy, clipped, so they're
+ * moved to put the part's top left at its canvas's 0, 0. */
+static void ground_part(const struct tb_layer_part *p)
+{
+    int s_ox = ox, s_oy = oy, s_cx0 = cx0, s_cy0 = cy0, s_cx1 = cx1, s_cy1 = cy1;
+    int s_w = dots_w, s_h = dots_h, s_stride = dots_stride;
+    u32 *s_dots = dots;
+    int px = p->x / D, py = p->y / D;                  /* world dots are never negative */
+    int pw = (p->x + (int)p->width + D - 1) / D - px, ph = (p->y + (int)p->height + D - 1) / D - py;
+    dots = p->canvas->pixels;
+    dots_stride = p->canvas->stride;
+    dots_w = (int)p->width;
+    dots_h = (int)p->height;
+    ox = px * D - p->x - VX * D;
+    oy = py * D - p->y - VY * D;
+    cx0 = cy0 = 0;
+    cx1 = dots_w;
+    cy1 = dots_h;
+    OT_SCROLLED();
+    ground_draw(px, py, pw, ph);
+    dots = s_dots; dots_stride = s_stride; dots_w = s_w; dots_h = s_h;
+    ox = s_ox; oy = s_oy; cx0 = s_cx0; cy0 = s_cy0; cx1 = s_cx1; cy1 = s_cy1;
+}
+
+/* A lit building's lamp glow at night: its colour (0: none, or off the
+ * view), middle and radius, as paint draws it. */
+static u32 lamp_glow(const struct building *b, int vw, int vh, int *px, int *py, float *r)
+{
+    const struct kind *d = &kinds[b->kind];
+    u32 colour = b->kind == HULL || b->kind == DOME ? 0xffaa3c : b->kind == GREEN ? 0xd060c0
+               : b->kind == REACTOR ? 0x6cd6ff : b->kind == BURNER || b->kind == PYRO ? 0xf5821f
+               : b->kind == WORKSHOP ? 0xffaa3c : 0;
+    if (!colour || !b->on)
+        return 0;
+    *px = VX + b->x * T - cam_x + d->w * 8;
+    *py = VY + b->y * T - cam_y + d->h * 8;
+    if (*px < -40 || *py < -40 || *px > VX + vw + 40 || *py > VY + vh + 40)
+        return 0;
+    *r = (float)(d->w > d->h ? d->w : d->h) * 11 * 1.2f;
+    return colour;
+}
+
+static void paint_map_gpu(void)
+{
+    clip(VX, VY, VX + VW, VY + VH);
+    int save_d = D, save_ox = ox, save_oy = oy;
+    D = save_d * mz;
+    ox = save_ox + VX * save_d - VX * D;
+    oy = save_oy + VY * save_d - VY * D;
+    int vw = view_w(), vh = view_h();
+    int x1 = cx1 < dots_w ? cx1 : dots_w, y1 = cy1 < dots_h ? cy1 : dots_h;
+
+    /* The ground: a scrolling layer in world dots (map points times D),
+     * so only the strips that come into view are drawn. All of it again
+     * at a new zoom or map, or when a pad comes or goes. */
+    OT_MARK();
+    static int g_d, g_map = -1;
+    static u32 g_gen = ~0u;
+    bool pads = ground_pads();
+    ground_view(cam_x, cam_y, vw, vh, ground_ring());
+    struct gs_rect gv = { (u32)cx0, (u32)cy0, (u32)(x1 - cx0), (u32)(y1 - cy0) };
+    tb_scroll_layer(ly_ground, &gv, cam_x * D, cam_y * D);
+    if (pads || D != g_d || map_made != g_map || g_gen != ground_gen) {
+        tb_layer_changed(ly_ground, cx0, cy0, x1 - cx0, y1 - cy0);
+        g_d = D; g_map = map_made; g_gen = ground_gen;
+    }
+    struct tb_layer_part part;
+    while (tb_layer_part(ly_ground, &part))
+        ground_part(&part);
+    tb_draw_layer(ly_ground, 1.0f);
+    gpu_clip();
+    int tx0 = cam_x / T, ty0 = cam_y / T;
+    for (int y = ty0; y <= ty0 + vh / T + 1 && y < MH; y++)
+        for (int x = tx0; x <= tx0 + vw / T + 1 && x < MW; x++)
+            if (map[y * MW + x] == LAKE && hsh(x, y, (int)(ms / 666)) < 0x0f5c28f5u)
+                gpu_fill(VX + x * T - cam_x + (int)(hf(x, y, 7) * 10), VY + y * T - cam_y + (int)(hf(x, y, 8) * 14), 4,
+                         1, RGB(0x2c4250));
+    OT_ADD(OT_GROUND);
+
+    /* The buildings, from the GPU; their moving parts into the live layer. */
+    static int kept_d;
+    if (kept_d != D) {                 /* a new zoom: the kept pictures are drawn again */
+        foundry_forget_kept();
+        sm_gen++;
+        kept_d = D;
+    }
+    use_layer(ly_live);
+    ink_canvas_init(&view_ink, dots + (usize)cy0 * dots_stride + cx0, x1 - cx0, y1 - cy0, dots_stride, D);
+    float dk = darkness();
+    bool night = dk > .2f;
+    /* The moving parts, glows included, as kept pictures the GPU moves,
+     * turns and fades; with no room for them, Ink draws them as before. */
+    bool sprites = sm_sprites_ready(why_colour, (int)(sizeof why_colour / sizeof why_colour[0]));
+    foundry_premultiplied(true);
+    for (int n = 0; n < C.nb; n++) {
+        const struct building *b = &C.b[n];
+        const struct kind *d = &kinds[b->kind];
+        int px = VX + b->x * T - cam_x, py = VY + b->y * T - cam_y;
+        if (px + d->w * T < VX || py + d->h * T < VY || px >= VX + vw || py >= VY + vh)
+            continue;
+        float vx = (float)(px - VX), vy = (float)(py - VY);
+        const struct smooth *pic;
+        if (b->kind == TUNNEL) {
+            int mask = (building_at(b->x, b->y - 1) >= 0) | (building_at(b->x, b->y + 1) >= 0) << 1 |
+                       (building_at(b->x - 1, b->y) >= 0) << 2 | (building_at(b->x + 1, b->y) >= 0) << 3;
+            pic = sm_get_tunnel(mask, D);
+        } else {
+            pic = sm_get(b->kind, D);
+        }
+        OT_MARK();
+        if (!sm_draw_gpu(pic, px, py, 256)) {    /* no room on the GPU: into the live layer */
+            sm_blit(pic, px, py, 256);
+            mark(ly_live, px - SM_M, py - SM_M, d->w * T + SM_M * 2, d->h * T + SM_M * 2);
+        }
+        OT_ADD(OT_BUILD);
+        int w = d->w * T;
+        bool marker = b->why != OK && b->kind != TUNNEL && (ms / 500) % 2;
+        if (sprites) {
+            sm_live_gpu(b, (float)px, (float)py, ms, night);
+            if (marker)
+                sm_marker_gpu(b->why, (float)(px + w) - 3, (float)py + 3);
+            if (b->flags & F_FROZEN) {                   /* frost: Ink, into the live layer */
+                sm_frost(&view_ink, b, vx, vy);
+                mark(ly_live, px, py, w, d->h * T);
+            }
+        } else {
+            if (b->kind == TUNNEL)
+                sm_tunnel_lamp(&view_ink, vx, vy, night);
+            sm_live(&view_ink, b, vx, vy, ms);
+            if (marker)
+                sm_marker(&view_ink, vx + (float)w - 3, vy + 3, why_colour[b->why]);
+            mark(ly_live, px - 14, py - 14, w + 28, d->h * T + 28);   /* smoke and steam rise past the top */
+        }
+        OT_ADD(OT_LIVE);
+    }
+    foundry_premultiplied(false);
+    if (chosen >= 0 && chosen < C.nb) {
+        const struct building *b = &C.b[chosen];
+        const struct kind *d = &kinds[b->kind];
+        int px = VX + b->x * T - cam_x - 1, py = VY + b->y * T - cam_y - 1, w = d->w * T + 2, h = d->h * T + 2;
+        gpu_fill(px, py, w, 1, RGB(0xffffff));            /* as outline, from the GPU */
+        gpu_fill(px, py + h - 1, w, 1, RGB(0xffffff));
+        gpu_fill(px, py, 1, h, RGB(0xffffff));
+        gpu_fill(px + w - 1, py, 1, h, RGB(0xffffff));
+    }
+    foundry_clip(NULL);
+    tb_draw_layer(ly_live, 1.0f);
+    OT_ADD(OT_LIVE);
+
+    /* The night, then the lights over it. */
+    gpu_clip();
+    if (dk > 0)
+        gpu_fill(VX, VY, vw, vh, RGBA(0x0e0600, (u32)(dk * 255)));
+    /* The lamps' glows and the blasts: the GPU fades kept glows (with no
+     * room for them, Ink draws them into the lights layer). One
+     * difference from paint: an overlay goes over the blasts. */
+    if (sprites) {
+        foundry_premultiplied(true);
+        if (dk > 0)
+            for (int n = 0; n < C.nb; n++) {
+                int px, py;
+                float r;
+                u32 colour = lamp_glow(&C.b[n], vw, vh, &px, &py, &r);
+                if (colour)
+                    sm_glow_gpu((float)px, (float)py, r, colour, dk * .7f);
+            }
+        for (int i = 0; i < 8; i++)
+            if (blasts[i].left_ms > 0) {
+                float k = (float)blasts[i].left_ms / 1200.0f;
+                int px = VX + blasts[i].x * T - cam_x + blasts[i].w * 8, py = VY + blasts[i].y * T - cam_y + blasts[i].h * 8;
+                sm_glow_gpu((float)px, (float)py, 10 + (1 - k) * 40, 0xf5821f, k * .7f);
+                sm_glow_gpu((float)px, (float)py, 6 + (1 - k) * 20, 0xfdb827, k * .8f);
+            }
+        foundry_smooth(false);
+        foundry_premultiplied(false);
+    }
+    foundry_clip(NULL);
+    use_layer(ly_lights);
+    ink_canvas_init(&view_ink, dots + (usize)cy0 * dots_stride + cx0, x1 - cx0, y1 - cy0, dots_stride, D);
+    if (dk > 0 && !sprites)
+        for (int n = 0; n < C.nb; n++) {
+            int px, py;
+            float r;
+            u32 colour = lamp_glow(&C.b[n], vw, vh, &px, &py, &r);
+            if (colour)
+                glow_marked(ly_lights, px, py, r, colour, dk * .7f);
+        }
+    if (overlay) {
+        draw_overlay(vw, vh);
+        mark(ly_lights, VX, VY, vw, vh);       /* still, mostly: the Toolbox sends only what changed */
+    }
+    for (int i = 0; i < 8 && !sprites; i++)
+        if (blasts[i].left_ms > 0) {
+            float k = (float)blasts[i].left_ms / 1200.0f;
+            int px = VX + blasts[i].x * T - cam_x + blasts[i].w * 8, py = VY + blasts[i].y * T - cam_y + blasts[i].h * 8;
+            glow_marked(ly_lights, px, py, 10 + (1 - k) * 40, 0xf5821f, k * .7f);
+            glow_marked(ly_lights, px, py, 6 + (1 - k) * 20, 0xfdb827, k * .8f);
+        }
+    if (tool >= 0 && (press.mode == PLACE || press.mode == LAY)) {
+        const struct kind *d = &kinds[tool];
+        int px = VX + press.tx * T - cam_x, py = VY + press.ty * T - cam_y;
+        bool ok = can_place(tool, press.tx, press.ty) && C.res[R_PARTS] >= (float)d->cost;
+        sm_blit(sm_get(tool, D), px, py, 150);
+        outline(px, py, d->w * T, d->h * T, RGB(ok ? 0x61bb46 : 0xe03a3e));
+        mark(ly_lights, px - SM_M, py - SM_M, d->w * T + SM_M * 2, d->h * T + SM_M * 2);
+    }
+    tb_draw_layer(ly_lights, 1.0f);
+    OT_ADD(OT_NIGHT);
+
+    D = save_d;                                /* back to plain points */
+    ox = save_ox;
+    oy = save_oy;
+    clip(VX, VY, VX + VW, VY + VH);
+    gpu_clip();
+    for (int i = 0; i < 70; i++)               /* the haze */
+        gpu_fill(VX + haze[i].x / 16, VY + haze[i].y / 16, haze[i].s, haze[i].s, RGBA(0xe0904a, 0x8c));
+    foundry_clip(NULL);
+    use_layer(ly_ui);
+    draw_zoom_buttons();
+    mark(ly_ui, zoom_box_x(0) - 40, ZB_Y, VX + VW - zoom_box_x(0) + 40, 14);   /* with the "1X" */
+    if (overlay) {
+        draw_legend();
+        mark(ly_ui, VX + 4, VY + 4, 104, 16 + 4 * 10);
+    }
+    noclip();
+    OT_ADD(OT_LIVE);
+}
+
+static void paint_gpu(const struct tb_gpu_frame *f)
+{
+#ifdef OCEANUS_TIMES
+    u64 ot_started = ot_now();
+#endif
+    canvas_scale = f->scale > 0 ? (int)f->scale : 1;
+    dots_w = (int)f->width;
+    dots_h = (int)f->height;
+    D = dots_w / SW < dots_h / SH ? dots_w / SW : dots_h / SH;
+    if (D < 1)
+        D = 1;
+    ox = (dots_w - SW * D) / 2;
+    oy = (dots_h - SH * D) / 2;
+    if (ox < 0) ox = 0;
+    if (oy < 0) oy = 0;
+    noclip();
+    static bool was_title;
+    if (f->fresh || was_title != (scene == TITLE)) {
+        ground_gen++;                          /* the ground is drawn again */
+        was_title = scene == TITLE;
+    }
+    struct gs_rect all = { 0, 0, f->width, f->height };
+    foundry_fill(&all, 0xff120d0a);           /* the room round the game, under everything */
+    if (scene == TITLE) {
+        use_layer(ly_ui);
+        draw_title();
+        mark(ly_ui, 0, 0, SW, SH);
+        tb_draw_layer(ly_ui, 1.0f);
+        return;
+    }
+    paint_map_gpu();
+    OT_MARK();
+    use_layer(ly_ui);
+    draw_top();
+    draw_panel();
+    draw_status();
+    mark(ly_ui, 0, 0, SW, VY);
+    mark(ly_ui, PX, VY, SW - PX, SY - VY);
+    mark(ly_ui, 0, SY, SW, SH - SY);
+    if (show_map) {
+        draw_whole_map();
+        mark(ly_ui, MAP_X - 4, MAP_Y - 14, MW * 2 + 8, MH * 2 + 18);
+    }
+    tb_draw_layer(ly_ui, 1.0f);
+    OT_ADD(OT_PANELS);
+#ifdef OCEANUS_TIMES
+    ot_frame_done(ot_started);
+#endif
 }
 
 /* ---- The colony report: a chart for each resource over the last seasons ---- */
@@ -1279,6 +1646,13 @@ int main(void)
         overlay_item[i] = tb_add_item(report, overlay_menu[i], 0, 0);
     tb_set_menu_bar(window, menus, 4);
     tb_set_painter(window, paint);
+    /* With a GPU, it draws the same picture in layers (paint_gpu). */
+    ly_ground = tb_new_layer(window, TB_LAYER_SCROLL | TB_LAYER_SOLID);
+    ly_live = tb_new_layer(window, 0);
+    ly_lights = tb_new_layer(window, 0);
+    ly_ui = tb_new_layer(window, 0);
+    if (!ly_ground || !ly_live || !ly_lights || !ly_ui || !tb_set_gpu_painter(window, paint_gpu))
+        ly_ground = ly_live = ly_lights = ly_ui = NULL;
     audio_init();
     int timer = tb_set_timer(33, true);
     if (!timer) {
@@ -1287,7 +1661,15 @@ int main(void)
     }
     u64 last = gs_uptime();
     tb_event event;
-    while (tb_next_event(&event, TB_FOREVER)) {
+    bool ahead = false;                        /* a frame was asked for: draw ground ahead after it */
+    while (tb_next_event(&event, ahead ? 0 : TB_FOREVER)) {
+        if (event.kind == TB_EVENT_NONE) {     /* the frame is painted: spare time till the next */
+            OT_MARK();
+            ground_ahead(2);
+            OT_ADD(OT_AHEAD);
+            ahead = false;
+            continue;
+        }
         if (event.kind == TB_EVENT_CLOSE && reports && event.window == reports) {
             tb_close_window(reports);
             reports_open = false;
@@ -1399,6 +1781,7 @@ int main(void)
         tick(delta > 250 ? 250 : (int)delta);
         audio_tick(now, music);
         tb_redraw_window(window);
+        ahead = scene == PLAY && !show_map;
         static int report_frames;
         if (reports_open && ++report_frames % 15 == 0)   /* twice a second is plenty for charts */
             tb_redraw_window(reports);

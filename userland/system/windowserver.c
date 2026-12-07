@@ -409,6 +409,9 @@ static void send_events(void)
 #define BOX            14.0f             /* close and zoom boxes */
 #define BOX_IN         12.0f             /* from the frame's side */
 #define BOX_TOP        8.0f              /* from the frame's top */
+#define BOX_GAP        6.0f              /* between the full-screen and zoom boxes */
+#define PEEK_AT        2                 /* points from the top: the title bar slides down */
+#define PEEK_MS        350               /* after the pointer has rested there this long */
 #define STRIPES_IN     34.0f             /* pinstripes start this far in from each side */
 #define TITLE_BAR      INK_HEX(0x383848)
 #define TEXT_BAR       INK_HEX(0x32323f)
@@ -454,6 +457,11 @@ struct window {
     i32  restore_w, restore_h;
     i32  restore_x, restore_y;           /* where it was left, in dots: it goes back there with
                                             its size, as its first size may not fit there */
+    /* Full-screen (windowserver.h, ws_full_screen): its place and size
+     * before, to go back to. */
+    bool full_screen;
+    i32  full_x, full_y;
+    u32  full_w, full_h;
     bool modal;                          /* a dialog: its program's other windows wait */
     bool alert;                          /* no title bar */
     bool desktop_layer;
@@ -499,10 +507,10 @@ static void damage(i32 x, i32 y, i32 w, i32 h)
     if (y + h > dmg_y1) dmg_y1 = y + h;
 }
 
-static i32 info_h(const struct window *w) { return w->info[0] ? pts(BAR_TEXT_H) : 0; }
-static i32 keys_h(const struct window *w) { return w->keys[0] ? pts(BAR_TEXT_H) : 0; }
+static i32 info_h(const struct window *w) { return w->info[0] && !w->full_screen ? pts(BAR_TEXT_H) : 0; }
+static i32 keys_h(const struct window *w) { return w->keys[0] && !w->full_screen ? pts(BAR_TEXT_H) : 0; }
 static i32 frame_w(const struct window *w) { return (i32)w->w; }
-static i32 title_h(const struct window *w) { return w->alert || w->desktop_layer ? 0 : pts(TITLE_H); }
+static i32 title_h(const struct window *w) { return w->alert || w->desktop_layer || w->full_screen ? 0 : pts(TITLE_H); }
 static i32 frame_h(const struct window *w) { return title_h(w) + info_h(w) + (i32)w->h + keys_h(w); }
 static i32 inside_x(const struct window *w) { return w->x; }
 static i32 inside_y(const struct window *w) { return w->y + title_h(w) + info_h(w); }
@@ -520,9 +528,9 @@ static bool resizable(const struct window *w) { return w->rules.step_w && w->rul
 /* A window's frame and its glow, in dots. */
 static void window_area(const struct window *w, i32 *x, i32 *y, i32 *fw, i32 *fh)
 {
-    i32 g = pts(GLOW);
+    i32 g = w->full_screen ? 0 : pts(GLOW);
     *x = w->x - g;
-    *y = w->y - g + pts(GLOW_DROP);
+    *y = w->y - g + (g ? pts(GLOW_DROP) : 0);
     *fw = frame_w(w) + 2 * g;
     *fh = frame_h(w) + 2 * g;
 }
@@ -550,16 +558,20 @@ static float middle(float y, float size)
 /* Frame Times (temporary, for measuring speed; desktop-spec, "Speed"):
  * the bar shows how many times a second the screen was drawn again, and
  * on average how long drawing it here took and how long showing it took
- * (copying it to the display), with the slowest, over the last second. */
+ * (copying it to the display), with the slowest, over the last second.
+ * Turned on in System Settings, Desktop (GS_SET_FRAME_TIMES). */
 static bool timing;
 static u64 t_since, t_draw, t_show, t_worst, t_last;
 static u32 t_frames;
 static char timing_text[96];
 
 /* Drawing with the GPU (docs/gpu-spec.md, step 3; windowserver/gpu.c):
- * on when there's a GPU, unless switched off in the badge menu (Paul,
- * 7 Dec 2026), so Frame Times can compare the two. */
+ * on when there's a GPU, unless switched off in System Settings, Graphics
+ * (GS_SET_DRAW_WITH_GPU; Paul, 7 Dec 2026), so Frame Times can compare
+ * the two. gpu_on also goes off by itself if the GPU's drawing fails;
+ * gpu_wanted is the setting, so only a change to it turns it back on. */
 static bool gpu_on = true;
+static bool gpu_wanted = true;
 static int gpu_there = -1;               /* -1: not asked yet */
 static bool gpu_showing;                 /* the screen shows the GPU's picture */
 static u32 backdrop_version;             /* counts the desktop pictures drawn */
@@ -599,8 +611,8 @@ struct item {                            /* an item as shown */
     int  flags;                          /* WS_ITEM_... */
 };
 
-static const char *const badge_names[4] = { "Log Out", "Restart", "Shut Down", "Frame Times" };
-#define BADGE_ITEMS 4
+static const char *const badge_names[3] = { "Log Out", "Restart", "Shut Down" };
+#define BADGE_ITEMS 3
 
 static int open_menu = -1;               /* -1 none, 0 the badge's, 1 on the bar's, CONTEXT_MENU */
 static int open_item = -1;               /* the highlighted item, or -1 */
@@ -666,11 +678,8 @@ static int get_items(int m, struct item *out)
     }
     if (m == 0) {
         for (int i = 0; i < BADGE_ITEMS; i++)
-            out[i] = (struct item){ badge_names[i], 0, i == 3 && timing ? WS_ITEM_TICKED : 0 };
-        if (!gpu_available())
-            return BADGE_ITEMS;
-        out[BADGE_ITEMS] = (struct item){ "Draw with the GPU", 0, gpu_on ? WS_ITEM_TICKED : 0 };
-        return BADGE_ITEMS + 1;
+            out[i] = (struct item){ badge_names[i], 0, 0 };
+        return BADGE_ITEMS;
     }
     bool greyed;
     int w = bar_window(&greyed);
@@ -1045,6 +1054,37 @@ static void fit_words(char *text, float size, float room)
  * `right` points are kept clear at the right-hand end (for the grip).
  * Words that don't fit are cut short, so nothing goes past the window's
  * edge however narrow it's made: the right-hand part goes first. */
+/* A bar's words, a "^" in them drawn as the tiny badge, as menus show
+ * shortcuts: on the desktop a program's "^S Save" is the system key and S
+ * (Ctrl is the terminal's: desktop-spec, "Stage 8", question 105 and
+ * Paul's note after question 113). Returns how wide it was. */
+#define KEY_BADGE_UNIT 0.1f
+static float badged_words(ink_canvas *c, const char *text, float x, float base, float mid)
+{
+    float at = x;
+    char piece[WS_TEXT_MAX];
+    while (*text) {
+        usize n = 0;
+        while (text[n] && text[n] != '^' && n + 1 < sizeof(piece))
+            n++;
+        memcpy(piece, text, n);
+        piece[n] = '\0';
+        if (n) {
+            if (c)
+                ink_text(c, font, 11.0f, whole(at), base, piece, BAR_WORDS);
+            at += ink_text_width(font, 11.0f, piece);
+        }
+        text += n;
+        if (*text == '^') {
+            if (c)
+                ink_badge(c, at + 36 * KEY_BADGE_UNIT, mid, KEY_BADGE_UNIT);
+            at += 72 * KEY_BADGE_UNIT + 2;
+            text++;
+        }
+    }
+    return at - x;
+}
+
 static void bar_words(ink_canvas *c, const char *text, float x, float y, float fw, float right)
 {
     if (!font || !text[0])
@@ -1055,17 +1095,17 @@ static void bar_words(ink_canvas *c, const char *text, float x, float y, float f
     if (tab)
         *tab++ = '\0';
     float room = fw - 20 - right, gap = 16;
-    float base = middle(y + BAR_TEXT_H / 2.0f, 11.0f);
-    float lw = ink_text_width(font, 11.0f, left);
+    float base = middle(y + BAR_TEXT_H / 2.0f, 11.0f), mid = y + BAR_TEXT_H / 2.0f;
+    float lw = badged_words(NULL, left, 0, 0, 0);
     if (tab && tab[0]) {
-        float tw = ink_text_width(font, 11.0f, tab);
+        float tw = badged_words(NULL, tab, 0, 0, 0);
         if (lw + gap + tw <= room)
-            ink_text(c, font, 11.0f, whole(x + fw - 10 - right - tw), base, tab, BAR_WORDS);
+            badged_words(c, tab, x + fw - 10 - right - tw, base, mid);
     }
     if (room <= 0)
         return;
     fit_words(left, 11.0f, room);
-    ink_text(c, font, 11.0f, x + 10, base, left, BAR_WORDS);
+    badged_words(c, left, x + 10, base, mid);
 }
 
 /* The frame, as in the designs: a dark rounded window; the title bar
@@ -1074,6 +1114,11 @@ static void bar_words(ink_canvas *c, const char *text, float x, float y, float f
  * one in its corner); the info bar under it and the key bar along the
  * bottom, when the program sets them. A window at the back has no
  * stripes and grey boxes, as on the IIgs. */
+static bool peeking;                     /* drawing a full-screen window's slid-down title bar */
+static bool bar_hidden(void);
+static void draw_peek(ink_canvas *c, float ox, float oy);
+static void peek_end(void);
+
 static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy, bool is_front)
 {
     float s = (float)scale();
@@ -1081,7 +1126,7 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     float fw = frame_w(w) / s, fh = frame_h(w) / s;
     /* Only the bars: the window's picture covers the rest, its corners
      * rounded as it's copied (draw_inside). */
-    if (w->alert)                        /* the alert draws its own strip; its edge goes on top */
+    if (w->alert || w->full_screen)      /* the alert draws its own strip; its edge goes on top */
         return;
     top_round_rect(c, x, y, fw, TITLE_H, CORNER, TITLE_BAR);
     if (w->info[0]) {
@@ -1102,30 +1147,45 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     float tx = whole(x + (fw - tw) / 2);
     if (tw > 0)
         ink_text(c, font, 12.0f, tx, y + 19, w->title, is_front ? WHITE : GREY_TEXT);
+    /* Room on the right for the full-screen box too (questions 110, 112). */
+    float right_in = STRIPES_IN + (resizable(w) ? BOX + BOX_GAP : 0);
     if (is_front) {
-        float left_end = tw > 0 ? tx - 10 : x + fw - STRIPES_IN;
+        float left_end = tw > 0 ? tx - 10 : x + fw - right_in;
         float right_start = tw > 0 ? tx + tw + 10 : left_end;
         for (int i = 0; i < 6; i++) {
             float sy = y + 6 + i * 3.5f;
             if (left_end > x + STRIPES_IN)
                 ink_rect(c, x + STRIPES_IN, sy, left_end - (x + STRIPES_IN), 1.5f, ink_rainbow[i]);
-            if (x + fw - STRIPES_IN > right_start)
-                ink_rect(c, right_start, sy, x + fw - STRIPES_IN - right_start, 1.5f, ink_rainbow[i]);
+            if (x + fw - right_in > right_start)
+                ink_rect(c, right_start, sy, x + fw - right_in - right_start, 1.5f, ink_rainbow[i]);
         }
     }
 
-    /* The boxes. */
-    float cx = x + BOX_IN, zx = x + fw - BOX_IN - BOX, by = y + BOX_TOP;
+    /* The boxes: close (red), full-screen (blue) and zoom (green). The
+     * slid-down title bar of a full-screen window (peeking) has no zoom,
+     * and its blue box's inner box is smaller: it takes the window back. */
+    float cx = x + BOX_IN, zx = x + fw - BOX_IN - BOX, fx = zx - BOX_GAP - BOX, by = y + BOX_TOP;
+    if (peeking)
+        fx = zx;
     ink_colour red = is_front ? ink_rainbow[3] : DIM_BOX, green = is_front ? ink_rainbow[0] : DIM_BOX;
+    ink_colour blue = is_front ? ink_rainbow[5] : DIM_BOX;
     if (is_front) {
         ink_round_rect(c, cx, by, BOX, BOX, 1, tint(red, TITLE_BAR));
-        if (resizable(w))
-            ink_round_rect(c, zx, by, BOX, BOX, 1, tint(green, TITLE_BAR));
+        if (resizable(w)) {
+            ink_round_rect(c, fx, by, BOX, BOX, 1, tint(blue, TITLE_BAR));
+            if (!peeking)
+                ink_round_rect(c, zx, by, BOX, BOX, 1, tint(green, TITLE_BAR));
+        }
     }
     ring(c, cx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, red);
     if (resizable(w)) {                  /* only a window that resizes zooms (question 42) */
-        ring(c, zx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, green);
-        ring(c, zx - 0.75f, by - 0.75f, 8 + 1.5f, 8 + 1.5f, 1.5f, 1.5f, green);
+        ring(c, fx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, blue);
+        float in = peeking ? 4.5f : 3.0f;   /* filled to its edges (question 112) */
+        ink_round_rect(c, fx + in, by + in, BOX - 2 * in, BOX - 2 * in, 0.5f, blue);
+        if (!peeking) {
+            ring(c, zx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, green);
+            ring(c, zx - 0.75f, by - 0.75f, 8 + 1.5f, 8 + 1.5f, 1.5f, 1.5f, green);
+        }
     }
 }
 
@@ -1165,6 +1225,8 @@ static bool read_settings(void)
     gs_settings_text(s, GS_SET_DESKTOP_PICTURE, picture, sizeof(picture), GS_DEFAULT_DESKTOP_PICTURE);
     gs_settings_text(s, GS_SET_SCREEN_SAVER, saver_name, sizeof(saver_name), GS_DEFAULT_SCREEN_SAVER);
     i64 minutes = gs_settings_number(s, GS_SET_SAVER_AFTER, GS_DEFAULT_SAVER_AFTER);
+    bool times = gs_settings_on(s, GS_SET_FRAME_TIMES, false);
+    bool gpu = gs_settings_on(s, GS_SET_DRAW_WITH_GPU, true);
     gs_settings_close(s);
     if (strcmp(picture, GS_NONE) == 0)
         picture[0] = '\0';
@@ -1172,6 +1234,21 @@ static bool read_settings(void)
         saver_name[0] = '\0';
     saver_after_ms = minutes > 0 && minutes <= 24 * 60 ? (u64)minutes * 60000 : 0;
     bool redraw = glow_colour != was;
+    bool gpu_changed = gpu != gpu_wanted;
+    if (gpu_changed) {
+        gpu_wanted = gpu_on = gpu;
+        if (!gpu_on)
+            wsgpu_stop();
+        redraw = true;
+    }
+    if (times != timing || gpu_changed) {     /* Frame Times starts afresh */
+        timing = times;
+        t_since = gs_uptime();
+        t_frames = 0;
+        t_draw = t_show = t_worst = 0;
+        timing_text[0] = '\0';
+        redraw = true;
+    }
     if (strcmp(picture, picture_name) != 0) {
         strlcpy(picture_name, picture, sizeof(picture_name));
         draw_background();
@@ -1226,6 +1303,8 @@ static void draw_background(void)
  * little more than those behind it. */
 static void draw_glow(ink_canvas *c, const struct window *w, float ox, float oy, bool is_front)
 {
+    if (w->full_screen)
+        return;
     float s = (float)scale();
     float x = w->x / s - ox, y = w->y / s - oy + GLOW_DROP;
     float fw = frame_w(w) / s, fh = frame_h(w) / s;
@@ -1254,6 +1333,16 @@ static u32 inside_dot(const struct window *w, const u32 *pic, i32 x, i32 y)
 }
 
 /* Copy the part of a window's picture inside the area being drawn. */
+/* What shows past the edge of a window's picture (it hasn't caught up
+ * with a new size, or a full-screen window's whole screen isn't whole
+ * steps): the frame's grey, or, full-screen, the picture's own edge. */
+static u32 edge_colour(const struct window *w, const u32 *pic)
+{
+    if (!w->full_screen || !pic || !w->pw || !w->ph)
+        return PANEL;
+    return pic[(u64)(w->ph - 1) * w->pw] | 0xff000000u;
+}
+
 static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
 {
     i32 ix = inside_x(w), iy = inside_y(w);
@@ -1268,9 +1357,10 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
     u32 stride = screen.row_bytes / 4;
     /* With no key bar the inside's bottom corners are the window's: they
      * are rounded, blending into what's behind. */
-    i32 r = w->desktop_layer || w->keys[0] ? 0 : pts((i32)CORNER);
+    i32 r = w->desktop_layer || w->keys[0] || w->full_screen ? 0 : pts((i32)CORNER);
     i32 rt = w->alert ? pts((i32)CORNER) : 0;    /* an alert's top corners too */
     i32 bottom = iy + (i32)w->h;
+    u32 past = edge_colour(w, pic);              /* past the picture's edge */
     i32 pic_x1 = ix + (i32)w->pw;                /* where the picture stops, across */
     if (w->desktop_layer) {
         /* See-through where nothing's drawn: its dots are premultiplied
@@ -1304,7 +1394,7 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
             if (copy_end > x0)
                 memcpy(to + x0, pic + (u64)(y - iy) * w->pw + (u64)(x0 - ix), (u64)(copy_end - x0) * 4);
             for (i32 x = copy_end > x0 ? copy_end : x0; x < x1; x++)
-                to[x] = PANEL;
+                to[x] = past;
             continue;
         }
         float dy = at_top ? (float)(iy + rt - y) - 0.5f : (float)(y - (bottom - r)) + 0.5f;
@@ -1335,7 +1425,7 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
  * frame's bottom-right corner, over the inside or at the key bar's end. */
 static void draw_grip(ink_canvas *c, const struct window *w, float ox, float oy)
 {
-    if (!resizable(w))
+    if (!resizable(w) || w->full_screen)
         return;
     float s = (float)scale();
     float rx = (w->x + frame_w(w)) / s - ox, by = (w->y + frame_h(w)) / s - oy;
@@ -1426,7 +1516,9 @@ static void paint(void)
                 ring(&c, w->x / (float)s - ox, w->y / (float)s - oy, frame_w(w) / (float)s,
                      frame_h(w) / (float)s, CORNER, 0.8f, EDGE);
         }
-        draw_bar(&c, ox, oy, (float)screen.width / s);
+        draw_peek(&c, ox, oy);
+        if (!bar_hidden())
+            draw_bar(&c, ox, oy, (float)screen.width / s);
         draw_open(&c, ox, oy);
         draw_drag(x0, y0, x1, y1);
     }
@@ -1496,6 +1588,7 @@ static void set_front(int i)
 {
     if (front == i)
         return;
+    peek_end();
     if (open_menu > 0)
         close_menus();                   /* the bar's menus are the old front window's */
     damage(0, 0, (i32)screen.width, pts(BAR_H));
@@ -1594,8 +1687,11 @@ static void remember(const struct window *w)
     if (!s)
         return;
     /* Your size and place, not the zoomed ones (question 50). */
-    i32 k = scale(), x = w->zoomed ? w->your_x : w->x, y = w->zoomed ? w->your_y : w->y;
-    u32 iw = w->zoomed ? w->your_w : w->w, ih = w->zoomed ? w->your_h : w->h;
+    i32 k = scale();
+    i32 x = w->zoomed ? w->your_x : w->full_screen ? w->full_x : w->x;
+    i32 y = w->zoomed ? w->your_y : w->full_screen ? w->full_y : w->y;
+    u32 iw = w->zoomed ? w->your_w : w->full_screen ? w->full_w : w->w;
+    u32 ih = w->zoomed ? w->your_h : w->full_screen ? w->full_h : w->h;
     if (resizable(w)) {
         const struct ws_size_rules *r = &w->rules;
         i32 pw = (i32)iw / k - (i32)r->base_w, ph = (i32)ih / k - (i32)r->base_h;
@@ -1920,7 +2016,7 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         wsgpu_changed(i, x, y, wd, ht);
     }
     if (old >= 0 && old != w->shown)
-        tell(w, WS_FREE, (u16)old, (i32)w->pair, 0, NULL, 0);
+        tell(w, WS_FREE, (u16)old, (i32)w->pair, gpu_showing ? WS_FREE_GPU : 0, NULL, 0);
 }
 
 /* WINDOWSERVER_PICTURES: a resized window's new pair (windowserver.h,
@@ -2001,17 +2097,73 @@ static void end_desktop(void)
 
 /* ---- The pointer on the desktop ---- */
 
-enum { PART_NONE, PART_TITLE, PART_CLOSE, PART_ZOOM, PART_INSIDE, PART_GRIP };
+enum { PART_NONE, PART_TITLE, PART_CLOSE, PART_ZOOM, PART_INSIDE, PART_GRIP, PART_FULL };
+
+/* A full-screen window in front hides the bar, until the system key and
+ * Space opens it (question 103). */
+static bool bar_hidden(void)
+{
+    return desktop && front >= 0 && windows[front].full_screen && open_menu < 0;
+}
+
+/* The pointer resting at the top edge over a full-screen window in front:
+ * its title bar slides down (question 111). */
+static bool peek;
+static u64 peek_due;                     /* when it slides down; 0: not waiting */
+
+/* The slid-down title bar: the front window's frame, at the top, the
+ * screen's width, with no info or key bar. */
+static struct window peek_frame(void)
+{
+    struct window t = windows[front];
+    t.full_screen = false;
+    t.x = t.y = 0;
+    t.w = screen.width;
+    t.info[0] = t.keys[0] = '\0';
+    return t;
+}
+
+static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy, bool is_front);
+
+static void draw_peek(ink_canvas *c, float ox, float oy)
+{
+    if (!peek || front < 0 || !windows[front].full_screen)
+        return;
+    struct window t = peek_frame();
+    peeking = true;
+    draw_frame(c, &t, ox, oy, true);
+    peeking = false;
+}
+
+static void peek_end(void)
+{
+    if (peek)
+        damage(0, 0, (i32)screen.width, pts(TITLE_H));
+    peek = false;
+    peek_due = 0;
+}
 
 static int window_at(i32 x, i32 y, int *part)
 {
+    if (peek && front >= 0 && windows[front].full_screen && y >= 0 && y < pts(TITLE_H)) {
+        i32 s = scale(), fw = (i32)screen.width, by = (i32)(BOX_TOP * s);
+        *part = PART_TITLE;                  /* the slid-down title bar: it doesn't move */
+        if (y >= by - s && y < by + (i32)(BOX * s) + s) {
+            if (x >= (i32)(BOX_IN * s) - s && x < (i32)((BOX_IN + BOX) * s) + s)
+                *part = PART_CLOSE;
+            else if (x >= fw - (i32)((BOX_IN + BOX) * s) - s && x < fw - (i32)(BOX_IN * s) + s)
+                *part = PART_FULL;
+        }
+        return front;
+    }
     for (int k = order_count - 1; k >= 0; k--) {
         const struct window *w = &windows[order[k]];
         if (x < w->x || y < w->y || x >= w->x + frame_w(w) || y >= w->y + frame_h(w))
             continue;
         i32 s = scale();
         i32 by = w->y + (i32)(BOX_TOP * s);
-        if (resizable(w) && x >= w->x + frame_w(w) - pts(GRIP) && y >= w->y + frame_h(w) - pts(GRIP)) {
+        if (resizable(w) && !w->full_screen &&
+            x >= w->x + frame_w(w) - pts(GRIP) && y >= w->y + frame_h(w) - pts(GRIP)) {
             *part = PART_GRIP;               /* over the inside's corner, or the key bar's end */
         } else if (y < w->y + title_h(w) + info_h(w)) {
             *part = PART_TITLE;              /* the info bar drags too */
@@ -2021,6 +2173,9 @@ static int window_at(i32 x, i32 y, int *part)
                 else if (resizable(w) && x >= w->x + frame_w(w) - (i32)((BOX_IN + BOX) * s) - s &&
                          x < w->x + frame_w(w) - (i32)(BOX_IN * s) + s)
                     *part = PART_ZOOM;
+                else if (resizable(w) && x >= w->x + frame_w(w) - (i32)((BOX_IN + 2 * BOX + BOX_GAP) * s) - s &&
+                         x < w->x + frame_w(w) - (i32)((BOX_IN + BOX + BOX_GAP) * s) + s)
+                    *part = PART_FULL;
             }
         } else if (y >= inside_y(w) + (i32)w->h) {
             *part = PART_TITLE;              /* the key bar: drags, as the title does */
@@ -2100,7 +2255,7 @@ static void move_and_size(struct window *w, i32 x, i32 y, u32 nw, u32 nh)
 /* The zoom box, or the Window menu's Zoom (questions 13, 47 to 51). */
 static void zoom(struct window *w)
 {
-    if (!resizable(w) || w->modal || w->alert)
+    if (!resizable(w) || w->modal || w->alert || w->full_screen)
         return;
     if (w->zoomed) {                     /* back to your size and place */
         w->zoomed = false;
@@ -2122,6 +2277,33 @@ static void zoom(struct window *w)
         move_and_size(w, w->x, w->y, nw, nh);   /* grows from where it is (question 48) */
     }
     remember(w);                         /* your size, even while zoomed (question 50) */
+}
+
+/* The full-screen box, the system key and Return, or the program
+ * (questions 108 to 112): the whole screen, menu bar and all, no frame;
+ * back again where it was, at the size it was. */
+static void full_screen(struct window *w, bool on)
+{
+    if (on == w->full_screen || (on && (!resizable(w) || w->modal || w->alert || w->desktop_layer)))
+        return;
+    damage_window(w);
+    damage(0, 0, (i32)screen.width, pts(TITLE_H) > pts(BAR_H) ? pts(TITLE_H) : pts(BAR_H));
+    if (on) {
+        w->full_x = w->x;
+        w->full_y = w->y;
+        w->full_w = w->w;
+        w->full_h = w->h;
+        w->full_screen = true;
+        w->x = w->y = 0;
+        set_size(w, screen.width, screen.height);
+    } else {
+        w->full_screen = false;
+        if (&windows[front] == w)
+            peek_end();
+        move_and_size(w, w->full_x, w->full_y, w->full_w, w->full_h);
+    }
+    damage_window(w);
+    tell(w, WS_FULL_SCREEN, on ? 1 : 0, 0, 0, NULL, 0);
 }
 
 static void set_rules(const struct gs_message *msg, const struct ws_size_rules *r)
@@ -2168,22 +2350,6 @@ static void badge_choose(int item)
         tell_login(LOGIN_RESTART);
     else if (item == 2)
         tell_login(LOGIN_SHUT_DOWN);
-    else if (item == 3) {
-        timing = !timing;
-        t_since = gs_uptime();
-        t_frames = 0;
-        t_draw = t_show = t_worst = 0;
-        timing_text[0] = '\0';
-        damage(0, 0, (i32)screen.width, pts(BAR_H));
-    } else if (item == 4) {
-        gpu_on = !gpu_on;
-        if (!gpu_on)
-            wsgpu_stop();
-        t_since = gs_uptime();           /* Frame Times starts afresh */
-        t_frames = 0;
-        t_draw = t_show = t_worst = 0;
-        damage(0, 0, (i32)screen.width, (i32)screen.height);
-    }
 }
 
 static void close_menus(void)
@@ -2191,6 +2357,7 @@ static void close_menus(void)
     if (open_menu < 0)
         return;
     damage_open();
+    damage(0, 0, (i32)screen.width, pts(BAR_H));   /* over a full-screen window, the bar goes */
     open_menu = open_item = open_owner = -1;
 }
 
@@ -2243,7 +2410,7 @@ static void choose_item(void)
 /* The menu whose title is at (x, y) on the bar (0: the badge), or -1. */
 static int title_hit(i32 x, i32 y)
 {
-    if (y < 0 || y >= pts(BAR_H))
+    if (y < 0 || y >= pts(BAR_H) || bar_hidden())
         return -1;
     float px = (float)x / scale();
     if (px < BADGE_X + 14)
@@ -2744,9 +2911,10 @@ static void gpu_inside(const struct window *w, int i)
     if (w->shown < 0)
         return;
     struct gs_rect to = { (u32)inside_x(w), (u32)inside_y(w), w->w, w->h };
-    u32 r = w->desktop_layer || w->keys[0] ? 0 : (u32)pts((i32)CORNER);
+    u32 r = w->desktop_layer || w->keys[0] || w->full_screen ? 0 : (u32)pts((i32)CORNER);
     u32 rt = w->alert ? (u32)pts((i32)CORNER) : 0;
-    wsgpu_inside(i, w->shown, w->shares[w->shown], w->pw, w->ph, &to, rt, r, w->desktop_layer, PANEL);
+    wsgpu_inside(i, w->shown, w->shares[w->shown], w->pw, w->ph, &to, rt, r, w->desktop_layer,
+                 edge_colour(w, w->pics[w->shown]));
 }
 
 static bool overlay_busy;                /* a menu was in the overlay last time */
@@ -2782,14 +2950,16 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
 
     /* The bar and menus: drawn again only where damaged, and while no
      * menu is open, only on the bar. */
-    bool busy = open_menu >= 0;
+    bool busy = open_menu >= 0 || peek;
     i32 oy1 = busy || overlay_busy ? y1 : (y1 < pts(BAR_H) ? y1 : pts(BAR_H));
     overlay_busy = busy;
     if (oy1 > y0) {
         struct gs_rect r = { (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(oy1 - y0) };
         ink_canvas *c = wsgpu_overlay(&r);
         float ox = (float)x0 / s, oy = (float)y0 / s;
-        draw_bar(c, ox, oy, (float)screen.width / s);
+        draw_peek(c, ox, oy);
+        if (!bar_hidden())
+            draw_bar(c, ox, oy, (float)screen.width / s);
         draw_open(c, ox, oy);
         wsgpu_overlay_drawn();
     }
@@ -2922,12 +3092,12 @@ static void desktop_button(bool down, u16 button)
             return;
         }
         close_menus();
-        if (y < pts(BAR_H))
+        if (y < pts(BAR_H) && !bar_hidden())
             return;
     } else if (title >= 0) {
         open_at(title, false);
         return;
-    } else if (y < pts(BAR_H)) {
+    } else if (y < pts(BAR_H) && !bar_hidden()) {
         return;
     }
 
@@ -2957,6 +3127,8 @@ static void desktop_button(bool down, u16 button)
     set_front(i);
     switch (part) {
     case PART_TITLE:
+        if (windows[i].full_screen)
+            break;                       /* the slid-down title bar doesn't move */
         dragging = i;
         drag_dx = x - windows[i].x;
         drag_dy = y - windows[i].y;
@@ -2966,6 +3138,9 @@ static void desktop_button(bool down, u16 button)
         break;
     case PART_ZOOM:
         zoom(&windows[i]);               /* acts at once, as the IIgs's did */
+        break;
+    case PART_FULL:
+        full_screen(&windows[i], !windows[i].full_screen);   /* at once too */
         break;
     case PART_GRIP:
         resizing = i;
@@ -3124,6 +3299,14 @@ static void desktop_moved(void)
     update_hover();
     update_glow();
     i32 x = (i32)at_x, y = (i32)at_y;
+    if (front >= 0 && windows[front].full_screen && open_menu < 0 && !drag.on) {
+        if (peek && y >= pts(TITLE_H))
+            peek_end();                      /* away from it: it slides back up */
+        else if (!peek && y < pts(PEEK_AT) && !peek_due)
+            peek_due = gs_uptime() + PEEK_MS;
+        else if (!peek && y >= pts(PEEK_AT))
+            peek_due = 0;
+    }
     if (drag.on) {
         drag_moved();
     } else if (resizing >= 0) {
@@ -3202,6 +3385,12 @@ static void desktop_key(u16 code, const u32 *chars, int n)
             close_menus();
         char t = GS_KEY_TASK_MENU;
         gs_console_type(&t, 1);
+        return;
+    }
+    /* The system key and Return: full-screen, or back (question 111). */
+    if (code == GS_USB_RETURN && command && open_menu < 0) {
+        if (front >= 0 && modal_for(windows[front].task, front) < 0)
+            full_screen(&windows[front], !windows[front].full_screen);
         return;
     }
     if (open_menu < 0) {
@@ -3461,6 +3650,15 @@ static void window_letter(const struct gs_message *m, u32 kind)
             struct ws_menu_item_flags f;
             memcpy(&f, m->data, sizeof(f));
             set_menu_item(m, &f);
+        }
+        break;
+    case WINDOWSERVER_FULL_SCREEN:
+        if (m->length >= sizeof(struct ws_full_screen)) {
+            struct ws_full_screen f;
+            memcpy(&f, m->data, sizeof(f));
+            int i = find_window(m->from_task, f.window);
+            if (i >= 0 && modal_for(windows[i].task, i) < 0)
+                full_screen(&windows[i], f.on != 0);
         }
         break;
     case WINDOWSERVER_OPEN_MENUS:
@@ -3967,6 +4165,8 @@ int main(int argc, char **argv)
         u64 to_saver = saver_wait(now);
         if (to_saver < wait)
             wait = to_saver;
+        if (peek_due && (peek_due > now ? peek_due - now : 0) < wait)
+            wait = peek_due > now ? peek_due - now : 0;
         u32 rang = gs_bell_wait(GS_BELL(BELL_INPUT) | GS_BELL(BELL_BOX) | GS_BELL(BELL_SCREEN) |
                                 GS_BELL(BELL_GONE), wait);
         static u64 last_minute;
@@ -4035,6 +4235,13 @@ int main(int argc, char **argv)
 
         if (drag.sliding)
             slide_step();
+        if (peek_due && gs_uptime() >= peek_due) {   /* rested at the top edge: slide it down */
+            peek_due = 0;
+            if (front >= 0 && windows[front].full_screen && open_menu < 0 && (i32)at_y < pts(PEEK_AT)) {
+                peek = true;
+                damage(0, 0, (i32)screen.width, pts(TITLE_H));
+            }
+        }
         if (saver_wait(gs_uptime()) == 0)
             start_saver();
         paint();                       /* whatever changed on the desktop */

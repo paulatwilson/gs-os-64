@@ -111,6 +111,12 @@ enum {
                            running copy a file: `path`, where it is now. It may not
                            exist yet (open gsedit new.txt). Files given at the
                            first launch still come in argv (step 5, bit 5) */
+    TB_EVENT_TYPED,     /* a key in a TB_WINDOW_TERMINAL window: `bytes` and
+                           `count`, as a terminal sends it (Ctrl-C is 3, Up is
+                           ESC [ A); `window` the window */
+    TB_EVENT_LETTER,    /* desktop: a letter from a system program the Toolbox
+                           doesn't know, in this app's letterbox: `bytes` and
+                           `count` (good until the next event) */
 };
 
 typedef struct tb_event {
@@ -131,6 +137,8 @@ typedef struct tb_event {
                            from the top left of the window's surface (where a
                            painter's canvas starts) */
     const char *path;   /* TB_EVENT_OPEN: the file (good until the next event) */
+    const char *bytes;  /* TB_EVENT_TYPED, TB_EVENT_LETTER */
+    int count;
 } tb_event;
 
 /* TB_EVENT_MOUSE's `how`. The window server only tells of the pointer
@@ -211,6 +219,15 @@ void tb_screen_size(int *rows, int *columns);
 #define TB_WINDOW_FIXED_SIZE 2
 #define TB_WINDOW_FLOATING   8
 #define TB_WINDOW_AUTO_HIDE 16
+/* A terminal (GS/Term): keys come as TB_EVENT_TYPED, the bytes a terminal
+ * sends. Every Ctrl key is the program's, as on the serial line, Ctrl-Space
+ * too; only the system key (Ctrl-Option on a Mac) works shortcuts and
+ * menus (desktop-spec, "Stage 8", question 105). Desktop only. */
+#define TB_WINDOW_TERMINAL  64
+/* Starts full-screen (desktop-spec, "Stage 8", questions 108 to 112):
+ * the whole screen, menu bar and all, with no frame. Only a window that
+ * can zoom can be full-screen. Desktop only. */
+#define TB_WINDOW_FULL_SCREEN 128
 
 tb_window *tb_new_window(const char *title, int rows, int columns, int flags);
 /* A fixed, frameless layer under ordinary windows. One per desktop session.
@@ -221,6 +238,97 @@ tb_window *tb_new_desktop(void);
 struct ink_canvas;
 void tb_set_painter(tb_window *w, void (*paint)(struct ink_canvas *));
 void tb_redraw_window(tb_window *w);
+/* For a painter that draws every dot of its window itself (no controls):
+ * only this part (in the canvas's dots) has changed, so only it is drawn
+ * and shown. In the painter, tb_painting_part says which part of the
+ * canvas to draw now: the parts changed since this picture was last
+ * shown, or the whole canvas, and returns the window being painted (so
+ * one painter can serve several windows). */
+void tb_redraw_part(tb_window *w, int x, int y, int width, int height);
+tb_window *tb_painting_part(int *x, int *y, int *width, int *height);
+
+/* ---- Games: drawing with the GPU (docs/gpu-spec.md, step 4) ----
+ *
+ * A game window can be drawn by the GPU, through Foundry (foundry.h).
+ * The Toolbox runs each frame: it starts it on the window's own picture
+ * (lent to the window server, so nothing is copied), calls the GPU
+ * painter, then sends the frame and shows it. It still needs its Ink
+ * painter (tb_set_painter): that one draws whenever the GPU can't (no
+ * GPU, or the window server drawing with the CPU), so draw the same
+ * picture in both.
+ *
+ * Layers are window-sized pictures the game draws into with Ink, which
+ * the GPU stacks. Each is split into tiles, and only tiles that were
+ * drawn into and really changed are sent to the GPU, so a layer costs
+ * only what moves. Two kinds:
+ *   - kept (TB_LAYER_KEPT): keeps its dots from frame to frame. Draw
+ *     only what changed, and say where with tb_layer_changed. For a
+ *     background that rarely changes.
+ *   - redrawn (the usual): cleared wherever it was drawn the frame
+ *     before, so draw all of it each frame, saying where with
+ *     tb_layer_changed. For moving parts and panels.
+ * TB_LAYER_SOLID: no see-through dots (a bottom layer: quicker).
+ *
+ *     static tb_layer *ground, *top;
+ *     static void paint_gpu(const struct tb_gpu_frame *f)
+ *     {
+ *         if (f->fresh || ground_moved) { draw the ground into
+ *             tb_layer_canvas(ground); tb_layer_changed(ground, ...); }
+ *         tb_draw_layer(ground, 1.0f);
+ *         foundry_draw_kept(&sprite, &where, 1.0f);     sprites, straight from the GPU
+ *         draw the panels into tb_layer_canvas(top); tb_layer_changed(top, ...);
+ *         tb_draw_layer(top, 1.0f);
+ *     }
+ *     ground = tb_new_layer(window, TB_LAYER_KEPT | TB_LAYER_SOLID);
+ *     top = tb_new_layer(window, 0);
+ *     tb_set_gpu_painter(window, paint_gpu);            false: no GPU, Ink only
+ *
+ * In the painter, Foundry draws into the window's picture: foundry_fill,
+ * foundry_picture, foundry_draw_kept, foundry_clip. Kept pictures are
+ * premultiplied: call foundry_premultiplied(true) first. Ask for frames
+ * with tb_redraw_window, as with Ink. Everything is in dots. */
+typedef struct tb_layer tb_layer;
+struct tb_gpu_frame {
+    u32  width, height;                /* the window's inside, in dots */
+    u32  scale;                        /* dots per point */
+    bool fresh;                        /* the layers are new (first frame, or a new size):
+                                          draw everything again */
+};
+#define TB_LAYER_KEPT  1
+#define TB_LAYER_SOLID 2
+/* A scrolling layer: a view onto a picture much bigger than the window
+ * (a map), in that picture's own dots ("world" dots). Each frame, say
+ * where the view is on the window and which world dot is at its top
+ * left; then draw the parts tb_layer_part hands out (only the strips
+ * that came into view, and what tb_layer_changed marked; everything
+ * the first time and at a new view size), then tb_draw_layer:
+ *
+ *     tb_scroll_layer(ground, &view, cam_x, cam_y);
+ *     if (zoomed) tb_layer_changed(ground, view.x, view.y, view.width, view.height);
+ *     struct tb_layer_part p;
+ *     while (tb_layer_part(ground, &p))
+ *         draw world dots p.x to p.x + p.width (and y) into p.canvas, at its 0, 0
+ *     tb_draw_layer(ground, 1.0f);
+ *
+ * tb_layer_changed takes window dots, as for other layers. Use it with
+ * TB_LAYER_SOLID for a ground; tb_layer_canvas gives NULL. */
+#define TB_LAYER_SCROLL 4
+struct tb_layer_part {
+    i32 x, y;                          /* its top left, in world dots */
+    u32 width, height;
+    struct ink_canvas *canvas;         /* its dots; (0, 0) is world dot (x, y). Until the next part */
+};
+void tb_scroll_layer(tb_layer *l, const struct gs_rect *view, i32 x, i32 y);
+bool tb_layer_part(tb_layer *l, struct tb_layer_part *p);
+bool tb_set_gpu_painter(tb_window *w, void (*paint)(const struct tb_gpu_frame *f));
+bool tb_window_on_gpu(const tb_window *w);       /* is its next frame drawn by the GPU? */
+tb_layer *tb_new_layer(tb_window *w, int flags);
+void tb_dispose_layer(tb_layer *l);
+/* The layer's dots to draw into with Ink: only in the GPU painter. */
+struct ink_canvas *tb_layer_canvas(tb_layer *l);
+void tb_layer_changed(tb_layer *l, i32 x, i32 y, i32 width, i32 height);   /* dots */
+/* Send what changed, then stack the layer over the frame so far. */
+void tb_draw_layer(tb_layer *l, float opacity);
 bool tb_window_background(const tb_window *w);
 /* Is this key held down now? `usb` is the key's USB number (GS_USB_... in
  * keyboard.h; letters are 0x04 for A to 0x1d for Z), so it's the same key
@@ -248,6 +356,11 @@ void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_row
  * way, as by default. Kept within its smallest and largest size. Only
  * windows that resize zoom. Ignored in text. */
 void tb_set_zoom_size(tb_window *w, int rows, int columns);
+/* Full-screen, or back where it was (as its blue box, the Window menu's
+ * Full Screen and the system key and Return do); and whether it is. The
+ * program gets TB_EVENT_RESIZE with its new size. */
+void tb_set_full_screen(tb_window *w, bool on);
+bool tb_window_full_screen(const tb_window *w);
 /* Keep this window's place and size on the desktop under its own key (up
  * to 35 characters) rather than the program's name, so it reopens where
  * the last window with that key was left: each folder in Scout keeps its
@@ -257,8 +370,8 @@ void tb_keep_place_as(tb_window *w, const char *key);
 tb_window *tb_front_window(void);                      /* the one keys go to, or NULL */
 
 /* ---- Desktop-only calls in text ----
- * tb_set_painter, tb_set_size_limits, tb_set_zoom_size, tb_keep_place_as
- * and tb_start_drag only work on the desktop. Made in text while the
+ * tb_set_painter, tb_set_size_limits, tb_set_zoom_size, tb_set_full_screen,
+ * tb_keep_place_as and tb_start_drag only work on the desktop. Made in text while the
  * program handles a menu choice, the Toolbox shows a Note, "This needs
  * the desktop.", and greys that item for the rest of the run; made at any
  * other time, they're quietly ignored (desktop-spec, "GUI-only features

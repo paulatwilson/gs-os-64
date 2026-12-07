@@ -6,6 +6,9 @@
  *   Desktop      the desktop picture (System/Pictures/Desktop), the screen
  *                saver (System/Screen Savers) and how long before it starts;
  *                the window server is told at once (WINDOWSERVER_SETTINGS)
+ *   Graphics     Draw with the GPU (greyed with no GPU; asks before turning
+ *                it off) and Show Frame Times on the menu bar; the window
+ *                server is told at once too
  *   Startup      Start Mode: CLI or GUI (the desktop)
  *   File Colours the colour each file type shows in, in cat
  *   Apps         who may run each app (run lists, runlist.h)
@@ -32,8 +35,9 @@
 #define PANEL_COL    (SIDEBAR_COLS + 4)
 #define PANEL_COLS   46
 
-enum { PANEL_APPEARANCE, PANEL_DESKTOP, PANEL_STARTUP, PANEL_FILES, PANEL_APPS, PANELS };
-static const char *const panel_names[PANELS] = { "Appearance", "Desktop", "Startup", "File Colours", "Apps" };
+enum { PANEL_APPEARANCE, PANEL_DESKTOP, PANEL_GRAPHICS, PANEL_STARTUP, PANEL_FILES, PANEL_APPS, PANELS };
+static const char *const panel_names[PANELS] = { "Appearance", "Desktop", "Graphics", "Startup",
+                                                 "File Colours", "Apps" };
 #define WINDOW_ROWS 17
 
 static gs_settings *cfg;
@@ -52,6 +56,7 @@ static int shown = -1;
 static tb_control *colour_radio, *preview, *picture_popup;
 static tb_control *mode_radio, *mode_note;
 static tb_control *backdrop_popup, *saver_popup, *after_popup, *try_button;
+static tb_control *gpu_check, *times_check;
 static tb_control *types_list, *type_colour_radio, *defaults_button;
 static tb_control *apps_list, *apps_status, *runs_list, *remove_button, *open_button, *owner_button;
 static tb_control *people_popup, *add_person_button, *groups_popup, *add_group_button;
@@ -194,6 +199,34 @@ static void build_desktop(void)
     tb_enable(try_button, tb_get_value(saver_popup) > 0);
     label(p, 13, "Waking it asks for your password.", TB_GREY);
     panel_first[p] = backdrop_popup;
+}
+
+/* ---- Graphics: the GPU and Frame Times ---- */
+
+static bool has_gpu(void)
+{
+    struct gs_gpu_info g;
+    return gs_gpu_info(&g) == GS_OK && g.kind == GS_GPU_VIRGL;
+}
+
+static void build_graphics(void)
+{
+    int p = PANEL_GRAPHICS;
+    label(p, 1, "Graphics", TB_WHITE);
+
+    gpu_check = add(p, tb_new_check(win, 3, PANEL_COL, "Draw with the GPU"));
+    if (has_gpu()) {
+        tb_set_value(gpu_check, gs_settings_on(cfg, GS_SET_DRAW_WITH_GPU, true));
+        label(p, 4, "Windows move faster and more smoothly.", TB_GREY);
+    } else {
+        tb_enable(gpu_check, false);
+        label(p, 4, "No GPU found, so the CPU draws.", TB_GREY);
+    }
+
+    times_check = add(p, tb_new_check(win, 6, PANEL_COL, "Show Frame Times"));
+    tb_set_value(times_check, gs_settings_on(cfg, GS_SET_FRAME_TIMES, false));
+    label(p, 7, "How fast the screen draws, on the menu bar.", TB_GREY);
+    panel_first[p] = tb_is_enabled(gpu_check) ? gpu_check : times_check;
 }
 
 /* The window server takes a change at once. */
@@ -540,6 +573,18 @@ static void changed(tb_control *c)
         tell_window_server(WINDOWSERVER_SETTINGS);
         tb_enable(try_button, tb_get_value(saver_popup) > 0);     /* nothing to try with None */
         return;
+    } else if (c == gpu_check || c == times_check) {
+        bool on = tb_get_value(c) != 0;
+        if (c == gpu_check && !on &&
+            tb_alert(TB_CAUTION, "Without the GPU, the CPU draws every window, so moving "
+                                 "windows will be slower and less smooth.", "Turn Off|Keep On") != 0) {
+            tb_set_value(c, 1);
+            return;
+        }
+        gs_settings_set_on(cfg, c == gpu_check ? GS_SET_DRAW_WITH_GPU : GS_SET_FRAME_TIMES, on);
+        save();
+        tell_window_server(WINDOWSERVER_SETTINGS);
+        return;
     } else if (c == try_button) {
         tell_window_server(WINDOWSERVER_SAVER_NOW);
         return;
@@ -610,6 +655,7 @@ int main(void)
     make_window();
     build_appearance(colour);
     build_desktop();
+    build_graphics();
     build_startup(strcmp(mode, "desktop") == 0);
     build_file_colours();
     build_apps();

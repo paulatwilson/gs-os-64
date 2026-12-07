@@ -90,6 +90,8 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
  *     desktop picture = Ribbon     behind the desktop (System/Pictures/Desktop), or None
  *     screen saver = Tiny People   in System/Screen Savers, or None
  *     screen saver after = 5       idle minutes before it starts; 0 never
+ *     frame times = off  the desktop's speed shown on the menu bar
+ *     draw with gpu = on the window server stacks windows with the GPU, if there is one
  *     APP colour = Orange   file colours: see below
  */
 #define GS_SYSTEM_SETTINGS  "System Settings"
@@ -99,6 +101,8 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
 #define GS_SET_DESKTOP_PICTURE "desktop picture"
 #define GS_SET_SCREEN_SAVER    "screen saver"
 #define GS_SET_SAVER_AFTER     "screen saver after"
+#define GS_SET_FRAME_TIMES     "frame times"
+#define GS_SET_DRAW_WITH_GPU   "draw with gpu"
 /* With no line: these (5 minutes is Paul's choice, 7 Dec 2026; the picture
  * and saver are placeholders until he picks). "None" turns either off. */
 #define GS_DEFAULT_DESKTOP_PICTURE "Ribbon"

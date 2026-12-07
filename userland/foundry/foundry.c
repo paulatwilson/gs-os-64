@@ -10,7 +10,7 @@
  * "where on the target, which part of the source, how solid".
  *
  * Objects Foundry makes in its context, once:
- *   shaders   one vertex shader, three fragment ones (a colour; a
+ *   shaders   two vertex shaders (a rectangle; one turned), three fragment ones (a colour; a
  *             picture; a picture with rounded corners)
  *   states    blending (straight alpha, like Ink; and premultiplied, for
  *             pictures Ink drew onto clear dots), no depth, plain
@@ -19,13 +19,14 @@
  * it) and a "sampler view" (to draw from it). */
 
 #include "foundry.h"
+#include "math.h"
 
 /* ---- virgl's numbers ---- */
 #define CMD(cmd, obj, len)   ((u32)(cmd) | ((u32)(obj) << 8) | ((u32)(len) << 16))
 enum {
     CCMD_CREATE_OBJECT = 1, CCMD_BIND_OBJECT = 2, CCMD_DESTROY_OBJECT = 3,
     CCMD_SET_VIEWPORT_STATE = 4, CCMD_SET_FRAMEBUFFER_STATE = 5, CCMD_DRAW_VBO = 8,
-    CCMD_SET_SAMPLER_VIEWS = 10, CCMD_SET_CONSTANT_BUFFER = 12,
+    CCMD_SET_SAMPLER_VIEWS = 10, CCMD_SET_CONSTANT_BUFFER = 12, CCMD_SET_SCISSOR_STATE = 15,
     CCMD_BIND_SAMPLER_STATES = 18, CCMD_BIND_SHADER = 31,
 };
 enum {
@@ -45,7 +46,7 @@ enum {
 
 /* Our object numbers (any we like, unique in our context). */
 enum { H_VS = 1, H_FS_FILL, H_FS_PICTURE, H_BLEND, H_DSA, H_RASTER, H_VE, H_SHARP, H_SMOOTH,
-       H_FS_ROUNDED, H_BLEND_PRE };
+       H_FS_ROUNDED, H_BLEND_PRE, H_RASTER_CLIP, H_VS_TURNED };
 #define H_SURFACE(pic)       (1000 + (u32)(pic) * 2)
 #define H_VIEW(pic)          (1001 + (u32)(pic) * 2)
 
@@ -77,6 +78,34 @@ static const char vs_text[] =
     "  9: MOV OUT[1], TEMP[1]\n"
     " 10: MOV OUT[2].xy, TEMP[0].xyyy\n"
     " 11: END\n";
+
+/* The same, turned: CONST[0] is the middle (x, y) and half the
+ * rectangle's width along its turned x axis (z, w); CONST[2].xy half its
+ * height along the turned y axis; all in clip space. A corner is
+ * middle + (2 fx - 1) * x axis + (2 fy - 1) * y axis. */
+static const char vs_turned_text[] =
+    "VERT\n"
+    "DCL SV[0], VERTEXID\n"
+    "DCL OUT[0], POSITION\n"
+    "DCL OUT[1], GENERIC[0]\n"
+    "DCL OUT[2], GENERIC[1]\n"
+    "DCL CONST[0..2]\n"
+    "DCL TEMP[0..2]\n"
+    "IMM[0] UINT32 {1, 0, 0, 0}\n"
+    "IMM[1] FLT32 {0.0000, 1.0000, 2.0000, -1.0000}\n"
+    "  0: AND TEMP[0].x, SV[0].xxxx, IMM[0].xxxx\n"
+    "  1: USHR TEMP[0].y, SV[0].xxxx, IMM[0].xxxx\n"
+    "  2: U2F TEMP[0].xy, TEMP[0].xyyy\n"
+    "  3: MAD TEMP[2].xy, TEMP[0].xyyy, IMM[1].zzzz, IMM[1].wwww\n"
+    "  4: MAD TEMP[1].xy, TEMP[2].xxxx, CONST[0].zwww, CONST[0].xyyy\n"
+    "  5: MAD TEMP[1].xy, TEMP[2].yyyy, CONST[2].xyyy, TEMP[1].xyyy\n"
+    "  6: MOV TEMP[1].zw, IMM[1].xxxy\n"
+    "  7: MOV OUT[0], TEMP[1]\n"
+    "  8: LRP TEMP[1].x, TEMP[0].xxxx, CONST[1].zzzz, CONST[1].xxxx\n"
+    "  9: LRP TEMP[1].y, TEMP[0].yyyy, CONST[1].wwww, CONST[1].yyyy\n"
+    " 10: MOV OUT[1], TEMP[1]\n"
+    " 11: MOV OUT[2].xy, TEMP[0].xyyy\n"
+    " 12: END\n";
 
 /* One colour: CONST[0] (red, green, blue, solid). */
 static const char fs_fill_text[] =
@@ -159,8 +188,10 @@ static u32 list[GS_GPU_LIST_MAX / 4];
 static u32 n;                            /* words in the list so far */
 static int target;                       /* this frame's picture */
 static u32 bound_fs;                     /* the fragment shader in use */
+static u32 bound_vs;                     /* the vertex shader in use */
 static bool smooth, bound_smooth;
 static bool premultiplied;
+static bool clipped;                     /* the clipping rasteriser is bound */
 
 static u32 f2u(float f)
 {
@@ -244,6 +275,7 @@ int foundry_start(void)
     shader(H_FS_FILL, SHADER_FRAGMENT, fs_fill_text);
     shader(H_FS_PICTURE, SHADER_FRAGMENT, fs_picture_text);
     shader(H_FS_ROUNDED, SHADER_FRAGMENT, fs_rounded_text);
+    shader(H_VS_TURNED, SHADER_VERTEX, vs_turned_text);
 
     /* Blending, straight alpha as Ink mixes: colour = src * a + dst * (1 - a).
      * Premultiplied (the colour already has a in it): src + dst * (1 - a). */
@@ -263,16 +295,20 @@ int foundry_start(void)
     for (int i = 0; i < 4; i++)
         list[n++] = 0;
 
-    list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_RASTERIZER, 9);
-    list[n++] = H_RASTER;
-    list[n++] = 1u << 1 | 1u << 29;      /* depth clip; dot centres at .5 */
-    list[n++] = f2u(1.0f);               /* point size */
-    list[n++] = 0;
-    list[n++] = 0;
-    list[n++] = f2u(1.0f);               /* line width */
-    list[n++] = 0;
-    list[n++] = 0;
-    list[n++] = 0;
+    /* Two rasterisers: plain, and the same clipped to a rectangle (the
+     * scissor, set by foundry_clip). */
+    for (int clip = 0; clip < 2; clip++) {
+        list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_RASTERIZER, 9);
+        list[n++] = clip ? H_RASTER_CLIP : H_RASTER;
+        list[n++] = 1u << 1 | 1u << 29 | (u32)clip << 14;   /* depth clip; dot centres at .5; scissor */
+        list[n++] = f2u(1.0f);           /* point size */
+        list[n++] = 0;
+        list[n++] = 0;
+        list[n++] = f2u(1.0f);           /* line width */
+        list[n++] = 0;
+        list[n++] = 0;
+        list[n++] = 0;
+    }
 
     list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_VERTEX_ELEMENTS, 1);   /* none: see the top */
     list[n++] = H_VE;
@@ -290,8 +326,10 @@ int foundry_start(void)
     list[n++] = 0;
     list[n++] = H_SHARP;
     bound_fs = 0;
+    bound_vs = H_VS;
     smooth = bound_smooth = false;
     premultiplied = false;
+    clipped = false;
 
     if ((r = flush(true)))
         return r;
@@ -369,6 +407,7 @@ void foundry_frame(int pic)
     if (!started || pic <= 0 || pic >= MAX_ID || !pics[pic].width)
         return;
     target = pic;
+    foundry_clip(NULL);
     if (!(pics[pic].made & HAS_SURFACE)) {
         room(6);
         list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_SURFACE, 5);
@@ -396,11 +435,49 @@ void foundry_frame(int pic)
     list[n++] = f2u(0.5f);
 }
 
+static void use_vs(u32 handle)
+{
+    if (bound_vs != handle) {
+        bind_shader(handle, SHADER_VERTEX);
+        bound_vs = handle;
+    }
+}
+static void draw_corners(void);
+
+/* `to` turned by `turn` (radians, clockwise on screen) round its middle,
+ * and the part `from` of the source (0 to 1); then draw it. */
+static void turned(const struct gs_rect *to, float turn, float u0, float v0, float u1, float v1)
+{
+    float w = pics[target].width, h = pics[target].height;
+    float c = cosf(turn), s = sinf(turn);
+    float hw = to->width / 2.0f, hh = to->height / 2.0f;
+    float mx = (float)(i32)to->x + hw, my = (float)(i32)to->y + hh;
+    use_vs(H_VS_TURNED);
+    room(15);
+    list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + 12);
+    list[n++] = SHADER_VERTEX;
+    list[n++] = 0;
+    list[n++] = f2u(mx * 2.0f / w - 1);
+    list[n++] = f2u(my * 2.0f / h - 1);
+    list[n++] = f2u(c * hw * 2.0f / w);          /* the turned x axis: (cos, sin), dots top down */
+    list[n++] = f2u(s * hw * 2.0f / h);
+    list[n++] = f2u(u0);
+    list[n++] = f2u(v0);
+    list[n++] = f2u(u1);
+    list[n++] = f2u(v1);
+    list[n++] = f2u(-s * hh * 2.0f / w);         /* the turned y axis: (-sin, cos) */
+    list[n++] = f2u(c * hh * 2.0f / h);
+    list[n++] = 0;
+    list[n++] = 0;
+    draw_corners();
+}
+
 /* The rectangle `to` on the target, and the part `from` of the source
  * (in 0 to 1), as the vertex shader's constants; then draw it. */
 static void rectangle(const struct gs_rect *to, float u0, float v0, float u1, float v1)
 {
     float w = pics[target].width, h = pics[target].height;
+    use_vs(H_VS);
     room(11 + 13);
     list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + 8);
     list[n++] = SHADER_VERTEX;
@@ -415,7 +492,13 @@ static void rectangle(const struct gs_rect *to, float u0, float v0, float u1, fl
     list[n++] = f2u(v0);
     list[n++] = f2u(u1);
     list[n++] = f2u(v1);
+    draw_corners();
+}
 
+/* Four corners, as a strip of two triangles. */
+static void draw_corners(void)
+{
+    room(13);
     list[n++] = CMD(CCMD_DRAW_VBO, 0, 12);
     list[n++] = 0;                       /* first corner */
     list[n++] = 4;                       /* corners */
@@ -456,6 +539,36 @@ void foundry_fill(const struct gs_rect *to, u32 colour)
     rectangle(to, 0, 0, 1, 1);
 }
 
+void foundry_clip(const struct gs_rect *area)
+{
+    if (!started)
+        return;
+    if (!area || !target) {
+        if (clipped) {
+            bind(OBJ_RASTERIZER, H_RASTER);
+            clipped = false;
+        }
+        return;
+    }
+    /* Dots on the target, top down, as the viewport has them. The edges
+     * are kept inside the target (x and y may be negative, as i32). */
+    i64 x0 = (i32)area->x, y0 = (i32)area->y, x1 = x0 + area->width, y1 = y0 + area->height;
+    i64 w = pics[target].width, h = pics[target].height;
+    x0 = x0 < 0 ? 0 : x0 > w ? w : x0;
+    x1 = x1 < x0 ? x0 : x1 > w ? w : x1;
+    y0 = y0 < 0 ? 0 : y0 > h ? h : y0;
+    y1 = y1 < y0 ? y0 : y1 > h ? h : y1;
+    room(4 + 2);
+    list[n++] = CMD(CCMD_SET_SCISSOR_STATE, 0, 3);
+    list[n++] = 0;                       /* the first (and only) scissor */
+    list[n++] = (u32)x0 | (u32)y0 << 16;
+    list[n++] = (u32)x1 | (u32)y1 << 16;
+    if (!clipped) {
+        bind(OBJ_RASTERIZER, H_RASTER_CLIP);
+        clipped = true;
+    }
+}
+
 void foundry_smooth(bool on)
 {
     smooth = on;
@@ -472,7 +585,7 @@ void foundry_premultiplied(bool on)
 /* A picture, with the fragment shader `fs` and its constants: CONST[0]
  * (opacity, premultiplied) and, if `more`, CONST[1]. */
 static void draw_picture(int pic, const struct gs_rect *from, const struct gs_rect *to,
-                         float opacity, u32 fs, const float *more)
+                         float opacity, u32 fs, const float *more, float turn)
 {
     if (!target || !to || pic <= 0 || pic >= MAX_ID || !pics[pic].width)
         return;
@@ -513,13 +626,23 @@ static void draw_picture(int pic, const struct gs_rect *from, const struct gs_re
     struct gs_rect all;
     from = whole(pic, from, &all);
     float w = pics[pic].width, h = pics[pic].height;
-    rectangle(to, from->x / w, from->y / h, (from->x + from->width) / w,
-              (from->y + from->height) / h);
+    if (turn != 0)
+        turned(to, turn, from->x / w, from->y / h, (from->x + from->width) / w,
+               (from->y + from->height) / h);
+    else
+        rectangle(to, from->x / w, from->y / h, (from->x + from->width) / w,
+                  (from->y + from->height) / h);
 }
 
 void foundry_picture(int pic, const struct gs_rect *from, const struct gs_rect *to, float opacity)
 {
-    draw_picture(pic, from, to, opacity, H_FS_PICTURE, NULL);
+    draw_picture(pic, from, to, opacity, H_FS_PICTURE, NULL, 0);
+}
+
+void foundry_picture_turned(int pic, const struct gs_rect *from, const struct gs_rect *to,
+                            float opacity, float turn)
+{
+    draw_picture(pic, from, to, opacity, H_FS_PICTURE, NULL, turn);
 }
 
 void foundry_picture_rounded(int pic, const struct gs_rect *from, const struct gs_rect *to,
@@ -532,11 +655,12 @@ void foundry_picture_rounded(int pic, const struct gs_rect *from, const struct g
     float more[4] = { (float)to->width, (float)to->height,
                       (float)(top_radius < most ? top_radius : most),
                       (float)(bottom_radius < most ? bottom_radius : most) };
-    draw_picture(pic, from, to, opacity, H_FS_ROUNDED, more);
+    draw_picture(pic, from, to, opacity, H_FS_ROUNDED, more, 0);
 }
 
 int foundry_frame_done(void)
 {
+    foundry_clip(NULL);
     target = 0;
     return flush(true);
 }

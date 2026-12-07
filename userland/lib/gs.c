@@ -62,6 +62,27 @@ bool gs_on_desktop(void)
     return s >= 0 && GS_CONSOLE_MINE(s) == GS_CONSOLE_DESKTOP;
 }
 
+int gs_reopen_as_admin(const char *reason)
+{
+    if (gs_argc < 1 || !gs_argv || !gs_argv[0])
+        return GS_ERR_NOT_FOUND;
+    struct gs_volume_info vol;
+    int err = gs_volume(&vol);
+    if (err)
+        return err;
+    char addo[300];
+    snprintf(addo, sizeof(addo), "/%s/System/Commands/addo", vol.name);
+    char *args[32];                      /* the most a program is given */
+    int n = 0;
+    args[n++] = "addo";
+    args[n++] = "--reason";
+    args[n++] = (char *)reason;
+    for (int i = 0; i < gs_argc && n < 32; i++)
+        args[n++] = gs_argv[i];
+    int id = gs_spawn(addo, n, args);
+    return id < 0 ? id : GS_OK;
+}
+
 int  gs_wait(int id)            { return (int)call(GS_CALL_WAIT, (u64)id, 0, 0); }
 void gs_sleep(u64 ms)           { call(GS_CALL_SLEEP, ms, 0, 0); }
 u64  gs_time(void)              { return (u64)call(GS_CALL_TIME, 0, 0, 0); }
@@ -296,11 +317,16 @@ int gs_app_box_name(char name[GS_BOX_NAME], const u8 *app)
         if (!app)
             return GS_ERR_NOT_FOUND;
     }
-    hex_id(name, me.uid.b);
+    gs_app_box_name_for(name, &me.uid, app);
+    return GS_OK;
+}
+
+void gs_app_box_name_for(char name[GS_BOX_NAME], const gs_id *person, const u8 *app)
+{
+    hex_id(name, person->b);
     name[32] = '/';
     hex_id(name + 33, app);
     name[65] = '\0';
-    return GS_OK;
 }
 
 int  gs_screen_open(struct gs_screen_info *i)  { return (int)call(GS_CALL_SCREEN, GS_SCREEN_OPEN, (u64)i, 0); }

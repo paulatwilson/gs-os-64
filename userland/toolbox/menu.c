@@ -155,7 +155,12 @@ static int bar_menus(tb_window *w, tb_menu **out)
     bool zoom = tbx_graphics && tbw_resizable(w);
     int i = 0;
     if (zoom) {
-        window_items[i++] = (struct tbm_item){ .text = "Zoom", .shortcut = 'M' };
+        window_items[i++] = (struct tbm_item){ .text = "Zoom", .shortcut = 'M',
+                                               .flags = w->full_screen ? TB_ITEM_DISABLED : 0 };
+        /* Full Screen (question 111): ticked while it is; the system key
+         * and Return, which the window server does itself. */
+        window_items[i++] = (struct tbm_item){ .text = "Full Screen",
+                                               .flags = w->full_screen ? TB_ITEM_TICKED : 0 };
         if (k >= 2)
             window_items[i++] = (struct tbm_item){ .text = "", .separator = true };
     }
@@ -395,8 +400,11 @@ static int choose(tb_menu **menus, int menu, int i, tb_event *e)
     tb_window *w = now.window;
     close_menu();
     if (menus[menu] == &window_menu) {
-        if (i < listed_from) {           /* Zoom: the window server does it */
-            tbg_zoom(w);
+        if (i < listed_from) {           /* Zoom and Full Screen: the window server does them */
+            if (i == 0)
+                tbg_zoom(w);
+            else if (w)
+                tbg_full_screen(w, !w->full_screen);
             return 1;
         }
         tb_window *x = window_list[i - listed_from];

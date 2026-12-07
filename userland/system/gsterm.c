@@ -30,9 +30,9 @@
  *   - Icons: `cat` sends ESC ] 6464 ; icon ; <fallback> ; <path> ST
  *     before a row's two leading spaces, and GS/Term draws the icon in
  *     those two cells. The serial line skips the code. See "Icons".
- *   - On the desktop (`gsterm --window N`, started by login for each
- *     shell) it draws shell console N in a window of its own instead. See
- *     "In a window". */
+ *   - On the desktop it's a Toolbox program instead, one for each
+ *     person, with a window for each of their shells (`gsterm --window
+ *     N...`, started by login). See "In windows". */
 
 #include "gs.h"
 #include "ink.h"
@@ -100,7 +100,13 @@ static void use_layout(const struct layout *l)
 
 /* Each letter drawn once: how much of each dot it covers (0 to 255). */
 #define CACHE 1024
-static struct { u32 code; u8 *cover; } cache[CACHE];
+static struct {
+    u32 code;
+    u8 *cover;
+    int lw, lh;                            /* kept by the size drawn, as several */
+    float size;                            /* windows may have different sizes */
+    ink_font *font;
+} cache[CACHE];
 
 static void forget_letters(void)
 {
@@ -115,16 +121,17 @@ static const u8 *letter(u32 code)
     if (code != ' ' && !ink_font_has(letter_font, code))
         code = '?';
     u32 key = code | (u32)size_id << 24;   /* one letter at each size */
-    u32 i = (key * 2654435761u) % CACHE;
+    int lw = cw / wide, lh = ch / tall;    /* drawn once, at the usual size */
+    u32 i = ((key ^ (u32)lw << 21 ^ (u32)lh << 11) * 2654435761u) % CACHE;
     for (int n = 0; n < CACHE; n++, i = (i + 1) % CACHE) {
-        if (cache[i].cover && cache[i].code == key)
+        if (cache[i].cover && cache[i].code == key && cache[i].lw == lw && cache[i].lh == lh &&
+            cache[i].size == font_size && cache[i].font == letter_font)
             return cache[i].cover;
         if (!cache[i].cover)
             break;
     }
     if (cache[i].cover)                    /* full (it never should be) */
         return NULL;
-    int lw = cw / wide, lh = ch / tall;    /* drawn once, at the usual size */
     u32 *dots = calloc((usize)lw * lh, 4);
     u8 *cover = malloc((usize)lw * lh);
     if (!dots || !cover) {
@@ -159,6 +166,10 @@ static const u8 *letter(u32 code)
     free(dots);
     cache[i].code = key;
     cache[i].cover = cover;
+    cache[i].lw = lw;
+    cache[i].lh = lh;
+    cache[i].size = font_size;
+    cache[i].font = letter_font;
     return cover;
 }
 
@@ -1431,40 +1442,46 @@ static bool shells_open(void)
 }
 
 
-/* ---- In a window (desktop-spec, piece 4 step 7) ----
+/* ---- In windows (desktop-spec, "Stage 8", questions 105 to 107) ----
  *
- * On the desktop, login starts `gsterm --window N` for each shell, as the
- * person (question 89), with no console of its own. It asks the window server for an ordinary window and draws
- * console N into it, with the same terminal code as on the whole screen
- * (Paul's choices, 6 Dec 2026: one window per shell; GS/Term keeps its
- * own drawing). Its letters use the Toolbox's cell, 8 by 16 points.
+ * On the desktop each person has one GS/Term, a Toolbox program with a
+ * window for each of their shells (question 107), as GS Edit has one for
+ * each document. Login starts it, as the person (question 89), with
+ * `gsterm --window N...`, and hands it each shell after that in a letter
+ * (gsterm.h). If it ends with shells still open, login starts it again
+ * and the windows come back, each with its shell's record.
  *
- *   - The kernel gives console N a window of its own (gs_console_window):
- *     its own size and its own copy of what's printed on it, so every
- *     window keeps up, in front or not.
- *   - It draws into a picture of its own, then copies what changed into
- *     whichever of the window's two pictures is free, and shows it.
- *   - Resizing goes by whole cells; the console's size follows, and a
- *     full-screen program on it is told to draw again.
- *   - Keys typed into the window are typed into console N.
+ *   - Each window is a Toolbox painter window of the terminal kind
+ *     (TB_WINDOW_TERMINAL): every key but the system key's comes as the
+ *     bytes a terminal sends, so Ctrl keys are the shell's, exactly as on
+ *     the serial line (question 105). Ctrl-N brings the next shell's
+ *     window forward; Ctrl-E (another shell) and Ctrl-T (the task menu)
+ *     go to the kernel, as on serial.
+ *   - The terminal code is the same as on the whole screen. Each shell
+ *     keeps its own copy of the terminal's state (struct term), swapped
+ *     in while it's worked on, and draws into a picture of its own; only
+ *     the part that changed is copied into the window (tb_redraw_part).
+ *   - Letters use the Toolbox's cell, 8 by 16 points, with 4 points
+ *     round the grid. Resizing and zoom are the Toolbox's, by whole cells;
+ *     the console's size follows, and a full-screen program on it is
+ *     told to draw again.
  *   - Menus: Shell (New Shell, Close Shell) and Edit (Paste: the Scrap's
- *     text typed into the shell). The close box, Close Shell and the shell ending
- *     all close the window; login then closes the console. */
+ *     text typed into the shell), with the system key's shortcuts; the
+ *     Toolbox's Window menu lists the shells and zooms.
+ *   - Closing a window (its close box, Close Shell) closes its shell;
+ *     the shell ending (exit, logout) closes its window. With no windows
+ *     left, GS/Term ends. */
+
+#include "toolbox.h"
+#include "gsterm.h"
 
 #define WIN_PAD      4                     /* points round the grid */
-#define WIN_COLS     80
-#define WIN_ROWS     24
-#define WIN_BELL_BOX 0
+#define WIN_ROWS     23                    /* content cells: with the Toolbox's */
+#define WIN_COLS     77                    /* margins, 80 by 24 letters */
 
-static struct gs_window win;
-static u32 *offscreen;                     /* what we draw into: the canvas */
-static int pend[4];                        /* drawn, not yet shown: x0, y0, x1, y1 */
-static int stale[2][4];                    /* each picture's part that's out of date */
+static u32 *offscreen;                     /* what this shell draws into: the canvas */
+static int pend[4];                        /* drawn, not yet given to the Toolbox */
 static float mono_size;
-
-enum { MENU_SHELL, MENU_EDIT };
-enum { ITEM_NEW, ITEM_CLOSE };          /* Shell */
-enum { ITEM_PASTE };                    /* Edit */
 
 static void rect_add(int *r, int x0, int y0, int x1, int y1)
 {
@@ -1490,36 +1507,77 @@ static void screen_show(u32 x, u32 y, u32 w, u32 h)
         rect_add(pend, (int)x, (int)y, (int)(x + w), (int)(y + h));
 }
 
-/* What's drawn, into a free picture, on to the screen. If neither
- * picture is free yet it waits (a WS_FREE comes), keeping what's owed. */
-static void present(void)
+/* Everything one shell's terminal keeps, swapped in while it's worked on. */
+#define TERM_STATE(X) \
+    X(canvas) X(cw) X(ch) X(base) X(left) X(top) X(rows) X(cols) X(win_console) \
+    X(full_layout) X(main_layout) X(wide) X(tall) X(size_id) X(font_size) X(letter_font) \
+    X(grid_cells) X(screens) X(which) X(dirty) X(pen) X(saved) X(saved_main) X(wrap) \
+    X(show_cursor) X(cursor_colour) X(scroll_top) X(scroll_bottom) X(icon_waiting) \
+    X(icon_half) X(icon_link) X(pic) X(repaint_all) X(pic_dirty) X(pd_x0) X(pd_y0) \
+    X(pd_x1) X(pd_y1) X(aim_dots) X(aim_w) X(aim_h) X(aim_shown) X(aim_single) \
+    X(aim_page) X(params) X(nparams) X(private_mode) X(osc) X(osc_len) X(utf8_code) \
+    X(utf8_left) X(cursor_lit) X(run_x0) X(run_x1) X(run_y0) X(run_y1) X(offscreen) X(pend)
+
+#define TERM_FIELD(v) __typeof__(v) v;
+#define TERM_SAVE(v)  memcpy(&t->v, &v, sizeof(v));
+#define TERM_LOAD(v)  memcpy(&v, &t->v, sizeof(v));
+struct term { TERM_STATE(TERM_FIELD) };
+static void term_save(struct term *t)       { TERM_STATE(TERM_SAVE) }
+static void term_load(const struct term *t) { TERM_STATE(TERM_LOAD) }
+
+struct shell {
+    int console;                           /* 0: not in use */
+    tb_window *w;
+    struct term t;                         /* its terminal, while another's is in use */
+    u64 blink, drawn;
+};
+static struct shell shells[CONSOLES];
+static struct shell *in_use;               /* whose terminal is in the globals */
+static struct term pristine;               /* the terminal as it starts */
+static tb_menu *shell_menu, *edit_menu;
+static bool cli;                           /* CLI mode (gsterm --cli): full-screen, today's look */
+static int item_new, item_close, item_paste;
+static int scale = 1;
+
+static void use(struct shell *s)
 {
-    if (pend[2] <= pend[0])
+    if (in_use == s)
         return;
-    int b = gs_window_back(&win);
-    if (b < 0)
-        return;
-    int u[4] = { pend[0], pend[1], pend[2], pend[3] };
-    rect_add(u, stale[b][0], stale[b][1], stale[b][2], stale[b][3]);
-    int w = (int)win.width, h = (int)win.height;
-    if (u[0] < 0) u[0] = 0;
-    if (u[1] < 0) u[1] = 0;
-    if (u[2] > w) u[2] = w;
-    if (u[3] > h) u[3] = h;
-    for (int y = u[1]; y < u[3]; y++)
-        memcpy(win.pictures[b] + (u64)y * w + u[0], offscreen + (u64)y * w + u[0],
-               (usize)(u[2] - u[0]) * 4);
-    gs_window_show(&win, b, pend[0], pend[1], pend[2] - pend[0], pend[3] - pend[1]);
-    rect_add(stale[1 - b], pend[0], pend[1], pend[2], pend[3]);
-    memset(stale[b], 0, sizeof(stale[b]));
-    memset(pend, 0, sizeof(pend));
+    if (in_use)
+        term_save(&in_use->t);
+    if (s)
+        term_load(&s->t);
+    in_use = s;
 }
 
-/* The grid that fits the window: whole 8 by 16 point cells, inside the
- * padding (the window's steps make the leftover exactly that). */
+static struct shell *shell_of(tb_window *w)
+{
+    for (int c = 1; c < CONSOLES; c++)
+        if (shells[c].console && shells[c].w == w)
+            return &shells[c];
+    return NULL;
+}
+
+/* The grid that fits the canvas: whole 8 by 16 point cells, inside the
+ * padding. */
 static void window_layout(void)
 {
     int s = canvas.scale;
+    if (cli) {
+        /* CLI mode looks as it always has (question 103): Ada.64 Mono at
+         * 26 points, as many cells as fit, in the middle, so programs see
+         * the same rows and columns. */
+        float ascent, descent;
+        ink_font_metrics(font, FONT_SIZE, &ascent, &descent, NULL);
+        int cell_w = (int)floorf(ink_text_width(font, FONT_SIZE, "M") + 0.5f) * s;
+        int cell_base = (int)floorf(ascent + 0.5f) * s;
+        int cell_h = cell_base + (int)floorf(descent + 0.5f) * s;
+        full_layout = (struct layout){ clamp(canvas.width / cell_w, 10, MAX_COLS),
+                                       clamp(canvas.height / cell_h, 2, MAX_ROWS),
+                                       cell_w, cell_h, cell_base, 0, 0, 1, 1, FONT_SIZE, 0, font };
+        place(&full_layout);
+        return;
+    }
     float a, d;
     ink_font_metrics(font, mono_size, &a, &d, NULL);
     struct layout *l = &full_layout;
@@ -1535,31 +1593,31 @@ static void window_layout(void)
     place(l);
 }
 
-/* After a WS_RESIZED: new pictures, a new grid, the text kept. */
-static void window_resized(u32 w, u32 h)
+/* The window's canvas is now w by h dots (made, resized or zoomed): a
+ * new picture, a new grid, the text kept. In use: the shell's terminal. */
+static void sized(struct shell *s, int w, int h)
 {
-    if (w == win.width && h == win.height)
+    if (offscreen && w == canvas.width && h == canvas.height)
         return;
     u32 *more = malloc((usize)w * h * 4);
     if (!more)
         return;
-    if (gs_window_resize(&win, w, h)) {
-        free(more);
-        return;
-    }
+    bool first = !offscreen;
     free(offscreen);
     offscreen = more;
-    ink_canvas_init(&canvas, offscreen, (int)w, (int)h, (int)w, (int)win.scale);
+    ink_canvas_init(&canvas, offscreen, w, h, w, scale);
+    ink_fill(&canvas, INK_HEX(BACKGROUND));
 
     int mc = main_layout.cols, mr = main_layout.rows, was = which;
     window_layout();
-    if (pic->text_cols > 0 && pic->text_rows > 0)
+    if (!first && pic->text_cols > 0 && pic->text_rows > 0)
         fit_layout(&main_layout, pic->text_cols, pic->text_rows);
     else
         main_layout = full_layout;
     which = 0;
     use_layout(&main_layout);
-    keep_text(mc, mr);
+    if (!first)
+        keep_text(mc, mr);
     if (was == 1) {                        /* a full-screen program: it draws again */
         use_layout(&full_layout);
         which = 1;
@@ -1568,34 +1626,129 @@ static void window_resized(u32 w, u32 h)
     scroll_top = 0;
     scroll_bottom = rows - 1;
     move_to(pen.row, pen.col);
-    memset(pend, 0, sizeof(pend));
-    for (int i = 0; i < 2; i++) {          /* both new pictures start empty */
-        memset(stale[i], 0, sizeof(stale[i]));
-        rect_add(stale[i], 0, 0, (int)w, (int)h);
-    }
     repaint();
-    gs_console_window(win_console, full_layout.rows, full_layout.cols);
+    gs_console_window(s->console, full_layout.rows, full_layout.cols);
+    tb_redraw_window(s->w);
 }
 
-static void window_menus(void)
+/* The Toolbox paints a window: what changed is copied in from the shell's
+ * own picture. */
+static void paint(struct ink_canvas *c)
 {
-    gs_menus *b = gs_menus_new();
-    if (!b)
+    int x, y, w, h;
+    struct shell *s = shell_of(tb_painting_part(&x, &y, &w, &h));
+    if (!s)
         return;
-    gs_menus_add_menu(b, "Shell");
-    gs_menus_add_item(b, "New Shell", 'N', 0);
-    gs_menus_add_item(b, "Close Shell", 'W', 0);
-    gs_menus_add_menu(b, "Edit");
-    gs_menus_add_item(b, "Paste", 'V', 0);
-    gs_window_menus(&win, b);              /* it keeps b */
+    use(s);
+    if (c->width != canvas.width || c->height != canvas.height) {
+        sized(s, c->width, c->height);     /* resized: the whole of it, drawn again */
+        draw();
+        x = y = 0;
+        w = c->width;
+        h = c->height;
+    }
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x + w > canvas.width) w = canvas.width - x;
+    if (y + h > canvas.height) h = canvas.height - y;
+    for (int r = y; r < y + h; r++)
+        memcpy(c->pixels + (u64)r * c->stride + x, offscreen + (u64)r * canvas.width + x, (usize)w * 4);
+}
+
+/* What's drawn, given to the Toolbox to show. In use: the shell's terminal. */
+static void present(struct shell *s)
+{
+    if (pend[2] > pend[0])
+        tb_redraw_part(s->w, pend[0], pend[1], pend[2] - pend[0], pend[3] - pend[1]);
+    memset(pend, 0, sizeof(pend));
+}
+
+/* A new window for console c (login handed it to us), or the one it has,
+ * brought forward. */
+static void shell_open(int c)
+{
+    if (c <= 0 || c >= CONSOLES)
+        return;
+    struct shell *s = &shells[c];
+    if (s->console) {
+        tb_show_window(s->w);
+        return;
+    }
+    use(NULL);
+    term_load(&pristine);
+    in_use = s;
+    s->console = c;
+    win_console = c;
+    struct picture *p = &pictures[c];      /* a console number used before: start afresh */
+    for (int k = 0; k < PAGES; k++)
+        free(p->pages[k]);
+    free(p->changed);
+    memset(p, 0, sizeof(*p));
+    screens[0].cells = malloc(grid_cells * sizeof(struct cell));
+    screens[1].cells = malloc(grid_cells * sizeof(struct cell));
+    char title[WS_TITLE_MAX];
+    snprintf(title, sizeof(title), "Shell %d", c);
+    s->w = screens[0].cells && screens[1].cells
+         ? tb_new_window(title, WIN_ROWS, WIN_COLS, TB_WINDOW_CLOSE | TB_WINDOW_TERMINAL |
+                         (cli ? TB_WINDOW_FULL_SCREEN : 0)) : NULL;
+    if (!s->w) {
+        free(screens[0].cells);
+        free(screens[1].cells);
+        s->console = 0;
+        in_use = NULL;
+        return;
+    }
+    tb_menu *bar[2] = { shell_menu, edit_menu };
+    tb_set_menu_bar(s->w, bar, 2);
+    tb_set_size_limits(s->w, 4, 17, 0, 0);     /* 20 by 5 letters at least */
+    tb_set_painter(s->w, paint);
+    reset_all();
+    front_changed();
+    s->blink = gs_uptime() + BLINK_MS;
+    cursor_lit = true;
+    int r, cc;
+    tb_content_size(s->w, &r, &cc);            /* the canvas is its surface, margins too */
+    sized(s, (cc + 4) * 8 * scale, (r + 2) * 16 * scale);
+    tb_show_window(s->w);
+    gs_console(GS_CONSOLE_SWITCH, c);          /* the serial line and Ctrl-T follow */
+}
+
+/* The shell has ended, or its window was closed (`close`: so its shell
+ * goes too). */
+static void shell_gone(struct shell *s, bool close)
+{
+    if (close)
+        gs_console(GS_CONSOLE_CLOSE, s->console);   /* login sees it end */
+    else
+        gs_console_window(s->console, 0, 0);
+    use(s);
+    free(screens[0].cells);
+    free(screens[1].cells);
+    free(offscreen);
+    use(NULL);
+    tb_dispose_window(s->w);
+    s->console = 0;
+    s->w = NULL;
+}
+
+/* Ctrl-N: the next shell's window, in front. */
+static void next_shell(struct shell *s)
+{
+    for (int i = 1; i < CONSOLES; i++) {
+        struct shell *n = &shells[(s->console + i) % CONSOLES];
+        if (n->console && n != s) {
+            tb_show_window(n->w);
+            gs_console(GS_CONSOLE_SWITCH, n->console);
+            return;
+        }
+    }
 }
 
 /* Edit > Paste (in a window), or the system key and V (CLI mode,
  * question 91): the Scrap's text typed into the shell, as if from the
  * keyboard (desktop-spec, GS/Term's menus); in CLI mode, the shell in
- * front. A new line is Return; other
- * control keys (Ctrl-T, Ctrl-E, Esc and the rest) are left out, so a
- * paste can only ever type text. */
+ * front. A new line is Return; other control keys (Ctrl-T, Ctrl-E, Esc
+ * and the rest) are left out, so a paste can only ever type text. */
 static void type_keys(const char *keys, u32 n)
 {
     if (win_console > 0)
@@ -1631,92 +1784,72 @@ static void paste(void)
     gs_scrap_done(&s);
 }
 
-/* A menu choice, or its shortcut. Returns false to close the window. */
-static bool window_command(int menu, int item)
+/* One event from the Toolbox. */
+static void window_event(const tb_event *e)
 {
-    if (menu == MENU_EDIT && item == ITEM_PASTE)
-        paste();
-    else if (menu == MENU_SHELL && item == ITEM_NEW)
-        gs_console(GS_CONSOLE_REQUEST, 0);         /* login opens it, with its window */
-    else if (menu == MENU_SHELL && item == ITEM_CLOSE)
-        return false;
-    return true;
-}
-
-/* One event from the window server. Returns false to close the window. */
-static bool window_event(const struct ws_event *e)
-{
-    if (gs_window_note(&win, e))
-        return true;                               /* a picture is free */
+    struct shell *s = e->window ? shell_of(e->window) : NULL;
     switch (e->kind) {
-    case WS_CLOSE:
-        return false;
-    case WS_REFUSED:
-        return false;
-    case WS_RESIZED:
-        window_resized((u32)e->x, (u32)e->y);
-        return true;
-    case WS_FRONT:
-        gs_console(GS_CONSOLE_SWITCH, win_console);   /* the serial line and Ctrl-T follow */
-        return true;
-    case WS_MENU:
-        if ((u32)e->y == gs_window_menu_number(&win))
-            return window_command(e->code, e->x);
-        return true;
-    case WS_KEY: {
-        bool command = (e->mods & GS_MOD_SYSTEM) ||
-                       ((e->mods & GS_MOD_CTRL) && (e->mods & GS_MOD_ALT));
-        if (command && e->code >= 0x04 && e->code <= 0x1d) {   /* a shortcut */
-            char k = (char)('A' + e->code - 0x04);
-            if (k == 'N')
-                return window_command(MENU_SHELL, ITEM_NEW);
-            if (k == 'W')
-                return window_command(MENU_SHELL, ITEM_CLOSE);
-            if (k == 'V')
-                return window_command(MENU_EDIT, ITEM_PASTE);
-            if (k == 'M')
-                gs_window_zoom(&win);
-            return true;
+    case TB_EVENT_TYPED:
+        if (!s)
+            return;
+        if (e->count == 1 && e->bytes[0] == GS_KEY_NEXT_SHELL)
+            next_shell(s);                         /* one window per shell */
+        else
+            gs_console_type_into(s->console, e->bytes, (u32)e->count);
+        return;
+    case TB_EVENT_MENU:
+        if (e->menu == shell_menu && e->item == item_new)
+            gs_console(GS_CONSOLE_REQUEST, 0);     /* login opens it, and hands it to us */
+        else if (e->menu == shell_menu && e->item == item_close && s)
+            shell_gone(s, true);
+        else if (e->menu == edit_menu && e->item == item_paste && s) {
+            use(s);
+            paste();
         }
-        char b[16];
-        int n = gs_key_terminal(e->code, e->mods, e->chars, e->count, b);
-        if (n == 1 && b[0] == GS_KEY_NEXT_SHELL)
-            return true;                           /* one window per shell: nothing to switch */
-        if (n > 0)
-            gs_console_type_into(win_console, b, (u32)n);
-        return true;
+        return;
+    case TB_EVENT_CLOSE:
+        if (s)
+            shell_gone(s, true);
+        return;
+    case TB_EVENT_FRONT:
+        if (s)
+            gs_console(GS_CONSOLE_SWITCH, s->console);
+        return;
+    case TB_EVENT_RESIZE:
+        if (s) {
+            use(s);
+            sized(s, (e->columns + 4) * 8 * scale, (e->rows + 2) * 16 * scale);
+        }
+        return;
+    case TB_EVENT_LETTER: {
+        struct gsterm_letter l;
+        if (e->count >= (int)sizeof(l)) {
+            memcpy(&l, e->bytes, sizeof(l));
+            if (l.kind == GSTERM_SHOW)
+                shell_open((int)l.console);
+        }
+        return;
     }
     }
-    return true;
 }
 
-/* Our letterbox, PERSON/<what>: we run as the person (question 89), and
- * a person's letterboxes start with their id. Only the window server
- * (the system) posts to it. */
-static int open_box(char name[GS_BOX_NAME], const char *what)
+static bool any_open(void)
 {
-    u8 none[16] = { 0 };
-    int err = gs_app_box_name(name, none);
-    if (err)
-        return err;
-    snprintf(name + 33, GS_BOX_NAME - 33, "%s", what);
-    return gs_box_open(name, GS_POST_SYSTEM);
+    for (int c = 1; c < CONSOLES; c++)
+        if (shells[c].console)
+            return true;
+    return false;
 }
 
-static int window_main(int console)
+static int window_main(int argc, char **argv, bool cli_mode)
 {
-    if (console <= 0 || console >= CONSOLES)
-        return 1;
-    win_console = console;
-    char box_name[GS_BOX_NAME], what[16];
-    snprintf(what, sizeof(what), "gsterm-%d", console);
-    int box = open_box(box_name, what);
-    if (box < 0) {
-        printf(C_RED "  [gsterm] can't open its letterbox: %s" C_RESET "\n", gs_error_text(box));
-        return 1;
-    }
-    gs_box_bell(box, WIN_BELL_BOX);
-
+    cli = cli_mode;
+    term_save(&pristine);
+    if (!tb_start())
+        return 0;                          /* running already: login hands it the shells */
+    struct gs_screen_info screen;
+    if (gs_display_size(&screen) == GS_OK)
+        scale = (int)screen.scale;
     char path[512], why[80];
     system_path(path, sizeof(path), FONT_PATH);
     font = ink_open_font(path, why, sizeof(why));
@@ -1729,114 +1862,97 @@ static int window_main(int console)
     letter_font = font;
     system_path(path, sizeof(path), WOZ_PATH);
     woz = ink_open_font(path, why, sizeof(why));
-
-    char title[WS_TITLE_MAX];
-    snprintf(title, sizeof(title), "Shell %d", console);
-    u32 iw = 2 * WIN_PAD + WIN_COLS * 8, ih = 2 * WIN_PAD + WIN_ROWS * 16;
-    int err = gs_window_new(&win, box_name, 0, title, iw, ih, WS_PLACE_ANY, 0, 0);
-    if (err) {
-        printf(C_RED "  [gsterm] can't open a window: %s" C_RESET "\n", gs_error_text(err));
-        return 1;
-    }
-    offscreen = malloc((usize)win.width * win.height * 4);
+    make_palette();
 
     /* Room for the biggest grid the screen could hold. */
-    struct gs_screen_info screen;
     grid_cells = 80 * 48;
-    if (gs_display_size(&screen) == GS_OK) {
-        usize most = (usize)(screen.width / (8 * screen.scale) + 1) * (screen.height / (16 * screen.scale) + 1);
-        if (most > grid_cells)
-            grid_cells = most;
+    usize most = (usize)(screen.width / (8 * scale) + 1) * (screen.height / (16 * scale) + 1);
+    if (most > grid_cells)
+        grid_cells = most;
+    term_save(&pristine);                  /* each shell starts from this */
+
+    shell_menu = tb_new_menu("Shell");
+    item_new = tb_add_item(shell_menu, "New Shell", 'N', 0);
+    item_close = tb_add_item(shell_menu, "Close Shell", 'W', 0);
+    edit_menu = tb_new_menu("Edit");
+    item_paste = tb_add_item(edit_menu, "Paste", 'V', 0);
+
+    for (int i = 0; i < argc; i++) {
+        int n = 0;
+        for (const char *d = argv[i]; *d >= '0' && *d <= '9'; d++)
+            n = n * 10 + (*d - '0');
+        shell_open(n);
     }
-    screens[0].cells = malloc(grid_cells * sizeof(struct cell));
-    screens[1].cells = malloc(grid_cells * sizeof(struct cell));
     u8 *bytes = malloc(MIRROR_READ);
-    if (!offscreen || !screens[0].cells || !screens[1].cells || !bytes) {
-        printf(C_RED "  [gsterm] not enough memory" C_RESET "\n");
-        gs_window_close(&win);
+    if (!bytes)
         return 1;
-    }
-    ink_canvas_init(&canvas, offscreen, (int)win.width, (int)win.height, (int)win.width, (int)win.scale);
-    window_layout();
-    make_palette();
-    reset_all();
-    front_changed();
-    ink_fill(&canvas, INK_HEX(BACKGROUND));
-    rect_add(pend, 0, 0, (int)win.width, (int)win.height);
 
-    struct ws_size_rules r;
-    memset(&r, 0, sizeof(r));
-    r.step_w = 8;
-    r.step_h = 16;
-    r.base_w = r.base_h = 2 * WIN_PAD;
-    r.min_w = 2 * WIN_PAD + 20 * 8;
-    r.min_h = 2 * WIN_PAD + 5 * 16;
-    gs_window_size_rules(&win, &r);
-    window_menus();
-
-    err = gs_console_window(console, rows, cols);
-    if (err) {
-        printf(C_RED "  [gsterm] shell %d: %s" C_RESET "\n", console, gs_error_text(err));
-        gs_window_close(&win);
-        return 1;
-    }
-    present();
-
-    u64 now = gs_uptime(), blink = now + BLINK_MS, drawn = 0;
-    cursor_lit = true;
-    bool open = true;
-    while (open) {
-        struct gs_message m;
-        while (open && gs_box_collect(box, &m, 0) >= 0) {
-            u32 number;
-            struct ws_event ev[WS_WINDOW_EVENTS_MAX];
-            int n = gs_window_events(&m, &number, ev);
-            for (int k = 0; k < n && open; k++)
-                open = window_event(&ev[k]);
+    bool busy = false;
+    for (;;) {
+        tb_event e;
+        if (!tb_next_event(&e, busy ? 2 : FRAME_MS))
+            break;                             /* stopped */
+        if (e.kind != TB_EVENT_NONE)
+            window_event(&e);
+        busy = false;
+        u64 now = gs_uptime();
+        for (int c = 1; c < CONSOLES; c++) {
+            struct shell *s = &shells[c];
+            if (!s->console)
+                continue;
+            use(s);
+            int n = gs_console_window_read(c, bytes, MIRROR_READ);
+            if (n < 0) {                       /* the shell has closed */
+                shell_gone(s, false);
+                continue;
+            }
+            if (n > 0) {
+                int was_row = pen.row;
+                for (int i = 0; i < n; i++)
+                    take(bytes[i]);
+                dirty[was_row] = dirty[pen.row] = true;
+                cursor_lit = true;
+                s->blink = now + BLINK_MS;
+                busy = true;
+            } else if (now >= s->blink) {
+                cursor_lit = !cursor_lit;
+                dirty[pen.row] = true;
+                s->blink = now + BLINK_MS;
+            }
+            if (n == 0 || now >= s->drawn + FRAME_MS) {
+                draw();
+                present(s);
+                s->drawn = now;
+            }
         }
-        if (!open)
+        if (!any_open())
             break;
-        int n = gs_console_window_read(console, bytes, MIRROR_READ);
-        if (n < 0)
-            break;                         /* the shell has closed */
-        now = gs_uptime();
-        if (n > 0) {
-            int was_row = pen.row;
-            for (int i = 0; i < n; i++)
-                take(bytes[i]);
-            dirty[was_row] = dirty[pen.row] = true;
-            cursor_lit = true;
-            blink = now + BLINK_MS;
-        } else if (now >= blink) {
-            cursor_lit = !cursor_lit;
-            dirty[pen.row] = true;
-            blink = now + BLINK_MS;
-        }
-        if (n == 0 || now >= drawn + FRAME_MS) {
-            draw();
-            present();
-            drawn = now;
-        }
-        if (n == 0)
-            gs_bell_wait(GS_BELL(WIN_BELL_BOX), FRAME_MS);
-        else if (n < MIRROR_READ)
-            gs_sleep(2);
     }
-
-    gs_console_window(console, 0, 0);
-    gs_window_close(&win);
+    use(NULL);
+    for (int c = 1; c < CONSOLES; c++)
+        if (shells[c].console)
+            gs_console_window(c, 0, 0);
+    tb_end();
     return 0;
+}
+
+/* CLI mode's letterbox, PERSON/gsterm: we run as the person (question
+ * 89), and a person's letterboxes start with their id. Only the window
+ * server (the system) posts to it. */
+static int open_box(char name[GS_BOX_NAME], const char *what)
+{
+    u8 none[16] = { 0 };
+    int err = gs_app_box_name(name, none);
+    if (err)
+        return err;
+    snprintf(name + 33, GS_BOX_NAME - 33, "%s", what);
+    return gs_box_open(name, GS_POST_SYSTEM);
 }
 
 int main(int argc, char **argv)
 {
-    if (argc >= 3 && strcmp(argv[1], "--window") == 0)
-    {
-        int n = 0;
-        for (const char *d = argv[2]; *d >= '0' && *d <= '9'; d++)
-            n = n * 10 + (*d - '0');
-        return window_main(n);
-    }
+    if (argc >= 2 && (strcmp(argv[1], "--window") == 0 || strcmp(argv[1], "--cli") == 0))
+        return window_main(argc - 2, argv + 2, strcmp(argv[1], "--cli") == 0);
 
     /* Borrow the screen from the window server as a picture
      * (windowserver.h, WINDOWSERVER_SHOW_PICTURE): we run as the person

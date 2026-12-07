@@ -204,6 +204,11 @@ struct tb_control {
 struct tb_window {
     void (*paint)(struct ink_canvas *);
     u64 frame;
+    int part[4];                    /* tb_redraw_part: changed since the last paint (dots:
+                                       x0, y0, x1, y1), empty if x1 <= x0 */
+    bool whole;                     /* tb_redraw_window: all of it */
+    int  full_want;                 /* full-screen to ask for once its rules are sent: 1, 0; -1 none */
+    bool full_screen;               /* the window server says it is */
     bool background;
     char *title, *info, *keys;
     int rows, columns, flags;
@@ -224,6 +229,8 @@ struct tb_window {
     bool held;                      /* the file is another program's: read only */
     bool tell_held;                 /* say so once, when it's first shown */
     struct tbg_window *gfx;         /* graphics: its window on the desktop, or NULL */
+    void (*gpu_paint)(const struct tb_gpu_frame *);   /* tb_set_gpu_painter, or NULL */
+    tb_layer *layers;               /* tb_new_layer's, newest first */
 };
 
 /* ---- Menus (menu.c) ---- */
@@ -434,6 +441,17 @@ struct tbx_input {
  * uses it, tbx_plain_key turns it into Ctrl and the letter, as in text
  * (0, dropped, for H, I, J and M: they'd be Backspace, Tab and Return). */
 #define TBX_COMMAND   0x8000
+/* Graphics: a key in a TB_WINDOW_TERMINAL window, its bytes waiting in
+ * graphics.c (tbg_typed). */
+#define TBX_TYPED     0x10000
+/* Graphics: a plain Ctrl key (with no Option): the terminal's, never the
+ * GUI's (desktop-spec, "Stage 8", question 105 and Paul's note after
+ * question 113). It goes to the program as TB_EVENT_KEY, its control code
+ * (Ctrl-Q is 17), passing by the menus and the controls. */
+#define TBX_PLAIN_CTRL 0x20000
+bool tbg_typed(const char **bytes, int *count, tb_window **w);
+bool tbg_next_letter(const char **bytes, int *count);
+void tbx_rect_add(int *r, int x0, int y0, int x1, int y1);
 int tbx_plain_key(int key);
 /* Waits up to `wait` ms (or TB_FOREVER). */
 void tbx_wait(u64 wait, struct tbx_input *in);
@@ -448,6 +466,7 @@ void tbg_open_menus(void);
 /* A right-click menu drawn by the window server: true if it was sent. */
 bool tbg_context_menu(tb_window *w, const char *names, u32 disabled);
 void tbg_zoom(tb_window *w);        /* the Window menu's Zoom: as its zoom box does */
+void tbg_full_screen(tb_window *w, bool on);   /* its Full Screen */
 
 /* Graphics only (graphics.c). */
 bool tbg_start(void);
@@ -455,6 +474,17 @@ void tbg_end(void);
 void tbg_paint_and_send(void);      /* every window that changed */
 void tbg_wait(u64 wait, struct tbx_input *in);
 void tbg_forget(tb_window *w);      /* a window is being disposed */
+
+/* Games drawing with the GPU (gpu.c; toolbox.h, "Games"). The window's
+ * own two GPU pictures are made before its first show and after each
+ * resize (lent to the window server), and dropped when it closes. */
+struct gs_window;
+bool tbgpu_wanted(const tb_window *w);           /* a GPU painter, and Foundry started */
+void tbgpu_window_made(struct gs_window *gw, int pic[2]);
+void tbgpu_window_gone(int pic[2]);
+bool tbgpu_paint(tb_window *w, struct gs_window *gw, int pic);   /* false: it failed */
+void tbgpu_forget(tb_window *w);                 /* being disposed: its layers go */
+bool tbg_on_gpu(const tb_window *w);             /* graphics.c: is its next frame the GPU's? */
 /* A file handed to this running copy (step 5, bit 5): true and its path
  * now, for TB_EVENT_OPEN. */
 bool tbg_next_open(char path[GS_PATH_MAX]);

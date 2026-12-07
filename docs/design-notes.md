@@ -352,6 +352,17 @@ Paul's choices (7 Dec 2026; desktop-spec, questions 89 and 90): GS/Term reads wh
 - In CLI mode, login names GS/Term as the terminal (`GS_CONSOLE_TERMINAL`): only it reads the screen's text, only from the person's own consoles (never console 0, the system's). It doesn't open the screen: it draws into a share and the window server copies it on (`WINDOWSERVER_SHOW_PICTURE`), so "a person's program never touches the screen" stays true.
 - A terminal isn't asked to quit at logout (it ends with its shells).
 
+## GS/Term on the Toolbox (stage 8)
+
+Paul's choices (7 Dec 2026; desktop-spec, "Stage 8", questions 103 to 107): GS/Term follows the same rules as every other window, and CLI mode becomes full-screen GS/Term windows on the window server (not built yet). Ctrl keys are the terminal's and work exactly as on the serial line; the system key is the GUI's.
+
+- On the desktop there's one GS/Term for each person, a Toolbox program with a window for each shell (question 107). Login starts it with `gsterm --window N...` and hands it each new shell in a letter (`gsterm.h`); if it ends with shells open, login starts it again and the windows come back.
+- The Toolbox gained what it needed, for any program: terminal windows (`TB_WINDOW_TERMINAL`: keys as the bytes a terminal sends, `TB_EVENT_TYPED`; only the system key works shortcuts and menus), painting only the part that changed (`tb_redraw_part`, `tb_painting_part`), and letters from system programs (`TB_EVENT_LETTER`).
+- Closing a window closes its shell: the person's program holding a console's window may close it (`GS_CONSOLE_CLOSE`).
+- **Ctrl is the terminal's, the system key the GUI's** (Paul, questions 105 and after 113): on the desktop a plain Ctrl key never works menus, fields or the bar; it goes to the program as a key. Shortcuts there are the system key's (Ctrl-Option or Command on a Mac), and key bars show "^" as the tiny badge. In text, Ctrl works as always.
+- **CLI mode is the desktop without Scout** (questions 103, 104, 113 to 115; built 7 Dec 2026): with a screen, login starts a session on the window server in both modes; in CLI mode each shell is a full-screen GS/Term window (`gsterm --cli`) in the CLI's own look, and other programs, Task Manager and alerts open as windows over it. The screen saver and its lock work there too. Console 0's lines go to the system log (and the serial line).
+- **Full-screen windows** (questions 108 to 112): any window that can zoom can fill the whole screen, bar and all, with no frame, and stacks like any other. A blue box (a box filled to its edges) beside the zoom box, Full Screen in the Window menu, or the system key and Return switch it; resting the pointer at the top edge slides its title bar down, whose blue box takes it back where it was. While it's in front the system key and Space brings the bar up. `TB_WINDOW_FULL_SCREEN`, `tb_set_full_screen`; `WINDOWSERVER_FULL_SCREEN`, `WS_FULL_SCREEN`.
+
 ## Solitaire
 
 The first game (6 Dec 2026). Klondike, Windows-style. Paul's choices:

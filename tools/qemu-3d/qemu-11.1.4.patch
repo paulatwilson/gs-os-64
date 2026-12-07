@@ -51,7 +51,7 @@
      fd = qemu_create(filename, O_WRONLY | O_TRUNC | O_BINARY, 0666, errp);
 --- a/ui/sdl2.c
 +++ b/ui/sdl2.c
-@@ -68,6 +68,45 @@
+@@ -68,7 +68,70 @@
  #endif
  
  static void sdl_update_caption(struct sdl2_console *scon);
@@ -94,14 +94,59 @@
 +    return NULL;
 +}
 +#endif
++
++/* GS/OS 64: on a Retina screen, one guest dot per screen dot, as the
++ * Cocoa window does: the window is the guest's size in points, divided
++ * by the screen's scale, and drawn at its full dot size. */
++static void sdl2_set_point_size(struct sdl2_console *scon)
++{
++#ifdef __APPLE__
++    int ww, wh, dw, dh, scale;
  
++    SDL_GetWindowSize(scon->real_window, &ww, &wh);
++    SDL_GL_GetDrawableSize(scon->real_window, &dw, &dh);
++    scale = ww > 0 ? dw / ww : 1;
++    if (scale < 1) {
++        scale = 1;
++    }
++    SDL_SetWindowSize(scon->real_window,
++                      surface_width(scon->surface) / scale,
++                      surface_height(scon->surface) / scale);
++#else
++    SDL_SetWindowSize(scon->real_window,
++                      surface_width(scon->surface),
++                      surface_height(scon->surface));
++#endif
++}
++
  static struct sdl2_console *get_scon_from_window(uint32_t window_id)
  {
-@@ -115,7 +154,16 @@
-             driver = "opengles2";
+     int i;
+@@ -102,12 +165,20 @@
+         flags |= SDL_WINDOW_OPENGL;
+     }
+ #endif
++#ifdef __APPLE__
++    flags |= SDL_WINDOW_ALLOW_HIGHDPI;     /* GS/OS 64: see sdl2_set_point_size */
++#endif
+ 
+     scon->real_window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED,
+                                          SDL_WINDOWPOS_UNDEFINED,
+                                          surface_width(scon->surface),
+                                          surface_height(scon->surface),
+                                          flags);
++#ifdef __APPLE__
++    sdl2_set_point_size(scon);
++    SDL_SetWindowPosition(scon->real_window, SDL_WINDOWPOS_CENTERED,
++                          SDL_WINDOWPOS_CENTERED);
++#endif
+     if (scon->opengl) {
+         const char *driver = "opengl";
+ 
+@@ -116,6 +187,15 @@
              SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
                                  SDL_GL_CONTEXT_PROFILE_ES);
-+        }
+         }
 +#ifdef __APPLE__
 +        /* GS/OS 64: the Mac only gives modern OpenGL to core contexts. */
 +        if (scon->opts->gl != DISPLAY_GL_MODE_ES) {
@@ -109,24 +154,56 @@
 +                                SDL_GL_CONTEXT_PROFILE_CORE);
 +            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
 +            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-         }
++        }
 +#endif
  
          SDL_SetHint(SDL_HINT_RENDER_DRIVER, driver);
          SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
-@@ -987,6 +1035,12 @@
- #endif
+@@ -158,9 +238,7 @@
+         return;
      }
  
+-    SDL_SetWindowSize(scon->real_window,
+-                      surface_width(scon->surface),
+-                      surface_height(scon->surface));
++    sdl2_set_point_size(scon);
+ }
+ 
+ static void sdl2_redraw(struct sdl2_console *scon)
+@@ -985,7 +1063,13 @@
+ #endif
+         }
+ #endif
++    }
++
 +#ifdef CONFIG_OPENGL
 +    if (display_opengl) {
 +        qemu_console_gl_readback = sdl2_gl_readback;
-+    }
+     }
 +#endif
-+
+ 
  #ifdef CONFIG_SDL_IMAGE
      dir = get_relocated_path(CONFIG_QEMU_ICONDIR "/hicolor/128x128/apps/qemu.png");
-     icon = IMG_Load(dir);
+--- a/ui/sdl2-gl.c
++++ b/ui/sdl2-gl.c
+@@ -54,7 +54,7 @@
+ 
+     SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
+ 
+-    SDL_GetWindowSize(scon->real_window, &ww, &wh);
++    SDL_GL_GetDrawableSize(scon->real_window, &ww, &wh);   /* GS/OS 64: in dots */
+     surface_gl_setup_viewport(scon->gls, scon->surface, ww, wh);
+ 
+     surface_gl_render_texture(scon->gls, scon->surface);
+@@ -246,7 +246,7 @@
+ 
+     SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
+ 
+-    SDL_GetWindowSize(scon->real_window, &ww, &wh);
++    SDL_GL_GetDrawableSize(scon->real_window, &ww, &wh);   /* GS/OS 64: in dots */
+     egl_fb_setup_default(&scon->win_fb, ww, wh, 0, 0);
+     egl_fb_blit(&scon->win_fb, &scon->guest_fb, !scon->y0_top);
+ 
 --- a/ui/shader.c
 +++ b/ui/shader.c
 @@ -88,7 +88,14 @@

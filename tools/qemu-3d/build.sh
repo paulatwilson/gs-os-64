@@ -12,7 +12,9 @@
 #   QEMU: the SDL window asks for OpenGL 4.1 core (the Mac gives older
 #     OpenGL otherwise); QEMU's display shaders are changed from GLSL ES
 #     to desktop GLSL; screendump reads the GPU picture back, which
-#     upstream QEMU can't do.
+#     upstream QEMU can't do; on a Retina screen the window is the
+#     guest's size in points (one guest dot per screen dot, sharp, as
+#     the Cocoa window was), not twice as big.
 set -e
 
 PREFIX="$HOME/opt/qemu-3d"

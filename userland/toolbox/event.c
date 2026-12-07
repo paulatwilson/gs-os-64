@@ -225,6 +225,8 @@ void tbe_modal_end(void)
 
 int tbx_plain_key(int key)
 {
+    if (key & TBX_PLAIN_CTRL)
+        return 0;                    /* Ctrl alone: nothing for a dialog */
     if (!(key & TBX_COMMAND))
         return key;
     int letter = key & 0xff;
@@ -366,6 +368,10 @@ static bool next_event(tb_event *e, u64 timeout_ms)
         if (tbx_graphics && tbg_next_open(open_path)) {
             e->kind = TB_EVENT_OPEN;
             e->path = open_path;
+            return true;
+        }
+        if (tbx_graphics && tbg_next_letter(&e->bytes, &e->count)) {
+            e->kind = TB_EVENT_LETTER;
             return true;
         }
 
@@ -552,6 +558,17 @@ static bool next_event(tb_event *e, u64 timeout_ms)
          * otherwise Ctrl-Space and shortcuts), then the front window's
          * controls. */
         tbw_cancel_click();
+        if (key & TBX_PLAIN_CTRL) {      /* Ctrl alone on the desktop: the program's only */
+            e->kind = TB_EVENT_KEY;
+            e->key = key & 0xff;
+            return true;
+        }
+        if (key == TBX_TYPED) {          /* a terminal window's key: its bytes */
+            if (!tbg_typed(&e->bytes, &e->count, &e->window))
+                continue;
+            e->kind = TB_EVENT_TYPED;
+            return true;
+        }
         if (!painter) {
             int used = tbm_key(key, e);
             if (used == 0 && (key & TBX_COMMAND)) {

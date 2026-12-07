@@ -50,7 +50,28 @@ struct tbg_window {
     struct ws_text_area text_areas[WS_TEXT_AREAS_MAX];
     u32  strip_count;               /* its scroll strips, as it has them */
     struct ws_text_area strips[WS_TEXT_AREAS_MAX];
+    int  gpu_pic[2];                /* a GPU painter's: its two pictures on the GPU (gpu.c) */
+    bool ws_cpu;                    /* the window server said it draws with the CPU */
+    /* tb_redraw_part: each picture drawn whole since the Toolbox's own
+     * drawing (adding up to `content`) last changed, and its part that's
+     * out of date since (dots: x0, y0, x1, y1). */
+    bool full[2];
+    int  stale[2][4];
+    u64  content;
 };
+
+/* The part of the canvas the painter is to draw (tb_painting_part). */
+static int painting[4];
+static tb_window *painting_window;
+
+tb_window *tb_painting_part(int *x, int *y, int *width, int *height)
+{
+    *x = painting[0];
+    *y = painting[1];
+    *width = painting[2] - painting[0];
+    *height = painting[3] - painting[1];
+    return painting_window;
+}
 
 static int box = -1;
 static char box_name[GS_BOX_NAME];
@@ -109,6 +130,43 @@ static void push_key(int k)
     }
 }
 
+/* A terminal window's keys (TB_WINDOW_TERMINAL), as bytes: each is a
+ * TBX_TYPED in the keys above, taken in the same order. */
+static struct { tb_window *w; char b[16]; int n; } typed[KEYS];
+static int typed_head, typed_count;
+static char typed_now[16];
+
+bool tbg_typed(const char **bytes, int *count, tb_window **w)
+{
+    if (!typed_count)
+        return false;
+    memcpy(typed_now, typed[typed_head].b, sizeof(typed_now));
+    *bytes = typed_now;
+    *count = typed[typed_head].n;
+    *w = typed[typed_head].w;
+    typed_head = (typed_head + 1) % KEYS;
+    typed_count--;
+    return true;
+}
+
+/* Letters from system programs we don't know (TB_EVENT_LETTER). */
+#define LETTERS 8
+static struct { u32 n; char b[GS_MESSAGE_MAX]; } letters[LETTERS];
+static int letter_head, letter_count;
+static char letter_now[GS_MESSAGE_MAX];
+
+bool tbg_next_letter(const char **bytes, int *count)
+{
+    if (!letter_count)
+        return false;
+    memcpy(letter_now, letters[letter_head].b, letters[letter_head].n);
+    *bytes = letter_now;
+    *count = (int)letters[letter_head].n;
+    letter_head = (letter_head + 1) % LETTERS;
+    letter_count--;
+    return true;
+}
+
 /* ---- Starting and ending ---- */
 
 bool tbg_start(void)
@@ -139,6 +197,7 @@ bool tbg_start(void)
 
 static void close_window(struct tbg_window *g)
 {
+    tbgpu_window_gone(g->gpu_pic);
     if (g->open)
         gs_window_close(&g->gw);
     g->open = false;
@@ -169,8 +228,14 @@ void tbg_end(void)
     tbp = &tbp_text_drawing;
 }
 
+bool tbg_on_gpu(const tb_window *w)
+{
+    return w->gfx && !w->gfx->ws_cpu;
+}
+
 void tbg_forget(tb_window *w)
 {
+    tbgpu_forget(w);
     if (w->gfx) {
         close_window(w->gfx);
         free(w->gfx);
@@ -210,6 +275,8 @@ static bool open_window(tb_window *w)
     if (err != GS_OK)
         return false;
     g->open = true;
+    if (tbgpu_wanted(w))            /* before the first show, so the window server borrows them */
+        tbgpu_window_made(&g->gw, g->gpu_pic);
     strlcpy(g->title, w->title, sizeof(g->title));
     return true;
 }
@@ -236,7 +303,8 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     tbgd_sum_start();
     draw_calls(rows, cols, w);
     tbp->cursor(front, 0);
-    u64 sum = tbgd_sum() + (w ? w->frame : 0);
+    u64 content = tbgd_sum();
+    u64 sum = content + (w ? w->frame : 0);
     tbp = &tbp_graphics_drawing;
     /* The pictures fit the surface: after a resize, a new pair. */
     u32 need_w = (u32)cols * 8 * g->gw.scale, need_h = (u32)rows * 16 * g->gw.scale;
@@ -244,23 +312,83 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
         if (gs_window_resize(&g->gw, need_w, need_h) != GS_OK)
             return;                     /* no memory now: tried again at the next paint */
         g->drawn_ok = false;
+        g->full[0] = g->full[1] = false;
+        if (g->gpu_pic[0] || g->gpu_pic[1]) {   /* the new pair's, before its first show */
+            tbgpu_window_gone(g->gpu_pic);
+            tbgpu_window_made(&g->gw, g->gpu_pic);
+        }
     }
     if (g->drawn_ok && g->drawn == sum)
         return;
     int b = gs_window_back(&g->gw);
     if (b < 0)
         return;                         /* both busy: the WS_FREE that comes paints again */
+    if (w && g->gpu_pic[b] > 0 && !g->ws_cpu && tbgpu_wanted(w)) {
+        /* Drawn by the GPU into its own picture (gpu.c): nothing to copy. */
+        tbx_set_size(rows, cols);
+        if (tbgpu_paint(w, &g->gw, g->gpu_pic[b]) &&
+            gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height) == GS_OK) {
+            g->drawn = sum;
+            g->drawn_ok = true;
+        }
+        return;
+    }
     ink_canvas c;
     ink_canvas_init(&c, g->gw.pictures[b], (int)g->gw.width, (int)g->gw.height,
                     (int)g->gw.width, (int)g->gw.scale);
+    int pw = (int)g->gw.width, ph = (int)g->gw.height;
+    if (w && w->paint && !w->whole && g->full[b] && content == g->content) {
+        /* Only the painter's changed parts (tb_redraw_part), and this
+         * picture's own out-of-date part, are drawn and shown. */
+        int u[4] = { 0, 0, 0, 0 };
+        tbx_rect_add(u, w->part[0], w->part[1], w->part[2], w->part[3]);
+        tbx_rect_add(u, g->stale[b][0], g->stale[b][1], g->stale[b][2], g->stale[b][3]);
+        if (u[0] < 0) u[0] = 0;
+        if (u[1] < 0) u[1] = 0;
+        if (u[2] > pw) u[2] = pw;
+        if (u[3] > ph) u[3] = ph;
+        if (u[2] > u[0] && u[3] > u[1]) {
+            memcpy(painting, u, sizeof(painting));
+            painting_window = w;
+            w->paint(&c);
+            if (gs_window_show(&g->gw, b, u[0], u[1], u[2] - u[0], u[3] - u[1]) != GS_OK)
+                return;
+            tbx_rect_add(g->stale[1 - b], w->part[0], w->part[1], w->part[2], w->part[3]);
+            memset(g->stale[b], 0, sizeof(g->stale[b]));
+        }
+        memset(w->part, 0, sizeof(w->part));
+        g->drawn = sum;
+        g->drawn_ok = true;
+        return;
+    }
     tbgd_begin(&c, w && (w->flags & TBW_DESKTOP_LAYER));
     draw_calls(rows, cols, w);
     tbgd_end(front);
+    painting[0] = painting[1] = 0;
+    painting[2] = pw;
+    painting[3] = ph;
+    painting_window = w;
     if (w && w->paint)
         w->paint(&c);
     if (gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height) == GS_OK) {
         g->drawn = sum;
         g->drawn_ok = true;
+        /* Drawn whole. The other picture, if it was whole with the same
+         * drawing calls, is only out of date (all of it, to the painter);
+         * otherwise it's drawn whole next time too. */
+        if (g->full[1 - b] && g->content == content) {
+            memset(g->stale[1 - b], 0, sizeof(g->stale[1 - b]));
+            tbx_rect_add(g->stale[1 - b], 0, 0, pw, ph);
+        } else {
+            g->full[1 - b] = false;
+        }
+        g->full[b] = true;
+        g->content = content;
+        memset(g->stale[b], 0, sizeof(g->stale[b]));
+        if (w) {
+            w->whole = false;
+            memset(w->part, 0, sizeof(w->part));
+        }
     }
 }
 
@@ -367,6 +495,14 @@ void tbg_zoom(tb_window *w)
         gs_window_zoom(&w->gfx->gw);
 }
 
+void tbg_full_screen(tb_window *w, bool on)
+{
+    if (w && w->gfx && w->gfx->open && w->gfx->rules.kind)
+        gs_window_full_screen(&w->gfx->gw, on);
+    else if (w)
+        w->full_want = on;               /* once it's open and its rules are sent */
+}
+
 static u32 context_number;          /* the right-click menu last sent */
 
 bool tbg_context_menu(tb_window *w, const char *names, u32 disabled)
@@ -413,6 +549,10 @@ void tbg_paint_and_send(void)
         }
         send_menus(w);
         send_rules(w);
+        if (w->full_want >= 0 && w->gfx->rules.kind) {   /* asked for before its rules were sent */
+            gs_window_full_screen(&w->gfx->gw, w->full_want == 1);
+            w->full_want = -1;
+        }
         int rows, cols;
         tbw_surface(w, &rows, &cols);
         paint(w->gfx, rows, cols, w, w == front && !tba_up());
@@ -454,7 +594,8 @@ void tbg_paint_and_send(void)
 /* A key from the window server, as the GS_KEY_ values the text back end
  * gives (gs.h). Letters typed come as UTF-8 bytes, one key each, as they
  * do from a terminal. On the desktop, shortcuts use the system key, or
- * Ctrl-Alt where it can't be used; Ctrl alone still works, as in text. */
+ * Ctrl-Alt where it can't be used. Ctrl alone is the terminal's: it never
+ * works the GUI here (TBX_PLAIN_CTRL). */
 /* Keys held down, by USB number, for tb_key_held. */
 static u32 keys_held[8];
 
@@ -463,9 +604,24 @@ bool tb_key_held(int usb)
     return usb >= 0 && usb < 256 && (keys_held[usb / 32] >> (usb % 32) & 1);
 }
 
-static void key_from(const struct ws_event *e)
+static void key_from(const struct ws_event *e, tb_window *w)
 {
     u32 m = e->mods;
+    bool command = (m & GS_MOD_SYSTEM) || ((m & GS_MOD_CTRL) && (m & GS_MOD_ALT));
+    if (w && (w->flags & TB_WINDOW_TERMINAL) &&
+        !(command && e->code >= 0x04 && e->code <= 0x1d)) {
+        /* A terminal: every key but the system key's shortcuts, as bytes. */
+        if (key_count == KEYS)
+            return;
+        int at = (typed_head + typed_count) % KEYS;
+        typed[at].n = gs_key_terminal(e->code, m, e->chars, e->count, typed[at].b);
+        if (typed[at].n <= 0 || (m & GS_MOD_SYSTEM))
+            return;
+        typed[at].w = w;
+        typed_count++;
+        push_key(TBX_TYPED);
+        return;
+    }
     int bits = (m & GS_MOD_SHIFT ? GS_KEY_SHIFT : 0) | (m & GS_MOD_ALT ? GS_KEY_ALT : 0) |
                (m & GS_MOD_CTRL ? GS_KEY_CTRL : 0);
     int k = 0;
@@ -490,17 +646,17 @@ static void key_from(const struct ws_event *e)
         push_key(k | bits);
         return;
     }
-    bool command = (m & GS_MOD_SYSTEM) || ((m & GS_MOD_CTRL) && (m & GS_MOD_ALT));
-    if (e->code == GS_USB_SPACE && (m & GS_MOD_CTRL)) {
-        push_key(GS_KEY_CTRL_SPACE);
-        return;
-    }
     if (e->code >= 0x04 && e->code <= 0x1d && command) {
         push_key(TBX_COMMAND | ('A' + e->code - 0x04));   /* a shortcut on the desktop */
         return;
     }
+    /* Ctrl alone is the terminal's, never the GUI's: it doesn't open the
+     * bar (the system key and Space does, in the window server) or work
+     * shortcuts; the program gets its control code (Ctrl-A is 1). */
+    if (e->code == GS_USB_SPACE && (m & GS_MOD_CTRL))
+        return;
     if (e->code >= 0x04 && e->code <= 0x1d && (m & GS_MOD_CTRL)) {
-        push_key(e->code - 0x04 + 1);   /* a letter's control code: Ctrl-A is 1 */
+        push_key(TBX_PLAIN_CTRL | (e->code - 0x04 + 1));
         return;
     }
     if (m & GS_MOD_SYSTEM)
@@ -541,6 +697,14 @@ static void collect(void)
         u32 number;
         struct ws_event ev[WS_WINDOW_EVENTS_MAX];
         int n = gs_window_events(&m, &number, ev);
+        if (n < 0 && (m.from_who & GS_WHO_SYSTEM) && m.length && letter_count < LETTERS &&
+            m.from_task != gs_box_owner(WINDOWSERVER_BOX)) {
+            int at = (letter_head + letter_count) % LETTERS;   /* a system program's own letter */
+            letters[at].n = m.length < GS_MESSAGE_MAX ? m.length : GS_MESSAGE_MAX;
+            memcpy(letters[at].b, m.data, letters[at].n);
+            letter_count++;
+            continue;
+        }
         for (int i = 0; i < n && news_count < NEWS; i++) {
             int at = (news_head + news_count) % NEWS;
             news[at].window = number;
@@ -615,6 +779,8 @@ static bool take_news(struct tbx_input *in)
         if (!g || !g->open)
             return false;               /* closed since */
     }
+    if (e.kind == WS_FREE)              /* and how the window server draws (WS_FREE_GPU) */
+        g->ws_cpu = !(e.y & WS_FREE_GPU);
     if (gs_window_note(&g->gw, &e)) {   /* a picture is free again */
         tbx_invalidate();
         return false;
@@ -623,7 +789,7 @@ static bool take_news(struct tbx_input *in)
     case WS_KEY:
         if (e.code < 256)
             keys_held[e.code / 32] |= 1u << (e.code % 32);
-        key_from(&e);
+        key_from(&e, w);
         return false;
     case WS_KEY_UP:
         if (e.code < 256)
@@ -737,6 +903,12 @@ static bool take_news(struct tbx_input *in)
         memset(keys_held, 0, sizeof keys_held);   /* its keys go to another window now */
         tbw_cancel_click();
         tbx_invalidate();               /* its text cursor goes */
+        return false;
+    case WS_FULL_SCREEN:
+        if (w) {
+            w->full_screen = e.code == 1;
+            tbx_invalidate();               /* the Window menu's tick */
+        }
         return false;
     case WS_RESIZED: {
         /* Its new size, in dots, less the room round the content, in

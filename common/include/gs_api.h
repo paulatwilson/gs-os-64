@@ -49,7 +49,7 @@ enum {
     GS_CALL_STOP        = 29,   /* (task id) */
     GS_CALL_RANDOM      = 30,   /* (buf, len) */
     GS_CALL_CONSOLE     = 31,   /* (GS_CONSOLE_..., argument): see below */
-    GS_CALL_WAIT_HOTKEY = 32,   /* () waits for the task menu key, Ctrl-T */
+    GS_CALL_WAIT_HOTKEY = 32,   /* () waits for the task menu key, Ctrl-T -> GS_HOTKEY_... */
     GS_CALL_READ_KEY    = 33,   /* (timeout ms) -> a key 0-255, or GS_ERR_NO_KEY if none came */
     GS_CALL_NEW_MEMORY  = 34,   /* (bytes) -> address of a block of zeroed memory */
     GS_CALL_FREE_MEMORY = 35,   /* (address): give a block back */
@@ -164,7 +164,8 @@ enum {
 #define GS_CONSOLE_SWITCH   4          /* (console): bring it to the front */
 #define GS_CONSOLE_REQUEST  5          /* (): ask login for another shell */
 #define GS_CONSOLE_NEW      6          /* (gs_id *person) -> console: system only (login) */
-#define GS_CONSOLE_CLOSE    7          /* (console): stops what's on it; system only */
+#define GS_CONSOLE_CLOSE    7          /* (console): stops what's on it; system only,
+                                          or the person's program holding its window */
 #define GS_CONSOLE_ATTACH   8          /* (console): move the caller to it; system only */
 #define GS_CONSOLE_REQUESTS 9          /* () -> new-shell requests waiting; clears them */
 #define GS_CONSOLE_FULL_SCREEN 10      /* (1 on, 0 off): see below */
@@ -228,6 +229,9 @@ enum {
 #define GS_KEY_REDRAW       0x0c       /* Ctrl-L: please draw the screen again */
 
 #define GS_KEY_TASK_MENU    0x14       /* Ctrl-T */
+/* Where the last Ctrl-T came from (GS_CALL_WAIT_HOTKEY's answer). */
+#define GS_HOTKEY_SERIAL    1          /* the serial line */
+#define GS_HOTKEY_SCREEN    2          /* typed by the window server (a key on the screen) */
 #define GS_KEY_NEXT_SHELL   0x0e       /* Ctrl-N, until the Pi keyboard brings Ctrl-Tab */
 #define GS_KEY_NEW_SHELL    0x05       /* Ctrl-E */
 

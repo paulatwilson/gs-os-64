@@ -1278,7 +1278,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_SHARE:       r = share_call(p, a0, a1, a2, a3); break;
     case GS_CALL_GPU:         r = gpu_call(p, a0, a1, a2, a3); break;
     case GS_CALL_LOG:         r = log_call(p, a0, a1, a2, a3); break;
-    case GS_CALL_WAIT_HOTKEY: console_wait_hotkey(); r = GS_OK; break;
+    case GS_CALL_WAIT_HOTKEY: r = console_wait_hotkey(); break;
     case GS_CALL_READ_KEY:    r = console_read_key(a0); break;
     case GS_CALL_NEW_MEMORY:  r = memory_new(p, a0); break;
     case GS_CALL_FREE_MEMORY: r = memory_free(p, a0); break;

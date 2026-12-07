@@ -18,7 +18,8 @@
  * one with --desktop in a Desktop session; then Ctrl-T (in a GS Term
  * window) or the system key and T (the window server types Ctrl-T for
  * it) opens the Task Manager window, or brings it forward, instead of
- * popping up over a console nobody sees. */
+ * popping up over a console nobody sees. Ctrl-T on the serial line still
+ * pops up the text menu there (the kernel says where each came from). */
 
 #include "toolbox.h"
 
@@ -51,7 +52,7 @@ static int switch_to;        /* a console to bring to the front, or 0 */
 static tb_window *win;
 static tb_control *tabs, *task_list, *shell_list;
 #define ACTIVITY 7
-static tb_control *cpu_bar, *gpu_bar, *memory_bar, *disk_bar;
+static tb_control *cpu_bar, *gpu_bar, *gpu_none, *memory_bar, *disk_bar;
 static tb_control *activity[ACTIVITY], *activity_names[ACTIVITY];   /* the Activity tab */
 
 static void refresh_data(void)
@@ -175,6 +176,8 @@ static void build_window(void)
     }
     cpu_bar = tb_new_bar(win, 0, 14, 26);
     gpu_bar = tb_new_bar(win, 1, 14, 26);
+    gpu_none = tb_new_label(win, 1, 14, WIDTH - 14, "None found");
+    tb_set_colour(gpu_none, TB_GREY);
     memory_bar = tb_new_bar(win, 2, 14, 26);
     disk_bar = tb_new_bar(win, 3, 14, 26);
     for (int i = 4; i < ACTIVITY; i++)
@@ -197,10 +200,10 @@ static void show_view(int v)
     tb_show_control(task_list, v == VIEW_TASKS);
     tb_show_control(shell_list, v == VIEW_SHELLS);
     for (int i = 0; i < ACTIVITY; i++) {
-        bool show = v == VIEW_ACTIVITY && (i != 1 || has_gpu);   /* no GPU, no GPU bar */
-        tb_show_control(activity[i], show);
-        tb_show_control(activity_names[i], show);
+        tb_show_control(activity[i], v == VIEW_ACTIVITY && (i != 1 || has_gpu));
+        tb_show_control(activity_names[i], v == VIEW_ACTIVITY);
     }
+    tb_show_control(gpu_none, v == VIEW_ACTIVITY && !has_gpu);   /* no GPU: says so, in the bar's place */
     tb_set_key_bar(win, v == VIEW_TASKS  ? "Up/Down Move  S Stop  Tab Shells  Esc Close"
                       : v == VIEW_SHELLS ? "Return Switch  N New  S Stop  Tab  Esc"
                                          : "Tab Tasks  Esc Close");
@@ -275,8 +278,9 @@ int main(int argc, char **argv)
 
     for (;;) {
         if (waiting) {
-            gs_wait_hotkey();
-            if (desktop_session) {
+            /* In a Desktop session a key on the screen opens the window;
+             * Ctrl-T on the serial line still pops up here (question 101). */
+            if (gs_wait_hotkey() == GS_HOTKEY_SCREEN && desktop_session) {
                 open_task_manager();
                 continue;
             }
@@ -288,10 +292,10 @@ int main(int argc, char **argv)
         if (!win)
             build_window();
         switch_to = 0;
+        refresh_data();              /* first: show_view needs has_gpu */
         show_view(VIEW_TASKS);
         tb_set_value(task_list, 0);
         tb_set_value(shell_list, 0);
-        refresh_data();
         int timer = tb_set_timer(1000, true);
 
         tb_event e;

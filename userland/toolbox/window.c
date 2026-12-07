@@ -44,6 +44,7 @@ tb_window *tb_new_window(const char *title, int rows, int columns, int flags)
     w->rows = rows;
     w->columns = columns;
     w->flags = flags;
+    w->full_want = (flags & TB_WINDOW_FULL_SCREEN) && tbx_graphics ? 1 : -1;
     tb_window **p = &made;
     while (*p)
         p = &(*p)->made_next;
@@ -421,6 +422,18 @@ void tb_keep_place_as(tb_window *w, const char *key)
     char *s = key && *key ? tbx_strdup(key) : NULL;
     free(w->keep);
     w->keep = s;
+}
+
+void tb_set_full_screen(tb_window *w, bool on)
+{
+    tbx_needs_desktop();
+    if (tbx_graphics)
+        tbg_full_screen(w, on);
+}
+
+bool tb_window_full_screen(const tb_window *w)
+{
+    return w->full_screen;
 }
 
 void tb_set_zoom_size(tb_window *w, int rows, int columns)
@@ -1439,6 +1452,29 @@ const char *tb_drag_file(int i, u8 id[16])
 void tb_redraw_window(tb_window *w)
 {
     w->frame++;
+    w->whole = true;
+    tbx_invalidate();
+}
+
+/* Adds a box (x0, y0 to x1, y1, just past) to r, kept the same way. */
+void tbx_rect_add(int *r, int x0, int y0, int x1, int y1)
+{
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    if (r[2] <= r[0]) {
+        r[0] = x0, r[1] = y0, r[2] = x1, r[3] = y1;
+        return;
+    }
+    if (x0 < r[0]) r[0] = x0;
+    if (y0 < r[1]) r[1] = y0;
+    if (x1 > r[2]) r[2] = x1;
+    if (y1 > r[3]) r[3] = y1;
+}
+
+void tb_redraw_part(tb_window *w, int x, int y, int width, int height)
+{
+    w->frame++;
+    tbx_rect_add(w->part, x, y, x + width, y + height);
     tbx_invalidate();
 }
 

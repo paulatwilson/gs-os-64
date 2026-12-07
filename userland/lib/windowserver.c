@@ -329,6 +329,12 @@ int gs_window_zoom(struct gs_window *w)
     return post_window(WINDOWSERVER_ZOOM, w, NULL);
 }
 
+int gs_window_full_screen(struct gs_window *w, bool on)
+{
+    struct ws_full_screen m = { WINDOWSERVER_FULL_SCREEN, w->number, on ? 1u : 0u };
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
 int gs_window_resize(struct gs_window *w, u32 width, u32 height)
 {
     if (width == 0 || height == 0)

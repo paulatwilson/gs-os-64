@@ -23,6 +23,9 @@ static void clip(int x0, int y0, int x1, int y1)
 }
 static void noclip(void) { clip(0, 0, SW, SH); }
 
+/* s (straight alpha) over d (premultiplied, as Ink keeps dots). On solid
+ * dots that's the usual mix; on a see-through layer (the GPU's, in
+ * oceanus.c) the dot keeps how see-through it is. */
 static inline u32 mix(u32 d, u32 s)
 {
     u32 a = s >> 24;
@@ -30,7 +33,7 @@ static inline u32 mix(u32 d, u32 s)
         return s;
     if (!a)
         return d;
-    u32 ia = 255 - a, out = 0xff000000u;
+    u32 ia = 255 - a, out = (a + (d >> 24) * ia / 255) << 24;
     for (int sh = 0; sh < 24; sh += 8)
         out |= ((((s >> sh) & 255) * a + ((d >> sh) & 255) * ia) / 255) << sh;
     return out;

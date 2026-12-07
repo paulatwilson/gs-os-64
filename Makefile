@@ -418,11 +418,19 @@ QMP_SOCK ?= $(BUILD)/qmp.sock
 LAYOUT ?= british-mac
 # make run GPU=3d: the Mac's 3D QEMU (virtio-gpu-gl, virgl), built into
 # ~/opt/qemu-3d by tools/qemu-3d/build.sh. Its window is SDL with OpenGL,
-# not Cocoa. screendump works; VNC doesn't (QEMU won't mix it with GL),
+# not Cocoa, the same size and as sharp (our patch). screendump works; VNC doesn't (QEMU won't mix it with GL),
 # so tests send keys through the control socket. docs/gpu-handover.md.
-GPU ?= 2d
+# The default on a Mac once it's built (Paul's choice, 7 Dec 2026), so
+# GS/OS draws with the GPU; make run GPU=2d gives the Cocoa window (and
+# VNC, for test scripts) back. Elsewhere 2D.
+QEMU_3D := $(HOME)/opt/qemu-3d/bin/qemu-system-aarch64
+ifeq ($(shell uname)$(wildcard $(QEMU_3D)),Darwin$(QEMU_3D))
+  GPU ?= 3d
+else
+  GPU ?= 2d
+endif
 ifeq ($(GPU),3d)
-  QEMU := $(HOME)/opt/qemu-3d/bin/qemu-system-aarch64
+  QEMU := $(QEMU_3D)
   GPU_DEVICE := virtio-gpu-gl-device
 else
   GPU_DEVICE := virtio-gpu-device

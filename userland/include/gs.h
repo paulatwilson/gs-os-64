@@ -46,6 +46,12 @@ extern int gs_argc;
 extern char **gs_argv;
 /* Was I launched in the GUI? (My console is GS_CONSOLE_DESKTOP.) */
 bool gs_on_desktop(void);
+/* An app on the desktop that needs admin (docs/addo-spec.md): starts
+ * addo, which shows the system's password box with `reason` ("Log Viewer
+ * wants to read the system log.") and, on OK, opens this app again, with
+ * the same arguments and admin on. GS_OK if addo started: then quit
+ * straight away. On Cancel nothing opens. */
+int  gs_reopen_as_admin(const char *reason);
 int  gs_wait(int task_id);                                 /* its exit code */
 int  gs_run(const char *path, int argc, char **argv);     /* start and wait */
 void gs_sleep(u64 ms);
@@ -100,7 +106,7 @@ int  gs_console_type_into(int console, const void *keys, u32 len);
 int  gs_serial_quiet(const char *note);   /* say note on the serial line, then keep the consoles off it; system only */
 int  gs_serial_loud(void);                /* the consoles on the serial line again; system only */
 int  gs_console_key_bell(int bell);   /* ring this bell (0-31) when a key comes on my console; -1 for none */
-int  gs_wait_hotkey(void);             /* waits for Ctrl-T */
+int  gs_wait_hotkey(void);             /* waits for Ctrl-T: GS_HOTKEY_SERIAL or _SCREEN */
 /* One byte from the keyboard, 0 to 255 (0 is Ctrl-Space), or
  * GS_ERR_NO_KEY if none came in time. Most programs want gs_get_key. */
 int  gs_read_key(u64 timeout_ms);
@@ -255,6 +261,9 @@ int  gs_box_owner(const char *name);   /* the task id of the program that opened
  * this program's own app. A person has one letterbox an app, so whoever
  * opens it is that app's one copy (desktop-spec, step 5, bit 5). */
 int  gs_app_box_name(char name[GS_BOX_NAME], const u8 *app);
+/* The same for another person's copy of an app (login, handing GS/Term
+ * its shells). */
+void gs_app_box_name_for(char name[GS_BOX_NAME], const gs_id *person, const u8 *app);
 
 /* Handing files to an app's running copy (step 5, bit 5). Each argument
  * after argv[0] that isn't an option ('-' first) is a file: one that

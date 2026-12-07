@@ -15,7 +15,9 @@
  * Each line shows the time since start-up, where it came from and the
  * text. Warnings (!) and crashes (!!) are marked, and coloured.
  *
- * Reading the log needs the system or an admin with admin on (addo log).
+ * Reading the log needs the system or an admin with admin on: on the
+ * desktop it asks for the password and opens again as admin
+ * (gs_reopen_as_admin); in a shell, addo log.
  * Everything works from the keyboard (Toolbox rule 4): Shift with the
  * arrows picks several lines. */
 
@@ -757,11 +759,14 @@ int main(void)
     if (!tb_start())
         return 1;
 
-    /* Reading needs the system, or an admin with admin on. */
+    /* Reading needs the system, or an admin with admin on. On the desktop
+     * the system's password box asks, then it opens again as admin; in a
+     * shell, addo is how. */
     i64 r = gs_log_read(ring_buf, sizeof(ring_buf), 1);
     if (r == GS_ERR_DENIED) {
-        tb_alert(TB_NOTE, "The system log can only be read by admins, with admin turned on. "
-                          "In a shell, type: addo log", "OK");
+        if (!gs_on_desktop() || gs_reopen_as_admin("Log Viewer wants to read the system log.") != GS_OK)
+            tb_alert(TB_NOTE, "The system log can only be read by admins, with admin turned on. "
+                              "In a shell, type: addo log", "OK");
         tb_end();
         return 1;
     }

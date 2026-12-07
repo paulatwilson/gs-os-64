@@ -180,6 +180,9 @@ void log_program_crash(int task, const char *name, const char *why, u64 far, u64
     char text[160];
     struct sink s = { text, sizeof(text), 0 };
     sink_fmt(&s, "%s stopped: %s (address %lx, at %lx)", name, why, far, elr);
+#ifdef OCEANUS_TIMES
+    kprintf("OCT crash: %s stopped: %s (address %lx, at %lx)\n", name, why, far, elr);   /* TEMPORARY */
+#endif
     log_add(GS_LOG_CRASHED, GS_LOG_KERNEL, task, name, text, s.n);
 }
 
@@ -316,6 +319,16 @@ static i64 log_write(struct process *p, u64 text_u, u64 len, u64 kind)
         n--;
     if (!n)
         return GS_OK;
+#ifdef OCEANUS_TIMES
+    if (n > 4 && text[0] == 'O' && text[1] == 'C' && text[2] == 'T' && text[3] == ' ')
+    {   /* TEMPORARY: Oceanus' frame times on the serial line */
+        char line[GS_LOG_TEXT_MAX + 1];
+        for (usize i = 0; i < n; i++)
+            line[i] = text[i];
+        line[n] = 0;
+        kprintf("%s\n", line);
+    }
+#endif
     struct task *t = task_current();
     log_add(kind == GS_LOG_WARNING ? GS_LOG_WARNING : GS_LOG_INFO,
             is_system(p) ? 0 : GS_LOG_APP, t->id, t->name, text, n);

@@ -11,7 +11,7 @@ i64  console_write(const u8 *buf, u64 len);
 int  console_grab(void);
 void console_release(void);
 void console_release_for(int task_id);
-void console_wait_hotkey(void);
+int  console_wait_hotkey(void);             /* GS_HOTKEY_SERIAL or _SCREEN */
 void console_start(void);                   /* starts the task that redraws */
 /* A system message about the current program (recorded; never waits). */
 void console_note(const char *fmt, ...);

@@ -13,7 +13,9 @@
  *
  * Working a dot out is slow, so each tile is drawn once at the size in use
  * and kept, like the buildings (ground_draw, at the end). Scrolling draws
- * only the tiles that come into view; a new zoom draws them all again. */
+ * only the tiles that come into view; a new zoom draws them all again.
+ * In spare time after each frame, the tiles in a ring round the view are
+ * drawn ahead (ground_ahead), so scrolling mostly finds them kept. */
 
 /* ---- Noise: one smooth 256 by 256 picture, tiled ---- */
 
@@ -387,18 +389,45 @@ static bool gd_room(int dpp, int slots)
     return gd_slots > 0;
 }
 
+/* Drawing ahead: the tiles in view at the last frame, and how many
+ * tiles round them are kept ready (ground_view, ground_ahead). */
+static int gd_vx0, gd_vy0, gd_vx1, gd_vy1, gd_ring;
+
+/* True if tile t is in view or in the ring round it. */
+static bool gd_near(int t)
+{
+    if (t < 0 || !gd_ring)
+        return false;
+    int x = t % MW, y = t / MW;
+    return x >= gd_vx0 - gd_ring && x <= gd_vx1 + gd_ring && y >= gd_vy0 - gd_ring && y <= gd_vy1 + gd_ring;
+}
+
+/* A slot for a new tile: first one whose tile is free or far from the
+ * view (there is one: ground_view makes room for more than the view and
+ * ring hold), else the next not drawn this frame, as before drawing
+ * ahead (there's always one, as there's room for more than the view). */
+static int gd_pick(void)
+{
+    for (int n = 0; n < gd_slots; n++) {
+        int s = gd_hand;
+        gd_hand = (gd_hand + 1) % gd_slots;
+        if (gd_used[s] != gd_frame && !gd_near(gd_tile_in[s]))
+            return s;
+    }
+    while (gd_used[gd_hand] == gd_frame)
+        gd_hand = (gd_hand + 1) % gd_slots;
+    int s = gd_hand;
+    gd_hand = (gd_hand + 1) % gd_slots;
+    return s;
+}
+
 /* Tile (tx, ty)'s picture, drawn now if it isn't kept. */
 static const u32 *gd_tile(int tx, int ty)
 {
     int t = ty * MW + tx, s = gd_slot_of[t];
     usize side = (usize)T * (usize)gd_dpp;
     if (s < 0) {
-        /* the next slot not drawn this frame: there's always one, as
-         * there's room for more tiles than the view shows */
-        while (gd_used[gd_hand] == gd_frame)
-            gd_hand = (gd_hand + 1) % gd_slots;
-        s = gd_hand;
-        gd_hand = (gd_hand + 1) % gd_slots;
+        s = gd_pick();
         if (gd_tile_in[s] >= 0)
             gd_slot_of[gd_tile_in[s]] = -1;
         gd_tile_in[s] = t;
@@ -413,23 +442,21 @@ static const u32 *gd_tile(int tx, int ty)
     return gd_pool + side * side * (usize)s;
 }
 
-/* The ground in the map view: the map from (cam_x, cam_y), vw by vh map
- * points, at the D, ox, oy and clip in use, its top left at (VX, VY). */
-static void ground_draw(int cam_x, int cam_y, int vw, int vh)
+/* Buildings come and go: their tiles and the ones round them need new
+ * pads. True if any did (the ground looks different). */
+static bool ground_pads(void)
 {
-    if (gd_map != map_made) {
+    if (gd_map != map_made) {           /* a new map: everything from the start */
         gd_init();
         gd_map = map_made;
         gd_forget();
     }
-    int tx0 = cam_x / T, ty0 = cam_y / T, tx1 = (cam_x + vw - 1) / T, ty1 = (cam_y + vh - 1) / T;
-    if (tx1 >= MW) tx1 = MW - 1;
-    if (ty1 >= MH) ty1 = MH - 1;
-    /* buildings come and go: their tiles and the ones round them need new pads */
+    bool changed = false;
     for (int i = 0; i < MW * MH; i++) {
         u8 want = occ[i] >= 0;
         if (gd_pad[i] == want)
             continue;
+        changed = true;
         gd_pad[i] = want;
         for (int j = -1; j <= 1; j++)
             for (int k = -1; k <= 1; k++) {
@@ -440,6 +467,63 @@ static void ground_draw(int cam_x, int cam_y, int vw, int vh)
                 gd_slot_of[y * MW + x] = -1;
             }
     }
+    return changed;
+}
+
+/* The view this frame: the map from (cam_x, cam_y), vw by vh map points,
+ * at the D in use, with `ring` tiles round it kept ready by ground_ahead.
+ * Room is sized for the biggest the view can be, wherever it is, so
+ * moving never makes room again (that would draw every tile at once). */
+static void ground_view(int cam_x, int cam_y, int vw, int vh, int ring)
+{
+    gd_vx0 = cam_x / T;
+    gd_vy0 = cam_y / T;
+    gd_vx1 = (cam_x + vw - 1) / T;
+    gd_vy1 = (cam_y + vh - 1) / T;
+    int w = vw / T + 2 + 2 * ring, h = vh / T + 2 + 2 * ring;
+    int keep = (w < MW ? w : MW) * (h < MH ? h : MH);
+    if (D != gd_dpp || gd_slots <= keep) {
+        gd_ring = 0;                    /* not while there's no room for it */
+        if (!gd_room(D, keep + keep / 4 + 16))
+            gd_room(D, keep + 16);
+    }
+    gd_ring = gd_slots > keep ? ring : 0;
+}
+
+/* Spare time after a frame: draw the tiles in the ring round the view
+ * that aren't kept, nearest the view first, until `ms` milliseconds have
+ * gone (the last tile may go a little over). They look the same as tiles
+ * drawn when they come into view: only when they're drawn changes. True
+ * if there are more to draw. */
+static bool ground_ahead(u64 ms)
+{
+    if (!gd_ring || !gd_slots || gd_map != map_made)
+        return false;
+    u64 start = gs_uptime();
+    for (int d = 1; d <= gd_ring; d++) {
+        int x0 = gd_vx0 - d, y0 = gd_vy0 - d, x1 = gd_vx1 + d, y1 = gd_vy1 + d;
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++) {
+                if (y != y0 && y != y1 && x == x0 + 1)
+                    x = x1;             /* only the ring d tiles out */
+                if (x < 0 || y < 0 || x >= MW || y >= MH || gd_slot_of[y * MW + x] >= 0)
+                    continue;
+                if (gs_uptime() - start >= ms)
+                    return true;
+                gd_tile(x, y);
+            }
+    }
+    return false;
+}
+
+/* The ground in the map view: the map from (cam_x, cam_y), vw by vh map
+ * points, at the D, ox, oy and clip in use, its top left at (VX, VY). */
+static void ground_draw(int cam_x, int cam_y, int vw, int vh)
+{
+    ground_pads();                      /* first: it sets a new map up */
+    int tx0 = cam_x / T, ty0 = cam_y / T, tx1 = (cam_x + vw - 1) / T, ty1 = (cam_y + vh - 1) / T;
+    if (tx1 >= MW) tx1 = MW - 1;
+    if (ty1 >= MH) ty1 = MH - 1;
     int need = (tx1 - tx0 + 2) * (ty1 - ty0 + 2);
     if ((D != gd_dpp || need > gd_slots) && !gd_room(D, need * 3 / 2) && !gd_room(D, need)) {
         for (int ty = ty0; ty <= ty1; ty++)       /* no memory: plain colours */

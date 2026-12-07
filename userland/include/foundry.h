@@ -62,13 +62,51 @@ void foundry_picture(int picture, const struct gs_rect *from, const struct gs_re
  * are smooth. */
 void foundry_picture_rounded(int picture, const struct gs_rect *from, const struct gs_rect *to,
                              float opacity, u32 top_radius, u32 bottom_radius);
+/* The same turned by `turn` (radians, clockwise on screen) round the
+ * middle of `to`, as a sprite spins. 0 is foundry_picture. Draw it
+ * foundry_smooth(true), with a clear dot round the picture (kept
+ * pictures have one), and its edges come out smooth. */
+void foundry_picture_turned(int picture, const struct gs_rect *from, const struct gs_rect *to,
+                            float opacity, float turn);
 /* Pictures and colours from here on are premultiplied (true), or
  * straight, as Ink mixes (false, the start). */
 void foundry_premultiplied(bool on);
+/* Draw only inside `area` on the target from here on (NULL: everywhere,
+ * as at the start of each frame). */
+void foundry_clip(const struct gs_rect *area);
 /* Stretched pictures: false (the start) keeps dots square and sharp, for
  * pixel art; true blends neighbouring dots, for smooth scaling. */
 void foundry_smooth(bool on);
 /* Send the frame and wait until the GPU has drawn it. GS_OK or an error. */
 int  foundry_frame_done(void);
+
+/* ---- Kept pictures ----
+ * Many small pictures drawn once with Ink and drawn often by the GPU
+ * (sprites, tiles, buildings). Foundry packs them into a few big sheets,
+ * so hundreds of them use only a few shares and GPU pictures.
+ *
+ *     foundry_kept k;
+ *     u32 row, *dots = foundry_keep(32, 32, &k, &row);    clear dots to draw on
+ *     ink_canvas_init(&c, dots, 32, 32, row, scale);      draw it with Ink
+ *     foundry_kept_done(&k);                              send it to the GPU
+ *     ...
+ *     foundry_premultiplied(true);                        Ink drew on clear dots
+ *     foundry_draw_kept(&k, &where, 1.0f);                in a frame, as often as you like
+ *
+ * The dots start clear (0x00000000), so they come out premultiplied.
+ * They can't be taken out one at a time: foundry_forget_kept lets them
+ * all go (at a new zoom, say) and their room is used again. */
+typedef struct {
+    int sheet;                         /* the sheet's GPU picture */
+    struct gs_rect at;                 /* where in it */
+} foundry_kept;
+/* Room for a picture: its top left dot (`row` dots from one row to the
+ * next), or NULL if there's no memory or no room. */
+u32 *foundry_keep(u32 width, u32 height, foundry_kept *k, u32 *row);
+int  foundry_kept_done(const foundry_kept *k);
+void foundry_draw_kept(const foundry_kept *k, const struct gs_rect *to, float opacity);
+void foundry_draw_kept_turned(const foundry_kept *k, const struct gs_rect *to, float opacity,
+                             float turn);
+void foundry_forget_kept(void);
 
 #endif

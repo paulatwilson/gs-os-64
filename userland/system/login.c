@@ -27,6 +27,7 @@
 #include "settings.h"
 #include "loginwindow.h"
 #include "windowserver.h"
+#include "gsterm.h"
 
 /* Bells: login sleeps until a key comes on serial or a letter comes. */
 #define BELL_KEY 0
@@ -442,22 +443,17 @@ static void end_term(int id)
 
 /* Task ids of the shells, by console; -1 = none. */
 static int shells[GS_CONSOLES];
-/* On the desktop, each new shell's GS/Term window (gsterm --window N), by
- * console; -1 = none. */
-static int windows[GS_CONSOLES];
-
-/* GS/Term in a window for console `c` (desktop-spec, piece 4 step 7):
- * as the person, with no console of its own (question 89). */
-static void open_window(int c, const char *root, struct gs_identity *who)
-{
-    char path[400], number[8];
-    path_join(path, sizeof(path), root, "System/gsterm");
-    snprintf(number, sizeof(number), "%d", c);
-    char *args[3] = { "gsterm", "--window", number };
-    who->console = GS_CONSOLE_DESKTOP;
-    windows[c] = gs_spawn_as(path, 3, args, who);
-    who->console = 0;
-}
+/* On the desktop, the shells with a GS/Term window, and those GS/Term
+ * has been handed. */
+static bool windows[GS_CONSOLES], handed[GS_CONSOLES];
+/* The person's one GS/Term (desktop-spec, "Stage 8", question 107), and
+ * its app letterbox; -1 = not running. */
+static int gsterm = -1;
+static char gsterm_box[GS_BOX_NAME];
+static u64 gsterm_started;
+static int gsterm_failures;
+static bool gsterm_cli;               /* CLI mode: full-screen windows, today's look (gsterm --cli) */
+static bool serial_loud_again;
 
 static bool running(int id, const struct gs_task_info *list, int n)
 {
@@ -465,6 +461,72 @@ static bool running(int id, const struct gs_task_info *list, int n)
         if (list[i].id == id && strcmp(list[i].state, "Done") != 0)
             return true;
     return false;
+}
+
+/* Hands GS/Term the shells with windows it hasn't been given. If it isn't
+ * running (none yet, or it ended with shells open), it's started with all
+ * of them, as the person, with no console of its own (question 89);
+ * otherwise each goes in a letter (gsterm.h), tried again next time if
+ * its letterbox isn't open yet. */
+static void hand_windows(const char *root, struct gs_identity *who)
+{
+    struct gs_task_info list[32];
+    int n = gs_tasks(list, 32);
+    if (gsterm >= 0 && !running(gsterm, list, n)) {
+        gs_wait(gsterm);
+        gsterm = -1;
+        /* Ended at once, three times running: it can't, so stop trying. */
+        gsterm_failures = gs_uptime() - gsterm_started < 3000 ? gsterm_failures + 1 : 0;
+        for (int c = 1; c < GS_CONSOLES; c++)
+            handed[c] = false;
+    }
+    bool wanted = false;
+    for (int c = 1; c < GS_CONSOLES; c++)
+        wanted |= windows[c] && !handed[c];
+    if (!wanted || gsterm_failures >= 3)
+        return;
+    if (gsterm < 0) {
+        char path[400], numbers[GS_CONSOLES][8];
+        char *args[GS_CONSOLES + 2] = { "gsterm", gsterm_cli ? "--cli" : "--window" };
+        int count = 2;
+        for (int c = 1; c < GS_CONSOLES; c++)
+            if (windows[c]) {
+                snprintf(numbers[c], sizeof(numbers[c]), "%d", c);
+                args[count++] = numbers[c];
+            }
+        path_join(path, sizeof(path), root, "System/gsterm");
+        who->console = GS_CONSOLE_DESKTOP;
+        gsterm = gs_spawn_as(path, count, args, who);
+        who->console = 0;
+        if (gsterm < 0) {
+            printf(C_RED "  Couldn't start GS/Term: %s" C_RESET "\n", gs_error_text(gsterm));
+            gsterm_failures++;
+            return;
+        }
+        gsterm_started = gs_uptime();
+        gsterm_box[0] = '\0';
+        for (int c = 1; c < GS_CONSOLES; c++)
+            handed[c] = windows[c];
+        return;
+    }
+    if (!gsterm_box[0])
+        for (int i = 0; i < n; i++)
+            if (list[i].id == gsterm)
+                gs_app_box_name_for(gsterm_box, &who->uid, list[i].app);
+    for (int c = 1; c < GS_CONSOLES && gsterm_box[0]; c++) {
+        if (!windows[c] || handed[c])
+            continue;
+        struct gsterm_letter l = { GSTERM_SHOW, (u32)c };
+        handed[c] = gs_box_post(gsterm_box, &l, sizeof(l)) == GS_OK;
+    }
+}
+
+/* GS/Term in a window for console `c` (desktop-spec, piece 4 step 7). */
+static void open_window(int c, const char *root, struct gs_identity *who)
+{
+    windows[c] = true;
+    handed[c] = false;
+    hand_windows(root, who);
 }
 
 /* Starts a shell on console `c`. */
@@ -503,18 +565,6 @@ static void tell_desktop(const struct account *a, const char *home)
         strlcpy(d.home, home, sizeof(d.home));
     }
     gs_box_post(WINDOWSERVER_BOX, &d, sizeof(d));
-}
-
-/* Name CLI mode's GS/Term (a task id, 0: none) to the kernel and the
- * window server: it runs as the person (questions 89 and 90), so only
- * the task named here may read the screen's text and borrow the screen
- * as a picture. */
-static void name_terminal(int task)
-{
-    if (task > 0)
-        gs_console(GS_CONSOLE_TERMINAL, task);
-    struct ws_terminal t = { WINDOWSERVER_TERMINAL, task > 0 ? task : 0 };
-    gs_box_post(WINDOWSERVER_BOX, &t, sizeof(t));
 }
 
 /* ---- Reopening what was open (desktop-spec, "Reopening windows") ----
@@ -756,8 +806,12 @@ static void session(struct account *a, int index, int count)
     /* Desktop mode shows Scout and leaves this shell on the serial line.
      * CLI mode uses GS/Term when there is a screen. */
     struct gs_screen_info display;
-    bool desktop = strcmp(mode, "desktop") == 0 && gs_display_size(&display) == GS_OK;
-    bool on_screen = !desktop;
+    /* With a screen, both modes are a session on the window server (desktop-
+     * spec, "Stage 8", questions 103 and 104): CLI mode is the desktop
+     * without Scout, each shell a full-screen GS/Term window. */
+    bool screen_on = gs_display_size(&display) == GS_OK;
+    bool desktop = strcmp(mode, "desktop") == 0 && screen_on;
+    bool cli_screen = screen_on && !desktop;
     char since[24];
     snprintf(since, sizeof(since), "%lu", (unsigned long)a->last_login);
     a->last_login = gs_time();
@@ -777,7 +831,7 @@ static void session(struct account *a, int index, int count)
     /* The task menu, waiting for Ctrl-T; in a Desktop session it opens
      * the Task Manager window instead (desktop-spec, question 101). */
     path_join(path, sizeof(path), root, "System/taskmenu");
-    char *task_args[] = { "taskmenu", desktop ? "--desktop" : "--wait", NULL };
+    char *task_args[] = { "taskmenu", screen_on ? "--desktop" : "--wait", NULL };
     int task_id = gs_spawn_as(path, 2, task_args, &who);
     if (task_id < 0)
         printf(C_RED "  Couldn't start taskmenu: %s" C_RESET "\n", gs_error_text(task_id));
@@ -807,31 +861,22 @@ static void session(struct account *a, int index, int count)
     /* The shells: the session lasts until the last one closes, or
      * until one of them logs out. */
     for (int i = 0; i < GS_CONSOLES; i++)
-        shells[i] = windows[i] = -1;
+        shells[i] = -1, windows[i] = handed[i] = false;
     open_shell(&who, first, root, since);
     gs_console(GS_CONSOLE_ATTACH, 0);
 
-    /* The CLI on the screen: GS/Term draws the consoles there, and ends
-     * by itself when the last shell has closed. It runs as the person,
-     * with no console of its own (question 89). */
-    int term = -1;
-    if (on_screen) {
-        path_join(path, sizeof(path), root, "System/gsterm");
-        char *args[1] = { "gsterm" };
-        who.console = GS_CONSOLE_DESKTOP;
-        term = gs_spawn_as(path, 1, args, &who);
-        who.console = 0;
-        if (term >= 0)
-            name_terminal(term);
-        if (term < 0) {
-            gs_serial_loud();
-            printf(C_RED "  Couldn't start GS/Term: %s" C_RESET "\n", gs_error_text(term));
-        }
-    }
+    /* The session on the screen. In CLI mode every shell is a full-screen
+     * GS/Term window, the first one too (question 103); GS/Term runs as
+     * the person, with no console of its own (question 89). */
+    if (screen_on)
+        tell_desktop(a, home);
+    gsterm_cli = cli_screen;
+    serial_loud_again = false;
+    if (cli_screen)
+        open_window(first, root, &who);
 
     int reopen_terms = 0;
     if (desktop) {
-        tell_desktop(a, home);
         /* What was open last time, then a fresh list for this session. */
         char scout[sizeof(path)];
         path_join(scout, sizeof(scout), root, "System/Utilities/Scout");
@@ -878,26 +923,22 @@ static void session(struct account *a, int index, int count)
                 break;
             if (open_shell(&who, c, root, NULL)) {
                 gs_console(GS_CONSOLE_SWITCH, c);
-                if (desktop)
+                if (screen_on)
                     open_window(c, root, &who);
             } else {
                 gs_console(GS_CONSOLE_CLOSE, c);
             }
         }
 
-        /* Shells that have ended, and windows closed (which closes their
-         * shell: the window's program has gone, so the console goes). */
+        /* Shells that have ended (a window closed closes its shell:
+         * GS/Term closes the console). */
         struct gs_task_info list[32];
         int n = gs_tasks(list, 32), left = 0;
         for (int c = 1; c < GS_CONSOLES; c++) {
-            if (windows[c] >= 0 && !running(windows[c], list, n)) {
-                gs_wait(windows[c]);
-                windows[c] = -1;
-                if (shells[c] >= 0)
-                    gs_console(GS_CONSOLE_CLOSE, c);   /* stops the shell and what's on it */
-            }
-            if (shells[c] < 0)
+            if (shells[c] < 0) {
+                windows[c] = handed[c] = false;
                 continue;
+            }
             if (running(shells[c], list, n)) {
                 left++;
                 continue;
@@ -905,25 +946,27 @@ static void session(struct account *a, int index, int count)
             if (gs_wait(shells[c]) == GS_EXIT_LOGOUT)
                 logout = true;
             shells[c] = -1;
+            windows[c] = handed[c] = false;
             gs_console(GS_CONSOLE_CLOSE, c);    /* stops anything left on it */
         }
         if (desktop && !logout) {     /* the list keeps the number of GS/Term windows */
             int open = 0;
             for (int c = 1; c < GS_CONSOLES; c++)
-                open += windows[c] >= 0;
+                open += windows[c];
             note_terms(open);
+            hand_windows(root, &who); /* any not handed yet, or GS/Term again if it ended */
         }
         if (session_letters(a))
             logout = true;
         if (logout || !left)
             break;
 
-        /* GS/Term gone with shells still open (it failed, or was
-         * stopped): the serial line talks again, so the session isn't
-         * lost. */
-        if (term >= 0 && !running(term, list, n)) {
-            gs_wait(term);
-            term = -1;
+        if (cli_screen && !logout)    /* GS/Term ended: started again (hand_windows) */
+            hand_windows(root, &who);
+        /* GS/Term can't run (it ended at once three times): the serial
+         * line talks again, so the session isn't lost. */
+        if (screen_on && gsterm_failures >= 3 && !serial_loud_again) {
+            serial_loud_again = true;
             gs_serial_loud();
         }
     }
@@ -936,20 +979,19 @@ static void session(struct account *a, int index, int count)
             gs_wait(shells[c]);
             shells[c] = -1;
         }
-        if (windows[c] >= 0) {
-            end_term(windows[c]);
-            windows[c] = -1;
-        }
+        windows[c] = handed[c] = false;
     }
     /* GS/Term first: it's the person's too, and ends by itself, tidily,
      * once the shells have closed. */
-    if (term >= 0) {
-        end_term(term);
-        name_terminal(0);
+    if (gsterm >= 0) {
+        end_term(gsterm);
+        gsterm = -1;
     }
+    gsterm_failures = 0;
+    gsterm_cli = false;
     stop_all(&a->uid);
     reopen_file[0] = '\0';
-    if (desktop)
+    if (screen_on)
         tell_desktop(NULL, NULL);
     gs_clear_screen();          /* and anything the session printed on console 0 */
     printf("\n  " C_GREY "Logged out." C_RESET "\n");
