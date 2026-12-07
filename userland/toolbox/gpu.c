@@ -74,6 +74,39 @@ bool tb_set_gpu_painter(tb_window *w, void (*paint)(const struct tb_gpu_frame *f
     return true;
 }
 
+/* ---- Frames (tb_want_frames) ---- */
+
+enum { FRAME_IDLE_MS = 100 };       /* a frame not answered: asked again this often */
+
+bool tb_want_frames(tb_window *w, bool on)
+{
+    if (!w || !tbx_graphics)
+        return false;
+    w->want_frames = on;
+    w->frame_due = on;              /* the first as soon as a picture is free */
+    return true;
+}
+
+bool tbgpu_frame(struct tb_event *e, u64 now, u64 *wait)
+{
+    *wait = TB_FOREVER;
+    for (tb_window *w = tbw_back(); w; w = w->next) {
+        if (!w->want_frames || !w->shown || !tbg_frame_free(w))
+            continue;               /* a frame on its way: its picture coming back asks */
+        if (w->frame_due || now - w->frame_at >= FRAME_IDLE_MS) {
+            w->frame_due = false;
+            w->frame_at = now;
+            e->kind = TB_EVENT_FRAME;
+            e->window = w;
+            return true;
+        }
+        u64 left = w->frame_at + FRAME_IDLE_MS - now;
+        if (left < *wait)
+            *wait = left;
+    }
+    return false;
+}
+
 bool tbgpu_wanted(const tb_window *w)
 {
     return w && w->gpu_paint && started == 1;

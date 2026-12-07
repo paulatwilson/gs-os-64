@@ -270,13 +270,17 @@ void gs_app_box_name_for(char name[GS_BOX_NAME], const gs_id *person, const u8 *
  * exists goes by its id, so it's still found if it moves before it's
  * opened (question 67); one that doesn't exist yet goes as its full path
  * (question 72). With no files the letter just says "come forward"
- * (question 68). Letters go to `box`, an app's letterbox; the Toolbox
- * takes them in (TB_EVENT_OPEN). GS_ERR_TOO_BIG for a path that doesn't
- * fit a letter. */
+ * (question 68). Words that start with '-' (options) go first, in one
+ * letter of their own, as they were given (desktop-spec, question 116:
+ * "open GS/Term for shell 3" is `--shell=3`). Letters go to `box`, an
+ * app's letterbox; the Toolbox takes them in (TB_EVENT_OPEN, and
+ * TB_EVENT_OPTION for the words). GS_ERR_TOO_BIG for a path, or words,
+ * that don't fit a letter. */
 #define GS_HANDOVER_MAGIC  0x4e45504fu       /* "OPEN" */
 #define GS_HANDOVER_FRONT  0                 /* no files: come forward */
 #define GS_HANDOVER_IDS    1                 /* `count` files by id */
 #define GS_HANDOVER_PATH   2                 /* one file that doesn't exist yet */
+#define GS_HANDOVER_WORDS  3                 /* `count` options, in `path`, each ending in '\0' */
 #define GS_HANDOVER_MAX_IDS 15
 struct gs_handover {
     u32 magic;
@@ -288,6 +292,10 @@ struct gs_handover {
     };
 };
 int  gs_hand_over(const char *box, int argc, char **argv);
+/* The program at `path` already running for this person: hands it argv
+ * (gs_hand_over) and gives its task id; GS_ERR_NOT_FOUND if it isn't
+ * running. gs_spawn_on_desktop starts it if it isn't. */
+int  gs_hand_to_running(const char *path, int argc, char **argv);
 
 /* ---- The Scrap: copy and paste between programs (desktop-spec, step 6) ----
  * Each person has one Scrap, kept in memory by System/Scrap, which login

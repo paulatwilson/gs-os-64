@@ -40,16 +40,9 @@ int gs_spawn_on_desktop(const char *path, int argc, char **argv)
 {
     /* Already running for this person: hand it the files (handover.c).
      * If it ends just before the letter goes, start a new one after all. */
-    struct gs_file_info app;
-    char box[GS_BOX_NAME];
-    if (gs_info(path, &app) == GS_OK && gs_app_box_name(box, app.id) == GS_OK) {
-        int running = gs_box_owner(box);
-        if (running > 0) {
-            int err = gs_hand_over(box, argc, argv);
-            if (err != GS_ERR_NOT_FOUND)
-                return err < 0 ? err : running;
-        }
-    }
+    int running = gs_hand_to_running(path, argc, argv);
+    if (running != GS_ERR_NOT_FOUND)
+        return running;
     return (int)call4(GS_CALL_SPAWN, (u64)path, (u64)argc, (u64)argv, GS_SPAWN_DESKTOP);
 }
 

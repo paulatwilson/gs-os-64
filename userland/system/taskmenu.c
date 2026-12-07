@@ -22,6 +22,7 @@
  * pops up the text menu there (the kernel says where each came from). */
 
 #include "toolbox.h"
+#include "gsterm.h"
 
 #define WIDTH 48               /* the window's content */
 #define LIST_ROWS 13           /* the heading and 12 rows */
@@ -267,6 +268,24 @@ static void open_task_manager(void)
     gs_spawn_on_desktop(path, 1, args);
 }
 
+/* Return on the Shells tab (question 116): open GS/Term for that shell,
+ * as `open` hands any running app a file, so its window comes forward;
+ * GS/Term switches the kernel's front console too. With no GS/Term (a
+ * session without a screen), the console comes to the front itself. */
+static void bring_forward(int console)
+{
+    struct gs_volume_info v;
+    char path[300], word[16];
+    snprintf(word, sizeof(word), GSTERM_SHELL "%d", console);
+    char *args[] = { "gsterm", word, NULL };
+    if (gs_volume(&v) == GS_OK) {
+        snprintf(path, sizeof(path), "/%s/System/gsterm", v.name);
+        if (gs_hand_to_running(path, 2, args) >= 0)
+            return;
+    }
+    gs_console(GS_CONSOLE_SWITCH, console);
+}
+
 int main(int argc, char **argv)
 {
     /* Login's: --wait (waits for Ctrl-T) or --desktop (the same, opening
@@ -322,7 +341,7 @@ int main(int argc, char **argv)
         tb_stop_timer(timer);
         tb_end();
         if (switch_to)
-            gs_console(GS_CONSOLE_SWITCH, switch_to);
+            bring_forward(switch_to);
         if (!waiting)
             return 0;
     }

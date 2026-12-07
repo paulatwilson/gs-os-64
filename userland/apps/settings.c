@@ -275,7 +275,7 @@ static void build_file_colours(void)
     int p = PANEL_FILES;
     label(p, 1, "File Colours", TB_WHITE);
     label(p, 3, "The colour each type shows in, in cat.", TB_GREY);
-    static const int widths[] = { 12 };
+    static const int widths[] = { 12, 0 };
     types_list = add(p, tb_new_list(win, 5, PANEL_COL, GS_FILE_TYPES, 12, NULL, widths));
     tb_list_set_count(types_list, GS_FILE_TYPES);
     tb_list_set_row(types_list, 0, "Folders");
@@ -442,10 +442,10 @@ static void build_apps(void)
     int p = PANEL_APPS;
     label(p, 1, "Apps", TB_WHITE);
     label(p, 2, "Who may run each app. This is for everyone.", TB_GREY);
-    static const int widths[] = { 26 };
+    static const int widths[] = { 26, 0 };
     apps_list = add(p, tb_new_list(win, 3, PANEL_COL, 6, PANEL_COLS, NULL, widths));
     apps_status = label(p, 9, "", 0);
-    static const int run_widths[] = { 14 };
+    static const int run_widths[] = { 14, 0 };
     runs_list = add(p, tb_new_list(win, 10, PANEL_COL, 3, 22, NULL, run_widths));
     remove_button = add(p, tb_new_button(win, 10, PANEL_COL + 24, "Remove", 0));
     open_button = add(p, tb_new_button(win, 11, PANEL_COL + 24, "Anyone Can Run It", 0));
@@ -620,7 +620,7 @@ static void make_window(void)
     quit_item = tb_add_item(file_menu, "Quit", 'Q', 0);
     tb_set_menu_bar(win, &file_menu, 1);
 
-    static const int widths[] = { SIDEBAR_COLS };
+    static const int widths[] = { SIDEBAR_COLS, 0 };
     sidebar = tb_new_list(win, 1, 1, PANELS, SIDEBAR_COLS, NULL, widths);
     tb_list_set_count(sidebar, PANELS);
     for (int i = 0; i < PANELS; i++)

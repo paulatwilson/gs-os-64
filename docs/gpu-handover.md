@@ -321,3 +321,38 @@ What's left in a scrolled frame (about 1 to 2 ms of ground) is copying kept tile
 **Temporary, take out at the end of step 4** (as well as bit 2's list): `OT_SCROLLED`, `OT_AHEAD` and the "max" and "scrolled" figures in `times.h`; `OT_NO_AHEAD` in `ground_ring()` (`oceanus.c`). Test helpers (not in the source): `build/gpu-tests/oc/mkdisk0.sh` (the "before" build, `build/octimes0`) and `steps-z3.py` (`steps-z.py` with scrolling at 3x).
 
 **Next:** frame pacing (draw as soon as a picture is free, the game's clock kept apart), then Rex Rocket's sprites (bit 4), then docs (bit 5).
+
+### Frame pacing, done and tested (7 Dec 2026)
+
+Decided (Paul, 7 Dec 2026): **A, a frame event**. A game calls `tb_want_frames(window, true)` and gets `TB_EVENT_FRAME` whenever the window can take its next frame (not the painter called again, not a faster timer).
+
+**Window server** (small, add-only, `windowserver.c`): a picture shown over is handed back (WS_FREE) **after the screen has been drawn** with the new one, not when the SHOW letter comes. Before, a program drawing as soon as a picture was free would have run flat out, with most frames never reaching the screen. Now "free" means the screen is ready for more, so drawing as soon as one is free is paced by the screen. `struct window` gained `free_due` and `free_pair` (the pair it belongs to, so a note about an old pair is still ignored); `send_frees()` runs after `paint()` at the end of each turn of the main loop, whether or not anything was drawn; a resize's first SHOW forgets it (the old pair's). Every program gets its picture back a little later (one screen drawing); nothing else changes. `windowserver.h` says so (step 3 of "how a window works").
+
+**Toolbox** (add-only):
+- `toolbox.h`: `TB_EVENT_FRAME` (last in the list), `tb_want_frames(w, on)` (false with no desktop), and "Games: frames" (how to use it, and to keep the game's clock apart: move it on by real time).
+- `gpu.c`: `tb_want_frames`, `tbgpu_frame`: for a window that wants frames, is shown, and has a picture free, a FRAME if a picture came back since its last one; if a frame isn't answered (paused, in the background), one every 100 ms (`FRAME_IDLE_MS`) until one is, so frames never stop.
+- `event.c`: `next_event` asks `tbgpu_frame` after painting (so the picture just asked for is on its way first), and sleeps no longer than its wait.
+- `graphics.c`: `tbg_frame_free`; in `take_news`, a picture coming back for a window that wants frames sets `frame_due` and wakes `tb_next_event` (`TBX_NOTHING`). Without that, `tbg_wait` painted and went back to sleep, and frames stopped until the next key.
+- `tb_private.h`: `want_frames`, `frame_due`, `frame_at` in `tb_window`.
+
+**Oceanus**: `tb_want_frames(window, true)`; a FRAME for its window does what its 33 ms timer did (the colony's clock was already real time, capped at 250 ms a step). The timer stays only when there's no desktop. The reports window is redrawn every 500 ms by time (it was every 15 frames).
+
+**Tested** (3D QEMU, as before):
+- Oceanus: GPU against CPU 0.26% of dots differ (the same). Zoom, 3x scroll, resize and quit twice: right pictures, 378 MB free each time, no crash. With the window server on the CPU it's paced too (37 to 38 a second).
+- GS Edit types and Rex Rocket (still on its timer) animates as before.
+
+**Times** (night, 2560 x 1440):
+
+| | 33 ms timer | Paced |
+|---|---|---|
+| Frame Times, still | 30 a second, show 12 to 15, slowest 18 to 27 | 37 a second, show 12, slowest 17 |
+| Frame Times, scrolling | 30 a second | 30 a second, slowest 34 |
+| Oceanus, frames a second (its own count) | 30 to 33 | 34 to 39 |
+| Oceanus paint, still | 0.6 to 1.0 ms | 0.75 to 0.9 ms |
+| Scrolled frame, paint | 2.1 to 2.8 ms | 1.6 to 2.8 ms (one window of 100 frames: 7) |
+
+Why 37, not 60: the window server's "show" is 12 ms of its own on the 3D QEMU, and the QEMU has one CPU, so the game's frame, the drawing ahead and the window server's drawing take turns. The QEMU's own display may also wait for the Mac's screen. Times while scrolling vary more than before: the Mac was busy (load average 22 to 27) during some runs, and on one CPU the window server's 12 ms can land in the middle of Oceanus' work, which wall-clock times count.
+
+**Found, not ours:** GS Edit sometimes shows the last two keys typed only when the next key comes (typed "hello pacing", saw "hello paci" 2 seconds later). It happens the same with the window server handing pictures back at once (checked with a build that does), so it was there before frame pacing.
+
+**Next:** Rex Rocket's sprites (bit 4), using frames too; then docs (bit 5); take the timing code out at the end of step 4.

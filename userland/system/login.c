@@ -466,8 +466,9 @@ static bool running(int id, const struct gs_task_info *list, int n)
 /* Hands GS/Term the shells with windows it hasn't been given. If it isn't
  * running (none yet, or it ended with shells open), it's started with all
  * of them, as the person, with no console of its own (question 89);
- * otherwise each goes in a letter (gsterm.h), tried again next time if
- * its letterbox isn't open yet. */
+ * otherwise each is handed over as `open` hands an app a file (`--shell=N`,
+ * gsterm.h, question 116), tried again next time if its letterbox isn't
+ * open yet. */
 static void hand_windows(const char *root, struct gs_identity *who)
 {
     struct gs_task_info list[32];
@@ -486,13 +487,13 @@ static void hand_windows(const char *root, struct gs_identity *who)
     if (!wanted || gsterm_failures >= 3)
         return;
     if (gsterm < 0) {
-        char path[400], numbers[GS_CONSOLES][8];
+        char path[400], words[GS_CONSOLES][16];
         char *args[GS_CONSOLES + 2] = { "gsterm", gsterm_cli ? "--cli" : "--window" };
         int count = 2;
         for (int c = 1; c < GS_CONSOLES; c++)
             if (windows[c]) {
-                snprintf(numbers[c], sizeof(numbers[c]), "%d", c);
-                args[count++] = numbers[c];
+                snprintf(words[c], sizeof(words[c]), GSTERM_SHELL "%d", c);
+                args[count++] = words[c];
             }
         path_join(path, sizeof(path), root, "System/gsterm");
         who->console = GS_CONSOLE_DESKTOP;
@@ -516,8 +517,10 @@ static void hand_windows(const char *root, struct gs_identity *who)
     for (int c = 1; c < GS_CONSOLES && gsterm_box[0]; c++) {
         if (!windows[c] || handed[c])
             continue;
-        struct gsterm_letter l = { GSTERM_SHOW, (u32)c };
-        handed[c] = gs_box_post(gsterm_box, &l, sizeof(l)) == GS_OK;
+        char word[16];
+        snprintf(word, sizeof(word), GSTERM_SHELL "%d", c);
+        char *args[] = { "gsterm", word, NULL };
+        handed[c] = gs_hand_over(gsterm_box, 2, args) == GS_OK;
     }
 }
 

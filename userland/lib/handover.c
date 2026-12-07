@@ -20,8 +20,26 @@ int gs_hand_over(const char *box, int argc, char **argv)
 {
     struct gs_handover h;
     memset(&h, 0, sizeof(h));
+    /* The options first, in a letter of their own (question 116). */
+    h.kind = GS_HANDOVER_WORDS;
+    usize used = 0;
+    int err;
+    for (int i = 1; i < argc; i++) {
+        usize n = strlen(argv[i]) + 1;
+        if (argv[i][0] != '-')
+            continue;
+        if (used + n > sizeof(h.path))
+            return GS_ERR_TOO_BIG;
+        memcpy(h.path + used, argv[i], n);
+        used += n;
+        h.count++;
+    }
+    bool words = h.count > 0;
+    if (words && (err = post(box, &h)) != GS_OK)
+        return err;
+    memset(&h, 0, sizeof(h));
     h.kind = GS_HANDOVER_IDS;
-    int files = 0, err;
+    int files = 0;
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (arg[0] == '-' || arg[0] == '\0')
@@ -56,9 +74,22 @@ int gs_hand_over(const char *box, int argc, char **argv)
     }
     if (h.count)
         return post(box, &h);
-    if (!files) {
+    if (!files && !words) {
         h.kind = GS_HANDOVER_FRONT;
         return post(box, &h);
     }
     return GS_OK;
+}
+
+int gs_hand_to_running(const char *path, int argc, char **argv)
+{
+    struct gs_file_info app;
+    char box[GS_BOX_NAME];
+    if (gs_info(path, &app) != GS_OK || gs_app_box_name(box, app.id) != GS_OK)
+        return GS_ERR_NOT_FOUND;
+    int running = gs_box_owner(box);
+    if (running <= 0)
+        return GS_ERR_NOT_FOUND;
+    int err = gs_hand_over(box, argc, argv);
+    return err < 0 ? err : running;
 }

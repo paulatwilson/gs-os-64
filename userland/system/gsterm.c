@@ -1447,9 +1447,11 @@ static bool shells_open(void)
  * On the desktop each person has one GS/Term, a Toolbox program with a
  * window for each of their shells (question 107), as GS Edit has one for
  * each document. Login starts it, as the person (question 89), with
- * `gsterm --window N...`, and hands it each shell after that in a letter
- * (gsterm.h). If it ends with shells still open, login starts it again
- * and the windows come back, each with its shell's record.
+ * `gsterm --window --shell=N...`, and hands it each shell after that as
+ * `open` hands an app a file (gs_hand_over, question 116; gsterm.h);
+ * Task Manager's Shells tab does the same to bring one forward. If it
+ * ends with shells still open, login starts it again and the windows
+ * come back, each with its shell's record.
  *
  *   - Each window is a Toolbox painter window of the terminal kind
  *     (TB_WINDOW_TERMINAL): every key but the system key's comes as the
@@ -1672,6 +1674,7 @@ static void shell_open(int c)
     struct shell *s = &shells[c];
     if (s->console) {
         tb_show_window(s->w);
+        gs_console(GS_CONSOLE_SWITCH, c);      /* the serial line and Ctrl-T follow */
         return;
     }
     use(NULL);
@@ -1784,6 +1787,19 @@ static void paste(void)
     gs_scrap_done(&s);
 }
 
+/* One of our words, from argv or handed over (gsterm.h): --shell=N
+ * opens console N's window, or brings it forward. Others are ignored. */
+static void take_word(const char *word)
+{
+    usize n = strlen(GSTERM_SHELL);
+    if (strncmp(word, GSTERM_SHELL, n) != 0)
+        return;
+    int c = 0;
+    for (const char *d = word + n; *d >= '0' && *d <= '9'; d++)
+        c = c * 10 + (*d - '0');
+    shell_open(c);
+}
+
 /* One event from the Toolbox. */
 static void window_event(const tb_event *e)
 {
@@ -1821,15 +1837,9 @@ static void window_event(const tb_event *e)
             sized(s, (e->columns + 4) * 8 * scale, (e->rows + 2) * 16 * scale);
         }
         return;
-    case TB_EVENT_LETTER: {
-        struct gsterm_letter l;
-        if (e->count >= (int)sizeof(l)) {
-            memcpy(&l, e->bytes, sizeof(l));
-            if (l.kind == GSTERM_SHOW)
-                shell_open((int)l.console);
-        }
+    case TB_EVENT_OPTION:
+        take_word(e->path);                        /* --shell=N, from login or Task Manager */
         return;
-    }
     }
 }
 
@@ -1877,12 +1887,8 @@ static int window_main(int argc, char **argv, bool cli_mode)
     edit_menu = tb_new_menu("Edit");
     item_paste = tb_add_item(edit_menu, "Paste", 'V', 0);
 
-    for (int i = 0; i < argc; i++) {
-        int n = 0;
-        for (const char *d = argv[i]; *d >= '0' && *d <= '9'; d++)
-            n = n * 10 + (*d - '0');
-        shell_open(n);
-    }
+    for (int i = 0; i < argc; i++)
+        take_word(argv[i]);
     u8 *bytes = malloc(MIRROR_READ);
     if (!bytes)
         return 1;

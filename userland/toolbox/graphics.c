@@ -77,6 +77,7 @@ static int box = -1;
 static char box_name[GS_BOX_NAME];
 static u32 next_number = 1;         /* 0 is the alert */
 static tb_window *server_front;     /* the one the window server says is in front */
+static tb_window *asked_front;      /* one we asked to bring forward, not yet answered */
 static struct tbg_window alert_win;
 static bool stopped;                /* refused, or the window server has gone */
 
@@ -149,24 +150,6 @@ bool tbg_typed(const char **bytes, int *count, tb_window **w)
     return true;
 }
 
-/* Letters from system programs we don't know (TB_EVENT_LETTER). */
-#define LETTERS 8
-static struct { u32 n; char b[GS_MESSAGE_MAX]; } letters[LETTERS];
-static int letter_head, letter_count;
-static char letter_now[GS_MESSAGE_MAX];
-
-bool tbg_next_letter(const char **bytes, int *count)
-{
-    if (!letter_count)
-        return false;
-    memcpy(letter_now, letters[letter_head].b, letters[letter_head].n);
-    *bytes = letter_now;
-    *count = (int)letters[letter_head].n;
-    letter_head = (letter_head + 1) % LETTERS;
-    letter_count--;
-    return true;
-}
-
 /* ---- Starting and ending ---- */
 
 bool tbg_start(void)
@@ -233,6 +216,11 @@ bool tbg_on_gpu(const tb_window *w)
     return w->gfx && !w->gfx->ws_cpu;
 }
 
+bool tbg_frame_free(const tb_window *w)
+{
+    return w->gfx && w->gfx->open && gs_window_back(&w->gfx->gw) >= 0;
+}
+
 void tbg_forget(tb_window *w)
 {
     tbgpu_forget(w);
@@ -243,6 +231,8 @@ void tbg_forget(tb_window *w)
     }
     if (server_front == w)
         server_front = NULL;
+    if (asked_front == w)
+        asked_front = NULL;
 }
 
 /* ---- Painting ---- */
@@ -568,7 +558,7 @@ void tbg_paint_and_send(void)
         m.kind = WINDOWSERVER_FRONT;
         m.window = front->gfx->number;
         gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
-        server_front = front;
+        server_front = asked_front = front;
     }
 
     /* The alert: its own window, over the front one. */
@@ -697,14 +687,6 @@ static void collect(void)
         u32 number;
         struct ws_event ev[WS_WINDOW_EVENTS_MAX];
         int n = gs_window_events(&m, &number, ev);
-        if (n < 0 && (m.from_who & GS_WHO_SYSTEM) && m.length && letter_count < LETTERS &&
-            m.from_task != gs_box_owner(WINDOWSERVER_BOX)) {
-            int at = (letter_head + letter_count) % LETTERS;   /* a system program's own letter */
-            letters[at].n = m.length < GS_MESSAGE_MAX ? m.length : GS_MESSAGE_MAX;
-            memcpy(letters[at].b, m.data, letters[at].n);
-            letter_count++;
-            continue;
-        }
         for (int i = 0; i < n && news_count < NEWS; i++) {
             int at = (news_head + news_count) % NEWS;
             news[at].window = number;
@@ -714,11 +696,30 @@ static void collect(void)
     }
 }
 
-bool tbg_next_open(char path[GS_PATH_MAX])
+int tbg_next_open(char path[GS_PATH_MAX])
 {
     while (handover_count) {
         struct gs_handover *h = &handovers[handover_head];
         bool given = false;
+        if (h->kind == GS_HANDOVER_WORDS) {
+            /* The options, one at a time (question 116); handover_at is
+             * how far through the words we are. */
+            h->path[sizeof(h->path) - 1] = '\0';
+            const char *word = h->path + handover_at;
+            bool last = handover_at >= (int)sizeof(h->path) - 1 || !*word;
+            if (!last) {
+                strlcpy(path, word, GS_PATH_MAX);
+                handover_at += (int)strlen(word) + 1;
+            }
+            if (last || handover_at >= (int)sizeof(h->path) - 1 || !h->path[handover_at]) {
+                handover_head = (handover_head + 1) % HANDOVERS;
+                handover_count--;
+                handover_at = 0;
+            }
+            if (!last)
+                return TB_EVENT_OPTION;
+            continue;
+        }
         if (h->kind == GS_HANDOVER_PATH) {
             h->path[sizeof(h->path) - 1] = '\0';
             strlcpy(path, h->path, GS_PATH_MAX);
@@ -747,9 +748,9 @@ bool tbg_next_open(char path[GS_PATH_MAX])
             handover_at = 0;
         }
         if (given)
-            return true;
+            return TB_EVENT_OPEN;
     }
-    return false;
+    return 0;
 }
 
 /* One piece of the window server's news: true if it gave `in`. */
@@ -783,6 +784,11 @@ static bool take_news(struct tbx_input *in)
         g->ws_cpu = !(e.y & WS_FREE_GPU);
     if (gs_window_note(&g->gw, &e)) {   /* a picture is free again */
         tbx_invalidate();
+        if (w && w->want_frames) {      /* tb_want_frames: back to tb_next_event for its next frame */
+            w->frame_due = true;
+            in->kind = TBX_NOTHING;
+            return true;
+        }
         return false;
     }
     switch (e.kind) {
@@ -886,6 +892,18 @@ static bool take_news(struct tbx_input *in)
         tbw_cancel_click();
         w->background = false;
         server_front = w;
+        if (e.code == WS_FRONT_ASKED) {
+            asked_front = NULL;
+        } else if (asked_front && asked_front != w) {
+            /* The window server's own news, from before our asking came to
+             * it (another program's window closing, say), come after we
+             * asked (desktop-spec, question 116): don't follow it; ask
+             * again, so ours stays in front. Once only, in case ours was
+             * refused. */
+            asked_front = NULL;
+            tbx_invalidate();
+            return false;
+        }
         if (w == tb_front_window())
             return false;
         if (e.code == WS_FRONT_ASKED) {

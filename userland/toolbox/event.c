@@ -28,7 +28,7 @@ static int mouse_x, mouse_y;
 #define QUEUE 16
 static tb_event queue[QUEUE];
 static int queue_head, queue_count;
-static char open_path[GS_PATH_MAX];   /* TB_EVENT_OPEN's path */
+static char open_path[GS_PATH_MAX];   /* TB_EVENT_OPEN's path, TB_EVENT_OPTION's word */
 
 static void push(const tb_event *e)
 {
@@ -363,15 +363,15 @@ static bool next_event(tb_event *e, u64 timeout_ms)
         tbc_pill_tick();                 /* a scroll pill to fade */
         tbs_tick();                      /* or paging, the button held */
         tbx_paint_and_send();
+        /* A game's next frame (tb_want_frames): after painting, so the
+         * picture it was asked for is on its way first. */
+        u64 frame_wait = TB_FOREVER;
+        if (tbx_graphics && tbgpu_frame(e, gs_uptime(), &frame_wait))
+            return true;
         /* A file handed to us by `open`: after painting, so each file's
          * window is on the desktop before the next is opened. */
-        if (tbx_graphics && tbg_next_open(open_path)) {
-            e->kind = TB_EVENT_OPEN;
+        if (tbx_graphics && (e->kind = tbg_next_open(open_path)) != 0) {
             e->path = open_path;
-            return true;
-        }
-        if (tbx_graphics && tbg_next_letter(&e->bytes, &e->count)) {
-            e->kind = TB_EVENT_LETTER;
             return true;
         }
 
@@ -389,6 +389,8 @@ static bool next_event(tb_event *e, u64 timeout_ms)
         u64 paging = tbs_wait();
         if (paging < wait)
             wait = paging;
+        if (frame_wait < wait)
+            wait = frame_wait;
         struct tbx_input in;
         tbx_wait(wait, &in);
         int key = in.key;

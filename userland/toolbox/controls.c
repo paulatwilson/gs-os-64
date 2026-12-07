@@ -478,7 +478,7 @@ tb_control *tb_new_list(tb_window *w, int row, int col, int rows, int cols,
         c->headings = tbx_strdup(headings);
     c->sort_column = -1;
     c->target = -1;
-    /* As many columns as there are widths, up to the last (0 or not). */
+    /* As many columns as there are widths before the closing 0. */
     c->ncolumns = 1;
     if (widths) {
         int n = 0;
@@ -981,15 +981,23 @@ static int cells_in(const char *s)
 
 static int last_column_width(const tb_control *l)
 {
-    int last = l->ncolumns - 1, most = 1;
+    /* A list made with widths has one more column than widths, for the
+     * last cell of each row; a row with no more cells leaves it empty, and
+     * then it takes no room at all. Otherwise a one-column list whose
+     * width is the whole view would always look one column too wide. */
+    int last = l->ncolumns - 1, most = 0;
     char text[128];
     if (l->headings) {
         cell_text(l->headings, last, text, sizeof(text));
-        most = cells_in(text) + 2;       /* room for the sort mark */
+        int n = cells_in(text);
+        if (n > 0)
+            most = n + 2;                /* room for the sort mark */
     }
     for (int i = 0; i < l->count; i++) {
         cell_text(l->items[i].text, last, text, sizeof(text));
-        int n = cells_in(text) + 1;
+        int n = cells_in(text);
+        if (n > 0)
+            n++;                         /* a cell of padding after the words */
         if (n > most)
             most = n;
     }
@@ -1001,7 +1009,10 @@ static int last_column_width(const tb_control *l)
 /* Cells across all the columns, as if the list were wide enough. */
 static int list_full_width(const tb_control *l)
 {
-    int width = 1 + last_column_width(l);
+    /* Rows start one cell in from the left edge and each column draws one
+     * cell fewer than its width, so the widths add up to the room a row
+     * needs: no extra cell on top. */
+    int width = last_column_width(l);
     for (int i = 0; i < l->ncolumns - 1; i++)
         width += l->widths[i];
     return width;

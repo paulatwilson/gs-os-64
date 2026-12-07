@@ -447,6 +447,11 @@ struct window {
     u32 *next_pics[2];
     u32  next_w, next_h;
     u32  pair;                           /* PICTURES letters had: WS_FREE's x */
+    /* A picture shown over, handed back (WS_FREE) once the screen has
+     * been drawn with the new one (send_frees), so a program drawing as
+     * soon as a picture is free is paced by the screen: 1 + which, or 0. */
+    u8   free_due;
+    u32  free_pair;
     struct ws_size_rules rules;          /* step_w 0: not resizable */
     /* Zooming (windowserver.h, "Resizing"): your size and place, kept
      * while it's zoomed; and the size from Windows.ini, in steps, until
@@ -1586,8 +1591,11 @@ static bool front_asked;
 
 static void set_front(int i)
 {
-    if (front == i)
+    if (front == i) {
+        if (i >= 0 && front_asked)           /* answer every asking (question 116) */
+            tell(&windows[i], WS_FRONT, WS_FRONT_ASKED, 0, 0, NULL, 0);
         return;
+    }
     peek_end();
     if (open_menu > 0)
         close_menus();                   /* the bar's menus are the old front window's */
@@ -1981,6 +1989,7 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         /* The first picture of a new size: the old pair goes (the program
          * has let go of it already, so it's freed now). */
         wsgpu_forget(i);
+        w->free_due = 0;                     /* the old pair's: gone */
         for (int k = 0; k < 2; k++) {
             gs_share_drop(w->shares[k]);
             w->shares[k] = w->next_shares[k];
@@ -2015,8 +2024,24 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         damage(inside_x(w) + x, inside_y(w) + y, wd, ht);
         wsgpu_changed(i, x, y, wd, ht);
     }
-    if (old >= 0 && old != w->shown)
-        tell(w, WS_FREE, (u16)old, (i32)w->pair, gpu_showing ? WS_FREE_GPU : 0, NULL, 0);
+    if (old >= 0 && old != w->shown) {
+        if (w->free_due)                     /* shown again before the screen was drawn */
+            tell(w, WS_FREE, (u16)(w->free_due - 1), (i32)w->free_pair, gpu_showing ? WS_FREE_GPU : 0, NULL, 0);
+        w->free_due = (u8)(old + 1);
+        w->free_pair = w->pair;
+    }
+}
+
+/* After painting: the pictures shown over are free again. */
+static void send_frees(void)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++) {
+        struct window *w = &windows[i];
+        if (!w->used || !w->free_due)
+            continue;
+        tell(w, WS_FREE, (u16)(w->free_due - 1), (i32)w->free_pair, gpu_showing ? WS_FREE_GPU : 0, NULL, 0);
+        w->free_due = 0;
+    }
 }
 
 /* WINDOWSERVER_PICTURES: a resized window's new pair (windowserver.h,
@@ -3685,7 +3710,13 @@ static void window_letter(const struct gs_message *m, u32 kind)
                 if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0)
                     zoom(&windows[i]);
             } else if (kind == WINDOWSERVER_FRONT) {
-                if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0) {
+                /* With a dialog up, the dialog comes forward instead, as
+                 * for a click; either way the program hears an answer, so
+                 * the Toolbox knows its asking is done (question 116). */
+                int dialog = modal_for(windows[i].task, i);
+                if (dialog >= 0)
+                    i = dialog;
+                if (windows[i].shown >= 0) {
                     front_asked = true;
                     set_front(i);
                     front_asked = false;
@@ -4245,5 +4276,6 @@ int main(int argc, char **argv)
         if (saver_wait(gs_uptime()) == 0)
             start_saver();
         paint();                       /* whatever changed on the desktop */
+        send_frees();                  /* then the pictures shown over */
     }
 }

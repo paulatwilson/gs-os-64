@@ -116,7 +116,9 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
  *      (gs_window_show). The window appears at its first SHOW.
  *   3. The window server shows that picture from then on and gives the
  *      one it showed before back (a WS_FREE event), so the program never
- *      draws into a picture that's on the screen.
+ *      draws into a picture that's on the screen. It gives it back once
+ *      the screen has been drawn with the new one, so a program drawing
+ *      as soon as a picture is free is paced by the screen.
  *   4. Keys go to the front window; clicks inside the front window go to
  *      its program, with x and y measured from the inside's top left, in
  *      dots. A click inside a window at the back only brings it forward.

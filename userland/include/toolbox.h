@@ -114,9 +114,12 @@ enum {
     TB_EVENT_TYPED,     /* a key in a TB_WINDOW_TERMINAL window: `bytes` and
                            `count`, as a terminal sends it (Ctrl-C is 3, Up is
                            ESC [ A); `window` the window */
-    TB_EVENT_LETTER,    /* desktop: a letter from a system program the Toolbox
-                           doesn't know, in this app's letterbox: `bytes` and
-                           `count` (good until the next event) */
+    TB_EVENT_OPTION,    /* desktop: `open` gave this running copy an option, a
+                           word starting with '-', as it'd come in argv: `path`
+                           (good until the next event). Before any files given
+                           with it (desktop-spec, question 116) */
+    TB_EVENT_FRAME,     /* desktop, after tb_want_frames: `window` can take its
+                           next frame now (see "Games: frames" below) */
 };
 
 typedef struct tb_event {
@@ -136,8 +139,9 @@ typedef struct tb_event {
     int x, y;           /* TB_EVENT_MOUSE, TB_EVENT_CONTEXT: the pointer, in points
                            from the top left of the window's surface (where a
                            painter's canvas starts) */
-    const char *path;   /* TB_EVENT_OPEN: the file (good until the next event) */
-    const char *bytes;  /* TB_EVENT_TYPED, TB_EVENT_LETTER */
+    const char *path;   /* TB_EVENT_OPEN: the file; TB_EVENT_OPTION: the word
+                           (good until the next event) */
+    const char *bytes;  /* TB_EVENT_TYPED */
     int count;
 } tb_event;
 
@@ -322,6 +326,33 @@ void tb_scroll_layer(tb_layer *l, const struct gs_rect *view, i32 x, i32 y);
 bool tb_layer_part(tb_layer *l, struct tb_layer_part *p);
 bool tb_set_gpu_painter(tb_window *w, void (*paint)(const struct tb_gpu_frame *f));
 bool tb_window_on_gpu(const tb_window *w);       /* is its next frame drawn by the GPU? */
+
+/* ---- Games: frames ----
+ *
+ * A game draws each frame as soon as the screen can take it, not on a
+ * timer. After tb_want_frames(window, true), TB_EVENT_FRAME comes for the
+ * window whenever one of its two pictures is free: the window server
+ * hands one back once the screen has been drawn with the other, so frames
+ * come as fast as the screen shows them, and none is drawn for nothing.
+ * Answer each with tb_redraw_window. If a frame isn't answered (paused,
+ * in the background), they come 10 times a second until one is.
+ *
+ * Keep the game's clock apart from frames: move it on by the real time
+ * since the last frame (gs_uptime), so the game runs at the same speed
+ * however many frames a second there are.
+ *
+ *     tb_want_frames(window, true);      false: no desktop, use a timer
+ *     while (tb_next_event(&e, TB_FOREVER)) {
+ *         if (e.kind == TB_EVENT_FRAME && e.window == window) {
+ *             u64 now = gs_uptime();
+ *             move the game on by now - last; last = now;
+ *             tb_redraw_window(window);
+ *         }
+ *         ...
+ *     }
+ *
+ * Works the same with or without a GPU painter. */
+bool tb_want_frames(tb_window *w, bool on);
 tb_layer *tb_new_layer(tb_window *w, int flags);
 void tb_dispose_layer(tb_layer *l);
 /* The layer's dots to draw into with Ink: only in the GPU painter. */
@@ -455,7 +486,8 @@ tb_control *tb_new_label(tb_window *w, int row, int column, int columns, const c
 tb_control *tb_new_tabs(tb_window *w, int row, int column, const char *names);   /* "Tasks|Shells" */
 tb_control *tb_new_bar(tb_window *w, int row, int column, int columns);          /* value 0 to 100 */
 /* A list. `headings` is "Task|State|CPU" (or NULL for none); `widths`
- * gives each column's width, the last column taking what's left. */
+ * gives each column's width, ending with 0, and the last column takes
+ * what's left. */
 tb_control *tb_new_list(tb_window *w, int row, int column, int rows, int columns,
                         const char *headings, const int *widths);
 

@@ -231,6 +231,9 @@ struct tb_window {
     struct tbg_window *gfx;         /* graphics: its window on the desktop, or NULL */
     void (*gpu_paint)(const struct tb_gpu_frame *);   /* tb_set_gpu_painter, or NULL */
     tb_layer *layers;               /* tb_new_layer's, newest first */
+    bool want_frames;               /* tb_want_frames */
+    bool frame_due;                 /* a picture came back since its last TB_EVENT_FRAME */
+    u64  frame_at;                  /* when its last TB_EVENT_FRAME was sent */
 };
 
 /* ---- Menus (menu.c) ---- */
@@ -450,7 +453,6 @@ struct tbx_input {
  * (Ctrl-Q is 17), passing by the menus and the controls. */
 #define TBX_PLAIN_CTRL 0x20000
 bool tbg_typed(const char **bytes, int *count, tb_window **w);
-bool tbg_next_letter(const char **bytes, int *count);
 void tbx_rect_add(int *r, int x0, int y0, int x1, int y1);
 int tbx_plain_key(int key);
 /* Waits up to `wait` ms (or TB_FOREVER). */
@@ -485,9 +487,13 @@ void tbgpu_window_gone(int pic[2]);
 bool tbgpu_paint(tb_window *w, struct gs_window *gw, int pic);   /* false: it failed */
 void tbgpu_forget(tb_window *w);                 /* being disposed: its layers go */
 bool tbg_on_gpu(const tb_window *w);             /* graphics.c: is its next frame the GPU's? */
-/* A file handed to this running copy (step 5, bit 5): true and its path
- * now, for TB_EVENT_OPEN. */
-bool tbg_next_open(char path[GS_PATH_MAX]);
+bool tbg_frame_free(const tb_window *w);         /* graphics.c: shown, with a picture free to draw */
+bool tbgpu_frame(struct tb_event *e, u64 now, u64 *wait);   /* gpu.c: a TB_EVENT_FRAME due; else how
+                                                    long until one may be (TB_FOREVER: none) */
+/* A file handed to this running copy (step 5, bit 5): TB_EVENT_OPEN and
+ * its path now; or an option (question 116): TB_EVENT_OPTION and the
+ * word; 0 if nothing's waiting. */
+int  tbg_next_open(char path[GS_PATH_MAX]);   /* TB_EVENT_OPEN, _OPTION or 0 */
 /* A window's surface on the desktop, in cells (window.c). */
 void tbw_surface(tb_window *w, int *rows, int *columns);
 /* Desktop resizing: can it be resized; the cells round its content (the

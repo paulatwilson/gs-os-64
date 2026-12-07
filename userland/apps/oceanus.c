@@ -1654,8 +1654,12 @@ int main(void)
     if (!ly_ground || !ly_live || !ly_lights || !ly_ui || !tb_set_gpu_painter(window, paint_gpu))
         ly_ground = ly_live = ly_lights = ly_ui = NULL;
     audio_init();
-    int timer = tb_set_timer(33, true);
-    if (!timer) {
+    /* Frames as fast as the screen takes them (tb_want_frames); the
+     * colony's clock is real time, whatever the frame rate. A 33 ms
+     * timer only where there's no desktop. */
+    bool paced = tb_want_frames(window, true);
+    int timer = paced ? 0 : tb_set_timer(33, true);
+    if (!paced && !timer) {
         tb_end();
         return 1;
     }
@@ -1758,7 +1762,10 @@ int main(void)
             if (tb_get_item(speed, speed_item[i]) != f)
                 tb_set_item(speed, speed_item[i], f);
         }
-        if (event.kind != TB_EVENT_TIMER) {
+        bool frame = paced ? event.kind == TB_EVENT_FRAME && event.window == window : event.kind == TB_EVENT_TIMER;
+        if (event.kind == TB_EVENT_FRAME && !frame)
+            continue;
+        if (!frame) {
             tb_redraw_window(window);
             if (reports_open)
                 tb_redraw_window(reports);
@@ -1782,9 +1789,11 @@ int main(void)
         audio_tick(now, music);
         tb_redraw_window(window);
         ahead = scene == PLAY && !show_map;
-        static int report_frames;
-        if (reports_open && ++report_frames % 15 == 0)   /* twice a second is plenty for charts */
+        static u64 report_at;
+        if (reports_open && now - report_at >= 500) {   /* twice a second is plenty for charts */
+            report_at = now;
             tb_redraw_window(reports);
+        }
     }
     save_now(false);
     gs_sound_quiet();
