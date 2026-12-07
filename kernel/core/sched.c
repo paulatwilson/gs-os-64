@@ -66,12 +66,16 @@ static struct task *new_task(const char *name, void **stack_out)
     if (fp_owner == t)
         fp_owner = NULL;          /* what's in the registers belonged to the old task */
     t->id = next_id++;
-    t->state = TASK_DONE;          /* not runnable until fully set up */
+    /* Not runnable until fully set up. Not TASK_DONE: the heartbeat
+     * frees a done task's stack, and could do it while we're still
+     * setting this one up, leaving it running on freed memory (the boot
+     * crash with ELR 0, Paul, 7 Dec 2026). */
+    t->state = TASK_NEW;
+    t->stack = stack;
+    t->stack_pages = STACK_PAGES;
     irq_restore(flags);
 
     strlcpy(t->name, name, TASK_NAME);
-    t->stack = stack;
-    t->stack_pages = STACK_PAGES;
     *stack_out = stack;
     return t;
 }
@@ -403,6 +407,7 @@ const char *task_state_name(enum task_state s)
     case TASK_BACKGROUND: return "Background";
     case TASK_WAITING:    return "Waiting";
     case TASK_DONE:       return "Done";
+    case TASK_NEW:        return "Starting";
     default:              return "Free";
     }
 }

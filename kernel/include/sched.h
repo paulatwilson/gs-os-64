@@ -14,6 +14,7 @@ enum task_state {
     TASK_BACKGROUND,    /* ready, waiting for its turn */
     TASK_WAITING,       /* asleep until a set time */
     TASK_DONE,          /* finished, memory to be tidied up */
+    TASK_NEW,           /* being set up: not run, and not tidied up */
 };
 
 struct process;
