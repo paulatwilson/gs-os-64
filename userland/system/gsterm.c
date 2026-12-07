@@ -1,17 +1,15 @@
 /* GS/Term: the CLI on the screen.
  *
- * When someone logs in with "start in = cli", login starts GS/Term. It
- * draws the text consoles on the graphics screen in our own font,
- * Ada.64 Mono, at 26 points (16 by 32 dots a letter at 1080p, so 120
- * columns and 33 rows). A small terminal of our own (desktop-spec.md,
- * stage 5).
+ * One for each person, a Toolbox program with a window for each of
+ * their shells (desktop-spec, "Stage 8"); login starts it. On the
+ * desktop the windows are framed; in CLI mode (`--cli`) they fill the
+ * screen in our own font, Ada.64 Mono, at 26 points, as the CLI always
+ * looked. A small terminal of our own (desktop-spec.md, stage 5).
  *
- *   - The kernel gives GS/Term a copy of every byte sent to the screen
- *     (GS_CONSOLE_MIRROR), so it shows just what the serial terminal
- *     shows: the front console, the task menu, full-screen programs.
- *     Switching consoles redraws, as it does on serial.
- *   - GS/Term tells the kernel its size (GS_CONSOLE_SET_SIZE), so the
- *     shell and the Toolbox lay themselves out for the screen.
+ *   - The kernel gives each window a copy of everything printed on its
+ *     console (GS_CONSOLE_MIRROR naming it), and GS/Term tells the
+ *     kernel the window's size, so the shell and the Toolbox lay
+ *     themselves out for it.
  *   - It understands the escape codes GS/OS programs send, and no more:
  *     colours (16 and 256), bold, underline, reverse, moving the cursor,
  *     clearing, scrolling, the second screen (?1049) and saving the
@@ -22,22 +20,18 @@
  *     flashing twice a second like the startup screen's. Its colour can
  *     be set with the usual ESC ] 12 ; #rrggbb ST and put back with
  *     ESC ] 112 ST (the shell's gold admin cursor, docs/addo-spec.md).
- *   - Keys come over the serial line, and from the keyboard: the window
- *     server lends GS/Term the screen and types the keyboard's keys into
- *     the front console (stage 3).
- *   - When the last shell closes (logout), GS/Term clears the screen and
- *     ends.
+ *   - Keys come from the Toolbox as a terminal sends them (every Ctrl
+ *     key the shell's, exactly as on the serial line); the shell
+ *     ending closes its window.
  *   - Icons: `cat` sends ESC ] 6464 ; icon ; <fallback> ; <path> ST
  *     before a row's two leading spaces, and GS/Term draws the icon in
  *     those two cells. The serial line skips the code. See "Icons".
- *   - On the desktop it's a Toolbox program instead, one for each
- *     person, with a window for each of their shells (`gsterm --window
- *     N...`, started by login). See "In windows". */
+ *   - See "In windows" for how the windows work. */
 
 #include "gs.h"
 #include "ink.h"
 #include "math.h"
-#include "windowserver.h"
+#include "windowserver.h"                 /* WS_TITLE_MAX */
 #include "icons.h"
 #include "keyboard.h"
 
@@ -62,7 +56,7 @@ static ink_font *letter_font;              /* the font of the layout in use */
 static int cw, ch, base;                   /* a cell, and its baseline, in dots */
 static int left, top;                      /* where the grid starts, in dots */
 static int rows, cols;
-static int win_console = -1;               /* "In a window": its console; -1 the whole screen */
+static int win_console = -1;               /* the shell in use's console; -1 none */
 static void screen_show(u32 x, u32 y, u32 w, u32 h);
 
 /* Text sizes (ESC ] 6464 ; text, docs/basic-spec.md). Full is our own
@@ -577,9 +571,8 @@ static const char kernel_reset[] = "\x1b[?1049l\x1b[0m\x1b[?25h\x1b[?7h\x1b[2J\x
 
 static void front_changed(void)
 {
-    int s = gs_console(GS_CONSOLE_STATUS, 0);
-    int f = win_console >= 0 ? win_console : s < 0 ? 0 : (s >> 8) & 0xff;
-    pic = &pictures[f < CONSOLES ? f : 0];
+    int f = win_console > 0 && win_console < CONSOLES ? win_console : 0;
+    pic = &pictures[f];
     set_text_size(pic->text_cols, pic->text_rows);
 }
 
@@ -1434,12 +1427,6 @@ static void system_path(char *path, usize size, const char *in_system)
     path_join(path, size, root, in_system);
 }
 
-/* Are any shells still open? (Console 0 is the system's.) */
-static bool shells_open(void)
-{
-    int s = gs_console(GS_CONSOLE_STATUS, 0);
-    return s < 0 || (GS_CONSOLE_OPEN(s) & 0xfe) != 0;
-}
 
 
 /* ---- In windows (desktop-spec, "Stage 8", questions 105 to 107) ----
@@ -1499,14 +1486,10 @@ static void rect_add(int *r, int x0, int y0, int x1, int y1)
     if (y1 > r[3]) r[3] = y1;
 }
 
-static int cli_box = -1;                   /* CLI mode: our letterbox, for the window server's answers */
-
+/* A part of the canvas drawn: given to the Toolbox at the next present. */
 static void screen_show(u32 x, u32 y, u32 w, u32 h)
 {
-    if (win_console < 0)
-        gs_show_picture(cli_box, x, y, w, h);
-    else
-        rect_add(pend, (int)x, (int)y, (int)(x + w), (int)(y + h));
+    rect_add(pend, (int)x, (int)y, (int)(x + w), (int)(y + h));
 }
 
 /* Everything one shell's terminal keeps, swapped in while it's worked on. */
@@ -1747,17 +1730,13 @@ static void next_shell(struct shell *s)
     }
 }
 
-/* Edit > Paste (in a window), or the system key and V (CLI mode,
- * question 91): the Scrap's text typed into the shell, as if from the
- * keyboard (desktop-spec, GS/Term's menus); in CLI mode, the shell in
- * front. A new line is Return; other control keys (Ctrl-T, Ctrl-E, Esc
+/* Edit > Paste, the system key and V (question 91): the Scrap's text
+ * typed into the shell, as if from the keyboard (desktop-spec, GS/Term's
+ * menus). A new line is Return; other control keys (Ctrl-T, Ctrl-E, Esc
  * and the rest) are left out, so a paste can only ever type text. */
 static void type_keys(const char *keys, u32 n)
 {
-    if (win_console > 0)
-        gs_console_type_into(win_console, keys, n);
-    else
-        gs_console_type(keys, n);
+    gs_console_type_into(win_console, keys, n);
 }
 
 static void paste(void)
@@ -1942,122 +1921,12 @@ static int window_main(int argc, char **argv, bool cli_mode)
     return 0;
 }
 
-/* CLI mode's letterbox, PERSON/gsterm: we run as the person (question
- * 89), and a person's letterboxes start with their id. Only the window
- * server (the system) posts to it. */
-static int open_box(char name[GS_BOX_NAME], const char *what)
-{
-    u8 none[16] = { 0 };
-    int err = gs_app_box_name(name, none);
-    if (err)
-        return err;
-    snprintf(name + 33, GS_BOX_NAME - 33, "%s", what);
-    return gs_box_open(name, GS_POST_SYSTEM);
-}
-
+/* gsterm --window --shell=N... on the desktop, gsterm --cli --shell=N...
+ * in CLI mode (login starts it; gsterm.h). */
 int main(int argc, char **argv)
 {
-    if (argc >= 2 && (strcmp(argv[1], "--window") == 0 || strcmp(argv[1], "--cli") == 0))
-        return window_main(argc - 2, argv + 2, strcmp(argv[1], "--cli") == 0);
-
-    /* Borrow the screen from the window server as a picture
-     * (windowserver.h, WINDOWSERVER_SHOW_PICTURE): we run as the person
-     * (questions 89 and 90), so we draw into a share and it shows it,
-     * and types the keyboard's keys into the consoles for us. Our
-     * letterbox is only for its answers. */
-    struct gs_screen_info screen;
-    char box_name[GS_BOX_NAME];
-    int box = open_box(box_name, "gsterm");
-    int err = box < 0 ? box : gs_borrow_picture(box, box_name, &screen);
-    cli_box = box;
-    if (err == GS_ERR_NOT_FOUND)
-        return 0;                          /* no screen: the serial line is all there is */
-    if (err) {
-        printf(C_RED "  [gsterm] can't use the screen: %s" C_RESET "\n", gs_error_text(err));
-        return 1;
-    }
-    ink_canvas_init(&canvas, (u32 *)screen.pixels, (int)screen.width, (int)screen.height,
-                    (int)(screen.row_bytes / 4), (int)screen.scale);
-
-    char path[512], why[80];
-    system_path(path, sizeof(path), FONT_PATH);
-    font = ink_open_font(path, why, sizeof(why));
-    if (!font) {
-        printf(C_RED "  [gsterm] %s %s" C_RESET "\n", FONT_PATH, why);
-        return 1;
-    }
-    float ascent, descent;
-    ink_font_metrics(font, FONT_SIZE, &ascent, &descent, NULL);
-    int s = canvas.scale;
-    cw = (int)floorf(ink_text_width(font, FONT_SIZE, "M") + 0.5f) * s;
-    base = (int)floorf(ascent + 0.5f) * s;
-    ch = base + (int)floorf(descent + 0.5f) * s;
-    cols = clamp(canvas.width / cw, 10, MAX_COLS);
-    rows = clamp(canvas.height / ch, 2, MAX_ROWS);
-    full_layout = (struct layout){ cols, rows, cw, ch, base, 0, 0, 1, 1, FONT_SIZE, 0, font };
-    letter_font = font;
-    system_path(path, sizeof(path), WOZ_PATH);
-    woz = ink_open_font(path, why, sizeof(why));   /* missing: Ada.64 Mono, stretched */
-    place(&full_layout);
-
-    make_palette();
-    grid_cells = (usize)rows * cols;
-    if (grid_cells < 80 * 48)
-        grid_cells = 80 * 48;              /* room for GS/BASIC's 80 x 24 too */
-    screens[0].cells = malloc(grid_cells * sizeof(struct cell));
-    screens[1].cells = malloc(grid_cells * sizeof(struct cell));
-    u8 *bytes = malloc(MIRROR_READ);
-    if (!screens[0].cells || !screens[1].cells || !bytes) {
-        printf(C_RED "  [gsterm] not enough memory" C_RESET "\n");
-        return 1;
-    }
-    reset_all();
-    front_changed();
-    ink_fill(&canvas, INK_HEX(BACKGROUND));
-    screen_show(0, 0, (u32)canvas.width, (u32)canvas.height);
-
-    gs_console(GS_CONSOLE_SET_SIZE, rows << 16 | cols);
-
-    u64 now = gs_uptime(), blink = now + BLINK_MS, checked = now, drawn = 0;
-    cursor_lit = true;
-    for (;;) {
-        int n = gs_console_mirror(bytes, MIRROR_READ);
-        if (n == GS_ERR_BUSY || n == GS_ERR_DENIED) {
-            printf(C_GREY "  [gsterm] already running, or not login's terminal" C_RESET "\n");
-            break;
-        }
-        now = gs_uptime();
-        if (n > 0) {
-            int was_row = pen.row;
-            for (int i = 0; i < n; i++)
-                take(bytes[i]);
-            dirty[was_row] = dirty[pen.row] = true;
-            cursor_lit = true;             /* steady while text arrives */
-            blink = now + BLINK_MS;
-        } else if (now >= blink) {
-            cursor_lit = !cursor_lit;
-            dirty[pen.row] = true;
-            blink = now + BLINK_MS;
-        }
-        if (n == 0 || now >= drawn + FRAME_MS) {
-            draw();                        /* at most once a frame while bytes pour in */
-            drawn = now;
-        }
-        if (now >= checked + 250) {
-            checked = now;
-            if (!shells_open())
-                break;                     /* logged out */
-        }
-        for (int p = gs_picture_pastes(cli_box); p > 0; p--)
-            paste();                       /* the system key and V (question 91) */
-        if (n == 0)
-            gs_sleep(FRAME_MS);
-        else if (n < MIRROR_READ)
-            gs_sleep(2);                   /* busy (a picture, say): keep up, or the kernel redraws */
-    }
-
-    ink_fill(&canvas, INK_HEX(0x000000));
-    screen_show(0, 0, (u32)canvas.width, (u32)canvas.height);
-    gs_console(GS_CONSOLE_SET_SIZE, 0);
-    return 0;                              /* the window server takes the screen back */
+    bool cli_mode = argc >= 2 && strcmp(argv[1], "--cli") == 0;
+    if (argc >= 2 && (cli_mode || strcmp(argv[1], "--window") == 0))
+        argc--, argv++;
+    return window_main(argc - 1, argv + 1, cli_mode);
 }

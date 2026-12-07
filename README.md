@@ -182,8 +182,14 @@ and the Toolbox for windowed programs.
   Save As… use the Open and Save dialogs with the third window.
   `tbdemo FILE` opens a file in it. See `docs/toolbox-spec.md`.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
-  It starts everything in `System/Startup`, then **login**, and restarts
+  Once the startup screen has finished, it starts everything in
+  `System/Startup`, then **login** and the window server, and restarts
   anything that stops (giving up after 5 quick failures).
+- **Safe mode**: hold Command-Esc (or Ctrl-Option-Esc) while the startup
+  screen shows. GS/OS 64 then starts on the serial line, in text: no
+  window server, no login screen, nothing from `System/Startup` or your
+  own `Startup` folder. The startup screen says so and stays up. Log in
+  in Terminal. Keys already held before QEMU starts don't count.
 - **First-time setup**: on a new disk, the login screen runs the setup
   assistant: welcome, keyboard layout, user name, password, picture and
   colour, start mode, then the computer's name and drive 0's name. Login
@@ -429,6 +435,7 @@ Then log in in the window.
   if you'd like the command line in Terminal too; you can then type in
   either. Terminal also comes back by itself if the window stops
   working, and always shows messages about programs that were stopped.
+  In safe mode (above) Terminal is the only way in.
 
 ### Stop it
 

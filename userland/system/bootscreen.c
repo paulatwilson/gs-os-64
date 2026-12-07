@@ -21,8 +21,13 @@
  *   4. When the last step is done and the bar has caught up, fade to
  *      black: 30 steps over half a second. The fade waits for the chime
  *      to finish, so the sound is never cut short.
- *   5. Give the screen back and end. In stage 1 it stays black; the login
- *      is the text one, on the serial line.
+ *   5. Give the screen back and end. The window server takes it next.
+ *
+ * Safe mode (desktop-spec, "Safe mode", questions 118 to 122): just before
+ * the fade, it asks the kernel whether the system key and Esc were held,
+ * which decides it for everyone. In safe mode there's no fade: a short
+ * line under the bar says GS/OS 64 is on the serial line, and it stays
+ * there (nothing else takes the screen).
  *
  * The layout comes from the approved mock-up (docs/designs.html, the
  * startup screen), in points, so it's the same size at 720p, 1080p and 4K.
@@ -247,6 +252,26 @@ static void flash_cursor(u64 now)
         blink = now + BLINK_MS;
 }
 
+/* ---- Safe mode ---- */
+
+#define NOTE_SIZE  14.0f
+#define NOTE_GAP   28.0f                   /* from the bar's foot to the note's baseline */
+#define NOTE_TEXT  "Safe mode: GS/OS 64 is on the serial line."
+#define NOTE_COLOUR INK_HEX(0x9a9aa6)
+
+/* The note under the bar, with the cursor left on, still. */
+static void show_safe_mode_note(void)
+{
+    if (has_cursor && !cursor_on)
+        draw_cursor(true);
+    if (font) {
+        float w = ink_text_width(font, NOTE_SIZE, NOTE_TEXT);
+        ink_text(&canvas, font, NOTE_SIZE, whole(cx - w / 2), whole(bar_y + bar_h + NOTE_GAP),
+                 NOTE_TEXT, NOTE_COLOUR);
+    }
+    show_changes();
+}
+
 /* ---- Fading in ---- */
 
 /* The screen comes up empty, then the badge, the name, the cursor and the
@@ -434,13 +459,17 @@ int main(int argc, char **argv)
             done = true;
     }
 
-    /* 4. Fade to black, give the screen back, and end. */
-    fade();
+    /* 4. Fade to black, give the screen back, and end. In safe mode the
+     * note instead, left on screen. */
+    if (gs_safe_mode())
+        show_safe_mode_note();
+    else
+        fade();
     ink_dispose_path(bar_track);
     if (font)
         ink_dispose_font(font);
     if (box >= 0)
         gs_box_close(box);
-    gs_screen_close();                 /* black stays on screen */
+    gs_screen_close();                 /* what's showing stays on screen */
     return 0;
 }

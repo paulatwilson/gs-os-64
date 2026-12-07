@@ -308,11 +308,15 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
             tbgpu_window_made(&g->gw, g->gpu_pic);
         }
     }
-    if (g->drawn_ok && g->drawn == sum)
+    if (g->drawn_ok && g->drawn == sum) {
+        gs_log("DBG same %lu", (unsigned long)sum);
         return;
+    }
     int b = gs_window_back(&g->gw);
-    if (b < 0)
+    if (b < 0) {
+        gs_log("DBG busy %lu", (unsigned long)sum);
         return;                         /* both busy: the WS_FREE that comes paints again */
+    }
     if (w && g->gpu_pic[b] > 0 && !g->ws_cpu && tbgpu_wanted(w)) {
         /* Drawn by the GPU into its own picture (gpu.c): nothing to copy. */
         tbx_set_size(rows, cols);
@@ -361,6 +365,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     if (w && w->paint)
         w->paint(&c);
     if (gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height) == GS_OK) {
+        gs_log("DBG shown %lu b %d", (unsigned long)sum, b);
         g->drawn = sum;
         g->drawn_ok = true;
         /* Drawn whole. The other picture, if it was whole with the same

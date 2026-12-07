@@ -10,10 +10,12 @@
 #include "gs.h"
 #include "ink.h"
 #include "toolbox.h"
+#include "foundry.h"
 #include "math.h"
 #include "keyboard.h"
 #include "common/chiptune.h"
 #include "rexrocket/score.h"
+#include "rexrocket/times.h"           /* TEMPORARY: -DREX_TIMES only */
 
 enum { VW = 320, VH = 200, PLAY_H = 176, T = 16, FP = 256 };
 enum { MAX_W = 200, MAX_H = 40, LEVELS = 4 };
@@ -1431,6 +1433,27 @@ static struct {
     int x0, y0, x1, y1;                /* draw only inside this, in dots */
 } view;
 
+/* Drawing with the GPU (paint_gpu, below): this frame is the GPU's, and
+ * pictures and boxes go to it now, or Ink draws them into the layer. */
+enum { LAYERS = 3 };
+static struct {
+    bool on;                           /* this frame is drawn by paint_gpu */
+    bool fresh;                        /* its layers are new: draw everything */
+    bool gpu;                          /* pictures and boxes go to the GPU now */
+    int layer;                         /* the layer Ink draws into */
+    u32 gen;                           /* goes up when the kept pictures are forgotten */
+    struct gs_rect clip;               /* the GPU's clip now */
+#ifdef REX_TIMES
+    int part, stage;                   /* TEMPORARY: which parts the GPU draws, to measure each */
+#endif
+} g = { .gen = 1
+#ifdef REX_TIMES
+    , .part = 3, .stage = 3
+#endif
+};
+static tb_layer *layers[LAYERS];
+static tb_layer *bar_layer;            /* the bar, kept: drawn only when it changes */
+
 static int dot_x(float x) { return view.ox + (int)floorf(x * view.s + 0.5f); }
 static int dot_y(float y) { return view.oy + (int)floorf(y * view.s + 0.5f); }
 
@@ -1442,30 +1465,203 @@ static void clip_to(float x, float y, float w, float h)
     if (view.y0 < 0) view.y0 = 0;
     if (view.x1 > view.c->width) view.x1 = view.c->width;
     if (view.y1 > view.c->height) view.y1 = view.c->height;
+    if (g.on) {
+        g.clip = (struct gs_rect){ (u32)view.x0, (u32)view.y0, (u32)(view.x1 - view.x0), (u32)(view.y1 - view.y0) };
+        foundry_clip(&g.clip);
+    }
 }
 static void clip_all(void) { clip_to(0, 0, VW, VH); }
 
 /* `a` (0 to 256) of c over the dot d. Pictures' dots have their colour
  * already scaled by how solid they are, so `over` adds; a plain colour
- * is mixed. */
+ * (always solid) is mixed. A solid dot stays solid; a see-through one
+ * (in a layer, paint_gpu) comes out premultiplied, as Ink's do. */
 static u32 over(u32 d, u32 s)
 {
     u32 a = s >> 24;
     if (a == 255)
         return s;
-    u32 out = 0xff000000u;
-    for (int shift = 0; shift < 24; shift += 8)
+    u32 out = 0;
+    for (int shift = 0; shift < 32; shift += 8)
         out |= (((s >> shift) & 255) + ((d >> shift) & 255) * (255 - a) / 255) << shift;
     return out;
 }
 static u32 mix_in(u32 d, u32 c, int a)
 {
-    u32 out = 0xff000000u;
-    for (int shift = 0; shift < 24; shift += 8) {
+    u32 out = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
         int dv = (d >> shift) & 255, cv = (c >> shift) & 255;
         out |= (u32)(dv + (cv - dv) * a / 256) << shift;
     }
     return out;
+}
+
+enum { FLIP = 1, UPSIDE_DOWN = 2, WHITE = 4 };   /* how a picture is drawn */
+
+/* ---- Drawing with the GPU ----
+ *
+ * paint_gpu draws the same picture as paint, through the same code:
+ * pictures are kept on the GPU once at the window's scale (flipped,
+ * upside-down and white copies too) and drawn by it; boxes are GPU
+ * fills; what only Ink draws (text, rounded boxes, sparks, the ring, the
+ * Arc Glove's spark) goes into a see-through layer, which the GPU stacks
+ * before it draws anything over it, and Ink moves on to the next layer.
+ * So the order, and the picture, are the same. With the layers used up,
+ * Ink draws the rest into the last one; a picture with no room on the
+ * GPU is drawn by Ink into the layer. */
+
+/* Ink drew dots x0 to x1, y0 to y1 into the layer (or the window). */
+static void touched(int x0, int y0, int x1, int y1)
+{
+    ink_canvas *c = view.c;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    if (c->changed_x1 <= c->changed_x0 || c->changed_y1 <= c->changed_y0) {
+        c->changed_x0 = x0, c->changed_y0 = y0, c->changed_x1 = x1, c->changed_y1 = y1;
+        return;
+    }
+    if (x0 < c->changed_x0) c->changed_x0 = x0;
+    if (y0 < c->changed_y0) c->changed_y0 = y0;
+    if (x1 > c->changed_x1) c->changed_x1 = x1;
+    if (y1 > c->changed_y1) c->changed_y1 = y1;
+}
+
+/* The game's area on the window, in dots. */
+static struct gs_rect game_area(void)
+{
+    int x1 = dot_x(VW), y1 = dot_y(VH);
+    return (struct gs_rect){ (u32)view.ox, (u32)view.oy, (u32)(x1 - view.ox), (u32)(y1 - view.oy) };
+}
+
+/* Stack the layer Ink has been drawing into, if it drew. */
+static bool stack_layer(void)
+{
+    int x, y, w, h;
+    if (!ink_take_changed(view.c, &x, &y, &w, &h))
+        return false;
+    tb_layer_changed(layers[g.layer], x, y, w, h);
+    struct gs_rect all = game_area();
+    foundry_clip(&all);
+    tb_draw_layer(layers[g.layer], 1.0f);
+    foundry_clip(&g.clip);
+    foundry_premultiplied(true);         /* kept pictures; fills are made to match */
+    return true;
+}
+
+/* May the GPU draw the next picture or box? Stacks what Ink drew first. */
+static bool gpu_op(void)
+{
+    if (!g.gpu)
+        return false;
+#ifdef REX_TIMES
+    if (g.part > g.stage)
+        return false;
+#endif
+    ink_canvas *c = view.c;
+    if (c->changed_x1 > c->changed_x0 && c->changed_y1 > c->changed_y0) {
+        if (g.layer == LAYERS - 1) {     /* none left: Ink draws the rest into this one */
+            g.gpu = false;
+            return false;
+        }
+        stack_layer();
+        view.c = tb_layer_canvas(layers[++g.layer]);
+    }
+    return true;
+}
+
+/* Pictures kept on the GPU, by look, size (k) and how they're drawn. One
+ * bigger than a sheet (the backdrop's layers, at most sizes) is a GPU
+ * picture of its own, dropped at a new scale or theme. */
+struct kept_look {
+    u32 gen;                           /* kept for this g.gen; 0: not kept */
+    bool ok;
+    int w, h;                          /* in dots */
+    int pic, share;                    /* its own picture, or 0 */
+    foundry_kept k;
+};
+enum { OWN_MAX = 12, OWN_SIZE = 1000 };
+static struct kept_look kept[LOOKS][2][8];
+static struct kept_look *own[OWN_MAX];
+static int owns;
+
+static void drop_own(void)
+{
+    for (int i = 0; i < owns; i++) {
+        foundry_drop(own[i]->pic);
+        gs_share_drop(own[i]->share);
+        own[i]->pic = own[i]->share = 0;
+        own[i]->gen = 0;
+    }
+    owns = 0;
+}
+static void forget_looks(void)
+{
+    foundry_forget_kept();
+    drop_own();
+    g.gen++;
+}
+
+/* Look `id` at k times its size, drawn `how`, on the GPU: drawn by Ink
+ * once, as draw_at's cache is, then flipped or whitened. NULL: no room. */
+static const struct kept_look *keep_look(int id, int k, int how)
+{
+    struct kept_look *e = &kept[id][k - 1][how & 7];
+    if (e->gen == g.gen)
+        return e->ok ? e : NULL;
+    e->gen = g.gen;
+    e->ok = false;
+    int w = (int)ceilf(looks[id].w * view.s * (float)k), h = (int)ceilf(looks[id].h * view.s * (float)k);
+    if (w <= 0 || h <= 0)
+        return NULL;
+    u32 row, *px;
+    struct gs_share_info info;
+    bool big = w > OWN_SIZE || h > OWN_SIZE;
+    if (big) {
+        if (owns == OWN_MAX || gs_share_make((usize)w * (usize)h * 4, &info) < 0)
+            return NULL;
+        px = (u32 *)info.address;
+        row = (u32)w;
+        memset(px, 0, (usize)w * (usize)h * 4);
+    } else if (!(px = foundry_keep((u32)w, (u32)h, &e->k, &row)))
+        return NULL;
+    float fw = (float)w / looks[id].w, fh = (float)h / looks[id].h, fit = fw > fh ? fw : fh;
+    ink_canvas c;
+    ink_canvas_init(&c, px, w, h, (int)row, 1);
+    ink_draw_picture(&c, looks[id].pic, 0, 0, looks[id].w * fit, looks[id].h * fit, 1);
+    for (int j = 0; j < (how & UPSIDE_DOWN ? h / 2 : 0); j++)
+        for (int i = 0; i < w; i++) {
+            u32 *a = px + (usize)j * row + i, *b = px + (usize)(h - 1 - j) * row + i, t = *a;
+            *a = *b, *b = t;
+        }
+    for (int j = 0; j < h; j++) {
+        u32 *r = px + (usize)j * row;
+        if (how & FLIP)
+            for (int i = 0; i < w / 2; i++) {
+                u32 t = r[i];
+                r[i] = r[w - 1 - i], r[w - 1 - i] = t;
+            }
+        if (how & WHITE)
+            for (int i = 0; i < w; i++) {
+                u32 a = r[i] >> 24;
+                r[i] = a << 24 | a << 16 | a << 8 | a;
+            }
+    }
+    if (big) {
+        e->pic = foundry_new_picture(info.number, 0, (u32)w, (u32)h, (u32)w * 4, GS_GPU_BGRA, GS_GPU_DRAW_FROM);
+        if (e->pic <= 0 || foundry_upload(e->pic, NULL) != GS_OK) {
+            if (e->pic > 0)
+                foundry_drop(e->pic);
+            gs_share_drop(info.number);
+            e->pic = 0;
+            return NULL;
+        }
+        e->share = info.number;
+        own[owns++] = e;
+    } else if (foundry_kept_done(&e->k) != GS_OK)
+        return NULL;
+    e->w = w, e->h = h;
+    e->ok = true;
+    return e;
 }
 
 /* A box in game units, `a` (out of 256) solid. */
@@ -1476,6 +1672,14 @@ static void shade(float x, float y, float w, float h, u32 c, int a)
     if (y0 < view.y0) y0 = view.y0;
     if (x1 > view.x1) x1 = view.x1;
     if (y1 > view.y1) y1 = view.y1;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    if (gpu_op()) {
+        struct gs_rect to = { (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0) };
+        foundry_fill(&to, a >= 256 ? c : (c & 0xffffffu) | (u32)((a * 255 + 128) / 256) << 24);
+        return;
+    }
+    touched(x0, y0, x1, y1);
     for (int j = y0; j < y1; j++) {
         u32 *row = view.c->pixels + (usize)j * (usize)view.c->stride;
         for (int i = x0; i < x1; i++)
@@ -1514,9 +1718,17 @@ static void text_shadow(float x, float y, const char *s, int size, u32 c)
 static void centred(float y, const char *s, int size, u32 c) { text_shadow((VW - text_width(s, size)) / 2, y, s, size, c); }
 
 /* Picture `id`, its top left at x, y (game units), k times its size. */
-enum { FLIP = 1, UPSIDE_DOWN = 2, WHITE = 4 };
 static void draw_at(int id, float x, float y, int k, int how)
 {
+    const struct kept_look *e;
+    if (gpu_op() && (e = keep_look(id, k, how))) {
+        struct gs_rect to = { (u32)dot_x(x), (u32)dot_y(y), (u32)e->w, (u32)e->h };
+        if (e->pic)
+            foundry_picture(e->pic, NULL, &to, 1.0f);
+        else
+            foundry_draw_kept(&e->k, &to, 1.0f);
+        return;
+    }
     struct drawn *d = &looks[id].at[k - 1];
     if (!d->px || d->scale != view.s) {
         free(d->px);
@@ -1536,6 +1748,7 @@ static void draw_at(int id, float x, float y, int k, int how)
     int dx = dot_x(x), dy = dot_y(y);
     int i0 = view.x0 - dx > 0 ? view.x0 - dx : 0, i1 = view.x1 - dx < d->w ? view.x1 - dx : d->w;
     int j0 = view.y0 - dy > 0 ? view.y0 - dy : 0, j1 = view.y1 - dy < d->h ? view.y1 - dy : d->h;
+    touched(dx + i0, dy + j0, dx + i1, dy + j1);
     for (int j = j0; j < j1; j++) {
         const u32 *src = d->px + (usize)(how & UPSIDE_DOWN ? d->h - 1 - j : j) * (usize)d->w;
         u32 *row = view.c->pixels + (usize)(dy + j) * (usize)view.c->stride + dx;
@@ -1645,6 +1858,7 @@ static void draw_tile(float x, float y, char c)
 
 static void draw_backdrop(void)
 {
+    RT_PART(1);
     draw(P_SKY + theme, 0, 0, 0);
     if (theme == 0 && scene != TITLE && scene != WIN)
         draw(P_MOON, 240 - (float)(cam_x / 16), 14, 0);
@@ -1655,6 +1869,7 @@ static void draw_backdrop(void)
     }
     if (theme == 3 && (steps % 400) < 6)  /* lightning */
         shade(0, 0, VW, PLAY_H, 0xffd8d0ff, 70);
+    RT_PART(3);
 }
 
 static void draw_boss(struct thing *t, float x, float y)
@@ -1699,6 +1914,33 @@ static void draw_hud(void)
     text(VW - 4 - text_width(level_name, 1), PLAY_H + 13, level_name, 1, 0xffffd447);
 }
 
+/* The bar on the GPU: Ink draws it into its own kept layer only when
+ * something it shows has changed (a blink included), so most frames it
+ * costs nothing. Nothing is drawn over it. */
+static void draw_bar_gpu(void)
+{
+    static char was[160];
+    char now[160];
+    snprintf(now, sizeof now, "%d %d %d %d %d %d %d %d %d %d %d %d %s", rex.hp, rex.hp <= 2 && steps / 15 % 2, score,
+             rex.keys, kit.hand, kit.charge, kit.charge < 30 && steps / 15 % 2, kit.pocket, level, view.ox, view.oy,
+             dot_x(VW), level_name);
+    if (g.fresh || strcmp(now, was)) {
+        strlcpy(was, now, sizeof was);
+        ink_canvas *c = view.c;
+        bool gpu = g.gpu;
+        view.c = tb_layer_canvas(bar_layer);
+        g.gpu = false;
+        draw_hud();                      /* its first box covers all of it */
+        int x, y, w, h;
+        if (ink_take_changed(view.c, &x, &y, &w, &h))
+            tb_layer_changed(bar_layer, x, y, w, h);
+        view.c = c;
+        g.gpu = gpu;
+    }
+    tb_draw_layer(bar_layer, 1.0f);
+    foundry_premultiplied(true);
+}
+
 static void draw_speech(void)
 {
     if (!say_time || !say_text)
@@ -1715,6 +1957,8 @@ static void draw_play(void)
     int sx = shake ? random_between(-2, 2) : 0, sy = shake ? random_between(-2, 2) : 0;
     int ox = cam_x + sx, oy = cam_y + sy;
     draw_backdrop();
+    RT_ADD(RT_BACK);
+    RT_PART(2);
     /* Tiles that can be seen, and the exit's top half. */
     for (int ty = oy >> 4; ty <= (oy + PLAY_H) >> 4; ty++)
         for (int tx = ox >> 4; tx <= (ox + VW) >> 4; tx++) {
@@ -1735,6 +1979,8 @@ static void draw_play(void)
             if (at(tx, (oy + PLAY_H) >> 4) == 'E')
                 draw_tile((float)(tx * T - ox), (float)(((oy + PLAY_H) >> 4) * T - oy), 'E');
     }
+    RT_ADD(RT_TILES);
+    RT_PART(3);
     /* Things. */
     for (int i = 0; i < thing_count; i++) {
         struct thing *t = &things[i];
@@ -1801,18 +2047,21 @@ static void draw_play(void)
         int how = (s->vx < 0 ? FLIP : 0) | (s->timer && s->timer < 16 && s->timer / 2 % 2 ? WHITE : 0);
         draw_centred(id, (float)((s->x >> 8) - ox), (float)((s->y >> 8) - oy), 1, how);
     }
+    RT_ADD(RT_THINGS);
     for (int i = 0; i < MAX_ARCS; i++)
         if (arcs[i].life > 0)
             zap(&arcs[i], ox, oy);
     if (ring_time)
         ring((float)(ring_x - ox), (float)(ring_y - oy), (float)(ring_time * RING_REACH / 24), 3,
              (u32)((24 - ring_time) * 9) << 24 | 0xff3fa0);
+    RT_ADD(RT_EFFECTS);
     for (int i = 0; i < MAX_FX; i++)
         if (fxs[i].life > 0)
             draw_centred(fxs[i].pic, (float)(fxs[i].x >> 8) - (float)ox, (float)(fxs[i].y >> 8) - (float)oy, fxs[i].k, 0);
     for (int i = 0; i < MAX_BOLTS; i++)
         if (bolts[i].on)
             draw(P_BOLT, (float)((bolts[i].x >> 8) - ox - 1), (float)((bolts[i].y >> 8) - oy - 1), 0);
+    RT_ADD(RT_THINGS);
     for (int i = 0; i < MAX_SPARKS; i++)
         if (sparks[i].life > 0) {
             float x = (float)(sparks[i].x - ox * FP) / FP, y = (float)(sparks[i].y - oy * FP) / FP;
@@ -1830,8 +2079,13 @@ static void draw_play(void)
     }
     if (flash_time)
         shade(0, 0, VW, PLAY_H, 0xffffffff, flash_time * 18);
+    RT_ADD(RT_EFFECTS);
+    g.gpu = false;                       /* the bar and messages are mostly text: Ink draws them */
     draw_speech();
-    draw_hud();
+    if (g.on && bar_layer)
+        draw_bar_gpu();
+    else
+        draw_hud();
     if (scene == CLEAR) {
         shade(0, 50, VW, 60, 0xff000000, 170);
         centred(60, "LEVEL CLEAR", 3, 0xff61ff7a);
@@ -1847,6 +2101,7 @@ static void draw_play(void)
         shade(0, 70, VW, 36, 0xff000000, 170);
         centred(80, "PAUSED", 3, 0xffffffff);
     }
+    RT_ADD(RT_HUD);
 }
 
 static void draw_title(void)
@@ -1903,6 +2158,10 @@ static void draw_bad_file(void)
  * shape, black round it. */
 static void paint(ink_canvas *c)
 {
+#ifdef REX_TIMES
+    u64 rt_started = rt_now();
+    RT_MARK();
+#endif
     view.c = c;
     view.s = (float)c->width / VW < (float)c->height / VH ? (float)c->width / VW : (float)c->height / VH;
     view.ox = (c->width - (int)floorf(VW * view.s + 0.5f)) / 2;
@@ -1914,6 +2173,7 @@ static void paint(ink_canvas *c)
     case BAD_FILE: draw_bad_file(); break;
     default: draw_play(); break;
     }
+    RT_ADD(RT_HUD);                      /* the title and the end: all of it */
     /* Black round it: anything drawn past the edges goes too. */
     int x1 = dot_x(VW), y1 = dot_y(VH);
     for (int y = 0; y < c->height; y++) {
@@ -1931,6 +2191,62 @@ static void paint(ink_canvas *c)
     c->changed_x0 = c->changed_y0 = 0;
     c->changed_x1 = c->width;
     c->changed_y1 = c->height;
+    RT_ADD(RT_EDGES);
+#ifdef REX_TIMES
+    rt_frame_done(rt_started);
+#endif
+}
+
+/* The same with the GPU ("Drawing with the GPU", above): the room round
+ * the game is one black fill under everything, and the GPU draws only
+ * inside the game, as paint's black edges cut it. */
+static void paint_gpu(const struct tb_gpu_frame *f)
+{
+#ifdef REX_TIMES
+    u64 rt_started = rt_now();
+    RT_MARK();
+#endif
+    view.s = (float)f->width / VW < (float)f->height / VH ? (float)f->width / VW : (float)f->height / VH;
+    view.ox = ((int)f->width - (int)floorf(VW * view.s + 0.5f)) / 2;
+    view.oy = ((int)f->height - (int)floorf(VH * view.s + 0.5f)) / 2;
+    static float kept_s;
+    static int kept_theme;
+    if (view.s != kept_s) {              /* a new size: every picture is kept again */
+        forget_looks();
+        kept_s = view.s;
+    }
+    if (theme != kept_theme) {           /* the old backdrop's big pictures go */
+        drop_own();
+        kept_theme = theme;
+    }
+    for (int i = 0; i < LAYERS; i++) {
+        int x, y, w, h;
+        ink_take_changed(tb_layer_canvas(layers[i]), &x, &y, &w, &h);
+    }
+    view.c = tb_layer_canvas(layers[0]);
+    g.layer = 0;
+    g.fresh = f->fresh;
+    struct gs_rect all = { 0, 0, f->width, f->height };
+    foundry_premultiplied(false);
+    foundry_fill(&all, 0xff000000);
+    foundry_premultiplied(true);
+    g.on = g.gpu = true;
+    clip_all();
+    switch (scene) {
+    case TITLE: draw_title(); break;
+    case WIN: draw_win(); break;
+    case BAD_FILE: draw_bad_file(); break;
+    default: draw_play(); break;
+    }
+    RT_ADD(RT_HUD);
+    stack_layer();
+    g.on = g.gpu = false;
+    foundry_clip(NULL);
+    foundry_premultiplied(false);
+    RT_ADD(RT_EDGES);
+#ifdef REX_TIMES
+    rt_frame_done(rt_started);
+#endif
 }
 
 /* ---- Keys and the main loop ---- */
@@ -1946,6 +2262,13 @@ static void new_game(void)
 
 static void input(int k)
 {
+#ifdef REX_TIMES
+    if (k == '9') {                      /* TEMPORARY: the next set of parts on the GPU */
+        g.stage = (g.stage + 1) % 4;
+        gs_log("OCT rr stage %d", g.stage);
+        return;
+    }
+#endif
     if (k == 'm' || k == 'M') {
         music = !music;
         chip_silence();
@@ -2019,6 +2342,19 @@ int main(void)
     int quit_item = tb_add_item(game, "Quit", 'Q', 0);
     tb_set_menu_bar(window, &game, 1);
     tb_set_painter(window, paint);
+    /* With a GPU, the same picture through it (paint_gpu). */
+    bool layered = true;
+    for (int i = 0; i < LAYERS; i++)
+        layered = (layers[i] = tb_new_layer(window, 0)) && layered;
+    bar_layer = tb_new_layer(window, TB_LAYER_KEPT);   /* without it, the bar goes in a layer above */
+    if (!layered || !tb_set_gpu_painter(window, paint_gpu)) {
+        for (int i = 0; i < LAYERS; i++) {
+            tb_dispose_layer(layers[i]);
+            layers[i] = NULL;
+        }
+        tb_dispose_layer(bar_layer);
+        bar_layer = NULL;
+    }
 
     /* The title has the city behind it. */
     scene = TITLE;
@@ -2037,8 +2373,12 @@ int main(void)
     chip_start();
     chip_tune(tune, CHIP_COUNT(tune), RR_TICK_MS);
 
-    int timer = tb_set_timer(16, true);
-    if (!timer) {
+    /* Frames as fast as the screen takes them (tb_want_frames); the game
+     * still steps 60 times a second by real time, however many frames
+     * there are. A 16 ms timer only where there's no desktop. */
+    bool paced = tb_want_frames(window, true);
+    int timer = paced ? 0 : tb_set_timer(16, true);
+    if (!paced && !timer) {
         tb_end();
         return 1;
     }
@@ -2066,7 +2406,7 @@ int main(void)
             tb_set_item(game, pause_item, pause_flags);
         if (tb_get_item(game, music_item) != (music ? TB_ITEM_TICKED : 0))
             tb_set_item(game, music_item, music ? TB_ITEM_TICKED : 0);
-        if (event.kind != TB_EVENT_TIMER)
+        if (paced ? event.kind != TB_EVENT_FRAME || event.window != window : event.kind != TB_EVENT_TIMER)
             continue;
         u64 now = gs_uptime();
         int delta = (int)(now - last);
@@ -2083,13 +2423,16 @@ int main(void)
         background = false;
         if (!paused) {
             owed += (delta > 100 ? 100 : delta) * 3;
+            RT_MARK();
             while (owed >= 50) {
                 owed -= 50;
+                RT_STEP();
                 if (scene == TITLE || scene == WIN || scene == BAD_FILE)
                     steps++;
                 else
                     step();
             }
+            RT_ADD(RT_STEPS);
             chip_tick(now, music && (scene == PLAY || scene == TITLE));
         }
         tb_redraw_window(window);

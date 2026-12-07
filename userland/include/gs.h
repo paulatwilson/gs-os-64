@@ -96,7 +96,6 @@ int  gs_release(const char *path);
 /* ---- Keyboard and screen ---- */
 int  gs_console(int what, int arg);    /* GS_CONSOLE_... (see gs_api.h) */
 int  gs_console_new(const gs_id *person);   /* login: a console for them */
-int  gs_console_mirror(void *buf, u32 len);   /* GS/Term: screen bytes since last time */
 int  gs_console_type(const void *keys, u32 len);   /* the window server: keys for the front console */
 /* GS/Term in a window: give a shell console its own window and size (0, 0
  * ends it), read what's printed on it, type into it. See gs_api.h. */
@@ -231,6 +230,7 @@ int  gs_input_open(struct gs_input_info *info);
 int  gs_input_collect(struct gs_input_event *events, int max, u64 wait_ms);
 int  gs_input_close(void);
 int  gs_input_bell(int bell);          /* ring this bell (0-31) when events come; -1 for none */
+int  gs_safe_mode(void);               /* 1 in safe mode (desktop-spec, "Safe mode"); the first asking decides; system only */
 int  gs_screen_bell(int bell);         /* ring this bell once, when the screen is next given back */
 
 /* ---- Bells: wait for any of several things (see GS_CALL_BELL in gs_api.h) ----

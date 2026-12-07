@@ -60,26 +60,10 @@ static bool pointer_shown;
 /* The borrower (windowserver.h). */
 enum { LEND_NONE, LEND_WAITING, LEND_GIVEN };
 static int lend;                       /* LEND_WAITING: asked, the screen isn't free yet */
-static u32 lend_how;                   /* WINDOWSERVER_TYPE_KEYS, _SEND_EVENTS or _SHOW_PICTURE */
 static char lend_box[GS_BOX_NAME];
-static int lend_task;                  /* who asked */
-static i32 lend_share;                 /* _SHOW_PICTURE: its picture */
-/* One asking while it's lent (GS/Term, as the login screen ends) is next. */
+/* One asking while it's lent (a screen saver, as the login screen ends) is next. */
 static bool next_waiting;
-static u32 next_how;
 static char next_box[GS_BOX_NAME];
-static int next_task;
-static i32 next_share;
-/* _SHOW_PICTURE (CLI mode's GS/Term, which runs as the person): we keep
- * the screen (have_screen is false, as when it's lent) and copy the
- * borrower's picture onto it. Only the system, or the task login named
- * (WINDOWSERVER_TERMINAL), may borrow this way; one that asks before
- * login has said waits here. */
-static bool picture_lent;
-static u32 *picture;
-static int terminal_task;
-static struct windowserver_message waiting_ask;
-static int waiting_task;
 
 /* ---- The pointer ----
  * A classic arrow, in points with its tip at 0,0: the black arrow, and
@@ -263,62 +247,6 @@ static const char *button_name(u16 b)
     }
 }
 
-/* A key went down, or repeated: type it. Only a key's first press is
- * printed; repeats are counted and reported when it's let go. */
-/* The bytes a terminal sends for a key that isn't a letter, as the
- * serial line would bring them (xterm's codes, which gs_get_key reads):
- * arrows ESC [ A, with modifiers ESC [ 1 ; m A; Delete ESC [ 3 ~. */
-static int terminal_bytes(u16 code, u32 m, char *b)
-{
-    int x = 1 + (m & GS_MOD_SHIFT ? 1 : 0) + (m & GS_MOD_ALT ? 2 : 0) + (m & GS_MOD_CTRL ? 4 : 0);
-    char letter = 0;
-    int tilde = 0;
-    switch (code) {
-    case 0x52: letter = 'A'; break;              /* Up */
-    case 0x51: letter = 'B'; break;              /* Down */
-    case 0x4f: letter = 'C'; break;              /* Right */
-    case 0x50: letter = 'D'; break;              /* Left */
-    case 0x4a: letter = 'H'; break;              /* Home */
-    case 0x4d: letter = 'F'; break;              /* End */
-    case 0x49: tilde = 2; break;                 /* Insert */
-    case 0x4c: tilde = 3; break;                 /* Delete */
-    case 0x4b: tilde = 5; break;                 /* Page Up */
-    case 0x4e: tilde = 6; break;                 /* Page Down */
-    case GS_USB_ESCAPE:    b[0] = 0x1b; return 1;
-    case GS_USB_BACKSPACE: b[0] = 0x7f; return 1;   /* as a Mac's Terminal sends it */
-    case GS_USB_TAB:
-        if (m & GS_MOD_SHIFT) { memcpy(b, "\x1b[Z", 3); return 3; }
-        b[0] = '\t';
-        return 1;
-    default:
-        return 0;
-    }
-    if (letter)
-        return x > 1 ? snprintf(b, 16, "\x1b[1;%d%c", x, letter) : snprintf(b, 16, "\x1b[%c", letter);
-    return x > 1 ? snprintf(b, 16, "\x1b[%d;%d~", tilde, x) : snprintf(b, 16, "\x1b[%d~", tilde);
-}
-
-/* While the screen is lent, keys go to the front console. */
-static void type_into_console(u16 code, const u32 *out, int n)
-{
-    char b[16];
-    int len = 0;
-    if (mods & GS_MOD_CTRL) {
-        /* Ctrl and a letter is its control code (Ctrl-C is 3), Ctrl-Space 0. */
-        if (code >= 0x04 && code <= 0x1d && !(mods & (GS_MOD_ALT | GS_MOD_SYSTEM)))
-            b[len++] = (char)(code - 0x04 + 1);
-        else if (code == GS_USB_SPACE)
-            b[len++] = 0;
-        else
-            len = terminal_bytes(code, mods, b);
-    } else if ((len = terminal_bytes(code, mods, b)) == 0) {
-        for (int i = 0; i < n && len < 12; i++)
-            len += gs_utf8(out[i], b + len);
-    }
-    if (len)
-        gs_console_type(b, (u32)len);
-}
-
 /* ---- Sending keys and clicks to the borrower ----
  * Gathered while handling one wake-up, then posted in as few letters as
  * fit. Pointer moves are merged: only the latest position goes. */
@@ -328,7 +256,7 @@ static bool moved;
 
 static bool sending(void)
 {
-    return lend == LEND_GIVEN && lend_how == WINDOWSERVER_SEND_EVENTS;
+    return lend == LEND_GIVEN;
 }
 
 static void queue(u8 kind, u16 code, const u32 *chars, int n)
@@ -410,8 +338,14 @@ static void send_events(void)
 #define BOX_IN         12.0f             /* from the frame's side */
 #define BOX_TOP        8.0f              /* from the frame's top */
 #define BOX_GAP        6.0f              /* between the full-screen and zoom boxes */
-#define PEEK_AT        2                 /* points from the top: the title bar slides down */
-#define PEEK_MS        350               /* after the pointer has rested there this long */
+#define PEEK_AT        4                 /* points from the top: the title bar slides down */
+#define PEEK_PUSH_AT   12                /* catch a fast push before the host window edge */
+#define PEEK_MS        250               /* after the pointer has rested there this long */
+#define PEEK_GRACE     8                 /* points below the title bar that still count as on it */
+#define PEEK_AWAY_MS   200               /* out in the grace, this long before it slides up */
+#define PEEK_DOWN_MS   200               /* the slide down, eased out */
+#define PEEK_UP_MS     140               /* the slide up, eased in */
+#define PEEK_EVERY_MS  16                /* a frame of either slide */
 #define STRIPES_IN     34.0f             /* pinstripes start this far in from each side */
 #define TITLE_BAR      INK_HEX(0x383848)
 #define TEXT_BAR       INK_HEX(0x32323f)
@@ -1123,6 +1057,7 @@ static bool peeking;                     /* drawing a full-screen window's slid-
 static bool bar_hidden(void);
 static void draw_peek(ink_canvas *c, float ox, float oy);
 static void peek_end(void);
+static void peek_check(void);
 
 static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy, bool is_front)
 {
@@ -1621,6 +1556,7 @@ static void set_front(int i)
         tell(&windows[i], WS_FRONT, front_asked ? WS_FRONT_ASKED : 0, 0, 0, NULL, 0);
         damage_window(&windows[i]);
     }
+    peek_check();                        /* the pointer may already be at the top */
 }
 
 static int find_window(int task, u32 number);
@@ -2104,6 +2040,7 @@ static void stop_saver(void);
 
 static void end_desktop(void)
 {
+    peek_end();
     for (int i = 0; i < MAX_WINDOWS; i++)
         if (windows[i].used)
             remove_window(i);
@@ -2132,9 +2069,22 @@ static bool bar_hidden(void)
 }
 
 /* The pointer resting at the top edge over a full-screen window in front:
- * its title bar slides down (question 111). */
+ * its title bar slides down (question 111). peek is where it is going
+ * (down or up); peek_k is where it is, 0 up to 1 fully down; peek_anim is
+ * the slide in progress, +1 down and -1 up. */
 static bool peek;
+static int peek_anim;
+static float peek_k;
+static float peek_from;
+static u64 peek_anim_at;
 static u64 peek_due;                     /* when it slides down; 0: not waiting */
+static u64 peek_away;                    /* when it slides up; 0: not waiting */
+
+/* The top of the bar is this many dots above the screen while it slides. */
+static i32 peek_offset(void)
+{
+    return (i32)((1.0f - peek_k) * pts(TITLE_H));
+}
 
 /* The slid-down title bar: the front window's frame, at the top, the
  * screen's width, with no info or key bar. */
@@ -2152,26 +2102,81 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
 
 static void draw_peek(ink_canvas *c, float ox, float oy)
 {
-    if (!peek || front < 0 || !windows[front].full_screen)
+    if (peek_k <= 0.0f || front < 0 || !windows[front].full_screen)
         return;
     struct window t = peek_frame();
+    t.y = -peek_offset();                /* sliding down from above the screen */
     peeking = true;
     draw_frame(c, &t, ox, oy, true);
     peeking = false;
 }
 
+/* The strip the bar slides through. */
+static void peek_damage(void)
+{
+    damage(0, 0, (i32)screen.width, pts(TITLE_H));
+}
+
+/* Start it down (true) or up (false), from wherever it is now. */
+static void peek_go(bool down)
+{
+    if (down == peek && peek_anim == 0)
+        return;
+    peek = down;
+    peek_from = peek_k;
+    peek_anim = down ? 1 : -1;
+    peek_anim_at = gs_uptime();
+    peek_due = 0;
+    peek_away = 0;
+    /* The picture has not moved yet. The first animation step damages it;
+     * drawing now would waste a full GPU frame before the slide starts. */
+}
+
+/* A frame of the slide. */
+static void peek_step(void)
+{
+    if (!peek_anim)
+        return;
+    u64 dur = peek_anim > 0 ? PEEK_DOWN_MS : PEEK_UP_MS;
+    u64 t = gs_uptime() - peek_anim_at;
+    if (t >= dur) {
+        peek_k = peek_anim > 0 ? 1.0f : 0.0f;
+        peek_anim = 0;
+    } else {
+        float x = (float)t / (float)dur, k;
+        if (peek_anim > 0) {
+            float e = 1.0f - (1.0f - x) * (1.0f - x);   /* quick, then gentle */
+            k = peek_from + (1.0f - peek_from) * e;
+        } else {
+            k = peek_from * (1.0f - x * x);             /* gentle, then quicker */
+        }
+        if (k == peek_k)
+            return;
+        peek_k = k;
+    }
+    peek_damage();
+}
+
+/* Take it away at once (a front-window change, leaving full screen, the
+ * screen saver, the end of the desktop). */
 static void peek_end(void)
 {
-    if (peek)
-        damage(0, 0, (i32)screen.width, pts(TITLE_H));
+    if (peek_k > 0.0f || peek_anim)
+        peek_damage();
     peek = false;
+    peek_anim = 0;
+    peek_k = 0.0f;
+    peek_from = 0.0f;
     peek_due = 0;
+    peek_away = 0;
 }
 
 static int window_at(i32 x, i32 y, int *part)
 {
-    if (peek && front >= 0 && windows[front].full_screen && y >= 0 && y < pts(TITLE_H)) {
-        i32 s = scale(), fw = (i32)screen.width, by = (i32)(BOX_TOP * s);
+    if (peek_k > 0.0f && front >= 0 && windows[front].full_screen &&
+        y >= 0 && y < pts(TITLE_H) - peek_offset()) {
+        i32 s = scale(), fw = (i32)screen.width, off = peek_offset();
+        i32 by = -off + (i32)(BOX_TOP * s);
         *part = PART_TITLE;                  /* the slid-down title bar: it doesn't move */
         if (y >= by - s && y < by + (i32)(BOX * s) + s) {
             if (x >= (i32)(BOX_IN * s) - s && x < (i32)((BOX_IN + BOX) * s) + s)
@@ -2329,6 +2334,7 @@ static void full_screen(struct window *w, bool on)
     }
     damage_window(w);
     tell(w, WS_FULL_SCREEN, on ? 1 : 0, 0, 0, NULL, 0);
+    peek_check();                        /* full screen now: arm if the pointer is at the top */
 }
 
 static void set_rules(const struct gs_message *msg, const struct ws_size_rules *r)
@@ -2384,12 +2390,14 @@ static void close_menus(void)
     damage_open();
     damage(0, 0, (i32)screen.width, pts(BAR_H));   /* over a full-screen window, the bar goes */
     open_menu = open_item = open_owner = -1;
+    peek_check();                        /* the pointer may still be at the top */
 }
 
 /* Opens menu m (0: the badge's); from the keyboard, its first item is
  * highlighted. */
 static void open_at(int m, bool keyboard)
 {
+    peek_end();                          /* a menu takes the top edge: the bar goes at once */
     damage_open();
     bool greyed;
     open_menu = m;
@@ -2656,6 +2664,42 @@ static struct {
     u32  answer;                         /* its answer: WS_DRAG_... */
 } drag = { .from = -1, .over = -1 };
 static u16 drags;                        /* drags so far, for their numbers */
+
+/* Whether a full-screen window in front may have its title bar peek down
+ * at all. */
+static bool peek_available(void)
+{
+    return desktop && have_screen && !locked && !drag.on && open_menu < 0 &&
+           front >= 0 && windows[front].full_screen && at_y >= 0;
+}
+
+/* Arm, cancel or start the wait for the pointer resting at the top edge
+ * or moving away from the bar. Called on every move, and whenever a
+ * window comes to the front, goes full screen, or a menu closes, so the
+ * pointer already at the edge needs no second wiggle. */
+static void peek_check(void)
+{
+    if (!peek_available()) {
+        peek_end();
+        return;
+    }
+    i32 y = (i32)at_y;
+    if (!peek) {
+        if (y < pts(PEEK_AT)) {
+            if (!peek_due) {
+                peek_due = gs_uptime() + PEEK_MS;
+            }
+        } else {
+            peek_due = 0;
+        }
+        return;
+    }
+    if (y < pts(TITLE_H) + pts(PEEK_GRACE)) {
+        peek_away = 0;                   /* on the bar, or just under it */
+    } else if (!peek_away) {
+        peek_away = gs_uptime() + PEEK_AWAY_MS;
+    }
+}
 
 static void set_sign(int sign)
 {
@@ -2975,20 +3019,33 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
 
     /* The bar and menus: drawn again only where damaged, and while no
      * menu is open, only on the bar. */
-    bool busy = open_menu >= 0 || peek;
+    bool busy = open_menu >= 0 || peek || peek_k > 0.0f;
     i32 oy1 = busy || overlay_busy ? y1 : (y1 < pts(BAR_H) ? y1 : pts(BAR_H));
     overlay_busy = busy;
     if (oy1 > y0) {
         struct gs_rect r = { (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(oy1 - y0) };
         ink_canvas *c = wsgpu_overlay(&r);
         float ox = (float)x0 / s, oy = (float)y0 / s;
-        draw_peek(c, ox, oy);
         if (!bar_hidden())
             draw_bar(c, ox, oy, (float)screen.width / s);
         draw_open(c, ox, oy);
         wsgpu_overlay_drawn();
     }
     wsgpu_overlay_draw();
+    /* Prepare the strip while the full-screen window is painted, before a
+     * push starts the clock for the slide. */
+    if (front >= 0 && windows[front].full_screen) {
+        struct window t = peek_frame();
+        ink_canvas *c = wsgpu_peek(screen.width, (u32)pts(TITLE_H), chrome_key(&t, true));
+        if (c) {
+            peeking = true;
+            draw_frame(c, &t, 0, 0, true);
+            peeking = false;
+            wsgpu_peek_drawn();
+        }
+        if (peek_k > 0.0f)
+            wsgpu_peek_draw((u32)peek_offset());
+    }
     if ((drag.on || drag.sliding) && drag.pic)
         wsgpu_drag(drag.number, drag.share, drag.list, (u32)drag.w, (u32)drag.h, drag.x, drag.y);
     else
@@ -3324,14 +3381,7 @@ static void desktop_moved(void)
     update_hover();
     update_glow();
     i32 x = (i32)at_x, y = (i32)at_y;
-    if (front >= 0 && windows[front].full_screen && open_menu < 0 && !drag.on) {
-        if (peek && y >= pts(TITLE_H))
-            peek_end();                      /* away from it: it slides back up */
-        else if (!peek && y < pts(PEEK_AT) && !peek_due)
-            peek_due = gs_uptime() + PEEK_MS;
-        else if (!peek && y >= pts(PEEK_AT))
-            peek_due = 0;
-    }
+    peek_check();
     if (drag.on) {
         drag_moved();
     } else if (resizing >= 0) {
@@ -3731,22 +3781,15 @@ static void window_letter(const struct gs_message *m, u32 kind)
     }
 }
 
+/* A key went down, or repeated: to the borrower, the desktop, or (with
+ * no desktop) printed. Only a key's first press is printed; repeats are
+ * counted and reported when it's let go. */
 static void key(u16 code, bool repeat)
 {
     u32 out[2];
     int n = gs_keyboard_type(layout, &typing, code, mods, out);
     if (lend == LEND_GIVEN) {
-        bool command = (mods & GS_MOD_SYSTEM) || ((mods & GS_MOD_CTRL) && (mods & GS_MOD_ALT));
-        if (lend_how == WINDOWSERVER_SHOW_PICTURE && command && code == 0x19) {   /* V: paste */
-            u32 paste = WINDOWSERVER_PASTE;
-            if (!repeat)
-                gs_box_post(lend_box, &paste, sizeof(paste));
-            return;
-        }
-        if (lend_how != WINDOWSERVER_SEND_EVENTS)
-            type_into_console(code, out, n);
-        else
-            queue(WS_KEY, code, out, n);
+        queue(WS_KEY, code, out, n);
         return;
     }
     if (desktop && have_screen) {
@@ -3777,6 +3820,9 @@ static void key(u16 code, bool repeat)
 
 static void handle(const struct gs_input_event *e)
 {
+    static u64 last_pointer_move;
+    i32 old_y = (i32)at_y;
+    u64 now = gs_uptime();
     last_input = gs_uptime();
     switch (e->kind) {
     case GS_INPUT_AT:
@@ -3785,6 +3831,11 @@ static void handle(const struct gs_input_event *e)
         moved = true;
         if (desktop && have_screen)
             desktop_moved();
+        if (peek_available() && !peek && at_y < pts(PEEK_PUSH_AT) && old_y > at_y &&
+            ((old_y - at_y >= pts(2) && now - last_pointer_move <= 60) ||
+             old_y - at_y >= pts(32)))
+            peek_go(true);
+        last_pointer_move = now;
         break;
     case GS_INPUT_MOVE:
         /* One mouse step is one dot for now; speed and acceleration
@@ -3793,6 +3844,11 @@ static void handle(const struct gs_input_event *e)
         moved = true;
         if (desktop && have_screen)
             desktop_moved();
+        if (peek_available() && !peek && at_y < pts(PEEK_PUSH_AT) && old_y > at_y &&
+            ((old_y - at_y >= pts(2) && now - last_pointer_move <= 60) ||
+             old_y - at_y >= pts(32)))
+            peek_go(true);
+        last_pointer_move = now;
         break;
     case GS_INPUT_BUTTON_DOWN:
     case GS_INPUT_BUTTON_UP:
@@ -3912,79 +3968,10 @@ static void take_screen(void)
     show_pointer();
 }
 
-/* Lend a picture borrower the screen: we keep it and show its picture. */
-static void give_picture(void)
-{
-    if (!have_screen) {
-        take_screen();                         /* the startup screen may still have it */
-        if (!have_screen)
-            return;                            /* rung when it's free */
-    }
-    struct gs_share_info info;
-    int err = gs_share_open(lend_share, &info);
-    if (err || info.bytes < (u64)screen.width * screen.height * 4) {
-        if (!err)
-            gs_share_drop(lend_share);
-        lend = LEND_NONE;                      /* no picture: it gives up waiting */
-        return;
-    }
-    picture = (u32 *)info.address;
-    picture_lent = true;
-    have_screen = false;                       /* lent, as far as everything else knows */
-    hide_pointer();
-    gs_bell_on_end(lend_task, BELL_GONE);
-    out_count = 0;
-    moved = false;
-    lend = LEND_GIVEN;
-    struct windowserver_message lent;
-    memset(&lent, 0, sizeof(lent));
-    lent.kind = WINDOWSERVER_LENT;
-    gs_box_post(lend_box, &lent, sizeof(lent));
-}
-
-/* A part of the borrowed picture onto the screen. */
-static void show_picture_part(const struct gs_message *m)
-{
-    if (!picture_lent || m->from_task != lend_task || m->length < sizeof(struct ws_picture_show))
-        return;
-    struct ws_picture_show r;
-    memcpy(&r, m->data, sizeof(r));
-    if (r.x < screen.width && r.y < screen.height) {
-        u32 w = r.width < screen.width - r.x ? r.width : screen.width - r.x;
-        u32 h = r.height < screen.height - r.y ? r.height : screen.height - r.y;
-        u32 *to = (u32 *)screen.pixels;
-        u32 stride = screen.row_bytes / 4;
-        for (u32 y = r.y; y < r.y + h; y++)
-            memcpy(to + (u64)y * stride + r.x, picture + (u64)y * screen.width + r.x, (u64)w * 4);
-        if (w && h)
-            gs_screen_show(r.x, r.y, w, h);
-    }
-    u32 shown = WINDOWSERVER_PICTURE_SHOWN;
-    gs_box_post(lend_box, &shown, sizeof(shown));
-}
-
-static void screen_free(void);
-
-/* The picture borrower has ended: the screen is ours again. */
-static void picture_gone(void)
-{
-    if (!picture_lent || gs_bell_on_end(lend_task, BELL_GONE) != GS_ERR_NO_TASK)
-        return;
-    gs_share_drop(lend_share);
-    picture_lent = false;
-    picture = NULL;
-    have_screen = true;                        /* we kept it all along */
-    screen_free();                             /* the next borrower, or our grey */
-}
-
 /* The screen is free (ours to give): hand it to the borrower waiting,
  * and be rung when they give it back. */
 static void give_screen(void)
 {
-    if (lend_how == WINDOWSERVER_SHOW_PICTURE) {
-        give_picture();
-        return;
-    }
     if (have_screen) {
         gs_screen_close();
         have_screen = false;
@@ -3995,8 +3982,8 @@ static void give_screen(void)
         return;
     }
     gs_screen_bell(BELL_SCREEN);
-    if (lend_how == WINDOWSERVER_TYPE_KEYS || strcmp(lend_box, SCREENSAVER_BOX) == 0)
-        hide_pointer();                        /* GS/Term and the screen saver have no use for it */
+    if (strcmp(lend_box, SCREENSAVER_BOX) == 0)
+        hide_pointer();                        /* the screen saver has no use for it */
     else
         show_pointer();
     out_count = 0;
@@ -4009,53 +3996,33 @@ static void give_screen(void)
 }
 
 /* Someone allowed asked to borrow the screen. */
-static void asked_to_lend(const struct windowserver_message *w, int task)
+static void asked_to_lend(const struct windowserver_message *w)
 {
-    u32 how = w->how == WINDOWSERVER_SEND_EVENTS ? WINDOWSERVER_SEND_EVENTS
-            : w->how == WINDOWSERVER_SHOW_PICTURE ? WINDOWSERVER_SHOW_PICTURE : WINDOWSERVER_TYPE_KEYS;
     if (lend == LEND_GIVEN) {
         /* Lent already: this one is next, when it's given back. */
         next_waiting = true;
-        next_how = how;
-        next_task = task;
-        next_share = w->share;
         memcpy(next_box, w->box, sizeof(next_box));
         next_box[sizeof(next_box) - 1] = '\0';
         return;
     }
-    lend_how = how;
-    lend_task = task;
-    lend_share = w->share;
     memcpy(lend_box, w->box, sizeof(lend_box));
     lend_box[sizeof(lend_box) - 1] = '\0';
     lend = LEND_WAITING;
-    if (have_screen || how == WINDOWSERVER_SHOW_PICTURE)
+    if (have_screen)
         give_screen();
     /* Otherwise the startup screen still has it: given when it's free. */
 }
 
-/* A letter asking to borrow the screen: system programs any way; the
- * terminal login named, only as a picture, and only outside a desktop
- * session. Its letterbox must be its own. */
+/* A letter asking to borrow the screen: system programs only (the
+ * login screen, the screen savers). */
 static void lend_letter(const struct gs_message *m)
 {
-    if (m->length < sizeof(struct windowserver_message))
+    if (m->length < sizeof(struct windowserver_message) || !(m->from_who & GS_WHO_SYSTEM))
         return;
     struct windowserver_message w;
     memcpy(&w, m->data, sizeof(w));
     w.box[sizeof(w.box) - 1] = '\0';
-    if (m->from_who & GS_WHO_SYSTEM) {
-        asked_to_lend(&w, m->from_task);
-        return;
-    }
-    if (w.how != WINDOWSERVER_SHOW_PICTURE || desktop || gs_box_owner(w.box) != m->from_task)
-        return;
-    if (m->from_task == terminal_task) {
-        asked_to_lend(&w, m->from_task);
-    } else {
-        waiting_ask = w;                       /* login hasn't said yet */
-        waiting_task = m->from_task;
-    }
+    asked_to_lend(&w);
 }
 
 /* ---- The screen saver (windowserver.h) ---- */
@@ -4082,6 +4049,7 @@ static void start_saver(void)
     if (open_menu >= 0)
         close_menus();
     drag_stop_now();
+    peek_end();                        /* the saver takes the screen */
     locked = true;
     saver_started = gs_uptime();
 }
@@ -4113,9 +4081,6 @@ static void screen_free(void)
 {
     if (lend == LEND_GIVEN && next_waiting) {
         next_waiting = false;                  /* straight on to the next borrower */
-        lend_how = next_how;
-        lend_task = next_task;
-        lend_share = next_share;
         memcpy(lend_box, next_box, sizeof(lend_box));
         lend = LEND_WAITING;
     }
@@ -4196,8 +4161,12 @@ int main(int argc, char **argv)
         u64 to_saver = saver_wait(now);
         if (to_saver < wait)
             wait = to_saver;
+        if (peek_anim && wait > PEEK_EVERY_MS)
+            wait = PEEK_EVERY_MS;      /* a frame of the title bar's slide */
         if (peek_due && (peek_due > now ? peek_due - now : 0) < wait)
             wait = peek_due > now ? peek_due - now : 0;
+        if (peek_away && (peek_away > now ? peek_away - now : 0) < wait)
+            wait = peek_away > now ? peek_away - now : 0;
         u32 rang = gs_bell_wait(GS_BELL(BELL_INPUT) | GS_BELL(BELL_BOX) | GS_BELL(BELL_SCREEN) |
                                 GS_BELL(BELL_GONE), wait);
         static u64 last_minute;
@@ -4205,10 +4174,8 @@ int main(int argc, char **argv)
             last_minute = gs_time() / 60;
             damage(0, 0, (i32)screen.width, pts(BAR_H));
         }
-        if (rang & GS_BELL(BELL_GONE)) {
+        if (rang & GS_BELL(BELL_GONE))
             windows_gone();
-            picture_gone();
-        }
 
         if (rang & GS_BELL(BELL_INPUT)) {
             int n;
@@ -4243,17 +4210,6 @@ int main(int argc, char **argv)
                 memcpy(&kind, m.data, sizeof(kind));
                 if (kind == WINDOWSERVER_LEND_SCREEN) {
                     lend_letter(&m);
-                } else if (kind == WINDOWSERVER_PICTURE_SHOW) {
-                    show_picture_part(&m);
-                } else if (kind == WINDOWSERVER_TERMINAL) {
-                    if (!(m.from_who & GS_WHO_SYSTEM) || len < (int)sizeof(struct ws_terminal))
-                        continue;              /* only login names it */
-                    struct ws_terminal t;
-                    memcpy(&t, m.data, sizeof(t));
-                    terminal_task = t.task;
-                    if (waiting_task && waiting_task == terminal_task && !desktop)
-                        asked_to_lend(&waiting_ask, waiting_task);
-                    waiting_task = 0;
                 } else {
                     window_letter(&m, kind);
                 }
@@ -4266,11 +4222,22 @@ int main(int argc, char **argv)
 
         if (drag.sliding)
             slide_step();
-        if (peek_due && gs_uptime() >= peek_due) {   /* rested at the top edge: slide it down */
-            peek_due = 0;
-            if (front >= 0 && windows[front].full_screen && open_menu < 0 && (i32)at_y < pts(PEEK_AT)) {
-                peek = true;
-                damage(0, 0, (i32)screen.width, pts(TITLE_H));
+        if (peek_due || peek_away || peek_anim || peek) {
+            u64 t = gs_uptime();
+            if (!peek_available()) {
+                peek_end();
+            } else {
+                if (peek_due && t >= peek_due) {   /* rested at the top edge */
+                    peek_due = 0;
+                    if ((i32)at_y < pts(PEEK_AT))
+                        peek_go(true);
+                }
+                if (peek && peek_away && t >= peek_away) {   /* away from it */
+                    peek_away = 0;
+                    if ((i32)at_y >= pts(TITLE_H) + pts(PEEK_GRACE))
+                        peek_go(false);
+                }
+                peek_step();
             }
         }
         if (saver_wait(gs_uptime()) == 0)

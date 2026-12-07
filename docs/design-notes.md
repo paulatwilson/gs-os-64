@@ -626,11 +626,11 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 **Start-up** (like launchd on macOS or systemd on Linux)
 
 1. The kernel starts one program: `System/init`
-2. init starts `System/bootscreen`, the startup screen, first of all (Phase 4; not waited for). The screen comes up empty, the logo fades in, and the chime plays. As each step below is done (each start-up item, the name list, login), init posts the progress to bootscreen's letterbox and the rainbow bar glides on; once the last step is done and the chime has finished, it fades to black
-3. init starts every program in `System/Startup`: the system's background services, a nod to GS/OS's System.Setup folder
-4. init starts `System/nameupdate -full` once, to bring the name list up to date. It ends when done, so it isn't kept running, and init doesn't wait for it
-5. init starts login, which starts each user's shell. With a screen, login also starts `System/loginwindow`, the login screen, whenever nobody is logged in
-6. Once the startup screen has gone, init starts `System/windowserver` (Phase 4, stage 3): it takes the screen, the keyboard and the pointer. With no screen it ends at once and isn't started again
+2. init starts `System/bootscreen`, the startup screen, first of all (Phase 4; not waited for). The screen comes up empty, the logo fades in, and the chime plays. When the name list is done, init posts the progress to bootscreen's letterbox and the rainbow bar glides on; once it's full and the chime has finished, bootscreen asks the kernel whether this is safe mode (below) and fades to black, or in safe mode leaves a note up
+3. init starts `System/nameupdate -full` once, to bring the name list up to date. It ends when done, so it isn't kept running, and init doesn't wait for it
+4. Once the startup screen has gone, init starts every program in `System/Startup` (the system's background services, a nod to GS/OS's System.Setup folder), then login, then `System/windowserver` (Phase 4, stage 3): it takes the screen, the keyboard and the pointer. With no screen it ends at once and isn't started again
+5. login starts each user's shell. With a screen, login also starts `System/loginwindow`, the login screen, whenever nobody is logged in
+6. **Safe mode** (desktop-spec, "Safe mode"): Command-Esc or Ctrl-Option-Esc pressed during start-up. The kernel watches the keys until the window server opens the input or someone asks (`GS_INPUT_SAFE_MODE`; the first asking decides). Then init starts only login: no `System/Startup`, no window server; login shows no login screen, starts no one's own `Startup` items, and the session is text only, on the serial line
 7. init restarts anything that stops (except `nameupdate`); a service that fails 5 times in quick succession is given up on
 
 - Built: a `Startup` folder in each user's home, started when they log in (like macOS LaunchAgents)

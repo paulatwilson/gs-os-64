@@ -397,7 +397,7 @@ int main(int argc, char **argv)
         printf(C_RED "  [screen saver] can't open its letterbox: %s" C_RESET "\n", gs_error_text(box));
         return 1;
     }
-    int err = gs_borrow_screen(box, SCREENSAVER_BOX, WINDOWSERVER_SEND_EVENTS, &screen);
+    int err = gs_borrow_screen(box, SCREENSAVER_BOX, &screen);
     if (err) {
         printf(C_RED "  [screen saver] can't use the screen: %s" C_RESET "\n", gs_error_text(err));
         return 1;

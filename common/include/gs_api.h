@@ -170,27 +170,25 @@ enum {
 #define GS_CONSOLE_REQUESTS 9          /* () -> new-shell requests waiting; clears them */
 #define GS_CONSOLE_FULL_SCREEN 10      /* (1 on, 0 off): see below */
 #define GS_CONSOLE_SIZE     11         /* () -> rows << 16 | columns */
-#define GS_CONSOLE_MIRROR   12         /* (buffer, length) -> bytes: system only (GS/Term);
-                                          naming a console, also its owner (below) */
+#define GS_CONSOLE_MIRROR   12         /* (buffer, length | named) -> bytes: a console's window's
+                                          copy, for its owner (below) */
 #define GS_CONSOLE_SET_SIZE 13         /* (rows << 16 | columns, 0 = ask): system only;
                                           naming a console, also its owner */
 #define GS_CONSOLE_TYPE     14         /* (bytes, length up to 256): type them, as if from the
-                                          serial line; system only (the window server), and
-                                          the terminal into its person's front console;
+                                          serial line, into the front console: system only;
                                           naming a console, also its owner's window */
 #define GS_CONSOLE_KEY_BELL 15         /* (bell 0-31, or -1 for none): ring it when a key comes
                                           on the caller's console (login waits on serial and its
                                           letterbox at once) */
 #define GS_CONSOLE_QUIET    16         /* (note, length up to 256): write the note to the serial
-                                          line only, then stop sending the consoles there (they
-                                          still reach GS/Term); Return typed on it undoes this.
+                                          line only, then stop sending the consoles there (GS/Term's
+                                          windows still get them); Return typed on it undoes this.
                                           System only. -> 1 if it was quiet already */
 #define GS_CONSOLE_LOUD     17         /* (): send the consoles to the serial line again,
                                           redrawing the front one there. System only.
                                           -> 1 if it was quiet */
-#define GS_CONSOLE_TERMINAL 18         /* (task): system only (login): that task is CLI mode's
-                                          GS/Term; it alone reads the mirror and sets the
-                                          size, and sees only its person's consoles */
+/* 18 was GS_CONSOLE_TERMINAL (CLI mode's GS/Term reading the screen's
+ * copy), gone with stage 8's bit 5: not to be used again. */
 #define GS_CONSOLE_OPEN(s)  ((s) & 0xff)
 #define GS_CONSOLE_FRONT(s) (((s) >> 8) & 0xff)
 #define GS_CONSOLE_MINE(s)  (((s) >> 16) & 0xff)
@@ -203,14 +201,11 @@ enum {
  * cleared and the program is sent GS_KEY_REDRAW, so it draws itself
  * again. When it leaves full-screen (or ends), the console is redrawn
  * from its record, as if the program had never covered it. */
-/* GS/Term draws the text consoles on the graphics screen. It gets a
- * copy of every byte sent to the screen (GS_CONSOLE_MIRROR: the first
- * call starts the copy and redraws the front console; it never waits)
- * and says how big its screen is (GS_CONSOLE_SET_SIZE), so GS_CONSOLE_SIZE
- * answers with that instead of asking the serial terminal. Both stop
- * when GS/Term ends. */
-/* GS/Term in a window (desktop-spec, piece 4 step 7): the same three
- * calls, naming a shell console as (console + 1) << 32 in the second
+/* The screen's size for the consoles: the system may say it
+ * (GS_CONSOLE_SET_SIZE), and GS_CONSOLE_SIZE then answers with it
+ * instead of asking the serial terminal; 0 asks the terminal again. */
+/* GS/Term in a window (desktop-spec, piece 4 step 7): three calls,
+ * naming a shell console as (console + 1) << 32 in the second
  * argument, give that console a window of its own. GS_CONSOLE_SET_SIZE
  * (size, named) makes the caller its window (GS_ERR_BUSY if another has
  * it) with that size, which GS_CONSOLE_SIZE then answers on it; a new
@@ -368,6 +363,10 @@ enum {
                                         (0 if none came in time) */
 #define GS_INPUT_CLOSE    3          /* (): give them back */
 #define GS_INPUT_BELL     4          /* (bell 0-31, or -1 for none): ring it when events come */
+#define GS_INPUT_SAFE_MODE 5         /* () -> 1 in safe mode, else 0: the system key (or Ctrl and
+                                        Option) and Esc were down together during start-up, before
+                                        anyone opened the input. The first asking decides; keys
+                                        pressed after it don't count (desktop-spec, "Safe mode") */
 #define GS_INPUT_QUEUE    256
 
 #define GS_INPUT_KEY_DOWN    1       /* code: USB key number */

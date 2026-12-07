@@ -765,7 +765,7 @@ int main(int argc, char **argv)
     }
 
     struct gs_screen_info screen;
-    int err = gs_borrow_screen(events_box, "loginwindow.input", WINDOWSERVER_SEND_EVENTS, &screen);
+    int err = gs_borrow_screen(events_box, "loginwindow.input", &screen);
     if (err == GS_ERR_NOT_FOUND)
         return 0;                            /* no screen: the serial login is all there is */
     if (err) {

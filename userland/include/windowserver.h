@@ -2,11 +2,10 @@
  * letterboxes.
  *
  * Borrowing the screen. The window server owns the screen, the keyboard
- * and the pointer, and lends the screen to one program at a time: the
- * login screen (loginwindow) and the screen savers, which are system
- * programs, and GS/Term (the CLI on the screen), which runs as the
- * person (desktop-spec, questions 89 and 90) and so never touches the
- * screen itself: it borrows a picture (WINDOWSERVER_SHOW_PICTURE).
+ * and the pointer, and lends the screen to one system program at a time:
+ * the login screen (loginwindow) and the screen savers. (GS/Term is an
+ * ordinary Toolbox program, a window for each shell: desktop-spec,
+ * "Stage 8".)
  *
  *   1. The borrower opens a letterbox of its own and calls
  *      gs_borrow_screen, which posts WINDOWSERVER_LEND_SCREEN.
@@ -14,21 +13,9 @@
  *      start-up, the startup screen still has it) and posts
  *      WINDOWSERVER_LENT back. Only then does the borrower open the
  *      screen, so the two never race for it.
- *   3. Keys and clicks go to the borrower one of two ways (`how`):
- *        WINDOWSERVER_TYPE_KEYS: typed into the front console, as if
- *          from the serial line (GS/Term). The pointer is hidden.
- *        WINDOWSERVER_SEND_EVENTS: posted to the borrower's letterbox as
- *          WINDOWSERVER_EVENTS (the login screen). The window server
- *          keeps showing and moving the pointer.
- *        WINDOWSERVER_SHOW_PICTURE: GS/Term. The borrower doesn't open
- *          the screen: it draws into a share of the screen's size, given
- *          to the window server read only (`share`), and posts
- *          WINDOWSERVER_PICTURE_SHOW for each part it changed; the window
- *          server copies that part onto the screen and answers
- *          WINDOWSERVER_PICTURE_SHOWN. Keys are typed into the front
- *          console, as TYPE_KEYS, except the system key and V (or
- *          Ctrl-Alt-V), which posts it WINDOWSERVER_PASTE. Only system programs, and the task
- *          login named (WINDOWSERVER_TERMINAL), may borrow this way.
+ *   3. Keys and clicks are posted to the borrower's letterbox as
+ *      WINDOWSERVER_EVENTS. The window server keeps showing and moving
+ *      the pointer (hidden for a screen saver).
  *   4. When the borrower closes the screen or ends, the window server
  *      takes it back. */
 #ifndef WINDOWSERVER_H
@@ -45,40 +32,14 @@ typedef struct gs_menus gs_menus;   /* a menu bar's description (Menus, below) *
 #define WINDOWSERVER_LENT        2     /* window server -> borrower: open it now */
 #define WINDOWSERVER_EVENTS      3     /* window server -> borrower: keys and clicks */
 
-#define WINDOWSERVER_TYPE_KEYS   0     /* how: keys into the front console */
-#define WINDOWSERVER_SEND_EVENTS 1     /* how: keys and clicks to the borrower's letterbox */
-#define WINDOWSERVER_SHOW_PICTURE 2    /* how: a picture shown for it, keys into the front console */
-
 struct windowserver_message {
     u32  kind;                         /* WINDOWSERVER_... */
-    u32  how;                          /* LEND_SCREEN: WINDOWSERVER_TYPE_KEYS, _SEND_EVENTS or _SHOW_PICTURE */
     char box[GS_BOX_NAME];             /* LEND_SCREEN: the borrower's letterbox */
-    i32  share;                        /* LEND_SCREEN with _SHOW_PICTURE: its picture */
 };
 
-#define WINDOWSERVER_TERMINAL      37  /* login -> window server: struct ws_terminal */
-#define WINDOWSERVER_PICTURE_SHOW  38  /* borrower -> window server: struct ws_picture_show */
-#define WINDOWSERVER_PICTURE_SHOWN 39  /* window server -> borrower: shown; draw on */
-#define WINDOWSERVER_PASTE         40  /* window server -> picture borrower: the system key and V
-                                          (question 91): paste the Scrap */
-
-struct ws_terminal {                   /* CLI mode's GS/Term (a task id; 0: none) */
-    u32  kind;
-    i32  task;
-};
-struct ws_picture_show {               /* a part of the picture, in dots */
-    u32  kind;
-    u32  x, y, width, height;
-};
-
-/* For the borrower (lib/windowserver.c): borrow the screen as a picture,
- * filling *info as gs_screen_open would, with `pixels` the picture (a
- * share of the screen's size); show a changed part of it (waits until
- * it's on the screen). GS_ERR_NOT_FOUND: no screen. */
-int gs_borrow_picture(int box, const char *box_name, struct gs_screen_info *info);
-int gs_show_picture(int box, u32 x, u32 y, u32 width, u32 height);
-/* How many pastes were asked for (WINDOWSERVER_PASTE) since last time. */
-int gs_picture_pastes(int box);
+/* 37 to 40 were CLI mode's GS/Term borrowing the screen as a picture
+ * (WINDOWSERVER_TERMINAL, _PICTURE_SHOW, _PICTURE_SHOWN, _PASTE), gone
+ * with stage 8's bit 5: not to be used again. */
 
 /* One key or click, as the window server sends it. Positions are in
  * dots, as on the screen. */
@@ -688,6 +649,6 @@ void gs_drop_close(struct gs_drop *d);
  * should be posted to it until this returns. Fills in `info` as
  * gs_screen_open does. GS_ERR_NOT_FOUND if there's no screen. If no
  * window server is running at all, it opens the screen itself. */
-int gs_borrow_screen(int box, const char *box_name, u32 how, struct gs_screen_info *info);
+int gs_borrow_screen(int box, const char *box_name, struct gs_screen_info *info);
 
 #endif

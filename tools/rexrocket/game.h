@@ -108,6 +108,7 @@ void tb_end(void) { abort(); }
 bool tb_has(int feature) { (void)feature; abort(); }
 bool tb_next_event(tb_event *e, u64 timeout_ms) { (void)e, (void)timeout_ms; abort(); }
 int tb_set_timer(u64 ms, bool repeat) { (void)ms, (void)repeat; abort(); }
+bool tb_want_frames(tb_window *w, bool on) { (void)w, (void)on; abort(); }
 tb_window *tb_new_window(const char *title, int rows, int columns, int flags) { (void)title, (void)rows, (void)columns, (void)flags; abort(); }
 void tb_set_painter(tb_window *w, void (*p)(struct ink_canvas *)) { (void)w, (void)p; abort(); }
 void tb_redraw_window(tb_window *w) { (void)w; abort(); }
@@ -119,6 +120,28 @@ void tb_add_separator(tb_menu *m) { (void)m; abort(); }
 void tb_set_item(tb_menu *m, int item, int flags) { (void)m, (void)item, (void)flags; abort(); }
 int tb_get_item(tb_menu *m, int item) { (void)m, (void)item; abort(); }
 void tb_set_menu_bar(tb_window *w, tb_menu **menus, int count) { (void)w, (void)menus, (void)count; abort(); }
+/* The GPU painter (paint_gpu) never runs here: the tools draw with paint. */
+bool tb_set_gpu_painter(tb_window *w, void (*p)(const struct tb_gpu_frame *f)) { (void)w, (void)p; abort(); }
+tb_layer *tb_new_layer(tb_window *w, int flags) { (void)w, (void)flags; abort(); }
+void tb_dispose_layer(tb_layer *l) { (void)l; abort(); }
+struct ink_canvas *tb_layer_canvas(tb_layer *l) { (void)l; abort(); }
+void tb_layer_changed(tb_layer *l, i32 x, i32 y, i32 width, i32 height) { (void)l, (void)x, (void)y, (void)width, (void)height; abort(); }
+void tb_draw_layer(tb_layer *l, float opacity) { (void)l, (void)opacity; abort(); }
+int gs_share_make(u64 bytes, struct gs_share_info *info) { (void)bytes, (void)info; abort(); }
+int gs_share_drop(int share) { (void)share; abort(); }
+int foundry_new_picture(int share, u32 offset, u32 width, u32 height, u32 row_bytes, u32 format, u32 use)
+{ (void)share, (void)offset, (void)width, (void)height, (void)row_bytes, (void)format, (void)use; abort(); }
+void foundry_drop(int picture) { (void)picture; abort(); }
+int foundry_upload(int picture, const struct gs_rect *area) { (void)picture, (void)area; abort(); }
+void foundry_fill(const struct gs_rect *to, u32 colour) { (void)to, (void)colour; abort(); }
+void foundry_picture(int picture, const struct gs_rect *from, const struct gs_rect *to, float opacity)
+{ (void)picture, (void)from, (void)to, (void)opacity; abort(); }
+void foundry_premultiplied(bool on) { (void)on; abort(); }
+void foundry_clip(const struct gs_rect *area) { (void)area; abort(); }
+u32 *foundry_keep(u32 width, u32 height, foundry_kept *k, u32 *row) { (void)width, (void)height, (void)k, (void)row; abort(); }
+int foundry_kept_done(const foundry_kept *k) { (void)k; abort(); }
+void foundry_draw_kept(const foundry_kept *k, const struct gs_rect *to, float opacity) { (void)k, (void)to, (void)opacity; abort(); }
+void foundry_forget_kept(void) { abort(); }
 
 /* ---- Shared by the tools ---- */
 

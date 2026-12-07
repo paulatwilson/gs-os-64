@@ -113,6 +113,7 @@ void tbx_paint_and_send(void)
     if (tbx_graphics) {
         if (needs_paint) {
             needs_paint = false;
+            gs_log("DBG paint at %lu", (unsigned long)gs_uptime());
             tbg_paint_and_send();
         }
         return;

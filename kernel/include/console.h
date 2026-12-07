@@ -18,6 +18,6 @@ void console_note(const char *fmt, ...);
 
 struct process;
 i64  console_call(struct process *p, u64 op, u64 arg, u64 arg2);   /* GS_CALL_CONSOLE */
-bool console_terminal(int task);           /* a console's window, or the mirror's reader */
+bool console_terminal(int task);           /* holds a console's window (GS/Term) */
 
 #endif

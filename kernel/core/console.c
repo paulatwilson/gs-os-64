@@ -82,21 +82,7 @@ static u8 size_reply[16];              /* the answer so far: ESC [ rows ; cols R
 static u32 size_reply_len;
 static int size_unanswered;            /* questions in a row with no answer */
 
-/* The mirror: one system program (GS/Term) may get a copy of every byte
- * sent to the screen, to draw the text on the graphics screen. If it
- * falls behind and the copy fills up, the rest is dropped and the front
- * console is redrawn once it catches up, so its screen comes right. */
-#define MIRROR   16384
-static u8 mirror[MIRROR];
-static u32 mirror_head, mirror_tail;
-static volatile int mirror_owner;      /* task id, 0 = none */
-static bool mirror_lost;
-/* GS/Term runs as the person (question 89): login names it as the
- * terminal (GS_CONSOLE_TERMINAL), and then it gets only what the
- * person's own consoles show, never console 0's (the system's). */
-static bool mirror_person;
-static gs_id mirror_uid;
-static volatile bool size_fixed;       /* GS/Term has said the size */
+static volatile bool size_fixed;       /* the system has said the size (GS_CONSOLE_SET_SIZE) */
 
 /* Windows. GS/Term may give a shell console a window of its own
  * (GS_CONSOLE_SET_SIZE naming the console). It runs as the person the
@@ -140,7 +126,7 @@ static void win_puts(struct console *k, int c, const u8 *buf, u64 n)
 
 /* The serial line can be quiet (Paul's choice, 5 Dec 2026): while GS/OS is
  * on the screen, the serial line shows no login and no copy of the
- * session; the consoles still go to GS/Term through the mirror. Return
+ * session; GS/Term's windows still get their consoles. Return
  * typed on the serial line brings it back (GS_CONSOLE_QUIET, _LOUD).
  * The kernel's own messages (kprintf) always go to it. */
 static volatile bool serial_quiet;
@@ -152,26 +138,6 @@ static void put(char ch)
 {
     if (!serial_quiet)
         hal_console_putc(ch);
-    if (!mirror_owner || mirror_lost)
-        return;
-    if (mirror_person && !(front > 0 && cons[front].open && gs_id_same(&cons[front].owner, &mirror_uid)))
-        return;                        /* not the person's console */
-    u32 next = (mirror_head + 1) % MIRROR;
-    if (next == mirror_tail) {
-        mirror_lost = true;
-        return;
-    }
-    if (ch == '\n') {                  /* the serial line sends \r\n: so do we */
-        mirror[mirror_head] = '\r';
-        mirror_head = next;
-        next = (mirror_head + 1) % MIRROR;
-        if (next == mirror_tail) {
-            mirror_lost = true;
-            return;
-        }
-    }
-    mirror[mirror_head] = (u8)ch;
-    mirror_head = next;
 }
 
 /* The caller's console, or -1 for a program launched on the desktop,
@@ -633,11 +599,6 @@ void console_release_for(int id)
     u64 flags = irq_save();
     if (focus == id)
         focus = 0;
-    if (mirror_owner == id) {
-        mirror_owner = 0;
-        mirror_person = false;
-        size_fixed = false;
-    }
     for (int c = 0; c < GS_CONSOLES; c++) {
         if (cons[c].key_watcher == id)
             cons[c].key_watcher = 0;
@@ -751,14 +712,12 @@ static bool owns_console(struct process *p, int c)
     return is_system(p) || (cons[c].open && gs_id_same(&cons[c].owner, &p->real_uid));
 }
 
-/* A terminal (a console's window, or the mirror's reader) ends with its
+/* A terminal (a program holding a console's window) ends with its
  * shells, so it isn't asked to quit (process.c, GS_QUIT_ASK). */
 bool console_terminal(int task)
 {
     if (!task)
         return false;
-    if (mirror_owner == task)
-        return true;
     for (int c = 1; c < GS_CONSOLES; c++)
         if (cons[c].open && cons[c].win_owner == task)
             return true;
@@ -957,42 +916,7 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
                 return GS_ERR_DENIED;
             return win_read(p, c, arg, arg2 & 0xffffffffu);
         }
-        int me = task_current()->id;
-        if (!system && mirror_owner != me)
-            return GS_ERR_DENIED;           /* only the terminal login named */
-        u8 chunk[256];
-        u64 got = 0;
-        flags = irq_save();
-        if (mirror_owner != me) {
-            if (mirror_owner && task_alive(mirror_owner)) {
-                irq_restore(flags);
-                return GS_ERR_BUSY;
-            }
-            mirror_owner = me;          /* new: start with a full redraw */
-            mirror_head = mirror_tail = 0;
-            mirror_lost = false;
-            redraw_wanted = true;
-        }
-        irq_restore(flags);
-        while (got < arg2) {
-            u64 n = 0;
-            flags = irq_save();
-            while (n < sizeof(chunk) && got + n < arg2 && mirror_tail != mirror_head) {
-                chunk[n++] = mirror[mirror_tail];
-                mirror_tail = (mirror_tail + 1) % MIRROR;
-            }
-            if (mirror_tail == mirror_head && mirror_lost) {
-                mirror_lost = false;    /* caught up: put the screen right */
-                redraw_wanted = true;
-            }
-            irq_restore(flags);
-            if (!n)
-                break;
-            if (copy_to_user(p, arg + got, chunk, n))
-                return GS_ERR_BAD_ADDRESS;
-            got += n;
-        }
-        return (i64)got;
+        return GS_ERR_BAD_CALL;         /* the screen's copy went with stage 8's bit 5 */
     }
 
     case GS_CONSOLE_SET_SIZE:         /* (rows << 16 | columns), 0 = ask again */
@@ -1034,8 +958,8 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
             irq_restore(flags);
             return r;
         }
-        if (!system && mirror_owner != task_current()->id)
-            return GS_ERR_DENIED;           /* the system, or the terminal */
+        if (!system)
+            return GS_ERR_DENIED;
         if (arg) {
             u32 rows = GS_SIZE_ROWS(arg), cols = GS_SIZE_COLUMNS(arg);
             if (rows < 2 || rows >= 1000 || cols < 10 || cols >= 1000)
@@ -1054,13 +978,9 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
             return GS_ERR_TOO_BIG;
         if (to >= 0 && (to == 0 || to >= GS_CONSOLES || !cons[to].open))
             return GS_ERR_NOT_FOUND;
-        /* The front console's keys are the system's (the window server),
-         * and the terminal's (CLI mode's GS/Term pasting, question 91)
-         * while the front console is its person's; a window's, its
+        /* The front console's keys are the system's; a window's, its
          * owner's program that holds the window. */
-        if (!system && to < 0 &&
-            !(mirror_person && mirror_owner == task_current()->id &&
-              front > 0 && cons[front].open && gs_id_same(&cons[front].owner, &mirror_uid)))
+        if (!system && to < 0)
             return GS_ERR_DENIED;
         if (!system && to >= 0 && (!owns_console(p, to) || cons[to].win_owner != task_current()->id))
             return GS_ERR_DENIED;
@@ -1135,27 +1055,6 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         }
         irq_restore(flags);
         return GS_OK;
-    }
-
-    case GS_CONSOLE_TERMINAL: {       /* (task): login names CLI mode's GS/Term */
-        if (!system)
-            return GS_ERR_DENIED;
-        struct task *t = task_find((int)arg);
-        if (!t || !t->proc || !task_alive((int)arg))
-            return GS_ERR_NO_TASK;
-        flags = irq_save();
-        if (mirror_owner && mirror_owner != (int)arg && task_alive(mirror_owner)) {
-            r = GS_ERR_BUSY;
-        } else {
-            mirror_owner = (int)arg;
-            mirror_person = !is_system(t->proc);
-            mirror_uid = t->proc->real_uid;
-            mirror_head = mirror_tail = 0;
-            mirror_lost = false;
-            redraw_wanted = true;           /* it starts with the front console drawn */
-        }
-        irq_restore(flags);
-        return r;
     }
 
     case GS_CONSOLE_ATTACH:

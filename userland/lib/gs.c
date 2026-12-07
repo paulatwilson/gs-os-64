@@ -139,7 +139,6 @@ const char *gs_error_about(const char *path, int err)
 }
 int  gs_console(int what, int arg) { return (int)call(GS_CALL_CONSOLE, (u64)what, (u64)arg, 0); }
 int  gs_console_new(const gs_id *person) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_NEW, (u64)person, 0); }
-int  gs_console_mirror(void *buf, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_MIRROR, (u64)buf, len); }
 int  gs_console_type(const void *keys, u32 len) { return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_TYPE, (u64)keys, len); }
 #define NAMED(c) ((u64)((c) + 1) << 32)
 int  gs_console_window(int console, int rows, int cols)
@@ -344,6 +343,7 @@ int  gs_screen_pointer_at(u32 x, u32 y)
 int  gs_input_open(struct gs_input_info *i)    { return (int)call(GS_CALL_INPUT, GS_INPUT_OPEN, (u64)i, 0); }
 int  gs_input_close(void)                      { return (int)call(GS_CALL_INPUT, GS_INPUT_CLOSE, 0, 0); }
 int  gs_input_bell(int bell)                   { return (int)call(GS_CALL_INPUT, GS_INPUT_BELL, (u64)(i64)bell, 0); }
+int  gs_safe_mode(void)                       { return (int)call(GS_CALL_INPUT, GS_INPUT_SAFE_MODE, 0, 0) == 1; }
 int  gs_screen_bell(int bell)                  { return (int)call(GS_CALL_SCREEN, GS_SCREEN_BELL, (u64)bell, 0); }
 u32  gs_bell_wait(u32 bells, u64 ms)           { return (u32)call(GS_CALL_BELL, GS_BELL_WAIT, bells, ms); }
 int  gs_bell_ring(int task, u32 bells)         { return (int)call(GS_CALL_BELL, GS_BELL_RING, (u64)task, bells); }

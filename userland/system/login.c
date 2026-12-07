@@ -26,6 +26,8 @@
 #include "accounts.h"
 #include "settings.h"
 #include "loginwindow.h"
+
+static bool safe_mode;                /* no login screen, no session on the screen (desktop-spec, "Safe mode") */
 #include "windowserver.h"
 #include "gsterm.h"
 
@@ -812,7 +814,7 @@ static void session(struct account *a, int index, int count)
     /* With a screen, both modes are a session on the window server (desktop-
      * spec, "Stage 8", questions 103 and 104): CLI mode is the desktop
      * without Scout, each shell a full-screen GS/Term window. */
-    bool screen_on = gs_display_size(&display) == GS_OK;
+    bool screen_on = !safe_mode && gs_display_size(&display) == GS_OK;   /* safe mode: text only */
     bool desktop = strcmp(mode, "desktop") == 0 && screen_on;
     bool cli_screen = screen_on && !desktop;
     char since[24];
@@ -846,10 +848,10 @@ static void session(struct account *a, int index, int count)
     start_as(path, "Scrap", &who);
     who.console = 0;
 
-    /* Their own start-up items. */
+    /* Their own start-up items (not in safe mode). */
     char startup[600];
     path_join(startup, sizeof(startup), home, "Startup");
-    int fd = gs_open(startup, GS_OPEN_READ, NULL);
+    int fd = safe_mode ? -1 : gs_open(startup, GS_OPEN_READ, NULL);
     if (fd >= 0) {
         while (gs_read_folder(fd, &info) == 1) {
             if (strcmp(info.type, "BIN") != 0 && strcmp(info.type, "SYS") != 0 &&
@@ -1042,6 +1044,8 @@ static bool alive(int id)
  * quietly; that's fine. */
 static void start_window(void)
 {
+    if (safe_mode)
+        return;
     if (window_id >= 0 && alive(window_id))
         return;
     if (window_id >= 0)
@@ -1395,6 +1399,7 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
 
+    safe_mode = gs_safe_mode() == 1;
     box = gs_box_open(LOGIN_BOX, GS_POST_SYSTEM);
     if (box >= 0)
         gs_box_bell(box, BELL_BOX);

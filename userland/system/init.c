@@ -7,14 +7,20 @@
  *     how far start-up has got, through its letterbox, and its rainbow
  *     bar fills. With no screen, bootscreen ends at once and init stops
  *     telling it.
- *   - Starts every program in System/Startup: the system's background
- *     services (a nod to GS/OS's System.Setup folder). Tidy is one.
  *   - Starts System/nameupdate once, to bring the list of command and app
  *     names up to date (it ends when it's done, so it isn't kept running).
+ *   - Once the startup screen has faded, asks the kernel whether this is
+ *     safe mode (the system key and Esc held while GS/OS started: desktop-
+ *     spec, "Safe mode", questions 118 to 122). Deciding then gives the
+ *     longest time to press them. Then:
+ *   - Starts every program in System/Startup: the system's background
+ *     services (a nod to GS/OS's System.Setup folder). Tidy is one.
+ *     Not in safe mode.
  *   - Starts login, which asks who's there and starts their shell.
- *   - Starts System/windowserver once the startup screen has faded: it
- *     takes the screen, the keyboard and the pointer. With no screen it
- *     ends straight away, which is fine: it isn't started again.
+ *   - Starts System/windowserver: it takes the screen, the keyboard and
+ *     the pointer. With no screen it ends straight away, which is fine:
+ *     it isn't started again. Not in safe mode, where the startup screen
+ *     leaves its note up and the serial line is the way in.
  *   - Keeps them running: if one stops, it's started again. A service
  *     that keeps failing straight away is given up on after 5 tries, so
  *     a broken one can't take over the computer. */
@@ -102,6 +108,43 @@ static void step_done(void)
     tell_bootscreen();
 }
 
+/* System/Startup's programs, login and the window server; in safe mode
+ * only login. */
+static void start_the_rest(const char *root, struct service **the_login)
+{
+    bool safe = gs_safe_mode();
+    if (!safe) {
+        char folder[512];
+        path_join(folder, sizeof(folder), root, "System/Startup");
+        int fd = gs_open(folder, GS_OPEN_READ, NULL);
+        if (fd >= 0) {
+            struct gs_file_info info;
+            while (gs_read_folder(fd, &info) == 1 && count < MAX_SERVICES - 2) {
+                if (strcmp(info.type, "BIN") != 0 && strcmp(info.type, "SYS") != 0 &&
+                    strcmp(info.type, "APP") != 0)        /* programs and background tasks */
+                    continue;
+                char path[512];
+                path_join(path, sizeof(path), folder, info.name);
+                add(info.name, path);
+            }
+            gs_close(fd);
+        }
+    }
+
+    /* Login, after them, so it's the one reading the keyboard. */
+    char login[512];
+    path_join(login, sizeof(login), root, "System/login");
+    add("login", login);
+    *the_login = &services[count - 1];
+
+    if (!safe) {
+        char windowserver[512];
+        path_join(windowserver, sizeof(windowserver), root, "System/windowserver");
+        add("windowserver", windowserver);
+        services[count - 1].may_finish = true;
+    }
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -131,37 +174,13 @@ int main(int argc, char **argv)
         boot_id = -1;
     }
 
-    /* System services. Counted first, so the bar knows how many steps
-     * there are: each one, the name list, and login. */
-    char folder[512];
-    path_join(folder, sizeof(folder), root, "System/Startup");
-    char items[MAX_SERVICES][64];
-    int item_count = 0;
-    int fd = gs_open(folder, GS_OPEN_READ, NULL);
-    if (fd >= 0) {
-        struct gs_file_info info;
-        while (gs_read_folder(fd, &info) == 1 && item_count < MAX_SERVICES - 1) {
-            if (strcmp(info.type, "BIN") != 0 && strcmp(info.type, "SYS") != 0 &&
-                strcmp(info.type, "APP") != 0)        /* programs and background tasks */
-                continue;
-            strlcpy(items[item_count++], info.name, sizeof(items[0]));
-        }
-        gs_close(fd);
-    }
-    progress.steps = (u32)item_count + 2;
-    progress_sent = false;
-    tell_bootscreen();
-
-    for (int i = 0; i < item_count; i++) {
-        char path[512];
-        path_join(path, sizeof(path), folder, items[i]);
-        add(items[i], path);
-        step_done();
-    }
-
     /* The name list: a full update, in case a package changed while the
      * system was off. Not waited for: a shell that needs the list first
-     * waits for nameupdate's claim on it. */
+     * waits for nameupdate's claim on it. It's the bar's one step: the
+     * rest waits for the fade (question 122). */
+    progress.steps = 1;
+    progress_sent = false;
+    tell_bootscreen();
     char names[512];
     path_join(names, sizeof(names), root, "System/nameupdate");
     char *names_args[2] = { "nameupdate", "-full" };
@@ -169,24 +188,16 @@ int main(int argc, char **argv)
     if (names_id < 0)
         gs_log_printf(GS_LOG_WARNING, C_RED "  [init] couldn't start nameupdate: %s" C_RESET "\n", gs_error_text(names_id));
 
-    /* Login, last, so it's the one reading the keyboard. */
-    char login[512];
-    path_join(login, sizeof(login), root, "System/login");
-    add("login", login);
-    struct service *the_login = &services[count - 1];
-    step_done();
-
     /* Keep everything running. While start-up is still going (the name
-     * list isn't done, or bootscreen hasn't heard), look often; after
-     * that, twice a second is plenty. */
+     * list isn't done, bootscreen hasn't heard, or the rest isn't
+     * started), look often; after that, twice a second is plenty. */
     bool names_done = names_id < 0;
     if (names_done)
         step_done();
-    char windowserver[512];
-    path_join(windowserver, sizeof(windowserver), root, "System/windowserver");
-    bool windowserver_started = false;
+    struct service *the_login = NULL;
+    bool started = false;
     for (;;) {
-        bool starting = !names_done || (boot_id >= 0 && !progress_sent) || !windowserver_started;
+        bool starting = !names_done || (boot_id >= 0 && !progress_sent) || !started;
         gs_sleep(starting ? 20 : 500);
         struct gs_task_info list[32];
         int n = gs_tasks(list, 32);
@@ -224,18 +235,17 @@ int main(int argc, char **argv)
             start(s);
         }
 
-        /* The window server, once the startup screen has given the
-         * screen back. (After the check above: `list` is from before it
-         * started.) */
-        if (!windowserver_started) {
+        /* The rest, once the startup screen has given the screen back (or
+         * left its safe mode note up). (After the check above: `list` is
+         * from before they started.) */
+        if (!started) {
             if (boot_id >= 0 && !running(boot_id, list, n)) {
                 gs_wait(boot_id);
                 boot_id = -1;
             }
             if (boot_id < 0) {
-                add("windowserver", windowserver);
-                services[count - 1].may_finish = true;
-                windowserver_started = true;
+                start_the_rest(root, &the_login);
+                started = true;
             }
         }
     }

@@ -22,6 +22,9 @@ static u32 stride;                       /* dots a row, in the screen-sized pict
 
 static struct gs_share_info target_s, overlay_s, backdrop_s, atlas_s;
 static int target, overlay, backdrop;
+static struct gs_share_info peek_s;
+static int peek_pic;
+static u32 peek_width, peek_height, peek_key;
 static u32 backdrop_version;
 static bool backdrop_up;                 /* the backdrop picture has the desktop picture */
 static struct gs_rect overlay_area;      /* where wsgpu_overlay is drawing */
@@ -98,6 +101,8 @@ void wsgpu_stop(void)
     forget_share(&target_s, &target);
     forget_share(&overlay_s, &overlay);
     forget_share(&backdrop_s, &backdrop);
+    forget_share(&peek_s, &peek_pic);
+    peek_width = peek_height = peek_key = 0;
     int none = 0;
     forget_share(&atlas_s, &none);       /* its pictures are the chromes, dropped above */
     atlas_used = 0;
@@ -323,6 +328,52 @@ void wsgpu_overlay_draw(void)
     struct gs_rect all = { 0, 0, scr.width, scr.height };
     foundry_premultiplied(true);
     foundry_picture(overlay, NULL, &all, 1.0f);
+    foundry_premultiplied(false);
+}
+
+ink_canvas *wsgpu_peek(u32 width, u32 height, u32 key)
+{
+    if (!peek_pic || width != peek_width || height != peek_height) {
+        forget_share(&peek_s, &peek_pic);
+        peek_key = 0;
+        if (gs_share_make((u64)width * height * 4, &peek_s) < 0) {
+            peek_s = (struct gs_share_info){ 0 };
+            failed = true;
+            return NULL;
+        }
+        peek_pic = foundry_new_picture(peek_s.number, 0, width, height, width * 4,
+                                       GS_GPU_BGRA, GS_GPU_DRAW_FROM);
+        if (peek_pic <= 0) {
+            peek_pic = 0;
+            failed = true;
+            return NULL;
+        }
+        peek_width = width;
+        peek_height = height;
+    }
+    if (peek_key == key)
+        return NULL;
+    peek_key = key;
+    memset((void *)peek_s.address, 0, (u64)width * height * 4);
+    ink_canvas_init(&canvas, (u32 *)peek_s.address, (int)width, (int)height,
+                    (int)width, (int)scr.scale);
+    return &canvas;
+}
+
+void wsgpu_peek_drawn(void)
+{
+    if (peek_pic > 0)
+        foundry_upload(peek_pic, NULL);
+}
+
+void wsgpu_peek_draw(u32 offset)
+{
+    if (peek_pic <= 0 || offset >= peek_height)
+        return;
+    struct gs_rect from = { 0, offset, peek_width, peek_height - offset };
+    struct gs_rect to = { 0, 0, peek_width, peek_height - offset };
+    foundry_premultiplied(true);
+    foundry_picture(peek_pic, &from, &to, 1.0f);
     foundry_premultiplied(false);
 }
 

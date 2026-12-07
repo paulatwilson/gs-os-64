@@ -16,7 +16,14 @@
  *     pointer was. If it fills right up, events are counted as lost.
  *
  * Letters, repeats, where the pointer is and what it's over are the
- * window server's business, not the kernel's. */
+ * window server's business, not the kernel's.
+ *
+ * Safe mode (desktop-spec, "Safe mode", question 118): until the input
+ * is opened, or init asks, the kernel watches the keys that come in
+ * (and are dropped, as nobody is listening). The system key, or Ctrl
+ * and Option together, down at the same time as Esc means safe mode.
+ * The first asking (GS_INPUT_SAFE_MODE) decides; opening the input
+ * decides too, so a key pressed later never counts. */
 
 #include "input.h"
 #include "hal.h"
@@ -39,6 +46,53 @@ static u32 bell;                       /* the owner's bell for new events (GS_IN
  * interrupts off. */
 static struct gs_input_event queue[GS_INPUT_QUEUE];
 static u32 first, count;
+
+/* Safe mode: which of its keys are down, whether they were ever down
+ * together, and whether it's been decided. Changed with interrupts off. */
+#define USB_ESCAPE      0x29
+#define USB_LEFT_CTRL   0xe0
+#define USB_LEFT_ALT    0xe2
+#define USB_LEFT_SYSTEM 0xe3
+#define USB_RIGHT_CTRL  0xe4
+#define USB_RIGHT_ALT   0xe6
+#define USB_RIGHT_SYSTEM 0xe7
+
+enum { HELD_ESC = 1, HELD_CTRL_L = 2, HELD_CTRL_R = 4, HELD_ALT_L = 8, HELD_ALT_R = 16,
+       HELD_SYSTEM_L = 32, HELD_SYSTEM_R = 64 };
+static u32 held;
+static bool safe_seen, safe_decided;
+
+static u32 held_bit(u32 code)
+{
+    switch (code) {
+    case USB_ESCAPE:       return HELD_ESC;
+    case USB_LEFT_CTRL:    return HELD_CTRL_L;
+    case USB_RIGHT_CTRL:   return HELD_CTRL_R;
+    case USB_LEFT_ALT:     return HELD_ALT_L;
+    case USB_RIGHT_ALT:    return HELD_ALT_R;
+    case USB_LEFT_SYSTEM:  return HELD_SYSTEM_L;
+    case USB_RIGHT_SYSTEM: return HELD_SYSTEM_R;
+    default:               return 0;
+    }
+}
+
+/* One event, while safe mode is still undecided. Interrupts are off. */
+static void watch_for_safe_mode(const struct hal_input_event *h)
+{
+    if (h->kind != HAL_INPUT_KEY_DOWN && h->kind != HAL_INPUT_KEY_UP)
+        return;
+    u32 bit = held_bit(h->code);
+    if (!bit)
+        return;
+    if (h->kind == HAL_INPUT_KEY_DOWN)
+        held |= bit;
+    else
+        held &= ~bit;
+    bool system = (held & (HELD_SYSTEM_L | HELD_SYSTEM_R)) ||
+                  ((held & (HELD_CTRL_L | HELD_CTRL_R)) && (held & (HELD_ALT_L | HELD_ALT_R)));
+    if (system && (held & HELD_ESC))
+        safe_seen = true;
+}
 
 void input_start(void)
 {
@@ -97,6 +151,9 @@ bool input_interrupt(u32 irq)
     /* Until the hardware layer has nothing more (it stops early when
      * `got` is nearly full). */
     while ((n = hal_input_read(got, (int)(sizeof(got) / sizeof(got[0])))) > 0) {
+        if (!safe_decided)
+            for (int i = 0; i < n; i++)
+                watch_for_safe_mode(&got[i]);
         if (owner)                     /* nobody listening: drop them */
             for (int i = 0; i < n; i++)
                 push(&got[i], ms);
@@ -176,6 +233,7 @@ i64 input_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
         }
         if (!owner) {                  /* start afresh: nothing from before */
             owner = me;
+            safe_decided = true;       /* too late for safe mode now */
             first = count = 0;
         }
         struct gs_input_info info = { devices, lost };
@@ -196,6 +254,16 @@ i64 input_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
             return GS_ERR_BAD_CALL;
         bell = (i64)a1 < 0 ? 0 : GS_BELL(a1);
         return GS_OK;
+    case GS_INPUT_SAFE_MODE: {
+        u64 flags = irq_save();
+        bool first_asking = !safe_decided;
+        safe_decided = true;
+        bool safe = safe_seen;
+        irq_restore(flags);
+        if (first_asking && safe)
+            kprintf("  " C_YELLOW "!!" C_RESET "  Safe mode: the system key and Esc were held\n");
+        return safe ? 1 : 0;
+    }
     default:
         return GS_ERR_BAD_CALL;
     }

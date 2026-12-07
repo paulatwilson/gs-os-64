@@ -56,6 +56,10 @@ void wsgpu_chrome_draw(int window, const struct gs_rect *area);   /* put it on t
 ink_canvas *wsgpu_overlay(const struct gs_rect *area);
 void wsgpu_overlay_drawn(void);
 void wsgpu_overlay_draw(void);           /* put it on the frame */
+/* A kept title strip, drawn once and moved by the GPU while it slides. */
+ink_canvas *wsgpu_peek(u32 width, u32 height, u32 key);
+void wsgpu_peek_drawn(void);
+void wsgpu_peek_draw(u32 offset);
 /* A drag's picture (premultiplied), `offset` bytes into a share, at x, y.
  * Each drag has its own number. share 0: no drag. */
 void wsgpu_drag(u32 number, int share, u32 offset, u32 w, u32 h, i32 x, i32 y);

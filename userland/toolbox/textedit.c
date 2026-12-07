@@ -482,6 +482,7 @@ static void update_info(tb_text *t)
 
 static void changed_view(tb_text *t)
 {
+    gs_log("DBG view len %lu cur %lu", (unsigned long)length(t), (unsigned long)t->cursor);
     update_info(t);
     tbx_invalidate();
 }
