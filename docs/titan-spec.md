@@ -236,3 +236,38 @@ Known niggles:
 
 - Return does nothing in the Open Colony list (the list takes the key). Clicking Open works.
 - Typing `open oceanus` doesn't find the game, as with the other games in `Apps/Games`.
+
+## Phase 2 built (7 December 2026)
+
+Industry, in the same files. Paul approved these numbers (per second, normal speed):
+
+- **Splitter** now also gives H2 0.1.
+- **Pyrolyser:** methane 0.4 into carbon 0.2 and H2 0.2. Power -3, 20 parts.
+- **Harvester:** carbon 0.3, on dune sand only. Power -2, 15 parts. Stops in storms.
+- **Plastics plant:** methane 0.6 into plastic 0.2 (via ethylene). Power -4, 30 parts.
+- **Ammonia plant:** H2 0.3 (with free nitrogen) into ammonia 0.2. Power -5, 30 parts.
+- **Greenhouses** use ammonia 0.05 as fertiliser when there is some, for 50% more food.
+- **Workshop:** plastic 0.2 and carbon 0.1 into parts 0.1. Power -3, 40 parts.
+
+Storage: the hull keeps 400 of everything. Tanks add 300 of air, water, methane, H2 and ammonia; silos (8 parts) 300 of ice, carbon and food; sheds (8 parts) 200 of plastic and parts. A full store wastes what's made, but nothing kept is lost.
+
+Seasons (game licence: 4 Titan days each, about 8 minutes): spring, summer, autumn, winter. Winter heating costs 25% more power. At the equinoxes (spring and autumn) methane storms blow on about half the days: turbines make double, harvesters stop. An autosave at each new season, and still each day.
+
+Dangers:
+
+- **Cold:** short of power for 20 seconds, and a working building freezes every 5 seconds until it isn't. People die twice as fast as when starving.
+- **Leaks:** about every 3 days a habitat (loses air) or a tank (loses methane) springs a leak.
+- **Blasts:** a splitter, plastics or ammonia plant within 2 tiles of a burner blows up about once in 10 minutes. A colonist dies if a home is within 3 tiles.
+- Click a frozen or leaking building to mend it for 5 parts.
+
+Waste heat: reactors, burners and industry warm the ground within 3 tiles; a habitat with enough heat uses half the power.
+
+Morale (0 to 100): crowding, homes within 2 tiles of industry, shortages, cold and storms lower it; greenhouses raise it. Below 40 settlers come at half speed, below 20 not at all.
+
+Screen: the build panel has a tab for each group (Living, Life, Power, Food, Industry, Storage, Move). With nothing chosen it shows each store and how full it is. The top bar shows the season and storms. **Reports** menu: the Colony Report window (R), charts of every resource, people, morale and power over the last 4 seasons, and the overlays (O): power, heat, pipes, morale, danger. The map zooms 1x to 3x (+ and -, the View menu, or the buttons in its corner), and the window resizes and zooms.
+
+Saving: format `OCEANUS2` (10 resources, morale, the cold, the history, each building's frozen and leaking flags). `OCEANUS1` saves still open.
+
+Tested in QEMU: an old save opening, building industry, cold and freezing, a storm, the power and morale overlays, the report, a season change and its autosave, reopening an `OCEANUS2` save, mending. Not seen yet in a test: a leak, a blast, the harvester and ammonia in use.
+
+Known: the desktop reopens Oceanus at login if it was open, and a test disk could gather two copies; two copies of the same colony would each save over the other.

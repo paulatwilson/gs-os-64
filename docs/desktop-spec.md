@@ -973,6 +973,32 @@ Paul answered the remaining questions before the building, so later sessions can
 
 **Order from here:** bit 3 (settings) and bit 4 (document windows) in the step 5 session; meanwhile the UUID index session does people and groups as UUIDs (questions 64 to 66) and then the index, since both change `gsfs_format.h`, `gsfs.c` and `mkvol`; then bit 5, which needs both.
 
+### Piece 4, step 5, bit 5: plan and decisions (7 Dec 2026)
+
+Built in four parts, each tested before the next:
+
+- **5a, letterbox names:** a Toolbox program's letterbox becomes `PERSON-UUID/APP-UUID` (question 63). The kernel checks the part before the slash against the person's id, and the name limit grows to 65 (`GS_BOX_NAME` 66; the `box` in `ws_new_window` and `LEND_SCREEN` grows to match, still well inside a letter). A second copy finding the name taken is how "already running" is known. Nothing else changes yet.
+- **5b, handing over:** the launcher (`gs_spawn_on_desktop` in libgs, used by `open`, Scout and drops on apps) asks if the app's letterbox is open (`GS_BOX_OWNER`); if so it posts the file ids instead of starting a copy. If two launches race, the second copy finds the name taken in `tb_start`, hands its files over and quits. The running copy's Toolbox gets the letter.
+- **5c, the apps:** `TB_EVENT_OPEN` in GS Edit and the others that open files; `open GS Edit` with no file brings its front window forward (question 68), done by the Toolbox so every app gets it. The window server already lets a program bring its own window forward (`WINDOWSERVER_FRONT`), so no new window server message is expected.
+- **5d, tidying:** drops on a running app in Scout, docs.
+
+Decided:
+
+- **Question 69: the running copy gets a path** (A). Its Toolbox opens the file by id (`gs_open_id`), asks where it is now (`gs_info_open`), and gives the app `TB_EVENT_OPEN` with that path. Apps already work with paths. If the file has gone, the Toolbox says so and the app hears nothing. Chosen over the id (every app repeating the same work) and over both (two things that could disagree).
+- **Question 70: files given at the first launch still come in argv** (A). `TB_EVENT_OPEN` is only for files handed to a copy that's already running; each app sends both to the same "open this file" code. Text mode is untouched. Chosen over the Toolbox turning argv into `TB_EVENT_OPEN` too (every app changing how it starts, and the Toolbox telling files from options).
+- **Question 71: never more than one copy** (A). Every Toolbox program opened on the desktop is one copy per person, apps and plain programs alike; a program that wants more windows opens them itself. Text mode in shells is unaffected, and GS/Term (not a Toolbox program) keeps one per shell. Chosen over a `copies = many` line in package.info (a special case).
+- **Question 72: a file that doesn't exist yet is handed over by its full path** (A). Files that exist go by id; `open gsedit new.txt` with GS Edit running sends the new name as a full path, and the running copy opens an empty window for it, as a first launch does. A path too long for a letter says "Too long". Chosen over the launcher making an empty file first (left behind if never saved) and over saying no (`open` acting differently when the app is running).
+
+**5a built (7 Dec 2026), in a copy, not merged:** held back until 5b, since on its own a second `open` of a running app does nothing (before, it started a second copy, which bit 4 made safe). Patch, test scripts and screenshots in `build/step5-bit5/` (`5a.patch`, against Paul's folder as of 12:11).
+
+- **The kernel** (`letterbox.c`): a name that isn't the system's must start with the person's id as 32 lowercase hex digits, then `/`. What comes after isn't checked: a program could open a name after another app, but only for the same person, who could open that file anyway. `GS_BOX_NAME` is 66.
+- **libgs:** `gs_app_box_name(name, app)` makes `PERSON/APP`; `app` NULL means this program's own (found through `gs_tasks`).
+- **The Toolbox** (`tbg_start`): opens that one name, in place of `paul/toolbox.1` to `.99`. If it's taken, `tb_start` fails (5b hands the files over instead).
+- **The window server:** box names in `ws_new_window`, `LEND_SCREEN` and its own copies grow to 66 bytes (`ws_new_window` checked to fit a letter).
+- **Window Test and Solitaire** (which talk to the window server directly) use `gs_app_box_name` too, so they're one copy each as well.
+
+Tested in QEMU (Desktop mode, 1280 by 800, `a1.py`, `a2.py`): Scout at login, GS Edit, Window Test and Solitaire all open their windows; a second `open gsedit` and `open windowtest` start no second copy (`claimtest -tasks`). A test program (`boxtest`, not in the tree) found: this person's id with any app part opens; a plain name, `alice/x`, another id, and the id in capitals are refused; 66 characters is "Bad name". The 27 Toolbox text runs are byte for byte the same as before, all `rc=0`, no checker errors.
+
 ### People and groups as UUIDs: done (6 Dec 2026)
 
 Questions 64 to 66, built by the UUID index session. **Format version 4: run `make new-disk`.** Decided along the way (Paul's choices):

@@ -29,3 +29,6 @@ static const struct sfx_step oc_sfx_settler[] = { {2,76,70},{2,81,70},{2,88,140}
 static const struct sfx_step oc_sfx_alarm[] = { {1,84,130},{1,79,130},{1,84,130},{1,79,130} };
 static const struct sfx_step oc_sfx_click[] = { {0,96,25} };
 static const struct sfx_step oc_sfx_saved[] = { {2,72,50},{2,84,100} };
+static const struct sfx_step oc_sfx_blast[] = { {3,14,90},{3,9,160},{3,6,260},{3,4,320} };
+static const struct sfx_step oc_sfx_mend[] = { {0,67,40},{0,74,40},{0,79,90} };
+static const struct sfx_step oc_sfx_season[] = { {2,69,90},{2,74,90},{2,78,90},{2,81,200} };

@@ -44,37 +44,41 @@ struct kind {
     bool leaks;                      /* can spring a leak */
     float heat;                      /* waste heat it gives off, for homes nearby */
 };
-#define FX_(...) {__VA_ARGS__}
+#define K(n, ww, hh, c, g, p) .name = n, .w = ww, .h = hh, .cost = c, .group = g, .power = p
 static const struct kind kinds[KINDS] = {
-    [HULL]     = {"OCEANUS HULL", 3, 2, 0, G_LIVING, 6, FX_([R_AIR] = .1f), 12, HULL_STORE, S_ALL},
-    [DOME]     = {"HABITAT", 2, 2, 30, G_LIVING, -2, FX_(0), 20, 0, 0, .leaks = true},
-    [MINE]     = {"ICE MINE", 1, 1, 10, G_LIFE, -1, FX_([R_ICE] = 1.2f)},
-    [MELTER]   = {"MELTER", 1, 1, 10, G_LIFE, -1, FX_([R_WATER] = 1, [R_ICE] = -1)},
-    [SPLITTER] = {"SPLITTER", 1, 1, 15, G_LIFE, -3, FX_([R_AIR] = .45f, [R_WATER] = -.5f, [R_H2] = .1f),
+    [HULL]     = {K("OCEANUS HULL", 3, 2, 0, G_LIVING, 6), .fx = {[R_AIR] = .1f}, .beds = 12, .store = HULL_STORE,
+                  .store_kind = S_ALL},
+    [DOME]     = {K("HABITAT", 2, 2, 30, G_LIVING, -2), .beds = 20, .leaks = true},
+    [MINE]     = {K("ICE MINE", 1, 1, 10, G_LIFE, -1), .fx = {[R_ICE] = 1.2f}},
+    [MELTER]   = {K("MELTER", 1, 1, 10, G_LIFE, -1), .fx = {[R_WATER] = 1, [R_ICE] = -1}},
+    [SPLITTER] = {K("SPLITTER", 1, 1, 15, G_LIFE, -3), .fx = {[R_AIR] = .45f, [R_WATER] = -.5f, [R_H2] = .1f},
                   .danger = true},
-    [GREEN]    = {"GREENHOUSE", 2, 2, 25, G_FOOD, -4, FX_([R_WATER] = -.3f, [R_FOOD] = 1)},
-    [BURNER]   = {"BURNER", 1, 1, 15, G_POWER, 9, FX_([R_AIR] = -.8f, [R_WATER] = .2f, [R_CH4] = -.4f), .heat = 2},
-    [WIND]     = {"TURBINE", 1, 1, 6, G_POWER, 1, FX_(0)},
-    [REACTOR]  = {"REACTOR", 2, 2, 80, G_POWER, 30, FX_(0), .heat = 3},
-    [SCRUBBER] = {"SCRUBBER", 1, 1, 12, G_INDUSTRY, -1, FX_([R_CH4] = .3f)},
-    [PUMP]     = {"LAKE PUMP", 1, 1, 12, G_INDUSTRY, -1, FX_([R_CH4] = 1), .shore = true},
-    [TANK]     = {"TANK", 1, 1, 5, G_STORE, 0, FX_(0), 0, 300, S_TANK, .leaks = true},
-    [PAD]      = {"LANDING PAD", 2, 2, 20, G_SPACE, 0, FX_(0)},
-    [TUNNEL]   = {"TUNNEL", 1, 1, 1, G_MOVE, 0, FX_(0)},
+    [GREEN]    = {K("GREENHOUSE", 2, 2, 25, G_FOOD, -4), .fx = {[R_WATER] = -.3f, [R_FOOD] = 1}},
+    [BURNER]   = {K("BURNER", 1, 1, 15, G_POWER, 9), .fx = {[R_AIR] = -.8f, [R_WATER] = .2f, [R_CH4] = -.4f},
+                  .heat = 2},
+    [WIND]     = {K("TURBINE", 1, 1, 6, G_POWER, 1)},
+    [REACTOR]  = {K("REACTOR", 2, 2, 80, G_POWER, 30), .heat = 3},
+    [SCRUBBER] = {K("SCRUBBER", 1, 1, 12, G_INDUSTRY, -1), .fx = {[R_CH4] = .3f}},
+    [PUMP]     = {K("LAKE PUMP", 1, 1, 12, G_INDUSTRY, -1), .fx = {[R_CH4] = 1}, .shore = true},
+    [TANK]     = {K("TANK", 1, 1, 5, G_STORE, 0), .store = 300, .store_kind = S_TANK, .leaks = true},
+    [PAD]      = {K("LANDING PAD", 2, 2, 20, G_SPACE, 0)},
+    [TUNNEL]   = {K("TUNNEL", 1, 1, 1, G_MOVE, 0)},
     /* Phase 2. Pyrolysis splits methane into carbon and hydrogen. */
-    [PYRO]     = {"PYROLYSER", 1, 1, 20, G_INDUSTRY, -3, FX_([R_CH4] = -.4f, [R_CARBON] = .2f, [R_H2] = .2f),
+    [PYRO]     = {K("PYROLYSER", 1, 1, 20, G_INDUSTRY, -3), .fx = {[R_CH4] = -.4f, [R_CARBON] = .2f, [R_H2] = .2f},
                   .heat = 1},
-    [HARVEST]  = {"HARVESTER", 1, 1, 15, G_INDUSTRY, -2, FX_([R_CARBON] = .3f), .dune = true},
+    [HARVEST]  = {K("HARVESTER", 1, 1, 15, G_INDUSTRY, -2), .fx = {[R_CARBON] = .3f}, .dune = true},
     /* Methane to ethylene, then polythene. */
-    [PLASTICS] = {"PLASTICS", 2, 2, 30, G_INDUSTRY, -4, FX_([R_CH4] = -.6f, [R_PLASTIC] = .2f), .danger = true,
-                  .heat = 1},
+    [PLASTICS] = {K("PLASTICS", 2, 2, 30, G_INDUSTRY, -4), .fx = {[R_CH4] = -.6f, [R_PLASTIC] = .2f},
+                  .danger = true, .heat = 1},
     /* Hydrogen with nitrogen, which the air has plenty of. */
-    [AMMONIA]  = {"AMMONIA", 2, 2, 30, G_INDUSTRY, -5, FX_([R_H2] = -.3f, [R_NH3] = .2f), .danger = true, .heat = 1},
-    [WORKSHOP] = {"WORKSHOP", 2, 2, 40, G_INDUSTRY, -3, FX_([R_PLASTIC] = -.2f, [R_CARBON] = -.1f, [R_PARTS] = .1f),
+    [AMMONIA]  = {K("AMMONIA", 2, 2, 30, G_INDUSTRY, -5), .fx = {[R_H2] = -.3f, [R_NH3] = .2f}, .danger = true,
                   .heat = 1},
-    [SILO]     = {"SILO", 1, 1, 8, G_STORE, 0, FX_(0), 0, 300, S_SILO},
-    [SHED]     = {"SHED", 1, 1, 8, G_STORE, 0, FX_(0), 0, 200, S_SHED},
+    [WORKSHOP] = {K("WORKSHOP", 2, 2, 40, G_INDUSTRY, -3),
+                  .fx = {[R_PLASTIC] = -.2f, [R_CARBON] = -.1f, [R_PARTS] = .1f}, .heat = 1},
+    [SILO]     = {K("SILO", 1, 1, 8, G_STORE, 0), .store = 300, .store_kind = S_SILO},
+    [SHED]     = {K("SHED", 1, 1, 8, G_STORE, 0), .store = 200, .store_kind = S_SHED},
 };
+#undef K
 /* A greenhouse fed ammonia, as fertiliser, grows half as much again. */
 #define FERT_USE .05f
 #define FERT_BOOST .5f
@@ -162,6 +166,7 @@ static struct colony {
     bool freezing;
     float hist[HIST][HSER];
     u32 hist_n;                       /* samples taken; the last HIST are kept */
+    double hist_next;                 /* when the next is due */
 } C;
 
 /* What happened this step, for the sounds and the pictures. */
@@ -465,34 +470,41 @@ enum { FLAME_REACH = 2, HOME_REACH = 3, HEAT_REACH = 3, NOISE_REACH = 2 };
  * flame, the homes by industry. */
 static void neighbours(void)
 {
+    static int burners[MAX_B], homes[MAX_B], works[MAX_B];   /* only these matter: not tunnels */
+    int nburn = 0, nhome = 0, nwork = 0;
     memset(heat, 0, sizeof heat);
     homes_by_industry = 0;
     for (int n = 0; n < C.nb; n++) {
         const struct building *b = &C.b[n];
         const struct kind *d = &kinds[b->kind];
+        if (b->kind == BURNER)
+            burners[nburn++] = n;
+        if (is_home(b->kind))
+            homes[nhome++] = n;
+        if (is_industry(b->kind))
+            works[nwork++] = n;
         if (d->heat > 0)
             for (int y = b->y - HEAT_REACH; y < b->y + d->h + HEAT_REACH; y++)
                 for (int x = b->x - HEAT_REACH; x < b->x + d->w + HEAT_REACH; x++)
                     if (x >= 0 && y >= 0 && x < MW && y < MH && heat[y * MW + x] < 200)
                         heat[y * MW + x] += (u8)d->heat;
+    }
+    for (int n = 0; n < C.nb; n++) {
+        const struct building *b = &C.b[n];
         near_flame[n] = near_home[n] = false;
-        int noisy = 0;
-        for (int m = 0; m < C.nb; m++) {
-            if (m == n)
-                continue;
-            const struct building *o = &C.b[m];
-            int g = gap(b, o);
-            if (d->danger && o->kind == BURNER && g <= FLAME_REACH)
-                near_flame[n] = true;
-            if (is_home(o->kind) && g <= HOME_REACH)
-                near_home[n] = true;
-            if (is_home(b->kind) && is_industry(o->kind) && g <= NOISE_REACH)
-                noisy++;
-        }
+        if (b->kind == TUNNEL)
+            continue;
+        if (kinds[b->kind].danger)
+            for (int i = 0; i < nburn && !near_flame[n]; i++)
+                near_flame[n] = gap(b, &C.b[burners[i]]) <= FLAME_REACH;
+        for (int i = 0; i < nhome && !near_home[n]; i++)
+            near_home[n] = homes[i] != n && gap(b, &C.b[homes[i]]) <= HOME_REACH;
         if (is_home(b->kind)) {
+            int noisy = 0;
+            for (int i = 0; i < nwork; i++)
+                noisy += gap(b, &C.b[works[i]]) <= NOISE_REACH;
             home_mood[n] = 80 - (float)noisy * 12;
-            if (noisy)
-                homes_by_industry++;
+            homes_by_industry += noisy > 0;
         }
     }
 }
@@ -754,7 +766,8 @@ static void step(float dt)
         C.freeze += dt;
         if (C.freeze >= FREEZE_GAP) {
             C.freeze = 0;
-            int can[MAX_B], nc = 0;
+            static int can[MAX_B];
+            int nc = 0;
             for (int n = 0; n < C.nb; n++)
                 if (C.b[n].on && kinds[C.b[n].kind].power < 0 && !(C.b[n].flags & F_FROZEN))
                     can[nc++] = n;
@@ -772,7 +785,8 @@ static void step(float dt)
 
     /* Leaks, now and then, in a habitat or a tank. */
     if (rnd() < dt / (float)LEAK_SECONDS) {
-        int can[MAX_B], nc = 0;
+        static int can[MAX_B];
+        int nc = 0;
         for (int n = 0; n < C.nb; n++)
             if (kinds[C.b[n].kind].leaks && !(C.b[n].flags & F_LEAK))
                 can[nc++] = n;
@@ -833,8 +847,10 @@ static void step(float dt)
         }
 
     C.t += dt;
-    if (C.t >= (double)C.hist_n * DAY_SECONDS / 4)
+    if (C.t >= C.hist_next) {
         sample();
+        C.hist_next = C.t + DAY_SECONDS / 4;
+    }
 }
 
 /* Mend a frozen or leaking building: 0 done, 1 nothing to mend, 2 not enough parts. */
@@ -853,7 +869,19 @@ static int mend(int n)
 /* ---- Saving: Home/Settings/Oceanus/<name>.colony ----
  * The map isn't saved: its seed makes it again. */
 
-#define SAVE_MAGIC "OCEANUS1"
+/* Phase 2's format. Phase 1's (OCEANUS1) still opens: it had six
+ * resources, no morale or history, and a 0 where the flags now go. */
+#define SAVE_MAGIC "OCEANUS2"
+#define SAVE_MAGIC1 "OCEANUS1"
+struct save_head1 {
+    char magic[8];
+    u32 version, seed, nb, pop;
+    float res[6];
+    double t;
+    float grow;
+    u32 speed;
+    char name[32];
+};
 struct save_head {
     char magic[8];
     u32 version, seed, nb, pop;
@@ -862,7 +890,11 @@ struct save_head {
     float grow;
     u32 speed;
     char name[32];
+    float morale, cold;
+    u32 hist_n, season_saved;
+    float hist[HIST][HSER];
 };
+static bool sane(float v) { return v >= -1e9f && v < 1e9f; }   /* false for NaN too */
 
 static bool colony_folder(char *out, usize size)
 {
@@ -923,7 +955,12 @@ static bool save_colony(void)
     struct save_head h;
     memset(&h, 0, sizeof h);
     memcpy(h.magic, SAVE_MAGIC, 8);
-    h.version = 1;
+    h.version = 2;
+    h.morale = C.morale;
+    h.cold = C.cold;
+    h.hist_n = C.hist_n;
+    h.season_saved = (u32)C.season_saved;
+    memcpy(h.hist, C.hist, sizeof h.hist);
     h.seed = C.seed;
     h.nb = (u32)C.nb;
     h.pop = (u32)C.pop;
@@ -934,7 +971,7 @@ static bool save_colony(void)
     strlcpy(h.name, C.name, sizeof h.name);
     bool ok = write_all(fd, &h, sizeof h);
     for (int n = 0; n < C.nb && ok; n++) {
-        u8 rec[4] = {C.b[n].kind, C.b[n].x, C.b[n].y, 0};
+        u8 rec[4] = {C.b[n].kind, C.b[n].x, C.b[n].y, C.b[n].flags};
         ok = write_all(fd, rec, 4);
     }
     ok = gs_close(fd) == GS_OK && ok;
@@ -950,9 +987,26 @@ static bool load_colony(const char *name)
     int fd = gs_open(path, GS_OPEN_READ, NULL);
     if (fd < 0)
         return false;
-    struct save_head h;
-    bool ok = read_all(fd, &h, sizeof h) && !memcmp(h.magic, SAVE_MAGIC, 8) && h.version == 1 &&
-              h.nb >= 1 && h.nb <= MAX_B;
+    static struct save_head h;
+    memset(&h, 0, sizeof h);
+    bool ok = read_all(fd, h.magic, 8), old = false;
+    if (ok && !memcmp(h.magic, SAVE_MAGIC1, 8)) {
+        struct save_head1 h1;
+        ok = read_all(fd, (char *)&h1 + 8, sizeof h1 - 8) && h1.version == 1;
+        h.version = 2;
+        h.seed = h1.seed;
+        h.nb = h1.nb;
+        h.pop = h1.pop;
+        memcpy(h.res, h1.res, sizeof h1.res);
+        h.t = h1.t;
+        h.speed = h1.speed;
+        h.morale = 75;
+        old = true;
+    } else if (ok && !memcmp(h.magic, SAVE_MAGIC, 8))
+        ok = read_all(fd, (char *)&h + 8, sizeof h - 8) && h.version == 2;
+    else
+        ok = false;
+    ok = ok && h.nb >= 1 && h.nb <= MAX_B;
     static u8 recs[MAX_B][4];
     ok = ok && read_all(fd, recs, (usize)h.nb * 4);
     gs_close(fd);
@@ -975,6 +1029,14 @@ static bool load_colony(const char *name)
     C.speed = h.speed < SPEEDS ? (int)h.speed : 2;
     C.short_of = -1;
     C.saved_day = C.t / DAY_SECONDS;
+    C.morale = sane(h.morale) && h.morale >= 0 && h.morale <= 100 ? h.morale : 75;
+    C.cold = sane(h.cold) && h.cold >= 0 ? h.cold : 0;
+    C.season_saved = old ? (int)(C.t / SEASON_SECONDS) : (int)(h.season_saved < 1000000 ? h.season_saved : 0);
+    C.hist_n = old ? 0 : h.hist_n;
+    for (int i = 0; i < HIST; i++)
+        for (int k = 0; k < HSER; k++)
+            C.hist[i][k] = sane(h.hist[i][k]) ? h.hist[i][k] : 0;
+    C.hist_next = C.t;
     make_map(C.seed);
     paint_terrain();
     for (int i = 0; i < MW * MH; i++)
@@ -984,6 +1046,7 @@ static bool load_colony(const char *name)
         if (!can_place(k, x, y))           /* overlapping or on water: a damaged file */
             continue;
         add(k, x, y);
+        C.b[C.nb - 1].flags = recs[n][3] & (F_FROZEN | F_LEAK);
         const struct kind *d = &kinds[k];
         for (int j = 0; j < d->h; j++)
             for (int i = 0; i < d->w; i++)

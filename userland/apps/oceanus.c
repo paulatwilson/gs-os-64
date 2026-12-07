@@ -3,8 +3,9 @@
  * The ship Oceanus lands twelve colonists on Titan's ice. Turn ice into
  * water and air, grow food, make power, and keep growing: there's no end.
  * docs/titan-spec.md is the design; docs/designs/oceanus.html is the
- * look, and its mock-up is the reference for the rates. This is phase 1:
- * Titan only.
+ * look, and its mock-up is the reference for the rates. Phase 1 built
+ * Titan's life support; phase 2 adds industry, storage, seasons, dangers,
+ * overlays and the colony report.
  *
  * Built on the Toolbox (a painted window, its menus, dialogs and alerts),
  * drawn with Ink and straight into the canvas's dots, with sound through
@@ -15,6 +16,8 @@
  * follows the pointer) and let go to build. Drag a tunnel to lay a line.
  * Drag the map to look round, or use the arrows. Right-click removes a
  * building (half its parts back). Click a building to see how it's doing.
+ * Click a broken (frozen or leaking) building to mend it for 5 parts.
+ * O steps through the overlays, R opens the colony report.
  * Space pauses, 1 to 3 set the speed, Tab shows the whole map, + and -
  * (or the buttons in the map's corner) zoom the map in and out. The
  * window can be made bigger with its grip or zoom box: it all scales. */
@@ -60,6 +63,12 @@ static void look_at(int tx, int ty)
 /* What the pointer is doing. */
 enum { NONE, PAN, PLACE, LAY, MAP };
 static int tool = -1;                      /* the kind being built, or -1 */
+static int tab;                            /* the build panel's group */
+enum { OV_NONE, OV_POWER, OV_HEAT, OV_PIPES, OV_MORALE, OV_DANGER, OVERLAYS };
+static const char *const overlay_name[OVERLAYS] = {"NONE", "POWER", "HEAT", "PIPES", "MORALE", "DANGER"};
+static int overlay;
+static tb_window *reports;                 /* the colony report, once opened */
+static bool reports_open;
 static int chosen = -1;                    /* the building shown in the panel, or -1 */
 static struct {
     int mode, x, y, cam_x, cam_y, tx, ty;
@@ -342,6 +351,14 @@ static void draw_building(const struct building *b, int px, int py, bool night)
         fill(px + 15, py + 15, 2, 2, RGB(b->on ? 0xe8fbff : 0x8a929c));
         break;
     }
+    case PYRO:
+        if (b->on)
+            fill(px + 6, py + 6, 3, 3, RGB((ms / 150) % 2 ? 0xfdb827 : 0xf5821f));
+        break;
+    case HARVEST:
+        if (b->on)
+            fill(px + 13 + (int)(ms / 200 % 2), py + 4, 1, 8, RGB(0xc9d3dc));
+        break;
     case WIND: {
         float a = b->on ? (float)ms / 420.0f : 0;
         for (int i = 0; i < 3; i++) {
@@ -354,10 +371,18 @@ static void draw_building(const struct building *b, int px, int py, bool night)
         break;
     }
     }
-    /* Trouble: red, not linked; yellow, nothing to work with; orange, short of power. */
+    int w = kinds[b->kind].w * T, h = kinds[b->kind].h * T;
+    if (b->flags & F_FROZEN)                   /* rimed with frost */
+        fill(px, py, w, h, RGBA(0xd8eef8, 0x60));
+    if (b->flags & F_LEAK)                     /* a puff of escaping gas */
+        for (int i = 0; i < 3; i++) {
+            int t = (int)((ms / 90 + (u32)i * 7) % 20);
+            fill(px + w / 2 + t / 2 - i * 3, py + h / 2 - t, 2, 2, RGBA(0xe8eef2, (u32)(200 - t * 9)));
+        }
+    /* Trouble: red, not linked; yellow, nothing to work with; orange, short
+     * of power; blue, frozen; pink, leaking; grey, a storm. */
     if (b->why != OK && b->kind != TUNNEL && (ms / 500) % 2) {
-        u32 c = b->why == UNLINKED ? 0xe03a3e : b->why == NO_INPUT ? 0xfdb827 : 0xf5821f;
-        int w = kinds[b->kind].w * T;
+        u32 c = why_colour[b->why];
         fill(px + w - 6, py, 6, 6, RGB(0x120d0a));
         fill(px + w - 5, py + 1, 4, 4, RGB(c));
     }
@@ -392,6 +417,99 @@ static void draw_zoom_buttons(void)
     int lw = words_width(s, 1) + 8, lx = zoom_box_x(0) - 2 - lw;
     fill(lx, ZB_Y, lw, 14, RGBA(0x120d0a, 0xd0));
     words(lx + 4, ZB_Y + 4, s, 1, RGB(0xfdb827));
+}
+
+/* ---- Overlays: one question about the whole colony, over a dimmed map ---- */
+
+static void ov_box(const struct building *b, u32 colour)
+{
+    const struct kind *d = &kinds[b->kind];
+    int px = VX + b->x * T - cam_x, py = VY + b->y * T - cam_y;
+    fill(px + 1, py + 1, d->w * T - 2, d->h * T - 2, (colour & 0xffffff) | 0xa0000000u);
+    outline(px, py, d->w * T, d->h * T, RGB(colour));
+}
+
+static void draw_overlay(int vw, int vh)
+{
+    fill(VX, VY, vw, vh, RGBA(0x0a0705, 0xa8));
+    int tx0 = cam_x / T, ty0 = cam_y / T;
+    if (overlay == OV_HEAT)                    /* waste heat on the ground: warmer, brighter */
+        for (int y = ty0; y <= ty0 + vh / T + 1 && y < MH; y++)
+            for (int x = tx0; x <= tx0 + vw / T + 1 && x < MW; x++) {
+                int h = heat[y * MW + x];
+                if (h)
+                    fill(VX + x * T - cam_x, VY + y * T - cam_y, T, T,
+                         RGBA(h >= 3 ? 0xfdb827 : h == 2 ? 0xf5821f : 0x8a3a12, 0x90));
+            }
+    if (overlay == OV_DANGER)                  /* the reach of each burner's flame */
+        for (int n = 0; n < C.nb; n++)
+            if (C.b[n].kind == BURNER) {
+                const struct building *b = &C.b[n];
+                fill(VX + (b->x - FLAME_REACH) * T - cam_x, VY + (b->y - FLAME_REACH) * T - cam_y,
+                     (FLAME_REACH * 2 + 1) * T, (FLAME_REACH * 2 + 1) * T, RGBA(0xe03a3e, 0x40));
+            }
+    for (int n = 0; n < C.nb; n++) {
+        const struct building *b = &C.b[n];
+        const struct kind *d = &kinds[b->kind];
+        u32 c = 0;
+        switch (overlay) {
+        case OV_POWER:
+            if (!d->power)
+                break;
+            c = !b->on ? 0xe03a3e : d->power > 0 ? 0x61bb46 : b->why == LOW_POWER ? 0xf5821f : 0xfdb827;
+            break;
+        case OV_HEAT:
+            if (b->kind == DOME)
+                c = heated(b) ? 0xfdb827 : 0x6cc0dc;
+            else if (d->heat > 0)
+                c = 0xf5821f;
+            break;
+        case OV_PIPES:
+            c = b->linked ? (b->kind == TUNNEL ? 0x6cc0dc : 0x2f7f9e) : 0xe03a3e;
+            break;
+        case OV_MORALE:
+            if (is_home(b->kind)) {
+                float m = home_mood[n] < C.morale ? home_mood[n] : C.morale;
+                c = m >= 60 ? 0x61bb46 : m >= 35 ? 0xfdb827 : 0xe03a3e;
+            } else if (is_industry(b->kind))
+                c = 0x8a3a12;
+            break;
+        case OV_DANGER:
+            if (b->flags & (F_FROZEN | F_LEAK))
+                c = (ms / 400) % 2 ? 0xd060c0 : 0x6cc0dc;
+            else if (d->danger)
+                c = near_flame[n] ? 0xe03a3e : 0xfdb827;
+            else if (b->kind == BURNER)
+                c = 0xf5821f;
+            break;
+        }
+        if (c)
+            ov_box(b, c);
+    }
+}
+
+/* What the overlay's colours mean, in the view's top left. */
+static void draw_legend(void)
+{
+    static const struct { const char *text; u32 colour; } keys[OVERLAYS][4] = {
+        {{0}},
+        {{"MAKES POWER", 0x61bb46}, {"USES POWER", 0xfdb827}, {"SHORT", 0xf5821f}, {"OFF", 0xe03a3e}},
+        {{"WASTE HEAT", 0xf5821f}, {"HOME, HEATED", 0xfdb827}, {"HOME, COLD", 0x6cc0dc}},
+        {{"TUNNEL", 0x6cc0dc}, {"LINKED", 0x2f7f9e}, {"NOT LINKED", 0xe03a3e}},
+        {{"HAPPY HOME", 0x61bb46}, {"SO-SO", 0xfdb827}, {"UNHAPPY", 0xe03a3e}, {"NOISY", 0x8a3a12}},
+        {{"BY A FLAME", 0xe03a3e}, {"RISKY", 0xfdb827}, {"BURNER", 0xf5821f}, {"BROKEN", 0xd060c0}},
+    };
+    char title[32];
+    snprintf(title, sizeof title, "%s OVERLAY", overlay_name[overlay]);
+    int n = 0;
+    while (n < 4 && keys[overlay][n].text)
+        n++;
+    fill(VX + 4, VY + 4, 104, 16 + n * 10, RGBA(0x120d0a, 0xe0));
+    words(VX + 8, VY + 8, title, 1, RGB(0xf5821f));
+    for (int i = 0; i < n; i++) {
+        fill(VX + 8, VY + 18 + i * 10, 7, 7, RGB(keys[overlay][i].colour));
+        words(VX + 19, VY + 18 + i * 10, keys[overlay][i].text, 1, RGB(0xefe6d8));
+    }
 }
 
 static void draw_map_view(void)
@@ -434,7 +552,8 @@ static void draw_map_view(void)
             /* Lamps where people live and work: amber windows, the
              * greenhouse's pink grow-lights, the reactor's blue, the flame. */
             u32 colour = b->kind == HULL || b->kind == DOME ? 0xffaa3c : b->kind == GREEN ? 0xd060c0
-                       : b->kind == REACTOR ? 0x6cd6ff : b->kind == BURNER ? 0xf5821f : 0;
+                       : b->kind == REACTOR ? 0x6cd6ff : b->kind == BURNER || b->kind == PYRO ? 0xf5821f
+                       : b->kind == WORKSHOP ? 0xffaa3c : 0;
             if (!colour || !b->on)
                 continue;
             int px = VX + b->x * T - cam_x + d->w * 8, py = VY + b->y * T - cam_y + d->h * 8;
@@ -446,6 +565,15 @@ static void draw_map_view(void)
             glow(px, py, r * .4f, colour, dk * .18f);
         }
     }
+    if (overlay)
+        draw_overlay(vw, vh);
+    for (int i = 0; i < 8; i++)                /* blasts: a flash that fades */
+        if (blasts[i].left_ms > 0) {
+            float k = (float)blasts[i].left_ms / 1200.0f;
+            int px = VX + blasts[i].x * T - cam_x + blasts[i].w * 8, py = VY + blasts[i].y * T - cam_y + blasts[i].h * 8;
+            glow(px, py, 10 + (1 - k) * 40, 0xf5821f, k * .7f);
+            glow(px, py, 6 + (1 - k) * 20, 0xfdb827, k * .8f);
+        }
     if (tool >= 0 && (press.mode == PLACE || press.mode == LAY)) {
         const struct kind *d = &kinds[tool];
         int px = VX + press.tx * T - cam_x, py = VY + press.ty * T - cam_y;
@@ -466,6 +594,8 @@ static void draw_map_view(void)
     for (int i = 0; i < 70; i++)               /* the haze falls past the window, not on the ground */
         fill(VX + haze[i].x / 16, VY + haze[i].y / 16, haze[i].s, haze[i].s, RGBA(0xe0904a, 0x8c));
     draw_zoom_buttons();
+    if (overlay)
+        draw_legend();
     noclip();
 }
 
@@ -478,8 +608,11 @@ static void draw_top(void)
     int day = (int)(C.t / DAY_SECONDS) + 1;
     double ph = C.t / DAY_SECONDS - floor(C.t / DAY_SECONDS);
     bool dark = ph > .25 && ph < .75;
-    snprintf(s, sizeof s, "TITAN DAY %d - %s", day, dark ? "DARK" : "LIGHT");
-    words(SW - 6 - words_width(s, 1), 3, s, 1, RGB(dark ? 0x6cc0dc : 0xfdb827));
+    snprintf(s, sizeof s, "%s DAY %d - %s", season_name[season_now()], day, dark ? "DARK" : "LIGHT");
+    int sx = SW - 6 - words_width(s, 1);
+    words(sx, 3, s, 1, RGB(dark ? 0x6cc0dc : 0xfdb827));
+    if (storm_now())
+        words(sx - 8 - words_width("STORM", 1), 3, "STORM", 1, RGB((ms / 500) % 2 ? 0xa8d2e0 : 0x6cc0dc));
     if (note_ms > 0) {
         u32 c = note_warn ? ((ms / 250) % 2 ? 0xe03a3e : 0xff8a8a) : 0xf5821f;
         words(x + 18, 3, note, 1, RGB(c));
@@ -487,18 +620,96 @@ static void draw_top(void)
         words(x + 18, 3, "PAUSED - SPACE TO CARRY ON", 1, RGB(0xa8998a));
 }
 
+/* The build panel: a row of group tabs, that group's buildings, and below
+ * them the building chosen, the one about to be built, or the stores. */
+enum { TAB_Y = VY + 14, TAB_W = 12, LIST_Y = VY + 40, ROW_H = 22, INFO_Y = VY + 156, INFO_LINES = 24 };
+static int tab_x(int i) { return PX + 4 + i * (TAB_W + 1); }
+
+static int info_line;
+static void info(const char *text, u32 colour)
+{
+    if (info_line < INFO_LINES)
+        words(PX + 8, INFO_Y + info_line++ * 9, text, 1, RGB(colour));
+}
+
+/* The resources a store keeps, a few to a line. */
+static void info_store(const struct kind *d)
+{
+    char s[32], line[32] = "";
+    snprintf(s, sizeof s, "STORES +%d OF", d->store);
+    info(s, 0x6cc0dc);
+    for (int k = 0; k < RES; k++) {
+        if (d->store_kind != S_ALL && d->store_kind != res_store[k])
+            continue;
+        if (strlen(line) + strlen(res_name[k]) + 1 > 14) {
+            info(line, 0x6cc0dc);
+            line[0] = 0;
+        }
+        if (line[0])
+            strlcat(line, " ", sizeof line);
+        strlcat(line, res_name[k], sizeof line);
+    }
+    if (line[0])
+        info(line, 0x6cc0dc);
+}
+
+static void info_kind(const struct kind *d, const struct building *b)
+{
+    char s[16], t[32];
+    float p = b ? power_of(b, storm_now(), season_now() == WINTER) : d->power;
+    if (p) {
+        fmt_rate(s, sizeof s, p);
+        snprintf(t, sizeof t, "POWER %s", s);
+        info(t, p > 0 ? 0x61bb46 : 0xff8a8a);
+    }
+    for (int k = 0; k < RES; k++)
+        if (d->fx[k]) {
+            fmt_rate(s, sizeof s, d->fx[k]);
+            snprintf(t, sizeof t, "%s %s", res_name[k], s);
+            info(t, d->fx[k] > 0 ? 0x61bb46 : 0xff8a8a);
+        }
+    if (d == &kinds[GREEN]) {
+        info("WITH NH3:", 0xa8998a);
+        info("FOOD +50%", 0x61bb46);
+    }
+    if (d->beds) {
+        snprintf(t, sizeof t, "BEDS %d", d->beds);
+        info(t, 0x6cc0dc);
+    }
+    if (d->store)
+        info_store(d);
+    if (d->shore)
+        info("SHORE ONLY", 0xfdb827);
+    if (d->dune)
+        info("DUNES ONLY", 0xfdb827);
+    if (d->danger)
+        info("KEEP AWAY FROM", 0xfdb827), info("BURNERS", 0xfdb827);
+    if (d->heat > 0)
+        info("WARMS HOMES", 0xf5821f), info("NEARBY", 0xf5821f);
+}
+
 static void draw_panel(void)
 {
     fill(PX, VY, SW - PX, SY - VY, RGB(0x1a1512));
     fill(PX, VY, 1, SY - VY, RGB(0x3a2c22));
-    words(PX + 8, VY + 6, "BUILD", 1, RGB(0xf5821f));
+    words(PX + 8, VY + 4, "BUILD", 1, RGB(0xf5821f));
+    for (int i = 0; i < TABS; i++) {
+        int x = tab_x(i);
+        bool on = i == tab;
+        fill(x, TAB_Y, TAB_W, TAB_W, RGB(on ? tabs[i].colour : 0x2a1e16));
+        if (!on)
+            fill(x, TAB_Y + TAB_W - 2, TAB_W, 2, RGB(tabs[i].colour));
+        char l[2] = {tabs[i].letter, 0};
+        words(x + 4, TAB_Y + 2, l, 1, RGB(on ? 0x1a1512 : 0xefe6d8));
+    }
+    words(PX + 8, TAB_Y + 16, tabs[tab].name, 1, RGB(tabs[tab].colour));
     char s[48];
-    for (int i = 0; i < BUILDS; i++) {
-        int k = build_list[i], y = VY + 18 + i * 22;
+    for (int i = 0; i < tab_size(tab); i++) {
+        int k = tabs[tab].kinds[i], y = LIST_Y + i * ROW_H;
         const struct kind *d = &kinds[k];
         if (tool == k) {
-            fill(PX + 2, y, SW - PX - 4, 21, RGB(0x3a2414));
-            outline(PX + 2, y, SW - PX - 4, 21, RGB(0xf5821f));
+            fill(PX + 2, y, SW - PX - 4, ROW_H - 1, RGB(0x3a2414));
+            outline(PX + 2, y, SW - PX - 4, ROW_H - 1, RGB(0xf5821f));
         }
         fill(PX + 4, y + 2, 2, 17, RGB(group_colour[d->group]));
         fill(PX + 8, y + 2, 17, 17, RGB(0x7f8a96));
@@ -507,60 +718,60 @@ static void draw_panel(void)
         snprintf(s, sizeof s, "%d PARTS", d->cost);
         words(PX + 28, y + 12, s, 1, RGB(0xa8998a));
     }
-    /* Below the list: the building chosen, or the one about to be built. */
-    int y = VY + 18 + BUILDS * 22 + 4;
-    fill(PX + 4, y - 3, SW - PX - 8, 1, RGB(0x3a2c22));
-    const struct kind *d = NULL;
-    const char *state = NULL;
-    u32 state_colour = 0;
-    if (tool >= 0)
-        d = &kinds[tool];
-    else if (chosen >= 0 && chosen < C.nb) {
-        const struct building *b = &C.b[chosen];
-        d = &kinds[b->kind];
-        static const char *const why[] = {"WORKING", "NOT LINKED", "NO SUPPLY", "LOW POWER"};
-        static const u32 why_colour[] = {0x61bb46, 0xe03a3e, 0xfdb827, 0xf5821f};
-        state = b->kind == TUNNEL || b->kind == PAD || b->kind == TANK ? (b->linked ? "LINKED" : "NOT LINKED")
-                                                                        : why[b->why];
-        state_colour = state[0] == 'N' && state[1] == 'O' ? why_colour[1] : why_colour[0];
-        if (b->kind != TUNNEL && b->kind != PAD && b->kind != TANK)
-            state_colour = why_colour[b->why];
-    }
-    if (!d) {
-        words(PX + 8, y, "CLICK A", 1, RGB(0xa8998a));
-        words(PX + 8, y + 9, "BUILDING", 1, RGB(0xa8998a));
-        words(PX + 8, y + 18, "TO SEE IT", 1, RGB(0xa8998a));
+    fill(PX + 4, INFO_Y - 4, SW - PX - 8, 1, RGB(0x3a2c22));
+    info_line = 0;
+    if (tool >= 0) {
+        info(kinds[tool].name, 0xefe6d8);
+        snprintf(s, sizeof s, "%d PARTS", kinds[tool].cost);
+        info(s, 0xa8998a);
+        info_kind(&kinds[tool], NULL);
         return;
     }
-    int line = 0;
-    if (state) {
-        words(PX + 8, y, d->name, 1, RGB(0xefe6d8));
-        words(PX + 8, y + 9, state, 1, RGB(state_colour));
-        line = 2;
-    }
-    if (d->power) {
-        fmt_rate(s, 12, d->power);
-        char t[32];
-        snprintf(t, sizeof t, "POWER %s", s);
-        words(PX + 8, y + line++ * 9, t, 1, RGB(d->power > 0 ? 0x61bb46 : 0xff8a8a));
-    }
-    for (int k = 0; k < R_PARTS && line < 6; k++)
-        if (d->fx[k]) {
-            fmt_rate(s, 12, d->fx[k]);
-            char t[32];
-            snprintf(t, sizeof t, "%s %s", res_name[k], s);
-            words(PX + 8, y + line++ * 9, t, 1, RGB(d->fx[k] > 0 ? 0x61bb46 : 0xff8a8a));
+    if (chosen >= 0 && chosen < C.nb) {
+        const struct building *b = &C.b[chosen];
+        const struct kind *d = &kinds[b->kind];
+        info(d->name, 0xefe6d8);
+        bool quiet = !d->power && !d->fx[R_AIR] && b->kind != DOME;   /* tunnels, pads, stores */
+        if (quiet && b->why <= NO_INPUT)
+            info(b->linked ? "LINKED" : "NOT LINKED", b->linked ? 0x61bb46 : 0xe03a3e);
+        else
+            info(why_name[b->why], why_colour[b->why]);
+        if (b->flags & (F_FROZEN | F_LEAK)) {
+            info("CLICK TO MEND", 0xfdb827);
+            snprintf(s, sizeof s, "FOR %d PARTS", FIX_COST);
+            info(s, 0xfdb827);
         }
-    if (d->beds && line < 6) {
-        snprintf(s, sizeof s, "BEDS %d", d->beds);
-        words(PX + 8, y + line++ * 9, s, 1, RGB(0x6cc0dc));
+        if (b->kind == DOME && heated(b))
+            info("HEATED: HALF", 0xf5821f), info("THE POWER", 0xf5821f);
+        if (is_home(b->kind)) {
+            float m = home_mood[chosen] < C.morale ? home_mood[chosen] : C.morale;
+            snprintf(s, sizeof s, "MORALE %d", (int)(m + .5f));
+            info(s, m >= 60 ? 0x61bb46 : m >= 35 ? 0xfdb827 : 0xe03a3e);
+        }
+        if (d->danger && near_flame[chosen])
+            info("TOO NEAR A", 0xe03a3e), info("BURNER!", 0xe03a3e);
+        info_kind(d, b);
+        return;
     }
-    if (d->store && line < 6) {
-        snprintf(s, sizeof s, "STORE +%d", d->store);
-        words(PX + 8, y + line++ * 9, s, 1, RGB(0x6cc0dc));
+    /* Nothing chosen: what's kept, against the room for it. */
+    info("STORES", 0xf5821f);
+    for (int k = 0; k < RES; k++) {           /* each with a bar: how full its store is */
+        bool full = C.res[k] >= C.cap[k];
+        int y = INFO_Y + info_line * 9;
+        snprintf(s, sizeof s, "%s %d", res_name[k], (int)C.res[k]);
+        info(s, full ? 0xf5821f : res_colour[k]);
+        float f = C.cap[k] > 0 ? C.res[k] / C.cap[k] : 0;
+        f = f > 1 ? 1 : f;
+        fill(PX + 8, y + 7, 80, 1, RGB(0x3a2c22));
+        fill(PX + 8, y + 7, (int)(80 * f), 1, RGB(full ? 0xf5821f : 0x6a5c50));
     }
-    if (d->shore && line < 6)
-        words(PX + 8, y + line++ * 9, "SHORE ONLY", 1, RGB(0xfdb827));
+    info_line++;
+    snprintf(s, sizeof s, "MORALE %d", (int)(C.morale + .5f));
+    info(s, C.morale >= 60 ? 0x61bb46 : C.morale >= 35 ? 0xfdb827 : 0xe03a3e);
+    info_line++;
+    info("CLICK A", 0xa8998a);
+    info("BUILDING", 0xa8998a);
+    info("TO SEE IT", 0xa8998a);
 }
 
 static const char *const speed_glyph[SPEEDS] = {"||", ">", ">>", ">>>"};
@@ -728,6 +939,103 @@ static void paint(ink_canvas *c)
         draw_whole_map();
 }
 
+/* ---- The colony report: a chart for each resource over the last seasons ---- */
+
+enum { RW = 480, RH = 300, RCOLS = 5, RCELL_W = RW / RCOLS, RCELL_H = (RH - 18) / 3 };
+
+static void chart(int cx, int cy, const char *label, int series, u32 colour, float now)
+{
+    fill(cx + 2, cy + 2, RCELL_W - 4, RCELL_H - 4, RGB(0x1a1512));
+    outline(cx + 2, cy + 2, RCELL_W - 4, RCELL_H - 4, RGB(0x3a2c22));
+    char s[24];
+    words(cx + 6, cy + 6, label, 1, RGB(colour));
+    snprintf(s, sizeof s, "%d", (int)(now < 0 ? now - .5f : now + .5f));
+    words(cx + RCELL_W - 6 - words_width(s, 1), cy + 6, s, 1, RGB(0xefe6d8));
+    int n = C.hist_n < HIST ? (int)C.hist_n : HIST;
+    int gx = cx + 6, gy = cy + 18, gw = RCELL_W - 12, gh = RCELL_H - 26;
+    float lo = 0, hi = 1;
+    for (int i = 0; i < n; i++) {
+        float v = C.hist[(C.hist_n - (u32)n + (u32)i) % HIST][series];
+        lo = v < lo ? v : lo;
+        hi = v > hi ? v : hi;
+    }
+    int zero = gy + (int)((float)gh * hi / (hi - lo));
+    fill(gx, zero, gw, 1, RGB(0x3a2c22));
+    for (int i = 0; i < n; i++) {
+        u32 at = C.hist_n - (u32)n + (u32)i;
+        int x0 = gx + i * gw / HIST, x1 = gx + (i + 1) * gw / HIST;
+        if (at % (SEASON_DAYS * 4) == 0)        /* a season starts */
+            fill(x0, gy, 1, gh, RGB(0x2a1e16));
+        float v = C.hist[at % HIST][series];
+        int y = gy + (int)((float)gh * (hi - v) / (hi - lo));
+        int top = y < zero ? y : zero, bot = y < zero ? zero : y;
+        fill(x0, top, x1 - x0 > 0 ? x1 - x0 : 1, bot - top, (colour & 0xffffff) | 0x60000000u);
+        fill(x0, y, x1 - x0 > 0 ? x1 - x0 : 1, 1, RGB(colour));
+    }
+    if (!n)
+        words(gx, gy + gh / 2 - 3, "NO NEWS YET", 1, RGB(0x6a5c50));
+}
+
+static void paint_reports(ink_canvas *c)
+{
+    dots = c->pixels;
+    dots_w = c->width;
+    dots_h = c->height;
+    dots_stride = c->stride;
+    D = c->width / RW < c->height / RH ? c->width / RW : c->height / RH;
+    if (D < 1)
+        D = 1;
+    ox = (c->width - RW * D) / 2;
+    oy = (c->height - RH * D) / 2;
+    if (ox < 0) ox = 0;
+    if (oy < 0) oy = 0;
+    ink_fill(c, INK_HEX(0x120d0a));
+    noclip();
+    if (scene != PLAY) {
+        words(8, 8, "NO COLONY YET", 1, RGB(0xa8998a));
+        return;
+    }
+    char s[80];
+    snprintf(s, sizeof s, "%s - %s, DAY %d", C.name, season_name[season_now()], day_now() + 1);
+    words(6, 5, s, 1, RGB(0xf5821f));
+    words(RW - 6 - words_width("LAST 4 SEASONS", 1), 5, "LAST 4 SEASONS", 1, RGB(0xa8998a));
+    int i = 0;
+    for (int k = 0; k < RES; k++, i++)
+        chart(i % RCOLS * RCELL_W, 16 + i / RCOLS * RCELL_H, res_name[k], k, res_colour[k], C.res[k]);
+    chart(i % RCOLS * RCELL_W, 16 + i / RCOLS * RCELL_H, "PEOPLE", H_POP, 0x009ddc, (float)C.pop), i++;
+    chart(i % RCOLS * RCELL_W, 16 + i / RCOLS * RCELL_H, "MORALE", H_MORALE, 0xd060c0, C.morale), i++;
+    chart(i % RCOLS * RCELL_W, 16 + i / RCOLS * RCELL_H, "POWER", H_POWER, 0xfdb827, C.supply - C.demand), i++;
+    int cx = i % RCOLS * RCELL_W, cy = 16 + i / RCOLS * RCELL_H;   /* the last two cells: a few words */
+    int y = cy + 8;
+    snprintf(s, sizeof s, "PEOPLE %d, BEDS %d", C.pop, C.beds);
+    words(cx + 6, y, s, 1, RGB(0xefe6d8)), y += 11;
+    int broken = 0;
+    for (int n = 0; n < C.nb; n++)
+        broken += (C.b[n].flags & (F_FROZEN | F_LEAK)) != 0;
+    snprintf(s, sizeof s, "BROKEN BUILDINGS %d", broken);
+    words(cx + 6, y, s, 1, RGB(broken ? 0xe03a3e : 0x61bb46)), y += 11;
+    snprintf(s, sizeof s, "HOMES BY INDUSTRY %d", homes_by_industry);
+    words(cx + 6, y, s, 1, RGB(homes_by_industry ? 0xfdb827 : 0x61bb46)), y += 11;
+    words(cx + 6, y, storm_now() ? "A METHANE STORM IS BLOWING" : season_now() == WINTER ? "WINTER: HEATING COSTS MORE"
+                                                                                      : "THE WEATHER IS CALM",
+          1, RGB(0x6cc0dc));
+}
+
+static tb_menu *menus[4];
+static void open_reports(void)
+{
+    if (!reports) {
+        reports = tb_new_window("Colony Report", 19, 60, TB_WINDOW_CLOSE);
+        if (!reports)
+            return;
+        tb_set_painter(reports, paint_reports);
+        tb_set_menu_bar(reports, menus, 4);
+    }
+    tb_show_window(reports);
+    reports_open = true;
+    tb_redraw_window(reports);
+}
+
 /* ---- Pointer and keys ---- */
 
 static void to_game(int ex, int ey, int *x, int *y)
@@ -747,6 +1055,7 @@ static void try_build(int tx, int ty, bool quiet_fail)
         return;
     FX(denied);
     tell(r == 2 ? "NOT ENOUGH PARTS" : r == 3 ? "THE COLONY IS FULL" : kinds[tool].shore ? "LAKE PUMPS GO ON A SHORE"
+         : kinds[tool].dune ? "HARVESTERS GO ON DUNES"
                                                                                        : "IT CAN'T GO THERE",
          true);
 }
@@ -789,12 +1098,20 @@ static void mouse_down(int x, int y)
             }
         return;
     }
-    if (x >= PX && y >= VY + 18) {
-        int i = (y - VY - 18) / 22;
-        if (i >= 0 && i < BUILDS) {
-            tool = tool == build_list[i] ? -1 : build_list[i];
-            chosen = -1;
-            FX(click);
+    if (x >= PX && y >= VY) {
+        if (y >= TAB_Y && y < TAB_Y + TAB_W) {
+            int i = (x - PX - 4) / (TAB_W + 1);
+            if (i >= 0 && i < TABS && i != tab) {
+                tab = i;
+                FX(click);
+            }
+        } else if (y >= LIST_Y) {
+            int i = (y - LIST_Y) / ROW_H;
+            if (i < tab_size(tab)) {
+                tool = tool == tabs[tab].kinds[i] ? -1 : tabs[tab].kinds[i];
+                chosen = -1;
+                FX(click);
+            }
         }
         return;
     }
@@ -850,7 +1167,14 @@ static void mouse_up(void)
     else if (press.mode == PAN && !press.moved) {
         int n = building_at(press.tx, press.ty);
         chosen = n;
-        if (n >= 0)
+        int m = n >= 0 ? mend(n) : 1;
+        if (m == 0) {
+            tell("MENDED", false);
+            FX(mend);
+        } else if (m == 2) {
+            tell("MENDING NEEDS 5 PARTS", true);
+            FX(denied);
+        } else if (n >= 0)
             FX(click);
     }
     press.mode = NONE;
@@ -894,6 +1218,8 @@ static void key(int k)
     case ' ': set_speed(C.speed ? 0 : 2); break;
     case '1': case '2': case '3': set_speed(k - '0'); break;
     case GS_KEY_TAB: show_map = !show_map; break;
+    case 'o': overlay = (overlay + 1) % OVERLAYS; break;
+    case 'r': open_reports(); break;
     case '+': case '=': set_map_zoom(mz + 1, VX + VW / 2, VY + VH / 2); break;
     case '-': case '_': set_map_zoom(mz - 1, VX + VW / 2, VY + VH / 2); break;
     case GS_KEY_ESCAPE:
@@ -938,8 +1264,24 @@ static void tick(int dt)
         FX(settler);
     if (C.short_of >= 0 && was_short < 0)
         FX(alarm);
-    if (C.t / DAY_SECONDS >= floor(C.saved_day) + 1)
-        save_now(false);                       /* each Titan day */
+    if (ev_blast)
+        FX(blast);
+    else if (ev_leak || ev_freeze)
+        FX(alarm);
+    ev_blast = ev_leak = ev_freeze = 0;
+    for (int i = 0; i < 8; i++)
+        if (blasts[i].left_ms > 0)
+            blasts[i].left_ms -= dt;
+    int seasons = (int)(C.t / SEASON_SECONDS);
+    if (seasons > C.season_saved) {           /* each season: an autosave */
+        C.season_saved = seasons;
+        save_now(false);
+        char m[64];
+        snprintf(m, sizeof m, "%s HAS COME. COLONY SAVED", season_name[season_now()]);
+        tell(m, false);
+        FX(season);
+    } else if (C.t / DAY_SECONDS >= floor(C.saved_day) + 1)
+        save_now(false);                       /* and each Titan day, to be safe */
 }
 
 int main(void)
@@ -990,13 +1332,13 @@ int main(void)
     /* Bigger with the grip or the zoom box: the game scales by whole steps
      * and centres itself. Never smaller than one step. */
     tb_set_size_limits(window, 23, 76, 0, 0);
-    tb_set_key_bar(window, "Click a building, then the map    Right-click: remove    Space: pause    "
-                           "1-3: speed    +/-: zoom    Tab: map    M: music");
-    tb_menu *menus[3];
+    tb_set_key_bar(window, "Right-click: remove   Space: pause   1-3: speed   +/-: zoom   O: overlays   "
+                           "R: report   Tab: map   M: music");
     tb_menu *game = menus[0] = tb_new_menu("Game");
     tb_menu *speed = menus[1] = tb_new_menu("Speed");
     tb_menu *view = menus[2] = tb_new_menu("View");
-    if (!game || !speed || !view) {
+    tb_menu *report = menus[3] = tb_new_menu("Reports");
+    if (!game || !speed || !view || !report) {
         tb_end();
         return 1;
     }
@@ -1019,7 +1361,14 @@ int main(void)
     static const char *const zoom_menu[MZ_MAX] = {"Map at 1x", "Map at 2x", "Map at 3x"};
     for (int i = 0; i < MZ_MAX; i++)
         zoom_item[i] = tb_add_item(view, zoom_menu[i], 0, 0);
-    tb_set_menu_bar(window, menus, 3);
+    int report_item = tb_add_item(report, "Colony Report", 0, 0);
+    tb_add_separator(report);
+    int overlay_item[OVERLAYS];
+    static const char *const overlay_menu[OVERLAYS] = {"No Overlay", "Power", "Heat", "Pipes", "Morale",
+                                                       "Danger"};
+    for (int i = 0; i < OVERLAYS; i++)
+        overlay_item[i] = tb_add_item(report, overlay_menu[i], 0, 0);
+    tb_set_menu_bar(window, menus, 4);
     tb_set_painter(window, paint);
     audio_init();
     int timer = tb_set_timer(33, true);
@@ -1030,8 +1379,21 @@ int main(void)
     u64 last = gs_uptime();
     tb_event event;
     while (tb_next_event(&event, TB_FOREVER)) {
+        if (event.kind == TB_EVENT_CLOSE && reports && event.window == reports) {
+            tb_close_window(reports);
+            reports_open = false;
+            continue;
+        }
         if (event.kind == TB_EVENT_CLOSE || event.kind == TB_EVENT_QUIT)
             break;
+        if (event.kind == TB_EVENT_MENU && event.menu == report) {
+            if (event.item == report_item)
+                open_reports();
+            for (int i = 0; i < OVERLAYS; i++)
+                if (event.item == overlay_item[i])
+                    overlay = i;
+        }
+        bool in_game = !reports || event.window != reports;   /* clicks in the report do nothing */
         if (event.kind == TB_EVENT_MENU && event.menu == game) {
             if (event.item == quit_item)
                 break;
@@ -1064,7 +1426,7 @@ int main(void)
             key(GS_KEY_BASE(event.key) < 0x100 && GS_KEY_BASE(event.key) >= 'A' && GS_KEY_BASE(event.key) <= 'Z'
                     ? GS_KEY_BASE(event.key) + 32
                     : GS_KEY_BASE(event.key));
-        if (event.kind == TB_EVENT_MOUSE) {
+        if (event.kind == TB_EVENT_MOUSE && in_game) {
             int x, y;
             to_game(event.x, event.y, &x, &y);
             if (event.how == TB_MOUSE_DOWN)
@@ -1074,7 +1436,7 @@ int main(void)
             else
                 mouse_up();
         }
-        if (event.kind == TB_EVENT_CONTEXT) {
+        if (event.kind == TB_EVENT_CONTEXT && in_game) {
             int x, y;
             to_game(event.x, event.y, &x, &y);
             right_click(x, y);
@@ -1086,6 +1448,11 @@ int main(void)
             tb_set_item(game, map_item, playing | (show_map ? TB_ITEM_TICKED : 0));
         if (tb_get_item(game, music_item) != (music ? TB_ITEM_TICKED : 0))
             tb_set_item(game, music_item, music ? TB_ITEM_TICKED : 0);
+        for (int i = 0; i < OVERLAYS; i++) {
+            int f = playing | (overlay == i ? TB_ITEM_TICKED : 0);
+            if (tb_get_item(report, overlay_item[i]) != f)
+                tb_set_item(report, overlay_item[i], f);
+        }
         for (int i = 0; i < MZ_MAX; i++) {
             int f = playing | (mz == i + 1 ? TB_ITEM_TICKED : 0);
             if (tb_get_item(view, zoom_item[i]) != f)
@@ -1102,11 +1469,13 @@ int main(void)
         }
         if (event.kind != TB_EVENT_TIMER) {
             tb_redraw_window(window);
+            if (reports_open)
+                tb_redraw_window(reports);
             continue;
         }
         u64 now = gs_uptime(), delta = now - last;
         last = now;
-        if (tb_window_background(window)) {
+        if (tb_window_background(window) && !(reports_open && !tb_window_background(reports))) {
             if (!background) {
                 silence();
                 gs_sound_quiet();
@@ -1121,6 +1490,9 @@ int main(void)
         tick(delta > 250 ? 250 : (int)delta);
         audio_tick(now, music);
         tb_redraw_window(window);
+        static int report_frames;
+        if (reports_open && ++report_frames % 15 == 0)   /* twice a second is plenty for charts */
+            tb_redraw_window(reports);
     }
     save_now(false);
     gs_sound_quiet();
