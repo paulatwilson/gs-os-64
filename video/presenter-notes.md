@@ -17,9 +17,10 @@ corresponds to the number in the deck.
    emulated machine in QEMU. The Pi 400 is a later goal.
 7. **Boot:** Loader mounts GSFS and loads the kernel; kernel sets up and
    starts init; init starts startup programs and login; login starts the shell.
-8. **Architecture:** User programs call libgs; system calls enter the kernel;
-   GSFS and the block driver provide disk access. Mention protected memory,
-   the timer and scheduling.
+8. **Architecture:** Use the buttons above the diagram to highlight the file,
+   timer or memory paths. User programs call libgs; system calls enter the
+   kernel; GSFS and the block driver provide disk access. Mention protected
+   memory, the timer and scheduling.
 9. **File request:** Follow `type <file>` through the shell, program, libgs,
    kernel, GSFS and disk driver, then back to the terminal.
 10. **GSFS:** Named volume roots, long names, type codes and data/resource
