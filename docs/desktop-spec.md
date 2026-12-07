@@ -421,7 +421,7 @@ Paul's choices, asked one at a time:
 - **Shut Down and Restart are in the badge's menu at the top**, not buttons at the bottom (Paul's change to the design notes). Both act at once, with no question: nobody is logged in, so nothing can be lost. The screen fades to black, then login asks programs still running to quit and turns off, as `shutdown` at the login prompt does.
 - **A slim menu bar across the top**, the same bar the desktop will have: the badge on the left, the time and date on the right. Chosen over a lone badge and a big clock (a one-off look) and both.
 - **Nobody is picked at first, unless there's only one person.** Then they're already in the middle with the field ready. Chosen over the last person (it tells anyone at the computer who used it last) and never picking.
-- **A new disk shows a welcome note** ("Welcome to GS/OS 64. Finish setting up in the terminal.") and setup stays on serial. Login tells the login screen when the first person exists. A graphical setup waits for windows.
+- **A new disk shows a welcome note** ("Welcome to GS/OS 64. Finish setting up in the terminal.") and setup stays on serial. (Replaced on 7 Dec 2026 by the setup assistant: see "The setup assistant" below.) Login tells the login screen when the first person exists. A graphical setup waits for windows.
 - **The menu bar uses Ada.64 for now.** The font is set in one place (`FONT_PATH` in `loginwindow.c`), so Kare.12 or Kare.64, the menu fonts being drawn in another session, drop in once one is on the disk.
 
 Small calls made in building (Paul to change any): a 24-hour clock ("Sat 5 Dec  20:41"), updated each minute; names shown with a capital ("Paul"); everyone in `System/Accounts` is shown (as `System/Users` lists them); a wrong password shakes the field and empties it, after the same 1-second wait as serial; Left and Right move a white ring between people, Return or Space picks; Ctrl-Space opens the badge menu (as in the Toolbox), Up and Down move in it, Return chooses, Esc closes; the field shows dots, the IIe checkerboard cursor flashing after them, and "Password" in grey when empty.
@@ -973,6 +973,29 @@ Paul's rules, from the reused-name test (a new person given a removed person's n
 - **Where it lives: blocks the volume header points to** (A), like HFS+'s catalogue. In no folder, so no program can see, open, rename or delete it. It grows block by block. `mkvol` can print it and check it against the disk.
 - If an update is cut short, the index is rebuilt from the folders at the next start; the folders always win.
 - Bits: 1, a B-tree module in `common/` (tested on the Mac against a plain list); 2, the index on disk, kept by `mkvol` and GSFS; 3, recovery; 4, opening by id; 5, removing a person.
+- **The B-tree is general** (Paul's choice B, so nothing is limited later): keys up to 255 bytes and records (key and value) up to 1,000 bytes, any length, sorted by the caller's rule or plain bytes. The file index uses it now; libgs's `gsdb` can move onto it later with its calls unchanged (its records are small; one over 1,000 bytes would need more thought).
+
+**Bit 1 done (7 Dec 2026): `common/btree.c`, `common/include/btree.h`.** About 740 lines; 15 KB of code; under 1 KB of stack a call; no library calls, so the same code serves the kernel, the boot loader, `mkvol` and libgs. 4 KB pages: page 0 describes the tree; nodes hold variable-length records with a table of places; a spare-page list; splits by bytes; a node under a quarter full joins a neighbour when both fit. The caller gives read, write and add-a-page (`struct btree_store`). Every page is checked as it's read: damage gives `BTREE_ERR_DAMAGED`, never a crash. `btree_check` checks a whole tree (order, depth, count, every page used once). Tested with `make test-btree` (`tools/btree_test.c`, under the address checker): random adds, replaces, deletes, gets and walks, each checked against a plain sorted list, in plain byte order and in gsdb's "no capitals first" order, growing, shrinking and growing again, reopened every 5,000 operations, then emptied; then 3,000 damaged copies each. 8 million operations over four seeds (trees 4 deep, 42,000 records): all correct, no crash. GS/OS builds and boots with it (the boot loader is 59 KB, was 43 KB).
+
+Decided for bit 2 (7 Dec 2026): the index has **owner and group** keys (A: groups people make later can be removed the same way); **where an entry is: its slot number in its folder** (A), so a folder copied to new blocks when it grows changes nothing in the index.
+
+**Bit 2 done (7 Dec 2026): the index on disk. Format version 5: run `make new-disk`.** The volume header has `struct gsfs_fork index` (never more than 4 runs; it grows like a folder, by `grow_fork`, which folders now share). Records (`gsfs_format.h`): file (kind 1, id) -> folder id and slot; owner (2, owner id, id); group (3, group id, id). Every entry write goes through `save_entry`, which compares the slot's old and new entry and calls `index_entry`; the root's (in the header) through `save_root`; compaction calls it for each item it slides. A move writes the new slot first, then clears the old: the file record already points to the new place, so clearing the old one leaves its records alone. Each `gsfs_node` now carries its folder's id and slot. If a change to the index fails, `fs->ix_bad` is set (the folders are still right; bit 3 rebuilds). A disk whose index can't be opened still mounts. `gsfs_index_place` finds where an id is (for bit 4). `mkvol index <image>` walks every folder and checks each item has exactly its three records, nothing extra, and the tree is sound; every `mkvol` command fails if it left the index behind.
+
+Found and fixed on the way: `gsfs_move` wiped an item's name when it was moved into the folder it was already in (the new name was its own, cleared before being copied).
+
+Tested: the whole Makefile build (214 items, 642 records) checks clean. Random `mkvol` runs, 5 seeds, about 6,800 operations (folders, files, moves, deletes, owner changes, folders emptied and compacted by `mkvol defrag`), the index checked after every batch of 40: always exact. A folder of 300 files grown while another filled the space after it (so it was copied to a bigger run): exact. In QEMU, GS/OS itself: setup, `user add`, create, copy, rename, move, a folder renamed, owner changes, 40 files made and 36 deleted, then a clean shutdown: exact (239 items). Then Tidy, left idle for 4 minutes, compacted the home folder (24 KB back): still exact. The 27 Toolbox text runs: identical. The kernel is 650 KB, the boot loader 62 KB. Bundle: `build/index-bit2.tgz`.
+
+Decided for bit 3 (7 Dec 2026): **the disk is marked around each change** (A, over once a session and over a journal); **an item left in two places is finished, by a note in the header** (A, over keeping the first found and over leaving both).
+
+**Bit 3 done (7 Dec 2026): recovery.** No new disk needed: the new header fields sit in spare bytes, and zeros mean "nothing under way".
+- `index_changing` is set on the disk before an entry is written (`ix_mark`, from `save_entry`, `save_root` and compaction); the header write that ends every change (`commit`) clears it. Compacting a folder that's already small now commits too (it returned without, so the mark would have stayed).
+- `moving`, `moving_folder`, `moving_slot`: the item moving and where to, written with the mark before a move between folders (`gsfs_move`) and before each item compaction slides (`note_move`).
+- Mounting for writing (the kernel, `mkvol`) with the mark set, or an index that won't open, rebuilds it (`gsfs_index_rebuild`): every folder, depth first, without the call stack (up to `GSFS_IX_DEPTH`, 256, folders deep). A second copy of an id isn't walked into. If the noted item reached its new slot, the copy left behind is cleared: the move is finished. The kernel says "Index: rebuilt, N items (the last change was cut short)"; `mkvol` says so too. The boot loader (read only) leaves it.
+- When the index itself grows by moving to a bigger run, its old blocks are freed only after the header points to the new ones (`ix_old`, freed in `commit`), so a rebuild can safely give back whatever the header names. A change cut short at that moment can leave a few blocks unused.
+- **Found on the way, and older than the index:** a move or compaction cut short left the item in two folders (or two slots), sharing its data blocks, so deleting either would have freed the other's data. The note fixes that.
+- Test only: `MKVOL_STOP_AFTER_WRITES=n` stops `mkvol` dead after n block writes.
+
+Tested: every possible stopping point (stopped after 0, 1, 2... writes) of 10 kinds of change (add, add into a full folder so it grows, again, replace, move a file, move a folder, delete, owner, make a folder, compact), 215 in all: after each, the next mount gives an exact index (179 needed a rebuild). Moves: the file is in exactly one place afterwards, contents intact. The rebuild itself stopped at each of its 142 writes: the next mount still recovers. GS/OS: a move cut short on the Mac, then booted: the kernel rebuilt the index and finished the move. Six rounds of GS/OS killed during typed-ahead changes: exact each time. Bit 2's random test: exact. The 27 Toolbox text runs: identical. Bundle: `build/index-bit3.tgz`.
 
 ## Scout at Desktop login
 
@@ -1094,14 +1117,51 @@ Tested in QEMU (hvf, 2560 by 1440, fresh test disks): GS Term from Scout's Apps 
 
 Known: the window's inside is GS/Term's #1C1C24, the same as the desktop, so where it meets the desktop it has no edge. Each window plays its own GS BASIC sound (no "front only" yet). The GS Term app uses the default app icon. The window server's own copy of the key codes (`terminal_bytes`) could now use libgs's.
 
-## Reopening windows after logout or shutdown (6 Dec 2026)
+## Reopening windows (6 Dec 2026)
 
-Paul asked for it (bug: "GS/OS doesn't remember what windows were open"). Built, not yet hand-tested.
+Paul's design: the Toolbox does it all, always up to date, so logout, shutdown, restart and the kernel don't need to do anything. Programs don't have to do anything either, beyond saying which file a window shows.
 
-- **What comes back:** each desktop program that was open, with its documents. GS/Edit reopens its saved files; Untitled windows don't come back (they were offered "Save changes?" first). GS/Term windows and Scout are left to login, which starts them anyway.
-- **How:** when the system asks a desktop program to quit and it does, the Toolbox (in `tb_end`) writes it to `Home/Settings/Reopen.ini`: `Program <random tag> = how it was started`, then `Program <tag> file <n> = a file`. A program calls `tb_reopen_files` to name its open documents; without it, it gets back the arguments it was started with. No new kernel call: the start-up code keeps `argc` and `argv` in `gs_argc` and `gs_argv`.
-- **Login:** empties the file before asking programs to quit from the badge menu (so a Cancel halfway leaves no half list), and at the next login, in Desktop mode, opens each one after Scout as `open` would, then deletes the file. It's deleted in CLI mode too, so an old list can't come back later.
-- Known: a logout typed in a shell (`logout`) doesn't empty the file first, so after a Cancel there, a program that had already quit may come back at the next login too.
+- **The list:** `Home/Settings/Reopen.ini`. Each running desktop Toolbox program has its own lines under a random tag: `Program <tag> = how it was started`, then `Program <tag> file <n> = ...` for each window shown that has a file, in the order made. Login adds `GS Term windows = <n>`.
+- **Kept up to date by the Toolbox** (`userland/toolbox/reopen.c`): written when the program starts, and again whenever a window is shown, hidden, disposed or given a file, only if the list changed. Quitting (the person's Quit, or closing the last window) takes the lines out. Once the system asks it to quit, its lines are held as they are (Cancel lets them change again), so they stay for the next login. A crash or a pulled plug leaves them too.
+- **`tb_window_file(w, path)`** (Paul's yes, 6 Dec 2026): the call already planned for step 5's file claims, built now for reopening; the step 5 session adds the claim to it. A window that shows no file may give a `--` word its program understands (Scout's Apps view: `--apps`). Claims should skip folders and `--` words.
+- **Programs:** GS/Edit gives each document's path (on opening and Save As). Scout gives each folder window's folder, and `--apps` for the Apps view. Mac-folder windows aren't reopened. Scout opens the folders it's given when it starts.
+- **GS/Term** isn't a Toolbox program, so login keeps the number of GS/Term windows in the list as they open and close, and opens that many new shells next time.
+- **Login, at a desktop login:** reads the list, starts a fresh empty one owned by the person, starts Scout with its folders (`open Scout --desktop FOLDERS`), opens every other program as `open` would, then the GS/Term windows. In CLI mode the list is left for the next desktop login.
+- **No new kernel calls.** The start-up code keeps `argc` and `argv` in `gs_argc` and `gs_argv`; libgs settings gained `gs_settings_name_at`.
+- **Tested in QEMU** (a test disk): GS/Edit with a file, a GS/Term window, Scout's Main Drive and Apps windows, then QEMU quit outright: all four came back. Closing GS/Edit and a Scout window took them out of the list (GS/Edit ended, its memory freed). The Apps view came back as the Apps view.
+- Known: windows come back in a different order front to back. A program stopped from the task menu comes back next time, like a crash.
+
+## The setup assistant (7 Dec 2026)
+
+Paul's choices, asked one at a time: it lives inside the login screen (A, not its own program or a Toolbox window); pages are the core five plus keyboard and the computer's name; that page names both the computer (a new system setting) and drive 0 (renamed in place; drive 0 is always the boot drive); the computer's settings go in `System/Settings/System Settings.ini`, like Home's. Details in design-notes ("First-time setup", "The computer's own settings", "Drive 0 can be renamed").
+
+**Built (7 Dec 2026), tested in QEMU, not yet hand-tested by Paul or committed.**
+
+- `userland/system/loginwindow/setup.c` (the pages) and `loginwindow/look.h` (pieces shared with `loginwindow.c`). The Makefile now links a system program's other parts from a folder of its own name (`SYSTEM_PARTS`).
+- `login.c`: `apply_setup` (shared by the screen and serial), `first_time` (waits for the assistant's letters or Return on serial), the text questions gain the computer and drive names. After setup the login screen tells login it's showing again (`LOGIN_ON_SCREEN`), so login doesn't wait 15 seconds.
+- `loginwindow.h`: `LOGIN_SETUP_COMPUTER`, `LOGIN_SETUP_PERSON`, `LOGIN_SETUP_DONE`, `LOGIN_SETUP_FAILED` and their structs.
+- libgs: `gs_settings_open_system`, `gs_computer_name_ok`, `gs_drive_name_ok` (`settings.h`); `gs_keyboard_chosen`, `gs_keyboard_list` (`keyboard.h`); `account_set_picture` (`accounts.h`).
+- Window server: the layout from the system setting at start; `WINDOWSERVER_KEYBOARD` switches it at once (system programs only).
+- Kernel: renaming drive 0 through `GS_CALL_RENAME` (`sys_rename`), `process_drive_renamed`, `sched_each_process`. init starts services from `./System/...`.
+- Makefile: `System/Settings` made on every disk, `CRUD- -RU-- -R---`.
+
+Tested in QEMU (1920 by 1080 and 2560 by 1440, TCG):
+
+- Every page, by keys: the welcome animation, the keyboard list and the try field, the name icon, passwords matching, the picture row and colours, the two start cards, the computer page with "Paul's Computer" suggested and drive 0 renamed to "Paul's Drive", the spinner, confetti and "Welcome, Paul!", Start to the login screen with Paul picked, logging in to the desktop: Scout shows "Paul's Drive".
+- On the disk afterwards: `System/Settings/System Settings.ini` has the computer name and keyboard; `System/Names` has only `/Paul's Drive/...` paths; Paul's own settings have the chosen picture and start mode. After a restart, `prefix`, `catalog /` and `help` work on serial with the new name.
+- Refusals: "shutdown" as a name, a password under 4 characters, passwords that don't match.
+- Return on serial during the assistant: the login screen goes and the text questions run there; afterwards the login screen shows the new person.
+- No screen at all: the text questions, then logging in.
+- Paul's folder as it stood at 00:25 on 7 Dec (with other sessions' work in progress) built and ran the whole thing.
+
+Not tested: a non-admin renaming drive 0 (the kernel refuses with `GS_ERR_DENIED`); a layout with dead keys typed into the assistant; the assistant on Paul's Mac.
+
+Known:
+
+- The welcome page comes first and the keyboard second (Paul's list had the keyboard first). Swapping them is one line.
+- A cursor isn't movable inside a field: typing and Backspace work at the end only.
+- Renaming drive 0 after setup isn't offered: paths programs kept themselves (Windows.ini, reopen lists) would still name the old drive.
+- The text setup on serial doesn't ask for a keyboard.
 
 ## Stages
 

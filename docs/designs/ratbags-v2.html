@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ratbags · design pack</title>
+<style>
+:root{--bg:#0d1218;--panel:#151c24;--line:#2a3542;--ink:#ece6d6;--dim:#9aa3ad;--y:#FDB827;--o:#F5821F;--g:#61BB46}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Helvetica Neue",Arial,sans-serif}
+main{max-width:1000px;margin:auto;padding:40px 22px 80px}
+h1{font:italic 700 64px/1 Georgia,serif;letter-spacing:-2px;margin:0}
+h2{font:700 13px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--y);margin:56px 0 14px}
+h3{font-size:17px;margin:26px 0 8px}
+p,li{max-width:72ch;color:#d6d0c0}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:18px}
+header .tag{font:13px ui-monospace,Menlo,monospace;color:var(--dim)}
+canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.screen{width:100%;aspect-ratio:448/272;background:#000;border-radius:6px;outline:1px solid var(--line)}
+.screen:focus{outline:2px solid var(--y)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+button{font:13px ui-monospace,Menlo,monospace;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button[aria-pressed=true]{background:var(--y);color:#1c1418;border-color:var(--y)}
+.keys{font:13px ui-monospace,Menlo,monospace;color:var(--dim)}
+kbd{font:12px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:1px 6px;color:var(--ink)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}
+.card h3{margin-top:0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{color:var(--dim);font-weight:600}
+code,pre{font:13px/1.45 ui-monospace,Menlo,monospace}
+pre{background:#0a0e13;border:1px solid var(--line);border-radius:6px;padding:14px;overflow:auto;max-height:420px;color:#f2deb0}
+.icons{display:flex;gap:28px;align-items:flex-end;flex-wrap:wrap}
+.icons figure{margin:0;text-align:center;font:12px ui-monospace,Menlo,monospace;color:var(--dim)}
+.icons .tile{background:#f3f2ec;border-radius:10px;padding:10px;display:inline-block}
+.icons .tile.dark{background:#1c1c24}
+.sw{display:inline-flex;align-items:center;gap:6px;margin:0 14px 6px 0;font:12px ui-monospace,Menlo,monospace;color:var(--dim)}
+.sw i{width:14px;height:14px;border-radius:3px;display:inline-block;outline:1px solid #0006}
+details{border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;font:13px ui-monospace,Menlo,monospace;color:var(--dim)}
+.lvl{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.lvl figure{margin:0}
+.lvl figcaption{font-size:14px;color:var(--dim);margin-top:6px}
+.lvl figcaption b{color:var(--ink)}
+.lvl canvas{width:100%;border-radius:4px;cursor:pointer}
+</style></head>
+<body><main>
+<header><div><h1>Ratbags</h1><div class="tag">A cheese heist in six houses · design pack for Codex</div></div><div class="tag">GS/OS 64 · Apps/Games/Ratbags</div></header>
+
+<p>You are a masked mouse burglar. Every house has wedges of cheese tucked along its floors, and rats patrol them. Run the floors, climb the ladders, shimmy along the cables and gnaw holes in the brick to drop rats into the floor. When the last wedge is gone the vent opens. Get to it.</p>
+<p><b>What changed from the first draft.</b> The draft used a 24 by 10 grid with thick tiles packed into every row. This version uses Lode Runner's own proportions: a <b>28 by 16</b> grid of 16-point cells, with tiles drawn thin (1-point mortar, 1-point rails and cables). Floors are two or three rows apart, so there's air to read a route and room for a plan. Characters are slim, stand upright and fit inside one cell, so climbing and shimmying read clearly. The levels are about <b id="airpct">70%</b> open air.</p>
+
+<h2>1 · Load screen</h2>
+<canvas id="load" class="screen" width="448" height="272" tabindex="0" aria-label="Ratbags load screen"></canvas>
+<div class="row"><button id="replay">Replay loading</button><button id="theme1">♪ Play the theme</button><span class="keys">Click the screen or press <kbd>Space</kbd> to start the game below.</span></div>
+<p>The mouse shimmies along a cable as the loading bar: the copper lights up behind it. The moon is a wheel of cheese, and rats' eyes blink in the dark windows. Everything is drawn with our own pixel letters (below), so the game needs no font files. The theme plays here and stops when the first level starts.</p>
+
+<h2>2 · Play the levels</h2>
+<canvas id="game" class="screen" width="448" height="272" tabindex="0" aria-label="Ratbags playable level"></canvas>
+<div class="row" id="levelnav"></div>
+<div class="row keys"><span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> or <kbd>WASD</kbd> move</span><span><kbd>Z</kbd> gnaw left · <kbd>X</kbd> gnaw right</span><span><kbd>P</kbd> pause · <kbd>R</kbd> give up the level</span><button id="musicToggle" aria-pressed="false">♪ Music in game</button></div>
+<p>This is a working reference, not the GS/OS build: it shows timings, rat behaviour and the feel Codex should match. Click the game, then use the keys.</p>
+
+<h2>3 · The six houses</h2>
+<p>Each one teaches one idea, then the last puts them together. Every wedge has been checked as reachable, and the vent as reachable from every wedge once it opens. Click a map to play it.</p>
+<div class="lvl" id="levelcards"></div>
+<details><summary>Level data as text (what Codex reads)</summary><pre id="leveltext"></pre></details>
+
+<h2>4 · Characters</h2>
+<p>One drawing, two palettes. The mouse wears a bandit mask and a striped jumper and reads first against the dark walls. The rats use the same frames in a dark coat, with red eyes and no outer ear (so a smaller head). All frames are 16 by 16, facing right; flip them for left. Climbing frames are seen from behind and never flip.</p>
+<canvas id="sheet" width="900" height="250" style="width:100%;max-width:900px"></canvas>
+<div id="swatches"></div>
+
+<h2>5 · Tiles</h2>
+<p>Two themes. Pantry Noir (warm brick, steel, pale wooden ladders) and Night Circuit (violet insulation, mint ladders, pink cables). Every tile is a few flat colours and 1-point lines.</p>
+<canvas id="tiles" width="900" height="230" style="width:100%;max-width:900px"></canvas>
+<table>
+<tr><th>Char</th><th>Tile</th><th>Behaviour</th></tr>
+<tr><td><code>.</code></td><td>Air</td><td>Nothing. Characters fall through it.</td></tr>
+<tr><td><code>#</code></td><td>Brick</td><td>Floor. Can be gnawed from beside and above. The hole stays open 5 s, then knits back in 0.7 s.</td></tr>
+<tr><td><code>X</code></td><td>Steel beam</td><td>Floor that can't be gnawed.</td></tr>
+<tr><td><code>H</code></td><td>Ladder</td><td>Climb up and down. You can stand on the top rung.</td></tr>
+<tr><td><code>-</code></td><td>Cable</td><td>Hang and shimmy along. Press down to let go.</td></tr>
+<tr><td><code>C</code></td><td>Cheese</td><td>Take every wedge to open the vent. Rats pick wedges up and drop them later.</td></tr>
+<tr><td><code>W</code></td><td>Wired brick</td><td>A brick with a copper seam. Gnawed open, the hole is live: a rat that falls in is zapped at once, and so is the mouse.</td></tr>
+<tr><td><code>T</code></td><td>Trapdoor</td><td>Looks like brick (the mortar is one shade off), but anything that steps on it falls through.</td></tr>
+<tr><td><code>S</code></td><td>Escape ladder</td><td>Hidden until the vent opens, then it fades in, green.</td></tr>
+<tr><td><code>E</code></td><td>Vent</td><td>The exit. Closed slats until the last wedge, then a green arrow. Reach it to win.</td></tr>
+<tr><td><code>M</code>, <code>R</code></td><td>Mouse, rat</td><td>Where they start. Rats come back here when buried.</td></tr>
+</table>
+
+<h2>6 · Icon</h2>
+<div class="icons" id="icons"></div>
+<p>A wedge of cheese with a mouse hole in its face, and our masked burglar peeking out of it. A ladder leans on the cheese. It follows the house style: a characterful object, lit from the top left (light top, mid face, dark side), led by yellow, with no gradients or text. The file is <code>docs/designs/ratbags-icon.svg</code>; it goes in the package as <code>/Apps/Games/Ratbags/Icon</code>.</p>
+
+<h2>7 · Music and sound, on Music Shop</h2>
+<div class="row"><button id="theme2">♪ Play “Tiptoe Heist”</button><button id="stopall">■ Stop</button></div>
+<div class="row" id="sfxbtns"></div>
+<p><b>“Tiptoe Heist”</b>, our own tune. A minor at 150 beats a minute, 16 bars (about 26 seconds), looping. Bars 1 to 8 creep on tiptoe: short phrases with rests between, like a mouse stopping to listen. Bars 9 to 16 break into a run, higher, then a turnaround that climbs back to the start. Four voices on the game's own Ensoniq chip through Music Shop: a 25% pulse lead, a triangle bass bouncing in octaves, a soft 50% pulse plinking chord notes on the off-beats, and noise for the hi-hat and snare.</p>
+<p>This page plays it with the same wave tables the chip will hold (8-bit, 256 samples, looped), so it should sound close to the real thing.</p>
+<div class="grid2">
+<div class="card"><h3>Chip setup</h3>
+<table>
+<tr><th>Wave memory</th><th>Wave</th></tr>
+<tr><td><code>$1000</code> 256 B</td><td>25% pulse (lead, most effects)</td></tr>
+<tr><td><code>$1100</code> 256 B</td><td>Triangle (bass, bury, respawn)</td></tr>
+<tr><td><code>$1200</code> 256 B</td><td>50% pulse (plinks, squeaks, zap)</td></tr>
+<tr><td><code>$2000</code> 4 KB</td><td>Noise (hats, gnaw, zap)</td></tr>
+</table>
+<p>No sample may be 0: that stops a voice. Use oscillators 0 to 3 for music and 4 to 6 for effects, so effects never cut the tune. Set <code>$E1</code> to <code>(7 − 1) × 2</code>. The frequency sums are the same as Solitaire's <code>voice_note()</code>.</p></div>
+<div class="card"><h3>When things play</h3>
+<table>
+<tr><td>Load screen</td><td>Theme, looping</td></tr>
+<tr><td>Level starts</td><td><code>start</code> jingle, then the theme (if Music is on in the Game menu)</td></tr>
+<tr><td>Wedge taken</td><td><code>cheese</code></td></tr>
+<tr><td>Gnaw</td><td><code>gnaw</code></td></tr>
+<tr><td>Rat in a hole</td><td><code>trap</code>; buried: <code>bury</code>; zapped: <code>zap</code></td></tr>
+<tr><td>Last wedge</td><td><code>vent</code></td></tr>
+<tr><td>Caught</td><td>Music stops, <code>caught</code></td></tr>
+<tr><td>Vent reached</td><td>Music stops, <code>clear</code> jingle</td></tr>
+<tr><td>Window behind</td><td><code>gs_sound_quiet()</code> (until Music Shop has its own call for that)</td></tr>
+</table></div>
+</div>
+<details><summary>The tune and effects as C tables, ready for ratbags.c</summary><pre id="ctables"></pre></details>
+
+<h2>8 · Rules and timings for Codex</h2>
+<div class="grid2">
+<div class="card"><h3>Movement</h3><ul>
+<li>Characters move cell to cell; decisions happen as they land in a cell. This keeps them on the grid, as Lode Runner does.</li>
+<li>Mouse: 5 cells/s running, 4.2 climbing or on a cable, 7.5 falling.</li>
+<li>Rats: 3.4 running, 3 climbing, 7.5 falling. The mouse is always faster.</li>
+<li>You stand on brick, beam, the top of a ladder, or a rat stuck in a hole.</li>
+<li>No damage from falling.</li>
+</ul></div>
+<div class="card"><h3>Gnawing</h3><ul>
+<li>Standing on a floor, gnaw the brick diagonally below on either side. The cell above it must be empty.</li>
+<li>It takes 0.32 s. The hole stays open for 5 s, then knits back in 0.7 s.</li>
+<li>Whatever is in the hole when it closes is buried: a rat goes back to its start after 1.2 s; the mouse loses a life.</li>
+<li>You can't gnaw beams, ladders or under a rat.</li>
+</ul></div>
+<div class="card"><h3>Rats</h3><ul>
+<li>They find the shortest way to the mouse over the house as it was drawn, so they don't know about holes or trapdoors. That's how they fall in.</li>
+<li>A rat in a hole is stuck for 2.4 s, then climbs out diagonally, away from the walls. You can walk over its head.</li>
+<li>A rat that steps on a wedge picks it up (6 times in 10) and drops it 4 to 10 s later, or at once if it falls into a hole.</li>
+<li>Touching a rat that isn't stuck loses a life.</li>
+</ul></div>
+<div class="card"><h3>Scoring and lives</h3><ul>
+<li>Wedge 250 · rat in a hole 75 · rat buried or zapped 75 · house cleared 1,500.</li>
+<li>Start with 5 lives. A new life every 10,000 points.</li>
+<li>The level number and name show for 1.6 s before each house; any key starts sooner.</li>
+<li>The HUD strip under the play area shows wedges, score, lives and the house.</li>
+</ul></div>
+</div>
+<h3>Size on screen</h3>
+<p>The play area is 448 by 256 points with a 16-point HUD strip, 448 by 272 in all. Drawn twice as big in a GS/OS window it's 896 by 544, which fits a 720p desktop with room for the window frame and menu bar. Keep it in whole steps (1×, 2×, 3×) so the pixels stay square.</p>
+<p>Full detail, with all data as text: <code>docs/ratbags-spec.md</code>.</p>
+</main>
+
+<script>
+/* ===== Data ===== */
+const SPRITES = {"stand":["................","..ooo...........",".okppk.ooo......",".okppkokppk.....","..kkk.okppk.....","....kwwwkkk.....","...kmmmmmek.....","...kwwwwwwwk....","....kwwwwwwpk...",".....kkwwkkk....","....kbbbbbk.....","....ksssswk.....",".p..kbbbbk......","..p.ksssk.......","..ppkkkkk.......","....kk.kk......."],"run1":["................","..ooo...........",".okppk.ooo......",".okppkokppk.....","..kkk.okppk.....","....kwwwkkk.....","...kmmmmmek.....","...kwwwwwwwk....","....kwwwwwwpk...",".....kkwwkkk....","....kbbbbbkk....","...ksssssswk....","pp.kbbbbbk......","..pksssskk......","...kk..kkk......","..kk.....kk....."],"run2":["................","................","..ooo...........",".okppk.ooo......",".okppkokppk.....","..kkk.okppk.....","....kwwwkkk.....","...kmmmmmek.....","...kwwwwwwwk....","....kwwwwwwpk...",".....kkwwkkk....","....kbbbbbk.....",".ppksssswk......","p..kbbbbk.......","...kssskk.......","....kkkk........"],"run3":["................","..ooo...........",".okppk.ooo......",".okppkokppk.....","..kkk.okppk.....","....kwwwkkk.....","...kmmmmmek.....","...kwwwwwwwk....","....kwwwwwwpk...",".....kkwwkkk....","...kkbbbbbk.....","...kwssssssk....",".p..kbbbbbk.....","pp..kksssk......","....kkk..kk.....","...kk.....kk...."],"run4":["................","................","..ooo...........",".okppk.ooo......",".okppkokppk.....","..kkk.okppk.....","....kwwwkkk.....","...kmmmmmek.....","...kwwwwwwwk....","....kwwwwwwpk...",".....kkwwkkk....","....kbbbbbk.....","pp.ksssswk......","..pkbbbbk.......","...kkssk........",".....kkkk......."],"climb1":["..kk......kk....",".kwwk....kpk....",".kwk.ooooppk....","..kkokppppk.....","....kpwwwwpk....","....kwwwwwwk....","....kwggggwk....",".....kwwwwk.....","....kbbbbbbk....","....ksssssskk...","....kbbbbbbkwk..","...kkssssssk.k..","..kw.kbbbbk.....","..k..kkkkkk.....",".....kk..kk..p..",".....kk...kpp..."],"climb2":["....kk......kk..","....kpk....kwwk.","....kppooooo.kwk",".....kppppko.kk.","....kpwwwwpk....","....kwwwwwwk....","....kwggggwk....",".....kwwwwk.....","....kbbbbbbk....","...kksssssk.....","..kwkbbbbbbk....","..k.kssssssk....",".....kbbbbk.wk..",".....kkkkkk..k..",".....kk..kk.p...","....kk...kkp...."],"hang1":["...kk....kk.....","...kwk..kwk.....","....kk..kk......","....kk..kk......","....kkooookk....",".....kppppk.....","....kwwwwwwk....","....kmmmmmek....","....kwwwwwwk....",".....kwwwpk.....","....kbbbbbbk....","....kssssssk....","....kbbbbbbk....",".....kssssk..p..",".....kk..kk.p...","....kk....kp...."],"hang2":["....kk....kk....","....kwk..kwk....","....kk...kk.....",".....kk.kk......","....kkooookk....",".....kppppk.....","....kwwwwwwk....","....kmmmmmek....","....kwwwwwwk....",".....kwwwpk.....","....kbbbbbbk....","....kssssssk....","....kbbbbbbk.p..",".....kssssk.p...","......kkkk.p....",".....kk..kk....."],"fall":["..kk......kk....","..kwk....kwk....","...kk.oo.kk.....","...okpk.okpk....","...okppkokpk....","....kwwwkkk.....","...kmmmmmek.....","...kwwwwwwwk....","....kwwwwwwpk...",".....kkwwkkk....","....kbbbbbk.....","....kssssk......",".p..kbbbbk......","..p.kssssk......","...pkk..kk......","...kk....kk....."],"gnaw1":["................","................","................","................","..ooo...........",".okppk.ooo......",".okppkokppk.....","..kkk.okppk.....","...kkwwwkkk.....","..kbmmmmmekk....",".kbsswwwwwwkk...","pkbbsswwwwwwpk..",".kssbbkwwkkwkk..",".kkkkkkkk.kwk...","...kk..kkk......","................"],"gnaw2":["................","................","................","................","................","..ooo...........",".okppk.ooo......",".okppkokppk.....","..kkkwokppk.....","..kbmmmmmekk....",".kbsswwwwwwkk...","pkbbsswwwwwwwpk.",".kssbbkwwkkwtt..",".kkkkkkkk.kwtt..","...kk..kkk......","................"],"dead":["................","................","................","................","................","................","................","................","................","................","....ooo..ooo....","...okppkokppk...","..kkwwwwwwwwkk..",".kmemmmmmmmemk..","pkwwbsbsbsbwwpk.",".kkkkkkkkkkkkk.."]};
+const LEVELS = [{"num":"01","name":"THE LARDER","hint":"Run, climb, shimmy. Gnaw down to the low wedge, or find the long way round.","theme":0,"rows":["............................",".C..........R...........E...","######H###########H#########","......H...........H.........","......H...........H.....C...","..C...H-----------H...######","#####HH...........H.........",".....H.....C......H.........",".....H...#######..H....R....",".....H............H#######H#",".....H....................H.",".....H.......-------......H.","#####H###H.............H..H.",".........H.............H..H.","..M......H...######....H.CH.","XXXXXXXXXXXXX.C....HXXXXXXXX"]},{"num":"02","name":"COPPER RUN","hint":"Long cables over open drops. Let go above the wedges.","theme":0,"rows":["SE..........................","S.....C..............C......","S##H#######....-------H####.","S..H.......-------....H.....","S..H..................H.....","S..H.....C......R.....H...C.","S..H...######.....######..H#","S..H......................H.","S###H-----------------H...H.","....H.................H...H.","....H....C.....C......H...H.","....H###########..#####...H.","....H.....................H.",".M..H.......R.......C.....H.","######HXXXXXXX#######XXXX#H#","XXXXXXXXXXXXXXXXXXXXXXXXXXXX"]},{"num":"03","name":"THE STUD WALL","hint":"Thin walls, tall ladders. Rats take the long way round; you gnaw through.","theme":1,"rows":[".............E..............",".....C.......S.......C......","..H#####H....S....H#####H...","..H.....H....S....H.....H...","..H..C..H....S....H..C..H...","..H#####H###HSH###H#####H...","..H.........H.H.........H...","..H....R....H.H.....R...H...","..H#X#X#X#X#H.H#X#X#X#X#H...","..H.........H.H.........H...","..H....C....H.H....C....H...","..H#########H.H#########H...","..H.....................H...","..H...........M.........H...","#########XXXXXXXXXX#########","XXXXXXXXXXXXXXXXXXXXXXXXXXXX"]},{"num":"04","name":"LIVE WIRING","hint":"Copper seams spark when gnawed open. Lure the rats over them.","theme":1,"rows":["..........................E.",".C........................S.","####H########W########H###S.","....H.................H...S.","....H....C.......C....H...S.","....H..#WWW#...#WWW#..H...S.","....H.................H###S.","..R.H--------.--------H.....","....H.................H..C..","#W#WH#W#W#W#.H#W#W#W#WH#W#W#","....H........H..............","....H...C....H.....R....C...","....H#####...H......#######.","....H........H..............","....H...M....H..............","XXXXXXXXXXXXXXXXXXXXXXXXXXXX"]},{"num":"05","name":"TRAPDOORS","hint":"Some floorboards are only pretending. Watch where the rats vanish.","theme":0,"rows":["...........E................","...........S...........C....",".C.........S.........#####H.","TT##H##TT##S##H###........H.","....H......S..H...........H.","....H....C.S..H..R....C...H.","....H#TTT####.H...########H.","....H.........H...........H.","..C.H---------H-----------H.","#####.........H...........H.","..........R...H...C.......H.","...H####TT#####..####TT###H.","...H......................H.","...H.....C.......M........H.","XXXXXXXXXXXXXXXXXXXXXXXXXXXX","XXXXXXXXXXXXXXXXXXXXXXXXXXXX"]},{"num":"06","name":"THE ATTIC","hint":"Everything at once. Plan the route before the rats plan theirs.","theme":1,"rows":["E...........................","S...C...H----------......C..","S#######H...........H######.","S.......H....C......H.......","S.......H..#####....H...R...","S..C....H...........H#WWW#H.","S#####..H--------...H.....H.","S.......H.......H...H..C..H.","S....R..H.......H#####TT##H.","S#X#X#X#H.......H.........H.","........H...C...H.........H.","..C.....H..#####H...C.....H.","#####TT#H.......H..######.H.","........H...M...H.........H.","XXXXXXXXXXXXXXXXXXXXXXXXXXXX","XXXXXXXXXXXXXXXXXXXXXXXXXXXX"]}];
+const SONG = {"tick":100,"tracks":[{"name":"lead","wave":"pulse25","vol":80,"gate":0.85,"notes":[[0,2],[69,1],[72,1],[76,2],[75,1],[76,1],[72,2],[69,2],[0,4],[0,2],[69,1],[72,1],[76,2],[77,1],[76,1],[74,2],[72,2],[71,4],[0,2],[65,1],[69,1],[72,2],[71,1],[72,1],[69,2],[65,2],[0,4],[68,2],[71,2],[76,2],[80,2],[83,4],[0,4],[0,2],[69,1],[72,1],[76,2],[75,1],[76,1],[72,2],[69,2],[0,4],[0,2],[69,1],[72,1],[76,2],[81,2],[79,1],[77,1],[76,2],[74,2],[72,2],[74,2],[77,2],[81,4],[79,2],[77,2],[76,2],[74,2],[76,4],[71,2],[68,2],[64,4],[0,4],[84,3],[81,1],[77,4],[0,2],[84,1],[81,1],[77,2],[81,2],[86,3],[83,1],[79,4],[0,2],[86,1],[83,1],[79,2],[83,2],[83,3],[79,1],[76,4],[0,2],[83,1],[79,1],[76,2],[79,2],[81,2],[76,2],[72,2],[76,2],[81,8],[77,2],[76,2],[74,2],[77,2],[81,4],[86,4],[83,2],[81,2],[80,2],[83,2],[88,4],[0,4],[81,2],[84,2],[83,2],[81,2],[76,2],[72,2],[69,4],[68,2],[71,2],[74,2],[76,2],[80,2],[83,2],[0,4]]},{"name":"bass","wave":"triangle","vol":144,"gate":0.5,"notes":[[45,2],[57,2],[52,2],[57,2],[45,2],[57,2],[52,2],[57,2],[45,2],[57,2],[52,2],[57,2],[45,2],[57,2],[52,2],[57,2],[41,2],[53,2],[48,2],[53,2],[41,2],[53,2],[48,2],[53,2],[40,2],[52,2],[47,2],[52,2],[40,2],[52,2],[47,2],[52,2],[45,2],[57,2],[52,2],[57,2],[45,2],[57,2],[52,2],[57,2],[45,2],[57,2],[52,2],[57,2],[45,2],[57,2],[52,2],[57,2],[38,2],[50,2],[45,2],[50,2],[38,2],[50,2],[45,2],[50,2],[40,2],[52,2],[47,2],[52,2],[40,2],[52,2],[47,2],[52,2],[41,2],[53,2],[48,2],[53,2],[41,2],[53,2],[48,2],[53,2],[43,2],[55,2],[50,2],[55,2],[43,2],[55,2],[50,2],[55,2],[40,2],[52,2],[47,2],[52,2],[40,2],[52,2],[47,2],[52,2],[45,2],[57,2],[52,2],[57,2],[45,2],[57,2],[52,2],[57,2],[38,2],[50,2],[45,2],[50,2],[38,2],[50,2],[45,2],[50,2],[40,2],[52,2],[47,2],[52,2],[40,2],[52,2],[47,2],[52,2],[45,2],[57,2],[52,2],[57,2],[45,2],[57,2],[52,2],[57,2],[40,2],[52,2],[47,2],[52,2],[40,2],[52,2],[47,2],[52,2]]},{"name":"plink","wave":"pulse50","vol":48,"gate":0.35,"notes":[[0,2],[69,2],[0,2],[72,2],[0,2],[76,2],[0,2],[72,2],[0,2],[69,2],[0,2],[72,2],[0,2],[76,2],[0,2],[72,2],[0,2],[65,2],[0,2],[69,2],[0,2],[72,2],[0,2],[69,2],[0,2],[68,2],[0,2],[71,2],[0,2],[76,2],[0,2],[71,2],[0,2],[69,2],[0,2],[72,2],[0,2],[76,2],[0,2],[72,2],[0,2],[69,2],[0,2],[72,2],[0,2],[76,2],[0,2],[72,2],[0,2],[62,2],[0,2],[65,2],[0,2],[69,2],[0,2],[65,2],[0,2],[68,2],[0,2],[71,2],[0,2],[76,2],[0,2],[71,2],[0,2],[65,2],[0,2],[69,2],[0,2],[72,2],[0,2],[69,2],[0,2],[67,2],[0,2],[71,2],[0,2],[74,2],[0,2],[71,2],[0,2],[67,2],[0,2],[71,2],[0,2],[76,2],[0,2],[71,2],[0,2],[69,2],[0,2],[72,2],[0,2],[76,2],[0,2],[72,2],[0,2],[62,2],[0,2],[65,2],[0,2],[69,2],[0,2],[65,2],[0,2],[68,2],[0,2],[71,2],[0,2],[76,2],[0,2],[71,2],[0,2],[69,2],[0,2],[72,2],[0,2],[76,2],[0,2],[72,2],[0,2],[68,2],[0,2],[71,2],[0,2],[76,2],[0,2],[71,2]]},{"name":"hats","wave":"noise","vol":40,"gate":0,"notes":[[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1],[1,2],[1,2],[2,2],[1,2],[1,2],[1,2],[2,2],[1,1],[1,1]]}],"jingles":{"start":[[72,1],[76,1],[79,1],[84,2],[0,1],[81,1],[84,3]],"clear":[[76,1],[79,1],[84,2],[0,1],[79,1],[84,1],[88,6]],"over":[[76,3],[75,3],[74,3],[73,3],[64,8]]},"sfx":{"gnaw":[["noise",2400,40],["noise",0,20],["noise",1700,40],["noise",0,20],["noise",1100,60]],"cheese":[["pulse25",88,50],["pulse25",95,90]],"trap":[["pulse50",100,30],["pulse50",103,30],["pulse50",98,70]],"bury":[["triangle",60,60],["triangle",55,60],["triangle",48,160]],"zap":[["noise",9000,40],["pulse50",30,40],["noise",9000,40],["pulse50",30,90]],"fall":[["pulse25",86,35],["pulse25",84,35],["pulse25",82,35],["pulse25",80,35],["pulse25",78,35],["pulse25",76,35]],"caught":[["pulse25",76,90],["pulse25",75,90],["pulse25",74,90],["pulse25",73,90],["pulse25",64,320]],"vent":[["pulse25",69,55],["pulse25",72,55],["pulse25",76,55],["pulse25",81,55],["pulse25",84,55],["pulse25",88,55],["pulse25",93,240]],"respawn":[["triangle",72,40],["triangle",79,60]]}};
+const CTABLES = "#define RB_TICK_MS 100        /* a sixteenth at 150 BPM */\nstruct note { u8 pitch, len; };  /* MIDI pitch (60 = middle C), 0 = rest; len in ticks */\n\n/* lead: pulse25, volume 0x50, gate 85% */\nstatic const struct note rb_lead[] = {\n    {0,2},{69,1},{72,1},{76,2},{75,1},{76,1},{72,2},{69,2},{0,4},\n    {0,2},{69,1},{72,1},{76,2},{77,1},{76,1},{74,2},{72,2},{71,4},\n    {0,2},{65,1},{69,1},{72,2},{71,1},{72,1},{69,2},{65,2},{0,4},\n    {68,2},{71,2},{76,2},{80,2},{83,4},{0,4},\n    {0,2},{69,1},{72,1},{76,2},{75,1},{76,1},{72,2},{69,2},{0,4},\n    {0,2},{69,1},{72,1},{76,2},{81,2},{79,1},{77,1},{76,2},{74,2},{72,2},\n    {74,2},{77,2},{81,4},{79,2},{77,2},{76,2},{74,2},\n    {76,4},{71,2},{68,2},{64,4},{0,4},\n    {84,3},{81,1},{77,4},{0,2},{84,1},{81,1},{77,2},{81,2},\n    {86,3},{83,1},{79,4},{0,2},{86,1},{83,1},{79,2},{83,2},\n    {83,3},{79,1},{76,4},{0,2},{83,1},{79,1},{76,2},{79,2},\n    {81,2},{76,2},{72,2},{76,2},{81,8},\n    {77,2},{76,2},{74,2},{77,2},{81,4},{86,4},\n    {83,2},{81,2},{80,2},{83,2},{88,4},{0,4},\n    {81,2},{84,2},{83,2},{81,2},{76,2},{72,2},{69,4},\n    {68,2},{71,2},{74,2},{76,2},{80,2},{83,2},{0,4},\n};\n/* bass: triangle, volume 0x90, gate 50% */\nstatic const struct note rb_bass[] = {\n    {45,2},{57,2},{52,2},{57,2},{45,2},{57,2},{52,2},{57,2},\n    {45,2},{57,2},{52,2},{57,2},{45,2},{57,2},{52,2},{57,2},\n    {41,2},{53,2},{48,2},{53,2},{41,2},{53,2},{48,2},{53,2},\n    {40,2},{52,2},{47,2},{52,2},{40,2},{52,2},{47,2},{52,2},\n    {45,2},{57,2},{52,2},{57,2},{45,2},{57,2},{52,2},{57,2},\n    {45,2},{57,2},{52,2},{57,2},{45,2},{57,2},{52,2},{57,2},\n    {38,2},{50,2},{45,2},{50,2},{38,2},{50,2},{45,2},{50,2},\n    {40,2},{52,2},{47,2},{52,2},{40,2},{52,2},{47,2},{52,2},\n    {41,2},{53,2},{48,2},{53,2},{41,2},{53,2},{48,2},{53,2},\n    {43,2},{55,2},{50,2},{55,2},{43,2},{55,2},{50,2},{55,2},\n    {40,2},{52,2},{47,2},{52,2},{40,2},{52,2},{47,2},{52,2},\n    {45,2},{57,2},{52,2},{57,2},{45,2},{57,2},{52,2},{57,2},\n    {38,2},{50,2},{45,2},{50,2},{38,2},{50,2},{45,2},{50,2},\n    {40,2},{52,2},{47,2},{52,2},{40,2},{52,2},{47,2},{52,2},\n    {45,2},{57,2},{52,2},{57,2},{45,2},{57,2},{52,2},{57,2},\n    {40,2},{52,2},{47,2},{52,2},{40,2},{52,2},{47,2},{52,2},\n};\n/* plink: pulse50, volume 0x30, gate 35% */\nstatic const struct note rb_plink[] = {\n    {0,2},{69,2},{0,2},{72,2},{0,2},{76,2},{0,2},{72,2},\n    {0,2},{69,2},{0,2},{72,2},{0,2},{76,2},{0,2},{72,2},\n    {0,2},{65,2},{0,2},{69,2},{0,2},{72,2},{0,2},{69,2},\n    {0,2},{68,2},{0,2},{71,2},{0,2},{76,2},{0,2},{71,2},\n    {0,2},{69,2},{0,2},{72,2},{0,2},{76,2},{0,2},{72,2},\n    {0,2},{69,2},{0,2},{72,2},{0,2},{76,2},{0,2},{72,2},\n    {0,2},{62,2},{0,2},{65,2},{0,2},{69,2},{0,2},{65,2},\n    {0,2},{68,2},{0,2},{71,2},{0,2},{76,2},{0,2},{71,2},\n    {0,2},{65,2},{0,2},{69,2},{0,2},{72,2},{0,2},{69,2},\n    {0,2},{67,2},{0,2},{71,2},{0,2},{74,2},{0,2},{71,2},\n    {0,2},{67,2},{0,2},{71,2},{0,2},{76,2},{0,2},{71,2},\n    {0,2},{69,2},{0,2},{72,2},{0,2},{76,2},{0,2},{72,2},\n    {0,2},{62,2},{0,2},{65,2},{0,2},{69,2},{0,2},{65,2},\n    {0,2},{68,2},{0,2},{71,2},{0,2},{76,2},{0,2},{71,2},\n    {0,2},{69,2},{0,2},{72,2},{0,2},{76,2},{0,2},{72,2},\n    {0,2},{68,2},{0,2},{71,2},{0,2},{76,2},{0,2},{71,2},\n};\n/* hats: noise, volume 0x28, 1 = tick, 2 = snare */\nstatic const struct note rb_hats[] = {\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n    {1,2},{1,2},{2,2},{1,2},{1,2},{1,2},{2,2},{1,1},{1,1},\n};\nstatic const struct note rb_jingle_start[] = { {72,1},{76,1},{79,1},{84,2},{0,1},{81,1},{84,3} };\nstatic const struct note rb_jingle_clear[] = { {76,1},{79,1},{84,2},{0,1},{79,1},{84,1},{88,6} };\nstatic const struct note rb_jingle_over[] = { {76,3},{75,3},{74,3},{73,3},{64,8} };\n\nstruct sfx_step { u8 wave, pitch; u16 ms; };  /* wave: 0 pulse25, 1 pulse50, 2 triangle, 3 noise; noise pitch = Hz / 100 */\nstatic const struct sfx_step rb_sfx_gnaw[] = { {3,24,40},{3,0,20},{3,17,40},{3,0,20},{3,11,60} };\nstatic const struct sfx_step rb_sfx_cheese[] = { {0,88,50},{0,95,90} };\nstatic const struct sfx_step rb_sfx_trap[] = { {1,100,30},{1,103,30},{1,98,70} };\nstatic const struct sfx_step rb_sfx_bury[] = { {2,60,60},{2,55,60},{2,48,160} };\nstatic const struct sfx_step rb_sfx_zap[] = { {3,90,40},{1,30,40},{3,90,40},{1,30,90} };\nstatic const struct sfx_step rb_sfx_fall[] = { {0,86,35},{0,84,35},{0,82,35},{0,80,35},{0,78,35},{0,76,35} };\nstatic const struct sfx_step rb_sfx_caught[] = { {0,76,90},{0,75,90},{0,74,90},{0,73,90},{0,64,320} };\nstatic const struct sfx_step rb_sfx_vent[] = { {0,69,55},{0,72,55},{0,76,55},{0,81,55},{0,84,55},{0,88,55},{0,93,240} };\nstatic const struct sfx_step rb_sfx_respawn[] = { {2,72,40},{2,79,60} };";
+const ICON_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" width=\"64\" height=\"64\"><title>Ratbags</title>\n<polygon points=\"8,58 46,58 60,52 22,52\" fill=\"#1c1c24\" opacity=\"0.28\"/>\n<polygon points=\"6,44 44,24 44,56 6,56\" fill=\"#FDB827\"/>\n<polygon points=\"44,24 58,18 58,50 44,56\" fill=\"#d9821b\"/>\n<polygon points=\"6,44 20,38 58,18 44,24\" fill=\"#ffe08a\"/>\n<polygon points=\"6,44 44,24 44,26 6,46\" fill=\"#fff3c4\"/>\n<circle cx=\"13\" cy=\"50\" r=\"2.4\" fill=\"#d9921f\"/>\n<circle cx=\"38\" cy=\"36\" r=\"3.4\" fill=\"#d9921f\"/>\n<circle cx=\"31\" cy=\"34\" r=\"1.8\" fill=\"#d9921f\"/>\n<circle cx=\"40\" cy=\"47\" r=\"2\" fill=\"#d9921f\"/>\n<ellipse cx=\"51\" cy=\"32\" rx=\"2.2\" ry=\"3\" fill=\"#a85f12\"/>\n<ellipse cx=\"54\" cy=\"44\" rx=\"1.6\" ry=\"2.2\" fill=\"#a85f12\"/>\n<ellipse cx=\"34\" cy=\"28\" rx=\"3\" ry=\"1.3\" fill=\"#f2c95a\"/>\n<path d=\"M18,56 V49 Q18,42 25,42 Q32,42 32,49 V56 Z\" fill=\"#1c1418\"/>\n<circle cx=\"21\" cy=\"45.5\" r=\"3.4\" fill=\"#d9cdb2\"/>\n<circle cx=\"21\" cy=\"45.5\" r=\"2\" fill=\"#f08c8c\"/>\n<circle cx=\"29\" cy=\"45.5\" r=\"3.4\" fill=\"#d9cdb2\"/>\n<circle cx=\"29\" cy=\"45.5\" r=\"2\" fill=\"#f08c8c\"/>\n<ellipse cx=\"25\" cy=\"51.5\" rx=\"5.6\" ry=\"4.6\" fill=\"#efe4cc\"/>\n<rect x=\"19.6\" y=\"48.8\" width=\"10.8\" height=\"3\" rx=\"1.4\" fill=\"#2b2440\"/>\n<circle cx=\"22.6\" cy=\"50.3\" r=\"0.9\" fill=\"#ffffff\"/>\n<circle cx=\"27.4\" cy=\"50.3\" r=\"0.9\" fill=\"#ffffff\"/>\n<circle cx=\"25\" cy=\"54\" r=\"1.2\" fill=\"#f08c8c\"/>\n<g stroke-linecap=\"round\">\n<line x1=\"47\" y1=\"59\" x2=\"52\" y2=\"10\" stroke=\"#8d7a57\" stroke-width=\"2.2\"/>\n<line x1=\"55\" y1=\"59\" x2=\"60\" y2=\"10\" stroke=\"#d8c49b\" stroke-width=\"2.2\"/>\n<line x1=\"47.6\" y1=\"53\" x2=\"55.6\" y2=\"53\" stroke=\"#d8c49b\" stroke-width=\"2\"/>\n<line x1=\"48.4\" y1=\"45\" x2=\"56.4\" y2=\"45\" stroke=\"#d8c49b\" stroke-width=\"2\"/>\n<line x1=\"49.2\" y1=\"37\" x2=\"57.2\" y2=\"37\" stroke=\"#d8c49b\" stroke-width=\"2\"/>\n<line x1=\"50\" y1=\"29\" x2=\"58\" y2=\"29\" stroke=\"#d8c49b\" stroke-width=\"2\"/>\n<line x1=\"50.8\" y1=\"21\" x2=\"58.8\" y2=\"21\" stroke=\"#d8c49b\" stroke-width=\"2\"/>\n<line x1=\"51.6\" y1=\"13\" x2=\"59.6\" y2=\"13\" stroke=\"#d8c49b\" stroke-width=\"2\"/>\n</g>\n</svg>";
+
+const COLS=28, ROWS=16, CELL=16, PW=448, PH=256, HUDH=16;
+const PAL = {
+  mouse:{k:'#1c1418',w:'#efe4cc',g:'#c8b894',p:'#f08c8c',o:'#cdbf9f',m:'#2b2440',e:'#ffffff',b:'#2b2440',s:'#f3f2ec',t:'#ffffff'},
+  rat:{k:'#1c1418',w:'#8a7b90',g:'#5e5066',p:'#d77f8f',o:null,m:'#8a7b90',e:'#ff4a3d',b:'#3a3150',s:'#463c5e',t:'#ffffff'}
+};
+const THEMES = [
+ {name:'Pantry Noir',bg:'#0e171f',stud:'#14212c',studHi:'#1a2a37',brick:'#b65f3d',brickHi:'#df8a5e',brickLo:'#8a4329',mortar:'#3b1d16',trap:'#43231a',
+  beam:'#566577',beamHi:'#93a6b8',beamLo:'#323d4a',ladder:'#d8c49b',ladderLo:'#7f6d4c',cable:'#e48b4c',cableHi:'#ffc08a',cableLo:'#5a3018',hole:'#070b0f'},
+ {name:'Night Circuit',bg:'#141327',stud:'#1b1a35',studHi:'#22213f',brick:'#6f5a96',brickHi:'#a28acb',brickLo:'#4f3f70',mortar:'#221b36',trap:'#29203f',
+  beam:'#3f5a6e',beamHi:'#7fb2c9',beamLo:'#243444',ladder:'#79d2c0',ladderLo:'#2f6e62',cable:'#ff7aa8',cableHi:'#ffc2d6',cableLo:'#5c2340',hole:'#08070f'}
+];
+const GREEN='#61BB46', CHEESE={y:'#ffe08a',Y:'#FDB827',o:'#c9781a',h:'#d9921f'};
+const CHEESE_SPR=["..........y.",".......yyyYo","....yyyyyYYo",".yyyyyyyYYYo","YYYYYYYYYYYo","YhYYYYhYYYYo","YYYYhYYYYhYo","oooooooooooo"];
+
+/* ===== Our own pixel letters (5 by 7) ===== */
+const FONT={" ":"...................................","A":".###.#...##...#######...##...##...#","B":"####.#...##...#####.#...##...#####.","C":".###.#...##....#....#....#...#.###.","D":"####.#...##...##...##...##...#####.","E":"######....#....####.#....#....#####","F":"######....#....####.#....#....#....","G":".###.#...##....#.####...##...#.####","H":"#...##...##...#######...##...##...#","I":".###...#....#....#....#....#...###.","J":"..###...#....#....#....#.#..#..##..","K":"#...##..#.#.#..##...#.#..#..#.#...#","L":"#....#....#....#....#....#....#####","M":"#...###.###.#.##.#.##...##...##...#","N":"#...##...###..##.#.##..###...##...#","O":".###.#...##...##...##...##...#.###.","P":"####.#...##...#####.#....#....#....","Q":".###.#...##...##...##.#.##..#..##.#","R":"####.#...##...#####.#.#..#..#.#...#","S":".###.#...##.....###.....##...#.###.","T":"#####..#....#....#....#....#....#..","U":"#...##...##...##...##...##...#.###.","V":"#...##...##...##...##...#.#.#...#..","W":"#...##...##...##.#.##.#.###.###...#","X":"#...##...#.#.#...#...#.#.#...##...#","Y":"#...##...#.#.#...#....#....#....#..","Z":"#####....#...#...#...#...#....#####","0":".###.#...##..###.#.###..##...#.###.","1":"..#...##....#....#....#....#...###.","2":".###.#...#....#...#...#...#...#####","3":"#####...#...#.....#.....##...#.###.","4":"...#...##..#.#.#..#.#####...#....#.","5":"######....####.....#....##...#.###.","6":"..##..#...#....####.#...##...#.###.","7":"#####....#...#...#...#....#....#...","8":".###.#...##...#.###.#...##...#.###.","9":".###.#...##...#.####....#...#..##..",".":"................................#..",",":"...........................#...#...","!":"..#....#....#....#....#.........#..","?":".###.#...#....#...#...#.........#..","-":"...............#####...............",":":".......#...................#.......","/":"....#...#....#...#...#....#...#....","'":"..#....#...#.......................","%":"##..###.#....#...#...#....#.###..##","+":".......#....#..#####..#....#......."};
+function text(ctx,str,x,y,color,s=1){
+  ctx.fillStyle=color;str=String(str).toUpperCase();
+  for(let i=0;i<str.length;i++){const gl=FONT[str[i]]||FONT['?'];
+    for(let p=0;p<35;p++)if(gl[p]==='#')ctx.fillRect(x+(i*6+p%5)*s,y+((p/5)|0)*s,s,s);}
+}
+const textW=(str,s=1)=>(String(str).length*6-1)*s;
+function ctext(ctx,str,cx,y,color,s=1){text(ctx,str,Math.round(cx-textW(str,s)/2),y,color,s)}
+function shadowText(ctx,str,cx,y,color,s=1){ctext(ctx,str,cx+s,y+s,'#05080c',s);ctext(ctx,str,cx,y,color,s)}
+
+/* ===== Sprite cache ===== */
+const sprCache={};
+function sprite(name,pal,flip){
+  const key=name+pal+(flip?1:0);if(sprCache[key])return sprCache[key];
+  const c=document.createElement('canvas');c.width=c.height=16;const x=c.getContext('2d');
+  SPRITES[name].forEach((row,j)=>[...row].forEach((ch,i)=>{const col=PAL[pal][ch];if(ch==='.'||!col)return;x.fillStyle=col;x.fillRect(flip?15-i:i,j,1,1)}));
+  return sprCache[key]=c;
+}
+function drawCheese(ctx,x,y,s=1){CHEESE_SPR.forEach((row,j)=>[...row].forEach((ch,i)=>{if(ch==='.')return;ctx.fillStyle=CHEESE[ch];ctx.fillRect(x+i*s,y+j*s,s,s)}))}
+
+/* ===== Tiles ===== */
+function R(ctx,x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function drawBrick(ctx,x,y,th,trap){
+  R(ctx,x,y,16,16,trap?th.trap:th.mortar);
+  for(let k=0;k<2;k++){const y0=y+k*8;R(ctx,x,y0,16,7,th.brick);R(ctx,x,y0,16,1,th.brickHi);R(ctx,x,y0+6,16,1,th.brickLo);
+    R(ctx,x+(k?3:11),y0,1,7,trap?th.trap:th.mortar);}
+}
+function drawWired(ctx,x,y,th,t){drawBrick(ctx,x,y,th);R(ctx,x,y+7,16,1,th.cableLo);R(ctx,x,y+7,16,1,th.cable);
+  const g=((t*4|0)+x/16)%4|0;R(ctx,x+2+g*3,y+7,2,1,th.cableHi);}
+function drawBeam(ctx,x,y,th){R(ctx,x,y,16,16,th.beamLo);R(ctx,x,y+1,16,13,th.beam);R(ctx,x,y,16,2,th.beamHi);R(ctx,x+15,y+2,1,12,th.beamLo);
+  for(const [a,b] of [[3,5],[11,5],[3,10],[11,10]]){R(ctx,x+a,y+b,2,2,th.beamLo);R(ctx,x+a,y+b,1,1,th.beamHi)}}
+function drawLadder(ctx,x,y,th,col,colLo){col=col||th.ladder;colLo=colLo||th.ladderLo;
+  R(ctx,x+3,y,1,16,col);R(ctx,x+4,y,1,16,colLo);R(ctx,x+11,y,1,16,col);R(ctx,x+12,y,1,16,colLo);
+  for(const k of [1,5,9,13]){R(ctx,x+4,y+k,7,1,col);R(ctx,x+5,y+k+1,6,1,colLo)}}
+function drawCable(ctx,x,y,th){R(ctx,x,y+3,16,1,th.cable);R(ctx,x,y+4,16,1,th.cableLo);for(let i=1;i<16;i+=4)R(ctx,x+i,y+3,1,1,th.cableHi)}
+function drawVent(ctx,x,y,open,t){
+  R(ctx,x+1,y+2,14,14,'#2a3138');R(ctx,x+1,y+2,14,1,'#55606b');R(ctx,x+3,y+4,10,12,'#0a0d10');
+  if(!open){for(const k of [5,8,11,14])R(ctx,x+3,y+k,10,2,'#7c8792');}
+  else{const b=(Math.sin(t*6)+1)/2;R(ctx,x+3,y+4,10,12,b>.5?'#123018':'#0b1f0e');
+    const dy=(t*8|0)%3;R(ctx,x+7,y+6+dy,2,6,GREEN);R(ctx,x+5,y+8+dy,6,1,GREEN);R(ctx,x+6,y+7+dy,4,1,GREEN);}
+}
+function drawWall(ctx,th,w,h){R(ctx,0,0,w,h,th.bg);for(let x=40;x<w;x+=64){R(ctx,x,0,2,h,th.stud);R(ctx,x,0,1,h,th.studHi);
+  for(let y=26;y<h;y+=64)R(ctx,x+5,y,2,2,th.stud);}}
+
+/* ===== Sound: a small model of Music Shop's Ensoniq voices ===== */
+const Chip={ac:null,tables:{},master:null,
+  init(){if(this.ac)return;const AC=window.AudioContext||window.webkitAudioContext;this.ac=new AC();
+    this.master=this.ac.createGain();this.master.gain.value=0.22;this.master.connect(this.ac.destination);
+    const mk=(n,f)=>{const b=this.ac.createBuffer(1,n,this.ac.sampleRate);const d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(f(i)-128)/128;return b};
+    this.tables.pulse25=mk(256,i=>i<64?224:32);this.tables.pulse50=mk(256,i=>i<128?208:48);
+    this.tables.triangle=mk(256,i=>i<128?1+i*2:255-(i-128)*2);
+    let r=0x2545F491;this.tables.noise=mk(4096,()=>{r^=r<<13;r>>>=0;r^=r>>>17;r^=r<<5;r>>>=0;return 1+r%255});},
+  hz:m=>440*Math.pow(2,(m-69)/12),
+  play(wave,freq,when,dur,vol){if(!freq)return;const ac=this.ac,src=ac.createBufferSource();src.buffer=this.tables[wave];src.loop=true;
+    const len=wave==='noise'?4096:256;src.playbackRate.value=wave==='noise'?freq*4/ac.sampleRate:freq*len/ac.sampleRate;
+    const g=ac.createGain();g.gain.setValueAtTime(0,when);g.gain.linearRampToValueAtTime(vol,when+0.004);g.gain.setValueAtTime(vol,Math.max(when+0.005,when+dur-0.012));g.gain.linearRampToValueAtTime(0,when+dur);
+    src.connect(g);g.connect(this.master);src.start(when);src.stop(when+dur+0.02);(this.live||(this.live=[])).push(src);
+    src.onended=()=>{const i=this.live.indexOf(src);if(i>=0)this.live.splice(i,1)};}
+};
+const VOL={lead:0.5,bass:0.75,plink:0.22,hats:0.18};
+const Music={timer:null,next:0,bar:0,
+  start(){Chip.init();Chip.ac.resume();this.stop();const T=SONG.tick/1000;this.loopLen=256*T;this.next=Chip.ac.currentTime+0.08;this.schedule();
+    this.timer=setInterval(()=>this.schedule(),200)},
+  schedule(){const ac=Chip.ac,T=SONG.tick/1000;while(this.next<ac.currentTime+0.6){const base=this.next;
+      for(const tr of SONG.tracks){let at=0;for(const [p,l] of tr.notes){const when=base+at*T,d=l*T;
+        if(p){if(tr.name==='hats'){p===2?Chip.play('noise',3200,when,0.09,VOL.hats*1.4):Chip.play('noise',9000,when,0.03,VOL.hats)}
+          else Chip.play(tr.wave,Chip.hz(p),when,d*tr.gate,VOL[tr.name]);}at+=l;}}
+      this.next+=this.loopLen;}},
+  stop(){if(this.timer){clearInterval(this.timer);this.timer=null}if(Chip.live)for(const s of Chip.live.slice())try{s.stop()}catch(e){}},
+  get on(){return !!this.timer}
+};
+function jingle(name){Chip.init();Chip.ac.resume();const T=SONG.tick/1000;let at=Chip.ac.currentTime+0.03;
+  for(const [p,l] of SONG.jingles[name]){if(p)Chip.play('pulse25',Chip.hz(p),at,l*T*0.9,0.5);at+=l*T;}}
+function sfx(name){if(!Chip.ac)return;Chip.ac.resume();let at=Chip.ac.currentTime+0.01;
+  for(const [w,p,ms] of SONG.sfx[name]){const f=w==='noise'?p:(p?Chip.hz(p):0);if(f)Chip.play(w,f,at,ms/1000,w==='noise'?0.3:0.42);at+=ms/1000;}}
+
+/* ===== Level helpers ===== */
+const key=(c,r)=>c+r*COLS;
+function airShare(){let a=0,n=0;for(const L of LEVELS)for(const row of L.rows)for(const ch of row){n++;if('.CMRES'.includes(ch))a++}return Math.round(a/n*100)}
+document.getElementById('airpct').textContent=airShare()+'%';
+
+/* ===== The game ===== */
+const gcv=document.getElementById('game'),gx=gcv.getContext('2d');
+const keys={};let G=null;let musicInGame=false;
+const SPEED={mouse:{run:5,climb:4.2,hang:4.2,fall:7.5},rat:{run:3.4,climb:3,hang:3,fall:7.5}};
+const HOLE_DIG=0.32,HOLE_OPEN=5,HOLE_FILL=0.7,TRAP_TIME=2.4;
+
+function actor(c,r,kind){return{kind,c,r,fc:c,fr:r,t:1,moving:false,state:'stand',face:1,anim:0,alive:true,home:[c,r],carry:false,carryT:0}}
+function loadLevel(i,keepScore=true){
+  const L=LEVELS[i];const tiles=L.rows.map(r=>[...r]);
+  const prev=G;
+  G={i,tiles,cheese:new Set(),holes:new Map(),rats:[],mouse:null,exitOpen:false,exitT:0,time:0,phase:'ready',phaseT:1.6,
+     score:keepScore&&prev?prev.levelScore:0,lives:keepScore&&prev?prev.lives:5,flash:null,sparks:[],paused:false,nextLife:prev?prev.nextLife:10000};
+  G.levelScore=G.score;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){const ch=tiles[r][c];
+    if(ch==='C'){G.cheese.add(key(c,r));tiles[r][c]='.'}
+    if(ch==='M'){G.mouse=actor(c,r,'mouse');tiles[r][c]='.'}
+    if(ch==='R'){G.rats.push(actor(c,r,'rat'));tiles[r][c]='.'}}
+  G.total=G.cheese.size;
+  document.querySelectorAll('#levelnav button').forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+}
+const tileAt=(c,r)=>(c<0||c>=COLS||r<0||r>=ROWS)?'X':G.tiles[r][c];
+const holeAt=(c,r)=>G.holes.get(key(c,r));
+const openHole=(c,r)=>{const h=holeAt(c,r);return h&&h.phase!=='dig'};
+function solid(c,r){const t=tileAt(c,r);if(t==='X')return true;if(t==='#'||t==='W')return !openHole(c,r);return false}
+const ladder=(c,r)=>{const t=tileAt(c,r);return t==='H'||(t==='S'&&G.exitOpen)};
+const rope=(c,r)=>tileAt(c,r)==='-';
+const stuckRat=(c,r)=>G.rats.find(a=>a.alive&&a.state==='trapped'&&a.c===c&&a.r===r);
+function supported(c,r){if(r>=ROWS-1)return true;if(ladder(c,r)||rope(c,r))return true;
+  if(solid(c,r+1)||ladder(c,r+1))return true;if(stuckRat(c,r+1))return true;return false}
+function ratBusy(c,r,me){return G.rats.some(a=>a!==me&&a.alive&&a.c===c&&a.r===r)}
+function startMove(a,dc,dr,state){a.fc=a.c;a.fr=a.r;a.c+=dc;a.r+=dr;a.t=0;a.moving=true;a.state=state;if(dc)a.face=dc}
+const speed=a=>SPEED[a.kind][a.state==='climb'?'climb':a.state==='hang'?'hang':a.state==='fall'?'fall':'run'];
+const pos=a=>[(a.fc+(a.c-a.fc)*a.t),(a.fr+(a.r-a.fr)*a.t)];
+
+function addScore(n){G.score+=n;if(G.score>=G.nextLife){G.lives++;G.nextLife+=10000;flash('EXTRA LIFE')}}
+function flash(msg){G.flash={msg,t:1.4}}
+
+function canGnaw(m,d){const c=m.c,r=m.r;if(rope(c,r))return false;if(!(solid(c,r+1)||ladder(c,r+1)))return false;
+  const t=tileAt(c+d,r+1);if(t!=='#'&&t!=='W')return false;if(holeAt(c+d,r+1))return false;
+  if(solid(c+d,r)||ladder(c+d,r)||rope(c+d,r))return false;if(ratBusy(c+d,r)||ratBusy(c+d,r+1))return false;return true}
+
+function decideMouse(m){
+  const c=m.c,r=m.r;
+  if(!supported(c,r)&&!solid(c,r+1)){if(m.state!=='fall')sfx('fall');return startMove(m,0,1,'fall')}
+  const q=keys.gq&&G.time-keys.gq.t<0.3?keys.gq.d:0;
+  if(keys.gl||keys.gr||q){const d=keys.gl?-1:keys.gr?1:q;keys.gq=null;m.face=d;if(canGnaw(m,d)){m.state='gnaw';m.gt=HOLE_DIG;
+    G.holes.set(key(c+d,r+1),{c:c+d,r:r+1,phase:'dig',t:0,live:tileAt(c+d,r+1)==='W'});sfx('gnaw');return}}
+  if(keys.up&&ladder(c,r)&&r>0&&!solid(c,r-1))return startMove(m,0,-1,'climb');
+  if(keys.down&&r<ROWS-1&&!solid(c,r+1))return startMove(m,0,1,(ladder(c,r+1)||ladder(c,r))?'climb':'fall');
+  if(keys.left||keys.right){const d=keys.left?-1:1;m.face=d;if(!solid(c+d,r)&&c+d>=0&&c+d<COLS)return startMove(m,d,0,rope(c+d,r)?'hang':'run')}
+  m.state=rope(c,r)?'hangIdle':(ladder(c,r)&&!solid(c,r+1))?'climbIdle':'stand';
+}
+function arriveMouse(m){
+  const k=key(m.c,m.r);
+  if(G.cheese.has(k)){G.cheese.delete(k);addScore(250);sfx('cheese');checkExit()}
+  const h=holeAt(m.c,m.r);if(h&&h.live&&h.phase!=='dig')return die('ZAPPED!');
+  if(tileAt(m.c,m.r)==='E'&&G.exitOpen)return win();
+}
+function checkExit(){if(!G.exitOpen&&G.cheese.size===0&&!G.rats.some(a=>a.carry)){G.exitOpen=true;G.exitT=0;sfx('vent');flash('THE VENT IS OPEN')}}
+
+function pathStep(a){ // rats plan over the house as drawn: they don't see holes or trapdoors
+  const m=G.mouse,goal=key(m.c,m.r),start=key(a.c,a.r);if(goal===start)return null;
+  const drawnSolid=(c,r)=>{const t=tileAt(c,r);return t==='X'||t==='#'||t==='W'};
+  const drawnFloor=(c,r)=>{const t=tileAt(c,r);return drawnSolid(c,r)||t==='T'||ladder(c,r)};
+  const sup=(c,r)=>r>=ROWS-1||ladder(c,r)||rope(c,r)||drawnFloor(c,r+1);
+  const prev=new Int16Array(COLS*ROWS).fill(-1);prev[start]=start;const q=[start];
+  while(q.length){const cur=q.shift();if(cur===goal)break;const c=cur%COLS,r=(cur/COLS)|0;const n=[];
+    if(!sup(c,r)){if(r<ROWS-1&&!drawnSolid(c,r+1))n.push(key(c,r+1))}
+    else{for(const d of[-1,1])if(c+d>=0&&c+d<COLS&&!drawnSolid(c+d,r))n.push(key(c+d,r));
+      if(ladder(c,r)&&r>0&&!drawnSolid(c,r-1))n.push(key(c,r-1));
+      if(r<ROWS-1&&!drawnSolid(c,r+1)&&tileAt(c,r+1)!=='T')n.push(key(c,r+1));}
+    for(const k of n)if(prev[k]<0){prev[k]=cur;q.push(k)}}
+  if(prev[goal]<0){const d=Math.sign(m.c-a.c);return d&&!solid(a.c+d,a.r)?[d,0]:null}
+  let k=goal;while(prev[k]!==start)k=prev[k];return[(k%COLS)-a.c,((k/COLS)|0)-a.r];
+}
+function decideRat(a){
+  const c=a.c,r=a.r;
+  if(!supported(c,r)&&!solid(c,r+1))return startMove(a,0,1,'fall');
+  if(a.carry&&a.carryT<=0&&solid(c,r+1)&&tileAt(c,r)==='.'&&!G.cheese.has(key(c,r))){a.carry=false;G.cheese.add(key(c,r))}
+  const s=pathStep(a);
+  if(s&&!ratBusy(c+s[0],r+s[1],a)&&!solid(c+s[0],r+s[1])){const [dc,dr]=s;
+    return startMove(a,dc,dr,dr<0?'climb':dr>0?(ladder(c,r+1)||ladder(c,r)?'climb':'fall'):(rope(c+dc,r)?'hang':'run'))}
+  a.state=rope(c,r)?'hangIdle':ladder(c,r)?'climbIdle':'stand';
+}
+function arriveRat(a){
+  const k=key(a.c,a.r),h=holeAt(a.c,a.r);
+  if(h&&h.phase!=='dig'&&a.r===h.r){
+    if(h.live){zapRat(a);return}
+    a.state='trapped';a.trapT=TRAP_TIME;a.moving=false;sfx('trap');addScore(75);
+    if(a.carry){const up=key(a.c,a.r-1);if(!G.cheese.has(up)&&!solid(a.c,a.r-1)){G.cheese.add(up)}a.carry=false;checkExit()}
+    return}
+  if(G.cheese.has(k)&&!a.carry&&Math.random()<0.6){G.cheese.delete(k);a.carry=true;a.carryT=4+Math.random()*6}
+}
+function zapRat(a){sfx('zap');addScore(75);for(let i=0;i<10;i++)G.sparks.push({x:a.c*16+8,y:a.r*16+8,vx:(Math.random()-.5)*90,vy:-Math.random()*90,t:.5});killRat(a)}
+function killRat(a){if(a.carry){const k=key(a.home[0],a.home[1]);G.cheese.add(key(a.c,Math.max(0,a.r-1)));a.carry=false}a.alive=false;a.respawnT=1.2;a.moving=false}
+function respawn(a){a.alive=true;a.c=a.fc=a.home[0];a.r=a.fr=a.home[1];a.t=1;a.state='stand';sfx('respawn')}
+
+function die(msg){if(G.phase!=='play')return;G.phase='dying';G.phaseT=1.8;G.mouse.state='dead';G.dieMsg=msg;Music.stop();sfx('caught')}
+function win(){G.phase='clear';G.phaseT=2.6;addScore(1500);Music.stop();jingle('clear')}
+
+function step(dt){
+  if(!G||G.paused)return;G.time+=dt;
+  if(G.flash&&(G.flash.t-=dt)<=0)G.flash=null;
+  G.sparks=G.sparks.filter(s=>{s.t-=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;s.vy+=300*dt;return s.t>0});
+  if(G.exitOpen)G.exitT+=dt;
+  if(G.phase==='ready'){if((G.phaseT-=dt)<=0)beginPlay();return}
+  if(G.phase==='dying'){if((G.phaseT-=dt)<=0){G.lives--;if(G.lives<=0){G.phase='over';G.phaseT=3;jingle('over')}else{const s=G.levelScore,l=G.lives;loadLevel(G.i);G.lives=l;G.score=s}}return}
+  if(G.phase==='over'){if((G.phaseT-=dt)<=0){G=null;loadLevel(0,false)}return}
+  if(G.phase==='clear'){if((G.phaseT-=dt)<=0){const s=G.score,l=G.lives;G.levelScore=s;loadLevel((G.i+1)%LEVELS.length);G.score=G.levelScore=s;G.lives=l}return}
+  // holes
+  for(const [k,h] of G.holes){h.t+=dt;
+    if(h.phase==='dig'&&h.t>=HOLE_DIG){h.phase='open';h.t=0}
+    else if(h.phase==='open'&&h.t>=HOLE_OPEN){h.phase='fill';h.t=0}
+    else if(h.phase==='fill'&&h.t>=HOLE_FILL){G.holes.delete(k);
+      const m=G.mouse;if(m.c===h.c&&m.r===h.r)die('BURIED!');
+      for(const a of G.rats)if(a.alive&&a.c===h.c&&a.r===h.r){sfx('bury');addScore(75);killRat(a)}}
+    if(h.live&&h.phase==='open'&&Math.random()<dt*6)G.sparks.push({x:h.c*16+(Math.random()<.5?2:14),y:h.r*16+7,vx:(Math.random()-.5)*40,vy:-Math.random()*50,t:.3});}
+  // mouse
+  const m=G.mouse;
+  if(m.state==='gnaw'){if((m.gt-=dt)<=0){m.state='stand';decideMouse(m)}}
+  else{let left=dt;let guard=0;
+    while(left>0&&guard++<4){if(m.moving){m.t+=left*speed(m);m.anim+=left*speed(m);if(m.t<1){left=0;break}
+        left=(m.t-1)/speed(m);m.t=1;m.moving=false;arriveMouse(m);if(G.phase!=='play')return}
+      decideMouse(m);if(!m.moving)break;}}
+  // rats
+  for(const a of G.rats){
+    if(!a.alive){if((a.respawnT-=dt)<=0)respawn(a);continue}
+    if(a.carry)a.carryT-=dt;
+    if(a.state==='trapped'){a.anim+=dt*6;if((a.trapT-=dt)<=0){const d=Math.sign(m.c-a.c)||1;let out=false;
+        for(const dd of[d,-d])if(!solid(a.c+dd,a.r-1)&&!ratBusy(a.c+dd,a.r-1,a)&&!solid(a.c,a.r-1)){startMove(a,dd,-1,'climb');out=true;break}
+        if(!out)a.trapT=0.25}continue}
+    let left=dt,guard=0;
+    while(left>0&&guard++<4){if(a.moving){a.t+=left*speed(a);a.anim+=left*speed(a);if(a.t<1){left=0;break}
+        left=(a.t-1)/speed(a);a.t=1;a.moving=false;arriveRat(a);if(a.state==='trapped'||!a.alive)break}
+      decideRat(a);if(!a.moving)break;}}
+  // caught?
+  const [mx,my]=pos(m);
+  for(const a of G.rats){if(!a.alive||a.state==='trapped')continue;const [ax,ay]=pos(a);
+    if(Math.abs(ax-mx)<0.55&&Math.abs(ay-my)<0.6){die('CAUGHT!');break}}
+}
+function beginPlay(){G.phase='play';jingle('start');if(musicInGame)setTimeout(()=>{if(G&&G.phase==='play')Music.start()},900)}
+
+function frameFor(a){
+  const st=a.state,n=a.anim;
+  if(st==='dead')return['dead',false];
+  if(st==='trapped')return[(n|0)%2?'hang1':'hang2',false];
+  if(st==='climb')return[(n*2|0)%2?'climb1':'climb2',false];
+  if(st==='climbIdle')return['climb1',false];
+  if(st==='hang')return[(n*2|0)%2?'hang1':'hang2',a.face<0];
+  if(st==='hangIdle')return['hang1',a.face<0];
+  if(st==='fall')return['fall',a.face<0];
+  if(st==='gnaw')return[((G.time*14)|0)%2?'gnaw1':'gnaw2',a.face<0];
+  if(st==='run')return['run'+(1+((n*3)|0)%4),a.face<0];
+  return['stand',a.face<0];
+}
+function drawLevel(ctx,L,state,t){
+  const th=THEMES[L.theme];drawWall(ctx,th,PW,PH);
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const ch=state?state.tiles[r][c]:L.rows[r][c],x=c*16,y=r*16;const h=state&&state.holes.get(key(c,r));
+    if(ch==='#'||ch==='W'){
+      if(h){R(ctx,x,y,16,16,th.hole);
+        if(h.phase==='dig'){ctx.save();ctx.beginPath();ctx.rect(x,y+16*(h.t/HOLE_DIG),16,16);ctx.clip();ch==='W'?drawWired(ctx,x,y,th,t):drawBrick(ctx,x,y,th);ctx.restore()}
+        else if(h.phase==='fill'){const f=h.t/HOLE_FILL;ctx.save();ctx.beginPath();ctx.rect(x,y+16*(1-f),16,16*f);ctx.clip();ch==='W'?drawWired(ctx,x,y,th,t):drawBrick(ctx,x,y,th);ctx.restore()}
+        if(h.live&&h.phase!=='dig'){R(ctx,x,y+7,3,1,th.cable);R(ctx,x+13,y+7,3,1,th.cable);if((t*20|0)%3===0){R(ctx,x+3,y+6,1,3,'#fff6c8');R(ctx,x+12,y+6,1,3,'#fff6c8')}}
+      }else ch==='W'?drawWired(ctx,x,y,th,t):drawBrick(ctx,x,y,th);}
+    else if(ch==='T')drawBrick(ctx,x,y,th,true);
+    else if(ch==='X')drawBeam(ctx,x,y,th);
+    else if(ch==='H')drawLadder(ctx,x,y,th);
+    else if(ch==='-')drawCable(ctx,x,y,th);
+    else if(ch==='E')drawVent(ctx,x,y,state?state.exitOpen:false,t);
+    else if(ch==='S'&&state&&state.exitOpen){const a=Math.min(1,Math.max(0,state.exitT*2.5-(ROWS-r)*0.08));ctx.globalAlpha=a;drawLadder(ctx,x,y,th,GREEN,'#2f6b25');ctx.globalAlpha=1}
+    if(!state&&ch==='C')drawCheese(ctx,x+2,y+8);
+    if(!state&&(ch==='M'||ch==='R'))ctx.drawImage(sprite('stand',ch==='M'?'mouse':'rat',ch==='R'),x,y);
+  }
+  if(state)for(const k of state.cheese){const c=k%COLS,r=(k/COLS)|0;drawCheese(ctx,c*16+2,r*16+8);
+    if(((t*1.3+c*.37)%3)<.12)R(ctx,c*16+12,r*16+8,1,1,'#ffffff')}
+}
+function drawHUD(ctx){
+  R(ctx,0,PH,PW,HUDH,'#06090c');R(ctx,0,PH,PW,1,'#2a3542');
+  const y=PH+5;drawCheese(ctx,4,PH+4,1);text(ctx,`${G.total-G.cheese.size-G.rats.filter(a=>a.carry).length}/${G.total}`,20,y,'#FDB827');
+  text(ctx,'SCORE '+String(G.score).padStart(6,'0'),70,y,'#ece6d6');
+  text(ctx,'LIVES',170,y,'#9aa3ad');for(let i=0;i<Math.min(G.lives,8);i++){const x=204+i*9;R(ctx,x,y,2,2,'#cdbf9f');R(ctx,x+5,y,2,2,'#cdbf9f');R(ctx,x+1,y+2,5,4,'#efe4cc');R(ctx,x+1,y+3,5,1,'#2b2440')}
+  const L=LEVELS[G.i];const s=`${L.num} ${L.name}`;text(ctx,s,PW-4-textW(s),y,'#ece6d6');
+}
+function panel(ctx,lines){const h=lines.length*20+16,y=(PH-h)/2;ctx.fillStyle='rgba(5,8,12,.82)';ctx.fillRect(PW/2-140,y,280,h);
+  R(ctx,PW/2-140,y,280,1,'#FDB827');R(ctx,PW/2-140,y+h-1,280,1,'#FDB827');
+  lines.forEach(([s,c,sc],i)=>shadowText(ctx,s,PW/2,y+12+i*20+(sc===1?4:0),c,sc||2));}
+function drawGame(){
+  if(!G)return;const L=LEVELS[G.i];const ctx=gx;
+  drawLevel(ctx,L,G,G.time);
+  const acts=[...G.rats.filter(a=>a.alive),G.mouse];
+  for(const a of acts){const [px,py]=pos(a);const [f,flip]=frameFor(a);let x=Math.round(px*16),y=Math.round(py*16);
+    if(a.state==='trapped')x+=((a.anim*3|0)%2);
+    ctx.drawImage(sprite(f,a.kind,flip),x,y);
+    if(a.carry){ctx.save();ctx.translate(x+3,y-5);ctx.scale(.75,.75);drawCheese(ctx,0,0);ctx.restore()}}
+  for(const s of G.sparks)R(ctx,s.x|0,s.y|0,1,1,Math.random()<.5?'#fff6c8':'#ffb347');
+  drawHUD(ctx);
+  if(G.flash)shadowText(ctx,G.flash.msg,PW/2,24,'#61BB46',2);
+  if(G.phase==='ready')panel(ctx,[[`HOUSE ${L.num}`,'#9aa3ad',1],[L.name,'#FDB827',2],['GET READY','#ece6d6',1]]);
+  if(G.phase==='dying'&&G.phaseT<1.4)panel(ctx,[[G.dieMsg,'#ff6b5e',2]]);
+  if(G.phase==='clear')panel(ctx,[['HOUSE CLEARED','#61BB46',2],['+1500','#FDB827',1]]);
+  if(G.phase==='over')panel(ctx,[['GAME OVER','#ff6b5e',2],['SCORE '+G.score,'#ece6d6',1]]);
+  if(G.paused)panel(ctx,[['PAUSED','#ece6d6',2],['P TO GO ON','#9aa3ad',1]]);
+}
+
+/* ===== Load screen ===== */
+const lcv=document.getElementById('load'),lx=lcv.getContext('2d');let loadT=0;
+const STARS=[...Array(60)].map((_,i)=>[(i*97)%448,(i*53)%120,i%5]);
+function drawTitle(ctx,str,cx,y,s){
+  const w=str.length*6*s-s,x0=Math.round(cx-w/2),band=['#fff1b8','#fff1b8','#FDB827','#FDB827','#F5821F','#F5821F','#c95a1a'];
+  const each=(fn)=>{for(let i=0;i<str.length;i++){const gl=FONT[str[i]];for(let p=0;p<35;p++)if(gl[p]==='#'){const gxp=p%5,gy=(p/5)|0;fn(x0+(i*6+gxp)*s+(6-gy)*2,y+gy*s,gy)}}};
+  each((x,yy)=>R(ctx,x+3,yy+4,s,s,'#05080c'));
+  each((x,yy)=>R(ctx,x-1,yy-1,s+2,s+2,'#2a1408'));
+  each((x,yy,gy)=>{R(ctx,x,yy,s,s,band[gy]);R(ctx,x,yy,s,1,gy<2?'#ffffff':band[Math.max(0,gy-1)])});
+}
+function drawLoad(){
+  const ctx=lx,t=loadT,W=448,H=272;
+  ['#070b16','#0a1020','#0d1529','#111b33'].forEach((c,i)=>R(ctx,0,i*34,W,34,c));R(ctx,0,136,W,136,'#111b33');
+  for(const [x,y,k] of STARS){if(((t*2+k*1.3)%5)>0.4)R(ctx,x,y,1,1,k===0?'#ffffff':'#7f8aa8')}
+  // the cheese moon
+  ctx.save();ctx.beginPath();ctx.arc(404,44,22,0,7);ctx.clip();R(ctx,380,20,50,50,'#ffd76a');
+  ctx.fillStyle='#f0b63a';ctx.beginPath();ctx.arc(414,52,22,0,7);ctx.arc(404,44,22,0,7,true);ctx.fill('evenodd');
+  ctx.fillStyle='#e8ab2e';for(const [a,b,rr] of [[396,38,5],[412,54,4],[398,56,3],[414,32,3],[388,48,2]]){ctx.beginPath();ctx.arc(a,b,rr,0,7);ctx.fill()}
+  ctx.restore();
+  // the house: a cutaway, three storeys
+  const th=THEMES[0];
+  R(ctx,24,150,400,122,'#1a1210');
+  ctx.fillStyle='#24181a';ctx.beginPath();ctx.moveTo(14,152);ctx.lineTo(224,96);ctx.lineTo(434,152);ctx.closePath();ctx.fill();
+  R(ctx,300,104,22,30,'#24181a');R(ctx,296,100,30,6,'#2f2022');
+  for(let x=24;x<424;x+=16){drawBrick(ctx,x,256,th);}
+  for(let x=24;x<424;x+=16){if(x<200||x>232)drawBrick(ctx,x,206,th)}
+  for(let y=160;y<256;y+=16){drawLadder(ctx,208,y,th)}
+  // windows with rats' eyes
+  [[60,170],[120,222],[300,170],[360,222],[256,222]].forEach(([wx,wy],i)=>{R(ctx,wx,wy,28,22,'#0a0d14');R(ctx,wx,wy,28,1,'#3a2a24');R(ctx,wx+13,wy,2,22,'#3a2a24');
+    const blink=((t*0.7+i*1.7)%4);if(blink>0.3&&blink<3.2){const ex=wx+4+((t*0.5+i)%2>1?14:0);R(ctx,ex,wy+9,2,1,'#ff4a3d');R(ctx,ex+5,wy+9,2,1,'#ff4a3d')}});
+  drawCheese(ctx,160,232);drawCheese(ctx,330,182);
+  // the cable, the loading bar
+  const p=Math.min(1,t/3.5),x0=30,x1=418,cy=(x)=>150+Math.round(Math.sin((x-x0)/(x1-x0)*Math.PI)*6);
+  for(let x=x0;x<=x1;x++){const lit=x<x0+(x1-x0)*p;R(ctx,x,cy(x),1,1,lit?'#ffb36b':'#5a3018');if(lit&&x%4===1)R(ctx,x,cy(x),1,1,'#fff0c8')}
+  R(ctx,x0-4,146,4,10,'#55606b');R(ctx,x1+1,146,4,10,'#55606b');
+  const mxp=x0+(x1-x0)*p-8;const fr=p<1?((t*8|0)%2?'hang1':'hang2'):'hang1';ctx.drawImage(sprite(fr,'mouse',false),Math.round(mxp),cy(mxp+8)-2);
+  drawTitle(lx,'RATBAGS',224,26,6);
+  ctext(ctx,'A CHEESE HEIST IN SIX HOUSES',224,82,'#c9d1e0');
+  if(p<1)ctext(ctx,'LOADING '+Math.round(p*100)+'%',224,124,'#9aa3ad');
+  else if((t*2|0)%2)shadowText(ctx,'PRESS SPACE TO RAID',224,118,'#ffffff',2);
+  R(ctx,0,H-12,W,12,'#06090c');text(ctx,'GS/OS 64 . APPS/GAMES',6,H-9,'#5d6b7a');const r='MUSIC: TIPTOE HEIST';text(ctx,r,W-6-textW(r),H-9,'#5d6b7a');
+}
+
+/* ===== Sprite sheet and tiles previews ===== */
+function drawSheet(){
+  const cv=document.getElementById('sheet'),ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=false;
+  R(ctx,0,0,cv.width,cv.height,'#0e171f');const names=Object.keys(SPRITES),s=4,step=68;
+  names.forEach((n,i)=>{const x=10+i*step;
+    ['mouse','rat'].forEach((p,j)=>{const y=10+j*112;ctx.drawImage(sprite(n,p,false),x,y,64,64);});
+    text(ctx,n,x,82,'#9aa3ad',1);text(ctx,n,x,194,'#9aa3ad',1)});
+  text(ctx,'MOUSE',10,0+2,'#FDB827');text(ctx,'RAT',10,110,'#ff6b5e');
+  const sw=document.getElementById('swatches');sw.innerHTML='';
+  for(const [who,pal] of Object.entries(PAL)){const d=document.createElement('div');d.innerHTML=`<b style="font:12px ui-monospace,monospace;color:#9aa3ad;margin-right:10px">${who}</b>`+
+    Object.entries(pal).filter(([,v])=>v).map(([k,v])=>`<span class="sw"><i style="background:${v}"></i>${k} ${v}</span>`).join('');sw.append(d)}
+}
+function drawTiles(){
+  const cv=document.getElementById('tiles'),ctx=cv.getContext('2d');R(ctx,0,0,cv.width,cv.height,'#0a0e13');
+  const s=4,list=[['#','BRICK'],['X','BEAM'],['H','LADDER'],['-','CABLE'],['W','WIRED'],['T','TRAPDOOR'],['C','CHEESE'],['E','VENT'],['E+','VENT OPEN'],['S','ESCAPE']];
+  THEMES.forEach((th,j)=>{const off=document.createElement('canvas');off.width=16*list.length;off.height=16;const o=off.getContext('2d');
+    list.forEach(([ch],i)=>{const x=i*16;R(o,x,0,16,16,th.bg);
+      if(ch==='#')drawBrick(o,x,0,th);if(ch==='X')drawBeam(o,x,0,th);if(ch==='H')drawLadder(o,x,0,th);if(ch==='-')drawCable(o,x,0,th);
+      if(ch==='W')drawWired(o,x,0,th,0);if(ch==='T')drawBrick(o,x,0,th,true);if(ch==='C')drawCheese(o,x+2,8);
+      if(ch==='E')drawVent(o,x,0,false,0);if(ch==='E+')drawVent(o,x,0,true,0.3);if(ch==='S')drawLadder(o,x,0,th,GREEN,'#2f6b25');});
+    ctx.imageSmoothingEnabled=false;
+    list.forEach(([ch,n],i)=>{const x=10+i*88,y=14+j*110;ctx.drawImage(off,i*16,0,16,16,x,y,64,64);text(ctx,n,x,y+70,'#9aa3ad')});
+    text(ctx,th.name,10,4+j*110,'#FDB827');});
+}
+function drawLevelCards(){
+  const box=document.getElementById('levelcards');
+  LEVELS.forEach((L,i)=>{const f=document.createElement('figure');const c=document.createElement('canvas');c.width=PW;c.height=PH;
+    drawLevel(c.getContext('2d'),L,null,0);c.onclick=()=>{loadLevel(i,false);gcv.focus();gcv.scrollIntoView({behavior:'smooth',block:'center'})};
+    const n=L.rows.join('').split('C').length-1,r=L.rows.join('').split('R').length-1;
+    f.append(c);f.insertAdjacentHTML('beforeend',`<figcaption><b>${L.num} · ${L.name}</b> — ${L.hint} <br>${n} wedges · ${r} rats · ${THEMES[L.theme].name}</figcaption>`);box.append(f)});
+  document.getElementById('leveltext').textContent=LEVELS.map(L=>`[${L.num}|${L.name}|${THEMES[L.theme].name}]\n`+L.rows.join('\n')).join('\n\n');
+}
+function drawIcons(){
+  const box=document.getElementById('icons');
+  const url='data:image/svg+xml;utf8,'+encodeURIComponent(ICON_SVG);
+  for(const [s,dark] of [[128,0],[64,0],[32,0],[16,0],[64,1],[16,1]])box.insertAdjacentHTML('beforeend',`<figure><span class="tile${dark?' dark':''}"><img src="${url}" width="${s}" height="${s}" alt="Ratbags icon"></span><figcaption>${s}${dark?' dark':''}</figcaption></figure>`);
+}
+
+/* ===== Wiring up ===== */
+const nav=document.getElementById('levelnav');
+LEVELS.forEach((L,i)=>{const b=document.createElement('button');b.textContent=`${L.num} ${L.name}`;b.onclick=()=>{loadLevel(i,false);gcv.focus()};nav.append(b)});
+const KEYMAP={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',KeyZ:'gl',KeyQ:'gl',KeyX:'gr',KeyE:'gr'};
+gcv.addEventListener('keydown',e=>{Chip.init();const k=KEYMAP[e.code];
+  if(k){keys[k]=true;e.preventDefault();if((k==='gl'||k==='gr')&&G)keys.gq={d:k==='gl'?-1:1,t:G.time}}
+  if(G&&G.phase==='ready'&&(k||e.code==='Space')){G.phaseT=0;e.preventDefault()}
+  if(e.code==='KeyP'&&G){G.paused=!G.paused}
+  if(e.code==='KeyR'&&G&&G.phase==='play')die('GAVE UP');
+  if(e.code==='Space')e.preventDefault();});
+gcv.addEventListener('keyup',e=>{const k=KEYMAP[e.code];if(k)keys[k]=false});
+gcv.addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+gcv.addEventListener('click',()=>{Chip.init();gcv.focus()});
+function startFromLoad(){Music.stop();loadLevel(0,false);gcv.focus();gcv.scrollIntoView({behavior:'smooth',block:'center'})}
+lcv.addEventListener('click',startFromLoad);
+lcv.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();startFromLoad()}});
+document.getElementById('replay').onclick=()=>{loadT=0};
+const playTheme=()=>{Music.start()};
+document.getElementById('theme1').onclick=playTheme;document.getElementById('theme2').onclick=playTheme;
+document.getElementById('stopall').onclick=()=>Music.stop();
+document.getElementById('musicToggle').onclick=e=>{musicInGame=!musicInGame;e.target.setAttribute('aria-pressed',musicInGame);
+  if(!musicInGame)Music.stop();else if(G&&G.phase==='play')Music.start()};
+const sb=document.getElementById('sfxbtns');
+[...Object.keys(SONG.sfx).map(n=>['sfx',n]),...Object.keys(SONG.jingles).map(n=>['jingle',n])].forEach(([kind,n])=>{const b=document.createElement('button');b.textContent=(kind==='jingle'?'♪ ':'')+n;
+  b.onclick=()=>{Chip.init();kind==='sfx'?sfx(n):jingle(n)};sb.append(b)});
+document.getElementById('ctables').textContent=CTABLES;
+
+drawSheet();drawTiles();drawLevelCards();drawIcons();loadLevel(0,false);
+let last=performance.now();
+function frame(now){const dt=Math.min(0.05,(now-last)/1000);last=now;loadT+=dt;
+  let acc=dt;while(acc>0){const d=Math.min(acc,1/60);step(d);acc-=d}
+  drawGame();drawLoad();requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script>
+</body></html>

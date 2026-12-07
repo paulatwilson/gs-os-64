@@ -32,6 +32,41 @@ void process_init(const char *volume_name)
     strlcpy(volume_root + 1, volume_name, sizeof(volume_root) - 1);
 }
 
+/* ---- Renaming drive 0 ---- */
+
+static char renamed_from[GSFS_NAME_MAX + 2];
+
+/* "/Old/x" becomes "/New/x"; anything else is left alone. */
+static void follow(char *path, usize size)
+{
+    usize n = strlen(renamed_from);
+    if (memcmp(path, renamed_from, n) != 0 || (path[n] != '/' && path[n] != '\0'))
+        return;
+    char was[PATH_LEN];
+    strlcpy(was, path + n, sizeof(was));
+    if (strlen(volume_root) + strlen(was) >= size)
+        return;                              /* too long now: it can only fail later */
+    usize r = strlen(volume_root);
+    memcpy(path, volume_root, r);
+    strlcpy(path + r, was, size - r);
+}
+
+static void follow_process(struct process *p)
+{
+    follow(p->prefix, sizeof(p->prefix));
+    follow(p->home, sizeof(p->home));
+    for (int i = 0; i < MAX_FILES; i++)
+        if (p->files[i].kind == FD_FILE || p->files[i].kind == FD_FOLDER)
+            follow(p->files[i].path, sizeof(p->files[i].path));
+}
+
+void process_drive_renamed(const char *old_root, const char *new_name)
+{
+    strlcpy(renamed_from, old_root, sizeof(renamed_from));
+    process_init(new_name);
+    sched_each_process(follow_process);
+}
+
 /* ---- Paths ---- */
 
 static bool starts_with_name(const char *s, const char *name)
@@ -583,6 +618,12 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         strlcpy(p->home, who->home, PATH_LEN);
         strlcpy(p->prefix, who->home, PATH_LEN);
         p->console = who->console < GS_CONSOLES ? (int)who->console : 0;
+        p->admin_on = (who->flags & GS_IDENTITY_ADMIN) != 0;
+        if (p->admin_on && parent) {
+            /* addo: the command carries on where it was asked for. */
+            strlcpy(p->prefix, parent->prefix, PATH_LEN);
+            p->console = parent->console;
+        }
     } else if (parent) {
         p->uid = parent->uid;
         p->gid = parent->gid;
@@ -592,6 +633,7 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         strlcpy(p->home, parent->home, PATH_LEN);
         strlcpy(p->prefix, parent->prefix, PATH_LEN);
         p->console = parent->console;
+        p->admin_on = parent->admin_on;     /* children of an addo task too */
     } else {
         p->uid = p->real_uid = r.uid;
         p->gid = r.gid;

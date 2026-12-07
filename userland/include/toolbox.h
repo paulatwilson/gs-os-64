@@ -185,6 +185,12 @@ tb_window *tb_new_window(const char *title, int rows, int columns, int flags);
 /* A fixed, frameless layer under ordinary windows. One per desktop session.
  * Its controls use the usual Toolbox layout and events. Text returns NULL. */
 tb_window *tb_new_desktop(void);
+/* Paint a desktop window's picture with Ink. Request another frame after
+ * changing its contents. The canvas is valid only during the callback. */
+struct ink_canvas;
+void tb_set_painter(tb_window *w, void (*paint)(struct ink_canvas *));
+void tb_redraw_window(tb_window *w);
+bool tb_window_background(const tb_window *w);
 void tb_set_title(tb_window *w, const char *title);
 void tb_set_info(tb_window *w, const char *text);      /* the info bar under the title */
 void tb_set_key_bar(tb_window *w, const char *keys);   /* "^S Save  ^O Open  ^Q Quit" */

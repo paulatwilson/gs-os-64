@@ -93,19 +93,42 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 
 **First-time setup**
 
-The first boot with no user accounts runs a setup assistant, which creates the first admin.
+The first boot with no user accounts runs a setup assistant, which creates the first admin. Built 7 Dec 2026 (Paul's choices): it's part of the login screen (`System/loginwindow`, `userland/system/loginwindow/setup.c`), not its own program or a Toolbox window.
 
-1. Welcome screen with the badge and chime
-2. Create the admin: user name, password (typed twice), colour
-3. Choose the default mode: CLI or Desktop
-4. Done: log in as the new admin
+1. Welcome: the six rainbow stripes sweep across and the badge lands on them
+2. Keyboard: the layouts in `System/Keyboards`; the choice works at once, with a field to try it
+3. Name: the user name, with their round icon as it'll look
+4. Password: typed twice
+5. You: their picture (from `System/Pictures/People`) and colour
+6. Start in: Command line or Desktop, shown as two little pictures
+7. Computer: the computer's name, and drive 0's name
+8. Finish: login saves it; confetti and "Welcome, Paul!"; Start shows the login screen with them picked
 
+- A rainbow ribbon along the bottom fills as you go. Return continues, Esc goes back, Tab moves between things; everything can be clicked
+- The assistant saves nothing itself: it sends the answers to login in two letters (`LOGIN_SETUP_COMPUTER`, `LOGIN_SETUP_PERSON`, `loginwindow.h`), and login, the only program that writes accounts, checks and saves them (`apply_setup` in `login.c`), then answers `LOGIN_SETUP_DONE` or `LOGIN_SETUP_FAILED` with the reason
+- Text setup on serial asks the same questions except the keyboard (a terminal sends letters, not keys). It runs when there's no screen, or when Return is pressed on serial while the assistant is up (the login screen then goes)
 The colour and mode are stored with the account at first, then copied into the person's own `Home/Settings/System Settings.ini` at their first login (5 Dec 2026). From then on that file is what counts, and System Settings changes it.
 
-- Runs as text questions in CLI mode, or as a window on the desktop
+- Runs on the login screen, or as text questions on serial
 - Guest is off by default; an admin can turn it on in the Users panel
 - Setup never runs again once an admin exists
 - Setup runs only when `System/Accounts` is missing (Paul's choice, 6 Dec 2026). If the file is there but damaged, empty or unreadable, login stops and names the bad line, and both account files are left alone. `user add` refuses too, rather than treating the file as empty
+
+**The computer's own settings** (7 Dec 2026, Paul's choice)
+
+- `System/Settings/System Settings.ini`, the same name and layout as each person's `Home/Settings/System Settings.ini`, read with the same libgs code (`gs_settings_open_system`)
+- `computer name = Paul's Pi`, `keyboard = British (Mac)` so far. Setup writes them
+- Access: the folder `CRUD- -RU-- -R---`, the file `-RUD- -RU-- -R---`: everyone reads, admins and the system change it
+- The window server uses the `keyboard` line at start (`gs_keyboard_chosen`), and a system program can switch layouts at once with `WINDOWSERVER_KEYBOARD` (`struct ws_keyboard`; an empty name means "read the setting again")
+
+**Drive 0 can be renamed** (7 Dec 2026, Paul's choice)
+
+- Drive 0 is always the one GS/OS starts from, whatever it's called: the loader reads block 1, never a path. It's called Main Drive on a new disk
+- `gs_rename_in_folder("/Main Drive", "Paul's Drive")` renames it: admins and the system only. The kernel (`sys_rename`, `process_drive_renamed`) moves every program's current folder, home and open files' paths to the new name
+- init now starts its services by paths from its own current folder (`./System/login`), so they're still found after a rename
+- After a rename, setup runs `nameupdate -full`, since `System/Names` holds full paths
+- Renaming after setup isn't offered yet: a full path a program kept itself (Windows.ini, reopen lists, a shell's own copy) would still have the old name
+
 
 ## Command line
 

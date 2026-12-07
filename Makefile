@@ -111,7 +111,16 @@ $(BUILD)/user/%.S.o: %.S
 # a renamed program (system/names.c.o, say) can't build the wrong one.
 $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/system/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< \
+	  $(filter $(BUILD)/user/userland/system/$(notdir $@)/%,$^) $(USER_LIBS)
+
+# A system program in more than one file keeps its other parts in a folder
+# of its own name (userland/system/loginwindow/setup.c), with any headers
+# they share there too.
+SYSTEM_PARTS = $(patsubst %,$(BUILD)/user/%.o,$(wildcard userland/system/$(1)/*.c))
+$(foreach p,$(SYSTEM_PROGS),$(eval $(BUILD)/programs/$(p): $(call SYSTEM_PARTS,$(p))))
+$(foreach p,$(SYSTEM_PROGS),$(eval $(call SYSTEM_PARTS,$(p)) $(BUILD)/user/userland/system/$(p).c.o: \
+  $(wildcard userland/system/$(p)/*.h)))
 
 $(patsubst %,$(BUILD)/programs/%,$(APP_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
@@ -141,10 +150,11 @@ $(BUILD)/obj/%.S.o: %.S
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 # The Mac disk tool, built with the same filesystem code as GS/OS 64.
-MKVOL_SRCS := tools/mkvol.c common/gsfs.c common/filetypes.c common/gsdb.c common/gsnames.c \
-              common/format.c
+MKVOL_SRCS := tools/mkvol.c common/gsfs.c common/btree.c common/filetypes.c common/gsdb.c \
+              common/gsnames.c common/format.c
 $(MKVOL): $(MKVOL_SRCS) common/include/gsfs.h common/include/gsfs_format.h \
-          common/include/filetypes.h common/include/gsdb.h common/include/gsnames.h
+          common/include/filetypes.h common/include/gsdb.h common/include/gsnames.h \
+          common/include/btree.h
 	@mkdir -p $(dir $@)
 	$(HOSTCC) -O2 -Wall -Itools/host -Icommon/include $(MKVOL_SRCS) -o $@
 
@@ -162,7 +172,9 @@ KEYBOARDS := $(wildcard disk/keyboards/*.json)
 # System/Icons; each app gets its own as the hidden Icon in its package.
 ICONS := $(wildcard disk/icons/*.svg) disk/icons/standard.txt
 
-$(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+$(BUILD)/user/userland/apps/ratbags.c.o: $(wildcard userland/apps/ratbags/*.h)
+
+$(DISK): $(wildcard disk/ratbags/*.txt) docs/designs/ratbags-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
          $(BUILD)/sounds/Startup.wav $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -189,6 +201,8 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	done
 	@$(MKVOL) add $@ disk/file-types.txt "System/File Types" TXT
 	@$(MKVOL) folder $@ System/Keyboards
+	@$(MKVOL) folder $@ System/Settings
+	@$(MKVOL) access $@ System/Settings "CRUD- -RU-- -R---"
 	@for f in $(KEYBOARDS); do \
 	  n="$$(sed -n 's/^  "name": "\(.*\)",$$/\1/p' $$f | head -1)"; \
 	  [ -n "$$n" ] || { echo "$$f has no \"name\" line"; exit 1; }; \
@@ -252,6 +266,10 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) folder $@ Apps/Games
 	@$(MKVOL) move $@ Apps/Solitaire Apps/Games 2>/dev/null || true
 	@$(MKVOL) app $@ Apps/Games/Solitaire $(BUILD)/programs/solitaire solitaire solitaire "Klondike, with four retro computers as the suits"
+	@$(MKVOL) app $@ Apps/Games/Ratbags $(BUILD)/programs/ratbags ratbags ratbags "A cheese heist in six houses"
+	@$(MKVOL) icon $@ Apps/Games/Ratbags docs/designs/ratbags-icon.svg
+	@$(MKVOL) folder $@ Apps/Games/Ratbags/Houses
+	@for f in disk/ratbags/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Houses/$${f##*/}" TXT || exit 1; done
 	@# Icons: the standard ones, then each app's own.
 	@$(MKVOL) folder $@ System/Icons
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \
@@ -266,6 +284,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	@$(MKVOL) icon $@ Apps/Games/Solitaire disk/icons/app-solitaire.svg
 	@$(MKVOL) icon $@ System/Commands/mount disk/icons/app-mount.svg
 	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
+	@$(MKVOL) access $@ System/Commands/addo/addo "-RUDX -R--X -R--X" run-as-owner
 	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
 	@# Common: files for everyone. Everyone may read; only admins write
 	@# (admins pass every access check). Each file in disk/common goes on,
@@ -278,7 +297,7 @@ $(DISK): $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(B
 	  $(MKVOL) access $@ "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
 	done
 	@$(MKVOL) names $@
-	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Solitaire and Window Test apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Solitaire, Ratbags and Window Test apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
@@ -403,7 +422,18 @@ new-disk:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all run run-text run-kernel new-disk clean
+# The B-tree (common/btree.c) on the Mac, under the address checker:
+# random changes checked against a plain list, then damaged copies.
+# make test-btree OPS=1000000 SEED=2 for a longer run (about 30 minutes).
+OPS ?= 200000
+SEED ?= 1
+test-btree:
+	@mkdir -p $(BUILD)
+	$(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	  -Icommon/include tools/btree_test.c common/btree.c -o $(BUILD)/btree_test
+	$(BUILD)/btree_test $(OPS) $(SEED)
+
+.PHONY: all run run-text run-kernel new-disk clean test-btree
 
 # Keep object files made on the way to a program (make would otherwise
 # delete them). Only these: a bare ".SECONDARY:" marked every file as

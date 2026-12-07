@@ -15,7 +15,14 @@
  *     LOGIN_RESTART. Nobody is logged in, so login turns off at once
  *     (programs still running are asked to quit first, as for `shutdown`
  *     at the login prompt).
- *   - After first-time setup on serial, login posts LOGIN_PEOPLE_CHANGED
+ *   - A brand new disk, with nobody yet: the login screen runs the setup
+ *     assistant (Paul's choice, 7 Dec 2026). At the end it posts
+ *     LOGIN_SETUP_COMPUTER, then LOGIN_SETUP_PERSON; login checks and
+ *     saves it all (it stays the only program that writes accounts) and
+ *     answers LOGIN_SETUP_DONE, or LOGIN_SETUP_FAILED with the reason.
+ *     Setup can still be done on serial instead: Return there ends the
+ *     login screen and asks the questions as text.
+ *   - After first-time setup (either way), login posts LOGIN_PEOPLE_CHANGED
  *     and the login screen reads the list of people again.
  *   - Once it's on the screen, the login screen posts LOGIN_ON_SCREEN.
  *     Login then quietens the serial line (Paul's choice, 5 Dec 2026): it
@@ -41,11 +48,39 @@
 #define LOGIN_ON_SCREEN      8     /* the login screen is showing */
 /* The window server to login, from the desktop's badge menu */
 #define LOGIN_LOG_OUT        9     /* end the session (Restart and Shut Down use LOGIN_RESTART and _SHUT_DOWN) */
+/* First-time setup on the screen */
+#define LOGIN_SETUP_COMPUTER 10    /* the login screen to login: struct login_setup_computer */
+#define LOGIN_SETUP_PERSON   11    /* the login screen to login: struct login_setup_person; do it */
+#define LOGIN_SETUP_DONE     12    /* login to the login screen: all saved */
+#define LOGIN_SETUP_FAILED   13    /* login to the login screen: struct login_setup_reply */
 
 struct login_message {
     u32  kind;                     /* LOGIN_... */
     char name[32];                 /* LOGIN_CHECK */
     char password[64];             /* LOGIN_CHECK: cleared by both sides once used */
+};
+
+/* Each fits a letter (GS_MESSAGE_MAX, 256 bytes), so setup is two. */
+struct login_setup_computer {
+    u32  kind;                     /* LOGIN_SETUP_COMPUTER */
+    char keyboard[64];             /* a layout in System/Keyboards */
+    char computer[32];             /* the computer's name (GS_COMPUTER_NAME_MAX) */
+    char drive[128];               /* drive 0's new name, or "" to keep it */
+};
+
+struct login_setup_person {
+    u32  kind;                     /* LOGIN_SETUP_PERSON */
+    char name[32];
+    char password[64];             /* cleared by both sides once used */
+    u32  colour;                   /* 0 to 5 */
+    char picture[64];              /* in System/Pictures/People, or "" for one at random */
+    char mode[8];                  /* "cli" or "desktop" */
+};
+
+struct login_setup_reply {
+    u32  kind;                     /* LOGIN_SETUP_FAILED */
+    i32  err;                      /* GS_ERR_... */
+    char why[120];                 /* for people: "That name can't be used." */
 };
 
 #endif

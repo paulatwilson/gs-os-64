@@ -31,7 +31,7 @@ typedef u32 ink_colour;
 #define INK_HEX(hex)      ((ink_colour)(0xff000000u | (u32)(hex)))
 
 /* A picture to draw into: the screen, or later a window. */
-typedef struct {
+typedef struct ink_canvas {
     u32  *pixels;            /* the top-left dot */
     int   width, height;     /* in dots */
     int   stride;            /* dots from the start of one row to the next */

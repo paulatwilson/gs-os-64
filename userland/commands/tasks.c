@@ -19,9 +19,12 @@ int main(void)
     for (int i = 0; i < n; i++) {
         const char *colour = strcmp(list[i].state, "Active") == 0 ? C_GREEN
                            : strcmp(list[i].state, "Background") == 0 ? C_YELLOW : C_GREY;
+        /* Programs running with admin on (addo) say so, in the admin gold. */
+        bool admin = list[i].is_program && (list[i].who & GS_WHO_ADMIN) &&
+                     !(list[i].who & GS_WHO_SYSTEM);
         printf("  %-4d %-14s %s%-11s" C_RESET " %4lu%%   %s\n", list[i].id, list[i].name,
                colour, list[i].state, list[i].ticks * 100 / total,
-               list[i].is_program ? "program" : "system");
+               admin ? "\x1b[38;5;178madmin" C_RESET : list[i].is_program ? "program" : "system");
     }
     struct gs_system_info si;
     gs_system(&si);

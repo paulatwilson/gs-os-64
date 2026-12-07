@@ -109,6 +109,16 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
+#define WINDOWSERVER_KEYBOARD     32   /* system -> window server: struct ws_keyboard */
+
+/* Use another keyboard layout from now on (first-time setup, System
+ * Settings). Only system programs may ask. An empty name means the
+ * computer's own, from the system settings (gs_keyboard_chosen). A layout
+ * that can't be opened leaves the old one in use. */
+struct ws_keyboard {
+    u32  kind;                         /* WINDOWSERVER_KEYBOARD */
+    char name[64];
+};
 
 #define WS_PLACE_ANY    0              /* the window server chooses: where it was last, or cascaded */
 #define WS_PLACE_AT     1              /* x, y (points): where the inside's top left should go */

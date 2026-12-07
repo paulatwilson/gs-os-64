@@ -453,7 +453,6 @@ int account_give_picture(const struct account *a, const struct account *all, int
         return n;
     for (int k = 0; k < n; k++)
         taken[k] = false;
-    struct gs_file_info info;
     if (!n)
         return GS_ERR_NOT_FOUND;
     int free_count = n;
@@ -481,13 +480,25 @@ int account_give_picture(const struct account *a, const struct account *all, int
         }
     }
 
-    char path[700];
+    return account_set_picture(a, names[chosen]);
+}
+
+int account_set_picture(const struct account *a, const char *name)
+{
+    char folder[400], path[700];
+    struct gs_file_info info;
+    if (!name[0] || strchr(name, '/') || strlen(name) >= GS_PICTURE_NAME_MAX)
+        return GS_ERR_BAD_NAME;
+    pictures_path(folder, sizeof(folder));
+    path_join(path, sizeof(path), folder, name);
+    if (gs_info(path, &info) != GS_OK)
+        return GS_ERR_NOT_FOUND;
     account_settings_path(a, path, sizeof(path));
     bool is_new = gs_info(path, &info) == GS_ERR_NOT_FOUND;
     gs_settings *s = gs_settings_open_file(path);
     if (!s)
         return GS_ERR_NO_MEMORY;
-    gs_settings_set_text(s, GS_SET_PICTURE, names[chosen]);
+    gs_settings_set_text(s, GS_SET_PICTURE, name);
     int err = gs_settings_save(s);
     gs_settings_close(s);
     if (!err && is_new)

@@ -20,6 +20,8 @@
  *     system's), and asks any "use mine" question (docs/names-spec.md)
  *   - "shell -since TIME": login starts your first shell this way, with
  *     your last login time, for the note about new name clashes
+ *   - With admin on (addo, docs/addo-spec.md) the prompt and the cursor
+ *     turn gold, with the admin icon just before the ]
  */
 
 #include "gs.h"
@@ -35,6 +37,12 @@ static char volume_root[300];       /* "/Main Drive" */
 static char home[512];
 static const char *prompt_colour = C_BLUE;
 static int login_colour = 5;        /* from login, if your settings say none */
+static bool admin_on;               /* started by addo: the gold prompt */
+
+/* The admin prompt's gold (256 colours: 178), and the cursor's. */
+#define C_GOLD       "\x1b[38;5;178m"
+#define CURSOR_GOLD  "\x1b]12;#d7af00\x1b\\"
+#define CURSOR_BACK  "\x1b]112\x1b\\"
 static char history[HISTORY][LINE_MAX];
 static int history_count;
 
@@ -105,7 +113,16 @@ static void show_prompt(void)
         printf(C_GREY "%d " C_RESET, GS_CONSOLE_MINE(s));
         prompt_width += 2;
     }
-    printf("%s%s " C_WHITE "]" C_RESET " ", prompt_colour, shown);
+    if (admin_on) {
+        /* Gold, with the admin icon in the two cells before the ]: GS/Term
+         * draws it (as for cat's icons); elsewhere they're just spaces. */
+        printf(C_GOLD "%s \x1b]6464;icon;App;%s/System/Icons/Admin\x1b\\  ]" C_RESET " "
+               CURSOR_GOLD, shown, volume_root);
+        prompt_width += 2;
+    } else {
+        /* The usual cursor, even if an admin shell was stopped mid-prompt. */
+        printf("%s%s " C_WHITE "]" C_RESET " " CURSOR_BACK, prompt_colour, shown);
+    }
     settle(prompt_width);
 }
 
@@ -1018,7 +1035,8 @@ int main(int argc, char **argv)
     if (gs_get_user(&me) == GS_OK) {
         if (me.colour < 6)
             login_colour = (int)me.colour;
-        admin = (me.who & GS_WHO_ADMIN) != 0;
+        admin = (me.who & (GS_WHO_ADMIN | GS_WHO_CAN_ADMIN)) != 0;
+        admin_on = (me.who & GS_WHO_ADMIN) != 0;
     }
 
     if (argc == 3 && strcmp(argv[1], "-script") == 0)
@@ -1040,7 +1058,10 @@ int main(int argc, char **argv)
     char line[LINE_MAX], *args[MAX_ARGS];
     for (;;) {
         show_prompt();
-        if (read_line(line) == 0)
+        int got = read_line(line);
+        if (admin_on)
+            print(CURSOR_BACK);    /* programs it starts get the usual cursor */
+        if (got == 0)
             continue;
         remember(line);
         int n = split(line, args);

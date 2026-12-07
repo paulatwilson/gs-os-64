@@ -179,6 +179,9 @@ struct tb_control {
 };
 
 struct tb_window {
+    void (*paint)(struct ink_canvas *);
+    u64 frame;
+    bool background;
     char *title, *info, *keys;
     int rows, columns, flags;
     bool shown;

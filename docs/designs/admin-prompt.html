@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Admin prompt</title>
+<style>
+body{background:#1b1b22;color:#ddd;font-family:-apple-system,sans-serif;padding:32px}
+h2{font-weight:500;font-size:16px;color:#aaa;margin:32px 0 12px}
+.term{background:#000;padding:16px 20px;font:22px/1.5 Menlo,monospace;border-radius:6px;width:640px}
+.grey{color:#777}.me{color:#5fb3e8}.gold{color:#e8b23a}
+.ico{display:inline-block;width:1.2em;height:1em;vertical-align:-0.12em}
+.cur{--c:#ddd;display:inline-block;width:.6em;height:1.1em;vertical-align:-.2em;
+ background:conic-gradient(var(--c) 25%,transparent 0 50%,var(--c) 0 75%,transparent 0) 0 0/4px 4px;
+ animation:flash 1s steps(1) infinite}
+.cur.g{--c:#e8b23a}
+@keyframes flash{50%{opacity:0}}
+.big img{width:128px;margin-right:24px;background:#000;border-radius:8px;padding:8px}
+.big img.s{width:32px}.big img.xs{width:16px}
+</style></head><body>
+<h2>The icon, big and at small sizes</h2>
+<div class="big"><img src="../../disk/icons/admin.svg"><img class="s" src="../../disk/icons/admin.svg"><img class="xs" src="../../disk/icons/admin.svg"></div>
+
+<h2>Ordinary shell (your own colour)</h2>
+<div class="term"><span class="me">Home ]</span><span class="cur"></span></div>
+
+<h2>Admin shell (gold, with the icon)</h2>
+<div class="term"><span class="gold">Home <img class="ico" src="../../disk/icons/admin.svg">]</span><span class="cur g"></span></div>
+
+<h2>Admin shell, second shell open</h2>
+<div class="term"><span class="grey">2 </span><span class="gold">Home/Projects <img class="ico" src="../../disk/icons/admin.svg">]</span><span class="cur g"></span></div>
+</body></html>

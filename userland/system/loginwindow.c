@@ -23,8 +23,9 @@
  *     password shakes the field and empties it.
  *   - Logged in (here or on serial): the screen fades to the background
  *     and this program ends. GS/Term borrows the screen next.
- *   - A brand new disk, with nobody yet: a welcome note says setup is in
- *     the terminal; login tells us when the first person exists.
+ *   - A brand new disk, with nobody yet: the setup assistant
+ *     (loginwindow/setup.c, Paul's choice, 7 Dec 2026). It hands its
+ *     answers to login, which saves them, then shows the new person here.
  *
  * Everything is in points (the mock-up in designs.html), drawn with Ink
  * in Ada.64. With no screen it ends at once. */
@@ -37,26 +38,11 @@
 #include "keyboard.h"
 #include "windowserver.h"
 #include "loginwindow.h"
+#include "loginwindow/look.h"
 
-/* Colours (designs.html) */
-#define BACKGROUND   INK_HEX(0x1c1c24)
-#define BAR          INK_HEX(0x2a2a34)
-#define PANEL        INK_HEX(0x2c2c38)
-#define EDGE         INK_HEX(0x4a4a5c)
-#define TEXT         INK_HEX(0xe6e6ee)
-#define DIM_TEXT     INK_HEX(0xc8c8d4)
-#define GREY_TEXT    INK_HEX(0x8a8a96)
-#define WHITE        INK_HEX(0xffffff)
-#define HIGHLIGHT    INK_HEX(0x009ddc)
-
-/* Ada.64 is sharp at 13 points and its multiples (one dot grid). */
 #define FONT_PATH    "System/Fonts/Ada.64"   /* the menu bar's font: Kare.12 later, here only */
-#define SMALL        13.0f
-#define LARGE        26.0f
-#define LETTER       39.0f
 
 /* The menu bar */
-#define BAR_H        24.0f
 #define BADGE_X      20.0f                   /* the badge's centre */
 #define BADGE_UNIT   0.225f                  /* 16 by 18 points */
 #define CLOCK_RIGHT  14.0f                   /* from the right edge */
@@ -83,11 +69,7 @@
 #define DOT_STEP     11.0f
 #define PASSWORD_MAX 63
 
-#define CURSOR       "\xEF\xA0\x94"          /* Ada.64's U+F814, the IIe checkerboard */
-#define BLINK_MS     250
-
 /* Timings */
-#define FRAME_MS     16
 #define PICK_MS      350
 #define SHAKE_MS     450
 #define LEAVE_MS     350
@@ -96,11 +78,11 @@
 #define BELL_EVENTS  0                       /* keys and clicks from the window server */
 #define BELL_LOGIN   1                       /* letters from login */
 
-static float whole(float v) { return floorf(v + 0.5f); }
+float whole(float v) { return floorf(v + 0.5f); }
 
-static ink_canvas canvas;
-static ink_font *font;
-static float cx, cy, screen_w, screen_h;     /* in points */
+ink_canvas canvas;
+ink_font *font;
+float cx, cy, screen_w, screen_h;            /* in points */
 
 /* ---- People ---- */
 
@@ -168,14 +150,14 @@ static u64 off_asked;                        /* when Shut Down or Restart was se
 
 static const char *const menu_names[2] = { "Restart", "Shut Down" };
 
-static float ease(float t)                   /* slow, fast, slow */
+float ease(float t)                          /* slow, fast, slow */
 {
     if (t <= 0) return 0;
     if (t >= 1) return 1;
     return t < 0.5f ? 4 * t * t * t : 1 - (-2 * t + 2) * (-2 * t + 2) * (-2 * t + 2) / 2;
 }
 
-static ink_colour faded(ink_colour c, float amount)   /* amount 0 to 1 solid */
+ink_colour faded(ink_colour c, float amount)   /* amount 0 to 1 solid */
 {
     if (amount >= 1) return c;
     if (amount <= 0) return c & 0x00ffffffu;
@@ -215,7 +197,7 @@ static float shake_offset(u64 now)
 
 /* ---- Drawing ---- */
 
-static float text_centred(const char *text, float size, float x, float y, ink_colour colour)
+float text_centred(const char *text, float size, float x, float y, ink_colour colour)
 {
     if (!font)
         return 0;
@@ -225,7 +207,7 @@ static float text_centred(const char *text, float size, float x, float y, ink_co
 }
 
 /* The baseline that centres a line of text on y. */
-static float middle(float y, float size)
+float middle(float y, float size)
 {
     float ascent = size * 0.75f, descent = size * 0.25f;
     if (font)
@@ -351,19 +333,13 @@ static void draw_field(u64 now)
         ink_text(&canvas, font, SMALL, after, base, CURSOR, faded(TEXT, alpha));
 }
 
-static void draw_welcome(void)
-{
-    text_centred("Welcome to GS/OS 64", LARGE, cx, cy - 10, WHITE);
-    text_centred("Finish setting up in the terminal.", SMALL, cx, cy + 22, GREY_TEXT);
-}
-
 static void draw_all(u64 now)
 {
     ink_fill(&canvas, BACKGROUND);
     draw_bar();
-    if (!count) {
-        draw_welcome();
-    } else {
+    if (setup_running()) {
+        setup_draw(now);
+    } else if (count) {
         for (int i = 0; i < count; i++) {
             if (i == picked)
                 continue;
@@ -385,11 +361,8 @@ static void show(void)
         gs_screen_show((u32)x, (u32)y, (u32)w, (u32)h);
 }
 
-/* What needs drawing again. */
-#define DRAW_ALL   1
-#define DRAW_FIELD 2
-#define DRAW_BAR   4
-static int dirty = DRAW_ALL;
+/* What needs drawing again (look.h). */
+int dirty = DRAW_ALL;
 
 /* ---- Fading out ---- */
 
@@ -421,7 +394,7 @@ static void fade_to(ink_colour to)
 
 /* ---- Doing things ---- */
 
-static void tell_login(u32 kind)
+void tell_login(u32 kind)
 {
     struct login_message m;
     memset(&m, 0, sizeof(m));
@@ -542,6 +515,10 @@ static void key(const struct ws_event *e)
         return;
     }
 
+    if (setup_running()) {
+        setup_key(e);
+        return;
+    }
     if (phase == CHOOSING) {
         if (code == GS_USB_LEFT_ARROW || code == GS_USB_RIGHT_ARROW) {
             if (focus < 0)
@@ -611,7 +588,9 @@ static void click(const struct ws_event *e)
         open_menu(true);
         return;
     }
-    if (phase == CHOOSING) {
+    if (setup_running()) {
+        setup_click(x, y);
+    } else if (phase == CHOOSING) {
         int i = person_at(x, y);
         if (i >= 0)
             pick(i);
@@ -655,6 +634,20 @@ static void events_letter(const struct gs_message *m)
     }
 }
 
+/* The people, read again: after setup, or a change from login. */
+void show_people(void)
+{
+    read_people();
+    picked = focus = -1;
+    spread = spread_to = spread_from = 0;
+    phase = CHOOSING;
+    if (count == 1) {
+        pick(0);
+        spread = spread_to;                  /* already in place */
+    }
+    dirty |= DRAW_ALL;
+}
+
 static void login_letter(const struct gs_message *m)
 {
     if (!(m->from_who & GS_WHO_SYSTEM) || m->length < sizeof(u32))
@@ -678,22 +671,24 @@ static void login_letter(const struct gs_message *m)
         dirty |= DRAW_FIELD;
         break;
     case LOGIN_PEOPLE_CHANGED:
-        read_people();
-        picked = focus = -1;
-        spread = spread_to = spread_from = 0;
-        phase = CHOOSING;
-        if (count == 1) {
-            pick(0);
-            spread = spread_to;              /* already in place */
+        if (setup_running()) {
+            setup_login_letter(m, kind);     /* the assistant hands over when it's ready */
+            break;
         }
-        dirty |= DRAW_ALL;
+        show_people();
+        tell_login(LOGIN_ON_SCREEN);         /* so login knows we're showing them */
+        break;
+    case LOGIN_SETUP_DONE:
+    case LOGIN_SETUP_FAILED:
+        if (setup_running())
+            setup_login_letter(m, kind);
         break;
     }
 }
 
 /* ---- Running ---- */
 
-static void system_path(char *path, usize size, const char *in_system)
+void system_path(char *path, usize size, const char *in_system)
 {
     struct gs_volume_info vol;
     char root[300] = "/";
@@ -705,6 +700,8 @@ static void system_path(char *path, usize size, const char *in_system)
 /* Moves the animations on. */
 static void tick(u64 now)
 {
+    if (setup_running())
+        setup_tick(now);
     if (spread != spread_to) {
         float t = (float)(now - spread_start) / PICK_MS;
         spread = t >= 1 ? spread_to : spread_from + (spread_to - spread_from) * ease(t);
@@ -735,9 +732,15 @@ static void tick(u64 now)
 /* How long to sleep before something's due. */
 static u64 next_wait(u64 now)
 {
-    if (spread != spread_to || shake_start)
+    if (spread != spread_to || shake_start || (setup_running() && setup_moving()))
         return FRAME_MS;
     u64 wait = (60 - gs_time() % 60) * 1000;        /* the clock */
+    u64 blink = setup_running() ? setup_next_blink() : 0;
+    if (blink) {
+        u64 b = blink > now ? blink - now : 0;
+        if (b < wait)
+            wait = b;
+    }
     if (phase == PASSWORD) {
         u64 b = next_blink > now ? next_blink - now : 0;
         if (b < wait)
@@ -785,6 +788,8 @@ int main(int argc, char **argv)
         printf(C_GREY "  [loginwindow] %s %s, so there's no text" C_RESET "\n", FONT_PATH, why);
 
     read_people();
+    if (!count)
+        setup_begin();                       /* a brand new disk */
     if (count == 1) {
         pick(0);
         spread = spread_to;                  /* the only one: already in place */

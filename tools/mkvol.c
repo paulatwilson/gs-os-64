@@ -27,6 +27,8 @@
  *                description: one line saying what it does, for help
  *                A plain program (BIN) already at <path>, like the
  *                commands older disks have, is replaced by the package.
+ *   mkvol index  <image>   check the index against every folder, item by
+ *                item (gsfs_format.h), and say what's in it
  *   mkvol names  <image>   bring System/Names, the hidden list of command
  *                and app names, up to date (docs/names-spec.md)
  */
@@ -54,9 +56,18 @@ static int file_read(struct block_device *d, u64 sector, u32 count, void *buf)
     return pread(image_fd, buf, (size_t)want, (off_t)(sector * SECTOR_SIZE)) == want ? 0 : -1;
 }
 
+/* For testing recovery only: MKVOL_STOP_AFTER_WRITES=n stops mkvol dead
+ * after n writes, as if the power went, so the next mount finds a change
+ * cut short. */
+static long stop_after = -1;
+
 static int file_write(struct block_device *d, u64 sector, u32 count, const void *buf)
 {
     (void)d;
+    if (stop_after == 0)
+        _exit(3);
+    if (stop_after > 0)
+        stop_after--;
     ssize_t want = (ssize_t)count * SECTOR_SIZE;
     return pwrite(image_fd, buf, (size_t)want, (off_t)(sector * SECTOR_SIZE)) == want ? 0 : -1;
 }
@@ -125,6 +136,9 @@ static void mount_image(const char *path)
     int err = gsfs_mount(&fs, &dev, clock_now);
     if (err)
         die(path, err);
+    if (fs.ix_rebuilt)
+        fprintf(stderr, "mkvol: the index wasn't up to date (a change was cut short), "
+                        "so it was built again: %llu items\n", (unsigned long long)fs.ix_items);
 }
 
 static void *slurp(const char *path, u64 *len)
@@ -761,6 +775,86 @@ static void update_names(void)
     free(pkgs);
 }
 
+/* ---- Checking the index ----
+ * Every item in every folder must have its three records (file, owner,
+ * group), the file record saying where it is; with nothing else in the
+ * index, and the tree itself sound. */
+
+static u64 ix_items, ix_wrong;
+
+static void ix_expect(u8 kind, const u8 *a, const u8 *b, const void *value, usize vlen,
+                      const char *name)
+{
+    u8 key[33];
+    usize klen = b ? 33 : 17;
+    key[0] = kind;
+    memcpy(key + 1, a, 16);
+    if (b)
+        memcpy(key + 17, b, 16);
+    struct btree_item *it = &fs.ix_item;
+    int err = btree_get(&fs.ix, key, klen, it);
+    if (err || it->value_len != vlen || memcmp(it->value, value, vlen)) {
+        static const char *kinds[] = { "", "file", "owner", "group" };
+        if (ix_wrong++ < 20)
+            fprintf(stderr, "mkvol: index: %s: its %s record is %s\n", name, kinds[kind],
+                    err ? "missing" : "wrong");
+    }
+}
+
+static void ix_check_item(const struct gsfs_node *n)
+{
+    struct gsfs_ix_place place;
+    memcpy(place.folder, n->folder, 16);
+    place.slot = n->slot;
+    ix_items++;
+    ix_expect(GSFS_IX_FILE, n->e.id, NULL, &place, sizeof(place), n->e.name);
+    ix_expect(GSFS_IX_OWNER, n->e.owner.b, n->e.id, NULL, 0, n->e.name);
+    ix_expect(GSFS_IX_GROUP, n->e.group.b, n->e.id, NULL, 0, n->e.name);
+}
+
+static void ix_walk(const struct gsfs_node *folder, int depth)
+{
+    struct gsfs_node item;
+    u64 pos = 0;
+    int r;
+    if (depth > 64)
+        die("index: folders too deep", 0);
+    while ((r = gsfs_folder_next(&fs, folder, &pos, &item)) == 1) {
+        ix_check_item(&item);
+        if (item.e.flags & GSFS_F_FOLDER)
+            ix_walk(&item, depth + 1);
+    }
+    if (r < 0)
+        die(folder->e.name, r);
+}
+
+static void check_index(void)
+{
+    if (!fs.ix_open || fs.ix_bad) {
+        fprintf(stderr, "mkvol: the index can't be read\n");
+        exit(1);
+    }
+    usize size = fs.ix.pages / 8 + 1;
+    u8 *seen = malloc(size);
+    int err = btree_check(&fs.ix, seen, size);
+    free(seen);
+    if (err) {
+        fprintf(stderr, "mkvol: the index is damaged (%d)\n", err);
+        exit(1);
+    }
+    struct gsfs_node root;
+    gsfs_root(&fs, &root);
+    ix_check_item(&root);
+    ix_walk(&root, 0);
+    u64 records = btree_count(&fs.ix);
+    printf("Index: %llu items, %llu records in %u pages (%llu KB), %llu wrong, %llu extra.\n",
+           (unsigned long long)ix_items, (unsigned long long)records, fs.ix.pages,
+           (unsigned long long)(fs.sb.index.size / 1024), (unsigned long long)ix_wrong,
+           (unsigned long long)(records > 3 * ix_items ? records - 3 * ix_items : 0));
+    if (ix_wrong || records != 3 * ix_items)
+        exit(1);
+}
+
 static void usage(void)
 {
     fprintf(stderr,
@@ -780,6 +874,7 @@ static void usage(void)
         "  mkvol setting <image> <package> <name> [value]   (no value: take it out)\n"
         "  mkvol runlist <image> <package> <name> [value]   (keeps a change made in GS/OS)\n"
         "  mkvol names  <image>\n"
+        "  mkvol index  <image>\n"
         "  mkvol access <image> <path> \"CRUD- -R--- -R---\" [run-as-owner]\n"
         "  mkvol owner  <image> <path> <owner> <group>\n"
         "  mkvol lock   <image> <path>\n"
@@ -791,6 +886,9 @@ int main(int argc, char **argv)
 {
     if (argc < 3)
         usage();
+    const char *stop = getenv("MKVOL_STOP_AFTER_WRITES");
+    if (stop)
+        stop_after = atol(stop);
     const char *cmd = argv[1];
     const char *image = argv[2];
     int err;
@@ -1009,6 +1107,9 @@ int main(int argc, char **argv)
     } else if (!strcmp(cmd, "names") && argc == 3) {
         mount_image(image);
         update_names();
+    } else if (!strcmp(cmd, "index") && argc == 3) {
+        mount_image(image);
+        check_index();
     } else if (!strcmp(cmd, "list") && (argc == 3 || argc == 4)) {
         mount_image(image);
         list(argc == 4 ? argv[3] : "");
@@ -1017,5 +1118,11 @@ int main(int argc, char **argv)
     }
 
     close(image_fd);
+    /* A change the index couldn't follow: the folders are right, but the
+     * index has to be built again (gsfs.c). Never let it pass quietly. */
+    if (fs.ix_bad) {
+        fprintf(stderr, "mkvol: the index no longer matches the folders\n");
+        return 1;
+    }
     return 0;
 }

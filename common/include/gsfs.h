@@ -7,6 +7,7 @@
 #include "types.h"
 #include "block.h"
 #include "gsfs_format.h"
+#include "btree.h"
 
 enum {
     GSFS_OK            =  0,
@@ -38,6 +39,18 @@ struct gsfs {
     i64 bmap_index;
     bool bmap_dirty;
     u64 runs_block;                   /* which overflow block is cached, 0 = none */
+    /* The index (gsfs_format.h): open once the disk is mounted. If a
+     * change to it fails, ix_bad says it no longer matches the folders. */
+    struct btree ix;
+    struct btree_store ix_store;
+    bool ix_open, ix_bad;
+    u32 ix_pages;                     /* pages the index has handed out */
+    bool ix_marked;                   /* index_changing is set on the disk */
+    bool ix_rebuilt;                  /* mounting rebuilt it */
+    u64 ix_items;                     /* ...with this many items */
+    struct gsfs_fork ix_old;          /* its old blocks after it moved: freed
+                                         once the header no longer points there */
+    struct btree_item ix_item;        /* a record read from it */
 };
 
 /* A file or folder, plus where its entry lives on disk. */
@@ -50,6 +63,10 @@ struct gsfs_node {
      * when this item is deleted or moved. In memory only. 0 = no folder. */
     u64 parent_block;
     u32 parent_index;
+    /* Its folder's id and its slot there (GSFS_IX_ROOT for the root), as
+     * the index records them. */
+    u8  folder[16];
+    u64 slot;
 };
 
 /* Volumes */
@@ -128,6 +145,16 @@ int  gsfs_folder_usage(struct gsfs *fs, const struct gsfs_node *folder,
                        u64 *items, u64 *blocks);
 bool gsfs_wants_compact(struct gsfs *fs, const struct gsfs_node *folder);
 int  gsfs_compact_folder(struct gsfs *fs, struct gsfs_node *folder, u64 *freed_blocks);
+
+/* The index. Where an item's entry is, from its id: GSFS_ERR_NOT_FOUND
+ * if no item has it; GSFS_ERR_BAD_VOLUME if the index can't be used. */
+int  gsfs_index_place(struct gsfs *fs, const u8 id[16], struct gsfs_ix_place *out);
+/* Build the index again from every folder. Mounting does this by itself
+ * when the last change to it didn't finish, or it can't be opened.
+ * Folders deeper than GSFS_IX_DEPTH stop it (GSFS_ERR_BAD_VOLUME). Two
+ * items with the same id: the first found keeps it; `dups` counts them. */
+#define GSFS_IX_DEPTH 256
+int  gsfs_index_rebuild(struct gsfs *fs, u64 *items, u64 *dups);
 
 const char *gsfs_error(int err);
 

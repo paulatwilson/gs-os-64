@@ -366,6 +366,25 @@ struct task *task_current(void) { return current; }
 
 u64 sched_idle_ticks(void) { return tasks[0].ticks; }
 
+/* Calls fn once for each program's process (several tasks can share
+ * one), with interrupts off, so no program runs meanwhile. Used when
+ * drive 0 is renamed (process_drive_renamed). */
+void sched_each_process(void (*fn)(struct process *p))
+{
+    u64 flags = irq_save();
+    for (int i = 0; i < MAX_TASKS; i++) {
+        struct process *p = tasks[i].proc;
+        if (tasks[i].state == TASK_FREE || !p)
+            continue;
+        bool seen = false;
+        for (int j = 0; j < i && !seen; j++)
+            seen = tasks[j].state != TASK_FREE && tasks[j].proc == p;
+        if (!seen)
+            fn(p);
+    }
+    irq_restore(flags);
+}
+
 int task_list(struct task *out, int max)
 {
     int n = 0;

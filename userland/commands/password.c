@@ -28,7 +28,9 @@ int main(int argc, char **argv)
         return 1;
     }
     int mine = accounts_find_uid(list, n, &me.real_uid);
-    bool admin = mine >= 0 && gs_id_same(&list[mine].group, builtin_id(GS_ID_ADMIN_GROUP));
+    /* An admin needs admin on (addo) to change someone else's. */
+    bool in_admin = mine >= 0 && gs_id_same(&list[mine].group, builtin_id(GS_ID_ADMIN_GROUP));
+    bool admin = in_admin && (me.real_who & GS_WHO_ADMIN);
 
     int target = mine;
     if (argc == 2) {
@@ -38,7 +40,10 @@ int main(int argc, char **argv)
             return 1;
         }
         if (target != mine && !admin) {
-            printf(C_RED "  Only admins can change someone else's password." C_RESET "\n");
+            if (in_admin)
+                printf(C_RED "  That needs admin: " C_WHITE "addo password %s" C_RESET "\n", argv[1]);
+            else
+                printf(C_RED "  Only admins can change someone else's password." C_RESET "\n");
             return 1;
         }
     }

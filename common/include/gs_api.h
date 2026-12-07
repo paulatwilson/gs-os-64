@@ -104,7 +104,9 @@ enum {
  * them). Programs needn't compare against them: the kernel says whether
  * someone is the system or an admin with these bits. */
 #define GS_WHO_SYSTEM       0x01       /* the system itself: init, login, tidy */
-#define GS_WHO_ADMIN        0x02       /* the admin group, or the system: can do everything */
+#define GS_WHO_ADMIN        0x02       /* the system, or the admin group with admin on
+                                          (addo): can do everything */
+#define GS_WHO_CAN_ADMIN    0x04       /* in the admin group: addo can turn admin on */
 
 /* ---- Access: C R U D X for the owner, the group and everyone ----
  * (see gsfs_format.h). GS_PERM_ values are one person's five letters. */
@@ -449,7 +451,9 @@ struct gs_identity {         /* for GS_CALL_SPAWN_AS */
     char name[32];
     char home[256];
     u32  console;            /* the console it uses */
+    u32  flags;              /* GS_IDENTITY_... */
 };
+#define GS_IDENTITY_ADMIN   0x01       /* start with admin on (addo); login never sets it */
 
 struct gs_user_info {
     gs_id uid;               /* who the program is acting as */
@@ -459,6 +463,8 @@ struct gs_user_info {
     u32  colour;
     char name[32];
     char home[256];
+    u32  real_who;           /* GS_WHO_ADMIN: started with admin on (addo), even
+                                if it now runs as its owner (run as owner) */
 };
 
 struct gs_system_info {

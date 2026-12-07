@@ -68,6 +68,11 @@ void files_start(void)
         return;
     }
     mounted = true;
+    if (fs.ix_rebuilt)
+        kprintf("  " C_GREEN "ok" C_RESET "  Index: rebuilt, %lu items (the last change was cut short)\n",
+                fs.ix_items);
+    else if (fs.ix_bad)
+        kprintf("  " C_YELLOW "--" C_RESET "  Index: can't be used\n");
     process_init(gsfs_volume_name(&fs));
     kprintf("  " C_GREEN "ok" C_RESET "  Volume: /%s, %lu MB free of %lu MB\n",
             gsfs_volume_name(&fs), gsfs_free_bytes(&fs) / (1024 * 1024),

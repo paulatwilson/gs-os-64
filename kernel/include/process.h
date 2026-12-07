@@ -50,6 +50,8 @@ struct process {
     char home[PATH_LEN];
     gs_id uid, gid;                /* who it acts as */
     gs_id real_uid;                /* who started it */
+    bool admin_on;                 /* the admin group counts only with this on:
+                                      set by addo, passed on to its children */
     u32 colour;
     char user_name[32];
     int console;                   /* which console it uses (0 = the system's;
@@ -70,6 +72,10 @@ struct gs_identity;
 
 /* Called once the disk is mounted. */
 void process_init(const char *volume_name);
+/* Drive 0 was renamed from old_root ("/Main Drive") to new_name: every
+ * path the kernel keeps (each program's current folder, home and open
+ * files) follows it. Call with the files lock held. */
+void process_drive_renamed(const char *old_root, const char *new_name);
 
 /* Starts a program (BIN) or application package (APP).
  * `path` is a full path. Returns the new task's id, or an error. */
@@ -106,8 +112,11 @@ int  copy_to_user(struct process *p, u64 user_dst, const void *src, u64 len);
 bool is_system(const struct process *p);
 bool is_system_id(const gs_id *id);
 bool is_admin(const struct process *p);
-/* GS_WHO_... for an identity. */
+/* GS_WHO_... for an identity, as if admin were on: "could be admin". */
 u32  who_bits(const gs_id *uid, const gs_id *gid);
+/* GS_WHO_... for a running program: admin only with admin on, plus
+ * GS_WHO_CAN_ADMIN for anyone in the admin group. */
+u32  process_who(const struct process *p);
 bool may(const struct process *p, const struct gsfs_entry *e, int want);
 /* Finds a path, checking the program may pass through every folder on
  * the way and, if `want` is set, may read/write/run the item itself. */

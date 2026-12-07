@@ -13,7 +13,7 @@
  *   block 0       reserved for a boot block
  *   block 1       volume header, including the root folder's entry
  *   block 2...    free-space map: one bit per block, 1 = in use
- *   after that    folders and file data
+ *   after that    folders, file data, and the index (see below)
  *
  * All numbers are little-endian. */
 #ifndef GSFS_FORMAT_H
@@ -23,8 +23,8 @@
 #include "gs_id.h"
 
 #define GSFS_MAGIC            "GSOS64FS"
-#define GSFS_VERSION          4        /* 4: owners and groups are ids, each disk has its own
-                                           built-in ids; 3: every entry has an id;
+#define GSFS_VERSION          5        /* 5: the index; 4: owners and groups are ids, each
+                                           disk has its own built-in ids; 3: every entry has an id;
                                            2: C R U D X access.
                                            Older disks are refused: build a new one. */
 #define GSFS_BLOCK_SIZE       4096
@@ -132,9 +132,47 @@ struct gsfs_super {
     /* Made fresh by mkvol for each disk, never fixed in the code. A new
      * file belongs to the system until the kernel gives it an owner. */
     struct gs_builtin_ids builtin;
-    uint8_t  reserved[464 - sizeof(struct gs_builtin_ids)];
+    /* The index: a B-tree (common/btree.c), its page n in the fork's
+     * block n. In no folder, so no program can reach it. Never more than
+     * GSFS_INLINE_EXTENTS runs: it grows like a folder (gsfs.c). */
+    struct gsfs_fork index;
+    /* 1 while a change that touches the index is under way: set before
+     * the first entry is written, cleared by the header write that ends
+     * the change. Found set at start-up, the index is rebuilt from the
+     * folders (gsfs_index_rebuild). */
+    uint32_t index_changing;
+    uint32_t reserved0;
+    /* An item being moved (between folders, or along one by compacting):
+     * written with the mark, before either slot. Moving writes the new
+     * slot, then clears the old one; cut short between the two, the item
+     * is in both. The rebuild then keeps the copy at moving_folder,
+     * moving_slot and clears the other: the move is finished. All zeros:
+     * none. */
+    uint8_t  moving[16];
+    uint8_t  moving_folder[16];
+    uint64_t moving_slot;
+    uint8_t  reserved[464 - sizeof(struct gs_builtin_ids) - sizeof(struct gsfs_fork) - 48];
     struct gsfs_entry root;                         /* the volume's root folder */
 };
+
+/* The index's records (common/btree.c, plain byte order). Kept by
+ * gsfs.c whenever an entry is written; the folders always win if the two
+ * ever disagree.
+ *   file:  GSFS_IX_FILE, the item's id    -> its folder's id, its slot
+ *   owner: GSFS_IX_OWNER, owner id, item id   (no value)
+ *   group: GSFS_IX_GROUP, group id, item id   (no value)
+ * The slot is the entry's number in its folder (0 for the first), so a
+ * folder moving to new blocks changes nothing here. The root folder's
+ * folder id is all zeros and its slot GSFS_IX_ROOT. */
+#define GSFS_IX_FILE   1
+#define GSFS_IX_OWNER  2
+#define GSFS_IX_GROUP  3
+#define GSFS_IX_ROOT   0xffffffffffffffffull
+
+struct gsfs_ix_place {
+    uint8_t  folder[16];
+    uint64_t slot;
+} __attribute__((packed));
 
 _Static_assert(sizeof(struct gsfs_fork) == 88, "fork size");
 _Static_assert(sizeof(struct gsfs_entry) == GSFS_ENTRY_SIZE, "entry size");

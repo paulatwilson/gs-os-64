@@ -1166,3 +1166,20 @@ const char *tb_drag_file(int i, u8 id[16])
 {
     return tbx_graphics ? tbg_drop_file(i, id) : NULL;
 }
+
+void tb_redraw_window(tb_window *w)
+{
+    w->frame++;
+    tbx_invalidate();
+}
+
+void tb_set_painter(tb_window *w, void (*paint)(struct ink_canvas *))
+{
+    w->paint = paint;
+    tb_redraw_window(w);
+}
+
+bool tb_window_background(const tb_window *w)
+{
+    return w->background;
+}

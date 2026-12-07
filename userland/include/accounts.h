@@ -65,6 +65,9 @@ bool account_picture(const struct account *a, char *name, usize size);
  * it can, and writes it into their System Settings. GS_OK if they have
  * one now. */
 int  account_give_picture(const struct account *a, const struct account *all, int count);
+/* Gives them this one (a name in System/Pictures/People, which must be
+ * there): GS_ERR_NOT_FOUND if it isn't. */
+int  account_set_picture(const struct account *a, const char *name);
 
 /* ---- Colours: each person's own (System Settings), 0 to 5 ---- */
 int  account_colour(const struct account *a);

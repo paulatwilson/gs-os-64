@@ -94,6 +94,34 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
 #define GS_SET_START_IN     "start in"
 #define GS_SET_PICTURE      "picture"     /* a name in System/Pictures/People (accounts.h) */
 
+/* The computer's own settings, for everyone: System/Settings/System
+ * Settings.ini, the same name and layout as each person's (Paul's choice,
+ * 6 Dec 2026). Everyone may read it; only admins and the system change
+ * it. First-time setup writes it.
+ *
+ *     computer name = Paul's Pi
+ *     keyboard = British (Mac)      a layout in System/Keyboards (keyboard.h)
+ *
+ * Open it with gs_settings_open_system (NULL only if memory ran out). */
+#define GS_SYSTEM_SETTINGS_FOLDER  "System/Settings"
+#define GS_SET_COMPUTER_NAME "computer name"
+#define GS_SET_KEYBOARD      "keyboard"
+#define GS_COMPUTER_NAME_MAX 32           /* bytes, with the 0 */
+/* -RUD- -RU-- -R---: the system; admins; everyone. */
+#define GS_SYSTEM_SETTINGS_ACCESS \
+    GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, GS_PERM_READ | GS_PERM_UPDATE, GS_PERM_READ)
+/* CRUD- -RU-- -R---: the folder. */
+#define GS_SYSTEM_SETTINGS_FOLDER_ACCESS \
+    GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, \
+              GS_PERM_READ | GS_PERM_UPDATE, GS_PERM_READ)
+gs_settings *gs_settings_open_system(void);
+/* Names a person types at setup (and in System Settings later): 1 to 31
+ * bytes for the computer, 1 to 63 for a drive; no control characters, no
+ * /, not starting or ending with a space; a drive can't be . or .. */
+#define GS_DRIVE_NAME_MAX 64
+bool gs_computer_name_ok(const char *name);
+bool gs_drive_name_ok(const char *name);
+
 /* File colours: the colour each file type is shown in, by cat (and the
  * System Settings File Colours panel). Each is a line in System Settings,
  * "<type> colour = <colour>", for any type, or "folder" for folders:

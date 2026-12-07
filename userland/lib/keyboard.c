@@ -10,6 +10,7 @@
 #include "gs.h"
 #include "json.h"
 #include "keyboard.h"
+#include "settings.h"
 
 #define DEAD      0x80000000u
 #define MAX_TIES  512             /* dead key pairs in one layout */
@@ -158,6 +159,39 @@ gs_keyboard *gs_keyboard_open(const char *name, char *why, int why_size)
     path_join(path, sizeof(path), folder, name);
     gs_json *j = gs_json_read_file(path, why, why_size);
     return j ? from_json(j, why, why_size) : NULL;
+}
+
+void gs_keyboard_chosen(char *name, usize size)
+{
+    gs_settings *s = gs_settings_open_system();
+    gs_settings_text(s, GS_SET_KEYBOARD, name, size, GS_KEYBOARD_DEFAULT);
+    gs_settings_close(s);
+    if (!name[0] || strchr(name, '/'))
+        strlcpy(name, GS_KEYBOARD_DEFAULT, size);
+}
+
+int gs_keyboard_list(char names[][GS_KEYBOARD_NAME_MAX], int max)
+{
+    struct gs_volume_info vol;
+    char root[300] = "/", folder[400];
+    if (gs_volume(&vol) == GS_OK)
+        strlcat(root, vol.name, sizeof(root));
+    path_join(folder, sizeof(folder), root, GS_KEYBOARDS_FOLDER);
+    int n = 0;
+    if (max > 0)
+        strlcpy(names[n++], GS_KEYBOARD_DEFAULT, GS_KEYBOARD_NAME_MAX);
+    int fd = gs_open(folder, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return n;
+    struct gs_file_info info;
+    while (n < max && gs_read_folder(fd, &info) == 1) {
+        if ((info.flags & GS_FLAG_FOLDER) || strcmp(info.name, GS_KEYBOARD_DEFAULT) == 0 ||
+            strlen(info.name) >= GS_KEYBOARD_NAME_MAX)
+            continue;
+        strlcpy(names[n++], info.name, GS_KEYBOARD_NAME_MAX);
+    }
+    gs_close(fd);
+    return n;
 }
 
 void gs_keyboard_dispose(gs_keyboard *kb) { free(kb); }

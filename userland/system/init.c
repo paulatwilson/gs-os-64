@@ -107,10 +107,11 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
 
-    struct gs_volume_info vol;
-    gs_volume(&vol);
-    char root[300] = "/";
-    strlcat(root, vol.name, sizeof(root));
+    /* Paths from init's own current folder, drive 0's root, never from
+     * its name: drive 0 can be renamed while init runs (at setup), and
+     * the kernel keeps init's current folder pointing at it, so services
+     * restarted later are still found. */
+    const char *root = ".";
 
     /* Music Shop, the sound server, before anything that might make a sound (the
      * startup chime): every program's sound goes through it. Kept

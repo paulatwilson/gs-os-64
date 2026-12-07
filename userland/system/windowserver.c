@@ -2587,9 +2587,44 @@ static void desktop_key(u16 code, const u32 *chars, int n)
     }
 }
 
+/* The keyboard layout: by name, or "" for the computer's own (the system
+ * settings). The old one stays if the new one can't be opened. */
+static void use_keyboard(const char *name)
+{
+    char chosen[GS_KEYBOARD_NAME_MAX], why[120];
+    if (name[0])
+        strlcpy(chosen, name, sizeof(chosen));
+    else
+        gs_keyboard_chosen(chosen, sizeof(chosen));
+    gs_keyboard *kb = gs_keyboard_open(chosen, why, sizeof(why));
+    if (!kb && !layout && strcmp(chosen, GS_KEYBOARD_DEFAULT) != 0) {
+        printf(C_RED "  [windowserver] can't use the \"%s\" keyboard layout: %s" C_RESET "\n",
+               chosen, why);
+        strlcpy(chosen, GS_KEYBOARD_DEFAULT, sizeof(chosen));
+        kb = gs_keyboard_open(chosen, why, sizeof(why));
+    }
+    if (!kb) {
+        printf(C_RED "  [windowserver] can't use the \"%s\" keyboard layout: %s" C_RESET "\n",
+               chosen, why);
+        return;
+    }
+    gs_keyboard_dispose(layout);
+    layout = kb;
+    memset(&typing, 0, sizeof(typing));    /* no dead key left over from the old one */
+}
+
 /* A letter about windows or the desktop. */
 static void window_letter(const struct gs_message *m, u32 kind)
 {
+    if (kind == WINDOWSERVER_KEYBOARD) {
+        if ((m->from_who & GS_WHO_SYSTEM) && m->length >= sizeof(struct ws_keyboard)) {
+            struct ws_keyboard k;
+            memcpy(&k, m->data, sizeof(k));
+            k.name[sizeof(k.name) - 1] = '\0';
+            use_keyboard(k.name);
+        }
+        return;
+    }
     if (kind == WINDOWSERVER_DESKTOP || kind == WINDOWSERVER_DESKTOP_END) {
         if (!(m->from_who & GS_WHO_SYSTEM))
             return;                      /* only login says so */
@@ -2984,11 +3019,7 @@ int main(int argc, char **argv)
     have_pointer = !input && (info.devices & (GS_INPUT_HAS_MOUSE | GS_INPUT_HAS_TABLET));
     at_x = at_y = -1;
 
-    char why[120];
-    layout = gs_keyboard_open(GS_KEYBOARD_DEFAULT, why, sizeof(why));
-    if (!layout)
-        printf(C_RED "  [windowserver] can't use the \"%s\" keyboard layout: %s" C_RESET "\n",
-               GS_KEYBOARD_DEFAULT, why);
+    use_keyboard("");
 
     take_screen();
 

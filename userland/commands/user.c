@@ -21,7 +21,10 @@ static int need_admin(void)
     gs_get_user(&me);
     if (me.who & GS_WHO_ADMIN)
         return 0;
-    printf(C_RED "  Only admins can do that." C_RESET "\n");
+    if (me.who & GS_WHO_CAN_ADMIN)
+        printf(C_RED "  That needs admin: put " C_WHITE "addo" C_RED " in front." C_RESET "\n");
+    else
+        printf(C_RED "  Only admins can do that." C_RESET "\n");
     return 1;
 }
 

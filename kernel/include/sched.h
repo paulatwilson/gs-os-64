@@ -82,6 +82,7 @@ u32  task_bell_wait(u32 mask, u64 ms);
 void task_yield(void);
 void task_exit(void);
 struct task *task_current(void);
+void sched_each_process(void (*fn)(struct process *p));   /* interrupts off */
 int  task_list(struct task *out, int max);    /* copy for display */
 const char *task_state_name(enum task_state s);
 u64  sched_idle_ticks(void);                   /* heartbeats spent idle */

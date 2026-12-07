@@ -176,6 +176,10 @@ int  gs_create_folder(const char *path);
 int  gs_delete(const char *path);
 int  gs_rename(const char *from, const char *to);         /* rename or move */
 int  gs_rename_in_folder(const char *path, const char *name); /* rename only */
+/* gs_rename_in_folder("/Main Drive", "Paul's Drive") renames drive 0 itself:
+ * admins and the system only. Booting never depends on its name, and the
+ * kernel moves every program's current folder, home and open files with
+ * it; a full path a program kept itself still has the old name. */
 int  gs_lock(const char *path, bool locked);
 int  gs_set_hidden(const char *path, bool hidden);   /* needs U; not the lock */
 int  gs_volume(struct gs_volume_info *info);

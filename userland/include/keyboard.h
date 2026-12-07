@@ -84,6 +84,14 @@ struct gs_typing {
 /* Open a layout by name (from System/Keyboards). NULL if it can't be
  * used, with the reason in why. */
 gs_keyboard *gs_keyboard_open(const char *name, char *why, int why_size);
+/* The computer's layout: the "keyboard" line in the system's settings
+ * (settings.h, gs_settings_open_system), GS_KEYBOARD_DEFAULT if there's
+ * none. Copied into name. */
+void gs_keyboard_chosen(char *name, usize size);
+/* The layouts there are: the names of the files in System/Keyboards, in
+ * folder order, GS_KEYBOARD_DEFAULT first. Gives how many (up to max). */
+#define GS_KEYBOARD_NAME_MAX 64
+int  gs_keyboard_list(char names[][GS_KEYBOARD_NAME_MAX], int max);
 /* The same from JSON text (for tests). */
 gs_keyboard *gs_keyboard_from_json(const char *text, u64 length, char *why, int why_size);
 void gs_keyboard_dispose(gs_keyboard *kb);

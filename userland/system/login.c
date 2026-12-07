@@ -144,7 +144,121 @@ static void print_date(u64 secs)
            d.year, d.hour, d.minute);
 }
 
-/* ---- First-time setup ---- */
+/* ---- First-time setup ----
+ * On the screen (the login screen's setup assistant, Paul's choice, 7 Dec
+ * 2026) or as text questions on serial. Either way the answers come here,
+ * to apply_setup, so login stays the only program that writes accounts. */
+
+struct setup_answers {
+    struct account a;              /* name, colour and mode filled in */
+    char password[64];
+    char picture[GS_PICTURE_NAME_MAX];   /* "" for one at random */
+    char keyboard[64];             /* "" to leave it */
+    char computer[GS_COMPUTER_NAME_MAX];
+    char drive[GS_DRIVE_NAME_MAX]; /* "" to keep drive 0's name */
+};
+
+static void forget_answers(struct setup_answers *s)
+{
+    memset(s, 0, sizeof(*s));
+}
+
+/* Runs a system program and waits for it. */
+static void run_and_wait(const char *in_system, int argc, char **argv)
+{
+    char path[400];
+    struct gs_volume_info v;
+    gs_volume(&v);
+    snprintf(path, sizeof(path), "/%s/System/%s", v.name, in_system);
+    int id = gs_spawn(path, argc, argv);
+    if (id >= 0)
+        gs_wait(id);
+}
+
+/* Checks and saves the answers: drive 0's name, the computer's settings,
+ * then the first admin and their home. GS_OK, or an error with the reason
+ * for people in why. Passwords are wiped by the caller. */
+static int apply_setup(struct setup_answers *s, char *why, usize why_size)
+{
+    struct account *a = &s->a;
+    why[0] = '\0';
+    if (!account_name_ok(a->name) || account_name_reserved(a->name)) {
+        snprintf(why, why_size, "That name can't be used.");
+        return GS_ERR_BAD_NAME;
+    }
+    if (strlen(s->password) < 4) {
+        snprintf(why, why_size, "The password needs at least 4 characters.");
+        return GS_ERR_BAD_NAME;
+    }
+    if (!gs_computer_name_ok(s->computer)) {
+        snprintf(why, why_size, "That computer name can't be used.");
+        return GS_ERR_BAD_NAME;
+    }
+    if (s->drive[0] && !gs_drive_name_ok(s->drive)) {
+        snprintf(why, why_size, "That drive name can't be used.");
+        return GS_ERR_BAD_NAME;
+    }
+    if (strcmp(a->mode, "desktop") != 0)
+        strlcpy(a->mode, "cli", sizeof(a->mode));
+    a->colour %= 6;
+
+    /* Drive 0 first, so every path after this uses its new name. */
+    struct gs_volume_info v;
+    int err = gs_volume(&v);
+    bool renamed = false;
+    if (!err && s->drive[0] && strcmp(s->drive, v.name) != 0) {
+        char root[300];
+        snprintf(root, sizeof(root), "/%s", v.name);
+        err = gs_rename_in_folder(root, s->drive);
+        if (err) {
+            snprintf(why, why_size, "The drive couldn't be renamed: %s.", gs_error_text(err));
+            return err;
+        }
+        renamed = true;
+    }
+
+    /* The computer's own settings (System/Settings/System Settings.ini). */
+    gs_settings *sys = gs_settings_open_system();
+    if (!sys)
+        return GS_ERR_NO_MEMORY;
+    gs_settings_set_text(sys, GS_SET_COMPUTER_NAME, s->computer);
+    if (s->keyboard[0] && !strchr(s->keyboard, '/'))
+        gs_settings_set_text(sys, GS_SET_KEYBOARD, s->keyboard);
+    err = gs_settings_save(sys);
+    gs_settings_close(sys);
+    if (err) {
+        snprintf(why, why_size, "The computer's settings couldn't be saved: %s.", gs_error_text(err));
+        return err;
+    }
+    if (s->keyboard[0]) {                  /* the window server reads it again */
+        struct ws_keyboard k;
+        memset(&k, 0, sizeof(k));
+        k.kind = WINDOWSERVER_KEYBOARD;
+        gs_box_post(WINDOWSERVER_BOX, &k, sizeof(k));
+    }
+
+    /* The first admin. */
+    gs_new_id(&a->uid);
+    a->group = *builtin_id(GS_ID_ADMIN_GROUP);
+    account_set_password(a, s->password);
+    err = accounts_save(a, 1);
+    if (!err)
+        err = account_make_home(a);
+    if (err) {
+        snprintf(why, why_size, "The account couldn't be saved: %s.", gs_error_text(err));
+        return err;
+    }
+    /* Their picture: the one they chose, or one at random. None is fine. */
+    if (!s->picture[0] || account_set_picture(a, s->picture) != GS_OK)
+        account_give_picture(a, a, 1);
+
+    /* The name lists hold full paths: after a rename, rebuild them. */
+    if (renamed) {
+        char *args[2] = { "nameupdate", "-full" };
+        run_and_wait("nameupdate", 2, args);
+    }
+    return GS_OK;
+}
 
 static void ask_password(char *out, int max)
 {
@@ -163,11 +277,30 @@ static void ask_password(char *out, int max)
     }
 }
 
+/* A name typed at a question: Return keeps the suggestion. */
+static void ask_name(const char *label, char *out, usize size, const char *suggested,
+                     bool (*ok)(const char *))
+{
+    char line[128], prompt[160];
+    snprintf(prompt, sizeof(prompt), "%s (Return for %s): ", label, suggested);
+    for (;;) {
+        if (ask(prompt, line, sizeof(line), false) <= 0)
+            strlcpy(line, suggested, sizeof(line));
+        if (ok(line) && strlen(line) < size) {
+            strlcpy(out, line, size);
+            return;
+        }
+        printf(C_RED "  No / or control characters, and no spaces at either end, please." C_RESET "\n");
+    }
+}
+
+/* The same questions as text, on serial. */
 static void setup(void)
 {
-    struct account a;
+    struct setup_answers s;
     char line[64];
-    memset(&a, 0, sizeof(a));
+    memset(&s, 0, sizeof(s));
+    struct account *a = &s.a;
 
     rainbow();
     printf("  " C_WHITE "Welcome to GS/OS 64" C_RESET "\n\n");
@@ -175,50 +308,56 @@ static void setup(void)
     printf("  they can do everything, including adding other users.\n\n");
 
     for (;;) {
-        if (ask("User name: ", a.name, sizeof(a.name), false) < 0)
+        if (ask("User name: ", a->name, sizeof(a->name), false) < 0)
             continue;
-        if (account_name_ok(a.name) && !account_name_reserved(a.name))
+        if (account_name_ok(a->name) && !account_name_reserved(a->name))
             break;
-        if (account_name_reserved(a.name))
-            printf(C_RED "  %s can't be a user name: typing it at the login prompt shuts down." C_RESET "\n", a.name);
+        if (account_name_reserved(a->name))
+            printf(C_RED "  %s can't be a user name: typing it at the login prompt shuts down." C_RESET "\n", a->name);
         else
             printf(C_RED "  Use letters, numbers, - _ or . only, up to 31 of them." C_RESET "\n");
     }
 
-    char password[64];
-    ask_password(password, sizeof(password));
+    ask_password(s.password, sizeof(s.password));
 
     printf("\n  Pick a colour. It's used for your prompt and welcome.\n  ");
     for (int i = 0; i < 6; i++)
         printf("%s%d %s" C_RESET "   ", gs_colours[i], i + 1, gs_colour_names[i]);
     printf("\n");
-    a.colour = 5;
+    a->colour = 5;
     if (ask("Colour (1 to 6, Return for Blue): ", line, sizeof(line), false) > 0 &&
         line[0] >= '1' && line[0] <= '6')
-        a.colour = (u32)(line[0] - '1');
+        a->colour = (u32)(line[0] - '1');
 
     printf("\n  Start in:  1 CLI   2 Desktop\n");
-    strlcpy(a.mode, "cli", sizeof(a.mode));
-    if (ask("Mode (1 or 2, Return for CLI): ", line, sizeof(line), false) > 0 && line[0] == '2') {
-        strlcpy(a.mode, "desktop", sizeof(a.mode));
-    }
+    strlcpy(a->mode, "cli", sizeof(a->mode));
+    if (ask("Mode (1 or 2, Return for CLI): ", line, sizeof(line), false) > 0 && line[0] == '2')
+        strlcpy(a->mode, "desktop", sizeof(a->mode));
 
-    gs_new_id(&a.uid);
-    a.group = *builtin_id(GS_ID_ADMIN_GROUP);
-    account_set_password(&a, password);
-    memset(password, 0, sizeof(password));
+    printf("\n  Name this computer, and drive 0, the drive it starts from.\n");
+    char suggested[GS_COMPUTER_NAME_MAX];
+    snprintf(suggested, sizeof(suggested), "%s's Computer", a->name);
+    if (suggested[0] >= 'a' && suggested[0] <= 'z')
+        suggested[0] = (char)(suggested[0] - 'a' + 'A');
+    if (!gs_computer_name_ok(suggested))
+        strlcpy(suggested, "My Computer", sizeof(suggested));
+    ask_name("Computer name", s.computer, sizeof(s.computer), suggested, gs_computer_name_ok);
+    struct gs_volume_info v;
+    gs_volume(&v);
+    ask_name("Drive name", s.drive, sizeof(s.drive), v.name, gs_drive_name_ok);
 
-    int err = accounts_save(&a, 1);
-    if (!err)
-        err = account_make_home(&a);
-    if (!err)
-        account_give_picture(&a, &a, 1);       /* for the login screen; none is fine */
+    char why[120];
+    int err = apply_setup(&s, why, sizeof(why));
+    int colour = (int)a->colour;
+    char name[ACCOUNT_NAME_MAX];
+    strlcpy(name, a->name, sizeof(name));
+    forget_answers(&s);
     if (err) {
-        printf(C_RED "  Setup couldn't save the account: %s" C_RESET "\n", gs_error_text(err));
+        printf(C_RED "  Setup didn't finish. %s" C_RESET "\n", why);
         gs_sleep(2000);
         return;
     }
-    printf("\n  " C_GREEN "All set." C_RESET " Log in as %s%s" C_RESET ".\n", gs_colours[a.colour], a.name);
+    printf("\n  " C_GREEN "All set." C_RESET " Log in as %s%s" C_RESET ".\n", gs_colours[colour], name);
 }
 
 /* ---- A session ---- */
@@ -1028,6 +1167,113 @@ again:
     return -1;
 }
 
+/* ---- First-time setup: on the screen or on serial ---- */
+
+static void setup_reply(int err, const char *why)
+{
+    struct login_setup_reply r;
+    memset(&r, 0, sizeof(r));
+    r.kind = err ? LOGIN_SETUP_FAILED : LOGIN_SETUP_DONE;
+    r.err = err;
+    strlcpy(r.why, why, sizeof(r.why));
+    gs_box_post(LOGINWINDOW_BOX, &r, sizeof(r));
+}
+
+/* The setup assistant's answers, in two letters. Returns true once the
+ * first person is saved. */
+static bool setup_letter(const struct gs_message *m, struct login_setup_computer *computer,
+                         bool *have_computer)
+{
+    if (!(m->from_who & GS_WHO_SYSTEM) || m->length < sizeof(u32))
+        return false;
+    u32 kind;
+    memcpy(&kind, m->data, sizeof(kind));
+    if (kind == LOGIN_SETUP_COMPUTER && m->length >= sizeof(*computer)) {
+        memcpy(computer, m->data, sizeof(*computer));
+        computer->keyboard[sizeof(computer->keyboard) - 1] = '\0';
+        computer->computer[sizeof(computer->computer) - 1] = '\0';
+        computer->drive[sizeof(computer->drive) - 1] = '\0';
+        *have_computer = true;
+        return false;
+    }
+    if (kind != LOGIN_SETUP_PERSON || m->length < sizeof(struct login_setup_person)) {
+        int who;
+        letter(m, 0, &who);                  /* Shut Down, Restart, on screen */
+        return false;
+    }
+    struct login_setup_person p;
+    memcpy(&p, m->data, sizeof(p));
+    if (!*have_computer) {
+        memset(&p, 0, sizeof(p));
+        setup_reply(GS_ERR_BAD_CALL, "Setup lost the computer's name. Please try again.");
+        return false;
+    }
+    struct setup_answers s;
+    memset(&s, 0, sizeof(s));
+    memcpy(s.a.name, p.name, sizeof(s.a.name) - 1);
+    memcpy(s.password, p.password, sizeof(s.password) - 1);
+    memcpy(s.picture, p.picture, sizeof(s.picture) - 1);
+    memcpy(s.a.mode, p.mode, sizeof(s.a.mode) - 1);
+    s.a.colour = p.colour;
+    strlcpy(s.keyboard, computer->keyboard, sizeof(s.keyboard));
+    strlcpy(s.computer, computer->computer, sizeof(s.computer));
+    strlcpy(s.drive, computer->drive, sizeof(s.drive));
+    memset(&p, 0, sizeof(p));
+
+    char why[120];
+    int err = apply_setup(&s, why, sizeof(why));
+    forget_answers(&s);
+    setup_reply(err, why);
+    return err == GS_OK;
+}
+
+/* No accounts yet. With a screen, the login screen's setup assistant asks
+ * the questions; Return on serial asks them there instead (and the login
+ * screen goes). With no screen, serial is the only way. */
+static void first_time(void)
+{
+    if (window_id >= 0)
+        printf("\n  " C_GREY "Setup is on the screen. Press Return here to set up in this terminal instead."
+               C_RESET "\n");
+    wait_for_window(0);
+    if (window_id < 0) {
+        setup();
+        return;
+    }
+
+    struct login_setup_computer computer;
+    bool have_computer = false;
+    memset(&computer, 0, sizeof(computer));
+    gs_console_key_bell(BELL_KEY);
+    for (;;) {
+        u32 rang = gs_bell_wait(GS_BELL(BELL_KEY) | GS_BELL(BELL_BOX), WINDOW_CHECK_MS);
+        if (!alive(window_id)) {             /* no screen after all, or it failed */
+            gs_wait(window_id);
+            window_id = -1;
+            gs_serial_loud();
+            break;
+        }
+        if (rang & GS_BELL(BELL_BOX)) {
+            struct gs_message m;
+            bool done = false;
+            while (!done && gs_box_collect(box, &m, 0) >= 0)
+                done = setup_letter(&m, &computer, &have_computer);
+            memset(&m, 0, sizeof(m));
+            if (done) {
+                gs_console_key_bell(-1);
+                memset(&computer, 0, sizeof(computer));
+                return;                      /* the login screen shows the welcome, then the person */
+            }
+        }
+        if (gs_read_key(0) >= 0) {           /* someone on serial wants to do it there */
+            end_window(true);
+            break;
+        }
+    }
+    gs_console_key_bell(-1);
+    setup();
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -1049,9 +1295,9 @@ int main(int argc, char **argv)
             for (;;)
                 gs_sleep(60000);
         }
-        start_window();               /* its welcome note, or the people */
+        start_window();               /* the setup assistant, or the people */
         if (count == GS_ERR_NOT_FOUND) {
-            setup();
+            first_time();
             tell_window(LOGIN_PEOPLE_CHANGED);
             continue;
         }

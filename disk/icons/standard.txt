@@ -32,3 +32,4 @@ doc-picture|Document Picture
 doc-sound|Document Sound
 doc-basic|Document BAS
 doc-settings|Document INI
+admin|Admin

@@ -19,7 +19,9 @@
  *   - Letters are drawn once each, the first time they're needed, and
  *     kept; after that a letter is just mixed onto the screen.
  *   - The cursor is Ada.64's U+F814, the Apple IIe's checkerboard,
- *     flashing twice a second like the startup screen's.
+ *     flashing twice a second like the startup screen's. Its colour can
+ *     be set with the usual ESC ] 12 ; #rrggbb ST and put back with
+ *     ESC ] 112 ST (the shell's gold admin cursor, docs/addo-spec.md).
  *   - Keys come over the serial line, and from the keyboard: the window
  *     server lends GS/Term the screen and types the keyboard's keys into
  *     the front console (stage 3).
@@ -208,6 +210,7 @@ static struct pen {
     bool wrap_next;                        /* at the right edge: wrap before the next letter */
 } pen, saved, saved_main;
 static bool wrap = true, show_cursor = true;
+static u32 cursor_colour = FOREGROUND;
 static int scroll_top, scroll_bottom;      /* the scrolling area, rows inclusive */
 
 static struct cell *at(int r, int c) { return &screens[which].cells[r * cols + c]; }
@@ -252,6 +255,7 @@ static void reset_all(void)
     pen.wrap_next = false;
     saved = saved_main = pen;
     wrap = show_cursor = true;
+    cursor_colour = FOREGROUND;
     scroll_top = 0;
     scroll_bottom = rows - 1;
     for (which = 1; which >= 0; which--)
@@ -791,6 +795,28 @@ static const u32 *icon_dots(int slot, u32 bg)
     return k->dots;
 }
 
+/* ESC ] 12 ; #rrggbb ST sets the cursor's colour; ESC ] 112 ST puts it
+ * back. Anything else is skipped. */
+static void cursor_colour_code(const char *s)
+{
+    if (!strcmp(s, "112")) {
+        cursor_colour = FOREGROUND;
+        return;
+    }
+    if (strncmp(s, "12;#", 4) || strlen(s) != 10)
+        return;
+    u32 c = 0;
+    for (const char *p = s + 4; *p; p++) {
+        int d = *p >= '0' && *p <= '9' ? *p - '0' :
+                *p >= 'a' && *p <= 'f' ? *p - 'a' + 10 :
+                *p >= 'A' && *p <= 'F' ? *p - 'A' + 10 : -1;
+        if (d < 0)
+            return;
+        c = c << 4 | (u32)d;
+    }
+    cursor_colour = c;
+}
+
 /* ESC ] 6464 ; <command> ; <numbers> ST */
 static void picture_code(char *s)
 {
@@ -1170,9 +1196,12 @@ static void take(u8 b)
     case OSC:                              /* to BEL or ESC \: ours, or skipped */
         if (b == 0x07 || b == 0x1b) {
             state = b == 0x1b ? ESCAPE : GROUND;
-            if (osc_len < (int)sizeof(osc) && osc_len >= 5 && !memcmp(osc, "6464;", 5)) {
+            if (osc_len < (int)sizeof(osc)) {
                 osc[osc_len] = 0;
-                picture_code(osc + 5);
+                if (osc_len >= 5 && !memcmp(osc, "6464;", 5))
+                    picture_code(osc + 5);
+                else
+                    cursor_colour_code(osc);
             }
         } else if (osc_len < (int)sizeof(osc)) {
             osc[osc_len++] = (char)b;      /* too long: not ours, so skipped */
@@ -1245,7 +1274,7 @@ static void draw_cell(int r, int c)
             u32 a = under ? 255 : cv ? cv[lx] : 0;
             u32 out = mix(bg, fg, a);
             if (cu && cu[lx])
-                out = mix(out & 0xffffff, FOREGROUND, cu[lx]);
+                out = mix(out & 0xffffff, cursor_colour, cu[lx]);
             for (int k = 0; k < wide; k++)
                 *d++ = out;
         }

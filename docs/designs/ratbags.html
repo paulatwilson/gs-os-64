@@ -11,7 +11,7 @@
 <section aria-label="Playable encounter"><h2>The skirting-board run</h2>
 <p>A copper seam warns of live wiring inside a brick. Gnaw it open and the exposed ends stay live. When the rats bolt, reach a felt-lined recess and stay still until the cat passes. Each move takes one beat.</p>
 <button id="start">Play encounter</button>
-<div id="controls" hidden><p><button data-action="left">← Step</button> <button data-action="right">Step →</button> <button data-action="dig">Gnaw ahead</button> <button data-action="wait">Stay still</button></p></div>
+<div id="controls" hidden tabindex="-1" aria-label="Encounter controls"><p>← and → step, Z gnaws ahead, and S stays still.</p><p><button data-action="left">← Step</button> <button data-action="right">Step →</button> <button data-action="dig">Gnaw ahead</button> <button data-action="wait">Stay still</button></p></div>
 <p id="signal" role="status"></p></section>
 <details><summary>Edit the room study</summary><p>Each character occupies one cell. Use . for air, # for loose block, X for solid beam, H for ladder, - for cable, C for cheese, M for mouse, R for rat, E for exit, W for wired brick, ! for exposed ends and U for a hiding recess. The preview reads the same grid a future level builder would write.</p><textarea rows="10" spellcheck="false" aria-label="Room map"></textarea><output aria-live="polite"></output></details></main>
 <script>
@@ -64,6 +64,7 @@ function start(){
  run={x:2,dir:1,turn:0,arrival:5+Math.floor(Math.random()*5),phase:'quiet',beats:0,
    lane:[...levels[active].lane],floor:[...levels[active].floor],rats:[12,17],holes:new Map(),score:0};
  document.querySelector('#controls').hidden=false;
+ document.querySelector('#controls').focus();
  document.querySelector('#start').textContent='Leave encounter';
  note.textContent='Take both wedges and return to the vent on the left.';
  render();
@@ -104,6 +105,12 @@ function act(action){
  render();
 }
 document.querySelector('#start').onclick=()=>run?stop(''):start();
+document.querySelector('#controls').addEventListener('keydown',e=>{
+ const action={ArrowLeft:'left',ArrowRight:'right',z:'dig',s:'wait'}[e.key];
+ if(!action||e.altKey||e.ctrlKey||e.metaKey)return;
+ e.preventDefault();
+ if(!e.repeat)act(action);
+});
 document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>act(b.dataset.action));
 function render(){
  let rows=editor.value.replace(/\r/g,'').split('\n');

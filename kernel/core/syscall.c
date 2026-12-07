@@ -435,6 +435,29 @@ static i64 sys_rename(struct process *p, u64 old_u, u64 new_u, u64 mode)
 
     usize flen = strlen(from);
     const char *from_name = last_part(from);
+
+    /* Drive 0 itself ("/Main Drive"): renamed in place, by an admin or
+     * the system. Booting never depends on its name (the loader reads
+     * block 1), so it can be anything a name may be. Every path the
+     * kernel keeps follows the new name (process_drive_renamed). */
+    usize vlen = strlen(files_volume_name());
+    if (from_name == from + 1 && strlen(from_name) == vlen &&
+        memcmp(from_name, files_volume_name(), vlen) == 0) {
+        if (!in_folder)
+            return GS_ERR_BAD_NAME;          /* drive 0 can't be moved */
+        if (!is_admin(p))
+            return GS_ERR_DENIED;
+        for (const char *c = to; *c; c++)
+            if (*c == '/')
+                return GS_ERR_BAD_NAME;
+        struct gsfs *fs = files_lock();
+        bool same = strlen(to) == vlen && memcmp(to, from_name, vlen) == 0;
+        if (!same && !(err = gsfs_rename_volume(fs, to)))
+            process_drive_renamed(from, gsfs_volume_name(fs));
+        files_unlock();
+        return err;
+    }
+
     if (in_folder && (usize)(from_name - from) + strlen(to) >= sizeof(from))
         return GS_ERR_BAD_NAME;
     if (!in_folder && memcmp(to, from, flen) == 0 && to[flen] == '/')
@@ -673,7 +696,8 @@ static i64 sys_get_user(struct process *p, u64 info_u)
     u.uid = p->uid;
     u.group = p->gid;
     u.real_uid = p->real_uid;
-    u.who = who_bits(&p->uid, &p->gid);
+    u.who = process_who(p);
+    u.real_who = p->admin_on ? GS_WHO_ADMIN : 0;
     u.colour = p->colour;
     strlcpy(u.name, p->user_name, sizeof(u.name));
     strlcpy(u.home, p->home, sizeof(u.home));
@@ -698,7 +722,11 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
         memset(&t, 0, sizeof(t));
         t.id = list[i].id;
         t.uid = tp ? tp->real_uid : *files_builtin(GS_ID_SYSTEM);
-        t.who = is_system_id(&t.uid) ? GS_WHO_SYSTEM | GS_WHO_ADMIN : 0;
+        /* About the person who started it: "admin" only with admin on. */
+        if (!tp || is_system_id(&t.uid))
+            t.who = GS_WHO_SYSTEM | GS_WHO_ADMIN;
+        else
+            t.who = process_who(tp) & ~(GS_WHO_SYSTEM | (tp->admin_on ? 0 : GS_WHO_ADMIN));
         strlcpy(t.name, list[i].name, sizeof(t.name));
         strlcpy(t.state, task_state_name(list[i].state), sizeof(t.state));
         t.ticks = list[i].ticks;

@@ -26,6 +26,7 @@ struct gs_settings {
     struct change *changes;     /* since opening or the last save */
     int  change_count, change_room;
     bool in_home;       /* Home/Settings/...: make the folder on save */
+    bool in_system;     /* System/Settings/...: everyone may read it */
     bool bad_path;      /* the path was cut short: never save */
     bool damaged;       /* couldn't be read properly: never save over it */
 };
@@ -203,6 +204,42 @@ gs_settings *gs_settings_open(const char *app)
     if (s)
         s->in_home = true;
     return s;
+}
+
+gs_settings *gs_settings_open_system(void)
+{
+    struct gs_volume_info vol;
+    char root[300] = "/", folder[400], file[64], path[512];
+    if (gs_volume(&vol) == GS_OK)
+        strlcat(root, vol.name, sizeof(root));
+    path_join(folder, sizeof(folder), root, GS_SYSTEM_SETTINGS_FOLDER);
+    snprintf(file, sizeof(file), "%s.ini", GS_SYSTEM_SETTINGS);
+    path_join(path, sizeof(path), folder, file);
+    gs_settings *s = gs_settings_open_file(path);
+    if (s)
+        s->in_system = true;
+    return s;
+}
+
+static bool typed_name_ok(const char *name, usize max)
+{
+    usize n = strlen(name);
+    if (n == 0 || n >= max || name[0] == ' ' || name[n - 1] == ' ')
+        return false;
+    for (usize i = 0; i < n; i++)
+        if ((u8)name[i] < 32 || name[i] == 127 || name[i] == '/')
+            return false;
+    return true;
+}
+
+bool gs_computer_name_ok(const char *name)
+{
+    return typed_name_ok(name, GS_COMPUTER_NAME_MAX);
+}
+
+bool gs_drive_name_ok(const char *name)
+{
+    return typed_name_ok(name, GS_DRIVE_NAME_MAX) && strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
 }
 
 static void free_lines(gs_settings *s)
@@ -513,8 +550,9 @@ int gs_settings_save(gs_settings *s)
         return GS_OK;
 
     struct gs_file_info info;
-    if (s->in_home) {
-        /* Login makes Home/Settings, but it may have been deleted. */
+    if (s->in_home || s->in_system) {
+        /* Login makes Home/Settings, but it may have been deleted;
+         * System/Settings is made with the disk, but the same goes. */
         char folder[512];
         strlcpy(folder, s->path, sizeof(folder));
         char *slash = folder + strlen(folder);
@@ -522,14 +560,16 @@ int gs_settings_save(gs_settings *s)
             slash--;
         *slash = '\0';
         if (gs_info(folder, &info) == GS_ERR_NOT_FOUND && gs_create_folder(folder) == GS_OK)
-            gs_set_access(folder, GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
+            gs_set_access(folder, s->in_system ? GS_SYSTEM_SETTINGS_FOLDER_ACCESS
+                          : GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
     }
 
     /* Only a file that's there can be claimed. Creating it fails if
      * another copy got there first, which is fine: it's there now. */
     int err = gs_create(s->path, "INI");
-    if (err == GS_OK)                   /* settings are private */
-        gs_set_access(s->path, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
+    if (err == GS_OK)                   /* a person's settings are private */
+        gs_set_access(s->path, s->in_system ? GS_SYSTEM_SETTINGS_ACCESS
+                      : GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
     else if (err != GS_ERR_EXISTS)
         return err;
     if ((err = claim_briefly(s->path)) != GS_OK)

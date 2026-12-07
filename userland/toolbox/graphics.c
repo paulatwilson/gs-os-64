@@ -227,7 +227,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     tbgd_sum_start();
     draw_calls(rows, cols, w);
     tbp->cursor(front, 0);
-    u64 sum = tbgd_sum();
+    u64 sum = tbgd_sum() + (w ? w->frame : 0);
     tbp = &tbp_graphics_drawing;
     /* The pictures fit the surface: after a resize, a new pair. */
     u32 need_w = (u32)cols * 8 * g->gw.scale, need_h = (u32)rows * 16 * g->gw.scale;
@@ -247,6 +247,8 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     tbgd_begin(&c, w && (w->flags & TBW_DESKTOP_LAYER));
     draw_calls(rows, cols, w);
     tbgd_end(front);
+    if (w && w->paint)
+        w->paint(&c);
     if (gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height) == GS_OK) {
         g->drawn = sum;
         g->drawn_ok = true;
@@ -564,6 +566,7 @@ static bool take_news(struct tbx_input *in)
         if (!w)
             return false;
         tbw_cancel_click();
+        w->background = false;
         server_front = w;
         if (w == tb_front_window())
             return false;
@@ -572,6 +575,7 @@ static bool take_news(struct tbx_input *in)
         in->window = w;
         return true;
     case WS_BACK:
+        if (w) w->background = true;
         tbw_cancel_click();
         tbx_invalidate();               /* its text cursor goes */
         return false;

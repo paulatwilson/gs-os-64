@@ -180,7 +180,7 @@ static i64 box_post(struct process *p, int me, u64 post_u)
         return GS_ERR_BAD_ADDRESS;
     m.from_task = me;                         /* the stamp: the sender can't choose these */
     m.from_user = p->uid;
-    m.from_who = who_bits(&p->uid, &p->gid);
+    m.from_who = process_who(p);
     m.length = post.length;
 
     lock_take(&boxes_lock);

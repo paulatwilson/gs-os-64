@@ -171,10 +171,14 @@ and the Toolbox for windowed programs.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   It starts everything in `System/Startup`, then **login**, and restarts
   anything that stops (giving up after 5 quick failures).
-- **First-time setup**: on a new disk, login asks for the first admin's
-  name, password, colour and start mode. At their first login these go
-  into their own `Home/Settings/System Settings.ini`; change them later
-  in System Settings.
+- **First-time setup**: on a new disk, the login screen runs the setup
+  assistant: welcome, keyboard layout, user name, password, picture and
+  colour, start mode, then the computer's name and drive 0's name. Login
+  saves it all (the first admin, `System/Settings/System Settings.ini`,
+  and renames drive 0 if asked). With no screen, or Return on serial, the
+  same questions come as text. The person's colour and mode go into their
+  own `Home/Settings/System Settings.ini` at their first login; change
+  them later in System Settings.
 - **Login**: type your user name and password (names are never listed).
   Passwords are stored salted and hashed with PBKDF2-SHA256, never as
   text, in `System/Accounts`, which only the system and admins can read.
@@ -562,7 +566,8 @@ On the disk:
 /Main Drive/System/windowserver    owns the screen, keyboard and pointer
 /Main Drive/System/Keyboards/      keyboard layouts (JSON): British (Mac), British, US
 /Main Drive/System/login           login and first-time setup
-/Main Drive/System/loginwindow     the login screen
+/Main Drive/System/loginwindow     the login screen and the setup assistant
+/Main Drive/System/Settings/       the computer's own settings: computer name, keyboard
 /Main Drive/System/shell           the shell
 /Main Drive/System/taskmenu        the task menu (Ctrl-T)
 /Main Drive/System/nameupdate      keeps System/Names up to date (runs as owner)

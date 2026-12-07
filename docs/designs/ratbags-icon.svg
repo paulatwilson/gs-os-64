@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><title>Ratbags</title>
+<polygon points="8,58 46,58 60,52 22,52" fill="#1c1c24" opacity="0.28"/>
+<polygon points="6,44 44,24 44,56 6,56" fill="#FDB827"/>
+<polygon points="44,24 58,18 58,50 44,56" fill="#d9821b"/>
+<polygon points="6,44 20,38 58,18 44,24" fill="#ffe08a"/>
+<polygon points="6,44 44,24 44,26 6,46" fill="#fff3c4"/>
+<circle cx="13" cy="50" r="2.4" fill="#d9921f"/>
+<circle cx="38" cy="36" r="3.4" fill="#d9921f"/>
+<circle cx="31" cy="34" r="1.8" fill="#d9921f"/>
+<circle cx="40" cy="47" r="2" fill="#d9921f"/>
+<ellipse cx="51" cy="32" rx="2.2" ry="3" fill="#a85f12"/>
+<ellipse cx="54" cy="44" rx="1.6" ry="2.2" fill="#a85f12"/>
+<ellipse cx="34" cy="28" rx="3" ry="1.3" fill="#f2c95a"/>
+<path d="M18,56 V49 Q18,42 25,42 Q32,42 32,49 V56 Z" fill="#1c1418"/>
+<circle cx="21" cy="45.5" r="3.4" fill="#d9cdb2"/>
+<circle cx="21" cy="45.5" r="2" fill="#f08c8c"/>
+<circle cx="29" cy="45.5" r="3.4" fill="#d9cdb2"/>
+<circle cx="29" cy="45.5" r="2" fill="#f08c8c"/>
+<ellipse cx="25" cy="51.5" rx="5.6" ry="4.6" fill="#efe4cc"/>
+<rect x="19.6" y="48.8" width="10.8" height="3" rx="1.4" fill="#2b2440"/>
+<circle cx="22.6" cy="50.3" r="0.9" fill="#ffffff"/>
+<circle cx="27.4" cy="50.3" r="0.9" fill="#ffffff"/>
+<circle cx="25" cy="54" r="1.2" fill="#f08c8c"/>
+<g stroke-linecap="round">
+<line x1="47" y1="59" x2="52" y2="10" stroke="#8d7a57" stroke-width="2.2"/>
+<line x1="55" y1="59" x2="60" y2="10" stroke="#d8c49b" stroke-width="2.2"/>
+<line x1="47.6" y1="53" x2="55.6" y2="53" stroke="#d8c49b" stroke-width="2"/>
+<line x1="48.4" y1="45" x2="56.4" y2="45" stroke="#d8c49b" stroke-width="2"/>
+<line x1="49.2" y1="37" x2="57.2" y2="37" stroke="#d8c49b" stroke-width="2"/>
+<line x1="50" y1="29" x2="58" y2="29" stroke="#d8c49b" stroke-width="2"/>
+<line x1="50.8" y1="21" x2="58.8" y2="21" stroke="#d8c49b" stroke-width="2"/>
+<line x1="51.6" y1="13" x2="59.6" y2="13" stroke="#d8c49b" stroke-width="2"/>
+</g>
+</svg>

@@ -37,9 +37,24 @@ bool is_system(const struct process *p)
     return !p || (who_bits(&p->uid, &p->gid) & GS_WHO_SYSTEM);
 }
 
+/* Being in the admin group is not enough: admin must be on too, which
+ * only addo does (docs/addo-spec.md). So an admin's everyday programs,
+ * and anything nasty they run, can't do everything. */
+u32 process_who(const struct process *p)
+{
+    if (!p)
+        return GS_WHO_SYSTEM | GS_WHO_ADMIN;
+    u32 w = who_bits(&p->uid, &p->gid);
+    if (w & GS_WHO_SYSTEM)
+        return w;
+    if (w & GS_WHO_ADMIN)
+        return p->admin_on ? GS_WHO_ADMIN | GS_WHO_CAN_ADMIN : GS_WHO_CAN_ADMIN;
+    return 0;
+}
+
 bool is_admin(const struct process *p)
 {
-    return !p || (who_bits(&p->uid, &p->gid) & GS_WHO_ADMIN);
+    return (process_who(p) & GS_WHO_ADMIN) != 0;
 }
 
 bool may(const struct process *p, const struct gsfs_entry *e, int want)

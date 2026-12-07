@@ -374,8 +374,25 @@ void print(const char *s)
     gs_write(GS_STDOUT, s, strlen(s));
 }
 
+/* An admin without admin on, in the CLI: "Not allowed" says try addo
+ * (docs/addo-spec.md). Asked once per program. */
+static bool addo_would_help(void)
+{
+    static int known = -1;
+    if (known < 0) {
+        struct gs_user_info u;
+        int s = gs_console(GS_CONSOLE_STATUS, 0);
+        known = s >= 0 && GS_CONSOLE_MINE(s) != GS_CONSOLE_DESKTOP &&
+                gs_get_user(&u) == GS_OK &&
+                (u.who & (GS_WHO_ADMIN | GS_WHO_CAN_ADMIN)) == GS_WHO_CAN_ADMIN;
+    }
+    return known;
+}
+
 const char *gs_error_text(int err)
 {
+    if (err == GS_ERR_DENIED && addo_would_help())
+        return "Not allowed (try addo)";
     switch (err) {
     case GS_OK:               return "OK";
     case GS_ERR_IO:           return "Disk error";
