@@ -215,6 +215,7 @@ static void unlink_control(tb_control *c)
     if (w->focus == c)
         w->focus = NULL;             /* tbw_focus picks another */
     tbe_forget(NULL, c, c->te, NULL);
+    tbs_forget(c, NULL);
 }
 
 void tb_dispose_control(tb_control *c)
@@ -244,6 +245,7 @@ void tb_dispose_window(tb_window *w)
     }
     tbm_forget_window(w);
     tbe_forget(w, NULL, NULL, NULL);
+    tbs_forget(NULL, w);
     if (tbx_graphics)
         tbg_forget(w);
     free(w->title);
@@ -1201,6 +1203,29 @@ static void light(tb_control *c, int row)
         c->target = row;
         tbx_invalidate();
     }
+}
+
+/* The wheel, over a cell of a window's surface: the list or text area
+ * there scrolls, 3 rows a click (Paul, 7 Dec 2026). Up and down only for
+ * now. True if something moved. */
+#define WHEEL_ROWS 3
+bool tbw_wheel(tb_window *w, int row, int col, int down)
+{
+    tb_control *hit = NULL;
+    for (tb_control *c = w ? w->controls : NULL; c; c = c->next) {
+        if (c->hidden || c->at_rows <= 0 || c->at_columns <= 0)
+            continue;
+        if (row >= c->at_row && row < c->at_row + c->at_rows &&
+            col >= c->at_column && col < c->at_column + c->at_columns)
+            hit = c;
+    }
+    if (!hit || !down)
+        return false;
+    if (hit->kind == TBC_LIST)
+        return tbc_list_wheel(hit, down * WHEEL_ROWS);
+    if (hit->kind == TBC_TEXT && hit->te)
+        return tbt_wheel(hit->te, down * WHEEL_ROWS);
+    return false;
 }
 
 /* The list, and its row, at a cell of a window's surface. */

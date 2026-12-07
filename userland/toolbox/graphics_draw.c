@@ -662,6 +662,25 @@ void tbgd_badge(float x, float y, int count)
     ink_text(cv, font, TEXT_SIZE, x + (w - tw) / 2, y + (h - CH) / 2 + base, n, WHITE);
 }
 
+/* The scroll pill (design-notes, Windows: "slim pill over the content, no
+ * arrows"), placed by pill.c: light grey, partly see-through, fading; or,
+ * while the system key is held, in the person's colour with a glow round
+ * it, like the windows' (Paul's choice, 7 Dec 2026). */
+static void scroll_pill(float x, float y, float w, float h, int alpha, u32 glow)
+{
+    if (!glow) {
+        u32 a = (u32)alpha * 150 / 255;      /* at most about 60% */
+        ink_round_rect(cv, x, y, w, h, w / 2, (a << 24) | 0xc8c8d4u);
+        return;
+    }
+    for (int k = 4; k >= 1; k--) {           /* the glow: soft layers, fainter outwards */
+        float g = (float)k * 1.5f;
+        u32 a = (u32)alpha * (u32)(70 - k * 14) / 255;
+        ink_round_rect(cv, x - g, y - g, w + 2 * g, h + 2 * g, w / 2 + g, (a << 24) | glow);
+    }
+    ink_round_rect(cv, x, y, w, h, w / 2, ((u32)alpha << 24) | glow);
+}
+
 /* ---- A window's picture ---- */
 
 void tbgd_begin(ink_canvas *c, bool desktop_layer)
@@ -707,6 +726,7 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .field_ends = field_ends,
     .line_number = line_number,
     .character = character,
+    .scroll_pill = scroll_pill,
 };
 
 /* ---- Has a window changed? ----
@@ -796,6 +816,10 @@ static void h_text_area(int r, int c, int n, int k, int look) { mix(15); M2(r, c
 static void h_field_ends(int r, int c, int n, int look) { mix(16); M2(r, c); M2(n, look); }
 static void h_line_number(int r, int c, int w, const char *t) { mix(17); M2(r, c); mix(w); mix_text(t); }
 static void h_character(int r, int c, int s, u32 ch, int look) { mix(18); M2(r, c); M2(s, ch); mix(look); }
+static void h_scroll_pill(float x, float y, float w, float h, int alpha, u32 glow)
+{
+    mix(21); M2((i32)(x * 4), (i32)(y * 4)); M2((i32)(w * 4), (i32)(h * 4)); M2(alpha, glow);
+}
 
 const struct tbp_drawing tbp_summing = {
     .clear = h_clear,
@@ -825,6 +849,7 @@ const struct tbp_drawing tbp_summing = {
     .field_ends = h_field_ends,
     .line_number = h_line_number,
     .character = h_character,
+    .scroll_pill = h_scroll_pill,
 };
 
 void tbgd_sum_start(void) { sum = 0xcbf29ce484222325ull; }

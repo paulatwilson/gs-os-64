@@ -11,11 +11,13 @@ enum { VX = 0, VY = 12, VW = 544, VH = 368, PX = 544, SY = 380 };   /* map view,
 
 static u32 *dots;
 static int dots_w, dots_h, dots_stride, D = 1, ox, oy;
-static int cx0, cy0, cx1 = SW, cy1 = SH;       /* clip, in points */
+static int cx0, cy0, cx1 = 1 << 30, cy1 = 1 << 30;   /* clip, in dots */
 
+/* Clip to a box in points, at the D, ox and oy in use when it's called:
+ * the zoomed map view sets its own and clips in those. */
 static void clip(int x0, int y0, int x1, int y1)
 {
-    cx0 = x0; cy0 = y0; cx1 = x1; cy1 = y1;
+    cx0 = ox + x0 * D; cy0 = oy + y0 * D; cx1 = ox + x1 * D; cy1 = oy + y1 * D;
 }
 static void noclip(void) { clip(0, 0, SW, SH); }
 
@@ -34,13 +36,19 @@ static inline u32 mix(u32 d, u32 s)
 
 static void fill(int x, int y, int w, int h, u32 c)
 {
-    int x0 = x > cx0 ? x : cx0, y0 = y > cy0 ? y : cy0;
-    int x1 = x + w < cx1 ? x + w : cx1, y1 = y + h < cy1 ? y + h : cy1;
-    if (x0 >= x1 || y0 >= y1 || !(c >> 24))
+    if (w <= 0 || h <= 0 || !(c >> 24))
         return;
-    int dx0 = ox + x0 * D, dy0 = oy + y0 * D, dx1 = ox + x1 * D, dy1 = oy + y1 * D;
+    int dx0 = ox + x * D, dy0 = oy + y * D, dx1 = dx0 + w * D, dy1 = dy0 + h * D;
+    if (dx0 < cx0) dx0 = cx0;
+    if (dy0 < cy0) dy0 = cy0;
+    if (dx1 > cx1) dx1 = cx1;
+    if (dy1 > cy1) dy1 = cy1;
+    if (dx0 < 0) dx0 = 0;
+    if (dy0 < 0) dy0 = 0;
     if (dx1 > dots_w) dx1 = dots_w;
     if (dy1 > dots_h) dy1 = dots_h;
+    if (dx0 >= dx1 || dy0 >= dy1)
+        return;
     for (int r = dy0; r < dy1; r++) {
         u32 *p = dots + (usize)r * dots_stride;
         if ((c >> 24) == 255)
@@ -226,7 +234,10 @@ static void s_plate(int w, int h)
 }
 static float dist(float x, float y) { return sqrtf(x * x + y * y); }
 
-enum { HULL, DOME, MINE, MELTER, SPLITTER, GREEN, BURNER, WIND, REACTOR, SCRUBBER, PUMP, TANK, PAD, TUNNEL, KINDS };
+/* Saves keep these numbers: add new kinds at the end. Phase 2 (industry)
+ * added the pyrolyser to the shed. */
+enum { HULL, DOME, MINE, MELTER, SPLITTER, GREEN, BURNER, WIND, REACTOR, SCRUBBER, PUMP, TANK, PAD, TUNNEL,
+       PYRO, HARVEST, PLASTICS, AMMONIA, WORKSHOP, SILO, SHED, KINDS };
 static struct sprite sprites[KINDS];
 
 static void draw_kind(int k)
@@ -367,6 +378,65 @@ static void draw_kind(int k)
     case TUNNEL:
         s_rect(5, 0, 6, 16, RGB(0x9aa3ad)); s_rect(0, 5, 16, 6, RGB(0x9aa3ad));
         s_rect(7, 7, 2, 2, RGB(0xfdb827));
+        break;
+    case PYRO:                                 /* a hot retort, with soot piled by it */
+        s_plate(16, 16);
+        s_disc(7, 7, 5, RGB(0x22262b)); s_disc(7, 7, 3, RGB(0x8a3a12)); s_disc(7, 7, 1, RGB(0xf5821f));
+        s_rect(11, 10, 4, 4, RGB(0x1a1512)); s_rect(12, 9, 2, 1, RGB(0x1a1512)); s_rect(11, 10, 1, 1, RGB(0x3a2c22));
+        s_rect(2, 13, 7, 1, RGB(0xc9d3dc));
+        break;
+    case HARVEST:                              /* a tracked scoop for the dune grains */
+        s_shadow(3, 4, 13, 12);
+        s_rect(2, 3, 12, 2, RGB(0x2a2e33)); s_rect(2, 11, 12, 2, RGB(0x2a2e33));
+        for (int x = 2; x < 14; x += 2) {
+            s_rect(x, 3, 1, 2, RGB(0x4a4f57)); s_rect(x, 11, 1, 2, RGB(0x4a4f57));
+        }
+        s_rect(3, 5, 10, 6, RGB(0xfdb827)); s_rect(3, 5, 10, 1, RGB(0xffd27a)); s_rect(3, 10, 10, 1, RGB(0xc98a12));
+        s_rect(8, 6, 3, 3, RGB(0x6cc0dc));
+        s_rect(13, 4, 2, 8, RGB(0x8a929c)); s_rect(14, 5, 1, 6, RGB(0x5f6b78));
+        break;
+    case PLASTICS:                             /* methane in, ethylene tanks, white pellets out */
+        s_shadow(2, 2, 30, 30);
+        s_plate(32, 32);
+        s_disc(9, 9, 6, RGB(0xc9d3dc)); s_disc(8, 8, 3, RGB(0xeef2f5));
+        s_disc(9, 23, 6, RGB(0xc9d3dc)); s_disc(8, 22, 3, RGB(0xeef2f5));
+        s_rect(15, 8, 4, 2, RGB(0xf5821f)); s_rect(15, 22, 4, 2, RGB(0xf5821f));
+        s_rect(18, 4, 11, 24, RGB(0x3a3f46)); s_rect(18, 4, 11, 1, RGB(0x6a717b));
+        for (int i = 0; i < 12; i++)
+            s_rect(20 + (int)(hf(i, 1, 5) * 7), 7 + (int)(hf(i, 2, 5) * 18), 2, 2, RGB(0xf4f1e8));
+        break;
+    case AMMONIA:                              /* tall reactor columns and a cold box */
+        s_shadow(2, 2, 30, 30);
+        s_plate(32, 32);
+        for (int i = 0; i < 3; i++) {
+            int x = 5 + i * 8;
+            s_rect(x, 4, 6, 18, RGB(0x6cc0dc)); s_rect(x, 4, 2, 18, RGB(0xa8d2e0)); s_rect(x + 5, 4, 1, 18, RGB(0x3f6878));
+            s_rect(x, 6 + i * 3, 6, 1, RGB(0x2f7f9e));
+        }
+        s_rect(4, 24, 24, 5, RGB(0x2a2e33)); s_rect(5, 25, 22, 3, RGB(0x61bb46)); s_rect(5, 25, 22, 1, RGB(0x8fd47a));
+        break;
+    case WORKSHOP:                             /* a saw-tooth roof over the bench, its big door orange */
+        s_shadow(2, 2, 30, 30);
+        s_rect(1, 1, 30, 30, RGB(0x5f6b78));
+        for (int i = 0; i < 4; i++) {
+            s_rect(2, 2 + i * 7, 28, 4, RGB(0x8a929c)); s_rect(2, 2 + i * 7, 28, 1, RGB(0xc9d3dc));
+            s_rect(2, 6 + i * 7, 28, 2, RGB(0xa8d2e0));
+        }
+        s_rect(11, 24, 10, 7, RGB(0xf5821f)); s_rect(11, 24, 10, 1, RGB(0xffb066));
+        for (int x = 12; x < 21; x += 2)
+            s_rect(x, 26, 1, 5, RGB(0xc45f10));
+        break;
+    case SILO:                                 /* a round silo for solids */
+        s_disc(9, 9, 7, RGBA(0, 0x4c));
+        s_disc(8, 8, 7, RGB(0x8a6a3a)); s_disc(8, 8, 6, RGB(0xc9a66b));
+        s_disc(8, 8, 4, RGB(0xa8854a)); s_disc(8, 8, 2, RGB(0x6a5030)); s_rect(5, 4, 2, 1, RGB(0xe8cf9a));
+        break;
+    case SHED:                                 /* a long low shed for parts */
+        s_shadow(2, 3, 14, 12);
+        s_rect(1, 2, 14, 12, RGB(0x963d97)); s_rect(1, 2, 14, 1, RGB(0xc070c0));
+        for (int x = 2; x < 15; x += 3)
+            s_rect(x, 3, 1, 11, RGB(0x6a2a6a));
+        s_rect(5, 10, 6, 4, RGB(0x2a2e33)); s_rect(5, 10, 6, 1, RGB(0xfdb827));
         break;
     }
 }

@@ -992,15 +992,157 @@ static void paint_row(tb_control *l, int row, int col, int cols, const char *cel
 
 static bool has_keys(tb_control *c);
 
+/* Scrolled by the wheel, and the highlight hasn't moved since: the view
+ * stays where it was put, rather than following the highlight. */
+static bool held_by_hand(tb_control *l)
+{
+    if (l->by_hand && l->value != l->hand_value)
+        l->by_hand = false;
+    return l->by_hand;
+}
+
+/* ---- The scroll pill (Paul's choices, 7 Dec 2026) ----
+ * A slim pill over the right edge of a list or text area that has more
+ * than shows. It shows when the view moves (wheel or keys) and when the
+ * area is first painted or its content changes (a new folder), stays a
+ * second, then fades. Graphics only: text is drawn as before. */
+
+#define PILL_SHOW_MS 1000
+#define PILL_FADE_MS 300
+#define PILL_FRAME_MS 33
+static u64 pill_wake;                   /* when a pill next needs painting, or 0 */
+
+static void pill_wake_at(u64 t)
+{
+    if (!pill_wake || t < pill_wake)
+        pill_wake = t;
+}
+
+u64 tbc_pill_wait(void)
+{
+    if (!pill_wake)
+        return TB_FOREVER;
+    u64 now = gs_uptime();
+    return pill_wake > now ? pill_wake - now : 0;
+}
+
+void tbc_pill_tick(void)
+{
+    if (pill_wake && gs_uptime() >= pill_wake) {
+        pill_wake = 0;
+        tbx_invalidate();
+    }
+}
+
+int tbc_pill_alpha(tb_control *c, u64 view, u64 content)
+{
+    if (!tbx_graphics)
+        return 0;
+    u64 now = gs_uptime();
+    if (c->pill_hover || (c->window && c->window->pills_glow)) {
+        c->pill_seen = true;                /* held showing: the pointer, or the system key */
+        c->pill_view = view;
+        c->pill_content = content;
+        c->pill_at = now;
+        return 255;
+    }
+    if (!c->pill_seen || view != c->pill_view || content != c->pill_content) {
+        c->pill_seen = true;
+        c->pill_view = view;
+        c->pill_content = content;
+        c->pill_at = now;
+    }
+    u64 age = now - c->pill_at;
+    if (age >= PILL_SHOW_MS + PILL_FADE_MS)
+        return 0;
+    if (age < PILL_SHOW_MS) {
+        pill_wake_at(c->pill_at + PILL_SHOW_MS);
+        return 255;
+    }
+    pill_wake_at(now + PILL_FRAME_MS);
+    return (int)(255 * (PILL_SHOW_MS + PILL_FADE_MS - age) / PILL_FADE_MS);
+}
+
+void tbc_pill_draw(tb_control *c, int row, int col, int rows, int cols, u64 total, u64 first,
+                   u64 shown, int alpha)
+{
+    c->pill_row = row;                  /* for the mouse and the window server's strips */
+    c->pill_col = col;
+    c->pill_rows = rows;
+    c->pill_cols = cols;
+    c->pill_total = total;
+    c->pill_first = first;
+    c->pill_shown = shown;
+    if (alpha <= 0 || !tbx_graphics)
+        return;
+    bool glow = c->window && c->window->pills_glow;
+    struct tbc_pill_place p;
+    if (tbc_pill_place(c, glow, &p))
+        tbp->scroll_pill(p.x, p.y, p.w, p.len, alpha, glow ? tbs_glow_colour() : 0);
+}
+/* Row `n` (a row of icons in an icon grid) at the top, as far as the
+ * last at the bottom: the pill's drag and paging. Stays put, as the wheel. */
+void tbc_list_top_line(tb_control *l, u64 n)
+{
+    int tiles = tbc_grid_columns(l);
+    int step = tiles > 0 ? tiles : 1;
+    int lines = tiles > 0 ? l->at_rows / TBC_TILE_ROWS : l->at_rows - (l->headings ? 1 : 0);
+    int total = tiles > 0 ? l->count / tiles + (l->count % tiles != 0) : l->count;
+    if (lines < 1)
+        return;
+    int top = n > (u64)total ? total : (int)n;
+    if (top > total - lines)
+        top = total - lines;
+    if (top < 0)
+        top = 0;
+    if (l->top != top * step)
+        tbx_invalidate();
+    l->top = top * step;
+    l->by_hand = true;
+    l->hand_value = l->value;
+}
+
+/* The wheel: `steps` rows down (up if less than 0), or rows of icons. */
+bool tbc_list_wheel(tb_control *l, int steps)
+{
+    int tiles = tbc_grid_columns(l);
+    int lines, total, step;
+    if (tiles > 0) {
+        lines = l->at_rows / TBC_TILE_ROWS;
+        total = l->count / tiles + (l->count % tiles != 0);
+        step = tiles;
+        steps = steps > 0 ? 1 : -1;       /* a row of icons is tall: one at a time */
+    } else {
+        lines = l->at_rows - (l->headings ? 1 : 0);
+        total = l->count;
+        step = 1;
+    }
+    if (lines < 1)
+        return false;
+    int was = l->top;
+    int top = l->top / step + steps;
+    if (top > total - lines)
+        top = total - lines;
+    if (top < 0)
+        top = 0;
+    l->top = top * step;
+    l->by_hand = true;
+    l->hand_value = l->value;
+    if (l->top == was)
+        return false;
+    tbx_invalidate();
+    return true;
+}
+
 static void paint_grid(tb_control *list, int row, int col, int tiles)
 {
     int lines = list->at_rows / TBC_TILE_ROWS;
     int total = list->count / tiles + (list->count % tiles != 0);
     int top = list->top / tiles;
     int selected = list->value / tiles;
-    if (list->value >= 0 && selected < top)
+    if (!held_by_hand(list) && list->value >= 0 && selected < top)
         top = selected;
-    if (list->value >= 0 && selected - top >= lines)
+    if (!held_by_hand(list) && list->value >= 0 && selected - top >= lines)
         top = selected - lines + 1;
     if (top > total - lines)
         top = total > lines ? total - lines : 0;
@@ -1028,6 +1170,8 @@ static void paint_grid(tb_control *list, int row, int col, int tiles)
         tbp->more(row, right, false, false);
     if (n < list->count)
         tbp->more(row + lines * TBC_TILE_ROWS - 1, right, true, false);
+    tbc_pill_draw(list, row, col, lines * TBC_TILE_ROWS, list->at_columns, (u64)total, (u64)top,
+                  (u64)lines, tbc_pill_alpha(list, (u64)list->top, (u64)lines << 32 | (u64)list->count));
 }
 
 static void paint_list(tb_control *l, int row, int col, int rows, int cols)
@@ -1047,9 +1191,9 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
         return;
     /* Scroll so the highlight shows. (Inside the Toolbox a list's
      * value can be -1: nothing chosen, as in Standard File's sidebar.) */
-    if (l->value >= 0 && l->value < l->top)
+    if (!held_by_hand(l) && l->value >= 0 && l->value < l->top)
         l->top = l->value;
-    if (l->value >= l->top + rows)
+    if (!held_by_hand(l) && l->value >= l->top + rows)
         l->top = l->value - rows + 1;
     if (l->top > l->count - rows)
         l->top = l->count - rows > 0 ? l->count - rows : 0;
@@ -1075,6 +1219,8 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
         tbp->more(first, col + cols - 1, false, false);
     if (l->top + rows < l->count)
         tbp->more(first + rows - 1, col + cols - 1, true, false);
+    tbc_pill_draw(l, first, col, rows, cols, (u64)l->count, (u64)l->top, (u64)rows,
+                  tbc_pill_alpha(l, (u64)l->top, (u64)rows << 32 | (u64)l->count));
 }
 
 static void paint_tabs(tb_control *c, int row, int col, int cols)

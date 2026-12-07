@@ -2,7 +2,10 @@
  * same way as the design pack, so a seed gives the same map in both), the
  * buildings, the simulation, and saving. Nothing here draws or reads keys,
  * apart from painting the terrain picture once a map is made. Phase 1 of
- * docs/titan-spec.md: Titan only. */
+ * docs/titan-spec.md made Titan's life support; phase 2 adds industry
+ * (hydrogen, carbon, plastics, ammonia and parts from methane), storage
+ * by kind, seasons with storms, dangers (cold, leaks, blasts), morale
+ * and the history the reports chart. */
 
 enum { MW = 128, MH = 128, MAX_B = 4000 };
 
@@ -12,48 +15,107 @@ static short occ[MW * MH];             /* the building on each tile, or -1 */
 
 /* ---- Resources ---- */
 
-enum { R_AIR, R_WATER, R_ICE, R_CH4, R_FOOD, R_PARTS, RES };
-static const char *const res_name[RES] = {"AIR", "WATER", "ICE", "CH4", "FOOD", "PARTS"};
+/* Saves keep these numbers: add new ones at the end. */
+enum { R_AIR, R_WATER, R_ICE, R_CH4, R_FOOD, R_PARTS, R_H2, R_CARBON, R_PLASTIC, R_NH3, RES };
+static const char *const res_name[RES] = {"AIR", "WATER", "ICE", "CH4", "FOOD", "PARTS", "H2", "CARBON", "PLASTIC",
+                                          "NH3"};
+static const u32 res_colour[RES] = {0xefe6d8, 0x6cc0dc, 0xc9d3dc, 0xf5821f, 0x61bb46, 0xefe6d8, 0xa8d2e0, 0xa8998a,
+                                    0xf4f1e8, 0x8fd47a};
+
+/* Where each is kept: tanks hold gases and liquids, silos solids, sheds
+ * goods. The hull keeps HULL_STORE of everything. */
+enum { S_NONE, S_TANK, S_SILO, S_SHED, S_ALL };
+static const u8 res_store[RES] = {S_TANK, S_TANK, S_SILO, S_TANK, S_SILO, S_SHED, S_TANK, S_SILO, S_SHED, S_TANK};
+enum { HULL_STORE = 400 };
 
 /* ---- Kinds of building ---- */
 
-enum { G_LIVING, G_LIFE, G_POWER, G_FOOD, G_INDUSTRY, G_SPACE, G_MOVE };
-static const u32 group_colour[] = {0x009ddc, 0x6cc0dc, 0xfdb827, 0x61bb46, 0xf5821f, 0x963d97, 0xa8998a};
+enum { G_LIVING, G_LIFE, G_POWER, G_FOOD, G_INDUSTRY, G_SPACE, G_MOVE, G_STORE };
+static const u32 group_colour[] = {0x009ddc, 0x6cc0dc, 0xfdb827, 0x61bb46, 0xf5821f, 0x963d97, 0xa8998a, 0xc9a66b};
 
 struct kind {
-    const char *name, *about;
+    const char *name;
     int w, h, cost, group;
     float power;                     /* made (+) or used (-), a second */
-    float fx[R_PARTS];               /* air, water, ice, methane, food: made or used, a second */
-    int beds, store;
-    bool shore;                      /* must sit on the shore of a lake */
+    float fx[RES];                   /* each resource made (+) or used (-), a second */
+    int beds, store, store_kind;     /* store: how much more of each S_ kind it keeps */
+    bool shore, dune;                /* must sit on a lake's shore; on dune sand */
+    bool danger;                     /* can blow up near a burner's flame */
+    bool leaks;                      /* can spring a leak */
+    float heat;                      /* waste heat it gives off, for homes nearby */
 };
+#define FX_(...) {__VA_ARGS__}
 static const struct kind kinds[KINDS] = {
-    [HULL]     = {"OCEANUS HULL", "THE SHIP. HOME FOR THE FIRST TWELVE", 3, 2, 0, G_LIVING, 6, {.1f}, 12, 400, false},
-    [DOME]     = {"HABITAT", "HABITAT DOME: 20 BEDS", 2, 2, 30, G_LIVING, -2, {0}, 20, 0, false},
-    [MINE]     = {"ICE MINE", "ICE MINE: DIGS ICE", 1, 1, 10, G_LIFE, -1, {0, 0, 1.2f}, 0, 0, false},
-    [MELTER]   = {"MELTER", "MELTER: ICE INTO WATER", 1, 1, 10, G_LIFE, -1, {0, 1, -1}, 0, 0, false},
-    [SPLITTER] = {"SPLITTER", "SPLITTER: WATER INTO AIR", 1, 1, 15, G_LIFE, -3, {.45f, -.5f}, 0, 0, false},
-    [GREEN]    = {"GREENHOUSE", "GREENHOUSE: WATER INTO FOOD", 2, 2, 25, G_FOOD, -4, {0, -.3f, 0, 0, 1}, 0, 0, false},
-    [BURNER]   = {"BURNER", "BURNER: BIG POWER, BURNS AIR", 1, 1, 15, G_POWER, 9, {-.8f, .2f, 0, -.4f}, 0, 0, false},
-    [WIND]     = {"TURBINE", "WIND TURBINE: A LITTLE POWER", 1, 1, 6, G_POWER, 1, {0}, 0, 0, false},
-    [REACTOR]  = {"REACTOR", "FISSION REACTOR: CLEAN POWER", 2, 2, 80, G_POWER, 30, {0}, 0, 0, false},
-    [SCRUBBER] = {"SCRUBBER", "SCRUBBER: METHANE FROM THE AIR", 1, 1, 12, G_INDUSTRY, -1, {0, 0, 0, .3f}, 0, 0, false},
-    [PUMP]     = {"LAKE PUMP", "LAKE PUMP: ON A SHORE ONLY", 1, 1, 12, G_INDUSTRY, -1, {0, 0, 0, 1}, 0, 0, true},
-    [TANK]     = {"TANK", "TANK: STORES 300 MORE OF ALL", 1, 1, 5, G_INDUSTRY, 0, {0}, 0, 300, false},
-    [PAD]      = {"LANDING PAD", "LANDING PAD: FOR SHIPS LATER", 2, 2, 20, G_SPACE, 0, {0}, 0, 0, false},
-    [TUNNEL]   = {"TUNNEL", "TUNNEL: LINKS BUILDINGS UP", 1, 1, 1, G_MOVE, 0, {0}, 0, 0, false},
+    [HULL]     = {"OCEANUS HULL", 3, 2, 0, G_LIVING, 6, FX_([R_AIR] = .1f), 12, HULL_STORE, S_ALL},
+    [DOME]     = {"HABITAT", 2, 2, 30, G_LIVING, -2, FX_(0), 20, 0, 0, .leaks = true},
+    [MINE]     = {"ICE MINE", 1, 1, 10, G_LIFE, -1, FX_([R_ICE] = 1.2f)},
+    [MELTER]   = {"MELTER", 1, 1, 10, G_LIFE, -1, FX_([R_WATER] = 1, [R_ICE] = -1)},
+    [SPLITTER] = {"SPLITTER", 1, 1, 15, G_LIFE, -3, FX_([R_AIR] = .45f, [R_WATER] = -.5f, [R_H2] = .1f),
+                  .danger = true},
+    [GREEN]    = {"GREENHOUSE", 2, 2, 25, G_FOOD, -4, FX_([R_WATER] = -.3f, [R_FOOD] = 1)},
+    [BURNER]   = {"BURNER", 1, 1, 15, G_POWER, 9, FX_([R_AIR] = -.8f, [R_WATER] = .2f, [R_CH4] = -.4f), .heat = 2},
+    [WIND]     = {"TURBINE", 1, 1, 6, G_POWER, 1, FX_(0)},
+    [REACTOR]  = {"REACTOR", 2, 2, 80, G_POWER, 30, FX_(0), .heat = 3},
+    [SCRUBBER] = {"SCRUBBER", 1, 1, 12, G_INDUSTRY, -1, FX_([R_CH4] = .3f)},
+    [PUMP]     = {"LAKE PUMP", 1, 1, 12, G_INDUSTRY, -1, FX_([R_CH4] = 1), .shore = true},
+    [TANK]     = {"TANK", 1, 1, 5, G_STORE, 0, FX_(0), 0, 300, S_TANK, .leaks = true},
+    [PAD]      = {"LANDING PAD", 2, 2, 20, G_SPACE, 0, FX_(0)},
+    [TUNNEL]   = {"TUNNEL", 1, 1, 1, G_MOVE, 0, FX_(0)},
+    /* Phase 2. Pyrolysis splits methane into carbon and hydrogen. */
+    [PYRO]     = {"PYROLYSER", 1, 1, 20, G_INDUSTRY, -3, FX_([R_CH4] = -.4f, [R_CARBON] = .2f, [R_H2] = .2f),
+                  .heat = 1},
+    [HARVEST]  = {"HARVESTER", 1, 1, 15, G_INDUSTRY, -2, FX_([R_CARBON] = .3f), .dune = true},
+    /* Methane to ethylene, then polythene. */
+    [PLASTICS] = {"PLASTICS", 2, 2, 30, G_INDUSTRY, -4, FX_([R_CH4] = -.6f, [R_PLASTIC] = .2f), .danger = true,
+                  .heat = 1},
+    /* Hydrogen with nitrogen, which the air has plenty of. */
+    [AMMONIA]  = {"AMMONIA", 2, 2, 30, G_INDUSTRY, -5, FX_([R_H2] = -.3f, [R_NH3] = .2f), .danger = true, .heat = 1},
+    [WORKSHOP] = {"WORKSHOP", 2, 2, 40, G_INDUSTRY, -3, FX_([R_PLASTIC] = -.2f, [R_CARBON] = -.1f, [R_PARTS] = .1f),
+                  .heat = 1},
+    [SILO]     = {"SILO", 1, 1, 8, G_STORE, 0, FX_(0), 0, 300, S_SILO},
+    [SHED]     = {"SHED", 1, 1, 8, G_STORE, 0, FX_(0), 0, 200, S_SHED},
 };
-/* The build panel's order. */
-static const int build_list[] = {DOME, MINE, MELTER, SPLITTER, GREEN, BURNER, WIND, REACTOR, SCRUBBER, PUMP, TANK,
-                                 PAD, TUNNEL};
-enum { BUILDS = (int)(sizeof build_list / sizeof build_list[0]) };
+/* A greenhouse fed ammonia, as fertiliser, grows half as much again. */
+#define FERT_USE .05f
+#define FERT_BOOST .5f
 
-/* Why a building isn't working. */
-enum { OK, UNLINKED, NO_INPUT, LOW_POWER };
+/* The build panel: a tab for each group, then its buildings. */
+struct tab {
+    const char *name;
+    char letter;
+    u32 colour;
+    int kinds[8];                    /* -1 ends */
+};
+static const struct tab tabs[] = {
+    {"LIVING", 'L', 0x009ddc, {DOME, -1}},
+    {"LIFE", 'A', 0x6cc0dc, {MINE, MELTER, SPLITTER, SCRUBBER, PUMP, -1}},
+    {"POWER", 'P', 0xfdb827, {BURNER, WIND, REACTOR, -1}},
+    {"FOOD", 'F', 0x61bb46, {GREEN, -1}},
+    {"INDUSTRY", 'I', 0xf5821f, {PYRO, HARVEST, PLASTICS, AMMONIA, WORKSHOP, -1}},
+    {"STORAGE", 'S', 0xc9a66b, {TANK, SILO, SHED, -1}},
+    {"MOVE", 'M', 0xa8998a, {TUNNEL, PAD, -1}},
+};
+enum { TABS = (int)(sizeof tabs / sizeof tabs[0]) };
+static int tab_size(int t)
+{
+    int n = 0;
+    while (n < 8 && tabs[t].kinds[n] >= 0)
+        n++;
+    return n;
+}
+
+/* Why a building isn't working (or is, but badly). */
+enum { OK, UNLINKED, NO_INPUT, LOW_POWER, FROZEN, LEAKING, STORM };
+static const char *const why_name[] = {"WORKING", "NOT LINKED", "NO SUPPLY", "LOW POWER", "FROZEN", "LEAKING",
+                                       "STORM"};
+static const u32 why_colour[] = {0x61bb46, 0xe03a3e, 0xfdb827, 0xf5821f, 0x6cc0dc, 0xd060c0, 0xa8998a};
+
+/* Trouble that stays until someone fixes it: saved with the building. */
+enum { F_FROZEN = 1, F_LEAK = 2 };
+#define FIX_COST 5
 
 struct building {
-    u8 kind, x, y, why;
+    u8 kind, x, y, why, flags;
     bool on, linked;
 };
 
@@ -64,6 +126,18 @@ static const float speed_factor[SPEEDS] = {0, .5f, 1, 4};
 static const char *const speed_name[SPEEDS] = {"PAUSED", "SLOW", "NORMAL", "FAST"};
 
 #define DAY_SECONDS 120.0          /* one Titan day (16 Earth days) at normal speed */
+/* Game licence: a real Titan season is 7 years; here it's 4 Titan days. */
+#define SEASON_DAYS 4
+#define SEASON_SECONDS (DAY_SECONDS * SEASON_DAYS)
+enum { SPRING, SUMMER, AUTUMN, WINTER };
+static const char *const season_name[] = {"SPRING", "SUMMER", "AUTUMN", "WINTER"};
+#define COLD_SECONDS 20.0f         /* short of power this long, and buildings start to freeze */
+#define FREEZE_GAP 5.0f            /* then one more every this long */
+#define LEAK_SECONDS (3 * DAY_SECONDS)   /* a leak somewhere, about this often */
+#define BLAST_SECONDS 600.0f      /* each risky building by a flame: a blast about this often */
+
+/* The reports' history: four samples a day, for the last four seasons. */
+enum { HIST = SEASON_DAYS * 4 * 4, H_POP = RES, H_MORALE, H_POWER, HSER };
 #define GROW_SECONDS 25.0f
 #define STARVE_SECONDS 30.0f
 
@@ -78,10 +152,28 @@ static struct colony {
     double t;                         /* game seconds since landing */
     int speed;
     float supply, demand;             /* power, last step */
-    int beds, cap;
+    int beds;
+    float cap[RES];                   /* how much of each can be kept */
     int short_of;                     /* -1, or the R_ people are short of */
     double saved_day;                 /* the autosave last done, in days */
+    int season_saved;                 /* the season (counted from landing) last saved */
+    float morale;                     /* 0 to 100 */
+    float cold, freeze;               /* seconds short of power; towards the next freeze */
+    bool freezing;
+    float hist[HIST][HSER];
+    u32 hist_n;                       /* samples taken; the last HIST are kept */
 } C;
+
+/* What happened this step, for the sounds and the pictures. */
+static int ev_blast, ev_leak, ev_freeze;
+static struct { int x, y, w, h, left_ms; } blasts[8];
+
+/* Worked out again when the buildings change (see neighbours()). */
+static u8 heat[MW * MH];              /* waste heat reaching each tile */
+static bool near_flame[MAX_B];        /* a risky building within reach of a burner */
+static bool near_home[MAX_B];         /* within reach of a home: a blast there hurts people */
+static float home_mood[MAX_B];        /* each home's own morale, for the overlay */
+static int homes_by_industry;         /* homes with industry next door */
 
 static char note[64];                 /* the line along the top: news and warnings */
 static int note_ms;
@@ -289,6 +381,8 @@ static bool can_place(int k, int x, int y)
                 return false;
             if (t == SHORE && by_lake(X, Y))
                 shore = true;
+            if (d->dune && t != DUNE)
+                return false;
         }
     return !d->shore || shore;
 }
@@ -339,11 +433,80 @@ static void relink(void)
 
 static void totals(void)
 {
-    C.beds = C.cap = 0;
+    C.beds = 0;
+    for (int k = 0; k < RES; k++)
+        C.cap[k] = 0;
     for (int n = 0; n < C.nb; n++) {
-        C.beds += kinds[C.b[n].kind].beds;
-        C.cap += kinds[C.b[n].kind].store;
+        const struct kind *d = &kinds[C.b[n].kind];
+        C.beds += d->beds;
+        for (int k = 0; k < RES; k++)
+            if (d->store_kind == S_ALL || d->store_kind == res_store[k])
+                C.cap[k] += (float)d->store;
     }
+}
+
+/* Tiles between two buildings' edges: 0 if they touch. */
+static int gap(const struct building *a, const struct building *b)
+{
+    const struct kind *p = &kinds[a->kind], *q = &kinds[b->kind];
+    int dx = b->x - (a->x + p->w - 1), dx2 = a->x - (b->x + q->w - 1);
+    int dy = b->y - (a->y + p->h - 1), dy2 = a->y - (b->y + q->h - 1);
+    dx = dx > dx2 ? dx : dx2;
+    dy = dy > dy2 ? dy : dy2;
+    dx = dx < 0 ? 0 : dx;
+    dy = dy < 0 ? 0 : dy;
+    return dx > dy ? dx : dy;
+}
+static bool is_home(int k) { return k == HULL || k == DOME; }
+static bool is_industry(int k) { return kinds[k].group == G_INDUSTRY || k == BURNER || k == REACTOR; }
+enum { FLAME_REACH = 2, HOME_REACH = 3, HEAT_REACH = 3, NOISE_REACH = 2 };
+
+/* Who is near whom: the heat each tile gets, the risky buildings by a
+ * flame, the homes by industry. */
+static void neighbours(void)
+{
+    memset(heat, 0, sizeof heat);
+    homes_by_industry = 0;
+    for (int n = 0; n < C.nb; n++) {
+        const struct building *b = &C.b[n];
+        const struct kind *d = &kinds[b->kind];
+        if (d->heat > 0)
+            for (int y = b->y - HEAT_REACH; y < b->y + d->h + HEAT_REACH; y++)
+                for (int x = b->x - HEAT_REACH; x < b->x + d->w + HEAT_REACH; x++)
+                    if (x >= 0 && y >= 0 && x < MW && y < MH && heat[y * MW + x] < 200)
+                        heat[y * MW + x] += (u8)d->heat;
+        near_flame[n] = near_home[n] = false;
+        int noisy = 0;
+        for (int m = 0; m < C.nb; m++) {
+            if (m == n)
+                continue;
+            const struct building *o = &C.b[m];
+            int g = gap(b, o);
+            if (d->danger && o->kind == BURNER && g <= FLAME_REACH)
+                near_flame[n] = true;
+            if (is_home(o->kind) && g <= HOME_REACH)
+                near_home[n] = true;
+            if (is_home(b->kind) && is_industry(o->kind) && g <= NOISE_REACH)
+                noisy++;
+        }
+        if (is_home(b->kind)) {
+            home_mood[n] = 80 - (float)noisy * 12;
+            if (noisy)
+                homes_by_industry++;
+        }
+    }
+}
+
+/* Waste heat warms a habitat enough to halve its heating. */
+static bool heated(const struct building *b)
+{
+    const struct kind *d = &kinds[b->kind];
+    int most = 0;
+    for (int j = 0; j < d->h; j++)
+        for (int i = 0; i < d->w; i++)
+            if (heat[(b->y + j) * MW + b->x + i] > most)
+                most = heat[(b->y + j) * MW + b->x + i];
+    return most >= 2;
 }
 
 static void changed(void)
@@ -351,6 +514,7 @@ static void changed(void)
     reindex();
     relink();
     totals();
+    neighbours();
 }
 
 /* Adds a building with no checks (loading, landing). */
@@ -359,6 +523,7 @@ static bool add(int k, int x, int y)
     if (C.nb == MAX_B)
         return false;
     C.b[C.nb++] = (struct building){.kind = (u8)k, .x = (u8)x, .y = (u8)y, .on = true};
+    near_flame[C.nb - 1] = near_home[C.nb - 1] = false;
     return true;
 }
 
@@ -427,6 +592,7 @@ static bool new_colony(u32 seed, const char *name, int *hx, int *hy)
     C.res[R_FOOD] = 300;
     C.res[R_PARTS] = 200;
     C.pop = 12;
+    C.morale = 75;
     C.speed = 2;
     C.short_of = -1;
     make_map(seed);
@@ -440,38 +606,127 @@ static bool new_colony(u32 seed, const char *name, int *hx, int *hy)
 
 /* ---- The simulation: dt game seconds ---- */
 
+static int season_now(void) { return (int)(C.t / SEASON_SECONDS) % 4; }
+static int day_now(void) { return (int)(C.t / DAY_SECONDS); }
+
+/* Methane storms blow at the equinoxes: on about half their days, for the
+ * middle of the day. Worked out from the time, so nothing to save. */
+static bool storm_now(void)
+{
+    int s = season_now();
+    if (s != SPRING && s != AUTUMN)
+        return false;
+    double ph = C.t / DAY_SECONDS - floor(C.t / DAY_SECONDS);
+    return (hsh((int)C.seed, day_now(), 9) & 1) && ph > .3 && ph < .8;
+}
+
+/* A building's power this step: winter's cold needs more heating, waste
+ * heat from next door needs less, and storms spin the turbines. */
+static float power_of(const struct building *b, bool storm, bool winter)
+{
+    float p = kinds[b->kind].power;
+    if (b->kind == WIND && storm)
+        p *= 2;
+    if (p < 0 && winter)
+        p *= 1.25f;
+    if (b->kind == DOME && heated(b))
+        p *= .5f;
+    return p;
+}
+
+static int pick(int n) { int i = (int)(rnd() * (float)n); return i < n ? i : n - 1; }
+
+static void blow_up(int n)
+{
+    const struct building *b = &C.b[n];
+    const struct kind *d = &kinds[b->kind];
+    for (int i = 0; i < 8; i++)
+        if (blasts[i].left_ms <= 0) {
+            blasts[i].x = b->x;
+            blasts[i].y = b->y;
+            blasts[i].w = d->w;
+            blasts[i].h = d->h;
+            blasts[i].left_ms = 1200;
+            break;
+        }
+    char m[64];
+    if (near_home[n] && C.pop > 0) {
+        C.pop--;
+        snprintf(m, sizeof m, "BLAST AT THE %s: A COLONIST DIED", d->name);
+    } else
+        snprintf(m, sizeof m, "BLAST AT THE %s", d->name);
+    tell(m, true);
+    ev_blast++;
+    C.b[n] = C.b[--C.nb];
+    changed();
+}
+
+static void sample(void)
+{
+    float *h = C.hist[C.hist_n % HIST];
+    for (int k = 0; k < RES; k++)
+        h[k] = C.res[k];
+    h[H_POP] = (float)C.pop;
+    h[H_MORALE] = C.morale;
+    h[H_POWER] = C.supply - C.demand;
+    C.hist_n++;
+}
+
 static void step(float dt)
 {
-    float *r = C.res;
+    float *r = C.res, before[RES];
+    memcpy(before, r, sizeof before);
+    bool storm = storm_now(), winter = season_now() == WINTER;
     float sup = 0, dem = 0;
     for (int n = 0; n < C.nb; n++) {
         struct building *b = &C.b[n];
         const struct kind *d = &kinds[b->kind];
         b->on = b->linked;
         b->why = b->linked ? OK : UNLINKED;
-        for (int k = 0; k < R_PARTS && b->on; k++)
+        if (b->on && (b->flags & F_FROZEN)) {
+            b->on = false;
+            b->why = FROZEN;
+        }
+        if (b->on && storm && b->kind == HARVEST) {
+            b->on = false;
+            b->why = STORM;
+        }
+        for (int k = 0; k < RES && b->on; k++)
             if (d->fx[k] < 0 && r[k] <= 0) {
                 b->on = false;
                 b->why = NO_INPUT;
             }
-        if (d->power > 0 && b->on)
-            sup += d->power;
-        else if (d->power < 0 && b->on)
-            dem -= d->power;
+        float p = power_of(b, storm, winter);
+        if (p > 0 && b->on)
+            sup += p;
+        else if (p < 0 && b->on)
+            dem -= p;
     }
     float ratio = dem > 0 && sup < dem ? sup / dem : 1;
     C.supply = sup;
     C.demand = dem;
+    int greenhouses = 0;
     for (int n = 0; n < C.nb; n++) {
         struct building *b = &C.b[n];
         const struct kind *d = &kinds[b->kind];
+        if (b->on && (b->flags & F_LEAK))
+            b->why = LEAKING;
+        if (b->flags & F_LEAK)
+            r[b->kind == DOME ? R_AIR : R_CH4] -= .3f * dt;   /* a dome loses air, a tank its methane */
         if (!b->on)
             continue;
-        float e = d->power < 0 ? ratio : 1;
-        if (e < 1)
+        float e = power_of(b, storm, winter) < 0 ? ratio : 1;
+        if (e < 1 && b->why == OK)
             b->why = LOW_POWER;
-        for (int k = 0; k < R_PARTS; k++)
+        for (int k = 0; k < RES; k++)
             r[k] += d->fx[k] * e * dt;
+        if (b->kind == GREEN) {
+            greenhouses++;
+            if (r[R_NH3] > 0) {
+                r[R_NH3] -= FERT_USE * e * dt;
+                r[R_FOOD] += d->fx[R_FOOD] * FERT_BOOST * e * dt;
+            }
+        }
     }
     for (int k = R_AIR; k <= R_FOOD; k += (k == R_AIR ? 1 : 3))   /* air, water, food */
         r[k] -= (float)C.pop * .02f * dt;
@@ -480,24 +735,73 @@ static void step(float dt)
     for (int k = R_AIR; k <= R_FOOD; k += (k == R_AIR ? 1 : 3))
         if (r[k] <= 0)
             C.short_of = k;
-    for (int k = 0; k < R_PARTS; k++)
-        r[k] = r[k] < 0 ? 0 : r[k] > (float)C.cap ? (float)C.cap : r[k];
-    if (C.short_of >= 0) {
-        if (was_short < 0)
+    /* Full stores waste what's made, but nothing already kept is lost. */
+    for (int k = 0; k < RES; k++) {
+        if (r[k] < 0)
+            r[k] = 0;
+        float most = C.cap[k] > before[k] ? C.cap[k] : before[k];
+        if (r[k] > most)
+            r[k] = most;
+    }
+
+    /* Cold: short of power for a while, and buildings begin to freeze. */
+    bool was_freezing = C.freezing;
+    C.cold = ratio < 1 ? C.cold + dt : 0;
+    C.freezing = C.cold > COLD_SECONDS;
+    if (C.freezing) {
+        if (!was_freezing)
+            tell("POWER IS SHORT: THE COLD IS GETTING IN", true);
+        C.freeze += dt;
+        if (C.freeze >= FREEZE_GAP) {
+            C.freeze = 0;
+            int can[MAX_B], nc = 0;
+            for (int n = 0; n < C.nb; n++)
+                if (C.b[n].on && kinds[C.b[n].kind].power < 0 && !(C.b[n].flags & F_FROZEN))
+                    can[nc++] = n;
+            if (nc) {
+                struct building *b = &C.b[can[pick(nc)]];
+                b->flags |= F_FROZEN;
+                char m[64];
+                snprintf(m, sizeof m, "THE %s HAS FROZEN", kinds[b->kind].name);
+                tell(m, true);
+                ev_freeze++;
+            }
+        }
+    } else
+        C.freeze = 0;
+
+    /* Leaks, now and then, in a habitat or a tank. */
+    if (rnd() < dt / (float)LEAK_SECONDS) {
+        int can[MAX_B], nc = 0;
+        for (int n = 0; n < C.nb; n++)
+            if (kinds[C.b[n].kind].leaks && !(C.b[n].flags & F_LEAK))
+                can[nc++] = n;
+        if (nc) {
+            struct building *b = &C.b[can[pick(nc)]];
+            b->flags |= F_LEAK;
+            tell(b->kind == DOME ? "A HABITAT IS LEAKING AIR" : "A TANK IS LEAKING METHANE", true);
+            ev_leak++;
+        }
+    }
+
+    /* People: short of air, water or food, or cold, and they begin to die. */
+    float grow_rate = C.morale < 20 ? 0 : C.morale < 40 ? .5f : 1;
+    if (C.short_of >= 0 || C.freezing) {
+        if (C.short_of >= 0 && was_short < 0)
             tell(C.short_of == R_AIR ? "AIR IS RUNNING OUT" : C.short_of == R_WATER ? "NO WATER LEFT" : "NO FOOD LEFT",
                  true);
         if (C.grow > 0)
             C.grow = 0;
-        C.grow -= dt;
+        C.grow -= dt * (C.freezing ? 2 : 1);
         if (C.grow < -STARVE_SECONDS && C.pop > 0) {
             C.pop--;
             C.grow = 0;
             tell("A COLONIST HAS DIED", true);
         }
-    } else if (C.beds > C.pop && r[R_AIR] > 20 && r[R_WATER] > 20 && r[R_FOOD] > 20) {
+    } else if (C.beds > C.pop && r[R_AIR] > 20 && r[R_WATER] > 20 && r[R_FOOD] > 20 && grow_rate > 0) {
         if (C.grow < 0)
             C.grow = 0;
-        C.grow += dt;
+        C.grow += dt * grow_rate;
         if (C.grow > GROW_SECONDS) {
             C.grow = 0;
             C.pop++;
@@ -505,7 +809,45 @@ static void step(float dt)
         }
     } else if (C.grow < 0)
         C.grow = 0;
+
+    /* Morale: room, homes away from industry, greenery, and no trouble. */
+    float target = 80;
+    if (C.beds > 0 && (float)C.pop > (float)C.beds * .8f)
+        target -= 30 * ((float)C.pop / (float)C.beds - .8f) / .2f;
+    target -= (float)(homes_by_industry * 8 < 30 ? homes_by_industry * 8 : 30);
+    target += (float)(greenhouses * 2 < 10 ? greenhouses * 2 : 10);
+    if (C.short_of >= 0)
+        target -= 25;
+    if (C.freezing)
+        target -= 25;
+    if (storm)
+        target -= 5;
+    target = target < 0 ? 0 : target > 100 ? 100 : target;
+    C.morale += (target - C.morale) * (dt / 20 < 1 ? dt / 20 : 1);
+
+    /* Accidents: a risky plant by a flame may blow up. One at most a step. */
+    for (int n = 0; n < C.nb; n++)
+        if (C.b[n].on && near_flame[n] && rnd() < dt / BLAST_SECONDS) {
+            blow_up(n);
+            break;
+        }
+
     C.t += dt;
+    if (C.t >= (double)C.hist_n * DAY_SECONDS / 4)
+        sample();
+}
+
+/* Mend a frozen or leaking building: 0 done, 1 nothing to mend, 2 not enough parts. */
+static int mend(int n)
+{
+    struct building *b = &C.b[n];
+    if (!(b->flags & (F_FROZEN | F_LEAK)))
+        return 1;
+    if (C.res[R_PARTS] < FIX_COST)
+        return 2;
+    C.res[R_PARTS] -= FIX_COST;
+    b->flags = 0;
+    return 0;
 }
 
 /* ---- Saving: Home/Settings/Oceanus/<name>.colony ----

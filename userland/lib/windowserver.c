@@ -571,6 +571,17 @@ int gs_window_text_areas(struct gs_window *w, const struct ws_text_area *areas, 
     return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
 }
 
+int gs_window_scroll_strips(struct gs_window *w, const struct ws_text_area *strips, u32 count)
+{
+    struct ws_text_areas m;
+    memset(&m, 0, sizeof(m));
+    m.kind = WINDOWSERVER_SCROLL_STRIPS;
+    m.window = w->number;
+    m.count = count < WS_TEXT_AREAS_MAX ? count : WS_TEXT_AREAS_MAX;
+    memcpy(m.areas, strips, m.count * sizeof(*strips));
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
 int gs_window_open_menus(struct gs_window *w)
 {
     return post_window(WINDOWSERVER_OPEN_MENUS, w, NULL);

@@ -96,6 +96,10 @@ struct tbp_drawing {
     void (*field_ends)(int row, int col, int cols, int look);
     void (*line_number)(int row, int col, int width, const char *number);
     void (*character)(int row, int col, int span, u32 ch, int look);
+    /* Graphics: the scroll pill, in points in the window's surface;
+     * `alpha` 1 to 255 as it fades; `glow` 0, or the person's colour
+     * (0xRRGGBB) to glow in while the system key is held. Text: nothing. */
+    void (*scroll_pill)(float x, float y, float w, float h, int alpha, u32 glow);
 };
 extern const struct tbp_drawing *tbp;    /* the back end in use */
 extern const struct tbp_drawing tbp_text_drawing;
@@ -160,6 +164,8 @@ struct tb_control {
     int widths[8], ncolumns;
     struct list_row *items;
     int count, room, top;
+    bool by_hand;                   /* scrolled by the wheel: top stays put until... */
+    int hand_value;                 /* ...the highlight moves from this row */
     bool icons;                     /* tb_list_icons */
     bool icon_grid;                 /* tb_list_icon_grid */
     bool clickable_headers;
@@ -178,6 +184,13 @@ struct tb_control {
      * click can find it (in the cells of the window's own surface) */
     int at_row, at_column, at_rows, at_columns;
     bool fit;                       /* made with 0 columns: fits its names */
+    /* graphics: the scroll pill of a list or text area (tbc_pill_alpha) */
+    bool pill_seen;                 /* painted before */
+    u64 pill_at;                    /* when its view last moved (gs_uptime) */
+    u64 pill_view, pill_content;    /* what it showed then */
+    int pill_row, pill_col, pill_rows, pill_cols;   /* where it was last painted (0 rows: not) */
+    u64 pill_total, pill_first, pill_shown;         /* rows in all, above, shown (0 total: unknown) */
+    bool pill_hover;                /* the pointer is over its strip */
 };
 
 struct tb_window {
@@ -198,6 +211,7 @@ struct tb_window {
     int zoom_rows, zoom_columns;    /* tb_set_zoom_size; 0 the screen */
     char *keep;                     /* tb_keep_place_as, or NULL */
     char *file;                     /* tb_window_file, or NULL */
+    bool pills_glow;                /* the system key is held over it: every pill shows */
     char *claimed;                  /* the file claimed for it, as given, or NULL */
     bool held;                      /* the file is another program's: read only */
     bool tell_held;                 /* say so once, when it's first shown */
@@ -271,6 +285,42 @@ void tbt_paint(tb_text *t, int row, int column, int rows, int columns);
  * pointer moving there while the press is held. */
 void tbt_click(tb_text *t, int row, int column, int mods, bool right);
 void tbt_drag(tb_text *t, int row, int column, bool right);
+bool tbt_wheel(tb_text *t, int rows);          /* scroll by hand; true if it moved */
+bool tbc_list_wheel(tb_control *list, int rows);
+/* The scroll pill (controls.c). tbc_pill_alpha: how strongly a list's or
+ * text area's pill shows now (0: not at all), noting its view and
+ * content (with its size); it shows for a second after either changes, or after it's
+ * first painted, then fades. tbc_pill_draw: draws it if there's more
+ * than shows. The event loops wait no longer than tbc_pill_wait, and
+ * tbc_pill_tick asks for the paint when it's due. */
+int  tbc_pill_alpha(tb_control *c, u64 view, u64 content);
+void tbc_pill_draw(tb_control *c, int row, int col, int rows, int cols, u64 total, u64 first,
+                   u64 shown, int alpha);
+u64  tbc_pill_wait(void);
+void tbc_pill_tick(void);
+/* Where a control's pill is, in points (pill.c); false if it has none
+ * now (nothing to scroll). `big` while glowing. */
+struct tbc_pill_place { float x, w, track_y, track, y, len; };
+bool tbc_pill_place(tb_control *c, bool big, struct tbc_pill_place *p);
+/* The pill and its strip, with the mouse (pill.c). tbs_input takes the
+ * input it uses (a press on a strip, the drag that follows, hover and
+ * the system key) and returns true; tbs_wait and tbs_tick keep paging
+ * while the button is held. tbs_strips lists a window's strips for the
+ * window server. */
+struct ws_text_area;
+bool tbs_input(struct tbx_input *in);
+u32  tbs_glow_colour(void);         /* the person's colour, 0xRRGGBB */
+u64  tbs_wait(void);
+void tbs_tick(void);
+int  tbs_strips(tb_window *w, struct ws_text_area *out, int max);
+void tbs_forget(tb_control *c, tb_window *w);   /* going away: let go of it */
+/* Text areas, for the pill: its rows counted (pill_total and so on
+ * filled in), and putting row `n` at the top. */
+void tbt_pill_count(tb_text *t);
+void tbt_top_row(tb_text *t, u64 n);
+/* Lists: put row (or row of icons) `n` at the top. */
+void tbc_list_top_line(tb_control *l, u64 n);
+bool tbw_wheel(tb_window *w, int row, int col, int down);   /* what's under the pointer scrolls */
 
 void tbw_paint(void);               /* windows, then any alert, into the grid */
 int  tbw_key(int key, tb_event *e); /* 0 not used, 1 used, 2 used and *e filled */
@@ -325,7 +375,10 @@ enum { TBX_NOTHING, TBX_KEY, TBX_REDRAW, TBX_QUIT, TBX_STOPPING,
        /* graphics, drag and drop: */
        TBX_MOVED,                 /* the pointer moved while a press is held */
        TBX_LET_GO,                /* the press was let go */
-       TBX_DRAG_OVER, TBX_DRAG_LEFT, TBX_DROP, TBX_DRAG_DONE };
+       TBX_DRAG_OVER, TBX_DRAG_LEFT, TBX_DROP, TBX_DRAG_DONE,
+       TBX_WHEEL,                 /* the wheel turned over `window`: row, col, wheel_x, wheel_y */
+       TBX_HOVER,                 /* the pointer over a scroll strip of `window` (key 1, x, y) or off (0) */
+       TBX_SYSTEM_KEY };          /* the system key held over `window` (key 1) or not (0) */
 struct tbx_input {
     int kind;
     int key;                      /* TBX_KEY */
@@ -335,6 +388,7 @@ struct tbx_input {
     int x, y;                     /* graphics: where the pointer is, in points in the surface */
     int mods;                     /* graphics: GS_MOD_ keys held */
     int how;                      /* TBX_DROP, _DRAG_DONE: TB_DRAG_ */
+    int wheel_x, wheel_y;         /* TBX_WHEEL: clicks across and down (right and down +) */
 };
 /* The system key held, or Ctrl-Alt where it can't be used. */
 #define TBX_COMMAND_MODS(m) (((m) & 8) || (((m) & 2) && ((m) & 4)))

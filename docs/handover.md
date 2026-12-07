@@ -1,6 +1,6 @@
 # GS/OS 64: Handover
 
-Paste this into a new chat to carry on. Last updated 7 Dec 2026 (03:45). Read this top part first; it points to the rest. Older detail is further down.
+Paste this into a new chat to carry on. Last updated 7 Dec 2026 (12:05). Read this top part first; it points to the rest. Older detail is further down.
 
 ## Start here
 
@@ -20,13 +20,16 @@ Phase 4 (the desktop), stage 6 (windows), piece 4 (two copies safely, the Scrap,
 4. Document windows claim their files: done, accepted by Paul 7 Dec (desktop-spec, "bit 4 built").
 5. **Next: one GUI copy per person; `open` hands the running copy the file's id.** Unblocked: the UUID index is done.
 
-After step 5: step 6, the Scrap (copy and paste between programs); step 7, GS/Term in windows (built); piece 5, the rest of the look (scroll bars among it).
+After step 5: step 6, the Scrap (copy and paste between programs); step 7, GS/Term in windows (built); piece 5, the rest of the look.
+
+**Done ahead of bit 5: scroll bars** (Paul, 7 Dec 2026, brought forward from piece 5; desktop-spec, "Scroll bars"). Three bits, built and merged 7 Dec, accepted by Paul ("perfect", 7 Dec ~12:05), not committed at 12:05: 1, the wheel scrolls; 2, the pill shows where you are; 3, grabbing it (hover shows it; drag it; click above or below for a page; hold the system key and every pill in the window glows in your colour). Decided: the Toolbox draws a pill on every list and text area that scrolls (not the window server's frame); the wheel scrolls what's under the pointer, back windows too; the pill shows while scrolling and fades, and flashes when a list or text first appears. Possible later: sideways scrolling (GS Edit with wrap off). Desktop test driver: `build/scroll-bit3/desk.py` (screenshots: send `screendump` without waiting when timing matters; the pill lasts 1.3 seconds; `sendkey meta_l 3000` holds the system key). **Then back to step 5, bit 5.**
 
 ## Next chat: step 5, bit 5 (one GUI copy per person)
 
 - **Bit 4 is built** (desktop-spec, "Piece 4, step 5, bit 4 built"): `tb_window_file` claims the file and returns `GS_ERR_BUSY` if another program has it; `tb_window_read_only(w)`; the Toolbox shows a message box once; GS Edit greys Save and claims before reading. Paul changed question 62: nothing shows when the other copy lets go.
+- **Scroll bars came in between** (desktop-spec, "Scroll bars"): new window server events `WS_WHEEL`, `WS_HOVER`, `WS_SYSTEM_KEY` (numbers 18 to 20) and message `WINDOWSERVER_SCROLL_STRIPS` (36); the Toolbox's `pill.c`. Bit 5's new window server messages take the next free numbers after those.
 - **What bit 5 is** (questions 63, 67, 68; desktop-spec, "Piece 4, step 5: the rest of the decisions"): letterbox names `PERSON-UUID/APP-UUID`; `open` hands the running copy the file's id in a letter (`gs_open_id` opens it; `gs_task_info.app` says which app a task is); `open GS Edit` with no file brings its front window forward. Until then, `open` starts a second copy, which bit 4 makes safe.
-- **Tools:** `claimtest` (in the tree) holds claims; `build/step5-bit4/` has the serial and desktop test scripts (`t1.py` to `t4.py`, `dtest.py`, `dsetup.py` for a Desktop-mode disk).
+- **Tools:** `claimtest` (in the tree) holds claims; `build/step5-bit4/` has the serial test scripts (`t1.py` to `t4.py`); `build/scroll-bit3/desk.py` is the best desktop driver (serial for commands, VNC for clicks, drags and the wheel, the monitor for keys and screenshots; `dsetup.py` makes a Desktop-mode disk: point both at your copy).
 
 Paste to start it:
 
@@ -45,13 +48,14 @@ Paste to start it:
 
 - **People and groups as ids** (disk format 4): "People and groups as UUIDs: done"; design-notes, "People and groups are ids".
 - **The UUID index, bits 1 to 5** (disk format 5): a B-tree on each disk (file id, owner and group records), rebuilt if a change is cut short; open by id (`gs_open_id`, `GS_OPEN_BY_ID`); where an open file is now (`gs_info_open`); saves follow the file's id; `cat -i` shows ids; a JumpLink's id opens what it points to; everything a person owns (`gs_open_owned`); `addo user remove`. See "The UUID index: decisions", "Bit 4, opening by id" and "Bit 5, removing a person". Possible later: a System Settings page for removing people (on libgs `removal.h`); "everything a group has" for groups people make (`gsfs_held_next` with `GSFS_IX_GROUP` is ready).
+- **Scroll bars** (accepted 7 Dec): the wheel, the pill that shows and fades, hover, dragging, paging, and the system key making every pill glow in your colour. "Scroll bars" and its bits 1 to 3. Possible later: sideways scrolling.
 - **Step 5, bit 4: document windows claim their files** (accepted 7 Dec): "Piece 4, step 5, bit 4 built".
 - **addo**, admin power only when asked: `docs/addo-spec.md` (committed 832249e).
 - **JumpLinks, right-click menus, desktop backgrounds and a screen saver framework** (another session, committed e45533d).
 
 ## Other sessions working now
 
-At 03:45 on 7 Dec, uncommitted changes from other sessions were in the Makefile, `userland/savers/`, `docs/titan-spec.md` and `docs/designs/` (Oceanus). Step 5 bit 4's own uncommitted changes: `window.c`, `event.c`, `tb_private.h`, `toolbox.h`, `gsedit.c`. Merge around them.
+At 12:05 on 7 Dec (last commit 30a10d3), uncommitted: scroll bars (the window server's `windowserver.c`, `windowserver.h`, libgs `windowserver.c`; the Toolbox's new `pill.c`, `graphics.c`, `graphics_draw.c`, `text_draw.c`, `event.c`, `window.c`, `controls.c`, `textedit.c`, `tb_private.h`; the two docs), and another session's Oceanus work (`oceanus.c`, `oceanus/art.h`), `docs/rexrocket-spec.md` and a new `docs/video-milestones.md`. If they're still uncommitted when you start, merge around them.
 
 ## Testing on the Mac
 

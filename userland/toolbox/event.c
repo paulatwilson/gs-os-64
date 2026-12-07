@@ -234,7 +234,20 @@ int tbx_plain_key(int key)
 
 void tbe_modal_wait(u64 wait, struct tbx_input *in)
 {
-    tbx_wait(wait, in);
+    /* A scroll pill fading in a dialog wakes it, as TBX_NOTHING, so the
+     * dialog's loop paints again. */
+    u64 pill = tbc_pill_wait(), paging = tbs_wait();
+    if (paging < pill)
+        pill = paging;
+    tbx_wait(pill < wait ? pill : wait, in);
+    tbc_pill_tick();
+    tbs_tick();
+    if (tbs_input(in))                   /* the scroll pills, in dialogs too */
+        in->kind = TBX_NOTHING;
+    if (in->kind == TBX_WHEEL) {         /* a dialog's lists scroll as anywhere */
+        tbw_wheel(in->window, in->row, in->col, in->wheel_y);
+        in->kind = TBX_NOTHING;
+    }
     if (in->kind == TBX_KEY && (in->key & TBX_COMMAND)) {
         /* A dialog's fields take ^X ^C ^V and so on: the system key works too. */
         in->key = tbx_plain_key(in->key);
@@ -311,6 +324,8 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         }
         if (tbw_scroll_tick())           /* a text selection held past the edge */
             needs_paint = true;
+        tbc_pill_tick();                 /* a scroll pill to fade */
+        tbs_tick();                      /* or paging, the button held */
         tbx_paint_and_send();
 
         /* Wait for a key, but no longer than the next timer or the
@@ -321,6 +336,12 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         u64 scroll = tbw_scroll_wait();  /* a text selection held past the edge */
         if (scroll < wait)
             wait = scroll;
+        u64 pill = tbc_pill_wait();
+        if (pill < wait)
+            wait = pill;
+        u64 paging = tbs_wait();
+        if (paging < wait)
+            wait = paging;
         struct tbx_input in;
         tbx_wait(wait, &in);
         int key = in.key;
@@ -337,6 +358,13 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             e->kind = TB_EVENT_QUIT;
             return true;
         }
+        if (in.kind == TBX_WHEEL) {      /* the list or text under the pointer scrolls */
+            if (tbw_wheel(in.window, in.row, in.col, in.wheel_y))
+                needs_paint = true;
+            in.kind = TBX_NOTHING;
+        }
+        if (tbs_input(&in))              /* the scroll pills: hover, the system key, a press */
+            in.kind = TBX_NOTHING;
         if (in.kind == TBX_NOTHING) {    /* nothing in time */
             if (!forever && gs_uptime() >= give_up)
                 return true;             /* TB_EVENT_NONE */

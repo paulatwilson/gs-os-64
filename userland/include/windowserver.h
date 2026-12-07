@@ -108,6 +108,7 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_DRAG_ANSWER  24   /* program -> window server: struct ws_drag_answer */
 #define WINDOWSERVER_CONTEXT_MENU 25   /* program -> window server: struct ws_context_menu */
 #define WINDOWSERVER_TEXT_AREAS   26   /* program -> window server: struct ws_text_areas */
+#define WINDOWSERVER_SCROLL_STRIPS 36  /* program -> window server: struct ws_text_areas (Scroll strips) */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
@@ -367,6 +368,13 @@ struct ws_text_areas {
     struct ws_text_area areas[WS_TEXT_AREAS_MAX];
 };
 
+/* Scroll strips (Paul's choices, 7 Dec 2026): the right edges of a
+ * window's lists and text areas, where their scroll pills are, sent as
+ * text areas are (struct ws_text_areas, kind WINDOWSERVER_SCROLL_STRIPS).
+ * When the pointer comes over one, the window hears WS_HOVER with code
+ * the strip's number from 1 (x, y where); when it leaves, WS_HOVER with
+ * code 0. Not while a press is held. Up to WS_TEXT_AREAS_MAX. */
+
 /* Building a description (libgs): add menus and their items in order,
  * then hand it to gs_window_menus. Words longer than WS_MENU_TEXT_MAX
  * are cut short; past the limits, adding fails (-1). */
@@ -473,6 +481,15 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
                                           (code: the drag; x: WS_DRAG_NO, _MOVE or _COPY) */
 #define WS_KEY_UP      17              /* a key was let go (code: the USB key number), to the
                                           front window, so games can tell which keys are held */
+#define WS_HOVER       19              /* the pointer came over scroll strip `code` (from 1),
+                                          or left them all (code 0): see Scroll strips */
+#define WS_SYSTEM_KEY  20              /* to the window under the pointer: the system key (or
+                                          Ctrl-Alt) is held (code 1), or no longer, or the pointer
+                                          has left (code 0), so it can show its scroll pills */
+#define WS_WHEEL       18              /* the wheel turned over the inside at x, y, to the window
+                                          under the pointer, at the back too (Paul's choice A,
+                                          7 Dec 2026): chars[0] clicks across, chars[1] down
+                                          (each an i32; down and right are +) */
 
 #define WS_WINDOW_EVENTS_MAX 9
 struct ws_window_events {              /* fits a letter (GS_MESSAGE_MAX) */
@@ -545,6 +562,8 @@ int  gs_window_open_menus(struct gs_window *w);
 int  gs_window_context_menu(struct gs_window *w, const char *names, u32 disabled, u32 number);
 /* Where the pointer is an I-beam (ws_text_areas, above), in points. */
 int  gs_window_text_areas(struct gs_window *w, const struct ws_text_area *areas, u32 count);
+/* Where scroll pills are (Scroll strips, above), in points. */
+int  gs_window_scroll_strips(struct gs_window *w, const struct ws_text_area *strips, u32 count);
 /* Takes it off the screen and lets go of its pictures. */
 int  gs_window_close(struct gs_window *w);
 /* A letter from the window server: if it's window events, copies them

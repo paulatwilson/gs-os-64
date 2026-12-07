@@ -330,6 +330,12 @@ static void character(int row, int col, int span, u32 ch, int look)
     }
 }
 
+/* Text has no scroll pill: its lists and text areas show as before. */
+static void no_scroll_pill(float x, float y, float w, float h, int alpha, u32 glow)
+{
+    (void)x; (void)y; (void)w; (void)h; (void)alpha; (void)glow;
+}
+
 const struct tbp_drawing tbp_text_drawing = {
     .clear = clear,
     .cursor = tbx_cursor,
@@ -357,6 +363,7 @@ const struct tbp_drawing tbp_text_drawing = {
     .field_ends = field_ends,
     .line_number = line_number,
     .character = character,
+    .scroll_pill = no_scroll_pill,
 };
 
 const struct tbp_drawing *tbp = &tbp_text_drawing;

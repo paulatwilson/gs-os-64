@@ -448,6 +448,8 @@ struct window {
     struct bar *bar;                     /* its menus, or NULL (windowserver.h, "Menus") */
     u32  text_count;                     /* where the pointer is an I-beam (ws_text_areas) */
     struct ws_text_area text_areas[WS_TEXT_AREAS_MAX];
+    u32  strip_count;                    /* where its scroll pills are (Scroll strips) */
+    struct ws_text_area strips[WS_TEXT_AREAS_MAX];
 };
 
 static bool desktop;                     /* a desktop session is on */
@@ -2637,6 +2639,29 @@ static void draw_drag(i32 rx0, i32 ry0, i32 rx1, i32 ry1)
     }
 }
 
+/* The wheel goes to the window under the pointer, whether or not it's at
+ * the front, and it stays where it is. Not while its program has a dialog
+ * up (the dialog itself still scrolls). */
+static void desktop_wheel(i32 across, i32 down)
+{
+    i32 x = (i32)at_x, y = (i32)at_y;
+    if ((!across && !down) || y < pts(BAR_H))
+        return;
+    int part, i = window_at(x, y, &part);
+    u32 clicks[2] = { (u32)across, (u32)down };
+    if (i < 0) {
+        struct window *w = desktop_layer >= 0 ? &windows[desktop_layer] : NULL;
+        if (w && w->shown >= 0 && modal_for(w->task, desktop_layer) < 0 &&
+            x >= 0 && x < (i32)w->w && y >= w->y && y - w->y < (i32)w->h)
+            tell(w, WS_WHEEL, 0, x, y - w->y, clicks, 2);
+        return;
+    }
+    if (part != PART_INSIDE || modal_for(windows[i].task, i) >= 0)
+        return;
+    struct window *w = &windows[i];
+    tell(w, WS_WHEEL, 0, x - inside_x(w), y - inside_y(w), clicks, 2);
+}
+
 static void desktop_button(bool down, u16 button)
 {
     i32 x = (i32)at_x, y = (i32)at_y;
@@ -2841,9 +2866,99 @@ static void set_text_areas(const struct gs_message *m, const struct ws_text_area
     update_shape();
 }
 
+/* ---- Scroll strips and the system key (Paul's choices, 7 Dec 2026) ----
+ * The window under the pointer hears when the pointer comes over one of
+ * its scroll strips or leaves them (WS_HOVER), so its pill can show for
+ * grabbing; and while the system key (or Ctrl-Alt) is held, it hears
+ * WS_SYSTEM_KEY, so every pill it has shows, bigger and glowing. Windows
+ * are remembered by program and number, so a closed one is skipped. */
+
+static int hover_task = -1, glow_task = -1, hover_strip = -1;
+static u32 hover_number, glow_number;
+
+static void tell_again(int task, u32 number, u8 kind, u16 code)
+{
+    int i = task >= 0 ? find_window(task, number) : -1;
+    if (i >= 0)
+        tell(&windows[i], kind, code, 0, 0, NULL, 0);
+}
+
+/* The window under the pointer that may hear about it, or -1. */
+static int pointer_window(void)
+{
+    i32 x = (i32)at_x, y = (i32)at_y;
+    if (!desktop || !have_screen || drag.on || resizing >= 0 || dragging >= 0 ||
+        open_menu >= 0 || close_pressed >= 0 || y < pts(BAR_H))
+        return -1;
+    int part, i = window_at(x, y, &part);
+    if (i < 0 || part != PART_INSIDE || modal_for(windows[i].task, i) >= 0)
+        return -1;
+    return i;
+}
+
+static void update_hover(void)
+{
+    if (captured >= 0)
+        return;                      /* a press held (the pill being dragged): as it is */
+    int i = pointer_window(), strip = -1;
+    i32 px = 0, py = 0;
+    if (i >= 0) {
+        const struct window *w = &windows[i];
+        i32 s = scale();
+        px = ((i32)at_x - inside_x(w)) / s;
+        py = ((i32)at_y - inside_y(w)) / s;
+        for (u32 k = 0; k < w->strip_count && strip < 0; k++) {
+            const struct ws_text_area *a = &w->strips[k];
+            if (px >= a->x && py >= a->y && px < a->x + a->w && py < a->y + a->h)
+                strip = (int)k;
+        }
+    }
+    if (strip < 0)
+        i = -1;
+    int task = i >= 0 ? windows[i].task : -1;
+    u32 number = i >= 0 ? windows[i].number : 0;
+    if (task == hover_task && number == hover_number && strip == hover_strip)
+        return;
+    tell_again(hover_task, hover_number, WS_HOVER, 0);
+    hover_task = task;
+    hover_number = number;
+    hover_strip = strip;
+    if (i >= 0)
+        tell(&windows[i], WS_HOVER, (u16)(strip + 1), (i32)at_x - inside_x(&windows[i]),
+             (i32)at_y - inside_y(&windows[i]), NULL, 0);
+}
+
+static void update_glow(void)
+{
+    bool held = (mods & GS_MOD_SYSTEM) || ((mods & GS_MOD_CTRL) && (mods & GS_MOD_ALT));
+    int i = held ? pointer_window() : -1;
+    int task = i >= 0 ? windows[i].task : -1;
+    u32 number = i >= 0 ? windows[i].number : 0;
+    if (task == glow_task && number == glow_number)
+        return;
+    tell_again(glow_task, glow_number, WS_SYSTEM_KEY, 0);
+    glow_task = task;
+    glow_number = number;
+    if (i >= 0)
+        tell(&windows[i], WS_SYSTEM_KEY, 1, 0, 0, NULL, 0);
+}
+
+static void set_strips(const struct gs_message *m, const struct ws_text_areas *t)
+{
+    int i = find_window(m->from_task, t->window);
+    if (i < 0)
+        return;
+    struct window *w = &windows[i];
+    w->strip_count = t->count < WS_TEXT_AREAS_MAX ? t->count : WS_TEXT_AREAS_MAX;
+    memcpy(w->strips, t->areas, w->strip_count * sizeof(t->areas[0]));
+    update_hover();
+}
+
 static void desktop_moved(void)
 {
     update_shape();
+    update_hover();
+    update_glow();
     i32 x = (i32)at_x, y = (i32)at_y;
     if (drag.on) {
         drag_moved();
@@ -3139,6 +3254,13 @@ static void window_letter(const struct gs_message *m, u32 kind)
             set_text_areas(m, &t);
         }
         break;
+    case WINDOWSERVER_SCROLL_STRIPS:
+        if (m->length >= sizeof(struct ws_text_areas)) {
+            struct ws_text_areas t;
+            memcpy(&t, m->data, sizeof(t));
+            set_strips(m, &t);
+        }
+        break;
     case WINDOWSERVER_CONTEXT_MENU:
         if (m->length >= sizeof(struct ws_context_menu)) {
             struct ws_context_menu c;
@@ -3272,8 +3394,12 @@ static void handle(const struct gs_input_event *e)
             damage_open();
             break;
         }
-        if (!have_screen || desktop)
-            break;                    /* scrolling comes with scroll bars */
+        if (desktop && have_screen) {
+            desktop_wheel(e->x, e->y);
+            break;
+        }
+        if (!have_screen)
+            break;
         printf(C_GREY "  [windowserver] wheel %d across, %d down" C_RESET "\n", (int)e->x, (int)e->y);
         break;
     case GS_INPUT_KEY_DOWN:
@@ -3287,6 +3413,7 @@ static void handle(const struct gs_input_event *e)
             mod_keys |= (u8)(1u << (e->code - 0xe0));
             update_mods();
             drag_keys_changed();
+            update_glow();
             break;
         }
         key(e->code, false);
@@ -3299,6 +3426,7 @@ static void handle(const struct gs_input_event *e)
             mod_keys &= (u8)~(1u << (e->code - 0xe0));
             update_mods();
             drag_keys_changed();
+            update_glow();
         }
         /* The front window hears keys being let go, so a game can
          * tell which are held (tb_key_held). Not while a menu or a

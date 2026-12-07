@@ -549,7 +549,7 @@ Pieces, in order: shared memory; the window server stacking plain windows; the T
   6. The Scrap program.
   7. GS/Term in windows: a copy of each shell's output, one window per shell, Shell and Edit menus, Paste; Desktop mode opens one at login.
   8. Tidy up: the "This needs the desktop" note, docs, Project copies, the live design doc.
-- To ask in piece 4: the scroll bars count as part of the frame (question 8), so the window server would draw them; how they look and how the program tells the server what's scrolled.
+- To ask in piece 4: the scroll bars count as part of the frame (question 8), so the window server would draw them; how they look and how the program tells the server what's scrolled. *Changed 7 Dec 2026: the Toolbox draws them, on every list and text area (see "Scroll bars").*
 
 ### Piece 1 done (6 Dec 2026): shares
 
@@ -1222,6 +1222,69 @@ Paul's design: the Toolbox does it all, always up to date, so logout, shutdown, 
 - **No new kernel calls.** The start-up code keeps `argc` and `argv` in `gs_argc` and `gs_argv`; libgs settings gained `gs_settings_name_at`.
 - **Tested in QEMU** (a test disk): GS/Edit with a file, a GS/Term window, Scout's Main Drive and Apps windows, then QEMU quit outright: all four came back. Closing GS/Edit and a Scout window took them out of the list (GS/Edit ended, its memory freed). The Apps view came back as the Apps view.
 - Known: windows come back in a different order front to back. A program stopped from the task menu comes back next time, like a crash.
+
+## Scroll bars (7 Dec 2026)
+
+Brought forward from piece 5 (Paul, 7 Dec 2026: "I am finding it limiting without them"), ahead of step 5 bit 5. The design was only "a slim pill over the content, no arrows" (design-notes, "Windows"). In three bits: 1, the wheel scrolls; 2, the pill shows where you are; 3, dragging the pill and clicking above or below it. Sideways later. Graphics only: text mode stays byte for byte the same.
+
+- **Question 1: the Toolbox draws a pill on every list and text area that scrolls** (A), over the content. Every scrolling area gets one, dialogs too (the Open dialog has two lists), with no new messages to the window server. **This replaces the earlier plan** (Stage 6, "To ask in piece 4") of scroll bars as part of the frame, drawn by the window server. Chosen over one per window in the frame (a dialog's second list gets none; the program keeps telling the server where it's scrolled) and over both (two lots of code drawing the same thing).
+- **Question 2: the wheel scrolls what's under the pointer, at the back too** (A), without bringing the window forward, as macOS does. Chosen over only the front window and over the window coming forward first.
+- Settled without asking: 3 rows a wheel click (a row of icons at a time in Scout's icon view); the wheel does nothing over things that don't scroll.
+
+### Scroll bars, bit 1 built (7 Dec 2026): the wheel scrolls
+
+Paul accepted the scroll bars (7 Dec 2026, "perfect"). Changed: the window server (`windowserver.c`, `windowserver.h`) and the Toolbox (`graphics.c`, `event.c`, `window.c`, `controls.c`, `textedit.c`, `tb_private.h`). Patch, scripts and screenshots in `build/scroll-bit1/`.
+
+- **The window server** (`desktop_wheel`): the wheel turning over a window's inside sends `WS_WHEEL` to that window (x, y where; `chars[0]` clicks across, `chars[1]` down), front or back, the desktop layer too. Not to a program's windows while it has a dialog up; the dialog itself gets it. It used to drop the wheel ("scrolling comes with scroll bars").
+- **The Toolbox:** `WS_WHEEL` becomes `TBX_WHEEL`; the main loop and every dialog and alert loop (`tbe_modal_wait`) hand it to `tbw_wheel`, which finds the list or text area under the pointer: `tbc_list_wheel` or `tbt_wheel`. Programs see nothing: no new event.
+- **Scrolled by hand stays put.** Lists used to scroll back to the highlight, and text areas to the cursor, at every paint. Now, once scrolled by the wheel, the view stays until the highlight or cursor moves, or the text changes (then it shows them, as before). A text area stops at the last row at the bottom; a list at its last item.
+
+Tested in QEMU (1280 by 800, a Desktop-mode test disk; `build/scroll-bit1/`, `desk.py` drives it: serial for commands, VNC for the pointer and wheel): GS Edit with System/File Types (166 lines) scrolled down and up, and to the end, the last line at the bottom (`w1-down5.png`, `w3-bottom.png`); scrolled away from the cursor, a Down key brought it back (`x0`, `x1`); Scout's list of System/Commands down 3 rows and to the end, the highlight left out of sight (`x2`, `x3`); GS Edit at the back, under Scout, scrolled while Scout stayed in front (`x4`); the Open dialog's list of System scrolled to its end (`z1-system-down3.png`). Text unchanged: the 27 Toolbox text runs byte for byte the same, no checker errors. Merged into Paul's folder (none of the eight files had changed since the copy); it builds cleanly.
+
+Known (bit 1): GS/Term windows don't scroll with the wheel (GS/Term isn't a Toolbox program; its scrollback is its own). A window with a painter of its own (a game) gets nothing from the wheel yet.
+
+### Scroll bars, bit 2 built (7 Dec 2026): the pill
+
+Paul accepted the scroll bars (7 Dec 2026, "perfect"). Changed: the Toolbox only (`controls.c`, `textedit.c`, `event.c`, `graphics_draw.c`, `text_draw.c`, `tb_private.h`). Patch, scripts and screenshots in `build/scroll-bit2/`.
+
+Decided (7 Dec 2026, Paul):
+
+- **Question 3: the pill shows while scrolling, then fades** (B), as macOS does by default. Chosen over always showing whenever there's more (simplest, always a hint) and over showing while the pointer is over the area.
+- **Question 4: it also flashes when a list or text first appears, and whenever the view moves, by keys as well as the wheel** (A): opening a window, a new folder, Down past the bottom, Page Down. Chosen over the wheel only and over no flash on opening.
+- Settled without asking (Paul may change them): it stays 1 second after the last move, then fades over 0.3 seconds; 6 points wide, round ended, 2 points in from the right edge, never shorter than 20 points; light grey (#c8c8d4) at about 60%.
+
+How it works:
+
+- **When:** each list and text area remembers what it last showed (its top row, and its content and size: a list's count, a text area's rows and width) and when that changed (`tbc_pill_alpha`, `controls.c`). For a second after a change, or after it's first painted or given new text (`tb_text_set`), the pill shows; then it fades. Nothing needs to tell it the view moved: the paint notices, so keys, the wheel, Find and anything else all count.
+- **Where:** `tbc_pill_draw` works out where the shown part sits in the whole (rows for a list, rows of icons in an icon grid, wrapped rows for text) and asks the back end to draw it: `scroll_pill` in the graphics back end; nothing in text, so text is drawn exactly as before. A text area counts its wrapped rows only while the pill shows, and keeps the count until the text, the width or the top changes.
+- **The fade:** the event loops (the main one, and every dialog and alert loop through `tbe_modal_wait`) wait no longer than the next pill frame (`tbc_pill_wait`), then ask for a paint (`tbc_pill_tick`), about 30 a second while it fades. Windows whose drawing didn't change aren't redrawn, as before.
+- The little "more above" and "more below" arrows on lists stay.
+
+Tested in QEMU (1280 by 800, `build/scroll-bit2/`): GS Edit opening System/File Types: the pill flashed at the top right and was gone 2 seconds later (`open-flash.png`); the wheel: the pill showed, then faded (`p2-wheel.png`, `p3-gone.png`); Page Down: the pill showed (`p4-pagedown.png`); Scout's list, the wheel: the pill beside the arrows (`p5-scout-wheel.png`); the Open dialog going into System: the pill flashed (`p7-system-flash.png`). Text unchanged: the 27 Toolbox text runs byte for byte the same, no checker errors. Merged into Paul's folder (none of the six files had changed since the copy; another session's Oceanus work in progress alongside); it builds cleanly.
+
+Known: on a highlighted list row the pill sits over the row's right end. A very long text (megabytes) is counted again on each move while the pill shows; fine for now, to measure if it's ever slow.
+
+### Scroll bars, bit 3 built (7 Dec 2026): grabbing the pill
+
+Paul accepted the scroll bars (7 Dec 2026, "perfect"). Changed: the window server (`windowserver.c`, `windowserver.h`, libgs `windowserver.c`) and the Toolbox (new `pill.c`; `controls.c`, `textedit.c`, `event.c`, `graphics.c`, `graphics_draw.c`, `text_draw.c`, `window.c`, `tb_private.h`). Patch, script and screenshots in `build/scroll-bit3/`.
+
+Decided (7 Dec 2026, Paul):
+
+- **Question 5: the pill appears when the pointer comes near the right edge** of a list or text area, and stays while it's there (A), as on macOS. Chosen over a press working on the hidden pill and over grabbing it only while it shows.
+- **Paul's twist: hold the system key** (Command, or Ctrl-Option) and the pills grow and glow in your colour (the one in System Settings, as the windows' glow), so they're easy to find.
+- **Question 6: it shows every pill in the window under the pointer** (A), for as long as the key is held. Chosen over only the pill near the pointer and over both.
+- **Question 7: a click above or below the pill moves a page** that way (A), keeping a line in sight; holding the button keeps paging until the pill reaches the pointer, as the IIgs and classic Mac OS did. Chosen over jumping to the spot and over a page or, with Option, a jump.
+- Settled without asking: the strip that takes a press is the right-most 12 points; the glowing pill is 10 points wide; paging repeats after 0.4 seconds, then every 0.08. A press on the strip of a list or text with nothing to scroll goes to the list or text as before.
+
+How it works:
+
+- **Scroll strips** (`windowserver.h`): the Toolbox tells the window server where each window's strips are (`WINDOWSERVER_SCROLL_STRIPS`, as text areas are for the I-beam; `gs_window_scroll_strips`). The window under the pointer hears `WS_HOVER` when the pointer comes over one (code: which, from 1) or leaves (0), not while a press is held.
+- **The system key:** the window under the pointer hears `WS_SYSTEM_KEY` (1) while the system key or Ctrl-Alt is held, and (0) when it's let go or the pointer moves to another window.
+- **The Toolbox** (`pill.c`): hover keeps that pill showing; the system key keeps every pill in the window showing, bigger and glowing (`tbs_glow_colour` reads `colour =` from the person's System Settings). A press on a strip (`tbs_input`, in the main loop and every dialog's) drags the pill or pages, through `tbc_list_top_line` and `tbt_top_row`, so the view stays where it's put, as with the wheel. Where the pill is, in points, is worked out in one place (`tbc_pill_place`), for drawing and for the mouse alike. The back end's `scroll_pill` now takes points and the glow colour.
+
+Tested in QEMU (1280 by 800, `build/scroll-bit3/r1.py`): GS Edit with System/File Types: the pointer over the right edge, the pill still showing 2.5 seconds later (`r0`); dragging it down (`r1`, the view following); a click above it, a page up (`r2`); holding below it, paging to the end (`r3`); the pointer moved away, faded (`r4`); the system key held: the pill bigger and glowing blue, alice's colour (`r5`), and back to normal after (`r6`). Scout's list: the pill on hover, dragged to the end (`r8`); the system key over Scout: its pill glowing, GS Edit's behind it not (`r9`). Text unchanged: the 27 Toolbox text runs byte for byte the same, no checker errors (`build/test-tools/host/stub.c` gained a stand-in for `gs_settings_colour`). Merged into Paul's folder; it builds cleanly.
+
+Known: the pill shows and works in Toolbox windows only (GS/Term and painted windows have none). A click at the far right of a long list's row, in the strip, scrolls rather than picking the row. The colour is read when the system key goes down, so a change in System Settings shows the next time.
 
 ## The setup assistant (7 Dec 2026)
 

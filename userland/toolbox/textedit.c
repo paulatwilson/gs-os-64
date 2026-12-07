@@ -47,6 +47,16 @@ struct tb_text {
     usize top, top_line;        /* the first row shown, and its line */
     usize lines;                /* newlines + 1 */
     int left;                   /* columns scrolled off the left (no wrap) */
+    int view_rows, view_width;  /* as last painted (0 before) */
+    /* Scrolled by hand (the wheel): the view stays put, not following the
+     * cursor, until the cursor or the selection moves. */
+    bool by_hand;
+    usize hand_cursor, hand_anchor;
+    /* The scroll pill: rows in all and above the top, counted only while
+     * it shows, and kept until the text, the width or the top changes. */
+    bool rows_ok;
+    int rows_width;
+    usize rows_top, rows_all, rows_above;
     int goal_x;                 /* the column Up and Down aim for, or -1 */
     int flags, tab_width;
     /* undo */
@@ -481,6 +491,8 @@ static bool raw_insert(tb_text *t, usize pos, const char *s, usize n)
 {
     if (!make_room(t, n))
         return false;
+    t->by_hand = false;                  /* an edit: show it */
+    t->rows_ok = false;
     move_gap(t, pos);
     memcpy(t->buf + t->gap, s, n);
     if (t->flags & TB_TEXT_SINGLE_LINE)  /* a text field keeps to one line */
@@ -507,6 +519,8 @@ static void raw_delete(tb_text *t, usize pos, usize n)
 {
     usize end = pos + n;
     usize k = count_newlines(t, pos, end);
+    t->by_hand = false;                  /* an edit: show it */
+    t->rows_ok = false;
     if (t->cursor >= end) {
         t->cursor -= n;
         t->cursor_line -= k;
@@ -944,6 +958,117 @@ void tbt_drag(tb_text *t, int dr, int dc, bool right)
     changed_view(t);
 }
 
+/* Is there a row after the one starting at `p`? (A last line with no
+ * newline has no empty row after it; one with a newline has.) */
+static bool row_after(tb_text *t, usize p, int width, usize *next)
+{
+    struct row ri = layout(t, p, width);
+    usize len = length(t);
+    *next = ri.next;
+    if (ri.next == p)
+        return false;
+    return ri.next < len || (len > 0 && at(t, len - 1) == '\n');
+}
+
+/* For the scroll pill: rows in all, and above the top, at this width. */
+static void count_rows(tb_text *t, int width)
+{
+    if (t->rows_ok && t->rows_width == width && t->rows_top == t->top)
+        return;
+    usize p = 0, n = 0, above = 0, next;
+    for (;;) {
+        if (p == t->top)
+            above = n;
+        n++;
+        if (!row_after(t, p, width, &next))
+            break;
+        p = next;
+    }
+    t->rows_all = n;
+    t->rows_above = above;
+    t->rows_width = width;
+    t->rows_top = t->top;
+    t->rows_ok = true;
+}
+
+/* For the pill's mouse: rows counted at the width last painted. */
+void tbt_pill_count(tb_text *t)
+{
+    tb_control *c = t->control;
+    if (t->view_width < 1 || t->view_rows < 1)
+        return;
+    t->top = row_start(t, t->top, t->view_width);
+    count_rows(t, t->view_width);
+    c->pill_total = t->rows_all;
+    c->pill_first = t->rows_above;
+    c->pill_shown = (u64)t->view_rows;
+}
+
+/* Row `n` (counted from 0, wrapped rows) at the top, as far as the last
+ * row at the bottom; the view then stays put, as with the wheel. */
+void tbt_top_row(tb_text *t, u64 n)
+{
+    tbt_pill_count(t);
+    u64 last = t->rows_all > (usize)t->view_rows ? t->rows_all - (usize)t->view_rows : 0;
+    if (n > last)
+        n = last;
+    if (n != t->rows_above) {
+        /* From wherever is nearer: the top now, or the start. */
+        usize p, next;
+        u64 at;
+        if (n >= t->rows_above) {
+            p = t->top;
+            at = t->rows_above;
+        } else {
+            p = 0;
+            at = 0;
+        }
+        while (at < n && row_after(t, p, t->view_width, &next)) {
+            p = next;
+            at++;
+        }
+        set_top(t, p);
+        tbx_invalidate();
+    }
+    t->by_hand = true;
+    t->hand_cursor = t->cursor;
+    t->hand_anchor = t->anchor;
+}
+
+/* The wheel: `rows` down (up if less than 0), as far as the last row at
+ * the bottom. The view then stays put until the cursor moves or the
+ * text changes. Returns true if it moved. */
+bool tbt_wheel(tb_text *t, int rows)
+{
+    int shown = t->view_rows, width = t->view_width;
+    if (shown < 1 || width < 1 || (t->flags & TB_TEXT_SINGLE_LINE))
+        return false;
+    usize was = t->top;
+    t->top = row_start(t, t->top, width);
+    for (; rows < 0 && t->top > 0; rows++)
+        set_top(t, prev_row(t, t->top, width));
+    for (; rows > 0; rows--) {
+        /* Only if a row is hidden below the bottom one. */
+        usize p = t->top, next = p;
+        int i = 0;
+        while (i < shown && row_after(t, p, width, &next)) {
+            p = next;
+            i++;
+        }
+        if (i < shown)
+            break;
+        row_after(t, t->top, width, &next);
+        set_top(t, next);
+    }
+    t->by_hand = true;
+    t->hand_cursor = t->cursor;
+    t->hand_anchor = t->anchor;
+    if (t->top == was)
+        return false;
+    tbx_invalidate();
+    return true;
+}
+
 /* ---- Keys ---- */
 
 static int keys(tb_text *t, int key, tb_event *e)
@@ -1063,7 +1188,14 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
         return;
     int g = gutter(t, cols);
     int width = cols - g;
-    show_cursor(t, rows, width);
+    if (t->by_hand && t->cursor == t->hand_cursor && t->anchor == t->hand_anchor) {
+        t->top = row_start(t, t->top, width);   /* wrapping may have moved */
+    } else {
+        t->by_hand = false;
+        show_cursor(t, rows, width);
+    }
+    t->view_rows = rows;
+    t->view_width = width;
     tb_window *w = t->control->window;
     bool focused = tbw_focus(w) == t->control && tb_front_window() == w;
     bool greyed = t->control->disabled;
@@ -1121,6 +1253,16 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
         if (ri.next == p || (ri.end == len && ri.ends_line))
             break;
         p = ri.next;
+    }
+    if (!(t->flags & TB_TEXT_SINGLE_LINE)) {
+        /* Rows are counted only while the pill shows (or the mouse needs
+         * them: tbt_pill_count); otherwise "unknown". */
+        int alpha = tbc_pill_alpha(t->control, (u64)t->top, (u64)rows << 32 | (u64)width);
+        if (alpha > 0)
+            count_rows(t, width);
+        bool known = alpha > 0;
+        tbc_pill_draw(t->control, row, col, rows, cols, known ? (u64)t->rows_all : 0,
+                      known ? (u64)t->rows_above : 0, (u64)rows, alpha);
     }
 }
 
@@ -1191,6 +1333,8 @@ bool tb_text_set(tb_text *t, const char *text, usize len)
     t->lines = count_in(b, len) + 1;
     t->left = 0;
     t->goal_x = -1;
+    t->by_hand = t->rows_ok = false;
+    t->control->pill_seen = false;      /* new text: the pill shows there's more */
     forget_all(t);
     t->saved = state(t);
     t->merge = MERGE_NONE;

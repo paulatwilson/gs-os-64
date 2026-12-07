@@ -48,6 +48,8 @@ struct tbg_window {
     struct ws_size_rules rules;     /* as the window server has them */
     u32  text_count;                /* where the pointer is an I-beam, as it has them */
     struct ws_text_area text_areas[WS_TEXT_AREAS_MAX];
+    u32  strip_count;               /* its scroll strips, as it has them */
+    struct ws_text_area strips[WS_TEXT_AREAS_MAX];
 };
 
 static int box = -1;
@@ -316,6 +318,23 @@ static void send_text_areas(tb_window *w)
     }
 }
 
+/* Its scroll strips (pill.c), so the window server says when the pointer
+ * comes over one. Like text areas, known only once painted. */
+static void send_strips(tb_window *w)
+{
+    struct ws_text_area a[WS_TEXT_AREAS_MAX];
+    u32 n = (u32)tbs_strips(w, a, WS_TEXT_AREAS_MAX);
+    struct tbg_window *g = w->gfx;
+    if (n == g->strip_count && memcmp(a, g->strips, n * sizeof(a[0])) == 0)
+        return;
+    if (gs_window_scroll_strips(&g->gw, a, n) == GS_OK) {
+        g->strip_count = n;
+        memcpy(g->strips, a, n * sizeof(a[0]));
+    } else {
+        tbx_invalidate();               /* the window server is busy: again soon */
+    }
+}
+
 /* The menus its bar shows, to the window server: libgs sends only what
  * changed. Every shortcut is given, reserved letters too: on the desktop
  * they use the system key. */
@@ -394,6 +413,7 @@ void tbg_paint_and_send(void)
         tbw_surface(w, &rows, &cols);
         paint(w->gfx, rows, cols, w, w == front && !tba_up());
         send_text_areas(w);
+        send_strips(w);
     }
 
     /* The program brought a window forward itself (tb_show_window): say so. */
@@ -575,6 +595,28 @@ static bool take_news(struct tbx_input *in)
         held = false;
         in->kind = TBX_LET_GO;
         in->window = w;
+        return true;
+    case WS_HOVER:
+    case WS_SYSTEM_KEY:
+        if (is_alert || !w)
+            return false;
+        in->kind = e.kind == WS_HOVER ? TBX_HOVER : TBX_SYSTEM_KEY;
+        in->window = w;
+        in->key = e.code;
+        in->x = e.x / (i32)g->gw.scale;
+        in->y = e.y / (i32)g->gw.scale;
+        return true;
+    case WS_WHEEL:
+        if (is_alert || !w)
+            return false;
+        in->kind = TBX_WHEEL;
+        in->window = w;
+        in->row = e.y / (16 * (i32)g->gw.scale);
+        in->col = e.x / (8 * (i32)g->gw.scale);
+        in->x = e.x / (i32)g->gw.scale;
+        in->y = e.y / (i32)g->gw.scale;
+        in->wheel_x = (i32)e.chars[0];
+        in->wheel_y = (i32)e.chars[1];
         return true;
     case WS_MOVED:
         if (!held || is_alert)

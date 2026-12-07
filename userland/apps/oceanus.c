@@ -15,7 +15,9 @@
  * follows the pointer) and let go to build. Drag a tunnel to lay a line.
  * Drag the map to look round, or use the arrows. Right-click removes a
  * building (half its parts back). Click a building to see how it's doing.
- * Space pauses, 1 to 3 set the speed, Tab shows the whole map. */
+ * Space pauses, 1 to 3 set the speed, Tab shows the whole map, + and -
+ * (or the buttons in the map's corner) zoom the map in and out. The
+ * window can be made bigger with its grip or zoom box: it all scales. */
 #include "gs.h"
 #include "ink.h"
 #include "math.h"
@@ -33,19 +35,25 @@ static u32 ms;                             /* real time, for animation */
 static u32 title_ms;
 static bool music = true, show_map, background;
 
+/* The map's zoom: each map pixel is mz by mz points. */
+enum { MZ_MAX = 3 };
+static int mz = 1;
+static int view_w(void) { return (VW + mz - 1) / mz; }   /* the view, in map pixels */
+static int view_h(void) { return (VH + mz - 1) / mz; }
+
 /* The camera: the map point at the view's top left. */
 static int cam_x, cam_y;
 static void clamp_cam(void)
 {
-    if (cam_x > MW * T - VW) cam_x = MW * T - VW;
-    if (cam_y > MH * T - VH) cam_y = MH * T - VH;
+    if (cam_x > MW * T - view_w()) cam_x = MW * T - view_w();
+    if (cam_y > MH * T - view_h()) cam_y = MH * T - view_h();
     if (cam_x < 0) cam_x = 0;
     if (cam_y < 0) cam_y = 0;
 }
 static void look_at(int tx, int ty)
 {
-    cam_x = tx * T + T / 2 - VW / 2;
-    cam_y = ty * T + T / 2 - VH / 2;
+    cam_x = tx * T + T / 2 - view_w() / 2;
+    cam_y = ty * T + T / 2 - view_h() / 2;
     clamp_cam();
 }
 
@@ -72,8 +80,8 @@ static void fmt_rate(char *out, usize size, float v)
 static bool in_view(int x, int y) { return x >= VX && x < VX + VW && y >= VY && y < VY + VH; }
 static void tile_at(int x, int y, int *tx, int *ty)
 {
-    *tx = (x - VX + cam_x) / T;
-    *ty = (y - VY + cam_y) / T;
+    *tx = ((x - VX) / mz + cam_x) / T;
+    *ty = ((y - VY) / mz + cam_y) / T;
 }
 static int building_at(int tx, int ty)
 {
@@ -271,19 +279,28 @@ static void begin(void)
 
 static u32 pal32[PALETTE];
 
+/* Straight into the dots, inside the clip (the view's edge in dots). */
 static void draw_terrain(void)
 {
-    for (int py = 0; py < VH; py++) {
+    int vw = view_w(), vh = view_h();
+    if (cam_x + vw > MW * T) vw = MW * T - cam_x;
+    if (cam_y + vh > MH * T) vh = MH * T - cam_y;
+    int end = cx1 < dots_w ? cx1 : dots_w;
+    for (int py = 0; py < vh; py++) {
         const u8 *src = terr + (usize)(cam_y + py) * MW * T + cam_x;
         for (int r = 0; r < D; r++) {
             int row = oy + (VY + py) * D + r;
-            if (row >= dots_h)
+            if (row < cy0)
+                continue;
+            if (row >= dots_h || row >= cy1)
                 return;
-            u32 *p = dots + (usize)row * dots_stride + ox + VX * D;
-            for (int px = 0; px < VW; px++) {
+            u32 *line = dots + (usize)row * dots_stride;
+            int col = ox + VX * D;
+            for (int px = 0; px < vw && col < end; px++) {
                 u32 c = pal32[src[px]];
-                for (int k = 0; k < D; k++)
-                    *p++ = c;
+                for (int k = 0; k < D && col < end; k++, col++)
+                    if (col >= cx0)
+                        line[col] = c;
             }
         }
     }
@@ -356,13 +373,41 @@ static void outline(int x, int y, int w, int h, u32 c)
 
 static struct { int x, y, v, s; } haze[70];
 
+/* The zoom buttons, in the view's bottom right corner. */
+enum { ZB_Y = VY + VH - 18, ZB_W = 16 };
+static int zoom_box_x(int i) { return VX + VW - 4 - (2 - i) * (ZB_W + 2); }   /* 0: out, 1: in */
+
+static void draw_zoom_buttons(void)
+{
+    static const char *const glyph[2] = {"-", "+"};
+    for (int i = 0; i < 2; i++) {
+        int bx = zoom_box_x(i);
+        bool can = i ? mz < MZ_MAX : mz > 1;
+        fill(bx, ZB_Y, ZB_W, 14, RGBA(0x120d0a, 0xd0));
+        outline(bx, ZB_Y, ZB_W, 14, RGB(0x3a2c22));
+        words(bx + ZB_W / 2 - words_width(glyph[i], 1) / 2, ZB_Y + 4, glyph[i], 1, RGB(can ? 0xefe6d8 : 0x5f5048));
+    }
+    char s[8];
+    snprintf(s, sizeof s, "%dX", mz);
+    int lw = words_width(s, 1) + 8, lx = zoom_box_x(0) - 2 - lw;
+    fill(lx, ZB_Y, lw, 14, RGBA(0x120d0a, 0xd0));
+    words(lx + 4, ZB_Y + 4, s, 1, RGB(0xfdb827));
+}
+
 static void draw_map_view(void)
 {
     clip(VX, VY, VX + VW, VY + VH);
+    /* Zoomed: a map pixel is mz points, so draw with bigger dots, keeping
+     * the view's top left where it is. */
+    int save_d = D, save_ox = ox, save_oy = oy;
+    D = save_d * mz;
+    ox = save_ox + VX * save_d - VX * D;
+    oy = save_oy + VY * save_d - VY * D;
+    int vw = view_w(), vh = view_h();
     draw_terrain();
     int tx0 = cam_x / T, ty0 = cam_y / T;
-    for (int y = ty0; y <= ty0 + VH / T + 1 && y < MH; y++)
-        for (int x = tx0; x <= tx0 + VW / T + 1 && x < MW; x++)
+    for (int y = ty0; y <= ty0 + vh / T + 1 && y < MH; y++)
+        for (int x = tx0; x <= tx0 + vw / T + 1 && x < MW; x++)
             if (map[y * MW + x] == LAKE && hsh(x, y, (int)(ms / 666)) < 0x0f5c28f5u)
                 fill(VX + x * T - cam_x + (int)(hf(x, y, 7) * 10), VY + y * T - cam_y + (int)(hf(x, y, 8) * 14), 4,
                      1, RGB(0x2c4250));
@@ -372,7 +417,7 @@ static void draw_map_view(void)
         const struct building *b = &C.b[n];
         const struct kind *d = &kinds[b->kind];
         int px = VX + b->x * T - cam_x, py = VY + b->y * T - cam_y;
-        if (px + d->w * T < VX || py + d->h * T < VY || px >= VX + VW || py >= VY + VH)
+        if (px + d->w * T < VX || py + d->h * T < VY || px >= VX + vw || py >= VY + vh)
             continue;
         draw_building(b, px, py, night);
     }
@@ -382,7 +427,7 @@ static void draw_map_view(void)
         outline(VX + b->x * T - cam_x - 1, VY + b->y * T - cam_y - 1, d->w * T + 2, d->h * T + 2, RGB(0xffffff));
     }
     if (dk > 0) {
-        fill(VX, VY, VW, VH, RGBA(0x0e0600, (u32)(dk * 255)));
+        fill(VX, VY, vw, vh, RGBA(0x0e0600, (u32)(dk * 255)));
         for (int n = 0; n < C.nb; n++) {
             const struct building *b = &C.b[n];
             const struct kind *d = &kinds[b->kind];
@@ -393,7 +438,7 @@ static void draw_map_view(void)
             if (!colour || !b->on)
                 continue;
             int px = VX + b->x * T - cam_x + d->w * 8, py = VY + b->y * T - cam_y + d->h * 8;
-            if (px < -40 || py < -40 || px > VX + VW + 40 || py > VY + VH + 40)
+            if (px < -40 || py < -40 || px > VX + vw + 40 || py > VY + vh + 40)
                 continue;
             float r = (float)(d->w > d->h ? d->w : d->h) * 11;
             glow(px, py, r, colour, dk * .12f);
@@ -401,8 +446,6 @@ static void draw_map_view(void)
             glow(px, py, r * .4f, colour, dk * .18f);
         }
     }
-    for (int i = 0; i < 70; i++)
-        fill(VX + haze[i].x / 16, VY + haze[i].y / 16, haze[i].s, haze[i].s, RGBA(0xe0904a, 0x8c));
     if (tool >= 0 && (press.mode == PLACE || press.mode == LAY)) {
         const struct kind *d = &kinds[tool];
         int px = VX + press.tx * T - cam_x, py = VY + press.ty * T - cam_y;
@@ -416,6 +459,13 @@ static void draw_map_view(void)
             }
         outline(px, py, d->w * T, d->h * T, RGB(ok ? 0x61bb46 : 0xe03a3e));
     }
+    D = save_d;                                /* back to plain points */
+    ox = save_ox;
+    oy = save_oy;
+    clip(VX, VY, VX + VW, VY + VH);
+    for (int i = 0; i < 70; i++)               /* the haze falls past the window, not on the ground */
+        fill(VX + haze[i].x / 16, VY + haze[i].y / 16, haze[i].s, haze[i].s, RGBA(0xe0904a, 0x8c));
+    draw_zoom_buttons();
     noclip();
 }
 
@@ -565,7 +615,7 @@ static void draw_whole_map(void)
         const struct kind *d = &kinds[b->kind];
         fill(MAP_X + b->x * 2, MAP_Y + b->y * 2, d->w * 2, d->h * 2, RGB(b->kind == HULL ? 0xfdb827 : 0xf5821f));
     }
-    outline(MAP_X + cam_x / 8, MAP_Y + cam_y / 8, VW / 8, VH / 8, RGB(0xffffff));
+    outline(MAP_X + cam_x / 8, MAP_Y + cam_y / 8, view_w() / 8, view_h() / 8, RGB(0xffffff));
 }
 
 /* ---- The title: the Oceanus lands while the story types itself out ---- */
@@ -701,6 +751,20 @@ static void try_build(int tx, int ty, bool quiet_fail)
          true);
 }
 
+/* Zoom the map to `z`, keeping the map point under (x, y) where it is. */
+static void set_map_zoom(int z, int x, int y)
+{
+    z = z < 1 ? 1 : z > MZ_MAX ? MZ_MAX : z;
+    if (z == mz || scene != PLAY)
+        return;
+    int mx = cam_x + (x - VX) / mz, my = cam_y + (y - VY) / mz;
+    mz = z;
+    cam_x = mx - (x - VX) / mz;
+    cam_y = my - (y - VY) / mz;
+    clamp_cam();
+    FX(click);
+}
+
 static void mouse_down(int x, int y)
 {
     press.mode = NONE;
@@ -736,6 +800,11 @@ static void mouse_down(int x, int y)
     }
     if (!in_view(x, y))
         return;
+    for (int i = 0; i < 2; i++)
+        if (x >= zoom_box_x(i) && x < zoom_box_x(i) + ZB_W && y >= ZB_Y && y < ZB_Y + 14) {
+            set_map_zoom(mz + (i ? 1 : -1), VX + VW / 2, VY + VH / 2);
+            return;
+        }
     tile_at(x, y, &press.tx, &press.ty);
     if (tool >= 0) {
         press.mode = tool == TUNNEL ? LAY : PLACE;
@@ -753,8 +822,8 @@ static void mouse_moved(int x, int y)
     if (x - press.x > 3 || press.x - x > 3 || y - press.y > 3 || press.y - y > 3)
         press.moved = true;
     if (press.mode == PAN) {
-        cam_x = press.cam_x - (x - press.x);
-        cam_y = press.cam_y - (y - press.y);
+        cam_x = press.cam_x - (x - press.x) / mz;
+        cam_y = press.cam_y - (y - press.y) / mz;
         clamp_cam();
     } else if (press.mode == PLACE || press.mode == LAY) {
         int tx, ty;
@@ -816,7 +885,7 @@ static void key(int k)
             begin();
         return;
     }
-    int step = T * 3;
+    int step = T * 3 / mz;
     switch (k) {
     case GS_KEY_LEFT: case 'a': cam_x -= step; break;
     case GS_KEY_RIGHT: case 'd': cam_x += step; break;
@@ -825,6 +894,8 @@ static void key(int k)
     case ' ': set_speed(C.speed ? 0 : 2); break;
     case '1': case '2': case '3': set_speed(k - '0'); break;
     case GS_KEY_TAB: show_map = !show_map; break;
+    case '+': case '=': set_map_zoom(mz + 1, VX + VW / 2, VY + VH / 2); break;
+    case '-': case '_': set_map_zoom(mz - 1, VX + VW / 2, VY + VH / 2); break;
     case GS_KEY_ESCAPE:
         if (show_map) show_map = false;
         else tool = chosen = -1;
@@ -911,17 +982,21 @@ int main(void)
                    screen.height / screen.scale >= 860
                ? 2
                : 1;
-    window = tb_new_window("Oceanus", 25 * zoom - 2, 80 * zoom - 4, TB_WINDOW_CLOSE | TB_WINDOW_FIXED_SIZE);
+    window = tb_new_window("Oceanus", 25 * zoom - 2, 80 * zoom - 4, TB_WINDOW_CLOSE);
     if (!window) {
         tb_end();
         return 1;
     }
+    /* Bigger with the grip or the zoom box: the game scales by whole steps
+     * and centres itself. Never smaller than one step. */
+    tb_set_size_limits(window, 23, 76, 0, 0);
     tb_set_key_bar(window, "Click a building, then the map    Right-click: remove    Space: pause    "
-                           "1-3: speed    Tab: map    M: music");
-    tb_menu *menus[2];
+                           "1-3: speed    +/-: zoom    Tab: map    M: music");
+    tb_menu *menus[3];
     tb_menu *game = menus[0] = tb_new_menu("Game");
     tb_menu *speed = menus[1] = tb_new_menu("Speed");
-    if (!game || !speed) {
+    tb_menu *view = menus[2] = tb_new_menu("View");
+    if (!game || !speed || !view) {
         tb_end();
         return 1;
     }
@@ -937,7 +1012,14 @@ int main(void)
     static const char *const speed_menu[SPEEDS] = {"Pause", "Slow", "Normal", "Fast"};
     for (int i = 0; i < SPEEDS; i++)
         speed_item[i] = tb_add_item(speed, speed_menu[i], 0, 0);
-    tb_set_menu_bar(window, menus, 2);
+    int zoom_in_item = tb_add_item(view, "Zoom In", 0, 0);
+    int zoom_out_item = tb_add_item(view, "Zoom Out", 0, 0);
+    tb_add_separator(view);
+    int zoom_item[MZ_MAX];
+    static const char *const zoom_menu[MZ_MAX] = {"Map at 1x", "Map at 2x", "Map at 3x"};
+    for (int i = 0; i < MZ_MAX; i++)
+        zoom_item[i] = tb_add_item(view, zoom_menu[i], 0, 0);
+    tb_set_menu_bar(window, menus, 3);
     tb_set_painter(window, paint);
     audio_init();
     int timer = tb_set_timer(33, true);
@@ -964,6 +1046,15 @@ int main(void)
             if (event.item == music_item)
                 key('m');
             last = gs_uptime();                /* a dialog's time isn't the colony's */
+        }
+        if (event.kind == TB_EVENT_MENU && event.menu == view) {
+            if (event.item == zoom_in_item)
+                set_map_zoom(mz + 1, VX + VW / 2, VY + VH / 2);
+            if (event.item == zoom_out_item)
+                set_map_zoom(mz - 1, VX + VW / 2, VY + VH / 2);
+            for (int i = 0; i < MZ_MAX; i++)
+                if (event.item == zoom_item[i])
+                    set_map_zoom(i + 1, VX + VW / 2, VY + VH / 2);
         }
         if (event.kind == TB_EVENT_MENU && event.menu == speed)
             for (int i = 0; i < SPEEDS; i++)
@@ -995,6 +1086,15 @@ int main(void)
             tb_set_item(game, map_item, playing | (show_map ? TB_ITEM_TICKED : 0));
         if (tb_get_item(game, music_item) != (music ? TB_ITEM_TICKED : 0))
             tb_set_item(game, music_item, music ? TB_ITEM_TICKED : 0);
+        for (int i = 0; i < MZ_MAX; i++) {
+            int f = playing | (mz == i + 1 ? TB_ITEM_TICKED : 0);
+            if (tb_get_item(view, zoom_item[i]) != f)
+                tb_set_item(view, zoom_item[i], f);
+        }
+        if (tb_get_item(view, zoom_in_item) != (playing | (mz < MZ_MAX ? 0 : TB_ITEM_DISABLED)))
+            tb_set_item(view, zoom_in_item, playing | (mz < MZ_MAX ? 0 : TB_ITEM_DISABLED));
+        if (tb_get_item(view, zoom_out_item) != (playing | (mz > 1 ? 0 : TB_ITEM_DISABLED)))
+            tb_set_item(view, zoom_out_item, playing | (mz > 1 ? 0 : TB_ITEM_DISABLED));
         for (int i = 0; i < SPEEDS; i++) {
             int f = playing | (scene == PLAY && C.speed == i ? TB_ITEM_TICKED : 0);
             if (tb_get_item(speed, speed_item[i]) != f)
