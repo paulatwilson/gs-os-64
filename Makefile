@@ -86,7 +86,7 @@ LIBINK_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBINK_SRCS))
 LIBINK      := $(BUILD)/libink.a
 USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBGS_OBJS)
 
-SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver
+SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 # Screen savers: each is saver.c (shared) and a file of its own, whose
@@ -243,6 +243,7 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@$(MKVOL) add $@ $(BUILD)/programs/loginwindow System/loginwindow SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/scrapserver System/Scrap SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/gsterm System/gsterm SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
 	@# System/names was renamed nameupdate in names step 8 (the names
@@ -389,7 +390,18 @@ SCREEN_H := $(word 2,$(subst x, ,$(SCREEN)))
 # clipboard into GS/OS (tools/paste.py). Test runs can move it.
 QMP_SOCK ?= $(BUILD)/qmp.sock
 LAYOUT ?= british-mac
-QEMU_SCREEN := -device virtio-gpu-device,xres=$(SCREEN_W),yres=$(SCREEN_H) \
+# make run GPU=3d: the Mac's 3D QEMU (virtio-gpu-gl, virgl), built into
+# ~/opt/qemu-3d by tools/qemu-3d/build.sh. Its window is SDL with OpenGL,
+# not Cocoa. screendump works; VNC doesn't (QEMU won't mix it with GL),
+# so tests send keys through the control socket. docs/gpu-handover.md.
+GPU ?= 2d
+ifeq ($(GPU),3d)
+  QEMU := $(HOME)/opt/qemu-3d/bin/qemu-system-aarch64
+  GPU_DEVICE := virtio-gpu-gl-device
+else
+  GPU_DEVICE := virtio-gpu-device
+endif
+QEMU_SCREEN := -device $(GPU_DEVICE),xres=$(SCREEN_W),yres=$(SCREEN_H) \
                -device virtio-keyboard-device -device virtio-tablet-device \
                -chardev stdio,id=serial0,mux=on,signal=off \
                -serial chardev:serial0 -mon chardev=serial0 \
@@ -398,7 +410,11 @@ QEMU_SCREEN := -device virtio-gpu-device,xres=$(SCREEN_W),yres=$(SCREEN_H) \
 # before, but QEMU opens its window at 640 by 480, before GS/OS sets its
 # size, and zoom-to-fit then keeps that small size.)
 ifeq ($(shell uname),Darwin)
+ifeq ($(GPU),3d)
+  QEMU_SCREEN += -display sdl,gl=core
+else
   QEMU_SCREEN += -display cocoa
+endif
 endif
 # The sound card (virtio-sound) plays through the Mac's selected output.
 # Request 48 kHz from Core Audio for Bluetooth headphones such as AirPods.

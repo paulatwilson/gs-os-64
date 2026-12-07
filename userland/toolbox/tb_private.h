@@ -293,6 +293,16 @@ void tbt_paint(tb_text *t, int row, int column, int rows, int columns);
  * pointer moving there while the press is held. */
 void tbt_click(tb_text *t, int row, int column, int mods, bool right);
 void tbt_drag(tb_text *t, int row, int column, bool right);
+/* A right click at a cell: the cursor goes there, unless it's on the selection. */
+void tbt_right_click(tb_text *t, int row, int column, bool right);
+bool tbt_scrap_has_text(void);                 /* for greying Paste */
+/* The right-click menu for text (question 88; window.c): Cut, Copy,
+ * Paste, Select All, for whichever text area or field was clicked. The
+ * Toolbox does the choice; the program never sees either. tbw_text_menu
+ * is true if it opened one; tbw_text_menu_choice is true if the choice
+ * was for it, filling *e with TB_EVENT_TEXT if the text changed. */
+bool tbw_text_menu(tb_window *w, int row, int col, int x, int y);
+bool tbw_text_menu_choice(int item, tb_event *e);
 bool tbt_wheel(tb_text *t, int rows);          /* scroll by hand; true if it moved */
 bool tbc_list_wheel(tb_control *list, int rows);
 bool tbc_list_wheel_across(tb_control *l, int steps);   /* a column at a time (question 76) */

@@ -29,6 +29,7 @@
 #include "oceanus/art.h"
 #include "oceanus/world.h"
 #include "oceanus/smooth.h"
+#include "oceanus/ground.h"
 #include "oceanus/audio.h"
 
 enum scene { TITLE, PLAY };
@@ -287,35 +288,6 @@ static void begin(void)
 
 /* ---- Drawing ---- */
 
-static u32 pal32[PALETTE];
-
-/* Straight into the dots, inside the clip (the view's edge in dots). */
-static void draw_terrain(void)
-{
-    int vw = view_w(), vh = view_h();
-    if (cam_x + vw > MW * T) vw = MW * T - cam_x;
-    if (cam_y + vh > MH * T) vh = MH * T - cam_y;
-    int end = cx1 < dots_w ? cx1 : dots_w;
-    for (int py = 0; py < vh; py++) {
-        const u8 *src = terr + (usize)(cam_y + py) * MW * T + cam_x;
-        for (int r = 0; r < D; r++) {
-            int row = oy + (VY + py) * D + r;
-            if (row < cy0)
-                continue;
-            if (row >= dots_h || row >= cy1)
-                return;
-            u32 *line = dots + (usize)row * dots_stride;
-            int col = ox + VX * D;
-            for (int px = 0; px < vw && col < end; px++) {
-                u32 c = pal32[src[px]];
-                for (int k = 0; k < D && col < end; k++, col++)
-                    if (col >= cx0)
-                        line[col] = c;
-            }
-        }
-    }
-}
-
 /* The map view's own Ink canvas, in game points: its top left is (VX, VY). */
 static ink_canvas view_ink;
 
@@ -483,7 +455,7 @@ static void draw_map_view(void)
         ink_canvas_init(&view_ink, dots + (usize)cy0 * dots_stride + cx0, x1 - cx0, y1 - cy0, dots_stride, D);
     }
     int vw = view_w(), vh = view_h();
-    draw_terrain();
+    ground_draw(cam_x, cam_y, vw, vh);
     int tx0 = cam_x / T, ty0 = cam_y / T;
     for (int y = ty0; y <= ty0 + vh / T + 1 && y < MH; y++)
         for (int x = tx0; x <= tx0 + vw / T + 1 && x < MW; x++)
@@ -881,8 +853,6 @@ static void paint(ink_canvas *c)
         draw_title();
         return;
     }
-    if (!terr)
-        return;
     draw_map_view();
     draw_top();
     draw_panel();
@@ -1245,15 +1215,7 @@ int main(void)
         printf("Oceanus needs the desktop.\n");
         return 1;
     }
-    terr = malloc((usize)MW * T * MH * T);
-    if (!terr) {
-        tb_end();
-        printf("Oceanus: not enough memory.\n");
-        return 1;
-    }
     sm_init();
-    for (int i = 0; i < PALETTE; i++)
-        pal32[i] = 0xff000000u | palette[i];
     for (int i = 0; i < 70; i++) {
         haze[i].x = (int)(hsh(i, 1, 0) % (VW * 16));
         haze[i].y = (int)(hsh(i, 2, 0) % (VH * 16));

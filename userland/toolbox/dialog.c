@@ -94,6 +94,16 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
         tb_event e;
         memset(&e, 0, sizeof(e));
         int used;
+        if (in.kind == TBX_CONTEXT && in.window == d) {   /* the text menu, on a field */
+            tbw_text_menu(d, in.row, in.col, in.x, in.y);
+            continue;
+        }
+        if (in.kind == TBX_CONTEXT_CHOICE) {
+            if (tbc_context_choosable(in.col))
+                tbw_text_menu_choice(in.col, &e);
+            tbx_invalidate();
+            continue;
+        }
         if (in.kind == TBX_CLICK && in.window == d) {
             used = tbc_popup_click(d, in.row, in.col, &e);
             if (used == 0)

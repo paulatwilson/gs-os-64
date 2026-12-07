@@ -288,8 +288,12 @@ and the Toolbox for windowed programs.
   `catalog` (`cat`, `cat -v`), `type`, `create`, `delete`, `rename`,
   `copy`, `move`, `lock`, `unlock`, `online`, `tasks`, `user`,
   `password`, `access`, `owner`, `filetype`, `newshell`, `exec`, `names`, `help`, `restart`,
-  `shutdown`, plus `prefix`, `home`, `exit` and `logout` built into the
+  `shutdown`, `scrap`, plus `prefix`, `home`, `exit` and `logout` built into the
   shell. Type `help` to see them all.
+- **The Scrap** (copy and paste between programs): each person's, kept in
+  memory by `System/Scrap`, which login starts; logging out empties it.
+  `scrap` shows its text, `scrap notes.txt` puts a file's text in it,
+  `scrap -v` lists what's in it and `scrap -e` empties it.
 - **`addo user remove bob`** removes a person and everything they own,
   anywhere on the drive, after showing what that is and asking for their
   name to be typed. It asks about anything locked or in use; anything
@@ -559,7 +563,8 @@ userland/
                    names.c name lists, json.c JSON,
                    keyboard.c keyboard layouts)
   system/          init, bootscreen, windowserver, login, loginwindow, shell,
-                   taskmenu, gsterm, tidy and nameupdate
+                   taskmenu, gsterm, tidy, nameupdate and scrapserver
+                   (System/Scrap)
   commands/        one file per command
   apps/            one file per app (built into an APP package)
 sounds/            Our sounds as recipes (startup.py: the chime)
@@ -589,6 +594,7 @@ On the disk:
 /Main Drive/System/Settings/       the computer's own settings: computer name, keyboard
 /Main Drive/System/shell           the shell
 /Main Drive/System/taskmenu        the task menu (Ctrl-T)
+/Main Drive/System/Scrap           the person's Scrap, for copy and paste
 /Main Drive/System/nameupdate      keeps System/Names up to date (runs as owner)
 /Main Drive/System/Names           the list of command and app names (hidden)
 /Main Drive/System/Accounts        user accounts (system and admins only)

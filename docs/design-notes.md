@@ -328,6 +328,15 @@ Every program's sound goes through one place (Paul's choice, 6 Dec 2026): `Syste
 - The chip and speaker code moved from GS/Term (which used to make GS/BASIC's sound from escape codes in its output; that route is gone) into the server. GS/BASIC and the startup chime use the server; so does Solitaire.
 - Later: a program asking to go quiet while it's behind; a volume per program.
 
+## The Scrap (copy and paste)
+
+One Scrap for each person, for copy and paste between every program (Paul's choices, 6 and 7 Dec 2026; desktop-spec, "Piece 4, step 6"):
+
+- Kept in memory by `System/Scrap`, which login starts for each session, as the person; logging out ends it, so the Scrap is emptied. Nothing is written to disk.
+- It holds several kinds of the same thing at once, each labelled with its file type (TXT now; pictures later), up to 64 MB in all.
+- It keeps its own copy, so a paste still works after the program copied from has quit.
+- Programs use libgs (`gs_scrap_put`, `gs_scrap_get`, `gs_scrap_list`); the Toolbox's Cut, Copy and Paste will use it, so apps don't change. From a shell: the `scrap` command.
+
 ## Solitaire
 
 The first game (6 Dec 2026). Klondike, Windows-style. Paul's choices:

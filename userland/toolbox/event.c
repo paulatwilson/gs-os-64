@@ -405,6 +405,12 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             tbw_cancel_click();
             if (!tbc_context_choosable(in.col))
                 continue;
+            if (tbw_text_menu_choice(in.col, e)) {   /* the text menu's: done here */
+                needs_paint = true;
+                if (e->kind == TB_EVENT_TEXT)
+                    return true;
+                continue;
+            }
             e->kind = TB_EVENT_CONTEXT_CHOICE;
             e->window = in.window;
             e->item = in.col;
@@ -466,6 +472,10 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             }
             tbc_close_popup();
             tbw_cancel_click();
+            if (tbw_text_menu(in.window, in.row, in.col, in.x, in.y)) {   /* on text */
+                needs_paint = true;
+                continue;
+            }
             e->kind = TB_EVENT_CONTEXT;
             e->window = in.window;
             e->control = tbw_list_at(in.window, in.row, in.col, &e->item);

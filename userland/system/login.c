@@ -750,6 +750,10 @@ static void session(struct account *a, int index, int count)
     path_join(path, sizeof(path), root, "System/taskmenu");
     start_as(path, "taskmenu", &who);
 
+    /* The Scrap, for copy and paste; logging out ends it, emptying it. */
+    path_join(path, sizeof(path), root, "System/Scrap");
+    start_as(path, "Scrap", &who);
+
     /* Their own start-up items. */
     char startup[600];
     path_join(startup, sizeof(startup), home, "Startup");

@@ -31,6 +31,12 @@
 #define CMD_RESOURCE_FLUSH        0x0104
 #define CMD_TRANSFER_TO_HOST_2D   0x0105
 #define CMD_RESOURCE_ATTACH_BACKING 0x0106
+/* 3D (virgl): only offered by a QEMU built with it (make run GPU=3d). */
+#define CMD_CTX_CREATE            0x0200
+#define CMD_CTX_ATTACH_RESOURCE   0x0202
+#define CMD_RESOURCE_CREATE_3D    0x0204
+#define CMD_TRANSFER_FROM_HOST_3D 0x0206
+#define CMD_SUBMIT_3D             0x0207
 #define CMD_UPDATE_CURSOR         0x0300
 #define CMD_MOVE_CURSOR           0x0301
 #define RESP_OK_NODATA            0x1100
@@ -45,6 +51,9 @@
 #define MAX_SCANOUTS 16
 #define RESOURCE_ID  1                 /* layer 0's picture */
 #define POINTER_ID   2                 /* the pointer's picture */
+
+/* Feature bit 0, in the lower word: the card takes 3D commands. */
+#define FEATURE_VIRGL (1u << 0)
 
 struct hdr {
     u32 type;
@@ -141,6 +150,7 @@ static bool pointer_shown;
 static u32 pointer_pixels[HAL_POINTER_SIZE * HAL_POINTER_SIZE] __attribute__((aligned(4096)));
 
 static u64 base;
+static bool has_3d;                    /* the card agreed to 3D (virgl) */
 static u16 last_used;
 static bool ready;
 static u32 screen_width, screen_height;
@@ -149,12 +159,12 @@ static u32 screen_width, screen_height;
 
 /* Send `cmd` (len bytes) and wait for the answer. Returns the answer's
  * type (RESP_...), or 0 if the card never answered sensibly. */
-static u32 send(u32 len, u32 answer_len)
+static u32 send_from(const void *buf, u32 len, u32 answer_len)
 {
     u64 flags = irq_save();
 
     answer.hdr.type = 0;
-    desc[0] = (struct vq_desc){ (u64)&cmd, len, VIRTQ_DESC_NEXT, 1 };
+    desc[0] = (struct vq_desc){ (u64)buf, len, VIRTQ_DESC_NEXT, 1 };
     desc[1] = (struct vq_desc){ (u64)&answer, answer_len, VIRTQ_DESC_WRITE, 0 };
 
     avail.ring[avail.idx % QSIZE] = 0;
@@ -172,6 +182,11 @@ static u32 send(u32 len, u32 answer_len)
     u32 type = *(volatile u32 *)&answer.hdr.type;
     irq_restore(flags);
     return type;
+}
+
+static u32 send(u32 len, u32 answer_len)
+{
+    return send_from(&cmd, len, answer_len);
 }
 
 static void start_command(u32 type, u32 len)
@@ -203,8 +218,8 @@ bool hal_screen_find(u32 *width, u32 *height)
     if (!base || REG(VIRTIO_VERSION) != 2)
         return false;    /* no graphics card (make run-text), or old-style virtio */
 
-    /* The standard start-up handshake, the same as the disk's. We ask for
-     * no extra features: plain 2D needs none (3D, "virgl", is parked). */
+    /* The standard start-up handshake, the same as the disk's. Plain 2D
+     * needs no extra features; we also take 3D ("virgl") if it's offered. */
     REG(VIRTIO_STATUS) = 0;
     REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK;
     REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER;
@@ -212,14 +227,17 @@ bool hal_screen_find(u32 *width, u32 *height)
     REG(VIRTIO_DEVICE_FEATURES_SEL) = 1;
     if (!(REG(VIRTIO_DEVICE_FEATURES) & VIRTIO_FEATURE_VERSION_1))
         return false;
+    REG(VIRTIO_DEVICE_FEATURES_SEL) = 0;
+    u32 low = REG(VIRTIO_DEVICE_FEATURES) & FEATURE_VIRGL;
     REG(VIRTIO_DRIVER_FEATURES_SEL) = 0;
-    REG(VIRTIO_DRIVER_FEATURES) = 0;
+    REG(VIRTIO_DRIVER_FEATURES) = low;
     REG(VIRTIO_DRIVER_FEATURES_SEL) = 1;
     REG(VIRTIO_DRIVER_FEATURES) = VIRTIO_FEATURE_VERSION_1;
 
     REG(VIRTIO_STATUS) = VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER | VIRTIO_STATUS_FEATURES_OK;
     if (!(REG(VIRTIO_STATUS) & VIRTIO_STATUS_FEATURES_OK))
         return false;
+    has_3d = low != 0;
 
     /* Queue 0: commands. */
     REG(VIRTIO_QUEUE_SEL) = 0;
@@ -264,6 +282,184 @@ bool hal_screen_find(u32 *width, u32 *height)
     return true;
 }
 
+#ifdef GPU_TEST
+/* ---- The first 3D test (make ... EXTRA_CFLAGS=-DGPU_TEST) ----
+ * Proves the 3D path end to end: make a 3D context, a picture the GPU
+ * draws into, then one command list that clears it to orange, and show
+ * it. While the test picture is up, hal_screen_show does nothing, so the
+ * orange stays. Commands are virgl's (virglrenderer's virgl_protocol.h). */
+
+#define CTX_ID      1
+#define TEST_ID     3                  /* the test's 3D picture */
+#define SURFACE_ID  1                  /* the context's name for drawing into it */
+
+#define PIPE_TEXTURE_2D        2
+#define VIRGL_BIND_RENDER_TARGET (1u << 1)
+#define VIRGL_BIND_SCANOUT     (1u << 18)
+#define PIPE_CLEAR_COLOR0      (1u << 2)
+
+#define CCMD_CREATE_OBJECT          1
+#define CCMD_SET_FRAMEBUFFER_STATE  5
+#define CCMD_CLEAR                  7
+#define OBJECT_SURFACE              8
+#define CMD0(cmd, obj, len) ((cmd) | ((obj) << 8) | ((len) << 16))
+
+/* Floats as their bits: the kernel is built without floating point. */
+#define F_ONE  0x3f800000u
+#define F_HALF 0x3f000000u
+
+struct ctx_create {
+    struct hdr hdr;
+    u32 nlen, context_init;
+    char debug_name[64];
+};
+
+struct create_3d {
+    struct hdr hdr;
+    u32 resource_id, target, format, bind;
+    u32 width, height, depth, array_size;
+    u32 last_level, nr_samples, flags, padding;
+};
+
+struct ctx_resource {
+    struct hdr hdr;
+    u32 resource_id, padding;
+};
+
+struct transfer_3d {
+    struct hdr hdr;
+    u32 x, y, z, w, h, d;
+    u64 offset;
+    u32 resource_id, level, stride, layer_stride;
+};
+
+static struct {
+    struct hdr hdr;
+    u32 size, padding;
+    u32 dw[32];
+} submit __attribute__((aligned(16)));
+
+static union {
+    struct ctx_create ctx;
+    struct create_3d create;
+    struct ctx_resource attach;
+    struct transfer_3d transfer;
+} cmd3d __attribute__((aligned(16)));
+
+static bool test_shown;
+
+static bool send3d(u32 type, u32 len)
+{
+    cmd3d.ctx.hdr.type = type;
+    cmd3d.ctx.hdr.ctx_id = CTX_ID;
+    u32 got = send_from(&cmd3d, len, sizeof(struct hdr));
+    if (got != RESP_OK_NODATA)
+        kprintf("  GPU test: command %x answered %x\n", type, got);
+    return got == RESP_OK_NODATA;
+}
+
+static void gpu_test(u32 width, u32 height, void *pixels)
+{
+    if (!has_3d) {
+        kprintf("  GPU test: this card has no 3D\n");
+        return;
+    }
+
+    memset(&cmd3d, 0, sizeof(cmd3d));
+    cmd3d.ctx.nlen = 6;
+    memcpy(cmd3d.ctx.debug_name, "gsos64", 6);
+    if (!send3d(CMD_CTX_CREATE, sizeof(struct ctx_create)))
+        return;
+
+    memset(&cmd3d, 0, sizeof(cmd3d));
+    cmd3d.create.resource_id = TEST_ID;
+    cmd3d.create.target = PIPE_TEXTURE_2D;
+    cmd3d.create.format = FORMAT_B8G8R8X8;     /* the same number in virgl */
+    cmd3d.create.bind = VIRGL_BIND_RENDER_TARGET | VIRGL_BIND_SCANOUT;
+    cmd3d.create.width = width;
+    cmd3d.create.height = height;
+    cmd3d.create.depth = 1;
+    cmd3d.create.array_size = 1;
+    if (!send3d(CMD_RESOURCE_CREATE_3D, sizeof(struct create_3d)))
+        return;
+
+    memset(&cmd3d, 0, sizeof(cmd3d));
+    cmd3d.attach.resource_id = TEST_ID;
+    if (!send3d(CMD_CTX_ATTACH_RESOURCE, sizeof(struct ctx_resource)))
+        return;
+
+    /* The command list: name the picture as a surface, draw into it,
+     * clear it to orange. */
+    u32 n = 0;
+    u32 *d = submit.dw;
+    d[n++] = CMD0(CCMD_CREATE_OBJECT, OBJECT_SURFACE, 5);
+    d[n++] = SURFACE_ID;
+    d[n++] = TEST_ID;
+    d[n++] = FORMAT_B8G8R8X8;
+    d[n++] = 0;                                /* mip level 0 */
+    d[n++] = 0;                                /* layers 0 to 0 */
+    d[n++] = CMD0(CCMD_SET_FRAMEBUFFER_STATE, 0, 3);
+    d[n++] = 1;                                /* one colour surface */
+    d[n++] = 0;                                /* no depth surface */
+    d[n++] = SURFACE_ID;
+    d[n++] = CMD0(CCMD_CLEAR, 0, 8);
+    d[n++] = PIPE_CLEAR_COLOR0;
+    d[n++] = F_ONE;                            /* red */
+    d[n++] = F_HALF;                           /* green */
+    d[n++] = 0;                                /* blue */
+    d[n++] = F_ONE;                            /* alpha */
+    d[n++] = 0;                                /* depth, a double: 0 */
+    d[n++] = 0;
+    d[n++] = 0;                                /* stencil */
+    /* Fenced: the card answers only once the GPU has finished. */
+    submit.hdr = (struct hdr){ .type = CMD_SUBMIT_3D, .flags = 1, .fence_id = 1,
+                               .ctx_id = CTX_ID };
+    submit.size = n * 4;
+    u32 got = send_from(&submit, sizeof(struct hdr) + 8 + n * 4, sizeof(struct hdr));
+    if (got != RESP_OK_NODATA) {
+        kprintf("  GPU test: submit answered %x\n", got);
+        return;
+    }
+
+    /* Check: copy the GPU's picture back into our memory, and look at
+     * one dot (0xFFFF8000 is orange). */
+    start_command(CMD_RESOURCE_ATTACH_BACKING, sizeof(struct attach_backing));
+    cmd.attach.resource_id = TEST_ID;
+    cmd.attach.nr_entries = 1;
+    cmd.attach.entry.addr = (u64)pixels;
+    cmd.attach.entry.length = width * height * 4;
+    if (send(sizeof(struct attach_backing), sizeof(struct hdr)) != RESP_OK_NODATA)
+        kprintf("  GPU test: attach refused\n");
+    memset(&cmd3d, 0, sizeof(cmd3d));
+    cmd3d.transfer.w = width;
+    cmd3d.transfer.h = height;
+    cmd3d.transfer.d = 1;
+    cmd3d.transfer.resource_id = TEST_ID;
+    cmd3d.transfer.stride = width * 4;
+    cmd3d.transfer.hdr.flags = 1;              /* fenced */
+    cmd3d.transfer.hdr.fence_id = 2;
+    if (send3d(CMD_TRANSFER_FROM_HOST_3D, sizeof(struct transfer_3d))) {
+        dsb();
+        kprintf("  GPU test: dot (100,100) reads %x\n",
+                ((volatile u32 *)pixels)[100 * width + 100]);
+    }
+
+    /* Show it. */
+    start_command(CMD_SET_SCANOUT, sizeof(struct set_scanout));
+    cmd.scanout.r = (struct rect){ 0, 0, width, height };
+    cmd.scanout.resource_id = TEST_ID;
+    if (send(sizeof(struct set_scanout), sizeof(struct hdr)) != RESP_OK_NODATA)
+        return;
+    start_command(CMD_RESOURCE_FLUSH, sizeof(struct flush));
+    cmd.flush.r = (struct rect){ 0, 0, width, height };
+    cmd.flush.resource_id = TEST_ID;
+    if (send(sizeof(struct flush), sizeof(struct hdr)) != RESP_OK_NODATA)
+        return;
+    test_shown = true;
+    kprintf("  GPU test: cleared the screen to orange with one 3D command list\n");
+}
+#endif
+
 int hal_screen_start(u32 width, u32 height, void *pixels)
 {
     if (!ready || !width || !height)
@@ -297,6 +493,9 @@ int hal_screen_start(u32 width, u32 height, void *pixels)
 
     screen_width = width;
     screen_height = height;
+#ifdef GPU_TEST
+    gpu_test(width, height, pixels);
+#endif
     return 0;
 }
 
@@ -304,6 +503,10 @@ int hal_screen_show(u32 x, u32 y, u32 width, u32 height)
 {
     if (!ready || !screen_width)
         return -1;
+#ifdef GPU_TEST
+    if (test_shown)
+        return 0;                      /* leave the test's orange up */
+#endif
     /* Keep the area on the screen. */
     if (x >= screen_width || y >= screen_height)
         return 0;

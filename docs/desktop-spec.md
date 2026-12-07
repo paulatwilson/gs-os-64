@@ -1057,7 +1057,7 @@ Decided:
 
 ### Piece 4, step 6, bit 1 built (7 Dec 2026): the Scrap program and `scrap`
 
-Built and tested in a copy (`$TMPDIR/opencode/scrap/work`, base beside it), not merged. Patch, test script and serial log in `build/scrap-bit1/` (`bit1.patch`, against the folder as of 14:20). No kernel change.
+Built and tested; **merged into Paul's folder (7 Dec 2026), not committed** (question 86, Paul: merge now). The patch applied to a fresh copy of the folder (after df84ae0), built cleanly and gave the same `t1.py` results; then applied to the folder, every file matching the fresh copy. Patch, test script and serial log in `build/scrap-bit1/` (`bit1.patch`). No kernel change. README and design-notes updated.
 
 - **`System/Scrap`** (source `userland/system/scrapserver.c`, since the command is already `scrap` in the build): login starts it after the task menu, as the person. It opens `PERSON/APP` (its own file's id); a second copy finds the name taken and ends. The Scrap is one share: a table (up to 8 kinds, each a file type, place and length), then the kinds. A copy's share is checked (the table read once, every kind inside the share) and copied into a new share of its own. A paste is given that share read only; if it can't be (a share has room for 4 holders), a copy of it.
 - **libgs** (`scrap.c`, `gs.h`): `gs_scrap_put(kinds, count)` (0 empties), `gs_scrap_get(type, &scrap)` and `gs_scrap_done`, `gs_scrap_list`. Each call posts a letter naming the caller's answer box (`PERSON/scrap.TASK`, opened the first time) and waits up to a second; answers must come from the Scrap and carry the call's number, and a late one's share is let go. `GS_ERR_NOT_FOUND`: the Scrap isn't running (or, for get, has none of that kind).
@@ -1066,6 +1066,32 @@ Built and tested in a copy (`$TMPDIR/opencode/scrap/work`, base beside it), not 
 Tested in QEMU (text, a fresh throwaway disk, `t1.py`): empty at first; `scrap "/Main Drive/Read Me"`, then `scrap -v` ("TXT 314 B") and `scrap` (the text); from shell 2 the same Scrap; the kernel refused ("Only text can go in the Scrap for now"), a folder, a missing file, `-e` with a file, two files; `-e`, `-ve`, `-v FILE`; `tasks` shows Scrap; after logout and login, empty.
 
 Not yet tested: a big copy (bit 4); the system (GS/Term) reaching the person's Scrap (bit 3 needs a way to name the person).
+
+Bit 2 (the Toolbox uses the Scrap), decided:
+
+- **Question 87: Paste stays on in the menu bar, as now** (A); with an empty Scrap it does nothing. On the desktop a program's menus are sent ahead, so it can't know when another program copies. Chosen over the Scrap telling every program on every copy so they grey Paste (a broadcast, and menus sent again each time) and over checking as the Edit menu opens (the window server opens it without asking the program). As on the IIgs and classic Mac. **Paul added: the right-click menu must have Cut, Copy and Paste too.**
+- **Question 88: the Toolbox makes the right-click menu for every text area and text field** (A): Cut, Copy, Paste, a line, Select All. Cut and Copy greyed with nothing selected or in a password; Cut and Paste greyed when the text can't be changed; Paste greyed when the Scrap has no text (this menu is made at the click, so it can ask). The Toolbox does the choice itself; the app never sees the click. In text, the pop-up list, as Scout's. Chosen over apps adding their own items (a new call; can come later) and over each app making its own.
+
+### Piece 4, step 6, bit 2 built (7 Dec 2026): the Toolbox uses the Scrap, and the text right-click menu
+
+Built and tested; **merged into Paul's folder (7 Dec 2026), not committed** (Paul: merge). On a fresh copy of the folder (with other sessions' work in progress: Oceanus, Rex Rocket, the GPU session's `screen.c`) the patch applied cleanly, built, and gave the same `d1.py`, `d2.py` and text-run results; then applied to the folder, every file matching the fresh copy. `build/test-tools/host/stub.c` has the `gs_scrap_` stand-ins now (old copy `stub.c.before-scrap-bit2`). Patch, test scripts and screenshots in `build/scrap-bit2/`. No app changes, no kernel change.
+
+- **Copy and Cut** (`textedit.c`) put the selection in the Scrap as TXT. "Too big to copy" (question 82) shows a message and the Scrap keeps what it had. If the Scrap can't be reached (not running, or no answer in a second), the program keeps its own, as before.
+- **Paste** takes the Scrap's TXT; with none, nothing. Only if the Scrap can't be reached does it use the program's own.
+- **libgs:** "the Scrap isn't running" is now `GS_ERR_NO_TASK` (it was `GS_ERR_NOT_FOUND`, which also means "none of that kind"), so the Toolbox can tell the two apart. `scrap` says the same as before.
+- **The right-click menu** (`window.c`, `tbw_text_menu`): a right click on a text area or field (not greyed) opens Cut, Copy, Paste, a line, Select All, greyed as question 88. The cursor goes to the click, unless it's on the selection, which stays. The field gets the keys. The Toolbox does the choice; Cut and Paste give the program `TB_EVENT_TEXT`, as typing does, so GS Edit marks the file edited. Works in dialogs too (`dialog.c`), such as Standard File's name field. A right click anywhere else still goes to the program (`TB_EVENT_CONTEXT`), as for Scout.
+- **Text mode:** there's no right click in text (GS/Term doesn't pass the mouse to programs), so the menu is desktop only for now; the keys (Ctrl-X, C, V) and the Edit menu use the Scrap in text too.
+
+Tested in QEMU (Desktop mode, 1280 by 800, `d1.py`, `d2.py`):
+
+- `scrap "/Main Drive/Read Me"` in the serial shell, then Ctrl-V in GS Edit on the desktop: the Read Me pasted (`d2-pasted.png`).
+- Right click with nothing picked: Cut and Copy greyed, Paste and Select All on (`d3-menu-nothing-picked.png`). On a double-clicked word: the word stays picked, everything on (`d4-menu-on-word.png`); Copy, then `scrap` in the shell said "Welcome", `scrap -v` "TXT 7 B". Right click after the last line, Paste: "Welcome" there (`d6-pasted-welcome.png`).
+- Save As: right click on the picked "new" in the name field (`d9-field-menu.png`), Paste: "Welcome.txt" (`d10-field-pasted.png`); saved as Welcome.txt with the text.
+- GS Edit in text on the serial line: Ctrl-V pasted the Scrap (saved and checked with `type`); after `scrap -e`, Ctrl-A and Ctrl-C there put it back (`scrap -v`: "TXT 314 B").
+- `t1.py` (the `scrap` command) gives the same results as bit 1.
+- Text unchanged: the 27 Toolbox text runs byte for byte the same as the folder's, all `rc=0`, no checker errors. `build/test-tools/host/stub.c` needs stand-ins for the `gs_scrap_` calls (saying not running, so the Toolbox keeps its own); the new one is `build/scrap-bit2/stub.c`.
+
+Not tested: the Scrap stopped while a program runs (the program's own scrap takes over; covered only by the text runs); a password field's menu (Cut and Copy greyed by the same flag as Ctrl-C).
 
 ### People and groups as UUIDs: done (6 Dec 2026)
 

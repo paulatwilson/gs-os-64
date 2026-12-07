@@ -1,9 +1,10 @@
 /* Oceanus: drawing. Everything is in game points (the screen is 640 by
  * 400 of them). A point is D by D dots: the window's zoom times the
- * screen's own scale. The terrain and the pixel letters are drawn straight
- * into the canvas's dots, which is far quicker than a shape at a time; the
+ * screen's own scale. The pixel letters are drawn straight into the
+ * canvas's dots, which is far quicker than a shape at a time; the
  * buildings are drawn smooth by Ink (smooth.h), and so are the soft lamp
- * glows at night. Colours are from docs/designs/oceanus.html. */
+ * glows at night. The ground is worked out a dot at a time and kept
+ * (ground.h). Colours are from docs/designs/oceanus.html. */
 
 enum { SW = 640, SH = 400, T = 16 };
 enum { VX = 0, VY = 12, VW = 544, VH = 368, PX = 544, SY = 380 };   /* map view, panel, status bar */
@@ -158,14 +159,7 @@ static float hf(int x, int y, int k) { return (float)hsh(x, y, k) / 4294967296.0
 enum { ICE, DUNE, LAKE, SHORE, CRATER, MTN, CHAN, TERRAINS };
 static const char *const terrain_name[] = {"ICE BEDROCK", "DUNE SAND", "METHANE LAKE", "SHORE", "CRATER FLOOR",
                                            "MOUNTAIN", "RIVER CHANNEL"};
-/* The terrain's colours, by number: the terrain picture keeps one byte a point. */
-enum { P_ICE, P_ICE_L, P_ICE_D, P_CRACK, P_CRATER, P_CRATER_L, P_CHAN, P_CHAN_D, P_CHAN_L, P_DUNE, P_DUNE_C,
-       P_DUNE_S, P_LAKE, P_LAKE_B, P_SHORE, P_SHORE_L, P_SHORE_D, P_WET, P_MTN, P_MTN_HI, P_MTN_M, P_MTN_D,
-       P_ROCK, PALETTE };
-static const u32 palette[PALETTE] = {
-    0x7f8a96, 0x97a2ad, 0x6c7783, 0x5f6a76, 0x8b96a1, 0x9aa5b0, 0x66717c, 0x5a646f, 0x727d88, 0x3d2c22, 0x56402f,
-    0x2c1f18, 0x0b1115, 0x111b21, 0x4b4640, 0x5d5750, 0x3a3631, 0x2a2a28, 0x6a7480, 0xa7b1bb, 0x8a949e, 0x55606b,
-    0x4b5460};
+/* Each kind's colour on the whole-map view. The ground itself is drawn in ground.h. */
 static const u32 mini_colour[TERRAINS] = {0x7f8a96, 0x3d2c22, 0x0b1115, 0x4b4640, 0x8b96a1, 0xa7b1bb, 0x66717c};
 
 /* ---- Buildings ---- */

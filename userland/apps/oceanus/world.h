@@ -1,7 +1,6 @@
 /* Oceanus: the colony itself. The map (made from one seed number, the
  * same way as the design pack, so a seed gives the same map in both), the
- * buildings, the simulation, and saving. Nothing here draws or reads keys,
- * apart from painting the terrain picture once a map is made. Phase 1 of
+ * buildings, the simulation, and saving. Nothing here draws or reads keys. Phase 1 of
  * docs/titan-spec.md made Titan's life support; phase 2 adds industry
  * (hydrogen, carbon, plastics, ammonia and parts from methane), storage
  * by kind, seasons with storms, dangers (cold, leaks, blasts), morale
@@ -10,7 +9,7 @@
 enum { MW = 128, MH = 128, MAX_B = 4000 };
 
 static u8 map[MW * MH];
-static u8 *terr;                     /* the terrain picture: MW*T by MH*T, one palette byte a point */
+static int map_made;                  /* counts maps made, so the ground (ground.h) knows to redraw */
 static short occ[MW * MH];             /* the building on each tile, or -1 */
 
 /* ---- Resources ---- */
@@ -279,94 +278,7 @@ static void make_map(u32 seed)
     for (int i = 0; i < MW * MH; i++)
         if (shore[i])
             map[i] = SHORE;
-}
-
-static void dot(int px, int py, int c)
-{
-    if (px >= 0 && py >= 0 && px < MW * T && py < MH * T)
-        terr[(usize)py * MW * T + px] = (u8)c;
-}
-static void block(int px, int py, int w, int h, int c)
-{
-    for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++)
-            if (px + i < MW * T && py + j < MH * T)
-                dot(px + i, py + j, c);
-}
-
-/* One tile of the terrain picture, as the design pack draws it. */
-static void paint_tile(int x, int y)
-{
-    int t = map[y * MW + x], px = x * T, py = y * T;
-#define H(k) hf(x, y, k)
-    if (t == ICE || t == CRATER || t == CHAN) {
-        block(px, py, 16, 16, t == ICE ? P_ICE : t == CRATER ? P_CRATER : P_CHAN);
-        int n = t == CRATER ? 4 : 10;
-        for (int k = 0; k < n; k++) {
-            int sx = (int)(H(k) * 16), sy = (int)(H(k + 20) * 16), w = 1 + (int)(H(k + 40) * 2);
-            int c = H(k + 60) < .5f ? (t == CHAN ? P_CHAN_D : t == CRATER ? P_ICE_D : P_ICE_D)
-                                    : (t == CHAN ? P_CHAN_L : t == CRATER ? P_CRATER_L : P_ICE_L);
-            block(px + sx, py + sy, sx + w > 16 ? 16 - sx : w, 1, c);
-        }
-        if (t == ICE && H(90) < .18f) {
-            int cx = (int)(H(91) * 10), cy = (int)(H(92) * 10);
-            for (int i = 0; i < 7; i++)
-            {
-                int cy2 = cy + (int)((float)i * H(93) * 2);
-                dot(px + cx + i, py + (cy2 < 16 ? cy2 : 15), P_CRACK);   /* stays in its own tile */
-            }
-        }
-        if (t == CHAN)
-            for (int i = 0; i < 3; i++) {
-                int sx = 3 + i * 5 + (int)(H(100 + i) * 2), sy = (int)(H(110 + i) * 6), h = 6 + (int)(H(120 + i) * 5);
-                block(px + sx, py + sy, 1, h, P_CHAN_L);
-            }
-    } else if (t == DUNE) {
-        block(px, py, 16, 16, P_DUNE);
-        for (int r = 0; r < 16; r += 5)
-            for (int i = 0; i < 16; i++) {
-                float wx = (float)(x * 16 + i);
-                int yy = r + (int)floorf(sinf(wx / 3.2f + (float)y * 1.7f) * 1.2f + .5f) + 1;
-                if (yy >= 0 && yy < 15) {
-                    dot(px + i, py + yy, P_DUNE_C);
-                    dot(px + i, py + yy + 1, P_DUNE_S);
-                }
-            }
-    } else if (t == LAKE) {
-        block(px, py, 16, 16, P_LAKE);
-        for (int k = 0; k < 3; k++) {
-            int sy = (int)(H(k) * 16), sx = (int)(H(k + 5) * 10), w = 3 + (int)(H(k + 9) * 5);
-            block(px + sx, py + sy, w, 1, P_LAKE_B);
-        }
-    } else if (t == SHORE) {
-        block(px, py, 16, 16, P_SHORE);
-        for (int k = 0; k < 14; k++) {
-            int sx = (int)(H(k) * 16), w = 1 + (int)(H(k + 50) * 2);
-            block(px + sx, py + (int)(H(k + 30) * 16), sx + w > 16 ? 16 - sx : w, 1,
-                  H(k + 70) < .5f ? P_SHORE_L : P_SHORE_D);
-        }
-        if (at(x, y - 1) == LAKE) block(px, py, 16, 3, P_WET);
-        if (at(x, y + 1) == LAKE) block(px, py + 13, 16, 3, P_WET);
-        if (at(x - 1, y) == LAKE) block(px, py, 3, 16, P_WET);
-        if (at(x + 1, y) == LAKE) block(px + 13, py, 3, 16, P_WET);
-    } else {
-        int off = (int)(H(1) * 4);
-        for (int j = 0; j < 16; j++)
-            for (int i = 0; i < 16; i++) {
-                int s = i + j + off;
-                dot(px + i, py + j, s < 12 ? P_MTN_HI : s < 15 ? P_MTN_M : s < 22 ? P_MTN : P_MTN_D);
-            }
-        for (int k = 0; k < 4; k++)
-            block(px + (int)(H(k + 5) * 14), py + (int)(H(k + 9) * 14), 2, 2, P_ROCK);
-    }
-#undef H
-}
-
-static void paint_terrain(void)
-{
-    for (int y = 0; y < MH; y++)
-        for (int x = 0; x < MW; x++)
-            paint_tile(x, y);
+    map_made++;
 }
 
 /* ---- Buildings ---- */
@@ -614,7 +526,6 @@ static bool new_colony(u32 seed, const char *name, int *hx, int *hy)
     C.speed = 2;
     C.short_of = -1;
     make_map(seed);
-    paint_terrain();
     landing_site(hx, hy);
     add(HULL, *hx, *hy);
     changed();
@@ -1043,7 +954,6 @@ static bool load_colony(const char *name)
             C.hist[i][k] = sane(h.hist[i][k]) ? h.hist[i][k] : 0;
     C.hist_next = C.t;
     make_map(C.seed);
-    paint_terrain();
     for (int i = 0; i < MW * MH; i++)
         occ[i] = -1;
     for (u32 n = 0; n < h.nb; n++) {

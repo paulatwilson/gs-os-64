@@ -1082,7 +1082,7 @@ static void step(void)
  * changes. */
 
 enum {
-    P_REX_STAND, P_REX_RUN1, P_REX_RUN2, P_REX_RUN3, P_REX_JUMP, P_REX_DUCK,
+    P_REX_STAND, P_REX_RUN1, P_REX_JUMP = P_REX_RUN1 + 6, P_REX_DUCK,
     P_WALKER1, P_WALKER2, P_DRONE1, P_DRONE2, P_TURRET,
     P_SODA, P_PIZZA, P_FLOPPY, P_CARD_R, P_CARD_B, P_CARD_Y, P_BLASTER,
     P_WALL, P_CRACKED = P_WALL + 4, P_GIRDER = P_CRACKED + 4, P_LEDGE = P_GIRDER + 4,   /* each + the theme */
@@ -1091,7 +1091,7 @@ enum {
     LOOKS
 };
 static const char *const look_names[LOOKS] = {
-    "rex-stand", "rex-run1", "rex-run2", "rex-run3", "rex-jump", "rex-duck",
+    "rex-stand", "rex-run1", "rex-run2", "rex-run3", "rex-run4", "rex-run5", "rex-run6", "rex-jump", "rex-duck",
     "walker-1", "walker-2", "drone-1", "drone-2", "turret",
     "soda", "pizza", "floppy", "card-r", "card-b", "card-y", "blaster",
     "wall-0", "wall-1", "wall-2", "wall-3", "cracked-0", "cracked-1", "cracked-2", "cracked-3",
@@ -1428,8 +1428,7 @@ static void draw_play(void)
         } else if (!rex.ground)
             f = P_REX_JUMP;
         else if (rex.vx) {
-            static const int run[] = {P_REX_RUN1, P_REX_RUN2, P_REX_RUN3, P_REX_RUN2};
-            f = run[(rex.anim / 6) % 4];
+            f = P_REX_RUN1 + (rex.anim / 4) % 6;    /* six steps, 0.4 s a stride */
         }
         draw(f, x, y, (rex.face < 0 ? FLIP : 0) | (scene == DEAD ? UPSIDE_DOWN : 0));
         if (rex.cool > 8 && scene == PLAY)   /* the muzzle flash */

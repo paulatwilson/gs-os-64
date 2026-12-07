@@ -280,6 +280,75 @@ struct gs_handover {
 };
 int  gs_hand_over(const char *box, int argc, char **argv);
 
+/* ---- The Scrap: copy and paste between programs (desktop-spec, step 6) ----
+ * Each person has one Scrap, kept in memory by System/Scrap, which login
+ * starts for the session; logging out empties it. It holds one or more
+ * kinds of the same thing, each labelled with a file type ("TXT"), up to
+ * GS_SCRAP_KINDS of them and GS_SHARE_MAX bytes in all.
+ *   gs_scrap_put replaces the whole Scrap (count 0 empties it). The Scrap
+ *     keeps its own copy, so the data can go as soon as it returns.
+ *     GS_ERR_TOO_BIG if it doesn't fit.
+ *   gs_scrap_get gives a read-only look at one kind; GS_ERR_NOT_FOUND if
+ *     the Scrap has none of it. Let go with gs_scrap_done.
+ *   gs_scrap_list says which kinds are there and how big (data is NULL),
+ *     and gives how many.
+ * GS_ERR_NO_TASK means the Scrap isn't running; one that doesn't answer
+ * within a second gives GS_ERR_NO_MESSAGE. */
+#define GS_SCRAP_KINDS  8
+struct gs_scrap_kind {
+    char type[8];                            /* a file type, "TXT" */
+    const void *data;
+    u64  length;                             /* bytes */
+};
+struct gs_scrap {                            /* from gs_scrap_get */
+    char type[8];
+    const void *data;                        /* read only */
+    u64  length;
+    int  share;                              /* for gs_scrap_done */
+};
+int  gs_scrap_put(const struct gs_scrap_kind *kinds, int count);
+int  gs_scrap_get(const char *type, struct gs_scrap *scrap);
+void gs_scrap_done(struct gs_scrap *scrap);
+int  gs_scrap_list(struct gs_scrap_kind *kinds, int max);
+
+/* How libgs and System/Scrap talk (not for programs). The Scrap is a
+ * share starting with a gs_scrap_table, the kinds after it. A request
+ * names the letterbox to answer to; the answer always lists the kinds,
+ * and for GET gives the Scrap's share, read only. */
+#define GS_SCRAP_MAGIC  0x50524353u          /* "SCRP" */
+#define GS_SCRAP_PUT    1                    /* share: the new Scrap, given read only (0: empty it) */
+#define GS_SCRAP_LIST   2
+#define GS_SCRAP_GET    3
+struct gs_scrap_table {
+    u32  magic;
+    u32  count;
+    struct {
+        char type[8];
+        u64  offset;                         /* from the start of the share */
+        u64  length;
+    } kinds[GS_SCRAP_KINDS];
+};
+struct gs_scrap_letter {
+    u32  magic;
+    u32  op;                                 /* GS_SCRAP_... */
+    u32  serial;                             /* the answer carries it back */
+    i32  share;
+    char type[8];                            /* GET: the kind wanted */
+    char reply[GS_BOX_NAME];
+};
+struct gs_scrap_answer {
+    u32  magic;
+    u32  op;
+    u32  serial;
+    i32  status;                             /* GS_OK or an error */
+    i32  share;                              /* GET: the Scrap, read only */
+    u32  count;
+    struct {
+        char type[8];
+        u64  length;
+    } kinds[GS_SCRAP_KINDS];
+};
+
 /* ---- Shares: memory programs can both see (see GS_CALL_SHARE in gs_api.h) ----
  * gs_share_make gives a share number and fills in where it is in your
  * memory. gs_share_give(number, task, flags) lets another program open it

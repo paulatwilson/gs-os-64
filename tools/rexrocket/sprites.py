@@ -32,6 +32,10 @@ def circle(cx, cy, r, fill, stroke=INK, sw=W, extra=''):
     s = f' stroke="{stroke}" stroke-width="{sw}"' if stroke else ''
     return f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{fill}"{s} {extra}/>'
 
+def _gun_held():
+    return (rrect(-0.6, -0.9, 4.6, 1.6, 0.35, 'url(#gun)', sw=0.5) + rrect(0, 0.2, 1.1, 1.4, 0.2, '#56607a', sw=0.4)
+            + '<rect x="3.6" y="-0.6" width="0.6" height="1" fill="#ffa62b"/>')
+
 def limb(points, colour, width, dark=INK):
     """A leg or an arm: a thick line with round ends, outlined."""
     d = 'M' + ' L'.join(f'{x} {y}' for x, y in points)
@@ -57,8 +61,11 @@ REX_DEFS = [
     lin('gun', [(0, '#d8e0ec'), (0.5, '#a9b4c8'), (1, '#56607a')]),
 ]
 
-def rex_top(dy=0, torso=5.8):
-    """Head, flat-top, shades, the vest, and the arm with draft 1's gun."""
+GUN_HELD = _gun_held()
+
+def rex_top(dy=0, torso=5.8, held=None):
+    """Head, flat-top, shades, the vest, and the arm with what it holds:
+    drawn with the hand at 0 0 (draft 1's gun if nothing is given)."""
     t = f'<g transform="translate(0 {dy})">'
     t += path('M4.4 3.2 L4.4 6.8 Q4.6 8.4 6.4 8.6 L9.8 8.6 Q11.6 8.3 11.7 6.6 L11.7 3.2 Z', 'url(#skin)')
     t += circle(5.4, 5.6, 0.85, '#d98a5c', sw=0.5)
@@ -76,43 +83,78 @@ def rex_top(dy=0, torso=5.8):
     t += f'<path d="M4.8 10.2 L5.6 {y1 - 1}" stroke="#ff9a9a" stroke-width="0.4" opacity="0.6"/>'
     t += f'<rect x="4.4" y="{y1 - 0.5}" width="7.2" height="0.9" fill="#3a2210"/>'
     t += limb([(10.6, 10.0), (11.4, 12.2)], '#f3b27f', 1.2)
-    t += rrect(11.0, 11.5, 4.6, 1.6, 0.35, 'url(#gun)', sw=0.5)
-    t += rrect(11.6, 12.6, 1.1, 1.4, 0.2, '#56607a', sw=0.4)
-    t += '<rect x="15.2" y="11.8" width="0.6" height="1" fill="#ffa62b"/>'
+    t += f'<g transform="translate(11.6 12.4)">{held if held is not None else GUN_HELD}</g>'
     t += circle(11.6, 12.4, 0.75, '#f3b27f', sw=0.45)
     return t + '</g>'
 
-def boot(x, y, d=1):
-    return path(f'M{x - 1.5 * d} {y - 0.9} L{x + 1.2 * d} {y - 0.9} Q{x + 2.1 * d} {y - 0.8} {x + 2.1 * d} {y + 0.2} L{x + 2.1 * d} {y + 0.9} '
-                f'L{x - 1.5 * d} {y + 0.9} Z', 'url(#boot)', sw=0.55)
+# Legs are posed, not plotted: a hip, a thigh and a shin of fixed lengths,
+# and angles in degrees (0 straight down, more is forward, towards where
+# Rex faces). So a knee always bends the right way and a leg never stretches.
+THIGH, SHIN, ANKLE = 3.4, 3.3, 1.3       # the ankle: from the shin's end to the sole
+GROUND = 23.5                            # the soles, at the bottom of Rex's box
+HIP_X, HIP_TOP = 7.9, 15.2               # where the legs join, standing tall
 
-def legs(back, front):
-    """Two legs (hip, knee, foot), the back one darker, with their boots."""
-    out = limb(back, '#2f5aa8', 2.2)
-    out += boot(*back[-1])
-    out += limb(front, 'url(#jeans)', 2.3)
-    out += boot(*front[-1])
-    return out
+def leg_points(hip, thigh, knee):
+    """Hip, knee and ankle for a thigh angle and a knee bend."""
+    hx, hy = hip
+    t, sh = math.radians(thigh), math.radians(thigh - knee)
+    kx, ky = hx + THIGH * math.sin(t), hy + THIGH * math.cos(t)
+    return (hx, hy), (kx, ky), (kx + SHIN * math.sin(sh), ky + SHIN * math.cos(sh))
 
-REX_LEGS = {
-    'stand': ([(6.2, 15.2), (6.1, 19), (6.0, 22.6)], [(9.6, 15.2), (9.7, 19), (9.8, 22.6)]),
-    'run1': ([(6.4, 15.2), (4.8, 18.4), (2.8, 21.6)], [(9.4, 15.2), (11.2, 18.2), (12.4, 22.6)]),
-    'run2': ([(7.4, 15.2), (6.8, 18.8), (7.4, 22.6)], [(8.8, 15.2), (9.8, 18.4), (8.6, 21.4)]),
-    'run3': ([(6.4, 15.2), (4.2, 17.8), (2.2, 20.4)], [(9.4, 15.2), (11.6, 18.6), (13.0, 22.6)]),
-    'jump': ([(6.2, 15.2), (4.6, 18.2), (4.6, 20.8)], [(9.6, 15.2), (11.8, 17.4), (12.6, 20.2)]),
+def boot(ankle, tilt):
+    """A boot hung from the ankle; tilt in degrees, more lifts the toe."""
+    x, y = ankle
+    return (f'<g transform="translate({x:.2f} {y:.2f}) rotate({-tilt:.1f})">'
+            + path('M-1.5 -0.4 L0.9 -0.4 Q2.3 -0.3 2.4 0.6 L2.4 1.3 L-1.5 1.3 Z', 'url(#boot)', sw=0.55)
+            + '<path d="M-1.4 1.25 L2.35 1.25" stroke="#2a1608" stroke-width="0.45"/></g>')
+
+def leg(hip, pose, jeans, crease):
+    """One leg in its jeans: thigh wider than shin, outlined as one shape,
+    a crease behind the knee, and the boot."""
+    thigh, knee, tilt = pose
+    h, k, a = leg_points(hip, thigh, knee)
+    seg = lambda p, q, w, c: (f'<path d="M{p[0]:.2f} {p[1]:.2f} L{q[0]:.2f} {q[1]:.2f}" stroke="{c}" '
+                              f'stroke-width="{w}" stroke-linecap="round" fill="none"/>')
+    out = seg(h, k, 2.7 + 2 * W, INK) + seg(k, a, 2.2 + 2 * W, INK)
+    out += seg(h, k, 2.7, jeans) + seg(k, a, 2.2, jeans)
+    if knee > 15:                                   # the crease behind a bent knee
+        t = math.radians(thigh - knee / 2)
+        bx, by = k[0] - 0.9 * math.cos(t), k[1] + 0.9 * math.sin(t)
+        out += (f'<path d="M{bx - 0.5 * math.sin(t):.2f} {by - 0.5 * math.cos(t):.2f} L{bx + 0.4 * math.sin(t):.2f} {by + 0.4 * math.cos(t):.2f}" '
+                f'stroke="{crease}" stroke-width="0.4" stroke-linecap="round"/>')
+    return out + boot(a, tilt)
+
+def rex_body(back, front, torso=5.8, air=False, held=None):
+    """Rex with his legs posed. On the ground the hip drops until the lower
+    foot stands on the ground, so bent knees lower his body."""
+    reach = max(leg_points((0, 0), *p[:2])[2][1] for p in (back, front)) + ANKLE
+    hip_y = HIP_TOP if air else max(GROUND - reach, HIP_TOP)
+    hip = (HIP_X, hip_y)
+    return (leg(hip, back, '#2f5aa8', '#1a3470') + leg(hip, front, 'url(#jeans)', '#284a94')
+            + rex_top(hip_y - 9.4 - torso, torso, held))
+
+# One leg's run, in six steps: (thigh, knee bend, toe lift). The other leg
+# runs the same steps half a cycle later.
+RUN = [
+    (32, 12, 18),       # heel strikes, out in front
+    (14, 34, 0),        # takes the weight: the knee gives, the body dips
+    (-12, 22, -8),      # under and behind, pushing
+    (-30, 38, -40),     # toe off
+    (-8, 105, -70),     # heel kicks up behind
+    (28, 75, -15),      # swings through, knee high, reaching
+]
+REX_POSES = {
+    'stand': ((-5, 4, 0), (6, 6, 0), False),
+    **{f'run{i + 1}': (RUN[(i + 3) % 6], RUN[i], False) for i in range(6)},
+    'jump': ((-18, 70, -35), (45, 80, -10), True),
 }
 
-def rex_frame(name):
-    back, front = REX_LEGS[name]
-    return svg(f'rex-{name}', 0, 0, 16, 24, REX_DEFS, legs(back, front) + rex_top())
-
-for _n in REX_LEGS:
-    picture(lambda n=_n: rex_frame(n))
+for _n in REX_POSES:
+    picture(lambda n=_n: svg(f'rex-{n}', 0, 0, 16, 24, REX_DEFS, rex_body(*REX_POSES[n][:2], air=REX_POSES[n][2])))
 
 @picture
 def rex_duck():
-    body = legs([(5.6, 20.2), (3.6, 21.6), (4.0, 22.8)], [(10.2, 20.2), (12.2, 21.4), (11.8, 22.8)])
-    return svg('rex-duck', 0, 0, 16, 24, REX_DEFS, body + rex_top(7, 4.4))
+    return svg('rex-duck', 0, 0, 16, 24, REX_DEFS, rex_body((-15, 150, -5), (75, 125, 0), 4.4))
 
 # ---- Robots, 16 by 16 ----
 

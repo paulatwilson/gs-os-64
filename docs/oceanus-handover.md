@@ -6,7 +6,9 @@
 
 - **Read first:** `docs/titan-spec.md` (the design, then "Phase 1 built" and "Phase 2 built" at the end) and `docs/designs/oceanus.html` (the design pack: art, palette, first numbers).
 - **Code:** `userland/apps/oceanus.c` (screen, input, menus, report window, main loop) and `userland/apps/oceanus/`:
-  - `art.h`: drawing into the canvas's dots (`fill`, `blit`, `words`), our pixel letters, terrain palette, every building's sprite (`draw_kind`).
+  - `art.h`: drawing into the canvas's dots (`fill`, `words`), our pixel letters, the terrain kinds.
+  - `smooth.h`: every building and tunnel drawn by Ink, kept as a picture at the current size; moving parts drawn live; lamp glows (`sm_glow`).
+  - `ground.h`: the ground, worked out a dot at a time from the map (soft edges, wandering shores, lit mountains, sunk channels) and kept a tile at a time at the current size.
   - `world.h`: map maker, building kinds (`kinds[]`), build panel tabs, the simulation (`step`), dangers, morale, history, saving.
   - `score.h` and `audio.h`: our own music and sound effects, through Music Shop.
 - **On the disk:** `Apps/Games/Oceanus`. Open it on the desktop with `open "/Main Drive/Apps/Games/Oceanus"`.
@@ -29,7 +31,10 @@
 - **Seen in QEMU:** a blast, a leak and mending it, and the danger overlay on a crowded colony. Screenshots in `build/oceanus-shots/`.
 - **Mac only:** the harvester and ammonia plant are tested in the simulation test, not yet seen on screen.
 - **Morale** now starts from each home's own morale (`homes_mood` in `world.h`).
-- **Smooth art (7 Dec 2026):** every building is now drawn by Ink in `oceanus/smooth.h` (curves, shading, soft shadows), kept as a picture for the current size and copied each frame. Moving parts (blades, flames, glows, leaks, frost) are drawn live. The old pixel sprites are gone from `art.h`. Tested in QEMU at 1x and 3x; CPU 1 to 2%. Not yet checked: the placing preview and night. The ground is still pixel art: next step. Sample sheets: `build/oceanus-art/`. The GPU plan is in `docs/gpu-handover.md`.
+- **Smooth art (7 Dec 2026):** every building is now drawn by Ink in `oceanus/smooth.h` (curves, shading, soft shadows), kept as a picture for the current size and copied each frame. Moving parts (blades, flames, glows, leaks, frost) are drawn live. The old pixel sprites are gone from `art.h`. Tested in QEMU at 1x and 3x; CPU 1 to 2%. Sample sheets: `build/oceanus-art/`. The GPU plan is in `docs/gpu-handover.md`.
+- **Night and placing (7 Dec 2026):** checked in QEMU at 1x and 3x. Lamp glows used to spill over the top bar and status bar and were three hard rings; now one soft glow each, clipped to the map. Shots: `night-1x.png`, `night-3x-placing.png`, `placing-1x.png`.
+- **Smooth ground (7 Dec 2026):** `ground.h` replaces the old pixel terrain picture (`terr`, `paint_tile` and the terrain palette are gone; `map_made` counts maps so the ground knows to start again). Each tile is drawn once at the current dots a point and kept (about 1.5 times the view's tiles); scrolling draws only new tiles, a new zoom draws them all (about 0.07 s on the Mac). Nothing saved changes. Sample sheet `build/oceanus-art/ground.png` (Paul approved); shots `ground-1x-day.png`, `ground-2x-night.png`. Mac check: `build/oceanus-art/cache-test.c` (scrolls and zooms with address checks).
+- **Crisper ground and pads (7 Dec 2026):** Paul found the ground too soft under the buildings. It now has fine grain, pebbles lit from the top left, sharp dune crests and tighter edges. Each building stands on a level pad baked into the ground tiles (`gd_pads`): cut into sand and shore (shadowed step top left, lit bottom right), built up in craters and channels. When a building is added or removed, only the tiles round it are redrawn. Sheet: `build/oceanus-art/pads.png` (before on the left, after on the right). Shot: `pads-1x.png`.
 - **Leak puff:** now drawn smooth and much easier to see.
 - **Two copies at once:** the desktop reopens apps at login, and a test disk gathered two copies of Oceanus. The OS's "one copy per person" (desktop-spec, step 5 bit 5) fixes this once it's merged. Nothing to do in Oceanus.
 - **Mouse wheel:** it can't zoom the map. The Toolbox doesn't pass wheel turns to programs (`TBX_WHEEL` stops in `event.c`). It would need a small add-only Toolbox event. Ask Paul first.

@@ -52,7 +52,7 @@ Shown on the title screen.
 - A falling crate lands on anything that isn't air. So acid holds it up, and it can bridge an acid pit. **(to check)**
 - Crates and boxes stand on each other, so two can make a step 2 tiles high.
 - **A stack can't be pushed** (Paul, 7 Dec): only a crate with nothing on top moves. A stack stays where it's built.
-- Later weapons will help move stacks. **(to check: which weapon and how; decided at step 2)**
+- The Arc Glove's spark knocks the top crate off a stack (Paul, 7 Dec; "Weapons").
 - When what a crate stands on goes (a crate broken, a door opened), it falls.
 
 ### No dead ends
@@ -74,11 +74,23 @@ Push-only boxes make it easy to get stuck: any box Rex can get round, he can pus
 
 Rex starts each new game with nothing. Each weapon is found in its own level and kept for the rest of the game.
 
-| Weapon | Found in | Range | Does |
+| Weapon | Found in (for now) | Range | Does |
 |---|---|---|---|
 | **Keytar** | Level 1 | Long | Fires sound waves. Each shot plays a note through Music Shop, walking up a little riff, so a fight sounds like a solo. Average power |
 | **Arc Glove** | Level 2 | Short (about 5 tiles) | A home-made Tesla coil on his wrist. The spark leaps from the first robot it hits to up to 2 more close by |
 | **Debugger** | Level 3 | Long | A chunky handheld that fires a slow beam of code. A robot it hits freezes, flashes **SYNTAX ERROR** and falls apart. Strongest; best against turrets. Slow to fire |
+
+**Three more** (Paul, 7 Dec, step 2), so six in all:
+
+| Weapon | Does |
+|---|---|
+| **Hair Gel** | Paul's idea: Rex's secret, in an exploding pot. Lobbed; it sticks where it lands (wall, floor or robot), fizzes, then goes off, breaking crates and cracked walls close by |
+| **Flash Cam** | An instant camera (our own, with our own neon stripe; not named for any real brand). The flash freezes every robot on screen for a moment, and a photo whirrs out |
+| **Boombox** | Carried by the handle. One big bass drop rolls out in a ring, knocking robots back and drones down. Slow to recharge |
+
+- **The Arc Glove moves stacks** (Paul, 7 Dec): its spark knocks the top crate off a stack, so a stack can be taken apart.
+- **Where each is found** waits for the full set of levels: Paul wants at least 20 in time. **(to decide)**
+- **Designs** (7 Dec): `tools/rexrocket/weapons.py`, each weapon to pick up (16 by 16), in Rex's hand, and what it fires, all SVG at game size. Its sheet: `build/rexrocket/draft2/art/weapons.png`. Rex's arm now holds whatever it's given (`rex_top(held=...)`), with the hand at 0 0. Waiting for Paul's notes.
 
 - Before the Keytar is found, Rex can't fire. Level 1's start has no robots until after the Keytar. **(to check)**
 - The bar shows the weapon in hand.
@@ -196,13 +208,14 @@ Big, shaded pictures of the characters, to show them off and show what GS/OS can
 - Laid out at **320 by 200** game units: a play area of 320 by 176 (20 by 11 tiles of 16 units) and a 24-unit bar along the bottom.
 - **Fills the window at any size** (Paul, 7 Dec, step 1b), keeping the 16 by 10 shape: black bars only where the window's shape differs. Always 20 by 11 tiles.
 - **Smooth, not blocky** (Paul, 7 Dec: "same vibe, just less blocky and more GS/OS cool and slick"). Every tile, sprite, pick-up and layer of the backdrop is an SVG in the package's `Pictures` folder, made by `tools/rexrocket/sprites.py` in game units. Ink draws each once at the window's scale into a cache, then the game copies it each frame (flipped, upside down or flashed white as needed). A resize redraws the cache.
+- **Rex's legs bend** (Paul, 7 Dec): each leg is a thigh and a shin of fixed lengths, posed by angles, so a knee always bends the right way; the boot tilts with the foot. His body drops as his knees bend, so his planted foot stays on the ground. The run is six steps (heel strike, knee giving, push, toe off, heel kicked up, swing through), the back leg the same steps half a stride later; 0.4 s a stride.
 - **Text in Ada.64**, GS/OS's own font (Paul's call), drawn by Ink.
 - A missing or broken picture shows the "bad file" screen with its name, never crashes.
 - **The bar:** health, score, key cards, the weapon in hand, chips and disks, the machine's picture, the level name.
 
 ## The levels
 
-Four levels, text files in the package (`Levels/1.txt` to `4.txt`), editable in GS Edit. Up to 200 tiles wide by 40 tall.
+Four levels for now; Paul wants at least 20 in time. Text files in the package (`Levels/1.txt` to `4.txt`), editable in GS Edit. Up to 200 tiles wide by 40 tall.
 
 1. **Downtown.** Streets and rooftops. The Keytar. Walkers and drones. Reworked for step 1, with Rex unarmed: the overpass (a steel box to push to the first building), rooftops over acid, ledges up to the red key, the red door, the tunnel (the second box), and a stack up to the pizza. No cracked walls on the way, since there's no weapon yet. The Keytar's place comes at step 2.
 2. **The Sewers.** Acid, ledges, turrets. The Arc Glove.
@@ -280,7 +293,7 @@ In `tools/rexrocket/`, on Linux. Both #include the real `rexrocket.c` against th
 
 - **`harness.c`** plays the game from a script: hold keys, run steps, check where Rex and the tiles are, save pictures. Runs under the address and undefined-behaviour checkers. Scripts and small test levels are in `tests/`.
 - **`levelcheck.c`** explores a level as a player could, using the game's own `step_rex` for every move: walks, jumps of every height and length, running jumps, dropping through ledges, pushing crates. A state is where Rex stands, his key cards, and the map (crates move, doors open). It reports anything that can't be reached, and every dead end, one line per layout of crates.
-- **`sprites.py`** writes the game's 66 pictures to `disk/rexrocket/sprites/`; the Makefile puts them in the package. The harness draws with them and Ink, so `shot name w h` saves the real game at any window size (after `make`, which builds the font).
+- **`sprites.py`** writes the game's 69 pictures to `disk/rexrocket/sprites/`; the Makefile puts them in the package. The harness draws with them and Ink, so `shot name w h` saves the real game at any window size (after `make`, which builds the font).
 - The pixel art sheet (`artsheet.c`, `rexrocket/art.h`) was retired with step 1b. Its pictures are still in `build/rexrocket/draft2/art/`.
 - **`run.sh`**, from the top of the tree: builds both, runs the tests (test level 2 has a dead end on purpose and must fail), then checks the reworked levels. Level 1 takes about a second.
 
@@ -294,7 +307,7 @@ So each piece can be played before the next:
    - Close-ups (7 Dec): Rex, Shrapnel, Maddox, the stickers and the Reapers poster, as shaded SVGs ("Close-ups"). Waiting for Paul's notes.
    - First art for the rest (7 Dec): Shrapnel's face, Maddox and his tricorn, the three weapons, their shots, the shop door, and drafts of the briefing, the sticker close-up and the shop. Drawn as pixel art, retired with 1b; each comes back as SVG with the step that uses it (2, 4 and 6).
    - **1b, smooth art** (7 Dec): every picture redrawn as SVG, filling the window, text in Ada.64 ("Screen"). Tested in QEMU at 960 by 600 and zoomed to the full screen. Waiting for Paul to play.
-2. The weapons.
+2. The weapons. **Designs drawn 7 Dec**, waiting for Paul's notes; then the code.
 3. Chips, disks, the machine and the bar.
 4. Shrapnel: briefings and tips.
 5. The four hacks.

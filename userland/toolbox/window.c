@@ -1180,6 +1180,77 @@ int tbw_click(tb_window *w, int row, int col, bool focus_only, tb_event *e)
     return hit ? click_control(hit, row - hit->at_row, col - hit->at_column, focus_only, e) : 0;
 }
 
+/* ---- The right-click menu for text (desktop-spec, question 88) ---- */
+
+static tb_control *menu_text;                /* the text area its menu is for, or NULL */
+
+bool tbw_text_menu(tb_window *w, int row, int col, int x, int y)
+{
+    menu_text = NULL;
+    if (!w)
+        return false;
+    tb_control *hit = NULL;
+    for (tb_control *c = w->controls; c; c = c->next) {
+        if (c->hidden || c->disabled || c->at_rows <= 0 || c->at_columns <= 0 ||
+            c->kind == TBC_LABEL || c->kind == TBC_BAR)
+            continue;
+        if (row >= c->at_row && row < c->at_row + c->at_rows &&
+            col >= c->at_column && col < c->at_column + c->at_columns)
+            hit = c;
+    }
+    if (!hit || hit->kind != TBC_TEXT || !hit->te)
+        return false;
+    if (tbc_takes_keys(hit))
+        w->focus = hit;
+    tb_text *t = hit->te;
+    tbt_right_click(t, row - hit->at_row, col - hit->at_column, x - (x / 8) * 8 >= 4);
+    int flags = tb_text_get_flags(t);
+    bool picked = tb_text_selected(t) > 0;
+    bool fixed = flags & TB_TEXT_READ_ONLY, hidden = flags & TB_TEXT_HIDDEN;
+    bool paste = !fixed && tbt_scrap_has_text();
+    char names[80];
+    snprintf(names, sizeof(names), "%sCut|%sCopy|%sPaste|-|Select All",
+             !picked || fixed || hidden ? "!" : "", !picked || hidden ? "!" : "", paste ? "" : "!");
+    tb_event click;
+    memset(&click, 0, sizeof(click));
+    click.kind = TB_EVENT_CONTEXT;
+    click.window = w;
+    click.rows = row;
+    click.columns = col;
+    click.x = x;
+    click.y = y;
+    tb_context_menu(&click, names);
+    menu_text = hit;
+    tbx_invalidate();
+    return true;
+}
+
+bool tbw_text_menu_choice(int item, tb_event *e)
+{
+    tb_control *c = menu_text;
+    menu_text = NULL;
+    if (!c)
+        return false;
+    if (!alive(c) || c->kind != TBC_TEXT || !c->te)
+        return true;
+    tb_text *t = c->te;
+    bool changed = false;
+    switch (item) {
+    case 0: changed = tb_text_selected(t) > 0; tb_text_cut(t); break;
+    case 1: tb_text_copy(t); break;
+    case 2: tb_text_paste(t); changed = true; break;   /* only offered with text to paste */
+    case 4: tb_text_select_all(t); break;
+    }
+    tbx_invalidate();
+    if (changed) {
+        e->kind = TB_EVENT_TEXT;
+        e->window = c->window;
+        e->control = c;
+        e->text = t;
+    }
+    return true;
+}
+
 /* ---- A drag over a window ----
  * What the program was last asked about, so it's asked again only when
  * the row under the pointer (or the system key) changes; and the row

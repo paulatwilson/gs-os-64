@@ -1,0 +1,147 @@
+--- a/include/ui/console.h
++++ b/include/ui/console.h
+@@ -383,6 +383,8 @@
+ 
+ void qemu_console_resize(QemuConsole *con, int width, int height);
+ DisplaySurface *qemu_console_surface(QemuConsole *con);
++/* GS/OS 64: a GL display can read its scanout back for screendump. */
++extern DisplaySurface *(*qemu_console_gl_readback)(QemuConsole *con);
+ void coroutine_fn qemu_console_co_wait_update(QemuConsole *con);
+ 
+ /* console-gl.c */
+--- a/ui/console.c
++++ b/ui/console.c
+@@ -1371,6 +1371,8 @@
+     surface = qemu_create_displaysurface(width, height);
+     qemu_console_set_surface(s, surface);
+ }
++
++DisplaySurface *(*qemu_console_gl_readback)(QemuConsole *con);
+ 
+ DisplaySurface *qemu_console_surface(QemuConsole *console)
+ {
+--- a/ui/ui-qmp-cmds.c
++++ b/ui/ui-qmp-cmds.c
+@@ -357,12 +357,21 @@
+      * an image ref before that.
+      */
+     surface = qemu_console_surface(con);
+-    if (!surface) {
+-        error_setg(errp, "no surface");
+-        object_unref(con);
+-        return;
++    if (!surface && qemu_console_gl_readback) {
++        DisplaySurface *rb = qemu_console_gl_readback(con);
++        if (rb) {
++            image = pixman_image_ref(rb->image);
++            qemu_free_displaysurface(rb);
++        }
+     }
+-    image = pixman_image_ref(surface->image);
++    if (!image) {
++        if (!surface) {
++            error_setg(errp, "no surface");
++            object_unref(con);
++            return;
++        }
++        image = pixman_image_ref(surface->image);
++    }
+     object_unref(con);
+ 
+     fd = qemu_create(filename, O_WRONLY | O_TRUNC | O_BINARY, 0666, errp);
+--- a/ui/sdl2.c
++++ b/ui/sdl2.c
+@@ -68,6 +68,45 @@
+ #endif
+ 
+ static void sdl_update_caption(struct sdl2_console *scon);
++
++#ifdef CONFIG_OPENGL
++/* GS/OS 64: screendump of a GL scanout, read back from the GPU. */
++static DisplaySurface *sdl2_gl_readback(QemuConsole *con)
++{
++    int i, y;
++
++    for (i = 0; i < sdl2_num_outputs; i++) {
++        struct sdl2_console *scon = &sdl2_console[i];
++        DisplaySurface *ds;
++        int w, h, stride;
++        uint8_t *data, *row;
++
++        if (scon->dcl.con != con || !scon->scanout_mode ||
++            !scon->guest_fb.framebuffer) {
++            continue;
++        }
++        w = scon->guest_fb.width;
++        h = scon->guest_fb.height;
++        ds = qemu_create_displaysurface(w, h);
++        SDL_GL_MakeCurrent(scon->real_window, scon->winctx);
++        glPixelStorei(GL_PACK_ALIGNMENT, 4);
++        egl_fb_read(ds, &scon->guest_fb);
++        if (scon->y0_top) {
++            stride = surface_stride(ds);
++            data = surface_data(ds);
++            row = g_malloc(stride);
++            for (y = 0; y < h / 2; y++) {
++                memcpy(row, data + y * stride, stride);
++                memcpy(data + y * stride, data + (h - 1 - y) * stride, stride);
++                memcpy(data + (h - 1 - y) * stride, row, stride);
++            }
++            g_free(row);
++        }
++        return ds;
++    }
++    return NULL;
++}
++#endif
+ 
+ static struct sdl2_console *get_scon_from_window(uint32_t window_id)
+ {
+@@ -115,7 +154,16 @@
+             driver = "opengles2";
+             SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
+                                 SDL_GL_CONTEXT_PROFILE_ES);
++        }
++#ifdef __APPLE__
++        /* GS/OS 64: the Mac only gives modern OpenGL to core contexts. */
++        if (scon->opts->gl != DISPLAY_GL_MODE_ES) {
++            SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
++                                SDL_GL_CONTEXT_PROFILE_CORE);
++            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
++            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+         }
++#endif
+ 
+         SDL_SetHint(SDL_HINT_RENDER_DRIVER, driver);
+         SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
+@@ -987,6 +1035,12 @@
+ #endif
+     }
+ 
++#ifdef CONFIG_OPENGL
++    if (display_opengl) {
++        qemu_console_gl_readback = sdl2_gl_readback;
++    }
++#endif
++
+ #ifdef CONFIG_SDL_IMAGE
+     dir = get_relocated_path(CONFIG_QEMU_ICONDIR "/hicolor/128x128/apps/qemu.png");
+     icon = IMG_Load(dir);
+--- a/ui/shader.c
++++ b/ui/shader.c
+@@ -88,7 +88,14 @@
+     char *errmsg;
+ 
+     shader = glCreateShader(type);
+-    glShaderSource(shader, 1, &src, 0);
++    /* GS/OS 64: the Mac's OpenGL has no GLSL ES, so use desktop GLSL. */
++    if (epoxy_is_desktop_gl() && g_str_has_prefix(src, "#version 300 es")) {
++        const GLchar *srcs[2] = { "#version 330 core\n",
++                                  src + strlen("#version 300 es") };
++        glShaderSource(shader, 2, srcs, 0);
++    } else {
++        glShaderSource(shader, 1, &src, 0);
++    }
+     glCompileShader(shader);
+ 
+     glGetShaderiv(shader, GL_COMPILE_STATUS, &status);

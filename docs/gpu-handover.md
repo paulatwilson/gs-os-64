@@ -36,6 +36,8 @@ Checked on Paul's Mac (QEMU 11.1.4 from Homebrew):
 - The displays are `none`, `curses`, `cocoa` and `dbus`. None has OpenGL turned on.
 - virglrenderer isn't installed.
 
+**Done, 7 Dec 2026:** `tools/qemu-3d/build.sh` builds QEMU 11.1.4 with virgl into `~/opt/qemu-3d`, and `make run GPU=3d` uses it. It draws with the Mac's real GPU (Apple's OpenGL 4.1, through SDL). GS/OS boots on it unchanged (its 2D driver works on `virtio-gpu-gl-device`). `screendump` works (a patch reads the picture back from the GPU). VNC doesn't: QEMU won't run it beside a GL display, so 3D tests send keys through the control socket. UTM was looked at: fast, but its QEMU only shows its picture inside UTM's own app. The notes below are kept for the record.
+
 So step one is a QEMU on the Mac that has 3D: QEMU built with virglrenderer and a display that can use OpenGL (or ANGLE, OpenGL on top of Metal). UTM ships one, and Homebrew may have a tap. Find the simplest one that works with hvf, and check that `screendump` and VNC still work with it, because every test script depends on them.
 
 ## The rules (Paul's)
@@ -84,9 +86,23 @@ So step one is a QEMU on the Mac that has 3D: QEMU built with virglrenderer and 
 - Measure with Frame Times (the badge menu) before and after, under hvf and emulated, and give Paul the numbers.
 - Errors from desktop programs don't reach the serial line (`console_note` has no console for them), so a crash looks like the program not opening. Check `tasks` on the serial line.
 
+## Decided (Paul, 7 Dec 2026)
+
+- The 3D QEMU: our own build (see above).
+- 1A: virgl, the OpenGL-style commands.
+- 2A: the window server's stacking goes on the GPU first.
+- 3A: QEMU first, the Pi after, behind the same interface.
+
+## First 3D test: passed (7 Dec 2026)
+
+`kernel/hal/qemu-virt/screen.c` now takes the virgl feature when the card offers it (`has_3d`); otherwise nothing changes. Behind `GPU_TEST` it makes a 3D context and a 3D picture, submits one command list (make a surface, set the framebuffer, clear to orange, fenced), copies a dot back (`ffff8000`, orange) and shows the picture. Screenshot: `build/gpu-test-orange.png`. Command numbers checked against virglrenderer 1.3.0's `virgl_protocol.h` and `virgl_hw.h`.
+
+To run it: `make BUILD=build/gputest EXTRA_CFLAGS=-DGPU_TEST DISK=<throwaway>.img <throwaway>.img build/gputest/loader.bin`, then boot that loader and disk on the 3D QEMU. Use its own `BUILD`, or the test kernel ends up in `build/`.
+
+Tips: delete the old PNG before `sips` converts a screendump, or a stale picture can look like a failure. Unix socket paths must be under 104 bytes (the scratchpad's are too long).
+
 ## Still to decide
 
-- Which QEMU build to use on the Mac, and whether Paul is happy to install it.
 - The library's name.
 - Whether games get the GPU directly or only through the library.
 - How much of Ink moves to the GPU, and when.

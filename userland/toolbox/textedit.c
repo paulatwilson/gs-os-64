@@ -76,7 +76,9 @@ struct tb_text {
 #define MAX_OPS 20000           /* past this the oldest steps are forgotten */
 #endif
 
-/* The Scrap: one clipboard for the program (system-wide comes later). */
+/* The Scrap is the person's, kept by System/Scrap (libgs gs_scrap_...,
+ * desktop-spec step 6). If it can't be reached, the program keeps its
+ * own here, as before. */
 static char *scrap;
 static usize scrap_len;
 
@@ -1525,9 +1527,50 @@ void tb_text_copy(tb_text *t)
     char *s = copy_out(t, from, to);
     if (!s)
         return;
+    struct gs_scrap_kind k = { "TXT", s, to - from };
+    int err = gs_scrap_put(&k, 1);
+    if (err == GS_OK || err == GS_ERR_TOO_BIG) {
+        free(s);
+        free(scrap);                         /* the Scrap has it now */
+        scrap = NULL;
+        scrap_len = 0;
+        if (err == GS_ERR_TOO_BIG)           /* and keeps what it had (question 82) */
+            tb_alert(TB_NOTE, "Too big to copy.", "OK");
+        return;
+    }
     free(scrap);
     scrap = s;
     scrap_len = to - from;
+}
+
+/* Can't reach the Scrap: not running, or no answer. */
+static bool scrap_away(int err)
+{
+    return err != GS_OK && err != GS_ERR_NOT_FOUND;
+}
+
+bool tbt_scrap_has_text(void)
+{
+    struct gs_scrap_kind kinds[GS_SCRAP_KINDS];
+    int n = gs_scrap_list(kinds, GS_SCRAP_KINDS);
+    if (n < 0)
+        return scrap_away(n) && scrap != NULL;
+    for (int i = 0; i < n; i++)
+        if (strcmp(kinds[i].type, "TXT") == 0)
+            return true;
+    return false;
+}
+
+/* A right click: the cursor goes there, unless it's on the selection. */
+void tbt_right_click(tb_text *t, int dr, int dc, bool right)
+{
+    usize p = pos_at_cell(t, dr, dc, right);
+    if (sel_from(t) != sel_to(t) && p >= sel_from(t) && p <= sel_to(t))
+        return;
+    set_cursor(t, p, false);
+    t->goal_x = -1;
+    t->merge = MERGE_NONE;
+    changed_view(t);
 }
 
 void tb_text_cut(tb_text *t)
@@ -1542,8 +1585,14 @@ void tb_text_cut(tb_text *t)
 
 void tb_text_paste(tb_text *t)
 {
-    if (scrap)
+    struct gs_scrap s;
+    int err = gs_scrap_get("TXT", &s);
+    if (err == GS_OK) {
+        tb_text_insert(t, (const char *)s.data, s.length);
+        gs_scrap_done(&s);
+    } else if (scrap_away(err) && scrap) {
         tb_text_insert(t, scrap, scrap_len);
+    }
 }
 
 /* ---- Undo and redo ---- */
