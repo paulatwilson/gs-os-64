@@ -78,9 +78,9 @@ writes blocks. Hardware-specific code is kept in a separate layer. That
 gives the rest of the system a clearer boundary when I come to support
 another machine.
 
-“A hardware timer interrupts the system so the scheduler can switch between
-tasks. Programs don’t have to wait for another task to finish before they
-can run.”
+“The ARM timer raises an interrupt through the GICv2 interrupt controller.
+The kernel’s interrupt handler updates the timer and calls the scheduler,
+which can save the current task’s state and switch to another task.”
 
 ## 9 · Following a file request
 
@@ -88,9 +88,10 @@ can run.”
 filename, the shell finds and starts the `type` program.
 
 “The program calls `gs_open` and `gs_read` through libgs. Those become system
-calls. The kernel checks whether the user can read the file, and GSFS finds
-its data on the volume. The block driver reads the virtual disk. The data
-comes back to the program, which writes it to the terminal.”
+calls. The kernel resolves the path and checks whether the user can read it. GSFS
+looks up the file and reads its data fork; the virtio block driver reads from
+the virtual disk. The data comes back to the program, which writes it to
+standard output and the serial console.”
 
 ## 10–11 · The filesystem
 
