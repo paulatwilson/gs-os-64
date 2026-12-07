@@ -148,7 +148,8 @@ and the Toolbox for windowed programs.
   one-liners. Sound through Music Shop. New for every game: held keys
   (`tb_key_held`, with the window server's new `WS_KEY_UP`). Shared game pieces in
   `userland/apps/common/`: `chiptune.h` (tunes and effects) and `letters.h` (5 by 7
-  letters).
+  letters). Draft 2 (being built): pushable crates and steel boxes. Its test harness
+  and level checker are in `tools/rexrocket/`: run `tools/rexrocket/run.sh` on Linux.
 - **Toolbox programs on the desktop** (Phase 4 stage 6, piece 3, 6 Dec 2026): in
   Desktop mode, `open PROGRAM` (for example `open gsedit notes.txt`) launches a
   Toolbox program in real windows, with dialogs and alerts centred over their
@@ -157,6 +158,9 @@ and the Toolbox for windowed programs.
   reaches the badge menu), greyed while a dialog is up. Windows resize live in whole steps with the grip,
   and zoom with the zoom box or the Window menu's Zoom (the system key and M);
   each program's place and size are kept in `Home/Settings/Windows.ini`.
+  Each person has one copy of each program on the desktop (7 Dec 2026): `open`
+  again, or a drop on the app in Scout, hands the running copy the files (it
+  opens each in a window) or, with no files, brings it forward.
   See `docs/desktop-spec.md`.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
@@ -562,7 +566,8 @@ sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and
                    font-preview.py for our font; user-pictures.py for
-                   the people's pictures
+                   the people's pictures; rexrocket/, Rex Rocket's
+                   test harness and level checker
 fonts/ada64/       Our font Ada.64 (both faces), as source
 fonts/woz40/       Woz.40, in the style of the Apple II text screen (normal and inverse)
 fonts/estridge86/  Estridge.86, in the style of the IBM PC's VGA text (code page 437)

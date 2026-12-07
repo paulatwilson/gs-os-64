@@ -10,9 +10,11 @@
  *
  *   - Names (Paul's choice): a plain name (bootscreen) is the system's,
  *     and only system programs may open one, so nobody can pretend to be
- *     the window server. Anyone else's start with their user name and a
- *     slash (paul/notes). A name is free again when its program closes it
- *     or ends, so a program that's restarted can open it again.
+ *     the window server. Anyone else's start with their id, 32 lowercase
+ *     hex digits, and a slash; programs put their app's id after it, so
+ *     a person has one letterbox an app (question 63). A name is free
+ *     again when its program closes it or ends, so a program that's
+ *     restarted can open it again.
  *   - Who may post (Paul's choice), set when it's opened: anyone; the
  *     same user and the system (the default); or the system only.
  *   - Every message is stamped here with the sender's task and user,
@@ -80,9 +82,12 @@ static int check_name(struct process *p, const char *name)
         return GS_OK;                            /* the system may open any name */
     if (!slash)
         return GS_ERR_DENIED;                    /* plain names are the system's */
-    usize own = strlen(p->user_name);
-    if ((usize)(slash - name) != own || memcmp(name, p->user_name, own) != 0)
-        return GS_ERR_DENIED;                    /* someone else's name */
+    static const char digits[] = "0123456789abcdef";
+    if (slash - name != 32)
+        return GS_ERR_DENIED;                    /* not an id: someone else's name */
+    for (int i = 0; i < 16; i++)
+        if (name[2 * i] != digits[p->uid.b[i] >> 4] || name[2 * i + 1] != digits[p->uid.b[i] & 15])
+            return GS_ERR_DENIED;                /* someone else's id */
     return GS_OK;
 }
 

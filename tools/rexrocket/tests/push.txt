@@ -1,0 +1,20 @@
+# Pushing: a short shove first, then the crate slides a whole tile at a
+# time and Rex follows. A crate stops at another crate; a stack (K with C
+# on top, at 11) never moves.
+level 1
+norobots
+hold right
+run 20
+expect tile 6 5 C
+run 44
+expect tile 6 5 .
+expect tile 9 5 C
+hold
+run 30
+expect tile 9 5 C
+hold right
+run 120
+expect tile 10 5 C
+expect tile 11 5 K
+expect tile 11 4 C
+expect rex 9 5

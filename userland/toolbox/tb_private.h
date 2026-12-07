@@ -164,6 +164,7 @@ struct tb_control {
     int widths[8], ncolumns;
     struct list_row *items;
     int count, room, top;
+    int left;                       /* graphics: columns slid off the left (the wheel across) */
     bool by_hand;                   /* scrolled by the wheel: top stays put until... */
     int hand_value;                 /* ...the highlight moves from this row */
     bool icons;                     /* tb_list_icons */
@@ -191,6 +192,13 @@ struct tb_control {
     int pill_row, pill_col, pill_rows, pill_cols;   /* where it was last painted (0 rows: not) */
     u64 pill_total, pill_first, pill_shown;         /* rows in all, above, shown (0 total: unknown) */
     bool pill_hover;                /* the pointer is over its strip */
+    /* graphics: the pill along the bottom, for sliding sideways
+     * (tbc_xpill_alpha; desktop-spec, "Sideways scrolling") */
+    bool xpill_seen;
+    u64 xpill_at, xpill_view, xpill_content;
+    int xpill_row, xpill_col, xpill_rows, xpill_cols;
+    u64 xpill_total, xpill_first, xpill_shown;      /* columns (cells) in all, off the left, shown */
+    bool xpill_hover;               /* the pointer is over its strip along the bottom */
 };
 
 struct tb_window {
@@ -287,6 +295,10 @@ void tbt_click(tb_text *t, int row, int column, int mods, bool right);
 void tbt_drag(tb_text *t, int row, int column, bool right);
 bool tbt_wheel(tb_text *t, int rows);          /* scroll by hand; true if it moved */
 bool tbc_list_wheel(tb_control *list, int rows);
+bool tbc_list_wheel_across(tb_control *l, int steps);   /* a column at a time (question 76) */
+/* The pill along the bottom's drag and paging: the column nearest `cells`
+ * across at the left edge; `dir` (-1, 1) moves at least a column that way. */
+bool tbc_list_left_cells(tb_control *l, u64 cells, int dir);
 /* The scroll pill (controls.c). tbc_pill_alpha: how strongly a list's or
  * text area's pill shows now (0: not at all), noting its view and
  * content (with its size); it shows for a second after either changes, or after it's
@@ -296,12 +308,21 @@ bool tbc_list_wheel(tb_control *list, int rows);
 int  tbc_pill_alpha(tb_control *c, u64 view, u64 content);
 void tbc_pill_draw(tb_control *c, int row, int col, int rows, int cols, u64 total, u64 first,
                    u64 shown, int alpha);
+/* The same for the pill along the bottom: `total`, `first` and `shown`
+ * are cells across (desktop-spec, "Sideways scrolling"). */
+int  tbc_xpill_alpha(tb_control *c, u64 view, u64 content);
+void tbc_xpill_draw(tb_control *c, int row, int col, int rows, int cols, u64 total, u64 first,
+                    u64 shown, int alpha);
 u64  tbc_pill_wait(void);
 void tbc_pill_tick(void);
 /* Where a control's pill is, in points (pill.c); false if it has none
  * now (nothing to scroll). `big` while glowing. */
 struct tbc_pill_place { float x, w, track_y, track, y, len; };
 bool tbc_pill_place(tb_control *c, bool big, struct tbc_pill_place *p);
+/* The pill along the bottom: its top `y` and height `h`, the track it
+ * runs along (from `track_x`, `track` long), and its left `x` and length. */
+struct tbc_xpill_place { float y, h, track_x, track, x, len; };
+bool tbc_xpill_place(tb_control *c, bool big, struct tbc_xpill_place *p);
 /* The pill and its strip, with the mouse (pill.c). tbs_input takes the
  * input it uses (a press on a strip, the drag that follows, hover and
  * the system key) and returns true; tbs_wait and tbs_tick keep paging
@@ -318,9 +339,14 @@ void tbs_forget(tb_control *c, tb_window *w);   /* going away: let go of it */
  * filled in), and putting row `n` at the top. */
 void tbt_pill_count(tb_text *t);
 void tbt_top_row(tb_text *t, u64 n);
+/* Wrap off: `n` cells off the left (the pill along the bottom), or
+ * `cells` more (the wheel across); the view then stays put, as with the
+ * wheel. True if it moved. */
+bool tbt_left_to(tb_text *t, u64 n);
+bool tbt_wheel_across(tb_text *t, int cells);
 /* Lists: put row (or row of icons) `n` at the top. */
 void tbc_list_top_line(tb_control *l, u64 n);
-bool tbw_wheel(tb_window *w, int row, int col, int down);   /* what's under the pointer scrolls */
+bool tbw_wheel(tb_window *w, int row, int col, int across, int down);   /* what's under the pointer scrolls */
 
 void tbw_paint(void);               /* windows, then any alert, into the grid */
 int  tbw_key(int key, tb_event *e); /* 0 not used, 1 used, 2 used and *e filled */
@@ -418,6 +444,9 @@ void tbg_end(void);
 void tbg_paint_and_send(void);      /* every window that changed */
 void tbg_wait(u64 wait, struct tbx_input *in);
 void tbg_forget(tb_window *w);      /* a window is being disposed */
+/* A file handed to this running copy (step 5, bit 5): true and its path
+ * now, for TB_EVENT_OPEN. */
+bool tbg_next_open(char path[GS_PATH_MAX]);
 /* A window's surface on the desktop, in cells (window.c). */
 void tbw_surface(tb_window *w, int *rows, int *columns);
 /* Desktop resizing: can it be resized; the cells round its content (the

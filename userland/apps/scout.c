@@ -1650,9 +1650,8 @@ static bool drop_one(struct scout *s, int kind, const char *folder, int how, con
 }
 
 /* Files dropped on an app: start it with them, as `open APP FILES`
- * does. Until one GUI copy per person (step 5, bit 5) this starts a new
- * copy each time; then the running copy will be handed them instead
- * (Paul's answer, 6 Dec 2026). */
+ * does, or hand them to its running copy if it has one (step 5, bit 5:
+ * gs_spawn_on_desktop does that). */
 static void open_in_app(const char *app, int count, const char *const *paths)
 {
     if (!gs_on_desktop()) {
@@ -2134,6 +2133,10 @@ int main(int argc, char **argv)
         }
         if (event.kind == TB_EVENT_DROP) {
             take_drop(&s, &event);
+            continue;
+        }
+        if (event.kind == TB_EVENT_OPEN) {      /* `open Scout FOLDER`, Scout already running */
+            open_folder(&s, event.path);
             continue;
         }
         if (event.kind == TB_EVENT_DRAG_DONE) {

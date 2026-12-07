@@ -103,6 +103,31 @@ void ink_fill_within(ink_canvas *c, const ink_path *shape, const ink_path *withi
 void ink_fill_within_all(ink_canvas *c, const ink_path *shape, const ink_path *const *within, int n,
                          ink_colour colour);
 
+/* Gradients: colours that change across a shape. A linear one runs from
+ * (0,0) to (1,0) of its own space, the same along every line across it;
+ * a radial one from its focal point (fx, fy) out to the circle of radius
+ * 1 round (0,0). a to f place that space on the canvas, in points:
+ * x' = a x + c y + e, y' = b x + d y + f. Stops are offsets from 0 to 1,
+ * each no less than the one before, with their colours (and how solid
+ * each is). Past the ends, `spread` says what happens. */
+#define INK_MAX_STOPS     16
+#define INK_SPREAD_PAD     0                 /* the end colours go on */
+#define INK_SPREAD_REFLECT 1                 /* back and forth */
+#define INK_SPREAD_REPEAT  2                 /* over and over */
+typedef struct ink_gradient {
+    bool  radial;
+    int   spread;
+    float a, b, c, d, e, f;
+    float fx, fy;                            /* radial: inside the circle */
+    int   stops;                             /* 1 to INK_MAX_STOPS */
+    float offset[INK_MAX_STOPS];
+    ink_colour colour[INK_MAX_STOPS];
+} ink_gradient;
+/* Fill like ink_fill_within_all (n may be 0), with a gradient, all of it
+ * made `opacity` see-through (1: as the stops say). */
+void ink_fill_gradient(ink_canvas *c, const ink_path *shape, const ink_path *const *within, int n,
+                       const ink_gradient *g, float opacity);
+
 /* ---- Text ----
  * Fonts are standard TrueType files (our own is Ada.64, in System/Fonts).
  * Each font is checked before it's used (see userland/ink/fontcheck.c);

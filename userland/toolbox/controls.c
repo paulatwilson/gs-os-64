@@ -664,7 +664,7 @@ static int list_column_width(const tb_control *list, int column, int remaining)
 int tbc_list_column_at(const tb_control *list, int offset)
 {
     int pos = 1;                    /* left padding before the first cell */
-    for (int i = 0; i < list->ncolumns && pos < list->at_columns; i++) {
+    for (int i = list->left; i < list->ncolumns && pos < list->at_columns; i++) {
         pos += list_column_width(list, i, list->at_columns - pos);
         if (offset < pos)
             return i;
@@ -832,6 +832,8 @@ bool tb_list_rename(tb_control *l, int row)
         if (n < 0 || n >= l->at_rows - first)
             return false;
         int icon = l->icons && tb_has(TB_FEATURE_PICTURES) ? 2 : 0;
+        l->left = 0;                     /* the name column back in sight */
+        tbx_invalidate();
         r = l->at_row + first + n;
         c = l->at_column + icon;
         cols = list_column_width(l, 0, l->at_columns - 1) - icon + 1;
@@ -963,6 +965,116 @@ static void cell_text(const char *cells, int n, char *out, usize max)
     out[len] = '\0';
 }
 
+/* ---- Sliding sideways (desktop-spec, "Sideways scrolling") ----
+ * A list wider than it's painted slides a column at a time (question 76):
+ * `left` columns are off the left edge. The last column counts as wide as
+ * its longest words, heading included. */
+
+static int cells_in(const char *s)
+{
+    int n = 0;
+    for (; *s; s++)
+        if (((u8)*s & 0xc0) != 0x80)
+            n++;
+    return n;
+}
+
+static int last_column_width(const tb_control *l)
+{
+    int last = l->ncolumns - 1, most = 1;
+    char text[128];
+    if (l->headings) {
+        cell_text(l->headings, last, text, sizeof(text));
+        most = cells_in(text) + 2;       /* room for the sort mark */
+    }
+    for (int i = 0; i < l->count; i++) {
+        cell_text(l->items[i].text, last, text, sizeof(text));
+        int n = cells_in(text) + 1;
+        if (n > most)
+            most = n;
+    }
+    return most;
+}
+
+/* The most columns that may be off the left in `cols`: none if it all
+ * fits, else the fewest that let the rest fit. */
+/* Cells across all the columns, as if the list were wide enough. */
+static int list_full_width(const tb_control *l)
+{
+    int width = 1 + last_column_width(l);
+    for (int i = 0; i < l->ncolumns - 1; i++)
+        width += l->widths[i];
+    return width;
+}
+
+static int list_left_most(const tb_control *l, int cols)
+{
+    if (l->ncolumns < 2 || tbc_grid_columns(l) > 0)
+        return 0;
+    int width = list_full_width(l);
+    int k = 0;
+    while (k < l->ncolumns - 1 && width > cols)
+        width -= l->widths[k++];
+    return k;
+}
+
+bool tbc_list_wheel_across(tb_control *l, int steps)
+{
+    int most = list_left_most(l, l->at_columns);
+    int left = l->left + steps;
+    if (left > most)
+        left = most;
+    if (left < 0)
+        left = 0;
+    if (left == l->left)
+        return false;
+    l->left = left;
+    return true;
+}
+
+/* Cells off the left with `k` columns slid off (all the way: the end). */
+static u64 list_off(const tb_control *l, int k, int most, int cols)
+{
+    if (k >= most) {
+        int full = list_full_width(l);
+        return full > cols ? (u64)(full - cols) : 0;
+    }
+    u64 off = 0;
+    for (int i = 0; i < k; i++)
+        off += (u64)l->widths[i];
+    return off;
+}
+
+bool tbc_list_left_cells(tb_control *l, u64 cells, int dir)
+{
+    int cols = l->at_columns, most = list_left_most(l, cols);
+    if (most <= 0)
+        return false;
+    int k = 0;
+    u64 best = ~0ull;
+    for (int i = 0; i <= most; i++) {
+        u64 off = list_off(l, i, most, cols);
+        u64 d = off > cells ? off - cells : cells - off;
+        if (d < best) {
+            best = d;
+            k = i;
+        }
+    }
+    if (dir > 0 && k <= l->left)
+        k = l->left + 1;
+    if (dir < 0 && k >= l->left)
+        k = l->left - 1;
+    if (k > most)
+        k = most;
+    if (k < 0)
+        k = 0;
+    if (k == l->left)
+        return false;
+    l->left = k;
+    tbx_invalidate();
+    return true;
+}
+
 static void paint_row(tb_control *l, int row, int col, int cols, const char *cells,
                       const u8 *colours, const struct ink_picture *icon, int look)
 {
@@ -971,7 +1083,7 @@ static void paint_row(tb_control *l, int row, int col, int cols, const char *cel
     tbp->list_row(row, col, cols, look);
     int x = col + 1;
     int end = col + cols;
-    for (int i = 0; i < l->ncolumns && x < end; i++) {
+    for (int i = l->left; i < l->ncolumns && x < end; i++) {
         char text[128];
         cell_text(cells, i, text, sizeof(text));
         int width = list_column_width(l, i, end - x);
@@ -1034,33 +1146,65 @@ void tbc_pill_tick(void)
     }
 }
 
-int tbc_pill_alpha(tb_control *c, u64 view, u64 content)
+/* Shows, stays, fades: either pill, by its own note of what it showed. */
+static int fade(bool held, bool *seen, u64 *at, u64 *was_view, u64 *was_content,
+                u64 view, u64 content)
 {
     if (!tbx_graphics)
         return 0;
     u64 now = gs_uptime();
-    if (c->pill_hover || (c->window && c->window->pills_glow)) {
-        c->pill_seen = true;                /* held showing: the pointer, or the system key */
-        c->pill_view = view;
-        c->pill_content = content;
-        c->pill_at = now;
+    if (held) {
+        *seen = true;                       /* held showing: the pointer, or the system key */
+        *was_view = view;
+        *was_content = content;
+        *at = now;
         return 255;
     }
-    if (!c->pill_seen || view != c->pill_view || content != c->pill_content) {
-        c->pill_seen = true;
-        c->pill_view = view;
-        c->pill_content = content;
-        c->pill_at = now;
+    if (!*seen || view != *was_view || content != *was_content) {
+        *seen = true;
+        *was_view = view;
+        *was_content = content;
+        *at = now;
     }
-    u64 age = now - c->pill_at;
+    u64 age = now - *at;
     if (age >= PILL_SHOW_MS + PILL_FADE_MS)
         return 0;
     if (age < PILL_SHOW_MS) {
-        pill_wake_at(c->pill_at + PILL_SHOW_MS);
+        pill_wake_at(*at + PILL_SHOW_MS);
         return 255;
     }
     pill_wake_at(now + PILL_FRAME_MS);
     return (int)(255 * (PILL_SHOW_MS + PILL_FADE_MS - age) / PILL_FADE_MS);
+}
+
+int tbc_pill_alpha(tb_control *c, u64 view, u64 content)
+{
+    bool held = c->pill_hover || (c->window && c->window->pills_glow);
+    return fade(held, &c->pill_seen, &c->pill_at, &c->pill_view, &c->pill_content, view, content);
+}
+
+int tbc_xpill_alpha(tb_control *c, u64 view, u64 content)
+{
+    bool held = c->xpill_hover || (c->window && c->window->pills_glow);
+    return fade(held, &c->xpill_seen, &c->xpill_at, &c->xpill_view, &c->xpill_content, view, content);
+}
+
+void tbc_xpill_draw(tb_control *c, int row, int col, int rows, int cols, u64 total, u64 first,
+                    u64 shown, int alpha)
+{
+    c->xpill_row = row;
+    c->xpill_col = col;
+    c->xpill_rows = rows;
+    c->xpill_cols = cols;
+    c->xpill_total = total;
+    c->xpill_first = first;
+    c->xpill_shown = shown;
+    if (alpha <= 0 || !tbx_graphics)
+        return;
+    bool glow = c->window && c->window->pills_glow;
+    struct tbc_xpill_place p;
+    if (tbc_xpill_place(c, glow, &p))
+        tbp->scroll_pill(p.x, p.y, p.len, p.h, alpha, glow ? tbs_glow_colour() : 0);
 }
 
 void tbc_pill_draw(tb_control *c, int row, int col, int rows, int cols, u64 total, u64 first,
@@ -1182,6 +1326,9 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
         return;
     }
     int first = row;
+    int most = list_left_most(l, cols);      /* a narrower window, or the window widened */
+    if (l->left > most)
+        l->left = most;
     if (l->headings) {
         paint_row(l, row, col, cols, l->headings, NULL, NULL, TBP_ROW_HEADING);
         first++;
@@ -1221,6 +1368,11 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
         tbp->more(first + rows - 1, col + cols - 1, true, false);
     tbc_pill_draw(l, first, col, rows, cols, (u64)l->count, (u64)l->top, (u64)rows,
                   tbc_pill_alpha(l, (u64)l->top, (u64)rows << 32 | (u64)l->count));
+    /* Wider than it shows: the pill along the bottom, in cells. */
+    u64 full = most > 0 ? (u64)list_full_width(l) : 0;
+    u64 off = most > 0 ? list_off(l, l->left, most, cols) : 0;
+    tbc_xpill_draw(l, first, col, rows, cols, full, off, (u64)cols,
+                   most > 0 ? tbc_xpill_alpha(l, (u64)l->left, (u64)cols << 32 | full) : 0);
 }
 
 static void paint_tabs(tb_control *c, int row, int col, int cols)

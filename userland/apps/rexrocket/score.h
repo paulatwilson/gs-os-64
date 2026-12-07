@@ -70,5 +70,7 @@ static const struct chip_step rr_sfx_hurt[] = { {1,47,60},{1,42,100} };
 static const struct chip_step rr_sfx_key[] = { {0,79,50},{0,83,50},{0,86,50},{0,91,100} };
 static const struct chip_step rr_sfx_door[] = { {2,40,60},{2,47,60},{2,52,80} };
 static const struct chip_step rr_sfx_crate[] = { {3,50,30},{2,55,30},{2,50,50} };
+static const struct chip_step rr_sfx_shove[] = { {3,6,90},{3,5,90} };
+static const struct chip_step rr_sfx_thud[] = { {3,3,40},{2,31,60} };
 static const struct chip_step rr_sfx_zap[] = { {1,40,30},{1,35,40} };
 static const struct chip_step rr_sfx_spring[] = { {2,55,20},{2,62,20},{2,69,20},{2,76,30} };

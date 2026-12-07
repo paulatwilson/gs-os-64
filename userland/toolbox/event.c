@@ -28,6 +28,7 @@ static int mouse_x, mouse_y;
 #define QUEUE 16
 static tb_event queue[QUEUE];
 static int queue_head, queue_count;
+static char open_path[GS_PATH_MAX];   /* TB_EVENT_OPEN's path */
 
 static void push(const tb_event *e)
 {
@@ -245,7 +246,7 @@ void tbe_modal_wait(u64 wait, struct tbx_input *in)
     if (tbs_input(in))                   /* the scroll pills, in dialogs too */
         in->kind = TBX_NOTHING;
     if (in->kind == TBX_WHEEL) {         /* a dialog's lists scroll as anywhere */
-        tbw_wheel(in->window, in->row, in->col, in->wheel_y);
+        tbw_wheel(in->window, in->row, in->col, in->wheel_x, in->wheel_y);
         in->kind = TBX_NOTHING;
     }
     if (in->kind == TBX_KEY && (in->key & TBX_COMMAND)) {
@@ -327,6 +328,13 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         tbc_pill_tick();                 /* a scroll pill to fade */
         tbs_tick();                      /* or paging, the button held */
         tbx_paint_and_send();
+        /* A file handed to us by `open`: after painting, so each file's
+         * window is on the desktop before the next is opened. */
+        if (tbx_graphics && tbg_next_open(open_path)) {
+            e->kind = TB_EVENT_OPEN;
+            e->path = open_path;
+            return true;
+        }
 
         /* Wait for a key, but no longer than the next timer or the
          * time we were given. */
@@ -359,7 +367,7 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             return true;
         }
         if (in.kind == TBX_WHEEL) {      /* the list or text under the pointer scrolls */
-            if (tbw_wheel(in.window, in.row, in.col, in.wheel_y))
+            if (tbw_wheel(in.window, in.row, in.col, in.wheel_x, in.wheel_y))
                 needs_paint = true;
             in.kind = TBX_NOTHING;
         }

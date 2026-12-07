@@ -60,11 +60,11 @@ static bool pointer_shown;
 enum { LEND_NONE, LEND_WAITING, LEND_GIVEN };
 static int lend;                       /* LEND_WAITING: asked, the screen isn't free yet */
 static u32 lend_how;                   /* WINDOWSERVER_TYPE_KEYS or _SEND_EVENTS */
-static char lend_box[32];
+static char lend_box[GS_BOX_NAME];
 /* One asking while it's lent (GS/Term, as the login screen ends) is next. */
 static bool next_waiting;
 static u32 next_how;
-static char next_box[32];
+static char next_box[GS_BOX_NAME];
 
 /* ---- The pointer ----
  * A classic arrow, in points with its tip at 0,0: the black arrow, and
@@ -413,7 +413,7 @@ struct window {
     int  task;
     gs_id uid;
     u32  number;                         /* the program's own number */
-    char box[32];
+    char box[GS_BOX_NAME];
     char title[WS_TITLE_MAX];
     char program[24];
     char keep[64];                       /* its name in Windows.ini: the program's, or "program: key" */
@@ -1430,6 +1430,11 @@ static void tell(struct window *w, u8 kind, u16 code, i32 x, i32 y, const u32 *c
 
 static void close_menus(void);
 
+/* Set while bringing a window forward because its program asked: its
+ * WS_FRONT says so, so the program can tell a late one from the person's
+ * choice. */
+static bool front_asked;
+
 static void set_front(int i)
 {
     if (front == i)
@@ -1455,7 +1460,7 @@ static void set_front(int i)
                 order[k] = order[k + 1];
             order[order_count - 1] = i;
         }
-        tell(&windows[i], WS_FRONT, 0, 0, 0, NULL, 0);
+        tell(&windows[i], WS_FRONT, front_asked ? WS_FRONT_ASKED : 0, 0, 0, NULL, 0);
         damage_window(&windows[i]);
     }
 }
@@ -1837,12 +1842,14 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
     }
     w->shown = (int)m->which;
     if (old < 0) {
+        front_asked = true;
         if (!w->desktop_layer) {
             order[order_count++] = i;
             set_front(i);
         } else if (front < 0) {
             set_front(i);
         }
+        front_asked = false;
         damage_window(w);
     } else {
         i32 x = m->x, y = m->y, wd = m->w, ht = m->h;
@@ -3299,8 +3306,11 @@ static void window_letter(const struct gs_message *m, u32 kind)
                 if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0)
                     zoom(&windows[i]);
             } else if (kind == WINDOWSERVER_FRONT) {
-                if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0)
+                if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0) {
+                    front_asked = true;
                     set_front(i);
+                    front_asked = false;
+                }
             } else {
                 memcpy(windows[i].title, w.title, sizeof(windows[i].title));
                 windows[i].title[sizeof(windows[i].title) - 1] = '\0';

@@ -262,12 +262,14 @@ Dangers:
 
 Waste heat: reactors, burners and industry warm the ground within 3 tiles; a habitat with enough heat uses half the power.
 
-Morale (0 to 100): crowding, homes within 2 tiles of industry, shortages, cold and storms lower it; greenhouses raise it. Below 40 settlers come at half speed, below 20 not at all.
+Morale (0 to 100): each home has its own morale, 80 less 12 for each industry building within 2 tiles (never below 20). The colony's morale starts from the homes' average; crowding, shortages, cold and storms lower it; greenhouses raise it. Below 40 settlers come at half speed, below 20 not at all.
 
 Screen: the build panel has a tab for each group (Living, Life, Power, Food, Industry, Storage, Move). With nothing chosen it shows each store and how full it is. The top bar shows the season and storms. **Reports** menu: the Colony Report window (R), charts of every resource, people, morale and power over the last 4 seasons, and the overlays (O): power, heat, pipes, morale, danger. The map zooms 1x to 3x (+ and -, the View menu, or the buttons in its corner), and the window resizes and zooms.
 
 Saving: format `OCEANUS2` (10 resources, morale, the cold, the history, each building's frozen and leaking flags). `OCEANUS1` saves still open.
 
-Tested in QEMU: an old save opening, building industry, cold and freezing, a storm, the power and morale overlays, the report, a season change and its autosave, reopening an `OCEANUS2` save, mending. Not seen yet in a test: a leak, a blast, the harvester and ammonia in use.
+Tested in QEMU: an old save opening, building industry, cold and freezing, a storm, the power and morale overlays, the report, a season change and its autosave, reopening an `OCEANUS2` save, mending. Also a blast and a leak (from test saves made on the Mac): a leaking habitat shows a blinking pink mark, and a click mends it for 5 parts. The danger overlay, on a crowded test colony, shows each burner's reach in red, burners orange and the broken habitat pink.
 
-Known: the desktop reopens Oceanus at login if it was open, and a test disk could gather two copies; two copies of the same colony would each save over the other.
+Tested on the Mac: a simulation test (`build/oceanus-tests/sim/sim.c`) runs `world.h` with address and undefined-behaviour checks. It covers blasts, leaks, the parts chain, ammonia, harvesters, storms, seasons, cold, morale and saving. The harvester and ammonia plant are only tested there so far, not seen on screen.
+
+Known: a leak's puff of gas is very faint; the blinking mark is what shows it. The desktop reopens Oceanus at login if it was open, and a test disk could gather two copies; two copies of the same colony would each save over the other.

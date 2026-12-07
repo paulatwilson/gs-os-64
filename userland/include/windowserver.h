@@ -40,7 +40,7 @@ typedef struct gs_menus gs_menus;   /* a menu bar's description (Menus, below) *
 struct windowserver_message {
     u32  kind;                         /* WINDOWSERVER_... */
     u32  how;                          /* LEND_SCREEN: WINDOWSERVER_TYPE_KEYS or _SEND_EVENTS */
-    char box[32];                      /* LEND_SCREEN: the borrower's letterbox */
+    char box[GS_BOX_NAME];             /* LEND_SCREEN: the borrower's letterbox */
 };
 
 /* One key or click, as the window server sends it. Positions are in
@@ -178,7 +178,7 @@ struct ws_new_window {
     u32  place;                        /* WS_PLACE_... */
     i32  x, y;                         /* WS_PLACE_AT, in points */
     i32  shares[2];                    /* its two pictures, given to the window server */
-    char box[32];                      /* the program's letterbox, for its events */
+    char box[GS_BOX_NAME];             /* the program's letterbox, for its events */
     char title[WS_TITLE_MAX];
     i32  parent;                       /* the window it belongs to (its number), or -1 */
     u32  flags;                        /* WS_WINDOW_MODAL */
@@ -186,6 +186,7 @@ struct ws_new_window {
                                           "program: keep" in Windows.ini, so each window with
                                           its own key (a folder in Scout) keeps its own */
 };
+_Static_assert(sizeof(struct ws_new_window) <= GS_MESSAGE_MAX, "ws_new_window fits a letter");
 
 struct ws_show {
     u32  kind;                         /* WINDOWSERVER_SHOW */
@@ -462,7 +463,10 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
 
 /* Window events, besides WS_KEY and the buttons (code: the picture for WS_FREE). */
 #define WS_CLOSE       5               /* the close box was clicked */
-#define WS_FRONT       6               /* it came to the front (keys come to it now) */
+#define WS_FRONT       6               /* it came to the front (keys come to it now); code
+                                          WS_FRONT_ASKED if the program asked (showing a new
+                                          window, WINDOWSERVER_FRONT), 0 if the person did */
+#define WS_FRONT_ASKED 1
 #define WS_BACK        7               /* another window came in front of it */
 #define WS_FREE        8               /* picture `code` may be drawn into again
                                           (x: which pair, counting resizes, so a

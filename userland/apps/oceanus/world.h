@@ -179,6 +179,7 @@ static bool near_flame[MAX_B];        /* a risky building within reach of a burn
 static bool near_home[MAX_B];         /* within reach of a home: a blast there hurts people */
 static float home_mood[MAX_B];        /* each home's own morale, for the overlay */
 static int homes_by_industry;         /* homes with industry next door */
+static float homes_mood = 80;         /* the homes' own morale, on average */
 
 static char note[64];                 /* the line along the top: news and warnings */
 static int note_ms;
@@ -474,6 +475,7 @@ static void neighbours(void)
     int nburn = 0, nhome = 0, nwork = 0;
     memset(heat, 0, sizeof heat);
     homes_by_industry = 0;
+    float mood_sum = 0;
     for (int n = 0; n < C.nb; n++) {
         const struct building *b = &C.b[n];
         const struct kind *d = &kinds[b->kind];
@@ -504,9 +506,13 @@ static void neighbours(void)
             for (int i = 0; i < nwork; i++)
                 noisy += gap(b, &C.b[works[i]]) <= NOISE_REACH;
             home_mood[n] = 80 - (float)noisy * 12;
+            if (home_mood[n] < 20)
+                home_mood[n] = 20;
             homes_by_industry += noisy > 0;
+            mood_sum += home_mood[n];
         }
     }
+    homes_mood = nhome ? mood_sum / (float)nhome : 80;
 }
 
 /* Waste heat warms a habitat enough to halve its heating. */
@@ -824,11 +830,10 @@ static void step(float dt)
     } else if (C.grow < 0)
         C.grow = 0;
 
-    /* Morale: room, homes away from industry, greenery, and no trouble. */
-    float target = 80;
+    /* Morale: homes away from industry, room, greenery, and no trouble. */
+    float target = homes_mood;
     if (C.beds > 0 && (float)C.pop > (float)C.beds * .8f)
         target -= 30 * ((float)C.pop / (float)C.beds - .8f) / .2f;
-    target -= (float)(homes_by_industry * 8 < 30 ? homes_by_industry * 8 : 30);
     target += (float)(greenhouses * 2 < 10 ? greenhouses * 2 : 10);
     if (C.short_of >= 0)
         target -= 25;

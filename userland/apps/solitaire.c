@@ -1401,11 +1401,10 @@ static bool event(const struct ws_event *e)
 #ifndef SOLITAIRE_TEST
 int main(void)
 {
-    struct gs_user_info me;
-    gs_get_user(&me);
     char box_name[GS_BOX_NAME];
-    snprintf(box_name, sizeof(box_name), "%s/solitaire", me.name);
-    int box = gs_box_open(box_name, GS_POST_SAME_USER);
+    int box = gs_app_box_name(box_name, NULL);
+    if (box == GS_OK)
+        box = gs_box_open(box_name, GS_POST_SAME_USER);
     if (box < 0) {
         printf("solitaire: can't open its letterbox: %s\n", gs_error_text(box));
         return 1;

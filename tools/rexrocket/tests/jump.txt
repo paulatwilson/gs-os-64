@@ -1,0 +1,11 @@
+# Rex jumps 2 tiles: from the floor onto the top of a stack 2 high.
+level 1
+norobots
+put 9 5
+hold right jump
+run 8
+hold jump
+run 30
+hold
+run 30
+expect rex 11 3

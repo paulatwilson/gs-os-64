@@ -462,7 +462,10 @@ Each person shows on the login screen as a picture from Paul's set of 20 (`docs/
 **What was built:**
 - **The SVG reader** (`userland/ink/svg.c`): `ink_open_picture`, `ink_picture_from_memory`, `ink_picture_size`, `ink_draw_picture(c, pic, x, y, w, h, opacity)`, `ink_dispose_picture`. It reads a picture once into shapes, then draws it at any size, fitted and centred (SVG's usual "meet").
   - It reads: `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `clipPath` (nested up to 4 deep), `defs` (`title`, `desc` and `metadata` are skipped); paths with every command (M L H V C S Q T A Z); `transform` (matrix, translate, scale, rotate, skewX, skewY); fill, stroke, stroke width, caps, joins, miter limit, opacity; `style=""`; colours by hex, `rgb()` and a few names.
-  - It refuses anything it can't draw, with a reason ("uses a gradient or pattern, which GS/OS can't draw yet"), rather than drawing it wrong. Refused for now: gradients and patterns, filters, masks, markers, dashes, text, images, the even-odd fill rule, `<style>` sheets.
+  - It refuses anything it can't draw, with a reason ("uses filters, masks or markers, which GS/OS can't draw yet"), rather than drawing it wrong. Refused for now: patterns, filters, masks, markers, dashes, text, images, the even-odd fill rule, `<style>` sheets.
+  - **Gradients** (added 7 Dec 2026, for Rex Rocket's close-ups; Paul's call): `linearGradient` and `radialGradient` with their `stop`s (offset, `stop-color`, `stop-opacity`, as attributes or in `style=""`), `gradientUnits` (the shape's box by default, or the picture's units), percentages, `gradientTransform`, `spreadMethod` (pad, reflect, repeat), a focal point (`fx`, `fy`), and `href` to borrow another gradient's stops and settings. Used as `fill="url(#id)"` or `stroke="url(#id)"`, defined before the shape, like clips. Up to 128 gradients of 16 stops. A gradient of one length-less line or one stop is its last colour; one with no stops draws nothing, as SVG says.
+  - In Ink: `ink_gradient` and `ink_fill_gradient`, through the same fill as flat colours. Each fill works out 256 colours along the gradient (mixed with their see-through amounts taken in, so a fade to clear doesn't go grey), then each dot looks its colour up.
+  - Tests: `tools/svgpng` draws any SVG with Ink on Linux or a Mac, to PNG. `tools/svgtest/run.py` checks 23 gradient cases by measuring colours where the SVG standard says what they must be (and that bad ones are refused with the right reason). All 75 SVGs GS/OS already draws came out byte for byte the same before and after.
   - Limits: 1 MB, 8,192 elements, 32 deep, a million numbers, 64 clips.
 - **New in Ink:** cubic curves (`ink_cubic_to`), strokes (`ink_stroke`: caps, joins, miters), closed outlines, and filling inside up to 4 clips (`ink_fill_within_all`). `ink_read_file` (`userland/ink/files.c`) is shared by fonts and pictures. libgs gained `tan`, `atan2` and their float forms.
 - **Accounts** (`accounts.h`): `pictures_path`, `pictures_list`, `account_picture` (theirs, if set and still there) and `account_give_picture`.
@@ -999,6 +1002,33 @@ Decided:
 
 Tested in QEMU (Desktop mode, 1280 by 800, `a1.py`, `a2.py`): Scout at login, GS Edit, Window Test and Solitaire all open their windows; a second `open gsedit` and `open windowtest` start no second copy (`claimtest -tasks`). A test program (`boxtest`, not in the tree) found: this person's id with any app part opens; a plain name, `alice/x`, another id, and the id in capitals are refused; 66 characters is "Bad name". The 27 Toolbox text runs are byte for byte the same as before, all `rc=0`, no checker errors.
 
+**5b and 5c built (7 Dec 2026), in the same copy, not merged.** Patch for 5a to 5c: `build/step5-bit5/5abc.patch` (against Paul's folder as of 12:11).
+
+- **libgs** (new `handover.c`): `gs_hand_over(box, argc, argv)` posts `struct gs_handover` letters (`gs.h`): up to 15 ids a letter; a name that doesn't exist yet as its full path, in order with the rest; no files, "come forward". Arguments starting with `-` are options and aren't handed over (so `open Scout --apps` with Scout running only brings it forward).
+- **`gs_spawn_on_desktop`** (so `open`, Scout and drops on apps alike): finds the app's id (`gs_info` on its path), and if `PERSON/APP` is open (`gs_box_owner`), hands the files over and returns the running copy's task id. If it ended just before the letter went, it starts a new copy after all.
+- **The Toolbox:** `tb_start` finding its name taken (two launches raced) hands its own argv over and says no, so the program ends as when the screen is refused. A letter makes the app come forward (its front window is sent to the window server again). Each file is opened by id, asked where it is now and given to the app as `TB_EVENT_OPEN` with `path` (new in `tb_event`), one at a time, after painting, so each window is on the desktop before the next. A file that can't be opened: a message box, "A file given to this program can't be opened: ...".
+- **GS Edit** opens `TB_EVENT_OPEN`'s path as it does argv's (`open_file`, which brings it forward if it's already open); **Scout** opens it as a folder window. Other apps just come forward. Window Test and Solitaire (no Toolbox) ignore the letters, so a second `open` of them does nothing.
+- "Too long" (question 72) is `GS_ERR_TOO_BIG`, "Too big", rather than a new error code.
+
+Tested in QEMU (Desktop mode, 1280 by 800, `b1.py` to `b4.py`, screenshots `b1` to `b10`): with GS Edit and Scout running, `open Scout FOLDER` opened a folder window in the running Scout; `open gsedit a.txt` opened it in the running GS Edit, in front; `open gsedit` with no file brought GS Edit's window in front of Scout's; `open gsedit new.txt b.txt types.txt` gave an empty new.txt and b.txt; two files at once both opened; `open gsedit types.txt` with it already open brought it forward. Two `open gsedit` sent back to back with no GS Edit running gave one GS Edit with both files (the second copy, task 18, handed over and ended). Only ever one GS Edit and one Scout in `claimtest -tasks`. The 27 Toolbox text runs are byte for byte the same, all `rc=0`, no checker errors (`gstub.c` gained a stand-in for `tbg_next_open`).
+
+Found: with several files where one is already open (`open gsedit new.txt b.txt types.txt`), the last (types.txt) should end in front but b.txt does. The window server tells a program "your window is in front" (`WS_FRONT`) for the program's own requests too, and the Toolbox takes a late one (from b.txt's window opening) as the person's choice, after it has already asked for types.txt. It isn't new: a drop of several files on GS Edit would do the same.
+
+- **Question 73: the window server says who asked** (A). `WS_FRONT`'s code is `WS_FRONT_ASKED` when the program asked (showing a new window, `WINDOWSERVER_FRONT`), 0 when the person did (a click, the Window menu, a window closing). The Toolbox doesn't follow one it asked for: it notes it and sends its own front window again. Chosen over the Toolbox guessing which notices will come back, and over leaving it. Fixed and tested: types.txt now ends in front (`b4-three.png`).
+
+**One copy, many windows** (Paul asked, 7 Dec): two documents side by side are two windows of the one GS Edit, so copying and pasting between them works (the Toolbox's scrap is the program's own). Tested: Select All and Copy in a.txt, `open gsedit new.txt`, Paste: all 166 lines in new.txt (`b5.py`, `b11-pasted.png`). Between different programs waits for the Scrap (step 6).
+
+**5d done (7 Dec 2026): merged into Paul's folder (~12:55), not committed. Paul accepted bit 5 (7 Dec 2026, ~13:00: "all looking good").** Patch `build/step5-bit5/5abcd.patch` (5a to 5d, against the folder as of 12:11; none of its files had changed since). Changed: `gs_api.h`, `letterbox.c`, `gs.h`, `gs.c`, new `handover.c`, `toolbox.h`, `tb_private.h`, `event.c`, `graphics.c`, `windowserver.h`, `windowserver.c`, `gsedit.c`, `scout.c`, `windowtest.c`, `solitaire.c`. README and design-notes updated.
+
+- **A drop on a running app in Scout** (`d1.py`): b.txt dropped on GS Edit's row in Scout's Apps window opened in the running GS Edit, in front (`d3-dropped.png`); still one GS Edit. Scout's comment on `open_in_app` updated.
+- **Merged as tested:** the patch applied to a fresh copy of the folder, which matched the work copy (apart from the Oceanus session's `world.h`) and built cleanly; there `b1.py`, `b5.py` and `d1.py` gave the same results and pictures, and the 27 Toolbox text runs were byte for byte the same as before, all `rc=0`, no checker errors. Then applied to the folder; every patched file matches the fresh copy.
+
+To try by hand (Desktop mode): `open gsedit notes.txt`, then `open gsedit other.txt` (a second window, one GS Edit in Ctrl-T's list); click Scout, then `open gsedit` (GS Edit comes forward); drop a text file on GS Edit in Scout; copy and paste between two GS Edit windows.
+
+Known: options (`--apps`) aren't handed over, so `open Scout --apps` with Scout running only brings it forward; Window Test and Solitaire (no Toolbox) ignore handed-over files and "come forward"; a file moved between `open` and the running copy opening it is untested (it goes by id, so it should be found).
+
+Not tested yet: a drop on a running app in Scout (it goes through `gs_spawn_on_desktop`, so it should hand over too); a file moved between `open` and the running copy opening it.
+
 ### People and groups as UUIDs: done (6 Dec 2026)
 
 Questions 64 to 66, built by the UUID index session. **Format version 4: run `make new-disk`.** Decided along the way (Paul's choices):
@@ -1311,6 +1341,52 @@ How it works:
 Tested in QEMU (1280 by 800, `build/scroll-bit3/r1.py`): GS Edit with System/File Types: the pointer over the right edge, the pill still showing 2.5 seconds later (`r0`); dragging it down (`r1`, the view following); a click above it, a page up (`r2`); holding below it, paging to the end (`r3`); the pointer moved away, faded (`r4`); the system key held: the pill bigger and glowing blue, alice's colour (`r5`), and back to normal after (`r6`). Scout's list: the pill on hover, dragged to the end (`r8`); the system key over Scout: its pill glowing, GS Edit's behind it not (`r9`). Text unchanged: the 27 Toolbox text runs byte for byte the same, no checker errors (`build/test-tools/host/stub.c` gained a stand-in for `gs_settings_colour`). Merged into Paul's folder; it builds cleanly.
 
 Known: the pill shows and works in Toolbox windows only (GS/Term and painted windows have none). A click at the far right of a long list's row, in the strip, scrolls rather than picking the row. The colour is read when the system key goes down, so a change in System Settings shows the next time.
+
+### Sideways scrolling: decisions (7 Dec 2026)
+
+Paul found it while hand-testing step 5, bit 5: a Scout list view made narrower than its columns shows no sideways scroll bar. Sideways was never built ("Sideways later" above): Toolbox lists can't scroll across at all, in text or graphics, so the right-hand columns are cut off. Text areas with wrap off already slide across as the cursor moves (`left` in `textedit.c`), but have no pill.
+
+- **Question 74: a list wider than its window slides sideways as a whole** (A), headings with it, with a pill along the bottom that works like the up-and-down one. Chosen over keeping the Name column still while the rest slide (more work, and each list saying which column stays) and over no scrolling (the window kept wide enough, or columns hidden).
+- **Question 75: lists and text areas both, lists first** (A). Bit 1: lists slide sideways (the wheel sideways, or Shift and the wheel). Bit 2: the pill along the bottom, for lists and text areas (which already slide). Bit 3: dragging it and clicking beside it. Chosen over lists only (GS Edit with wrap off left without a pill).
+- **Question 76: a list slides a column at a time** (A): each step brings the next column to the left edge, so nothing is cut in half, as up and down moves a whole row. Text areas keep sliding by the character. Chosen over sliding smoothly by the cell (needs clipping added to the Toolbox's drawing first).
+
+### Sideways scrolling, bit 1 built (7 Dec 2026): lists slide
+
+Built and tested in a copy (`$TMPDIR/opencode/sw/work`, base beside it); **merged into Paul's folder 7 Dec (~13:25), not committed** (applied first to a fresh copy, which built cleanly and gave the same results; none of the five files had changed since the copy). Patch `build/sideways-bit1/bit1.patch` (against the folder as of 12:59), with the test scripts and screenshots. Changed: the Toolbox only (`controls.c`, `window.c`, `event.c`, `graphics.c`, `tb_private.h`).
+
+- **A list's `left`:** the columns slid off the left edge. Rows and headings are painted from that column on; the icon only shows with the first column. The most it can be: none if everything fits, else the fewest columns that let the rest fit, the last column counting as wide as its longest words (heading included). Checked each time the list is painted, so widening the window brings the columns back.
+- **The wheel across** (`tbw_wheel` now takes across and down) slides the list under the pointer a column a click. **Shift and the wheel** turns down into across (the window server already sends what's held with the wheel). No window server or kernel change: the kernel and the window server already pass the wheel across.
+- **Clicking a heading** finds the column under the pointer with the slide counted. **Renaming in place** slides back to the Name column first.
+- Text areas aren't changed yet (bit 2: their pill; they already slide with the cursor).
+
+Found: **QEMU's virtio tablet never sends the wheel across** (its source maps only up and down; left and right are dropped as "unmapped"), so in QEMU, a trackpad's sideways swipe or a mouse's tilt wheel does nothing. Shift and the wheel works; a real mouse on the Pi should send it. Bit 3's dragging and clicking beside the pill will work in QEMU too.
+
+Tested in QEMU (Desktop mode, 1280 by 800, `s1.py`, `s2.py`): Scout's Commands folder made 480 points wide: Name, Type, Size and part of Modified show (`s2-narrow.png`); Shift and three wheel clicks slid Name, Type and Size off, leaving Modified to Access (`s5-shift-wheel.png`); clicking the Group heading then sorted by Group (`s5b-sort-group.png`); the wheel down still scrolls down; widened again, every column is back from Name (`s7-wide-again.png`). The 27 Toolbox text runs are byte for byte the same, all `rc=0`, no checker errors.
+
+### Sideways scrolling, bit 2 built (7 Dec 2026): the pill along the bottom
+
+**Merged into Paul's folder 7 Dec (~13:33), not committed** (applied first to a fresh copy, which built cleanly and gave the same pictures; none of the five files had changed since the copy). Patch `build/sideways-bit2/bit2.patch`, with `p1.py`, `p2.py` and screenshots. Changed: the Toolbox only (`controls.c`, `pill.c`, `textedit.c`, `graphics_draw.c`, `tb_private.h`).
+
+- **What you see:** a list or a text area (wrap off) wider than it shows has a second pill, along the bottom, the same as the up-and-down one turned on its side: as long as the share that shows, placed by how far it has slid; it shows when the view slides and when the area first appears, stays a second, then fades; with the system key held it glows in your colour with the other one. It stops short of the bottom-right corner when there's an up-and-down pill too.
+- **Lists** measure in cells: every column's width, the last as wide as its longest words. All the way across, the pill is at the right end.
+- **Text areas** (wrap off) measure their longest line, counted with the rows only while a pill shows (as before), over the text and not the line numbers. Wrapped text has no pill along the bottom.
+- **How:** each control keeps a second set of pill notes (`xpill_...`); `tbc_xpill_alpha` and `tbc_xpill_draw` (`controls.c`) share the show-stay-fade with the up-and-down pill; `tbc_xpill_place` (`pill.c`) places it; the drawing call's rounded ends now follow the pill's shorter side.
+- Not yet: hovering, dragging or clicking beside it (bit 3), and the wheel across on text areas (they slide with the cursor; bit 3).
+
+Tested in QEMU (Desktop mode, 1280 by 800): Scout narrowed, Shift and the wheel: the pill along the bottom shows (`p1-list-pill.png`), fades (`p2-list-faded.png`), sits at the right end when slid all the way (`p3-list-pill-end.png`), and glows with the up-and-down one under the system key (`p4-list-glow.png`). GS Edit with wrap off on `File Types`: the pill shows half the track (the longest line is about twice the window), glowing (`p7-text-glow.png`) and after End on a long line slid three characters (`p8-text-slid.png`). The 27 Toolbox text runs are byte for byte the same, all `rc=0`, no checker errors.
+
+### Sideways scrolling, bit 3 built (7 Dec 2026): grabbing the pill along the bottom
+
+**Merged into Paul's folder 7 Dec (~13:42), not committed** (applied first to a fresh copy, which built cleanly and gave the same pictures; none of the five files had changed since the copy). Patch `build/sideways-bit3/bit3.patch`, with `g1.py` and screenshots. Changed: the Toolbox only (`pill.c`, `controls.c`, `textedit.c`, `window.c`, `tb_private.h`). No window server change: the strips it watches for hover are just rectangles, and the bottom ones go in the same list.
+
+- **As the up-and-down pill:** a strip 12 points high along the bottom of a list wider than it shows, or a text area with wrap off (stopping short of the right-hand strip, which keeps the corner). The pointer over it keeps the pill showing; press on the pill and drag; press beside it for a page left or right (held: page after page until the pill reaches the pointer).
+- **Lists** go to the column nearest where the pill is dragged; a page moves at least one column (`tbc_list_left_cells`).
+- **Text areas** slide by the character: dragging sets how far, a page is the width less one character, and the wheel across (or Shift and the wheel) slides 4 characters a click (`tbt_left_to`, `tbt_wheel_across`). The view stays put until the cursor moves or the text changes, as with the wheel down; a cursor slid out of sight isn't drawn (it used to be drawn pinned to the edge).
+- The same code drives both pills (`pill.c`: one held state with which pill, and the track and pill along it).
+
+Tested in QEMU (Desktop mode, 1280 by 800, `g1.py`): Scout narrowed: the pointer over the bottom strip shows the pill and keeps it (`g1-hover.png`); dragging it slid to Modified to Access (`g2-dragging.png`, `g3-dragged.png`); a press left of it went back to Name (`g4-page-left.png`), right of it to the end (`g5-page-right.png`). GS Edit (wrap off): Shift and three wheel clicks slid the text 12 characters, the pill showing and the cursor not drawn (`g6-text-shift-wheel.png`); the pointer over the bottom strip kept it showing (`g7-text-hover.png`). The 27 Toolbox text runs are byte for byte the same, all `rc=0`, no checker errors.
+
+**Sideways scrolling is done** (bits 1 to 3). Paul accepted it (7 Dec 2026, ~13:45: "that seems to work").
 
 ## The setup assistant (7 Dec 2026)
 

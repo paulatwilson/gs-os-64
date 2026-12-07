@@ -38,6 +38,18 @@ int  gs_spawn(const char *path, int argc, char **argv)
 
 int gs_spawn_on_desktop(const char *path, int argc, char **argv)
 {
+    /* Already running for this person: hand it the files (handover.c).
+     * If it ends just before the letter goes, start a new one after all. */
+    struct gs_file_info app;
+    char box[GS_BOX_NAME];
+    if (gs_info(path, &app) == GS_OK && gs_app_box_name(box, app.id) == GS_OK) {
+        int running = gs_box_owner(box);
+        if (running > 0) {
+            int err = gs_hand_over(box, argc, argv);
+            if (err != GS_ERR_NOT_FOUND)
+                return err < 0 ? err : running;
+        }
+    }
     return (int)call4(GS_CALL_SPAWN, (u64)path, (u64)argc, (u64)argv, GS_SPAWN_DESKTOP);
 }
 
@@ -256,6 +268,41 @@ int  gs_box_collect(int box, struct gs_message *m, u64 wait_ms)
 {
     return (int)call4(GS_CALL_LETTERBOX, GS_BOX_COLLECT, (u64)box, (u64)m, wait_ms);
 }
+
+static void hex_id(char *to, const u8 *id)
+{
+    static const char digits[] = "0123456789abcdef";
+    for (int i = 0; i < 16; i++) {
+        to[2 * i] = digits[id[i] >> 4];
+        to[2 * i + 1] = digits[id[i] & 15];
+    }
+}
+
+int gs_app_box_name(char name[GS_BOX_NAME], const u8 *app)
+{
+    struct gs_user_info me;
+    int err = gs_get_user(&me);
+    if (err != GS_OK)
+        return err;
+    u8 mine[16];
+    if (!app) {
+        struct gs_task_info list[32];
+        int n = gs_tasks(list, 32);
+        for (int i = 0; i < n && !app; i++)
+            if (list[i].id == me.task) {
+                memcpy(mine, list[i].app, 16);
+                app = mine;
+            }
+        if (!app)
+            return GS_ERR_NOT_FOUND;
+    }
+    hex_id(name, me.uid.b);
+    name[32] = '/';
+    hex_id(name + 33, app);
+    name[65] = '\0';
+    return GS_OK;
+}
+
 int  gs_screen_open(struct gs_screen_info *i)  { return (int)call(GS_CALL_SCREEN, GS_SCREEN_OPEN, (u64)i, 0); }
 int  gs_display_size(struct gs_screen_info *i) { return (int)call(GS_CALL_SCREEN, GS_SCREEN_SIZE, (u64)i, 0); }
 int  gs_screen_close(void)                     { return (int)call(GS_CALL_SCREEN, GS_SCREEN_CLOSE, 0, 0); }

@@ -107,6 +107,10 @@ enum {
                               how 1 if the name was kept (Return, a click away), 0 (Esc) */
     TB_EVENT_DRAG_DONE, /* a drag this program started, from `control`, has ended:
                            `how` TB_DRAG_NO (nobody took it), _MOVE, _COPY or _OPEN */
+    TB_EVENT_OPEN,      /* desktop: `open` (or a drop on the app in Scout) gave this
+                           running copy a file: `path`, where it is now. It may not
+                           exist yet (open gsedit new.txt). Files given at the
+                           first launch still come in argv (step 5, bit 5) */
 };
 
 typedef struct tb_event {
@@ -126,6 +130,7 @@ typedef struct tb_event {
     int x, y;           /* TB_EVENT_MOUSE, TB_EVENT_CONTEXT: the pointer, in points
                            from the top left of the window's surface (where a
                            painter's canvas starts) */
+    const char *path;   /* TB_EVENT_OPEN: the file (good until the next event) */
 } tb_event;
 
 /* TB_EVENT_MOUSE's `how`. The window server only tells of the pointer

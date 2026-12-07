@@ -1,0 +1,123 @@
+/* svgpng: draw SVG files with GS/OS's own Ink, on Linux or a Mac, and
+ * save them as PNG. For testing Ink's SVG reader and for previewing art.
+ *
+ *     svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] file.svg out.png
+ *
+ * The picture is fitted into WIDTH by HEIGHT (default: its own size, at
+ * 1 dot a unit) as GS/OS fits it, over a background colour (default
+ * white). A file GS/OS refuses prints the reason and exits 1.
+ *
+ * Built from userland/ink/ink.c and svg.c with the real headers; only the
+ * file calls GS/OS would make are stood in for, below. */
+#include "gs.h"
+#include "ink.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <zlib.h>
+
+/* svg.c's ink_open_picture reads through GS/OS; svgpng reads the file
+ * itself and uses ink_picture_from_memory, so these are never reached. */
+#include "../userland/ink/ink_files.h"
+const char *ink_read_file(const char *path, u64 max, u8 **data, u64 *length)
+{
+    (void)path, (void)max, (void)data, (void)length;
+    abort();
+}
+void strlcpy(char *dst, const char *src, usize size)
+{
+    if (!size)
+        return;
+    usize n = strlen(src);
+    if (n >= size)
+        n = size - 1;
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
+static void put32(unsigned char *p, unsigned v) { p[0] = v >> 24, p[1] = v >> 16, p[2] = v >> 8, p[3] = v; }
+static void chunk(FILE *f, const char *type, const unsigned char *data, unsigned n)
+{
+    unsigned char b[4];
+    put32(b, n);
+    fwrite(b, 1, 4, f);
+    fwrite(type, 1, 4, f);
+    if (n)
+        fwrite(data, 1, n, f);
+    unsigned long c = crc32(crc32(0, (const unsigned char *)type, 4), data, n);
+    put32(b, (unsigned)c);
+    fwrite(b, 1, 4, f);
+}
+
+int main(int argc, char **argv)
+{
+    int w = 0, h = 0;
+    unsigned bg = 0xffffff;
+    int i = 1;
+    for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
+        if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "-b")) bg = (unsigned)strtoul(argv[i + 1], NULL, 16);
+        else break;
+    }
+    if (argc - i != 2) {
+        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] file.svg out.png\n");
+        return 2;
+    }
+    FILE *f = fopen(argv[i], "rb");
+    if (!f) {
+        perror(argv[i]);
+        return 2;
+    }
+    static char data[2 << 20];
+    size_t n = fread(data, 1, sizeof data, f);
+    fclose(f);
+    const char *why = NULL;
+    ink_picture *pic = ink_picture_from_memory(data, n, &why);
+    if (!pic) {
+        printf("%s: %s\n", argv[i], why ? why : "can't be read");
+        return 1;
+    }
+    float pw, ph;
+    ink_picture_size(pic, &pw, &ph);
+    if (!w && !h) w = (int)(pw + 0.5f), h = (int)(ph + 0.5f);
+    else if (!h) h = (int)(w * ph / pw + 0.5f);
+    else if (!w) w = (int)(h * pw / ph + 0.5f);
+    u32 *px = malloc((size_t)w * h * 4);
+    ink_canvas c;
+    ink_canvas_init(&c, px, w, h, w, 1);
+    ink_fill(&c, INK_HEX(bg));
+    ink_draw_picture(&c, pic, 0, 0, (float)w, (float)h, 1);
+    ink_dispose_picture(pic);
+
+    size_t row = (size_t)w * 3 + 1;
+    unsigned char *raw = malloc(row * h);
+    for (int y = 0; y < h; y++) {
+        unsigned char *r = raw + row * y;
+        *r++ = 0;
+        for (int x = 0; x < w; x++) {
+            u32 v = px[y * w + x];
+            *r++ = v >> 16, *r++ = v >> 8, *r++ = v;
+        }
+    }
+    uLongf zn = compressBound(row * h);
+    unsigned char *z = malloc(zn);
+    compress2(z, &zn, raw, row * h, 6);
+    FILE *o = fopen(argv[i + 1], "wb");
+    if (!o) {
+        perror(argv[i + 1]);
+        return 2;
+    }
+    static const unsigned char sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+    unsigned char ihdr[13] = {0};
+    put32(ihdr, w);
+    put32(ihdr + 4, h);
+    ihdr[8] = 8, ihdr[9] = 2;
+    fwrite(sig, 1, 8, o);
+    chunk(o, "IHDR", ihdr, 13);
+    chunk(o, "IDAT", z, (unsigned)zn);
+    chunk(o, "IEND", NULL, 0);
+    fclose(o);
+    free(px), free(raw), free(z);
+    return 0;
+}

@@ -913,6 +913,8 @@ int main(int argc, char **argv)
             tb_drag_answer(TB_DRAG_OPEN, -1);   /* files shown only at the drop */
         else if (e.kind == TB_EVENT_DROP)
             open_dropped();
+        else if (e.kind == TB_EVENT_OPEN)
+            open_file(e.path, false);           /* from `open`, GS Edit already running */
         update();          /* after every event, TB_EVENT_FRONT included */
     }
     tb_end();

@@ -1,6 +1,6 @@
 # GS/OS 64: Handover
 
-Paste this into a new chat to carry on. Last updated 7 Dec 2026 (12:05). Read this top part first; it points to the rest. Older detail is further down.
+Paste this into a new chat to carry on. Last updated 7 Dec 2026 (13:47). Read this top part first; it points to the rest. Older detail is further down.
 
 ## Start here
 
@@ -18,23 +18,31 @@ Phase 4 (the desktop), stage 6 (windows), piece 4 (two copies safely, the Scrap,
 2. Every program that writes files checked; refusals name the program ("In use by GS Edit"): done, committed (18fb106).
 3. Settings write only what changed: built, waiting for Paul's hand test (desktop-spec, "bit 3 built").
 4. Document windows claim their files: done, accepted by Paul 7 Dec (desktop-spec, "bit 4 built").
-5. **Next: one GUI copy per person; `open` hands the running copy the file's id.** Unblocked: the UUID index is done.
+5. One GUI copy per person; `open` hands the running copy the files: built and merged 7 Dec (~12:55), accepted by Paul, not committed (desktop-spec, "Piece 4, step 5, bit 5: plan and decisions" and "5d done").
+
+**Step 5 is done** (bit 3, settings, still waits for Paul's hand test). **Next: step 6, the Scrap** (copy and paste between programs).
+
+**Done: sideways scrolling** (Paul found it hand-testing bit 5; desktop-spec, "Sideways scrolling: decisions", questions 74 to 76): lists slide a column at a time, with a pill along the bottom for lists and text areas. Bit 1 (lists slide; Shift and the wheel) built, tested and merged into the folder (~13:25), not committed (patch `build/sideways-bit1/bit1.patch`; work copy `$TMPDIR/opencode/sw/work`). Bit 2 (the pill along the bottom, lists and text areas) merged ~13:33, not committed (`build/sideways-bit2/`). Bit 3 (hover, drag, page; the wheel across in text areas) merged ~13:42, not committed (`build/sideways-bit3/`). **Done; accepted by Paul (7 Dec, ~13:45).** Was: bit 3, dragging it and clicking beside it. QEMU's tablet drops the sideways wheel, so test with Shift and the wheel (`desk.py` in `build/sideways-bit1/` can also send QMP input events).
 
 After step 5: step 6, the Scrap (copy and paste between programs); step 7, GS/Term in windows (built); piece 5, the rest of the look.
 
-**Done ahead of bit 5: scroll bars** (Paul, 7 Dec 2026, brought forward from piece 5; desktop-spec, "Scroll bars"). Three bits, built and merged 7 Dec, accepted by Paul ("perfect", 7 Dec ~12:05), not committed at 12:05: 1, the wheel scrolls; 2, the pill shows where you are; 3, grabbing it (hover shows it; drag it; click above or below for a page; hold the system key and every pill in the window glows in your colour). Decided: the Toolbox draws a pill on every list and text area that scrolls (not the window server's frame); the wheel scrolls what's under the pointer, back windows too; the pill shows while scrolling and fades, and flashes when a list or text first appears. Possible later: sideways scrolling (GS Edit with wrap off). Desktop test driver: `build/scroll-bit3/desk.py` (screenshots: send `screendump` without waiting when timing matters; the pill lasts 1.3 seconds; `sendkey meta_l 3000` holds the system key). **Then back to step 5, bit 5.**
+**Done ahead of bit 5: scroll bars** (Paul, 7 Dec 2026, brought forward from piece 5; desktop-spec, "Scroll bars"). Three bits, built and merged 7 Dec, accepted by Paul ("perfect", 7 Dec ~12:05), committed in cc9034d: 1, the wheel scrolls; 2, the pill shows where you are; 3, grabbing it (hover shows it; drag it; click above or below for a page; hold the system key and every pill in the window glows in your colour). Decided: the Toolbox draws a pill on every list and text area that scrolls (not the window server's frame); the wheel scrolls what's under the pointer, back windows too; the pill shows while scrolling and fades, and flashes when a list or text first appears. Possible later: sideways scrolling (GS Edit with wrap off). Desktop test driver: `build/scroll-bit3/desk.py` (screenshots: send `screendump` without waiting when timing matters; the pill lasts 1.3 seconds; `sendkey meta_l 3000` holds the system key). 
 
-## Next chat: step 5, bit 5 (one GUI copy per person)
+## Next chat: step 6, the Scrap (copy and paste between programs)
+
+Not designed yet: start by reading desktop-spec's piece 4 decisions (questions 53 to 76, and "One copy, many windows": today each program's Toolbox keeps its own scrap, so copying between two windows of one program works, but not between programs; GS/Term's and GS Edit's Paste wait for it). Then suggest how to split step 6 into testable bits and ask the first design question. Desktop test driver: `build/sideways-bit1/desk.py` (as `build/scroll-bit3/desk.py`, plus `qmp_wheel` for QMP input events; point `S` at your copy).
+
+Paste to start it:
+
+> We're working on GS/OS 64, my hobby operating system. This session builds **piece 4, step 6: the Scrap, copy and paste between programs**. Read `docs/handover.md` from my Mac folder `~/Documents/dev.nosync/gs-os-64` (the master copy), starting with "Start here" and "Next chat: step 6", then the desktop-spec sections it lists. Other sessions may be changing the Toolbox, the window server and Scout. Work locally (the cloud workspace isn't working). Same way of working as always: short chunks, British English, no em dashes; one design question at a time with 2 or 3 options and a recommendation; test in QEMU on a throwaway disk with screenshots; text output byte-for-byte unchanged; merge with patches against a fresh copy, never overwrite; keep the docs up to date. First, suggest how to split step 6 into testable bits and ask me the first design question.
+
+## Done: step 5, bit 5 (one GUI copy per person)
 
 - **Bit 4 is built** (desktop-spec, "Piece 4, step 5, bit 4 built"): `tb_window_file` claims the file and returns `GS_ERR_BUSY` if another program has it; `tb_window_read_only(w)`; the Toolbox shows a message box once; GS Edit greys Save and claims before reading. Paul changed question 62: nothing shows when the other copy lets go.
 - **Scroll bars came in between** (desktop-spec, "Scroll bars"): new window server events `WS_WHEEL`, `WS_HOVER`, `WS_SYSTEM_KEY` (numbers 18 to 20) and message `WINDOWSERVER_SCROLL_STRIPS` (36); the Toolbox's `pill.c`. Bit 5's new window server messages take the next free numbers after those.
 - **What bit 5 is** (questions 63, 67, 68; desktop-spec, "Piece 4, step 5: the rest of the decisions"): letterbox names `PERSON-UUID/APP-UUID`; `open` hands the running copy the file's id in a letter (`gs_open_id` opens it; `gs_task_info.app` says which app a task is); `open GS Edit` with no file brings its front window forward. Until then, `open` starts a second copy, which bit 4 makes safe.
-- **Under way (7 Dec 2026):** split into 5a to 5d (desktop-spec, "Piece 4, step 5, bit 5: plan and decisions"). Decided: question 69, the running copy gets a path (A); question 70, first-launch files stay in argv (A); question 71, never more than one copy (A). **5a built and tested in a copy** (`$TMPDIR/opencode/b5/work`, base beside it; patch `build/step5-bit5/5a.patch`), not merged: held until 5b is done, since alone it makes a second `open` do nothing.
+- **Done (7 Dec 2026), merged, accepted by Paul:** split into 5a to 5d (desktop-spec, "Piece 4, step 5, bit 5: plan and decisions"). Decided: question 69, the running copy gets a path (A); question 70, first-launch files stay in argv (A); question 71, never more than one copy (A). **5a built and tested in a copy** (`$TMPDIR/opencode/b5/work`, base beside it; patch `build/step5-bit5/5a.patch`), not merged. **5b and 5c built and tested in the same copy** (patch `build/step5-bit5/5abc.patch`, against the folder as of 12:11; tests `b1.py` to `b4.py` there), not merged. Question 72: a file that doesn't exist yet goes by full path (A). Question 73: `WS_FRONT` says if the program asked (A), fixing a late one putting the wrong window in front; built and tested. Copy and paste between two GS Edit windows tested. 5d: a drop on a running app in Scout tested; merged into the folder ~12:55 with `build/step5-bit5/5abcd.patch` (tests `a1.py`, `a2.py`, `b1.py` to `b5.py`, `d1.py` and screenshots there; `boxtest.c` is a test program, not in the tree). The work copy is `$TMPDIR/opencode/b5/work`. `build/test-tools/host/gstub.c` has a stand-in for `tbg_next_open` (old copy `gstub.c.before-step5-bit5`).
 - **Tools:** `claimtest` (in the tree) holds claims; `build/step5-bit4/` has the serial test scripts (`t1.py` to `t4.py`); `build/scroll-bit3/desk.py` is the best desktop driver (serial for commands, VNC for clicks, drags and the wheel, the monitor for keys and screenshots; `dsetup.py` makes a Desktop-mode disk: point both at your copy).
-
-Paste to start it:
-
-> We're working on GS/OS 64, my hobby operating system. This session builds **piece 4, step 5, bit 5: one GUI copy per person**. Read `docs/handover.md` from my Mac folder `~/Documents/dev.nosync/gs-os-64` (the master copy), starting with "Start here" and "Next chat: step 5, bit 5", then the desktop-spec sections it lists. Other sessions may be changing the Toolbox, the window server and Scout. Work locally (the cloud workspace isn't working). Same way of working as always: short chunks, British English, no em dashes; one design question at a time with 2 or 3 options and a recommendation; test in QEMU on a throwaway disk with screenshots; text output byte-for-byte unchanged; merge with patches against a fresh copy, never overwrite; keep the docs up to date. First, suggest how to split bit 5 into testable bits and ask me the first design question.
 
 ## Waiting for Paul's hand test
 
@@ -44,6 +52,11 @@ Paste to start it:
 - Drag and drop, bits 3 and 4 (desktop-spec, "Drag and drop, bit 3 built", "bit 4 built").
 - Removing a person, `addo user remove` (desktop-spec, "Bit 5, removing a person"): committed in 7aacaa4.
 - **Rex Rocket** (7 Dec 2026, built overnight, not committed): a side-scrolling run-and-gun in `/Apps/Games/Rex Rocket`. Every design call is in `docs/rexrocket-spec.md`, the guesses marked **(to check)**; design-notes, "Rex Rocket". New for games: held keys (`tb_key_held` in `graphics.c`, `WS_KEY_UP` from the window server). Tested on Linux under the address checker (a harness with 32 checks, from running and jumping to beating the boss) and in QEMU under TCG (title, running and jumping on held keys, firing, a robot's hit). Not tested on the Mac: the speed with hvf (under TCG the window server drew 4 frames a second for its 960 by 600 window, Ratbags 7), and the sound.
+- **Rex Rocket close-ups** (7 Dec 2026, not committed): `tools/rexrocket/closeups.py` makes `disk/rexrocket/pictures/*.svg` (Rex, Shrapnel, Maddox, the stickers, and the three together). Seen in QEMU as a desktop picture on a throwaway disk. Spec, "Close-ups". Waiting for Paul's notes.
+- **SVG gradients in Ink** (7 Dec 2026, not committed): `ink.h`, `ink.c`, `svg.c`; `tools/svgpng.c` and `tools/svgtest/run.py`. Desktop-spec, "Gradients". Tested on Linux (23 cases, and the 75 existing SVGs unchanged) and in QEMU (a gradient desktop picture on a throwaway disk).
+- **Rex Rocket draft 2, build step 1** (7 Dec 2026, not committed): pushable crates and steel boxes (`K`), level 1 reworked, and the test harness and level checker rebuilt in `tools/rexrocket/` (`run.sh` from the top of the tree). Paul's calls: a stack can't be pushed; no dead ends, and having to die to get out counts as stuck. Spec: "Crates", "No dead ends", "Testing". Tested in QEMU (push the box, onto it, onto the roof). **Next:** Paul plays step 1; then step 2, the weapons. Open questions in the spec: crates on acid; which weapon moves stacks.
+
+- **Oceanus** (the Titan colony game): phases 1 and 2 built. Its own handover is `docs/oceanus-handover.md`.
 
 ## Done lately (the detail is in desktop-spec)
 
@@ -56,7 +69,7 @@ Paste to start it:
 
 ## Other sessions working now
 
-At 12:05 on 7 Dec (last commit 30a10d3), uncommitted: scroll bars (the window server's `windowserver.c`, `windowserver.h`, libgs `windowserver.c`; the Toolbox's new `pill.c`, `graphics.c`, `graphics_draw.c`, `text_draw.c`, `event.c`, `window.c`, `controls.c`, `textedit.c`, `tb_private.h`; the two docs), and another session's Oceanus work (`oceanus.c`, `oceanus/art.h`), `docs/rexrocket-spec.md` and a new `docs/video-milestones.md`. If they're still uncommitted when you start, merge around them.
+At 13:42 on 7 Dec (last commit cc9034d), uncommitted: sideways scrolling bits 1 to 3 (the Toolbox's `controls.c`, `window.c`, `event.c`, `graphics.c`, `pill.c`, `textedit.c`, `graphics_draw.c`, `tb_private.h`), step 5, bit 5 (`gs_api.h`, `letterbox.c`, `gs.h`, `gs.c`, new `userland/lib/handover.c`, `toolbox.h`, `tb_private.h`, `event.c`, `graphics.c`, `windowserver.h`, `windowserver.c`, `gsedit.c`, `scout.c`, `windowtest.c`, `solitaire.c`; README, design-notes, desktop-spec, handover), the Oceanus session's `oceanus/world.h` and new `docs/oceanus-handover.md`, and a Rex Rocket session's `rexrocket.c`, `rexrocket/art.h`, `rexrocket/score.h`, `disk/rexrocket/1.txt`, `docs/rexrocket-spec.md`, `docs/titan-spec.md` and new `tools/rexrocket/`. If they're still uncommitted when you start, merge around them.
 
 ## Testing on the Mac
 

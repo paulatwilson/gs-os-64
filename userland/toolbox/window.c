@@ -1209,7 +1209,8 @@ static void light(tb_control *c, int row)
  * there scrolls, 3 rows a click (Paul, 7 Dec 2026). Up and down only for
  * now. True if something moved. */
 #define WHEEL_ROWS 3
-bool tbw_wheel(tb_window *w, int row, int col, int down)
+#define WHEEL_COLUMNS 4             /* text slides by the character, 4 a click */
+bool tbw_wheel(tb_window *w, int row, int col, int across, int down)
 {
     tb_control *hit = NULL;
     for (tb_control *c = w ? w->controls : NULL; c; c = c->next) {
@@ -1219,12 +1220,16 @@ bool tbw_wheel(tb_window *w, int row, int col, int down)
             col >= c->at_column && col < c->at_column + c->at_columns)
             hit = c;
     }
-    if (!hit || !down)
+    if (!hit || (!down && !across))
         return false;
-    if (hit->kind == TBC_LIST)
-        return tbc_list_wheel(hit, down * WHEEL_ROWS);
-    if (hit->kind == TBC_TEXT && hit->te)
-        return tbt_wheel(hit->te, down * WHEEL_ROWS);
+    if (hit->kind == TBC_LIST) {
+        bool moved = across && tbc_list_wheel_across(hit, across);
+        return (down && tbc_list_wheel(hit, down * WHEEL_ROWS)) || moved;
+    }
+    if (hit->kind == TBC_TEXT && hit->te) {
+        bool moved = across && tbt_wheel_across(hit->te, across * WHEEL_COLUMNS);
+        return (down && tbt_wheel(hit->te, down * WHEEL_ROWS)) || moved;
+    }
     return false;
 }
 

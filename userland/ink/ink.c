@@ -592,12 +592,109 @@ static void rasterise(float *a, int w, int h, const ink_path *p, float scale, in
 
 #define MAX_WITHIN 4
 
-/* Fill `shape`, with `cut` taken out of it (may be NULL), keeping only
- * the part inside every one of `within` (n of them, up to MAX_WITHIN). */
-static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, const ink_path *const *within, int n,
-                 ink_colour colour)
+/* ---- Gradients ---- */
+
+/* A gradient made ready to draw: 256 colours along it, and the way back
+ * from a dot to the gradient's own space. */
+#define SHADES 256
+struct shading {
+    ink_colour shade[SHADES];
+    float a, b, c, d, e, f;                  /* a dot's middle to gradient space */
+    float fx, fy, fa;                        /* radial: the focal point; fx² + fy² - 1 */
+    bool  radial;
+    int   spread;
+};
+
+static bool prepare(struct shading *sh, const ink_gradient *g, float opacity, float scale)
 {
-    if (!shape || !shape->count || !(colour >> 24) || n > MAX_WITHIN)
+    if (!g || g->stops < 1 || g->stops > INK_MAX_STOPS)
+        return false;
+    if (opacity > 1)
+        opacity = 1;
+    /* Gradient space to dots, then turned round. */
+    float a = g->a * scale, b = g->b * scale, c = g->c * scale, d = g->d * scale;
+    float e = g->e * scale, f = g->f * scale;
+    float det = a * d - b * c;
+    if (!(fabsf(det) > 1e-12f))
+        return false;
+    sh->a = d / det;
+    sh->b = -b / det;
+    sh->c = -c / det;
+    sh->d = a / det;
+    sh->e = (c * f - d * e) / det;
+    sh->f = (b * e - a * f) / det;
+    sh->radial = g->radial;
+    sh->spread = g->spread;
+    sh->fx = g->fx;
+    sh->fy = g->fy;
+    float r2 = sh->fx * sh->fx + sh->fy * sh->fy;
+    if (r2 > 0.99f * 0.99f) {                /* keep the focal point inside, as browsers do */
+        float k = 0.99f / sqrtf(r2);
+        sh->fx *= k;
+        sh->fy *= k;
+    }
+    sh->fa = sh->fx * sh->fx + sh->fy * sh->fy - 1;
+    /* The colours, mixed with their see-through amounts taken in (so a
+     * fade to clear doesn't go grey on the way), then put back. */
+    for (int i = 0; i < SHADES; i++) {
+        float t = (float)i / (SHADES - 1);
+        int k = 0;
+        while (k + 1 < g->stops && g->offset[k + 1] <= t)
+            k++;
+        ink_colour c0 = g->colour[k], c1 = k + 1 < g->stops ? g->colour[k + 1] : c0;
+        float o0 = g->offset[k], o1 = k + 1 < g->stops ? g->offset[k + 1] : o0;
+        float u = t <= o0 ? 0 : o1 > o0 ? (t - o0) / (o1 - o0) : 1;
+        if (u > 1) u = 1;
+        float a0 = (float)(c0 >> 24) / 255, a1 = (float)(c1 >> 24) / 255;
+        float al = a0 + (a1 - a0) * u, out[3];
+        for (int ch = 0; ch < 3; ch++) {
+            int shift = 16 - ch * 8;
+            float v0 = (float)((c0 >> shift) & 0xff) * a0, v1 = (float)((c1 >> shift) & 0xff) * a1;
+            float v = v0 + (v1 - v0) * u;
+            out[ch] = al > 0 ? v / al : 0;
+        }
+        u32 alpha = (u32)(al * opacity * 255 + 0.5f);
+        sh->shade[i] = alpha << 24 | (INK_RGB((u32)(out[0] + 0.5f), (u32)(out[1] + 0.5f), (u32)(out[2] + 0.5f)) & 0x00ffffffu);
+    }
+    return true;
+}
+
+/* The colour at dot (x, y). */
+static ink_colour shade_at(const struct shading *sh, int x, int y)
+{
+    float px = (float)x + 0.5f, py = (float)y + 0.5f;
+    float gx = sh->a * px + sh->c * py + sh->e, gy = sh->b * px + sh->d * py + sh->f;
+    float t;
+    if (!sh->radial) {
+        t = gx;
+    } else {
+        /* The circles grow from the focal point (radius 0) out to the
+         * unit circle: where along them is this dot? Solve
+         * |D + t F| = t with D = dot - F, a quadratic in t. */
+        float dx = gx - sh->fx, dy = gy - sh->fy;
+        float b = dx * sh->fx + dy * sh->fy, cc = dx * dx + dy * dy;
+        float disc = b * b - sh->fa * cc;
+        t = sh->fa < -1e-6f ? (b + sqrtf(disc > 0 ? disc : 0)) / -sh->fa : sqrtf(cc);
+    }
+    if (sh->spread == INK_SPREAD_REPEAT)
+        t -= floorf(t);
+    else if (sh->spread == INK_SPREAD_REFLECT) {
+        t = fabsf(t);
+        t -= 2 * floorf(t / 2);
+        if (t > 1)
+            t = 2 - t;
+    }
+    int i = (int)(t * (SHADES - 1) + 0.5f);
+    return sh->shade[i < 0 ? 0 : i >= SHADES ? SHADES - 1 : i];
+}
+
+/* Fill `shape`, with `cut` taken out of it (may be NULL), keeping only
+ * the part inside every one of `within` (n of them, up to MAX_WITHIN),
+ * in `colour`, or with the gradient `paint` when there is one. */
+static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, const ink_path *const *within, int n,
+                 ink_colour colour, const struct shading *paint)
+{
+    if (!shape || !shape->count || (!paint && !(colour >> 24)) || n > MAX_WITHIN)
         return;
     float s = (float)c->scale;
 
@@ -627,7 +724,7 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
     if (cutting)
         mask_path[n] = cut;
 
-    bool solid = (colour >> 24) == 0xff && masks == 0;   /* fully covered dots are just set */
+    bool solid = !paint && (colour >> 24) == 0xff && masks == 0;   /* fully covered dots are just set */
     for (int top = y0; top < y1; top += BAND) {
         int h = y1 - top < BAND ? y1 - top : BAND;
         u64 used = (u64)(w + 2) * h;
@@ -666,7 +763,7 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
                     cover *= (cutting && m == n) ? 1 - cc : cc;
                 }
                 if (cover > 0.002f)
-                    dots[x] = mix(dots[x], colour, cover);
+                    dots[x] = mix(dots[x], paint ? shade_at(paint, x0 + x, top + y) : colour, cover);
             }
         }
     }
@@ -676,23 +773,31 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
 
 void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink_colour colour)
 {
-    fill(c, shape, cut, NULL, 0, colour);
+    fill(c, shape, cut, NULL, 0, colour, NULL);
 }
 
 void ink_fill_within(ink_canvas *c, const ink_path *shape, const ink_path *within, ink_colour colour)
 {
-    fill(c, shape, NULL, &within, 1, colour);
+    fill(c, shape, NULL, &within, 1, colour, NULL);
 }
 
 void ink_fill_within_all(ink_canvas *c, const ink_path *shape, const ink_path *const *within, int n,
                          ink_colour colour)
 {
-    fill(c, shape, NULL, within, n, colour);
+    fill(c, shape, NULL, within, n, colour, NULL);
+}
+
+void ink_fill_gradient(ink_canvas *c, const ink_path *shape, const ink_path *const *within, int n,
+                       const ink_gradient *g, float opacity)
+{
+    static struct shading sh;                /* Ink isn't shared between threads */
+    if (opacity > 0 && prepare(&sh, g, opacity, (float)c->scale))
+        fill(c, shape, NULL, within, n, 0, &sh);
 }
 
 void ink_fill_path(ink_canvas *c, const ink_path *p, ink_colour colour)
 {
-    fill(c, p, NULL, NULL, 0, colour);
+    fill(c, p, NULL, NULL, 0, colour, NULL);
 }
 
 /* ---- Simple shapes ---- */

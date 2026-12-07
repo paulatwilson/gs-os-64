@@ -668,17 +668,18 @@ void tbgd_badge(float x, float y, int count)
  * it, like the windows' (Paul's choice, 7 Dec 2026). */
 static void scroll_pill(float x, float y, float w, float h, int alpha, u32 glow)
 {
+    float r = (w < h ? w : h) / 2;           /* upright or along the bottom */
     if (!glow) {
         u32 a = (u32)alpha * 150 / 255;      /* at most about 60% */
-        ink_round_rect(cv, x, y, w, h, w / 2, (a << 24) | 0xc8c8d4u);
+        ink_round_rect(cv, x, y, w, h, r, (a << 24) | 0xc8c8d4u);
         return;
     }
     for (int k = 4; k >= 1; k--) {           /* the glow: soft layers, fainter outwards */
         float g = (float)k * 1.5f;
         u32 a = (u32)alpha * (u32)(70 - k * 14) / 255;
-        ink_round_rect(cv, x - g, y - g, w + 2 * g, h + 2 * g, w / 2 + g, (a << 24) | glow);
+        ink_round_rect(cv, x - g, y - g, w + 2 * g, h + 2 * g, r + g, (a << 24) | glow);
     }
-    ink_round_rect(cv, x, y, w, h, w / 2, ((u32)alpha << 24) | glow);
+    ink_round_rect(cv, x, y, w, h, r, ((u32)alpha << 24) | glow);
 }
 
 /* ---- A window's picture ---- */

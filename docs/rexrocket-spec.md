@@ -1,6 +1,6 @@
 # Rex Rocket: game spec
 
-7 Dec 2026 · **Draft 2**, Paul's decisions from his first play. For Paul's review before building.
+7 Dec 2026 · **Draft 2**, Paul's decisions from his first play. **Build step 1 built** (7 Dec): pushing, level 1 reworked, the test harness and the level checker. Waiting for Paul to play it.
 
 A side-scrolling platformer in the spirit of the early 90s shareware games (Duke Nukem, Commander Keen). Our own game: our own hero, villain, robots, city, art and music.
 
@@ -47,9 +47,28 @@ Shown on the title screen.
 
 - **Wooden crates** (`C`): push them, or break them open with a weapon for a goodie.
 - **Steel boxes** (`K`): push them only. Nothing breaks them, so the box a climb needs can't be lost to a stray shot.
-- Pushing: walk into one on the ground and keep going. Rex slows to a shove. A crate stops at walls and other crates, and falls off edges.
+- Pushing: walk into one on the ground and keep going. After a short shove (1/8 s) it slides a whole tile, and Rex follows at its pace, slowed to a shove. Keep holding and it goes on, tile by tile. So a crate always stops on a whole tile.
+- A crate stops at walls, other crates, robots and items, and falls off edges.
+- A falling crate lands on anything that isn't air. So acid holds it up, and it can bridge an acid pit. **(to check)**
 - Crates and boxes stand on each other, so two can make a step 2 tiles high.
-- **Rule for every level:** any climb more than 2 tiles high has a box within reach. The level checker tests this.
+- **A stack can't be pushed** (Paul, 7 Dec): only a crate with nothing on top moves. A stack stays where it's built.
+- Later weapons will help move stacks. **(to check: which weapon and how; decided at step 2)**
+- When what a crate stands on goes (a crate broken, a door opened), it falls.
+
+### No dead ends
+
+Paul's rule (7 Dec): if Rex can ever get stuck, the level is wrong.
+
+- From anywhere Rex can get to, he must still be able to reach the exit.
+- Having to die to start again counts as stuck.
+- The level checker tests this for every level (below, "Testing").
+
+Push-only boxes make it easy to get stuck: any box Rex can get round, he can push into a corner. So levels keep to these:
+
+- A box a climb needs sits in a **corridor 2 tiles high**, ending at the climb. Rex can't jump over it there, so the only push is the useful one.
+- Climbs use **steel boxes**, so a stray shot can't lose them.
+- Loose wooden crates go where they can't block anything. (The checker caught one in draft 2's first try: a crate pushed through the red door jammed the tunnel.)
+- Any climb more than 2 tiles high needs a box.
 
 ## Weapons
 
@@ -136,7 +155,7 @@ Hidden in **every level**: behind a cracked wall, down a secret drop, or up a cr
 
 - **Inside:** a tiny shop on one screen. Racks of records, posters of the four bands (our own drawings, names in our letters), the flyer in the window, a counter.
 - **Its own music:** a laid-back shop tune, while inside.
-- **Maddox Grim**, once frontman of **Maddox and the Reapers**. A faded New Romantic dandy decades on, our own character in that era's spirit: an old hussar-style jacket with tarnished gold braid over a frilly shirt gone grey, a chalky white stripe across his nose half rubbed off, a long grey ponytail, reading glasses on a chain, a tricorn hat on the counter.
+- **Maddox Grim**, once frontman of **Maddox and the Reapers**. A faded New Romantic dandy decades on, our own character in that era's spirit: an old hussar-style jacket with tarnished gold braid over a frilly shirt gone grey, a monocle on a gold chain (Paul, 7 Dec: in place of the white stripe across his nose, which looked strange), a long grey ponytail, reading glasses on a chain, a tricorn hat on the counter.
 - **He potters:** flicks through records, polishes a 7" on his sleeve, does a stiff little dance when the tune kicks in.
 - **His voice:** grand and theatrical, as if it's still 1981 and he's on telly. *"Ah. A customer. We get one a decade."* (Paul writes)
 - **Up by Maddox:** he gives that level's gift, once.
@@ -156,6 +175,19 @@ Just for fun: they don't help in the game. **(Paul writes: the gifts and the mad
 - They go on a **trophy shelf**, seen from Shrapnel's screen (Return during a briefing, or from the pause screen).
 - A full shelf gets a special line from Shrapnel.
 
+## Close-ups
+
+Big, shaded pictures of the characters, to show them off and show what GS/OS can draw (Paul, 7 Dec). SVGs drawn by GS/OS's own Ink at the window's full size, with gradients (added to Ink for this), see-through layers and rotation; not pixel art.
+
+- **Rex Rocket**, **Shrapnel** (her face, wide and sharply drawn, on the amber screen of her taped-up case, with scanlines, on his wrist; "HI REX." and GS/OS's own cursor, the checkerboard of Ada.64's U+F814) and **Maddox Grim** (with his monocle), each 600 by 760, the name in our letters along the bottom.
+- **The stickers** on the back of Shrapnel's case, 900 by 640, slapped on at angles, overlapping, corners coming up, a strip of gaffer tape:
+  - **Depeche Mode:** our own drawing of a red rose
+  - **Pet Shop Boys:** dark glasses with white stripes along the lenses
+  - **New Order:** a stylised 5¼ inch floppy disk (the shop's poster too)
+  - **The Clash:** our own electric guitar
+- Names in our 5 by 7 letters (pictures can't hold text). No logos and no album art.
+- Made by `tools/rexrocket/closeups.py` into `disk/rexrocket/pictures/` (also `cast.svg`, all three side by side at 1920 by 1080). Not in the game yet: where they're shown (title screen, briefings, the sticker close-up) is decided at steps 4 and 6. **(to check)**
+
 ## Screen
 
 - Drawn at **320 by 200**: a play area of 320 by 176 (20 by 11 tiles of 16 points) and a 24-point bar along the bottom.
@@ -166,7 +198,7 @@ Just for fun: they don't help in the game. **(Paul writes: the gifts and the mad
 
 Four levels, text files in the package (`Levels/1.txt` to `4.txt`), editable in GS Edit. Up to 200 tiles wide by 40 tall.
 
-1. **Downtown.** Streets and rooftops. The Keytar. Walkers and drones. Reworked so every climb has a box.
+1. **Downtown.** Streets and rooftops. The Keytar. Walkers and drones. Reworked for step 1, with Rex unarmed: the overpass (a steel box to push to the first building), rooftops over acid, ledges up to the red key, the red door, the tunnel (the second box), and a stack up to the pizza. No cracked walls on the way, since there's no weapon yet. The Keytar's place comes at step 2.
 2. **The Sewers.** Acid, ledges, turrets. The Arc Glove.
 3. **Robot Factory.** Belts, spikes, all three key cards. The Debugger.
 4. **Sprocket Tower.** A climb, the boss, then the mainframe.
@@ -236,11 +268,24 @@ Through Music Shop, on the game's own Ensoniq chip. The level tune, the shop tun
 
 Built in draft 1: the window server tells the front window when a key is let go (`WS_KEY_UP`), and the Toolbox keeps which keys are held (`tb_key_held`). Doom will need the same.
 
+## Testing
+
+In `tools/rexrocket/`, on Linux. Both #include the real `rexrocket.c` against the real GS/OS headers, with stand-ins only for the GS/OS and Toolbox calls, so they test the code that ships.
+
+- **`harness.c`** plays the game from a script: hold keys, run steps, check where Rex and the tiles are, save pictures. Runs under the address and undefined-behaviour checkers. Scripts and small test levels are in `tests/`.
+- **`levelcheck.c`** explores a level as a player could, using the game's own `step_rex` for every move: walks, jumps of every height and length, running jumps, dropping through ledges, pushing crates. A state is where Rex stands, his key cards, and the map (crates move, doors open). It reports anything that can't be reached, and every dead end, one line per layout of crates.
+- **`artsheet.c`** draws draft 2's new art on five sheets at 3 times size: Shrapnel's briefing, the stickers on the back of her case, Maddox's shop, the weapons, and the people. The sprites are the game's own (`rexrocket/art.h`); the three scenes are first drafts for Paul's notes, and move into the game at steps 4 and 6. Pictures of the first pass: `build/rexrocket/draft2/art/`.
+- **`run.sh`**, from the top of the tree: builds both, runs the tests (test level 2 has a dead end on purpose and must fail), then checks the reworked levels. Level 1 takes about a second.
+
+Not checked yet: weapons (cracked walls, breaking crates), robots and health. They come in with the steps that add them.
+
 ## Build order
 
 So each piece can be played before the next:
 
-1. Pushable crates and steel boxes, and level 1 reworked. Rex unarmed.
+1. Pushable crates and steel boxes, and level 1 reworked. Rex unarmed. **Built 7 Dec, waiting for Paul to play.**
+   - Close-ups (7 Dec): Rex, Shrapnel, Maddox and the stickers, as shaded SVGs ("Close-ups"). Waiting for Paul's notes.
+   - First art for the rest (7 Dec): Shrapnel's face (talking, blinking, winking), Maddox Grim and his tricorn, the three weapons (to pick up and held), their shots, the shop door, and drafts of the briefing, the sticker close-up and the shop. Waiting for Paul's notes.
 2. The weapons.
 3. Chips, disks, the machine and the bar.
 4. Shrapnel: briefings and tips.

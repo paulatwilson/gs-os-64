@@ -57,6 +57,7 @@ struct tb_text {
     bool rows_ok;
     int rows_width;
     usize rows_top, rows_all, rows_above;
+    usize widest;               /* with wrap off: the longest line, in cells (counted with the rows) */
     int goal_x;                 /* the column Up and Down aim for, or -1 */
     int flags, tab_width;
     /* undo */
@@ -975,20 +976,38 @@ static void count_rows(tb_text *t, int width)
 {
     if (t->rows_ok && t->rows_width == width && t->rows_top == t->top)
         return;
-    usize p = 0, n = 0, above = 0, next;
+    usize p = 0, n = 0, above = 0, next, widest = 0;
+    bool across = !(t->flags & TB_TEXT_WRAP);   /* each row is a line: how wide? */
+    usize len = length(t);
     for (;;) {
         if (p == t->top)
             above = n;
         n++;
+        if (across) {
+            usize w = (usize)x_of(t, p, len);
+            if (w > widest)
+                widest = w;
+        }
         if (!row_after(t, p, width, &next))
             break;
         p = next;
     }
+    t->widest = widest;
     t->rows_all = n;
     t->rows_above = above;
     t->rows_width = width;
     t->rows_top = t->top;
     t->rows_ok = true;
+}
+
+/* Wrap off: cells across, the longest line and room for the cursor after
+ * it (or as far as the view has slid, if further). */
+static u64 text_full_width(tb_text *t)
+{
+    u64 full = (u64)t->widest + 1;
+    if (t->left > 0 && full < (u64)t->left + (u64)t->view_width)
+        full = (u64)t->left + (u64)t->view_width;
+    return full;
 }
 
 /* For the pill's mouse: rows counted at the width last painted. */
@@ -1002,6 +1021,35 @@ void tbt_pill_count(tb_text *t)
     c->pill_total = t->rows_all;
     c->pill_first = t->rows_above;
     c->pill_shown = (u64)t->view_rows;
+    if (!(t->flags & TB_TEXT_WRAP)) {       /* and the pill along the bottom */
+        c->xpill_total = text_full_width(t);
+        c->xpill_first = (u64)t->left;
+        c->xpill_shown = (u64)t->view_width;
+    }
+}
+
+bool tbt_left_to(tb_text *t, u64 n)
+{
+    if (t->view_width < 1 || (t->flags & (TB_TEXT_WRAP | TB_TEXT_SINGLE_LINE)))
+        return false;
+    tbt_pill_count(t);
+    u64 full = (u64)t->widest + 1, most = full > (u64)t->view_width ? full - (u64)t->view_width : 0;
+    if (n > most)
+        n = most;
+    t->by_hand = true;
+    t->hand_cursor = t->cursor;
+    t->hand_anchor = t->anchor;
+    if ((int)n == t->left)
+        return false;
+    t->left = (int)n;
+    tbx_invalidate();
+    return true;
+}
+
+bool tbt_wheel_across(tb_text *t, int cells)
+{
+    i64 n = (i64)t->left + cells;
+    return tbt_left_to(t, n < 0 ? 0 : (u64)n);
 }
 
 /* Row `n` (counted from 0, wrapped rows) at the top, as far as the last
@@ -1242,11 +1290,13 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
         /* The cursor. */
         if (focused && t->cursor >= p && (t->cursor < ri.next || (ri.next == len && t->cursor == len && ri.ends_line && ri.end == len))) {
             int cx = x_of(t, p, t->cursor) - t->left;
+            bool away = t->by_hand && (cx < 0 || cx > width - 1);   /* slid out of sight by hand */
             if (cx > width - 1)
                 cx = width - 1;
             if (cx < 0)
                 cx = 0;
-            tbp->cursor(row + i, col + g + cx);
+            if (!away)
+                tbp->cursor(row + i, col + g + cx);
         }
         if (ri.ends_line)
             line++;
@@ -1263,6 +1313,16 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
         bool known = alpha > 0;
         tbc_pill_draw(t->control, row, col, rows, cols, known ? (u64)t->rows_all : 0,
                       known ? (u64)t->rows_above : 0, (u64)rows, alpha);
+        /* Wrap off: the pill along the bottom, over the text (not the line
+         * numbers), when a line is wider than shows. */
+        if (!(t->flags & TB_TEXT_WRAP)) {
+            int xalpha = tbc_xpill_alpha(t->control, (u64)t->left, (u64)width);
+            if (xalpha > 0)
+                count_rows(t, width);
+            u64 full = text_full_width(t);
+            tbc_xpill_draw(t->control, row, col + g, rows, width, xalpha > 0 ? full : 0,
+                           (u64)t->left, (u64)width, xalpha);
+        }
     }
 }
 

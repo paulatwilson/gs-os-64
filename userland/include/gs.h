@@ -37,7 +37,9 @@
 void gs_exit(int code) __attribute__((noreturn));
 int  gs_spawn(const char *path, int argc, char **argv);   /* start, don't wait */
 /* Start it in the GUI (the `open` command): it has no console, and the
- * Toolbox gives it windows. Don't wait for it. */
+ * Toolbox gives it windows. Don't wait for it. A person has one copy of
+ * each app on the desktop: if it's already running for them, it's handed
+ * the files instead (gs_hand_over) and its task id is returned. */
 int  gs_spawn_on_desktop(const char *path, int argc, char **argv);
 /* main's argc and argv, kept by the start-up code for libraries. */
 extern int gs_argc;
@@ -246,6 +248,37 @@ int  gs_box_post(const char *to, const void *data, u32 length);
 int  gs_box_collect(int box, struct gs_message *message, u64 wait_ms);
 int  gs_box_bell(int box, int bell);   /* ring this bell (0-31) on each post; -1 for none */
 int  gs_box_owner(const char *name);   /* the task id of the program that opened it */
+
+/* The letterbox name for an app, for the person running this program:
+ * PERSON/APP, each id as 32 lowercase hex digits (question 63). `app` is
+ * the app's id (an APP folder's, or a plain program's own), or NULL for
+ * this program's own app. A person has one letterbox an app, so whoever
+ * opens it is that app's one copy (desktop-spec, step 5, bit 5). */
+int  gs_app_box_name(char name[GS_BOX_NAME], const u8 *app);
+
+/* Handing files to an app's running copy (step 5, bit 5). Each argument
+ * after argv[0] that isn't an option ('-' first) is a file: one that
+ * exists goes by its id, so it's still found if it moves before it's
+ * opened (question 67); one that doesn't exist yet goes as its full path
+ * (question 72). With no files the letter just says "come forward"
+ * (question 68). Letters go to `box`, an app's letterbox; the Toolbox
+ * takes them in (TB_EVENT_OPEN). GS_ERR_TOO_BIG for a path that doesn't
+ * fit a letter. */
+#define GS_HANDOVER_MAGIC  0x4e45504fu       /* "OPEN" */
+#define GS_HANDOVER_FRONT  0                 /* no files: come forward */
+#define GS_HANDOVER_IDS    1                 /* `count` files by id */
+#define GS_HANDOVER_PATH   2                 /* one file that doesn't exist yet */
+#define GS_HANDOVER_MAX_IDS 15
+struct gs_handover {
+    u32 magic;
+    u32 kind;                                /* GS_HANDOVER_... */
+    u32 count;
+    union {
+        u8   ids[GS_HANDOVER_MAX_IDS][16];
+        char path[GS_HANDOVER_MAX_IDS * 16];
+    };
+};
+int  gs_hand_over(const char *box, int argc, char **argv);
 
 /* ---- Shares: memory programs can both see (see GS_CALL_SHARE in gs_api.h) ----
  * gs_share_make gives a share number and fills in where it is in your

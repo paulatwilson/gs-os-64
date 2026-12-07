@@ -13,8 +13,13 @@
  *     fill-opacity, stroke-opacity; style="..." holding the same
  *   - transform: matrix, translate, scale, rotate, skewX, skewY
  *   - clip-path="url(#id)", to a clipPath defined before it
+ *   - gradients: linearGradient and radialGradient with their stops
+ *     (offset, stop-color, stop-opacity), gradientUnits,
+ *     gradientTransform, spreadMethod (pad, reflect, repeat), a focal
+ *     point, and href to borrow another's stops and settings; used as
+ *     fill="url(#id)" or stroke="url(#id)", defined before the shape
  *
- * Refused: gradients and patterns, filters, masks, markers, dashes,
+ * Refused: patterns, filters, masks, markers, dashes,
  * text, images, the even-odd fill rule, <style> sheets, entities. Group
  * opacity is passed down to each shape in the group, so where shapes in a
  * see-through group overlap, the overlap shows a little darker than a
@@ -36,6 +41,7 @@
 #define MAX_DEPTH     32
 #define MAX_FLOATS    (1u << 20)              /* numbers kept for all the outlines together */
 #define MAX_CLIPS     64
+#define MAX_GRADIENTS 128
 #define MAX_NUMBER    1e6f
 
 /* ---- What a picture holds ---- */
@@ -58,6 +64,7 @@ struct shape {
     u8    cap, join;
     float miter;
     int   clip;                                /* -1, or a clip */
+    int   paint;                               /* -1 (its colour), or a gradient */
 };
 
 #define MAX_CLIP_DEPTH 4                       /* clips inside clips */
@@ -74,6 +81,8 @@ struct ink_picture {
     u32   nshapes, shape_room;
     struct clip clips[MAX_CLIPS];
     int   nclips;
+    ink_gradient *paints;                      /* placed in the picture's units */
+    u32   npaints, paint_room;
 };
 
 /* ---- Reading ---- */
@@ -93,6 +102,7 @@ static matrix times(matrix m, matrix n)                /* m, then n inside it: m
 struct style {
     matrix m;
     ink_colour fill, stroke;
+    int    fill_paint, stroke_paint;           /* -1, or the gradient source used */
     bool   fill_none, stroke_none;
     float  width, opacity, fill_opacity, stroke_opacity, miter;
     u8     cap, join;
@@ -106,6 +116,22 @@ struct clip_source {
     u32   steps_from, steps_to, nums_from;
 };
 
+/* A gradient as written: its own settings and stops, placed on each
+ * shape that uses it. */
+struct gradient_source {
+    char  id[32];
+    bool  radial, box_units;                   /* box: objectBoundingBox (the default) */
+    float x1, y1, x2, y2;                      /* linear */
+    float cx, cy, r, fx, fy;                   /* radial */
+    bool  has_fx, has_fy;
+    matrix m;                                  /* gradientTransform */
+    int   spread;
+    int   nstops;
+    bool  own_stops;                           /* stops written in it, not borrowed */
+    float offset[INK_MAX_STOPS];
+    ink_colour colour[INK_MAX_STOPS];
+};
+
 struct reader {
     const char *s, *end;
     const char *why;
@@ -113,6 +139,8 @@ struct reader {
     struct geometry src;                       /* clipPath outlines, as written */
     struct clip_source sources[MAX_CLIPS];
     int    nsources;
+    struct gradient_source gradients[MAX_GRADIENTS];
+    int    ngradients;
     int    elements;
     bool   seen_svg;
 };
@@ -423,7 +451,7 @@ static bool colour(struct reader *r, const char *s, const char *end, ink_colour 
         return true;
     }
     if (end - s >= 4 && memcmp(s, "url(", 4) == 0)
-        return fail(r, "uses a gradient or pattern, which GS/OS can't draw yet");
+        return fail(r, "uses a paint where only a colour will do");
     if (*s == '#' && (end - s == 4 || end - s == 7)) {
         int v[6];
         int n = (int)(end - s - 1);
@@ -712,6 +740,31 @@ static float opacity_value(const char *s, const char *end, bool *ok)
     return v;
 }
 
+/* fill or stroke: a colour, or url(#id) of a gradient defined before
+ * (anything after the url is a stand-in colour, not needed here). */
+static bool paint(struct reader *r, const char *s, const char *end, ink_colour *c, bool *none, int *grad)
+{
+    *grad = -1;
+    if (end - s < 4 || memcmp(s, "url(", 4) != 0)
+        return colour(r, s, end, c, none);
+    const char *q = s + 4;
+    while (q < end && is_space(*q)) q++;
+    const char *close = q;
+    while (close < end && *close != ')')
+        close++;
+    const char *ide = close;
+    while (ide > q && is_space(ide[-1])) ide--;
+    if (close == end || q == ide || *q != '#')
+        return fail(r, "has a paint that isn't url(#name)");
+    for (int i = 0; i < r->ngradients; i++)
+        if (word_is(q + 1, ide, r->gradients[i].id)) {
+            *grad = i;
+            *none = false;
+            return true;
+        }
+    return fail(r, "uses a gradient before it's defined, or one GS/OS can't draw (a pattern?)");
+}
+
 /* One presentation property, from an attribute or from style="...". */
 static bool property(struct reader *r, struct style *st, const char *n, const char *ne, const char *v, const char *ve)
 {
@@ -719,9 +772,9 @@ static bool property(struct reader *r, struct style *st, const char *n, const ch
     while (ve > v && is_space(ve[-1])) ve--;
     bool ok = true;
     if (word_is(n, ne, "fill"))
-        return colour(r, v, ve, &st->fill, &st->fill_none);
+        return paint(r, v, ve, &st->fill, &st->fill_none, &st->fill_paint);
     if (word_is(n, ne, "stroke"))
-        return colour(r, v, ve, &st->stroke, &st->stroke_none);
+        return paint(r, v, ve, &st->stroke, &st->stroke_none, &st->stroke_paint);
     if (word_is(n, ne, "stroke-width")) {
         if (!length(v, ve, &st->width) || st->width < 0)
             return fail(r, "has a line width that isn't one");
@@ -876,6 +929,269 @@ static bool styled(struct reader *r, const struct element *e, struct style *st, 
     return true;
 }
 
+/* ---- Gradients ---- */
+
+/* A number, or a percentage of `whole`. */
+static bool amount(const char *s, const char *end, float whole, float *out)
+{
+    if (!number(&s, end, out))
+        return false;
+    if (s < end && *s == '%') {
+        *out = *out / 100 * whole;
+        s++;
+    } else if (end - s >= 2 && s[0] == 'p' && s[1] == 'x') {
+        s += 2;
+    }
+    return skip_space(s, end) == end;
+}
+
+static bool get_amount(struct reader *r, const struct element *e, const char *name, float whole, float *out)
+{
+    const struct attr *a = find(e, name);
+    if (a && !amount(a->value, a->value_end, whole, out))
+        return fail(r, "has a gradient setting that isn't a number");
+    return true;
+}
+
+/* <linearGradient> or <radialGradient>: a new gradient source, its
+ * stops still to come. */
+static bool gradient_start(struct reader *r, const struct element *e, bool radial)
+{
+    if (r->ngradients == MAX_GRADIENTS)
+        return fail(r, "has too many gradients");
+    struct gradient_source *g = &r->gradients[r->ngradients];
+    memset(g, 0, sizeof(*g));
+    g->radial = radial;
+    g->box_units = true;
+    g->x2 = 1;
+    g->cx = g->cy = g->r = 0.5f;
+    g->m = IDENTITY;
+    g->spread = INK_SPREAD_PAD;
+
+    /* href: start from another gradient (its stops, and its settings). */
+    const struct attr *href = find(e, "href");
+    if (!href)
+        href = find(e, "xlink:href");
+    if (href) {
+        const char *q = href->value, *qe = href->value_end;
+        if (q == qe || *q != '#')
+            return fail(r, "borrows from a gradient that isn't #name");
+        int from = -1;
+        for (int i = 0; i < r->ngradients; i++)
+            if (word_is(q + 1, qe, r->gradients[i].id))
+                from = i;
+        if (from < 0)
+            return fail(r, "borrows from a gradient that isn't defined before it");
+        const struct gradient_source *f = &r->gradients[from];
+        if (f->radial == radial) {
+            *g = *f;
+        } else {                               /* the other kind: only what both have */
+            g->box_units = f->box_units;
+            g->m = f->m;
+            g->spread = f->spread;
+            g->nstops = f->nstops;
+            memcpy(g->offset, f->offset, sizeof(g->offset));
+            memcpy(g->colour, f->colour, sizeof(g->colour));
+        }
+        g->own_stops = false;
+        g->id[0] = '\0';
+    }
+    const struct attr *id = find(e, "id");
+    if (id) {
+        if (id->value_end - id->value >= (long)sizeof(g->id))
+            return fail(r, "has a gradient name that's too long");
+        memcpy(g->id, id->value, (usize)(id->value_end - id->value));
+        g->id[id->value_end - id->value] = '\0';
+    }
+    const struct attr *units = find(e, "gradientUnits");
+    if (units) {
+        if (word_is(units->value, units->value_end, "userSpaceOnUse"))
+            g->box_units = false;
+        else if (word_is(units->value, units->value_end, "objectBoundingBox"))
+            g->box_units = true;
+        else
+            return fail(r, "has gradient units GS/OS doesn't know");
+    }
+    /* Percentages are of the shape's box (1), or of the picture's size. */
+    float vw = g->box_units ? 1 : r->pic->vw, vh = g->box_units ? 1 : r->pic->vh;
+    float diag = g->box_units ? 1 : sqrtf((vw * vw + vh * vh) / 2);
+    bool ok = radial ? get_amount(r, e, "cx", vw, &g->cx) && get_amount(r, e, "cy", vh, &g->cy) &&
+                       get_amount(r, e, "r", diag, &g->r) && get_amount(r, e, "fx", vw, &g->fx) &&
+                       get_amount(r, e, "fy", vh, &g->fy)
+                     : get_amount(r, e, "x1", vw, &g->x1) && get_amount(r, e, "y1", vh, &g->y1) &&
+                       get_amount(r, e, "x2", vw, &g->x2) && get_amount(r, e, "y2", vh, &g->y2);
+    if (!ok)
+        return false;
+    if (radial) {
+        g->has_fx = g->has_fx || find(e, "fx");
+        g->has_fy = g->has_fy || find(e, "fy");
+        if (g->r < 0)
+            return fail(r, "has a gradient with a radius less than nothing");
+    }
+    const struct attr *gt = find(e, "gradientTransform");
+    if (gt) {
+        g->m = IDENTITY;
+        if (!transform(r, gt->value, gt->value_end, &g->m))
+            return false;
+    }
+    const struct attr *spread = find(e, "spreadMethod");
+    if (spread) {
+        if (word_is(spread->value, spread->value_end, "pad")) g->spread = INK_SPREAD_PAD;
+        else if (word_is(spread->value, spread->value_end, "reflect")) g->spread = INK_SPREAD_REFLECT;
+        else if (word_is(spread->value, spread->value_end, "repeat")) g->spread = INK_SPREAD_REPEAT;
+        else return fail(r, "has a gradient spread GS/OS doesn't know");
+    }
+    r->ngradients++;
+    return true;
+}
+
+/* A <stop>: its offset, colour and how solid, as attributes or in
+ * style="...". */
+static bool gradient_stop(struct reader *r, const struct element *e, struct gradient_source *g)
+{
+    if (!g->own_stops) {                       /* its own stops replace borrowed ones */
+        g->own_stops = true;
+        g->nstops = 0;
+    }
+    if (g->nstops == INK_MAX_STOPS)
+        return fail(r, "has a gradient with too many stops");
+    float offset = 0, opacity = 1;
+    ink_colour c = INK_HEX(0x000000);
+    bool none = false, ok = true;
+    if (!get_amount(r, e, "offset", 1, &offset))
+        return false;
+    for (int i = 0; i < e->nattrs; i++) {
+        const struct attr *a = &e->attrs[i];
+        const char *n = a->name, *ne = a->name_end, *v = a->value, *ve = a->value_end;
+        if (!plain_value(r, a))
+            return false;
+        /* style="stop-color:#fff; stop-opacity:0.5", or the attributes. */
+        const char *pieces[2][4];
+        int count = 0;
+        if (word_is(n, ne, "style")) {
+            const char *q = v;
+            while (q < ve) {
+                const char *semi = q;
+                while (semi < ve && *semi != ';')
+                    semi++;
+                const char *colon = q;
+                while (colon < semi && *colon != ':')
+                    colon++;
+                if (colon < semi && count < 2) {
+                    const char *pn = q, *pne = colon;
+                    while (pn < pne && is_space(*pn)) pn++;
+                    while (pne > pn && is_space(pne[-1])) pne--;
+                    if (word_is(pn, pne, "stop-color") || word_is(pn, pne, "stop-opacity")) {
+                        pieces[count][0] = pn, pieces[count][1] = pne;
+                        pieces[count][2] = colon + 1, pieces[count][3] = semi;
+                        count++;
+                    }
+                }
+                q = semi < ve ? semi + 1 : semi;
+            }
+        } else {
+            pieces[0][0] = n, pieces[0][1] = ne, pieces[0][2] = v, pieces[0][3] = ve;
+            count = 1;
+        }
+        for (int k = 0; k < count; k++) {
+            const char *pn = pieces[k][0], *pne = pieces[k][1], *pv = pieces[k][2], *pve = pieces[k][3];
+            while (pv < pve && is_space(*pv)) pv++;
+            while (pve > pv && is_space(pve[-1])) pve--;
+            if (word_is(pn, pne, "stop-color")) {
+                if (!colour(r, pv, pve, &c, &none))
+                    return false;
+            } else if (word_is(pn, pne, "stop-opacity")) {
+                opacity = opacity_value(pv, pve, &ok);
+                if (!ok)
+                    return fail(r, "has a stop opacity that isn't a number");
+            }
+        }
+    }
+    if (offset < 0) offset = 0;
+    if (offset > 1) offset = 1;
+    if (g->nstops && offset < g->offset[g->nstops - 1])
+        offset = g->offset[g->nstops - 1];     /* never back along */
+    if (none)
+        opacity = 0;
+    g->offset[g->nstops] = offset;
+    g->colour[g->nstops] = (c & 0x00ffffffu) | (u32)((float)(c >> 24) * opacity + 0.5f) << 24;
+    g->nstops++;
+    return true;
+}
+
+static bool invert(matrix m, matrix *out)
+{
+    float det = m.a * m.d - m.b * m.c;
+    if (!(fabsf(det) > 1e-12f))
+        return false;
+    *out = (matrix){ m.d / det, -m.b / det, -m.c / det, m.a / det,
+                     (m.c * m.f - m.d * m.e) / det, (m.b * m.e - m.a * m.f) / det };
+    return true;
+}
+
+/* Gradient source gi, placed on the shape whose outline starts at
+ * nums_from in g (already moved by m). Returns the picture's new paint,
+ * or -1 with *flat set to a plain colour to use (where the gradient
+ * comes to one colour), or -2 to draw nothing. */
+static int place_gradient(struct reader *r, int gi, matrix m, const struct geometry *g, u32 nums_from, ink_colour *flat)
+{
+    const struct gradient_source *gs = &r->gradients[gi];
+    if (!gs->nstops)
+        return -2;                             /* no stops: nothing, as SVG says */
+    *flat = gs->colour[gs->nstops - 1];
+    matrix place = m;
+    if (gs->box_units) {
+        /* The shape's box, in its own units: its points, moved back. */
+        matrix back;
+        if (!invert(m, &back))
+            return -2;
+        float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+        for (u32 k = nums_from; k + 1 < g->nnums; k += 2) {
+            float x = g->nums[k], y = g->nums[k + 1];
+            float ux = back.a * x + back.c * y + back.e, uy = back.b * x + back.d * y + back.f;
+            if (ux < x0) x0 = ux;
+            if (ux > x1) x1 = ux;
+            if (uy < y0) y0 = uy;
+            if (uy > y1) y1 = uy;
+        }
+        if (!(x1 > x0) || !(y1 > y0))
+            return -2;                         /* a box with no size: nothing */
+        place = times(place, (matrix){ x1 - x0, 0, 0, y1 - y0, x0, y0 });
+    }
+    place = times(place, gs->m);
+    ink_gradient out;
+    memset(&out, 0, sizeof(out));
+    if (gs->radial) {
+        if (gs->nstops == 1 || !(gs->r > 0))
+            return -1;
+        float fx = gs->has_fx ? gs->fx : gs->cx, fy = gs->has_fy ? gs->fy : gs->cy;
+        place = times(place, (matrix){ gs->r, 0, 0, gs->r, gs->cx, gs->cy });
+        out.radial = true;
+        out.fx = (fx - gs->cx) / gs->r;
+        out.fy = (fy - gs->cy) / gs->r;
+    } else {
+        float dx = gs->x2 - gs->x1, dy = gs->y2 - gs->y1;
+        if (gs->nstops == 1 || !(dx * dx + dy * dy > 0))
+            return -1;
+        place = times(place, (matrix){ dx, dy, -dy, dx, gs->x1, gs->y1 });
+    }
+    matrix check;
+    if (!invert(place, &check))
+        return -1;
+    out.spread = gs->spread;
+    out.a = place.a, out.b = place.b, out.c = place.c, out.d = place.d, out.e = place.e, out.f = place.f;
+    out.stops = gs->nstops;
+    memcpy(out.offset, gs->offset, sizeof(out.offset));
+    memcpy(out.colour, gs->colour, sizeof(out.colour));
+    ink_picture *pic = r->pic;
+    if (pic->npaints == MAX_ELEMENTS * 2)
+        return fail(r, "is too detailed"), -2;
+    if (!grow((void **)&pic->paints, &pic->paint_room, pic->npaints + 1, sizeof(ink_gradient)))
+        return fail(r, "couldn't be read: out of memory"), -2;
+    pic->paints[pic->npaints] = out;
+    return (int)pic->npaints++;
+}
+
 static float scale_of(matrix m)                /* how much a length grows, on average */
 {
     return sqrtf(fabsf(m.a * m.d - m.b * m.c));
@@ -949,6 +1265,16 @@ static bool shape(struct reader *r, const struct element *e, const struct style 
             continue;
         float alpha = st->opacity * (stroke ? st->stroke_opacity : st->fill_opacity);
         ink_colour c = stroke ? st->stroke : st->fill;
+        int grad = stroke ? st->stroke_paint : st->fill_paint, paint_index = -1;
+        if (grad >= 0) {
+            paint_index = place_gradient(r, grad, st->m, g, nums_from, &c);
+            if (r->why)
+                return false;
+            if (paint_index == -2)
+                continue;
+            if (paint_index >= 0)
+                c = INK_HEX(0xffffff);         /* the gradient has the colours; this, how solid */
+        }
         u32 a = (u32)(((c >> 24) & 0xff) * alpha + 0.5f);
         if (!a)
             continue;
@@ -967,6 +1293,7 @@ static bool shape(struct reader *r, const struct element *e, const struct style 
         sh->join = st->join;
         sh->miter = st->miter;
         sh->clip = st->clip;
+        sh->paint = paint_index;
     }
     return true;
 }
@@ -1061,20 +1388,20 @@ static bool skip_past(struct reader *r, const char *w)
     return fail(r, "is cut short");
 }
 
-enum { IN_DRAW, IN_DEFS, IN_CLIP, IN_SKIP };
+enum { IN_DRAW, IN_DEFS, IN_CLIP, IN_SKIP, IN_GRADIENT };
 
 struct level {
     const char *name, *name_end;
     struct style st;
     int  where;                                /* IN_... */
-    int  source;                               /* IN_CLIP: the clip source being filled */
+    int  source;                               /* IN_CLIP: the clip source being filled; IN_GRADIENT: the gradient */
 };
 
 static bool read_svg(struct reader *r)
 {
     static struct level stack[MAX_DEPTH + 1];  /* one picture at a time (Ink isn't shared between threads) */
     int depth = 0;
-    struct style base = { IDENTITY, INK_HEX(0x000000), INK_HEX(0x000000), false, true,
+    struct style base = { IDENTITY, INK_HEX(0x000000), INK_HEX(0x000000), -1, -1, false, true,
                           1, 1, 1, 1, 4, INK_CAP_BUTT, INK_JOIN_MITER, -1 };
     while (r->s < r->end) {
         const char *s = r->s;
@@ -1161,6 +1488,26 @@ static bool read_svg(struct reader *r)
             continue;
         }
 
+        bool gradient = word_is(n, ne, "linearGradient") || word_is(n, ne, "radialGradient");
+        if (l->where == IN_GRADIENT) {         /* inside a gradient, only its stops */
+            if (!word_is(n, ne, "stop"))
+                return fail(r, "has something inside a gradient GS/OS doesn't know");
+            if (!gradient_stop(r, &e, &r->gradients[l->source]))
+                return false;
+            l->where = IN_SKIP;
+            if (!e.empty)
+                depth++;
+            continue;
+        }
+        if (gradient) {
+            if (!gradient_start(r, &e, word_is(n, ne, "radialGradient")))
+                return false;
+            l->where = IN_GRADIENT;
+            l->source = r->ngradients - 1;
+            if (!e.empty)
+                depth++;
+            continue;
+        }
         bool container = word_is(n, ne, "svg") || word_is(n, ne, "g") || word_is(n, ne, "defs") ||
                          word_is(n, ne, "clipPath");
         bool drawable = word_is(n, ne, "rect") || word_is(n, ne, "circle") || word_is(n, ne, "ellipse") ||
@@ -1177,7 +1524,7 @@ static bool read_svg(struct reader *r)
         } else if (word_is(n, ne, "image")) {
             return fail(r, "has an image inside it, which GS/OS can't draw yet");
         } else if (!container && !drawable) {
-            return fail(r, "uses SVG parts GS/OS can't draw yet (gradients, filters, masks or the like)");
+            return fail(r, "uses SVG parts GS/OS can't draw yet (patterns, filters, masks or the like)");
         }
 
         if (word_is(n, ne, "clipPath")) {
@@ -1282,6 +1629,7 @@ void ink_dispose_picture(ink_picture *pic)
     free(pic->g.steps);
     free(pic->g.nums);
     free(pic->shapes);
+    free(pic->paints);
     free(pic);
 }
 
@@ -1359,7 +1707,16 @@ void ink_draw_picture(ink_canvas *c, const ink_picture *pic, float x, float y, f
                 built[n] = cl;
             }
         }
-        ink_fill_within_all(c, p, (const ink_path *const *)clips, n, colour);
+        if (sh->paint >= 0) {
+            /* The gradient, moved from the picture's units into points. */
+            ink_gradient gr = pic->paints[sh->paint];
+            gr.a *= s, gr.b *= s, gr.c *= s, gr.d *= s;
+            gr.e = gr.e * s + dx;
+            gr.f = gr.f * s + dy;
+            ink_fill_gradient(c, p, (const ink_path *const *)clips, n, &gr, (float)(colour >> 24) / 255);
+        } else {
+            ink_fill_within_all(c, p, (const ink_path *const *)clips, n, colour);
+        }
     }
     ink_dispose_path(p);
     ink_dispose_path(line);

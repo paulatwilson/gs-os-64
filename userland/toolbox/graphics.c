@@ -81,6 +81,12 @@ static void forget_own(void)
     own_count = 0;
 }
 
+/* Files handed to this copy by `open` (step 5, bit 5): letters waiting,
+ * oldest first, and how far through the first we are. */
+#define HANDOVERS 8
+static struct gs_handover handovers[HANDOVERS];
+static int handover_head, handover_count, handover_at;
+
 static void close_drop(void)
 {
     if (drop_open)
@@ -107,20 +113,18 @@ static void push_key(int k)
 
 bool tbg_start(void)
 {
-    struct gs_user_info me;
     struct gs_screen_info screen;
-    if (gs_get_user(&me) != GS_OK || gs_display_size(&screen) != GS_OK)
+    if (gs_display_size(&screen) != GS_OK || gs_app_box_name(box_name, NULL) != GS_OK)
         return false;
-    for (int i = 1; i < 100 && box < 0; i++) {
-        snprintf(box_name, sizeof(box_name), "%s/toolbox.%d", me.name, i);
-        int b = gs_box_open(box_name, GS_POST_SAME_USER);
-        if (b >= 0)
-            box = b;
-        else if (b != GS_ERR_EXISTS)
-            break;
-    }
-    if (box < 0)
+    /* Named after the app, so a person has one copy of it (step 5, bit 5):
+     * if the name is taken, this app is already running for them (two
+     * launches raced), so it's given our files and tb_start says no. */
+    int b = gs_box_open(box_name, GS_POST_SAME_USER);
+    if (b == GS_ERR_EXISTS)
+        gs_hand_over(box_name, gs_argc, gs_argv);
+    if (b < 0)
         return false;
+    box = b;
     if (!tbgd_open_fonts()) {
         gs_box_close(box);
         box = -1;
@@ -523,6 +527,17 @@ static void collect(void)
 {
     struct gs_message m;
     while (box >= 0 && gs_box_collect(box, &m, 0) >= 0) {
+        struct gs_handover h;
+        if (m.length == sizeof(h) && memcmp(m.data, &(u32){GS_HANDOVER_MAGIC}, 4) == 0) {
+            memcpy(&h, m.data, sizeof(h));
+            server_front = NULL;            /* come forward, whatever the app does with it */
+            tbx_invalidate();
+            if (h.kind != GS_HANDOVER_FRONT && handover_count < HANDOVERS) {
+                handovers[(handover_head + handover_count) % HANDOVERS] = h;
+                handover_count++;
+            }
+            continue;
+        }
         u32 number;
         struct ws_event ev[WS_WINDOW_EVENTS_MAX];
         int n = gs_window_events(&m, &number, ev);
@@ -533,6 +548,44 @@ static void collect(void)
             news_count++;
         }
     }
+}
+
+bool tbg_next_open(char path[GS_PATH_MAX])
+{
+    while (handover_count) {
+        struct gs_handover *h = &handovers[handover_head];
+        bool given = false;
+        if (h->kind == GS_HANDOVER_PATH) {
+            h->path[sizeof(h->path) - 1] = '\0';
+            strlcpy(path, h->path, GS_PATH_MAX);
+            given = true;
+            handover_at = 1;
+        } else if (handover_at < (int)h->count && handover_at < GS_HANDOVER_MAX_IDS) {
+            /* By id, so it's found wherever it went since (question 67). */
+            int fd = gs_open_id(h->ids[handover_at++], GS_OPEN_READ);
+            struct gs_file_info info;
+            int err = fd < 0 ? fd : gs_info_open(fd, &info, path);
+            if (fd >= 0)
+                gs_close(fd);
+            if (err == GS_OK) {
+                given = true;
+            } else {
+                char m[200];
+                snprintf(m, sizeof(m), "A file given to this program can't be opened: %s.",
+                         gs_error_text(err));
+                tb_alert(TB_NOTE, m, "OK");
+            }
+        }
+        if (h->kind == GS_HANDOVER_PATH || handover_at >= (int)h->count ||
+            handover_at >= GS_HANDOVER_MAX_IDS) {
+            handover_head = (handover_head + 1) % HANDOVERS;
+            handover_count--;
+            handover_at = 0;
+        }
+        if (given)
+            return true;
+    }
+    return false;
 }
 
 /* One piece of the window server's news: true if it gave `in`. */
@@ -617,6 +670,10 @@ static bool take_news(struct tbx_input *in)
         in->y = e.y / (i32)g->gw.scale;
         in->wheel_x = (i32)e.chars[0];
         in->wheel_y = (i32)e.chars[1];
+        if ((e.mods & GS_MOD_SHIFT) && !in->wheel_x) {   /* Shift and the wheel: across */
+            in->wheel_x = in->wheel_y;
+            in->wheel_y = 0;
+        }
         return true;
     case WS_MOVED:
         if (!held || is_alert)
@@ -665,6 +722,12 @@ static bool take_news(struct tbx_input *in)
         server_front = w;
         if (w == tb_front_window())
             return false;
+        if (e.code == WS_FRONT_ASKED) {
+            /* Our own asking, come back late: we've since put another in
+             * front, so say that one again rather than follow this. */
+            tbx_invalidate();
+            return false;
+        }
         tbw_to_front(w);
         in->kind = TBX_FRONT;
         in->window = w;
@@ -742,6 +805,10 @@ void tbg_wait(u64 wait, struct tbx_input *in)
         collect();
         if (news_count)
             continue;
+        if (handover_count) {           /* files from `open`: tb_next_event hands them out */
+            in->kind = TBX_NOTHING;
+            return;
+        }
         /* A picture came free: paint before sleeping. */
         tbx_paint_and_send();
         u64 now = gs_uptime();

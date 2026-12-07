@@ -50,6 +50,7 @@ static char level_name[32], bad_line[48];
 
 static struct {
     int x, y, vx, vy, face, hp, hurt, cool, coyote, buffer, keys, anim;
+    int push;                          /* steps spent shoving a crate */
     int drop;                          /* steps left of falling through ledges */
     bool ground, duck, power, jumping;
 } rex;
@@ -59,6 +60,14 @@ static struct thing *boss;
 static struct shot shots[MAX_SHOTS], bolts[MAX_BOLTS];
 static struct spark sparks[MAX_SPARKS];
 static struct pop pops[MAX_POPS];
+
+/* Crates and steel boxes on the move. At rest a crate is just a tile in
+ * the map. When it moves (pushed one tile across, or falling one tile
+ * down) it's already in the map at the tile it's going to, and is drawn
+ * `left` (FP) short of it, back towards where it came from. */
+enum { MAX_SLIDES = 16, SHOVE = 8, SHOVE_SPEED = FP };
+struct slide { bool on; int tx, ty, dx, dy, left, speed; };
+static struct slide slides[MAX_SLIDES];
 
 static enum scene scene;
 static int score, level_score, scene_time, cam_x, cam_y, shake, steps;
@@ -103,7 +112,8 @@ static char at(int tx, int ty)
         return '.';
     return map[ty][tx];
 }
-static bool solid(char c) { return c && strchr("#=%C<>RBY^", c); }
+static bool solid(char c) { return c && strchr("#=%CK<>RBY^", c); }
+static bool crate(char c) { return c == 'C' || c == 'K'; }
 static bool door(char c) { return c == 'R' || c == 'B' || c == 'Y'; }
 static int door_key(char c) { return c == 'R' ? 1 : c == 'B' ? 2 : 4; }
 
@@ -137,11 +147,13 @@ static void points(int n, int x, int y)
 
 /* Clear every tile joined to (tx, ty) that's `c`: a door opening, a
  * cracked wall falling down. Returns how many. */
+static void clear_tile(int tx, int ty);
+
 static int clear_joined(int tx, int ty, char c)
 {
     if (at(tx, ty) != c || tx < 0 || ty < 0 || ty >= map_h)
         return 0;
-    map[ty][tx] = '.';
+    clear_tile(tx, ty);
     cracks[ty][tx] = 0;
     spark_burst(tx * T + 8, ty * T + 8, c == '%' ? 0xffb08a6a : c == 'R' ? 0xffff4050
                                          : c == 'B' ? 0xff40a0ff : c == 'Y' ? 0xffffd030 : 0xffffffff, 6, 300);
@@ -220,7 +232,7 @@ static bool load_level(void)
             map_w = len;
             for (int x = 0; x < len; x++) {
                 char c = p[x];
-                if (!strchr(".#=-%C^~<>rbyRBYsp*G@EWDTX", c))
+                if (!strchr(".#=-%CK^~<>rbyRBYsp*G@EWDTX", c))
                     return false;
                 int px = x * T, py = map_h * T;
                 map[map_h][x] = c;
@@ -286,6 +298,8 @@ static void start_level(void)
     memset(bolts, 0, sizeof bolts);
     memset(sparks, 0, sizeof sparks);
     memset(pops, 0, sizeof pops);
+    memset(slides, 0, sizeof slides);
+    rex.push = 0;
     level_score = score;
     say_time = 0;
     if (!load_level()) {
@@ -309,6 +323,11 @@ static void start_level(void)
  * card for, just by walking into them. */
 static bool blocked(int x, int y, int w, int h, bool is_rex)
 {
+    for (int i = 0; i < MAX_SLIDES; i++) {
+        struct slide *s = &slides[i];
+        if (s->on && overlap(x, y, w, h, s->tx * T - s->dx * (s->left >> 8), s->ty * T - s->dy * (s->left >> 8), T, T))
+            return true;
+    }
     int x0 = x >> 4, x1 = (x + w - 1) >> 4, y0 = y >> 4, y1 = (y + h - 1) >> 4;
     if (x < 0)
         x0 = -1;
@@ -387,6 +406,72 @@ static bool on_floor(int x, int y, int w, int h, bool drop)
 
 /* The tile under the middle of a box's feet. */
 static char under(int x, int y, int w, int h) { return at(((x >> 8) + w / 2) >> 4, ((y >> 8) + h) >> 4); }
+
+/* ---- Crates ---- */
+
+/* Move the crate at tx,ty one tile by dx,dy, keeping `speed`. False if
+ * it can't go: the tile must be empty air, with no robot or item in it.
+ * Only a crate with nothing on top moves sideways: a stack stays put. */
+static bool move_crate(int tx, int ty, int dx, int dy, int speed)
+{
+    int nx = tx + dx, ny = ty + dy;
+    if (!crate(at(tx, ty)) || at(nx, ny) != '.' || ny >= map_h || (dx && crate(at(tx, ty - 1))))
+        return false;
+    for (int i = 0; i < thing_count; i++) {
+        struct thing *t = &things[i];
+        if (t->kind != NOTHING && overlap(t->x >> 8, t->y >> 8, t->w, t->h, nx * T, ny * T, T, T))
+            return false;
+    }
+    if (dy && overlap(rex.x >> 8, rex.y >> 8, REX_W, rex.duck ? DUCK_H : REX_H, nx * T, ny * T, T, T))
+        return false;
+    for (int i = 0; i < MAX_SLIDES; i++)
+        if (!slides[i].on) {
+            map[ny][nx] = map[ty][tx];
+            slides[i] = (struct slide){true, nx, ny, dx, dy, T * FP, speed};
+            clear_tile(tx, ty);
+            return true;
+        }
+    return false;
+}
+
+/* A tile has become empty: whatever was standing on it falls. */
+static void clear_tile(int tx, int ty)
+{
+    if (tx < 0 || tx >= map_w || ty < 0 || ty >= map_h)
+        return;
+    map[ty][tx] = '.';
+    for (int i = 0; i < MAX_SLIDES; i++)
+        if (slides[i].on && slides[i].tx == tx && slides[i].ty == ty)
+            slides[i].on = false;          /* a crate broken on the move */
+    move_crate(tx, ty - 1, 0, 1, 0);
+}
+
+/* Is a crate on its way to this tile? */
+static bool sliding(int tx, int ty)
+{
+    for (int i = 0; i < MAX_SLIDES; i++)
+        if (slides[i].on && slides[i].tx == tx && slides[i].ty == ty)
+            return true;
+    return false;
+}
+
+/* Slide and fall. A crate that lands with air under it falls on. */
+static void step_crates(void)
+{
+    for (int i = 0; i < MAX_SLIDES; i++) {
+        struct slide *s = &slides[i];
+        if (!s->on)
+            continue;
+        if (s->dy)
+            s->speed = s->speed + 90 < 6 * FP ? s->speed + 90 : 6 * FP;
+        s->left -= s->speed;
+        if (s->left > 0)
+            continue;
+        s->on = false;
+        if (!move_crate(s->tx, s->ty, 0, 1, s->dy ? s->speed : 0) && s->dy)
+            FX(thud);
+    }
+}
 
 /* ---- Rex ---- */
 
@@ -516,6 +601,19 @@ static void step_rex(void)
     rex.vy = clampi(rex.vy + 90, -8 * FP, 6 * FP);
 
     move_x(&rex.x, rex.y, REX_W, h, rex.vx, true);
+
+    /* Pushing: on the ground, walking into a crate at his feet. After a
+     * short shove it slides a tile, and Rex follows it at its pace. */
+    int side = want > 0 ? ((rex.x >> 8) + REX_W) >> 4 : ((rex.x >> 8) - 1) >> 4;
+    int feet = ((rex.y >> 8) + h - 1) >> 4;
+    if (rex.ground && want && crate(at(side, feet)) && blocked((rex.x >> 8) + want, rex.y >> 8, REX_W, h, false)) {
+        rex.vx = clampi(rex.vx, -SHOVE_SPEED, SHOVE_SPEED);
+        if (++rex.push >= SHOVE && move_crate(side, feet, want, 0, SHOVE_SPEED))
+            FX(shove);
+        if (rex.push > SHOVE)
+            rex.push = SHOVE;
+    } else if (!want || !rex.ground)
+        rex.push = 0;
     if (rex.ground) {
         char belt = under(rex.x, rex.y, REX_W, h);
         if (belt == '<' || belt == '>')
@@ -801,7 +899,7 @@ static void step_things(void)
 static void open_crate(int tx, int ty)
 {
     static const char loot[] = "ss**ss**sppG";
-    map[ty][tx] = '.';
+    clear_tile(tx, ty);
     spark_burst(tx * T + 8, ty * T + 8, 0xffc08040, 12, 400);
     FX(crate);
     points(25, tx * T, ty * T);
@@ -937,6 +1035,7 @@ static void step(void)
     switch (scene) {
     case PLAY:
         step_rex();
+        step_crates();
         if (scene == PLAY || scene == DEAD) {
             step_things();
             step_shots();
@@ -1119,6 +1218,21 @@ static void build_tiles(void)
     }
     tbox(6, 6, 4, 4, 0xffd8a060);
     tpx(7, 7, 0xff3a2210);
+    /* Steel box: riveted plates, nothing breaks it. */
+    tile_px = tile_art['K'];
+    tbox(0, 0, 16, 16, 0xff1c2028);
+    tbox(1, 1, 14, 14, 0xff6c7888);
+    tbox(1, 1, 14, 1, 0xffb8c4d4);
+    tbox(1, 1, 1, 14, 0xff9aa6b6);
+    tbox(1, 14, 14, 1, 0xff3e4652);
+    tbox(14, 1, 1, 14, 0xff4c5664);
+    tbox(3, 7, 10, 2, 0xff4c5664);
+    tbox(3, 7, 10, 1, 0xff9aa6b6);
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 2; i++) {
+            tpx(3 + i * 9, 3 + j * 9, 0xffdce4ee);
+            tpx(4 + i * 9, 4 + j * 9, 0xff2a3038);
+        }
     /* Spikes. */
     tile_px = tile_art['^'];
     tbox(0, 13, 16, 3, 0xff4a4f60);
@@ -1388,10 +1502,16 @@ static void draw_play(void)
     for (int ty = oy >> 4; ty <= (oy + PLAY_H) >> 4; ty++)
         for (int tx = ox >> 4; tx <= (ox + VW) >> 4; tx++) {
             char c = at(tx, ty);
-            if (c == '.' || ty < 0 || ty >= map_h || tx < 0 || tx >= map_w)
+            if (c == '.' || ty < 0 || ty >= map_h || tx < 0 || tx >= map_w || sliding(tx, ty))
                 continue;
             draw_tile(tx * T - ox, ty * T - oy, c);
         }
+    /* Crates on the move, where they are now. */
+    for (int i = 0; i < MAX_SLIDES; i++) {
+        struct slide *s = &slides[i];
+        if (s->on)
+            draw_tile(s->tx * T - ox - s->dx * (s->left >> 8), s->ty * T - oy - s->dy * (s->left >> 8), at(s->tx, s->ty));
+    }
     if (map_h * T - oy < PLAY_H + 16) {  /* the exit's door can reach into the row below the map */
         for (int tx = ox >> 4; tx <= (ox + VW) >> 4; tx++)
             if (at(tx, (oy + PLAY_H) >> 4) == 'E')

@@ -1,0 +1,18 @@
+# A steel box pushed off an edge falls into the gap and fills it. Rex
+# walks over it, steps down into the hole that's left and jumps out.
+level 1
+norobots
+put 17 5
+hold right
+run 50
+expect tile 19 5 .
+expect tile 20 6 K
+run 30
+hold
+run 20
+expect rex 21 6
+hold right jump
+run 30
+hold
+run 30
+expect rex 25 5

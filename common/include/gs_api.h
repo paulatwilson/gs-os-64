@@ -282,10 +282,13 @@ enum {
 /* ---- Letterboxes (GS_CALL_LETTERBOX, kernel/core/letterbox.c) ----
  * A program opens a letterbox by name; others post short messages to that
  * name, and it picks them up when it's ready.
- *   - Names: up to 31 letters, digits, '.', '-' or '_'. A plain name
+ *   - Names: up to 65 letters, digits, '.', '-' or '_'. A plain name
  *     (bootscreen, windowserver) is the system's: only system programs may
- *     open one. Anyone else's start with their user name and a '/':
- *     paul/notes. A name is free again when its program closes it or ends.
+ *     open one. Anyone else's start with their id, as 32 lowercase hex
+ *     digits with no hyphens, and a '/'. Programs name theirs after their
+ *     app, PERSON/APP (gs_app_box_name), so each person has one letterbox
+ *     an app, and one copy (desktop-spec, step 5, bit 5). A name is free
+ *     again when its program closes it or ends.
  *   - Who may post is set when it's opened (GS_POST_...). The kernel
  *     refuses anyone else, and stamps each message with the sender's task
  *     and user, which the sender can't fake.
@@ -329,7 +332,7 @@ enum {
 
 #define GS_MESSAGE_MAX    256
 #define GS_BOX_HOLDS      16
-#define GS_BOX_NAME       32         /* bytes, with the ending 0 */
+#define GS_BOX_NAME       66         /* bytes, with the ending 0: 32 + 1 + 32 and the 0 */
 
 /* ---- Keyboard and pointer (GS_CALL_INPUT, kernel/core/input.c) ----
  * One system program at a time (the window server) takes every key
