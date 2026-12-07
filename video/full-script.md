@@ -50,12 +50,6 @@ be reused. Multitasking is part of the design from the start. And most of the
 commands you type are individual programs, rather than features permanently
 built into the shell.
 
-“An important bit of context: the first commit I have is already labelled
-version 0.7. By then, there was a boot loader, a kernel, a filesystem, user
-accounts and a command line. The earlier steps are described in my design
-notes, but I can’t honestly show each of them as separate commits. What you’re
-about to see is the earliest recorded version.”
-
 ## Building the machine
 
 “GS/OS 64 is written mostly in C, with a little assembly for the parts that
