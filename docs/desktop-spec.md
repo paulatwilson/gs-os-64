@@ -1592,7 +1592,7 @@ The build plan's steps 16 to 22 still all happen, but in a new order, because th
    - **Speed:** each letter is drawn once with Ink, the first time it's needed, and kept as coverage. Only changed rows are sent to the screen.
    - **Tested in QEMU:** the welcome and shell, GS/Edit full-screen at 120 by 33, the task menu, and logout to black.
 6. **Windows** (18): title bars, auto-hide, scroll bars, and the Toolbox's graphics back end. **Done 7 Dec 2026**, apart from auto-hide, which Paul put off to the last round of clean-up.
-7. **Finder, menus, Bin and disk icons** (19). Mostly built already as Scout; the three small bits left were built 7 Dec 2026 (see "Stage 7: what's left" below), waiting for Paul's hand test.
+7. **Finder, menus, Bin and disk icons** (19). Mostly built already as Scout; the three small bits left were built 7 Dec 2026 (see "Stage 7: what's left" below). **Done 7 Dec 2026**, accepted by Paul, committed in f6f4de8.
 8. **Control Panel, Task Manager and alerts** (20).
 9. **The alert beep** (21).
 10. **Packages** (22): mostly done already (APP folders with `package.info`).
@@ -1609,13 +1609,13 @@ Checked against Scout (scout-spec; design-notes, "Scout, folders and Bin"). Alre
 
 **Question 93: which app opens a document** (Paul's choice A): the first app whose `opens` line lists the type, looking in Home/Apps, then /Apps, then System/Utilities, so your own wins; in each folder by name (any capitals), hidden packages passed over. None: "No app opens WAV files." Chosen over a default app per type in System/File Types (B) and asking which app when several could (C); either can go on top later.
 
-**Bit 1 built (7 Dec 2026), merged, not committed:** libgs `gs_app_for_type` and `gs_app_opens_type` (`names.h`, `names.c`); Scout opens a double-clicked document with that app through `gs_spawn_on_desktop` (a running copy is handed the file, as with a drop), and its drop check uses `gs_app_opens_type` too. GS Edit is no longer named in Scout. Text Scout gives the same "Start Scout with open scout" note for a document as for an app. Changed: `apps/scout.c`, `lib/names.c`, `include/names.h`. No kernel or Toolbox change. Tested in QEMU (a throwaway disk, `build/stage7-bit1/`): note.txt on the desktop opened in GS Edit; a WAV said "No app opens WAV files." Not tested: two apps opening the same type (only GS Edit has an `opens` line).
+**Bit 1 built (7 Dec 2026), committed in f6f4de8:** libgs `gs_app_for_type` and `gs_app_opens_type` (`names.h`, `names.c`); Scout opens a double-clicked document with that app through `gs_spawn_on_desktop` (a running copy is handed the file, as with a drop), and its drop check uses `gs_app_opens_type` too. GS Edit is no longer named in Scout. Text Scout gives the same "Start Scout with open scout" note for a document as for an app. Changed: `apps/scout.c`, `lib/names.c`, `include/names.h`. No kernel or Toolbox change. Tested in QEMU (a throwaway disk, `build/stage7-bit1/`): note.txt on the desktop opened in GS Edit; a WAV said "No app opens WAV files." Not tested: two apps opening the same type (only GS Edit has an `opens` line).
 
 **Question 94: Show Hidden Files** (Paul's choice A): one switch for every Scout window and the desktop, ticked in View and kept in Scout.ini (`show hidden = yes`). Chosen over one per folder window (B) and one never saved (C).
 
 **Question 95: `cat`'s letter for hidden files** (Paul's choice A): `-h`, in place of `-a` (nothing used `-a`). Goes with the others: `cat -vh`, `cat -hi`.
 
-**Bit 2 built (7 Dec 2026), merged, not committed:**
+**Bit 2 built (7 Dec 2026), committed in f6f4de8:**
 
 - **File > Duplicate** (the system key and D), and Duplicate in an item's right-click menu: a copy beside it named "name copy", then "name copy 2", as a copy dropped in its own folder; the copy is picked. Not in the Bin, the Apps view or Local Host. One item, as Move to Bin.
 - **Jump > System** opens `/Main Drive/System`.
@@ -1627,9 +1627,9 @@ Checked against Scout (scout-spec; design-notes, "Scout, folders and Bin"). Alre
 
 **Question 96: Scout's Edit menu** (Paul's choice B): Select All working, with Undo, Cut, Copy and Paste shown greyed until files can be copied and pasted. Chosen over Select All alone (A) and real Copy and Paste of files through the Scrap now (C).
 
-**Bit 3 built (7 Dec 2026), merged, not committed:** Edit after File, on the desktop only (text Scout picks one row at a time, so its bar is unchanged). Select All (the system key and A) picks every row of the front window, or every item from the Desktop folder (not Apps, Home, Common, Documents, the drive or the Bin). Greyed while renaming in place, so the system key and A (and X, C, V, Z) reach the name's field as before. Changed: `apps/scout.c` only. Tested in QEMU (`build/stage7-bit3/`): three desktop files and a Home window's five rows all picked; the menu as above.
+**Bit 3 built (7 Dec 2026), committed in f6f4de8:** Edit after File, on the desktop only (text Scout picks one row at a time, so its bar is unchanged). Select All (the system key and A) picks every row of the front window, or every item from the Desktop folder (not Apps, Home, Common, Documents, the drive or the Bin). Greyed while renaming in place, so the system key and A (and X, C, V, Z) reach the name's field as before. Changed: `apps/scout.c` only. Tested in QEMU (`build/stage7-bit3/`): three desktop files and a Home window's five rows all picked; the menu as above.
 
-**Stage 7 is built** (bits 1 to 3), waiting for Paul's hand test.
+**Stage 7 is done** (bits 1 to 3): accepted by Paul after his hand test, committed in f6f4de8 (7 Dec 2026).
 
 **Later** (not stage 7): Find; Eject and more disks (GS/OS sees one drive today); telling the drive's kind for its icon; folder colours (by what's inside, and picked by the person, with colour in Get Info); recent folders in Jump; Undo in Scout.
 

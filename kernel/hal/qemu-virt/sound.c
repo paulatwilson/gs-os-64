@@ -69,6 +69,15 @@ static struct vq_desc c_desc[CQ] __attribute__((aligned(16)));
 static struct { u16 flags; u16 idx; u16 ring[CQ]; u16 used_event; } c_avail __attribute__((aligned(16)));
 static struct { u16 flags; u16 idx; struct vq_used_elem ring[CQ]; u16 avail_event; } c_used __attribute__((aligned(16)));
 static u16 c_last;
+static bool c_waiting;                 /* a request the card hasn't answered yet */
+
+/* How long the card may take to answer. Setting a stream up opens the
+ * Mac's sound output (Core Audio), which can take a good while,
+ * especially at start-up. The old limit was a count of spins, a few
+ * hundredths of a second on the M1 (hvf), so a slow answer was given up
+ * on, and every request after it then read the answer before its own:
+ * no sound for the rest of the session (Paul, 7 Dec 2026). */
+#define CONTROL_SECONDS 3
 
 static union {
     struct { u32 code; } hdr;
@@ -108,11 +117,35 @@ static u32 channels_max = 2;
 
 #define REG(off) (*(volatile u32 *)(base + (off)))
 
+/* Wait for the card's answer to the request on the control queue, timed
+ * by the CPU's own counter (it runs with interrupts off). */
+static bool control_answered(void)
+{
+    u64 freq = read_sysreg(cntfrq_el0);
+    u64 start = read_sysreg(cntpct_el0);
+    while (*(volatile u16 *)&c_used.idx == c_last)
+        if (read_sysreg(cntpct_el0) - start > CONTROL_SECONDS * freq)
+            return false;
+    c_last++;
+    dsb();
+    return true;
+}
+
 /* Send `req` (len bytes) on the control queue and wait for the answer.
- * Returns the card's status (S_OK), or 0 if it never answered. */
+ * Returns the card's status (S_OK), or 0 if it never answered. A late
+ * answer is collected before the next request is sent, so requests and
+ * answers never get out of step, and `req` and `ans` aren't reused while
+ * the card may still read or write them. */
 static u32 control(u32 len, u32 answer_len)
 {
     u64 flags = irq_save();
+    if (c_waiting) {
+        if (!control_answered()) {
+            irq_restore(flags);
+            return 0;                  /* still nothing: don't send another */
+        }
+        c_waiting = false;
+    }
     ans.status = 0;
     c_desc[0] = (struct vq_desc){ (u64)&req, len, VIRTQ_DESC_NEXT, 1 };
     c_desc[1] = (struct vq_desc){ (u64)&ans, answer_len, VIRTQ_DESC_WRITE, 0 };
@@ -121,14 +154,11 @@ static u32 control(u32 len, u32 answer_len)
     c_avail.idx++;
     dsb();
     REG(VIRTIO_QUEUE_NOTIFY) = 0;
-    /* QEMU answers at once; give up after a long while rather than hang. */
-    for (u64 spins = 0; *(volatile u16 *)&c_used.idx == c_last; spins++)
-        if (spins > 100000000) {
-            irq_restore(flags);
-            return 0;
-        }
-    c_last++;
-    dsb();
+    if (!control_answered()) {
+        c_waiting = true;
+        irq_restore(flags);
+        return 0;
+    }
     u32 status = *(volatile u32 *)&ans.status;
     irq_restore(flags);
     return status;
@@ -203,8 +233,11 @@ bool hal_sound_find(void)
     req.query.start_id = 0;
     req.query.count = streams;
     req.query.size = sizeof(struct pcm_info);
-    if (control(sizeof(req.query), 4 + streams * sizeof(struct pcm_info)) != S_OK)
+    u32 status = control(sizeof(req.query), 4 + streams * sizeof(struct pcm_info));
+    if (status != S_OK) {
+        kprintf("  sound card: %s when asked for its streams\n", status ? "refused" : "no answer");
         return false;
+    }
     for (u32 i = 0; i < streams; i++) {
         struct pcm_info info;
         memcpy(&info, ans.bytes + 4 + i * sizeof(struct pcm_info), sizeof(info));
@@ -245,6 +278,15 @@ static u32 pcm_request(u32 code)
     return control(sizeof(req.pcm), 4);
 }
 
+/* Say which step the card refused, and how: no answer, or its status. */
+static void start_failed(const char *step, u32 status)
+{
+    if (status)
+        kprintf("  sound card: couldn't %s the stream (status %x)\n", step, status);
+    else
+        kprintf("  sound card: no answer to \"%s the stream\" in %d s\n", step, CONTROL_SECONDS);
+}
+
 /* Set the stream up and start it. `piece` is the size of each piece the
  * kernel will hand over (one period). Returns 0, or -1. */
 int hal_sound_start(u32 rate, u32 channels, u32 piece)
@@ -261,11 +303,17 @@ int hal_sound_start(u32 rate, u32 channels, u32 piece)
     req.params.channels = (u8)channels;
     req.params.format = FORMAT_S16;
     req.params.rate = (u8)rate_number(rate);
-    if (control(sizeof(req.params), 4) != S_OK)
+    u32 status = control(sizeof(req.params), 4);
+    if (status != S_OK) {
+        start_failed("set up", status);
         return -1;
-    if (pcm_request(R_PCM_PREPARE) != S_OK)
+    }
+    if ((status = pcm_request(R_PCM_PREPARE)) != S_OK) {
+        start_failed("prepare", status);
         return -1;
-    if (pcm_request(R_PCM_START) != S_OK) {
+    }
+    if ((status = pcm_request(R_PCM_START)) != S_OK) {
+        start_failed("start", status);
         pcm_request(R_PCM_RELEASE);
         return -1;
     }

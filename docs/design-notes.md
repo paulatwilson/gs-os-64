@@ -665,7 +665,7 @@ Planning started 5 Dec 2026: see `docs/desktop-spec.md`. Paul's decisions so far
 16. Graphics: draw to the screen, our font, the startup screen
 17. Mouse and keyboard input
 18. Windows: title bars, auto-hide, scroll bars
-19. Scout, menus, Bin and disk icons
+19. Scout, menus, Bin and disk icons (done 7 Dec 2026, desktop stage 7: see `docs/desktop-spec.md`, "Stage 7: what's left")
 20. Desktop login, Control Panel, Task Manager, alerts
 21. Sound: the boot chime and alert beep
 22. Packages: APP folders with `package.info`
