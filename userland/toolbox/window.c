@@ -407,6 +407,7 @@ void tbw_set_desktop_size(tb_window *w, int rows, int columns)
 
 void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_rows, int max_columns)
 {
+    tbx_needs_desktop();
     w->min_rows = min_rows > 0 ? min_rows : 0;
     w->min_columns = min_columns > 0 ? min_columns : 0;
     w->max_rows = max_rows > 0 ? max_rows : 0;
@@ -416,6 +417,7 @@ void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_row
 
 void tb_keep_place_as(tb_window *w, const char *key)
 {
+    tbx_needs_desktop();
     char *s = key && *key ? tbx_strdup(key) : NULL;
     free(w->keep);
     w->keep = s;
@@ -423,6 +425,7 @@ void tb_keep_place_as(tb_window *w, const char *key)
 
 void tb_set_zoom_size(tb_window *w, int rows, int columns)
 {
+    tbx_needs_desktop();
     w->zoom_rows = rows > 0 ? rows : 0;
     w->zoom_columns = columns > 0 ? columns : 0;
     tbx_invalidate();                /* sent with the rules */
@@ -1390,6 +1393,7 @@ bool tb_start_drag(tb_control *list, int count, const char *const *paths, const 
 {
     tb_control *l;
     int x, y;
+    tbx_needs_desktop();
     if (!tbx_graphics || !list || count <= 0 || !paths || !tbw_press(&l, &x, &y) || l != list)
         return false;
     if (!tbg_start_drag(list, x, y, count, paths, ids))
@@ -1417,6 +1421,7 @@ void tb_redraw_window(tb_window *w)
 
 void tb_set_painter(tb_window *w, void (*paint)(struct ink_canvas *))
 {
+    tbx_needs_desktop();
     w->paint = paint;
     tb_redraw_window(w);
 }

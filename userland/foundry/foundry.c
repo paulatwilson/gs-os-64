@@ -10,8 +10,10 @@
  * "where on the target, which part of the source, how solid".
  *
  * Objects Foundry makes in its context, once:
- *   shaders   one vertex shader, two fragment ones (a colour; a picture)
- *   states    blending (straight alpha, like Ink), no depth, plain
+ *   shaders   one vertex shader, three fragment ones (a colour; a
+ *             picture; a picture with rounded corners)
+ *   states    blending (straight alpha, like Ink; and premultiplied, for
+ *             pictures Ink drew onto clear dots), no depth, plain
  *             rasteriser, two samplers (sharp and smooth)
  * and, the first time each picture is used, a "surface" (to draw into
  * it) and a "sampler view" (to draw from it). */
@@ -42,7 +44,8 @@ enum {
 #define MIPFILTER_NONE       2
 
 /* Our object numbers (any we like, unique in our context). */
-enum { H_VS = 1, H_FS_FILL, H_FS_PICTURE, H_BLEND, H_DSA, H_RASTER, H_VE, H_SHARP, H_SMOOTH };
+enum { H_VS = 1, H_FS_FILL, H_FS_PICTURE, H_BLEND, H_DSA, H_RASTER, H_VE, H_SHARP, H_SMOOTH,
+       H_FS_ROUNDED, H_BLEND_PRE };
 #define H_SURFACE(pic)       (1000 + (u32)(pic) * 2)
 #define H_VIEW(pic)          (1001 + (u32)(pic) * 2)
 
@@ -50,12 +53,14 @@ enum { H_VS = 1, H_FS_FILL, H_FS_PICTURE, H_BLEND, H_DSA, H_RASTER, H_VE, H_SHAR
 
 /* Corner n of the rectangle: x from bit 0, y from bit 1. CONST[0] is the
  * rectangle on the target (x0, y0, x1, y1, in clip space), CONST[1] the
- * same in the source picture (0 to 1). */
+ * same in the source picture (0 to 1). GENERIC[1] is where a dot is in
+ * the rectangle, 0 to 1 (for rounded corners). */
 static const char vs_text[] =
     "VERT\n"
     "DCL SV[0], VERTEXID\n"
     "DCL OUT[0], POSITION\n"
     "DCL OUT[1], GENERIC[0]\n"
+    "DCL OUT[2], GENERIC[1]\n"
     "DCL CONST[0..1]\n"
     "DCL TEMP[0..1]\n"
     "IMM[0] UINT32 {1, 0, 0, 0}\n"
@@ -70,7 +75,8 @@ static const char vs_text[] =
     "  7: LRP TEMP[1].x, TEMP[0].xxxx, CONST[1].zzzz, CONST[1].xxxx\n"
     "  8: LRP TEMP[1].y, TEMP[0].yyyy, CONST[1].wwww, CONST[1].yyyy\n"
     "  9: MOV OUT[1], TEMP[1]\n"
-    " 10: END\n";
+    " 10: MOV OUT[2].xy, TEMP[0].xyyy\n"
+    " 11: END\n";
 
 /* One colour: CONST[0] (red, green, blue, solid). */
 static const char fs_fill_text[] =
@@ -81,7 +87,8 @@ static const char fs_fill_text[] =
     "  0: MOV OUT[0], CONST[0]\n"
     "  1: END\n";
 
-/* A picture's dot, made CONST[0].x more see-through. */
+/* A picture's dot, made CONST[0].x more see-through. CONST[0].y is 1 if
+ * the picture is premultiplied: then the colour fades too. */
 static const char fs_picture_text[] =
     "FRAG\n"
     "PROPERTY FS_COLOR0_WRITES_ALL_CBUFS 1\n"
@@ -90,11 +97,56 @@ static const char fs_picture_text[] =
     "DCL SAMP[0]\n"
     "DCL SVIEW[0], 2D, FLOAT\n"
     "DCL CONST[0]\n"
-    "DCL TEMP[0]\n"
+    "DCL TEMP[0..1]\n"
+    "IMM[0] FLT32 {1.0000, 0.0000, 0.0000, 0.0000}\n"
     "  0: TEX TEMP[0], IN[0], SAMP[0], 2D\n"
-    "  1: MUL TEMP[0].w, TEMP[0].wwww, CONST[0].xxxx\n"
-    "  2: MOV OUT[0], TEMP[0]\n"
-    "  3: END\n";
+    "  1: LRP TEMP[1].x, CONST[0].yyyy, CONST[0].xxxx, IMM[0].xxxx\n"
+    "  2: MUL TEMP[0].xyz, TEMP[0].xyzz, TEMP[1].xxxx\n"
+    "  3: MUL TEMP[0].w, TEMP[0].wwww, CONST[0].xxxx\n"
+    "  4: MOV OUT[0], TEMP[0]\n"
+    "  5: END\n";
+
+/* The same, with rounded corners. CONST[1] is the rectangle's width and
+ * height in dots, then the top corners' radius and the bottom ones'.
+ * How much of a dot is inside: 0.5 less its distance from the rounded
+ * rectangle's edge, clamped (as Ink's draw_inside: r - length + 0.5).
+ * With p the dot's place from the middle, c half the size:
+ *     q = |p| - (c - r)
+ *     distance = length(max(q, 0)) + min(max(q.x, q.y), 0) - r
+ * The min term matters: without it a radius of 0 is half in everywhere. */
+static const char fs_rounded_text[] =
+    "FRAG\n"
+    "PROPERTY FS_COLOR0_WRITES_ALL_CBUFS 1\n"
+    "DCL IN[0], GENERIC[0], LINEAR\n"
+    "DCL IN[1], GENERIC[1], LINEAR\n"
+    "DCL OUT[0], COLOR\n"
+    "DCL SAMP[0]\n"
+    "DCL SVIEW[0], 2D, FLOAT\n"
+    "DCL CONST[0..1]\n"
+    "DCL TEMP[0..2]\n"
+    "IMM[0] FLT32 {0.5000, 0.0000, 1.0000, 0.0000}\n"
+    "  0: TEX TEMP[0], IN[0], SAMP[0], 2D\n"
+    "  1: MUL TEMP[1].xy, IN[1].xyyy, CONST[1].xyyy\n"            /* the dot, in dots */
+    "  2: MUL TEMP[2].xy, CONST[1].xyyy, IMM[0].xxxx\n"           /* c */
+    "  3: ADD TEMP[1].xy, TEMP[1].xyyy, -TEMP[2].xyyy\n"          /* p */
+    "  4: SLT TEMP[2].z, IN[1].yyyy, IMM[0].xxxx\n"               /* in the top half? */
+    "  5: LRP TEMP[2].z, TEMP[2].zzzz, CONST[1].zzzz, CONST[1].wwww\n"   /* r */
+    "  6: ADD TEMP[2].xy, TEMP[2].xyyy, -TEMP[2].zzzz\n"          /* c - r */
+    "  7: ADD TEMP[1].xy, |TEMP[1].xyyy|, -TEMP[2].xyyy\n"        /* q */
+    "  8: MAX TEMP[2].x, TEMP[1].xxxx, TEMP[1].yyyy\n"
+    "  9: MIN TEMP[2].x, TEMP[2].xxxx, IMM[0].yyyy\n"             /* min(max(q.x, q.y), 0) */
+    " 10: MAX TEMP[1].xy, TEMP[1].xyyy, IMM[0].yyyy\n"
+    " 11: DP2 TEMP[1].x, TEMP[1].xyyy, TEMP[1].xyyy\n"
+    " 12: SQRT TEMP[1].x, TEMP[1].xxxx\n"                         /* length(max(q, 0)) */
+    " 13: ADD TEMP[1].x, TEMP[1].xxxx, TEMP[2].xxxx\n"
+    " 14: ADD TEMP[1].x, TEMP[2].zzzz, -TEMP[1].xxxx\n"           /* -distance */
+    " 15: ADD_SAT TEMP[1].x, TEMP[1].xxxx, IMM[0].xxxx\n"         /* how much is inside */
+    " 16: MUL TEMP[1].x, TEMP[1].xxxx, CONST[0].xxxx\n"           /* and the opacity */
+    " 17: LRP TEMP[1].y, CONST[0].yyyy, TEMP[1].xxxx, IMM[0].zzzz\n"
+    " 18: MUL TEMP[0].xyz, TEMP[0].xyzz, TEMP[1].yyyy\n"
+    " 19: MUL TEMP[0].w, TEMP[0].wwww, TEMP[1].xxxx\n"
+    " 20: MOV OUT[0], TEMP[0]\n"
+    " 21: END\n";
 
 /* ---- What Foundry knows about each picture (by number) ---- */
 #define MAX_ID 4096
@@ -108,6 +160,7 @@ static u32 n;                            /* words in the list so far */
 static int target;                       /* this frame's picture */
 static u32 bound_fs;                     /* the fragment shader in use */
 static bool smooth, bound_smooth;
+static bool premultiplied;
 
 static u32 f2u(float f)
 {
@@ -140,7 +193,7 @@ static void shader(u32 handle, u32 type, const char *text)
     list[n++] = handle;
     list[n++] = type;
     list[n++] = bytes;                   /* the whole text, in one piece */
-    list[n++] = 300;                     /* room for the translated shader */
+    list[n++] = 1024;                    /* room for the translated shader */
     list[n++] = 0;                       /* no stream output */
     list[n + words - 1] = 0;             /* the padding after the text */
     memcpy(&list[n], text, bytes);
@@ -190,16 +243,20 @@ int foundry_start(void)
     shader(H_VS, SHADER_VERTEX, vs_text);
     shader(H_FS_FILL, SHADER_FRAGMENT, fs_fill_text);
     shader(H_FS_PICTURE, SHADER_FRAGMENT, fs_picture_text);
+    shader(H_FS_ROUNDED, SHADER_FRAGMENT, fs_rounded_text);
 
-    /* Blending, straight alpha as Ink mixes: colour = src * a + dst * (1 - a). */
-    list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_BLEND, 11);
-    list[n++] = H_BLEND;
-    list[n++] = 0;
-    list[n++] = 0;
-    list[n++] = 1 | BLEND_SRC_ALPHA << 4 | BLEND_INV_SRC_ALPHA << 9 |
-                BLEND_ONE << 17 | BLEND_INV_SRC_ALPHA << 22 | 0xfu << 27;
-    for (int i = 1; i < 8; i++)
+    /* Blending, straight alpha as Ink mixes: colour = src * a + dst * (1 - a).
+     * Premultiplied (the colour already has a in it): src + dst * (1 - a). */
+    for (int pre = 0; pre < 2; pre++) {
+        list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_BLEND, 11);
+        list[n++] = pre ? H_BLEND_PRE : H_BLEND;
         list[n++] = 0;
+        list[n++] = 0;
+        list[n++] = 1 | (pre ? BLEND_ONE : BLEND_SRC_ALPHA) << 4 | BLEND_INV_SRC_ALPHA << 9 |
+                    BLEND_ONE << 17 | BLEND_INV_SRC_ALPHA << 22 | 0xfu << 27;
+        for (int i = 1; i < 8; i++)
+            list[n++] = 0;
+    }
 
     list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_DSA, 5);     /* no depth, no stencil */
     list[n++] = H_DSA;
@@ -234,6 +291,7 @@ int foundry_start(void)
     list[n++] = H_SHARP;
     bound_fs = 0;
     smooth = bound_smooth = false;
+    premultiplied = false;
 
     if ((r = flush(true)))
         return r;
@@ -347,10 +405,12 @@ static void rectangle(const struct gs_rect *to, float u0, float v0, float u1, fl
     list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + 8);
     list[n++] = SHADER_VERTEX;
     list[n++] = 0;
-    list[n++] = f2u(to->x * 2.0f / w - 1);
-    list[n++] = f2u(to->y * 2.0f / h - 1);
-    list[n++] = f2u((to->x + to->width) * 2.0f / w - 1);
-    list[n++] = f2u((to->y + to->height) * 2.0f / h - 1);
+    /* x and y may be "negative" (off the left or top), as i32 in a u32. */
+    float x = (float)(i32)to->x, y = (float)(i32)to->y;
+    list[n++] = f2u(x * 2.0f / w - 1);
+    list[n++] = f2u(y * 2.0f / h - 1);
+    list[n++] = f2u((x + to->width) * 2.0f / w - 1);
+    list[n++] = f2u((y + to->height) * 2.0f / h - 1);
     list[n++] = f2u(u0);
     list[n++] = f2u(v0);
     list[n++] = f2u(u1);
@@ -384,14 +444,15 @@ void foundry_fill(const struct gs_rect *to, u32 colour)
     if (!target || !to)
         return;
     use_fs(H_FS_FILL);
+    float a = (colour >> 24) / 255.0f, k = premultiplied ? a : 1.0f;
     room(7);
     list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + 4);
     list[n++] = SHADER_FRAGMENT;
     list[n++] = 0;
-    list[n++] = f2u(((colour >> 16) & 0xff) / 255.0f);
-    list[n++] = f2u(((colour >> 8) & 0xff) / 255.0f);
-    list[n++] = f2u((colour & 0xff) / 255.0f);
-    list[n++] = f2u((colour >> 24) / 255.0f);
+    list[n++] = f2u(((colour >> 16) & 0xff) / 255.0f * k);
+    list[n++] = f2u(((colour >> 8) & 0xff) / 255.0f * k);
+    list[n++] = f2u((colour & 0xff) / 255.0f * k);
+    list[n++] = f2u(a);
     rectangle(to, 0, 0, 1, 1);
 }
 
@@ -400,7 +461,18 @@ void foundry_smooth(bool on)
     smooth = on;
 }
 
-void foundry_picture(int pic, const struct gs_rect *from, const struct gs_rect *to, float opacity)
+void foundry_premultiplied(bool on)
+{
+    if (!started || on == premultiplied)
+        return;
+    bind(OBJ_BLEND, on ? H_BLEND_PRE : H_BLEND);
+    premultiplied = on;
+}
+
+/* A picture, with the fragment shader `fs` and its constants: CONST[0]
+ * (opacity, premultiplied) and, if `more`, CONST[1]. */
+static void draw_picture(int pic, const struct gs_rect *from, const struct gs_rect *to,
+                         float opacity, u32 fs, const float *more)
 {
     if (!target || !to || pic <= 0 || pic >= MAX_ID || !pics[pic].width)
         return;
@@ -415,8 +487,8 @@ void foundry_picture(int pic, const struct gs_rect *from, const struct gs_rect *
         list[n++] = 0 | 1 << 3 | 2 << 6 | 3 << 9;   /* red, green, blue, solid as they are */
         pics[pic].made |= HAS_VIEW;
     }
-    use_fs(H_FS_PICTURE);
-    room(4 + 4 + 7);
+    use_fs(fs);
+    room(4 + 4 + 11);
     list[n++] = CMD(CCMD_SET_SAMPLER_VIEWS, 0, 3);
     list[n++] = SHADER_FRAGMENT;
     list[n++] = 0;
@@ -428,19 +500,39 @@ void foundry_picture(int pic, const struct gs_rect *from, const struct gs_rect *
         list[n++] = smooth ? H_SMOOTH : H_SHARP;
         bound_smooth = smooth;
     }
-    list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + 4);
+    list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + (more ? 8 : 4));
     list[n++] = SHADER_FRAGMENT;
     list[n++] = 0;
     list[n++] = f2u(opacity < 0 ? 0 : opacity > 1 ? 1 : opacity);
+    list[n++] = f2u(premultiplied ? 1.0f : 0.0f);
     list[n++] = 0;
     list[n++] = 0;
-    list[n++] = 0;
+    for (int i = 0; more && i < 4; i++)
+        list[n++] = f2u(more[i]);
 
     struct gs_rect all;
     from = whole(pic, from, &all);
     float w = pics[pic].width, h = pics[pic].height;
     rectangle(to, from->x / w, from->y / h, (from->x + from->width) / w,
               (from->y + from->height) / h);
+}
+
+void foundry_picture(int pic, const struct gs_rect *from, const struct gs_rect *to, float opacity)
+{
+    draw_picture(pic, from, to, opacity, H_FS_PICTURE, NULL);
+}
+
+void foundry_picture_rounded(int pic, const struct gs_rect *from, const struct gs_rect *to,
+                             float opacity, u32 top_radius, u32 bottom_radius)
+{
+    if (!to)
+        return;
+    /* No bigger than half the rectangle, or the corners overlap. */
+    u32 most = (to->width < to->height ? to->width : to->height) / 2;
+    float more[4] = { (float)to->width, (float)to->height,
+                      (float)(top_radius < most ? top_radius : most),
+                      (float)(bottom_radius < most ? bottom_radius : most) };
+    draw_picture(pic, from, to, opacity, H_FS_ROUNDED, more);
 }
 
 int foundry_frame_done(void)

@@ -23,5 +23,11 @@ struct virtio_gpu_hdr {
 u32  virtio_gpu_send(const void *a, u32 alen, const void *b, u32 blen, u32 answer_len);
 /* The card agreed to 3D (virgl). */
 bool virtio_gpu_has_3d(void);
+/* Screen 0 shows picture `id` (the screen's size) from now on, and this
+ * area of it is put on screen. */
+int  virtio_gpu_show(u32 id, u32 x, u32 y, u32 w, u32 h);
+/* Picture `id` is going: if it's on screen, the screen's own picture
+ * goes back. */
+void virtio_gpu_unshow(u32 id);
 
 #endif

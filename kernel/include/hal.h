@@ -127,6 +127,10 @@ int  hal_gpu_upload(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h);
 int  hal_gpu_download(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h);  /* waits */
 /* Pass a command list on (the kernel's copy). finish: wait for the GPU. */
 int  hal_gpu_submit(u32 ctx, const void *list, u32 bytes, bool finish);
+/* Put picture `id` (the screen's size) on the screen, and show this area
+ * of it. The next hal_screen_show puts the screen's own memory back, and
+ * so does dropping the picture. */
+int  hal_gpu_show(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h);
 
 /* ---- Input: keyboards, mice and tablets ----
  * Each board turns its own devices' events into these, so nothing above

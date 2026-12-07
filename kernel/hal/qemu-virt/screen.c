@@ -149,6 +149,7 @@ static bool has_3d;                    /* the card agreed to 3D (virgl) */
 static u16 last_used;
 static bool ready;
 static u32 screen_width, screen_height;
+static u32 showing = RESOURCE_ID;      /* the picture screen 0 shows: ours, or a GPU picture */
 
 #define REG(off) (*(volatile u32 *)(base + (off)))
 
@@ -325,10 +326,60 @@ int hal_screen_start(u32 width, u32 height, void *pixels)
     return 0;
 }
 
+/* Point screen 0 at a picture, if it isn't already. */
+static int scanout(u32 id)
+{
+    if (showing == id)
+        return 0;
+    start_command(CMD_SET_SCANOUT, sizeof(struct set_scanout));
+    cmd.scanout.r = (struct rect){ 0, 0, screen_width, screen_height };
+    cmd.scanout.scanout_id = 0;
+    cmd.scanout.resource_id = id;
+    if (send(sizeof(struct set_scanout), sizeof(struct hdr)) != RESP_OK_NODATA)
+        return -1;
+    showing = id;
+    return 0;
+}
+
+static int flush(u32 id, struct rect r)
+{
+    start_command(CMD_RESOURCE_FLUSH, sizeof(struct flush));
+    cmd.flush.r = r;
+    cmd.flush.resource_id = id;
+    return send(sizeof(struct flush), sizeof(struct hdr)) == RESP_OK_NODATA ? 0 : -1;
+}
+
+/* A GPU picture the screen's size goes on screen (GS_GPU_SHOW; the
+ * kernel has checked the area). */
+int virtio_gpu_show(u32 id, u32 x, u32 y, u32 w, u32 h)
+{
+    if (!ready || !screen_width || id == RESOURCE_ID || id == POINTER_ID)
+        return -1;
+    if (scanout(id))
+        return -1;
+    return flush(id, (struct rect){ x, y, w, h });
+}
+
+/* A GPU picture is going: if it's on screen, put ours back, all of it. */
+void virtio_gpu_unshow(u32 id)
+{
+    if (showing == id && id != RESOURCE_ID)
+        hal_screen_show(0, 0, screen_width, screen_height);
+}
+
 int hal_screen_show(u32 x, u32 y, u32 width, u32 height)
 {
     if (!ready || !screen_width)
         return -1;
+    /* A GPU picture was on screen: ours goes back, and all of it is
+     * sent, as the card's copy may be old. */
+    if (showing != RESOURCE_ID) {
+        if (scanout(RESOURCE_ID))
+            return -1;
+        x = y = 0;
+        width = screen_width;
+        height = screen_height;
+    }
     /* Keep the area on the screen. */
     if (x >= screen_width || y >= screen_height)
         return 0;
@@ -349,12 +400,7 @@ int hal_screen_show(u32 x, u32 y, u32 width, u32 height)
         return -1;
 
     /* ...then put it on screen. */
-    start_command(CMD_RESOURCE_FLUSH, sizeof(struct flush));
-    cmd.flush.r = r;
-    cmd.flush.resource_id = RESOURCE_ID;
-    if (send(sizeof(struct flush), sizeof(struct hdr)) != RESP_OK_NODATA)
-        return -1;
-    return 0;
+    return flush(RESOURCE_ID, r);
 }
 
 /* ---- The hardware pointer ---- */

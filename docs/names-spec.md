@@ -263,7 +263,7 @@ Called `System/names` until step 8, when the `names` command took the name (Paul
  *   ...
  * Its package.info (read by the Makefile):
  *   aliases = cat
- *   description = List a folder; -v for full details, -a for hidden files
+ *   description = List a folder; -v for full details, -h for hidden files
  */
 ```
 

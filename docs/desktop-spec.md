@@ -540,7 +540,7 @@ Pieces, in order: shared memory; the window server stacking plain windows; the T
 - **One GS/Term window per shell** (Paul's choice A, 6 Dec 2026). Each shell has its own GS/Term window; New Shell (Ctrl-E, or GS/Term's menu) opens another, and closing a window closes its shell. Keys typed into a window go to its shell. Needs the kernel to keep a copy of each shell's output, not only the front one's (`GS_CONSOLE_MIRROR` today), a contained change in `console.c`. The 7-shell limit stays for now. Like macOS's Terminal. Chosen over one window switching shells with Ctrl-N (one shell visible at a time) and over one window with tabs (the same kernel change, still one visible, tabs drawn outside the Toolbox).
 - **`open` gives the prompt back at once, and the program has no console** (Paul's choice A, 6 Dec 2026). `open` launches the program in the GUI (or hands the file to the copy already running) and returns straight away. The program isn't attached to the shell: what it prints goes nowhere for now, and to the system log once there is one. The same as when the Finder launches things later. Like macOS. A `-w` switch to wait could come later. Chosen over its text showing in the shell (messy; closing the shell would stop it) and over the shell waiting until it quits (the shell tied up).
 - **GS/Term's menus: a small set now** (Paul's choice A, 6 Dec 2026). Shell: New Shell, Close Shell. Edit: Paste (types the Scrap into the shell). Shortcuts with the system key (Ctrl-Alt as the fallback). The menu format the Toolbox sends to the window server lives in libgs, so GS/Term uses the same one. Copy comes later, with selecting text by mouse. Chosen over no menus (an empty bar, no Paste) and over the full set now (selection and a View menu: too much for piece 3).
-- **GUI-only features in text: the Toolbox notices and says so** (Paul's choice B, 6 Dec 2026). No flag for programmers to get right. The Toolbox knows which of its calls are GUI-only. In text, if one is made while the program is handling a menu choice, the Toolbox shows a Note, "This needs the desktop.", and greys that item out for the rest of the run. Works because a program handles one event at a time. A GUI-only call made later (from a timer, say) can't be tied to an item and is quietly ignored, as rule 2 already says. Chosen over a flag that hides items (relies on the programmer) and over both.
+- **GUI-only features in text: the Toolbox notices and says so** (Paul's choice B, 6 Dec 2026; *built 7 Dec 2026, step 8: see "Piece 4, step 8"*). No flag for programmers to get right. The Toolbox knows which of its calls are GUI-only. In text, if one is made while the program is handling a menu choice, the Toolbox shows a Note, "This needs the desktop.", and greys that item out for the rest of the run. Works because a program handles one event at a time. A GUI-only call made later (from a timer, say) can't be tied to an item and is quietly ignored, as rule 2 already says. Chosen over a flag that hides items (relies on the programmer) and over both.
 - **Dialogs and alerts on the desktop: their own window, centred over the program's window, blocking only that program** (Paul's choice A, 6 Dec 2026). The new-window message says which window a dialog belongs to; the window server centres it over that window and keeps it in front of it. The program's other windows can't be used until it closes (a click brings the dialog forward, with a beep once alert beeps exist); every other program carries on. Fits `tb_run_dialog`, which already waits. Chosen over macOS-style sheets (a Toolbox dialog blocks the whole program anyway; more window server code) and over the whole desktop waiting, as on the IIgs (one program's question would freeze everyone's windows).
 - Piece 3's design questions are all answered (6 Dec 2026).
 - **Pieces renumbered** (Paul's choice, 6 Dec 2026): piece 3 is the Toolbox in a real window (steps 1 to 4 below); piece 4 is two copies safely, the Scrap and GS/Term in windows (steps 5 to 7); piece 5 is the look (pinstripes, info bar, auto-hide, scroll bars). Paul hand-tests each step.
@@ -883,7 +883,7 @@ Tested in QEMU (text, a fresh test disk, 6 Dec 2026):
 
 Found for bit 2: the shell has no `>` (nothing to check there); `copy` never writes over an existing file; `filetype` asks "Change it?" before finding the file is claimed.
 
-Paul accepted bit 1 (6 Dec 2026, 20:22), tested on his Mac with `claimtest`.
+Paul accepted bit 1 (6 Dec 2026, 20:22), tested on his Mac with `claimtest`. (Bit 3, settings, accepted 7 Dec 2026 after his hand test.)
 
 Known: a claim on a file its holder deletes stays until the program ends or releases it by the old path (which no longer finds it); harmless, since ids are never reused. Defrag can't rewrite a claimed file (it needs U).
 
@@ -1118,6 +1118,28 @@ Built and tested; **merged into Paul's folder (7 Dec 2026, ~16:07), not committe
 - **Kernel:** the terminal login named may type into the front console (unnamed `GS_CONSOLE_TYPE`), only while that console is its person's.
 - **libgs:** `gs_picture_pastes(box)` counts the pastes asked for (kept too if one comes while `gs_show_picture` waits).
 - **GS/Term:** pastes the Scrap into the shell in front, as Edit > Paste does in a window (the same filtering of control keys).
+
+### Piece 4, step 8: tidying up (7 Dec 2026)
+
+1. **"This needs the desktop."** Built and merged into Paul's folder, not committed (`build/step8/note.patch`; test `n1.py`). The desktop-only calls are `tb_set_painter`, `tb_set_size_limits`, `tb_set_zoom_size`, `tb_keep_place_as` and `tb_start_drag`. In text, made while the program handles a menu choice (the last event it got was `TB_EVENT_MENU`), the Toolbox greys that item and shows a Note, "This needs the desktop."; at any other time they're quietly ignored, as before. In `event.c` (`tbx_needs_desktop`), called at the top of each of those calls (`window.c`); `toolbox.h` lists them. Tested over serial with a throwaway program whose menu item sets a zoom size: the first Ctrl-K showed the Note, the second did nothing (greyed). The 27 Toolbox text runs are byte for byte the same, all `rc=0`, no checker errors (none of them makes those calls from a menu).
+2. **The docs:** README, design-notes and desktop-spec checked for GS/Term's old description (a system program borrowing the screen); notes added where it changed.
+3. **The Project copies** and 4. **the live design doc:** this session can't reach claude.ai (the Project or the artifact), so Paul updates them, or a session with that connector does.
+
+### Piece 4, step 6: built (7 Dec 2026), accepted by Paul
+
+Paul hand-tested it (7 Dec 2026): "it all works". Step 7 (GS/Term in windows) accepted at the same time.
+
+Everything is merged into Paul's folder: bits 1 and 2 (committed), GS/Term as the person with its Paste, and CLI mode's Paste. Bit 4 (tidying) was docs and this list; Paul thought a big-copy test wasn't needed.
+
+To try by hand (`make run`, Desktop mode unless it says CLI):
+
+1. **Between programs:** in GS Edit, select some text and Copy; open System Settings (or Save As in GS Edit) and Paste into a field.
+2. **Right click:** in GS Edit with nothing selected (Cut and Copy greyed); on a selected word (all on); Paste at the end; Select All. In a dialog's field too.
+3. **The shell and the Scrap:** in a GS/Term window, `scrap` shows what you copied; `scrap -v`; `scrap "Read Me"`, then Paste in GS Edit; `scrap -e`, then Paste does nothing.
+4. **GS/Term's Paste:** copy a command in GS Edit, then Edit > Paste (or the system key and V, Ctrl-Option-V on the Mac) in a GS/Term window; Return runs it.
+5. **CLI mode:** set Start in to CLI, log in: GS/Term looks and works as before (typing, `cat`, Ctrl-T, Ctrl-E and Ctrl-N, GS Edit); copy in GS Edit, quit it, then Ctrl-Option-V at the prompt.
+6. **Logging out:** with GS Edit and a GS/Term window open, Log Out from the badge menu, and `logout` typed in a GS/Term window; and in CLI mode. Each time the login screen comes back, and logging in again empties the Scrap (`scrap` says "The Scrap is empty.").
+7. **GS/Term is yours:** `tasks` lists gsterm among your programs; Ctrl-T can stop it (its window closes, as with the close box).
 
 Tested in QEMU, CLI mode (`c3.py`): "cat -v" copied in GS Edit in the shell; at the prompt the system key and V typed it (`c11-pasted.png`), Return ran it; Ctrl-Alt-V typed it again (`c12-ctrl-alt-v.png`). A GS/Term window's Paste the same as before (`p5.py`).
 
@@ -1355,7 +1377,7 @@ Changed: `windowserver.h`, `system/windowserver.c` (accepts the answer; plain po
 
 - **Scout:** an app row or desktop app icon takes a drop (`DROP_APP`) if its package.info lists every file's type (folders never). Another program's drag shows no files until the drop, so it lights then and is asked again at the drop. The drop starts the app with the paths (`gs_spawn_on_desktop`). `TB_EVENT_DRAG_DONE` with open doesn't reread the folders.
 - **GS Edit:** its windows answer open to any drag (the files aren't known until the drop) and open each dropped file as File > Open would; a folder or a file that isn't text says so.
-- **Not yet:** double-clicking a document in Scout still says "Opening documents will come in a later step" (it needs a way to pick the app for a type).
+- **Not yet:** double-clicking a document in Scout still says "Opening documents will come in a later step" (it needs a way to pick the app for a type). *Done 7 Dec 2026: stage 7, bit 1.*
 
 Tested in QEMU (hvf, a test disk): note.txt dragged from the desktop over GS Edit's row in Apps lit it, GS BASIC's didn't; dropped, GS Edit opened note.txt and the file stayed on the desktop. data.json dropped on GS Edit's window opened in a second window. pic.png over GS Edit's row didn't light, and dropping did nothing. Paul to check the pointer's signs by hand.
 
@@ -1365,7 +1387,7 @@ Tested in QEMU (hvf, a test disk): note.txt dragged from the desktop over GS Edi
 - **Question 64: no GS/Term window at Desktop login** (Paul's answer). CLI mode is exactly as before (GS/Term on the whole screen). In Desktop mode you open GS Term from Apps when you want a shell. This replaces step 7's "Desktop mode opens one at login".
 - **Question 65: the Apps item is `System/Utilities/GS Term`** (Paul's choice A), with Scout, Defrag and System Settings; it shows in Scout's Apps view. A name can't hold "/", so it's "GS Term".
 
-### Built (6 Dec 2026), not yet hand-tested by Paul or committed
+### Built (6 Dec 2026); accepted by Paul (7 Dec 2026), with step 6
 
 Changed: `kernel/core/console.c`, `common/include/gs_api.h`, libgs `gs.c`, `gs.h`, `keyboard.c`, `keyboard.h`, `userland/system/gsterm.c`, `login.c`, `windowserver.c` (one rule), the `Makefile` (the GS Term app), and new `userland/apps/terminal.c`. No new kernel call.
 
@@ -1561,6 +1583,7 @@ The build plan's steps 16 to 22 still all happen, but in a new order, because th
 3. **Keyboard and mouse** (17): QEMU's virtio input devices, in the hardware layer. **Done 5 Dec 2026** (above).
 4. **Graphical login** (20, brought forward): round coloured user icons, a password box, Shut Down and Restart. **Done 5 Dec 2026** (above): Shut Down and Restart moved to the badge menu (Paul's choice).
 5. **CLI on the screen** (new): text mode drawn on the GS/OS screen in our font, so CLI mode works with a screen and no serial line. The serial line keeps working too.
+   *Changed 7 Dec 2026: GS/Term runs as the person; the mirror and size calls are for the terminal login names, and it draws into a picture the window server shows (see "GS/Term as the person, and its Paste").*
    **Built early (5 Dec 2026), as GS/Term** (`userland/system/gsterm.c`, `System/gsterm`). Paul chose to build it before stage 3, with keys still coming over the serial line. Since stage 3 the window server lends it the screen and types the keyboard's keys into the consoles (stage 3, above). Login starts it after every login when a screen is there (Desktop mode too, until the desktop exists: stage 4). It ends by itself when the last shell closes, leaving the screen black.
    - **How it gets the text:** the kernel copies every byte sent to the serial screen into a 16 KB mirror (`GS_CONSOLE_MIRROR`, 12, system only, in `console.c`). The first call starts the copy and redraws the front console. If the copy fills up, the rest is dropped and the front console is redrawn once GS/Term catches up. A copy of the serial output was chosen over reading each console's record, because full-screen programs and the task menu aren't recorded.
    - **Size:** `GS_CONSOLE_SET_SIZE` (13, system only) makes `GS_CONSOLE_SIZE` answer with GS/Term's grid without asking the serial terminal. Both stop when GS/Term ends.
@@ -1568,11 +1591,47 @@ The build plan's steps 16 to 22 still all happen, but in a new order, because th
    - **Escape codes:** only the ones GS/OS programs send: SGR (16, 256 and 24-bit colours, bold, underline, reverse), cursor moves, J, K, L, M, P, @, X, S, T, scrolling regions, ?7, ?25, ?1049, and ESC 7 and 8. Others are skipped.
    - **Speed:** each letter is drawn once with Ink, the first time it's needed, and kept as coverage. Only changed rows are sent to the screen.
    - **Tested in QEMU:** the welcome and shell, GS/Edit full-screen at 120 by 33, the task menu, and logout to black.
-6. **Windows** (18): title bars, auto-hide, scroll bars, and the Toolbox's graphics back end.
-7. **Finder, menus, Bin and disk icons** (19).
+6. **Windows** (18): title bars, auto-hide, scroll bars, and the Toolbox's graphics back end. **Done 7 Dec 2026**, apart from auto-hide, which Paul put off to the last round of clean-up.
+7. **Finder, menus, Bin and disk icons** (19). Mostly built already as Scout; the three small bits left were built 7 Dec 2026 (see "Stage 7: what's left" below), waiting for Paul's hand test.
 8. **Control Panel, Task Manager and alerts** (20).
 9. **The alert beep** (21).
 10. **Packages** (22): mostly done already (APP folders with `package.info`).
+
+## Stage 7: what's left (7 Dec 2026)
+
+Checked against Scout (scout-spec; design-notes, "Scout, folders and Bin"). Already done: desktop icons, the startup drive and Local Host, the Bin (full icon, Move to Bin, Put Back, Empty Bin), a window per folder, icon and list views, sorting, New Folder, Get Info, Rename in place, right-click menus, drag and drop, dropping on apps, JumpLinks.
+
+**Question 92: how much of stage 7 to do** (Paul's choice A): three small bits, then stage 7 is closed.
+
+1. **Open documents with the right app**, by the `opens =` line in each app's package.info. Today Scout tries GS Edit by name, which breaks "no app is a special case".
+2. **The menus as in design-notes, where cheap:** Restart and Shut Down in Special, System in Jump, Duplicate in File, Show Hidden Files in View.
+3. **An Edit menu** with Select All (Cut, Copy and Paste of files maybe later).
+
+**Question 93: which app opens a document** (Paul's choice A): the first app whose `opens` line lists the type, looking in Home/Apps, then /Apps, then System/Utilities, so your own wins; in each folder by name (any capitals), hidden packages passed over. None: "No app opens WAV files." Chosen over a default app per type in System/File Types (B) and asking which app when several could (C); either can go on top later.
+
+**Bit 1 built (7 Dec 2026), merged, not committed:** libgs `gs_app_for_type` and `gs_app_opens_type` (`names.h`, `names.c`); Scout opens a double-clicked document with that app through `gs_spawn_on_desktop` (a running copy is handed the file, as with a drop), and its drop check uses `gs_app_opens_type` too. GS Edit is no longer named in Scout. Text Scout gives the same "Start Scout with open scout" note for a document as for an app. Changed: `apps/scout.c`, `lib/names.c`, `include/names.h`. No kernel or Toolbox change. Tested in QEMU (a throwaway disk, `build/stage7-bit1/`): note.txt on the desktop opened in GS Edit; a WAV said "No app opens WAV files." Not tested: two apps opening the same type (only GS Edit has an `opens` line).
+
+**Question 94: Show Hidden Files** (Paul's choice A): one switch for every Scout window and the desktop, ticked in View and kept in Scout.ini (`show hidden = yes`). Chosen over one per folder window (B) and one never saved (C).
+
+**Question 95: `cat`'s letter for hidden files** (Paul's choice A): `-h`, in place of `-a` (nothing used `-a`). Goes with the others: `cat -vh`, `cat -hi`.
+
+**Bit 2 built (7 Dec 2026), merged, not committed:**
+
+- **File > Duplicate** (the system key and D), and Duplicate in an item's right-click menu: a copy beside it named "name copy", then "name copy 2", as a copy dropped in its own folder; the copy is picked. Not in the Bin, the Apps view or Local Host. One item, as Move to Bin.
+- **Jump > System** opens `/Main Drive/System`.
+- **View > Show Hidden Files** (question 94). Hidden items look like any other for now.
+- **Special > Restart and Shut Down** (on the desktop only). New window server message `WINDOWSERVER_END_SESSION` (41, `struct ws_end_session`, `WS_END_LOG_OUT`, `_RESTART`, `_SHUT_DOWN`) and libgs `gs_end_session(how)`: any program of the desktop's person may ask; not while locked. The window server tells login, as for its badge menu, so programs are asked to quit first. Needed because only system programs may post to login.
+- **`cat -h`** (question 95). `help`'s line for cat changes to match; other output is the same.
+- Changed: `apps/scout.c`, `include/windowserver.h`, `lib/windowserver.c`, `system/windowserver.c`, `commands/catalog.c`. No kernel or Toolbox change.
+- Tested in QEMU (a throwaway disk, `build/stage7-bit2/`): Duplicate on the desktop made "note.txt copy", picked; the four menus look right; Show Hidden Files ticked, Home/Settings showed Names and Scout.ini, and Scout.ini says `show hidden = yes`; Jump > System opened System; Special > Restart restarted GS/OS. `cat -h Home/Settings` shows the hidden two, `cat` doesn't.
+
+**Question 96: Scout's Edit menu** (Paul's choice B): Select All working, with Undo, Cut, Copy and Paste shown greyed until files can be copied and pasted. Chosen over Select All alone (A) and real Copy and Paste of files through the Scrap now (C).
+
+**Bit 3 built (7 Dec 2026), merged, not committed:** Edit after File, on the desktop only (text Scout picks one row at a time, so its bar is unchanged). Select All (the system key and A) picks every row of the front window, or every item from the Desktop folder (not Apps, Home, Common, Documents, the drive or the Bin). Greyed while renaming in place, so the system key and A (and X, C, V, Z) reach the name's field as before. Changed: `apps/scout.c` only. Tested in QEMU (`build/stage7-bit3/`): three desktop files and a Home window's five rows all picked; the menu as above.
+
+**Stage 7 is built** (bits 1 to 3), waiting for Paul's hand test.
+
+**Later** (not stage 7): Find; Eject and more disks (GS/OS sees one drive today); telling the drive's kind for its icon; folder colours (by what's inside, and picked by the person, with colour in Get Info); recent folders in Jump; Undo in Scout.
 
 ## Still to decide
 

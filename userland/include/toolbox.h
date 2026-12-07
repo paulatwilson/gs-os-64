@@ -256,6 +256,14 @@ void tb_set_zoom_size(tb_window *w, int rows, int columns);
 void tb_keep_place_as(tb_window *w, const char *key);
 tb_window *tb_front_window(void);                      /* the one keys go to, or NULL */
 
+/* ---- Desktop-only calls in text ----
+ * tb_set_painter, tb_set_size_limits, tb_set_zoom_size, tb_keep_place_as
+ * and tb_start_drag only work on the desktop. Made in text while the
+ * program handles a menu choice, the Toolbox shows a Note, "This needs
+ * the desktop.", and greys that item for the rest of the run; made at any
+ * other time, they're quietly ignored (desktop-spec, "GUI-only features
+ * in text"). Programs needn't check. */
+
 /* ---- Menu Manager ----
  *
  * A full-screen window can have a menu bar. In text it sits under the

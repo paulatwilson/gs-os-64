@@ -399,6 +399,7 @@ void tbx_box(int row, int column, int rows, int columns, int colour);   /* a fra
  * graphics_draw.c), chosen at tb_start: graphics when the program was
  * launched on the desktop (desktop-spec, stage 6, Paul's choice A). */
 extern bool tbx_graphics;
+void tbx_needs_desktop(void);         /* a desktop-only call made in text (event.c) */
 bool tbx_screen_start(bool popup);
 void tbx_screen_end(void);
 void tbx_flush(void);             /* send the cells that changed */

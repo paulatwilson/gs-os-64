@@ -5,6 +5,7 @@
  * Ink stretched 8 times (left half solid red, right half see-through
  * blue), a solid green picture at half opacity, a see-through white fill,
  * and a red mark in the top-left corner (to check which way up it is).
+ * Then rounded corners (step 3) and premultiplied pictures.
  *
  * Its package.info (read by the Makefile):
  *   description = Test: draw with Foundry
@@ -46,10 +47,11 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* One share: the target, the sprite, then one green dot. */
-    u32 sprite_at = W * H * 4, green_at = sprite_at + S * S * 4;
+    /* One share: the target, the sprite, one green dot, then one
+     * half see-through green dot, premultiplied. */
+    u32 sprite_at = W * H * 4, green_at = sprite_at + S * S * 4, pre_at = green_at + 4;
     struct gs_share_info s;
-    r = gs_share_make(green_at + 4, &s);
+    r = gs_share_make(pre_at + 4, &s);
     if (r < 0) {
         printf("share: %s\n", gs_error_text(r));
         return 1;
@@ -57,6 +59,7 @@ int main(int argc, char **argv)
     u32 *dots = (u32 *)s.address;
     u32 *sprite = (u32 *)(s.address + sprite_at);
     *(u32 *)(s.address + green_at) = 0xff00ff00;
+    *(u32 *)(s.address + pre_at) = 0x80008000;
 
     /* The sprite, drawn with Ink. Ink mixes a see-through colour into
      * what's there, so the see-through half is drawn solid and then made
@@ -73,10 +76,12 @@ int main(int argc, char **argv)
                                      GS_GPU_DRAW_FROM | GS_GPU_DRAW_INTO);
     int spr = foundry_new_picture(s.number, sprite_at, S, S, S * 4, GS_GPU_BGRA, GS_GPU_DRAW_FROM);
     int green = foundry_new_picture(s.number, green_at, 1, 1, 4, GS_GPU_BGRX, GS_GPU_DRAW_FROM);
-    printf("pictures: target %d, sprite %d, green %d\n", target, spr, green);
-    if (target < 0 || spr < 0 || green < 0)
+    int pre = foundry_new_picture(s.number, pre_at, 1, 1, 4, GS_GPU_BGRA, GS_GPU_DRAW_FROM);
+    printf("pictures: target %d, sprite %d, green %d, premultiplied %d\n", target, spr, green, pre);
+    if (target < 0 || spr < 0 || green < 0 || pre < 0)
         return 1;
-    if ((r = foundry_upload(spr, NULL)) || (r = foundry_upload(green, NULL))) {
+    if ((r = foundry_upload(spr, NULL)) || (r = foundry_upload(green, NULL)) ||
+        (r = foundry_upload(pre, NULL))) {
         printf("upload: %s\n", gs_error_text(r));
         return 1;
     }
@@ -133,6 +138,38 @@ int main(int argc, char **argv)
     if (!blended)
         failures++;
 
+    /* Rounded corners: green into 64,64 128 x 128, top corners 32, bottom
+     * square. Then premultiplied: the half green dot, solid and at half,
+     * and a half white fill. */
+    foundry_smooth(false);
+    foundry_frame(target);
+    foundry_fill(&all, 0xff808080);
+    struct gs_rect rr = { 64, 64, 128, 128 };
+    foundry_picture_rounded(green, NULL, &rr, 1.0f, 32, 0);
+    foundry_premultiplied(true);
+    struct gs_rect p1 = { 0, 0, 32, 32 }, p2 = { 0, 32, 32, 32 }, p3 = { 224, 0, 32, 32 };
+    foundry_picture(pre, NULL, &p1, 1.0f);
+    foundry_picture(pre, NULL, &p2, 0.5f);
+    foundry_fill(&p3, 0x80ffffff);
+    foundry_premultiplied(false);
+    foundry_frame_done();
+    foundry_download(target, NULL);
+    check(dots, 64, 64, 0x808080, "rounded: top corner");
+    check(dots, 191, 64, 0x808080, "rounded: other top");
+    check(dots, 128, 64, 0x00ff00, "rounded: top edge");
+    check(dots, 128, 128, 0x00ff00, "rounded: middle");
+    check(dots, 64, 191, 0x00ff00, "rounded: square corner");
+    check(dots, 191, 191, 0x00ff00, "rounded: other square");
+    check(dots, 63, 128, 0x808080, "rounded: just outside");
+    u32 arc = dots[73 * W + 73] & 0xffffff;
+    bool soft = channel(arc, 16) > 0x08 && channel(arc, 16) < 0x78 && channel(arc, 8) > 0x88;
+    printf("  rounded: the edge at 73,73 is %06x (%s)\n", arc, soft ? "smooth, ok" : "WRONG");
+    if (!soft)
+        failures++;
+    check(dots, 16, 16, 0x40c040, "premultiplied");
+    check(dots, 16, 48, 0x60a060, "premultiplied at half");
+    check(dots, 240, 16, 0xc0c0c0, "premultiplied fill");
+
     /* Speed: a frame of 200 sprites. */
     foundry_smooth(false);
     u64 t2 = gs_uptime();
@@ -145,6 +182,7 @@ int main(int argc, char **argv)
     foundry_frame_done();
     printf("200 sprites: %u ms\n", (u32)(gs_uptime() - t2));
 
+    foundry_drop(pre);
     foundry_drop(green);
     foundry_drop(spr);
     foundry_drop(target);

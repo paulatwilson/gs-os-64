@@ -139,6 +139,32 @@ Test: `userland/commands/foundrytest.c` (TEST ONLY): grey fill, a 16 x 16 Ink sp
 
 Next: step 3, the window server.
 
+## Step 3: the window server (7 Dec 2026, tested in QEMU)
+
+Decided (Paul, 7 Dec 2026): **A, GPU by default, with a switch.** "Draw with the GPU" in the badge menu (item 4, shown only with a GPU), next to Frame Times.
+
+Done and tested:
+- **Kernel:** `GS_GPU_SHOW = 8` (picture, rect) in `gs_api.h`, `gs_gpu_show` in `gs.h`/`gs.c`. `kernel/core/gpu.c` `show()`: only the screen's owner (`screen_owner()`, new in `kernel/core/screen.c`), only its own picture, only the screen's size. `hal_gpu_show` in `hal.h`; QEMU: `virtio_gpu_show` / `virtio_gpu_unshow` in `kernel/hal/qemu-virt/screen.c` (SET_SCANOUT if not already, then RESOURCE_FLUSH; `showing` tracks it). `hal_screen_show` points the scanout back at RESOURCE_ID (1) and sends the whole screen. `hal_gpu_picture_drop` calls `virtio_gpu_unshow`. Seen working: the window server uses it (below).
+- **Foundry:** `foundry_picture_rounded(pic, from, to, opacity, top_radius, bottom_radius)` (fragment shader `fs_rounded_text`, rounded-rectangle distance with the min term; the vertex shader now also outputs GENERIC[1], the dot's place 0 to 1) and `foundry_premultiplied(bool)` (second blend state, ONE / INV_SRC_ALPHA; fills are premultiplied on the CPU; the picture shaders fade the colour too when CONST[0].y is 1). Rectangle x, y may be negative (i32 in the u32). Shader token room raised to 1024. foundrytest has new checks: **all dots right**, the corner edge exactly as predicted (29d629 at 73,73).
+
+Written, builds, tested in QEMU (below):
+- `userland/system/windowserver/gpu.h` and `gpu.c` (the engine, `wsgpu_*`): a screen-sized target (BGRX, drawn into, then `gs_gpu_show`), the backdrop (uploaded once per `backdrop_version`), each window's two insides (made from its shares; `wsgpu_changed` adds each SHOW's area to both pictures' dirty areas, uploaded when shown), each window's frame and glow ("chrome") drawn with Ink into an atlas share and redrawn only when `chrome_key` changes, a screen-sized overlay for the bar and menus (cleared and redrawn only where damaged; only on the bar while no menu is open), and the drag's picture. Any failure: the window server prints a note and goes back to the CPU.
+- `windowserver.c` (add-only, small): `#include "windowserver/gpu.h"`; `gpu_on`, `gpu_available()`, `gpu_showing`, `backdrop_version`; badge item 4; `paint()` tries `paint_gpu` first, and after GPU frames a CPU paint redraws the whole screen; `wsgpu_forget` in `remove_window` and the resize swap in `show_window`; `wsgpu_changed` in `show_window`; `wsgpu_stop` in `end_desktop`. `paint_gpu`, `chrome_key`, `gpu_inside` sit just before `desktop_wheel`. Order per window: inside first, then chrome on top (glow and bars don't overlap the inside; grip and alert ring go over it).
+
+Tested 7 Dec 2026 (evening), on the 3D QEMU under hvf, a throwaway disk. **No fixes were needed.**
+- Runner: `build/gpu-tests/desk3d.py <disk> <steps.py>`. It now also has QMP pointer helpers: `ptr`, `move`, `click(x, y, n)`, `drag`. Close a window with `key('meta_l-w')` (new windows cascade, so close-box clicks miss).
+- The desktop shows, the right way up. A temporary kernel print showed the window server calling `GS_GPU_SHOW` as the screen's owner.
+- Windows, glows, two overlapping windows (back one greyed), the badge menu and the bar all look right. GPU and CPU frames match to within 7 (of 255) per colour, only in the glows. That is rounding.
+- The switch: off and on works. Back on gives exactly the same picture as before.
+- Frame Times while dragging a window (2560 x 1440): GPU draw 0 ms, show 12 ms, slowest 17 ms. CPU draw 31 ms, show 3 ms, slowest 42 ms. (GPU "draw" only builds the list; the GPU's work counts as "show".) About 13 frames a second, set by the test's pointer speed.
+- Opening and closing a window 25 times: the window server's GPU pictures go back to the same count each time (no leak).
+- No "Unknown opcode" in the log.
+- Not tested: the drag picture (the script's icon drag didn't start, with the CPU too, so it's the script); emulated (no hvf); free memory in the Activity tab.
+- Note: after login, the window server's `printf` doesn't reach the serial line, so its "drawing with the CPU" note can't be seen there. Use a kernel print to debug.
+- Known limits: one target (drawing into the picture on screen may tear); 64 GPU pictures per program (3 per window plus 4), and 64 shares per program (the atlas, target, overlay and backdrop add 4).
+
+Nothing is committed. `hard-disk.img` wasn't rebuilt (GS/OS was running on it): test on a throwaway disk.
+
 ## Still to decide
 
 - How much of Ink moves to the GPU, and when.

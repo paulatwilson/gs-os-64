@@ -426,6 +426,8 @@ enum {
  *   - UPLOAD: "I drew this area with the CPU, let the GPU see it".
  *     DOWNLOAD: "copy what the GPU drew back into memory", and wait for
  *     it. On a card that reads memory directly (the Pi) both do little.
+ *   - SHOW: the screen's owner (the window server) puts a picture it
+ *     drew with the GPU on the screen, with no copy through memory.
  *   - Everything is let go when the program ends. */
 #define GS_GPU_INFO        1         /* (struct gs_gpu_info *): anyone; GS_ERR_NOT_FOUND with no GPU */
 #define GS_GPU_OPEN        2         /* (): make this program's context; again is fine */
@@ -435,6 +437,11 @@ enum {
 #define GS_GPU_DOWNLOAD    6         /* (picture, struct gs_rect *): waits until it's in memory */
 #define GS_GPU_SUBMIT      7         /* (list, bytes, GS_GPU_FINISH or 0) */
 #define GS_GPU_FINISH      1         /* SUBMIT: return only once the GPU has finished the list */
+#define GS_GPU_SHOW        8         /* (picture, struct gs_rect *): put the picture on the screen
+                                        and show this area of it. Only the screen's owner, and
+                                        only a picture the size of the screen. The screen goes
+                                        back to its own memory at the next GS_SCREEN_SHOW, or
+                                        when the picture is dropped. */
 
 #define GS_GPU_NONE        0         /* gs_gpu_info.kind */
 #define GS_GPU_VIRGL       1         /* QEMU's virtio-gpu in 3D: virgl command lists */

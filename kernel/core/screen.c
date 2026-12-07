@@ -229,6 +229,15 @@ i64 screen_call(struct process *p, u64 op, u64 arg)
     return r;
 }
 
+/* Who has the screen open (0: nobody, or no screen), and its size: for
+ * GS_GPU_SHOW, which only the owner may use. */
+int screen_owner(u32 *width, u32 *height)
+{
+    *width = WIDTH;
+    *height = HEIGHT;
+    return pixels ? owner : 0;
+}
+
 /* The program has ended; its map (and the lent framebuffer in it) has
  * already been taken back by memory_take_back_lent. */
 void screen_release_for(int task_id)

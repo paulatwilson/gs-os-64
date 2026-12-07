@@ -3,9 +3,9 @@
  *   cat -v [folder]  full listing: type, size, modified, owner, group, access
  *                    (the size counts both forks, data and resources;
  *                    an APP package shows the total of everything in it)
- *   cat -a           include hidden files
+ *   cat -h           include hidden files
  *   cat -i           show each item's file id (with -v, on a line of its own)
- * Letters go together in any order: cat -vi, cat -iva.
+ * Letters go together in any order: cat -vi, cat -ivh.
  *
  * Each row starts with two spaces. Before them goes a GS/Term code
  * naming the item's icon (ESC ] 6464 ; icon ; <fallback> ; <path> ST),
@@ -24,7 +24,7 @@
  *
  * Its package.info (read by the Makefile):
  *   aliases = cat
- *   description = List a folder; -v for full details, -a for hidden files, -i for file ids
+ *   description = List a folder; -v for full details, -h for hidden files, -i for file ids
  */
 
 #include "gs.h"
@@ -164,13 +164,13 @@ int main(int argc, char **argv)
         const char *a = argv[i];
         bool options = a[0] == '-' && a[1];
         for (const char *c = a + 1; *c && options; c++)
-            options = *c == 'v' || *c == 'a' || *c == 'i';
+            options = *c == 'v' || *c == 'h' || *c == 'i';
         if (!options) {
             path = a;
             continue;
         }
         verbose |= strchr(a, 'v') != NULL;
-        all |= strchr(a, 'a') != NULL;
+        all |= strchr(a, 'h') != NULL;
         ids |= strchr(a, 'i') != NULL;
     }
 

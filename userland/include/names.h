@@ -112,4 +112,20 @@ int gs_names_clashes(struct gs_names_clash **out, usize *count, struct gs_names_
 /* A package's "description =" line, into out ("" if it has none). */
 bool gs_names_description(const char *package, char *out, usize size);
 
+/* ---- Which app opens a file ----
+ *
+ * An app says which file types it opens in its package.info, as GS/OS
+ * types in any capitals: "opens = TXT, BAS". */
+
+/* Does the app package's opens line list this type? With type NULL:
+ * does it have an opens line at all? */
+bool gs_app_opens_type(const char *app, const char *type);
+
+/* The app that opens files of a type (desktop-spec, question 93): the
+ * first package whose opens line lists it, looking in Home/Apps, then
+ * /Apps, then System/Utilities, and in each by name (any capitals).
+ * Hidden packages are passed over. GS_OK with its path, or
+ * GS_ERR_NOT_FOUND. */
+int gs_app_for_type(const char *type, char *app, usize size);
+
 #endif

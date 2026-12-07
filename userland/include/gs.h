@@ -371,6 +371,7 @@ int  gs_gpu_drop(int picture);
 int  gs_gpu_upload(int picture, const struct gs_rect *area);
 int  gs_gpu_download(int picture, const struct gs_rect *area);
 int  gs_gpu_submit(const void *list, u32 bytes, int flags);
+int  gs_gpu_show(int picture, const struct gs_rect *area);   /* the screen's owner only */
 
 /* ---- Sound (see GS_CALL_SOUND in gs_api.h; system programs only) ----
  * gs_sound_play starts 16-bit samples playing and returns at once;

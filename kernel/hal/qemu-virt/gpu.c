@@ -191,6 +191,7 @@ int hal_gpu_picture(u32 ctx, u32 id, const struct hal_gpu_picture *p)
 
 int hal_gpu_picture_drop(u32 ctx, u32 id)
 {
+    virtio_gpu_unshow(id);
     /* Each step may fail if the picture was only half made: carry on. */
     memset(&cmd, 0, sizeof(cmd));
     cmd.res.resource_id = id;
@@ -234,4 +235,12 @@ int hal_gpu_submit(u32 ctx, const void *list, u32 bytes, bool finish)
     memset(&cmd, 0, sizeof(cmd));
     cmd.submit.size = bytes;
     return send(CMD_SUBMIT_3D, ctx, sizeof(struct submit_3d), list, bytes, finish);
+}
+
+int hal_gpu_show(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h)
+{
+    (void)ctx;                       /* the kernel checked it's this context's picture */
+    if (id >= ROWS_KEPT || !row_bytes_of[id])
+        return -1;
+    return virtio_gpu_show(id, x, y, w, h);
 }

@@ -28,6 +28,7 @@
 #include "lock.h"
 #include "kernel.h"
 #include "timer.h"
+#include "screen.h"
 
 #define MAX_PICTURES (MAX_TASKS * GS_GPU_PICTURES)
 #define FIRST_ID     16                     /* the screen's own pictures are below */
@@ -231,6 +232,32 @@ static i64 submit(struct process *p, int me, u64 list_u, u64 bytes, u64 flags)
     return hal_gpu_submit(ctx, list_copy, (u32)bytes, flags & GS_GPU_FINISH) ? GS_ERR_IO : GS_OK;
 }
 
+/* Put a picture on the screen: only the screen's owner, only its own
+ * picture, and only one the screen's size. */
+static i64 show(struct process *p, int me, u32 id, u64 rect_u)
+{
+    u32 width, height;
+    if (screen_owner(&width, &height) != me)
+        return GS_ERR_DENIED;
+    struct picture *pic = find(me, id);
+    if (!pic)
+        return GS_ERR_NOT_FOUND;
+    if (pic->width != width || pic->height != height)
+        return GS_ERR_BAD_CALL;
+    struct gs_rect r;
+    if (copy_from_user(p, &r, rect_u, sizeof(r)))
+        return GS_ERR_BAD_ADDRESS;
+    if (r.x >= width || r.y >= height)
+        return GS_OK;
+    if (r.width > width - r.x)
+        r.width = width - r.x;
+    if (r.height > height - r.y)
+        r.height = height - r.y;
+    if (!r.width || !r.height)
+        return GS_OK;
+    return hal_gpu_show(context_of(me), id, r.x, r.y, r.width, r.height) ? GS_ERR_IO : GS_OK;
+}
+
 i64 gpu_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
 {
     if (!p)
@@ -269,6 +296,9 @@ i64 gpu_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
         break;
     case GS_GPU_SUBMIT:
         r = submit(p, me, a1, a2, a3);
+        break;
+    case GS_GPU_SHOW:
+        r = show(p, me, (u32)a1, a2);
         break;
     }
     busy_us += timer_us() - t0;

@@ -2,6 +2,7 @@
  * date. The rules themselves are in common/gsnames.c. See names.h. */
 
 #include "names.h"
+#include "settings.h"
 
 #define INFO_MAX (64 * 1024)     /* a bigger package.info isn't read */
 
@@ -535,4 +536,89 @@ bool gs_names_description(const char *package, char *out, usize size)
     bool found = gsnames_info_value(text, len, "description", out, size);
     free(text);
     return found;
+}
+
+/* ---- Which app opens a file (desktop-spec, "Stage 7", question 93) ---- */
+
+static char lower(char c)
+{
+    return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+}
+
+static bool type_listed(const char *list, const char *type)
+{
+    usize n = strlen(type);
+    for (const char *p = list; *p;) {
+        while (*p == ' ' || *p == ',')
+            p++;
+        const char *start = p;
+        while (*p && *p != ' ' && *p != ',')
+            p++;
+        if ((usize)(p - start) != n || !n)
+            continue;
+        usize i = 0;
+        while (i < n && lower(start[i]) == lower(type[i]))
+            i++;
+        if (i == n)
+            return true;
+    }
+    return false;
+}
+
+bool gs_app_opens_type(const char *app, const char *type)
+{
+    char info_path[GSNAMES_PATH_MAX + 16], list[GS_SETTINGS_MAX_VALUE];
+    path_join(info_path, sizeof(info_path), app, "package.info");
+    gs_settings *settings = gs_settings_open_file(info_path);
+    bool have = settings && gs_settings_text(settings, "opens", list, sizeof(list), NULL);
+    gs_settings_close(settings);
+    if (!have || !list[0])
+        return false;
+    return !type || type_listed(list, type);
+}
+
+static int name_order(const char *a, const char *b)
+{
+    while (*a && lower(*a) == lower(*b))
+        a++, b++;
+    return (unsigned char)lower(*a) - (unsigned char)lower(*b);
+}
+
+/* The first package by name in one folder that opens the type. */
+static bool app_in_folder(const char *folder, const char *type, char *app, usize size)
+{
+    int fd = gs_open(folder, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return false;
+    char best[sizeof(((struct gs_file_info *)0)->name)] = "";
+    struct gs_file_info info;
+    while (gs_read_folder(fd, &info) == 1) {
+        if (!(info.flags & GS_FLAG_FOLDER) || (info.flags & GS_FLAG_INVISIBLE) ||
+            strcmp(info.type, "APP") != 0)
+            continue;
+        if (best[0] && name_order(info.name, best) >= 0)
+            continue;
+        char path[GSNAMES_PATH_MAX];
+        path_join(path, sizeof(path), folder, info.name);
+        if (gs_app_opens_type(path, type))
+            strlcpy(best, info.name, sizeof(best));
+    }
+    gs_close(fd);
+    if (!best[0])
+        return false;
+    path_join(app, size, folder, best);
+    return true;
+}
+
+int gs_app_for_type(const char *type, char *app, usize size)
+{
+    if (!type || !type[0])
+        return GS_ERR_NOT_FOUND;
+    struct gs_names_where w;
+    gs_names_where(&w);
+    const char *folders[] = {w.home_apps, w.apps, w.utilities};
+    for (int i = 0; i < 3; i++)
+        if (app_in_folder(folders[i], type, app, size))
+            return GS_OK;
+    return GS_ERR_NOT_FOUND;
 }

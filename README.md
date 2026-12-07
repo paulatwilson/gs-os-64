@@ -88,7 +88,7 @@ and the Toolbox for windowed programs.
   own. The shell shows a new
   colour at its next prompt
 - **Hidden files**: `gs_set_hidden(path, yes/no)` hides a file or folder
-  (needs U). It's its own attribute, apart from the lock. `cat -a` shows
+  (needs U). It's its own attribute, apart from the lock. `cat -h` shows
   hidden files.
 - **Claims**: a program can claim a file, "I'm using this, wait your
   turn" (`gs_claim`, `gs_release`). Only one program at a time holds a
@@ -293,7 +293,15 @@ and the Toolbox for windowed programs.
 - **The Scrap** (copy and paste between programs): each person's, kept in
   memory by `System/Scrap`, which login starts; logging out empties it.
   `scrap` shows its text, `scrap notes.txt` puts a file's text in it,
-  `scrap -v` lists what's in it and `scrap -e` empties it.
+  `scrap -v` lists what's in it and `scrap -e` empties it. Every Toolbox
+  program's Cut, Copy and Paste use it (GS Edit, dialogs, fields), in a
+  window or in text, and a right click on any text area or field on the
+  desktop gives Cut, Copy, Paste and Select All. GS/Term pastes it into the
+  shell: Edit > Paste in a window, or the system key and V (Ctrl-Option-V
+  on a Mac) in either kind.
+- **GS/Term runs as you**, not as the system: on the desktop each window
+  is yours, and in CLI mode it draws into a picture the window server
+  shows, so no program of yours ever touches the screen itself.
 - **`addo user remove bob`** removes a person and everything they own,
   anywhere on the drive, after showing what that is and asking for their
   name to be typed. It asks about anything locked or in use; anything
@@ -689,7 +697,8 @@ has a keyboard and a tablet. The window server shows the pointer (black, with
 a white edge) on a dark grey screen and follows it, and turns keys into
 letters with your keyboard layout (`System/Keyboards`, British (Mac) for
 now). When you log in to the CLI, it lends the screen to GS/Term and types
-what you type in the window into the shell. Before anyone logs in, keys and
+what you type in the window into the shell. (Since 7 Dec 2026 GS/Term runs
+as you and draws into a picture the window server shows for it.) Before anyone logs in, keys and
 clicks are shown in grey in Terminal.
 Stage 4 is built: the login screen. After the startup screen, each person
 shows as their own picture in a ring of their colour (20 pictures in

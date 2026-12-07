@@ -673,6 +673,12 @@ int gs_window_open_menus(struct gs_window *w)
     return post_window(WINDOWSERVER_OPEN_MENUS, w, NULL);
 }
 
+int gs_end_session(u32 how)
+{
+    struct ws_end_session m = {WINDOWSERVER_END_SESSION, how};
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
 /* ---- Drag and drop (windowserver.h, "Drag and drop") ---- */
 
 /* The drag is built straight into its share: items go up from the head,

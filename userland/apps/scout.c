@@ -8,11 +8,12 @@
 #include "ink.h"
 #include "names.h"
 #include "settings.h"
+#include "windowserver.h"
 
 #define SCOUT_PATH 1024
 
 enum { OPEN, NEW_FOLDER, RENAME, GET_INFO, MOVE_BIN, OPEN_BIN, EMPTY_BIN, RESTORE_BIN, UP, HOME, DOCUMENTS, APPS, COMMON, DISK,
-       HOST, HOST_REFRESH, HOST_COPY, CLOSE, QUIT };
+       HOST, HOST_REFRESH, HOST_COPY, CLOSE, QUIT, DUPLICATE, SYSTEM };
 enum { NAME, TYPE, SIZE, MODIFIED, OWNER, GROUP, ACCESS, FLAGS, COLUMN_COUNT };
 enum { FOLDER_ENTRY, SHARED_APP, PERSONAL_APP, SYSTEM_APP };
 
@@ -58,7 +59,8 @@ struct scout {
     struct listing desktop_items;
     u64 desktop_stamp, desktop_count;
     tb_menu *file, *jump, *view;
-    tb_menu *menus[4];
+    tb_menu *menus[5];
+    int menu_count;
     char root[257], home[SCOUT_PATH];
     bool icons;                     /* on the desktop: the list shows icons */
     bool host_mounted;
@@ -359,6 +361,11 @@ static void sort_by(struct scout *s, int column)
 
 static bool is_app(const struct gs_file_info *info);
 
+/* View > Show Hidden Files: one switch for every window and the desktop,
+ * kept in Scout.ini as "show hidden" (desktop-spec, "Stage 7", question
+ * 94). */
+static bool show_hidden;
+
 static int read_listing(struct listing *list, const char *path, int origin)
 {
     int fd = gs_open(path, GS_OPEN_READ, NULL);
@@ -368,7 +375,7 @@ static int read_listing(struct listing *list, const char *path, int origin)
     struct gs_file_info entry;
     int result;
     while ((result = gs_read_folder(fd, &entry)) == 1) {
-        if (entry.flags & GS_FLAG_INVISIBLE)
+        if ((entry.flags & GS_FLAG_INVISIBLE) && !show_hidden)
             continue;
         /* The Apps view shows apps and the folders that group them (Games),
          * never loose files. */
@@ -406,6 +413,7 @@ static void place_path(const struct scout *s, int action, char path[SCOUT_PATH])
     case HOME: strlcpy(path, s->home, SCOUT_PATH); break;
     case DOCUMENTS: path_join(path, SCOUT_PATH, s->home, "Documents"); break;
     case COMMON: path_join(path, SCOUT_PATH, s->root, "Common"); break;
+    case SYSTEM: path_join(path, SCOUT_PATH, s->root, "System"); break;
     default: path[0] = '\0'; break;
     }
 }
@@ -781,6 +789,8 @@ static void load_view(struct scout *s, struct browser *b)
     }
 }
 
+static void save_setting(struct scout *s, const char *key, const char *value);
+
 static void save_view(struct scout *s, const struct browser *b)
 {
     if (!s->icons || !b->key[0])
@@ -793,10 +803,15 @@ static void save_view(struct scout *s, const struct browser *b)
         if (b->descending)
             strlcat(value, ", reversed", sizeof(value));
     }
+    save_setting(s, b->key, value);
+}
+
+static void save_setting(struct scout *s, const char *key, const char *value)
+{
     gs_settings *settings = gs_settings_open("Scout");
     if (!settings)
         return;
-    gs_settings_set_text(settings, b->key, value);
+    gs_settings_set_text(settings, key, value);
     int err = gs_settings_save(settings);
     gs_settings_close(settings);
     char path[SCOUT_PATH];
@@ -848,7 +863,7 @@ static struct browser *new_browser(struct scout *s, const char *key)
     tb_list_double_click(b->list, true);
     tb_list_pick_several(b->list, true);
     tb_list_drags(b->list, true);
-    tb_set_menu_bar(b->window, s->menus, 4);
+    tb_set_menu_bar(b->window, s->menus, s->menu_count);
     tb_focus(b->list);
     b->next = s->browsers;
     s->browsers = b;
@@ -1130,20 +1145,23 @@ static int open_item(struct scout *s, const char *folder, const struct gs_file_i
     if (!app && (entry->flags & GS_FLAG_FOLDER))
         return open_folder(s, path);
 
-    if (!app && strcmp(entry->type, "BIN") != 0) {
-        char editor[SCOUT_PATH];
-        const char *files[] = {path};
-        path_join(editor, sizeof(editor), s->places.apps, "GS Edit");
-        if (gs_on_desktop() && app_opens(editor, 1, files)) {
-            char *args[] = {editor, path, NULL};
-            return gs_spawn_on_desktop(editor, 2, args);
-        }
-        tb_alert(TB_NOTE, "Opening documents will come in a later step.", "OK");
-        return GS_OK;
-    }
     if (!gs_on_desktop()) {
         tb_alert(TB_NOTE, "Start Scout with open scout to launch apps on the desktop.", "OK");
         return GS_OK;
+    }
+    if (!app && strcmp(entry->type, "BIN") != 0) {
+        /* A document: the app whose opens line lists its type (question 93). */
+        char opener[SCOUT_PATH], message[96];
+        if (gs_app_for_type(entry->type, opener, sizeof(opener)) != GS_OK) {
+            if (entry->type[0])
+                snprintf(message, sizeof(message), "No app opens %s files.", entry->type);
+            else
+                strlcpy(message, "No app opens this file.", sizeof(message));
+            tb_alert(TB_NOTE, message, "OK");
+            return GS_OK;
+        }
+        char *args[] = {opener, path, NULL};
+        return gs_spawn_on_desktop(opener, 2, args);
     }
     char *args[] = {path, NULL};
     return gs_spawn_on_desktop(path, 1, args);
@@ -1202,6 +1220,7 @@ static int go_to(struct scout *s, int action)
     case HOME:
     case DOCUMENTS:
     case COMMON:
+    case SYSTEM:
         place_path(s, action, path);
         return path[0] ? open_folder(s, path) : GS_ERR_NOT_FOUND;
     case DISK:
@@ -1256,26 +1275,6 @@ static bool takes_drops(const struct gs_file_info *info)
 }
 
 /* Does `type` appear in an "opens = TXT, BAS" list? Capitals don't count. */
-static bool type_listed(const char *list, const char *type)
-{
-    usize n = strlen(type);
-    for (const char *p = list; *p;) {
-        while (*p == ' ' || *p == ',')
-            p++;
-        const char *start = p;
-        while (*p && *p != ' ' && *p != ',')
-            p++;
-        if ((usize)(p - start) != n || !n)
-            continue;
-        usize i = 0;
-        while (i < n && (start[i] & ~0x20) == (type[i] & ~0x20))
-            i++;
-        if (i == n)
-            return true;
-    }
-    return false;
-}
-
 /* Would the app open every one of these files? Its package.info says
  * which types: "opens = TXT, BAS" (Paul's answers, 6 Dec 2026: types from
  * package.info; it lights only if it opens all of them). Folders never.
@@ -1283,18 +1282,12 @@ static bool type_listed(const char *list, const char *type)
  * drop. */
 static bool app_opens(const char *app, int count, const char *const *paths)
 {
-    char info_path[SCOUT_PATH], list[GS_SETTINGS_MAX_VALUE];
-    if (!child_path(app, "package.info", info_path))
-        return false;
-    gs_settings *settings = gs_settings_open_file(info_path);
-    bool have = settings && gs_settings_text(settings, "opens", list, sizeof(list), NULL);
-    gs_settings_close(settings);
-    if (!have || !list[0])
+    if (!gs_app_opens_type(app, NULL))
         return false;
     for (int i = 0; i < count; i++) {
         struct gs_file_info info;
         if (gs_info(paths[i], &info) != GS_OK || (info.flags & GS_FLAG_FOLDER) ||
-            !type_listed(list, info.type))
+            !gs_app_opens_type(app, info.type))
             return false;
     }
     return true;
@@ -1744,11 +1737,11 @@ static bool ask_for_host(struct scout *s)
 
 /* ---- Right-click menus (desktop-spec, "Right-click menus") ----
  * The menu is for what's under the pointer, which is picked first, as on
- * the Mac: an item gets Open, Get Info, Rename, Make JumpLink and Send to
+ * the Mac: an item gets Open, Get Info, Rename, Duplicate, Make JumpLink and Send to
  * Bin (Put Back in the Bin); empty space New Folder and Get Info for the
  * folder; the Bin Open and Empty Bin. */
 enum { CONTEXT_NONE, CONTEXT_OPEN, CONTEXT_INFO, CONTEXT_RENAME, CONTEXT_LINK, CONTEXT_TO_BIN,
-       CONTEXT_PUT_BACK, CONTEXT_FOLDER, CONTEXT_EMPTY_BIN };
+       CONTEXT_PUT_BACK, CONTEXT_FOLDER, CONTEXT_EMPTY_BIN, CONTEXT_DUPLICATE };
 
 #define CONTEXT_ITEMS 16
 #define CONTEXT_NAMES 200                /* as the window server takes them */
@@ -1838,8 +1831,10 @@ static void context_at(struct scout *s, const tb_event *e, struct browser *b,
             context_add(m, CONTEXT_PUT_BACK, "Put Back", false);
         } else {
             bool own = !b || !b->apps_view;    /* the Apps view's apps live elsewhere */
-            if (own)
+            if (own) {
                 context_add(m, CONTEXT_RENAME, "Rename", false);
+                context_add(m, CONTEXT_DUPLICATE, "Duplicate", false);
+            }
             context_add(m, CONTEXT_LINK, "Make JumpLink", false);
             if (own && s->home[0]) {
                 context_add(m, CONTEXT_NONE, NULL, false);
@@ -1955,6 +1950,44 @@ static void finish_rename(struct scout *s, struct renaming *r, bool keep)
         tb_set_value(list, row);
 }
 
+/* Duplicate: a copy beside it, "name copy" (then "name copy 2", ...), as
+ * a copy dropped back in its own folder; picked afterwards. */
+static int duplicate_item(struct scout *s, struct browser *b, const char *path)
+{
+    char folder[SCOUT_PATH], copy[SCOUT_PATH];
+    strlcpy(folder, path, sizeof(folder));
+    folder[parent_length(folder)] = '\0';
+    int err = copy_name(folder, path_name(path), copy);
+    if (err == GS_OK)
+        err = copy_item(path, copy);
+    refresh_views(s);
+    if (err != GS_OK)
+        return err;
+    if (b && !browser_alive(s, b))
+        return GS_OK;
+    tb_control *list = b ? b->list : s->desktop_icons;
+    int row = row_named(s, b, path_name(copy));
+    if (row >= 0)
+        tb_set_value(list, row);
+    return GS_OK;
+}
+
+/* Edit > Select All: every row of the front window, or every item from
+ * the Desktop folder (the fixed icons, the drive and the Bin stay put). */
+static void select_everything(struct scout *s, struct browser *front)
+{
+    tb_control *list = front ? front->list : s->desktop_icons;
+    int first = front ? 0 : DESKTOP_PLACES;
+    int count = front ? front->count : DESKTOP_PLACES + s->desktop_items.count;
+    if (first >= count)
+        return;
+    if (!front)
+        tb_focus(list);
+    tb_set_value(list, first);
+    for (int i = first + 1; i < count; i++)
+        tb_list_pick(list, i, true);
+}
+
 /* The new JumpLink takes the clicked item's name. A JumpLink made from a
  * JumpLink points straight at the original, so it doesn't break when the
  * first link is binned (a broken link keeps pointing at the link). */
@@ -2001,15 +2034,33 @@ int main(int argc, char **argv)
         return 1;
     }
     tb_menu *view = s.view;
-    s.menus[0] = s.file;
-    s.menus[1] = view;
-    s.menus[2] = s.jump;
-    s.menus[3] = special;
+    /* Edit on the desktop only (desktop-spec, "Stage 7", question 96): Select
+     * All, with Undo, Cut, Copy and Paste greyed until files can be copied
+     * and pasted. Greyed, their keys still reach a name being typed. Text
+     * Scout picks one row at a time, so its bar stays as it was. */
+    tb_menu *edit = s.icons ? tb_new_menu("Edit") : NULL;
+    s.menus[s.menu_count++] = s.file;
+    if (edit)
+        s.menus[s.menu_count++] = edit;
+    s.menus[s.menu_count++] = view;
+    s.menus[s.menu_count++] = s.jump;
+    s.menus[s.menu_count++] = special;
+    int select_all = -1;
+    if (edit) {
+        tb_add_item(edit, "Undo", 'Z', TB_ITEM_DISABLED);
+        tb_add_separator(edit);
+        tb_add_item(edit, "Cut", 'X', TB_ITEM_DISABLED);
+        tb_add_item(edit, "Copy", 'C', TB_ITEM_DISABLED);
+        tb_add_item(edit, "Paste", 'V', TB_ITEM_DISABLED);
+        tb_add_separator(edit);
+        select_all = tb_add_item(edit, "Select All", 'A', 0);
+    }
 
     int make_folder = tb_add_item(s.file, "New Folder", s.icons ? 'N' : 0, 0);
     int open = tb_add_item(s.file, "Open", 'O', 0);
     int info = tb_add_item(s.file, "Get Info", s.icons ? 'I' : 0, 0);
     int rename = tb_add_item(s.file, "Rename", 'R', 0);
+    int duplicate = tb_add_item(s.file, "Duplicate", s.icons ? 'D' : 0, 0);
     int move_bin = tb_add_item(s.file, "Move to Bin", 0, 0);
     int restore_bin = tb_add_item(s.file, "Put Back", 0, 0);
     int host_copy = tb_add_item(s.file, "Copy to Home", 0, 0);
@@ -2023,8 +2074,15 @@ int main(int argc, char **argv)
     int home = tb_add_item(s.jump, "Home", 0, 0);
     int apps = tb_add_item(s.jump, "Apps", 0, 0);
     int common = tb_add_item(s.jump, "Common", 0, 0);
+    int system = tb_add_item(s.jump, "System", 0, 0);
     int bin = tb_add_item(s.jump, "Bin", 0, 0);
     int empty_bin = tb_add_item(special, "Empty Bin", 0, 0);
+    int restart = -1, shut_down = -1;
+    if (s.icons) {
+        tb_add_separator(special);
+        restart = tb_add_item(special, "Restart", 0, 0);
+        shut_down = tb_add_item(special, "Shut Down", 0, 0);
+    }
     int disk = tb_add_item(s.jump, volume.name, 0, 0);
     int host = tb_add_item(s.jump, "Local Host", 0, 0);
     int as_icons = -1, as_list = -1;
@@ -2040,10 +2098,19 @@ int main(int argc, char **argv)
     int sort_items_menu[COLUMN_COUNT];
     for (int i = 0; i < COLUMN_COUNT; i++)
         sort_items_menu[i] = tb_add_item(view, sort_labels[i], 0, 0);
+    tb_add_separator(view);
+    int hidden_files = tb_add_item(view, "Show Hidden Files", 0, 0);
+    {
+        gs_settings *settings = gs_settings_open("Scout");
+        char value[8];
+        show_hidden = settings && gs_settings_text(settings, "show hidden", value, sizeof(value), NULL) &&
+                      !strcmp(value, "yes");
+        gs_settings_close(settings);
+    }
 
     bool desktop = login_launch && start_desktop(&s, volume.name);
     if (desktop)
-        tb_set_menu_bar(s.desktop, s.menus, 4);
+        tb_set_menu_bar(s.desktop, s.menus, s.menu_count);
     int opened = open_args(&s, argc, argv, login_launch ? 2 : 1);
     if (!desktop && !opened) {
         err = open_folder(&s, s.root);
@@ -2084,6 +2151,7 @@ int main(int argc, char **argv)
                     host_view && !host_folder_selected ?
                     TB_ITEM_DISABLED : selected_flags);
         tb_set_item(s.file, rename, local_folder && !in_bin ? selected_flags : TB_ITEM_DISABLED);
+        tb_set_item(s.file, duplicate, local_folder && !in_bin ? selected_flags : TB_ITEM_DISABLED);
         tb_set_item(s.file, move_bin, local_folder && !in_bin && s.home[0] ? selected_flags : TB_ITEM_DISABLED);
         tb_set_item(s.file, restore_bin, in_bin ? selected_flags : TB_ITEM_DISABLED);
         tb_set_item(s.file, host_copy, host_view && !host_folder_selected && s.home[0] ?
@@ -2098,6 +2166,10 @@ int main(int argc, char **argv)
         }
         for (int i = 0; i < COLUMN_COUNT; i++)
             tb_set_item(view, sort_items_menu[i], front ? 0 : TB_ITEM_DISABLED);
+        tb_set_item(view, hidden_files, show_hidden ? TB_ITEM_TICKED : 0);
+        if (edit)
+            tb_set_item(edit, select_all, !in_place.on && (front ? front->count > 0 :
+                        on_desktop && s.desktop_items.count > 0) ? 0 : TB_ITEM_DISABLED);
         if (!tb_next_event(&event, TB_FOREVER))
             break;
         if (event.kind == TB_EVENT_TIMER && event.timer == refresh_timer && !in_place.on) {
@@ -2180,6 +2252,9 @@ int main(int argc, char **argv)
                     result = info_at(context.path);
                 } else if (choice == CONTEXT_RENAME) {
                     start_rename(&s, cb, context.path, &in_place);
+                } else if (choice == CONTEXT_DUPLICATE) {
+                    failure = "Couldn't duplicate the item";
+                    result = duplicate_item(&s, cb, context.path);
                 } else if (choice == CONTEXT_FOLDER) {
                     failure = "Couldn't create the folder";
                     result = new_folder_here(&s, cb, context.path, &in_place);
@@ -2249,6 +2324,21 @@ int main(int argc, char **argv)
             if (name && (!selected_item(&s) || strcmp(selected_item(&s)->info.name, name)))
                 continue;
         }
+        if (event.kind == TB_EVENT_MENU && edit && event.menu == edit && event.item == select_all) {
+            select_everything(&s, front);
+            continue;
+        }
+        if (event.kind == TB_EVENT_MENU && event.menu == view && event.item == hidden_files) {
+            show_hidden = !show_hidden;
+            save_setting(&s, "show hidden", show_hidden ? "yes" : "no");
+            refresh_views(&s);
+            continue;
+        }
+        if (event.kind == TB_EVENT_MENU && event.menu == special &&
+            (event.item == restart || event.item == shut_down)) {
+            gs_end_session(event.item == restart ? WS_END_RESTART : WS_END_SHUT_DOWN);
+            continue;
+        }
         if (event.kind == TB_EVENT_MENU && event.menu == view) {
             if (!s.b || (desktop_event && !front))
                 continue;
@@ -2275,6 +2365,7 @@ int main(int argc, char **argv)
             if (event.item == open) action = OPEN;
             if (event.item == info) action = GET_INFO;
             if (event.item == rename) action = RENAME;
+            if (event.item == duplicate) action = DUPLICATE;
             if (event.item == move_bin) action = MOVE_BIN;
             if (event.item == restore_bin) action = RESTORE_BIN;
             if (event.item == host_copy) action = HOST_COPY;
@@ -2287,6 +2378,7 @@ int main(int argc, char **argv)
             if (event.item == home) action = HOME;
             if (event.item == apps) action = APPS;
             if (event.item == common) action = COMMON;
+            if (event.item == system) action = SYSTEM;
             if (event.item == bin) action = OPEN_BIN;
             if (event.item == disk) action = DISK;
             if (event.item == host) action = HOST;
@@ -2413,6 +2505,16 @@ int main(int argc, char **argv)
             char path[SCOUT_PATH];
             if (item && child_path(s.b->folder, item->info.name, path))
                 start_rename(&s, desktop_event ? NULL : s.b, path, &in_place);
+            continue;
+        }
+        if (action == DUPLICATE && s.b && !s.b->apps_view && !s.b->host_view) {
+            const struct scout_item *item = selected_item(&s);
+            char path[SCOUT_PATH];
+            if (item && child_path(s.b->folder, item->info.name, path)) {
+                int result = duplicate_item(&s, desktop_event ? NULL : s.b, path);
+                if (result < 0)
+                    show_error("Couldn't duplicate the item", result);
+            }
             continue;
         }
         if (action == GET_INFO) {

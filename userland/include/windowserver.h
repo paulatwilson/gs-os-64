@@ -153,6 +153,20 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_SETTINGS     33   /* the person -> window server: read my settings again */
 #define WINDOWSERVER_SAVER_NOW    34   /* the person -> window server: start the screen saver now */
 #define WINDOWSERVER_UNLOCKED     35   /* login -> window server: the password was right */
+#define WINDOWSERVER_END_SESSION  41   /* the person -> window server: struct ws_end_session */
+
+/* Log Out, Restart or Shut Down, asked by any program of the desktop's
+ * person (Scout's Special menu; desktop-spec, "Stage 7", bit 2). The
+ * window server tells login, as for the badge menu's own items, so the
+ * session's programs are asked to quit first. Not while the screen is
+ * locked. libgs: gs_end_session. */
+#define WS_END_LOG_OUT    0
+#define WS_END_RESTART    1
+#define WS_END_SHUT_DOWN  2
+struct ws_end_session {
+    u32 kind;                          /* WINDOWSERVER_END_SESSION */
+    u32 how;                           /* WS_END_... */
+};
 
 /* ---- The desktop picture and the screen saver (desktop-spec.md,
  * "Desktop pictures and screen savers") ----
@@ -600,6 +614,7 @@ int  gs_window_zoom(struct gs_window *w);
 int  gs_window_resize(struct gs_window *w, u32 width, u32 height);
 /* Ctrl-Space: asks the window server to open the bar from the keyboard. */
 int  gs_window_open_menus(struct gs_window *w);
+int  gs_end_session(u32 how);          /* WS_END_LOG_OUT, _RESTART or _SHUT_DOWN */
 int  gs_window_context_menu(struct gs_window *w, const char *names, u32 disabled, u32 number);
 /* Where the pointer is an I-beam (ws_text_areas, above), in points. */
 int  gs_window_text_areas(struct gs_window *w, const struct ws_text_area *areas, u32 count);

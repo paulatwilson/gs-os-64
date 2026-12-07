@@ -335,7 +335,22 @@ One Scrap for each person, for copy and paste between every program (Paul's choi
 - Kept in memory by `System/Scrap`, which login starts for each session, as the person; logging out ends it, so the Scrap is emptied. Nothing is written to disk.
 - It holds several kinds of the same thing at once, each labelled with its file type (TXT now; pictures later), up to 64 MB in all.
 - It keeps its own copy, so a paste still works after the program copied from has quit.
-- Programs use libgs (`gs_scrap_put`, `gs_scrap_get`, `gs_scrap_list`); the Toolbox's Cut, Copy and Paste will use it, so apps don't change. From a shell: the `scrap` command.
+- Programs use libgs (`gs_scrap_put`, `gs_scrap_get`, `gs_scrap_list`); the Toolbox's Cut, Copy and Paste use it, so apps don't change (if the Scrap can't be reached, a program keeps its own, as before). From a shell: the `scrap` command (`-v` lists it, `-e` empties it).
+- Paste in the menu bar is never greyed: a program can't know when another one copies.
+- A right click on any text area or field (desktop) gives Cut, Copy, Paste and Select All, made and done by the Toolbox for every program.
+- GS/Term pastes by typing the Scrap's text into the shell (a new line is Return, other control keys left out): Edit > Paste in a window, the system key and V in either kind.
+
+## Desktop-only calls in text
+
+The Toolbox knows which of its calls only work on the desktop (`tb_set_painter`, `tb_set_size_limits`, `tb_set_zoom_size`, `tb_keep_place_as`, `tb_start_drag`). In text, one made while a program handles a menu choice shows a Note, "This needs the desktop.", and greys that item for the rest of the run; any other time it's quietly ignored (Paul's choice, 6 Dec 2026; built 7 Dec 2026). Programs needn't check.
+
+## GS/Term runs as the person
+
+Paul's choices (7 Dec 2026; desktop-spec, questions 89 and 90): GS/Term reads what the person's programs print, escape codes and icon paths included, so it mustn't have the system's rights.
+
+- The kernel lets a shell's owner use its window calls (size, the copy of what's printed, typing into it), only from the program holding the window.
+- In CLI mode, login names GS/Term as the terminal (`GS_CONSOLE_TERMINAL`): only it reads the screen's text, only from the person's own consoles (never console 0, the system's). It doesn't open the screen: it draws into a share and the window server copies it on (`WINDOWSERVER_SHOW_PICTURE`), so "a person's program never touches the screen" stays true.
+- A terminal isn't asked to quit at logout (it ends with its shells).
 
 ## Solitaire
 
@@ -400,11 +415,11 @@ Click an item to select it. Double-click to open a folder or launch an app, on t
 **Scout menus**
 
 - **File:** New Folder, Open, Close Window, Get Info (type, size, owner, permissions, colour), Duplicate, Rename, Move to Bin, Find, Eject
-- New Folder, Rename and read-only Get Info work in both views. Rename keeps the item in its folder. Folder colour editing is planned.
-- **Edit:** Undo, Cut, Copy, Paste, Select All
-- **View:** As Icons, As List and sorting by any detail column. Show Hidden Files is planned.
-- **Jump:** Home, Apps, System, disks, recent folders. Apps combines shared, personal and system application packages, labelling names that clash.
-- **Special:** Empty Bin, Restart, Shut Down
+- New Folder, Rename, Duplicate ("name copy") and read-only Get Info work in both views. Find and Eject are for later. Rename keeps the item in its folder. Folder colour editing is planned.
+- **Edit:** Undo, Cut, Copy, Paste, Select All (built 7 Dec 2026, on the desktop: Select All works; the others are greyed until files can be copied and pasted)
+- **View:** As Icons, As List, sorting by any detail column, and Show Hidden Files (one switch for every window, kept in Scout.ini; built 7 Dec 2026)
+- **Jump:** Home, Apps, Common, System, the Bin, disks; recent folders later. Apps combines shared, personal and system application packages, labelling names that clash.
+- **Special:** Empty Bin, Restart, Shut Down (built 7 Dec 2026: Scout asks the window server with `gs_end_session`, which tells login, as the badge menu does)
 - The Toolbox adds the Window menu when two or more Scout windows are open.
 
 **Shortcut key**
@@ -522,11 +537,11 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - **Ink** (piece 2), our drawing library, runs inside programs: smooth rectangles, rounded rectangles, circles, and any outline of lines, curves and arcs, with cut-outs, all in points. The badge is drawn from its shapes each time
 - **Letterboxes** (piece 3; Paul's choices): short messages between running programs. A program opens a letterbox by name; plain names are the system's, others start with the person's id (32 lowercase hex digits) and a slash; programs name theirs after their app, `PERSON/APP`, so each person has one copy of each app on the desktop (step 5, bit 5, 7 Dec 2026; was the user's name, `paul/notes`). Who may post is set at opening (anyone, same user and the system, system only); the kernel stamps each message with the sender's task and user. Up to 256 bytes, 16 waiting; collecting sleeps until a post wakes it. First user: init telling `bootscreen` how far start-up has got
 - **Text** (piece 4): fonts are standard TrueType. Every font is checked by our own checker before stb_truetype (v1.28) reads it; Ink fills the letters. No kerning yet
-- **Keyboard and pointer** (stage 3, 5 Dec 2026; Paul's choices): the hardware layer turns QEMU's virtio keyboards, mice and tablets into USB key numbers, "moved by" and "is at" events, dropping a device's own repeats (`kernel/hal/qemu-virt/input.c`, on interrupts). The kernel queues them for one system program, the window server (`GS_CALL_INPUT`), merging moves only when the queue is nearly full. Letters come from keyboard layouts, JSON files in `System/Keyboards` (`British (Mac)`, the default for now, `British`, `US`), read by libgs (`keyboard.h`, and our own JSON reader, `json.h`), as on macOS and Linux desktops. Programs get both the key number and the letter. The window server makes key repeats and shows the pointer, black with a white edge, as the display's hardware pointer. It lends the screen to GS/Term, the CLI on the screen, keeping the keyboard and typing its keys into the front console (`GS_CONSOLE_TYPE`)
+- **Keyboard and pointer** (stage 3, 5 Dec 2026; Paul's choices): the hardware layer turns QEMU's virtio keyboards, mice and tablets into USB key numbers, "moved by" and "is at" events, dropping a device's own repeats (`kernel/hal/qemu-virt/input.c`, on interrupts). The kernel queues them for one system program, the window server (`GS_CALL_INPUT`), merging moves only when the queue is nearly full. Letters come from keyboard layouts, JSON files in `System/Keyboards` (`British (Mac)`, the default for now, `British`, `US`), read by libgs (`keyboard.h`, and our own JSON reader, `json.h`), as on macOS and Linux desktops. Programs get both the key number and the letter. The window server makes key repeats and shows the pointer, black with a white edge, as the display's hardware pointer. It lends the screen to GS/Term, the CLI on the screen, keeping the keyboard and typing its keys into the front console (`GS_CONSOLE_TYPE`) (*since 7 Dec 2026 GS/Term runs as the person and borrows a picture instead: "GS/Term runs as the person"*)
 - **Bells** (5 Dec 2026, Paul's choice, like the Amiga's signals): each program has 32 bells. It gives each thing it waits on a bell (a letterbox, the keyboard and pointer, the screen coming free), then sleeps until any of them rings (`gs_bell_wait`, `GS_CALL_BELL`). A bell stays rung until it's waited for, so nothing is missed. Programs of the same user can ring each other's. Small (about 50 lines in the kernel) and every new source just rings a bell. The window server is the first user: it sleeps until there's something to do. Login waits on serial keys (`gs_console_key_bell`) and its letterbox the same way
 - **SVG gradients** (7 Dec 2026, Paul's call, for Rex Rocket's close-ups): Ink fills with a gradient through the same code as a flat colour, so every shape, clip and line can have one. Details and tests in `desktop-spec.md`, "What was built".
 - **People's pictures** (5 Dec 2026): each person has a picture, one of Paul's 20 SVGs in `System/Pictures/People`, named in their own `System Settings.ini` (`picture = Vacuum tube`). Ink draws them with its own SVG reader (`userland/ink/svg.c`), which refuses anything it can't draw, with a reason. A new account gets one at random, preferring one nobody has; older accounts get one at their next login. System Settings' Appearance panel has a Picture pop-up. Details in `desktop-spec.md`
-- **Borrowing the screen** (stage 4, 5 Dec 2026): the window server lends the screen to one system program at a time and decides who has it. A borrower asks through `gs_borrow_screen` and opens the screen only once told it's theirs. GS/Term gets keys typed into the consoles; the login screen gets keys and clicks in its letterbox. The pointer always belongs to whoever holds input (the window server), even while another program draws
+- **Borrowing the screen** (stage 4, 5 Dec 2026; *changed 7 Dec 2026: GS/Term runs as the person and borrows a picture instead, see "GS/Term runs as the person"*): the window server lends the screen to one system program at a time and decides who has it. A borrower asks through `gs_borrow_screen` and opens the screen only once told it's theirs. GS/Term gets keys typed into the consoles; the login screen gets keys and clicks in its letterbox. The pointer always belongs to whoever holds input (the window server), even while another program draws
 - **Sound** (stage 2, 5 Dec 2026): the kernel plays one sound at a time for a system program (`GS_CALL_SOUND`), feeding the card from the timer tick; the driver is in the hardware layer (`kernel/hal/qemu-virt/sound.c`, virtio-sound). libgs plays WAV files (`gs_play_sound`), checking every length in the file first. The boot chime is the first user; a sound server that mixes everyone's sounds comes later
 - **Decimals for programs** (piece 2, Paul's choice): programs may use floating point. The kernel saves each program's decimal registers when a different program takes over (`kernel/arch/aarch64/fp.S`); the kernel itself still uses whole numbers only. libgs has `math.h`
 
@@ -576,7 +591,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 - Hidden (the GS/OS "invisible" flag) is its own attribute, apart from the lock (Paul's decision). The flag was already on disk; only `mkvol` could set it
 - `gs_set_hidden(path, yes/no)` (`GS_CALL_SET_HIDDEN`, 39) sets it. It needs U on the item, like changing its type, and works on folders and locked files: hiding doesn't change what's in it
-- `catalog` and the file dialogs leave hidden items out; `cat -a` shows them
+- `catalog` and the file dialogs leave hidden items out; `cat -h` shows them (it was `-a` until 7 Dec 2026), and so does Scout's View > Show Hidden Files
 - The name lists are its first user: libgs hides a list whenever it saves one that isn't hidden
 
 **The Toolbox** (finished for text in 0.8; full design in `docs/toolbox-spec.md`)

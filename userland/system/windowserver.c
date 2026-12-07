@@ -41,6 +41,7 @@
 #include "settings.h"
 #include "math.h"
 #include "date.h"
+#include "windowserver/gpu.h"
 
 #define BACKGROUND      INK_HEX(0x1C1C24)
 #define REPEAT_DELAY_MS 500           /* hold this long before a key repeats */
@@ -555,6 +556,23 @@ static u64 t_since, t_draw, t_show, t_worst, t_last;
 static u32 t_frames;
 static char timing_text[96];
 
+/* Drawing with the GPU (docs/gpu-spec.md, step 3; windowserver/gpu.c):
+ * on when there's a GPU, unless switched off in the badge menu (Paul,
+ * 7 Dec 2026), so Frame Times can compare the two. */
+static bool gpu_on = true;
+static int gpu_there = -1;               /* -1: not asked yet */
+static bool gpu_showing;                 /* the screen shows the GPU's picture */
+static u32 backdrop_version;             /* counts the desktop pictures drawn */
+
+static bool gpu_available(void)
+{
+    if (gpu_there < 0) {
+        struct gs_gpu_info g;
+        gpu_there = gs_gpu_info(&g) == GS_OK && g.kind == GS_GPU_VIRGL;
+    }
+    return gpu_there == 1;
+}
+
 /* ---- Menus: the bar and the open menu (windowserver.h, "Menus") ----
  *
  * The bar shows the badge, then the front window's menus, with no
@@ -649,7 +667,10 @@ static int get_items(int m, struct item *out)
     if (m == 0) {
         for (int i = 0; i < BADGE_ITEMS; i++)
             out[i] = (struct item){ badge_names[i], 0, i == 3 && timing ? WS_ITEM_TICKED : 0 };
-        return BADGE_ITEMS;
+        if (!gpu_available())
+            return BADGE_ITEMS;
+        out[BADGE_ITEMS] = (struct item){ "Draw with the GPU", 0, gpu_on ? WS_ITEM_TICKED : 0 };
+        return BADGE_ITEMS + 1;
     }
     bool greyed;
     int w = bar_window(&greyed);
@@ -1169,6 +1190,7 @@ static void draw_background(void)
 {
     free(backdrop);
     backdrop = NULL;
+    backdrop_version++;
     if (!picture_name[0] || !have_screen)
         return;
     char path[300], why[120];
@@ -1331,6 +1353,7 @@ static void draw_grip(ink_canvas *c, const struct window *w, float ox, float oy)
 }
 
 static void draw_drag(i32 rx0, i32 ry0, i32 rx1, i32 ry1);
+static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn);
 
 /* Draw everything in the damaged area again, and show it. */
 static void paint(void)
@@ -1352,12 +1375,31 @@ static void paint(void)
         return;
 
     u64 started = gs_uptime();
+    if (desktop && backdrop && (backdrop_w != screen.width || backdrop_h != screen.height))
+        draw_background();             /* the screen changed size */
+    u64 drawn;
+    bool by_gpu = false;
+    if (gpu_on && desktop && gpu_available()) {
+        by_gpu = paint_gpu(x0, y0, x1, y1, &drawn);
+        if (!by_gpu) {
+            printf(C_GREY "  [windowserver] drawing with the CPU: the GPU's drawing failed" C_RESET "\n");
+            gpu_on = false;
+            wsgpu_stop();
+        }
+    }
+    if (!by_gpu && gpu_showing) {
+        /* The screen's own memory wasn't drawn while the GPU's picture
+         * showed: all of it now. */
+        x0 = y0 = 0;
+        x1 = (i32)screen.width;
+        y1 = (i32)screen.height;
+    }
+    gpu_showing = by_gpu;
+    if (!by_gpu) {
     ink_canvas c;
     u32 stride = screen.row_bytes / 4;
     ink_canvas_init(&c, (u32 *)screen.pixels + (u64)y0 * stride + x0, x1 - x0, y1 - y0, (int)stride, s);
     float ox = (float)(x0 / s), oy = (float)(y0 / s);
-    if (desktop && backdrop && (backdrop_w != screen.width || backdrop_h != screen.height))
-        draw_background();             /* the screen changed size */
     if (desktop && backdrop) {
         for (i32 y = y0; y < y1; y++)
             memcpy((u32 *)screen.pixels + (u64)y * stride + x0, backdrop + (u64)y * backdrop_w + x0,
@@ -1388,8 +1430,9 @@ static void paint(void)
         draw_open(&c, ox, oy);
         draw_drag(x0, y0, x1, y1);
     }
-    u64 drawn = gs_uptime();
+    drawn = gs_uptime();
     gs_screen_show((u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0));
+    }
     if (timing) {
         u64 now = gs_uptime();
         if (started - t_last > 500) {        /* after a pause: count afresh from here, */
@@ -1702,6 +1745,7 @@ static void remove_window(int i)
     free_bar(w->bar);
     w->bar = NULL;
     damage(0, 0, (i32)screen.width, pts(BAR_H));
+    wsgpu_forget(i);                             /* before its shares go */
     for (int k = 0; k < 2; k++) {
         if (w->shares[k] > 0)
             gs_share_drop(w->shares[k]);
@@ -1840,6 +1884,7 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
     if (w->next_shares[0] > 0) {
         /* The first picture of a new size: the old pair goes (the program
          * has let go of it already, so it's freed now). */
+        wsgpu_forget(i);
         for (int k = 0; k < 2; k++) {
             gs_share_drop(w->shares[k]);
             w->shares[k] = w->next_shares[k];
@@ -1872,6 +1917,7 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         if (x + wd > (i32)w->w) wd = (i32)w->w - x;
         if (y + ht > (i32)w->h) ht = (i32)w->h - y;
         damage(inside_x(w) + x, inside_y(w) + y, wd, ht);
+        wsgpu_changed(i, x, y, wd, ht);
     }
     if (old >= 0 && old != w->shown)
         tell(w, WS_FREE, (u16)old, (i32)w->pair, 0, NULL, 0);
@@ -1948,6 +1994,7 @@ static void end_desktop(void)
     stop_saver();
     free(backdrop);
     backdrop = NULL;
+    wsgpu_stop();                        /* its pictures' memory back */
     if (have_screen)
         paint_all();
 }
@@ -2128,6 +2175,14 @@ static void badge_choose(int item)
         t_draw = t_show = t_worst = 0;
         timing_text[0] = '\0';
         damage(0, 0, (i32)screen.width, pts(BAR_H));
+    } else if (item == 4) {
+        gpu_on = !gpu_on;
+        if (!gpu_on)
+            wsgpu_stop();
+        t_since = gs_uptime();           /* Frame Times starts afresh */
+        t_frames = 0;
+        t_draw = t_show = t_worst = 0;
+        damage(0, 0, (i32)screen.width, (i32)screen.height);
     }
 }
 
@@ -2660,6 +2715,94 @@ static void draw_drag(i32 rx0, i32 ry0, i32 rx1, i32 ry1)
     }
 }
 
+/* ---- Drawing with the GPU (windowserver/gpu.c) ----
+ * The same picture as paint draws, stacked by the GPU: the desktop, then
+ * each window's inside and its frame and glow (kept pictures, drawn with
+ * Ink again only when they look different), then the bar and menus, then
+ * a drag. The whole screen is drawn (the GPU is quick), and the damaged
+ * area shown. */
+
+/* What a window's frame and glow look like: when this changes they're
+ * drawn again. */
+static u32 chrome_key(const struct window *w, bool is_front)
+{
+    u32 h = 2166136261u;
+#define MIX(v) (h = (h ^ (u32)(v)) * 16777619u)
+    MIX(w->w); MIX(w->h); MIX(is_front); MIX(w->alert); MIX(w->desktop_layer);
+    MIX(glow_colour); MIX(w->rules.step_w); MIX(w->rules.step_h); MIX(font != NULL);
+    for (const char *t = w->title; *t; t++) MIX(*t);
+    MIX(1);
+    for (const char *t = w->info; *t; t++) MIX(*t);
+    MIX(2);
+    for (const char *t = w->keys; *t; t++) MIX(*t);
+#undef MIX
+    return h | 1;                        /* never 0: that's "none" */
+}
+
+static void gpu_inside(const struct window *w, int i)
+{
+    if (w->shown < 0)
+        return;
+    struct gs_rect to = { (u32)inside_x(w), (u32)inside_y(w), w->w, w->h };
+    u32 r = w->desktop_layer || w->keys[0] ? 0 : (u32)pts((i32)CORNER);
+    u32 rt = w->alert ? (u32)pts((i32)CORNER) : 0;
+    wsgpu_inside(i, w->shown, w->shares[w->shown], w->pw, w->ph, &to, rt, r, w->desktop_layer, PANEL);
+}
+
+static bool overlay_busy;                /* a menu was in the overlay last time */
+
+static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
+{
+    if (!wsgpu_start(&screen))
+        return false;
+    float s = (float)scale();
+    wsgpu_begin(backdrop, backdrop_version, BACKGROUND);
+    if (desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
+        gpu_inside(&windows[desktop_layer], desktop_layer);
+    for (int k = 0; k < order_count; k++) {
+        int i = order[k];
+        const struct window *w = &windows[i];
+        bool is_front = i == front;
+        gpu_inside(w, i);
+        i32 ax, ay, aw, ah;
+        window_area(w, &ax, &ay, &aw, &ah);
+        struct gs_rect area = { (u32)ax, (u32)ay, (u32)aw, (u32)ah };
+        ink_canvas *c = wsgpu_chrome(i, chrome_key(w, is_front), &area);
+        if (c) {
+            float ox = ax / s, oy = ay / s;
+            draw_glow(c, w, ox, oy, is_front);
+            draw_frame(c, w, ox, oy, is_front);
+            draw_grip(c, w, ox, oy);
+            if (w->alert)
+                ring(c, w->x / s - ox, w->y / s - oy, frame_w(w) / s, frame_h(w) / s, CORNER, 0.8f, EDGE);
+            wsgpu_chrome_drawn(i);
+        }
+        wsgpu_chrome_draw(i, &area);
+    }
+
+    /* The bar and menus: drawn again only where damaged, and while no
+     * menu is open, only on the bar. */
+    bool busy = open_menu >= 0;
+    i32 oy1 = busy || overlay_busy ? y1 : (y1 < pts(BAR_H) ? y1 : pts(BAR_H));
+    overlay_busy = busy;
+    if (oy1 > y0) {
+        struct gs_rect r = { (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(oy1 - y0) };
+        ink_canvas *c = wsgpu_overlay(&r);
+        float ox = (float)x0 / s, oy = (float)y0 / s;
+        draw_bar(c, ox, oy, (float)screen.width / s);
+        draw_open(c, ox, oy);
+        wsgpu_overlay_drawn();
+    }
+    wsgpu_overlay_draw();
+    if ((drag.on || drag.sliding) && drag.pic)
+        wsgpu_drag(drag.number, drag.share, drag.list, (u32)drag.w, (u32)drag.h, drag.x, drag.y);
+    else
+        wsgpu_drag(0, 0, 0, 0, 0, 0, 0);
+    *drawn = gs_uptime();
+    struct gs_rect show = { (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0) };
+    return wsgpu_end(&show) && !wsgpu_failed();
+}
+
 /* The wheel goes to the window under the pointer, whether or not it's at
  * the front, and it stays where it is. Not while its program has a dialog
  * up (the dialog itself still scrolls). */
@@ -3164,6 +3307,20 @@ static void window_letter(const struct gs_message *m, u32 kind)
             saver_failures = 0;
             last_input = gs_uptime();
         }
+        return;
+    }
+    if (kind == WINDOWSERVER_END_SESSION) {
+        struct ws_end_session e;
+        if (!desktop || locked || m->length < sizeof(e) ||
+            !(gs_id_same(&m->from_user, &person.uid) || (m->from_who & GS_WHO_SYSTEM)))
+            return;
+        memcpy(&e, m->data, sizeof(e));
+        if (e.how == WS_END_LOG_OUT)
+            tell_login(LOGIN_LOG_OUT);
+        else if (e.how == WS_END_RESTART)
+            tell_login(LOGIN_RESTART);
+        else if (e.how == WS_END_SHUT_DOWN)
+            tell_login(LOGIN_SHUT_DOWN);
         return;
     }
     if (kind == WINDOWSERVER_SETTINGS || kind == WINDOWSERVER_SAVER_NOW) {

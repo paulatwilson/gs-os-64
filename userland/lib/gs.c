@@ -345,6 +345,7 @@ int  gs_gpu_picture(const struct gs_gpu_picture *p) { return (int)call(GS_CALL_G
 int  gs_gpu_drop(int picture)                  { return (int)call(GS_CALL_GPU, GS_GPU_DROP, (u64)picture, 0); }
 int  gs_gpu_upload(int picture, const struct gs_rect *a)   { return (int)call(GS_CALL_GPU, GS_GPU_UPLOAD, (u64)picture, (u64)a); }
 int  gs_gpu_download(int picture, const struct gs_rect *a) { return (int)call(GS_CALL_GPU, GS_GPU_DOWNLOAD, (u64)picture, (u64)a); }
+int  gs_gpu_show(int picture, const struct gs_rect *a)     { return (int)call(GS_CALL_GPU, GS_GPU_SHOW, (u64)picture, (u64)a); }
 int  gs_gpu_submit(const void *list, u32 bytes, int flags)
 {
     return (int)call4(GS_CALL_GPU, GS_GPU_SUBMIT, (u64)list, bytes, (u64)flags);

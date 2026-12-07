@@ -20,7 +20,9 @@
  *
  * See-through. Colours and dots are 0xAARRGGBB as in Ink: AA is how solid
  * (not premultiplied). A BGRX picture is always solid. `opacity` (0 to 1)
- * makes the whole picture more see-through still.
+ * makes the whole picture more see-through still. A picture Ink drew onto
+ * clear dots (0x00000000) comes out premultiplied: draw it with
+ * foundry_premultiplied(true).
  *
  * With no GPU, foundry_start says GS_ERR_NOT_FOUND: draw with Ink instead.
  *
@@ -47,12 +49,22 @@ void foundry_drop(int picture);
 int  foundry_upload(int picture, const struct gs_rect *area);
 int  foundry_download(int picture, const struct gs_rect *area);
 
-/* ---- A frame ---- */
+/* ---- A frame ----
+ * A rectangle on the target may hang off any side; off the left or top,
+ * its x or y is negative (an i32 in the u32). */
 void foundry_frame(int target);                 /* target needs GS_GPU_DRAW_INTO */
 void foundry_fill(const struct gs_rect *to, u32 colour);
 /* Draw `from` (NULL: all) of a picture into `to`, stretched to fit. */
 void foundry_picture(int picture, const struct gs_rect *from, const struct gs_rect *to,
                      float opacity);
+/* The same with rounded corners: the top two and the bottom two each
+ * have their own radius, in dots on the target (0: square). The edges
+ * are smooth. */
+void foundry_picture_rounded(int picture, const struct gs_rect *from, const struct gs_rect *to,
+                             float opacity, u32 top_radius, u32 bottom_radius);
+/* Pictures and colours from here on are premultiplied (true), or
+ * straight, as Ink mixes (false, the start). */
+void foundry_premultiplied(bool on);
 /* Stretched pictures: false (the start) keeps dots square and sharp, for
  * pixel art; true blends neighbouring dots, for smooth scaling. */
 void foundry_smooth(bool on);

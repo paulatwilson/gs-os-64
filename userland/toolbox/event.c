@@ -280,7 +280,40 @@ bool tb_has(int feature)
     return tbx_graphics;             /* text can't do any of them */
 }
 
+/* The menu choice the program is handling now (the last event it was
+ * given), for tbx_needs_desktop; NULL while it handles anything else. */
+static tb_menu *doing_menu;
+static int doing_item;
+
+/* A desktop-only call made in text (desktop-spec, "GUI-only features in
+ * text", Paul's choice B): made while the program handles a menu choice,
+ * the Toolbox says so and greys that item for the rest of the run; made
+ * at any other time (starting up, a timer), it's quietly ignored. */
+void tbx_needs_desktop(void)
+{
+    if (tbx_graphics || !doing_menu)
+        return;
+    tb_menu *m = doing_menu;
+    int item = doing_item;
+    doing_menu = NULL;
+    tb_set_item(m, item, tb_get_item(m, item) | TB_ITEM_DISABLED);
+    tb_alert(TB_NOTE, "This needs the desktop.", "OK");
+}
+
+static bool next_event(tb_event *e, u64 timeout_ms);
+
 bool tb_next_event(tb_event *e, u64 timeout_ms)
+{
+    doing_menu = NULL;
+    bool got = next_event(e, timeout_ms);
+    if (got && e->kind == TB_EVENT_MENU) {
+        doing_menu = e->menu;
+        doing_item = e->item;
+    }
+    return got;
+}
+
+static bool next_event(tb_event *e, u64 timeout_ms)
 {
     memset(e, 0, sizeof(*e));
     if (quit_given)                  /* asked to quit, and not cancelled */

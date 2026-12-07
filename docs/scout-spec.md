@@ -34,6 +34,9 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - Browse the boot volume in an ordinary Toolbox list. Return or **File → Open** opens the selected folder. **Jump** goes to Home, Apps, the volume root or the parent folder. Left and Backspace also go up.
 - From graphical Scout, Open launches a selected APP package or BIN through `gs_spawn_on_desktop`. From text Scout, the same list browses folders. Hidden entries are omitted.
 - Use a closed app when testing a launch. Reopening a running app depends on stage 6 step 5. Document opening, the desktop icon layer and starting Scout at login are later work.
+- **Stage 7, bit 2 (7 Dec 2026):** File > Duplicate (the system key and D; also in the right-click menu) makes "name copy" beside the item; Jump > System; View > Show Hidden Files, one switch for all windows, kept in Scout.ini as `show hidden`; Special > Restart and Shut Down through `gs_end_session`. See desktop-spec, "Stage 7: what's left".
+- **Stage 7, bit 3 (7 Dec 2026):** an Edit menu on the desktop: Select All (the system key and A) picks every row of the front window or every Desktop folder item; Undo, Cut, Copy and Paste are greyed for now.
+- **Opening documents (stage 7, bit 1, 7 Dec 2026):** a document opens in the first app whose package.info `opens` line lists its type, looking in Home/Apps, then /Apps, then System/Utilities, by name in each (libgs `gs_app_for_type`). If none does, Scout says "No app opens WAV files." See desktop-spec, "Stage 7: what's left".
 - Verified on 6 December 2026 in local QEMU on a fresh test disk with Scout manually packaged. Opened Scout from the GUI launch command, browsed from the volume root into Apps with Return, and launched GS Edit with Ctrl-Option-O. Also browsed into Apps and back from the text shell.
 
 ## List and icon views
