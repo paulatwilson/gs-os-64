@@ -22,6 +22,7 @@
  * screen, whatever the person's mode, until the desktop exists). */
 
 #include "gs.h"
+#include "systemlog.h"
 #include "accounts.h"
 #include "settings.h"
 #include "loginwindow.h"
@@ -706,6 +707,17 @@ static bool session_letters(const struct account *a)
     return end;
 }
 
+/* The kernel stopped last time and no admin has looked at its report
+ * yet (logkeeper keeps the list: docs/system-log-spec.md). */
+static void crash_note(void)
+{
+    char path[512];
+    struct gs_file_info info;
+    gs_log_path(GS_LOG_UNSEEN, path, sizeof(path));
+    if (gs_info(path, &info) == GS_OK && info.size > 0)
+        printf(C_YELLOW "  GS/OS 64 stopped last time: see System/Logs" C_RESET "\n");
+}
+
 static void session(struct account *a, int index, int count)
 {
     char home[512], root[300], path[700];
@@ -740,6 +752,7 @@ static void session(struct account *a, int index, int count)
         print_date(a->last_login);
         printf(C_RESET "\n");
     }
+    crash_note();
     /* Desktop mode shows Scout and leaves this shell on the serial line.
      * CLI mode uses GS/Term when there is a screen. */
     struct gs_screen_info display;
@@ -761,9 +774,13 @@ static void session(struct account *a, int index, int count)
     strlcpy(who.name, a->name, sizeof(who.name));
     strlcpy(who.home, home, sizeof(who.home));
 
-    /* The task menu, waiting for Ctrl-T. */
+    /* The task menu, waiting for Ctrl-T; in a Desktop session it opens
+     * the Task Manager window instead (desktop-spec, question 101). */
     path_join(path, sizeof(path), root, "System/taskmenu");
-    start_as(path, "taskmenu", &who);
+    char *task_args[] = { "taskmenu", desktop ? "--desktop" : "--wait", NULL };
+    int task_id = gs_spawn_as(path, 2, task_args, &who);
+    if (task_id < 0)
+        printf(C_RED "  Couldn't start taskmenu: %s" C_RESET "\n", gs_error_text(task_id));
 
     /* The Scrap, for copy and paste; logging out ends it, emptying it.
      * It has no console: it prints nothing and reads no keys. */

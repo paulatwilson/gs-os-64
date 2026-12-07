@@ -22,6 +22,8 @@
 struct gs_names_where {
     char commands[GSNAMES_PATH_MAX];     /* /Main Drive/System/Commands */
     char utilities[GSNAMES_PATH_MAX];    /* /Main Drive/System/Utilities */
+    char control_panel[GSNAMES_PATH_MAX]; /* /Main Drive/System/Utilities/Control Panel,
+                                            read as part of Utilities (desktop-spec, question 99) */
     char apps[GSNAMES_PATH_MAX];         /* /Main Drive/Apps */
     char home_apps[GSNAMES_PATH_MAX];    /* Home/Apps, in full */
     char system_list[GSNAMES_PATH_MAX];  /* /Main Drive/System/Names */

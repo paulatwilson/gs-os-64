@@ -151,7 +151,14 @@ struct gsfs_super {
     uint8_t  moving[16];
     uint8_t  moving_folder[16];
     uint64_t moving_slot;
-    uint8_t  reserved[464 - sizeof(struct gs_builtin_ids) - sizeof(struct gsfs_fork) - 48];
+    /* The crash area (docs/system-log-spec.md): blocks the volume keeps
+     * back, in no folder, so they never move. When the kernel stops, it
+     * writes its crash report here with the polled disk driver; the next
+     * start-up hands it to logkeeper. Set aside by mkvol (crash-area);
+     * all zeros on a disk that has none. Paul's choice, 7 Dec 2026. */
+    uint64_t crash_start;
+    uint64_t crash_blocks;
+    uint8_t  reserved[464 - sizeof(struct gs_builtin_ids) - sizeof(struct gsfs_fork) - 64];
     struct gsfs_entry root;                         /* the volume's root folder */
 };
 
@@ -178,5 +185,22 @@ _Static_assert(sizeof(struct gsfs_fork) == 88, "fork size");
 _Static_assert(sizeof(struct gsfs_entry) == GSFS_ENTRY_SIZE, "entry size");
 _Static_assert(sizeof(struct gsfs_super) == 1024, "super size");
 _Static_assert(sizeof(struct gsfs_overflow) == GSFS_BLOCK_SIZE, "overflow size");
+
+/* The crash report at the start of the crash area. The text follows the
+ * header, up to the end of the area. `count` is how many reports have been
+ * written since one was last taken: more than 1 means it stopped again
+ * before the last one was saved (only the newest is kept). */
+#define GSFS_CRASH_MAGIC   "GSCRASH1"
+#define GSFS_CRASH_BLOCKS  16           /* 64 KB */
+
+struct gsfs_crash_head {
+    char     magic[8];                  /* GSFS_CRASH_MAGIC while a report waits; zeros once taken */
+    uint32_t count;
+    uint32_t length;                    /* bytes of text after this header */
+    uint64_t time;                      /* when it stopped, seconds since 1970 */
+    uint64_t uptime_ms;                 /* how long it had been running */
+    uint8_t  reserved[32];
+};
+_Static_assert(sizeof(struct gsfs_crash_head) == 64, "crash head size");
 
 #endif

@@ -17,6 +17,7 @@ void gs_names_where(struct gs_names_where *w)
 
     path_join(w->commands, sizeof(w->commands), root, "System/Commands");
     path_join(w->utilities, sizeof(w->utilities), root, "System/Utilities");
+    path_join(w->control_panel, sizeof(w->control_panel), root, "System/Utilities/Control Panel");
     path_join(w->apps, sizeof(w->apps), root, "Apps");
     path_join(w->system_list, sizeof(w->system_list), root, "System/Names");
     path_join(w->home_apps, sizeof(w->home_apps), home, "Apps");
@@ -100,8 +101,8 @@ bool gs_names_system_stale(void)
 {
     struct gs_names_where w;
     gs_names_where(&w);
-    const char *folders[] = { w.commands, w.utilities, w.apps };
-    return gs_names_stale(w.system_list, folders, 3);
+    const char *folders[] = { w.commands, w.utilities, w.control_panel, w.apps };
+    return gs_names_stale(w.system_list, folders, 4);
 }
 
 bool gs_names_home_stale(void)
@@ -159,9 +160,9 @@ int gs_names_update_system(const struct gsnames_report *r, int *new_clashes)
 {
     struct gs_names_where w;
     gs_names_where(&w);
-    const char *folders[] = { w.commands, w.utilities, w.apps };
-    const int places[] = { GSNAMES_COMMANDS, GSNAMES_UTILITIES, GSNAMES_APPS };
-    return update(w.system_list, folders, places, 3, NULL, r, new_clashes);
+    const char *folders[] = { w.commands, w.utilities, w.control_panel, w.apps };
+    const int places[] = { GSNAMES_COMMANDS, GSNAMES_UTILITIES, GSNAMES_UTILITIES, GSNAMES_APPS };
+    return update(w.system_list, folders, places, 4, NULL, r, new_clashes);
 }
 
 int gs_names_update_home(const struct gsnames_report *r, int *new_clashes)
@@ -273,6 +274,7 @@ int gs_names_find(const char *name, char *path, usize size, struct gs_names_trou
         found = s.field[GSNAMES_F_PATH];
     } else if (!sys && (in_folder(w.commands, name, path, size) ||
                         in_folder(w.utilities, name, path, size) ||
+                        in_folder(w.control_panel, name, path, size) ||
                         in_folder(w.apps, name, path, size))) {
         close_lists(sys, home);
         return GS_OK;
@@ -338,6 +340,7 @@ void gs_names_each(void (*fn)(void *ctx, const char *name), void *ctx,
     } else {
         each_in_folder(w.commands, NULL, fn, ctx);
         each_in_folder(w.utilities, NULL, fn, ctx);
+        each_in_folder(w.control_panel, NULL, fn, ctx);
         each_in_folder(w.apps, NULL, fn, ctx);
     }
     if (home) {
@@ -616,8 +619,8 @@ int gs_app_for_type(const char *type, char *app, usize size)
         return GS_ERR_NOT_FOUND;
     struct gs_names_where w;
     gs_names_where(&w);
-    const char *folders[] = {w.home_apps, w.apps, w.utilities};
-    for (int i = 0; i < 3; i++)
+    const char *folders[] = {w.home_apps, w.apps, w.utilities, w.control_panel};
+    for (int i = 0; i < 4; i++)
         if (app_in_folder(folders[i], type, app, size))
             return GS_OK;
     return GS_ERR_NOT_FOUND;

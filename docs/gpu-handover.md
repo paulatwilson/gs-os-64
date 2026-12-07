@@ -168,3 +168,28 @@ Nothing is committed. `hard-disk.img` wasn't rebuilt (GS/OS was running on it): 
 ## Still to decide
 
 - How much of Ink moves to the GPU, and when.
+
+## Step 4: Ink's kept pictures (started 7 Dec 2026)
+
+Split into testable bits:
+
+1. **A program's GPU drawing reaches the screen with no copy.** Done and tested (below).
+2. **Oceanus:** measure its frame first (ground, buildings, moving parts, panels), then three layers: Ink draws the ground into one picture, the GPU stacks the buildings (kept pictures, `sm_blit` becomes one rectangle), Ink draws the moving parts and panels into a see-through picture on top. Frame Times before and after.
+3. **Then move the next biggest cost** to the GPU (probably the ground, as kept tiles), only if the numbers say so.
+4. **Rex Rocket's sprites,** the same way.
+5. **Docs.**
+
+Decided (Paul, 7 Dec 2026):
+- **Lending (B over copying back):** the program lends its window's GPU picture to the window server: no copies. Copying back (DOWNLOAD, then the window server uploads) was turned down: two copies a frame, and reading back from the Mac's GPU is slow.
+- **How: same share, same picture (A, an access rule, no new call).** Equally fast as an explicit GS_GPU_LEND call: lending happens once per window or resize, never per frame.
+- **Oceanus: C.** Three layers now, then move pieces to the GPU one at a time, measured.
+
+### Bit 1: lending, done and tested (7 Dec 2026)
+
+- **Kernel** (`kernel/core/gpu.c`): `struct picture` keeps `offset`, `use` and `lent`. In `make_picture`, a picture asked for with `GS_GPU_DRAW_FROM` only, of the same share, offset and size as another program's picture made with `GS_GPU_DRAW_INTO | GS_GPU_DRAW_FROM`, is that picture (it must hold the share too; it's pinned for it). The borrower's UPLOAD and DOWNLOAD say `GS_ERR_DENIED` (so the window server's uploads of a lent inside do nothing), and SHOW says not found. `drop` only detaches while others still hold it (`holders_of`); the last one drops it.
+- **Hardware layer:** `hal_gpu_picture_lend(ctx, id, attach)` in `hal.h`; QEMU: CTX_ATTACH_RESOURCE / CTX_DETACH_RESOURCE (`kernel/hal/qemu-virt/gpu.c`).
+- **API:** "Lending" in the GPU notes of `common/include/gs_api.h`.
+- **The window server and Toolbox: no changes.** A program makes GPU pictures of `w.shares[0]` and `[1]` (offset 0, `w.width` by `w.height`, row `w.width * 4`, both uses) **before the first `gs_window_show`**, and again after each resize before showing the new pair. Then it draws with `foundry_frame(pic[b])` ... `foundry_frame_done()` and calls `gs_window_show` as usual.
+- **Test:** `userland/apps/lendtest.c` (TEST ONLY, not in the Makefile's disk list: add it to a throwaway disk with `build/tools/mkvol app <disk> "Apps/Lend Test" build/programs/lendtest lendtest lendtest "..."`). It draws 200 bouncing balls, a red square top left, a green one bottom right. Its memory stays black, so a black window would mean no lending.
+- **Results:** the window shows the GPU drawing, the right way up, animating. Opened and closed 8 times: free memory back to 378 MB each time. No "Unknown opcode" or "Illegal" in the serial log.
+- **Testing tips:** `desk3d.py` needs a fresh disk each run (it expects first-time setup). After it, log in on screen with `type_('pass1')`; the serial line is already logged in, so `send('open "/Main Drive/Apps/..."')` works. New windows cascade 48 dots each time: click the close box at `(117 + 48n, 117 + 48n)`; `meta_l-w` didn't close it (the window opened from the serial line isn't at the front).

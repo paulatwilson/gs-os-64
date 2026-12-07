@@ -151,6 +151,10 @@ int tb_alert(int kind, const char *message, const char *buttons)
 {
     if (kind < TB_NOTE || kind > TB_STOP)
         kind = TB_NOTE;
+    /* Stop alerts are kept in the system log too (design-notes, Alerts;
+     * Paul's choice, 7 Dec 2026). The log says which program it was. */
+    if (kind == TB_STOP && message)
+        gs_log_warning("Stop alert: %s", message);
     alert.kind = kind;
     alert.message = message;
     alert.count = 0;

@@ -124,7 +124,7 @@ static void draw_name(void)
     if (!font) {
         /* Ada.64 is the system font, so there's nothing to fall back on:
          * the screen just goes without its name, and says why. */
-        printf(C_GREY "  [bootscreen] %s %s, so the name isn't shown" C_RESET "\n", FONT_PATH, why);
+        gs_log_printf(GS_LOG_INFO, C_GREY "  [bootscreen] %s %s, so the name isn't shown" C_RESET "\n", FONT_PATH, why);
         return;
     }
     const char *name = "GS/OS 64";
@@ -329,7 +329,7 @@ static u64 start_chime(void)
     struct gs_file_info info;
     if (err == GS_ERR_NOT_FOUND && gs_info(path, &info) == GS_OK)
         return CHIME_MS;                   /* no sound card: quietly silent */
-    printf(C_GREY "  [bootscreen] the chime can't play: %s" C_RESET "\n", gs_error_text(err));
+    gs_log_printf(GS_LOG_WARNING, C_GREY "  [bootscreen] the chime can't play: %s" C_RESET "\n", gs_error_text(err));
     return CHIME_MS;
 }
 
@@ -343,14 +343,14 @@ int main(int argc, char **argv)
     if (err == GS_ERR_NOT_FOUND)
         return 0;                      /* no screen: text only */
     if (err) {
-        printf(C_RED "  [bootscreen] can't use the screen: %s" C_RESET "\n", gs_error_text(err));
+        gs_log_printf(GS_LOG_WARNING, C_RED "  [bootscreen] can't use the screen: %s" C_RESET "\n", gs_error_text(err));
         return 1;
     }
     /* Open the letterbox straight away, so init's messages wait here
      * while we draw. */
     int box = gs_box_open(BOOTSCREEN_BOX, GS_POST_SYSTEM);
     if (box < 0)
-        printf(C_RED "  [bootscreen] can't open its letterbox: %s" C_RESET "\n", gs_error_text(box));
+        gs_log_printf(GS_LOG_WARNING, C_RED "  [bootscreen] can't open its letterbox: %s" C_RESET "\n", gs_error_text(box));
 
     ink_canvas_init(&canvas, (u32 *)screen.pixels, (int)screen.width, (int)screen.height,
                     (int)(screen.row_bytes / 4), (int)screen.scale);

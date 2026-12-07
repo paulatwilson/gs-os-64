@@ -336,7 +336,7 @@ int main(void)
 {
     int box = gs_box_open(MUSICSHOP_BOX, GS_POST_ANYONE);
     if (box < 0) {
-        printf("  [musicshop] can't open its letterbox: %s\n", gs_error_text(box));
+        gs_log_printf(GS_LOG_WARNING, "  [musicshop] can't open its letterbox: %s\n", gs_error_text(box));
         return 1;
     }
     gs_box_bell(box, BELL_BOX);

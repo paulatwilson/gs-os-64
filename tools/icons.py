@@ -297,6 +297,13 @@ cols = {"system": B, "apps": O, "documents": P, "games": G, "music": R, "picture
         "desktop": B, "startup": R, "settings": P, "commands": GR3, "common": BEIGE}
 for k in gl:
     svg("folder-" + k, f"{k.title()} folder", folder(cols[k], gl[k]))
+# Control Panel (System/Utilities/Control Panel): three sliders, as on a
+# mixing desk, in the System blue
+def slider(x, knob):
+    return (f'<rect x="{x-1.3}" y="27" width="2.6" height="20" rx="1.3" fill="{INK}"/>'
+            f'<rect x="{x-4}" y="{knob-2.6}" width="8" height="5.2" rx="1.6" fill="{INK}"/>'
+            f'<rect x="{x-2.4}" y="{knob-0.7}" width="4.8" height="1.4" rx="0.7" fill="{light(B,0.55)}"/>')
+svg("folder-control-panel", "Control Panel folder", folder(B, slider(23, 41) + slider(32, 31) + slider(41, 37)))
 
 # ======================================================================
 # Drives: one for each kind, each with its own colour
@@ -496,5 +503,10 @@ svg("doc-settings", "Settings file",
     f'<path d="M11,8 Q11,5 14,5 H50 Q53,5 53,8 V15 H11 Z" fill="{B}"/>'
     f'<circle cx="17" cy="10" r="2" fill="{light(B,0.5)}"/><rect x="22" y="9" width="16" height="2.4" rx="1.2" fill="{light(B,0.5)}"/>'
     + switch(20, True) + switch(30, False) + switch(40, True) + switch(50 - 1, False))
+
+# Log Viewer (Paul's pick, sketch B, 7 Dec 2026): a dark log with grey
+# lines and a yellow warning, and a magnifying glass over a red line. The
+# lens is a rounded square, as round shapes are for people's pictures.
+svg("app-logviewer", "Log Viewer", '''<rect x="7" y="7" width="49" height="47" rx="5" fill="#1c1c24"/><rect x="4" y="4" width="49" height="47" rx="5" fill="#3a3a46"/><rect x="4" y="4" width="49" height="3" rx="1.5" fill="#5a5a6a"/><rect x="9" y="12" width="20" height="3" rx="1.5" fill="#9aa0a8"/><rect x="9" y="19" width="30" height="3" rx="1.5" fill="#9aa0a8"/><rect x="9" y="26" width="14" height="3" rx="1.5" fill="#FDB827"/><rect x="9" y="33" width="24" height="3" rx="1.5" fill="#9aa0a8"/><rect x="9" y="40" width="18" height="3" rx="1.5" fill="#9aa0a8"/><path d="M45,47 L50,42 L61,53 Q62,54 61,55 L58,58 Q57,59 56,58 Z" fill="#963D97"/><rect x="26" y="20" width="27" height="27" rx="9" fill="#9aa0a8"/><rect x="30" y="24" width="19" height="19" rx="6" fill="#f3f2ec"/><rect x="33" y="31" width="13" height="5" rx="2.5" fill="#E03A3E"/><rect x="30" y="24" width="19" height="3" rx="1.5" fill="#ffffff" opacity="0.6"/>''')
 
 print("ok")

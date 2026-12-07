@@ -56,7 +56,7 @@ int main(int argc, char **argv)
             struct hk_report r;
             housekeep(root, &opt, &r);
             if (r.files_fixed || r.bytes_given_back)
-                printf(C_GREY "\n  [Tidy] %lu file%s made whole, %lu KB given back" C_RESET "\n",
+                gs_log_printf(GS_LOG_INFO, C_GREY "\n  [Tidy] %lu file%s made whole, %lu KB given back" C_RESET "\n",
                        r.files_fixed, r.files_fixed == 1 ? "" : "s", r.bytes_given_back / 1024);
         }
         last_idle = idle_ticks();

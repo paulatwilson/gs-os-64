@@ -10,8 +10,15 @@
  * may see: admins see everything, others their own programs. The screen
  * underneath is put back as it was afterwards.
  *
- * This is the first real Toolbox program. In Phase 4 the same program
- * becomes the Task Manager window on the desktop. */
+ * This is the first real Toolbox program.
+ *
+ * On the desktop it's Task Manager (desktop-spec, "Stage 8", question
+ * 101): the same program, packaged as System/Utilities/Control Panel/
+ * Task Manager, opened in a window of its own. Login starts the waiting
+ * one with --desktop in a Desktop session; then Ctrl-T (in a GS Term
+ * window) or the system key and T (the window server types Ctrl-T for
+ * it) opens the Task Manager window, or brings it forward, instead of
+ * popping up over a console nobody sees. */
 
 #include "toolbox.h"
 
@@ -145,9 +152,12 @@ static void refresh_data(void)
     tb_set_text(activity[6], b);
 }
 
+static bool windowed;          /* Task Manager, in a desktop window */
+
 static void build_window(void)
 {
-    win = tb_new_window("GS/OS 64 Tasks", LIST_ROWS, WIDTH, TB_WINDOW_FLOATING | TB_WINDOW_CLOSE);
+    win = windowed ? tb_new_window("Task Manager", LIST_ROWS, WIDTH, TB_WINDOW_CLOSE) :
+                     tb_new_window("GS/OS 64 Tasks", LIST_ROWS, WIDTH, TB_WINDOW_FLOATING | TB_WINDOW_CLOSE);
     tabs = tb_new_tabs(win, TB_TITLE_BAR, 0, "Tasks|Shells|Activity");
 
     static const int task_widths[] = { 18, 14, 0 };
@@ -182,7 +192,8 @@ static void show_view(int v)
     tb_set_value(tabs, v);
     char title[40];
     snprintf(title, sizeof(title), "GS/OS 64 %s", view_names[v]);
-    tb_set_title(win, title);
+    if (!windowed)
+        tb_set_title(win, title);
     tb_show_control(task_list, v == VIEW_TASKS);
     tb_show_control(shell_list, v == VIEW_SHELLS);
     for (int i = 0; i < ACTIVITY; i++) {
@@ -204,6 +215,10 @@ static void show_error(int err)
 /* A key no control used. */
 static void key(int k)
 {
+    if (k == GS_KEY_ESCAPE && windowed) {   /* a pop-up closes on Esc by itself */
+        tb_quit();
+        return;
+    }
     if (k == 's' || k == 'S') {
         char msg[96];
         if (view == VIEW_TASKS && count) {
@@ -236,15 +251,40 @@ static void key(int k)
     }
 }
 
+/* Ctrl-T in a Desktop session: the Task Manager window (one copy: a
+ * running one is brought forward). */
+static void open_task_manager(void)
+{
+    struct gs_volume_info v;
+    char path[300];
+    if (gs_volume(&v) != GS_OK)
+        return;
+    snprintf(path, sizeof(path), "/%s/System/Utilities/Control Panel/Task Manager", v.name);
+    char *args[] = { path, NULL };
+    gs_spawn_on_desktop(path, 1, args);
+}
+
 int main(int argc, char **argv)
 {
-    (void)argc;
-    (void)argv;
+    /* Login's: --wait (waits for Ctrl-T) or --desktop (the same, opening
+     * the window). Without either (Task Manager opened, or its name typed)
+     * it shows once and ends. */
+    windowed = gs_on_desktop();
+    bool desktop_session = argc >= 2 && strcmp(argv[1], "--desktop") == 0;
+    bool waiting = desktop_session || (argc >= 2 && strcmp(argv[1], "--wait") == 0);
 
     for (;;) {
-        gs_wait_hotkey();
-        if (!tb_start_popup())
-            continue;                /* another pop-up has the screen */
+        if (waiting) {
+            gs_wait_hotkey();
+            if (desktop_session) {
+                open_task_manager();
+                continue;
+            }
+            if (!tb_start_popup())
+                continue;            /* another pop-up has the screen */
+        } else if (!tb_start()) {
+            return 1;
+        }
         if (!win)
             build_window();
         switch_to = 0;
@@ -279,5 +319,7 @@ int main(int argc, char **argv)
         tb_end();
         if (switch_to)
             gs_console(GS_CONSOLE_SWITCH, switch_to);
+        if (!waiting)
+            return 0;
     }
 }

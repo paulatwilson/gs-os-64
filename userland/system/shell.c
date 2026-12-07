@@ -899,8 +899,9 @@ static int run(int argc, char **argv)
 {
     const char *name = argv[0];
 
-    /* The only built-ins: they change the shell itself. */
-    if (strcmp(name, "logout") == 0 || strcmp(name, "log") == 0) {
+    /* The only built-ins: they change the shell itself. logout's short
+     * name is bye: "log" opens the Log Viewer (Paul's choice, 7 Dec 2026). */
+    if (strcmp(name, "logout") == 0 || strcmp(name, "bye") == 0) {
         if (scripted) {
             printf(C_RED "logout can't be used in a script" C_RESET "\n");
             return 1;

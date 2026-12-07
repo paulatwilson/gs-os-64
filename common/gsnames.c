@@ -87,7 +87,7 @@ static void say(const struct gsnames_report *r, bool is_new, const char *fmt, ..
 /* ---- The rules ---- */
 
 static const char *const reserved[] = {
-    "prefix", "pre", "home", "hom", "exit", "logout", "log", NULL
+    "prefix", "pre", "home", "hom", "exit", "logout", "bye", NULL
 };
 
 bool gsnames_reserved(const char *name)

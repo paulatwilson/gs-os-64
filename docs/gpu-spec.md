@@ -110,7 +110,7 @@ Changes in `windowserver.c` stay small and add-only (other sessions edit it). Mo
 1. **Kernel and hardware layer:** `GS_CALL_GPU` and `hal_gpu_*` for QEMU. A small test program draws a few coloured rectangles. Screenshot.
 2. **Foundry:** pictures, rectangles, opacity. The test program draws a picture made with Ink, stretched and see-through.
 3. **The window server:** windows stacked by the GPU. Frame Times numbers for Paul.
-4. **Ink's kept pictures:** Oceanus' buildings and Rex Rocket's sprites drawn by the GPU.
+4. **Ink's kept pictures:** Oceanus' buildings and Rex Rocket's sprites drawn by the GPU. A program's GPU-drawn window is lent to the window server, no copies (`gs_api.h`, "Lending"; bit 1 done 7 Dec 2026, see gpu-handover).
 5. **The Pi:** V3D and HVS behind the same `hal_gpu_*`.
 6. **3D:** triangles and depth, for Oceanus phase 4.
 

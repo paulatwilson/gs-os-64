@@ -206,6 +206,14 @@ int hal_gpu_picture_drop(u32 ctx, u32 id)
     return send(CMD_RESOURCE_UNREF, 0, sizeof(struct resource_only), NULL, 0, false);
 }
 
+int hal_gpu_picture_lend(u32 ctx, u32 id, bool attach)
+{
+    memset(&cmd, 0, sizeof(cmd));
+    cmd.res.resource_id = id;
+    return send(attach ? CMD_CTX_ATTACH_RESOURCE : CMD_CTX_DETACH_RESOURCE, ctx,
+                sizeof(struct resource_only), NULL, 0, false);
+}
+
 static int transfer(u32 type, u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h, bool fence)
 {
     if (id >= ROWS_KEPT || !row_bytes_of[id])

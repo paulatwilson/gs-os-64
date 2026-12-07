@@ -69,6 +69,7 @@ enum {
     GS_CALL_ENTRY_INFO  = 49,   /* inspect the final directory entry */
     GS_CALL_REAL_PATH   = 50,   /* (path, buffer, size), following JumpLinks */
     GS_CALL_GPU         = 51,   /* (GS_GPU_..., ...): the graphics card's 3D engine, see below */
+    GS_CALL_LOG         = 52,   /* (GS_LOG_..., ...): the system log, see below */
     GS_CALL_COUNT
 };
 
@@ -428,6 +429,14 @@ enum {
  *     it. On a card that reads memory directly (the Pi) both do little.
  *   - SHOW: the screen's owner (the window server) puts a picture it
  *     drew with the GPU on the screen, with no copy through memory.
+ *   - Lending: if a program makes a picture of a share to draw into
+ *     and from (GS_GPU_DRAW_INTO | GS_GPU_DRAW_FROM), and another
+ *     program holding that share makes a picture of it (same offset and
+ *     size, GS_GPU_DRAW_FROM only), it gets the same
+ *     picture, not a copy. So a program draws its window with the GPU,
+ *     and the window server stacks it with no copy through memory. The
+ *     borrower can only draw from it: its UPLOAD and DOWNLOAD say
+ *     GS_ERR_DENIED. Make the picture before the window's first SHOW.
  *   - Everything is let go when the program ends. */
 #define GS_GPU_INFO        1         /* (struct gs_gpu_info *): anyone; GS_ERR_NOT_FOUND with no GPU */
 #define GS_GPU_OPEN        2         /* (): make this program's context; again is fine */
@@ -456,6 +465,48 @@ enum {
 #define GS_GPU_PICTURES    64        /* pictures one program may hold */
 #define GS_GPU_LIST_MAX    (64u * 1024)   /* bytes in one command list */
 #define GS_GPU_SIZE_MAX    8192      /* widest or tallest picture */
+
+/* ---- The system log (GS_CALL_LOG, kernel/core/log.c; docs/system-log-spec.md) ----
+ * The kernel keeps the last 64 KB of lines in memory: its own start-up
+ * lines (everything kprintf prints, colour codes taken out), programs'
+ * lines (GS_LOG_WRITE) and programs that crashed. Each line has a number
+ * that only goes up, so a reader asks for the lines from a number on and
+ * misses nothing (a jump in the numbers means the oldest were pushed out).
+ * logkeeper copies them to System/Logs/System Log.
+ *   - WRITE: any program. A program that isn't a system program has
+ *     GS_LOG_APP set on its lines, so it can't pass as the system.
+ *   - READ, CRASH: system programs, and admins with admin on (addo).
+ *   - TAKE, TEST: system programs only. */
+#define GS_LOG_WRITE      1          /* (text, length, GS_LOG_INFO or _WARNING): one line; longer
+                                        than GS_LOG_TEXT_MAX is cut; newlines become spaces */
+#define GS_LOG_READ       2          /* (buffer, size, from): whole struct gs_log_line records,
+                                        numbers from `from` on -> bytes given (0: none yet) */
+#define GS_LOG_CRASH      3          /* (buffer, size): the crash report waiting from the
+                                        last time the kernel stopped (struct gsfs_crash_head,
+                                        then its text) -> bytes given, 0 if none waits */
+#define GS_LOG_TAKE       4          /* (): the report is saved, clear its mark on the disk */
+#define GS_LOG_CRASH_TEST 5          /* (): stop the kernel on purpose, to test crash reports */
+
+#define GS_LOG_INFO       0          /* gs_log_line.kind */
+#define GS_LOG_WARNING    1
+#define GS_LOG_CRASHED    2          /* a program crashed (written by the kernel only) */
+
+#define GS_LOG_KERNEL     0x01       /* gs_log_line.flags: from the kernel itself */
+#define GS_LOG_APP        0x02       /* from a program that isn't a system program */
+
+#define GS_LOG_TEXT_MAX   400
+#define GS_LOG_RING       (64u * 1024)
+
+struct gs_log_line {         /* records follow each other, each `size` bytes (a multiple of 8) */
+    u16  size;
+    u8   kind;               /* GS_LOG_INFO, _WARNING, _CRASHED */
+    u8   flags;              /* GS_LOG_KERNEL, GS_LOG_APP */
+    i32  task;               /* the task's id; 0 for the kernel */
+    u64  number;             /* 1, 2, 3...: never reused this start-up */
+    u64  ms;                 /* milliseconds since start-up */
+    char from[24];           /* "kernel", or the task's name */
+    char text[];             /* ends with a 0 */
+};
 
 /* ---- Power ---- */
 #define GS_POWER_SHUTDOWN  1

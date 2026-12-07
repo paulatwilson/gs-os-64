@@ -449,8 +449,10 @@ void tb_list_icon_grid(tb_control *list, bool on);
  * one row, keeping the rest. Each gives TB_EVENT_SELECT. tb_get_value is
  * the row last clicked or moved to; tb_set_value, and the arrows, pick
  * just that row. A click on a row already picked keeps the others picked
- * until the button's let go, so they can be dragged together. Text has
- * no mouse, so there only one row is ever picked. Fewer rows than before
+ * until the button's let go, so they can be dragged together. From the
+ * keyboard, in text and on the desktop, Shift with Up, Down, Page Up,
+ * Page Down, Home or End stretches the pick from where it started, as a
+ * Shift-click does (Paul's choice, 7 Dec 2026). Fewer rows than before
  * (tb_list_set_count) picks just the value's row again.
  * tb_list_picked works on every list: without several, only the value's
  * row is picked. */

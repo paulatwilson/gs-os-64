@@ -3194,6 +3194,16 @@ static void desktop_key(u16 code, const u32 *chars, int n)
             open_bar();
         return;
     }
+    /* The system key and T (Ctrl-Option-T on a Mac): Task Manager. Typed
+     * as Ctrl-T, the task menu's key, which in a Desktop session opens its
+     * window (desktop-spec, "Stage 8", question 101). */
+    if (code == 0x17 && command && !(mods & GS_MOD_SHIFT)) {
+        if (open_menu >= 0)
+            close_menus();
+        char t = GS_KEY_TASK_MENU;
+        gs_console_type(&t, 1);
+        return;
+    }
     if (open_menu < 0) {
         if (front >= 0)
             tell(&windows[front], WS_KEY, code, 0, 0, chars, n);

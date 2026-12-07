@@ -776,6 +776,29 @@ int tbw_key(int key, tb_event *e)
         default:
             to = -100;
         }
+        if (to != -100 && f->several && (key & GS_KEY_SHIFT) && base != GS_KEY_LEFT &&
+            base != GS_KEY_RIGHT && f->count > 0) {
+            /* Shift and a move stretches the pick from where it started,
+             * in text as on the desktop (Paul's choice, 7 Dec 2026), as a
+             * Shift-click does. */
+            if (to >= f->count) to = f->count - 1;
+            if (to < 0) to = 0;
+            int from = f->anchor >= 0 && f->anchor < f->count ? f->anchor : f->value;
+            int lo = from < to ? from : to, hi = from < to ? to : from;
+            for (int i = 0; i < f->count; i++)
+                tb_list_pick(f, i, i >= lo && i <= hi);
+            f->anchor = from;
+            if (to == f->value)
+                return 1;
+            f->value = to;
+            f->last_click = 0;
+            tbx_invalidate();
+            e->kind = TB_EVENT_SELECT;
+            e->control = f;
+            e->window = w;
+            e->item = f->value;
+            return 2;
+        }
         if (to != -100) {
             int was = f->value;
             tb_set_value(f, to);

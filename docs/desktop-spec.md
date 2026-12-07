@@ -1633,6 +1633,37 @@ Checked against Scout (scout-spec; design-notes, "Scout, folders and Bin"). Alre
 
 **Later** (not stage 7): Find; Eject and more disks (GS/OS sees one drive today); telling the drive's kind for its icon; folder colours (by what's inside, and picked by the person, with colour in Get Info); recent folders in Jump; Undo in Scout.
 
+## Stage 8: Control Panel, Task Manager and alerts (7 Dec 2026)
+
+Checked against design-notes ("System menu", "Task Manager", "Control Panel", "Alerts"). Done: the three alerts (Note, Caution, Stop; the default ring; Return and Esc; text boxes in CLI); System Settings with five panels; the Ctrl-T task menu in text. Partly: the badge menu (Log Out, Restart, Shut Down, Frame Times, the GPU switch; not About, Control Panel, System Info, Running, Task Manager, Switch to CLI); the Control Panel (one app, five panels; designed as nine small panel programs). Not done: a Task Manager window on the desktop, About GS/OS 64, System Info, the Stop alert log. The alert beep is stage 9.
+
+**Paul's steer (7 Dec 2026):** a new folder, Control Panel, in Apps, holding Defrag, System Settings, Log View and Task Manager. (Question 97, where to start, was set aside for this.)
+
+**Question 98: where the Control Panel folder lives** (Paul's choice A): `System/Utilities/Control Panel`, shown as a folder in Scout's Apps view (which already shows folders inside the app places, like Games). The tools stay system-owned and protected. Scout and GS Term stay in `System/Utilities`. Chosen over a real `/Apps/Control Panel` (B: an admin could bin or replace them) and over a folder that only Scout shows (C).
+
+**Question 99: typing their names** (Paul's choice A): the name list also reads `System/Utilities/Control Panel` (that folder only), so `defrag` and `settings` still work at a prompt, with Tab and `help`. Chosen over not typeable (B) and over every folder inside every app place (C, which would undo the 6 Dec choice for `/Apps/Games`).
+
+**Question 100: the folder's icon** (Paul's choice A): a new `Folder Control Panel`, the System blue with three sliders, as on a mixing desk (`tools/icons.py`). Chosen over the System folder's gear (B) and the plain folder (C).
+
+**The plan (stage 8, Paul to change any):** 1, the folder; 2, Task Manager, a window on the desktop; 3, Log View and the Stop alert log; 4, the badge menu as designed.
+
+**Found while planning bit 2:** Ctrl-T no longer worked on the desktop. The task menu (`System/taskmenu`, started by login, waiting for Ctrl-T) pops up over the shared text screen, which only CLI mode's full-screen GS/Term shows; since GS/Term moved into windows (piece 4, step 7) each window shows only its own shell, so the menu opened unseen. Confirmed in QEMU (`build/stage8-bit2/f1-*.png`).
+
+**Question 101: Task Manager on the desktop** (Paul's answer): a window of its own. On the desktop it opens with the system key and T (Ctrl-Option-T on a Mac, Command-T); Ctrl-T stays the terminal's key (a GS Term window, CLI mode, the serial line).
+
+**Bit 2 built (7 Dec 2026), merged, not committed:**
+
+- **One program, two faces:** `taskmenu.c` is also packaged as `System/Utilities/Control Panel/Task Manager` (short name `taskmanager`). Opened on the desktop it's an ordinary window titled Task Manager, with the same tabs and keys; Esc or its close box ends it. One copy: opening it again brings it forward.
+- **Login** starts the waiting `System/taskmenu` with `--desktop` in a Desktop session, `--wait` otherwise. Woken by Ctrl-T in a Desktop session, it opens the Task Manager window (`gs_spawn_on_desktop`) instead of popping up. Without either (Task Manager opened, or `taskmanager` typed) it shows once and ends.
+- **The window server** types Ctrl-T (the task menu's key) for the system key and T, closing any open menu first. Ctrl-T in a GS Term window already reached the task menu.
+- **Log Viewer** (another session's, `docs/system-log-spec.md`) moved into Control Panel too, as Paul asked, keeping its id.
+- CLI mode and the serial line unchanged: Ctrl-T still pops up "GS/OS 64 Tasks" as before.
+- Changed: `system/taskmenu.c`, `system/login.c`, `system/windowserver.c`, `Makefile`. No kernel change.
+- Tested in QEMU (`build/stage8-bit2/`): Ctrl-T in a GS Term window opened Task Manager; the system key and T opened it over Scout, and again didn't start a second copy; Esc closed it; Control Panel holds Defrag, System Settings, Task Manager and Log Viewer; on a CLI-mode disk Ctrl-T over serial popped up the old menu.
+- **Known:** the Shells tab's Return and N act on the text consoles, so on the desktop they don't bring a GS Term window forward or open one. Task Manager has the standard App icon (no icon of its own yet). Design-notes' Task Manager (sortable columns, coloured states, Switch To and Stop buttons, memory per task) isn't built.
+
+**Bit 1 built (7 Dec 2026), merged, not committed:** `System/Utilities/Control Panel` (made by the Makefile; older disks have Defrag and System Settings moved into it with `mkvol move`, keeping their ids); the name lists, Tab, `help` and `gs_app_for_type` read it as part of `System/Utilities` (`gs_names_where.control_panel`; mkvol's System/Names too); the icon, in `System/Icons` and picked by `gs_item_icon`. Changed: `Makefile`, `tools/icons.py`, `tools/mkvol.c`, `disk/icons/standard.txt` and the new `folder-control-panel.svg`, `lib/icons.c`, `lib/names.c`, `include/names.h`, `commands/help.c`. No kernel change. Tested (`build/stage8-bit1/`): a fresh disk and an older one updated (Defrag kept its id; `mkvol index` clean); Scout's Apps view shows Control Panel, as a list and as icons; inside it, Defrag and System Settings; `help` lists both; `open settings` opened System Settings.
+
 ## Still to decide
 
 Asked one at a time, before the stage that needs them.

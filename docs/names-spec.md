@@ -19,7 +19,7 @@ This is how GS/OS 64 keeps the names of commands and apps, and their short names
 Every command and app is an APP package: a folder holding the program and a hidden `package.info`.
 
 - `System/Commands`: the commands.
-- `System/Utilities`: the system's own apps: Scout, System Settings and Defrag (Paul's choice, 6 Dec 2026). Like commands, they always keep their names.
+- `System/Utilities`: the system's own apps: Scout, System Settings and Defrag (Paul's choice, 6 Dec 2026). Like commands, they always keep their names. Since 7 Dec 2026 the tools (System Settings, Defrag) are in its `Control Panel` folder, which the name lists read as part of `System/Utilities` (that folder only; desktop-spec, question 99).
 - `/Apps`: apps for everyone, installed by admins.
 - `Home/Apps`: your own apps.
 
@@ -131,7 +131,7 @@ maker = Paul Wilson
 
 - **Typing is case sensitive,** as now: `cat` runs catalog, `Cat` doesn't.
 - **Clashes ignore case:** `Cat` can't be added if `cat` exists. This stops look-alike names that fool people. It covers full names and aliases alike, so an alias can't match another package's full name.
-- **Reserved:** the shell's built-ins can never be taken: `prefix`, `pre`, `home`, `hom`, `exit`, `logout`, `log`.
+- **Reserved:** the shell's built-ins can never be taken: `prefix`, `pre`, `home`, `hom`, `exit`, `logout`, `bye`. (`log` was logout's short name until 7 Dec 2026; it's now the Log Viewer's, and logout's is `bye`: Paul's choice.)
 - **The 3-letter guess goes.** Each command's package lists its short name instead, so `cat`, `cop`, `ren` and the rest keep working.
 - **SYS programs** stay out of the lists and are still never run by name.
 

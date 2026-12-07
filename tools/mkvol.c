@@ -732,6 +732,7 @@ static void update_names(void)
     usize count = 0;
     read_place("System/Commands", GSNAMES_COMMANDS, &pkgs, &count);
     read_place("System/Utilities", GSNAMES_UTILITIES, &pkgs, &count);
+    read_place("System/Utilities/Control Panel", GSNAMES_UTILITIES, &pkgs, &count);
     read_place("Apps", GSNAMES_APPS, &pkgs, &count);
 
     const char *list = "System/Names";
@@ -855,6 +856,67 @@ static void check_index(void)
         exit(1);
 }
 
+/* The last crash report (docs/system-log-spec.md), read straight from
+ * the image: no mounting, nothing written, so it works whatever state
+ * the disk is in. Exits 1 if there's no report. */
+static int crash_log(const char *path)
+{
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        perror(path);
+        return 2;
+    }
+    struct gsfs_super sb;
+    static u8 block[GSFS_BLOCK_SIZE];
+    if (pread(fd, block, GSFS_BLOCK_SIZE, (off_t)GSFS_SUPER_BLOCK * GSFS_BLOCK_SIZE) != GSFS_BLOCK_SIZE) {
+        fprintf(stderr, "mkvol: can't read %s\n", path);
+        return 2;
+    }
+    memcpy(&sb, block, sizeof(sb));
+    if (memcmp(sb.magic, GSFS_MAGIC, 8) != 0) {
+        fprintf(stderr, "mkvol: %s isn't a GS/OS 64 disk\n", path);
+        return 2;
+    }
+    if (!sb.crash_blocks) {
+        printf("This disk has no crash area yet (run make to add one).\n");
+        return 1;
+    }
+    usize bytes = (usize)sb.crash_blocks * GSFS_BLOCK_SIZE;
+    u8 *area = malloc(bytes + 1);
+    if (!area || pread(fd, area, bytes, (off_t)(sb.crash_start * GSFS_BLOCK_SIZE)) != (ssize_t)bytes) {
+        fprintf(stderr, "mkvol: can't read the crash area\n");
+        return 2;
+    }
+    close(fd);
+    struct gsfs_crash_head h;
+    memcpy(&h, area, sizeof(h));
+    if (!h.time || !h.length) {
+        printf("No crash report: GS/OS 64 hasn't stopped on this disk.\n");
+        return 1;
+    }
+    usize len = h.length < bytes - sizeof(h) ? h.length : bytes - sizeof(h);
+    time_t when = (time_t)h.time;
+    struct tm tm;
+    gmtime_r(&when, &tm);
+    char date[64];
+    strftime(date, sizeof(date), "%d %b %Y, %H:%M:%S", &tm);
+    bool waiting = memcmp(h.magic, GSFS_CRASH_MAGIC, 8) == 0;
+    printf("Crash report from %s (after %llu.%03llu seconds running)\n", date,
+           (unsigned long long)(h.uptime_ms / 1000), (unsigned long long)(h.uptime_ms % 1000));
+    if (waiting && h.count > 1)
+        printf("Not yet seen by GS/OS 64: it stopped %u times before one was saved; this is the last.\n", h.count);
+    else if (waiting)
+        printf("Not yet seen by GS/OS 64: the next start-up puts it in System/Logs.\n");
+    else
+        printf("Already saved in System/Logs as a Crash Log.\n");
+    printf("\n");
+    fwrite(area + sizeof(h), 1, len, stdout);
+    if (len && area[sizeof(h) + len - 1] != '\n')
+        printf("\n");
+    free(area);
+    return 0;
+}
+
 static void usage(void)
 {
     fprintf(stderr,
@@ -879,6 +941,8 @@ static void usage(void)
         "  mkvol find   <image> <id>        (the item's path, through the index)\n"
         "  mkvol access <image> <path> \"CRUD- -R--- -R---\" [run-as-owner]\n"
         "  mkvol owner  <image> <path> <owner> <group>\n"
+        "  mkvol crash-area <image>          (set aside the crash report's blocks, if missing)\n"
+        "  mkvol crash-log  <image>          (print the last crash report)\n"
         "  mkvol lock   <image> <path>\n"
         "  mkvol unlock <image> <path>\n");
     exit(2);
@@ -895,11 +959,17 @@ int main(int argc, char **argv)
     const char *image = argv[2];
     int err;
 
+    if (!strcmp(cmd, "crash-log") && argc == 3)
+        return crash_log(image);
     if (!strcmp(cmd, "new") && argc == 5) {
         open_image(image, true, strtoull(argv[3], NULL, 10));
         fs.new_id = new_file_id;
         if ((err = gsfs_format(&fs, &dev, argv[4], clock_now)))
             die("format", err);
+    } else if (!strcmp(cmd, "crash-area") && argc == 3) {
+        mount_image(image);
+        if ((err = gsfs_crash_area(&fs, GSFS_CRASH_BLOCKS)))
+            die("crash area", err);
     } else if (!strcmp(cmd, "volume") && argc == 4) {
         mount_image(image);
         if ((err = gsfs_rename_volume(&fs, argv[3])))

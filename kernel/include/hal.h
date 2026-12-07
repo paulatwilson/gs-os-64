@@ -122,6 +122,9 @@ int  hal_gpu_context(u32 ctx, bool make);
  * context ctx, or drop it. */
 int  hal_gpu_picture(u32 ctx, u32 id, const struct hal_gpu_picture *p);
 int  hal_gpu_picture_drop(u32 ctx, u32 id);
+/* Lending: let context ctx use picture `id`, made for another context
+ * (attach), or stop it (detach). Dropping happens in the last context. */
+int  hal_gpu_picture_lend(u32 ctx, u32 id, bool attach);
 /* Copy an area between memory and the GPU's copy of a picture. */
 int  hal_gpu_upload(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h);
 int  hal_gpu_download(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h);  /* waits */

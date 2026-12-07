@@ -31,7 +31,7 @@ static const char *built_in[][3] = {
     { "prefix", "pre", "Change folder (built into the shell)" },
     { "home",   "hom", "Go to your home folder (built into the shell)" },
     { "exit",   "",    "Close this shell (built into the shell)" },
-    { "logout", "log", "Log out, closing every shell (built into the shell)" },
+    { "logout", "bye", "Log out, closing every shell (built into the shell)" },
 };
 
 static struct command *find(const char *id)
@@ -93,6 +93,7 @@ static void from_folder(void)
     gs_names_where(&w);
     from_place(w.commands, GSNAMES_COMMANDS);
     from_place(w.utilities, GSNAMES_UTILITIES);
+    from_place(w.control_panel, GSNAMES_UTILITIES);
 }
 
 int main(void)

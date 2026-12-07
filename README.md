@@ -272,6 +272,14 @@ and the Toolbox for windowed programs.
 
   Over a terminal Ctrl+Alt+Esc can't be detected, so Ctrl-T is used,
   the same key macOS and BSD terminals use for task status.
+- **The system log** (`docs/system-log-spec.md`): the kernel keeps its
+  start-up lines, programs' lines (`gs_log`) and crashes in memory;
+  `System/Startup/logkeeper` saves them in `System/Logs/System Log`
+  (this start-up and the last 3). If the kernel stops, its report is saved
+  to the disk and becomes a `Crash Log` at the next start-up;
+  `make crash-log` prints it on the Mac. Read them with the **Log
+  Viewer** (`System/Utilities/Log Viewer`, or `log`; admins, with
+  `addo log`).
 - **Tidy**: a start-up item that keeps the disk healthy when the computer
   is idle: it makes fragmented files whole and gives back space from
   emptied folders. An ordinary program, using only the public API.
@@ -288,7 +296,7 @@ and the Toolbox for windowed programs.
   `catalog` (`cat`, `cat -v`), `type`, `create`, `delete`, `rename`,
   `copy`, `move`, `lock`, `unlock`, `online`, `tasks`, `user`,
   `password`, `access`, `owner`, `filetype`, `newshell`, `exec`, `names`, `help`, `restart`,
-  `shutdown`, `scrap`, plus `prefix`, `home`, `exit` and `logout` built into the
+  `shutdown`, `scrap`, plus `prefix`, `home`, `exit` and `logout` (`bye`) built into the
   shell. Type `help` to see them all.
 - **The Scrap** (copy and paste between programs): each person's, kept in
   memory by `System/Scrap`, which login starts; logging out empties it.
@@ -613,7 +621,8 @@ On the disk:
 /Main Drive/System/Sounds/Startup  the startup chime (WAV)
 /Main Drive/System/Pictures/People/ the people's pictures (SVG), one each on the login screen
 /Main Drive/System/Commands/       one package per command (program locked)
-/Main Drive/System/Utilities/     the system's apps: Scout, System Settings, Defrag
+/Main Drive/System/Utilities/     the system's apps: Scout, GS Term, Log Viewer, and Control Panel
+                                  (System Settings, Defrag)
 /Main Drive/System/Icons/         the standard icons (SVG): folders, drives, Bin, documents
 /Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC; games in Apps/Games (Solitaire)
 ```

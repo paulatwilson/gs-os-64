@@ -45,7 +45,7 @@ static void start(struct service *s)
     s->id = gs_spawn(s->path, 1, args);
     s->started = gs_uptime();
     if (s->id < 0) {
-        printf(C_RED "  [init] couldn't start %s: %s" C_RESET "\n", s->name, gs_error_text(s->id));
+        gs_log_printf(GS_LOG_WARNING, C_RED "  [init] couldn't start %s: %s" C_RESET "\n", s->name, gs_error_text(s->id));
         s->id = -1;
     }
 }
@@ -127,7 +127,7 @@ int main(int argc, char **argv)
     char *boot_args[1] = { "bootscreen" };
     boot_id = gs_spawn(bootscreen, 1, boot_args);
     if (boot_id < 0) {
-        printf(C_RED "  [init] couldn't start bootscreen: %s" C_RESET "\n", gs_error_text(boot_id));
+        gs_log_printf(GS_LOG_WARNING, C_RED "  [init] couldn't start bootscreen: %s" C_RESET "\n", gs_error_text(boot_id));
         boot_id = -1;
     }
 
@@ -167,7 +167,7 @@ int main(int argc, char **argv)
     char *names_args[2] = { "nameupdate", "-full" };
     int names_id = gs_spawn(names, 2, names_args);
     if (names_id < 0)
-        printf(C_RED "  [init] couldn't start nameupdate: %s" C_RESET "\n", gs_error_text(names_id));
+        gs_log_printf(GS_LOG_WARNING, C_RED "  [init] couldn't start nameupdate: %s" C_RESET "\n", gs_error_text(names_id));
 
     /* Login, last, so it's the one reading the keyboard. */
     char login[512];
@@ -216,11 +216,11 @@ int main(int argc, char **argv)
                 s->retries = 0;
             if (++s->retries > MAX_RETRIES) {
                 s->given_up = true;
-                printf(C_RED "\n  [init] %s keeps stopping, so it won't be started again." C_RESET "\n",
+                gs_log_printf(GS_LOG_WARNING, C_RED "\n  [init] %s keeps stopping, so it won't be started again." C_RESET "\n",
                        s->name);
                 continue;
             }
-            printf(C_GREY "\n  [init] %s stopped; starting it again." C_RESET "\n", s->name);
+            gs_log_printf(GS_LOG_WARNING, C_GREY "\n  [init] %s stopped; starting it again." C_RESET "\n", s->name);
             start(s);
         }
 

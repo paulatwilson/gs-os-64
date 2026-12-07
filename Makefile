@@ -23,11 +23,13 @@ ifeq ($(shell uname),Darwin)
   OBJCOPY := $(LLVM)/llvm-objcopy
   AR      := $(LLVM)/llvm-ar
   LD      := $(shell command -v ld.lld 2>/dev/null || echo $(shell brew --prefix lld 2>/dev/null)/bin/ld.lld)
+  SYMBOLIZER := $(LLVM)/llvm-symbolizer
 else
   CC      := clang
   OBJCOPY := llvm-objcopy
   AR      := llvm-ar
   LD      := ld.lld
+  SYMBOLIZER := llvm-symbolizer
 endif
 HOSTCC := cc
 QEMU   := qemu-system-aarch64
@@ -35,7 +37,7 @@ QEMU   := qemu-system-aarch64
 INCLUDES := -Ikernel/include -Icommon/include -Ikernel/hal/$(BOARD)
 CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
           -ffreestanding -fno-builtin -nostdlib -fno-stack-protector \
-          -mgeneral-regs-only -mstrict-align \
+          -mgeneral-regs-only -mstrict-align -fno-omit-frame-pointer \
           -O2 -g -Wall -Wextra -std=gnu11 $(INCLUDES) $(EXTRA_CFLAGS)
 ASFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 -g $(INCLUDES)
 
@@ -90,7 +92,7 @@ LIBFOUNDRY_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBFOUNDRY_SRCS))
 LIBFOUNDRY      := $(BUILD)/libfoundry.a
 USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBFOUNDRY) $(LIBGS_OBJS)
 
-SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver
+SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 # Screen savers: each is saver.c (shared) and a file of its own, whose
@@ -254,6 +256,13 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@$(MKVOL) add $@ $(BUILD)/programs/scrapserver System/Scrap SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/gsterm System/gsterm SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
+	@# The system log (docs/system-log-spec.md): logkeeper keeps it in
+	@# System/Logs, which only the system and admins (admin on) may look in;
+	@# the crash area is the 64 KB the kernel writes its report to.
+	@$(MKVOL) folder $@ System/Logs
+	@$(MKVOL) access $@ System/Logs "CRUD- ----- -----"
+	@$(MKVOL) add $@ $(BUILD)/programs/logkeeper System/Startup/logkeeper SYS
+	@$(MKVOL) crash-area $@
 	@# System/names was renamed nameupdate in names step 8 (the names
 	@# command has that name now); take the old one off older disks.
 	@$(MKVOL) delete $@ System/names 2>/dev/null || true
@@ -286,10 +295,18 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@for a in Defrag "System Settings" Scout; do \
 	  $(MKVOL) move $@ "Apps/$$a" System/Utilities 2>/dev/null || true; \
 	done
-	@$(MKVOL) app $@ System/Utilities/Defrag $(BUILD)/programs/defrag defrag defrag "Tidy a drive so files sit in one piece"
-	@$(MKVOL) app $@ "System/Utilities/System Settings" $(BUILD)/programs/settings settings settings "Change the system settings"
+	@# The system's tools are in Control Panel inside it (Paul's choice, 7 Dec
+	@# 2026, desktop-spec "Stage 8"); older disks have them moved there.
+	@$(MKVOL) folder $@ "System/Utilities/Control Panel"
+	@for a in Defrag "System Settings" "Log Viewer"; do \
+	  $(MKVOL) move $@ "System/Utilities/$$a" "System/Utilities/Control Panel" 2>/dev/null || true; \
+	done
+	@$(MKVOL) app $@ "System/Utilities/Control Panel/Defrag" $(BUILD)/programs/defrag defrag defrag "Tidy a drive so files sit in one piece"
+	@$(MKVOL) app $@ "System/Utilities/Control Panel/System Settings" $(BUILD)/programs/settings settings settings "Change the system settings"
+	@$(MKVOL) app $@ "System/Utilities/Control Panel/Task Manager" $(BUILD)/programs/taskmenu taskmenu taskmanager "See and stop what's running"
 	@$(MKVOL) app $@ System/Utilities/Scout $(BUILD)/programs/scout scout scout "Browse disks and folders, and open apps"
 	@$(MKVOL) app $@ "System/Utilities/GS Term" $(BUILD)/programs/terminal terminal term "A new shell, in a window on the desktop"
+	@$(MKVOL) app $@ "System/Utilities/Control Panel/Log Viewer" $(BUILD)/programs/logviewer logviewer log "Read the system log and crash reports"
 	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@# The file types an app opens: Scout lights its icon only for those
 	@# (desktop-spec, "Drag and drop, bit 4").
@@ -319,10 +336,11 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \
 	  $(MKVOL) add $@ "disk/icons/$$f.svg" "System/Icons/$$n" SVG || exit 1; \
 	done
-	@$(MKVOL) icon $@ System/Utilities/Defrag disk/icons/app-defrag.svg
-	@$(MKVOL) icon $@ "System/Utilities/System Settings" disk/icons/app-settings.svg
+	@$(MKVOL) icon $@ "System/Utilities/Control Panel/Defrag" disk/icons/app-defrag.svg
+	@$(MKVOL) icon $@ "System/Utilities/Control Panel/System Settings" disk/icons/app-settings.svg
 	@$(MKVOL) icon $@ System/Utilities/Scout disk/icons/app-scout.svg
 	@$(MKVOL) icon $@ "System/Utilities/GS Term" disk/icons/app-gsterm.svg
+	@$(MKVOL) icon $@ "System/Utilities/Control Panel/Log Viewer" disk/icons/app-logviewer.svg
 	@$(MKVOL) icon $@ "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $@ "Apps/GS BASIC" disk/icons/app-gsbasic.svg
 	@$(MKVOL) icon $@ "Apps/Window Test" disk/icons/app-windowtest.svg
@@ -342,7 +360,7 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	  $(MKVOL) access $@ "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
 	done
 	@$(MKVOL) names $@
-	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Solitaire, Ratbags, Oceanus, Rex Rocket and Window Test apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Task Manager, Log Viewer, Solitaire, Ratbags, Oceanus, Rex Rocket and Window Test apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
@@ -479,6 +497,18 @@ new-disk:
 	rm -f $(DISK)
 	$(MAKE) $(DISK)
 
+# The last crash report on the disk, without booting (for when GS/OS 64
+# stops again during start-up): docs/system-log-spec.md. The addresses in
+# the call chain can be looked up with llvm-symbolizer and build/gsos64.elf.
+crash-log: $(MKVOL)
+	@$(MKVOL) crash-log $(DISK); \
+	if [ -f $(KERNEL) ] && command -v $(SYMBOLIZER) >/dev/null 2>&1; then \
+	  echo; echo "The call chain in the code (right if $(KERNEL) is the kernel that stopped):"; \
+	  $(MKVOL) crash-log $(DISK) | sed -n '/^Call chain/,/^$$/p' | grep '^  [0-9a-f]' | \
+	    sed 's/^  /0x/' | $(SYMBOLIZER) --obj=$(KERNEL) -p 2>/dev/null | \
+	    sed -e 's|$(CURDIR)/||' -e 's/^/  /' -e '/^  $$/d'; \
+	fi
+
 clean:
 	rm -rf $(BUILD)
 
@@ -493,7 +523,7 @@ test-btree:
 	  -Icommon/include tools/btree_test.c common/btree.c -o $(BUILD)/btree_test
 	$(BUILD)/btree_test $(OPS) $(SEED)
 
-.PHONY: all run run-text run-kernel new-disk clean test-btree
+.PHONY: all run run-text run-kernel new-disk clean test-btree crash-log
 
 # Keep object files made on the way to a program (make would otherwise
 # delete them). Only these: a bare ".SECONDARY:" marked every file as

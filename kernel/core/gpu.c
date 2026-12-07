@@ -13,6 +13,16 @@
  *   - A program may hold GS_GPU_PICTURES pictures. Its share memory
  *     already counts against it.
  *   - Everything is let go when the program ends or crashes.
+ *   - Lending (step 4): a program draws its window with the GPU into a
+ *     picture made from the window's share. When the window server then
+ *     makes a picture from that same share (same place and size), it
+ *     gets the program's picture, not a copy: no dots move through
+ *     memory. The rule: a picture of a share a program holds, made by
+ *     another program that holds it too to draw into and from, is lent
+ *     to it. The borrower
+ *     may only draw from it: its uploads and downloads are refused (so
+ *     the window server's uploads do nothing). The picture lasts until
+ *     the last of them drops it.
  *
  * Any program may use it, apps included (Paul, 7 Dec 2026: it's for
  * games). With no GPU every call says GS_ERR_NOT_FOUND, and programs
@@ -39,7 +49,9 @@ struct picture {
     u32 id;                                 /* 0: free slot */
     int task;
     i32 share;
-    u32 width, height;
+    u32 offset, width, height;
+    u32 use;                                /* GS_GPU_DRAW_FROM and/or _INTO */
+    bool lent;                              /* borrowed from another program (see Lending) */
 };
 
 static u32 kind;                            /* HAL_GPU_..., NONE if there's no GPU */
@@ -119,9 +131,22 @@ static u32 new_id(void)
     return 0;
 }
 
+/* How many programs hold picture `id` (it's lent to all but one). */
+static int holders_of(u32 id)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_PICTURES; i++)
+        if (pictures[i].id == id)
+            n++;
+    return n;
+}
+
 static void drop(u32 ctx, struct picture *pic)
 {
-    hal_gpu_picture_drop(ctx, pic->id);
+    if (holders_of(pic->id) > 1)
+        hal_gpu_picture_lend(ctx, pic->id, false);   /* the others keep it */
+    else
+        hal_gpu_picture_drop(ctx, pic->id);
     share_unpin(pic->share);
     *pic = (struct picture){ 0 };
 }
@@ -154,6 +179,32 @@ static i64 make_picture(struct process *p, int me, u64 info_u)
     i64 r = open_context(me, &ctx);
     if (r)
         return r;
+
+    /* Lending: another program already draws into a picture of this
+     * very share, place and size. Borrow it, to draw from only. */
+    if (g.use == GS_GPU_DRAW_FROM) {
+        for (int i = 0; i < MAX_PICTURES; i++) {
+            struct picture *o = &pictures[i];
+            if (!o->id || o->task == me || o->lent || o->use != (GS_GPU_DRAW_FROM | GS_GPU_DRAW_INTO) ||
+                o->share != g.share || o->offset != g.offset ||
+                o->width != g.width || o->height != g.height)
+                continue;
+            const u64 *pa;
+            u64 pages;
+            bool writable;
+            r = share_pin(me, g.share, &pa, &pages, &writable);   /* it must hold the share too */
+            if (r)
+                return r;
+            if (hal_gpu_picture_lend(ctx, o->id, true)) {
+                share_unpin(g.share);
+                return GS_ERR_IO;
+            }
+            *slot = (struct picture){ o->id, me, g.share, g.offset, g.width, g.height,
+                                      GS_GPU_DRAW_FROM, true };
+            return o->id;
+        }
+    }
+
     u32 id = new_id();
     if (!id)
         return GS_ERR_TOO_MANY;
@@ -193,7 +244,7 @@ static i64 make_picture(struct process *p, int me, u64 info_u)
         share_unpin(g.share);
         return GS_ERR_IO;
     }
-    *slot = (struct picture){ id, me, g.share, g.width, g.height };
+    *slot = (struct picture){ id, me, g.share, g.offset, g.width, g.height, g.use, false };
     return id;
 }
 
@@ -202,6 +253,8 @@ static i64 move_area(struct process *p, int me, u32 id, u64 rect_u, bool up)
     struct picture *pic = find(me, id);
     if (!pic)
         return GS_ERR_NOT_FOUND;
+    if (pic->lent)
+        return GS_ERR_DENIED;               /* its owner draws it */
     struct gs_rect r;
     if (copy_from_user(p, &r, rect_u, sizeof(r)))
         return GS_ERR_BAD_ADDRESS;
@@ -240,7 +293,7 @@ static i64 show(struct process *p, int me, u32 id, u64 rect_u)
     if (screen_owner(&width, &height) != me)
         return GS_ERR_DENIED;
     struct picture *pic = find(me, id);
-    if (!pic)
+    if (!pic || pic->lent)
         return GS_ERR_NOT_FOUND;
     if (pic->width != width || pic->height != height)
         return GS_ERR_BAD_CALL;

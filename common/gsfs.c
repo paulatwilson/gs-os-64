@@ -1059,6 +1059,27 @@ int gsfs_rename_volume(struct gsfs *fs, const char *name)
     return commit(fs);
 }
 
+/* The crash area (gsfs_format.h): set aside `blocks` blocks the volume
+ * keeps back, if it has none yet, and clear them. Done by mkvol only:
+ * the kernel never changes the layout. A disk that already has an area
+ * keeps it (and any report waiting in it). */
+int gsfs_crash_area(struct gsfs *fs, u64 blocks)
+{
+    if (fs->sb.crash_blocks)
+        return GSFS_OK;
+    u64 start;
+    int err = alloc_run(fs, blocks, fs->sb.total_blocks - blocks, &start);
+    if (err)
+        return err;
+    memset(fs->block, 0, GSFS_BLOCK_SIZE);
+    for (u64 i = 0; i < blocks; i++)
+        if (write_blocks(fs, start + i, 1, fs->block))
+            return GSFS_ERR_IO;
+    fs->sb.crash_start = start;
+    fs->sb.crash_blocks = blocks;
+    return commit(fs);
+}
+
 int gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*clock)(void))
 {
     void (*new_id)(u8 id[16]) = fs->new_id;     /* set by the caller, if writing */

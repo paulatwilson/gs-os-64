@@ -69,7 +69,7 @@ static const struct ft_type *file_type(const char *name)
 }
 
 /* A folder with its own icon: System, Apps and Common at the top of the drive,
- * System/Commands, Apps/Games, your home, and Apps, Desktop, Documents, Games,
+ * System/Commands, System/Utilities/Control Panel, Apps/Games, your home, and Apps, Desktop, Documents, Games,
  * Music, Pictures, Settings and Startup in it. */
 static const char *special_folder(const char *folder, const char *name)
 {
@@ -87,6 +87,9 @@ static const char *special_folder(const char *folder, const char *name)
     path_join(path, sizeof(path), root, "System");
     if (strcmp(folder, path) == 0 && strcmp(name, "Commands") == 0)
         return "Commands";
+    path_join(path, sizeof(path), root, "System/Utilities");
+    if (strcmp(folder, path) == 0 && strcmp(name, "Control Panel") == 0)
+        return "Control Panel";
     path_join(path, sizeof(path), root, "Apps");
     if (strcmp(folder, path) == 0 && strcmp(name, "Games") == 0)
         return "Games";

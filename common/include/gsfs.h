@@ -79,6 +79,8 @@ int  gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*now)(void));
 void gsfs_make_id(u8 id[16], u64 ms, const u8 random[10]);
 const char *gsfs_volume_name(struct gsfs *fs);
 int  gsfs_rename_volume(struct gsfs *fs, const char *name);
+/* Set aside the crash area if the disk has none (mkvol only). */
+int  gsfs_crash_area(struct gsfs *fs, u64 blocks);
 u64  gsfs_free_bytes(struct gsfs *fs);
 u64  gsfs_total_bytes(struct gsfs *fs);
 /* The ids this disk made for the system and the built-in groups. */

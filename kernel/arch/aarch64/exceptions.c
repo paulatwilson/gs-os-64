@@ -10,6 +10,11 @@
 #include "process.h"
 #include "console.h"
 #include "input.h"
+#include "log.h"
+#include "pmm.h"
+#include "board.h"
+#include "format.h"
+#include <stdarg.h>
 
 #define EC_SVC64 0x15   /* "svc" instruction: a yield or system call */
 
@@ -28,12 +33,105 @@ void exceptions_init(void)
     isb();
 }
 
+/* ---- The crash report (docs/system-log-spec.md) ---- */
+
+struct report {
+    char *p;
+    usize room, n;
+};
+
+static void report_put(char c, void *ctx)
+{
+    struct report *r = ctx;
+    if (r->n < r->room)
+        r->p[r->n++] = c;
+}
+
+static void report(struct report *r, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vformat(report_put, r, fmt, ap);
+    va_end(ap);
+}
+
+/* Is [addr, addr+16) a place a frame record could be: in this task's own
+ * stack, or (the idle task, on the start-up stack) somewhere in RAM? */
+static bool frame_ok(const struct task *t, u64 addr)
+{
+    if (addr & 7)
+        return false;
+    if (t && t->stack) {
+        u64 lo = (u64)t->stack, hi = lo + t->stack_pages * 4096;
+        return addr >= lo && addr + 16 <= hi;
+    }
+    return addr >= RAM_BASE && addr + 16 <= RAM_BASE + (u64)pmm_total_pages() * 4096;
+}
+
+/* Build the report and write it to the crash area with the polled disk
+ * driver. Interrupts are off and stay off: nothing here waits for them. */
+static void save_report(const char *what, struct frame *f, u64 esr, u64 far)
+{
+    usize room;
+    struct report r;
+    r.p = log_crash_text(&room);
+    r.room = room;
+    r.n = 0;
+    struct task *t = task_current();
+
+    report(&r, "GS/OS 64 stopped: %s\n\n", what);
+    report(&r, "ESR   %016lx  (class %lx)\n", esr, (esr >> 26) & 0x3f);
+    report(&r, "ELR   %016lx  where it stopped\n", f->elr);
+    report(&r, "FAR   %016lx  the address it touched\n", far);
+    report(&r, "SPSR  %016lx\n", f->spsr);
+    report(&r, "LR    %016lx\n", f->x[30]);
+    report(&r, "SP    %016lx\n", (u64)f + sizeof(*f));
+    if (t)
+        report(&r, "Task  %d, %s\n", t->id, t->name);
+    report(&r, "Up    %lu.%03lu seconds\n\n", timer_ms() / 1000, timer_ms() % 1000);
+
+    report(&r, "Registers\n");
+    for (int i = 0; i < 31; i += 2) {
+        if (i + 1 < 31)
+            report(&r, "  x%-2d %016lx   x%-2d %016lx\n", i, f->x[i], i + 1, f->x[i + 1]);
+        else
+            report(&r, "  x%-2d %016lx\n", i, f->x[i]);
+    }
+
+    /* The call chain: each function keeps its caller's frame pointer and
+     * return address in a frame record, x29 pointing at the newest. */
+    report(&r, "\nCall chain (newest first)\n  %016lx\n", f->elr);
+    u64 fp = f->x[29];
+    for (int depth = 0; depth < 32 && frame_ok(t, fp); depth++) {
+        u64 next = ((u64 *)fp)[0], lr = ((u64 *)fp)[1];
+        if (!lr)
+            break;
+        report(&r, "  %016lx\n", lr - 4);     /* the call, not the return */
+        if (next <= fp)
+            break;                           /* stacks grow down: callers are higher */
+        fp = next;
+    }
+
+    report(&r, "\nThe last lines of the log\n");
+    usize tail = 8 * 1024;
+    if (r.room - r.n < tail)
+        tail = r.room - r.n;
+    r.n += log_tail_text(r.p + r.n, tail);
+
+    if (log_crash_save(r.n) == 0)
+        kprintf("The report is saved; the next start-up puts it in System/Logs.\n");
+    else
+        kprintf("The report couldn't be saved (no crash area on this disk: run make).\n");
+}
+
 static void panic_frame(const char *what, struct frame *f)
 {
+    irq_save();                       /* off for good: nothing else runs now */
     u64 esr = read_sysreg(esr_el1);
     u64 far = read_sysreg(far_el1);
     kprintf("\n" C_RED "*** GS/OS 64 stopped: %s ***" C_RESET "\n", what);
     kprintf("ESR %lx  ELR %lx  FAR %lx\n", esr, f->elr, far);
+    save_report(what, f, esr, far);
     for (;;)
         wfi();
 }
@@ -50,8 +148,10 @@ struct frame *sync_handler(struct frame *f)
         u64 far = read_sysreg(far_el1);
         const char *why = (ec == 0x24 || ec == 0x20) ? "bad memory access"
                         : (ec == 0x00) ? "unknown instruction" : "unexpected exception";
+        struct task *t = task_current();
         console_note("\n" C_RED "  %s stopped: %s (address %lx, at %lx)" C_RESET "\n",
-                     task_current()->name, why, far, f->elr);
+                     t->name, why, far, f->elr);
+        log_program_crash(t->id, t->name, why, far, f->elr);
         return process_abandon(f, -1);   /* crashed: half-saves are thrown away */
     }
 

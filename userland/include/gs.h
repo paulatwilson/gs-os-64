@@ -373,6 +373,23 @@ int  gs_gpu_download(int picture, const struct gs_rect *area);
 int  gs_gpu_submit(const void *list, u32 bytes, int flags);
 int  gs_gpu_show(int picture, const struct gs_rect *area);   /* the screen's owner only */
 
+/* ---- The system log (see GS_CALL_LOG in gs_api.h; docs/system-log-spec.md) ----
+ * gs_log adds a line to the log; gs_log_warning a warning line. Lines from
+ * a program that isn't a system program are marked as an app's.
+ * gs_log_printf prints exactly as printf does and logs the same line too,
+ * with its colour codes, spaces and any "[name] " tag at the start taken
+ * out: so a service's warnings stay on screen byte for byte and are kept.
+ * Reading (gs_log_read, gs_log_crash) needs a system program or an admin
+ * with admin on; libgs's systemlog.h turns records into text. */
+int  gs_log(const char *fmt, ...);
+int  gs_log_warning(const char *fmt, ...);
+int  gs_log_printf(int kind, const char *fmt, ...);        /* kind: GS_LOG_INFO, GS_LOG_WARNING */
+int  gs_log_line(int kind, const char *text, usize len);
+i64  gs_log_read(void *buffer, usize size, u64 from);
+i64  gs_log_crash(void *buffer, usize size);
+int  gs_log_take(void);                                    /* system programs only */
+int  gs_log_crash_test(void);                              /* system programs only: stops GS/OS */
+
 /* ---- Sound (see GS_CALL_SOUND in gs_api.h; system programs only) ----
  * gs_sound_play starts 16-bit samples playing and returns at once;
  * gs_sound_add is the same, for streaming: the samples follow your

@@ -65,7 +65,7 @@ GS/OS 64 has two modes, and supports several users with their own logins.
 - New items start as: folders `CRUD- -R--- -R---`, files `-RUD- -R--- -R---`, programs `-RUDX -R--X -R--X`, APP packages `CRUDX -R--X -R--X`
 - A program needs X to run; with no X for anyone, not even an admin can run it
 - Homes (`Users/<name>`) are `CRUD- ----- -----`, private all the way down. Each has `Apps`, `Desktop`, `Documents`, `Settings` and `Startup`, added at login if missing (`Settings` is private: `CRUD- ----- -----`)
-- Apps: `/Apps` is for everyone and only admins install there; `Home/Apps` is just for you. The system's own apps (Scout, System Settings, Defrag) are in `System/Utilities` (Paul's choice, 6 Dec 2026). Whoever installs an app owns it, so they can always delete it
+- Apps: `/Apps` is for everyone and only admins install there; `Home/Apps` is just for you. The system's own apps (Scout, System Settings, Defrag) are in `System/Utilities` (Paul's choice, 6 Dec 2026); since 7 Dec 2026 its tools (System Settings, Defrag, and later Task Manager and Log View) are in `System/Utilities/Control Panel`, which Scout's Apps view shows as a folder. Whoever installs an app owns it, so they can always delete it
 - Admins can do everything, except run a package whose run list leaves them out (below), but only with admin on: login never turns it on, and `addo` ("admin do") turns it on for one command after asking for their password (built 7 Dec 2026). Full design in `docs/addo-spec.md`
 - A "run as owner" flag (like Unix setuid) lets `password` update the accounts file for ordinary users; only admins may set it
 - Login runs as the system; it starts the user's task menu, their `Home/Startup` items and their first shell, then any more shells they ask for. `logout` stops everything they started
@@ -232,7 +232,7 @@ Every command has a short name (an alias, in its package). A future 8-bit or 16-
 | `desktop` | `des` | Switch to Desktop mode |
 | `newshell` | `new` | Open another shell and switch to it (or Ctrl-E) |
 | `exit` | | Close this shell (built into the shell) |
-| `logout` | `log` | Log out, closing every shell |
+| `logout` | `bye` | Log out, closing every shell (`log` opens the Log Viewer: Paul's choice, 7 Dec 2026) |
 | `restart` | `res` | Restart |
 | `shutdown` | `shu` | Shut down |
 | `help` | `hel` | Help |
@@ -289,7 +289,7 @@ The desktop is dark, with the six retro rainbow colours as highlights.
 - Stop: red octagon with a cross
 - The default button has a thick ring, as in GS/OS; Return presses it, Esc always cancels
 - A soft beep plays with each alert, a nod to the Apple II
-- Stop alerts are also saved to a log you can read later
+- Stop alerts are also saved to the system log (built 7 Dec 2026: `tb_alert` calls `gs_log_warning`; see `docs/system-log-spec.md`)
 - In CLI mode, alerts show as text boxes with the same keys
 
 **Colour palette** (used everywhere: badge, pinstripes, folders)
@@ -512,7 +512,7 @@ Note Pad          (APP)
 
 - **Prevented:** a file's data is placed near its folder, in one run where possible, and space is only chosen once the whole file is known (as with ext4)
 - **Fixed quietly:** the Tidy program makes files of 20 MB or less that have spilled past their four built-in runs whole again, when the computer is idle (the size rule macOS uses)
-- **Fixed on demand:** the **Defrag** app (`System/Utilities/Defrag`, an APP package) makes every file whole and gives back folder space straight away, like Linux's e4defrag. `mkvol defrag` does the same from the Mac
+- **Fixed on demand:** the **Defrag** app (`System/Utilities/Control Panel/Defrag`, an APP package) makes every file whole and gives back folder space straight away, like Linux's e4defrag. `mkvol defrag` does the same from the Mac
 - Defrag copies first, then switches the entry, then frees the old blocks, so a file is never left half-moved
 - If there is no single gap big enough, the file is left as it is
 - **Tidy (a start-up program):** starts 3 minutes after boot and checks once a minute. If the computer was at least half idle, it walks the disk one item at a time, making fragmented files whole and compacting folders where at least half the space is wasted. It holds the files lock only briefly for each item
