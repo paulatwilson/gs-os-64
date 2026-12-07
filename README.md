@@ -277,6 +277,10 @@ and the Toolbox for windowed programs.
   `password`, `access`, `owner`, `filetype`, `newshell`, `exec`, `names`, `help`, `restart`,
   `shutdown`, plus `prefix`, `home`, `exit` and `logout` built into the
   shell. Type `help` to see them all.
+- **`addo user remove bob`** removes a person and everything they own,
+  anywhere on the drive, after showing what that is and asking for their
+  name to be typed. It asks about anything locked or in use; anything
+  kept becomes yours, and a kept home is renamed "bob (removed ...)".
 - **File types**: every file has a type. About 100 are listed, with
   their extensions and MIME types, in `System/File Types`, which admins
   can add to:

@@ -170,8 +170,32 @@ static void make_mine(struct process *p, struct gsfs *fs, struct gsfs_node *n)
 
 /* ---- Files ---- */
 
+/* Everything one person owns, read like a folder (GS_OPEN_OWNED). */
+static i64 open_owned(struct process *p, u64 person_u, u64 mode)
+{
+    gs_id who;
+    if (mode != GS_OPEN_READ)
+        return GS_ERR_BAD_CALL;
+    if (copy_from_user(p, who.b, person_u, sizeof(who.b)))
+        return GS_ERR_BAD_ADDRESS;
+    if (!is_admin(p) && !gs_id_same(&who, &p->uid))
+        return GS_ERR_DENIED;
+    for (int i = 3; i < MAX_FILES; i++) {
+        struct open_file *of = &p->files[i];
+        if (of->kind != FD_NONE)
+            continue;
+        memset(of, 0, sizeof(*of));
+        of->kind = FD_OWNED;
+        memcpy(of->held, who.b, sizeof(of->held));
+        return i;
+    }
+    return GS_ERR_TOO_MANY;
+}
+
 static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
 {
+    if (mode & GS_OPEN_OWNED)
+        return open_owned(p, path_u, mode & ~(u64)GS_OPEN_OWNED);
     char path[PATH_LEN], type[8] = "";
     u8 id[16];
     bool by_id = (mode & GS_OPEN_BY_ID) != 0;
@@ -358,7 +382,8 @@ int file_close(struct process *p, int fd)
 void files_close_all(struct process *p, bool keep_saves)
 {
     for (int i = 0; i < MAX_FILES; i++)
-        if (p->files[i].kind == FD_FILE || p->files[i].kind == FD_FOLDER)
+        if (p->files[i].kind == FD_FILE || p->files[i].kind == FD_FOLDER ||
+            p->files[i].kind == FD_OWNED)
             close_file(p, i, keep_saves);
 }
 
@@ -457,7 +482,7 @@ static i64 file_read(struct process *p, struct open_file *of, u64 buf, u64 len)
 static i64 sys_read_folder(struct process *p, i64 fd, u64 info_u)
 {
     struct open_file *of = get_file(p, fd);
-    if (!of || of->kind != FD_FOLDER)
+    if (!of || (of->kind != FD_FOLDER && of->kind != FD_OWNED))
         return GS_ERR_BAD_FILE;
     if (!user_range_ok(p, info_u, sizeof(struct gs_file_info), true))
         return GS_ERR_BAD_ADDRESS;
@@ -465,9 +490,17 @@ static i64 sys_read_folder(struct process *p, i64 fd, u64 info_u)
     struct gsfs *fs = files_lock();
     struct gsfs_node item;
     struct gs_file_info info;
-    int r = refresh(fs, of);
-    if (r == GS_OK)
+    int r;
+    if (of->kind == FD_OWNED) {
+        r = gsfs_held_next(fs, GSFS_IX_OWNER, of->held, of->cursor, of->pos == 0, &item);
+        r = r == GS_OK ? 1 : r == GS_ERR_NOT_FOUND ? 0 : r;
+        if (r == 1) {
+            of->pos = 1;
+            of->node = item;           /* gs_info_open: where this one is */
+        }
+    } else if ((r = refresh(fs, of)) == GS_OK) {
         r = gsfs_folder_next(fs, &of->node, &of->pos, &item);
+    }
     if (r == 1)
         fill_info(fs, &item, &info);
     files_unlock();
@@ -505,7 +538,7 @@ _Static_assert(PATH_LEN == GS_PATH_MAX, "path size");
 static i64 sys_info_open(struct process *p, u64 fd, u64 info_u, u64 path_u)
 {
     struct open_file *of = get_file(p, (int)fd);
-    if (!of || (of->kind != FD_FILE && of->kind != FD_FOLDER))
+    if (!of || (of->kind != FD_FILE && of->kind != FD_FOLDER && of->kind != FD_OWNED))
         return GS_ERR_BAD_FILE;
     if (!user_range_ok(p, info_u, sizeof(struct gs_file_info), true) ||
         (path_u && !user_range_ok(p, path_u, GS_PATH_MAX, true)))
@@ -936,6 +969,7 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
         memset(&t, 0, sizeof(t));
         t.id = list[i].id;
         t.uid = tp ? tp->real_uid : *files_builtin(GS_ID_SYSTEM);
+        t.runs_as = tp ? tp->uid : *files_builtin(GS_ID_SYSTEM);
         /* About the person who started it: "admin" only with admin on. */
         if (!tp || is_system_id(&t.uid))
             t.who = GS_WHO_SYSTEM | GS_WHO_ADMIN;

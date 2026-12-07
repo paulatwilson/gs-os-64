@@ -237,6 +237,10 @@ int  tbc_popup_key(int key, tb_event *e);       /* as tbw_key; 0 if none is open
 int  tbc_popup_open(tb_control *c, tb_event *e);/* a key on a closed one that opens it */
 void tbc_paint_popup_menu(tb_window *w);
 void tbc_close_popup(void);
+bool tbc_context_choosable(int item);   /* not a separator or greyed */
+int  tbc_rename_key(tb_window *w, int key, tb_event *e);   /* as tbw_key */
+int  tbc_rename_click(tb_window *w, int row, int col, tb_event *e);  /* 2: ended, e set */
+void tbc_rename_forget(tb_window *w, tb_control *c);
 tb_control *tbw_list_at(tb_window *w, int row, int col, int *item);
 
 /* ---- Dialogs with hooks (dialog.c), for Standard File ----
@@ -259,6 +263,11 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h);
 int  tbt_key(tb_text *t, int key, tb_event *e);   /* as tbw_key */
 tb_control *tbt_control(tb_text *t);
 void tbt_paint(tb_text *t, int row, int column, int rows, int columns);
+/* The mouse (graphics): a click at a cell of the area (from its top
+ * left; `mods` GS_MOD_ keys, `right` on the cell's right half), and the
+ * pointer moving there while the press is held. */
+void tbt_click(tb_text *t, int row, int column, int mods, bool right);
+void tbt_drag(tb_text *t, int row, int column, bool right);
 
 void tbw_paint(void);               /* windows, then any alert, into the grid */
 int  tbw_key(int key, tb_event *e); /* 0 not used, 1 used, 2 used and *e filled */
@@ -308,7 +317,7 @@ extern u32 tbx_bytes_sent;        /* by the last flush, for testing */
 
 /* What the loops wait for: a key, a click, or a window event. */
 enum { TBX_NOTHING, TBX_KEY, TBX_REDRAW, TBX_QUIT, TBX_STOPPING,
-       TBX_CONTEXT, TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU, TBX_RESIZE, TBX_FOCUS_CLICK,
+       TBX_CONTEXT, TBX_CONTEXT_CHOICE, TBX_CLICK, TBX_CLOSE, TBX_FRONT, TBX_MENU, TBX_RESIZE, TBX_FOCUS_CLICK,
        /* graphics, drag and drop: */
        TBX_MOVED,                 /* the pointer moved while a press is held */
        TBX_LET_GO,                /* the press was let go */
@@ -341,6 +350,8 @@ void tbx_set_size(int rows, int columns);   /* graphics: the surface being paint
 int  tbm_bar_menus(tb_window *w, tb_menu **out, int max);
 int  tbm_desktop_choice(tb_window *w, int menu, int item, tb_event *e);
 void tbg_open_menus(void);
+/* A right-click menu drawn by the window server: true if it was sent. */
+bool tbg_context_menu(tb_window *w, const char *names, u32 disabled);
 void tbg_zoom(tb_window *w);        /* the Window menu's Zoom: as its zoom box does */
 
 /* Graphics only (graphics.c). */
@@ -370,6 +381,10 @@ void tbw_cancel_click(void);
 void tbw_press_at(int x, int y, int mods);
 int  tbw_moved(int x, int y, tb_event *e);
 int  tbw_let_go(tb_event *e);
+/* Text selection held past an area's edge (window.c): ms until it
+ * scrolls on, and scrolling on when that's due (true if it did). */
+u64  tbw_scroll_wait(void);
+bool tbw_scroll_tick(void);
 bool tbw_press(tb_control **list, int *x, int *y);
 /* A drag over a window (window.c): as tbw_key; and its end there. */
 int  tbw_drag_over(tb_window *w, int row, int col, int mods, tb_event *e);

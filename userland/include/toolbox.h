@@ -100,6 +100,8 @@ enum {
                            _COPY or _OPEN (the answer given); tb_drag_file gives the files */
     TB_EVENT_CONTEXT,      /* secondary click, control and item under pointer */
     TB_EVENT_CONTEXT_CHOICE, /* item indexes the names passed to tb_context_menu */
+    TB_EVENT_RENAME,       /* tb_list_rename ended: control the list, item the row,
+                              how 1 if the name was kept (Return, a click away), 0 (Esc) */
     TB_EVENT_DRAG_DONE, /* a drag this program started, from `control`, has ended:
                            `how` TB_DRAG_NO (nobody took it), _MOVE, _COPY or _OPEN */
 };
@@ -386,6 +388,13 @@ void tb_list_double_click(tb_control *list, bool on);
 struct ink_picture;
 void tb_list_icons(tb_control *list, bool on);
 void tb_list_link_badge(tb_control *list, int row, bool on);
+/* Renames in place, as in the Mac's Finder: a text field over the row's
+ * name (its first column), all of it selected. Return or a click away
+ * ends it with TB_EVENT_RENAME, how 1; Esc with how 0. The words typed
+ * are then read with tb_list_renamed. One at a time. */
+bool  tb_list_rename(tb_control *list, int row);
+usize tb_list_renamed(char *out, usize size);
+bool  tb_list_renaming(void);
 void tb_list_set_icon(tb_control *list, int row, const struct ink_picture *icon);
 
 /* Show the same items as an icon grid on the desktop. Each tile uses the
@@ -507,6 +516,15 @@ int tb_run_dialog(tb_window *d);
  * or Esc. Prompts of NULL give "Open which file?" and "Save as:". */
 bool tb_open_file(const char *prompt, const char *types, char *path, usize max);
 bool tb_save_file(const char *prompt, const char *suggested, char *path, usize max);
+/* Save with a choice of type, as a "Type:" pop-up under the name.
+ * `names` are the choices ("Text|BASIC source|JSON data") and
+ * `extensions` their endings, in the same order ("txt|bas|json").
+ * *choice is the one to start with, and the one chosen after a Save.
+ * Choosing one changes the name's ending to match; a name typed with
+ * one of the endings picks its choice; a name with no ending gets the
+ * chosen one's. */
+bool tb_save_file_typed(const char *prompt, const char *suggested, const char *names,
+                        const char *extensions, int *choice, char *path, usize max);
 
 /* ---- TextEdit ----
  *

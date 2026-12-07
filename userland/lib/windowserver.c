@@ -546,6 +546,31 @@ u32 gs_window_menu_number(const struct gs_window *w)
     return w->menus_number;
 }
 
+int gs_window_context_menu(struct gs_window *w, const char *names, u32 disabled, u32 number)
+{
+    struct ws_context_menu m;
+    memset(&m, 0, sizeof(m));
+    m.kind = WINDOWSERVER_CONTEXT_MENU;
+    m.window = w->number;
+    m.number = number;
+    m.disabled = disabled;
+    if (strlen(names) >= sizeof(m.names))
+        return GS_ERR_TOO_BIG;
+    strlcpy(m.names, names, sizeof(m.names));
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
+int gs_window_text_areas(struct gs_window *w, const struct ws_text_area *areas, u32 count)
+{
+    struct ws_text_areas m;
+    memset(&m, 0, sizeof(m));
+    m.kind = WINDOWSERVER_TEXT_AREAS;
+    m.window = w->number;
+    m.count = count < WS_TEXT_AREAS_MAX ? count : WS_TEXT_AREAS_MAX;
+    memcpy(m.areas, areas, m.count * sizeof(*areas));
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
 int gs_window_open_menus(struct gs_window *w)
 {
     return post_window(WINDOWSERVER_OPEN_MENUS, w, NULL);

@@ -277,7 +277,18 @@ static void chevron(float cx, float cy, ink_colour colour)
 
 static void clear(void)
 {
-    ink_fill(cv, on_desktop_layer ? WELL : BACK);
+    if (on_desktop_layer) {
+        /* Clear, so the desktop picture shows through (the window server
+         * lays the layer over it; Ink's drawing on clear dots leaves them
+         * premultiplied, as it expects). */
+        for (int y = 0; y < cv->height; y++)
+            memset(cv->pixels + (u64)y * cv->stride, 0, (u64)cv->width * 4);
+        cv->changed_x0 = cv->changed_y0 = 0;
+        cv->changed_x1 = cv->width;
+        cv->changed_y1 = cv->height;
+    } else {
+        ink_fill(cv, BACK);
+    }
     caret_row = -1;
     accent = BLUE;
 }
@@ -593,6 +604,10 @@ static void grid_item(int row, int col, int cols, const char *name,
         ink_colour fill = look == TBP_ROW_CHOSEN ? BLUE :
                           look == TBP_ROW_CHOSEN_AWAY ? AWAY : CONTROL_OFF;
         ink_round_rect(cv, center - width / 2 - 5, y, width + 10, CH - 1, 4, fill);
+    } else if (on_desktop_layer) {
+        /* A see-through dark tag, so the name reads over any desktop picture. */
+        ink_round_rect(cv, center - width / 2 - 5, y, width + 10, CH - 1, 4,
+                       (WELL & 0x00ffffffu) | 0xb0000000u);
     }
     ink_text(cv, font, TEXT_SIZE, center - width / 2, y + base, label,
              dimmed ? DIM : look == TBP_ROW_CHOSEN ? WHITE : TEXT);

@@ -46,6 +46,8 @@ struct tbg_window {
     u64  drawn;                     /* what its drawing calls added up to, last drawn */
     bool drawn_ok;                  /* `drawn` is on the screen */
     struct ws_size_rules rules;     /* as the window server has them */
+    u32  text_count;                /* where the pointer is an I-beam, as it has them */
+    struct ws_text_area text_areas[WS_TEXT_AREAS_MAX];
 };
 
 static int box = -1;
@@ -135,6 +137,7 @@ static void close_window(struct tbg_window *g)
         gs_window_close(&g->gw);
     g->open = false;
     g->title[0] = g->info[0] = g->keys[0] = '\0';
+    g->text_count = 0;
     g->drawn_ok = false;
     memset(&g->rules, 0, sizeof(g->rules));
 }
@@ -289,6 +292,30 @@ static void send_rules(tb_window *w)
         tbx_invalidate();               /* the window server is busy: again soon */
 }
 
+/* Its text areas and fields, so the window server shows the I-beam over
+ * them (windowserver.h, ws_text_areas). Where they are is known only
+ * once painted, so this follows the paint. */
+static void send_text_areas(tb_window *w)
+{
+    struct ws_text_area a[WS_TEXT_AREAS_MAX];
+    u32 n = 0;
+    for (tb_control *c = w->controls; c && n < WS_TEXT_AREAS_MAX; c = c->next) {
+        if (c->kind != TBC_TEXT || c->hidden || c->disabled || c->at_rows <= 0 || c->at_columns <= 0)
+            continue;
+        a[n++] = (struct ws_text_area){ (u16)(c->at_column * 8), (u16)(c->at_row * 16),
+                                        (u16)(c->at_columns * 8), (u16)(c->at_rows * 16) };
+    }
+    struct tbg_window *g = w->gfx;
+    if (n == g->text_count && memcmp(a, g->text_areas, n * sizeof(a[0])) == 0)
+        return;
+    if (gs_window_text_areas(&g->gw, a, n) == GS_OK) {
+        g->text_count = n;
+        memcpy(g->text_areas, a, n * sizeof(a[0]));
+    } else {
+        tbx_invalidate();               /* the window server is busy: again soon */
+    }
+}
+
 /* The menus its bar shows, to the window server: libgs sends only what
  * changed. Every shortcut is given, reserved letters too: on the desktop
  * they use the system key. */
@@ -315,6 +342,15 @@ void tbg_zoom(tb_window *w)
 {
     if (w && w->gfx && w->gfx->open)
         gs_window_zoom(&w->gfx->gw);
+}
+
+static u32 context_number;          /* the right-click menu last sent */
+
+bool tbg_context_menu(tb_window *w, const char *names, u32 disabled)
+{
+    if (!w || !w->gfx || !w->gfx->open)
+        return false;
+    return gs_window_context_menu(&w->gfx->gw, names, disabled, ++context_number) == GS_OK;
 }
 
 void tbg_open_menus(void)
@@ -357,6 +393,7 @@ void tbg_paint_and_send(void)
         int rows, cols;
         tbw_surface(w, &rows, &cols);
         paint(w->gfx, rows, cols, w, w == front && !tba_up());
+        send_text_areas(w);
     }
 
     /* The program brought a window forward itself (tb_show_window): say so. */
@@ -592,6 +629,14 @@ static bool take_news(struct tbx_input *in)
         return true;
     }
     case WS_MENU:
+        if (e.code == WS_CONTEXT_MENU) {    /* from the right-click menu last sent */
+            if (!w || (u32)e.y != context_number)
+                return false;
+            in->kind = TBX_CONTEXT_CHOICE;
+            in->window = w;
+            in->col = e.x;
+            return true;
+        }
         /* From the description the window server has now? (Not one
          * replaced since, whose items may be numbered differently.) */
         if (!w || (u32)e.y != gs_window_menu_number(&g->gw))

@@ -3,6 +3,9 @@
  *
  *   Appearance   CLI Colour: your prompt and welcome; Picture: yours on
  *                the login screen (System/Pictures/People)
+ *   Desktop      the desktop picture (System/Pictures/Desktop), the screen
+ *                saver (System/Screen Savers) and how long before it starts;
+ *                the window server is told at once (WINDOWSERVER_SETTINGS)
  *   Startup      Start Mode: CLI or GUI (the desktop)
  *   File Colours the colour each file type shows in, in cat
  *   Apps         who may run each app (run lists, runlist.h)
@@ -23,13 +26,14 @@
 #include "names.h"
 #include "runlist.h"
 #include "accounts.h"
+#include "windowserver.h"
 
 #define SIDEBAR_COLS 18
 #define PANEL_COL    (SIDEBAR_COLS + 4)
 #define PANEL_COLS   46
 
-enum { PANEL_APPEARANCE, PANEL_STARTUP, PANEL_FILES, PANEL_APPS, PANELS };
-static const char *const panel_names[PANELS] = { "Appearance", "Startup", "File Colours", "Apps" };
+enum { PANEL_APPEARANCE, PANEL_DESKTOP, PANEL_STARTUP, PANEL_FILES, PANEL_APPS, PANELS };
+static const char *const panel_names[PANELS] = { "Appearance", "Desktop", "Startup", "File Colours", "Apps" };
 #define WINDOW_ROWS 17
 
 static gs_settings *cfg;
@@ -47,6 +51,7 @@ static int shown = -1;
 
 static tb_control *colour_radio, *preview, *picture_popup;
 static tb_control *mode_radio, *mode_note;
+static tb_control *backdrop_popup, *saver_popup, *after_popup, *try_button;
 static tb_control *types_list, *type_colour_radio, *defaults_button;
 static tb_control *apps_list, *apps_status, *runs_list, *remove_button, *open_button, *owner_button;
 static tb_control *people_popup, *add_person_button, *groups_popup, *add_group_button;
@@ -112,6 +117,89 @@ static void build_appearance(int colour)
     preview = add(p, tb_new_label(win, 13, PANEL_COL + 9, 12, "Home ]"));
     build_picture(p);
     panel_first[p] = colour_radio;
+}
+
+/* ---- Desktop: picture and screen saver ---- */
+
+#define CHOICES_MAX 64
+#define CHOICE_MAX  64
+static char backdrops[CHOICES_MAX][CHOICE_MAX], savers[CHOICES_MAX][CHOICE_MAX];
+static int backdrop_count, saver_count;
+static const int after_minutes[] = { 1, 2, 5, 10, 15, 30, 0 };
+#define AFTER_CHOICES 7
+
+/* "None", then the names in a folder of the system's of one type, for a
+ * pop-up. Returns how many, None included. */
+static int list_choices(const char *folder, const char *type, char names[][CHOICE_MAX], char *menu, usize size)
+{
+    strlcpy(names[0], GS_NONE, CHOICE_MAX);
+    strlcpy(menu, GS_NONE, size);
+    int n = 1;
+    struct gs_volume_info vol;
+    char path[300];
+    if (gs_volume(&vol) != GS_OK)
+        return n;
+    snprintf(path, sizeof(path), "/%s/%s", vol.name, folder);
+    int fd = gs_open(path, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return n;
+    struct gs_file_info info;
+    while (n < CHOICES_MAX && gs_read_folder(fd, &info) == 1)
+        if (strcmp(info.type, type) == 0 && strlen(info.name) < CHOICE_MAX && !strchr(info.name, '|')) {
+            strlcpy(names[n++], info.name, CHOICE_MAX);
+            strlcat(menu, "|", size);
+            strlcat(menu, info.name, size);
+        }
+    gs_close(fd);
+    return n;
+}
+
+static void choose(tb_control *popup, char names[][CHOICE_MAX], int count, const char *setting,
+                   const char *fallback)
+{
+    char mine[CHOICE_MAX];
+    gs_settings_text(cfg, setting, mine, sizeof(mine), fallback);
+    for (int i = 0; i < count; i++)
+        if (strcmp(names[i], mine) == 0)
+            tb_set_value(popup, i);
+}
+
+static void build_desktop(void)
+{
+    int p = PANEL_DESKTOP;
+    static char menu[CHOICES_MAX * CHOICE_MAX];
+    label(p, 1, "Desktop", TB_WHITE);
+
+    label(p, 3, "Picture", 0);
+    backdrop_count = list_choices(DESKTOP_PICTURES_FOLDER, "SVG", backdrops, menu, sizeof(menu));
+    backdrop_popup = add(p, tb_new_popup(win, 3, PANEL_COL + 14, 0, menu));
+    choose(backdrop_popup, backdrops, backdrop_count, GS_SET_DESKTOP_PICTURE, GS_DEFAULT_DESKTOP_PICTURE);
+    label(p, 4, "Behind your icons and windows.", TB_GREY);
+
+    label(p, 6, "Screen Saver", 0);
+    saver_count = list_choices(SCREEN_SAVERS_FOLDER, "SYS", savers, menu, sizeof(menu));
+    saver_popup = add(p, tb_new_popup(win, 6, PANEL_COL + 14, 0, menu));
+    choose(saver_popup, savers, saver_count, GS_SET_SCREEN_SAVER, GS_DEFAULT_SCREEN_SAVER);
+
+    label(p, 8, "Start After", 0);
+    after_popup = add(p, tb_new_popup(win, 8, PANEL_COL + 14, 0,
+                                      "1 minute|2 minutes|5 minutes|10 minutes|15 minutes|30 minutes|Never"));
+    i64 after = gs_settings_number(cfg, GS_SET_SAVER_AFTER, GS_DEFAULT_SAVER_AFTER);
+    for (int i = 0; i < AFTER_CHOICES; i++)
+        if (after_minutes[i] == after)
+            tb_set_value(after_popup, i);
+    label(p, 9, "With no key, click or move.", TB_GREY);
+
+    try_button = add(p, tb_new_button(win, 11, PANEL_COL, "Try It Now", 0));
+    tb_enable(try_button, tb_get_value(saver_popup) > 0);
+    label(p, 13, "Waking it asks for your password.", TB_GREY);
+    panel_first[p] = backdrop_popup;
+}
+
+/* The window server takes a change at once. */
+static void tell_window_server(u32 kind)
+{
+    gs_box_post(WINDOWSERVER_BOX, &kind, sizeof(kind));
 }
 
 static void build_startup(bool desktop)
@@ -438,6 +526,23 @@ static void changed(tb_control *c)
         if (i < 0 || i >= picture_count)
             return;
         gs_settings_set_text(cfg, GS_SET_PICTURE, picture_names[i]);
+    } else if (c == backdrop_popup || c == saver_popup || c == after_popup) {
+        int i = tb_get_value(c);
+        if (c == backdrop_popup && i >= 0 && i < backdrop_count)
+            gs_settings_set_text(cfg, GS_SET_DESKTOP_PICTURE, backdrops[i]);
+        else if (c == saver_popup && i >= 0 && i < saver_count)
+            gs_settings_set_text(cfg, GS_SET_SCREEN_SAVER, savers[i]);
+        else if (c == after_popup && i >= 0 && i < AFTER_CHOICES)
+            gs_settings_set_number(cfg, GS_SET_SAVER_AFTER, after_minutes[i]);
+        else
+            return;
+        save();
+        tell_window_server(WINDOWSERVER_SETTINGS);
+        tb_enable(try_button, tb_get_value(saver_popup) > 0);     /* nothing to try with None */
+        return;
+    } else if (c == try_button) {
+        tell_window_server(WINDOWSERVER_SAVER_NOW);
+        return;
     } else if (c == mode_radio)
         gs_settings_set_text(cfg, GS_SET_START_IN, tb_get_value(c) == 1 ? "desktop" : "cli");
     else if (c == type_colour_radio)
@@ -504,6 +609,7 @@ int main(void)
 
     make_window();
     build_appearance(colour);
+    build_desktop();
     build_startup(strcmp(mode, "desktop") == 0);
     build_file_colours();
     build_apps();

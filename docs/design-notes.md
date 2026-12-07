@@ -113,6 +113,7 @@ The colour and mode are stored with the account at first, then copied into the p
 - Guest is off by default; an admin can turn it on in the Users panel
 - Setup never runs again once an admin exists
 - Setup runs only when `System/Accounts` is missing (Paul's choice, 6 Dec 2026). If the file is there but damaged, empty or unreadable, login stops and names the bad line, and both account files are left alone. `user add` refuses too, rather than treating the file as empty
+- **Removing a person** (7 Dec 2026, Paul's rules; desktop-spec, "Bit 5, removing a person"): `addo user remove bob` shows what bob owns and asks for his name to be typed. Then anything running as bob is stopped, he comes off every run list, and everything he owns is deleted, anywhere on the drive (found through the index's owner records, `gs_open_owned`). A locked item is deleted only if the admin says so; one in use by a program is never forced (try again, or keep). Anything kept becomes the admin's, including a folder of his that still holds someone else's things, and a kept home is renamed "bob (removed 7 Dec 2026)". The account goes last. `user add` won't take over a folder already where the new home would go. The work is in libgs (`removal.h`), so a System Settings page can share it
 
 **The computer's own settings** (7 Dec 2026, Paul's choice)
 

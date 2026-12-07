@@ -624,6 +624,9 @@ int tbw_key(int key, tb_event *e)
     int used = tbc_popup_key(key, e);   /* an open pop-up menu comes first */
     if (used)
         return used;
+    used = tbc_rename_key(w, key, e);    /* then Return or Esc ending a rename */
+    if (used)
+        return used;
 
     if (key == GS_KEY_ESCAPE && (w->flags & TB_WINDOW_FLOATING) && (w->flags & TB_WINDOW_CLOSE)) {
         e->kind = TB_EVENT_CLOSE;
@@ -772,6 +775,9 @@ static struct {
     tb_control *list;
     int row;
     bool armed, collapse;
+    tb_control *text;               /* a text area being selected in, by dragging */
+    int tx, ty;                     /* its last drag point, in points */
+    u64 tick;                       /* when to scroll on, if that's outside it */
 } hold;
 
 /* Is this control still there (not disposed)? */
@@ -791,6 +797,7 @@ void tbw_press_at(int x, int y, int mods)
     hold.mods = mods;
     hold.list = NULL;
     hold.armed = hold.collapse = false;
+    hold.text = NULL;
 }
 
 bool tbw_press(tb_control **list, int *x, int *y)
@@ -803,8 +810,28 @@ bool tbw_press(tb_control **list, int *x, int *y)
     return true;
 }
 
+/* Floor division, so a point left of or above the window is a cell
+ * before the first. */
+static int cell_of(int v, int size)
+{
+    return v >= 0 ? v / size : -((size - 1 - v) / size);
+}
+
 int tbw_moved(int x, int y, tb_event *e)
 {
+    if (hold.text) {                        /* selecting text: the selection follows */
+        tb_control *c = hold.text;
+        if (!alive(c) || c->hidden || c->kind != TBC_TEXT) {
+            hold.text = NULL;
+            return 0;
+        }
+        int col = cell_of(x, 8);
+        tbt_drag(c->te, cell_of(y, 16) - c->at_row, col - c->at_column, x - col * 8 >= 4);
+        hold.tx = x;
+        hold.ty = y;
+        hold.tick = gs_uptime() + 50;
+        return 1;
+    }
     if (!hold.armed || !alive(hold.list))
         return 0;
     if (x - hold.x < 4 && hold.x - x < 4 && y - hold.y < 4 && hold.y - y < 4)
@@ -817,11 +844,48 @@ int tbw_moved(int x, int y, tb_event *e)
     return 2;
 }
 
+/* Selecting text with the pointer held still past the area's edge:
+ * how long until it scrolls on (TB_FOREVER if it doesn't), and the
+ * scroll itself, every 50 ms. Each time the selection reaches to the
+ * same distance past the edge again, so it goes faster further out. */
+static bool past_edge(void)
+{
+    tb_control *c = hold.text;
+    if (!c)
+        return false;
+    if (!alive(c) || c->hidden || c->kind != TBC_TEXT) {
+        hold.text = NULL;
+        return false;
+    }
+    int r = cell_of(hold.ty, 16) - c->at_row, col = cell_of(hold.tx, 8) - c->at_column;
+    return r < 0 || r >= c->at_rows || col < 0 || col >= c->at_columns;
+}
+
+u64 tbw_scroll_wait(void)
+{
+    if (!past_edge())
+        return TB_FOREVER;
+    u64 now = gs_uptime();
+    return hold.tick > now ? hold.tick - now : 0;
+}
+
+bool tbw_scroll_tick(void)
+{
+    if (!past_edge() || gs_uptime() < hold.tick)
+        return false;
+    tb_control *c = hold.text;
+    int col = cell_of(hold.tx, 8);
+    tbt_drag(c->te, cell_of(hold.ty, 16) - c->at_row, col - c->at_column, hold.tx - col * 8 >= 4);
+    hold.tick = gs_uptime() + 50;
+    return true;
+}
+
 int tbw_let_go(tb_event *e)
 {
     tb_control *l = hold.list;
     bool collapse = hold.collapse && alive(l) && hold.row < l->count;
     hold.list = NULL;
+    hold.text = NULL;
     hold.armed = hold.collapse = false;
     if (!collapse)
         return 0;
@@ -1010,7 +1074,10 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
         return 2;
     }
     case TBC_TEXT:
-        tb_focus(c);                         /* putting the cursor where clicked: later */
+        if (tbc_takes_keys(c))
+            c->window->focus = c;            /* not tb_focus: a field's would pick all of it */
+        tbt_click(c->te, dr, dc, hold.mods, hold.x - (hold.x / 8) * 8 >= 4);
+        hold.text = c;                       /* dragging from here selects */
         return 1;
     default:
         return 0;

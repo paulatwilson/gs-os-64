@@ -10,7 +10,7 @@
 #define MAX_FILES  16
 #define PATH_LEN   512
 
-enum fd_kind { FD_NONE = 0, FD_CONSOLE, FD_FILE, FD_FOLDER };
+enum fd_kind { FD_NONE = 0, FD_CONSOLE, FD_FILE, FD_FOLDER, FD_OWNED };
 
 struct open_file {
     enum fd_kind kind;
@@ -28,6 +28,7 @@ struct open_file {
     bool head_lost;                /* no room to keep it: the type goes by the name */
     struct gsfs_writer saver;      /* full pieces go to disk through this */
     int failed;                    /* a write failed: close keeps the old file */
+    u8 held[16], cursor[16];       /* FD_OWNED: whose things, and the last given */
 };
 
 /* A block of memory a program asked for (GS_CALL_NEW_MEMORY), or memory

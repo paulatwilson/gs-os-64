@@ -637,9 +637,27 @@ static void note_terms(int count)
     gs_settings_close(s);
 }
 
+/* The screen saver asks: is this the session person's password? The
+ * answer goes to the saver; a right one unlocks the desktop too. */
+static void unlock(const struct account *a, struct login_message *l)
+{
+    l->password[sizeof(l->password) - 1] = '\0';
+    bool ok = account_check_password(a, l->password);
+    memset(l->password, 0, sizeof(l->password));
+    if (!ok)
+        gs_sleep(1000);                  /* slow down guessing, as on serial */
+    u32 answer = ok ? LOGIN_OK : LOGIN_WRONG;
+    if (ok) {
+        u32 unlocked = WINDOWSERVER_UNLOCKED;
+        gs_box_post(WINDOWSERVER_BOX, &unlocked, sizeof(unlocked));
+    }
+    gs_box_post(SCREENSAVER_BOX, &answer, sizeof(answer));
+}
+
 /* Letters during a session: the desktop's badge menu (from the window
- * server). Returns true to end the session. */
-static bool session_letters(void)
+ * server), and the screen saver's password. Returns true to end the
+ * session. */
+static bool session_letters(const struct account *a)
 {
     struct gs_message m;
     bool end = false;
@@ -649,6 +667,11 @@ static bool session_letters(void)
             continue;
         memset(&l, 0, sizeof(l));
         memcpy(&l, m.data, m.length < sizeof(l) ? m.length : sizeof(l));
+        memset(m.data, 0, sizeof(m.data));
+        if (l.kind == LOGIN_UNLOCK) {
+            unlock(a, &l);
+            continue;
+        }
         if (l.kind != LOGIN_LOG_OUT && l.kind != LOGIN_RESTART && l.kind != LOGIN_SHUT_DOWN)
             continue;
         /* Ask the session's programs first, as the shell's logout does,
@@ -846,7 +869,7 @@ static void session(struct account *a, int index, int count)
                 open += windows[c] >= 0;
             note_terms(open);
         }
-        if (session_letters())
+        if (session_letters(a))
             logout = true;
         if (logout || !left)
             break;

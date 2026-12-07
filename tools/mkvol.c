@@ -1137,6 +1137,32 @@ int main(int argc, char **argv)
             fprintf(stderr, "mkvol: the index was wrong, so it was built again: %llu items\n",
                     (unsigned long long)fs.ix_items);
         printf("%s\n", path);
+    } else if ((!strcmp(cmd, "owned") || !strcmp(cmd, "grouped")) && argc == 4) {
+        mount_image(image);
+        fs.ix_rebuilt = false;
+        gs_id who;
+        if (!builtin_word(argv[3], strlen(argv[3]), !strcmp(cmd, "grouped"), &who)) {
+            fprintf(stderr, "mkvol: \"%s\" isn't an id, or system or a built-in group\n", argv[3]);
+            return 2;
+        }
+        int kind = !strcmp(cmd, "owned") ? GSFS_IX_OWNER : GSFS_IX_GROUP;
+        u8 cursor[16];
+        struct gsfs_node n;
+        char path[4096];
+        u64 count = 0;
+        for (err = gsfs_held_next(&fs, kind, who.b, cursor, true, &n); !err;
+             err = gsfs_held_next(&fs, kind, who.b, cursor, false, &n)) {
+            if ((err = gsfs_find_id(&fs, n.e.id, &n, NULL, NULL, path, sizeof(path))))
+                break;
+            printf("%s\n", path);
+            count++;
+        }
+        if (err != GSFS_ERR_NOT_FOUND)
+            die(argv[3], err);
+        if (fs.ix_rebuilt)
+            fprintf(stderr, "mkvol: the index was wrong, so it was built again: %llu items\n",
+                    (unsigned long long)fs.ix_items);
+        fprintf(stderr, "%llu items\n", (unsigned long long)count);
     } else if (!strcmp(cmd, "list") && (argc == 3 || argc == 4)) {
         mount_image(image);
         list(argc == 4 ? argv[3] : "");

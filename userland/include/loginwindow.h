@@ -53,6 +53,12 @@
 #define LOGIN_SETUP_PERSON   11    /* the login screen to login: struct login_setup_person; do it */
 #define LOGIN_SETUP_DONE     12    /* login to the login screen: all saved */
 #define LOGIN_SETUP_FAILED   13    /* login to the login screen: struct login_setup_reply */
+/* The screen saver to login (windowserver.h, "The desktop picture and the
+ * screen saver"): the password, in a struct login_message (name unused:
+ * it's always the session's own person). Login answers LOGIN_OK or
+ * LOGIN_WRONG to SCREENSAVER_BOX, and on LOGIN_OK posts
+ * WINDOWSERVER_UNLOCKED to the window server. */
+#define LOGIN_UNLOCK         14
 
 struct login_message {
     u32  kind;                     /* LOGIN_... */

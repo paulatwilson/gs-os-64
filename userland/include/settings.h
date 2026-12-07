@@ -87,12 +87,24 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
  *     colour = Blue      the CLI colour: the prompt and the welcome
  *     start in = cli     cli or desktop
  *     picture = Vacuum tube   their picture on the login screen
+ *     desktop picture = Ribbon     behind the desktop (System/Pictures/Desktop), or None
+ *     screen saver = Tiny People   in System/Screen Savers, or None
+ *     screen saver after = 5       idle minutes before it starts; 0 never
  *     APP colour = Orange   file colours: see below
  */
 #define GS_SYSTEM_SETTINGS  "System Settings"
 #define GS_SET_COLOUR       "colour"
 #define GS_SET_START_IN     "start in"
 #define GS_SET_PICTURE      "picture"     /* a name in System/Pictures/People (accounts.h) */
+#define GS_SET_DESKTOP_PICTURE "desktop picture"
+#define GS_SET_SCREEN_SAVER    "screen saver"
+#define GS_SET_SAVER_AFTER     "screen saver after"
+/* With no line: these (5 minutes is Paul's choice, 7 Dec 2026; the picture
+ * and saver are placeholders until he picks). "None" turns either off. */
+#define GS_DEFAULT_DESKTOP_PICTURE "Ribbon"
+#define GS_DEFAULT_SCREEN_SAVER    "Tiny People"
+#define GS_DEFAULT_SAVER_AFTER     5
+#define GS_NONE                    "None"
 
 /* The computer's own settings, for everyone: System/Settings/System
  * Settings.ini, the same name and layout as each person's (Paul's choice,

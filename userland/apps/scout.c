@@ -1058,59 +1058,6 @@ static int delete_contents(const char *folder)
     return result;
 }
 
-static void change_name(struct scout *s, const char *folder, const struct gs_file_info *item)
-{
-    const char *title = item ? "Rename" : "New Folder";
-    const char *failure = item ? "Couldn't rename the item" : "Couldn't create the folder";
-    char path[SCOUT_PATH];
-    if (item && !child_path(folder, item->name, path)) {
-        show_error(failure, GS_ERR_BAD_NAME);
-        return;
-    }
-    tb_window *dialog = tb_new_dialog(title, 3, 40);
-    if (!dialog) {
-        show_error(failure, GS_ERR_NO_MEMORY);
-        return;
-    }
-    tb_control *label = tb_new_label(dialog, 0, 0, 40,
-                                     item ? "New name:" : "Name of the new folder:");
-    tb_control *field = tb_new_field(dialog, 2, 0, 40, item ? item->name : "untitled folder");
-    tb_control *cancel = tb_new_button(dialog, TB_BUTTON_ROW, 0, "Cancel", 0);
-    tb_control *confirm = tb_new_button(dialog, TB_BUTTON_ROW, 0,
-                                        item ? "Rename" : "Create", TB_BUTTON_DEFAULT);
-    if (!label || !field || !cancel || !confirm) {
-        tb_dispose_window(dialog);
-        show_error(failure, GS_ERR_NO_MEMORY);
-        return;
-    }
-    tb_focus(field);
-    char name[sizeof(s->b->items[0].info.name) + 1];
-    while (tb_run_dialog(dialog) == 1) {
-        usize len = tb_get_text(field, name, sizeof(name));
-        if (!len || len >= sizeof(s->b->items[0].info.name) || strchr(name, '/') ||
-            strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
-            (!item && !child_path(folder, name, path))) {
-            show_error(failure, GS_ERR_BAD_NAME);
-            continue;
-        }
-        if (item && strcmp(item->name, name) == 0)
-            break;
-        int err = item ? gs_rename_in_folder(path, name) : gs_create_folder(path);
-        if (err != GS_OK) {
-            show_error(failure, err);
-            continue;
-        }
-        const char *refresh_error = item ? "Item renamed, but couldn't refresh the list" :
-                                           "Folder created, but couldn't refresh the list";
-        err = s->b && !strcmp(s->b->folder, folder) ? browse(s, folder, name) : GS_OK;
-        if (err != GS_OK)
-            show_error(refresh_error, err);
-        refresh_views(s);               /* other windows, and the desktop */
-        break;
-    }
-    tb_dispose_window(dialog);
-}
-
 static int info_at(const char *path)
 {
     struct gs_file_info info;
@@ -1796,49 +1743,217 @@ static bool ask_for_host(struct scout *s)
     return id >= 0 && gs_wait(id) == 0;
 }
 
-enum { CONTEXT_INFO, CONTEXT_LINK, CONTEXT_FOLDER, CONTEXT_BIN };
+/* ---- Right-click menus (desktop-spec, "Right-click menus") ----
+ * The menu is for what's under the pointer, which is picked first, as on
+ * the Mac: an item gets Open, Get Info, Rename, Make JumpLink and Send to
+ * Bin (Put Back in the Bin); empty space New Folder and Get Info for the
+ * folder; the Bin Open and Empty Bin. */
+enum { CONTEXT_NONE, CONTEXT_OPEN, CONTEXT_INFO, CONTEXT_RENAME, CONTEXT_LINK, CONTEXT_TO_BIN,
+       CONTEXT_PUT_BACK, CONTEXT_FOLDER, CONTEXT_EMPTY_BIN };
+
+#define CONTEXT_ITEMS 16
+#define CONTEXT_NAMES 200                /* as the window server takes them */
 
 struct context_menu {
-    int actions[3], count;
-    char path[SCOUT_PATH], folder[SCOUT_PATH];
+    int actions[CONTEXT_ITEMS], count;
+    char names[CONTEXT_NAMES];
+    char path[SCOUT_PATH], folder[SCOUT_PATH];   /* the item (or the folder), and where it is */
+    struct browser *b;                           /* its window, or NULL: the desktop */
+    tb_control *control;                         /* the list it's in */
+    int row;
 };
+
+/* A rename in place under way: the item's path, and its window. */
+struct renaming {
+    bool on;
+    char path[SCOUT_PATH];
+    struct browser *b;
+};
+
+static void context_add(struct context_menu *m, int action, const char *name, bool greyed)
+{
+    if (m->count >= CONTEXT_ITEMS)
+        return;
+    if (m->count)
+        strlcat(m->names, "|", sizeof(m->names));
+    if (greyed)
+        strlcat(m->names, "!", sizeof(m->names));
+    strlcat(m->names, action == CONTEXT_NONE ? "-" : name, sizeof(m->names));
+    m->actions[m->count++] = action;
+}
+
+static bool bin_empty(const struct scout *s)
+{
+    char path[SCOUT_PATH];
+    struct gs_file_info info;
+    return !s->home[0] || !child_path(s->home, ".Bin", path) ||
+           gs_info(path, &info) != GS_OK || info.items == 0;
+}
 
 static void context_at(struct scout *s, const tb_event *e, struct browser *b,
                        struct context_menu *m)
 {
-    m->count = 0;
+    memset(m, 0, sizeof(*m));
+    m->b = b;
+    m->control = e->control;
+    m->row = e->item;
     if (b && b->host_view)
         return;
+    char bin_path[SCOUT_PATH];
+    bool in_bin = b && s->home[0] && child_path(s->home, ".Bin", bin_path) &&
+                  !b->apps_view && !strcmp(b->folder, bin_path);
     const struct scout_item *item = NULL;
     const char *folder = b ? b->folder : s->desktop_path;
     if (b && e->control == b->list && e->item >= 0 && e->item < b->count) {
         item = &b->items[e->item];
+        s->b = b;
         folder = item_folder(s, item);
-    } else if (!b && e->control == s->desktop_bin && e->item == 0) {
-        m->actions[m->count++] = CONTEXT_BIN;
-        tb_context_menu(e, "Empty Bin");
-        return;
-    } else if (!b && e->item >= 0) {
-        int i = e->item - DESKTOP_PLACES;
-        if (e->control == s->desktop_icons && i >= 0 && i < s->desktop_items.count)
-            item = &s->desktop_items.items[i];
-        else
+        tb_set_value(b->list, e->item);
+    } else if (!b && e->control && e->item >= 0) {
+        tb_focus(e->control);
+        tb_set_value(e->control, e->item);
+        if (e->control == s->desktop_bin) {
+            context_add(m, CONTEXT_OPEN, "Open", false);
+            context_add(m, CONTEXT_NONE, NULL, false);
+            context_add(m, CONTEXT_EMPTY_BIN, "Empty Bin", bin_empty(s));
+            tb_context_menu(e, m->names);
             return;
+        }
+        int i = e->item - DESKTOP_PLACES;
+        if (e->control == s->desktop_icons && i >= 0 && i < s->desktop_items.count) {
+            item = &s->desktop_items.items[i];
+        } else {                         /* Apps, Home, a drive: places to open */
+            context_add(m, CONTEXT_OPEN, "Open", false);
+            tb_context_menu(e, m->names);
+            return;
+        }
     }
     strlcpy(m->folder, folder, sizeof(m->folder));
-    if (item && child_path(folder, item->info.name, m->path)) {
-        m->actions[m->count++] = CONTEXT_INFO;
-        m->actions[m->count++] = CONTEXT_LINK;
-        bool folder_item = (item->info.flags & GS_FLAG_FOLDER) && !is_app(&item->info);
-        if (folder_item)
-            m->actions[m->count++] = CONTEXT_FOLDER;
-        tb_context_menu(e, folder_item ? "Get Info|Make JumpLink|New Folder" :
-                                         "Get Info|Make JumpLink");
-    } else if (!item && (!b || !b->apps_view)) {
+    if (item) {
+        if (!child_path(folder, item->info.name, m->path))
+            return;
+        context_add(m, CONTEXT_OPEN, "Open", false);
+        context_add(m, CONTEXT_NONE, NULL, false);
+        context_add(m, CONTEXT_INFO, "Get Info", false);
+        if (in_bin) {
+            context_add(m, CONTEXT_PUT_BACK, "Put Back", false);
+        } else {
+            bool own = !b || !b->apps_view;    /* the Apps view's apps live elsewhere */
+            if (own)
+                context_add(m, CONTEXT_RENAME, "Rename", false);
+            context_add(m, CONTEXT_LINK, "Make JumpLink", false);
+            if (own && s->home[0]) {
+                context_add(m, CONTEXT_NONE, NULL, false);
+                context_add(m, CONTEXT_TO_BIN, "Send to Bin", false);
+            }
+        }
+    } else if (in_bin) {
+        context_add(m, CONTEXT_EMPTY_BIN, "Empty Bin", bin_empty(s));
+    } else if (!b || !b->apps_view) {
         strlcpy(m->path, folder, sizeof(m->path));
-        m->actions[m->count++] = CONTEXT_FOLDER;
-        tb_context_menu(e, "New Folder");
+        context_add(m, CONTEXT_FOLDER, "New Folder", false);
+        context_add(m, CONTEXT_NONE, NULL, false);
+        context_add(m, CONTEXT_INFO, "Get Info", false);
     }
+    if (m->count)
+        tb_context_menu(e, m->names);
+}
+
+/* The row showing `name` in a window's list, or the desktop's; -1. */
+static int row_named(const struct scout *s, const struct browser *b, const char *name)
+{
+    if (b) {
+        for (int i = 0; i < b->count; i++)
+            if (!strcmp(b->items[i].info.name, name))
+                return i;
+        return -1;
+    }
+    for (int i = 0; i < s->desktop_items.count; i++)
+        if (!strcmp(s->desktop_items.items[i].info.name, name))
+            return DESKTOP_PLACES + i;
+    return -1;
+}
+
+static bool browser_alive(const struct scout *s, const struct browser *b)
+{
+    for (const struct browser *k = s->browsers; k; k = k->next)
+        if (k == b)
+            return true;
+    return false;
+}
+
+/* Starts renaming the item at `path` in place, in its window (or on the
+ * desktop). */
+static void start_rename(struct scout *s, struct browser *b, const char *path, struct renaming *r)
+{
+    if (b && !browser_alive(s, b))
+        return;
+    tb_control *list = b ? b->list : s->desktop_icons;
+    int row = row_named(s, b, path_name(path));
+    if (row < 0)
+        return;
+    if (!b)
+        tb_focus(list);
+    tb_set_value(list, row);
+    if (tb_list_rename(list, row)) {
+        r->on = true;
+        r->b = b;
+        strlcpy(r->path, path, sizeof(r->path));
+    }
+}
+
+/* New Folder, as on the Mac: "untitled folder" made at once (or
+ * "untitled folder 2", ...), then its name ready to type over. */
+static int new_folder_here(struct scout *s, struct browser *b, const char *folder, struct renaming *r)
+{
+    char path[SCOUT_PATH];
+    int err = GS_ERR_EXISTS;
+    for (int n = 1; n <= 99 && err == GS_ERR_EXISTS; n++) {
+        char name[32];
+        if (n == 1)
+            strlcpy(name, "untitled folder", sizeof(name));
+        else
+            snprintf(name, sizeof(name), "untitled folder %d", n);
+        if (!child_path(folder, name, path))
+            return GS_ERR_BAD_NAME;
+        err = gs_create_folder(path);
+    }
+    if (err != GS_OK)
+        return err;
+    refresh_views(s);
+    start_rename(s, b, path, r);
+    return GS_OK;
+}
+
+/* A rename in place has ended: the new name, if it was kept and changed. */
+static void finish_rename(struct scout *s, struct renaming *r, bool keep)
+{
+    if (!r->on)
+        return;
+    r->on = false;
+    char name[sizeof(((struct gs_file_info *)0)->name) + 1];
+    usize len = tb_list_renamed(name, sizeof(name));
+    if (!keep || !strcmp(name, path_name(r->path)))
+        return;
+    char folder[SCOUT_PATH], to[SCOUT_PATH];
+    strlcpy(folder, r->path, sizeof(folder));
+    usize cut = (usize)(path_name(folder) - folder);
+    folder[cut ? cut - 1 : 0] = 0;
+    int err = GS_OK;
+    if (!len || len >= sizeof(name) - 1 || strchr(name, '/') || !strcmp(name, ".") ||
+        !strcmp(name, "..") || !child_path(folder, name, to))
+        err = GS_ERR_BAD_NAME;
+    else
+        err = gs_rename_in_folder(r->path, name);
+    refresh_views(s);
+    if (err != GS_OK) {
+        show_error("Couldn't rename the item", err);
+        return;
+    }
+    tb_control *list = r->b && browser_alive(s, r->b) ? r->b->list : !r->b ? s->desktop_icons : NULL;
+    int row = list ? row_named(s, r->b, name) : -1;
+    if (row >= 0)
+        tb_set_value(list, row);
 }
 
 /* The new JumpLink takes the clicked item's name. A JumpLink made from a
@@ -1939,6 +2054,7 @@ int main(int argc, char **argv)
 
     int refresh_timer = s.icons ? tb_set_timer(1500, true) : -1;
     struct context_menu context = {0};
+    struct renaming in_place = {0};
     tb_event event;
     while (err >= 0) {
         /* The menus work on the front window: a browser, or else the
@@ -1985,7 +2101,7 @@ int main(int argc, char **argv)
             tb_set_item(view, sort_items_menu[i], front ? 0 : TB_ITEM_DISABLED);
         if (!tb_next_event(&event, TB_FOREVER))
             break;
-        if (event.kind == TB_EVENT_TIMER && event.timer == refresh_timer) {
+        if (event.kind == TB_EVENT_TIMER && event.timer == refresh_timer && !in_place.on) {
             bool changed = s.desktop && folder_changed(s.desktop_path, &s.desktop_stamp, &s.desktop_count);
             for (struct browser *b = s.browsers; b; b = b->next)
                 if (!b->apps_view && !b->host_view && folder_changed(b->folder, &b->folder_stamp, &b->folder_items))
@@ -2030,20 +2146,51 @@ int main(int argc, char **argv)
             context_at(&s, &event, target, &context);
             continue;
         }
+        if (event.kind == TB_EVENT_RENAME) {
+            finish_rename(&s, &in_place, event.how == 1);
+            continue;
+        }
         if (event.kind == TB_EVENT_CONTEXT_CHOICE && event.item >= 0 && event.item < context.count) {
             int choice = context.actions[event.item];
             context.count = 0;
-            if (choice == CONTEXT_BIN) {
+            struct browser *cb = context.b && browser_alive(&s, context.b) ? context.b : NULL;
+            if (context.b && !cb)
+                continue;                /* its window has gone */
+            if (choice == CONTEXT_EMPTY_BIN) {
                 event.kind = TB_EVENT_MENU;
                 event.menu = special;
                 event.item = empty_bin;
             } else {
                 int result = GS_OK;
-                if (choice == CONTEXT_FOLDER)
-                    change_name(&s, context.path, NULL);
-                else if (choice == CONTEXT_INFO)
+                const char *failure = "Couldn't do that";
+                if (choice == CONTEXT_OPEN) {
+                    failure = "Couldn't open the item";
+                    if (cb) {
+                        s.b = cb;
+                        tb_set_value(cb->list, context.row);
+                        result = open_selection(&s);
+                    } else {
+                        result = open_desktop_icon(&s, context.control, context.row);
+                    }
+                } else if (choice == CONTEXT_INFO) {
+                    failure = "Couldn't get info";
                     result = info_at(context.path);
-                else {
+                } else if (choice == CONTEXT_RENAME) {
+                    start_rename(&s, cb, context.path, &in_place);
+                } else if (choice == CONTEXT_FOLDER) {
+                    failure = "Couldn't create the folder";
+                    result = new_folder_here(&s, cb, context.path, &in_place);
+                } else if (choice == CONTEXT_TO_BIN) {
+                    failure = "Couldn't move the item to the Bin";
+                    result = path_to_bin(&s, context.path);
+                    refresh_views(&s);
+                } else if (choice == CONTEXT_PUT_BACK) {
+                    failure = "Couldn't put the item back";
+                    s.b = cb;
+                    const struct scout_item *picked = cb ? selected_item(&s) : NULL;
+                    result = picked ? restore_from_bin(&s, picked) : GS_OK;
+                } else if (choice == CONTEXT_LINK) {
+                    failure = "Couldn't create the JumpLink";
                     result = make_link(context.path, context.folder);
                     if (result == GS_ERR_DENIED && s.desktop_path[0] &&
                         tb_alert(TB_NOTE, "Create the JumpLink on your desktop instead?", "Create|Cancel") == 0)
@@ -2051,8 +2198,10 @@ int main(int argc, char **argv)
                     if (!result)
                         refresh_views(&s);
                 }
-                if (result < 0)
-                    show_error(choice == CONTEXT_INFO ? "Couldn't get info" : "Couldn't create the JumpLink", result);
+                if (result == HOST_ERROR_REPORTED)
+                    tb_alert(TB_STOP, "Couldn't read the Mac folder.", "OK");
+                else if (result < 0)
+                    show_error(failure, result);
                 continue;
             }
         }
@@ -2196,8 +2345,16 @@ int main(int argc, char **argv)
             }
             continue;
         }
+        if (action == NEW_FOLDER && desktop_event) {
+            int result = new_folder_here(&s, NULL, s.desktop_path, &in_place);
+            if (result < 0)
+                show_error("Couldn't create the folder", result);
+            continue;
+        }
         if (action == NEW_FOLDER && s.b && !s.b->apps_view && !s.b->host_view) {
-            change_name(&s, s.b->folder, NULL);
+            int result = new_folder_here(&s, s.b, s.b->folder, &in_place);
+            if (result < 0)
+                show_error("Couldn't create the folder", result);
             continue;
         }
         if (action == MOVE_BIN) {
@@ -2250,8 +2407,9 @@ int main(int argc, char **argv)
         }
         if (action == RENAME && s.b && !s.b->apps_view) {
             const struct scout_item *item = selected_item(&s);
-            if (item)
-                change_name(&s, s.b->folder, &item->info);
+            char path[SCOUT_PATH];
+            if (item && child_path(s.b->folder, item->info.name, path))
+                start_rename(&s, desktop_event ? NULL : s.b, path, &in_place);
             continue;
         }
         if (action == GET_INFO) {

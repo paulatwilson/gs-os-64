@@ -197,12 +197,45 @@ void tbc_close_popup(void)
     tbx_invalidate();
 }
 
+/* Names split by '|': "-" a separator, a leading '!' greys the item. On
+ * the desktop the window server draws it as a real menu at the click; in
+ * text, it's a pop-up list. */
+static u32 context_off;                  /* bit n: item n is a separator or greyed */
+
+bool tbc_context_choosable(int item)
+{
+    return item >= 0 && item < 32 && !((context_off >> item) & 1);
+}
+
 void tb_context_menu(const tb_event *click, const char *names)
 {
     if (click->kind != TB_EVENT_CONTEXT)
         return;
+    char clean[256];
+    u32 greyed = 0;
+    usize n = 0;
+    int item = 0;
+    bool start = true;
+    context_off = 0;
+    for (const char *p = names; *p && n < sizeof(clean) - 1; p++) {
+        if (start && *p == '!') {
+            greyed |= 1u << item;
+            context_off |= 1u << item;
+            start = false;
+            continue;
+        }
+        if (start && *p == '-' && (p[1] == '|' || !p[1]))
+            context_off |= 1u << item;
+        start = *p == '|';
+        if (start)
+            item++;
+        clean[n++] = *p;
+    }
+    clean[n] = 0;
+    if (tbg_context_menu(click->window, clean, greyed))
+        return;
     free(context.text);
-    context.text = tbx_strdup(names);
+    context.text = tbx_strdup(clean);
     context.window = click->window;
     context.at_row = click->rows - 1;
     context.at_column = click->columns;
@@ -298,7 +331,7 @@ int tbc_popup_key(int key, tb_event *e)
     }
     if (key == GS_KEY_RETURN || key == ' ') {
         pop = NULL;
-        if (pop_pick == c->value)
+        if (pop_pick == c->value || (c == &context && !tbc_context_choosable(pop_pick)))
             return 1;
         c->value = pop_pick;
         e->kind = c == &context ? TB_EVENT_CONTEXT_CHOICE : TB_EVENT_CONTROL;
@@ -390,7 +423,7 @@ int tbc_popup_click(tb_window *w, int row, int col, tb_event *e)
         col < pop_at_left || col >= pop_at_left + pop_at_width)
         return 1;                        /* closed */
     int pick = pop_top + (row - pop_at_top);
-    if (pick == c->value || pick >= popup_count(c))
+    if (pick == c->value || pick >= popup_count(c) || (c == &context && !tbc_context_choosable(pick)))
         return 1;
     c->value = pick;
     e->kind = c == &context ? TB_EVENT_CONTEXT_CHOICE : TB_EVENT_CONTROL;
@@ -763,6 +796,130 @@ int tbc_grid_columns(const tb_control *list)
     if (!list->icon_grid || !tb_has(TB_FEATURE_PICTURES) || list->at_rows < TBC_TILE_ROWS)
         return 0;
     return (list->at_columns - 1) / TBC_TILE_COLUMNS;
+}
+
+/* ---- Renaming in place ---- */
+
+static void cell_text(const char *cells, int n, char *out, usize max);
+
+static struct {
+    tb_control *list, *field;
+    int row;
+    char text[256];                      /* the words, once it's ended */
+} renaming;
+
+bool tb_list_renaming(void)
+{
+    return renaming.field != NULL;
+}
+
+bool tb_list_rename(tb_control *l, int row)
+{
+    if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count || renaming.field)
+        return false;
+    int r, c, cols;
+    int tiles = tbc_grid_columns(l);
+    if (tiles > 0) {                     /* under the icon, across its tile */
+        int n = row - l->top;
+        if (n < 0 || n >= (l->at_rows / TBC_TILE_ROWS) * tiles)
+            return false;
+        r = l->at_row + (n / tiles) * TBC_TILE_ROWS + TBC_TILE_ROWS - 1;
+        c = l->at_column + (n % tiles) * TBC_TILE_COLUMNS;
+        cols = TBC_TILE_COLUMNS;
+    } else {                             /* the name column, after the icon */
+        int first = l->headings ? 1 : 0;
+        int n = row - l->top;
+        if (n < 0 || n >= l->at_rows - first)
+            return false;
+        int icon = l->icons && tb_has(TB_FEATURE_PICTURES) ? 2 : 0;
+        r = l->at_row + first + n;
+        c = l->at_column + icon;
+        cols = list_column_width(l, 0, l->at_columns - 1) - icon + 1;
+        if (cols < 8)
+            cols = 8;
+    }
+    int mr = l->at_row - l->row;         /* where it's painted, less where it was put: */
+    int mc = l->at_column - l->column;   /* the window's top and left margins */
+    char name[256];
+    cell_text(l->items[row].text, 0, name, sizeof(name));
+    if (tiles > 0) {                     /* wide enough for the name, centred on the tile */
+        int want = (int)strlen(name) + 4;
+        if (want > 2 * TBC_TILE_COLUMNS)
+            want = 2 * TBC_TILE_COLUMNS;
+        if (want > cols) {
+            c -= (want - cols) / 2;
+            cols = want;
+        }
+        if (c + cols > l->at_column + l->at_columns)
+            c = l->at_column + l->at_columns - cols;
+        if (c < l->at_column)
+            c = l->at_column;
+    }
+    tb_control *f = tb_new_field(l->window, r - mr, c - mc, cols, name);
+    if (!f)
+        return false;
+    renaming.list = l;
+    renaming.field = f;
+    renaming.row = row;
+    renaming.text[0] = 0;
+    tb_focus(f);
+    tb_text_select_all(f->te);
+    tbx_invalidate();
+    return true;
+}
+
+usize tb_list_renamed(char *out, usize size)
+{
+    strlcpy(out, renaming.text, size);
+    return strlen(out);
+}
+
+/* Ends it: the words kept, the field gone, the list given the keys back. */
+static int rename_end(bool keep, tb_event *e)
+{
+    tb_control *l = renaming.list, *f = renaming.field;
+    tb_get_text(f, renaming.text, sizeof(renaming.text));
+    renaming.field = NULL;
+    renaming.list = NULL;
+    tb_dispose_control(f);
+    tb_focus(l);
+    tbx_invalidate();
+    e->kind = TB_EVENT_RENAME;
+    e->window = l->window;
+    e->control = l;
+    e->item = renaming.row;
+    e->how = keep ? 1 : 0;
+    return 2;
+}
+
+int tbc_rename_key(tb_window *w, int key, tb_event *e)
+{
+    if (!renaming.field || renaming.field->window != w)
+        return 0;
+    if (key == GS_KEY_RETURN || key == GS_KEY_ESCAPE)
+        return rename_end(key == GS_KEY_RETURN, e);
+    return 0;
+}
+
+int tbc_rename_click(tb_window *w, int row, int col, tb_event *e)
+{
+    tb_control *f = renaming.field;
+    if (!f)
+        return 0;
+    if (f->window == w && row >= f->at_row && row < f->at_row + f->at_rows &&
+        col >= f->at_column - 1 && col < f->at_column + f->at_columns + 1)
+        return 0;                        /* in the field: placing the caret */
+    return rename_end(true, e);
+}
+
+void tbc_rename_forget(tb_window *w, tb_control *c)
+{
+    if (!renaming.field)
+        return;
+    if ((w && renaming.field->window == w) || c == renaming.field || c == renaming.list) {
+        renaming.field = NULL;           /* going anyway: no event */
+        renaming.list = NULL;
+    }
 }
 
 void tb_list_link_badge(tb_control *list, int row, bool on)

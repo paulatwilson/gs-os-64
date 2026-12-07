@@ -2,7 +2,9 @@
  *   user                       who you are
  *   user list                  everyone (admins)
  *   user add <name> [admin]    a new user, asked for a password (admins)
- *   user remove <name>         remove a user (admins); their home is kept
+ *   user remove <name>         remove a user and everything they own (admins):
+ *                              asks first (type their name), then about anything
+ *                              locked or in use; anything kept becomes yours
  *
  * Its package.info (read by the Makefile):
  *   aliases = use
@@ -12,6 +14,7 @@
 #include "gs.h"
 #include "accounts.h"
 #include "settings.h"
+#include "removal.h"
 
 static struct account list[MAX_ACCOUNTS];
 
@@ -26,6 +29,107 @@ static int need_admin(void)
     else
         printf(C_RED "  Only admins can do that." C_RESET "\n");
     return 1;
+}
+
+/* A folder already where their home would go: never theirs (their id is
+ * new), so it isn't taken over (account_make_home refuses it too). */
+static int home_in_the_way(const struct account *a)
+{
+    char home[512], owner[32];
+    struct gs_file_info info;
+    accounts_home(a, home, sizeof(home));
+    if (gs_info(home, &info) != GS_OK)
+        return 0;
+    user_name(&info.owner, owner, sizeof(owner));
+    printf(C_RED "  %s is in the way (it's %s's): move or rename it first." C_RESET "\n", home, owner);
+    return 1;
+}
+
+/* ---- user remove (removal.h does the work; this asks the questions) ---- */
+
+static char answer[16];
+
+static char ask(const char *choices)
+{
+    for (;;) {
+        gs_read_line(answer, sizeof(answer), false);
+        if (answer[0] && !answer[1] && strchr(choices, answer[0]))
+            return answer[0];
+        printf(C_YELLOW "  Type one of %s: " C_RESET, choices);
+    }
+}
+
+static int ask_locked(void *ctx, const char *path)
+{
+    (void)ctx;
+    printf(C_YELLOW "  %s is locked. Unlock and delete it, or keep it (it becomes yours)?\n"
+           "  d Delete, k Keep, D Delete all locked, K Keep all locked: " C_RESET, path);
+    switch (ask("dkDK")) {
+    case 'd': return GS_REMOVAL_DELETE;
+    case 'D': return GS_REMOVAL_DELETE_ALL;
+    case 'K': return GS_REMOVAL_KEEP_ALL;
+    default:  return GS_REMOVAL_KEEP;
+    }
+}
+
+static int ask_claimed(void *ctx, const char *path, int err)
+{
+    (void)ctx;
+    printf(C_YELLOW "  %s: %s. Try again, or keep it (it becomes yours)?\n"
+           "  t Try again, k Keep: " C_RESET, path, gs_error_about(path, err));
+    return ask("tk") == 't' ? GS_REMOVAL_TRY_AGAIN : GS_REMOVAL_KEEP;
+}
+
+static void note(void *ctx, const char *path, const char *why)
+{
+    (void)ctx;
+    printf("  %s" C_GREY ": %s" C_RESET "\n", path, why);
+}
+
+static void size_text(u64 bytes, char *out, usize size)
+{
+    if (bytes >= 1024 * 1024)
+        snprintf(out, size, "%lu MB", (unsigned long)(bytes / (1024 * 1024)));
+    else if (bytes >= 1024)
+        snprintf(out, size, "%lu KB", (unsigned long)(bytes / 1024));
+    else
+        snprintf(out, size, "%lu bytes", (unsigned long)bytes);
+}
+
+static struct gs_removal removal;
+
+static int remove_person(const char *name)
+{
+    struct gs_removal *r = &removal;
+    int err = gs_removal_survey(name, r);
+    if (err) {
+        printf(C_RED "  user: %s" C_RESET "\n", gs_error_text(err));
+        return 1;
+    }
+    char size[32];
+    size_text(r->bytes, size, sizeof(size));
+    printf("  %s owns %d item%s (%s), and is on %d run list%s.\n", r->name, r->items,
+           r->items == 1 ? "" : "s", size, r->run_lists, r->run_lists == 1 ? "" : "s");
+    printf("  Anything running as %s is stopped, everything %s owns is deleted\n"
+           "  (not to the Bin), and the account removed. Anything kept becomes yours.\n",
+           r->name, r->name);
+    printf(C_YELLOW "  Type %s to go ahead: " C_RESET, r->name);
+    char typed[64];
+    gs_read_line(typed, sizeof(typed), false);
+    if (strcmp(typed, r->name) != 0) {
+        printf("  Nothing changed.\n");
+        return 1;
+    }
+    struct gs_removal_ui ui = { NULL, ask_locked, ask_claimed, note };
+    err = gs_removal_run(r, &ui);
+    printf("  %s: %d deleted, %d kept (now yours), off %d run list%s, %d program%s stopped.\n",
+           err ? "Not finished" : "Removed", r->deleted, r->kept, r->run_lists_changed,
+           r->run_lists_changed == 1 ? "" : "s", r->stopped, r->stopped == 1 ? "" : "s");
+    if (err) {
+        printf(C_RED "  The account couldn't be removed: %s" C_RESET "\n", gs_error_text(err));
+        return 1;
+    }
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -107,7 +211,10 @@ int main(int argc, char **argv)
         }
         account_set_password(a, pw);
         memset(pw, 0, sizeof(pw));
-        int err = accounts_save(list, n + 1);
+        int err = home_in_the_way(a);
+        if (err)
+            return 1;
+        err = accounts_save(list, n + 1);
         if (!err)
             err = account_make_home(a);
         if (err) {
@@ -144,15 +251,7 @@ int main(int argc, char **argv)
             printf(C_RED "  That's the last admin, so they have to stay." C_RESET "\n");
             return 1;
         }
-        for (int k = i; k < n - 1; k++)
-            list[k] = list[k + 1];
-        int err = accounts_save(list, n - 1);
-        if (err) {
-            printf(C_RED "  user: %s" C_RESET "\n", gs_error_text(err));
-            return 1;
-        }
-        printf("  Removed %s. Their home folder is kept in Users.\n", argv[2]);
-        return 0;
+        return remove_person(list[i].name);
     }
 
     printf("Usage: user | user list | user add <name> [admin] | user remove <name>\n");

@@ -78,6 +78,17 @@ These come from the Toolbox's TextEdit:
 - Tab puts in spaces up to the next tab stop
 - Return starts a new line, with the same indent as the line above
 
+## The mouse (on the desktop)
+
+From the Toolbox's TextEdit too (7 Dec 2026), so every text area and field gets it:
+
+- a click puts the cursor where you click (the nearer edge of the letter)
+- Shift-click stretches the selection to there
+- two clicks pick a word, three a whole line
+- dragging selects (by words or lines after two or three clicks); past the top or bottom it scrolls as the pointer moves
+- the pointer is an I-beam over a text area or field, and the arrow everywhere else. Programs tell the window server where their text areas are (`WINDOWSERVER_TEXT_AREAS`); the Toolbox does it for them.
+- In text (GS/Term, the serial line) there's no mouse: Shift and the arrows select.
+
 ## Opening files
 
 - `gsedit notes.txt` opens the file. If it doesn't exist, the window is named `notes.txt` and the file is made on the first save.
@@ -93,7 +104,8 @@ These come from the Toolbox's TextEdit:
 - **Saving is safe** (the system's safe saving, 5 Dec 2026): the new contents go to free space first, and the file switches over only when they're all written. If the disk fills up, or GS/Edit crashes or is stopped mid-save, the old file is kept whole. Saving needs room for both copies while it happens.
 - **If a save fails,** a Stop alert says why ("the disk is full", "it's locked" and so on), and the file on disk is unchanged.
 - Saving "Untitled" opens the Save dialog.
-- **New files** get their type from the name, using the same rules as the rest of the system (`.md` is MD, `.c` is C), or TXT if nothing matches.
+- **Choosing the type** (7 Dec 2026): the Save dialog has a **Type:** pop-up (Text, Markdown, BASIC source, JSON data, CSV, Settings, Script of commands, Web page, CSS, XML, YAML, C, Assembly, JavaScript, Python, shell script, SQL). Choosing one changes the name's ending to match (`notes.txt` becomes `notes.bas`). A name typed with one of those endings picks that type itself; a name with no ending gets the chosen one's. Saving an existing file as a new type changes its type. It's the Toolbox's `tb_save_file_typed`, so other programs can offer types too.
+- **Plain Save** of a file already saved keeps its type. Files opened from elsewhere start with their own type in the pop-up.
 - **Line endings:** GS/Edit keeps the file's own line endings. New files use LF.
 - **Text is UTF-8:** £ and é count as one character each.
 - **Unsaved changes:** Close, Quit, or logging out with an edited file shows a Caution alert: "Save | Don't Save | Cancel".

@@ -106,10 +106,45 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_ZOOM         22   /* program -> window server: struct ws_window (the Window menu's Zoom) */
 #define WINDOWSERVER_DRAG         23   /* program -> window server: struct ws_drag (Drag and drop, below) */
 #define WINDOWSERVER_DRAG_ANSWER  24   /* program -> window server: struct ws_drag_answer */
+#define WINDOWSERVER_CONTEXT_MENU 25   /* program -> window server: struct ws_context_menu */
+#define WINDOWSERVER_TEXT_AREAS   26   /* program -> window server: struct ws_text_areas */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
 #define WINDOWSERVER_KEYBOARD     32   /* system -> window server: struct ws_keyboard */
+#define WINDOWSERVER_SETTINGS     33   /* the person -> window server: read my settings again */
+#define WINDOWSERVER_SAVER_NOW    34   /* the person -> window server: start the screen saver now */
+#define WINDOWSERVER_UNLOCKED     35   /* login -> window server: the password was right */
+
+/* ---- The desktop picture and the screen saver (desktop-spec.md,
+ * "Desktop pictures and screen savers") ----
+ *
+ * Each person chooses them in System Settings (settings.h: desktop
+ * picture, screen saver, screen saver after). The window server draws
+ * the picture once, behind everything, and draws from that copy (Ink
+ * takes about 50 ms to draw one). After that many minutes with no key,
+ * click or move, it starts the saver, System/Screen Savers/<name>, a
+ * system program, given the person's name as its argument.
+ *
+ *   1. The saver borrows the screen (WINDOWSERVER_SEND_EVENTS) with its
+ *      letterbox SCREENSAVER_BOX. The pointer is hidden. What was on the
+ *      screen is still there when it opens it: savers play on top of it.
+ *   2. From then the desktop is locked (Paul's choice: waking always asks
+ *      for the password). A key, a click or a move wakes the saver, which
+ *      asks for the password and posts LOGIN_UNLOCK to login.
+ *   3. Login, the only one that checks passwords, answers the saver
+ *      (LOGIN_OK or LOGIN_WRONG) and posts WINDOWSERVER_UNLOCKED here.
+ *   4. The saver ends; the window server takes the screen back. If the
+ *      saver ends while still locked (it crashed, or was stopped), the
+ *      window server starts it again, so the desktop can't be reached
+ *      without the password. After three quick failures in a row it gives
+ *      up and unlocks, saying so on the system console.
+ *   5. When the session ends, the window server posts SCREENSAVER_STOP
+ *      to the saver, which ends at once. */
+#define SCREENSAVER_BOX         "screensaver"
+#define SCREENSAVER_STOP        1      /* window server -> saver: a bare u32 */
+#define SCREEN_SAVERS_FOLDER    "System/Screen Savers"
+#define DESKTOP_PICTURES_FOLDER "System/Pictures/Desktop"
 
 /* Use another keyboard layout from now on (first-time setup, System
  * Settings). Only system programs may ask. An empty name means the
@@ -298,6 +333,40 @@ struct ws_menu_item_flags {
     u32  flags;                          /* WS_ITEM_DISABLED, WS_ITEM_TICKED */
 };
 
+/* A right-click menu (desktop-spec, "Right-click menus"). The window
+ * server tells the window about a secondary click as WS_BUTTON_DOWN with
+ * code 2; the program may answer with WINDOWSERVER_CONTEXT_MENU, and the
+ * window server opens the menu at the place of that click, drawn and
+ * worked as the bar's menus are. The choice comes back as WS_MENU with
+ * code WS_CONTEXT_MENU, x the item, y the program's number for the menu.
+ * Names are split by '|'; "-" is a separator. Bit n of `disabled` greys
+ * item n. A press held from the click and let go on an item chooses it,
+ * as on the Mac. */
+#define WS_CONTEXT_MENU        0xffff
+#define WS_CONTEXT_ITEMS_MAX   24
+#define WS_CONTEXT_NAMES_MAX   200
+struct ws_context_menu {
+    u32  kind;                           /* WINDOWSERVER_CONTEXT_MENU */
+    u32  window;
+    u32  number;                         /* echoed in WS_MENU's y */
+    u32  disabled;                       /* bit n: item n greyed */
+    char names[WS_CONTEXT_NAMES_MAX];
+};
+
+/* Where text can be typed (a text area or field): over these the pointer
+ * is an I-beam instead of the arrow, as on the Mac, and stays one while
+ * a press that started there is held (selecting). In points, measured
+ * from the inside's top left. Each letter replaces the last; count 0
+ * means none. Sent by the Toolbox when they change. */
+#define WS_TEXT_AREAS_MAX 16
+struct ws_text_area { u16 x, y, w, h; };
+struct ws_text_areas {
+    u32  kind;                           /* WINDOWSERVER_TEXT_AREAS */
+    u32  window;
+    u32  count;
+    struct ws_text_area areas[WS_TEXT_AREAS_MAX];
+};
+
 /* Building a description (libgs): add menus and their items in order,
  * then hand it to gs_window_menus. Words longer than WS_MENU_TEXT_MAX
  * are cut short; past the limits, adding fails (-1). */
@@ -471,6 +540,9 @@ int  gs_window_zoom(struct gs_window *w);
 int  gs_window_resize(struct gs_window *w, u32 width, u32 height);
 /* Ctrl-Space: asks the window server to open the bar from the keyboard. */
 int  gs_window_open_menus(struct gs_window *w);
+int  gs_window_context_menu(struct gs_window *w, const char *names, u32 disabled, u32 number);
+/* Where the pointer is an I-beam (ws_text_areas, above), in points. */
+int  gs_window_text_areas(struct gs_window *w, const struct ws_text_area *areas, u32 count);
 /* Takes it off the screen and lets go of its pictures. */
 int  gs_window_close(struct gs_window *w);
 /* A letter from the window server: if it's window events, copies them

@@ -24,6 +24,7 @@ struct doc {
     char title[64];
     bool crlf;                 /* the file had CR LF line endings */
     bool read_only;
+    char type[8];              /* its file type ("BAS"), or "" until first saved */
 };
 
 static struct doc docs[MAX_DOCS];
@@ -41,6 +42,65 @@ static int tab_width = 4;
 
 static struct ft_table types;
 static bool have_types;
+
+/* The types Save offers, in its "Type:" pop-up: GS/OS's text types
+ * (System/File Types), the everyday ones first. */
+static const struct kind { const char *type, *name, *ext; } kinds[] = {
+    { "TXT",  "Text",                   "txt"  },
+    { "MD",   "Markdown text",          "md"   },
+    { "BAS",  "BASIC source",           "bas"  },
+    { "JSON", "JSON data",              "json" },
+    { "CSV",  "Comma-separated values", "csv"  },
+    { "INI",  "Settings",               "ini"  },
+    { "EXEC", "Script of commands",     "exec" },
+    { "HTML", "Web page",               "html" },
+    { "CSS",  "Web page styles",        "css"  },
+    { "XML",  "XML data",               "xml"  },
+    { "YAML", "YAML data",              "yaml" },
+    { "C",    "C source",               "c"    },
+    { "ASM",  "Assembly source",        "s"    },
+    { "JS",   "JavaScript",             "js"   },
+    { "PY",   "Python",                 "py"   },
+    { "SH",   "Unix shell script",      "sh"   },
+    { "SQL",  "SQL",                    "sql"  },
+};
+#define KINDS ((int)(sizeof(kinds) / sizeof(kinds[0])))
+static char kind_names[512], kind_exts[128];   /* "Text|Markdown text|...", "txt|md|..." */
+
+static void make_kind_lists(void)
+{
+    for (int i = 0; i < KINDS; i++) {
+        if (i) {
+            strlcat(kind_names, "|", sizeof(kind_names));
+            strlcat(kind_exts, "|", sizeof(kind_exts));
+        }
+        strlcat(kind_names, kinds[i].name, sizeof(kind_names));
+        strlcat(kind_exts, kinds[i].ext, sizeof(kind_exts));
+    }
+}
+
+/* The pop-up's choice for a type, or for a name's ending; Text if none. */
+static int kind_of(const char *type, const char *name)
+{
+    for (int i = 0; type && type[0] && i < KINDS; i++)
+        if (strcmp(kinds[i].type, type) == 0)
+            return i;
+    const char *dot = NULL;
+    for (const char *c = name && name[0] ? name + 1 : ""; *c; c++)
+        if (*c == '.')
+            dot = c;
+    if (dot) {
+        char ext[16];
+        strlcpy(ext, dot + 1, sizeof(ext));
+        for (char *c = ext; *c; c++)
+            if (*c >= 'A' && *c <= 'Z')
+                *c = (char)(*c + 32);
+        for (int i = 0; i < KINDS; i++)
+            if (strcmp(kinds[i].ext, ext) == 0)
+                return i;
+    }
+    return 0;
+}
 
 /* ---- Small helpers ---- */
 
@@ -234,6 +294,7 @@ static struct doc *new_doc(const char *title)
     d->in_use = true;
     strlcpy(d->title, title, sizeof(d->title));
     d->path[0] = '\0';
+    d->type[0] = '\0';
     d->crlf = d->read_only = false;
     tb_text_set_flags(d->t, text_flags(d));
     tb_text_set_tab_width(d->t, tab_width);
@@ -370,6 +431,7 @@ static void open_file(const char *given, bool must_exist)
     tb_window_file(d->w, d->path);   /* reopened with it after a restart */
     if (b) {
         d->crlf = crlf_to_lf(b, &len);
+        strlcpy(d->type, info.type, sizeof(d->type));
         d->read_only = !allowed(&info, GS_PERM_UPDATE) || (info.flags & GS_FLAG_LOCKED);
         tb_text_set_flags(d->t, text_flags(d));
         if (!tb_text_set(d->t, b, len))
@@ -379,10 +441,10 @@ static void open_file(const char *given, bool must_exist)
     tb_show_window(d->w);
 }
 
-/* Writes the document to `path`. A new file (or one saved under a new
- * name) gets its type from its name, or TXT; one saved in place keeps
- * its own. */
-static bool write_file(struct doc *d, const char *path)
+/* Writes the document to `path`, as `type` if given (chosen in Save's
+ * pop-up). Otherwise a new file gets its type from its name, or TXT, and
+ * one saved in place keeps its own. */
+static bool write_file(struct doc *d, const char *path, const char *type)
 {
     usize n = tb_text_length(d->t);
     usize lines = d->crlf ? tb_text_lines(d->t) : 0;
@@ -404,9 +466,9 @@ static bool write_file(struct doc *d, const char *path)
         }
         n += extra;
     }
-    const char *type = NULL;
     struct gs_file_info info;
-    if (strcmp(path, d->path) != 0 || gs_info(path, &info) == GS_ERR_NOT_FOUND) {
+    bool exists = gs_info(path, &info) == GS_OK;
+    if (!type && (strcmp(path, d->path) != 0 || !exists)) {
         const struct ft_type *t = have_types ? ft_by_extension(&types, path_name(path)) : NULL;
         type = t ? t->name : "TXT";
     }
@@ -426,6 +488,10 @@ static bool write_file(struct doc *d, const char *path)
         int closed = gs_close(fd);     /* the file is written here */
         if (err == GS_OK && closed < 0)
             err = closed;
+        /* A file that was there keeps its old type through gs_open:
+         * a new one chosen is set here. */
+        if (err == GS_OK && type && exists && strcmp(info.type, type) != 0)
+            err = gs_set_type(path, type);
     }
     free(all);
     if (err < 0) {
@@ -440,14 +506,24 @@ static bool write_file(struct doc *d, const char *path)
 static bool save_doc(struct doc *d, bool ask_name)
 {
     char path[PATH_MAX_LEN];
+    const char *type = NULL;
     strlcpy(path, d->path, sizeof(path));
     if (ask_name || !path[0] || d->read_only) {
-        const char *suggest = d->path[0] ? d->path : "Untitled.txt";
-        if (!tb_save_file(NULL, suggest, path, sizeof(path)))
+        int choice = kind_of(d->type, d->path[0] ? path_name(d->path) : NULL);
+        char suggest[PATH_MAX_LEN];
+        if (d->path[0])
+            strlcpy(suggest, d->path, sizeof(suggest));
+        else
+            snprintf(suggest, sizeof(suggest), "%s.%s", d->title, kinds[choice].ext);
+        if (!tb_save_file_typed(NULL, suggest, kind_names, kind_exts, &choice, path, sizeof(path)))
             return false;
+        if (choice >= 0 && choice < KINDS)
+            type = kinds[choice].type;
     }
-    if (!write_file(d, path))
+    if (!write_file(d, path, type))
         return false;
+    if (type)
+        strlcpy(d->type, type, sizeof(d->type));
     tb_text_saved(d->t);
     strlcpy(d->path, path, sizeof(d->path));
     tb_window_file(d->w, d->path);
@@ -790,6 +866,7 @@ int main(int argc, char **argv)
     load_types();
     make_menus();
     make_dialogs();
+    make_kind_lists();
     apply_settings();
 
     for (int i = 1; i < argc; i++)

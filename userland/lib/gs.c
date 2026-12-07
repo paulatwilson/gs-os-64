@@ -209,6 +209,10 @@ int  gs_open_id(const u8 id[16], int mode)
 {
     return (int)call(GS_CALL_OPEN, (u64)id, (u64)(mode | GS_OPEN_BY_ID), 0);
 }
+int  gs_open_owned(const gs_id *person)
+{
+    return (int)call(GS_CALL_OPEN, (u64)person, GS_OPEN_READ | GS_OPEN_OWNED, 0);
+}
 int  gs_info_open(int fd, struct gs_file_info *i, char *path)
 {
     return (int)call4(GS_CALL_INFO, (u64)fd, (u64)i, GS_INFO_OPEN_FILE, (u64)path);

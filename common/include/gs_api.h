@@ -101,6 +101,11 @@ enum {
                                 16-byte id instead; found wherever it is now, with
                                 the same access checks as its path; for writing,
                                 only a file that's there */
+#define GS_OPEN_OWNED  0x400 /* with GS_OPEN_READ: the path argument points to a person's
+                                16-byte id; read everything they own, anywhere, with
+                                GS_CALL_READ_FOLDER. An admin (admin on), or the person.
+                                GS_INFO_OPEN_FILE on it: the item just read (itself, even
+                                a JumpLink) and where it is */
 
 /* ---- Where an open file is now (GS_CALL_INFO with GS_INFO_OPEN_FILE) ----
  * (fd, struct gs_file_info *, GS_INFO_OPEN_FILE, path buffer or 0): the
@@ -464,6 +469,8 @@ struct gs_task_info {
     int  console;            /* which console it uses (0 = the system's) */
     u8   app[16];            /* which app it is: its APP folder's id, or a plain
                                 program's own; all 0 for the system's tasks */
+    gs_id runs_as;           /* who it acts as: uid, or a "run as owner"
+                                program's owner */
 };
 
 struct gs_identity {         /* for GS_CALL_SPAWN_AS */

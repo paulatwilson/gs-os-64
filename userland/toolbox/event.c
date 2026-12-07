@@ -36,6 +36,8 @@ static void push(const tb_event *e)
 /* Something is being disposed: queued events that name it go. */
 void tbe_forget(tb_window *w, tb_control *c, tb_text *t, tb_menu *m)
 {
+    if (w || c)
+        tbc_rename_forget(w, c);
     int kept = 0;
     for (int i = 0; i < queue_count; i++) {
         tb_event *e = &queue[(queue_head + i) % QUEUE];
@@ -302,6 +304,8 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             }
             return true;
         }
+        if (tbw_scroll_tick())           /* a text selection held past the edge */
+            needs_paint = true;
         tbx_paint_and_send();
 
         /* Wait for a key, but no longer than the next timer or the
@@ -309,6 +313,9 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         u64 wait = forever ? TB_FOREVER : (give_up > now ? give_up - now : 0);
         if (t >= 0 && timers[t].due - now < wait)
             wait = timers[t].due - now;
+        u64 scroll = tbw_scroll_wait();  /* a text selection held past the edge */
+        if (scroll < wait)
+            wait = scroll;
         struct tbx_input in;
         tbx_wait(wait, &in);
         int key = in.key;
@@ -353,6 +360,15 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             e->window = in.window;
             return true;
         }
+        if (in.kind == TBX_CONTEXT_CHOICE) {
+            tbw_cancel_click();
+            if (!tbc_context_choosable(in.col))
+                continue;
+            e->kind = TB_EVENT_CONTEXT_CHOICE;
+            e->window = in.window;
+            e->item = in.col;
+            return true;
+        }
         if (in.kind == TBX_MENU) {       /* chosen from the desktop's bar */
             tbw_cancel_click();
             int used = tbm_desktop_choice(in.window, in.row, in.col, e);
@@ -386,6 +402,10 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
             return true;
         }
         if (in.kind == TBX_CONTEXT) {
+            if (tbc_rename_click(NULL, -1, -1, e) == 2) {   /* a right click ends a rename first */
+                needs_paint = true;
+                return true;
+            }
             tbc_close_popup();
             tbw_cancel_click();
             e->kind = TB_EVENT_CONTEXT;
@@ -398,7 +418,13 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
         if (in.kind == TBX_CLICK || in.kind == TBX_FOCUS_CLICK) {
             bool focus_only = in.kind == TBX_FOCUS_CLICK;
             tbw_press_at(in.x, in.y, in.mods);
-            int used = focus_only ? 0 : tbc_popup_click(in.window, in.row, in.col, e);
+            int used = tbc_rename_click(in.window, in.row, in.col, e);
+            if (used == 2) {
+                tbw_cancel_click();
+                needs_paint = true;
+                return true;
+            }
+            used = focus_only ? 0 : tbc_popup_click(in.window, in.row, in.col, e);
             if (used == 0)
                 used = tbw_click(in.window, in.row, in.col, focus_only, e);
             else

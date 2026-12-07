@@ -1029,6 +1029,36 @@ Decided (7 Dec 2026, Paul, A): **a JumpLink opened by its id opens what it point
 
 Tested: `build/index-bit4/findid_test.c` (under the address checker, a disk in memory): random adds, moves (folders too) and deletes, then every item found by id, its path, node and the folders shown checked against the walk and `gsfs_lookup`; up to 1,719 items, 22 folders deep, 5 seeds; a check refusing one folder refuses exactly the items under it; a made-up id, a path too long; the index broken 9 ways (each found right, after a rebuild); read only: refused; mounted again: the same. Two broken copies of `gsfs_find_id` (no id check; no rebuild) fail it. On a disk the Makefile made: the root, folders, a package and a file each found by their id; `mkvol index` clean.
 
+### Bit 5, removing a person (7 Dec 2026)
+
+Paul's rules are in "Removing a person: decisions" above. In four parts: 5a, finding everything one person owns (the index's owner records, checked against the folders); 5b, logging a person out at once; 5c, `user remove` doing the whole job (deleting what they own, insides first; run lists; asking the admin about locked or claimed items; what stays goes to the admin; the account last); 5d, docs, merging, the Toolbox checks.
+
+Decided (7 Dec 2026): **the work happens in `user remove`, a program** (A), with small kernel calls (list what someone owns, delete, change owner, stop programs), so it can ask the admin as it goes and the kernel stays small; a System Settings page can reuse the same libgs code later. Chosen over one kernel call that removes a person (can't be left half done, but can't ask about locked or claimed items, and holds a lot of rules).
+
+Decided (7 Dec 2026): **a person's things are opened like a folder** (A): `GS_OPEN_OWNED` (0x400) with `GS_OPEN_READ`, the person's id where the path goes, read with `GS_CALL_READ_FOLDER`. An admin with admin on, or the person themselves. No new call number. Chosen over a call of its own filling a list of ids.
+
+**5a done (7 Dec 2026), not merged.** GSFS (in Paul's folder, as with 4a: `gsfs.c`, `gsfs.h`, `mkvol.c`): `gsfs_held_next(fs, kind, who, cursor, first, &node)` goes through the index's owner (or group) records in id order, each checked against the folders with `gsfs_find_id`; a record for an item that isn't there or isn't theirs means a rebuild, and the walk carries on from the same place. Safe to delete or change each item before asking for the next. `mkvol owned <image> <id or system>` and `mkvol grouped <image> <id or group>` list the paths. Kernel and libgs (`build/index-bit5/bit5.patch`, made in a copy): `FD_OWNED` open files (`process.h`), `open_owned` and the read in `sys_read_folder` (`syscall.c`), `gs_open_owned(&id)` (`gs.h`, `gs.c`). Found on the way: `user remove` needs each item's own path to delete it, but a JumpLink's id opens what it points to; so on an owned listing, `gs_info_open` gives **the item just read**, itself, even a JumpLink, and its path (no new flag).
+
+Tested: `build/index-bit5/held_test.c` (under the address checker, a disk in memory): 4 seeds, 6 people, about 2,400 items with random owners and groups; each person's list (owner and group) exactly the folders' own; one person's things gone through while deleting their files and giving their folders away: then they own nothing; owner records broken two ways: rebuilt, still exact; read only: refused. A copy without the "is it theirs" check fails it. On a disk the Makefile made: bob 9, alice 11, the system 228, the disk's 248. 5b folded into 5c (7 Dec 2026): only one person is logged in at a time (one session, on the screen and serial), so the person being removed can't be; the only things still running as them can be "run as owner" programs they own, started by someone else. `user remove` stops those with the calls that exist (the task list, stop). No kernel change; a second session (a network login) would grow it here.
+
+Decided (7 Dec 2026): **someone else's things inside the person's folders: the folder stays, given to the admin** (A), with the other person's things untouched inside; the admin is told which folders were kept and why. Chosen over moving the other things out into the admin's home (they'd move without their owner knowing) and over deleting them (not the removed person's to lose).
+
+Decided (7 Dec 2026): **locked or claimed items: one question each, with an "all" choice** (A). Locked: "*Notes* is locked. Unlock and delete it, or keep it (it becomes yours)?": Delete, Keep, Delete all locked, Keep all locked. Claimed (never forced): "*Notes* is in use by GS Edit. Try again, or keep it (it becomes yours)?": Try again, Keep. Chosen over keeping them all without asking (a list at the end; a locked file then needs a second step) and over one question up front (something can be claimed after it was asked).
+
+Decided (7 Dec 2026): **before it starts, a summary, then the person's name typed to go ahead** (A): "bob owns 19 items (1 KB), and is on 1 run list. ... Type bob to go ahead:". Anything else: "Nothing changed." Chosen over a plain yes or no (answered by habit) and over no check (one typo in a name costs someone everything).
+
+**5c built (7 Dec 2026), not merged, one question open.** libgs `removal.h` and `removal.c` (for `user remove` now, System Settings later): `gs_removal_survey` (who, their items and size, the run lists naming them: every APP package on the drive, 10 folders deep) and `gs_removal_run`: stops anything running as them; takes them off each run list (while their name still means them); deletes what they own a pass at a time (a folder goes once what's in it has); locked and claimed items through the program's questions (`struct gs_removal_ui`); anything kept becomes the admin's, keeping its group; then folders still holding someone else's things; the account last. `user remove` (`user.c`) asks the questions and reports. Kernel: `gs_task_info.runs_as` (who a task acts as; for a "run as owner" program, its owner), so those can be found and stopped (`gs_api.h`, `syscall.c`). Patch: `build/index-bit5/bit5.patch` (with 5a's kernel part).
+
+Tested in QEMU (`r1.py`, `r2.py`, `qemu-5c.log`): bob with 19 things: nested folders, a JumpLink, two locked files, a file outside his home (in a Common folder anyone may add to), a folder holding alice's file, a file claimed by `claimtest` in another shell, and a place on Solitaire's run list. A wrong name typed: nothing changed. Then: locked1 deleted (d), locked2 kept (k); the claimed one: try again (still in use), then kept; his file in Common deleted; `Shared` (with alice's file), `Documents` and his home kept, now alice's; off Solitaire's run list; 14 deleted, 5 kept. Then bob owns nothing (`mkvol owned`), the index clean, `user list` only alice. Not tested: stopping a "run as owner" program running as him. Known (the run-list rules, not new): taking the last person off a run list leaves it "owner and owner group only".
+
+**Found:** a kept home keeps its name, `Users/bob`; a new person called bob then gets it as their home, owned by the admin and closed to them.
+
+Decided (7 Dec 2026): **a kept home is renamed when its person is removed** (A), to "bob (removed 7 Dec 2026)" (then " 2", " 3"... if that's taken), so a new bob gets a fresh home and the admin can see where the kept things came from. **And a safety net:** `user add` refuses a name whose home folder is already there ("/Main Drive/Users/bob is in the way (it's alice's): move or rename it first"), before the account is saved; `account_make_home` (`accounts.c`) never takes over a folder someone else owns (`GS_ERR_EXISTS`), for every caller. Chosen over the safety net alone (the admin tidies by hand) and over giving the new person "bob 2" as a home.
+
+**5c done (7 Dec 2026), not merged.** Tested in QEMU: the full removal again (`r1.py`): the same as above, and the kept home renamed "bob (removed 7 Dec 2026)"; then a new bob (`r2.py`, `r5.py`) gets a fresh home, logs in and works in it. On a disk with the old `Users/bob` left from before: `user add bob` refused, nothing added. A "run as owner" program bob owns (a copy of `claimtest`, set up with `mkvol`), started by alice in another shell and holding his note: stopped by the removal ("1 program stopped"), the note then deleted without a question (`r6.py`). Each time `mkvol owned` gives 0 for bob and `mkvol index` is clean. On a fresh copy of Paul's folder with the patch applied (it applies cleanly): the full removal again, the same; the 27 Toolbox text runs byte for byte the same, no checker errors (the test stand-ins needed `tbg_context_menu`, new from another session; added in a scratch copy only, `build/test-tools/host/gstub.c` not changed). Patch: `build/index-bit5/bit5.patch` (`gs_api.h`, `syscall.c`, `process.h`, `user.c`, `gs.h`, `gs.c`, `accounts.c`, new `removal.h`, `removal.c`). **Merged 7 Dec 2026 (~03:00), not committed**: the patch applied unchanged (none of its files had changed); the whole folder then built in a fresh copy and the full removal passed again (`mkvol owned` 0, index clean). README and design-notes updated.
+
+In QEMU (`o1.py`, `qemu-5a.log`): bob lists his 10 things (his JumpLink as itself); bob can't list alice's; alice (admin off) "Not allowed (try addo)"; with `addo`, bob's 10. `mkvol index` clean.
+
 ## Scout at Desktop login
 
 Login starts Scout as the signed-in person via the existing `open` launcher. The window server accepts one frameless desktop layer for that person, composites it below ordinary windows and routes exposed clicks to it. Scout uses Toolbox icon grids for Apps, Home, Common, personal Desktop entries and the startup drive. Its browser opens above those icons. See [scout-spec.md](scout-spec.md).
@@ -1199,6 +1229,16 @@ Known:
 
 Paul's choice: windows had no edge against the desktop, so each now has a soft glow under it, like LEDs under something, in the person's own colour (`colour` in their System Settings). Very subtle (Paul's note, 7 Dec 2026: the first try, 14 points wide, looked fuzzy): four faint layers spreading 6 points, dropped 2 points so a touch more shows below; windows behind glow at a third of the front one's strength. `draw_glow`, `window_area` and `read_glow_colour` in `windowserver.c`; damage now covers the glow. A colour changed in System Settings shows the next time a window comes to the front. Tested in QEMU: Scout and GS Edit overlapping, purple (`build/glow/window-glow.png`). Not hand-tested or committed.
 
+## Right-click menus (7 Dec 2026)
+
+Built and tested in QEMU, not committed. Paul asked for a menu that looks like a real menu, not a button, and for New Folder without a dialog.
+
+- **The window server draws them.** A right click inside a window goes to the program as `WS_BUTTON_DOWN` with code 2. The program answers with `WINDOWSERVER_CONTEXT_MENU` (`struct ws_context_menu`: names split by `|`, `-` a separator, a bit per greyed item). The window server opens it at the click, drawn and worked by the same code as the bar's menus (`open_menu` is `CONTEXT_MENU`): same panel, highlight and keys. It flips left or up to stay on screen. A click away only closes it. Press, drag onto an item and let go chooses it, as on the Mac. The choice comes back as `WS_MENU` with code `WS_CONTEXT_MENU`. Only the window told of the last right click may open one.
+- **Toolbox:** `tb_context_menu(click, "Open|-|Get Info|!Empty Bin")`, where `!` greys an item. The answer is `TB_EVENT_CONTEXT_CHOICE`. In text, it's the old pop-up list.
+- **Scout's menus.** The item under the pointer is picked first. An item: Open, Get Info, Rename, Make JumpLink, Send to Bin (in the Bin: Open, Get Info, Put Back). Empty space: New Folder, Get Info (the folder). The Bin: Open, Empty Bin (greyed when empty). Apps, Home and the drives: Open.
+- **New Folder and Rename happen in place**, from the right-click menu and the File menu alike. New Folder makes "untitled folder" (or "untitled folder 2", and so on) at once, with its name selected in a field over the label. Return or a click away keeps the name; Esc keeps the old one. Toolbox: `tb_list_rename(list, row)`, then `TB_EVENT_RENAME` (`how` 1 kept, 0 Esc) and `tb_list_renamed`. The old Rename and New Folder dialog is gone.
+- **Open:** the new folder goes in the next free place in the grid, not where you clicked. The desktop has no free placement yet.
+
 ## Stages
 
 Paul's steer: start with the startup screen, then drop to text mode and log in through the shell as now. Then build up from there.
@@ -1239,3 +1279,54 @@ Asked one at a time, before the stage that needs them.
 
 - **3D graphics.** Parked; see above.
 - The QEMU test of safe saving (in `handover.md`) stays open until Paul asks.
+
+## Desktop pictures and screen savers (7 Dec 2026, built)
+
+Two new settings, in System Settings' new **Desktop** panel. Design and messages: `windowserver.h`, "The desktop picture and the screen saver".
+
+**Paul's choices:**
+- **The window server draws the desktop picture**, once, into a copy the size of the screen ("cover": fills the screen, cropped to keep its shape). The desktop is drawn from that copy, so the 50 ms Ink takes to draw an SVG happens only when the picture or the screen size changes.
+- **Each screen saver is its own small system program** in `System/Screen Savers`, started by the window server after the idle time. It borrows the screen like the login screen does.
+- **Waking always asks for the password.** Login checks it (it stays the only password checker).
+- **Idle time:** a pop-up of 1, 2, 5, 10, 15 or 30 minutes, or Never. **5 minutes** by default.
+
+**Settings** (each person's `System Settings.ini`, names in `settings.h`):
+- `desktop picture = Ribbon` (a name in `System/Pictures/Desktop`, or `None`)
+- `screen saver = Tiny People` (a name in `System/Screen Savers`, or `None`)
+- `screen saver after = 5` (minutes; 0 never)
+- Ribbon and Tiny People are placeholder defaults until Paul picks.
+
+**The pictures:** ten SVGs at 1920 by 1080 in `disk/backgrounds`, drawn by `tools/backgrounds.py` (Python's own library), named by their `aria-label`: Rainbow Sunset, Ribbon, Night Shift, Floppy Shower, Circuit Board, Ringed Planets, Desktop Quilt, Rolling Hills, Clockwork, Deep Sea. Only what Ink's SVG reader draws (no gradients, text or dashes). All ten checked with Ink's own reader on Linux under the address checker, and compared with cairosvg (mean difference at most 0.21 out of 255).
+
+**The desktop layer is see-through now.** Scout's desktop layer used to be cleared to the dark grey. The Toolbox now clears it to nothing (`clear` in `graphics_draw.c`), and Ink's drawing on clear dots leaves them premultiplied, so the window server lays the layer over the picture (`draw_inside`). Icon names on the desktop get a see-through dark tag so they read over any picture.
+
+**How a screen saver runs:**
+1. The window server notes the time of every key, click and move. With a desktop session, nothing lent, no drag and no key held, it sleeps until the idle time is up, then starts `System/Screen Savers/<name>` with the person's name.
+2. The saver borrows the screen with its letterbox `screensaver`; the pointer is hidden. The desktop is still on the screen, so savers play on top of it.
+3. From then the desktop is **locked**. A key, click or a move of 12 points brings up the password box. Return posts `LOGIN_UNLOCK` to login, which answers `LOGIN_OK` or `LOGIN_WRONG` (after a second, as on serial) to the saver, and on a right one posts `WINDOWSERVER_UNLOCKED` to the window server.
+4. If the saver ends while still locked (a crash, or stopped), the window server starts it again. After three quick ends in a row it gives up and unlocks, with a red line on the system console.
+5. When the session ends, the window server posts `SCREENSAVER_STOP` and the saver ends.
+
+New messages: `WINDOWSERVER_SETTINGS` (33, System Settings: read my settings again), `WINDOWSERVER_SAVER_NOW` (34, the Try It Now button), `WINDOWSERVER_UNLOCKED` (35, login only), `LOGIN_UNLOCK` (14).
+
+**The saver kit** (`userland/savers/saver.c`, `saver.h`): borrowing the screen, a copy of the desktop (the base), 30 frames a second, the password box. Each saver gives `saver_start`, `saver_update` and `saver_draw`. Lasting changes go into the base; moving things are drawn on the screen each frame; only the areas touched are sent to the display. The Makefile builds each `.c` in `userland/savers` (but `saver.c`) with the kit, and puts it in `System/Screen Savers` under the name on its `name =` comment line.
+
+**The four savers:**
+- **Tiny People** (`tinypeople.c`): the desktop dims, and a cut-away house shows the crew who make GS/OS work. One turns the crank for the cogs, one pulls the switchboard levers, one stokes the boiler with bits, one paints the big screen, one pedals the power bike, one stacks files off the conveyor into the disk, and a runner carries letters up and down the ladder between the letterboxes. Rainbow smoke from the chimney.
+- **Munchers** (`munchers.c`): Solitaire's gorilla, wisp and alien eat the desktop a bite at a time, crumbs flying in its colours. When it's nearly gone they sit back, happy, and it grows back bite by bite.
+- **Rat Race** (`ratrace.c`): brick floors and ladders go up over the desktop. The Ratbags mouse chases cheese with the rats after it; it gnaws holes to trap them, a trapped rat goes home when the hole knits back, and now and then a cat strolls along a floor and everyone scatters. Uses the game's own sprites (`apps/ratbags/art.h`); the cat is new.
+- **Brickie** (`brickie.c`): a builder lays a brick wall across the desktop, up on his scaffold as it rises (each course the other way, no walking back). He steps back, cheers, it wobbles, and it falls in a heap with dust. His hat flies off. He sweeps up and starts again.
+
+**Tested** (cloud workspace, QEMU 8.2, a test disk logged in on the screen at 1920 by 1080):
+- The picture behind Scout's icons, and changed in System Settings shows at once.
+- Each of the four savers starting after 1 minute idle, running, and drawn over different pictures.
+- Waking: the box comes up; a wrong password shakes it and says so; the right one returns to the desktop.
+- Try It Now starts the saver at once; unlocking returns to the desktop with System Settings still open.
+- Built and run on the tree merged with the other session's work in progress (context menus, text areas).
+
+**Not tested yet:** on Paul's Mac (2560 by 1440, 2 dots a point, hvf); a saver crashing while locked (the restart and the three-tries rule); logging out or shutting down from serial while locked; Never; the speed of the savers on the Mac.
+
+**Known:**
+- The house, the wall and the rats' floors are sized from the screen; on a very small screen they may crowd.
+- The Munchers' bites show black, whatever the picture.
+- Try It Now is greyed out with Screen Saver set to None.

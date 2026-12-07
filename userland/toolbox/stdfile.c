@@ -69,6 +69,11 @@ struct sf {
     char *out;                       /* where the chosen path goes */
     usize max;
     char pending_name[256];          /* Save: the name to start with */
+    /* Save with a choice of type (tb_save_file_typed): the pop-up, the
+     * extension of each choice ("txt|bas|json"), and where the choice goes */
+    tb_control *type_label, *type_popup;
+    const char *exts;
+    int *choice;
 };
 
 static char last_folder[SF_PATH];    /* the folder last used, by either dialog */
@@ -474,12 +479,115 @@ static bool may_add_here(struct sf *sf)
     return true;
 }
 
+/* ---- The type pop-up (tb_save_file_typed) ---- */
+
+/* The n-th of a list split by '|', or "" past its end. */
+static void nth_of(const char *list, int n, char *out, usize max)
+{
+    out[0] = '\0';
+    for (int i = 0; list && *list; i++) {
+        const char *bar = strchr(list, '|');
+        usize len = bar ? (usize)(bar - list) : strlen(list);
+        if (i == n) {
+            if (len >= max)
+                len = max - 1;
+            memcpy(out, list, len);
+            out[len] = '\0';
+            return;
+        }
+        if (!bar)
+            return;
+        list = bar + 1;
+    }
+}
+
+static bool same_letters(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        char x = *a >= 'A' && *a <= 'Z' ? (char)(*a + 32) : *a;
+        char y = *b >= 'A' && *b <= 'Z' ? (char)(*b + 32) : *b;
+        if (x != y)
+            return false;
+    }
+    return *a == *b;
+}
+
+/* Where a name's extension starts (after its last dot), or NULL. A dot
+ * at the start (".profile") isn't one. */
+static char *extension_of(char *name)
+{
+    char *dot = NULL;
+    for (char *c = name + 1; *c; c++)
+        if (*c == '.')
+            dot = c;
+    return dot && dot[1] ? dot + 1 : NULL;
+}
+
+/* The choice whose extension is `ext`, or -1. */
+static int choice_for(struct sf *sf, const char *ext)
+{
+    int count = 1;
+    for (const char *s = sf->exts; *s; s++)
+        count += *s == '|';
+    char e[16];
+    for (int i = 0; i < count; i++) {
+        nth_of(sf->exts, i, e, sizeof(e));
+        if (e[0] && same_letters(e, ext))
+            return i;
+    }
+    return -1;
+}
+
+/* A new choice in the pop-up: the name's extension changes to match
+ * ("notes.txt" to "notes.bas"), and the part before it is selected. */
+static void type_chosen(struct sf *sf)
+{
+    char name[300], ext[16];
+    tb_get_text(sf->field, name, sizeof(name));
+    nth_of(sf->exts, tb_get_value(sf->type_popup), ext, sizeof(ext));
+    if (!ext[0])
+        return;
+    char *old = extension_of(name);
+    if (old)
+        *old = '\0';
+    else if (name[0])
+        strlcat(name, ".", sizeof(name));
+    else
+        return;
+    strlcat(name, ext, sizeof(name));
+    tb_set_text(sf->field, name);
+    tb_focus(sf->field);
+    tb_text_select(sf->field->te, 0, strlen(name) - strlen(ext) - 1);
+}
+
+/* At Save: a name with one of the choices' extensions picks that choice
+ * (the name wins); one with none gets the chosen one's. */
+static void match_type(struct sf *sf, char *name, usize max)
+{
+    char *ext = extension_of(name);
+    if (ext) {
+        int i = choice_for(sf, ext);
+        if (i >= 0)
+            tb_set_value(sf->type_popup, i);
+        return;
+    }
+    char want[16];
+    nth_of(sf->exts, tb_get_value(sf->type_popup), want, sizeof(want));
+    if (want[0] && strlen(name) + strlen(want) + 2 <= max) {
+        strlcat(name, ".", max);
+        strlcat(name, want, max);
+        tb_set_text(sf->field, name);
+    }
+}
+
 static bool try_save(struct sf *sf)
 {
     char name[300];
     tb_get_text(sf->field, name, sizeof(name));
     if (!good_name(name))
         return false;
+    if (sf->exts)
+        match_type(sf, name, sizeof(name));
     char path[SF_PATH + 256];
     if (!join(path, sizeof(path), sf->folder, name)) {
         stop("The path to ", name, " is too long.");
@@ -647,8 +755,17 @@ static int after(tb_event *e, void *data)
         }
         return TBD_GO_ON;
     }
-    if (c == sf->save_button)
-        return try_save(sf) ? 0 : TBD_GO_ON;
+    if (c == sf->save_button) {
+        if (!try_save(sf))
+            return TBD_GO_ON;
+        if (sf->choice)
+            *sf->choice = tb_get_value(sf->type_popup);
+        return 0;
+    }
+    if (c == sf->type_popup) {
+        type_chosen(sf);
+        return TBD_GO_ON;
+    }
     if (c == sf->new_button) {
         new_folder(sf);
         return TBD_GO_ON;
@@ -670,8 +787,13 @@ static void make(struct sf *sf, bool saving)
     sf->places = tb_new_list(sf->d, 3, 0, 6, 14, "Places", NULL);
     static const int widths[] = { 30, 7, 0 };
     sf->files = tb_new_list(sf->d, 3, 16, 6, 44, "Name|Type|Size", widths);
-    if (saving)
+    if (saving) {
+        sf->type_label = tb_new_label(sf->d, 2, 1, 6, "Type:");
+        sf->type_popup = tb_new_popup(sf->d, 2, 7, 0, "");
+        tb_show_control(sf->type_label, false);
+        tb_show_control(sf->type_popup, false);
         sf->new_button = tb_new_button(sf->d, TB_BUTTON_ROW, 0, "New Folder", 0);
+    }
     tb_new_button(sf->d, TB_BUTTON_ROW, 0, "Cancel", 0);
     if (saving)
         sf->save_button = tb_new_button(sf->d, TB_BUTTON_ROW, 0, "Save", TB_BUTTON_DEFAULT);
@@ -696,7 +818,7 @@ static void place(struct sf *sf)
     sf->d->rows = h;
     sf->d->columns = w;
 
-    int top = sf->saving ? 3 : 2;
+    int top = sf->saving ? (sf->exts ? 4 : 3) : 2;    /* the type pop-up: a row more */
     int side = w >= 50 ? 16 : 13;   /* room for "Documents", "▪ Main Drive" */
     sf->prompt->columns = w - 1;
     if (sf->field) {
@@ -758,9 +880,24 @@ bool tb_open_file(const char *prompt, const char *types, char *path, usize max)
 
 bool tb_save_file(const char *prompt, const char *suggested, char *path, usize max)
 {
+    return tb_save_file_typed(prompt, suggested, NULL, NULL, NULL, path, max);
+}
+
+bool tb_save_file_typed(const char *prompt, const char *suggested, const char *names,
+                        const char *extensions, int *choice, char *path, usize max)
+{
     struct sf *sf = &save_sf;
     if (!sf->d)
         make(sf, true);
+    bool typed = names && names[0] && extensions && choice;
+    sf->exts = typed ? extensions : NULL;
+    sf->choice = typed ? choice : NULL;
+    tb_show_control(sf->type_label, typed);
+    tb_show_control(sf->type_popup, typed);
+    if (typed) {
+        tb_set_text(sf->type_popup, names);
+        tb_set_value(sf->type_popup, *choice >= 0 ? *choice : 0);
+    }
     if (gs_get_home(sf->home, sizeof(sf->home)) != GS_OK)
         sf->home[0] = '\0';
     fill_places(sf);

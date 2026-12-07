@@ -367,6 +367,10 @@ int account_make_home(const struct account *a)
     accounts_home(a, home, sizeof(home));
     struct gs_file_info info;
     bool existed = gs_info(home, &info) == GS_OK;
+    /* Someone else's folder by that name (a removed person's, kept) is
+     * never taken over as a home. */
+    if (existed && !gs_id_same(&info.owner, &a->uid))
+        return GS_ERR_EXISTS;
     /* Private to its owner. */
     make_owned(home, a, GS_ACCESS(GS_PERM_CREATE | GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
     if (!existed && gs_info(home, &info) != GS_OK)

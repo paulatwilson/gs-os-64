@@ -1355,6 +1355,58 @@ int gsfs_find_id(struct gsfs *fs, const u8 id[16], struct gsfs_node *out,
     return err == IX_WRONG ? GSFS_ERR_BAD_VOLUME : err;
 }
 
+/* ---- Everything one person owns ----
+ * The index's owner (or group) records, in id order. Each is checked
+ * against the folders: an item that isn't there, or isn't theirs, means
+ * the index is wrong, so it's built again and the walk carries on from
+ * the same place. */
+
+static int ix_rebuild_now(struct gsfs *fs)
+{
+    u64 dups;
+    fs->ix_bad = true;
+    if (!fs->new_id || gsfs_index_rebuild(fs, &fs->ix_items, &dups) != GSFS_OK)
+        return GSFS_ERR_BAD_VOLUME;
+    fs->ix_rebuilt = true;
+    return GSFS_OK;
+}
+
+int gsfs_held_next(struct gsfs *fs, int kind, const u8 who[16], u8 cursor[16], bool first,
+                   struct gsfs_node *out)
+{
+    static const u8 none[16];
+    if (kind != GSFS_IX_OWNER && kind != GSFS_IX_GROUP)
+        return GSFS_ERR_BAD_NAME;
+    for (int tries = 0; tries < 3; tries++) {
+        if ((!fs->ix_open || fs->ix_bad) && ix_rebuild_now(fs))
+            return GSFS_ERR_BAD_VOLUME;
+        u8 key[33];
+        ix_key(key, (u8)kind, who, first ? none : cursor);
+        int err = btree_seek(&fs->ix, key, 33, !first, &fs->ix_item);
+        if (err == BTREE_ERR_NOT_FOUND)
+            return GSFS_ERR_NOT_FOUND;
+        if (err) {
+            fs->ix_bad = true;
+            continue;
+        }
+        const u8 *k = fs->ix_item.key;
+        if (fs->ix_item.key_len != 33 || k[0] != kind || memcmp(k + 1, who, 16))
+            return GSFS_ERR_NOT_FOUND;              /* past this person's records */
+        u8 id[16];
+        memcpy(id, k + 17, 16);
+        err = gsfs_find_id(fs, id, out, NULL, NULL, NULL, 0);
+        const gs_id *held = kind == GSFS_IX_OWNER ? &out->e.owner : &out->e.group;
+        if (err == GSFS_OK && !memcmp(held->b, who, 16)) {
+            memcpy(cursor, id, 16);
+            return GSFS_OK;
+        }
+        if (err && err != GSFS_ERR_NOT_FOUND)
+            return err;
+        fs->ix_bad = true;                          /* a record the folders don't back */
+    }
+    return GSFS_ERR_BAD_VOLUME;
+}
+
 /* ---- Reading and writing ---- */
 
 i64 gsfs_read(struct gsfs *fs, const struct gsfs_node *node, int fork,

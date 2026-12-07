@@ -176,6 +176,10 @@ int  gs_open_id(const u8 id[16], int mode);
 /* Where an open file is now, and its info, following any move or rename
  * since it was opened. `path` (GS_PATH_MAX bytes) may be NULL. */
 int  gs_info_open(int fd, struct gs_file_info *info, char *path);
+/* Everything one person owns, anywhere: read it with gs_read_folder, and
+ * gs_info_open gives the item just read and its path. An admin (admin
+ * on), or the person themselves. */
+int  gs_open_owned(const gs_id *person);
 int  gs_read_folder(int fd, struct gs_file_info *info);   /* 1 = item, 0 = end */
 int gs_real_path(const char *path, char *out, usize size);
 int gs_jumplink(const char *target, const char *link);

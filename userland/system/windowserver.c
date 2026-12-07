@@ -124,6 +124,31 @@ static void draw_sign(ink_canvas *pc, ink_path *p, int sign)
     ink_dispose_path(line);
 }
 
+/* Its shape: the arrow, or the I-beam over a place to type (a window's
+ * text areas, windowserver.h). The I-beam is black with a white edge,
+ * as the arrow is, held at the middle of its stem. Points in the
+ * picture; the stem is one point wide, on whole points. */
+enum { SHAPE_ARROW, SHAPE_IBEAM };
+static int pointer_shape;
+static const float ibeam[][2] = {
+    { 5, 3 }, { 12, 3 }, { 12, 4 }, { 9, 4 }, { 9, 20 }, { 12, 20 },
+    { 12, 21 }, { 5, 21 }, { 5, 20 }, { 8, 20 }, { 8, 4 }, { 5, 4 },
+};
+static const float ibeam_edge[][2] = {
+    { 4, 2 }, { 13, 2 }, { 13, 5 }, { 10, 5 }, { 10, 19 }, { 13, 19 },
+    { 13, 22 }, { 4, 22 }, { 4, 19 }, { 7, 19 }, { 7, 5 }, { 4, 5 },
+};
+#define IBEAM_X 8.5f                      /* where it's held, in points */
+#define IBEAM_Y 12.0f
+
+static void polygon(ink_path *p, const float (*pts)[2], int n)
+{
+    ink_move_to(p, pts[0][0], pts[0][1]);
+    for (int i = 1; i < n; i++)
+        ink_line_to(p, pts[i][0], pts[i][1]);
+    ink_close(p);
+}
+
 static bool make_pointer(void)
 {
     ink_canvas pc;
@@ -133,12 +158,21 @@ static bool make_pointer(void)
     ink_path *p = ink_new_path();
     if (!p)
         return false;
-    outline(p, edge, 7);
-    ink_fill_path(&pc, p, INK_HEX(0xFFFFFF));
-    ink_clear_path(p);
-    outline(p, arrow, 7);
-    ink_fill_path(&pc, p, INK_HEX(0x000000));
-    draw_sign(&pc, p, pointer_sign);
+    bool beam = pointer_shape == SHAPE_IBEAM && pointer_sign == SIGN_NONE;
+    if (beam) {
+        polygon(p, ibeam_edge, 12);
+        ink_fill_path(&pc, p, INK_HEX(0xFFFFFF));
+        ink_clear_path(p);
+        polygon(p, ibeam, 12);
+        ink_fill_path(&pc, p, INK_HEX(0x000000));
+    } else {
+        outline(p, edge, 7);
+        ink_fill_path(&pc, p, INK_HEX(0xFFFFFF));
+        ink_clear_path(p);
+        outline(p, arrow, 7);
+        ink_fill_path(&pc, p, INK_HEX(0x000000));
+        draw_sign(&pc, p, pointer_sign);
+    }
     ink_dispose_path(p);
 
     /* Ink mixes into see-through dots as premultiplied colour (a half-
@@ -155,7 +189,8 @@ static bool make_pointer(void)
         }
         pointer_pixels[i] = out;
     }
-    int err = gs_screen_pointer(pointer_pixels, (u32)(TIP_X * scale), (u32)(TIP_Y * scale));
+    int err = beam ? gs_screen_pointer(pointer_pixels, (u32)(IBEAM_X * scale), (u32)(IBEAM_Y * scale))
+                   : gs_screen_pointer(pointer_pixels, (u32)(TIP_X * scale), (u32)(TIP_Y * scale));
     pointer_shown = !err;
     if (err) {
         printf(C_RED "  [windowserver] can't show the pointer: %s" C_RESET "\n", gs_error_text(err));
@@ -411,6 +446,8 @@ struct window {
     char keys[WS_TEXT_MAX];              /* the key bar's */
     i32  parent;                         /* a dialog's: the program's number for its window, or -1 */
     struct bar *bar;                     /* its menus, or NULL (windowserver.h, "Menus") */
+    u32  text_count;                     /* where the pointer is an I-beam (ws_text_areas) */
+    struct ws_text_area text_areas[WS_TEXT_AREAS_MAX];
 };
 
 static bool desktop;                     /* a desktop session is on */
@@ -531,10 +568,21 @@ struct item {                            /* an item as shown */
 static const char *const badge_names[4] = { "Log Out", "Restart", "Shut Down", "Frame Times" };
 #define BADGE_ITEMS 4
 
-static int open_menu = -1;               /* -1 none, 0 the badge's, 1 on the bar's */
+static int open_menu = -1;               /* -1 none, 0 the badge's, 1 on the bar's, CONTEXT_MENU */
 static int open_item = -1;               /* the highlighted item, or -1 */
 static int open_top;                     /* the first item shown, if it scrolls */
 static int open_owner = -1;              /* the window whose menu is open */
+
+/* The right-click menu (windowserver.h, "A right-click menu"): open_menu
+ * CONTEXT_MENU, open_owner the window it belongs to. */
+#define CONTEXT_MENU 1000
+static char context_names[WS_CONTEXT_NAMES_MAX];
+static const char *context_text[WS_CONTEXT_ITEMS_MAX];
+static int context_flags[WS_CONTEXT_ITEMS_MAX], context_n;
+static u32 context_number;
+static float context_x, context_y;       /* where it opens (points) */
+static i32 right_x, right_y;             /* the last secondary click (dots) */
+static int right_window = -1;            /* ...the window told of it: only it may answer */
 
 /* Where the open menu was last drawn (points), for clicks. */
 static bool drawn;
@@ -577,6 +625,11 @@ static const char *bar_text(const struct bar *b, u32 at)
 /* Menu m's items, as shown. */
 static int get_items(int m, struct item *out)
 {
+    if (m == CONTEXT_MENU) {
+        for (int i = 0; i < context_n; i++)
+            out[i] = (struct item){ context_text[i], 0, context_flags[i] };
+        return context_n;
+    }
     if (m == 0) {
         for (int i = 0; i < BADGE_ITEMS; i++)
             out[i] = (struct item){ badge_names[i], 0, i == 3 && timing ? WS_ITEM_TICKED : 0 };
@@ -671,6 +724,33 @@ static void lay_out(const struct item *items, int n, float *x, float *y, float *
     if (width < MENU_MIN_W)
         width = MENU_MIN_W;
     float sw = (float)screen.width / scale(), sh = (float)screen.height / scale();
+    if (open_menu == CONTEXT_MENU) {
+        /* At the click, to its right and below; flipped if it won't fit. */
+        float full = 2 * MENU_PAD;
+        for (int i = 0; i < n; i++)
+            full += item_h(&items[i]);
+        float cx = context_x + 1, cy = context_y + 1;
+        if (cx + width > sw - 4)
+            cx = context_x - width - 1;
+        if (cy + full > sh - 4)
+            cy = context_y - full - 1;
+        if (cx < 4)
+            cx = 4;
+        if (cy < BAR_H + 2)
+            cy = BAR_H + 2;
+        *x = whole(cx);
+        *y = whole(cy);
+        *w = width;
+        *h = full;
+        *more_up = *more_down = false;
+        open_top = 0;
+        float at = *y + MENU_PAD;
+        for (int i = 0; i < n; i++) {
+            ys[i] = at;
+            at += item_h(&items[i]);
+        }
+        return;
+    }
     float tx = MENU_X, tw;
     if (open_menu > 0 && !title_at(open_menu, &tx, &tw))
         tx = TITLES_X;
@@ -1012,14 +1092,27 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     }
 }
 
-/* The person's colour (0 to 5), from their own System Settings: read at
- * the desktop's start, and again when the file has changed since (checked
- * when a window comes to the front, so a change in System Settings shows
- * the next time you switch windows). */
+/* ---- The person's own settings ----
+ * From their System Settings.ini: their colour (0 to 5, the windows'
+ * glow), the desktop picture and the screen saver. Read at the desktop's
+ * start, when System Settings says they've changed (WINDOWSERVER_SETTINGS),
+ * and when a window comes to the front if the file has changed since. */
 static int glow_colour = 5;
 static u64 glow_file_time;
+static char picture_name[64];          /* the desktop picture; "" for none */
+static char saver_name[64];            /* the screen saver; "" for none */
+static u64 saver_after_ms;             /* idle this long; 0 never */
 
-static bool read_glow_colour(void)
+static void draw_background(void);
+static u64 last_input;                 /* uptime of the last key, click or move */
+static bool locked;                    /* the saver started; until login says the password was right */
+static u64 saver_started;
+static int saver_failures;             /* quick ends in a row while locked */
+static void start_saver(void);
+
+/* Read them again if the file has changed. True if the screen needs
+ * drawing again. */
+static bool read_settings(void)
 {
     char path[260];
     snprintf(path, sizeof(path), "%s/Settings/System Settings.ini", person.home);
@@ -1031,8 +1124,63 @@ static bool read_glow_colour(void)
     gs_settings *s = gs_settings_open_file(path);
     int was = glow_colour;
     glow_colour = gs_settings_colour(s, GS_SET_COLOUR, 5);
+    char picture[64];
+    gs_settings_text(s, GS_SET_DESKTOP_PICTURE, picture, sizeof(picture), GS_DEFAULT_DESKTOP_PICTURE);
+    gs_settings_text(s, GS_SET_SCREEN_SAVER, saver_name, sizeof(saver_name), GS_DEFAULT_SCREEN_SAVER);
+    i64 minutes = gs_settings_number(s, GS_SET_SAVER_AFTER, GS_DEFAULT_SAVER_AFTER);
     gs_settings_close(s);
-    return glow_colour != was;
+    if (strcmp(picture, GS_NONE) == 0)
+        picture[0] = '\0';
+    if (strcmp(saver_name, GS_NONE) == 0 || strchr(saver_name, '/'))
+        saver_name[0] = '\0';
+    saver_after_ms = minutes > 0 && minutes <= 24 * 60 ? (u64)minutes * 60000 : 0;
+    bool redraw = glow_colour != was;
+    if (strcmp(picture, picture_name) != 0) {
+        strlcpy(picture_name, picture, sizeof(picture_name));
+        draw_background();
+        redraw = true;
+    }
+    return redraw;
+}
+
+/* ---- The desktop picture ----
+ * Drawn once, the size of the screen, filling it (cropped to keep its
+ * shape, as "cover"); the desktop is drawn from this copy. NULL: plain. */
+static u32 *backdrop;
+static u32 backdrop_w, backdrop_h;
+
+static void draw_background(void)
+{
+    free(backdrop);
+    backdrop = NULL;
+    if (!picture_name[0] || !have_screen)
+        return;
+    char path[300], why[120];
+    struct gs_volume_info vol;
+    if (gs_volume(&vol) != GS_OK)
+        return;
+    snprintf(path, sizeof(path), "/%s/%s/%s", vol.name, DESKTOP_PICTURES_FOLDER, picture_name);
+    ink_picture *pic = ink_open_picture(path, why, sizeof(why));
+    if (!pic) {
+        printf(C_GREY "  [windowserver] the desktop picture %s %s" C_RESET "\n", picture_name, why);
+        return;
+    }
+    u32 *dots = malloc((u64)screen.width * screen.height * 4);
+    if (dots) {
+        ink_canvas c;
+        ink_canvas_init(&c, dots, (int)screen.width, (int)screen.height, (int)screen.width, (int)screen.scale);
+        ink_fill(&c, BACKGROUND);
+        float pw, ph, sw = ink_width(&c), sh = ink_height(&c);
+        ink_picture_size(pic, &pw, &ph);
+        if (pw > 0 && ph > 0) {
+            float k = sw / pw > sh / ph ? sw / pw : sh / ph;    /* fill the screen */
+            ink_draw_picture(&c, pic, (sw - pw * k) / 2, (sh - ph * k) / 2, pw * k, ph * k, 1);
+        }
+        backdrop = dots;
+        backdrop_w = screen.width;
+        backdrop_h = screen.height;
+    }
+    ink_dispose_picture(pic);
 }
 
 /* Layers of the colour, each a little wider and all faint, so together
@@ -1086,6 +1234,30 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
     i32 rt = w->alert ? pts((i32)CORNER) : 0;    /* an alert's top corners too */
     i32 bottom = iy + (i32)w->h;
     i32 pic_x1 = ix + (i32)w->pw;                /* where the picture stops, across */
+    if (w->desktop_layer) {
+        /* See-through where nothing's drawn: its dots are premultiplied
+         * (Ink drawing on clear dots leaves them so), laid over what's
+         * below, the desktop picture. */
+        i32 end = pic_x1 < x1 ? pic_x1 : x1;
+        for (i32 y = y0; y < y1 && (u32)(y - iy) < w->ph; y++) {
+            u32 *to = dots + (u64)y * stride;
+            const u32 *from = pic + (u64)(y - iy) * w->pw - ix;
+            for (i32 x = x0; x < end; x++) {
+                u32 a = from[x] >> 24;
+                if (a == 255)
+                    to[x] = from[x];
+                else if (a) {
+                    u32 d = to[x], keep = 255 - a, out = 0xff000000u;
+                    for (int sh = 0; sh < 24; sh += 8) {
+                        u32 v = ((from[x] >> sh) & 0xff) + (((d >> sh) & 0xff) * keep + 127) / 255;
+                        out |= (v > 255 ? 255 : v) << sh;
+                    }
+                    to[x] = out;
+                }
+            }
+        }
+        return;
+    }
     for (i32 y = y0; y < y1; y++) {
         u32 *to = dots + (u64)y * stride;
         bool at_bottom = r && y >= bottom - r, at_top = rt && y < iy + rt;
@@ -1168,7 +1340,15 @@ static void paint(void)
     u32 stride = screen.row_bytes / 4;
     ink_canvas_init(&c, (u32 *)screen.pixels + (u64)y0 * stride + x0, x1 - x0, y1 - y0, (int)stride, s);
     float ox = (float)(x0 / s), oy = (float)(y0 / s);
-    ink_fill(&c, BACKGROUND);
+    if (desktop && backdrop && (backdrop_w != screen.width || backdrop_h != screen.height))
+        draw_background();             /* the screen changed size */
+    if (desktop && backdrop) {
+        for (i32 y = y0; y < y1; y++)
+            memcpy((u32 *)screen.pixels + (u64)y * stride + x0, backdrop + (u64)y * backdrop_w + x0,
+                   (u64)(x1 - x0) * 4);
+    } else {
+        ink_fill(&c, BACKGROUND);
+    }
     if (desktop) {
         if (desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
             draw_inside(&windows[desktop_layer], x0, y0, x1 - x0, y1 - y0);
@@ -1260,7 +1440,7 @@ static void set_front(int i)
         damage_window(&windows[front]);
     }
     front = i;
-    if (desktop && read_glow_colour())   /* changed in System Settings since */
+    if (desktop && read_settings())      /* changed in System Settings since */
         damage(0, 0, (i32)screen.width, (i32)screen.height);
     if (i >= 0) {
         /* to the top of the stack */
@@ -1482,6 +1662,7 @@ static int captured = -1;                /* the window a press inside went to, u
 static int close_pressed = -1;           /* close box pressed, acts when let go over it */
 
 static void drag_window_gone(int i);
+static void update_shape(void);
 
 static void remove_window(int i)
 {
@@ -1516,6 +1697,7 @@ static void remove_window(int i)
         order_count--;
     }
     memset(w, 0, sizeof(*w));
+    update_shape();                              /* its text areas went with it */
     if (front == i) {
         front = -1;
         if (order_count)
@@ -1710,7 +1892,9 @@ static void start_desktop(const struct ws_desktop *d)
     desktop = true;
     cascade_x = 0;
     glow_file_time = (u64)-1;
-    read_glow_colour();
+    picture_name[0] = '\0';
+    read_settings();
+    last_input = gs_uptime();
     if (!font) {
         char path[300], why[120];
         struct gs_volume_info vol;
@@ -1726,6 +1910,7 @@ static void start_desktop(const struct ws_desktop *d)
 }
 
 static void drag_stop_now(void);
+static void stop_saver(void);
 
 static void end_desktop(void)
 {
@@ -1737,6 +1922,9 @@ static void end_desktop(void)
     open_menu = open_item = open_owner = -1;
     drawn = false;
     front = -1;
+    stop_saver();
+    free(backdrop);
+    backdrop = NULL;
     if (have_screen)
         paint_all();
 }
@@ -1962,6 +2150,11 @@ static void choose_item(void)
         badge_choose(i);
         return;
     }
+    if (m == CONTEXT_MENU) {
+        if (owner >= 0 && windows[owner].used)
+            tell(&windows[owner], WS_MENU, WS_CONTEXT_MENU, i, (i32)context_number, NULL, 0);
+        return;
+    }
     bool greyed;
     int w = bar_window(&greyed);
     if (w < 0 || w != owner || greyed)
@@ -2094,7 +2287,7 @@ static void set_menus(const struct gs_message *msg, const struct ws_menus *m)
         free_bar(b);
         return;
     }
-    bool open_here = open_owner == i;
+    bool open_here = open_owner == i && open_menu != CONTEXT_MENU;
     if (open_here)
         damage_open();
     free_bar(windows[i].bar);
@@ -2110,6 +2303,46 @@ static void set_menus(const struct gs_message *msg, const struct ws_menus *m)
                 open_item = -1;
         }
     }
+    damage_open();
+}
+
+/* A program's answer to a right click: its menu, at the click. Only the
+ * window told of the last right click may open one, once. */
+static void open_context(const struct gs_message *msg, const struct ws_context_menu *c)
+{
+    int i = find_window(msg->from_task, c->window);
+    if (i < 0 || i != right_window)
+        return;
+    right_window = -1;
+    close_menus();
+    memcpy(context_names, c->names, sizeof(context_names));
+    context_names[sizeof(context_names) - 1] = 0;
+    context_n = 0;
+    char *s = context_names;
+    while (*s && context_n < WS_CONTEXT_ITEMS_MAX) {
+        char *bar = s;
+        while (*bar && *bar != '|')
+            bar++;
+        bool more = *bar == '|';
+        *bar = 0;
+        bool line = !strcmp(s, "-");
+        context_text[context_n] = line ? "" : s;
+        context_flags[context_n] = line ? WS_ITEM_SEPARATOR
+                                        : (c->disabled >> context_n) & 1 ? WS_ITEM_DISABLED : 0;
+        context_n++;
+        if (!more)
+            break;
+        s = bar + 1;
+    }
+    if (!context_n)
+        return;
+    context_number = c->number;
+    context_x = (float)right_x / scale();
+    context_y = (float)right_y / scale();
+    open_menu = CONTEXT_MENU;
+    open_owner = i;
+    open_item = -1;
+    open_top = 0;
     damage_open();
 }
 
@@ -2409,11 +2642,14 @@ static void desktop_button(bool down, u16 button)
     i32 x = (i32)at_x, y = (i32)at_y;
     if (button == 2 && down && captured < 0 && y >= pts(BAR_H)) {
         close_menus();
+        right_x = x;
+        right_y = y;
         int part, i = window_at(x, y, &part);
         if (i < 0) {
             i = desktop_layer;
             part = PART_INSIDE;
         }
+        right_window = -1;
         if (i >= 0 && part == PART_INSIDE) {
             struct window *w = &windows[i];
             int dialog = modal_for(w->task, i);
@@ -2422,8 +2658,17 @@ static void desktop_button(bool down, u16 button)
             else {
                 if (i != desktop_layer)
                     set_front(i);
+                right_window = i;
                 tell(w, WS_BUTTON_DOWN, button, x - inside_x(w), y - inside_y(w), NULL, 0);
             }
+        }
+        return;
+    }
+    if (button == 2 && !down && open_menu == CONTEXT_MENU) {
+        int item = item_hit(x, y);       /* pressed, dragged onto an item, let go */
+        if (item >= 0) {
+            open_item = item;
+            choose_item();
         }
         return;
     }
@@ -2452,6 +2697,7 @@ static void desktop_button(bool down, u16 button)
             struct window *w = &windows[captured];
             tell(w, WS_BUTTON_UP, button, x - inside_x(w), y - inside_y(w), NULL, 0);
             captured = -1;
+            update_shape();              /* let go away from the text: the arrow again */
         }
         if (open_menu >= 0) {            /* pressed on a title, dragged down, let go */
             int item = item_hit(x, y);
@@ -2475,6 +2721,10 @@ static void desktop_button(bool down, u16 button)
         }
         if (item == -2)
             return;
+        if (open_menu == CONTEXT_MENU && title < 0) {
+            close_menus();               /* a click away only closes it, as on the Mac */
+            return;
+        }
         if (title >= 0) {
             if (title == open_menu)
                 close_menus();
@@ -2545,8 +2795,55 @@ static void desktop_button(bool down, u16 button)
     }
 }
 
+/* The pointer's shape for where it is: the I-beam over a window's text
+ * areas, kept while a press that started inside a window is held (so
+ * selecting text keeps it); otherwise the arrow. */
+static bool over_text(i32 x, i32 y)
+{
+    if (drag.on || resizing >= 0 || dragging >= 0 || open_menu >= 0 || close_pressed >= 0)
+        return false;
+    if (captured >= 0)
+        return pointer_shape == SHAPE_IBEAM;
+    if (y < pts(BAR_H))
+        return false;
+    int part, i = window_at(x, y, &part);
+    if (i < 0 || part != PART_INSIDE || modal_for(windows[i].task, i) >= 0)
+        return false;
+    const struct window *w = &windows[i];
+    i32 s = scale();
+    i32 px = (x - inside_x(w)) / s, py = (y - inside_y(w)) / s;
+    for (u32 k = 0; k < w->text_count; k++) {
+        const struct ws_text_area *a = &w->text_areas[k];
+        if (px >= a->x && py >= a->y && px < a->x + a->w && py < a->y + a->h)
+            return true;
+    }
+    return false;
+}
+
+static void update_shape(void)
+{
+    int shape = desktop && have_screen && over_text((i32)at_x, (i32)at_y) ? SHAPE_IBEAM : SHAPE_ARROW;
+    if (shape == pointer_shape)
+        return;
+    pointer_shape = shape;
+    if (pointer_shown)
+        make_pointer();
+}
+
+static void set_text_areas(const struct gs_message *m, const struct ws_text_areas *t)
+{
+    int i = find_window(m->from_task, t->window);
+    if (i < 0)
+        return;
+    struct window *w = &windows[i];
+    w->text_count = t->count < WS_TEXT_AREAS_MAX ? t->count : WS_TEXT_AREAS_MAX;
+    memcpy(w->text_areas, t->areas, w->text_count * sizeof(t->areas[0]));
+    update_shape();
+}
+
 static void desktop_moved(void)
 {
+    update_shape();
     i32 x = (i32)at_x, y = (i32)at_y;
     if (drag.on) {
         drag_moved();
@@ -2573,7 +2870,7 @@ static void desktop_moved(void)
     } else if (open_menu >= 0) {
         /* Along the bar, the menus follow the pointer; over the open
          * menu, the highlight does. */
-        int title = title_hit(x, y);
+        int title = open_menu == CONTEXT_MENU ? -1 : title_hit(x, y);
         if (title >= 0 && title != open_menu) {
             open_at(title, false);
             return;
@@ -2633,10 +2930,12 @@ static void desktop_key(u16 code, const u32 *chars, int n)
             close_menus();
         return;
     case GS_USB_LEFT_ARROW:
-        open_at((open_menu + menus - 1) % menus, true);
+        if (open_menu != CONTEXT_MENU)
+            open_at((open_menu + menus - 1) % menus, true);
         return;
     case GS_USB_RIGHT_ARROW:
-        open_at((open_menu + 1) % menus, true);
+        if (open_menu != CONTEXT_MENU)
+            open_at((open_menu + 1) % menus, true);
         return;
     case GS_USB_UP_ARROW:
         open_item = step_item(open_menu, open_item < 0 ? 0 : open_item, -1);
@@ -2668,7 +2967,7 @@ static void desktop_key(u16 code, const u32 *chars, int n)
         return;
     }
     /* A letter: the next menu whose title starts with it. */
-    if (n > 0 && chars[0] < 128 && !(mods & GS_MOD_CTRL)) {
+    if (n > 0 && chars[0] < 128 && !(mods & GS_MOD_CTRL) && open_menu != CONTEXT_MENU) {
         bool greyed;
         int w = bar_window(&greyed);
         u32 k = chars[0] | 0x20;
@@ -2721,6 +3020,24 @@ static void window_letter(const struct gs_message *m, u32 kind)
             k.name[sizeof(k.name) - 1] = '\0';
             use_keyboard(k.name);
         }
+        return;
+    }
+    if (kind == WINDOWSERVER_UNLOCKED) {
+        if (m->from_who & GS_WHO_SYSTEM) {     /* only login says so */
+            locked = false;
+            saver_failures = 0;
+            last_input = gs_uptime();
+        }
+        return;
+    }
+    if (kind == WINDOWSERVER_SETTINGS || kind == WINDOWSERVER_SAVER_NOW) {
+        if (!desktop || !(gs_id_same(&m->from_user, &person.uid) || (m->from_who & GS_WHO_SYSTEM)))
+            return;
+        glow_file_time = (u64)-1;        /* saved this second, maybe: read it anyway */
+        if (read_settings())
+            damage(0, 0, (i32)screen.width, (i32)screen.height);
+        if (kind == WINDOWSERVER_SAVER_NOW && lend == LEND_NONE && !locked)
+            start_saver();
         return;
     }
     if (kind == WINDOWSERVER_DESKTOP || kind == WINDOWSERVER_DESKTOP_END) {
@@ -2815,6 +3132,20 @@ static void window_letter(const struct gs_message *m, u32 kind)
             drag_answer(m, &a);
         }
         break;
+    case WINDOWSERVER_TEXT_AREAS:
+        if (m->length >= sizeof(struct ws_text_areas)) {
+            struct ws_text_areas t;
+            memcpy(&t, m->data, sizeof(t));
+            set_text_areas(m, &t);
+        }
+        break;
+    case WINDOWSERVER_CONTEXT_MENU:
+        if (m->length >= sizeof(struct ws_context_menu)) {
+            struct ws_context_menu c;
+            memcpy(&c, m->data, sizeof(c));
+            open_context(m, &c);
+        }
+        break;
     case WINDOWSERVER_MENU_ITEM:
         if (m->length >= sizeof(struct ws_menu_item_flags)) {
             struct ws_menu_item_flags f;
@@ -2897,6 +3228,7 @@ static void key(u16 code, bool repeat)
 
 static void handle(const struct gs_input_event *e)
 {
+    last_input = gs_uptime();
     switch (e->kind) {
     case GS_INPUT_AT:
         /* 0 is the left (top) edge of the screen, 65535 the right (bottom). */
@@ -3014,6 +3346,8 @@ static void take_screen(void)
     have_screen = true;
     ink_canvas_init(&canvas, (u32 *)screen.pixels, (int)screen.width, (int)screen.height,
                     (int)(screen.row_bytes / 4), (int)screen.scale);
+    if (desktop && picture_name[0] && !backdrop)
+        draw_background();
     paint_all();                       /* the desktop, or plain grey */
     show_pointer();
 }
@@ -3032,8 +3366,8 @@ static void give_screen(void)
         return;
     }
     gs_screen_bell(BELL_SCREEN);
-    if (lend_how == WINDOWSERVER_TYPE_KEYS)
-        hide_pointer();                        /* GS/Term has no use for it */
+    if (lend_how == WINDOWSERVER_TYPE_KEYS || strcmp(lend_box, SCREENSAVER_BOX) == 0)
+        hide_pointer();                        /* GS/Term and the screen saver have no use for it */
     else
         show_pointer();
     out_count = 0;
@@ -3066,6 +3400,56 @@ static void asked_to_lend(const struct windowserver_message *w)
     /* Otherwise the startup screen still has it: given when it's free. */
 }
 
+/* ---- The screen saver (windowserver.h) ---- */
+
+/* Start the person's screen saver: it borrows the screen, and the desktop
+ * is locked until login has checked their password. */
+static void start_saver(void)
+{
+    last_input = gs_uptime();          /* not again straight away if it can't start */
+    struct gs_volume_info vol;
+    if (!desktop || !saver_name[0] || gs_volume(&vol) != GS_OK)
+        return;
+    char path[300];
+    snprintf(path, sizeof(path), "/%s/%s/%s", vol.name, SCREEN_SAVERS_FOLDER, saver_name);
+    char *args[2] = { saver_name, person.name };
+    int id = gs_spawn(path, 2, args);
+    if (id < 0) {
+        printf(C_GREY "  [windowserver] can't start the screen saver %s: %s" C_RESET "\n",
+               saver_name, gs_error_text(id));
+        if (locked)
+            locked = false, saver_failures = 0;   /* nothing to ask for the password */
+        return;
+    }
+    if (open_menu >= 0)
+        close_menus();
+    drag_stop_now();
+    locked = true;
+    saver_started = gs_uptime();
+}
+
+/* How long until the screen saver is due (GS_FOREVER: not while lent,
+ * dragging, holding a key, or with none chosen). */
+static u64 saver_wait(u64 now)
+{
+    if (!desktop || !have_screen || lend != LEND_NONE || locked || !saver_name[0] ||
+        !saver_after_ms || drag.on || held)
+        return GS_FOREVER;
+    u64 due = last_input + saver_after_ms;
+    return due > now ? due - now : 0;
+}
+
+/* The session's over: the saver goes too. */
+static void stop_saver(void)
+{
+    if (locked) {
+        u32 stop = SCREENSAVER_STOP;
+        gs_box_post(SCREENSAVER_BOX, &stop, sizeof(stop));
+    }
+    locked = false;
+    saver_failures = 0;
+}
+
 /* The screen has been given back to the kernel. */
 static void screen_free(void)
 {
@@ -3080,6 +3464,21 @@ static void screen_free(void)
         return;
     }
     lend = LEND_NONE;                          /* the borrower is done with it */
+    if (locked && desktop) {
+        /* The saver ended without the password: start it again, so the
+         * desktop stays locked. Three quick ends in a row: give up. */
+        saver_failures = gs_uptime() - saver_started < 3000 ? saver_failures + 1 : 0;
+        if (saver_failures < 3) {
+            start_saver();
+            if (locked)
+                return;                        /* it asks to borrow the screen again */
+        } else {
+            printf(C_RED "  [windowserver] the screen saver %s keeps ending, so the desktop is unlocked"
+                   C_RESET "\n", saver_name);
+            locked = false;
+            saver_failures = 0;
+        }
+    }
     take_screen();
 }
 
@@ -3134,6 +3533,9 @@ int main(int argc, char **argv)
             if (to_minute < wait)
                 wait = to_minute;
         }
+        u64 to_saver = saver_wait(now);
+        if (to_saver < wait)
+            wait = to_saver;
         u32 rang = gs_bell_wait(GS_BELL(BELL_INPUT) | GS_BELL(BELL_BOX) | GS_BELL(BELL_SCREEN) |
                                 GS_BELL(BELL_GONE), wait);
         static u64 last_minute;
@@ -3193,6 +3595,8 @@ int main(int argc, char **argv)
 
         if (drag.sliding)
             slide_step();
+        if (saver_wait(gs_uptime()) == 0)
+            start_saver();
         paint();                       /* whatever changed on the desktop */
     }
 }

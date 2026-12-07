@@ -54,6 +54,11 @@ struct tb_text {
     usize nops, room, done;     /* ops[0, done) are in the text; the rest can be redone */
     u32 next_step, step, base_state, saved;
     int merge;                  /* MERGE_: can this key join the last step? */
+    /* the mouse: the last click, how many in a row (1 to 3), and the
+     * word or line a double or triple click picked, which a drag keeps */
+    u64 click_time;
+    int click_row, click_col, clicks;
+    usize unit_from, unit_to;
 };
 
 #ifndef MAX_OPS
@@ -784,6 +789,159 @@ static usize row_up(tb_text *t, usize p, int goal, int width)
     if (r == 0)
         return 0;
     return pos_at_x(t, prev_row(t, r, width), goal, width);
+}
+
+/* ---- The mouse (graphics) ----
+ * A click puts the cursor at the nearer edge of the character clicked;
+ * Shift-click stretches the selection to there. Two clicks pick a word,
+ * three a whole line. Dragging stretches the selection (by words or
+ * lines after two or three clicks); past the top or bottom it scrolls. */
+
+/* The position nearest half-cell `half` (two per column) in the row
+ * starting at `r`: before a character if the click is on its left half. */
+static usize pos_at_half(tb_text *t, usize r, int half, int width)
+{
+    struct row ri = layout(t, r, width);
+    usize p = r;
+    int x = 0;
+    while (p < ri.end) {
+        usize n;
+        int w;
+        u32 c = char_at(t, p, &n);
+        shown_as(t, c, x, &w);
+        if (half < 2 * x + w)
+            return p;
+        x += w;
+        p += n;
+    }
+    if (!ri.ends_line && ri.end == ri.next && p > r)
+        return prev_char(t, p);
+    return p;
+}
+
+/* The position at a cell of the area (row and column from its top left,
+ * either may be outside it), `right` if on the cell's right half. */
+static usize pos_at_cell(tb_text *t, int dr, int dc, bool right)
+{
+    tb_control *c = t->control;
+    int cols = c->at_columns;
+    if (cols < 1)
+        return t->cursor;
+    int width = cols - gutter(t, cols);
+    usize len = length(t);
+    usize p = row_start(t, t->top, width);
+    if (t->flags & TB_TEXT_SINGLE_LINE)
+        dr = 0;
+    for (; dr < 0 && p > 0; dr++)
+        p = prev_row(t, p, width);
+    if (dr < 0)
+        return 0;                       /* above the first row */
+    for (; dr > 0; dr--) {
+        struct row ri = layout(t, p, width);
+        if (ri.ends_line && ri.end == len)
+            return len;                 /* below the last row */
+        p = ri.next;
+    }
+    int half = 2 * (dc - gutter(t, cols) + t->left) + (right ? 1 : 0);
+    return pos_at_half(t, p, half < 0 ? 0 : half, width);
+}
+
+static bool same_kind(u32 a, u32 b)
+{
+    if (is_word(a) || is_word(b))
+        return is_word(a) && is_word(b);
+    return (a == ' ' || a == '\t') && (b == ' ' || b == '\t');
+}
+
+/* The word (or run of spaces, or one other character) at `p`. */
+static void word_at(tb_text *t, usize p, usize *from, usize *to)
+{
+    usize len = length(t), n;
+    if (p >= len || at(t, p) == '\n') {
+        if (p == 0 || at(t, p - 1) == '\n') {
+            *from = *to = p;            /* an empty line */
+            return;
+        }
+        p = prev_char(t, p);            /* past the end of a line: the word before */
+    }
+    u32 c = char_at(t, p, &n);
+    usize a = p, b = p + n;
+    if (is_word(c) || c == ' ' || c == '\t') {
+        while (a > 0 && same_kind(char_at(t, prev_char(t, a), &n), c))
+            a = prev_char(t, a);
+        while (b < len && same_kind(char_at(t, b, &n), c))
+            b += n;
+    }
+    *from = a;
+    *to = b;
+}
+
+/* The whole line at `p`, its newline included. */
+static void line_at(tb_text *t, usize p, usize *from, usize *to)
+{
+    usize len = length(t), b = p;
+    while (b < len && at(t, b) != '\n')
+        b++;
+    *from = line_start(t, p);
+    *to = b < len ? b + 1 : b;
+}
+
+/* Stretches the selection from the word or line first picked to the
+ * one at `p`, so the first stays picked whichever way it goes. */
+static void select_units(tb_text *t, usize p)
+{
+    usize a, b;
+    if (t->clicks >= 3)
+        line_at(t, p, &a, &b);
+    else
+        word_at(t, p, &a, &b);
+    if (a < t->unit_from) {
+        set_cursor(t, t->unit_to, false);
+        set_cursor(t, a, true);
+    } else {
+        set_cursor(t, t->unit_from, false);
+        set_cursor(t, b > t->unit_to ? b : t->unit_to, true);
+    }
+}
+
+/* A click at a cell of the area; `mods` the GS_MOD_ keys held, `right`
+ * if on the right half of the cell. */
+void tbt_click(tb_text *t, int dr, int dc, int mods, bool right)
+{
+    u64 now = gs_uptime();
+    bool again = t->clicks > 0 && now - t->click_time <= 500
+              && dr == t->click_row && (dc - t->click_col <= 1 && t->click_col - dc <= 1);
+    t->clicks = again && t->clicks < 3 ? t->clicks + 1 : 1;
+    t->click_time = now;
+    t->click_row = dr;
+    t->click_col = dc;
+    usize p = pos_at_cell(t, dr, dc, right);
+    if (t->clicks == 1) {
+        set_cursor(t, p, (mods & 1) != 0);   /* Shift */
+    } else {
+        if (t->clicks >= 3)
+            line_at(t, p, &t->unit_from, &t->unit_to);
+        else
+            word_at(t, p, &t->unit_from, &t->unit_to);
+        set_cursor(t, t->unit_from, false);
+        set_cursor(t, t->unit_to, true);
+    }
+    t->goal_x = -1;
+    t->merge = MERGE_NONE;
+    changed_view(t);
+}
+
+/* The pointer moved to a cell while the press is held. */
+void tbt_drag(tb_text *t, int dr, int dc, bool right)
+{
+    usize p = pos_at_cell(t, dr, dc, right);
+    if (t->clicks >= 2)
+        select_units(t, p);
+    else
+        set_cursor(t, p, true);
+    t->goal_x = -1;
+    t->merge = MERGE_NONE;
+    changed_view(t);
 }
 
 /* ---- Keys ---- */

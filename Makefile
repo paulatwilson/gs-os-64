@@ -89,7 +89,10 @@ USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBGS_OBJS)
 SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
-USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS))
+# Screen savers: each is saver.c (shared) and a file of its own, whose
+# comment has a "name = " line: its name in System/Screen Savers.
+SAVER_PROGS   := $(filter-out saver,$(basename $(notdir $(wildcard userland/savers/*.c))))
+USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS) $(SAVER_PROGS))
 
 $(BUILD)/user/%.c.o: %.c $(USER_HEADERS)
 	@mkdir -p $(dir $@)
@@ -125,6 +128,12 @@ $(foreach p,$(SYSTEM_PROGS),$(eval $(call SYSTEM_PARTS,$(p)) $(BUILD)/user/userl
 $(patsubst %,$(BUILD)/programs/%,$(APP_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
 	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
+
+SAVER_SHARED := $(BUILD)/user/userland/savers/saver.c.o
+$(patsubst %,$(BUILD)/user/userland/savers/%.c.o,$(SAVER_PROGS) saver): userland/savers/saver.h
+$(patsubst %,$(BUILD)/programs/%,$(SAVER_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/savers/%.c.o $(SAVER_SHARED) $(USER_LIBS) userland/user.ld
+	@mkdir -p $(dir $@)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(SAVER_SHARED) $(USER_LIBS)
 
 $(patsubst %,$(BUILD)/programs/%,$(COMMAND_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/commands/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
@@ -174,7 +183,7 @@ ICONS := $(wildcard disk/icons/*.svg) disk/icons/standard.txt
 
 $(BUILD)/user/userland/apps/ratbags.c.o: $(wildcard userland/apps/ratbags/*.h)
 
-$(DISK): $(wildcard disk/ratbags/*.txt) docs/designs/ratbags-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+$(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) docs/designs/ratbags-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
          $(BUILD)/sounds/Startup.wav $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -198,6 +207,20 @@ $(DISK): $(wildcard disk/ratbags/*.txt) docs/designs/ratbags-icon.svg $(KERNEL) 
 	  n="$$(sed -n 's/.*aria-label="\([^"]*\)".*/\1/p' "$$f" | head -1)"; \
 	  [ -n "$$n" ] || { echo "$$f has no aria-label"; exit 1; }; \
 	  $(MKVOL) add $@ "$$f" "System/Pictures/People/$$n" SVG || exit 1; \
+	done
+	@# Desktop pictures, named as in each SVG's aria-label ("Rolling Hills"),
+	@# drawn by tools/backgrounds.py; and the screen savers.
+	@$(MKVOL) folder $@ System/Pictures/Desktop
+	@for f in disk/backgrounds/*.svg; do \
+	  n="$$(sed -n 's/.*aria-label="\([^"]*\)".*/\1/p' "$$f" | head -1)"; \
+	  [ -n "$$n" ] || { echo "$$f has no aria-label"; exit 1; }; \
+	  $(MKVOL) add $@ "$$f" "System/Pictures/Desktop/$$n" SVG || exit 1; \
+	done
+	@$(MKVOL) folder $@ "System/Screen Savers"
+	@for c in $(SAVER_PROGS); do \
+	  n="$$(sed -n 's/^ \*   name = //p' userland/savers/$$c.c | head -1)"; \
+	  [ -n "$$n" ] || { echo "userland/savers/$$c.c has no \"name =\" line"; exit 1; }; \
+	  $(MKVOL) add $@ $(BUILD)/programs/$$c "System/Screen Savers/$$n" SYS || exit 1; \
 	done
 	@$(MKVOL) add $@ disk/file-types.txt "System/File Types" TXT
 	@$(MKVOL) folder $@ System/Keyboards
@@ -278,6 +301,7 @@ $(DISK): $(wildcard disk/ratbags/*.txt) docs/designs/ratbags-icon.svg $(KERNEL) 
 	@$(MKVOL) icon $@ System/Utilities/Defrag disk/icons/app-defrag.svg
 	@$(MKVOL) icon $@ "System/Utilities/System Settings" disk/icons/app-settings.svg
 	@$(MKVOL) icon $@ System/Utilities/Scout disk/icons/app-scout.svg
+	@$(MKVOL) icon $@ "System/Utilities/GS Term" disk/icons/app-gsterm.svg
 	@$(MKVOL) icon $@ "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $@ "Apps/GS BASIC" disk/icons/app-gsbasic.svg
 	@$(MKVOL) icon $@ "Apps/Window Test" disk/icons/app-windowtest.svg
@@ -297,7 +321,7 @@ $(DISK): $(wildcard disk/ratbags/*.txt) docs/designs/ratbags-icon.svg $(KERNEL) 
 	  $(MKVOL) access $@ "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
 	done
 	@$(MKVOL) names $@
-	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Solitaire, Ratbags and Window Test apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Solitaire, Ratbags and Window Test apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
