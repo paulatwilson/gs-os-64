@@ -367,6 +367,9 @@ The third game (7 Dec 2026), built overnight; every call was made without Paul a
 - **Draft 2** (7 Dec 2026): Paul's decisions from his first play, in the spec. Built one step at a time, Paul playing each.
 - **Crates are tiles** while still. A push or a fall moves one a whole tile: it's put in the map where it's going at once, and drawn short of it until it arrives. So levels stay a grid, and shots, walls and the checker need no new cases. One piece of code moves and drops both kinds; a steel box is just a crate that shots don't open.
 - **No dead ends** (Paul's rule): the level checker plays every move with the game's own code and proves the exit can still be reached from anywhere Rex can get to. Dying to get out counts as stuck. A move only depends on the map near Rex, so its result is kept and reused when that part of the map is the same.
+- **Weapons are a table** (step 2): each row says how it fires (straight, a chaining spark, a lob, a flash, a ring), how often, what it costs and how hard it hits. One `fire()` and one `step_shots()` read it. Robots and tiles are hit through `hit_thing` and `hit_tile`, so every weapon breaks walls and opens crates the same way.
+- **One battery meter, and the Keytar is free** (Paul's rules, 7 Dec): no ammo to count, and since any weapon breaks walls, a flat battery can never trap Rex.
+- **Rex holds things by picture:** each of his nine poses is drawn once per thing in his hand (none plus six weapons), named `rex-POSE-HOLD`. That keeps the knee-bend's body bob and the hand in step without the game knowing where his hand is.
 - **The tools test the code that ships:** the harness and the checker #include `rexrocket.c` against the real headers, with stand-ins only for the GS/OS and Toolbox calls.
 
 ## Scout, folders and Bin

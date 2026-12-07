@@ -1434,7 +1434,7 @@ static bool shells_open(void)
 /* ---- In a window (desktop-spec, piece 4 step 7) ----
  *
  * On the desktop, login starts `gsterm --window N` for each shell, as the
- * system. It asks the window server for an ordinary window and draws
+ * person (question 89), with no console of its own. It asks the window server for an ordinary window and draws
  * console N into it, with the same terminal code as on the whole screen
  * (Paul's choices, 6 Dec 2026: one window per shell; GS/Term keeps its
  * own drawing). Its letters use the Toolbox's cell, 8 by 16 points.
@@ -1447,8 +1447,8 @@ static bool shells_open(void)
  *   - Resizing goes by whole cells; the console's size follows, and a
  *     full-screen program on it is told to draw again.
  *   - Keys typed into the window are typed into console N.
- *   - Menus: Shell (New Shell, Close Shell) and Edit (Paste, greyed until
- *     the Scrap exists). The close box, Close Shell and the shell ending
+ *   - Menus: Shell (New Shell, Close Shell) and Edit (Paste: the Scrap's
+ *     text typed into the shell). The close box, Close Shell and the shell ending
  *     all close the window; login then closes the console. */
 
 #define WIN_PAD      4                     /* points round the grid */
@@ -1463,7 +1463,8 @@ static int stale[2][4];                    /* each picture's part that's out of 
 static float mono_size;
 
 enum { MENU_SHELL, MENU_EDIT };
-enum { ITEM_NEW, ITEM_CLOSE };
+enum { ITEM_NEW, ITEM_CLOSE };          /* Shell */
+enum { ITEM_PASTE };                    /* Edit */
 
 static void rect_add(int *r, int x0, int y0, int x1, int y1)
 {
@@ -1479,10 +1480,12 @@ static void rect_add(int *r, int x0, int y0, int x1, int y1)
     if (y1 > r[3]) r[3] = y1;
 }
 
+static int cli_box = -1;                   /* CLI mode: our letterbox, for the window server's answers */
+
 static void screen_show(u32 x, u32 y, u32 w, u32 h)
 {
     if (win_console < 0)
-        gs_screen_show(x, y, w, h);
+        gs_show_picture(cli_box, x, y, w, h);
     else
         rect_add(pend, (int)x, (int)y, (int)(x + w), (int)(y + h));
 }
@@ -1583,14 +1586,47 @@ static void window_menus(void)
     gs_menus_add_item(b, "New Shell", 'N', 0);
     gs_menus_add_item(b, "Close Shell", 'W', 0);
     gs_menus_add_menu(b, "Edit");
-    gs_menus_add_item(b, "Paste", 'V', WS_ITEM_DISABLED);   /* until the Scrap exists */
+    gs_menus_add_item(b, "Paste", 'V', 0);
     gs_window_menus(&win, b);              /* it keeps b */
+}
+
+/* Edit > Paste: the Scrap's text typed into the shell, as if from the
+ * keyboard (desktop-spec, GS/Term's menus). A new line is Return; other
+ * control keys (Ctrl-T, Ctrl-E, Esc and the rest) are left out, so a
+ * paste can only ever type text. */
+static void paste(void)
+{
+    struct gs_scrap s;
+    if (gs_scrap_get("TXT", &s) != GS_OK)
+        return;                                    /* nothing to paste: nothing happens */
+    const char *t = (const char *)s.data;
+    char keys[256];
+    u32 n = 0;
+    for (u64 i = 0; i < s.length; i++) {
+        char c = t[i];
+        if (c == '\r' && i + 1 < s.length && t[i + 1] == '\n')
+            continue;                              /* CR LF: one Return */
+        if (c == '\n' || c == '\r')
+            c = '\r';
+        else if ((c >= 0 && c < 32 && c != '\t') || c == 127)
+            continue;
+        keys[n++] = c;
+        if (n == sizeof(keys)) {
+            gs_console_type_into(win_console, keys, n);
+            n = 0;
+        }
+    }
+    if (n)
+        gs_console_type_into(win_console, keys, n);
+    gs_scrap_done(&s);
 }
 
 /* A menu choice, or its shortcut. Returns false to close the window. */
 static bool window_command(int menu, int item)
 {
-    if (menu == MENU_SHELL && item == ITEM_NEW)
+    if (menu == MENU_EDIT && item == ITEM_PASTE)
+        paste();
+    else if (menu == MENU_SHELL && item == ITEM_NEW)
         gs_console(GS_CONSOLE_REQUEST, 0);         /* login opens it, with its window */
     else if (menu == MENU_SHELL && item == ITEM_CLOSE)
         return false;
@@ -1626,6 +1662,8 @@ static bool window_event(const struct ws_event *e)
                 return window_command(MENU_SHELL, ITEM_NEW);
             if (k == 'W')
                 return window_command(MENU_SHELL, ITEM_CLOSE);
+            if (k == 'V')
+                return window_command(MENU_EDIT, ITEM_PASTE);
             if (k == 'M')
                 gs_window_zoom(&win);
             return true;
@@ -1642,14 +1680,27 @@ static bool window_event(const struct ws_event *e)
     return true;
 }
 
+/* Our letterbox, PERSON/<what>: we run as the person (question 89), and
+ * a person's letterboxes start with their id. Only the window server
+ * (the system) posts to it. */
+static int open_box(char name[GS_BOX_NAME], const char *what)
+{
+    u8 none[16] = { 0 };
+    int err = gs_app_box_name(name, none);
+    if (err)
+        return err;
+    snprintf(name + 33, GS_BOX_NAME - 33, "%s", what);
+    return gs_box_open(name, GS_POST_SYSTEM);
+}
+
 static int window_main(int console)
 {
     if (console <= 0 || console >= CONSOLES)
         return 1;
     win_console = console;
-    char box_name[GS_BOX_NAME];
-    snprintf(box_name, sizeof(box_name), "gsterm/%d", console);
-    int box = gs_box_open(box_name, GS_POST_SYSTEM);
+    char box_name[GS_BOX_NAME], what[16];
+    snprintf(what, sizeof(what), "gsterm-%d", console);
+    int box = open_box(box_name, what);
     if (box < 0) {
         printf(C_RED "  [gsterm] can't open its letterbox: %s" C_RESET "\n", gs_error_text(box));
         return 1;
@@ -1777,12 +1828,16 @@ int main(int argc, char **argv)
         return window_main(n);
     }
 
-    /* Borrow the screen from the window server (windowserver.h): it
-     * steps aside, and types the keyboard's keys into the consoles for
-     * us. Our letterbox is only for its answer. */
+    /* Borrow the screen from the window server as a picture
+     * (windowserver.h, WINDOWSERVER_SHOW_PICTURE): we run as the person
+     * (questions 89 and 90), so we draw into a share and it shows it,
+     * and types the keyboard's keys into the consoles for us. Our
+     * letterbox is only for its answers. */
     struct gs_screen_info screen;
-    int box = gs_box_open("gsterm", GS_POST_SYSTEM);
-    int err = box < 0 ? box : gs_borrow_screen(box, "gsterm", WINDOWSERVER_TYPE_KEYS, &screen);
+    char box_name[GS_BOX_NAME];
+    int box = open_box(box_name, "gsterm");
+    int err = box < 0 ? box : gs_borrow_picture(box, box_name, &screen);
+    cli_box = box;
     if (err == GS_ERR_NOT_FOUND)
         return 0;                          /* no screen: the serial line is all there is */
     if (err) {
@@ -1797,7 +1852,6 @@ int main(int argc, char **argv)
     font = ink_open_font(path, why, sizeof(why));
     if (!font) {
         printf(C_RED "  [gsterm] %s %s" C_RESET "\n", FONT_PATH, why);
-        gs_screen_close();
         return 1;
     }
     float ascent, descent;
@@ -1823,13 +1877,12 @@ int main(int argc, char **argv)
     u8 *bytes = malloc(MIRROR_READ);
     if (!screens[0].cells || !screens[1].cells || !bytes) {
         printf(C_RED "  [gsterm] not enough memory" C_RESET "\n");
-        gs_screen_close();
         return 1;
     }
     reset_all();
     front_changed();
     ink_fill(&canvas, INK_HEX(BACKGROUND));
-    gs_screen_show(0, 0, (u32)canvas.width, (u32)canvas.height);
+    screen_show(0, 0, (u32)canvas.width, (u32)canvas.height);
 
     gs_console(GS_CONSOLE_SET_SIZE, rows << 16 | cols);
 
@@ -1837,8 +1890,8 @@ int main(int argc, char **argv)
     cursor_lit = true;
     for (;;) {
         int n = gs_console_mirror(bytes, MIRROR_READ);
-        if (n == GS_ERR_BUSY) {
-            printf(C_GREY "  [gsterm] already running" C_RESET "\n");
+        if (n == GS_ERR_BUSY || n == GS_ERR_DENIED) {
+            printf(C_GREY "  [gsterm] already running, or not login's terminal" C_RESET "\n");
             break;
         }
         now = gs_uptime();
@@ -1870,8 +1923,7 @@ int main(int argc, char **argv)
     }
 
     ink_fill(&canvas, INK_HEX(0x000000));
-    gs_screen_show(0, 0, (u32)canvas.width, (u32)canvas.height);
+    screen_show(0, 0, (u32)canvas.width, (u32)canvas.height);
     gs_console(GS_CONSOLE_SET_SIZE, 0);
-    gs_screen_close();
-    return 0;
+    return 0;                              /* the window server takes the screen back */
 }

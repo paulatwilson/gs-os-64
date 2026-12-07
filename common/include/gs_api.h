@@ -68,6 +68,7 @@ enum {
     GS_CALL_READLINK    = 48,   /* (path, buffer, size) */
     GS_CALL_ENTRY_INFO  = 49,   /* inspect the final directory entry */
     GS_CALL_REAL_PATH   = 50,   /* (path, buffer, size), following JumpLinks */
+    GS_CALL_GPU         = 51,   /* (GS_GPU_..., ...): the graphics card's 3D engine, see below */
     GS_CALL_COUNT
 };
 
@@ -153,8 +154,9 @@ enum {
  * record of what was printed. Console 0 is the system's (init, login);
  * each shell gets one of the others. Only the front one is on screen. */
 #define GS_CONSOLES         8
-#define GS_CONSOLE_DESKTOP  GS_CONSOLES   /* a program launched on the desktop: no console
-                                          (GS_SPAWN_DESKTOP); CONSOLE_STATUS says so */
+#define GS_CONSOLE_DESKTOP  GS_CONSOLES   /* no console: a program launched on the desktop
+                                          (GS_SPAWN_DESKTOP), or given this as
+                                          gs_identity.console; CONSOLE_STATUS says so */
 #define GS_CONSOLE_GRAB     1          /* only this task may use the screen */
 #define GS_CONSOLE_RELEASE  2
 #define GS_CONSOLE_STATUS   3          /* () -> open bits 0-7, front << 8, mine << 16 */
@@ -166,10 +168,13 @@ enum {
 #define GS_CONSOLE_REQUESTS 9          /* () -> new-shell requests waiting; clears them */
 #define GS_CONSOLE_FULL_SCREEN 10      /* (1 on, 0 off): see below */
 #define GS_CONSOLE_SIZE     11         /* () -> rows << 16 | columns */
-#define GS_CONSOLE_MIRROR   12         /* (buffer, length) -> bytes: system only (GS/Term) */
-#define GS_CONSOLE_SET_SIZE 13         /* (rows << 16 | columns, 0 = ask): system only */
+#define GS_CONSOLE_MIRROR   12         /* (buffer, length) -> bytes: system only (GS/Term);
+                                          naming a console, also its owner (below) */
+#define GS_CONSOLE_SET_SIZE 13         /* (rows << 16 | columns, 0 = ask): system only;
+                                          naming a console, also its owner */
 #define GS_CONSOLE_TYPE     14         /* (bytes, length up to 256): type them, as if from the
-                                          serial line; system only (the window server) */
+                                          serial line; system only (the window server);
+                                          naming a console, also its owner's window */
 #define GS_CONSOLE_KEY_BELL 15         /* (bell 0-31, or -1 for none): ring it when a key comes
                                           on the caller's console (login waits on serial and its
                                           letterbox at once) */
@@ -180,6 +185,9 @@ enum {
 #define GS_CONSOLE_LOUD     17         /* (): send the consoles to the serial line again,
                                           redrawing the front one there. System only.
                                           -> 1 if it was quiet */
+#define GS_CONSOLE_TERMINAL 18         /* (task): system only (login): that task is CLI mode's
+                                          GS/Term; it alone reads the mirror and sets the
+                                          size, and sees only its person's consoles */
 #define GS_CONSOLE_OPEN(s)  ((s) & 0xff)
 #define GS_CONSOLE_FRONT(s) (((s) >> 8) & 0xff)
 #define GS_CONSOLE_MINE(s)  (((s) >> 16) & 0xff)
@@ -209,7 +217,12 @@ enum {
  * (as a redraw does) and starting again from it if the copy fills up;
  * GS_ERR_NOT_FOUND once the console has closed. GS_CONSOLE_TYPE (keys,
  * length | named) types into it: Ctrl-T and Ctrl-E act as ever, Ctrl-N
- * goes to it. Nothing on a windowed console waits for the front. */
+ * goes to it. Nothing on a windowed console waits for the front.
+ * GS/Term runs as the person (desktop-spec, question 89): these named
+ * calls are allowed for the console's owner, reading and typing only
+ * by the program holding its window. A terminal (a console's window, or
+ * the mirror's reader) isn't asked to quit (GS_QUIT_ASK says
+ * GS_ERR_BUSY): it ends with its shells. */
 #define GS_KEY_REDRAW       0x0c       /* Ctrl-L: please draw the screen again */
 
 #define GS_KEY_TASK_MENU    0x14       /* Ctrl-T */
@@ -399,6 +412,43 @@ enum {
 #define GS_SHARE_MAX       (64ull * 1024 * 1024)   /* bytes: a 4K window's picture is about 33 MB */
 #define GS_SHARE_HOLDS     64
 
+/* ---- The GPU (GS_CALL_GPU, kernel/core/gpu.c; docs/gpu-spec.md) ----
+ * Any program may use the GPU, apps included (Paul, 7 Dec 2026: games).
+ * The kernel never reads the command lists: Foundry, the library, writes
+ * them in the card's own language (GS_GPU_INFO says which). It only
+ * looks after pictures and passes the lists on.
+ *   - A picture is made from a share the program holds, so its dots are
+ *     in memory the program can draw into with Ink too. The share's
+ *     memory stays until the picture is dropped, even if the share is.
+ *   - A picture's number is the card's own name for it, for command
+ *     lists. Another program's numbers don't work in your lists.
+ *   - UPLOAD: "I drew this area with the CPU, let the GPU see it".
+ *     DOWNLOAD: "copy what the GPU drew back into memory", and wait for
+ *     it. On a card that reads memory directly (the Pi) both do little.
+ *   - Everything is let go when the program ends. */
+#define GS_GPU_INFO        1         /* (struct gs_gpu_info *): anyone; GS_ERR_NOT_FOUND with no GPU */
+#define GS_GPU_OPEN        2         /* (): make this program's context; again is fine */
+#define GS_GPU_PICTURE     3         /* (struct gs_gpu_picture *) -> picture number */
+#define GS_GPU_DROP        4         /* (picture) */
+#define GS_GPU_UPLOAD      5         /* (picture, struct gs_rect *) */
+#define GS_GPU_DOWNLOAD    6         /* (picture, struct gs_rect *): waits until it's in memory */
+#define GS_GPU_SUBMIT      7         /* (list, bytes, GS_GPU_FINISH or 0) */
+#define GS_GPU_FINISH      1         /* SUBMIT: return only once the GPU has finished the list */
+
+#define GS_GPU_NONE        0         /* gs_gpu_info.kind */
+#define GS_GPU_VIRGL       1         /* QEMU's virtio-gpu in 3D: virgl command lists */
+#define GS_GPU_V3D         2         /* the Pi's VideoCore (later) */
+
+#define GS_GPU_BGRX        1         /* formats: 4 bytes a dot, a u32 reads 0xXXRRGGBB */
+#define GS_GPU_BGRA        2         /* the same with see-through in the top byte */
+
+#define GS_GPU_DRAW_FROM   1         /* picture uses: the GPU reads it (a texture) */
+#define GS_GPU_DRAW_INTO   2         /* the GPU draws into it */
+
+#define GS_GPU_PICTURES    64        /* pictures one program may hold */
+#define GS_GPU_LIST_MAX    (64u * 1024)   /* bytes in one command list */
+#define GS_GPU_SIZE_MAX    8192      /* widest or tallest picture */
+
 /* ---- Power ---- */
 #define GS_POWER_SHUTDOWN  1
 #define GS_POWER_RESTART   2
@@ -520,6 +570,21 @@ struct gs_share_info {       /* for GS_SHARE_MAKE and GS_SHARE_OPEN */
     u32  writable;           /* 1 if you may change it */
     u64  address;            /* where it is in your memory */
     u64  bytes;              /* whole pages */
+};
+
+struct gs_gpu_info {         /* for GS_GPU_INFO */
+    u32  kind;               /* GS_GPU_... */
+    u32  max_size;           /* widest or tallest picture */
+    u64  busy_us;            /* microseconds the GPU has spent on programs' work since start-up */
+};
+
+struct gs_gpu_picture {      /* for GS_GPU_PICTURE */
+    i32  share;              /* a share you hold; its memory holds the dots */
+    u32  offset;             /* bytes from the share's start to the top-left dot */
+    u32  width, height;      /* in dots */
+    u32  row_bytes;          /* from one row to the next: at least width * 4 */
+    u32  format;             /* GS_GPU_BGRX or GS_GPU_BGRA */
+    u32  use;                /* GS_GPU_DRAW_FROM and/or GS_GPU_DRAW_INTO */
 };
 
 struct gs_pointer {          /* for GS_SCREEN_POINTER */

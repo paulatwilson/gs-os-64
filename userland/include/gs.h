@@ -360,6 +360,18 @@ int  gs_share_give(int share, int task, int flags);
 int  gs_share_open(int share, struct gs_share_info *info);
 int  gs_share_drop(int share);
 
+/* ---- The GPU (see GS_CALL_GPU in gs_api.h; docs/gpu-spec.md) ----
+ * Foundry uses these; most programs will use Foundry instead.
+ * gs_gpu_picture makes a picture from a share and returns its number;
+ * gs_gpu_submit hands over a command list in the card's own language. */
+int  gs_gpu_info(struct gs_gpu_info *info);
+int  gs_gpu_open(void);
+int  gs_gpu_picture(const struct gs_gpu_picture *picture);
+int  gs_gpu_drop(int picture);
+int  gs_gpu_upload(int picture, const struct gs_rect *area);
+int  gs_gpu_download(int picture, const struct gs_rect *area);
+int  gs_gpu_submit(const void *list, u32 bytes, int flags);
+
 /* ---- Sound (see GS_CALL_SOUND in gs_api.h; system programs only) ----
  * gs_sound_play starts 16-bit samples playing and returns at once;
  * gs_sound_add is the same, for streaming: the samples follow your

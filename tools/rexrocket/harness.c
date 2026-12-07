@@ -75,6 +75,17 @@ static void command(char *s)
             fail("off the map");
         else
             map[y][x] = words[3][0];
+    } else if (!strcmp(c, "place") && n == 4) {       /* a robot or pick-up, by its letter */
+        if (!place(words[1][0], atoi(words[2]) * T, atoi(words[3]) * T))
+            fail("not a robot or a pick-up");
+    } else if (!strcmp(c, "give") && n == 2) {        /* a weapon, by number, in hand */
+        kit.found |= 1 << (atoi(words[1]) - 1);
+        kit.hand = atoi(words[1]) - 1;
+    } else if (!strcmp(c, "charge") && n == 3) {      /* the meter and the pocket */
+        kit.charge = atoi(words[1]);
+        kit.pocket = atoi(words[2]);
+    } else if (!strcmp(c, "type") && n == 2) {        /* a key as typed: tab, or a letter or digit */
+        input(!strcmp(words[1], "tab") ? GS_KEY_TAB : words[1][0]);
     } else if (!strcmp(c, "hold")) {
         memset(rr_keys, 0, sizeof rr_keys);
         for (int i = 1; i < n; i++) {
@@ -115,6 +126,28 @@ static void command(char *s)
             char t = at(atoi(words[2]), atoi(words[3]));
             if (t != words[4][0]) {
                 snprintf(why, sizeof why, "tile %s,%s is '%c', not '%c'", words[2], words[3], t, words[4][0]);
+                fail(why);
+            }
+        } else if (!strcmp(words[1], "robots") && n == 3) {
+            int left = 0;
+            for (int i = 0; i < thing_count; i++)
+                left += things[i].kind == WALKER || things[i].kind == DRONE || things[i].kind == TURRET;
+            if (left != atoi(words[2])) {
+                snprintf(why, sizeof why, "%d robots left, not %s", left, words[2]);
+                fail(why);
+            }
+        } else if (!strcmp(words[1], "frozen") && n == 3) {
+            int still = 0;
+            for (int i = 0; i < thing_count; i++)
+                still += things[i].kind != NOTHING && things[i].frozen > 0;
+            if (still != atoi(words[2])) {
+                snprintf(why, sizeof why, "%d frozen, not %s", still, words[2]);
+                fail(why);
+            }
+        } else if (!strcmp(words[1], "kit") && n == 6) {    /* found, hand (1 to 6, 0 none), charge, pocket */
+            if (kit.found != atoi(words[2]) || kit.hand + 1 != atoi(words[3]) || kit.charge != atoi(words[4]) ||
+                kit.pocket != atoi(words[5])) {
+                snprintf(why, sizeof why, "the kit is %d %d %d %d", kit.found, kit.hand + 1, kit.charge, kit.pocket);
                 fail(why);
             }
         } else if (!strcmp(words[1], "scene") && n == 3) {

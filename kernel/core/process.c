@@ -2,6 +2,7 @@
 
 #include "process.h"
 #include "screen.h"
+#include "gpu.h"
 #include "input.h"
 #include "letterbox.h"
 #include "share.h"
@@ -617,7 +618,8 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         strlcpy(p->user_name, who->name, sizeof(p->user_name));
         strlcpy(p->home, who->home, PATH_LEN);
         strlcpy(p->prefix, who->home, PATH_LEN);
-        p->console = who->console < GS_CONSOLES ? (int)who->console : 0;
+        /* GS_CONSOLE_DESKTOP: no console (GS/Term, the Scrap). */
+        p->console = who->console <= GS_CONSOLE_DESKTOP ? (int)who->console : 0;
         p->admin_on = (who->flags & GS_IDENTITY_ADMIN) != 0;
         if (p->admin_on && parent) {
             /* addo: the command carries on where it was asked for. */
@@ -683,6 +685,7 @@ static void release(struct task *t, int code, bool keep_saves)
         files_close_all(p, keep_saves);
         claim_release_all(t->id);
         console_release_for(t->id);
+        gpu_release_for(t->id);        /* before its shares: the GPU stops using their memory */
         share_release_for(t->id, p);   /* shares are unmapped, freed only when nobody holds them */
         memory_take_back_lent(p);      /* the screen's memory isn't the program's to free */
         screen_release_for(t->id);
@@ -796,6 +799,8 @@ i64 process_quit(struct process *p, u64 op, u64 arg)
             r = GS_ERR_NO_TASK;
         else if (!t->proc || !may_quit(p, t))
             r = GS_ERR_DENIED;        /* the same rule as stopping it */
+        else if (console_terminal(t->id))
+            r = GS_ERR_BUSY;          /* a terminal: it ends with its shells, so it isn't asked */
         else if (!t->quit_listen)
             r = GS_ERR_NOT_LISTENING;
         else if (t->quit == GS_QUIT_NONE || t->quit == GS_QUIT_CANCELLED) {

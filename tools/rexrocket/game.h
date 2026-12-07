@@ -142,6 +142,7 @@ static bool rr_start(int n)
     score = 0;
     level = n;
     paused = false;
+    kit = (struct kit){0, -1, CHARGE, 0};
     start_level();
     return scene != BAD_FILE;
 }

@@ -59,12 +59,26 @@ static bool pointer_shown;
 /* The borrower (windowserver.h). */
 enum { LEND_NONE, LEND_WAITING, LEND_GIVEN };
 static int lend;                       /* LEND_WAITING: asked, the screen isn't free yet */
-static u32 lend_how;                   /* WINDOWSERVER_TYPE_KEYS or _SEND_EVENTS */
+static u32 lend_how;                   /* WINDOWSERVER_TYPE_KEYS, _SEND_EVENTS or _SHOW_PICTURE */
 static char lend_box[GS_BOX_NAME];
+static int lend_task;                  /* who asked */
+static i32 lend_share;                 /* _SHOW_PICTURE: its picture */
 /* One asking while it's lent (GS/Term, as the login screen ends) is next. */
 static bool next_waiting;
 static u32 next_how;
 static char next_box[GS_BOX_NAME];
+static int next_task;
+static i32 next_share;
+/* _SHOW_PICTURE (CLI mode's GS/Term, which runs as the person): we keep
+ * the screen (have_screen is false, as when it's lent) and copy the
+ * borrower's picture onto it. Only the system, or the task login named
+ * (WINDOWSERVER_TERMINAL), may borrow this way; one that asks before
+ * login has said waits here. */
+static bool picture_lent;
+static u32 *picture;
+static int terminal_task;
+static struct windowserver_message waiting_ask;
+static int waiting_task;
 
 /* ---- The pointer ----
  * A classic arrow, in points with its tip at 0,0: the black arrow, and
@@ -3326,7 +3340,7 @@ static void key(u16 code, bool repeat)
     u32 out[2];
     int n = gs_keyboard_type(layout, &typing, code, mods, out);
     if (lend == LEND_GIVEN) {
-        if (lend_how == WINDOWSERVER_TYPE_KEYS)
+        if (lend_how != WINDOWSERVER_SEND_EVENTS)
             type_into_console(code, out, n);
         else
             queue(WS_KEY, code, out, n);
@@ -3495,10 +3509,79 @@ static void take_screen(void)
     show_pointer();
 }
 
+/* Lend a picture borrower the screen: we keep it and show its picture. */
+static void give_picture(void)
+{
+    if (!have_screen) {
+        take_screen();                         /* the startup screen may still have it */
+        if (!have_screen)
+            return;                            /* rung when it's free */
+    }
+    struct gs_share_info info;
+    int err = gs_share_open(lend_share, &info);
+    if (err || info.bytes < (u64)screen.width * screen.height * 4) {
+        if (!err)
+            gs_share_drop(lend_share);
+        lend = LEND_NONE;                      /* no picture: it gives up waiting */
+        return;
+    }
+    picture = (u32 *)info.address;
+    picture_lent = true;
+    have_screen = false;                       /* lent, as far as everything else knows */
+    hide_pointer();
+    gs_bell_on_end(lend_task, BELL_GONE);
+    out_count = 0;
+    moved = false;
+    lend = LEND_GIVEN;
+    struct windowserver_message lent;
+    memset(&lent, 0, sizeof(lent));
+    lent.kind = WINDOWSERVER_LENT;
+    gs_box_post(lend_box, &lent, sizeof(lent));
+}
+
+/* A part of the borrowed picture onto the screen. */
+static void show_picture_part(const struct gs_message *m)
+{
+    if (!picture_lent || m->from_task != lend_task || m->length < sizeof(struct ws_picture_show))
+        return;
+    struct ws_picture_show r;
+    memcpy(&r, m->data, sizeof(r));
+    if (r.x < screen.width && r.y < screen.height) {
+        u32 w = r.width < screen.width - r.x ? r.width : screen.width - r.x;
+        u32 h = r.height < screen.height - r.y ? r.height : screen.height - r.y;
+        u32 *to = (u32 *)screen.pixels;
+        u32 stride = screen.row_bytes / 4;
+        for (u32 y = r.y; y < r.y + h; y++)
+            memcpy(to + (u64)y * stride + r.x, picture + (u64)y * screen.width + r.x, (u64)w * 4);
+        if (w && h)
+            gs_screen_show(r.x, r.y, w, h);
+    }
+    u32 shown = WINDOWSERVER_PICTURE_SHOWN;
+    gs_box_post(lend_box, &shown, sizeof(shown));
+}
+
+static void screen_free(void);
+
+/* The picture borrower has ended: the screen is ours again. */
+static void picture_gone(void)
+{
+    if (!picture_lent || gs_bell_on_end(lend_task, BELL_GONE) != GS_ERR_NO_TASK)
+        return;
+    gs_share_drop(lend_share);
+    picture_lent = false;
+    picture = NULL;
+    have_screen = true;                        /* we kept it all along */
+    screen_free();                             /* the next borrower, or our grey */
+}
+
 /* The screen is free (ours to give): hand it to the borrower waiting,
  * and be rung when they give it back. */
 static void give_screen(void)
 {
+    if (lend_how == WINDOWSERVER_SHOW_PICTURE) {
+        give_picture();
+        return;
+    }
     if (have_screen) {
         gs_screen_close();
         have_screen = false;
@@ -3522,25 +3605,54 @@ static void give_screen(void)
     gs_box_post(lend_box, &lent, sizeof(lent));
 }
 
-/* A system program asked to borrow the screen. */
-static void asked_to_lend(const struct windowserver_message *w)
+/* Someone allowed asked to borrow the screen. */
+static void asked_to_lend(const struct windowserver_message *w, int task)
 {
-    u32 how = w->how == WINDOWSERVER_SEND_EVENTS ? WINDOWSERVER_SEND_EVENTS : WINDOWSERVER_TYPE_KEYS;
+    u32 how = w->how == WINDOWSERVER_SEND_EVENTS ? WINDOWSERVER_SEND_EVENTS
+            : w->how == WINDOWSERVER_SHOW_PICTURE ? WINDOWSERVER_SHOW_PICTURE : WINDOWSERVER_TYPE_KEYS;
     if (lend == LEND_GIVEN) {
         /* Lent already: this one is next, when it's given back. */
         next_waiting = true;
         next_how = how;
+        next_task = task;
+        next_share = w->share;
         memcpy(next_box, w->box, sizeof(next_box));
         next_box[sizeof(next_box) - 1] = '\0';
         return;
     }
     lend_how = how;
+    lend_task = task;
+    lend_share = w->share;
     memcpy(lend_box, w->box, sizeof(lend_box));
     lend_box[sizeof(lend_box) - 1] = '\0';
     lend = LEND_WAITING;
-    if (have_screen)
+    if (have_screen || how == WINDOWSERVER_SHOW_PICTURE)
         give_screen();
     /* Otherwise the startup screen still has it: given when it's free. */
+}
+
+/* A letter asking to borrow the screen: system programs any way; the
+ * terminal login named, only as a picture, and only outside a desktop
+ * session. Its letterbox must be its own. */
+static void lend_letter(const struct gs_message *m)
+{
+    if (m->length < sizeof(struct windowserver_message))
+        return;
+    struct windowserver_message w;
+    memcpy(&w, m->data, sizeof(w));
+    w.box[sizeof(w.box) - 1] = '\0';
+    if (m->from_who & GS_WHO_SYSTEM) {
+        asked_to_lend(&w, m->from_task);
+        return;
+    }
+    if (w.how != WINDOWSERVER_SHOW_PICTURE || desktop || gs_box_owner(w.box) != m->from_task)
+        return;
+    if (m->from_task == terminal_task) {
+        asked_to_lend(&w, m->from_task);
+    } else {
+        waiting_ask = w;                       /* login hasn't said yet */
+        waiting_task = m->from_task;
+    }
 }
 
 /* ---- The screen saver (windowserver.h) ---- */
@@ -3599,6 +3711,8 @@ static void screen_free(void)
     if (lend == LEND_GIVEN && next_waiting) {
         next_waiting = false;                  /* straight on to the next borrower */
         lend_how = next_how;
+        lend_task = next_task;
+        lend_share = next_share;
         memcpy(lend_box, next_box, sizeof(lend_box));
         lend = LEND_WAITING;
     }
@@ -3686,8 +3800,10 @@ int main(int argc, char **argv)
             last_minute = gs_time() / 60;
             damage(0, 0, (i32)screen.width, pts(BAR_H));
         }
-        if (rang & GS_BELL(BELL_GONE))
+        if (rang & GS_BELL(BELL_GONE)) {
             windows_gone();
+            picture_gone();
+        }
 
         if (rang & GS_BELL(BELL_INPUT)) {
             int n;
@@ -3721,11 +3837,18 @@ int main(int argc, char **argv)
                 u32 kind;
                 memcpy(&kind, m.data, sizeof(kind));
                 if (kind == WINDOWSERVER_LEND_SCREEN) {
-                    if (len < (int)sizeof(struct windowserver_message) || !(m.from_who & GS_WHO_SYSTEM))
-                        continue;              /* only system programs borrow the screen */
-                    struct windowserver_message w;
-                    memcpy(&w, m.data, sizeof(w));
-                    asked_to_lend(&w);
+                    lend_letter(&m);
+                } else if (kind == WINDOWSERVER_PICTURE_SHOW) {
+                    show_picture_part(&m);
+                } else if (kind == WINDOWSERVER_TERMINAL) {
+                    if (!(m.from_who & GS_WHO_SYSTEM) || len < (int)sizeof(struct ws_terminal))
+                        continue;              /* only login names it */
+                    struct ws_terminal t;
+                    memcpy(&t, m.data, sizeof(t));
+                    terminal_task = t.task;
+                    if (waiting_task && waiting_task == terminal_task && !desktop)
+                        asked_to_lend(&waiting_ask, waiting_task);
+                    waiting_task = 0;
                 } else {
                     window_letter(&m, kind);
                 }

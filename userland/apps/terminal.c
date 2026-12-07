@@ -2,8 +2,8 @@
  *
  * On the desktop, opening GS Term from Apps asks login for another shell,
  * and login opens it in a GS/Term window of its own (desktop-spec, piece 4
- * step 7; Paul's choices, questions 64 and 65). GS/Term itself is a system
- * program (System/gsterm), started by login; this only asks, as newshell
+ * step 7; Paul's choices, questions 64 and 65). GS/Term itself is
+ * System/gsterm, started by login as the person; this only asks, as newshell
  * and Ctrl-E do. In the CLI it opens another shell the same way.
  *
  * Launched on the desktop it has no console, so its messages go nowhere;

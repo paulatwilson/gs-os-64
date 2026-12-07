@@ -1093,6 +1093,47 @@ Tested in QEMU (Desktop mode, 1280 by 800, `d1.py`, `d2.py`):
 
 Not tested: the Scrap stopped while a program runs (the program's own scrap takes over; covered only by the text runs); a password field's menu (Cut and Copy greyed by the same flag as Ctrl-C).
 
+### GS/Term runs as the person (7 Dec 2026, before bit 3)
+
+Paul asked whether both GS/Terms (CLI mode's on the whole screen, and the desktop's in windows) run as the system. They did: login started them with `gs_spawn`, so they took login's identity, because they use calls only the system may make (reading a shell's output, typing into it, setting its size; and in CLI mode, the screen). That's a risk: GS/Term reads what the person's programs print, escape codes included, so a bug there could be used to run code as the system; its icon codes made it read SVG files as the system (guarded to icon files, but still, a package's `Icon` in someone else's private folder could be shown); and it could read and type into any shell. And it would need a special "whose Scrap" call for Paste.
+
+- **Question 89: both GS/Terms run as the person** (A). The kernel lets the person a shell belongs to read, type into and size their own shells only, from the program that has that shell's window; in CLI mode, the screen can be lent to the person's GS/Term. Login starts GS/Term as the person, as it does the task menu. Paste then uses the ordinary calls. Built as its own bit before bit 3. Chosen over only the desktop's GS/Term now (CLI mode left with a known gap) and over leaving both as the system with the risk written down.
+- **Question 90: CLI mode's GS/Term draws into a share and the window server shows it on the whole screen** (B), like a window with no frame. No person's program ever touches the screen (the kernel's rule, `screen.c`, stays true), and the window server stays in charge of what's on it. Chosen over the kernel lending the real screen to that one program (the screen's memory in a person's program: a subverted GS/Term could draw a fake login) and over leaving CLI mode's GS/Term as the system for now.
+
+What it takes (an audit, 7 Dec): the kernel's console calls (read, type into, size a shell) allowed for the shell's owner from the program with its window; `gs_spawn_as` able to start a program with no console (today it lands on console 0, the system's); letterbox names `PERSON/gsterm` and `PERSON/gsterm-N`; at logout, login ends GS/Term before stopping the person's programs, and the polite quit round leaves terminals out (stopping one closes its shell, which could be the one logging out); the full-screen output stream (`GS_CONSOLE_MIRROR`) only for the program the window server shows full screen, and only while the front console is the reader's own (console 0, the system's, comes to the front for a moment at logout). GS/Term shows in the person's task list and can be stopped (as its close box). Fonts and System/Icons are readable by everyone; a package's `Icon` in someone else's private folder now shows the standard icon instead.
+
+In three parts: **1**, the desktop's GS/Term as the person; **2**, CLI mode's, through the window server (question 90); **3**, GS/Term's Paste (step 6, bit 3).
+
+### GS/Term as the person, and its Paste: built (7 Dec 2026)
+
+All three parts built and tested; **merged into Paul's folder (7 Dec 2026, ~15:56), not committed.** The GPU session had changed `gs_api.h` and `process.c` meanwhile (other parts of them); the patch applied cleanly to a fresh copy with that work, built, and gave the same results (`p2`, `p4`, `p5`, `c1`, `d1`); then applied to the folder, every file matching the fresh copy. Patch, test scripts and screenshots in `build/scrap-bit3/` (`bit3.patch`).
+
+**Paul (7 Dec): CLI mode's GS/Term needs a Paste too.** To design next.
+
+**Part 1, the desktop's GS/Term:**
+
+- **Kernel** (`console.c`): the named console calls (a console's window size, its copy, typing into it) are allowed for the system and for the console's owner; reading and typing only by the program holding the window. Typing into the front console (no name) and the unnamed mirror stay the system's. New `console_terminal(task)`: a console's window or the mirror's reader. `process.c`: such a terminal isn't asked to quit (`GS_QUIT_ASK` says `GS_ERR_BUSY`, which the quit round skips), since stopping it closes its shell, perhaps the one logging out. `gs_spawn_as` can start a program with no console (`gs_identity.console = GS_CONSOLE_DESKTOP`); before, it put it on console 0, the system's.
+- **login:** `gsterm --window N` started as the person with no console; the Scrap too (it was on console 0). At logout, CLI mode's GS/Term is ended before the person's programs are stopped.
+- **GS/Term:** letterboxes `PERSON/gsterm-N` (any person's name must start with their id).
+
+**Part 2, CLI mode's GS/Term** (question 90):
+
+- **Kernel:** new `GS_CONSOLE_TERMINAL` (18, system only): login names CLI mode's GS/Term. Only that task may read the mirror (unnamed `GS_CONSOLE_MIRROR`) and set the screen's size (unnamed `GS_CONSOLE_SET_SIZE`), and it gets only what the person's own consoles show: console 0 (the system's, in front for a moment at logout) is never copied to it.
+- **Window server:** a new way to borrow, `WINDOWSERVER_SHOW_PICTURE`: the borrower gives a share the size of the screen, read only, with its `LEND_SCREEN`; the window server keeps the screen and copies each part the borrower posts (`WINDOWSERVER_PICTURE_SHOW`) onto it, answering `WINDOWSERVER_PICTURE_SHOWN`; keys go into the front console as before. Only the system, or the task login named (`WINDOWSERVER_TERMINAL`, from login only), outside a desktop session, with a letterbox of its own, may borrow this way; one that asks before login has said waits. When the borrower ends (a bell on its end), the screen goes to the next borrower (the login screen) or back to the window server. `windowserver_message` gained `share`.
+- **libgs:** `gs_borrow_picture`, `gs_show_picture` (`lib/windowserver.c`).
+- **GS/Term:** draws into the share (`PERSON/gsterm` letterbox), and shows each changed part through the window server.
+
+**Part 3, Paste** (step 6, bit 3): GS/Term's Edit > Paste is on (question 87: never greyed), shortcut system key and V. It types the Scrap's text into the shell as if from the keyboard; a new line (LF, CR or CR LF) is Return; other control keys (Ctrl-T, Ctrl-E, Esc) are left out, so a paste can only type text. Several lines run as several commands, as typing them would.
+
+Tested in QEMU (1280 by 800, fresh throwaway disks):
+
+- Desktop (`p1.py` to `p5.py`): GS Term from the shell opens a window; `tasks` lists gsterm among alice's own programs (only your own are shown, so it runs as alice); typing, `cat` with icons; Ctrl-E opens a second window, its close box closes it and its shell; `logout` typed in a GS/Term window logs out cleanly; the badge menu's Log Out with GS Edit and a GS/Term window open logs out, and the next login brings both back (gsterm again as alice). A test program (`contest.c`, not in the tree) as alice: typing into shell 1 (no window) and into GS/Term's shell 2 refused; reading shell 2's copy refused; taking shell 2's window "In use"; a closed console refused.
+- CLI mode (`c1.py`, `c2.py`): GS/Term on the whole screen as alice (`tasks`), `cat` with icons, `help`, Ctrl-T's task menu over it and back, Ctrl-E and GS Edit in shell 2, Ctrl-N; `logout` from shell 1 asked GS Edit "Save the changes?" in shell 2 (GS/Term left alone), Don't Save, then the login screen; logging in again: GS/Term as before.
+- Paste (`p5.py`): "cat -v" copied in GS Edit; Edit > Paste in a GS/Term window typed it (`p10-pasted.png`); Return ran it; the system key and V typed it again (`p11-shortcut.png`).
+- Bits 1 and 2's `d1.py` the same as before.
+
+Known: GS/Term's own messages ("can't open its letterbox") go nowhere now (it has no console). CLI mode's GS/Term has no Paste (it has no menus; the keys go to the programs in the shell). Each part GS/Term shows is copied onto the screen by the window server, with an answer each time; fine for text in these tests, not measured.
+
 ### People and groups as UUIDs: done (6 Dec 2026)
 
 Questions 64 to 66, built by the UUID index session. **Format version 4: run `make new-disk`.** Decided along the way (Paul's choices):
@@ -1320,7 +1361,7 @@ Changed: `kernel/core/console.c`, `common/include/gs_api.h`, libgs `gs.c`, `gs.h
 - **The kernel** (`console.c`, "Windows"): a shell console can have a window of its own. The three GS/Term calls take a console in the second argument's top half: `GS_CONSOLE_SET_SIZE` gives it its own size (and makes the caller its window), `GS_CONSOLE_MIRROR` reads everything printed on it, in front or not (a 32 KB copy each, starting with its record, started again from the record if it fills up), and `GS_CONSOLE_TYPE` types into it. Nothing on a windowed console waits for the front. A new size sends a full-screen program `GS_KEY_REDRAW`. libgs: `gs_console_window`, `gs_console_window_read`, `gs_console_type_into`.
 - **One GS/Term per window** (`gsterm --window N`, run as the system by login). Its terminal code is unchanged; it draws into a picture of its own and copies what changed into the window's free picture. Letters in the Toolbox's cell, 8 by 16 points, 4 points of padding; opens at 80 by 24. Resizing goes by whole cells and keeps the text; GS Edit and GS BASIC inside lay themselves out again.
 - **Keys** typed into the window go to its shell (libgs `gs_key_terminal`: the same codes the window server types in CLI mode). Ctrl-N does nothing in a window (one window per shell). Ctrl-E opens another shell, in a window.
-- **Menus:** Shell (New Shell, Close Shell), Edit (Paste, greyed). Shortcuts: system key (Ctrl-Option on the Mac) and N, W, and M to zoom.
+- **Menus:** Shell (New Shell, Close Shell), Edit (Paste, greyed; *on from step 6, see "GS/Term as the person, and its Paste"*). Shortcuts: system key (Ctrl-Option on the Mac) and N, W, and M to zoom.
 - **Closing:** the close box, Close Shell, or `exit` closes the window and its shell. `logout` in a window ends the session.
 - **GS Term app** (`terminal.c`, alias `term`): asks login for another shell, as `newshell` does; login opens it in a window on the desktop (in CLI mode, an ordinary new shell).
 - **Window server:** a second copy of the same program cascades instead of landing on the first one's remembered place (`name_has_window`).

@@ -14,6 +14,7 @@
 #include "mmu.h"
 #include "console.h"
 #include "screen.h"
+#include "gpu.h"
 #include "input.h"
 #include "sound.h"
 
@@ -81,6 +82,7 @@ void kmain(void)
             (u64)pmm_free_pages() / 256, (u64)pmm_total_pages() / 256);
 
     screen_start();
+    gpu_start();
     sound_start();
 
     hal_irq_init();

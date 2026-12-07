@@ -11,7 +11,7 @@ import os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from closeups import letters, lin, rad, INK
-from sprites import path, rrect, circle, rex_body, REX_DEFS, REX_POSES, W
+from sprites import path, rrect, circle, svg, rex, REX_DEFS, W
 
 DEFS = [
     lin('w-red', [(0, '#ff6a78'), (0.5, '#e0303a'), (1, '#8a1424')]),
@@ -216,6 +216,44 @@ WEAPONS = [   # name, icon, held, what it fires (each at 0 0)
     ('BOOMBOX', boombox_icon, boombox_held, [boombox_blast]),
 ]
 
+# ---- A battery: charge for every weapon but the Keytar ----
+
+def battery():
+    k = rrect(3, 4.4, 10, 9.8, 1.6, 'url(#w-dark)')
+    k += rrect(6, 2.6, 4, 2.2, 0.6, 'url(#w-steel)', sw=0.5)
+    k += '<rect x="3.6" y="6" width="8.8" height="1.2" fill="url(#w-neon)"/>'
+    k += path('M8.8 7.8 L6.2 11.4 L8 11.4 L7.2 13.6 L10.2 9.8 L8.4 9.8 L9.2 7.8 Z', '#ffd447', INK, 0.35)
+    k += '<path d="M4 5.4 L4 13.4" stroke="#ffffff" stroke-width="0.4" opacity="0.35"/>'
+    return k
+
+# ---- The pictures the game loads ----
+
+POSES = ['stand', 'run1', 'run2', 'run3', 'run4', 'run5', 'run6', 'jump', 'duck']   # as the game numbers them
+EMPTY = ''                                     # just his fist
+
+def centred(name, r, body, dx=0, dy=0):
+    """A picture centred on 0 0, so the game puts it where the shot is."""
+    return svg(name, -r, -r, 2 * r, 2 * r, DEFS, g(body, dx, dy))
+
+def pictures():
+    out = []
+    for k, held in enumerate([lambda: EMPTY] + [w[2] for w in WEAPONS]):
+        for pose in POSES:
+            out.append(lambda k=k, held=held, pose=pose: svg(f'rex-{pose}-{k}', 0, 0, 16, 24, REX_DEFS + DEFS, rex(pose, held())))
+    for k, w in enumerate(WEAPONS):
+        out.append(lambda k=k, w=w: svg(f'weapon-{k + 1}', 0, 0, 16, 16, DEFS, w[1]()))
+    out.append(lambda: svg('battery', 0, 0, 16, 16, DEFS, battery()))
+    out += [lambda: centred('wave', 4, keytar_shot(), -2.2),
+            lambda: centred('beam', 5, debugger_shot(), -4),
+            lambda: centred('gel-pot', 3, gel_shot(), 0.4, 0.6),
+            lambda: centred('gel-splat', 5, gel_splat(), 0, 1),
+            lambda: centred('gel-boom', 7, gel_boom()),
+            lambda: centred('cam-flash', 7, camera_flash()),
+            lambda: centred('photo', 4, camera_photo())]
+    return out
+
+PICTURES = pictures()
+
 def sheet():
     """All six: the name, the pick-up, Rex holding it, and what it fires."""
     col, out = 60, []
@@ -224,7 +262,7 @@ def sheet():
         out.append(f'<rect x="{x - 2}" y="2" width="{col - 4}" height="144" rx="4" fill="#241c38"/>')
         out.append(f'<path d="{letters(name, x + col / 2 - 2, 7, 0.7, None, 0.12, True)}" fill="#ffd447"/>')
         out.append(g(icon(), x + 4, 18, 2.6))
-        out.append(g(rex_body(*REX_POSES['stand'][:2], held=held()), x + 6, 66, 2.0))
+        out.append(g(rex('stand', held()), x + 6, 66, 2.0))
         for j, f in enumerate(fired):
             out.append(g(f(), x + 10 + j * 17, 132, 1.3))
     body = '<rect x="0" y="0" width="360" height="150" fill="#120c22"/>' + ''.join(out)

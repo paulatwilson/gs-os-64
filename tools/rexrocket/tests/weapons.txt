@@ -1,0 +1,136 @@
+# Step 2: the six weapons, the battery meter and the pocket. Rex starts at
+# tile 3,7 facing right; each part starts the level again.
+
+# The Keytar: two notes for a walker, no charge. It drops a battery; the
+# meter is full, so it goes in the pocket.
+level 4
+give 1
+place W 8 7
+hold fire
+run 40
+hold
+expect robots 0
+expect kit 1 1 100 0
+hold right
+run 60
+hold
+expect kit 1 1 100 1
+
+# Three hits break a cracked wall, and all of it goes.
+level 4
+give 1
+set 8 7 %
+set 8 6 %
+hold fire
+run 40
+hold
+expect tile 8 7 .
+expect tile 8 6 .
+
+# The Arc Glove: one spark, three walkers; two sparks finish them.
+level 4
+give 2
+place W 7 7
+place W 9 7
+place W 11 7
+hold fire
+run 2
+hold
+expect robots 3
+hold fire
+run 20
+hold
+expect robots 0
+expect kit 2 2 88 0
+
+# ... and with no robot, it knocks the top crate off a stack, away from Rex.
+level 4
+give 2
+set 6 7 K
+set 6 6 C
+hold fire
+run 2
+hold
+run 60
+expect tile 6 6 .
+expect tile 6 7 K
+expect tile 7 7 C
+
+# The Debugger: one beam for a turret.
+level 4
+give 3
+place T 10 7
+hold fire
+run 2
+hold
+run 60
+expect robots 0
+expect kit 4 3 90 0
+
+# Hair Gel: lobbed, it sticks to a cracked wall, fizzes, and the wall goes.
+level 4
+give 4
+set 8 7 %
+set 8 6 %
+set 8 5 %
+hold fire
+run 2
+hold
+run 30
+expect tile 8 6 %
+run 70
+expect tile 8 6 .
+expect tile 8 7 .
+expect kit 8 4 88 0
+
+# The Flash Cam: everything on screen stops for two seconds.
+level 4
+give 5
+place W 9 7
+place D 12 4
+hold fire
+run 2
+hold
+expect frozen 2
+run 130
+expect frozen 0
+expect kit 16 5 70 0
+
+# The Boombox: one drop downs a drone and dents a walker.
+level 4
+give 6
+place W 6 7
+place D 6 5
+hold fire
+run 2
+hold
+expect robots 1
+expect kit 32 6 75 0
+
+# Flat with nothing in the pocket: no shot. With a battery: it's used.
+level 4
+give 4
+charge 5 0
+hold fire
+run 2
+hold
+expect kit 8 4 5 0
+run 30
+charge 5 1
+hold fire
+run 2
+hold
+expect kit 8 4 88 0
+
+# Keys: 1 to 6 take a weapon found in hand; Tab goes to the next found.
+level 4
+give 1
+give 3
+type 1
+expect kit 5 1 100 0
+type tab
+expect kit 5 3 100 0
+type tab
+expect kit 5 1 100 0
+type 2
+expect kit 5 1 100 0

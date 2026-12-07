@@ -46,6 +46,7 @@ struct share {
     u64   pages;
     u64  *pa;                               /* the pages, one physical address each */
     u64   list_pages;                       /* pages holding that list */
+    u32   pins;                             /* GPU pictures using its memory (share_pin) */
     struct holder h[HOLDERS];
 };
 
@@ -84,6 +85,8 @@ static int holdings(int task)
 
 static bool nobody_holds(const struct share *s)
 {
+    if (s->pins)
+        return false;                       /* a GPU picture still uses it */
     for (int i = 0; i < HOLDERS; i++)
         if (s->h[i].task)
             return false;
@@ -159,7 +162,8 @@ static i64 share_make(struct process *p, int me, u64 bytes, u64 info_u)
         while (find(n) || n <= 0)            /* never two shares with one number */
             n = n >= 0x7fffffff ? 1 : n + 1;
         next_number = n >= 0x7fffffff ? 1 : n + 1;
-        *s = (struct share){ n, pages, pa, list_pages, { { me, OPEN, true, true, (u64)at } } };
+        *s = (struct share){ .number = n, .pages = pages, .pa = pa, .list_pages = list_pages,
+                              .h = { { me, OPEN, true, true, (u64)at } } };
     }
     lock_give(&shares_lock);
 
@@ -280,6 +284,43 @@ i64 share_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
     case GS_SHARE_DROP: return share_drop(p, me, (i32)a1);
     }
     return GS_ERR_BAD_CALL;
+}
+
+/* ---- For GPU pictures (gpu.c) ----
+ * A picture keeps its share's memory alive until it's dropped, even if
+ * the program drops the share first. */
+i64 share_pin(int task, i32 number, const u64 **pa, u64 *pages, bool *writable)
+{
+    lock_take(&shares_lock);
+    struct share *s = find(number);
+    struct holder *h = s ? holder_of(s, task) : NULL;
+    if (!h || h->state != OPEN) {
+        lock_give(&shares_lock);
+        return GS_ERR_NOT_FOUND;
+    }
+    s->pins++;
+    *pa = s->pa;
+    *pages = s->pages;
+    *writable = h->write;
+    lock_give(&shares_lock);
+    return GS_OK;
+}
+
+void share_unpin(i32 number)
+{
+    struct share gone = { 0 };
+    lock_take(&shares_lock);
+    struct share *s = find(number);
+    if (s && s->pins) {
+        s->pins--;
+        if (nobody_holds(s)) {
+            gone = *s;
+            *s = (struct share){ 0 };
+        }
+    }
+    lock_give(&shares_lock);
+    if (gone.number)
+        free_pages(gone.pa, gone.pages, gone.list_pages);
 }
 
 /* A program is ending: let go of everything it holds or was given,

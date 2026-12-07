@@ -49,4 +49,11 @@ u64 timer_ms(void)
     u64 c = read_sysreg(cntvct_el0) - start;
     return c / counter_hz * 1000 + c % counter_hz * 1000 / counter_hz;
 }
+u64 timer_us(void)
+{
+    if (!counter_hz)
+        return 0;
+    u64 c = read_sysreg(cntvct_el0) - start;
+    return c / counter_hz * 1000000 + c % counter_hz * 1000000 / counter_hz;
+}
 u64 timer_hz(void)    { return counter_hz; }

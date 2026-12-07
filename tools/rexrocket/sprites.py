@@ -149,12 +149,12 @@ REX_POSES = {
     'jump': ((-18, 70, -35), (45, 80, -10), True),
 }
 
-for _n in REX_POSES:
-    picture(lambda n=_n: svg(f'rex-{n}', 0, 0, 16, 24, REX_DEFS, rex_body(*REX_POSES[n][:2], air=REX_POSES[n][2])))
+REX_POSES['duck'] = ((-15, 150, -5), (75, 125, 0), False, 4.4)
 
-@picture
-def rex_duck():
-    return svg('rex-duck', 0, 0, 16, 24, REX_DEFS, rex_body((-15, 150, -5), (75, 125, 0), 4.4))
+def rex(pose, held):
+    """Rex in a pose, holding something (drawn with his hand at 0 0)."""
+    back, front, air, *torso = REX_POSES[pose]
+    return rex_body(back, front, *(torso or [5.8]), air=air, held=held)
 
 # ---- Robots, 16 by 16 ----
 
@@ -256,7 +256,6 @@ picture(lambda: card('#ff4050', '#ff9aa4', '#9a1424', 'r'))
 picture(lambda: card('#40a0ff', '#a8d8ff', '#1a4a9a', 'b'))
 picture(lambda: card('#ffd030', '#fff2a8', '#a87a10', 'y'))
 
-@picture
 def blaster():
     d = ROBOT_DEFS + [lin('gun', [(0, '#e8eef6'), (0.5, '#a9b4c8'), (1, '#56607a')])]
     b = rrect(1.6, 5.2, 12.6, 4.0, 1.0, 'url(#gun)') + rrect(3.2, 8.6, 3.0, 4.4, 0.7, 'url(#dark)', sw=0.55)
@@ -382,7 +381,6 @@ for _n in range(2):
 
 # ---- Shots and flashes ----
 
-@picture
 def shot():
     d = [rad('glow', [(0, '#ffffff'), (0.4, '#ffe08a'), (1, '#ffa62b', 0)])]
     return svg('shot', -1, -2, 8, 6, d, '<ellipse cx="3" cy="1" rx="4" ry="2.6" fill="url(#glow)"/><ellipse cx="4" cy="1" rx="2" ry="0.9" fill="#ffffff"/>')
@@ -520,8 +518,9 @@ def logo():
 if __name__ == '__main__':
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
+    import weapons                             # Rex holding each, and what they fire
     names = []
-    for make in PICTURES:
+    for make in PICTURES + weapons.PICTURES:
         name, text = make()
         open(os.path.join(out, name + '.svg'), 'w').write(text)
         names.append(name)

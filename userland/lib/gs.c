@@ -338,6 +338,17 @@ int  gs_share_give(int share, int task, int flags)
 }
 int  gs_share_open(int share, struct gs_share_info *i) { return (int)call(GS_CALL_SHARE, GS_SHARE_OPEN, (u64)share, (u64)i); }
 int  gs_share_drop(int share)                  { return (int)call(GS_CALL_SHARE, GS_SHARE_DROP, (u64)share, 0); }
+
+int  gs_gpu_info(struct gs_gpu_info *i)        { return (int)call(GS_CALL_GPU, GS_GPU_INFO, (u64)i, 0); }
+int  gs_gpu_open(void)                         { return (int)call(GS_CALL_GPU, GS_GPU_OPEN, 0, 0); }
+int  gs_gpu_picture(const struct gs_gpu_picture *p) { return (int)call(GS_CALL_GPU, GS_GPU_PICTURE, (u64)p, 0); }
+int  gs_gpu_drop(int picture)                  { return (int)call(GS_CALL_GPU, GS_GPU_DROP, (u64)picture, 0); }
+int  gs_gpu_upload(int picture, const struct gs_rect *a)   { return (int)call(GS_CALL_GPU, GS_GPU_UPLOAD, (u64)picture, (u64)a); }
+int  gs_gpu_download(int picture, const struct gs_rect *a) { return (int)call(GS_CALL_GPU, GS_GPU_DOWNLOAD, (u64)picture, (u64)a); }
+int  gs_gpu_submit(const void *list, u32 bytes, int flags)
+{
+    return (int)call4(GS_CALL_GPU, GS_GPU_SUBMIT, (u64)list, bytes, (u64)flags);
+}
 int  gs_input_collect(struct gs_input_event *e, int max, u64 wait_ms)
 {
     return (int)call4(GS_CALL_INPUT, GS_INPUT_COLLECT, (u64)e, max > 0 ? (u64)max : 0, wait_ms);

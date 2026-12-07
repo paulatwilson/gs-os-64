@@ -445,14 +445,17 @@ static int shells[GS_CONSOLES];
  * console; -1 = none. */
 static int windows[GS_CONSOLES];
 
-/* GS/Term in a window for console `c` (desktop-spec, piece 4 step 7). */
-static void open_window(int c, const char *root)
+/* GS/Term in a window for console `c` (desktop-spec, piece 4 step 7):
+ * as the person, with no console of its own (question 89). */
+static void open_window(int c, const char *root, struct gs_identity *who)
 {
     char path[400], number[8];
     path_join(path, sizeof(path), root, "System/gsterm");
     snprintf(number, sizeof(number), "%d", c);
     char *args[3] = { "gsterm", "--window", number };
-    windows[c] = gs_spawn(path, 3, args);
+    who->console = GS_CONSOLE_DESKTOP;
+    windows[c] = gs_spawn_as(path, 3, args, who);
+    who->console = 0;
 }
 
 static bool running(int id, const struct gs_task_info *list, int n)
@@ -499,6 +502,18 @@ static void tell_desktop(const struct account *a, const char *home)
         strlcpy(d.home, home, sizeof(d.home));
     }
     gs_box_post(WINDOWSERVER_BOX, &d, sizeof(d));
+}
+
+/* Name CLI mode's GS/Term (a task id, 0: none) to the kernel and the
+ * window server: it runs as the person (questions 89 and 90), so only
+ * the task named here may read the screen's text and borrow the screen
+ * as a picture. */
+static void name_terminal(int task)
+{
+    if (task > 0)
+        gs_console(GS_CONSOLE_TERMINAL, task);
+    struct ws_terminal t = { WINDOWSERVER_TERMINAL, task > 0 ? task : 0 };
+    gs_box_post(WINDOWSERVER_BOX, &t, sizeof(t));
 }
 
 /* ---- Reopening what was open (desktop-spec, "Reopening windows") ----
@@ -750,9 +765,12 @@ static void session(struct account *a, int index, int count)
     path_join(path, sizeof(path), root, "System/taskmenu");
     start_as(path, "taskmenu", &who);
 
-    /* The Scrap, for copy and paste; logging out ends it, emptying it. */
+    /* The Scrap, for copy and paste; logging out ends it, emptying it.
+     * It has no console: it prints nothing and reads no keys. */
     path_join(path, sizeof(path), root, "System/Scrap");
+    who.console = GS_CONSOLE_DESKTOP;
     start_as(path, "Scrap", &who);
+    who.console = 0;
 
     /* Their own start-up items. */
     char startup[600];
@@ -777,12 +795,17 @@ static void session(struct account *a, int index, int count)
     gs_console(GS_CONSOLE_ATTACH, 0);
 
     /* The CLI on the screen: GS/Term draws the consoles there, and ends
-     * by itself when the last shell has closed. */
+     * by itself when the last shell has closed. It runs as the person,
+     * with no console of its own (question 89). */
     int term = -1;
     if (on_screen) {
         path_join(path, sizeof(path), root, "System/gsterm");
         char *args[1] = { "gsterm" };
-        term = gs_spawn(path, 1, args);
+        who.console = GS_CONSOLE_DESKTOP;
+        term = gs_spawn_as(path, 1, args, &who);
+        who.console = 0;
+        if (term >= 0)
+            name_terminal(term);
         if (term < 0) {
             gs_serial_loud();
             printf(C_RED "  Couldn't start GS/Term: %s" C_RESET "\n", gs_error_text(term));
@@ -816,7 +839,7 @@ static void session(struct account *a, int index, int count)
         if (c < 0)
             break;
         if (open_shell(&who, c, root, NULL))
-            open_window(c, root);
+            open_window(c, root, &who);
         else
             gs_console(GS_CONSOLE_CLOSE, c);
     }
@@ -839,7 +862,7 @@ static void session(struct account *a, int index, int count)
             if (open_shell(&who, c, root, NULL)) {
                 gs_console(GS_CONSOLE_SWITCH, c);
                 if (desktop)
-                    open_window(c, root);
+                    open_window(c, root, &who);
             } else {
                 gs_console(GS_CONSOLE_CLOSE, c);
             }
@@ -901,12 +924,16 @@ static void session(struct account *a, int index, int count)
             windows[c] = -1;
         }
     }
+    /* GS/Term first: it's the person's too, and ends by itself, tidily,
+     * once the shells have closed. */
+    if (term >= 0) {
+        end_term(term);
+        name_terminal(0);
+    }
     stop_all(&a->uid);
     reopen_file[0] = '\0';
     if (desktop)
         tell_desktop(NULL, NULL);
-    if (term >= 0)
-        end_term(term);
     gs_clear_screen();          /* and anything the session printed on console 0 */
     printf("\n  " C_GREY "Logged out." C_RESET "\n");
 }

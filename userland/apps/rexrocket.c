@@ -17,7 +17,7 @@
 
 enum { VW = 320, VH = 200, PLAY_H = 176, T = 16, FP = 256 };
 enum { MAX_W = 200, MAX_H = 40, LEVELS = 4 };
-enum { MAX_THINGS = 160, MAX_SHOTS = 8, MAX_BOLTS = 24, MAX_SPARKS = 160, MAX_POPS = 8 };
+enum { MAX_THINGS = 160, MAX_SHOTS = 16, MAX_BOLTS = 24, MAX_SPARKS = 160, MAX_POPS = 8, MAX_FX = 12, MAX_ARCS = 4 };
 enum { REX_W = 10, REX_H = 22, DUCK_H = 14, MAX_HP = 8 };
 
 /* USB key numbers for letters (keyboard.h has the rest). */
@@ -30,12 +30,63 @@ struct thing {
     enum kind kind;
     int x, y, vx, vy;                  /* FP, the box's top left */
     int w, h, hp, face, timer, state, flash, home_x, home_y;
+    int frozen;                        /* steps left, stopped by the Flash Cam */
     char item;                         /* ITEM: its letter in the level file */
     bool ground;
 };
-struct shot { bool on; int x, y, vx, vy; };
+struct shot {
+    bool on;
+    int x, y, vx, vy, weapon;
+    int timer;                         /* a gel pot: steps left before it goes off, once stuck */
+    struct thing *stuck;               /* ... and the robot it's stuck to, if any */
+    int sx, sy;                        /* where on the robot */
+};
 struct spark { int life, x, y, vx, vy; u32 colour; };
-struct pop { int life, x, y; char text[12]; };
+struct pop { int life, x, y; char text[16]; };
+struct fx { int life, x, y, vx, vy, pic, k; bool fall; };     /* a picture for a moment: a blast, a photo */
+struct arc { int life, n, x[4], y[4]; };                      /* the Arc Glove's spark, robot to robot */
+
+/* ---- Weapons ----
+ *
+ * One table: a new weapon is a new row. All but the Keytar use charge from
+ * one battery meter. A battery picked up fills the meter, or goes in the
+ * pocket if it's full; a pocketed one is used as soon as a shot needs it.
+ * The Keytar never needs charge, and any weapon breaks cracked walls and
+ * crates, so running flat can't leave Rex stuck. */
+enum { KEYTAR, GLOVE, DEBUGGER, GEL, CAM, BOOMBOX, WEAPONS };
+enum how { STRAIGHT, CHAIN, LOB, FLASH, RING };
+enum { CHARGE = 100, POCKET = 3 };
+static const struct weapon {
+    const char *name;
+    enum how how;
+    int cool, cost, power, speed;      /* steps between shots, charge, damage, FP a step */
+} weapons[WEAPONS] = {
+    {"KEYTAR", STRAIGHT, 11, 0, 1, 6 * FP},
+    {"ARC GLOVE", CHAIN, 16, 6, 1, 0},
+    {"DEBUGGER", STRAIGHT, 40, 10, 3, 3 * FP},
+    {"HAIR GEL", LOB, 30, 12, 3, 0},
+    {"FLASH CAM", FLASH, 60, 30, 0, 0},
+    {"BOOMBOX", RING, 90, 25, 1, 0},
+};
+enum { ARC_RANGE = 80, ARC_HOP = 56, GEL_FUSE = 45, GEL_REACH = 26, FREEZE = 120, RING_REACH = 72 };
+
+/* The pictures (see "Pictures", below). Rex has a picture for each pose
+ * with each thing in his hand: none, then the six weapons. */
+enum { POSES = 9, POSE_STAND = 0, POSE_RUN = 1, POSE_JUMP = 7, POSE_DUCK = 8, HOLDS = 1 + WEAPONS };
+enum {
+    P_REX, P_WALKER1 = P_REX + POSES * HOLDS, P_WALKER2, P_DRONE1, P_DRONE2, P_TURRET,
+    P_SODA, P_PIZZA, P_FLOPPY, P_CARD_R, P_CARD_B, P_CARD_Y, P_WEAPON, P_BATTERY = P_WEAPON + WEAPONS,
+    P_WALL, P_CRACKED = P_WALL + 4, P_GIRDER = P_CRACKED + 4, P_LEDGE = P_GIRDER + 4,   /* each + the theme */
+    P_CRATE = P_LEDGE + 4, P_STEEL, P_SPIKES, P_BELT, P_BELT_ARROW, P_ACID, P_DOOR_R = P_ACID + 3, P_DOOR_B, P_DOOR_Y,
+    P_EXIT, P_BOLT = P_EXIT + 2, P_FLASH, P_MECH, P_FAR = P_MECH + 2, P_NEAR = P_FAR + 4, P_SKY = P_NEAR + 4, P_MOON = P_SKY + 4, P_LOGO,
+    P_WAVE, P_BEAM, P_GEL_POT, P_GEL_SPLAT, P_GEL_BOOM, P_CAM_FLASH, P_PHOTO,
+    LOOKS
+};
+
+/* What Rex carries: the weapons found, the one in hand (-1: none), the
+ * meter and the pocket. Kept from level to level; dying puts back what he
+ * had when the level began. */
+static struct kit { int found, hand, charge, pocket; } kit, level_kit;
 
 
 static char map[MAX_H][MAX_W];
@@ -50,7 +101,7 @@ static struct {
     int x, y, vx, vy, face, hp, hurt, cool, coyote, buffer, keys, anim;
     int push;                          /* steps spent shoving a crate */
     int drop;                          /* steps left of falling through ledges */
-    bool ground, duck, power, jumping;
+    bool ground, duck, jumping;
 } rex;
 static struct thing things[MAX_THINGS];
 static int thing_count;
@@ -58,6 +109,9 @@ static struct thing *boss;
 static struct shot shots[MAX_SHOTS], bolts[MAX_BOLTS];
 static struct spark sparks[MAX_SPARKS];
 static struct pop pops[MAX_POPS];
+static struct fx fxs[MAX_FX];
+static struct arc arcs[MAX_ARCS];
+static int flash_time, ring_time, ring_x, ring_y;        /* the camera's flash, the Boombox's ring */
 
 /* Crates and steel boxes on the move. At rest a crate is just a tile in
  * the map. When it moves (pushed one tile across, or falling one tile
@@ -170,6 +224,25 @@ static struct thing *new_thing(enum kind kind, int x, int y, int w, int h, int h
 }
 
 
+/* A robot or a pick-up from its letter, in the tile whose top left is
+ * px, py. False if the letter is neither. */
+static bool place(char c, int px, int py)
+{
+    struct thing *t = NULL;
+    if (c == 'W')
+        new_thing(WALKER, px + 1, py + 2, 14, 14, 2);
+    else if (c == 'D')
+        new_thing(DRONE, px + 1, py + 2, 14, 12, 1);
+    else if (c == 'T')
+        new_thing(TURRET, px + 2, py + 5, 12, 11, 3);
+    else if (c && strchr("rbysp*+123456", c) && (t = new_thing(ITEM, px + 2, py + 2, 12, 12, 1))) {
+        t->item = c;
+        t->state = 1;                    /* placed: floats, doesn't fall */
+    } else
+        return c && strchr("rbysp*+123456", c);
+    return true;
+}
+
 static bool load_level(void)
 {
     struct gs_volume_info volume;
@@ -228,7 +301,7 @@ static bool load_level(void)
             map_w = len;
             for (int x = 0; x < len; x++) {
                 char c = p[x];
-                if (!strchr(".#=-%CK^~<>rbyRBYsp*G@EWDTX", c))
+                if (!strchr(".#=-%CK^~<>rbyRBYsp*+123456@EWDTX", c))
                     return false;
                 int px = x * T, py = map_h * T;
                 map[map_h][x] = c;
@@ -242,32 +315,15 @@ static bool load_level(void)
                 case 'E':
                     exits++;
                     break;
-                case 'W':
-                    new_thing(WALKER, px + 1, py + 2, 14, 14, 2);
-                    map[map_h][x] = '.';
-                    break;
-                case 'D':
-                    new_thing(DRONE, px + 1, py + 2, 14, 12, 1);
-                    map[map_h][x] = '.';
-                    break;
-                case 'T':
-                    new_thing(TURRET, px + 2, py + 5, 12, 11, 3);
-                    map[map_h][x] = '.';
-                    break;
                 case 'X':
                     bosses++;
                     boss = new_thing(BOSS, px + 8 - 22, py + T - 44, 44, 44, 40);
                     map[map_h][x] = '.';
                     break;
-                case 'r': case 'b': case 'y': case 's': case 'p': case '*': case 'G': {
-                    struct thing *t = new_thing(ITEM, px + 2, py + 2, 12, 12, 1);
-                    if (t) {
-                        t->item = c;
-                        t->state = 1;          /* placed: floats, doesn't fall */
-                    }
-                    map[map_h][x] = '.';
+                default:
+                    if (place(c, px, py))
+                        map[map_h][x] = '.';
                     break;
-                }
                 }
             }
             map_h++;
@@ -286,8 +342,11 @@ static void start_level(void)
     rex.vx = rex.vy = rex.keys = rex.hurt = rex.cool = rex.coyote = rex.buffer = 0;
     rex.hp = MAX_HP;
     rex.face = 1;
-    rex.power = rex.duck = rex.ground = rex.jumping = false;
+    rex.duck = rex.ground = rex.jumping = false;
     rex.drop = 0;
+    flash_time = ring_time = 0;
+    memset(fxs, 0, sizeof fxs);
+    memset(arcs, 0, sizeof arcs);
     memset(shots, 0, sizeof shots);
     memset(bolts, 0, sizeof bolts);
     memset(sparks, 0, sizeof sparks);
@@ -295,6 +354,7 @@ static void start_level(void)
     memset(slides, 0, sizeof slides);
     rex.push = 0;
     level_score = score;
+    level_kit = kit;
     say_time = 0;
     if (!load_level()) {
         snprintf(bad_file, sizeof bad_file, "LEVELS/%d.TXT", level);
@@ -501,21 +561,7 @@ static void hurt(int from_x)
         SAY("OW. RUDE.", "HEY! THESE ARE NEW JEANS.", "THAT TICKLED. SORT OF.");
 }
 
-static void fire(void)
-{
-    int y = (rex.y >> 8) + (rex.duck ? 7 : 10);
-    int x = rex.face > 0 ? (rex.x >> 8) + 13 : (rex.x >> 8) - 9;
-    int count = rex.power ? 2 : 1;
-    for (int n = 0; n < count; n++)
-        for (int i = 0; i < MAX_SHOTS; i++)
-            if (!shots[i].on) {
-                int dy = count == 2 ? (n ? 3 : -3) : 0;
-                shots[i] = (struct shot){true, x * FP, (y + dy) * FP, rex.face * 7 * FP, 0};
-                break;
-            }
-    rex.cool = 11;
-    FX(shot);
-}
+static void fire(void);              /* with the weapons, below */
 
 static bool held(int a, int b) { return tb_key_held(a) || tb_key_held(b); }
 
@@ -684,10 +730,20 @@ static void collect(struct thing *t)
         FX(floppy);
         points(100, x, y);
         break;
-    case 'G':
-        rex.power = true;
+    case '+':                            /* a battery: in the meter, or the pocket */
+        FX(pickup);
+        if (kit.charge < CHARGE)
+            kit.charge = CHARGE;
+        else if (kit.pocket < POCKET)
+            kit.pocket++;
+        points(50, x, y);
+        break;
+    case '1': case '2': case '3': case '4': case '5': case '6':
+        kit.found |= 1 << (t->item - '1');
+        kit.hand = t->item - '1';
         FX(key);
-        SAY("TWICE THE REX.", "NOW WE'RE TALKING.");
+        popup(x - 8, y - 10, weapons[kit.hand].name);
+        SAY("NOW WE'RE TALKING.", "OH, I LIKE THIS.", "COME TO PAPA.");
         points(500, x, y);
         break;
     default:                             /* a key card */
@@ -696,6 +752,16 @@ static void collect(struct thing *t)
         SAY("SHINY.", "THAT'S MY KIND OF PLASTIC.");
         points(250, x, y);
         break;
+    }
+}
+
+/* Something to pick up, popping out of a crate or a robot. */
+static void drop_item(char item, int x, int y)
+{
+    struct thing *t = new_thing(ITEM, x, y, 12, 12, 1);
+    if (t) {
+        t->item = item;
+        t->vy = -3 * FP;
     }
 }
 
@@ -708,13 +774,15 @@ static void explode(struct thing *t, int pts)
     FX(boom);
     points(pts, cx - 8, cy - 8);
     t->kind = NOTHING;
+    if (t != boss)
+        drop_item('+', cx - 6, cy - 6);  /* every robot runs on a battery */
 }
 
 static void enemy_bolt(int x, int y, int vx, int vy)
 {
     for (int i = 0; i < MAX_BOLTS; i++)
         if (!bolts[i].on) {
-            bolts[i] = (struct shot){true, x * FP, y * FP, vx, vy};
+            bolts[i] = (struct shot){.on = true, .x = x * FP, .y = y * FP, .vx = vx, .vy = vy};
             return;
         }
 }
@@ -798,6 +866,10 @@ static void step_things(void)
             continue;
         if (t->flash)
             t->flash--;
+        if (t->frozen) {                 /* caught in the flash: stands still, harmless */
+            t->frozen--;
+            continue;
+        }
         int tx = t->x >> 8, ty = t->y >> 8, cx = tx + t->w / 2, cy = ty + t->h / 2;
         /* Things far off screen wait (as in the old games), but items
          * that fell out of crates keep falling. */
@@ -894,17 +966,222 @@ static void step_things(void)
 
 static void open_crate(int tx, int ty)
 {
-    static const char loot[] = "ss**ss**sppG";
+    static const char loot[] = "ss**ss**spp+";
     clear_tile(tx, ty);
     spark_burst(tx * T + 8, ty * T + 8, 0xffc08040, 12, 400);
     FX(crate);
     points(25, tx * T, ty * T);
-    struct thing *t = new_thing(ITEM, tx * T + 2, ty * T + 2, 12, 12, 1);
-    if (t) {
-        t->item = loot[random_below(sizeof loot - 1)];
-        t->vy = -3 * FP;
-        if (random_below(4) == 0)
-            SAY("SPECIAL DELIVERY.", "OOH, A PRESENT.");
+    drop_item(loot[random_below(sizeof loot - 1)], tx * T + 2, ty * T + 2);
+    if (random_below(4) == 0)
+        SAY("SPECIAL DELIVERY.", "OOH, A PRESENT.");
+}
+
+/* ---- Firing ---- */
+
+static bool can_hit(const struct thing *t)
+{
+    return t->kind != NOTHING && t->kind != ITEM && !(t->kind == BOSS && t->state != 1);
+}
+
+/* n points of damage to a robot or the boss. */
+static void hit_thing(struct thing *t, int n)
+{
+    int was = t->hp;
+    t->flash = 6;
+    t->hp -= n;
+    if (t->hp <= 0) {
+        if (t->kind == BOSS) {
+            t->state = 2;
+            t->timer = 150;
+        } else
+            explode(t, t->kind == WALKER ? 100 : t->kind == DRONE ? 150 : 200);
+        return;
+    }
+    FX(hit);
+    if (t->kind == BOSS && was / 10 != t->hp / 10 && t->ground) {
+        t->vy = -6 * FP;                 /* hurt badly: it jumps */
+        t->ground = false;
+    }
+}
+
+/* n points of damage to a tile: three break a cracked wall, any opens a
+ * wooden crate. False if the tile isn't solid. */
+static bool hit_tile(int tx, int ty, int n)
+{
+    char c = at(tx, ty);
+    if (!solid(c) || sliding(tx, ty))
+        return false;
+    if (c == '%' && (cracks[ty][tx] = (u8)(cracks[ty][tx] + n)) >= 3) {
+        int k = clear_joined(tx, ty, '%');
+        FX(boom);
+        points(50 * k, tx * T, ty * T);
+    } else if (c == 'C')
+        open_crate(tx, ty);
+    else {
+        spark_burst(tx * T + 8, ty * T + 8, c == '%' ? 0xffb08a6a : 0xffffe08a, 4, 250);
+        if (c == '%')
+            FX(hit);
+    }
+    return true;
+}
+
+static void show(int pic, int x, int y, int k, int life, int vx, int vy)
+{
+    for (int i = 0; i < MAX_FX; i++)
+        if (fxs[i].life <= 0) {
+            fxs[i] = (struct fx){life, x * FP, y * FP, vx, vy, pic, k, vx || vy};
+            return;
+        }
+}
+
+/* The Arc Glove: the spark leaps to the first robot in front, then on to
+ * two more close by. With no robot in reach it strikes the first solid
+ * tile; a crate with more on top knocks the top one off, away from Rex. */
+static void arc_from(int x, int y)
+{
+    struct arc a = {12, 1, {x}, {y}};
+    struct thing *hit[3] = {0};
+    int reach = ARC_RANGE, tx = -1, ty = y >> 4;
+    for (int d = 0; d < ARC_RANGE; d += 4)
+        if (solid(at((x + rex.face * d) >> 4, ty))) {
+            reach = d;
+            tx = (x + rex.face * d) >> 4;
+            break;
+        }
+    for (int n = 0; n < 3; n++) {
+        struct thing *best = NULL;
+        int best_d = 1 << 30, fx = a.x[a.n - 1], fy = a.y[a.n - 1];
+        for (int i = 0; i < thing_count; i++) {
+            struct thing *t = &things[i];
+            if (!can_hit(t) || t == hit[0] || t == hit[1])
+                continue;
+            int cx = (t->x >> 8) + t->w / 2, cy = (t->y >> 8) + t->h / 2, dx = cx - fx, dy = cy - fy;
+            int d = iabs(dx) + iabs(dy);
+            bool ok = n ? d < ARC_HOP : dx * rex.face > 0 && dx * rex.face < reach && iabs(dy) < 20;
+            if (ok && d < best_d) {
+                best = t;
+                best_d = d;
+            }
+        }
+        if (!best)
+            break;
+        hit[n] = best;
+        a.x[a.n] = (best->x >> 8) + best->w / 2;
+        a.y[a.n++] = (best->y >> 8) + best->h / 2;
+    }
+    if (a.n == 1 && tx >= 0) {           /* no robot: the tile */
+        a.x[a.n] = x + rex.face * reach;
+        a.y[a.n++] = y;
+        int top = ty;
+        while (crate(at(tx, top - 1)))
+            top--;
+        if (top < ty && crate(at(tx, ty)))
+            move_crate(tx, top, rex.face, 0, 2 * FP);
+        else
+            hit_tile(tx, ty, 1);
+    } else if (a.n == 1) {               /* nothing in reach: a short fizzle */
+        a.x[a.n] = x + rex.face * 24;
+        a.y[a.n++] = y;
+    }
+    for (int n = 0; n < 3 && hit[n]; n++)
+        hit_thing(hit[n], weapons[GLOVE].power);
+    for (int i = 0; i < MAX_ARCS; i++)
+        if (arcs[i].life <= 0) {
+            arcs[i] = a;
+            break;
+        }
+}
+
+/* Hair Gel going off: every robot, cracked wall and crate in reach. */
+static void gel_blast(int x, int y)
+{
+    for (int i = 0; i < thing_count; i++) {
+        struct thing *t = &things[i];
+        int cx = (t->x >> 8) + t->w / 2, cy = (t->y >> 8) + t->h / 2;
+        if (can_hit(t) && iabs(cx - x) < GEL_REACH + t->w / 2 && iabs(cy - y) < GEL_REACH + t->h / 2)
+            hit_thing(t, weapons[GEL].power);
+    }
+    for (int ty = (y - GEL_REACH) >> 4; ty <= (y + GEL_REACH) >> 4; ty++)
+        for (int tx = (x - GEL_REACH) >> 4; tx <= (x + GEL_REACH) >> 4; tx++)
+            if (at(tx, ty) == '%' || at(tx, ty) == 'C')
+                hit_tile(tx, ty, weapons[GEL].power);
+    spark_burst(x, y, 0xff30b8f0, 14, 450);
+    spark_burst(x, y, 0xffffe060, 10, 350);
+    show(P_GEL_BOOM, x, y, 2, 14, 0, 0);
+    FX(boom);
+    shake = 8;
+}
+
+static void fire(void)
+{
+    if (kit.hand < 0)
+        return;
+    const struct weapon *w = &weapons[kit.hand];
+    if (kit.charge < w->cost) {
+        if (!kit.pocket) {               /* flat: a click, and the Keytar still works */
+            rex.cool = 20;
+            FX(thud);
+            SAY("OUT OF JUICE.", "NEED BATTERIES.");
+            return;
+        }
+        kit.pocket--;
+        kit.charge = CHARGE;
+        FX(pickup);
+    }
+    kit.charge -= w->cost;
+    rex.cool = w->cool;
+    int x = (rex.x >> 8) + (rex.face > 0 ? 13 : -3), y = (rex.y >> 8) + (rex.duck ? 8 : 11);
+    switch (w->how) {
+    case STRAIGHT:
+    case LOB:
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (!shots[i].on) {
+                shots[i] = (struct shot){true, x * FP, y * FP, rex.face * w->speed, 0, kit.hand, 0, NULL, 0, 0};
+                if (w->how == LOB) {
+                    shots[i].vx = rex.face * 2 * FP + rex.vx / 2;
+                    shots[i].vy = -3 * FP;
+                }
+                break;
+            }
+        if (w->how == LOB)
+            FX(jump);
+        else
+            FX(shot);
+        break;
+    case CHAIN:
+        arc_from(x, y);
+        FX(zap);
+        break;
+    case FLASH:                          /* every robot on screen stops */
+        for (int i = 0; i < thing_count; i++) {
+            struct thing *t = &things[i];
+            int cx = t->x >> 8, cy = t->y >> 8;
+            if (can_hit(t) && cx + t->w > cam_x && cx < cam_x + VW && cy + t->h > cam_y && cy < cam_y + PLAY_H)
+                t->frozen = t->kind == BOSS ? FREEZE / 3 : FREEZE;
+        }
+        flash_time = 12;
+        show(P_CAM_FLASH, x, y - 2, 1, 8, 0, 0);
+        show(P_PHOTO, x - rex.face * 4, y - 4, 1, 70, -rex.face * FP / 2, -3 * FP);
+        FX(key);
+        popup(x - 10, y - 20, "SNAP!");
+        break;
+    case RING: {                         /* one big bass drop */
+        ring_time = 1;
+        ring_x = x - rex.face * 8;
+        ring_y = y;
+        for (int i = 0; i < thing_count; i++) {
+            struct thing *t = &things[i];
+            int dx = (t->x >> 8) + t->w / 2 - ring_x, dy = (t->y >> 8) + t->h / 2 - ring_y;
+            if (!can_hit(t) || dx * dx + dy * dy > RING_REACH * RING_REACH)
+                continue;
+            hit_thing(t, w->power);
+            if (t->kind == WALKER)
+                move_x(&t->x, t->y, t->w, t->h, (dx < 0 ? -1 : 1) * 12 * FP, false);
+        }
+        shake = 10;
+        FX(boom);
+        break;
+    }
     }
 }
 
@@ -914,53 +1191,52 @@ static void step_shots(void)
         struct shot *s = &shots[i];
         if (!s->on)
             continue;
+        if (s->timer) {                  /* a gel pot, stuck and fizzing */
+            if (s->stuck && s->stuck->kind != NOTHING) {
+                s->x = s->stuck->x + s->sx;
+                s->y = s->stuck->y + s->sy;
+            }
+            if (--s->timer == 0) {
+                s->on = false;
+                gel_blast(s->x >> 8, s->y >> 8);
+            }
+            continue;
+        }
         s->x += s->vx;
+        if (weapons[s->weapon].how == LOB)
+            s->y += s->vy += 40;
         int x = s->x >> 8, y = s->y >> 8;
-        if (x < cam_x - 16 || x > cam_x + VW + 16) {
+        if (x < cam_x - 16 || x > cam_x + VW + 16 || y > map_h * T) {
             s->on = false;
             continue;
         }
-        int tx = (x + 3) >> 4, ty = y >> 4;
-        char c = at(tx, ty);
-        if (solid(c)) {
-            s->on = false;
-            if (c == '%' && ++cracks[ty][tx] >= 3) {
-                int n = clear_joined(tx, ty, '%');
-                FX(boom);
-                points(50 * n, tx * T, ty * T);
-            } else if (c == 'C')
-                open_crate(tx, ty);
-            else {
-                spark_burst(x + 3, y + 1, c == '%' ? 0xffb08a6a : 0xffffe08a, 4, 250);
-                if (c == '%')
-                    FX(hit);
-            }
+        struct thing *t = NULL;
+        for (int j = 0; j < thing_count && !t; j++)
+            if (can_hit(&things[j]) && overlap(x - 3, y - 1, 6, 3, things[j].x >> 8, things[j].y >> 8, things[j].w, things[j].h))
+                t = &things[j];
+        bool wall = solid(at(x >> 4, y >> 4));
+        if (!t && !wall)
             continue;
-        }
-        for (int j = 0; j < thing_count; j++) {
-            struct thing *t = &things[j];
-            if (t->kind == NOTHING || t->kind == ITEM || (t->kind == BOSS && t->state != 1))
-                continue;
-            if (!overlap(x, y, 6, 2, t->x >> 8, t->y >> 8, t->w, t->h))
-                continue;
-            s->on = false;
-            t->flash = 6;
-            spark_burst(x + 3, y + 1, 0xffffffff, 3, 250);
-            if (--t->hp <= 0) {
-                if (t->kind == BOSS) {
-                    t->state = 2;
-                    t->timer = 150;
-                } else
-                    explode(t, t->kind == WALKER ? 100 : t->kind == DRONE ? 150 : 200);
+        if (weapons[s->weapon].how == LOB) {   /* sticks where it lands */
+            s->timer = GEL_FUSE;
+            s->stuck = t;
+            if (t) {
+                s->sx = s->x - t->x;
+                s->sy = s->y - t->y;
             } else {
-                FX(hit);
-                if (t->kind == BOSS && t->hp % 10 == 0 && t->ground) {
-                    t->vy = -6 * FP;     /* hurt badly: it jumps */
-                    t->ground = false;
-                }
+                s->x -= s->vx;           /* back out of the wall, onto its face */
+                s->y -= s->vy;
             }
-            break;
+            continue;
         }
+        s->on = false;
+        if (t) {
+            spark_burst(x, y, 0xffffffff, 3, 250);
+            hit_thing(t, weapons[s->weapon].power);
+            if (s->weapon == DEBUGGER)
+                popup(x - 20, y - 14, "SYNTAX ERROR");
+        } else
+            hit_tile(x >> 4, y >> 4, weapons[s->weapon].power);
     }
     int rh = rex.duck ? DUCK_H : REX_H;
     for (int i = 0; i < MAX_BOLTS; i++) {
@@ -1001,6 +1277,23 @@ static void step_effects(void)
             if (pops[i].life % 2)
                 pops[i].y--;
         }
+    for (int i = 0; i < MAX_FX; i++) {
+        struct fx *f = &fxs[i];
+        if (f->life <= 0)
+            continue;
+        f->life--;
+        f->x += f->vx;
+        f->y += f->vy;
+        if (f->fall)
+            f->vy += 12;
+    }
+    for (int i = 0; i < MAX_ARCS; i++)
+        if (arcs[i].life > 0)
+            arcs[i].life--;
+    if (flash_time)
+        flash_time--;
+    if (ring_time && ++ring_time > 24)
+        ring_time = 0;
     if (say_time)
         say_time--;
     if (shake)
@@ -1045,6 +1338,7 @@ static void step(void)
         step_shots();
         if (--scene_time <= 0) {
             score = level_score;
+            kit = level_kit;
             start_level();
         }
         break;
@@ -1081,25 +1375,18 @@ static void step(void)
  * quick as copying. A picture is drawn again only when the scale
  * changes. */
 
-enum {
-    P_REX_STAND, P_REX_RUN1, P_REX_JUMP = P_REX_RUN1 + 6, P_REX_DUCK,
-    P_WALKER1, P_WALKER2, P_DRONE1, P_DRONE2, P_TURRET,
-    P_SODA, P_PIZZA, P_FLOPPY, P_CARD_R, P_CARD_B, P_CARD_Y, P_BLASTER,
-    P_WALL, P_CRACKED = P_WALL + 4, P_GIRDER = P_CRACKED + 4, P_LEDGE = P_GIRDER + 4,   /* each + the theme */
-    P_CRATE = P_LEDGE + 4, P_STEEL, P_SPIKES, P_BELT, P_BELT_ARROW, P_ACID, P_DOOR_R = P_ACID + 3, P_DOOR_B, P_DOOR_Y,
-    P_EXIT, P_SHOT = P_EXIT + 2, P_BOLT, P_FLASH, P_MECH, P_FAR = P_MECH + 2, P_NEAR = P_FAR + 4, P_SKY = P_NEAR + 4, P_MOON = P_SKY + 4, P_LOGO,
-    LOOKS
-};
-static const char *const look_names[LOOKS] = {
-    "rex-stand", "rex-run1", "rex-run2", "rex-run3", "rex-run4", "rex-run5", "rex-run6", "rex-jump", "rex-duck",
-    "walker-1", "walker-2", "drone-1", "drone-2", "turret",
-    "soda", "pizza", "floppy", "card-r", "card-b", "card-y", "blaster",
+static const char *const pose_names[POSES] = {"stand", "run1", "run2", "run3", "run4", "run5", "run6", "jump", "duck"};
+static const char *const look_names[LOOKS] = {     /* Rex's are named rex-POSE-HOLD */
+    [P_WALKER1] = "walker-1", "walker-2", "drone-1", "drone-2", "turret",
+    "soda", "pizza", "floppy", "card-r", "card-b", "card-y",
+    "weapon-1", "weapon-2", "weapon-3", "weapon-4", "weapon-5", "weapon-6", "battery",
     "wall-0", "wall-1", "wall-2", "wall-3", "cracked-0", "cracked-1", "cracked-2", "cracked-3",
     "girder-0", "girder-1", "girder-2", "girder-3", "ledge-0", "ledge-1", "ledge-2", "ledge-3",
     "crate", "steel", "spikes", "belt", "belt-arrow", "acid-0", "acid-1", "acid-2", "door-r", "door-b", "door-y",
-    "exit-0", "exit-1", "shot", "bolt", "flash", "mech-0", "mech-1",
+    "exit-0", "exit-1", "bolt", "flash", "mech-0", "mech-1",
     "far-0", "far-1", "far-2", "far-3", "near-0", "near-1", "near-2", "near-3",
     "sky-0", "sky-1", "sky-2", "sky-3", "moon", "logo",
+    "wave", "beam", "gel-pot", "gel-splat", "gel-boom", "cam-flash", "photo",
 };
 
 /* A picture drawn at a size: k is 1 (as in the game) or 2 (twice as big). */
@@ -1117,10 +1404,15 @@ static bool load_pictures(void)
     snprintf(path, sizeof path, "/%s/System/Fonts/Ada.64", volume.name);
     font = ink_open_font(path, why, sizeof why);
     for (int i = 0; i < LOOKS; i++) {
-        snprintf(path, sizeof path, "/%s/Apps/Games/Rex Rocket/Pictures/%s.svg", volume.name, look_names[i]);
+        char name[32];
+        if (look_names[i])
+            strlcpy(name, look_names[i], sizeof name);
+        else
+            snprintf(name, sizeof name, "rex-%s-%d", pose_names[(i - P_REX) % POSES], (i - P_REX) / POSES);
+        snprintf(path, sizeof path, "/%s/Apps/Games/Rex Rocket/Pictures/%s.svg", volume.name, name);
         looks[i].pic = ink_open_picture(path, why, sizeof why);
         if (!looks[i].pic) {
-            snprintf(bad_file, sizeof bad_file, "PICTURES/%s.SVG", look_names[i]);
+            snprintf(bad_file, sizeof bad_file, "PICTURES/%s.SVG", name);
             strlcpy(bad_line, why, sizeof bad_line);
             return false;
         }
@@ -1258,6 +1550,59 @@ static void draw_at(int id, float x, float y, int k, int how)
     }
 }
 static void draw(int id, float x, float y, int how) { draw_at(id, x, y, 1, how); }
+static void draw_centred(int id, float x, float y, int k, int how)
+{
+    draw_at(id, x - looks[id].w * (float)k / 2, y - looks[id].h * (float)k / 2, k, how);
+}
+
+/* Lines and rings, drawn by Ink as they are (they change every frame). */
+static ink_path *line_path, *edge_path;
+static float ink_x(float x) { return ((float)view.ox + x * view.s) / (float)view.c->scale; }
+static float ink_y(float y) { return ((float)view.oy + y * view.s) / (float)view.c->scale; }
+static float ink_len(float n) { return n * view.s / (float)view.c->scale; }
+static bool paths(void)
+{
+    if (!line_path)
+        line_path = ink_new_path();
+    if (!edge_path)
+        edge_path = ink_new_path();
+    if (!line_path || !edge_path)
+        return false;
+    ink_clear_path(line_path);
+    ink_clear_path(edge_path);
+    return true;
+}
+
+/* The Arc Glove's spark: a jagged line, new every frame, blue round white. */
+static void zap(const struct arc *a, int ox, int oy)
+{
+    for (int pass = 0; pass < 2 && paths(); pass++) {
+        unsigned seed = (unsigned)steps;
+        for (int n = 1; n < a->n; n++) {
+            float x0 = (float)(a->x[n - 1] - ox), y0 = (float)(a->y[n - 1] - oy);
+            float x1 = (float)(a->x[n] - ox), y1 = (float)(a->y[n] - oy);
+            ink_move_to(line_path, ink_x(x0), ink_y(y0));
+            for (int k = 1; k < 6; k++) {
+                seed = seed * 1103515245u + 12345u;
+                float j = (float)((int)(seed >> 16) % 7 - 3);
+                ink_line_to(line_path, ink_x(x0 + (x1 - x0) * (float)k / 6), ink_y(y0 + (y1 - y0) * (float)k / 6 + j));
+            }
+            ink_line_to(line_path, ink_x(x1), ink_y(y1));
+        }
+        ink_stroke(edge_path, line_path, ink_len(pass ? 0.7f : 2.2f), INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+        ink_fill_path(view.c, edge_path, pass ? 0xffffffff : (u32)(a->life * 14) << 24 | 0x40a0ff);
+    }
+}
+
+/* The Boombox's ring, growing and fading. */
+static void ring(float x, float y, float r, float width, u32 colour)
+{
+    if (!paths())
+        return;
+    ink_add_circle(line_path, ink_x(x), ink_y(y), ink_len(r));
+    ink_add_circle(edge_path, ink_x(x), ink_y(y), ink_len(r - width));
+    ink_fill_cut(view.c, line_path, edge_path, colour);
+}
 
 /* ---- The scenes ---- */
 
@@ -1336,8 +1681,19 @@ static void draw_hud(void)
     static const u32 card_colours[] = {0xffff4050, 0xff40a0ff, 0xffffd030};
     for (int i = 0; i < 3; i++)
         rounded(136 + (float)(i * 11), PLAY_H + 13, 9, 7, 1.5f, rex.keys & (1 << i) ? card_colours[i] : 0xff2a2838);
-    if (rex.power)
-        text(176, PLAY_H + 13, "X2", 1, 0xffffa62b);
+    /* The weapon in hand, the meter, and the pocket's batteries. */
+    rounded(176, PLAY_H + 4, 16, 16, 2, 0xff1e1c2a);
+    if (kit.hand >= 0)
+        draw(P_WEAPON + kit.hand, 176, PLAY_H + 4, 0);
+    text(198, PLAY_H + 4, "CHARGE", 1, 0xff9a98c0);
+    rounded(198, PLAY_H + 14, 34, 6, 1.5f, 0xff2a2838);
+    if (kit.charge)
+        rounded(198, PLAY_H + 14, 34.0f * (float)kit.charge / CHARGE, 6, 1.5f, kit.charge < 30 && steps / 15 % 2 ? 0xffffa0a0 : 0xff40e0ff);
+    for (int i = 0; i < kit.pocket; i++) {      /* small batteries */
+        rounded(237 + (float)(i * 7), PLAY_H + 12, 5, 8, 1, 0xff3a3e4a);
+        box(239 + (float)(i * 7), PLAY_H + 11, 1.4f, 1.2f, 0xffb8c2d0);
+        box(237.6f + (float)(i * 7), PLAY_H + 14, 3.8f, 1, 0xff40e0ff);
+    }
     snprintf(s, sizeof s, "LEVEL %d", level);
     text(VW - 4 - text_width(s, 1), PLAY_H + 4, s, 1, 0xff9a98c0);
     text(VW - 4 - text_width(level_name, 1), PLAY_H + 13, level_name, 1, 0xffffd447);
@@ -1387,13 +1743,14 @@ static void draw_play(void)
         float x = (float)((t->x >> 8) - ox), y = (float)((t->y >> 8) - oy);
         if (x < -64 || x > VW + 64 || y < -64 || y > PLAY_H + 64)
             continue;
-        int how = (t->face < 0 ? FLIP : 0) | (t->flash > 0 && t->flash % 2 ? WHITE : 0);
+        int how = (t->face < 0 ? FLIP : 0) | ((t->flash > 0 && t->flash % 2) || (t->frozen && t->frozen < 30 && t->frozen / 3 % 2) ? WHITE : 0);
+        int tick = t->frozen ? 0 : steps;
         switch (t->kind) {
         case WALKER:
-            draw((steps / 10) % 2 ? P_WALKER1 : P_WALKER2, x - 1, y - 2, how);
+            draw((tick / 10) % 2 ? P_WALKER1 : P_WALKER2, x - 1, y - 2, how);
             break;
         case DRONE:
-            draw((steps / 4) % 2 ? P_DRONE1 : P_DRONE2, x - 1, y - 2, how);
+            draw((tick / 4) % 2 ? P_DRONE1 : P_DRONE2, x - 1, y - 2, how);
             break;
         case TURRET:
             draw(P_TURRET, x - 2, y - 5, how);
@@ -1407,7 +1764,8 @@ static void draw_play(void)
             break;
         case ITEM: {
             float bob = t->state == 1 ? ((steps / 8 + i) % 4 == 0 ? -1 : 0) : 0;
-            int id = t->item == 's' ? P_SODA : t->item == 'p' ? P_PIZZA : t->item == '*' ? P_FLOPPY : t->item == 'G' ? P_BLASTER
+            int id = t->item == 's' ? P_SODA : t->item == 'p' ? P_PIZZA : t->item == '*' ? P_FLOPPY : t->item == '+' ? P_BATTERY
+                   : t->item >= '1' && t->item <= '6' ? P_WEAPON + t->item - '1'
                    : t->item == 'r' ? P_CARD_R : t->item == 'b' ? P_CARD_B : P_CARD_Y;
             draw(id, x - 2, y - 2 + bob, 0);
             break;
@@ -1419,25 +1777,39 @@ static void draw_play(void)
     /* Rex. */
     if (scene != WIN && !(rex.hurt && (rex.hurt / 3) % 2 && scene == PLAY)) {
         float x = (float)((rex.x >> 8) - ox - 3), y = (float)((rex.y >> 8) - oy - 2);
-        int f = P_REX_STAND;
+        int pose = POSE_STAND;
         if (scene == DEAD)
-            f = P_REX_JUMP;
+            pose = POSE_JUMP;
         else if (rex.duck) {
-            f = P_REX_DUCK;
+            pose = POSE_DUCK;
             y = (float)((rex.y >> 8) - oy - 10);
         } else if (!rex.ground)
-            f = P_REX_JUMP;
-        else if (rex.vx) {
-            f = P_REX_RUN1 + (rex.anim / 4) % 6;    /* six steps, 0.4 s a stride */
-        }
-        draw(f, x, y, (rex.face < 0 ? FLIP : 0) | (scene == DEAD ? UPSIDE_DOWN : 0));
-        if (rex.cool > 8 && scene == PLAY)   /* the muzzle flash */
-            draw(P_FLASH, rex.face > 0 ? x + 15 : x - 5, rex.duck ? y + 15 : y + 10, 0);
+            pose = POSE_JUMP;
+        else if (rex.vx)
+            pose = POSE_RUN + (rex.anim / 4) % 6;  /* six steps, 0.4 s a stride */
+        draw(P_REX + (kit.hand + 1) * POSES + pose, x, y, (rex.face < 0 ? FLIP : 0) | (scene == DEAD ? UPSIDE_DOWN : 0));
+        if (kit.hand >= 0 && weapons[kit.hand].how == STRAIGHT && rex.cool > weapons[kit.hand].cool - 3 && scene == PLAY)
+            draw(P_FLASH, rex.face > 0 ? x + 15 : x - 5, rex.duck ? y + 15 : y + 10, 0);   /* the muzzle flash */
     }
     /* Shots, bolts, sparks, points. */
-    for (int i = 0; i < MAX_SHOTS; i++)
-        if (shots[i].on)
-            draw(P_SHOT, (float)((shots[i].x >> 8) - ox - 1), (float)((shots[i].y >> 8) - oy - 2), shots[i].vx < 0 ? FLIP : 0);
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        const struct shot *s = &shots[i];
+        if (!s->on)
+            continue;
+        static const int pics[WEAPONS] = {[KEYTAR] = P_WAVE, [DEBUGGER] = P_BEAM, [GEL] = P_GEL_POT};
+        int id = s->timer ? P_GEL_SPLAT : pics[s->weapon];
+        int how = (s->vx < 0 ? FLIP : 0) | (s->timer && s->timer < 16 && s->timer / 2 % 2 ? WHITE : 0);
+        draw_centred(id, (float)((s->x >> 8) - ox), (float)((s->y >> 8) - oy), 1, how);
+    }
+    for (int i = 0; i < MAX_ARCS; i++)
+        if (arcs[i].life > 0)
+            zap(&arcs[i], ox, oy);
+    if (ring_time)
+        ring((float)(ring_x - ox), (float)(ring_y - oy), (float)(ring_time * RING_REACH / 24), 3,
+             (u32)((24 - ring_time) * 9) << 24 | 0xff3fa0);
+    for (int i = 0; i < MAX_FX; i++)
+        if (fxs[i].life > 0)
+            draw_centred(fxs[i].pic, (float)(fxs[i].x >> 8) - (float)ox, (float)(fxs[i].y >> 8) - (float)oy, fxs[i].k, 0);
     for (int i = 0; i < MAX_BOLTS; i++)
         if (bolts[i].on)
             draw(P_BOLT, (float)((bolts[i].x >> 8) - ox - 1), (float)((bolts[i].y >> 8) - oy - 1), 0);
@@ -1456,6 +1828,8 @@ static void draw_play(void)
         rounded(130, 26, 130, 7, 2, 0xff16121c);
         rounded(131, 27, (float)(boss->hp * 128 / 40), 5, 1.6f, 0xffff2f45);
     }
+    if (flash_time)
+        shade(0, 0, VW, PLAY_H, 0xffffffff, flash_time * 18);
     draw_speech();
     draw_hud();
     if (scene == CLEAR) {
@@ -1467,7 +1841,7 @@ static void draw_play(void)
     }
     if (scene == BOSS_DOWN && scene_time < 180) {
         shade(0, 50, VW, 50, 0xff000000, 170);
-        centred(62, "MEGA-P_MECH DOWN!", 2, 0xffffd447);
+        centred(62, "MEGA-MECH DOWN!", 2, 0xffffd447);
     }
     if (paused) {
         shade(0, 70, VW, 36, 0xff000000, 170);
@@ -1487,7 +1861,7 @@ static void draw_title(void)
     centred(84, "EVERY ROBOT IN TOWN TO EVIL.", 1, 0xffe0dcf0);
     centred(98, "GOOD THING REX ROCKET IS IN TOWN.", 1, 0xffffd447);
     /* Rex, big, and a walker for him to sort out. */
-    draw_at(P_REX_STAND, 6, 124, 2, 0);
+    draw_at(P_REX + (1 + KEYTAR) * POSES + POSE_STAND, 6, 124, 2, 0);
     draw_at((steps / 10) % 2 ? P_WALKER1 : P_WALKER2, 276, 156, 2, FLIP);
     box(0, PLAY_H, VW, VH - PLAY_H, 0xff16121c);
     if ((steps / 30) % 2)
@@ -1566,6 +1940,7 @@ static void new_game(void)
     score = 0;
     level = 1;
     paused = false;
+    kit = (struct kit){0, -1, CHARGE, 0};
     start_level();
 }
 
@@ -1583,6 +1958,19 @@ static void input(int k)
     }
     if (paused)
         return;
+    /* 1 to 6 take a weapon in hand, if found; Tab goes to the next one. */
+    if (scene == PLAY && ((k >= '1' && k < '1' + WEAPONS) || k == GS_KEY_TAB) && kit.found) {
+        int w = k == GS_KEY_TAB ? kit.hand : k - '1';
+        if (k == GS_KEY_TAB)
+            do
+                w = (w + 1) % WEAPONS;
+            while (!(kit.found & 1 << w));
+        if (kit.found & 1 << w && w != kit.hand) {
+            kit.hand = w;
+            FX(shove);
+        }
+        return;
+    }
     bool go = k == ' ' || k == GS_KEY_RETURN || k == 'z' || k == 'Z';
     if (scene == TITLE && go)
         new_game();

@@ -89,6 +89,45 @@ int  hal_pointer_image(const u32 *pixels, u32 hot_x, u32 hot_y);   /* 0, or -1 *
 int  hal_pointer_move(u32 x, u32 y);                                /* where the hot spot is */
 void hal_pointer_hide(void);
 
+/* ---- GPU: the graphics card's 3D engine (docs/gpu-spec.md) ----
+ * The kernel's side only: contexts, pictures and passing command lists
+ * on. The lists are written by Foundry in userland, in the card's own
+ * language; nothing here reads them. Each board has its own driver
+ * (qemu-virt: virtio-gpu with virgl; the Pi: V3D, later). */
+#define HAL_GPU_NONE   0
+#define HAL_GPU_VIRGL  1
+#define HAL_GPU_V3D    2
+
+#define HAL_GPU_BGRX   1            /* the same numbers as GS_GPU_BGRX... */
+#define HAL_GPU_BGRA   2
+#define HAL_GPU_DRAW_FROM 1         /* ...and GS_GPU_DRAW_FROM, GS_GPU_DRAW_INTO */
+#define HAL_GPU_DRAW_INTO 2
+
+struct hal_gpu_picture {
+    u32 width, height, row_bytes, format, use;
+    u64 first;                      /* bytes into the first page where the dots start */
+    const u64 *pages;               /* the memory, one physical page address each */
+    u64 page_count;
+    void *work;                     /* room the driver may use while making it: */
+    u64 work_bytes;                 /* 16 bytes a page (HAL_GPU_WORK) */
+};
+#define HAL_GPU_WORK(page_count) ((page_count) * 16)
+
+/* Which kind of GPU there is (HAL_GPU_NONE if none: then nothing below
+ * is called). Call after hal_screen_find. */
+u32  hal_gpu_kind(void);
+/* Contexts: ctx is 1 and up, chosen by the kernel. */
+int  hal_gpu_context(u32 ctx, bool make);
+/* Make picture `id` (chosen by the kernel, never reused soon) for
+ * context ctx, or drop it. */
+int  hal_gpu_picture(u32 ctx, u32 id, const struct hal_gpu_picture *p);
+int  hal_gpu_picture_drop(u32 ctx, u32 id);
+/* Copy an area between memory and the GPU's copy of a picture. */
+int  hal_gpu_upload(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h);
+int  hal_gpu_download(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h);  /* waits */
+/* Pass a command list on (the kernel's copy). finish: wait for the GPU. */
+int  hal_gpu_submit(u32 ctx, const void *list, u32 bytes, bool finish);
+
 /* ---- Input: keyboards, mice and tablets ----
  * Each board turns its own devices' events into these, so nothing above
  * changes on the Pi. Keys are USB key numbers (HID usage codes, page 7):

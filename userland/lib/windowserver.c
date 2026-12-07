@@ -66,6 +66,70 @@ int gs_borrow_screen(int box, const char *box_name, u32 how, struct gs_screen_in
     return gs_screen_open(info);
 }
 
+/* ---- Borrowing a picture (CLI mode's GS/Term, which runs as the
+ * person: windowserver.h, WINDOWSERVER_SHOW_PICTURE) ---- */
+
+/* Waits up to `ms` for a letter of `kind` from the system. */
+static int wait_for(int box, u32 kind, u64 ms)
+{
+    u64 until = gs_uptime() + ms;
+    for (;;) {
+        u64 now = gs_uptime();
+        if (now >= until)
+            return GS_ERR_NO_MESSAGE;
+        struct gs_message m;
+        int len = gs_box_collect(box, &m, until - now);
+        if (len < 0)
+            return len;
+        u32 k;
+        if (len < (int)sizeof(k) || !(m.from_who & GS_WHO_SYSTEM))
+            continue;
+        memcpy(&k, m.data, sizeof(k));
+        if (k == kind)
+            return GS_OK;
+    }
+}
+
+int gs_borrow_picture(int box, const char *box_name, struct gs_screen_info *info)
+{
+    int err = gs_display_size(info);
+    if (err)
+        return err;                            /* GS_ERR_NOT_FOUND: no screen */
+    int server = gs_box_owner(WINDOWSERVER_BOX);
+    if (server <= 0)
+        return GS_ERR_NOT_FOUND;
+    struct gs_share_info pic;
+    int s = gs_share_make((u64)info->width * info->height * 4, &pic);
+    if (s < 0)
+        return s;
+    if ((err = gs_share_give(s, server, GS_SHARE_READ_ONLY)) != GS_OK) {
+        gs_share_drop(s);
+        return err;
+    }
+    struct windowserver_message ask;
+    memset(&ask, 0, sizeof(ask));
+    ask.kind = WINDOWSERVER_LEND_SCREEN;
+    ask.how = WINDOWSERVER_SHOW_PICTURE;
+    ask.share = s;
+    strlcpy(ask.box, box_name, sizeof(ask.box));
+    if ((err = gs_box_post(WINDOWSERVER_BOX, &ask, sizeof(ask))) == GS_OK)
+        err = wait_for(box, WINDOWSERVER_LENT, LENT_WAIT_MS);
+    if (err) {
+        gs_share_drop(s);
+        return err == GS_ERR_NO_MESSAGE ? GS_ERR_BUSY : err;
+    }
+    info->pixels = pic.address;
+    info->row_bytes = info->width * 4;
+    return GS_OK;
+}
+
+int gs_show_picture(int box, u32 x, u32 y, u32 width, u32 height)
+{
+    struct ws_picture_show m = { WINDOWSERVER_PICTURE_SHOW, x, y, width, height };
+    int err = gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+    return err ? err : wait_for(box, WINDOWSERVER_PICTURE_SHOWN, 1000);
+}
+
 /* ---- Windows: the program's side ---- */
 
 static int server_task(void)

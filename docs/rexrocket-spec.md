@@ -1,6 +1,6 @@
 # Rex Rocket: game spec
 
-7 Dec 2026 · **Draft 2**, Paul's decisions from his first play. **Build steps 1 and 1b built** (7 Dec): pushing, level 1 reworked, the test harness and the level checker; then smooth SVG art filling the window. Waiting for Paul to play it.
+7 Dec 2026 · **Draft 2**, Paul's decisions from his first play. **Build steps 1, 1b and 2 built** (7 Dec): pushing, level 1 reworked, the test harness and the level checker; smooth SVG art filling the window; then six weapons and the battery meter. Waiting for Paul to play step 2.
 
 A side-scrolling platformer in the spirit of the early 90s shareware games (Duke Nukem, Commander Keen). Our own game: our own hero, villain, robots, city, art and music.
 
@@ -9,7 +9,7 @@ Marked **(to check)**: guesses Paul may want to change. Marked **(Paul writes)**
 ## What changed from draft 1
 
 - Draft 1 couldn't be finished: level 1 had a crate on the edge of a building, a wall 3 tiles high, and Rex can only jump 2. Now crates can be **pushed**, and every climb is checked for it.
-- No gun. Three **nerdy weapons**, one found in each of levels 1 to 3.
+- No gun. Six **nerdy weapons**, running on one battery meter.
 - **Chips and disks** build a **hacking machine** over the game. Each level ends with a **hack** at the exit.
 - **Shrapnel**, Rex's wrist computer, briefs him and gives tips.
 - **Easter eggs:** band stickers on Shrapnel's case, and **Maddox Grim's record shop** hidden in every level.
@@ -35,7 +35,7 @@ Shown on the title screen.
 | Left / Right (or A / D) | Run. Into a crate: push it |
 | Z, Space or Up (or W) | Jump. Hold for a higher jump |
 | X (or J) | Fire |
-| 1, 2, 3 or Tab | Change weapon |
+| 1 to 6, or Tab | Take a weapon found in hand; Tab goes to the next |
 | Down (or S) | Duck. Also drops through a ledge |
 | Up at a door | Go in: the exit terminal, or the record shop |
 | Up by Maddox | Talk to him |
@@ -72,7 +72,7 @@ Push-only boxes make it easy to get stuck: any box Rex can get round, he can pus
 
 ## Weapons
 
-Rex starts each new game with nothing. Each weapon is found in its own level and kept for the rest of the game.
+Rex starts each new game with nothing. Each weapon is found once and kept for the rest of the game.
 
 | Weapon | Found in (for now) | Range | Does |
 |---|---|---|---|
@@ -90,11 +90,36 @@ Rex starts each new game with nothing. Each weapon is found in its own level and
 
 - **The Arc Glove moves stacks** (Paul, 7 Dec): its spark knocks the top crate off a stack, so a stack can be taken apart.
 - **Where each is found** waits for the full set of levels: Paul wants at least 20 in time. **(to decide)**
-- **Designs** (7 Dec): `tools/rexrocket/weapons.py`, each weapon to pick up (16 by 16), in Rex's hand, and what it fires, all SVG at game size. Its sheet: `build/rexrocket/draft2/art/weapons.png`. Rex's arm now holds whatever it's given (`rex_top(held=...)`), with the hand at 0 0. Waiting for Paul's notes.
+- **Designs** (7 Dec, Paul: "looks great"): `tools/rexrocket/weapons.py`, each weapon to pick up (16 by 16), in Rex's hand, and what it fires, all SVG at game size. Its sheet: `build/rexrocket/draft2/art/weapons.png`. Rex's arm holds whatever it's given (`rex_top(held=...)`), with the hand at 0 0.
 
-- Before the Keytar is found, Rex can't fire. Level 1's start has no robots until after the Keytar. **(to check)**
-- The bar shows the weapon in hand.
+- Before a weapon is found, Rex can't fire. Weapons are kept from level to level; dying puts back what he had when the level began.
+- The bar shows the weapon in hand, the charge meter, and the batteries in his pocket.
 - Breaking cracked walls and wooden crates works with any weapon.
+
+### Charge and batteries
+
+Paul's rules (7 Dec): no ammo. Weapons run on charge, and batteries top it up.
+
+- **One battery meter** for every weapon (Paul's pick). Each shot takes a bite; the bigger the weapon, the bigger the bite.
+- **The Keytar never uses charge**, so running flat can never leave Rex stuck (with "any weapon breaks walls and crates", that keeps "No dead ends" true).
+- **A battery** (`+`) fills the meter. If it's already full, the battery goes in his **pocket** (up to 3), and a pocketed one is used as soon as a shot needs it.
+- **Every robot drops a battery** when it blows up (Paul's idea), and wooden crates sometimes hold one.
+- Flat, with an empty pocket: a click, and "OUT OF JUICE." **(to check: the sound)**
+
+| Weapon | How it fires | Wait between shots | Charge | Damage |
+|---|---|---|---|---|
+| Keytar | Straight, fast | 0.18 s | none | 1 |
+| Arc Glove | A spark, up to 5 tiles ahead, then on to 2 more robots within 3½ tiles | 0.27 s | 6 | 1 each |
+| Debugger | Straight, slow; "SYNTAX ERROR" on a hit | 0.67 s | 10 | 3 |
+| Hair Gel | Lobbed; sticks to a wall or a robot; goes off after 0.75 s, reaching about 1½ tiles | 0.5 s | 12 | 3 |
+| Flash Cam | Every robot on screen stops for 2 s (the boss, ⅔ s), harmless while stopped | 1 s | 30 | 0 |
+| Boombox | A ring 4½ tiles round Rex; knocks walkers back | 1.5 s | 25 | 1 |
+
+All **(to check)** once played. One table in the code (`weapons[]`): a new weapon is a new row and, if it fires in a new way, one more case.
+
+- **With no robot in reach, the Arc Glove's spark strikes the first solid tile**: a crate with more on top knocks the top one off, away from Rex; otherwise it hits the tile like any shot.
+- **For playing step 2 only**, all six are at the start of level 1 (the Keytar on the floor, the rest just above it), until where each is found is decided.
+- Not yet: the Keytar's notes walking up a riff, and sounds of their own for the new weapons (they borrow the game's effects for now). **(to do)**
 
 ## The hacking machine
 
@@ -217,7 +242,7 @@ Big, shaded pictures of the characters, to show them off and show what GS/OS can
 
 Four levels for now; Paul wants at least 20 in time. Text files in the package (`Levels/1.txt` to `4.txt`), editable in GS Edit. Up to 200 tiles wide by 40 tall.
 
-1. **Downtown.** Streets and rooftops. The Keytar. Walkers and drones. Reworked for step 1, with Rex unarmed: the overpass (a steel box to push to the first building), rooftops over acid, ledges up to the red key, the red door, the tunnel (the second box), and a stack up to the pizza. No cracked walls on the way, since there's no weapon yet. The Keytar's place comes at step 2.
+1. **Downtown.** Streets and rooftops. The Keytar. Walkers and drones. Reworked for step 1, with Rex unarmed: the overpass (a steel box to push to the first building), rooftops over acid, ledges up to the red key, the red door, the tunnel (the second box), and a stack up to the pizza. No cracked walls on the way. For playing step 2, all six weapons sit at the start ("Weapons").
 2. **The Sewers.** Acid, ledges, turrets. The Arc Glove.
 3. **Robot Factory.** Belts, spikes, all three key cards. The Debugger.
 4. **Sprocket Tower.** A climb, the boss, then the mainframe.
@@ -247,7 +272,8 @@ DOWNTOWN              <- line 1: the level's name
 | `p` | Pizza: full health |
 | `c` | Chip |
 | `*` | Disk |
-| `!` | This level's weapon |
+| `1` to `6` | A weapon: Keytar, Arc Glove, Debugger, Hair Gel, Flash Cam, Boombox |
+| `+` | A battery |
 | `@` | Rex starts here (one) |
 | `E` | Exit terminal (one; level 4's appears when the boss falls) |
 | `M` | Record shop door (one) |
@@ -265,7 +291,7 @@ A level the game can't read shows "Bad level file" and the line, rather than cra
 | Turret | 3 | 200 | Fires along its row every 1.5 s when Rex is in front of it |
 | Mega-Mech | 40 | 5,000 | Stomps side to side, fires a spread, jumps when hit hard. Dr Sprocket in a glass dome |
 
-Weapon power: Keytar 1, Arc Glove 1 to each robot in the chain, Debugger 3. **(to check)**
+Weapon damage: "Charge and batteries".
 
 Touching a robot takes a pip; then Rex flashes and can't be hurt for 1.2 s.
 
@@ -293,11 +319,12 @@ In `tools/rexrocket/`, on Linux. Both #include the real `rexrocket.c` against th
 
 - **`harness.c`** plays the game from a script: hold keys, run steps, check where Rex and the tiles are, save pictures. Runs under the address and undefined-behaviour checkers. Scripts and small test levels are in `tests/`.
 - **`levelcheck.c`** explores a level as a player could, using the game's own `step_rex` for every move: walks, jumps of every height and length, running jumps, dropping through ledges, pushing crates. A state is where Rex stands, his key cards, and the map (crates move, doors open). It reports anything that can't be reached, and every dead end, one line per layout of crates.
-- **`sprites.py`** writes the game's 69 pictures to `disk/rexrocket/sprites/`; the Makefile puts them in the package. The harness draws with them and Ink, so `shot name w h` saves the real game at any window size (after `make`, which builds the font).
+- **`sprites.py`** writes the game's tiles, robots, pick-ups and backdrops, and with `weapons.py` Rex in every pose with each weapon and what they fire (135 pictures), to `disk/rexrocket/sprites/`; the Makefile puts them in the package. The harness draws with them and Ink, so `shot name w h` saves the real game at any window size (after `make`, which builds the font).
 - The pixel art sheet (`artsheet.c`, `rexrocket/art.h`) was retired with step 1b. Its pictures are still in `build/rexrocket/draft2/art/`.
 - **`run.sh`**, from the top of the tree: builds both, runs the tests (test level 2 has a dead end on purpose and must fail), then checks the reworked levels. Level 1 takes about a second.
+- **`tests/weapons.txt`**, on test level 4: each weapon on robots, walls and crates, the meter, the pocket, and the keys.
 
-Not checked yet: weapons (cracked walls, breaking crates), robots and health. They come in with the steps that add them.
+Not checked yet: the level checker doesn't use weapons, robots or health. They come in when levels need them.
 
 ## Build order
 
@@ -307,7 +334,7 @@ So each piece can be played before the next:
    - Close-ups (7 Dec): Rex, Shrapnel, Maddox, the stickers and the Reapers poster, as shaded SVGs ("Close-ups"). Waiting for Paul's notes.
    - First art for the rest (7 Dec): Shrapnel's face, Maddox and his tricorn, the three weapons, their shots, the shop door, and drafts of the briefing, the sticker close-up and the shop. Drawn as pixel art, retired with 1b; each comes back as SVG with the step that uses it (2, 4 and 6).
    - **1b, smooth art** (7 Dec): every picture redrawn as SVG, filling the window, text in Ada.64 ("Screen"). Tested in QEMU at 960 by 600 and zoomed to the full screen. Waiting for Paul to play.
-2. The weapons. **Designs drawn 7 Dec**, waiting for Paul's notes; then the code.
+2. The weapons, charge and batteries. **Built 7 Dec**, waiting for Paul to play. Not yet: the level checker doesn't use weapons (no level needs one yet; it learns them when levels use cracked walls).
 3. Chips, disks, the machine and the bar.
 4. Shrapnel: briefings and tips.
 5. The four hacks.

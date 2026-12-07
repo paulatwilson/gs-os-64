@@ -5,7 +5,7 @@
  *   Tasks     Up/Down move the highlight, S stops the task (asks first)
  *   Shells    Return switches to it, N opens a new one, S stops it and
  *             everything running in it (asks first)
- *   Activity  CPU, memory and disk
+ *   Activity  CPU, GPU, memory and disk
  * Tab, or Left and Right, change tabs; Esc closes. It sees what its user
  * may see: admins see everything, others their own programs. The screen
  * underneath is put back as it was afterwards.
@@ -35,14 +35,17 @@ static int shell_count, front;
 static u64 last_ticks[64], last_total, last_idle;
 static u64 cpu_used[64];
 static u64 cpu_percent;
+static bool has_gpu;
+static u64 last_gpu_us, gpu_percent;
 
 static int switch_to;        /* a console to bring to the front, or 0 */
 
 /* The window and its controls */
 static tb_window *win;
 static tb_control *tabs, *task_list, *shell_list;
-static tb_control *cpu_bar, *memory_bar, *disk_bar;
-static tb_control *activity[6], *activity_names[6];   /* the Activity tab */
+#define ACTIVITY 7
+static tb_control *cpu_bar, *gpu_bar, *memory_bar, *disk_bar;
+static tb_control *activity[ACTIVITY], *activity_names[ACTIVITY];   /* the Activity tab */
 
 static void refresh_data(void)
 {
@@ -62,6 +65,19 @@ static void refresh_data(void)
     }
     for (int i = 0; i < count; i++)
         last_ticks[tasks[i].id % 64] = tasks[i].ticks;
+
+    /* GPU: the share of the time it spent on programs' work. */
+    struct gs_gpu_info gi;
+    has_gpu = gs_gpu_info(&gi) == GS_OK;
+    if (has_gpu) {
+        u64 span_us = span * (1000000 / 100);       /* ticks are 100 a second */
+        if (last_total && span_us) {
+            gpu_percent = (gi.busy_us - last_gpu_us) * 100 / span_us;
+            if (gpu_percent > 100)
+                gpu_percent = 100;
+        }
+        last_gpu_us = gi.busy_us;
+    }
 
     /* Shells: each open console, its shell (the first task called
      * "shell" on it) and the newest other program there. */
@@ -115,17 +131,18 @@ static void refresh_data(void)
     struct gs_volume_info v;
     gs_volume(&v);
     tb_set_value(cpu_bar, (int)cpu_percent);
+    tb_set_value(gpu_bar, (int)gpu_percent);
     tb_set_value(memory_bar, (int)((si.memory_total - si.memory_free) * 100 / si.memory_total));
     tb_set_value(disk_bar, v.total_bytes ? (int)((v.total_bytes - v.free_bytes) * 100 / v.total_bytes) : 0);
     char b[80];
     snprintf(b, sizeof(b), "%lu MB of %lu MB", si.memory_free >> 20, si.memory_total >> 20);
-    tb_set_text(activity[3], b);
-    snprintf(b, sizeof(b), "%lu MB of %lu MB", v.free_bytes >> 20, v.total_bytes >> 20);
     tb_set_text(activity[4], b);
+    snprintf(b, sizeof(b), "%lu MB of %lu MB", v.free_bytes >> 20, v.total_bytes >> 20);
+    tb_set_text(activity[5], b);
     u64 up = si.ticks / 100;
     snprintf(b, sizeof(b), "%luh %02lum %02lus, %u tasks", up / 3600, (up / 60) % 60, up % 60,
              si.task_count);
-    tb_set_text(activity[5], b);
+    tb_set_text(activity[6], b);
 }
 
 static void build_window(void)
@@ -138,21 +155,24 @@ static void build_window(void)
     static const int shell_widths[] = { 11, 21, 0 };
     shell_list = tb_new_list(win, 0, 0, LIST_ROWS, WIDTH, "Shell|Running|", shell_widths);
 
-    static const char *const labels[6] = { "CPU", "Memory", "Disk", "Memory free:", "Disk free:", "Up for:" };
-    static const int label_rows[6] = { 0, 1, 2, 4, 5, 6 };
-    for (int i = 0; i < 6; i++) {
+    static const char *const labels[ACTIVITY] = { "CPU", "GPU", "Memory", "Disk",
+                                                  "Memory free:", "Disk free:", "Up for:" };
+    static const int label_rows[ACTIVITY] = { 0, 1, 2, 3, 5, 6, 7 };
+    for (int i = 0; i < ACTIVITY; i++) {
         activity_names[i] = tb_new_label(win, label_rows[i], 1, 13, labels[i]);
-        if (i >= 3)
+        if (i >= 4)
             tb_set_colour(activity_names[i], TB_GREY);
     }
     cpu_bar = tb_new_bar(win, 0, 14, 26);
-    memory_bar = tb_new_bar(win, 1, 14, 26);
-    disk_bar = tb_new_bar(win, 2, 14, 26);
-    for (int i = 3; i < 6; i++)
+    gpu_bar = tb_new_bar(win, 1, 14, 26);
+    memory_bar = tb_new_bar(win, 2, 14, 26);
+    disk_bar = tb_new_bar(win, 3, 14, 26);
+    for (int i = 4; i < ACTIVITY; i++)
         activity[i] = tb_new_label(win, label_rows[i], 14, WIDTH - 14, "");
     activity[0] = cpu_bar;
-    activity[1] = memory_bar;
-    activity[2] = disk_bar;
+    activity[1] = gpu_bar;
+    activity[2] = memory_bar;
+    activity[3] = disk_bar;
 }
 
 /* Shows the controls for one tab. */
@@ -165,9 +185,10 @@ static void show_view(int v)
     tb_set_title(win, title);
     tb_show_control(task_list, v == VIEW_TASKS);
     tb_show_control(shell_list, v == VIEW_SHELLS);
-    for (int i = 0; i < 6; i++) {
-        tb_show_control(activity[i], v == VIEW_ACTIVITY);
-        tb_show_control(activity_names[i], v == VIEW_ACTIVITY);
+    for (int i = 0; i < ACTIVITY; i++) {
+        bool show = v == VIEW_ACTIVITY && (i != 1 || has_gpu);   /* no GPU, no GPU bar */
+        tb_show_control(activity[i], show);
+        tb_show_control(activity_names[i], show);
     }
     tb_set_key_bar(win, v == VIEW_TASKS  ? "Up/Down Move  S Stop  Tab Shells  Esc Close"
                       : v == VIEW_SHELLS ? "Return Switch  N New  S Stop  Tab  Esc"

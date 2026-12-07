@@ -90,10 +90,18 @@ static u8 mirror[MIRROR];
 static u32 mirror_head, mirror_tail;
 static volatile int mirror_owner;      /* task id, 0 = none */
 static bool mirror_lost;
+/* GS/Term runs as the person (question 89): login names it as the
+ * terminal (GS_CONSOLE_TERMINAL), and then it gets only what the
+ * person's own consoles show, never console 0's (the system's). */
+static bool mirror_person;
+static gs_id mirror_uid;
 static volatile bool size_fixed;       /* GS/Term has said the size */
 
-/* Windows. A system program (GS/Term) may give a shell console a window
- * of its own (GS_CONSOLE_SET_SIZE naming the console). From then on that
+/* Windows. GS/Term may give a shell console a window of its own
+ * (GS_CONSOLE_SET_SIZE naming the console). It runs as the person the
+ * console belongs to (desktop-spec, question 89), so these calls are
+ * allowed for the system and for the console's owner, and only the
+ * program holding the window may read its copy or type into it. From then on that
  * console has its own size, and everything printed on it is copied for
  * that program alone (GS_CONSOLE_MIRROR naming it), in front or not;
  * nothing waits for the front. Keys are typed into it by name
@@ -145,6 +153,8 @@ static void put(char ch)
         hal_console_putc(ch);
     if (!mirror_owner || mirror_lost)
         return;
+    if (mirror_person && !(front > 0 && cons[front].open && gs_id_same(&cons[front].owner, &mirror_uid)))
+        return;                        /* not the person's console */
     u32 next = (mirror_head + 1) % MIRROR;
     if (next == mirror_tail) {
         mirror_lost = true;
@@ -622,6 +632,7 @@ void console_release_for(int id)
         focus = 0;
     if (mirror_owner == id) {
         mirror_owner = 0;
+        mirror_person = false;
         size_fixed = false;
     }
     for (int c = 0; c < GS_CONSOLES; c++) {
@@ -728,6 +739,26 @@ static void win_restart(int c)
 static int named_console(u64 arg2)
 {
     return (int)(arg2 >> 32) - 1;
+}
+
+/* May p use console c's window calls? The system, or its owner. */
+static bool owns_console(struct process *p, int c)
+{
+    return is_system(p) || (cons[c].open && gs_id_same(&cons[c].owner, &p->real_uid));
+}
+
+/* A terminal (a console's window, or the mirror's reader) ends with its
+ * shells, so it isn't asked to quit (process.c, GS_QUIT_ASK). */
+bool console_terminal(int task)
+{
+    if (!task)
+        return false;
+    if (mirror_owner == task)
+        return true;
+    for (int c = 1; c < GS_CONSOLES; c++)
+        if (cons[c].open && cons[c].win_owner == task)
+            return true;
+    return false;
 }
 
 /* Reads console c's window copy for its owner (GS_CONSOLE_MIRROR). */
@@ -911,15 +942,17 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         return size_query();
 
     case GS_CONSOLE_MIRROR: {         /* (buffer, length) -> bytes */
-        if (!system)
-            return GS_ERR_DENIED;
         if (arg2 >> 32) {             /* (buffer, length | (console + 1) << 32): its window's copy */
             int c = named_console(arg2);
             if (c <= 0 || c >= GS_CONSOLES)
                 return GS_ERR_NOT_FOUND;
+            if (!owns_console(p, c))
+                return GS_ERR_DENIED;
             return win_read(p, c, arg, arg2 & 0xffffffffu);
         }
         int me = task_current()->id;
+        if (!system && mirror_owner != me)
+            return GS_ERR_DENIED;           /* only the terminal login named */
         u8 chunk[256];
         u64 got = 0;
         flags = irq_save();
@@ -956,13 +989,13 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
     }
 
     case GS_CONSOLE_SET_SIZE:         /* (rows << 16 | columns), 0 = ask again */
-        if (!system)
-            return GS_ERR_DENIED;
         if (arg2 >> 32) {             /* (size, (console + 1) << 32): its window; 0 = no window */
             int c = named_console(arg2), me = task_current()->id;
             u32 rows = GS_SIZE_ROWS(arg), cols = GS_SIZE_COLUMNS(arg);
             if (c <= 0 || c >= GS_CONSOLES)
                 return GS_ERR_NOT_FOUND;
+            if (!owns_console(p, c))
+                return GS_ERR_DENIED;
             if (arg && (rows < 2 || rows >= 1000 || cols < 10 || cols >= 1000))
                 return GS_ERR_BAD_CALL;
             flags = irq_save();
@@ -994,6 +1027,8 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
             irq_restore(flags);
             return r;
         }
+        if (!system && mirror_owner != task_current()->id)
+            return GS_ERR_DENIED;           /* the system, or the terminal */
         if (arg) {
             u32 rows = GS_SIZE_ROWS(arg), cols = GS_SIZE_COLUMNS(arg);
             if (rows < 2 || rows >= 1000 || cols < 10 || cols >= 1000)
@@ -1006,14 +1041,16 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         return GS_OK;
 
     case GS_CONSOLE_TYPE: {           /* (buffer, length): keys from the keyboard */
-        if (!system)
-            return GS_ERR_DENIED;
         int to = named_console(arg2);   /* length | (console + 1) << 32: into that one */
         u64 len = arg2 & 0xffffffffu;
         if (len > 256)
             return GS_ERR_TOO_BIG;
         if (to >= 0 && (to == 0 || to >= GS_CONSOLES || !cons[to].open))
             return GS_ERR_NOT_FOUND;
+        /* The front console's keys are the system's (the window server);
+         * a window's, its owner's program that holds the window. */
+        if (!system && (to < 0 || !owns_console(p, to) || cons[to].win_owner != task_current()->id))
+            return GS_ERR_DENIED;
         u8 keys[256];
         if (copy_from_user(p, keys, arg, len))
             return GS_ERR_BAD_ADDRESS;
@@ -1083,6 +1120,27 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         }
         irq_restore(flags);
         return GS_OK;
+    }
+
+    case GS_CONSOLE_TERMINAL: {       /* (task): login names CLI mode's GS/Term */
+        if (!system)
+            return GS_ERR_DENIED;
+        struct task *t = task_find((int)arg);
+        if (!t || !t->proc || !task_alive((int)arg))
+            return GS_ERR_NO_TASK;
+        flags = irq_save();
+        if (mirror_owner && mirror_owner != (int)arg && task_alive(mirror_owner)) {
+            r = GS_ERR_BUSY;
+        } else {
+            mirror_owner = (int)arg;
+            mirror_person = !is_system(t->proc);
+            mirror_uid = t->proc->real_uid;
+            mirror_head = mirror_tail = 0;
+            mirror_lost = false;
+            redraw_wanted = true;           /* it starts with the front console drawn */
+        }
+        irq_restore(flags);
+        return r;
     }
 
     case GS_CONSOLE_ATTACH:
