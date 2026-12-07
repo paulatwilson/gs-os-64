@@ -80,3 +80,17 @@ all later features are complete or stable.
 - **Later episodes:** compare their milestone source against the previous
   diagram, then mark what was added or changed. Do not present planned
   features as working ones.
+
+## Audit and demo rehearsal
+
+The slide illustrations represent the architecture at `929dbec`; the characters
+and moving paths are explanatory graphics, not interfaces in the OS. The
+diagrams simplify calls and omit details such as locks and buffer handling.
+Source checks cover the boot loader, kernel startup, exceptions and system
+calls, timer and scheduler, filesystem format, file access and the `type`
+command. A source review is not proof that every possible path works.
+
+An isolated copy of `929dbec` was built and booted in QEMU with a fresh disk.
+First-time setup and login worked; `help`, `online`, `cat -v`, `create`,
+`prefix`, `home`, Ctrl-T, Tab for Activity and Esc were exercised. This is a
+rehearsal of those interactions, not a full system test.

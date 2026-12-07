@@ -35,9 +35,9 @@ had to understand along the way.”
 
 ## 4 · The design
 
-“GS/OS 64 has its own boot loader, kernel and filesystem. The kernel handles
-things like memory, scheduling and access to files. Programs such as login,
-the shell and the commands run separately from it.”
+“GS/OS 64 has its own boot loader, kernel and filesystem. The kernel has
+plenty to keep it busy: memory, scheduling and file access, for a start.
+Login, the shell and the commands run as separate programs.”
 
 ## 5 · The building blocks
 
@@ -59,7 +59,7 @@ future target.”
 
 ## 7 · Starting the system
 
-“Here’s the path from boot to the command line. The boot loader mounts the
+“Let’s see how we get from boot to a prompt. The boot loader mounts the
 GS/OS filesystem, finds `System/kernel`, loads it into memory and starts it.
 
 “The kernel sets up memory, interrupts and the scheduler, then mounts the
@@ -74,11 +74,14 @@ system call. The `libgs` library provides C functions for those calls.”
 
 ## 9 · Inside the kernel
 
-“The kernel handles processes, scheduling, memory and access checks. Below
-that, GSFS handles the filesystem format, while the disk driver reads and
-writes blocks. Hardware-specific code is kept in a separate layer. That
-gives the rest of the system a clearer boundary when I come to support
-another machine.”
+“Here’s Colonel Kernel’s department. The process code starts programs, and
+the scheduler decides which task runs. The memory manager keeps track of
+pages and gives each program its own address space. File access checks who
+can open what.
+
+“GSFS knows how the disk is organised; the virtio driver reads and writes
+the blocks. The hardware-specific layer keeps the QEMU board details in one
+place, which should help when I come to support another machine.”
 
 ## 10 · The timer and scheduler
 
@@ -88,14 +91,14 @@ which can save the current task’s state and switch to another task.”
 
 ## 11 · Following a file request
 
-“Let’s follow a command through the system. If I type `type` followed by a
-filename, the shell finds and starts the `type` program.
+“Let’s give one of these little files something to do. If I type `type`
+followed by a filename, the shell finds and starts the `type` program.
 
 “The program calls `gs_open` and `gs_read` through libgs. Those become system
-calls. The kernel resolves the path and checks whether the user can read it. GSFS
-looks up the file and reads its data fork; the virtio block driver reads from
-the virtual disk. The data comes back to the program, which writes it to
-standard output and the serial console.”
+calls. The kernel resolves the path and checks whether the user can read it.
+GSFS looks up the file and reads its data fork; the virtio block driver reads
+from the virtual disk. The data comes back through the kernel and libgs to
+the program, which writes it to standard output and the serial console.”
 
 ## 12–13 · The filesystem
 
@@ -153,5 +156,5 @@ the commands before recording.
    then `home` to return. Use a fresh disk or a different name if needed.
 6. **Show running tasks.** Press Ctrl-T. Use the arrow keys to move around,
    Tab for Activity, then Esc to close.
-7. **Finish.** “That’s the command-line system. Next time I’ll show you the
-   text toolbox: the menus, windows and controls used by programs.”
+7. **Finish.** “That’s the command-line system so far. Next time, we’ll look
+   at the text toolbox: menus, windows and controls for programs.”
