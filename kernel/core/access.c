@@ -125,6 +125,30 @@ int checked_lookup(struct process *p, struct gsfs *fs, const char *path, int wan
     return GS_OK;
 }
 
+static int may_pass(void *ctx, const struct gsfs_node *folder)
+{
+    return may(ctx, &folder->e, GS_PERM_READ) ? GSFS_OK : GS_ERR_DENIED;
+}
+
+int checked_find_id(struct process *p, struct gsfs *fs, const u8 id[16], int want,
+                    struct gsfs_node *out, char path[PATH_LEN])
+{
+    bool rebuilt = fs->ix_rebuilt;
+    fs->ix_rebuilt = false;
+    int err = gsfs_find_id(fs, id, out, is_admin(p) ? NULL : may_pass, p, path, PATH_LEN);
+    if (fs->ix_rebuilt)
+        kprintf("  " C_GREEN "ok" C_RESET "  Index: rebuilt, %lu items (it was wrong)\n",
+                fs->ix_items);
+    fs->ix_rebuilt |= rebuilt;
+    if (err)
+        return err;
+    if (want && !may(p, &out->e, want))
+        return GS_ERR_DENIED;
+    if (want & (GS_PERM_UPDATE | GS_PERM_DELETE))
+        return claim_busy(&out->e);    /* claims bind admins too */
+    return GS_OK;
+}
+
 int checked_parent(struct process *p, struct gsfs *fs, const char *path, int want,
                    struct gsfs_node *out)
 {

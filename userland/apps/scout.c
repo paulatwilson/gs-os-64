@@ -357,6 +357,8 @@ static void sort_by(struct scout *s, int column)
     tb_list_set_sort(s->b->list, column, s->b->descending);
 }
 
+static bool is_app(const struct gs_file_info *info);
+
 static int read_listing(struct listing *list, const char *path, int origin)
 {
     int fd = gs_open(path, GS_OPEN_READ, NULL);
@@ -368,8 +370,9 @@ static int read_listing(struct listing *list, const char *path, int origin)
     while ((result = gs_read_folder(fd, &entry)) == 1) {
         if (entry.flags & GS_FLAG_INVISIBLE)
             continue;
-        if (origin != FOLDER_ENTRY &&
-            (!(entry.flags & GS_FLAG_FOLDER) || strcmp(entry.type, "APP") != 0))
+        /* The Apps view shows apps and the folders that group them (Games),
+         * never loose files. */
+        if (origin != FOLDER_ENTRY && !(entry.flags & GS_FLAG_FOLDER))
             continue;
         if (list->count == list->room) {
             if (list->room > 0x3fffffff) {
@@ -536,8 +539,14 @@ static void take_listing(struct scout *s, const struct listing *list, const char
     char info[SCOUT_PATH + 32];
     if (path)
         snprintf(info, sizeof(info), "%d items  %s", s->b->count, path);
-    else
-        snprintf(info, sizeof(info), "%d apps", s->b->count);
+    else {
+        int apps = 0;
+        for (int i = 0; i < s->b->count; i++)
+            apps += is_app(&s->b->items[i].info);
+        int folders = s->b->count - apps;
+        snprintf(info, sizeof(info), folders ? "%d apps, %d folder%s" : "%d apps", apps, folders,
+                 folders == 1 ? "" : "s");
+    }
     tb_set_info(s->b->window, info);
 }
 
@@ -651,7 +660,10 @@ static int browse_apps(struct scout *s)
     take_listing(s, &list, NULL);
     sort_items(s, NAME, false);
     for (int i = 1; i < s->b->count; i++) {
-        if (folded_name(s->b->items[i - 1].info.name, s->b->items[i].info.name) == 0) {
+        /* Two apps with one name clash; two Games folders (yours and the
+         * shared one) don't, they just both show. */
+        if (is_app(&s->b->items[i - 1].info) && is_app(&s->b->items[i].info) &&
+            folded_name(s->b->items[i - 1].info.name, s->b->items[i].info.name) == 0) {
             s->b->items[i - 1].name_clash = true;
             s->b->items[i].name_clash = true;
         }
@@ -1829,15 +1841,20 @@ static void context_at(struct scout *s, const tb_event *e, struct browser *b,
     }
 }
 
+/* The new JumpLink takes the clicked item's name. A JumpLink made from a
+ * JumpLink points straight at the original, so it doesn't break when the
+ * first link is binned (a broken link keeps pointing at the link). */
 static int make_link(const char *target, const char *folder)
 {
+    char real[SCOUT_PATH];
+    const char *to = gs_real_path(target, real, sizeof(real)) == GS_OK ? real : target;
     for (int n = 1; n <= 999; n++) {
         char name[sizeof(((struct gs_file_info *)0)->name)], path[SCOUT_PATH];
         int len = n == 1 ? snprintf(name, sizeof(name), "%s JumpLink", path_name(target)) :
                            snprintf(name, sizeof(name), "%s JumpLink %d", path_name(target), n);
         if (len < 0 || (usize)len >= sizeof(name) || !child_path(folder, name, path))
             return GS_ERR_BAD_NAME;
-        int err = gs_jumplink(target, path);
+        int err = gs_jumplink(to, path);
         if (err != GS_ERR_EXISTS)
             return err;
     }

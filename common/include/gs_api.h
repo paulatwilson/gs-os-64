@@ -22,7 +22,7 @@ enum {
     GS_CALL_READ        = 2,    /* (fd, buf, len) -> bytes */
     GS_CALL_OPEN        = 3,    /* (path, mode [| GS_OPEN_RESOURCE], type) -> fd */
     GS_CALL_CLOSE       = 4,    /* (fd) */
-    GS_CALL_INFO        = 5,    /* (path, struct gs_file_info *) */
+    GS_CALL_INFO        = 5,    /* (path, struct gs_file_info *), or an open file's: see below */
     GS_CALL_READ_FOLDER = 6,    /* (fd, struct gs_file_info *) -> 1 item, 0 end */
     GS_CALL_CREATE      = 7,    /* (path, type, is_folder) */
     GS_CALL_DELETE      = 8,    /* (path) */
@@ -97,6 +97,19 @@ enum {
 #define GS_OPEN_READ   1
 #define GS_OPEN_WRITE  2     /* contents are replaced when the file is closed */
 #define GS_OPEN_RESOURCE 0x100 /* add to either: use the resource fork, not the data fork */
+#define GS_OPEN_BY_ID  0x200 /* add to either: the path argument points to a file's
+                                16-byte id instead; found wherever it is now, with
+                                the same access checks as its path; for writing,
+                                only a file that's there */
+
+/* ---- Where an open file is now (GS_CALL_INFO with GS_INFO_OPEN_FILE) ----
+ * (fd, struct gs_file_info *, GS_INFO_OPEN_FILE, path buffer or 0): the
+ * file found again by its id, so a move or rename since it was opened is
+ * followed. The path buffer holds GS_PATH_MAX bytes. Checked like a path:
+ * moved where the program may not look, GS_ERR_DENIED; deleted, or a new
+ * file not saved yet, GS_ERR_NOT_FOUND. */
+#define GS_INFO_OPEN_FILE 1
+#define GS_PATH_MAX     512
 
 /* ---- File flags (match the disk format) ---- */
 #define GS_FLAG_JUMPLINK   0x10
@@ -416,6 +429,7 @@ enum {
     GS_ERR_NO_MESSAGE    = -34,   /* LETTERBOX: nothing came in time */
     GS_ERR_BOX_FULL      = -35,   /* LETTERBOX: the letterbox is full */
     GS_ERR_BAD_FORMAT    = -36,   /* SOUND: the sound card can't play that kind of sound */
+    GS_ERR_LINK_LOOP     = -37,   /* JumpLinks lead round in a circle, or 32 in a row */
 };
 
 /* ---- Structures ---- */

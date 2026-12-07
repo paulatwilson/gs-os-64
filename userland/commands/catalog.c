@@ -4,6 +4,8 @@
  *                    (the size counts both forks, data and resources;
  *                    an APP package shows the total of everything in it)
  *   cat -a           include hidden files
+ *   cat -i           show each item's file id (with -v, on a line of its own)
+ * Letters go together in any order: cat -vi, cat -iva.
  *
  * Each row starts with two spaces. Before them goes a GS/Term code
  * naming the item's icon (ESC ] 6464 ; icon ; <fallback> ; <path> ST),
@@ -22,10 +24,11 @@
  *
  * Its package.info (read by the Makefile):
  *   aliases = cat
- *   description = List a folder; -v for full details, -a for hidden files
+ *   description = List a folder; -v for full details, -a for hidden files, -i for file ids
  */
 
 #include "gs.h"
+#include "gs_id.h"
 #include "accounts.h"
 #include "access_text.h"
 #include "settings.h"
@@ -109,11 +112,29 @@ static void print_block(u32 letters)
 }
 
 /* The item's icon, for GS/Term to draw in the next two cells. Not sent
- * if the path is too long for GS/Term or has control characters in it. */
+ * if the path is too long for GS/Term or has control characters in it.
+ * A JumpLink shows what it points to, as Scout does, and ",link" after the
+ * fallback asks GS/Term for the arrow badge (a broken link keeps a plain
+ * Document icon, still with the badge). */
 static void print_icon(const char *folder, const struct gs_file_info *info)
 {
     if (!folder[0])
         return;
+    bool jump = (info->flags & GS_FLAG_JUMPLINK) != 0;
+    char link[1024], target[1024];
+    struct gs_file_info resolved;
+    if (jump) {
+        path_join(link, sizeof(link), folder, info->name);
+        if (gs_real_path(link, target, sizeof(target)) == GS_OK &&
+            gs_info(target, &resolved) == GS_OK) {
+            usize cut = (usize)(path_name(target) - target);
+            if (cut) {
+                target[cut - 1] = 0;
+                folder = target;
+                info = &resolved;
+            }
+        }
+    }
     char path[1024];
     const char *fallback;
     gs_item_icon(folder, info, path, sizeof(path), &fallback);
@@ -123,7 +144,7 @@ static void print_icon(const char *folder, const struct gs_file_info *info)
     for (usize i = 0; i < n; i++)
         if ((u8)path[i] < 0x20 || path[i] == 0x7f)
             return;
-    printf("\033]6464;icon;%s;%s\033\\", fallback, path);
+    printf("\033]6464;icon;%s%s;%s\033\\", fallback, jump ? ",link" : "", path);
 }
 
 static void print_access(u32 p)
@@ -137,15 +158,20 @@ static void print_access(u32 p)
 
 int main(int argc, char **argv)
 {
-    bool verbose = false, all = false;
+    bool verbose = false, all = false, ids = false;
     const char *path = ".";
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-v") == 0)
-            verbose = true;
-        else if (strcmp(argv[i], "-a") == 0)
-            all = true;
-        else
-            path = argv[i];
+        const char *a = argv[i];
+        bool options = a[0] == '-' && a[1];
+        for (const char *c = a + 1; *c && options; c++)
+            options = *c == 'v' || *c == 'a' || *c == 'i';
+        if (!options) {
+            path = a;
+            continue;
+        }
+        verbose |= strchr(a, 'v') != NULL;
+        all |= strchr(a, 'a') != NULL;
+        ids |= strchr(a, 'i') != NULL;
     }
 
     int fd = gs_open(path, GS_OPEN_READ, NULL);
@@ -193,8 +219,14 @@ int main(int argc, char **argv)
             if (gs_readlink(link, target, sizeof(target)) == GS_OK)
                 snprintf(suffix, sizeof(suffix), " -> %s", target);
         }
+        char id[GS_ID_TEXT_SIZE];
+        gs_id_text((const gs_id *)info.id, id);
         if (!verbose) {
-            printf("  %s%-24s" C_RESET " %s%s\n", colour, info.name, info.type, suffix);
+            if (ids)
+                printf("  %s%-24s" C_RESET " %-5s " C_GREY "%s" C_RESET "%s\n", colour, info.name,
+                       info.type, id, suffix);
+            else
+                printf("  %s%-24s" C_RESET " %s%s\n", colour, info.name, info.type, suffix);
             continue;
         }
 
@@ -227,6 +259,8 @@ int main(int argc, char **argv)
         if (info.flags & GS_FLAG_INVISIBLE)
             printf(" " C_GREY "hidden" C_RESET);
         printf("%s\n", suffix);
+        if (ids)
+            printf("  " C_GREY "%s" C_RESET "\n", id);
     }
     gs_close(fd);
     if (settings)

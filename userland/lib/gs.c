@@ -205,6 +205,14 @@ int  gs_close(int fd)                          { return (int)call(GS_CALL_CLOSE,
 i64  gs_read(int fd, void *buf, u64 len)       { return call(GS_CALL_READ, (u64)fd, (u64)buf, len); }
 i64  gs_write(int fd, const void *buf, u64 len){ return call(GS_CALL_WRITE, (u64)fd, (u64)buf, len); }
 int  gs_info(const char *p, struct gs_file_info *i) { return (int)call(GS_CALL_INFO, (u64)p, (u64)i, 0); }
+int  gs_open_id(const u8 id[16], int mode)
+{
+    return (int)call(GS_CALL_OPEN, (u64)id, (u64)(mode | GS_OPEN_BY_ID), 0);
+}
+int  gs_info_open(int fd, struct gs_file_info *i, char *path)
+{
+    return (int)call4(GS_CALL_INFO, (u64)fd, (u64)i, GS_INFO_OPEN_FILE, (u64)path);
+}
 int  gs_read_folder(int fd, struct gs_file_info *i) { return (int)call(GS_CALL_READ_FOLDER, (u64)fd, (u64)i, 0); }
 int gs_real_path(const char *path, char *out, usize size)
 {
@@ -440,6 +448,7 @@ const char *gs_error_text(int err)
     case GS_ERR_NO_MESSAGE:   return "No message came";
     case GS_ERR_BOX_FULL:     return "The letterbox is full";
     case GS_ERR_BAD_FORMAT:   return "The sound card can't play that kind of sound";
+    case GS_ERR_LINK_LOOP:    return "JumpLink goes round in a circle: it leads back to itself";
     default:                  return "Unknown error";
     }
 }

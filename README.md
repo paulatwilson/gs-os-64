@@ -268,7 +268,8 @@ and the Toolbox for windowed programs.
   `prefix` it offers only folders).
 - **`cat -v`** shows each item's owner, group and access: three blocks
   of five letters (owner, group, everyone), always C R U D X. Green is
-  allowed, a grey dash is not.
+  allowed, a grey dash is not. `cat -i` shows each item's id; the
+  letters go together, as in `cat -vi`.
 - **Commands**, each a package in `System/Commands` (like an app), with
   its program locked inside:
   `catalog` (`cat`, `cat -v`), `type`, `create`, `delete`, `rename`,
@@ -628,6 +629,18 @@ reading and writing then work just the same:
 
 ```c
 int fd = gs_open("Notes", GS_OPEN_READ | GS_OPEN_RESOURCE, NULL);
+```
+
+Every file and folder also has an id (`gs_file_info.id`) that never
+changes. `gs_open_id` opens a file by its id wherever it has moved to,
+with the same access checks as its path, and `gs_info_open` says where
+an open file is now. A save always goes to the file itself: moved while
+open, it's saved in its new place; deleted, the save is refused.
+
+```c
+int fd = gs_open_id(info.id, GS_OPEN_READ);
+char where[GS_PATH_MAX];
+gs_info_open(fd, &info, where);
 ```
 
 ## Next steps

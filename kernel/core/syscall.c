@@ -99,7 +99,7 @@ static int expand_links(struct process *p, struct gsfs *fs, char *path, bool fol
         if (!(node.e.flags & GS_FLAG_JUMPLINK))
             return GS_OK;
     }
-    return GS_ERR_BAD_NAME;
+    return GS_ERR_LINK_LOOP;
 }
 
 static int user_path_mode(struct process *p, u64 user_ptr, char *out, bool follow)
@@ -173,9 +173,37 @@ static void make_mine(struct process *p, struct gsfs *fs, struct gsfs_node *n)
 static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
 {
     char path[PATH_LEN], type[8] = "";
-    int err = user_path(p, path_u, path);
+    u8 id[16];
+    bool by_id = (mode & GS_OPEN_BY_ID) != 0;
+    mode &= ~(u64)GS_OPEN_BY_ID;
+    int err = by_id ? (copy_from_user(p, id, path_u, sizeof(id)) ? GS_ERR_BAD_ADDRESS : GS_OK)
+                    : user_path(p, path_u, path);
     if (err)
         return err;
+    if (by_id) {
+        /* A JumpLink's id opens what it points to, as its path does: from
+         * here on it's an ordinary open of the path it holds. */
+        struct gsfs *fs = files_lock();
+        struct gsfs_node link;
+        err = checked_find_id(p, fs, id, 0, &link, path);
+        if (!err && (link.e.flags & GS_FLAG_JUMPLINK)) {
+            usize n = link.e.data.size;
+            if (!may(p, &link.e, GS_PERM_READ))
+                err = GS_ERR_DENIED;
+            else if (!n || n >= PATH_LEN)
+                err = GS_ERR_BAD_NAME;
+            else if (gsfs_read(fs, &link, GSFS_DATA, 0, path, n) != (i64)n)
+                err = GS_ERR_IO;
+            else if ((path[n] = 0, path[0] != '/' || strlen(path) != n))
+                err = GS_ERR_BAD_NAME;
+            else
+                err = expand_links(p, fs, path, true);
+            by_id = false;
+        }
+        files_unlock();
+        if (err)
+            return err;
+    }
     if (type_u && (err = copy_string_in(p, type, type_u, sizeof(type))))
         return err;
     u64 new_goal = 0;                 /* where a new file goes: near its folder */
@@ -194,7 +222,8 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
 
     struct gsfs *fs = files_lock();
     if (mode == GS_OPEN_READ) {
-        err = checked_lookup(p, fs, path, GS_PERM_READ, &of->node);
+        err = by_id ? checked_find_id(p, fs, id, GS_PERM_READ, &of->node, path)
+                    : checked_lookup(p, fs, path, GS_PERM_READ, &of->node);
         files_unlock();
         if (err)
             return err;
@@ -205,8 +234,14 @@ static i64 sys_open(struct process *p, u64 path_u, u64 mode, u64 type_u)
         }
     } else {
         struct gsfs_node folder;
-        err = checked_lookup(p, fs, path, GS_PERM_UPDATE, &of->node);
+        err = by_id ? checked_find_id(p, fs, id, GS_PERM_UPDATE, &of->node, path)
+                    : checked_lookup(p, fs, path, GS_PERM_UPDATE, &of->node);
+        if (err == GS_ERR_NOT_FOUND && by_id) {
+            files_unlock();
+            return err;                  /* an id can't make a new file */
+        }
         if (err == GS_ERR_NOT_FOUND) {   /* a new file: needs C on its folder */
+            memset(&of->node, 0, sizeof(of->node));      /* no id until it's saved */
             int perr = checked_parent(p, fs, path, GS_PERM_CREATE, &folder);
             err = perr ? GS_ERR_DENIED : GS_ERR_NOT_FOUND;
             if (!perr && folder.e.data.extent_count)
@@ -256,14 +291,29 @@ static int close_file(struct process *p, int fd, bool keep)
             err = gsfs_writer_add(fs, &of->saver, of->buf ? of->buf : (u8 *)"", of->buf_len);
             struct gsfs_node n;
             if (!err) {
-                err = gsfs_lookup(fs, of->path, &n);
-                bool fresh = err == GSFS_ERR_NOT_FOUND;
-                /* Claimed by another program since this save began: the
-                 * old file stays (claim.c). */
-                if (!err)
-                    err = claim_busy(&n.e);
+                /* A file that was there when the save began is found again
+                 * by its id, wherever it is now, checked as opening it was
+                 * (R on the folders above, U, not locked): moved, it's
+                 * saved in its new home; deleted, the save is refused. A
+                 * new one goes where it was asked for. Claimed by another
+                 * program since the save began: the old file stays
+                 * (claim.c). */
+                bool fresh = false;
+                if (gs_id_set((const gs_id *)of->node.e.id)) {
+                    char now[PATH_LEN];
+                    err = checked_find_id(p, fs, of->node.e.id, GS_PERM_UPDATE, &n, now);
+                    if (!err && (n.e.flags & GSFS_F_LOCKED))
+                        err = GS_ERR_LOCKED;
+                    if (!err)
+                        strlcpy(of->path, now, PATH_LEN);
+                } else {
+                    err = gsfs_lookup(fs, of->path, &n);
+                    fresh = err == GSFS_ERR_NOT_FOUND;
+                    if (!err)
+                        err = claim_busy(&n.e);
+                }
                 char old[GSFS_TYPE_MAX + 1] = "", type[8];
-                if (!fresh)
+                if (!err)
                     memcpy(old, n.e.type, GSFS_TYPE_MAX);
                 if (of->fork == GSFS_DATA) {     /* the system says what it is */
                     const u8 *head = of->head ? of->head : of->buf ? of->buf : (const u8 *)"";
@@ -447,6 +497,40 @@ static i64 sys_info(struct process *p, u64 path_u, u64 info_u, bool follow)
     return err;
 }
 
+_Static_assert(PATH_LEN == GS_PATH_MAX, "path size");
+
+/* Where an open file is now (GS_INFO_OPEN_FILE): found again by its id,
+ * with the same checks as a path, so a move since it was opened is
+ * followed. The open file remembers where it was found. */
+static i64 sys_info_open(struct process *p, u64 fd, u64 info_u, u64 path_u)
+{
+    struct open_file *of = get_file(p, (int)fd);
+    if (!of || (of->kind != FD_FILE && of->kind != FD_FOLDER))
+        return GS_ERR_BAD_FILE;
+    if (!user_range_ok(p, info_u, sizeof(struct gs_file_info), true) ||
+        (path_u && !user_range_ok(p, path_u, GS_PATH_MAX, true)))
+        return GS_ERR_BAD_ADDRESS;
+    if (!gs_id_set((const gs_id *)of->node.e.id))
+        return GS_ERR_NOT_FOUND;         /* a new file, not saved yet */
+
+    struct gsfs *fs = files_lock();
+    struct gsfs_node n;
+    struct gs_file_info info;
+    char path[PATH_LEN];
+    int err = checked_find_id(p, fs, of->node.e.id, 0, &n, path);
+    if (!err) {
+        of->node = n;
+        strlcpy(of->path, path, PATH_LEN);
+        fill_info(fs, &n, &info);
+    }
+    files_unlock();
+    if (!err)
+        err = copy_to_user(p, info_u, &info, sizeof(info));
+    if (!err && path_u)
+        err = copy_to_user(p, path_u, path, strlen(path) + 1);
+    return err;
+}
+
 static i64 sys_create(struct process *p, u64 path_u, u64 type_u, u64 is_folder)
 {
     char path[PATH_LEN], type[8] = "";
@@ -489,6 +573,15 @@ static i64 sys_jumplink(struct process *p, u64 target_u, u64 link_u)
     if (!err) {
         make_mine(p, fs, &node);
         err = gsfs_write_all(fs, &node, GSFS_DATA, target, strlen(target));
+        if (!err) {
+            /* A link that leads back to itself is never any use: refuse it
+             * now, not the first time someone opens it. A missing target
+             * is fine (it may come later). */
+            char follow[PATH_LEN];
+            strlcpy(follow, link, sizeof(follow));
+            if (expand_links(p, fs, follow, true) == GS_ERR_LINK_LOOP)
+                err = GS_ERR_LINK_LOOP;
+        }
         if (err)
             gsfs_delete(fs, &node);
     }
@@ -1093,7 +1186,8 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_EXCHANGE:    r = sys_exchange(p, a0, a1, a2); break;
     case GS_CALL_OPEN:        r = sys_open(p, a0, a1, a2); break;
     case GS_CALL_CLOSE:       r = file_close(p, (int)a0); break;
-    case GS_CALL_INFO:        r = sys_info(p, a0, a1, true); break;
+    case GS_CALL_INFO:        r = (a2 & GS_INFO_OPEN_FILE) ? sys_info_open(p, a0, a1, a3)
+                                                           : sys_info(p, a0, a1, true); break;
     case GS_CALL_REAL_PATH: {
         char path[PATH_LEN];
         r = user_path(p, a0, path);

@@ -192,7 +192,7 @@ static void make_palette(void)
 struct cell {
     u32 code, fg, bg;
     u8 attr;
-    u8 part;                               /* an icon's left (0) or right (1) half */
+    u8 part;                               /* an icon's left (0) or right (1) half, | ICON_LINK */
     u16 icon;                              /* 0, or an icon slot + 1 ("Icons") */
 };
 
@@ -216,6 +216,8 @@ static int scroll_top, scroll_bottom;      /* the scrolling area, rows inclusive
 static struct cell *at(int r, int c) { return &screens[which].cells[r * cols + c]; }
 
 static int icon_waiting, icon_half;        /* the next two letters' icon (slot + 1) */
+static bool icon_link;                     /* ...with the JumpLink badge */
+#define ICON_LINK 2                        /* in a cell's part: draw the badge */
 
 static struct cell blank(void)
 {
@@ -306,7 +308,7 @@ static void put_letter(u32 code)
     k->bg = pen.bg;
     k->attr = pen.attr;
     k->icon = (u16)icon_waiting;
-    k->part = (u8)icon_half;
+    k->part = (u8)(icon_half | (icon_waiting && icon_link ? ICON_LINK : 0));
     if (icon_waiting && ++icon_half == 2)
         icon_waiting = 0;
     dirty[pen.row] = true;
@@ -700,6 +702,7 @@ static void shr_bytes(const char *s)
  * Only icon files are drawn: those in System/Icons, or a package's Icon
  * (gs_is_icon_path), SVG and 64 KB at most. If Ink can't read one, the
  * standard icon named by <fallback> (App, Folder or Document) is drawn.
+ * <fallback> ending ",link" marks a JumpLink: the icon gets the arrow badge.
  * Each icon is read once, kept by path and modified date, and drawn once
  * for each cell size and background, then copied into cells. */
 
@@ -758,6 +761,10 @@ static void icon_code(char *s)             /* after "icon;": <fallback>;<path> *
     if (!path)
         return;
     *path++ = 0;
+    char *comma = strchr(s, ',');
+    icon_link = comma && !strcmp(comma, ",link");
+    if (comma)
+        *comma = 0;
     int i = icon_slot(path);
     if (i < 0 && s[0] && !strchr(s, '/')) {
         char standard[400];
@@ -766,6 +773,29 @@ static void icon_code(char *s)             /* after "icon;": <fallback>;<path> *
     }
     icon_waiting = i + 1;                  /* none (0) still takes the two cells' place */
     icon_half = 0;
+}
+
+/* The JumpLink badge, as Scout draws it: a white square with a blue bent
+ * arrow, at the bottom left of the icon's left cell (cell: its top left). */
+static void link_badge(u32 *cell)
+{
+    int s = canvas.scale;
+    float size = (float)(ch < 2 * cw ? ch : 2 * cw) / s * .42f;
+    float x = 0, y = (float)ch / s - size;
+    ink_canvas c;
+    ink_canvas_init(&c, cell, cw, ch, canvas.stride, s);
+    ink_colour white = INK_HEX(0xffffff), blue = INK_HEX(0x009ddc);
+    ink_round_rect(&c, x, y, size, size, size / 5, white);
+    ink_rect(&c, x + size * .18f, y + size * .35f, size * .16f, size * .45f, blue);
+    ink_rect(&c, x + size * .18f, y + size * .35f, size * .5f, size * .16f, blue);
+    ink_path *arrow = ink_new_path();
+    if (arrow) {
+        ink_move_to(arrow, x + size * .55f, y + size * .12f);
+        ink_line_to(arrow, x + size * .88f, y + size * .42f);
+        ink_line_to(arrow, x + size * .55f, y + size * .73f);
+        ink_fill_path(&c, arrow, blue);
+        ink_dispose_path(arrow);
+    }
 }
 
 /* The icon drawn two cells wide and one high, on this background. */
@@ -1242,9 +1272,11 @@ static void draw_cell(int r, int c)
     const u32 *icon = k->icon && k->icon <= slots_used ? icon_dots(k->icon - 1, bg) : NULL;
     if (icon) {
         u32 *row = canvas.pixels + (u64)(top + r * ch) * canvas.stride + left + c * cw;
-        const u32 *from = icon + k->part * cw;
+        const u32 *from = icon + (k->part & 1) * cw;
         for (int y = 0; y < ch; y++, row += canvas.stride, from += 2 * cw)
             memcpy(row, from, (usize)cw * 4);
+        if ((k->part & ICON_LINK) && !(k->part & 1))
+            link_badge(row - (u64)ch * canvas.stride);
         return;
     }
     const u8 *cover = k->code == ' ' ? NULL : letter(k->code);

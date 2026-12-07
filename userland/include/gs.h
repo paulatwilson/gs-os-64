@@ -170,6 +170,12 @@ int  gs_close(int fd);
 i64  gs_read(int fd, void *buf, u64 len);
 i64  gs_write(int fd, const void *buf, u64 len);
 int  gs_info(const char *path, struct gs_file_info *info);
+/* By the file's id (gs_file_info.id), wherever it is now: the same
+ * checks as its path. Mode as gs_open's. */
+int  gs_open_id(const u8 id[16], int mode);
+/* Where an open file is now, and its info, following any move or rename
+ * since it was opened. `path` (GS_PATH_MAX bytes) may be NULL. */
+int  gs_info_open(int fd, struct gs_file_info *info, char *path);
 int  gs_read_folder(int fd, struct gs_file_info *info);   /* 1 = item, 0 = end */
 int gs_real_path(const char *path, char *out, usize size);
 int gs_jumplink(const char *target, const char *link);

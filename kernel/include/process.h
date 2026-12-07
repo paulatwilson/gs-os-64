@@ -122,6 +122,10 @@ bool may(const struct process *p, const struct gsfs_entry *e, int want);
  * the way and, if `want` is set, may read/write/run the item itself. */
 int  checked_lookup(struct process *p, struct gsfs *fs, const char *path, int want,
                     struct gsfs_node *out);
+/* The same for an item found by its id (through the index): R on every
+ * folder above it, `want` on the item itself. `path` gets where it is. */
+int  checked_find_id(struct process *p, struct gsfs *fs, const u8 id[16], int want,
+                     struct gsfs_node *out, char path[PATH_LEN]);
 /* Checks the program may add to or remove from the folder holding `path`. */
 /* The folder a path is in, checking R (and `want`) on it. */
 int  checked_parent(struct process *p, struct gsfs *fs, const char *path, int want,
