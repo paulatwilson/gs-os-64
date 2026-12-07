@@ -22,8 +22,10 @@ IIgs, as well as videos from Action Retro. Then I saw Wagners Tech Talk
 building an operating system with the help of large language models. That
 convinced me to give this a try.
 
-“I’ve used Claude to help build GS/OS 64. There’s also been a lot of planning
-and design, and that’s what I want to take you through in this series.”
+“I’ve used Claude to help build GS/OS 64. To do that, I’ve had to learn how
+operating systems work, make decisions about the design and work through the
+results. I’ll share that process in this series, including the concepts I’ve
+had to understand along the way.”
 
 **Links for the video description:**
 
@@ -31,18 +33,31 @@ and design, and that’s what I want to take you through in this series.”
 - Action Retro: https://www.youtube.com/watch?v=HEheu_r9UGw
 - Wagners Tech Talk: https://www.youtube.com/watch?v=OnTmXMM7lDE
 
-## 4–5 · The design and the machine
+## 4 · The design
 
 “GS/OS 64 has its own boot loader, kernel and filesystem. The kernel handles
 things like memory, scheduling and access to files. Programs such as login,
-the shell and the commands run separately from it.
+the shell and the commands run separately from it.”
+
+## 5 · The building blocks
+
+“Before looking at the code, it helps to understand the jobs an operating
+system has to do. Something has to start it: that’s the boot loader’s job.
+The kernel then manages memory and gives programs time on the processor. It
+also provides a way for programs to ask for the services they need.
+
+“A filesystem keeps track of files and where their contents are stored. A
+disk driver handles the reads and writes to the device. Those are the main
+pieces we’ll follow through the system in a moment.”
+
+## 6 · The machine
 
 “The system is written mostly in C, with some ARM assembly for the parts
 that need it. I build it on my Mac and run it in QEMU, which gives it an
 emulated 64-bit ARM computer and a virtual disk. The Raspberry Pi 400 is a
 future target.”
 
-## 6 · Starting the system
+## 7 · Starting the system
 
 “Here’s the path from boot to the command line. The boot loader mounts the
 GS/OS filesystem, finds `System/kernel`, loads it into memory and starts it.
@@ -51,7 +66,7 @@ GS/OS filesystem, finds `System/kernel`, loads it into memory and starts it.
 disk. It starts `init`, which runs the system startup programs and starts
 login. Login sets up the user’s session and starts the shell.”
 
-## 7 · The architecture
+## 8 · The architecture
 
 “Programs run in user mode, with their own protected memory. When a program
 needs to use a file or another system service, it asks the kernel through a
@@ -67,7 +82,7 @@ another machine.
 tasks. Programs don’t have to wait for another task to finish before they
 can run.”
 
-## 8 · Following a file request
+## 9 · Following a file request
 
 “Let’s follow a command through the system. If I type `type` followed by a
 filename, the shell finds and starts the `type` program.
@@ -77,7 +92,7 @@ calls. The kernel checks whether the user can read the file, and GSFS finds
 its data on the volume. The block driver reads the virtual disk. The data
 comes back to the program, which writes it to the terminal.”
 
-## 9–10 · The filesystem
+## 10–11 · The filesystem
 
 “GSFS is the filesystem I’ve built for GS/OS 64. It takes ideas from ProDOS
 and GS/OS: the volume name forms the root of a path, files have type codes,
@@ -100,14 +115,14 @@ implementation, so they all understand the same format. The format supports
 resource forks at this stage; copying them through the system API is still
 work for later.”
 
-## 11 · Users and access
+## 12 · Users and access
 
 “Each item has an owner, a group and permissions for those two and for
 everyone else. The rights are create, read, update, delete and execute.
 They apply differently to files and folders: create, for example, lets you
 add things inside a folder. We’ll look at the permissions in a listing.”
 
-## 12 · The command line
+## 13 · The command line
 
 “The shell gives us a prompt and keeps command history. `prefix` changes the
 current folder and `home` takes us back. Most of the other commands are
@@ -116,7 +131,7 @@ separate programs stored on the disk.
 “There are commands to list and read files, make folders, copy and move
 things, and manage users and access. Let’s try a few.”
 
-## 13 · Live demo
+## 14 · Live demo
 
 **Preparation:** Run `make run` from this episode’s worktree, using its own
 fresh disk. Create a disposable administrator on first boot and choose CLI
