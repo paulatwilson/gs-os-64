@@ -154,39 +154,130 @@ static void close_up(void)
 
 /* ---- Maddox Grim's record shop ---- */
 
-static void poster(int x, int y, u32 face, u32 shape, const char *a, const char *b, u32 ink, int kind)
+static u32 wall_at(int x) { return x % 8 < 4 ? 0xff2a1838 : 0xff301c40; }
+
+/* A poster's paper: a dark line round it, a pale edge, its colour. */
+static void poster_paper(int x, int y, int w, int h, u32 face)
 {
-    box(x, y, 52, 60, 0xff0c0a10);
-    box(x + 1, y + 1, 50, 58, face);
-    if (kind == 0)                           /* a ring */
-        for (int j = -14; j <= 14; j++)
-            for (int i = -14; i <= 14; i++)
-                if (i * i + j * j <= 196 && i * i + j * j >= 100)
-                    pixel(x + 26 + i, y + 22 + j, shape);
-    if (kind == 1)                           /* a slope */
-        for (int i = 0; i < 40; i++)
-            box(x + 6 + i, y + 36 - i * 3 / 4, 2, 2, shape);
-    if (kind == 2) {                         /* a 5 1/4 inch disk */
-        box(x + 11, y + 5, 30, 30, INK);
-        box(x + 12, y + 6, 28, 28, 0xff2a2834);
-        box(x + 38, y + 13, 3, 4, face);     /* the write notch */
-        box(x + 15, y + 8, 20, 6, 0xfff0eef6);
-        box(x + 16, y + 10, 10, 1, 0xffe0283c);
-        for (int j = -4; j <= 4; j++)
-            for (int i = -4; i <= 4; i++)
-                if (i * i + j * j <= 16)
-                    pixel(x + 26 + i, y + 21 + j, i * i + j * j <= 4 ? face : 0xff6a5a48);
-        box(x + 25, y + 27, 3, 6, 0xff6a5a48);
-        pixel(x + 18, y + 21, 0xff6a5a48);
-        (void)shape;
-    }
-    if (kind == 3)                           /* a zigzag */
-        for (int i = 0; i < 4; i++) {
-            box(x + 14 + i * 2, y + 6 + i * 7, 12, 4, shape);
-            box(x + 22 - i * 2, y + 9 + i * 7, 12, 4, shape);
+    box(x + 2, y + 2, w, h, 0xff120a18);     /* its shadow on the wall */
+    box(x, y, w, h, 0xffe8e0d0);
+    box(x + 1, y + 1, w - 2, h - 2, face);
+}
+
+/* Tear a corner off (corner: 0 top left, 1 top right, 2 bottom left,
+ * 3 bottom right): the wall shows through a ragged triangle, edged with
+ * the paper's torn white. */
+static void rip(int x, int y, int w, int h, int corner, int size)
+{
+    for (int j = 0; j < size; j++) {
+        int k = size - j + (j * 7 % 3) - 1;
+        for (int i = 0; i <= k; i++) {
+            int px = corner & 1 ? x + w - 1 - i : x + i;
+            int py = corner & 2 ? y + h - 1 - j : y + j;
+            pixel(px, py, i == k ? 0xfff4ecdc : wall_at(px));
         }
-    text(x + 26 - text_width(a, 1) / 2, y + 40, a, 1, ink);
-    text(x + 26 - text_width(b, 1) / 2, y + 49, b, 1, ink);
+    }
+}
+
+/* A slit torn down from the top edge. */
+static void slit(int x, int y, int len)
+{
+    for (int j = 0; j < len; j++) {
+        int px = x + (j * 5 % 3) - 1;
+        pixel(px, y + j, wall_at(px));
+        pixel(px + 1, y + j, 0xfff4ecdc);
+    }
+}
+
+static void names(int x, int y, int w, const char *const *lines, int n, u32 ink)
+{
+    for (int i = 0; i < n; i++)
+        text(x + (w - text_width(lines[i], 1)) / 2, y + i * 9, lines[i], 1, ink);
+}
+
+/* The four bands, as on Shrapnel's stickers, and a bit ripped. */
+static void band_posters(void)
+{
+    /* Depeche Mode: the rose. */
+    poster_paper(76, 34, 44, 58, 0xff16121c);
+    sprite(&poster_rose, 88, 36, false, 0, false, 2);
+    names(76, 66, 44, (const char *const[]){"DEPECHE", "MODE"}, 2, 0xfff0f0f6);
+    text(76 + (44 - text_width("MODE", 1)) / 2, 75, "MODE", 1, 0xffe0283c);
+    rip(76, 34, 44, 58, 3, 14);
+    /* Pet Shop Boys: the striped glasses. */
+    poster_paper(121, 40, 44, 58, 0xffff9a2a);
+    sprite(&poster_glasses, 132, 47, false, 0, false, 1);
+    names(121, 61, 44, (const char *const[]){"PET", "SHOP", "BOYS"}, 3, INK);
+    rip(121, 40, 44, 58, 0, 10);
+    /* New Order: the 5 1/4 inch disk. */
+    poster_paper(166, 32, 44, 58, 0xffe05a9a);
+    int fx = 173, fy = 36;
+    box(fx, fy, 30, 30, INK);
+    box(fx + 1, fy + 1, 28, 28, 0xff2a2834);
+    box(fx + 27, fy + 8, 3, 4, 0xffe05a9a);  /* the write notch */
+    box(fx + 4, fy + 3, 20, 6, 0xfff0eef6);
+    box(fx + 5, fy + 5, 10, 1, 0xffe0283c);
+    for (int j = -4; j <= 4; j++)
+        for (int i = -4; i <= 4; i++)
+            if (i * i + j * j <= 16)
+                pixel(fx + 15 + i, fy + 16 + j, i * i + j * j <= 4 ? 0xffe05a9a : 0xff6a5a48);
+    box(fx + 14, fy + 22, 3, 6, 0xff6a5a48);
+    pixel(fx + 7, fy + 16, 0xff6a5a48);
+    names(166, 70, 44, (const char *const[]){"NEW", "ORDER"}, 2, 0xffffffff);
+    slit(196, 32, 11);
+    /* The Clash: the guitar. */
+    poster_paper(211, 38, 44, 58, 0xff6a7a3a);
+    sprite(&poster_guitar, 222, 42, false, 0, false, 1);
+    names(211, 72, 44, (const char *const[]){"THE"}, 1, INK);
+    names(211, 81, 44, (const char *const[]){"CLASH"}, 1, 0xfff4ecd0);
+    rip(211, 38, 44, 58, 2, 12);
+}
+
+/* Maddox and the Reapers, 1981: a gold record, a scythe, behind the
+ * counter where he can see it. */
+static void reapers_poster(int x, int y)
+{
+    int w = 62, h = 78;
+    box(x + 2, y + 2, w, h, 0xff120a18);
+    box(x, y, w, h, 0xffe8e0d0);
+    for (int j = 1; j < h - 1; j++) {         /* deep purple, darker down */
+        int t = j * 255 / h;
+        u32 c = 0xff000000u | (u32)(0x3a - 0x30 * t / 255) << 16 | (u32)(0x10 - 0x0a * t / 255) << 8 | (u32)(0x4a - 0x38 * t / 255);
+        box(x + 1, y + j, w - 2, 1, c);
+    }
+    int cx = x + 31, cy = y + 26;
+    static const int ray[8][2] = {{10, 2}, {7, 7}, {2, 10}, {-5, 9}, {-10, 2}, {-7, -7}, {-2, -10}, {5, -9}};
+    for (int k = 0; k < 8; k++) {             /* rays */
+        for (int r = 18; r < 44; r++) {
+            int px = cx + ray[k][0] * r / 10, py = cy + ray[k][1] * r / 10;
+            if (px > x && px < x + w - 1 && py > y && py < y + h - 1)
+                pixel(px, py, 0xff8a3a5a);
+        }
+    }
+    for (int r = 0; r < 34; r++) {            /* the scythe's pole */
+        pixel(x + 10 + r, y + 50 - r, 0xff4a2a14);
+        pixel(x + 11 + r, y + 50 - r, 0xff6a4022);
+    }
+    for (int j = -17; j <= 17; j++)          /* the gold record */
+        for (int i = -17; i <= 17; i++) {
+            int d2 = i * i + j * j;
+            if (d2 > 17 * 17)
+                continue;
+            u32 c = (d2 / 22) % 2 ? 0xffe8b440 : 0xffffd65a;
+            if (d2 > 15 * 15) c = 0xff8a5a10;
+            if (i + j < -14 && d2 > 6 * 6) c = 0xfffff2b0;   /* the shine */
+            if (d2 <= 6 * 6) c = 0xffc0203a;                 /* the label */
+            if (d2 <= 1) c = INK;
+            pixel(cx + i, cy + j, c);
+        }
+    for (int i = 0; i < 16; i++)              /* the blade */
+        for (int k = 0; k < 3 - i / 6; k++)
+            pixel(x + 44 + i, y + 6 + i * i / 24 + k, k ? 0xff8a92a0 : 0xffe8eef6);
+    text(x + (w - text_width("MADDOX", 1)) / 2, y + 50, "MADDOX", 1, 0xffffd447);
+    text(x + (w - text_width("REAPERS", 1)) / 2, y + 60, "REAPERS", 1, 0xffff3a50);
+    text(x + w - 4 - text_width("1981", 1), y + 69, "1981", 1, 0xffd19a1f);
+    rip(x, y, w, h, 1, 11);
+    slit(x + 18, y, 5);
 }
 
 static void record_bin(int x, int y, int w)
@@ -229,11 +320,9 @@ static void shop(void)
     text(17, 95, "DOWN,", 1, INK);
     text(17, 104, "DOWN, S", 1, INK);
     box(36, 57, 8, 5, 0xffb0b0b8);           /* tape */
-    /* Posters of the four bands: our own drawings and our own letters. */
-    poster(84, 32, 0xffc0303a, INK, "DEPECHE", "MODE", 0xfff0f0f0, 0);
-    poster(142, 32, 0xffff9a3a, 0xfff4f0e6, "PET SHOP", "BOYS", INK, 1);
-    poster(200, 32, 0xff2f6fd6, 0xff8ae0ff, "NEW", "ORDER", 0xfff0f0f0, 2);
-    poster(258, 32, 0xff16121c, 0xffe05a9a, "THE", "CLASH", 0xffe05a9a, 3);
+    /* Posters of the four bands, as on the stickers; the Reapers' own over the counter. */
+    band_posters();
+    reapers_poster(254, 20);
     /* The counter, Maddox behind it, his hat on top. */
     sprite(&maddox, 270, 98, true, 0, false, 1);
     panel(236, 118, 80, 28, 0xff6b4322, 0xff2a1a0e, 0xff9a6838);

@@ -28,6 +28,7 @@
 #include "toolbox.h"
 #include "oceanus/art.h"
 #include "oceanus/world.h"
+#include "oceanus/smooth.h"
 #include "oceanus/audio.h"
 
 enum scene { TITLE, PLAY };
@@ -326,66 +327,27 @@ static void glow(int x, int y, float r, u32 colour, float alpha)
                r * (float)D / (float)canvas_scale, (a << 24) | colour);
 }
 
+/* The map view's own Ink canvas, in game points: its top left is (VX, VY). */
+static ink_canvas view_ink;
+
 static void draw_building(const struct building *b, int px, int py, bool night)
 {
+    float vx = (float)(px - VX), vy = (float)(py - VY);
     if (b->kind == TUNNEL) {
         int x = b->x, y = b->y;
-        draw_tunnel(px, py, building_at(x, y - 1) >= 0, building_at(x, y + 1) >= 0, building_at(x - 1, y) >= 0,
-                    building_at(x + 1, y) >= 0, night);
+        int mask = (building_at(x, y - 1) >= 0) | (building_at(x, y + 1) >= 0) << 1 |
+                   (building_at(x - 1, y) >= 0) << 2 | (building_at(x + 1, y) >= 0) << 3;
+        sm_blit(sm_get_tunnel(mask, D), px, py, 256);
+        sm_tunnel_lamp(&view_ink, vx, vy, night);
     } else {
-        blit(&sprites[b->kind], px, py);
+        sm_blit(sm_get(b->kind, D), px, py, 256);
     }
-    switch (b->kind) {
-    case BURNER:
-        if (b->on) {
-            int f = (int)(ms / 80 % 3);
-            int r = f ? 2 : 3;
-            for (int j = -r; j < r; j++)
-                fill(px + 8 - r, py + 8 + j, r * 2, 1, RGB(0xf5821f));
-            fill(px + 7, py + 7, 2, 2, RGB(0xfdb827));
-        }
-        break;
-    case REACTOR: {
-        int p = b->on ? 2 + (int)(1.5f + 1.5f * sinf((float)ms / 330.0f)) : 1;
-        fill(px + 16 - p, py + 16 - p, p * 2, p * 2, RGB(b->on ? 0x6cd6ff : 0x5f6b78));
-        fill(px + 15, py + 15, 2, 2, RGB(b->on ? 0xe8fbff : 0x8a929c));
-        break;
-    }
-    case PYRO:
-        if (b->on)
-            fill(px + 6, py + 6, 3, 3, RGB((ms / 150) % 2 ? 0xfdb827 : 0xf5821f));
-        break;
-    case HARVEST:
-        if (b->on)
-            fill(px + 13 + (int)(ms / 200 % 2), py + 4, 1, 8, RGB(0xc9d3dc));
-        break;
-    case WIND: {
-        float a = b->on ? (float)ms / 420.0f : 0;
-        for (int i = 0; i < 3; i++) {
-            float g = a + (float)i * 2.094f;
-            for (int r = 2; r < 8; r++)
-                fill(px + 8 + (int)floorf(cosf(g) * (float)r + .5f), py + 8 + (int)floorf(sinf(g) * (float)r + .5f),
-                     1, 1, RGB(0xe8eef2));
-        }
-        fill(px + 7, py + 7, 2, 2, RGB(0x5f6b78));
-        break;
-    }
-    }
-    int w = kinds[b->kind].w * T, h = kinds[b->kind].h * T;
-    if (b->flags & F_FROZEN)                   /* rimed with frost */
-        fill(px, py, w, h, RGBA(0xd8eef8, 0x60));
-    if (b->flags & F_LEAK)                     /* a puff of escaping gas */
-        for (int i = 0; i < 3; i++) {
-            int t = (int)((ms / 90 + (u32)i * 7) % 20);
-            fill(px + w / 2 + t / 2 - i * 3, py + h / 2 - t, 2, 2, RGBA(0xe8eef2, (u32)(200 - t * 9)));
-        }
+    sm_live(&view_ink, b, vx, vy, ms);              /* moving parts, frost and leaks */
+    int w = kinds[b->kind].w * T;
     /* Trouble: red, not linked; yellow, nothing to work with; orange, short
      * of power; blue, frozen; pink, leaking; grey, a storm. */
-    if (b->why != OK && b->kind != TUNNEL && (ms / 500) % 2) {
-        u32 c = why_colour[b->why];
-        fill(px + w - 6, py, 6, 6, RGB(0x120d0a));
-        fill(px + w - 5, py + 1, 4, 4, RGB(c));
-    }
+    if (b->why != OK && b->kind != TUNNEL && (ms / 500) % 2)
+        sm_marker(&view_ink, vx + (float)w - 3, vy + 3, why_colour[b->why]);
 }
 
 static void outline(int x, int y, int w, int h, u32 c)
@@ -521,6 +483,10 @@ static void draw_map_view(void)
     D = save_d * mz;
     ox = save_ox + VX * save_d - VX * D;
     oy = save_oy + VY * save_d - VY * D;
+    {   /* Ink for the view, in game points, clipped to the view */
+        int x1 = cx1 < dots_w ? cx1 : dots_w, y1 = cy1 < dots_h ? cy1 : dots_h;
+        ink_canvas_init(&view_ink, dots + (usize)cy0 * dots_stride + cx0, x1 - cx0, y1 - cy0, dots_stride, D);
+    }
     int vw = view_w(), vh = view_h();
     draw_terrain();
     int tx0 = cam_x / T, ty0 = cam_y / T;
@@ -578,13 +544,7 @@ static void draw_map_view(void)
         const struct kind *d = &kinds[tool];
         int px = VX + press.tx * T - cam_x, py = VY + press.ty * T - cam_y;
         bool ok = can_place(tool, press.tx, press.ty) && C.res[R_PARTS] >= (float)d->cost;
-        const struct sprite *s = &sprites[tool];
-        for (int j = 0; j < s->h; j++)
-            for (int i = 0; i < s->w; i++) {
-                u32 c = s->px[j * s->w + i];
-                if (c >> 24)
-                    fill(px + i, py + j, 1, 1, (c & 0xffffff) | 0x99000000u);
-            }
+        sm_blit(sm_get(tool, D), px, py, 150);
         outline(px, py, d->w * T, d->h * T, RGB(ok ? 0x61bb46 : 0xe03a3e));
     }
     D = save_d;                                /* back to plain points */
@@ -713,7 +673,7 @@ static void draw_panel(void)
         }
         fill(PX + 4, y + 2, 2, 17, RGB(group_colour[d->group]));
         fill(PX + 8, y + 2, 17, 17, RGB(0x7f8a96));
-        blit_small(&sprites[k], PX + 9, y + 3, 15);
+        sm_blit_icon(sm_get_icon(k, 15), PX + 9, y + 3);
         words(PX + 28, y + 3, d->name, 1, RGB(C.res[R_PARTS] >= (float)d->cost ? 0xefe6d8 : 0x6a5c50));
         snprintf(s, sizeof s, "%d PARTS", d->cost);
         words(PX + 28, y + 12, s, 1, RGB(0xa8998a));
@@ -1299,12 +1259,7 @@ int main(void)
         printf("Oceanus: not enough memory.\n");
         return 1;
     }
-    static int sizes[KINDS][2];
-    for (int k = 0; k < KINDS; k++) {
-        sizes[k][0] = kinds[k].w;
-        sizes[k][1] = kinds[k].h;
-    }
-    make_sprites((const int (*)[2])sizes);
+    sm_init();
     for (int i = 0; i < PALETTE; i++)
         pal32[i] = 0xff000000u | palette[i];
     for (int i = 0; i < 70; i++) {

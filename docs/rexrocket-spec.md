@@ -153,7 +153,9 @@ The combo is printed on a flyer in the record shop's window.
 
 Hidden in **every level**: behind a cracked wall, down a secret drop, or up a crate climb. Its door is `M` in the level file. Up at the door goes in.
 
-- **Inside:** a tiny shop on one screen. Racks of records, posters of the four bands (our own drawings, names in our letters), the flyer in the window, a counter.
+- **Inside:** a tiny shop on one screen. Racks of records, the flyer in the window, a counter, and posters a bit ripped (torn corners, a slit or two):
+  - the four bands, with the same pictures as the stickers (the rose, the striped glasses, the 5¼ inch disk, the guitar), names in our letters;
+  - over the counter, Maddox's own: **Maddox and the Reapers, 1981**, a gold record with a scythe behind it, in rays of light.
 - **Its own music:** a laid-back shop tune, while inside.
 - **Maddox Grim**, once frontman of **Maddox and the Reapers**. A faded New Romantic dandy decades on, our own character in that era's spirit: an old hussar-style jacket with tarnished gold braid over a frilly shirt gone grey, a monocle on a gold chain (Paul, 7 Dec: in place of the white stripe across his nose, which looked strange), a long grey ponytail, reading glasses on a chain, a tricorn hat on the counter.
 - **He potters:** flicks through records, polishes a 7" on his sleeve, does a stiff little dance when the tune kicks in.
@@ -180,6 +182,7 @@ Just for fun: they don't help in the game. **(Paul writes: the gifts and the mad
 Big, shaded pictures of the characters, to show them off and show what GS/OS can draw (Paul, 7 Dec). SVGs drawn by GS/OS's own Ink at the window's full size, with gradients (added to Ink for this), see-through layers and rotation; not pixel art.
 
 - **Rex Rocket**, **Shrapnel** (her face, wide and sharply drawn, on the amber screen of her taped-up case, with scanlines, on his wrist; "HI REX." and GS/OS's own cursor, the checkerboard of Ada.64's U+F814) and **Maddox Grim** (with his monocle), each 600 by 760, the name in our letters along the bottom.
+- **Maddox and the Reapers**, the poster from his wall, 640 by 880: a gold record in a sunburst, a scythe behind it, the band in silhouette in front (the young Maddox in his tricorn, with his ponytail), MADDOX AND THE REAPERS in gold and red, 1981, ripped at the corners and taped to the wall. The record's label: MR, 33 1/3.
 - **The stickers** on the back of Shrapnel's case, 900 by 640, slapped on at angles, overlapping, corners coming up, a strip of gaffer tape:
   - **Depeche Mode:** our own drawing of a red rose
   - **Pet Shop Boys:** dark glasses with white stripes along the lenses
@@ -284,7 +287,7 @@ Not checked yet: weapons (cracked walls, breaking crates), robots and health. Th
 So each piece can be played before the next:
 
 1. Pushable crates and steel boxes, and level 1 reworked. Rex unarmed. **Built 7 Dec, waiting for Paul to play.**
-   - Close-ups (7 Dec): Rex, Shrapnel, Maddox and the stickers, as shaded SVGs ("Close-ups"). Waiting for Paul's notes.
+   - Close-ups (7 Dec): Rex, Shrapnel, Maddox, the stickers and the Reapers poster, as shaded SVGs ("Close-ups"). Waiting for Paul's notes.
    - First art for the rest (7 Dec): Shrapnel's face (talking, blinking, winking), Maddox Grim and his tricorn, the three weapons (to pick up and held), their shots, the shop door, and drafts of the briefing, the sticker close-up and the shop. Waiting for Paul's notes.
 2. The weapons.
 3. Chips, disks, the machine and the bar.

@@ -525,7 +525,113 @@ def cast():
             f'<path d="{title}" fill="#ff3fa0"/>')
     return svg(W, H, 'Rex Rocket cast', '\n'.join(defs), body)
 
-PICTURES = {'rex': rex, 'shrapnel': shrapnel, 'maddox': maddox, 'stickers': stickers, 'cast': cast}
+# ---- Maddox and the Reapers: the poster on his wall ----
+
+def jagged(points, seed, rough=8):
+    """A torn edge through the given points: small random zigzags."""
+    k, out = seed, []
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        n = max(2, int(math.hypot(x1 - x0, y1 - y0) / 10))
+        for i in range(n):
+            k = (k * 1103515245 + 12345) & 0x7fffffff
+            t = i / n
+            j = (k % (2 * rough)) - rough
+            dx, dy = x1 - x0, y1 - y0
+            l = math.hypot(dx, dy) or 1
+            out.append((x0 + dx * t - dy / l * j, y0 + dy * t + dx / l * j))
+    out.append(points[-1])
+    return ' '.join(f'L{x:.1f} {y:.1f}' for x, y in out)
+
+def silhouette(cx, base, s, hat=False, tail=False):
+    """A New Romantic in black against the light: hussar shoulders, a
+    frill, the hair up; the leader in a tricorn."""
+    out = [f'<path d="M{cx - 46 * s} {base} C{cx - 44 * s} {base - 70 * s} {cx - 30 * s} {base - 96 * s} {cx - 16 * s} {base - 104 * s} '
+           f'L{cx + 16 * s} {base - 104 * s} C{cx + 30 * s} {base - 96 * s} {cx + 44 * s} {base - 70 * s} {cx + 46 * s} {base} Z" fill="#07040c"/>',
+           f'<path d="M{cx - 40 * s} {base - 90 * s} q{-10 * s} {6 * s} {-12 * s} {16 * s} h{22 * s} Z M{cx + 40 * s} {base - 90 * s} q{10 * s} {6 * s} {12 * s} {16 * s} h{-22 * s} Z" fill="#07040c"/>',
+           f'<rect x="{cx - 8 * s}" y="{base - 120 * s}" width="{16 * s}" height="{20 * s}" fill="#07040c"/>',
+           f'<ellipse cx="{cx}" cy="{base - 136 * s}" rx="{16 * s}" ry="{20 * s}" fill="#07040c"/>']
+    if hat:
+        out.append(f'<path d="M{cx - 34 * s} {base - 146 * s} Q{cx} {base - 182 * s} {cx + 34 * s} {base - 146 * s} Q{cx} {base - 156 * s} {cx - 34 * s} {base - 146 * s} Z" fill="#07040c"/>')
+    else:
+        out.append(f'<path d="M{cx - 18 * s} {base - 144 * s} L{cx - 10 * s} {base - 176 * s} L{cx - 2 * s} {base - 150 * s} L{cx + 8 * s} {base - 180 * s} L{cx + 12 * s} {base - 150 * s} L{cx + 22 * s} {base - 168 * s} L{cx + 18 * s} {base - 140 * s} Z" fill="#07040c"/>')
+    if tail:
+        out.append(f'<path d="M{cx + 10 * s} {base - 130 * s} C{cx + 30 * s} {base - 120 * s} {cx + 32 * s} {base - 96 * s} {cx + 24 * s} {base - 80 * s} L{cx + 18 * s} {base - 82 * s} C{cx + 24 * s} {base - 100 * s} {cx + 20 * s} {base - 116 * s} {cx + 6 * s} {base - 124 * s} Z" fill="#07040c"/>')
+    return ''.join(out)
+
+def reapers():
+    W, H = 640, 880
+    PW, PH = 560, 800                          # the poster, on the shop's wall
+    cx, cy = PW / 2, 300
+    defs = '\n'.join([
+        lin('wall', [(0, '#2a1838'), (0.5, '#2a1838'), (0.5, '#321e42'), (1, '#321e42')],
+            extra='gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="16" y2="0" spreadMethod="repeat"'),
+        lin('paper', [(0, '#1a0a26'), (0.55, '#2a0a2a'), (1, '#0a0410')]),
+        rad('burst', [(0, '#ffd860', 0.9), (0.25, '#ff7a2a', 0.55), (0.6, '#c0185a', 0.25), (1, '#c0185a', 0)],
+            extra=f'gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="420"'),
+        lin('ray', [(0, '#ffe08a', 0.55), (1, '#ffe08a', 0)], 0, 0, 1, 0),
+        rad('gold', [(0, '#fff6c8'), (0.25, '#ffd65a'), (0.55, '#c8901a'), (0.8, '#ffe28a'), (1, '#8a5a10')], 0.5, 0.5, 0.5, 0.38, 0.32),
+        rad('label', [(0, '#ff5a6a'), (1, '#8a0a20')], 0.5, 0.5, 0.5, 0.4, 0.35),
+        lin('shine', [(0, '#ffffff', 0.8), (1, '#ffffff', 0)], 0, 0, 1, 0),
+        lin('blade', [(0, '#ffffff'), (0.4, '#b8c4d4'), (1, '#4a5260')], 0, 0, 0, 1),
+        lin('pole', [(0, '#6a4022'), (1, '#2a160a')], 0, 0, 1, 0),
+        lin('title', [(0, '#fff6c8'), (0.5, '#ffc83a'), (1, '#c8701a')], extra='gradientUnits="userSpaceOnUse" y1="562" y2="646"'),
+        lin('reapers_title', [(0, '#ff8aa0'), (0.5, '#ff2a4a'), (1, '#8a0a20')], extra='gradientUnits="userSpaceOnUse" y1="700" y2="770"'),
+        rad('stage', [(0, '#ff3fa0', 0.6), (1, '#ff3fa0', 0)]),
+        lin('tape', [(0, '#c4c4cc', 0.95), (1, '#8e8e98', 0.95)]),
+    ])
+    rays = ''.join(f'<path d="M{cx} {cy} L{cx + 900 * math.cos(math.radians(a - 4)):.0f} {cy + 900 * math.sin(math.radians(a - 4)):.0f} '
+                   f'L{cx + 900 * math.cos(math.radians(a + 4)):.0f} {cy + 900 * math.sin(math.radians(a + 4)):.0f} Z" fill="url(#ray)" '
+                   f'transform="rotate({a} {cx} {cy})" opacity="0.5"/>' for a in range(0, 360, 22))
+    grooves = ''.join(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="#6a4208" stroke-width="1.5" opacity="0.35"/>'
+                      for r in range(70, 186, 7))
+    record = (f'<circle cx="{cx + 8}" cy="{cy + 12}" r="190" fill="#000000" opacity="0.5"/>'
+              f'<circle cx="{cx}" cy="{cy}" r="190" fill="url(#gold)" stroke="#5a3a08" stroke-width="4"/>'
+              f'{grooves}'
+              f'<path d="M{cx} {cy} L{cx - 56} {cy - 181} A190 190 0 0 1 {cx + 10} {cy - 190} Z" fill="url(#shine)" opacity="0.45"/>'
+              f'<path d="M{cx} {cy} L{cx + 66} {cy + 177} A190 190 0 0 1 {cx + 10} {cy + 190} Z" fill="url(#shine)" opacity="0.3"/>'
+              f'<circle cx="{cx}" cy="{cy}" r="62" fill="url(#label)" stroke="#3a0008" stroke-width="3"/>'
+              f'<path d="{letters("MR", cx, cy - 30, 4, None, 0.5, True)}" fill="#ffe08a"/>'
+              f'<path d="{letters("33 1/3", cx, cy + 14, 2.5, None, 0.4, True)}" fill="#ffe08a"/>'
+              f'<circle cx="{cx}" cy="{cy}" r="7" fill="#0a0410"/>')
+    scythe = (f'<g transform="rotate(-38 {cx} {cy})">'
+              f'<rect x="{cx - 8}" y="{cy - 280}" width="16" height="560" rx="6" fill="url(#pole)" stroke="#120804" stroke-width="3"/>'
+              f'<path d="M{cx} {cy - 270} C{cx + 90} {cy - 300} {cx + 200} {cy - 250} {cx + 250} {cy - 150} '
+              f'C{cx + 190} {cy - 210} {cx + 100} {cy - 236} {cx} {cy - 230} Z" fill="url(#blade)" stroke="#20242c" stroke-width="3"/>'
+              f'<path d="M{cx + 20} {cy - 262} C{cx + 110} {cy - 280} {cx + 190} {cy - 230} {cx + 236} {cy - 160}" stroke="#ffffff" stroke-width="3" fill="none" opacity="0.8"/>'
+              f'</g>')
+    stage = 528                                # the band, in front of the record
+    band = (f'<ellipse cx="{cx}" cy="{stage - 10}" rx="290" ry="60" fill="url(#stage)"/>' +
+            silhouette(cx - 172, stage, 0.62) + silhouette(cx + 172, stage, 0.62) +
+            silhouette(cx - 90, stage + 4, 0.7) + silhouette(cx + 90, stage + 4, 0.7) +
+            silhouette(cx, stage + 8, 0.8, hat=True, tail=True) +
+            f'<rect x="0" y="{stage}" width="{PW}" height="14" fill="#07040c"/>')
+    title = (f'<path d="{letters("MADDOX", cx, 562, 12, None, 1, True)}" fill="#000000" transform="translate(6 6)"/>'
+             f'<path d="{letters("MADDOX", cx, 562, 12, None, 1, True)}" fill="url(#title)"/>'
+             f'<path d="{letters("AND THE", cx, 654, 5, None, 1, True)}" fill="#f4f0e6"/>'
+             f'<path d="{letters("REAPERS", cx, 700, 10, None, 1, True)}" fill="#000000" transform="translate(5 5)"/>'
+             f'<path d="{letters("REAPERS", cx, 700, 10, None, 1, True)}" fill="url(#reapers_title)"/>')
+    # The poster's own outline, torn at the bottom right and nicked at the top left.
+    edge = (f'M30 0 {jagged([(30, 0), (0, 34)], 3, 5)} L0 {PH} L{PW - 110} {PH} '
+            f'{jagged([(PW - 110, PH), (PW - 40, PH - 46), (PW, PH - 80)], 7, 8)} L{PW} 0 Z')
+    poster = (f'<clipPath id="torn"><path d="{edge}"/></clipPath>'
+              f'<path d="{edge}" fill="#000000" opacity="0.5" transform="translate(10 12)"/>'
+              f'<g clip-path="url(#torn)">'
+              f'<rect width="{PW}" height="{PH}" fill="url(#paper)"/>'
+              f'<rect width="{PW}" height="{PH}" fill="url(#burst)"/>'
+              f'{rays}{scythe}{record}{band}{title}'
+              f'<path d="{letters("1981", PW - 60, 30, 4, None, 1, True)}" fill="#ffd860"/>'
+              f'<path d="M{PW * 0.62} 0 {jagged([(PW * 0.62, 0), (PW * 0.66, 120)], 11, 4)}" stroke="#d8d0c0" stroke-width="3" fill="none" opacity="0.8"/>'
+              f'</g>'
+              f'<path d="{edge}" fill="none" stroke="#e8e0d0" stroke-width="3" opacity="0.7"/>'
+              f'<path d="M{PW - 110} {PH} {jagged([(PW - 110, PH), (PW - 40, PH - 46), (PW, PH - 80)], 7, 8)}" fill="none" stroke="#f4ecdc" stroke-width="5"/>')
+    body = (f'<rect width="{W}" height="{H}" fill="url(#wall)"/>'
+            f'<g transform="translate(40 36) rotate(-2 {PW / 2} {PH / 2})">{poster}'
+            f'<rect x="{PW / 2 - 40}" y="-14" width="80" height="30" fill="url(#tape)" transform="rotate(4 {PW / 2} 0)"/>'
+            f'<rect x="-20" y="{PH - 40}" width="70" height="28" fill="url(#tape)" transform="rotate(-30 0 {PH - 30})"/>'
+            f'</g>')
+    return svg(W, H, 'Maddox and the Reapers', defs, body)
+
+PICTURES = {'rex': rex, 'shrapnel': shrapnel, 'maddox': maddox, 'stickers': stickers, 'reapers': reapers, 'cast': cast}
 
 if __name__ == '__main__':
     out = sys.argv[1]

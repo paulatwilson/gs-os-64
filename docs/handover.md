@@ -18,7 +18,7 @@ Phase 4 (the desktop), stage 6 (windows), piece 4 (two copies safely, the Scrap,
 2. Every program that writes files checked; refusals name the program ("In use by GS Edit"): done, committed (18fb106).
 3. Settings write only what changed: built, waiting for Paul's hand test (desktop-spec, "bit 3 built").
 4. Document windows claim their files: done, accepted by Paul 7 Dec (desktop-spec, "bit 4 built").
-5. One GUI copy per person; `open` hands the running copy the files: built and merged 7 Dec (~12:55), accepted by Paul, not committed (desktop-spec, "Piece 4, step 5, bit 5: plan and decisions" and "5d done").
+5. One GUI copy per person; `open` hands the running copy the files: built and merged 7 Dec (~12:55), accepted by Paul, committed in 1ad0996 (desktop-spec, "Piece 4, step 5, bit 5: plan and decisions" and "5d done").
 
 **Step 5 is done** (bit 3, settings, still waits for Paul's hand test). **Next: step 6, the Scrap** (copy and paste between programs).
 
@@ -69,7 +69,7 @@ Paste to start it:
 
 ## Other sessions working now
 
-At 13:42 on 7 Dec (last commit cc9034d), uncommitted: sideways scrolling bits 1 to 3 (the Toolbox's `controls.c`, `window.c`, `event.c`, `graphics.c`, `pill.c`, `textedit.c`, `graphics_draw.c`, `tb_private.h`), step 5, bit 5 (`gs_api.h`, `letterbox.c`, `gs.h`, `gs.c`, new `userland/lib/handover.c`, `toolbox.h`, `tb_private.h`, `event.c`, `graphics.c`, `windowserver.h`, `windowserver.c`, `gsedit.c`, `scout.c`, `windowtest.c`, `solitaire.c`; README, design-notes, desktop-spec, handover), the Oceanus session's `oceanus/world.h` and new `docs/oceanus-handover.md`, and a Rex Rocket session's `rexrocket.c`, `rexrocket/art.h`, `rexrocket/score.h`, `disk/rexrocket/1.txt`, `docs/rexrocket-spec.md`, `docs/titan-spec.md` and new `tools/rexrocket/`. If they're still uncommitted when you start, merge around them.
+At 13:50 on 7 Dec (last commit 1ad0996, which has step 5 bit 5 and sideways scrolling), uncommitted: only a Rex Rocket session's work (`docs/rexrocket-spec.md`, `tools/rexrocket/`, `rexrocket/art.h`, a new picture). If it's still uncommitted when you start, merge around it.
 
 ## Testing on the Mac
 

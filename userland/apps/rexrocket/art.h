@@ -619,3 +619,50 @@ static const char *const shop_door_rows[] = {
     "kkkkkkkkkkkkkkkk",
 };
 SPRITE(shop_door, 16, 28);
+
+/* For the shop: the rose, the striped glasses and the guitar, as on the stickers. */
+static const char *const poster_rose_rows[] = {
+    "..kkkk....",
+    ".kvVvvk...",
+    "kvvVVvvk..",
+    "kvVvvVvk..",
+    "kvvVVvvk..",
+    ".kvvvvk...",
+    "..kkkk....",
+    "....r.....",
+    ".rrrr.....",
+    "rrr.r.....",
+    "....rr....",
+    "....r.....",
+    "....r.....",
+    "....r.....",
+};
+SPRITE(poster_rose, 10, 14);
+static const char *const poster_glasses_rows[] = {
+    "kkkkkkkkkkkkkkkkkkkkkk",
+    "kwwwwwwwk....kwwwwwwwk",
+    "kkkkkkkkk....kkkkkkkkk",
+    "kwwwwwwwk....kwwwwwwwk",
+    ".kkkkkkk......kkkkkkk.",
+    ".kwwwwwk......kwwwwwk.",
+    "..kkkkk........kkkkk..",
+};
+SPRITE(poster_glasses, 22, 7);
+static const char *const poster_guitar_rows[] = {
+    "...................kk.",
+    "..................kOOk",
+    ".................kbbk.",
+    "................kbk...",
+    "...............kbk....",
+    "..............kbk.....",
+    ".............kbk......",
+    "..kk..kk....kbk.......",
+    ".kOOkkOOk..kbk........",
+    ".kOOOOOOOkkbk.........",
+    "kOOeeeOOOObk..........",
+    "kOOeeeeOOkk...........",
+    "kOOOeeOOOk............",
+    ".kOOOOOOk.............",
+    "..kkkkkk..............",
+};
+SPRITE(poster_guitar, 22, 15);
