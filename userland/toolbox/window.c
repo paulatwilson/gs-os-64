@@ -769,11 +769,21 @@ int tbw_key(int key, tb_event *e)
         int page = tiles > 0 ? (f->at_rows / TBC_TILE_ROWS) * tiles :
                    visible > 1 ? visible - 1 : 1;
         int to = f->value;
+        bool free = tbc_free_places(f);
         switch (base) {
-        case GS_KEY_LEFT:      to = tiles ? to - 1 : -100; break;
-        case GS_KEY_RIGHT:     to = tiles ? to + 1 : -100; break;
-        case GS_KEY_UP:        to -= stride; break;
-        case GS_KEY_DOWN:      to += stride; break;
+        case GS_KEY_LEFT:
+        case GS_KEY_RIGHT:
+        case GS_KEY_UP:
+        case GS_KEY_DOWN:
+            if (free) {                      /* the nearest that way */
+                to = tbc_free_step(f, to, base);
+                break;
+            }
+            if (base == GS_KEY_UP) to -= stride;
+            else if (base == GS_KEY_DOWN) to += stride;
+            else if (!tiles) to = -100;
+            else to += base == GS_KEY_RIGHT ? 1 : -1;
+            break;
         case GS_KEY_PAGE_UP:   to -= page; break;
         case GS_KEY_PAGE_DOWN: to += page; break;
         case GS_KEY_HOME:      to = 0; break;
@@ -1013,10 +1023,12 @@ int tbw_let_go(tb_event *e)
     return 2;
 }
 
-/* The row of a list at a cell within it: -1 for none, -2 for the
- * headings. */
-static int row_at(tb_control *c, int dr, int dc)
+/* The row of a list at a cell within it (`x`, `y`: the point, in the
+ * surface, for tiles where they're put): -1 for none, -2 for the headings. */
+static int row_at(tb_control *c, int dr, int dc, int x, int y)
 {
+    if (tbc_free_places(c))
+        return tbc_free_row_at(c, x, y);
     int tiles = tbc_grid_columns(c);
     int at = dr - (c->headings ? 1 : 0);
     if (tiles) {
@@ -1115,7 +1127,7 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
     case TBC_LIST: {
         if (!focus_only)
             tb_focus(c);
-        int row = row_at(c, dr, dc);
+        int row = row_at(c, dr, dc, hold.x, hold.y);
         if (row == -1)
             return 1;
         if (row == -2) {
@@ -1343,8 +1355,9 @@ bool tbw_wheel(tb_window *w, int row, int col, int across, int down)
     return false;
 }
 
-/* The list, and its row, at a cell of a window's surface. */
-tb_control *tbw_list_at(tb_window *w, int row, int col, int *item)
+/* The list, and its row, at a cell of a window's surface (`x`, `y`: the
+ * point, in points). */
+tb_control *tbw_list_at(tb_window *w, int row, int col, int x, int y, int *item)
 {
     tb_control *hit = NULL;
     for (tb_control *c = w ? w->controls : NULL; c; c = c->next) {
@@ -1357,15 +1370,25 @@ tb_control *tbw_list_at(tb_window *w, int row, int col, int *item)
     *item = -1;
     if (!hit || hit->kind != TBC_LIST || hit->disabled)
         return NULL;
-    int r = row_at(hit, row - hit->at_row, col - hit->at_column);
+    int r = row_at(hit, row - hit->at_row, col - hit->at_column, x, y);
     *item = r >= 0 ? r : -1;
     return hit;
 }
 
-int tbw_drag_over(tb_window *w, int row, int col, int mods, tb_event *e)
+static tb_control *drag_from;
+static int drag_x, drag_y;                   /* where its press was, in the surface */
+
+/* Its own tiles over an empty spot of a list of tiles where they're put
+ * (or over one of themselves): they'd be put there. */
+static bool placing(tb_control *c, int item)
+{
+    return c && c == drag_from && tbc_free_places(c) && (item < 0 || tb_list_picked(c, item));
+}
+
+int tbw_drag_over(tb_window *w, int row, int col, int x, int y, int mods, tb_event *e)
 {
     int item;
-    tb_control *c = tbw_list_at(w, row, col, &item);
+    tb_control *c = tbw_list_at(w, row, col, x, y, &item);
     bool flip = TBX_COMMAND_MODS(mods);
     if (over.w == w && over.c == c && over.item == item && over.flip == flip)
         return 1;                            /* the window server keeps the answer */
@@ -1376,6 +1399,10 @@ int tbw_drag_over(tb_window *w, int row, int col, int mods, tb_event *e)
     over.c = c;
     over.item = item;
     over.flip = flip;
+    if (placing(c, item)) {                  /* the Toolbox's own answer */
+        tbg_drag_answer(w, TB_DRAG_MOVE);
+        return 1;
+    }
     e->kind = TB_EVENT_DRAG_OVER;
     e->window = w;
     e->control = c;
@@ -1390,11 +1417,23 @@ void tbw_drag_left(void)
     over.w = NULL;
 }
 
-int tbw_drop(tb_window *w, int row, int col, int mods, int how, tb_event *e)
+int tbw_drop(tb_window *w, int row, int col, int x, int y, int mods, int how, tb_event *e)
 {
     int item;
-    tb_control *c = tbw_list_at(w, row, col, &item);
+    tb_control *c = tbw_list_at(w, row, col, x, y, &item);
     tbw_drag_left();
+    e->x = x;
+    e->y = y;
+    if (placing(c, item)) {
+        tbc_free_move_picked(c, x - drag_x, y - drag_y);
+        e->kind = TB_EVENT_PLACED;
+        e->window = w;
+        e->control = c;
+        e->item = -1;
+        e->x = x - drag_x;
+        e->y = y - drag_y;
+        return 2;
+    }
     e->kind = TB_EVENT_DROP;
     e->window = w;
     e->control = c;
@@ -1403,8 +1442,6 @@ int tbw_drop(tb_window *w, int row, int col, int mods, int how, tb_event *e)
     e->how = how;
     return 2;
 }
-
-static tb_control *drag_from;
 
 void tbw_drag_done(int how, tb_event *e)
 {
@@ -1435,6 +1472,8 @@ bool tb_start_drag(tb_control *list, int count, const char *const *paths, const 
     if (!tbg_start_drag(list, x, y, count, paths, ids))
         return false;
     drag_from = list;
+    drag_x = x;
+    drag_y = y;
     hold.collapse = false;
     return true;
 }

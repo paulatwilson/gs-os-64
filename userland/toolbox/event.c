@@ -113,7 +113,6 @@ void tbx_paint_and_send(void)
     if (tbx_graphics) {
         if (needs_paint) {
             needs_paint = false;
-            gs_log("DBG paint at %lu", (unsigned long)gs_uptime());
             tbg_paint_and_send();
         }
         return;
@@ -487,7 +486,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
         if (in.kind == TBX_MOVED || in.kind == TBX_LET_GO || in.kind == TBX_DRAG_OVER) {
             int used = in.kind == TBX_MOVED ? tbw_moved(in.x, in.y, e)
                      : in.kind == TBX_LET_GO ? tbw_let_go(e)
-                     : tbw_drag_over(in.window, in.row, in.col, in.mods, e);
+                     : tbw_drag_over(in.window, in.row, in.col, in.x, in.y, in.mods, e);
             needs_paint = true;
             if (used == 2)
                 return true;
@@ -499,7 +498,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             continue;
         }
         if (in.kind == TBX_DROP) {
-            tbw_drop(in.window, in.row, in.col, in.mods, in.how, e);
+            tbw_drop(in.window, in.row, in.col, in.x, in.y, in.mods, in.how, e);
             needs_paint = true;
             return true;
         }
@@ -520,7 +519,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             }
             e->kind = TB_EVENT_CONTEXT;
             e->window = in.window;
-            e->control = tbw_list_at(in.window, in.row, in.col, &e->item);
+            e->control = tbw_list_at(in.window, in.row, in.col, in.x, in.y, &e->item);
             e->rows = in.row;
             e->columns = in.col;
             e->x = in.x;

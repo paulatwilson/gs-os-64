@@ -798,6 +798,192 @@ int tbc_grid_columns(const tb_control *list)
     return (list->at_columns - 1) / TBC_TILE_COLUMNS;
 }
 
+/* ---- Icons where they're put (tb_list_free_places) ---- */
+
+void tb_list_free_places(tb_control *l, bool on)
+{
+    if (l && l->kind == TBC_LIST && l->free_places != on) {
+        l->free_places = on;
+        l->top = 0;
+        tbx_invalidate();
+    }
+}
+
+bool tbc_free_places(const tb_control *l)
+{
+    return l->free_places && tbc_grid_columns(l) > 0;
+}
+
+/* The list's place in the surface and its size, in points: where it was
+ * last painted, or, before that, where it will be. */
+static void list_area(const tb_control *l, int *x0, int *y0, int *w, int *h)
+{
+    if (l->at_rows > 0 && l->at_columns > 0) {
+        *x0 = l->at_column * 8;
+        *y0 = l->at_row * 16;
+        *w = l->at_columns * 8;
+        *h = l->at_rows * 16;
+        return;
+    }
+    int rows = 0, cols = 0;
+    if (l->window)
+        tb_content_size(l->window, &rows, &cols);
+    *x0 = l->column * 8;
+    *y0 = l->row * 16;
+    *w = (l->columns > 0 ? l->columns : cols - l->column) * 8;
+    *h = (l->rows > 0 ? l->rows : rows - l->row) * 16;
+}
+
+/* A place kept inside the list (from its top left). */
+static void inside(const tb_control *l, int *x, int *y)
+{
+    int x0, y0, w, h;
+    list_area(l, &x0, &y0, &w, &h);
+    if (*x > w - TBC_TILE_W) *x = w - TBC_TILE_W;
+    if (*y > h - TBC_TILE_H) *y = h - TBC_TILE_H;
+    if (*x < 0) *x = 0;
+    if (*y < 0) *y = 0;
+}
+
+void tb_list_place(tb_control *l, int row, int x, int y)
+{
+    if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count)
+        return;
+    struct list_row *r = &l->items[row];
+    if (!r->placed || r->px != x || r->py != y)
+        tbx_invalidate();
+    r->placed = true;
+    r->px = x;
+    r->py = y;
+}
+
+void tb_list_place_under(tb_control *l, int row, int x, int y)
+{
+    if (!l || l->kind != TBC_LIST)
+        return;
+    int x0, y0, w, h;
+    list_area(l, &x0, &y0, &w, &h);
+    x -= x0 + TBC_TILE_W / 2;                /* the icon's middle, under the point */
+    y -= y0 + 24;
+    inside(l, &x, &y);
+    tb_list_place(l, row, x, y);
+}
+
+void tb_list_clear_places(tb_control *l)
+{
+    for (int n = 0; l && l->kind == TBC_LIST && n < l->count; n++)
+        l->items[n].placed = false;
+    tbx_invalidate();
+}
+
+bool tb_list_place_of(tb_control *l, int row, int *x, int *y)
+{
+    if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count || !l->items[row].placed)
+        return false;
+    *x = l->items[row].px;
+    *y = l->items[row].py;
+    return true;
+}
+
+/* A row's place as drawn, from the list's top left. */
+static void drawn_place(const tb_control *l, int n, int *x, int *y)
+{
+    *x = l->items[n].px;
+    *y = l->items[n].py;
+    inside(l, x, y);
+}
+
+bool tb_list_free_spot(tb_control *l, int *x, int *y)
+{
+    *x = *y = 0;
+    if (!l || l->kind != TBC_LIST)
+        return false;
+    int x0, y0, w, h;
+    list_area(l, &x0, &y0, &w, &h);
+    for (int ty = 0; ty == 0 || ty + TBC_TILE_H <= h; ty += TBC_TILE_H)
+        for (int tx = 0; tx == 0 || tx + TBC_TILE_W <= w; tx += TBC_TILE_W) {
+            bool free = true;
+            for (int n = 0; n < l->count && free; n++) {
+                if (!l->items[n].placed)
+                    continue;
+                int px, py;
+                drawn_place(l, n, &px, &py);
+                free = px - tx >= TBC_TILE_W || tx - px >= TBC_TILE_W ||
+                       py - ty >= TBC_TILE_H || ty - py >= TBC_TILE_H;
+            }
+            if (free) {
+                *x = tx;
+                *y = ty;
+                return true;
+            }
+        }
+    return false;
+}
+
+void tbc_tile_at(tb_control *l, int n, int *x, int *y)
+{
+    int x0, y0, w, h;
+    list_area(l, &x0, &y0, &w, &h);
+    drawn_place(l, n, x, y);
+    *x += x0;
+    *y += y0;
+}
+
+/* Picked tiles are drawn last, on top, so they're found first. */
+int tbc_free_row_at(tb_control *l, int x, int y)
+{
+    for (int pass = 0; pass < 2; pass++)
+        for (int n = l->count - 1; n >= 0; n--) {
+            if (tb_list_picked(l, n) != (pass == 0))
+                continue;
+            int tx, ty;
+            tbc_tile_at(l, n, &tx, &ty);
+            if (x >= tx && x < tx + TBC_TILE_W && y >= ty && y < ty + TBC_TILE_H)
+                return n;
+        }
+    return -1;
+}
+
+int tbc_free_step(tb_control *l, int from, int base)
+{
+    if (from < 0 || from >= l->count)
+        return l->count ? 0 : from;
+    int fx, fy, best = from, score = 0;
+    drawn_place(l, from, &fx, &fy);
+    for (int n = 0; n < l->count; n++) {
+        int x, y;
+        drawn_place(l, n, &x, &y);
+        int dx = x - fx, dy = y - fy, along, across;
+        if (base == GS_KEY_RIGHT || base == GS_KEY_LEFT) {
+            along = base == GS_KEY_RIGHT ? dx : -dx;
+            across = dy < 0 ? -dy : dy;
+        } else {
+            along = base == GS_KEY_DOWN ? dy : -dy;
+            across = dx < 0 ? -dx : dx;
+        }
+        if (n == from || along <= 0)
+            continue;
+        if (best == from || along + 2 * across < score) {
+            best = n;
+            score = along + 2 * across;
+        }
+    }
+    return best;
+}
+
+void tbc_free_move_picked(tb_control *l, int dx, int dy)
+{
+    for (int n = 0; n < l->count; n++)
+        if (tb_list_picked(l, n)) {
+            int x, y;
+            drawn_place(l, n, &x, &y);
+            x += dx;
+            y += dy;
+            inside(l, &x, &y);
+            tb_list_place(l, n, x, y);
+        }
+}
+
 /* ---- Renaming in place ---- */
 
 static void cell_text(const char *cells, int n, char *out, usize max);
@@ -819,7 +1005,13 @@ bool tb_list_rename(tb_control *l, int row)
         return false;
     int r, c, cols;
     int tiles = tbc_grid_columns(l);
-    if (tiles > 0) {                     /* under the icon, across its tile */
+    if (tiles > 0 && l->free_places) {   /* under the icon, wherever it is */
+        int x, y;
+        tbc_tile_at(l, row, &x, &y);
+        r = (y + (TBC_TILE_ROWS - 1) * 16 + 8) / 16;
+        c = (x + 4) / 8;
+        cols = TBC_TILE_COLUMNS;
+    } else if (tiles > 0) {              /* under the icon, across its tile */
         int n = row - l->top;
         if (n < 0 || n >= (l->at_rows / TBC_TILE_ROWS) * tiles)
             return false;
@@ -1329,9 +1521,46 @@ static void paint_grid(tb_control *list, int row, int col, int tiles)
                   (u64)lines, tbc_pill_alpha(list, (u64)list->top, (u64)lines << 32 | (u64)list->count));
 }
 
+/* Tiles where they're put: any with no place yet given the first free
+ * spot, then the rest drawn and the picked ones over them. */
+static void paint_free(tb_control *list)
+{
+    list->top = 0;
+    for (int n = 0; n < list->count; n++)
+        if (!list->items[n].placed) {
+            int x, y;
+            tb_list_free_spot(list, &x, &y);
+            tb_list_place(list, n, x, y);
+        }
+    bool keys = has_keys(list);
+    for (int pass = 0; pass < 2; pass++)
+        for (int n = 0; n < list->count; n++) {
+            bool picked = tb_list_picked(list, n);
+            if (picked != (pass == 1))
+                continue;
+            const struct list_row *item = &list->items[n];
+            char name[256];
+            cell_text(item->text, 0, name, sizeof(name));
+            int look = list->disabled ? TBP_ROW_GREY : TBP_ROW_PLAIN;
+            if (picked)
+                look = list->disabled ? TBP_ROW_GREY_CHOSEN :
+                       keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY;
+            if (n == list->target && !list->disabled)
+                look = TBP_ROW_TARGET;
+            int x, y;
+            tbc_tile_at(list, n, &x, &y);
+            tbp->grid_item_at((float)x, (float)y, (float)TBC_TILE_W, name, item->icon,
+                              look | (item->link_badge ? TBP_LINK_BADGE : 0));
+        }
+}
+
 static void paint_list(tb_control *l, int row, int col, int rows, int cols)
 {
     int tiles = tbc_grid_columns(l);
+    if (tiles > 0 && l->free_places && tbp->grid_item_at) {
+        paint_free(l);
+        return;
+    }
     if (tiles > 0) {
         paint_grid(l, row, col, tiles);
         return;

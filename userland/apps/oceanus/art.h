@@ -141,10 +141,6 @@ static int words(int x, int y, const char *s, int size, u32 c)
     return x;
 }
 static int words_width(const char *s, int size) { return (int)strlen(s) * 6 * size - size; }
-static void centred(int y, const char *s, int size, u32 c)
-{
-    words((SW - words_width(s, size)) / 2, y, s, size, c);
-}
 
 /* ---- Numbers for the look: the same hash as the design pack ---- */
 

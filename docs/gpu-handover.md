@@ -1,6 +1,6 @@
 # The GPU: handover
 
-7 Dec 2026. For the next session, to make GS/OS 64 draw with the GPU.
+7 Dec 2026, brought up to date 8 Dec 2026. For the next session, to make GS/OS 64 draw with the GPU.
 
 ## The goal
 
@@ -21,12 +21,16 @@ What should use the GPU, in order:
 - `userland/include/ink.h` and `userland/ink/ink.c`: Ink, the drawing library every program uses.
 - `userland/system/windowserver.c`: the window server, which puts windows together.
 
-## Where it stands
+## Where it stands (8 Dec 2026)
 
-- **QEMU:** virtio-gpu in 2D. GS/OS draws into memory, then asks the card to copy the changed area to the screen.
-- **All drawing is on the CPU:** Ink in each program, the window server stacking windows. With `make run` on the Mac (hvf) a frame takes about 2 ms, so the desktop is smooth. Games and 3D will need more.
+- **Steps 1 to 4 are done and tested** (`docs/gpu-spec.md`, "The order to build it"): the kernel's `GS_CALL_GPU` and the QEMU hardware layer, Foundry, the window server stacking windows with the GPU, and games drawing with it.
+- **The window server** draws with the GPU by default ("Draw with the GPU" in System Settings, Graphics). With it off, or with no GPU, everything is drawn by the CPU as before.
+- **Games:** Oceanus and Rex Rocket draw through the Toolbox's GPU framework (a GPU painter, layers, kept pictures, frames as fast as the screen takes them). Their own drawing went from 5 to 19 ms a frame to under 1 ms most frames (2 to 3 ms when Oceanus scrolls). Each window is lent to the window server, so nothing is copied. **How to write a new game this way: `docs/gpu-spec.md`, "Games on the GPU".**
+- **On the 3D QEMU** the frame rate (about 40 a second) is set by the window server's own 12 ms "show", not the games.
+- **The temporary timing code is gone** (8 Dec 2026): a normal build has no `OCEANUS_TIMES`, `REX_TIMES`, `times.h`, "OCT" prints or kernel counter access. To time a game again, measure with Frame Times, or bring `times.h` back from git history (before 8 Dec 2026) in a build of its own.
+- **Known, not fixed:** switching the window server to the CPU while a GPU game is open ends the game (Bit 4, "Found, not ours"). GS Edit sometimes shows its last key only when the next comes (Frame pacing, "Found, not ours").
+- **Next (decided, Paul, 8 Dec 2026): step 6, 3D,** for Oceanus phase 4 (the fly-through, the Doom test bed), on the 3D QEMU. The Pi (step 5) after. Later, games' own shaders through Foundry (Paul, 7 Dec 2026).
 - **Pi 400:** not started. Its GPU is the VideoCore VI: a 3D engine (V3D 4.2) and a display pipeline (the HVS) that can stack layers ("planes") itself.
-- **Oceanus** keeps each building as a picture drawn once by Ink, then copies it every frame (`userland/apps/oceanus/smooth.h`). That copy is exactly what a GPU texture would do, so it's a good first user.
 
 ## The first blocker: Paul's QEMU has no 3D
 
@@ -176,8 +180,8 @@ Split into testable bits:
 1. **A program's GPU drawing reaches the screen with no copy.** Done and tested (below).
 2. **Oceanus:** measure its frame first (ground, buildings, moving parts, panels), then three layers: Ink draws the ground into one picture, the GPU stacks the buildings (kept pictures, `sm_blit` becomes one rectangle), Ink draws the moving parts and panels into a see-through picture on top. Frame Times before and after.
 3. **Then move the next biggest cost** to the GPU: the lamp glows and moving parts. Done and tested (below).
-4. **Rex Rocket's sprites,** the same way.
-5. **Docs.**
+4. **Rex Rocket's sprites,** the same way. Done and tested (below), and its title made cheaper (8 Dec 2026).
+5. **Docs,** and the timing code taken out. Done (8 Dec 2026, below).
 
 Decided (Paul, 7 Dec 2026):
 - **Lending (B over copying back):** the program lends its window's GPU picture to the window server: no copies. Copying back (DOWNLOAD, then the window server uploads) was turned down: two copies a frame, and reading back from the Mac's GPU is slow.
@@ -234,7 +238,7 @@ Decided (Paul, 7 Dec 2026): every window is drawn through the Toolbox, and GPU d
 
 What the numbers say for bit 3: the ground is no longer the biggest cost when still (it's only drawn when the view moves). The biggest are the live and lights layers: drawing moving parts and glows with Ink every frame, then clearing, hashing and sending their tiles.
 
-**Temporary, take out at the end of step 4:** `-DOCEANUS_TIMES` only (its own `BUILD=build/octimes`): `userland/apps/oceanus/times.h` and the `OT_` marks in `oceanus.c`; the kernel lets programs read the counter (`timer.c`) and prints log lines starting "OCT", and program crashes, on the serial line (`log.c`). A normal build has none of it.
+**Temporary, taken out 8 Dec 2026 (Bit 5):** `-DOCEANUS_TIMES` only (its own `BUILD=build/octimes`): `userland/apps/oceanus/times.h` and the `OT_` marks in `oceanus.c`; the kernel lets programs read the counter (`timer.c`) and prints log lines starting "OCT", and program crashes, on the serial line (`log.c`). A normal build has none of it.
 
 **Testing tips:** Frame Times and "Draw with the GPU" are now in the person's `Settings/System Settings.ini` (`frame times = on`, `draw with gpu = off`). The window server reads it again when the front window changes, so copy it in from the serial line before opening the program (`build/gpu-tests/oc/steps-f.py`). `LOADER=<path>` makes `desk3d.py` boot another loader.
 
@@ -318,7 +322,7 @@ Decided (Paul, 7 Dec 2026): **A, a fixed 2 ms each frame** until the ring is ful
 
 What's left in a scrolled frame (about 1 to 2 ms of ground) is copying kept tiles into the strip and sending it to the GPU. The slowest times are wall clock on a QEMU with one CPU: they include the window server running in between (its 13 ms "show") and QEMU pausing for screenshots, so a single "ahead" can read 13 ms though its own work is 2 ms.
 
-**Temporary, take out at the end of step 4** (as well as bit 2's list): `OT_SCROLLED`, `OT_AHEAD` and the "max" and "scrolled" figures in `times.h`; `OT_NO_AHEAD` in `ground_ring()` (`oceanus.c`). Test helpers (not in the source): `build/gpu-tests/oc/mkdisk0.sh` (the "before" build, `build/octimes0`) and `steps-z3.py` (`steps-z.py` with scrolling at 3x).
+**Temporary, taken out 8 Dec 2026 (Bit 5)** (as well as bit 2's list): `OT_SCROLLED`, `OT_AHEAD` and the "max" and "scrolled" figures in `times.h`; `OT_NO_AHEAD` in `ground_ring()` (`oceanus.c`). Test helpers (not in the source): `build/gpu-tests/oc/mkdisk0.sh` (the "before" build, `build/octimes0`) and `steps-z3.py` (`steps-z.py` with scrolling at 3x).
 
 **Next:** frame pacing (draw as soon as a picture is free, the game's clock kept apart), then Rex Rocket's sprites (bit 4), then docs (bit 5).
 
@@ -356,3 +360,85 @@ Why 37, not 60: the window server's "show" is 12 ms of its own on the 3D QEMU, a
 **Found, not ours:** GS Edit sometimes shows the last two keys typed only when the next key comes (typed "hello pacing", saw "hello paci" 2 seconds later). It happens the same with the window server handing pictures back at once (checked with a build that does), so it was there before frame pacing.
 
 **Next:** Rex Rocket's sprites (bit 4), using frames too; then docs (bit 5); take the timing code out at the end of step 4.
+
+### Bit 4: Rex Rocket on the GPU, done and tested (7 Dec 2026)
+
+Decided (Paul, 7 Dec 2026): **A, each tile is a GPU sprite every frame** (not a scrolling layer: Rex's camera moves almost every frame, and acid, belts, doors and the exit animate). It looks the same.
+
+**Rex Rocket only** (`rexrocket.c`, "Drawing with the GPU" and `paint_gpu`; no change to the Toolbox, window server, Foundry or kernel). Choices (Claude's):
+- **One drawing code for both painters.** `paint_gpu` runs the same `draw_play`, `draw_title` and so on as `paint`. In a GPU frame, `draw_at` draws a kept picture with the GPU and `shade`/`box` become GPU fills; what only Ink draws (text, rounded boxes, sparks, the Boombox's ring, the Arc Glove's spark) goes into a redrawn see-through layer. Before the GPU draws over something Ink drew, that layer is stacked (`tb_draw_layer`, marked only where Ink drew, from the canvas's changed box) and Ink moves on to the next of 3. So the order, and the picture, are the same as Ink's. With the 3 used up, Ink draws the rest into the last; a picture with no room on the GPU is drawn by Ink into the layer.
+- **Kept pictures** (`keep_look`): each look, at each size (1x, 2x) and each way it's drawn (flipped, upside down, white), is drawn by Ink once at the window's scale, exactly as `draw_at`'s cache is, then kept with `foundry_keep`, only when first drawn. One bigger than 1000 dots (the sky and the two city layers at most sizes, the logo) gets a GPU picture and share of its own instead of a sheet, dropped at a new scale or theme (sheets are never freed, so big ones would use up the 16 at each resize). All forgotten and kept again at a new scale.
+- **The bar** is a kept layer (`TB_LAYER_KEPT`), drawn by Ink again only when what it shows changes (health, score, cards, weapon, charge, batteries, level, a blink, the size), and stacked last: at sizes where the scale rounds, the play area reaches a dot into the bar, and Ink's bar covers it.
+- **The room round the game** is one black fill; everything else is clipped to the game's area (`foundry_clip`), as `paint`'s black edges cut it. The belt's arrows clip to their tile the same way.
+- `over` and `mix_in` keep a dot's see-through-ness (no change on solid dots, so `paint`'s picture is byte for byte the same: checked with the harness at 3 sizes).
+- **Frames:** `tb_want_frames`; a FRAME for its window does what the 16 ms timer did. The steps are still 1/60 s by real time (capped at 100 ms behind). The timer stays only with no desktop.
+- The harness (`tools/rexrocket/game.h`) has stand-ins for the new Toolbox and Foundry calls; it only ever draws with `paint`.
+
+**Tested** (3D QEMU, hvf, 2560 x 1440; Rex's window 1920 by 1200 dots, scale 6; full screen 2560 by 1376, scale 6.4):
+- GPU against Ink at the same moment (paused, Boombox ring, speech bubble and overlay showing; the timing build's stage 0 draws everything with Rex's own Ink code into a layer): 11 to 15% of dots differ, none by more than 2 levels (the GPU's blending rounds differently), at both sizes.
+- Opened, played, zoomed to full screen and back, quit: 378 MB free before and after. Started with the window server on the CPU: Ink draws it, 448 MB free after, as before. No crash.
+- The harness's 4 scripts pass under the address and undefined-behaviour checkers (built on the Mac with `-D_POSIX_C_SOURCE=200809L`, which hides the Mac's own `strlcpy`).
+
+**Times** (Rex's own, normal size; "before" is Ink with the window server on the GPU):
+
+| | Before (Ink, 16 ms timer) | After (GPU, paced) |
+|---|---|---|
+| Rex paint, playing, still | 8.2 to 8.8 ms | 0.015 to 0.02 ms (0.5 with a speech bubble) |
+| backdrop | 6.6 to 7.0 | 0.004 |
+| tiles | 0.85 to 0.88 | 0.005 |
+| robots, Rex, shots | 0.15 to 0.25 | 0.002 to 0.12 |
+| bar and text | 0.55 to 0.95 | 0 (0.3 to 0.9 in a frame where it changes) |
+| Rex paint, running | 8.0 to 11.4 | 0.03 to 1.8 (the most with a bubble and the Boombox) |
+| Rex paint, full screen, running | | 0.015 to 1.5 |
+| Title | 17 to 19 | 4.0 to 5.2 (lots of text, through layers) |
+| Rex frames a second | 39 to 40 | 39 to 43 |
+| Window server | 38 a second, draw 2, show 12, slowest 21 to 25 | 41 to 43 a second, draw 0, show 11 to 12, slowest 18 to 25 |
+| Window server on the CPU (Rex on Ink) | 18 a second, draw 39 | 19 a second, draw 37 (the same) |
+
+Each piece, moved one at a time (timing build stages, playing): everything Ink into a layer 3 to 24 ms (sending most of the window each frame); backdrop on the GPU 3.7 to 4.5; tiles too 0.7 to 0.9; robots, Rex, shots and boxes too, with the bar kept, 0.02 to 0.3. The window server's "draw 2 ms" was it sending Rex's whole window to the GPU each frame; lending removed it. As for Oceanus, the frame rate is the window server's 12 ms "show" on the 3D QEMU, not the game.
+
+**Found, not ours:** switching the window server from the GPU to the CPU **while a GPU game is open** ends the game, with no crash report (Rex Rocket and Oceanus both; free memory goes back to the CPU level at once). Seen when the front window changes after `draw with gpu = off` is copied in. A game opened with the window server already on the CPU is fine. For whoever works on the Toolbox or window server.
+
+**Temporary, taken out 8 Dec 2026 (Bit 5)** (as well as bit 2's and 3's lists): `-DREX_TIMES` only: `userland/apps/rexrocket/times.h`, the `RT_` marks in `rexrocket.c`, the `part` and `stage` fields of `g` and the '9' key in `input` (the next set of parts on the GPU). Built with `-DOCEANUS_TIMES` too (its own `BUILD=build/rrtimes`), for the kernel's temporary bits; its lines start "OCT rr", and it's quiet while paused.
+
+**Testing tips:** helpers in `build/gpu-tests/rr/` (not in the source): `mkdisk.sh` (the timing build and a fresh disk), `run.sh <name> <steps> "<modes>"`, `desk3d-rr.py` (`desk3d.py` with its own monitor socket, so it can't clash with another session's run), `cmp.py` (dots that differ in a box), `steps-p.py` (title, still, running; GPU then CPU), `steps-q.py` (each stage), `steps-v.py` (GPU against Ink paused, zoom both ways, quit, then a CPU run). Rex Rocket takes about 20 s to open the first time (135 pictures). A key sent last can reach the game only with the next event (the GS Edit delay, above): send P, then a click. The window server reads `System Settings.ini` again only if its time changed, so the GPU and CPU copies are added to the disk 2 s apart; and only when the front window changes. Typing on the serial line while "OCT" lines print can break the command.
+
+**Decided (Paul, 7 Dec 2026), done 8 Dec 2026 (below):** first make Rex Rocket's title screen cheaper (B): its text, which only changes with the blinking "PRESS SPACE TO ROCK", into a kept layer drawn again only when it changes, so the title costs near 0 instead of 4 to 5 ms; measured before and after, checked against Ink. Then docs (bit 5); then take out the timing code (end of step 4).
+
+### Rex Rocket's title, cheaper: done and tested (8 Dec 2026)
+
+**Rex Rocket only** (`rexrocket.c`; no change to the Toolbox, window server, Foundry or kernel). Choices (Claude's):
+- The title's words go into the bar's kept layer (the bar isn't on the title, and the layer is window-sized, so no new memory). Everything else on the title was already the GPU's: the scrolling backdrop, the shading, the logo, Rex and the walker, the boxes.
+- The words are drawn last (`draw_title_words`, after the bottom box). None of them is over anything drawn after it before, so Ink's picture is byte for byte the same (checked with the harness at 5 sizes, both blink states), and on the GPU the kept layer can go on top.
+- The kept layer has two parts (`keep_part`), each with its own key and the box it drew last: Ink draws a part again only when its key changes, after clearing that box. While playing: the bar, and nothing. On the title: the still words (key: the size), and the blinking line (key: the size, or empty when it's off). So a blink redraws and sends only "PRESS SPACE TO ROCK". Why: a kept layer sends every marked tile (only redrawn layers compare them), and with all the words in one part a blink cost 7 to 12 ms.
+- `draw_bar_gpu` now uses the same parts; `g.bar` became `g.top` (the kept layer's painter to go on last).
+- Not done: the end screen ("NEON CITY IS SAVED") is built the same way and still draws its words through redrawn layers. It's seen once per game, so it was left; the same change would do it.
+
+**Tested** (3D QEMU, hvf, 2560 x 1440, Rex's window 1920 by 1200):
+- The title on the GPU against Ink (the timing build's stage 0, with all the words in one part) at the same size: the bottom strip (words over the box) identical; the rest the same by eye (the backdrop scrolls, so it can't be compared dot for dot).
+- With two parts (the normal build, `build/gpu-tests/final`): both blink states right, the line cleared when off; full screen (system key and M) and back on the title; into play, the words gone and the bar right; quit. 378 MB free before and after; on the CPU, 448. No crash.
+- The harness's 4 scripts pass under the address and undefined-behaviour checkers.
+
+**Times** (Rex's own, the title, GPU):
+
+| | Before | All the words kept | Two parts (now) |
+|---|---|---|---|
+| Rex paint, a frame | 5.0 to 8.2 ms | 0.29 to 0.46 ms | 0.04 to 0.1 ms |
+| Slowest frame (a blink) | 22 to 32 ms | 7 to 12 ms | 1.2 to 2.6 ms |
+| Rex frames a second | 28 to 32 | 38 to 41 | 38 to 43 |
+
+("Before" was 4.0 to 5.2 ms in bit 4; the Mac was busier on 8 Dec.)
+
+### Bit 5: docs, and the timing code taken out (8 Dec 2026)
+
+**Taken out** (all of Bit 2's, Bit 3 part 3's and Bit 4's lists): `userland/apps/oceanus/times.h` and `userland/apps/rexrocket/times.h` deleted; every `OT_` and `RT_` mark; `OT_NO_AHEAD` in `ground_ring()`; `g.part`, `g.stage` and the '9' key in Rex Rocket; the kernel's counter access (`timer.c`) and its "OCT" prints (`log.c`). Searched afterwards for `OCEANUS_TIMES`, `REX_TIMES`, `OT_`, `RT_`, `times.h`, `OCT` and `cntkctl`: none left (GS BASIC's month names aside). The test helpers in `build/gpu-tests/` still pass the old flags; they now do nothing, and no "OCT" lines print.
+
+**Docs:**
+- `docs/gpu-spec.md`: "Where it stands", and **"Games on the GPU"**: the pieces, a game's shape, what goes where, rules learned, testing, numbers. Written so a new game can be made from it.
+- `toolbox.h`: the "Games: drawing with the GPU" note on which tiles are sent was wrong for kept layers (they send every marked tile); fixed, and it points to the spec. Comment only.
+- `foundry.h`: games use Foundry inside the Toolbox's painter (no `foundry_frame` there); kept pictures' room (16 sheets of 1024 by 1024, NULL when full); fill colours stay straight. Comments only.
+- `docs/toolbox-spec.md` (the graphics back end), `docs/rexrocket-spec.md` (the title's words) and `docs/oceanus-handover.md` (Oceanus on the GPU): a line each.
+
+**Last check** (a normal build in its own `BUILD=build/final`, a throwaway disk; `build/gpu-tests/final/run.sh`, steps in `steps-final.py`): Oceanus and Rex Rocket opened, played and quit on the GPU ("draw 0 ms") and then on the CPU; Rex's title zoomed both ways on the GPU. Rex's window opens smaller there than in the `rr` runs: click inside it (540, 400), and zoom with the system key and M. Free memory 378 MB on the GPU and 448 on the CPU before and after each, no crash. `hard-disk.img` wasn't rebuilt: it was in use.
+
+Step 4 is finished.

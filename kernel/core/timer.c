@@ -18,9 +18,6 @@ void timer_init(void)
     counter_hz = read_sysreg(cntfrq_el0);
     interval = counter_hz / TICKS_PER_SECOND;
     start = read_sysreg(cntvct_el0);
-#ifdef OCEANUS_TIMES
-    write_sysreg(cntkctl_el1, read_sysreg(cntkctl_el1) | 2);   /* TEMPORARY: programs may read the counter */
-#endif
 
     write_sysreg(cntv_cval_el0, start + interval);
     write_sysreg(cntv_ctl_el0, 1);          /* enable, unmasked */

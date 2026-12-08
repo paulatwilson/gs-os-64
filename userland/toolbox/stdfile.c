@@ -31,9 +31,10 @@
  *   - Typing a name's first letters jumps to it (as on the IIgs and Mac).
  *   - In Save, moving onto a file puts its name in the field.
  *
- * Each dialog starts in the folder this program last used, or the
- * shell's current folder the first time (Paul's decision). Save As on a
- * file that has a folder in its name starts in that folder.
+ * Each dialog starts in the folder this program last used, or your
+ * Documents folder the first time (Paul's choice, 8 Dec 2026: was the
+ * shell's current folder). Save As on a file that has a folder in its
+ * name starts in that folder.
  *
  * Paths given back are full ones, "/Main Drive/Users/paul/notes.txt",
  * not "Home/notes.txt": the system doesn't know "Home" (only the shell
@@ -849,12 +850,13 @@ static bool run(struct sf *sf, const char *prompt, char *path, usize max)
 }
 
 /* Shows the folder to start in: `wanted` if given and readable, else
- * the last one used, the current folder, home, or the disk. */
+ * the last one used, Documents, home, or the disk. */
 static void start_in(struct sf *sf, const char *wanted)
 {
-    char prefix[SF_PATH] = "";
-    gs_get_prefix(prefix, sizeof(prefix));
-    const char *tries[] = { wanted, last_folder, prefix, sf->home };
+    char documents[SF_PATH] = "";
+    if (!sf->home[0] || !join(documents, sizeof(documents), sf->home, "Documents"))
+        documents[0] = '\0';
+    const char *tries[] = { wanted, last_folder, documents, sf->home };
     for (usize i = 0; i < sizeof(tries) / sizeof(tries[0]); i++)
         if (tries[i] && tries[i][0] && go_to(sf, tries[i], NULL, true))
             return;

@@ -86,6 +86,18 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - This step covers the startup drive. The Bin and additional drive icons are still planned.
 - Verified in local QEMU on a private test disk at 2560 × 1440. Signed in graphically, opened every desktop shortcut and a folder from the signed-in user's Desktop, and logged out. Ordinary windows received clicks over covered icons. A separate CLI-mode boot showed GS/Term. All 27 Toolbox text captures matched the baseline byte for byte.
 
+## Desktop icons where they're put (built 8 Dec 2026, not yet tested)
+
+Two bugs Paul found: a new folder on the desktop jumped to a set spot, and a desktop item couldn't be renamed (typing went nowhere).
+
+- **Placement (Paul's choice, 7 Dec 2026):** an icon lands exactly where it's dropped, as on every desktop, rather than snapping to a grid. Chosen over snapping to grid cells.
+- **Fixed icons (Paul's choice, 7 Dec 2026):** Home, Documents, Apps and Common, in that order, keep the first four spots across the top and can't be moved. Everything else on the desktop can go anywhere.
+- **Kept** in `Scout.ini` by the item's file id, in points from the desktop's top left: `Desktop 0a1b... = 120, 340`. A rename keeps the spot. Spots of items no longer on the desktop are dropped when it's next read.
+- **New items** land under the point they were dropped on, or where the desktop was right-clicked for New Folder (several dropped at once step 16 points down and right). Otherwise they take the first free spot, across then down, and keep it from then on.
+- **A place off the screen** (a smaller screen since) is drawn just inside it; the saved place stays as it was.
+- **The Toolbox** (reusable): `tb_list_free_places` turns an icon grid into tiles where they're put; `tb_list_place`, `tb_list_place_under`, `tb_list_place_of`, `tb_list_free_spot`, `tb_list_clear_places`. Dragging a list's own picked tiles to an empty spot (or onto one of them) moves them there and gives `TB_EVENT_PLACED`; the program keeps the places. Clicks find the tile on top, by the point. The arrow keys go to the nearest tile that way. The drag picture shows the tiles where they really are. `TB_EVENT_DROP` now carries the pointer's `x`, `y` too.
+- **Renaming:** clicking the desktop (left or right) now brings it to the front for keys, as clicking the Mac's desktop makes the Finder active. Before, keys stayed with the front window, so a desktop rename got none.
+
 ## A window for each folder (built 6 Dec 2026)
 
 Two bugs Paul found: every folder opened in the same window, and windows didn't keep their place, size or view.

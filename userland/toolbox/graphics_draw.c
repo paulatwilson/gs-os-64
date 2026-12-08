@@ -570,13 +570,14 @@ static int list_icon(int row, int col, const struct ink_picture *icon, int look)
     return ICON_CELLS;
 }
 
-static void grid_item(int row, int col, int cols, const char *name,
-                      const struct ink_picture *icon, int look)
+/* A tile, its top left at `x`, `top` and `tw` wide, in points. */
+static void grid_item_at(float x, float top, float tw, const char *name,
+                         const struct ink_picture *icon, int look)
 {
     bool link = (look & TBP_LINK_BADGE) != 0;
     look &= ~TBP_LINK_BADGE;
-    float center = X(col) + X(cols) / 2;
-    float y = Y(row + TBC_TILE_ROWS - 1);
+    float center = x + tw / 2;
+    float y = top + Y(TBC_TILE_ROWS - 1);
     bool dimmed = look == TBP_ROW_GREY || look == TBP_ROW_GREY_CHOSEN;
     if (look == TBP_ROW_TARGET) {       /* a drag would drop on it: lit behind the icon */
         ink_round_rect(cv, center - 30, y - 52, 60, 52, 8, AWAY);
@@ -593,7 +594,7 @@ static void grid_item(int row, int col, int cols, const char *name,
 
     char label[256];
     strlcpy(label, name, sizeof(label));
-    float room = X(cols) - 14;
+    float room = tw - 14;
     float width = ink_text_width(font, TEXT_SIZE, label);
     if (width > room) {
         fit_words(label, TEXT_SIZE, room - ink_text_width(font, TEXT_SIZE, "..."));
@@ -611,6 +612,12 @@ static void grid_item(int row, int col, int cols, const char *name,
     }
     ink_text(cv, font, TEXT_SIZE, center - width / 2, y + base, label,
              dimmed ? DIM : look == TBP_ROW_CHOSEN ? WHITE : TEXT);
+}
+
+static void grid_item(int row, int col, int cols, const char *name,
+                      const struct ink_picture *icon, int look)
+{
+    grid_item_at(X(col), Y(row), X(cols), name, icon, look);
 }
 
 /* ---- Text areas ---- */
@@ -723,6 +730,7 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .list_cell = list_cell,
     .list_icon = list_icon,
     .grid_item = grid_item,
+    .grid_item_at = grid_item_at,
     .text_area = text_area,
     .field_ends = field_ends,
     .line_number = line_number,
@@ -813,6 +821,12 @@ static void h_grid_item(int r, int c, int w, const char *name,
 {
     mix(20); M2(r, c); M2(w, look); mix((u64)(usize)icon); mix_text(name);
 }
+static void h_grid_item_at(float x, float y, float w, const char *name,
+                           const struct ink_picture *icon, int look)
+{
+    mix(22); M2((i32)(x * 4), (i32)(y * 4)); M2((i32)(w * 4), look);
+    mix((u64)(usize)icon); mix_text(name);
+}
 static void h_text_area(int r, int c, int n, int k, int look) { mix(15); M2(r, c); M2(n, k); mix(look); }
 static void h_field_ends(int r, int c, int n, int look) { mix(16); M2(r, c); M2(n, look); }
 static void h_line_number(int r, int c, int w, const char *t) { mix(17); M2(r, c); mix(w); mix_text(t); }
@@ -846,6 +860,7 @@ const struct tbp_drawing tbp_summing = {
     .list_cell = h_list_cell,
     .list_icon = h_list_icon,
     .grid_item = h_grid_item,
+    .grid_item_at = h_grid_item_at,
     .text_area = h_text_area,
     .field_ends = h_field_ends,
     .line_number = h_line_number,

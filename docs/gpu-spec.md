@@ -1,11 +1,12 @@
 # The GPU: the plan
 
-7 Dec 2026. A plan for Paul to check before any of it is built. Background is in `docs/gpu-handover.md`.
+7 Dec 2026, brought up to date 8 Dec 2026. Started as the plan; steps 1 to 4 are now built. How each was built, and its numbers, is in `docs/gpu-handover.md`.
 
-## What we know so far
+## Where it stands (8 Dec 2026)
 
-- The 3D QEMU works on the Mac (`make run GPU=3d`).
-- The first test passed: the kernel cleared the screen to orange with one GPU command list, and read the orange back.
+- The 3D QEMU works on the Mac (`make run`; `make run GPU=2d` for the old window).
+- Steps 1 to 4 are done: the kernel's `GS_CALL_GPU`, Foundry, the window server stacking windows with the GPU, and games drawing with it (Oceanus and Rex Rocket). How to write a game for the GPU is in "Games on the GPU", below.
+- Next: the Pi (step 5), then 3D (step 6).
 - Paul's choices: virgl in QEMU, the window server first, QEMU before the Pi.
 
 ## The idea in one picture
@@ -105,12 +106,93 @@ foundry_frame_done();                      /* submit, show, wait */
 
 Changes in `windowserver.c` stay small and add-only (other sessions edit it). Most of the new code goes in a new file beside it.
 
+## Games on the GPU (step 4)
+
+How a game draws with the GPU. The calls are in `toolbox.h` ("Games: drawing with the GPU" and "Games: frames") and `foundry.h`. Two games to read: Oceanus (`oceanus.c`, `paint_gpu`; a scrolling map) and Rex Rocket (`rexrocket.c`, "Drawing with the GPU"; sprites and tiles).
+
+### The pieces
+
+- **Two painters.** The Toolbox calls the game's GPU painter (`tb_set_gpu_painter`) when the GPU can draw the window, and its Ink painter (`tb_set_painter`) when it can't: no GPU, or the window server drawing with the CPU ("Draw with the GPU" off in System Settings). Both must draw the same picture.
+- **Foundry** draws into the window's picture in the GPU painter: fills (`foundry_fill`), pictures, kept pictures, all clipped by `foundry_clip`. The window's picture is lent to the window server, so nothing is copied on the way to the screen.
+- **Kept pictures** (`foundry_keep`): sprites, tiles and buildings drawn once by Ink, at the window's scale, then drawn by the GPU as often as you like: moved, stretched, faded (`opacity`) and turned (`foundry_draw_kept_turned`).
+- **Layers** (`tb_new_layer`): window-sized pictures Ink draws into, which the GPU stacks in the order the game calls `tb_draw_layer`. For what only Ink can draw: text, rounded boxes, Ink's shapes.
+- **Frames** (`tb_want_frames`): a `TB_EVENT_FRAME` whenever the window can take its next frame, so the game draws as fast as the screen shows them.
+
+### A game's shape
+
+```c
+/* Setting up */
+tb_set_painter(window, paint);                 /* Ink: always needed */
+bar = tb_new_layer(window, TB_LAYER_KEPT);
+top = tb_new_layer(window, 0);
+if (!tb_set_gpu_painter(window, paint_gpu))    /* no GPU: Ink only */
+    { tb_dispose_layer(bar); tb_dispose_layer(top); }
+tb_want_frames(window, true);                  /* false: no desktop, use a timer */
+
+/* Each frame, on the GPU */
+static void paint_gpu(const struct tb_gpu_frame *f)
+{
+    if (the scale changed) foundry_forget_kept(), and keep the pictures again;
+    foundry_fill(the room round the game, black);
+    foundry_premultiplied(true);               /* kept pictures and layers */
+    foundry_clip(the game's area);
+    foundry_draw_kept(&tile, &where, 1.0f);    /* sprites, tiles: no Ink at all */
+    draw the moving text into tb_layer_canvas(top), tb_layer_changed(top, ...);
+    tb_draw_layer(top, 1.0f);
+    if (f->fresh || the bar changed) draw it into tb_layer_canvas(bar), tb_layer_changed(bar, ...);
+    tb_draw_layer(bar, 1.0f);
+}
+```
+
+### What goes where
+
+| What | How | In Oceanus and Rex Rocket |
+|---|---|---|
+| Pictures drawn often: sprites, tiles, buildings | Kept pictures, drawn by Ink once at the window's scale | Rex's tiles, robots and Rex himself; Oceanus' buildings |
+| Many copies of a picture, flipped, white, stretched | A kept picture for each look Ink must draw differently (flipped, white); the GPU stretches, fades and turns | Rex's flipped and flashing sprites; Oceanus' turning blades and glows |
+| Very big pictures | A GPU picture of its own (`foundry_new_picture` on a share), dropped when not needed | Rex's sky and city layers, the logo |
+| Plain boxes and shading | `foundry_fill` (see-through colours too) | the night, the haze, Rex's boxes |
+| A big map that scrolls | A scrolling layer, `TB_LAYER_SCROLL` (with `TB_LAYER_SOLID` when it has no see-through dots) | Oceanus' ground |
+| Things that change rarely | A kept layer (`TB_LAYER_KEPT`), drawn again only when what it shows changes | Rex's bar and title words |
+| Text and shapes that change every frame | A redrawn layer (the usual kind) | Oceanus' panels, Rex's speech bubble |
+
+### Rules learned
+
+1. **One drawing code where you can.** Rex Rocket runs the same drawing functions in both painters: in a GPU frame `draw_at` draws a kept picture and `box` is a GPU fill; otherwise both are Ink. So the two pictures can't drift apart.
+2. **Order.** Everything is drawn in the order it's called, and a layer is drawn when `tb_draw_layer` is called. If Ink drew into a layer and the GPU is about to draw over it, stack that layer first and carry on in the next one (Rex Rocket's `gpu_op`). Each layer is a window-sized share, so keep to a few (Rex uses 4, Oceanus 4).
+3. **See-through.** Ink drawing onto clear dots gives premultiplied dots, so kept pictures and layers need `foundry_premultiplied(true)`. Fill colours stay straight (0xAARRGGBB, as in Ink) either way: Foundry fixes them up itself.
+4. **Clip.** Each frame starts unclipped. Clip to the game's area with `foundry_clip`, as Ink's painter is cut by its edges.
+5. **Scale.** Keep pictures at the window's scale (dots, not points). At a new scale, `foundry_forget_kept` and keep them again. `f->fresh` means the layers are new (first frame, a new size): draw all of them.
+6. **Room.** Kept pictures live in at most 16 sheets of 1024 by 1024 dots (4 MB each) a program. Sheets are never given back, only reused after `foundry_forget_kept`. If `foundry_keep` gives NULL, there's no room: draw that picture with Ink into a layer. A picture that would take most of a sheet is better as a GPU picture of its own.
+7. **Layers cost what's sent.** Layers are sent to the GPU in 64-dot tiles. A redrawn layer sends only tiles that came out different; a kept layer sends every tile marked with `tb_layer_changed`, so mark only what changed. Most of a GPU frame's cost is Ink drawing into layers and sending tiles, so keep that small: Rex's title went from 5 to 8 ms to under 0.1 ms by moving its words from redrawn layers to a kept one.
+8. **Time.** Move the game on by real time (`gs_uptime`), not by frames, capped so a pause doesn't make it rush. After a paint, `tb_next_event` with no wait gives `TB_EVENT_NONE`: spare time before the next frame (Oceanus draws ground tiles ahead in it, 2 ms at most).
+
+### Testing a game
+
+- Compare the GPU picture with Ink's: the same moment (paused) with "Draw with the GPU" on and off, or with the game's own switch. Differences of 1 or 2 levels are the GPU's blending rounding.
+- Open, resize, zoom both ways and quit with Task Manager or `tasks` open: free memory must be the same afterwards, on the GPU and the CPU.
+- Measure with Frame Times (System Settings, Graphics): the window server's frames a second and slowest frame. On the 3D QEMU the window server's own "show" is about 12 ms, so about 40 frames a second is the most a game sees there.
+
+### Numbers (3D QEMU on the Mac, hvf, 2560 by 1440)
+
+| | Ink | GPU |
+|---|---|---|
+| Oceanus, still, a frame | 5.5 to 6.5 ms | 0.6 to 0.9 ms |
+| Oceanus, scrolling, a frame with new ground | 11 to 15 ms | 1.6 to 2.8 ms |
+| Rex Rocket, playing | 8 to 11 ms | 0.015 to 1.8 ms |
+| Rex Rocket, title | 17 to 19 ms | 0.04 to 0.1 ms |
+| Window server drawing a GPU game | 2 to 3 ms | 0 (lent, no copy) |
+
+### Known
+
+- Switching the window server to the CPU while a GPU game is open ends the game (gpu-handover, Bit 4, "Found, not ours"). A game opened with the window server already on the CPU is fine.
+
 ## 5. The order to build it
 
-1. **Kernel and hardware layer:** `GS_CALL_GPU` and `hal_gpu_*` for QEMU. A small test program draws a few coloured rectangles. Screenshot.
-2. **Foundry:** pictures, rectangles, opacity. The test program draws a picture made with Ink, stretched and see-through.
-3. **The window server:** windows stacked by the GPU. Frame Times numbers for Paul.
-4. **Ink's kept pictures:** Oceanus' buildings and Rex Rocket's sprites drawn by the GPU. A program's GPU-drawn window is lent to the window server, no copies (`gs_api.h`, "Lending"; bit 1 done 7 Dec 2026, see gpu-handover).
+1. **Kernel and hardware layer:** `GS_CALL_GPU` and `hal_gpu_*` for QEMU. A small test program draws a few coloured rectangles. Screenshot. Done.
+2. **Foundry:** pictures, rectangles, opacity. The test program draws a picture made with Ink, stretched and see-through. Done.
+3. **The window server:** windows stacked by the GPU. Frame Times numbers for Paul. Done.
+4. **Ink's kept pictures:** Oceanus' buildings and Rex Rocket's sprites drawn by the GPU. A program's GPU-drawn window is lent to the window server, no copies (`gs_api.h`, "Lending"). Done 8 Dec 2026: "Games on the GPU", above.
 5. **The Pi:** V3D and HVS behind the same `hal_gpu_*`.
 6. **3D:** triangles and depth, for Oceanus phase 4.
 

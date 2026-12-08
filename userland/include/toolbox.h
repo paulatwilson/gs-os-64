@@ -120,6 +120,9 @@ enum {
                            with it (desktop-spec, question 116) */
     TB_EVENT_FRAME,     /* desktop, after tb_want_frames: `window` can take its
                            next frame now (see "Games: frames" below) */
+    TB_EVENT_PLACED,    /* tb_list_free_places: the picked tiles of `control`
+                           were dragged to new places (tb_list_place_of says
+                           where), `x`, `y` how far, in points */
 };
 
 typedef struct tb_event {
@@ -136,7 +139,7 @@ typedef struct tb_event {
     int how;            /* TB_EVENT_DROP, _DRAG_DONE: TB_DRAG_; TB_EVENT_MOUSE: TB_MOUSE_ */
     bool flip;          /* TB_EVENT_DRAG_OVER, _DROP: the system key (or Ctrl-Alt)
                            is held, which flips move and copy */
-    int x, y;           /* TB_EVENT_MOUSE, TB_EVENT_CONTEXT: the pointer, in points
+    int x, y;           /* TB_EVENT_MOUSE, _CONTEXT, _DROP: the pointer, in points
                            from the top left of the window's surface (where a
                            painter's canvas starts) */
     const char *path;   /* TB_EVENT_OPEN: the file; TB_EVENT_OPTION: the word
@@ -262,9 +265,10 @@ tb_window *tb_painting_part(int *x, int *y, int *width, int *height);
  * picture in both.
  *
  * Layers are window-sized pictures the game draws into with Ink, which
- * the GPU stacks. Each is split into tiles, and only tiles that were
- * drawn into and really changed are sent to the GPU, so a layer costs
- * only what moves. Two kinds:
+ * the GPU stacks. Each is split into 64-dot tiles, and only tiles that
+ * were drawn into are sent to the GPU (a redrawn layer also skips the
+ * ones that came out the same), so a layer costs only what moves. How to
+ * choose what goes where: docs/gpu-spec.md, "Games on the GPU". Kinds:
  *   - kept (TB_LAYER_KEPT): keeps its dots from frame to frame. Draw
  *     only what changed, and say where with tb_layer_changed. For a
  *     background that rarely changes.
@@ -586,6 +590,25 @@ void tb_list_set_icon(tb_control *list, int row, const struct ink_picture *icon)
  * row's picture and first column as its label. Selection, row numbers
  * and events carry across views. Text keeps the list layout. */
 void tb_list_icon_grid(tb_control *list, bool on);
+
+/* Icons where they're put (Paul's choice, 7 Dec 2026: as every desktop
+ * does). An icon grid on the desktop whose tiles each have a place of
+ * their own, in points from the list's top left, rather than following
+ * on in order. Dragging the list's own picked tiles to an empty spot (or
+ * onto one of them) moves them there and gives TB_EVENT_PLACED; the
+ * program keeps the places if they're to last. tb_list_place puts a row
+ * (a place outside the list is drawn just inside it); tb_list_place_under
+ * puts it under a point in the window (TB_EVENT_DROP's or _CONTEXT's
+ * `x`, `y`), its icon centred there; tb_list_place_of says where a row
+ * is (false: no place given yet); tb_list_free_spot gives the first spot,
+ * across then down, that no tile covers. A row with no place is given
+ * the first free spot when the list is drawn. Text keeps the list. */
+void tb_list_free_places(tb_control *list, bool on);
+void tb_list_place(tb_control *list, int row, int x, int y);
+void tb_list_place_under(tb_control *list, int row, int x, int y);
+bool tb_list_place_of(tb_control *list, int row, int *x, int *y);
+bool tb_list_free_spot(tb_control *list, int *x, int *y);
+void tb_list_clear_places(tb_control *list);     /* every row back to none */
 
 /* Picking several rows (Paul's choice, 6 Dec 2026: as on macOS, Linux
  * and Windows). With tb_list_pick_several on, on the desktop: a click

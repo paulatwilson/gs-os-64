@@ -28,6 +28,27 @@
 #define BELL_BOX  0
 #define BELL_QUIT 1
 
+/* The window server's letterbox holds GS_BOX_HOLDS letters for every
+ * program, so while it's busy drawing a post can be refused
+ * (GS_ERR_BOX_FULL). Nothing else would ask for another paint then (a
+ * picture never shown is never given back with WS_FREE), so a refused
+ * post paints again after RETRY_MS, rather than waiting for the next key
+ * or click. */
+#define RETRY_MS  10
+static bool ws_busy;                /* a post was refused this paint */
+
+/* After a post to the window server: true if it went. If it was refused,
+ * the next paint tries again, and soon if the box was only full. */
+static bool sent(int err)
+{
+    if (err == GS_OK)
+        return true;
+    if (err == GS_ERR_BOX_FULL)
+        ws_busy = true;
+    tbx_invalidate();
+    return false;
+}
+
 bool tbgd_open_fonts(void);
 void tbgd_begin(ink_canvas *c, bool desktop_layer);
 void tbgd_end(bool front);
@@ -308,20 +329,16 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
             tbgpu_window_made(&g->gw, g->gpu_pic);
         }
     }
-    if (g->drawn_ok && g->drawn == sum) {
-        gs_log("DBG same %lu", (unsigned long)sum);
+    if (g->drawn_ok && g->drawn == sum)
         return;
-    }
     int b = gs_window_back(&g->gw);
-    if (b < 0) {
-        gs_log("DBG busy %lu", (unsigned long)sum);
+    if (b < 0)
         return;                         /* both busy: the WS_FREE that comes paints again */
-    }
     if (w && g->gpu_pic[b] > 0 && !g->ws_cpu && tbgpu_wanted(w)) {
         /* Drawn by the GPU into its own picture (gpu.c): nothing to copy. */
         tbx_set_size(rows, cols);
         if (tbgpu_paint(w, &g->gw, g->gpu_pic[b]) &&
-            gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height) == GS_OK) {
+            sent(gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height))) {
             g->drawn = sum;
             g->drawn_ok = true;
         }
@@ -345,7 +362,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
             memcpy(painting, u, sizeof(painting));
             painting_window = w;
             w->paint(&c);
-            if (gs_window_show(&g->gw, b, u[0], u[1], u[2] - u[0], u[3] - u[1]) != GS_OK)
+            if (!sent(gs_window_show(&g->gw, b, u[0], u[1], u[2] - u[0], u[3] - u[1])))
                 return;
             tbx_rect_add(g->stale[1 - b], w->part[0], w->part[1], w->part[2], w->part[3]);
             memset(g->stale[b], 0, sizeof(g->stale[b]));
@@ -364,8 +381,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     painting_window = w;
     if (w && w->paint)
         w->paint(&c);
-    if (gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height) == GS_OK) {
-        gs_log("DBG shown %lu b %d", (unsigned long)sum, b);
+    if (sent(gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height))) {
         g->drawn = sum;
         g->drawn_ok = true;
         /* Drawn whole. The other picture, if it was whole with the same
@@ -415,10 +431,8 @@ static void send_rules(tb_window *w)
     r.window = g->number;
     if (memcmp(&r, &g->rules, sizeof(r)) == 0)
         return;
-    if (gs_window_size_rules(&g->gw, &r) == GS_OK)
+    if (sent(gs_window_size_rules(&g->gw, &r)))
         g->rules = r;
-    else
-        tbx_invalidate();               /* the window server is busy: again soon */
 }
 
 /* Its text areas and fields, so the window server shows the I-beam over
@@ -437,11 +451,9 @@ static void send_text_areas(tb_window *w)
     struct tbg_window *g = w->gfx;
     if (n == g->text_count && memcmp(a, g->text_areas, n * sizeof(a[0])) == 0)
         return;
-    if (gs_window_text_areas(&g->gw, a, n) == GS_OK) {
+    if (sent(gs_window_text_areas(&g->gw, a, n))) {
         g->text_count = n;
         memcpy(g->text_areas, a, n * sizeof(a[0]));
-    } else {
-        tbx_invalidate();               /* the window server is busy: again soon */
     }
 }
 
@@ -454,11 +466,9 @@ static void send_strips(tb_window *w)
     struct tbg_window *g = w->gfx;
     if (n == g->strip_count && memcmp(a, g->strips, n * sizeof(a[0])) == 0)
         return;
-    if (gs_window_scroll_strips(&g->gw, a, n) == GS_OK) {
+    if (sent(gs_window_scroll_strips(&g->gw, a, n))) {
         g->strip_count = n;
         memcpy(g->strips, a, n * sizeof(a[0]));
-    } else {
-        tbx_invalidate();               /* the window server is busy: again soon */
     }
 }
 
@@ -480,8 +490,9 @@ static void send_menus(tb_window *w)
             gs_menus_add_item(b, it->text ? it->text : "", it->shortcut, flags);
         }
     }
-    if (gs_window_menus(&w->gfx->gw, b) == GS_ERR_BOX_FULL)
-        tbx_invalidate();            /* the window server is busy: again soon */
+    int err = gs_window_menus(&w->gfx->gw, b);
+    if (err == GS_ERR_BOX_FULL)
+        sent(err);                   /* the window server is busy: again soon */
 }
 
 void tbg_zoom(tb_window *w)
@@ -518,6 +529,7 @@ void tbg_paint_and_send(void)
 {
     if (stopped)
         return;
+    ws_busy = false;
     /* Windows no longer shown go from the desktop. */
     for (tb_window *w = tbw_first_made(); w; w = w->made_next)
         if (w->gfx && w->gfx->open && !w->shown)
@@ -529,19 +541,16 @@ void tbg_paint_and_send(void)
         if (!w->shown || !open_window(w))
             continue;
         struct tbg_window *g = w->gfx;
-        if (strcmp(g->title, w->title) != 0) {
+        /* Each noted as the window server's only once it has gone. */
+        if (strcmp(g->title, w->title) != 0 && sent(gs_window_title(&g->gw, w->title)))
             strlcpy(g->title, w->title, sizeof(g->title));
-            gs_window_title(&g->gw, w->title);
-        }
         /* The info bar and key bar are the frame's: sent as words. */
-        if (strncmp(g->info, w->info, sizeof(g->info) - 1) != 0) {
+        if (strncmp(g->info, w->info, sizeof(g->info) - 1) != 0 &&
+            sent(gs_window_text(&g->gw, WS_INFO_BAR, w->info)))
             strlcpy(g->info, w->info, sizeof(g->info));
-            gs_window_text(&g->gw, WS_INFO_BAR, w->info);
-        }
-        if (strncmp(g->keys, w->keys, sizeof(g->keys) - 1) != 0) {
+        if (strncmp(g->keys, w->keys, sizeof(g->keys) - 1) != 0 &&
+            sent(gs_window_text(&g->gw, WS_KEY_BAR, w->keys)))
             strlcpy(g->keys, w->keys, sizeof(g->keys));
-            gs_window_text(&g->gw, WS_KEY_BAR, w->keys);
-        }
         send_menus(w);
         send_rules(w);
         if (w->full_want >= 0 && w->gfx->rules.kind) {   /* asked for before its rules were sent */
@@ -1011,8 +1020,12 @@ void tbg_wait(u64 wait, struct tbx_input *in)
             in->kind = TBX_NOTHING;
             return;
         }
-        if (!gs_bell_wait(GS_BELL(BELL_BOX) | GS_BELL(BELL_QUIT), forever ? GS_FOREVER : until - now)
-            && !forever) {
+        /* A post the window server refused: back soon to paint again. */
+        u64 sleep = forever ? GS_FOREVER : until - now;
+        bool retry = ws_busy && sleep > RETRY_MS;
+        if (retry)
+            sleep = RETRY_MS;
+        if (!gs_bell_wait(GS_BELL(BELL_BOX) | GS_BELL(BELL_QUIT), sleep) && !forever && !retry) {
             in->kind = TBX_NOTHING;
             return;
         }
@@ -1042,10 +1055,16 @@ static int cells_in(const char *s)
 
 /* The picture (question 60): the picked rows or tiles that show, where
  * they are in the window, picked-looking and faded, and a count when
- * there are several. It's held where the press was, and kept to cells,
- * so the rows and tiles draw as they do in the window. */
+ * there are several. It's held where the press was. Worked out in
+ * points; its edges stay on cells, so rows draw as they do in the
+ * window, and tiles where they're put go anywhere in it. */
 #define DRAG_SHOWN 64                   /* rows or tiles drawn, at most */
 #define FADE 0xb0                       /* how much shows, of 255 */
+static int down_to(int v, int size)     /* to a whole cell, below or left */
+{
+    return v >= 0 ? v / size * size : -((size - 1 - v) / size) * size;
+}
+
 bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const *paths,
                     const u8 (*ids)[16])
 {
@@ -1054,17 +1073,24 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
     if (!g || !g->open || stopped || !g->gw.scale)
         return false;
     int s = (int)g->gw.scale;
-    struct shown { int n, row, col, cols; } it[DRAG_SHOWN];
+    struct shown { int n, x, y, w; } it[DRAG_SHOWN];   /* in points */
     int k = 0, tiles = tbc_grid_columns(l);
     char name[256];
-    if (tiles) {
+    if (tiles && tbc_free_places(l)) {
+        for (int n = 0; n < l->count && k < DRAG_SHOWN; n++)
+            if (tb_list_picked(l, n)) {
+                int x, y;
+                tbc_tile_at(l, n, &x, &y);
+                it[k++] = (struct shown){ n, x, y, TBC_TILE_W };
+            }
+    } else if (tiles) {
         int lines = l->at_rows / TBC_TILE_ROWS;
         for (int dy = 0; dy < lines; dy++)
             for (int dx = 0; dx < tiles && k < DRAG_SHOWN; dx++) {
                 int n = l->top + dy * tiles + dx;
                 if (n < l->count && tb_list_picked(l, n))
-                    it[k++] = (struct shown){ n, l->at_row + dy * TBC_TILE_ROWS,
-                                               l->at_column + dx * TBC_TILE_COLUMNS, TBC_TILE_COLUMNS };
+                    it[k++] = (struct shown){ n, (l->at_column + dx * TBC_TILE_COLUMNS) * 8,
+                                               (l->at_row + dy * TBC_TILE_ROWS) * 16, TBC_TILE_W };
             }
     } else {
         int first = l->at_row + (l->headings ? 1 : 0);
@@ -1079,47 +1105,50 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
             int cols = 1 + (l->icons ? 2 : 0) + cells_in(name) + 2;
             if (cols > l->at_columns)
                 cols = l->at_columns;
-            it[k++] = (struct shown){ n, first + i, l->at_column, cols };
+            it[k++] = (struct shown){ n, l->at_column * 8, (first + i) * 16, cols * 8 };
         }
     }
-    /* The count's badge, in points: at the top right of the first row's
-     * pill or tile's icon, or by the pointer if none show. */
+    /* The count's badge: at the top right of the first row's pill or
+     * tile's icon, or by the pointer if none show. */
     int bx = px + 8, by = py - 26;
     if (k && tiles) {
-        bx = it[0].col * 8 + 62;
-        by = it[0].row * 16 - 2;
+        bx = it[0].x + 62;
+        by = it[0].y - 2;
     } else if (k) {
-        bx = (it[0].col + it[0].cols) * 8 - 16;
-        by = it[0].row * 16 - 10;
+        bx = it[0].x + it[0].w - 16;
+        by = it[0].y - 10;
     }
     bool badge = count > 1 || k == 0;
-    /* The cells it covers: the rows and tiles, the press, and the badge. */
-    int prow = py / 16, pcol = px / 8;
-    int r0 = prow, r1 = prow + 1, c0 = pcol, c1 = pcol + 1;
+    /* What it covers: the rows and tiles, the press, and the badge. */
+    int x0 = px, y0 = py, x1 = px + 8, y1 = py + 16;
     if (badge) {
-        if (by / 16 < r0) r0 = by / 16 - (by < 0);
-        if ((by + 20) / 16 + 1 > r1) r1 = (by + 20) / 16 + 1;
-        if (bx / 8 < c0) c0 = bx / 8;
-        if ((bx + 40) / 8 + 1 > c1) c1 = (bx + 40) / 8 + 1;
+        if (bx < x0) x0 = bx;
+        if (by < y0) y0 = by;
+        if (bx + 40 > x1) x1 = bx + 40;
+        if (by + 20 > y1) y1 = by + 20;
     }
     for (int i = 0; i < k; i++) {
-        int rows = tiles ? TBC_TILE_ROWS : 1;
-        if (it[i].row < r0) r0 = it[i].row;
-        if (it[i].row + rows > r1) r1 = it[i].row + rows;
-        if (it[i].col < c0) c0 = it[i].col;
-        if (it[i].col + it[i].cols > c1) c1 = it[i].col + it[i].cols;
+        int h = tiles ? TBC_TILE_H : 16;
+        if (it[i].x < x0) x0 = it[i].x;
+        if (it[i].y < y0) y0 = it[i].y;
+        if (it[i].x + it[i].w > x1) x1 = it[i].x + it[i].w;
+        if (it[i].y + h > y1) y1 = it[i].y + h;
     }
-    int max_r = WS_DRAG_PICTURE_MAX / s / 16, max_c = WS_DRAG_PICTURE_MAX / s / 8;
-    if (r1 - r0 > max_r) {
-        r0 = prow - max_r / 2 > r0 ? prow - max_r / 2 : r0;
-        r1 = r0 + max_r;
+    x0 = down_to(x0, 8);
+    y0 = down_to(y0, 16);
+    x1 = -down_to(-x1, 8);
+    y1 = -down_to(-y1, 16);
+    int max = WS_DRAG_PICTURE_MAX / s;
+    if (y1 - y0 > max) {
+        y0 = down_to(py - max / 2 > y0 ? py - max / 2 : y0, 16);
+        y1 = y0 + max / 16 * 16;
     }
-    if (c1 - c0 > max_c) {
-        c0 = pcol - max_c / 2 > c0 ? pcol - max_c / 2 : c0;
-        c1 = c0 + max_c;
+    if (x1 - x0 > max) {
+        x0 = down_to(px - max / 2 > x0 ? px - max / 2 : x0, 8);
+        x1 = x0 + max / 8 * 8;
     }
-    u32 pw = (u32)((c1 - c0) * 8 * s), ph = (u32)((r1 - r0) * 16 * s);
-    gs_drag *d = gs_drag_new(pw, ph, (px - c0 * 8) * s, (py - r0 * 16) * s);
+    u32 pw = (u32)((x1 - x0) * s), ph = (u32)((y1 - y0) * s);
+    gs_drag *d = gs_drag_new(pw, ph, (px - x0) * s, (py - y0) * s);
     if (!d)
         return false;
     u32 *pic = gs_drag_picture(d);
@@ -1130,13 +1159,14 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
     for (int i = 0; i < k; i++) {
         const struct list_row *item = &l->items[it[i].n];
         first_cell(item->text, name, sizeof(name));
-        int row = it[i].row - r0, col = it[i].col - c0;
+        int x = it[i].x - x0, y = it[i].y - y0;
         if (tiles) {
-            dr->grid_item(row, col, it[i].cols, name, item->icon, TBP_ROW_CHOSEN);
+            dr->grid_item_at((float)x, (float)y, (float)it[i].w, name, item->icon, TBP_ROW_CHOSEN);
         } else {
-            dr->list_row(row, col, it[i].cols, TBP_ROW_CHOSEN);
+            int row = y / 16, col = x / 8, cols = it[i].w / 8;
+            dr->list_row(row, col, cols, TBP_ROW_CHOSEN);
             int used = l->icons ? dr->list_icon(row, col + 1, item->icon, TBP_ROW_CHOSEN) : 0;
-            dr->list_cell(row, col + 1 + used, it[i].cols - 2 - used, name, 0, TBP_ROW_CHOSEN);
+            dr->list_cell(row, col + 1 + used, cols - 2 - used, name, 0, TBP_ROW_CHOSEN);
         }
     }
     for (u32 i = 0; i < pw * ph; i++) {  /* faded: premultiplied, so every part */
@@ -1146,7 +1176,7 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
         pic[i] = out;
     }
     if (badge)
-        tbgd_badge((float)(bx - c0 * 8), (float)(by - r0 * 16), count);
+        tbgd_badge((float)(bx - x0), (float)(by - y0), count);
     tbgd_end(false);
 
     /* The files, and a copy kept to answer tb_drag_file while it's over us. */

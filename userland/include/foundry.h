@@ -22,9 +22,14 @@
  * (not premultiplied). A BGRX picture is always solid. `opacity` (0 to 1)
  * makes the whole picture more see-through still. A picture Ink drew onto
  * clear dots (0x00000000) comes out premultiplied: draw it with
- * foundry_premultiplied(true).
+ * foundry_premultiplied(true). Fill colours stay straight either way.
  *
  * With no GPU, foundry_start says GS_ERR_NOT_FOUND: draw with Ink instead.
+ *
+ * Games use Foundry inside the Toolbox's GPU painter (toolbox.h, "Games:
+ * drawing with the GPU"), which starts and sends the frame itself: no
+ * foundry_frame or foundry_frame_done there. How to write one:
+ * docs/gpu-spec.md, "Games on the GPU".
  *
  * Later: triangles and depth, for 3D. */
 #ifndef FOUNDRY_H
@@ -95,7 +100,13 @@ int  foundry_frame_done(void);
  *
  * The dots start clear (0x00000000), so they come out premultiplied.
  * They can't be taken out one at a time: foundry_forget_kept lets them
- * all go (at a new zoom, say) and their room is used again. */
+ * all go (at a new zoom, say) and their room is used again.
+ *
+ * Room: at most 16 sheets of 1024 by 1024 dots (4 MB each) a program,
+ * never given back, only reused after foundry_forget_kept. NULL from
+ * foundry_keep means no room: draw that picture with Ink instead. A
+ * picture that would fill most of a sheet is better as a picture of its
+ * own (foundry_new_picture on a share of its own). */
 typedef struct {
     int sheet;                         /* the sheet's GPU picture */
     struct gs_rect at;                 /* where in it */

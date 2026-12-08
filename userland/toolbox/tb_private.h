@@ -90,6 +90,10 @@ struct tbp_drawing {
     int  (*list_icon)(int row, int col, const struct ink_picture *icon, int look);
     void (*grid_item)(int row, int col, int width, const char *name,
                       const struct ink_picture *icon, int look);
+    /* Graphics only (NULL in text): a tile anywhere, its top left at
+     * `x`, `y` and `w` wide, in points (tb_list_free_places). */
+    void (*grid_item_at)(float x, float y, float w, const char *name,
+                         const struct ink_picture *icon, int look);
     /* Text areas: the area, the ends of a field, line numbers and
      * characters (`ch` 0: blank, as for a tab). */
     void (*text_area)(int row, int col, int rows, int cols, int look);
@@ -146,6 +150,8 @@ struct list_row {
     const struct ink_picture *icon; /* the program's; NULL for none */
     bool link_badge;
     bool picked;                    /* tb_list_pick_several: one of the rows picked */
+    bool placed;                    /* tb_list_place: has a place of its own... */
+    int px, py;                     /* ...in points from the list's top left */
 };
 
 struct tb_control {
@@ -169,6 +175,7 @@ struct tb_control {
     int hand_value;                 /* ...the highlight moves from this row */
     bool icons;                     /* tb_list_icons */
     bool icon_grid;                 /* tb_list_icon_grid */
+    bool free_places;               /* tb_list_free_places: tiles where they're put */
     bool clickable_headers;
     bool double_click;
     bool several;                   /* tb_list_pick_several */
@@ -276,7 +283,7 @@ bool tbc_context_choosable(int item);   /* not a separator or greyed */
 int  tbc_rename_key(tb_window *w, int key, tb_event *e);   /* as tbw_key */
 int  tbc_rename_click(tb_window *w, int row, int col, tb_event *e);  /* 2: ended, e set */
 void tbc_rename_forget(tb_window *w, tb_control *c);
-tb_control *tbw_list_at(tb_window *w, int row, int col, int *item);
+tb_control *tbw_list_at(tb_window *w, int row, int col, int x, int y, int *item);
 
 /* ---- Dialogs with hooks (dialog.c), for Standard File ----
  * `started` runs once the dialog is showing. `key` sees each key first
@@ -375,6 +382,19 @@ void tbc_paint(tb_control *c, int row, int column, int rows, int columns);
 bool tbc_takes_keys(tb_control *c);
 int tbc_list_column_at(const tb_control *list, int offset);
 enum { TBC_TILE_ROWS = 4, TBC_TILE_COLUMNS = 12 };
+enum { TBC_TILE_W = TBC_TILE_COLUMNS * 8, TBC_TILE_H = TBC_TILE_ROWS * 16 };   /* in points */
+/* tb_list_free_places, on the desktop: tiles where they're put. */
+bool tbc_free_places(const tb_control *l);
+/* Where row `n`'s tile is drawn, its top left in points in the window's
+ * surface (kept inside the list, which a smaller screen may need). */
+void tbc_tile_at(tb_control *l, int n, int *x, int *y);
+/* The row whose tile is at a point in the surface (the one on top), or -1. */
+int  tbc_free_row_at(tb_control *l, int x, int y);
+/* The nearest tile from row `from` in an arrow's direction, or `from`. */
+int  tbc_free_step(tb_control *l, int from, int base);
+/* A drag of the list's own tiles let go at `dx`, `dy` points from where
+ * it started: the picked rows move by that much. */
+void tbc_free_move_picked(tb_control *l, int dx, int dy);
 #define TBW_DESKTOP_LAYER 32
 int tbc_grid_columns(const tb_control *list);
 void tba_paint(void);               /* the alert, if one is up */
@@ -521,9 +541,9 @@ u64  tbw_scroll_wait(void);
 bool tbw_scroll_tick(void);
 bool tbw_press(tb_control **list, int *x, int *y);
 /* A drag over a window (window.c): as tbw_key; and its end there. */
-int  tbw_drag_over(tb_window *w, int row, int col, int mods, tb_event *e);
+int  tbw_drag_over(tb_window *w, int row, int col, int x, int y, int mods, tb_event *e);
 void tbw_drag_left(void);
-int  tbw_drop(tb_window *w, int row, int col, int mods, int how, tb_event *e);
+int  tbw_drop(tb_window *w, int row, int col, int x, int y, int mods, int how, tb_event *e);
 void tbw_drag_done(int how, tb_event *e);
 /* Graphics (graphics.c): starting a drag, answering, and its files. */
 bool tbg_start_drag(tb_control *list, int x, int y, int count, const char *const *paths,

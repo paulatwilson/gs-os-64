@@ -3097,8 +3097,7 @@ static void desktop_button(bool down, u16 button)
             if (dialog >= 0)
                 set_front(dialog);
             else {
-                if (i != desktop_layer)
-                    set_front(i);
+                set_front(i);                /* the desktop too: its Rename takes keys */
                 right_window = i;
                 tell(w, WS_BUTTON_DOWN, button, x - inside_x(w), y - inside_y(w), NULL, 0);
             }
@@ -3192,6 +3191,7 @@ static void desktop_button(bool down, u16 button)
                 set_front(dialog);
             } else if (w->shown >= 0 && x >= 0 && x < (i32)w->w &&
                        y >= w->y && y - w->y < (i32)w->h) {
+                set_front(desktop_layer);    /* keys go to it now (renaming there) */
                 captured = desktop_layer;    /* its press, till let go: it may start a drag */
                 tell(w, WS_BUTTON_DOWN, button, x, y - w->y, NULL, 0);
             }

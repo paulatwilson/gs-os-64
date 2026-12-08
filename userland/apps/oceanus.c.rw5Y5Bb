@@ -1,0 +1,10 @@
+--- userland/apps/oceanus.c	2026-12-07 22:15:34.000000000 +0000
++++ userland/apps/oceanus.c	2026-12-08 00:39:57.397549267 +0000
+@@ -811,6 +747,7 @@
+         draw_title();
+         return;
+     }
++    title_done();
+ #ifdef OCEANUS_TIMES
+     u64 ot_started = ot_now();
+ #endif

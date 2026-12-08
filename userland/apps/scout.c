@@ -67,6 +67,9 @@ struct scout {
     struct gs_names_where places;
     int sort_column;                /* the last chosen, for folders with none of their own */
     bool descending;
+    bool place_new;                 /* new desktop items go under this point (a drop's, */
+    int place_x, place_y;           /* a right-click's), not the first free spot */
+    bool just_placed;               /* the drag ending was icons put somewhere: nothing moved */
 };
 
 /* ---- Icons (docs/scout-spec.md, "Where Scout lives, and its icons") ----
@@ -402,7 +405,7 @@ static int read_listing(struct listing *list, const char *path, int origin)
 }
 
 static const struct { const char *name; int action; } desktop_places[] = {
-    {"Apps", APPS}, {"Home", HOME}, {"Common", COMMON}, {"Documents", DOCUMENTS},
+    {"Home", HOME}, {"Documents", DOCUMENTS}, {"Apps", APPS}, {"Common", COMMON},
 };
 enum { DESKTOP_PLACES = sizeof(desktop_places) / sizeof(desktop_places[0]) };
 
@@ -439,6 +442,119 @@ static bool folder_changed(const char *path, u64 *stamp, u64 *count)
     *stamp = info.modified;
     *count = info.items;
     return changed;
+}
+
+/* ---- Desktop icons where they're put (Paul's choice, 7 Dec 2026) ----
+ * Home, Documents, Apps and Common keep the first four spots, across the
+ * top. Everything else stays where it's put, kept in Scout.ini by its
+ * file's id, so a rename or a move and back keeps it: `Desktop 0a1b... =
+ * 120, 340` (points from the top left). A new item goes under the point
+ * it was dropped or right-clicked at, otherwise in the first free spot,
+ * and is kept from then on. Places of items no longer there are dropped. */
+
+static void hex_key(const u8 *bytes, int count, char *out);
+static void save_settings(struct scout *s, gs_settings *settings);
+
+#define PLACE_PREFIX "Desktop "
+
+static void place_key(const struct gs_file_info *info, char key[48])
+{
+    strlcpy(key, PLACE_PREFIX, 48);
+    hex_key(info->id, 16, key + strlen(key));
+}
+
+static void keep_place(struct scout *s, gs_settings *settings, int row)
+{
+    int x, y, i = row - DESKTOP_PLACES;
+    if (i < 0 || i >= s->desktop_items.count || !tb_list_place_of(s->desktop_icons, row, &x, &y))
+        return;
+    char key[48], value[32];
+    place_key(&s->desktop_items.items[i].info, key);
+    snprintf(value, sizeof(value), "%d, %d", x, y);
+    gs_settings_set_text(settings, key, value);
+}
+
+/* "120, 340": two whole numbers, a comma between. */
+static bool read_number(const char **p, int *out)
+{
+    const char *s = *p;
+    while (*s == ' ')
+        s++;
+    bool minus = *s == '-';
+    if (minus)
+        s++;
+    if (*s < '0' || *s > '9')
+        return false;
+    int n = 0;
+    while (*s >= '0' && *s <= '9' && n < 1000000)
+        n = n * 10 + (*s++ - '0');
+    while (*s == ' ')
+        s++;
+    *out = minus ? -n : n;
+    *p = s;
+    return true;
+}
+
+static bool read_place(const char *value, int *x, int *y)
+{
+    return read_number(&value, x) && *value++ == ',' && read_number(&value, y) && !*value;
+}
+
+static void place_desktop(struct scout *s, bool listed)
+{
+    tb_control *l = s->desktop_icons;
+    tb_list_clear_places(l);
+    for (int i = 0; i < DESKTOP_PLACES; i++) {
+        int x, y;
+        tb_list_free_spot(l, &x, &y);
+        tb_list_place(l, i, x, y);
+    }
+    gs_settings *settings = gs_settings_open("Scout");
+    if (!settings)
+        return;
+    bool changed = false;
+    char key[48], value[32];
+    for (int i = 0; i < s->desktop_items.count; i++) {
+        int x, y;
+        place_key(&s->desktop_items.items[i].info, key);
+        if (gs_settings_text(settings, key, value, sizeof(value), NULL) &&
+            read_place(value, &x, &y))
+            tb_list_place(l, DESKTOP_PLACES + i, x, y);
+    }
+    int fresh = 0;
+    for (int i = 0; i < s->desktop_items.count; i++) {
+        int row = DESKTOP_PLACES + i, x, y;
+        if (tb_list_place_of(l, row, &x, &y))
+            continue;
+        if (s->place_new) {                 /* each a little down and right of the last */
+            tb_list_place_under(l, row, s->place_x + 16 * fresh, s->place_y + 16 * fresh);
+            fresh++;
+        } else {
+            tb_list_free_spot(l, &x, &y);
+            tb_list_place(l, row, x, y);
+        }
+        keep_place(s, settings, row);
+        changed = true;
+    }
+    s->place_new = false;
+    /* Places of items gone from the desktop: only once it's been read. */
+    for (int n = 0; listed && gs_settings_name_at(settings, n, key, sizeof(key)); ) {
+        bool here = strncmp(key, PLACE_PREFIX, strlen(PLACE_PREFIX)) != 0;
+        for (int i = 0; !here && i < s->desktop_items.count; i++) {
+            char mine[48];
+            place_key(&s->desktop_items.items[i].info, mine);
+            here = !strcmp(key, mine);
+        }
+        if (here) {
+            n++;
+        } else {
+            gs_settings_remove(settings, key);
+            changed = true;
+        }
+    }
+    if (changed)
+        save_settings(s, settings);
+    gs_settings_close(settings);
 }
 
 static void refresh_desktop(struct scout *s)
@@ -482,6 +598,7 @@ static void refresh_desktop(struct scout *s)
     tb_set_value(s->desktop_icons, row);
     free(s->desktop_items.items);
     s->desktop_items = list;
+    place_desktop(s, err == GS_OK);
 }
 
 static bool start_desktop(struct scout *s, const char *volume_name)
@@ -509,6 +626,7 @@ static bool start_desktop(struct scout *s, const char *volume_name)
         return false;
     }
     tb_list_icon_grid(s->desktop_icons, true);
+    tb_list_free_places(s->desktop_icons, true);
     tb_list_icon_grid(s->desktop_drive, true);
     tb_list_icon_grid(s->desktop_bin, true);
     tb_list_double_click(s->desktop_icons, true);
@@ -812,8 +930,13 @@ static void save_setting(struct scout *s, const char *key, const char *value)
     if (!settings)
         return;
     gs_settings_set_text(settings, key, value);
-    int err = gs_settings_save(settings);
+    save_settings(s, settings);
     gs_settings_close(settings);
+}
+
+static void save_settings(struct scout *s, gs_settings *settings)
+{
+    int err = gs_settings_save(settings);
     char path[SCOUT_PATH];
     struct gs_file_info info;
     settings_path(s, path);
@@ -1694,6 +1817,12 @@ static void take_drop(struct scout *s, const tb_event *e)
     } else if (how != TB_DRAG_NO) {
         if (kind == DROP_FOLDER && !strcmp(folder, s->desktop_path))
             gs_create_folder(folder);       /* made when first used */
+        if (kind == DROP_FOLDER && e->window == s->desktop && e->control == s->desktop_icons &&
+            e->item < 0) {                  /* on the desktop itself: there */
+            s->place_new = true;
+            s->place_x = e->x;
+            s->place_y = e->y;
+        }
         for (int i = 0; i < count; i++)
             if (!drop_one(s, kind, folder, how, paths[i]))
                 break;
@@ -1753,6 +1882,7 @@ struct context_menu {
     struct browser *b;                           /* its window, or NULL: the desktop */
     tb_control *control;                         /* the list it's in */
     int row;
+    int x, y;                                    /* where it was right-clicked */
 };
 
 /* A rename in place under way: the item's path, and its window. */
@@ -1789,6 +1919,8 @@ static void context_at(struct scout *s, const tb_event *e, struct browser *b,
     m->b = b;
     m->control = e->control;
     m->row = e->item;
+    m->x = e->x;
+    m->y = e->y;
     if (b && b->host_view)
         return;
     char bin_path[SCOUT_PATH];
@@ -2207,13 +2339,25 @@ int main(int argc, char **argv)
             take_drop(&s, &event);
             continue;
         }
+        if (event.kind == TB_EVENT_PLACED && event.control == s.desktop_icons) {
+            gs_settings *settings = gs_settings_open("Scout");
+            for (int row = DESKTOP_PLACES; settings && row < DESKTOP_PLACES + s.desktop_items.count; row++)
+                if (tb_list_picked(s.desktop_icons, row))
+                    keep_place(&s, settings, row);
+            if (settings)
+                save_settings(&s, settings);
+            gs_settings_close(settings);
+            s.just_placed = true;
+            continue;
+        }
         if (event.kind == TB_EVENT_OPEN) {      /* `open Scout FOLDER`, Scout already running */
             open_folder(&s, event.path);
             continue;
         }
         if (event.kind == TB_EVENT_DRAG_DONE) {
-            if (event.how == TB_DRAG_MOVE || event.how == TB_DRAG_COPY)
+            if ((event.how == TB_DRAG_MOVE || event.how == TB_DRAG_COPY) && !s.just_placed)
                 refresh_views(&s);      /* moved by another program, or by us */
+            s.just_placed = false;
             continue;
         }
         bool desktop_event = s.desktop && event.window == s.desktop;
@@ -2257,6 +2401,11 @@ int main(int argc, char **argv)
                     result = duplicate_item(&s, cb, context.path);
                 } else if (choice == CONTEXT_FOLDER) {
                     failure = "Couldn't create the folder";
+                    if (!cb && context.control == s.desktop_icons && context.row < 0) {
+                        s.place_new = true;  /* where the desktop was right-clicked */
+                        s.place_x = context.x;
+                        s.place_y = context.y;
+                    }
                     result = new_folder_here(&s, cb, context.path, &in_place);
                 } else if (choice == CONTEXT_TO_BIN) {
                     failure = "Couldn't move the item to the Bin";
