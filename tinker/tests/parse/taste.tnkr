@@ -1,0 +1,55 @@
+// The spec's taste of Tinker, and everything else the parser knows.
+import { hurt, Player } from "Player";
+
+type Mode = "text" | "desktop";
+type Scores = int[][];
+type Box = { size: { w: int; h: int; }; tags: string[]; };
+
+const MAX_LIVES = 3;
+
+function loadNotes(): string, error {
+    let text = try readFile("Notes.txt");   // on error, hand it back
+    return text, none;
+}
+
+function greet(name: string, times: int) {
+    for (let i = 0; i < times; i += 1) {
+        print(`Hello ${name}, number ${i + 1}!`);
+    }
+}
+
+let notes = "";
+let count: int;
+let text, err = readFile("Notes.txt");
+let p = { name: "Paul", lives: MAX_LIVES, alive: true };
+let q = { ...p, lives: p.lives - 1, };
+let names = ["Ann", "Bob",];
+
+for (const name of names) {
+    if (name == "Bob" && !(count > 2 || count <= -1)) {
+        continue;
+    } else if (name != "Ann") {
+        break;
+    } else {
+        names[0] = `${name}`;
+    }
+}
+
+let mode: Mode = "text";
+switch (mode) {
+    case "text", "plain": { print("Text"); }
+    case "desktop": { print("Desktop"); }
+    default: { }
+}
+
+while (count < 10) {
+    count += 2 * 3 + 4 % 3 / 1.5e0;
+    text, err = loadNotes();
+}
+
+/* hex, and the biggest negative int */
+let big = -9223372036854775808;
+let mask = 0xFF;
+print(`` + "tab\there \"quoted\"" + `a \${b} \` c`);
+onClick(button, save);
+run();

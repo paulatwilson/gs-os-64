@@ -8,14 +8,15 @@ import sys
 
 CSS = '''
 /* Step-through slides: the current card opens up big; the others close down. */
-.history .columns, .history.five .columns { display:flex; gap:1vw; align-items:stretch }
+.history .columns, .history.five .columns { display:flex; gap:1vw; align-items:stretch; height:64vh; flex:none }
+.history .card { overflow:hidden }
 .history .card { flex:1 1 0; min-width:0 }
 .history .card:not([aria-current="step"]) { align-self:flex-start }
 .history .card[aria-current="step"] { flex-grow:4.5 }
 .history .card:not([aria-current="step"]) p { display:none }
 .history .card:not([aria-current="step"]) h3 { font-size:clamp(13px,1.05vw,19px); line-height:1.2 }
 .history .card .history-art { height:13vh }
-.history .card[aria-current="step"] .history-art { height:40vh }
+.history .card[aria-current="step"] .history-art { height:32vh }
 .history .card[aria-current="step"] h3 { font-size:clamp(20px,2vw,36px) }
 .history .card[aria-current="step"] p { font-size:clamp(15px,1.35vw,25px); max-width:62ch }
 @media screen and (prefers-reduced-motion:no-preference) {
@@ -27,8 +28,8 @@ CSS = '''
 }
 @keyframes card-grow { from { flex-grow:1 } to { flex-grow:4.5 } }
 @keyframes card-shrink { from { flex-grow:4.5 } to { flex-grow:1 } }
-@keyframes art-grow { from { height:13vh } to { height:40vh } }
-@keyframes art-shrink { from { height:40vh } to { height:13vh } }
+@keyframes art-grow { from { height:13vh } to { height:32vh } }
+@keyframes art-shrink { from { height:32vh } to { height:13vh } }
 @keyframes text-in { from { opacity:0; transform:translateY(8px) } to { opacity:1; transform:none } }
 '''
 
@@ -39,9 +40,12 @@ NEW_JS = ("      if (index === currentIndex) panel.setAttribute('aria-current', 
 
 def main(p):
     s = open(p).read()
-    if 'the current card opens up big' not in s:
-        i = s.index('\n', s.index('@keyframes extra')) + 1
-        s = s[:i] + CSS.lstrip('\n') + s[i:]
+    if 'the current card opens up big' in s:
+        a = s.index('/* Step-through slides: the current card opens up big')
+        b = s.index('\n', s.index('@keyframes text-in', a)) + 1
+        s = s[:a] + s[b:]
+    i = s.index('\n', s.index('@keyframes extra')) + 1
+    s = s[:i] + CSS.lstrip('\n') + s[i:]
     if "panel.classList.toggle('previous'" not in s:
         assert OLD_JS in s
         s = s.replace(OLD_JS, NEW_JS)

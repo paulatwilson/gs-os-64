@@ -509,7 +509,7 @@ pointer); choose the size you want with `SCREEN=` instead.
 | `make clean`      | Delete build files (keeps the disk image)     |
 | `make sounds`     | Build our sounds (the startup chime) into `build/sounds` (needs Python 3, nothing else) |
 | `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Estridge.64, Woz.40, Woz.40 Inverse and Estridge.86, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
-| `make test-tinker` | Check Tinker's back end (needs Python 3): every instruction it writes against clang's assembler, every kind of fix-up its linker fills in against ld.lld, mistakes and damaged files, then two programs built by hand into `build/tinker-test` (`hello.elf`, `mixed.elf`) |
+| `make test-tinker` | Check Tinker (needs Python 3): every instruction it writes against clang's assembler, every kind of fix-up its linker fills in against ld.lld, mistakes and damaged files, then two programs built by hand into `build/tinker-test` (`hello.elf`, `mixed.elf`); then the parser, against the trees and messages its test files should give, and 20,000 damaged files (`TINKER_PARSE_ROUNDS`) |
 
 ## The disk image
 
@@ -631,11 +631,12 @@ userland/
   commands/        one file per command
   apps/            one file per app (built into an APP package)
 tinker/            Tinker, GS/OS 64's own language (docs/tinker-spec.md):
-                   a64.c writes ARM64 instructions, link.c joins them
-                   with libgs and other libraries, elf.c writes program
-                   files; tests/ checks them (make test-tinker). Built
-                   into the tinker command (userland/commands/tinker.c),
-                   which runs inside GS/OS
+                   lex.c and parse.c read Tinker text into a tree
+                   (tree.c), a64.c writes ARM64 instructions, link.c
+                   joins them with libgs and other libraries, elf.c
+                   writes program files; tests/ checks them (make
+                   test-tinker). Built into the tinker command
+                   (userland/commands/tinker.c), which runs inside GS/OS
 sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and

@@ -144,10 +144,11 @@ $(LIBGSSMB): $(GSSMB_OBJS)
 	$(AR) rcs $@ $^
 $(patsubst %,$(BUILD)/programs/%,$(SMB2_PROGS)): $(LIBGSSMB) $(LIBSMB2)
 
-# Tinker's back end (tinker/: a64.c, elf.c, link.c; docs/tinker-spec.md),
-# built for GS/OS as a library for the tinker command. The same files
-# build on the Mac for make test-tinker.
-TINKER_CORE_OBJS := $(patsubst %,$(BUILD)/user/%.o,tinker/a64.c tinker/elf.c tinker/link.c)
+# Tinker's compiler (tinker/: a64.c, elf.c, link.c, and lex.c, parse.c and
+# tree.c for reading Tinker; docs/tinker-spec.md), built for GS/OS as a
+# library for the tinker command. The same files build on the Mac for
+# make test-tinker.
+TINKER_CORE_OBJS := $(patsubst %,$(BUILD)/user/%.o,tinker/a64.c tinker/elf.c tinker/link.c tinker/lex.c tinker/parse.c tinker/tree.c)
 LIBTINKERCORE    := $(BUILD)/libtinkercore.a
 $(TINKER_CORE_OBJS): $(wildcard tinker/*.h)
 $(LIBTINKERCORE): $(TINKER_CORE_OBJS)
@@ -672,13 +673,20 @@ test-btree:
 # assembler, byte for byte, then a program is built by hand with nothing
 # but a64.c and elf.c. Then the linker: every kind of fix-up against
 # ld.lld, byte for byte; mistakes and damaged files (TINKER_ROUNDS each,
-# 150 by default); and a program of made code calling libgs. To run the
+# 150 by default); and a program of made code calling libgs. Then the
+# parser: tinker/tests/parse/*.tnkr and .tnkl against the trees and
+# messages they should give (.tree, .out), the deepest nesting allowed,
+# and TINKER_PARSE_ROUNDS damaged files (20,000 by default). To run the
 # two programs in GS/OS:
 #   build/tools/mkvol app hard-disk.img "Apps/Tinker Hello" build/tinker-test/hello.elf hello tkhello
 #   build/tools/mkvol app hard-disk.img "Apps/Tinker Mixed" build/tinker-test/mixed.elf mixed tkmixed
 # then type tkhello or tkmixed.
 TINKER_TEST := $(BUILD)/tinker-test
 TINKER_ROUNDS ?= 150
+TINKER_PARSE_ROUNDS ?= 20000
+TINKER_PARSER := tinker/lex.c tinker/parse.c tinker/tree.c
+# The deepest a value may go: TK_MAX_DEPTH less one level for the value itself.
+TK_MAX_DEPTH_LEFT = $(shell expr $$(sed -n 's/^\#define TK_MAX_DEPTH //p' tinker/parse.h) - 1)
 TINKER_HOSTCC = $(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -Icommon/include
 test-tinker: $(LIBGS_OBJS) $(LIBTB)
 	@mkdir -p $(TINKER_TEST)
@@ -697,6 +705,17 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB)
 	  $(BUILD)/user/userland/lib/gs.c.o $(BUILD)/user/userland/lib/crt0.S.o $(LIBTB)
 	$(TINKER_HOSTCC) tinker/tests/mixed.c tinker/a64.c tinker/link.c tinker/elf.c -o $(TINKER_TEST)/mixed
 	$(TINKER_TEST)/mixed $(TINKER_TEST)/mixed.elf $(LIBGS_OBJS)
+	$(TINKER_HOSTCC) -Itinker tinker/tests/tkparse.c $(TINKER_PARSER) -o $(TINKER_TEST)/tkparse
+	@for f in tinker/tests/parse/*.tnkr tinker/tests/parse/*.tnkl; do \
+	  lib=; case $$f in *.tnkl) lib=-lib;; esac; \
+	  if [ -f $${f%.*}.tree ]; then $(TINKER_TEST)/tkparse $$lib -tree $$f | diff -u $${f%.*}.tree - || exit 1; fi; \
+	  if [ -f $${f%.*}.out ]; then $(TINKER_TEST)/tkparse $$lib $$f | diff -u $${f%.*}.out - || exit 1; fi; \
+	done; echo "tkparse: every test file gives the tree and messages it should"
+	$(TINKER_TEST)/tkparse -deep $(TK_MAX_DEPTH_LEFT) | grep -q "^$(TK_MAX_DEPTH_LEFT) levels: 0 errors"
+	$(TINKER_TEST)/tkparse -deep 100000 | grep -q "nested too deeply"
+	@echo "tkparse: $(TK_MAX_DEPTH_LEFT) levels read; 100,000 refused with a message"
+	$(TINKER_HOSTCC) -Itinker tinker/tests/parse_fuzz.c $(TINKER_PARSER) -o $(TINKER_TEST)/parse_fuzz
+	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 $(wildcard $(CURDIR)/tinker/tests/parse/*.tnk?)
 
 .PHONY: all run run-text run-kernel new-disk clean test-btree test-tinker crash-log
 

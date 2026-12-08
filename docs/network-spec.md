@@ -182,7 +182,9 @@ Built like the Host view:
 - `smb` with nothing listening said "10.0.2.2 isn't sharing files (is File Sharing on?)"; with an unknown name, "name not found".
 - Scout's Network dialog opens from the Jump menu, and shows the same reasons.
 - The 27 Toolbox text runs are unchanged.
-- **Not tested yet:** signing in, listing, `get` and `put` against a real server. The Mac's File Sharing was off, and the home server turned the test sign-in away (from the Mac too).
+- **Tested against a Mac server (8 Dec 2026):** the `smb` command signs in, lists the shares and folders, and does `get`, `put` and `rm` (files checked byte for byte). The Mac needs "Windows File Sharing" ticked for the account (Sharing > File Sharing > Options), or it has no NT hash and the sign-in fails.
+- Fixed in that test: a Mac marks whole disks (Macintosh HD) "special", the bit Windows uses for hidden shares, so only a name ending in `$` hides a share now; `%llu` and `%zu` in printf.
+- Scout's Network window: Paul is testing it by hand.
 
 ### Later
 

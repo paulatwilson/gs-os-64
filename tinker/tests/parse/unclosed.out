@@ -1,0 +1,3 @@
+unclosed, line 1, column 14: this { is never closed with }
+unclosed, line 2, column 12: this { is never closed with }
+unclosed, line 3, column 18: this comment is never closed with */

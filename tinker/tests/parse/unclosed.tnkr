@@ -1,0 +1,4 @@
+function f() {
+    if (x) {
+        print(1);
+/* a comment never closed

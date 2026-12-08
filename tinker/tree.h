@@ -1,0 +1,85 @@
+/* The tree a Tinker file is read into (docs/tinker-spec.md, step 3).
+ *
+ * Every part of the program is a tk_node. Which fields a node uses
+ * depends on its kind, listed below. A child is NULL only where the file
+ * had a mistake, which is then in the parse's errors. All of a tree's
+ * memory comes from one arena and is freed together. */
+#ifndef TINKER_TREE_H
+#define TINKER_TREE_H
+
+#include "lex.h"
+
+enum tk_node_kind {
+    /* Values */
+    N_INT,          /* value; up to 2^63, so -9223372036854775808 can be written */
+    N_FLOAT,        /* text, as written (turned into a number when code is made) */
+    N_STRING,       /* text, escapes read (len bytes, may hold a zero byte) */
+    N_TEMPLATE,     /* items: N_STRING pieces and the ${...} values between, in order */
+    N_TRUE, N_FALSE, N_NONE,
+    N_NAME,         /* text */
+    N_LIST,         /* items: the values */
+    N_RECORD,       /* items: N_FIELD (text, a: value) and N_SPREAD (a) */
+    N_FIELD, N_SPREAD,
+    N_UNARY,        /* op (TK_NOT, TK_MINUS), a */
+    N_BINARY,       /* op, a, b */
+    N_TRY,          /* a: the call whose error goes back to the caller */
+    N_CALL,         /* a: what's called, items: the arguments */
+    N_MEMBER,       /* a, text: the field's name */
+    N_INDEX,        /* a, b: the index */
+
+    /* Types */
+    N_TYPE_NAME,    /* text: int, float, string, a type's name... */
+    N_TYPE_LIST,    /* a: the type of each item (int[] is a list of int) */
+    N_TYPE_RECORD,  /* items: N_FIELD (text, a: its type) */
+    N_TYPE_UNION,   /* items: the choices (types, or N_STRING for "text") */
+
+    /* Statements */
+    N_LET, N_CONST, /* items: N_VAR (text, a: type or NULL), b: value or NULL */
+    N_VAR,
+    N_ASSIGN,       /* op (TK_ASSIGN, TK_PLUS_EQ...), items: what's assigned to, b: value */
+    N_EXPR,         /* a: a value worked out for what it does (a call) */
+    N_BLOCK,        /* items: statements */
+    N_IF,           /* a: condition, b: N_BLOCK, c: else (N_BLOCK, N_IF or NULL) */
+    N_WHILE,        /* a: condition, b: N_BLOCK */
+    N_FOR,          /* a: start (statement or NULL), b: condition or NULL,
+                       c: step (statement or NULL), d: N_BLOCK */
+    N_FOR_OF,       /* op (TK_LET or TK_CONST), text: the name, a: the list, d: N_BLOCK */
+    N_SWITCH,       /* a: value, items: N_CASE */
+    N_CASE,         /* items: the values (none for default), b: N_BLOCK */
+    N_BREAK, N_CONTINUE,
+    N_RETURN,       /* items: the values (none for a bare return) */
+
+    /* The top of a file */
+    N_FUNCTION,     /* text: name, items: N_VAR inputs, more: output types, b: N_BLOCK */
+    N_TYPEDEF,      /* text: name, a: the type */
+    N_IMPORT,       /* items: N_NAME, text: where from */
+    N_PROGRAM,      /* items: everything at the top, in order */
+    N_KIND_COUNT
+};
+
+struct tk_node {
+    enum tk_node_kind kind;
+    enum tk_tok op;
+    bool exported;              /* N_FUNCTION, N_TYPEDEF, N_CONST */
+    u32 line, col;
+    const char *text;
+    usize len;
+    u64 value;
+    struct tk_node *a, *b, *c, *d;
+    struct tk_node **items;
+    usize count;
+    struct tk_node **more;
+    usize more_count;
+};
+
+/* Memory for a tree, freed all at once. */
+struct tk_arena;
+struct tk_arena *tk_arena_new(void);
+void tk_arena_free(struct tk_arena *ar);
+void *tk_alloc(struct tk_arena *ar, usize size);     /* zeroed; NULL if out of memory */
+
+/* The tree as text, for tests and `tinker -tree`: one statement a line,
+ * values written inside ( ), e.g. (let (var x) (binary + 1 2)). */
+void tk_print_tree(const struct tk_node *n, void (*out)(void *ctx, const char *s, usize len), void *ctx);
+
+#endif

@@ -1,0 +1,46 @@
+(program
+  (import "Player" hurt Player)
+  (type Mode (one-of "text" "desktop"))
+  (type Scores (list-of (list-of int)))
+  (type Box (record-type (field size (record-type (field w int) (field h int))) (field tags (list-of string))))
+  (const (var MAX_LIVES) 3)
+  (function loadNotes ( ) ( string error ) (block
+    (let (var text) (try (call readFile "Notes.txt")))
+    (return text none)
+  ))
+  (function greet ( (var name string) (var times int) ) ( ) (block
+    (for (let (var i) 0) (binary < i times) (assign += i 1) (block
+      (do (call print (template "Hello " name ", number " (binary + i 1) "!")))
+    ))
+  ))
+  (let (var notes) "")
+  (let (var count int))
+  (let (var text) (var err) (call readFile "Notes.txt"))
+  (let (var p) (record (field name "Paul") (field lives MAX_LIVES) (field alive true)))
+  (let (var q) (record (... p) (field lives (binary - (member lives p) 1))))
+  (let (var names) (list "Ann" "Bob"))
+  (for-of const name names (block
+    (if (binary && (binary == name "Bob") (unary ! (binary || (binary > count 2) (binary <= count (unary - 1))))) (block
+      (continue)
+    ) (if (binary != name "Ann") (block
+      (break)
+    ) (block
+      (assign = (index names 0) (template name))
+    )))
+  ))
+  (let (var mode Mode) "text")
+  (switch mode (case "text" "plain" (block
+      (do (call print "Text"))
+    )) (case "desktop" (block
+      (do (call print "Desktop"))
+    )) (case (block)))
+  (while (binary < count 10) (block
+    (assign += count (binary + (binary * 2 3) (binary / (binary % 4 3) 1.5e0)))
+    (assign = text err (call loadNotes))
+  ))
+  (let (var big) (unary - 9223372036854775808))
+  (let (var mask) 255)
+  (do (call print (binary + (binary + "" "tab\there \"quoted\"") "a ${b} ` c")))
+  (do (call onClick button save))
+  (do (call run))
+)

@@ -652,6 +652,11 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 - **OBJ** (`.o`): object code for linking, an ELF file that isn't a program. **LIB** (`.a`): a library of object code (an ar archive). Both in `disk/file-types.txt`, for the libraries Tinker links programs with. Neither can be run.
 
+**Tinker file types** (8 Dec 2026)
+
+- **TNKR** (`.tnkr`): a Tinker program. **TNKL** (`.tnkl`): a Tinker library, added to `disk/file-types.txt` with step 3. Both plain text. The ending is only for files made on other computers; `mkvol add` and the kernel type them from it (docs/tinker-spec.md, "File types").
+- `tinker FILE` goes by the type, never the name: TNKL is read as a library (only imports, functions, types and consts), TNKR as a program, and anything else is refused.
+
 ## Build plan
 
 GS/OS 64 is built in small steps, each ending in something you can see working in QEMU. Phases 1, 2 and 3 are done (version 0.7), and the Toolbox (version 0.8). Early on, QEMU loads the kernel directly; our own boot loader takes over once the filesystem exists.

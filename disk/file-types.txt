@@ -59,6 +59,7 @@ CPP    cpp,cc,cxx,hpp,hh text/x-c                  -                     C++ sou
 ASM    s,asm             text/x-asm                -                     Assembly source
 BAS    bas               text/plain                -                     BASIC source
 TNKR   tnkr              text/plain                -                     Tinker source
+TNKL   tnkl              text/plain                -                     Tinker library
 JS     js,mjs            text/javascript           -                     JavaScript
 PY     py                text/x-python            -                     Python
 RB     rb                text/x-ruby               -                     Ruby

@@ -1,0 +1,7 @@
+import { clamp } from "Maths";
+export type Ship = { x: int; y: int; };
+export function newShip(): Ship { return { x: 0, y: 0 }; }
+const SPEED = 2;
+let loose = 1;
+print("loose");
+export let nope = 2;

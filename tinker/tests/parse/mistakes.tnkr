@@ -1,0 +1,24 @@
+let name = input("What's your name? ")
+print(`Hello ${name}!`);
+let x = 5 +;
+if (x > 1) print("big");
+let ok = 1;
+for (let i = 0; i < 3; i++) { print(i); }
+let s = 'single';
+let n = 99999999999999999999;
+let y = 1.5e;
+function inner() { function nested() { } }
+let z = { name: "a" lives: 3 };
+1 = x;
+a, b += f();
+const c;
+let d;
+while (true) { print(1) }
+switch (x) { case 1: print(1); default: { } }
+let t = `open ${x + } end`;
+let u = "unclosed;
+let v = #;
+export function f() { }
+}
+let w = [1, 2;
+print("still reading after all that");

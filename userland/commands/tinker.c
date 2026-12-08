@@ -1,7 +1,13 @@
 /* tinker: GS/OS 64's own language (docs/tinker-spec.md).
  *
- * Being built a step at a time. For now it only proves the back end runs
- * inside GS/OS itself (Paul's rule: the compiler must work in GS/OS):
+ * Being built a step at a time, inside GS/OS itself (Paul's rule: the
+ * compiler must work in GS/OS). So far:
+ *
+ *   tinker [-tree] FILE
+ *
+ * reads a Tinker program (TNKR) or library (TNKL) and lists its mistakes,
+ * each with its line and column; -tree also prints what it read. Making
+ * code from it comes in step 5.
  *
  *   tinker -test-link PROGRAM
  *
@@ -18,6 +24,7 @@
 #include "gs.h"
 #include "a64.h"
 #include "link.h"
+#include "parse.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -178,10 +185,89 @@ done:
     return status;
 }
 
+/* The tree as text, gathered up and written in one go. */
+struct text {
+    char *bytes;
+    usize len, room;
+    bool failed;
+};
+
+static void add_text(void *ctx, const char *s, usize len)
+{
+    struct text *t = ctx;
+    if (t->len + len > t->room) {
+        usize room = t->room ? t->room * 2 : 4096;
+        while (room < t->len + len)
+            room *= 2;
+        char *b = realloc(t->bytes, room);
+        if (!b) {
+            t->failed = true;
+            return;
+        }
+        t->bytes = b;
+        t->room = room;
+    }
+    memcpy(t->bytes + t->len, s, len);
+    t->len += len;
+}
+
+/* Read a Tinker file and list its mistakes: 1 if there were any. */
+static int read_tinker(const char *path, bool tree)
+{
+    struct gs_file_info info;
+    int err = gs_info(path, &info);
+    if (err) {
+        printf("tinker: %s: %s\n", path, gs_error_about(path, err));
+        return 1;
+    }
+    bool library = strcmp(info.type, "TNKL") == 0;
+    if (!library && strcmp(info.type, "TNKR") != 0) {
+        printf("tinker: %s is a %s file, not a Tinker program (TNKR) or library (TNKL)\n", info.name, info.type);
+        return 1;
+    }
+    usize len;
+    char *text = (char *)read_file(path, &len, &err);
+    if (!text) {
+        printf("tinker: can't read %s: %s\n", path, gs_error_about(path, err));
+        return 1;
+    }
+    u64 start = gs_uptime();
+    struct tk_parse *ps = tk_parse(text, len, library);
+    u64 took = gs_uptime() - start;
+    if (!ps) {
+        printf("tinker: out of memory reading %s\n", info.name);
+        free(text);
+        return 1;
+    }
+    for (usize i = 0; i < ps->error_count; i++)
+        printf("%s, line %u, column %u: %s\n", info.name, ps->errors[i].line, ps->errors[i].col, ps->errors[i].text);
+    if (tree) {
+        struct text t = { 0 };
+        tk_print_tree(ps->program, add_text, &t);
+        if (t.failed)
+            printf("tinker: out of memory printing the tree\n");
+        else
+            gs_write(GS_STDOUT, t.bytes, t.len);
+        free(t.bytes);
+    }
+    usize count = ps->error_count;
+    if (count)
+        printf("%lu mistake%s in %s.\n", (unsigned long)count, count == 1 ? "" : "s", info.name);
+    else
+        printf("%s: no mistakes (read in %lu ms). Making programs from it comes next.\n", info.name,
+               (unsigned long)took);
+    tk_parse_free(ps);
+    free(text);
+    return count ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "-test-link") == 0)
         return test_link(argv[2]);
-    printf("Tinker is being built. For now: tinker -test-link PROGRAM\n");
-    return argc == 1 ? 0 : 1;
+    bool tree = argc == 3 && strcmp(argv[1], "-tree") == 0;
+    if (argc == 2 + tree && argv[1 + tree][0] != '-')
+        return read_tinker(argv[1 + tree], tree);
+    printf("usage: tinker [-tree] FILE\n       tinker -test-link PROGRAM\n");
+    return 1;
 }

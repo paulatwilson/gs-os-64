@@ -1,0 +1,20 @@
+mistakes, line 1, column 39: expected ';' at the end of this line
+mistakes, line 3, column 12: expected a value but found ';'
+mistakes, line 4, column 12: expected '{' but found 'print' (if, else, for and while always need { })
+mistakes, line 6, column 26: expected a value but found '+'
+mistakes, line 7, column 9: strings use double quotes, as in "Hello"
+mistakes, line 8, column 9: this number is too big for an int (the most is 9223372036854775807)
+mistakes, line 9, column 9: an exponent needs digits, as in 1.5e3
+mistakes, line 10, column 20: functions, types, imports and exports go at the top of a file, not inside { }
+mistakes, line 11, column 21: expected '}' but found 'lives'
+mistakes, line 12, column 1: can't change this: only a name, a field or a list item can be set
+mistakes, line 13, column 6: only = can set more than one thing at once
+mistakes, line 14, column 8: a const needs a value: const name = value;
+mistakes, line 15, column 5: give this a type or a starting value: let name: type; or let name = value;
+mistakes, line 16, column 25: expected ';' but found '}'
+mistakes, line 17, column 22: expected '{' but found 'print' (each case's statements go in { })
+mistakes, line 18, column 21: expected a value but found '}'
+mistakes, line 19, column 9: this string isn't closed on its line
+mistakes, line 21, column 1: export only means something in a library (TNKL)
+mistakes, line 22, column 1: this } has no { to close
+mistakes, line 23, column 14: expected ']' but found ';'

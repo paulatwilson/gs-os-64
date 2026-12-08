@@ -29,6 +29,12 @@ It looks like JavaScript, but it isn't object-oriented. It's procedural: functio
 | Arrow functions | Each has its own job: `function` for named functions, arrows (`() => save()`) for inline ones, so they arrive with inline functions. Tinker has no `this`, so an arrow is just a shorter function (8 Dec 2026) |
 | Modules | `import { hurt } from "Player";` looks in the importing file's own folder, then `Home/Libraries`, then `/Libraries`. A library is shared by dropping it in, with no installer, like apps. Only things marked `export` can be imported (8 Dec 2026) |
 | First milestone | Text only: `print`, `input`, files, strings, lists and records, run from a shell or GS/Term. Windows, drawing and sound come in later milestones (8 Dec 2026) |
+| How it's read | A hand-written reader (recursive descent), with Pratt parsing for values: each operator has a strength (8 Dec 2026) |
+| Mistakes | Several at once, not just the first. After a mistake it skips to the next `;` or the end of the `{ }` it's in, and says nothing more until it's back on track, so one slip gives one message (8 Dec 2026) |
+| A list's type | `string[]`, as in TypeScript; a list of lists is `int[][]` (8 Dec 2026) |
+| Loops | Both kinds of `for`: `for (let name of names) { ... }` for walking a list, and `for (let i = 0; i < 10; i += 1) { ... }` for counting. `+=`, `-=`, `*=`, `/=` and `%=` are in; `++` and `--` are left out (8 Dec 2026) |
+| Braces | Always: `if`, `else`, `for` and `while` need `{ }`, even for one line (8 Dec 2026) |
+| `switch` | A safer one: a `case` never runs on into the next, so there's no `break`. Several values per case: `case "text", "desktop": { ... }` (8 Dec 2026) |
 
 ## A taste
 
@@ -72,6 +78,19 @@ run();
 - `===`: Tinker has only `==`, and it compares properly
 - `undefined`: Tinker has only `none`
 - optional semicolons
+- `++` and `--` (use `+= 1`)
+- `if`, `for` and `while` without braces
+- `switch` falling through from one case to the next
+
+**Smaller rules the reader follows (8 Dec 2026, Claude's reading of "JavaScript family", for Paul to check)**
+- Comments `//` and `/* */`; `else if`, `break`, `continue`, `return`.
+- Operators, weakest first: `||`, `&&`, `==` `!=`, `<` `<=` `>` `>=`, `+` `-`, `*` `/` `%`, then `!`, `-` and `try` in front of a value. No `? :`, `**`, `??` or bit operators yet.
+- Strings in double quotes only. Escapes `\n`, `\t`, `\r`, `\0`, `\\`, `\"`, `\'`, `` \` ``, `\$`, `\{`. Numbers: `42`, `0xFF`, `1.5`, `1.5e3`.
+- Setting a value is a statement, never a value inside something else, so `if (a = 1)` is a mistake, not a bug. Several at once: `text, err = readFile(...);`.
+- `let count: int;` may leave out a starting value if it has a type; a `const` always needs one. `for (const name of names)` works too.
+- A field may be named with one of Tinker's words: `p.type`, `{ default: 1 }`.
+- `function`, `type`, `import` and `export` go only at the top of a file. A library may `import` other libraries. `export` in a program is a mistake.
+- Things may sit 64 deep inside each other (see step 3).
 
 **Types**
 - `int` (whole numbers, 64-bit) and `float` (decimals, 64-bit)
@@ -142,6 +161,17 @@ The steps, each tested before the next:
    - For now `tinker` has one temporary switch, `tinker -test-link PROGRAM`: it makes the same test program as `mixed.c` inside GS/OS and saves it. It goes once `tinker` compiles real programs.
    - Tested in QEMU on a fresh disk: `tinker -test-link Hello` linked in 4 ms (code 14,935 bytes), and `Hello` printed `Made by a64 and linked by Tinker, inside GS/OS: 40 + 2 = 42, and the data says 7`. A copy of the package renamed in `/Apps` still found its own libraries; one with no `Libraries` said `can't read .../Libraries/crt0: Not found`; saving into `System` said `Not allowed (try addo)`. Picture: `Claude outputs/Tinker running inside GS-OS.png`.
 3. **Reading Tinker.** Turning the text into a tree, with clear error messages (file, line, column).
+   - **Done (8 Dec 2026).** Paul's choices: recursive descent with Pratt parsing; several mistakes at once; the grammar choices above.
+   - `tinker/lex.c` / `lex.h` reads the text into tokens, each with its line and column (columns count characters, not bytes). Template strings are split so their `${...}` parts are ordinary tokens.
+   - `tinker/parse.c` / `parse.h` builds the tree; `tinker/tree.c` / `tree.h` hold it (one arena, freed at once) and print it. Every kind of node is listed in `tree.h`. `tk_parse(text, len, library)` gives the tree and a list of mistakes, each with its line, column and words, so GS/Edit can jump to them later.
+   - After a mistake the reader goes quiet, skips to just after the next `;` (or past a whole `{ }`, or up to the `}` that ends the list it's in) and speaks again. The messages come out in order down the file.
+   - Messages in words: `expected ';' at the end of this line`, `expected '{' but found 'print' (if, else, for and while always need { })`, `strings use double quotes, as in "Hello"`, `only functions, types and consts can go in a library. Loose code goes in a program (TNKR).`
+   - **How deep:** reading is recursive, and a GS/OS program has a 64 KB stack. The worst level, a call inside a call, takes about 450 bytes in the GS/OS build (clang's `-fstack-usage`), so 64 levels need about 29 KB. Reading, checking and making code run one after another, so each can use that much. Deeper gives `this is nested too deeply: Tinker allows 64 levels`, never a crash. `TK_MAX_DEPTH` in `parse.h`.
+   - `tinker FILE` in GS/OS reads a TNKR or TNKL file and lists its mistakes; `tinker -tree FILE` also prints the tree. Any other file type is refused by name. **TNKL** is now in `disk/file-types.txt` (TNKR was already there).
+   - Tested (`make test-tinker`, under the address checker): `tinker/tests/parse/` holds a file using every part of the language so far, one with 20 kinds of mistake, a library with loose code, and one with `{ }` and a comment never closed. Each must give exactly the tree or messages kept beside it (`.tree`, `.out`). 63 levels read; 100,000 are refused with one message. Then `parse_fuzz`: 20,000 damaged copies of those files (220,000 tried while building), each read as a program and a library: none crashed or hung, every message points inside its file, and a file read with no mistakes always has a whole tree. Putting back one bug found while building (recovery not moving on, so a hang) is caught in seconds.
+   - Found and fixed while testing: recovery could swallow the next line, or think a broken record's `}` closed the file. It now counts `{ }` as it reads.
+   - In QEMU on a fresh disk, in `/Tinker Tests`: `tinker Hello` (the Milestone 1 example), `tinker -tree Hello`, and `-tree` on the big test file gave the same trees as the Mac; the mistakes file gave the same 20 messages; `Deep` (63 calls inside each other) read in 2 ms, so the stack is fine; `Too Deep` (1,000) gave the one message; `Notes`, a TXT file, was refused. Pictures: `Claude outputs/Tinker step 3 reading in GS-OS.png`, `Tinker step 3 mistakes in GS-OS.png`.
+   - Not done: a line can be hidden behind a string left open on the line before (the string swallows its `;`). Floats are kept as written, to be turned into numbers in step 5 (libgs has no `strtod` yet).
 4. **Checking types.** Working out each `let`, and checking calls, records and `try`.
 5. **Making code from the tree.** Simple and correct first; faster code later.
 6. **The runtime** (`libtinker`, C on libgs): strings, lists and records with counting, `print`, `input`, files, errors, and bugs stopping with the file and line in the system log.
