@@ -25,6 +25,8 @@ drive-pi|Drive Pi
 drive-windows|Drive Windows
 drive-mac|Drive Mac
 disk-image|Disk Image
+network|Network
+server|Server
 bin-empty|Bin
 bin-full|Bin Full
 doc-generic|Document

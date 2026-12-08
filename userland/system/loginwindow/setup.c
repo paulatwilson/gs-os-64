@@ -483,7 +483,7 @@ static void draw_name(float dx, float alpha)
     struct field *list[1];
     float ys[1];
     page_fields(NAME, list, ys);
-    draw_field(&name_f, "User name", "paul", ys[0], page == NAME && !turn_from_page(), EDGE, dx, alpha);
+    draw_field(&name_f, "User name", "nibble", ys[0], page == NAME && !turn_from_page(), EDGE, dx, alpha);
     draw_problem(ys[0] + FIELD_H + 30, dx, alpha);
     draw_buttons(NAME, dx, alpha, "Continue");
 }

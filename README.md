@@ -376,8 +376,10 @@ and the Toolbox for windowed programs.
 - **New commands**: `netinfo` (addresses and counts), `ping` and `fetch`
   (get a file from a web server).
 - **Network shares (SMB)**: open Mac, Windows and NAS file sharing.
-  Scout's Jump > Network signs in to a server and shows its shares, to
-  browse and copy files in and out. The `smb` command does the same in
+  The Network icon on the desktop finds servers by itself (Bonjour), so
+  you don't type an address: double-click one, sign in, and browse its
+  shares and copy files in and out. File > Connect to Server is for one
+  that doesn't announce itself. The `smb` command does the same in
   the shell: `smb //alice@192.168.0.7/Media ls`. It uses libsmb2, also
   borrowed.
 

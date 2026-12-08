@@ -139,6 +139,9 @@ $(GSSMB_OBJS) $(patsubst %,$(BUILD)/user/userland/commands/%.c.o,$(SMB2_PROGS)) 
 $(patsubst %,$(BUILD)/user/userland/apps/%.c.o,$(SMB2_PROGS)): USER_CFLAGS += -Iuserland/smb2port $(SMB2_INCLUDES)
 $(GSSMB_OBJS) $(patsubst %,$(BUILD)/user/userland/commands/%.c.o,$(SMB2_PROGS)) \
 $(patsubst %,$(BUILD)/user/userland/apps/%.c.o,$(SMB2_PROGS)): userland/smb2port/gs_smb.h
+# Finding servers by Bonjour (gs_find.c) uses mdns.h, borrowed unchanged.
+$(GSSMB_OBJS): USER_CFLAGS += -Iuserland/third_party/mdns
+$(GSSMB_OBJS): userland/smb2port/gs_find.h userland/third_party/mdns/mdns.h
 $(LIBGSSMB): $(GSSMB_OBJS)
 	@rm -f $@ 2>/dev/null || true
 	$(AR) rcs $@ $^

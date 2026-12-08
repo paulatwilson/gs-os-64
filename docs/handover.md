@@ -10,6 +10,16 @@ Paste this into a new chat to carry on. Last updated 7 Dec 2026 (22:55). Read th
 - **How Paul works** (more under "Working with Paul" below): short chunks, British English, no em dashes; one design question at a time, with 2 or 3 options and a recommendation; tests in QEMU on a throwaway disk, with screenshots; text output byte for byte unchanged; docs kept up to date.
 - **Paul's rule (7 Dec 2026): no app is a special case.** GS Edit, Scout and every other app use the same calls, through libgs and the Toolbox.
 
+## Done: finding servers, the Network icon (8 Dec 2026)
+
+Merged into the folder, **not committed**. Details in `docs/network-spec.md`, "Finding servers" and "Scout's Network view".
+
+- A Network icon on the desktop (our own drawing, `Network`), and a Network window that finds servers by Bonjour (mdns.h, borrowed, public domain). Double-click a server to sign in. File > Connect to Server for the rest.
+- Jump > Network and Jump > Local Host are gone from the desktop (Paul's call); Local Host is always on the desktop when there's a host.
+- `smb find` lists servers in the shell. Works even with `NET=user`.
+- **Still to do:** sign in to Media Server from the Network window (needs Paul's password).
+- **Found, not fixed:** the kernel stops (data abort) if GS/OS opens the host exchange on a QEMU with only one serial port: `hal_exchange_init` reads the second PL011's ID registers, which aren't there. `make run` always has the second port.
+
 ## Done: networking, steps 1 to 3 (8 Dec 2026)
 
 Built in a copy and tested in QEMU, merged into the folder, **not committed**. Everything is in `docs/network-spec.md`.

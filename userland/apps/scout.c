@@ -6,6 +6,7 @@
 #include "icons.h"
 #include "host_exchange.h"
 #include "gs_smb.h"
+#include "gs_find.h"
 #include <string.h>
 #include "ink.h"
 #include "names.h"
@@ -15,7 +16,8 @@
 #define SCOUT_PATH 1024
 
 enum { OPEN, NEW_FOLDER, RENAME, GET_INFO, MOVE_BIN, OPEN_BIN, EMPTY_BIN, RESTORE_BIN, UP, HOME, DOCUMENTS, APPS, COMMON, DISK,
-       HOST, HOST_REFRESH, HOST_COPY, CLOSE, QUIT, DUPLICATE, SYSTEM, NETWORK, NET_PUT };
+       HOST, HOST_REFRESH, HOST_COPY, CLOSE, QUIT, DUPLICATE, SYSTEM, NETWORK, NET_PUT,
+       CONNECT };
 enum { NAME, TYPE, SIZE, MODIFIED, OWNER, GROUP, ACCESS, FLAGS, COLUMN_COUNT };
 enum { FOLDER_ENTRY, SHARED_APP, PERSONAL_APP, SYSTEM_APP };
 
@@ -48,11 +50,14 @@ struct browser {
     bool apps_view;
     bool host_view;
     bool net_view;                  /* a network share's folder, or its server's shares */
+    bool servers_view;              /* the Network window: the servers found */
     char net_folder[SCOUT_PATH];    /* "" (the shares), "Share" or "Share/Notes" */
     bool grid;                      /* As Icons */
     int sort_column;
     bool descending;
 };
+
+#define NETWORK_SERVERS 32
 
 struct scout {
     struct browser *browsers;       /* every browser window */
@@ -67,7 +72,7 @@ struct scout {
     int menu_count;
     char root[257], home[SCOUT_PATH];
     bool icons;                     /* on the desktop: the list shows icons */
-    bool host_mounted;
+    bool host_shown;                /* Local Host is on the desktop (DRIVE_HOST) */
     struct gs_names_where places;
     int sort_column;                /* the last chosen, for folders with none of their own */
     bool descending;
@@ -75,13 +80,21 @@ struct scout {
     int place_x, place_y;           /* a right-click's), not the first free spot */
     bool just_placed;               /* the drag ending was icons put somewhere: nothing moved */
     struct network *net;            /* the server signed in to, if any */
+    struct finding *finding;        /* looking for servers, if it is */
+    struct gs_found_server found[NETWORK_SERVERS];
+    int found_count;
+    char find_why[GS_FIND_WHY];     /* why it couldn't look, if it couldn't */
 };
+
+/* The drives on the desktop, top to bottom. Local Host is there only
+ * when GS/OS runs on another computer that can share its files. */
+enum { DRIVE_DISK, DRIVE_NETWORK, DRIVE_HOST };
 
 /* Not a folder here: the Mac's (Host) or a network share's. Scout can't
  * rename, drag or bin these; it copies them in and out. */
 static bool remote(const struct browser *b)
 {
-    return b->host_view || b->net_view;
+    return b->host_view || b->net_view || b->servers_view;
 }
 
 /* ---- Icons (docs/scout-spec.md, "Where Scout lives, and its icons") ----
@@ -353,9 +366,11 @@ static void fill_list(struct scout *s, const char *selected, int origin)
     tb_list_set_count(s->b->list, 0);
     for (int i = 0; i < s->b->count; i++) {
         const struct scout_item *item = &s->b->items[i];
-        set_detail_row(s->b->list, i, item, s->b->host_view, s->b->net_view);
+        set_detail_row(s->b->list, i, item, s->b->host_view,
+                       s->b->net_view || s->b->servers_view);
         if (s->icons)
-            tb_list_set_icon(s->b->list, i, remote(s->b) ?
+            tb_list_set_icon(s->b->list, i, s->b->servers_view ? standard_icon("Server") :
+                             remote(s->b) ?
                              standard_icon(item->info.flags & GS_FLAG_FOLDER ?
                                            "Folder" : "Document") :
                              item_icon(item_folder(s, item), &item->info));
@@ -625,6 +640,10 @@ static void refresh_desktop(struct scout *s)
     place_desktop(s, err == GS_OK);
 }
 
+static bool host_there(void);
+static void show_host_drive(struct scout *s, bool learn_type);
+static void open_host(struct scout *s);
+
 static bool start_desktop(struct scout *s, const char *volume_name)
 {
     s->desktop = tb_new_desktop();
@@ -666,8 +685,12 @@ static bool start_desktop(struct scout *s, const char *volume_name)
     char drive_name[sizeof(s->root)];
     strlcpy(drive_name, volume_name, sizeof(drive_name));
     escape_list_name(drive_name);
-    tb_list_set_row(s->desktop_drive, 0, drive_name);
-    tb_list_set_icon(s->desktop_drive, 0, standard_icon("Drive SSD"));
+    tb_list_set_row(s->desktop_drive, DRIVE_DISK, drive_name);
+    tb_list_set_icon(s->desktop_drive, DRIVE_DISK, standard_icon("Drive SSD"));
+    tb_list_set_row(s->desktop_drive, DRIVE_NETWORK, "Network");
+    tb_list_set_icon(s->desktop_drive, DRIVE_NETWORK, standard_icon("Network"));
+    if (host_there())
+        show_host_drive(s, false);
     refresh_desktop(s);
     tb_focus(s->desktop_icons);
     return true;
@@ -680,6 +703,7 @@ static void take_listing(struct scout *s, const struct listing *list, const char
     s->b->count = list->count;
     s->b->host_view = false;
     s->b->net_view = false;
+    s->b->servers_view = false;
     s->b->apps_view = path == NULL;
     if (path && path != s->b->folder)
         strlcpy(s->b->folder, path, sizeof(s->b->folder));
@@ -782,6 +806,7 @@ static int browse_host(struct scout *s, const char *path)
     s->b->count = list.count;
     s->b->host_view = true;
     s->b->net_view = false;
+    s->b->servers_view = false;
     s->b->apps_view = false;
     if (path != s->b->host_folder)
         strlcpy(s->b->host_folder, path, sizeof(s->b->host_folder));
@@ -807,6 +832,7 @@ static int browse_host(struct scout *s, const char *path)
 
 struct network {
     struct gs_smb_where where;         /* the server and the name signed in as */
+    char label[GS_FIND_NAME];          /* the name it announced, if found that way */
     char password[128];
     struct { char name[256]; struct smb2_context *smb2; } shares[NET_SHARES];
     char why[GS_SMB_WHY];              /* the last thing that went wrong */
@@ -962,17 +988,172 @@ static int browse_net(struct scout *s, const char *path)
     s->b->count = l.list.count;
     s->b->host_view = false;
     s->b->net_view = true;
+    s->b->servers_view = false;
     s->b->apps_view = false;
     if (path != s->b->net_folder)
         strlcpy(s->b->net_folder, path, sizeof(s->b->net_folder));
     tb_window_file(s->b->window, NULL);    /* network folders aren't reopened */
-    tb_set_title(s->b->window, *path ? path_name(path) : s->net->where.server);
+    tb_set_title(s->b->window, *path ? path_name(path) :
+                 s->net->label[0] ? s->net->label : s->net->where.server);
     char status[SCOUT_PATH + 300];
     snprintf(status, sizeof(status), "%d %s  //%s/%s", s->b->count,
              *path ? "items" : "shares", s->net->where.server, path);
     tb_set_info(s->b->window, status);
     sort_items(s, s->b->sort_column, s->b->descending);
     fill_list(s, NULL, FOLDER_ENTRY);
+    return GS_OK;
+}
+
+/* ---- The Network window: servers found by themselves ----
+ * Opened from the Network icon on the desktop. Scout asks once by
+ * Bonjour (gs_find.h), then takes the answers on a timer as they come,
+ * so it keeps answering while it waits. It asks again after a second (an
+ * answer can be lost) and stops after three. Servers found stay listed
+ * until Refresh looks again. */
+
+#define FIND_TICK     200              /* ms between looks for answers */
+#define FIND_AGAIN    1000             /* ms: ask a second time */
+#define FIND_FOR      3000             /* ms: stop looking */
+
+struct finding {
+    struct gs_find *find;
+    int timer;
+    u64 started;
+    bool asked_again;
+};
+
+static int browse_servers(struct scout *s);
+
+static void server_came(const struct gs_found_server *server, void *arg)
+{
+    struct scout *s = arg;
+    for (int i = 0; i < s->found_count; i++)
+        if (!strcmp(s->found[i].name, server->name)) {
+            s->found[i] = *server;     /* the same server, maybe a new address */
+            return;
+        }
+    if (s->found_count < NETWORK_SERVERS)
+        s->found[s->found_count++] = *server;
+}
+
+/* Every Network window shows the list again (there's one as a rule). */
+static void show_servers(struct scout *s)
+{
+    struct browser *was = s->b;
+    for (struct browser *b = s->browsers; b; b = b->next)
+        if (b->servers_view) {
+            s->b = b;
+            browse_servers(s);
+        }
+    s->b = was;
+}
+
+static void stop_finding(struct scout *s)
+{
+    if (!s->finding)
+        return;
+    tb_stop_timer(s->finding->timer);
+    gs_find_stop(s->finding->find);
+    free(s->finding);
+    s->finding = NULL;
+}
+
+/* Looks again from the start: Refresh, or the first Network window. */
+static void start_finding(struct scout *s)
+{
+    stop_finding(s);
+    s->found_count = 0;
+    s->find_why[0] = 0;
+    struct finding *f = calloc(1, sizeof(*f));
+    if (!f) {
+        strlcpy(s->find_why, "not enough memory", sizeof(s->find_why));
+        return;
+    }
+    f->find = gs_find_start(s->find_why);
+    if (!f->find) {
+        free(f);
+        return;
+    }
+    f->timer = tb_set_timer(FIND_TICK, true);
+    f->started = gs_uptime();
+    s->finding = f;
+}
+
+/* The timer: answers that have come, and whether to ask again or stop. */
+static void finding_tick(struct scout *s)
+{
+    struct finding *f = s->finding;
+    bool changed = gs_find_poll(f->find, server_came, s) > 0;
+    u64 spent = gs_uptime() - f->started;
+    if (!f->asked_again && spent >= FIND_AGAIN) {
+        gs_find_ask(f->find);
+        f->asked_again = true;
+    }
+    if (spent >= FIND_FOR) {
+        stop_finding(s);
+        changed = true;                /* its line says it's done */
+    }
+    if (changed)
+        show_servers(s);
+}
+
+/* The server signed in to, as the Network window shows it. */
+static void signed_in_server(const struct network *net, struct gs_found_server *out)
+{
+    strlcpy(out->name, net->label[0] ? net->label : net->where.server, sizeof(out->name));
+    strlcpy(out->address, net->where.server, sizeof(out->address));
+    out->port = 445;
+}
+
+static int browse_servers(struct scout *s)
+{
+    if (!s->finding && !s->found_count && !s->find_why[0])
+        start_finding(s);
+    char selected[GS_FIND_NAME] = "";
+    int row = tb_get_value(s->b->list);
+    if (s->b->servers_view && row >= 0 && row < s->b->count)
+        strlcpy(selected, s->b->items[row].info.name, sizeof(selected));
+    /* The servers found, and the one signed in to if it didn't announce
+     * itself (typed in with Connect to Server). */
+    struct gs_found_server own;
+    bool add_own = false;
+    if (s->net) {
+        signed_in_server(s->net, &own);
+        add_own = true;
+        for (int i = 0; i < s->found_count; i++)
+            if (!strcmp(s->found[i].name, own.name) || !strcmp(s->found[i].address, own.address))
+                add_own = false;
+    }
+    struct listing list = {0};
+    for (int i = 0; i < s->found_count + add_own; i++) {
+        const struct gs_found_server *server = i < s->found_count ? &s->found[i] : &own;
+        if (!net_add(&list, server->name, true, 0, 0, 0)) {
+            free(list.items);
+            return GS_ERR_NO_MEMORY;
+        }
+        strlcpy(list.items[list.count - 1].info.type, "SMB", sizeof(list.items[0].info.type));
+    }
+    free(s->b->items);
+    s->b->items = list.items;
+    s->b->count = list.count;
+    s->b->host_view = false;
+    s->b->net_view = false;
+    s->b->servers_view = true;
+    s->b->apps_view = false;
+    tb_window_file(s->b->window, NULL);
+    tb_set_title(s->b->window, "Network");
+    char status[GS_FIND_WHY + 64];
+    if (s->find_why[0])
+        snprintf(status, sizeof(status), "Can't look for servers: %s", s->find_why);
+    else if (s->finding)
+        snprintf(status, sizeof(status), "Looking for servers...");
+    else if (!s->b->count)
+        snprintf(status, sizeof(status), "No servers found. File > Connect to Server types one in.");
+    else
+        snprintf(status, sizeof(status), "%d server%s", s->b->count, s->b->count == 1 ? "" : "s");
+    tb_set_info(s->b->window, status);
+    sort_items(s, s->b->sort_column, s->b->descending);
+    fill_list(s, selected[0] ? selected : NULL, FOLDER_ENTRY);
     return GS_OK;
 }
 
@@ -1024,7 +1205,7 @@ static bool child_path(const char *folder, const char *name, char path[SCOUT_PAT
  * Windows.ini, under the folder's id) and its view and sort (Scout's own
  * Home/Settings/Scout.ini, hidden): `0a1b... = icons, Size, reversed`. */
 
-enum { VIEW_FOLDER, VIEW_APPS, VIEW_HOST, VIEW_NET };
+enum { VIEW_FOLDER, VIEW_APPS, VIEW_HOST, VIEW_NET, VIEW_SERVERS };
 
 static const char *const column_names[COLUMN_COUNT] = {
     "Name", "Type", "Size", "Modified", "Owner", "Group", "Access", "Flags"
@@ -1060,6 +1241,10 @@ static void view_key(int kind, const char *path, char key[36])
 {
     if (kind == VIEW_APPS) {
         strlcpy(key, "Apps", 36);
+        return;
+    }
+    if (kind == VIEW_SERVERS) {
+        strlcpy(key, "Network", 36);
         return;
     }
     if (kind == VIEW_HOST) {
@@ -1251,6 +1436,7 @@ static int open_view(struct scout *s, int kind, const char *path, const char *se
     struct browser *was = s->b;
     s->b = b;
     int err = kind == VIEW_APPS ? browse_apps(s) :
+              kind == VIEW_SERVERS ? browse_servers(s) :
               kind == VIEW_HOST ? browse_host(s, where) :
               kind == VIEW_NET ? browse_net(s, where) : browse(s, where, selected);
     if (err < 0) {
@@ -1504,6 +1690,8 @@ static int open_item(struct scout *s, const char *folder, const struct gs_file_i
     return gs_spawn_on_desktop(path, 1, args);
 }
 
+static int open_server(struct scout *s, const char *name);
+
 static int open_selection(struct scout *s)
 {
     const struct scout_item *item = selected_item(s);
@@ -1513,6 +1701,8 @@ static int open_selection(struct scout *s)
         return open_item(s, item_folder(s, item), &item->info);
     if (!(item->info.flags & GS_FLAG_FOLDER))
         return GS_OK;
+    if (s->b->servers_view)
+        return open_server(s, item->info.name);
     if (s->b->net_view) {
         char path[SCOUT_PATH];
         if (!child_path(s->b->net_folder, item->info.name, path))
@@ -1545,8 +1735,8 @@ static int go_to(struct scout *s, int action)
         if (!s->b || s->b->apps_view)
             return GS_OK;
         if (s->b->net_view) {
-            if (!*s->b->net_folder)
-                return GS_OK;
+            if (!*s->b->net_folder)            /* a server's shares: the Network window */
+                return open_view(s, VIEW_SERVERS, "", NULL, true);
             strlcpy(path, s->b->net_folder, sizeof(path));
             char *slash = strrchr(path, '/');
             *(slash ? slash : path) = 0;
@@ -1590,8 +1780,12 @@ static int open_desktop_icon(struct scout *s, tb_control *control, int row)
         return err ? err : open_folder(s, path);
     }
     int action = DISK;
-    if (control == s->desktop_drive && row == 1 && s->host_mounted)
-        return open_view(s, VIEW_HOST, "", NULL, true);
+    if (control == s->desktop_drive && row == DRIVE_NETWORK)
+        return open_view(s, VIEW_SERVERS, "", NULL, true);
+    if (control == s->desktop_drive && row == DRIVE_HOST && s->host_shown) {
+        open_host(s);
+        return GS_OK;
+    }
     if (control == s->desktop_icons) {
         if (row >= DESKTOP_PLACES) {
             int i = row - DESKTOP_PLACES;
@@ -1673,7 +1867,7 @@ static int drop_target(struct scout *s, const tb_event *e, char folder[SCOUT_PAT
             *light = 0;
             return DROP_BIN;
         }
-        if (e->control == s->desktop_drive && e->item == 0) {
+        if (e->control == s->desktop_drive && e->item == DRIVE_DISK) {
             strlcpy(folder, s->root, SCOUT_PATH);
             *light = 0;
         } else if (e->control == s->desktop_icons && e->item >= 0 && e->item < DESKTOP_PLACES) {
@@ -1688,8 +1882,8 @@ static int drop_target(struct scout *s, const tb_event *e, char folder[SCOUT_PAT
             *light = e->item;
             if (is_app(info))
                 return DROP_APP;
-        } else if (e->control == s->desktop_drive && e->item == 1) {
-            return DROP_NONE;               /* Local Host: not a GS/OS folder */
+        } else if (e->control == s->desktop_drive) {
+            return DROP_NONE;               /* Network, Local Host: not GS/OS folders */
         } else {
             strlcpy(folder, s->desktop_path, SCOUT_PATH);
         }
@@ -2092,6 +2286,63 @@ static bool ask_for_host(struct scout *s)
     return id >= 0 && gs_wait(id) == 0;
 }
 
+/* Is there a host computer (GS/OS in QEMU on a Mac, say)? Only "no such
+ * device" says no: someone not allowed to use it yet (not an admin) gets
+ * "denied" first, so it's shown and asks when opened. */
+static bool host_there(void)
+{
+    int err = (int)gs_exchange(GS_EXCHANGE_OPEN, NULL, 0);
+    if (err == GS_OK)
+        gs_exchange(GS_EXCHANGE_CLOSE, NULL, 0);
+    return err != GS_ERR_NOT_FOUND;
+}
+
+/* Local Host on the desktop, with its computer's drive. The kind is asked
+ * of the host once it's open (asking at start-up could wait 5 seconds
+ * for a helper that isn't running), and kept in Scout.ini for next time. */
+static void show_host_drive(struct scout *s, bool learn_type)
+{
+    char type[16] = "";
+    gs_settings *settings = gs_settings_open("Scout");
+    if (settings)
+        gs_settings_text(settings, "host type", type, sizeof(type), NULL);
+    gs_settings_close(settings);
+    char *asked;
+    if (learn_type && host_type(&asked) == GS_OK) {
+        if (strcmp(asked, type)) {
+            strlcpy(type, asked, sizeof(type));
+            save_setting(s, "host type", type);
+        }
+        gs_free_memory(asked);
+    }
+    const char *icon = "Drive SSD";
+    if (!strcmp(type, "mac")) icon = "Drive Mac";
+    else if (!strcmp(type, "linux")) icon = "Drive Linux";
+    else if (!strcmp(type, "windows")) icon = "Drive Windows";
+    else if (!strcmp(type, "pi")) icon = "Drive Pi";
+    tb_list_set_row(s->desktop_drive, DRIVE_HOST, "Local Host");
+    tb_list_set_icon(s->desktop_drive, DRIVE_HOST, standard_icon(icon));
+    s->host_shown = true;
+}
+
+/* Local Host's files, asking an admin first if this person may not use
+ * the host yet. Says itself what went wrong. */
+static void open_host(struct scout *s)
+{
+    int result = open_view(s, VIEW_HOST, "", NULL, true);
+    if (result == GS_ERR_DENIED) {
+        if (!ask_for_host(s))
+            return;                    /* Cancel: nothing more to say */
+        result = open_view(s, VIEW_HOST, "", NULL, true);
+    }
+    if (!result && s->desktop)
+        show_host_drive(s, true);
+    if (result == HOST_ERROR_REPORTED)
+        tb_alert(TB_STOP, "Couldn't read the Mac folder.", "OK");
+    else if (result < 0)
+        show_error("Couldn't connect to Host Computer", result);
+}
+
 
 /* A sentence's end, unless it has one: "(is File Sharing on?)" doesn't. */
 static const char *full_stop(const char *text)
@@ -2100,14 +2351,17 @@ static const char *full_stop(const char *text)
     return n && (text[n - 1] == '.' || text[n - 1] == '?' || text[n - 1] == ')') ? "" : ".";
 }
 
-/* Jump > Network: sign in to a server, then show its shares. The server
- * and name used last are offered again (Scout.ini, hidden). */
-static int ask_for_network(struct scout *s)
+/* Sign in to a server, then show its shares. `found`: a server from the
+ * Network window, its address filled in. NULL: File > Connect to Server,
+ * offering the server typed last (Scout.ini, hidden). The name used last
+ * is offered either way. */
+static int ask_for_network(struct scout *s, const struct gs_found_server *found)
 {
     static tb_window *d;
     static tb_control *server_field, *user_field, *password_field;
+    static char typed[256];            /* the server typed last */
     if (!d) {
-        d = tb_new_dialog("Network", 5, 46);
+        d = tb_new_dialog("Connect to Server", 5, 46);
         if (!d)
             return GS_ERR_NO_MEMORY;
         tb_new_label(d, 0, 0, 10, "Server:");
@@ -2121,7 +2375,7 @@ static int ask_for_network(struct scout *s)
         gs_settings *settings = gs_settings_open("Scout");
         char value[256];
         if (settings && gs_settings_text(settings, "network server", value, sizeof(value), NULL))
-            tb_set_text(server_field, value);
+            strlcpy(typed, value, sizeof(typed));
         struct gs_user_info me;
         if (settings && gs_settings_text(settings, "network name", value, sizeof(value), NULL))
             tb_set_text(user_field, value);
@@ -2129,6 +2383,10 @@ static int ask_for_network(struct scout *s)
             tb_set_text(user_field, me.name);
         gs_settings_close(settings);
     }
+    char title[GS_FIND_NAME + 16];
+    snprintf(title, sizeof(title), "Connect to %s", found ? found->name : "Server");
+    tb_set_title(d, title);
+    tb_set_text(server_field, found ? found->address : typed);
     for (;;) {
         char filled[4];
         tb_focus(tb_get_text(server_field, filled, sizeof(filled)) ? password_field : server_field);
@@ -2145,6 +2403,8 @@ static int ask_for_network(struct scout *s)
         struct network *net = calloc(1, sizeof(*net));
         if (!net)
             return GS_ERR_NO_MEMORY;
+        if (found && !strcmp(server, found->address))
+            strlcpy(net->label, found->name, sizeof(net->label));
         if (gs_smb_parse(text, &net->where, why) != GS_OK) {
             free(net);
             char message[GS_SMB_WHY + 40];
@@ -2165,7 +2425,10 @@ static int ask_for_network(struct scout *s)
             tb_alert(TB_STOP, message, "OK");
             continue;
         }
-        save_setting(s, "network server", net->where.server);
+        if (!found) {
+            strlcpy(typed, server, sizeof(typed));
+            save_setting(s, "network server", net->where.server);
+        }
         save_setting(s, "network name", net->where.user);
         /* The last server's windows go with it. */
         for (struct browser *b = s->browsers, *next; b; b = next) {
@@ -2175,8 +2438,27 @@ static int ask_for_network(struct scout *s)
         }
         net_close(s->net);
         s->net = net;
+        show_servers(s);               /* a typed-in server joins the list */
         return open_view(s, VIEW_NET, "", NULL, true);
     }
+}
+
+/* A server in the Network window, double-clicked: its shares if signed
+ * in to it already, or else the sign-in dialog. */
+static int open_server(struct scout *s, const char *name)
+{
+    if (s->net) {
+        struct gs_found_server own;
+        signed_in_server(s->net, &own);
+        if (!strcmp(own.name, name))
+            return open_view(s, VIEW_NET, "", NULL, true);
+    }
+    for (int i = 0; i < s->found_count; i++)
+        if (!strcmp(s->found[i].name, name)) {
+            struct gs_found_server server = s->found[i];   /* the list may change */
+            return ask_for_network(s, &server);
+        }
+    return GS_ERR_NOT_FOUND;
 }
 
 /* A file in a network window, copied into Home. */
@@ -2584,6 +2866,7 @@ int main(int argc, char **argv)
     int restore_bin = tb_add_item(s.file, "Put Back", 0, 0);
     int host_copy = tb_add_item(s.file, "Copy to Home", 0, 0);
     int net_put = tb_add_item(s.file, "Copy a File Here...", 0, 0);
+    int connect = tb_add_item(s.file, "Connect to Server...", 0, 0);
     int host_refresh = tb_add_item(s.file, "Refresh", 0, 0);
     bool login_launch = s.icons && argc >= 2 && strcmp(argv[1], "--desktop") == 0;
     /* Several windows on the desktop: Close Window always, and Quit too
@@ -2604,8 +2887,10 @@ int main(int argc, char **argv)
         shut_down = tb_add_item(special, "Shut Down", 0, 0);
     }
     int disk = tb_add_item(s.jump, volume.name, 0, 0);
-    int host = tb_add_item(s.jump, "Local Host", 0, 0);
-    int network = tb_add_item(s.jump, "Network...", 0, 0);
+    /* On the desktop, Network and Local Host are icons beside the disk
+     * (Paul, 8 Dec 2026). Scout in text has no desktop, so has them here. */
+    int host = s.icons ? -1 : tb_add_item(s.jump, "Local Host", 0, 0);
+    int network = s.icons ? -1 : tb_add_item(s.jump, "Network", 0, 0);
     int as_icons = -1, as_list = -1;
     if (s.icons) {
         as_icons = tb_add_item(view, "As Icons", 0, 0);
@@ -2695,6 +2980,10 @@ int main(int argc, char **argv)
                         on_desktop && s.desktop_items.count > 0) ? 0 : TB_ITEM_DISABLED);
         if (!tb_next_event(&event, TB_FOREVER))
             break;
+        if (event.kind == TB_EVENT_TIMER && s.finding && event.timer == s.finding->timer) {
+            finding_tick(&s);
+            continue;
+        }
         if (event.kind == TB_EVENT_TIMER && event.timer == refresh_timer && !in_place.on) {
             bool changed = s.desktop && folder_changed(s.desktop_path, &s.desktop_stamp, &s.desktop_count);
             for (struct browser *b = s.browsers; b; b = b->next)
@@ -2911,6 +3200,7 @@ int main(int argc, char **argv)
             if (event.item == host_copy) action = HOST_COPY;
             if (event.item == host_refresh) action = HOST_REFRESH;
             if (event.item == net_put) action = NET_PUT;
+            if (event.item == connect) action = CONNECT;
             if (event.item == quit) action = QUIT;
             if (event.item == close_window) action = CLOSE;
         }
@@ -2936,14 +3226,25 @@ int main(int argc, char **argv)
                 break;
             continue;
         }
-        if (action == NETWORK || (action == HOST_REFRESH && s.b && s.b->net_view) ||
+        if (action == NETWORK) {
+            int result = open_view(&s, VIEW_SERVERS, "", NULL, true);
+            if (result < 0)
+                show_error("Couldn't open the network", result);
+            continue;
+        }
+        if (action == HOST_REFRESH && s.b && s.b->servers_view) {
+            start_finding(&s);
+            show_servers(&s);
+            continue;
+        }
+        if (action == CONNECT || (action == HOST_REFRESH && s.b && s.b->net_view) ||
             action == NET_PUT || (action == HOST_COPY && s.b && s.b->net_view)) {
             const struct scout_item *item = selected_item(&s);
             int result = GS_OK;
             const char *failure = "Couldn't read the network folder";
-            if (action == NETWORK) {
+            if (action == CONNECT) {
                 failure = "Couldn't connect";
-                result = ask_for_network(&s);
+                result = ask_for_network(&s, NULL);
             } else if (action == HOST_REFRESH) {
                 result = browse_net(&s, s.b->net_folder);
             } else if (action == NET_PUT) {
@@ -2959,29 +3260,12 @@ int main(int argc, char **argv)
                 show_error(failure, result);
             continue;
         }
-        if (action == HOST || (action == HOST_REFRESH && s.b && s.b->host_view)) {
-            int result = action == HOST ? open_view(&s, VIEW_HOST, "", NULL, true) :
-                                          browse_host(&s, s.b->host_folder);
-            if (result == GS_ERR_DENIED && action == HOST) {
-                if (!ask_for_host(&s))
-                    continue;          /* Cancel: nothing more to say */
-                result = open_view(&s, VIEW_HOST, "", NULL, true);
-            }
-            if (!result && action == HOST && s.desktop && !s.host_mounted) {
-                char *type;
-                int type_err = host_type(&type);
-                if (!type_err) {
-                    const char *icon = "Drive SSD";
-                    if (!strcmp(type, "mac")) icon = "Drive Mac";
-                    else if (!strcmp(type, "linux")) icon = "Drive Linux";
-                    else if (!strcmp(type, "windows")) icon = "Drive Windows";
-                    else if (!strcmp(type, "pi")) icon = "Drive Pi";
-                    tb_list_set_row(s.desktop_drive, 1, "Local Host");
-                    tb_list_set_icon(s.desktop_drive, 1, standard_icon(icon));
-                    s.host_mounted = true;
-                    gs_free_memory(type);
-                }
-            }
+        if (action == HOST) {
+            open_host(&s);
+            continue;
+        }
+        if (action == HOST_REFRESH && s.b && s.b->host_view) {
+            int result = browse_host(&s, s.b->host_folder);
             if (result == HOST_ERROR_REPORTED)
                 tb_alert(TB_STOP, "Couldn't read the Mac folder.", "OK");
             else if (result < 0)
@@ -3105,6 +3389,7 @@ int main(int argc, char **argv)
     while (s.browsers)
         dispose_browser(&s, s.browsers);
     net_close(s.net);
+    stop_finding(&s);
     free(s.desktop_items.items);
     tb_end();
     forget_icons();

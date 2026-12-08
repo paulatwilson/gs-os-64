@@ -6,6 +6,8 @@
  *   smb //alice@10.0.2.2/Share ls [folder]  what's in a folder
  *   smb //alice@10.0.2.2/Share get name [file]
  *   smb //alice@10.0.2.2/Share put file [name]
+ *   smb find                                servers that announce
+ *                                           themselves (Bonjour)
  *
  * A folder after the share (//server/Share/Notes) is where names start.
  * It asks for the password; an empty one asks for guest access. No user:
@@ -18,16 +20,27 @@
 #include "gs.h"
 #include "date.h"
 #include "gs_smb.h"
+#include "gs_find.h"
 #include <string.h>
 
 static int usage(void)
 {
-    eprintf("Usage: smb //[user@]server                 the shares\n"
+    eprintf("Usage: smb find                            servers on the network\n"
+            "       smb //[user@]server                 the shares\n"
             "       smb //[user@]server/share [ls] [folder]\n"
             "       smb //[user@]server/share get name [file]\n"
             "       smb //[user@]server/share put file [name]\n"
             "       smb //[user@]server/share rm name\n");
     return 1;
+}
+
+static void show_server(const struct gs_found_server *server, void *arg)
+{
+    (void)arg;
+    if (server->port == 445)
+        printf("  %-32s //%s\n", server->name, server->address);
+    else
+        printf("  %-32s //%s:%u\n", server->name, server->address, server->port);
 }
 
 static void show_share(const char *name, const char *remark, void *arg)
@@ -78,6 +91,19 @@ int main(int argc, char **argv)
 {
     if (argc < 2)
         return usage();
+    if (strcmp(argv[1], "find") == 0) {
+        if (argc > 2)
+            return usage();
+        char why[GS_FIND_WHY];
+        int found = gs_find_servers(2000, show_server, NULL, why);
+        if (found < 0) {
+            eprintf("smb: %s\n", why);
+            return 1;
+        }
+        if (found == 0)
+            printf("No servers found. (Some don't announce themselves: try smb //server.)\n");
+        return 0;
+    }
     struct gs_smb_where where;
     char why[GS_SMB_WHY];
     if (gs_smb_parse(argv[1], &where, why) != GS_OK) {

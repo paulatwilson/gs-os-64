@@ -710,7 +710,7 @@ Paul's choices: TCP/IP in a system program (netserver), not the kernel, the Mini
 26. The network card (virtio-net) and the kernel's raw-frame gate, `GS_CALL_NET` (done)
 27. netserver with lwIP: IPv4 (DHCP), IPv6 (SLAAC, DHCPv6), DNS (done)
 28. Sockets in libgs, through netserver; `netinfo`, `ping`, `fetch` (done)
-29. Network shares (SMB, libsmb2) in Scout and an `smb` command (built 8 Dec 2026; the `smb` command tested against a Mac server the same day, Scout not yet)
+29. Network shares (SMB, libsmb2) in Scout and an `smb` command (built 8 Dec 2026; the `smb` command tested against a Mac server the same day, Scout not yet). A Network icon on the desktop finds servers by Bonjour (mdns.h, borrowed), with File > Connect to Server for the rest (8 Dec 2026)
 30. Later: Network settings panel, the Pi 400's Ethernet, SSH, TLS
 
 ## Still to design

@@ -16,6 +16,21 @@ typedef uint32_t in_addr_t;
 
 #define IPV6_V6ONLY   26
 
+/* Multicast (Linux's numbers). Sending to a multicast address works, and
+ * so do the TTL, loop and interface options (left as they are). Joining
+ * a group isn't there yet: IP_ADD_MEMBERSHIP and IPV6_JOIN_GROUP fail
+ * with ENOPROTOOPT (docs/network-spec.md, "Finding servers"). */
+#define IP_MULTICAST_IF    32
+#define IP_MULTICAST_TTL   33
+#define IP_MULTICAST_LOOP  34
+#define IP_ADD_MEMBERSHIP  35
+#define IP_DROP_MEMBERSHIP 36
+#define IPV6_MULTICAST_IF    17
+#define IPV6_MULTICAST_HOPS  18
+#define IPV6_MULTICAST_LOOP  19
+#define IPV6_JOIN_GROUP      20
+#define IPV6_LEAVE_GROUP     21
+
 struct in_addr {
     in_addr_t s_addr;                  /* network order */
 };
@@ -41,6 +56,16 @@ struct sockaddr_in6 {
     uint32_t        sin6_flowinfo;
     struct in6_addr sin6_addr;
     uint32_t        sin6_scope_id;
+};
+
+struct ip_mreq {
+    struct in_addr imr_multiaddr;
+    struct in_addr imr_interface;
+};
+
+struct ipv6_mreq {
+    struct in6_addr ipv6mr_multiaddr;
+    unsigned int    ipv6mr_interface;
 };
 
 #define INADDR_ANY       ((in_addr_t)0x00000000)

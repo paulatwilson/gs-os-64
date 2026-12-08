@@ -77,6 +77,7 @@ Every app should carry its own icon inside its package, so deleting the app take
 | `App` | An app with no icon of its own |
 | `Folder`, `Folder System`, `Folder Apps`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures`, `Folder Home`, `Folder Desktop`, `Folder Startup`, `Folder Settings`, `Folder Commands`, `Folder Common` | Folders |
 | `Drive SSD`, `Drive NVMe`, `Drive HDD`, `Drive SD`, `Drive USB`, `Disk Image` | Drives on the desktop, chosen by the kind of drive. One the system can't tell uses `Drive SSD` |
+| `Network`, `Server` | The Network icon on the desktop, and a file server in the Network window (8 Dec 2026) |
 | `Drive Linux`, `Drive Pi`, `Drive Windows`, `Drive Mac` | Local drives from another computer's system, for mounting them. Our own drawings (a penguin, a raspberry, a window, the ⌘ key), not the real logos |
 | `Bin`, `Bin Full` | The Bin |
 | `Document Text`, `Document Picture`, `Document Sound` | Files, by the kind of type: text/, image/ or audio/ in its MIME type (`System/File Types`) |

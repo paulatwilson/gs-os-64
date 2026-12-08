@@ -1355,7 +1355,7 @@ Paul's answers (6 Dec 2026):
 Changed: `userland/apps/scout.c` only. No Toolbox or kernel change.
 
 - **Dragged:** the browser's rows (not in the Local Host view) and the desktop's own items, with picking several on. Picked fixed icons are unpicked when a drag starts.
-- **Taking drops:** a folder row (not an APP), the window's background (its folder; not in the Apps or Local Host views), the desktop's background (the Desktop folder, made if missing), a desktop folder, the fixed icons, the drive (the top of the drive) and the Bin. The Bin's own window counts as the Bin.
+- **Taking drops:** a folder row (not an APP), the window's background (its folder; not in the Apps, Local Host or network views; Network and Local Host on the desktop take no drops), the desktop's background (the Desktop folder, made if missing), a desktop folder, the fixed icons, the drive (the top of the drive) and the Bin. The Bin's own window counts as the Bin.
 - **Move or copy** (question 62): the same drive (a path's first part) moves, another copies, the system key flips it; the Bin always moves. No: a folder into itself or inside itself, a move into the folder it's already in, the Bin's own items into the Bin.
 - **The Bin** uses Move to Bin's code (now `path_to_bin`), so Put Back works. Dragged out of the Bin, an item's Put Back note is deleted.
 - **Copy** is Scout's own: both forks, and whole folders with everything in them (hidden items stay hidden; an APP folder stays one). Replace deletes the old one first, a folder with everything in it; not if the dropped item is inside it.
@@ -1599,7 +1599,7 @@ The build plan's steps 16 to 22 still all happen, but in a new order, because th
 
 ## Stage 7: what's left (7 Dec 2026)
 
-Checked against Scout (scout-spec; design-notes, "Scout, folders and Bin"). Already done: desktop icons, the startup drive and Local Host, the Bin (full icon, Move to Bin, Put Back, Empty Bin), a window per folder, icon and list views, sorting, New Folder, Get Info, Rename in place, right-click menus, drag and drop, dropping on apps, JumpLinks.
+Checked against Scout (scout-spec; design-notes, "Scout, folders and Bin"). Already done: desktop icons, the startup drive, Network and Local Host (both always on the desktop from 8 Dec 2026; network-spec, "Scout's Network view"), the Bin (full icon, Move to Bin, Put Back, Empty Bin), a window per folder, icon and list views, sorting, New Folder, Get Info, Rename in place, right-click menus, drag and drop, dropping on apps, JumpLinks.
 
 **Question 92: how much of stage 7 to do** (Paul's choice A): three small bits, then stage 7 is closed.
 

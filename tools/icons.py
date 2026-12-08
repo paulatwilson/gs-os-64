@@ -418,6 +418,48 @@ svg("app-mount", "Mount",
     f'<path d="M33.5,37 Q35,32.5 40,31.5" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>')
 
 # ======================================================================
+# Network: three little computers on one rainbow cable. The Network icon
+# on the desktop, beside the drives. Our own drawing.
+# ======================================================================
+def screen(x, y, w, h, c):
+    """A small monitor: a pale case with a dark side, a coloured screen
+    with a light top band, and a foot."""
+    fx = x + w / 2
+    return (f'<rect x="{fx-3}" y="{y+h-1}" width="6" height="4" fill="{PAPER3}"/>'
+            f'<rect x="{fx-6}" y="{y+h+2.5}" width="12" height="2.5" rx="1.2" fill="{PAPER3}"/>'
+            f'<rect x="{x+1.5}" y="{y+1.5}" width="{w}" height="{h}" rx="2.5" fill="{PAPER3}"/>'
+            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="2.5" fill="{PAPER}"/>'
+            f'<rect x="{x+2.5}" y="{y+2.5}" width="{w-5}" height="{h-6}" rx="1.2" fill="{c}"/>'
+            f'<rect x="{x+2.5}" y="{y+2.5}" width="{w-5}" height="{(h-6)*0.35:.2f}" rx="1.2" fill="{light(c,0.3)}"/>'
+            f'<circle cx="{x+w-3.5}" cy="{y+h-2}" r="0.9" fill="{G}"/>')
+def rainbow_cable(x0, x1, y):
+    """A flat cable in the six GS/OS colours, with rounded ends."""
+    s = f'<rect x="{x0}" y="{y-0.6}" width="{x1-x0}" height="{7.2+1.2}" rx="4" fill="{GR5}"/>'
+    s += "".join(f'<rect x="{x0+2}" y="{y+i*1.2:.1f}" width="{x1-x0-4}" height="1.2" fill="{k}"/>'
+                 for i, k in enumerate(RAIN))
+    return s
+def drop(x, y0, y1):
+    return f'<rect x="{x-1.2}" y="{y0}" width="2.4" height="{y1-y0}" fill="{GR4}"/>'
+svg("network", "Network",
+    drop(13, 40, 52) + drop(51, 40, 52) + drop(32, 30, 52) +
+    rainbow_cable(4, 60, 51) +
+    screen(20, 6, 24, 19, B) +
+    screen(3, 22, 20, 15, G) + screen(41, 22, 20, 15, O))
+
+# Server: a file server box, as a found server shows in the Network
+# window. A tower with drive bays, in the System blue.
+svg("server", "Server",
+    f'<rect x="19.5" y="7.5" width="28" height="52" rx="3" fill="{GR4}"/>'
+    f'<rect x="17" y="5" width="28" height="52" rx="3" fill="{GR2}"/>'
+    f'<rect x="17" y="5" width="28" height="3" rx="1.5" fill="{GR1}"/>'
+    + "".join(f'<rect x="21" y="{y}" width="20" height="7" rx="1.2" fill="{GR4}"/>'
+              f'<rect x="23" y="{y+2.6}" width="10" height="1.8" rx="0.9" fill="{GR3}"/>'
+              f'<circle cx="37.5" cy="{y+3.5}" r="1.2" fill="{G}"/>' for y in (12, 22, 32)) +
+    f'<rect x="21" y="44" width="20" height="8" rx="1.5" fill="{B}"/>'
+    f'<rect x="21" y="44" width="20" height="2.5" rx="1.2" fill="{light(B,0.3)}"/>'
+    f'<rect x="24" y="48" width="9" height="1.8" rx="0.9" fill="{PAPER}" opacity="0.85"/>')
+
+# ======================================================================
 # Bin (unchanged)
 # ======================================================================
 def bin_body():

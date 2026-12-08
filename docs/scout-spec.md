@@ -23,7 +23,8 @@ Scout is the GS/OS 64 desktop file manager. Paul chose the name on 6 December 20
 - Where Scout finds icons (all SVG, drawn with Ink; rules in the [names specification](names-spec.md#icon)):
   - An app package: `gs_app_icon(package, path, size)` from `icons.h`. It gives the package's `Icon`, or `System/Icons/App`.
   - Folders: `System/Icons/Folder`, or `Folder System` and `Folder Apps` and `Folder Common` at the top of the drive, `Folder Commands` for System/Commands (added 6 Dec 2026), `Folder Control Panel` for System/Utilities/Control Panel (added 7 Dec 2026), `Folder Home` for your home, and in your home `Folder Apps`, `Folder Desktop`, `Folder Documents`, `Folder Games`, `Folder Music`, `Folder Pictures`, `Folder Settings` and `Folder Startup` (Desktop, Startup and Settings added 6 Dec 2026).
-  - Drives: `Drive SSD`, `Drive NVMe`, `Drive HDD`, `Drive SD`, `Drive USB` or `Disk Image`, by the kind of drive; `Drive SSD` when it can't tell. `Drive Linux`, `Drive Pi`, `Drive Windows` and `Drive Mac` (added 6 Dec 2026) are for mounted local drives from those systems; nothing picks them yet.
+  - Drives: `Drive SSD`, `Drive NVMe`, `Drive HDD`, `Drive SD`, `Drive USB` or `Disk Image`, by the kind of drive; `Drive SSD` when it can't tell. `Drive Linux`, `Drive Pi`, `Drive Windows` and `Drive Mac` (added 6 Dec 2026) are for mounted local drives from those systems; Local Host on the desktop uses the one for the host's system once it has been opened.
+  - The network: `Network` (three computers on a rainbow cable) for the desktop's Network icon, and `Server` for each server in the Network window (added 8 Dec 2026; docs/network-spec.md, "Scout's Network view").
   - The Bin: `Bin`, or `Bin Full`.
   - Files: `Document <TYPE>`, then `Document Text`, `Document Picture` or `Document Sound` by the MIME type in `System/File Types`, then `Document`.
   - `gs_standard_icon(name, path, size)` gives the full path of any of these.

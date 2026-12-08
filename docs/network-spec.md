@@ -166,15 +166,42 @@ Shared by the `smb` command and Scout, built as `libgssmb.a`. It's GS/OS's side 
 
 Built like the Host view:
 
-- **Jump > Network...** asks for the server, a name and the password. The server is a name or address, or a whole `//user@server`.
-  - The server and name used last are offered again (`Scout.ini`). The password is never saved.
-- The first window shows the server's shares. Double-click goes in; Up a Folder (or Left) goes back.
+- **The Network icon** on the desktop, below the drive (Paul, 8 Dec 2026), opens the **Network window**: the servers found by themselves (see "Finding servers" below). Each shows with the `Server` icon.
+  - Double-click a server: the sign-in dialog, "Connect to Media Server", with its address filled in and the cursor in Password.
+  - A server already signed in to opens straight away. One typed in by hand joins the list while signed in.
+  - File > Refresh looks again.
+  - Scout in text (no desktop) has Jump > Network for the same window.
+- **File > Connect to Server...** is for a server that doesn't announce itself (a Windows PC, for now). It asks for the server, a name and the password. The server is a name or address, or a whole `//user@server`.
+  - The server typed last and the name used last are offered again (`Scout.ini`). The password is never saved.
+- Jump > Network... is gone from the desktop's menus (Paul, 8 Dec 2026). So is Jump > Local Host: Local Host is now always on the desktop when GS/OS runs on a host computer.
+- A server's window shows its shares. Double-click goes in; Up a Folder (or Left) goes back, and from the shares to the Network window.
 - **File > Copy to Home** copies a network file into Home. It asks before replacing one.
 - **File > Copy a File Here...** picks a GS/OS file (the standard Open dialog) and copies it into the network folder.
 - **File > Refresh** (was "Refresh Host Folder") reads a Host or Network window again.
 - Network windows can't be renamed into, dragged from or dropped on, the same as Host windows.
 - One server at a time. Scout keeps one connection per share it has opened, and the password in memory until it signs in elsewhere or quits. A connection that has dropped is made again once, by itself.
 - Copies wait in the foreground: Scout doesn't answer until the copy has finished.
+
+### Finding servers (Bonjour)
+
+Built 8 Dec 2026.
+
+- Macs and most NAS boxes announce their file sharing by Bonjour (mDNS) as `_smb._tcp`.
+- **How GS/OS asks:** one question, "who has `_smb._tcp.local`?", sent to 224.0.0.251 port 5353 from a port of our own.
+  - Because it doesn't come from port 5353, the servers answer straight back to that port ("legacy unicast", RFC 6762).
+  - So nothing joins a multicast group: netserver and the kernel are unchanged.
+  - It even works through QEMU's `NET=user`, as the answer is ordinary UDP back to us. No bridging or sudo is needed to test it.
+- **The answer:** the server's own name ("Media Server"), its host name and port, and as a rule its address, all in one packet. If the address doesn't come, the address the answer came from is used.
+- **mdns.h** (mjansson/mdns 1.4.3, public domain), borrowed and unchanged, is in `userland/third_party/mdns`: `mdns.h`, `README.md`, `CHANGELOG` and `LICENSE`. One header, standard sockets.
+- **The glue:** `userland/smb2port/gs_find.c` (`gs_find.h`), in `libgssmb.a` beside `gs_smb.c`.
+  - `gs_find_start` asks; `gs_find_poll` takes what has come, without waiting; `gs_find_ask` asks again; `gs_find_stop`.
+  - `gs_find_servers(ms, ...)` does all of it, for a command.
+- **Scout** asks when the Network window first opens, takes answers every 200 ms on a timer (so it keeps answering), asks again after a second, and stops after three. The window's line says "Looking for servers...", then "1 server", or "No servers found. File > Connect to Server types one in."
+- **`smb find`** lists them in the shell:
+  ```
+  Media Server                     //192.168.0.7
+  ```
+- **libgs:** `netinet/in.h` has the standard multicast names (`IP_MULTICAST_TTL`, `IP_ADD_MEMBERSHIP`, `struct ip_mreq`, the IPv6 ones), with Linux's numbers. Joining a group isn't there yet: `IP_ADD_MEMBERSHIP` and `IPV6_JOIN_GROUP` fail with `ENOPROTOOPT`, rather than saying yes and doing nothing.
 
 ### Tested (8 Dec 2026, QEMU, NET=user)
 
@@ -186,12 +213,22 @@ Built like the Host view:
 - Fixed in that test: a Mac marks whole disks (Macintosh HD) "special", the bit Windows uses for hidden shares, so only a name ending in `$` hides a share now; `%llu` and `%zu` in printf.
 - Scout's Network window: Paul is testing it by hand.
 
+### Tested: finding servers (8 Dec 2026)
+
+- The glue, built for the Mac itself (it's plain sockets), found "Media Server //192.168.0.7" on the home network.
+- In QEMU with `NET=user`: the Network icon is on the desktop; its window found Media Server in under a second; double-click gave "Connect to Media Server" with 192.168.0.7 filled in. Connect to Server with 10.0.2.2 gave "isn't sharing files (is File Sharing on?)". The Jump menu no longer has Network or Local Host.
+- Local Host on the desktop asks an admin, then says "Couldn't read the Mac folder." when the Mac helper isn't running.
+- Signing in to Media Server from the Network window: still to do (it needs Paul's password).
+- The 27 Toolbox text runs are unchanged.
+
 ### Later
 
 - Mounting a share as `/Name/...` for every app needs a filesystem switch in the kernel. That's a separate design.
 - Copying whole folders, and dragging between windows and network windows.
 - Copies in the background, with a progress bar.
-- Finding servers by themselves (Bonjour / mDNS).
+- Finding Windows PCs, which don't use Bonjour (WS-Discovery or NetBIOS). Paul: later (8 Dec 2026). Until then, Connect to Server.
+- Finding servers over IPv6 (ff02::fb), and joining multicast groups in netserver (lwIP's IGMP is on), for programs that listen.
+- A server on a port other than 445 is found, but `gs_smb_parse` can't take a port yet.
 
 ## Later
 

@@ -580,6 +580,9 @@ int setsockopt(int fd, int level, int name, const void *value, socklen_t len)
         option = GS_NETO_NODELAY;
     else if (level == SOL_SOCKET && name == SO_KEEPALIVE)
         option = GS_NETO_KEEPALIVE;
+    else if ((level == IPPROTO_IP && (name == IP_ADD_MEMBERSHIP || name == IP_DROP_MEMBERSHIP)) ||
+             (level == IPPROTO_IPV6 && (name == IPV6_JOIN_GROUP || name == IPV6_LEAVE_GROUP)))
+        return fail(ENOPROTOOPT);      /* netserver can't join groups yet */
     if (!option)
         return 0;                      /* the rest are fine as they are */
     struct gs_net_addr a;
