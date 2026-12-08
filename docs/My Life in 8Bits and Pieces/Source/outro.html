@@ -13,7 +13,7 @@ html,body{margin:0;background:#000;overflow:hidden}
 #nextBand{left:-200px;top:380px;width:2320px;height:320px;background:#181822}
 #nextBand .edge{position:absolute;left:0;width:100%;height:18px}
 #nextTitle{left:0;width:1920px;top:400px;text-align:center;font:200px Kare;color:#f1f0ed;text-shadow:10px 10px 0 #000;white-space:nowrap}
-#nextKick{left:0;width:1920px;top:612px;text-align:center;font:44px AdaMono;color:#eed276}
+#nextKick{left:0;width:1920px;top:604px;text-align:center;font:56px AdaMono;color:#eed276}
 /* teaser */
 #teaser{width:1920px;height:1080px}
 #term{left:110px;top:220px;width:1120px;height:600px;border-radius:16px;background:#0b0b12;border:3px solid #3e4055;
@@ -35,10 +35,15 @@ html,body{margin:0;background:#000;overflow:hidden}
 .wtitle b{position:relative;background:#22222e;padding:0 14px;font-weight:normal}
 .caret{display:inline-block;width:16px;height:30px;vertical-align:-6px;background:#f1f0ed}
 .selt{background:#80b6c7;color:#101016}
-#side{left:1290px;top:260px;width:560px}
+#side{left:1290px;top:150px;width:580px}
 #epTag{font:40px AdaMono;color:#eed276}
-#epTitle{font:84px/1.0 Kare;color:#f1f0ed;margin-top:18px;text-shadow:6px 6px 0 #000}
-#epLines{margin-top:36px;font:34px/1.45 Ada;color:#c8c8d4}
+#epTitle{font:100px/1.0 Kare;color:#f1f0ed;margin-top:14px;text-shadow:6px 6px 0 #000;white-space:nowrap}
+#tbWord{background:linear-gradient(180deg,#61BB46 0 16.6%,#FDB827 0 33.3%,#F5821F 0 50%,#E03A3E 0 66.6%,#963D97 0 83.3%,#009DDC 0);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;filter:drop-shadow(6px 6px 0 #000)}
+#epSub{font:38px Ada;color:#9a9aae;margin-top:10px}
+#epLines b{display:block;font:30px AdaMono;color:#80b6c7;font-weight:normal}
+#epLines div{margin-bottom:14px}
+#tbLabel{left:110px;top:150px;height:52px;padding:0 22px;border-radius:26px;background:#eed276;color:#101016;font:32px/52px AdaMono;white-space:nowrap}
+#epLines{margin-top:30px;font:30px/1.3 Ada;color:#c8c8d4}
 #epLines div{opacity:0}
 /* end card */
 #end{width:1920px;height:1080px}
@@ -59,19 +64,21 @@ html,body{margin:0;background:#000;overflow:hidden}
   <div id="teaser" class="abs">
     <div id="term" class="abs">
       <div id="termBar" class="abs"><span style="left:18px;background:#e03a3e"></span><span style="left:44px;background:#fdb827"></span><span style="left:70px;background:#61bb46"></span></div>
-      <div id="termTitle" class="abs">GS/OS 64 · tbdemo</div>
+      <div id="termTitle" class="abs">GS/OS 64 · tbdemo, the Toolbox demo</div>
       <div id="grid" class="abs"></div>
     </div>
+    <div id="tbLabel" class="abs">THE TOOLBOX ▸ Screen grid</div>
     <div id="side" class="abs">
       <div id="epTag">Next time · Episode 2</div>
-      <div id="epTitle">A toolbox in the terminal</div>
-      <div id="epLines"><div>Menus, opened with Ctrl-Space</div><div>Windows you can switch between</div><div>A text area you can edit</div><div style="color:#eed276">All of it in plain text, for now</div></div>
+      <div id="epTitle">The <span id="tbWord">Toolbox</span></div>
+      <div id="epSub">A toolbox in the terminal</div>
+      <div id="epLines"><div><b>Screen grid</b> sends only what changed</div><div><b>Menu Manager</b> menus on Ctrl-Space</div><div><b>Window Manager</b> windows, even floating ones</div><div><b>TextEdit</b> a proper editing area</div><div style="color:#eed276">Written once: text now, the desktop later</div></div>
     </div>
   </div>
 
   <div id="next" class="abs">
     <div id="nextBand" class="abs"><div class="edge" style="top:0;background:#eed276"></div><div class="edge" style="bottom:0;background:#eed276"></div></div>
-    <div id="nextKick" class="abs">Coming up on My Life in 8-Bits &amp; Pieces</div>
+    <div id="nextKick" class="abs">Episode 2 · The Toolbox</div>
     <div id="nextTitle" class="abs">Next time…</div>
   </div>
 
@@ -88,10 +95,6 @@ html,body{margin:0;background:#000;overflow:hidden}
       <img id="scoutArm" class="abs" src="out/intro/scout-arm.svg" style="width:220px;height:256px">
       <img class="abs" src="out/intro/scout-body.svg" style="width:220px;height:256px">
     </div>
-    <!-- room for YouTube's end screen: two videos and Subscribe -->
-    <div id="slot1" class="slot" style="left:1060px;top:150px;width:720px;height:405px">Next episode</div>
-    <div id="slot2" class="slot" style="left:1060px;top:600px;width:440px;height:248px">Another video</div>
-    <div id="slot3" class="slot" style="left:1560px;top:614px;width:220px;height:220px;border-radius:50%">Subscribe</div>
   </div>
 
   <div id="flash" class="abs"></div>
@@ -188,7 +191,14 @@ function render(t) {
     const tin = back(lt / 0.5);
     $('term').style.transform = `translateY(${(1 - tin) * 900}px) rotate(${(1 - tin) * 4}deg)`;
     $('side').style.transform = `translateX(${(1 - back((lt - 0.2) / 0.5)) * 800}px)`;
-    [...$('epLines').children].forEach((d, i) => d.style.opacity = clamp((lt - 2 - i * 2.2) / 0.4));
+    const at = [0.3, 1.1, 4.9, 7.8, 11.0];
+    [...$('epLines').children].forEach((d, i) => d.style.opacity = clamp((lt - at[i]) / 0.35));
+    const parts = ['Screen grid', 'Menu Manager', 'Window Manager', 'TextEdit'];
+    let pi = 0; at.slice(0, 4).forEach((a, i) => { if (lt >= a) pi = i; });
+    $('tbLabel').textContent = 'THE TOOLBOX ▸ ' + parts[pi];
+    const since = lt - at[pi];
+    $('tbLabel').style.transform = `scale(${1 + 0.18 * Math.max(0, 1 - since / 0.25)})`;
+    $('tbLabel').style.opacity = clamp((lt - 0.2) / 0.3);
     teaser(Math.max(0, lt));
     // out: everything slides away just before the button
     const out = ease((t - (END_AT - 0.45)) / 0.4);
@@ -220,10 +230,6 @@ function render(t) {
     const wave = lt > 1.6 ? Math.sin((lt - 1.6) * Math.PI * 2 * 2.5) * 22 : 0;
     $('scoutArm').style.transform = `rotate(${wave}deg)`;
     $('scoutArm').style.transformOrigin = '77% 44%';
-    ['slot1', 'slot2', 'slot3'].forEach((id, i) => {
-      const a = ease((lt - 0.8 - i * 0.2) / 0.5);
-      $(id).style.opacity = a; $(id).style.transform = `scale(${0.92 + 0.08 * a})`;
-    });
     document.querySelectorAll('.fr').forEach((r, i) => r.setAttribute('stroke-dashoffset', 1000 * (1 - ease((lt - 0.25 - i * 0.06) / 0.9))));
   }
   $('flash').style.opacity = clamp(flash) * 0.8;
