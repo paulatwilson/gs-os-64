@@ -121,6 +121,25 @@ void foundry_draw_kept_turned(const foundry_kept *k, const struct gs_rect *to, f
                              float turn);
 void foundry_forget_kept(void);
 
+/* ---- Ink on the GPU (GPU step 7, docs/gpu-spec.md) ----
+ * An Ink canvas that draws into the frame's target with the GPU: every
+ * ink_ call (rectangles, rounded ones, circles, paths, lines, text,
+ * SVG pictures, gradients) is drawn in the order it's called, in among
+ * Foundry's own drawing and 3D. Ink still works out each shape's edges
+ * as in memory, so the picture is the same; shapes drawn again the same
+ * way (a panel, words that didn't change) are kept on the GPU and cost
+ * only a draw. In a game's GPU painter, use the frame's canvas
+ * (tb_gpu_frame's `ink`) rather than making one.
+ *
+ * Make it after foundry_frame (it takes the target's size); false if
+ * there's no frame. `scale` is dots per point, as ink_canvas_init. The
+ * canvas has no dots: ink_dim does nothing on it. */
+struct ink_canvas;
+bool foundry_ink_canvas(struct ink_canvas *c, u32 scale);
+/* Let go of every shape kept for Ink (at a new zoom, say). They are
+ * let go anyway when there's no more room, and kept again as drawn. */
+void foundry_forget_ink(void);
+
 /* ---- 3D (GPU step 6, docs/gpu-spec.md) ----
  * The world is in metres: x east, y up, z south (so -z is north).
  * Inside a frame:

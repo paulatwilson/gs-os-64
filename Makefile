@@ -41,6 +41,9 @@ CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
           -O2 -g -Wall -Wextra -std=gnu11 $(INCLUDES) $(EXTRA_CFLAGS)
 ASFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 -g $(INCLUDES)
 
+# Ratbags' sounds, built from sounds/ratbags/ (see "Our sounds", below).
+RATBAGS_SOUNDS := $(patsubst sounds/ratbags/%.py,$(BUILD)/sounds/ratbags/%.wav,$(wildcard sounds/ratbags/*.py))
+
 # ---- What goes into each program ----
 
 # gsdb.c and gsnames.c (databases, names) need malloc, so only libgs and
@@ -191,12 +194,12 @@ KEYBOARDS := $(wildcard disk/keyboards/*.json)
 # System/Icons; each app gets its own as the hidden Icon in its package.
 ICONS := $(wildcard disk/icons/*.svg) disk/icons/standard.txt
 
-$(BUILD)/user/userland/apps/ratbags.c.o: $(wildcard userland/apps/ratbags/*.h) $(wildcard userland/apps/common/*.h) $(wildcard userland/apps/common/*.h)
+$(BUILD)/user/userland/apps/ratbags.c.o: $(wildcard userland/apps/ratbags/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
-         $(BUILD)/sounds/Startup.wav $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
+$(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+         $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
 	  $(MKVOL) new $@ 64 "Main Drive" && \
@@ -321,7 +324,11 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@$(MKVOL) app $@ Apps/Games/Ratbags $(BUILD)/programs/ratbags ratbags ratbags "A cheese heist in six houses"
 	@$(MKVOL) icon $@ Apps/Games/Ratbags docs/designs/ratbags-icon.svg
 	@$(MKVOL) folder $@ Apps/Games/Ratbags/Music
-	@$(MKVOL) add $@ disk/ratbags/music/Theme.mid Apps/Games/Ratbags/Music/Theme.mid MIDI
+	@# Its music: the title's theme and each house's mood piece (ratbags/audio.h).
+	@for f in disk/ratbags/music/*.mid; do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Music/$${f##*/}" MIDI || exit 1; done
+	@# Its effects and jingles: WAVs built from sounds/ratbags/ by tools/build-sounds.py.
+	@$(MKVOL) folder $@ Apps/Games/Ratbags/Sounds
+	@for f in $(RATBAGS_SOUNDS); do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Sounds/$${f##*/}" WAV || exit 1; done
 	@$(MKVOL) folder $@ Apps/Games/Ratbags/Houses
 	@for f in disk/ratbags/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Houses/$${f##*/}" TXT || exit 1; done
 	@# Its pictures: SVGs drawn by tools/ratbags/sprites.py, in the game's units.
@@ -341,6 +348,8 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@# Its pictures: SVGs drawn by tools/rexrocket/sprites.py, in the game's units.
 	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Pictures"
 	@for f in disk/rexrocket/sprites/*.svg; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Pictures/$${f##*/}" SVG || exit 1; done
+	@# The opening's big pictures of the stars, as star-NAME.
+	@for n in rex shrapnel maddox reapers; do $(MKVOL) add $@ "disk/rexrocket/pictures/$$n.svg" "Apps/Games/Rex Rocket/Pictures/star-$$n.svg" SVG || exit 1; done
 	@# Icons: the standard ones, then each app's own.
 	@$(MKVOL) folder $@ System/Icons
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \
@@ -572,10 +581,14 @@ $(FONT_ENV)/ok: tools/font-requirements.txt
 # library, so nothing needs setting up. Output: build/sounds.
 SOUND_SRC := $(wildcard sounds/*.py) tools/build-sounds.py
 
-sounds: $(BUILD)/sounds/Startup.wav
+sounds: $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS)
 
 $(BUILD)/sounds/Startup.wav: $(SOUND_SRC)
 	python3 tools/build-sounds.py $(BUILD)/sounds startup
+
+# Ratbags' effects and jingles: one recipe each, in sounds/ratbags/.
+$(BUILD)/sounds/ratbags/%.wav: sounds/ratbags/%.py tools/build-sounds.py
+	python3 tools/build-sounds.py $(BUILD)/sounds/ratbags ratbags/$*
 
 .PHONY: sounds
 

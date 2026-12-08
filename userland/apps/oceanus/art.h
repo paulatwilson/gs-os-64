@@ -23,6 +23,12 @@ static void clip(int x0, int y0, int x1, int y1)
 }
 static void noclip(void) { clip(0, 0, SW, SH); }
 
+/* With no dots (the panels drawn by the GPU: oceanus.c, "the panels on
+ * the GPU"), fill hands each box, in dots and clipped, to fill_gpu, and
+ * words says when a line of letters is done. */
+static void (*fill_gpu)(int x0, int y0, int x1, int y1, u32 c);
+static void (*words_done)(void);
+
 /* s (straight alpha) over d (premultiplied, as Ink keeps dots). On solid
  * dots that's the usual mix; on a see-through layer (the GPU's, in
  * oceanus.c) the dot keeps how see-through it is. */
@@ -54,6 +60,11 @@ static void fill(int x, int y, int w, int h, u32 c)
     if (dy1 > dots_h) dy1 = dots_h;
     if (dx0 >= dx1 || dy0 >= dy1)
         return;
+    if (!dots) {
+        if (fill_gpu)
+            fill_gpu(dx0, dy0, dx1, dy1, c);
+        return;
+    }
     for (int r = dy0; r < dy1; r++) {
         u32 *p = dots + (usize)r * dots_stride;
         if ((c >> 24) == 255)
@@ -126,6 +137,8 @@ static const char *const glyph[128] = {
 
 static int words(int x, int y, const char *s, int size, u32 c)
 {
+    if (!dots && words_done)
+        words_done();                    /* each line of letters is one shape */
     for (; *s; s++) {
         unsigned ch = (u8)*s;
         if (ch >= 'a' && ch <= 'z')
@@ -138,6 +151,8 @@ static int words(int x, int y, const char *s, int size, u32 c)
                 fill(x + i % 5 * size, y + i / 5 * size, size, size, c);
         x += 6 * size;
     }
+    if (!dots && words_done)
+        words_done();
     return x;
 }
 static int words_width(const char *s, int size) { return (int)strlen(s) * 6 * size - size; }

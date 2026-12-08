@@ -294,13 +294,33 @@ tb_window *tb_painting_part(int *x, int *y, int *width, int *height);
  * In the painter, Foundry draws into the window's picture: foundry_fill,
  * foundry_picture, foundry_draw_kept, foundry_clip. Kept pictures are
  * premultiplied: call foundry_premultiplied(true) first. Ask for frames
- * with tb_redraw_window, as with Ink. Everything is in dots. */
+ * with tb_redraw_window, as with Ink. Everything is in dots.
+ *
+ * Ink on the GPU (step 7). The frame's `ink` is an Ink canvas the size
+ * of the window that draws with the GPU, straight into the frame: any
+ * ink_ call (shapes, lines, words, SVG pictures, gradients), in the
+ * order called, in among Foundry's drawing and 3D, and cut by
+ * foundry_clip. The picture comes out as Ink draws it in memory. Shapes
+ * drawn again the same way each frame (panels, words that didn't
+ * change) are kept on the GPU, so they cost only a draw; so no layers
+ * are needed for them:
+ *
+ *     static void paint_gpu(const struct tb_gpu_frame *f)
+ *     {
+ *         draw the ground (a kept layer or kept pictures)
+ *         foundry_draw_kept(&sprite, &where, 1.0f);
+ *         ink_round_rect(f->ink, ...);  ink_text(f->ink, ...);   the panels
+ *     }
+ *
+ * Positions on it are in points, as on any canvas (f->scale dots each).
+ * It has no dots to read: ink_dim does nothing on it. */
 typedef struct tb_layer tb_layer;
 struct tb_gpu_frame {
     u32  width, height;                /* the window's inside, in dots */
     u32  scale;                        /* dots per point */
     bool fresh;                        /* the layers are new (first frame, or a new size):
                                           draw everything again */
+    struct ink_canvas *ink;            /* Ink, drawn by the GPU into this frame (step 7) */
 };
 #define TB_LAYER_KEPT  1
 #define TB_LAYER_SOLID 2

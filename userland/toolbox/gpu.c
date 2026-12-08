@@ -519,7 +519,9 @@ bool tbgpu_paint(tb_window *w, struct gs_window *gw, int pic)
     painting_scale = gw->scale;
     foundry_premultiplied(false);
     foundry_smooth(false);
-    struct tb_gpu_frame f = { gw->width, gw->height, gw->scale, fresh };
+    ink_canvas ink;
+    foundry_ink_canvas(&ink, gw->scale);
+    struct tb_gpu_frame f = { gw->width, gw->height, gw->scale, fresh, &ink };
     w->gpu_paint(&f);
     return foundry_frame_done() == GS_OK;
 }

@@ -471,7 +471,7 @@ Each person shows on the login screen as a picture from Paul's set of 20 (`docs/
 - **Accounts** (`accounts.h`): `pictures_path`, `pictures_list`, `account_picture` (theirs, if set and still there) and `account_give_picture`.
 - **The disk:** `make` runs `tools/user-pictures.py` into `build/pictures` and adds each SVG to `System/Pictures/People`.
 - **The login screen** loads each person's picture once and draws it in `draw_face`. Anyone without one still gets their letter.
-- **System Settings:** Picture, under CLI Colour in Appearance, saved at once like everything else there.
+- **System Settings:** Picture, under CLI Colour in Appearance. (*Since 8 Dec 2026 your own settings wait for Save, a button and ^S, and closing with changes not saved asks Save, Don't Save or Cancel; Apps still changes at once. Paul's choice.*)
 
 ### Tested
 

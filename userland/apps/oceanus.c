@@ -821,8 +821,9 @@ static void paint(ink_canvas *c)
  *            lamp glows and blasts: kept glows the GPU fades
  *   lights   redrawn: the overlay, the ghost
  *            the haze: GPU fills
- *   ui       redrawn: zoom buttons, legend, top bar, panel, status bar,
- *            the whole map; the title
+ *            zoom buttons, legend, top bar, panel, status bar: straight
+ *            onto the frame (Ink's GPU engine, "the panels on the GPU")
+ *   ui       redrawn: the whole map; the title
  * Each redrawn layer is marked only where it's drawn, and the Toolbox
  * sends only tiles that changed. With no room on the GPU for the moving
  * parts, Ink draws them into the live and lights layers instead. */
@@ -831,8 +832,11 @@ static tb_layer *ly_ground, *ly_live, *ly_lights, *ly_ui;
 static tb_layer *ly_title;                     /* the title's backdrop: kept, sent once */
 static u32 ground_gen;                         /* goes up when the ground layer must be drawn again */
 
+static void ui_flush(void);
+
 static void use_layer(tb_layer *l)
 {
+    ui_flush();
     ink_canvas *c = tb_layer_canvas(l);
     dots = c->pixels;
     dots_stride = c->stride;
@@ -858,6 +862,63 @@ static void gpu_fill(int x, int y, int w, int h, u32 c)
     struct gs_rect r = { (u32)(ox + x * D), (u32)(oy + y * D), (u32)(w * D), (u32)(h * D) };
     foundry_fill(&r, c);
 }
+/* ---- The panels on the GPU (GPU step 7, Ink's GPU engine) ----
+ * The zoom buttons, legend, top bar, panel and status bar are drawn with
+ * no dots (dots NULL): fill hands each box here. Boxes one after another
+ * in the same solid colour are joined into one Ink shape on the frame's
+ * canvas (a line of letters is one), which Ink's engine keeps on the GPU
+ * while it's drawn the same, so a panel that didn't change costs a few
+ * draws. A box on its own is a GPU fill, and so is a see-through one.
+ * Only boxes next to each other in drawing order are joined, so what
+ * covers what stays as paint draws it. */
+
+static ink_canvas *frame_ink;                  /* this frame's Ink canvas (tb_gpu_frame) */
+static ink_path *ui_path;
+static u32 ui_colour;
+static int ui_boxes;
+static struct gs_rect ui_box;                  /* the first box, for a box on its own */
+
+static void ui_flush(void)
+{
+    if (ui_boxes == 1)
+        foundry_fill(&ui_box, ui_colour);
+    else if (ui_boxes > 1)
+        ink_fill_path(frame_ink, ui_path, ui_colour);
+    if (ui_path)
+        ink_clear_path(ui_path);
+    ui_boxes = 0;
+}
+
+static void ui_fill(int x0, int y0, int x1, int y1, u32 c)
+{
+    struct gs_rect r = { (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0) };
+    if (ui_boxes && c != ui_colour)
+        ui_flush();
+    if ((c >> 24) != 255 || !ui_path || !frame_ink) {
+        ui_flush();
+        foundry_fill(&r, c);
+        return;
+    }
+    ui_colour = c;
+    if (!ui_boxes)
+        ui_box = r;
+    float k = (float)canvas_scale;
+    ink_add_rect(ui_path, (float)x0 / k, (float)y0 / k, (float)(x1 - x0) / k, (float)(y1 - y0) / k);
+    ui_boxes++;
+}
+
+/* Draw the panels onto the frame from here on (until use_layer). */
+static void use_frame(void)
+{
+    if (!ui_path)
+        ui_path = ink_new_path();
+    dots = NULL;
+    fill_gpu = ui_fill;
+    words_done = ui_flush;
+    foundry_clip(NULL);
+    foundry_premultiplied(false);
+}
+
 static void glow_marked(tb_layer *l, int x, int y, float r, u32 colour, float alpha)
 {
     glow(x, y, r, colour, alpha);
@@ -1075,13 +1136,11 @@ static void paint_map_gpu(void)
     for (int i = 0; i < 70; i++)               /* the haze */
         gpu_fill(VX + haze[i].x / 16, VY + haze[i].y / 16, haze[i].s, haze[i].s, RGBA(0xe0904a, 0x8c));
     foundry_clip(NULL);
-    use_layer(ly_ui);
+    use_frame();
     draw_zoom_buttons();
-    mark(ly_ui, zoom_box_x(0) - 40, ZB_Y, VX + VW - zoom_box_x(0) + 40, 14);   /* with the "1X" */
-    if (overlay) {
+    if (overlay)
         draw_legend();
-        mark(ly_ui, VX + 4, VY + 4, 104, 16 + 4 * 10);
-    }
+    ui_flush();
     noclip();
 }
 
@@ -1122,6 +1181,7 @@ static void paint_title_gpu(bool fresh)
 
 static void paint_gpu(const struct tb_gpu_frame *f)
 {
+    frame_ink = f->ink;
     canvas_scale = f->scale > 0 ? (int)f->scale : 1;
     dots_w = (int)f->width;
     dots_h = (int)f->height;
@@ -1150,18 +1210,17 @@ static void paint_gpu(const struct tb_gpu_frame *f)
         ly_title = NULL;
     }
     paint_map_gpu();
-    use_layer(ly_ui);
+    use_frame();
     draw_top();
     draw_panel();
     draw_status();
-    mark(ly_ui, 0, 0, SW, VY);
-    mark(ly_ui, PX, VY, SW - PX, SY - VY);
-    mark(ly_ui, 0, SY, SW, SH - SY);
-    if (show_map) {
+    ui_flush();
+    if (show_map) {                            /* thousands of boxes: Ink, into the ui layer */
+        use_layer(ly_ui);
         draw_whole_map();
         mark(ly_ui, MAP_X - 4, MAP_Y - 14, MW * 2 + 8, MH * 2 + 18);
+        tb_draw_layer(ly_ui, 1.0f);
     }
-    tb_draw_layer(ly_ui, 1.0f);
 }
 
 /* ---- The colony report: a chart for each resource over the last seasons ---- */

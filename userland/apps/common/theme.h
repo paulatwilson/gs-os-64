@@ -3,6 +3,8 @@
  * Rex Rocket, Oceanus and Ratbags.
  *
  *   theme_start("Rex Rocket")    once: which package
+ *   theme_pick("Ratbags", "Attic")   or: another song, Music/Attic.mid (a
+ *                                new one stops the old; the same, nothing)
  *   theme_wanted(on)             every frame: play or hold it
  *   theme_stop()                 the next time it's wanted, from the top
  *
@@ -14,19 +16,35 @@
 #include "musicshop.h"
 
 static struct {
-    char path[200];
+    char path[200];                     /* empty: missing or bad, not tried again */
+    char picked[200];
     enum { THEME_STOPPED, THEME_PLAYING, THEME_HELD } state;
 } game_theme;
 
-static void theme_start(const char *package)
+static inline void theme_start(const char *package)
 {
     struct gs_volume_info volume;
     gs_volume(&volume);
     snprintf(game_theme.path, sizeof game_theme.path, "/%s/Apps/Games/%s/Music/Theme.mid", volume.name, package);
+    strlcpy(game_theme.picked, game_theme.path, sizeof game_theme.picked);
     game_theme.state = THEME_STOPPED;
 }
 
-static void theme_wanted(bool on)
+static inline void theme_stop(void);
+static inline void theme_pick(const char *package, const char *song)
+{
+    struct gs_volume_info volume;
+    char path[200];
+    gs_volume(&volume);
+    snprintf(path, sizeof path, "/%s/Apps/Games/%s/Music/%s.mid", volume.name, package, song);
+    if (!strcmp(path, game_theme.picked))
+        return;
+    theme_stop();
+    strlcpy(game_theme.picked, path, sizeof game_theme.picked);
+    strlcpy(game_theme.path, path, sizeof game_theme.path);
+}
+
+static inline void theme_wanted(bool on)
 {
     if (on && game_theme.state == THEME_STOPPED) {
         if (game_theme.path[0] && gs_play_song(game_theme.path, true) == GS_OK)
@@ -42,7 +60,7 @@ static void theme_wanted(bool on)
     }
 }
 
-static void theme_stop(void)
+static inline void theme_stop(void)
 {
     if (game_theme.state != THEME_STOPPED)
         gs_song_stop();

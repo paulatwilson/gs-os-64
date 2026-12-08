@@ -454,13 +454,31 @@ Shown at start, 448 by 272, drawn at 2×:
 - **Big pictures:** each palette's wall (448 by 256) and the title (448 by 272): night sky, moon, the cut-away house, the cheese, the name and what to press, all in one picture. The mouse on the cable and the blinking eyes are drawn over it.
 - **The cat** in a recess: a 37 by 27 picture.
 
-**Drawing.** As Rex Rocket (gpu-spec, "Games on the GPU"): every small picture is drawn once by Ink at the window's size, flipped too, then copied each frame, by the GPU as a kept picture (`paint_gpu`) or by the CPU where there's no GPU (`paint`). Both painters run the same drawing code (`draw`). On the GPU: the wall or title in a kept solid layer, drawn into only when it changes; the bar in a kept layer, drawn into when its words change; the labels in a layer on top. If a picture won't fit on the GPU, Ink draws the whole frame into the top layer. Frames come as fast as the screen takes them (`tb_want_frames`); the game moves on by real time.
+**Drawing.** As Rex Rocket (gpu-spec, "Games on the GPU"): every small picture is drawn once by Ink at the window's size, flipped too, then copied each frame, by the GPU as a kept picture (`paint_gpu`) or by the CPU where there's no GPU (`paint`). Both painters run the same drawing code (`draw`). On the GPU: the wall or title in a kept solid layer, drawn into only when it changes; the bar in a kept layer, drawn into when its words change; the labels in a layer on top. If a picture won't fit on the GPU, Ink draws the whole frame into the top layer. Frames come as fast as the screen takes them (`tb_want_frames`); the game moves on by real time. The window is no longer fixed in size, so it has the zoom and full-screen buttons: the game's 448 by 272 points are fitted into it whatever its size, keeping their shape, centred, with black round them (`fit`, as Rex Rocket does). The pictures are drawn again at each new size.
 
 **Letters:** the game now uses the shared `apps/common/letters.h`. `apps/ratbags/art.h` keeps only the pixel sprites, for the Ratbags screen saver.
 
 **Not yet tested in QEMU** (to check): the GPU and Ink pictures matching, speed with hvf, memory the same after quitting.
 
 ## Music and sound (Music Shop)
+
+**Reworked again (8 Dec 2026, Paul: "sounds like beeper stuff... some soft sneaky music playing under it... a few bits of mood music depending on the level").**
+
+- **Mood music in play, on by default.** Four MIDI pieces in `disk/ratbags/music/`, 16 bars each, marked to loop, about a third as loud as the theme so they sit under the effects. Which house plays which is `house_music` in `ratbags/audio.h`:
+  - `Larder` (house 1): A minor, 104. A plucked upright bass walking, pizzicato on the offbeats, a clarinet tiptoeing the tune, a celesta answering it the second time round, side stick and shaker.
+  - `Wiring` (houses 2 and 4): E minor, 120. A synth bass humming an eighth-note ostinato, a warm pad, celesta arpeggios crackling over it, a pizzicato hook every four bars, ticking hats.
+  - `Creep` (houses 3 and 5): D minor, 88. The bass creeping down by semitones under pizzicato chords, a bassoon low and slow, strings holding the tension the second time round, a low tom on each bar.
+  - `Attic` (house 6): an E minor waltz, 90. A music box over pizzicato oom-pah-pah, a pad and the wind (Seashore); the second time the tune drops to the celesta, with the music box ghosting in.
+  The title keeps the theme. M (Music in play) still turns the mood music off.
+- **New instruments in Music Shop** for them (`gmsynth.h`, General MIDI's own numbers, not used by the other games' themes): 10 music box, 32 acoustic bass (now plucked, not bowed), 45 pizzicato strings (a pluck, not slow strings), 71 clarinet (square: its odd partials).
+- **Effects and jingles are WAVs now**, off the chip: 17 recipes in `sounds/ratbags/`, built by `tools/build-sounds.py` (which now does noise, slides, vibrato and short notes too) into the package's `Sounds` folder. Music Shop mixes up to eight at once, over the music.
+  - `gnaw` uneven crunchy nibbles with tooth clicks; `cheese` a celesta twinkle up a fifth; `vent` a breath of air and a rising sparkle; `trap` a startled squeak and a soft thump; `bury` brick crumbling shut; `zap` a fat buzz, crackling; `fall` a slide whistle down; `respawn` a pop and a squeak; `caught` a gulp, then a sad bassoon going down.
+  - New: `step1` and `step2`, soft paws, one each step the mouse runs, left and right; `rung`, a hollow tock on each ladder rung; `warn`, a nervous celesta tritone when the rats flee from the cat; `cat`, a low "mrrrow" when it looks.
+  - Jingles: `jingle-start` tiptoe pizzicato up the chord, a sly step back and a twinkle; `jingle-clear` plucks up the major chord into a ringing celesta; `jingle-over` slow plucks creeping down and a bassoon sigh.
+- The chip is no longer used by the game: `apps/ratbags/score.h` (its tune and effect tables) is gone. When the window goes behind, the music is held and the effects ring out (they're short).
+- **Heard on Linux only so far:** the four pieces rendered by Music Shop's own synth code (`gmsynth.h`) and the WAVs built. Not yet in QEMU.
+
+The notes below are the first builds', kept for reference.
 
 **"Tiptoe Heist"**, our own tune: A minor, 150 BPM, 16 bars, looping. Bars 1 to 8 creep, bars 9 to 16 run.
 

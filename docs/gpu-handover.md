@@ -29,6 +29,7 @@ What should use the GPU, in order:
 - **On the 3D QEMU** the frame rate (about 40 a second) is set by the window server's own 12 ms "show", not the games.
 - **The temporary timing code is gone** (8 Dec 2026): a normal build has no `OCEANUS_TIMES`, `REX_TIMES`, `times.h`, "OCT" prints or kernel counter access. To time a game again, measure with Frame Times, or bring `times.h` back from git history (before 8 Dec 2026) in a build of its own.
 - **Known, not fixed:** switching the window server to the CPU while a GPU game is open ends the game (Bit 4, "Found, not ours"). GS Edit sometimes shows its last key only when the next comes (Frame pacing, "Found, not ours").
+- **Step 7, Ink's GPU engine, built overnight 8 Dec 2026** (beside step 6, by another session): Foundry's 2D batched, any `ink_` call drawn by the GPU through the frame's canvas (`f->ink`), Rex Rocket and Oceanus' panels moved over. Tested; not yet seen by Paul or committed. See "Step 7", below.
 - **Next (decided, Paul, 8 Dec 2026): step 6, 3D,** for Oceanus phase 4 (the fly-through, the Doom test bed), on the 3D QEMU. The Pi (step 5) after. Later, games' own shaders through Foundry (Paul, 7 Dec 2026).
 - **Pi 400:** not started. Its GPU is the VideoCore VI: a 3D engine (V3D 4.2) and a display pipeline (the HVS) that can stack layers ("planes") itself.
 
@@ -443,7 +444,7 @@ Each piece, moved one at a time (timing build stages, playing): everything Ink i
 
 Step 4 is finished.
 
-## Step 7: Ink's GPU engine (plan, 8 Dec 2026, to agree with Paul)
+## Step 7: Ink's GPU engine (planned and built 8 Dec 2026)
 
 Built at the same time as step 6 (3D), by another session. The split and the rules between the two are Paul's (8 Dec 2026): this step owns Ink's GPU engine, its Toolbox side, Foundry's 2D (`foundry.c`, the 2D part of `foundry.h`, new 2D shaders), and moving Oceanus' 2D painter and Rex Rocket over, last. Step 6 owns the kernel's GPU code, `foundry3d.c`, `foundry_private.h`, the 3D part of `foundry.h` and the fly-through. Kernel needs go to Paul.
 
@@ -474,6 +475,33 @@ Covers are one byte a dot (not four), so a sheet holds four times as much as a k
 5. The canvas in `struct tb_gpu_frame`, and the docs ("Games on the GPU").
 6. Oceanus' 2D painter moved over, then Rex Rocket. Frame Times before and after.
 
+### Built overnight, 8 Dec 2026 (Paul: "work on it during the night"). Not yet seen by Paul, not committed
+
+**Bit 1: Foundry's 2D batched, done and tested.** `foundry.c` rebuilt. Every 2D draw is one rectangle; each rectangle's numbers go into the vertex shader's constants (5 sets of 4), and up to 48 rectangles that need the same shader, picture, sampler and blending go in one draw. Fragment shaders take everything from the vertex shader, none from constants. What's bound is remembered and bound again only when it changes. `fd_restore_2d` sends any batch waiting, then forgets all of it; the next 2D batch binds what it needs, framebuffer (no depth) and viewport included. `fd_words` sends any batch waiting first, so order is kept. `fd_view`, `fd_target` and `fd_flush` mean what they did. Told the 3D session; it re-ran `cubetest` on it: all dots right.
+- **Found:** instancing fails on the Mac. virgl asks the Mac's OpenGL for `GL_ARB_draw_instanced`, the shader is refused, and every draw is dropped (a black screen: the window server uses Foundry too). So a batch is a plain list of triangles, 6 corners a rectangle, and the shader finds its rectangle from the corner's number.
+- **Test:** the desktop, Oceanus (playing) and Rex Rocket (title, zoom both ways, playing) on the GPU, then the CPU (`build/ink-tests/run.sh steps-final.py`): all right; free memory the same as step 4's last check (378 MB on the GPU, 448 on the CPU); no virgl errors.
+
+**Bits 2 to 4: Ink's engine, done and tested.** Different from the plan in three ways, all simpler and exact:
+- Rounded rectangles and circles aren't shader shapes. Everything but `ink_rect` and `ink_fill` goes through one place in Ink, `fill()`, which works out each dot's cover as it always has and hands it to the engine as bytes. So the GPU's picture is Ink's picture to the level. `ink_rect` and `ink_fill` are a shader (`fd2_rect`) that works out each dot's share as `ink_rect` does.
+- Text isn't letter sheets. `ink_text` makes a key from the font, size, words and place within a dot, and asks the engine before reading a letter. Kept words cost one draw.
+- Gradients aren't a shader. Ink colours the dots on the CPU (premultiplied), and the engine keeps them as dots.
+- Every shape has a key (a hash of its outline as the rasteriser will see it, from its corner; a gradient's also has its place and the gradient). The engine (`userland/foundry/inkgpu.c`) keeps covers in 1024-by-1024 sheets, four covers a dot (one a byte), and coloured dots in sheets of their own. At most 6 sheets (24 MB); when full, everything is let go after the GPU has finished with it. New covers are sent just before the command list that draws them (`fd2_on_submit`).
+- `ink.h` gained engines (`struct ink_engine`, the canvas's `engine`); `ink_dim` does nothing on such a canvas. `foundry.h` gained `foundry_ink_canvas` and `foundry_forget_ink`. Foundry's own 2D insides for the engine are in `foundry_2d.h` (new, step 7's).
+- **Test:** `inktest` (`userland/commands/inktest.c`, TEST ONLY, like foundrytest): one scene with rectangles at fractions of a dot, see-through ones, rounded rectangles, circles, lines, a cut-out, a fill within a track, two gradients, words at 14, 18 and 30 points, an SVG icon, a shape wider than a sheet, 60 small circles and a Foundry fill between Ink's calls. Drawn by Ink in memory and by the engine, then every dot compared: **no dot more than 2 levels apart, at scale 1 and 2, first frame and from kept shapes.** Building a frame takes the CPU about 0.1 ms; Ink drawing the same scene into memory, 1.1 ms.
+- **Found, not ours:** every GPU call waits for QEMU's answer, and a frame that waits for the GPU to finish waits for QEMU's fence check, which on the Mac seems to come about every 10 ms (an empty frame: 0 ms; 100 fills: 11 ms; the scene: 11, 20 or 32 ms). Today's game frames wait the same way. The kernel's and QEMU's side: for Paul, if it matters.
+
+**Bit 5: the frame's canvas, done.** `struct tb_gpu_frame` has a new last field, `ink`: an Ink canvas the GPU draws into this frame (`toolbox.h`, "Ink on the GPU"). Nothing else in it changed, so the fly-through's use of it is untouched. 3D and Ink can now be mixed in one painter call: 3D, `foundry_2d()`, then `ink_` calls on `f->ink`.
+
+**Bit 6: the games, done and tested.**
+- **Rex Rocket:** no layers left. Text, rounded boxes, sparks, the ring and the Arc Glove's spark go on `f->ink` in drawing order; boxes are GPU fills; pictures kept pictures. The bar and the title's words are drawn every frame, as in the Ink painter, and the engine keeps them, so `keep_part`, the kept bar layer, `gpu_op`'s layer switching and `stack_layer` are gone. A picture with no room on the GPU is drawn by Ink on the frame's canvas (not flipped or white). Shots: title, zoom both ways, playing; the screen's Frame Times line said "draw 0 ms" on the title and 0 to 1 ms playing, 35 to 40 frames a second.
+- **Oceanus' panels:** the zoom buttons, legend, top bar, panel and status bar go straight onto the frame. With no dots, `fill` hands each box to `ui_fill`: boxes one after another in the same solid colour join into one Ink shape (each line of letters is one), kept by the engine; a box on its own, or a see-through one, is a GPU fill; the build panel's icon is its kept picture. The whole map (thousands of boxes) and the title stay in the `ui` layer; the ground, the moving parts and the lights stay as they were (they need dots: frost, overlays, the ghost). Compared with the layer-drawn shot from bit 1: the panel, top bar, status bar and zoom buttons are the same dots (at most 1 level apart).
+- **Not moved:** Ratbags (`ratbags.c` has another session's changes in it, not committed), and the rest of Oceanus' layers.
+- **Frame Times:** not measured properly; only the numbers on the screen's Frame Times line in the shots. Before (bit 1's shots): Oceanus 31 a second, draw 0 ms; Rex playing 37 a second, draw 0 ms. After: Oceanus 36 a second, draw 0 ms; Rex 35 to 40 a second, draw 0 to 1 ms. Worth a proper look by Paul.
+
+**Testing helpers** (not in the build): `build/ink-tests/run.sh <steps.py>` (desktop: own build in `build/ink`, throwaway `t.img`, monitor `build/m-ink.sock`, shots in `build/ink-tests`), `build/ink-tests/cli.sh <commands>` (terminal: `inktest "/Main Drive/Common/test.svg"`).
+
+**Files:** `userland/foundry/foundry.c` (rebuilt), `foundry_2d.h` and `inkgpu.c` (new), `userland/include/ink.h`, `userland/ink/ink.c`, `font.c`, `look.c`, `ink_font.h`, `userland/include/foundry.h` (the 2D part), `userland/include/toolbox.h` and `userland/toolbox/gpu.c` (the frame's canvas), `userland/apps/rexrocket.c`, `userland/apps/oceanus.c`, `oceanus/art.h`, `oceanus/smooth.h`, `userland/commands/inktest.c` (new, TEST ONLY), and the docs.
+
 ## Step 6: 3D (started 8 Dec 2026)
 
 For Oceanus phase 4, the fly-through (the Doom test bed), on the 3D QEMU. Split into testable bits:
@@ -503,5 +531,7 @@ Decided (Paul, 8 Dec 2026):
 - Corners are 36 bytes (place, normal, texture spot, 0xAARRGGBB colour). Meshes are packed into up to 8 pools (4 MB data pictures, shares kept mapped); triangle lists are u32. Like kept pictures, they are only let go all at once.
 - Shaders (TGSI): one vertex shader (lights each corner: sun plus light from everywhere; haze as 2 to the -(distance / half)); two fragment shaders (colour; texture times colour, dots under half solid cut out with `KILL_IF`). One 48-float constant block a draw. Textures are kept pictures or any picture (clamped, no mipmaps yet: far textures may shimmer).
 - Test: `userland/commands/cubetest.c` (TEST ONLY, like foundrytest): a red-fronted cube, a yellow cube up right, a checkerboard cube bottom left, a blue wall behind drawn last (depth test), a 2D mark after 3D. **All dots right, twice.** 200 spinning cubes: 11 to 17 ms a frame (one draw each, each waited for). Free memory 378 MB before and after; no "Unknown opcode", "Illegal" or context errors.
+- Re-tested on step 7's batched foundry.c (8 Dec 2026): all dots right, memory the same.
+- **virgl lesson (from step 7):** instancing (GL_ARB_draw_instanced, INSTANCEID) fails on the Mac's GL and drops everything. Don't use it in 3D either: one draw per mesh.
 - Testing: `build/gpu3d/run.sh <steps.py>` (own build in `build/gpu3d/b`, throwaway `build/gpu3d/t.img`, monitor `build/m-3d.sock`); `steps-cube.py` runs cubetest twice from the serial line.
 

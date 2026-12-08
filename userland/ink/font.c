@@ -165,7 +165,35 @@ float ink_text_width(ink_font *f, float size, const char *text)
     return width;
 }
 
+static float draw_words(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text,
+                        ink_colour colour);
+
+/* Through an engine (ink.h, "Engines"), words drawn the same way again
+ * (the same font, size and words, at the same place within a dot) are
+ * asked for by a key before any letter is read, so kept words cost only
+ * a draw. */
 float ink_text(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text, ink_colour colour)
+{
+    if (!c->engine)
+        return draw_words(c, f, size, x, y, text, colour);
+    float s = (float)c->scale, px = x * s, py = y * s;
+    int ax = (int)floorf(px), ay = (int)floorf(py);
+    union { float f; u32 u; } sz = { size * s }, fx = { px - (float)ax }, fy = { py - (float)ay };
+    u64 key = ink_engine_hash((u64)(usize)f, (u64)sz.u << 32 | 0x77);
+    key = ink_engine_hash(key, (u64)fx.u << 32 | fy.u);
+    for (const u8 *t = (const u8 *)text; *t; t++)
+        key = ink_engine_hash(key, *t);
+    key |= 1;
+    if (c->engine->again(c, key, ax, ay, colour))
+        return ink_text_width(f, size, text);
+    ink_engine_words(key, ax, ay);
+    float width = draw_words(c, f, size, x, y, text, colour);
+    ink_engine_words(0, 0, 0);
+    return width;
+}
+
+static float draw_words(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text,
+                        ink_colour colour)
 {
     float scale = stbtt_ScaleForMappingEmToPixels(&f->info, size);
     ink_path *p = ink_new_path();
@@ -198,3 +226,4 @@ float ink_text(ink_canvas *c, ink_font *f, float size, float x, float y, const c
     }
     return pen - x;
 }
+

@@ -801,10 +801,20 @@ static const struct smooth *sm_get_tunnel(int mask, int dpp)
 
 /* Copy a kept picture onto the dots, its footprint's top left at point
  * (px, py), clipped. `fade` 256 is as drawn, less is see-through. */
+static bool sm_draw_gpu(const struct smooth *s, int px, int py, int fade);
+
 static void sm_blit(const struct smooth *s, int px, int py, int fade)
 {
     if (!s || !s->px || s->dpp != D)
         return;
+    if (!dots) {                         /* the panels on the GPU (oceanus.c) */
+        if (words_done)
+            words_done();
+        foundry_premultiplied(true);
+        sm_draw_gpu(s, px, py, fade);
+        foundry_premultiplied(false);
+        return;
+    }
     int x0 = ox + (px - SM_M) * D, y0 = oy + (py - SM_M) * D;
     int lx = x0 < cx0 ? cx0 : x0, ly = y0 < cy0 ? cy0 : y0;
     int hx = x0 + s->w, hy = y0 + s->h;

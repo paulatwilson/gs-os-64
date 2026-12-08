@@ -16,6 +16,10 @@ void fd2_cover(int sheet, u32 channel, const struct gs_rect *from, i32 x, i32 y,
  * dots on the target (fractions allowed). */
 void fd2_rect(float x0, float y0, float x1, float y1, u32 colour);
 
+/* Draw `from` (dots) of a picture of premultiplied dots, dot for dot,
+ * at (x, y) on the target. */
+void fd2_dots(int picture, const struct gs_rect *from, i32 x, i32 y);
+
 /* Called before each list is sent, so pictures the list draws from can
  * be sent to the GPU first. */
 void fd2_on_submit(void (*fn)(void));

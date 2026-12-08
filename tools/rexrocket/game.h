@@ -49,7 +49,9 @@ static void rr_path(const char *path, char *real, usize size)
 {
     const char *name = strrchr(path, '/');
     name = name ? name + 1 : path;
-    if (strstr(path, "/Pictures/"))
+    if (strstr(path, "/Pictures/star-"))          /* the opening's big pictures */
+        snprintf(real, size, "disk/rexrocket/pictures/%s", name + 5);
+    else if (strstr(path, "/Pictures/"))
         snprintf(real, size, "%s/%s", rr_pictures, name);
     else if (strstr(path, "/System/Fonts/"))
         snprintf(real, size, "%s/%s.ttf", rr_fonts, name);

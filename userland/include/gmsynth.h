@@ -72,6 +72,11 @@ static const struct { u8 program; struct gm_inst inst; } gm_special[] = {
     { 125, { GW_NOISE,    30,   0, 100, 200,  45, 0, 30 } },       /* helicopter: a rocket rising */
     { 126, { GW_NOISE,    60,   0, 100, 300,  40, 0, 0 } },        /* applause: a hiss */
     { 127, { GW_PULSE25,   1, 160,   0,  20,  85, 0, -120 } },     /* gunshot: a laser zap */
+    /* Plucked and blown, as their names say (Ratbags' mood music): */
+    { 10,  { GW_SINE,      1, 900,   0, 500, 100, 1, 0 } },        /* music box: a high ting, long */
+    { 32,  { GW_TRIANGLE,  2, 500,   0, 120, 100, 0, 0 } },        /* acoustic bass: plucked, not bowed */
+    { 45,  { GW_TRIANGLE,  1, 220,   0,  80, 100, 0, 0 } },        /* pizzicato strings: a pluck */
+    { 71,  { GW_PULSE50,  30,   0, 100, 100,  55, 0, 0 } },        /* clarinet: square, its odd partials */
 };
 
 /* The drums, by note (35 to 81): a wave, a note (for noise, how bright),

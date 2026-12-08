@@ -1,33 +1,55 @@
-/* Ratbags: sound, through Music Shop only. The theme, "Tiptoe Heist", is
- * a MIDI file, Music/Theme.mid in the package (disk/ratbags/music), which
- * Music Shop plays (common/theme.h); the jingles and effects are the
- * game's own chip, with the shared player (common/chiptune.h). */
-#include "../common/chiptune.h"
+/* Ratbags: sound, through Music Shop only.
+ *
+ * Music: MIDI files in the package's Music folder (disk/ratbags/music),
+ * played by Music Shop (common/theme.h). The title has the theme,
+ * "Tiptoe Heist"; each house has a soft mood piece under the play, by
+ * what kind of house it is (house_music).
+ *
+ * Effects and jingles: WAV files in the package's Sounds folder, built
+ * by tools/build-sounds.py from their recipes in sounds/ratbags/: plucks,
+ * bells, squeaks, crunches, a slide whistle, a cat. Music Shop mixes up
+ * to eight of them at once, over the music. */
 #include "../common/theme.h"
-#include "score.h"
 
-#define FX(name) chip_effect(rb_sfx_##name, CHIP_COUNT(rb_sfx_##name))
-#define JINGLE(name) chip_jingle(rb_jingle_##name, CHIP_COUNT(rb_jingle_##name), 0, 80)
+static const char *const house_music[6] = {
+    "Larder",                           /* 1 The Larder: tiptoe on the shelves */
+    "Wiring",                           /* 2 Copper Run: humming copper */
+    "Creep",                            /* 3 The Stud Wall: creeping along */
+    "Wiring",                           /* 4 Live Wiring */
+    "Creep",                            /* 5 Trapdoors */
+    "Attic",                            /* 6 The Attic: a music box under the rafters */
+};
 
-/* The waves into the chip (again when the game comes back to the front). */
+static char sounds_at[200];
+
+static void play(const char *name)
+{
+    char path[240];
+    snprintf(path, sizeof path, "%s/%s.wav", sounds_at, name);
+    gs_play_sound(path, NULL);
+}
+#define FX(name) play(#name)
+#define JINGLE(name) play("jingle-" #name)
+
 static void audio_init(void)
 {
-    chip_start();
-    chip_tune(NULL, 0, RB_TICK_MS);     /* no parts: the jingles' tick */
-    if (!game_theme.path[0] && game_theme.state == THEME_STOPPED)
-        theme_start("Ratbags");
+    struct gs_volume_info volume;
+    gs_volume(&volume);
+    snprintf(sounds_at, sizeof sounds_at, "/%s/Apps/Games/Ratbags/Sounds", volume.name);
 }
 
-/* The effects and jingles stop, and the theme starts again from the top
- * when it's next wanted (caught, cleared, a new house). */
+/* Everything stops: effects, jingles and music. The music starts again
+ * from the top when it's next wanted (caught, cleared, a new house). */
 static void silence(void)
 {
-    chip_silence();
     theme_stop();
+    gs_sound_quiet();
 }
 
-static void audio_tick(u64 now, bool music)
+/* Every frame: the song for where we are (the title's, or this house's),
+ * playing or held. */
+static void audio_tick(bool title_scene, int house, bool music)
 {
-    chip_tick(now, false);
+    theme_pick("Ratbags", title_scene || house < 1 || house > 6 ? "Theme" : house_music[house - 1]);
     theme_wanted(music);
 }

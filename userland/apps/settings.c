@@ -17,12 +17,18 @@
  * Settings.ini (settings.h), which only you can read. Apps changes each
  * app's own package.info, so it's for everyone; anyone may look, and
  * only those with U on an app's package.info (its owner and admins, by
- * default) may change it. A change is saved
- * as soon as it's made, as on a Mac; the shell picks up the colour at
- * its next prompt, and the start mode counts from your next login.
+ * default) may change it.
+ *
+ * Your own settings wait for Save (the button, or ^S; Paul, 8 Dec 2026):
+ * nothing is written, and the window server isn't told, until then.
+ * Closing or quitting with changes not saved asks Save, Don't Save or
+ * Cancel, as GS Edit does. Apps changes the shared package.info files
+ * at once, as before (its bigger changes ask first). Once saved, the
+ * shell picks up the colour at its next prompt, and the start mode
+ * counts from your next login.
  *
  * Keys: Up and Down choose a panel; Return, Right or Tab go into it;
- * Shift-Tab comes back out. ^Q quits. */
+ * Shift-Tab comes back out. ^S saves, ^Q quits. */
 
 #include "toolbox.h"
 #include "settings.h"
@@ -43,7 +49,7 @@ static const char *const panel_names[PANELS] = { "Appearance", "Desktop", "Graph
 static gs_settings *cfg;
 static tb_window *win;
 static tb_menu *file_menu;
-static int close_item, quit_item;
+static int save_item, close_item, quit_item;
 static tb_control *sidebar;
 
 /* Each panel's controls, so the panel can be shown or hidden. */
@@ -61,6 +67,7 @@ static tb_control *types_list, *type_colour_radio, *defaults_button;
 static tb_control *apps_list, *apps_status, *runs_list, *remove_button, *open_button, *owner_button;
 static tb_control *people_popup, *add_person_button, *groups_popup, *add_group_button;
 static tb_control *rights_label, *apps_note;
+static tb_control *save_button;
 
 /* ---- Building the panels ---- */
 
@@ -536,16 +543,52 @@ static void show_panel(int panel)
 
 /* ---- Saving ---- */
 
-static void save(void)
+static bool unsaved;                     /* changes not written yet */
+static bool tell_ws;                     /* among them, ones the window server shows */
+
+/* Save and its menu item: greyed with nothing to save. Try It Now too
+ * is greyed while there are changes, as it shows the saved saver. */
+static void mark(bool changes)
 {
+    unsaved = changes;
+    tb_enable(save_button, changes);
+    tb_set_item(file_menu, save_item, changes ? 0 : TB_ITEM_DISABLED);
+    tb_enable(try_button, !changes && tb_get_value(saver_popup) > 0);
+}
+
+/* True if it was saved. */
+static bool save(void)
+{
+    if (!unsaved)
+        return true;
     int err = gs_settings_save(cfg);
-    if (err == GS_ERR_BAD_FILE)
+    if (err == GS_ERR_BAD_FILE) {
         tb_alert(TB_STOP, "Your settings file couldn't be read, so it wasn't changed.", "OK");
-    else if (err != GS_OK) {
+        return false;
+    }
+    if (err != GS_OK) {
         char m[200];
         snprintf(m, sizeof(m), "Your settings couldn't be saved: %s.", gs_error_text(err));
         tb_alert(TB_STOP, m, "OK");
+        return false;
     }
+    if (tell_ws)
+        tell_window_server(WINDOWSERVER_SETTINGS);
+    tell_ws = false;
+    mark(false);
+    return true;
+}
+
+/* Before closing or quitting: true if it's all right to go (saved, or
+ * not wanted). Cancel is last, so Return keeps you here. */
+static bool ask_save(void)
+{
+    if (!unsaved)
+        return true;
+    int b = tb_alert(TB_CAUTION, "Save the changes to your settings?", "Save|Don't Save|Cancel");
+    if (b == 0)
+        return save();
+    return b == 1;
 }
 
 static void changed(tb_control *c)
@@ -569,9 +612,8 @@ static void changed(tb_control *c)
             gs_settings_set_number(cfg, GS_SET_SAVER_AFTER, after_minutes[i]);
         else
             return;
-        save();
-        tell_window_server(WINDOWSERVER_SETTINGS);
-        tb_enable(try_button, tb_get_value(saver_popup) > 0);     /* nothing to try with None */
+        tell_ws = true;
+        mark(true);
         return;
     } else if (c == gpu_check || c == times_check) {
         bool on = tb_get_value(c) != 0;
@@ -582,8 +624,11 @@ static void changed(tb_control *c)
             return;
         }
         gs_settings_set_on(cfg, c == gpu_check ? GS_SET_DRAW_WITH_GPU : GS_SET_FRAME_TIMES, on);
+        tell_ws = true;
+        mark(true);
+        return;
+    } else if (c == save_button) {
         save();
-        tell_window_server(WINDOWSERVER_SETTINGS);
         return;
     } else if (c == try_button) {
         tell_window_server(WINDOWSERVER_SAVER_NOW);
@@ -600,7 +645,7 @@ static void changed(tb_control *c)
             gs_settings_set_file_colour(cfg, gs_file_types[i], gs_file_colour_default(gs_file_types[i]));
     } else
         return;
-    save();
+    mark(true);
     if (c == type_colour_radio || c == defaults_button)
         show_file_colours();
     update();
@@ -612,9 +657,10 @@ static void make_window(void)
 {
     win = tb_new_window("System Settings", 0, 0, TB_WINDOW_CLOSE);
     tb_set_info(win, "Your own settings: other people have theirs.");
-    tb_set_key_bar(win, "Up Down  Panels   Tab  Into a panel   ^Q Quit");
+    tb_set_key_bar(win, "Up Down  Panels   Tab  Into a panel   ^S Save   ^Q Quit");
 
     file_menu = tb_new_menu("File");
+    save_item = tb_add_item(file_menu, "Save", 'S', TB_ITEM_DISABLED);
     close_item = tb_add_item(file_menu, "Close", 'W', 0);
     tb_add_separator(file_menu);
     quit_item = tb_add_item(file_menu, "Quit", 'Q', 0);
@@ -629,6 +675,8 @@ static void make_window(void)
     /* A line between the sidebar and the panel. */
     for (int r = 0; r < WINDOW_ROWS; r++)
         tb_set_colour(tb_new_label(win, r, SIDEBAR_COLS + 2, 1, "\xe2\x94\x82"), TB_DARK_GREY);  /* │ */
+
+    save_button = tb_new_button(win, TB_BUTTON_ROW, 0, "Save", 0);
 }
 
 int main(void)
@@ -660,6 +708,7 @@ int main(void)
     build_file_colours();
     build_apps();
     show_panel(PANEL_APPEARANCE);
+    mark(false);
     tb_show_window(win);
     tb_focus(sidebar);
 
@@ -692,12 +741,20 @@ int main(void)
                 tb_focus(panel_first[shown]);
             break;
         case TB_EVENT_MENU:
-            if (e.item == close_item || e.item == quit_item)
+            if (e.item == save_item)
+                save();
+            else if ((e.item == close_item || e.item == quit_item) && ask_save())
                 tb_quit();
             break;
         case TB_EVENT_CLOSE:
-        case TB_EVENT_QUIT:
-            tb_quit();          /* nothing to ask: every change is saved already */
+            if (ask_save())
+                tb_quit();
+            break;
+        case TB_EVENT_QUIT:     /* logout or shutdown: Cancel calls it off */
+            if (ask_save())
+                tb_quit();
+            else
+                tb_cancel_quit();
             break;
         }
     }

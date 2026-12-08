@@ -4,6 +4,7 @@
 #include "gs.h"
 #include "ink.h"
 #include "foundry.h"
+#include "math.h"
 #include "toolbox.h"
 #include "ratbags/audio.h"
 #include "common/letters.h"
@@ -18,9 +19,9 @@ struct actor {
 };
 static struct actor mouse, rats[MAX_RATS];
 static int rat_count, house, theme, score, lives, checkpoint, next_life, wedges, total;
-static int scene_time, cat_timer, cat_phase, cat_hide, command_key, zoom;
+static int scene_time, cat_timer, cat_phase, cat_hide, command_key;
 static u32 elapsed;
-static bool paused, music;
+static bool paused, music = true;     /* music: the mood music in play (M) */
 static enum scene scene;
 static char title[64], tiles[CELLS], message[64];
 static bool cheese[CELLS];
@@ -168,6 +169,13 @@ static void move(struct actor *a, int q, enum motion motion)
     int dx = q % COLS - a->from % COLS;
     if (dx)
         a->face = dx > 0 ? 1 : -1;
+    if (a == &mouse && scene == RAID) {
+        static bool left;                /* which paw: the two steps differ a little */
+        if (motion == WALK)
+            play((left = !left) ? "step1" : "step2");
+        else if (motion == CLIMB)
+            FX(rung);
+    }
     a->remaining = a->travel = motion == DROP ? 133
                                : a == &mouse  ? (motion == WALK ? 200 : 238)
                                               : (motion == WALK ? 294 : 333);
@@ -419,6 +427,7 @@ static void tick(int dt)
                     continue;
                 cat_phase = 1;
                 cat_timer = 3000;
+                FX(warn);
                 cat_hide = q;
                 break;
             }
@@ -427,6 +436,7 @@ static void tick(int dt)
         } else if (cat_phase == 1) {
             cat_phase = 2;
             cat_timer = 1800;
+            FX(cat);
         } else {
             cat_phase = 0;
             cat_timer = 14000 + random_below(12000);
@@ -481,7 +491,7 @@ static struct {
     foundry_kept k[2];
     bool kept[2];                      /* on the GPU */
 } looks[LOOKS];
-static int drawn_at;                   /* dots per game point the pictures are drawn at */
+static float drawn_at;                 /* dots per game point the pictures are drawn at */
 static bool pictures_ok;
 static char bad_picture[48];
 
@@ -525,12 +535,26 @@ static bool load_pictures(void)
 }
 
 /* Where drawing goes: the GPU (in paint_gpu), or Ink into a canvas (the
- * window, or one of paint_gpu's layers). s: dots per game point. */
+ * window, or one of paint_gpu's layers). The game's 448 by 272 points are
+ * fitted into the window whatever its size (zoomed, full screen), keeping
+ * their shape, centred, with black round them: s is dots per game point,
+ * and (ox, oy) the dot where the game's top left is. */
 static struct {
     bool gpu, fresh;
     ink_canvas *c;
-    int s;
+    float s;
+    int ox, oy, scale;                 /* scale: the window's dots per Ink point */
 } d;
+enum { GAME_W = 448, GAME_H = 272 };
+static int dot_x(int x) { return d.ox + (int)floorf((float)x * d.s + 0.5f); }
+static int dot_y(int y) { return d.oy + (int)floorf((float)y * d.s + 0.5f); }
+static void fit(int width, int height, int scale)
+{
+    d.s = (float)width / GAME_W < (float)height / GAME_H ? (float)width / GAME_W : (float)height / GAME_H;
+    d.ox = (width - (int)floorf(GAME_W * d.s + 0.5f)) / 2;
+    d.oy = (height - (int)floorf(GAME_H * d.s + 0.5f)) / 2;
+    d.scale = scale;
+}
 static tb_layer *ground, *bar, *top;
 static bool bar_stale = true;          /* the bar layer must be drawn again (new layers) */
 static bool short_of_room;             /* a picture wouldn't fit on the GPU: Ink draws it all */
@@ -556,7 +580,7 @@ static u32 *drawn(int id, int flip)
     }
     if (looks[id].px[flip] || !looks[id].pic)
         return looks[id].px[flip];
-    int w = (int)(looks[id].w * (float)d.s + 0.5f), h = (int)(looks[id].h * (float)d.s + 0.5f);
+    int w = (int)ceilf(looks[id].w * d.s), h = (int)ceilf(looks[id].h * d.s);
     u32 *px = calloc((usize)w * (usize)h, 4);
     if (!px)
         return NULL;
@@ -625,10 +649,15 @@ static void copy_over(const u32 *px, int w, int h, int x, int y, bool solid)
 
 static void rect(int x, int y, int w, int h, u32 c)
 {
+    int x0 = dot_x(x), y0 = dot_y(y), x1 = dot_x(x + w), y1 = dot_y(y + h);
+    if (x1 <= x0 || y1 <= y0)
+        return;
     if (d.gpu)
-        foundry_fill(&(struct gs_rect){(u32)(x * d.s), (u32)(y * d.s), (u32)(w * d.s), (u32)(h * d.s)}, 0xff000000u | c);
-    else
-        ink_rect(d.c, (float)(x * zoom), (float)(y * zoom), (float)(w * zoom), (float)(h * zoom), INK_HEX(c));
+        foundry_fill(&(struct gs_rect){(u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0)}, 0xff000000u | c);
+    else {
+        float k = (float)d.scale;
+        ink_rect(d.c, (float)x0 / k, (float)y0 / k, (float)(x1 - x0) / k, (float)(y1 - y0) / k, INK_HEX(c));
+    }
 }
 static void pic(int id, int x, int y, bool flip)
 {
@@ -637,7 +666,7 @@ static void pic(int id, int x, int y, bool flip)
         return;
     int w = looks[id].dw, h = looks[id].dh;
     if (!d.gpu) {
-        copy_over(px, w, h, x * d.s, y * d.s, false);
+        copy_over(px, w, h, dot_x(x), dot_y(y), false);
         return;
     }
     if (!looks[id].kept[flip]) {
@@ -651,7 +680,10 @@ static void pic(int id, int x, int y, bool flip)
         foundry_kept_done(&looks[id].k[flip]);
         looks[id].kept[flip] = true;
     }
-    foundry_draw_kept(&looks[id].k[flip], &(struct gs_rect){(u32)(x * d.s), (u32)(y * d.s), (u32)w, (u32)h}, 1.0f);
+    /* Its edges on the same dots as the tiles beside it (it may stretch a dot). */
+    int x0 = dot_x(x), y0 = dot_y(y);
+    int x1 = dot_x(x + (int)looks[id].w), y1 = dot_y(y + (int)looks[id].h);
+    foundry_draw_kept(&looks[id].k[flip], &(struct gs_rect){(u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0)}, 1.0f);
 }
 
 /* Draw into a layer with Ink, then stack it (paint_gpu only). */
@@ -675,17 +707,18 @@ static void stack(tb_layer *l)
 static void backdrop(int id)
 {
     static int in_ground = -1;
+    static float ground_s;
     u32 *px = drawn(id, 0);
     if (!px)
         return;
     if (!d.gpu) {
-        copy_over(px, looks[id].dw, looks[id].dh, 0, 0, true);
+        copy_over(px, looks[id].dw, looks[id].dh, d.ox, d.oy, true);
         return;
     }
-    if (d.fresh || in_ground != id * 64 + d.s) {
+    if (d.fresh || in_ground != id || ground_s != d.s) {
         into(ground);
-        copy_over(px, looks[id].dw, looks[id].dh, 0, 0, true);
-        in_ground = id * 64 + d.s;
+        copy_over(px, looks[id].dw, looks[id].dh, d.ox, d.oy, true);
+        in_ground = id, ground_s = d.s;
         stack(ground);
     } else
         tb_draw_layer(ground, 1.0f);
@@ -923,8 +956,21 @@ static void paint(ink_canvas *c)
 {
     d.gpu = false;
     d.c = c;
-    d.s = zoom * c->scale;
+    fit(c->width, c->height, c->scale);
     draw();
+    /* Black round the game: anything drawn past its edges goes too. */
+    int x1 = dot_x(GAME_W), y1 = dot_y(GAME_H);
+    for (int y = 0; y < c->height; y++) {
+        u32 *row = c->pixels + (usize)y * (usize)c->stride;
+        for (int x = 0; x < c->width; x++)
+            if (y < d.oy || y >= y1 || x < d.ox || x >= x1)
+                row[x] = 0xff000000;
+            else
+                x = x1 - 1;            /* skip the game's own dots */
+    }
+    c->changed_x0 = c->changed_y0 = 0;
+    c->changed_x1 = c->width;
+    c->changed_y1 = c->height;
 }
 
 /* With the GPU: the same picture, through Foundry. If a picture wouldn't
@@ -936,13 +982,13 @@ static void paint_gpu(const struct tb_gpu_frame *f)
         int x, y, w, h;
         ink_take_changed(tb_layer_canvas(all[i]), &x, &y, &w, &h);
     }
-    d.s = zoom * (int)f->scale;
+    fit((int)f->width, (int)f->height, (int)f->scale);
     d.fresh = f->fresh;
     if (f->fresh)
         bar_stale = true;
     foundry_fill(&(struct gs_rect){0, 0, f->width, f->height}, 0xff000000);
     foundry_premultiplied(true);       /* kept pictures and layers: Ink drew them on clear dots */
-    foundry_clip(&(struct gs_rect){0, 0, (u32)(448 * d.s), (u32)(272 * d.s)});
+    foundry_clip(&(struct gs_rect){(u32)d.ox, (u32)d.oy, (u32)(dot_x(GAME_W) - d.ox), (u32)(dot_y(GAME_H) - d.oy)});
     if (short_of_room) {
         into(top);
         draw();
@@ -966,7 +1012,6 @@ static void input(int k)
     if (k == 'p' && scene == RAID) {
         paused = !paused;
         command_key = 0;
-        chip_silence();
         theme_wanted(!paused && music);  /* held while paused, then on from there */
         return;
     }
@@ -997,11 +1042,11 @@ int main(void)
         return 1;
     }
     struct gs_screen_info screen;
-    zoom = gs_display_size(&screen) == GS_OK && screen.scale && screen.width / screen.scale >= 960 &&
+    int zoom = gs_display_size(&screen) == GS_OK && screen.scale && screen.width / screen.scale >= 960 &&
                    screen.height / screen.scale >= 640
                ? 2
                : 1;
-    window = tb_new_window("Ratbags", 17 * zoom - 2, 56 * zoom - 4, TB_WINDOW_CLOSE | TB_WINDOW_FIXED_SIZE);
+    window = tb_new_window("Ratbags", 17 * zoom - 2, 56 * zoom - 4, TB_WINDOW_CLOSE);   /* zoom and full screen: the game fits */
     if (!window) {
         tb_end();
         return 1;
@@ -1073,8 +1118,7 @@ int main(void)
         last = now;
         if (tb_window_background(window)) {
             if (!background) {
-                chip_silence();          /* the effects stop; the theme is held */
-                theme_wanted(false);
+                theme_wanted(false);     /* held; the effects are short, and ring out */
                 command_key = 0;
                 background = true;
             }
@@ -1085,7 +1129,7 @@ int main(void)
         background = false;
         if (!paused) {
             tick(delta > 100 ? 100 : (int)delta);
-            audio_tick(now, scene == TITLE || (music && scene == RAID));
+            audio_tick(scene == TITLE, house, scene == TITLE || (music && scene == RAID));
         }
         tb_redraw_window(window);
     }

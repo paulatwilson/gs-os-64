@@ -4,14 +4,16 @@
  * virgl_protocol.h). The Pi's language will be a second part beside it.
  *
  * How it draws (GPU step 7, 8 Dec 2026). Every 2D shape is one
- * rectangle: four corners drawn as a strip of two triangles. There are
+ * rectangle: two triangles. There are
  * no vertex buffers: the vertex shader works out each corner from its
  * number (0 to 3), and each rectangle's numbers (where, which part of
  * the source, colour, ...) travel in the command list as the vertex
  * shader's constants, 5 sets of 4 a rectangle. Rectangles drawn one
  * after another with the same shader, picture, sampler and blending are
  * a batch: up to BATCH of them go in one constant buffer and one draw
- * ("instances": the shader picks its rectangle by the instance number).
+ * of two triangles each (6 corners: the shader finds its rectangle as
+ * the corner's number / 6). Not instancing: QEMU's virgl on the Mac
+ * asks the Mac's OpenGL for an extension it hasn't got.
  * A batch is sent when the next rectangle needs something else, when
  * it's full, and before anything else goes into the list, so the order
  * stays the order the program drew in.
@@ -40,7 +42,7 @@
 #include "math.h"
 
 /* ---- virgl's numbers (the shared ones are in foundry_private.h) ---- */
-#define PRIM_TRIANGLE_STRIP  5
+#define PRIM_TRIANGLES       4
 #define VIRGL_BGRA           1
 #define VIRGL_BGRX           2
 #define BLEND_ONE            0x01
@@ -69,7 +71,9 @@ enum { H_VS = 1, H_FS_FILL, H_FS_PICTURE, H_BLEND, H_DSA, H_RASTER, H_VE, H_SHAR
  *   2  the part of the source: u0, v0, u1, v1 (0 to 1)
  *   3  A, for the fragment shader (a colour, or opacity and so on)
  *   4  B, the same
- * Corner n is at fx = bit 0, fy = bit 1 of n: the middle, plus (2 fx -
+ * Corner number v is rectangle v / 6's corner c: v mod 6 is 0 1 2 (a
+ * triangle) then 3 4 5, which are c = 1 2 3 (the other). Corner c is
+ * at fx = bit 0, fy = bit 1 of c: the middle, plus (2 fx -
  * 1) times the x side, plus (2 fy - 1) times the y side (so turned
  * rectangles are no different). Out: GENERIC[0] the source spot,
  * GENERIC[1] the spot in the rectangle in dots from its top left,
@@ -79,7 +83,6 @@ enum { H_VS = 1, H_FS_FILL, H_FS_PICTURE, H_BLEND, H_DSA, H_RASTER, H_VE, H_SHAR
 static const char vs_text[] =
     "VERT\n"
     "DCL SV[0], VERTEXID\n"
-    "DCL SV[1], INSTANCEID\n"
     "DCL OUT[0], POSITION\n"
     "DCL OUT[1], GENERIC[0]\n"
     "DCL OUT[2], GENERIC[1]\n"
@@ -88,30 +91,36 @@ static const char vs_text[] =
     "DCL CONST[0.." STR(239) "]\n"
     "DCL ADDR[0]\n"
     "DCL TEMP[0..4]\n"
-    "IMM[0] UINT32 {1, 5, 0, 0}\n"
+    "IMM[0] UINT32 {6, 5, 0, 0}\n"
     "IMM[1] FLT32 {0.0000, 1.0000, 2.0000, -1.0000}\n"
-    "  0: AND TEMP[0].x, SV[0].xxxx, IMM[0].xxxx\n"
-    "  1: USHR TEMP[0].y, SV[0].xxxx, IMM[0].xxxx\n"
-    "  2: U2F TEMP[0].xy, TEMP[0].xyyy\n"                              /* f */
-    "  3: UMUL TEMP[0].z, SV[1].xxxx, IMM[0].yyyy\n"
-    "  4: UARL ADDR[0].x, TEMP[0].zzzz\n"
-    "  5: MOV TEMP[1], CONST[ADDR[0].x]\n"
-    "  6: MOV TEMP[2], CONST[ADDR[0].x+1]\n"
-    "  7: MAD TEMP[3].xy, TEMP[0].xyyy, IMM[1].zzzz, IMM[1].wwww\n"    /* 2 f - 1 */
-    "  8: MAD TEMP[4].xy, TEMP[3].xxxx, TEMP[1].zwww, TEMP[1].xyyy\n"
-    "  9: MAD TEMP[4].xy, TEMP[3].yyyy, TEMP[2].xyyy, TEMP[4].xyyy\n"
-    " 10: MOV TEMP[4].zw, IMM[1].xxxy\n"
-    " 11: MOV OUT[0], TEMP[4]\n"
-    " 12: MOV TEMP[1], CONST[ADDR[0].x+2]\n"
-    " 13: LRP TEMP[3].x, TEMP[0].xxxx, TEMP[1].zzzz, TEMP[1].xxxx\n"
-    " 14: LRP TEMP[3].y, TEMP[0].yyyy, TEMP[1].wwww, TEMP[1].yyyy\n"
-    " 15: MOV TEMP[3].zw, IMM[1].xxxy\n"
-    " 16: MOV OUT[1], TEMP[3]\n"
-    " 17: MUL TEMP[3].xy, TEMP[0].xyyy, TEMP[2].zwww\n"
-    " 18: MOV OUT[2], TEMP[3]\n"
-    " 19: MOV OUT[3], CONST[ADDR[0].x+3]\n"
-    " 20: MOV OUT[4], CONST[ADDR[0].x+4]\n"
-    " 21: END\n";
+    "IMM[2] FLT32 {3.0000, -2.0000, 0.5000, 0.0000}\n"
+    "  0: UDIV TEMP[0].z, SV[0].xxxx, IMM[0].xxxx\n"                  /* the rectangle */
+    "  1: UMOD TEMP[0].w, SV[0].xxxx, IMM[0].xxxx\n"                  /* its corner, 0 to 5 */
+    "  2: U2F TEMP[0].w, TEMP[0].wwww\n"
+    "  3: SGE TEMP[1].x, TEMP[0].wwww, IMM[2].xxxx\n"
+    "  4: MAD TEMP[0].w, TEMP[1].xxxx, IMM[2].yyyy, TEMP[0].wwww\n"   /* 0 1 2, then 1 2 3 */
+    "  5: MUL TEMP[1].x, TEMP[0].wwww, IMM[2].zzzz\n"
+    "  6: FLR TEMP[0].y, TEMP[1].xxxx\n"                              /* fy */
+    "  7: MAD TEMP[0].x, TEMP[0].yyyy, IMM[2].yyyy, TEMP[0].wwww\n"   /* fx */
+    "  8: UMUL TEMP[0].z, TEMP[0].zzzz, IMM[0].yyyy\n"
+    "  9: UARL ADDR[0].x, TEMP[0].zzzz\n"
+    " 10: MOV TEMP[1], CONST[ADDR[0].x]\n"
+    " 11: MOV TEMP[2], CONST[ADDR[0].x+1]\n"
+    " 12: MAD TEMP[3].xy, TEMP[0].xyyy, IMM[1].zzzz, IMM[1].wwww\n"    /* 2 f - 1 */
+    " 13: MAD TEMP[4].xy, TEMP[3].xxxx, TEMP[1].zwww, TEMP[1].xyyy\n"
+    " 14: MAD TEMP[4].xy, TEMP[3].yyyy, TEMP[2].xyyy, TEMP[4].xyyy\n"
+    " 15: MOV TEMP[4].zw, IMM[1].xxxy\n"
+    " 16: MOV OUT[0], TEMP[4]\n"
+    " 17: MOV TEMP[1], CONST[ADDR[0].x+2]\n"
+    " 18: LRP TEMP[3].x, TEMP[0].xxxx, TEMP[1].zzzz, TEMP[1].xxxx\n"
+    " 19: LRP TEMP[3].y, TEMP[0].yyyy, TEMP[1].wwww, TEMP[1].yyyy\n"
+    " 20: MOV TEMP[3].zw, IMM[1].xxxy\n"
+    " 21: MOV OUT[1], TEMP[3]\n"
+    " 22: MUL TEMP[3].xy, TEMP[0].xyyy, TEMP[2].zwww\n"
+    " 23: MOV OUT[2], TEMP[3]\n"
+    " 24: MOV OUT[3], CONST[ADDR[0].x+3]\n"
+    " 25: MOV OUT[4], CONST[ADDR[0].x+4]\n"
+    " 26: END\n";
 _Static_assert(BATCH * PER - 1 == 239, "the vertex shader's CONST range");
 
 #define FS_HEAD \
@@ -602,16 +611,16 @@ static void emit(void)
     n += words;
     list[n++] = CMD(CCMD_DRAW_VBO, 0, 12);
     list[n++] = 0;                       /* first corner */
-    list[n++] = 4;                       /* corners */
-    list[n++] = PRIM_TRIANGLE_STRIP;
+    list[n++] = 6 * count;               /* corners: two triangles a rectangle */
+    list[n++] = PRIM_TRIANGLES;
     list[n++] = 0;                       /* not indexed */
-    list[n++] = count;                   /* copies: one a rectangle */
+    list[n++] = 1;                       /* one copy */
     list[n++] = 0;
     list[n++] = 0;
     list[n++] = 0;
     list[n++] = 0;
     list[n++] = 0;                       /* lowest corner number */
-    list[n++] = 3;                       /* highest */
+    list[n++] = 6 * count - 1;           /* highest */
     list[n++] = 0;
 }
 
@@ -800,6 +809,22 @@ void fd2_rect(float x0, float y0, float x1, float y1, u32 colour)
     set4(d + 8, 0, 0, 1, 1);
     colour4(d + 12, colour, true);
     set4(d + 16, x0 - l, y0 - t, x1 - l, y1 - t);
+}
+
+void fd2_dots(int pic, const struct gs_rect *from, i32 x, i32 y)
+{
+    u32 pw, ph, view;
+    if (!target || !from || !(view = fd_view(pic, &pw, &ph)))
+        return;
+    bool was = smooth;
+    smooth = false;                      /* dot for dot */
+    float *d = add(H_FS_PICTURE, view, H_BLEND_PRE);
+    smooth = was;
+    place(d, (float)x, (float)y, from->width, from->height, 0);
+    float w = pw, h = ph;
+    set4(d + 8, from->x / w, from->y / h, (from->x + from->width) / w, (from->y + from->height) / h);
+    set4(d + 12, 1, 1, 0, 0);            /* solid as they are, premultiplied */
+    set4(d + 16, 0, 0, 0, 0);
 }
 
 void fd2_on_submit(void (*fn)(void))

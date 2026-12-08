@@ -10,4 +10,9 @@
  * font"). */
 const char *ink_check_font(const u8 *data, u64 length, u32 *glyphs);
 
+/* Words through an engine (ink.c): mixing a hash, and the key (and the
+ * dot it's seen from) for the fill that ink_text does next; 0 after. */
+u64  ink_engine_hash(u64 h, u64 v);
+void ink_engine_words(u64 key, int ax, int ay);
+
 #endif

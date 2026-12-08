@@ -31,15 +31,45 @@ typedef u32 ink_colour;
 #define INK_HEX(hex)      ((ink_colour)(0xff000000u | (u32)(hex)))
 
 /* A picture to draw into: the screen, or later a window. */
+typedef struct ink_engine ink_engine;
 typedef struct ink_canvas {
-    u32  *pixels;            /* the top-left dot */
+    u32  *pixels;            /* the top-left dot (NULL on an engine's canvas) */
     int   width, height;     /* in dots */
     int   stride;            /* dots from the start of one row to the next */
     int   scale;             /* dots per point: 1, or 2 at 4K */
     int   changed_x0, changed_y0, changed_x1, changed_y1;   /* in dots; x1 <= x0 means nothing */
+    const ink_engine *engine;   /* NULL: Ink draws the dots itself (ink_canvas_init) */
 } ink_canvas;
 
 void ink_canvas_init(ink_canvas *c, u32 *pixels, int width, int height, int stride, int scale);
+
+/* ---- Engines: Ink drawing somewhere other than dots in memory ----
+ * A canvas with an engine has no dots. Ink still works out how much of
+ * each dot a shape covers (so the result is the same as in memory), and
+ * the engine mixes it in: Foundry's engine with the GPU (Ink's GPU
+ * engine, docs/gpu-spec.md). Drawing goes to the engine in the order
+ * it's called. On such a canvas ink_dim does nothing (it reads dots).
+ * Programs don't make engines: they get a canvas from Foundry or the
+ * Toolbox (tb_gpu_frame's `ink`). */
+struct ink_engine {
+    /* A rectangle with smooth edges, x0 to x1 and y0 to y1 in dots. */
+    void (*rect)(ink_canvas *c, float x0, float y0, float x1, float y1, ink_colour colour);
+    /* A shape Ink has drawn before, known by `key` (a hash of its outline
+     * or its words, as seen from the dot (ax, ay)): true if the engine
+     * still has it and drew it, at the same place from (ax, ay). Colour
+     * 0: dots already coloured (below). */
+    bool (*again)(ink_canvas *c, u64 key, int ax, int ay, ink_colour colour);
+    /* A shape's cover: how much of each dot it covers (0 to 255), w by
+     * h dots at (x, y), `row` bytes from one row to the next. The engine
+     * may keep it as `key` (0: don't), seen from (ax, ay). */
+    void (*cover)(ink_canvas *c, u64 key, int ax, int ay, int x, int y, int w, int h,
+                  const u8 *cover, int row, ink_colour colour);
+    /* Dots already mixed with their cover (a gradient), premultiplied
+     * (as Ink draws onto clear dots), w by h at (x, y), `row` dots from
+     * one row to the next. Kept as for cover. */
+    void (*dots)(ink_canvas *c, u64 key, int ax, int ay, int x, int y, int w, int h,
+                 const u32 *dots, int row);
+};
 /* The canvas's size in points. */
 float ink_width(const ink_canvas *c);
 float ink_height(const ink_canvas *c);

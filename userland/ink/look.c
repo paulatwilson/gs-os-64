@@ -67,6 +67,8 @@ out:
  * the colours stay true all the way. */
 void ink_dim(ink_canvas *c, const u32 *was, ink_colour toward, int keep)
 {
+    if (c->engine)
+        return;                          /* no dots to read */
     if (keep < 0) keep = 0;
     if (keep > 256) keep = 256;
     u32 k = (u32)keep, rest = 256 - k;

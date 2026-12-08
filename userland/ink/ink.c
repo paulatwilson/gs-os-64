@@ -39,6 +39,7 @@ void ink_canvas_init(ink_canvas *c, u32 *pixels, int width, int height, int stri
     c->stride = stride;
     c->scale = scale > 0 ? scale : 1;
     c->changed_x0 = c->changed_y0 = c->changed_x1 = c->changed_y1 = 0;
+    c->engine = NULL;
 }
 
 float ink_width(const ink_canvas *c)  { return (float)c->width / c->scale; }
@@ -91,6 +92,12 @@ static inline u32 mix(u32 dst, u32 src, float amount)
 
 void ink_fill(ink_canvas *c, ink_colour colour)
 {
+    if (c->engine) {
+        if (colour >> 24)
+            c->engine->rect(c, 0, 0, (float)c->width, (float)c->height, colour);
+        mark_changed(c, 0, 0, c->width, c->height);
+        return;
+    }
     for (int y = 0; y < c->height; y++) {
         u32 *row = c->pixels + (u64)y * c->stride;
         if ((colour >> 24) == 0xff) {
@@ -688,6 +695,145 @@ static ink_colour shade_at(const struct shading *sh, int x, int y)
     return sh->shade[i < 0 ? 0 : i >= SHADES ? SHADES - 1 : i];
 }
 
+/* ---- Filling through an engine (ink_engine, in ink.h) ----
+ * The same cover as fill() works out, but kept as bytes (0 to 255) and
+ * handed to the engine, which mixes it in. Before working it out, the
+ * engine is asked whether it has the same shape already: the key is a
+ * hash of every outline's points as the rasteriser will see them (in
+ * dots from the box's corner), so the same shape in the same place
+ * within a dot, anywhere on the canvas, has the same key. A gradient's
+ * key has its place on the canvas and the gradient in it too. */
+
+/* Set by ink_text around its fill: the words' key, the dot it's seen
+ * from, and whether the canvas's edge cut the shape (fill sets that). */
+static u64 engine_key;
+static int engine_ax, engine_ay;
+static bool engine_cut;
+
+static inline u64 hash_word(u64 h, u64 v)
+{
+    h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+    return h * 0xff51afd7ed558ccdull;
+}
+
+static u64 hash_path(u64 h, const ink_path *p, float scale, int left, int top)
+{
+    union { float f; u32 u; } x, y;
+    h = hash_word(h, (u64)(u32)p->count << 32 | (u32)p->outlines);
+    for (int o = 0; o < p->outlines; o++)
+        h = hash_word(h, (u64)(u32)p->starts[o]);
+    for (int i = 0; i < p->count; i++) {
+        x.f = p->xy[i * 2] * scale - left;
+        y.f = p->xy[i * 2 + 1] * scale - top;
+        h = hash_word(h, (u64)x.u << 32 | y.u);
+    }
+    return h;
+}
+
+/* For ink_text (font.c): words drawn through an engine. */
+u64 ink_engine_hash(u64 h, u64 v) { return hash_word(h, v); }
+void ink_engine_words(u64 key, int ax, int ay)
+{
+    engine_key = key;
+    engine_ax = ax;
+    engine_ay = ay;
+}
+
+static void engine_fill(ink_canvas *c, const ink_path *shape, const ink_path *cut,
+                        const ink_path *const *within, int n, ink_colour colour,
+                        const struct shading *paint, int x0, int y0, int x1, int y1)
+{
+    float s = (float)c->scale;
+    int w = x1 - x0, h = y1 - y0;
+    bool cutting = cut && cut->count;
+    int masks = n + (cutting ? 1 : 0);
+    const ink_path *mask_path[MAX_WITHIN + 1];
+    for (int i = 0; i < n; i++)
+        mask_path[i] = within[i];
+    if (cutting)
+        mask_path[n] = cut;
+
+    /* The key, and the dot it's seen from: the box's corner, or what
+     * ink_text gave (engine_key). A shape cut by the canvas's edge isn't
+     * kept by ink_text's key, which doesn't know where the edge is. */
+    u64 key;
+    int ax = x0, ay = y0;
+    if (engine_key) {
+        key = engine_key;
+        ax = engine_ax;
+        ay = engine_ay;
+        if (engine_cut)
+            key = 0;
+    } else {
+        key = hash_word(0, (u64)(u32)w << 32 | (u32)h);
+        key = hash_path(key, shape, s, x0, y0);
+        for (int m = 0; m < masks; m++)
+            key = hash_path(hash_word(key, (u64)(m + 1) << 40 | (u32)(cutting && m == n)),
+                            mask_path[m], s, x0, y0);
+        if (paint) {
+            /* A gradient's dots depend on where they are on the canvas, and
+             * on every number of the gradient. */
+            key = hash_word(key, (u64)(u32)x0 << 32 | (u32)y0);
+            const u32 *words = (const u32 *)paint;
+            for (u64 i = 0; i < sizeof(*paint) / 4; i++)
+                key = hash_word(key, words[i]);
+        }
+        key |= 1;                                  /* never 0 */
+        if (c->engine->again(c, key, ax, ay, paint ? 0 : colour))
+            return;
+    }
+
+    u64 band_size = (u64)(w + 2) * BAND;
+    float *a = malloc(band_size * sizeof(float) * (u64)(1 + masks));
+    void *out = malloc((u64)w * h * (paint ? 4 : 1));
+    if (!a || !out) {
+        free(a);
+        free(out);
+        return;
+    }
+    u8 *cover8 = out;
+    u32 *dots = out;
+    for (int top = y0; top < y1; top += BAND) {
+        int bh = y1 - top < BAND ? y1 - top : BAND;
+        u64 used = (u64)(w + 2) * bh;
+        memset(a, 0, used * sizeof(float));
+        rasterise(a, w, bh, shape, s, x0, top);
+        for (int m = 0; m < masks; m++) {
+            float *b = a + band_size * (u64)(m + 1);
+            memset(b, 0, used * sizeof(float));
+            rasterise(b, w, bh, mask_path[m], s, x0, top);
+        }
+        for (int y = 0; y < bh; y++) {
+            float *ra = a + (u64)y * (w + 2);
+            float sum = 0, sums[MAX_WITHIN + 1] = { 0 };
+            u64 at = (u64)(top - y0 + y) * w;
+            for (int x = 0; x < w; x++) {
+                sum += ra[x];
+                float cover = fabsf(sum);
+                if (cover > 1)
+                    cover = 1;
+                for (int m = 0; m < masks; m++) {
+                    sums[m] += a[band_size * (u64)(m + 1) + (u64)y * (w + 2) + x];
+                    float cc = fabsf(sums[m]);
+                    if (cc > 1)
+                        cc = 1;
+                    cover *= (cutting && m == n) ? 1 - cc : cc;
+                }
+                if (paint)
+                    dots[at + x] = cover > 0.002f ? mix(0, shade_at(paint, x0 + x, top + y), cover) : 0;
+                else
+                    cover8[at + x] = cover >= 0.998f ? 255 : cover <= 0.002f ? 0 : (u8)(cover * 255 + 0.5f);
+            }
+        }
+    }
+    free(a);
+    if (paint)
+        c->engine->dots(c, key, ax, ay, x0, y0, w, h, dots, w);
+    else
+        c->engine->cover(c, key, ax, ay, x0, y0, w, h, cover8, w, colour);
+    free(out);
+}
+
 /* Fill `shape`, with `cut` taken out of it (may be NULL), keeping only
  * the part inside every one of `within` (n of them, up to MAX_WITHIN),
  * in `colour`, or with the gradient `paint` when there is one. */
@@ -701,6 +847,7 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
     /* The box the shape covers, in dots, kept on the canvas. */
     int x0 = (int)floorf(shape->min_x * s), y0 = (int)floorf(shape->min_y * s);
     int x1 = (int)ceilf(shape->max_x * s), y1 = (int)ceilf(shape->max_y * s);
+    engine_cut = x0 < 0 || y0 < 0 || x1 > c->width || y1 > c->height;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 > c->width) x1 = c->width;
@@ -710,6 +857,11 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
     for (int i = 0; i < n; i++)
         if (!within[i] || !within[i]->count)
             return;                               /* inside nothing: nothing to draw */
+    if (c->engine) {
+        engine_fill(c, shape, cut, within, n, colour, paint, x0, y0, x1, y1);
+        mark_changed(c, x0, y0, x1, y1);
+        return;
+    }
     int w = x1 - x0;
     bool cutting = cut && cut->count;
     int masks = n + (cutting ? 1 : 0);
@@ -836,6 +988,13 @@ void ink_rect(ink_canvas *c, float x, float y, float w, float h, ink_colour colo
     if (y1 > c->height) y1 = c->height;
     if (x1 <= x0 || y1 <= y0)
         return;
+    if (c->engine) {
+        float l = fx0 > 0 ? fx0 : 0, t = fy0 > 0 ? fy0 : 0;
+        float r = fx1 < c->width ? fx1 : (float)c->width, b = fy1 < c->height ? fy1 : (float)c->height;
+        c->engine->rect(c, l, t, r, b, colour);
+        mark_changed(c, x0, y0, x1, y1);
+        return;
+    }
     bool opaque = (colour >> 24) == 0xff;
     /* The fully covered columns: everything between needs no mixing. */
     int in0 = (int)ceilf(fx0), in1 = (int)floorf(fx1);

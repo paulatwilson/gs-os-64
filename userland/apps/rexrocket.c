@@ -86,8 +86,11 @@ enum {
     P_CRATE = P_LEDGE + 4, P_STEEL, P_SPIKES, P_BELT, P_BELT_ARROW, P_ACID, P_DOOR_R = P_ACID + 3, P_DOOR_B, P_DOOR_Y,
     P_EXIT, P_BOLT = P_EXIT + 2, P_FLASH, P_MECH, P_FAR = P_MECH + 2, P_NEAR = P_FAR + 4, P_SKY = P_NEAR + 4, P_MOON = P_SKY + 4, P_LOGO,
     P_WAVE, P_BEAM, P_GEL_POT, P_GEL_SPLAT, P_GEL_BOOM, P_CAM_FLASH, P_PHOTO,
+    P_STAR_REX, P_STAR_SHRAPNEL, P_STAR_MADDOX, P_STAR_REAPERS,        /* the opening's big pictures */
     LOOKS
 };
+
+enum { STAR_W = 112, STAR_H = 142 };            /* the opening's pictures, in game units */
 
 /* What Rex carries: the weapons found, the one in hand (-1: none), the
  * meter and the pocket. Kept from level to level; dying puts back what he
@@ -1394,6 +1397,7 @@ static const char *const look_names[LOOKS] = {     /* Rex's are named rex-POSE-H
     "far-0", "far-1", "far-2", "far-3", "near-0", "near-1", "near-2", "near-3",
     "sky-0", "sky-1", "sky-2", "sky-3", "moon", "logo",
     "wave", "beam", "gel-pot", "gel-splat", "gel-boom", "cam-flash", "photo",
+    "star-rex", "star-shrapnel", "star-maddox", "star-reapers",
 };
 
 /* A picture drawn at a size: k is 1 (as in the game) or 2 (twice as big). */
@@ -1424,6 +1428,10 @@ static bool load_pictures(void)
             return false;
         }
         ink_picture_size(looks[i].pic, &looks[i].w, &looks[i].h);
+        if (i >= P_STAR_REX && i <= P_STAR_REAPERS) {      /* drawn as big as the opening's frame */
+            looks[i].w = STAR_W;
+            looks[i].h = STAR_H;
+        }
     }
     return true;
 }
@@ -1439,19 +1447,13 @@ static struct {
 } view;
 
 /* Drawing with the GPU (paint_gpu, below): this frame is the GPU's, and
- * pictures and boxes go to it now, or Ink draws them into the layer. */
-enum { LAYERS = 3 };
+ * pictures and boxes go to it; Ink draws on the frame's GPU canvas. */
 static struct {
     bool on;                           /* this frame is drawn by paint_gpu */
-    bool fresh;                        /* its layers are new: draw everything */
-    void (*top)(void);                 /* the kept layer to go on top, last (the bar, the title's words) */
     bool gpu;                          /* pictures and boxes go to the GPU now */
-    int layer;                         /* the layer Ink draws into */
     u32 gen;                           /* goes up when the kept pictures are forgotten */
     struct gs_rect clip;               /* the GPU's clip now */
 } g = { .gen = 1 };
-static tb_layer *layers[LAYERS];
-static tb_layer *bar_layer;            /* the bar, kept: drawn only when it changes */
 
 static int dot_x(float x) { return view.ox + (int)floorf(x * view.s + 0.5f); }
 static int dot_y(float y) { return view.oy + (int)floorf(y * view.s + 0.5f); }
@@ -1502,12 +1504,12 @@ enum { FLIP = 1, UPSIDE_DOWN = 2, WHITE = 4 };   /* how a picture is drawn */
  * paint_gpu draws the same picture as paint, through the same code:
  * pictures are kept on the GPU once at the window's scale (flipped,
  * upside-down and white copies too) and drawn by it; boxes are GPU
- * fills; what only Ink draws (text, rounded boxes, sparks, the ring, the
- * Arc Glove's spark) goes into a see-through layer, which the GPU stacks
- * before it draws anything over it, and Ink moves on to the next layer.
- * So the order, and the picture, are the same. With the layers used up,
- * Ink draws the rest into the last one; a picture with no room on the
- * GPU is drawn by Ink into the layer. */
+ * fills; what Ink draws (text, rounded boxes, sparks, the ring, the Arc
+ * Glove's spark) goes onto the frame's Ink canvas, which the GPU draws
+ * too (GPU step 7, Ink's GPU engine), in order with the rest. So the
+ * order, and the picture, are the same. Words and shapes drawn the same
+ * way as last frame (the bar, the title) are kept on the GPU by Ink's
+ * engine, so they cost only a draw. */
 
 /* Ink drew dots x0 to x1, y0 to y1 into the layer (or the window). */
 static void touched(int x0, int y0, int x1, int y1)
@@ -1525,43 +1527,10 @@ static void touched(int x0, int y0, int x1, int y1)
     if (y1 > c->changed_y1) c->changed_y1 = y1;
 }
 
-/* The game's area on the window, in dots. */
-static struct gs_rect game_area(void)
-{
-    int x1 = dot_x(VW), y1 = dot_y(VH);
-    return (struct gs_rect){ (u32)view.ox, (u32)view.oy, (u32)(x1 - view.ox), (u32)(y1 - view.oy) };
-}
-
-/* Stack the layer Ink has been drawing into, if it drew. */
-static bool stack_layer(void)
-{
-    int x, y, w, h;
-    if (!ink_take_changed(view.c, &x, &y, &w, &h))
-        return false;
-    tb_layer_changed(layers[g.layer], x, y, w, h);
-    struct gs_rect all = game_area();
-    foundry_clip(&all);
-    tb_draw_layer(layers[g.layer], 1.0f);
-    foundry_clip(&g.clip);
-    foundry_premultiplied(true);         /* kept pictures; fills are made to match */
-    return true;
-}
-
-/* May the GPU draw the next picture or box? Stacks what Ink drew first. */
+/* May the GPU draw the next picture or box? */
 static bool gpu_op(void)
 {
-    if (!g.gpu)
-        return false;
-    ink_canvas *c = view.c;
-    if (c->changed_x1 > c->changed_x0 && c->changed_y1 > c->changed_y0) {
-        if (g.layer == LAYERS - 1) {     /* none left: Ink draws the rest into this one */
-            g.gpu = false;
-            return false;
-        }
-        stack_layer();
-        view.c = tb_layer_canvas(layers[++g.layer]);
-    }
-    return true;
+    return g.gpu;
 }
 
 /* Pictures kept on the GPU, by look, size (k) and how they're drawn. One
@@ -1722,6 +1691,14 @@ static void draw_at(int id, float x, float y, int k, int how)
             foundry_picture(e->pic, NULL, &to, 1.0f);
         else
             foundry_draw_kept(&e->k, &to, 1.0f);
+        return;
+    }
+    if (g.on) {
+        /* No room on the GPU for it: Ink draws it on the frame's canvas
+         * (not flipped or white: that needs its dots). */
+        float s = (float)view.c->scale;
+        ink_draw_picture(view.c, looks[id].pic, (float)dot_x(x) / s, (float)dot_y(y) / s,
+                         looks[id].w * view.s * (float)k / s, looks[id].h * view.s * (float)k / s, 1);
         return;
     }
     struct drawn *d = &looks[id].at[k - 1];
@@ -1907,68 +1884,6 @@ static void draw_hud(void)
     text(VW - 4 - text_width(level_name, 1), PLAY_H + 13, level_name, 1, 0xffffd447);
 }
 
-/* The kept layer (the bar's) holds the bar while playing, and the
- * title's words on the title, in two parts: on the title, the blinking
- * line is the second, so a blink redraws and sends only that. Ink draws
- * a part again only when its key changes, after clearing what it drew
- * there last (an empty key: nothing); the parts never overlap. The
- * layer goes on last. */
-enum { KEPT_PARTS = 2 };
-static struct kept_part {
-    char was[160];
-    int x0, y0, x1, y1;                /* what it drew, in dots */
-} kept_part[KEPT_PARTS];
-
-static void keep_part(int n, const char *key, void (*draw)(void))
-{
-    struct ink_canvas *l = tb_layer_canvas(bar_layer);
-    struct kept_part *p = &kept_part[n];
-    if (!g.fresh && !strcmp(key, p->was))
-        return;
-    strlcpy(p->was, key, sizeof p->was);
-    if (g.fresh)                       /* a new layer: start clear */
-        p->x0 = p->y0 = 0, p->x1 = n ? 0 : l->width, p->y1 = n ? 0 : l->height;
-    for (int y = p->y0; y < p->y1; y++)
-        memset(l->pixels + (usize)y * (usize)l->stride + p->x0, 0, (usize)(p->x1 - p->x0) * 4);
-    int x = 0, y = 0, w = 0, h = 0;
-    if (*key) {
-        ink_canvas *c = view.c;
-        bool gpu = g.gpu;
-        view.c = l;
-        g.gpu = false;
-        draw();
-        view.c = c;
-        g.gpu = gpu;
-        ink_take_changed(l, &x, &y, &w, &h);
-    }
-    /* Send what was cleared and what was drawn. */
-    if (p->x1 > p->x0 && p->y1 > p->y0)
-        tb_layer_changed(bar_layer, p->x0, p->y0, p->x1 - p->x0, p->y1 - p->y0);
-    if (w > 0 && h > 0)
-        tb_layer_changed(bar_layer, x, y, w, h);
-    p->x0 = x, p->y0 = y, p->x1 = x + w, p->y1 = y + h;
-}
-
-static void draw_kept_layer(void)
-{
-    tb_draw_layer(bar_layer, 1.0f);
-    foundry_premultiplied(true);
-}
-
-/* The bar on the GPU: drawn again only when something it shows has
- * changed (a blink included), so most frames it costs nothing. On last,
- * it covers anything drawn past the play area, as on Ink. */
-static void draw_bar_gpu(void)
-{
-    char now[160];
-    snprintf(now, sizeof now, "B %d %d %d %d %d %d %d %d %d %d %d %d %s", rex.hp, rex.hp <= 2 && steps / 15 % 2, score,
-             rex.keys, kit.hand, kit.charge, kit.charge < 30 && steps / 15 % 2, kit.pocket, level, view.ox, view.oy,
-             dot_x(VW), level_name);
-    keep_part(0, now, draw_hud);
-    keep_part(1, "", NULL);
-    draw_kept_layer();
-}
-
 static void draw_speech(void)
 {
     if (!say_time || !say_text)
@@ -2100,12 +2015,8 @@ static void draw_play(void)
     }
     if (flash_time)
         shade(0, 0, VW, PLAY_H, 0xffffffff, flash_time * 18);
-    g.gpu = false;                       /* the bar and messages are mostly text: Ink draws them */
     draw_speech();
-    if (g.on && bar_layer)
-        g.top = draw_bar_gpu;            /* paint_gpu puts it on last */
-    else
-        draw_hud();
+    draw_hud();
     if (scene == CLEAR) {
         shade(0, 50, VW, 60, 0xff000000, 170);
         centred(60, "LEVEL CLEAR", 3, 0xff61ff7a);
@@ -2142,19 +2053,112 @@ static void draw_title_words(void)
         draw_title_blink();
 }
 
-/* On the GPU, the words are in the kept layer: the still ones drawn
- * once, the blinking line at each blink. */
-static void draw_title_words_gpu(void)
+/* ---- The opening: an 80s TV show's titles (Paul's choice, 8 Dec 2026) ----
+ * Over the theme (150 beats a minute, a beat 400 ms, a bar 1.6 s), each
+ * star slams in on a bar with a flash and speed lines, and their caption
+ * types itself out; then the bad guys, then the logo, and the title
+ * screen stays. Timed by the clock from when the theme starts again from
+ * the top with it. Space skips to the title. */
+enum { BEAT_MS = 400, BAR_MS = 1600, INTRO_BARS = 10 };
+static const struct star {
+    int look, bar, bars;
+    bool right;                        /* the picture on the right, the words on the left */
+    const char *over, *as1, *as2;
+    u32 tint;
+} stars[] = {
+    { P_STAR_REX, 1, 2, false, "STARRING", "REX ROCKET", "AS HIMSELF", 0xffff4fd8 },
+    { P_STAR_SHRAPNEL, 3, 2, true, "CO-STARRING", "SHRAPNEL", "THE COMPUTER ON HIS WRIST", 0xff7ef9ff },
+    { P_STAR_MADDOX, 5, 2, false, "WITH", "MADDOX GRIM", "AS THE MAN IN THE RECORD SHOP", 0xffffd447 },
+    { P_STAR_REAPERS, 7, 1, true, "MUSIC BY", "MADDOX AND", "THE REAPERS (PROBABLY)", 0xffff7a3c },
+    { P_MECH, 8, 2, false, "AND INTRODUCING", "DR SPROCKET'S", "ROBOTS, AS THEMSELVES", 0xffff3030 },
+};
+static struct { u64 at; int frames; bool done; u64 flash; } intro;
+
+/* Some of s, the first n letters, at the biggest size (1 or 2) that fits w. */
+static void typed(float x, float y, const char *s, int n, float w, u32 c, bool right_align)
 {
-    char now[64];
-    snprintf(now, sizeof now, "T %d %d %d", view.ox, view.oy, dot_x(VW));
-    keep_part(0, now, draw_title_still);
-    keep_part(1, (steps / 30) % 2 ? now : "", draw_title_blink);
-    draw_kept_layer();
+    char cut[48];
+    strlcpy(cut, s, sizeof cut);
+    if (n < (int)strlen(cut))
+        cut[n < 0 ? 0 : n] = '\0';
+    int size = text_width(s, 2) <= w ? 2 : 1;
+    text_shadow(right_align ? x + w - text_width(s, size) : x, y, cut, size, c);
+}
+
+static void draw_star(const struct star *st, int ms)
+{
+    float e = ms < 160 ? (float)ms / 160 : 1, slide = (1 - e) * (1 - e) * (1 - e);
+    float dir = st->right ? 1 : -1;
+    float fx = st->right ? VW - 22 - STAR_W : 22, fy = (VH - STAR_H) / 2 - 4;
+    float px = fx + dir * slide * 240;
+    box(0, 0, VW, VH, 0xff0a0812);
+    for (int i = 0; i < 14; i++) {                   /* speed lines, racing the way it came from */
+        float len = 30 + (float)((i * 37) % 60), y = (float)((i * 53) % (VH - 4)) + 2;
+        float x = (float)((i * 71 + ms / 4) % (VW + 120)) - 60;
+        if (!st->right)
+            x = VW - x;
+        shade(x - len / 2, y, len, i % 3 ? 1 : 2, st->tint, i % 2 ? 70 : 40);
+    }
+    shade(0, fy + 34, VW, 70, st->tint, 26);         /* a band of the star's colour behind the words */
+    shade(px + 4, fy + 5, STAR_W, STAR_H, 0xff000000, 150);
+    box(px - 2, fy - 2, STAR_W + 4, STAR_H + 4, st->tint);
+    if (st->look == P_MECH) {                         /* the bad guys: a mech, lit red */
+        box(px, fy, STAR_W, STAR_H, 0xff2a0608);
+        shade(px, fy, STAR_W, STAR_H, 0xffff3030, (ms / 100) % 2 ? 40 : 20);
+        draw_at(P_MECH + (ms / 133) % 2, px + (STAR_W - 120) / 2 + 16, fy + 30, 2, 0);
+        draw_at(P_WALKER1 + (ms / 200) % 2, px + 6, fy + STAR_H - looks[P_WALKER1].h - 4, 1, 0);
+        draw_at(P_DRONE1 + (ms / 150) % 2, px + STAR_W - looks[P_DRONE1].w - 6, fy + 10, 1, FLIP);
+    } else
+        draw_at(st->look, px, fy, 1, 0);
+    /* the words, typed out once it has landed */
+    float wx = st->right ? 18 : fx + STAR_W + 14, ww = VW - STAR_W - 54;
+    int n = (ms - BEAT_MS) / 30;
+    typed(wx, fy + 26, st->over, n, ww, st->tint, st->right);
+    typed(wx, fy + 50, st->as1, n - (int)strlen(st->over) - 2, ww, 0xffffffff, st->right);
+    typed(wx, fy + 76, st->as2, n - (int)strlen(st->over) - (int)strlen(st->as1) - 4, ww, 0xffe0dcf0, st->right);
+    if (ms < 220)                                     /* the flash as it lands */
+        shade(0, 0, VW, VH, 0xffffffff, 230 - ms);
+}
+
+/* The opening at ms since it began: false once it's over. */
+static bool draw_intro(int ms)
+{
+    if (ms >= INTRO_BARS * BAR_MS)
+        return false;
+    int bar = ms / BAR_MS;
+    if (bar == 0) {                                   /* the city, then where and when */
+        cam_x = ms / 30;
+        draw_backdrop();
+        box(0, PLAY_H, VW, VH - PLAY_H, 0xff16121c);
+        shade(0, 0, VW, VH, 0xff000000, 140);
+        typed((VW - text_width("NEON CITY, 1993", 2)) / 2, 84, "NEON CITY, 1993", (ms - 200) / 60, VW, 0xffff4fd8, false);
+        if (ms > 2 * BEAT_MS)
+            centred(110, "A GS/OS 64 PRODUCTION", 1, 0xff7ef9ff);
+        return true;
+    }
+    for (int i = (int)(sizeof stars / sizeof stars[0]) - 1; i >= 0; i--)
+        if (bar >= stars[i].bar) {
+            draw_star(&stars[i], ms - stars[i].bar * BAR_MS);
+            return true;
+        }
+    return true;
 }
 
 static void draw_title(void)
 {
+    if (!intro.done) {
+        /* The second frame starts the clock, and the theme again from the
+         * top with it (the first can be slow: its pictures are drawn). */
+        u64 now = gs_uptime();
+        if (++intro.frames == 2) {
+            intro.at = now;
+            theme_stop();
+        }
+        if (intro.frames < 2 || draw_intro((int)(now - intro.at)))
+            return;
+        intro.done = true;
+        intro.flash = now;
+    }
     cam_x = steps / 2;
     draw_backdrop();
     shade(0, 0, VW, VH, 0xff000000, 60);
@@ -2164,12 +2168,10 @@ static void draw_title(void)
     draw_at(P_REX + (1 + KEYTAR) * POSES + POSE_STAND, 6, 124, 2, 0);
     draw_at((steps / 10) % 2 ? P_WALKER1 : P_WALKER2, 276, 156, 2, FLIP);
     box(0, PLAY_H, VW, VH - PLAY_H, 0xff16121c);
-    /* The words last: none is over anything above, so the picture is the
-     * same, and on the GPU they can be a kept layer on top. */
-    if (g.on && bar_layer)
-        g.top = draw_title_words_gpu;
-    else
-        draw_title_words();
+    draw_title_words();
+    int flash = (int)(gs_uptime() - intro.flash);
+    if (intro.flash && flash < 300)                   /* the logo lands with a flash */
+        shade(0, 0, VW, VH, 0xffffffff, 240 - flash * 4 / 5);
 }
 
 static void draw_win(void)
@@ -2246,23 +2248,18 @@ static void paint_gpu(const struct tb_gpu_frame *f)
     static int kept_theme;
     if (view.s != kept_s) {              /* a new size: every picture is kept again */
         forget_looks();
+        foundry_forget_ink();
         kept_s = view.s;
     }
     if (theme != kept_theme) {           /* the old backdrop's big pictures go */
         drop_own();
         kept_theme = theme;
     }
-    for (int i = 0; i < LAYERS; i++) {
-        int x, y, w, h;
-        ink_take_changed(tb_layer_canvas(layers[i]), &x, &y, &w, &h);
-    }
-    view.c = tb_layer_canvas(layers[0]);
-    g.layer = 0;
-    g.fresh = f->fresh;
+    view.c = f->ink;
     struct gs_rect all = { 0, 0, f->width, f->height };
     foundry_premultiplied(false);
     foundry_fill(&all, 0xff000000);
-    foundry_premultiplied(true);
+    foundry_premultiplied(true);         /* kept pictures; fills are made to match */
     g.on = g.gpu = true;
     clip_all();
     switch (scene) {
@@ -2271,11 +2268,7 @@ static void paint_gpu(const struct tb_gpu_frame *f)
     case BAD_FILE: draw_bad_file(); break;
     default: draw_play(); break;
     }
-    stack_layer();
-    if (g.top)
-        g.top();
     g.on = g.gpu = false;
-    g.top = NULL;
     foundry_clip(NULL);
     foundry_premultiplied(false);
 }
@@ -2319,7 +2312,10 @@ static void input(int k)
         return;
     }
     bool go = k == ' ' || k == GS_KEY_RETURN || k == 'z' || k == 'Z';
-    if (scene == TITLE && go)
+    if (scene == TITLE && go && !intro.done) {        /* skip the opening */
+        intro.done = true;
+        intro.flash = gs_uptime();
+    } else if (scene == TITLE && go)
         new_game();
     else if ((scene == WIN || (scene == BAD_FILE && pictures_ok)) && go) {
         scene = TITLE;
@@ -2367,18 +2363,7 @@ int main(void)
     tb_set_menu_bar(window, &game, 1);
     tb_set_painter(window, paint);
     /* With a GPU, the same picture through it (paint_gpu). */
-    bool layered = true;
-    for (int i = 0; i < LAYERS; i++)
-        layered = (layers[i] = tb_new_layer(window, 0)) && layered;
-    bar_layer = tb_new_layer(window, TB_LAYER_KEPT);   /* without it, the bar goes in a layer above */
-    if (!layered || !tb_set_gpu_painter(window, paint_gpu)) {
-        for (int i = 0; i < LAYERS; i++) {
-            tb_dispose_layer(layers[i]);
-            layers[i] = NULL;
-        }
-        tb_dispose_layer(bar_layer);
-        bar_layer = NULL;
-    }
+    tb_set_gpu_painter(window, paint_gpu);
 
     /* The title has the city behind it. */
     scene = TITLE;

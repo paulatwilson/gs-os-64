@@ -6,6 +6,7 @@
 
 - The 3D QEMU works on the Mac (`make run`; `make run GPU=2d` for the old window).
 - Steps 1 to 4 are done: the kernel's `GS_CALL_GPU`, Foundry, the window server stacking windows with the GPU, and games drawing with it (Oceanus and Rex Rocket). How to write a game for the GPU is in "Games on the GPU", below.
+- Step 7, Ink's GPU engine, built 8 Dec 2026 (overnight, waiting for Paul's test): any `ink_` call in a game's GPU painter is drawn by the GPU, through the frame's canvas (`f->ink`). Rex Rocket and Oceanus' panels use it; Rex has no layers left.
 - Next: the Pi (step 5), then 3D (step 6).
 - Paul's choices: virgl in QEMU, the window server first, QEMU before the Pi.
 
@@ -115,7 +116,8 @@ How a game draws with the GPU. The calls are in `toolbox.h` ("Games: drawing wit
 - **Two painters.** The Toolbox calls the game's GPU painter (`tb_set_gpu_painter`) when the GPU can draw the window, and its Ink painter (`tb_set_painter`) when it can't: no GPU, or the window server drawing with the CPU ("Draw with the GPU" off in System Settings). Both must draw the same picture.
 - **Foundry** draws into the window's picture in the GPU painter: fills (`foundry_fill`), pictures, kept pictures, all clipped by `foundry_clip`. The window's picture is lent to the window server, so nothing is copied on the way to the screen.
 - **Kept pictures** (`foundry_keep`): sprites, tiles and buildings drawn once by Ink, at the window's scale, then drawn by the GPU as often as you like: moved, stretched, faded (`opacity`) and turned (`foundry_draw_kept_turned`).
-- **Layers** (`tb_new_layer`): window-sized pictures Ink draws into, which the GPU stacks in the order the game calls `tb_draw_layer`. For what only Ink can draw: text, rounded boxes, Ink's shapes.
+- **Ink on the GPU** (step 7, `f->ink`): the frame's Ink canvas. Any `ink_` call on it (text, rounded boxes, circles, lines, SVG pictures, gradients) is drawn by the GPU in the order it's called, in among Foundry's drawing, and comes out as Ink draws it in memory. Shapes and words drawn the same way as before are kept on the GPU, so they cost only a draw. See "Ink on the GPU", below.
+- **Layers** (`tb_new_layer`): window-sized pictures Ink draws into in memory, which the GPU stacks in the order the game calls `tb_draw_layer`. Now for what's cheaper drawn once and kept (a big scrolling ground), or for dots Ink must work on (`ink_dim`).
 - **Frames** (`tb_want_frames`): a `TB_EVENT_FRAME` whenever the window can take its next frame, so the game draws as fast as the screen shows them.
 
 ### A game's shape
@@ -123,24 +125,19 @@ How a game draws with the GPU. The calls are in `toolbox.h` ("Games: drawing wit
 ```c
 /* Setting up */
 tb_set_painter(window, paint);                 /* Ink: always needed */
-bar = tb_new_layer(window, TB_LAYER_KEPT);
-top = tb_new_layer(window, 0);
-if (!tb_set_gpu_painter(window, paint_gpu))    /* no GPU: Ink only */
-    { tb_dispose_layer(bar); tb_dispose_layer(top); }
+tb_set_gpu_painter(window, paint_gpu);         /* false: no GPU, Ink only */
 tb_want_frames(window, true);                  /* false: no desktop, use a timer */
 
 /* Each frame, on the GPU */
 static void paint_gpu(const struct tb_gpu_frame *f)
 {
-    if (the scale changed) foundry_forget_kept(), and keep the pictures again;
+    if (the scale changed) foundry_forget_kept(), foundry_forget_ink(), and keep the pictures again;
     foundry_fill(the room round the game, black);
-    foundry_premultiplied(true);               /* kept pictures and layers */
+    foundry_premultiplied(true);               /* kept pictures */
     foundry_clip(the game's area);
     foundry_draw_kept(&tile, &where, 1.0f);    /* sprites, tiles: no Ink at all */
-    draw the moving text into tb_layer_canvas(top), tb_layer_changed(top, ...);
-    tb_draw_layer(top, 1.0f);
-    if (f->fresh || the bar changed) draw it into tb_layer_canvas(bar), tb_layer_changed(bar, ...);
-    tb_draw_layer(bar, 1.0f);
+    ink_round_rect(f->ink, ...);               /* panels, words: Ink, drawn by the GPU */
+    ink_text(f->ink, font, 14, x, y, "SCORE 002200", colour);
 }
 ```
 
@@ -153,19 +150,33 @@ static void paint_gpu(const struct tb_gpu_frame *f)
 | Very big pictures | A GPU picture of its own (`foundry_new_picture` on a share), dropped when not needed | Rex's sky and city layers, the logo |
 | Plain boxes and shading | `foundry_fill` (see-through colours too) | the night, the haze, Rex's boxes |
 | A big map that scrolls | A scrolling layer, `TB_LAYER_SCROLL` (with `TB_LAYER_SOLID` when it has no see-through dots) | Oceanus' ground |
-| Things that change rarely | A kept layer (`TB_LAYER_KEPT`), drawn again only when what it shows changes | Rex's bar and title words |
-| Text and shapes that change every frame | A redrawn layer (the usual kind) | Oceanus' panels, Rex's speech bubble |
+| Text, panels and shapes | Ink on the frame's canvas (`f->ink`); kept by the engine while they're drawn the same | Rex's bar, title words, speech bubble and sparks; Oceanus' panels |
+| Things Ink must draw in memory (`ink_dim`, a game's own dot drawing) | A layer: kept (`TB_LAYER_KEPT`) if it rarely changes, redrawn (the usual kind) if it moves | Oceanus' frost and overlays |
 
 ### Rules learned
 
 1. **One drawing code where you can.** Rex Rocket runs the same drawing functions in both painters: in a GPU frame `draw_at` draws a kept picture and `box` is a GPU fill; otherwise both are Ink. So the two pictures can't drift apart.
-2. **Order.** Everything is drawn in the order it's called, and a layer is drawn when `tb_draw_layer` is called. If Ink drew into a layer and the GPU is about to draw over it, stack that layer first and carry on in the next one (Rex Rocket's `gpu_op`). Each layer is a window-sized share, so keep to a few (Rex uses 4, Oceanus 4).
+2. **Order.** Everything is drawn in the order it's called: Foundry's calls, Ink on `f->ink`, and a layer when `tb_draw_layer` is called. With layers, if Ink drew into a layer and the GPU is about to draw over it, stack that layer first and carry on in the next one. Each layer is a window-sized share, so keep to a few (Oceanus uses 4).
 3. **See-through.** Ink drawing onto clear dots gives premultiplied dots, so kept pictures and layers need `foundry_premultiplied(true)`. Fill colours stay straight (0xAARRGGBB, as in Ink) either way: Foundry fixes them up itself.
 4. **Clip.** Each frame starts unclipped. Clip to the game's area with `foundry_clip`, as Ink's painter is cut by its edges.
 5. **Scale.** Keep pictures at the window's scale (dots, not points). At a new scale, `foundry_forget_kept` and keep them again. `f->fresh` means the layers are new (first frame, a new size): draw all of them.
 6. **Room.** Kept pictures live in at most 16 sheets of 1024 by 1024 dots (4 MB each) a program. Sheets are never given back, only reused after `foundry_forget_kept`. If `foundry_keep` gives NULL, there's no room: draw that picture with Ink into a layer. A picture that would take most of a sheet is better as a GPU picture of its own.
-7. **Layers cost what's sent.** Layers are sent to the GPU in 64-dot tiles. A redrawn layer sends only tiles that came out different; a kept layer sends every tile marked with `tb_layer_changed`, so mark only what changed. Most of a GPU frame's cost is Ink drawing into layers and sending tiles, so keep that small: Rex's title went from 5 to 8 ms to under 0.1 ms by moving its words from redrawn layers to a kept one.
-8. **Time.** Move the game on by real time (`gs_uptime`), not by frames, capped so a pause doesn't make it rush. After a paint, `tb_next_event` with no wait gives `TB_EVENT_NONE`: spare time before the next frame (Oceanus draws ground tiles ahead in it, 2 ms at most).
+7. **Ink on the GPU costs what's new.** A shape on `f->ink` drawn the same as before (the same outline at the same place within a dot; words: the same font, size and words) is a single draw. A new or changed one is worked out by Ink on the CPU as in memory and sent, its own size only. So a score that changes costs its few letters; a shape that moves by fractions of a dot every frame is worked out every frame. Pixel-art letters made of many boxes (Oceanus' `words`) join into one Ink shape each.
+8. **Layers cost what's sent.** Layers are sent to the GPU in 64-dot tiles. A redrawn layer sends only tiles that came out different; a kept layer sends every tile marked with `tb_layer_changed`, so mark only what changed. Most of a GPU frame's cost is Ink drawing into layers and sending tiles, so keep that small: Rex's title went from 5 to 8 ms to under 0.1 ms by moving its words from redrawn layers to a kept one.
+9. **Time.** Move the game on by real time (`gs_uptime`), not by frames, capped so a pause doesn't make it rush. After a paint, `tb_next_event` with no wait gives `TB_EVENT_NONE`: spare time before the next frame (Oceanus draws ground tiles ahead in it, 2 ms at most).
+
+### Ink on the GPU (step 7)
+
+How it works (`userland/foundry/inkgpu.c`, `ink.h` "Engines"):
+
+- An Ink canvas can have an engine instead of dots. Ink still works out how much of each dot a shape covers, exactly as in memory, and hands the cover to the engine. So the GPU's picture is Ink's picture: `inktest` draws one scene both ways and finds no dot more than 2 levels apart, at scale 1 and 2.
+- Foundry's engine keeps covers in sheets on the GPU (1024 by 1024, four covers a dot, one a byte) and draws them tinted with the shape's colour. Rectangles need no cover: a shader works out their edges. Gradients are kept as coloured dots.
+- Each shape has a key: a hash of its outline as the CPU would fill it. Words have a key from the font, size, words and place within a dot, asked for before a letter is read. Drawn the same way again, a shape is only a draw.
+- New covers are written into the sheets' memory and sent just before the command list that draws them. When the sheets (6 at most, 24 MB) are full, everything is let go once the GPU has finished with it, and kept again as it's drawn.
+- `foundry_ink_canvas` makes such a canvas for any Foundry frame; the Toolbox makes one for each game frame (`f->ink`). `foundry_forget_ink` lets the kept shapes go (at a new zoom).
+- Foundry batches its 2D: rectangles one after another with the same shader, picture and blending go in one draw, up to 48 (`foundry.c`, the top). QEMU on the Mac can't do instancing (its OpenGL refuses virgl's `GL_ARB_draw_instanced`), so a batch is a list of triangles, 6 corners a rectangle.
+
+What it can't do: read dots (`ink_dim` does nothing on it). Words cut by the window's edge are worked out again each frame.
 
 ### Testing a game
 
@@ -195,7 +206,7 @@ static void paint_gpu(const struct tb_gpu_frame *f)
 4. **Ink's kept pictures:** Oceanus' buildings and Rex Rocket's sprites drawn by the GPU. A program's GPU-drawn window is lent to the window server, no copies (`gs_api.h`, "Lending"). Done 8 Dec 2026: "Games on the GPU", above.
 5. **The Pi:** V3D and HVS behind the same `hal_gpu_*`.
 6. **3D:** triangles and depth, for Oceanus phase 4. Started 8 Dec 2026: the kernel's depth and data pictures and Foundry's 3D (`foundry.h`, "3D"; `foundry3d.c`) are done and tested; Oceanus next (gpu-handover, "Step 6").
-7. **Ink's GPU engine:** the same `ink_` calls, drawn by the GPU, in order with kept pictures and 3D. No layers needed. Built alongside step 6 (plan: `gpu-handover.md`, "Step 7").
+7. **Ink's GPU engine:** the same `ink_` calls, drawn by the GPU, in order with kept pictures and 3D. No layers needed. Built 8 Dec 2026, alongside step 6: Foundry's 2D batched, Ink's engine, `f->ink`, Rex Rocket and Oceanus' panels moved over ("Ink on the GPU", above; `gpu-handover.md`, "Step 7").
 
 ## Open questions for Paul
 
