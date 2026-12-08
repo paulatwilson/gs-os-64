@@ -442,3 +442,66 @@ Each piece, moved one at a time (timing build stages, playing): everything Ink i
 **Last check** (a normal build in its own `BUILD=build/final`, a throwaway disk; `build/gpu-tests/final/run.sh`, steps in `steps-final.py`): Oceanus and Rex Rocket opened, played and quit on the GPU ("draw 0 ms") and then on the CPU; Rex's title zoomed both ways on the GPU. Rex's window opens smaller there than in the `rr` runs: click inside it (540, 400), and zoom with the system key and M. Free memory 378 MB on the GPU and 448 on the CPU before and after each, no crash. `hard-disk.img` wasn't rebuilt: it was in use.
 
 Step 4 is finished.
+
+## Step 7: Ink's GPU engine (plan, 8 Dec 2026, to agree with Paul)
+
+Built at the same time as step 6 (3D), by another session. The split and the rules between the two are Paul's (8 Dec 2026): this step owns Ink's GPU engine, its Toolbox side, Foundry's 2D (`foundry.c`, the 2D part of `foundry.h`, new 2D shaders), and moving Oceanus' 2D painter and Rex Rocket over, last. Step 6 owns the kernel's GPU code, `foundry3d.c`, `foundry_private.h`, the 3D part of `foundry.h` and the fly-through. Kernel needs go to Paul.
+
+**The goal.** Today a game's GPU painter draws text, panels and shapes with Ink into window-sized layers, then sends the tiles that changed. That is most of a frame's cost, and the order rules (Rex's `gpu_op`) are easy to get wrong. With the engine, the same `ink_` calls in the GPU painter become GPU draws, one after another in the frame, mixed freely with kept pictures and 3D. No layers, nothing sent but what's new.
+
+**How Ink reaches the GPU.** An `ink_canvas` gets a GPU mode. In the GPU painter the Toolbox hands the game one (see "The frame", below), and every `ink_` call on it goes to the engine instead of into dots. The game's code doesn't change between its two painters: the same calls, a different canvas.
+
+**How each kind of drawing is done:**
+- **Rectangles, rounded rectangles, circles** (`ink_rect`, `ink_round_rect`, `ink_circle`, `ink_fill`): a shader works out each dot's cover from the shape itself, so edges are smooth and nothing is sent but the numbers.
+- **Text:** each letter is drawn by Ink once (as now) into a letter sheet, kept like kept pictures, and drawn by the GPU, tinted, as often as it's used. Kept per font, size and quarter-dot position, so letters land where Ink puts them.
+- **Any other outline** (paths, lines, cut-outs, clips, SVG pictures): Ink works out the cover on the CPU as today, into a cover sheet, and the GPU tints it. A path drawn the same again (same shape, size and place in dots) uses its cover again.
+- **Gradients:** a shader with the stops, over the cover.
+- **Can't be done on the GPU:** reading dots back (`ink_dim`, `ink_take_changed`). In GPU mode these do nothing; the spec will say so.
+
+Covers are one byte a dot (not four), so a sheet holds four times as much as a kept-picture sheet.
+
+**Foundry's 2D, rebuilt.** One shader for "cover times colour" (with an optional gradient), one for the shapes, and the existing ones. Draws are batched: many rectangles or letters in one GPU call when they use the same sheet and shader. Object numbers stay below 200; surfaces and views stay at 1000 and up. Everything bound (shaders, blend, rasteriser, depth state, framebuffer) is cached, and the "forget what's bound" helper in `foundry_private.h` clears all of it, so 3D can bind its own between 2D draws. 2D's depth state has depth off, so 2D after 3D works with a depth picture attached. The helpers `foundry_private.h` names keep their meaning; if one must change, its uses in `foundry3d.c` change too, and Paul is told.
+
+**The frame, and 3D.** `tb_set_gpu_painter` and `struct tb_gpu_frame` keep working as they are, so the fly-through draws 3D through them all along. The engine adds one field to `struct tb_gpu_frame`: the frame's Ink canvas (GPU mode). Added at the end, so nothing already built changes. Inside one painter call a game can then draw 3D, then Ink over it (a map, the score), then kept pictures, in any order: it is all one list of GPU commands, and Foundry forgets what's bound when it moves between 2D and 3D. That is how the engine hands a frame to 3D.
+
+**Layers stay.** `tb_new_layer` and friends keep working, for what's still cheaper drawn once and kept (a big ground) and for games not moved yet.
+
+**Bits, each tested before the next:**
+1. Foundry's 2D rebuilt (batching, the bound-state cache and "forget what's bound", depth off), drawing exactly as today. Oceanus and Rex Rocket unchanged and still right.
+2. Rectangles, rounded rectangles and circles on the GPU canvas. A test program draws the same picture with Ink and with the engine: the two compared dot by dot (1 or 2 levels apart at most).
+3. Text, through letter sheets. Same test, with words in several sizes.
+4. Paths, lines, cut-outs, clips, gradients and SVG pictures, through cover sheets. Same test.
+5. The canvas in `struct tb_gpu_frame`, and the docs ("Games on the GPU").
+6. Oceanus' 2D painter moved over, then Rex Rocket. Frame Times before and after.
+
+## Step 6: 3D (started 8 Dec 2026)
+
+For Oceanus phase 4, the fly-through (the Doom test bed), on the 3D QEMU. Split into testable bits:
+
+1. **Kernel: two new picture formats.** Done and tested (below).
+2. **Foundry 3D and a test.** Done and tested (below).
+3. **Oceanus: the ground in 3D,** from the map's heights and kinds, with keys to fly. Next.
+4. **Then, one at a time:** buildings as meshes, the mines and tunnels, lamps at night, panels on top.
+5. **Docs** as it goes.
+
+Decided (Paul, 8 Dec 2026):
+- **Kernel: A, two formats** (depth, and data for meshes) on the existing `GS_GPU_PICTURE`, no new call. B (depth only, meshes sent in every list, about 1,000 triangles a draw) was turned down.
+- **Split with the step 7 session** (Ink's GPU engine): 3D lives in `userland/foundry/foundry3d.c`; it reaches the command list only through `userland/foundry/foundry_private.h` (`fd_words`, `fd_flush`, `fd_target`, `fd_view`, `fd_restore_2d`), so foundry.c can be rebuilt freely. Object numbers: 2D below 200, 3D 200 to 299, surfaces and views 1000 and up. The kernel's GPU code is this session's.
+
+### Bit 1: the kernel's new formats, done and tested (8 Dec 2026)
+
+- `gs_api.h`: `GS_GPU_DEPTH` (3: 4 bytes a dot, `GS_GPU_DRAW_INTO` only, no upload or download, not lent or shown) and `GS_GPU_DATA` (4: one row of words, `width` in words up to `GS_GPU_DATA_MAX` (4M words, 16 MB), `height` 1, `row_bytes` width * 4, `GS_GPU_DRAW_FROM` only; uploads in words).
+- `kernel/core/gpu.c`: the checks, `format` kept per picture; lending only for colour pictures of the same format.
+- QEMU (`kernel/hal/qemu-virt/gpu.c`): depth is `VIRGL_FORMAT_Z32_FLOAT` with `VIRGL_BIND_DEPTH_STENCIL`; data is a `PIPE_BUFFER` (`R8_UNORM`, width in bytes) with `VIRGL_BIND_VERTEX_BUFFER` (GL lets the same buffer serve as the triangle list). Buffer transfers send x and w in bytes.
+- **virgl lesson:** the Mac's virglrenderer has no `Z24_UNORM_S8_UINT` (19): "Unknown format is 19", then "Illegal resource". Its depth formats are Z16, S8_UINT_Z24, Z24X8, Z32_FLOAT and Z32F_S8X24. Z32_FLOAT chosen: precise far away, still 4 bytes.
+- A depth picture's room is a share Foundry makes and drops at once (the kernel keeps the memory while the picture lasts).
+
+### Bit 2: Foundry 3D, done and tested (8 Dec 2026)
+
+- Calls (`foundry.h`, "3D"): `foundry_new_mesh` / `foundry_forget_meshes`, `foundry_new_depth` / `foundry_drop_depth`, and in a frame `foundry_3d(depth, area)`, `foundry_camera`, `foundry_light`, `foundry_place_at`, `foundry_draw_mesh(mesh, place, texture)`, `foundry_smooth_3d`, `foundry_2d()`.
+- World: metres, x east, y up, z south. Camera by place, yaw (right of north) and pitch, OpenGL-style perspective (depth 0 to 1 through the viewport). The 3D viewport turns y over, so up is up; front faces go anticlockwise; back faces are dropped.
+- Corners are 36 bytes (place, normal, texture spot, 0xAARRGGBB colour). Meshes are packed into up to 8 pools (4 MB data pictures, shares kept mapped); triangle lists are u32. Like kept pictures, they are only let go all at once.
+- Shaders (TGSI): one vertex shader (lights each corner: sun plus light from everywhere; haze as 2 to the -(distance / half)); two fragment shaders (colour; texture times colour, dots under half solid cut out with `KILL_IF`). One 48-float constant block a draw. Textures are kept pictures or any picture (clamped, no mipmaps yet: far textures may shimmer).
+- Test: `userland/commands/cubetest.c` (TEST ONLY, like foundrytest): a red-fronted cube, a yellow cube up right, a checkerboard cube bottom left, a blue wall behind drawn last (depth test), a 2D mark after 3D. **All dots right, twice.** 200 spinning cubes: 11 to 17 ms a frame (one draw each, each waited for). Free memory 378 MB before and after; no "Unknown opcode", "Illegal" or context errors.
+- Testing: `build/gpu3d/run.sh <steps.py>` (own build in `build/gpu3d/b`, throwaway `build/gpu3d/t.img`, monitor `build/m-3d.sock`); `steps-cube.py` runs cubetest twice from the serial line.
+

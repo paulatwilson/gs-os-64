@@ -3,38 +3,43 @@
  * This file speaks virgl, QEMU's 3D language (virglrenderer's
  * virgl_protocol.h). The Pi's language will be a second part beside it.
  *
- * How it draws. Every shape is one rectangle: four corners drawn as a
- * strip of two triangles. There are no vertex buffers: the vertex shader
- * works out each corner from its number (0 to 3) and the rectangle, which
- * travels in the command list as shader constants. So a picture is just
- * "where on the target, which part of the source, how solid".
+ * How it draws (GPU step 7, 8 Dec 2026). Every 2D shape is one
+ * rectangle: four corners drawn as a strip of two triangles. There are
+ * no vertex buffers: the vertex shader works out each corner from its
+ * number (0 to 3), and each rectangle's numbers (where, which part of
+ * the source, colour, ...) travel in the command list as the vertex
+ * shader's constants, 5 sets of 4 a rectangle. Rectangles drawn one
+ * after another with the same shader, picture, sampler and blending are
+ * a batch: up to BATCH of them go in one constant buffer and one draw
+ * ("instances": the shader picks its rectangle by the instance number).
+ * A batch is sent when the next rectangle needs something else, when
+ * it's full, and before anything else goes into the list, so the order
+ * stays the order the program drew in.
  *
- * Objects Foundry makes in its context, once:
- *   shaders   two vertex shaders (a rectangle; one turned), three fragment ones (a colour; a
- *             picture; a picture with rounded corners)
+ * What's bound (shaders, blending, rasteriser and clip, depth state,
+ * sampler and picture, framebuffer and viewport) is remembered, and
+ * bound again only when it changes. The 3D part (foundry3d.c) binds its
+ * own between 2D draws; fd_restore_2d forgets all of it, and the next
+ * batch binds what it needs.
+ *
+ * Objects Foundry's 2D makes in its context, once (numbers below 200:
+ * see foundry_private.h):
+ *   shaders   one vertex shader; fragment shaders for a colour, a
+ *             picture, a picture with rounded corners, and Ink's GPU
+ *             engine's two: a cover (how much of each dot a shape
+ *             covers) tinted, and a rectangle with smooth edges
  *   states    blending (straight alpha, like Ink; and premultiplied, for
- *             pictures Ink drew onto clear dots), no depth, plain
- *             rasteriser, two samplers (sharp and smooth)
+ *             pictures Ink drew onto clear dots), no depth, two
+ *             rasterisers (plain, and clipped), two samplers (sharp and
+ *             smooth)
  * and, the first time each picture is used, a "surface" (to draw into
- * it) and a "sampler view" (to draw from it). */
+ * it) and a "sampler view" (to draw from it), at 1000 and up. */
 
-#include "foundry.h"
+#include "foundry_private.h"
+#include "foundry_2d.h"
 #include "math.h"
 
-/* ---- virgl's numbers ---- */
-#define CMD(cmd, obj, len)   ((u32)(cmd) | ((u32)(obj) << 8) | ((u32)(len) << 16))
-enum {
-    CCMD_CREATE_OBJECT = 1, CCMD_BIND_OBJECT = 2, CCMD_DESTROY_OBJECT = 3,
-    CCMD_SET_VIEWPORT_STATE = 4, CCMD_SET_FRAMEBUFFER_STATE = 5, CCMD_DRAW_VBO = 8,
-    CCMD_SET_SAMPLER_VIEWS = 10, CCMD_SET_CONSTANT_BUFFER = 12, CCMD_SET_SCISSOR_STATE = 15,
-    CCMD_BIND_SAMPLER_STATES = 18, CCMD_BIND_SHADER = 31,
-};
-enum {
-    OBJ_BLEND = 1, OBJ_RASTERIZER = 2, OBJ_DSA = 3, OBJ_SHADER = 4,
-    OBJ_VERTEX_ELEMENTS = 5, OBJ_SAMPLER_VIEW = 6, OBJ_SAMPLER_STATE = 7, OBJ_SURFACE = 8,
-};
-#define SHADER_VERTEX        0
-#define SHADER_FRAGMENT      1
+/* ---- virgl's numbers (the shared ones are in foundry_private.h) ---- */
 #define PRIM_TRIANGLE_STRIP  5
 #define VIRGL_BGRA           1
 #define VIRGL_BGRX           2
@@ -44,138 +49,166 @@ enum {
 #define WRAP_CLAMP_TO_EDGE   2
 #define MIPFILTER_NONE       2
 
-/* Our object numbers (any we like, unique in our context). */
+/* Our object numbers (any we like, unique in our context, below 200). */
 enum { H_VS = 1, H_FS_FILL, H_FS_PICTURE, H_BLEND, H_DSA, H_RASTER, H_VE, H_SHARP, H_SMOOTH,
-       H_FS_ROUNDED, H_BLEND_PRE, H_RASTER_CLIP, H_VS_TURNED };
+       H_FS_ROUNDED, H_BLEND_PRE, H_RASTER_CLIP, H_FS_COVER, H_FS_RECT };
 #define H_SURFACE(pic)       (1000 + (u32)(pic) * 2)
 #define H_VIEW(pic)          (1001 + (u32)(pic) * 2)
 
-/* ---- The shaders, in TGSI (Gallium's shader language, as text) ---- */
+/* Rectangles in one batch. Their constants (5 sets of 4 floats each)
+ * must fit the smallest vertex shader constant room a GPU may have (256
+ * sets of 4 in OpenGL ES). */
+#define BATCH      48
+#define PER        5                     /* sets of 4 a rectangle */
 
-/* Corner n of the rectangle: x from bit 0, y from bit 1. CONST[0] is the
- * rectangle on the target (x0, y0, x1, y1, in clip space), CONST[1] the
- * same in the source picture (0 to 1). GENERIC[1] is where a dot is in
- * the rectangle, 0 to 1 (for rounded corners). */
+/* ---- The shaders, in TGSI (Gallium's shader language, as text) ----
+ *
+ * The vertex shader. Rectangle i's constants start at CONST[5 i]:
+ *   0  its middle (x, y) and half its x side (x, y), in clip space
+ *   1  half its y side (x, y), in clip space; its size in dots (w, h)
+ *   2  the part of the source: u0, v0, u1, v1 (0 to 1)
+ *   3  A, for the fragment shader (a colour, or opacity and so on)
+ *   4  B, the same
+ * Corner n is at fx = bit 0, fy = bit 1 of n: the middle, plus (2 fx -
+ * 1) times the x side, plus (2 fy - 1) times the y side (so turned
+ * rectangles are no different). Out: GENERIC[0] the source spot,
+ * GENERIC[1] the spot in the rectangle in dots from its top left,
+ * GENERIC[2] A and GENERIC[3] B (the same at all four corners). */
+#define STR_(x) #x
+#define STR(x)  STR_(x)
 static const char vs_text[] =
     "VERT\n"
     "DCL SV[0], VERTEXID\n"
+    "DCL SV[1], INSTANCEID\n"
     "DCL OUT[0], POSITION\n"
     "DCL OUT[1], GENERIC[0]\n"
     "DCL OUT[2], GENERIC[1]\n"
-    "DCL CONST[0..1]\n"
-    "DCL TEMP[0..1]\n"
-    "IMM[0] UINT32 {1, 0, 0, 0}\n"
-    "IMM[1] FLT32 {0.0000, 1.0000, 0.0000, 0.0000}\n"
-    "  0: AND TEMP[0].x, SV[0].xxxx, IMM[0].xxxx\n"
-    "  1: USHR TEMP[0].y, SV[0].xxxx, IMM[0].xxxx\n"
-    "  2: U2F TEMP[0].xy, TEMP[0].xyyy\n"
-    "  3: LRP TEMP[1].x, TEMP[0].xxxx, CONST[0].zzzz, CONST[0].xxxx\n"
-    "  4: LRP TEMP[1].y, TEMP[0].yyyy, CONST[0].wwww, CONST[0].yyyy\n"
-    "  5: MOV TEMP[1].zw, IMM[1].xxxy\n"
-    "  6: MOV OUT[0], TEMP[1]\n"
-    "  7: LRP TEMP[1].x, TEMP[0].xxxx, CONST[1].zzzz, CONST[1].xxxx\n"
-    "  8: LRP TEMP[1].y, TEMP[0].yyyy, CONST[1].wwww, CONST[1].yyyy\n"
-    "  9: MOV OUT[1], TEMP[1]\n"
-    " 10: MOV OUT[2].xy, TEMP[0].xyyy\n"
-    " 11: END\n";
-
-/* The same, turned: CONST[0] is the middle (x, y) and half the
- * rectangle's width along its turned x axis (z, w); CONST[2].xy half its
- * height along the turned y axis; all in clip space. A corner is
- * middle + (2 fx - 1) * x axis + (2 fy - 1) * y axis. */
-static const char vs_turned_text[] =
-    "VERT\n"
-    "DCL SV[0], VERTEXID\n"
-    "DCL OUT[0], POSITION\n"
-    "DCL OUT[1], GENERIC[0]\n"
-    "DCL OUT[2], GENERIC[1]\n"
-    "DCL CONST[0..2]\n"
-    "DCL TEMP[0..2]\n"
-    "IMM[0] UINT32 {1, 0, 0, 0}\n"
+    "DCL OUT[3], GENERIC[2]\n"
+    "DCL OUT[4], GENERIC[3]\n"
+    "DCL CONST[0.." STR(239) "]\n"
+    "DCL ADDR[0]\n"
+    "DCL TEMP[0..4]\n"
+    "IMM[0] UINT32 {1, 5, 0, 0}\n"
     "IMM[1] FLT32 {0.0000, 1.0000, 2.0000, -1.0000}\n"
     "  0: AND TEMP[0].x, SV[0].xxxx, IMM[0].xxxx\n"
     "  1: USHR TEMP[0].y, SV[0].xxxx, IMM[0].xxxx\n"
-    "  2: U2F TEMP[0].xy, TEMP[0].xyyy\n"
-    "  3: MAD TEMP[2].xy, TEMP[0].xyyy, IMM[1].zzzz, IMM[1].wwww\n"
-    "  4: MAD TEMP[1].xy, TEMP[2].xxxx, CONST[0].zwww, CONST[0].xyyy\n"
-    "  5: MAD TEMP[1].xy, TEMP[2].yyyy, CONST[2].xyyy, TEMP[1].xyyy\n"
-    "  6: MOV TEMP[1].zw, IMM[1].xxxy\n"
-    "  7: MOV OUT[0], TEMP[1]\n"
-    "  8: LRP TEMP[1].x, TEMP[0].xxxx, CONST[1].zzzz, CONST[1].xxxx\n"
-    "  9: LRP TEMP[1].y, TEMP[0].yyyy, CONST[1].wwww, CONST[1].yyyy\n"
-    " 10: MOV OUT[1], TEMP[1]\n"
-    " 11: MOV OUT[2].xy, TEMP[0].xyyy\n"
-    " 12: END\n";
+    "  2: U2F TEMP[0].xy, TEMP[0].xyyy\n"                              /* f */
+    "  3: UMUL TEMP[0].z, SV[1].xxxx, IMM[0].yyyy\n"
+    "  4: UARL ADDR[0].x, TEMP[0].zzzz\n"
+    "  5: MOV TEMP[1], CONST[ADDR[0].x]\n"
+    "  6: MOV TEMP[2], CONST[ADDR[0].x+1]\n"
+    "  7: MAD TEMP[3].xy, TEMP[0].xyyy, IMM[1].zzzz, IMM[1].wwww\n"    /* 2 f - 1 */
+    "  8: MAD TEMP[4].xy, TEMP[3].xxxx, TEMP[1].zwww, TEMP[1].xyyy\n"
+    "  9: MAD TEMP[4].xy, TEMP[3].yyyy, TEMP[2].xyyy, TEMP[4].xyyy\n"
+    " 10: MOV TEMP[4].zw, IMM[1].xxxy\n"
+    " 11: MOV OUT[0], TEMP[4]\n"
+    " 12: MOV TEMP[1], CONST[ADDR[0].x+2]\n"
+    " 13: LRP TEMP[3].x, TEMP[0].xxxx, TEMP[1].zzzz, TEMP[1].xxxx\n"
+    " 14: LRP TEMP[3].y, TEMP[0].yyyy, TEMP[1].wwww, TEMP[1].yyyy\n"
+    " 15: MOV TEMP[3].zw, IMM[1].xxxy\n"
+    " 16: MOV OUT[1], TEMP[3]\n"
+    " 17: MUL TEMP[3].xy, TEMP[0].xyyy, TEMP[2].zwww\n"
+    " 18: MOV OUT[2], TEMP[3]\n"
+    " 19: MOV OUT[3], CONST[ADDR[0].x+3]\n"
+    " 20: MOV OUT[4], CONST[ADDR[0].x+4]\n"
+    " 21: END\n";
+_Static_assert(BATCH * PER - 1 == 239, "the vertex shader's CONST range");
 
-/* One colour: CONST[0] (red, green, blue, solid). */
-static const char fs_fill_text[] =
-    "FRAG\n"
-    "PROPERTY FS_COLOR0_WRITES_ALL_CBUFS 1\n"
+#define FS_HEAD \
+    "FRAG\n" \
+    "PROPERTY FS_COLOR0_WRITES_ALL_CBUFS 1\n" \
+    "DCL IN[0], GENERIC[0], LINEAR\n" \
+    "DCL IN[1], GENERIC[1], LINEAR\n" \
+    "DCL IN[2], GENERIC[2], LINEAR\n" \
+    "DCL IN[3], GENERIC[3], LINEAR\n" \
     "DCL OUT[0], COLOR\n"
-    "DCL CONST[0]\n"
-    "  0: MOV OUT[0], CONST[0]\n"
+
+/* One colour: A. */
+static const char fs_fill_text[] =
+    FS_HEAD
+    "  0: MOV OUT[0], IN[2]\n"
     "  1: END\n";
 
-/* A picture's dot, made CONST[0].x more see-through. CONST[0].y is 1 if
- * the picture is premultiplied: then the colour fades too. */
+/* A picture's dot, made A.x more see-through. A.y is 1 if the picture
+ * is premultiplied: then the colour fades too. */
 static const char fs_picture_text[] =
-    "FRAG\n"
-    "PROPERTY FS_COLOR0_WRITES_ALL_CBUFS 1\n"
-    "DCL IN[0], GENERIC[0], LINEAR\n"
-    "DCL OUT[0], COLOR\n"
+    FS_HEAD
     "DCL SAMP[0]\n"
     "DCL SVIEW[0], 2D, FLOAT\n"
-    "DCL CONST[0]\n"
     "DCL TEMP[0..1]\n"
     "IMM[0] FLT32 {1.0000, 0.0000, 0.0000, 0.0000}\n"
     "  0: TEX TEMP[0], IN[0], SAMP[0], 2D\n"
-    "  1: LRP TEMP[1].x, CONST[0].yyyy, CONST[0].xxxx, IMM[0].xxxx\n"
+    "  1: LRP TEMP[1].x, IN[2].yyyy, IN[2].xxxx, IMM[0].xxxx\n"
     "  2: MUL TEMP[0].xyz, TEMP[0].xyzz, TEMP[1].xxxx\n"
-    "  3: MUL TEMP[0].w, TEMP[0].wwww, CONST[0].xxxx\n"
+    "  3: MUL TEMP[0].w, TEMP[0].wwww, IN[2].xxxx\n"
     "  4: MOV OUT[0], TEMP[0]\n"
     "  5: END\n";
 
-/* The same, with rounded corners. CONST[1] is the rectangle's width and
- * height in dots, then the top corners' radius and the bottom ones'.
- * How much of a dot is inside: 0.5 less its distance from the rounded
+/* The same, with rounded corners. B is the rectangle's width and height
+ * in dots, then the top corners' radius and the bottom ones'. How much
+ * of a dot is inside: 0.5 less its distance from the rounded
  * rectangle's edge, clamped (as Ink's draw_inside: r - length + 0.5).
  * With p the dot's place from the middle, c half the size:
  *     q = |p| - (c - r)
  *     distance = length(max(q, 0)) + min(max(q.x, q.y), 0) - r
  * The min term matters: without it a radius of 0 is half in everywhere. */
 static const char fs_rounded_text[] =
-    "FRAG\n"
-    "PROPERTY FS_COLOR0_WRITES_ALL_CBUFS 1\n"
-    "DCL IN[0], GENERIC[0], LINEAR\n"
-    "DCL IN[1], GENERIC[1], LINEAR\n"
-    "DCL OUT[0], COLOR\n"
+    FS_HEAD
     "DCL SAMP[0]\n"
     "DCL SVIEW[0], 2D, FLOAT\n"
-    "DCL CONST[0..1]\n"
     "DCL TEMP[0..2]\n"
     "IMM[0] FLT32 {0.5000, 0.0000, 1.0000, 0.0000}\n"
     "  0: TEX TEMP[0], IN[0], SAMP[0], 2D\n"
-    "  1: MUL TEMP[1].xy, IN[1].xyyy, CONST[1].xyyy\n"            /* the dot, in dots */
-    "  2: MUL TEMP[2].xy, CONST[1].xyyy, IMM[0].xxxx\n"           /* c */
-    "  3: ADD TEMP[1].xy, TEMP[1].xyyy, -TEMP[2].xyyy\n"          /* p */
-    "  4: SLT TEMP[2].z, IN[1].yyyy, IMM[0].xxxx\n"               /* in the top half? */
-    "  5: LRP TEMP[2].z, TEMP[2].zzzz, CONST[1].zzzz, CONST[1].wwww\n"   /* r */
-    "  6: ADD TEMP[2].xy, TEMP[2].xyyy, -TEMP[2].zzzz\n"          /* c - r */
-    "  7: ADD TEMP[1].xy, |TEMP[1].xyyy|, -TEMP[2].xyyy\n"        /* q */
-    "  8: MAX TEMP[2].x, TEMP[1].xxxx, TEMP[1].yyyy\n"
-    "  9: MIN TEMP[2].x, TEMP[2].xxxx, IMM[0].yyyy\n"             /* min(max(q.x, q.y), 0) */
-    " 10: MAX TEMP[1].xy, TEMP[1].xyyy, IMM[0].yyyy\n"
-    " 11: DP2 TEMP[1].x, TEMP[1].xyyy, TEMP[1].xyyy\n"
-    " 12: SQRT TEMP[1].x, TEMP[1].xxxx\n"                         /* length(max(q, 0)) */
-    " 13: ADD TEMP[1].x, TEMP[1].xxxx, TEMP[2].xxxx\n"
-    " 14: ADD TEMP[1].x, TEMP[2].zzzz, -TEMP[1].xxxx\n"           /* -distance */
-    " 15: ADD_SAT TEMP[1].x, TEMP[1].xxxx, IMM[0].xxxx\n"         /* how much is inside */
-    " 16: MUL TEMP[1].x, TEMP[1].xxxx, CONST[0].xxxx\n"           /* and the opacity */
-    " 17: LRP TEMP[1].y, CONST[0].yyyy, TEMP[1].xxxx, IMM[0].zzzz\n"
-    " 18: MUL TEMP[0].xyz, TEMP[0].xyzz, TEMP[1].yyyy\n"
-    " 19: MUL TEMP[0].w, TEMP[0].wwww, TEMP[1].xxxx\n"
-    " 20: MOV OUT[0], TEMP[0]\n"
-    " 21: END\n";
+    "  1: MUL TEMP[2].xy, IN[3].xyyy, IMM[0].xxxx\n"              /* c */
+    "  2: ADD TEMP[1].xy, IN[1].xyyy, -TEMP[2].xyyy\n"            /* p */
+    "  3: SLT TEMP[2].z, IN[1].yyyy, TEMP[2].yyyy\n"              /* in the top half? */
+    "  4: LRP TEMP[2].z, TEMP[2].zzzz, IN[3].zzzz, IN[3].wwww\n"  /* r */
+    "  5: ADD TEMP[2].xy, TEMP[2].xyyy, -TEMP[2].zzzz\n"          /* c - r */
+    "  6: ADD TEMP[1].xy, |TEMP[1].xyyy|, -TEMP[2].xyyy\n"        /* q */
+    "  7: MAX TEMP[2].x, TEMP[1].xxxx, TEMP[1].yyyy\n"
+    "  8: MIN TEMP[2].x, TEMP[2].xxxx, IMM[0].yyyy\n"             /* min(max(q.x, q.y), 0) */
+    "  9: MAX TEMP[1].xy, TEMP[1].xyyy, IMM[0].yyyy\n"
+    " 10: DP2 TEMP[1].x, TEMP[1].xyyy, TEMP[1].xyyy\n"
+    " 11: SQRT TEMP[1].x, TEMP[1].xxxx\n"                         /* length(max(q, 0)) */
+    " 12: ADD TEMP[1].x, TEMP[1].xxxx, TEMP[2].xxxx\n"
+    " 13: ADD TEMP[1].x, TEMP[2].zzzz, -TEMP[1].xxxx\n"           /* -distance */
+    " 14: ADD_SAT TEMP[1].x, TEMP[1].xxxx, IMM[0].xxxx\n"         /* how much is inside */
+    " 15: MUL TEMP[1].x, TEMP[1].xxxx, IN[2].xxxx\n"              /* and the opacity */
+    " 16: LRP TEMP[1].y, IN[2].yyyy, TEMP[1].xxxx, IMM[0].zzzz\n"
+    " 17: MUL TEMP[0].xyz, TEMP[0].xyzz, TEMP[1].yyyy\n"
+    " 18: MUL TEMP[0].w, TEMP[0].wwww, TEMP[1].xxxx\n"
+    " 19: MOV OUT[0], TEMP[0]\n"
+    " 20: END\n";
+
+/* Ink's GPU engine: a cover. The picture holds four covers in each dot
+ * (one a byte); B has a 1 for the one to use. A is the colour,
+ * premultiplied (drawn with premultiplied blending). */
+static const char fs_cover_text[] =
+    FS_HEAD
+    "DCL SAMP[0]\n"
+    "DCL SVIEW[0], 2D, FLOAT\n"
+    "DCL TEMP[0]\n"
+    "  0: TEX TEMP[0], IN[0], SAMP[0], 2D\n"
+    "  1: DP4 TEMP[0].x, TEMP[0], IN[3]\n"
+    "  2: MUL OUT[0], IN[2], TEMP[0].xxxx\n"
+    "  3: END\n";
+
+/* Ink's GPU engine: a rectangle with smooth edges, as ink_rect. B is the
+ * rectangle in dots from the drawn rectangle's top left (x0, y0, x1,
+ * y1); a dot's share is how much of its row the rectangle covers times
+ * how much of its column. A is the colour, premultiplied. */
+static const char fs_rect_text[] =
+    FS_HEAD
+    "DCL TEMP[0..1]\n"
+    "IMM[0] FLT32 {0.5000, 0.0000, 1.0000, 0.0000}\n"
+    "  0: ADD TEMP[0].xy, IN[1].xyyy, IMM[0].xxxx\n"
+    "  1: MIN TEMP[0].xy, TEMP[0].xyyy, IN[3].zwww\n"
+    "  2: ADD TEMP[1].xy, IN[1].xyyy, -IMM[0].xxxx\n"
+    "  3: MAX TEMP[1].xy, TEMP[1].xyyy, IN[3].xyyy\n"
+    "  4: ADD_SAT TEMP[0].xy, TEMP[0].xyyy, -TEMP[1].xyyy\n"
+    "  5: MUL TEMP[0].x, TEMP[0].xxxx, TEMP[0].yyyy\n"
+    "  6: MUL OUT[0], IN[2], TEMP[0].xxxx\n"
+    "  7: END\n";
 
 /* ---- What Foundry knows about each picture (by number) ---- */
 #define MAX_ID 4096
@@ -187,11 +220,24 @@ static bool started;
 static u32 list[GS_GPU_LIST_MAX / 4];
 static u32 n;                            /* words in the list so far */
 static int target;                       /* this frame's picture */
-static u32 bound_fs;                     /* the fragment shader in use */
-static u32 bound_vs;                     /* the vertex shader in use */
-static bool smooth, bound_smooth;
+static bool smooth;
 static bool premultiplied;
-static bool clipped;                     /* the clipping rasteriser is bound */
+static bool clipped;                     /* foundry_clip's area is in force */
+static u32 scissor[2];                   /* the clip in dots, as SET_SCISSOR_STATE takes it */
+static void (*on_submit)(void);          /* fd2_on_submit */
+
+/* The batch being gathered, and what it needs bound. */
+struct need { u32 fs, view, sampler, blend; };
+static float batch[BATCH * PER * 4];
+static u32 nbatch;
+static struct need want;
+
+/* What's bound now; 0 is "not known" (after fd_restore_2d, say). */
+static struct need bound;
+static u32 bound_raster;
+static bool fixed_bound;                 /* the vertex shader, depth state, vertex elements */
+static bool frame_bound;                 /* the framebuffer and viewport for `target` */
+static bool scissor_bound;
 
 static u32 f2u(float f)
 {
@@ -199,10 +245,13 @@ static u32 f2u(float f)
     return v.u;
 }
 
-static int flush(bool finish)
+/* Send the list as it is: the bottom layer. */
+static int submit(bool finish)
 {
     if (!n)
         return GS_OK;
+    if (on_submit)
+        on_submit();                     /* covers the list draws from go first */
     int r = gs_gpu_submit(list, n * 4, finish ? GS_GPU_FINISH : 0);
     n = 0;
     return r;
@@ -212,7 +261,16 @@ static int flush(bool finish)
 static void room(u32 words)
 {
     if (n + words > sizeof(list) / 4)
-        flush(false);
+        submit(false);
+}
+
+static void emit(void);
+
+/* Everything drawn so far into the list, then the list sent. */
+static int flush(bool finish)
+{
+    emit();
+    return submit(finish);
 }
 
 static void shader(u32 handle, u32 type, const char *text)
@@ -224,7 +282,7 @@ static void shader(u32 handle, u32 type, const char *text)
     list[n++] = handle;
     list[n++] = type;
     list[n++] = bytes;                   /* the whole text, in one piece */
-    list[n++] = 1024;                    /* room for the translated shader */
+    list[n++] = 2048;                    /* room for the translated shader */
     list[n++] = 0;                       /* no stream output */
     list[n + words - 1] = 0;             /* the padding after the text */
     memcpy(&list[n], text, bytes);
@@ -257,6 +315,14 @@ static void sampler_state(u32 handle, bool linear)
         list[n++] = 0;                   /* lod bias, min and max lod, border colour */
 }
 
+/* Forget everything bound: the next batch binds what it needs. */
+static void forget(void)
+{
+    bound = (struct need){ 0 };
+    bound_raster = 0;
+    fixed_bound = frame_bound = scissor_bound = false;
+}
+
 int foundry_start(void)
 {
     if (started)
@@ -271,15 +337,18 @@ int foundry_start(void)
         return r;
 
     n = 0;
+    nbatch = 0;
     shader(H_VS, SHADER_VERTEX, vs_text);
     shader(H_FS_FILL, SHADER_FRAGMENT, fs_fill_text);
     shader(H_FS_PICTURE, SHADER_FRAGMENT, fs_picture_text);
     shader(H_FS_ROUNDED, SHADER_FRAGMENT, fs_rounded_text);
-    shader(H_VS_TURNED, SHADER_VERTEX, vs_turned_text);
+    shader(H_FS_COVER, SHADER_FRAGMENT, fs_cover_text);
+    shader(H_FS_RECT, SHADER_FRAGMENT, fs_rect_text);
 
     /* Blending, straight alpha as Ink mixes: colour = src * a + dst * (1 - a).
      * Premultiplied (the colour already has a in it): src + dst * (1 - a). */
     for (int pre = 0; pre < 2; pre++) {
+        room(12);
         list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_BLEND, 11);
         list[n++] = pre ? H_BLEND_PRE : H_BLEND;
         list[n++] = 0;
@@ -290,6 +359,7 @@ int foundry_start(void)
             list[n++] = 0;
     }
 
+    room(6);
     list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_DSA, 5);     /* no depth, no stencil */
     list[n++] = H_DSA;
     for (int i = 0; i < 4; i++)
@@ -298,6 +368,7 @@ int foundry_start(void)
     /* Two rasterisers: plain, and the same clipped to a rectangle (the
      * scissor, set by foundry_clip). */
     for (int clip = 0; clip < 2; clip++) {
+        room(10);
         list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_RASTERIZER, 9);
         list[n++] = clip ? H_RASTER_CLIP : H_RASTER;
         list[n++] = 1u << 1 | 1u << 29 | (u32)clip << 14;   /* depth clip; dot centres at .5; scissor */
@@ -310,28 +381,20 @@ int foundry_start(void)
         list[n++] = 0;
     }
 
+    room(2);
     list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_VERTEX_ELEMENTS, 1);   /* none: see the top */
     list[n++] = H_VE;
 
     sampler_state(H_SHARP, false);
     sampler_state(H_SMOOTH, true);
 
-    bind_shader(H_VS, SHADER_VERTEX);
-    bind(OBJ_BLEND, H_BLEND);
-    bind(OBJ_DSA, H_DSA);
-    bind(OBJ_RASTERIZER, H_RASTER);
-    bind(OBJ_VERTEX_ELEMENTS, H_VE);
-    list[n++] = CMD(CCMD_BIND_SAMPLER_STATES, 0, 3);
-    list[n++] = SHADER_FRAGMENT;
-    list[n++] = 0;
-    list[n++] = H_SHARP;
-    bound_fs = 0;
-    bound_vs = H_VS;
-    smooth = bound_smooth = false;
+    forget();
+    smooth = false;
     premultiplied = false;
     clipped = false;
+    target = 0;
 
-    if ((r = flush(true)))
+    if ((r = submit(true)))
         return r;
     started = true;
     return GS_OK;
@@ -360,21 +423,48 @@ int foundry_new_picture(int share, u32 offset, u32 width, u32 height, u32 row_by
 void foundry_drop(int pic)
 {
     if (pic > 0 && pic < MAX_ID && pics[pic].made) {
+        emit();                          /* drawing from it goes first */
         if (pics[pic].made & HAS_SURFACE) {
             room(2);
             list[n++] = CMD(CCMD_DESTROY_OBJECT, OBJ_SURFACE, 1);
             list[n++] = H_SURFACE(pic);
+            if (pic == target)
+                target = 0;
+            frame_bound = false;
         }
         if (pics[pic].made & HAS_VIEW) {
             room(2);
             list[n++] = CMD(CCMD_DESTROY_OBJECT, OBJ_SAMPLER_VIEW, 1);
             list[n++] = H_VIEW(pic);
+            if (bound.view == H_VIEW(pic))
+                bound.view = 0;          /* a new picture may get the same number */
         }
         flush(true);
     }
     if (pic > 0 && pic < MAX_ID)
         pics[pic] = (typeof(pics[0])){ 0 };
     gs_gpu_drop(pic);
+}
+
+/* A picture's sampler view (to draw from it), made the first time. */
+u32 fd_view(int pic, u32 *width, u32 *height)
+{
+    if (!started || pic <= 0 || pic >= MAX_ID || !pics[pic].width)
+        return 0;
+    if (!(pics[pic].made & HAS_VIEW)) {
+        room(7);
+        list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_SAMPLER_VIEW, 6);
+        list[n++] = H_VIEW(pic);
+        list[n++] = (u32)pic;
+        list[n++] = pics[pic].format;
+        list[n++] = 0;                   /* layer */
+        list[n++] = 0;                   /* level */
+        list[n++] = 0 | 1 << 3 | 2 << 6 | 3 << 9;   /* red, green, blue, solid as they are */
+        pics[pic].made |= HAS_VIEW;
+    }
+    *width = pics[pic].width;
+    *height = pics[pic].height;
+    return H_VIEW(pic);
 }
 
 static const struct gs_rect *whole(int pic, const struct gs_rect *area, struct gs_rect *all)
@@ -406,8 +496,9 @@ void foundry_frame(int pic)
 {
     if (!started || pic <= 0 || pic >= MAX_ID || !pics[pic].width)
         return;
+    emit();
     target = pic;
-    foundry_clip(NULL);
+    clipped = false;
     if (!(pics[pic].made & HAS_SURFACE)) {
         room(6);
         list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_SURFACE, 5);
@@ -418,6 +509,13 @@ void foundry_frame(int pic)
         list[n++] = 0;                   /* layers */
         pics[pic].made |= HAS_SURFACE;
     }
+    frame_bound = false;
+}
+
+/* The framebuffer and viewport for the target (no depth). */
+static void target_state(void)
+{
+    int pic = target;
     room(4 + 8);
     list[n++] = CMD(CCMD_SET_FRAMEBUFFER_STATE, 0, 3);
     list[n++] = 1;                       /* one colour picture */
@@ -435,76 +533,79 @@ void foundry_frame(int pic)
     list[n++] = f2u(0.5f);
 }
 
-static void use_vs(u32 handle)
+/* Bind what the batch needs that isn't bound yet. */
+static void bind_for_batch(void)
 {
-    if (bound_vs != handle) {
-        bind_shader(handle, SHADER_VERTEX);
-        bound_vs = handle;
+    if (!fixed_bound) {
+        bind_shader(H_VS, SHADER_VERTEX);
+        bind(OBJ_DSA, H_DSA);
+        bind(OBJ_VERTEX_ELEMENTS, H_VE);
+        fixed_bound = true;
+    }
+    if (!frame_bound) {
+        target_state();
+        frame_bound = true;
+    }
+    u32 raster = clipped ? H_RASTER_CLIP : H_RASTER;
+    if (clipped && !scissor_bound) {
+        room(4);
+        list[n++] = CMD(CCMD_SET_SCISSOR_STATE, 0, 3);
+        list[n++] = 0;                   /* the first (and only) scissor */
+        list[n++] = scissor[0];
+        list[n++] = scissor[1];
+        scissor_bound = true;
+    }
+    if (bound_raster != raster) {
+        bind(OBJ_RASTERIZER, raster);
+        bound_raster = raster;
+    }
+    if (bound.fs != want.fs) {
+        bind_shader(want.fs, SHADER_FRAGMENT);
+        bound.fs = want.fs;
+    }
+    if (bound.blend != want.blend) {
+        bind(OBJ_BLEND, want.blend);
+        bound.blend = want.blend;
+    }
+    if (want.view && bound.view != want.view) {
+        room(4);
+        list[n++] = CMD(CCMD_SET_SAMPLER_VIEWS, 0, 3);
+        list[n++] = SHADER_FRAGMENT;
+        list[n++] = 0;
+        list[n++] = want.view;
+        bound.view = want.view;
+    }
+    if (want.view && bound.sampler != want.sampler) {
+        room(4);
+        list[n++] = CMD(CCMD_BIND_SAMPLER_STATES, 0, 3);
+        list[n++] = SHADER_FRAGMENT;
+        list[n++] = 0;
+        list[n++] = want.sampler;
+        bound.sampler = want.sampler;
     }
 }
-static void draw_corners(void);
 
-/* `to` turned by `turn` (radians, clockwise on screen) round its middle,
- * and the part `from` of the source (0 to 1); then draw it. */
-static void turned(const struct gs_rect *to, float turn, float u0, float v0, float u1, float v1)
+/* Put the batch into the list: its constants, and one draw of 4 corners
+ * for each rectangle. */
+static void emit(void)
 {
-    float w = pics[target].width, h = pics[target].height;
-    float c = cosf(turn), s = sinf(turn);
-    float hw = to->width / 2.0f, hh = to->height / 2.0f;
-    float mx = (float)(i32)to->x + hw, my = (float)(i32)to->y + hh;
-    use_vs(H_VS_TURNED);
-    room(15);
-    list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + 12);
+    if (!nbatch)
+        return;
+    u32 count = nbatch, words = count * PER * 4;
+    nbatch = 0;
+    bind_for_batch();
+    room(3 + words + 13);
+    list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + words);
     list[n++] = SHADER_VERTEX;
     list[n++] = 0;
-    list[n++] = f2u(mx * 2.0f / w - 1);
-    list[n++] = f2u(my * 2.0f / h - 1);
-    list[n++] = f2u(c * hw * 2.0f / w);          /* the turned x axis: (cos, sin), dots top down */
-    list[n++] = f2u(s * hw * 2.0f / h);
-    list[n++] = f2u(u0);
-    list[n++] = f2u(v0);
-    list[n++] = f2u(u1);
-    list[n++] = f2u(v1);
-    list[n++] = f2u(-s * hh * 2.0f / w);         /* the turned y axis: (-sin, cos) */
-    list[n++] = f2u(c * hh * 2.0f / h);
-    list[n++] = 0;
-    list[n++] = 0;
-    draw_corners();
-}
-
-/* The rectangle `to` on the target, and the part `from` of the source
- * (in 0 to 1), as the vertex shader's constants; then draw it. */
-static void rectangle(const struct gs_rect *to, float u0, float v0, float u1, float v1)
-{
-    float w = pics[target].width, h = pics[target].height;
-    use_vs(H_VS);
-    room(11 + 13);
-    list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + 8);
-    list[n++] = SHADER_VERTEX;
-    list[n++] = 0;
-    /* x and y may be "negative" (off the left or top), as i32 in a u32. */
-    float x = (float)(i32)to->x, y = (float)(i32)to->y;
-    list[n++] = f2u(x * 2.0f / w - 1);
-    list[n++] = f2u(y * 2.0f / h - 1);
-    list[n++] = f2u((x + to->width) * 2.0f / w - 1);
-    list[n++] = f2u((y + to->height) * 2.0f / h - 1);
-    list[n++] = f2u(u0);
-    list[n++] = f2u(v0);
-    list[n++] = f2u(u1);
-    list[n++] = f2u(v1);
-    draw_corners();
-}
-
-/* Four corners, as a strip of two triangles. */
-static void draw_corners(void)
-{
-    room(13);
+    memcpy(&list[n], batch, words * 4);
+    n += words;
     list[n++] = CMD(CCMD_DRAW_VBO, 0, 12);
     list[n++] = 0;                       /* first corner */
     list[n++] = 4;                       /* corners */
     list[n++] = PRIM_TRIANGLE_STRIP;
     list[n++] = 0;                       /* not indexed */
-    list[n++] = 1;                       /* one copy */
+    list[n++] = count;                   /* copies: one a rectangle */
     list[n++] = 0;
     list[n++] = 0;
     list[n++] = 0;
@@ -514,40 +615,81 @@ static void draw_corners(void)
     list[n++] = 0;
 }
 
-static void use_fs(u32 handle)
+/* Room in the batch for a rectangle that needs `need`: its 20 floats.
+ * A rectangle that needs something else sends the batch first. */
+static float *add(u32 fs, u32 view, u32 blend)
 {
-    if (bound_fs != handle) {
-        bind_shader(handle, SHADER_FRAGMENT);
-        bound_fs = handle;
+    struct need need = { fs, view, view ? (smooth ? H_SMOOTH : H_SHARP) : 0, blend };
+    if (nbatch && (nbatch == BATCH || need.fs != want.fs || need.view != want.view ||
+                   need.sampler != want.sampler || need.blend != want.blend))
+        emit();
+    want = need;
+    return &batch[nbatch++ * PER * 4];
+}
+
+static u32 blend_now(void)
+{
+    return premultiplied ? H_BLEND_PRE : H_BLEND;
+}
+
+/* A rectangle's place: x, y, width and height in dots on the target,
+ * turned by `turn` (radians, clockwise on screen) round its middle. */
+static void place(float *d, float x, float y, float width, float height, float turn)
+{
+    float w = pics[target].width, h = pics[target].height;
+    float hw = width / 2.0f, hh = height / 2.0f;
+    d[0] = (x + hw) * 2.0f / w - 1;
+    d[1] = (y + hh) * 2.0f / h - 1;
+    if (turn != 0) {
+        float c = cosf(turn), s = sinf(turn);
+        d[2] = c * hw * 2.0f / w;        /* the turned x side: (cos, sin), dots top down */
+        d[3] = s * hw * 2.0f / h;
+        d[4] = -s * hh * 2.0f / w;       /* the turned y side: (-sin, cos) */
+        d[5] = c * hh * 2.0f / h;
+    } else {
+        d[2] = hw * 2.0f / w;
+        d[3] = 0;
+        d[4] = 0;
+        d[5] = hh * 2.0f / h;
     }
+    d[6] = width;
+    d[7] = height;
+}
+
+static void set4(float *d, float a, float b, float c, float e)
+{
+    d[0] = a;
+    d[1] = b;
+    d[2] = c;
+    d[3] = e;
+}
+
+/* A straight colour as the shaders take it: premultiplied when `pre`. */
+static void colour4(float *d, u32 colour, bool pre)
+{
+    float a = (colour >> 24) / 255.0f, k = pre ? a : 1.0f;
+    set4(d, ((colour >> 16) & 0xff) / 255.0f * k, ((colour >> 8) & 0xff) / 255.0f * k,
+         (colour & 0xff) / 255.0f * k, a);
 }
 
 void foundry_fill(const struct gs_rect *to, u32 colour)
 {
     if (!target || !to)
         return;
-    use_fs(H_FS_FILL);
-    float a = (colour >> 24) / 255.0f, k = premultiplied ? a : 1.0f;
-    room(7);
-    list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + 4);
-    list[n++] = SHADER_FRAGMENT;
-    list[n++] = 0;
-    list[n++] = f2u(((colour >> 16) & 0xff) / 255.0f * k);
-    list[n++] = f2u(((colour >> 8) & 0xff) / 255.0f * k);
-    list[n++] = f2u((colour & 0xff) / 255.0f * k);
-    list[n++] = f2u(a);
-    rectangle(to, 0, 0, 1, 1);
+    float *d = add(H_FS_FILL, 0, blend_now());
+    place(d, (float)(i32)to->x, (float)(i32)to->y, to->width, to->height, 0);
+    set4(d + 8, 0, 0, 1, 1);
+    colour4(d + 12, colour, premultiplied);
+    set4(d + 16, 0, 0, 0, 0);
 }
 
 void foundry_clip(const struct gs_rect *area)
 {
     if (!started)
         return;
+    emit();                              /* drawing so far isn't clipped by this */
     if (!area || !target) {
-        if (clipped) {
-            bind(OBJ_RASTERIZER, H_RASTER);
-            clipped = false;
-        }
+        clipped = false;
         return;
     }
     /* Dots on the target, top down, as the viewport has them. The edges
@@ -558,15 +700,10 @@ void foundry_clip(const struct gs_rect *area)
     x1 = x1 < x0 ? x0 : x1 > w ? w : x1;
     y0 = y0 < 0 ? 0 : y0 > h ? h : y0;
     y1 = y1 < y0 ? y0 : y1 > h ? h : y1;
-    room(4 + 2);
-    list[n++] = CMD(CCMD_SET_SCISSOR_STATE, 0, 3);
-    list[n++] = 0;                       /* the first (and only) scissor */
-    list[n++] = (u32)x0 | (u32)y0 << 16;
-    list[n++] = (u32)x1 | (u32)y1 << 16;
-    if (!clipped) {
-        bind(OBJ_RASTERIZER, H_RASTER_CLIP);
-        clipped = true;
-    }
+    clipped = true;
+    scissor[0] = (u32)x0 | (u32)y0 << 16;
+    scissor[1] = (u32)x1 | (u32)y1 << 16;
+    scissor_bound = false;
 }
 
 void foundry_smooth(bool on)
@@ -576,62 +713,28 @@ void foundry_smooth(bool on)
 
 void foundry_premultiplied(bool on)
 {
-    if (!started || on == premultiplied)
-        return;
-    bind(OBJ_BLEND, on ? H_BLEND_PRE : H_BLEND);
     premultiplied = on;
 }
 
-/* A picture, with the fragment shader `fs` and its constants: CONST[0]
- * (opacity, premultiplied) and, if `more`, CONST[1]. */
+/* A picture, with the fragment shader `fs`: A is (opacity, premultiplied),
+ * B is `more` (or nothing). */
 static void draw_picture(int pic, const struct gs_rect *from, const struct gs_rect *to,
                          float opacity, u32 fs, const float *more, float turn)
 {
-    if (!target || !to || pic <= 0 || pic >= MAX_ID || !pics[pic].width)
+    u32 pw, ph, view;
+    if (!target || !to || !(view = fd_view(pic, &pw, &ph)))
         return;
-    if (!(pics[pic].made & HAS_VIEW)) {
-        room(7);
-        list[n++] = CMD(CCMD_CREATE_OBJECT, OBJ_SAMPLER_VIEW, 6);
-        list[n++] = H_VIEW(pic);
-        list[n++] = (u32)pic;
-        list[n++] = pics[pic].format;
-        list[n++] = 0;                   /* layer */
-        list[n++] = 0;                   /* level */
-        list[n++] = 0 | 1 << 3 | 2 << 6 | 3 << 9;   /* red, green, blue, solid as they are */
-        pics[pic].made |= HAS_VIEW;
-    }
-    use_fs(fs);
-    room(4 + 4 + 11);
-    list[n++] = CMD(CCMD_SET_SAMPLER_VIEWS, 0, 3);
-    list[n++] = SHADER_FRAGMENT;
-    list[n++] = 0;
-    list[n++] = H_VIEW(pic);
-    if (smooth != bound_smooth) {
-        list[n++] = CMD(CCMD_BIND_SAMPLER_STATES, 0, 3);
-        list[n++] = SHADER_FRAGMENT;
-        list[n++] = 0;
-        list[n++] = smooth ? H_SMOOTH : H_SHARP;
-        bound_smooth = smooth;
-    }
-    list[n++] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + (more ? 8 : 4));
-    list[n++] = SHADER_FRAGMENT;
-    list[n++] = 0;
-    list[n++] = f2u(opacity < 0 ? 0 : opacity > 1 ? 1 : opacity);
-    list[n++] = f2u(premultiplied ? 1.0f : 0.0f);
-    list[n++] = 0;
-    list[n++] = 0;
-    for (int i = 0; more && i < 4; i++)
-        list[n++] = f2u(more[i]);
-
+    float *d = add(fs, view, blend_now());
+    place(d, (float)(i32)to->x, (float)(i32)to->y, to->width, to->height, turn);
     struct gs_rect all;
     from = whole(pic, from, &all);
-    float w = pics[pic].width, h = pics[pic].height;
-    if (turn != 0)
-        turned(to, turn, from->x / w, from->y / h, (from->x + from->width) / w,
-               (from->y + from->height) / h);
+    float w = pw, h = ph;
+    set4(d + 8, from->x / w, from->y / h, (from->x + from->width) / w, (from->y + from->height) / h);
+    set4(d + 12, opacity < 0 ? 0 : opacity > 1 ? 1 : opacity, premultiplied ? 1.0f : 0.0f, 0, 0);
+    if (more)
+        set4(d + 16, more[0], more[1], more[2], more[3]);
     else
-        rectangle(to, from->x / w, from->y / h, (from->x + from->width) / w,
-                  (from->y + from->height) / h);
+        set4(d + 16, 0, 0, 0, 0);
 }
 
 void foundry_picture(int pic, const struct gs_rect *from, const struct gs_rect *to, float opacity)
@@ -662,5 +765,86 @@ int foundry_frame_done(void)
 {
     foundry_clip(NULL);
     target = 0;
+    frame_bound = false;
     return flush(true);
+}
+
+/* ---- Ink's GPU engine (foundry_2d.h) ---- */
+
+void fd2_cover(int sheet, u32 channel, const struct gs_rect *from, i32 x, i32 y, u32 colour)
+{
+    u32 pw, ph, view;
+    if (!target || !from || !(colour >> 24) || !(view = fd_view(sheet, &pw, &ph)))
+        return;
+    bool was = smooth;
+    smooth = false;                      /* a cover is drawn dot for dot */
+    float *d = add(H_FS_COVER, view, H_BLEND_PRE);
+    smooth = was;
+    place(d, (float)x, (float)y, from->width, from->height, 0);
+    float w = pw, h = ph;
+    set4(d + 8, from->x / w, from->y / h, (from->x + from->width) / w, (from->y + from->height) / h);
+    colour4(d + 12, colour, true);
+    /* Dots are 0xAARRGGBB: byte 0 is blue (.z), 1 green, 2 red, 3 see-through. */
+    static const u8 lane[4] = { 2, 1, 0, 3 };
+    set4(d + 16, 0, 0, 0, 0);
+    d[16 + lane[channel & 3]] = 1;
+}
+
+void fd2_rect(float x0, float y0, float x1, float y1, u32 colour)
+{
+    if (!target || !(colour >> 24) || x1 <= x0 || y1 <= y0)
+        return;
+    float l = floorf(x0), t = floorf(y0), r = ceilf(x1), b = ceilf(y1);
+    float *d = add(H_FS_RECT, 0, H_BLEND_PRE);
+    place(d, l, t, r - l, b - t, 0);
+    set4(d + 8, 0, 0, 1, 1);
+    colour4(d + 12, colour, true);
+    set4(d + 16, x0 - l, y0 - t, x1 - l, y1 - t);
+}
+
+void fd2_on_submit(void (*fn)(void))
+{
+    on_submit = fn;
+}
+
+u32 fd2_target(u32 *width, u32 *height)
+{
+    if (!target)
+        return 0;
+    *width = pics[target].width;
+    *height = pics[target].height;
+    return (u32)target;
+}
+
+/* ---- Shared with Foundry's other parts (foundry_private.h) ---- */
+
+u32 *fd_words(u32 words)
+{
+    emit();                              /* 2D drawn so far goes first */
+    room(words);
+    u32 *at = &list[n];
+    n += words;
+    return at;
+}
+
+int fd_flush(bool finish)
+{
+    return flush(finish);
+}
+
+u32 fd_target(u32 *width, u32 *height)
+{
+    if (!target)
+        return 0;
+    *width = pics[target].width;
+    *height = pics[target].height;
+    return H_SURFACE(target);
+}
+
+void fd_restore_2d(void)
+{
+    if (!started)
+        return;
+    emit();
+    forget();                            /* the next 2D batch binds what it needs */
 }

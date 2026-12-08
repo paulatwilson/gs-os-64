@@ -1,9 +1,12 @@
-/* Ratbags: tile coordinates stay independent of the display scale. */
+/* Ratbags: tile coordinates stay independent of the display scale. The
+ * art is SVG (tools/ratbags/sprites.py), drawn by the GPU where there is
+ * one (paint_gpu) and by Ink where there isn't (paint): the same picture. */
 #include "gs.h"
 #include "ink.h"
+#include "foundry.h"
 #include "toolbox.h"
 #include "ratbags/audio.h"
-#include "ratbags/art.h"
+#include "common/letters.h"
 
 enum { COLS = 28, ROWS = 16, CELLS = COLS * ROWS, MAX_RATS = 16 };
 enum scene { TITLE, READY, RAID, CAUGHT, CLEAR, OVER, FINISH, BAD_FILE };
@@ -451,16 +454,257 @@ struct palette {
 static const struct palette palettes[] = {
     {0x0e171f, 0x14212c, 0xb65f3d, 0xdf8a5e, 0x8a4329, 0x3b1d16, 0x566577, 0x93a6b8, 0xd8c49b, 0xe48b4c},
     {0x141327, 0x22213f, 0x6f5a96, 0xa28acb, 0x4f3f70, 0x221b36, 0x3f5a6e, 0x7fb2c9, 0x79d2c0, 0xff7aa8}};
-static ink_canvas *canvas;
+
+/* ---- Pictures ----
+ * SVGs drawn by tools/rexrocket's sister, tools/ratbags/sprites.py, in
+ * the game's units (a cell is 16 by 16), read from the package's
+ * Pictures folder. Each is drawn once by Ink at the window's size (and
+ * flipped, for facing left), then copied each frame: by the GPU as a
+ * kept picture, or by the CPU when there's no GPU. The two big ones (the
+ * title and the wall behind a house) are drawn once into a layer. */
+enum pose { STAND, RUN1, RUN2, RUN3, RUN4, CLIMB1, CLIMB2, HANG1, HANG2, FALL, GNAW1, GNAW2, DEAD, POSES };
+enum tile_look { BRICK, TRAP, WIRED, BEAM, LADDER, CABLE, VENT, OPEN, RECESS, TILE_LOOKS };
+enum {
+    P_MOUSE, P_RAT = P_MOUSE + POSES, P_CHEESE = P_RAT + POSES, P_CARRY,
+    P_TILES, P_SECRET = P_TILES + 2 * TILE_LOOKS, P_CAT, SMALL,   /* small: kept pictures */
+    P_WALL = SMALL, P_TITLE = P_WALL + 2, LOOKS
+};
+static const char *const pose_names[POSES] = {"stand", "run1", "run2", "run3", "run4", "climb1", "climb2",
+                                              "hang1", "hang2", "fall", "gnaw1", "gnaw2", "dead"};
+static const char *const tile_names[TILE_LOOKS] = {"brick", "trap", "wired", "beam", "ladder",
+                                                   "cable", "vent", "open", "recess"};
+static struct {
+    ink_picture *pic;
+    float w, h;                        /* its own size, in game points */
+    u32 *px[2];                        /* drawn, facing right and left; NULL: not yet */
+    int dw, dh;                        /* in dots */
+    foundry_kept k[2];
+    bool kept[2];                      /* on the GPU */
+} looks[LOOKS];
+static int drawn_at;                   /* dots per game point the pictures are drawn at */
+static bool pictures_ok;
+static char bad_picture[48];
+
+static void look_name(int id, char *name, int size)
+{
+    if (id < P_RAT)
+        snprintf(name, size, "mouse-%s", pose_names[id - P_MOUSE]);
+    else if (id < P_CHEESE)
+        snprintf(name, size, "rat-%s", pose_names[id - P_RAT]);
+    else if (id < P_TILES)
+        strlcpy(name, id == P_CHEESE ? "cheese" : "carry", size);
+    else if (id < P_SECRET)
+        snprintf(name, size, "%s-%d", tile_names[(id - P_TILES) % TILE_LOOKS], (id - P_TILES) / TILE_LOOKS);
+    else if (id == P_SECRET)
+        strlcpy(name, "ladder-s", size);
+    else if (id == P_CAT)
+        strlcpy(name, "cat", size);
+    else if (id < P_TITLE)
+        snprintf(name, size, "wall-%d", id - P_WALL);
+    else
+        strlcpy(name, "title", size);
+}
+static bool load_pictures(void)
+{
+    struct gs_volume_info volume;
+    char path[240], name[32], why[80];
+    gs_volume(&volume);
+    for (int i = 0; i < LOOKS; i++) {
+        look_name(i, name, sizeof name);
+        snprintf(path, sizeof path, "/%s/Apps/Games/Ratbags/Pictures/%s.svg", volume.name, name);
+        if (!(looks[i].pic = ink_open_picture(path, why, sizeof why))) {
+            snprintf(bad_picture, sizeof bad_picture, "PICTURES/%s.SVG", name);
+            for (char *c = bad_picture; *c; c++)
+                if (*c >= 'a' && *c <= 'z')
+                    *c -= 32;
+            return false;
+        }
+        ink_picture_size(looks[i].pic, &looks[i].w, &looks[i].h);
+    }
+    return true;
+}
+
+/* Where drawing goes: the GPU (in paint_gpu), or Ink into a canvas (the
+ * window, or one of paint_gpu's layers). s: dots per game point. */
+static struct {
+    bool gpu, fresh;
+    ink_canvas *c;
+    int s;
+} d;
+static tb_layer *ground, *bar, *top;
+static bool bar_stale = true;          /* the bar layer must be drawn again (new layers) */
+static bool short_of_room;             /* a picture wouldn't fit on the GPU: Ink draws it all */
+
+/* Every picture drawn again, at a new size. */
+static void forget_looks(void)
+{
+    for (int i = 0; i < LOOKS; i++)
+        for (int f = 0; f < 2; f++) {
+            free(looks[i].px[f]);
+            looks[i].px[f] = NULL;
+            looks[i].kept[f] = false;
+        }
+    foundry_forget_kept();
+    short_of_room = false;
+}
+/* Picture id drawn at d.s dots a point, facing right or left (flip). */
+static u32 *drawn(int id, int flip)
+{
+    if (drawn_at != d.s) {
+        forget_looks();
+        drawn_at = d.s;
+    }
+    if (looks[id].px[flip] || !looks[id].pic)
+        return looks[id].px[flip];
+    int w = (int)(looks[id].w * (float)d.s + 0.5f), h = (int)(looks[id].h * (float)d.s + 0.5f);
+    u32 *px = calloc((usize)w * (usize)h, 4);
+    if (!px)
+        return NULL;
+    if (flip) {
+        u32 *right = drawn(id, 0);
+        if (!right) {
+            free(px);
+            return NULL;
+        }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                px[y * w + x] = right[y * w + w - 1 - x];
+    } else {
+        ink_canvas c;
+        ink_canvas_init(&c, px, w, h, w, 1);
+        ink_draw_picture(&c, looks[id].pic, 0, 0, (float)w, (float)h, 1);
+    }
+    looks[id].dw = w, looks[id].dh = h;
+    return looks[id].px[flip] = px;
+}
+
+/* Ink drew dots x0 to x1, y0 to y1 into d.c. */
+static void touched(int x0, int y0, int x1, int y1)
+{
+    ink_canvas *c = d.c;
+    if (c->changed_x1 <= c->changed_x0 || c->changed_y1 <= c->changed_y0) {
+        c->changed_x0 = x0, c->changed_y0 = y0, c->changed_x1 = x1, c->changed_y1 = y1;
+        return;
+    }
+    if (x0 < c->changed_x0) c->changed_x0 = x0;
+    if (y0 < c->changed_y0) c->changed_y0 = y0;
+    if (x1 > c->changed_x1) c->changed_x1 = x1;
+    if (y1 > c->changed_y1) c->changed_y1 = y1;
+}
+/* Picture dots (premultiplied, as Ink draws them on clear dots) over the canvas's. */
+static void copy_over(const u32 *px, int w, int h, int x, int y, bool solid)
+{
+    ink_canvas *c = d.c;
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    int x1 = x + w > c->width ? c->width : x + w, y1 = y + h > c->height ? c->height : y + h;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    for (int j = y0; j < y1; j++) {
+        u32 *to = c->pixels + (usize)j * (usize)c->stride;
+        const u32 *from = px + (usize)(j - y) * (usize)w - x;
+        if (solid) {
+            memcpy(to + x0, from + x0, (usize)(x1 - x0) * 4);
+            continue;
+        }
+        for (int i = x0; i < x1; i++) {
+            u32 s = from[i], a = s >> 24;
+            if (a == 255)
+                to[i] = s;
+            else if (a) {
+                u32 t = to[i], out = 0;
+                for (int shift = 0; shift < 32; shift += 8)
+                    out |= (((s >> shift) & 255) + ((t >> shift) & 255) * (255 - a) / 255) << shift;
+                to[i] = out;
+            }
+        }
+    }
+    touched(x0, y0, x1, y1);
+}
+
+/* ---- Drawing, the same on the GPU and with Ink ---- */
+
 static void rect(int x, int y, int w, int h, u32 c)
 {
-    ink_rect(canvas, x * zoom, y * zoom, w * zoom, h * zoom, INK_HEX(c));
+    if (d.gpu)
+        foundry_fill(&(struct gs_rect){(u32)(x * d.s), (u32)(y * d.s), (u32)(w * d.s), (u32)(h * d.s)}, 0xff000000u | c);
+    else
+        ink_rect(d.c, (float)(x * zoom), (float)(y * zoom), (float)(w * zoom), (float)(h * zoom), INK_HEX(c));
 }
+static void pic(int id, int x, int y, bool flip)
+{
+    u32 *px = drawn(id, flip);
+    if (!px)
+        return;
+    int w = looks[id].dw, h = looks[id].dh;
+    if (!d.gpu) {
+        copy_over(px, w, h, x * d.s, y * d.s, false);
+        return;
+    }
+    if (!looks[id].kept[flip]) {
+        u32 row, *to = foundry_keep((u32)w, (u32)h, &looks[id].k[flip], &row);
+        if (!to) {
+            short_of_room = true;      /* next frame, Ink draws it all */
+            return;
+        }
+        for (int j = 0; j < h; j++)
+            memcpy(to + (usize)j * row, px + (usize)j * (usize)w, (usize)w * 4);
+        foundry_kept_done(&looks[id].k[flip]);
+        looks[id].kept[flip] = true;
+    }
+    foundry_draw_kept(&looks[id].k[flip], &(struct gs_rect){(u32)(x * d.s), (u32)(y * d.s), (u32)w, (u32)h}, 1.0f);
+}
+
+/* Draw into a layer with Ink, then stack it (paint_gpu only). */
+static void into(tb_layer *l)
+{
+    d.gpu = false;
+    d.c = tb_layer_canvas(l);
+}
+static void stack(tb_layer *l)
+{
+    int x, y, w, h;
+    if (ink_take_changed(d.c, &x, &y, &w, &h))
+        tb_layer_changed(l, x, y, w, h);
+    tb_draw_layer(l, 1.0f);
+    d.gpu = true;
+    d.c = NULL;
+}
+
+/* The title or a house's wall: the whole game area, solid. On the GPU it
+ * lives in the ground layer, drawn into it only when it's a new one. */
+static void backdrop(int id)
+{
+    static int in_ground = -1;
+    u32 *px = drawn(id, 0);
+    if (!px)
+        return;
+    if (!d.gpu) {
+        copy_over(px, looks[id].dw, looks[id].dh, 0, 0, true);
+        return;
+    }
+    if (d.fresh || in_ground != id * 64 + d.s) {
+        into(ground);
+        copy_over(px, looks[id].dw, looks[id].dh, 0, 0, true);
+        in_ground = id * 64 + d.s;
+        stack(ground);
+    } else
+        tb_draw_layer(ground, 1.0f);
+}
+/* Only one big picture is kept in memory at a time, beside the small ones. */
+static void let_go_of_backdrops(int keep)
+{
+    for (int i = P_WALL; i <= P_TITLE; i++)
+        if (i != keep) {
+            free(looks[i].px[0]);
+            looks[i].px[0] = NULL;
+        }
+}
+
 static void words(int x, int y, const char *s, int size, u32 c)
 {
     while (*s) {
         unsigned ch = (u8)*s++;
-        const char *g = ch < 128 ? glyph[ch] : NULL;
+        const char *g = ch < 128 ? game_glyph[ch] : NULL;
         if (g)
             for (int i = 0; i < 35; i++)
                 if (g[i] == '#')
@@ -472,19 +716,6 @@ static void centered(int y, const char *s, int size, u32 c)
 {
     words((448 - (int)strlen(s) * 6 * size) / 2, y, s, size, c);
 }
-static void sprite(int x, int y, const char *const *frame, bool rat, bool flip)
-{
-    static const char keys[] = "kwgpomebst";
-    static const u32 colors[][10] = {
-        {0x1c1418, 0xefe4cc, 0xc8b894, 0xf08c8c, 0xcdbf9f, 0x2b2440, 0xffffff, 0x2b2440, 0xf3f2ec, 0xffffff},
-        {0x1c1418, 0x8a7b90, 0x5e5066, 0xd77f8f, 0, 0x8a7b90, 0xff4a3d, 0x3a3150, 0x463c5e, 0xffffff}};
-    for (int j = 0; j < 16; j++)
-        for (int i = 0; i < 16; i++) {
-            const char *p = strchr(keys, frame[j][i]);
-            if (p && colors[rat][p - keys])
-                rect(x + (flip ? 15 - i : i), y + j, 1, 1, colors[rat][p - keys]);
-        }
-}
 static void draw_actor(struct actor *a)
 {
     if (a->respawn)
@@ -494,163 +725,117 @@ static void draw_actor(struct actor *a)
         x += (a->from % COLS - a->at % COLS) * 16 * a->remaining / a->travel;
         y += (a->from / COLS - a->at / COLS) * 16 * a->remaining / a->travel;
     }
-    const char *const *f = stand;
+    enum pose f = STAND;
     bool odd = (elapsed / 120) % 2;
-    static const char *const *const runs[] = {run1, run2, run3, run4};
     if (a == &mouse && scene == CAUGHT)
-        f = dead;
+        f = DEAD;
     else if (a->trap || a->motion == SHIMMY || (a->motion == STILL && tiles[a->at] == '-'))
-        f = odd ? hang1 : hang2;
+        f = odd ? HANG1 : HANG2;
     else if (a->motion == CLIMB)
-        f = odd ? climb1 : climb2;
+        f = odd ? CLIMB1 : CLIMB2;
     else if (a->motion == DIG)
-        f = odd ? gnaw1 : gnaw2;
+        f = odd ? GNAW1 : GNAW2;
     else if (a->motion == DROP)
-        f = fall;
+        f = FALL;
     else if (a->motion == WALK)
-        f = runs[elapsed / 90 % 4];
-    sprite(x, y, f, a != &mouse, a->face < 0);
+        f = RUN1 + elapsed / 90 % 4;
+    pic((a == &mouse ? P_MOUSE : P_RAT) + f, x, y, a->face < 0);
     if (a->carrying)
-        rect(x + 2, y + 6, 3, 3, 0xfdb827);
+        pic(P_CARRY, x, y, a->face < 0);
+}
+/* A number from n that looks random, the same each time: so things can
+ * happen at random moments without keeping any state. */
+static u32 hash(u32 n)
+{
+    n ^= n >> 16;
+    n *= 0x7feb352du;
+    n ^= n >> 15;
+    n *= 0x846ca68bu;
+    return n ^ (n >> 16);
+}
+/* Wired brick sparking now and then, along a run `width` long whose top
+ * is at y: each run (`id`) on its own clock, at a random spot. */
+static void spark(u32 id, int x, int y, int width)
+{
+    u32 period = 600 + hash(id) % 1400, t = elapsed + hash(id + 7) % period;
+    u32 phase = t % period, h = hash(t / period * 977 + id);
+    if (h % 3 || phase >= 150)
+        return;
+    int at = x + 1 + (int)(h / 3 % (u32)(width - 4));
+    rect(at - 1, y + 7, 4, 1, 0xffd08a);
+    rect(at, y + 7, 2, 1, 0xffffff);
+    if (phase < 70) {                  /* the flash, then it dies down */
+        rect(at, y + 4, 1, 3, 0xfff6c8);
+        rect(at + 2, y + 5, 1, 2, 0xfff6c8);
+        rect(at - 2, y + 8, 1, 2, 0xffefac);
+    }
 }
 static void tile(int x, int y, char t, int hole)
 {
     const struct palette *p = &palettes[theme];
-    if (t == '#' || t == 'W' || t == 'T') {
-        for (int j = 0; j < 2; j++) {
-            int b = y + j * 8;
-            rect(x, b, 16, 8, p->mortar);
-            rect(x, b, 16, 7, p->brick);
-            rect(x, b, 16, 1, p->hi);
-            rect(x, b + 6, 16, 1, p->lo);
-            rect(x + (j ? 3 : 11), b, 1, 7, t == 'T' ? p->lo : p->mortar);
+    int base = P_TILES + theme * TILE_LOOKS;
+    switch (t) {
+    case '#': pic(base + BRICK, x, y, false); break;
+    case 'T': pic(base + TRAP, x, y, false); break;
+    case 'W': pic(base + WIRED, x, y, false); break;
+    case 'X': pic(base + BEAM, x, y, false); break;
+    case 'H': pic(base + LADDER, x, y, false); break;
+    case '-': pic(base + CABLE, x, y, false); break;
+    case 'U': pic(base + RECESS, x, y, false); break;
+    case 'E': pic(base + (wedges ? VENT : OPEN), x, y, false); break;
+    case 'S':
+        if (!wedges)
+            pic(P_SECRET, x, y, false);
+        break;
+    }
+    if (t == 'W' && !hole)
+        spark((u32)(y * COLS + x), x, y, 16);
+    if (hole && (t == '#' || t == 'W' || t == 'T')) {
+        int h = hole > 5700 ? (6020 - hole) * 16 / 320 : hole < 700 ? hole * 16 / 700 : 16;
+        rect(x, y, 16, h, 0x080910);
+        if (h > 0 && h < 16)
+            rect(x, y + h, 16, 1, p->lo);
+        if (t == 'W' && hole <= 5700) {
+            rect(x, y + 7, 4, 1, p->cable);
+            rect(x + 12, y + 7, 4, 1, p->cable);
+            if (elapsed / 100 % 3 == 0)
+                rect(x + 4, y + 5, 1, 3, 0xfff6c8);
         }
-        if (t == 'W') {
-            rect(x, y + 7, 16, 1, p->cable);
-            rect(x + 2 + (elapsed / 180 % 4) * 3, y + 7, 2, 1, 0xffefac);
-        }
-        if (hole) {
-            int h = hole > 5700 ? (6020 - hole) * 16 / 320 : hole < 700 ? hole * 16 / 700 : 16;
-            rect(x, y, 16, h, 0x080910);
-            if (t == 'W' && hole <= 5700) {
-                rect(x, y + 7, 4, 1, p->cable);
-                rect(x + 12, y + 7, 4, 1, p->cable);
-                if (elapsed / 100 % 3 == 0)
-                    rect(x + 4, y + 5, 1, 3, 0xfff6c8);
-            }
-        }
-    } else if (t == 'X') {
-        rect(x, y, 16, 16, p->beam);
-        rect(x, y, 16, 2, p->steel);
-        rect(x + 15, y + 2, 1, 14, p->bg);
-        for (int j = 5; j <= 10; j += 5)
-            for (int i = 3; i < 16; i += 8)
-                rect(x + i, y + j, 2, 2, p->steel);
-    } else if (t == 'H' || (t == 'S' && !wedges)) {
-        u32 c = t == 'S' ? 0x61bb46 : p->rail;
-        rect(x + 3, y, 2, 16, c);
-        rect(x + 11, y, 2, 16, c);
-        for (int j = 1; j < 16; j += 4)
-            rect(x + 4, y + j, 7, 1, c);
-    } else if (t == '-') {
-        rect(x, y + 3, 16, 2, p->cable);
-        for (int i = 1; i < 16; i += 4)
-            rect(x + i, y + 3, 1, 1, p->hi);
-    } else if (t == 'E') {
-        rect(x + 1, y + 2, 14, 14, p->beam);
-        rect(x + 3, y + 4, 10, 12, 0x090e12);
-        if (wedges)
-            for (int j = 5; j < 16; j += 3)
-                rect(x + 3, y + j, 10, 2, p->steel);
-        else {
-            rect(x + 7, y + 6, 2, 8, 0x61bb46);
-            rect(x + 5, y + 8, 6, 2, 0x61bb46);
-        }
-    } else if (t == 'U') {
-        rect(x + 1, y + 2, 14, 14, p->stud);
-        rect(x + 3, y + 4, 10, 12, 0x050709);
-        rect(x + 1, y + 3, 1, 13, p->rail);
-        rect(x + 14, y + 3, 1, 13, p->rail);
     }
 }
-static void wedge(int x, int y)
+static void draw_title(void)
 {
-    for (int i = 0; i < 6; i++)
-        rect(x + 2 + i * 2, y + 13 - i, 2, 2 + i, 0xfdb827);
-    rect(x + 2, y + 14, 12, 2, 0xc9781a);
-    rect(x + 10, y + 10, 2, 2, 0xd9921f);
-}
-static void title_screen(void)
-{
-    rect(0, 0, 448, 272, 0x0d1529);
-    for (int i = 0; i < 60; i++)
-        rect(i * 97 % 448, i * 53 % 120, 1, 1, 0xadb2c7);
-    ink_circle(canvas, 404 * zoom, 44 * zoom, 22 * zoom, INK_HEX(0xffd76a));
+    backdrop(P_TITLE);
+    /* The same places as in title.svg (HOLES and WIRES in
+     * tools/ratbags/sprites.py). */
+    static const short holes_at[5][2] = {{56, 184}, {136, 184}, {360, 184}, {96, 234}, {312, 234}};
+    static const short wires_at[4][3] = {{56, 206, 64}, {248, 206, 48}, {136, 256, 64}, {344, 256, 48}};
     for (int i = 0; i < 4; i++)
-        ink_circle(canvas, (395 + i * 5) * zoom, (38 + i % 2 * 14) * zoom, 3 * zoom, INK_HEX(0xe8ab2e));
-    for (int j = 0; j < 54; j++)
-        rect(224 - j * 4, 97 + j, 1 + j * 8, 1, 0x24181a);
-    rect(24, 150, 400, 122, 0x1a1210);
-    for (int x = 24; x < 424; x += 16) {
-        tile(x, 256, '#', 0);
-        if (x < 200 || x > 232)
-            tile(x, 206, '#', 0);
-    }
-    for (int y = 160; y < 256; y += 16)
-        tile(208, y, 'H', 0);
-    for (int i = 0; i < 5; i++) {
-        int x = 42 + i * 78, y = i % 2 ? 222 : 170;
-        rect(x, y, 28, 22, 0x090d14);
-        if ((elapsed / 420 + i) % 5) {
-            rect(x + 8, y + 9, 2, 1, 0xff4a3d);
-            rect(x + 14, y + 9, 2, 1, 0xff4a3d);
+        spark(100 + i, wires_at[i][0], wires_at[i][1], wires_at[i][2]);
+    for (int i = 0; i < 5; i++) {      /* each rat blinks, and ducks away, in its own time */
+        u32 period = 1700 + hash((u32)i) % 1900, t = elapsed + hash((u32)i + 50) % period;
+        u32 phase = t % period, h = hash(t / period * 131 + (u32)i);
+        bool away = h % 6 == 0 && phase < 1200;
+        bool shut = phase < 130 || (h % 3 == 0 && phase >= 260 && phase < 380);
+        if (!away && !shut) {
+            int x = holes_at[i][0], y = holes_at[i][1];
+            rect(x + 9, y + 11, 2, 1, 0xff4a3d);
+            rect(x + 17, y + 11, 2, 1, 0xff4a3d);
         }
     }
-    wedge(330, 186);
-    rect(30, 151, 388, 2, 0xe48b4c);
-    sprite(30 + elapsed / 28 % 373, 149, elapsed / 140 % 2 ? hang1 : hang2, false, false);
-    centered(32, "RATBAGS", 6, 0xc9781a);
-    centered(29, "RATBAGS", 6, 0xffdb80);
-    centered(83, "A CHEESE HEIST IN SIX HOUSES", 1, 0xc9d1e0);
-    centered(121, "PRESS SPACE TO RAID", 2, 0xffffff);
+    pic(P_MOUSE + (elapsed / 140 % 2 ? HANG1 : HANG2), 30 + (int)(elapsed / 28 % 373), 149, false);
 }
-static void paint(ink_canvas *c)
+static char bar_text[2][80];
+static void draw_bar(void)
 {
-    canvas = c;
-    if (scene == TITLE) {
-        title_screen();
-        return;
-    }
-    const struct palette *p = &palettes[theme];
-    ink_fill(c, INK_HEX(p->bg));
-    for (int x = 40; x < 448; x += 64)
-        rect(x, 0, 2, 256, p->stud);
-    for (int i = 0; i < CELLS; i++) {
-        int x = i % COLS * 16, y = i / COLS * 16;
-        tile(x, y, tiles[i], holes[i]);
-        if (cheese[i])
-            wedge(x, y);
-    }
-    for (int i = 0; i < rat_count; i++)
-        draw_actor(&rats[i]);
-    if (mouse.at >= 0)
-        draw_actor(&mouse);
-    if (cat_phase == 2) {
-        int x = cat_hide % COLS * 16 - 10, y = cat_hide / COLS * 16 - 27;
-        rect(x, y, 37, 22, 0x08080e);
-        for (int i = 0; i < 2; i++) {
-            rect(x + i * 28, y - 5, 7, 8, 0x08080e);
-            rect(x + 6 + i * 17, y + 8, 7, 3, 0xcad775);
-            rect(x + 9 + i * 17, y + 8, 1, 3, 0x090a08);
-        }
-    }
-    char hud[80];
-    snprintf(hud, sizeof hud, "CHEESE %d/%d  SCORE %06d", total - wedges, total, score);
     rect(0, 256, 448, 16, 0x06090c);
-    words(6, 261, hud, 1, 0xf2e4c9);
-    sprite(182, 256, stand, false, false);
-    snprintf(hud, sizeof hud, "X%d   %02d %s", lives, house, title);
-    words(201, 261, hud, 1, 0xf2e4c9);
+    rect(0, 256, 448, 1, 0x1c2530);
+    words(6, 261, bar_text[0], 1, 0xf2e4c9);
+    pic(P_MOUSE + STAND, 182, 256, false);
+    words(201, 261, bar_text[1], 1, 0xf2e4c9);
+}
+static void draw_label(void)
+{
     const char *label = NULL;
     if (paused)
         label = "PAUSED";
@@ -667,6 +852,7 @@ static void paint(ink_canvas *c)
     else if (scene == BAD_FILE)
         label = "INVALID HOUSE FILE";
     if (label) {
+        rect(62, 101, 324, 54, 0xffdb80);
         rect(64, 103, 320, 50, 0x080d13);
         centered(115, label, 2, 0xffdb80);
         if (scene == OVER || scene == FINISH || scene == BAD_FILE)
@@ -675,6 +861,100 @@ static void paint(ink_canvas *c)
         rect(100, 0, 248, 13, 0x090d12);
         centered(3, "RATS ARE FLEEING - HIDE IN A RECESS", 1, 0xffdb80);
     }
+}
+static void draw_play(void)
+{
+    backdrop(P_WALL + theme);
+    for (int i = 0; i < CELLS; i++) {
+        int x = i % COLS * 16, y = i / COLS * 16;
+        if (tiles[i] != '.')
+            tile(x, y, tiles[i], holes[i]);
+        if (cheese[i])
+            pic(P_CHEESE, x, y, false);
+    }
+    for (int i = 0; i < rat_count; i++)
+        draw_actor(&rats[i]);
+    if (mouse.at >= 0)
+        draw_actor(&mouse);
+    if (cat_phase == 2)
+        pic(P_CAT, cat_hide % COLS * 16 - 10, cat_hide / COLS * 16 - 32, false);
+    char now[2][80];
+    snprintf(now[0], sizeof now[0], "CHEESE %d/%d  SCORE %06d", total - wedges, total, score);
+    snprintf(now[1], sizeof now[1], "X%d   %02d %s", lives, house, title);
+    bool changed = memcmp(now, bar_text, sizeof now) != 0;
+    memcpy(bar_text, now, sizeof now);
+    if (!d.gpu)
+        draw_bar();
+    else if (bar_stale || changed) {   /* the bar is a kept layer: drawn when it changes */
+        bar_stale = false;
+        into(bar);
+        draw_bar();
+        stack(bar);
+    } else
+        tb_draw_layer(bar, 1.0f);
+    if (d.gpu) {                       /* labels go over everything, in the top layer */
+        into(top);
+        draw_label();
+        stack(top);
+    } else
+        draw_label();
+}
+static void draw_bad_pictures(void)
+{
+    rect(0, 0, 448, 272, 0x0d1529);
+    centered(110, "BAD PICTURE FILE", 2, 0xffdb80);
+    centered(136, bad_picture, 1, 0xffffff);
+}
+static void draw(void)
+{
+    if (!pictures_ok)
+        draw_bad_pictures();
+    else if (scene == TITLE) {
+        let_go_of_backdrops(P_TITLE);
+        draw_title();
+    } else {
+        let_go_of_backdrops(P_WALL + theme);
+        draw_play();
+    }
+}
+
+/* With Ink: the window's canvas, by the CPU. */
+static void paint(ink_canvas *c)
+{
+    d.gpu = false;
+    d.c = c;
+    d.s = zoom * c->scale;
+    draw();
+}
+
+/* With the GPU: the same picture, through Foundry. If a picture wouldn't
+ * fit on the GPU, Ink draws the whole frame into the top layer instead. */
+static void paint_gpu(const struct tb_gpu_frame *f)
+{
+    tb_layer *all[3] = {ground, bar, top};
+    for (int i = 0; i < 3; i++) {
+        int x, y, w, h;
+        ink_take_changed(tb_layer_canvas(all[i]), &x, &y, &w, &h);
+    }
+    d.s = zoom * (int)f->scale;
+    d.fresh = f->fresh;
+    if (f->fresh)
+        bar_stale = true;
+    foundry_fill(&(struct gs_rect){0, 0, f->width, f->height}, 0xff000000);
+    foundry_premultiplied(true);       /* kept pictures and layers: Ink drew them on clear dots */
+    foundry_clip(&(struct gs_rect){0, 0, (u32)(448 * d.s), (u32)(272 * d.s)});
+    if (short_of_room) {
+        into(top);
+        draw();
+        stack(top);
+    } else {
+        d.gpu = true;
+        d.c = NULL;
+        draw();
+    }
+    d.gpu = false;
+    foundry_clip(NULL);
+    foundry_premultiplied(false);
 }
 static void input(int k)
 {
@@ -739,9 +1019,25 @@ int main(void)
     int quit_item = tb_add_item(game, "Quit", 'Q', 0);
     tb_set_menu_bar(window, &game, 1);
     tb_set_painter(window, paint);
+    pictures_ok = load_pictures();
+    /* With a GPU, the same picture through it: the wall in a kept layer,
+     * tiles and sprites as kept pictures, the bar in a kept layer, the
+     * labels in a layer on top. */
+    ground = tb_new_layer(window, TB_LAYER_KEPT | TB_LAYER_SOLID);
+    bar = tb_new_layer(window, TB_LAYER_KEPT);
+    top = tb_new_layer(window, 0);
+    if (!ground || !bar || !top || !tb_set_gpu_painter(window, paint_gpu)) {
+        tb_dispose_layer(ground);
+        tb_dispose_layer(bar);
+        tb_dispose_layer(top);
+        ground = bar = top = NULL;
+    }
     audio_init();
-    int timer = tb_set_timer(32, true);
-    if (!timer) {
+    /* Frames as fast as the screen takes them; the game moves on by real
+     * time. A timer only where there's no desktop. */
+    bool paced = tb_want_frames(window, true);
+    int timer = paced ? 0 : tb_set_timer(32, true);
+    if (!paced && !timer) {
         tb_end();
         return 1;
     }
@@ -771,7 +1067,7 @@ int main(void)
             tb_set_item(game, pause_item, pause_flags);
         if (tb_get_item(game, music_item) != (music ? TB_ITEM_TICKED : 0))
             tb_set_item(game, music_item, music ? TB_ITEM_TICKED : 0);
-        if (event.kind != TB_EVENT_TIMER)
+        if (paced ? event.kind != TB_EVENT_FRAME || event.window != window : event.kind != TB_EVENT_TIMER)
             continue;
         u64 now = gs_uptime(), delta = now - last;
         last = now;

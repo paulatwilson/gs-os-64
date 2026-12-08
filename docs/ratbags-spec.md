@@ -445,6 +445,21 @@ Shown at start, 448 by 272, drawn at 2×:
 - A footer: "GS/OS 64 . APPS/GAMES" and "MUSIC: TIPTOE HEIST".
 - The theme plays. Space or a click starts house 1.
 
+## The art on screen (8 Dec 2026)
+
+**Reworked (Paul: now Ink has gradients, fix up the assets and title, the Rex way).** The pixel sprites and flat tiles are replaced by SVG pictures, smooth and shaded, drawn by `tools/ratbags/sprites.py` into `disk/ratbags/sprites/` and put in the package's `Pictures` folder (51 files). Same characters, same sizes, same cells: only the drawing is finer.
+
+- **The mouse and the rats:** 13 poses each (stand, four runs, two climbs, two hangs, fall, two gnaws, caught), facing right; the game flips them. The mouse keeps its mask (tied behind, so the knot shows when it climbs away) and its striped jumper. The rats are grey, red-eyed, with buck teeth, smaller ears and dark stripes. `carry` is the crumb of cheese a rat runs off with.
+- **Tiles, for each palette:** brick, trapdoor brick, wired brick, steel beam, ladder, cable, vent shut and open, recess; the secret ladder is green in both. Holes, sparks and the rats' eyes on the title are still plain boxes, drawn by the game. Wired brick sparks now and then at a random spot, each run (in a house, each tile) on its own clock; the rats in the title's mouse holes blink, sometimes twice, and now and then duck out of sight, each in its own time. Random but kept in no state: a hash of the time and which one it is (`hash`, `spark`). The title's holes and wires are listed in both `sprites.py` and `ratbags.c`.
+- **Big pictures:** each palette's wall (448 by 256) and the title (448 by 272): night sky, moon, the cut-away house, the cheese, the name and what to press, all in one picture. The mouse on the cable and the blinking eyes are drawn over it.
+- **The cat** in a recess: a 37 by 27 picture.
+
+**Drawing.** As Rex Rocket (gpu-spec, "Games on the GPU"): every small picture is drawn once by Ink at the window's size, flipped too, then copied each frame, by the GPU as a kept picture (`paint_gpu`) or by the CPU where there's no GPU (`paint`). Both painters run the same drawing code (`draw`). On the GPU: the wall or title in a kept solid layer, drawn into only when it changes; the bar in a kept layer, drawn into when its words change; the labels in a layer on top. If a picture won't fit on the GPU, Ink draws the whole frame into the top layer. Frames come as fast as the screen takes them (`tb_want_frames`); the game moves on by real time.
+
+**Letters:** the game now uses the shared `apps/common/letters.h`. `apps/ratbags/art.h` keeps only the pixel sprites, for the Ratbags screen saver.
+
+**Not yet tested in QEMU** (to check): the GPU and Ink pictures matching, speed with hvf, memory the same after quitting.
+
 ## Music and sound (Music Shop)
 
 **"Tiptoe Heist"**, our own tune: A minor, 150 BPM, 16 bars, looping. Bars 1 to 8 creep, bars 9 to 16 run.

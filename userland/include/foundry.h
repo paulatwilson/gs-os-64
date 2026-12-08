@@ -31,7 +31,8 @@
  * foundry_frame or foundry_frame_done there. How to write one:
  * docs/gpu-spec.md, "Games on the GPU".
  *
- * Later: triangles and depth, for 3D. */
+ * 3D (GPU step 6): meshes, a camera, the sun and haze, a depth picture.
+ * See "3D" at the end. */
 #ifndef FOUNDRY_H
 #define FOUNDRY_H
 
@@ -119,5 +120,87 @@ void foundry_draw_kept(const foundry_kept *k, const struct gs_rect *to, float op
 void foundry_draw_kept_turned(const foundry_kept *k, const struct gs_rect *to, float opacity,
                              float turn);
 void foundry_forget_kept(void);
+
+/* ---- 3D (GPU step 6, docs/gpu-spec.md) ----
+ * The world is in metres: x east, y up, z south (so -z is north).
+ * Inside a frame:
+ *
+ *     foundry_fill(&area, sky);                       the sky, in 2D
+ *     foundry_3d(depth, &area);                       3D from here on, in this area
+ *     foundry_camera(x, y, z, yaw, pitch, fov, 0.5f, 2000, w / (float)h);
+ *     foundry_light(towards_sun, sun, everywhere, haze, 300);
+ *     foundry_place_at(&p, x, y, z, turn, 0, 1);
+ *     foundry_draw_mesh(&rock, &p, NULL);             as often as you like
+ *     foundry_2d();                                   back to 2D: panels on top
+ *
+ * Meshes are sent to the GPU once (foundry_mesh) and kept, as kept
+ * pictures are. A depth picture (foundry_new_depth, the size of the
+ * target) keeps near things in front of far ones; it is cleared by
+ * each foundry_3d. Faces are drawn only from their front: corners going
+ * round anticlockwise as you look at it.
+ *
+ * Light: each corner is lit by the sun (by how much it faces it) and by
+ * a dim light from everywhere, times its colour, then fades into the
+ * haze with distance. With a texture, the texture's dots times that;
+ * dots of it less than half solid aren't drawn (cut-outs). */
+
+/* A corner of a triangle: 36 bytes. */
+typedef struct {
+    float x, y, z;                       /* where (metres, the mesh's own axes) */
+    float nx, ny, nz;                    /* which way its face looks (length 1) */
+    float u, v;                          /* its spot on the texture, 0 to 1 */
+    u32 colour;                          /* 0xAARRGGBB (white with a texture, for its own colours) */
+} foundry_corner;
+
+typedef struct {
+    int pool;                            /* the GPU data picture it's in (0: none) */
+    u32 corners_at, triangles_at;        /* bytes in (0: no triangle list) */
+    u32 count;                           /* corners drawn */
+} foundry_mesh;
+
+/* A mesh's place in the world: a turn, a size and a move, as three rows
+ * (x, y, z) of four. foundry_place_at fills one in. */
+typedef struct { float m[12]; } foundry_place;
+
+/* Send a mesh: `count` corners and `triangle_count` triangles (three
+ * corner numbers each). triangles NULL: every three corners are a
+ * triangle. GS_OK, or GS_ERR_NO_MEMORY when there's no room. Like kept
+ * pictures they can't be dropped one at a time: foundry_forget_meshes
+ * lets them all go (room for 16 MB of meshes, in 4 MB pools). */
+int  foundry_new_mesh(const foundry_corner *corners, u32 count, const u32 *triangles,
+                      u32 triangle_count, foundry_mesh *m);
+void foundry_forget_meshes(void);
+
+/* A depth picture, width by height dots (the target's size): > 0, or an
+ * error. At most 8 a program. */
+int  foundry_new_depth(u32 width, u32 height);
+void foundry_drop_depth(int depth);
+
+/* In a frame: draw 3D into `area` of the target from here on, with this
+ * depth picture (cleared). foundry_2d goes back to 2D in the same frame
+ * (clipping as it was). */
+void foundry_3d(int depth, const struct gs_rect *area);
+void foundry_2d(void);
+
+/* The camera, at (x, y, z), turned `yaw` right of north and `pitch` up
+ * (radians), seeing `fov` from top to bottom (radians). Nothing nearer
+ * than `near` or further than `far` is drawn. aspect: the area's width
+ * over its height. Set it any time before drawing. */
+void foundry_camera(float x, float y, float z, float yaw, float pitch, float fov,
+                    float near, float far, float aspect);
+/* The light: which way the sun is (any length), its colour, the light
+ * from everywhere, the haze's colour, and the distance at which the haze
+ * hides half of what's behind it (0: no haze). Colours 0xRRGGBB. */
+void foundry_light(const float towards_sun[3], u32 sun, u32 everywhere, u32 haze,
+                   float haze_half);
+/* A place: turned `pitch` up (round x), then `yaw` right (round y, seen
+ * from above), made `scale` times as big, and moved to (x, y, z). */
+void foundry_place_at(foundry_place *p, float x, float y, float z, float yaw, float pitch,
+                      float scale);
+/* Draw a mesh at a place. texture: a kept picture (or any picture, as
+ * { picture, { 0, 0, width, height } }) or NULL for colours only. */
+void foundry_draw_mesh(const foundry_mesh *m, const foundry_place *at, const foundry_kept *texture);
+/* Textures: sharp (false, the start) or smooth (true). */
+void foundry_smooth_3d(bool on);
 
 #endif

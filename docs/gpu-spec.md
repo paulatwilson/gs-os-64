@@ -108,7 +108,7 @@ Changes in `windowserver.c` stay small and add-only (other sessions edit it). Mo
 
 ## Games on the GPU (step 4)
 
-How a game draws with the GPU. The calls are in `toolbox.h` ("Games: drawing with the GPU" and "Games: frames") and `foundry.h`. Two games to read: Oceanus (`oceanus.c`, `paint_gpu`; a scrolling map) and Rex Rocket (`rexrocket.c`, "Drawing with the GPU"; sprites and tiles).
+How a game draws with the GPU. The calls are in `toolbox.h` ("Games: drawing with the GPU" and "Games: frames") and `foundry.h`. Games to read: Oceanus (`oceanus.c`, `paint_gpu`; a scrolling map), Rex Rocket (`rexrocket.c`, "Drawing with the GPU"; sprites and tiles) and Ratbags (`ratbags.c`, `paint_gpu`; the smallest: one `draw` for both painters, three layers).
 
 ### The pieces
 
@@ -194,7 +194,8 @@ static void paint_gpu(const struct tb_gpu_frame *f)
 3. **The window server:** windows stacked by the GPU. Frame Times numbers for Paul. Done.
 4. **Ink's kept pictures:** Oceanus' buildings and Rex Rocket's sprites drawn by the GPU. A program's GPU-drawn window is lent to the window server, no copies (`gs_api.h`, "Lending"). Done 8 Dec 2026: "Games on the GPU", above.
 5. **The Pi:** V3D and HVS behind the same `hal_gpu_*`.
-6. **3D:** triangles and depth, for Oceanus phase 4.
+6. **3D:** triangles and depth, for Oceanus phase 4. Started 8 Dec 2026: the kernel's depth and data pictures and Foundry's 3D (`foundry.h`, "3D"; `foundry3d.c`) are done and tested; Oceanus next (gpu-handover, "Step 6").
+7. **Ink's GPU engine:** the same `ink_` calls, drawn by the GPU, in order with kept pictures and 3D. No layers needed. Built alongside step 6 (plan: `gpu-handover.md`, "Step 7").
 
 ## Open questions for Paul
 

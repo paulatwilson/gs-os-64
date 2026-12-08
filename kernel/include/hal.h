@@ -100,6 +100,8 @@ void hal_pointer_hide(void);
 
 #define HAL_GPU_BGRX   1            /* the same numbers as GS_GPU_BGRX... */
 #define HAL_GPU_BGRA   2
+#define HAL_GPU_DEPTH  3            /* 3D: depths (GS_GPU_DEPTH) */
+#define HAL_GPU_DATA   4            /* 3D: plain data, width in 4-byte words, height 1 */
 #define HAL_GPU_DRAW_FROM 1         /* ...and GS_GPU_DRAW_FROM, GS_GPU_DRAW_INTO */
 #define HAL_GPU_DRAW_INTO 2
 
@@ -125,7 +127,8 @@ int  hal_gpu_picture_drop(u32 ctx, u32 id);
 /* Lending: let context ctx use picture `id`, made for another context
  * (attach), or stop it (detach). Dropping happens in the last context. */
 int  hal_gpu_picture_lend(u32 ctx, u32 id, bool attach);
-/* Copy an area between memory and the GPU's copy of a picture. */
+/* Copy an area between memory and the GPU's copy of a picture (for
+ * HAL_GPU_DATA, x and w are in words). Never called for HAL_GPU_DEPTH. */
 int  hal_gpu_upload(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h);
 int  hal_gpu_download(u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h);  /* waits */
 /* Pass a command list on (the kernel's copy). finish: wait for the GPU. */

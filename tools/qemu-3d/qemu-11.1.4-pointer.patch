@@ -1,0 +1,100 @@
+--- a/ui/sdl2.c
++++ b/ui/sdl2.c
+@@ -834,9 +834,59 @@
+     guest_x = x, guest_y = y;
+ }
+ 
++/* GS/OS 64: the window is in points (sdl2_set_point_size), and the Mac
++ * shows a cursor picture one dot per point, so on a Retina screen the
++ * guest's pointer came out twice its size. Shrink it by the screen's
++ * scale to match: each block of dots becomes one, its colour weighted
++ * by how solid each dot is (the picture is straight colour, not
++ * premultiplied), so the see-through edges stay clean. */
++static uint32_t *guest_sprite_pixels;
++
++#ifdef __APPLE__
++static int sdl2_point_scale(struct sdl2_console *scon)
++{
++    int ww, wh, dw, dh;
++
++    if (!scon->real_window) {
++        return 1;
++    }
++    SDL_GetWindowSize(scon->real_window, &ww, &wh);
++    SDL_GL_GetDrawableSize(scon->real_window, &dw, &dh);
++    return ww > 0 && dw / ww > 1 ? dw / ww : 1;
++}
++#endif
++
++static uint32_t *sdl2_shrink_cursor(QEMUCursor *c, int scale)
++{
++    int w = c->width / scale, h = c->height / scale, x, y, i, j;
++    uint32_t *out = g_new0(uint32_t, w * h);
++
++    for (y = 0; y < h; y++) {
++        for (x = 0; x < w; x++) {
++            uint32_t a = 0, r = 0, g = 0, b = 0;
++            for (j = 0; j < scale; j++) {
++                for (i = 0; i < scale; i++) {
++                    uint32_t px = c->data[(y * scale + j) * c->width + x * scale + i];
++                    uint32_t pa = px >> 24;
++                    a += pa;
++                    r += ((px >> 16) & 0xff) * pa;
++                    g += ((px >> 8) & 0xff) * pa;
++                    b += (px & 0xff) * pa;
++                }
++            }
++            if (a) {
++                out[y * w + x] = (a / (scale * scale)) << 24 |
++                                 (r / a) << 16 | (g / a) << 8 | (b / a);
++            }
++        }
++    }
++    return out;
++}
++
+ static void sdl_mouse_define(DisplayChangeListener *dcl,
+                              QEMUCursor *c)
+ {
++    int scale = 1;
+ 
+     if (guest_sprite) {
+         SDL_FreeCursor(guest_sprite);
+@@ -845,17 +895,33 @@
+     if (guest_sprite_surface) {
+         SDL_FreeSurface(guest_sprite_surface);
+     }
++    g_free(guest_sprite_pixels);        /* the old surface's dots */
++    guest_sprite_pixels = NULL;
+ 
+-    guest_sprite_surface =
+-        SDL_CreateRGBSurfaceFrom(c->data, c->width, c->height, 32, c->width * 4,
+-                                 0xff0000, 0x00ff00, 0xff, 0xff000000);
++#ifdef __APPLE__
++    scale = sdl2_point_scale(container_of(dcl, struct sdl2_console, dcl));
++#endif
++    if (scale > 1 && c->width >= scale && c->height >= scale) {
++        guest_sprite_pixels = sdl2_shrink_cursor(c, scale);
++        guest_sprite_surface =
++            SDL_CreateRGBSurfaceFrom(guest_sprite_pixels, c->width / scale,
++                                     c->height / scale, 32,
++                                     c->width / scale * 4,
++                                     0xff0000, 0x00ff00, 0xff, 0xff000000);
++    } else {
++        scale = 1;
++        guest_sprite_surface =
++            SDL_CreateRGBSurfaceFrom(c->data, c->width, c->height, 32,
++                                     c->width * 4,
++                                     0xff0000, 0x00ff00, 0xff, 0xff000000);
++    }
+ 
+     if (!guest_sprite_surface) {
+         fprintf(stderr, "Failed to make rgb surface from %p\n", c);
+         return;
+     }
+     guest_sprite = SDL_CreateColorCursor(guest_sprite_surface,
+-                                         c->hot_x, c->hot_y);
++                                         c->hot_x / scale, c->hot_y / scale);
+     if (!guest_sprite) {
+         fprintf(stderr, "Failed to make color cursor from %p\n", c);
+         return;

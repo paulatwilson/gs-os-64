@@ -36,11 +36,16 @@
 #define CMD_SUBMIT_3D              0x0207
 
 /* virgl's numbers (virgl_hw.h) */
+#define PIPE_BUFFER                0
 #define PIPE_TEXTURE_2D            2
 #define VIRGL_FORMAT_B8G8R8A8      1
 #define VIRGL_FORMAT_B8G8R8X8      2
+#define VIRGL_FORMAT_Z32_FLOAT     18
+#define VIRGL_FORMAT_R8_UNORM      64
+#define VIRGL_BIND_DEPTH_STENCIL   (1u << 0)
 #define VIRGL_BIND_RENDER_TARGET   (1u << 1)
 #define VIRGL_BIND_SAMPLER_VIEW    (1u << 3)
+#define VIRGL_BIND_VERTEX_BUFFER   (1u << 4)
 
 typedef struct virtio_gpu_hdr hdr_t;
 
@@ -99,6 +104,7 @@ static u64 next_fence = 1;
 /* Each picture's row length, for transfers (by id; ids are small). */
 #define ROWS_KEPT 4096
 static u32 row_bytes_of[ROWS_KEPT];
+static bool is_data[ROWS_KEPT];      /* HAL_GPU_DATA: a buffer, its areas in words */
 
 static int send(u32 type, u32 ctx, u32 len, const void *more, u32 more_len, bool fence)
 {
@@ -135,13 +141,25 @@ int hal_gpu_picture(u32 ctx, u32 id, const struct hal_gpu_picture *p)
     memset(&cmd, 0, sizeof(cmd));
     cmd.create.resource_id = id;
     cmd.create.target = PIPE_TEXTURE_2D;
-    cmd.create.format = p->format == HAL_GPU_BGRA ? VIRGL_FORMAT_B8G8R8A8 : VIRGL_FORMAT_B8G8R8X8;
-    if (p->use & HAL_GPU_DRAW_FROM)
-        cmd.create.bind |= VIRGL_BIND_SAMPLER_VIEW;
-    if (p->use & HAL_GPU_DRAW_INTO)
-        cmd.create.bind |= VIRGL_BIND_RENDER_TARGET;
     cmd.create.width = p->width;
     cmd.create.height = p->height;
+    if (p->format == HAL_GPU_DATA) {
+        /* A buffer of bytes. Bound as corners, but GL lets any buffer
+         * serve as a list of corners (indices) too. */
+        cmd.create.target = PIPE_BUFFER;
+        cmd.create.format = VIRGL_FORMAT_R8_UNORM;
+        cmd.create.bind = VIRGL_BIND_VERTEX_BUFFER;
+        cmd.create.width = p->width * 4;
+    } else if (p->format == HAL_GPU_DEPTH) {
+        cmd.create.format = VIRGL_FORMAT_Z32_FLOAT;
+        cmd.create.bind = VIRGL_BIND_DEPTH_STENCIL;
+    } else {
+        cmd.create.format = p->format == HAL_GPU_BGRA ? VIRGL_FORMAT_B8G8R8A8 : VIRGL_FORMAT_B8G8R8X8;
+        if (p->use & HAL_GPU_DRAW_FROM)
+            cmd.create.bind |= VIRGL_BIND_SAMPLER_VIEW;
+        if (p->use & HAL_GPU_DRAW_INTO)
+            cmd.create.bind |= VIRGL_BIND_RENDER_TARGET;
+    }
     cmd.create.depth = 1;
     cmd.create.array_size = 1;
     if (send(CMD_RESOURCE_CREATE_3D, ctx, sizeof(struct resource_create_3d), NULL, 0, false))
@@ -186,6 +204,7 @@ int hal_gpu_picture(u32 ctx, u32 id, const struct hal_gpu_picture *p)
         return -1;
     }
     row_bytes_of[id] = p->row_bytes;
+    is_data[id] = p->format == HAL_GPU_DATA;
     return 0;
 }
 
@@ -201,8 +220,10 @@ int hal_gpu_picture_drop(u32 ctx, u32 id)
     send(CMD_RESOURCE_DETACH_BACKING, 0, sizeof(struct resource_only), NULL, 0, false);
     memset(&cmd, 0, sizeof(cmd));
     cmd.res.resource_id = id;
-    if (id < ROWS_KEPT)
+    if (id < ROWS_KEPT) {
         row_bytes_of[id] = 0;
+        is_data[id] = false;
+    }
     return send(CMD_RESOURCE_UNREF, 0, sizeof(struct resource_only), NULL, 0, false);
 }
 
@@ -219,6 +240,12 @@ static int transfer(u32 type, u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h, bool 
     if (id >= ROWS_KEPT || !row_bytes_of[id])
         return -1;
     memset(&cmd, 0, sizeof(cmd));
+    if (is_data[id]) {               /* a buffer: x and w in words, sent in bytes */
+        cmd.transfer = (struct transfer_3d){
+            .x = x * 4, .w = w * 4, .h = 1, .d = 1, .offset = (u64)x * 4, .resource_id = id,
+        };
+        return send(type, ctx, sizeof(struct transfer_3d), NULL, 0, fence);
+    }
     cmd.transfer = (struct transfer_3d){
         .x = x, .y = y, .w = w, .h = h, .d = 1,
         .offset = (u64)y * row_bytes_of[id] + (u64)x * 4,   /* where the area starts in memory */

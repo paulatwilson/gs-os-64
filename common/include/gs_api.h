@@ -461,6 +461,14 @@ enum {
 
 #define GS_GPU_BGRX        1         /* formats: 4 bytes a dot, a u32 reads 0xXXRRGGBB */
 #define GS_GPU_BGRA        2         /* the same with see-through in the top byte */
+#define GS_GPU_DEPTH       3         /* 3D (step 6): how far each dot is, 4 bytes a dot. Use:
+                                        GS_GPU_DRAW_INTO only; no UPLOAD or DOWNLOAD. The
+                                        share holds its room, but the GPU keeps the depths */
+#define GS_GPU_DATA        4         /* 3D (step 6): plain data the GPU reads (corners of
+                                        triangles, lists of corners). width is in 4-byte words
+                                        (up to GS_GPU_DATA_MAX), height 1, row_bytes width * 4.
+                                        Use: GS_GPU_DRAW_FROM only. UPLOAD and DOWNLOAD areas
+                                        are in words too */
 
 #define GS_GPU_DRAW_FROM   1         /* picture uses: the GPU reads it (a texture) */
 #define GS_GPU_DRAW_INTO   2         /* the GPU draws into it */
@@ -468,6 +476,7 @@ enum {
 #define GS_GPU_PICTURES    64        /* pictures one program may hold */
 #define GS_GPU_LIST_MAX    (64u * 1024)   /* bytes in one command list */
 #define GS_GPU_SIZE_MAX    8192      /* widest or tallest picture */
+#define GS_GPU_DATA_MAX    (4u * 1024 * 1024)   /* words in one GS_GPU_DATA picture (16 MB) */
 
 /* ---- The system log (GS_CALL_LOG, kernel/core/log.c; docs/system-log-spec.md) ----
  * The kernel keeps the last 64 KB of lines in memory: its own start-up

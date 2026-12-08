@@ -24,6 +24,12 @@
  *     the window server's uploads do nothing). The picture lasts until
  *     the last of them drops it.
  *
+ *   - 3D (step 6): two more kinds of picture. A depth picture (how far
+ *     each dot is) is only drawn into, never copied, so it has no
+ *     upload or download. A data picture is one row of words the GPU
+ *     reads (triangles' corners); it's uploaded like dots. Neither can
+ *     be lent or shown.
+ *
  * Any program may use it, apps included (Paul, 7 Dec 2026: it's for
  * games). With no GPU every call says GS_ERR_NOT_FOUND, and programs
  * draw with the CPU as before. */
@@ -52,6 +58,7 @@ struct picture {
     u32 offset, width, height;
     u32 use;                                /* GS_GPU_DRAW_FROM and/or _INTO */
     bool lent;                              /* borrowed from another program (see Lending) */
+    u32 format;                             /* GS_GPU_... */
 };
 
 static u32 kind;                            /* HAL_GPU_..., NONE if there's no GPU */
@@ -158,10 +165,18 @@ static i64 make_picture(struct process *p, int me, u64 info_u)
     struct gs_gpu_picture g;
     if (copy_from_user(p, &g, info_u, sizeof(g)))
         return GS_ERR_BAD_ADDRESS;
-    if (!g.width || !g.height || g.width > GS_GPU_SIZE_MAX || g.height > GS_GPU_SIZE_MAX ||
-        g.row_bytes < g.width * 4 || g.row_bytes % 4 || g.offset % 4 ||
-        (g.format != GS_GPU_BGRX && g.format != GS_GPU_BGRA) ||
-        !g.use || (g.use & ~(GS_GPU_DRAW_FROM | GS_GPU_DRAW_INTO)))
+    /* Colours: up to GS_GPU_SIZE_MAX each way, drawn into and/or from.
+     * Depths (3D): drawn into only. Data (3D): one row of up to
+     * GS_GPU_DATA_MAX words, read only. */
+    bool colour = g.format == GS_GPU_BGRX || g.format == GS_GPU_BGRA;
+    bool data = g.format == GS_GPU_DATA;
+    if (!g.width || !g.height || g.row_bytes % 4 || g.offset % 4 ||
+        (!colour && !data && g.format != GS_GPU_DEPTH) ||
+        (data ? g.width > GS_GPU_DATA_MAX || g.height != 1 || g.row_bytes != g.width * 4
+              : g.width > GS_GPU_SIZE_MAX || g.height > GS_GPU_SIZE_MAX || g.row_bytes < g.width * 4) ||
+        !g.use || (g.use & ~(GS_GPU_DRAW_FROM | GS_GPU_DRAW_INTO)) ||
+        (g.format == GS_GPU_DEPTH && g.use != GS_GPU_DRAW_INTO) ||
+        (data && g.use != GS_GPU_DRAW_FROM))
         return GS_ERR_BAD_CALL;
 
     int held = 0;
@@ -182,10 +197,11 @@ static i64 make_picture(struct process *p, int me, u64 info_u)
 
     /* Lending: another program already draws into a picture of this
      * very share, place and size. Borrow it, to draw from only. */
-    if (g.use == GS_GPU_DRAW_FROM) {
+    if (g.use == GS_GPU_DRAW_FROM && colour) {
         for (int i = 0; i < MAX_PICTURES; i++) {
             struct picture *o = &pictures[i];
             if (!o->id || o->task == me || o->lent || o->use != (GS_GPU_DRAW_FROM | GS_GPU_DRAW_INTO) ||
+                o->format != g.format ||
                 o->share != g.share || o->offset != g.offset ||
                 o->width != g.width || o->height != g.height)
                 continue;
@@ -200,7 +216,7 @@ static i64 make_picture(struct process *p, int me, u64 info_u)
                 return GS_ERR_IO;
             }
             *slot = (struct picture){ o->id, me, g.share, g.offset, g.width, g.height,
-                                      GS_GPU_DRAW_FROM, true };
+                                      GS_GPU_DRAW_FROM, true, o->format };
             return o->id;
         }
     }
@@ -244,7 +260,7 @@ static i64 make_picture(struct process *p, int me, u64 info_u)
         share_unpin(g.share);
         return GS_ERR_IO;
     }
-    *slot = (struct picture){ id, me, g.share, g.offset, g.width, g.height, g.use, false };
+    *slot = (struct picture){ id, me, g.share, g.offset, g.width, g.height, g.use, false, g.format };
     return id;
 }
 
@@ -255,6 +271,8 @@ static i64 move_area(struct process *p, int me, u32 id, u64 rect_u, bool up)
         return GS_ERR_NOT_FOUND;
     if (pic->lent)
         return GS_ERR_DENIED;               /* its owner draws it */
+    if (pic->format == GS_GPU_DEPTH)
+        return GS_ERR_BAD_CALL;             /* the GPU keeps the depths */
     struct gs_rect r;
     if (copy_from_user(p, &r, rect_u, sizeof(r)))
         return GS_ERR_BAD_ADDRESS;
@@ -293,7 +311,7 @@ static i64 show(struct process *p, int me, u32 id, u64 rect_u)
     if (screen_owner(&width, &height) != me)
         return GS_ERR_DENIED;
     struct picture *pic = find(me, id);
-    if (!pic || pic->lent)
+    if (!pic || pic->lent || (pic->format != GS_GPU_BGRX && pic->format != GS_GPU_BGRA))
         return GS_ERR_NOT_FOUND;
     if (pic->width != width || pic->height != height)
         return GS_ERR_BAD_CALL;

@@ -333,6 +333,18 @@ def bricks(t, joint=None):
         b += circle(x, y, 0.35, p['lo'], None, extra='opacity="0.8"')
     return b
 
+def copper(t):
+    """The copper seam through wired brick, with its clips."""
+    return (rrect(-0.5, 6.7, 17, 1.6, 0.6, 'url(#copper)', '#2a1006', 0.4)
+            + ''.join(rrect(x, 6.3, 1.2, 2.4, 0.3, THEMES[t]['steel'], INK, 0.3) for x in (2, 9.4)))
+
+def rope(y0=3):
+    """A cable to shimmy along, 16 long, its top at y0."""
+    b = rrect(-0.5, y0, 17, 2, 1, 'url(#copper)', '#2a1006', 0.4)
+    b += ''.join(line([(x, y0 + 0.3), (x + 1.4, y0 + 1.7)], '#2a1006', 0.3, 'opacity="0.6"') for x in range(0, 16, 2))
+    b += line([(0, y0 + 0.5), (16, y0 + 0.5)], '#ffffff', 0.3, 'opacity="0.4"')
+    return b + rrect(0, y0 + 2.2, 16, 0.6, 0.3, '#000000', None, extra='opacity="0.3"')
+
 def ladder(fill):
     b = ''.join(rrect(4.4, y, 7.2, 1.3, 0.5, fill, sw=0.4) for y in (1.2, 5.2, 9.2, 13.2))
     b += rrect(2.9, -0.5, 2, 17, 0.8, fill, sw=0.45) + rrect(11.1, -0.5, 2, 17, 0.8, fill, sw=0.45)
@@ -354,9 +366,7 @@ def tiles(t):
     d = brick_defs(t)
     yield svg(f'brick-{t}', 16, 16, d, bricks(t))
     yield svg(f'trap-{t}', 16, 16, d, bricks(t, p['lo']))
-    wired = bricks(t) + rrect(-0.5, 6.7, 17, 1.6, 0.6, 'url(#copper)', '#2a1006', 0.4)
-    wired += ''.join(rrect(x, 6.3, 1.2, 2.4, 0.3, p['steel'], INK, 0.3) for x in (2, 9.4))
-    yield svg(f'wired-{t}', 16, 16, d, wired)
+    yield svg(f'wired-{t}', 16, 16, d, bricks(t) + copper(t))
     beam = rrect(0, 0, 16, 16, 0.6, 'url(#beam)', '#0c1016', 0.5)
     beam += f'<rect x="0.3" y="0.3" width="15.4" height="1.6" fill="{p["steel"]}"/>'
     beam += line([(0.6, 0.6), (15.4, 0.6)], '#ffffff', 0.4, 'opacity="0.6"')
@@ -364,11 +374,7 @@ def tiles(t):
     beam += f'<rect x="15.2" y="2" width="0.8" height="14" fill="#0c1016" opacity="0.6"/>'
     yield svg(f'beam-{t}', 16, 16, d, beam)
     yield svg(f'ladder-{t}', 16, 16, d, ladder('url(#rail)'))
-    rope = rrect(-0.5, 3, 17, 2, 1, 'url(#copper)', '#2a1006', 0.4)
-    rope += ''.join(line([(x, 3.3), (x + 1.4, 4.7)], '#2a1006', 0.3, 'opacity="0.6"') for x in range(0, 16, 2))
-    rope += line([(0, 3.5), (16, 3.5)], '#ffffff', 0.3, 'opacity="0.4"')
-    rope += rrect(0, 5.2, 16, 0.6, 0.3, '#000000', None, extra='opacity="0.3"')
-    yield svg(f'cable-{t}', 16, 16, d, rope)
+    yield svg(f'cable-{t}', 16, 16, d, rope())
     yield svg(f'vent-{t}', 16, 16, d, vent(t, False))
     yield svg(f'open-{t}', 16, 16, d, vent(t, True))
     recess = rrect(1, 2, 14, 14, 2, p['beam'], '#0c1016', 0.5)
@@ -428,6 +434,17 @@ def rnd(seed):
         seed = (seed * 1103515245 + 12345) & 0x7fffffff
         yield seed
 
+# The title's mouse holes (their top left), standing on the two floors,
+# clear of the ladder and the cheese. ratbags.c has the same list, for
+# the rats' eyes.
+HOLES = ((56, 184), (136, 184), (360, 184), (96, 234), (312, 234))
+# And its wired brick (left, floor top, width), which sparks: ratbags.c
+# has this list too. Ladders (x, top, bottom) and ropes (from one
+# ladder's rail to the other's, and their top) are only in the picture.
+WIRES = ((56, 206, 64), (248, 206, 48), (136, 256, 64), (344, 256, 48))
+LADDERS = ((208, 160, 256), (392, 160, 256), (32, 160, 208))
+ROPES = ((221, 395, 163), (221, 395, 229))
+
 @picture
 def title():
     d = brick_defs(0) + cheese_defs() + [
@@ -463,18 +480,26 @@ def title():
     b += rrect(24, 150, 400, 122, 0, 'url(#inside)', None)
     for x in range(56, 424, 64):
         b += f'<rect x="{x}" y="150" width="4" height="122" fill="#000000" opacity="0.25"/>'
-    brick = bricks(0)
+    brick, wired = bricks(0), bricks(0) + copper(0)
+    on_wire = lambda x, y: any(wx <= x < wx + ww and wy == y for wx, wy, ww in WIRES)
     for x in range(24, 424, 16):
-        b += group(brick, x, 256)
-        if x < 200 or x > 232:
-            b += group(brick, x, 206)
-    for y in range(160, 256, 16):
-        b += group(ladder('url(#rail)'), 208, y)
-    for i in range(5):                                            # mouse holes, rats inside
-        x, y = 42 + i * 78, 222 if i % 2 else 170
+        b += group(wired if on_wire(x, 256) else brick, x, 256)
+        if not (200 <= x < 232 or x == 392):                     # gaps for the two tall ladders
+            b += group(wired if on_wire(x, 206) else brick, x, 206)
+    for x, y0, y1 in LADDERS:
+        for y in range(y0, y1, 16):
+            b += group(ladder('url(#rail)'), x, y)
+    for x0, x1, y in ROPES:                                     # strung between ladder rails, clamped on
+        b += rrect(x0, y, x1 - x0, 2, 1, 'url(#copper)', '#2a1006', 0.4)
+        b += ''.join(line([(x, y + 0.3), (x + 1.4, y + 1.7)], '#2a1006', 0.3, 'opacity="0.6"') for x in range(x0 + 2, x1 - 2, 2))
+        b += line([(x0 + 1, y + 0.5), (x1 - 1, y + 0.5)], '#ffffff', 0.3, 'opacity="0.4"')
+        for x in (x0, x1):
+            b += rrect(x - 1.8, y - 1.0, 3.6, 4.0, 0.8, 'url(#beam)', INK, 0.4)
+            b += circle(x, y + 1, 0.6, THEMES[0]['steel'], INK, 0.3)
+    for x, y in HOLES:                                            # mouse holes on the floors, rats inside
         b += path(f'M{x} {y + 22} L{x} {y + 10} Q{x} {y} {x + 14} {y} Q{x + 28} {y} {x + 28} {y + 10} L{x + 28} {y + 22} Z',
                   'url(#hole)', '#3a2216', 1)
-    b += wedge(330, 186)
+    b += wedge(296, 174, 2)
     b += rrect(30, 150.6, 388, 2, 1, 'url(#copper)', '#2a1006', 0.4)
     # the name, and what to press
     text = letters('RATBAGS', 224, 29, 6, None, 0.6, True)

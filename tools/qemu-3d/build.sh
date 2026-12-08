@@ -14,7 +14,10 @@
 #     to desktop GLSL; screendump reads the GPU picture back, which
 #     upstream QEMU can't do; on a Retina screen the window is the
 #     guest's size in points (one guest dot per screen dot, sharp, as
-#     the Cocoa window was), not twice as big.
+#     the Cocoa window was), not twice as big. A second patch,
+#     qemu-11.1.4-pointer.patch, shrinks the guest's pointer picture by
+#     the same scale, as the Mac shows a cursor one dot per point and it
+#     came out twice its size.
 set -e
 
 PREFIX="$HOME/opt/qemu-3d"
@@ -42,6 +45,7 @@ rm -rf qemu-11.1.4
 tar xf qemu-11.1.4.tar.xz
 cd qemu-11.1.4
 patch -p1 < "$HERE/qemu-11.1.4.patch"
+patch -p1 < "$HERE/qemu-11.1.4-pointer.patch"
 # --disable-pvg: Apple's own virtual GPU device doesn't build on macOS 27.
 # -Wno-error=int-conversion: QEMU's EGL helpers, never used on the Mac.
 PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" ./configure \
