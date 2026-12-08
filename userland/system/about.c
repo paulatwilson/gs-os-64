@@ -143,7 +143,7 @@ static void paint(ink_canvas *c)
           copyright_sign ? "Copyright \xc2\xa9 2026 Nibble." : "Copyright (c) 2026 Nibble.",
           SOFT_TEXT);
     words(c, 11, 24, y + 56, "Free for non-commercial use: PolyForm Noncommercial 1.0.0.", SOFT_TEXT);
-    words(c, 11, 24, y + 72, "Includes lwIP, Mbed TLS, libsmb2, NetSurf, dtoa and jsbasic.", HEADING);
+    words(c, 11, 24, y + 72, "Includes lwIP, Mbed TLS, libsmb2, NetSurf, curl, dtoa and jsbasic.", HEADING);
     words(c, 11, 24, y + 88, "Beagle, built on NetSurf, is under the GNU GPL version 2.", SOFT_TEXT);
 
     /* The buttons, right to left from the corner. */

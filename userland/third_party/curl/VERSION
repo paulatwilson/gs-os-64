@@ -1,0 +1,8 @@
+curl 8.23.0 (14 October 2026)
+https://curl.se/download/curl-8.23.0.tar.gz
+sha256 e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49
+Kept: lib, include, COPYING (the licence) and README. Removed from lib: the
+Makefiles, CMakeLists.txt, the Windows .rc file and the other systems'
+config-*.h files. Nothing else changed.
+Settings: userland/curlport/curl_config.h (HTTP and HTTPS only, Mbed TLS,
+the plain synchronous getaddrinfo, no threads). Built as build/libcurl.a.

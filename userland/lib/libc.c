@@ -347,6 +347,15 @@ struct gs_stdio_file {
     int    eof;
 };
 
+/* stdout and stderr: the program's output, as printf's. */
+#define FD_OUTPUT (-2)
+static FILE program_output = { .fd = FD_OUTPUT };
+FILE *stdout = &program_output, *stderr = &program_output;
+/* stdin: programs have no input stream, so it is always at its end. */
+static FILE no_input = { .fd = -1, .eof = 1 };
+FILE *stdin = &no_input;
+
+
 FILE *fopen(const char *path, const char *mode)
 {
     FILE *f = calloc(1, sizeof(FILE));
@@ -392,6 +401,8 @@ FILE *fopen(const char *path, const char *mode)
 int fclose(FILE *f)
 {
     int r = 0;
+    if (f->fd == FD_OUTPUT)
+        return 0;
     if (f->fd >= 0) {
         if (f->size && gs_write(f->fd, f->data, f->size) != (i64)f->size)
             r = EOF;
@@ -450,6 +461,11 @@ size_t fread(void *buf, size_t size, size_t count, FILE *f)
 size_t fwrite(const void *buf, size_t size, size_t count, FILE *f)
 {
     size_t len = size * count;
+    if (f->fd == FD_OUTPUT) {
+        if (len)
+            printf("%.*s", (int)len, (const char *)buf);
+        return count;
+    }
     if (f->fd < 0 || !len)
         return 0;
     if (f->size + len > f->room) {
@@ -467,10 +483,65 @@ size_t fwrite(const void *buf, size_t size, size_t count, FILE *f)
     return count;
 }
 
+int fputc(int c, FILE *f)
+{
+    unsigned char b = (unsigned char)c;
+    return fwrite(&b, 1, 1, f) == 1 ? b : EOF;
+}
+
+/* Seeking works on files open for reading (they are all in memory). */
+int fseek(FILE *f, long offset, int whence)
+{
+    if (f->fd != -1) {
+        errno = ESPIPE;
+        return -1;
+    }
+    long base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? (long)f->at : (long)f->size;
+    long to = base + offset;
+    if (whence > SEEK_END || to < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    f->at = (size_t)to > f->size ? f->size : (size_t)to;
+    f->eof = 0;
+    return 0;
+}
+
+long ftell(FILE *f)
+{
+    return f->fd == -1 ? (long)f->at : (long)f->size;
+}
+
+void rewind(FILE *f)
+{
+    fseek(f, 0, SEEK_SET);
+}
+
 int fputs(const char *s, FILE *f)
 {
     size_t len = strlen(s);
     return fwrite(s, 1, len, f) == len ? 0 : EOF;
+}
+
+int vfprintf(FILE *f, const char *fmt, va_list ap)
+{
+    char *s;
+    int n = vasprintf(&s, fmt, ap);
+    if (n < 0)
+        return -1;
+    if (fwrite(s, 1, (size_t)n, f) != (size_t)n)
+        n = -1;
+    free(s);
+    return n;
+}
+
+int fprintf(FILE *f, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vfprintf(f, fmt, ap);
+    va_end(ap);
+    return n;
 }
 
 /* ---- Ending ---- */

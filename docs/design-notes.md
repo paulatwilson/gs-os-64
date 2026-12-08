@@ -542,6 +542,13 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - The kernel keeps only mechanisms (disk, memory, tasks); policies like housekeeping live in programs
 - **Shares** (Phase 4 stage 6, 6 Dec 2026; Paul's choices): memory two programs can both see (`GS_CALL_SHARE`). The program makes it and gives it, so the maker pays; it can be given read-only; it lasts until everyone has dropped it or ended. A window's two pictures (double buffering) are shares given to the window server. See `desktop-spec.md`, stage 6
 
+**Keeping memory small** (8 Dec 2026, Paul's aim: as small and quick as we can make it). The window server went from 85 MB to 36 MB, and Scout from about 25 MB to 15 MB.
+
+- **Spare pictures:** a window that's shown nothing new for 5 seconds lets go of its back picture; it's made again, fresh, before the window next draws (`WINDOWSERVER_DROP_PICTURE`, `WINDOWSERVER_NEW_PICTURE`, `gs_window_drop_picture`, `gs_window_new_picture`; windowserver.h, "Spare pictures"). `TB_WINDOW_STILL` (Scout's folders) makes it 1 second. GPU painters and windows that want frames keep both
+- **Desktop picture:** once the GPU has its copy, the window server frees its own; it's drawn again from the file only if the CPU needs it (`wsgpu_backdrop_kept`)
+- **Overlay:** only as tall as the menu bar at rest; full screen while a menu or the title peek is up, and back 5 seconds after (`wsgpu_overlay_rest`)
+- **Frames and glows in pieces:** each window's chrome is kept as its top and bottom, whole, and one row of each side, stretched by the GPU (`wsgpu_chrome`, `wsgpu_chrome_piece`; `CHROME_PAD`). The atlas is half a screen. Kept whole, a few big windows overfilled even one screen's atlas, so it started again every frame and dragging was jerky (tried and undone the same day)
+
 **The screen** (Phase 4, stage 1, piece 1; 5 Dec 2026)
 
 - The kernel draws nothing. It keeps the framebuffer (the screen's memory, 4 bytes a dot, 8 MB at 1080p) and lends it to one system program at a time (`GS_CALL_SCREEN`): `System/bootscreen` now, the window server later. The program draws straight in, then says which area changed

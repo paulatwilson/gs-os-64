@@ -606,6 +606,22 @@ static void to_text(struct gen *g, enum tk_type_kind k, const struct tk_node *at
     }
 }
 
+/* `text ${value} text`: each part as its text, joined in order. */
+static void template(struct gen *g, struct tk_node *n)
+{
+    for (usize i = 0; i < n->count; i++) {
+        value(g, n->items[i]);
+        to_text(g, kind_of(n->items[i]), n->items[i]);
+        if (i > 0) {
+            a64_mov(&g->a, A64_X1, A64_X0);
+            pop(g, A64_X0);
+            call_c(g, n, "tk_rt_join");
+        }
+        if (i + 1 < n->count)
+            push(g, A64_X0);
+    }
+}
+
 static void call(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
@@ -749,7 +765,7 @@ static void value(struct gen *g, struct tk_node *n)
         a64_mov_imm(a, A64_X0, n->value);       /* its bits, read by the checker */
         break;
     case N_TEMPLATE:
-        later(g, n, "template strings aren't made yet (slice 2)");
+        template(g, n);
         break;
     case N_LIST:
     case N_RECORD:

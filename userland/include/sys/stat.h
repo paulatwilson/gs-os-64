@@ -13,4 +13,12 @@
 #define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
 #define S_ISLNK(m) (((m) & S_IFMT) == S_IFLNK)
 
+struct stat {
+    mode_t st_mode;
+    off_t  st_size;
+    time_t st_atime, st_mtime, st_ctime;
+};
+int stat(const char *path, struct stat *st);
+int fstat(int fd, struct stat *st);
+
 #endif

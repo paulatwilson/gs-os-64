@@ -206,7 +206,8 @@ void vformat(void (*put)(char c, void *ctx), void *ctx, const char *fmt, va_list
             buf[0] = (char)va_arg(ap, int);
             out_padded(put, ctx, buf, 1, width, left, ' ');
             break;
-        case 'd': {
+        case 'd':
+        case 'i': {         /* %i is %d */
             i64 v = va_arg(ap, int);
             usize off = 0;
             if (v < 0) { buf[off++] = '-'; v = -v; }
@@ -229,7 +230,7 @@ void vformat(void (*put)(char c, void *ctx), void *ctx, const char *fmt, va_list
                 break;
             }
 #endif
-            if (*fmt == 'd') {
+            if (*fmt == 'd' || *fmt == 'i') {
                 i64 v = va_arg(ap, i64);
                 usize off = 0;
                 if (v < 0) { buf[off++] = '-'; v = -v; }

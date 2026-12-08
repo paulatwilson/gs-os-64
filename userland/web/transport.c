@@ -3,6 +3,7 @@
 #include "web.h"
 #include <mbedtls/ssl.h>
 #include <mbedtls/platform_util.h>
+#include <mbedtls/entropy.h>
 #include <psa/crypto.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -43,6 +44,16 @@ static int random_bytes(void *unused, unsigned char *p, size_t n)
         p += part;
         n -= part;
     }
+    return 0;
+}
+
+/* Mbed TLS's entropy module (used by curl) draws from here. */
+int mbedtls_hardware_poll(void *data, unsigned char *out, size_t len, size_t *olen)
+{
+    *olen = 0;
+    if (random_bytes(data, out, len))
+        return -1;
+    *olen = len;
     return 0;
 }
 

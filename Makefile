@@ -82,7 +82,7 @@ USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
 # its own section, and --gc-sections keeps only those the program reaches
 # from _start, so a program carries only the parts of the libraries it uses.
 USER_LDFLAGS := -T userland/user.ld -nostdlib -S -z max-page-size=4096 --gc-sections
-LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
+LIBGS_SRCS := userland/lib/crt0.S userland/lib/setjmp.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
               common/filetypes.c common/gsdb.c common/gsnames.c userland/third_party/dtoa/dtoa.c \
               $(wildcard userland/third_party/musl-math/src/math/*.c)
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
@@ -133,15 +133,50 @@ $(TLS_OBJS): USER_CFLAGS += -I$(TLS_DIR)/include -Iuserland/web -DMBEDTLS_CONFIG
 $(TLS_OBJS): userland/web/tls_config.h $(wildcard userland/web/*.h)
 HUB := userland/third_party/libhubbub
 PU := userland/third_party/libparserutils
-HTML_SRCS := $(wildcard $(HUB)/src/*/*.c $(PU)/src/*/*.c $(PU)/src/*/*/*.c)
+HTML_SRCS := $(wildcard $(HUB)/src/*.c $(HUB)/src/*/*.c $(PU)/src/*/*.c $(PU)/src/*/*/*.c)
 HTML_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(HTML_SRCS))
 $(HTML_OBJS) $(BUILD)/user/userland/web/page.c.o: USER_CFLAGS += -I$(HUB)/include -I$(PU)/include -Iuserland/web -DWITHOUT_ICONV_FILTER
+$(BUILD)/user/$(HUB)/src/treebuilder/element-type.c.o: USER_CFLAGS += -Wno-unused-function
+$(filter $(BUILD)/user/$(HUB)/%,$(HTML_OBJS)): USER_CFLAGS += -DNDEBUG
 $(filter $(BUILD)/user/$(HUB)/%,$(HTML_OBJS)) $(BUILD)/user/userland/web/page.c.o: USER_CFLAGS += -I$(HUB)/src
 $(filter $(BUILD)/user/$(PU)/%,$(HTML_OBJS)): USER_CFLAGS += -I$(PU)/src
 $(LIBWEB): $(TLS_OBJS) $(HTML_OBJS) $(BUILD)/user/userland/web/roots.S.o
 	$(AR) rcs $@ $^
 $(BUILD)/programs/browser: $(LIBWEB)
 $(BUILD)/user/userland/apps/browser.c.o: userland/web/web.h
+
+# NetSurf's page libraries for Beagle (userland/third_party, NOTICES.md):
+# libwapcaplet (interned strings), libcss (CSS) and libdom (the page's
+# tree, filled by libhubbub). Linked only into Beagle.
+NSW := userland/third_party/libwapcaplet
+NSC := userland/third_party/libcss
+NSD := userland/third_party/libdom
+NS_SRCS := $(wildcard $(NSW)/src/*.c) \
+           $(filter-out %/css_property_parser_gen.c,$(wildcard $(NSC)/src/*.c $(NSC)/src/*/*.c $(NSC)/src/*/*/*.c)) \
+           $(wildcard $(NSD)/src/*/*.c) $(NSD)/bindings/hubbub/parser.c
+NS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(NS_SRCS))
+LIBNS := $(BUILD)/libns.a
+NS_INCLUDES := -Iuserland/web -I$(NSW)/include -I$(NSC)/include -I$(NSD)/include -I$(HUB)/include -I$(PU)/include
+$(NS_OBJS): USER_CFLAGS += $(NS_INCLUDES) -DNDEBUG -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers
+$(filter $(BUILD)/user/$(NSC)/%,$(NS_OBJS)): USER_CFLAGS += -I$(NSC)/src -D_ALIGNED=
+$(filter $(BUILD)/user/$(NSD)/%,$(NS_OBJS)): USER_CFLAGS += -I$(NSD)/src -I$(NSD)/include/dom -I$(NSD)
+$(LIBNS): $(NS_OBJS)
+	$(AR) rcs $@ $^
+
+# curl, Beagle's fetcher (userland/third_party/curl, unchanged), on Mbed
+# TLS. Its settings are in userland/curlport/curl_config.h.
+CURL_DIR  := userland/third_party/curl
+CURL_SRCS := $(wildcard $(CURL_DIR)/lib/*.c $(CURL_DIR)/lib/*/*.c)
+CURL_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(CURL_SRCS))
+LIBCURL   := $(BUILD)/libcurl.a
+$(CURL_OBJS): USER_CFLAGS += -Iuserland/curlport -I$(CURL_DIR)/include -I$(CURL_DIR)/lib \
+                 -I$(TLS_DIR)/include -Iuserland/web -DMBEDTLS_CONFIG_FILE='"tls_config.h"' \
+                 -DHAVE_CONFIG_H -DBUILDING_LIBCURL -DCURL_STATICLIB -DNDEBUG \
+                 -Wno-unused-parameter -Wno-sign-compare
+$(CURL_OBJS): userland/curlport/curl_config.h userland/web/tls_config.h
+$(LIBCURL): $(CURL_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
 
 # lwIP, the TCP/IP we borrow (userland/third_party/lwip, unchanged), for
 # netserver only. Its settings are netserver's (lwipopts.h, arch/cc.h).

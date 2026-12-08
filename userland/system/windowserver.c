@@ -494,6 +494,9 @@ static bool resizable(const struct window *w) { return w->rules.step_w && w->rul
 #define GLOW        6
 #define GLOW_DROP   2
 #define GLOW_LAYERS 4
+/* Points of the inside kept with the frame's top and bottom pieces on the
+ * GPU: past the rounded corners (CORNER) and the grip (14). */
+#define CHROME_PAD  16
 
 /* A window's frame and its glow, in dots. */
 static void window_area(const struct window *w, i32 *x, i32 *y, i32 *fw, i32 *fh)
@@ -3141,14 +3144,25 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
         i32 ax, ay, aw, ah;
         window_area(w, &ax, &ay, &aw, &ah);
         struct gs_rect area = { (u32)ax, (u32)ay, (u32)aw, (u32)ah };
-        ink_canvas *c = wsgpu_chrome(i, chrome_key(w, is_front), &area);
-        if (c) {
-            float ox = ax / s, oy = ay / s;
-            draw_glow(c, w, ox, oy, is_front);
-            draw_frame(c, w, ox, oy, is_front);
-            draw_grip(c, w, ox, oy);
-            if (w->alert)
-                ring(c, w->x / s - ox, w->y / s - oy, frame_w(w) / s, frame_h(w) / s, CORNER, 0.8f, EDGE);
+        /* Cut where only the glow and edges are: the bars and the rounded
+         * corners and grip (CHROME_PAD) in the top and bottom, the glow
+         * and the alert's ring (2 points over the edge) at the sides. */
+        u32 top = (u32)(inside_y(w) - ay + pts(CHROME_PAD));
+        u32 bottom = (u32)(ay + ah - (inside_y(w) + (i32)w->h) + pts(CHROME_PAD));
+        u32 side = (u32)(w->x - ax + pts(2));
+        if (wsgpu_chrome(i, chrome_key(w, is_front), &area, top, bottom, side)) {
+            for (int p = 0; p < 4; p++) {
+                u32 px, py;
+                ink_canvas *c = wsgpu_chrome_piece(i, p, &px, &py);
+                if (!c)
+                    continue;
+                float ox = (ax + (i32)px) / s, oy = (ay + (i32)py) / s;
+                draw_glow(c, w, ox, oy, is_front);
+                draw_frame(c, w, ox, oy, is_front);
+                draw_grip(c, w, ox, oy);
+                if (w->alert)
+                    ring(c, w->x / s - ox, w->y / s - oy, frame_w(w) / s, frame_h(w) / s, CORNER, 0.8f, EDGE);
+            }
             wsgpu_chrome_drawn(i);
         }
         wsgpu_chrome_draw(i, &area);

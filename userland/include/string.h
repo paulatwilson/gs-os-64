@@ -34,4 +34,8 @@ int    memcmp(const void *a, const void *b, size_t n);
 void  *memchr(const void *s, int c, size_t n);
 char  *strerror(int err);
 
+size_t strspn(const char *s, const char *accept);
+size_t strcspn(const char *s, const char *reject);
+char  *strpbrk(const char *s, const char *accept);
+
 #endif

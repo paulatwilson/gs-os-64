@@ -49,3 +49,8 @@
 #define MBEDTLS_SSL_TLS1_3_COMPATIBILITY_MODE
 #define MBEDTLS_SSL_EXTENDED_MASTER_SECRET
 #define MBEDTLS_NO_UDBL_DIVISION
+/* The entropy module, for curl: fed only by gs_secure_random
+ * (mbedtls_hardware_poll in transport.c). */
+#define MBEDTLS_ENTROPY_C
+#define MBEDTLS_NO_PLATFORM_ENTROPY
+#define MBEDTLS_ENTROPY_HARDWARE_ALT

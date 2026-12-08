@@ -33,5 +33,18 @@ char  *fgets(char *buf, int size, FILE *f);
 size_t fread(void *buf, size_t size, size_t count, FILE *f);
 size_t fwrite(const void *buf, size_t size, size_t count, FILE *f);
 int    fputs(const char *s, FILE *f);
+int    fprintf(FILE *f, const char *fmt, ...);
+int    vfprintf(FILE *f, const char *fmt, va_list ap);
+extern FILE *stdout, *stderr;      /* the program's output, as printf's */
+
+int    fputc(int c, FILE *f);
+#define putc(c, f) fputc(c, f)
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+int    fseek(FILE *f, long offset, int whence);
+long   ftell(FILE *f);
+void   rewind(FILE *f);
+extern FILE *stdin;                /* always at its end: programs have no input stream */
 
 #endif

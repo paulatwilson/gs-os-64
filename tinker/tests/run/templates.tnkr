@@ -1,0 +1,33 @@
+// Slice 2, piece 5: template strings. ${...} takes any printable value,
+// shown as print shows it. The output must be exactly templates.expected.
+const name = "Paul";
+let lives = 3;
+print(`Hello ${name}!`);
+print(`Lives: ${lives}`);
+print(`${lives}`);
+print(`${0.1 + 0.2} and ${1e16} and ${1.5e-7} and ${2.0}`);
+print(`${true} or ${false}`);
+print(`${name}${name}`);
+print(`a ${`b ${lives * 2} c`} d`);
+print(`braces in text: { } and a $ alone`);
+print(`tab\there, quote \` and \${not a value}`);
+
+function line(n: int): string {
+    return `Line ${n} of ${name}`;
+}
+
+let all = "";
+for (let i = 1; i <= 3; i += 1) {
+    all += `${i},`;
+}
+print(all);
+print(line(7));
+let big = -9223372036854775807 - 1;
+print(`${big}`);
+
+// Many rounds: every piece made for a template must be released.
+let last = "";
+for (let i = 0; i < 300000; i += 1) {
+    last = `${i}: ${name} has ${lives} lives and ${0.5 * i} points, ${i % 2 == 0}`;
+}
+print(last);

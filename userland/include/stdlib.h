@@ -14,12 +14,15 @@ typedef __SIZE_TYPE__ size_t;
 
 void *bsearch(const void *key, const void *base, size_t count, size_t size,
               int (*compare)(const void *, const void *));
+void  qsort(void *items, size_t count, size_t size, int (*compare)(const void *, const void *));
 void *malloc(size_t bytes);
 void *calloc(size_t count, size_t size);
 void *realloc(void *p, size_t bytes);
 void  free(void *p);
 
 int           atoi(const char *s);
+static inline int  abs(int n)   { return n < 0 ? -n : n; }
+static inline long labs(long n) { return n < 0 ? -n : n; }
 long          atol(const char *s);
 long          strtol(const char *s, char **end, int base);
 unsigned long strtoul(const char *s, char **end, int base);

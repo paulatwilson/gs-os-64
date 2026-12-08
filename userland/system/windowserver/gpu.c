@@ -37,7 +37,8 @@ static u64 overlay_used_at;              /* when menus or the peek last used it 
 static struct {
     struct pic inside[2];
     struct area dirty[2];
-    struct pic chrome;
+    struct pic chrome[4];                /* top, bottom, left, right */
+    struct gs_rect cut[4];               /* where each is, in the window's area */
     u32 key;
     bool drawing;                        /* a canvas was handed out */
 } win[WINDOWS];
@@ -139,10 +140,10 @@ bool wsgpu_start(const struct gs_screen_info *screen)
         wsgpu_stop();
         return false;
     }
-    /* The atlas: room for every window's frame and glow. Two screens'
-     * worth: with one, a few big windows overfill it and it starts again
-     * every frame, which makes dragging jerky (tried 8 Dec 2026). */
-    u64 atlas = bytes * 2 > GS_SHARE_MAX ? GS_SHARE_MAX : bytes * 2;
+    /* The atlas: every window's frame and glow, cut to its edges
+     * (wsgpu_chrome), so half a screen holds many. Whole, they overfilled
+     * even one screen with a few big windows, and dragging was jerky. */
+    u64 atlas = bytes / 2 > GS_SHARE_MAX ? GS_SHARE_MAX : bytes / 2;
     if (gs_share_make(atlas, &atlas_s) < 0) {
         atlas_s = (struct gs_share_info){ 0 };
         wsgpu_stop();
@@ -174,7 +175,8 @@ void wsgpu_forget(int i)
         drop(&win[i].inside[k]);
         win[i].dirty[k] = (struct area){ 0 };
     }
-    drop(&win[i].chrome);
+    for (int p = 0; p < 4; p++)
+        drop(&win[i].chrome[p]);
     win[i].key = 0;
 }
 
@@ -254,37 +256,77 @@ void wsgpu_inside(int i, int k, int share, u32 pw, u32 ph, const struct gs_rect 
         foundry_premultiplied(false);
 }
 
-ink_canvas *wsgpu_chrome(int i, u32 key, const struct gs_rect *area)
+/* A window's chrome in four pieces (the middle is see-through: the
+ * window's picture shows there): the top and bottom, whole, and one row
+ * of each side, stretched down between them. Placed in the atlas. */
+static bool chrome_place(int i)
+{
+    u64 bytes = 0;
+    for (int p = 0; p < 4; p++)
+        bytes += ((u64)win[i].cut[p].width * win[i].cut[p].height * 4 + 63) & ~63ull;
+    if (atlas_used + bytes > atlas_s.bytes) {
+        /* Full: start it again (the others are drawn again as they come). */
+        for (int j = 0; j < WINDOWS; j++)
+            for (int p = 0; p < 4; p++)
+                drop(&win[j].chrome[p]);
+        atlas_used = 0;
+        if (bytes > atlas_s.bytes) {
+            failed = true;
+            return false;
+        }
+    }
+    for (int p = 0; p < 4; p++) {
+        struct gs_rect *c = &win[i].cut[p];
+        if (!c->width || !c->height)
+            continue;
+        if (!make(&win[i].chrome[p], atlas_s.number, (u32)atlas_used, c->width, c->height,
+                  GS_GPU_BGRA, GS_GPU_DRAW_FROM))
+            return false;
+        atlas_used += ((u64)c->width * c->height * 4 + 63) & ~63ull;
+    }
+    return true;
+}
+
+bool wsgpu_chrome(int i, u32 key, const struct gs_rect *area, u32 top, u32 bottom, u32 side)
 {
     if (i < 0 || i >= WINDOWS || !area->width || !area->height)
-        return NULL;
-    struct pic *c = &win[i].chrome;
-    if (c->id > 0 && win[i].key == key && c->w == area->width && c->h == area->height)
-        return NULL;                     /* kept */
-    u64 bytes = (u64)area->width * area->height * 4;
-    if (c->id <= 0 || c->w != area->width || c->h != area->height) {
-        /* A new place in the atlas; when it's full, start it again (the
-         * others are drawn again as they come). */
-        drop(c);
-        if (atlas_used + bytes > atlas_s.bytes) {
-            for (int j = 0; j < WINDOWS; j++)
-                drop(&win[j].chrome);
-            atlas_used = 0;
-            if (bytes > atlas_s.bytes) {
-                failed = true;
-                return NULL;
-            }
-        }
-        if (!make(c, atlas_s.number, (u32)atlas_used, area->width, area->height, GS_GPU_BGRA,
-                  GS_GPU_DRAW_FROM))
-            return NULL;
-        atlas_used += (bytes + 63) & ~63ull;
+        return false;
+    u32 w = area->width, h = area->height;
+    if (top + bottom + 1 > h || 2 * side > w) {
+        top = h;                         /* too small to cut: whole */
+        bottom = side = 0;
     }
-    u32 *dots = (u32 *)(atlas_s.address + c->offset);
-    memset(dots, 0, bytes);
-    ink_canvas_init(&canvas, dots, (int)area->width, (int)area->height, (int)area->width, (int)scr.scale);
+    struct gs_rect cut[4] = {
+        { 0, 0, w, top },
+        { 0, h - bottom, w, bottom },
+        { 0, top, side, side ? 1 : 0 },
+        { w - side, top, side, side ? 1 : 0 },
+    };
+    bool same = win[i].chrome[0].id > 0 && memcmp(cut, win[i].cut, sizeof(cut)) == 0;
+    if (same && win[i].key == key)
+        return false;                    /* kept */
+    if (!same) {
+        for (int p = 0; p < 4; p++)
+            drop(&win[i].chrome[p]);
+        memcpy(win[i].cut, cut, sizeof(cut));
+        if (!chrome_place(i))
+            return false;
+    }
     win[i].key = key;
     win[i].drawing = true;
+    return true;
+}
+
+ink_canvas *wsgpu_chrome_piece(int i, int p, u32 *x, u32 *y)
+{
+    if (i < 0 || i >= WINDOWS || p < 0 || p > 3 || !win[i].drawing || win[i].chrome[p].id <= 0)
+        return NULL;
+    struct gs_rect *c = &win[i].cut[p];
+    u32 *dots = (u32 *)(atlas_s.address + win[i].chrome[p].offset);
+    memset(dots, 0, (u64)c->width * c->height * 4);
+    ink_canvas_init(&canvas, dots, (int)c->width, (int)c->height, (int)c->width, (int)scr.scale);
+    *x = c->x;
+    *y = c->y;
     return &canvas;
 }
 
@@ -293,16 +335,27 @@ void wsgpu_chrome_drawn(int i)
     if (i < 0 || i >= WINDOWS || !win[i].drawing)
         return;
     win[i].drawing = false;
-    foundry_upload(win[i].chrome.id, NULL);
+    for (int p = 0; p < 4; p++)
+        if (win[i].chrome[p].id > 0)
+            foundry_upload(win[i].chrome[p].id, NULL);
 }
 
 /* The area is passed each time, so a moved window needs nothing drawn again. */
 void wsgpu_chrome_draw(int i, const struct gs_rect *area)
 {
-    if (i < 0 || i >= WINDOWS || win[i].chrome.id <= 0)
+    if (i < 0 || i >= WINDOWS || win[i].chrome[0].id <= 0)
         return;
+    const struct gs_rect *c = win[i].cut;
+    u32 middle = area->height - c[0].height - c[1].height;
     foundry_premultiplied(true);
-    foundry_picture(win[i].chrome.id, NULL, area, 1.0f);
+    for (int p = 0; p < 4; p++) {
+        if (win[i].chrome[p].id <= 0)
+            continue;
+        struct gs_rect to = { area->x + c[p].x, area->y + c[p].y, c[p].width,
+                              p < 2 ? c[p].height : middle };
+        if (to.height)
+            foundry_picture(win[i].chrome[p].id, NULL, &to, 1.0f);
+    }
     foundry_premultiplied(false);
 }
 

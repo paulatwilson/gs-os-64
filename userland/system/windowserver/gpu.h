@@ -53,7 +53,12 @@ void wsgpu_inside(int window, int which, int share, u32 pw, u32 ph, const struct
 /* A window's frame and glow, `area` in dots. Returns a canvas to draw
  * them into (clear, its top left at area's) if they must be drawn again
  * (key changed), else NULL; then wsgpu_chrome_drawn. */
-ink_canvas *wsgpu_chrome(int window, u32 key, const struct gs_rect *area);
+bool wsgpu_chrome(int window, u32 key, const struct gs_rect *area, u32 top, u32 bottom, u32 side);
+/* Then each piece (0 to 3): a canvas, and its top left in the area, in
+ * dots; NULL if it has none. Top and bottom `top` and `bottom` dots,
+ * whole; the sides `side` dots wide, one row, stretched between them.
+ * A window too small to cut is one piece. */
+ink_canvas *wsgpu_chrome_piece(int window, int piece, u32 *x, u32 *y);
 void wsgpu_chrome_drawn(int window);
 void wsgpu_chrome_draw(int window, const struct gs_rect *area);   /* put it on the frame */
 /* The overlay: this area is cleared, and a canvas for it returned (its

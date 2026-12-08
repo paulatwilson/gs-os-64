@@ -25,6 +25,7 @@
 
 #include "toolbox.h"
 #include "gsterm.h"
+#include <stdio.h>
 
 #define WIDTH 52               /* the window's content */
 #define LIST_ROWS 13           /* the heading and 12 rows */
@@ -393,6 +394,9 @@ int main(int argc, char **argv)
                 break;
             }
             refresh_data();
+            static int beats;            /* DEBUG (freeze): still looping? */
+            if (++beats % 30 == 0)
+                printf("DEBUG task manager alive, %d\n", beats);
         }
         tb_stop_timer(timer);
         tb_end();
