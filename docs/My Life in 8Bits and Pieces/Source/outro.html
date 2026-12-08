@@ -33,7 +33,7 @@ html,body{margin:0;background:#000;overflow:hidden}
 .wtitle{position:absolute;left:0;top:0;width:100%;height:36px;background:#22222e;text-align:center;font:28px/36px AdaMono;color:#f1f0ed}
 .wtitle i{position:absolute;left:0;right:0;top:15px;height:6px;background:linear-gradient(90deg,#61BB46 0 16.6%,#FDB827 0 33.3%,#F5821F 0 50%,#E03A3E 0 66.6%,#963D97 0 83.3%,#009DDC 0)}
 .wtitle b{position:relative;background:#22222e;padding:0 14px;font-weight:normal}
-.caret{display:inline-block;width:16px;height:30px;vertical-align:-6px;background:#f1f0ed}
+.caret{font-family:AdaMono;color:#f1f0ed}
 .selt{background:#80b6c7;color:#101016}
 #side{left:1290px;top:150px;width:580px}
 #epTag{font:40px AdaMono;color:#eed276}
@@ -156,7 +156,7 @@ function teaser(lt) {
     const selOn = lt > 10.6 && n >= text.length;
     let body = lines.map((l, i) => {
       if (selOn && i === 1) l = l.replace('a text terminal', '<span class="selt">a text terminal</span>');
-      return `<div class="row" style="top:${56 + i * 36}px;left:20px"><span style="color:#596775">${i + 1}  </span>${l}${i === lines.length - 1 && !selOn ? '<span class="caret"></span>' : ''}</div>`;
+      return `<div class="row" style="top:${56 + i * 36}px;left:20px"><span style="color:#596775">${i + 1}  </span>${l}${i === lines.length - 1 && !selOn ? '<span class="caret">\uF814</span>' : ''}</div>`;
     }).join('');
     html += `<div class="win" style="left:0;top:44px;width:${W}ch;height:440px"><div class="wtitle"><i></i><b>notes.txt</b></div>${body}</div>`;
   }
