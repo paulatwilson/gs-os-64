@@ -20,8 +20,14 @@ struct web_response {
 };
 /* body belongs to the caller on success. idle returns false to cancel. */
 const char *web_get(const struct web_url *url, struct web_response *response, bool (*idle)(void));
-struct web_row { char *text, *href; bool heading; };
-struct web_page { struct web_row rows[WEB_ROWS]; int count; };
+struct web_row {
+    char *text, *href;
+    bool heading;
+};
+struct web_page {
+    struct web_row rows[WEB_ROWS];
+    int count;
+};
 bool web_render(struct web_page *page, const char *url, const struct web_response *response);
 void web_clear(struct web_page *page);
 #endif

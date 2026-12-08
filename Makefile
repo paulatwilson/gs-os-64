@@ -76,10 +76,19 @@ USER_INCLUDES := -Iuserland/include -Icommon/include -Iuserland/toolbox
 # The kernel itself still uses whole numbers only (-mgeneral-regs-only).
 USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
                -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
-               -fno-math-errno -O2 -g -Wall -Wextra -std=gnu11 $(USER_INCLUDES) $(EXTRA_CFLAGS)
+               -fno-math-errno -ffunction-sections -fdata-sections \
+               -O2 -g -Wall -Wextra -std=gnu11 $(USER_INCLUDES) $(EXTRA_CFLAGS)
+# Every program is linked the same way. Each function and piece of data has
+# its own section, and --gc-sections keeps only those the program reaches
+# from _start, so a program carries only the parts of the libraries it uses.
+USER_LDFLAGS := -T userland/user.ld -nostdlib -S -z max-page-size=4096 --gc-sections
 LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
               common/filetypes.c common/gsdb.c common/gsnames.c userland/third_party/dtoa/dtoa.c
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
+# libgs is a library like the others: crt0 (where a program starts) goes in
+# every program, and each of the rest only when something uses it.
+CRT0_OBJ := $(BUILD)/user/userland/lib/crt0.S.o
+LIBGS    := $(BUILD)/libgs.a
 USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h userland/toolbox/*.h userland/ink/*.h)
 
 # David Gay's dtoa.c, borrowed unchanged (userland/third_party/dtoa): an
@@ -103,13 +112,13 @@ LIBINK      := $(BUILD)/libink.a
 LIBFOUNDRY_SRCS := $(wildcard userland/foundry/*.c)
 LIBFOUNDRY_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBFOUNDRY_SRCS))
 LIBFOUNDRY      := $(BUILD)/libfoundry.a
-USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBFOUNDRY) $(LIBGS_OBJS)
+USER_LIBS  := $(CRT0_OBJ) $(LIBTB) $(LIBINK) $(LIBFOUNDRY) $(LIBGS)
 
 # The HTTPS client only links into programs that use it.
 TLS_DIR := userland/third_party/mbedtls
 TLS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(wildcard $(TLS_DIR)/library/*.c userland/web/*.c))
 LIBWEB := $(BUILD)/libweb.a
-$(TLS_OBJS): USER_CFLAGS += -I$(TLS_DIR)/include -Iuserland/web -DMBEDTLS_CONFIG_FILE='"tls_config.h"' -ffunction-sections -fdata-sections
+$(TLS_OBJS): USER_CFLAGS += -I$(TLS_DIR)/include -Iuserland/web -DMBEDTLS_CONFIG_FILE='"tls_config.h"'
 $(TLS_OBJS): userland/web/tls_config.h $(wildcard userland/web/*.h)
 HUB := userland/third_party/libhubbub
 PU := userland/third_party/libparserutils
@@ -121,6 +130,7 @@ $(filter $(BUILD)/user/$(PU)/%,$(HTML_OBJS)): USER_CFLAGS += -I$(PU)/src
 $(LIBWEB): $(TLS_OBJS) $(HTML_OBJS) $(BUILD)/user/userland/web/roots.S.o
 	$(AR) rcs $@ $^
 $(BUILD)/programs/browser: $(LIBWEB)
+$(BUILD)/user/userland/apps/browser.c.o: userland/web/web.h
 
 # lwIP, the TCP/IP we borrow (userland/third_party/lwip, unchanged), for
 # netserver only. Its settings are netserver's (lwipopts.h, arch/cc.h).
@@ -191,10 +201,10 @@ $(BUILD)/programs/tinker: $(LIBTINKERCORE)
 # (System/Commands/tinker/Libraries, Paul's choice, 8 Dec 2026): crt0 and
 # libgs, without their debug information.
 TINKER_LIBS := $(BUILD)/tinker-libs
-$(TINKER_LIBS)/crt0: $(BUILD)/user/userland/lib/crt0.S.o
+$(TINKER_LIBS)/crt0: $(CRT0_OBJ)
 	@mkdir -p $(dir $@)
 	$(OBJCOPY) --strip-debug $< $@
-$(TINKER_LIBS)/libgs: $(filter-out %/crt0.S.o,$(LIBGS_OBJS))
+$(TINKER_LIBS)/libgs: $(filter-out $(CRT0_OBJ),$(LIBGS_OBJS))
 	@rm -rf $@ $(TINKER_LIBS)/parts && mkdir -p $(TINKER_LIBS)/parts
 	@for o in $^; do $(OBJCOPY) --strip-debug $$o $(TINKER_LIBS)/parts/$$(echo $$o | sed 's#$(BUILD)/user/##; s#/#_#g'); done
 	$(AR) rcs $@ $(TINKER_LIBS)/parts/*
@@ -207,7 +217,21 @@ $(TINKER_LIBS)/libtinker: $(TINKER_RUNTIME_OBJS)
 	@for o in $^; do $(OBJCOPY) --strip-debug $$o $(TINKER_LIBS)/runtime/$$(basename $$o); done
 	$(AR) rcs $@ $(TINKER_LIBS)/runtime/*
 
-SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver endsession
+SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver endsession about
+# The version (System/about): "major.minor" and the stage from VERSION, set
+# by hand when something big lands, then the build, the number of commits.
+# gs_version.h is written only when the version changes, so nothing else
+# rebuilds.
+GS_VERSION := $(word 1,$(shell cat VERSION)).$(shell git rev-list --count HEAD 2>/dev/null || echo 0) $(word 2,$(shell cat VERSION))
+$(BUILD)/include/gs_version.h: FORCE
+	@mkdir -p $(dir $@)
+	@echo '#define GS_VERSION "$(GS_VERSION)"' > $@.new
+	@cmp -s $@.new $@ && rm -f $@.new || mv $@.new $@
+$(BUILD)/user/userland/system/about.c.o: $(BUILD)/include/gs_version.h
+$(BUILD)/user/userland/system/about.c.o: USER_CFLAGS += -I$(BUILD)/include
+.PHONY: FORCE
+FORCE:
+
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 # Screen savers: each is saver.c (shared) and a file of its own, whose
@@ -218,6 +242,10 @@ USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $
 $(BUILD)/user/%.c.o: %.c $(USER_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
+
+$(LIBGS): $(filter-out $(CRT0_OBJ),$(LIBGS_OBJS))
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
 
 $(LIBTB): $(LIBTB_OBJS)
 	@rm -f $@ 2>/dev/null || true
@@ -241,7 +269,7 @@ $(BUILD)/user/userland/web/roots.S.o: disk/web/roots.pem
 # a renamed program (system/names.c.o, say) can't build the wrong one.
 $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/system/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< \
+	$(LD) $(USER_LDFLAGS) -o $@ $< \
 	  $(filter $(BUILD)/user/userland/system/$(notdir $@)/%,$^) $(filter %/liblwip.a,$^) $(USER_LIBS)
 
 # A system program in more than one file keeps its other parts in a folder
@@ -254,17 +282,17 @@ $(foreach p,$(SYSTEM_PROGS),$(eval $(call SYSTEM_PARTS,$(p)) $(BUILD)/user/userl
 
 $(patsubst %,$(BUILD)/programs/%,$(APP_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(filter %/libweb.a %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
+	$(LD) $(USER_LDFLAGS) -o $@ $< $(filter %/libweb.a %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
 
 SAVER_SHARED := $(BUILD)/user/userland/savers/saver.c.o
 $(patsubst %,$(BUILD)/user/userland/savers/%.c.o,$(SAVER_PROGS) saver): userland/savers/saver.h
 $(patsubst %,$(BUILD)/programs/%,$(SAVER_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/savers/%.c.o $(SAVER_SHARED) $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(SAVER_SHARED) $(USER_LIBS)
+	$(LD) $(USER_LDFLAGS) -o $@ $< $(SAVER_SHARED) $(USER_LIBS)
 
 $(patsubst %,$(BUILD)/programs/%,$(COMMAND_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/commands/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(filter %/libweb.a %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
+	$(LD) $(USER_LDFLAGS) -o $@ $< $(filter %/libweb.a %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
 
 all: $(KERNEL) $(LOADER_BIN) $(MKVOL) $(USER_BINS) $(DISK)
 
@@ -373,6 +401,7 @@ $(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinke
 	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/scrapserver System/Scrap SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/endsession System/endsession SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/about System/about SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/gsterm System/gsterm SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
 	@# The system log (docs/system-log-spec.md): logkeeper keeps it in
@@ -730,7 +759,7 @@ test-decimals: $(USER_LIBS)
 	$(HOSTCC) -O1 -Wall -Wextra tools/decimals_show.c -o $(BUILD)/decimals_show
 	$(BUILD)/decimals_show > $(BUILD)/decimals.expected
 	$(CC) $(USER_CFLAGS) -c tools/decimals_show.c -o $(BUILD)/decimals_show.o
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $(BUILD)/decimals.elf $(BUILD)/decimals_show.o $(USER_LIBS)
+	$(LD) $(USER_LDFLAGS) -o $(BUILD)/decimals.elf $(BUILD)/decimals_show.o $(USER_LIBS)
 	@echo "In GS/OS: build/tools/mkvol app hard-disk.img Apps/Decimals $(BUILD)/decimals.elf decimals,"
 	@echo "then type decimals: it must print exactly $(BUILD)/decimals.expected."
 

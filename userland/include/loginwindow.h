@@ -67,6 +67,11 @@
  * server post one of these, and login goes ahead. */
 #define LOGIN_RESTART_SURE   15
 #define LOGIN_SHUT_DOWN_SURE 16
+/* The window server, from the badge menu or gs_end_session: switch the
+ * session to Desktop or CLI mode, and show About GS/OS 64. */
+#define LOGIN_SWITCH_DESKTOP 17
+#define LOGIN_SWITCH_CLI     18
+#define LOGIN_ABOUT          19
 
 struct login_message {
     u32  kind;                     /* LOGIN_... */

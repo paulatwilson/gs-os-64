@@ -538,6 +538,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - Each program's memory map has its own ASID. On CPUs with PAN (ARMv8.1 and later; QEMU runs a Cortex-A76), the kernel can't touch program memory except through `copy_from_user` and `copy_to_user`. The code is still built for the Cortex-A72 and checks for PAN at start-up
 - Calls are made the 64-bit ARM way: call number in x8, parameters in x0 to x5, `svc #0`, result in x0; negative results are error codes
 - The full list lives in `gs_api.h`; **libgs** (`gs.h`) wraps every call as a C function, plus printing, strings and paths
+- Programs carry only what they use (8 Dec 2026, Paul's choice B): libgs is a library (`libgs.a`) like libtb and libink, every function and piece of data has its own section, and each program is linked with `--gc-sections`, keeping only what it reaches from `_start`. The 73 programs then went from 19.0 MB to 7.6 MB in all; `catalog` from 193 KB to 50 KB
 - The kernel keeps only mechanisms (disk, memory, tasks); policies like housekeeping live in programs
 - **Shares** (Phase 4 stage 6, 6 Dec 2026; Paul's choices): memory two programs can both see (`GS_CALL_SHARE`). The program makes it and gives it, so the maker pays; it can be given read-only; it lasts until everyone has dropped it or ended. A window's two pictures (double buffering) are shares given to the window server. See `desktop-spec.md`, stage 6
 

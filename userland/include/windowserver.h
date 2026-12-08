@@ -131,6 +131,11 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
  * sends these once you say yes; loginwindow.h, LOGIN_RESTART_SURE). */
 #define WS_END_RESTART_SURE    3
 #define WS_END_SHUT_DOWN_SURE  4
+/* Switch the session's mode (the desktop command; the badge menu's
+ * Switch to CLI and Switch to Desktop): login ends the session as for
+ * Log Out, then starts it again in the other mode, without the password. */
+#define WS_END_DESKTOP         5
+#define WS_END_CLI             6
 struct ws_end_session {
     u32 kind;                          /* WINDOWSERVER_END_SESSION */
     u32 how;                           /* WS_END_... */
@@ -495,6 +500,7 @@ struct ws_desktop {
     gs_id uid, group;
     char name[32];
     char home[184];                    /* so it fits in a letter */
+    u32  cli;                          /* 1 in CLI mode: the badge menu offers Switch to Desktop */
 };
 _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a letter");
 
@@ -606,7 +612,7 @@ int  gs_window_full_screen(struct gs_window *w, bool on);   /* see ws_full_scree
 int  gs_window_resize(struct gs_window *w, u32 width, u32 height);
 /* Ctrl-Space: asks the window server to open the bar from the keyboard. */
 int  gs_window_open_menus(struct gs_window *w);
-int  gs_end_session(u32 how);          /* WS_END_LOG_OUT, _RESTART or _SHUT_DOWN */
+int  gs_end_session(u32 how);          /* WS_END_LOG_OUT, _RESTART, _SHUT_DOWN, _DESKTOP or _CLI */
 int  gs_window_context_menu(struct gs_window *w, const char *names, u32 disabled, u32 number);
 /* Where the pointer is an I-beam (ws_text_areas, above), in points. */
 int  gs_window_text_areas(struct gs_window *w, const struct ws_text_area *areas, u32 count);

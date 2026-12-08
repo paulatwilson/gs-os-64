@@ -550,8 +550,10 @@ struct item {                            /* an item as shown */
     int  flags;                          /* WS_ITEM_... */
 };
 
-static const char *const badge_names[3] = { "Log Out", "Restart", "Shut Down" };
-#define BADGE_ITEMS 3
+/* The badge menu (Paul, 8 Dec 2026): About, a line, the switch to the
+ * other mode, a line, then Log Out, Restart and Shut Down. "-" is a line. */
+enum { BADGE_ABOUT, BADGE_SWITCH = 2, BADGE_LOG_OUT = 4, BADGE_RESTART, BADGE_SHUT_DOWN, BADGE_ITEMS };
+static const char *badge_name(int i);
 
 static int open_menu = -1;               /* -1 none, 0 the badge's, 1 on the bar's, CONTEXT_MENU */
 static int open_item = -1;               /* the highlighted item, or -1 */
@@ -616,8 +618,10 @@ static int get_items(int m, struct item *out)
         return context_n;
     }
     if (m == 0) {
-        for (int i = 0; i < BADGE_ITEMS; i++)
-            out[i] = (struct item){ badge_names[i], 0, 0 };
+        for (int i = 0; i < BADGE_ITEMS; i++) {
+            const char *name = badge_name(i);
+            out[i] = (struct item){ name[0] == '-' ? "" : name, 0, name[0] == '-' ? WS_ITEM_SEPARATOR : 0 };
+        }
         return BADGE_ITEMS;
     }
     bool greyed;
@@ -2373,13 +2377,29 @@ static void tell_login(u32 kind)
 }
 
 /* The badge menu's items. */
+static const char *badge_name(int i)
+{
+    switch (i) {
+    case BADGE_ABOUT:     return "About GS/OS 64";
+    case BADGE_SWITCH:    return person.cli ? "Switch to Desktop" : "Switch to CLI";
+    case BADGE_LOG_OUT:   return "Log Out";
+    case BADGE_RESTART:   return "Restart";
+    case BADGE_SHUT_DOWN: return "Shut Down";
+    default:              return "-";
+    }
+}
+
 static void badge_choose(int item)
 {
-    if (item == 0)
+    if (item == BADGE_ABOUT)
+        tell_login(LOGIN_ABOUT);
+    else if (item == BADGE_SWITCH)
+        tell_login(person.cli ? LOGIN_SWITCH_DESKTOP : LOGIN_SWITCH_CLI);
+    else if (item == BADGE_LOG_OUT)
         tell_login(LOGIN_LOG_OUT);
-    else if (item == 1)
+    else if (item == BADGE_RESTART)
         tell_login(LOGIN_RESTART);
-    else if (item == 2)
+    else if (item == BADGE_SHUT_DOWN)
         tell_login(LOGIN_SHUT_DOWN);
 }
 
@@ -3599,6 +3619,10 @@ static void window_letter(const struct gs_message *m, u32 kind)
             tell_login(LOGIN_RESTART_SURE);
         else if (e.how == WS_END_SHUT_DOWN_SURE)
             tell_login(LOGIN_SHUT_DOWN_SURE);
+        else if (e.how == WS_END_DESKTOP && person.cli)
+            tell_login(LOGIN_SWITCH_DESKTOP);
+        else if (e.how == WS_END_CLI && !person.cli)
+            tell_login(LOGIN_SWITCH_CLI);
         return;
     }
     if (kind == WINDOWSERVER_SETTINGS || kind == WINDOWSERVER_SAVER_NOW) {

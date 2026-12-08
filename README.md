@@ -38,7 +38,10 @@ and the Toolbox for windowed programs.
 - **The system call API**: programs ask the kernel for everything by
   number, like ProDOS, GS/OS, Linux and macOS. See
   `common/include/gs_api.h`.
-- **libgs**: the C library programs use (`userland/include/gs.h`).
+- **libgs**: the C library programs use (`userland/include/gs.h`). It's
+  a real library (`libgs.a`): each program keeps only the parts it uses,
+  down to single functions (`USER_LDFLAGS` in the Makefile), so most
+  commands are about 35 to 50 KB.
 - **Memory while running**: programs can ask for more memory and give it
   back. libgs has `malloc`, `calloc`, `realloc` and `free`. Big pieces
   go straight back to the system when freed. A program that runs off the

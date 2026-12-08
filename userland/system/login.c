@@ -555,10 +555,11 @@ static bool open_shell(struct gs_identity *who, int c, const char *root, const c
 
 static int box = -1;                  /* our letterbox, "login" */
 static int power_after;               /* GS_POWER_... chosen from the desktop's badge menu, 0 if none */
+static const char *switch_to;         /* "desktop" or "cli": the session starts again in that mode */
 static char reopen_file[600];         /* the person's Home/Settings/Reopen.ini, "" outside a session */
 
 /* Tell the window server a desktop session starts (d) or ends (NULL). */
-static void tell_desktop(const struct account *a, const char *home)
+static void tell_desktop(const struct account *a, const char *home, bool cli)
 {
     struct ws_desktop d;
     memset(&d, 0, sizeof(d));
@@ -568,6 +569,7 @@ static void tell_desktop(const struct account *a, const char *home)
         d.group = a->group;
         strlcpy(d.name, a->name, sizeof(d.name));
         strlcpy(d.home, home, sizeof(d.home));
+        d.cli = cli;
     }
     gs_box_post(WINDOWSERVER_BOX, &d, sizeof(d));
 }
@@ -752,6 +754,29 @@ static void ask_end(bool restart, const char *root, struct gs_identity *who)
                restart ? "restarting" : "shutting down", gs_error_text(asker));
 }
 
+/* About GS/OS 64, from the badge menu: System/about, as the person and
+ * on the desktop. One at a time. */
+static int about = -1;
+
+static void show_about(const char *root, struct gs_identity *who)
+{
+    struct gs_task_info list[32];
+    if (about >= 0) {
+        if (running(about, list, gs_tasks(list, 32)))
+            return;
+        gs_wait(about);
+    }
+    char path[400];
+    char *args[] = { "about", NULL };
+    path_join(path, sizeof(path), root, "System/about");
+    u32 was = who->console;
+    who->console = GS_CONSOLE_DESKTOP;
+    about = gs_spawn_as(path, 1, args, who);
+    who->console = was;
+    if (about < 0)
+        printf(C_RED "  Couldn't show About GS/OS 64: %s" C_RESET "\n", gs_error_text(about));
+}
+
 static bool session_letters(const struct account *a, const char *root, struct gs_identity *who)
 {
     struct gs_message m;
@@ -767,6 +792,10 @@ static bool session_letters(const struct account *a, const char *root, struct gs
             unlock(a, &l);
             continue;
         }
+        if (l.kind == LOGIN_ABOUT) {
+            show_about(root, who);
+            continue;
+        }
         if (l.kind == LOGIN_RESTART || l.kind == LOGIN_SHUT_DOWN) {
             ask_end(l.kind == LOGIN_RESTART, root, who);    /* yes comes back as _SURE */
             continue;
@@ -775,7 +804,7 @@ static bool session_letters(const struct account *a, const char *root, struct gs
             l.kind = LOGIN_RESTART;
         else if (l.kind == LOGIN_SHUT_DOWN_SURE)
             l.kind = LOGIN_SHUT_DOWN;
-        else if (l.kind != LOGIN_LOG_OUT)
+        else if (l.kind != LOGIN_LOG_OUT && l.kind != LOGIN_SWITCH_DESKTOP && l.kind != LOGIN_SWITCH_CLI)
             continue;
         /* Ask the session's programs first, as the shell's logout does,
          * so a program with unsaved work can ask "Save changes?" (its
@@ -784,11 +813,13 @@ static bool session_letters(const struct account *a, const char *root, struct gs
         if (gs_quit_programs(true, who, sizeof(who)) == GS_ERR_QUIT) {
             printf(C_RED "  %s cancelled by %s." C_RESET "\n",
                    l.kind == LOGIN_LOG_OUT ? "Log out" : l.kind == LOGIN_RESTART ? "Restart"
-                   : "Shut down", who);
+                   : l.kind == LOGIN_SHUT_DOWN ? "Shut down" : "Switching", who);
             continue;
         }
         end = true;
-        if (l.kind != LOGIN_LOG_OUT)
+        if (l.kind == LOGIN_SWITCH_DESKTOP || l.kind == LOGIN_SWITCH_CLI)
+            switch_to = l.kind == LOGIN_SWITCH_DESKTOP ? "desktop" : "cli";
+        else if (l.kind != LOGIN_LOG_OUT)
             power_after = l.kind == LOGIN_RESTART ? GS_POWER_RESTART : GS_POWER_SHUTDOWN;
     }
     return end;
@@ -805,7 +836,9 @@ static void crash_note(void)
         printf(C_YELLOW "  GS/OS 64 stopped last time: see System/Logs" C_RESET "\n");
 }
 
-static void session(struct account *a, int index, int count)
+/* mode: "desktop" or "cli" to start in that mode (a switch), NULL for the
+ * person's own start mode. */
+static void session(struct account *a, int index, int count, const char *mode_now)
 {
     char home[512], root[300], path[700];
     struct gs_volume_info v;
@@ -830,6 +863,8 @@ static void session(struct account *a, int index, int count)
     account_give_picture(a, accounts, count);  /* accounts from before pictures get one now */
     char mode[16];
     int colour = personal_settings(a, home, mode, sizeof(mode));
+    if (mode_now)                 /* a switch: this session only; Start In stays as it was */
+        strlcpy(mode, mode_now, sizeof(mode));
 
     badge();
     printf("\n  %sWelcome%s, %s." C_RESET "\n", gs_colours[colour],
@@ -906,7 +941,7 @@ static void session(struct account *a, int index, int count)
      * GS/Term window, the first one too (question 103); GS/Term runs as
      * the person, with no console of its own (question 89). */
     if (screen_on)
-        tell_desktop(a, home);
+        tell_desktop(a, home, cli_screen);
     gsterm_cli = cli_screen;
     serial_loud_again = false;
     if (cli_screen)
@@ -1031,11 +1066,18 @@ static void session(struct account *a, int index, int count)
         gs_wait(asker);
         asker = -1;
     }
+    if (about >= 0) {
+        gs_wait(about);
+        about = -1;
+    }
     reopen_file[0] = '\0';
     if (screen_on)
-        tell_desktop(NULL, NULL);
+        tell_desktop(NULL, NULL, false);
     gs_clear_screen();          /* and anything the session printed on console 0 */
-    printf("\n  " C_GREY "Logged out." C_RESET "\n");
+    if (switch_to)
+        printf("\n  " C_GREY "Switching to %s mode." C_RESET "\n", strcmp(switch_to, "cli") == 0 ? "CLI" : "Desktop");
+    else
+        printf("\n  " C_GREY "Logged out." C_RESET "\n");
 }
 
 /* Is this login at the computer itself? Console 0 is the computer's
@@ -1470,7 +1512,12 @@ int main(int argc, char **argv)
         int i = wait_for_someone(count, here);
         if (i < 0)
             continue;
-        session(&accounts[i], i, count);
+        session(&accounts[i], i, count, NULL);
+        while (switch_to) {              /* Switch to CLI or Desktop: the same person, again */
+            const char *mode = switch_to;
+            switch_to = NULL;
+            session(&accounts[i], i, count, mode);
+        }
         if (power_after) {               /* Restart or Shut Down from the desktop */
             int what = power_after;
             power_after = 0;
