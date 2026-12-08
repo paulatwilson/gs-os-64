@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Kare;src:url(Kare.64.ttf)}
+@font-face{font-family:AdaMono;src:url("Ada.64 Mono.ttf")}
+@font-face{font-family:Ada;src:url(Ada.64.ttf)}
+html,body{margin:0;background:#000;overflow:hidden}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:#101016}
+.abs{position:absolute;left:0;top:0}
+#dots{width:2100px;height:1300px;left:-90px;top:-110px;background-image:radial-gradient(#26263c 2.4px,transparent 2.6px);background-size:48px 48px}
+/* next time */
+#next{width:1920px;height:1080px}
+#nextBand{left:-200px;top:380px;width:2320px;height:320px;background:#181822}
+#nextBand .edge{position:absolute;left:0;width:100%;height:18px}
+#nextTitle{left:0;width:1920px;top:400px;text-align:center;font:200px Kare;color:#f1f0ed;text-shadow:10px 10px 0 #000;white-space:nowrap}
+#nextKick{left:0;width:1920px;top:612px;text-align:center;font:44px AdaMono;color:#eed276}
+/* teaser */
+#teaser{width:1920px;height:1080px}
+#term{left:110px;top:220px;width:1120px;height:600px;border-radius:16px;background:#0b0b12;border:3px solid #3e4055;
+  box-shadow:0 30px 80px #000a;overflow:hidden}
+#termBar{left:0;top:0;width:100%;height:44px;background:#22222e;border-bottom:2px solid #3e4055}
+#termBar span{position:absolute;top:14px;width:16px;height:16px;border-radius:50%}
+#termTitle{left:0;width:100%;top:9px;text-align:center;font:22px Ada;color:#9a9aae}
+#grid{left:24px;top:62px;font:28px/36px AdaMono;color:#d8d6e4;white-space:pre}
+.row{position:absolute;left:0;height:36px;white-space:pre}
+.mb{background:#22222e;color:#e7e5df}
+.sel{background:#eed276;color:#101016}
+.menu{position:absolute;background:#22222e;border:2px solid #8c92ae;box-shadow:6px 6px 0 #000;font:28px/36px AdaMono;color:#e7e5df;white-space:pre}
+.menu div{padding:0 12px}
+.menu .off{color:#6b6d80}
+.menu .hi{background:#80b6c7;color:#101016}
+.win{position:absolute;border:2px solid #8c92ae;background:#0b0b12}
+.wtitle{position:absolute;left:0;top:0;width:100%;height:36px;background:#22222e;text-align:center;font:28px/36px AdaMono;color:#f1f0ed}
+.wtitle i{position:absolute;left:0;right:0;top:15px;height:6px;background:linear-gradient(90deg,#61BB46 0 16.6%,#FDB827 0 33.3%,#F5821F 0 50%,#E03A3E 0 66.6%,#963D97 0 83.3%,#009DDC 0)}
+.wtitle b{position:relative;background:#22222e;padding:0 14px;font-weight:normal}
+.caret{display:inline-block;width:16px;height:30px;vertical-align:-6px;background:#f1f0ed}
+.selt{background:#80b6c7;color:#101016}
+#side{left:1290px;top:260px;width:560px}
+#epTag{font:40px AdaMono;color:#eed276}
+#epTitle{font:84px/1.0 Kare;color:#f1f0ed;margin-top:18px;text-shadow:6px 6px 0 #000}
+#epLines{margin-top:36px;font:34px/1.45 Ada;color:#c8c8d4}
+#epLines div{opacity:0}
+/* end card */
+#end{width:1920px;height:1080px}
+.layer{position:absolute;left:0;top:0;width:600px;height:600px}
+#logoBox{left:90px;top:70px;width:600px;height:600px}
+#thanks{left:110px;top:650px;font:78px Kare;color:#f1f0ed;text-shadow:6px 6px 0 #000;white-space:nowrap}
+#host{left:116px;top:750px;font:36px Ada;color:#9a9aae}
+#scout{left:760px;top:360px;width:220px;height:256px}
+.slot{position:absolute;border:3px dashed #3e4055;border-radius:14px;color:#4b4d63;font:30px Ada;display:grid;place-items:center}
+#flash{width:1920px;height:1080px;background:#fff}
+#fade{width:1920px;height:1080px;background:#000}
+#frame{left:0;top:0}
+</style></head>
+<body>
+<div id="stage">
+  <div id="dots" class="abs"></div>
+
+  <div id="teaser" class="abs">
+    <div id="term" class="abs">
+      <div id="termBar" class="abs"><span style="left:18px;background:#e03a3e"></span><span style="left:44px;background:#fdb827"></span><span style="left:70px;background:#61bb46"></span></div>
+      <div id="termTitle" class="abs">GS/OS 64 · tbdemo</div>
+      <div id="grid" class="abs"></div>
+    </div>
+    <div id="side" class="abs">
+      <div id="epTag">Next time · Episode 2</div>
+      <div id="epTitle">A toolbox in the terminal</div>
+      <div id="epLines"><div>Menus, opened with Ctrl-Space</div><div>Windows you can switch between</div><div>A text area you can edit</div><div style="color:#eed276">All of it in plain text, for now</div></div>
+    </div>
+  </div>
+
+  <div id="next" class="abs">
+    <div id="nextBand" class="abs"><div class="edge" style="top:0;background:#eed276"></div><div class="edge" style="bottom:0;background:#eed276"></div></div>
+    <div id="nextKick" class="abs">Coming up on My Life in 8-Bits &amp; Pieces</div>
+    <div id="nextTitle" class="abs">Next time…</div>
+  </div>
+
+  <div id="end" class="abs">
+    <svg id="frame" class="abs" width="1920" height="1080"></svg>
+    <div id="logoBox" class="abs">
+      <img id="chip" class="layer" src="out/intro/chip.svg">
+      <img id="crumbs" class="layer" src="out/intro/crumbs.svg">
+      <img id="wordmark" class="layer" src="out/intro/wordmark.svg">
+    </div>
+    <div id="thanks" class="abs">Thanks for watching!</div>
+    <div id="host" class="abs">Hosted by Nibble, with Scout</div>
+    <div id="scout" class="abs">
+      <img id="scoutArm" class="abs" src="out/intro/scout-arm.svg" style="width:220px;height:256px">
+      <img class="abs" src="out/intro/scout-body.svg" style="width:220px;height:256px">
+    </div>
+    <!-- room for YouTube's end screen: two videos and Subscribe -->
+    <div id="slot1" class="slot" style="left:1060px;top:150px;width:720px;height:405px">Next episode</div>
+    <div id="slot2" class="slot" style="left:1060px;top:600px;width:440px;height:248px">Another video</div>
+    <div id="slot3" class="slot" style="left:1560px;top:614px;width:220px;height:220px;border-radius:50%">Subscribe</div>
+  </div>
+
+  <div id="flash" class="abs"></div>
+  <div id="fade" class="abs"></div>
+</div>
+<script>
+const BEAT = 60 / 124, BAR = BEAT * 4;
+const RAINBOW = ['#61BB46', '#FDB827', '#F5821F', '#E03A3E', '#963D97', '#009DDC'];
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => 1 - Math.pow(1 - clamp(x), 3);
+const back = x => { x = clamp(x); const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const show = (el, on) => el.style.display = on ? 'block' : 'none';
+const pad = (s, n) => (s + ' '.repeat(n)).slice(0, n);
+const W = 64;   // grid columns drawn
+
+(function () {
+  let s = '';
+  for (let i = 0; i < 6; i++) {
+    const inset = 30 + i * 9;
+    s += `<rect class="fr" x="${inset}" y="${inset}" width="${1920 - 2 * inset}" height="${1080 - 2 * inset}" rx="${60 - i * 6}" fill="none" stroke="${RAINBOW[i]}" stroke-width="9.5" pathLength="1000" stroke-dasharray="1000" stroke-dashoffset="1000"/>`;
+  }
+  $('frame').innerHTML = s;
+})();
+
+// ---- the tbdemo teaser: what Episode 2's demo really shows
+const T0 = BAR;                    // teaser starts on bar 1
+function teaser(lt) {
+  const rows = [];
+  const clock = new Date(2026, 11, 8, 16, 4, 10 + Math.floor(lt)).toTimeString().slice(0, 8);
+  // events, in seconds from the start of the teaser
+  const ev = [[1.1, 'Ctrl-Space'], [2.7, 'Right'], [4.3, 'Esc'], [4.9, 'Ctrl-B'], [6.4, 'Esc'], [7.0, 'Ctrl-Space'], [7.8, 'Return'], [8.4, 'typing']];
+  let key = '—', bytes = 0, k = -1;
+  ev.forEach((e, i) => { if (lt >= e[0]) { key = e[1]; k = i; } });
+  bytes = [0, 214, 196, 380, 288, 412, 190, 1640, 12][k + 1] || 12;
+  const menuOpen = (k === 0 || k === 1) ? (k === 0 ? 'File' : 'Edit') : (k === 5 ? 'Window' : null);
+  const floating = k === 3;
+  const notes = k >= 6;
+  // menu bar
+  const names = ['File', 'Edit', 'Search', 'View', 'Window'];
+  let mb = ' ', pos = {};
+  names.forEach(n => { pos[n] = mb.length; mb += ' ' + n + ' '; });
+  rows.push(`<div class="row mb" style="top:0;width:${W}ch">${menuOpen ? mb.replace(' ' + menuOpen + ' ', `<span class="sel"> ${menuOpen} </span>`) : mb}${' '.repeat(Math.max(0, W - mb.length))}</div>`);
+  let html = rows.join('');
+  if (!notes) {
+    html += `<div class="win" style="left:0;top:44px;width:${W}ch;height:440px"><div class="wtitle"><i></i><b>Toolbox demo</b></div>
+      <div class="row" style="top:56px;left:20px">Screen       80 × 24</div>
+      <div class="row" style="top:92px;left:20px">Content      78 × 20</div>
+      <div class="row" style="top:128px;left:20px">Clock        <span style="color:#91cf80">${clock}</span></div>
+      <div class="row" style="top:164px;left:20px">Last key     <span style="color:#eed276">${key}</span></div>
+      <div class="row" style="top:200px;left:20px">Last update  <span style="color:#80b6c7">${bytes} bytes</span></div>
+      <div class="row" style="top:236px;left:20px">Last menu    <span style="color:#efab79">${k >= 2 ? 'Edit' : '—'}</span></div>
+      <div class="row" style="top:300px;left:20px;color:#6b6d80">Only what changes is sent to the screen.</div></div>`;
+  } else {
+    const text = 'Menus, windows and an editing area,\nall in a text terminal.';
+    const n = Math.max(0, Math.floor((lt - 8.4) / 0.045));
+    const typed = text.slice(0, n);
+    const lines = typed.split('\n');
+    const selOn = lt > 10.6 && n >= text.length;
+    let body = lines.map((l, i) => {
+      if (selOn && i === 1) l = l.replace('a text terminal', '<span class="selt">a text terminal</span>');
+      return `<div class="row" style="top:${56 + i * 36}px;left:20px"><span style="color:#596775">${i + 1}  </span>${l}${i === lines.length - 1 && !selOn ? '<span class="caret"></span>' : ''}</div>`;
+    }).join('');
+    html += `<div class="win" style="left:0;top:44px;width:${W}ch;height:440px"><div class="wtitle"><i></i><b>notes.txt</b></div>${body}</div>`;
+  }
+  if (menuOpen === 'File') html += `<div class="menu" style="left:${pos.File}ch;top:36px"><div>Save             ^S</div><div class="hi">Floating Window  ^B</div><div>Quit             ^Q</div></div>`;
+  if (menuOpen === 'Edit') html += `<div class="menu" style="left:${pos.Edit}ch;top:36px"><div class="off">Undo        ^Z</div><div class="off">Redo        ^Y</div><div>Cut         ^X</div><div class="hi">Copy        ^C</div><div>Paste       ^V</div><div>Select All  ^A</div></div>`;
+  if (menuOpen === 'Window') html += `<div class="menu" style="left:${pos.Window - 8}ch;top:36px"><div>✓ Toolbox demo</div><div>  Second window</div><div class="hi">  notes.txt</div></div>`;
+  if (floating) html += `<div class="win" style="left:30ch;top:190px;width:28ch;height:200px;box-shadow:8px 8px 0 #000"><div class="wtitle"><i></i><b>Floating</b></div>
+      <div class="row" style="top:60px;left:16px">A window over</div><div class="row" style="top:96px;left:16px">a window.</div></div>`;
+  $('grid').innerHTML = html;
+}
+
+function render(t) {
+  $('dots').style.transform = `translate(${-(t * 14) % 48}px, ${-(t * 6) % 48}px)`;
+  let flash = 0;
+  // 1. Next time… (bar 0)
+  show($('next'), t < BAR + 0.15);
+  if (t < BAR + 0.15) {
+    const b = back(t / 0.25);
+    $('nextBand').style.transform = `rotate(-4deg) translateX(${(1 - b) * -2400}px)`;
+    $('nextTitle').style.transform = `rotate(-4deg) scale(${1.6 - 0.6 * back((t - 0.1) / 0.3)})`;
+    $('nextKick').style.transform = 'rotate(-4deg)';
+    $('nextTitle').style.opacity = clamp((t - 0.1) / 0.1);
+    $('nextKick').style.opacity = clamp((t - 0.4) / 0.3);
+    $('next').style.opacity = 1 - clamp((t - BAR + 0.1) / 0.25);
+    flash = Math.max(flash, 1 - t / 0.25);
+  }
+  // 2. the teaser (bars 1 to 7)
+  const END_AT = 8 * BAR;
+  show($('teaser'), t >= BAR - 0.1 && t < END_AT);
+  if (t >= BAR - 0.1 && t < END_AT) {
+    const lt = t - T0;
+    const tin = back(lt / 0.5);
+    $('term').style.transform = `translateY(${(1 - tin) * 900}px) rotate(${(1 - tin) * 4}deg)`;
+    $('side').style.transform = `translateX(${(1 - back((lt - 0.2) / 0.5)) * 800}px)`;
+    [...$('epLines').children].forEach((d, i) => d.style.opacity = clamp((lt - 2 - i * 2.2) / 0.4));
+    teaser(Math.max(0, lt));
+    // out: everything slides away just before the button
+    const out = ease((t - (END_AT - 0.45)) / 0.4);
+    $('teaser').style.transform = `scale(${1 - out * 0.15})`;
+    $('teaser').style.opacity = 1 - out;
+  }
+  // 3. the end card (bar 8 onwards): logo, thanks, Scout, room for YouTube's end screen
+  const lt = t - END_AT;
+  show($('end'), lt >= 0);
+  if (lt >= 0) {
+    flash = Math.max(flash, 1 - lt / 0.35);
+    const drift = 1 + lt * 0.006;
+    $('logoBox').style.transform = `scale(${drift})`;
+    const cs = back(lt / 0.28);
+    $('chip').style.transform = `translate(${(1 - cs) * 400}px, ${(1 - cs) * -400}px) rotate(${(1 - cs) * -40}deg)`;
+    $('chip').style.transformOrigin = '50% 30%';
+    $('wordmark').style.transform = `scale(${2.2 - 1.2 * back((lt - 0.05) / 0.26)})`;
+    $('wordmark').style.transformOrigin = '50% 72%';
+    $('wordmark').style.opacity = clamp((lt - 0.05) / 0.08);
+    const cp = back((lt - BEAT * 0.5) / 0.3);
+    $('crumbs').style.opacity = lt > BEAT * 0.5 ? 1 : 0;
+    $('crumbs').style.transform = `translate(${(1 - cp) * -40}px, ${(1 - cp) * 30}px) scale(${0.3 + 0.7 * cp})`;
+    $('crumbs').style.transformOrigin = '68% 22%';
+    $('thanks').style.opacity = clamp((lt - 0.5) / 0.4);
+    $('thanks').style.transform = `translateY(${(1 - ease((lt - 0.5) / 0.4)) * 30}px)`;
+    $('host').style.opacity = clamp((lt - 1.0) / 0.4);
+    const sp = back((lt - 1.2) / 0.35);
+    $('scout').style.transform = `translateY(${(1 - sp) * 500}px)`;
+    const wave = lt > 1.6 ? Math.sin((lt - 1.6) * Math.PI * 2 * 2.5) * 22 : 0;
+    $('scoutArm').style.transform = `rotate(${wave}deg)`;
+    $('scoutArm').style.transformOrigin = '77% 44%';
+    ['slot1', 'slot2', 'slot3'].forEach((id, i) => {
+      const a = ease((lt - 0.8 - i * 0.2) / 0.5);
+      $(id).style.opacity = a; $(id).style.transform = `scale(${0.92 + 0.08 * a})`;
+    });
+    document.querySelectorAll('.fr').forEach((r, i) => r.setAttribute('stroke-dashoffset', 1000 * (1 - ease((lt - 0.25 - i * 0.06) / 0.9))));
+  }
+  $('flash').style.opacity = clamp(flash) * 0.8;
+  const END = parseFloat(window.END || 28);
+  $('fade').style.opacity = clamp((t - (END - 1.4)) / 1.4) + clamp(1 - t / 0.05);
+}
+window.render = render;
+render(parseFloat(new URLSearchParams(location.search).get('t') || '0'));
+</script>
+</body></html>

@@ -1,0 +1,19 @@
+// A Tinkle file beside the program: found in the program's own folder.
+import { clamp } from "Maths";
+
+export type Player = {
+    name: string;
+    lives: int;
+    alive: bool;
+};
+
+export const MAX_LIVES = 3;
+
+export function newPlayer(name: string): Player {
+    return { name: name, lives: MAX_LIVES, alive: true };
+}
+
+export function hurt(p: Player): Player {
+    let left = clamp(p.lives - 1, 0, MAX_LIVES);
+    return { ...p, lives: left, alive: left > 0 };
+}

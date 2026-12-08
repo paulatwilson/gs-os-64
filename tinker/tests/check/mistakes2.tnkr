@@ -1,0 +1,37 @@
+import { Player, newPlayer, MAX_LIVES } from "Player";
+import { hello } from "Program";
+
+function pick(players: Player[]): Player | none {
+    return none;
+}
+
+function pair(): int, string {
+    return 1;
+}
+
+let found = pick([]);
+if (found != none) {
+    found = none;
+}
+let copy = pick;
+let kind = Player;
+let r = { name: "a", name: "b" };
+switch (MAX_LIVES) {
+    case "three": { }
+    default: { }
+    default: { }
+}
+let c, d, e = pair();
+let f = try 3;
+let g, h = 1;
+let a = 1;
+a = "one";
+let lives: int = found.lives;
+let list = [1, 2];
+let first = list["0"];
+let notList = 3;
+print(string(notList[0]));
+for (const x of notList) { }
+let y = -"minus";
+let z = !3;
+let ok = 1 < "two";

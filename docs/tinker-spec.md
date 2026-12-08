@@ -35,6 +35,17 @@ It looks like JavaScript, but it isn't object-oriented. It's procedural: functio
 | Loops | Both kinds of `for`: `for (let name of names) { ... }` for walking a list, and `for (let i = 0; i < 10; i += 1) { ... }` for counting. `+=`, `-=`, `*=`, `/=` and `%=` are in; `++` and `--` are left out (8 Dec 2026) |
 | Braces | Always: `if`, `else`, `for` and `while` need `{ }`, even for one line (8 Dec 2026) |
 | `switch` | A safer one: a `case` never runs on into the next, so there's no `break`. Several values per case: `case "text", "desktop": { ... }` (8 Dec 2026) |
+| Records and types | A record fits a type by its shape, exactly: the same fields, of fitting types. A missing or extra field is a mistake (8 Dec 2026) |
+| `none` | Only where the type lists it (`Player \| none`), and `error`. A plain `string` or `Player` is never `none`. `if (x != none) { ... }` makes `x` safe inside (8 Dec 2026) |
+| Dropping errors | Never silently: take every result (`let text, err = readFile(...)`) or use `try` (8 Dec 2026) |
+| Order | Functions and types can be used from anywhere; a variable only after its `let`, so a function can't read one set below it (8 Dec 2026) |
+| Built-in functions | Declared in a Tinkle file in `tinker`'s package (`Libraries/Tinker`), seen by every file without importing. A function written with `;` in place of `{ }` is made in C, in the runtime; any Tinkle file may have them, so the Toolbox can come the same way (8 Dec 2026) |
+| Tinkle files | Paul's name for Tinker library files (TNKL) (8 Dec 2026) |
+| Imports in step 4 | Followed and checked across files from the start (8 Dec 2026) |
+| Conditions | Only `bool`. Never "truthy": `if (count)` is a mistake, `if (count > 0)` is right (8 Dec 2026) |
+| Text and numbers | `"Lives: " + 3` is a mistake: use a template, `` `Lives: ${lives}` ``, or `string(lives)` (8 Dec 2026) |
+| Division | `5 / 2` is `2.5`: `/` always gives a `float`. `int(5 / 2)` for a whole number (8 Dec 2026) |
+| `try` in loose code | The program stops, printing the error with the file and line, and exits with a failure code (8 Dec 2026) |
 
 ## A taste
 
@@ -52,8 +63,8 @@ function hurt(p: Player): Player {
 
 let notes = "";                        // the app's state lives up here
 
-function save() {
-    writeFile("Notes.txt", notes);
+function save(): error {
+    return writeFile("Notes.txt", notes);
 }
 
 let win = newWindow("Notes", 400, 300);
@@ -91,6 +102,20 @@ run();
 - A field may be named with one of Tinker's words: `p.type`, `{ default: 1 }`.
 - `function`, `type`, `import` and `export` go only at the top of a file. A library may `import` other libraries. `export` in a program is a mistake.
 - Things may sit 64 deep inside each other (see step 3).
+
+**Smaller rules the checker follows (8 Dec 2026, Claude's, for Paul to check)**
+- An `int` fits where a `float` is wanted (`average([1.5, 2])`); a `float` never fits an `int`.
+- A `let` takes `string` from a string, not the exact text, so `let mode = "text";` can change later. Written as `let mode: Mode = "text";` it's the choice.
+- `let count: int;` starts empty: `0`, `0.0`, `false`, `""`, `[]`, `none`, or a record of those. A type with no empty value (a choice like `Mode`) needs a starting value.
+- `[]` or `none` on their own need a written type: `let names: string[] = [];`.
+- A value worked out and not used is a mistake (`x + 1;`). A call's result may be left unused, unless it's an error.
+- Tinker's built-in names (`print`, `input`...) can't be used for your own things.
+- `x != none` also makes `x` safe in an `else` after `x == none`, after `&&`, after `||`, and in a `while`. Inside, `x` can't be set back to `none`.
+- A type's name turns a value into it: `int(2.5)` (cuts off the decimals), `float(2)`, `string(42)`, `error("Not found")`, `string(err)` for an error's words.
+- Lists and strings have `.length`.
+- `import { x } from "Player"` names the file exactly. A file copied in as `Player.tnkl` keeps that name, so it needs renaming to `Player`.
+- Functions as values (for `onClick(button, save)`) come with handlers, later.
+- A `switch` needn't cover every choice yet.
 
 **Types**
 - `int` (whole numbers, 64-bit) and `float` (decimals, 64-bit)
@@ -136,8 +161,10 @@ What it can do:
 ```
 let name = input("What's your name? ");
 print(`Hello ${name}!`);
-writeFile("Greeting", name);
+try writeFile("Greeting", name);
 ```
+
+(`try`, since an error can't be dropped; in loose code it stops the program with the error.)
 
 A program is the code at the top of its TNKR file, run from top to bottom (no `main`).
 
@@ -173,6 +200,18 @@ The steps, each tested before the next:
    - In QEMU on a fresh disk, in `/Tinker Tests`: `tinker Hello` (the Milestone 1 example), `tinker -tree Hello`, and `-tree` on the big test file gave the same trees as the Mac; the mistakes file gave the same 20 messages; `Deep` (63 calls inside each other) read in 2 ms, so the stack is fine; `Too Deep` (1,000) gave the one message; `Notes`, a TXT file, was refused. Pictures: `Claude outputs/Tinker step 3 reading in GS-OS.png`, `Tinker step 3 mistakes in GS-OS.png`.
    - Not done: a line can be hidden behind a string left open on the line before (the string swallows its `;`). Floats are kept as written, to be turned into numbers in step 5 (libgs has no `strtod` yet).
 4. **Checking types.** Working out each `let`, and checking calls, records and `try`.
+   - **Done (8 Dec 2026).** Paul's choices: the ten rows from "Records and types" to "`try` in loose code" in the table above.
+   - `tinker/check.c` / `check.h` (about 1,650 lines). Three passes over every file: collect each file's names and load its imports (each Tinkle file read once, even if imported twice); work out every type and every function's inputs and outputs; then each file top to bottom, Tinkle files before the files that import them. Each value's type is left in the tree (`tk_node.type`), and each name points at what it names (`tk_node.decl`), ready for step 5.
+   - It never reads files itself: the caller hands it the program, the built-in Tinkle file and a finder. In GS/OS the finder (in `userland/commands/tinker.c`) looks in the importing file's folder, then `Home/Libraries`, then `/Libraries`, and goes by file type, never name. Each file is known by its real path, so two spellings are one file.
+   - `tinker/lib/Tinker.tnkl`, on the disk as `System/Commands/tinker/Libraries/Tinker` (locked): `print`, `input`, `readFile`, `writeFile`, `args`, `exit`.
+   - The parser now takes `function name(...): type;` (made in C) in Tinkle files, and refuses it in programs.
+   - Types are only checked once every file reads cleanly. After a mistake the value counts as fitting anything, so one slip gives one message. Messages come out file by file, down each file.
+   - Messages in words, e.g. `p: field alive is missing (Player needs it)`, `maybe may be none: check first, as in if (maybe != none) { ... }`, `readFile gives back 2 things (string, error): take them all, as in let a, b = ...; or use try`, `later is set on line 11, below this function: a function can only use variables set above it`, `can't find the Tinkle file Nowhere (looked in /Main Drive/Tinker Tests, Home/Libraries and /Libraries)`.
+   - **Stack:** checking recurses like reading. Message-making is kept out of line (`OUT_OF_LINE`), so a level costs about 180 to 290 bytes in the GS/OS build and 64 levels about 19 KB. Before that change a level cost up to 830 bytes (53 KB at 64), too near the 64 KB stack.
+   - Tested (`make test-tinker`, under the address checker): `tinker/tests/check/good.tnkr` uses every rule correctly, with `Player.tnkl` beside it and `libs/Maths.tnkl` as a library, and must give exactly the types in `good.types`; `mistakes.tnkr` (32 kinds) and `mistakes2.tnkr` (19) must give exactly the messages in their `.out` files. The built-in Tinkle file checks itself. Then `parse_fuzz -check`: 20,000 damaged programs read and type-checked (260,000 while building): none crashed or hung, every message points inside its file, and any that checked cleanly had a type on every value and a meaning for every name.
+   - Found and fixed while testing: `&&` didn't know its left side had checked for none; a message after an unknown name complained about the unknown's type too; the built-in file checked against itself was read twice (files are now known by their real path); a field set with `=` had no type in the tree (found by the fuzzer).
+   - In QEMU on a fresh disk: `tinker Game` (the good file) found `Player` beside it and `Maths` in `Home/Libraries`, and checked cleanly in 42 ms; `tinker Greet` found `Words` in `/Libraries` and caught `greet(42)`; `Deep` (40 calls inside 20 ifs) checked in 8 ms, so the stack is fine; both mistakes files gave the same messages as the Mac; `Notes` (TXT) was refused. Pictures: `Claude outputs/Tinker step 4 checking in GS-OS.png`, `Tinker step 4 mistakes in GS-OS.png`.
+   - Not done yet: functions as values, list changes beyond `list[i] = x` (adding and removing items, for the runtime step), `int("42")` from text, narrowing after an early `return`.
 5. **Making code from the tree.** Simple and correct first; faster code later.
 6. **The runtime** (`libtinker`, C on libgs): strings, lists and records with counting, `print`, `input`, files, errors, and bugs stopping with the file and line in the system log.
 7. **The `tinker` command.** It makes an APP package, so names, run lists and the Finder just work.

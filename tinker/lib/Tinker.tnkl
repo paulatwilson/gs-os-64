@@ -1,0 +1,19 @@
+// Tinker's built-in functions. Every program and Tinkle file can use
+// these without importing them. Each is made in C, in Tinker's runtime,
+// so it's written with ; where its { } would be.
+//
+// Also built in, as rules of the language rather than functions here:
+// a type's name turns a value into it (int(2.5), float(2), string(42),
+// error("Not found"), string(err)), and lists and strings have .length.
+
+// Text in and out
+export function print(text: string);
+export function input(prompt: string): string;
+
+// Files
+export function readFile(name: string): string, error;
+export function writeFile(name: string, text: string): error;
+
+// The program itself
+export function args(): string[];
+export function exit(code: int);

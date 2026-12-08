@@ -1,0 +1,51 @@
+import { Player, newPlayer } from "Player";
+import { nothing } from "Player";
+import { sqrt } from "Nowhere";
+type Mode = "text" | "desktop";
+type Loop = Again;
+type Again = Loop | none;
+
+function early(): int {
+    return later;                        // a variable set below this function
+}
+let later = 1;
+
+function noEnd(n: int): int {
+    if (n > 0) {
+        return 1;
+    }
+}
+
+function quiet(): int {
+    let text = try readFile("x");        // try, but no error to hand back
+    return 1;
+}
+
+let p: Player = { name: "Ann", lives: 3 };
+let q: Player = { name: "Ann", lives: 3, alive: true, lifes: 2 };
+let mode: Mode = "txt";
+let maybe: Player | none = none;
+print(maybe.name);
+let text = readFile("Notes");
+writeFile("Out", "x");
+if (1) { print("truthy"); }
+let label = "Lives: " + 3;
+let half: int = 5 / 2;
+let empty = [];
+let nothingYet = none;
+let lives = p.lifes;
+const SPEED = 2;
+SPEED = 3;
+print(42);
+let n = sqrt(2);
+let s = string([1, 2]);
+early = 2;
+newPlayer("Ann", 3);
+let mixed = [1, "two"];
+break;
+return 1;
+let m: Mode;
+let w = undefinedName + 1;
+let ok = later == "one";
+let never = later != none;
+print(`${p}`);

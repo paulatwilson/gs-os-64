@@ -893,8 +893,16 @@ static struct tk_node *parse_function(struct parser *p)
                 push(p, &outputs, parse_type(p));
             while (!p->quiet && accept(p, TK_COMMA));
         }
-        if (!p->quiet)
+        if (!p->quiet && at(p, TK_SEMI)) {
+            /* No body: made in C, in the runtime, as Tinker's built-ins are. */
+            if (!p->library)
+                report(p, p->t.line, p->t.col, "a function without { } is made in C, so it can "
+                       "only go in a Tinkle file (TNKL)");
+            n->external = true;
+            advance(p);
+        } else if (!p->quiet) {
             n->b = parse_block(p, "");
+        }
     }
     n->items = finish(p, &inputs, &n->count);
     n->more = finish(p, &outputs, &n->more_count);

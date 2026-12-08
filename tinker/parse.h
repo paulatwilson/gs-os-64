@@ -35,8 +35,9 @@ struct tk_parse {
     struct tk_arena *arena;
 };
 
-/* A program (TNKR) may hold anything; a library (TNKL) only imports,
- * functions, types and consts. NULL only if out of memory. */
+/* A program (TNKR) may hold anything; a library (TNKL, a "Tinkle file")
+ * only imports, functions, types and consts, and functions written with
+ * ; for { }, which are made in C. NULL only if out of memory. */
 struct tk_parse *tk_parse(const char *text, usize len, bool library);
 void tk_parse_free(struct tk_parse *ps);
 

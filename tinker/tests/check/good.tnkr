@@ -1,0 +1,91 @@
+// Everything here checks cleanly.
+import { Player, newPlayer, hurt } from "Player";
+import { average } from "Maths";
+
+type Mode = "text" | "desktop";
+type Tree = { name: string; kids: Tree[]; };
+
+function loadNotes(name: string): string, error {
+    let text = try readFile(name);         // an error goes back to the caller
+    return text, none;
+}
+
+function find(players: Player[], name: string): Player | none {
+    for (const p of players) {
+        if (p.name == name) {
+            return p;
+        }
+    }
+    return none;
+}
+
+function describe(mode: Mode): string {
+    switch (mode) {
+        case "text": { return "Text"; }
+        case "desktop": { return "Desktop"; }
+    }
+    return "?";
+}
+
+function count(t: Tree): int {
+    let total = 1;
+    for (const k of t.kids) {
+        total += count(k);                // functions can call themselves
+    }
+    return total;
+}
+
+let name = input("What's your name? ");
+print(`Hello ${name}!`);
+try writeFile("Greeting", name);         // loose code: an error stops the program
+
+let players: Player[] = [newPlayer(name), newPlayer("Bob")];
+let ann = newPlayer("Ann");
+ann = hurt(ann);
+ann.lives += 1;
+players[0] = ann;
+
+let found = find(players, "Bob");
+if (found != none && found.alive) {
+    print(`${found.name} has ${found.lives} lives`);
+}
+
+let maybe = find(players, "Cy");
+if (maybe == none) {
+    print("nobody");
+} else {
+    print(maybe.name);                    // the else knows it isn't none
+}
+if (maybe == none || maybe.lives > 0) {
+    print("checked");
+}
+
+let text, err = loadNotes("Notes");
+if (err != none) {
+    print(string(err));
+} else {
+    print(`${text.length} letters`);
+}
+
+let mode: Mode = "text";
+mode = "desktop";
+print(describe(mode));
+
+let half = 5 / 2;                         // a float: 2.5
+let whole = int(half);
+let mean = average([1.5, 2, 3]);
+let tree = { name: "root", kids: [{ name: "leaf", kids: [] }] };
+let t: Tree = tree;
+print(`${half} ${whole} ${mean} ${count(t)}`);
+
+let n: int;
+for (let i = 0; i < 3; i += 1) {
+    n = n + i % 2;
+    while (n > 10 || !(n >= 0)) {
+        break;
+    }
+}
+let big = -9223372036854775808;
+let problem = error("Not found");
+print(string(problem) + " " + string(big));
+exit(0);

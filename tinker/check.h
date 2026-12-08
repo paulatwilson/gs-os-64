@@ -1,0 +1,91 @@
+/* Checking types (docs/tinker-spec.md, step 4).
+ *
+ * The checker reads a program and every Tinkle file (TNKL) it imports,
+ * works out the type of every value and each let, and checks Paul's rules:
+ * a record fits a type by its shape, exactly; none only where a type
+ * lists it; an error is never dropped without try; functions and types
+ * can be used from anywhere, a variable only after its let; conditions
+ * are bool; no quiet conversions to text; / always gives a float.
+ *
+ * It never reads files itself: the caller hands it the program and the
+ * built-in Tinkle file, and a finder for imports, which holds the rule
+ * for where to look (own folder, Home/Libraries, /Libraries in GS/OS).
+ * So it runs the same on the Mac, on Linux and inside GS/OS.
+ *
+ * Each value's type is left in its node (tk_node.type), and each name
+ * points at what it names (tk_node.decl), ready for making code. */
+#ifndef TINKER_CHECK_H
+#define TINKER_CHECK_H
+
+#include "parse.h"
+
+enum tk_type_kind {
+    T_BAD,          /* after a mistake: fits anything, so one slip gives one message */
+    T_NOTHING,      /* what a function with no results gives back */
+    T_INT, T_FLOAT, T_BOOL, T_STRING,
+    T_ERROR,        /* an error, or none for no error */
+    T_NONE,
+    T_TEXT,         /* one exact string, as in type Mode = "text" | "desktop" */
+    T_LIST,         /* of: each item's type; NULL for [], which fits any list */
+    T_RECORD,       /* fields */
+    T_UNION,        /* items: the choices */
+    T_NAMED,        /* a type's name: of is what it stands for */
+    T_RESULTS,      /* items: what a function with several results gives back */
+};
+
+struct tk_field {
+    const char *name;
+    usize len;
+    struct tk_type *type;
+};
+
+struct tk_type {
+    enum tk_type_kind kind;
+    const char *text;           /* T_TEXT: the string; T_NAMED: the type's name */
+    usize len;
+    struct tk_type *of;
+    struct tk_type **items;
+    usize count;
+    struct tk_field *fields;
+    usize field_count;
+    struct tk_node *def;        /* T_NAMED: its N_TYPEDEF */
+};
+
+/* A Tinker file's text. `name` is used in messages, `key` tells two files
+ * apart (a full path), `folder` is where its own imports are looked for
+ * first. All are copied, so they need only last for the call. */
+struct tk_source {
+    const char *name, *key, *folder;
+    const char *text;
+    usize len;
+    bool library;
+};
+
+/* Find the Tinkle file `name`, imported by a file in `folder`. Fills *src
+ * and returns NULL, or returns why not ("can't find ..."). */
+typedef const char *(*tk_find_fn)(void *ctx, const char *folder, const char *name, struct tk_source *src);
+
+struct tk_check_error {
+    const char *file;
+    u32 line, col;
+    const char *text;
+};
+
+struct tk_check {
+    struct tk_node *program;        /* the program's tree, checked */
+    struct tk_check_error *errors;  /* reading mistakes in any file, else type mistakes */
+    usize error_count;
+    struct tk_check_impl *impl;
+};
+
+/* NULL only if out of memory. The built-in Tinkle file is visible to
+ * every file without importing it. */
+struct tk_check *tk_check(const struct tk_source *program, const struct tk_source *builtin,
+                          tk_find_fn find, void *ctx);
+void tk_check_free(struct tk_check *c);
+
+/* A type in words, for messages and tests: int, string[], Player,
+ * "text" | "desktop", { name: string; lives: int; }. */
+void tk_type_name(const struct tk_type *t, char *buf, usize size);
+
+#endif

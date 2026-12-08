@@ -1,7 +1,7 @@
 /* parse_fuzz: Tinker's parser against damaged files, under the address
  * checker.
  *
- *   parse_fuzz ROUNDS SEED FILE...
+ *   parse_fuzz ROUNDS SEED [-check BUILTIN FOLDER] FILE...
  *
  * Each round takes one of the files and damages it a few times (cuts,
  * copies, and Tinker's own words and symbols dropped in at random), then
@@ -11,9 +11,15 @@
  *   - every message points inside the file;
  *   - with no messages, nothing the tree needs is missing (tree.h: "a
  *     child is NULL only where the file had a mistake").
- * Then the tree is printed, to exercise that too. */
+ * Then the tree is printed, to exercise that too.
+ *
+ * With -check, each damaged file is also type-checked as a program, with
+ * BUILTIN as the built-in Tinkle file and imports found as NAME.tnkl in
+ * FOLDER. Checks: it never crashes or hangs, every message about the
+ * program points inside it, and a program with no messages has a type
+ * on every value and a meaning for every name. */
 
-#include "parse.h"
+#include "check.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -125,12 +131,117 @@ static bool whole(const struct tk_node *n)
     case N_FOR_OF:
         return n->a && n->d && n->text;
     case N_FUNCTION:
-        return n->b && n->text;
+        return (n->b || n->external) && n->text;
     case N_VAR: case N_IMPORT: case N_NAME: case N_TYPE_NAME: case N_FLOAT:
         return n->text != NULL;
     default:
         return true;
     }
+}
+
+/* -check: the built-in Tinkle file, and where imports are found. */
+static char *builtin_text;
+static usize builtin_len;
+static const char *lib_folder;
+static char *found_text;
+
+static char *read_all(const char *path, usize *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    *len = (usize)ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *t = malloc(*len + 1);
+    if (fread(t, 1, *len, f) != *len) {
+        free(t);
+        t = NULL;
+    }
+    fclose(f);
+    return t;
+}
+
+static const char *find(void *ctx, const char *folder, const char *name, struct tk_source *src)
+{
+    (void)ctx;
+    (void)folder;
+    static char path[4096];
+    usize len;
+    snprintf(path, sizeof(path), "%s/%s.tnkl", lib_folder, name);
+    free(found_text);
+    found_text = read_all(path, &len);
+    if (!found_text)
+        return "not found";
+    *src = (struct tk_source){ name, path, lib_folder, found_text, len, true };
+    return NULL;
+}
+
+/* With no messages: a type on every value, a meaning for every name. */
+static bool typed(const struct tk_node *n, int depth)
+{
+    if (!n || depth > 400 || n->kind == N_TYPEDEF)
+        return true;                    /* written types aren't values */
+    switch (n->kind) {
+    case N_INT: case N_FLOAT: case N_STRING: case N_TEMPLATE: case N_TRUE: case N_FALSE:
+    case N_NONE: case N_LIST: case N_RECORD: case N_UNARY: case N_BINARY: case N_TRY:
+    case N_CALL: case N_MEMBER: case N_INDEX: case N_VAR:
+        if (!n->type || n->type->kind == T_BAD)
+            return false;
+        break;
+    case N_NAME:
+        if (!n->decl)
+            return false;
+        break;
+    default:
+        break;
+    }
+    if (n->kind == N_CALL && n->a && !n->a->decl && !n->a->type) {
+        /* a call's name: a function (decl) or a conversion like int(...) */
+        static const char *const conversions[] = { "int", "float", "string", "error" };
+        bool known = false;
+        for (usize i = 0; i < 4; i++)
+            known |= n->a->len == strlen(conversions[i]) && memcmp(n->a->text, conversions[i], n->a->len) == 0;
+        if (!known)
+            return false;
+    }
+    const struct tk_node *kids[4] = { n->kind == N_CALL || n->kind == N_VAR ? NULL : n->a, n->b, n->c, n->d };
+    for (int i = 0; i < 4; i++)
+        if (!typed(kids[i], depth + 1))
+            return false;
+    for (usize i = 0; i < n->count; i++)
+        if (n->kind != N_IMPORT && !typed(n->items[i], depth + 1))
+            return false;
+    return true;
+}
+
+static int check_types(const char *what, const char *text, usize len)
+{
+    struct tk_source prog = { "fuzz", "fuzz", lib_folder, text, len, false };
+    struct tk_source builtin = { "Tinker", "builtin", "", builtin_text, builtin_len, true };
+    struct tk_check *c = tk_check(&prog, &builtin, find, NULL);
+    if (!c) {
+        printf("%s: out of memory checking\n", what);
+        return 1;
+    }
+    u32 lines = 1;
+    for (usize i = 0; i < len; i++)
+        lines += text[i] == '\n';
+    int status = 0;
+    for (usize i = 0; i < c->error_count && !status; i++) {
+        const struct tk_check_error *e = &c->errors[i];
+        if (strcmp(e->file, "fuzz") == 0 && (e->line < 1 || e->line > lines || e->col < 1 || !e->text[0])) {
+            printf("%s: checker message %zu points outside the file: line %u, column %u: %s\n", what, i, e->line,
+                   e->col, e->text);
+            status = 1;
+        }
+    }
+    if (!status && !c->error_count && !typed(c->program, 0)) {
+        printf("%s: no messages, but something has no type\n", what);
+        status = 1;
+    }
+    tk_check_free(c);
+    return status;
 }
 
 static int check(const char *what, const char *text, usize len, bool library)
@@ -167,6 +278,16 @@ int main(int argc, char **argv)
     }
     long rounds = strtol(argv[1], NULL, 10);
     seed = (u64)strtoull(argv[2], NULL, 10) * 2654435761u + 1;
+    if (argc > 6 && strcmp(argv[3], "-check") == 0) {
+        builtin_text = read_all(argv[4], &builtin_len);
+        lib_folder = argv[5];
+        if (!builtin_text) {
+            perror(argv[4]);
+            return 2;
+        }
+        argv += 3;
+        argc -= 3;
+    }
     int files = argc - 3;
     char **texts = calloc((usize)files, sizeof(*texts));
     usize *lens = calloc((usize)files, sizeof(*lens));
@@ -191,7 +312,8 @@ int main(int argc, char **argv)
         char *text = damage(texts[which], lens[which], &len);
         char what[64];
         snprintf(what, sizeof(what), "round %ld (from %s)", r, argv[which + 3]);
-        if (check(what, text, len, false) || check(what, text, len, true)) {
+        if (check(what, text, len, false) || check(what, text, len, true) ||
+            (builtin_text && check_types(what, text, len))) {
             FILE *f = fopen("parse_fuzz_failed.tnkr", "wb");
             fwrite(text, 1, len, f);
             fclose(f);
@@ -203,8 +325,11 @@ int main(int argc, char **argv)
         tk_parse_free(ps);
         free(text);
     }
-    printf("parse_fuzz: %ld damaged files, none crashed or hung, every message in its file "
-           "(%zu still read cleanly, with whole trees)\n", rounds, clean);
+    printf("parse_fuzz: %ld damaged files%s, none crashed or hung, every message in its file "
+           "(%zu still read cleanly, with whole trees%s)\n", rounds, builtin_text ? ", read and type-checked" : "",
+           clean, builtin_text ? " and every value typed" : "");
+    free(builtin_text);
+    free(found_text);
     for (int i = 0; i < files; i++)
         free(texts[i]);
     free(texts);

@@ -5,9 +5,11 @@
  *
  *   tinker [-tree] FILE
  *
- * reads a Tinker program (TNKR) or library (TNKL) and lists its mistakes,
- * each with its line and column; -tree also prints what it read. Making
- * code from it comes in step 5.
+ * reads a Tinker program (TNKR) or Tinkle file (TNKL) and every Tinkle
+ * file it imports, checks their types, and lists the mistakes, each with
+ * its file, line and column; -tree also prints what it read. Tinker's
+ * built-in functions are declared in Libraries/Tinker in this package.
+ * Making code from it comes in step 5.
  *
  *   tinker -test-link PROGRAM
  *
@@ -24,7 +26,7 @@
 #include "gs.h"
 #include "a64.h"
 #include "link.h"
-#include "parse.h"
+#include "check.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -211,54 +213,155 @@ static void add_text(void *ctx, const char *s, usize len)
     t->len += len;
 }
 
-/* Read a Tinker file and list its mistakes: 1 if there were any. */
-static int read_tinker(const char *path, bool tree)
+/* Finding Tinkle files for imports (Paul's choice): the importing
+ * file's own folder, then Home/Libraries, then /Libraries on the
+ * startup drive. A file is a Tinkle file by its type (TNKL), never its
+ * name. Each is keyed by its real path, so two spellings are one file. */
+struct finder {
+    char home[GS_PATH_MAX], root[GS_PATH_MAX];
+    char key[GS_PATH_MAX], folder[GS_PATH_MAX], name[256], why[GS_PATH_MAX + 128];
+    char *text;                     /* the last file handed over */
+};
+
+/* The folder a path is in. */
+static void folder_of(const char *path, char *out, usize size)
+{
+    snprintf(out, size, "%s", path);
+    char *slash = strrchr(out, '/');
+    if (slash && slash != out)
+        *slash = '\0';
+}
+
+/* take() found a file of another type: not a GS/OS error, so positive. */
+enum { WRONG_TYPE = 1 };
+
+/* Read path into src. 0, GS_ERR_NOT_FOUND to look elsewhere, or a reason in fd->why. */
+static int take(struct finder *fd, const char *path, struct tk_source *src)
 {
     struct gs_file_info info;
     int err = gs_info(path, &info);
-    if (err) {
-        printf("tinker: %s: %s\n", path, gs_error_about(path, err));
-        return 1;
+    if (err == GS_ERR_NOT_FOUND)
+        return err;
+    if (!err && strcmp(info.type, "TNKL") != 0 && strcmp(info.type, "TNKR") != 0) {
+        snprintf(fd->why, sizeof(fd->why), "%s is a %s file, not a Tinkle file (TNKL)", path, info.type);
+        return WRONG_TYPE;
     }
-    bool library = strcmp(info.type, "TNKL") == 0;
-    if (!library && strcmp(info.type, "TNKR") != 0) {
-        printf("tinker: %s is a %s file, not a Tinker program (TNKR) or library (TNKL)\n", info.name, info.type);
-        return 1;
-    }
-    usize len;
-    char *text = (char *)read_file(path, &len, &err);
+    usize len = 0;
+    char *text = err ? NULL : (char *)read_file(path, &len, &err);
     if (!text) {
-        printf("tinker: can't read %s: %s\n", path, gs_error_about(path, err));
-        return 1;
+        snprintf(fd->why, sizeof(fd->why), "can't read %s: %s", path, gs_error_about(path, err));
+        return err;
     }
+    free(fd->text);
+    fd->text = text;
+    if (gs_real_path(path, fd->key, sizeof(fd->key)) != GS_OK)
+        snprintf(fd->key, sizeof(fd->key), "%s", path);
+    folder_of(fd->key, fd->folder, sizeof(fd->folder));
+    snprintf(fd->name, sizeof(fd->name), "%s", info.name);
+    *src = (struct tk_source){ fd->name, fd->key, fd->folder, text, len, strcmp(info.type, "TNKL") == 0 };
+    return GS_OK;
+}
+
+static const char *find(void *ctx, const char *folder, const char *name, struct tk_source *src)
+{
+    struct finder *fd = ctx;
+    const char *places[3] = { folder, fd->home, fd->root };
+    char path[GS_PATH_MAX];
+    for (int i = 0; i < 3; i++) {
+        if (!places[i][0])
+            continue;
+        snprintf(path, sizeof(path), "%s%s%s", places[i], i ? "/Libraries/" : "/", name);
+        int err = take(fd, path, src);
+        if (err == GS_OK)
+            return NULL;
+        if (err != GS_ERR_NOT_FOUND)
+            return fd->why;
+    }
+    snprintf(fd->why, sizeof(fd->why), "can't find the Tinkle file %s (looked in %s, Home/Libraries and /Libraries)",
+             name, folder);
+    return fd->why;
+}
+
+/* Read and check a Tinker file, and list its mistakes: 1 if there were any. */
+static int read_tinker(const char *path, bool tree)
+{
+    struct finder *fd = calloc(1, sizeof(*fd));
+    struct finder *bfd = calloc(1, sizeof(*bfd));
+    char package[GS_PATH_MAX], builtin_path[GS_PATH_MAX];
+    struct tk_source prog, builtin;
+    int status = 1, err;
+    if (!fd || !bfd) {
+        printf("tinker: out of memory\n");
+        goto done;
+    }
+    gs_get_home(fd->home, sizeof(fd->home));
+    struct gs_volume_info vol;
+    if (gs_volume(&vol) == GS_OK)
+        snprintf(fd->root, sizeof(fd->root), "/%s", vol.name);
+    if ((err = gs_my_package(package, sizeof(package))) != GS_OK) {
+        printf("tinker: can't find my own package: %s\n", gs_error_text(err));
+        goto done;
+    }
+    snprintf(builtin_path, sizeof(builtin_path), "%s/Libraries/Tinker", package);
+    if (take(bfd, builtin_path, &builtin) != GS_OK) {
+        printf("tinker: %s\n", bfd->why[0] ? bfd->why : "can't read the built-in Tinkle file");
+        goto done;
+    }
+    err = take(fd, path, &prog);
+    if (err) {
+        if (err == WRONG_TYPE)
+            printf("tinker: %s is not a Tinker program (TNKR) or Tinkle file (TNKL)\n", path);
+        else
+            printf("tinker: %s\n", err == GS_ERR_NOT_FOUND ? gs_error_about(path, err) : fd->why);
+        goto done;
+    }
+    /* The program keeps its own copy: the finder reuses its buffers. */
+    char name[256], key[GS_PATH_MAX], folder[GS_PATH_MAX];
+    snprintf(name, sizeof(name), "%s", prog.name);
+    snprintf(key, sizeof(key), "%s", prog.key);
+    snprintf(folder, sizeof(folder), "%s", prog.folder);
+    prog.name = name;
+    prog.key = key;
+    prog.folder = folder;
+    char *text = fd->text;
+    fd->text = NULL;
+
     u64 start = gs_uptime();
-    struct tk_parse *ps = tk_parse(text, len, library);
+    struct tk_check *c = tk_check(&prog, &builtin, find, fd);
     u64 took = gs_uptime() - start;
-    if (!ps) {
-        printf("tinker: out of memory reading %s\n", info.name);
-        free(text);
-        return 1;
+    free(text);
+    if (!c) {
+        printf("tinker: out of memory reading %s\n", name);
+        goto done;
     }
-    for (usize i = 0; i < ps->error_count; i++)
-        printf("%s, line %u, column %u: %s\n", info.name, ps->errors[i].line, ps->errors[i].col, ps->errors[i].text);
-    if (tree) {
+    for (usize i = 0; i < c->error_count; i++)
+        printf("%s, line %u, column %u: %s\n", c->errors[i].file, c->errors[i].line, c->errors[i].col,
+               c->errors[i].text);
+    if (tree && c->program) {
         struct text t = { 0 };
-        tk_print_tree(ps->program, add_text, &t);
+        tk_print_tree(c->program, add_text, &t);
         if (t.failed)
             printf("tinker: out of memory printing the tree\n");
         else
             gs_write(GS_STDOUT, t.bytes, t.len);
         free(t.bytes);
     }
-    usize count = ps->error_count;
+    usize count = c->error_count;
     if (count)
-        printf("%lu mistake%s in %s.\n", (unsigned long)count, count == 1 ? "" : "s", info.name);
+        printf("%lu mistake%s.\n", (unsigned long)count, count == 1 ? "" : "s");
     else
-        printf("%s: no mistakes (read in %lu ms). Making programs from it comes next.\n", info.name,
+        printf("%s: no mistakes, every type checked (in %lu ms). Making programs from it comes next.\n", name,
                (unsigned long)took);
-    tk_parse_free(ps);
-    free(text);
-    return count ? 1 : 0;
+    tk_check_free(c);
+    status = count ? 1 : 0;
+done:
+    if (fd)
+        free(fd->text);
+    if (bfd)
+        free(bfd->text);
+    free(fd);
+    free(bfd);
+    return status;
 }
 
 int main(int argc, char **argv)

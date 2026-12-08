@@ -1,0 +1,26 @@
+line 8: name: string
+line 9: text: string
+line 13: players: Player[]
+line 13: name: string
+line 14: p: Player
+line 22: mode: Mode
+line 30: t: Tree
+line 31: total: int
+line 32: k: Tree
+line 38: name: string
+line 42: players: Player[]
+line 43: ann: Player
+line 48: found: Player | none
+line 53: maybe: Player | none
+line 63: text: string
+line 63: err: error
+line 70: mode: Mode
+line 74: half: float
+line 75: whole: int
+line 76: mean: float
+line 77: tree: { name: string; kids: { name: string; kids: []; }[]; }
+line 78: t: Tree
+line 81: n: int
+line 82: i: int
+line 88: big: int
+line 89: problem: error

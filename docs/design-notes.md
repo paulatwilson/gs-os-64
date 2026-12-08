@@ -654,8 +654,9 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 **Tinker file types** (8 Dec 2026)
 
-- **TNKR** (`.tnkr`): a Tinker program. **TNKL** (`.tnkl`): a Tinker library, added to `disk/file-types.txt` with step 3. Both plain text. The ending is only for files made on other computers; `mkvol add` and the kernel type them from it (docs/tinker-spec.md, "File types").
+- **TNKR** (`.tnkr`): a Tinker program. **TNKL** (`.tnkl`): a Tinker library, a "Tinkle file" (Paul's name), added to `disk/file-types.txt` with step 3. Both plain text. The ending is only for files made on other computers; `mkvol add` and the kernel type them from it (docs/tinker-spec.md, "File types").
 - `tinker FILE` goes by the type, never the name: TNKL is read as a library (only imports, functions, types and consts), TNKR as a program, and anything else is refused.
+- Imports are found the same way (step 4): `import { hurt } from "Player";` looks for a file called `Player` in the importing file's folder, then `Home/Libraries`, then `/Libraries` on the startup drive, and it must be TNKL. Tinker's built-in functions are declared in `System/Commands/tinker/Libraries/Tinker`, inside the command's own package.
 
 ## Build plan
 

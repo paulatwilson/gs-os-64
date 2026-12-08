@@ -1,0 +1,32 @@
+mistakes, line 2, column 10: nothing isn't in Player
+mistakes, line 3, column 1: can't find the Tinkle file Nowhere (looked in its own folder and the libraries)
+mistakes, line 6, column 1: type Again is made of itself: put it inside a list or a record
+mistakes, line 9, column 12: later is set on line 11, below this function: a function can only use variables set above it
+mistakes, line 13, column 1: noEnd can reach its end without giving back int
+mistakes, line 20, column 16: try hands the error back, but quiet doesn't give back an error: add one to its results, or take both, as in let text, err = ...
+mistakes, line 24, column 17: p: field alive is missing (Player needs it)
+mistakes, line 25, column 17: q: Player has no field lifes
+mistakes, line 26, column 18: mode: expected Mode, not "txt"
+mistakes, line 28, column 7: maybe may be none: check first, as in if (maybe != none) { ... }
+mistakes, line 29, column 12: readFile gives back 2 things (string, error): take them all, as in let a, b = ...; or use try
+mistakes, line 30, column 1: writeFile gives back an error: take it (let err = ...) or use try
+mistakes, line 31, column 5: if needs a bool (true or false), and this is int. Compare it, as in x > 0 or x != none
+mistakes, line 32, column 23: can't add string and int: put values in text with a template, as in `Lives: ${lives}`
+mistakes, line 33, column 19: half: expected int, not float
+mistakes, line 34, column 5: give empty a type, as in let empty: string[] = [];
+mistakes, line 35, column 5: give nothingYet a type, as in let nothingYet: Player | none = none;
+mistakes, line 36, column 13: Player has no field lifes
+mistakes, line 38, column 1: SPEED is a const, so it can't be changed
+mistakes, line 39, column 7: print's input text: expected string, not int
+mistakes, line 40, column 9: unknown function: sqrt
+mistakes, line 41, column 16: string(...) can't turn int[] into string
+mistakes, line 42, column 1: early is a function, not a variable
+mistakes, line 43, column 1: newPlayer takes 1 value, not 2
+mistakes, line 44, column 17: this list holds int, and this is "two"
+mistakes, line 45, column 1: break only goes inside a loop
+mistakes, line 46, column 1: return goes in a function. To end the program, use exit(0)
+mistakes, line 47, column 5: give m a starting value: Mode has no empty one
+mistakes, line 48, column 9: unknown name: undefinedName
+mistakes, line 49, column 16: int and "one" can't be compared
+mistakes, line 50, column 19: this can never be none: it's int
+mistakes, line 51, column 10: a template shows numbers, bools and strings, not Player

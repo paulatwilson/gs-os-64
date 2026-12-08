@@ -157,6 +157,7 @@ static void print_node(struct printer *pr, const struct tk_node *n, int indent)
     }
     put(pr, "(");
     put(pr, n->exported ? "export " : "");
+    put(pr, n->external ? "external " : "");
     put(pr, kind_names[n->kind]);
     if (n->kind == N_UNARY || n->kind == N_BINARY || n->kind == N_ASSIGN || n->kind == N_FOR_OF) {
         const char *op = tk_tok_name(n->op);

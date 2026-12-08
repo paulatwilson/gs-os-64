@@ -50,17 +50,21 @@ enum tk_node_kind {
     N_RETURN,       /* items: the values (none for a bare return) */
 
     /* The top of a file */
-    N_FUNCTION,     /* text: name, items: N_VAR inputs, more: output types, b: N_BLOCK */
+    N_FUNCTION,     /* text: name, items: N_VAR inputs, more: output types, b: N_BLOCK,
+                       or NULL with external set: made in C, in a Tinkle file */
     N_TYPEDEF,      /* text: name, a: the type */
     N_IMPORT,       /* items: N_NAME, text: where from */
     N_PROGRAM,      /* items: everything at the top, in order */
     N_KIND_COUNT
 };
 
+struct tk_type;
+
 struct tk_node {
     enum tk_node_kind kind;
     enum tk_tok op;
     bool exported;              /* N_FUNCTION, N_TYPEDEF, N_CONST */
+    bool external;              /* N_FUNCTION: made in C (written with ; for { }) */
     u32 line, col;
     const char *text;
     usize len;
@@ -70,6 +74,10 @@ struct tk_node {
     usize count;
     struct tk_node **more;
     usize more_count;
+    /* Filled in by the checker (check.h): a value's type, and for an
+     * N_NAME the N_VAR or N_FUNCTION it names. */
+    struct tk_type *type;
+    struct tk_node *decl;
 };
 
 /* Memory for a tree, freed all at once. */

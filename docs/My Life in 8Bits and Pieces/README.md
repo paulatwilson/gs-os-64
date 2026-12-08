@@ -26,11 +26,16 @@ D major, 124 BPM, with chiptune layers throughout: C64-style racing arpeggio cho
 
 - **01 Theme (full)**: about 75 s, for end credits
 - **02 Theme (intro edit)**: 16.7 s, the intro animation's music
+- **03 Theme (outro)**: 28 s, the outro's music. A chip breakdown under the teaser, a button with a coin when the logo lands, then a soft end-card section that fades out
 - **Beds** (each as a seamless WAV loop, plus a 3-minute MP3 in `MP3`): Workbench (slides), Demo Mode (screen demos), Fireside Chat (interviews, no drums), Insert Coin (retro gaming, chip sounds)
 - **Stingers**: Boot (new section), Next Up (between topics), Nibble (quick fact), Oops (when it crashes), See You Next Time (end of episode)
 
 ## Video
 `My Life in 8-Bits and Pieces - Intro.mp4`: 1920 by 1080, 30 fps, 16.7 s. `Intro (4K).mp4` is the same at 3840 by 2160 (`film4k.py`). Bar by bar: the GS/OS 64 prompt types the run command; four cards slam in on the beat (the OS, the people, the games, and Nibble "as himself", in Paul's own drawing, with Scout jumping in beside him), coloured like the Finder's folders; rainbow wipes on the fill; the logo lands with the crumbs popping on the bells, and Scout pops up to wave.
+
+`My Life in 8-Bits and Pieces - Outro.mp4`: 1920 by 1080, 30 fps, 28 s, with `Outro (4K).mp4` beside it. Bar by bar: a "Next time…" slam; a teaser for Episode 2, *A toolbox in the terminal*, showing `tbdemo` as it really is (menus on Ctrl-Space, the ticking clock, the floating window, typing in notes.txt); then at 15.5 s the logo lands and the end card holds for over 12 s with "Thanks for watching!", Scout waving, and dashed spaces left for YouTube's end screen (a big tile for the next episode top right, another video and Subscribe below it). Line YouTube's end-screen elements up with those spaces; the dashed boxes sit underneath and stay out of sight once they're covered.
+
+To make an outro for a later episode, change the teaser in `outro.html` (the `teaser()` function and the `#side` text), then `python3 film_outro.py 28 out/outro-video.mp4` (or `film4k_outro.py`) and add `03 Theme (outro).wav`.
 
 ## Source
 Python and HTML that make all of the above. Copy the TTFs from `build/fonts` next to the scripts first.

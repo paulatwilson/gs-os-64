@@ -1,0 +1,19 @@
+mistakes2, line 2, column 1: Program is a program (TNKR), not a Tinkle file (TNKL)
+mistakes2, line 9, column 5: pair gives back 2 things, and this return has 1
+mistakes2, line 14, column 13: found was checked for none on line 13, so here it can't be set to none
+mistakes2, line 16, column 12: pick is a function: call it, as in pick(). Functions as values come later
+mistakes2, line 17, column 12: Player is a type, not a value
+mistakes2, line 18, column 22: name is in this record twice
+mistakes2, line 20, column 10: this case is "three", and the switch is on int
+mistakes2, line 22, column 5: this switch already has a default, on line 21
+mistakes2, line 24, column 15: this gives back 2 things (int, string), and there are 3 names to set
+mistakes2, line 25, column 9: try goes in front of a call, as in try readFile("Notes")
+mistakes2, line 26, column 12: this gives back one thing, and there are 2 names to set
+mistakes2, line 28, column 5: a: expected int, not "one"
+mistakes2, line 29, column 18: found may be none: check first, as in if (found != none) { ... }
+mistakes2, line 31, column 18: a list's index is an int, not "0"
+mistakes2, line 33, column 14: only a list has items, and this is int
+mistakes2, line 34, column 17: for ... of walks through a list, and this is int
+mistakes2, line 35, column 9: - works on numbers, and this is "minus"
+mistakes2, line 36, column 9: ! turns a bool round, and this is int
+mistakes2, line 37, column 12: '<' compares two numbers or two strings, not int and "two"

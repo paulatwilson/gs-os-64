@@ -148,10 +148,11 @@ $(LIBGSSMB): $(GSSMB_OBJS)
 $(patsubst %,$(BUILD)/programs/%,$(SMB2_PROGS)): $(LIBGSSMB) $(LIBSMB2)
 
 # Tinker's compiler (tinker/: a64.c, elf.c, link.c, and lex.c, parse.c and
-# tree.c for reading Tinker; docs/tinker-spec.md), built for GS/OS as a
+# tree.c for reading Tinker, check.c for its types; docs/tinker-spec.md),
+# built for GS/OS as a
 # library for the tinker command. The same files build on the Mac for
 # make test-tinker.
-TINKER_CORE_OBJS := $(patsubst %,$(BUILD)/user/%.o,tinker/a64.c tinker/elf.c tinker/link.c tinker/lex.c tinker/parse.c tinker/tree.c)
+TINKER_CORE_OBJS := $(patsubst %,$(BUILD)/user/%.o,tinker/a64.c tinker/elf.c tinker/link.c tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c)
 LIBTINKERCORE    := $(BUILD)/libtinkercore.a
 $(TINKER_CORE_OBJS): $(wildcard tinker/*.h)
 $(LIBTINKERCORE): $(TINKER_CORE_OBJS)
@@ -276,7 +277,7 @@ $(BUILD)/user/userland/apps/foxcroft.c.o: $(wildcard userland/apps/foxcroft/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs tinker/lib/Tinker.tnkl $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -376,6 +377,8 @@ $(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(wildcard disk/foxcroft/rooms
 	@$(MKVOL) add $@ $(TINKER_LIBS)/libgs System/Commands/tinker/Libraries/libgs LIB
 	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/crt0
 	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/libgs
+	@$(MKVOL) add $@ tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
+	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/Tinker
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
 	@# The system's own apps live in System/Utilities (Paul's choice, 6 Dec
 	@# 2026). Older disks had them in Apps: they're moved, so each keeps its
@@ -679,7 +682,10 @@ test-btree:
 # 150 by default); and a program of made code calling libgs. Then the
 # parser: tinker/tests/parse/*.tnkr and .tnkl against the trees and
 # messages they should give (.tree, .out), the deepest nesting allowed,
-# and TINKER_PARSE_ROUNDS damaged files (20,000 by default). To run the
+# and TINKER_PARSE_ROUNDS damaged files (20,000 by default). Then the
+# type checker: tinker/tests/check/*.tnkr against the types and messages
+# they should give (.types, .out), and as many damaged programs checked.
+# To run the
 # two programs in GS/OS:
 #   build/tools/mkvol app hard-disk.img "Apps/Tinker Hello" build/tinker-test/hello.elf hello tkhello
 #   build/tools/mkvol app hard-disk.img "Apps/Tinker Mixed" build/tinker-test/mixed.elf mixed tkmixed
@@ -687,7 +693,8 @@ test-btree:
 TINKER_TEST := $(BUILD)/tinker-test
 TINKER_ROUNDS ?= 150
 TINKER_PARSE_ROUNDS ?= 20000
-TINKER_PARSER := tinker/lex.c tinker/parse.c tinker/tree.c
+TINKER_PARSER := tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c
+TINKER_CHECK = -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/tests/check/libs
 # The deepest a value may go: TK_MAX_DEPTH less one level for the value itself.
 TK_MAX_DEPTH_LEFT = $(shell expr $$(sed -n 's/^\#define TK_MAX_DEPTH //p' tinker/parse.h) - 1)
 TINKER_HOSTCC = $(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -Icommon/include
@@ -719,6 +726,15 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB)
 	@echo "tkparse: $(TK_MAX_DEPTH_LEFT) levels read; 100,000 refused with a message"
 	$(TINKER_HOSTCC) -Itinker tinker/tests/parse_fuzz.c $(TINKER_PARSER) -o $(TINKER_TEST)/parse_fuzz
 	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 $(wildcard $(CURDIR)/tinker/tests/parse/*.tnk?)
+	$(TINKER_HOSTCC) -Itinker tinker/tests/tkcheck.c $(TINKER_PARSER) -o $(TINKER_TEST)/tkcheck
+	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Tinker.tnkl
+	@for f in tinker/tests/check/*.tnkr; do \
+	  if [ -f $${f%.*}.types ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) -types $$f | diff -u $${f%.*}.types - || exit 1; fi; \
+	  if [ -f $${f%.*}.out ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) $$f | diff -u $${f%.*}.out - || exit 1; fi; \
+	done; echo "tkcheck: every test file gives the types and messages it should"
+	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl $(TINKER_TEST)/libs/
+	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 -check $(CURDIR)/tinker/lib/Tinker.tnkl libs \
+	  $(wildcard $(CURDIR)/tinker/tests/check/*.tnkr) $(CURDIR)/tinker/tests/parse/taste.tnkr
 
 .PHONY: all run run-text run-kernel new-disk clean test-btree test-tinker crash-log
 
