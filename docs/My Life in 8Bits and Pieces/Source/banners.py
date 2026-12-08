@@ -53,7 +53,7 @@ def youtube():
     # pinstripes above and below the safe strip, full width for the TV view
     p.append(pinstripes(sy0 - 150, 0, W, sw=12, space=10))
     p.append(pinstripes(sy1 + 46, 0, W, sw=12, space=10))
-    p.append(lockup('Y', W / 2 - 30, H / 2 - 34, 1260))
+    p.append(lockup('Y', W / 2 - 30, sy0 + 26 + 153, 1060))   # wordmark top 26 px inside the desktop strip
     p.append(tagline(W / 2, sy1 - 10, 34))
     return svg(W, H, ''.join(p), title='My Life in 8-Bits and Pieces: YouTube banner')
 

@@ -16,9 +16,9 @@
  * On the desktop it's Task Manager (desktop-spec, "Stage 8", question
  * 101): the same program, packaged as System/Utilities/Control Panel/
  * Task Manager, opened in a window of its own. Login starts the waiting
- * one with --desktop in a Desktop session; then Ctrl-T (in a GS Term
- * window) or the system key and T (the window server types Ctrl-T for
- * it) opens the Task Manager window, or brings it forward, instead of
+ * one with --desktop in a Desktop session; then the system key and T
+ * (the window server types Ctrl-T for it; a GS Term window on the
+ * desktop keeps Ctrl-T to itself) opens the Task Manager window, or brings it forward, instead of
  * popping up over a console nobody sees. Ctrl-T on the serial line still
  * pops up the text menu there (the kernel says where each came from). */
 

@@ -6,6 +6,7 @@ First pass, 8 Dec 2026. Everything uses the GS/OS 64 palette and the OS's own fo
 - `logo.png` / `.svg`: the square logo, 2000 by 2000, with the rainbow frame
 - `logo-transparent`: no frame, no background
 - `icon`: the chip on its own, for small places
+- `logo-round`: the whole logo in a disc with a rainbow ring, 2000 by 2000 on a see-through background (`logo-round-800.png` is a smaller copy). Made by `round_logo.py`
 
 The chip has the GS/OS badge's round bite, and the bitten-off **pieces** tumble out of it. The MOS mark from the rough is gone, as it's MOS Technology's trademark.
 
@@ -19,7 +20,7 @@ The chip has the GS/OS badge's round bite, and the bitten-off **pieces** tumble 
 | `banner-youtube` | 2560 by 1440 | Logo and tagline inside the 1546 by 423 safe area |
 | `banner-bluesky` | 3000 by 1000 | Kept right of centre, clear of the avatar |
 | `instagram-post` | 1080 by 1080 | Instagram has no banner: pin this as the first post |
-| `profile-youtube` / `-bluesky` / `-instagram` | 800 / 1000 / 320 | The chip, safe in a circle |
+| `profile-youtube` / `-bluesky` / `-instagram` | 800 / 1000 / 320 | The round logo, sized for each site (the old chip versions are in `Source/backup/profile-chip`) |
 
 ## Music
 D major, 124 BPM, with chiptune layers throughout: C64-style racing arpeggio chords, a pulse-width lead, stepped-noise drums, and coin, power-up and laser effects. The full theme starts 8-bit for two bars before the 80s synths come in. Theme and stingers at -16 LUFS, beds at -18 LUFS (drop them further under speech). Every piece has a MIDI file to open in a DAW.

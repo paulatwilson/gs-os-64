@@ -11,8 +11,14 @@
  * ARM64 works decimals at their own size, so double_t is double. */
 typedef double double_t;
 typedef float float_t;
-#define INFINITY    __builtin_inff()
-#define NAN         __builtin_nanf("")
+/* C23 puts INFINITY and NAN in float.h too (newer clangs do), so they're
+ * only made here if it hasn't. */
+#ifndef INFINITY
+#define INFINITY    (__builtin_inff())
+#endif
+#ifndef NAN
+#define NAN         (__builtin_nanf(""))
+#endif
 #define HUGE_VAL    __builtin_huge_val()
 #define isnan(x)    __builtin_isnan(x)
 #define isinf(x)    __builtin_isinf(x)

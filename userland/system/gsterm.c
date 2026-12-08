@@ -1787,7 +1787,15 @@ static void window_event(const tb_event *e)
     case TB_EVENT_TYPED:
         if (!s)
             return;
-        if (e->count == 1 && e->bytes[0] == GS_KEY_NEXT_SHELL)
+        /* On the desktop the system's keys are the system key and a
+         * letter (Paul, 8 Dec 2026): the system key and T for Task
+         * Manager, and N, W and the Window menu for shells. So Ctrl-T and
+         * Ctrl-E do nothing here, and Ctrl-N is the shell's own key. In
+         * CLI mode they stay the system's (question 113). */
+        if (!cli && e->count == 1 &&
+            (e->bytes[0] == GS_KEY_TASK_MENU || e->bytes[0] == GS_KEY_NEW_SHELL))
+            return;
+        if (cli && e->count == 1 && e->bytes[0] == GS_KEY_NEXT_SHELL)
             next_shell(s);                         /* one window per shell */
         else
             gs_console_type_into(s->console, e->bytes, (u32)e->count);

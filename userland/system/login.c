@@ -901,9 +901,11 @@ static void session(struct account *a, int index, int count, const char *mode_no
     strlcpy(who.home, home, sizeof(who.home));
 
     /* The task menu, waiting for Ctrl-T; in a Desktop session it opens
-     * the Task Manager window instead (desktop-spec, question 101). */
+     * the Task Manager window instead (desktop-spec, question 101). CLI
+     * mode is terminal mode, so there it's the text menu, inside the
+     * shell (Paul, 8 Dec 2026, replacing question 113's window). */
     path_join(path, sizeof(path), root, "System/taskmenu");
-    char *task_args[] = { "taskmenu", screen_on ? "--desktop" : "--wait", NULL };
+    char *task_args[] = { "taskmenu", desktop ? "--desktop" : "--wait", NULL };
     int task_id = gs_spawn_as(path, 2, task_args, &who);
     if (task_id < 0)
         printf(C_RED "  Couldn't start taskmenu: %s" C_RESET "\n", gs_error_text(task_id));
