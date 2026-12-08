@@ -124,66 +124,691 @@ p,li { font-size:clamp(16px,1.52vw,25px); line-height:1.48; color:var(--muted) }
 .crew .card-icon { flex:none; margin:0; width:clamp(75px,7.5vw,120px); height:clamp(75px,7.5vw,120px) }
 .crew .card h3 { margin:0 0 .6vh }
 .crew .card p { font-size:clamp(14px,1.23vw,21px) }
+
+.history .columns { grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:3vh }
+.history .card { padding:2vh 1.4vw 2.6vh }
+.history .card[aria-current="step"] { border-color:#eed276; box-shadow:0 0 0 1px #eed276, 0 0 18px #eed27666 }
+.history .card.upcoming { filter:grayscale(1); opacity:.55 }
+.history .upcoming p { visibility:hidden }
+.history .card h3 { margin-top:1.5vh }
+.history .card p + p { margin-top:1vh; color:#f1f0ed }
+.history-art { display:block; width:100%; height:19vh; background:#181925; border-radius:5px }
+.history-art text { font:700 11px ui-monospace,monospace; fill:#e7e5df }
+.tape-spokes { transform-box:fill-box; transform-origin:center }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .history.active [aria-current="step"] .tape-spokes { animation:tape-turn 5s linear infinite }
+  .history.active [aria-current="step"] .directory-route { animation:trace-directory 2.5s linear infinite alternate }
+  .history.active [aria-current="step"] .sound-wave { transform-box:fill-box; transform-origin:center; animation:sound-level 1.3s linear infinite alternate }
+  .history.active [aria-current="step"] .finder-pointer { animation:point-to-folder 2s linear infinite alternate }
+}
+@keyframes sound-level { to { transform:scaleY(.45) } }
+@keyframes tape-turn { to { transform:rotate(360deg) } }
+@keyframes trace-directory { from { stroke-dashoffset:80 } to { stroke-dashoffset:0 } }
+@keyframes point-to-folder { from { transform:translate(-40px,10px) } to { transform:translate(0,0) } }
+/* Step-through slides 12 and 13 (the same build as the history slides). */
+@media screen and (prefers-reduced-motion:no-preference) {
+  .history.active [aria-current="step"] .caret { animation:blink 1s steps(1) infinite }
+  .history.active [aria-current="step"] .code-scan { animation:code-scan 3.2s steps(4) infinite }
+  .history.active [aria-current="step"] .bit-stream { animation:bit-stream 1.4s linear infinite }
+  .history.active [aria-current="step"] .vm-edge { animation:travel 1.2s linear infinite }
+  .history.active [aria-current="step"] .cpu-led, .history.active [aria-current="step"] .disk-led { animation:blink .5s steps(1) infinite }
+  .history.active [aria-current="step"] .boot-bar { transform-box:fill-box; transform-origin:left center; animation:boot-bar 2.6s ease-out infinite }
+  .history.active [aria-current="step"] .kernel-file { animation:kernel-load 2.4s ease-in-out infinite }
+  .history.active [aria-current="step"] .kernel-slot { animation:kernel-slot 2.4s ease-in-out infinite }
+  .history.active [aria-current="step"] .clock-hand { transform-box:view-box; transform-origin:200px 38px; animation:tape-turn 2s steps(12) infinite }
+  .history.active [aria-current="step"] .task-queue { animation:task-queue 1.6s steps(3) infinite }
+  .history.active [aria-current="step"] .start-dot { animation:start-dot 3.2s infinite }
+  .history.active [aria-current="step"] .start-dot.d2 { animation-delay:.8s }
+  .history.active [aria-current="step"] .start-dot.d3 { animation-delay:1s }
+  .history.active [aria-current="step"] .start-dot.d4 { animation-delay:1.5s }
+}
+@keyframes blink { 50% { opacity:0 } }
+@keyframes code-scan { to { transform:translateY(56px) } }
+@keyframes bit-stream { to { transform:translateX(40px) } }
+@keyframes boot-bar { from { transform:scaleX(0) } 80%,to { transform:scaleX(1) } }
+@keyframes kernel-load { 0%,15% { transform:translate(0,0); opacity:1 } 70% { transform:translate(96px,-40px); opacity:1 } 85%,100% { transform:translate(96px,-40px); opacity:0 } }
+@keyframes kernel-slot { 0%,60% { fill-opacity:.1 } 75%,100% { fill-opacity:.55 } }
+@keyframes task-queue { 33% { transform:translateY(10px) } 66% { transform:translateY(-10px) } }
+@keyframes start-dot { 0% { opacity:.15 } 12%,100% { opacity:1 } }
+/* The five-step GSFS slide. */
+.history.five .columns { grid-template-columns:repeat(5,minmax(0,1fr)); gap:1vw }
+.history.five .card p { font-size:clamp(12px,1.02vw,18px) }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .history.active [aria-current="step"] .vol-glow { animation:blink 1.2s steps(1) infinite }
+  .history.active [aria-current="step"] .type-row { animation:type-row 3.2s infinite }
+  .history.active [aria-current="step"] .type-row.d2 { animation-delay:.8s }
+  .history.active [aria-current="step"] .type-row.d3 { animation-delay:1.6s }
+  .history.active [aria-current="step"] .type-row.d4 { animation-delay:2.4s }
+  .history.active [aria-current="step"] .pkg-arrow { animation:travel 1s linear infinite }
+  .history.active [aria-current="step"] .fork-left { animation:fork-left 2.4s ease-in-out infinite alternate }
+  .history.active [aria-current="step"] .fork-right { animation:fork-right 2.4s ease-in-out infinite alternate }
+  .history.active [aria-current="step"] .save-bar { transform-box:fill-box; transform-origin:left center; animation:save-bar 2.6s ease-out infinite }
+  .history.active [aria-current="step"] .defrag-run { animation:defrag-run 2.6s ease-in-out infinite }
+  .history.active [aria-current="step"] .defrag-arrow { animation:blink 1.3s steps(1) infinite }
+  .history.active [aria-current="step"] .lock-shackle { animation:lock-shackle 1.6s ease-in-out infinite alternate }
+}
+@keyframes type-row { 0%,25%,100% { fill-opacity:0 } 5%,20% { fill-opacity:.2 } }
+@keyframes fork-left { from { transform:translateX(4px) } to { transform:translateX(-4px) } }
+@keyframes fork-right { from { transform:translateX(-4px) } to { transform:translateX(4px) } }
+@keyframes save-bar { from { transform:scaleX(0) } 80%,to { transform:scaleX(1) } }
+@keyframes defrag-run { 0%,40% { opacity:.25 } 60%,100% { opacity:1 } }
+@keyframes lock-shackle { from { transform:translateY(-6px) } to { transform:translateY(0) } }
+/* The five-step security slide. */
+@media screen and (prefers-reduced-motion:no-preference) {
+  .history.active [aria-current="step"] .who-arrow { animation:travel 1s linear infinite }
+  .history.active [aria-current="step"] .blk { animation:blk 4.5s infinite }
+  .history.active [aria-current="step"] .blk.b2 { animation-delay:1.5s }
+  .history.active [aria-current="step"] .blk.b3 { animation-delay:3s }
+  .history.active [aria-current="step"] .letter-scan { animation:letter-scan 4s steps(5) infinite }
+  .history.active [aria-current="step"] .walk { animation:walk 4s infinite }
+  .history.active [aria-current="step"] .walk.w2 { animation-delay:.6s }
+  .history.active [aria-current="step"] .walk.w3 { animation-delay:1.2s }
+  .history.active [aria-current="step"] .extra { animation:extra 4s infinite }
+  .history.active [aria-current="step"] .extra.e2 { animation-delay:1s }
+  .history.active [aria-current="step"] .extra.e3 { animation-delay:2s }
+  .history.active [aria-current="step"] .extra.e4 { animation-delay:3s }
+}
+@keyframes blk { 0%,30%,100% { opacity:.55 } 5%,25% { opacity:1 } }
+@keyframes letter-scan { to { transform:translateY(95px) } }
+@keyframes walk { 0% { opacity:0 } 10%,85% { opacity:1 } 100% { opacity:0 } }
+@keyframes extra { 0%,30%,100% { opacity:.6 } 5%,25% { opacity:1 } }
+/* Step-through slides: the current card opens up big; the others close down. */
+.history .columns, .history.five .columns { display:flex; gap:1vw; align-items:stretch; height:64vh; flex:none }
+.history .card { overflow:hidden }
+.history .card { flex:1 1 0; min-width:0 }
+.history .card:not([aria-current="step"]) { align-self:flex-start }
+.history .card[aria-current="step"] { flex-grow:4.5 }
+.history .card:not([aria-current="step"]) p { display:none }
+.history .card:not([aria-current="step"]) h3 { font-size:clamp(13px,1.05vw,19px); line-height:1.2 }
+.history .card .history-art { height:13vh }
+.history .card[aria-current="step"] .history-art { height:32vh }
+.history .card[aria-current="step"] h3 { font-size:clamp(20px,2vw,36px) }
+.history .card[aria-current="step"] p { font-size:clamp(15px,1.35vw,25px); max-width:62ch }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .history.active .card[aria-current="step"] { animation:card-grow .65s ease both }
+  .history.active .card[aria-current="step"] .history-art { animation:art-grow .65s ease both }
+  .history.active .card.previous { animation:card-shrink .65s ease both }
+  .history.active .card.previous .history-art { animation:art-shrink .65s ease both }
+  .history.active .card[aria-current="step"] p { animation:text-in .5s .35s ease both }
+}
+@keyframes card-grow { from { flex-grow:1 } to { flex-grow:4.5 } }
+@keyframes card-shrink { from { flex-grow:4.5 } to { flex-grow:1 } }
+@keyframes art-grow { from { height:13vh } to { height:32vh } }
+@keyframes art-shrink { from { height:32vh } to { height:13vh } }
+@keyframes text-in { from { opacity:0; transform:translateY(8px) } to { opacity:1; transform:none } }
+/* Slide 23: the file request journey. */
+.diagram.journey { max-height:56vh; margin-top:1vh }
+.diagram .route { fill:none; stroke:#3e4258; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:3 9 }
+.diagram .route.back { stroke:#3b5248 }
+.diagram [data-stage] rect { transition:stroke .25s, stroke-width .25s, filter .25s }
+.diagram [data-stage].lit rect { stroke:#eed276; stroke-width:3.5; filter:drop-shadow(0 0 8px #eed27688) }
+.diagram .token-dot { fill:#eed276; stroke:#101016; stroke-width:2 }
+.diagram .token.data .token-dot { fill:#91cf80 }
+.diagram .token .token-page { display:none }
+.diagram .token.data .token-page { display:inline }
+.diagram .token.data .token-env { display:none }
+.journey-caption { display:flex; gap:1.2vw; align-items:center; min-height:9vh; margin-top:1.5vh; padding:1.4vh 1.4vw;
+  background:#20202e; border:1px solid #3e4055; border-left:4px solid #eed276; border-radius:6px }
+.journey-step { flex:none; width:2.6em; height:2.6em; border-radius:50%; display:grid; place-items:center;
+  background:#eed276; color:#101016; font-weight:800; font-size:clamp(14px,1.2vw,22px) }
+.journey-caption p { margin:0; font-size:clamp(16px,1.45vw,27px); color:#f1f0ed; line-height:1.35 }
+.journey-caption.fresh p { animation:text-in .45s ease both }
+/* Slide 20: the guided tour of the layers. */
+.diagram.tour { max-height:55vh; margin-top:1vh }
+.diagram.tour [data-part] { transition:opacity .45s }
+.diagram.tour .waiting { opacity:.18 }
+.diagram.tour [data-part] rect { transition:stroke .3s, stroke-width .3s, filter .3s }
+.diagram.tour .lit rect:not(.zone) { stroke:#eed276; stroke-width:3.5; filter:drop-shadow(0 0 8px #eed27688) }
+.diagram.tour .lit .zone { stroke:#eed276aa }
+.diagram.tour path.route.lit { stroke:#eed276; stroke-dasharray:none }
+.nibble-thought { width:100%; max-width:470px; max-height:64vh; justify-self:center }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .active .thinking-hand { transform-box:view-box; transform-origin:114px 273px; animation:chin-tap 1.65s ease-in-out infinite }
+  .active .thinking-eyes { animation:thinking-glance 5.8s ease-in-out infinite alternate }
+  .active .thought-puff { transform-box:fill-box; transform-origin:center; animation:thought-arrive 400ms ease-out var(--delay) both }
+}
+@keyframes chin-tap {
+  0%, 100% { transform:rotate(0deg) }
+  55% { transform:rotate(-5deg) }
+  84% { transform:rotate(.6deg) }
+}
+@keyframes thinking-glance {
+  from { transform:translate(-2px,-2px) }
+  to { transform:translate(7px,4px) }
+}
+@keyframes thought-arrive {
+  0% { opacity:0; transform:scale(.12) }
+  10% { opacity:1 }
+  30% { transform:scale(1.18) }
+  65% { transform:scale(.96) }
+  to { opacity:1; transform:scale(1) }
+}
+.channel-intro img { width:100%; max-width:min(63vh,480px); justify-self:center }
+.channel-intro h1 { font-size:clamp(38px,4.9vw,82px) }
+.inspirations {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2vw;margin-top:4vh}
+.inspirations img {display:block;width:100%;background:#20212e;border-bottom:3px solid var(--accent);border-radius:7px 7px 0 0}
+.inspirations h3 {margin:2vh 0 .8vh;color:var(--accent)}
+.inspirations p {font-size:clamp(15px,1.45vw,24px);line-height:1.35}
+/* Slide 9 with eight channels: two rows of four. */
+.inspirations.eight { row-gap:3.2vh; column-gap:1.6vw; margin-top:2.4vh }
+.inspirations.eight img { max-height:17vh; object-fit:contain }
+.inspirations.eight h3 { margin:1.2vh 0 .4vh; font-size:clamp(16px,1.45vw,26px) }
+.inspirations.eight p { font-size:clamp(13px,1.1vw,19px) }
 </style>
 </head>
 <body><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+<!-- Desktop pointer contours from userland/system/windowserver.c. -->
+<symbol id="gs-desktop-pointer" viewBox="-2 -3 16 23">
+  <path fill="white" stroke="none" d="M-1-2.41v20.82l4.73-4.72 2.82 5.65 3.79-1.89L7.62 12h5.79z"/>
+  <path fill="black" stroke="none" d="M0 0v16l4-4 3 6 2-1-3-6h5z"/>
+</symbol>
 <symbol id="sprite-colonel" viewBox="0 0 120 140"><ellipse cx="60" cy="131" rx="37" ry="7" fill="#0b0b18" opacity=".3"/><path d="M25 127V99q0-18 20-22h30q20 4 20 22v28" fill="#407eae" stroke="#27253a" stroke-width="4"/><path d="M46 83l14 17 14-17" fill="#fff5df"/><path d="M60 98v19m-12-8h8m10 0h8" stroke="#f3c95c" stroke-width="4" stroke-linecap="round"/><path d="M29 102l-12 12m74-12 12 12" stroke="#f6bd8d" stroke-width="10" stroke-linecap="round"/><circle cx="60" cy="51" r="30" fill="#f3bb8f" stroke="#302a38" stroke-width="4"/><path d="M33 51q27 5 54 0" fill="none" stroke="#d28f73" stroke-width="2"/><circle cx="49" cy="52" r="3" fill="#302a38"/><circle cx="71" cy="52" r="3" fill="#302a38"/><path d="M44 63q8-8 16 0 8-8 16 0-5 10-16 3-11 7-16-3" fill="#f4f0e9" stroke="#6f5a5b" stroke-width="1.5"/><path d="M30 37l6-20q24-13 48 0l6 20z" fill="#3b526e" stroke="#27253a" stroke-width="4"/><path d="M25 39q35 8 70 0" fill="none" stroke="#26283a" stroke-width="9" stroke-linecap="round"/><path d="M51 25h18" stroke="#f4ce62" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="24" r="4" fill="#f4ce62"/></symbol>
 <symbol id="sprite-file" viewBox="0 0 100 120"><ellipse cx="50" cy="111" rx="33" ry="6" fill="#090a12" opacity=".3"/><path d="M22 10h39l18 18v62a9 9 0 0 1-9 9H22a9 9 0 0 1-9-9V19a9 9 0 0 1 9-9z" fill="#f7edd9" stroke="#343047" stroke-width="4"/><path d="M61 10v18h18" fill="#b6d5dc" stroke="#343047" stroke-width="4" stroke-linejoin="round"/><path d="M28 42h31M28 51h22" stroke="#8abac9" stroke-width="4" stroke-linecap="round"/><circle cx="38" cy="67" r="3.5" fill="#332e40"/><circle cx="60" cy="67" r="3.5" fill="#332e40"/><path d="M40 78q9 8 18 0" fill="none" stroke="#e17b77" stroke-width="3.5" stroke-linecap="round"/><path d="M31 98l-4 10m37-10 4 10" stroke="#f2c061" stroke-width="6" stroke-linecap="round"/></symbol>
-<symbol id="sprite-disk" viewBox="0 0 110 120"><ellipse cx="55" cy="113" rx="35" ry="6" fill="#090a12" opacity=".3"/><rect x="14" y="10" width="82" height="90" rx="12" fill="#575c75" stroke="#272638" stroke-width="4"/><path d="M33 11h44v26H33z" fill="#d7dce5"/><path d="M62 15h8v16h-8z" fill="#646b7d"/><rect x="26" y="45" width="58" height="46" rx="5" fill="#f8f1dc"/><path d="M29 51h52v6H29z" fill="#61bb46"/><path d="M29 57h52v6H29z" fill="#fdb827"/><path d="M29 63h52v6H29z" fill="#f5821f"/><path d="M29 69h52v6H29z" fill="#e03a3e"/><path d="M29 75h52v6H29z" fill="#963d97"/><path d="M29 81h52v6H29z" fill="#009ddc"/><circle cx="43" cy="73" r="2.7" fill="#252638"/><circle cx="67" cy="73" r="2.7" fill="#252638"/><path d="M47 81q8 6 16 0" fill="none" stroke="#fff4df" stroke-width="2.5" stroke-linecap="round"/><path d="M33 100l-4 9m48-9 4 9" stroke="#f4bf71" stroke-width="6" stroke-linecap="round"/></symbol>
+<symbol id="sprite-disk" viewBox="0 0 120 140"><ellipse cx="58" cy="134" rx="36" ry="5" fill="#000" opacity="0.25"/><path d="M46 96 Q44 112 42 122 M70 96 Q72 112 74 122" fill="none" stroke="#29283b" stroke-width="9" stroke-linecap="round"/><path d="M46 96 Q44 112 42 122 M70 96 Q72 112 74 122" fill="none" stroke="#c4c8d2" stroke-width="4.5" stroke-linecap="round"/><g transform="translate(40 126) scale(-1 1)"><path d="M-6 -6 Q-8 -14 2 -14 L8 -14 Q22 -12 24 -2 L24 4 L-8 4 Z" fill="#E03A3E" stroke="#29283b" stroke-width="3" stroke-linejoin="round"/><path d="M-9 2 H25 Q26 8 22 8 H-6 Q-10 8 -9 2 Z" fill="#f4f1e8" stroke="#29283b" stroke-width="3" stroke-linejoin="round"/><path d="M4 -10 l6 0 M6 -6 l7 0" stroke="#fff" stroke-width="2" stroke-linecap="round"/></g><g transform="translate(76 126) scale(1 1)"><path d="M-6 -6 Q-8 -14 2 -14 L8 -14 Q22 -12 24 -2 L24 4 L-8 4 Z" fill="#E03A3E" stroke="#29283b" stroke-width="3" stroke-linejoin="round"/><path d="M-9 2 H25 Q26 8 22 8 H-6 Q-10 8 -9 2 Z" fill="#f4f1e8" stroke="#29283b" stroke-width="3" stroke-linejoin="round"/><path d="M4 -10 l6 0 M6 -6 l7 0" stroke="#fff" stroke-width="2" stroke-linecap="round"/></g><path d="M24 66 Q12 74 10 86" fill="none" stroke="#29283b" stroke-width="9" stroke-linecap="round"/><path d="M24 66 Q12 74 10 86" fill="none" stroke="#c4c8d2" stroke-width="4.5" stroke-linecap="round"/><path d="M96 62 Q108 52 110 36" fill="none" stroke="#29283b" stroke-width="9" stroke-linecap="round"/><path d="M96 62 Q108 52 110 36" fill="none" stroke="#c4c8d2" stroke-width="4.5" stroke-linecap="round"/><clipPath id="sbsd"><path d="M264,34 Q264,30 268,30 H310 A26,26 0 0 0 336,56 V106 Q336,110 332,110 H268 Q264,110 264,106 Z"/></clipPath><g transform="translate(-240 -18)"><g clip-path="url(#sbsd)"><rect x="264" y="30" width="72" height="80" fill="#55586e"/><rect x="264" y="30" width="72" height="5" fill="#5d6076"/><rect x="282" y="30" width="36" height="20" fill="#b3b8c0"/><rect x="302" y="34" width="8" height="12" fill="#4d4f63"/></g><path d="M264,34 Q264,30 268,30 H310 A26,26 0 0 0 336,56 V106 Q336,110 332,110 H268 Q264,110 264,106 Z" fill="none" stroke="#29283b" stroke-width="3.5" stroke-linejoin="round"/><rect x="270" y="57" width="60" height="35" rx="3.5" fill="#f3f2ec"/><rect x="287.5" y="61" width="5" height="8.5" rx="2.5" fill="#29283b"/><rect x="307.5" y="61" width="5" height="8.5" rx="2.5" fill="#29283b"/><circle cx="289.5" cy="63" r="1.2" fill="#fff"/><circle cx="309.5" cy="63" r="1.2" fill="#fff"/><path d="M285,75 Q300,89 315,75" fill="none" stroke="#29283b" stroke-width="4" stroke-linecap="round"/><g fill="#ef8f86" opacity="0.5"><ellipse cx="280" cy="76" rx="4" ry="2.6"/><ellipse cx="320" cy="76" rx="4" ry="2.6"/></g><rect x="270" y="92.00" width="60" height="2.4" fill="#61BB46"/><rect x="270" y="94.33" width="60" height="2.4" fill="#FDB827"/><rect x="270" y="96.66" width="60" height="2.4" fill="#F5821F"/><rect x="270" y="98.99" width="60" height="2.4" fill="#E03A3E"/><rect x="270" y="101.32" width="60" height="2.4" fill="#963D97"/><rect x="270" y="103.65" width="60" height="2.4" fill="#009DDC"/></g><g stroke="#29283b" stroke-width="3" fill="#fbfaf4"><circle cx="10" cy="90" r="9"/><ellipse cx="2.3500000000000005" cy="85.05" rx="3.78" ry="4.95" transform="rotate(-30 2.3500000000000005 85.05)"/><circle cx="10" cy="90" r="7.4" stroke="none"/></g><path d="M6.4 92.7 h7.2" stroke="#c9c6bb" stroke-width="2" stroke-linecap="round"/><g stroke="#29283b" stroke-width="3" fill="#fbfaf4"><circle cx="110" cy="30" r="9"/><ellipse cx="117.65" cy="25.05" rx="3.78" ry="4.95" transform="rotate(30 117.65 25.05)"/><circle cx="110" cy="30" r="7.4" stroke="none"/></g><path d="M106.4 32.7 h7.2" stroke="#c9c6bb" stroke-width="2" stroke-linecap="round"/></symbol>
 <symbol id="sprite-chip" viewBox="0 0 120 120"><ellipse cx="60" cy="112" rx="36" ry="6" fill="#080a12" opacity=".25"/><path d="M35 10v13m25-13v13m25-13v13M35 97v12m25-12v12m25-12v12M10 35h13M10 60h13M10 85h13m74-50h13M97 60h13M97 85h13" stroke="#f3cd6c" stroke-width="7" stroke-linecap="round"/><rect x="21" y="21" width="78" height="78" rx="15" fill="#65bc9f" stroke="#283c42" stroke-width="4"/><rect x="34" y="35" width="52" height="50" rx="9" fill="#bde7cb"/><circle cx="47" cy="55" r="4" fill="#29433d"/><circle cx="73" cy="55" r="4" fill="#29433d"/><path d="M48 68q12 9 24 0" fill="none" stroke="#33795f" stroke-width="4" stroke-linecap="round"/></symbol>
 <symbol id="sprite-console" viewBox="0 0 120 120"><ellipse cx="60" cy="110" rx="38" ry="6" fill="#080a12" opacity=".25"/><rect x="10" y="10" width="100" height="78" rx="13" fill="#80c8e3" stroke="#2e344e" stroke-width="4"/><rect x="19" y="19" width="82" height="59" rx="7" fill="#25283f"/><circle cx="45" cy="45" r="4" fill="#f1ecde"/><circle cx="75" cy="45" r="4" fill="#f1ecde"/><path d="M47 59q13 11 26 0" fill="none" stroke="#f4c37d" stroke-width="4" stroke-linecap="round"/><path d="M45 88v10m30-10v10M31 101h58" stroke="#d3d5d6" stroke-width="7" stroke-linecap="round"/></symbol>
+<symbol id="sprite-clock" viewBox="0 0 120 120"><ellipse cx="60" cy="112" rx="34" ry="6" fill="#080a12" opacity=".25"/><path d="M38 98l-8 10m52-10 8 10" stroke="#d3d5d6" stroke-width="7" stroke-linecap="round"/><circle cx="30" cy="24" r="12" fill="#f3cd6c" stroke="#2e344e" stroke-width="4"/><circle cx="90" cy="24" r="12" fill="#f3cd6c" stroke="#2e344e" stroke-width="4"/><circle cx="60" cy="62" r="42" fill="#efab79" stroke="#2e344e" stroke-width="4"/><circle cx="60" cy="62" r="32" fill="#fbf1dc"/><path d="M60 34v6M60 84v6M32 62h6M82 62h6" stroke="#c98664" stroke-width="4" stroke-linecap="round"/><circle cx="49" cy="58" r="4" fill="#302a38"/><circle cx="71" cy="58" r="4" fill="#302a38"/><path d="M50 70q10 8 20 0" fill="none" stroke="#c98664" stroke-width="4" stroke-linecap="round"/></symbol>
+<symbol id="sprite-queue" viewBox="0 0 120 120"><ellipse cx="60" cy="112" rx="38" ry="6" fill="#080a12" opacity=".25"/><rect x="44" y="12" width="62" height="50" rx="9" fill="#4f7d92" stroke="#2e344e" stroke-width="4"/><rect x="30" y="28" width="62" height="50" rx="9" fill="#6aa5bd" stroke="#2e344e" stroke-width="4"/><rect x="14" y="44" width="62" height="56" rx="9" fill="#bde3f0" stroke="#2e344e" stroke-width="4"/><circle cx="34" cy="68" r="4" fill="#25283f"/><circle cx="56" cy="68" r="4" fill="#25283f"/><path d="M36 80q9 8 18 0" fill="none" stroke="#4f7d92" stroke-width="4" stroke-linecap="round"/><path d="M88 92h20m-7-7 7 7-7 7" fill="none" stroke="#f3cd6c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </defs></svg>
-<section class="slide active" aria-label="Slide 1"><div class="top"><span>Episode 01 / The beginning</span><span>A project by Paul Wilson<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-disk"></use></svg></span></div><main class="split title-split"><div><div class="kicker">A thought experiment, made real</div><h1>What if GS/OS<br>had carried on?</h1><p class="lead">Imagining the Apple II’s next chapter, in 2026.</p></div><img class="title-logo" src="../docs/designs/01-badge.svg" alt="GS/OS 64 rainbow disk system badge"></main><div class="foot"><span>GS/OS 64</span><span>01</span></div></section>
-<section class="slide" aria-label="Slide 2"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>The idea<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-console"></use></svg></span></div><main><div class="kicker">The starting point</div><h2>What might a modern Apple II<br>system look like?</h2><div class="split" style="margin-top:4vh"><div><h3>Keep the ideas</h3><p class="lead">Named volumes, file types and resource forks, with a system that feels approachable.</p></div><div><h3>Build for new hardware</h3><p class="lead">64-bit ARM, protected programs and multitasking.</p></div></div></main><div class="foot"><span>The thought experiment</span><span>02</span></div></section>
-<section class="slide" aria-label="Slide 3"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>The process<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-file"></use></svg></span></div><main><div class="split"><div><div class="kicker">From idea to project</div><h2>How it started.</h2><p class="lead">Retro-computing videos and an AI-assisted operating system project prompted me to try building my own.</p></div><div class="stack"><div class="layer"><strong>Bazyar Codes</strong><span>AI-assisted Apple IIgs game ports</span></div><div class="layer"><strong>Action Retro</strong><span>Retro-computing projects</span></div><div class="layer"><strong>Wagners Tech Talk</strong><span>Building an OS with LLMs</span></div><div class="layer"><strong>GS/OS 64</strong><span>Learning, design and development with Claude</span></div></div></div></main><div class="foot"><span>The process</span><span>03</span></div></section>
-<section class="slide" aria-label="Slide 4"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Design principles<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-colonel"></use></svg></span></div><main><div class="kicker">Design choices</div><h2>What goes where?</h2><div class="columns"><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-colonel"></use></svg><h3>Kernel</h3><p>Memory, scheduling, access checks and system calls.</p></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-console"></use></svg><h3>Programs</h3><p>Login, the shell and commands run outside the kernel.</p></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-disk"></use></svg><h3>Shared code</h3><p>The loader, kernel and host disk tool use the same filesystem implementation.</p></article></div><p class="caption">The hardware-specific layer keeps board details apart from the rest of the system.</p></main><div class="foot"><span>Core ideas</span><span>04</span></div></section>
-<section class="slide" aria-label="Slide 5"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>The building blocks<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-chip"></use></svg></span></div><main><div class="kicker">Operating system basics</div><h2>What does an OS need to do?</h2><div class="columns"><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-disk"></use></svg><h3>Start the machine</h3><p>A boot loader finds the kernel and puts it into memory.</p></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-chip"></use></svg><h3>Run programs</h3><p>Memory protection and a scheduler let programs share the computer.</p></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-file"></use></svg><h3>Store and retrieve</h3><p>A filesystem organises files; a driver talks to the disk.</p></article></div><p class="caption">System calls connect programs to the services provided by the kernel.</p></main><div class="foot"><span>Operating system basics</span><span>05</span></div></section>
-<section class="slide" aria-label="Slide 6"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>The machine<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-chip"></use></svg></span></div><main><div class="kicker">Built from the ground up</div><h2>From source code to a running computer.</h2><div class="flow"><div class="node"><strong>C + assembly</strong><small>Most of the system in C; hardware entry points in assembly</small></div><span class="arrow">→</span><div class="node"><strong>ARM64 binaries</strong><small>Cross-compiled on the development Mac</small></div><span class="arrow">→</span><div class="node"><strong>QEMU</strong><small>An emulated 64-bit ARM machine</small></div><span class="arrow">→</span><div class="node"><strong>GS/OS 64</strong><small>Its own loader, kernel and filesystem</small></div></div><p class="caption">Raspberry Pi 400 is a future hardware target in this episode’s snapshot.</p></main><div class="foot"><span>Development environment</span><span>06</span></div></section>
-<section class="slide" aria-label="Slide 7"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Startup<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-disk"></use></svg></span></div><main><div class="kicker">Boot sequence</div><h2>How does it reach the prompt?</h2><div class="flow"><div class="node"><strong>Boot loader</strong><small>Mounts GSFS and loads System/kernel into memory</small></div><span class="arrow">→</span><div class="node"><strong>Kernel</strong><small>Sets up memory, interrupts, scheduler and disk</small></div><span class="arrow">→</span><div class="node"><strong>init</strong><small>Starts startup programs and login</small></div><span class="arrow">→</span><div class="node"><strong>Login</strong><small>Starts the user session and shell</small></div></div><p class="caption">QEMU supplies the emulated machine. The loader and kernel are part of GS/OS 64.</p></main><div class="foot"><span>Boot sequence</span><span>07</span></div></section>
-<section class="slide" aria-label="Slide 8"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Architecture<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-colonel"></use></svg></span></div><main style="justify-content:flex-start;padding-top:2vh"><div class="kicker">System architecture · early CLI snapshot</div><h2 style="font-size:clamp(27px,2.8vw,46px)">How the pieces fit together</h2><div class="flow-tools" aria-label="Architecture paths"><button type="button" data-path="all" aria-pressed="true">All paths</button><button type="button" data-path="file" aria-pressed="false">File request</button><button type="button" data-path="timer" aria-pressed="false">Timer interrupt</button><button type="button" data-path="memory" aria-pressed="false">Memory</button><span class="hint">Choose a path to follow it</span></div><svg id="architecture-diagram" class="diagram" viewBox="0 0 1100 510" role="img" aria-labelledby="architecture-title architecture-desc" xmlns="http://www.w3.org/2000/svg">
-<title id="architecture-title">GS/OS 64 architecture</title><desc id="architecture-desc">User programs call libgs, which enters the kernel through system calls. Kernel services use filesystem code and device drivers to work with the emulated CPU, memory and disk.</desc>
-<defs><marker id="arrowhead" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#91b3c4"/></marker></defs>
-<rect class="zone" x="5" y="5" width="1090" height="105" rx="8"/><svg class="layer-icon" x="20" y="12" width="28" height="28" aria-hidden="true"><use href="#sprite-console"></use></svg><text class="area" x="52" y="27">USER SPACE · PROTECTED PROGRAMS</text>
-<rect class="nodebox" x="25" y="40" width="250" height="52" rx="6"/><text class="title" x="40" y="63">System programs</text><text class="sub" x="40" y="82">init · login · shell</text>
-<rect class="nodebox" x="325" y="40" width="250" height="52" rx="6"/><text class="title" x="340" y="63">Commands &amp; apps</text><text class="sub" x="340" y="82">type · cat · user programs</text>
-<rect class="nodebox" x="750" y="40" width="320" height="52" rx="6"/><text class="title" x="765" y="63">libgs</text><text class="sub" x="765" y="82">C library · system-call wrappers</text>
-<path class="wire" d="M275 75 C305 75 290 119 320 119 H690 C720 119 710 75 750 75"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M275 75 C305 75 290 119 320 119 H690 C720 119 710 75 750 75"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M575 66 C630 66 690 66 750 66"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M575 66 C630 66 690 66 750 66"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M900 92 C900 107 900 125 900 140"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M900 92 C900 107 900 125 900 140"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><text class="wirelabel" x="916" y="123">svc #0</text>
-<rect class="zone" x="5" y="140" width="1090" height="238" rx="8"/><svg class="layer-icon" x="20" y="148" width="28" height="28" aria-hidden="true"><use href="#sprite-colonel"></use></svg><text class="area" x="52" y="163">KERNEL · PRIVILEGED SERVICES</text>
-<rect class="kernelbox" x="370" y="177" width="360" height="47" rx="6"/><text class="title" x="550" y="197" text-anchor="middle">System-call dispatcher</text><text class="sub" x="550" y="214" text-anchor="middle">receives requests from programs</text>
-<path class="wire" d="M900 140 C900 168 890 199 858 199 H730"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M900 140 C900 168 890 199 858 199 H730"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g>
-<rect class="kernelbox" x="25" y="260" width="235" height="76" rx="6"/><text class="title" x="40" y="286">Process &amp; scheduler</text><text class="sub" x="40" y="308">tasks · timer-driven switching</text>
-<rect class="kernelbox" x="285" y="260" width="235" height="76" rx="6"/><text class="title" x="300" y="286">Memory manager</text><text class="sub" x="300" y="308">pages · protected memory</text>
-<rect class="kernelbox" x="545" y="260" width="235" height="76" rx="6"/><text class="title" x="560" y="286">Files &amp; access</text><text class="sub" x="560" y="308">file handles · permissions</text>
-<rect class="kernelbox" x="805" y="260" width="265" height="76" rx="6"/><text class="title" x="820" y="286">GSFS &amp; device drivers</text><text class="sub" x="820" y="308">GSFS · virtio-blk · PL011 serial</text>
-<path class="wire" d="M420 224 C420 239 390 240 360 240 H170 Q145 240 145 260"/><g class="traveller process" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M420 224 C420 239 390 240 360 240 H170 Q145 240 145 260"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-console"></use></svg></g><path class="wire" d="M470 224 C470 238 405 233 405 260"/><g class="traveller memory" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M470 224 C470 238 405 233 405 260"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-chip"></use></svg></g><path class="wire" d="M610 224 C610 239 660 236 660 260"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M610 224 C610 239 660 236 660 260"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M780 298 C788 298 797 298 805 298"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M780 298 C788 298 797 298 805 298"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g>
-<path class="wire" d="M145 431 C145 405 145 362 145 336"/><g class="traveller timer" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M145 431 C145 405 145 362 145 336"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-console"></use></svg></g><path class="wire" d="M405 336 C405 362 405 405 405 431"/><g class="traveller memory" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M405 336 C405 362 405 405 405 431"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-chip"></use></svg></g><path class="wire" d="M940 336 C940 362 940 405 940 431"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M940 336 C940 362 940 405 940 431"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g>
-<rect class="zone" x="5" y="398" width="1090" height="107" rx="8"/><svg class="layer-icon" x="20" y="405" width="28" height="28" aria-hidden="true"><use href="#sprite-chip"></use></svg><text class="area" x="52" y="420">QEMU · EMULATED ARM HARDWARE</text>
-<rect class="hardwarebox" x="25" y="431" width="235" height="55" rx="6"/><text class="title" x="40" y="454">ARM CPU &amp; timer</text><text class="sub" x="40" y="475">timer → GICv2 → scheduler</text>
-<rect class="hardwarebox" x="285" y="431" width="235" height="55" rx="6"/><text class="title" x="300" y="454">Memory</text><text class="sub" x="300" y="475">kernel and program pages</text>
-<rect class="hardwarebox" x="805" y="431" width="265" height="55" rx="6"/><text class="title" x="820" y="454">Virtual disk &amp; serial</text><text class="sub" x="820" y="475">disk image · terminal</text></svg></main><div class="foot"><span>System architecture</span><span>08</span></div></section>
-<section class="slide" aria-label="Slide 9"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>The kernel’s crew<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-colonel"></use></svg></span></div><main><div class="kicker">Inside the kernel</div><h2>Meet the kernel’s crew.</h2><div class="crew"><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-colonel"></use></svg><div><h3>Process &amp; scheduler</h3><p>Starts programs and decides which runnable task gets the processor.</p></div></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-chip"></use></svg><div><h3>Memory manager</h3><p>Allocates pages and gives programs protected address spaces.</p></div></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-file"></use></svg><div><h3>File access</h3><p>Checks permissions and handles open files on behalf of programs.</p></div></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-disk"></use></svg><div><h3>GSFS &amp; drivers</h3><p>Finds file data and reads blocks from the emulated disk.</p></div></article></div></main><div class="foot"><span>The kernel’s jobs</span><span>09</span></div></section>
-<section class="slide" aria-label="Slide 10"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Multitasking<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-chip"></use></svg></span></div><main><div class="kicker">Inside the kernel · a closer look</div><h2>How does the next task get a turn?</h2><div class="flow"><div class="node"><svg class="card-icon" aria-hidden="true"><use href="#sprite-chip"></use></svg><strong>ARM timer</strong><small>Raises a timer interrupt.</small></div><span class="arrow">→</span><div class="node"><svg class="card-icon" aria-hidden="true"><use href="#sprite-console"></use></svg><strong>GICv2</strong><small>The interrupt controller signals the CPU.</small></div><span class="arrow">→</span><div class="node"><svg class="card-icon" aria-hidden="true"><use href="#sprite-colonel"></use></svg><strong>Interrupt handler</strong><small>Updates the timer and calls the scheduler.</small></div><span class="arrow">→</span><div class="node"><svg class="card-icon" aria-hidden="true"><use href="#sprite-file"></use></svg><strong>Scheduler</strong><small>Saves task state and can switch to another runnable task.</small></div></div><p class="caption">In this snapshot: <code>timer_tick()</code> → <code>sched_tick()</code> → task switch when needed.</p></main><div class="foot"><span>Timer interrupt &amp; scheduling</span><span>10</span></div></section>
-<section class="slide" aria-label="Slide 11"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>A file request<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-file"></use></svg></span></div><main style="justify-content:flex-start;padding-top:3vh"><div class="kicker">An example: reading a file</div><h2 style="font-size:clamp(27px,2.8vw,46px)">What happens when I type <code>type</code>?</h2><svg class="diagram" viewBox="0 0 1100 370" role="img" aria-labelledby="read-title read-desc" xmlns="http://www.w3.org/2000/svg"><title id="read-title">Reading a file</title><desc id="read-desc">The shell starts the type program. It uses libgs and system calls to ask the kernel to open and read a file. The kernel checks permissions, GSFS locates the blocks and the disk driver reads the disk image. Data returns to the program for display.</desc><defs><marker id="arrowhead" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#91b3c4"/></marker><marker id="arrowhead-green" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#a7bca4"/></marker></defs>
-<rect class="zone" x="5" y="5" width="1090" height="130" rx="8"/><text class="area" x="20" y="27">USER SPACE</text>
-<rect class="nodebox" x="25" y="45" width="180" height="65" rx="6"/><text class="title" x="40" y="70">1 · Shell</text><text class="sub" x="40" y="94">starts type</text>
-<rect class="nodebox" x="260" y="45" width="215" height="65" rx="6"/><text class="title" x="275" y="70">2 · type program</text><text class="sub" x="275" y="94">gs_open · gs_read</text>
-<rect class="nodebox" x="545" y="45" width="215" height="65" rx="6"/><text class="title" x="560" y="70">3 · libgs</text><text class="sub" x="560" y="94">issues system calls</text>
-<path class="wire" d="M205 77 C225 77 240 77 260 77"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M205 77 C225 77 240 77 260 77"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M475 77 C500 77 520 77 545 77"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M475 77 C500 77 520 77 545 77"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M760 77 H840 C870 77 880 104 880 156"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M760 77 H840 C870 77 880 104 880 156"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g>
-<rect class="zone" x="5" y="165" width="1090" height="116" rx="8"/><text class="area" x="20" y="187">KERNEL &amp; DISK ACCESS</text>
-<rect class="kernelbox" x="710" y="200" width="220" height="58" rx="6"/><text class="title" x="725" y="223">4 · Kernel</text><text class="sub" x="725" y="245">resolves path · checks access</text>
-<rect class="kernelbox" x="385" y="200" width="235" height="58" rx="6"/><text class="title" x="400" y="223">5 · GSFS</text><text class="sub" x="400" y="245">lookup · reads data fork</text>
-<rect class="hardwarebox" x="60" y="200" width="235" height="58" rx="6"/><text class="title" x="75" y="223">6 · Disk driver</text><text class="sub" x="75" y="245">virtio-blk reads image</text>
-<path class="wire" d="M880 156 C880 170 880 185 880 200"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M880 156 C880 170 880 185 880 200"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M710 229 C680 229 650 229 620 229"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M710 229 C680 229 650 229 620 229"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M385 229 C355 229 325 229 295 229"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M385 229 C355 229 325 229 295 229"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g>
-<path class="wireback" d="M295 242 C325 242 355 242 385 242"/><g class="traveller return" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M295 242 C325 242 355 242 385 242"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wireback" d="M620 242 C650 242 680 242 710 242"/><g class="traveller return" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M620 242 C650 242 680 242 710 242"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wireback" d="M930 220 C995 220 1000 165 1000 135 C1000 105 905 115 760 100"/><g class="traveller return" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M930 220 C995 220 1000 165 1000 135 C1000 105 905 115 760 100"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wireback" d="M545 100 C520 100 500 100 475 100"/><g class="traveller return" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M545 100 C520 100 500 100 475 100"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><text class="sub" x="195" y="347">Data returns through GSFS, the kernel and libgs; type writes it to the console.</text></svg></main><div class="foot"><span>Request path</span><span>11</span></div></section>
-<section class="slide" aria-label="Slide 12"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Filesystem<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-disk"></use></svg></span></div><main><div class="split"><div><div class="kicker">Meet GSFS</div><h2>A filesystem<br>with a history.</h2><p class="lead">ProDOS and GS/OS ideas, in a new format designed for this system.</p><div class="forks"><div class="fork"><strong>Data fork</strong><p>The contents of a file.</p></div><div class="fork"><strong>Resource fork</strong><p>Associated resources and metadata.</p></div></div></div><div><div class="tree"><em>/Hard Disk</em>
-├── System
-│   ├── kernel
-│   ├── Commands
-│   └── Startup
-├── Apps
-└── Users
-    └── paul</div><p class="caption">Volume name as root · long names · file types</p></div></div></main><div class="foot"><span>GSFS · the visible structure</span><span>12</span></div></section>
-<section class="slide" aria-label="Slide 13"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Filesystem<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-disk"></use></svg></span></div><main style="justify-content:flex-start;padding-top:3vh"><div class="kicker">GSFS · on disk</div><h2 style="font-size:clamp(27px,2.8vw,46px)">Inside a GSFS volume</h2><svg class="diagram" viewBox="0 0 1100 330" role="img" aria-labelledby="disk-title disk-desc" xmlns="http://www.w3.org/2000/svg"><title id="disk-title">GSFS disk structures</title><desc id="disk-desc">Four kilobyte blocks contain a reserved boot block, volume header, free-space bitmap, folders and file data. Folder entries contain metadata and references to the data and resource forks. Forks use runs of blocks and may use overflow blocks.</desc><defs><marker id="arrowhead" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#91b3c4"/></marker></defs>
+<section class="slide active" aria-label="Slide 1">
+<div class="top"><span>Episode 01</span><span>Hosted by Nibble</span></div>
+<main class="split channel-intro">
+<img src="channel-logo.svg" alt="My Life in 8-Bits &amp; Pieces">
+<div><h1>A homebrew OS.<br>Retro people.<br>8-bit games.</h1>
+<p class="lead">Today I’m booting GS/OS 64, the operating system I’m building with the Apple II as my starting point.</p></div>
+</main><div class="foot"><span>My Life in 8-Bits &amp; Pieces</span><span>01</span></div></section>
+<section class="slide" aria-label="Slide 2">
+<div class="top"><span>My Life in 8-Bits &amp; Pieces</span><span>Episode 01 · Nibble</span></div>
+<main class="split title-split"><div><h1>What is an<br>operating system?</h1>
+<p class="lead">It’s the software that manages the hardware and gives programs a way to use it.</p>
+<p>When you save a drawing, the paint program supplies the picture. The operating system stores it as a file you can open again.</p></div>
+<img class="title-logo" style="max-height:63vh;object-fit:contain" src="scout-shrug.svg" alt="Scout shrugs with both palms up beneath a large question mark."></main>
+<div class="foot"><span>GS/OS 64</span><span>02</span></div></section>
+<section class="slide history" aria-label="Slide 3">
+<div class="top"><span>My Life in 8-Bits &amp; Pieces</span><span>Apple II history</span></div>
+<main><h2>From cassette tape to the IIGS desktop</h2>
+<div class="columns">
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="Cassette reels turning beside a five-and-a-quarter-inch floppy disk">
+  <rect x="8" y="39" width="95" height="59" rx="6" fill="#c7bca6"/>
+  <rect x="15" y="46" width="81" height="31" rx="4" fill="#3f3944"/>
+  <g fill="none" stroke="#edce87" stroke-width="3">
+    <circle cx="35" cy="61" r="10"/><circle cx="75" cy="61" r="10"/>
+    <path class="tape-spokes" d="M27 61h16m-8-8v16"/><path class="tape-spokes" d="M67 61h16m-8-8v16"/>
+  </g>
+  <path d="m24 95 5-11h52l5 11" fill="#897d74"/>
+  <path d="M113 65h25m-8-7 8 7-8 7" fill="none" stroke="#efab79" stroke-width="3"/>
+  <path d="M151 22h85v85h-85z" fill="#383642" stroke="#aaa5aa" stroke-width="2"/>
+  <rect x="158" y="28" width="44" height="15" rx="2" fill="#f4dfbf"/>
+  <path d="M162 33h29" stroke="#c98664" stroke-width="3"/>
+  <circle cx="194" cy="62" r="11" fill="#171821" stroke="#817c84" stroke-width="4"/>
+  <rect x="190" y="80" width="8" height="20" rx="4" fill="#15151c"/>
+</svg>
+<h3>Apple DOS · 1978</h3>
+<p>On cassette, you had to wind the tape to find a program.</p>
+<p>Apple’s disk operating system could find a file by name and load it straight from a floppy.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A highlighted path leads from a named volume through ART to a picture named SUNSET">
+  <g fill="none" stroke="#596775" stroke-width="3"><path d="M34 40v22h34m-34 0v35h34m15-25v25h43"/></g>
+  <path class="directory-route" d="M34 40v22h34m15 10v25h43" fill="none" stroke="#eed276" stroke-width="3" pathLength="80" stroke-dasharray="80"/>
+  <rect x="19" y="18" width="31" height="23" rx="3" fill="#80b6c7"/><path d="M24 33h20" stroke="#34475a" stroke-width="3"/>
+  <text x="57" y="34">/WORK</text>
+  <path d="M68 51h11l4 4h18v17H68z" fill="#eed276"/><text x="108" y="67">ART</text>
+  <path d="M65 87h10l4 4h17v16H65z" fill="#a69b75"/>
+  <rect x="126" y="85" width="31" height="23" rx="2" fill="#d7deca"/><circle cx="149" cy="91" r="3" fill="#dc9c62"/><path d="m128 104 9-10 7 7 4-4 7 7" fill="#54817c"/>
+  <text x="163" y="101">SUNSET</text>
+</svg>
+<h3>ProDOS · 1983</h3>
+<p>A single catalogue soon got crowded.</p>
+<p>ProDOS let you organise a hard disk into folders. Your drawing had a home at <code>/WORK/ART/SUNSET</code>.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A colour sunset on an IIGS monitor beside a changing sound waveform">
+  <rect x="17" y="15" width="146" height="81" rx="6" fill="#c7bca6"/>
+  <rect x="25" y="23" width="130" height="64" fill="#584370"/>
+  <path d="M25 50h130v37H25z" fill="#cb7677"/><circle cx="110" cy="54" r="15" fill="#f2c377"/>
+  <path d="m25 80 39-37 34 33 26-16 31 17v10H25z" fill="#445b70"/>
+  <path d="M72 96h35v8H72zM45 104h88v6H45z" fill="#a59c91"/>
+  <path d="M174 56h9l6-8v28l-6-8h-9z" fill="#e6cf9d"/>
+  <path class="sound-wave" d="M196 61h5l4-13 6 28 6-35 6 25 4-5h7" fill="none" stroke="#91cf80" stroke-width="3"/>
+</svg>
+<h3>ProDOS 16 · 1986</h3>
+<p>The IIGS brought a 16-bit processor, colour graphics and Ensoniq sound.</p>
+<p>ProDOS 16 gave new IIGS apps access to files on 3½-inch floppies and hard disks.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A Finder window on the hard disk shows the ART folder under the mouse pointer">
+  <rect x="18" y="12" width="214" height="102" rx="3" fill="#344f82" stroke="#8c92ae" stroke-width="2"/>
+  <path d="M19 14h212v15H19z" fill="#e3dece"/><text x="27" y="25" style="fill:#252631">File  Edit  View</text>
+  <rect x="34" y="39" width="181" height="65" rx="2" fill="#d4cfc0" stroke="#252631"/>
+  <path d="M35 48h179" stroke="#54505c"/>
+  <path d="M65 56h26v25H65z" fill="#596479"/><path d="M69 58h17v7H69zM70 71h16v8H70z" fill="#ddd6bd"/>
+  <path d="M151 58h12l4 4h16v17h-32z" fill="#e8bf70" stroke="#544839" stroke-width="2"/>
+  <g style="text-anchor:middle"><text x="78" y="96" style="fill:#252631">WORK</text><text x="167" y="96" style="fill:#252631">ART</text></g>
+  <use class="finder-pointer" href="#gs-desktop-pointer" x="175" y="72" width="14" height="20"/>
+</svg>
+<h3>GS/OS · 1988</h3>
+<p>ProDOS 16 still relied on older 8-bit code for disk access.</p>
+<p>GS/OS sped up file access with native 16-bit code. The Finder opened the same ProDOS folders with a double-click.</p>
+</article>
+</div></main><div class="foot"><span>Prologue</span><span>03</span></div></section>
+<section class="slide" aria-label="Slide 7"><div class="top"><span>Episode 01 / The beginning</span><span>My Life in 8-Bits &amp; Pieces<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-disk"></use></svg></span></div><main class="split title-split"><div><div class="kicker">A thought experiment, made real</div><h1>What if GS/OS<br>had carried on?</h1><p class="lead">Imagining the Apple II’s next chapter, in 2026.</p></div><svg class="nibble-thought" viewBox="0 0 360 345" role="img" aria-label="Nibble, completely bald and wearing round glasses and an Apple ][ Forever shirt, imagines an Apple IIGS showing a Finder window">
+  <g stroke="#29283b" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Torso and relaxed left arm behind the near forearm. -->
+    <path fill="#e9b589" d="M278 259l24-6q12 26 12 49 0 17-14 20l-20-1z"/>
+    <path fill="#68bda8" d="M170 211q-39 4-57 23-12 13-17 30l37 17 1 40q66 12 151 0l-1-46 25-9q-9-32-28-43-17-10-48-12z"/>
+    <path fill="#4f9d8c" d="M165 213q6 31 39 31 31 0 38-30l-12-3-54-1z"/>
+    <path fill="#e9b589" d="M181 196v17q3 19 23 19 18 0 24-18v-18z"/>
+    <!-- An upright crown and level glasses. The eyes carry the upward glance. -->
+    <g fill="#f1c394">
+      <ellipse cx="140" cy="163" rx="10" ry="14"/><ellipse cx="265" cy="163" rx="10" ry="14"/>
+      <path d="M139 147c0-41 23-70 64-70s64 29 64 70v15c0 36-24 62-64 62s-64-26-64-62z"/>
+    </g>
+    <path d="M156 110q7-14 23-19" fill="none" stroke="#ffe2bd" stroke-width="5"/>
+    <path d="M153 134q9-8 19-6m35 0q9-2 18 4" fill="none"/>
+    <g fill="#f9d7b2"><circle cx="168" cy="155" r="20"/><circle cx="217" cy="155" r="20"/></g>
+    <path d="M139 151l9 3m40-1q4-4 9 0m40 1 26-6" fill="none"/>
+    <g class="thinking-eyes" fill="#29283b" stroke="none"><circle cx="161" cy="149" r="4.5"/><circle cx="210" cy="149" r="4.5"/></g>
+    <path d="M190 165q-6 10 1 12m5 15q8 4 16-1" fill="none"/>
+    <!-- Upper arm emerges from the cuff, folds at the elbow, then rises to the chin. -->
+    <g class="thinking-hand">
+      <path fill="#f1c394" d="M98 266l31 12-3 8 25-47
+        Q154 233 153 227l-2-12q-1-6 3-7 4-1 6 5l2 6
+        17-17q4-4 7-1 3 3-1 7l-11 12
+        15-9q5-3 7 1 2 4-3 7l-14 9
+        11-4q5-2 7 2 1 4-4 6l-11 4
+        7-1q5-1 6 3 0 4-5 5l-13 2q-5 1-9 0
+        l-30 62q-6 14-19 14-15 0-20-15-5-15-1-37z"/>
+      <path d="M116 296q3-6 10-10" fill="none" stroke="#b57959" stroke-width="2"/>
+      <path d="m98 265 32 13" fill="none" stroke="#397e72"/>
+    </g>
+  </g>
+  <g fill="#192f32" text-anchor="middle" font-family="ui-monospace,monospace" font-weight="bold"><text x="220" y="276" font-size="24">Apple ][</text><text x="220" y="298" font-size="19" letter-spacing="2">FOREVER</text></g>
+  <g fill="#fff1d6" stroke="#53495b" stroke-width="3">
+    <circle class="thought-puff" cx="144" cy="104" r="5" style="--delay:500ms"/>
+    <circle class="thought-puff" cx="129" cy="91" r="8" style="--delay:1500ms"/>
+    <g class="thought-puff" style="--delay:2750ms">
+      <path d="M42 83q-24-1-23-21 0-14 14-20-3-20 18-24 10-15 30-8 22-10 36 7 25-1 28 20 19 12 8 29-6 13-23 13-15 16-35 8-16 7-29-1-15 7-24-3z"/>
+      <!-- Apple IIGS: separate RGB monitor, low system case, detached keyboard and mouse. -->
+      <g stroke="#38364a" stroke-width="1.6" stroke-linejoin="round">
+        <rect x="58" y="16" width="59" height="39" rx="3" fill="#d7d2c1"/>
+        <rect x="63" y="20" width="49" height="30" rx="1.5" fill="#526795"/>
+        <path d="M65 22h45v3H65z" fill="#f2ebd8" stroke="none"/>
+        <rect x="68" y="28" width="29" height="18" fill="#e5dfca" stroke-width=".9"/>
+        <path d="M69 32h27" stroke-width="1"/>
+        <path d="M73 35h4l1 1h4v5h-9z" fill="#d4ad64" stroke-width=".8"/>
+        <use href="#gs-desktop-pointer" x="84" y="34" width="6" height="9"/>
+        <path d="M53 54h69l5 4v8H49v-8z" fill="#cec8b8"/>
+        <path d="M50 58h76m-65 3h21m-21 2h21" fill="none" stroke="#928e83" stroke-width="1"/>
+        <path d="M54 60h3v4h-3z" fill="#bc796f" stroke="none"/>
+        <path d="M53 70h56l3 7H48z" fill="#e5dfcf"/>
+        <path d="M57 72h44m-47 2h43" stroke="#888578" stroke-width="1"/>
+        <path d="M124 66q8 2 3 6" fill="none" stroke-width="1"/>
+        <rect x="122" y="71" width="9" height="7" rx="3" fill="#dfd9c9"/>
+      </g>
+    </g>
+  </g>
+</svg></main><div class="foot"><span>GS/OS 64</span><span>07</span></div></section>
+<section class="slide" aria-label="Slide 8"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>The idea<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-console"></use></svg></span></div><main><div class="kicker">The starting point</div><h2>What might a modern Apple II<br>system look like?</h2><div class="split" style="margin-top:4vh"><div><h3>Keep the ideas</h3><p class="lead">Named volumes, file types and resource forks, with a system that feels approachable.</p></div><div><h3>Build for new hardware</h3><p class="lead">64-bit ARM, protected programs and multitasking.</p></div></div></main><div class="foot"><span>The thought experiment</span><span>08</span></div></section>
+<section class="slide" aria-label="Slide 9">
+<div class="top"><span>My Life in 8-Bits &amp; Pieces</span><span>Episode 01</span></div>
+<main><h2>Who inspired me to try?</h2><div class="inspirations eight">
+<article style="--accent:#86d4ad"><img src="bazyar-codes.svg" alt="An emulator window showing an Apple IIgs desktop, beside a gamepad"><h3>Bazyar Codes</h3><p>Making GS², an Apple II and IIgs emulator</p></article>
+<article style="--accent:#efa77d"><img src="action-retro.svg" alt="An accelerator card poised above a compact Macintosh"><h3>Action Retro</h3><p>Pushing a vintage Mac past its limits</p></article>
+<article style="--accent:#93bfe5"><img src="wagners-techtalk.svg" alt="A small computer board boots a WOS desktop"><h3>Wagner’s TechTalk</h3><p>Building an OS with an AI coding partner</p></article>
+<article style="--accent:#e2c779"><img src="the-8-bit-guy.svg" alt="An opened breadbin computer and a Petscii Robots game disk"><h3>The 8-Bit Guy</h3><p>Restoring old machines and writing new games</p></article>
+<article style="--accent:#c79ad6"><img src="retrobytes.svg" alt="A magnifying glass over an obscure old computer and its manual"><h3>RetroBytes</h3><p>Digging into computing’s obscure corners</p></article>
+<article style="--accent:#ec8a85"><img src="grow-now-games.svg" alt="A skyline of coloured buildings made of ASCII characters"><h3>Grow Now! Games</h3><p>A UK indie developer building ASCII City</p></article>
+<article style="--accent:#7fd3d8"><img src="nostalgia-nerd.svg" alt="An open history book beside a retro television and a video cassette"><h3>Nostalgia Nerd</h3><p>The stories behind retro tech</p></article>
+<article style="--accent:#f1a9c9"><img src="ctrl-alt-rees.svg" alt="Ctrl and Alt keycaps beside an 8-bit chap with brown hair"><h3>ctrl-alt-rees</h3><p>A British collector, always tinkering</p></article>
+</div></main><div class="foot"><span>Channel credits</span><span>09</span></div></section>
+<section class="slide" aria-label="Slide 10"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>The building blocks<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-chip"></use></svg></span></div><main><div class="kicker">Operating system basics</div><h2>What does an OS need to do?</h2><div class="columns"><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-disk"></use></svg><h3>Start the machine</h3><p>A boot loader finds the kernel and puts it into memory.</p></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-chip"></use></svg><h3>Run programs</h3><p>Memory protection and a scheduler let programs share the computer.</p></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-file"></use></svg><h3>Store and retrieve</h3><p>A filesystem organises files; a driver talks to the disk.</p></article></div><p class="caption">System calls connect programs to the services provided by the kernel.</p></main><div class="foot"><span>Operating system basics</span><span>10</span></div></section>
+<section class="slide" aria-label="Slide 11"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Design principles<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-colonel"></use></svg></span></div><main><div class="kicker">Design choices</div><h2>What goes where?</h2><div class="columns"><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-colonel"></use></svg><h3>Kernel</h3><p>Memory, scheduling, access checks and system calls.</p></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-console"></use></svg><h3>Programs</h3><p>Login, the shell and commands run outside the kernel.</p></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-disk"></use></svg><h3>Shared code</h3><p>The loader, kernel and host disk tool use the same filesystem implementation.</p></article></div><p class="caption">The hardware-specific layer keeps board details apart from the rest of the system.</p></main><div class="foot"><span>Core ideas</span><span>11</span></div></section>
+<section class="slide history" data-first="12" aria-label="Slide 12">
+<div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>The machine<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-chip"></use></svg></span></div>
+<main><div class="kicker">Built from the ground up</div><h2>From source code to a running computer</h2>
+<div class="columns">
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="An editor window of C code beside a small window of ARM assembly">
+  <rect x="10" y="12" width="150" height="101" rx="5" fill="#c7bca6"/>
+  <rect x="16" y="24" width="138" height="83" fill="#252631"/>
+  <path d="M16 14h138v8H16z" fill="#e3dece"/><circle cx="22" cy="18" r="2.2" fill="#e03a3e"/>
+  <rect class="code-scan" x="17" y="27" width="136" height="13" fill="#eed276" fill-opacity=".14"/>
+  <text x="21" y="37">void kmain(void)</text>
+  <text x="21" y="51">{</text>
+  <text x="21" y="65" style="fill:#91cf80">  sched_init();</text>
+  <text x="21" y="79" style="fill:#91cf80">  timer_init();</text>
+  <text x="21" y="93">}</text><rect class="caret" x="29" y="84" width="6" height="11" fill="#eed276"/>
+  <rect x="170" y="40" width="70" height="56" rx="4" fill="#383642" stroke="#8c92ae" stroke-width="1.5"/>
+  <text x="177" y="58" style="fill:#efab79">svc  #0</text><text x="177" y="72" style="fill:#efab79">eret</text>
+  <text x="177" y="86" style="fill:#80b6c7">// ARM</text>
+</svg>
+<h3>C and assembly</h3>
+<p>Most of GS/OS 64 is written in C.</p>
+<p>A little ARM assembly handles what C can’t: the very first instructions and the switch between tasks.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A Mac laptop streams ones and zeros into a file called kernel">
+  <rect x="14" y="30" width="72" height="48" rx="4" fill="#c7bca6"/>
+  <rect x="19" y="35" width="62" height="38" fill="#252631"/>
+  <text x="24" y="52" style="fill:#91cf80">make</text><text x="24" y="66" style="fill:#e7e5df">clang</text>
+  <path d="M6 82h88l-6 8H12z" fill="#a59c91"/>
+  <defs><clipPath id="bit-window"><rect x="94" y="44" width="62" height="26"/></clipPath></defs>
+  <g clip-path="url(#bit-window)"><g class="bit-stream">
+    <text x="64" y="62" style="fill:#eed276">1011 0110 1001 0111</text></g></g>
+  <path d="M168 22h46l16 16v70h-62z" fill="#f4dfbf"/><path d="M214 22v16h16" fill="#d9c39a"/>
+  <text x="176" y="50" style="fill:#252631">kernel</text>
+  <path d="M176 62h44M176 72h38M176 82h44M176 92h30" stroke="#a69b75" stroke-width="3"/>
+</svg>
+<h3>ARM64 programs</h3>
+<p>Built on the Mac with a cross-compiler.</p>
+<p>It turns the C into 64-bit ARM machine code, ready for the machine in the next box.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A dashed box marks an emulated machine: an ARM64 chip, memory, a serial terminal and a disk">
+  <rect class="vm-edge" x="10" y="10" width="230" height="105" rx="8" fill="none" stroke="#80b6c7" stroke-width="2" stroke-dasharray="7 7"/>
+  <text x="18" y="26" style="fill:#80b6c7">QEMU</text>
+  <path d="M95 34v-6m12 6v-6m12 6v-6m12 6v-6M95 98v6m12-6v6m12-6v6m12-6v6" stroke="#c9ccd4" stroke-width="3"/>
+  <rect x="86" y="34" width="56" height="64" rx="6" fill="#3a3a46" stroke="#8c92ae" stroke-width="1.5"/>
+  <text x="114" y="70" style="text-anchor:middle;fill:#e7e5df">ARM64</text>
+  <circle class="cpu-led" cx="132" cy="44" r="3" fill="#91cf80"/>
+  <rect x="24" y="44" width="46" height="16" rx="2" fill="#61bb46"/><path d="M28 60v5m8-5v5m8-5v5m8-5v5m8-5v5" stroke="#c9ccd4" stroke-width="2"/>
+  <text x="24" y="84">memory</text>
+  <rect x="160" y="36" width="64" height="40" rx="3" fill="#252631" stroke="#8c92ae" stroke-width="1.5"/>
+  <path d="M167 47h22M167 56h30" stroke="#91cf80" stroke-width="3"/><rect class="caret" x="167" y="61" width="5" height="8" fill="#91cf80"/>
+  <text x="166" y="30" style="fill:#80b6c7">serial</text>
+  <rect x="172" y="84" width="40" height="20" rx="3" fill="#596775"/><circle class="disk-led" cx="205" cy="94" r="2.5" fill="#e03a3e"/>
+</svg>
+<h3>QEMU</h3>
+<p>QEMU pretends to be a 64-bit ARM computer.</p>
+<p>It gives GS/OS 64 a processor, memory, a disk and a serial line to type on, all made of software.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A terminal shows GS/OS 64 starting: a rainbow strip, its name and the User prompt">
+  <rect x="14" y="10" width="222" height="104" rx="5" fill="#101016" stroke="#8c92ae" stroke-width="1.5"/>
+  <path d="M15 11h220v14H15z" fill="#383642"/><text x="24" y="22" style="fill:#e7e5df">Terminal · QEMU</text>
+  <path d="M26 36h96v3H26z" fill="#61bb46"/><path d="M26 39h96v3H26z" fill="#fdb827"/><path d="M26 42h96v3H26z" fill="#f5821f"/>
+  <path d="M26 45h96v3H26z" fill="#e03a3e"/><path d="M26 48h96v3H26z" fill="#963d97"/><path d="M26 51h96v3H26z" fill="#009ddc"/>
+  <text x="26" y="72" style="fill:#f1f0ed">GS/OS 64</text>
+  <text x="26" y="96" style="fill:#eed276">User:</text><rect class="caret" x="66" y="87" width="7" height="11" fill="#e7e5df"/>
+</svg>
+<h3>GS/OS 64</h3>
+<p>Then our own boot loader, kernel and filesystem take over.</p>
+<p>For now it talks through a text terminal. One day the same code will run on a Raspberry Pi 400.</p>
+</article>
+</div></main><div class="foot"><span>Development environment</span><span>12</span></div></section>
+<section class="slide history" data-first="16" aria-label="Slide 16">
+<div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Startup<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-disk"></use></svg></span></div>
+<main><div class="kicker">Boot sequence</div><h2>How does it reach the prompt?</h2>
+<div class="columns">
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="The boot loader lifts System/kernel off the drive and into memory">
+  <g fill="#3a3a46" stroke="#8c92ae" stroke-width="1.5"><rect x="128" y="14" width="22" height="18" rx="2"/><rect x="152" y="14" width="22" height="18" rx="2"/>
+  <rect x="176" y="14" width="22" height="18" rx="2"/><rect x="200" y="14" width="22" height="18" rx="2"/></g>
+  <text x="200" y="45" style="fill:#80b6c7;text-anchor:middle">memory</text>
+  <rect class="kernel-slot" x="128" y="14" width="46" height="18" rx="2" fill="#eed276" fill-opacity=".25"/>
+  <rect x="16" y="70" width="92" height="40" rx="5" fill="#596775"/><circle class="disk-led" cx="98" cy="80" r="3" fill="#91cf80"/>
+  <text x="24" y="104" style="fill:#e7e5df">Hard Disk</text>
+  <text x="118" y="100" style="fill:#eed276">System/kernel</text>
+  <g class="kernel-file"><path d="M46 52h22l8 8v24H46z" fill="#f4dfbf"/><path d="M68 52v8h8" fill="#d9c39a"/>
+  <path d="M51 66h18M51 72h14M51 78h18" stroke="#a69b75" stroke-width="2"/></g>
+</svg>
+<h3>Boot loader</h3>
+<p>The first GS/OS 64 code to run.</p>
+<p>It mounts the disk, finds System/kernel, loads it into memory and starts it.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="Colonel Kernel takes charge of memory, the timer, the task queue and the disk">
+  <use href="#sprite-colonel" x="8" y="10" width="86" height="104"/>
+  <rect x="112" y="18" width="52" height="40" rx="5" fill="#252631"/>
+  <g fill="#61bb46"><rect x="118" y="26" width="10" height="10"/><rect x="131" y="26" width="10" height="10" fill-opacity=".4"/>
+  <rect x="144" y="26" width="10" height="10"/><rect x="118" y="39" width="10" height="10" fill-opacity=".4"/><rect x="131" y="39" width="10" height="10"/></g>
+  <rect x="174" y="18" width="52" height="40" rx="5" fill="#252631"/>
+  <circle cx="200" cy="38" r="14" fill="none" stroke="#efab79" stroke-width="3"/>
+  <path class="clock-hand" d="M200 38v-10" stroke="#efab79" stroke-width="3" stroke-linecap="round"/>
+  <rect x="112" y="68" width="52" height="40" rx="5" fill="#252631"/>
+  <g class="task-queue"><path d="M120 78h36" stroke="#80b6c7" stroke-width="5"/><path d="M120 88h26" stroke="#80b6c7" stroke-width="5" stroke-opacity=".6"/>
+  <path d="M120 98h32" stroke="#80b6c7" stroke-width="5" stroke-opacity=".35"/></g>
+  <rect x="174" y="68" width="52" height="40" rx="5" fill="#252631"/>
+  <rect x="184" y="78" width="32" height="20" rx="3" fill="#596775"/><circle class="disk-led" cx="210" cy="92" r="2.5" fill="#91cf80"/>
+</svg>
+<h3>Kernel</h3>
+<p>Colonel Kernel takes charge.</p>
+<p>He sets up memory, interrupts, the scheduler and the timer, mounts the disk and starts init.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="init starts Tidy from System/Startup, then login">
+  <rect x="18" y="12" width="214" height="101" rx="5" fill="#252631" stroke="#8c92ae" stroke-width="1.5"/>
+  <path d="M19 13h212v16H19z" fill="#383642"/><text x="27" y="25" style="fill:#e7e5df">init</text>
+  <text x="28" y="50" style="fill:#8c92ae">System/Startup</text>
+  <text x="44" y="68">tidy</text>
+  <text x="28" y="88" style="fill:#8c92ae">System</text>
+  <text x="44" y="106" style="fill:#eed276">login</text>
+  <circle class="start-dot d1" cx="34" cy="64" r="5" fill="#91cf80"/><circle class="start-dot d2" cx="34" cy="102" r="5" fill="#eed276"/>
+</svg>
+<h3>init</h3>
+<p>The first program, like launchd on a Mac.</p>
+<p>It starts the background programs in System/Startup, such as Tidy, then login.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="Login asks for a user and password, welcomes nibble, then shows the Home prompt">
+  <rect x="14" y="10" width="222" height="104" rx="5" fill="#101016" stroke="#8c92ae" stroke-width="1.5"/>
+  <path d="M15 11h220v5H15z" fill="#61bb46"/><path d="M15 16h220v4H15z" fill="#009ddc"/>
+  <text x="26" y="40">User: <tspan style="fill:#eed276">nibble</tspan></text>
+  <text x="26" y="58">Password:</text>
+  <text x="26" y="78"><tspan style="fill:#80b6c7">Welcome</tspan>, nibble.</text>
+  <text x="26" y="100"><tspan style="fill:#61bb46">Home</tspan> ]</text>
+  <rect class="caret" x="72" y="90" width="7" height="12" fill="#e7e5df"/>
+</svg>
+<h3>Login</h3>
+<p>Login checks who you are.</p>
+<p>Then it starts your shell and the task menu, and you’re at the prompt.</p>
+</article>
+</div></main><div class="foot"><span>Boot sequence</span><span>16</span></div></section>
+<section class="slide" aria-label="Slide 20"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Architecture<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-colonel"></use></svg></span></div><main style="justify-content:flex-start;padding-top:2vh"><div class="kicker">The big picture</div><h2 style="font-size:clamp(27px,2.8vw,46px)">How the pieces fit together</h2><svg class="diagram tour" viewBox="0 0 1100 420" role="img" aria-labelledby="tour-title tour-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="tour-title">How the pieces of GS/OS 64 fit together</title>
+<desc id="tour-desc">Programs run in user space and call libgs, which makes system calls into the kernel. The kernel's dispatcher hands each call to the process and scheduler code, the memory manager, files and access, or GSFS and the drivers. Under it all, QEMU provides the ARM processor and timer, memory, a virtual disk and a serial line.</desc>
+<g data-part="user"><rect class="zone" x="8" y="8" width="1084" height="118" rx="8"/><text class="area" x="22" y="30">USER SPACE · EACH PROGRAM IN ITS OWN PROTECTED MEMORY</text></g>
+<g data-part="kernelzone"><rect class="zone" x="8" y="142" width="1084" height="166" rx="8"/><text class="area" x="22" y="164">KERNEL · FULL PRIVILEGES</text></g>
+<g data-part="qemu"><rect class="zone" x="8" y="324" width="1084" height="88" rx="8"/><text class="area" x="572" y="382">QEMU · PRETEND HARDWARE</text></g>
+<g data-part="user"><rect class="nodebox" x="30" y="46" width="250" height="60" rx="6"/><text class="title" x="45" y="71">System programs</text><text class="sub" x="45" y="92">init · login · shell</text></g><g data-part="user"><rect class="nodebox" x="300" y="46" width="250" height="60" rx="6"/><text class="title" x="315" y="71">Commands &amp; apps</text><text class="sub" x="315" y="92">type · cat · tasks</text></g><g data-part="libgs"><rect class="nodebox" x="800" y="46" width="270" height="60" rx="6"/><text class="title" x="815" y="71">libgs</text><text class="sub" x="815" y="92">the C library programs use</text></g><path data-part="libgs" class="route" d="M550 76H800"/><path data-part="dispatch" class="route" d="M935 106V198H730"/><text data-part="dispatch" class="wirelabel" x="945" y="160">svc #0</text><g data-part="dispatch"><rect class="kernelbox" x="400" y="172" width="330" height="52" rx="6"/><text class="title" x="415" y="197">System-call dispatcher</text><text class="sub" x="415" y="218">hands each call to the right part</text></g><path data-part="dispatch" class="route" d="M565 224V236M155 236H955"/><path data-part="process" class="route" d="M155 236V248"/><path data-part="memory" class="route" d="M425 236V248"/><path data-part="files" class="route" d="M695 236V248"/><path data-part="gsfs" class="route" d="M955 236V248"/><g data-part="process"><rect class="kernelbox" x="30" y="248" width="250" height="52" rx="6"/><text class="title" x="45" y="273">Process &amp; scheduler</text><text class="sub" x="45" y="294">tasks · taking turns</text></g><g data-part="memory"><rect class="kernelbox" x="300" y="248" width="250" height="52" rx="6"/><text class="title" x="315" y="273">Memory manager</text><text class="sub" x="315" y="294">pages · protected memory</text></g><g data-part="files"><rect class="kernelbox" x="570" y="248" width="250" height="52" rx="6"/><text class="title" x="585" y="273">Files &amp; access</text><text class="sub" x="585" y="294">open files · permissions</text></g><g data-part="gsfs"><rect class="kernelbox" x="840" y="248" width="230" height="52" rx="6"/><text class="title" x="855" y="273">GSFS &amp; drivers</text><text class="sub" x="855" y="294">virtio-blk · PL011 serial</text></g><path data-part="hw" class="route" d="M155 300V352"/><path data-part="hw" class="route" d="M425 300V352"/><path data-part="hw" class="route" d="M955 300V352"/><g data-part="hw"><rect class="hardwarebox" x="30" y="352" width="250" height="50" rx="6"/><text class="title" x="45" y="377">ARM CPU &amp; timer</text><text class="sub" x="45" y="398">runs the code · ticks</text></g><g data-part="hw"><rect class="hardwarebox" x="300" y="352" width="250" height="50" rx="6"/><text class="title" x="315" y="377">Memory</text><text class="sub" x="315" y="398">the computer’s RAM</text></g><g data-part="hw"><rect class="hardwarebox" x="840" y="352" width="230" height="50" rx="6"/><text class="title" x="855" y="377">Virtual disk &amp; serial</text><text class="sub" x="855" y="398">disk image · terminal</text></g></svg><div class="journey-caption tour-caption" aria-live="polite"><span class="journey-step">1</span><p>Every program runs in user space, each in its own protected memory. If one crashes, nothing else is hurt.</p></div></main><div class="foot"><span>System architecture</span><span>20</span></div></section>
+<section class="slide" aria-label="Slide 21"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>The kernel’s crew<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-colonel"></use></svg></span></div><main><div class="kicker">Inside the kernel</div><h2>Meet the kernel’s crew.</h2><div class="crew"><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-colonel"></use></svg><div><h3>Process &amp; scheduler</h3><p>Starts programs and decides which runnable task gets the processor.</p></div></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-chip"></use></svg><div><h3>Memory manager</h3><p>Allocates pages and gives programs protected address spaces.</p></div></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-file"></use></svg><div><h3>File access</h3><p>Checks permissions and handles open files on behalf of programs.</p></div></article><article class="card"><svg class="card-icon" aria-hidden="true"><use href="#sprite-disk"></use></svg><div><h3>GSFS &amp; drivers</h3><p>Finds file data and reads blocks from the emulated disk.</p></div></article></div></main><div class="foot"><span>The kernel’s jobs</span><span>21</span></div></section>
+<section class="slide" aria-label="Slide 22"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Multitasking<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-chip"></use></svg></span></div><main><div class="kicker">Inside the kernel · a closer look</div><h2>How does the next task get a turn?</h2><div class="flow"><div class="node"><svg class="card-icon" aria-hidden="true"><use href="#sprite-clock"></use></svg><strong>ARM timer</strong><small>Raises a timer interrupt.</small></div><span class="arrow">→</span><div class="node"><svg class="card-icon" aria-hidden="true"><use href="#sprite-chip"></use></svg><strong>GICv2</strong><small>The interrupt controller signals the CPU.</small></div><span class="arrow">→</span><div class="node"><svg class="card-icon" aria-hidden="true"><use href="#sprite-colonel"></use></svg><strong>Interrupt handler</strong><small>Updates the timer and calls the scheduler.</small></div><span class="arrow">→</span><div class="node"><svg class="card-icon" aria-hidden="true"><use href="#sprite-queue"></use></svg><strong>Scheduler</strong><small>Saves task state and can switch to another runnable task.</small></div></div><p class="caption">In this snapshot: <code>timer_tick()</code> → <code>sched_tick()</code> → task switch when needed.</p></main><div class="foot"><span>Timer interrupt &amp; scheduling</span><span>22</span></div></section>
+<section class="slide" aria-label="Slide 23"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>A file request<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-file"></use></svg></span></div><main style="justify-content:flex-start;padding-top:2vh"><div class="kicker">An example: <code>type "Read Me"</code></div><h2 style="font-size:clamp(27px,2.8vw,46px)">How does a file get from the disk to my screen?</h2><svg class="diagram journey" viewBox="0 0 1100 400" role="img" aria-labelledby="journey-title journey-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="journey-title">Reading a file, step by step</title>
+<desc id="journey-desc">The shell starts type. type calls gs_open and gs_read; libgs makes system calls into the kernel. The kernel checks the path and access, GSFS finds the file's blocks, and the disk driver reads them from the disk image. The data comes back up the same way to type, which writes it to the terminal.</desc>
+<rect class="zone" x="8" y="10" width="1084" height="130" rx="8"/><text class="area" x="22" y="32">USER SPACE</text>
+<rect class="zone" x="8" y="160" width="1084" height="130" rx="8"/><text class="area" x="22" y="182">KERNEL</text>
+<rect class="zone" x="8" y="310" width="1084" height="84" rx="8"/><text class="area" x="22" y="332">QEMU</text>
+<path class="route" d="M230 82H260M460 82H490M690 82H705V232H720M720 232H690M490 232H460M434 264V330"/>
+<path class="route back" d="M434 50V30H1054V50"/>
+<text class="wirelabel" x="714" y="160">svc #0</text>
+<g data-stage="shell"><rect class="nodebox" x="30" y="50" width="200" height="64" rx="6"/><text class="title" x="45" y="76">1 · Shell</text><text class="sub" x="45" y="98">starts type</text></g>
+<g data-stage="type"><rect class="nodebox" x="260" y="50" width="200" height="64" rx="6"/><text class="title" x="275" y="76">2 · type</text><text class="sub" x="275" y="98">gs_open · gs_read</text></g>
+<g data-stage="libgs"><rect class="nodebox" x="490" y="50" width="200" height="64" rx="6"/><text class="title" x="505" y="76">3 · libgs</text><text class="sub" x="505" y="98">system call: svc #0</text></g>
+<g data-stage="term"><rect class="nodebox" x="880" y="50" width="200" height="64" rx="6"/><text class="title" x="895" y="76">8 · Terminal</text><text class="sub" x="895" y="98">the text appears</text></g>
+<g data-stage="kernel"><rect class="kernelbox" x="720" y="200" width="200" height="64" rx="6"/><text class="title" x="735" y="226">4 · Kernel</text><text class="sub" x="735" y="248">checks access</text></g>
+<g data-stage="gsfs"><rect class="kernelbox" x="490" y="200" width="200" height="64" rx="6"/><text class="title" x="505" y="226">5 · GSFS</text><text class="sub" x="505" y="248">entry · block runs</text></g>
+<g data-stage="driver"><rect class="kernelbox" x="260" y="200" width="200" height="64" rx="6"/><text class="title" x="275" y="226">6 · Disk driver</text><text class="sub" x="275" y="248">virtio-blk</text></g>
+<g data-stage="disk"><rect class="hardwarebox" x="260" y="330" width="200" height="56" rx="6"/><text class="title" x="275" y="356">7 · Disk image</text><text class="sub" x="275" y="378">hard-disk.img</text></g>
+<g class="token" transform="translate(204 82)"><circle r="13" class="token-dot"/><path class="token-env" d="M-8-5h16v10h-16z M-8-5l8 6 8-6" fill="none" stroke="#101016" stroke-width="2"/>
+<path class="token-page" d="M-6-8h8l4 4v12h-12z M-3-1h6M-3 3h6" fill="none" stroke="#101016" stroke-width="2"/></g>
+</svg><div class="journey-caption" aria-live="polite"><span class="journey-step">1</span><p>I type <code>type "Read Me"</code>. The shell finds <code>type</code> in System/Commands and starts it as a new program.</p></div></main><div class="foot"><span>Request path</span><span>23</span></div></section>
+<section class="slide history five" data-first="24" aria-label="Slide 24">
+<div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Filesystem<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-disk"></use></svg></span></div>
+<main><div class="kicker">Meet GSFS</div><h2>A filesystem with a history, built for today</h2>
+<div class="columns">
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="The path /Hard Disk/Users/nibble/My Notes, and two different files called My Notes and my notes">
+  <rect x="8" y="12" width="234" height="24" rx="4" fill="#252631"/>
+  <rect class="vol-glow" x="12" y="15" width="70" height="18" rx="3" fill="#80b6c7" fill-opacity=".22"/>
+  <text x="14" y="28"><tspan style="fill:#80b6c7">/Hard Disk</tspan>/Users/nibble/My Notes</text>
+  <path d="M48 52h28l10 10v40H48z" fill="#f4dfbf"/><path d="M76 52v10h10" fill="#d9c39a"/>
+  <path d="M164 52h28l10 10v40h-38z" fill="#f4dfbf"/><path d="M192 52v10h10" fill="#d9c39a"/>
+  <text x="67" y="118" style="text-anchor:middle">My Notes</text><text x="183" y="118" style="text-anchor:middle">my notes</text>
+  <text x="125" y="84" style="text-anchor:middle;fill:#eed276;font-size:20px">≠</text>
+</svg>
+<h3>Names</h3>
+<p>The disk’s name is the root of every path, as in ProDOS.</p>
+<p>Names can be long, have spaces and care about capitals: My Notes and my notes are two files.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A catalogue where each file carries a type: TXT, SYS, BIN and APP">
+  <rect x="14" y="8" width="222" height="110" rx="5" fill="#252631" stroke="#8c92ae" stroke-width="1.5"/>
+  <text x="26" y="25" style="fill:#8c92ae">Name</text><text x="178" y="25" style="fill:#8c92ae">Type</text>
+  <path d="M22 31h206" stroke="#383642" stroke-width="2"/>
+  <rect class="type-row d1" x="18" y="35" width="214" height="19" rx="3" fill="#eed276" fill-opacity="0"/>
+  <rect class="type-row d2" x="18" y="55" width="214" height="19" rx="3" fill="#eed276" fill-opacity="0"/>
+  <rect class="type-row d3" x="18" y="75" width="214" height="19" rx="3" fill="#eed276" fill-opacity="0"/>
+  <rect class="type-row d4" x="18" y="95" width="214" height="19" rx="3" fill="#eed276" fill-opacity="0"/>
+  <text x="26" y="48">Read Me</text><rect x="176" y="38" width="30" height="13" rx="3" fill="#91cf80"/><text x="191" y="48" style="text-anchor:middle;fill:#101016">TXT</text>
+  <text x="26" y="68">kernel</text><rect x="176" y="58" width="30" height="13" rx="3" fill="#efab79"/><text x="191" y="68" style="text-anchor:middle;fill:#101016">SYS</text>
+  <text x="26" y="88">shell</text><rect x="176" y="78" width="30" height="13" rx="3" fill="#80b6c7"/><text x="191" y="88" style="text-anchor:middle;fill:#101016">BIN</text>
+  <text x="26" y="108">Note Pad</text><rect x="176" y="98" width="30" height="13" rx="3" fill="#eed276"/><text x="191" y="108" style="text-anchor:middle;fill:#101016">APP</text>
+</svg>
+<h3>Types, not extensions</h3>
+<p>Like ProDOS, every file carries a type code, so names need no .txt or .exe.</p>
+<p>SYS is the system itself: the loader won’t start a kernel that isn’t SYS. BIN is a program. TXT is text.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="The Note Pad APP package opens to show a hidden package.info and the program inside">
+  <path d="M14 34h34l8 8h46v58H14z" fill="#f5821f"/><path d="M14 46h88v54H14z" fill="#fdb827"/>
+  <text x="58" y="78" style="text-anchor:middle;fill:#101016">Note Pad</text><rect x="43" y="84" width="30" height="13" rx="3" fill="#101016"/><text x="58" y="94" style="text-anchor:middle;fill:#eed276">APP</text>
+  <path class="pkg-arrow" d="M106 68h12" stroke="#eed276" stroke-width="3" stroke-dasharray="4 4"/><path d="M116 62l7 6-7 6" fill="none" stroke="#eed276" stroke-width="3"/>
+  <rect x="128" y="14" width="116" height="98" rx="5" fill="#252631" stroke="#8c92ae" stroke-width="1.5"/>
+  <text x="135" y="33" style="fill:#8c92ae">package.info</text><text x="135" y="46" style="fill:#596775">hidden</text>
+  <text x="135" y="62" style="fill:#e7e5df">binary: note pad</text>
+  <path d="M135 70h102" stroke="#383642" stroke-width="2"/>
+  <text x="135" y="90">note pad</text><rect x="208" y="80" width="30" height="13" rx="3" fill="#80b6c7"/><text x="223" y="90" style="text-anchor:middle;fill:#101016">BIN</text>
+</svg>
+<h3>Apps are packages</h3>
+<p>An APP is a folder that behaves like one program.</p>
+<p>A hidden package.info names the program inside. Type its name to run it; delete the folder and it’s gone, every piece.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="One file with two forks: its contents in the data fork, its icon, menu and sound in the resource fork">
+  <g class="fork-left"><rect x="22" y="14" width="98" height="96" rx="5" fill="#f4dfbf"/>
+  <rect x="32" y="26" width="78" height="44" fill="#584370"/><path d="M32 50h78v20H32z" fill="#cb7677"/><circle cx="84" cy="52" r="9" fill="#f2c377"/>
+  <path d="M32 80h70M32 90h56M32 100h64" stroke="#a69b75" stroke-width="3"/>
+  <text x="71" y="122" style="text-anchor:middle;fill:#e7e5df">data fork</text></g>
+  <g class="fork-right"><rect x="130" y="14" width="98" height="96" rx="5" fill="#383642" stroke="#8c92ae" stroke-width="1.5"/>
+  <rect x="142" y="26" width="26" height="26" rx="4" fill="#80b6c7"/><path d="M148 44l6-8 5 5 4-4 4 7z" fill="#252631"/>
+  <rect x="176" y="26" width="42" height="9" fill="#e3dece"/><rect x="176" y="38" width="42" height="18" fill="#d4cfc0"/>
+  <text x="180" y="33" style="fill:#252631;font-size:8px">File</text>
+  <text x="148" y="90" style="fill:#91cf80;font-size:22px">♪</text><text x="176" y="86" style="fill:#e7e5df">icon</text><text x="176" y="100" style="fill:#e7e5df">menus</text>
+  <text x="179" y="122" style="text-anchor:middle;fill:#e7e5df">resource fork</text></g>
+</svg>
+<h3>Two forks</h3>
+<p>Like GS/OS, one file can hold two parts.</p>
+<p>The data fork is what’s in it. The resource fork holds the extras, such as its icon, menus and sounds.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="Left, scattered pieces of a file gathered into one run. Right, a new copy written beside the old one, then swapped in when whole">
+  <text x="14" y="18" style="fill:#80b6c7">self-defragging</text>
+  <g><rect x="14" y="26" width="13" height="13" fill="#eed276"/><rect x="29" y="26" width="13" height="13" fill="#383642"/><rect x="44" y="26" width="13" height="13" fill="#eed276"/>
+  <rect x="59" y="26" width="13" height="13" fill="#383642"/><rect x="74" y="26" width="13" height="13" fill="#383642"/><rect x="89" y="26" width="13" height="13" fill="#eed276"/></g>
+  <path class="defrag-arrow" d="M57 46v22m-6-6 6 7 6-7" fill="none" stroke="#91cf80" stroke-width="3"/>
+  <g class="defrag-run"><rect x="14" y="76" width="13" height="13" fill="#eed276"/><rect x="29" y="76" width="13" height="13" fill="#eed276"/><rect x="44" y="76" width="13" height="13" fill="#eed276"/></g>
+  <rect x="59" y="76" width="13" height="13" fill="#383642"/><rect x="74" y="76" width="13" height="13" fill="#383642"/><rect x="89" y="76" width="13" height="13" fill="#383642"/>
+  <text x="14" y="110" style="fill:#8c92ae">Tidy, when idle</text>
+  <path d="M120 14v100" stroke="#383642" stroke-width="2"/>
+  <text x="132" y="18" style="fill:#80b6c7">safe saving</text>
+  <rect x="132" y="28" width="104" height="26" rx="4" fill="#252631" stroke="#8c92ae" stroke-width="1.5"/><text x="140" y="45">My Notes</text><text x="228" y="45" style="text-anchor:end;fill:#91cf80">old</text>
+  <rect x="132" y="62" width="104" height="26" rx="4" fill="#252631" stroke="#eed276" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="140" y="79">new copy</text><rect x="140" y="83" width="88" height="3" fill="#2c2c38"/>
+  <rect class="save-bar" x="140" y="83" width="88" height="3" fill="#eed276"/>
+  <text x="132" y="110" style="fill:#8c92ae">swap when whole</text>
+</svg>
+<h3>Looks after itself</h3>
+<p>It defragments itself: files are placed in one piece, and Tidy mends split ones when it’s idle.</p>
+<p>Safe saving (new since this build): the new copy is written beside the old, then swapped in whole.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A file’s entry shows its owner, its group and three blocks of C R U D X access, with a padlock">
+  <rect x="10" y="10" width="186" height="104" rx="5" fill="#252631" stroke="#8c92ae" stroke-width="1.5"/>
+  <text x="20" y="28" style="fill:#e7e5df">My Notes</text><text x="132" y="28" style="fill:#91cf80">TXT</text>
+  <text x="20" y="46" style="fill:#8c92ae">owner</text><text x="70" y="46" style="fill:#eed276">nibble</text>
+  <text x="20" y="62" style="fill:#8c92ae">group</text><text x="70" y="62" style="fill:#eed276">users</text>
+  <text x="20" y="84" style="fill:#91cf80">CRUD-</text><text x="76" y="84" style="fill:#8c92ae">-<tspan style="fill:#91cf80">R</tspan>---</text><text x="132" y="84" style="fill:#8c92ae">-<tspan style="fill:#91cf80">R</tspan>---</text>
+  <text x="20" y="102" style="fill:#596775">owner</text><text x="76" y="102" style="fill:#596775">group</text><text x="132" y="102" style="fill:#596775">everyone</text>
+  <g class="lock-shackle"><path d="M210 62v-12a12 12 0 0 1 24 0v12" fill="none" stroke="#c9ccd4" stroke-width="5"/></g>
+  <rect x="204" y="60" width="36" height="30" rx="5" fill="#eed276"/><circle cx="222" cy="73" r="4" fill="#252631"/><path d="M222 75v7" stroke="#252631" stroke-width="3"/>
+</svg>
+<h3>Security from the start</h3>
+<p>Every file and folder has an owner, a group and its own access, kept in its entry.</p>
+<p>The kernel checks it on every request. Commands come locked, ProDOS-style, so nobody changes one by accident.</p>
+</article>
+</div></main><div class="foot"><span>GSFS · what makes it special</span><span>24</span></div></section>
+<section class="slide history five" data-first="30" aria-label="Slide 30">
+<div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Security<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-colonel"></use></svg></span></div>
+<main><div class="kicker">Users &amp; permissions</div><h2>Who may do what, and how the kernel decides</h2>
+<div class="columns">
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="Login gives nibble’s user and group to every program nibble starts">
+  <rect x="8" y="30" width="62" height="64" rx="5" fill="#101016" stroke="#8c92ae" stroke-width="1.5"/>
+  <path d="M9 31h60v4H9z" fill="#61bb46"/><path d="M9 35h60v3H9z" fill="#009ddc"/>
+  <text x="14" y="54" style="fill:#e7e5df">login</text><text x="14" y="72" style="fill:#eed276">nibble</text><text x="14" y="88" style="fill:#80b6c7">users</text>
+  <path class="who-arrow" d="M72 62h40" stroke="#eed276" stroke-width="3" stroke-dasharray="4 4"/><path d="M110 56l7 6-7 6" fill="none" stroke="#eed276" stroke-width="3"/>
+  <rect x="126" y="22" width="92" height="22" rx="4" fill="#252631" stroke="#8c92ae" stroke-width="1.2"/><text x="134" y="37">shell</text><text x="212" y="37" style="text-anchor:end;fill:#eed276">nibble</text><rect x="126" y="51" width="92" height="22" rx="4" fill="#252631" stroke="#8c92ae" stroke-width="1.2"/><text x="134" y="66">type</text><text x="212" y="66" style="text-anchor:end;fill:#eed276">nibble</text><rect x="126" y="80" width="92" height="22" rx="4" fill="#252631" stroke="#8c92ae" stroke-width="1.2"/><text x="134" y="95">cat</text><text x="212" y="95" style="text-anchor:end;fill:#eed276">nibble</text>
+</svg>
+<h3>Who you are</h3>
+<p>Login gives every program you start your user and your group.</p>
+<p>So when <code>type</code> asks to open a file, the kernel knows exactly who’s asking.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A file’s three blocks of five letters: CRUD- for its owner, -R--- for its group, -R--- for everyone">
+  <text x="125" y="20" style="text-anchor:middle;fill:#e7e5df">My Notes</text>
+  <g class="blk b1"><rect x="12" y="30" width="70" height="44" rx="5" fill="#252631" stroke="#eed276" stroke-width="2.5"/><text x="47" y="50" style="text-anchor:middle;font-size:14px;letter-spacing:1px"><tspan style="fill:#91cf80">C</tspan><tspan style="fill:#91cf80">R</tspan><tspan style="fill:#91cf80">U</tspan><tspan style="fill:#91cf80">D</tspan><tspan style="fill:#596775">-</tspan></text><text x="47" y="66" style="text-anchor:middle;fill:#eed276">owner</text><text x="47" y="90" style="text-anchor:middle;fill:#8c92ae">nibble</text></g><g class="blk b2"><rect x="90" y="30" width="70" height="44" rx="5" fill="#252631" stroke="#80b6c7" stroke-width="2.5"/><text x="125" y="50" style="text-anchor:middle;font-size:14px;letter-spacing:1px"><tspan style="fill:#596775">-</tspan><tspan style="fill:#91cf80">R</tspan><tspan style="fill:#596775">-</tspan><tspan style="fill:#596775">-</tspan><tspan style="fill:#596775">-</tspan></text><text x="125" y="66" style="text-anchor:middle;fill:#80b6c7">group</text><text x="125" y="90" style="text-anchor:middle;fill:#8c92ae">users</text></g><g class="blk b3"><rect x="168" y="30" width="70" height="44" rx="5" fill="#252631" stroke="#c79ad6" stroke-width="2.5"/><text x="203" y="50" style="text-anchor:middle;font-size:14px;letter-spacing:1px"><tspan style="fill:#596775">-</tspan><tspan style="fill:#91cf80">R</tspan><tspan style="fill:#596775">-</tspan><tspan style="fill:#596775">-</tspan><tspan style="fill:#596775">-</tspan></text><text x="203" y="66" style="text-anchor:middle;fill:#c79ad6">everyone</text><text x="203" y="90" style="text-anchor:middle;fill:#8c92ae">anyone else</text></g>
+</svg>
+<h3>Three blocks</h3>
+<p>Every file and folder carries three blocks of five letters: owner, group, everyone.</p>
+<p>The kernel uses exactly one: the owner’s if it’s yours, the group’s if you share it, otherwise everyone’s.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="What each letter means on a folder and on a file">
+  <text x="40" y="18" style="fill:#8c92ae">on a folder</text><text x="176" y="18" style="fill:#8c92ae">on a file</text>
+  <path d="M16 24h218" stroke="#383642" stroke-width="2"/>
+  <text x="22" y="41" style="fill:#91cf80;font-size:13px">C</text><text x="40" y="41">add inside</text><text x="176" y="41">–</text><text x="22" y="60" style="fill:#91cf80;font-size:13px">R</text><text x="40" y="60">look in, go through</text><text x="176" y="60">open it</text>
+  <text x="22" y="79" style="fill:#91cf80;font-size:13px">U</text><text x="40" y="79">rename it</text><text x="176" y="79">change it</text><text x="22" y="98" style="fill:#91cf80;font-size:13px">D</text><text x="40" y="98">delete it</text><text x="176" y="98">delete it</text><text x="22" y="117" style="fill:#91cf80;font-size:13px">X</text><text x="40" y="117">run an APP</text><text x="176" y="117">run it</text>
+  <rect class="letter-scan" x="14" y="28" width="222" height="18" rx="3" fill="#eed276" fill-opacity=".14"/>
+</svg>
+<h3>Five letters</h3>
+<p>C create, R read, U update, D delete, X run.</p>
+<p>R on a folder lets you look inside and go through it, so a private home is private all the way down.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="sam asks for a file in nibble’s home: the kernel checks R on each folder and stops at the private home">
+  <rect x="10" y="8" width="230" height="24" rx="12" fill="#252631"/>
+  <text x="22" y="24"><tspan style="fill:#80b6c7">sam</tspan> → open nibble’s My Notes</text>
+  <g class="walk w1"><rect x="22" y="44" width="17" height="17" rx="3" fill="#252631"/><path d="M26 55l3 3 6-7" fill="none" stroke="#91cf80" stroke-width="2.5" stroke-linecap="round"/></g><text x="46" y="58">/Hard Disk   R</text><g class="walk w2"><rect x="22" y="68" width="17" height="17" rx="3" fill="#252631"/><path d="M26 79l3 3 6-7" fill="none" stroke="#91cf80" stroke-width="2.5" stroke-linecap="round"/></g><text x="46" y="82">Users   R</text><g class="walk w3"><rect x="22" y="92" width="17" height="17" rx="3" fill="#252631"/><path d="M26 97l7 7m0-7-7 7" stroke="#e03a3e" stroke-width="2.5" stroke-linecap="round"/></g><text x="46" y="106">nibble (private)</text>
+  <text class="walk w3" x="214" y="106" style="text-anchor:end;fill:#e03a3e">denied</text>
+</svg>
+<h3>The kernel checks</h3>
+<p>On every request, the kernel walks the path and needs R on each folder on the way.</p>
+<p>Then it checks the letter for the job: R to open, U to change, D to delete, C to add, X to run.</p>
+</article>
+<article class="card">
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="The extras: the ProDOS lock, admins, run as owner and hashed passwords">
+  <g class="extra e1"><rect x="10" y="8" width="112" height="52" rx="5" fill="#252631"/>
+  <path d="M24 30v-6a8 8 0 0 1 16 0v6" fill="none" stroke="#c9ccd4" stroke-width="3.5"/><rect x="20" y="29" width="24" height="18" rx="3" fill="#eed276"/>
+  <text x="52" y="31">locked</text><text x="52" y="45" style="fill:#8c92ae">no changes</text></g>
+  <g class="extra e2"><rect x="128" y="8" width="112" height="52" rx="5" fill="#252631"/>
+  <path d="M138 44l4-18 8 9 6-12 6 12 8-9 4 18z" fill="#eed276"/>
+  <text x="180" y="31">admins</text><text x="180" y="45" style="fill:#8c92ae">everything</text></g>
+  <g class="extra e3"><rect x="10" y="66" width="112" height="52" rx="5" fill="#252631"/>
+  <circle cx="28" cy="88" r="7" fill="none" stroke="#80b6c7" stroke-width="3.5"/><path d="M34 92l10 10m-4-4 4-4" stroke="#80b6c7" stroke-width="3.5" stroke-linecap="round"/>
+  <text x="52" y="89">run as</text><text x="52" y="103">owner</text></g>
+  <g class="extra e4"><rect x="128" y="66" width="112" height="52" rx="5" fill="#252631"/>
+  <text x="140" y="91" style="fill:#91cf80">#a9f3…</text>
+  <text x="140" y="107" style="fill:#8c92ae">passwords hashed</text></g>
+</svg>
+<h3>The extras</h3>
+<p>Admins and the system itself may do anything. Locked files can’t be changed until they’re unlocked.</p>
+<p>Run-as-owner lets <code>password</code> update the accounts file for you, and passwords are only ever kept salted and hashed.</p>
+</article>
+</div></main><div class="foot"><span>Security · how it works</span><span>30</span></div></section>
+<section class="slide" aria-label="Slide 35"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Filesystem<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-disk"></use></svg></span></div><main style="justify-content:flex-start;padding-top:3vh"><div class="kicker">GSFS · on disk</div><h2 style="font-size:clamp(27px,2.8vw,46px)">Inside a GSFS volume</h2><svg class="diagram" viewBox="0 0 1100 330" role="img" aria-labelledby="disk-title disk-desc" xmlns="http://www.w3.org/2000/svg"><title id="disk-title">GSFS disk structures</title><desc id="disk-desc">Four kilobyte blocks contain a reserved boot block, volume header, free-space bitmap, folders and file data. Folder entries contain metadata and references to the data and resource forks. Forks use runs of blocks and may use overflow blocks.</desc><defs><marker id="arrowhead" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#91b3c4"/></marker></defs>
 <text class="area" x="15" y="28">VOLUME · BLOCKS ARE 4 KB</text>
 <rect class="nodebox" x="15" y="44" width="200" height="75" rx="6"/><text class="title" x="30" y="72">Block 0</text><text class="sub" x="30" y="96">reserved boot block</text>
 <rect class="nodebox" x="230" y="44" width="200" height="75" rx="6"/><text class="title" x="245" y="72">Block 1</text><text class="sub" x="245" y="96">header + root entry</text>
@@ -191,10 +816,140 @@ p,li { font-size:clamp(16px,1.52vw,25px); line-height:1.48; color:var(--muted) }
 <rect class="nodebox" x="685" y="44" width="400" height="75" rx="6"/><text class="title" x="700" y="72">Folders &amp; data</text><text class="sub" x="700" y="96">folder entries, fork data, overflow blocks</text>
 <rect class="kernelbox" x="80" y="205" width="355" height="90" rx="6"/><text class="title" x="95" y="231">Folder entry · 512 bytes</text><text class="sub" x="95" y="255">name · type · owner · access · dates</text><text class="sub" x="95" y="277">data fork and resource fork locations</text>
 <rect class="hardwarebox" x="660" y="205" width="365" height="90" rx="6"/><text class="title" x="675" y="231">Each fork points to block runs</text><text class="sub" x="675" y="255">first four runs stored in the entry</text><text class="sub" x="675" y="277">more runs use overflow blocks</text>
-<path class="wire" d="M880 119 Q880 155 840 155 H300 Q260 155 260 205"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M880 119 Q880 155 840 155 H300 Q260 155 260 205"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M435 250 C510 250 585 250 660 250"/><g class="traveller memory" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M435 250 C510 250 585 250 660 250"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-chip"></use></svg></g></svg><p class="note">Schematic, not to scale. The same filesystem code is shared by the loader, kernel and host disk tool.</p></main><div class="foot"><span>GSFS · on-disk layout</span><span>13</span></div></section>
-<section class="slide" aria-label="Slide 14"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Access<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-colonel"></use></svg></span></div><main><div class="kicker">Users &amp; permissions</div><h2>Files belong to people.</h2><p class="lead">Rights are set for the <strong>owner</strong>, their <strong>group</strong> and <strong>everyone else</strong>.</p><div class="rights"><div class="right"><b>C</b><span>Create</span></div><div class="right"><b>R</b><span>Read</span></div><div class="right"><b>U</b><span>Update</span></div><div class="right"><b>D</b><span>Delete</span></div><div class="right"><b>X</b><span>Execute</span></div></div><p class="caption">The meaning depends on the item: for example, create applies to adding things inside a folder.</p></main><div class="foot"><span>Users &amp; access</span><span>14</span></div></section>
-<section class="slide" aria-label="Slide 15"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Command line<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-console"></use></svg></span></div><main><div class="kicker">The CLI</div><h2>Small tools, working together.</h2><p class="lead">The shell handles the prompt and navigation. Most commands are separate programs on disk.</p><div class="commands"><article><h3>Explore</h3><code>cat &nbsp; type &nbsp; online<br>prefix &nbsp; home</code><p>List, read and move around.</p></article><article><h3>Change</h3><code>create &nbsp; copy &nbsp; move<br>rename &nbsp; delete</code><p>Make and organise files and folders.</p></article><article><h3>Manage</h3><code>tasks &nbsp; user &nbsp; access<br>lock &nbsp; help</code><p>See tasks, permissions and help.</p></article></div></main><div class="foot"><span>Command line · a selection</span><span>15</span></div></section>
-<section class="slide" aria-label="Slide 16"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Live demonstration<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-console"></use></svg></span></div><main><div class="split"><div><div class="kicker">Time to try it</div><h2>Let’s boot<br>the system.</h2><p class="lead">A fresh disk, a new user and a look around the command line.</p><div class="rule"></div><p>Next time: the text toolbox.</p></div><div class="terminal"><div><b>Home ]</b> help</div><div><b>Home ]</b> online</div><div><b>Home ]</b> cat -v</div><div><b>Home ]</b> create "Old Ideas"</div><div><b>Home ]</b> prefix "Old Ideas"</div><div><i>Ctrl-T &nbsp; · &nbsp; task menu</i></div></div></div></main><div class="foot"><span>Episode 01 · live demo</span><span>16</span></div></section>
+<path class="wire" d="M880 119 Q880 155 840 155 H300 Q260 155 260 205"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M880 119 Q880 155 840 155 H300 Q260 155 260 205"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M435 250 C510 250 585 250 660 250"/><g class="traveller memory" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M435 250 C510 250 585 250 660 250"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-chip"></use></svg></g></svg><p class="note">Schematic, not to scale. The same filesystem code is shared by the loader, kernel and host disk tool.</p></main><div class="foot"><span>GSFS · on-disk layout</span><span>35</span></div></section>
+<section class="slide" aria-label="Slide 36"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Command line<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-console"></use></svg></span></div><main><div class="kicker">The CLI</div><h2>Small tools, working together.</h2><p class="lead">The shell handles the prompt and navigation. Most commands are separate programs on disk.</p><div class="commands"><article><h3>Explore</h3><code>cat &nbsp; type &nbsp; online<br>prefix &nbsp; home</code><p>List, read and move around.</p></article><article><h3>Change</h3><code>create &nbsp; copy &nbsp; move<br>rename &nbsp; delete</code><p>Make and organise files and folders.</p></article><article><h3>Manage</h3><code>tasks &nbsp; user &nbsp; access<br>lock &nbsp; help</code><p>See tasks, permissions and help.</p></article></div></main><div class="foot"><span>Command line · a selection</span><span>36</span></div></section>
+<section class="slide" aria-label="Slide 37"><div class="top"><span class="brand"><img src="../docs/designs/01-badge.svg" alt="">GS/OS 64</span><span>Live demonstration<svg class="retro-buddy" aria-hidden="true"><use href="#sprite-console"></use></svg></span></div><main><div class="split"><div><div class="kicker">Time to try it</div><h2>Let’s boot<br>the system.</h2><p class="lead">A fresh disk, a new user and a look around the command line.</p><div class="rule"></div><p>Next time: the text toolbox.</p></div><div class="terminal"><div><b>Home ]</b> help</div><div><b>Home ]</b> online</div><div><b>Home ]</b> cat -v</div><div><b>Home ]</b> create "Old Ideas"</div><div><b>Home ]</b> prefix "Old Ideas"</div><div><i>Ctrl-T &nbsp; · &nbsp; task menu</i></div></div></div></main><div class="foot"><span>Episode 01 · live demo</span><span>37</span></div></section>
 <nav class="controls" aria-label="Slide controls"><button onclick="go(-1)" aria-label="Previous slide">←</button> <button onclick="go(1)" aria-label="Next slide">→</button> <button onclick="document.documentElement.requestFullscreen?.()">Fullscreen</button></nav>
-<script>document.querySelectorAll('.flow-tools button').forEach(button=>button.addEventListener('click',()=>{const choice=button.dataset.path;document.querySelectorAll('.flow-tools button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));document.querySelectorAll('#architecture-diagram .traveller').forEach(path=>path.classList.toggle('off',choice!=='all'&&!path.classList.contains(choice)))}));let n=0;const slides=[...document.querySelectorAll('.slide')];function show(){slides.forEach((s,i)=>s.classList.toggle('active',i===n));history.replaceState(null,'','#'+(n+1))}function go(d){n=Math.max(0,Math.min(slides.length-1,n+d));show()}onkeydown=e=>{if(e.target && e.target.tagName === "BUTTON")return;if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();go(1)}if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();go(-1)}if(e.key==='Home'){n=0;show()}if(e.key==='End'){n=slides.length-1;show()}};let start=parseInt(location.hash.slice(1));if(start>=1&&start<=slides.length)n=start-1;show();</script>
+<script>
+// Build step-through slides (the Apple II history, the machine, startup):
+// each card gets its own step and slide number, counting on from data-first.
+document.querySelectorAll('.slide.history').forEach(historySlide => {
+  const historyPanels = Array.from(historySlide.querySelectorAll('.card'));
+  const first = Number(historySlide.dataset.first || 3);
+  const historySteps = document.createDocumentFragment();
+  historyPanels.forEach((_, currentIndex) => {
+    const step = historySlide.cloneNode(true);
+    const slideNumber = first + currentIndex;
+    step.setAttribute('aria-label', 'Slide ' + slideNumber);
+    step.querySelector('.foot span:last-child').textContent = String(slideNumber).padStart(2, '0');
+    step.querySelectorAll('.card').forEach((panel, index) => {
+      if (index === currentIndex) panel.setAttribute('aria-current', 'step');
+      panel.classList.toggle('previous', index === currentIndex - 1);   // shrinks as the next grows
+      panel.classList.toggle('upcoming', index > currentIndex);
+    });
+    historySteps.append(step);
+  });
+  historySlide.replaceWith(historySteps);
+});
+document.querySelectorAll('.flow-tools button').forEach(button=>button.addEventListener('click',()=>{const choice=button.dataset.path;document.querySelectorAll('.flow-tools button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));document.querySelectorAll('#architecture-diagram .traveller').forEach(path=>path.classList.toggle('off',choice!=='all'&&!path.classList.contains(choice)))}));let n=0;const slides=[...document.querySelectorAll('.slide')];function show(){slides.forEach((s,i)=>s.classList.toggle('active',i===n));history.replaceState(null,'','#'+(n+1))}function go(d){n=Math.max(0,Math.min(slides.length-1,n+d));show()}onkeydown=e=>{if(e.target && e.target.tagName === "BUTTON")return;if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();go(1)}if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();go(-1)}if(e.key==='Home'){n=0;show()}if(e.key==='End'){n=slides.length-1;show()}};let start=parseInt(location.hash.slice(1));if(start>=1&&start<=slides.length)n=start-1;show();
+// Slide 23: one request down to the disk and the data back up, a stage at a time.
+(function () {
+  const svg = document.querySelector('.diagram.journey');
+  if (!svg) return;
+  const slide = svg.closest('.slide');
+  const token = svg.querySelector('.token');
+  const cap = slide.querySelector('.journey-caption p');
+  const num = slide.querySelector('.journey-step');
+  const box = id => svg.querySelector('[data-stage="' + id + '"]');
+  // where each stage's token sits, and the corners between them
+  const P = { shell:[204,82], type:[434,82], libgs:[664,82], kernel:[894,232], gsfs:[664,232],
+              driver:[434,232], disk:[434,358], term:[1054,82] };
+  const via = { 'libgs>kernel':[[705,82],[705,232]], 'kernel>libgs':[[705,232],[705,82]], 'type>term':[[434,30],[1054,30]] };
+  const T = (n, text) => ({ n, text });
+  const legs = [
+    ['shell', T(1, 'I type <code>type "Read Me"</code>. The shell finds <code>type</code> in System/Commands and starts it as a new program.'), 'req'],
+    ['type', T(2, '<code>type</code> asks to open the file with <code>gs_open</code>, then to read it with <code>gs_read</code>.'), 'req'],
+    ['libgs', T(3, 'libgs turns each into a system call: the call’s number goes in a register, and <code>svc #0</code> hands over to the kernel.'), 'req'],
+    ['kernel', T(4, 'The kernel walks the path, folder by folder, and checks I’m allowed to read each one, and the file.'), 'req'],
+    ['gsfs', T(5, 'GSFS finds the file’s entry and the runs of blocks that hold its data fork.'), 'req'],
+    ['driver', T(6, 'The disk driver asks the virtual disk for those blocks.'), 'req'],
+    ['disk', T(7, 'QEMU reads them from the disk image, a file on my Mac.'), 'data'],
+    ['driver', null, 'data'], ['gsfs', null, 'data'],
+    ['kernel', T('↑', 'The data comes back up the same way, and the kernel copies it into <code>type</code>’s own memory.'), 'data'],
+    ['libgs', null, 'data'], ['type', null, 'data'],
+    ['term', T(8, '<code>type</code> writes it out, and the text appears in the terminal.'), 'data'],
+  ];
+  const MOVE = 0.75, STAY = 2.4, QUICK = 0.35, END = 3;
+  // build a timeline: [start, end, from, to, leg]
+  const plan = []; let t = 0;
+  for (let i = 0; i < legs.length; i++) {
+    const [id, text] = legs[i];
+    if (i) { const prev = legs[i - 1][0]; plan.push({ kind:'move', t0:t, t1:t + MOVE, a:prev, b:id, leg:legs[i] }); t += MOVE; }
+    const stay = text ? STAY : QUICK;
+    plan.push({ kind:'stay', t0:t, t1:t + stay, a:id, leg:legs[i] }); t += stay;
+  }
+  const total = t + END;
+  const pts = (a, b) => [P[a], ...(via[a + '>' + b] || []), P[b]];
+  function along(list, f) {
+    let len = 0; const seg = [];
+    for (let i = 1; i < list.length; i++) { const d = Math.hypot(list[i][0] - list[i-1][0], list[i][1] - list[i-1][1]); seg.push(d); len += d; }
+    let want = len * f;
+    for (let i = 0; i < seg.length; i++) {
+      if (want <= seg[i] || i === seg.length - 1) { const k = seg[i] ? want / seg[i] : 0;
+        return [list[i][0] + (list[i+1][0] - list[i][0]) * k, list[i][1] + (list[i+1][1] - list[i][1]) * k]; }
+      want -= seg[i];
+    }
+  }
+  let started = null, shown = '';
+  function frame(now) {
+    if (!slide.classList.contains('active')) { started = null; requestAnimationFrame(frame); return; }
+    if (started === null) started = now;
+    let s = ((now - started) / 1000) % total;
+    const step = plan.find(p => s >= p.t0 && s < p.t1) || plan[plan.length - 1];
+    let xy;
+    if (step.kind === 'move') { const f = (s - step.t0) / MOVE; xy = along(pts(step.a, step.b), f < .5 ? 2*f*f : 1 - Math.pow(-2*f + 2, 2) / 2); }
+    else xy = P[step.a];
+    token.setAttribute('transform', 'translate(' + xy[0].toFixed(1) + ' ' + xy[1].toFixed(1) + ')');
+    token.classList.toggle('data', step.leg[2] === 'data');
+    svg.querySelectorAll('[data-stage]').forEach(b => b.classList.toggle('lit', step.kind === 'stay' && b.dataset.stage === step.a));
+    // the caption: the latest one reached
+    let text = null; for (const p of plan) { if (p.t0 > s) break; if (p.kind === 'stay' && p.leg[1]) text = p.leg[1]; }
+    if (text && text.text !== shown) { shown = text.text; cap.innerHTML = text.text; num.textContent = text.n;
+      cap.parentElement.classList.remove('fresh'); void cap.offsetWidth; cap.parentElement.classList.add('fresh'); }
+    requestAnimationFrame(frame);
+  }
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) requestAnimationFrame(frame);
+})();
+
+// Slide 20: a guided tour of the layers, a part at a time.
+(function () {
+  const svg = document.querySelector('.diagram.tour');
+  if (!svg) return;
+  const slide = svg.closest('.slide');
+  const cap = slide.querySelector('.tour-caption p');
+  const num = slide.querySelector('.tour-caption .journey-step');
+  const stops = [
+    [['user'], 'Every program runs in user space, each in its own protected memory: init, login, the shell, and commands like <code>type</code>. If one crashes, nothing else is hurt.'],
+    [['libgs'], 'Programs never touch the hardware. They call libgs, the C library, which turns each request into a system call.'],
+    [['kernelzone', 'dispatch'], '<code>svc #0</code> hands over to the kernel, which runs with full privileges. Its dispatcher reads the call’s number and passes the job on.'],
+    [['process'], 'Process and scheduler: starts programs, and shares the processor between them, switching on every tick of the timer.'],
+    [['memory'], 'The memory manager hands out memory a page at a time, and gives each program its own address space, so one can’t touch another’s.'],
+    [['files'], 'Files and access: opens files on a program’s behalf, and checks who may do what.'],
+    [['gsfs'], 'GSFS knows how the disk is laid out. The drivers talk to the virtual disk and the serial line.'],
+    [['qemu', 'hw'], 'And under it all, QEMU plays the hardware: an ARM processor with its timer, memory, a virtual disk and a serial terminal.'],
+  ];
+  const STAY = 4.2, END = 4;
+  const total = stops.length * STAY + END;
+  const all = [...svg.querySelectorAll('[data-part]')];
+  let started = null, shown = -1;
+  function frame(now) {
+    if (!slide.classList.contains('active')) { started = null; shown = -1; requestAnimationFrame(frame); return; }
+    if (started === null) started = now;
+    const s = ((now - started) / 1000) % total;
+    const k = Math.min(stops.length - 1, Math.floor(s / STAY));
+    const done = s >= stops.length * STAY;                 // the whole picture, for a moment
+    const seen = new Set(), lit = new Set(stops[k][0]);
+    for (let i = 0; i <= k; i++) stops[i][0].forEach(p => seen.add(p));
+    all.forEach(el => {
+      const p = el.dataset.part;
+      el.classList.toggle('lit', !done && lit.has(p));
+      el.classList.toggle('waiting', !done && !seen.has(p));
+    });
+    if (k !== shown) { shown = k; cap.innerHTML = stops[k][1]; num.textContent = k + 1;
+      cap.parentElement.classList.remove('fresh'); void cap.offsetWidth; cap.parentElement.classList.add('fresh'); }
+    requestAnimationFrame(frame);
+  }
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) requestAnimationFrame(frame);
+})();
+</script>
 </body></html>
