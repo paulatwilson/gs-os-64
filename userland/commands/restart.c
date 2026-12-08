@@ -1,7 +1,7 @@
 /* restart: restart the computer. Programs are asked to quit first,
  * so they can save; if one says Cancel, the computer carries on.
  *
- *   restart        ask programs to quit, then restart
+ *   restart        are you sure? (Y), then ask programs to quit and restart
  *   restart -f     force: restart at once, asking nothing (if other
  *                  people's programs are running, Y to confirm first)
  *
@@ -62,6 +62,16 @@ int main(int argc, char **argv)
             }
         }
     } else {
+        /* Are you sure? Asked before anything is asked to quit. */
+        printf(C_YELLOW "  Restart now? Y to restart, any other key to stop: " C_RESET);
+        int k;
+        while ((k = gs_read_key(1000)) == GS_ERR_NO_KEY)
+            ;
+        printf("\n");
+        if (k != 'y' && k != 'Y') {
+            printf("  Not restarting.\n");
+            return 1;
+        }
         char who[64];
         if (gs_quit_programs(true, who, sizeof(who)) == GS_ERR_QUIT) {
             printf(C_RED "  Restart cancelled by %s." C_RESET "\n", who);

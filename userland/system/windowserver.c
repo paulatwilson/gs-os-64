@@ -3595,6 +3595,10 @@ static void window_letter(const struct gs_message *m, u32 kind)
             tell_login(LOGIN_RESTART);
         else if (e.how == WS_END_SHUT_DOWN)
             tell_login(LOGIN_SHUT_DOWN);
+        else if (e.how == WS_END_RESTART_SURE)
+            tell_login(LOGIN_RESTART_SURE);
+        else if (e.how == WS_END_SHUT_DOWN_SURE)
+            tell_login(LOGIN_SHUT_DOWN_SURE);
         return;
     }
     if (kind == WINDOWSERVER_SETTINGS || kind == WINDOWSERVER_SAVER_NOW) {

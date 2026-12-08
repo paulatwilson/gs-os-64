@@ -60,6 +60,14 @@
  * WINDOWSERVER_UNLOCKED to the window server. */
 #define LOGIN_UNLOCK         14
 
+/* Restart and Shut Down on the desktop ask first (Paul, 8 Dec 2026).
+ * The window server posts LOGIN_RESTART or LOGIN_SHUT_DOWN; in a session
+ * login doesn't act on those, it starts System/endsession as the person,
+ * which asks "Are you sure?". Only once they say yes does the window
+ * server post one of these, and login goes ahead. */
+#define LOGIN_RESTART_SURE   15
+#define LOGIN_SHUT_DOWN_SURE 16
+
 struct login_message {
     u32  kind;                     /* LOGIN_... */
     char name[32];                 /* LOGIN_CHECK */

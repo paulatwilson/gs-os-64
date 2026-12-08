@@ -127,6 +127,10 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WS_END_LOG_OUT    0
 #define WS_END_RESTART    1
 #define WS_END_SHUT_DOWN  2
+/* Restart and Shut Down are asked about first (System/endsession, which
+ * sends these once you say yes; loginwindow.h, LOGIN_RESTART_SURE). */
+#define WS_END_RESTART_SURE    3
+#define WS_END_SHUT_DOWN_SURE  4
 struct ws_end_session {
     u32 kind;                          /* WINDOWSERVER_END_SESSION */
     u32 how;                           /* WS_END_... */

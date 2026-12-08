@@ -728,7 +728,31 @@ static void unlock(const struct account *a, struct login_message *l)
 /* Letters during a session: the desktop's badge menu (from the window
  * server), and the screen saver's password. Returns true to end the
  * session. */
-static bool session_letters(const struct account *a)
+static int asker = -1;                 /* System/endsession, while it asks */
+
+/* Restart or Shut Down from the desktop: ask the person first, with
+ * System/endsession, as them and on the desktop. Not twice at once. */
+static void ask_end(bool restart, const char *root, struct gs_identity *who)
+{
+    struct gs_task_info list[32];
+    if (asker >= 0) {
+        if (running(asker, list, gs_tasks(list, 32)))
+            return;
+        gs_wait(asker);
+    }
+    char path[400];
+    char *args[] = { "endsession", restart ? "restart" : "shutdown", NULL };
+    path_join(path, sizeof(path), root, "System/endsession");
+    u32 was = who->console;
+    who->console = GS_CONSOLE_DESKTOP;
+    asker = gs_spawn_as(path, 2, args, who);
+    who->console = was;
+    if (asker < 0)
+        printf(C_RED "  Couldn't ask about %s: %s" C_RESET "\n",
+               restart ? "restarting" : "shutting down", gs_error_text(asker));
+}
+
+static bool session_letters(const struct account *a, const char *root, struct gs_identity *who)
 {
     struct gs_message m;
     bool end = false;
@@ -743,7 +767,15 @@ static bool session_letters(const struct account *a)
             unlock(a, &l);
             continue;
         }
-        if (l.kind != LOGIN_LOG_OUT && l.kind != LOGIN_RESTART && l.kind != LOGIN_SHUT_DOWN)
+        if (l.kind == LOGIN_RESTART || l.kind == LOGIN_SHUT_DOWN) {
+            ask_end(l.kind == LOGIN_RESTART, root, who);    /* yes comes back as _SURE */
+            continue;
+        }
+        if (l.kind == LOGIN_RESTART_SURE)
+            l.kind = LOGIN_RESTART;
+        else if (l.kind == LOGIN_SHUT_DOWN_SURE)
+            l.kind = LOGIN_SHUT_DOWN;
+        else if (l.kind != LOGIN_LOG_OUT)
             continue;
         /* Ask the session's programs first, as the shell's logout does,
          * so a program with unsaved work can ask "Save changes?" (its
@@ -961,7 +993,7 @@ static void session(struct account *a, int index, int count)
             note_terms(open);
             hand_windows(root, &who); /* any not handed yet, or GS/Term again if it ended */
         }
-        if (session_letters(a))
+        if (session_letters(a, root, &who))
             logout = true;
         if (logout || !left)
             break;
@@ -995,6 +1027,10 @@ static void session(struct account *a, int index, int count)
     gsterm_failures = 0;
     gsterm_cli = false;
     stop_all(&a->uid);
+    if (asker >= 0) {                  /* stopped with the rest, if still asking */
+        gs_wait(asker);
+        asker = -1;
+    }
     reopen_file[0] = '\0';
     if (screen_on)
         tell_desktop(NULL, NULL);

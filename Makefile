@@ -182,7 +182,7 @@ $(TINKER_LIBS)/libtinker: $(TINKER_RUNTIME_OBJS)
 	@for o in $^; do $(OBJCOPY) --strip-debug $$o $(TINKER_LIBS)/runtime/$$(basename $$o); done
 	$(AR) rcs $@ $(TINKER_LIBS)/runtime/*
 
-SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver
+SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver endsession
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 # Screen savers: each is saver.c (shared) and a file of its own, whose
@@ -345,6 +345,7 @@ $(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinke
 	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/scrapserver System/Scrap SYS
+	@$(MKVOL) add $@ $(BUILD)/programs/endsession System/endsession SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/gsterm System/gsterm SYS
 	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
 	@# The system log (docs/system-log-spec.md): logkeeper keeps it in
