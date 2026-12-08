@@ -449,9 +449,11 @@ Shown at start, 448 by 272, drawn at 2×:
 
 **"Tiptoe Heist"**, our own tune: A minor, 150 BPM, 16 bars, looping. Bars 1 to 8 creep, bars 9 to 16 run.
 
+**Reworked (8 Dec 2026, Paul: "the same treatment" as Rex and Oceanus).** Now a MIDI file, `disk/ratbags/music/Theme.mid` (`Music/Theme.mid` in the package), played by Music Shop (music-shop-spec, "Songs"); open it in any MIDI program to change it. The creep, over Am Am Dm E, Am Am F E: the tiptoe motif kept as the hook, short and staccato, a counter-melody (flute) holding under it and answering in its gaps, offbeat piano stabs for the chords, a walking staccato bass, and rim clicks on 2 and 4. The run, over F G Am Am, Dm E Am E: the lead higher, the bass driving in eighths, snare and a crash, rolls into each half. A mouse squeaks in two gaps (Bird Tweet), and a riser (Helicopter) leads into the run. The jingles and effects below stay on the game's own chip (`apps/common/chiptune.h`); the theme's playing and holding is `apps/common/theme.h`, shared with Rex Rocket and Oceanus. P now holds the theme and carries on from there; being caught, clearing a house and M still start it from the top. The chip layout and tune tables below are the first build's, kept for reference.
+
 Chip memory: 25% pulse at `$1000`, triangle at `$1100`, 50% pulse at `$1200` (256 bytes each), noise at `$2000` (4 KB). No byte may be 0. Oscillators 0 to 3 play the music and 4 to 6 the effects, so effects never cut the tune. `$E1` = `(7 - 1) * 2`. Work out frequencies as Solitaire's `voice_note()` does. Hats: noise, 30 ms ticks (pitch 1) and 90 ms snares (pitch 2, lower rate).
 
-When things play: theme on the load screen and (if Music is on) in play; `start` jingle as a house begins; `cheese`, `gnaw`, `trap`, `bury`, `zap`, `fall`, `respawn` as they happen; `vent` at the last wedge; on being caught the music stops and `caught` plays; on clearing, the music stops and the `clear` jingle plays; `over` at game over. When the window goes behind, call `gs_sound_quiet()`.
+When things play: theme on the load screen and (if Music is on) in play; `start` jingle as a house begins; `cheese`, `gnaw`, `trap`, `bury`, `zap`, `fall`, `respawn` as they happen; `vent` at the last wedge; on being caught the music stops and `caught` plays; on clearing, the music stops and the `clear` jingle plays; `over` at game over. When the window goes behind, the effects stop and the theme is held (8 Dec 2026; it was `gs_sound_quiet()`).
 
 ```c
 #define RB_TICK_MS 100        /* a sixteenth at 150 BPM */

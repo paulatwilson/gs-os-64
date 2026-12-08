@@ -8,7 +8,9 @@
  *   - an Ensoniq 5503 chip of its own (ensoniq.h): registers, memory and
  *     a volume, as a IIgs program writes them through the Sound GLU;
  *   - Apple II speaker clicks;
- *   - WAV files (16-bit PCM, mono or stereo, any rate).
+ *   - WAV files (16-bit PCM, mono or stereo, any rate);
+ *   - a song: a MIDI file, played with General MIDI's instruments on a
+ *     chip of the song's own (gmsynth.h; Paul's choice, 8 Dec 2026).
  * A program's chip and sounds go when it ends. The server mixes in 20 ms
  * pieces, keeping about 120 ms ready, at 48,000 samples a second, stereo.
  *
@@ -40,6 +42,14 @@ int gs_sound_clicks(const u32 (*runs)[2], int n, bool more);
 int gs_sound_quiet(void);
 /* gs_play_sound(path, &ms) in gs.h plays a WAV file through the server
  * too, and says how long it lasts. */
+/* A song: a MIDI file (midi.h), checked here, so a bad one is this
+ * program's error. One a program at a time: a new one takes over. With
+ * `loop` it goes round for ever (between its loopStart and loopEnd
+ * markers, if it has them); otherwise it plays once. Its own chip, so the
+ * program's chip sounds play alongside it. */
+int gs_play_song(const char *path, bool loop);
+int gs_song_pause(bool paused);         /* held where it is, or on again */
+int gs_song_stop(void);
 
 /* ---- The letters (only libgs and the server use these) ---- */
 
@@ -51,6 +61,10 @@ int gs_sound_quiet(void);
 #define SOUND_CLICKS        4    /* arg: 1 more to come. data: `count` runs, two u32 each: gap, count */
 #define SOUND_WAV           5    /* arg: a share holding the WAV file, given read-only */
 #define SOUND_QUIET         6
+#define SOUND_SONG          7    /* arg: a share holding the MIDI file, given read-only;
+                                    count: its length; data[0]: 1 to loop */
+#define SOUND_SONG_PAUSE    8    /* arg: 1 held, 0 on again */
+#define SOUND_SONG_STOP     9
 
 #define SOUND_LETTER_DATA  (GS_MESSAGE_MAX - 12)
 #define SOUND_CHIP_PAIRS   (SOUND_LETTER_DATA / 2)

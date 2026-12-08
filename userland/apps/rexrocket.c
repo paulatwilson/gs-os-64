@@ -14,6 +14,7 @@
 #include "math.h"
 #include "keyboard.h"
 #include "common/chiptune.h"
+#include "common/theme.h"
 #include "rexrocket/score.h"
 #include "rexrocket/times.h"           /* TEMPORARY: -DREX_TIMES only */
 
@@ -368,6 +369,7 @@ static void start_level(void)
     cam_x = clampi((rex.x >> 8) - VW / 2, 0, map_w * T > VW ? map_w * T - VW : 0);
     cam_y = clampi((rex.y >> 8) - PLAY_H / 2, 0, map_h * T > PLAY_H ? map_h * T - PLAY_H : 0);
     chip_silence();
+    theme_stop();                        /* each level: the theme from the top */
     JINGLE(start);
     if (level == LEVELS)
         SAY("DOCTOR SPROCKET! YOUR LEASE IS UP.", "KNOCK KNOCK.");
@@ -2364,14 +2366,9 @@ int main(void)
     }
     level = 1;
     theme = 0;
-    static const struct chip_part tune[] = {
-        {rr_lead, CHIP_COUNT(rr_lead), 0, 72, 0, 0, 0},
-        {rr_bass, CHIP_COUNT(rr_bass), 2, 104, 0, 0, 0},
-        {rr_stabs, CHIP_COUNT(rr_stabs), 1, 26, 0, 0, 0},
-        {rr_drums, CHIP_COUNT(rr_drums), 3, 40, 0, 0, 0},
-    };
     chip_start();
-    chip_tune(tune, CHIP_COUNT(tune), RR_TICK_MS);
+    chip_tune(NULL, 0, RR_TICK_MS);      /* no parts: the jingles' tick */
+    theme_start("Rex Rocket");          /* the theme: Music/Theme.mid (common/theme.h) */
 
     /* Frames as fast as the screen takes them (tb_want_frames); the game
      * still steps 60 times a second by real time, however many frames
@@ -2413,7 +2410,8 @@ int main(void)
         last = now;
         if (tb_window_background(window)) {
             if (!background) {
-                gs_sound_quiet();
+                chip_silence();          /* the effects stop; the theme is held */
+                theme_wanted(false);
                 background = true;
             }
             continue;
@@ -2433,8 +2431,9 @@ int main(void)
                     step();
             }
             RT_ADD(RT_STEPS);
-            chip_tick(now, music && (scene == PLAY || scene == TITLE));
+            chip_tick(now, false);
         }
+        theme_wanted(music && !paused && (scene == PLAY || scene == TITLE));
         tb_redraw_window(window);
     }
     gs_sound_quiet();

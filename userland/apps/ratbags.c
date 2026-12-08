@@ -686,7 +686,8 @@ static void input(int k)
     if (k == 'p' && scene == RAID) {
         paused = !paused;
         command_key = 0;
-        silence();
+        chip_silence();
+        theme_wanted(!paused && music);  /* held while paused, then on from there */
         return;
     }
     if (paused)
@@ -776,8 +777,8 @@ int main(void)
         last = now;
         if (tb_window_background(window)) {
             if (!background) {
-                silence();
-                gs_sound_quiet();
+                chip_silence();          /* the effects stop; the theme is held */
+                theme_wanted(false);
                 command_key = 0;
                 background = true;
             }

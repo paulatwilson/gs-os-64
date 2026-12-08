@@ -191,11 +191,11 @@ KEYBOARDS := $(wildcard disk/keyboards/*.json)
 # System/Icons; each app gets its own as the hidden Icon in its package.
 ICONS := $(wildcard disk/icons/*.svg) disk/icons/standard.txt
 
-$(BUILD)/user/userland/apps/ratbags.c.o: $(wildcard userland/apps/ratbags/*.h)
-$(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h)
+$(BUILD)/user/userland/apps/ratbags.c.o: $(wildcard userland/apps/ratbags/*.h) $(wildcard userland/apps/common/*.h)
+$(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+$(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
          $(BUILD)/sounds/Startup.wav $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -320,12 +320,19 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@$(MKVOL) app $@ Apps/Games/Solitaire $(BUILD)/programs/solitaire solitaire solitaire "Klondike, with four retro computers as the suits"
 	@$(MKVOL) app $@ Apps/Games/Ratbags $(BUILD)/programs/ratbags ratbags ratbags "A cheese heist in six houses"
 	@$(MKVOL) icon $@ Apps/Games/Ratbags docs/designs/ratbags-icon.svg
+	@$(MKVOL) folder $@ Apps/Games/Ratbags/Music
+	@$(MKVOL) add $@ disk/ratbags/music/Theme.mid Apps/Games/Ratbags/Music/Theme.mid MIDI
 	@$(MKVOL) folder $@ Apps/Games/Ratbags/Houses
 	@for f in disk/ratbags/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Houses/$${f##*/}" TXT || exit 1; done
 	@$(MKVOL) app $@ Apps/Games/Oceanus $(BUILD)/programs/oceanus oceanus oceanus "A colony on Titan"
 	@$(MKVOL) icon $@ Apps/Games/Oceanus docs/designs/oceanus-icon.svg
+	@# Its theme: a MIDI file, which Music Shop plays.
+	@$(MKVOL) folder $@ Apps/Games/Oceanus/Music
+	@$(MKVOL) add $@ disk/oceanus/music/Theme.mid Apps/Games/Oceanus/Music/Theme.mid MIDI
 	@$(MKVOL) app $@ "Apps/Games/Rex Rocket" $(BUILD)/programs/rexrocket rexrocket rexrocket "Run and gun through Neon City"
 	@$(MKVOL) icon $@ "Apps/Games/Rex Rocket" docs/designs/rexrocket-icon.svg
+	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Music"
+	@$(MKVOL) add $@ disk/rexrocket/music/Theme.mid "Apps/Games/Rex Rocket/Music/Theme.mid" MIDI
 	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Levels"
 	@for f in disk/rexrocket/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Levels/$${f##*/}" TXT || exit 1; done
 	@# Its pictures: SVGs drawn by tools/rexrocket/sprites.py, in the game's units.

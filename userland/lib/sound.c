@@ -18,6 +18,7 @@
 
 #include "gs.h"
 #include "musicshop.h"
+#include "midi.h"
 
 #define WAV_MAX (GS_SOUND_MAX + 64 * 1024)   /* the samples, plus room for other chunks */
 
@@ -149,6 +150,51 @@ int gs_sound_quiet(void)
     return post(SOUND_QUIET, 0, 0, NULL, 0);
 }
 
+/* A file read into a new share: its number (or an error) and how much
+ * was read. */
+static int read_into_share(const char *path, u64 most, u8 **file, u64 *got)
+{
+    struct gs_file_info info;
+    int err = gs_info(path, &info);
+    if (err)
+        return err;
+    if (info.size > most)
+        return GS_ERR_TOO_BIG;
+    struct gs_share_info share;
+    int number = gs_share_make(info.size ? info.size : 1, &share);
+    if (number < 0)
+        return number;
+    *file = (u8 *)(usize)share.address;
+    int fd = gs_open(path, GS_OPEN_READ, NULL);
+    if (fd < 0) {
+        gs_share_drop(number);
+        return fd;
+    }
+    *got = 0;
+    while (*got < info.size) {
+        i64 n = gs_read(fd, *file + *got, info.size - *got);
+        if (n <= 0)
+            break;
+        *got += (u64)n;
+    }
+    gs_close(fd);
+    return number;
+}
+
+/* The share given to the server read-only, and the letter posted. */
+static int hand_over(int number, u32 kind, u64 got, const void *data, u32 bytes)
+{
+    int server = gs_box_owner(MUSICSHOP_BOX);
+    for (int tries = 0; server < 0 && gs_uptime() < 60000 && tries < 50; tries++) {
+        gs_sleep(20);                           /* start-up: it's on its way */
+        server = gs_box_owner(MUSICSHOP_BOX);
+    }
+    int err = server < 0 ? GS_ERR_NOT_FOUND : gs_share_give(number, server, GS_SHARE_READ_ONLY);
+    if (!err)
+        err = post(kind, (u32)number, (u32)got, data, bytes);
+    return err;
+}
+
 /* A WAV file: read into a share, checked here (so a bad file is reported
  * to its program), and the share given to the server, which plays it and
  * lets go of it. */
@@ -156,46 +202,47 @@ int gs_play_sound(const char *path, u64 *ms)
 {
     if (ms)
         *ms = 0;
-    struct gs_file_info info;
-    int err = gs_info(path, &info);
-    if (err)
-        return err;
-    if (info.size > WAV_MAX)
-        return GS_ERR_TOO_BIG;
-    struct gs_share_info share;
-    int number = gs_share_make(info.size ? info.size : 1, &share);
+    u8 *file;
+    u64 got;
+    int number = read_into_share(path, WAV_MAX, &file, &got);
     if (number < 0)
         return number;
-    u8 *file = (u8 *)(usize)share.address;
-    int fd = gs_open(path, GS_OPEN_READ, NULL);
-    if (fd < 0) {
-        gs_share_drop(number);
-        return fd;
-    }
-    u64 got = 0;
-    while (got < info.size) {
-        i64 n = gs_read(fd, file + got, info.size - got);
-        if (n <= 0)
-            break;
-        got += (u64)n;
-    }
-    gs_close(fd);
-
     const u8 *samples;
     u32 bytes, rate, channels;
-    err = gs_wav_parse(file, got, &samples, &bytes, &rate, &channels);
+    int err = gs_wav_parse(file, got, &samples, &bytes, &rate, &channels);
     if (!err) {
-        int server = gs_box_owner(MUSICSHOP_BOX);
-        for (int tries = 0; server < 0 && gs_uptime() < 60000 && tries < 50; tries++) {
-            gs_sleep(20);                       /* start-up: it's on its way */
-            server = gs_box_owner(MUSICSHOP_BOX);
-        }
-        err = server < 0 ? GS_ERR_NOT_FOUND : gs_share_give(number, server, GS_SHARE_READ_ONLY);
-        if (!err)
-            err = post(SOUND_WAV, (u32)number, (u32)got, NULL, 0);
+        err = hand_over(number, SOUND_WAV, got, NULL, 0);
         if (!err && ms)
             *ms = (u64)bytes * 1000 / ((u64)rate * channels * 2);
     }
     gs_share_drop(number);                      /* the server keeps its own hold */
     return err;
+}
+
+/* A song, the same way: checked here, read again by the server. */
+int gs_play_song(const char *path, bool loop)
+{
+    u8 *file;
+    u64 got;
+    int number = read_into_share(path, GS_MIDI_MAX_FILE, &file, &got);
+    if (number < 0)
+        return number;
+    struct gs_midi m = { 0 };                   /* no events: checked and counted only */
+    int err = gs_midi_parse(file, got, &m);
+    if (!err) {
+        u8 looping = loop;
+        err = hand_over(number, SOUND_SONG, got, &looping, 1);
+    }
+    gs_share_drop(number);
+    return err;
+}
+
+int gs_song_pause(bool paused)
+{
+    return post(SOUND_SONG_PAUSE, paused, 0, NULL, 0);
+}
+
+int gs_song_stop(void)
+{
+    return post(SOUND_SONG_STOP, 0, 0, NULL, 0);
 }

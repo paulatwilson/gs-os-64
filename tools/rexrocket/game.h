@@ -98,6 +98,9 @@ int gs_sound_chip(const u8 (*pairs)[2], int count, bool set_only) { (void)pairs,
 int gs_sound_chip_memory(u32 at, const u8 *bytes, int n) { (void)at, (void)bytes, (void)n; return 0; }
 int gs_sound_chip_volume(int volume) { (void)volume; return 0; }
 int gs_sound_quiet(void) { return 0; }
+int gs_play_song(const char *path, bool loop) { (void)path, (void)loop; return 0; }
+int gs_song_pause(bool paused) { (void)paused; return 0; }
+int gs_song_stop(void) { return 0; }
 int gs_display_size(struct gs_screen_info *info) { (void)info; abort(); }
 
 /* ---- Stand-ins for the Toolbox ---- */

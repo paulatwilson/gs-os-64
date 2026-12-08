@@ -7,13 +7,19 @@
  * pieces of 20 ms, stereo at 48,000 a second, and handed to the kernel
  * with GS_SOUND_MORE, keeping about AHEAD ms waiting so there's no gap.
  * A client goes when its program ends (a bell from GS_BELL_ON_END).
+ * A client may also have a song: a MIDI file played with General MIDI's
+ * instruments, on a chip of the song's own (gmsynth.h). Each 20 ms piece
+ * moves it on a millisecond at a time, so its notes land to the ms.
  *
  * The chip and speaker came from GS/Term, which used to make GS/BASIC's
  * sound from escape codes in its output; that route is gone. */
 
 #include "gs.h"
+#include "math.h"
 #include "musicshop.h"
 #include "ensoniq.h"
+#include "midi.h"
+#include "gmsynth.h"
 
 #define RATE        48000
 #define PIECE       (RATE / 50)                /* 20 ms */
@@ -47,6 +53,8 @@ struct client {
         float level, in, out;                  /* where it's pushed, and where it is */
     } spk;
     struct wav wavs[WAVS];
+    struct gm_song *song;                      /* NULL when none */
+    bool song_held;                            /* paused */
 };
 
 static struct client clients[CLIENTS];
@@ -77,8 +85,19 @@ static void wav_stop(struct wav *w)
     memset(w, 0, sizeof(*w));
 }
 
+static void song_stop(struct client *c)
+{
+    if (c->song) {
+        free(c->song->midi.events);
+        free(c->song);
+        c->song = NULL;
+    }
+    c->song_held = false;
+}
+
 static void client_quiet(struct client *c)
 {
+    song_stop(c);
     for (int i = 0; i < WAVS; i++)
         wav_stop(&c->wavs[i]);
     c->spk.r = c->spk.n = 0;
@@ -170,6 +189,46 @@ static void wav_start(struct client *c, const struct sound_letter *l)
     w->step = (double)rate / RATE;
 }
 
+/* A song: read again here (never trusted), its events kept, the share
+ * let go. A new song takes the place of the one playing. */
+static void song_start(struct client *c, const struct sound_letter *l, u32 data)
+{
+    struct gs_share_info info;
+    int share = (int)l->arg;
+    if (gs_share_open(share, &info) != GS_OK)
+        return;
+    const u8 *file = (const u8 *)(usize)info.address;
+    u64 size = l->count < info.bytes ? l->count : info.bytes;
+    struct gs_midi m = { 0 };
+    struct gm_song *s = NULL;
+    if (gs_midi_parse(file, size, &m) == GS_OK && (s = malloc(sizeof(*s))) &&
+        (m.events = malloc((m.count ? m.count : 1) * sizeof(*m.events)))) {
+        m.room = m.count;
+        if (gs_midi_parse(file, size, &m) == GS_OK) {
+            song_stop(c);
+            gm_start(s, &m, data >= 1 && l->data[0]);
+            c->song = s;
+            s = NULL;
+            m.events = NULL;
+        }
+    }
+    free(m.events);
+    free(s);
+    gs_share_drop(share);
+}
+
+static bool song_sounding(const struct client *c)
+{
+    if (!c->song || c->song_held)
+        return false;
+    if (c->song->playing)
+        return true;
+    for (int o = 0; o < GM_VOICES; o++)
+        if (c->song->v[o].on)
+            return true;
+    return false;
+}
+
 static bool chip_ready(struct client *c)
 {
     if (!c->chip) {
@@ -215,6 +274,16 @@ static void letter(const struct gs_message *m)
     case SOUND_QUIET:
         client_quiet(c);
         break;
+    case SOUND_SONG:
+        song_start(c, l, data);
+        break;
+    case SOUND_SONG_PAUSE:
+        if (c->song)
+            c->song_held = l->arg != 0;
+        break;
+    case SOUND_SONG_STOP:
+        song_stop(c);
+        break;
     }
 }
 
@@ -226,7 +295,7 @@ static bool busy(struct client *c)
         return false;
     if (!c->spk.playing && c->spk.n > c->spk.r && (c->spk.ended || c->spk.n - c->spk.r >= RATE / 8))
         c->spk.playing = true;                 /* a burst waits until it ends, or 1/8 s is ready */
-    if (c->spk.playing || (c->chip && doc_running(c->chip)))
+    if (c->spk.playing || (c->chip && doc_running(c->chip)) || song_sounding(c))
         return true;
     for (int i = 0; i < WAVS; i++)
         if (c->wavs[i].share)
@@ -267,6 +336,17 @@ static void mix_piece(short *out)
         if (c->spk.r >= c->spk.n) {
             c->spk.r = c->spk.n = 0;
             c->spk.playing = false;
+        }
+        if (song_sounding(c)) {
+            static int song[PIECE];
+            memset(song, 0, sizeof(song));
+            if (!gm_render(c->song, song, PIECE, RATE))
+                song_stop(c);                  /* played once, and rung out */
+            for (int i = 0; i < PIECE; i++) {
+                int v = song[i] * c->volume / 15;
+                sum[2 * i] += v;
+                sum[2 * i + 1] += v;
+            }
         }
         for (int j = 0; j < WAVS; j++) {
             struct wav *w = &c->wavs[j];

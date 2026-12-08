@@ -1775,8 +1775,7 @@ int main(void)
         last = now;
         if (tb_window_background(window) && !(reports_open && !tb_window_background(reports))) {
             if (!background) {
-                silence();
-                gs_sound_quiet();
+                audio_away();
                 press.mode = NONE;
                 background = true;
             }

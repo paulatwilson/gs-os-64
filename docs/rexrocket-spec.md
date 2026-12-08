@@ -309,6 +309,9 @@ Shrapnel's lines and Rex's take turns: when she's talking, he doesn't.
 
 Through Music Shop, on the game's own Ensoniq chip. The level tune, the shop tune, Shrapnel's typing bleeps, the Keytar's notes, and effects. M turns the music off; effects stay. Shared player: `userland/apps/common/chiptune.h`.
 
+**The theme, reworked (8 Dec 2026).** Paul found it scrappy and odd at the end. Now a MIDI file, `disk/rexrocket/music/Theme.mid` (`Music/Theme.mid` in the package), played by Music Shop (see music-shop-spec, "Songs"); open it in any MIDI program to change it. E minor rock, 150 BPM, 16 bars: the hook twice over Em C D Em (B turning it round), then a higher, longer half over C D Em Em, C D B B. Lead (chiff lead), a quiet harmony (square), a driving bass with octaves and a walk into each chord, the drums (kick, snare on 2 and 4, hats, open hat, crashes, rolls), and effects in time: a laser zap (Gunshot), a rocket riser (Helicopter), a robot's bleeps (Telephone) and a launch back to the top. It plays on the title and in play, held while paused, in the background or with M off, and from the top at each level.
+- **Two bugs in the shared player (`chiptune.h`), fixed:** each note was timed from when it started, a frame late, so parts slipped apart; and noise was read so fast every noise sound was the same hiss (a noise pitch now sets how bright it is, so explosions and thuds have weight). The jingles and effects still use it.
+
 ## Held keys
 
 Built in draft 1: the window server tells the front window when a key is let go (`WS_KEY_UP`), and the Toolbox keeps which keys are held (`tb_key_held`). Doom will need the same.

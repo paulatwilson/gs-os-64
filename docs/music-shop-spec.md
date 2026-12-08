@@ -15,7 +15,7 @@ Built 6 Dec 2026, and named by Paul.
 | Question | Choice |
 |---|---|
 | How programs reach it | A letterbox, like the window server. Small things are letters; a WAV goes in a share |
-| What programs can send | Ensoniq chip writes, Apple II speaker clicks, and WAV files |
+| What programs can send | Ensoniq chip writes, Apple II speaker clicks, WAV files, and songs as MIDI files (8 Dec 2026) |
 | Whose sound is heard | Everyone's, mixed, whether the program is in front or not |
 | The name | Music Shop: `System/musicshop`, `musicshop.h`, letterbox `musicshop` |
 
@@ -47,8 +47,11 @@ Declared in `userland/include/musicshop.h`, built in libgs (`userland/lib/sound.
 | `gs_sound_chip_memory(at, bytes, n)` | Writes `n` bytes of the chip's wave memory, from `at` |
 | `gs_sound_chip_volume(v)` | The chip's volume, 0 to 15 |
 | `gs_sound_clicks(runs, n, more)` | Speaker clicks: `n` runs of gap (µs) and count. `more` if the burst goes on |
-| `gs_sound_quiet()` | Stops everything of this program's: chip, clicks and WAVs |
+| `gs_sound_quiet()` | Stops everything of this program's: chip, clicks, WAVs and its song |
 | `gs_play_sound(path, &ms)` | Plays a WAV file, and says how long it lasts |
+| `gs_play_song(path, loop)` | Plays a MIDI file, once or round and round (see "Songs") |
+| `gs_song_pause(held)` | Holds the song where it is, or lets it go on |
+| `gs_song_stop()` | Stops the song |
 
 Each returns `GS_OK`, or an error. `GS_ERR_NOT_FOUND` means Music Shop isn't running. Nothing waits for a sound to finish.
 
@@ -85,6 +88,9 @@ Each letter is a `struct sound_letter`: a kind, an argument, a count and up to 2
 | `SOUND_CLICKS` | 1 if more to come | runs: two u32 each, gap and count |
 | `SOUND_WAV` | a share number | none (count: the file's length) |
 | `SOUND_QUIET` | none | none |
+| `SOUND_SONG` | a share number | data[0] 1 to loop (count: the file's length) |
+| `SOUND_SONG_PAUSE` | 1 held, 0 on again | none |
+| `SOUND_SONG_STOP` | none | none |
 
 A WAV is read by libgs into a share, checked there (so a bad file is reported to its own program), given to Music Shop read-only, and posted. Music Shop opens the share, plays it, and lets go of it when it ends.
 
@@ -103,6 +109,25 @@ The letterbox takes letters from anyone (`GS_POST_ANYONE`). Each letter is stamp
 - **Solitaire** (`solitaire.c`): the feast's tune (lead, bass and hi-hat) and its crunches, on its own chip.
 - **GS/Term** makes no sound any more.
 
+## Songs: MIDI files (8 Dec 2026)
+
+**Paul's choices:** music is made in Music Shop, not shipped as Python or as note tables in each program. Songs are standard MIDI files, so any music program (GarageBand, Logic, MuseScore) can write them. Their instruments are General MIDI's, built in.
+
+- **For programs:** `gs_play_song(path, loop)`, `gs_song_pause(held)`, `gs_song_stop()`. One song a program at a time; a new one takes over. `gs_sound_quiet` stops it too. The file is checked in the program (a bad one is its error), then read again by Music Shop, which never trusts it.
+- **Its own chip:** each song plays on an Ensoniq chip of its own, 16 voices, apart from the program's chip, so a game's sound effects never fight its music.
+- **Timed to the millisecond:** each 20 ms piece moves the song on a millisecond at a time (events, envelopes, slides), so it can't drift.
+- **Looping:** between markers (or text events) `loopStart` and `loopEnd`, any case, or controller 111 for the start; with none, the whole song.
+- **The instruments** (`gmsynth.h`): six waves (pulse 25%, square, triangle, saw, sine, organ) and 4 KB of noise. Each of General MIDI's 16 families of eight is a wave with an envelope (attack, decay, the level held, release), with a few special ones (the synth leads and basses). Channel 10 is the drums by the standard's notes: kicks and toms drop in pitch, snares, hi-hats, crashes and shakers are noise of different brightness. The standard's sound effects are ours: Seashore is wind, Helicopter a rocket rising, Gunshot a laser zap, Bird Tweet an ice plink, Telephone a robot's bleep.
+- **The reader** (`midi.h`, `lib/midi.c`): formats 0 and 1, tracks merged in time order as they're read (no sorting, no memory but the list given). Up to 64 tracks, 65,536 events, 1 MB. SMPTE timing and format 2 say `GS_ERR_BAD_FORMAT`.
+- **Who uses it:** Rex Rocket, Oceanus and Ratbags (`Music/Theme.mid` in each package, from `disk/<game>/music/`), through `apps/common/theme.h` (play, hold, from the top). Their jingles and effects stay on their own chips (`apps/common/chiptune.h`).
+
+Tested on Linux, under the address and undefined-behaviour checkers:
+- The three themes read and checked with an independent reader (Python's mido): format 1, exactly 16 bars (Rex and Ratbags 25.6 s, Oceanus 40.96 s).
+- 200,000 damaged copies of them, each refused or read and played safely. This found one real bug, fixed: a track cut off just after a wait read a byte past its end.
+- The real `musicshop.c`, its kernel calls stood in for: a song letter starts it, a hold lets Music Shop sleep, it goes on again, a stop frees everything (no leaks). Mixed peaks about 16,000 of 32,767, nothing clipped.
+
+Not tested: in QEMU (none in this session), and on Paul's Mac.
+
 ## Files
 
 | File | What's in it |
@@ -111,6 +136,8 @@ The letterbox takes letters from anyone (`GS_POST_ANYONE`). Each letter is stamp
 | `userland/include/musicshop.h` | The calls and the letters |
 | `userland/lib/sound.c` | libgs: the calls, and the WAV reader `gs_wav_parse` |
 | `userland/include/ensoniq.h` | The Ensoniq chip, shared by Music Shop and GS/BASIC |
+| `userland/include/midi.h`, `userland/lib/midi.c` | Reading MIDI files |
+| `userland/include/gmsynth.h` | Playing a song with General MIDI's instruments |
 | `kernel/core/sound.c` | The kernel's side: one stream, system programs only |
 
 ## Tested (6 Dec 2026, in QEMU, recorded with QEMU's WAV output)
