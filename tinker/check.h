@@ -31,6 +31,8 @@ enum tk_type_kind {
     T_UNION,        /* items: the choices */
     T_NAMED,        /* a type's name: of is what it stands for */
     T_RESULTS,      /* items: what a function with several results gives back */
+    T_PRINTABLE,    /* an input of a function made in C: a string, int, float or bool,
+                     * handed over as its text, as string() makes it (print) */
 };
 
 struct tk_field {

@@ -330,31 +330,39 @@ static void send_events(void)
 #define WHITE          INK_HEX(0xffffff)
 #define HIGHLIGHT      INK_HEX(0x009ddc)
 
+/* Text Size (Paul, 8 Dec 2026): the person's choice, from their settings
+ * (read_settings). The frame, its bars and the menus, and the words in
+ * them, grow with it as the Toolbox's windows do: 1, 1.25 or 1.5. The
+ * menu bar keeps its height (WS_DESKTOP_BAR_POINTS: the Toolbox and
+ * Scout lay out round it); its words grow inside it. */
+static float wz = 1.0f;
+#define ZI(points) ((i32)((points) * wz + 0.5f))
+
 #define FONT_PATH      "System/Fonts/Ada.64"
-#define SMALL          13.0f
+#define SMALL          (13.0f * wz)
 #define BAR_H          WS_DESKTOP_BAR_POINTS
 #define BADGE_X        20.0f
 #define BADGE_UNIT     0.225f
-#define CLOCK_RIGHT    14.0f
+#define CLOCK_RIGHT    (14.0f * wz)
 #define MENU_X         6.0f              /* the badge menu's left edge */
-#define MENU_MIN_W     150.0f
-#define ITEM_H         24.0f
-#define SEP_H          9.0f              /* a separator's row */
-#define MENU_PAD       5.0f
-#define MENU_TEXT_IN   26.0f             /* an item's words, from the menu's left edge */
-#define MENU_TICK_IN   10.0f             /* its tick */
-#define MORE_H         14.0f             /* "more above" / "more below" rows of a tall menu */
-#define TITLES_X       42.0f             /* the first menu title on the bar */
-#define TITLE_PAD      9.0f              /* either side of a title */
-#define SHORTCUT_UNIT  0.12f             /* the badge drawn by a shortcut's letter */
+#define MENU_MIN_W     (150.0f * wz)
+#define ITEM_H         (24.0f * wz)
+#define SEP_H          (9.0f * wz)       /* a separator's row */
+#define MENU_PAD       (5.0f * wz)
+#define MENU_TEXT_IN   (26.0f * wz)      /* an item's words, from the menu's left edge */
+#define MENU_TICK_IN   (10.0f * wz)      /* its tick */
+#define MORE_H         (14.0f * wz)      /* "more above" / "more below" rows of a tall menu */
+#define TITLES_X       (42.0f * wz)      /* the first menu title on the bar */
+#define TITLE_PAD      (9.0f * wz)       /* either side of a title */
+#define SHORTCUT_UNIT  (0.12f * wz)      /* the badge drawn by a shortcut's letter */
 /* The frame (docs/designs.html, Window), in points. */
-#define TITLE_H        28                /* the title bar */
-#define BAR_TEXT_H     16                /* the info bar, and the key bar */
-#define CORNER         8.0f              /* the window's rounded corners */
-#define BOX            14.0f             /* close and zoom boxes */
-#define BOX_IN         12.0f             /* from the frame's side */
-#define BOX_TOP        8.0f              /* from the frame's top */
-#define BOX_GAP        6.0f              /* between the full-screen and zoom boxes */
+#define TITLE_H        ZI(28)            /* the title bar */
+#define BAR_TEXT_H     ZI(16)            /* the info bar, and the key bar */
+#define CORNER         (8.0f * wz)       /* the window's rounded corners */
+#define BOX            (14.0f * wz)      /* close and zoom boxes */
+#define BOX_IN         (12.0f * wz)      /* from the frame's side */
+#define BOX_TOP        (8.0f * wz)       /* from the frame's top */
+#define BOX_GAP        (6.0f * wz)       /* between the full-screen and zoom boxes */
 #define PEEK_AT        4                 /* points from the top: the title bar slides down */
 #define PEEK_PUSH_AT   12                /* catch a fast push before the host window edge */
 #define PEEK_MS        250               /* after the pointer has rested there this long */
@@ -363,14 +371,16 @@ static void send_events(void)
 #define PEEK_DOWN_MS   200               /* the slide down, eased out */
 #define PEEK_UP_MS     140               /* the slide up, eased in */
 #define PEEK_EVERY_MS  16                /* a frame of either slide */
-#define STRIPES_IN     34.0f             /* pinstripes start this far in from each side */
+#define TITLE_SIZE     (12.0f * wz)      /* a window's title */
+#define BAR_WORDS_SIZE (11.0f * wz)      /* the info and key bars' words */
+#define STRIPES_IN     (34.0f * wz)      /* pinstripes start this far in from each side */
 #define TITLE_BAR      INK_HEX(0x383848)
 #define TEXT_BAR       INK_HEX(0x32323f)
 #define BAR_WORDS      INK_HEX(0xa8a8b8)
 #define DIM_BOX        INK_HEX(0x6a6a80)
 #define CASCADE        24                /* points between cascaded windows */
-#define GRIP           16                /* the resize grip's corner, points square */
-#define MIN_INSIDE_W   120               /* no narrower: the boxes and some title fit */
+#define GRIP           ZI(16)            /* the resize grip's corner, points square */
+#define MIN_INSIDE_W   ZI(120)           /* no narrower: the boxes and some title fit */
 #define KEEP_SHOWING   40                /* points of a title bar kept on the screen */
 
 #define BELL_GONE      3                 /* a program with windows has ended */
@@ -1018,7 +1028,7 @@ static void fit_words(char *text, float size, float room)
  * shortcuts: on the desktop a program's "^S Save" is the system key and S
  * (Ctrl is the terminal's: desktop-spec, "Stage 8", question 105 and
  * Paul's note after question 113). Returns how wide it was. */
-#define KEY_BADGE_UNIT 0.1f
+#define KEY_BADGE_UNIT (0.1f * wz)
 static float badged_words(ink_canvas *c, const char *text, float x, float base, float mid)
 {
     float at = x;
@@ -1031,14 +1041,14 @@ static float badged_words(ink_canvas *c, const char *text, float x, float base, 
         piece[n] = '\0';
         if (n) {
             if (c)
-                ink_text(c, font, 11.0f, whole(at), base, piece, BAR_WORDS);
-            at += ink_text_width(font, 11.0f, piece);
+                ink_text(c, font, BAR_WORDS_SIZE, whole(at), base, piece, BAR_WORDS);
+            at += ink_text_width(font, BAR_WORDS_SIZE, piece);
         }
         text += n;
         if (*text == '^') {
             if (c)
                 ink_badge(c, at + 36 * KEY_BADGE_UNIT, mid, KEY_BADGE_UNIT);
-            at += 72 * KEY_BADGE_UNIT + 2;
+            at += 72 * KEY_BADGE_UNIT + 2 * wz;
             text++;
         }
     }
@@ -1054,8 +1064,8 @@ static void bar_words(ink_canvas *c, const char *text, float x, float y, float f
     char *tab = strchr(left, '\t');
     if (tab)
         *tab++ = '\0';
-    float room = fw - 20 - right, gap = 16;
-    float base = middle(y + BAR_TEXT_H / 2.0f, 11.0f), mid = y + BAR_TEXT_H / 2.0f;
+    float room = fw - 20 * wz - right, gap = 16 * wz;
+    float base = middle(y + BAR_TEXT_H / 2.0f, BAR_WORDS_SIZE), mid = y + BAR_TEXT_H / 2.0f;
     float lw = badged_words(NULL, left, 0, 0, 0);
     if (tab && tab[0]) {
         float tw = badged_words(NULL, tab, 0, 0, 0);
@@ -1101,24 +1111,24 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     }
 
     /* The title, and the stripes up to a gap round it. */
-    float tw = font && w->title[0] ? ink_text_width(font, 12.0f, w->title) : 0;
-    float room = fw - 2 * STRIPES_IN - 20;
+    float tw = font && w->title[0] ? ink_text_width(font, TITLE_SIZE, w->title) : 0;
+    float room = fw - 2 * STRIPES_IN - 20 * wz;
     if (tw > room)
         tw = 0;                          /* too narrow: stripes only */
     float tx = whole(x + (fw - tw) / 2);
     if (tw > 0)
-        ink_text(c, font, 12.0f, tx, y + 19, w->title, is_front ? WHITE : GREY_TEXT);
+        ink_text(c, font, TITLE_SIZE, tx, y + 19 * wz, w->title, is_front ? WHITE : GREY_TEXT);
     /* Room on the right for the full-screen box too (questions 110, 112). */
     float right_in = STRIPES_IN + (resizable(w) ? BOX + BOX_GAP : 0);
     if (is_front) {
-        float left_end = tw > 0 ? tx - 10 : x + fw - right_in;
-        float right_start = tw > 0 ? tx + tw + 10 : left_end;
+        float left_end = tw > 0 ? tx - 10 * wz : x + fw - right_in;
+        float right_start = tw > 0 ? tx + tw + 10 * wz : left_end;
         for (int i = 0; i < 6; i++) {
-            float sy = y + 6 + i * 3.5f;
+            float sy = y + (6 + i * 3.5f) * wz;
             if (left_end > x + STRIPES_IN)
-                ink_rect(c, x + STRIPES_IN, sy, left_end - (x + STRIPES_IN), 1.5f, ink_rainbow[i]);
+                ink_rect(c, x + STRIPES_IN, sy, left_end - (x + STRIPES_IN), 1.5f * wz, ink_rainbow[i]);
             if (x + fw - right_in > right_start)
-                ink_rect(c, right_start, sy, x + fw - right_in - right_start, 1.5f, ink_rainbow[i]);
+                ink_rect(c, right_start, sy, x + fw - right_in - right_start, 1.5f * wz, ink_rainbow[i]);
         }
     }
 
@@ -1190,7 +1200,11 @@ static bool read_settings(void)
     bool gpu = gs_settings_on(s, GS_SET_DRAW_WITH_GPU, true);
     char size[16];
     gs_settings_text(s, GS_SET_POINTER_SIZE, size, sizeof(size), "normal");
+    char text_size[16];
+    gs_settings_text(s, GS_SET_TEXT_SIZE, text_size, sizeof(text_size), "normal");
     gs_settings_close(s);
+    float z = strcasecmp(text_size, "larger") == 0 ? 1.5f : strcasecmp(text_size, "large") == 0 ? 1.25f : 1.0f;
+
     float k = strcasecmp(size, "large") == 0 ? POINTER_LARGE : 1.0f;
     if (k != pointer_k) {
         pointer_k = k;
@@ -1203,6 +1217,10 @@ static bool read_settings(void)
         saver_name[0] = '\0';
     saver_after_ms = minutes > 0 && minutes <= 24 * 60 ? (u64)minutes * 60000 : 0;
     bool redraw = glow_colour != was;
+    if (z != wz) {                       /* frames and menus: drawn again at the new size */
+        wz = z;
+        redraw = true;
+    }
     bool gpu_changed = gpu != gpu_wanted;
     if (gpu_changed) {
         gpu_wanted = gpu_on = gpu;
@@ -1854,26 +1872,30 @@ static bool share_in_use(int share)
 
 /* Opens a program's two pictures, each at least `width` by `height` dots.
  * On failure nothing is kept. */
+static bool open_one(i32 share, u32 width, u32 height, int *out, u32 **pic)
+{
+    struct gs_share_info info;
+    *out = 0;
+    if (share <= 0 || share_in_use(share) || gs_share_open(share, &info) != GS_OK)
+        return false;
+    if (info.bytes < (u64)width * height * 4) {         /* too small for the size given */
+        gs_share_drop(share);
+        return false;
+    }
+    *out = share;
+    *pic = (u32 *)info.address;
+    return true;
+}
+
 static bool open_pair(const i32 shares[2], u32 width, u32 height, int out[2], u32 *pics[2])
 {
-    out[0] = out[1] = 0;
-    for (int k = 0; k < 2; k++) {
-        struct gs_share_info info;
-        if (shares[k] <= 0 || share_in_use(shares[k]) || (k == 1 && shares[1] == shares[0]) ||
-            gs_share_open(shares[k], &info) != GS_OK) {
-            if (k == 1)
-                gs_share_drop(out[0]);
-            out[0] = 0;
-            return false;
-        }
-        out[k] = shares[k];
-        pics[k] = (u32 *)info.address;
-        if (info.bytes < (u64)width * height * 4) {     /* too small for the size given */
-            for (int j = 0; j <= k; j++)
-                gs_share_drop(out[j]);
-            out[0] = out[1] = 0;
-            return false;
-        }
+    out[1] = 0;
+    if (shares[1] == shares[0] || !open_one(shares[0], width, height, &out[0], &pics[0]))
+        return false;
+    if (!open_one(shares[1], width, height, &out[1], &pics[1])) {
+        gs_share_drop(out[0]);
+        out[0] = 0;
+        return false;
     }
     return true;
 }
@@ -1949,6 +1971,8 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
     if (i < 0 || m->which > 1)
         return;
     struct window *w = &windows[i];
+    if (w->shares[m->which] <= 0 && w->next_shares[0] <= 0)
+        return;                              /* let go (Spare pictures), and not made again */
     int old = w->shown;
     if (w->next_shares[0] > 0) {
         /* The first picture of a new size: the old pair goes (the program
@@ -1956,7 +1980,8 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         wsgpu_forget(i);
         w->free_due = 0;                     /* the old pair's: gone */
         for (int k = 0; k < 2; k++) {
-            gs_share_drop(w->shares[k]);
+            if (w->shares[k] > 0)            /* one may have been let go */
+                gs_share_drop(w->shares[k]);
             w->shares[k] = w->next_shares[k];
             w->pics[k] = w->next_pics[k];
             w->next_shares[k] = 0;
@@ -2030,6 +2055,37 @@ static void new_pictures(const struct gs_message *msg, const struct ws_pictures 
         return;
     w->next_w = m->width;
     w->next_h = m->height;
+}
+
+/* Spare pictures (windowserver.h): a still window's other picture, let
+ * go by its program, and made again before it next draws. */
+static void drop_picture(const struct gs_message *msg, const struct ws_picture *m)
+{
+    int i = find_window(msg->from_task, m->window);
+    if (i < 0 || m->which > 1)
+        return;
+    struct window *w = &windows[i];
+    int k = (int)m->which;
+    if (m->pair != w->pair || k == w->shown || w->shares[k] <= 0 || w->next_shares[0] > 0)
+        return;
+    if (w->free_due == k + 1)
+        w->free_due = 0;                     /* it knows it's free: it let it go */
+    wsgpu_forget_picture(i, k);              /* before its share goes */
+    gs_share_drop(w->shares[k]);
+    w->shares[k] = 0;
+    w->pics[k] = NULL;
+}
+
+static void new_picture(const struct gs_message *msg, const struct ws_picture *m)
+{
+    int i = find_window(msg->from_task, m->window);
+    struct window *w = i >= 0 ? &windows[i] : NULL;
+    int k = (int)m->which;
+    if (!w || m->which > 1 || m->pair != w->pair || w->shares[k] > 0 || w->next_shares[0] > 0 ||
+        !open_one(m->share, w->pw, w->ph, &w->shares[k], &w->pics[k])) {
+        if (m->share > 0 && !share_in_use(m->share))
+            gs_share_drop(m->share);         /* refused: not held for nothing */
+    }
 }
 
 static void windows_gone(void)
@@ -3729,6 +3785,17 @@ static void window_letter(const struct gs_message *m, u32 kind)
             struct ws_size_rules r;
             memcpy(&r, m->data, sizeof(r));
             set_rules(m, &r);
+        }
+        break;
+    case WINDOWSERVER_DROP_PICTURE:
+    case WINDOWSERVER_NEW_PICTURE:
+        if (m->length >= sizeof(struct ws_picture)) {
+            struct ws_picture p;
+            memcpy(&p, m->data, sizeof(p));
+            if (kind == WINDOWSERVER_DROP_PICTURE)
+                drop_picture(m, &p);
+            else
+                new_picture(m, &p);
         }
         break;
     case WINDOWSERVER_PICTURES:

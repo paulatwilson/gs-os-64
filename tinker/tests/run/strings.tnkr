@@ -1,0 +1,105 @@
+// Slice 2, piece 4: strings kept, joined and compared, switch on strings,
+// and print taking any printable value. The output must be exactly
+// strings.expected.
+type Mode = "text" | "desktop";
+
+function greet(name: string): string {
+    let words = "Hello, " + name;
+    words += "!";
+    return words;
+}
+
+function longer(a: string, b: string): string {
+    if (b < a) {
+        return a;
+    }
+    return b;
+}
+
+function both(name: string): string, int {
+    return name + name, 2;
+}
+
+function describe(mode: Mode): string {
+    switch (mode) {
+        case "text": {
+            return "words only";
+        }
+        case "desktop": {
+            return "windows and pictures";
+        }
+    }
+    return "never";
+}
+
+// print takes any printable value.
+print("A string");
+print(42);
+print(0.1 + 0.2);
+print(true);
+print(-2.5);
+
+// Kept, joined, passed in and given back.
+let name = "Paul";
+let hello = greet(name);
+print(hello);
+print(name);
+let copy = hello;
+hello = "changed";
+print(copy);
+print(hello);
+let twice, n = both("ab");
+print(twice);
+print(n);
+
+let empty: string;
+print("[" + empty + "]");
+empty += "now full";
+print(empty);
+
+// Comparing: byte by byte, which for UTF-8 is by Unicode number.
+print("apple" < "banana");
+print("Zebra" < "apple");
+print("abc" == "ab" + "c");
+print("abc" != "abc");
+print("ab" < "abc");
+print("é" > "z");
+print(longer("pear", "fig"));
+
+// switch on strings, and text choices.
+let mode: Mode = "desktop";
+print(describe(mode));
+print(describe("text"));
+for (let i = 0; i < 3; i += 1) {
+    let word = "one";
+    if (i == 1) {
+        word = "two";
+    }
+    if (i == 2) {
+        word = "three";
+    }
+    switch (word) {
+        case "one", "two": {
+            print("one or two: " + word);
+        }
+        default: {
+            print("something else: " + word);
+        }
+    }
+}
+
+// A loop that would run out of memory if any string were lost: each
+// time round, about 4 KB of new strings are made and must be freed.
+let block = "0123456789abcdef";
+for (let i = 0; i < 8; i += 1) {
+    block += block;
+}
+let total = 0;
+for (let i = 0; i < 300000; i += 1) {
+    let bigger = block + "!";
+    bigger = longer(bigger, block);
+    if (bigger == block + "!") {
+        total += 1;
+    }
+}
+print(string(total) + " times round, nothing lost");

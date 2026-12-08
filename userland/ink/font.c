@@ -176,7 +176,7 @@ float ink_text(ink_canvas *c, ink_font *f, float size, float x, float y, const c
 {
     if (!c->engine)
         return draw_words(c, f, size, x, y, text, colour);
-    float s = (float)c->scale, px = x * s, py = y * s;
+    float s = ink_dots(c), px = x * s, py = y * s;
     int ax = (int)floorf(px), ay = (int)floorf(py);
     union { float f; u32 u; } sz = { size * s }, fx = { px - (float)ax }, fy = { py - (float)ay };
     u64 key = ink_engine_hash((u64)(usize)f, (u64)sz.u << 32 | 0x77);

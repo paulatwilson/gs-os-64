@@ -24,6 +24,8 @@
 #include "ink.h"
 #include "windowserver.h"
 #include "keyboard.h"
+#include "settings.h"
+#include <string.h>
 
 #define BELL_BOX  0
 #define BELL_QUIT 1
@@ -79,7 +81,37 @@ struct tbg_window {
     bool full[2];
     int  stale[2][4];
     u64  content;
+    u64  shown_at;                  /* when it last showed a picture (drop_spares) */
 };
+
+/* A picture shown: when, for drop_spares. */
+static bool showed(struct tbg_window *g, int err)
+{
+    if (!sent(err))
+        return false;
+    g->shown_at = gs_uptime();
+    return true;
+}
+
+/* ---- Text Size (tb_private.h) ---- */
+
+float tbx_zoom = 1.0f;
+
+/* The person's text size: normal, large or larger. */
+void tbx_read_text_size(void)
+{
+    gs_settings *s = gs_settings_open(GS_SYSTEM_SETTINGS);
+    char size[16];
+    gs_settings_text(s, GS_SET_TEXT_SIZE, size, sizeof(size), "normal");
+    gs_settings_close(s);
+    tbx_zoom = strcasecmp(size, "larger") == 0 ? 1.5f : strcasecmp(size, "large") == 0 ? 1.25f : 1.0f;
+}
+
+/* Dots from the window server as the Toolbox's own points. */
+static i32 own(i32 dots, const struct tbg_window *g)
+{
+    return (i32)((float)dots / ((float)g->gw.scale * tbx_zoom));
+}
 
 /* The part of the canvas the painter is to draw (tb_painting_part). */
 static int painting[4];
@@ -178,6 +210,7 @@ bool tbg_start(void)
     struct gs_screen_info screen;
     if (gs_display_size(&screen) != GS_OK || gs_app_box_name(box_name, NULL) != GS_OK)
         return false;
+    tbx_read_text_size();
     /* Named after the app, so a person has one copy of it (step 5, bit 5):
      * if the name is taken, this app is already running for them (two
      * launches raced), so it's given our files and tb_start says no. */
@@ -272,16 +305,16 @@ static bool open_window(tb_window *w)
     tbw_surface(w, &rows, &cols);
     int err;
     if (w->flags & TBW_DESKTOP_LAYER)
-        err = gs_window_new_desktop(&g->gw, box_name, g->number, (u32)cols * 8, (u32)rows * 16);
+        err = gs_window_new_desktop(&g->gw, box_name, g->number, (u32)cols * TBX_CW, (u32)rows * TBX_CH);
     else if (w->dialog && server_front && server_front != w && server_front->gfx &&
         server_front->gfx->open)
-        err = gs_window_new_dialog(&g->gw, box_name, g->number, w->title, (u32)cols * 8,
-                                   (u32)rows * 16, server_front->gfx->number);
+        err = gs_window_new_dialog(&g->gw, box_name, g->number, w->title, (u32)cols * TBX_CW,
+                                   (u32)rows * TBX_CH, server_front->gfx->number);
     else if (w->keep && !w->dialog)
-        err = gs_window_new_kept(&g->gw, box_name, g->number, w->title, (u32)cols * 8,
-                                 (u32)rows * 16, w->keep);
+        err = gs_window_new_kept(&g->gw, box_name, g->number, w->title, (u32)cols * TBX_CW,
+                                 (u32)rows * TBX_CH, w->keep);
     else
-        err = gs_window_new(&g->gw, box_name, g->number, w->title, (u32)cols * 8, (u32)rows * 16,
+        err = gs_window_new(&g->gw, box_name, g->number, w->title, (u32)cols * TBX_CW, (u32)rows * TBX_CH,
                             w->dialog ? WS_PLACE_CENTRE : WS_PLACE_ANY, 0, 0);
     if (err != GS_OK)
         return false;
@@ -318,7 +351,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     u64 sum = content + (w ? w->frame : 0);
     tbp = &tbp_graphics_drawing;
     /* The pictures fit the surface: after a resize, a new pair. */
-    u32 need_w = (u32)cols * 8 * g->gw.scale, need_h = (u32)rows * 16 * g->gw.scale;
+    u32 need_w = (u32)cols * TBX_CW * g->gw.scale, need_h = (u32)rows * TBX_CH * g->gw.scale;
     if (need_w != g->gw.width || need_h != g->gw.height) {
         if (gs_window_resize(&g->gw, need_w, need_h) != GS_OK)
             return;                     /* no memory now: tried again at the next paint */
@@ -331,6 +364,14 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     }
     if (g->drawn_ok && g->drawn == sum)
         return;
+    /* A picture let go while it sat still (drop_spares): made again, and
+     * drawn whole. */
+    for (int k = 0; k < 2; k++)
+        if (g->gw.shares[k] < 0 && k != g->gw.showing) {
+            if (!sent(gs_window_new_picture(&g->gw, k)))
+                return;                 /* tried again at the next paint */
+            g->full[k] = false;
+        }
     int b = gs_window_back(&g->gw);
     if (b < 0)
         return;                         /* both busy: the WS_FREE that comes paints again */
@@ -338,7 +379,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
         /* Drawn by the GPU into its own picture (gpu.c): nothing to copy. */
         tbx_set_size(rows, cols);
         if (tbgpu_paint(w, &g->gw, g->gpu_pic[b]) &&
-            sent(gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height))) {
+            showed(g, gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height))) {
             g->drawn = sum;
             g->drawn_ok = true;
         }
@@ -347,6 +388,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     ink_canvas c;
     ink_canvas_init(&c, g->gw.pictures[b], (int)g->gw.width, (int)g->gw.height,
                     (int)g->gw.width, (int)g->gw.scale);
+    c.zoom = tbx_zoom;
     int pw = (int)g->gw.width, ph = (int)g->gw.height;
     if (w && w->paint && !w->whole && g->full[b] && content == g->content) {
         /* Only the painter's changed parts (tb_redraw_part), and this
@@ -362,7 +404,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
             memcpy(painting, u, sizeof(painting));
             painting_window = w;
             w->paint(&c);
-            if (!sent(gs_window_show(&g->gw, b, u[0], u[1], u[2] - u[0], u[3] - u[1])))
+            if (!showed(g, gs_window_show(&g->gw, b, u[0], u[1], u[2] - u[0], u[3] - u[1])))
                 return;
             tbx_rect_add(g->stale[1 - b], w->part[0], w->part[1], w->part[2], w->part[3]);
             memset(g->stale[b], 0, sizeof(g->stale[b]));
@@ -381,7 +423,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     painting_window = w;
     if (w && w->paint)
         w->paint(&c);
-    if (sent(gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height))) {
+    if (showed(g, gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height))) {
         g->drawn = sum;
         g->drawn_ok = true;
         /* Drawn whole. The other picture, if it was whole with the same
@@ -415,16 +457,16 @@ static void send_rules(tb_window *w)
         int mr, mc, min_r, min_c, max_r, max_c;
         tbw_margins(w, &mr, &mc);
         tbw_limits(w, &min_r, &min_c, &max_r, &max_c);
-        r.step_w = 8;
-        r.step_h = 16;
-        r.base_w = (u32)mc * 8;
-        r.base_h = (u32)mr * 16;
-        r.min_w = (u32)(mc + min_c) * 8;
-        r.min_h = (u32)(mr + min_r) * 16;
-        r.max_w = max_c ? (u32)(mc + max_c) * 8 : 0;
-        r.max_h = max_r ? (u32)(mr + max_r) * 16 : 0;
-        r.zoom_w = w->zoom_columns ? (u32)(mc + w->zoom_columns) * 8 : 0;
-        r.zoom_h = w->zoom_rows ? (u32)(mr + w->zoom_rows) * 16 : 0;
+        r.step_w = (u32)TBX_CW;
+        r.step_h = (u32)TBX_CH;
+        r.base_w = (u32)mc * TBX_CW;
+        r.base_h = (u32)mr * TBX_CH;
+        r.min_w = (u32)(mc + min_c) * TBX_CW;
+        r.min_h = (u32)(mr + min_r) * TBX_CH;
+        r.max_w = max_c ? (u32)(mc + max_c) * TBX_CW : 0;
+        r.max_h = max_r ? (u32)(mr + max_r) * TBX_CH : 0;
+        r.zoom_w = w->zoom_columns ? (u32)(mc + w->zoom_columns) * TBX_CW : 0;
+        r.zoom_h = w->zoom_rows ? (u32)(mr + w->zoom_rows) * TBX_CH : 0;
     }
     struct tbg_window *g = w->gfx;
     r.kind = WINDOWSERVER_SIZE_RULES;
@@ -445,8 +487,8 @@ static void send_text_areas(tb_window *w)
     for (tb_control *c = w->controls; c && n < WS_TEXT_AREAS_MAX; c = c->next) {
         if (c->kind != TBC_TEXT || c->hidden || c->disabled || c->at_rows <= 0 || c->at_columns <= 0)
             continue;
-        a[n++] = (struct ws_text_area){ (u16)(c->at_column * 8), (u16)(c->at_row * 16),
-                                        (u16)(c->at_columns * 8), (u16)(c->at_rows * 16) };
+        a[n++] = (struct ws_text_area){ (u16)(c->at_column * TBX_CW), (u16)(c->at_row * TBX_CH),
+                                        (u16)(c->at_columns * TBX_CW), (u16)(c->at_rows * TBX_CH) };
     }
     struct tbg_window *g = w->gfx;
     if (n == g->text_count && memcmp(a, g->text_areas, n * sizeof(a[0])) == 0)
@@ -463,6 +505,9 @@ static void send_strips(tb_window *w)
 {
     struct ws_text_area a[WS_TEXT_AREAS_MAX];
     u32 n = (u32)tbs_strips(w, a, WS_TEXT_AREAS_MAX);
+    for (u32 i = 0; i < n; i++)          /* own points to real ones */
+        a[i] = (struct ws_text_area){ (u16)tbx_real(a[i].x), (u16)tbx_real(a[i].y),
+                                      (u16)tbx_real(a[i].w), (u16)tbx_real(a[i].h) };
     struct tbg_window *g = w->gfx;
     if (n == g->strip_count && memcmp(a, g->strips, n * sizeof(a[0])) == 0)
         return;
@@ -581,7 +626,7 @@ void tbg_paint_and_send(void)
         tba_size(&rows, &cols);
         if (!alert_win.open) {
             u32 parent = front && front->gfx ? front->gfx->number : 0;
-            if (gs_window_new_alert(&alert_win.gw, box_name, 0, (u32)cols * 8, (u32)rows * 16,
+            if (gs_window_new_alert(&alert_win.gw, box_name, 0, (u32)cols * TBX_CW, (u32)rows * TBX_CH,
                                     parent) == GS_OK)
                 alert_win.open = true;
         }
@@ -821,10 +866,10 @@ static bool take_news(struct tbx_input *in)
             return false;
         in->kind = e.code == 2 ? TBX_CONTEXT : e.kind == WS_FOCUS_CLICK ? TBX_FOCUS_CLICK : TBX_CLICK;
         in->window = w;
-        in->row = e.y / (16 * (i32)g->gw.scale);
-        in->col = e.x / (8 * (i32)g->gw.scale);
-        in->x = e.x / (i32)g->gw.scale;
-        in->y = e.y / (i32)g->gw.scale;
+        in->row = e.y / (TBX_CH * (i32)g->gw.scale);
+        in->col = e.x / (TBX_CW * (i32)g->gw.scale);
+        in->x = own(e.x, g);
+        in->y = own(e.y, g);
         in->mods = (int)e.mods;
         held = e.code == 1 && !is_alert;
         return true;
@@ -842,18 +887,18 @@ static bool take_news(struct tbx_input *in)
         in->kind = e.kind == WS_HOVER ? TBX_HOVER : TBX_SYSTEM_KEY;
         in->window = w;
         in->key = e.code;
-        in->x = e.x / (i32)g->gw.scale;
-        in->y = e.y / (i32)g->gw.scale;
+        in->x = own(e.x, g);
+        in->y = own(e.y, g);
         return true;
     case WS_WHEEL:
         if (is_alert || !w)
             return false;
         in->kind = TBX_WHEEL;
         in->window = w;
-        in->row = e.y / (16 * (i32)g->gw.scale);
-        in->col = e.x / (8 * (i32)g->gw.scale);
-        in->x = e.x / (i32)g->gw.scale;
-        in->y = e.y / (i32)g->gw.scale;
+        in->row = e.y / (TBX_CH * (i32)g->gw.scale);
+        in->col = e.x / (TBX_CW * (i32)g->gw.scale);
+        in->x = own(e.x, g);
+        in->y = own(e.y, g);
         in->wheel_x = (i32)e.chars[0];
         in->wheel_y = (i32)e.chars[1];
         if ((e.mods & GS_MOD_SHIFT) && !in->wheel_x) {   /* Shift and the wheel: across */
@@ -866,18 +911,18 @@ static bool take_news(struct tbx_input *in)
             return false;
         in->kind = TBX_MOVED;
         in->window = w;
-        in->x = e.x / (i32)g->gw.scale;
-        in->y = e.y / (i32)g->gw.scale;
+        in->x = own(e.x, g);
+        in->y = own(e.y, g);
         return true;
     case WS_DRAG_OVER:
     case WS_DROP:
         if (!w)
             return false;               /* not over an alert: the window server says so */
         in->window = w;
-        in->row = e.y / (16 * (i32)g->gw.scale);
-        in->col = e.x / (8 * (i32)g->gw.scale);
-        in->x = e.x / (i32)g->gw.scale;
-        in->y = e.y / (i32)g->gw.scale;
+        in->row = e.y / (TBX_CH * (i32)g->gw.scale);
+        in->col = e.x / (TBX_CW * (i32)g->gw.scale);
+        in->x = own(e.x, g);
+        in->y = own(e.y, g);
         in->mods = (int)e.mods;
         if (e.kind == WS_DRAG_OVER) {
             over_drag = e.code;
@@ -949,7 +994,7 @@ static bool take_news(struct tbx_input *in)
             return false;
         int mr, mc;
         tbw_margins(w, &mr, &mc);
-        tbw_set_desktop_size(w, e.y / (16 * (i32)g->gw.scale) - mr, e.x / (8 * (i32)g->gw.scale) - mc);
+        tbw_set_desktop_size(w, e.y / (TBX_CH * (i32)g->gw.scale) - mr, e.x / (TBX_CW * (i32)g->gw.scale) - mc);
         in->kind = TBX_RESIZE;
         in->window = w;
         return true;
@@ -978,6 +1023,38 @@ static bool take_news(struct tbx_input *in)
         return true;
     }
     return false;
+}
+
+/* ---- Spare pictures (windowserver.h) ----
+ * A window that's shown nothing new for SPARE_MS lets its other picture
+ * go; paint makes it again before drawing. Not a GPU painter's, nor one
+ * that wants frames: they draw all the time. TB_WINDOW_STILL's go after
+ * STILL_MS. Returns how long until the next is due, or GS_FOREVER. */
+
+#define SPARE_MS 5000
+#define STILL_MS 1000
+
+static u64 drop_spares(u64 now)
+{
+    u64 next = GS_FOREVER;
+    for (tb_window *w = tbw_first_made(); w; w = w->made_next) {
+        struct tbg_window *g = w->gfx;
+        if (!g || !g->open || g->gpu_pic[0] > 0 || g->gpu_pic[1] > 0 || w->want_frames)
+            continue;
+        int k = 1 - g->gw.showing;
+        if (g->gw.showing < 0 || g->gw.shares[k] < 0 || !g->gw.is_free[k])
+            continue;                   /* nothing shown, let go already, or its WS_FREE to come */
+        u64 after = (w->flags & TB_WINDOW_STILL) ? STILL_MS : SPARE_MS;
+        if (now - g->shown_at >= after) {
+            if (gs_window_drop_picture(&g->gw, k) == GS_OK)
+                g->full[k] = false;
+            continue;
+        }
+        u64 left = g->shown_at + after - now;
+        if (left < next)
+            next = left;
+    }
+    return next;
 }
 
 void tbg_wait(u64 wait, struct tbx_input *in)
@@ -1016,6 +1093,7 @@ void tbg_wait(u64 wait, struct tbx_input *in)
         /* A picture came free: paint before sleeping. */
         tbx_paint_and_send();
         u64 now = gs_uptime();
+        u64 spare = drop_spares(now);
         if (!forever && now >= until) {
             in->kind = TBX_NOTHING;
             return;
@@ -1025,7 +1103,11 @@ void tbg_wait(u64 wait, struct tbx_input *in)
         bool retry = ws_busy && sleep > RETRY_MS;
         if (retry)
             sleep = RETRY_MS;
-        if (!gs_bell_wait(GS_BELL(BELL_BOX) | GS_BELL(BELL_QUIT), sleep) && !forever && !retry) {
+        bool spare_due = spare < sleep;  /* a still window's picture to let go */
+        if (spare_due)
+            sleep = spare;
+        if (!gs_bell_wait(GS_BELL(BELL_BOX) | GS_BELL(BELL_QUIT), sleep) && !forever && !retry &&
+            !spare_due) {
             in->kind = TBX_NOTHING;
             return;
         }
@@ -1073,6 +1155,7 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
     if (!g || !g->open || stopped || !g->gw.scale)
         return false;
     int s = (int)g->gw.scale;
+    float ds = (float)s * tbx_zoom;          /* dots for one of the Toolbox's own points */
     struct shown { int n, x, y, w; } it[DRAG_SHOWN];   /* in points */
     int k = 0, tiles = tbc_grid_columns(l);
     char name[256];
@@ -1138,7 +1221,7 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
     y0 = down_to(y0, 16);
     x1 = -down_to(-x1, 8);
     y1 = -down_to(-y1, 16);
-    int max = WS_DRAG_PICTURE_MAX / s;
+    int max = (int)((float)WS_DRAG_PICTURE_MAX / ds);
     if (y1 - y0 > max) {
         y0 = down_to(py - max / 2 > y0 ? py - max / 2 : y0, 16);
         y1 = y0 + max / 16 * 16;
@@ -1147,13 +1230,14 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
         x0 = down_to(px - max / 2 > x0 ? px - max / 2 : x0, 8);
         x1 = x0 + max / 8 * 8;
     }
-    u32 pw = (u32)((x1 - x0) * s), ph = (u32)((y1 - y0) * s);
-    gs_drag *d = gs_drag_new(pw, ph, (px - x0) * s, (py - y0) * s);
+    u32 pw = (u32)((float)(x1 - x0) * ds + 0.5f), ph = (u32)((float)(y1 - y0) * ds + 0.5f);
+    gs_drag *d = gs_drag_new(pw, ph, (i32)((float)(px - x0) * ds), (i32)((float)(py - y0) * ds));
     if (!d)
         return false;
     u32 *pic = gs_drag_picture(d);
     ink_canvas c;
     ink_canvas_init(&c, pic, (int)pw, (int)ph, (int)pw, s);
+    c.zoom = tbx_zoom;
     const struct tbp_drawing *dr = &tbp_graphics_drawing;
     tbgd_begin(&c, false);
     for (int i = 0; i < k; i++) {

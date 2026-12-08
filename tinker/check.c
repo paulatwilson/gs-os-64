@@ -68,6 +68,7 @@ struct tk_check_impl {
     struct tk_check *out;
     usize error_room;
     bool out_of_memory;
+    struct tk_node *printable_at;   /* the one written type where printable may go */
 };
 
 typedef struct tk_check_impl C;
@@ -145,7 +146,7 @@ static const char *name_of(C *c, const struct tk_node *n)
 static struct tk_type basic[] = {
     [T_BAD] = { .kind = T_BAD }, [T_NOTHING] = { .kind = T_NOTHING }, [T_INT] = { .kind = T_INT },
     [T_FLOAT] = { .kind = T_FLOAT }, [T_BOOL] = { .kind = T_BOOL }, [T_STRING] = { .kind = T_STRING },
-    [T_ERROR] = { .kind = T_ERROR }, [T_NONE] = { .kind = T_NONE },
+    [T_ERROR] = { .kind = T_ERROR }, [T_NONE] = { .kind = T_NONE }, [T_PRINTABLE] = { .kind = T_PRINTABLE },
 };
 
 static struct tk_type *BAD = &basic[T_BAD];
@@ -193,6 +194,7 @@ static void name_type(struct text_out *o, const struct tk_type *t, int depth)
     static const char *const words[] = {
         [T_BAD] = "?", [T_NOTHING] = "nothing", [T_INT] = "int", [T_FLOAT] = "float",
         [T_BOOL] = "bool", [T_STRING] = "string", [T_ERROR] = "error", [T_NONE] = "none",
+        [T_PRINTABLE] = "printable",
     };
     if (depth > TK_MAX_DEPTH) {
         say(o, "...", 3);
@@ -296,6 +298,9 @@ static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up)
     switch (rw->kind) {
     case T_FLOAT:
         return rv->kind == T_FLOAT || rv->kind == T_INT;
+    case T_PRINTABLE:
+        return rv->kind == T_STRING || rv->kind == T_TEXT || rv->kind == T_INT || rv->kind == T_FLOAT ||
+               rv->kind == T_BOOL;
     case T_STRING:
         return rv->kind == T_STRING || rv->kind == T_TEXT;
     case T_ERROR:
@@ -558,6 +563,13 @@ static struct tk_type *written_type_of(C *c, struct tk_node *n)
     struct tk_type *t;
     switch (n->kind) {
     case N_TYPE_NAME:
+        if (is_word(n->text, n->len, "printable")) {
+            if (n == c->printable_at)
+                return &basic[T_PRINTABLE];
+            fail(c, n, "printable is only for the inputs of a function made in C (written with ;), "
+                       "as in print(text: printable);");
+            return BAD;
+        }
         for (usize i = 0; i < sizeof(basics) / sizeof(basics[0]); i++)
             if (is_word(n->text, n->len, basics[i].word))
                 return &basic[basics[i].kind];
@@ -753,7 +765,9 @@ static void sign(C *c, struct module *m)
         if (!s->inputs || !s->outputs)
             break;
         for (usize i = 0; i < f->count; i++) {
+            c->printable_at = f->external ? f->items[i]->a : NULL;
             s->inputs[i] = written_type(c, f->items[i]->a);
+            c->printable_at = NULL;
             f->items[i]->type = s->inputs[i];
         }
         for (usize i = 0; i < f->more_count; i++)

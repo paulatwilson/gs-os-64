@@ -141,11 +141,15 @@ static void words(float x, int row, int max, const char *text, ink_colour colour
 /* ---- Mono letters, each drawn once and kept as coverage ---- */
 
 #define CACHE 512
-static struct { u32 code; int scale; u8 *cover; } cache[CACHE];
+static struct { u32 code; int scale; u8 *cover; } cache[CACHE];   /* scale: dots a cell wide */
+
+/* A cell in dots across and down, at this canvas's scale and zoom. */
+static int cell_w(void) { return (int)(CW * ink_dots(cv) + 0.5f); }
+static int cell_h(void) { return (int)(CH * ink_dots(cv) + 0.5f); }
 
 static const u8 *letter(u32 code)
 {
-    int s = cv->scale;
+    int s = cell_w();
     u32 i = (code * 2654435761u) % CACHE;
     for (int n = 0; n < CACHE; n++, i = (i + 1) % CACHE) {
         if (cache[i].cover && cache[i].code == code && cache[i].scale == s)
@@ -155,7 +159,7 @@ static const u8 *letter(u32 code)
     }
     if (cache[i].cover)
         return NULL;                    /* full */
-    int w = (int)CW * s, h = (int)CH * s;
+    int w = cell_w(), h = cell_h();
     u32 *dots = calloc((usize)w * h, 4);
     u8 *cover = malloc((usize)w * h);
     if (!dots || !cover) {
@@ -167,7 +171,8 @@ static const u8 *letter(u32 code)
     int len = gs_utf8(code, text);
     text[len] = '\0';
     ink_canvas c;
-    ink_canvas_init(&c, dots, w, h, w, s);
+    ink_canvas_init(&c, dots, w, h, w, cv->scale);
+    c.zoom = cv->zoom;
     ink_text(&c, mono, mono_size, 0, mono_base, text, INK_HEX(0xffffff));
     for (int k = 0; k < w * h; k++)
         cover[k] = (u8)(dots[k] >> 8);  /* white on black: any channel will do */
@@ -187,7 +192,7 @@ static void put_letter(int row, int col, u32 code, ink_colour colour)
     const u8 *cover = letter(code);
     if (!cover)
         return;
-    int s = cv->scale, w = (int)CW * s, h = (int)CH * s;
+    int w = cell_w(), h = cell_h();
     int x0 = col * w, y0 = row * h;
     u32 cr = (colour >> 16) & 0xff, cg = (colour >> 8) & 0xff, cb = colour & 0xff;
     for (int y = 0; y < h; y++) {

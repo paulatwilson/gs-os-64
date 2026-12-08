@@ -1358,7 +1358,7 @@ static struct browser *new_browser(struct scout *s, const char *key)
     struct browser *b = calloc(1, sizeof(*b));
     if (!b)
         return NULL;
-    b->window = tb_new_window("Scout", 18, s->icons ? 128 : 126, TB_WINDOW_CLOSE);
+    b->window = tb_new_window("Scout", 18, s->icons ? 128 : 126, TB_WINDOW_CLOSE | TB_WINDOW_STILL);
     if (b->window)
         b->list = tb_new_list(b->window, 1, 1, 0, 0,
                               "Name|Type|Size (B)|Modified|Owner|Group|Access|Flags",

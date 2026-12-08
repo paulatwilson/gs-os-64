@@ -37,11 +37,19 @@ typedef struct ink_canvas {
     int   width, height;     /* in dots */
     int   stride;            /* dots from the start of one row to the next */
     int   scale;             /* dots per point: 1, or 2 at 4K */
+    float zoom;              /* points drawn this many times bigger (the Toolbox's
+                                text size: 1, 1.25 or 1.5); ink_canvas_init sets 1 */
     int   changed_x0, changed_y0, changed_x1, changed_y1;   /* in dots; x1 <= x0 means nothing */
     const ink_engine *engine;   /* NULL: Ink draws the dots itself (ink_canvas_init) */
 } ink_canvas;
 
 void ink_canvas_init(ink_canvas *c, u32 *pixels, int width, int height, int stride, int scale);
+
+/* Dots for one point on this canvas: its scale times its zoom. */
+static inline float ink_dots(const ink_canvas *c)
+{
+    return (float)c->scale * (c->zoom > 0 ? c->zoom : 1.0f);
+}
 
 /* ---- Engines: Ink drawing somewhere other than dots in memory ----
  * A canvas with an engine has no dots. Ink still works out how much of

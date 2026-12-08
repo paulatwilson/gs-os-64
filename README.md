@@ -375,8 +375,9 @@ and the Toolbox for windowed programs.
 - **Tinker**, GS/OS 64's own language (`docs/tinker-spec.md`), built a
   slice at a time: `tinker Counting` reads, checks and builds a Tinker
   program into `Home/Apps/Counting`, so typing `Counting` runs it. So far:
-  whole numbers, decimals, bools, `if`, loops, `switch`, functions and
-  printing, and `import { sqrt } from "Maths";` for maths (a Tinkle file
+  whole numbers, decimals, bools, strings (joined with `+`, compared,
+  counted so none is lost), `if`, loops, `switch`, functions and
+  printing (`print` takes any string, number or bool), and `import { sqrt } from "Maths";` for maths (a Tinkle file
   in `/Libraries`). A program that goes wrong (overflow, dividing by zero,
   a decimal too big) stops with its file and line, in the system log too.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the

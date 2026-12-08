@@ -38,12 +38,13 @@ void ink_canvas_init(ink_canvas *c, u32 *pixels, int width, int height, int stri
     c->height = height;
     c->stride = stride;
     c->scale = scale > 0 ? scale : 1;
+    c->zoom = 1.0f;
     c->changed_x0 = c->changed_y0 = c->changed_x1 = c->changed_y1 = 0;
     c->engine = NULL;
 }
 
-float ink_width(const ink_canvas *c)  { return (float)c->width / c->scale; }
-float ink_height(const ink_canvas *c) { return (float)c->height / c->scale; }
+float ink_width(const ink_canvas *c)  { return (float)c->width / ink_dots(c); }
+float ink_height(const ink_canvas *c) { return (float)c->height / ink_dots(c); }
 
 static void mark_changed(ink_canvas *c, int x0, int y0, int x1, int y1)
 {
@@ -743,7 +744,7 @@ static void engine_fill(ink_canvas *c, const ink_path *shape, const ink_path *cu
                         const ink_path *const *within, int n, ink_colour colour,
                         const struct shading *paint, int x0, int y0, int x1, int y1)
 {
-    float s = (float)c->scale;
+    float s = ink_dots(c);
     int w = x1 - x0, h = y1 - y0;
     bool cutting = cut && cut->count;
     int masks = n + (cutting ? 1 : 0);
@@ -842,7 +843,7 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
 {
     if (!shape || !shape->count || (!paint && !(colour >> 24)) || n > MAX_WITHIN)
         return;
-    float s = (float)c->scale;
+    float s = ink_dots(c);
 
     /* The box the shape covers, in dots, kept on the canvas. */
     int x0 = (int)floorf(shape->min_x * s), y0 = (int)floorf(shape->min_y * s);
@@ -943,7 +944,7 @@ void ink_fill_gradient(ink_canvas *c, const ink_path *shape, const ink_path *con
                        const ink_gradient *g, float opacity)
 {
     static struct shading sh;                /* Ink isn't shared between threads */
-    if (opacity > 0 && prepare(&sh, g, opacity, (float)c->scale))
+    if (opacity > 0 && prepare(&sh, g, opacity, ink_dots(c)))
         fill(c, shape, NULL, within, n, 0, &sh);
 }
 
@@ -979,7 +980,7 @@ void ink_rect(ink_canvas *c, float x, float y, float w, float h, ink_colour colo
 {
     if (!(colour >> 24) || w <= 0 || h <= 0)
         return;
-    float s = (float)c->scale;
+    float s = ink_dots(c);
     float fx0 = x * s, fy0 = y * s, fx1 = (x + w) * s, fy1 = (y + h) * s;
     int x0 = (int)floorf(fx0), y0 = (int)floorf(fy0), x1 = (int)ceilf(fx1), y1 = (int)ceilf(fy1);
     if (x0 < 0) x0 = 0;

@@ -37,3 +37,4 @@ let z = !3;
 let ok = 1 < "two";
 let tooBig = 1e400;
 let fine = 1e308 + 0.5e-400;
+let p: printable = 1;

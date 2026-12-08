@@ -14,7 +14,16 @@
  * A decimal travels as its 64 bits in an x register, like any value, and
  * goes into d0 and d1 only to be worked on. Calls to C follow C's rule:
  * decimals go in d0 up, and come back in d0. Every decimal worked out is
- * checked: infinity or NaN stops the program (Paul's choice). */
+ * checked: infinity or NaN stops the program (Paul's choice).
+ *
+ * A string is a pointer to a struct tk_string, and every string value in a
+ * register or a place is its own reference: a literal (count -1, never
+ * freed) or one counted reference. Loading a variable adds one; storing
+ * gives up the place's old value; a call to C gives up the strings handed
+ * to it afterwards, while a Tinker function takes them over and gives
+ * them up at its one way out (ret), with every string variable it has.
+ * So a function's string places start empty (0): its first instructions
+ * clear its frame, when it has any. */
 
 #include "gen.h"
 #include "a64.h"
@@ -65,7 +74,9 @@ struct gen {
     /* The function being made */
     i64 frame;              /* bytes of variables so far */
     int ret;
-    usize frame_at[2];      /* the instructions that make and drop the frame */
+    usize frame_at[3];      /* the instructions that make the frame, drop it, and clear it */
+    i64 *strings;           /* the frame places that hold strings, given up at ret */
+    usize string_count, string_room;
     struct loop *loops;
     usize loop_count, loop_room;
     bool top;               /* at the top of a file: variables are globals */
@@ -116,14 +127,36 @@ static void later(struct gen *g, const struct tk_node *at, const char *fmt, ...)
 
 /* Types */
 
+/* What a value of type t is underneath. A choice of texts ("text" |
+ * "desktop") is a string, like each text in it. */
+static enum tk_type_kind kind(struct tk_type *t)
+{
+    if (!t)
+        return T_BAD;
+    t = tk_type_real(t);
+    if (t->kind != T_UNION || !t->count)
+        return t->kind;
+    for (usize i = 0; i < t->count; i++)
+        if (kind(t->items[i]) != T_TEXT)
+            return T_UNION;
+    return T_TEXT;
+}
+
 static enum tk_type_kind kind_of(const struct tk_node *n)
 {
-    return n && n->type ? tk_type_real(n->type)->kind : T_BAD;
+    return n ? kind(n->type) : T_BAD;
 }
 
 static bool is_text(enum tk_type_kind k)
 {
     return k == T_STRING || k == T_TEXT;
+}
+
+/* An input that's handed a string: a string, a text choice, or printable. */
+static bool gives_text(const struct tk_node *input)
+{
+    enum tk_type_kind k = kind(input->type);
+    return k == T_STRING || k == T_TEXT || k == T_PRINTABLE;
 }
 
 static bool is_number(enum tk_type_kind k)
@@ -136,20 +169,26 @@ static enum tk_type_kind kind_at(const struct tk_node *n, usize i)
 {
     struct tk_type *t = n && n->type ? tk_type_real(n->type) : NULL;
     if (t && t->kind == T_RESULTS)
-        return i < t->count ? tk_type_real(t->items[i])->kind : T_BAD;
-    return t ? t->kind : T_BAD;
+        return i < t->count ? kind(t->items[i]) : T_BAD;
+    return kind(t);
 }
 
 /* Can this slice keep a value of this kind in a variable? */
 static bool storable(struct gen *g, const struct tk_node *at, struct tk_type *t)
 {
-    enum tk_type_kind k = tk_type_real(t)->kind;
-    if (k == T_INT || k == T_FLOAT || k == T_BOOL)
+    enum tk_type_kind k = kind(t);
+    if (k == T_INT || k == T_FLOAT || k == T_BOOL || k == T_STRING || k == T_TEXT)
         return true;
     char buf[128];
     tk_type_name(t, buf, sizeof(buf));
-    later(g, at, "variables holding %s aren't made yet (so far: int, float and bool)", buf);
+    later(g, at, "variables holding %s aren't made yet (so far: int, float, bool and string)", buf);
     return false;
+}
+
+static bool holds_string(const struct tk_node *var)
+{
+    enum tk_type_kind k = kind(var->type);
+    return k == T_STRING || k == T_TEXT;
 }
 
 /* Read-only data */
@@ -266,7 +305,7 @@ static void to_decimal(struct gen *g, int reg)
  * where a float is wanted becomes a decimal there. */
 static void fit(struct gen *g, int reg, enum tk_type_kind from, struct tk_type *to)
 {
-    if (from == T_INT && to && tk_type_real(to)->kind == T_FLOAT)
+    if (from == T_INT && to && kind(to) == T_FLOAT)
         to_decimal(g, reg);
 }
 
@@ -284,6 +323,16 @@ static void check_decimal(struct gen *g, const struct tk_node *at)
 
 /* Variables */
 
+/* A frame place of a function's own, given up at ret if it holds a string. */
+static i64 frame_place(struct gen *g, bool string)
+{
+    i64 slot = g->frame;
+    g->frame += 8;
+    if (string && grow(g, (void **)&g->strings, &g->string_room, g->string_count + 1, sizeof(*g->strings)))
+        g->strings[g->string_count++] = slot;
+    return slot;
+}
+
 static void place_var(struct gen *g, struct tk_node *var)
 {
     if (g->top) {
@@ -292,9 +341,21 @@ static void place_var(struct gen *g, struct tk_node *var)
         g->globals += 8;
     } else {
         var->global = false;
-        var->slot = g->frame;
-        g->frame += 8;
+        var->slot = frame_place(g, holds_string(var));
     }
+}
+
+/* reg holds a string: one more reference to it (a literal stays as it is). */
+static void retain(struct gen *g, int reg)
+{
+    struct a64 *a = &g->a;
+    int done = a64_label(a);
+    a64_ldr(a, A64_X16, reg, 0);                /* its count */
+    a64_cmp(a, A64_X16, A64_XZR);
+    a64_b_cond(a, A64_LT, done);                /* -1: a literal */
+    a64_add_imm(a, A64_X16, A64_X16, 1);
+    a64_str(a, A64_X16, reg, 0);
+    a64_place(a, done);
 }
 
 static void load_var(struct gen *g, int reg, const struct tk_node *var)
@@ -305,8 +366,11 @@ static void load_var(struct gen *g, int reg, const struct tk_node *var)
     } else {
         a64_ldr(&g->a, reg, A64_FP, var->slot);
     }
+    if (holds_string(var))
+        retain(g, reg);
 }
 
+/* Straight into the place, for one known to be empty (a function's inputs). */
 static void store_var(struct gen *g, int reg, const struct tk_node *var)
 {
     if (var->global) {
@@ -315,6 +379,46 @@ static void store_var(struct gen *g, int reg, const struct tk_node *var)
     } else {
         a64_str(&g->a, reg, A64_FP, var->slot);
     }
+}
+
+/* x0 = what var holds, without a reference of its own: the place's. */
+static void peek_var(struct gen *g, int reg, const struct tk_node *var)
+{
+    if (var->global) {
+        address(g, A64_X17, GLOBALS, var->slot);
+        a64_ldr(&g->a, reg, A64_X17, 0);
+    } else {
+        a64_ldr(&g->a, reg, A64_FP, var->slot);
+    }
+}
+
+/* The values in x0 up go into vars. A string's place gives up the value
+ * it had (0 at first, which tk_rt_release passes over). */
+static void store_vars(struct gen *g, const struct tk_node *at, usize count, struct tk_node *const *vars)
+{
+    struct a64 *a = &g->a;
+    bool strings = false;
+    for (usize i = 0; i < count; i++)
+        strings |= holds_string(vars[i]);
+    if (!strings) {
+        for (usize i = 0; i < count; i++)
+            store_var(g, (int)i, vars[i]);
+        return;
+    }
+    for (usize i = 0; i < count; i++)
+        push(g, (int)i);
+    for (usize i = 0; i < count; i++) {
+        a64_ldr(a, A64_X0, A64_SP, (i64)(count - 1 - i) * 16);
+        if (holds_string(vars[i])) {
+            peek_var(g, A64_X1, vars[i]);
+            store_var(g, A64_X0, vars[i]);
+            a64_mov(a, A64_X0, A64_X1);
+            call_c(g, at, "tk_rt_release");
+        } else {
+            store_var(g, A64_X0, vars[i]);
+        }
+    }
+    move_sp(a, A64_SP, A64_SP, (i64)count * 16);
 }
 
 /* Values */
@@ -420,6 +524,30 @@ static void decimal_operate(struct gen *g, enum tk_tok op, const struct tk_node 
     a64_fmov_to_x(a, A64_X0, 0);
 }
 
+/* x0 = x0 op x1, for strings: joined, or compared. The runtime takes both
+ * strings' references. */
+static void string_operate(struct gen *g, enum tk_tok op, const struct tk_node *at)
+{
+    struct a64 *a = &g->a;
+    static const struct { enum tk_tok op; enum a64_cond cond; } compares[] = {
+        { TK_EQ, A64_EQ }, { TK_NE, A64_NE }, { TK_LT, A64_LT },
+        { TK_LE, A64_LE }, { TK_GT, A64_GT }, { TK_GE, A64_GE },
+    };
+    if (op == TK_PLUS || op == TK_PLUS_EQ) {
+        call_c(g, at, "tk_rt_join");
+        return;
+    }
+    for (usize i = 0; i < sizeof(compares) / sizeof(compares[0]); i++) {
+        if (compares[i].op == op) {
+            call_c(g, at, "tk_rt_compare");
+            a64_cmp(a, A64_X0, A64_XZR);
+            a64_cset(a, A64_X0, compares[i].cond);
+            return;
+        }
+    }
+    later(g, at, "%s on strings isn't made yet", tk_tok_name(op));
+}
+
 static void binary(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
@@ -437,8 +565,9 @@ static void binary(struct gen *g, struct tk_node *n)
     enum tk_type_kind ka = kind_of(n->a), kb = kind_of(n->b);
     bool whole = (ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL) && n->op != TK_SLASH;
     bool decimal = is_number(ka) && is_number(kb) && !whole;    /* a float on either side, or / */
-    if (!whole && !decimal) {
-        later(g, n, "%s on %s isn't made yet", tk_tok_name(n->op), is_text(ka) || is_text(kb) ? "strings" : "these");
+    bool text = is_text(ka) && is_text(kb);
+    if (!whole && !decimal && !text) {
+        later(g, n, "%s on these isn't made yet", tk_tok_name(n->op));
         return;
     }
     value(g, n->a);
@@ -452,6 +581,8 @@ static void binary(struct gen *g, struct tk_node *n)
     pop(g, A64_X0);
     if (decimal)
         decimal_operate(g, n->op, n);
+    else if (text)
+        string_operate(g, n->op, n);
     else
         operate(g, n->op, n);
 }
@@ -460,6 +591,21 @@ static void binary(struct gen *g, struct tk_node *n)
  * x0 up, so each sees the values before it unchanged. Strings handed to
  * the runtime are released after the call (each was made for it, or is
  * a literal, which release leaves alone). */
+/* x0 holds a value of kind k: x0 = its text, as string() makes it. */
+static void to_text(struct gen *g, enum tk_type_kind k, const struct tk_node *at)
+{
+    if (k == T_INT) {
+        call_c(g, at, "tk_rt_string_int");
+    } else if (k == T_BOOL) {
+        call_c(g, at, "tk_rt_string_bool");
+    } else if (k == T_FLOAT) {
+        a64_fmov_from_x(&g->a, 0, A64_X0);
+        call_c(g, at, "tk_rt_string_float");
+    } else if (!is_text(k)) {
+        later(g, at, "this conversion isn't made yet");
+    }
+}
+
 static void call(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
@@ -468,13 +614,8 @@ static void call(struct gen *g, struct tk_node *n)
         /* A conversion: int(...), string(...) and so on. */
         enum tk_type_kind from = kind_of(n->items[0]), to = kind_of(n);
         value(g, n->items[0]);
-        if (to == T_STRING && from == T_INT) {
-            call_c(g, n, "tk_rt_string_int");
-        } else if (to == T_STRING && from == T_BOOL) {
-            call_c(g, n, "tk_rt_string_bool");
-        } else if (to == T_STRING && from == T_FLOAT) {
-            a64_fmov_from_x(a, 0, A64_X0);
-            call_c(g, n, "tk_rt_string_float");
+        if (to == T_STRING) {
+            to_text(g, from, n);
         } else if (to == T_FLOAT && from == T_INT) {
             to_decimal(g, A64_X0);
         } else if (to == T_INT && from == T_FLOAT) {
@@ -489,7 +630,7 @@ static void call(struct gen *g, struct tk_node *n)
             a64_fcmp(a, 0, 1);
             a64_b_cond(a, A64_LT, stop_label(g, n, TK_STOP_OVERFLOW));
             a64_fcvtzs(a, A64_X0, 0);
-        } else if (!(to == from || (to == T_STRING && is_text(from)))) {
+        } else if (to != from) {
             later(g, n, "this conversion isn't made yet");
         }
         return;
@@ -500,9 +641,9 @@ static void call(struct gen *g, struct tk_node *n)
     }
     for (usize i = 0; i < n->count; i++) {
         enum tk_type_kind k = kind_of(n->items[i]);
-        if (!fn->external && is_text(k))
-            later(g, n->items[i], "handing a string to a Tinker function isn't made yet (slice 2)");
         value(g, n->items[i]);
+        if (kind(fn->items[i]->type) == T_PRINTABLE)
+            to_text(g, k, n->items[i]);         /* handed over as its text */
         fit(g, A64_X0, k, fn->items[i]->type);
         push(g, A64_X0);
     }
@@ -511,7 +652,7 @@ static void call(struct gen *g, struct tk_node *n)
     int xs = 0, ds = 0;
     for (usize i = 0; i < n->count; i++) {
         i64 at = (i64)(n->count - 1 - i) * 16;
-        if (fn->external && tk_type_real(fn->items[i]->type)->kind == T_FLOAT) {
+        if (fn->external && kind(fn->items[i]->type) == T_FLOAT) {
             a64_ldr(a, A64_X16, A64_SP, at);
             a64_fmov_from_x(a, ds++, A64_X16);
         } else {
@@ -535,18 +676,23 @@ static void call(struct gen *g, struct tk_node *n)
     } else {
         a64_bl(a, (int)fn->slot);
     }
+    /* C's strings are given up after the call; a Tinker function has
+     * taken its own over. */
     bool strings = false;
-    for (usize i = 0; i < n->count; i++)
-        strings |= is_text(kind_of(n->items[i]));
+    for (usize i = 0; fn->external && i < n->count; i++)
+        strings |= gives_text(fn->items[i]);
     if (strings) {
-        push(g, A64_X0);                        /* the result, kept */
+        usize results = fn->more_count;         /* kept while the strings are given up */
+        for (usize r = 0; r < results; r++)
+            push(g, (int)r);
         for (usize i = 0; i < n->count; i++) {
-            if (is_text(kind_of(n->items[i]))) {
-                a64_ldr(a, A64_X0, A64_SP, (i64)(n->count - i) * 16);
+            if (gives_text(fn->items[i])) {
+                a64_ldr(a, A64_X0, A64_SP, (i64)(n->count - 1 - i + results) * 16);
                 call_c(g, n, "tk_rt_release");
             }
         }
-        pop(g, A64_X0);
+        for (usize r = results; r-- > 0;)
+            pop(g, (int)r);
     }
     if (n->count)
         move_sp(a, A64_SP, A64_SP, (i64)n->count * 16);
@@ -640,14 +786,20 @@ static void declaration(struct gen *g, struct tk_node *n)
         storable(g, n->items[i], n->items[i]->type);
         place_var(g, n->items[i]);
     }
-    if (n->b)
+    if (n->b) {
         value(g, n->b);
-    else
-        a64_mov_imm(&g->a, A64_X0, 0);          /* 0, false, and 0.0 too */
-    for (usize i = 0; n->b && i < n->count; i++)
-        fit(g, (int)i, kind_at(n->b, i), n->items[i]->type);
-    for (usize i = 0; i < n->count; i++)
-        store_var(g, n->b ? (int)i : A64_X0, n->items[i]);
+        for (usize i = 0; i < n->count; i++)
+            fit(g, (int)i, kind_at(n->b, i), n->items[i]->type);
+        store_vars(g, n, n->count, n->items);
+        return;
+    }
+    for (usize i = 0; i < n->count; i++) {      /* empty: 0, false, 0.0, or "" */
+        if (holds_string(n->items[i]))
+            address(g, A64_X0, DATA, (i64)add_string(g, "", 0));
+        else
+            a64_mov_imm(&g->a, A64_X0, 0);
+        store_vars(g, n, 1, &n->items[i]);
+    }
 }
 
 static void assignment(struct gen *g, struct tk_node *n)
@@ -661,25 +813,34 @@ static void assignment(struct gen *g, struct tk_node *n)
         if (!storable(g, t, t->type))
             return;
     }
+    struct tk_node *vars[MAX_REGISTERS];
+    if (n->count > MAX_REGISTERS) {
+        later(g, n, "setting more than %d at once isn't made yet", MAX_REGISTERS);
+        return;
+    }
+    for (usize i = 0; i < n->count; i++)
+        vars[i] = n->items[i]->decl;
     if (n->op == TK_ASSIGN) {
         value(g, n->b);
         for (usize i = 0; i < n->count; i++)
             fit(g, (int)i, kind_at(n->b, i), n->items[i]->type);
     } else {
         struct tk_type *t = n->items[0]->type;
-        load_var(g, A64_X0, n->items[0]->decl);
+        load_var(g, A64_X0, vars[0]);
         push(g, A64_X0);
         value(g, n->b);
         fit(g, A64_X0, kind_of(n->b), t);
         a64_mov(&g->a, A64_X1, A64_X0);
         pop(g, A64_X0);
-        if (tk_type_real(t)->kind == T_FLOAT)
+        enum tk_type_kind k = kind(t);
+        if (k == T_FLOAT)
             decimal_operate(g, n->op, n);
+        else if (k == T_STRING || k == T_TEXT)
+            string_operate(g, n->op, n);
         else
             operate(g, n->op, n);
     }
-    for (usize i = 0; i < n->count; i++)
-        store_var(g, (int)i, n->items[i]->decl);
+    store_vars(g, n, n->count, vars);
 }
 
 static void return_statement(struct gen *g, struct tk_node *n)
@@ -708,14 +869,21 @@ static void switch_statement(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
     enum tk_type_kind k = kind_of(n->a);
-    if (k != T_INT && k != T_FLOAT && k != T_BOOL) {
-        later(g, n, "switch on strings isn't made yet");
+    bool text = is_text(k);
+    if (k != T_INT && k != T_FLOAT && k != T_BOOL && !text) {
+        later(g, n, "switch on these isn't made yet");
         return;
     }
-    i64 kept = g->frame;
-    g->frame += 8;
+    i64 kept = frame_place(g, text);            /* a string kept here is given up at ret */
     value(g, n->a);
-    a64_str(a, A64_X0, A64_FP, kept);
+    if (text) {                                 /* the place may hold one from before (a loop) */
+        a64_ldr(a, A64_X1, A64_FP, kept);
+        a64_str(a, A64_X0, A64_FP, kept);
+        a64_mov(a, A64_X0, A64_X1);
+        call_c(g, n, "tk_rt_release");
+    } else {
+        a64_str(a, A64_X0, A64_FP, kept);
+    }
     int end = a64_label(a);
     struct tk_node *fallback = NULL;
     for (usize i = 0; i < n->count; i++) {
@@ -729,7 +897,11 @@ static void switch_statement(struct gen *g, struct tk_node *n)
             value(g, c->items[j]);
             fit(g, A64_X0, kind_of(c->items[j]), n->a->type);
             a64_ldr(a, A64_X1, A64_FP, kept);
-            if (k == T_FLOAT) {
+            if (text) {                         /* the case's own and a new reference to the kept */
+                retain(g, A64_X1);
+                call_c(g, c->items[j], "tk_rt_compare");
+                a64_cmp(a, A64_X0, A64_XZR);
+            } else if (k == T_FLOAT) {
                 a64_fmov_from_x(a, 0, A64_X0);
                 a64_fmov_from_x(a, 1, A64_X1);
                 a64_fcmp(a, 1, 0);
@@ -854,9 +1026,40 @@ static void frame_room(struct gen *g, int which)
     a64_nop(&g->a);
 }
 
+#define CLEAR_ROOM 8
+
+/* Room to clear the frame, filled in once it's known to hold strings. */
+static void clear_room(struct gen *g)
+{
+    g->frame_at[2] = a64_here(&g->a);
+    for (int i = 0; i < CLEAR_ROOM; i++)
+        a64_nop(&g->a);
+}
+
 static void fill_frame(struct gen *g)
 {
     i64 frame = (g->frame + 15) & ~(i64)15;
+    if (g->string_count) {
+        /* clear: x16 = fp; x17 = fp + frame; while x16 < x17, 16 bytes at a time */
+        struct a64 t;
+        a64_init(&t);
+        int again = a64_label(&t), done = a64_label(&t);
+        a64_mov_sp(&t, A64_X16, A64_FP);
+        move_sp(&t, A64_X17, A64_FP, frame);
+        a64_place(&t, again);
+        a64_cmp(&t, A64_X16, A64_X17);
+        a64_b_cond(&t, A64_HS, done);
+        a64_stp(&t, A64_XZR, A64_XZR, A64_X16, 0);
+        a64_add_imm(&t, A64_X16, A64_X16, 16);
+        a64_b(&t, again);
+        a64_place(&t, done);
+        a64_finish(&t);
+        if (t.error || t.count > CLEAR_ROOM)
+            later(g, NULL, "this function's frame couldn't be cleared");
+        for (usize i = 0; i < t.count && i < CLEAR_ROOM; i++)
+            g->a.code[g->frame_at[2] + i] = t.code[i];
+        a64_free(&t);
+    }
     for (int which = 0; which < 2; which++) {
         struct a64 t;
         a64_init(&t);
@@ -878,13 +1081,26 @@ static void begin(struct gen *g)
     a64_stp_pre(&g->a, A64_FP, A64_LR, A64_SP, -16);
     frame_room(g, 0);
     a64_mov_sp(&g->a, A64_FP, A64_SP);
+    clear_room(g);
     g->frame = 0;
+    g->string_count = 0;
     g->ret = a64_label(&g->a);
 }
 
 static void end(struct gen *g)
 {
-    a64_place(&g->a, g->ret);
+    struct a64 *a = &g->a;
+    a64_place(a, g->ret);
+    if (g->string_count) {                      /* give up its strings, keeping the results */
+        for (int r = 0; r < MAX_REGISTERS; r += 2)
+            a64_stp_pre(a, r, r + 1, A64_SP, -16);
+        for (usize i = 0; i < g->string_count; i++) {
+            a64_ldr(a, A64_X0, A64_FP, g->strings[i]);
+            call_c(g, g->fn, "tk_rt_release");
+        }
+        for (int r = MAX_REGISTERS - 2; r >= 0; r -= 2)
+            a64_ldp_post(a, r, r + 1, A64_SP, 16);
+    }
     frame_room(g, 1);
     a64_ldp_post(&g->a, A64_FP, A64_LR, A64_SP, 16);
     a64_ret(&g->a);
@@ -1008,6 +1224,7 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
     free(g->fixups);
     free(g->stops);
     free(g->loops);
+    free(g->strings);
     free(g->data);
     a64_free(&g->a);
     bool failed = g->out_of_memory;

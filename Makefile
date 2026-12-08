@@ -361,86 +361,93 @@ $(BUILD)/user/userland/apps/foxcroft.c.o: $(wildcard userland/apps/foxcroft/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt disk/about/scout.svg \
+# The disk is up to date when its stamp is: QEMU writes to the disk
+# when it runs, so its own date says nothing about what is on it. No
+# disk (a new one wanted): the stamp goes too, so it is made afresh.
+DISK_STAMP := $(BUILD)/disk-stamp$(subst /,_,$(abspath $(DISK)))
+$(shell [ -f '$(DISK)' ] || rm -f '$(DISK_STAMP)')
+$(DISK): $(DISK_STAMP)
+
+$(DISK_STAMP): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
-	@if [ ! -f $@ ]; then \
-	  echo "Making a new disk image: $@"; \
-	  $(MKVOL) new $@ 64 "Main Drive" && \
-	  for d in System Apps Users; do $(MKVOL) folder $@ $$d; done && \
-	  $(MKVOL) add $@ disk/readme.txt "Read Me" TXT; \
+	@if [ ! -f $(DISK) ]; then \
+	  echo "Making a new disk image: $(DISK)"; \
+	  $(MKVOL) new $(DISK) 64 "Main Drive" && \
+	  for d in System Apps Users; do $(MKVOL) folder $(DISK) $$d; done && \
+	  $(MKVOL) add $(DISK) disk/readme.txt "Read Me" TXT; \
 	fi
-	@$(MKVOL) folder $@ System/Startup
-	@$(MKVOL) folder $@ System/Commands
-	@$(MKVOL) folder $@ System/Fonts
-	@$(MKVOL) add $@ "$(BUILD)/fonts/Ada.64.ttf" "System/Fonts/Ada.64" TTF
-	@$(MKVOL) add $@ "$(BUILD)/fonts/Ada.64 Mono.ttf" "System/Fonts/Ada.64 Mono" TTF
-	@$(MKVOL) add $@ "$(BUILD)/fonts/Woz.40.ttf" "System/Fonts/Woz.40" TTF
-	@$(MKVOL) folder $@ System/Sounds
-	@$(MKVOL) add $@ $(BUILD)/sounds/Startup.wav System/Sounds/Startup WAV
+	@$(MKVOL) folder $(DISK) System/Startup
+	@$(MKVOL) folder $(DISK) System/Commands
+	@$(MKVOL) folder $(DISK) System/Fonts
+	@$(MKVOL) add $(DISK) "$(BUILD)/fonts/Ada.64.ttf" "System/Fonts/Ada.64" TTF
+	@$(MKVOL) add $(DISK) "$(BUILD)/fonts/Ada.64 Mono.ttf" "System/Fonts/Ada.64 Mono" TTF
+	@$(MKVOL) add $(DISK) "$(BUILD)/fonts/Woz.40.ttf" "System/Fonts/Woz.40" TTF
+	@$(MKVOL) folder $(DISK) System/Sounds
+	@$(MKVOL) add $(DISK) $(BUILD)/sounds/Startup.wav System/Sounds/Startup WAV
 	@# Each person's picture (the login screen): named as in each SVG's
 	@# aria-label, so "Vacuum tube".
-	@$(MKVOL) folder $@ System/Pictures
-	@$(MKVOL) folder $@ System/Pictures/People
+	@$(MKVOL) folder $(DISK) System/Pictures
+	@$(MKVOL) folder $(DISK) System/Pictures/People
 	@# About GS/OS 64: Scout, and the licences.
-	@$(MKVOL) add $@ disk/about/scout.svg System/Pictures/Scout.svg SVG
-	@$(MKVOL) add $@ $(BUILD)/Licences.txt System/Licences.txt TXT
+	@$(MKVOL) add $(DISK) disk/about/scout.svg System/Pictures/Scout.svg SVG
+	@$(MKVOL) add $(DISK) $(BUILD)/Licences.txt System/Licences.txt TXT
 	@for f in $(BUILD)/pictures/*.svg; do \
 	  n="$$(sed -n 's/.*aria-label="\([^"]*\)".*/\1/p' "$$f" | head -1)"; \
 	  [ -n "$$n" ] || { echo "$$f has no aria-label"; exit 1; }; \
-	  $(MKVOL) add $@ "$$f" "System/Pictures/People/$$n" SVG || exit 1; \
+	  $(MKVOL) add $(DISK) "$$f" "System/Pictures/People/$$n" SVG || exit 1; \
 	done
 	@# Desktop pictures, named as in each SVG's aria-label ("Rolling Hills"),
 	@# drawn by tools/backgrounds.py; and the screen savers.
-	@$(MKVOL) folder $@ System/Pictures/Desktop
+	@$(MKVOL) folder $(DISK) System/Pictures/Desktop
 	@for f in disk/backgrounds/*.svg; do \
 	  n="$$(sed -n 's/.*aria-label="\([^"]*\)".*/\1/p' "$$f" | head -1)"; \
 	  [ -n "$$n" ] || { echo "$$f has no aria-label"; exit 1; }; \
-	  $(MKVOL) add $@ "$$f" "System/Pictures/Desktop/$$n" SVG || exit 1; \
+	  $(MKVOL) add $(DISK) "$$f" "System/Pictures/Desktop/$$n" SVG || exit 1; \
 	done
-	@$(MKVOL) folder $@ "System/Screen Savers"
-	@$(MKVOL) delete $@ "System/Screen Savers/Rat Race" 2>/dev/null || true
+	@$(MKVOL) folder $(DISK) "System/Screen Savers"
+	@$(MKVOL) delete $(DISK) "System/Screen Savers/Rat Race" 2>/dev/null || true
 	@for c in $(SAVER_PROGS); do \
 	  n="$$(sed -n 's/^ \*   name = //p' userland/savers/$$c.c | head -1)"; \
 	  [ -n "$$n" ] || { echo "userland/savers/$$c.c has no \"name =\" line"; exit 1; }; \
-	  $(MKVOL) add $@ $(BUILD)/programs/$$c "System/Screen Savers/$$n" SYS || exit 1; \
+	  $(MKVOL) add $(DISK) $(BUILD)/programs/$$c "System/Screen Savers/$$n" SYS || exit 1; \
 	done
-	@$(MKVOL) add $@ disk/file-types.txt "System/File Types" TXT
-	@$(MKVOL) folder $@ System/Keyboards
-	@$(MKVOL) folder $@ System/Settings
-	@$(MKVOL) access $@ System/Settings "CRUD- -RU-- -R---"
+	@$(MKVOL) add $(DISK) disk/file-types.txt "System/File Types" TXT
+	@$(MKVOL) folder $(DISK) System/Keyboards
+	@$(MKVOL) folder $(DISK) System/Settings
+	@$(MKVOL) access $(DISK) System/Settings "CRUD- -RU-- -R---"
 	@for f in $(KEYBOARDS); do \
 	  n="$$(sed -n 's/^  "name": "\(.*\)",$$/\1/p' $$f | head -1)"; \
 	  [ -n "$$n" ] || { echo "$$f has no \"name\" line"; exit 1; }; \
-	  $(MKVOL) add $@ $$f "System/Keyboards/$$n" JSON || exit 1; \
+	  $(MKVOL) add $(DISK) $$f "System/Keyboards/$$n" JSON || exit 1; \
 	done
-	$(MKVOL) add $@ $(KERNEL) System/kernel SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/init System/init SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/bootscreen System/bootscreen SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/windowserver System/windowserver SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/musicshop System/musicshop SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/login System/login SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/loginwindow System/loginwindow SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/shell System/shell SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/taskmenu System/taskmenu SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/scrapserver System/Scrap SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/endsession System/endsession SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/about System/about SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/gsterm System/gsterm SYS
-	@$(MKVOL) add $@ $(BUILD)/programs/tidy System/Startup/tidy SYS
+	$(MKVOL) add $(DISK) $(KERNEL) System/kernel SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/init System/init SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/bootscreen System/bootscreen SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/windowserver System/windowserver SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/musicshop System/musicshop SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/login System/login SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/loginwindow System/loginwindow SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/shell System/shell SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/taskmenu System/taskmenu SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/scrapserver System/Scrap SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/endsession System/endsession SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/about System/about SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/gsterm System/gsterm SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/tidy System/Startup/tidy SYS
 	@# The system log (docs/system-log-spec.md): logkeeper keeps it in
 	@# System/Logs, which only the system and admins (admin on) may look in;
 	@# the crash area is the 64 KB the kernel writes its report to.
-	@$(MKVOL) folder $@ System/Logs
-	@$(MKVOL) access $@ System/Logs "CRUD- ----- -----"
-	@$(MKVOL) add $@ $(BUILD)/programs/logkeeper System/Startup/logkeeper SYS
+	@$(MKVOL) folder $(DISK) System/Logs
+	@$(MKVOL) access $(DISK) System/Logs "CRUD- ----- -----"
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/logkeeper System/Startup/logkeeper SYS
 	@# netserver, TCP/IP (docs/network-spec.md): started as the system.
-	@$(MKVOL) add $@ $(BUILD)/programs/netserver System/Startup/netserver SYS
-	@$(MKVOL) crash-area $@
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/netserver System/Startup/netserver SYS
+	@$(MKVOL) crash-area $(DISK)
 	@# System/names was renamed nameupdate in names step 8 (the names
 	@# command has that name now); take the old one off older disks.
-	@$(MKVOL) delete $@ System/names 2>/dev/null || true
-	@$(MKVOL) add $@ $(BUILD)/programs/nameupdate System/nameupdate SYS
-	@$(MKVOL) access $@ System/nameupdate "-RUDX -R--X -R--X" run-as-owner
+	@$(MKVOL) delete $(DISK) System/names 2>/dev/null || true
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/nameupdate System/nameupdate SYS
+	@$(MKVOL) access $(DISK) System/nameupdate "-RUDX -R--X -R--X" run-as-owner
 	@# Each command is a package. Its aliases and description lines, and
 	@# any access lines (run groups, run people, rights: see process.c),
 	@# are in the comment at the top of its .c file; the binary is locked.
@@ -451,131 +458,131 @@ $(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker $(wil
 	  a="$$(sed -n 's/^ \*   aliases = //p' $$src | head -1)"; \
 	  d="$$(sed -n 's/^ \*   description = //p' $$src | head -1)"; \
 	  [ -n "$$d" ] || echo "Warning: $$src has no \"description =\" line"; \
-	  $(MKVOL) app $@ System/Commands/$$c $(BUILD)/programs/$$c $$c "$$a" "$$d" && \
+	  $(MKVOL) app $(DISK) System/Commands/$$c $(BUILD)/programs/$$c $$c "$$a" "$$d" && \
 	  for k in "run groups" "run people"; do \
 	    v="$$(sed -n "s/^ \*   $$k = //p" $$src | head -1)"; \
-	    $(MKVOL) runlist $@ System/Commands/$$c "$$k" "$$v" || exit 1; \
+	    $(MKVOL) runlist $(DISK) System/Commands/$$c "$$k" "$$v" || exit 1; \
 	  done && \
 	  v="$$(sed -n "s/^ \*   rights = //p" $$src | head -1)"; \
-	  $(MKVOL) setting $@ System/Commands/$$c rights "$$v" || exit 1; \
-	  $(MKVOL) lock $@ System/Commands/$$c/$$c || exit 1; \
+	  $(MKVOL) setting $(DISK) System/Commands/$$c rights "$$v" || exit 1; \
+	  $(MKVOL) lock $(DISK) System/Commands/$$c/$$c || exit 1; \
 	done
 	@# Tinker's libraries, inside its own package (see TINKER_LIBS).
-	@$(MKVOL) folder $@ System/Commands/tinker/Libraries
-	@$(MKVOL) add $@ $(TINKER_LIBS)/crt0 System/Commands/tinker/Libraries/crt0 OBJ
-	@$(MKVOL) add $@ $(TINKER_LIBS)/libgs System/Commands/tinker/Libraries/libgs LIB
-	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/crt0
-	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/libgs
-	@$(MKVOL) add $@ $(TINKER_LIBS)/libtinker System/Commands/tinker/Libraries/libtinker LIB
-	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/libtinker
-	@$(MKVOL) add $@ tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
-	@$(MKVOL) folder $@ Libraries
-	@$(MKVOL) add $@ tinker/lib/Maths.tnkl Libraries/Maths TNKL
-	@$(MKVOL) lock $@ Libraries/Maths
-	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/Tinker
-	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
+	@$(MKVOL) folder $(DISK) System/Commands/tinker/Libraries
+	@$(MKVOL) add $(DISK) $(TINKER_LIBS)/crt0 System/Commands/tinker/Libraries/crt0 OBJ
+	@$(MKVOL) add $(DISK) $(TINKER_LIBS)/libgs System/Commands/tinker/Libraries/libgs LIB
+	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/crt0
+	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/libgs
+	@$(MKVOL) add $(DISK) $(TINKER_LIBS)/libtinker System/Commands/tinker/Libraries/libtinker LIB
+	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/libtinker
+	@$(MKVOL) add $(DISK) tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
+	@$(MKVOL) folder $(DISK) Libraries
+	@$(MKVOL) add $(DISK) tinker/lib/Maths.tnkl Libraries/Maths TNKL
+	@$(MKVOL) lock $(DISK) Libraries/Maths
+	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/Tinker
+	@$(MKVOL) delete $(DISK) System/Commands/defrag 2>/dev/null || true
 	@# The system's own apps live in System/Utilities (Paul's choice, 6 Dec
 	@# 2026). Older disks had them in Apps: they're moved, so each keeps its
 	@# id and any run list changed in GS/OS.
-	@$(MKVOL) folder $@ System/Utilities
+	@$(MKVOL) folder $(DISK) System/Utilities
 	@for a in Defrag "System Settings" Scout; do \
-	  $(MKVOL) move $@ "Apps/$$a" System/Utilities 2>/dev/null || true; \
+	  $(MKVOL) move $(DISK) "Apps/$$a" System/Utilities 2>/dev/null || true; \
 	done
 	@# The system's tools are in Control Panel inside it (Paul's choice, 7 Dec
 	@# 2026, desktop-spec "Stage 8"); older disks have them moved there.
-	@$(MKVOL) folder $@ "System/Utilities/Control Panel"
+	@$(MKVOL) folder $(DISK) "System/Utilities/Control Panel"
 	@for a in Defrag "System Settings" "Log Viewer"; do \
-	  $(MKVOL) move $@ "System/Utilities/$$a" "System/Utilities/Control Panel" 2>/dev/null || true; \
+	  $(MKVOL) move $(DISK) "System/Utilities/$$a" "System/Utilities/Control Panel" 2>/dev/null || true; \
 	done
-	@$(MKVOL) app $@ "System/Utilities/Control Panel/Defrag" $(BUILD)/programs/defrag defrag defrag "Tidy a drive so files sit in one piece"
-	@$(MKVOL) app $@ "System/Utilities/Control Panel/System Settings" $(BUILD)/programs/settings settings settings "Change the system settings"
-	@$(MKVOL) app $@ "System/Utilities/Control Panel/Task Manager" $(BUILD)/programs/taskmenu taskmenu taskmanager "See and stop what's running"
-	@$(MKVOL) app $@ System/Utilities/Scout $(BUILD)/programs/scout scout scout "Browse disks and folders, and open apps"
-	@$(MKVOL) app $@ "System/Utilities/GS Term" $(BUILD)/programs/terminal terminal term "A new shell, in a window on the desktop"
-	@$(MKVOL) app $@ "System/Utilities/Control Panel/Log Viewer" $(BUILD)/programs/logviewer logviewer log "Read the system log and crash reports"
-	@$(MKVOL) app $@ "Apps/Web Browser" $(BUILD)/programs/browser browser browser "Read HTTPS pages and follow links"
-	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
+	@$(MKVOL) app $(DISK) "System/Utilities/Control Panel/Defrag" $(BUILD)/programs/defrag defrag defrag "Tidy a drive so files sit in one piece"
+	@$(MKVOL) app $(DISK) "System/Utilities/Control Panel/System Settings" $(BUILD)/programs/settings settings settings "Change the system settings"
+	@$(MKVOL) app $(DISK) "System/Utilities/Control Panel/Task Manager" $(BUILD)/programs/taskmenu taskmenu taskmanager "See and stop what's running"
+	@$(MKVOL) app $(DISK) System/Utilities/Scout $(BUILD)/programs/scout scout scout "Browse disks and folders, and open apps"
+	@$(MKVOL) app $(DISK) "System/Utilities/GS Term" $(BUILD)/programs/terminal terminal term "A new shell, in a window on the desktop"
+	@$(MKVOL) app $(DISK) "System/Utilities/Control Panel/Log Viewer" $(BUILD)/programs/logviewer logviewer log "Read the system log and crash reports"
+	@$(MKVOL) app $(DISK) "Apps/Web Browser" $(BUILD)/programs/browser browser browser "Read HTTPS pages and follow links"
+	@$(MKVOL) app $(DISK) "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@# The file types an app opens: Scout lights its icon only for those
 	@# (desktop-spec, "Drag and drop, bit 4").
-	@$(MKVOL) setting $@ "Apps/GS Edit" opens "TXT, BAS, INI, EXEC, MD, CSV, TSV, HTML, CSS, C, CPP, ASM, JS, PY, RB, PL, SWIFT, GO, RS, JAVA, KT, LUA, JSON, XML, SH, SVG"
-	@$(MKVOL) app $@ "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
-	@$(MKVOL) app $@ "Apps/Window Test" $(BUILD)/programs/windowtest windowtest windowtest "Three test windows for the desktop (temporary)"
+	@$(MKVOL) setting $(DISK) "Apps/GS Edit" opens "TXT, BAS, INI, EXEC, MD, CSV, TSV, HTML, CSS, C, CPP, ASM, JS, PY, RB, PL, SWIFT, GO, RS, JAVA, KT, LUA, JSON, XML, SH, SVG"
+	@$(MKVOL) app $(DISK) "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
+	@$(MKVOL) app $(DISK) "Apps/Window Test" $(BUILD)/programs/windowtest windowtest windowtest "Three test windows for the desktop (temporary)"
 	@# Games have their own folder in Apps (Paul's choice, 6 Dec 2026); older
 	@# disks had Solitaire in Apps itself, so it's moved, keeping its id.
-	@$(MKVOL) folder $@ Apps/Games
-	@$(MKVOL) move $@ Apps/Solitaire Apps/Games 2>/dev/null || true
-	@$(MKVOL) app $@ Apps/Games/Solitaire $(BUILD)/programs/solitaire solitaire solitaire "Klondike, with four retro computers as the suits"
-	@$(MKVOL) app $@ Apps/Games/Ratbags $(BUILD)/programs/ratbags ratbags ratbags "A cheese heist in six houses"
-	@$(MKVOL) icon $@ Apps/Games/Ratbags docs/designs/ratbags-icon.svg
-	@$(MKVOL) folder $@ Apps/Games/Ratbags/Music
+	@$(MKVOL) folder $(DISK) Apps/Games
+	@$(MKVOL) move $(DISK) Apps/Solitaire Apps/Games 2>/dev/null || true
+	@$(MKVOL) app $(DISK) Apps/Games/Solitaire $(BUILD)/programs/solitaire solitaire solitaire "Klondike, with four retro computers as the suits"
+	@$(MKVOL) app $(DISK) Apps/Games/Ratbags $(BUILD)/programs/ratbags ratbags ratbags "A cheese heist in six houses"
+	@$(MKVOL) icon $(DISK) Apps/Games/Ratbags docs/designs/ratbags-icon.svg
+	@$(MKVOL) folder $(DISK) Apps/Games/Ratbags/Music
 	@# Its music: the title's theme and each house's mood piece (ratbags/audio.h).
-	@for f in disk/ratbags/music/*.mid; do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Music/$${f##*/}" MIDI || exit 1; done
+	@for f in disk/ratbags/music/*.mid; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Ratbags/Music/$${f##*/}" MIDI || exit 1; done
 	@# Its effects and jingles: WAVs built from sounds/ratbags/ by tools/build-sounds.py.
-	@$(MKVOL) folder $@ Apps/Games/Ratbags/Sounds
-	@for f in $(RATBAGS_SOUNDS); do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Sounds/$${f##*/}" WAV || exit 1; done
-	@$(MKVOL) folder $@ Apps/Games/Ratbags/Houses
-	@for f in disk/ratbags/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Houses/$${f##*/}" TXT || exit 1; done
+	@$(MKVOL) folder $(DISK) Apps/Games/Ratbags/Sounds
+	@for f in $(RATBAGS_SOUNDS); do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Ratbags/Sounds/$${f##*/}" WAV || exit 1; done
+	@$(MKVOL) folder $(DISK) Apps/Games/Ratbags/Houses
+	@for f in disk/ratbags/*.txt; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Ratbags/Houses/$${f##*/}" TXT || exit 1; done
 	@# Its pictures: SVGs drawn by tools/ratbags/sprites.py, in the game's units.
-	@$(MKVOL) folder $@ Apps/Games/Ratbags/Pictures
-	@for f in disk/ratbags/sprites/*.svg; do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Pictures/$${f##*/}" SVG || exit 1; done
+	@$(MKVOL) folder $(DISK) Apps/Games/Ratbags/Pictures
+	@for f in disk/ratbags/sprites/*.svg; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Ratbags/Pictures/$${f##*/}" SVG || exit 1; done
 	@# Little Foxcroft (docs/foxcroft-spec.md): rooms as text, pictures as SVG,
 	@# music as MIDI, sounds as WAV, all read by the game from its package.
-	@$(MKVOL) app $@ "Apps/Games/Little Foxcroft" $(BUILD)/programs/foxcroft foxcroft foxcroft "The Unmaking of Little Foxcroft"
-	@$(MKVOL) icon $@ "Apps/Games/Little Foxcroft" docs/designs/foxcroft-icon.svg
-	@for d in Music Sounds Rooms Pictures; do $(MKVOL) folder $@ "Apps/Games/Little Foxcroft/$$d" || exit 1; done
-	@for f in disk/foxcroft/music/*.mid; do $(MKVOL) add $@ "$$f" "Apps/Games/Little Foxcroft/Music/$${f##*/}" MIDI || exit 1; done
-	@for f in $(FOXCROFT_SOUNDS); do $(MKVOL) add $@ "$$f" "Apps/Games/Little Foxcroft/Sounds/$${f##*/}" WAV || exit 1; done
-	@for f in disk/foxcroft/rooms/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Little Foxcroft/Rooms/$${f##*/}" TXT || exit 1; done
-	@for f in disk/foxcroft/pictures/*.svg; do $(MKVOL) add $@ "$$f" "Apps/Games/Little Foxcroft/Pictures/$${f##*/}" SVG || exit 1; done
-	@$(MKVOL) app $@ Apps/Games/Oceanus $(BUILD)/programs/oceanus oceanus oceanus "A colony on Titan"
-	@$(MKVOL) icon $@ Apps/Games/Oceanus docs/designs/oceanus-icon.svg
+	@$(MKVOL) app $(DISK) "Apps/Games/Little Foxcroft" $(BUILD)/programs/foxcroft foxcroft foxcroft "The Unmaking of Little Foxcroft"
+	@$(MKVOL) icon $(DISK) "Apps/Games/Little Foxcroft" docs/designs/foxcroft-icon.svg
+	@for d in Music Sounds Rooms Pictures; do $(MKVOL) folder $(DISK) "Apps/Games/Little Foxcroft/$$d" || exit 1; done
+	@for f in disk/foxcroft/music/*.mid; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Little Foxcroft/Music/$${f##*/}" MIDI || exit 1; done
+	@for f in $(FOXCROFT_SOUNDS); do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Little Foxcroft/Sounds/$${f##*/}" WAV || exit 1; done
+	@for f in disk/foxcroft/rooms/*.txt; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Little Foxcroft/Rooms/$${f##*/}" TXT || exit 1; done
+	@for f in disk/foxcroft/pictures/*.svg; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Little Foxcroft/Pictures/$${f##*/}" SVG || exit 1; done
+	@$(MKVOL) app $(DISK) Apps/Games/Oceanus $(BUILD)/programs/oceanus oceanus oceanus "A colony on Titan"
+	@$(MKVOL) icon $(DISK) Apps/Games/Oceanus docs/designs/oceanus-icon.svg
 	@# Its theme: a MIDI file, which Music Shop plays.
-	@$(MKVOL) folder $@ Apps/Games/Oceanus/Music
-	@$(MKVOL) add $@ disk/oceanus/music/Theme.mid Apps/Games/Oceanus/Music/Theme.mid MIDI
-	@$(MKVOL) app $@ "Apps/Games/Rex Rocket" $(BUILD)/programs/rexrocket rexrocket rexrocket "Run and gun through Neon City"
-	@$(MKVOL) icon $@ "Apps/Games/Rex Rocket" docs/designs/rexrocket-icon.svg
-	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Music"
+	@$(MKVOL) folder $(DISK) Apps/Games/Oceanus/Music
+	@$(MKVOL) add $(DISK) disk/oceanus/music/Theme.mid Apps/Games/Oceanus/Music/Theme.mid MIDI
+	@$(MKVOL) app $(DISK) "Apps/Games/Rex Rocket" $(BUILD)/programs/rexrocket rexrocket rexrocket "Run and gun through Neon City"
+	@$(MKVOL) icon $(DISK) "Apps/Games/Rex Rocket" docs/designs/rexrocket-icon.svg
+	@$(MKVOL) folder $(DISK) "Apps/Games/Rex Rocket/Music"
 	@# The theme, each level's tune and the record shop's songs (tools/rexrocket/music.py).
-	@for f in disk/rexrocket/music/*.mid; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Music/$${f##*/}" MIDI || exit 1; done
-	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Levels"
-	@for f in disk/rexrocket/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Levels/$${f##*/}" TXT || exit 1; done
+	@for f in disk/rexrocket/music/*.mid; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Rex Rocket/Music/$${f##*/}" MIDI || exit 1; done
+	@$(MKVOL) folder $(DISK) "Apps/Games/Rex Rocket/Levels"
+	@for f in disk/rexrocket/*.txt; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Rex Rocket/Levels/$${f##*/}" TXT || exit 1; done
 	@# Its pictures: SVGs drawn by tools/rexrocket/sprites.py, in the game's units.
-	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Pictures"
-	@for f in disk/rexrocket/sprites/*.svg; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Pictures/$${f##*/}" SVG || exit 1; done
+	@$(MKVOL) folder $(DISK) "Apps/Games/Rex Rocket/Pictures"
+	@for f in disk/rexrocket/sprites/*.svg; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Rex Rocket/Pictures/$${f##*/}" SVG || exit 1; done
 	@# The opening's big pictures of the stars, as star-NAME.
-	@for n in rex shrapnel maddox reapers; do $(MKVOL) add $@ "disk/rexrocket/pictures/$$n.svg" "Apps/Games/Rex Rocket/Pictures/star-$$n.svg" SVG || exit 1; done
+	@for n in rex shrapnel maddox reapers; do $(MKVOL) add $(DISK) "disk/rexrocket/pictures/$$n.svg" "Apps/Games/Rex Rocket/Pictures/star-$$n.svg" SVG || exit 1; done
 	@# The record shop's posters: the Reapers', and the four bands' gig posters.
-	@$(MKVOL) add $@ disk/rexrocket/pictures/reapers.svg "Apps/Games/Rex Rocket/Pictures/poster-reapers.svg" SVG
-	@$(MKVOL) add $@ disk/rexrocket/pictures/bands.svg "Apps/Games/Rex Rocket/Pictures/poster-bands.svg" SVG
+	@$(MKVOL) add $(DISK) disk/rexrocket/pictures/reapers.svg "Apps/Games/Rex Rocket/Pictures/poster-reapers.svg" SVG
+	@$(MKVOL) add $(DISK) disk/rexrocket/pictures/bands.svg "Apps/Games/Rex Rocket/Pictures/poster-bands.svg" SVG
 	@# Icons: the standard ones, then each app's own.
-	@$(MKVOL) folder $@ System/Icons
+	@$(MKVOL) folder $(DISK) System/Icons
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \
-	  $(MKVOL) add $@ "disk/icons/$$f.svg" "System/Icons/$$n" SVG || exit 1; \
+	  $(MKVOL) add $(DISK) "disk/icons/$$f.svg" "System/Icons/$$n" SVG || exit 1; \
 	done
-	@$(MKVOL) icon $@ "System/Utilities/Control Panel/Defrag" disk/icons/app-defrag.svg
-	@$(MKVOL) icon $@ "System/Utilities/Control Panel/System Settings" disk/icons/app-settings.svg
-	@$(MKVOL) icon $@ System/Utilities/Scout disk/icons/app-scout.svg
-	@$(MKVOL) icon $@ "System/Utilities/GS Term" disk/icons/app-gsterm.svg
-	@$(MKVOL) icon $@ "System/Utilities/Control Panel/Log Viewer" disk/icons/app-logviewer.svg
-	@$(MKVOL) icon $@ "Apps/GS Edit" disk/icons/app-gsedit.svg
-	@$(MKVOL) icon $@ "Apps/GS BASIC" disk/icons/app-gsbasic.svg
-	@$(MKVOL) icon $@ "Apps/Window Test" disk/icons/app-windowtest.svg
-	@$(MKVOL) icon $@ Apps/Games/Solitaire disk/icons/app-solitaire.svg
-	@$(MKVOL) icon $@ System/Commands/mount disk/icons/app-mount.svg
-	@$(MKVOL) access $@ System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
-	@$(MKVOL) access $@ System/Commands/addo/addo "-RUDX -R--X -R--X" run-as-owner
-	@$(MKVOL) access $@ Users "CRUD- -R--- -R---"
+	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/Defrag" disk/icons/app-defrag.svg
+	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/System Settings" disk/icons/app-settings.svg
+	@$(MKVOL) icon $(DISK) System/Utilities/Scout disk/icons/app-scout.svg
+	@$(MKVOL) icon $(DISK) "System/Utilities/GS Term" disk/icons/app-gsterm.svg
+	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/Log Viewer" disk/icons/app-logviewer.svg
+	@$(MKVOL) icon $(DISK) "Apps/GS Edit" disk/icons/app-gsedit.svg
+	@$(MKVOL) icon $(DISK) "Apps/GS BASIC" disk/icons/app-gsbasic.svg
+	@$(MKVOL) icon $(DISK) "Apps/Window Test" disk/icons/app-windowtest.svg
+	@$(MKVOL) icon $(DISK) Apps/Games/Solitaire disk/icons/app-solitaire.svg
+	@$(MKVOL) icon $(DISK) System/Commands/mount disk/icons/app-mount.svg
+	@$(MKVOL) access $(DISK) System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
+	@$(MKVOL) access $(DISK) System/Commands/addo/addo "-RUDX -R--X -R--X" run-as-owner
+	@$(MKVOL) access $(DISK) Users "CRUD- -R--- -R---"
 	@# Common: files for everyone. Everyone may read; only admins write
 	@# (admins pass every access check). Each file in disk/common goes on,
 	@# its type worked out from System/File Types (features.bas: BAS).
-	@$(MKVOL) folder $@ Common
-	@$(MKVOL) access $@ Common "CRUD- -R--- -R---"
+	@$(MKVOL) folder $(DISK) Common
+	@$(MKVOL) access $(DISK) Common "CRUD- -R--- -R---"
 	@for f in $(COMMON_FILES); do \
 	  n="$$(basename "$$f")"; \
-	  $(MKVOL) add $@ "$$f" "Common/$$n" auto && \
-	  $(MKVOL) access $@ "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
+	  $(MKVOL) add $(DISK) "$$f" "Common/$$n" auto && \
+	  $(MKVOL) access $(DISK) "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
 	done
-	@$(MKVOL) names $@
+	@$(MKVOL) names $(DISK)
 	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Task Manager, Log Viewer, Solitaire, Ratbags, Little Foxcroft, Oceanus, Rex Rocket and Window Test apps, and System/Names"
 	@touch $@
 

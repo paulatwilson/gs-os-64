@@ -429,6 +429,19 @@ void tbx_box(int row, int column, int rows, int columns, int colour);   /* a fra
  * graphics_draw.c), chosen at tb_start: graphics when the program was
  * launched on the desktop (desktop-spec, stage 6, Paul's choice A). */
 extern bool tbx_graphics;
+
+/* Text Size (Paul, 8 Dec 2026): the person's choice, read once when the
+ * Toolbox starts (tbx_read_text_size). The graphics Toolbox still lays
+ * out in its own points, cells of 8 by 16, and Ink draws them tbx_zoom
+ * times bigger (ink_canvas.zoom): 1, 1.25 or 1.5, so a cell is 8 by 16,
+ * 10 by 20 or 12 by 24 real points, whole at each. Where it meets the
+ * window server (window sizes, size steps, text areas, strips, events)
+ * it changes between the two. Text mode doesn't use it. */
+extern float tbx_zoom;
+#define TBX_CW ((int)(8 * tbx_zoom + 0.5f))      /* a cell, in real points */
+#define TBX_CH ((int)(16 * tbx_zoom + 0.5f))
+static inline int tbx_real(int own) { return (int)((float)own * tbx_zoom + 0.5f); }
+void tbx_read_text_size(void);
 void tbx_needs_desktop(void);         /* a desktop-only call made in text (event.c) */
 bool tbx_screen_start(bool popup);
 void tbx_screen_end(void);

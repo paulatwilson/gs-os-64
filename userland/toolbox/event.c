@@ -269,8 +269,8 @@ void tb_screen_size(int *rows, int *columns)
 {
     struct gs_screen_info s;
     if (tbx_graphics && gs_display_size(&s) == GS_OK && s.scale) {
-        *rows = (int)(s.height / s.scale / 16);      /* the desktop, in cells */
-        *columns = (int)(s.width / s.scale / 8);
+        *rows = (int)(s.height / s.scale / (u32)TBX_CH);      /* the desktop, in cells */
+        *columns = (int)(s.width / s.scale / (u32)TBX_CW);
         return;
     }
     tbx_size(rows, columns);

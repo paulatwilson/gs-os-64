@@ -1431,9 +1431,10 @@ static void system_path(char *path, usize size, const char *in_system)
 
 /* ---- In windows (desktop-spec, "Stage 8", questions 105 to 107) ----
  *
- * On the desktop each person has one GS/Term, a Toolbox program with a
- * window for each of their shells (question 107), as GS Edit has one for
- * each document. Login starts it, as the person (question 89), with
+ * On the desktop each person has one GS/Term, a Toolbox program with
+ * windows for their shells (question 107). A window holds one shell or
+ * several, as the serial line and CLI mode do (Paul, 8 Dec 2026): it
+ * shows one of them, named in its title ("Shell 3"). Login starts it, as the person (question 89), with
  * `gsterm --window --shell=N...`, and hands it each shell after that as
  * `open` hands an app a file (gs_hand_over, question 116; gsterm.h);
  * Task Manager's Shells tab does the same to bring one forward. If it
@@ -1443,13 +1444,19 @@ static void system_path(char *path, usize size, const char *in_system)
  *   - Each window is a Toolbox painter window of the terminal kind
  *     (TB_WINDOW_TERMINAL): every key but the system key's comes as the
  *     bytes a terminal sends, so Ctrl keys are the shell's, exactly as on
- *     the serial line (question 105). Ctrl-N brings the next shell's
- *     window forward; Ctrl-E (another shell) and Ctrl-T (the task menu)
- *     go to the kernel, as on serial.
+ *     the serial line (question 105). Ctrl-E asks the kernel for another
+ *     shell, and GS/Term remembers the window it came from: the next
+ *     shell login hands over in the next few seconds opens there. Ctrl-N
+ *     shows that window's next shell. Ctrl-T (the task menu) goes to the
+ *     kernel, as on serial. New Shell (system key and N), the Shells
+ *     tab and `newshell` open a new window. In CLI mode each shell has a
+ *     full-screen window, and Ctrl-N brings the next one forward.
  *   - The terminal code is the same as on the whole screen. Each shell
  *     keeps its own copy of the terminal's state (struct term), swapped
  *     in while it's worked on, and draws into a picture of its own; only
- *     the part that changed is copied into the window (tb_redraw_part).
+ *     the part that changed is copied into the window (tb_redraw_part),
+ *     and only for the shell on view. Showing another draws the window
+ *     afresh and switches the console (GS_CONSOLE_SWITCH).
  *   - Letters use the Toolbox's cell, 8 by 16 points, with 4 points
  *     round the grid. Resizing and zoom are the Toolbox's, by whole cells;
  *     the console's size follows, and a full-screen program on it is
@@ -1457,9 +1464,11 @@ static void system_path(char *path, usize size, const char *in_system)
  *   - Menus: Shell (New Shell, Close Shell) and Edit (Paste: the Scrap's
  *     text typed into the shell), with the system key's shortcuts; the
  *     Toolbox's Window menu lists the shells and zooms.
- *   - Closing a window (its close box, Close Shell) closes its shell;
- *     the shell ending (exit, logout) closes its window. With no windows
- *     left, GS/Term ends. */
+ *   - Close Shell closes the shell on view; the window shows another, or
+ *     goes if it was the last. The close box closes all the window's
+ *     shells, asking first if there are several ("Close 3 shells?").
+ *     A shell ending (exit, logout) leaves its window the same way.
+ *     With no windows left, GS/Term ends. */
 
 #include "toolbox.h"
 #include "gsterm.h"
@@ -1512,7 +1521,8 @@ static void term_load(const struct term *t) { TERM_STATE(TERM_LOAD) }
 
 struct shell {
     int console;                           /* 0: not in use */
-    tb_window *w;
+    tb_window *w;                          /* its window: several may share one */
+    bool shown;                            /* the one its window shows */
     struct term t;                         /* its terminal, while another's is in use */
     u64 blink, drawn;
 };
@@ -1523,6 +1533,9 @@ static tb_menu *shell_menu, *edit_menu;
 static bool cli;                           /* CLI mode (gsterm --cli): full-screen, today's look */
 static int item_new, item_close, item_paste;
 static int scale = 1;
+static tb_window *asked_from;              /* Ctrl-E there: the next shell opens in it */
+static u64 asked_until;
+#define ASK_MS 5000                        /* ...if it comes this soon */
 
 static void use(struct shell *s)
 {
@@ -1535,11 +1548,45 @@ static void use(struct shell *s)
     in_use = s;
 }
 
+/* The shell window w shows. */
 static struct shell *shell_of(tb_window *w)
 {
     for (int c = 1; c < CONSOLES; c++)
-        if (shells[c].console && shells[c].w == w)
+        if (shells[c].console && shells[c].w == w && shells[c].shown)
             return &shells[c];
+    return NULL;
+}
+
+static int shells_in(tb_window *w)
+{
+    int n = 0;
+    for (int c = 1; c < CONSOLES; c++)
+        n += shells[c].console && shells[c].w == w;
+    return n;
+}
+
+/* s, on view in its window: its name in the title, the window drawn
+ * afresh (paint copies in s's picture), and the console switched. */
+static void show_shell(struct shell *s)
+{
+    for (int c = 1; c < CONSOLES; c++)
+        if (shells[c].w == s->w)
+            shells[c].shown = &shells[c] == s;
+    char title[WS_TITLE_MAX];
+    snprintf(title, sizeof(title), "Shell %d", s->console);
+    tb_set_title(s->w, title);
+    tb_redraw_window(s->w);
+    gs_console(GS_CONSOLE_SWITCH, s->console);  /* the serial line and Ctrl-T follow */
+}
+
+/* The shell after s in s's window, or NULL if s is its only one. */
+static struct shell *next_in_window(struct shell *s)
+{
+    for (int i = 1; i < CONSOLES; i++) {
+        struct shell *n = &shells[(s->console + i) % CONSOLES];
+        if (n->console && n != s && n->w == s->w)
+            return n;
+    }
     return NULL;
 }
 
@@ -1643,23 +1690,27 @@ static void paint(struct ink_canvas *c)
 /* What's drawn, given to the Toolbox to show. In use: the shell's terminal. */
 static void present(struct shell *s)
 {
-    if (pend[2] > pend[0])
+    if (s->shown && pend[2] > pend[0])
         tb_redraw_part(s->w, pend[0], pend[1], pend[2] - pend[0], pend[3] - pend[1]);
     memset(pend, 0, sizeof(pend));
 }
 
-/* A new window for console c (login handed it to us), or the one it has,
- * brought forward. */
+/* Console c (login handed it to us): shown in the window Ctrl-E came from
+ * if it came lately, otherwise in a new window. If it's open already, it's
+ * shown and its window brought forward. */
 static void shell_open(int c)
 {
     if (c <= 0 || c >= CONSOLES)
         return;
     struct shell *s = &shells[c];
     if (s->console) {
+        show_shell(s);
         tb_show_window(s->w);
-        gs_console(GS_CONSOLE_SWITCH, c);      /* the serial line and Ctrl-T follow */
         return;
     }
+    tb_window *into = !cli && asked_from && gs_uptime() < asked_until &&
+                      shells_in(asked_from) ? asked_from : NULL;
+    asked_from = NULL;
     use(NULL);
     term_load(&pristine);
     in_use = s;
@@ -1674,9 +1725,9 @@ static void shell_open(int c)
     screens[1].cells = malloc(grid_cells * sizeof(struct cell));
     char title[WS_TITLE_MAX];
     snprintf(title, sizeof(title), "Shell %d", c);
-    s->w = screens[0].cells && screens[1].cells
-         ? tb_new_window(title, WIN_ROWS, WIN_COLS, TB_WINDOW_CLOSE | TB_WINDOW_TERMINAL |
-                         (cli ? TB_WINDOW_FULL_SCREEN : 0)) : NULL;
+    s->w = !screens[0].cells || !screens[1].cells ? NULL : into ? into
+         : tb_new_window(title, WIN_ROWS, WIN_COLS, TB_WINDOW_CLOSE | TB_WINDOW_TERMINAL |
+                         (cli ? TB_WINDOW_FULL_SCREEN : 0));
     if (!s->w) {
         free(screens[0].cells);
         free(screens[1].cells);
@@ -1684,10 +1735,12 @@ static void shell_open(int c)
         in_use = NULL;
         return;
     }
-    tb_menu *bar[2] = { shell_menu, edit_menu };
-    tb_set_menu_bar(s->w, bar, 2);
-    tb_set_size_limits(s->w, 4, 17, 0, 0);     /* 20 by 5 letters at least */
-    tb_set_painter(s->w, paint);
+    if (!into) {
+        tb_menu *bar[2] = { shell_menu, edit_menu };
+        tb_set_menu_bar(s->w, bar, 2);
+        tb_set_size_limits(s->w, 4, 17, 0, 0); /* 20 by 5 letters at least */
+        tb_set_painter(s->w, paint);
+    }
     reset_all();
     front_changed();
     s->blink = gs_uptime() + BLINK_MS;
@@ -1695,12 +1748,12 @@ static void shell_open(int c)
     int r, cc;
     tb_content_size(s->w, &r, &cc);            /* the canvas is its surface, margins too */
     sized(s, (cc + 4) * 8 * scale, (r + 2) * 16 * scale);
+    show_shell(s);
     tb_show_window(s->w);
-    gs_console(GS_CONSOLE_SWITCH, c);          /* the serial line and Ctrl-T follow */
 }
 
-/* The shell has ended, or its window was closed (`close`: so its shell
- * goes too). */
+/* The shell has ended, or was closed (`close`: so it goes too). Its
+ * window shows another of its shells, or goes if it was the last. */
 static void shell_gone(struct shell *s, bool close)
 {
     if (close)
@@ -1712,12 +1765,39 @@ static void shell_gone(struct shell *s, bool close)
     free(screens[1].cells);
     free(offscreen);
     use(NULL);
-    tb_dispose_window(s->w);
+    struct shell *next = next_in_window(s);
+    tb_window *w = s->w;
     s->console = 0;
     s->w = NULL;
+    if (next) {
+        if (s->shown)
+            show_shell(next);
+    } else {
+        if (asked_from == w)
+            asked_from = NULL;
+        tb_dispose_window(w);
+    }
+    s->shown = false;
 }
 
-/* Ctrl-N: the next shell's window, in front. */
+/* The close box: all the window's shells, asking first if there are
+ * several (a default, Paul may change it). The one on view goes last. */
+static void close_window(struct shell *s)
+{
+    int n = shells_in(s->w);
+    if (n > 1) {
+        char msg[40];
+        snprintf(msg, sizeof(msg), "Close %d shells?", n);
+        if (tb_alert(TB_CAUTION, msg, "Close|Cancel") != 0)
+            return;
+    }
+    for (int c = 1; c < CONSOLES; c++)
+        if (shells[c].console && shells[c].w == s->w && &shells[c] != s)
+            shell_gone(&shells[c], true);
+    shell_gone(s, true);
+}
+
+/* Ctrl-N in CLI mode: the next shell's window, in front. */
 static void next_shell(struct shell *s)
 {
     for (int i = 1; i < CONSOLES; i++) {
@@ -1787,22 +1867,25 @@ static void window_event(const tb_event *e)
     case TB_EVENT_TYPED:
         if (!s)
             return;
-        /* On the desktop the system's keys are the system key and a
-         * letter (Paul, 8 Dec 2026): the system key and T for Task
-         * Manager, and N, W and the Window menu for shells. So Ctrl-T and
-         * Ctrl-E do nothing here, and Ctrl-N is the shell's own key. In
-         * CLI mode they stay the system's (question 113). */
-        if (!cli && e->count == 1 &&
-            (e->bytes[0] == GS_KEY_TASK_MENU || e->bytes[0] == GS_KEY_NEW_SHELL))
+        if (e->count == 1 && e->bytes[0] == GS_KEY_NEXT_SHELL) {
+            if (cli)
+                next_shell(s);                     /* one window per shell */
+            else if (next_in_window(s))
+                show_shell(next_in_window(s));
             return;
-        if (cli && e->count == 1 && e->bytes[0] == GS_KEY_NEXT_SHELL)
-            next_shell(s);                         /* one window per shell */
-        else
-            gs_console_type_into(s->console, e->bytes, (u32)e->count);
+        }
+        for (int i = 0; !cli && i < e->count; i++)
+            if (e->bytes[i] == GS_KEY_NEW_SHELL) {
+                asked_from = s->w;                 /* the kernel asks login; it opens here */
+                asked_until = gs_uptime() + ASK_MS;
+            }
+        gs_console_type_into(s->console, e->bytes, (u32)e->count);
         return;
     case TB_EVENT_MENU:
-        if (e->menu == shell_menu && e->item == item_new)
+        if (e->menu == shell_menu && e->item == item_new) {
+            asked_from = NULL;                     /* a new window */
             gs_console(GS_CONSOLE_REQUEST, 0);     /* login opens it, and hands it to us */
+        }
         else if (e->menu == shell_menu && e->item == item_close && s)
             shell_gone(s, true);
         else if (e->menu == edit_menu && e->item == item_paste && s) {
@@ -1812,17 +1895,18 @@ static void window_event(const tb_event *e)
         return;
     case TB_EVENT_CLOSE:
         if (s)
-            shell_gone(s, true);
+            close_window(s);
         return;
     case TB_EVENT_FRONT:
         if (s)
             gs_console(GS_CONSOLE_SWITCH, s->console);
         return;
     case TB_EVENT_RESIZE:
-        if (s) {
-            use(s);
-            sized(s, (e->columns + 4) * 8 * scale, (e->rows + 2) * 16 * scale);
-        }
+        for (int c = 1; s && c < CONSOLES; c++)   /* each of its shells: their consoles follow */
+            if (shells[c].console && shells[c].w == e->window) {
+                use(&shells[c]);
+                sized(&shells[c], (e->columns + 4) * 8 * scale, (e->rows + 2) * 16 * scale);
+            }
         return;
     case TB_EVENT_OPTION:
         take_word(e->path);                        /* --shell=N, from login or Task Manager */

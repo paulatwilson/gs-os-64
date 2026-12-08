@@ -74,26 +74,26 @@ static int server_task(void)
 
 /* Two pictures `width` by `height` dots, given to the window server
  * read-only. On failure nothing is kept. */
+static int make_picture(int server, u32 width, u32 height, int *share, u32 **picture)
+{
+    struct gs_share_info info;
+    int s = gs_share_make((u64)width * height * 4, &info);
+    if (s < 0)
+        return s;
+    *share = s;
+    *picture = (u32 *)info.address;
+    return gs_share_give(s, server, GS_SHARE_READ_ONLY);
+}
+
 static int make_pair(u32 width, u32 height, int shares[2], u32 *pictures[2])
 {
     int server = server_task();
     if (server < 0)
         return server;
     shares[0] = shares[1] = -1;
-    u64 bytes = (u64)width * height * 4;
-    int err = GS_OK;
-    for (int i = 0; i < 2; i++) {
-        struct gs_share_info info;
-        int s = gs_share_make(bytes, &info);
-        if (s < 0) {
-            err = s;
-            break;
-        }
-        shares[i] = s;
-        pictures[i] = (u32 *)info.address;
-        if ((err = gs_share_give(s, server, GS_SHARE_READ_ONLY)) != GS_OK)
-            break;
-    }
+    int err = make_picture(server, width, height, &shares[0], &pictures[0]);
+    if (!err)
+        err = make_picture(server, width, height, &shares[1], &pictures[1]);
     if (err)
         for (int i = 0; i < 2; i++)
             if (shares[i] >= 0)
@@ -271,7 +271,8 @@ int gs_window_resize(struct gs_window *w, u32 width, u32 height)
     }
     /* The window server keeps the old pair until it shows the new one. */
     for (int i = 0; i < 2; i++) {
-        gs_share_drop(w->shares[i]);
+        if (w->shares[i] >= 0)               /* one may have been let go */
+            gs_share_drop(w->shares[i]);
         w->shares[i] = m.shares[i];
         w->pictures[i] = pictures[i];
         w->is_free[i] = true;
@@ -280,6 +281,49 @@ int gs_window_resize(struct gs_window *w, u32 width, u32 height)
     w->pair++;
     w->width = width;
     w->height = height;
+    return GS_OK;
+}
+
+/* ---- Spare pictures (windowserver.h) ---- */
+
+int gs_window_drop_picture(struct gs_window *w, int which)
+{
+    if (which < 0 || which > 1 || w->showing < 0 || which == w->showing ||
+        !w->is_free[which] || w->shares[which] < 0)
+        return GS_ERR_BAD_CALL;
+    struct ws_picture m = { WINDOWSERVER_DROP_PICTURE, w->number, (u32)which, w->pair, -1 };
+    int err = gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+    if (err)
+        return err;
+    gs_share_drop(w->shares[which]);
+    w->shares[which] = -1;
+    w->pictures[which] = NULL;
+    w->is_free[which] = false;
+    return GS_OK;
+}
+
+int gs_window_new_picture(struct gs_window *w, int which)
+{
+    if (which < 0 || which > 1 || w->shares[which] >= 0)
+        return GS_ERR_BAD_CALL;
+    int server = server_task();
+    if (server < 0)
+        return server;
+    int share = -1;
+    u32 *picture = NULL;
+    int err = make_picture(server, w->width, w->height, &share, &picture);
+    if (!err) {
+        struct ws_picture m = { WINDOWSERVER_NEW_PICTURE, w->number, (u32)which, w->pair, share };
+        err = gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+    }
+    if (err) {
+        if (share >= 0)
+            gs_share_drop(share);
+        return err;
+    }
+    w->shares[which] = share;
+    w->pictures[which] = picture;
+    w->is_free[which] = true;
     return GS_OK;
 }
 
@@ -319,7 +363,7 @@ bool gs_window_note(struct gs_window *w, const struct ws_event *e)
 {
     if (e->kind != WS_FREE || e->code > 1)
         return false;
-    if ((u32)e->x == w->pair)                /* not a note about an old pair */
+    if ((u32)e->x == w->pair && w->shares[e->code] >= 0)   /* not an old pair's, nor let go */
         w->is_free[e->code] = true;
     return true;
 }

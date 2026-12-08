@@ -109,6 +109,8 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_CONTEXT_MENU 25   /* program -> window server: struct ws_context_menu */
 #define WINDOWSERVER_TEXT_AREAS   26   /* program -> window server: struct ws_text_areas */
 #define WINDOWSERVER_SCROLL_STRIPS 36  /* program -> window server: struct ws_text_areas (Scroll strips) */
+#define WINDOWSERVER_DROP_PICTURE  37  /* program -> window server: struct ws_picture (Spare pictures) */
+#define WINDOWSERVER_NEW_PICTURE   38  /* program -> window server: struct ws_picture (Spare pictures) */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
@@ -270,6 +272,24 @@ struct ws_pictures {
     u32  window;
     u32  width, height;                /* the new pictures' size, in dots */
     i32  shares[2];                    /* given to the window server, as for a new window */
+};
+
+/* ---- Spare pictures ----
+ *
+ * A window that sits still needs only the picture on the screen. Its
+ * other one, once free (its WS_FREE has come), may be let go: the program
+ * posts WINDOWSERVER_DROP_PICTURE and drops its share, and the window
+ * server drops its hold too, so the pages go back to the system. Before
+ * the program next draws, it makes that picture again (fresh, the same
+ * size), gives it and posts WINDOWSERVER_NEW_PICTURE, then draws into it
+ * and shows it as usual. The picture on the screen is never let go, and
+ * a letter about an older pair (`pair`, WS_FREE's x) is ignored. */
+struct ws_picture {
+    u32  kind;                         /* WINDOWSERVER_DROP_PICTURE or _NEW_PICTURE */
+    u32  window;
+    u32  which;                        /* 0 or 1 */
+    u32  pair;
+    i32  share;                        /* NEW_PICTURE: the fresh picture, given to the window server */
 };
 
 struct ws_window {
@@ -557,7 +577,7 @@ struct gs_window {
     u32  width, height;                /* the inside, in dots */
     u32  scale;                        /* dots per point */
     u32 *pictures[2];
-    int  shares[2];
+    int  shares[2];                    /* -1: let go (Spare pictures) */
     int  showing;                      /* the picture on the screen, -1 before the first */
     bool is_free[2];                   /* may be drawn into */
     u32  pair;                         /* how many times it's been resized (WS_FREE's x) */
@@ -610,6 +630,10 @@ int  gs_window_full_screen(struct gs_window *w, bool on);   /* see ws_full_scree
  * to the window server; the old pair is let go. Both new ones are free to
  * draw into. On failure the old pair is kept. */
 int  gs_window_resize(struct gs_window *w, u32 width, u32 height);
+/* Spare pictures (above): lets go of picture `which`, which must be free
+ * and not on the screen; and makes it again, fresh, before drawing. */
+int  gs_window_drop_picture(struct gs_window *w, int which);
+int  gs_window_new_picture(struct gs_window *w, int which);
 /* Ctrl-Space: asks the window server to open the bar from the keyboard. */
 int  gs_window_open_menus(struct gs_window *w);
 int  gs_end_session(u32 how);          /* WS_END_LOG_OUT, _RESTART, _SHUT_DOWN, _DESKTOP or _CLI */

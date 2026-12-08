@@ -36,6 +36,8 @@ bool wsgpu_failed(void);                 /* something went wrong since the start
 void wsgpu_changed(int window, i32 x, i32 y, i32 w, i32 h);
 /* A window, or its pair of pictures, is going: drop its GPU pictures. */
 void wsgpu_forget(int window);
+/* Forgets one of a window's pictures (Spare pictures: let go by its program). */
+void wsgpu_forget_picture(int window, int which);
 
 /* ---- A frame, back to front ---- */
 /* The desktop: the picture (screen-sized, `version` changes when it's

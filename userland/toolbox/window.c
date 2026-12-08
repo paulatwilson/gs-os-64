@@ -59,8 +59,8 @@ tb_window *tb_new_desktop(void)
     if (!tb_has(TB_FEATURE_PICTURES) || gs_display_size(&screen) != GS_OK || !screen.scale)
         return NULL;
     int height = (int)(screen.height / screen.scale) - WS_DESKTOP_BAR_POINTS;
-    int rows = height / 16 - 2;
-    int columns = (int)(screen.width / screen.scale / 8) - 4;
+    int rows = height / TBX_CH - 2;                  /* cells at the person's text size */
+    int columns = (int)(screen.width / screen.scale) / TBX_CW - 4;
     if (rows < 1 || columns < 1)
         return NULL;
     return tb_new_window("", rows, columns, TB_WINDOW_FIXED_SIZE | TBW_DESKTOP_LAYER);

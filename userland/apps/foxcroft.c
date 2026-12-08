@@ -687,13 +687,15 @@ static void picture(const ink_picture *pic, float x, float y, float w, float h, 
      * shapes on the GPU instead (sharp, just a little slower). */
     int kw = (int)ceilf(keep_w * d.s), kh = (int)ceilf(keep_h * d.s);
     struct drawn *e = kw <= 1000 && kh <= 1000 ? drawn(pic, kw, kh, flip) : NULL;
-    if (e && !e->kept) {
+    if (e && !e->kept && !short_of_room) {         /* once out of room, don't ask each frame */
         u32 row, *to = foundry_keep((u32)kw, (u32)kh, &e->k, &row);
         if (to) {
             for (int j = 0; j < kh; j++)
                 memcpy(to + (usize)j * row, e->px + (usize)j * (usize)kw, (usize)kw * 4);
             foundry_kept_done(&e->k);
             e->kept = true;
+        } else {
+            short_of_room = true;                  /* until forget_drawn makes room again */
         }
     }
     if (e && e->kept)

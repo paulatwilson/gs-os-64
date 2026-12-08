@@ -6,8 +6,9 @@
 // a type's name turns a value into it (int(2.5), float(2), string(42),
 // error("Not found"), string(err)), and lists and strings have .length.
 
-// Text in and out
-export function print(text: string);
+// Text in and out. printable takes a string, int, float or bool, and
+// hands it over as its text, as string() makes it: print(0.1 + 0.2).
+export function print(text: printable);
 export function input(prompt: string): string;
 
 // Files

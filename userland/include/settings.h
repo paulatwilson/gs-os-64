@@ -104,6 +104,7 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
 #define GS_SET_FRAME_TIMES     "frame times"
 #define GS_SET_DRAW_WITH_GPU   "draw with gpu"
 #define GS_SET_POINTER_SIZE    "pointer size"    /* normal or large (the window server) */
+#define GS_SET_TEXT_SIZE       "text size"       /* normal, large or larger (the Toolbox and window server) */
 /* With no line: these (5 minutes is Paul's choice, 7 Dec 2026; the picture
  * and saver are placeholders until he picks). "None" turns either off. */
 #define GS_DEFAULT_DESKTOP_PICTURE "Ribbon"

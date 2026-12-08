@@ -36,7 +36,7 @@ let nothingYet = none;
 let lives = p.lifes;
 const SPEED = 2;
 SPEED = 3;
-print(42);
+print([1, 2]);
 let n = sqrt(2);
 let s = string([1, 2]);
 early = 2;

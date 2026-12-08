@@ -17,7 +17,7 @@ mistakes, line 34, column 5: give empty a type, as in let empty: string[] = [];
 mistakes, line 35, column 5: give nothingYet a type, as in let nothingYet: Player | none = none;
 mistakes, line 36, column 13: Player has no field lifes
 mistakes, line 38, column 1: SPEED is a const, so it can't be changed
-mistakes, line 39, column 7: print's input text: expected string, not int
+mistakes, line 39, column 7: print's input text: expected printable, not int[]
 mistakes, line 40, column 9: unknown function: sqrt
 mistakes, line 41, column 16: string(...) can't turn int[] into string
 mistakes, line 42, column 1: early is a function, not a variable

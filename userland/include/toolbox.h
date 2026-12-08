@@ -235,6 +235,9 @@ void tb_screen_size(int *rows, int *columns);
  * the whole screen, menu bar and all, with no frame. Only a window that
  * can zoom can be full-screen. Desktop only. */
 #define TB_WINDOW_FULL_SCREEN 128
+/* Mostly still (Scout's folders): lets its spare picture go a second
+ * after it last drew, not five (windowserver.h, "Spare pictures"). */
+#define TB_WINDOW_STILL     256
 
 tb_window *tb_new_window(const char *title, int rows, int columns, int flags);
 /* A fixed, frameless layer under ordinary windows. One per desktop session.

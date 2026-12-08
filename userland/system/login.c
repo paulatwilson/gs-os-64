@@ -989,7 +989,8 @@ static void session(struct account *a, int index, int count, const char *mode_no
         gs_sleep(100);
 
         /* New shells asked for (newshell, Ctrl-E, the task menu, GS Term
-         * from Apps). On the desktop each opens in a window of its own. */
+         * from Apps). On the desktop GS/Term shows each: in the window
+         * Ctrl-E came from, or a new one. */
         int wanted = gs_console(GS_CONSOLE_REQUESTS, 0);
         for (int i = 0; i < wanted; i++) {
             int c = gs_console_new(&a->uid);

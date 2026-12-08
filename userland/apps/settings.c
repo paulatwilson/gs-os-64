@@ -68,7 +68,7 @@ static tb_control *colour_radio, *preview, *picture_popup;
 static tb_control *mode_radio;
 static tb_control *backdrop_popup, *saver_popup, *after_popup, *try_button;
 static tb_control *gpu_check, *times_check;
-static tb_control *size_radio, *pointer_radio;
+static tb_control *size_radio, *text_radio, *pointer_radio;
 static tb_control *types_list, *type_colour_radio, *defaults_button;
 static tb_control *apps_list, *apps_status, *runs_list, *remove_button, *open_button, *owner_button;
 static tb_control *people_popup, *add_person_button, *groups_popup, *add_group_button;
@@ -238,15 +238,20 @@ static void build_display(void)
                                      "1080p: 1920 by 1080|2K: 2560 by 1440|4K: 3840 by 2160",
                                      TB_RADIO_DOWN));
     label(p, 7, "More room; everything stays as sharp.", TB_GREY);
-    label(p, 8, "For everyone, from the next restart.", TB_GREY);
-    label(p, 9, "Saving it asks for an admin's password.", TB_GREY);
+    label(p, 8, "For everyone, after a restart. Asks an admin.", TB_GREY);
 
-    label(p, 11, "Pointer Size", 0);
-    pointer_radio = add(p, tb_new_radio(win, 12, PANEL_COL, "Normal|Large", TB_RADIO_DOWN));
-    char ps[16];
-    gs_settings_text(cfg, GS_SET_POINTER_SIZE, ps, sizeof(ps), "normal");
-    tb_set_value(pointer_radio, strcasecmp(ps, "large") == 0 ? 1 : 0);
-    label(p, 14, "Yours alone.", TB_GREY);
+    /* Yours alone: the Toolbox and the window server read them. */
+    char words[16];
+    label(p, 10, "Text Size", 0);
+    text_radio = add(p, tb_new_radio(win, 11, PANEL_COL, "Normal|Large|Larger", 0));
+    gs_settings_text(cfg, GS_SET_TEXT_SIZE, words, sizeof(words), "normal");
+    tb_set_value(text_radio, strcasecmp(words, "larger") == 0 ? 2 : strcasecmp(words, "large") == 0 ? 1 : 0);
+    label(p, 12, "Open apps take it when they next start.", TB_GREY);
+
+    label(p, 14, "Pointer Size", 0);
+    pointer_radio = add(p, tb_new_radio(win, 15, PANEL_COL, "Normal|Large", 0));
+    gs_settings_text(cfg, GS_SET_POINTER_SIZE, words, sizeof(words), "normal");
+    tb_set_value(pointer_radio, strcasecmp(words, "large") == 0 ? 1 : 0);
 
     /* The setting, or with none the size the screen is now. */
     gs_settings *sys = gs_settings_open_system();
@@ -707,6 +712,12 @@ static void changed(tb_control *c)
         tell_window_server(WINDOWSERVER_SAVER_NOW);
         return;
     } else if (c == size_radio) {
+        mark(true);
+        return;
+    } else if (c == text_radio) {
+        int v = tb_get_value(c);
+        gs_settings_set_text(cfg, GS_SET_TEXT_SIZE, v == 2 ? "larger" : v == 1 ? "large" : "normal");
+        tell_ws = true;
         mark(true);
         return;
     } else if (c == pointer_radio) {

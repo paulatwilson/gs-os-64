@@ -56,6 +56,13 @@ struct tk_string *tk_rt_string_int(i64 n);
 struct tk_string *tk_rt_string_bool(i64 b);
 struct tk_string *tk_rt_string_float(double d);
 void tk_rt_release(void *value);
+
+/* Strings. Each string value made code holds is its own reference: a
+ * literal (count -1) or a counted one. These take their strings' references
+ * and give them up (they release them). */
+struct tk_string *tk_rt_join(struct tk_string *a, struct tk_string *b);    /* a + b */
+i64 tk_rt_compare(struct tk_string *a, struct tk_string *b);  /* <0, 0, >0: byte by byte, which
+                                                                * for UTF-8 is by Unicode number */
 void tk_rt_stop(const char *file, i64 line, i64 why);
 void tk_rt_stop_here(i64 why);          /* at tk_rt_where */
 

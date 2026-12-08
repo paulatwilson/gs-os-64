@@ -48,6 +48,34 @@ void tk_rt_release(void *value)
         free(s);
 }
 
+struct tk_string *tk_rt_join(struct tk_string *a, struct tk_string *b)
+{
+    if (a->len == 0) {
+        tk_rt_release(a);
+        return b;
+    }
+    if (b->len == 0) {
+        tk_rt_release(b);
+        return a;
+    }
+    struct tk_string *s = new_string(a->len + b->len);
+    memcpy(s->bytes, a->bytes, (usize)a->len);
+    memcpy(s->bytes + a->len, b->bytes, (usize)b->len);
+    tk_rt_release(a);
+    tk_rt_release(b);
+    return s;
+}
+
+i64 tk_rt_compare(struct tk_string *a, struct tk_string *b)
+{
+    i64 n = a->len < b->len ? a->len : b->len;
+    int d = memcmp(a->bytes, b->bytes, (usize)n);
+    i64 r = d != 0 ? d : a->len - b->len;
+    tk_rt_release(a);
+    tk_rt_release(b);
+    return r;
+}
+
 struct tk_string *tk_rt_string_int(i64 n)
 {
     char buf[24], *p = buf + sizeof(buf);

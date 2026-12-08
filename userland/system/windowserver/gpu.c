@@ -174,6 +174,14 @@ void wsgpu_forget(int i)
     win[i].key = 0;
 }
 
+void wsgpu_forget_picture(int i, int k)
+{
+    if (i < 0 || i >= WINDOWS || k < 0 || k > 1)
+        return;
+    drop(&win[i].inside[k]);
+    win[i].dirty[k] = (struct area){ 0 };
+}
+
 /* ---- A frame ---- */
 
 void wsgpu_begin(const u32 *dots, u32 version, u32 colour)
