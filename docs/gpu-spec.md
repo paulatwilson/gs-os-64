@@ -205,7 +205,7 @@ What it can't do: read dots (`ink_dim` does nothing on it). Words cut by the win
 3. **The window server:** windows stacked by the GPU. Frame Times numbers for Paul. Done.
 4. **Ink's kept pictures:** Oceanus' buildings and Rex Rocket's sprites drawn by the GPU. A program's GPU-drawn window is lent to the window server, no copies (`gs_api.h`, "Lending"). Done 8 Dec 2026: "Games on the GPU", above.
 5. **The Pi:** V3D and HVS behind the same `hal_gpu_*`.
-6. **3D:** triangles and depth, for Oceanus phase 4. Started 8 Dec 2026: the kernel's depth and data pictures and Foundry's 3D (`foundry.h`, "3D"; `foundry3d.c`) are done and tested. Oceanus' fly-through flies over the ground, past the colony's buildings with baked shadows; lamps light it at night (`foundry_lamps`: 16 point lights a draw; corners with alpha below ff glow). gpu-handover, "Step 6".
+6. **3D:** triangles and depth, for Oceanus phase 4. Started 8 Dec 2026: the kernel's depth and data pictures and Foundry's 3D (`foundry.h`, "3D"; `foundry3d.c`) are done and tested. Oceanus' fly-through flies over the ground, past the colony's buildings with baked shadows; lamps light it at night (`foundry_lamps`: 16 point lights a draw; corners with alpha below ff glow); the drone flies down mine shafts into tunnels of rough ice (walls made from a field by surface nets, faces looking in). gpu-handover, "Step 6".
 7. **Ink's GPU engine:** the same `ink_` calls, drawn by the GPU, in order with kept pictures and 3D. No layers needed. Built 8 Dec 2026, alongside step 6: Foundry's 2D batched, Ink's engine, `f->ink`, Rex Rocket and Oceanus' panels moved over ("Ink on the GPU", above; `gpu-handover.md`, "Step 7").
 
 ## Open questions for Paul

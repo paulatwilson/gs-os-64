@@ -39,7 +39,7 @@ static int fly_patch_steps;                /* the fine patch's corners a tile */
 static float *fly_h;                       /* the ground's height at each corner */
 static u32 fly_built;                      /* the buildings (fly_colony_key) the ground's pads are for */
 static float *fly_level;                   /* each tile's pad height (where a building stands) */
-static foundry_mesh fly_kind[KINDS], fly_arm, fly_blades;   /* the buildings (fly_shapes.h) */
+static foundry_mesh fly_kind[KINDS], fly_arm, fly_blades, fly_cart;   /* the buildings (fly_shapes.h), a mine cart */
 static float fly_top[KINDS];               /* how tall each kind is (metres) */
 static int fly_depth;                      /* the depth picture, and its size */
 static u32 fly_dw, fly_dh;
@@ -88,7 +88,11 @@ static float fly_building_top(float x, float z)
     int tx = (int)(x / FLY_TILE), tz = (int)(z / FLY_TILE);
     if (!fly_level || tx < 0 || tz < 0 || tx >= MW || tz >= MH || occ[tz * MW + tx] < 0)
         return -1000;
-    return fly_level[tz * MW + tx] + fly_top[C.b[occ[tz * MW + tx]].kind];
+    int kind = C.b[occ[tz * MW + tx]].kind;
+    float sx = x - tx * FLY_TILE - 5, sz = z - tz * FLY_TILE - 5;
+    if (kind == MINE && sx * sx + sz * sz < 1.9f * 1.9f)
+        return -1000;                      /* down the shaft (fly_mines.h) */
+    return fly_level[tz * MW + tx] + fly_top[kind];
 }
 
 /* Where the drone may be: the ground's height there, from the mesh. */
@@ -160,12 +164,13 @@ static bool fly_pad_corner(int i, int j, int steps, float *h)
 static float fly_box[KINDS][4];            /* what stands above each kind's pad (metres, x0 z0 x1 z1) */
 static bool fly_make_buildings(void)
 {
-    for (int k = -2; k < KINDS; k++) {
+    for (int k = -3; k < KINDS; k++) {
         fs_begin();
-        if (k == -2) fs_arm();
+        if (k == -3) fs_cart();
+        else if (k == -2) fs_arm();
         else if (k == -1) fs_blades();
         else fs_kind(k);
-        foundry_mesh *m = k == -2 ? &fly_arm : k == -1 ? &fly_blades : &fly_kind[k];
+        foundry_mesh *m = k == -3 ? &fly_cart : k == -2 ? &fly_arm : k == -1 ? &fly_blades : &fly_kind[k];
         *m = (foundry_mesh){ 0 };
         if (fs.bad || (fs.n && foundry_new_mesh(fs.c, fs.n, NULL, 0, m)))
             return false;
@@ -257,6 +262,19 @@ static void fly_shadows(float *shade, int nx, int nz, float ox, float oz, float 
     }
 }
 
+/* Whether a square of ground (x, z, `size` metres) touches a mine's
+ * shaft: left out, so the drone can fly down it (fly_mines.h). */
+static bool fly_shaft_hole(float x, float z, float size)
+{
+    int tx = (int)((x + size / 2) / FLY_TILE), tz = (int)((z + size / 2) / FLY_TILE);
+    if (tx < 0 || tz < 0 || tx >= MW || tz >= MH || occ[tz * MW + tx] < 0 || C.b[occ[tz * MW + tx]].kind != MINE)
+        return false;
+    float cx = tx * FLY_TILE + 5, cz = tz * FLY_TILE + 5;
+    float dx = cx < x ? x - cx : cx > x + size ? cx - x - size : 0;
+    float dz = cz < z ? z - cz : cz > z + size ? cz - z - size : 0;
+    return dx * dx + dz * dz < (FS_SHAFT_R + .1f) * (FS_SHAFT_R + .1f);
+}
+
 /* A grid of ground over tiles tx0..tx1 by tz0..tz1, `steps` corners a
  * tile. The coarse grid (fine false) covers the map from fly_h, leaving
  * out the fine patch's tiles (hole). The fine patch has crisp pads, grain
@@ -307,6 +325,8 @@ static int fly_grid(int tx0, int tz0, int tx1, int tz1, int steps, bool fine, co
             int tx = tx0 + i / steps, tz = tz0 + j / steps;
             if (hole && tx >= hole[0] && tz >= hole[1] && tx < hole[2] && tz < hole[3])
                 continue;                          /* the fine patch is there */
+            if (fine && fly_shaft_hole(ox + i * step, oz + j * step, step))
+                continue;                          /* a mine's shaft */
             u32 p = (u32)(j * nx + i);             /* north-west corner; z grows south */
             tri[n++] = p; tri[n++] = p + (u32)nx; tri[n++] = p + 1;
             tri[n++] = p + 1; tri[n++] = p + (u32)nx; tri[n++] = p + (u32)nx + 1;
@@ -321,6 +341,8 @@ out:
     }
     return err;
 }
+
+#include "fly_mines.h"
 
 /* Build the ground for this map: a coarse mesh (two corners a tile) over
  * it all, and a fine patch round the colony (up to eight a tile), with a
@@ -378,6 +400,7 @@ static bool fly_make_ground(void)
     }
     if (fly_grid(0, 0, MW, MH, FLY_STEPS, false, patch ? hole : NULL, &fly_ground))
         return false;
+    fly_make_mines();                      /* after the ground (it takes the biggest pools); none if no room */
     fly_map = map_made;
     fly_built = key;
     return true;
@@ -402,6 +425,27 @@ static void fly_start(void)
     fly_y = fly_height_at(fly_x, fly_z) + 25;
     fly_yaw = 0;
     fly_pitch = -0.25f;
+#ifdef FLY_TEST_MINE
+    #define fly_iabs(v) ((v) < 0 ? -(v) : (v))
+                                           /* TEST ONLY (build/gpu3d/run-mines.sh): over the first mine, */
+    int m0 = -1, m1 = -1;                  /* looking down its shaft, facing the nearest other mine */
+    for (int i = 0; i < C.nb; i++)
+        if (C.b[i].kind == MINE) {
+            if (m0 < 0)
+                m0 = i;
+            else if (m1 < 0 || fly_iabs(C.b[i].x - C.b[m0].x) + fly_iabs(C.b[i].y - C.b[m0].y) <
+                                   fly_iabs(C.b[m1].x - C.b[m0].x) + fly_iabs(C.b[m1].y - C.b[m0].y))
+                m1 = i;
+        }
+    if (m0 >= 0) {
+        fly_x = C.b[m0].x * FLY_TILE + 5;
+        fly_z = C.b[m0].y * FLY_TILE + 5;
+        fly_y = fly_height_at(fly_x, fly_z) + 6;
+        fly_pitch = -1.25f;
+        if (m1 >= 0)
+            fly_yaw = atan2f((float)(C.b[m1].x - C.b[m0].x), (float)(C.b[m0].y - C.b[m1].y));
+    }
+#endif
     fly_on = true;
 }
 
@@ -481,8 +525,21 @@ static void fly_tick(int dt)
     float ahead = 0;
     if (fly_held(GS_USB_UP_ARROW, U_W)) ahead += speed;
     if (fly_held(GS_USB_DOWN_ARROW, U_S)) ahead -= speed;
-    /* Buildings stop the drone (sliding along their walls); climb over them. */
     float nx = fly_x + sinf(fly_yaw) * ahead, nz = fly_z - cosf(fly_yaw) * ahead, clear = fly_y - 1.5f;
+    float ny = fly_y + (tb_key_held(U_E) ? climb : 0) - (tb_key_held(U_Q) ? climb : 0);
+    /* In the mines, or going down a shaft (fly_mines.h): only where
+     * they're hollow, or back out in the open air; sliding along walls. */
+    if (fly_in_mines(fly_x, fly_y, fly_z) || fly_in_mines(nx, ny, nz)) {
+        float to[3] = { nx, ny, nz };
+        bool open = ny >= fly_ground_at(nx, nz) + 3 && ny > fly_building_top(nx, nz) + 1.5f && ny <= 400;
+        if (open || fly_mines_slide(to)) {   /* back out in the air, or on (sliding along a wall) */
+            fly_x = to[0];
+            fly_y = to[1];
+            fly_z = to[2];
+        }
+        return;
+    }
+    /* Buildings stop the drone (sliding along their walls); climb over them. */
     if (fly_building_top(nx, nz) < clear) { fly_x = nx; fly_z = nz; }
     else if (fly_building_top(nx, fly_z) < clear) fly_x = nx;
     else if (fly_building_top(fly_x, nz) < clear) fly_z = nz;
@@ -508,13 +565,19 @@ static void fly_set_lamps(void)
     foundry_lamp best[N + 1];
     float bd[N + 1];
     int n = 0;
-    for (int i = 0; i < C.nb; i++) {
-        const struct building *b = &C.b[i];
-        for (int l = 0; l < NL; l++) {
-            if (fs_lamps[l].kind != b->kind)
+    const foundry_lamp *mines;
+    int nm = fly_mine_lamps(&mines);
+    for (int i = 0; i < C.nb + nm; i++) {
+        const struct building *b = i < C.nb ? &C.b[i] : NULL;
+        for (int l = 0; l < (b ? NL : 1); l++) {
+            if (b && fs_lamps[l].kind != b->kind)
                 continue;
-            float x = b->x * FLY_TILE + fs_lamps[l].x * FS_PT, z = b->y * FLY_TILE + fs_lamps[l].z * FS_PT;
-            float dx = x - fly_x, dz = z - fly_z, d = dx * dx + dz * dz;
+            foundry_lamp lamp = b ? (foundry_lamp){ b->x * FLY_TILE + fs_lamps[l].x * FS_PT,
+                                                    fly_level[b->y * MW + b->x] + fs_lamps[l].y * FS_PT,
+                                                    b->y * FLY_TILE + fs_lamps[l].z * FS_PT,
+                                                    fs_lamps[l].reach, fs_lamps[l].colour }
+                                  : mines[i - C.nb];
+            float dx = lamp.x - fly_x, dy = lamp.y - fly_y, dz = lamp.z - fly_z, d = dx * dx + dy * dy + dz * dz;
             if (d > 400.0f * 400.0f || (n == N + 1 && d >= bd[N]))
                 continue;
             int at = n < N + 1 ? n++ : N;          /* keep the nearest N + 1, in order */
@@ -524,11 +587,11 @@ static void fly_set_lamps(void)
                 at--;
             }
             bd[at] = d;
-            best[at] = (foundry_lamp){ x, fly_level[b->y * MW + b->x] + fs_lamps[l].y * FS_PT, z,
-                                       fs_lamps[l].reach, fs_lamps[l].colour };
+            best[at] = lamp;
         }
     }
-    float night = darkness() / .45f, strength = .3f + .7f * night;
+    float night = darkness() / .45f, strength = .3f + .7f * night, under = fly_under();
+    strength = strength > under ? strength : under;   /* always full underground */
     float far = n > N ? sqrtf(bd[N]) : 1e9f;
     int use = n < N ? n : N;
     for (int i = 0; i < use; i++) {
@@ -576,6 +639,15 @@ static void fly_draw_buildings(void)
     }
 }
 
+/* Between two colours (0xRRGGBB), by k (0: a, 1: b). */
+static u32 fly_mix(u32 a, u32 b, float k)
+{
+    u32 o = 0;
+    for (int sh = 0; sh < 24; sh += 8)
+        o |= (u32)((float)((a >> sh) & 0xff) * (1 - k) + (float)((b >> sh) & 0xff) * k) << sh;
+    return o;
+}
+
 /* Draw the view where the map was: sky, then the ground in 3D. */
 static void fly_paint(const struct tb_gpu_frame *f)
 {
@@ -609,19 +681,28 @@ static void fly_paint(const struct tb_gpu_frame *f)
     foundry_fill(&low, haze);
 
     foundry_3d(fly_depth, &area);
-    foundry_camera(fly_x, fly_y, fly_z, fly_yaw, fly_pitch, 1.05f, 1, 3000,
+    bool in_mines = fly_in_mines(fly_x, fly_y, fly_z);
+    foundry_camera(fly_x, fly_y, fly_z, fly_yaw, fly_pitch, 1.05f, in_mines ? .2f : 1, 3000,
                    (float)area.width / (float)area.height);
     float towards_sun[3] = { -0.5f, 0.6f, -0.4f };
     u32 sun = 0xff000000u | (u32)(0xc8 * day) << 16 | (u32)(0xa8 * day) << 8 | (u32)(0x80 * day);
     u32 sky_light = 0xff000000u | (u32)(0x58 * day + 8) << 16 | (u32)(0x48 * day + 8) << 8 |
                     (u32)(0x3a * day + 12);
-    foundry_light(towards_sun, sun & 0xffffff, sky_light & 0xffffff, haze & 0xffffff, 220);
+    /* Underground (fly_mines.h): no sun, little light from everywhere, a
+     * dark haze close by; blended down a shaft's first 8 m. */
+    float under = fly_under();
+    u32 lit_sun = fly_mix(sun, 0, under), lit_all = fly_mix(sky_light, 0x0c0e12, under);
+    u32 lit_haze = fly_mix(haze, 0x040506, under);
+    foundry_light(towards_sun, lit_sun & 0xffffff, lit_all & 0xffffff, lit_haze & 0xffffff, 220 - 185 * under);
     fly_set_lamps();
     foundry_place p;
     foundry_place_at(&p, 0, 0, 0, 0, 0, 1);
-    foundry_draw_mesh(&fly_ground, &p, NULL);
-    foundry_draw_mesh(&fly_patch, &p, NULL);
-    fly_draw_buildings();
+    if (under < 1 || fly_near_shaft()) {   /* deep in the tunnels, the surface can't be seen */
+        foundry_draw_mesh(&fly_ground, &p, NULL);
+        foundry_draw_mesh(&fly_patch, &p, NULL);
+        fly_draw_buildings();
+    }
+    fly_draw_mines();
     foundry_lamps(NULL, 0);
     foundry_2d();
 }

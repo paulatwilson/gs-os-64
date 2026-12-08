@@ -259,10 +259,78 @@ static void fs_dome(void)
     fs_glow(0);
 }
 
+/* An ice mine: an open shaft (bit 4 part 4: the drone flies down it into
+ * the mines, fly_mines.h) under a head frame. The shaft is the same for
+ * every mine (its chamber is always FS_MINE_DEPTH below the pad), so it's
+ * part of the kind's mesh; the ground has a hole under it (fly_grid). */
+#define FS_SHAFT_R 2.6f                    /* the shaft's inside (metres) */
+#define FS_MINE_DEPTH 24.0f                /* its chamber's floor below the pad (metres) */
+#define FS_SHAFT_END (6.5f - FS_MINE_DEPTH)   /* where the shaft opens into the chamber's roof */
+#define FS_ICE 0x8fa4b8                    /* ice walls underground */
+static u32 fs_shade(u32 c, float k)
+{
+    u32 o = 0;
+    for (int sh = 0; sh < 24; sh += 8) {
+        float v = (float)((c >> sh) & 0xff) * k;
+        o |= (u32)(v > 255 ? 255 : v) << sh;
+    }
+    return o;
+}
 static void fs_mine(void)
 {
-    fs_post(8, 8, -3, .9f, 6.2f, 6.2f, 16, 0x3a3f46);              /* the collar */
-    fs_post(8, 8, .9f, 1, 5.2f, 5.2f, 16, 0x0c0f12);               /* the shaft */
+    enum { SEGS = 32 };
+    float r = FS_SHAFT_R / FS_PT, half = 7.7f, top = .9f;
+    /* The collar: a deck with a round hole, and its sides. */
+    for (int k = 0; k < SEGS; k++) {
+        float p[2][3], q[2][3], up[3] = { 0, 1, 0 };
+        for (int e = 0; e < 2; e++) {
+            float t = 6.2831853f * (float)(k + e) / SEGS, cs = cosf(t), sn = sinf(t);
+            float m = fabsf(cs) > fabsf(sn) ? fabsf(cs) : fabsf(sn);
+            p[e][0] = 8 + cs * r; p[e][1] = top; p[e][2] = 8 + sn * r;
+            q[e][0] = 8 + cs / m * half; q[e][1] = top; q[e][2] = 8 + sn / m * half;
+        }
+        fs_quad(p[0], p[1], q[1], q[0], up, 0x3a3f46);
+    }
+    static const float side[4][3] = { {-1, 0, 0}, {1, 0, 0}, {0, 0, -1}, {0, 0, 1} };
+    for (int s = 0; s < 4; s++) {
+        float a = side[s][0] + side[s][2], lo = 8 - half, hi = 8 + half, w = 8 + a * half;
+        float p0[3], p1[3], p2[3], p3[3];
+        bool x = side[s][0] != 0;
+        p0[0] = x ? w : lo; p0[1] = -3; p0[2] = x ? lo : w;
+        p1[0] = x ? w : hi; p1[1] = -3; p1[2] = x ? hi : w;
+        p2[0] = p1[0]; p2[1] = top; p2[2] = p1[2];
+        p3[0] = p0[0]; p3[1] = top; p3[2] = p0[2];
+        fs_quad(p0, p1, p2, p3, side[s], 0x3a3f46);
+    }
+    float l0[3] = { 8, top, 8 }, l1[3] = { 8, top + .7f, 8 };
+    fs_tube(l0, l1, r + .2f, r + .2f, SEGS, false, 0x5a616b);      /* a lip round the hole */
+    /* The shaft: rough ice facing in, steel at the top, ribs every 3 m. */
+    int rings = (int)((top * FS_PT - FS_SHAFT_END) / 1.0f);
+    float step = (top - FS_SHAFT_END / FS_PT) / (float)rings;
+    for (int j = 0; j < rings; j++)
+        for (int k = 0; k < 16; k++) {
+            float p[4][3], n[4][3];
+            for (int c = 0; c < 4; c++) {
+                int kk = (k + (c & 1)) % 16;
+                float t = 6.2831853f * (float)kk / 16, y = top - step * (float)(j + (c >> 1));
+                float rr = y > -3 ? r : r - .45f * gd_n((float)kk * 1.3f + 40, y * .5f + 9) / FS_PT;
+                p[c][0] = 8 + cosf(t) * rr; p[c][1] = y; p[c][2] = 8 + sinf(t) * rr;
+                n[c][0] = -cosf(t); n[c][1] = 0; n[c][2] = -sinf(t);
+            }
+            float y = top - step * (float)j;
+            u32 col = y > -3 ? 0x5a616b : fs_shade(FS_ICE, .8f + .3f * gd_n(k * 1.7f, y * .3f));
+            fs_tri(p[0], p[1], p[3], n[0], n[1], n[3], col);
+            fs_tri(p[0], p[3], p[2], n[0], n[3], n[2], col);
+        }
+    for (float y = -4.8f; y > FS_SHAFT_END / FS_PT + 2; y -= 3 / FS_PT)   /* ribs */
+        for (int k = 0; k < 8; k++) {
+            float t0 = 6.2831853f * k / 8, t1 = 6.2831853f * (k + 1) / 8, rr = r - .5f / FS_PT;
+            float a[3] = { 8 + cosf(t0) * rr, y, 8 + sinf(t0) * rr }, b[3] = { 8 + cosf(t1) * rr, y, 8 + sinf(t1) * rr };
+            fs_tube(a, b, .2f, .2f, 4, false, 0x5a616b);
+        }
+    fs_glow(255);                                                  /* a lamp halfway down */
+    fs_box(8 - .3f, -19.4f, 8 + r - 1.1f, 8 + .3f, -18.8f, 8 + r - .5f, 0xfff0c0);
+    fs_glow(0);
     static const float foot[4][2] = {{8, 1.5f}, {8, 14.5f}, {1.5f, 8}, {14.5f, 8}};
     for (int i = 0; i < 4; i++)                                    /* the head frame */
         fs_beam(foot[i][0], .9f, foot[i][1], 8, 11, 8, .6f, 0xc98a12);
@@ -270,8 +338,6 @@ static void fs_mine(void)
     fs_glow(255);
     fs_ball(8, 12.9f, 8, .8f, 1, false, 0xfff0c0);                 /* its lamp */
     fs_glow(0);
-    fs_beam(8, 10.4f, 8, 8, 2.8f, 8, .25f, 0x9aa3ad);
-    fs_ball(8, 2.6f, 8, 1.4f, 1, false, 0x9aa3ad);                 /* the drill head */
     fs_ball(2.6f, 1.3f, 2.8f, 1.3f, 1, false, 0xdde5ec);           /* ice brought up */
     fs_ball(13, 1.1f, 13.2f, 1.1f, 1, false, 0xdde5ec);
     fs_ball(13.2f, .8f, 3, .8f, 1, false, 0xdde5ec);
@@ -493,6 +559,23 @@ static void fs_shed(void)
     fs_box(5, 3, 13.9f, 11, 3.4f, 14.5f, 0xfdb827);
 }
 
+/* An ice cart for the mines' rails (fly_mines.h): its middle on the
+ * floor between the rails, pointing north. */
+static void fs_cart(void)
+{
+    for (int i = 0; i < 4; i++) {                                  /* wheels */
+        float x = i & 1 ? .55f : -.85f, z = i & 2 ? .6f : -1.1f;
+        fs_box(x, .1f, z, x + .3f, .8f, z + .5f, 0x2a2e33);
+    }
+    fs_box(-.95f, .5f, -1.5f, .95f, 1.0f, 1.5f, 0x5a616b);         /* the frame */
+    fs_box(-.9f, 1.0f, -1.45f, .9f, 2.0f, 1.45f, 0xc98a12);        /* the tub */
+    fs_ball(0, 2.0f, 0, 1.0f, .55f, true, 0xdde5ec);               /* its ice */
+    fs_glow(255);
+    fs_box(-.25f, 1.3f, -1.6f, .25f, 1.7f, -1.45f, 0xfff0c0);      /* a lamp on each end */
+    fs_box(-.25f, 1.3f, 1.45f, .25f, 1.7f, 1.6f, 0xff5030);
+    fs_glow(0);
+}
+
 static void fs_kind(int k)
 {
     switch (k) {
@@ -532,5 +615,6 @@ static const struct fs_lamp { u8 kind; float x, y, z, reach; u32 colour; } fs_la
     { PYRO, 7, 9, 7, 10, 0xff7030 },
     { REACTOR, 16, 4, 16, 16, 0x5ad1ff },
     { MINE, 8, 13, 8, 12, 0xfff0c0 },
+    { MINE, 8, -19, 10.5f, 10, 0xffe6b0 },                         /* halfway down its shaft */
     { WORKSHOP, 16, 12, 34, 14, 0xffe0b0 },
 };
