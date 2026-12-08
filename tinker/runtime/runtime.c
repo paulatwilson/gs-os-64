@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+struct tk_where tk_rt_where = { "Tinker", 0 };
+
 void tk_rt_stop(const char *file, i64 line, i64 why)
 {
     static const char *const words[] = {
@@ -23,11 +25,16 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
     gs_exit(1);
 }
 
+void tk_rt_stop_here(i64 why)
+{
+    tk_rt_stop(tk_rt_where.file, tk_rt_where.line, why);
+}
+
 static struct tk_string *new_string(i64 len)
 {
     struct tk_string *s = malloc(sizeof(*s) + (usize)len + 1);
     if (!s)
-        tk_rt_stop("Tinker", 0, TK_STOP_OUT_OF_MEMORY);
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
     s->count = 1;
     s->len = len;
     s->bytes[len] = '\0';
@@ -76,7 +83,7 @@ struct tk_string *tk_rt_string_float(double d)
     char *end;
     char *digits = dtoa(d, 0, 0, &decpt, &sign, &end);
     if (!digits)
-        tk_rt_stop("Tinker", 0, TK_STOP_OUT_OF_MEMORY);
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
     int len = (int)(end - digits);
     char buf[40], *p = buf;                 /* 17 digits, a sign, a point, zeros or an exponent */
     if (sign)

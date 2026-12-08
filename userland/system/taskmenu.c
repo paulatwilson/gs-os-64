@@ -2,7 +2,8 @@
  *
  * Started by login for each user. It waits for Ctrl-T, then pops up over
  * whatever is on screen: a floating Toolbox window with three tabs.
- *   Tasks     Up/Down move the highlight, S stops the task (asks first)
+ *   Tasks     each program's CPU, memory and GPU, with the kernel on
+ *             top; Up/Down move the highlight, S stops the task (asks first)
  *   Shells    Return switches to it, N opens a new one, S stops it and
  *             everything running in it (asks first)
  *   Activity  CPU, GPU, memory and disk
@@ -24,11 +25,15 @@
 #include "toolbox.h"
 #include "gsterm.h"
 
-#define WIDTH 48               /* the window's content */
+#define WIDTH 52               /* the window's content */
 #define LIST_ROWS 13           /* the heading and 12 rows */
 
 static struct gs_task_info tasks[32];
 static int count;
+/* The Tasks tab's rows: row 0 is the kernel (its own tasks, and the
+ * memory no program holds), then each program: rows[i] is its index in
+ * tasks. */
+static int rows[33], row_count;
 enum { VIEW_TASKS, VIEW_SHELLS, VIEW_ACTIVITY, VIEWS };
 static int view;
 static const char *const view_names[VIEWS] = { "Tasks", "Shells", "Activity" };
@@ -46,6 +51,7 @@ static u64 cpu_used[64];
 static u64 cpu_percent;
 static bool has_gpu;
 static u64 last_gpu_us, gpu_percent;
+static u64 last_task_gpu[64], gpu_used[64];   /* each task's GPU share, by id % 64 */
 
 static int switch_to;        /* a console to bring to the front, or 0 */
 
@@ -55,6 +61,17 @@ static tb_control *tabs, *task_list, *shell_list;
 #define ACTIVITY 7
 static tb_control *cpu_bar, *gpu_bar, *gpu_none, *memory_bar, *disk_bar;
 static tb_control *activity[ACTIVITY], *activity_names[ACTIVITY];   /* the Activity tab */
+
+/* 840 KB, 12.4 MB, 1.2 GB */
+static void size_text(u64 bytes, char *out, int size)
+{
+    if (bytes < (1u << 20))
+        snprintf(out, size, "%lu KB", (bytes + 1023) >> 10);
+    else if (bytes < (1ull << 30))
+        snprintf(out, size, "%lu.%lu MB", bytes >> 20, ((bytes & 0xFFFFF) * 10) >> 20);
+    else
+        snprintf(out, size, "%lu.%lu GB", bytes >> 30, ((bytes & 0x3FFFFFFF) * 10) >> 30);
+}
 
 static void refresh_data(void)
 {
@@ -74,12 +91,21 @@ static void refresh_data(void)
     }
     for (int i = 0; i < count; i++)
         last_ticks[tasks[i].id % 64] = tasks[i].ticks;
+    u64 span_us = span * (1000000 / 100);           /* ticks are 100 a second */
+    for (int i = 0; i < count; i++) {
+        int slot = tasks[i].id % 64;
+        if (last_total && span_us && tasks[i].gpu_us >= last_task_gpu[slot]) {
+            gpu_used[slot] = (tasks[i].gpu_us - last_task_gpu[slot]) * 100 / span_us;
+            if (gpu_used[slot] > 100)
+                gpu_used[slot] = 100;
+        }
+        last_task_gpu[slot] = tasks[i].gpu_us;
+    }
 
     /* GPU: the share of the time it spent on programs' work. */
     struct gs_gpu_info gi;
     has_gpu = gs_gpu_info(&gi) == GS_OK;
     if (has_gpu) {
-        u64 span_us = span * (1000000 / 100);       /* ticks are 100 a second */
         if (last_total && span_us) {
             gpu_percent = (gi.busy_us - last_gpu_us) * 100 / span_us;
             if (gpu_percent > 100)
@@ -116,15 +142,39 @@ static void refresh_data(void)
     last_idle = si.idle_ticks;
 
     /* Into the controls. The Toolbox redraws only what changed. */
-    char row[160];
-    tb_list_set_count(task_list, count);
+    char row[160], mem[16];
+    u64 kernel_cpu = 0, program_memory = 0;
+    row_count = 1;
     for (int i = 0; i < count; i++) {
-        snprintf(row, sizeof(row), "%s|%s|%4lu%%", tasks[i].name, tasks[i].state,
-                 cpu_used[tasks[i].id % 64]);
-        tb_list_set_row(task_list, i, row);
-        int c = strcmp(tasks[i].state, "Active") == 0 ? TB_GREEN
-              : strcmp(tasks[i].state, "Background") == 0 ? TB_YELLOW : TB_GREY;
-        tb_list_set_colour(task_list, i, 1, c);
+        if (!tasks[i].is_program) {
+            kernel_cpu += cpu_used[tasks[i].id % 64];
+        } else {
+            program_memory += tasks[i].memory;
+            rows[row_count++] = i;
+        }
+    }
+    u64 used = si.memory_total - si.memory_free;
+    size_text(used > program_memory ? used - program_memory : 0, mem, sizeof(mem));
+    tb_list_set_count(task_list, row_count);
+    snprintf(row, sizeof(row), "Kernel|Running|%4lu%%|%8s|     -", kernel_cpu, mem);
+    tb_list_set_row(task_list, 0, row);
+    tb_list_set_colour(task_list, 0, 0, TB_BLUE);
+    tb_list_set_colour(task_list, 0, 1, TB_GREEN);
+    for (int r = 1; r < row_count; r++) {
+        struct gs_task_info *t = &tasks[rows[r]];
+        int slot = t->id % 64;
+        size_text(t->memory, mem, sizeof(mem));
+        char gpu[8];
+        if (has_gpu)
+            snprintf(gpu, sizeof(gpu), "%4lu%%", gpu_used[slot]);
+        else
+            strlcpy(gpu, "    -", sizeof(gpu));
+        snprintf(row, sizeof(row), "%s|%s|%4lu%%|%8s| %s", t->name, t->state, cpu_used[slot], mem, gpu);
+        tb_list_set_row(task_list, r, row);
+        tb_list_set_colour(task_list, r, 0, TB_DEFAULT);
+        int c = strcmp(t->state, "Active") == 0 ? TB_GREEN
+              : strcmp(t->state, "Background") == 0 ? TB_YELLOW : TB_GREY;
+        tb_list_set_colour(task_list, r, 1, c);
     }
 
     tb_list_set_count(shell_list, shell_count);
@@ -162,8 +212,8 @@ static void build_window(void)
                      tb_new_window("GS/OS 64 Tasks", LIST_ROWS, WIDTH, TB_WINDOW_FLOATING | TB_WINDOW_CLOSE);
     tabs = tb_new_tabs(win, TB_TITLE_BAR, 0, "Tasks|Shells|Activity");
 
-    static const int task_widths[] = { 18, 14, 0 };
-    task_list = tb_new_list(win, 0, 0, LIST_ROWS, WIDTH, "Task|State|  CPU", task_widths);
+    static const int task_widths[] = { 15, 11, 6, 9, 0 };
+    task_list = tb_new_list(win, 0, 0, LIST_ROWS, WIDTH, "Task|State|  CPU|  Memory|  GPU", task_widths);
     static const int shell_widths[] = { 11, 21, 0 };
     shell_list = tb_new_list(win, 0, 0, LIST_ROWS, WIDTH, "Shell|Running|", shell_widths);
 
@@ -225,8 +275,13 @@ static void key(int k)
     }
     if (k == 's' || k == 'S') {
         char msg[96];
-        if (view == VIEW_TASKS && count) {
-            struct gs_task_info *t = &tasks[tb_get_value(task_list)];
+        if (view == VIEW_TASKS && row_count) {
+            int r = tb_get_value(task_list);
+            if (r <= 0 || r >= row_count) {
+                tb_alert(TB_NOTE, "The kernel can't be stopped.", "OK");
+                return;
+            }
+            struct gs_task_info *t = &tasks[rows[r]];
             int id = t->id;
             snprintf(msg, sizeof(msg), "Stop %s?", t->name);
             if (tb_alert(TB_CAUTION, msg, "Stop|Keep") == 0) {

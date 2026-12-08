@@ -47,6 +47,8 @@ struct process {
     struct mem_block blocks[MAX_BLOCKS];   /* kept in address order */
     int block_count;
     u64 block_pages;               /* their total size, in pages */
+    u64 base_pages;                /* its code, data, stack and this record, in pages */
+    u64 gpu_us;                    /* time the GPU spent on its work (Task Manager) */
     char prefix[PATH_LEN];         /* current folder */
     char home[PATH_LEN];
     gs_id uid, gid;                /* who it acts as */

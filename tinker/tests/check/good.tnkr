@@ -1,6 +1,6 @@
 // Everything here checks cleanly.
 import { Player, newPlayer, hurt } from "Player";
-import { average } from "Maths";
+import { average } from "Numbers";
 
 type Mode = "text" | "desktop";
 type Tree = { name: string; kids: Tree[]; };

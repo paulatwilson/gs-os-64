@@ -372,7 +372,9 @@ i64 gpu_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
         r = show(p, me, (u32)a1, a2);
         break;
     }
-    busy_us += timer_us() - t0;
+    u64 spent = timer_us() - t0;
+    busy_us += spent;
+    p->gpu_us += spent;            /* Task Manager's GPU column */
     lock_give(&gpu_lock);
     return r;
 }

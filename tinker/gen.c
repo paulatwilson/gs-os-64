@@ -193,7 +193,7 @@ static void address(struct gen *g, int reg, const char *symbol, i64 addend)
     a64_word(&g->a, 0x91000000 | (u32)reg << 5 | (u32)reg);     /* add reg, reg, :lo12:symbol */
 }
 
-static void call_c(struct gen *g, const char *symbol)
+static void link_call(struct gen *g, const char *symbol)
 {
     fixup(g, LK_CALL26, symbol, 0);
     a64_word(&g->a, 0x94000000);                                /* bl symbol */
@@ -201,6 +201,20 @@ static void call_c(struct gen *g, const char *symbol)
 
 #define DATA "tinker.data"
 #define GLOBALS "tinker.globals"
+
+/* A call into C: first the file and line go into tk_rt_where (Paul's
+ * choice), so anything in C that stops names the caller's line. x16 and
+ * x17 are free here: the values are already in x0 up and d0 up. */
+static void call_c(struct gen *g, const struct tk_node *at, const char *symbol)
+{
+    struct a64 *a = &g->a;
+    address(g, A64_X16, DATA, (i64)g->file_name_at);
+    address(g, A64_X17, "tk_rt_where", 0);
+    a64_str(a, A64_X16, A64_X17, TK_WHERE_FILE);
+    a64_mov_imm(a, A64_X16, at ? at->line : 0);
+    a64_str(a, A64_X16, A64_X17, TK_WHERE_LINE);
+    link_call(g, symbol);
+}
 
 /* The stack */
 
@@ -396,7 +410,7 @@ static void decimal_operate(struct gen *g, enum tk_tok op, const struct tk_node 
         if (op == TK_SLASH || op == TK_SLASH_EQ)
             a64_fdiv(a, 0, 0, 1);
         else
-            call_c(g, "fmod");                  /* exact, with the left side's sign, as % on ints */
+            call_c(g, at, "fmod");                  /* exact, with the left side's sign, as % on ints */
         break;
     default:
         later(g, at, "%s isn't made yet", tk_tok_name(op));
@@ -455,12 +469,12 @@ static void call(struct gen *g, struct tk_node *n)
         enum tk_type_kind from = kind_of(n->items[0]), to = kind_of(n);
         value(g, n->items[0]);
         if (to == T_STRING && from == T_INT) {
-            call_c(g, "tk_rt_string_int");
+            call_c(g, n, "tk_rt_string_int");
         } else if (to == T_STRING && from == T_BOOL) {
-            call_c(g, "tk_rt_string_bool");
+            call_c(g, n, "tk_rt_string_bool");
         } else if (to == T_STRING && from == T_FLOAT) {
             a64_fmov_from_x(a, 0, A64_X0);
-            call_c(g, "tk_rt_string_float");
+            call_c(g, n, "tk_rt_string_float");
         } else if (to == T_FLOAT && from == T_INT) {
             to_decimal(g, A64_X0);
         } else if (to == T_INT && from == T_FLOAT) {
@@ -513,7 +527,7 @@ static void call(struct gen *g, struct tk_node *n)
         memcpy(symbol, "tinker_", 7);
         memcpy(symbol + 7, fn->text, fn->len);
         symbol[fn->len + 7] = '\0';
-        call_c(g, symbol);                      /* freed with the fixups */
+        call_c(g, n, symbol);                   /* freed with the fixups */
         if (kind_of(n) == T_FLOAT) {            /* C's decimal comes back in d0: checked */
             check_decimal(g, n);
             a64_fmov_to_x(a, A64_X0, 0);
@@ -529,7 +543,7 @@ static void call(struct gen *g, struct tk_node *n)
         for (usize i = 0; i < n->count; i++) {
             if (is_text(kind_of(n->items[i]))) {
                 a64_ldr(a, A64_X0, A64_SP, (i64)(n->count - i) * 16);
-                call_c(g, "tk_rt_release");
+                call_c(g, n, "tk_rt_release");
             }
         }
         pop(g, A64_X0);
@@ -761,7 +775,7 @@ static void statement(struct gen *g, struct tk_node *n)
     case N_EXPR:
         value(g, n->a);
         if (n->a && n->a->kind == N_CALL && is_text(kind_of(n->a)))
-            call_c(g, "tk_rt_release");         /* a string made and not used */
+            call_c(g, n, "tk_rt_release");      /* a string made and not used */
         break;
     case N_BLOCK:
         block(g, n);
@@ -909,7 +923,7 @@ static void stops(struct gen *g)
         address(g, A64_X0, DATA, (i64)g->stops[i].file);
         a64_mov_imm(&g->a, A64_X1, g->stops[i].line);
         a64_mov_imm(&g->a, A64_X2, (u64)g->stops[i].why);
-        call_c(g, "tk_rt_stop");
+        link_call(g, "tk_rt_stop");             /* it's given the file and line itself */
     }
     g->stop_count = 0;
 }

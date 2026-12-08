@@ -7,6 +7,18 @@
 
 #define M_PI 3.14159265358979323846
 
+/* The C standard's pieces, for outside code (musl's maths uses them).
+ * ARM64 works decimals at their own size, so double_t is double. */
+typedef double double_t;
+typedef float float_t;
+#define INFINITY    __builtin_inff()
+#define NAN         __builtin_nanf("")
+#define HUGE_VAL    __builtin_huge_val()
+#define isnan(x)    __builtin_isnan(x)
+#define isinf(x)    __builtin_isinf(x)
+#define isfinite(x) __builtin_isfinite(x)
+#define signbit(x)  __builtin_signbit(x)
+
 /* These become single instructions. */
 static inline float  sqrtf(float x)  { return __builtin_sqrtf(x); }
 static inline double sqrt(double x)  { return __builtin_sqrt(x); }
@@ -19,7 +31,9 @@ static inline double ceil(double x)  { return __builtin_ceil(x); }
 
 static inline double trunc(double x) { return __builtin_trunc(x); }
 
-/* userland/lib/math.c. Angles in radians. */
+/* musl's (userland/third_party/musl-math), within a unit in the last
+ * place; fmod and the float versions are userland/lib/math.c. Angles in
+ * radians. */
 float  sinf(float x);
 float  cosf(float x);
 double sin(double x);
@@ -34,5 +48,6 @@ double log(double x);        /* natural log; x > 0 */
 double exp(double x);
 double pow(double x, double y);
 double fmod(double x, double y);
+double scalbn(double x, int n);     /* x times 2^n */
 
 #endif

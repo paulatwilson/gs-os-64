@@ -1,4 +1,4 @@
-import { clamp } from "Maths";
+import { clamp } from "Numbers";
 export type Ship = { x: int; y: int; };
 export function newShip(): Ship { return { x: 0, y: 0 }; }
 const SPEED = 2;

@@ -83,7 +83,8 @@ USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
 # from _start, so a program carries only the parts of the libraries it uses.
 USER_LDFLAGS := -T userland/user.ld -nostdlib -S -z max-page-size=4096 --gc-sections
 LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
-              common/filetypes.c common/gsdb.c common/gsnames.c userland/third_party/dtoa/dtoa.c
+              common/filetypes.c common/gsdb.c common/gsnames.c userland/third_party/dtoa/dtoa.c \
+              $(wildcard userland/third_party/musl-math/src/math/*.c)
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
 # libgs is a library like the others: crt0 (where a program starts) goes in
 # every program, and each of the rest only when something uses it.
@@ -98,6 +99,16 @@ USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h userland/tool
 DTOA_FLAGS := -DIEEE_8087 -DLong=int
 $(BUILD)/user/userland/third_party/dtoa/dtoa.c.o: USER_CFLAGS += $(DTOA_FLAGS) -Wno-sign-compare
 $(BUILD)/user/common/format.c.o: USER_CFLAGS += -DFORMAT_DECIMALS
+
+# musl's maths, borrowed unchanged (userland/third_party/musl-math): sin,
+# cos, tan, atan, atan2, acos, log, exp, pow and scalbn, within a unit in
+# the last place. Each file sees features.h first, as in musl's own build;
+# it and endian.h are ours, in userland/mathport.
+MUSL_MATH := userland/third_party/musl-math
+$(patsubst %,$(BUILD)/user/%.o,$(wildcard $(MUSL_MATH)/src/math/*.c)): USER_CFLAGS += \
+  -include features.h -Iuserland/mathport -I$(MUSL_MATH)/src/internal -I$(MUSL_MATH)/arch/aarch64 \
+  -Wno-unused-but-set-variable
+$(patsubst %,$(BUILD)/user/%.o,$(wildcard $(MUSL_MATH)/src/math/*.c)): $(wildcard $(MUSL_MATH)/src/*/*.h userland/mathport/*.h)
 
 # The Toolbox (windows, menus, controls, dialogs) is a library: a program
 # gets only the parts it uses, so programs without windows stay small.
@@ -210,7 +221,7 @@ $(TINKER_LIBS)/libgs: $(filter-out $(CRT0_OBJ),$(LIBGS_OBJS))
 	$(AR) rcs $@ $(TINKER_LIBS)/parts/*
 # Tinker's runtime (tinker/runtime/), which every Tinker program is linked
 # with: libtinker, beside libgs in the package, also without debug information.
-TINKER_RUNTIME_OBJS := $(BUILD)/user/tinker/runtime/runtime.c.o
+TINKER_RUNTIME_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(wildcard tinker/runtime/*.c))
 $(TINKER_RUNTIME_OBJS): tinker/runtime/runtime.h
 $(TINKER_LIBS)/libtinker: $(TINKER_RUNTIME_OBJS)
 	@rm -rf $@ $(TINKER_LIBS)/runtime && mkdir -p $(TINKER_LIBS)/runtime
@@ -350,7 +361,7 @@ $(BUILD)/user/userland/apps/foxcroft.c.o: $(wildcard userland/apps/foxcroft/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinker/lib/Tinker.tnkl $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt disk/about/scout.svg \
+$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -458,6 +469,9 @@ $(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinke
 	@$(MKVOL) add $@ $(TINKER_LIBS)/libtinker System/Commands/tinker/Libraries/libtinker LIB
 	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/libtinker
 	@$(MKVOL) add $@ tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
+	@$(MKVOL) folder $@ Libraries
+	@$(MKVOL) add $@ tinker/lib/Maths.tnkl Libraries/Maths TNKL
+	@$(MKVOL) lock $@ Libraries/Maths
 	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/Tinker
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
 	@# The system's own apps live in System/Utilities (Paul's choice, 6 Dec
@@ -832,17 +846,18 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(T
 	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 $(wildcard $(CURDIR)/tinker/tests/parse/*.tnk?)
 	$(TINKER_HOSTCC) -Itinker tinker/tests/tkcheck.c $(TINKER_PARSER) -o $(TINKER_TEST)/tkcheck
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Tinker.tnkl
+	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Maths.tnkl
 	@for f in tinker/tests/check/*.tnkr; do \
 	  if [ -f $${f%.*}.types ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) -types $$f | diff -u $${f%.*}.types - || exit 1; fi; \
 	  if [ -f $${f%.*}.out ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) $$f | diff -u $${f%.*}.out - || exit 1; fi; \
 	done; echo "tkcheck: every test file gives the types and messages it should"
-	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl $(TINKER_TEST)/libs/
+	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl tinker/lib/Maths.tnkl $(TINKER_TEST)/libs/
 	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 -check $(CURDIR)/tinker/lib/Tinker.tnkl libs \
 	  $(wildcard $(CURDIR)/tinker/tests/check/*.tnkr) $(wildcard $(CURDIR)/tinker/tests/run/*.tnkr) \
 	  $(CURDIR)/tinker/tests/parse/taste.tnkr
 	$(TINKER_HOSTCC) -Itinker tinker/tests/tkbuild.c $(TINKER_PARSER) -o $(TINKER_TEST)/tkbuild
 	@for f in tinker/tests/run/*.tnkr; do \
-	  $(TINKER_TEST)/tkbuild $(TINKER_CHECK) -libs $(TINKER_LIBS) -o $(TINKER_TEST)/$$(basename $$f .tnkr).elf $$f || exit 1; \
+	  $(TINKER_TEST)/tkbuild -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/lib -libs $(TINKER_LIBS) -o $(TINKER_TEST)/$$(basename $$f .tnkr).elf $$f || exit 1; \
 	done
 
 .PHONY: all run run-text run-kernel new-disk clean test-btree test-decimals test-tinker crash-log

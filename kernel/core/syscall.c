@@ -965,7 +965,9 @@ static i64 sys_get_user(struct process *p, u64 info_u)
     return copy_to_user(p, info_u, &u, sizeof(u));
 }
 
-/* Admins see every task; everyone else sees only their own programs. */
+/* Admins see every task; everyone else sees their own programs and the
+ * system's (the kernel's tasks, the window server, the Music Store):
+ * seeing them isn't stopping them, which gs_stop still checks. */
 static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
 {
     struct task list[MAX_TASKS];
@@ -977,7 +979,8 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
     int shown = 0;
     for (int i = 0; i < n && (u64)shown < max; i++) {
         struct process *tp = list[i].proc;
-        if (!is_admin(p) && (!tp || !gs_id_same(&tp->real_uid, &p->real_uid)))
+        if (!is_admin(p) && tp && !gs_id_same(&tp->real_uid, &p->real_uid) &&
+            !is_system_id(&tp->real_uid))
             continue;
         struct gs_task_info t;
         memset(&t, 0, sizeof(t));
@@ -994,8 +997,11 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
         t.ticks = list[i].ticks;
         t.is_program = tp != NULL;
         t.console = tp ? tp->console : 0;
-        if (tp)
+        if (tp) {
             memcpy(t.app, tp->app_id, sizeof(t.app));
+            t.memory = (tp->base_pages + tp->block_pages) * PAGE_SIZE;
+            t.gpu_us = tp->gpu_us;
+        }
         if (copy_to_user(p, info_u + (u64)shown * sizeof(t), &t, sizeof(t)))
             return GS_ERR_BAD_ADDRESS;
         shown++;

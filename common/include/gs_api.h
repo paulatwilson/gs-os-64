@@ -615,6 +615,9 @@ struct gs_task_info {
                                 program's own; all 0 for the system's tasks */
     gs_id runs_as;           /* who it acts as: uid, or a "run as owner"
                                 program's owner */
+    u64  memory;             /* bytes it holds: code, data, stack, its blocks
+                                (0 for the system's tasks) */
+    u64  gpu_us;             /* time the GPU has spent on its work, in us */
 };
 
 struct gs_identity {         /* for GS_CALL_SPAWN_AS */

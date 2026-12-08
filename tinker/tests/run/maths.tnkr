@@ -1,0 +1,32 @@
+// Slice 2, piece 3: the Maths library. The output must be exactly maths.expected.
+import { sqrt, abs, floor, ceil, round, pow, sin, cos, tan, atan2, log, exp, pi } from "Maths";
+
+print(string(sqrt(2)));
+print(string(sqrt(16)));
+print(string(abs(-2.5)));
+print(string(floor(2.7)));
+print(string(floor(-2.7)));
+print(string(ceil(2.1)));
+print(string(ceil(-2.1)));
+print(string(round(2.5)));
+print(string(round(-2.5)));
+print(string(round(2.4)));
+print(string(round(0.49999999999999994)));
+print(string(pow(2, 10)));
+print(string(pi));
+
+// floor, ceil and round give ints, ready to use as one.
+let steps = floor(7.9) * 2;
+print(string(steps));
+
+// These can differ in the last place between C libraries: six places.
+print(string(round(sin(pi / 6) * 1000000)));
+print(string(round(cos(pi / 3) * 1000000)));
+print(string(round(tan(pi / 4) * 1000000)));
+print(string(round(atan2(1, 1) * 4 * 1000000)));
+print(string(round(log(10) * 1000000)));
+print(string(round(exp(1) * 1000000)));
+
+print("Now the square root of -1:");
+print(string(sqrt(-1)));
+print("never printed");

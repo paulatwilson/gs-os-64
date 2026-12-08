@@ -360,8 +360,10 @@ and the Toolbox for windowed programs.
 - **Exact decimals**: libgs has `strtod` and printf's `%e`, `%f` and `%g`,
   exactly as C has them, from David Gay's `dtoa.c` (borrowed unchanged, in
   `userland/third_party/dtoa`, with its licence notice). A precision works
-  too: `%.3f`, and `%.*s` for strings. The kernel still uses whole numbers
-  only.
+  too: `%.3f`, and `%.*s` for strings. Its maths functions (`sin`, `pow`,
+  `log` and the rest) are musl's, borrowed unchanged in
+  `userland/third_party/musl-math`, within a unit in the last place. The
+  kernel still uses whole numbers only.
 - **Where a program is**: `gs_my_package(path, size)` gives a program
   its own package's path, wherever it has been moved, so an app finds its
   own files without a hard-coded path.
@@ -374,8 +376,9 @@ and the Toolbox for windowed programs.
   slice at a time: `tinker Counting` reads, checks and builds a Tinker
   program into `Home/Apps/Counting`, so typing `Counting` runs it. So far:
   whole numbers, decimals, bools, `if`, loops, `switch`, functions and
-  printing. A program that goes wrong (overflow, dividing by zero, a
-  decimal too big) stops with its file and line, in the system log too.
+  printing, and `import { sqrt } from "Maths";` for maths (a Tinkle file
+  in `/Libraries`). A program that goes wrong (overflow, dividing by zero,
+  a decimal too big) stops with its file and line, in the system log too.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it, with `name = value`
   lines like other settings (`binary = defrag`). The first is
@@ -704,6 +707,7 @@ On the disk:
                                   (System Settings, Defrag)
 /Main Drive/System/Icons/         the standard icons (SVG): folders, drives, Bin, documents
 /Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC; games in Apps/Games (Solitaire)
+/Main Drive/Libraries/            Tinkle files for every Tinker program: Maths
 ```
 
 ## Writing your own program
@@ -812,6 +816,6 @@ share must include the licence and this notice:
 For commercial use, please get in touch.
 
 GS/OS 64 includes code from other projects (lwIP, Mbed TLS, libsmb2,
-libhubbub, libparserutils, dtoa.c and jsbasic) under their own licences:
+libhubbub, libparserutils, dtoa.c, musl's maths and jsbasic) under their own licences:
 see [NOTICES.md](NOTICES.md). On the disk they're in `System/Licences.txt`,
 shown by About GS/OS 64's Licences button.

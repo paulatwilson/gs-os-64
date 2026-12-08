@@ -35,6 +35,18 @@ enum tk_stop_why {
     TK_STOP_NOT_A_NUMBER,       /* a decimal isn't a real number (NaN) */
 };
 
+/* Where the program is: made code notes its file and line here before
+ * every call into C (Paul's choice), so C can stop with the caller's
+ * line (tk_rt_stop_here). */
+struct tk_where {
+    const char *file;
+    i64 line;
+};
+extern struct tk_where tk_rt_where;
+
+#define TK_WHERE_FILE 0                 /* offsets, for code made by gen.c */
+#define TK_WHERE_LINE 8
+
 /* Built in (Tinker.tnkl) */
 void tinker_print(struct tk_string *text);
 void tinker_exit(i64 code);
@@ -45,5 +57,21 @@ struct tk_string *tk_rt_string_bool(i64 b);
 struct tk_string *tk_rt_string_float(double d);
 void tk_rt_release(void *value);
 void tk_rt_stop(const char *file, i64 line, i64 why);
+void tk_rt_stop_here(i64 why);          /* at tk_rt_where */
+
+/* The Maths library (Maths.tnkl, in /Libraries), in maths.c. floor, ceil
+ * and round give an int (Paul's choice); one too big stops. */
+double tinker_sqrt(double x);
+double tinker_abs(double x);
+i64 tinker_floor(double x);
+i64 tinker_ceil(double x);
+i64 tinker_round(double x);
+double tinker_pow(double x, double y);
+double tinker_sin(double x);
+double tinker_cos(double x);
+double tinker_tan(double x);
+double tinker_atan2(double y, double x);
+double tinker_log(double x);
+double tinker_exp(double x);
 
 #endif

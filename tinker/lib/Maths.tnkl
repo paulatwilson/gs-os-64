@@ -1,0 +1,24 @@
+// Maths: functions for decimals. A Tinkle file in /Libraries, so a
+// program takes only what it imports:
+//
+//     import { sqrt, pi } from "Maths";
+//
+// Each function is made in C (tinker/runtime/maths.c). A result that
+// isn't a real number stops the program with its file and line, as in
+// sqrt(-1) or log(0). floor, ceil and round give an int, and stop if it's
+// too big for one.
+
+export const pi = 3.141592653589793;
+
+export function sqrt(x: float): float;
+export function abs(x: float): float;           // abs(-2.5) is 2.5
+export function floor(x: float): int;           // floor(2.7) is 2, floor(-2.7) is -3
+export function ceil(x: float): int;            // ceil(2.1) is 3
+export function round(x: float): int;           // halves away from zero: round(2.5) is 3, round(-2.5) is -3
+export function pow(x: float, y: float): float;   // pow(2, 10) is 1024.0
+export function sin(x: float): float;           // angles in radians
+export function cos(x: float): float;
+export function tan(x: float): float;
+export function atan2(y: float, x: float): float; // the angle of the point (x, y), -pi to pi
+export function log(x: float): float;           // the natural log
+export function exp(x: float): float;

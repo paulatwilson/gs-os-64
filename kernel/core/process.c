@@ -469,8 +469,9 @@ static int find_program(struct process *parent, struct gsfs *fs, const char *pat
     return GS_OK;
 }
 
-static int load_segments(u64 *space, const u8 *image, u64 size)
+static int load_segments(u64 *space, const u8 *image, u64 size, u64 *pages)
 {
+    *pages = 0;
     const struct elf64_header *eh = (const void *)image;
     if (size < sizeof(*eh) || memcmp(eh->ident, "\x7f" "ELF", 4) != 0 ||
         eh->ident[4] != 2 || eh->machine != 183 || eh->type != 2)
@@ -495,6 +496,7 @@ static int load_segments(u64 *space, const u8 *image, u64 size)
                 if (!page)
                     return GS_ERR_NO_MEMORY;
                 pa = (u64)page;
+                ++*pages;
             }
             if (mmu_map(space, va, pa & ~(PAGE_SIZE - 1), flags))
                 return GS_ERR_NO_MEMORY;
@@ -579,7 +581,8 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
         err = GS_ERR_NO_MEMORY;
         goto fail;
     }
-    if ((err = load_segments(space, image, size)))
+    u64 loaded_pages;
+    if ((err = load_segments(space, image, size, &loaded_pages)))
         goto fail;
     u64 entry = ((struct elf64_header *)image)->entry;
 
@@ -611,6 +614,7 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
     /* Its process record. */
     memset(p, 0, PROCESS_PAGES * PAGE_SIZE);
     p->space = space;
+    p->base_pages = loaded_pages + USER_STACK_PAGES + PROCESS_PAGES;
     if (who) {
         /* A new identity, from login. */
         p->uid = p->real_uid = who->uid;

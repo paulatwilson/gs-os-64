@@ -1,5 +1,5 @@
 // A Tinkle file beside the program: found in the program's own folder.
-import { clamp } from "Maths";
+import { clamp } from "Numbers";
 
 export type Player = {
     name: string;
