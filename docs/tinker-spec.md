@@ -125,6 +125,11 @@ A program is the code at the top of its TNKR file, run from top to bottom (no `m
 The steps, each tested before the next:
 
 1. **Writing ARM64 code and programs.** The instruction encoder and the ELF writer. Test: a hand-made program that prints and exits, run in QEMU.
+   - **Done (8 Dec 2026).** Paul's choice: instructions written directly as bits, no assembly text in between.
+   - `tinker/a64.c` / `a64.h`: moves, sums, bits, choosing (`csel`, `cset`), branches to labels (filled in by `a64_finish`), loads and stores (picks the scaled or unscaled form), pairs, `adr`/`adrp`, `svc`, and decimals (D registers). Mistakes (an offset that doesn't fit, a label never placed) are kept in `error`: they're compiler bugs, never the programmer's.
+   - `tinker/elf.c` / `elf.h`: a static ARM64 program file laid out as `userland/user.ld`: code (read and run) at `0x100000000` from file offset 4096, data (read and write) on the next page, then zeroed data. Bytes only, so it runs on the Mac, Linux and GS/OS alike.
+   - Both compile for GS/OS (freestanding, with libgs's `stdlib.h` and `string.h`) as well as on the Mac.
+   - Tested with `make test-tinker`: 3,097 instructions of every kind checked against clang's assembler, byte for byte, with no differences; 13 deliberate mistakes all caught; everything under the address checker. Then `tinker/tests/hello.c` builds a program with nothing but a64.c and elf.c (no clang, no linker, no libgs): a loop, a call and return, the stack, changing its own data, decimals, division and a remainder. In QEMU on a test disk (`mkvol app ... "Apps/Tinker Hello"`, typed as `tkhello`) it printed `Hello 1` to `3`, `5 / 2 + 5 / 2 = 5, and 17 % 5 = 2` and `Goodbye from Tinker.`, and ended cleanly. Picture: `Claude outputs/Tinker step 1 in QEMU.png`.
 2. **The linker.** It joins our code with the runtime and libgs. These are built by clang, so it reads ELF object files and their ARM64 relocations (only the kinds clang actually uses for our code).
 3. **Reading Tinker.** Turning the text into a tree, with clear error messages (file, line, column).
 4. **Checking types.** Working out each `let`, and checking calls, records and `try`.

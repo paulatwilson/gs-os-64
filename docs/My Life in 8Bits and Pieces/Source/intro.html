@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Kare;src:url(Kare.64.ttf)}
+@font-face{font-family:AdaMono;src:url("Ada.64 Mono.ttf")}
+@font-face{font-family:Ada;src:url(Ada.64.ttf)}
+html,body{margin:0;background:#000;overflow:hidden}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:#101016}
+.abs{position:absolute;left:0;top:0}
+#dots{width:2100px;height:1300px;left:-90px;top:-110px;
+  background-image:radial-gradient(#26263c 2.4px,transparent 2.6px);background-size:48px 48px}
+/* boot */
+#boot{width:1920px;height:1080px;background:#000}
+#crt{left:0;width:1920px;background:#e8e8f0}
+#prompt{left:220px;top:440px;font:64px AdaMono;color:#f1f0ed;white-space:pre}
+#prompt .path{color:#61BB46}
+#cursor{display:inline-block;width:32px;height:62px;vertical-align:-10px;
+  background:repeating-conic-gradient(#f1f0ed 0 25%,#000 0 50%) 0 0/8px 8px}
+#bootline{left:220px;top:540px;font:34px AdaMono;color:#8a8a9c;white-space:pre}
+/* cards */
+.card{width:1920px;height:1080px}
+.band{left:-200px;top:300px;width:2320px;height:500px;background:#181822}
+.edge{position:absolute;left:0;width:100%;height:22px}
+.edge.t{top:0}.edge.b{bottom:0}
+.speed{position:absolute;height:4px;border-radius:2px;background:#fff}
+.tile{left:250px;top:300px;width:480px;height:480px;border-radius:44px;background:#22222e;box-sizing:border-box;border:16px solid}
+.tile img{width:100%;height:100%}
+.title{left:820px;top:370px;font:170px Kare;white-space:nowrap;text-shadow:10px 10px 0 #000}
+.cap{left:830px;top:600px;font:54px AdaMono;color:#f1f0ed;white-space:pre}
+.cap i{display:inline-block;width:28px;height:52px;vertical-align:-8px;
+  background:repeating-conic-gradient(#f1f0ed 0 25%,#000 0 50%) 0 0/7px 7px}
+.bits{position:absolute;left:30px;top:150px;display:flex;gap:16px}
+.bit{width:90px;height:150px;border-radius:14px;background:#2c2c3a;font:110px AdaMono;color:#101016;
+  display:flex;align-items:center;justify-content:center}
+/* wipes and logo */
+.wipe{position:absolute;top:-400px;height:1900px;width:520px}
+#logo{width:1920px;height:1080px}
+.layer{position:absolute;left:460px;top:0;width:1000px;height:1000px}
+#frame{left:0;top:0}
+#flash{width:1920px;height:1080px;background:#fff;pointer-events:none}
+#fade{width:1920px;height:1080px;background:#000}
+</style></head>
+<body>
+<div id="stage">
+  <div id="dots" class="abs"></div>
+
+  <div id="cards"></div>
+
+  <div id="wipes" class="abs" style="width:1920px;height:1080px"></div>
+
+  <div id="logo" class="abs">
+    <svg id="frame" class="abs" width="1920" height="1080"></svg>
+    <div id="inner" class="layer">
+      <img id="chip" class="layer" style="left:0" src="out/intro/chip.svg">
+      <img id="crumbs" class="layer" style="left:0" src="out/intro/crumbs.svg">
+      <img id="wordmark" class="layer" style="left:0" src="out/intro/wordmark.svg">
+    </div>
+    <div id="tagline" class="abs" style="top:936px;width:1920px;text-align:center;font:34px Ada;color:#9a9aae;letter-spacing:1px">
+      A homebrew OS &nbsp;·&nbsp; retro people &nbsp;·&nbsp; 8-bit games</div>
+  </div>
+
+  <div id="boot" class="abs">
+    <div id="crt" class="abs"></div>
+    <div id="prompt" class="abs"></div>
+    <div id="bootline" class="abs"></div>
+  </div>
+
+  <div id="flash" class="abs"></div>
+  <div id="fade" class="abs"></div>
+</div>
+<script>
+const BPM = 124, BEAT = 60 / BPM, BAR = BEAT * 4;
+const RAINBOW = ['#61BB46', '#FDB827', '#F5821F', '#E03A3E', '#963D97', '#009DDC'];
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => 1 - Math.pow(1 - clamp(x), 3);
+const back = x => { x = clamp(x); const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+let seed = 64; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// ---- the four cards: one a bar, colours from the Finder's folders
+const CARDS = [
+  {bar: 1, colour: '#009DDC', title: 'the OS',     cap: 'GS/OS 64, one bit at a time', icon: 'badge'},
+  {bar: 2, colour: '#963D97', title: 'the people', cap: 'chats with the retro scene',  icon: 'mic'},
+  {bar: 3, colour: '#61BB46', title: 'the games',  cap: '8-bit games, old and new',    icon: 'joystick'},
+  {bar: 4, colour: '#FDB827', title: 'Nibble',     cap: 'your host (as himself)',      icon: 'bits'},
+];
+const cardsEl = $('cards');
+for (const c of CARDS) {
+  const d = document.createElement('div');
+  d.className = 'card abs';
+  let speed = '';
+  c.lines = [];
+  for (let i = 0; i < 46; i++) {
+    const l = {x: rnd() * 2600, y: 40 + rnd() * 420, w: 80 + rnd() * 420, v: 1800 + rnd() * 2600, o: 0.15 + rnd() * 0.5};
+    c.lines.push(l);
+    speed += `<div class="speed" style="top:${l.y}px;width:${l.w}px;opacity:${l.o}"></div>`;
+  }
+  const icon = c.icon === 'bits'
+    ? `<div class="bits">${[0, 1, 2, 3].map(i => `<div class="bit">1</div>`).join('')}</div>`
+    : `<img src="out/intro/${c.icon}.svg">`;
+  d.innerHTML = `<div class="band abs"><div class="edge t" style="background:${c.colour}"></div>${speed}<div class="edge b" style="background:${c.colour}"></div></div>
+    <div class="tile abs" style="border-color:${c.colour}">${icon}</div>
+    <div class="title abs" style="color:${c.colour}">${c.title}</div>
+    <div class="cap abs"></div>`;
+  cardsEl.appendChild(d);
+  c.el = d;
+}
+
+// ---- the fill bar's wipes: six stripes sweeping, one an eighth note
+const wipes = $('wipes');
+for (let i = 0; i < 6; i++) {
+  const w = document.createElement('div');
+  w.className = 'wipe';
+  w.style.background = RAINBOW[i];
+  wipes.appendChild(w);
+}
+
+// ---- the rainbow frame that draws round the logo
+(function () {
+  let s = '';
+  for (let i = 0; i < 6; i++) {
+    const inset = 30 + i * 9;
+    s += `<rect class="fr" x="${inset}" y="${inset}" width="${1920 - 2 * inset}" height="${1080 - 2 * inset}" rx="${60 - i * 6}" fill="none" stroke="${RAINBOW[i]}" stroke-width="9.5" pathLength="1000" stroke-dasharray="1000" stroke-dashoffset="1000"/>`;
+  }
+  $('frame').innerHTML = s;
+})();
+
+function show(el, on) { el.style.display = on ? 'block' : 'none'; }
+
+function render(t) {
+  // background drift
+  $('dots').style.transform = `translate(${-(t * 14) % 48}px, ${-(t * 6) % 48}px)`;
+
+  // ---- boot (bar 0): a CRT switching on, the GS/OS 64 prompt, typing
+  const boot = $('boot');
+  show(boot, t < BAR);
+  if (t < BAR) {
+    const on = ease(t / 0.22);
+    const crt = $('crt');
+    crt.style.top = `${540 - 540 * on}px`;
+    crt.style.height = `${Math.max(4, 1080 * on)}px`;
+    crt.style.opacity = 1 - ease((t - 0.18) / 0.25);
+    const cmd = 'run "8-Bits & Pieces"';
+    const typed = cmd.slice(0, Math.max(0, Math.floor((t - 0.45) / 0.042)));
+    const blink = (Math.floor(t * 4) % 2 === 0) || (t > 0.45 && typed.length < cmd.length);
+    $('prompt').innerHTML = t > 0.25 ? `<span class="path">Home</span> ]${typed}${blink ? '<span id="cursor"></span>' : ''}` : '';
+    $('bootline').textContent = t > 1.45 ? 'Loading...' : '';
+  }
+
+  // ---- cards
+  let flash = 0;
+  CARDS.forEach((c, idx) => {
+    const t0 = c.bar * BAR, lt = t - t0;
+    const on = lt >= 0 && lt < BAR;
+    show(c.el, on);
+    if (!on) return;
+    flash = Math.max(flash, 1 - lt / 0.22);
+    const el = c.el;
+    // slam: band from the left, everything else from the right, a slow drift after
+    const band = el.querySelector('.band');
+    const bs = back(lt / 0.2);
+    band.style.transform = `rotate(-6deg) translateX(${(1 - bs) * -2400 - lt * 25}px)`;
+    el.querySelectorAll('.speed').forEach((s, i) => {
+      const l = c.lines[i];
+      s.style.left = `${((l.x - lt * l.v) % 2700 + 2700) % 2700 - 200}px`;
+    });
+    const ts = back((lt - 0.06) / 0.22);
+    const drift = 1 + lt * 0.018;
+    const tile = el.querySelector('.tile');
+    tile.style.transform = `translateX(${(1 - ts) * 1400}px) rotate(${-6 + (1 - ts) * 20}deg) scale(${drift})`;
+    const title = el.querySelector('.title');
+    title.style.transform = `translateX(${(1 - back((lt - 0.12) / 0.22)) * 1600 + lt * 12}px) scale(${drift})`;
+    title.style.transformOrigin = 'left center';
+    const cap = c.cap.slice(0, Math.max(0, Math.floor((lt - 0.4) / 0.038)));
+    const blink = Math.floor(lt * 4) % 2 === 0 || cap.length < c.cap.length;
+    el.querySelector('.cap').innerHTML = (lt > 0.35 ? cap : '') + (lt > 0.35 && blink ? '<i></i>' : '');
+    el.querySelector('.cap').style.transform = `translateX(${lt * 12}px)`;
+    if (c.icon === 'bits') {
+      el.querySelectorAll('.bit').forEach((b, i) => {
+        const lit = lt >= 0.1 + i * BEAT * 0.5;
+        b.style.background = lit ? RAINBOW[[0, 1, 3, 5][i]] : '#2c2c3a';
+        b.style.color = lit ? '#101016' : '#3c3c4a';
+        b.style.transform = lit ? `scale(${1 + 0.25 * (1 - ease((lt - 0.1 - i * BEAT * 0.5) / 0.15))})` : 'scale(1)';
+      });
+    }
+  });
+
+  // ---- fill bar (bar 5): rainbow stripes sweep across on the eighths
+  const f0 = 5 * BAR, ft = t - f0;
+  show(wipes, ft >= 0 && ft < BAR);
+  if (ft >= 0) {
+    [...wipes.children].forEach((w, i) => {
+      const st = i * BEAT * 0.5 + BEAT;      // after the first beat of the bar
+      const p = ease((ft - st) / 0.32);
+      w.style.left = `${-700 + p * (i * 330 + 700)}px`;
+      w.style.transform = 'skewX(-14deg)';
+      w.style.width = '360px';
+      w.style.display = ft > st ? 'block' : 'none';
+    });
+  }
+  // the last card holds through the first beat of the fill bar
+  if (ft >= 0 && ft < BAR) { show(CARDS[3].el, ft < BAR); }
+
+  // ---- logo (bar 6): the chip slams in, the words land, the crumbs pop on the bells
+  const l0 = 6 * BAR, lt = t - l0;
+  show($('logo'), lt >= 0);
+  if (lt >= 0) {
+    flash = Math.max(flash, 1 - lt / 0.35);
+    const drift = 1 + lt * 0.012;
+    $('inner').style.transform = `scale(${0.96 * drift})`;
+    const cs = back(lt / 0.28);
+    $('chip').style.transform = `translate(${(1 - cs) * 600}px, ${(1 - cs) * -500}px) rotate(${(1 - cs) * -40}deg)`;
+    $('chip').style.transformOrigin = '50% 30%';
+    const ws = back((lt - 0.05) / 0.26);
+    $('wordmark').style.transform = `scale(${2.2 - 1.2 * ws})`;
+    $('wordmark').style.transformOrigin = '50% 72%';
+    $('wordmark').style.opacity = clamp((lt - 0.05) / 0.08);
+    // crumbs: on the three bell notes, a pop out of the bite
+    const cp = back((lt - BEAT * 0.5) / 0.3);
+    $('crumbs').style.opacity = lt > BEAT * 0.5 ? 1 : 0;
+    $('crumbs').style.transform = `translate(${(1 - cp) * -60}px, ${(1 - cp) * 40}px) scale(${0.3 + 0.7 * cp})`;
+    $('crumbs').style.transformOrigin = '68% 22%';
+    $('tagline').style.opacity = clamp((lt - 1.2) / 0.6);
+    document.querySelectorAll('.fr').forEach((r, i) => {
+      r.setAttribute('stroke-dashoffset', 1000 * (1 - ease((lt - 0.25 - i * 0.06) / 0.9)));
+    });
+  }
+  // a quick flash on the boot's Return too
+  flash = Math.max(flash, t > BAR - 0.12 && t < BAR ? 0.6 : 0);
+  $('flash').style.opacity = clamp(flash) * 0.85;
+
+  // fade out at the end
+  const END = parseFloat(window.END || 16.7);
+  $('fade').style.opacity = clamp((t - (END - 1.0)) / 1.0) + clamp(1 - t / 0.05);
+}
+window.render = render;
+render(parseFloat(new URLSearchParams(location.search).get('t') || '0'));
+</script>
+</body></html>

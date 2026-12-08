@@ -609,7 +609,23 @@ test-btree:
 	  -Icommon/include tools/btree_test.c common/btree.c -o $(BUILD)/btree_test
 	$(BUILD)/btree_test $(OPS) $(SEED)
 
-.PHONY: all run run-text run-kernel new-disk clean test-btree crash-log
+# Tinker's back end on the Mac (docs/tinker-spec.md), under the address
+# checker: every instruction a64.c makes is checked against clang's own
+# assembler, byte for byte, then a program is built by hand with nothing
+# but a64.c and elf.c. To run it in GS/OS:
+#   build/tools/mkvol app hard-disk.img "Apps/Tinker Hello" build/tinker-test/hello.elf hello tkhello
+# then type tkhello.
+TINKER_TEST := $(BUILD)/tinker-test
+test-tinker:
+	@mkdir -p $(TINKER_TEST)
+	$(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	  -Icommon/include tinker/tests/a64_list.c tinker/a64.c -o $(TINKER_TEST)/a64_list
+	cd $(TINKER_TEST) && ./a64_list && python3 $(CURDIR)/tinker/tests/a64_check.py $(CC) $(OBJCOPY)
+	$(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	  -Icommon/include tinker/tests/hello.c tinker/a64.c tinker/elf.c -o $(TINKER_TEST)/hello
+	$(TINKER_TEST)/hello $(TINKER_TEST)/hello.elf
+
+.PHONY: all run run-text run-kernel new-disk clean test-btree test-tinker crash-log
 
 # Keep object files made on the way to a program (make would otherwise
 # delete them). Only these: a bare ".SECONDARY:" marked every file as

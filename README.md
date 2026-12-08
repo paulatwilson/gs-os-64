@@ -502,6 +502,7 @@ pointer); choose the size you want with `SCREEN=` instead.
 | `make clean`      | Delete build files (keeps the disk image)     |
 | `make sounds`     | Build our sounds (the startup chime) into `build/sounds` (needs Python 3, nothing else) |
 | `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Estridge.64, Woz.40, Woz.40 Inverse and Estridge.86, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
+| `make test-tinker` | Check Tinker's back end (needs Python 3): every instruction it writes against clang's assembler, then a program built by hand into `build/tinker-test/hello.elf` |
 
 ## The disk image
 
@@ -622,6 +623,9 @@ userland/
                    (System/Scrap)
   commands/        one file per command
   apps/            one file per app (built into an APP package)
+tinker/            Tinker, GS/OS 64's own language (docs/tinker-spec.md):
+                   a64.c writes ARM64 instructions, elf.c writes program
+                   files; tests/ checks them (make test-tinker)
 sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and
