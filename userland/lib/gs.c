@@ -343,6 +343,12 @@ int  gs_screen_pointer_at(u32 x, u32 y)
 int  gs_input_open(struct gs_input_info *i)    { return (int)call(GS_CALL_INPUT, GS_INPUT_OPEN, (u64)i, 0); }
 int  gs_input_close(void)                      { return (int)call(GS_CALL_INPUT, GS_INPUT_CLOSE, 0, 0); }
 int  gs_input_bell(int bell)                   { return (int)call(GS_CALL_INPUT, GS_INPUT_BELL, (u64)(i64)bell, 0); }
+int  gs_net_open(struct gs_net_info *i)        { return (int)call(GS_CALL_NET, GS_NET_OPEN, (u64)i, 0); }
+int  gs_net_close(void)                        { return (int)call(GS_CALL_NET, GS_NET_CLOSE, 0, 0); }
+int  gs_net_send(const void *f, u32 n)         { return (int)call(GS_CALL_NET, GS_NET_SEND, (u64)f, n); }
+int  gs_net_receive(void *b, u32 room)         { return (int)call(GS_CALL_NET, GS_NET_RECEIVE, (u64)b, room); }
+int  gs_net_bell(int bell)                     { return (int)call(GS_CALL_NET, GS_NET_BELL, (u64)(i64)bell, 0); }
+int  gs_net_info(struct gs_net_info *i)        { return (int)call(GS_CALL_NET, GS_NET_INFO, (u64)i, 0); }
 int  gs_safe_mode(void)                       { return (int)call(GS_CALL_INPUT, GS_INPUT_SAFE_MODE, 0, 0) == 1; }
 int  gs_screen_bell(int bell)                  { return (int)call(GS_CALL_SCREEN, GS_SCREEN_BELL, (u64)bell, 0); }
 u32  gs_bell_wait(u32 bells, u64 ms)           { return (u32)call(GS_CALL_BELL, GS_BELL_WAIT, bells, ms); }

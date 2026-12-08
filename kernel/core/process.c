@@ -4,6 +4,7 @@
 #include "screen.h"
 #include "gpu.h"
 #include "input.h"
+#include "net.h"
 #include "letterbox.h"
 #include "share.h"
 #include "gs_api.h"
@@ -690,6 +691,7 @@ static void release(struct task *t, int code, bool keep_saves)
         memory_take_back_lent(p);      /* the screen's memory isn't the program's to free */
         screen_release_for(t->id);
         input_release_for(t->id);
+        net_release_for(t->id);
         letterbox_release_for(t->id);
         task_watch_ended(t->id);       /* rings anyone waiting for it to end */
         mmu_switch(mmu_kernel_space());

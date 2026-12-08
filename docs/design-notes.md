@@ -687,6 +687,16 @@ Planning started 5 Dec 2026: see `docs/desktop-spec.md`. Paul's decisions so far
 24. Boot from an SD card on the Pi 400
 25. USB, for the Pi 400's built-in keyboard
 
+**Networking** (8 Dec 2026, `docs/network-spec.md`)
+
+Paul's choices: TCP/IP in a system program (netserver), not the kernel, the Minix and QNX way; borrow proven code (lwIP, libsmb2) and give programs the standard sockets calls; shares are SMB.
+
+26. The network card (virtio-net) and the kernel's raw-frame gate, `GS_CALL_NET` (done)
+27. netserver with lwIP: IPv4 (DHCP), IPv6 (SLAAC, DHCPv6), DNS (done)
+28. Sockets in libgs, through netserver; `netinfo`, `ping`, `fetch` (done)
+29. Network shares (SMB, libsmb2) in Scout and an `smb` command
+30. Later: Network settings panel, the Pi 400's Ethernet, SSH, TLS
+
 ## Still to design
 
 - [ ] Startup screen and boot chime

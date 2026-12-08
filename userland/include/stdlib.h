@@ -1,0 +1,32 @@
+/* libgs's standard C library bits, under the usual names, so outside
+ * code builds as is (userland/lib/libc.c, memory.c). */
+#ifndef GS_STDLIB_H
+#define GS_STDLIB_H
+
+#ifndef GS_SIZE_T
+#define GS_SIZE_T
+typedef __SIZE_TYPE__ size_t;
+#endif
+
+void *malloc(size_t bytes);
+void *calloc(size_t count, size_t size);
+void *realloc(void *p, size_t bytes);
+void  free(void *p);
+
+int           atoi(const char *s);
+long          atol(const char *s);
+long          strtol(const char *s, char **end, int base);
+unsigned long strtoul(const char *s, char **end, int base);
+long long     strtoll(const char *s, char **end, int base);
+unsigned long long strtoull(const char *s, char **end, int base);
+
+int  rand(void);
+void srand(unsigned seed);
+#define RAND_MAX 0x7fffffff
+
+void abort(void) __attribute__((noreturn));
+void exit(int code) __attribute__((noreturn));
+#define EXIT_SUCCESS 0
+#define EXIT_FAILURE 1
+
+#endif

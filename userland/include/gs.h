@@ -230,6 +230,16 @@ int  gs_input_open(struct gs_input_info *info);
 int  gs_input_collect(struct gs_input_event *events, int max, u64 wait_ms);
 int  gs_input_close(void);
 int  gs_input_bell(int bell);          /* ring this bell (0-31) when events come; -1 for none */
+
+/* The network card's raw frames: netserver's only (system programs).
+ * Everyone else uses connections, through netserver. gs_net_info is
+ * anyone's: the card's address and its counts. */
+int  gs_net_open(struct gs_net_info *info);
+int  gs_net_close(void);
+int  gs_net_send(const void *frame, u32 bytes);
+int  gs_net_receive(void *buffer, u32 room);   /* the next frame's size, 0 if none; never waits */
+int  gs_net_bell(int bell);            /* ring this bell (0-31) when frames come; -1 for none */
+int  gs_net_info(struct gs_net_info *info);
 int  gs_safe_mode(void);               /* 1 in safe mode (desktop-spec, "Safe mode"); the first asking decides; system only */
 int  gs_screen_bell(int bell);         /* ring this bell once, when the screen is next given back */
 

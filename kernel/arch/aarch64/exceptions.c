@@ -10,6 +10,7 @@
 #include "process.h"
 #include "console.h"
 #include "input.h"
+#include "net.h"
 #include "log.h"
 #include "pmm.h"
 #include "board.h"
@@ -175,10 +176,11 @@ struct frame *irq_handler(struct frame *f)
     if (irq >= 1020)           /* 1020+ means "nothing pending" */
         return f;
     bool input = input_interrupt(irq);
+    bool net = !input && net_interrupt(irq);
     hal_irq_eoi(irq);
-    /* A key or a move has woken the window server: if the CPU was idle,
-     * let it run now rather than at the next heartbeat. */
-    if (input && task_current()->id == 0)
+    /* A key or a move has woken the window server, or frames netserver:
+     * if the CPU was idle, let it run now rather than at the next heartbeat. */
+    if ((input || net) && task_current()->id == 0)
         return sched_switch(f);
     return f;
 }

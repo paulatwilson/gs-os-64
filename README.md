@@ -360,6 +360,20 @@ and the Toolbox for windowed programs.
   **Defrag**: type `Defrag` to make every file whole and give back folder
   space straight away. Deleting the `Defrag` folder removes it completely.
 
+**Networking** (8 Dec 2026, see [docs/network-spec.md](docs/network-spec.md))
+
+- **TCP/IP, IPv4 and IPv6**: GS/OS gets its addresses by itself (DHCP,
+  and IPv6's SLAAC) and can reach the Mac and the internet.
+- **netserver** runs it, as a system program outside the kernel. If it
+  goes wrong it is restarted, and the computer carries on. It uses lwIP,
+  a proven TCP/IP we borrow rather than write.
+- **Programs use the standard sockets calls** (`socket`, `connect`,
+  `send`, `recv`, `getaddrinfo`...), the same as on a Mac, so other code
+  can be brought over easily.
+- **New commands**: `netinfo` (addresses and counts), `ping` and `fetch`
+  (get a file from a web server).
+- **Next**: network shares (Mac and Windows file sharing, SMB) in Scout.
+
 ## Run it on your Mac
 
 ### Set up (once)
@@ -483,6 +497,7 @@ pointer); choose the size you want with `SCREEN=` instead.
 | `make run SCREEN=3840x2160` | The same at another screen size (see Screen sizes above) |
 | `make run-text`   | The same with no screen: text only, for a quick CLI or test scripts |
 | `make run-kernel` | Boot the kernel directly, skipping the loader |
+| `make run NET=bridged` | Put GS/OS on your home network like any other computer (needs `sudo`; `NET=shared`, `NET=none` too: see docs/network-spec.md) |
 | `make new-disk`   | Throw away the disk image and start fresh     |
 | `make clean`      | Delete build files (keeps the disk image)     |
 | `make sounds`     | Build our sounds (the startup chime) into `build/sounds` (needs Python 3, nothing else) |

@@ -10,6 +10,19 @@ Paste this into a new chat to carry on. Last updated 7 Dec 2026 (22:55). Read th
 - **How Paul works** (more under "Working with Paul" below): short chunks, British English, no em dashes; one design question at a time, with 2 or 3 options and a recommendation; tests in QEMU on a throwaway disk, with screenshots; text output byte for byte unchanged; docs kept up to date.
 - **Paul's rule (7 Dec 2026): no app is a special case.** GS Edit, Scout and every other app use the same calls, through libgs and the Toolbox.
 
+## Done: networking, steps 1 to 3 (8 Dec 2026)
+
+Built in a copy and tested in QEMU, merged into the folder, **not committed**. Everything is in `docs/network-spec.md`.
+
+- **What was built:**
+  - The virtio-net driver and `GS_CALL_NET` (53), raw frames for one system program.
+  - netserver (`System/Startup`), running lwIP 2.2.1, borrowed and unchanged in `userland/third_party/lwip`. It does IPv4 by DHCP, IPv6 by SLAAC and DHCPv6, and DNS.
+  - Standard sockets in libgs (`userland/lib/net.c`, through a share and netserver's letterbox), with standard headers in `userland/include`.
+  - The commands `netinfo`, `ping` and `fetch`.
+  - init: a `System/Startup` program ending with 0 isn't restarted.
+- **Running it:** `make run` has the card (`NET=user`). Use `NET=bridged` for the home network (needs sudo).
+- **Next:** step 4, SMB shares with libsmb2.
+
 ## Done: the system log and Log Viewer (7 Dec 2026, evening)
 
 Built and tested in the cloud workspace, merged into the folder, **not committed**, waiting for Paul's hand test. Everything is in `docs/system-log-spec.md` (Paul's choices 1 to 10, what was built, testing, what's not tested). In short: kernel ring (`kernel/core/log.c`) fed by `kprintf`; `GS_CALL_LOG` (52) and `gs_log` in libgs; app crashes logged; services use `gs_log_printf` (screen unchanged); `System/Startup/logkeeper` keeps `System/Logs` (last 3); the crash report goes to 64 KB the volume keeps back (`mkvol crash-area`, run by `make` on any disk) and becomes a Crash Log next boot; `make crash-log`; the Log Viewer app (`log`; logout is now `bye`); Shift-arrows pick several list rows in the Toolbox. Test programs not in the tree (`crashtest`, `logdump`) and the patch are in `build/system-log/`. **The Mac's Toolbox text runs need a stand-in for `gs_log_warning` in `build/test-tools/host/stub.c`** (tb_alert now calls it).

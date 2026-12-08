@@ -70,6 +70,7 @@ enum {
     GS_CALL_REAL_PATH   = 50,   /* (path, buffer, size), following JumpLinks */
     GS_CALL_GPU         = 51,   /* (GS_GPU_..., ...): the graphics card's 3D engine, see below */
     GS_CALL_LOG         = 52,   /* (GS_LOG_..., ...): the system log, see below */
+    GS_CALL_NET         = 53,   /* (GS_NET_..., ...): the network card's raw frames, system programs only, see below */
     GS_CALL_COUNT
 };
 
@@ -381,6 +382,24 @@ enum {
 #define GS_INPUT_HAS_MOUSE    2
 #define GS_INPUT_HAS_TABLET   4
 
+/* ---- Network card (GS_CALL_NET, kernel/core/net.c) ----
+ * The kernel only moves raw Ethernet frames (Paul's choice, 8 Dec 2026:
+ * the Minix and QNX way). One system program at a time opens the card:
+ * netserver, which runs TCP/IP (lwIP) and gives everyone else their
+ * connections. A frame is the whole Ethernet frame, from the destination
+ * address to the end of the data, without the checksum: 14 to
+ * GS_NET_FRAME_MAX bytes. Frames that come while nobody has the card
+ * open, or when its queue is full, are dropped and counted. */
+#define GS_NET_OPEN       1          /* (struct gs_net_info *): GS_ERR_NOT_FOUND if there's no card,
+                                        GS_ERR_BUSY if another program has it */
+#define GS_NET_CLOSE      2          /* (): give it back */
+#define GS_NET_SEND       3          /* (frame, bytes): GS_ERR_BUSY if the card's send queue is full */
+#define GS_NET_RECEIVE    4          /* (buffer, room) -> the next frame's size, 0 if none waits (never waits).
+                                        GS_ERR_TOO_BIG if room is less than GS_NET_FRAME_MAX */
+#define GS_NET_BELL       5          /* (bell 0-31, or -1 for none): ring it when frames come */
+#define GS_NET_INFO       6          /* (struct gs_net_info *): anyone; GS_ERR_NOT_FOUND with no card */
+#define GS_NET_FRAME_MAX  1514
+
 /* ---- Bells (GS_CALL_BELL, kernel/core/sched.c) ----
  * Each program has 32 bells, so it can sleep until any of several things
  * happens (Paul's choice, like the Amiga's signals). It gives each thing
@@ -673,6 +692,15 @@ struct gs_input_event {      /* for GS_INPUT_COLLECT */
     u16  code;
     i32  x, y;
     u32  ms;                 /* when it came, in ms since start-up */
+};
+
+struct gs_net_info {         /* for GS_NET_OPEN and GS_NET_INFO */
+    u8   mac[6];             /* the card's own Ethernet address */
+    u16  mtu;                /* the most data a frame carries: 1500 */
+    u32  owner;              /* the task with the card open, 0 if none */
+    u64  frames_in, frames_out;
+    u64  bytes_in, bytes_out;
+    u64  dropped;            /* frames lost: nobody listening, or the queue full */
 };
 
 struct gs_post {             /* for GS_BOX_POST */

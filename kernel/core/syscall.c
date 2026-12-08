@@ -15,6 +15,7 @@
 #include "screen.h"
 #include "gpu.h"
 #include "input.h"
+#include "net.h"
 #include "letterbox.h"
 #include "share.h"
 #include "sound.h"
@@ -1278,6 +1279,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_SHARE:       r = share_call(p, a0, a1, a2, a3); break;
     case GS_CALL_GPU:         r = gpu_call(p, a0, a1, a2, a3); break;
     case GS_CALL_LOG:         r = log_call(p, a0, a1, a2, a3); break;
+    case GS_CALL_NET:         r = net_call(p, a0, a1, a2); break;
     case GS_CALL_WAIT_HOTKEY: r = console_wait_hotkey(); break;
     case GS_CALL_READ_KEY:    r = console_read_key(a0); break;
     case GS_CALL_NEW_MEMORY:  r = memory_new(p, a0); break;

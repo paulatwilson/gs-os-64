@@ -30,6 +30,7 @@
 #define VIRTIO_CONFIG              0x100
 
 #define VIRTIO_MAGIC        0x74726976     /* "virt" */
+#define VIRTIO_DEVICE_NET   1
 #define VIRTIO_DEVICE_BLOCK 2
 #define VIRTIO_DEVICE_GPU   16
 #define VIRTIO_DEVICE_INPUT 18

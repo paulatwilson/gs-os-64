@@ -16,6 +16,7 @@
 #include "screen.h"
 #include "gpu.h"
 #include "input.h"
+#include "net.h"
 #include "sound.h"
 
 #define VERSION "0.8"
@@ -88,6 +89,7 @@ void kmain(void)
     hal_irq_init();
     kprintf("  " C_GREEN "ok" C_RESET "  Interrupt controller (%s)\n", hal_irq_name());
     input_start();
+    net_start();
 
     sched_init();
     ok("Scheduler");

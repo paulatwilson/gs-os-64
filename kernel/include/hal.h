@@ -176,4 +176,22 @@ bool hal_input_owns_irq(u32 irq);
 #define HAL_INPUT_ROOM 32
 int  hal_input_read(struct hal_input_event *out, int max);
 
+/* ---- Network card ----
+ * Raw Ethernet frames in and out, nothing more: TCP/IP is netserver's
+ * job, in userland. A frame runs from the destination address to the
+ * end of the data (no checksum), up to HAL_NET_FRAME_MAX bytes. On QEMU
+ * this is virtio-net; the Pi 400's own Ethernet gets its own driver. */
+#define HAL_NET_FRAME_MAX 1514
+
+/* Find the card and start it, interrupts included (call after
+ * hal_irq_init). false if there's none. */
+bool hal_net_start(void);
+void hal_net_mac(u8 out[6]);           /* the card's Ethernet address */
+bool hal_net_owns_irq(u32 irq);
+void hal_net_ack(void);                /* clear its interrupt (before reading, so nothing is missed) */
+/* Send one frame: 0, or -1 if the card's queue is full. Interrupts off. */
+int  hal_net_send(const void *frame, u32 bytes);
+/* The next frame that came, into `out`: its size, or 0 if none. Interrupts off. */
+int  hal_net_receive(void *out, u32 room);
+
 #endif

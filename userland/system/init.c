@@ -126,6 +126,9 @@ static void start_the_rest(const char *root, struct service **the_login)
                 char path[512];
                 path_join(path, sizeof(path), folder, info.name);
                 add(info.name, path);
+                /* Ending with 0 means "nothing to do here" (netserver
+                 * with no network card), so it isn't started again. */
+                services[count - 1].may_finish = true;
             }
             gs_close(fd);
         }

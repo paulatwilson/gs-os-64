@@ -97,7 +97,26 @@ LIBFOUNDRY_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBFOUNDRY_SRCS))
 LIBFOUNDRY      := $(BUILD)/libfoundry.a
 USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBFOUNDRY) $(LIBGS_OBJS)
 
-SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper
+# lwIP, the TCP/IP we borrow (userland/third_party/lwip, unchanged), for
+# netserver only. Its settings are netserver's (lwipopts.h, arch/cc.h).
+LWIP_DIR     := userland/third_party/lwip/src
+LWIP_SRCS    := $(wildcard $(LWIP_DIR)/core/*.c $(LWIP_DIR)/core/ipv4/*.c $(LWIP_DIR)/core/ipv6/*.c) \
+                $(LWIP_DIR)/netif/ethernet.c
+LWIP_OBJS    := $(patsubst %,$(BUILD)/user/%.o,$(LWIP_SRCS))
+LWIP_INCLUDES := -Iuserland/system/netserver -I$(LWIP_DIR)/include
+LIBLWIP      := $(BUILD)/liblwip.a
+LWIP_HEADERS := $(wildcard userland/system/netserver/*.h userland/system/netserver/arch/*.h)
+$(LWIP_OBJS): USER_CFLAGS += $(LWIP_INCLUDES) -Wno-unused-parameter -Wno-sign-compare \
+                 -Wno-tautological-constant-out-of-range-compare -Wno-unused-but-set-global
+$(LWIP_OBJS): $(LWIP_HEADERS)
+$(BUILD)/user/userland/system/netserver.c.o $(patsubst %,$(BUILD)/user/%.o,$(wildcard userland/system/netserver/*.c)): \
+  USER_CFLAGS += $(LWIP_INCLUDES)
+$(LIBLWIP): $(LWIP_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
+$(BUILD)/programs/netserver: $(LIBLWIP)
+
+SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 # Screen savers: each is saver.c (shared) and a file of its own, whose
@@ -130,7 +149,7 @@ $(BUILD)/user/%.S.o: %.S
 $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/system/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
 	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< \
-	  $(filter $(BUILD)/user/userland/system/$(notdir $@)/%,$^) $(USER_LIBS)
+	  $(filter $(BUILD)/user/userland/system/$(notdir $@)/%,$^) $(filter %/liblwip.a,$^) $(USER_LIBS)
 
 # A system program in more than one file keeps its other parts in a folder
 # of its own name (userland/system/loginwindow/setup.c), with any headers
@@ -268,6 +287,8 @@ $(DISK): $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures
 	@$(MKVOL) folder $@ System/Logs
 	@$(MKVOL) access $@ System/Logs "CRUD- ----- -----"
 	@$(MKVOL) add $@ $(BUILD)/programs/logkeeper System/Startup/logkeeper SYS
+	@# netserver, TCP/IP (docs/network-spec.md): started as the system.
+	@$(MKVOL) add $@ $(BUILD)/programs/netserver System/Startup/netserver SYS
 	@$(MKVOL) crash-area $@
 	@# System/names was renamed nameupdate in names step 8 (the names
 	@# command has that name now); take the old one off older disks.
@@ -421,10 +442,32 @@ else
   QEMU_CPU := -cpu cortex-a76
 endif
 
+# The network card (virtio-net; docs/network-spec.md). NET picks how it
+# reaches the world:
+#   user     (the default) QEMU's own little network, no set-up: GS/OS is
+#            10.0.2.15, the Mac is 10.0.2.2 (fec0::2 on IPv6). GS/OS can
+#            reach the Mac and the internet, but other machines can't reach it.
+#   shared   the Mac's vmnet: GS/OS gets an address from the Mac and the
+#            Mac can reach it (needs sudo).
+#   bridged  vmnet on the Mac's Wi-Fi or Ethernet (NET_IF, en0): GS/OS is
+#            a machine on the local network like any other (needs sudo).
+#   none     no card.
+NET ?= user
+NET_IF ?= en0
+ifeq ($(NET),user)
+  QEMU_NET := -netdev user,id=net0,ipv4=on,ipv6=on -device virtio-net-device,netdev=net0
+else ifeq ($(NET),shared)
+  QEMU_NET := -netdev vmnet-shared,id=net0 -device virtio-net-device,netdev=net0
+else ifeq ($(NET),bridged)
+  QEMU_NET := -netdev vmnet-bridged,id=net0,ifname=$(NET_IF) -device virtio-net-device,netdev=net0
+else
+  QEMU_NET :=
+endif
+
 QEMU_FLAGS := -M virt $(QEMU_CPU) -m 512M -echr 0x1d \
               -global virtio-mmio.force-legacy=false \
               -drive file=$(DISK),format=raw,if=none,id=hd0,file.locking=on \
-              -device virtio-blk-device,drive=hd0
+              -device virtio-blk-device,drive=hd0 $(QEMU_NET)
 
 # make run: a QEMU window shows the GS/OS screen (virtio-gpu), and
 # the serial line, with the text login, stays here in Terminal.
