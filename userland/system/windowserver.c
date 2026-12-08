@@ -413,6 +413,10 @@ struct window {
      * soon as a picture is free is paced by the screen: 1 + which, or 0. */
     u8   free_due;
     u32  free_pair;
+    /* WS_FREEs its letterbox was too full for (bit k: picture k, of
+     * free_pair): posted again until they go. A lost one left both
+     * pictures busy for good, and the window never drew again. */
+    u8   free_owed;
     struct ws_size_rules rules;          /* step_w 0: not resizable */
     /* Zooming (windowserver.h, "Resizing"): your size and place, kept
      * while it's zoomed; and the size from Windows.ini, in steps, until
@@ -1249,11 +1253,13 @@ static bool read_settings(void)
  * shape, as "cover"); the desktop is drawn from this copy. NULL: plain. */
 static u32 *backdrop;
 static u32 backdrop_w, backdrop_h;
+static bool backdrop_gpu;              /* freed: only the GPU has it (wsgpu_backdrop_kept) */
 
 static void draw_background(void)
 {
     free(backdrop);
     backdrop = NULL;
+    backdrop_gpu = false;
     backdrop_version++;
     if (!picture_name[0] || !have_screen)
         return;
@@ -1452,7 +1458,8 @@ static void paint(void)
         return;
 
     u64 started = gs_uptime();
-    if (desktop && backdrop && (backdrop_w != screen.width || backdrop_h != screen.height))
+    if (desktop && (backdrop || backdrop_gpu) &&
+        (backdrop_w != screen.width || backdrop_h != screen.height))
         draw_background();             /* the screen changed size */
     u64 drawn;
     bool by_gpu = false;
@@ -1477,6 +1484,8 @@ static void paint(void)
     u32 stride = screen.row_bytes / 4;
     ink_canvas_init(&c, (u32 *)screen.pixels + (u64)y0 * stride + x0, x1 - x0, y1 - y0, (int)stride, s);
     float ox = (float)(x0 / s), oy = (float)(y0 / s);
+    if (desktop && backdrop_gpu && !backdrop)
+        draw_background();             /* only the GPU had it: drawn again for the CPU */
     if (desktop && backdrop) {
         for (i32 y = y0; y < y1; y++)
             memcpy((u32 *)screen.pixels + (u64)y * stride + x0, backdrop + (u64)y * backdrop_w + x0,
@@ -1546,7 +1555,7 @@ static void paint_all(void)
 
 /* ---- Telling programs ---- */
 
-static void tell(struct window *w, u8 kind, u16 code, i32 x, i32 y, const u32 *chars, int n)
+static int tell(struct window *w, u8 kind, u16 code, i32 x, i32 y, const u32 *chars, int n)
 {
     struct ws_window_events e;
     memset(&e, 0, sizeof(e));
@@ -1561,7 +1570,7 @@ static void tell(struct window *w, u8 kind, u16 code, i32 x, i32 y, const u32 *c
     ev->y = y;
     for (int i = 0; i < n && i < 2; i++)
         ev->chars[ev->count++] = chars[i];
-    gs_box_post(w->box, &e, (u32)(3 * sizeof(u32) + sizeof(struct ws_event)));
+    return gs_box_post(w->box, &e, (u32)(3 * sizeof(u32) + sizeof(struct ws_event)));
 }
 
 static void close_menus(void);
@@ -1979,6 +1988,7 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
          * has let go of it already, so it's freed now). */
         wsgpu_forget(i);
         w->free_due = 0;                     /* the old pair's: gone */
+        w->free_owed = 0;
         for (int k = 0; k < 2; k++) {
             if (w->shares[k] > 0)            /* one may have been let go */
                 gs_share_drop(w->shares[k]);
@@ -2015,23 +2025,40 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         wsgpu_changed(i, x, y, wd, ht);
     }
     if (old >= 0 && old != w->shown) {
-        if (w->free_due)                     /* shown again before the screen was drawn */
-            tell(w, WS_FREE, (u16)(w->free_due - 1), (i32)w->free_pair, gpu_showing ? WS_FREE_GPU : 0, NULL, 0);
+        if (w->free_due &&                   /* shown again before the screen was drawn */
+            tell(w, WS_FREE, (u16)(w->free_due - 1), (i32)w->free_pair, gpu_showing ? WS_FREE_GPU : 0, NULL, 0))
+            w->free_owed |= (u8)(1 << (w->free_due - 1));
         w->free_due = (u8)(old + 1);
         w->free_pair = w->pair;
     }
 }
 
 /* After painting: the pictures shown over are free again. */
+#define FREE_RETRY_MS 10
 static void send_frees(void)
 {
     for (int i = 0; i < MAX_WINDOWS; i++) {
         struct window *w = &windows[i];
-        if (!w->used || !w->free_due)
+        if (!w->used)
             continue;
-        tell(w, WS_FREE, (u16)(w->free_due - 1), (i32)w->free_pair, gpu_showing ? WS_FREE_GPU : 0, NULL, 0);
-        w->free_due = 0;
+        if (w->free_due) {
+            w->free_owed |= (u8)(1 << (w->free_due - 1));
+            w->free_due = 0;
+        }
+        for (int k = 0; k < 2; k++)
+            if ((w->free_owed >> k & 1) &&
+                tell(w, WS_FREE, (u16)k, (i32)w->free_pair, gpu_showing ? WS_FREE_GPU : 0, NULL, 0) == GS_OK)
+                w->free_owed &= (u8)~(1 << k);
     }
+}
+
+/* Any WS_FREE still to go: the main loop comes back soon to try again. */
+static bool frees_owed(void)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++)
+        if (windows[i].used && windows[i].free_owed)
+            return true;
+    return false;
 }
 
 /* WINDOWSERVER_PICTURES: a resized window's new pair (windowserver.h,
@@ -2070,6 +2097,7 @@ static void drop_picture(const struct gs_message *msg, const struct ws_picture *
         return;
     if (w->free_due == k + 1)
         w->free_due = 0;                     /* it knows it's free: it let it go */
+    w->free_owed &= (u8)~(1 << k);
     wsgpu_forget_picture(i, k);              /* before its share goes */
     gs_share_drop(w->shares[k]);
     w->shares[k] = 0;
@@ -2137,6 +2165,7 @@ static void end_desktop(void)
     stop_saver();
     free(backdrop);
     backdrop = NULL;
+    backdrop_gpu = false;
     wsgpu_stop();                        /* its pictures' memory back */
     if (have_screen)
         paint_all();
@@ -3094,7 +3123,14 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
     if (!wsgpu_start(&screen))
         return false;
     float s = (float)scale();
+    if (backdrop_gpu && !wsgpu_backdrop_kept(backdrop_version))
+        draw_background();               /* the GPU started again without it */
     wsgpu_begin(backdrop, backdrop_version, BACKGROUND);
+    if (backdrop && wsgpu_backdrop_kept(backdrop_version)) {
+        free(backdrop);                  /* the GPU has its own copy: one is enough */
+        backdrop = NULL;
+        backdrop_gpu = true;
+    }
     if (desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
         gpu_inside(&windows[desktop_layer], desktop_layer);
     for (int k = 0; k < order_count; k++) {
@@ -4082,7 +4118,7 @@ static void take_screen(void)
     have_screen = true;
     ink_canvas_init(&canvas, (u32 *)screen.pixels, (int)screen.width, (int)screen.height,
                     (int)(screen.row_bytes / 4), (int)screen.scale);
-    if (desktop && picture_name[0] && !backdrop)
+    if (desktop && picture_name[0] && !backdrop && !backdrop_gpu)
         draw_background();
     paint_all();                       /* the desktop, or plain grey */
     show_pointer();
@@ -4287,6 +4323,11 @@ int main(int argc, char **argv)
             wait = peek_due > now ? peek_due - now : 0;
         if (peek_away && (peek_away > now ? peek_away - now : 0) < wait)
             wait = peek_away > now ? peek_away - now : 0;
+        u64 to_rest = wsgpu_overlay_rest(overlay_busy ? 0 : (u32)pts(BAR_H), now);
+        if (to_rest < wait)
+            wait = to_rest;                /* the overlay back to the bar's height */
+        if (wait > FREE_RETRY_MS && frees_owed())
+            wait = FREE_RETRY_MS;          /* a WS_FREE a full letterbox refused */
         u32 rang = gs_bell_wait(GS_BELL(BELL_INPUT) | GS_BELL(BELL_BOX) | GS_BELL(BELL_SCREEN) |
                                 GS_BELL(BELL_GONE), wait);
         static u64 last_minute;

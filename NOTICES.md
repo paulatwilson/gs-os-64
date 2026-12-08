@@ -10,9 +10,10 @@ https://polyformproject.org/licenses/noncommercial/1.0.0). For commercial
 use, please get in touch.
 
 GS/OS 64 includes code written by other people, under their own
-licences. Their notices follow. The full texts of the Apache License 2.0
-and the GNU Lesser General Public License 2.1 come after this file on the
-disk (System/Licences.txt), and are in the source beside each library.
+licences. Their notices follow. The full texts of the Apache License 2.0,
+the GNU Lesser General Public License 2.1, the GNU General Public License
+2 (NetSurf's) and utf8proc's licence come after this file on the disk
+(System/Licences.txt), and are in the source beside each library.
 Each library's source, with any changes made for GS/OS 64, is in
 userland/third_party.
 
@@ -119,6 +120,68 @@ https://www.netsurf-browser.org/projects/hubbub/
     ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
     CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+## Beagle, the web browser, and NetSurf 3.11 (showing web pages)
+
+https://www.netsurf-browser.org/
+
+Beagle (Apps/Beagle) is built on the NetSurf web browser, which is under
+the GNU General Public License version 2:
+
+    NetSurf is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; version 2 of the License.
+
+So Beagle is released under the GNU General Public License version 2 as
+well. That covers Beagle's own code (userland/apps/browser.c,
+userland/web and Beagle's NetSurf frontend) and NetSurf's; the rest of
+GS/OS 64 keeps its own licence. NetSurf's licence, with its full GPL 2
+text, comes after this file on the disk. Its source, with any changes
+made for GS/OS 64, is in userland/third_party/netsurf (the release is at
+https://download.netsurf-browser.org/netsurf/releases/source/), and
+Beagle's source is in the GS/OS 64 source, so anyone with Beagle can
+get, change and rebuild it.
+
+## NetSurf's libraries: libwapcaplet 0.4.3, libcss 0.9.2, libdom 0.4.2, libnsutils 0.1.1, libnsgif 1.0.0, libnsbmp 0.1.7 (web pages and their pictures)
+
+https://www.netsurf-browser.org/projects/
+
+    Copyright 2009 The NetSurf Browser Project (libwapcaplet)
+    Copyright (C) 2007 J-M Bell (libcss, libdom)
+    Copyright 2014 Vincent Sanders (libnsutils)
+    Copyright (C) 2004 Richard Wilson, (C) 2008 Sean Fox,
+      (C) 2013-2021 Michael Drake (libnsgif)
+    Copyright (C) 2006 Richard Wilson, (C) 2008 Sean Fox (libnsbmp)
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+      * The above copyright notice and this permission notice shall be included in
+        all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
+
+## utf8proc 2.4.0 (Unicode for web pages)
+
+https://github.com/JuliaStrings/utf8proc
+
+    Copyright (c) 2014-2019 by Steven G. Johnson, Jiahao Chen, Tony
+    Kelman, Jonas Fonseca, and other contributors.
+    Copyright (c) 2009, 2013 Public Software Group e. V., Berlin, Germany.
+    Copyright (c) 1991-2007 Unicode, Inc.
+
+Under the MIT licence and the Unicode data licence; the full text comes
+after this file on the disk.
 
 ## dtoa.c (exact decimals)
 

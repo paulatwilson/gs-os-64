@@ -1,3 +1,5 @@
+/* Part of Beagle, the GS/OS 64 web browser: under the GNU General Public
+ * License version 2 (NOTICES.md), as it is built on NetSurf. */
 /* Native HTTPS reading view. Open a URL with File > Open Location or Ctrl-L.
  * Arrow keys select rows, Return or a double-click follows a link. */
 #include "toolbox.h"
@@ -114,7 +116,7 @@ int main(int argc, char **argv)
 {
     if (!tb_start())
         return 1;
-    window = tb_new_window("Web Browser", 0, 0, TB_WINDOW_CLOSE);
+    window = tb_new_window("Beagle", 0, 0, TB_WINDOW_CLOSE);
     back_button = tb_new_button(window, 0, 0, "Back", 0);
     open_button = tb_new_button(window, 0, 10, "Open Location...", 0);
     tb_enable(back_button, false);

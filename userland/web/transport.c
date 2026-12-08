@@ -1,3 +1,5 @@
+/* Part of Beagle, the GS/OS 64 web browser: under the GNU General Public
+ * License version 2 (NOTICES.md), as it is built on NetSurf. */
 #include "web.h"
 #include <mbedtls/ssl.h>
 #include <mbedtls/platform_util.h>
@@ -327,7 +329,10 @@ const char *web_get(const struct web_url *url, struct web_response *response, bo
             goto done;
         }
         wire[len] = 0;
-        error = unpack(wire, len, rc == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY, response);
+        /* rc 0: the server just closed the connection, without TLS's
+         * goodbye (close_notify). Google and many big sites do; browsers
+         * take the page as it is, and so do we. */
+        error = unpack(wire, len, true, response);
         if (!error)
             wire = NULL;
         break;

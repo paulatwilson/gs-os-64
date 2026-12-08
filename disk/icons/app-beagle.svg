@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><title>Beagle</title>
+<circle cx="32" cy="32" r="30" fill="#61BB46"/>
+<circle cx="32" cy="32" r="30" fill="none" stroke="#2f7a24" stroke-width="2"/>
+<g fill="none" stroke="#9ad98a" stroke-width="1.3"><ellipse cx="32" cy="32" rx="13" ry="29"/><path d="M3,32 H61 M6,20 H58 M6,44 H58"/></g>
+<circle cx="32" cy="32" r="24" fill="#f3f2ec" stroke="#2f7a24" stroke-width="2"/>
+<g stroke="#1c1c24" stroke-width="1.5" stroke-linejoin="round">
+<path d="M19,26 Q12,28 13,42 Q14,48 19,46 Q22,36 22,28 Z" fill="#6b3f1f"/>
+<path d="M45,26 Q52,28 51,42 Q50,48 45,46 Q42,36 42,28 Z" fill="#6b3f1f"/>
+<path d="M21,30 Q21,21 32,21 Q43,21 43,30 Q44,40 40,45 H24 Q20,40 21,30 Z" fill="#c98a45"/>
+<path d="M29.5,22 H34.5 V33 Q39,36 38.5,42 Q36,48 32,48 Q28,48 25.5,42 Q25,36 29.5,33 Z" fill="#f3f2ec"/>
+<path d="M18,22 Q32,19 46,22 L45,24.5 Q32,22 19,24.5 Z" fill="#1c1c24"/>
+<path d="M23,22 Q23,9 32,9 Q41,9 41,22 Z" fill="#1c1c24"/>
+<circle cx="27" cy="30" r="3.6" fill="#f3f2ec"/><circle cx="37" cy="30" r="3.6" fill="#f3f2ec"/>
+<path d="M30.6,30 H33.4 M23.4,29.5 L21,28.5 M40.6,29.5 L43,28.5" fill="none"/>
+<path d="M29.6,37 Q32,35.3 34.4,37 Q33.4,39.4 32,39.4 Q30.6,39.4 29.6,37 Z" fill="#1c1c24"/>
+<path d="M32,47 L26,44 V51 Z M32,47 L38,44 V51 Z" fill="#E03A3E"/>
+</g>
+<rect x="25" y="17" width="14" height="2.2" fill="#E03A3E"/>
+<circle cx="27" cy="30.5" r="1.3" fill="#1c1c24"/><circle cx="37" cy="30.5" r="1.3" fill="#1c1c24"/>
+<circle cx="32" cy="47" r="1.6" fill="#E03A3E" stroke="#1c1c24" stroke-width="1"/>
+<g stroke="#1c1c24" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"><path d="M33.5,41.5 Q38,43 42,42.4 L42.3,44 Q38,44.8 33.3,43 Z" fill="#3a2414"/><path d="M41,38 H47 V43 Q47,46.5 44,46.5 Q41,46.5 41,43 Z" fill="#8a5a2b"/><path d="M41,38 H47" fill="none" stroke-width="1.6"/></g><g fill="#cdeefa" stroke="#009DDC" stroke-width="0.8"><circle cx="44.5" cy="35" r="1.6"/><circle cx="46.5" cy="30.5" r="2.2"/><circle cx="44" cy="26" r="1.3"/></g><g fill="#ffffff"><circle cx="45.9" cy="29.8" r="0.6"/><circle cx="44" cy="34.5" r="0.45"/></g>
+<path d="M32,40 Q29,39 27,40.5 Q24.5,42.5 23,40.5 Q22,38.5 24,37.8 Q23.4,39.6 25,39.8 Q27,38.6 29,38.6 Q31,38.6 32,39.4 Q33,38.6 35,38.6 Q37,38.6 39,39.8 Q40.6,39.6 40,37.8 Q42,38.5 41,40.5 Q39.5,42.5 37,40.5 Q35,39 32,40 Z" fill="#3a2414" stroke="#1c1c24" stroke-width="0.8" stroke-linejoin="round"/>
+</svg>

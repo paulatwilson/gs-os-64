@@ -924,6 +924,7 @@ static void usage(void)
         "  mkvol new    <image> <size MB> <volume name>\n"
         "  mkvol volume <image> <new name>\n"
         "  mkvol move   <image> <path> <to folder>\n"
+        "  mkvol rename <image> <path> <new name>\n"
         "  mkvol icon   <image> <package> <SVG file>\n"
         "  mkvol folder <image> <path>\n"
         "  mkvol add    <image> <Mac file> <path> [TYPE]   (no TYPE: worked out;\n"
@@ -987,6 +988,24 @@ int main(int argc, char **argv)
         if (err)
             die(argv[4], err);
         if ((err = gsfs_move(&fs, &n, &to, n.e.name)))
+            die(argv[3], err);
+    } else if (!strcmp(cmd, "rename") && argc == 5) {
+        /* A new name in the same folder. A package keeps its id and its
+         * run lists, as it's the same folder. */
+        mount_image(image);
+        struct gsfs_node n, in;
+        char folder[1024];
+        snprintf(folder, sizeof(folder), "%s", argv[3]);
+        char *slash = strrchr(folder, '/');
+        if (slash)
+            *slash = 0;
+        else
+            folder[0] = 0;
+        if ((err = gsfs_lookup(&fs, argv[3], &n)))
+            die(argv[3], err);
+        if ((err = gsfs_lookup(&fs, folder, &in)))
+            die(folder, err);
+        if ((err = gsfs_move(&fs, &n, &in, argv[4])))
             die(argv[3], err);
     } else if (!strcmp(cmd, "icon") && argc == 5) {
         /* An app's icon: the hidden file Icon at the top of its package,

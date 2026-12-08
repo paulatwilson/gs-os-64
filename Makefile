@@ -240,14 +240,20 @@ $(BUILD)/include/gs_version.h: FORCE
 	@cmp -s $@.new $@ && rm -f $@.new || mv $@.new $@
 $(BUILD)/user/userland/system/about.c.o: $(BUILD)/include/gs_version.h
 # System/Licences.txt (About's Licences...): the notices of the code from
-# elsewhere, GS/OS 64's own licence, and the full Apache and LGPL texts.
-$(BUILD)/Licences.txt: NOTICES.md LICENSE.md userland/third_party/mbedtls/LICENSE userland/third_party/libsmb2/LICENCE-LGPL-2.1.txt
+# elsewhere, GS/OS 64's own licence, and the full Apache, LGPL, GPL 2
+# (NetSurf's, so Beagle's) and utf8proc texts.
+$(BUILD)/Licences.txt: NOTICES.md LICENSE.md userland/third_party/mbedtls/LICENSE userland/third_party/libsmb2/LICENCE-LGPL-2.1.txt \
+                      userland/third_party/netsurf/COPYING userland/third_party/libutf8proc/LICENSE.md
 	@mkdir -p $(dir $@)
 	@{ cat NOTICES.md; printf '\n%s\n\n' '======================================================================'; \
 	   cat LICENSE.md; printf '\n%s\n\n' '======================================================================'; \
 	   printf '%s\n\n' 'Mbed TLS licence (Apache 2.0 is also the licence of jsbasic):'; \
 	   cat userland/third_party/mbedtls/LICENSE; printf '\n%s\n\n' '======================================================================'; \
-	   printf '%s\n\n' 'libsmb2 licence:'; cat userland/third_party/libsmb2/LICENCE-LGPL-2.1.txt; } > $@
+	   printf '%s\n\n' 'libsmb2 licence:'; cat userland/third_party/libsmb2/LICENCE-LGPL-2.1.txt; \
+	   printf '\n%s\n\n' '======================================================================'; \
+	   printf '%s\n\n' 'NetSurf licence (and so Beagle'"'"'s: GNU GPL version 2):'; cat userland/third_party/netsurf/COPYING; \
+	   printf '\n%s\n\n' '======================================================================'; \
+	   printf '%s\n\n' 'utf8proc licence:'; cat userland/third_party/libutf8proc/LICENSE.md; } > $@
 $(BUILD)/user/userland/system/about.c.o: USER_CFLAGS += -I$(BUILD)/include
 .PHONY: FORCE
 FORCE:
@@ -500,7 +506,11 @@ $(DISK_STAMP): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker
 	@$(MKVOL) app $(DISK) System/Utilities/Scout $(BUILD)/programs/scout scout scout "Browse disks and folders, and open apps"
 	@$(MKVOL) app $(DISK) "System/Utilities/GS Term" $(BUILD)/programs/terminal terminal term "A new shell, in a window on the desktop"
 	@$(MKVOL) app $(DISK) "System/Utilities/Control Panel/Log Viewer" $(BUILD)/programs/logviewer logviewer log "Read the system log and crash reports"
-	@$(MKVOL) app $(DISK) "Apps/Web Browser" $(BUILD)/programs/browser browser browser "Read HTTPS pages and follow links"
+	@# The web browser is Beagle (Paul, 8 Dec 2026, after Beagle Bros); was "Web Browser".
+	@# (A first try moved it into a plain folder Apps/Beagle: put it back.)
+	@$(MKVOL) move $(DISK) "Apps/Beagle/Web Browser" Apps 2>/dev/null && $(MKVOL) delete $(DISK) Apps/Beagle || true
+	@$(MKVOL) rename $(DISK) "Apps/Web Browser" Beagle 2>/dev/null || true
+	@$(MKVOL) app $(DISK) Apps/Beagle $(BUILD)/programs/browser browser "browser, beagle" "Read web pages and follow links"
 	@$(MKVOL) app $(DISK) "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@# The file types an app opens: Scout lights its icon only for those
 	@# (desktop-spec, "Drag and drop, bit 4").
@@ -565,6 +575,7 @@ $(DISK_STAMP): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker
 	@$(MKVOL) icon $(DISK) "System/Utilities/GS Term" disk/icons/app-gsterm.svg
 	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/Log Viewer" disk/icons/app-logviewer.svg
 	@$(MKVOL) icon $(DISK) "Apps/GS Edit" disk/icons/app-gsedit.svg
+	@$(MKVOL) icon $(DISK) Apps/Beagle disk/icons/app-beagle.svg
 	@$(MKVOL) icon $(DISK) "Apps/GS BASIC" disk/icons/app-gsbasic.svg
 	@$(MKVOL) icon $(DISK) "Apps/Window Test" disk/icons/app-windowtest.svg
 	@$(MKVOL) icon $(DISK) Apps/Games/Solitaire disk/icons/app-solitaire.svg

@@ -43,6 +43,9 @@ void wsgpu_forget_picture(int window, int which);
 /* The desktop: the picture (screen-sized, `version` changes when it's
  * drawn again), or a colour if dots is NULL. */
 void wsgpu_begin(const u32 *dots, u32 version, u32 colour);
+/* The GPU has picture `version` of the desktop: dots may be NULL for it,
+ * so the window server needn't keep its own copy. */
+bool wsgpu_backdrop_kept(u32 version);
 /* A window's inside: picture `which` (share, pw x ph dots) into `to`,
  * with rounded corners. Where the picture doesn't reach, `panel`. */
 void wsgpu_inside(int window, int which, int share, u32 pw, u32 ph, const struct gs_rect *to,
@@ -58,6 +61,11 @@ void wsgpu_chrome_draw(int window, const struct gs_rect *area);   /* put it on t
 ink_canvas *wsgpu_overlay(const struct gs_rect *area);
 void wsgpu_overlay_drawn(void);
 void wsgpu_overlay_draw(void);           /* put it on the frame */
+/* The overlay is only as tall as it needs to be: full screen while menus
+ * or the peek use it, then, OVERLAY_REST_MS after, back to `rows` (the
+ * bar's). `rows` 0: in use now. Returns how long until it shrinks, or
+ * GS_FOREVER. */
+u64  wsgpu_overlay_rest(u32 rows, u64 now);
 /* A kept title strip, drawn once and moved by the GPU while it slides. */
 ink_canvas *wsgpu_peek(u32 width, u32 height, u32 key);
 void wsgpu_peek_drawn(void);

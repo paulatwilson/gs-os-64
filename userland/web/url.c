@@ -1,3 +1,5 @@
+/* Part of Beagle, the GS/OS 64 web browser: under the GNU General Public
+ * License version 2 (NOTICES.md), as it is built on NetSurf. */
 #include "web.h"
 #include <string.h>
 #include <ctype.h>

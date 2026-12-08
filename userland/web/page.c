@@ -1,3 +1,5 @@
+/* Part of Beagle, the GS/OS 64 web browser: under the GNU General Public
+ * License version 2 (NOTICES.md), as it is built on NetSurf. */
 /* NetSurf's HTML tokenizer decodes character references and attributes.
  * A reading view displays paragraphs and gives each anchor a selectable row. */
 #include "web.h"

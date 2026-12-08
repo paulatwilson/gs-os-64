@@ -1,0 +1,2 @@
+https://download.netsurf-browser.org/netsurf/releases/source/netsurf-3.11-src.tar.gz
+Left out of this copy: the test folder and the frontends for other computers (all but framebuffer, kept as the model for Beagle's). The whole release is at the address above.

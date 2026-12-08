@@ -28,6 +28,9 @@ static u32 peek_width, peek_height, peek_key;
 static u32 backdrop_version;
 static bool backdrop_up;                 /* the backdrop picture has the desktop picture */
 static struct gs_rect overlay_area;      /* where wsgpu_overlay is drawing */
+static u32 overlay_rows;                 /* how tall the overlay is now: 0 to the screen's */
+static u64 overlay_used_at;              /* when menus or the peek last used it */
+#define OVERLAY_REST_MS 5000
 
 /* Each window's two insides, the areas of each changed since uploaded,
  * and its chrome (frame and glow) in the atlas. */
@@ -100,6 +103,7 @@ void wsgpu_stop(void)
     drop(&drag);
     forget_share(&target_s, &target);
     forget_share(&overlay_s, &overlay);
+    overlay_rows = 0;
     forget_share(&backdrop_s, &backdrop);
     forget_share(&peek_s, &peek_pic);
     peek_width = peek_height = peek_key = 0;
@@ -131,20 +135,20 @@ bool wsgpu_start(const struct gs_screen_info *screen)
     scr = *screen;
     stride = scr.width;
     u64 bytes = (u64)scr.width * scr.height * 4;
-    if (!screen_picture(&target_s, &target, bytes, GS_GPU_BGRX, GS_GPU_DRAW_INTO | GS_GPU_DRAW_FROM) ||
-        !screen_picture(&overlay_s, &overlay, bytes, GS_GPU_BGRA, GS_GPU_DRAW_FROM)) {
+    if (!screen_picture(&target_s, &target, bytes, GS_GPU_BGRX, GS_GPU_DRAW_INTO | GS_GPU_DRAW_FROM)) {
         wsgpu_stop();
         return false;
     }
-    /* The atlas: room for every window's frame and glow. */
+    /* The atlas: room for every window's frame and glow. Two screens'
+     * worth: with one, a few big windows overfill it and it starts again
+     * every frame, which makes dragging jerky (tried 8 Dec 2026). */
     u64 atlas = bytes * 2 > GS_SHARE_MAX ? GS_SHARE_MAX : bytes * 2;
     if (gs_share_make(atlas, &atlas_s) < 0) {
         atlas_s = (struct gs_share_info){ 0 };
         wsgpu_stop();
         return false;
     }
-    foundry_upload(overlay, NULL);       /* clear: a new share is all 0 */
-    ready = true;
+    ready = true;                        /* the overlay comes when it's first drawn */
     return true;
 }
 
@@ -189,7 +193,10 @@ void wsgpu_begin(const u32 *dots, u32 version, u32 colour)
     foundry_frame(target);
     struct gs_rect all = { 0, 0, scr.width, scr.height };
     if (!dots) {
-        foundry_fill(&all, colour | 0xff000000u);
+        if (wsgpu_backdrop_kept(version))
+            foundry_picture(backdrop, NULL, &all, 1.0f);
+        else
+            foundry_fill(&all, colour | 0xff000000u);
         return;
     }
     if (!backdrop_up || version != backdrop_version) {
@@ -205,6 +212,11 @@ void wsgpu_begin(const u32 *dots, u32 version, u32 colour)
         backdrop_up = true;
     }
     foundry_picture(backdrop, NULL, &all, 1.0f);
+}
+
+bool wsgpu_backdrop_kept(u32 version)
+{
+    return backdrop_up && version == backdrop_version;
 }
 
 void wsgpu_inside(int i, int k, int share, u32 pw, u32 ph, const struct gs_rect *to,
@@ -294,8 +306,54 @@ void wsgpu_chrome_draw(int i, const struct gs_rect *area)
     foundry_premultiplied(false);
 }
 
+/* The overlay made `rows` tall, keeping what's drawn in the rows both
+ * have. False if it can't be: the old one stays. */
+static bool overlay_rows_to(u32 rows)
+{
+    struct gs_share_info s;
+    if (gs_share_make((u64)stride * rows * 4, &s) < 0)
+        return false;
+    int pic = foundry_new_picture(s.number, 0, scr.width, rows, stride * 4, GS_GPU_BGRA,
+                                  GS_GPU_DRAW_FROM);
+    if (pic <= 0) {
+        forget_share(&s, &pic);
+        return false;
+    }
+    u32 keep = rows < overlay_rows ? rows : overlay_rows;
+    if (keep)
+        memcpy((void *)s.address, (const void *)overlay_s.address, (u64)stride * keep * 4);
+    forget_share(&overlay_s, &overlay);
+    overlay_s = s;
+    overlay = pic;
+    overlay_rows = rows;
+    foundry_upload(overlay, NULL);
+    return true;
+}
+
+u64 wsgpu_overlay_rest(u32 rows, u64 now)
+{
+    if (!ready || !rows) {
+        overlay_used_at = now;
+        return GS_FOREVER;
+    }
+    if (overlay_rows <= rows)
+        return GS_FOREVER;
+    if (now - overlay_used_at >= OVERLAY_REST_MS) {
+        overlay_rows_to(rows);           /* if it can't, it stays as it is */
+        return GS_FOREVER;
+    }
+    return overlay_used_at + OVERLAY_REST_MS - now;
+}
+
 ink_canvas *wsgpu_overlay(const struct gs_rect *area)
 {
+    if (area->y + area->height > overlay_rows && !overlay_rows_to(scr.height)) {
+        failed = true;                   /* drawn with the CPU instead */
+        overlay_area = (struct gs_rect){ 0 };
+        static u32 none;
+        ink_canvas_init(&canvas, &none, 0, 0, 0, (int)scr.scale);
+        return &canvas;
+    }
     overlay_area = *area;
     u32 *dots = (u32 *)overlay_s.address + (u64)area->y * stride + area->x;
     for (u32 y = 0; y < area->height; y++)
@@ -333,7 +391,9 @@ void wsgpu_drag(u32 number, int share, u32 offset, u32 w, u32 h, i32 x, i32 y)
 
 void wsgpu_overlay_draw(void)
 {
-    struct gs_rect all = { 0, 0, scr.width, scr.height };
+    if (!overlay_rows)
+        return;
+    struct gs_rect all = { 0, 0, scr.width, overlay_rows };
     foundry_premultiplied(true);
     foundry_picture(overlay, NULL, &all, 1.0f);
     foundry_premultiplied(false);
