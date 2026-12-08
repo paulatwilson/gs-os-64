@@ -3,6 +3,10 @@
 #ifndef GS_STDLIB_H
 #define GS_STDLIB_H
 
+#ifndef NULL
+#define NULL ((void *)0)
+#endif
+
 #ifndef GS_SIZE_T
 #define GS_SIZE_T
 typedef __SIZE_TYPE__ size_t;
@@ -23,6 +27,10 @@ unsigned long long strtoull(const char *s, char **end, int base);
 int  rand(void);
 void srand(unsigned seed);
 #define RAND_MAX 0x7fffffff
+long random(void);
+void srandom(unsigned seed);
+
+char *getenv(const char *name);
 
 void abort(void) __attribute__((noreturn));
 void exit(int code) __attribute__((noreturn));

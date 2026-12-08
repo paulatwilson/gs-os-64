@@ -1,6 +1,6 @@
 # Networking
 
-Designed and built 8 Dec 2026. Status: steps 1 to 3 built and tested in QEMU (the card, TCP/IP, programs using it). Step 4, network shares (SMB), is next.
+Designed and built 8 Dec 2026. Status: steps 1 to 3 built and tested in QEMU (the card, TCP/IP, programs using it). Step 4, network shares (SMB), is built; its test against a real file server is still to do.
 
 ## Paul's choices
 
@@ -116,15 +116,80 @@ Programs use the standard calls: `socket`, `bind`, `connect`, `listen`, `accept`
 - A test program listening on port 7 (through QEMU's `hostfwd`) echoed 300 KB of TCP exactly, and 3 UDP datagrams.
 - 70 `ping`s in a row worked. netserver tidies up after each program, so it doesn't run out of room for shares (it can hold 64).
 
-## Step 4: network shares (next)
+## Step 4: network shares (SMB)
 
-- **libsmb2**, borrowed, into `userland/third_party/libsmb2`. It's a small, portable SMB2/3 client in C.
-  - It signs in (NTLMv2) and signs messages, and handles SMB3.
-  - It runs on the sockets calls above; a Pico W port already runs it on lwIP.
-  - Its licence is LGPL 2.1: keep it as its own library, with its licence file and its source.
-- **Scout** gets a "Network" view, built like its Host view: pick a server and share, sign in, browse, then copy in or out.
-- An **`smb` command** does the same from the shell.
-- **Later:** mounting a share as `/Name/...` for every app needs a filesystem switch in the kernel. That's a separate design.
+### libsmb2
+
+- **libsmb2 6.0.0**, borrowed and unchanged, is in `userland/third_party/libsmb2`: its `lib` and `include` folders, `README`, `COPYING` and `LICENCE-LGPL-2.1.txt`.
+  - It's an SMB2 and SMB3 client in C. It signs in with NTLMv2, signs messages, and can encrypt (SMB3).
+  - Licence: LGPL 2.1. It stays a library of its own, `liblibsmb2.a`, with its source and licence beside it.
+  - Only the programs that use shares link it (`smb`, Scout).
+- **Our settings** are in `userland/smb2port/config.h`, in place of the one its configure script makes. The Pico W port (`include/picow/config.h`) was the guide.
+  - GS/OS has the usual headers, so nearly every `HAVE_..._H` is on.
+  - No Kerberos.
+  - `_U_` (its "unused" mark) is set there, as its own build sets it.
+- **What libgs gained** for it, under the usual names:
+  - Headers: `time.h`, `sys/stat.h` (file kinds only), `strings.h`, `ctype.h`.
+  - `time`, `getenv` (always NULL: GS/OS has no environment), `getlogin_r` (the signed-in name), `asprintf`, `vasprintf`, `isdigit` and friends, `toupper`, `tolower`.
+  - Small `FILE` streams: `fopen`, `fgets`, `fgetc`, `feof`, `fread`, `fwrite`, `fputs`, `fclose`. A file is read whole at `fopen`, or written whole at `fclose`.
+  - More error numbers, `O_CREAT` and friends, `SEEK_SET` and friends, `SOL_TCP`. `sys/time.h` includes `sys/select.h`, as on Linux.
+  - `strerror` now has words for the common errors ("connection refused").
+  - **`random()` uses the kernel's strong random numbers**, every time. libsmb2 makes its sign-in challenge and SMB3 nonces with it, so it mustn't be guessable. `srandom` changes nothing. (`rand()` is unchanged.)
+
+### The glue: `userland/smb2port/gs_smb.c`
+
+Shared by the `smb` command and Scout, built as `libgssmb.a`. It's GS/OS's side of libsmb2:
+
+- `gs_smb_parse`: `//[domain;][user@]server[/share[/path]]`. An `smb:` in front is fine, and so is an IPv6 address in `[ ]`.
+- `gs_smb_connect`: signs in (signing on when the server can). No share: it connects to `IPC$`, to list the shares.
+  - The usual failures are in plain words: "the name or password is wrong", "has no share called ...", "isn't sharing files (is File Sharing on?)", "no answer from ...", "name not found".
+- `gs_smb_shares`: the server's shares. Folders only; not hidden ones (ending in `$`).
+- `gs_smb_list`: a folder's items, with size and dates.
+- `gs_smb_get`, `gs_smb_put`: copy a whole file in or out, 1 MB at a time.
+  - A file being fetched goes into `name.part` beside it first, and replaces the real one only when it's all there. So a copy that fails half way leaves the old file as it was.
+
+### The `smb` command
+
+| Command | What it does |
+| ------- | ------------ |
+| `smb //[user@]server` | The server's shares |
+| `smb //[user@]server/Share [ls] [folder]` | What's in a folder |
+| `smb //[user@]server/Share get name [file]` | Copies a file here |
+| `smb //[user@]server/Share put file [name]` | Copies a file there |
+| `smb //[user@]server/Share rm name` | Deletes a file there (added after the first real-server test, 8 Dec 2026) |
+
+- It asks for the password, hidden. An empty password asks for guest access. No user: your own name.
+- A folder after the share (`//server/Share/Notes`) is where the names start.
+- `get` and `put` say the size and the time taken.
+
+### Scout's Network view
+
+Built like the Host view:
+
+- **Jump > Network...** asks for the server, a name and the password. The server is a name or address, or a whole `//user@server`.
+  - The server and name used last are offered again (`Scout.ini`). The password is never saved.
+- The first window shows the server's shares. Double-click goes in; Up a Folder (or Left) goes back.
+- **File > Copy to Home** copies a network file into Home. It asks before replacing one.
+- **File > Copy a File Here...** picks a GS/OS file (the standard Open dialog) and copies it into the network folder.
+- **File > Refresh** (was "Refresh Host Folder") reads a Host or Network window again.
+- Network windows can't be renamed into, dragged from or dropped on, the same as Host windows.
+- One server at a time. Scout keeps one connection per share it has opened, and the password in memory until it signs in elsewhere or quits. A connection that has dropped is made again once, by itself.
+- Copies wait in the foreground: Scout doesn't answer until the copy has finished.
+
+### Tested (8 Dec 2026, QEMU, NET=user)
+
+- libsmb2 builds with no changes and no warnings beyond its own style.
+- `smb` with nothing listening said "10.0.2.2 isn't sharing files (is File Sharing on?)"; with an unknown name, "name not found".
+- Scout's Network dialog opens from the Jump menu, and shows the same reasons.
+- The 27 Toolbox text runs are unchanged.
+- **Not tested yet:** signing in, listing, `get` and `put` against a real server. The Mac's File Sharing was off, and the home server turned the test sign-in away (from the Mac too).
+
+### Later
+
+- Mounting a share as `/Name/...` for every app needs a filesystem switch in the kernel. That's a separate design.
+- Copying whole folders, and dragging between windows and network windows.
+- Copies in the background, with a progress bar.
+- Finding servers by themselves (Bonjour / mDNS).
 
 ## Later
 

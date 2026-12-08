@@ -85,8 +85,11 @@ void vformat(void (*put)(char c, void *ctx), void *ctx, const char *fmt, va_list
             n = to_text(buf, va_arg(ap, unsigned), 10);
             out_padded(put, ctx, buf, n, width, left, pad);
             break;
-        case 'l':           /* %lu, %ld, %lx: 64-bit */
+        case 'l':           /* %lu, %ld, %lx: 64-bit; %llu and %zu are too */
+        case 'z':
             fmt++;
+            if (*fmt == 'l')
+                fmt++;
             if (*fmt == 'd') {
                 i64 v = va_arg(ap, i64);
                 usize off = 0;

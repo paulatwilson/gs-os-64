@@ -183,6 +183,11 @@ int  gs_open_id(const u8 id[16], int mode);
 /* Where an open file is now, and its info, following any move or rename
  * since it was opened. `path` (GS_PATH_MAX bytes) may be NULL. */
 int  gs_info_open(int fd, struct gs_file_info *info, char *path);
+/* This program's own package (APP folder), wherever it is now: its full
+ * path, found by its id (see lib/self.c), so it survives moves and
+ * renames. A plain program gets its own path. GS_ERR_NOT_FOUND for the
+ * system's own tasks. */
+int  gs_my_package(char *path, usize size);
 /* Everything one person owns, anywhere: read it with gs_read_folder, and
  * gs_info_open gives the item just read and its path. An admin (admin
  * on), or the person themselves. */

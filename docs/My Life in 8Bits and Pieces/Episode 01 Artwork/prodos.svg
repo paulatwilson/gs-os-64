@@ -1,0 +1,22 @@
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A highlighted path leads from a named volume through ART to a picture named SUNSET" xmlns="http://www.w3.org/2000/svg"><style>.history-art text { font:700 11px ui-monospace,monospace; fill:#e7e5df }
+.tape-spokes { transform-box:fill-box; transform-origin:center }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .tape-spokes { animation:tape-turn 5s linear infinite }
+  .directory-route { animation:trace-directory 2.5s linear infinite alternate }
+  .sound-wave { transform-box:fill-box; transform-origin:center; animation:sound-level 1.3s linear infinite alternate }
+  .finder-pointer { animation:point-to-folder 2s linear infinite alternate }
+}
+@keyframes sound-level { to { transform:scaleY(.45) } }
+@keyframes tape-turn { to { transform:rotate(360deg) } }
+@keyframes trace-directory { from { stroke-dashoffset:80 } to { stroke-dashoffset:0 } }
+@keyframes point-to-folder { from { transform:translate(-40px,10px) } to { transform:translate(0,0) } }
+</style>
+  <g fill="none" stroke="#596775" stroke-width="3"><path d="M34 40v22h34m-34 0v35h34m15-25v25h43"/></g>
+  <path class="directory-route" d="M34 40v22h34m15 10v25h43" fill="none" stroke="#eed276" stroke-width="3" pathLength="80" stroke-dasharray="80"/>
+  <rect x="19" y="18" width="31" height="23" rx="3" fill="#80b6c7"/><path d="M24 33h20" stroke="#34475a" stroke-width="3"/>
+  <text x="57" y="34">/WORK</text>
+  <path d="M68 51h11l4 4h18v17H68z" fill="#eed276"/><text x="108" y="67">ART</text>
+  <path d="M65 87h10l4 4h17v16H65z" fill="#a69b75"/>
+  <rect x="126" y="85" width="31" height="23" rx="2" fill="#d7deca"/><circle cx="149" cy="91" r="3" fill="#dc9c62"/><path d="m128 104 9-10 7 7 4-4 7 7" fill="#54817c"/>
+  <text x="163" y="101">SUNSET</text>
+</svg>

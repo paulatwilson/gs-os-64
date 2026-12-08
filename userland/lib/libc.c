@@ -11,6 +11,8 @@
 #include <errno.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include <time.h>
+#include <ctype.h>
 
 int errno;
 
@@ -44,6 +46,14 @@ int gettimeofday(struct timeval *tv, void *zone)
 pid_t getpid(void)
 {
     return 1;
+}
+
+time_t time(time_t *t)
+{
+    time_t now = (time_t)gs_time();
+    if (t)
+        *t = now;
+    return now;
 }
 
 /* ---- Strings ---- */
@@ -145,8 +155,26 @@ void *memchr(const void *s, int c, size_t n)
     return NULL;
 }
 
+/* The ones borrowed code meets most, in GS/OS's plain words. */
 char *strerror(int err)
 {
+    static const struct { int err; const char *text; } known[] = {
+        { EPERM, "not allowed" },              { ENOENT, "not found" },
+        { EINTR, "interrupted" },              { EIO, "input or output error" },
+        { EBADF, "not open" },                 { EAGAIN, "try again" },
+        { ENOMEM, "not enough memory" },       { EACCES, "permission denied" },
+        { EEXIST, "already exists" },          { ENOTDIR, "not a folder" },
+        { EISDIR, "is a folder" },             { EINVAL, "invalid argument" },
+        { ENOSPC, "no space left" },           { EPIPE, "connection closed" },
+        { ENOTSUP, "not supported" },          { ENETDOWN, "the network is down" },
+        { ENETUNREACH, "network unreachable" }, { ECONNABORTED, "connection aborted" },
+        { ECONNRESET, "connection reset" },    { ENOTCONN, "not connected" },
+        { ETIMEDOUT, "timed out" },            { ECONNREFUSED, "connection refused" },
+        { EHOSTUNREACH, "no route to the computer" },
+    };
+    for (usize i = 0; i < sizeof(known) / sizeof(known[0]); i++)
+        if (known[i].err == err)
+            return (char *)known[i].text;
     static char text[32];
     snprintf(text, sizeof(text), "error %d", err);
     return text;
@@ -223,6 +251,226 @@ int rand(void)
     seed ^= seed >> 7;
     seed ^= seed << 17;
     return (int)(seed >> 33);
+}
+
+/* random() is for secrets in the code we borrow: libsmb2 makes its
+ * sign-in challenge and its encryption nonces with it. So each one comes
+ * from the kernel's strong random numbers, and a seed changes nothing. */
+long random(void)
+{
+    u32 r = 0;
+    gs_random(&r, sizeof(r));
+    return (long)(r & 0x7fffffff);
+}
+
+void srandom(unsigned s)
+{
+    (void)s;
+}
+
+/* ---- Letters (ASCII only) ---- */
+
+int isdigit(int c)  { return c >= '0' && c <= '9'; }
+int isupper(int c)  { return c >= 'A' && c <= 'Z'; }
+int islower(int c)  { return c >= 'a' && c <= 'z'; }
+int isalpha(int c)  { return isupper(c) || islower(c); }
+int isalnum(int c)  { return isalpha(c) || isdigit(c); }
+int isxdigit(int c) { return isdigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+int isspace(int c)  { return c == ' ' || (c >= '\t' && c <= '\r'); }
+int isprint(int c)  { return c >= 0x20 && c < 0x7f; }
+int toupper(int c)  { return islower(c) ? c - 'a' + 'A' : c; }
+int tolower(int c)  { return isupper(c) ? c - 'A' + 'a' : c; }
+
+/* ---- The person and the environment ---- */
+
+/* GS/OS has no environment variables. */
+char *getenv(const char *name)
+{
+    (void)name;
+    return NULL;
+}
+
+/* The signed-in person's name. */
+int getlogin_r(char *name, size_t len)
+{
+    struct gs_user_info me;
+    if (gs_get_user(&me) < 0 || !me.name[0])
+        return ENOENT;
+    if (strlen(me.name) >= len)
+        return ERANGE;
+    strcpy(name, me.name);
+    return 0;
+}
+
+/* ---- Printing into new memory ---- */
+
+int vasprintf(char **out, const char *fmt, va_list ap)
+{
+    va_list again;
+    va_copy(again, ap);
+    int n = vsnprintf(NULL, 0, fmt, ap);
+    *out = NULL;
+    if (n < 0) {
+        va_end(again);
+        return -1;
+    }
+    char *buf = malloc((size_t)n + 1);
+    if (!buf) {
+        va_end(again);
+        return -1;
+    }
+    vsnprintf(buf, (size_t)n + 1, fmt, again);
+    va_end(again);
+    *out = buf;
+    return n;
+}
+
+int asprintf(char **out, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vasprintf(out, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+/* ---- FILE streams ----
+ * Small and simple: reading takes the whole file into memory at fopen;
+ * writing gathers it all and saves it at fclose (GS/OS replaces a file's
+ * contents on close anyway). Enough for the settings files borrowed code
+ * reads. */
+
+struct gs_stdio_file {
+    int    fd;          /* open for writing, else -1 */
+    char  *data;
+    size_t size, room, at;
+    int    eof;
+};
+
+FILE *fopen(const char *path, const char *mode)
+{
+    FILE *f = calloc(1, sizeof(FILE));
+    if (!f)
+        return NULL;
+    f->fd = -1;
+    if (mode[0] == 'r') {
+        int fd = gs_open(path, GS_OPEN_READ, NULL);
+        if (fd < 0) {
+            free(f);
+            errno = ENOENT;
+            return NULL;
+        }
+        for (;;) {
+            if (f->size + 4096 > f->room) {
+                size_t room = f->room ? f->room * 2 : 8192;
+                char *more = realloc(f->data, room);
+                if (!more)
+                    break;
+                f->data = more;
+                f->room = room;
+            }
+            i64 n = gs_read(fd, f->data + f->size, f->room - f->size);
+            if (n <= 0)
+                break;
+            f->size += (size_t)n;
+        }
+        gs_close(fd);
+        return f;
+    }
+    if (mode[0] == 'w') {
+        f->fd = gs_open(path, GS_OPEN_WRITE, NULL);
+        if (f->fd < 0)
+            f->fd = gs_create(path, NULL) < 0 ? -1 : gs_open(path, GS_OPEN_WRITE, NULL);
+        if (f->fd >= 0)
+            return f;
+    }
+    free(f);
+    errno = mode[0] == 'w' ? EACCES : EINVAL;
+    return NULL;
+}
+
+int fclose(FILE *f)
+{
+    int r = 0;
+    if (f->fd >= 0) {
+        if (f->size && gs_write(f->fd, f->data, f->size) != (i64)f->size)
+            r = EOF;
+        if (gs_close(f->fd) < 0)
+            r = EOF;
+    }
+    free(f->data);
+    free(f);
+    return r;
+}
+
+int feof(FILE *f)
+{
+    return f->eof;
+}
+
+int fgetc(FILE *f)
+{
+    if (f->fd >= 0 || f->at >= f->size) {
+        f->eof = 1;
+        return EOF;
+    }
+    return (unsigned char)f->data[f->at++];
+}
+
+char *fgets(char *buf, int size, FILE *f)
+{
+    int n = 0;
+    while (n < size - 1) {
+        int c = fgetc(f);
+        if (c == EOF)
+            break;
+        buf[n++] = (char)c;
+        if (c == '\n')
+            break;
+    }
+    if (size > 0)
+        buf[n] = 0;
+    return n ? buf : NULL;
+}
+
+size_t fread(void *buf, size_t size, size_t count, FILE *f)
+{
+    if (!size || f->fd >= 0)
+        return 0;
+    size_t left = f->size - f->at, want = size * count;
+    if (want > left) {
+        want = left - left % size;
+        f->eof = 1;
+    }
+    memcpy(buf, f->data + f->at, want);
+    f->at += want;
+    return want / size;
+}
+
+size_t fwrite(const void *buf, size_t size, size_t count, FILE *f)
+{
+    size_t len = size * count;
+    if (f->fd < 0 || !len)
+        return 0;
+    if (f->size + len > f->room) {
+        size_t room = f->room ? f->room : 8192;
+        while (room < f->size + len)
+            room *= 2;
+        char *more = realloc(f->data, room);
+        if (!more)
+            return 0;
+        f->data = more;
+        f->room = room;
+    }
+    memcpy(f->data + f->size, buf, len);
+    f->size += len;
+    return count;
+}
+
+int fputs(const char *s, FILE *f)
+{
+    size_t len = strlen(s);
+    return fwrite(s, 1, len, f) == len ? 0 : EOF;
 }
 
 /* ---- Ending ---- */

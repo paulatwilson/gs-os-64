@@ -32,6 +32,8 @@
 
 # ---- GS/OS 64's own ----
 BIN    -                 application/x-executable  0:7F454C46            Program
+OBJ    o                 application/x-object      0:7F454C46            Object code (for linking)
+LIB    a                 application/x-archive     0:213C617263683E0A    Library of object code (for linking)
 SYS    -                 application/x-executable  0:7F454C46            Part of the system
 EXEC   exec              text/plain                -                     Script of commands (run with its name)
 DAT    -                 application/octet-stream  -                     Data (type unknown)
@@ -56,8 +58,7 @@ C      c,h               text/x-c                  -                     C sourc
 CPP    cpp,cc,cxx,hpp,hh text/x-c                  -                     C++ source
 ASM    s,asm             text/x-asm                -                     Assembly source
 BAS    bas               text/plain                -                     BASIC source
-TNKR   tnkr              text/plain                -                     Tinker program
-TNKL   tnkl              text/plain                -                     Tinker library
+TNKR   tnkr              text/plain                -                     Tinker source
 JS     js,mjs            text/javascript           -                     JavaScript
 PY     py                text/x-python            -                     Python
 RB     rb                text/x-ruby               -                     Ruby

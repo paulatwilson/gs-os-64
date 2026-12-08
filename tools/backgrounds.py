@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GS/OS 64 desktop backgrounds: ten SVGs at 1920 by 1080.
+"""GS/OS 64 desktop backgrounds: eleven SVGs at 1920 by 1080.
 
 Only what Ink's SVG reader draws: shapes, paths, transforms, clip paths,
 fill and stroke with opacity. No gradients, patterns, text, dashes,
@@ -521,11 +521,84 @@ def deep_sea():
     return svg("deep-sea", "Deep Sea", out)
 
 
+
+# ---- 11. Flying Disk ----
+
+def flying_disk():
+    """The system badge flying up out of the bottom-left on a rainbow trail,
+    pieces of its bite spraying ahead of it. Kept clear of the right-hand edge,
+    where the disks and the Bin sit."""
+    rng = random.Random(64)
+    out = []
+    # a faint dot grid, as one path of tiny squares
+    d = []
+    for gy in range(24, H, 48):
+        for gx in range(24, W, 48):
+            d.append(f"M{gx - 1.5} {gy - 1.5}h3v3h-3z")
+    out.append(f'<path d="{"".join(d)}" fill="#2a2a3a"/>')
+    # twinkles: little plus signs of pixels
+    for _ in range(46):
+        x, y = rng.uniform(40, W - 260), rng.uniform(40, H - 40)
+        p = rng.choice([3, 3, 4, 5])
+        o = f(rng.uniform(0.25, 0.7))
+        out.append(f'<path d="M{f(x)} {f(y - p)}h{p}v{p}h{p}v{p}h{-p}v{p}h{-p}v{-p}h{-p}v{-p}h{p}z" '
+                   f'fill="#ffffff" fill-opacity="{o}"/>')
+    # the trail: six stripes, a lazy wave from off the bottom-left up to the disk
+    cx, cy, ang = 1040, 450, -24
+    sw = 26
+    for i, c in enumerate(RAINBOW):
+        off = (i - 2.5) * sw
+        # offsets at right angles to the line of flight
+        nx, ny = math.sin(math.radians(-ang)) * off, math.cos(math.radians(-ang)) * off
+        x0, y0 = -120 + nx, 1220 + ny
+        x3, y3 = cx - 80 + nx, cy + 40 + ny
+        out.append(f'<path d="M{f(x0)} {f(y0)} C{f(220 + nx)} {f(760 + ny)} {f(560 + nx)} {f(1010 + ny)} {f(x3)} {f(y3)}" '
+                   f'fill="none" stroke="{c}" stroke-width="{sw + 1}"/>')
+    # speed lines beside the trail
+    for _ in range(26):
+        t = rng.uniform(0.15, 0.85)
+        x = -120 + (cx - 80 + 120) * t + rng.uniform(-120, 120)
+        y = 1220 + (cy + 40 - 1220) * t + rng.uniform(-150, 150)
+        ln = rng.uniform(60, 180)
+        dx, dy = math.cos(math.radians(ang)) * ln, math.sin(math.radians(ang)) * ln
+        out.append(f'<line x1="{f(x)}" y1="{f(y)}" x2="{f(x + dx)}" y2="{f(y + dy)}" stroke="#ffffff" '
+                   f'stroke-opacity="{f(rng.uniform(0.1, 0.35))}" stroke-width="3" stroke-linecap="round"/>')
+    # the pieces: rainbow crumbs spraying out of the bite, big near it, small and faint further off
+    bx, by = cx + 150, cy - 170
+    for k in range(56):
+        dist = rng.uniform(0.04, 1) ** 1.05
+        a = math.radians(rng.uniform(-60, 10))
+        x = bx + math.cos(a) * dist * 520 + rng.uniform(-20, 20)
+        y = by + math.sin(a) * dist * 420 + rng.uniform(-20, 20)
+        if x > W - 240:
+            continue
+        s = 38 * (1 - dist) + 9
+        out.append(f'<rect x="{f(x - s / 2)}" y="{f(y - s / 2)}" width="{f(s)}" height="{f(s)}" rx="{f(s * 0.14)}" '
+                   f'fill="{rng.choice(RAINBOW)}" fill-opacity="{f(1 - dist * 0.75)}" '
+                   f'transform="rotate({f(rng.uniform(-40, 40))} {f(x)} {f(y)})"/>')
+    # the disk: the badge's shape and bite, scaled up and tilted
+    k = 4.6
+    disk = "M264,34 Q264,30 268,30 H310 A26,26 0 0 0 336,56 V106 Q336,110 332,110 H268 Q264,110 264,106 Z"
+    out.append(f'<defs><clipPath id="fd"><path d="{disk}"/></clipPath></defs>')
+    out.append(f'<g transform="translate({cx} {cy}) rotate({ang}) scale({k}) translate(-300 -70)">')
+    # a soft glow behind
+    out.append(f'<path d="{disk}" fill="#ffffff" fill-opacity="0.06" transform="translate(300 70) scale(1.12) translate(-300 -70)"/>')
+    out.append('<g clip-path="url(#fd)">'
+               '<rect x="264" y="30" width="72" height="80" fill="#3a3a46"/>'
+               '<rect x="264" y="30" width="72" height="3" fill="#4a4a58"/>'
+               '<rect x="282" y="30" width="36" height="20" fill="#9aa0a8"/>'
+               '<rect x="302" y="34" width="8" height="12" fill="#3a3a46"/></g>')
+    for i, c in enumerate(RAINBOW):
+        out.append(f'<rect x="270" y="{62 + i * 7}" width="60" height="7.3" fill="{c}"/>')
+    out.append("</g>")
+    return svg("flying-disk", "Flying Disk", out)
+
 ALL = [
     ("01-rainbow-sunset", rainbow_sunset), ("02-ribbon", ribbon), ("03-night-shift", night_shift),
     ("04-floppy-shower", floppy_shower), ("05-circuit-board", circuit_board),
     ("06-ringed-planets", ringed_planets), ("07-desktop-quilt", desktop_quilt),
     ("08-rolling-hills", rolling_hills), ("09-clockwork", clockwork), ("10-deep-sea", deep_sea),
+    ("11-flying-disk", flying_disk),
 ]
 
 if __name__ == "__main__":

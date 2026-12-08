@@ -116,6 +116,58 @@ $(LIBLWIP): $(LWIP_OBJS)
 	$(AR) rcs $@ $^
 $(BUILD)/programs/netserver: $(LIBLWIP)
 
+# libsmb2, the SMB client we borrow (userland/third_party/libsmb2,
+# unchanged, LGPL 2.1: kept as its own library). Its settings are in
+# userland/smb2port/config.h. Programs that open network shares (smb,
+# Scout) link it.
+SMB2_DIR      := userland/third_party/libsmb2
+SMB2_SRCS     := $(wildcard $(SMB2_DIR)/lib/*.c)
+SMB2_OBJS     := $(patsubst %,$(BUILD)/user/%.o,$(SMB2_SRCS))
+SMB2_INCLUDES := -I$(SMB2_DIR)/include
+LIBSMB2       := $(BUILD)/liblibsmb2.a
+SMB2_PROGS    := smb scout
+$(SMB2_OBJS): USER_CFLAGS += -Iuserland/smb2port $(SMB2_INCLUDES) -I$(SMB2_DIR)/include/smb2 -DHAVE_CONFIG_H \
+                 -Wno-unused-parameter -Wno-sign-compare
+$(SMB2_OBJS): userland/smb2port/config.h $(wildcard $(SMB2_DIR)/lib/*.h $(SMB2_DIR)/include/*.h $(SMB2_DIR)/include/smb2/*.h)
+$(LIBSMB2): $(SMB2_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
+# GS/OS's glue over it (gs_smb.h): sign in, list shares, copy files.
+GSSMB_OBJS    := $(patsubst %,$(BUILD)/user/%.o,$(wildcard userland/smb2port/*.c))
+LIBGSSMB      := $(BUILD)/libgssmb.a
+$(GSSMB_OBJS) $(patsubst %,$(BUILD)/user/userland/commands/%.c.o,$(SMB2_PROGS)) \
+$(patsubst %,$(BUILD)/user/userland/apps/%.c.o,$(SMB2_PROGS)): USER_CFLAGS += -Iuserland/smb2port $(SMB2_INCLUDES)
+$(GSSMB_OBJS) $(patsubst %,$(BUILD)/user/userland/commands/%.c.o,$(SMB2_PROGS)) \
+$(patsubst %,$(BUILD)/user/userland/apps/%.c.o,$(SMB2_PROGS)): userland/smb2port/gs_smb.h
+$(LIBGSSMB): $(GSSMB_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
+$(patsubst %,$(BUILD)/programs/%,$(SMB2_PROGS)): $(LIBGSSMB) $(LIBSMB2)
+
+# Tinker's back end (tinker/: a64.c, elf.c, link.c; docs/tinker-spec.md),
+# built for GS/OS as a library for the tinker command. The same files
+# build on the Mac for make test-tinker.
+TINKER_CORE_OBJS := $(patsubst %,$(BUILD)/user/%.o,tinker/a64.c tinker/elf.c tinker/link.c)
+LIBTINKERCORE    := $(BUILD)/libtinkercore.a
+$(TINKER_CORE_OBJS): $(wildcard tinker/*.h)
+$(LIBTINKERCORE): $(TINKER_CORE_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
+$(BUILD)/user/userland/commands/tinker.c.o: USER_CFLAGS += -Itinker
+$(BUILD)/user/userland/commands/tinker.c.o: $(wildcard tinker/*.h)
+$(BUILD)/programs/tinker: $(LIBTINKERCORE)
+# The libraries tinker links programs with, in its own package
+# (System/Commands/tinker/Libraries, Paul's choice, 8 Dec 2026): crt0 and
+# libgs, without their debug information.
+TINKER_LIBS := $(BUILD)/tinker-libs
+$(TINKER_LIBS)/crt0: $(BUILD)/user/userland/lib/crt0.S.o
+	@mkdir -p $(dir $@)
+	$(OBJCOPY) --strip-debug $< $@
+$(TINKER_LIBS)/libgs: $(filter-out %/crt0.S.o,$(LIBGS_OBJS))
+	@rm -rf $@ $(TINKER_LIBS)/parts && mkdir -p $(TINKER_LIBS)/parts
+	@for o in $^; do $(OBJCOPY) --strip-debug $$o $(TINKER_LIBS)/parts/$$(echo $$o | sed 's#$(BUILD)/user/##; s#/#_#g'); done
+	$(AR) rcs $@ $(TINKER_LIBS)/parts/*
+
 SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
 APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
@@ -161,7 +213,7 @@ $(foreach p,$(SYSTEM_PROGS),$(eval $(call SYSTEM_PARTS,$(p)) $(BUILD)/user/userl
 
 $(patsubst %,$(BUILD)/programs/%,$(APP_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(filter %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
 
 SAVER_SHARED := $(BUILD)/user/userland/savers/saver.c.o
 $(patsubst %,$(BUILD)/user/userland/savers/%.c.o,$(SAVER_PROGS) saver): userland/savers/saver.h
@@ -171,7 +223,7 @@ $(patsubst %,$(BUILD)/programs/%,$(SAVER_PROGS)): $(BUILD)/programs/%: $(BUILD)/
 
 $(patsubst %,$(BUILD)/programs/%,$(COMMAND_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/commands/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(USER_LIBS)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(filter %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
 
 all: $(KERNEL) $(LOADER_BIN) $(MKVOL) $(USER_BINS) $(DISK)
 
@@ -220,7 +272,7 @@ $(BUILD)/user/userland/apps/foxcroft.c.o: $(wildcard userland/apps/foxcroft/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -314,6 +366,12 @@ $(DISK): $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures
 	  $(MKVOL) setting $@ System/Commands/$$c rights "$$v" || exit 1; \
 	  $(MKVOL) lock $@ System/Commands/$$c/$$c || exit 1; \
 	done
+	@# Tinker's libraries, inside its own package (see TINKER_LIBS).
+	@$(MKVOL) folder $@ System/Commands/tinker/Libraries
+	@$(MKVOL) add $@ $(TINKER_LIBS)/crt0 System/Commands/tinker/Libraries/crt0 OBJ
+	@$(MKVOL) add $@ $(TINKER_LIBS)/libgs System/Commands/tinker/Libraries/libgs LIB
+	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/crt0
+	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/libgs
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
 	@# The system's own apps live in System/Utilities (Paul's choice, 6 Dec
 	@# 2026). Older disks had them in Apps: they're moved, so each keeps its
@@ -612,18 +670,33 @@ test-btree:
 # Tinker's back end on the Mac (docs/tinker-spec.md), under the address
 # checker: every instruction a64.c makes is checked against clang's own
 # assembler, byte for byte, then a program is built by hand with nothing
-# but a64.c and elf.c. To run it in GS/OS:
+# but a64.c and elf.c. Then the linker: every kind of fix-up against
+# ld.lld, byte for byte; mistakes and damaged files (TINKER_ROUNDS each,
+# 150 by default); and a program of made code calling libgs. To run the
+# two programs in GS/OS:
 #   build/tools/mkvol app hard-disk.img "Apps/Tinker Hello" build/tinker-test/hello.elf hello tkhello
-# then type tkhello.
+#   build/tools/mkvol app hard-disk.img "Apps/Tinker Mixed" build/tinker-test/mixed.elf mixed tkmixed
+# then type tkhello or tkmixed.
 TINKER_TEST := $(BUILD)/tinker-test
-test-tinker:
+TINKER_ROUNDS ?= 150
+TINKER_HOSTCC = $(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -Icommon/include
+test-tinker: $(LIBGS_OBJS) $(LIBTB)
 	@mkdir -p $(TINKER_TEST)
-	$(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-	  -Icommon/include tinker/tests/a64_list.c tinker/a64.c -o $(TINKER_TEST)/a64_list
+	$(TINKER_HOSTCC) tinker/tests/a64_list.c tinker/a64.c -o $(TINKER_TEST)/a64_list
 	cd $(TINKER_TEST) && ./a64_list && python3 $(CURDIR)/tinker/tests/a64_check.py $(CC) $(OBJCOPY)
-	$(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-	  -Icommon/include tinker/tests/hello.c tinker/a64.c tinker/elf.c -o $(TINKER_TEST)/hello
+	$(TINKER_HOSTCC) tinker/tests/hello.c tinker/a64.c tinker/elf.c -o $(TINKER_TEST)/hello
 	$(TINKER_TEST)/hello $(TINKER_TEST)/hello.elf
+	$(TINKER_HOSTCC) tinker/tests/tklink.c tinker/link.c tinker/elf.c -o $(TINKER_TEST)/tklink
+	$(CC) --target=aarch64-none-elf -c tinker/tests/fixups/a.s -o $(TINKER_TEST)/fix-a.o
+	$(CC) --target=aarch64-none-elf -c tinker/tests/fixups/b.s -o $(TINKER_TEST)/fix-b.o
+	$(TINKER_TEST)/tklink -all -o $(TINKER_TEST)/fix-ours.elf $(TINKER_TEST)/fix-a.o $(TINKER_TEST)/fix-b.o
+	$(LD) --no-relax -T userland/user.ld -nostdlib -S -z max-page-size=4096 \
+	  -o $(TINKER_TEST)/fix-lld.elf $(TINKER_TEST)/fix-a.o $(TINKER_TEST)/fix-b.o
+	python3 tinker/tests/link_check.py $(TINKER_TEST)/fix-ours.elf $(TINKER_TEST)/fix-lld.elf
+	ROUNDS=$(TINKER_ROUNDS) python3 tinker/tests/link_tests.py $(TINKER_TEST)/tklink $(CC) $(TINKER_TEST)/cases \
+	  $(BUILD)/user/userland/lib/gs.c.o $(BUILD)/user/userland/lib/crt0.S.o $(LIBTB)
+	$(TINKER_HOSTCC) tinker/tests/mixed.c tinker/a64.c tinker/link.c tinker/elf.c -o $(TINKER_TEST)/mixed
+	$(TINKER_TEST)/mixed $(TINKER_TEST)/mixed.elf $(LIBGS_OBJS)
 
 .PHONY: all run run-text run-kernel new-disk clean test-btree test-tinker crash-log
 

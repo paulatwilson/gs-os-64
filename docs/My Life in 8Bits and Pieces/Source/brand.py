@@ -77,7 +77,8 @@ def stripes(x, y, w, h, colours=RAINBOW, gap=0.0):
     return ''.join(out)
 
 
-def chip(uid, w=520, h=190, pins=8, crumbs=True, bite_r=None):
+def chip(uid, w=520, h=190, pins=8, crumbs=True, bite_r=None, bite_fill=None):
+    # bite_fill: any true value draws the Ink-safe way (no mask)
     """The channel's chip: a DIP chip drawn the GS/OS badge's way.
     Dark body, six-stripe rainbow label, a round bite from the top-right
     corner, and the bitten-off pieces (rainbow crumbs) tumbling away.
@@ -86,7 +87,18 @@ def chip(uid, w=520, h=190, pins=8, crumbs=True, bite_r=None):
     bite_r = bite_r or h * 0.62
     bx, by = w / 2, -h / 2          # bite centre: the top-right corner
     left, top = -w / 2, -h / 2
-    out = [f'<defs><mask id="bite{uid}"><rect x="{left - 200}" y="{top - 200}" '
+    if bite_fill:
+        # no mask (Ink has none): the body's own outline has the bite cut out
+        # with an arc, the way the system badge's path does it
+        bl = bx - bite_r
+        bt = top + bite_r
+        notch = (f'M{left + r:.1f} {top:.1f} H{bl:.1f} A{bite_r:.1f} {bite_r:.1f} 0 0 0 {bx:.1f} {bt:.1f} '
+                 f'V{-top - r:.1f} Q{bx:.1f} {-top:.1f} {bx - r:.1f} {-top:.1f} H{left + r:.1f} '
+                 f'Q{left:.1f} {-top:.1f} {left:.1f} {-top - r:.1f} V{h * 0.11:.1f} A{h * 0.11:.1f} {h * 0.11:.1f} 0 0 0 {left:.1f} {-h * 0.11:.1f} '
+                 f'V{top + r:.1f} Q{left:.1f} {top:.1f} {left + r:.1f} {top:.1f} Z')
+        out = [f'<defs><clipPath id="body{uid}"><path d="{notch}"/></clipPath></defs>']
+    else:
+        out = [f'<defs><mask id="bite{uid}"><rect x="{left - 200}" y="{top - 200}" '
            f'width="{w + 400}" height="{h + 400}" fill="#fff"/>'
            f'<circle cx="{bx:.1f}" cy="{by:.1f}" r="{bite_r:.1f}" fill="#000"/></mask>'
            f'<clipPath id="body{uid}"><rect x="{left}" y="{top}" width="{w}" height="{h}" rx="{r}"/></clipPath></defs>']
@@ -112,7 +124,7 @@ def chip(uid, w=520, h=190, pins=8, crumbs=True, bite_r=None):
             # the bend: a darker band near the body
             by2 = ly + (leg_l * 0.62 if side < 0 else 2)
             legs.append(f'<rect x="{lx:.1f}" y="{by2:.1f}" width="{leg_w:.1f}" height="{leg_l * 0.38:.1f}" fill="{PIN_DK}"/>')
-    out.append(f'<g mask="url(#bite{uid})">')
+    out.append('<g>' if bite_fill else f'<g mask="url(#bite{uid})">')
     out.append(''.join(legs))
     out.append(f'<g clip-path="url(#body{uid})">')
     out.append(f'<rect x="{left}" y="{top}" width="{w}" height="{h}" fill="{BODY}"/>')
@@ -123,7 +135,8 @@ def chip(uid, w=520, h=190, pins=8, crumbs=True, bite_r=None):
     out.append(stripes(left + h * 0.24, lt, w - h * 0.24, h * 0.54))
     out.append('</g>')
     # orientation notch on the left end, and the pin-1 dot
-    out.append(f'<circle cx="{left}" cy="0" r="{h * 0.11:.1f}" fill="{INK}"/>')
+    if not bite_fill:
+        out.append(f'<circle cx="{left}" cy="0" r="{h * 0.11:.1f}" fill="{INK}"/>')
     out.append(f'<circle cx="{left + h * 0.17:.1f}" cy="{top + h * 0.18:.1f}" r="{h * 0.045:.1f}" fill="{INK}" opacity="0.8"/>')
     out.append('</g>')
     if crumbs:

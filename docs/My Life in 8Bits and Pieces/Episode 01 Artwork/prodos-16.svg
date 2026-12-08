@@ -1,0 +1,21 @@
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="A colour sunset on an IIGS monitor beside a changing sound waveform" xmlns="http://www.w3.org/2000/svg"><style>.history-art text { font:700 11px ui-monospace,monospace; fill:#e7e5df }
+.tape-spokes { transform-box:fill-box; transform-origin:center }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .tape-spokes { animation:tape-turn 5s linear infinite }
+  .directory-route { animation:trace-directory 2.5s linear infinite alternate }
+  .sound-wave { transform-box:fill-box; transform-origin:center; animation:sound-level 1.3s linear infinite alternate }
+  .finder-pointer { animation:point-to-folder 2s linear infinite alternate }
+}
+@keyframes sound-level { to { transform:scaleY(.45) } }
+@keyframes tape-turn { to { transform:rotate(360deg) } }
+@keyframes trace-directory { from { stroke-dashoffset:80 } to { stroke-dashoffset:0 } }
+@keyframes point-to-folder { from { transform:translate(-40px,10px) } to { transform:translate(0,0) } }
+</style>
+  <rect x="17" y="15" width="146" height="81" rx="6" fill="#c7bca6"/>
+  <rect x="25" y="23" width="130" height="64" fill="#584370"/>
+  <path d="M25 50h130v37H25z" fill="#cb7677"/><circle cx="110" cy="54" r="15" fill="#f2c377"/>
+  <path d="m25 80 39-37 34 33 26-16 31 17v10H25z" fill="#445b70"/>
+  <path d="M72 96h35v8H72zM45 104h88v6H45z" fill="#a59c91"/>
+  <path d="M174 56h9l6-8v28l-6-8h-9z" fill="#e6cf9d"/>
+  <path class="sound-wave" d="M196 61h5l4-13 6 28 6-35 6 25 4-5h7" fill="none" stroke="#91cf80" stroke-width="3"/>
+</svg>

@@ -354,6 +354,9 @@ and the Toolbox for windowed programs.
   are skipped, and each line is shown in grey as it runs. The script runs
   in a shell of its own, so a `prefix` inside it doesn't move you. If a
   command fails, the script stops and says which line it was.
+- **Where a program is**: `gs_my_package(path, size)` gives a program
+  its own package's path, wherever it has been moved, so an app finds its
+  own files without a hard-coded path.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it, with `name = value`
   lines like other settings (`binary = defrag`). The first is
@@ -372,7 +375,11 @@ and the Toolbox for windowed programs.
   can be brought over easily.
 - **New commands**: `netinfo` (addresses and counts), `ping` and `fetch`
   (get a file from a web server).
-- **Next**: network shares (Mac and Windows file sharing, SMB) in Scout.
+- **Network shares (SMB)**: open Mac, Windows and NAS file sharing.
+  Scout's Jump > Network signs in to a server and shows its shares, to
+  browse and copy files in and out. The `smb` command does the same in
+  the shell: `smb //alice@192.168.0.7/Media ls`. It uses libsmb2, also
+  borrowed.
 
 ## Run it on your Mac
 
@@ -502,7 +509,7 @@ pointer); choose the size you want with `SCREEN=` instead.
 | `make clean`      | Delete build files (keeps the disk image)     |
 | `make sounds`     | Build our sounds (the startup chime) into `build/sounds` (needs Python 3, nothing else) |
 | `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Estridge.64, Woz.40, Woz.40 Inverse and Estridge.86, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
-| `make test-tinker` | Check Tinker's back end (needs Python 3): every instruction it writes against clang's assembler, then a program built by hand into `build/tinker-test/hello.elf` |
+| `make test-tinker` | Check Tinker's back end (needs Python 3): every instruction it writes against clang's assembler, every kind of fix-up its linker fills in against ld.lld, mistakes and damaged files, then two programs built by hand into `build/tinker-test` (`hello.elf`, `mixed.elf`) |
 
 ## The disk image
 
@@ -624,8 +631,11 @@ userland/
   commands/        one file per command
   apps/            one file per app (built into an APP package)
 tinker/            Tinker, GS/OS 64's own language (docs/tinker-spec.md):
-                   a64.c writes ARM64 instructions, elf.c writes program
-                   files; tests/ checks them (make test-tinker)
+                   a64.c writes ARM64 instructions, link.c joins them
+                   with libgs and other libraries, elf.c writes program
+                   files; tests/ checks them (make test-tinker). Built
+                   into the tinker command (userland/commands/tinker.c),
+                   which runs inside GS/OS
 sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and

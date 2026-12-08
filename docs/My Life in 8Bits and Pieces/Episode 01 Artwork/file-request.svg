@@ -1,0 +1,45 @@
+<svg class="diagram" viewBox="0 0 1100 370" role="img" aria-labelledby="read-title read-desc" xmlns="http://www.w3.org/2000/svg"><defs><symbol id="sprite-file" viewBox="0 0 100 120"><ellipse cx="50" cy="111" rx="33" ry="6" fill="#090a12" opacity=".3"/><path d="M22 10h39l18 18v62a9 9 0 0 1-9 9H22a9 9 0 0 1-9-9V19a9 9 0 0 1 9-9z" fill="#f7edd9" stroke="#343047" stroke-width="4"/><path d="M61 10v18h18" fill="#b6d5dc" stroke="#343047" stroke-width="4" stroke-linejoin="round"/><path d="M28 42h31M28 51h22" stroke="#8abac9" stroke-width="4" stroke-linecap="round"/><circle cx="38" cy="67" r="3.5" fill="#332e40"/><circle cx="60" cy="67" r="3.5" fill="#332e40"/><path d="M40 78q9 8 18 0" fill="none" stroke="#e17b77" stroke-width="3.5" stroke-linecap="round"/><path d="M31 98l-4 10m37-10 4 10" stroke="#f2c061" stroke-width="6" stroke-linecap="round"/></symbol></defs><style>.diagram text { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; fill:#f0eff1 }
+.diagram .zone { fill:#191b26; stroke:#454653; stroke-width:1.2 }
+.diagram .nodebox { fill:#272a38; stroke:#657184; stroke-width:1.4 }
+.diagram .kernelbox { fill:#2d2935; stroke:#9b789e; stroke-width:1.4 }
+.diagram .hardwarebox { fill:#1e3032; stroke:#638f86; stroke-width:1.4 }
+.diagram .area { fill:#a6a8b6; font-size:14px; font-weight:700; letter-spacing:2px }
+.diagram .title { font-size:19px; font-weight:700 }
+.diagram .sub { fill:#bfc1cd; font-size:15px }
+.diagram .wire { fill:none; stroke:#91b3c4; stroke-width:2.2; marker-end:url(#arrowhead) }
+.diagram .wireback { fill:none; stroke:#a7bca4; stroke-width:2.2; marker-end:url(#arrowhead-green) }
+.diagram .wirelabel { fill:#9acde0; font-size:13px; font-weight:600 }
+.diagram .zone { fill:#171724; stroke:#3e4055 }
+.diagram .nodebox { fill:#20263a; stroke:#68a9ce }
+.diagram .kernelbox { fill:#2c233a; stroke:#b47bb9 }
+.diagram .hardwarebox { fill:#1c3030; stroke:#77bb9e }
+.diagram .wire, .diagram .wireback { stroke:#64798a; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round }
+.diagram .motion { fill:none; stroke:var(--path-colour,#65d9ef); stroke-width:4; stroke-linecap:round; stroke-dasharray:2 12; filter:drop-shadow(0 0 5px var(--path-colour,#65d9ef)); animation:travel 1.1s linear infinite; pointer-events:none }
+.diagram .motion.file { --path-colour:#69ddf0 }
+.diagram .motion.timer { --path-colour:#ffc45e }
+.diagram .motion.return { --path-colour:#9de888 }
+.diagram .motion.memory { --path-colour:#ca9aff }
+.diagram .motion.off { opacity:0; animation-play-state:paused }
+.diagram .zone { fill:#19172b; stroke:#555076; stroke-width:2 }
+.diagram .nodebox { fill:#23334a; stroke:#6cc4eb; stroke-width:2.4 }
+.diagram .kernelbox { fill:#382743; stroke:#d895d4; stroke-width:2.4 }
+.diagram .hardwarebox { fill:#1e3c35; stroke:#87d5a4; stroke-width:2.4 }
+.diagram .wire,.diagram .wireback { stroke:#c4beda; stroke-width:3; stroke-linecap:round; stroke-linejoin:round }
+.diagram .wireback { stroke:#96d79a }
+.diagram .traveller { pointer-events:none; filter:drop-shadow(0 0 4px #0b1019) }
+.diagram .traveller.off { display:none }
+.diagram .layer-icon { image-rendering:pixelated }
+.diagram .area { fill:#d0cae3 }
+.diagram .traveller svg { overflow:visible }
+@media (prefers-reduced-motion:reduce), print { .traveller {display:none} }</style><title id="read-title">Reading a file</title><desc id="read-desc">The shell starts the type program. It uses libgs and system calls to ask the kernel to open and read a file. The kernel checks permissions, GSFS locates the blocks and the disk driver reads the disk image. Data returns to the program for display.</desc><defs><marker id="arrowhead" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#91b3c4"/></marker><marker id="arrowhead-green" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#a7bca4"/></marker></defs>
+<rect class="zone" x="5" y="5" width="1090" height="130" rx="8"/><text class="area" x="20" y="27">USER SPACE</text>
+<rect class="nodebox" x="25" y="45" width="180" height="65" rx="6"/><text class="title" x="40" y="70">1 · Shell</text><text class="sub" x="40" y="94">starts type</text>
+<rect class="nodebox" x="260" y="45" width="215" height="65" rx="6"/><text class="title" x="275" y="70">2 · type program</text><text class="sub" x="275" y="94">gs_open · gs_read</text>
+<rect class="nodebox" x="545" y="45" width="215" height="65" rx="6"/><text class="title" x="560" y="70">3 · libgs</text><text class="sub" x="560" y="94">issues system calls</text>
+<path class="wire" d="M205 77 C225 77 240 77 260 77"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M205 77 C225 77 240 77 260 77"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M475 77 C500 77 520 77 545 77"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M475 77 C500 77 520 77 545 77"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M760 77 H840 C870 77 880 104 880 156"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M760 77 H840 C870 77 880 104 880 156"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g>
+<rect class="zone" x="5" y="165" width="1090" height="116" rx="8"/><text class="area" x="20" y="187">KERNEL &amp; DISK ACCESS</text>
+<rect class="kernelbox" x="710" y="200" width="220" height="58" rx="6"/><text class="title" x="725" y="223">4 · Kernel</text><text class="sub" x="725" y="245">resolves path · checks access</text>
+<rect class="kernelbox" x="385" y="200" width="235" height="58" rx="6"/><text class="title" x="400" y="223">5 · GSFS</text><text class="sub" x="400" y="245">lookup · reads data fork</text>
+<rect class="hardwarebox" x="60" y="200" width="235" height="58" rx="6"/><text class="title" x="75" y="223">6 · Disk driver</text><text class="sub" x="75" y="245">virtio-blk reads image</text>
+<path class="wire" d="M880 156 C880 170 880 185 880 200"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M880 156 C880 170 880 185 880 200"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M710 229 C680 229 650 229 620 229"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M710 229 C680 229 650 229 620 229"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M385 229 C355 229 325 229 295 229"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M385 229 C355 229 325 229 295 229"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g>
+<path class="wireback" d="M295 242 C325 242 355 242 385 242"/><g class="traveller return" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M295 242 C325 242 355 242 385 242"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wireback" d="M620 242 C650 242 680 242 710 242"/><g class="traveller return" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M620 242 C650 242 680 242 710 242"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wireback" d="M930 220 C995 220 1000 165 1000 135 C1000 105 905 115 760 100"/><g class="traveller return" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M930 220 C995 220 1000 165 1000 135 C1000 105 905 115 760 100"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wireback" d="M545 100 C520 100 500 100 475 100"/><g class="traveller return" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M545 100 C520 100 500 100 475 100"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><text class="sub" x="195" y="347">Data returns through GSFS, the kernel and libgs; type writes it to the console.</text></svg>

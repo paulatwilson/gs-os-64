@@ -641,6 +641,17 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - `System/Startup/`: start-up items, currently `tidy`
 - `System/Commands/`: one program per command, all locked by default, so not even an admin can change or delete one by accident without unlocking it first
 
+**Where a program is** (8 Dec 2026)
+
+- `gs_my_package(path, size)` (libgs, `userland/lib/self.c`) gives a program its own package's full path, wherever it is now. That's the point of APP packages: an app's files live in its package, and it finds them without a hard-coded path (Paul's choice, 8 Dec 2026: option A, "that was the whole point of having the App Package system").
+- No kernel change was needed. The kernel already gives a program its task id (`gs_get_user`) and each task's package id (`gs_tasks`, `app`), and an id always opens what it names (`gs_open_id`, `gs_info_open`). A plain program gets its own path.
+- Tested in QEMU: `tinker` found `System/Commands/tinker/Libraries`; a copy in `/Apps`, renamed with `addo rename`, still found its own `Libraries`.
+- Little Foxcroft still builds its path by hand (`/<drive>/Apps/Games/Little Foxcroft`): it can move to `gs_my_package`.
+
+**Object code file types** (8 Dec 2026)
+
+- **OBJ** (`.o`): object code for linking, an ELF file that isn't a program. **LIB** (`.a`): a library of object code (an ar archive). Both in `disk/file-types.txt`, for the libraries Tinker links programs with. Neither can be run.
+
 ## Build plan
 
 GS/OS 64 is built in small steps, each ending in something you can see working in QEMU. Phases 1, 2 and 3 are done (version 0.7), and the Toolbox (version 0.8). Early on, QEMU loads the kernel directly; our own boot loader takes over once the filesystem exists.
@@ -694,7 +705,7 @@ Paul's choices: TCP/IP in a system program (netserver), not the kernel, the Mini
 26. The network card (virtio-net) and the kernel's raw-frame gate, `GS_CALL_NET` (done)
 27. netserver with lwIP: IPv4 (DHCP), IPv6 (SLAAC, DHCPv6), DNS (done)
 28. Sockets in libgs, through netserver; `netinfo`, `ping`, `fetch` (done)
-29. Network shares (SMB, libsmb2) in Scout and an `smb` command
+29. Network shares (SMB, libsmb2) in Scout and an `smb` command (built 8 Dec 2026; the `smb` command tested against a Mac server the same day, Scout not yet)
 30. Later: Network settings panel, the Pi 400's Ethernet, SSH, TLS
 
 ## Still to design

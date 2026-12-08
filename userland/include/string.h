@@ -4,6 +4,10 @@
 #ifndef GS_STRING_H
 #define GS_STRING_H
 
+#ifndef NULL
+#define NULL ((void *)0)
+#endif
+
 #ifndef GS_SIZE_T
 #define GS_SIZE_T
 typedef __SIZE_TYPE__ size_t;

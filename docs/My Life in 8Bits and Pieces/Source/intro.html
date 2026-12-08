@@ -24,7 +24,7 @@ html,body{margin:0;background:#000;overflow:hidden}
 .edge.t{top:0}.edge.b{bottom:0}
 .speed{position:absolute;height:4px;border-radius:2px;background:#fff}
 .tile{left:250px;top:300px;width:480px;height:480px;border-radius:44px;background:#22222e;box-sizing:border-box;border:16px solid}
-.tile img{width:100%;height:100%}
+.tile img{width:100%;height:100%;object-fit:cover;object-position:50% 50%;border-radius:28px}
 .title{left:820px;top:370px;font:170px Kare;white-space:nowrap;text-shadow:10px 10px 0 #000}
 .cap{left:830px;top:600px;font:54px AdaMono;color:#f1f0ed;white-space:pre}
 .cap i{display:inline-block;width:28px;height:52px;vertical-align:-8px;
@@ -55,6 +55,10 @@ html,body{margin:0;background:#000;overflow:hidden}
       <img id="crumbs" class="layer" style="left:0" src="out/intro/crumbs.svg">
       <img id="wordmark" class="layer" style="left:0" src="out/intro/wordmark.svg">
     </div>
+    <div id="scoutLogo" class="abs" style="left:1530px;top:640px;width:220px;height:256px">
+      <img id="scoutArm" class="abs" src="out/intro/scout-arm.svg" style="width:220px;height:256px">
+      <img class="abs" src="out/intro/scout-body.svg" style="width:220px;height:256px">
+    </div>
     <div id="tagline" class="abs" style="top:936px;width:1920px;text-align:center;font:34px Ada;color:#9a9aae;letter-spacing:1px">
       A homebrew OS &nbsp;·&nbsp; retro people &nbsp;·&nbsp; 8-bit games</div>
   </div>
@@ -82,7 +86,7 @@ const CARDS = [
   {bar: 1, colour: '#009DDC', title: 'the OS',     cap: 'GS/OS 64, one bit at a time', icon: 'badge'},
   {bar: 2, colour: '#963D97', title: 'the people', cap: 'chats with the retro scene',  icon: 'mic'},
   {bar: 3, colour: '#61BB46', title: 'the games',  cap: '8-bit games, old and new',    icon: 'joystick'},
-  {bar: 4, colour: '#FDB827', title: 'Nibble',     cap: 'your host (as himself)',      icon: 'bits'},
+  {bar: 4, colour: '#FDB827', title: 'Nibble',     cap: 'your host (as himself)',      icon: 'nibble-tile', cap2: 'and Scout'},
 ];
 const cardsEl = $('cards');
 for (const c of CARDS) {
@@ -101,7 +105,8 @@ for (const c of CARDS) {
   d.innerHTML = `<div class="band abs"><div class="edge t" style="background:${c.colour}"></div>${speed}<div class="edge b" style="background:${c.colour}"></div></div>
     <div class="tile abs" style="border-color:${c.colour}">${icon}</div>
     <div class="title abs" style="color:${c.colour}">${c.title}</div>
-    <div class="cap abs"></div>`;
+    <div class="cap abs"></div><div class="cap cap2 abs" style="top:680px;color:#FDB827"></div>
+    ${c.cap2 ? '<img class="scout abs" src="out/intro/scout-cheer.svg" style="left:1590px;top:300px;width:260px;height:303px">' : ''}`;
   cardsEl.appendChild(d);
   c.el = d;
 }
@@ -175,6 +180,19 @@ function render(t) {
     const blink = Math.floor(lt * 4) % 2 === 0 || cap.length < c.cap.length;
     el.querySelector('.cap').innerHTML = (lt > 0.35 ? cap : '') + (lt > 0.35 && blink ? '<i></i>' : '');
     el.querySelector('.cap').style.transform = `translateX(${lt * 12}px)`;
+    if (c.cap2) {
+      const t2 = lt - 0.4 - c.cap.length * 0.038 - 0.08;
+      const c2 = c.cap2.slice(0, Math.max(0, Math.floor(t2 / 0.035)));
+      el.querySelector('.cap2').innerHTML = t2 > 0 ? c2 + (Math.floor(lt * 4) % 2 === 0 || c2.length < c.cap2.length ? '<i></i>' : '') : '';
+      el.querySelector('.cap2').style.transform = `translateX(${lt * 12}px)`;
+      // Scout jumps in on beat 2, then bounces on every beat
+      const sl = lt - BEAT;
+      const sc = el.querySelector('.scout');
+      const inn = back(sl / 0.25);
+      const hop = sl > 0.25 ? Math.abs(Math.sin((sl - 0.25) / BEAT * Math.PI)) * 26 : 0;
+      sc.style.opacity = sl > 0 ? 1 : 0;
+      sc.style.transform = `translate(${(1 - inn) * 700}px, ${-hop + (1 - inn) * -200}px) rotate(${(1 - inn) * 30}deg)`;
+    }
     if (c.icon === 'bits') {
       el.querySelectorAll('.bit').forEach((b, i) => {
         const lit = lt >= 0.1 + i * BEAT * 0.5;
@@ -221,6 +239,13 @@ function render(t) {
     $('crumbs').style.transform = `translate(${(1 - cp) * -60}px, ${(1 - cp) * 40}px) scale(${0.3 + 0.7 * cp})`;
     $('crumbs').style.transformOrigin = '68% 22%';
     $('tagline').style.opacity = clamp((lt - 1.2) / 0.6);
+    // Scout pops up from the bottom on the third bell, and waves
+    const sp = back((lt - BEAT) / 0.35);
+    // body still; the arm waves from the shoulder, about two and a half times a second
+    $('scoutLogo').style.transform = `translateY(${(1 - sp) * 460}px)`;
+    const wave = lt > BEAT + 0.3 ? Math.sin((lt - BEAT - 0.3) * Math.PI * 2 * 2.5) * 22 : 0;
+    $('scoutArm').style.transform = `rotate(${wave}deg)`;
+    $('scoutArm').style.transformOrigin = '77% 44%';
     document.querySelectorAll('.fr').forEach((r, i) => {
       r.setAttribute('stroke-dashoffset', 1000 * (1 - ease((lt - 0.25 - i * 0.06) / 0.9)));
     });

@@ -1,0 +1,27 @@
+<svg class="history-art" viewBox="0 0 250 125" role="img" aria-label="Cassette reels turning beside a five-and-a-quarter-inch floppy disk" xmlns="http://www.w3.org/2000/svg"><style>.history-art text { font:700 11px ui-monospace,monospace; fill:#e7e5df }
+.tape-spokes { transform-box:fill-box; transform-origin:center }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .tape-spokes { animation:tape-turn 5s linear infinite }
+  .directory-route { animation:trace-directory 2.5s linear infinite alternate }
+  .sound-wave { transform-box:fill-box; transform-origin:center; animation:sound-level 1.3s linear infinite alternate }
+  .finder-pointer { animation:point-to-folder 2s linear infinite alternate }
+}
+@keyframes sound-level { to { transform:scaleY(.45) } }
+@keyframes tape-turn { to { transform:rotate(360deg) } }
+@keyframes trace-directory { from { stroke-dashoffset:80 } to { stroke-dashoffset:0 } }
+@keyframes point-to-folder { from { transform:translate(-40px,10px) } to { transform:translate(0,0) } }
+</style>
+  <rect x="8" y="39" width="95" height="59" rx="6" fill="#c7bca6"/>
+  <rect x="15" y="46" width="81" height="31" rx="4" fill="#3f3944"/>
+  <g fill="none" stroke="#edce87" stroke-width="3">
+    <circle cx="35" cy="61" r="10"/><circle cx="75" cy="61" r="10"/>
+    <path class="tape-spokes" d="M27 61h16m-8-8v16"/><path class="tape-spokes" d="M67 61h16m-8-8v16"/>
+  </g>
+  <path d="m24 95 5-11h52l5 11" fill="#897d74"/>
+  <path d="M113 65h25m-8-7 8 7-8 7" fill="none" stroke="#efab79" stroke-width="3"/>
+  <path d="M151 22h85v85h-85z" fill="#383642" stroke="#aaa5aa" stroke-width="2"/>
+  <rect x="158" y="28" width="44" height="15" rx="2" fill="#f4dfbf"/>
+  <path d="M162 33h29" stroke="#c98664" stroke-width="3"/>
+  <circle cx="194" cy="62" r="11" fill="#171821" stroke="#817c84" stroke-width="4"/>
+  <rect x="190" y="80" width="8" height="20" rx="4" fill="#15151c"/>
+</svg>

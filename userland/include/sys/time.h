@@ -10,4 +10,6 @@ struct timeval {
 
 int gettimeofday(struct timeval *tv, void *zone);
 
+#include <sys/select.h>   /* as on Linux */
+
 #endif

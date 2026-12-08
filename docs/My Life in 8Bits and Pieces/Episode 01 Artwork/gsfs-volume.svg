@@ -1,0 +1,42 @@
+<svg class="diagram" viewBox="0 0 1100 330" role="img" aria-labelledby="disk-title disk-desc" xmlns="http://www.w3.org/2000/svg"><defs><symbol id="sprite-file" viewBox="0 0 100 120"><ellipse cx="50" cy="111" rx="33" ry="6" fill="#090a12" opacity=".3"/><path d="M22 10h39l18 18v62a9 9 0 0 1-9 9H22a9 9 0 0 1-9-9V19a9 9 0 0 1 9-9z" fill="#f7edd9" stroke="#343047" stroke-width="4"/><path d="M61 10v18h18" fill="#b6d5dc" stroke="#343047" stroke-width="4" stroke-linejoin="round"/><path d="M28 42h31M28 51h22" stroke="#8abac9" stroke-width="4" stroke-linecap="round"/><circle cx="38" cy="67" r="3.5" fill="#332e40"/><circle cx="60" cy="67" r="3.5" fill="#332e40"/><path d="M40 78q9 8 18 0" fill="none" stroke="#e17b77" stroke-width="3.5" stroke-linecap="round"/><path d="M31 98l-4 10m37-10 4 10" stroke="#f2c061" stroke-width="6" stroke-linecap="round"/></symbol><symbol id="sprite-chip" viewBox="0 0 120 120"><ellipse cx="60" cy="112" rx="36" ry="6" fill="#080a12" opacity=".25"/><path d="M35 10v13m25-13v13m25-13v13M35 97v12m25-12v12m25-12v12M10 35h13M10 60h13M10 85h13m74-50h13M97 60h13M97 85h13" stroke="#f3cd6c" stroke-width="7" stroke-linecap="round"/><rect x="21" y="21" width="78" height="78" rx="15" fill="#65bc9f" stroke="#283c42" stroke-width="4"/><rect x="34" y="35" width="52" height="50" rx="9" fill="#bde7cb"/><circle cx="47" cy="55" r="4" fill="#29433d"/><circle cx="73" cy="55" r="4" fill="#29433d"/><path d="M48 68q12 9 24 0" fill="none" stroke="#33795f" stroke-width="4" stroke-linecap="round"/></symbol></defs><style>.diagram text { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; fill:#f0eff1 }
+.diagram .zone { fill:#191b26; stroke:#454653; stroke-width:1.2 }
+.diagram .nodebox { fill:#272a38; stroke:#657184; stroke-width:1.4 }
+.diagram .kernelbox { fill:#2d2935; stroke:#9b789e; stroke-width:1.4 }
+.diagram .hardwarebox { fill:#1e3032; stroke:#638f86; stroke-width:1.4 }
+.diagram .area { fill:#a6a8b6; font-size:14px; font-weight:700; letter-spacing:2px }
+.diagram .title { font-size:19px; font-weight:700 }
+.diagram .sub { fill:#bfc1cd; font-size:15px }
+.diagram .wire { fill:none; stroke:#91b3c4; stroke-width:2.2; marker-end:url(#arrowhead) }
+.diagram .wireback { fill:none; stroke:#a7bca4; stroke-width:2.2; marker-end:url(#arrowhead-green) }
+.diagram .wirelabel { fill:#9acde0; font-size:13px; font-weight:600 }
+.diagram .zone { fill:#171724; stroke:#3e4055 }
+.diagram .nodebox { fill:#20263a; stroke:#68a9ce }
+.diagram .kernelbox { fill:#2c233a; stroke:#b47bb9 }
+.diagram .hardwarebox { fill:#1c3030; stroke:#77bb9e }
+.diagram .wire, .diagram .wireback { stroke:#64798a; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round }
+.diagram .motion { fill:none; stroke:var(--path-colour,#65d9ef); stroke-width:4; stroke-linecap:round; stroke-dasharray:2 12; filter:drop-shadow(0 0 5px var(--path-colour,#65d9ef)); animation:travel 1.1s linear infinite; pointer-events:none }
+.diagram .motion.file { --path-colour:#69ddf0 }
+.diagram .motion.timer { --path-colour:#ffc45e }
+.diagram .motion.return { --path-colour:#9de888 }
+.diagram .motion.memory { --path-colour:#ca9aff }
+.diagram .motion.off { opacity:0; animation-play-state:paused }
+.diagram .zone { fill:#19172b; stroke:#555076; stroke-width:2 }
+.diagram .nodebox { fill:#23334a; stroke:#6cc4eb; stroke-width:2.4 }
+.diagram .kernelbox { fill:#382743; stroke:#d895d4; stroke-width:2.4 }
+.diagram .hardwarebox { fill:#1e3c35; stroke:#87d5a4; stroke-width:2.4 }
+.diagram .wire,.diagram .wireback { stroke:#c4beda; stroke-width:3; stroke-linecap:round; stroke-linejoin:round }
+.diagram .wireback { stroke:#96d79a }
+.diagram .traveller { pointer-events:none; filter:drop-shadow(0 0 4px #0b1019) }
+.diagram .traveller.off { display:none }
+.diagram .layer-icon { image-rendering:pixelated }
+.diagram .area { fill:#d0cae3 }
+.diagram .traveller svg { overflow:visible }
+@media (prefers-reduced-motion:reduce), print { .traveller {display:none} }</style><title id="disk-title">GSFS disk structures</title><desc id="disk-desc">Four kilobyte blocks contain a reserved boot block, volume header, free-space bitmap, folders and file data. Folder entries contain metadata and references to the data and resource forks. Forks use runs of blocks and may use overflow blocks.</desc><defs><marker id="arrowhead" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#91b3c4"/></marker></defs>
+<text class="area" x="15" y="28">VOLUME · BLOCKS ARE 4 KB</text>
+<rect class="nodebox" x="15" y="44" width="200" height="75" rx="6"/><text class="title" x="30" y="72">Block 0</text><text class="sub" x="30" y="96">reserved boot block</text>
+<rect class="nodebox" x="230" y="44" width="200" height="75" rx="6"/><text class="title" x="245" y="72">Block 1</text><text class="sub" x="245" y="96">header + root entry</text>
+<rect class="nodebox" x="445" y="44" width="225" height="75" rx="6"/><text class="title" x="460" y="72">Bitmap</text><text class="sub" x="460" y="96">one bit per block</text>
+<rect class="nodebox" x="685" y="44" width="400" height="75" rx="6"/><text class="title" x="700" y="72">Folders &amp; data</text><text class="sub" x="700" y="96">folder entries, fork data, overflow blocks</text>
+<rect class="kernelbox" x="80" y="205" width="355" height="90" rx="6"/><text class="title" x="95" y="231">Folder entry · 512 bytes</text><text class="sub" x="95" y="255">name · type · owner · access · dates</text><text class="sub" x="95" y="277">data fork and resource fork locations</text>
+<rect class="hardwarebox" x="660" y="205" width="365" height="90" rx="6"/><text class="title" x="675" y="231">Each fork points to block runs</text><text class="sub" x="675" y="255">first four runs stored in the entry</text><text class="sub" x="675" y="277">more runs use overflow blocks</text>
+<path class="wire" d="M880 119 Q880 155 840 155 H300 Q260 155 260 205"/><g class="traveller file" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M880 119 Q880 155 840 155 H300 Q260 155 260 205"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-file"></use></svg></g><path class="wire" d="M435 250 C510 250 585 250 660 250"/><g class="traveller memory" aria-hidden="true"><animateMotion dur="3s" repeatCount="indefinite" path="M435 250 C510 250 585 250 660 250"/><svg x="-15" y="-15" width="30" height="30" style="overflow:visible"><use href="#sprite-chip"></use></svg></g></svg>

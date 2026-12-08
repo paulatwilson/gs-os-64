@@ -23,6 +23,7 @@ typedef unsigned short sa_family_t;
 #define SOCK_CLOEXEC  02000000
 
 #define SOL_SOCKET   1
+#define SOL_TCP      6      /* the same as IPPROTO_TCP, as on Linux */
 #define SO_REUSEADDR 2
 #define SO_TYPE      3
 #define SO_ERROR     4
