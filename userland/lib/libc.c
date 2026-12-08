@@ -512,6 +512,18 @@ long ftell(FILE *f)
     return f->fd == -1 ? (long)f->at : (long)f->size;
 }
 
+int ferror(FILE *f)
+{
+    (void)f;
+    return 0;    /* failures show in the counts fread and fwrite return */
+}
+
+void setbuf(FILE *f, char *buf)
+{
+    (void)f;
+    (void)buf;
+}
+
 void rewind(FILE *f)
 {
     fseek(f, 0, SEEK_SET);

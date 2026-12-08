@@ -1,5 +1,5 @@
 build/
-hard-disk.img
+*.img
 Claude outputs
 __pycache__/
 *.pyc

@@ -33,6 +33,7 @@ enum tk_stop_why {
     TK_STOP_OUT_OF_MEMORY,
     TK_STOP_DECIMAL_TOO_BIG,    /* a decimal went to infinity */
     TK_STOP_NOT_A_NUMBER,       /* a decimal isn't a real number (NaN) */
+    TK_STOP_OUTSIDE_STRING,     /* s[i] with i not one of s's characters */
 };
 
 /* Where the program is: made code notes its file and line here before
@@ -63,6 +64,9 @@ void tk_rt_release(void *value);
 struct tk_string *tk_rt_join(struct tk_string *a, struct tk_string *b);    /* a + b */
 i64 tk_rt_compare(struct tk_string *a, struct tk_string *b);  /* <0, 0, >0: byte by byte, which
                                                                 * for UTF-8 is by Unicode number */
+i64 tk_rt_length(struct tk_string *s);        /* s.length: its characters (UTF-8 code points) */
+i64 tk_rt_bytes(struct tk_string *s);         /* s.bytes */
+struct tk_string *tk_rt_char_at(struct tk_string *s, i64 i);   /* s[i], one character; outside stops */
 void tk_rt_stop(const char *file, i64 line, i64 why);
 void tk_rt_stop_here(i64 why);          /* at tk_rt_where */
 

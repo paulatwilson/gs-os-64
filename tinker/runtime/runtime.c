@@ -16,6 +16,7 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_OUT_OF_MEMORY] = "out of memory",
         [TK_STOP_DECIMAL_TOO_BIG] = "this decimal is too big for a float",
         [TK_STOP_NOT_A_NUMBER] = "this decimal isn't a real number",
+        [TK_STOP_OUTSIDE_STRING] = "this place is outside the string",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";
@@ -41,11 +42,71 @@ static struct tk_string *new_string(i64 len)
     return s;
 }
 
+/* s[i]'s last place, so a loop walking a string doesn't start from the
+ * front each time. A string never changes once made; one that's freed is
+ * forgotten here, so its memory used again can't be mistaken for it. */
+static struct {
+    const struct tk_string *s;
+    i64 index, offset;          /* character index, and where it starts */
+} last_place;
+
 void tk_rt_release(void *value)
 {
     struct tk_string *s = value;
-    if (s && s->count > 0 && --s->count == 0)
+    if (s && s->count > 0 && --s->count == 0) {
+        if (last_place.s == s)
+            last_place.s = NULL;
         free(s);
+    }
+}
+
+/* A byte that carries on a character, rather than starting one. */
+static bool carries_on(char c)
+{
+    return ((unsigned char)c & 0xC0) == 0x80;
+}
+
+i64 tk_rt_length(struct tk_string *s)
+{
+    i64 n = 0;
+    for (i64 b = 0; b < s->len; b++)
+        n += !carries_on(s->bytes[b]);
+    tk_rt_release(s);
+    return n;
+}
+
+i64 tk_rt_bytes(struct tk_string *s)
+{
+    i64 n = s->len;
+    tk_rt_release(s);
+    return n;
+}
+
+struct tk_string *tk_rt_char_at(struct tk_string *s, i64 i)
+{
+    i64 index = 0, at = 0;
+    if (last_place.s == s && last_place.index <= i) {
+        index = last_place.index;
+        at = last_place.offset;
+    }
+    while (i >= 0 && at < s->len && index < i) {
+        at++;
+        while (at < s->len && carries_on(s->bytes[at]))
+            at++;
+        index++;
+    }
+    if (i < 0 || at >= s->len)
+        tk_rt_stop_here(TK_STOP_OUTSIDE_STRING);
+    last_place.s = s;
+    last_place.index = index;
+    last_place.offset = at;
+    i64 end = at + 1;
+    while (end < s->len && carries_on(s->bytes[end]))
+        end++;
+    struct tk_string *c = new_string(end - at);
+    memcpy(c->bytes, s->bytes + at, (usize)(end - at));
+    tk_rt_release(s);
+    return c;
 }
 
 struct tk_string *tk_rt_join(struct tk_string *a, struct tk_string *b)

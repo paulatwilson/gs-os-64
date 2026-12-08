@@ -350,9 +350,17 @@ static bool is_kind(struct tk_type *t, enum tk_type_kind kind)
     return k == kind || k == T_BAD;
 }
 
+/* A string, a text, or a choice of texts (strings underneath). */
 static bool is_text(struct tk_type *t)
 {
-    return is_kind(t, T_STRING) || real(t)->kind == T_TEXT;
+    struct tk_type *r = real(t);
+    if (r->kind == T_UNION) {
+        for (usize i = 0; i < r->count; i++)
+            if (real(r->items[i])->kind != T_TEXT)
+                return false;
+        return r->count > 0;
+    }
+    return is_kind(t, T_STRING) || r->kind == T_TEXT;
 }
 
 static bool has_none(struct tk_type *t)
@@ -1153,7 +1161,10 @@ static struct tk_type *member(C *c, struct tk_node *n)
         fail(c, n, "%s has no field %s", type_words(c, t), name_of(c, n));
         return BAD;
     }
-    if ((r->kind == T_LIST || r->kind == T_STRING || r->kind == T_TEXT) && is_word(n->text, n->len, "length"))
+    bool text = is_text(r);
+    if ((r->kind == T_LIST || text) && is_word(n->text, n->len, "length"))
+        return &basic[T_INT];
+    if (text && is_word(n->text, n->len, "bytes"))
         return &basic[T_INT];
     fail(c, n, "%s has no field %s", type_words(c, t), name_of(c, n));
     return BAD;
@@ -1262,12 +1273,14 @@ static struct tk_type *value(C *c, struct tk_node *n, struct tk_type *want)
     case N_INDEX: {
         struct tk_type *l = single(c, n->a, NULL), *i = single(c, n->b, NULL);
         if (!is_kind(i, T_INT))
-            fail(c, n->b, "a list's index is an int, not %s", type_words(c, i));
+            fail(c, n->b, "an index is an int, not %s", type_words(c, i));
         if (real(l)->kind == T_LIST)
             t = real(l)->of ? real(l)->of : BAD;
+        else if (real(l)->kind != T_BAD && is_text(l))
+            t = &basic[T_STRING];       /* one character */
         else {
             if (real(l)->kind != T_BAD)
-                fail(c, n, "only a list has items, and this is %s", type_words(c, l));
+                fail(c, n, "only a list or a string has items, and this is %s", type_words(c, l));
             t = BAD;
         }
         break;
@@ -1385,14 +1398,19 @@ static struct tk_type *target(C *c, struct tk_node *t)
     }
     if (t->kind == N_MEMBER) {
         target(c, t->a);
-        if (is_word(t->text, t->len, "length") && real(t->a->type)->kind != T_RECORD) {
-            fail(c, t, "a length can't be set");
+        if ((is_word(t->text, t->len, "length") || is_word(t->text, t->len, "bytes"))
+            && real(t->a->type)->kind != T_RECORD) {
+            fail(c, t, ".%.*s can't be set", (int)t->len, t->text);
             return BAD;
         }
         return t->type = member(c, t);
     }
     if (t->kind == N_INDEX) {
         target(c, t->a);
+        if (real(t->a->type)->kind != T_BAD && is_text(t->a->type)) {
+            fail(c, t, "a string's characters can't be set one at a time: make a new string");
+            return BAD;
+        }
         return value(c, t, NULL);
     }
     return BAD;                         /* the parser has said why */

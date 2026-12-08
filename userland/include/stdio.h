@@ -45,6 +45,8 @@ int    fputc(int c, FILE *f);
 int    fseek(FILE *f, long offset, int whence);
 long   ftell(FILE *f);
 void   rewind(FILE *f);
+int    ferror(FILE *f);
+void   setbuf(FILE *f, char *buf);     /* streams have no buffer to set: does nothing */
 extern FILE *stdin;                /* always at its end: programs have no input stream */
 
 #endif

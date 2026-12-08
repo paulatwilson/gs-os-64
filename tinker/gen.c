@@ -622,6 +622,30 @@ static void template(struct gen *g, struct tk_node *n)
     }
 }
 
+/* s.length, s.bytes and s[i]: the runtime takes s's reference. */
+static void string_part(struct gen *g, struct tk_node *n)
+{
+    value(g, n->a);
+    if (n->kind == N_INDEX) {
+        push(g, A64_X0);
+        value(g, n->b);
+        a64_mov(&g->a, A64_X1, A64_X0);
+        pop(g, A64_X0);
+        call_c(g, n, "tk_rt_char_at");
+    } else {
+        static const struct { const char *field, *helper; } fields[] = {
+            { "length", "tk_rt_length" }, { "bytes", "tk_rt_bytes" },
+        };
+        for (usize i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+            if (strlen(fields[i].field) == n->len && memcmp(fields[i].field, n->text, n->len) == 0) {
+                call_c(g, n, fields[i].helper);
+                return;
+            }
+        }
+        later(g, n, "this isn't made yet");
+    }
+}
+
 static void call(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
@@ -767,10 +791,16 @@ static void value(struct gen *g, struct tk_node *n)
     case N_TEMPLATE:
         template(g, n);
         break;
-    case N_LIST:
-    case N_RECORD:
     case N_INDEX:
     case N_MEMBER:
+        if (is_text(kind_of(n->a))) {
+            string_part(g, n);
+            break;
+        }
+        later(g, n, "lists and records aren't made yet (slice 3)");
+        break;
+    case N_LIST:
+    case N_RECORD:
         later(g, n, "lists and records aren't made yet (slice 3)");
         break;
     case N_NONE:

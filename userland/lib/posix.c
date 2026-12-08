@@ -172,3 +172,51 @@ sighandler_t signal(int sig, sighandler_t handler)
     (void)handler;
     return SIG_DFL;
 }
+
+/* ---- Folders ---- */
+
+#include <dirent.h>
+
+struct gs_dir {
+    int fd;
+    struct dirent entry;
+};
+
+DIR *opendir(const char *path)
+{
+    struct gs_file_info info;
+    if (gs_info(path, &info) < 0 || !(info.flags & GS_FLAG_FOLDER)) {
+        errno = ENOENT;
+        return NULL;
+    }
+    DIR *dir = malloc(sizeof *dir);
+    if (!dir) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    dir->fd = gs_open(path, GS_OPEN_READ, NULL);
+    if (dir->fd < 0) {
+        free(dir);
+        errno = EACCES;
+        return NULL;
+    }
+    return dir;
+}
+
+struct dirent *readdir(DIR *dir)
+{
+    struct gs_file_info info;
+    if (gs_read_folder(dir->fd, &info) != 1)
+        return NULL;
+    dir->entry.d_type = info.flags & GS_FLAG_FOLDER ? DT_DIR : DT_REG;
+    strncpy(dir->entry.d_name, info.name, sizeof dir->entry.d_name - 1);
+    dir->entry.d_name[sizeof dir->entry.d_name - 1] = 0;
+    return &dir->entry;
+}
+
+int closedir(DIR *dir)
+{
+    gs_close(dir->fd);
+    free(dir);
+    return 0;
+}

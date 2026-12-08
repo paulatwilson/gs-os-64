@@ -376,7 +376,8 @@ and the Toolbox for windowed programs.
   slice at a time: `tinker Counting` reads, checks and builds a Tinker
   program into `Home/Apps/Counting`, so typing `Counting` runs it. So far:
   whole numbers, decimals, bools, strings (joined with `+`, compared,
-  counted so none is lost), templates (`` `Lives: ${lives}` ``), `if`, loops, `switch`, functions and
+  counted so none is lost), templates (`` `Lives: ${lives}` ``),
+  `.length` in characters, `s[i]` and `.bytes`, `if`, loops, `switch`, functions and
   printing (`print` takes any string, number or bool), and `import { sqrt } from "Maths";` for maths (a Tinkle file
   in `/Libraries`). A program that goes wrong (overflow, dividing by zero,
   a decimal too big) stops with its file and line, in the system log too.

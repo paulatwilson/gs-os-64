@@ -1,0 +1,45 @@
+// Slice 2, piece 6: .length counts characters (UTF-8 code points), s[i]
+// gives one character as a string, .bytes counts bytes. Outside the
+// string stops, as a bug. The output must be exactly text.expected.
+type Mode = "text" | "desktop";
+
+const word = "café";
+print(`${word.length} characters, ${word.bytes} bytes`);
+print(`${word[0]} ${word[3]} ${word[1]}`);
+let fox = "Fox 🦊 Grüß";
+print(`${fox.length} characters, ${fox.bytes} bytes`);
+print(fox[4]);
+print(fox[9]);
+print("".length);
+print("Paul"[0] + "Paul"["Paul".length - 1]);
+let mode: Mode = "desktop";
+print(mode.length);
+print(mode < "e");
+print(mode[0] + mode);
+
+// Backwards, then forwards: the runtime's last place must not mislead it.
+let back = "";
+for (let i = fox.length - 1; i >= 0; i -= 1) {
+    back += fox[i];
+}
+print(back);
+
+// A long walk: each character in turn, every round a new string.
+let line = "";
+for (let i = 0; i < 2000; i += 1) {
+    line += `${i % 10}é`;
+}
+let count = 0;
+let size = line.length;
+for (let round = 0; round < 50; round += 1) {
+    for (let i = 0; i < size; i += 1) {
+        if (line[i] == "é") {
+            count += 1;
+        }
+    }
+}
+print(`${line.length} characters, ${line.bytes} bytes, ${count} é found`);
+
+print("Now one outside:");
+print("Paul"[7]);
+print("never printed");

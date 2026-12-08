@@ -11,11 +11,13 @@ mistakes2, line 25, column 9: try goes in front of a call, as in try readFile("N
 mistakes2, line 26, column 12: this gives back one thing, and there are 2 names to set
 mistakes2, line 28, column 5: a: expected int, not "one"
 mistakes2, line 29, column 18: found may be none: check first, as in if (found != none) { ... }
-mistakes2, line 31, column 18: a list's index is an int, not "0"
-mistakes2, line 33, column 14: only a list has items, and this is int
+mistakes2, line 31, column 18: an index is an int, not "0"
+mistakes2, line 33, column 14: only a list or a string has items, and this is int
 mistakes2, line 34, column 17: for ... of walks through a list, and this is int
 mistakes2, line 35, column 9: - works on numbers, and this is "minus"
 mistakes2, line 36, column 9: ! turns a bool round, and this is int
 mistakes2, line 37, column 12: '<' compares two numbers or two strings, not int and "two"
 mistakes2, line 38, column 14: this decimal is too big for a float (the most is about 1.8e308)
 mistakes2, line 40, column 8: printable is only for the inputs of a function made in C (written with ;), as in print(text: printable);
+mistakes2, line 42, column 1: a string's characters can't be set one at a time: make a new string
+mistakes2, line 43, column 1: .bytes can't be set

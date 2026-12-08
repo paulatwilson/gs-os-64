@@ -413,7 +413,7 @@ $(DISK_STAMP): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
-	  $(MKVOL) new $(DISK) 64 "Main Drive" && \
+	  $(MKVOL) new $(DISK) 640 "Main Drive" && \
 	  for d in System Apps Users; do $(MKVOL) folder $(DISK) $$d; done && \
 	  $(MKVOL) add $(DISK) disk/readme.txt "Read Me" TXT; \
 	fi

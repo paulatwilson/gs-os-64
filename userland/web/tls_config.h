@@ -54,3 +54,6 @@
 #define MBEDTLS_ENTROPY_C
 #define MBEDTLS_NO_PLATFORM_ENTROPY
 #define MBEDTLS_ENTROPY_HARDWARE_ALT
+/* Reading certificates from files and folders (curl's CURLOPT_CAINFO
+ * and CURLOPT_CAPATH, which NetSurf uses). */
+#define MBEDTLS_FS_IO
