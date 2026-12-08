@@ -3,10 +3,17 @@
  * The kernel draws nothing (drawing lives in programs, with Ink). It
  * only keeps the screen's memory and decides who may use it:
  *
- *   - At start-up it asks the hardware layer for a screen. If there is
- *     one, it sets aside the framebuffer: a block of memory where each
- *     dot on the screen is 4 bytes of colour, at the display's own size:
- *     about 8 MB at 1080p, 33 MB at 4K. It starts black.
+ *   - At start-up it asks the hardware layer for a screen (screen_find,
+ *     early). Once the disk is mounted (screen_start) it sets aside the
+ *     framebuffer: a block of memory where each dot on the screen is 4
+ *     bytes of colour, about 8 MB at 1080p, 33 MB at 4K. It starts black.
+ *   - Its size is the computer's "screen size" setting (1080p, 2K or 4K,
+ *     in System/Settings/System Settings.ini; Paul, 8 Dec 2026), or the
+ *     display's own suggestion with none. QEMU's window follows it.
+ *   - Dots per point: what the machine was started with (on a Mac,
+ *     the Makefile says 2, as its screen is Retina), so every size is
+ *     drawn sharp at the same physical size; with nothing said, 2 from
+ *     2560 by 1440 up, as before.
  *   - One system program at a time may open the screen (GS_SCREEN_OPEN):
  *     System/bootscreen now, the window server later. The framebuffer is
  *     lent to it, mapped into its own memory, so it draws straight in.
@@ -32,6 +39,8 @@
 #include "lock.h"
 #include "kernel.h"
 #include "input.h"
+#include "files.h"
+#include "gsfs.h"
 
 /* The size the display asks for (QEMU's xres and yres; a monitor's own
  * best size on the Pi), within these bounds, else 1080p. Big screens get
@@ -47,6 +56,8 @@
 #define BIG_HEIGHT      1440
 
 static u32 WIDTH, HEIGHT, SCALE;
+static bool found;                     /* screen_find found a display */
+static u32 found_w, found_h;           /* the size it suggested */
 
 static u32 *pixels;            /* the framebuffer, NULL if there's no screen */
 static u64 pages;
@@ -66,20 +77,94 @@ static void free_now(void)
     }
 }
 
+/* The display, early (the GPU needs it found); started in screen_start. */
+void screen_find(void)
+{
+    found = hal_screen_find(&found_w, &found_h);
+    if (!found)
+        kprintf("  " C_GREY "--" C_RESET "  Screen: none (text only)\n");
+}
+
+/* "screen size = 2K" in the computer's settings, as dots; false if there's
+ * no such line (or no disk). Read straight from the file, as the kernel
+ * reads System/File Types. */
+#define SETTINGS_PATH "System/Settings/System Settings.ini"
+#define SETTINGS_MAX  4096
+
+static bool lower_is(const char *s, usize n, const char *word)
+{
+    if (strlen(word) != n)
+        return false;
+    for (usize i = 0; i < n; i++) {
+        char c = s[i] >= 'A' && s[i] <= 'Z' ? (char)(s[i] + 32) : s[i];
+        if (c != word[i])
+            return false;
+    }
+    return true;
+}
+
+static bool chosen_size(u32 *w, u32 *h)
+{
+    static const struct { const char *name; u32 w, h; } sizes[] = {
+        { "1080p", 1920, 1080 }, { "2k", 2560, 1440 }, { "4k", 3840, 2160 },
+    };
+    static char text[SETTINGS_MAX];
+    if (!files_mounted())
+        return false;
+    struct gsfs *fs = files_lock();
+    struct gsfs_node n;
+    i64 got = 0;
+    if (gsfs_lookup(fs, SETTINGS_PATH, &n) == GSFS_OK && !(n.e.flags & GSFS_F_FOLDER))
+        got = gsfs_read(fs, &n, GSFS_DATA, 0, text, SETTINGS_MAX);
+    files_unlock();
+    for (i64 i = 0; i < got;) {
+        i64 end = i;
+        while (end < got && text[end] != '\n')
+            end++;
+        i64 eq = i;
+        while (eq < end && text[eq] != '=')
+            eq++;
+        i64 k0 = i, k1 = eq, v0 = eq + 1, v1 = end;
+        while (k0 < k1 && (text[k0] == ' ' || text[k0] == '\t')) k0++;
+        while (k1 > k0 && (text[k1 - 1] == ' ' || text[k1 - 1] == '\t')) k1--;
+        while (v0 < v1 && (text[v0] == ' ' || text[v0] == '\t')) v0++;
+        while (v1 > v0 && (text[v1 - 1] == ' ' || text[v1 - 1] == '\t' || text[v1 - 1] == '\r')) v1--;
+        if (eq < end && lower_is(text + k0, (usize)(k1 - k0), "screen size"))
+            for (usize s = 0; s < sizeof(sizes) / sizeof(sizes[0]); s++)
+                if (lower_is(text + v0, (usize)(v1 - v0), sizes[s].name)) {
+                    *w = sizes[s].w;
+                    *h = sizes[s].h;
+                    return true;
+                }
+        i = end + 1;
+    }
+    return false;
+}
+
+/* Dots per point the machine was started with (hal_config_text), 0 if
+ * none or not 1 or 2. */
+static u32 started_dots(void)
+{
+    char word[8];
+    if (!hal_config_text("dots-per-point", word, sizeof(word)))
+        return 0;
+    return word[0] >= '1' && word[0] <= '2' && !word[1] ? (u32)(word[0] - '0') : 0;
+}
+
 void screen_start(void)
 {
-    u32 w = 0, h = 0;
-    if (!hal_screen_find(&w, &h)) {
-        kprintf("  " C_GREY "--" C_RESET "  Screen: none (text only)\n");
+    if (!found)
         return;
-    }
+    u32 w = found_w, h = found_h;
+    bool chosen = chosen_size(&w, &h);
     if (w < MIN_WIDTH || h < MIN_HEIGHT || w > MAX_WIDTH || h > MAX_HEIGHT) {
         w = DEFAULT_WIDTH;
         h = DEFAULT_HEIGHT;
     }
     WIDTH = w & ~1u;                       /* even, so points are whole at 2 dots each */
     HEIGHT = h & ~1u;
-    SCALE = (WIDTH >= BIG_WIDTH && HEIGHT >= BIG_HEIGHT) ? 2 : 1;
+    u32 dots = started_dots();
+    SCALE = dots ? dots : (WIDTH >= BIG_WIDTH && HEIGHT >= BIG_HEIGHT) ? 2 : 1;
 
     pages = ((u64)WIDTH * HEIGHT * 4 + PAGE_SIZE - 1) / PAGE_SIZE;
     pixels = page_alloc(pages);            /* one run of pages, zeroed: black */
@@ -93,8 +178,9 @@ void screen_start(void)
         pixels = NULL;
         return;
     }
-    kprintf("  " C_GREEN "ok" C_RESET "  Screen: %u by %u, 32-bit colour (%lu MB), %u dot%s a point\n",
-            WIDTH, HEIGHT, (pages * PAGE_SIZE + 512 * 1024) / (1024 * 1024), SCALE, SCALE == 1 ? "" : "s");
+    kprintf("  " C_GREEN "ok" C_RESET "  Screen: %u by %u%s, 32-bit colour (%lu MB), %u dot%s a point\n",
+            WIDTH, HEIGHT, chosen ? " (the screen size setting)" : "",
+            (pages * PAGE_SIZE + 512 * 1024) / (1024 * 1024), SCALE, SCALE == 1 ? "" : "s");
 }
 
 static i64 open(struct process *p, int me, u64 info_u)

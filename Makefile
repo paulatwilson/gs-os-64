@@ -636,7 +636,8 @@ QEMU_FLAGS := -M virt $(QEMU_CPU) -m 512M -echr 0x1d \
 # The keyboard and a tablet (virtio-input): with a tablet the Mac pointer
 # moves in and out of the window freely, with no grabbing.
 #
-# The screen's size: GS/OS uses whatever size the display asks for, with
+# The screen's size: the computer's screen size setting (System Settings,
+# Display) wins; with none, GS/OS uses whatever size the display asks for, with
 # 2 dots per point from 2560 by 1440 up. On a Mac, QEMU's window shows
 # one GS/OS dot per screen dot, and a Retina screen has 2 dots per point,
 # so 2560 by 1440 gives a window 1280 by 720 points, sharp (Paul's
@@ -687,6 +688,16 @@ ifeq ($(GPU),3d)
 else
   QEMU_SCREEN += -display cocoa
 endif
+endif
+# Dots per point: a Mac's screen is Retina, 2 screen dots a point, so
+# GS/OS draws 2 dots a point at every screen size (1080p, 2K or 4K, the
+# computer's screen size setting), sharp and the same size (Paul, 8 Dec
+# 2026). Elsewhere GS/OS decides by size. make run DOTS=1 to try 1.
+ifeq ($(shell uname),Darwin)
+  DOTS ?= 2
+endif
+ifneq ($(DOTS),)
+  QEMU_SCREEN += -fw_cfg name=opt/gsos/dots-per-point,string=$(DOTS)
 endif
 # The sound card (virtio-sound) plays through the Mac's selected output.
 # Request 48 kHz from Core Audio for Bluetooth headphones such as AirPods.

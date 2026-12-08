@@ -42,6 +42,7 @@
 #include "math.h"
 #include "date.h"
 #include "windowserver/gpu.h"
+#include <string.h>
 
 #define BACKGROUND      INK_HEX(0x1C1C24)
 #define REPEAT_DELAY_MS 500           /* hold this long before a key repeats */
@@ -82,11 +83,19 @@ static const float edge[][2] = {
 
 static u32 pointer_pixels[GS_POINTER_SIZE * GS_POINTER_SIZE];
 
+/* The person's pointer size (System Settings, Display; Paul, 8 Dec 2026):
+ * Normal, or Large at 1.4 times, the most that keeps the arrow inside the
+ * display's 64-dot pointer at 2 dots a point. Everything in the picture
+ * is in points times this. */
+#define POINTER_LARGE 1.4f
+static float pointer_k = 1.0f;
+
 static void outline(ink_path *p, const float (*pts)[2], int n)
 {
-    ink_move_to(p, TIP_X + pts[0][0], TIP_Y + pts[0][1]);
+    float k = pointer_k;
+    ink_move_to(p, (TIP_X + pts[0][0]) * k, (TIP_Y + pts[0][1]) * k);
     for (int i = 1; i < n; i++)
-        ink_line_to(p, TIP_X + pts[i][0], TIP_Y + pts[i][1]);
+        ink_line_to(p, (TIP_X + pts[i][0]) * k, (TIP_Y + pts[i][1]) * k);
     ink_close(p);
 }
 
@@ -103,19 +112,25 @@ static void draw_sign(ink_canvas *pc, ink_path *p, int sign)
 {
     if (sign == SIGN_NONE)
         return;
-    ink_circle(pc, SIGN_X, SIGN_Y, SIGN_R + 1, INK_HEX(0xFFFFFF));
-    ink_circle(pc, SIGN_X, SIGN_Y, SIGN_R, sign == SIGN_NO ? INK_HEX(0xd83a3a) : INK_HEX(0x2f9e4a));
+    /* The badge keeps its size; with a Large pointer it moves out with
+     * the arrow, as far as the picture allows. */
+    float room = (float)GS_POINTER_SIZE / (screen.scale ? (float)screen.scale : 1.0f) - SIGN_R - 1.5f;
+    float sx = SIGN_X * pointer_k, sy = SIGN_Y * pointer_k;
+    sx = sx < room ? sx : room;
+    sy = sy < room ? sy : room;
+    ink_circle(pc, sx, sy, SIGN_R + 1, INK_HEX(0xFFFFFF));
+    ink_circle(pc, sx, sy, SIGN_R, sign == SIGN_NO ? INK_HEX(0xd83a3a) : INK_HEX(0x2f9e4a));
     ink_path *line = ink_new_path();
     if (!line)
         return;
     if (sign == SIGN_NO) {               /* a bar across, as a no-entry sign */
-        ink_move_to(line, SIGN_X - 3.5f, SIGN_Y);
-        ink_line_to(line, SIGN_X + 3.5f, SIGN_Y);
+        ink_move_to(line, sx - 3.5f, sy);
+        ink_line_to(line, sx + 3.5f, sy);
     } else {                             /* a + */
-        ink_move_to(line, SIGN_X - 3.5f, SIGN_Y);
-        ink_line_to(line, SIGN_X + 3.5f, SIGN_Y);
-        ink_move_to(line, SIGN_X, SIGN_Y - 3.5f);
-        ink_line_to(line, SIGN_X, SIGN_Y + 3.5f);
+        ink_move_to(line, sx - 3.5f, sy);
+        ink_line_to(line, sx + 3.5f, sy);
+        ink_move_to(line, sx, sy - 3.5f);
+        ink_line_to(line, sx, sy + 3.5f);
     }
     ink_clear_path(p);
     ink_stroke(p, line, 1.6f, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
@@ -142,9 +157,10 @@ static const float ibeam_edge[][2] = {
 
 static void polygon(ink_path *p, const float (*pts)[2], int n)
 {
-    ink_move_to(p, pts[0][0], pts[0][1]);
+    float k = pointer_k;
+    ink_move_to(p, pts[0][0] * k, pts[0][1] * k);
     for (int i = 1; i < n; i++)
-        ink_line_to(p, pts[i][0], pts[i][1]);
+        ink_line_to(p, pts[i][0] * k, pts[i][1] * k);
     ink_close(p);
 }
 
@@ -188,8 +204,9 @@ static bool make_pointer(void)
         }
         pointer_pixels[i] = out;
     }
-    int err = beam ? gs_screen_pointer(pointer_pixels, (u32)(IBEAM_X * scale), (u32)(IBEAM_Y * scale))
-                   : gs_screen_pointer(pointer_pixels, (u32)(TIP_X * scale), (u32)(TIP_Y * scale));
+    float k = pointer_k * (float)scale;
+    int err = beam ? gs_screen_pointer(pointer_pixels, (u32)(IBEAM_X * k), (u32)(IBEAM_Y * k))
+                   : gs_screen_pointer(pointer_pixels, (u32)(TIP_X * k), (u32)(TIP_Y * k));
     pointer_shown = !err;
     if (err) {
         printf(C_RED "  [windowserver] can't show the pointer: %s" C_RESET "\n", gs_error_text(err));
@@ -1171,7 +1188,15 @@ static bool read_settings(void)
     i64 minutes = gs_settings_number(s, GS_SET_SAVER_AFTER, GS_DEFAULT_SAVER_AFTER);
     bool times = gs_settings_on(s, GS_SET_FRAME_TIMES, false);
     bool gpu = gs_settings_on(s, GS_SET_DRAW_WITH_GPU, true);
+    char size[16];
+    gs_settings_text(s, GS_SET_POINTER_SIZE, size, sizeof(size), "normal");
     gs_settings_close(s);
+    float k = strcasecmp(size, "large") == 0 ? POINTER_LARGE : 1.0f;
+    if (k != pointer_k) {
+        pointer_k = k;
+        if (pointer_shown)
+            make_pointer();
+    }
     if (strcmp(picture, GS_NONE) == 0)
         picture[0] = '\0';
     if (strcmp(saver_name, GS_NONE) == 0 || strchr(saver_name, '/'))

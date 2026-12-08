@@ -84,7 +84,7 @@ void kmain(void)
 
     if (random_seed())
         ok("Hardware entropy");
-    screen_start();
+    screen_find();
     gpu_start();
     sound_start();
 
@@ -101,6 +101,7 @@ void kmain(void)
     kprintf("  " C_GREEN "ok" C_RESET "  Heartbeat: %u ticks a second\n", TICKS_PER_SECOND);
 
     files_start();
+    screen_start();                    /* at the screen size setting, now the disk is there */
     if (files_mounted())
         task_create("Session", session_task);
     kprintf("\n");

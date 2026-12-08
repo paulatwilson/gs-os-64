@@ -103,6 +103,7 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
 #define GS_SET_SAVER_AFTER     "screen saver after"
 #define GS_SET_FRAME_TIMES     "frame times"
 #define GS_SET_DRAW_WITH_GPU   "draw with gpu"
+#define GS_SET_POINTER_SIZE    "pointer size"    /* normal or large (the window server) */
 /* With no line: these (5 minutes is Paul's choice, 7 Dec 2026; the picture
  * and saver are placeholders until he picks). "None" turns either off. */
 #define GS_DEFAULT_DESKTOP_PICTURE "Ribbon"
@@ -117,11 +118,16 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
  *
  *     computer name = Paul's Pi
  *     keyboard = British (Mac)      a layout in System/Keyboards (keyboard.h)
+ *     screen size = 2K              1080p, 2K or 4K: the kernel reads it at
+ *                                   start-up (kernel/core/screen.c); with none,
+ *                                   the display's own size. The screensize
+ *                                   command and System Settings' Display set it
  *
  * Open it with gs_settings_open_system (NULL only if memory ran out). */
 #define GS_SYSTEM_SETTINGS_FOLDER  "System/Settings"
 #define GS_SET_COMPUTER_NAME "computer name"
 #define GS_SET_KEYBOARD      "keyboard"
+#define GS_SET_SCREEN_SIZE   "screen size"
 #define GS_COMPUTER_NAME_MAX 32           /* bytes, with the 0 */
 /* -RUD- -RU-- -R---: the system; admins; everyone. */
 #define GS_SYSTEM_SETTINGS_ACCESS \

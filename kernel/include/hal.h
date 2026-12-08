@@ -22,6 +22,11 @@ bool hal_exchange_init(void);
 int hal_exchange_getc(void);
 bool hal_exchange_putc(u8 byte);
 
+/* A word the machine was started with, by name, or false if there's
+ * none. QEMU: -fw_cfg name=opt/gsos/NAME,string=VALUE (the Makefile's
+ * dots-per-point, say). */
+bool hal_config_text(const char *name, char *out, u32 size);
+
 /* Clock: seconds since 1 Jan 1970 */
 u64  hal_rtc_seconds(void);
 

@@ -229,6 +229,7 @@ enum {
 /* Where the last Ctrl-T came from (GS_CALL_WAIT_HOTKEY's answer). */
 #define GS_HOTKEY_SERIAL    1          /* the serial line */
 #define GS_HOTKEY_SCREEN    2          /* typed by the window server (a key on the screen) */
+#define GS_HOTKEY_TERMINAL  3          /* typed into a shell's window (GS/Term): terminal mode */
 #define GS_KEY_NEXT_SHELL   0x0e       /* Ctrl-N, until the Pi keyboard brings Ctrl-Tab */
 #define GS_KEY_NEW_SHELL    0x05       /* Ctrl-E */
 
@@ -656,7 +657,7 @@ struct gs_screen_info {      /* for GS_SCREEN_OPEN */
     u64  pixels;             /* the program's address of the top-left dot */
     u32  width, height;      /* in dots */
     u32  row_bytes;          /* from the start of one row to the next */
-    u32  scale;              /* dots per point: 1 at 720p and 1080p, 2 at 4K */
+    u32  scale;              /* dots per point: what the machine says (2 on a Mac), else 2 from 2560 by 1440 up */
 };
 
 struct gs_share_info {       /* for GS_SHARE_MAKE and GS_SHARE_OPEN */

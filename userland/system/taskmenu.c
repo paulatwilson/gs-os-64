@@ -17,10 +17,11 @@
  * 101): the same program, packaged as System/Utilities/Control Panel/
  * Task Manager, opened in a window of its own. Login starts the waiting
  * one with --desktop in a Desktop session; then the system key and T
- * (the window server types Ctrl-T for it; a GS Term window on the
- * desktop keeps Ctrl-T to itself) opens the Task Manager window, or brings it forward, instead of
+ * (the window server types Ctrl-T for it) opens the Task Manager window, or brings it forward, instead of
  * popping up over a console nobody sees. Ctrl-T on the serial line still
- * pops up the text menu there (the kernel says where each came from). */
+ * pops up the text menu there, and Ctrl-T in a GS/Term window pops it up
+ * inside that window: a terminal is terminal mode (Paul, 8 Dec 2026).
+ * The kernel says where each came from. */
 
 #include "toolbox.h"
 #include "gsterm.h"

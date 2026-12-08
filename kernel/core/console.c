@@ -414,6 +414,11 @@ i64 console_write(const u8 *buf, u64 len)
             if (focus_mine()) {                     /* the task menu: screen only */
                 for (u64 i = 0; i < n; i++)
                     put((char)chunk[i]);
+                /* The front shell in a GS/Term window (CLI mode): into
+                 * its window copy too, so it shows there, on the second
+                 * screen GS/Term keeps for it (Paul, 8 Dec 2026). */
+                if (windowed(front))
+                    win_puts(&cons[front], front, chunk, n);
                 irq_restore(flags);
                 break;
             }
@@ -620,7 +625,7 @@ void console_release_for(int id)
  * and is picked out by size_reply_take. */
 static i64 size_query(void)
 {
-    int c = my_console();
+    int c = focus_mine() ? front : my_console();   /* the task menu: the front shell's size */
     u64 wf = irq_save();
     if (windowed(c)) {                 /* its window's size: nothing to ask */
         i64 r = ((i64)cons[c].win_rows << 16) | cons[c].win_cols;
@@ -992,7 +997,12 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
             if (to < 0)
                 key_byte(keys[i], GS_HOTKEY_SCREEN);
             else if (keys[i] == GS_KEY_TASK_MENU) {
-                hotkey_from = GS_HOTKEY_SCREEN;
+                /* A shell's window: the text menu, there. It draws on
+                 * the front shell, so this one comes to the front (on
+                 * the desktop it may not be, Paul, 8 Dec 2026). */
+                if (!focus_held())
+                    set_front(to);
+                hotkey_from = GS_HOTKEY_TERMINAL;
                 hotkey_count++;
             }
             else if (keys[i] == GS_KEY_NEW_SHELL)

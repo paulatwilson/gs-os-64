@@ -5,10 +5,13 @@
  *                the login screen (System/Pictures/People)
  *   Desktop      the desktop picture (System/Pictures/Desktop), the screen
  *                saver (System/Screen Savers) and how long before it starts;
- *                the window server is told at once (WINDOWSERVER_SETTINGS)
+ *                the window server is told once saved (WINDOWSERVER_SETTINGS)
+ *   Display      the computer's screen size: 1080p, 2K or 4K, for everyone,
+ *                from the next restart. Saving it runs addo screensize, so
+ *                an admin's password is asked for (screensize.c)
  *   Graphics     Draw with the GPU (greyed with no GPU; asks before turning
  *                it off) and Show Frame Times on the menu bar; the window
- *                server is told at once too
+ *                server is told once saved too
  *   Startup      Start Mode: CLI or GUI (the desktop)
  *   File Colours the colour each file type shows in, in cat
  *   Apps         who may run each app (run lists, runlist.h)
@@ -36,14 +39,16 @@
 #include "runlist.h"
 #include "accounts.h"
 #include "windowserver.h"
+#include <string.h>
 
 #define SIDEBAR_COLS 18
 #define PANEL_COL    (SIDEBAR_COLS + 4)
 #define PANEL_COLS   46
 
-enum { PANEL_APPEARANCE, PANEL_DESKTOP, PANEL_GRAPHICS, PANEL_STARTUP, PANEL_FILES, PANEL_APPS, PANELS };
-static const char *const panel_names[PANELS] = { "Appearance", "Desktop", "Graphics", "Startup",
-                                                 "File Colours", "Apps" };
+enum { PANEL_APPEARANCE, PANEL_DESKTOP, PANEL_DISPLAY, PANEL_GRAPHICS, PANEL_STARTUP, PANEL_FILES,
+       PANEL_APPS, PANELS };
+static const char *const panel_names[PANELS] = { "Appearance", "Desktop", "Display", "Graphics",
+                                                 "Startup", "File Colours", "Apps" };
 #define WINDOW_ROWS 17
 
 static gs_settings *cfg;
@@ -60,9 +65,10 @@ static tb_control *panel_first[PANELS];     /* where Tab or Return lands */
 static int shown = -1;
 
 static tb_control *colour_radio, *preview, *picture_popup;
-static tb_control *mode_radio, *mode_note;
+static tb_control *mode_radio;
 static tb_control *backdrop_popup, *saver_popup, *after_popup, *try_button;
 static tb_control *gpu_check, *times_check;
+static tb_control *size_radio, *pointer_radio;
 static tb_control *types_list, *type_colour_radio, *defaults_button;
 static tb_control *apps_list, *apps_status, *runs_list, *remove_button, *open_button, *owner_button;
 static tb_control *people_popup, *add_person_button, *groups_popup, *add_group_button;
@@ -216,6 +222,69 @@ static bool has_gpu(void)
     return gs_gpu_info(&g) == GS_OK && g.kind == GS_GPU_VIRGL;
 }
 
+/* ---- Display: the computer's screen size ---- */
+
+static const char *const screen_sizes[] = { "1080p", "2K", "4K" };
+static const u32 screen_widths[] = { 1920, 2560, 3840 };
+#define SCREEN_SIZES 3
+static int saved_size = -1;              /* the setting's choice, -1 for none */
+
+static void build_display(void)
+{
+    int p = PANEL_DISPLAY;
+    label(p, 1, "Display", TB_WHITE);
+    label(p, 3, "Screen Size", 0);
+    size_radio = add(p, tb_new_radio(win, 4, PANEL_COL,
+                                     "1080p: 1920 by 1080|2K: 2560 by 1440|4K: 3840 by 2160",
+                                     TB_RADIO_DOWN));
+    label(p, 7, "More room; everything stays as sharp.", TB_GREY);
+    label(p, 8, "For everyone, from the next restart.", TB_GREY);
+    label(p, 9, "Saving it asks for an admin's password.", TB_GREY);
+
+    label(p, 11, "Pointer Size", 0);
+    pointer_radio = add(p, tb_new_radio(win, 12, PANEL_COL, "Normal|Large", TB_RADIO_DOWN));
+    char ps[16];
+    gs_settings_text(cfg, GS_SET_POINTER_SIZE, ps, sizeof(ps), "normal");
+    tb_set_value(pointer_radio, strcasecmp(ps, "large") == 0 ? 1 : 0);
+    label(p, 14, "Yours alone.", TB_GREY);
+
+    /* The setting, or with none the size the screen is now. */
+    gs_settings *sys = gs_settings_open_system();
+    char now[16] = "";
+    if (sys) {
+        gs_settings_text(sys, GS_SET_SCREEN_SIZE, now, sizeof(now), "");
+        gs_settings_close(sys);
+    }
+    int shown_size = 1;
+    struct gs_screen_info screen;
+    for (int i = 0; i < SCREEN_SIZES; i++)
+        if (strcasecmp(now, screen_sizes[i]) == 0)
+            saved_size = shown_size = i;
+    if (saved_size < 0 && gs_display_size(&screen) == GS_OK)
+        for (int i = 0; i < SCREEN_SIZES; i++)
+            if (screen.width == screen_widths[i])
+                saved_size = shown_size = i;
+    tb_set_value(size_radio, shown_size);
+    if (gs_display_size(&screen) != GS_OK)
+        tb_enable(size_radio, false);
+    panel_first[p] = size_radio;
+}
+
+/* Run addo screensize: the system's password box asks, as admin. True
+ * if it was changed. */
+static bool save_screen_size(int pick)
+{
+    struct gs_volume_info vol;
+    char path[400];
+    if (gs_volume(&vol) != GS_OK)
+        return false;
+    snprintf(path, sizeof(path), "/%s/System/Commands/addo", vol.name);
+    char *args[] = { "addo", "--reason", "System Settings wants to change the screen size.",
+                     "screensize", (char *)screen_sizes[pick], NULL };
+    int id = gs_spawn(path, 5, args);
+    return id >= 0 && gs_wait(id) == 0;
+}
+
 static void build_graphics(void)
 {
     int p = PANEL_GRAPHICS;
@@ -251,9 +320,6 @@ static void build_startup(bool desktop)
     mode_radio = add(p, tb_new_radio(win, 6, PANEL_COL,
                                      "CLI: the command line|GUI: the desktop", TB_RADIO_DOWN));
     tb_set_value(mode_radio, desktop ? 1 : 0);
-    mode_note = label(p, 9, "The desktop isn't built yet, so you'll", TB_YELLOW);
-    add(p, tb_new_label(win, 10, PANEL_COL, PANEL_COLS, "start in the CLI for now."));
-    tb_set_colour(panel_controls[p][panel_count[p] - 1], TB_YELLOW);
     panel_first[p] = mode_radio;
 }
 
@@ -517,13 +583,10 @@ static bool apps_changed(tb_control *c)
     return true;
 }
 
-/* The preview in the chosen colour; the desktop note only for GUI. */
+/* The preview in the chosen colour. */
 static void update(void)
 {
     tb_set_colour(preview, TB_GREEN + tb_get_value(colour_radio));
-    bool note = shown == PANEL_STARTUP && tb_get_value(mode_radio) == 1;
-    tb_show_control(mode_note, note);
-    tb_show_control(panel_controls[PANEL_STARTUP][panel_count[PANEL_STARTUP] - 1], note);
 }
 
 static void show_panel(int panel)
@@ -575,6 +638,16 @@ static bool save(void)
     if (tell_ws)
         tell_window_server(WINDOWSERVER_SETTINGS);
     tell_ws = false;
+    int pick = tb_get_value(size_radio);
+    if (tb_is_enabled(size_radio) && pick != saved_size) {
+        if (!save_screen_size(pick)) {
+            tb_alert(TB_STOP, "The screen size wasn't changed: it needs an admin's name and password.",
+                     "OK");
+            mark(true);                  /* still to save */
+            return false;
+        }
+        saved_size = pick;
+    }
     mark(false);
     return true;
 }
@@ -632,6 +705,14 @@ static void changed(tb_control *c)
         return;
     } else if (c == try_button) {
         tell_window_server(WINDOWSERVER_SAVER_NOW);
+        return;
+    } else if (c == size_radio) {
+        mark(true);
+        return;
+    } else if (c == pointer_radio) {
+        gs_settings_set_text(cfg, GS_SET_POINTER_SIZE, tb_get_value(c) == 1 ? "large" : "normal");
+        tell_ws = true;
+        mark(true);
         return;
     } else if (c == mode_radio)
         gs_settings_set_text(cfg, GS_SET_START_IN, tb_get_value(c) == 1 ? "desktop" : "cli");
@@ -703,6 +784,7 @@ int main(void)
     make_window();
     build_appearance(colour);
     build_desktop();
+    build_display();
     build_graphics();
     build_startup(strcmp(mode, "desktop") == 0);
     build_file_colours();
