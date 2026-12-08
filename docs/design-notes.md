@@ -461,6 +461,7 @@ The filesystem is a modern successor to the ProDOS volume format.
 - Types follow GS/OS style (see File types below)
 - All applications, text or graphical, come as a self-contained package: everything they need is inside, nothing to install, and deleting the package removes the app
 - A package is a folder with the file type APP; the Finder shows it as one app
+- A folder's type is set when it's made, as a file's is (8 Dec 2026, Paul's choice): `gs_create_folder_type(path, "APP")`, or `gs_create_folder` for DIR. The kernel checks the same rule on making and on set-type: a folder is DIR or APP, a file never is. Putting a package together (folder, `package.info`, program) is libgs's job, `gs_make_package` (`package.h`), not the kernel's: the kernel gives the pieces and does no orchestration
 - Running the folder runs the app: a file inside holds the instructions, such as which binary to start
 - The instructions file is `package.info`, and it is hidden. It follows the settings standard (type INI): `binary`, `name`, `aliases`, `id` (16 random hex digits, made once) and `maker`; see `docs/names-spec.md`. Built 5 Dec 2026 (names step 2): the kernel reads the whole file for a `binary = name` line (any capitals, spaces optional, `#` comments); the program must be a BIN inside the package, so a `/` in the name is refused. The old `binary:` form is no longer read; `mkvol app` turns it into the new one
 - Each package carries its own icon: a hidden SVG file called `Icon` at its top, 64 by 64 units, in the shapes Ink can read. Apps without one show `System/Icons/App`. Full rules in `docs/names-spec.md` (Icon)
@@ -656,6 +657,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 - **TNKR** (`.tnkr`): a Tinker program. **TNKL** (`.tnkl`): a Tinker library, a "Tinkle file" (Paul's name), added to `disk/file-types.txt` with step 3. Both plain text. The ending is only for files made on other computers; `mkvol add` and the kernel type them from it (docs/tinker-spec.md, "File types").
 - `tinker FILE` goes by the type, never the name: TNKL is read as a library (only imports, functions, types and consts), TNKR as a program, and anything else is refused.
+- `tinker FILE` builds a program into `Home/Apps/NAME`, an APP package made with `gs_make_package`, so typing its name runs it (step 5, Paul's choice).
 - Imports are found the same way (step 4): `import { hurt } from "Player";` looks for a file called `Player` in the importing file's folder, then `Home/Libraries`, then `/Libraries` on the startup drive, and it must be TNKL. Tinker's built-in functions are declared in `System/Commands/tinker/Libraries/Tinker`, inside the command's own package.
 
 ## Build plan

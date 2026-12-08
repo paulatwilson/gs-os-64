@@ -111,3 +111,9 @@ Two bugs Paul found: every folder opened in the same window, and windows didn't 
 - **Window server fixes:** the desktop layer no longer counts as a program's first window (so Scout's windows were never put back); and a window put back at a smaller size now goes exactly where it was left (it was pushed left while it still had its first, bigger size).
 - Changed: `apps/scout.c`, `system/windowserver.c`, `lib/windowserver.c`, `include/windowserver.h`, `toolbox/window.c`, `toolbox/graphics.c`, `toolbox/tb_private.h`, `include/toolbox.h`.
 - Tested in QEMU (hvf, a fresh test disk, 2560 by 1440): Home then Documents from the desktop, two windows; Documents set to As Icons, made smaller and moved; both closed; after a restart and a new login both came back where and how they were left, Documents as icons. Double-clicking Documents inside Home brought the open Documents window forward, with no second copy. Up a Folder and Backspace in Home opened Users. Text Scout (`scout` on the serial shell) went into System in its one window and quit. Not run: the 27 Toolbox text checks (text code untouched: one new field and one call that text ignores).
+
+## Network and Local Host drag and drop (built 8 Dec 2026)
+
+- Drag a file from a network or Local Host window onto the desktop or any GS/OS folder: it's copied there.
+- Drag a GS/OS file into a network folder: it's copied there, if the server lets you write.
+- Files only; always a copy; not the Bin or apps. See docs/network-spec.md, "Drag and drop".

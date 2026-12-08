@@ -567,6 +567,21 @@ static i64 sys_info_open(struct process *p, u64 fd, u64 info_u, u64 path_u)
     return err;
 }
 
+/* A type code: 1 to 5 capital letters and digits. A folder's is DIR or
+ * APP (a package); a file's never is. The same rule for making an item
+ * and for changing its type. */
+static bool type_ok(const char *type, bool folder)
+{
+    usize len = strlen(type);
+    if (len == 0 || len > 5)
+        return false;
+    for (usize i = 0; i < len; i++)
+        if (!((type[i] >= 'A' && type[i] <= 'Z') || (type[i] >= '0' && type[i] <= '9')))
+            return false;
+    bool folder_type = !memcmp(type, "DIR", 4) || !memcmp(type, "APP", 4);
+    return folder == folder_type;
+}
+
 static i64 sys_create(struct process *p, u64 path_u, u64 type_u, u64 is_folder)
 {
     char path[PATH_LEN], type[8] = "";
@@ -575,8 +590,10 @@ static i64 sys_create(struct process *p, u64 path_u, u64 type_u, u64 is_folder)
         return err;
     if (type_u && (err = copy_string_in(p, type, type_u, sizeof(type))))
         return err;
-    if (!is_folder && !type[0])
-        strlcpy(type, "TXT", sizeof(type));     /* folders default to DIR */
+    if (!type[0])
+        strlcpy(type, is_folder ? "DIR" : "TXT", sizeof(type));
+    if (!type_ok(type, is_folder))
+        return GS_ERR_BAD_NAME;
 
     struct gsfs *fs = files_lock();
     struct gsfs_node folder, n;
@@ -801,14 +818,8 @@ static i64 sys_set_type(struct process *p, u64 path_u, u64 type_u)
         return err;
     if ((err = copy_string_in(p, type, type_u, sizeof(type))))
         return err;
-    usize len = strlen(type);
-    if (len == 0 || len > 5)
-        return GS_ERR_BAD_NAME;
-    for (usize i = 0; i < len; i++)
-        if (!((type[i] >= 'A' && type[i] <= 'Z') || (type[i] >= '0' && type[i] <= '9')))
-            return GS_ERR_BAD_NAME;
-    if (!memcmp(type, "DIR", 4) || !memcmp(type, "APP", 4))
-        return GS_ERR_BAD_NAME;          /* folder types */
+    if (!type_ok(type, false))
+        return GS_ERR_BAD_NAME;          /* folders keep DIR or APP */
     struct gsfs *fs = files_lock();
     struct gsfs_node n;
     if (!(err = checked_lookup(p, fs, path, GS_PERM_UPDATE, &n))) {

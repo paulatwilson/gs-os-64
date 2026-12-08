@@ -228,6 +228,7 @@ void a64_cmp(struct a64 *a, int rn, int rm)          { a64_subs(a, A64_XZR, rn, 
 void a64_neg(struct a64 *a, int rd, int rm)          { a64_sub(a, rd, A64_XZR, rm); }
 void a64_mul(struct a64 *a, int rd, int rn, int rm)  { a64_word(a, 0x9B007C00 | reg(a, rm) << 16 | reg(a, rn) << 5 | reg(a, rd)); }
 void a64_sdiv(struct a64 *a, int rd, int rn, int rm) { three(a, 0x9AC00C00, rd, rn, rm); }
+void a64_smulh(struct a64 *a, int rd, int rn, int rm) { a64_word(a, 0x9B407C00 | reg(a, rm) << 16 | reg(a, rn) << 5 | reg(a, rd)); }
 void a64_udiv(struct a64 *a, int rd, int rn, int rm) { three(a, 0x9AC00800, rd, rn, rm); }
 
 void a64_msub(struct a64 *a, int rd, int rn, int rm, int ra)

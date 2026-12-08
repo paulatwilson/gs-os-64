@@ -8,6 +8,7 @@
 #include "gs_smb.h"
 #include "gs_find.h"
 #include <string.h>
+#include <strings.h>
 #include "ink.h"
 #include "names.h"
 #include "settings.h"
@@ -1805,7 +1806,58 @@ static int open_desktop_icon(struct scout *s, tb_control *control, int row)
  * always moves. A name already there asks Replace or Stop; a copy into
  * its own folder is "name copy" (Paul's answers, 6 Dec 2026). */
 
-enum { DROP_NONE, DROP_FOLDER, DROP_BIN, DROP_APP };
+enum { DROP_NONE, DROP_FOLDER, DROP_BIN, DROP_APP, DROP_NET };
+
+/* Network and Local Host files in a drag (docs/network-spec.md, "Drag
+ * and drop"). They aren't GS/OS paths, so nothing can take them for one:
+ * "smb://server/Share/Notes/a.txt" and "host:folder/a.txt". A folder
+ * ends with "/" (files only for now, Paul 8 Dec 2026: a folder says no). */
+#define NET_DRAG  "smb://"
+#define HOST_DRAG "host:"
+
+static bool far_path(const char *path)
+{
+    return !strncmp(path, NET_DRAG, strlen(NET_DRAG)) ||
+           !strncmp(path, HOST_DRAG, strlen(HOST_DRAG));
+}
+
+static bool far_item_path(const struct scout *s, const struct browser *b,
+                          const struct scout_item *item, char path[SCOUT_PATH])
+{
+    const char *end = item->info.flags & GS_FLAG_FOLDER ? "/" : "";
+    int n;
+    if (b->net_view && s->net)
+        n = snprintf(path, SCOUT_PATH, NET_DRAG "%s/%s/%s%s", s->net->where.server,
+                     b->net_folder, item->info.name, end);
+    else if (b->host_view)
+        n = snprintf(path, SCOUT_PATH, HOST_DRAG "%s%s%s%s", b->host_folder,
+                     *b->host_folder ? "/" : "", item->info.name, end);
+    else
+        return false;
+    return n > 0 && n < SCOUT_PATH;
+}
+
+/* A network file from the share Scout is signed in to: the path inside
+ * the server ("Share/Notes/a.txt"); NULL if it's another server's. */
+static const char *net_drag_path(const struct scout *s, const char *path)
+{
+    if (!s->net || strncmp(path, NET_DRAG, strlen(NET_DRAG)))
+        return NULL;
+    path += strlen(NET_DRAG);
+    usize n = strlen(s->net->where.server);
+    if (strncmp(path, s->net->where.server, n) || path[n] != '/')
+        return NULL;
+    return path + n + 1;
+}
+
+/* Can this network or Local Host file be copied into GS/OS? */
+static bool far_file_ok(const struct scout *s, const char *path)
+{
+    usize n = strlen(path);
+    if (!n || path[n - 1] == '/')
+        return false;                       /* a folder: later */
+    return !strncmp(path, HOST_DRAG, strlen(HOST_DRAG)) || net_drag_path(s, path);
+}
 
 static bool is_app(const struct gs_file_info *info)
 {
@@ -1847,8 +1899,21 @@ static int drop_target(struct scout *s, const tb_event *e, char folder[SCOUT_PAT
     struct browser *b = browser_of(s, e->window);
     if (b) {
         s->b = b;
-        if (remote(s->b))
-            return DROP_NONE;
+        if (remote(s->b)) {
+            /* Only a network folder (not Local Host, which has no "put",
+             * nor the servers or the shares): there, or a folder row. */
+            if (!s->b->net_view || !*s->b->net_folder || !s->net)
+                return DROP_NONE;
+            const char *name = NULL;
+            if (e->control == s->b->list && e->item >= 0 && e->item < s->b->count &&
+                takes_drops(&s->b->items[e->item].info)) {
+                name = s->b->items[e->item].info.name;
+                *light = e->item;
+            }
+            int n = name ? snprintf(folder, SCOUT_PATH, "%s/%s", s->b->net_folder, name) :
+                           snprintf(folder, SCOUT_PATH, "%s", s->b->net_folder);
+            return n > 0 && n < SCOUT_PATH ? DROP_NET : DROP_NONE;
+        }
         if (e->control == s->b->list && e->item >= 0 && e->item < s->b->count &&
             takes_drops(&s->b->items[e->item].info)) {
             const struct scout_item *item = &s->b->items[e->item];
@@ -1924,6 +1989,27 @@ static int drag_rule(struct scout *s, int kind, const char *folder, bool flip,
 {
     if (kind == DROP_NONE)
         return TB_DRAG_NO;
+    /* Into a network folder: GS/OS files only, always a copy. Network to
+     * network is for later (Paul, 8 Dec 2026). */
+    if (kind == DROP_NET) {
+        for (int i = 0; i < count; i++) {
+            struct gs_file_info info;
+            if (far_path(paths[i]) || gs_info(paths[i], &info) != GS_OK ||
+                (info.flags & GS_FLAG_FOLDER))
+                return TB_DRAG_NO;
+        }
+        return TB_DRAG_COPY;
+    }
+    /* Out of a network or Local Host window: copied into a GS/OS folder.
+     * Not to the Bin, nor opened in an app (Paul, 8 Dec 2026: not yet). */
+    if (count > 0 && far_path(paths[0])) {
+        if (kind != DROP_FOLDER)
+            return TB_DRAG_NO;
+        for (int i = 0; i < count; i++)
+            if (!far_file_ok(s, paths[i]))
+                return TB_DRAG_NO;
+        return TB_DRAG_COPY;
+    }
     if (kind == DROP_APP)                   /* `folder` is the app */
         return app_opens(folder, count, paths) ? TB_DRAG_OPEN : TB_DRAG_NO;
     char bin[SCOUT_PATH];
@@ -1953,7 +2039,10 @@ static void start_drag(struct scout *s, tb_control *list)
         return;
     int rows = s->b && list == s->b->list ? s->b->count : list == s->desktop_icons ?
                DESKTOP_PLACES + s->desktop_items.count : 0;
-    if (!rows || (s->b && list == s->b->list && remote(s->b)))
+    /* From a network or Local Host window: its files, copied in at the
+     * drop. Not the servers or the shares. */
+    bool far = s->b && list == s->b->list && remote(s->b);
+    if (!rows || (far && (s->b->servers_view || (s->b->net_view && (!*s->b->net_folder || !s->net)))))
         return;
     char (*buf)[SCOUT_PATH] = malloc((usize)rows * SCOUT_PATH);
     const char **paths = malloc((usize)rows * sizeof(*paths));
@@ -1964,6 +2053,14 @@ static void start_drag(struct scout *s, tb_control *list)
             continue;
         const struct scout_item *item;
         const char *folder;
+        if (far) {
+            if (!far_item_path(s, s->b, &s->b->items[row], buf[n]))
+                continue;
+            memset(ids[n], 0, 16);          /* no GS/OS file */
+            paths[n] = buf[n];
+            n++;
+            continue;
+        }
         if (s->b && list == s->b->list) {
             item = &s->b->items[row];
             folder = item_folder(s, item);
@@ -2212,6 +2309,150 @@ static void open_in_app(const char *app, int count, const char *const *paths)
     }
 }
 
+static void show_net_error(struct scout *s, const char *action);
+
+/* A network or Local Host file dropped on a GS/OS folder: copied there.
+ * A name already there asks Replace or Stop. Each copy is made beside
+ * it first and replaces the old one only when it's all there. Returns
+ * false to stop the rest. */
+static bool fetch_one(struct scout *s, const char *folder, const char *source)
+{
+    char dest[SCOUT_PATH], message[SCOUT_PATH + 80];
+    const char *inside = net_drag_path(s, source);
+    const char *name = path_name(inside ? inside : source + strlen(HOST_DRAG));
+    struct gs_file_info there;
+    if (!child_path(folder, name, dest)) {
+        snprintf(message, sizeof(message), "Couldn't copy \"%s\"", name);
+        show_error(message, GS_ERR_BAD_NAME);
+        return false;
+    }
+    int err = gs_entry_info(dest, &there);
+    if (err == GS_OK) {
+        snprintf(message, sizeof(message),
+                 "\"%s\" is already in \"%s\". Replace it?", name, path_name(folder));
+        if (tb_alert(TB_CAUTION, message, "Replace|Stop") != 0)
+            return false;
+        if (there.flags & (GS_FLAG_FOLDER | GS_FLAG_JUMPLINK))
+            err = remove_item(dest);        /* a file replaces it whole */
+        else
+            err = GS_OK;
+    } else if (err == GS_ERR_NOT_FOUND) {
+        err = GS_OK;
+    }
+    if (err != GS_OK) {
+        snprintf(message, sizeof(message), "Couldn't replace \"%s\"", name);
+        show_error(message, err);
+        return false;
+    }
+    if (inside) {
+        char share[256];
+        const char *in_share;
+        net_split(inside, share, &in_share);
+        struct smb2_context *smb2 = net_share(s->net, share);
+        err = smb2 ? gs_smb_get(smb2, in_share, dest, NULL, NULL, s->net->why) : GS_ERR_IO;
+        if (smb2 && err == GS_ERR_IO)
+            net_drop(s->net, share);
+        if (err) {
+            snprintf(message, sizeof(message), "Couldn't copy \"%s\"", name);
+            show_net_error(s, message);
+            return false;
+        }
+        return true;
+    }
+    /* Local Host: host_get won't write over a file, so into name.part,
+     * then in place of the old one (as gs_smb_get does). */
+    char host_folder[HOST_PATH_LIMIT], part[SCOUT_PATH];
+    strlcpy(host_folder, source + strlen(HOST_DRAG), sizeof(host_folder));
+    char *slash = strrchr(host_folder, '/');
+    if (slash)
+        *slash = 0;
+    else
+        host_folder[0] = 0;
+    if (snprintf(part, sizeof(part), "%s.part", dest) >= (int)sizeof(part)) {
+        err = GS_ERR_BAD_NAME;
+    } else {
+        gs_delete(part);                    /* one left by an earlier copy */
+        err = host_get(host_folder, name, part);
+        if (err == GS_OK && gs_info(dest, &there) == GS_OK)
+            err = gs_delete(dest);
+        if (err == GS_OK)
+            err = gs_rename(part, dest);
+        if (err != GS_OK)
+            gs_delete(part);
+    }
+    if (err == HOST_ERROR_REPORTED) {
+        snprintf(message, sizeof(message), "Couldn't read \"%s\" on the Mac.", name);
+        tb_alert(TB_STOP, message, "OK");
+        return false;
+    }
+    if (err != GS_OK) {
+        snprintf(message, sizeof(message), "Couldn't copy \"%s\"", name);
+        show_error(message, err);
+        return false;
+    }
+    return true;
+}
+
+/* GS/OS files dropped on a network folder ("Share/Notes"): copied
+ * there, if the share lets you write. A name already there asks Replace
+ * or Stop; the server says why if it won't take one, and the rest stop. */
+static void put_on_network(struct scout *s, const char *folder, int count,
+                           const char *const *paths)
+{
+    struct net_listing there = {0};
+    if (net_list(s->net, folder, &there) != GS_OK) {
+        free(there.list.items);
+        show_net_error(s, "Couldn't read the network folder");
+        return;
+    }
+    char share[256], remote[SCOUT_PATH], message[SCOUT_PATH + 80];
+    const char *inside;
+    net_split(folder, share, &inside);
+    for (int i = 0; i < count; i++) {
+        const char *name = path_name(paths[i]);
+        const struct scout_item *clash = NULL;
+        for (int j = 0; j < there.list.count && !clash; j++)
+            if (!strcasecmp(there.list.items[j].info.name, name))   /* as most servers do */
+                clash = &there.list.items[j];
+        if (clash && (clash->info.flags & GS_FLAG_FOLDER)) {
+            snprintf(message, sizeof(message),
+                     "Couldn't copy \"%s\": there's a folder with that name there.", name);
+            tb_alert(TB_STOP, message, "OK");
+            break;
+        }
+        if (clash) {
+            snprintf(message, sizeof(message),
+                     "\"%s\" is already in \"%s\". Replace it?", name, path_name(folder));
+            if (tb_alert(TB_CAUTION, message, "Replace|Stop") != 0)
+                break;
+        }
+        int n = *inside ? snprintf(remote, sizeof(remote), "%s/%s", inside, name) :
+                          snprintf(remote, sizeof(remote), "%s", name);
+        if (n < 0 || n >= (int)sizeof(remote))
+            break;
+        struct smb2_context *smb2 = net_share(s->net, share);
+        int err = smb2 ? gs_smb_put(smb2, paths[i], remote, NULL, NULL, s->net->why) : GS_ERR_IO;
+        if (smb2 && err == GS_ERR_IO)
+            net_drop(s->net, share);
+        if (err) {
+            snprintf(message, sizeof(message), "Couldn't copy \"%s\"", name);
+            show_net_error(s, message);
+            break;
+        }
+    }
+    free(there.list.items);
+    /* Every window showing that folder, or the one dropped into. */
+    struct browser *was = s->b;
+    for (struct browser *b = s->browsers; b; b = b->next) {
+        if (!b->net_view || (strcmp(b->net_folder, folder) && b != was))
+            continue;
+        s->b = b;
+        if (browse_net(s, b->net_folder) == NET_ERROR_REPORTED)
+            show_net_error(s, "Couldn't read the network folder");
+    }
+    s->b = was;
+}
+
 static void take_drop(struct scout *s, const tb_event *e)
 {
     char folder[SCOUT_PATH];
@@ -2245,10 +2486,15 @@ static void take_drop(struct scout *s, const tb_event *e)
             s->place_x = e->x;
             s->place_y = e->y;
         }
-        for (int i = 0; i < count; i++)
-            if (!drop_one(s, kind, folder, how, paths[i]))
-                break;
-        refresh_views(s);
+        if (kind == DROP_NET) {
+            put_on_network(s, folder, count, paths);
+        } else {
+            for (int i = 0; i < count; i++)
+                if (!(far_path(paths[i]) ? fetch_one(s, folder, paths[i]) :
+                      drop_one(s, kind, folder, how, paths[i])))
+                    break;
+            refresh_views(s);
+        }
     }
     free(buf);
     free(paths);

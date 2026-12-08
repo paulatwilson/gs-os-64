@@ -1,0 +1,848 @@
+/* Making code from checked Tinker: see gen.h and docs/tinker-spec.md, step 5.
+ *
+ * A function's frame (fp points at its bottom):
+ *
+ *   fp + frame + 8   the caller's lr   } saved by the first instruction
+ *   fp + frame       the caller's fp   }
+ *   fp + 0 ...       this function's variables, 8 bytes each
+ *
+ * Values pushed while working something out go below, at sp, 16 bytes
+ * each (sp must stay a multiple of 16). x0 to x7 carry inputs and
+ * results; x16 and x17 are scratch. Nothing is kept in a register across
+ * a call, so a call never needs to save anything. */
+
+#include "gen.h"
+#include "a64.h"
+#include "runtime/runtime.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Where values go between functions: x0 to x7 (the ARM64 C rule). */
+#define MAX_REGISTERS 8
+
+struct fixup {
+    usize at;               /* instruction number */
+    u32 kind;
+    const char *symbol;
+    i64 addend;
+};
+
+struct stop {
+    int label;
+    usize file;             /* the file's name, in the read-only data */
+    u32 line;
+    int why;
+};
+
+struct loop {
+    int breaks, continues;
+};
+
+struct gen {
+    struct a64 a;
+    struct tk_gen *out;
+    usize error_room;
+    bool out_of_memory;
+    const char *file_name;
+    usize file_name_at;     /* its C string in the read-only data */
+
+    u8 *data;               /* read-only data: strings, file names */
+    usize data_len, data_room;
+    usize globals;          /* bytes of globals so far */
+
+    struct fixup *fixups;
+    usize fixup_count, fixup_room;
+    struct stop *stops;
+    usize stop_count, stop_room;
+
+    /* The function being made */
+    i64 frame;              /* bytes of variables so far */
+    int ret;
+    usize frame_at[2];      /* the instructions that make and drop the frame */
+    struct loop *loops;
+    usize loop_count, loop_room;
+    bool top;               /* at the top of a file: variables are globals */
+};
+
+/* Growing arrays */
+
+static bool grow(struct gen *g, void **items, usize *room, usize need, usize size)
+{
+    if (need <= *room)
+        return true;
+    usize n = *room ? *room * 2 : 16;
+    while (n < need)
+        n *= 2;
+    void *p = realloc(*items, n * size);
+    if (!p) {
+        g->out_of_memory = true;
+        return false;
+    }
+    *items = p;
+    *room = n;
+    return true;
+}
+
+/* Messages */
+
+static void later(struct gen *g, const struct tk_node *at, const char *fmt, ...)
+{
+    struct tk_gen *o = g->out;
+    if (!grow(g, (void **)&o->errors, &g->error_room, o->error_count + 1, sizeof(*o->errors)))
+        return;
+    va_list ap, again;
+    va_start(ap, fmt);
+    va_copy(again, ap);
+    int n = vsnprintf(NULL, 0, fmt, ap);
+    char *text = malloc((usize)n + 1);
+    if (text)
+        vsnprintf(text, (usize)n + 1, fmt, again);
+    va_end(again);
+    va_end(ap);
+    if (!text) {
+        g->out_of_memory = true;
+        return;
+    }
+    o->errors[o->error_count++] = (struct tk_check_error){ g->file_name, at ? at->line : 1, at ? at->col : 1, text };
+}
+
+/* Types */
+
+static enum tk_type_kind kind_of(const struct tk_node *n)
+{
+    return n && n->type ? tk_type_real(n->type)->kind : T_BAD;
+}
+
+static bool is_text(enum tk_type_kind k)
+{
+    return k == T_STRING || k == T_TEXT;
+}
+
+/* Can this slice keep a value of this kind in a variable? */
+static bool storable(struct gen *g, const struct tk_node *at, struct tk_type *t)
+{
+    enum tk_type_kind k = tk_type_real(t)->kind;
+    if (k == T_INT || k == T_BOOL)
+        return true;
+    char buf[128];
+    tk_type_name(t, buf, sizeof(buf));
+    later(g, at, "variables holding %s aren't made yet (slice 1 has int and bool)", buf);
+    return false;
+}
+
+/* Read-only data */
+
+static usize add_data(struct gen *g, const void *bytes, usize len, usize align)
+{
+    usize at = (g->data_len + align - 1) & ~(align - 1);
+    if (!grow(g, (void **)&g->data, &g->data_room, at + len, 1))
+        return 0;
+    memset(g->data + g->data_len, 0, at - g->data_len);
+    memcpy(g->data + at, bytes, len);
+    g->data_len = at + len;
+    return at;
+}
+
+/* A string as runtime.h lays it out, never freed (count -1). */
+static usize add_string(struct gen *g, const char *text, usize len)
+{
+    i64 head[2] = { -1, (i64)len };
+    usize at = add_data(g, head, sizeof(head), 8);
+    add_data(g, text, len, 1);
+    add_data(g, "", 1, 1);
+    return at;
+}
+
+/* Instructions the linker fills in */
+
+static void fixup(struct gen *g, u32 kind, const char *symbol, i64 addend)
+{
+    if (!grow(g, (void **)&g->fixups, &g->fixup_room, g->fixup_count + 1, sizeof(*g->fixups)))
+        return;
+    g->fixups[g->fixup_count++] = (struct fixup){ a64_here(&g->a), kind, symbol, addend };
+}
+
+/* reg = the address of symbol + addend */
+static void address(struct gen *g, int reg, const char *symbol, i64 addend)
+{
+    fixup(g, LK_ADR_PREL_PG_HI21, symbol, addend);
+    a64_word(&g->a, 0x90000000 | (u32)reg);                     /* adrp reg, symbol */
+    fixup(g, LK_ADD_ABS_LO12_NC, symbol, addend);
+    a64_word(&g->a, 0x91000000 | (u32)reg << 5 | (u32)reg);     /* add reg, reg, :lo12:symbol */
+}
+
+static void call_c(struct gen *g, const char *symbol)
+{
+    fixup(g, LK_CALL26, symbol, 0);
+    a64_word(&g->a, 0x94000000);                                /* bl symbol */
+}
+
+#define DATA "tinker.data"
+#define GLOBALS "tinker.globals"
+
+/* The stack */
+
+static void push(struct gen *g, int reg)
+{
+    a64_stp_pre(&g->a, reg, A64_X16, A64_SP, -16);
+}
+
+static void pop(struct gen *g, int reg)
+{
+    a64_ldp_post(&g->a, reg, A64_X16, A64_SP, 16);
+}
+
+/* sp += or -= any multiple of 16, in at most two instructions. */
+static void move_sp(struct a64 *a, int to, int from, i64 by)
+{
+    u64 n = (u64)(by < 0 ? -by : by), high = n & ~(u64)4095, low = n & 4095;
+    if (by < 0) {
+        if (high)
+            a64_sub_imm(a, to, from, (u32)high);
+        a64_sub_imm(a, to, high ? to : from, (u32)low);
+    } else {
+        if (high)
+            a64_add_imm(a, to, from, (u32)high);
+        a64_add_imm(a, to, high ? to : from, (u32)low);
+    }
+}
+
+/* A stop site: a branch here goes to a call of tk_rt_stop with this line. */
+static int stop_label(struct gen *g, const struct tk_node *at, int why)
+{
+    if (!grow(g, (void **)&g->stops, &g->stop_room, g->stop_count + 1, sizeof(*g->stops)))
+        return a64_label(&g->a);
+    int label = a64_label(&g->a);
+    g->stops[g->stop_count++] = (struct stop){ label, g->file_name_at, at ? at->line : 0, why };
+    return label;
+}
+
+/* Variables */
+
+static void place_var(struct gen *g, struct tk_node *var)
+{
+    if (g->top) {
+        var->global = true;
+        var->slot = (i64)g->globals;
+        g->globals += 8;
+    } else {
+        var->global = false;
+        var->slot = g->frame;
+        g->frame += 8;
+    }
+}
+
+static void load_var(struct gen *g, int reg, const struct tk_node *var)
+{
+    if (var->global) {
+        address(g, A64_X17, GLOBALS, var->slot);
+        a64_ldr(&g->a, reg, A64_X17, 0);
+    } else {
+        a64_ldr(&g->a, reg, A64_FP, var->slot);
+    }
+}
+
+static void store_var(struct gen *g, int reg, const struct tk_node *var)
+{
+    if (var->global) {
+        address(g, A64_X17, GLOBALS, var->slot);
+        a64_str(&g->a, reg, A64_X17, 0);
+    } else {
+        a64_str(&g->a, reg, A64_FP, var->slot);
+    }
+}
+
+/* Values */
+
+static void value(struct gen *g, struct tk_node *n);
+
+/* x0 = x0 op x1, for whole numbers and bools, stopping on overflow. */
+static void operate(struct gen *g, enum tk_tok op, const struct tk_node *at)
+{
+    struct a64 *a = &g->a;
+    static const struct { enum tk_tok op; enum a64_cond cond; } compares[] = {
+        { TK_EQ, A64_EQ }, { TK_NE, A64_NE }, { TK_LT, A64_LT },
+        { TK_LE, A64_LE }, { TK_GT, A64_GT }, { TK_GE, A64_GE },
+    };
+    for (usize i = 0; i < sizeof(compares) / sizeof(compares[0]); i++) {
+        if (compares[i].op == op) {
+            a64_cmp(a, A64_X0, A64_X1);
+            a64_cset(a, A64_X0, compares[i].cond);
+            return;
+        }
+    }
+    switch (op) {
+    case TK_PLUS:
+    case TK_PLUS_EQ:
+        a64_adds(a, A64_X0, A64_X0, A64_X1);
+        a64_b_cond(a, A64_VS, stop_label(g, at, TK_STOP_OVERFLOW));
+        break;
+    case TK_MINUS:
+    case TK_MINUS_EQ:
+        a64_subs(a, A64_X0, A64_X0, A64_X1);
+        a64_b_cond(a, A64_VS, stop_label(g, at, TK_STOP_OVERFLOW));
+        break;
+    case TK_STAR:
+    case TK_STAR_EQ:
+        /* The full answer is 128 bits: it fits if the top half is just
+         * the bottom half's sign, repeated. */
+        a64_smulh(a, A64_X2, A64_X0, A64_X1);
+        a64_mul(a, A64_X0, A64_X0, A64_X1);
+        a64_mov_imm(a, A64_X3, 63);
+        a64_asr(a, A64_X3, A64_X0, A64_X3);
+        a64_cmp(a, A64_X2, A64_X3);
+        a64_b_cond(a, A64_NE, stop_label(g, at, TK_STOP_OVERFLOW));
+        break;
+    case TK_PERCENT:
+    case TK_PERCENT_EQ:
+        a64_cbz(a, A64_X1, stop_label(g, at, TK_STOP_DIVIDE_BY_ZERO));
+        a64_sdiv(a, A64_X2, A64_X0, A64_X1);
+        a64_msub(a, A64_X0, A64_X2, A64_X1, A64_X0);
+        break;
+    default:
+        later(g, at, "%s isn't made yet", tk_tok_name(op));
+    }
+}
+
+static void binary(struct gen *g, struct tk_node *n)
+{
+    struct a64 *a = &g->a;
+    if (n->op == TK_AND || n->op == TK_OR) {
+        int end = a64_label(a);
+        value(g, n->a);
+        if (n->op == TK_AND)
+            a64_cbz(a, A64_X0, end);
+        else
+            a64_cbnz(a, A64_X0, end);
+        value(g, n->b);
+        a64_place(a, end);
+        return;
+    }
+    enum tk_type_kind ka = kind_of(n->a), kb = kind_of(n->b);
+    bool whole = (ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL);
+    if (!whole || n->op == TK_SLASH) {
+        later(g, n, "%s on %s isn't made yet (slice 1 has whole numbers and bools; / gives a float)",
+              tk_tok_name(n->op), is_text(ka) || is_text(kb) ? "strings" : "these");
+        return;
+    }
+    value(g, n->a);
+    push(g, A64_X0);
+    value(g, n->b);
+    a64_mov(a, A64_X1, A64_X0);
+    pop(g, A64_X0);
+    operate(g, n->op, n);
+}
+
+/* A call: values worked out left to right and pushed, then loaded into
+ * x0 up, so each sees the values before it unchanged. Strings handed to
+ * the runtime are released after the call (each was made for it, or is
+ * a literal, which release leaves alone). */
+static void call(struct gen *g, struct tk_node *n)
+{
+    struct a64 *a = &g->a;
+    struct tk_node *f = n->a, *fn = f ? f->decl : NULL;
+    if (!fn) {
+        /* A conversion: int(...), string(...) and so on. */
+        enum tk_type_kind from = kind_of(n->items[0]), to = kind_of(n);
+        value(g, n->items[0]);
+        if (to == T_STRING && from == T_INT)
+            call_c(g, "tk_rt_string_int");
+        else if (to == T_STRING && from == T_BOOL)
+            call_c(g, "tk_rt_string_bool");
+        else if (!(to == from || (to == T_STRING && is_text(from))))
+            later(g, n, "this conversion isn't made yet (slice 1 has string() of int and bool)");
+        return;
+    }
+    if (n->count > MAX_REGISTERS) {
+        later(g, n, "calls with more than %d values aren't made yet", MAX_REGISTERS);
+        return;
+    }
+    for (usize i = 0; i < n->count; i++) {
+        enum tk_type_kind k = kind_of(n->items[i]);
+        if (!fn->external && is_text(k))
+            later(g, n->items[i], "handing a string to a Tinker function isn't made yet (slice 2)");
+        value(g, n->items[i]);
+        push(g, A64_X0);
+    }
+    for (usize i = 0; i < n->count; i++)
+        a64_ldr(a, (int)i, A64_SP, (i64)(n->count - 1 - i) * 16);
+    if (fn->external) {
+        char *symbol = malloc(fn->len + 8);
+        if (!symbol) {
+            g->out_of_memory = true;
+            return;
+        }
+        memcpy(symbol, "tinker_", 7);
+        memcpy(symbol + 7, fn->text, fn->len);
+        symbol[fn->len + 7] = '\0';
+        call_c(g, symbol);                      /* freed with the fixups */
+    } else {
+        a64_bl(a, (int)fn->slot);
+    }
+    bool strings = false;
+    for (usize i = 0; i < n->count; i++)
+        strings |= is_text(kind_of(n->items[i]));
+    if (strings) {
+        push(g, A64_X0);                        /* the result, kept */
+        for (usize i = 0; i < n->count; i++) {
+            if (is_text(kind_of(n->items[i]))) {
+                a64_ldr(a, A64_X0, A64_SP, (i64)(n->count - i) * 16);
+                call_c(g, "tk_rt_release");
+            }
+        }
+        pop(g, A64_X0);
+    }
+    if (n->count)
+        move_sp(a, A64_SP, A64_SP, (i64)n->count * 16);
+}
+
+/* A value into x0 (several results into x0 up). */
+static void value(struct gen *g, struct tk_node *n)
+{
+    struct a64 *a = &g->a;
+    if (!n)
+        return;
+    switch (n->kind) {
+    case N_INT:
+        a64_mov_imm(a, A64_X0, n->value);
+        break;
+    case N_TRUE:
+    case N_FALSE:
+        a64_mov_imm(a, A64_X0, n->kind == N_TRUE);
+        break;
+    case N_STRING:
+        address(g, A64_X0, DATA, (i64)add_string(g, n->text, n->len));
+        break;
+    case N_NAME:
+        if (n->decl && n->decl->kind == N_VAR && storable(g, n, n->type))
+            load_var(g, A64_X0, n->decl);
+        break;
+    case N_UNARY:
+        if (n->op == TK_MINUS && n->a && n->a->kind == N_INT) {
+            a64_mov_imm(a, A64_X0, 0 - n->a->value);    /* -9223372036854775808 too */
+        } else if (n->op == TK_MINUS && kind_of(n->a) == T_INT) {
+            value(g, n->a);
+            a64_subs(a, A64_X0, A64_XZR, A64_X0);
+            a64_b_cond(a, A64_VS, stop_label(g, n, TK_STOP_OVERFLOW));
+        } else if (n->op == TK_NOT) {
+            value(g, n->a);
+            a64_cmp_imm(a, A64_X0, 0);
+            a64_cset(a, A64_X0, A64_EQ);
+        } else {
+            later(g, n, "- on decimals isn't made yet (slice 2)");
+        }
+        break;
+    case N_BINARY:
+        binary(g, n);
+        break;
+    case N_CALL:
+        call(g, n);
+        break;
+    case N_FLOAT:
+        later(g, n, "decimals aren't made yet (slice 2)");
+        break;
+    case N_TEMPLATE:
+        later(g, n, "template strings aren't made yet (slice 2)");
+        break;
+    case N_LIST:
+    case N_RECORD:
+    case N_INDEX:
+    case N_MEMBER:
+        later(g, n, "lists and records aren't made yet (slice 3)");
+        break;
+    case N_NONE:
+    case N_TRY:
+        later(g, n, "none, errors and try aren't made yet (slice 4)");
+        break;
+    default:
+        later(g, n, "this isn't made yet");
+    }
+}
+
+/* Statements */
+
+static void statement(struct gen *g, struct tk_node *n);
+
+static void block(struct gen *g, struct tk_node *n)
+{
+    bool top = g->top;
+    g->top = false;                 /* inside { }, even in loose code, variables are local */
+    for (usize i = 0; n && i < n->count; i++)
+        statement(g, n->items[i]);
+    g->top = top;
+}
+
+/* let and const: each name gets its place; then its value, or empty (0). */
+static void declaration(struct gen *g, struct tk_node *n)
+{
+    for (usize i = 0; i < n->count; i++) {
+        storable(g, n->items[i], n->items[i]->type);
+        place_var(g, n->items[i]);
+    }
+    if (n->b)
+        value(g, n->b);
+    else
+        a64_mov_imm(&g->a, A64_X0, 0);
+    for (usize i = 0; i < n->count; i++)
+        store_var(g, n->b ? (int)i : A64_X0, n->items[i]);
+}
+
+static void assignment(struct gen *g, struct tk_node *n)
+{
+    for (usize i = 0; i < n->count; i++) {
+        struct tk_node *t = n->items[i];
+        if (!t || t->kind != N_NAME || !t->decl) {
+            later(g, t, "setting fields and list items isn't made yet (slice 3)");
+            return;
+        }
+        if (!storable(g, t, t->type))
+            return;
+    }
+    if (n->op == TK_ASSIGN) {
+        value(g, n->b);
+    } else {
+        load_var(g, A64_X0, n->items[0]->decl);
+        push(g, A64_X0);
+        value(g, n->b);
+        a64_mov(&g->a, A64_X1, A64_X0);
+        pop(g, A64_X0);
+        operate(g, n->op, n);
+    }
+    for (usize i = 0; i < n->count; i++)
+        store_var(g, (int)i, n->items[i]->decl);
+}
+
+static void return_statement(struct gen *g, struct tk_node *n)
+{
+    if (n->count == 1) {
+        value(g, n->items[0]);
+    } else {
+        for (usize i = 0; i < n->count; i++) {
+            value(g, n->items[i]);
+            push(g, A64_X0);
+        }
+        for (usize i = n->count; i-- > 0;)
+            pop(g, (int)i);
+    }
+    a64_b(&g->a, g->ret);
+}
+
+/* switch: the value is kept in a place of its own; each case compares;
+ * default, wherever it's written, goes last. No case runs on. */
+static void switch_statement(struct gen *g, struct tk_node *n)
+{
+    struct a64 *a = &g->a;
+    enum tk_type_kind k = kind_of(n->a);
+    if (k != T_INT && k != T_BOOL) {
+        later(g, n, "switch on strings isn't made yet (slice 2)");
+        return;
+    }
+    i64 kept = g->frame;
+    g->frame += 8;
+    value(g, n->a);
+    a64_str(a, A64_X0, A64_FP, kept);
+    int end = a64_label(a);
+    struct tk_node *fallback = NULL;
+    for (usize i = 0; i < n->count; i++) {
+        struct tk_node *c = n->items[i];
+        if (!c->count) {
+            fallback = c;
+            continue;
+        }
+        int body = a64_label(a), next = a64_label(a);
+        for (usize j = 0; j < c->count; j++) {
+            value(g, c->items[j]);
+            a64_ldr(a, A64_X1, A64_FP, kept);
+            a64_cmp(a, A64_X1, A64_X0);
+            a64_b_cond(a, A64_EQ, body);
+        }
+        a64_b(a, next);
+        a64_place(a, body);
+        block(g, c->b);
+        a64_b(a, end);
+        a64_place(a, next);
+    }
+    if (fallback)
+        block(g, fallback->b);
+    a64_place(a, end);
+}
+
+static void loop_body(struct gen *g, struct tk_node *body, int breaks, int continues)
+{
+    if (!grow(g, (void **)&g->loops, &g->loop_room, g->loop_count + 1, sizeof(*g->loops)))
+        return;
+    g->loops[g->loop_count++] = (struct loop){ breaks, continues };
+    block(g, body);
+    g->loop_count--;
+}
+
+static void statement(struct gen *g, struct tk_node *n)
+{
+    struct a64 *a = &g->a;
+    if (!n)
+        return;
+    int top, end, other;
+    switch (n->kind) {
+    case N_LET:
+    case N_CONST:
+        declaration(g, n);
+        break;
+    case N_ASSIGN:
+        assignment(g, n);
+        break;
+    case N_EXPR:
+        value(g, n->a);
+        if (n->a && n->a->kind == N_CALL && is_text(kind_of(n->a)))
+            call_c(g, "tk_rt_release");         /* a string made and not used */
+        break;
+    case N_BLOCK:
+        block(g, n);
+        break;
+    case N_IF:
+        end = a64_label(a);
+        other = a64_label(a);
+        value(g, n->a);
+        a64_cbz(a, A64_X0, other);
+        block(g, n->b);
+        a64_b(a, end);
+        a64_place(a, other);
+        if (n->c && n->c->kind == N_IF)
+            statement(g, n->c);
+        else
+            block(g, n->c);
+        a64_place(a, end);
+        break;
+    case N_WHILE:
+        top = a64_label(a);
+        end = a64_label(a);
+        a64_place(a, top);
+        value(g, n->a);
+        a64_cbz(a, A64_X0, end);
+        loop_body(g, n->b, end, top);
+        a64_b(a, top);
+        a64_place(a, end);
+        break;
+    case N_FOR: {
+        bool was = g->top;
+        g->top = false;                         /* its variable belongs to the loop */
+        statement(g, n->a);
+        top = a64_label(a);
+        end = a64_label(a);
+        other = a64_label(a);                   /* the step, where continue goes */
+        a64_place(a, top);
+        if (n->b) {
+            value(g, n->b);
+            a64_cbz(a, A64_X0, end);
+        }
+        loop_body(g, n->d, end, other);
+        a64_place(a, other);
+        statement(g, n->c);
+        a64_b(a, top);
+        a64_place(a, end);
+        g->top = was;
+        break;
+    }
+    case N_BREAK:
+    case N_CONTINUE:
+        if (g->loop_count)
+            a64_b(a, n->kind == N_BREAK ? g->loops[g->loop_count - 1].breaks
+                                        : g->loops[g->loop_count - 1].continues);
+        break;
+    case N_RETURN:
+        return_statement(g, n);
+        break;
+    case N_SWITCH:
+        switch_statement(g, n);
+        break;
+    case N_FOR_OF:
+        later(g, n, "for ... of isn't made yet (slice 3, with lists)");
+        break;
+    default:
+        break;
+    }
+}
+
+/* Functions */
+
+/* Room for the frame's two instructions, filled in once its size is known. */
+static void frame_room(struct gen *g, int which)
+{
+    g->frame_at[which] = a64_here(&g->a);
+    a64_nop(&g->a);
+    a64_nop(&g->a);
+}
+
+static void fill_frame(struct gen *g)
+{
+    i64 frame = (g->frame + 15) & ~(i64)15;
+    for (int which = 0; which < 2; which++) {
+        struct a64 t;
+        a64_init(&t);
+        /* make: sp -= frame;  drop: sp = fp + frame */
+        if (which == 0)
+            move_sp(&t, A64_SP, A64_SP, -frame);
+        else
+            move_sp(&t, A64_SP, A64_FP, frame);
+        for (usize i = 0; i < t.count && i < 2; i++)
+            g->a.code[g->frame_at[which] + (2 - t.count) + i] = t.code[i];
+        if (t.error)
+            later(g, NULL, "this function's variables don't fit in its frame");
+        a64_free(&t);
+    }
+}
+
+static void begin(struct gen *g)
+{
+    a64_stp_pre(&g->a, A64_FP, A64_LR, A64_SP, -16);
+    frame_room(g, 0);
+    a64_mov_sp(&g->a, A64_FP, A64_SP);
+    g->frame = 0;
+    g->ret = a64_label(&g->a);
+}
+
+static void end(struct gen *g)
+{
+    a64_place(&g->a, g->ret);
+    frame_room(g, 1);
+    a64_ldp_post(&g->a, A64_FP, A64_LR, A64_SP, 16);
+    a64_ret(&g->a);
+    fill_frame(g);
+}
+
+static void function(struct gen *g, struct tk_node *fn)
+{
+    if (fn->count > MAX_REGISTERS || fn->more_count > MAX_REGISTERS) {
+        later(g, fn, "functions with more than %d inputs or results aren't made yet", MAX_REGISTERS);
+        return;
+    }
+    for (usize i = 0; i < fn->more_count; i++)
+        storable(g, fn->more[i], fn->more[i]->type);
+    a64_place(&g->a, (int)fn->slot);
+    bool top = g->top;
+    g->top = false;
+    begin(g);
+    for (usize i = 0; i < fn->count; i++) {
+        storable(g, fn->items[i], fn->items[i]->type);
+        place_var(g, fn->items[i]);
+        store_var(g, (int)i, fn->items[i]);
+    }
+    block(g, fn->b);
+    end(g);
+    g->top = top;
+}
+
+/* The stops: each loads its file and line and calls tk_rt_stop. */
+static void stops(struct gen *g)
+{
+    for (usize i = 0; i < g->stop_count; i++) {
+        a64_place(&g->a, g->stops[i].label);
+        address(g, A64_X0, DATA, (i64)g->stops[i].file);
+        a64_mov_imm(&g->a, A64_X1, g->stops[i].line);
+        a64_mov_imm(&g->a, A64_X2, (u64)g->stops[i].why);
+        call_c(g, "tk_rt_stop");
+    }
+    g->stop_count = 0;
+}
+
+static void use_file(struct gen *g, const struct tk_checked_file *f)
+{
+    g->file_name = f->name;
+    g->file_name_at = add_data(g, f->name, strlen(f->name) + 1, 1);
+}
+
+struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
+{
+    struct tk_gen *out = calloc(1, sizeof(*out));
+    struct gen *g = calloc(1, sizeof(*g));
+    if (!out || !g) {
+        free(out);
+        free(g);
+        return NULL;
+    }
+    g->out = out;
+    a64_init(&g->a);
+
+    /* Every function gets its label first, so any can call any. */
+    for (usize i = 0; i < c->file_count; i++) {
+        struct tk_node *tree = c->files[i].tree;
+        for (usize j = 0; j < tree->count; j++)
+            if (tree->items[j] && tree->items[j]->kind == N_FUNCTION && !tree->items[j]->external)
+                tree->items[j]->slot = a64_label(&g->a);
+    }
+
+    /* main: each file's top-level code, in order, then 0 for "all went well". */
+    int main_label = a64_label(&g->a);
+    a64_place(&g->a, main_label);
+    begin(g);
+    for (usize i = 0; i < c->file_count; i++) {
+        use_file(g, &c->files[i]);
+        struct tk_node *tree = c->files[i].tree;
+        for (usize j = 0; j < tree->count; j++) {
+            struct tk_node *n = tree->items[j];
+            g->top = true;
+            if (n && n->kind != N_FUNCTION && n->kind != N_TYPEDEF && n->kind != N_IMPORT)
+                statement(g, n);
+        }
+    }
+    g->top = false;
+    a64_mov_imm(&g->a, A64_X0, 0);
+    end(g);
+    stops(g);
+
+    for (usize i = 0; i < c->file_count; i++) {
+        use_file(g, &c->files[i]);
+        struct tk_node *tree = c->files[i].tree;
+        for (usize j = 0; j < tree->count; j++)
+            if (tree->items[j] && tree->items[j]->kind == N_FUNCTION && !tree->items[j]->external) {
+                function(g, tree->items[j]);
+                stops(g);
+            }
+    }
+
+    if (!a64_finish(&g->a) && !out->error_count)
+        later(g, NULL, "couldn't make the code: %s (a bug in Tinker)", g->a.error);
+    if (!out->error_count && !g->out_of_memory) {
+        /* Hand it all to the linker as one made object. */
+        int obj = lk_made_object(lk, "made by Tinker");
+        int code = lk_made_section(lk, obj, LK_CODE, ".text.tinker", g->a.code, g->a.count * 4, 4);
+        int data = lk_made_section(lk, obj, LK_RODATA, ".rodata.tinker", g->data, g->data_len ? g->data_len : 1, 8);
+        int globals = lk_made_section(lk, obj, LK_ZERO, ".bss.tinker", NULL, g->globals ? g->globals : 8, 8);
+        bool ok = obj >= 0 && code >= 0 && data >= 0 && globals >= 0 &&
+                  lk_made_symbol(lk, obj, "main", code, (u64)g->a.labels[main_label] * 4, true) &&
+                  lk_made_symbol(lk, obj, DATA, data, 0, false) &&
+                  lk_made_symbol(lk, obj, GLOBALS, globals, 0, false);
+        for (usize i = 0; ok && i < g->fixup_count; i++)
+            ok = lk_made_fixup(lk, obj, code, g->fixups[i].at * 4, g->fixups[i].kind, g->fixups[i].symbol,
+                               g->fixups[i].addend);
+        if (!ok)
+            later(g, NULL, "couldn't hand the code to the linker: %s", lk_error(lk) ? lk_error(lk) : "out of memory");
+    }
+
+    for (usize i = 0; i < g->fixup_count; i++)
+        if (strncmp(g->fixups[i].symbol, "tinker_", 7) == 0)
+            free((char *)g->fixups[i].symbol);
+    free(g->fixups);
+    free(g->stops);
+    free(g->loops);
+    free(g->data);
+    a64_free(&g->a);
+    bool failed = g->out_of_memory;
+    free(g);
+    if (failed) {
+        tk_gen_free(out);
+        return NULL;
+    }
+    return out;
+}
+
+void tk_gen_free(struct tk_gen *g)
+{
+    if (!g)
+        return;
+    for (usize i = 0; i < g->error_count; i++)
+        free((char *)g->errors[i].text);
+    free(g->errors);
+    free(g);
+}

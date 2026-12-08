@@ -261,6 +261,7 @@ int gs_entry_info(const char *path, struct gs_file_info *info)
 }
 int  gs_create(const char *p, const char *type){ return (int)call(GS_CALL_CREATE, (u64)p, (u64)type, 0); }
 int  gs_create_folder(const char *p)           { return (int)call(GS_CALL_CREATE, (u64)p, 0, 1); }
+int  gs_create_folder_type(const char *p, const char *type) { return (int)call(GS_CALL_CREATE, (u64)p, (u64)type, 1); }
 int  gs_delete(const char *p)                  { return (int)call(GS_CALL_DELETE, (u64)p, 0, 0); }
 int  gs_rename(const char *a, const char *b)   { return (int)call(GS_CALL_RENAME, (u64)a, (u64)b, 0); }
 int  gs_rename_in_folder(const char *path, const char *name)

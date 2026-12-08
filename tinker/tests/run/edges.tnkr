@@ -1,0 +1,25 @@
+// The edges of whole-number arithmetic. Each line's answer is in
+// edges.expected, which the QEMU test compares with what's printed.
+const BIGGEST = 9223372036854775807;
+const SMALLEST = -9223372036854775807 - 1;
+
+function show(n: int) {
+    print(string(n));
+}
+
+show(-7 % 3);                  // -1: the remainder takes the sign of the first
+show(7 % -3);                  // 1
+show(SMALLEST % -1);           // 0, not a crash
+show(3037000499 * 3037000499); // 9223372030926249001, just fits
+show(-3037000499 * 3037000499);
+show(BIGGEST - 1 + 1);
+show(SMALLEST + 1 - 1);
+show(-BIGGEST);
+show(SMALLEST * 1);
+let x = 1;
+let steps = 0;
+while (x > 0) {
+    x *= 2;                    // stops when it would pass the biggest int
+    steps += 1;
+}
+show(steps);

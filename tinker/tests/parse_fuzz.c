@@ -17,9 +17,10 @@
  * BUILTIN as the built-in Tinkle file and imports found as NAME.tnkl in
  * FOLDER. Checks: it never crashes or hangs, every message about the
  * program points inside it, and a program with no messages has a type
- * on every value and a meaning for every name. */
+ * on every value and a meaning for every name, and has its code made
+ * (into a linker, not linked), which must never crash either. */
 
-#include "check.h"
+#include "gen.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -144,6 +145,7 @@ static char *builtin_text;
 static usize builtin_len;
 static const char *lib_folder;
 static char *found_text;
+static usize made;          /* programs whose code was made whole */
 
 static char *read_all(const char *path, usize *len)
 {
@@ -240,6 +242,17 @@ static int check_types(const char *what, const char *text, usize len)
         printf("%s: no messages, but something has no type\n", what);
         status = 1;
     }
+    if (!status && !c->error_count) {
+        struct linker *lk = lk_new();
+        struct tk_gen *g = lk ? tk_gen(c, lk) : NULL;
+        if (!g) {
+            printf("%s: out of memory making code\n", what);
+            status = 1;
+        }
+        made += g && !g->error_count;
+        tk_gen_free(g);
+        lk_free(lk);
+    }
     tk_check_free(c);
     return status;
 }
@@ -328,6 +341,9 @@ int main(int argc, char **argv)
     printf("parse_fuzz: %ld damaged files%s, none crashed or hung, every message in its file "
            "(%zu still read cleanly, with whole trees%s)\n", rounds, builtin_text ? ", read and type-checked" : "",
            clean, builtin_text ? " and every value typed" : "");
+    if (builtin_text)
+        printf("parse_fuzz: code made for every program that checked cleanly (%zu all of it, the rest saying "
+               "what isn't made yet)\n", made);
     free(builtin_text);
     free(found_text);
     for (int i = 0; i < files; i++)

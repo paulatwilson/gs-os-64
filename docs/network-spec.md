@@ -146,6 +146,7 @@ Shared by the `smb` command and Scout, built as `libgssmb.a`. It's GS/OS's side 
 - `gs_smb_shares`: the server's shares. Folders only; not hidden ones (ending in `$`).
 - `gs_smb_list`: a folder's items, with size and dates.
 - `gs_smb_get`, `gs_smb_put`: copy a whole file in or out, 1 MB at a time.
+  - A server that won't take a file says why in plain words: "the server won't let you write here", "the share can only be read", "the server's disk is full", "it's open in another program on the server" (8 Dec 2026). These aren't `GS_ERR_IO`, so Scout keeps the connection.
   - A file being fetched goes into `name.part` beside it first, and replaces the real one only when it's all there. So a copy that fails half way leaves the old file as it was.
 
 ### The `smb` command
@@ -178,9 +179,33 @@ Built like the Host view:
 - **File > Copy to Home** copies a network file into Home. It asks before replacing one.
 - **File > Copy a File Here...** picks a GS/OS file (the standard Open dialog) and copies it into the network folder.
 - **File > Refresh** (was "Refresh Host Folder") reads a Host or Network window again.
-- Network windows can't be renamed into, dragged from or dropped on, the same as Host windows.
+- Network windows can't be renamed into. Files can be dragged out of them and into them: see "Drag and drop" below.
 - One server at a time. Scout keeps one connection per share it has opened, and the password in memory until it signs in elsewhere or quits. A connection that has dropped is made again once, by itself.
 - Copies wait in the foreground: Scout doesn't answer until the copy has finished.
+
+### Drag and drop (built 8 Dec 2026)
+
+Paul's answers (8 Dec 2026): files only (a folder gets the "no" sign); network to network later; a network or Local Host file dropped on an app does nothing yet.
+
+- **Network to GS/OS:** drag a file from a network window onto the desktop, a desktop folder, a folder icon (Home, Documents ...), the drive, a folder's window or a folder row in it. It's copied there.
+- **GS/OS to network:** drag a file from a GS/OS window or the desktop into a network folder's window, or onto a folder row in it. It's copied there. If the server won't take it, an alert says why in gs_smb's plain words, and the rest stop.
+- **Local Host to GS/OS:** the same as from the network. Nothing can be dropped on Local Host: the exchange has no "put".
+- **Always a copy**, never a move; the system key changes nothing.
+- **No:** folders; the Bin; apps; the Network window (servers) and a server's list of shares; network to network; Local Host to the network.
+- **A name already there** asks Replace or Stop, as in GS/OS. Onto the network Scout reads the folder first to know; most servers ignore capitals in names, so Scout does too. A folder of that name there: an alert, and the rest stop.
+- **Copies wait in the foreground**, as File > Copy to Home does. A copy from the network goes into `name.part` first (gs_smb_get), and so does one from Local Host (Scout, as `host_get` won't write over a file), so a failed copy leaves the old file as it was.
+- **How a drag names them:** network and Local Host files aren't GS/OS paths, so a drag carries `smb://server/Share/Notes/a.txt` or `host:folder/a.txt`, a folder ending in `/`, with an empty file id. Only Scout reads these. The window server and the Toolbox are unchanged.
+- **Code:** `userland/apps/scout.c` (`far_path`, `fetch_one`, `put_on_network`, and `drop_target`, `drag_rule`, `start_drag`); `userland/smb2port/gs_smb.c` (`put_failed`). No kernel, window server or Toolbox change.
+- **Known:** GS Edit says yes to any drag before it sees the files, so a network or Local Host file dropped on its window gets "couldn't open". It only names a file it can't find; nothing breaks.
+
+#### Tested (8 Dec 2026, QEMU, NET=user, Media Server)
+
+- Local Host to the desktop: copied, under the pointer. Again: Replace or Stop; Replace brought the new version. Onto Documents: lit, copied. Onto the Bin, and a folder dragged: no, nothing copied.
+- Desktop file into the paul share's window: copied (15 bytes). Onto its Public row: lit, copied into Public. Again into the window: Replace or Stop; Replace replaced it.
+- The share's file onto the Home icon: lit, copied.
+- Into the top of Macintosh HD (paul can't write there): "Couldn't copy "mac-note.txt": can't make it there: the share can only be read." Nothing left there.
+- The files read back off the test disk with `mkvol get` were right, with no `.part` left. The test files on the server were deleted after (`smb ... rm`).
+- The 27 Toolbox text runs are unchanged.
 
 ### Finding servers (Bonjour)
 
@@ -224,7 +249,9 @@ Built 8 Dec 2026.
 ### Later
 
 - Mounting a share as `/Name/...` for every app needs a filesystem switch in the kernel. That's a separate design.
-- Copying whole folders, and dragging between windows and network windows.
+- Copying whole folders, both ways.
+- Dragging from one network folder to another (Paul, 8 Dec 2026: later).
+- Dropping a network or Local Host file on an app to open it (Paul, 8 Dec 2026: not yet).
 - Copies in the background, with a progress bar.
 - Finding Windows PCs, which don't use Bonjour (WS-Discovery or NetBIOS). Paul: later (8 Dec 2026). Until then, Connect to Server.
 - Finding servers over IPv6 (ff02::fb), and joining multicast groups in netserver (lwIP's IGMP is on), for programs that listen.

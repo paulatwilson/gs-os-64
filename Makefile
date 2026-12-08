@@ -148,11 +148,12 @@ $(LIBGSSMB): $(GSSMB_OBJS)
 $(patsubst %,$(BUILD)/programs/%,$(SMB2_PROGS)): $(LIBGSSMB) $(LIBSMB2)
 
 # Tinker's compiler (tinker/: a64.c, elf.c, link.c, and lex.c, parse.c and
-# tree.c for reading Tinker, check.c for its types; docs/tinker-spec.md),
+# tree.c for reading Tinker, check.c for its types, gen.c for making code;
+# docs/tinker-spec.md),
 # built for GS/OS as a
 # library for the tinker command. The same files build on the Mac for
 # make test-tinker.
-TINKER_CORE_OBJS := $(patsubst %,$(BUILD)/user/%.o,tinker/a64.c tinker/elf.c tinker/link.c tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c)
+TINKER_CORE_OBJS := $(patsubst %,$(BUILD)/user/%.o,tinker/a64.c tinker/elf.c tinker/link.c tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c tinker/gen.c)
 LIBTINKERCORE    := $(BUILD)/libtinkercore.a
 $(TINKER_CORE_OBJS): $(wildcard tinker/*.h)
 $(LIBTINKERCORE): $(TINKER_CORE_OBJS)
@@ -172,6 +173,14 @@ $(TINKER_LIBS)/libgs: $(filter-out %/crt0.S.o,$(LIBGS_OBJS))
 	@rm -rf $@ $(TINKER_LIBS)/parts && mkdir -p $(TINKER_LIBS)/parts
 	@for o in $^; do $(OBJCOPY) --strip-debug $$o $(TINKER_LIBS)/parts/$$(echo $$o | sed 's#$(BUILD)/user/##; s#/#_#g'); done
 	$(AR) rcs $@ $(TINKER_LIBS)/parts/*
+# Tinker's runtime (tinker/runtime/), which every Tinker program is linked
+# with: libtinker, beside libgs in the package, also without debug information.
+TINKER_RUNTIME_OBJS := $(BUILD)/user/tinker/runtime/runtime.c.o
+$(TINKER_RUNTIME_OBJS): tinker/runtime/runtime.h
+$(TINKER_LIBS)/libtinker: $(TINKER_RUNTIME_OBJS)
+	@rm -rf $@ $(TINKER_LIBS)/runtime && mkdir -p $(TINKER_LIBS)/runtime
+	@for o in $^; do $(OBJCOPY) --strip-debug $$o $(TINKER_LIBS)/runtime/$$(basename $$o); done
+	$(AR) rcs $@ $(TINKER_LIBS)/runtime/*
 
 SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver
 COMMAND_PROGS := $(basename $(notdir $(wildcard userland/commands/*.c)))
@@ -277,7 +286,7 @@ $(BUILD)/user/userland/apps/foxcroft.c.o: $(wildcard userland/apps/foxcroft/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs tinker/lib/Tinker.tnkl $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinker/lib/Tinker.tnkl $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -377,6 +386,8 @@ $(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs tinker/lib/Tinker.tnkl $(wildc
 	@$(MKVOL) add $@ $(TINKER_LIBS)/libgs System/Commands/tinker/Libraries/libgs LIB
 	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/crt0
 	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/libgs
+	@$(MKVOL) add $@ $(TINKER_LIBS)/libtinker System/Commands/tinker/Libraries/libtinker LIB
+	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/libtinker
 	@$(MKVOL) add $@ tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
 	@$(MKVOL) lock $@ System/Commands/tinker/Libraries/Tinker
 	@$(MKVOL) delete $@ System/Commands/defrag 2>/dev/null || true
@@ -684,7 +695,10 @@ test-btree:
 # messages they should give (.tree, .out), the deepest nesting allowed,
 # and TINKER_PARSE_ROUNDS damaged files (20,000 by default). Then the
 # type checker: tinker/tests/check/*.tnkr against the types and messages
-# they should give (.types, .out), and as many damaged programs checked.
+# they should give (.types, .out), and as many damaged programs checked,
+# with their code made. Last, tinker/tests/run/*.tnkr are built into GS/OS
+# programs in build/tinker-test (tkbuild), ready to try in QEMU:
+#   build/tools/mkvol app hard-disk.img "Apps/Slice1" build/tinker-test/slice1.elf slice1
 # To run the
 # two programs in GS/OS:
 #   build/tools/mkvol app hard-disk.img "Apps/Tinker Hello" build/tinker-test/hello.elf hello tkhello
@@ -693,12 +707,12 @@ test-btree:
 TINKER_TEST := $(BUILD)/tinker-test
 TINKER_ROUNDS ?= 150
 TINKER_PARSE_ROUNDS ?= 20000
-TINKER_PARSER := tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c
+TINKER_PARSER := tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c tinker/gen.c tinker/a64.c tinker/link.c tinker/elf.c
 TINKER_CHECK = -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/tests/check/libs
 # The deepest a value may go: TK_MAX_DEPTH less one level for the value itself.
 TK_MAX_DEPTH_LEFT = $(shell expr $$(sed -n 's/^\#define TK_MAX_DEPTH //p' tinker/parse.h) - 1)
 TINKER_HOSTCC = $(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -Icommon/include
-test-tinker: $(LIBGS_OBJS) $(LIBTB)
+test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker
 	@mkdir -p $(TINKER_TEST)
 	$(TINKER_HOSTCC) tinker/tests/a64_list.c tinker/a64.c -o $(TINKER_TEST)/a64_list
 	cd $(TINKER_TEST) && ./a64_list && python3 $(CURDIR)/tinker/tests/a64_check.py $(CC) $(OBJCOPY)
@@ -734,7 +748,12 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB)
 	done; echo "tkcheck: every test file gives the types and messages it should"
 	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl $(TINKER_TEST)/libs/
 	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 -check $(CURDIR)/tinker/lib/Tinker.tnkl libs \
-	  $(wildcard $(CURDIR)/tinker/tests/check/*.tnkr) $(CURDIR)/tinker/tests/parse/taste.tnkr
+	  $(wildcard $(CURDIR)/tinker/tests/check/*.tnkr) $(wildcard $(CURDIR)/tinker/tests/run/*.tnkr) \
+	  $(CURDIR)/tinker/tests/parse/taste.tnkr
+	$(TINKER_HOSTCC) -Itinker tinker/tests/tkbuild.c $(TINKER_PARSER) -o $(TINKER_TEST)/tkbuild
+	@for f in tinker/tests/run/*.tnkr; do \
+	  $(TINKER_TEST)/tkbuild $(TINKER_CHECK) -libs $(TINKER_LIBS) -o $(TINKER_TEST)/$$(basename $$f .tnkr).elf $$f || exit 1; \
+	done
 
 .PHONY: all run run-text run-kernel new-disk clean test-btree test-tinker crash-log
 

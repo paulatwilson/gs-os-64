@@ -91,6 +91,7 @@ void a64_neg(struct a64 *a, int rd, int rm);
 void a64_mul(struct a64 *a, int rd, int rn, int rm);
 void a64_msub(struct a64 *a, int rd, int rn, int rm, int ra);   /* rd = ra - rn * rm */
 void a64_sdiv(struct a64 *a, int rd, int rn, int rm);
+void a64_smulh(struct a64 *a, int rd, int rn, int rm);     /* the top 64 bits of rn * rm, signed */
 void a64_udiv(struct a64 *a, int rd, int rn, int rm);
 
 /* ---- Bits ---- */

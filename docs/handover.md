@@ -10,6 +10,15 @@ Paste this into a new chat to carry on. Last updated 7 Dec 2026 (22:55). Read th
 - **How Paul works** (more under "Working with Paul" below): short chunks, British English, no em dashes; one design question at a time, with 2 or 3 options and a recommendation; tests in QEMU on a throwaway disk, with screenshots; text output byte for byte unchanged; docs kept up to date.
 - **Paul's rule (7 Dec 2026): no app is a special case.** GS Edit, Scout and every other app use the same calls, through libgs and the Toolbox.
 
+## Done: network and Local Host drag and drop (8 Dec 2026)
+
+Merged into the folder, **not committed**. Details in `docs/network-spec.md`, "Drag and drop".
+
+- Drag files from network and Local Host windows onto the desktop or GS/OS folders, and from GS/OS into network folders. Always a copy; files only (Paul's answers).
+- A server that won't take a file says why in plain words (`gs_smb_put`).
+- Tested on Media Server (the paul share) and Local Host in QEMU. `scout.c` and `gs_smb.c` only.
+- **Testing tip:** on a Mac, Claude's shell can't read a mounted SMB share (macOS privacy). Use GS/OS's `smb ... rm` over a serial socket to tidy the server.
+
 ## Done: finding servers, the Network icon (8 Dec 2026)
 
 Merged into the folder, **not committed**. Details in `docs/network-spec.md`, "Finding servers" and "Scout's Network view".

@@ -71,8 +71,19 @@ struct tk_check_error {
     const char *text;
 };
 
+/* A file that was checked: its name for messages, and its tree. */
+struct tk_checked_file {
+    const char *name;
+    struct tk_node *tree;
+    bool library;
+};
+
 struct tk_check {
     struct tk_node *program;        /* the program's tree, checked */
+    /* Every file checked, Tinkle files before the files that import them
+     * (so in the order their top-level code must run), the program last. */
+    struct tk_checked_file *files;
+    usize file_count;
     struct tk_check_error *errors;  /* reading mistakes in any file, else type mistakes */
     usize error_count;
     struct tk_check_impl *impl;
@@ -83,6 +94,9 @@ struct tk_check {
 struct tk_check *tk_check(const struct tk_source *program, const struct tk_source *builtin,
                           tk_find_fn find, void *ctx);
 void tk_check_free(struct tk_check *c);
+
+/* What a type stands for, past any names (BAD for one not worked out). */
+struct tk_type *tk_type_real(struct tk_type *t);
 
 /* A type in words, for messages and tests: int, string[], Player,
  * "text" | "desktop", { name: string; lives: int; }. */

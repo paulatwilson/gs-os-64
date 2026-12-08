@@ -32,6 +32,30 @@ static int failed(char *why, const char *what, struct smb2_context *smb2, int er
     return GS_ERR_IO;
 }
 
+/* The server wouldn't take a file: why, in plain words where it's a
+ * common reason (Paul: say so, not a status code). A refusal isn't a
+ * broken connection, so it isn't GS_ERR_IO (Scout makes a new connection
+ * after that). */
+static int put_failed(char *why, const char *what, struct smb2_context *smb2, int err)
+{
+    switch ((uint32_t)smb2_get_nterror(smb2)) {
+    case SMB2_STATUS_ACCESS_DENIED:
+        snprintf(why, GS_SMB_WHY, "%s: the server won't let you write here", what);
+        return GS_ERR_DENIED;
+    case SMB2_STATUS_MEDIA_WRITE_PROTECTED:
+        snprintf(why, GS_SMB_WHY, "%s: the share can only be read", what);
+        return GS_ERR_DENIED;
+    case SMB2_STATUS_DISK_FULL:
+        snprintf(why, GS_SMB_WHY, "%s: the server's disk is full", what);
+        return GS_ERR_NO_SPACE;
+    case SMB2_STATUS_SHARING_VIOLATION:
+        snprintf(why, GS_SMB_WHY, "%s: it's open in another program on the server", what);
+        return GS_ERR_BUSY;
+    default:
+        return failed(why, what, smb2, err);
+    }
+}
+
 static bool copy_part(char *to, usize room, const char *from, usize len)
 {
     if (len >= room)
@@ -376,7 +400,7 @@ int gs_smb_put(struct smb2_context *smb2, const char *local, const char *remote,
     struct smb2fh *fh = smb2_open(smb2, remote, O_WRONLY | O_CREAT | O_TRUNC);
     if (!fh) {
         gs_close(fd);
-        return failed(why, "can't make it there", smb2, 0);
+        return put_failed(why, "can't make it there", smb2, 0);
     }
     u32 piece = piece_size(smb2_get_max_write_size(smb2));
     u8 *buf = malloc(piece);
@@ -398,7 +422,7 @@ int gs_smb_put(struct smb2_context *smb2, const char *local, const char *remote,
         for (i64 at = 0; at < n && result == GS_OK;) {
             int w = smb2_write(smb2, fh, buf + at, (u32)(n - at));
             if (w <= 0)
-                result = failed(why, "can't write it", smb2, w);
+                result = put_failed(why, "can't write it", smb2, w);
             else
                 at += w;
         }

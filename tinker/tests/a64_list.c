@@ -82,6 +82,8 @@ int main(void)
     a64_mul(&a, 14, 15, 16);        say("mul x14, x15, x16");
     a64_msub(&a, 0, 1, 2, 3);       say("msub x0, x1, x2, x3");
     a64_sdiv(&a, 17, 18, 19);       say("sdiv x17, x18, x19");
+    a64_smulh(&a, 2, 0, 1);         say("smulh x2, x0, x1");
+    a64_smulh(&a, 28, 27, 26);      say("smulh x28, x27, x26");
     a64_udiv(&a, 20, 21, 22);       say("udiv x20, x21, x22");
 
     /* Bits */

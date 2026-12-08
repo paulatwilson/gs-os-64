@@ -1,32 +1,27 @@
 /* tinker: GS/OS 64's own language (docs/tinker-spec.md).
  *
- * Being built a step at a time, inside GS/OS itself (Paul's rule: the
- * compiler must work in GS/OS). So far:
+ * Built a step at a time, inside GS/OS itself (Paul's rule: the compiler
+ * must work in GS/OS).
  *
  *   tinker [-tree] FILE
  *
- * reads a Tinker program (TNKR) or Tinkle file (TNKL) and every Tinkle
- * file it imports, checks their types, and lists the mistakes, each with
- * its file, line and column; -tree also prints what it read. Tinker's
- * built-in functions are declared in Libraries/Tinker in this package.
- * Making code from it comes in step 5.
- *
- *   tinker -test-link PROGRAM
- *
- * makes a small program from code written by a64.c, joins it to crt0 and
- * libgs with Tinker's linker, and saves it as PROGRAM. The libraries come
- * from this command's own package (Libraries/crt0, Libraries/libgs),
- * found with gs_my_package, so nothing is hard-coded. -test-link is
- * temporary, like tbdemo: it goes once tinker compiles real programs.
+ * reads a Tinker program (TNKR) and every Tinkle file (TNKL) it imports,
+ * checks their types, makes its code and links it with crt0, Tinker's
+ * runtime (libtinker) and libgs, all from this command's own package
+ * (Libraries/), found with gs_my_package. The program goes into an APP
+ * package in Home/Apps named after the file (Paul's choice), so typing
+ * its name runs it; building again replaces the program and keeps the
+ * package's id and any lines added to its package.info. A Tinkle file is
+ * only checked. -tree also prints what was read. Tinker's built-in
+ * functions are declared in Libraries/Tinker.
  *
  * Its package.info (read by the Makefile):
  *   description = Tinker, GS/OS 64's own language (being built)
  */
 
 #include "gs.h"
-#include "a64.h"
-#include "link.h"
-#include "check.h"
+#include "gen.h"
+#include "package.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -61,130 +56,6 @@ static u8 *read_file(const char *path, usize *len, int *err)
     gs_close(fd);
     *len = (usize)info.size;
     return b;
-}
-
-static int save_program(const char *path, const u8 *bytes, usize len)
-{
-    int fd = gs_open(path, GS_OPEN_WRITE, "BIN");
-    if (fd < 0)
-        return fd;
-    i64 n = gs_write(fd, bytes, len);
-    int err = gs_close(fd);
-    return n < 0 ? (int)n : (usize)n != len ? GS_ERR_IO : err;
-}
-
-/* The made code: main() works out 40 + 2 with a function of its own,
- * reads a number from its own data, and prints them with libgs's printf. */
-static bool make_code(struct linker *lk)
-{
-    int obj = lk_made_object(lk, "made by a64");
-    static const char fmt[] = "Made by a64 and linked by Tinker, inside GS/OS: %d + %d = %d, and the data says %d\n";
-    static const u8 data[8] = { 7 };
-    int text = lk_made_section(lk, obj, LK_RODATA, ".rodata.made", fmt, sizeof(fmt), 1);
-    int dsec = lk_made_section(lk, obj, LK_DATA, ".data.made", data, sizeof(data), 8);
-    if (text < 0 || dsec < 0 || !lk_made_symbol(lk, obj, "made_format", text, 0, false) ||
-        !lk_made_symbol(lk, obj, "made_number", dsec, 0, false))
-        return false;
-
-    struct a64 a;
-    a64_init(&a);
-    int add_two = a64_label(&a);
-    a64_stp_pre(&a, A64_FP, A64_LR, A64_SP, -16);
-    a64_mov_sp(&a, A64_FP, A64_SP);
-    a64_mov_imm(&a, A64_X0, 40);
-    a64_mov_imm(&a, A64_X1, 2);
-    a64_bl(&a, add_two);
-    a64_mov(&a, A64_X3, A64_X0);
-    usize adrp_data = a64_here(&a);
-    a64_word(&a, 0x90000004);                   /* adrp x4, made_number */
-    usize ldr_data = a64_here(&a);
-    a64_word(&a, 0xF9400084);                   /* ldr x4, [x4, :lo12:made_number] */
-    a64_mov_imm(&a, A64_X1, 40);
-    a64_mov_imm(&a, A64_X2, 2);
-    usize adrp_fmt = a64_here(&a);
-    a64_word(&a, 0x90000000);                   /* adrp x0, made_format */
-    usize add_fmt = a64_here(&a);
-    a64_word(&a, 0x91000000);                   /* add x0, x0, :lo12:made_format */
-    usize call_printf = a64_here(&a);
-    a64_word(&a, 0x94000000);                   /* bl printf */
-    a64_mov_imm(&a, A64_X0, 0);
-    a64_ldp_post(&a, A64_FP, A64_LR, A64_SP, 16);
-    a64_ret(&a);
-    a64_place(&a, add_two);
-    a64_add(&a, A64_X0, A64_X0, A64_X1);
-    a64_ret(&a);
-    if (!a64_finish(&a)) {
-        printf("tinker: %s\n", a.error);
-        a64_free(&a);
-        return false;
-    }
-    int code = lk_made_section(lk, obj, LK_CODE, ".text.made", a.code, a.count * 4, 4);
-    bool ok = code >= 0 &&
-        lk_made_symbol(lk, obj, "main", code, 0, true) &&
-        lk_made_fixup(lk, obj, code, adrp_data * 4, LK_ADR_PREL_PG_HI21, "made_number", 0) &&
-        lk_made_fixup(lk, obj, code, ldr_data * 4, LK_LDST64_ABS_LO12_NC, "made_number", 0) &&
-        lk_made_fixup(lk, obj, code, adrp_fmt * 4, LK_ADR_PREL_PG_HI21, "made_format", 0) &&
-        lk_made_fixup(lk, obj, code, add_fmt * 4, LK_ADD_ABS_LO12_NC, "made_format", 0) &&
-        lk_made_fixup(lk, obj, code, call_printf * 4, LK_CALL26, "printf", 0);
-    a64_free(&a);
-    return ok;
-}
-
-static int test_link(const char *out)
-{
-    char package[GS_PATH_MAX], path[GS_PATH_MAX];
-    int err = gs_my_package(package, sizeof(package));
-    if (err) {
-        printf("tinker: can't find my own package: %s\n", gs_error_text(err));
-        return 1;
-    }
-    struct linker *lk = lk_new();
-    u8 *files[2] = { NULL, NULL };
-    static const char *const names[2] = { "crt0", "libgs" };
-    int status = 1;
-    if (!lk) {
-        printf("tinker: out of memory\n");
-        return 1;
-    }
-    for (int i = 0; i < 2; i++) {
-        usize len;
-        snprintf(path, sizeof(path), "%s/Libraries/%s", package, names[i]);
-        files[i] = read_file(path, &len, &err);
-        if (!files[i]) {
-            printf("tinker: can't read %s: %s\n", path, gs_error_about(path, err));
-            goto done;
-        }
-        bool ok = i == 0 ? lk_add_object(lk, path, files[i], len) : lk_add_archive(lk, path, files[i], len);
-        if (!ok)
-            goto failed;
-    }
-    if (!make_code(lk))
-        goto failed;
-    usize len;
-    u64 start = gs_uptime();
-    u8 *program = lk_link(lk, "_start", &len);
-    if (!program)
-        goto failed;
-    u64 took = gs_uptime() - start;
-    err = save_program(out, program, len);
-    free(program);
-    if (err) {
-        printf("tinker: can't save %s: %s\n", out, gs_error_about(out, err));
-        goto done;
-    }
-    usize code, data, zero;
-    lk_sizes(lk, &code, &data, &zero);
-    printf("Linked %s in %lu ms: code %lu, data %lu, zeroed %lu bytes.\n", out, (unsigned long)took,
-           (unsigned long)code, (unsigned long)data, (unsigned long)zero);
-    status = 0;
-    goto done;
-failed:
-    printf("tinker: %s\n", lk_error(lk) ? lk_error(lk) : "out of memory");
-done:
-    lk_free(lk);
-    free(files[0]);
-    free(files[1]);
-    return status;
 }
 
 /* The tree as text, gathered up and written in one go. */
@@ -282,7 +153,92 @@ static const char *find(void *ctx, const char *folder, const char *name, struct 
     return fd->why;
 }
 
-/* Read and check a Tinker file, and list its mistakes: 1 if there were any. */
+/* The libraries every Tinker program is linked with, from this command's
+ * own package: crt0 (OBJ), libtinker and libgs (LIB). Kept in files[]
+ * until the link is done (the linker reads them where they are). */
+static bool add_libraries(struct linker *lk, const char *package, u8 *files[3])
+{
+    static const struct { const char *name; bool archive; } libs[3] = {
+        { "crt0", false }, { "libtinker", true }, { "libgs", true },
+    };
+    char path[GS_PATH_MAX];
+    for (int i = 0; i < 3; i++) {
+        usize len;
+        int err;
+        snprintf(path, sizeof(path), "%s/Libraries/%s", package, libs[i].name);
+        files[i] = read_file(path, &len, &err);
+        if (!files[i]) {
+            printf("tinker: can't read %s: %s\n", path, gs_error_about(path, err));
+            return false;
+        }
+        bool ok = libs[i].archive ? lk_add_archive(lk, path, files[i], len) : lk_add_object(lk, path, files[i], len);
+        if (!ok) {
+            printf("tinker: %s\n", lk_error(lk));
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Make the checked program's code, link it, and put it in its package. */
+static int build(struct tk_check *c, const char *package, const char *name, u64 start)
+{
+    struct linker *lk = lk_new();
+    u8 *files[3] = { NULL, NULL, NULL };
+    struct tk_gen *g = NULL;
+    u8 *program = NULL;
+    int status = 1;
+    if (!lk) {
+        printf("tinker: out of memory\n");
+        return 1;
+    }
+    if (!add_libraries(lk, package, files))
+        goto done;
+    g = tk_gen(c, lk);
+    if (!g) {
+        printf("tinker: out of memory making code\n");
+        goto done;
+    }
+    for (usize i = 0; i < g->error_count; i++)
+        printf("%s, line %u, column %u: %s\n", g->errors[i].file, g->errors[i].line, g->errors[i].col,
+               g->errors[i].text);
+    if (g->error_count) {
+        printf("Not built: %lu thing%s Tinker can't make yet.\n", (unsigned long)g->error_count,
+               g->error_count == 1 ? "" : "s");
+        goto done;
+    }
+    usize len;
+    program = lk_link(lk, "_start", &len);
+    if (!program) {
+        printf("tinker: %s\n", lk_error(lk));
+        goto done;
+    }
+    char home[GS_PATH_MAX], app[GS_PATH_MAX];
+    gs_get_home(home, sizeof(home));
+    snprintf(app, sizeof(app), "%s/Apps/%s", home, name);
+    int err = gs_make_package(app, program, len);
+    if (err == GS_ERR_EXISTS) {
+        printf("tinker: %s is in the way: it isn't an app, so it's left alone\n", app);
+        goto done;
+    } else if (err) {
+        printf("tinker: can't make %s: %s\n", app, gs_error_about(app, err));
+        goto done;
+    }
+    usize code, data, zero;
+    lk_sizes(lk, &code, &data, &zero);
+    printf("Built %s in %lu ms: Home/Apps/%s (code %lu bytes). Type %s to run it.\n", name,
+           (unsigned long)(gs_uptime() - start), name, (unsigned long)code, name);
+    status = 0;
+done:
+    free(program);
+    tk_gen_free(g);
+    lk_free(lk);
+    for (int i = 0; i < 3; i++)
+        free(files[i]);
+    return status;
+}
+
+/* Read, check and build a Tinker file, listing its mistakes: 1 if there were any. */
 static int read_tinker(const char *path, bool tree)
 {
     struct finder *fd = calloc(1, sizeof(*fd));
@@ -328,8 +284,6 @@ static int read_tinker(const char *path, bool tree)
 
     u64 start = gs_uptime();
     struct tk_check *c = tk_check(&prog, &builtin, find, fd);
-    u64 took = gs_uptime() - start;
-    free(text);
     if (!c) {
         printf("tinker: out of memory reading %s\n", name);
         goto done;
@@ -349,11 +303,14 @@ static int read_tinker(const char *path, bool tree)
     usize count = c->error_count;
     if (count)
         printf("%lu mistake%s.\n", (unsigned long)count, count == 1 ? "" : "s");
+    else if (prog.library)
+        printf("%s: no mistakes (a Tinkle file is used by programs, not run on its own).\n", name);
     else
-        printf("%s: no mistakes, every type checked (in %lu ms). Making programs from it comes next.\n", name,
-               (unsigned long)took);
+        status = build(c, package, name, start);
+    if (count || prog.library)
+        status = count ? 1 : 0;
     tk_check_free(c);
-    status = count ? 1 : 0;
+    free(text);
 done:
     if (fd)
         free(fd->text);
@@ -366,11 +323,9 @@ done:
 
 int main(int argc, char **argv)
 {
-    if (argc == 3 && strcmp(argv[1], "-test-link") == 0)
-        return test_link(argv[2]);
     bool tree = argc == 3 && strcmp(argv[1], "-tree") == 0;
     if (argc == 2 + tree && argv[1 + tree][0] != '-')
         return read_tinker(argv[1 + tree], tree);
-    printf("usage: tinker [-tree] FILE\n       tinker -test-link PROGRAM\n");
+    printf("usage: tinker [-tree] FILE\n");
     return 1;
 }

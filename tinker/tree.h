@@ -78,6 +78,10 @@ struct tk_node {
      * N_NAME the N_VAR or N_FUNCTION it names. */
     struct tk_type *type;
     struct tk_node *decl;
+    /* Filled in when code is made (gen.h): an N_VAR's place, an offset in
+     * its function's frame, or in the program's globals if global. */
+    i64 slot;
+    bool global;
 };
 
 /* Memory for a tree, freed all at once. */

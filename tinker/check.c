@@ -160,13 +160,18 @@ static struct tk_type *new_type(C *c, enum tk_type_kind kind)
 }
 
 /* What a type stands for, past any names. */
-static struct tk_type *real(struct tk_type *t)
+struct tk_type *tk_type_real(struct tk_type *t)
 {
     /* sign() breaks any loop of names, so this always ends; the guard
      * only stops a damaged one. */
     for (int guard = 0; t && t->kind == T_NAMED && t->of && guard <= TK_MAX_DEPTH; guard++)
         t = t->of;
     return !t || t->kind == T_NAMED ? BAD : t;      /* a name not worked out yet */
+}
+
+static struct tk_type *real(struct tk_type *t)
+{
+    return tk_type_real(t);
 }
 
 struct text_out {
@@ -531,7 +536,18 @@ static struct sym *declare(C *c, enum sym_kind kind, struct tk_node *node, struc
 
 /* Types written in the file */
 
+static struct tk_type *written_type_of(C *c, struct tk_node *n);
+
+/* A type written in the file, worked out and left in its node. */
 static struct tk_type *written_type(C *c, struct tk_node *n)
+{
+    struct tk_type *t = written_type_of(c, n);
+    if (n)
+        n->type = t;
+    return t;
+}
+
+static struct tk_type *written_type_of(C *c, struct tk_node *n)
 {
     if (!n)
         return BAD;
@@ -1586,6 +1602,14 @@ static void check_module(C *c, struct module *m)
     }
     m->state = M_CHECKED;
     c->mod = was;
+    struct tk_check *o = c->out;
+    struct tk_checked_file *f = realloc(o->files, (o->file_count + 1) * sizeof(*f));
+    if (!f) {
+        c->out_of_memory = true;
+        return;
+    }
+    f[o->file_count++] = (struct tk_checked_file){ m->src.name, m->ps->program, m->src.library };
+    o->files = f;
 }
 
 /* Files */
@@ -1695,5 +1719,6 @@ void tk_check_free(struct tk_check *out)
         free(c);
     }
     free(out->errors);
+    free(out->files);
     free(out);
 }

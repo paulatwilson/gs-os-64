@@ -198,7 +198,10 @@ int gs_jumplink(const char *target, const char *link);
 int gs_readlink(const char *link, char *target, usize size);
 int gs_entry_info(const char *path, struct gs_file_info *info);
 int  gs_create(const char *path, const char *type);
-int  gs_create_folder(const char *path);
+int  gs_create_folder(const char *path);                      /* a plain folder, DIR */
+/* A folder of a given type: DIR, or APP for a package (gs_make_package in
+ * package.h sets one up). A file's type can't be used for a folder. */
+int  gs_create_folder_type(const char *path, const char *type);
 int  gs_delete(const char *path);
 int  gs_rename(const char *from, const char *to);         /* rename or move */
 int  gs_rename_in_folder(const char *path, const char *name); /* rename only */

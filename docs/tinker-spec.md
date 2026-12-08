@@ -46,6 +46,11 @@ It looks like JavaScript, but it isn't object-oriented. It's procedural: functio
 | Text and numbers | `"Lives: " + 3` is a mistake: use a template, `` `Lives: ${lives}` ``, or `string(lives)` (8 Dec 2026) |
 | Division | `5 / 2` is `2.5`: `/` always gives a `float`. `int(5 / 2)` for a whole number (8 Dec 2026) |
 | `try` in loose code | The program stops, printing the error with the file and line, and exits with a failure code (8 Dec 2026) |
+| Making code | Straight from the tree, stack-based: each value worked out into a register, values in between pushed on the stack, every variable in its own place. A middle form for faster code can go in later (8 Dec 2026) |
+| Building order | Code making (step 5) and the runtime (step 6) together, in slices, each running a real program in QEMU (8 Dec 2026) |
+| Where a built program goes | An APP package in `Home/Apps`, named after the file, so typing its name runs it. Building again replaces it (8 Dec 2026) |
+| Whole-number overflow | The program stops with the file and line, as for dividing by zero (8 Dec 2026) |
+| Making packages | The kernel only gives the pieces: a folder's type is set when it's made (`gs_create_folder_type`, DIR or APP; `gs_create_folder` still makes DIR). libgs puts a package together (`gs_make_package`, `package.h`), so the kernel stays small and does no orchestration (8 Dec 2026) |
 
 ## A taste
 
@@ -185,7 +190,7 @@ The steps, each tested before the next:
    - Tested (`make test-tinker`): two small assembly files using all 16 kinds, linked by ours and by ld.lld (`--no-relax`, which otherwise swaps some `adrp`+`add` pairs for `nop`+`adr`), give the same program, byte for byte. Seven deliberate mistakes each give the right message; weak and strong names in every order; 10,000 damaged copies of real objects and libraries each refused or linked, none crashing, under the address checker. Then in QEMU on a test disk, programs relinked by ours beside clang's: `catalog -v`, `help` and `type` (and its error) printed exactly the same; GS Edit (three libraries) showed the same screen, took an edit, saved, and `type` read it back. Ours keep only what they reach, so `catalog` is about 70 KB against 186 KB. Last, `tinker/tests/mixed.c`, the way Tinker will work: code made by a64.c, calling libgs's `printf` and a function of its own, reading its own data, joined to crt0 and libgs by our linker, printed `Made by a64, linked by Tinker: 40 + 2 = 42, and the data says 7`. Pictures: `Claude outputs/Tinker step 2 ...png`.
    - Not tested: on Paul's Mac (its shell here has no clang); a program needing a branch over 128 MB (none are near that).
    - **Runs inside GS/OS (8 Dec 2026).** Paul's rule: the compiler must work in GS/OS. The back end is built for GS/OS as `libtinkercore.a` and linked into the `tinker` command (`userland/commands/tinker.c`). Its libraries live in its own package, `System/Commands/tinker/Libraries` (Paul's choice: inside the package, so deleting it leaves nothing behind): `crt0` (OBJ) and `libgs` (LIB), copied without debug information (libgs is 300 KB). It finds them with the new `gs_my_package` (design-notes, "Where a program is").
-   - For now `tinker` has one temporary switch, `tinker -test-link PROGRAM`: it makes the same test program as `mixed.c` inside GS/OS and saves it. It goes once `tinker` compiles real programs.
+   - For a while `tinker` had a temporary switch, `tinker -test-link PROGRAM`, making the same test program as `mixed.c` inside GS/OS. It went with step 5, once `tinker` built real programs.
    - Tested in QEMU on a fresh disk: `tinker -test-link Hello` linked in 4 ms (code 14,935 bytes), and `Hello` printed `Made by a64 and linked by Tinker, inside GS/OS: 40 + 2 = 42, and the data says 7`. A copy of the package renamed in `/Apps` still found its own libraries; one with no `Libraries` said `can't read .../Libraries/crt0: Not found`; saving into `System` said `Not allowed (try addo)`. Picture: `Claude outputs/Tinker running inside GS-OS.png`.
 3. **Reading Tinker.** Turning the text into a tree, with clear error messages (file, line, column).
    - **Done (8 Dec 2026).** Paul's choices: recursive descent with Pratt parsing; several mistakes at once; the grammar choices above.
@@ -214,8 +219,25 @@ The steps, each tested before the next:
    - Not done yet: functions as values, list changes beyond `list[i] = x` (adding and removing items, for the runtime step), `int("42")` from text, narrowing after an early `return`.
 5. **Making code from the tree.** Simple and correct first; faster code later.
 6. **The runtime** (`libtinker`, C on libgs): strings, lists and records with counting, `print`, `input`, files, errors, and bugs stopping with the file and line in the system log.
+
+   Steps 5 and 6 are built together, in slices (Paul's choice):
+   1. Whole numbers, bools, `if`, loops, `switch`, functions, and printing. **Done (8 Dec 2026).**
+   2. Strings, templates and decimals (`float`, moved here from slice 1: turning text into decimals and back exactly needs its own code, which libgs doesn't have).
+   3. Lists and records, with counting.
+   4. `none`, errors, `try`, files and `input`.
+
+   **Slice 1 (8 Dec 2026):**
+   - `tinker/gen.c` / `gen.h` (about 900 lines) makes the code. Each value goes into x0 (several results into x0 to x7), values in between are pushed, and every variable has a place: in its function's frame, or for the top of a file in the program's globals. The program's loose code becomes `main`, after the top-level code of each Tinkle file it uses, in the order the checker gives. Everything goes to the linker as one made object: code, read-only data (strings and file names) and globals.
+   - Arithmetic stops on overflow (Paul's choice): `+` and `-` check the overflow flag; `*` checks the top half of the full 128-bit answer (`smulh`, added to `a64.c` and checked against clang); `%` by zero stops too. `-9223372036854775808` can be written.
+   - What isn't made yet is said plainly, with its line, never made wrongly: `Hello, line 2, column 7: template strings aren't made yet (slice 2)`, then `Not built: 3 things Tinker can't make yet.`
+   - `tinker/runtime/runtime.c` / `runtime.h`, built as `libtinker` (a LIB) in `tinker`'s package beside `libgs`. A function a Tinkle file declares with `;` is the C function `tinker_NAME` (`print` is `tinker_print`); helpers made code calls are `tk_rt_NAME`. A string is counted (`struct tk_string`: count, length, bytes); a literal is part of the program file and never freed. Strings handed to the runtime are released after the call. `tk_rt_stop` prints `Counting, line 67: stopped: this whole number is too big for an int` with `gs_log_printf`, which also puts it in the system log, and ends the program with 1.
+   - In slice 1, variables hold `int` and `bool`; a string can be printed but not yet kept.
 7. **The `tinker` command.** It makes an APP package, so names, run lists and the Finder just work.
+   - **Done for slice 1 (8 Dec 2026).** `tinker FILE` checks, makes the code, links it with `crt0`, `libtinker` and `libgs` from its own package, and puts the program in `Home/Apps/NAME` with `gs_make_package`. `Built Counting in 62 ms: Home/Apps/Counting (code 20542 bytes). Type Counting to run it.` Building again replaces the program and keeps the package's id and any lines added to its `package.info`. A Tinkle file is only checked.
+   - Found while testing: GS/OS had no way for a program to make an APP package (only `mkvol` on the Mac could). The kernel's create call already took a type for folders, but libgs never passed one, and nothing checked it. Now `gs_create_folder_type(path, "APP")` makes one, and create follows the same type rule as set-type: a folder's type is DIR or APP, a file's never is. So `create -t txt Notes` (lower case) and `create -t DIR Notes` are now refused, as `filetype` already refused them.
 8. **GS/Edit.** Build and Build and Run for TNKR files, with errors jumping to the line.
+
+**Slice 1 tested (8 Dec 2026):** `make test-tinker` (everything before, plus): the damaged-file test now also makes the code of every program that checks cleanly (about 600 in 20,000, 3,600 across six runs), under the address checker, none crashing; `tinker/tests/run/*.tnkr` are built into GS/OS programs by `tkbuild` (`tinker/tests/tkbuild.c`, all of Tinker on the Mac). In QEMU on a fresh disk: `tinker Counting` (`tinker/tests/run/slice1.tnkr`: sums, factorial, primes, two results, `switch`, `&&`, the smallest int) built in 62 to 130 ms, typing `Counting` ran it with the right answers, and it stopped at the overflow on line 67. `Zero` stopped with `divided by zero`. `tinker Hello` listed its three not-yet-made parts. Rebuilding kept the package's id. `tinker/tests/run/edges.tnkr` (remainders' signs, `SMALLEST % -1`, the biggest multiply that fits, a doubling loop that must stop) printed exactly `edges.expected`. Pictures: `Claude outputs/Tinker step 5 slice 1 in GS-OS.png`. Not checked: that the stop's line reached the system log file (it's printed with `gs_log_printf`, which logs it).
 
 The compiler is plain C, so it also builds on the Mac and Linux. Most tests run there, fast and under the address checker; each step is then shown working in QEMU with a screenshot.
 

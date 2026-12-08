@@ -357,6 +357,15 @@ and the Toolbox for windowed programs.
 - **Where a program is**: `gs_my_package(path, size)` gives a program
   its own package's path, wherever it has been moved, so an app finds its
   own files without a hard-coded path.
+- **Making packages**: `gs_make_package(path, program, len)` (`package.h`)
+  makes an APP package inside GS/OS, or replaces the program in one,
+  keeping its id and `package.info`. A folder's type is set when it's
+  made: `gs_create_folder_type(path, "APP")` (`gs_create_folder` still
+  makes a plain DIR folder).
+- **Tinker**, GS/OS 64's own language (`docs/tinker-spec.md`), built a
+  slice at a time: `tinker Counting` reads, checks and builds a Tinker
+  program into `Home/Apps/Counting`, so typing `Counting` runs it. So far:
+  whole numbers, bools, `if`, loops, `switch`, functions and printing.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it, with `name = value`
   lines like other settings (`binary = defrag`). The first is
@@ -511,7 +520,7 @@ pointer); choose the size you want with `SCREEN=` instead.
 | `make clean`      | Delete build files (keeps the disk image)     |
 | `make sounds`     | Build our sounds (the startup chime) into `build/sounds` (needs Python 3, nothing else) |
 | `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Estridge.64, Woz.40, Woz.40 Inverse and Estridge.86, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
-| `make test-tinker` | Check Tinker (needs Python 3): every instruction it writes against clang's assembler, every kind of fix-up its linker fills in against ld.lld, mistakes and damaged files, then two programs built by hand into `build/tinker-test` (`hello.elf`, `mixed.elf`); then the parser, against the trees and messages its test files should give, and 20,000 damaged files (`TINKER_PARSE_ROUNDS`); then the type checker, against the types and messages its test programs should give, and as many damaged programs |
+| `make test-tinker` | Check Tinker (needs Python 3): every instruction it writes against clang's assembler, every kind of fix-up its linker fills in against ld.lld, mistakes and damaged files, then two programs built by hand into `build/tinker-test` (`hello.elf`, `mixed.elf`); then the parser, against the trees and messages its test files should give, and 20,000 damaged files (`TINKER_PARSE_ROUNDS`); then the type checker, against the types and messages its test programs should give, and as many damaged programs, with their code made; then `tinker/tests/run/*.tnkr` built into GS/OS programs in `build/tinker-test` |
 
 ## The disk image
 
@@ -634,9 +643,10 @@ userland/
   apps/            one file per app (built into an APP package)
 tinker/            Tinker, GS/OS 64's own language (docs/tinker-spec.md):
                    lex.c and parse.c read Tinker text into a tree
-                   (tree.c), check.c checks its types, lib/Tinker.tnkl
-                   declares the built-in functions, a64.c writes ARM64
-                   instructions, link.c
+                   (tree.c), check.c checks its types, gen.c makes the
+                   code, runtime/ is what programs are linked with
+                   (libtinker), lib/Tinker.tnkl declares the built-in
+                   functions, a64.c writes ARM64 instructions, link.c
                    joins them with libgs and other libraries, elf.c
                    writes program files; tests/ checks them (make
                    test-tinker). Built into the tinker command

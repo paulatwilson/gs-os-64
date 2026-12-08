@@ -1,0 +1,68 @@
+// Slice 1: whole numbers, bools, if, loops, switch, functions.
+function factorial(n: int): int {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+function divmod(a: int, b: int): int, int {
+    let q = 0;
+    let r = a;
+    while (r >= b) {
+        r -= b;
+        q += 1;
+    }
+    return q, r;
+}
+
+function isPrime(n: int): bool {
+    if (n < 2) {
+        return false;
+    }
+    for (let d = 2; d * d <= n; d += 1) {
+        if (n % d == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+let total = 0;
+for (let i = 1; i <= 10; i += 1) {
+    total += i;
+}
+print("Sum of 1 to 10:");
+print(string(total));
+print("10 factorial:");
+print(string(factorial(10)));
+
+let primes = 0;
+let n = 0;
+while (true) {
+    n += 1;
+    if (n > 100) {
+        break;
+    }
+    if (!isPrime(n)) {
+        continue;
+    }
+    primes += 1;
+}
+print("Primes up to 100:");
+print(string(primes));
+
+let q, r = divmod(17, 5);
+print(string(q));
+print(string(r));
+
+switch (r) {
+    case 0, 1: { print("small"); }
+    case 2: { print("two"); }
+    default: { print("other"); }
+}
+print(string(primes > 20 && r == 2 || false));
+print(string(-9223372036854775807 - 1));
+print("Now an overflow:");
+print(string(9223372036854775807 + total - total + 1));
+print("never printed");

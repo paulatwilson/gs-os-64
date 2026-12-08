@@ -1354,7 +1354,7 @@ Paul's answers (6 Dec 2026):
 
 Changed: `userland/apps/scout.c` only. No Toolbox or kernel change.
 
-- **Dragged:** the browser's rows (not in the Local Host view) and the desktop's own items, with picking several on. Picked fixed icons are unpicked when a drag starts.
+- **Dragged:** the browser's rows (Local Host and network files too, since bit 5) and the desktop's own items, with picking several on. Picked fixed icons are unpicked when a drag starts.
 - **Taking drops:** a folder row (not an APP), the window's background (its folder; not in the Apps, Local Host or network views; Network and Local Host on the desktop take no drops), the desktop's background (the Desktop folder, made if missing), a desktop folder, the fixed icons, the drive (the top of the drive) and the Bin. The Bin's own window counts as the Bin.
 - **Move or copy** (question 62): the same drive (a path's first part) moves, another copies, the system key flips it; the Bin always moves. No: a folder into itself or inside itself, a move into the folder it's already in, the Bin's own items into the Bin.
 - **The Bin** uses Move to Bin's code (now `path_to_bin`), so Put Back works. Dragged out of the Bin, an item's Put Back note is deleted.
@@ -1380,6 +1380,10 @@ Changed: `windowserver.h`, `system/windowserver.c` (accepts the answer; plain po
 - **Not yet:** double-clicking a document in Scout still says "Opening documents will come in a later step" (it needs a way to pick the app for a type). *Done 7 Dec 2026: stage 7, bit 1.*
 
 Tested in QEMU (hvf, a test disk): note.txt dragged from the desktop over GS Edit's row in Apps lit it, GS BASIC's didn't; dropped, GS Edit opened note.txt and the file stayed on the desktop. data.json dropped on GS Edit's window opened in a second window. pic.png over GS Edit's row didn't light, and dropping did nothing. Paul to check the pointer's signs by hand.
+
+### Drag and drop, bit 5 built (8 Dec 2026): network and Local Host windows
+
+Files can be dragged out of network and Local Host windows into GS/OS, and from GS/OS into network folders. Always a copy; files only for now. The details and Paul's answers are in docs/network-spec.md, "Drag and drop". Changed: `apps/scout.c`, `smb2port/gs_smb.c`. No kernel, window server or Toolbox change; the 27 text checks are the same byte for byte.
 
 ## GS/Term in windows (piece 4, step 7): decisions (6 Dec 2026)
 
