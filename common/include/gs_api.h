@@ -70,6 +70,7 @@ enum {
     GS_CALL_REAL_PATH   = 50,   /* (path, buffer, size), following JumpLinks */
     GS_CALL_GPU         = 51,   /* (GS_GPU_..., ...): the graphics card's 3D engine, see below */
     GS_CALL_LOG         = 52,   /* (GS_LOG_..., ...): the system log, see below */
+    GS_CALL_SECURE_RANDOM = 54, /* random bytes only after a hardware seed */
     GS_CALL_NET         = 53,   /* (GS_NET_..., ...): the network card's raw frames, system programs only, see below */
     GS_CALL_COUNT
 };

@@ -354,6 +354,11 @@ and the Toolbox for windowed programs.
   are skipped, and each line is shown in grey as it runs. The script runs
   in a shell of its own, so a `prefix` inside it doesn't move you. If a
   command fails, the script stops and says which line it was.
+- **Exact decimals**: libgs has `strtod` and printf's `%e`, `%f` and `%g`,
+  exactly as C has them, from David Gay's `dtoa.c` (borrowed unchanged, in
+  `userland/third_party/dtoa`, with its licence notice). A precision works
+  too: `%.3f`, and `%.*s` for strings. The kernel still uses whole numbers
+  only.
 - **Where a program is**: `gs_my_package(path, size)` gives a program
   its own package's path, wherever it has been moved, so an app finds its
   own files without a hard-coded path.
@@ -520,6 +525,7 @@ pointer); choose the size you want with `SCREEN=` instead.
 | `make clean`      | Delete build files (keeps the disk image)     |
 | `make sounds`     | Build our sounds (the startup chime) into `build/sounds` (needs Python 3, nothing else) |
 | `make fonts`      | Build our fonts, Ada.64, Ada.64 Mono, Estridge.64, Woz.40, Woz.40 Inverse and Estridge.86, into `build/fonts` (needs Python 3; sets up fontTools the first time) |
+| `make test-decimals` | Check libgs's decimals (exact `strtod`, and printf's `%e` `%f` `%g`, from David Gay's `dtoa.c`) against the Mac's own C library, then build `build/decimals.elf` to try in GS/OS |
 | `make test-tinker` | Check Tinker (needs Python 3): every instruction it writes against clang's assembler, every kind of fix-up its linker fills in against ld.lld, mistakes and damaged files, then two programs built by hand into `build/tinker-test` (`hello.elf`, `mixed.elf`); then the parser, against the trees and messages its test files should give, and 20,000 damaged files (`TINKER_PARSE_ROUNDS`); then the type checker, against the types and messages its test programs should give, and as many damaged programs, with their code made; then `tinker/tests/run/*.tnkr` built into GS/OS programs in `build/tinker-test` |
 
 ## The disk image

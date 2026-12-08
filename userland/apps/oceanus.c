@@ -335,7 +335,8 @@ static void outline(int x, int y, int w, int h, u32 c)
 static struct { int x, y, v, s; } haze[70];
 
 /* The zoom buttons, in the view's bottom right corner. */
-enum { ZB_Y = VY + VH - 18, ZB_W = 16 };
+enum { ZB_W = 16 };
+#define ZB_Y (VY + VH - 18)
 static int zoom_box_x(int i) { return VX + VW - 4 - (2 - i) * (ZB_W + 2); }   /* 0: out, 1: in */
 
 static void draw_zoom_buttons(void)
@@ -534,15 +535,15 @@ static void draw_map_view(void)
 
 static void draw_top(void)
 {
-    fill(0, 0, SW, VY, RGB(0x2a1e16));
-    fill(0, VY - 1, SW, 1, RGB(0x0a0705));
+    fill(0, 0, GW, VY, RGB(0x2a1e16));
+    fill(0, VY - 1, GW, 1, RGB(0x0a0705));
     int x = words(6, 3, C.name, 1, RGB(0xefe6d8));
     char s[64];
     int day = (int)(C.t / DAY_SECONDS) + 1;
     double ph = C.t / DAY_SECONDS - floor(C.t / DAY_SECONDS);
     bool dark = ph > .25 && ph < .75;
     snprintf(s, sizeof s, "%s DAY %d - %s", season_name[season_now()], day, dark ? "DARK" : "LIGHT");
-    int sx = SW - 6 - words_width(s, 1);
+    int sx = GW - 6 - words_width(s, 1);
     words(sx, 3, s, 1, RGB(dark ? 0x6cc0dc : 0xfdb827));
     if (storm_now())
         words(sx - 8 - words_width("STORM", 1), 3, "STORM", 1, RGB((ms / 500) % 2 ? 0xa8d2e0 : 0x6cc0dc));
@@ -623,7 +624,7 @@ static void info_kind(const struct kind *d, const struct building *b)
 
 static void draw_panel(void)
 {
-    fill(PX, VY, SW - PX, SY - VY, RGB(0x1a1512));
+    fill(PX, VY, GW - PX, SY - VY, RGB(0x1a1512));
     fill(PX, VY, 1, SY - VY, RGB(0x3a2c22));
     words(PX + 8, VY + 4, "BUILD", 1, RGB(0xf5821f));
     for (int i = 0; i < TABS; i++) {
@@ -641,8 +642,8 @@ static void draw_panel(void)
         int k = tabs[tab].kinds[i], y = LIST_Y + i * ROW_H;
         const struct kind *d = &kinds[k];
         if (tool == k) {
-            fill(PX + 2, y, SW - PX - 4, ROW_H - 1, RGB(0x3a2414));
-            outline(PX + 2, y, SW - PX - 4, ROW_H - 1, RGB(0xf5821f));
+            fill(PX + 2, y, GW - PX - 4, ROW_H - 1, RGB(0x3a2414));
+            outline(PX + 2, y, GW - PX - 4, ROW_H - 1, RGB(0xf5821f));
         }
         fill(PX + 4, y + 2, 2, 17, RGB(group_colour[d->group]));
         fill(PX + 8, y + 2, 17, 17, RGB(0x7f8a96));
@@ -651,7 +652,7 @@ static void draw_panel(void)
         snprintf(s, sizeof s, "%d PARTS", d->cost);
         words(PX + 28, y + 12, s, 1, RGB(0xa8998a));
     }
-    fill(PX + 4, INFO_Y - 4, SW - PX - 8, 1, RGB(0x3a2c22));
+    fill(PX + 4, INFO_Y - 4, GW - PX - 8, 1, RGB(0x3a2c22));
     info_line = 0;
     if (tool >= 0) {
         info(kinds[tool].name, 0xefe6d8);
@@ -708,12 +709,12 @@ static void draw_panel(void)
 }
 
 static const char *const speed_glyph[SPEEDS] = {"||", ">", ">>", ">>>"};
-static int speed_box_x(int i) { return SW - 4 - (SPEEDS - i) * 24; }
+static int speed_box_x(int i) { return GW - 4 - (SPEEDS - i) * 24; }
 
 static void draw_status(void)
 {
-    fill(0, SY, SW, SH - SY, RGB(0x120d0a));
-    fill(0, SY, SW, 1, RGB(0x3a2c22));
+    fill(0, SY, GW, GH - SY, RGB(0x120d0a));
+    fill(0, SY, GW, 1, RGB(0x3a2c22));
     float p = C.supply - C.demand;
     char v[24];
     int x = 6;
@@ -745,7 +746,8 @@ static void draw_status(void)
 }
 
 /* The whole map, two points a tile, over the middle of the view. */
-enum { MAP_X = VX + (VW - MW * 2) / 2, MAP_Y = VY + (VH - MH * 2) / 2 };
+#define MAP_X (VX + (VW - MW * 2) / 2)
+#define MAP_Y (VY + (VH - MH * 2) / 2)
 static void draw_whole_map(void)
 {
     fill(MAP_X - 4, MAP_Y - 14, MW * 2 + 8, MH * 2 + 18, RGB(0x120d0a));
@@ -777,6 +779,17 @@ static void title_done(void)
     title_forget();
 }
 
+/* The game changed size (layout): keep the camera on the map and spread
+ * the haze over the new view. */
+static void game_resized(void)
+{
+    clamp_cam();
+    for (int i = 0; i < 70; i++) {
+        haze[i].x = (int)(hsh(i, 1, 0) % (VW * 16));
+        haze[i].y = (int)(hsh(i, 2, 0) % (VH * 16));
+    }
+}
+
 static void paint(ink_canvas *c)
 {
     canvas_scale = c->scale > 0 ? c->scale : 1;
@@ -784,13 +797,10 @@ static void paint(ink_canvas *c)
     dots_w = c->width;
     dots_h = c->height;
     dots_stride = c->stride;
-    D = c->width / SW < c->height / SH ? c->width / SW : c->height / SH;
-    if (D < 1)
-        D = 1;
-    ox = (c->width - SW * D) / 2;
-    oy = (c->height - SH * D) / 2;
-    if (ox < 0) ox = 0;
-    if (oy < 0) oy = 0;
+    if (layout(c->width, c->height))
+        game_resized();
+    if (scene == TITLE)
+        title_origin(c->width, c->height);
     if (ox || oy)
         ink_fill(c, INK_HEX(0x120d0a));
     noclip();
@@ -1186,16 +1196,14 @@ static void paint_gpu(const struct tb_gpu_frame *f)
     canvas_scale = f->scale > 0 ? (int)f->scale : 1;
     dots_w = (int)f->width;
     dots_h = (int)f->height;
-    D = dots_w / SW < dots_h / SH ? dots_w / SW : dots_h / SH;
-    if (D < 1)
-        D = 1;
-    ox = (dots_w - SW * D) / 2;
-    oy = (dots_h - SH * D) / 2;
-    if (ox < 0) ox = 0;
-    if (oy < 0) oy = 0;
+    bool resized = layout(dots_w, dots_h);
+    if (resized)
+        game_resized();
+    if (scene == TITLE)
+        title_origin(dots_w, dots_h);
     noclip();
     static bool was_title;
-    if (f->fresh || was_title != (scene == TITLE)) {
+    if (f->fresh || resized || was_title != (scene == TITLE)) {
         ground_gen++;                          /* the ground is drawn again */
         was_title = scene == TITLE;
     }

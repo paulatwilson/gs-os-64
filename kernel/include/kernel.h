@@ -25,6 +25,7 @@ usize strlen(const char *s);
 void strlcpy(char *dst, const char *src, usize size);
 
 /* Random bytes (syscall.c): GS_CALL_RANDOM, and new file ids. */
+bool random_seed(void);
 void random_fill(void *out, usize len);
 
 

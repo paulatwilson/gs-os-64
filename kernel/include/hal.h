@@ -194,4 +194,6 @@ int  hal_net_send(const void *frame, u32 bytes);
 /* The next frame that came, into `out`: its size, or 0 if none. Interrupts off. */
 int  hal_net_receive(void *out, u32 room);
 
+bool hal_entropy_seed(u8 seed[32]);
+
 #endif

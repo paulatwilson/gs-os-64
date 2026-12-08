@@ -78,9 +78,17 @@ USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
                -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
                -fno-math-errno -O2 -g -Wall -Wextra -std=gnu11 $(USER_INCLUDES) $(EXTRA_CFLAGS)
 LIBGS_SRCS := userland/lib/crt0.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
-              common/filetypes.c common/gsdb.c common/gsnames.c
+              common/filetypes.c common/gsdb.c common/gsnames.c userland/third_party/dtoa/dtoa.c
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
 USER_HEADERS := $(wildcard userland/include/*.h common/include/*.h userland/toolbox/*.h userland/ink/*.h)
+
+# David Gay's dtoa.c, borrowed unchanged (userland/third_party/dtoa): an
+# exact strtod, and the digits for printf's %e %f %g. Its settings: IEEE
+# decimals, lowest byte first, and int for its 32-bit Long. libgs builds
+# the shared formatter with FORMAT_DECIMALS; the kernel never does.
+DTOA_FLAGS := -DIEEE_8087 -DLong=int
+$(BUILD)/user/userland/third_party/dtoa/dtoa.c.o: USER_CFLAGS += $(DTOA_FLAGS) -Wno-sign-compare
+$(BUILD)/user/common/format.c.o: USER_CFLAGS += -DFORMAT_DECIMALS
 
 # The Toolbox (windows, menus, controls, dialogs) is a library: a program
 # gets only the parts it uses, so programs without windows stay small.
@@ -96,6 +104,23 @@ LIBFOUNDRY_SRCS := $(wildcard userland/foundry/*.c)
 LIBFOUNDRY_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBFOUNDRY_SRCS))
 LIBFOUNDRY      := $(BUILD)/libfoundry.a
 USER_LIBS  := $(LIBTB) $(LIBINK) $(LIBFOUNDRY) $(LIBGS_OBJS)
+
+# The HTTPS client only links into programs that use it.
+TLS_DIR := userland/third_party/mbedtls
+TLS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(wildcard $(TLS_DIR)/library/*.c userland/web/*.c))
+LIBWEB := $(BUILD)/libweb.a
+$(TLS_OBJS): USER_CFLAGS += -I$(TLS_DIR)/include -Iuserland/web -DMBEDTLS_CONFIG_FILE='"tls_config.h"' -ffunction-sections -fdata-sections
+$(TLS_OBJS): userland/web/tls_config.h $(wildcard userland/web/*.h)
+HUB := userland/third_party/libhubbub
+PU := userland/third_party/libparserutils
+HTML_SRCS := $(wildcard $(HUB)/src/*/*.c $(PU)/src/*/*.c $(PU)/src/*/*/*.c)
+HTML_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(HTML_SRCS))
+$(HTML_OBJS) $(BUILD)/user/userland/web/page.c.o: USER_CFLAGS += -I$(HUB)/include -I$(PU)/include -Iuserland/web -DWITHOUT_ICONV_FILTER
+$(filter $(BUILD)/user/$(HUB)/%,$(HTML_OBJS)) $(BUILD)/user/userland/web/page.c.o: USER_CFLAGS += -I$(HUB)/src
+$(filter $(BUILD)/user/$(PU)/%,$(HTML_OBJS)): USER_CFLAGS += -I$(PU)/src
+$(LIBWEB): $(TLS_OBJS) $(HTML_OBJS) $(BUILD)/user/userland/web/roots.S.o
+	$(AR) rcs $@ $^
+$(BUILD)/programs/browser: $(LIBWEB)
 
 # lwIP, the TCP/IP we borrow (userland/third_party/lwip, unchanged), for
 # netserver only. Its settings are netserver's (lwipopts.h, arch/cc.h).
@@ -210,6 +235,8 @@ $(BUILD)/user/%.S.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) --target=aarch64-none-elf -c $< -o $@
 
+$(BUILD)/user/userland/web/roots.S.o: disk/web/roots.pem
+
 # Each folder's rule is for its own programs only, so an object left from
 # a renamed program (system/names.c.o, say) can't build the wrong one.
 $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/system/%.c.o $(USER_LIBS) userland/user.ld
@@ -227,7 +254,7 @@ $(foreach p,$(SYSTEM_PROGS),$(eval $(call SYSTEM_PARTS,$(p)) $(BUILD)/user/userl
 
 $(patsubst %,$(BUILD)/programs/%,$(APP_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(filter %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(filter %/libweb.a %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
 
 SAVER_SHARED := $(BUILD)/user/userland/savers/saver.c.o
 $(patsubst %,$(BUILD)/user/userland/savers/%.c.o,$(SAVER_PROGS) saver): userland/savers/saver.h
@@ -237,7 +264,7 @@ $(patsubst %,$(BUILD)/programs/%,$(SAVER_PROGS)): $(BUILD)/programs/%: $(BUILD)/
 
 $(patsubst %,$(BUILD)/programs/%,$(COMMAND_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/commands/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(filter %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $@ $< $(filter %/libweb.a %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
 
 all: $(KERNEL) $(LOADER_BIN) $(MKVOL) $(USER_BINS) $(DISK)
 
@@ -411,6 +438,7 @@ $(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinke
 	@$(MKVOL) app $@ System/Utilities/Scout $(BUILD)/programs/scout scout scout "Browse disks and folders, and open apps"
 	@$(MKVOL) app $@ "System/Utilities/GS Term" $(BUILD)/programs/terminal terminal term "A new shell, in a window on the desktop"
 	@$(MKVOL) app $@ "System/Utilities/Control Panel/Log Viewer" $(BUILD)/programs/logviewer logviewer log "Read the system log and crash reports"
+	@$(MKVOL) app $@ "Apps/Web Browser" $(BUILD)/programs/browser browser browser "Read HTTPS pages and follow links"
 	@$(MKVOL) app $@ "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@# The file types an app opens: Scout lights its icon only for those
 	@# (desktop-spec, "Drag and drop, bit 4").
@@ -544,7 +572,7 @@ endif
 QEMU_FLAGS := -M virt $(QEMU_CPU) -m 512M -echr 0x1d \
               -global virtio-mmio.force-legacy=false \
               -drive file=$(DISK),format=raw,if=none,id=hd0,file.locking=on \
-              -device virtio-blk-device,drive=hd0 $(QEMU_NET)
+              -device virtio-blk-device,drive=hd0 -device virtio-rng-device $(QEMU_NET)
 
 # make run: a QEMU window shows the GS/OS screen (virtio-gpu), and
 # the serial line, with the text login, stays here in Terminal.
@@ -686,6 +714,26 @@ test-btree:
 	  -Icommon/include tools/btree_test.c common/btree.c -o $(BUILD)/btree_test
 	$(BUILD)/btree_test $(OPS) $(SEED)
 
+# libgs's decimals on the Mac, under the address checker: our strtod and
+# %e %f %g (David Gay's dtoa.c and common/format.c) against the Mac's own
+# C library, for every kind of decimal. dtoa.c's names are changed, so
+# both can be in one program. make test-decimals DECIMAL_ROUNDS=10000000
+# for a longer run.
+DECIMAL_ROUNDS ?= 1000000
+test-decimals: $(USER_LIBS)
+	@mkdir -p $(BUILD)
+	$(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	  -Icommon/include -DFORMAT_DECIMALS $(DTOA_FLAGS) -Dstrtod=dt_strtod -Ddtoa=dt_dtoa -Dfreedtoa=dt_freedtoa \
+	  -Dgethex=dt_gethex -Ddtoa_r=dt_dtoa_r -Wno-sign-compare -Wno-implicit-fallthrough \
+	  tools/decimals_test.c common/format.c userland/third_party/dtoa/dtoa.c -lm -o $(BUILD)/decimals_test
+	$(BUILD)/decimals_test $(DECIMAL_ROUNDS)
+	$(HOSTCC) -O1 -Wall -Wextra tools/decimals_show.c -o $(BUILD)/decimals_show
+	$(BUILD)/decimals_show > $(BUILD)/decimals.expected
+	$(CC) $(USER_CFLAGS) -c tools/decimals_show.c -o $(BUILD)/decimals_show.o
+	$(LD) -T userland/user.ld -nostdlib -S -z max-page-size=4096 -o $(BUILD)/decimals.elf $(BUILD)/decimals_show.o $(USER_LIBS)
+	@echo "In GS/OS: build/tools/mkvol app hard-disk.img Apps/Decimals $(BUILD)/decimals.elf decimals,"
+	@echo "then type decimals: it must print exactly $(BUILD)/decimals.expected."
+
 # Tinker's back end on the Mac (docs/tinker-spec.md), under the address
 # checker: every instruction a64.c makes is checked against clang's own
 # assembler, byte for byte, then a program is built by hand with nothing
@@ -756,7 +804,7 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(T
 	  $(TINKER_TEST)/tkbuild $(TINKER_CHECK) -libs $(TINKER_LIBS) -o $(TINKER_TEST)/$$(basename $$f .tnkr).elf $$f || exit 1; \
 	done
 
-.PHONY: all run run-text run-kernel new-disk clean test-btree test-tinker crash-log
+.PHONY: all run run-text run-kernel new-disk clean test-btree test-decimals test-tinker crash-log
 
 # Keep object files made on the way to a program (make would otherwise
 # delete them). Only these: a bare ".SECONDARY:" marked every file as

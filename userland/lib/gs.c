@@ -84,6 +84,7 @@ int  gs_power(int what)         { return (int)call(GS_CALL_POWER, (u64)what, 0, 
 int  gs_system(struct gs_system_info *i) { return (int)call(GS_CALL_SYSTEM, (u64)i, 0, 0); }
 int  gs_stop(int id)            { return (int)call(GS_CALL_STOP, (u64)id, 0, 0); }
 i64  gs_quit(int what, int arg) { return call(GS_CALL_QUIT, (u64)what, (u64)(i64)arg, 0); }
+int  gs_secure_random(void *b, u64 n) { return (int)call(GS_CALL_SECURE_RANDOM, (u64)b, n, 0); }
 int  gs_random(void *b, u64 n)  { return (int)call(GS_CALL_RANDOM, (u64)b, n, 0); }
 int  gs_get_user(struct gs_user_info *u) { return (int)call(GS_CALL_GET_USER, (u64)u, 0, 0); }
 int  gs_set_owner(const char *p, const gs_id *o, const gs_id *g) { return (int)call(GS_CALL_SET_OWNER, (u64)p, (u64)o, (u64)g); }

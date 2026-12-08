@@ -72,6 +72,7 @@ i64  gs_quit(int what, int arg);       /* GS_QUIT_... (see gs_api.h) */
  * left alone (they're waiting for it), and so is the system itself.
  * `everyone`: all users' programs (needs admin); otherwise just mine. */
 int  gs_quit_programs(bool everyone, char *who, usize max);
+int  gs_secure_random(void *buf, u64 len);
 int  gs_random(void *buf, u64 len);
 
 /* ---- Users ---- */

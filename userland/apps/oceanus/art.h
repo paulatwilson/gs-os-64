@@ -6,13 +6,53 @@
  * glows at night. The ground is worked out a dot at a time and kept
  * (ground.h). Colours are from docs/designs/oceanus.html. */
 
-enum { SW = 640, SH = 400, T = 16 };
-enum { VX = 0, VY = 12, VW = 544, VH = 368, PX = 544, SY = 380 };   /* map view, panel, status bar */
+enum { SW = 640, SH = 400, T = 16 };   /* the title's size, and the least the game is */
+enum { VX = 0, VY = 12 };
+
+/* The game's size in points (layout): SW by SH, or bigger when the window
+ * is a shape whole steps can't fill, such as full screen. The map view
+ * takes the room; the panel and status bar stay the same size. */
+static int GW = SW, GH = SH;
+static int VW = 544, VH = 368, PX = 544, SY = 380;   /* map view, panel, status bar */
 
 /* ---- Dots ---- */
 
 static u32 *dots;
 static int dots_w, dots_h, dots_stride, D = 1, ox, oy;
+
+/* Fit the game to w by h dots: D in whole steps, as big as SW by SH
+ * allows, then the game's size in points to fill what's left (up to
+ * twice SW by SH). True if the size changed. The title stays SW by SH,
+ * in the middle (title_origin). */
+static bool layout(int w, int h)
+{
+    D = w / SW < h / SH ? w / SW : h / SH;
+    if (D < 1)
+        D = 1;
+    int gw = w / D, gh = h / D;
+    gw = gw < SW ? SW : gw > SW * 2 ? SW * 2 : gw;
+    gh = gh < SH ? SH : gh > SH * 2 ? SH * 2 : gh;
+    ox = (w - gw * D) / 2;
+    oy = (h - gh * D) / 2;
+    if (ox < 0) ox = 0;
+    if (oy < 0) oy = 0;
+    if (gw == GW && gh == GH)
+        return false;
+    GW = gw;
+    GH = gh;
+    VW = GW - (SW - 544);
+    VH = GH - (SH - 368);
+    PX = VW;
+    SY = GH - (SH - 380);
+    return true;
+}
+static void title_origin(int w, int h)
+{
+    ox = (w - SW * D) / 2;
+    oy = (h - SH * D) / 2;
+    if (ox < 0) ox = 0;
+    if (oy < 0) oy = 0;
+}
 static int cx0, cy0, cx1 = 1 << 30, cy1 = 1 << 30;   /* clip, in dots */
 
 /* Clip to a box in points, at the D, ox and oy in use when it's called:
@@ -21,7 +61,7 @@ static void clip(int x0, int y0, int x1, int y1)
 {
     cx0 = ox + x0 * D; cy0 = oy + y0 * D; cx1 = ox + x1 * D; cy1 = oy + y1 * D;
 }
-static void noclip(void) { clip(0, 0, SW, SH); }
+static void noclip(void) { clip(0, 0, GW, GH); }
 
 /* With no dots (the panels drawn by the GPU: oceanus.c, "the panels on
  * the GPU"), fill hands each box, in dots and clipped, to fill_gpu, and

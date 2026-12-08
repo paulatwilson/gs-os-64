@@ -82,6 +82,8 @@ void kmain(void)
     kprintf("  " C_GREEN "ok" C_RESET "  Memory manager: %lu MB free of %lu MB\n",
             (u64)pmm_free_pages() / 256, (u64)pmm_total_pages() / 256);
 
+    if (random_seed())
+        ok("Hardware entropy");
     screen_start();
     gpu_start();
     sound_start();

@@ -1052,9 +1052,17 @@ static i64 sys_compact(struct process *p, u64 path_u)
  * SHA-256 and the timer's fine-grained counter. */
 /* Random bytes: SHA-256 over a pool stirred with the counters and clock
  * each time. Used by GS_CALL_RANDOM and for new file ids. */
+static u8 pool[32];
+static bool seeded;
+
+bool random_seed(void)
+{
+    seeded = hal_entropy_seed(pool);
+    return seeded;
+}
+
 void random_fill(void *out, usize len)
 {
-    static u8 pool[32];
     static u64 calls;
     static struct lock random_lock;
     lock_take(&random_lock);
@@ -1280,6 +1288,7 @@ struct frame *syscall_dispatch(struct frame *f)
             r = claim_call(p, path, a1);
         break;
     }
+    case GS_CALL_SECURE_RANDOM: r = seeded ? sys_random(p, a0, a1) : GS_ERR_IO; break;
     case GS_CALL_RANDOM:      r = sys_random(p, a0, a1); break;
     case GS_CALL_CONSOLE:     r = console_call(p, a0, a1, a2); break;
     case GS_CALL_SCREEN:      r = screen_call(p, a0, a1); break;

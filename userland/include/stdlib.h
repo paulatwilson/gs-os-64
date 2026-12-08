@@ -12,6 +12,8 @@
 typedef __SIZE_TYPE__ size_t;
 #endif
 
+void *bsearch(const void *key, const void *base, size_t count, size_t size,
+              int (*compare)(const void *, const void *));
 void *malloc(size_t bytes);
 void *calloc(size_t count, size_t size);
 void *realloc(void *p, size_t bytes);
@@ -23,6 +25,7 @@ long          strtol(const char *s, char **end, int base);
 unsigned long strtoul(const char *s, char **end, int base);
 long long     strtoll(const char *s, char **end, int base);
 unsigned long long strtoull(const char *s, char **end, int base);
+double        strtod(const char *s, char **end);     /* exact: David Gay's dtoa.c */
 
 int  rand(void);
 void srand(unsigned seed);
