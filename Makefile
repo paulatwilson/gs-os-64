@@ -228,6 +228,15 @@ $(BUILD)/include/gs_version.h: FORCE
 	@echo '#define GS_VERSION "$(GS_VERSION)"' > $@.new
 	@cmp -s $@.new $@ && rm -f $@.new || mv $@.new $@
 $(BUILD)/user/userland/system/about.c.o: $(BUILD)/include/gs_version.h
+# System/Licences.txt (About's Licences...): the notices of the code from
+# elsewhere, GS/OS 64's own licence, and the full Apache and LGPL texts.
+$(BUILD)/Licences.txt: NOTICES.md LICENSE.md userland/third_party/mbedtls/LICENSE userland/third_party/libsmb2/LICENCE-LGPL-2.1.txt
+	@mkdir -p $(dir $@)
+	@{ cat NOTICES.md; printf '\n%s\n\n' '======================================================================'; \
+	   cat LICENSE.md; printf '\n%s\n\n' '======================================================================'; \
+	   printf '%s\n\n' 'Mbed TLS licence (Apache 2.0 is also the licence of jsbasic):'; \
+	   cat userland/third_party/mbedtls/LICENSE; printf '\n%s\n\n' '======================================================================'; \
+	   printf '%s\n\n' 'libsmb2 licence:'; cat userland/third_party/libsmb2/LICENCE-LGPL-2.1.txt; } > $@
 $(BUILD)/user/userland/system/about.c.o: USER_CFLAGS += -I$(BUILD)/include
 .PHONY: FORCE
 FORCE:
@@ -341,7 +350,7 @@ $(BUILD)/user/userland/apps/foxcroft.c.o: $(wildcard userland/apps/foxcroft/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinker/lib/Tinker.tnkl $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+$(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinker/lib/Tinker.tnkl $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -361,6 +370,9 @@ $(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinke
 	@# aria-label, so "Vacuum tube".
 	@$(MKVOL) folder $@ System/Pictures
 	@$(MKVOL) folder $@ System/Pictures/People
+	@# About GS/OS 64: Scout, and the licences.
+	@$(MKVOL) add $@ disk/about/scout.svg System/Pictures/Scout.svg SVG
+	@$(MKVOL) add $@ $(BUILD)/Licences.txt System/Licences.txt TXT
 	@for f in $(BUILD)/pictures/*.svg; do \
 	  n="$$(sed -n 's/.*aria-label="\([^"]*\)".*/\1/p' "$$f" | head -1)"; \
 	  [ -n "$$n" ] || { echo "$$f has no aria-label"; exit 1; }; \
@@ -518,9 +530,9 @@ $(DISK): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker tinke
 	@for f in disk/rexrocket/sprites/*.svg; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Pictures/$${f##*/}" SVG || exit 1; done
 	@# The opening's big pictures of the stars, as star-NAME.
 	@for n in rex shrapnel maddox reapers; do $(MKVOL) add $@ "disk/rexrocket/pictures/$$n.svg" "Apps/Games/Rex Rocket/Pictures/star-$$n.svg" SVG || exit 1; done
-	@# The record shop's posters: the Reapers', and the band stickers.
+	@# The record shop's posters: the Reapers', and the four bands' gig posters.
 	@$(MKVOL) add $@ disk/rexrocket/pictures/reapers.svg "Apps/Games/Rex Rocket/Pictures/poster-reapers.svg" SVG
-	@$(MKVOL) add $@ disk/rexrocket/pictures/stickers.svg "Apps/Games/Rex Rocket/Pictures/poster-bands.svg" SVG
+	@$(MKVOL) add $@ disk/rexrocket/pictures/bands.svg "Apps/Games/Rex Rocket/Pictures/poster-bands.svg" SVG
 	@# Icons: the standard ones, then each app's own.
 	@$(MKVOL) folder $@ System/Icons
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \

@@ -74,4 +74,4 @@ The **licensor** is the individual or entity offering these terms, and the **sof
 
 ---
 
-Required Notice: Copyright (c) 2026 Paul A.T. Wilson (https://github.com/paulatwilson/gs-os-64)
+Required Notice: Copyright (c) 2026 Nibble (https://github.com/paulatwilson/gs-os-64)

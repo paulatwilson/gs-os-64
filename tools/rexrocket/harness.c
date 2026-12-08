@@ -84,6 +84,8 @@ static void command(char *s)
     } else if (!strcmp(c, "charge") && n == 3) {      /* the meter and the pocket */
         kit.charge = atoi(words[1]);
         kit.pocket = atoi(words[2]);
+    } else if (!strcmp(c, "gifts") && n == 2) {       /* Maddox's gifts given, a bit a level */
+        kit.gifts = atoi(words[1]);
     } else if (!strcmp(c, "type") && n == 2) {        /* a key as typed: tab, or a letter or digit */
         input(!strcmp(words[1], "tab") ? GS_KEY_TAB : words[1][0]);
     } else if (!strcmp(c, "hold")) {

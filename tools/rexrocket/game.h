@@ -52,7 +52,7 @@ static void rr_path(const char *path, char *real, usize size)
     if (strstr(path, "/Pictures/star-"))          /* the opening's big pictures */
         snprintf(real, size, "disk/rexrocket/pictures/%s", name + 5);
     else if (strstr(path, "/Pictures/poster-"))   /* the shop's, the same pictures */
-        snprintf(real, size, "disk/rexrocket/pictures/%s", !strcmp(name, "poster-bands.svg") ? "stickers.svg" : name + 7);
+        snprintf(real, size, "disk/rexrocket/pictures/%s", !strcmp(name, "poster-bands.svg") ? "bands.svg" : name + 7);
     else if (strstr(path, "/Pictures/"))
         snprintf(real, size, "%s/%s", rr_pictures, name);
     else if (strstr(path, "/System/Fonts/"))

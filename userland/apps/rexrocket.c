@@ -88,6 +88,7 @@ enum {
     P_WAVE, P_BEAM, P_GEL_POT, P_GEL_SPLAT, P_GEL_BOOM, P_CAM_FLASH, P_PHOTO,
     P_STAR_REX, P_STAR_SHRAPNEL, P_STAR_MADDOX, P_STAR_REAPERS,        /* the opening's big pictures */
     P_SHOP_DOOR, P_SHOP_ROOM = P_SHOP_DOOR + 2, P_COUNTER, P_MADDOX, P_POSTER_REAPERS = P_MADDOX + 3, P_POSTER_BANDS,
+    P_GIFT, P_SHELF = P_GIFT + 4,                                       /* Maddox's gifts, one a level */
     LOOKS
 };
 
@@ -141,6 +142,8 @@ static bool paused, music = true, was_jump, was_up;
 static struct { bool in; int song, song_steps, said; } shop;
 enum { SHOP_COUNTER = 15 };          /* in the shop, Up from this tile on is Up at Maddox */
 static void enter_shop(void), leave_shop(void), maddox_gift(void);
+static void draw_shelf(void), shelf_open(void);   /* paused: the trophy shelf */
+static bool shelf_key(int k);
 static tb_window *window;
 
 /* ---- Small helpers ---- */
@@ -1549,7 +1552,7 @@ static const char *const look_names[LOOKS] = {     /* Rex's are named rex-POSE-H
     "wave", "beam", "gel-pot", "gel-splat", "gel-boom", "cam-flash", "photo",
     "star-rex", "star-shrapnel", "star-maddox", "star-reapers",
     "shop-door-0", "shop-door-1", "shop-room", "counter", "maddox-0", "maddox-1", "maddox-2",
-    "poster-reapers", "poster-bands",
+    "poster-reapers", "poster-bands", "gift-1", "gift-2", "gift-3", "gift-4", "trophy-shelf",
 };
 
 /* A picture drawn at a size: k is 1 (as in the game) or 2 (twice as big). */
@@ -1583,7 +1586,8 @@ static bool load_pictures(void)
         /* The big pictures are drawn at a size in game units. */
         static const struct { int id; float w, h; } sized[] = {
             { P_STAR_REX, STAR_W, STAR_H }, { P_STAR_SHRAPNEL, STAR_W, STAR_H }, { P_STAR_MADDOX, STAR_W, STAR_H },
-            { P_STAR_REAPERS, STAR_W, STAR_H }, { P_POSTER_REAPERS, 40, 55 }, { P_POSTER_BANDS, 66, 47 },
+            { P_STAR_REAPERS, STAR_W, STAR_H }, { P_POSTER_REAPERS, 40, 55 }, { P_POSTER_BANDS, 152, 76 },
+            { P_GIFT, 24, 24 }, { P_GIFT + 1, 24, 24 }, { P_GIFT + 2, 24, 24 }, { P_GIFT + 3, 24, 24 },
         };
         for (int k = 0; k < (int)(sizeof sized / sizeof sized[0]); k++)
             if (sized[k].id == i)
@@ -2060,7 +2064,7 @@ static void draw_speech(void)
 static void draw_shop(void)
 {
     draw(P_SHOP_ROOM, 0, 0, 0);
-    draw(P_POSTER_BANDS, 90, 48, 0);
+    draw(P_POSTER_BANDS, 78, 42, 0);
     draw(P_POSTER_REAPERS, 254, 36, 0);
     int since = steps - shop.said;
     int pose = since < 200 ? ((since / 15) % 2 ? 2 : 0) : (steps / 60) % 6 >= 4 ? 1 : 0;
@@ -2206,10 +2210,80 @@ static void draw_play(void)
         shade(0, 50, VW, 50, 0xff000000, 170);
         centred(62, "MEGA-MECH DOWN!", 2, 0xffffd447);
     }
-    if (paused) {
-        shade(0, 70, VW, 36, 0xff000000, 170);
-        centred(80, "PAUSED", 3, 0xffffffff);
+    if (paused)
+        draw_shelf();
+}
+
+/* Paused: the trophy shelf, Maddox's gifts so far (docs/rexrocket-spec.md,
+ * "Maddox's gifts"). A cabinet of shelves, five gifts to a shelf, as many
+ * shelves as the levels need (four for 20 levels). A gift not yet given is
+ * a question mark. The arrow keys pick one, and its name shows below. */
+#ifndef SHELF_SLOTS
+#define SHELF_SLOTS LEVELS              /* one a level; the harness can ask for more, to see the cabinet full */
+#endif
+enum { SHELF_ROW = 5, SHELF_W = 250, SHELF_STEP = 50, SHELF_ROW_H = 29, GIFT_SIZE = 24 };
+static int shelf_pick;
+
+static bool gift_given(int i) { return i < LEVELS && kit.gifts & 1 << i; }
+
+static void draw_shelf(void)
+{
+    shade(0, 0, VW, PLAY_H, 0xff0a0812, 256);
+    centred(4, "PAUSED", 2, 0xffffffff);
+    int got = 0;
+    for (int i = 0; i < SHELF_SLOTS; i++)
+        got += gift_given(i);
+    char head[64];
+    if (got == SHELF_SLOTS)            /* placeholder: Paul writes Shrapnel's line */
+        snprintf(head, sizeof head, "SHRAPNEL: A FULL SHELF. YOU ABSOLUTE NERD.");
+    else
+        snprintf(head, sizeof head, "MADDOX'S GIFTS   %d OF %d", got, SHELF_SLOTS);
+    centred(24, head, 1, got == SHELF_SLOTS ? 0xffffb040 : 0xffffd447);
+
+    int rows = (SHELF_SLOTS + SHELF_ROW - 1) / SHELF_ROW;
+    float top = 36 + (4 * SHELF_ROW_H - rows * SHELF_ROW_H) / 2.0f, x0 = (VW - SHELF_W) / 2.0f;
+    for (int r = 0; r < rows; r++)
+        draw(P_SHELF, x0, top + r * SHELF_ROW_H + GIFT_SIZE + 1, 0);
+    for (int i = 0; i < SHELF_SLOTS; i++) {
+        float cx = x0 + SHELF_STEP / 2.0f + SHELF_STEP * (i % SHELF_ROW), base = top + (i / SHELF_ROW) * SHELF_ROW_H + GIFT_SIZE + 1;
+        if (i == shelf_pick) {                  /* a gold frame round the one picked */
+            rounded(cx - 17, base - GIFT_SIZE - 3, 34, GIFT_SIZE + 2, 3, 0xffffd447);
+            rounded(cx - 16, base - GIFT_SIZE - 2, 32, GIFT_SIZE, 2.4f, 0xff2a2036);
+        }
+        if (gift_given(i))
+            draw(P_GIFT + i, cx - GIFT_SIZE / 2.0f, base - GIFT_SIZE, 0);
+        else
+            text_shadow(cx - text_width("?", 2) / 2, base - 17, "?", 2, 0xff6a6890);
     }
+
+    char line[64];
+    snprintf(line, sizeof line, "LEVEL %d   %s", shelf_pick + 1, gift_given(shelf_pick) ? gift_names[shelf_pick] : "NOT YET");
+    centred(165, line, 1, gift_given(shelf_pick) ? 0xffe0dcf0 : 0xff8a88b0);
+}
+
+/* Paused: the arrow keys (or WASD) move along the shelves. */
+static bool shelf_key(int k)
+{
+    int b = GS_KEY_BASE(k), to = shelf_pick;
+    if (b == GS_KEY_LEFT || k == 'a' || k == 'A') to--;
+    else if (b == GS_KEY_RIGHT || k == 'd' || k == 'D') to++;
+    else if (b == GS_KEY_UP || k == 'w' || k == 'W') to -= SHELF_ROW;
+    else if (b == GS_KEY_DOWN || k == 's' || k == 'S') to += SHELF_ROW;
+    else return false;
+    if (to >= 0 && to < SHELF_SLOTS && to != shelf_pick) {
+        shelf_pick = to;
+        FX(shove);
+    }
+    return true;
+}
+
+/* On pausing, the shelf opens on the newest gift. */
+static void shelf_open(void)
+{
+    shelf_pick = 0;
+    for (int i = 0; i < SHELF_SLOTS; i++)
+        if (gift_given(i))
+            shelf_pick = i;
 }
 
 /* The title's words: they change only with the blink. */
@@ -2471,11 +2545,15 @@ static void input(int k)
     }
     if ((k == 'p' || k == 'P') && (scene == PLAY || scene == BOSS_DOWN)) {
         paused = !paused;
+        if (paused)
+            shelf_open();
         chip_silence();
         return;
     }
-    if (paused)
+    if (paused) {
+        shelf_key(k);
         return;
+    }
     /* 1 to 6 take a weapon in hand, if found; Tab goes to the next one. */
     if (scene == PLAY && ((k >= '1' && k < '1' + WEAPONS) || k == GS_KEY_TAB) && kit.found) {
         int w = k == GS_KEY_TAB ? kit.hand : k - '1';

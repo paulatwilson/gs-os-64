@@ -780,6 +780,25 @@ static struct tk_type *results(C *c, struct tk_type **outputs, usize count)
 static struct tk_type *value(C *c, struct tk_node *n, struct tk_type *want);
 
 /* A value used as one thing: not nothing, not several. */
+/* A decimal as written, read exactly into its bits (value), ready for
+ * making code. Out of line: it holds the text while strtod reads it. */
+static OUT_OF_LINE void decimal_literal(C *c, struct tk_node *n)
+{
+    char buf[64], *text = n->len < sizeof(buf) ? buf : malloc(n->len + 1);
+    if (!text) {
+        fail(c, n, "out of memory");
+        return;
+    }
+    memcpy(text, n->text, n->len);
+    text[n->len] = '\0';
+    double d = strtod(text, NULL);
+    if (text != buf)
+        free(text);
+    if (d > 1.7976931348623157e308)         /* infinity: written without a sign, so never negative */
+        fail(c, n, "this decimal is too big for a float (the most is about 1.8e308)");
+    memcpy(&n->value, &d, sizeof(d));
+}
+
 static OUT_OF_LINE struct tk_type *one_message(C *c, struct tk_node *n, struct tk_type *t)
 {
     /* Only called for nothing or several: the slip is said here. */
@@ -1168,6 +1187,7 @@ static struct tk_type *value(C *c, struct tk_node *n, struct tk_type *want)
         t = &basic[T_INT];
         break;
     case N_FLOAT:
+        decimal_literal(c, n);
         t = &basic[T_FLOAT];
         break;
     case N_STRING:

@@ -9,7 +9,12 @@
  * Values pushed while working something out go below, at sp, 16 bytes
  * each (sp must stay a multiple of 16). x0 to x7 carry inputs and
  * results; x16 and x17 are scratch. Nothing is kept in a register across
- * a call, so a call never needs to save anything. */
+ * a call, so a call never needs to save anything.
+ *
+ * A decimal travels as its 64 bits in an x register, like any value, and
+ * goes into d0 and d1 only to be worked on. Calls to C follow C's rule:
+ * decimals go in d0 up, and come back in d0. Every decimal worked out is
+ * checked: infinity or NaN stops the program (Paul's choice). */
 
 #include "gen.h"
 #include "a64.h"
@@ -64,6 +69,7 @@ struct gen {
     struct loop *loops;
     usize loop_count, loop_room;
     bool top;               /* at the top of a file: variables are globals */
+    struct tk_node *fn;     /* the function being made; NULL for loose code */
 };
 
 /* Growing arrays */
@@ -120,15 +126,29 @@ static bool is_text(enum tk_type_kind k)
     return k == T_STRING || k == T_TEXT;
 }
 
+static bool is_number(enum tk_type_kind k)
+{
+    return k == T_INT || k == T_FLOAT;
+}
+
+/* The kind of the i-th value n gives: a call can give several. */
+static enum tk_type_kind kind_at(const struct tk_node *n, usize i)
+{
+    struct tk_type *t = n && n->type ? tk_type_real(n->type) : NULL;
+    if (t && t->kind == T_RESULTS)
+        return i < t->count ? tk_type_real(t->items[i])->kind : T_BAD;
+    return t ? t->kind : T_BAD;
+}
+
 /* Can this slice keep a value of this kind in a variable? */
 static bool storable(struct gen *g, const struct tk_node *at, struct tk_type *t)
 {
     enum tk_type_kind k = tk_type_real(t)->kind;
-    if (k == T_INT || k == T_BOOL)
+    if (k == T_INT || k == T_FLOAT || k == T_BOOL)
         return true;
     char buf[128];
     tk_type_name(t, buf, sizeof(buf));
-    later(g, at, "variables holding %s aren't made yet (slice 1 has int and bool)", buf);
+    later(g, at, "variables holding %s aren't made yet (so far: int, float and bool)", buf);
     return false;
 }
 
@@ -219,6 +239,35 @@ static int stop_label(struct gen *g, const struct tk_node *at, int why)
     return label;
 }
 
+/* Decimals */
+
+/* reg = reg as a decimal (it holds an int). */
+static void to_decimal(struct gen *g, int reg)
+{
+    a64_scvtf(&g->a, 0, reg);
+    a64_fmov_to_x(&g->a, reg, 0);
+}
+
+/* reg holds a value of kind `from`, going where `to` is wanted: an int
+ * where a float is wanted becomes a decimal there. */
+static void fit(struct gen *g, int reg, enum tk_type_kind from, struct tk_type *to)
+{
+    if (from == T_INT && to && tk_type_real(to)->kind == T_FLOAT)
+        to_decimal(g, reg);
+}
+
+/* d0 holds a decimal just worked out: stop if it isn't a real number, or
+ * went to infinity (Paul's choice). Infinity less itself is NaN. */
+static void check_decimal(struct gen *g, const struct tk_node *at)
+{
+    struct a64 *a = &g->a;
+    a64_fcmp(a, 0, 0);
+    a64_b_cond(a, A64_VS, stop_label(g, at, TK_STOP_NOT_A_NUMBER));
+    a64_fsub(a, 1, 0, 0);
+    a64_fcmp(a, 1, 1);
+    a64_b_cond(a, A64_VS, stop_label(g, at, TK_STOP_DECIMAL_TOO_BIG));
+}
+
 /* Variables */
 
 static void place_var(struct gen *g, struct tk_node *var)
@@ -306,6 +355,57 @@ static void operate(struct gen *g, enum tk_tok op, const struct tk_node *at)
     }
 }
 
+/* x0 = x0 op x1, for decimals: compared, or worked out and checked.
+ * Dividing by zero (or -0.0) stops, as for whole numbers. */
+static void decimal_operate(struct gen *g, enum tk_tok op, const struct tk_node *at)
+{
+    struct a64 *a = &g->a;
+    static const struct { enum tk_tok op; enum a64_cond cond; } compares[] = {
+        { TK_EQ, A64_EQ }, { TK_NE, A64_NE }, { TK_LT, A64_MI },
+        { TK_LE, A64_LS }, { TK_GT, A64_GT }, { TK_GE, A64_GE },
+    };
+    a64_fmov_from_x(a, 0, A64_X0);
+    a64_fmov_from_x(a, 1, A64_X1);
+    for (usize i = 0; i < sizeof(compares) / sizeof(compares[0]); i++) {
+        if (compares[i].op == op) {
+            a64_fcmp(a, 0, 1);
+            a64_cset(a, A64_X0, compares[i].cond);
+            return;
+        }
+    }
+    switch (op) {
+    case TK_PLUS:
+    case TK_PLUS_EQ:
+        a64_fadd(a, 0, 0, 1);
+        break;
+    case TK_MINUS:
+    case TK_MINUS_EQ:
+        a64_fsub(a, 0, 0, 1);
+        break;
+    case TK_STAR:
+    case TK_STAR_EQ:
+        a64_fmul(a, 0, 0, 1);
+        break;
+    case TK_SLASH:
+    case TK_SLASH_EQ:
+    case TK_PERCENT:
+    case TK_PERCENT_EQ:
+        a64_fmov_from_x(a, 2, A64_XZR);
+        a64_fcmp(a, 1, 2);
+        a64_b_cond(a, A64_EQ, stop_label(g, at, TK_STOP_DIVIDE_BY_ZERO));
+        if (op == TK_SLASH || op == TK_SLASH_EQ)
+            a64_fdiv(a, 0, 0, 1);
+        else
+            call_c(g, "fmod");                  /* exact, with the left side's sign, as % on ints */
+        break;
+    default:
+        later(g, at, "%s isn't made yet", tk_tok_name(op));
+        return;
+    }
+    check_decimal(g, at);
+    a64_fmov_to_x(a, A64_X0, 0);
+}
+
 static void binary(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
@@ -321,18 +421,25 @@ static void binary(struct gen *g, struct tk_node *n)
         return;
     }
     enum tk_type_kind ka = kind_of(n->a), kb = kind_of(n->b);
-    bool whole = (ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL);
-    if (!whole || n->op == TK_SLASH) {
-        later(g, n, "%s on %s isn't made yet (slice 1 has whole numbers and bools; / gives a float)",
-              tk_tok_name(n->op), is_text(ka) || is_text(kb) ? "strings" : "these");
+    bool whole = (ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL) && n->op != TK_SLASH;
+    bool decimal = is_number(ka) && is_number(kb) && !whole;    /* a float on either side, or / */
+    if (!whole && !decimal) {
+        later(g, n, "%s on %s isn't made yet", tk_tok_name(n->op), is_text(ka) || is_text(kb) ? "strings" : "these");
         return;
     }
     value(g, n->a);
+    if (decimal && ka == T_INT)
+        to_decimal(g, A64_X0);
     push(g, A64_X0);
     value(g, n->b);
+    if (decimal && kb == T_INT)
+        to_decimal(g, A64_X0);
     a64_mov(a, A64_X1, A64_X0);
     pop(g, A64_X0);
-    operate(g, n->op, n);
+    if (decimal)
+        decimal_operate(g, n->op, n);
+    else
+        operate(g, n->op, n);
 }
 
 /* A call: values worked out left to right and pushed, then loaded into
@@ -347,12 +454,30 @@ static void call(struct gen *g, struct tk_node *n)
         /* A conversion: int(...), string(...) and so on. */
         enum tk_type_kind from = kind_of(n->items[0]), to = kind_of(n);
         value(g, n->items[0]);
-        if (to == T_STRING && from == T_INT)
+        if (to == T_STRING && from == T_INT) {
             call_c(g, "tk_rt_string_int");
-        else if (to == T_STRING && from == T_BOOL)
+        } else if (to == T_STRING && from == T_BOOL) {
             call_c(g, "tk_rt_string_bool");
-        else if (!(to == from || (to == T_STRING && is_text(from))))
-            later(g, n, "this conversion isn't made yet (slice 1 has string() of int and bool)");
+        } else if (to == T_STRING && from == T_FLOAT) {
+            a64_fmov_from_x(a, 0, A64_X0);
+            call_c(g, "tk_rt_string_float");
+        } else if (to == T_FLOAT && from == T_INT) {
+            to_decimal(g, A64_X0);
+        } else if (to == T_INT && from == T_FLOAT) {
+            /* The decimals cut off; too big for an int stops, as overflow
+             * does. It fits if -2^63 <= x < 2^63. */
+            a64_fmov_from_x(a, 0, A64_X0);
+            a64_mov_imm(a, A64_X16, 0x43E0000000000000);     /* 2^63 */
+            a64_fmov_from_x(a, 1, A64_X16);
+            a64_fcmp(a, 0, 1);
+            a64_b_cond(a, A64_GE, stop_label(g, n, TK_STOP_OVERFLOW));
+            a64_fneg(a, 1, 1);
+            a64_fcmp(a, 0, 1);
+            a64_b_cond(a, A64_LT, stop_label(g, n, TK_STOP_OVERFLOW));
+            a64_fcvtzs(a, A64_X0, 0);
+        } else if (!(to == from || (to == T_STRING && is_text(from)))) {
+            later(g, n, "this conversion isn't made yet");
+        }
         return;
     }
     if (n->count > MAX_REGISTERS) {
@@ -364,10 +489,21 @@ static void call(struct gen *g, struct tk_node *n)
         if (!fn->external && is_text(k))
             later(g, n->items[i], "handing a string to a Tinker function isn't made yet (slice 2)");
         value(g, n->items[i]);
+        fit(g, A64_X0, k, fn->items[i]->type);
         push(g, A64_X0);
     }
-    for (usize i = 0; i < n->count; i++)
-        a64_ldr(a, (int)i, A64_SP, (i64)(n->count - 1 - i) * 16);
+    /* Into registers: Tinker's own functions take everything in x0 up; C
+     * takes decimals in d0 up and the rest in x0 up. */
+    int xs = 0, ds = 0;
+    for (usize i = 0; i < n->count; i++) {
+        i64 at = (i64)(n->count - 1 - i) * 16;
+        if (fn->external && tk_type_real(fn->items[i]->type)->kind == T_FLOAT) {
+            a64_ldr(a, A64_X16, A64_SP, at);
+            a64_fmov_from_x(a, ds++, A64_X16);
+        } else {
+            a64_ldr(a, xs++, A64_SP, at);
+        }
+    }
     if (fn->external) {
         char *symbol = malloc(fn->len + 8);
         if (!symbol) {
@@ -378,6 +514,10 @@ static void call(struct gen *g, struct tk_node *n)
         memcpy(symbol + 7, fn->text, fn->len);
         symbol[fn->len + 7] = '\0';
         call_c(g, symbol);                      /* freed with the fixups */
+        if (kind_of(n) == T_FLOAT) {            /* C's decimal comes back in d0: checked */
+            check_decimal(g, n);
+            a64_fmov_to_x(a, A64_X0, 0);
+        }
     } else {
         a64_bl(a, (int)fn->slot);
     }
@@ -430,8 +570,13 @@ static void value(struct gen *g, struct tk_node *n)
             value(g, n->a);
             a64_cmp_imm(a, A64_X0, 0);
             a64_cset(a, A64_X0, A64_EQ);
+        } else if (n->op == TK_MINUS && kind_of(n->a) == T_FLOAT) {
+            value(g, n->a);
+            a64_fmov_from_x(a, 0, A64_X0);
+            a64_fneg(a, 0, 0);
+            a64_fmov_to_x(a, A64_X0, 0);
         } else {
-            later(g, n, "- on decimals isn't made yet (slice 2)");
+            later(g, n, "this isn't made yet");
         }
         break;
     case N_BINARY:
@@ -441,7 +586,7 @@ static void value(struct gen *g, struct tk_node *n)
         call(g, n);
         break;
     case N_FLOAT:
-        later(g, n, "decimals aren't made yet (slice 2)");
+        a64_mov_imm(a, A64_X0, n->value);       /* its bits, read by the checker */
         break;
     case N_TEMPLATE:
         later(g, n, "template strings aren't made yet (slice 2)");
@@ -484,7 +629,9 @@ static void declaration(struct gen *g, struct tk_node *n)
     if (n->b)
         value(g, n->b);
     else
-        a64_mov_imm(&g->a, A64_X0, 0);
+        a64_mov_imm(&g->a, A64_X0, 0);          /* 0, false, and 0.0 too */
+    for (usize i = 0; n->b && i < n->count; i++)
+        fit(g, (int)i, kind_at(n->b, i), n->items[i]->type);
     for (usize i = 0; i < n->count; i++)
         store_var(g, n->b ? (int)i : A64_X0, n->items[i]);
 }
@@ -502,13 +649,20 @@ static void assignment(struct gen *g, struct tk_node *n)
     }
     if (n->op == TK_ASSIGN) {
         value(g, n->b);
+        for (usize i = 0; i < n->count; i++)
+            fit(g, (int)i, kind_at(n->b, i), n->items[i]->type);
     } else {
+        struct tk_type *t = n->items[0]->type;
         load_var(g, A64_X0, n->items[0]->decl);
         push(g, A64_X0);
         value(g, n->b);
+        fit(g, A64_X0, kind_of(n->b), t);
         a64_mov(&g->a, A64_X1, A64_X0);
         pop(g, A64_X0);
-        operate(g, n->op, n);
+        if (tk_type_real(t)->kind == T_FLOAT)
+            decimal_operate(g, n->op, n);
+        else
+            operate(g, n->op, n);
     }
     for (usize i = 0; i < n->count; i++)
         store_var(g, (int)i, n->items[i]->decl);
@@ -516,11 +670,16 @@ static void assignment(struct gen *g, struct tk_node *n)
 
 static void return_statement(struct gen *g, struct tk_node *n)
 {
+    struct tk_node *fn = g->fn;
     if (n->count == 1) {
         value(g, n->items[0]);
+        for (usize i = 0; fn && i < fn->more_count; i++)
+            fit(g, (int)i, kind_at(n->items[0], i), fn->more[i]->type);
     } else {
         for (usize i = 0; i < n->count; i++) {
             value(g, n->items[i]);
+            if (fn && i < fn->more_count)
+                fit(g, A64_X0, kind_of(n->items[i]), fn->more[i]->type);
             push(g, A64_X0);
         }
         for (usize i = n->count; i-- > 0;)
@@ -535,8 +694,8 @@ static void switch_statement(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
     enum tk_type_kind k = kind_of(n->a);
-    if (k != T_INT && k != T_BOOL) {
-        later(g, n, "switch on strings isn't made yet (slice 2)");
+    if (k != T_INT && k != T_FLOAT && k != T_BOOL) {
+        later(g, n, "switch on strings isn't made yet");
         return;
     }
     i64 kept = g->frame;
@@ -554,8 +713,15 @@ static void switch_statement(struct gen *g, struct tk_node *n)
         int body = a64_label(a), next = a64_label(a);
         for (usize j = 0; j < c->count; j++) {
             value(g, c->items[j]);
+            fit(g, A64_X0, kind_of(c->items[j]), n->a->type);
             a64_ldr(a, A64_X1, A64_FP, kept);
-            a64_cmp(a, A64_X1, A64_X0);
+            if (k == T_FLOAT) {
+                a64_fmov_from_x(a, 0, A64_X0);
+                a64_fmov_from_x(a, 1, A64_X1);
+                a64_fcmp(a, 1, 0);
+            } else {
+                a64_cmp(a, A64_X1, A64_X0);
+            }
             a64_b_cond(a, A64_EQ, body);
         }
         a64_b(a, next);
@@ -722,6 +888,7 @@ static void function(struct gen *g, struct tk_node *fn)
     a64_place(&g->a, (int)fn->slot);
     bool top = g->top;
     g->top = false;
+    g->fn = fn;
     begin(g);
     for (usize i = 0; i < fn->count; i++) {
         storable(g, fn->items[i], fn->items[i]->type);
@@ -731,6 +898,7 @@ static void function(struct gen *g, struct tk_node *fn)
     block(g, fn->b);
     end(g);
     g->top = top;
+    g->fn = NULL;
 }
 
 /* The stops: each loads its file and line and calls tk_rt_stop. */

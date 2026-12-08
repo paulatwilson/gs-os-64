@@ -110,7 +110,7 @@ def build(mono, out_path):
         "fullName": f"{family} Regular",
         "psName": family.replace(".", "").replace(" ", "") + "-Regular",
         "version": f"Version {VERSION}",
-        "copyright": "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.",
+        "copyright": "Copyright 2026 Nibble. Part of GS/OS 64.",
         "licenseDescription": "PolyForm Noncommercial License 1.0.0",
         "licenseInfoURL": "https://polyformproject.org/licenses/noncommercial/1.0.0",
     })
@@ -195,7 +195,7 @@ def build_cells(src, family, out_path):
         "fullName": f"{family} Regular",
         "psName": family.replace(".", "").replace(" ", "") + "-Regular",
         "version": f"Version {VERSION}",
-        "copyright": "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.",
+        "copyright": "Copyright 2026 Nibble. Part of GS/OS 64.",
         "licenseDescription": PF_LICENCE[0],
         "licenseInfoURL": PF_LICENCE[1],
     })
@@ -371,18 +371,18 @@ def main():
     build(False, os.path.join(out, "Ada.64.ttf"))
     build(True, os.path.join(out, "Ada.64 Mono.ttf"))
     woz = load_dots("woz40")
-    woz_c = "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64."
+    woz_c = "Copyright 2026 Nibble. Part of GS/OS 64."
     build_dots(woz, "Woz.40", False, os.path.join(out, "Woz.40.ttf"), woz_c, PF_LICENCE)
     build_dots(woz, "Woz.40 Inverse", True, os.path.join(out, "Woz.40 Inverse.ttf"), woz_c, PF_LICENCE)
     build_dots(load_dots("estridge86"), "Estridge.86", False, os.path.join(out, "Estridge.86.ttf"),
-               "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.", PF_LICENCE)
+               "Copyright 2026 Nibble. Part of GS/OS 64.", PF_LICENCE)
     build_cells(load_module("estridge64", "glyphs"), "Estridge.64", os.path.join(out, "Estridge.64.ttf"))
     build_dots(load_dots("kare12"), "Kare.12", False, os.path.join(out, "Kare.12.ttf"),
-               "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64.", PF_LICENCE)
+               "Copyright 2026 Nibble. Part of GS/OS 64.", PF_LICENCE)
     build_cells(load_module("kare64", "glyphs"), "Kare.64", os.path.join(out, "Kare.64.ttf"))
     build_cells(load_module("peddle64", "glyphs"), "Peddle.64", os.path.join(out, "Peddle.64.ttf"))
     peddle = load_dots("peddle8")
-    peddle_c = "Copyright 2026 Paul A.T. Wilson. Part of GS/OS 64."
+    peddle_c = "Copyright 2026 Nibble. Part of GS/OS 64."
     build_dots(peddle, "Peddle.8", False, os.path.join(out, "Peddle.8.ttf"), peddle_c, PF_LICENCE)
     build_dots(peddle, "Peddle.8 Inverse", True, os.path.join(out, "Peddle.8 Inverse.ttf"), peddle_c, PF_LICENCE)
 

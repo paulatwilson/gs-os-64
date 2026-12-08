@@ -151,3 +151,78 @@ def shop_door(n):
 
 for _n in range(2):
     picture(lambda n=_n: shop_door(n))
+
+# ---- Maddox's gifts, and the trophy shelf they go on ----
+# Each gift is 32 by 32, standing on its bottom edge, so the game can put
+# them on the shelf in a row (gift-1 to gift-4, one a level).
+
+@picture
+def gift_1():
+    """An Ensoniq synth chip: a long black chip, its legs, a label."""
+    d = [lin('chip', [(0, '#3a3a46'), (1, '#121218')]), lin('leg', [(0, '#f0f2f6'), (1, '#8a909c')])]
+    b = ''
+    for i in range(9):                                  # the legs, both sides, seen a little from above
+        x = 5 + i * 2.6
+        b += rrect(x, 17, 1.2, 4, 0.2, 'url(#leg)', INK, 0.3) + rrect(x, 26, 1.2, 5, 0.2, 'url(#leg)', INK, 0.3)
+    b += path('M3 18 L29 18 L29 27 L3 27 Z', 'url(#chip)', INK, 0.6)
+    b += path('M3 18 L5 15 L31 15 L29 18 Z', '#4a4a58', INK, 0.5) + path('M29 18 L31 15 L31 24 L29 27 Z', '#202028', INK, 0.5)
+    b += path('M3 21 A1.6 1.6 0 0 0 3 24', 'none', '#8a8a98', 0.4)
+    b += rrect(8, 20, 17, 5, 0.4, '#e0b030', None)
+    b += f'<path d="{letters("DOC", 16.5, 21, 0.5, None, 0.08, True)}" fill="#16121c"/>'
+    b += '<path d="M5 16.4 L28 16.4" stroke="#ffffff" stroke-width="0.4" opacity="0.4"/>'
+    return svg('gift-1', 0, 0, 32, 32, d, b)
+
+@picture
+def gift_2():
+    """A rare 7-inch single in its picture sleeve, the record peeking out."""
+    d = [lin('sl', [(0, '#ff4fb0'), (1, '#7a1a6a')], 0, 0, 1, 1), rad('vinyl', [(0, '#2a2830'), (1, '#060608')])]
+    b = circle(21, 14, 11, 'url(#vinyl)', INK, 0.5) + circle(21, 14, 3.4, '#e0303a', None) + circle(21, 14, 0.6, '#ffffff', None)
+    b += '<path d="M14 8 A9 9 0 0 1 22 4.8" stroke="#ffffff" stroke-width="0.5" fill="none" opacity="0.5"/>'
+    b += rrect(3, 9, 22, 22, 0.6, 'url(#sl)', INK, 0.6)
+    b += circle(14, 18, 6, '#ffd447', None) + circle(14, 18, 3.2, '#ff7a3c', None)
+    b += f'<path d="{letters("RARE", 14, 26.4, 0.55, None, 0.08, True)}" fill="#ffffff"/>'
+    b += '<path d="M4 10 L24 10" stroke="#ffffff" stroke-width="0.4" opacity="0.5"/>'
+    return svg('gift-2', 0, 0, 32, 32, d, b)
+
+@picture
+def gift_3():
+    """A long-forgotten bubblegum, twisted in a striped wrapper."""
+    d = [lin('wrap', [(0, '#ffb0d8'), (1, '#e0508e')])]
+    b = path('M3 20 L8 23 L3 28 L4 21 Z', '#ff8ac4', INK, 0.5) + path('M29 20 L24 23 L29 28 L28 21 Z', '#ff8ac4', INK, 0.5)
+    b += rrect(7, 17, 18, 12, 4, 'url(#wrap)', INK, 0.6)
+    for x in (11, 15, 19, 23):
+        b += f'<path d="M{x} 17.6 L{x - 2} 28.4" stroke="#ffffff" stroke-width="1" opacity="0.6"/>'
+    b += rrect(10.5, 20.6, 11, 5, 0.6, '#ffffff', None)
+    b += f'<path d="{letters("1981", 16, 21.6, 0.5, None, 0.08, True)}" fill="#c01e6a"/>'
+    b += circle(26, 11, 4, '#ff8ac4', INK, 0.4) + circle(25, 10, 1.2, '#ffffff', None, extra='opacity="0.6"')   # a bubble
+    return svg('gift-3', 0, 0, 32, 32, d, b)
+
+@picture
+def gift_4():
+    """His old tour jacket on a hanger: the hussar jacket, gold braid."""
+    d = [lin('coat', [(0, '#3a52b0'), (1, '#1a2460')], 0, 0, 1, 1), lin('gold', [(0, '#fff2a8'), (1, '#b07a10')])]
+    b = path('M16 2 Q18 2 18 4 Q18 5.4 16 6', 'none', '#a0a4ac', 0.7)
+    b += path('M16 6 L4 11 L28 11 Z', 'none', '#a0a4ac', 0.8)
+    b += path('M5 31 L4 13 Q4 10.6 9 10 L13 9.6 L16 14 L19 9.6 L23 10 Q28 10.6 28 13 L27 31 Z', 'url(#coat)', INK, 0.6)
+    b += path('M1.6 25 L4 13 L6.4 14 L5.4 26 Z', 'url(#coat)', INK, 0.5) + path('M30.4 25 L28 13 L25.6 14 L26.6 26 Z', 'url(#coat)', INK, 0.5)
+    for k in range(5):
+        y = 15 + k * 3
+        b += f'<path d="M10 {y} L22 {y}" stroke="#e0b030" stroke-width="0.8" stroke-linecap="round"/>'
+        b += circle(10, y, 0.7, 'url(#gold)', None) + circle(22, y, 0.7, 'url(#gold)', None)
+    b += rrect(3.4, 10.6, 5, 2, 0.8, 'url(#gold)', INK, 0.4) + rrect(23.6, 10.6, 5, 2, 0.8, 'url(#gold)', INK, 0.4)
+    b += f'<path d="{letters("TOUR", 16, 27.4, 0.45, None, 0.07, True)}" fill="#e0b030"/>'
+    return svg('gift-4', 0, 0, 32, 32, d, b)
+
+@picture
+def trophy_shelf():
+    """One shelf of the trophy cabinet, 250 by 12: a wooden board on brass
+    brackets, room for five gifts (centred at 25, 75, 125, 175 and 225),
+    which stand on its top edge. The game puts up as many as it needs."""
+    d = [lin('wood', [(0, '#c88a4a'), (1, '#6a3a18')]), lin('woodfront', [(0, '#8a5228'), (1, '#4a2a12')]),
+         lin('brass', [(0, '#fff2a8'), (1, '#9a6a10')])]
+    b = ''
+    for x in (22, 228):
+        b += path(f'M{x - 2.5} 6 L{x + 2.5} 6 L{x + 2.5} 12 Q{x} 10 {x - 2.5} 12 Z', 'url(#brass)', INK, 0.5)
+    b += rrect(1, 0, 248, 3.6, 0.8, 'url(#wood)', INK, 0.6) + rrect(3, 3.6, 244, 2.8, 0.4, 'url(#woodfront)', INK, 0.5)
+    b += '<path d="M3 0.8 L247 0.8" stroke="#ffffff" stroke-width="0.4" opacity="0.3"/>'
+    return svg('trophy-shelf', 0, 0, 250, 12, d, b)

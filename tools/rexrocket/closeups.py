@@ -631,7 +631,98 @@ def reapers():
             f'</g>')
     return svg(W, H, 'Maddox and the Reapers', defs, body)
 
-PICTURES = {'rex': rex, 'shrapnel': shrapnel, 'maddox': maddox, 'stickers': stickers, 'reapers': reapers, 'cast': cast}
+# ---- The band posters on Maddox's wall ----
+
+def gig_poster(px, py, angle, uid, face, art, top, top_fill, bottom, bottom_fill, venue, tear, seed):
+    """One gig poster, 320 by 460: the band's picture, its name in our
+    letters, a made-up date in Neon City, a torn corner (tear: which one,
+    0 top left to 3 bottom left), a slit, and tape holding it up."""
+    W, H, k = 320, 460, 44
+    corners = [(0, 0), (W, 0), (W, H), (0, H)]
+    pts = []
+    for i, (x, y) in enumerate(corners):
+        if i == tear:
+            nx, ny = corners[(i + 1) % 4]
+            lx, ly = corners[(i - 1) % 4]
+            a = (x + (lx - x) * k / max(abs(lx - x), abs(ly - y)), y + (ly - y) * k / max(abs(lx - x), abs(ly - y)))
+            b = (x + (nx - x) * k / max(abs(nx - x), abs(ny - y)), y + (ny - y) * k / max(abs(nx - x), abs(ny - y)))
+            pts.append(('L', a))
+            pts.append(('J', b))
+        else:
+            pts.append(('L', (x, y)))
+    d, cur = '', None
+    for kind, (x, y) in pts:
+        if not d:
+            d = f'M{x:.1f} {y:.1f}'
+        elif kind == 'J':
+            d += ' ' + jagged([cur, (x, y)], seed, 6)
+        else:
+            d += f' L{x:.1f} {y:.1f}'
+        cur = (x, y)
+    edge = d + ' Z'
+    slit = f'M{W * 0.7:.0f} {H} {jagged([(W * 0.7, H), (W * 0.74, H - 70)], seed + 5, 4)}'
+    return (f'<g transform="translate({px} {py}) rotate({angle} {W / 2} {H / 2})">'
+            f'<clipPath id="gig{uid}"><path d="{edge}"/></clipPath>'
+            f'<path d="{edge}" fill="#000000" opacity="0.5" transform="translate(9 11)"/>'
+            f'<g clip-path="url(#gig{uid})">'
+            f'<rect width="{W}" height="{H}" fill="{face}"/>'
+            f'<rect width="{W}" height="{H}" fill="url(#gig_age)"/>'
+            f'{art}'
+            f'<path d="{letters(top[0], W / 2, 26, top[2], None, 1, True)}" fill="#000000" opacity="0.5" transform="translate(4 4)"/>'
+            f'<path d="{letters(top[0], W / 2, 26, top[2], None, 1, True)}" fill="{top_fill}"/>'
+            + (f'<path d="{letters(top[1], W / 2, 26 + top[2] * 8, top[2], None, 1, True)}" fill="#000000" opacity="0.5" transform="translate(4 4)"/>'
+               f'<path d="{letters(top[1], W / 2, 26 + top[2] * 8, top[2], None, 1, True)}" fill="{top_fill}"/>' if top[1] else '') +
+            f'<rect x="20" y="{H - 92}" width="{W - 40}" height="3" fill="{bottom_fill}" opacity="0.7"/>'
+            f'<path d="{letters(bottom, W / 2, H - 78, 3.4, None, 0.6, True)}" fill="{bottom_fill}"/>'
+            f'<path d="{letters(venue, W / 2, H - 44, 2.6, None, 0.5, True)}" fill="{bottom_fill}" opacity="0.85"/>'
+            f'<path d="{slit}" stroke="#e8e0d0" stroke-width="3" fill="none" opacity="0.75"/>'
+            f'</g>'
+            f'<path d="{edge}" fill="none" stroke="#f0e8d8" stroke-width="3" opacity="0.55"/>'
+            f'<rect x="{W / 2 - 36}" y="-12" width="72" height="26" fill="url(#tape)" transform="rotate({5 - angle} {W / 2} 0)"/>'
+            f'</g>')
+
+def bands():
+    """The four band posters, side by side on the shop's wall (the shop's
+    wall shows through round them): the same pictures as the stickers."""
+    W, H = 1520, 760
+    defs = '\n'.join([
+        rad('petal', [(0, '#ff5a6a'), (0.6, '#d0182c'), (1, '#6a0014')], 0.5, 0.7, 0.7),
+        rad('heart', [(0, '#ff4a5a'), (0.7, '#a00c20'), (1, '#5a0010')], 0.45, 0.4, 0.6),
+        lin('stem', [(0, '#3ca040'), (1, '#1a5a1e')], 0, 0, 1, 0),
+        lin('leaf', [(0, '#7ad070'), (1, '#1e6a24')], 0, 0, 1, 1),
+        rad('dm_face', [(0, '#3a3440'), (1, '#0a080c')], 0.5, 0.45, 0.8),
+        lin('psb_face', [(0, '#ffc04a'), (1, '#ff6a10')], 0, 0, 1, 1),
+        lin('dark_lens', [(0, '#3a3a48'), (1, '#0a0a10')]),
+        lin('no_face', [(0, '#ff8ac4'), (1, '#b01e6a')], 0, 0, 1, 1),
+        lin('sleeve', [(0, '#3a3848'), (1, '#121018')], 0, 0, 1, 1),
+        lin('label', [(0, '#ffffff'), (1, '#d8d4e4')]),
+        rad('disk', [(0, '#6a5a48'), (1, '#2a2018')]),
+        lin('clash_face', [(0, '#9aaa52'), (1, '#3e4a1c')], 0, 0, 1, 1),
+        lin('gbody', [(0, '#fff6dc'), (0.5, '#f0d8a0'), (1, '#b08a50')], 0, 0, 1, 1),
+        lin('neck', [(0, '#d09050'), (1, '#7a4a1a')]),
+        lin('tape', [(0, '#d4d4dc', 0.9), (1, '#9e9ea8', 0.9)]),
+        rad('gig_age', [(0, '#ffffff', 0.06), (0.7, '#000000', 0), (1, '#000000', 0.35)], 0.45, 0.4, 0.75),
+        rad('spot', [(0, '#ffffff', 0.25), (1, '#ffffff', 0)]),
+    ])
+    dm_art = (f'<ellipse cx="160" cy="236" rx="120" ry="110" fill="url(#spot)"/>' + rose(160, 214, 0.95))
+    psb_art = (f'<g transform="rotate(-8 160 236)">' +
+               ''.join(f'<rect x="-40" y="{150 + i * 34}" width="400" height="14" fill="#ffffff" opacity="0.18"/>' for i in range(6)) +
+               '</g>' + glasses(160, 240, 1.0))
+    no_art = (''.join(f'<circle cx="160" cy="246" r="{r}" fill="none" stroke="#ffffff" stroke-width="2" opacity="0.2"/>'
+                      for r in range(60, 160, 18)) + floppy(160, 240, 1.4))
+    clash_art = ('<path d="M0 330 L320 150 L320 200 L0 380 Z" fill="#141410" opacity="0.25"/>' +
+                 guitar(40, 300, -36, 0.86))
+    body = (gig_poster(30, 150, -3, 1, 'url(#dm_face)', dm_art, ('DEPECHE', 'MODE', 6.2), '#f0f0f6',
+                       'LIVE TONIGHT', '#e0283c', 'NEON CITY ARENA', 0, 11) +
+            gig_poster(410, 120, 2.5, 2, 'url(#psb_face)', psb_art, ('PET SHOP', 'BOYS', 6.2), '#1a1020',
+                       'ONE NIGHT ONLY', '#1a1020', 'THE CHROME ROOMS', 1, 23) +
+            gig_poster(790, 160, -1.5, 3, 'url(#no_face)', no_art, ('NEW', 'ORDER', 7), '#ffffff',
+                       'ALL NIGHT LONG', '#ffffff', 'WAREHOUSE 9, NEON CITY', 2, 37) +
+            gig_poster(1170, 130, 3.5, 4, 'url(#clash_face)', clash_art, ('THE', 'CLASH', 7), '#f4ecd0',
+                       'LIVE AND LOUD', '#141410', 'DOCKSIDE, NEON CITY', 3, 51))
+    return svg(W, H, 'Band posters', defs, body)
+
+PICTURES = {'rex': rex, 'shrapnel': shrapnel, 'maddox': maddox, 'stickers': stickers, 'reapers': reapers, 'bands': bands, 'cast': cast}
 
 if __name__ == '__main__':
     out = sys.argv[1]

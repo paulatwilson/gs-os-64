@@ -17,3 +17,4 @@ mistakes2, line 34, column 17: for ... of walks through a list, and this is int
 mistakes2, line 35, column 9: - works on numbers, and this is "minus"
 mistakes2, line 36, column 9: ! turns a bool round, and this is int
 mistakes2, line 37, column 12: '<' compares two numbers or two strings, not int and "two"
+mistakes2, line 38, column 14: this decimal is too big for a float (the most is about 1.8e308)

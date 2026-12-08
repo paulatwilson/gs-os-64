@@ -373,7 +373,9 @@ and the Toolbox for windowed programs.
 - **Tinker**, GS/OS 64's own language (`docs/tinker-spec.md`), built a
   slice at a time: `tinker Counting` reads, checks and builds a Tinker
   program into `Home/Apps/Counting`, so typing `Counting` runs it. So far:
-  whole numbers, bools, `if`, loops, `switch`, functions and printing.
+  whole numbers, decimals, bools, `if`, loops, `switch`, functions and
+  printing. A program that goes wrong (overflow, dividing by zero, a
+  decimal too big) stops with its file and line, in the system log too.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it, with `name = value`
   lines like other settings (`binary = defrag`). The first is
@@ -805,6 +807,11 @@ GS/OS 64 is free to use, study, change and share for **non-commercial** purposes
 under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Anything you
 share must include the licence and this notice:
 
-    Required Notice: Copyright (c) 2026 Paul A.T. Wilson (https://github.com/paulatwilson/gs-os-64)
+    Required Notice: Copyright (c) 2026 Nibble (https://github.com/paulatwilson/gs-os-64)
 
 For commercial use, please get in touch.
+
+GS/OS 64 includes code from other projects (lwIP, Mbed TLS, libsmb2,
+libhubbub, libparserutils, dtoa.c and jsbasic) under their own licences:
+see [NOTICES.md](NOTICES.md). On the disk they're in `System/Licences.txt`,
+shown by About GS/OS 64's Licences button.

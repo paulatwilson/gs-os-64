@@ -2,6 +2,7 @@
 
 #include "runtime.h"
 #include "gs.h"
+#include "dtoa.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -11,6 +12,8 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_OVERFLOW] = "this whole number is too big for an int",
         [TK_STOP_DIVIDE_BY_ZERO] = "divided by zero",
         [TK_STOP_OUT_OF_MEMORY] = "out of memory",
+        [TK_STOP_DECIMAL_TOO_BIG] = "this decimal is too big for a float",
+        [TK_STOP_NOT_A_NUMBER] = "this decimal isn't a real number",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";
@@ -59,6 +62,67 @@ struct tk_string *tk_rt_string_bool(i64 b)
     i64 len = (i64)strlen(word);
     struct tk_string *s = new_string(len);
     memcpy(s->bytes, word, (usize)len);
+    return s;
+}
+
+/* A decimal as the shortest text that reads back exactly (Paul's choice),
+ * laid out by Python's rule (Paul's choice A): plain from 0.0001 up to
+ * just under 10^16, with at least one decimal place (1.0); otherwise one
+ * digit, the rest after the point, and an exponent Tinker reads back
+ * (1e16, 1.5e-7). Made code never hands it infinity or NaN. */
+struct tk_string *tk_rt_string_float(double d)
+{
+    int decpt, sign;
+    char *end;
+    char *digits = dtoa(d, 0, 0, &decpt, &sign, &end);
+    if (!digits)
+        tk_rt_stop("Tinker", 0, TK_STOP_OUT_OF_MEMORY);
+    int len = (int)(end - digits);
+    char buf[40], *p = buf;                 /* 17 digits, a sign, a point, zeros or an exponent */
+    if (sign)
+        *p++ = '-';
+    int x = decpt - 1;                      /* the exponent, as in d.ddd times 10^x */
+    if (x >= -4 && x < 16) {
+        if (decpt <= 0) {                   /* 0.000ddd */
+            *p++ = '0';
+            *p++ = '.';
+            for (int i = 0; i < -decpt; i++)
+                *p++ = '0';
+            for (int i = 0; i < len; i++)
+                *p++ = digits[i];
+        } else {                            /* ddd.ddd, or ddd00.0 */
+            for (int i = 0; i < decpt; i++)
+                *p++ = i < len ? digits[i] : '0';
+            *p++ = '.';
+            if (len <= decpt)
+                *p++ = '0';
+            for (int i = decpt; i < len; i++)
+                *p++ = digits[i];
+        }
+    } else {
+        *p++ = digits[0];
+        if (len > 1) {
+            *p++ = '.';
+            for (int i = 1; i < len; i++)
+                *p++ = digits[i];
+        }
+        *p++ = 'e';
+        if (x < 0) {
+            *p++ = '-';
+            x = -x;
+        }
+        char tmp[4];
+        int n = 0;
+        do
+            tmp[n++] = (char)('0' + x % 10);
+        while (x /= 10);
+        while (n)
+            *p++ = tmp[--n];
+    }
+    freedtoa(digits);
+    i64 n = p - buf;
+    struct tk_string *s = new_string(n);
+    memcpy(s->bytes, buf, (usize)n);
     return s;
 }
 

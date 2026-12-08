@@ -1843,3 +1843,16 @@ New messages: `WINDOWSERVER_SETTINGS` (33, System Settings: read my settings aga
 - The house, the wall and the rats' floors are sized from the screen; on a very small screen they may crowd.
 - The Munchers' bites show black, whatever the picture.
 - Try It Now is greyed out with Screen Saver set to None.
+
+## Switching modes, About and the version (8 Dec 2026)
+
+**Paul's choices:**
+- **A `desktop` command** switches CLI mode to the desktop, with Scout. Chosen over a `scout` command and over `open scout` switching by itself (Scout stays a file browser).
+- **The badge menu switches back:** About GS/OS 64, a line, Switch to CLI (Switch to Desktop in CLI mode), a line, Log Out, Restart, Shut Down. The window server's menus already drew lines, so the Toolbox needed nothing new.
+- **The version is major.minor.build stage**, such as 0.2.103 alpha. Major, minor and the stage are set by hand in `VERSION` when something big lands (the desktop made it 0.1; networking and Tinker 0.2). The build is the number of commits, counted by the Makefile into `build/include/gs_version.h`.
+
+**How it works:** `desktop` and the badge item go to the window server (`gs_end_session(WS_END_DESKTOP)`, or the badge menu itself), which tells login `LOGIN_SWITCH_DESKTOP` or `LOGIN_SWITCH_CLI`, only for the session's own person. Login ends the session as Log Out does (programs are asked to quit, and a Cancel keeps it going), then starts it again in the other mode without the password. Start In doesn't change. About GS/OS 64 is `System/about`, started by login as the person. Scout waves (`System/Pictures/Scout.svg`, the videos' wave without the raised arm, which About draws swinging from the shoulder, two seconds in every four) beside the name, a rainbow, the version, memory, disk, screen, time running and tasks; then "Written by Nibble", the copyright and the licence, and the code from elsewhere. Licences... (or L) opens `System/Licences.txt`, which the Makefile builds from `NOTICES.md`, `LICENSE.md` and the full Apache 2.0 and LGPL 2.1 texts. OK, Return or Esc closes it. Its buttons are drawn by About itself, as a painter's window shows no Toolbox controls.
+
+**Tested** (QEMU, 2560 by 1440, a fresh disk in Desktop mode): the badge menu with its lines; About showing "Version 0.2.103 alpha" and 512 MB; Switch to CLI (Oceanus quit and the full-screen shell came up); in CLI mode the badge menu (Ctrl-Alt-Space, Left) shows Switch to Desktop; `desktop` back to the desktop, Scout's icons and Oceanus reopened.
+
+**Known:** `desktop` typed in Desktop mode says "Switching to the desktop..." and nothing happens (the window server ignores it). Not tried on the GPU QEMU.

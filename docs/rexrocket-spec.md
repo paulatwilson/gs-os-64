@@ -80,7 +80,7 @@ Rex starts each new game with nothing. Each weapon is found once and kept for th
 
 | Weapon | Found in (for now) | Range | Does |
 |---|---|---|---|
-| **Keytar** | Level 1 | Long | Fires sound waves. Each shot plays a note through Music Shop, walking up a little riff, so a fight sounds like a solo. Average power |
+| **Keytar** | Level 1, on the first rooftop | Long | Fires sound waves. Each shot plays a note through Music Shop, walking up a little riff, so a fight sounds like a solo. Average power |
 | **Arc Glove** | Level 2 | Short (about 5 tiles) | A home-made Tesla coil on his wrist. The spark leaps from the first robot it hits to up to 2 more close by |
 | **Debugger** | Level 3 | Long | A chunky handheld that fires a slow beam of code. A robot it hits freezes, flashes **SYNTAX ERROR** and falls apart. Strongest; best against turrets. Slow to fire |
 
@@ -93,9 +93,9 @@ Rex starts each new game with nothing. Each weapon is found once and kept for th
 | **Boombox** | Carried by the handle. One big bass drop rolls out in a ring, knocking robots back and drones down. Slow to recharge |
 
 - **The Arc Glove moves stacks** (Paul, 7 Dec): its spark knocks the top crate off a stack, so a stack can be taken apart.
-- **Where each is found** waits for the full set of levels: Paul wants at least 20 in time. **(to decide)**
 - **Designs** (7 Dec, Paul: "looks great"): `tools/rexrocket/weapons.py`, each weapon to pick up (16 by 16), in Rex's hand, and what it fires, all SVG at game size. Its sheet: `build/rexrocket/draft2/art/weapons.png`. Rex's arm holds whatever it's given (`rex_top(held=...)`), with the hand at 0 0.
 
+- **One new weapon a level** (Paul, 8 Dec): Keytar in level 1, Arc Glove in 2, Debugger in 3, Hair Gel in 4. Flash Cam and Boombox wait for levels 5 and up. In levels 2 to 4 each sits where draft 1 had its blaster (`G`, no longer a tile; it stopped those levels loading).
 - Before a weapon is found, Rex can't fire. Weapons are kept from level to level; dying puts back what he had when the level began.
 - The bar shows the weapon in hand, the charge meter, and the batteries in his pocket.
 - Breaking cracked walls and wooden crates works with any weapon.
@@ -122,7 +122,6 @@ Paul's rules (7 Dec): no ammo. Weapons run on charge, and batteries top it up.
 All **(to check)** once played. One table in the code (`weapons[]`): a new weapon is a new row and, if it fires in a new way, one more case.
 
 - **With no robot in reach, the Arc Glove's spark strikes the first solid tile**: a crate with more on top knocks the top one off, away from Rex; otherwise it hits the tile like any shot.
-- **For playing step 2 only**, all six are at the start of level 1 (the Keytar on the floor, the rest just above it), until where each is found is decided.
 - Not yet: the Keytar's notes walking up a riff, and sounds of their own for the new weapons (they borrow the game's effects for now). **(to do)**
 
 ## The hacking machine
@@ -204,7 +203,9 @@ Hidden in **every level**: behind a cracked wall, down a secret drop, or up a cr
 - **Up by Maddox:** he gives that level's gift, once.
 - Up at the shop door leaves, back where Rex came in.
 
-**Built (8 Dec 2026, Paul's choice: a walk-in room).** Up at `M` puts the level aside exactly as it is and Rex is in a one-screen room (`shop_room` in `rexrocket.c`): he runs and jumps as anywhere, the two record racks are ledges, and he can't fire. The room's pictures are drawn by `tools/rexrocket/shop.py` (the room, the counter, Maddox in three poses, the door with RECORDS in neon), and the Reapers' poster and the band stickers hang on the wall. Maddox stands behind his counter, still or polishing a 7-inch, and does a stiff little dance for a few seconds whenever a new song starts. Up at the counter: that level's gift, once (1,000 points; `kit.gifts`). Up at the door: back where Rex came in, with what he has (cards, health), and the level's tune from the top. Inside, the record shop songs (below, "Music") play at random, a different one as each ends: `theme_song_ms` in `apps/common/theme.h` reads how long a song runs. Each level has one shop door (level 1: on the girder ledge by the crate and pizza; 2 to 4 placed in their drafts); the level checker now also says if the shop's door can't be reached. Maddox's lines are placeholders. Not built yet: the trophy shelf, and the band posters' own art (the stickers stand in).
+**Built (8 Dec 2026, Paul's choice: a walk-in room).** Up at `M` puts the level aside exactly as it is and Rex is in a one-screen room (`shop_room` in `rexrocket.c`): he runs and jumps as anywhere, the two record racks are ledges, and he can't fire. The room's pictures are drawn by `tools/rexrocket/shop.py` (the room, the counter, Maddox in three poses, the door with RECORDS in neon), and the Reapers' poster and the four band posters hang on the wall. Maddox stands behind his counter, still or polishing a 7-inch, and does a stiff little dance for a few seconds whenever a new song starts. Up at the counter: that level's gift, once (1,000 points; `kit.gifts`). Up at the door: back where Rex came in, with what he has (cards, health), and the level's tune from the top. Inside, the record shop songs (below, "Music") play at random, a different one as each ends: `theme_song_ms` in `apps/common/theme.h` reads how long a song runs. Each level has one shop door (level 1: on the girder ledge by the crate and pizza; 2 to 4 placed in their drafts); the level checker now also says if the shop's door can't be reached. Maddox's lines are placeholders.
+
+**The band posters (8 Dec 2026).** Four gig posters side by side between the window and the Reapers' poster, each taped up, a corner torn and a slit in it: Depeche Mode (dark, the rose), Pet Shop Boys (orange, the striped glasses), New Order (pink, the 5¼ inch disk), The Clash (olive, the guitar), with the same drawings as the stickers, the names in our letters and made-up nights in Neon City. One picture, `disk/rexrocket/pictures/bands.svg` (`bands()` in `closeups.py`), installed as `Pictures/poster-bands.svg`. No logos and no album art.
 
 ### Maddox's gifts
 
@@ -219,6 +220,8 @@ Just for fun: they don't help in the game. **(Paul writes: the gifts and the mad
 
 - They go on a **trophy shelf**, seen from Shrapnel's screen (Return during a briefing, or from the pause screen).
 - A full shelf gets a special line from Shrapnel.
+
+**The trophy shelf, built (8 Dec 2026)** on the pause screen (P). Made to grow to 20 levels or more (Paul, 8 Dec): a cabinet of shelves, five gifts to a shelf, with as many shelves as the levels need (one now, four for 20). Each gift given stands on its shelf, a question mark for each not yet. Over it: PAUSED, and MADDOX'S GIFTS with how many of how many. The arrow keys (or WASD) move a gold frame from gift to gift, and the one picked shows its level and name below ("NOT YET" if not given); it opens on the newest gift. A full cabinet puts Shrapnel's line in place of the count (a placeholder: "A FULL SHELF. YOU ABSOLUTE NERD."). The gifts' pictures, drawn at 24 by 24: the synth chip, the 7-inch in its sleeve, the bubblegum in its wrapper, the tour jacket on a hanger (`gift-1` to `gift-4` in `shop.py`), and one shelf (`trophy-shelf`, 250 by 12) that the game puts up as often as it needs. A new level adds a gift name to `gift_names[]` and a `gift-N` picture. From a briefing's Return comes with Shrapnel's briefings (step 4). The gifts carry over from level to level and start again with a new game.
 
 ## Close-ups
 
@@ -249,7 +252,7 @@ Big, shaded pictures of the characters, to show them off and show what GS/OS can
 
 Four levels for now; Paul wants at least 20 in time. Text files in the package (`Levels/1.txt` to `4.txt`), editable in GS Edit. Up to 200 tiles wide by 40 tall.
 
-1. **Downtown.** Streets and rooftops. The Keytar. Walkers and drones. Reworked for step 1, with Rex unarmed: the overpass (a steel box to push to the first building), rooftops over acid, ledges up to the red key, the red door, the tunnel (the second box), and a stack up to the pizza. No cracked walls on the way. For playing step 2, all six weapons sit at the start ("Weapons").
+1. **Downtown.** Streets and rooftops. The Keytar. Walkers and drones. Reworked for step 1, with Rex unarmed: the overpass (a steel box to push to the first building), rooftops over acid, ledges up to the red key, the red door, the tunnel (the second box), and a stack up to the pizza. No cracked walls on the way. The Keytar sits on the first rooftop, past the first box, so Rex starts unarmed and finds it before the first robot (Paul, 8 Dec).
 2. **The Sewers.** Acid, ledges, turrets. The Arc Glove.
 3. **Robot Factory.** Belts, spikes, all three key cards. The Debugger.
 4. **Sprocket Tower.** A climb, the boss, then the mainframe.
@@ -334,6 +337,7 @@ In `tools/rexrocket/`, on Linux. Both #include the real `rexrocket.c` against th
 - **`sprites.py`** writes the game's tiles, robots, pick-ups and backdrops, and with `weapons.py` Rex in every pose with each weapon and what they fire (135 pictures), to `disk/rexrocket/sprites/`; the Makefile puts them in the package. The harness draws with them and Ink, so `shot name w h` saves the real game at any window size (after `make`, which builds the font).
 - The pixel art sheet (`artsheet.c`, `rexrocket/art.h`) was retired with step 1b. Its pictures are still in `build/rexrocket/draft2/art/`.
 - **`run.sh`**, from the top of the tree: builds both, runs the tests (test level 2 has a dead end on purpose and must fail), then checks the reworked levels. Level 1 takes about a second.
+- The harness's `gifts N` sets Maddox's gifts given (a bit a level), to see the shelf. Built with `-DSHELF_SLOTS=20`, it shows the cabinet with 20 places, to see it full.
 - **`tests/weapons.txt`**, on test level 4: each weapon on robots, walls and crates, the meter, the pocket, and the keys.
 
 Not checked yet: the level checker doesn't use weapons, robots or health. They come in when levels need them.

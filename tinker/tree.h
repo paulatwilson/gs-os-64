@@ -12,7 +12,7 @@
 enum tk_node_kind {
     /* Values */
     N_INT,          /* value; up to 2^63, so -9223372036854775808 can be written */
-    N_FLOAT,        /* text, as written (turned into a number when code is made) */
+    N_FLOAT,        /* text, as written; value: its bits, read exactly by the checker */
     N_STRING,       /* text, escapes read (len bytes, may hold a zero byte) */
     N_TEMPLATE,     /* items: N_STRING pieces and the ${...} values between, in order */
     N_TRUE, N_FALSE, N_NONE,

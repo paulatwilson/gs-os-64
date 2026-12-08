@@ -31,6 +31,8 @@ enum tk_stop_why {
     TK_STOP_OVERFLOW = 1,       /* a whole number went past an int's limits */
     TK_STOP_DIVIDE_BY_ZERO,
     TK_STOP_OUT_OF_MEMORY,
+    TK_STOP_DECIMAL_TOO_BIG,    /* a decimal went to infinity */
+    TK_STOP_NOT_A_NUMBER,       /* a decimal isn't a real number (NaN) */
 };
 
 /* Built in (Tinker.tnkl) */
@@ -40,6 +42,7 @@ void tinker_exit(i64 code);
 /* For made code */
 struct tk_string *tk_rt_string_int(i64 n);
 struct tk_string *tk_rt_string_bool(i64 b);
+struct tk_string *tk_rt_string_float(double d);
 void tk_rt_release(void *value);
 void tk_rt_stop(const char *file, i64 line, i64 why);
 
