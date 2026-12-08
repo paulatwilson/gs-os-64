@@ -43,6 +43,8 @@ ASFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 -g $(INCLUDES)
 
 # Ratbags' sounds, built from sounds/ratbags/ (see "Our sounds", below).
 RATBAGS_SOUNDS := $(patsubst sounds/ratbags/%.py,$(BUILD)/sounds/ratbags/%.wav,$(wildcard sounds/ratbags/*.py))
+# Little Foxcroft's sounds, from sounds/foxcroft/ the same way.
+FOXCROFT_SOUNDS := $(patsubst sounds/foxcroft/%.py,$(BUILD)/sounds/foxcroft/%.wav,$(wildcard sounds/foxcroft/*.py))
 
 # ---- What goes into each program ----
 
@@ -195,10 +197,11 @@ KEYBOARDS := $(wildcard disk/keyboards/*.json)
 ICONS := $(wildcard disk/icons/*.svg) disk/icons/standard.txt
 
 $(BUILD)/user/userland/apps/ratbags.c.o: $(wildcard userland/apps/ratbags/*.h) $(wildcard userland/apps/common/*.h)
+$(BUILD)/user/userland/apps/foxcroft.c.o: $(wildcard userland/apps/foxcroft/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
 
-$(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
+$(DISK): $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $@ ]; then \
 	  echo "Making a new disk image: $@"; \
@@ -334,6 +337,15 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@# Its pictures: SVGs drawn by tools/ratbags/sprites.py, in the game's units.
 	@$(MKVOL) folder $@ Apps/Games/Ratbags/Pictures
 	@for f in disk/ratbags/sprites/*.svg; do $(MKVOL) add $@ "$$f" "Apps/Games/Ratbags/Pictures/$${f##*/}" SVG || exit 1; done
+	@# Little Foxcroft (docs/foxcroft-spec.md): rooms as text, pictures as SVG,
+	@# music as MIDI, sounds as WAV, all read by the game from its package.
+	@$(MKVOL) app $@ "Apps/Games/Little Foxcroft" $(BUILD)/programs/foxcroft foxcroft foxcroft "The Unmaking of Little Foxcroft"
+	@$(MKVOL) icon $@ "Apps/Games/Little Foxcroft" docs/designs/foxcroft-icon.svg
+	@for d in Music Sounds Rooms Pictures; do $(MKVOL) folder $@ "Apps/Games/Little Foxcroft/$$d" || exit 1; done
+	@for f in disk/foxcroft/music/*.mid; do $(MKVOL) add $@ "$$f" "Apps/Games/Little Foxcroft/Music/$${f##*/}" MIDI || exit 1; done
+	@for f in $(FOXCROFT_SOUNDS); do $(MKVOL) add $@ "$$f" "Apps/Games/Little Foxcroft/Sounds/$${f##*/}" WAV || exit 1; done
+	@for f in disk/foxcroft/rooms/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Little Foxcroft/Rooms/$${f##*/}" TXT || exit 1; done
+	@for f in disk/foxcroft/pictures/*.svg; do $(MKVOL) add $@ "$$f" "Apps/Games/Little Foxcroft/Pictures/$${f##*/}" SVG || exit 1; done
 	@$(MKVOL) app $@ Apps/Games/Oceanus $(BUILD)/programs/oceanus oceanus oceanus "A colony on Titan"
 	@$(MKVOL) icon $@ Apps/Games/Oceanus docs/designs/oceanus-icon.svg
 	@# Its theme: a MIDI file, which Music Shop plays.
@@ -342,7 +354,8 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@$(MKVOL) app $@ "Apps/Games/Rex Rocket" $(BUILD)/programs/rexrocket rexrocket rexrocket "Run and gun through Neon City"
 	@$(MKVOL) icon $@ "Apps/Games/Rex Rocket" docs/designs/rexrocket-icon.svg
 	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Music"
-	@$(MKVOL) add $@ disk/rexrocket/music/Theme.mid "Apps/Games/Rex Rocket/Music/Theme.mid" MIDI
+	@# The theme, each level's tune and the record shop's songs (tools/rexrocket/music.py).
+	@for f in disk/rexrocket/music/*.mid; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Music/$${f##*/}" MIDI || exit 1; done
 	@$(MKVOL) folder $@ "Apps/Games/Rex Rocket/Levels"
 	@for f in disk/rexrocket/*.txt; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Levels/$${f##*/}" TXT || exit 1; done
 	@# Its pictures: SVGs drawn by tools/rexrocket/sprites.py, in the game's units.
@@ -350,6 +363,9 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	@for f in disk/rexrocket/sprites/*.svg; do $(MKVOL) add $@ "$$f" "Apps/Games/Rex Rocket/Pictures/$${f##*/}" SVG || exit 1; done
 	@# The opening's big pictures of the stars, as star-NAME.
 	@for n in rex shrapnel maddox reapers; do $(MKVOL) add $@ "disk/rexrocket/pictures/$$n.svg" "Apps/Games/Rex Rocket/Pictures/star-$$n.svg" SVG || exit 1; done
+	@# The record shop's posters: the Reapers', and the band stickers.
+	@$(MKVOL) add $@ disk/rexrocket/pictures/reapers.svg "Apps/Games/Rex Rocket/Pictures/poster-reapers.svg" SVG
+	@$(MKVOL) add $@ disk/rexrocket/pictures/stickers.svg "Apps/Games/Rex Rocket/Pictures/poster-bands.svg" SVG
 	@# Icons: the standard ones, then each app's own.
 	@$(MKVOL) folder $@ System/Icons
 	@grep -v '^#' disk/icons/standard.txt | while IFS='|' read -r f n; do \
@@ -379,7 +395,7 @@ $(DISK): $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wil
 	  $(MKVOL) access $@ "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
 	done
 	@$(MKVOL) names $@
-	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Task Manager, Log Viewer, Solitaire, Ratbags, Oceanus, Rex Rocket and Window Test apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Task Manager, Log Viewer, Solitaire, Ratbags, Little Foxcroft, Oceanus, Rex Rocket and Window Test apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
@@ -581,7 +597,7 @@ $(FONT_ENV)/ok: tools/font-requirements.txt
 # library, so nothing needs setting up. Output: build/sounds.
 SOUND_SRC := $(wildcard sounds/*.py) tools/build-sounds.py
 
-sounds: $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS)
+sounds: $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(FOXCROFT_SOUNDS)
 
 $(BUILD)/sounds/Startup.wav: $(SOUND_SRC)
 	python3 tools/build-sounds.py $(BUILD)/sounds startup
@@ -589,6 +605,10 @@ $(BUILD)/sounds/Startup.wav: $(SOUND_SRC)
 # Ratbags' effects and jingles: one recipe each, in sounds/ratbags/.
 $(BUILD)/sounds/ratbags/%.wav: sounds/ratbags/%.py tools/build-sounds.py
 	python3 tools/build-sounds.py $(BUILD)/sounds/ratbags ratbags/$*
+
+# Little Foxcroft's: the same, from sounds/foxcroft/.
+$(BUILD)/sounds/foxcroft/%.wav: sounds/foxcroft/%.py tools/build-sounds.py
+	python3 tools/build-sounds.py $(BUILD)/sounds/foxcroft foxcroft/$*
 
 .PHONY: sounds
 

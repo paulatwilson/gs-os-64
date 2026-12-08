@@ -471,7 +471,8 @@ static const struct palette palettes[] = {
  * Pictures folder. Each is drawn once by Ink at the window's size (and
  * flipped, for facing left), then copied each frame: by the GPU as a
  * kept picture, or by the CPU when there's no GPU. The two big ones (the
- * title and the wall behind a house) are drawn once into a layer. */
+ * title and the wall behind a house) are each a GPU picture of their own.
+ * Everything else (boxes, letters) is plain boxes, by Foundry or Ink. */
 enum pose { STAND, RUN1, RUN2, RUN3, RUN4, CLIMB1, CLIMB2, HANG1, HANG2, FALL, GNAW1, GNAW2, DEAD, POSES };
 enum tile_look { BRICK, TRAP, WIRED, BEAM, LADDER, CABLE, VENT, OPEN, RECESS, TILE_LOOKS };
 enum {
@@ -490,6 +491,7 @@ static struct {
     int dw, dh;                        /* in dots */
     foundry_kept k[2];
     bool kept[2];                      /* on the GPU */
+    int share, gpic;                   /* a big one: its dots are a share, and a GPU picture (0: none yet) */
 } looks[LOOKS];
 static float drawn_at;                 /* dots per game point the pictures are drawn at */
 static bool pictures_ok;
@@ -540,8 +542,8 @@ static bool load_pictures(void)
  * their shape, centred, with black round them: s is dots per game point,
  * and (ox, oy) the dot where the game's top left is. */
 static struct {
-    bool gpu, fresh;
-    ink_canvas *c;
+    bool gpu;
+    ink_canvas *c;                     /* Ink's canvas: the window's, or on the GPU the frame's (f->ink) */
     float s;
     int ox, oy, scale;                 /* scale: the window's dots per Ink point */
 } d;
@@ -555,23 +557,32 @@ static void fit(int width, int height, int scale)
     d.oy = (height - (int)floorf(GAME_H * d.s + 0.5f)) / 2;
     d.scale = scale;
 }
-static tb_layer *ground, *bar, *top;
-static bool bar_stale = true;          /* the bar layer must be drawn again (new layers) */
-static bool short_of_room;             /* a picture wouldn't fit on the GPU: Ink draws it all */
-
+/* A picture's dots go: drawn again when next wanted. */
+static void let_go(int id)
+{
+    for (int f = 0; f < 2; f++) {
+        if (looks[id].share) {
+            if (looks[id].gpic)
+                foundry_drop(looks[id].gpic);
+            gs_share_drop(looks[id].share);
+        } else
+            free(looks[id].px[f]);
+        looks[id].px[f] = NULL;
+        looks[id].kept[f] = false;
+        looks[id].share = looks[id].gpic = 0;
+    }
+}
 /* Every picture drawn again, at a new size. */
 static void forget_looks(void)
 {
     for (int i = 0; i < LOOKS; i++)
-        for (int f = 0; f < 2; f++) {
-            free(looks[i].px[f]);
-            looks[i].px[f] = NULL;
-            looks[i].kept[f] = false;
-        }
+        let_go(i);
     foundry_forget_kept();
-    short_of_room = false;
+    if (d.gpu)
+        foundry_forget_ink();          /* the shapes Ink keeps on the GPU, at the old size */
 }
-/* Picture id drawn at d.s dots a point, facing right or left (flip). */
+/* Picture id drawn at d.s dots a point, facing right or left (flip). The
+ * big ones' dots are a share, so the GPU can have them as a picture. */
 static u32 *drawn(int id, int flip)
 {
     if (drawn_at != d.s) {
@@ -581,8 +592,15 @@ static u32 *drawn(int id, int flip)
     if (looks[id].px[flip] || !looks[id].pic)
         return looks[id].px[flip];
     int w = (int)ceilf(looks[id].w * d.s), h = (int)ceilf(looks[id].h * d.s);
-    u32 *px = calloc((usize)w * (usize)h, 4);
-    if (!px)
+    u32 *px;
+    if (id >= SMALL) {
+        struct gs_share_info info;
+        if (flip || gs_share_make((usize)w * (usize)h * 4, &info) < 0)
+            return NULL;
+        px = (u32 *)info.address;
+        memset(px, 0, (usize)w * (usize)h * 4);
+        looks[id].share = info.number;
+    } else if (!(px = calloc((usize)w * (usize)h, 4)))
         return NULL;
     if (flip) {
         u32 *right = drawn(id, 0);
@@ -671,8 +689,10 @@ static void pic(int id, int x, int y, bool flip)
     }
     if (!looks[id].kept[flip]) {
         u32 row, *to = foundry_keep((u32)w, (u32)h, &looks[id].k[flip], &row);
-        if (!to) {
-            short_of_room = true;      /* next frame, Ink draws it all */
+        if (!to) {                     /* no room on the GPU: Ink draws it there (facing right) */
+            float k = (float)d.scale;
+            ink_draw_picture(d.c, looks[id].pic, (float)dot_x(x) / k, (float)dot_y(y) / k,
+                             looks[id].w * d.s / k, looks[id].h * d.s / k, 1);
             return;
         }
         for (int j = 0; j < h; j++)
@@ -686,51 +706,36 @@ static void pic(int id, int x, int y, bool flip)
     foundry_draw_kept(&looks[id].k[flip], &(struct gs_rect){(u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0)}, 1.0f);
 }
 
-/* Draw into a layer with Ink, then stack it (paint_gpu only). */
-static void into(tb_layer *l)
-{
-    d.gpu = false;
-    d.c = tb_layer_canvas(l);
-}
-static void stack(tb_layer *l)
-{
-    int x, y, w, h;
-    if (ink_take_changed(d.c, &x, &y, &w, &h))
-        tb_layer_changed(l, x, y, w, h);
-    tb_draw_layer(l, 1.0f);
-    d.gpu = true;
-    d.c = NULL;
-}
-
-/* The title or a house's wall: the whole game area, solid. On the GPU it
- * lives in the ground layer, drawn into it only when it's a new one. */
+/* The title or a house's wall: the whole game area, solid. On the GPU,
+ * a picture of its own, sent once. */
 static void backdrop(int id)
 {
-    static int in_ground = -1;
-    static float ground_s;
     u32 *px = drawn(id, 0);
     if (!px)
         return;
+    int w = looks[id].dw, h = looks[id].dh;
     if (!d.gpu) {
-        copy_over(px, looks[id].dw, looks[id].dh, d.ox, d.oy, true);
+        copy_over(px, w, h, d.ox, d.oy, true);
         return;
     }
-    if (d.fresh || in_ground != id || ground_s != d.s) {
-        into(ground);
-        copy_over(px, looks[id].dw, looks[id].dh, d.ox, d.oy, true);
-        in_ground = id, ground_s = d.s;
-        stack(ground);
-    } else
-        tb_draw_layer(ground, 1.0f);
+    if (!looks[id].gpic) {
+        int g = foundry_new_picture(looks[id].share, 0, (u32)w, (u32)h, (u32)w * 4, GS_GPU_BGRA, GS_GPU_DRAW_FROM);
+        if (g <= 0)
+            return;
+        if (foundry_upload(g, NULL) != GS_OK) {
+            foundry_drop(g);
+            return;
+        }
+        looks[id].gpic = g;
+    }
+    foundry_picture(looks[id].gpic, NULL, &(struct gs_rect){(u32)d.ox, (u32)d.oy, (u32)w, (u32)h}, 1.0f);
 }
-/* Only one big picture is kept in memory at a time, beside the small ones. */
+/* Only one big picture is kept at a time, beside the small ones. */
 static void let_go_of_backdrops(int keep)
 {
     for (int i = P_WALL; i <= P_TITLE; i++)
-        if (i != keep) {
-            free(looks[i].px[0]);
-            looks[i].px[0] = NULL;
-        }
+        if (i != keep && looks[i].px[0])
+            let_go(i);
 }
 
 static void words(int x, int y, const char *s, int size, u32 c)
@@ -911,26 +916,10 @@ static void draw_play(void)
         draw_actor(&mouse);
     if (cat_phase == 2)
         pic(P_CAT, cat_hide % COLS * 16 - 10, cat_hide / COLS * 16 - 32, false);
-    char now[2][80];
-    snprintf(now[0], sizeof now[0], "CHEESE %d/%d  SCORE %06d", total - wedges, total, score);
-    snprintf(now[1], sizeof now[1], "X%d   %02d %s", lives, house, title);
-    bool changed = memcmp(now, bar_text, sizeof now) != 0;
-    memcpy(bar_text, now, sizeof now);
-    if (!d.gpu)
-        draw_bar();
-    else if (bar_stale || changed) {   /* the bar is a kept layer: drawn when it changes */
-        bar_stale = false;
-        into(bar);
-        draw_bar();
-        stack(bar);
-    } else
-        tb_draw_layer(bar, 1.0f);
-    if (d.gpu) {                       /* labels go over everything, in the top layer */
-        into(top);
-        draw_label();
-        stack(top);
-    } else
-        draw_label();
+    snprintf(bar_text[0], sizeof bar_text[0], "CHEESE %d/%d  SCORE %06d", total - wedges, total, score);
+    snprintf(bar_text[1], sizeof bar_text[1], "X%d   %02d %s", lives, house, title);
+    draw_bar();
+    draw_label();                      /* over everything */
 }
 static void draw_bad_pictures(void)
 {
@@ -973,31 +962,18 @@ static void paint(ink_canvas *c)
     c->changed_y1 = c->height;
 }
 
-/* With the GPU: the same picture, through Foundry. If a picture wouldn't
- * fit on the GPU, Ink draws the whole frame into the top layer instead. */
+/* With the GPU: the same picture, in the same order, through Foundry
+ * (boxes, kept pictures, the big pictures) and Ink's GPU engine (f->ink,
+ * for a picture with no room left on the GPU). */
 static void paint_gpu(const struct tb_gpu_frame *f)
 {
-    tb_layer *all[3] = {ground, bar, top};
-    for (int i = 0; i < 3; i++) {
-        int x, y, w, h;
-        ink_take_changed(tb_layer_canvas(all[i]), &x, &y, &w, &h);
-    }
+    d.gpu = true;
+    d.c = f->ink;
     fit((int)f->width, (int)f->height, (int)f->scale);
-    d.fresh = f->fresh;
-    if (f->fresh)
-        bar_stale = true;
     foundry_fill(&(struct gs_rect){0, 0, f->width, f->height}, 0xff000000);
-    foundry_premultiplied(true);       /* kept pictures and layers: Ink drew them on clear dots */
+    foundry_premultiplied(true);       /* kept pictures: Ink drew them on clear dots */
     foundry_clip(&(struct gs_rect){(u32)d.ox, (u32)d.oy, (u32)(dot_x(GAME_W) - d.ox), (u32)(dot_y(GAME_H) - d.oy)});
-    if (short_of_room) {
-        into(top);
-        draw();
-        stack(top);
-    } else {
-        d.gpu = true;
-        d.c = NULL;
-        draw();
-    }
+    draw();
     d.gpu = false;
     foundry_clip(NULL);
     foundry_premultiplied(false);
@@ -1065,18 +1041,7 @@ int main(void)
     tb_set_menu_bar(window, &game, 1);
     tb_set_painter(window, paint);
     pictures_ok = load_pictures();
-    /* With a GPU, the same picture through it: the wall in a kept layer,
-     * tiles and sprites as kept pictures, the bar in a kept layer, the
-     * labels in a layer on top. */
-    ground = tb_new_layer(window, TB_LAYER_KEPT | TB_LAYER_SOLID);
-    bar = tb_new_layer(window, TB_LAYER_KEPT);
-    top = tb_new_layer(window, 0);
-    if (!ground || !bar || !top || !tb_set_gpu_painter(window, paint_gpu)) {
-        tb_dispose_layer(ground);
-        tb_dispose_layer(bar);
-        tb_dispose_layer(top);
-        ground = bar = top = NULL;
-    }
+    tb_set_gpu_painter(window, paint_gpu);   /* with a GPU, the same picture through it; false: Ink only */
     audio_init();
     /* Frames as fast as the screen takes them; the game moves on by real
      * time. A timer only where there's no desktop. */

@@ -765,6 +765,7 @@ static void draw_whole_map(void)
 /* ---- The title: Saturn rise, the Oceanus lands (oceanus/title.h) ---- */
 
 #include "oceanus/title.h"
+#include "oceanus/fly.h"                       /* fly-through: the drone in 3D */
 
 /* The game has started: the title's pictures are let go. */
 static void title_done(void)
@@ -1209,6 +1210,13 @@ static void paint_gpu(const struct tb_gpu_frame *f)
         tb_dispose_layer(ly_title);
         ly_title = NULL;
     }
+    static bool was_fly;                       /* fly-through: the map view in 3D */
+    if (was_fly && !fly_on)
+        ground_gen++;
+    was_fly = fly_on;
+    if (fly_on)
+        fly_paint(f);
+    else
     paint_map_gpu();
     use_frame();
     draw_top();
@@ -1361,6 +1369,10 @@ static void set_map_zoom(int z, int x, int y)
 static void mouse_down(int x, int y)
 {
     press.mode = NONE;
+    if (fly_on && in_view(x, y)) {             /* fly-through: no building from the air */
+        fly_mouse_down(x, y);                  /* a drag looks round */
+        return;
+    }
     press.moved = false;
     press.x = x;
     press.y = y;
@@ -1420,6 +1432,8 @@ static void mouse_down(int x, int y)
 
 static void mouse_moved(int x, int y)
 {
+    if (fly_mouse_moved(x, y))                 /* fly-through: mouse look */
+        return;
     if (x - press.x > 3 || press.x - x > 3 || y - press.y > 3 || press.y - y > 3)
         press.moved = true;
     if (press.mode == PAN) {
@@ -1446,6 +1460,7 @@ static void mouse_moved(int x, int y)
 
 static void mouse_up(void)
 {
+    fly_mouse_up();                            /* fly-through */
     if (press.mode == PLACE)
         try_build(press.tx, press.ty, false);
     else if (press.mode == PAN && !press.moved) {
@@ -1466,7 +1481,7 @@ static void mouse_up(void)
 
 static void right_click(int x, int y)
 {
-    if (scene != PLAY || show_map || !in_view(x, y))
+    if (scene != PLAY || show_map || !in_view(x, y) || fly_on)   /* fly-through */
         return;
     int tx, ty;
     tile_at(x, y, &tx, &ty);
@@ -1493,6 +1508,8 @@ static void key(int k)
             begin();
         return;
     }
+    if (fly_key(k))                            /* fly-through */
+        return;
     int step = T * 3 / mz;
     switch (k) {
     case GS_KEY_LEFT: case 'a': cam_x -= step; break;
@@ -1524,6 +1541,7 @@ static void key(int k)
 static void tick(int dt)
 {
     ms += (u32)dt;
+    fly_tick(dt);                              /* fly-through */
     if (scene == TITLE) {
         title_ms += (u32)dt;
         return;
@@ -1627,6 +1645,7 @@ int main(void)
         speed_item[i] = tb_add_item(speed, speed_menu[i], 0, 0);
     int zoom_in_item = tb_add_item(view, "Zoom In", 0, 0);
     int zoom_out_item = tb_add_item(view, "Zoom Out", 0, 0);
+    int fly_item = tb_add_item(view, "Fly Through (F)", 0, 0);   /* fly-through */
     tb_add_separator(view);
     int zoom_item[MZ_MAX];
     static const char *const zoom_menu[MZ_MAX] = {"Map at 1x", "Map at 2x", "Map at 3x"};
@@ -1706,6 +1725,8 @@ int main(void)
             for (int i = 0; i < MZ_MAX; i++)
                 if (event.item == zoom_item[i])
                     set_map_zoom(i + 1, VX + VW / 2, VY + VH / 2);
+            if (event.item == fly_item)        /* fly-through */
+                fly_key('f');
         }
         if (event.kind == TB_EVENT_MENU && event.menu == speed)
             for (int i = 0; i < SPEEDS; i++)
@@ -1751,6 +1772,12 @@ int main(void)
             tb_set_item(view, zoom_in_item, playing | (mz < MZ_MAX ? 0 : TB_ITEM_DISABLED));
         if (tb_get_item(view, zoom_out_item) != (playing | (mz > 1 ? 0 : TB_ITEM_DISABLED)))
             tb_set_item(view, zoom_out_item, playing | (mz > 1 ? 0 : TB_ITEM_DISABLED));
+        {                                      /* fly-through: only on the GPU */
+            int f = scene == PLAY && tb_window_on_gpu(window) ? (fly_on ? TB_ITEM_TICKED : 0)
+                                                              : TB_ITEM_DISABLED;
+            if (tb_get_item(view, fly_item) != f)
+                tb_set_item(view, fly_item, f);
+        }
         for (int i = 0; i < SPEEDS; i++) {
             int f = playing | (scene == PLAY && C.speed == i ? TB_ITEM_TICKED : 0);
             if (tb_get_item(speed, speed_item[i]) != f)

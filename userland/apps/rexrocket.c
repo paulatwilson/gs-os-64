@@ -87,6 +87,7 @@ enum {
     P_EXIT, P_BOLT = P_EXIT + 2, P_FLASH, P_MECH, P_FAR = P_MECH + 2, P_NEAR = P_FAR + 4, P_SKY = P_NEAR + 4, P_MOON = P_SKY + 4, P_LOGO,
     P_WAVE, P_BEAM, P_GEL_POT, P_GEL_SPLAT, P_GEL_BOOM, P_CAM_FLASH, P_PHOTO,
     P_STAR_REX, P_STAR_SHRAPNEL, P_STAR_MADDOX, P_STAR_REAPERS,        /* the opening's big pictures */
+    P_SHOP_DOOR, P_SHOP_ROOM = P_SHOP_DOOR + 2, P_COUNTER, P_MADDOX, P_POSTER_REAPERS = P_MADDOX + 3, P_POSTER_BANDS,
     LOOKS
 };
 
@@ -95,7 +96,7 @@ enum { STAR_W = 112, STAR_H = 142 };            /* the opening's pictures, in ga
 /* What Rex carries: the weapons found, the one in hand (-1: none), the
  * meter and the pocket. Kept from level to level; dying puts back what he
  * had when the level began. */
-static struct kit { int found, hand, charge, pocket; } kit, level_kit;
+static struct kit { int found, hand, charge, pocket, gifts; } kit, level_kit;   /* gifts: a bit a level */
 
 
 static char map[MAX_H][MAX_W];
@@ -135,6 +136,11 @@ static int score, level_score, scene_time, cam_x, cam_y, shake, steps;
 static int say_time;
 static const char *say_text;
 static bool paused, music = true, was_jump, was_up;
+/* Maddox's record shop: Rex is in it; the song playing; steps till it
+ * ends; when it started (Maddox dances). */
+static struct { bool in; int song, song_steps, said; } shop;
+enum { SHOP_COUNTER = 15 };          /* in the shop, Up from this tile on is Up at Maddox */
+static void enter_shop(void), leave_shop(void), maddox_gift(void);
 static tb_window *window;
 
 /* ---- Small helpers ---- */
@@ -280,7 +286,7 @@ static bool load_level(void)
 
     /* Line by line: the name, the theme, then the map. */
     char *p = file;
-    int line = 0, starts = 0, exits = 0, bosses = 0;
+    int line = 0, starts = 0, exits = 0, bosses = 0, shops = 0;
     map_w = map_h = 0;
     thing_count = 0;
     boss = NULL;
@@ -310,7 +316,7 @@ static bool load_level(void)
             map_w = len;
             for (int x = 0; x < len; x++) {
                 char c = p[x];
-                if (!strchr(".#=-%CK^~<>rbyRBYsp*+123456@EWDTX", c))
+                if (!strchr(".#=-%CK^~<>rbyRBYsp*+123456@EMWDTX", c))
                     return false;
                 int px = x * T, py = map_h * T;
                 map[map_h][x] = c;
@@ -323,6 +329,9 @@ static bool load_level(void)
                     break;
                 case 'E':
                     exits++;
+                    break;
+                case 'M':
+                    shops++;
                     break;
                 case 'X':
                     bosses++;
@@ -339,8 +348,9 @@ static bool load_level(void)
         }
         p = *end ? end + 1 : end;
     }
-    strlcpy(bad_line, starts != 1 ? "Needs one @" : "Needs one E (or a boss X)", sizeof bad_line);
-    if (starts != 1 || (exits != 1 && !(exits == 0 && bosses == 1)) || !map_h)
+    strlcpy(bad_line, starts != 1 ? "Needs one @" : shops > 1 ? "Only one shop M" : "Needs one E (or a boss X)",
+            sizeof bad_line);
+    if (starts != 1 || shops > 1 || (exits != 1 && !(exits == 0 && bosses == 1)) || !map_h)
         return false;
     bad_line[0] = 0;
     return true;
@@ -375,12 +385,144 @@ static void start_level(void)
     cam_x = clampi((rex.x >> 8) - VW / 2, 0, map_w * T > VW ? map_w * T - VW : 0);
     cam_y = clampi((rex.y >> 8) - PLAY_H / 2, 0, map_h * T > PLAY_H ? map_h * T - PLAY_H : 0);
     chip_silence();
-    theme_stop();                        /* each level: the theme from the top */
+    /* Each level has its own tune (Music/<name>.mid, from
+     * tools/rexrocket/music.py), from the top each time. */
+    static const char *const level_song[] = { "Downtown", "Sewers", "Factory", "Tower" };
+    theme_pick("Rex Rocket", level_song[(level - 1) % 4]);
+    theme_stop();
+    shop.in = false;
     JINGLE(start);
     if (level == LEVELS)
         SAY("DOCTOR SPROCKET! YOUR LEASE IS UP.", "KNOCK KNOCK.");
     else
         SAY("TIME TO ROCK.", "NEON CITY, I'M HOME.", "LET'S GET LOUD.");
+}
+
+/* ---- Maddox Grim's record shop (docs/rexrocket-spec.md) ----
+ * Up at a shop door (M) puts the level aside, just as it is, and Rex is
+ * in a one-screen room: he runs and jumps as anywhere (the record racks
+ * are ledges), but can't fire. Up at the counter, Maddox gives that
+ * level's gift, once. Up at the door puts the level back. The shop plays
+ * its own songs (Music/Shop1.mid and on, from tools/rexrocket/music.py),
+ * a different one at random as each ends. */
+
+static const char *const shop_room[] = {
+    "####################",
+    "#..................#",
+    "#..................#",
+    "#..................#",
+    "#..................#",
+    "#..................#",
+    "#..................#",
+    "#..................#",
+    "#...-----..---.....#",
+    "#M.................#",
+    "####################",
+};
+enum { SHOP_SONGS = 5 };
+static const char *const shop_songs[SHOP_SONGS] = { "Shop1", "Shop2", "Shop3", "Shop4", "Shop5" };
+static const char *const gift_names[LEVELS] = {       /* placeholders: Paul writes them */
+    "AN ENSONIQ SYNTH CHIP", "A RARE 7-INCH SINGLE", "A BUBBLEGUM FROM 1981", "MY OLD TOUR JACKET",
+};
+
+/* The level, put aside while Rex is in the shop. */
+static struct {
+    char map[MAX_H][MAX_W];
+    u8 cracks[MAX_H][MAX_W];
+    int map_w, map_h, theme, cam_x, cam_y, thing_count;
+    struct thing things[MAX_THINGS];
+    struct thing *boss;
+    struct slide slides[MAX_SLIDES];
+    __typeof__(rex) rex;
+} outside;
+
+/* A song, not the one just played; and how long it runs, in steps. */
+static void shop_song(void)
+{
+    int pick = (shop.song + 1 + (int)random_below(SHOP_SONGS - 1)) % SHOP_SONGS;
+    shop.song = pick;
+    theme_pick("Rex Rocket", shop_songs[pick]);
+    theme_stop();
+    u32 ms = theme_song_ms("Rex Rocket", shop_songs[pick]);
+    shop.song_steps = ms ? (int)(ms * 60 / 1000) : -1;  /* -1: it can't be read; it loops */
+    shop.said = steps;                                  /* Maddox does his dance */
+}
+
+static void enter_shop(void)
+{
+    memcpy(outside.map, map, sizeof map);
+    memcpy(outside.cracks, cracks, sizeof cracks);
+    memcpy(outside.things, things, sizeof things);
+    memcpy(outside.slides, slides, sizeof slides);
+    outside.map_w = map_w, outside.map_h = map_h, outside.theme = theme;
+    outside.cam_x = cam_x, outside.cam_y = cam_y, outside.thing_count = thing_count;
+    outside.boss = boss;
+    outside.rex = rex;
+    memset(map, '.', sizeof map);
+    memset(cracks, 0, sizeof cracks);
+    memset(slides, 0, sizeof slides);
+    memset(shots, 0, sizeof shots);
+    memset(bolts, 0, sizeof bolts);
+    map_h = (int)(sizeof shop_room / sizeof shop_room[0]);
+    map_w = (int)strlen(shop_room[0]);
+    for (int y = 0; y < map_h; y++)
+        memcpy(map[y], shop_room[y], (usize)map_w);
+    thing_count = 0;
+    boss = NULL;
+    rex.x = (2 * T + 3) * FP;
+    rex.y = ((map_h - 1) * T - REX_H) * FP;
+    rex.vx = rex.vy = 0;
+    rex.face = 1;
+    cam_x = cam_y = 0;
+    shop.in = true;
+    chip_silence();
+    FX(door);
+    shop.song = (int)random_below(SHOP_SONGS);
+    shop_song();
+    SAY("AH. A CUSTOMER. WE GET ONE A DECADE.", "WELCOME, DEAR BOY. MIND THE VINYL.",
+        "BROWSE BY ALL MEANS. TOUCH NOTHING.");
+}
+
+static void leave_shop(void)
+{
+    memcpy(map, outside.map, sizeof map);
+    memcpy(cracks, outside.cracks, sizeof cracks);
+    memcpy(things, outside.things, sizeof things);
+    memcpy(slides, outside.slides, sizeof slides);
+    map_w = outside.map_w, map_h = outside.map_h, theme = outside.theme;
+    cam_x = outside.cam_x, cam_y = outside.cam_y, thing_count = outside.thing_count;
+    boss = outside.boss;
+    int keys = rex.keys, hp = rex.hp;            /* what he has stays with him */
+    rex = outside.rex;
+    rex.keys = keys, rex.hp = hp;
+    rex.vx = rex.vy = 0;
+    shop.in = false;
+    FX(door);
+    static const char *const level_song[] = { "Downtown", "Sewers", "Factory", "Tower" };
+    theme_pick("Rex Rocket", level_song[(level - 1) % 4]);
+    theme_stop();
+    SAY("STAY RETRO, MADDOX.", "BACK TO WORK.");
+}
+
+static void maddox_gift(void)
+{
+    int bit = 1 << ((level - 1) % LEVELS);
+    if (kit.gifts & bit) {
+        SAY("ONE GIFT PER CUSTOMER. HOUSE RULES.", "I'VE NOTHING MORE FOR YOU. SHOO.");
+        return;
+    }
+    kit.gifts |= bit;
+    points(1000, (rex.x >> 8) + REX_W / 2, rex.y >> 8);
+    FX(pickup);
+    say_text = gift_names[(level - 1) % LEVELS];          /* "FOR YOU, DEAR BOY: ..." would be Paul's */
+    say_time = 180;
+}
+
+/* Each step in the shop: the next song when this one ends. */
+static void step_shop(void)
+{
+    if (shop.in && shop.song_steps > 0 && --shop.song_steps == 0)
+        shop_song();
 }
 
 /* ---- Moving through the level ---- */
@@ -586,6 +728,13 @@ static void step_rex(void)
 
     /* At the exit door, Up leaves instead of jumping. */
     int cx = ((rex.x >> 8) + REX_W / 2) >> 4, cy = ((rex.y >> 8) + REX_H - 1) >> 4;
+    if (up_pressed && rex.ground && (at(cx, cy) == 'M' || (shop.in && cx >= SHOP_COUNTER))) {
+        if (at(cx, cy) == 'M')
+            shop.in ? leave_shop() : enter_shop();
+        else
+            maddox_gift();
+        return;
+    }
     if (up_pressed && rex.ground && at(cx, cy) == 'E') {
         scene = CLEAR;
         scene_time = 210;
@@ -708,7 +857,7 @@ static void step_rex(void)
 
     if (rex.cool)
         rex.cool--;
-    if (shoot && !rex.cool)
+    if (shoot && !rex.cool && !shop.in)  /* not in Maddox's shop */
         fire();
     if (rex.hurt)
         rex.hurt--;
@@ -1334,6 +1483,7 @@ static void step(void)
     switch (scene) {
     case PLAY:
         step_rex();
+        step_shop();
         step_crates();
         if (scene == PLAY || scene == DEAD) {
             step_things();
@@ -1398,6 +1548,8 @@ static const char *const look_names[LOOKS] = {     /* Rex's are named rex-POSE-H
     "sky-0", "sky-1", "sky-2", "sky-3", "moon", "logo",
     "wave", "beam", "gel-pot", "gel-splat", "gel-boom", "cam-flash", "photo",
     "star-rex", "star-shrapnel", "star-maddox", "star-reapers",
+    "shop-door-0", "shop-door-1", "shop-room", "counter", "maddox-0", "maddox-1", "maddox-2",
+    "poster-reapers", "poster-bands",
 };
 
 /* A picture drawn at a size: k is 1 (as in the game) or 2 (twice as big). */
@@ -1428,10 +1580,14 @@ static bool load_pictures(void)
             return false;
         }
         ink_picture_size(looks[i].pic, &looks[i].w, &looks[i].h);
-        if (i >= P_STAR_REX && i <= P_STAR_REAPERS) {      /* drawn as big as the opening's frame */
-            looks[i].w = STAR_W;
-            looks[i].h = STAR_H;
-        }
+        /* The big pictures are drawn at a size in game units. */
+        static const struct { int id; float w, h; } sized[] = {
+            { P_STAR_REX, STAR_W, STAR_H }, { P_STAR_SHRAPNEL, STAR_W, STAR_H }, { P_STAR_MADDOX, STAR_W, STAR_H },
+            { P_STAR_REAPERS, STAR_W, STAR_H }, { P_POSTER_REAPERS, 40, 55 }, { P_POSTER_BANDS, 66, 47 },
+        };
+        for (int k = 0; k < (int)(sizeof sized / sizeof sized[0]); k++)
+            if (sized[k].id == i)
+                looks[i].w = sized[k].w, looks[i].h = sized[k].h;
     }
     return true;
 }
@@ -1825,6 +1981,9 @@ static void draw_tile(float x, float y, char c)
     case 'E':                          /* a door two tiles tall, on this tile's floor */
         draw(P_EXIT + (steps / 20) % 2, x - 1, y - 16, 0);
         break;
+    case 'M':                          /* the record shop's door, its neon flickering */
+        draw(P_SHOP_DOOR + (steps % 97 < 4 ? 0 : 1), x - 1, y - 16.6f, 0);
+        break;
     }
 }
 
@@ -1895,15 +2054,34 @@ static void draw_speech(void)
     text(x + 6, y + 4, say_text, 1, 0xff16121c);
 }
 
+/* Maddox's shop: the room, its posters, Maddox behind his counter. He
+ * potters (still, then polishing a 7-inch), and does a stiff little dance
+ * for a few seconds when a new song starts. */
+static void draw_shop(void)
+{
+    draw(P_SHOP_ROOM, 0, 0, 0);
+    draw(P_POSTER_BANDS, 90, 48, 0);
+    draw(P_POSTER_REAPERS, 254, 36, 0);
+    int since = steps - shop.said;
+    int pose = since < 200 ? ((since / 15) % 2 ? 2 : 0) : (steps / 60) % 6 >= 4 ? 1 : 0;
+    draw(P_MADDOX + pose, 262, 84, since < 200 && (since / 30) % 2 ? FLIP : 0);
+    draw(P_COUNTER, 236, 103, 0);
+}
+
 static void draw_play(void)
 {
     int sx = shake ? random_between(-2, 2) : 0, sy = shake ? random_between(-2, 2) : 0;
     int ox = cam_x + sx, oy = cam_y + sy;
-    draw_backdrop();
+    if (shop.in)
+        draw_shop();
+    else
+        draw_backdrop();
     /* Tiles that can be seen, and the exit's top half. */
     for (int ty = oy >> 4; ty <= (oy + PLAY_H) >> 4; ty++)
         for (int tx = ox >> 4; tx <= (ox + VW) >> 4; tx++) {
             char c = at(tx, ty);
+            if (shop.in && c != 'M')       /* the room is one picture */
+                continue;
             if (c == '.' || ty < 0 || ty >= map_h || tx < 0 || tx >= map_w || sliding(tx, ty))
                 continue;
             draw_tile((float)(tx * T - ox), (float)(ty * T - oy), c);
@@ -2059,18 +2237,18 @@ static void draw_title_words(void)
  * types itself out; then the bad guys, then the logo, and the title
  * screen stays. Timed by the clock from when the theme starts again from
  * the top with it. Space skips to the title. */
-enum { BEAT_MS = 400, BAR_MS = 1600, INTRO_BARS = 10 };
+enum { BEAT_MS = 400, BAR_MS = 1600, INTRO_BARS = 22 };
 static const struct star {
     int look, bar, bars;
     bool right;                        /* the picture on the right, the words on the left */
     const char *over, *as1, *as2;
     u32 tint;
 } stars[] = {
-    { P_STAR_REX, 1, 2, false, "STARRING", "REX ROCKET", "AS HIMSELF", 0xffff4fd8 },
-    { P_STAR_SHRAPNEL, 3, 2, true, "CO-STARRING", "SHRAPNEL", "THE COMPUTER ON HIS WRIST", 0xff7ef9ff },
-    { P_STAR_MADDOX, 5, 2, false, "WITH", "MADDOX GRIM", "AS THE MAN IN THE RECORD SHOP", 0xffffd447 },
-    { P_STAR_REAPERS, 7, 1, true, "MUSIC BY", "MADDOX AND", "THE REAPERS (PROBABLY)", 0xffff7a3c },
-    { P_MECH, 8, 2, false, "AND INTRODUCING", "DR SPROCKET'S", "ROBOTS, AS THEMSELVES", 0xffff3030 },
+    { P_STAR_REX, 2, 4, false, "STARRING", "REX ROCKET", "AS HIMSELF", 0xffff4fd8 },
+    { P_STAR_SHRAPNEL, 6, 4, true, "CO-STARRING", "SHRAPNEL", "THE COMPUTER ON HIS WRIST", 0xff7ef9ff },
+    { P_STAR_MADDOX, 10, 4, false, "WITH", "MADDOX GRIM", "AS THE MAN IN THE RECORD SHOP", 0xffffd447 },
+    { P_STAR_REAPERS, 14, 4, true, "MUSIC BY", "MADDOX AND", "THE REAPERS (PROBABLY)", 0xffff7a3c },
+    { P_MECH, 18, 4, false, "AND INTRODUCING", "DR SPROCKET'S", "ROBOTS, AS THEMSELVES", 0xffff3030 },
 };
 static struct { u64 at; int frames; bool done; u64 flash; } intro;
 
@@ -2090,7 +2268,7 @@ static void draw_star(const struct star *st, int ms)
     float e = ms < 160 ? (float)ms / 160 : 1, slide = (1 - e) * (1 - e) * (1 - e);
     float dir = st->right ? 1 : -1;
     float fx = st->right ? VW - 22 - STAR_W : 22, fy = (VH - STAR_H) / 2 - 4;
-    float px = fx + dir * slide * 240;
+    float px = fx + dir * slide * 240 - dir * (float)ms / 800;   /* then a slow drift, while it holds */
     box(0, 0, VW, VH, 0xff0a0812);
     for (int i = 0; i < 14; i++) {                   /* speed lines, racing the way it came from */
         float len = 30 + (float)((i * 37) % 60), y = (float)((i * 53) % (VH - 4)) + 2;
@@ -2112,7 +2290,7 @@ static void draw_star(const struct star *st, int ms)
         draw_at(st->look, px, fy, 1, 0);
     /* the words, typed out once it has landed */
     float wx = st->right ? 18 : fx + STAR_W + 14, ww = VW - STAR_W - 54;
-    int n = (ms - BEAT_MS) / 30;
+    int n = (ms - BEAT_MS * 2) / 55;
     typed(wx, fy + 26, st->over, n, ww, st->tint, st->right);
     typed(wx, fy + 50, st->as1, n - (int)strlen(st->over) - 2, ww, 0xffffffff, st->right);
     typed(wx, fy + 76, st->as2, n - (int)strlen(st->over) - (int)strlen(st->as1) - 4, ww, 0xffe0dcf0, st->right);
@@ -2126,13 +2304,13 @@ static bool draw_intro(int ms)
     if (ms >= INTRO_BARS * BAR_MS)
         return false;
     int bar = ms / BAR_MS;
-    if (bar == 0) {                                   /* the city, then where and when */
+    if (bar < 2) {                                    /* the city, then where and when */
         cam_x = ms / 30;
         draw_backdrop();
         box(0, PLAY_H, VW, VH - PLAY_H, 0xff16121c);
         shade(0, 0, VW, VH, 0xff000000, 140);
-        typed((VW - text_width("NEON CITY, 1993", 2)) / 2, 84, "NEON CITY, 1993", (ms - 200) / 60, VW, 0xffff4fd8, false);
-        if (ms > 2 * BEAT_MS)
+        typed((VW - text_width("NEON CITY, 1993", 2)) / 2, 84, "NEON CITY, 1993", (ms - 400) / 90, VW, 0xffff4fd8, false);
+        if (ms > 5 * BEAT_MS)
             centred(110, "A GS/OS 64 PRODUCTION", 1, 0xff7ef9ff);
         return true;
     }
@@ -2280,7 +2458,7 @@ static void new_game(void)
     score = 0;
     level = 1;
     paused = false;
-    kit = (struct kit){0, -1, CHARGE, 0};
+    kit = (struct kit){0, -1, CHARGE, 0, 0};
     start_level();
 }
 
@@ -2319,6 +2497,7 @@ static void input(int k)
         new_game();
     else if ((scene == WIN || (scene == BAD_FILE && pictures_ok)) && go) {
         scene = TITLE;
+        theme_pick("Rex Rocket", "Theme");
         theme = 0;
         level = 1;
         chip_silence();

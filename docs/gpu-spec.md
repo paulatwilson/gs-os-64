@@ -6,7 +6,7 @@
 
 - The 3D QEMU works on the Mac (`make run`; `make run GPU=2d` for the old window).
 - Steps 1 to 4 are done: the kernel's `GS_CALL_GPU`, Foundry, the window server stacking windows with the GPU, and games drawing with it (Oceanus and Rex Rocket). How to write a game for the GPU is in "Games on the GPU", below.
-- Step 7, Ink's GPU engine, built 8 Dec 2026 (overnight, waiting for Paul's test): any `ink_` call in a game's GPU painter is drawn by the GPU, through the frame's canvas (`f->ink`). Rex Rocket and Oceanus' panels use it; Rex has no layers left.
+- Step 7, Ink's GPU engine, built 8 Dec 2026 (overnight, waiting for Paul's test): any `ink_` call in a game's GPU painter is drawn by the GPU, through the frame's canvas (`f->ink`). Rex Rocket and Oceanus' panels use it; Rex and Ratbags have no layers left.
 - Next: the Pi (step 5), then 3D (step 6).
 - Paul's choices: virgl in QEMU, the window server first, QEMU before the Pi.
 
@@ -109,7 +109,7 @@ Changes in `windowserver.c` stay small and add-only (other sessions edit it). Mo
 
 ## Games on the GPU (step 4)
 
-How a game draws with the GPU. The calls are in `toolbox.h` ("Games: drawing with the GPU" and "Games: frames") and `foundry.h`. Games to read: Oceanus (`oceanus.c`, `paint_gpu`; a scrolling map), Rex Rocket (`rexrocket.c`, "Drawing with the GPU"; sprites and tiles) and Ratbags (`ratbags.c`, `paint_gpu`; the smallest: one `draw` for both painters, three layers).
+How a game draws with the GPU. The calls are in `toolbox.h` ("Games: drawing with the GPU" and "Games: frames") and `foundry.h`. Games to read: Oceanus (`oceanus.c`, `paint_gpu`; a scrolling map), Rex Rocket (`rexrocket.c`, "Drawing with the GPU"; sprites and tiles) and Ratbags (`ratbags.c`, `paint_gpu`; the smallest: one `draw` for both painters, no layers).
 
 ### The pieces
 
@@ -205,7 +205,7 @@ What it can't do: read dots (`ink_dim` does nothing on it). Words cut by the win
 3. **The window server:** windows stacked by the GPU. Frame Times numbers for Paul. Done.
 4. **Ink's kept pictures:** Oceanus' buildings and Rex Rocket's sprites drawn by the GPU. A program's GPU-drawn window is lent to the window server, no copies (`gs_api.h`, "Lending"). Done 8 Dec 2026: "Games on the GPU", above.
 5. **The Pi:** V3D and HVS behind the same `hal_gpu_*`.
-6. **3D:** triangles and depth, for Oceanus phase 4. Started 8 Dec 2026: the kernel's depth and data pictures and Foundry's 3D (`foundry.h`, "3D"; `foundry3d.c`) are done and tested; Oceanus next (gpu-handover, "Step 6").
+6. **3D:** triangles and depth, for Oceanus phase 4. Started 8 Dec 2026: the kernel's depth and data pictures and Foundry's 3D (`foundry.h`, "3D"; `foundry3d.c`) are done and tested. Oceanus' fly-through flies over the ground, past the colony's buildings with baked shadows; lamps light it at night (`foundry_lamps`: 16 point lights a draw; corners with alpha below ff glow). gpu-handover, "Step 6".
 7. **Ink's GPU engine:** the same `ink_` calls, drawn by the GPU, in order with kept pictures and 3D. No layers needed. Built 8 Dec 2026, alongside step 6: Foundry's 2D batched, Ink's engine, `f->ink`, Rex Rocket and Oceanus' panels moved over ("Ink on the GPU", above; `gpu-handover.md`, "Step 7").
 
 ## Open questions for Paul

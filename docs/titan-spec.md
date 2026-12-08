@@ -207,7 +207,7 @@ The game saves the whole colony to one file, and loads it again. Autosave at the
 1. **Titan only.** Map, terrain, buildings, pipes and power, the core chains (ice, water, oxygen, power, food), people, time controls, saving.
 2. **Industry.** Plastics, ammonia, parts, storage limits, dangers, reports and overlays.
 3. **Space.** Launch pad, the system map, Hyperion, then the other moons, cargo routes, trade with Earth, and helium-3 scooping at Saturn.
-4. **3D fly-through.** Fly a drone through the colony and the mines in first person. It's the test bed for the Doom port.
+4. **3D fly-through.** Fly a drone through the colony and the mines in first person. It's the test bed for the Doom port. Started 8 Dec 2026 (GPU step 6, `docs/gpu-handover.md`): with the GPU, F (or View > Fly Through) flies a drone over the map's ground in 3D, in plain colours with Titan's orange haze, past the colony's buildings (simple shapes in the 2D art's colours). At night the colony's lamps and windows glow and light what's round them. The mines come next. With no GPU it isn't offered.
 
 ## Still to decide
 

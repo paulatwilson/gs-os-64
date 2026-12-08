@@ -11,7 +11,7 @@ T=$S/tools/rexrocket
 O=${OUT:-$S/build/rexrocket-tools}
 mkdir -p "$O"
 I="-I$S/userland/include -I$S/userland/apps -I$S/common/include"
-INK="$S/userland/ink/ink.c $S/userland/ink/svg.c $S/userland/ink/files.c $S/userland/ink/font.c $S/userland/ink/fontcheck.c"
+INK="$S/userland/ink/ink.c $S/userland/ink/svg.c $S/userland/ink/files.c $S/userland/ink/font.c $S/userland/ink/fontcheck.c $S/userland/lib/midi.c"
 cc -g -O1 -fsanitize=address,undefined -fno-sanitize=shift -fno-sanitize-recover=all -w $I "$T/harness.c" $INK -lm -o "$O/harness"
 cc -O2 -g -w $I "$T/levelcheck.c" $INK -lm -o "$O/levelcheck"
 fail=0

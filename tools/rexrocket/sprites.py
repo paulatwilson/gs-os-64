@@ -519,8 +519,9 @@ if __name__ == '__main__':
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
     import weapons                             # Rex holding each, and what they fire
+    import shop                                # Maddox Grim's record shop
     names = []
-    for make in PICTURES + weapons.PICTURES:
+    for make in PICTURES + weapons.PICTURES + shop.PICTURES:
         name, text = make()
         open(os.path.join(out, name + '.svg'), 'w').write(text)
         names.append(name)

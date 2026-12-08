@@ -508,7 +508,7 @@ For Oceanus phase 4, the fly-through (the Doom test bed), on the 3D QEMU. Split 
 
 1. **Kernel: two new picture formats.** Done and tested (below).
 2. **Foundry 3D and a test.** Done and tested (below).
-3. **Oceanus: the ground in 3D,** from the map's heights and kinds, with keys to fly. Next.
+3. **Oceanus: the ground in 3D,** from the map's heights and kinds, with keys to fly. Done and tested (below).
 4. **Then, one at a time:** buildings as meshes, the mines and tunnels, lamps at night, panels on top.
 5. **Docs** as it goes.
 
@@ -529,9 +529,55 @@ Decided (Paul, 8 Dec 2026):
 - Calls (`foundry.h`, "3D"): `foundry_new_mesh` / `foundry_forget_meshes`, `foundry_new_depth` / `foundry_drop_depth`, and in a frame `foundry_3d(depth, area)`, `foundry_camera`, `foundry_light`, `foundry_place_at`, `foundry_draw_mesh(mesh, place, texture)`, `foundry_smooth_3d`, `foundry_2d()`.
 - World: metres, x east, y up, z south. Camera by place, yaw (right of north) and pitch, OpenGL-style perspective (depth 0 to 1 through the viewport). The 3D viewport turns y over, so up is up; front faces go anticlockwise; back faces are dropped.
 - Corners are 36 bytes (place, normal, texture spot, 0xAARRGGBB colour). Meshes are packed into up to 8 pools (4 MB data pictures, shares kept mapped); triangle lists are u32. Like kept pictures, they are only let go all at once.
-- Shaders (TGSI): one vertex shader (lights each corner: sun plus light from everywhere; haze as 2 to the -(distance / half)); two fragment shaders (colour; texture times colour, dots under half solid cut out with `KILL_IF`). One 48-float constant block a draw. Textures are kept pictures or any picture (clamped, no mipmaps yet: far textures may shimmer).
+- Shaders (TGSI): one vertex shader (lights each corner: sun plus light from everywhere; haze as 2 to the -(distance / half)); two fragment shaders (colour; texture times colour, dots under half solid cut out with `KILL_IF`). One 48-float constant block a draw (176 since the lamps, part 3). Textures are kept pictures or any picture (clamped, no mipmaps yet: far textures may shimmer).
 - Test: `userland/commands/cubetest.c` (TEST ONLY, like foundrytest): a red-fronted cube, a yellow cube up right, a checkerboard cube bottom left, a blue wall behind drawn last (depth test), a 2D mark after 3D. **All dots right, twice.** 200 spinning cubes: 11 to 17 ms a frame (one draw each, each waited for). Free memory 378 MB before and after; no "Unknown opcode", "Illegal" or context errors.
 - Re-tested on step 7's batched foundry.c (8 Dec 2026): all dots right, memory the same.
 - **virgl lesson (from step 7):** instancing (GL_ARB_draw_instanced, INSTANCEID) fails on the Mac's GL and drops everything. Don't use it in 3D either: one draw per mesh.
 - Testing: `build/gpu3d/run.sh <steps.py>` (own build in `build/gpu3d/b`, throwaway `build/gpu3d/t.img`, monitor `build/m-3d.sock`); `steps-cube.py` runs cubetest twice from the serial line.
 
+### Bit 3: Oceanus' ground in 3D, done and tested (8 Dec 2026)
+
+Decided (Paul, 8 Dec 2026): **no GPU: A, not offered** (the menu item is greyed and F says "THE FLY-THROUGH NEEDS THE GPU"); **the ground's look: A, plain colours** per kind, lit, with haze (textures may come later).
+
+- Code: `userland/apps/oceanus/fly.h` (new), and small hooks in `oceanus.c`, each marked "fly-through": the include after title.h, `paint_gpu` (draws `fly_paint` instead of `paint_map_gpu`, and redraws the ground layer after), `key` (`fly_key` first), `tick` (`fly_tick`), no building or removing from the air (`mouse_down`, `right_click`), and View > "Fly Through (F)", greyed unless `tb_window_on_gpu`.
+- The ground: one mesh, two corners a tile (257 by 257 corners, 131,072 triangles, about 4 MB: one pool), built once per map (`map_made`). A tile is 10 m. Heights from ground.h (`gd_height`, the kind fields): mountains up to about 50 m, dunes +1.5, shores -1.2, craters -2.5, channels -3.5, lakes flat at -3. Colours per kind, blended by the fields (cubed, so edges stay fairly sharp), with a touch of noise. Normals from neighbouring heights.
+- Light: an orange sky (12 bands, darker overhead), haze the sky's colour (half hidden at 220 m), a weak warm sun from the north-west, light from everywhere; all about half as bright at night.
+- Keys (for now, to ask Paul): W or Up ahead, S or Down back, A or Left and D or Right turn, E up, Q down, Shift three times faster; F or Esc back. Held keys through `tb_key_held`. The drone stays over the map, 3 m above the ground at least, 400 m at most. 30 m/s, 15 m/s climbing.
+- Tested on the 3D QEMU with the test colony (`build/gpu3d/run-oc.sh`, `steps-fly.py`, `steps-fly2.py`): the view shows (shots `build/gpu3d/k1b.png`, `k3.png`), F and Esc go back to the map and F again into 3D, flying moves the view. **Flying: 33 frames a second, show 13 ms** (the window server's limit here is about 40). Building the mesh takes one slow frame. Free memory 377 MB before and after (at the start of this session it was 378: other sessions' changes, the same with and without the fly-through). On the CPU, F does nothing and the map stays. No "Unknown opcode", "Illegal" or context errors.
+- **Controls decided (Paul, 8 Dec 2026): B, keys plus the mouse to look:** the keys as now, and dragging with the mouse turns (yaw) and tilts (pitch) the view. The Toolbox sends `TB_EVENT_MOUSE` moves only while a button is held, so it's a drag; clicks in the view build nothing (`mouse_down`, `right_click`).
+- **Mouse look, done and tested (8 Dec 2026):** `fly_mouse_down` / `fly_mouse_moved` / `fly_mouse_up` in fly.h, three one-line hooks in oceanus.c's `mouse_down`, `mouse_moved` and `mouse_up` (marked "fly-through"). As in first-person games (my choice): drag right looks right, drag up looks up. 0.005 radians a game dot (the view's width is about half a turn); pitch held within 1.3 radians of level. Tested with `steps-look.py` (shots `l0b` to `l4b`): turns, tilts both ways, a click builds nothing, Esc back to the map. 33 to 41 frames a second. Free memory 377 MB before and after; no "Unknown opcode", "Illegal" or context errors.
+- Seen: mountains rose as steep-sided mesas (ground.h's mountain field has a sharp part at its edge).
+- **Mountains softened (Paul, 8 Dec 2026: A), done and tested:** in 3D only (`fly_height_at`; the 2D map is unchanged). They now rise from ground.h's wide blur of mountain tiles (`gd_mtn`, 5 by 5), eased (smoothstep), up to about 34 m plus ridges (14 m) and gullies; the plains keep `gd_height`'s small bumps. Shots `build/gpu3d/m0b`, `m1b`, `m2b` (`steps-mtn.py`): sloping sides, no cliffs. 40 frames a second; 377 MB before and after; no errors.
+
+### Bit 4, part 1: buildings, done and tested (8 Dec 2026)
+
+Decided (Paul, 8 Dec 2026): **buildings next; the look: A, simple shapes** (each kind from plain shapes, in the 2D art's colours, lit and hazed like the ground). Turned down: the 2D art on the roofs as textures, and plain boxes.
+
+- Code: `userland/apps/oceanus/fly_shapes.h` (new): a small shape builder (boxes, round tubes and cones, balls and half balls, pitched roofs, beams; each triangle turned to face the way its normals point, so order doesn't matter), and one function a kind. Shapes are made in smooth.h's points (16 a tile, 0.625 m), so the plan matches the 2D drawings. Most go 3 points below their pad so they never float.
+- `fly.h`: one mesh a kind (21), plus a tunnel's arm and a turbine's blades, sent after the ground (meshes are only let go all at once). Plain corner lists, no triangle lists. Each building is one draw at its place; the far ones (over 1200 m) and the ones behind are skipped. Tunnels: the hub, and an arm to each neighbour (the same mask as the 2D map), turned and tilted by `foundry_place_at` to meet halfway between pads. Turbine blades turn once every 6 s (pitch round x).
+- **Pads** (my choice, like the 2D map's): each building's pad is level at the mean ground height over its footprint and a tile round it (so neighbours' pads are close and tunnels meet). Ground corners on a building's tiles take the pad's height and ground.h's pad colours. The ground and buildings are made again when the colony changes (a key over every building's kind and place): one slow frame.
+- **Not through walls** (my choice): the drone stops at a building (sliding along it) unless it's 1.5 m above its top, and can't sink below its roof. Footprints are whole tiles.
+- Tested with `steps-bld.py` and `steps-bld2.py` (shots `build/gpu3d/b0b` to `b4b`, `c0b`, `c1b`): the hull on its legs, domes, the landing pad, plastics, workshop, turbines turning, tunnels joined. **40 frames a second, show 12 ms.** Free memory 377 MB before and after; no "Unknown opcode", "Illegal" or context errors.
+- Not yet: lamps and lit windows at night, the mines underground, textures.
+
+### Bit 4, part 2: buildings seated on the ground, done and tested (8 Dec 2026)
+
+Paul saw the ground looking soft and low in resolution, and the buildings looking pasted on. Decided (Paul, 8 Dec 2026): **A, shadows and a finer ground** (no textures yet; the 2D ground art as a texture was the other choice).
+
+- **A fine patch** (`fly_grid` in fly.h): the colony and 3 tiles round it get their own ground mesh, 8 corners a tile (1.25 m) if it fits in one 4 MB pool, else 4, else 2. The coarse mesh (2 a tile, the whole map) leaves those tiles out. The patch's edge takes the coarse mesh's heights, so there are no cracks. Pads are crisp: their slope is one fine step. A finer grain in the patch's colour.
+- **Shadows**, baked into the patch's colours (my choices for the details): each kind's footprint above its pad comes from its mesh (`fs.x0`..`fs.z1`); each building darkens the ground round its foot (30%, over 2.5 m) and casts a soft shadow away from the sun (42%, to the south-east, 0.7 of its height along the sun's slope, softer the taller it is). Tunnels cast one for the hub and each arm. The sun doesn't move, so baking is right; shadows stay at night (everything is dimmer then).
+- The meshes are made again when the colony changes, as before (the buildings first: the shadows need their sizes).
+- Tested (`steps-bld.py`, `steps-bld2.py`; shots `build/gpu3d/b0b`, `b3b`, `c1b`): shadows under the hull, tunnels and dome, crisp pad edges. **37 to 39 frames a second.** 377 MB before and after; no errors.
+- Still soft: the haze (half hidden at 220 m) and the plain colours. Next could be the 2D ground art as a texture on the patch.
+
+### Bit 4, part 3: lamps at night, done and tested (8 Dec 2026)
+
+Decided (Paul, 8 Dec 2026): **glow and light pools** (glow only, and glow with darker nights, were turned down).
+
+- **Foundry 3D** (foundry3d.c, ours; foundry.h's 3D part, add-only): `foundry_lamps(list, count)`, up to `FOUNDRY_LAMPS` (16) point lights for the draws after it (`foundry_lamp`: x, y, z, reach, colour). In the vertex shader each lamp adds its colour times (1 - d^2 / reach^2)^2 times how much the corner faces it (0.25 to 1, so pools look soft). **Glow:** a corner whose colour's alpha is below ff lights itself (LRP towards white light by 1 - alpha); every mesh before used ff, so nothing else changed.
+- The vertex shader's text is now built at start (`vs3_make`): the 16 lamps are written out one by one, no TGSI loops (kept to what virgl surely takes). About 240 lines, 13 KB; `make_shader`'s room for the translated shader is now the text's length (it was 2048, too small). Each draw sends 176 floats of constants (was 48); unused lamps have colour 0.
+- **cubetest re-run:** all dots right, twice; 377 MB before and after.
+- **Oceanus** (fly_shapes.h): `fs_glow` before glowing parts: the hull's windows, the dome's lamp, the mine's head-frame lamp, pad lights, the burner's fire and the pyrolyser's retort fully; the greenhouse glass, melter heater, workshop skylights and harvester cab partly. A new lamp on each tunnel hub. `fs_lamps` lists each kind's lights (place, reach, colour).
+- **fly.h** (`fly_set_lamps`, my choices): every frame, the 16 lamps nearest the drone (within 400 m), the furthest fading to nothing so none pops in; 30% by day, full at night (`darkness`). Tunnel lamps reach 15 m, the hull's windows 18, the dome's 22.
+- Tested (`steps-bld.py`, `steps-bld2.py`, at night in the test colony): lamps and windows glow, warm light along the tunnels and under the hull. **38 to 39 frames a second.** 377 MB before and after; no "Unknown opcode", "Illegal" or context errors.
+- Seen: nights are only about half as dark as day, so the pools are gentle. Darker nights would make them stand out (Paul's to decide).

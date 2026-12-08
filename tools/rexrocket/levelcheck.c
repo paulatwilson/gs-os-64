@@ -12,7 +12,7 @@
  * left out.
  *
  * It then reports:
- *   - anything Rex can never reach: items, the exit;
+ *   - anything Rex can never reach: items, the exit, the record shop's door;
  *   - dead ends: any state Rex can get into from which the exit can no
  *     longer be reached. Dying starts the level again, but having to die
  *     to get out still counts as stuck. A level must have none.
@@ -310,11 +310,14 @@ static bool check(int n)
             targets[target_count++] = (struct target){t->x >> 8, t->y >> 8, t->w, t->h, t->item, false};
         t->kind = NOTHING;
     }
-    int exit_x = -1, exit_y = -1;
+    int exit_x = -1, exit_y = -1, shop_x = -1, shop_y = -1;
     for (int y = 0; y < map_h; y++)
-        for (int x = 0; x < map_w; x++)
+        for (int x = 0; x < map_w; x++) {
             if (map[y][x] == 'E')
                 exit_x = x, exit_y = y;
+            if (map[y][x] == 'M')
+                shop_x = x, shop_y = y;
+        }
     start_tx = rex_tx();
     start_ty = rex_ty();
     memcpy(start_map, map, sizeof map);
@@ -362,6 +365,13 @@ static bool check(int n)
                    targets[i].x / T, targets[i].y / T);
             ok = false;
         }
+    bool shop = shop_x < 0;                  /* no shop: nothing to reach */
+    for (int i = 0; i < state_count && !shop; i++)
+        shop = states[i].tx == shop_x && states[i].ty == shop_y;
+    if (!shop) {
+        printf("  can't reach the record shop at tile %d,%d\n", shop_x, shop_y);
+        ok = false;
+    }
     if (!home[0]) {
         printf("  can't reach the exit\n");
         ok = false;

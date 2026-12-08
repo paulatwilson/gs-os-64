@@ -1,0 +1,34 @@
+# Little Foxcroft, room 3: the green and St Aldhelm's.
+name = The Green
+picture = room3
+music = Village
+scale = 126 0.56 192 0.92
+start = 196 160
+walk = 0,128 176,126 236,127 384,130 384,192 0,192
+block = 80,158 110,158 112,164 78,164
+exit = -10 120 18 72 2 368 -1
+exit = 260 184 124 14 5 86 125
+# fronts (written by tools/foxcroft/rooms.py)
+front = room3-oak 60 60 74 106 160
+look = The village green, with St Aldhelm's beyond its lychgate. The Old Oak stands in the middle of the grass, as it has since before the church, the village or the notion of grass. A gravel path runs off south-east, towards the beechwood.
+thing = oak,old oak,tree,trunk,bark | 94 164 | The Old Oak: vast, split and hollow, with a knot in its bark that looks a little like a face if you're in that sort of mood. You're in that sort of mood. People say it whispers, if you put your ear to it.
+thing = knot,face,hollow | 94 164 | It's a knot. It's definitely just a knot. It has very expressive eyebrows for a knot.
+thing = leaves,acorns | 94 166 | Bronze and gold. Every so often one comes down, taking its time.
+thing = church,st aldhelm's,aldhelm,tower,nave | 300 134 | St Aldhelm's: Saxon at the bottom, Norman in the middle, Victorian on top, and somehow still standing.
+thing = clock,church clock,hands | 300 134 | The church clock is running backwards. Steadily, and with every appearance of meaning it.
+thing = lychgate,gate,churchyard,graves,gravestones,stones | 220 132 | The lychgate is chained, and the chain is new. In the churchyard, the old stones lean together as if they're sharing something.
+thing = noticeboard,notice board,board,notices,minutes,parish council | 186 134 | The parish noticeboard. Minutes of the last meeting: 'Item 4. The matter of the thing under the bridge. Agreed: not to discuss the thing under the bridge. Item 5. The Quiet Tithe. Deferred. Again.'
+thing = yew,yew tree | 372 132 | An ancient yew in the churchyard, very dark and very quiet. Not even the rooks sit in it.
+thing = path,gravel | 260 170 | The gravel path runs south-east, towards the beechwood.
+thing = grass,green | 200 170 | Mown, mostly. There's a ring of mushrooms by the oak that nobody admits to having seen.
+thing = mushrooms,ring,fairy ring | 130 170 | A ring of pale mushrooms. You walk round it. Your grandmother would have been proud.
+say = listen oak | 
+say = climb oak | You get one boot on a root. The oak creaks, deeply, in a way that sounds a lot like 'no'.
+say = take leaves | You take a leaf. It's warm. You put it back where it was, which seems polite.
+say = open lychgate | Chained. The padlock's new and the chain is newer.
+say = enter church | The lychgate's chained shut. Somebody wants the church left alone today.
+say = read noticeboard | 'Item 4. The matter of the thing under the bridge. Agreed: not to discuss the thing under the bridge. Item 5. The Quiet Tithe. Deferred. Again. Item 6. Any other business: none (see Item 4).'
+say = take notice | They're pinned under glass, which is very parish council.
+say = eat mushrooms | Absolutely not.
+say = take mushrooms | You leave them be. Some rings are best left unbroken.
+say = enter ring | You step towards it and your boot simply won't. Your boots have more sense than you do.

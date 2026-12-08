@@ -1,0 +1,127 @@
+# Little Foxcroft
+
+"The Unmaking of Little Foxcroft": a graphical adventure in the Sierra way, and the first piece of our own AGI-style engine. Paul's idea and outline, 8 Dec 2026. Built overnight, 8 Dec 2026.
+
+Evelyn Highblossom walks about a little English village. You move her with the arrow keys or the mouse, and type what she should do.
+
+## Playing it
+
+- `/Main Drive/Apps/Games/Little Foxcroft` (or `open foxcroft` once it's in the name lists).
+- Arrow keys: tap one and she keeps walking, King's Quest style; tap it again to stop. Hold one and she stops when you let go.
+- Click anywhere on the ground: she finds her way there, round fences and posts.
+- Type, then Return. Esc clears the line. Any key or a click puts a message away.
+- Game menu: New Game, Sound, Quit.
+
+### Words it knows
+
+LOOK (on its own: the room), LOOK AT X, LOOK UNDER X, TAKE, LIFT, OPEN, CLOSE, READ, LISTEN (TO X), SMELL, TOUCH, TALK TO, GIVE X TO Y, BUY, EAT, DRINK, CLIMB, PUSH, KNOCK, SIT, SWIM, CATCH, WIND, CUT, TURN, TELL, INVENTORY (I), SCORE, HELP, SOUND, SAVE, QUIT, RESTART. Each has its other words ("examine", "pick up", "put ear to").
+
+Tester's words, not in HELP: `GOTO 1` to `GOTO 5` jumps to a room; `GPU` says which painter is drawing (Foundry or Ink).
+
+## The demo: five rooms, 30 points
+
+| Room | What's there |
+|---|---|
+| 1 Evelyn's Cottage | The thatched cottage, roses, the picket fence with no gate, the gate itself leaning on the cobbler's door, chimney smoke |
+| 2 High Street | The post office (stamps and pickled onions), the Half-Crowned Hare and its swinging sign, the NOWHERE signpost |
+| 3 The Green | The Old Oak (it gossips), St Aldhelm's with its clock running backwards, the bell tolling thirteen |
+| 4 The Millpond | Fish jumping (kloop) with spreading rings, dragonflies, the mill wheel, the willow, the Bog-Barrow sign |
+| 5 The Briar-Toll | The beechwood, the fog-hound drifting through the trees, the toll-stone, the wall of briars |
+
+Map: 1, 2 and 3 run west to east. 4 is south of 2; 5 is south of 3 and east of 4.
+
+The thread (puzzles.h):
+
+| Do | Points |
+|---|---|
+| Lift the flowerpot by the door: a silver sixpence | 3 |
+| Buy a ginger biscuit at the post office hatch | 5 |
+| Listen to the Old Oak: gossip, and the hint | 3 |
+| Take the watch glinting in the reeds | 4 |
+| Wind the watch | 3 |
+| Read the toll-stone | 2 |
+| Give the biscuit to the briars | 10 |
+
+Then the briars part, and walking east ends the demo.
+
+## How it's made
+
+### The engine
+
+- `userland/apps/foxcroft.c`: drawing, walking, the frame loop, input, replies.
+- `userland/apps/foxcroft/world.h`: reads the room files; the walkable ground.
+- `userland/apps/foxcroft/parser.h`: verbs, small words, nouns.
+- `userland/apps/foxcroft/puzzles.h`: flags, items, points.
+
+The world lives outside the program, as AGI kept its logic and pictures in resources. A room is a text file in the package's `Rooms` folder (`disk/foxcroft/rooms/N.txt`):
+
+```
+name = The Millpond
+picture = room4                 Pictures/room4.svg
+music = Pond                    Music/Pond.mid
+scale = 119 0.56 192 0.92       her size at two heights: perspective
+walk = 40,118 95,118 ...        ground she can walk on (any number)
+block = 86,150 92,150 ...       ground she can't
+exit = 376 160 14 32 5 12 -1    step in the box: off to room 5 at (12, same y)
+front = room4-reeds 112 128 56 54 176    drawn over her when she's behind it
+look = The millpond: still, deep and copper-bright...
+thing = pond,millpond,water | 240 176 | The water is very clear for about a foot...
+say = swim pond | In late October? In a millpond with a sign about a Bog-Barrow? No.
+```
+
+A flag word in front of a `walk` or `exit` line makes it count only once that flag is set (`walk = toll ...`: the path through the briars).
+
+Replies are looked for in order: the puzzles, then the room's `say` lines, then its `thing` descriptions, then a reply for the verb.
+
+### Depth
+
+Each front piece has a baseline. Evelyn's feet above it: she's behind it, so it's drawn over her. Her size follows `scale`, so she shrinks as she walks up the picture.
+
+### Walking
+
+Her feet must stay inside a `walk` shape and out of every `block`. Against an edge she slides along it. A click is found with a search over a grid of the ground (4 by 2.5 units), then straightened.
+
+### Drawing
+
+The game is 384 by 216 units: a 12-unit status bar, a 384 by 192 picture, a 12-unit parser line. It's fitted to the window at any size, black round it.
+
+- **With the GPU** (paint_gpu): the room's background in a kept layer, drawn into it only when the room or size changes. Front pieces and Evelyn's frames as kept pictures (Foundry); the GPU shrinks her frames as she walks away. Everything else is Ink on the frame's canvas, drawn by the GPU: the words, the boxes, the smoke, the ripples, the fog-hound, the leaves, the clock's hands.
+- **Without** (paint): the same picture with Ink. Background and front pieces are drawn once into dots and copied; Evelyn is drawn fresh at her size each frame.
+- A picture too big for a Foundry sheet (over 1000 dots) is drawn by Ink on the GPU instead.
+
+All words in Ada.64. The parser's cursor is Ada.64's U+F814, the IIe checkerboard, blinking.
+
+### The art (tools/foxcroft/)
+
+Everything is SVG, made by Python with only its own library, and kept to what Ink reads (gradients yes; text, filters, dashes no).
+
+- `evelyn.py`: her walk cycles. Side (flipped for left), front and back; six frames and a standing one each, 48 by 72 units, feet at (24, 70). Worked out from joint angles each frame; the hair and skirt move a beat behind her steps.
+- `rooms.py`: the five rooms, their front pieces and the title. It writes the `front =` lines into the room files.
+- `nature.py`, `letters.py`, `svg.py`: sky, downs, trees, grass and mist; a hand-cut stroke alphabet for signs (NOWHERE, POST OFFICE, TOLL); the SVG writer.
+
+### Music and sounds
+
+- `tools/foxcroft/music.py`: four MIDI songs for Music Shop, soft instruments only (celesta, vibes, music box, flute, warm pad, plucked bass, pizzicato).
+  - Theme, "The Unmaking": D minor, 3/4, the title and the end.
+  - Village: G, lilting: the cottage, the High Street, the green.
+  - Pond: E minor, slow and watery.
+  - Wood: A minor with a flattened second: the Briar-Toll.
+- `tools/foxcroft/preview.c`: plays a MIDI file through Music Shop's own synth (gmsynth.h on the Ensoniq chip) on Linux or a Mac, into a WAV. So songs can be heard as GS/OS plays them.
+- `sounds/foxcroft/`: recipes for `tools/build-sounds.py`: kloop, splash, three birds (robin, wren, blue tit), two footsteps, chime, bell, rustle, coin, crunch, tick, magic, hatch.
+- Birds sing every few seconds in the outdoor rooms; fish kloop at the pond; steps on every footfall.
+
+## Tested
+
+- Built on Linux with the tree's own Makefile.
+- In QEMU (TCG), 2D screen, no GPU: the title, every room, walking by keys and by clicks (round the fence through the gate gap), the depth pieces, every exit, the whole puzzle thread to 30 of 30, the ending. Sound recorded with QEMU's WAV output: music and effects throughout.
+- In QEMU with virtio-gpu-gl (virgl, on software GL under Xvfb): `GPU` answers "Drawing with the GPU (Foundry)"; the title, the cottage, the millpond and the Briar-Toll, walking, and full screen all look the same as with Ink.
+- Not tested: a front piece too big for a Foundry sheet (over 1000 dots, so full screen at 4K): it should fall back to Ink on the GPU.
+- Not tested: on Paul's Mac, with hvf and the Mac's own GPU.
+
+## Next
+
+- Save and restore ("The Wisse's ledger").
+- More of Paul's outline: the Wisse's Salt-House, the Market of Unspoken Things.
+- People in rooms: Mrs Pettigrew at her hatch, the Chimney-Hobs.
+- Room scripts in the room files, so puzzles move out of C too.
+- Priority bands drawn from the picture, as SCI did, rather than front pieces.

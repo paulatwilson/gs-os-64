@@ -168,7 +168,7 @@ typedef struct {
     float x, y, z;                       /* where (metres, the mesh's own axes) */
     float nx, ny, nz;                    /* which way its face looks (length 1) */
     float u, v;                          /* its spot on the texture, 0 to 1 */
-    u32 colour;                          /* 0xAARRGGBB (white with a texture, for its own colours) */
+    u32 colour;                          /* 0xAARRGGBB (white with a texture, for its own colours); AA below ff: glows */
 } foundry_corner;
 
 typedef struct {
@@ -212,6 +212,14 @@ void foundry_camera(float x, float y, float z, float yaw, float pitch, float fov
  * hides half of what's behind it (0: no haze). Colours 0xRRGGBB. */
 void foundry_light(const float towards_sun[3], u32 sun, u32 everywhere, u32 haze,
                    float haze_half);
+/* Lamps: up to FOUNDRY_LAMPS points of light for the draws after this
+ * (count 0: none). Each lights what's within `reach` metres, most near
+ * it and on faces turned to it. Colour 0xRRGGBB.
+ * Glow: a corner whose colour's alpha is below ff lights itself (at 00
+ * it shows its own colour whatever the light): lamps, windows. */
+#define FOUNDRY_LAMPS 16
+typedef struct { float x, y, z, reach; u32 colour; } foundry_lamp;
+void foundry_lamps(const foundry_lamp *lamps, int count);
 /* A place: turned `pitch` up (round x), then `yaw` right (round y, seen
  * from above), made `scale` times as big, and moved to (x, y, z). */
 void foundry_place_at(foundry_place *p, float x, float y, float z, float yaw, float pitch,

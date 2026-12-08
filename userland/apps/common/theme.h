@@ -7,6 +7,9 @@
  *                                new one stops the old; the same, nothing)
  *   theme_wanted(on)             every frame: play or hold it
  *   theme_stop()                 the next time it's wanted, from the top
+ *   theme_song_ms("Rex Rocket", "Shop1")   how long a song runs, in ms
+ *                                (0 if it can't be read): to play another
+ *                                when one ends, as Rex's record shop does
  *
  * Held, it waits where it is and carries on from there. */
 #ifndef GAME_THEME_H
@@ -14,6 +17,7 @@
 
 #include "gs.h"
 #include "musicshop.h"
+#include "midi.h"
 
 static struct {
     char path[200];                     /* empty: missing or bad, not tried again */
@@ -65,6 +69,43 @@ static inline void theme_stop(void)
     if (game_theme.state != THEME_STOPPED)
         gs_song_stop();
     game_theme.state = THEME_STOPPED;
+}
+
+/* How long Music/<song>.mid in a game's package runs, start to end, in
+ * ms: its ticks timed by its tempo changes. 0 if it can't be read. */
+static inline u32 theme_song_ms(const char *package, const char *song)
+{
+    struct gs_volume_info volume;
+    struct gs_file_info info;
+    char path[200];
+    gs_volume(&volume);
+    snprintf(path, sizeof path, "/%s/Apps/Games/%s/Music/%s.mid", volume.name, package, song);
+    if (gs_info(path, &info) != GS_OK || !info.size || info.size > GS_MIDI_MAX_FILE)
+        return 0;
+    u8 *file = malloc((usize)info.size);
+    int fd = file ? gs_open(path, GS_OPEN_READ, NULL) : -1;
+    bool read = fd >= 0 && gs_read(fd, file, info.size) == (i64)info.size;
+    if (fd >= 0)
+        gs_close(fd);
+    struct gs_midi m = {0};
+    u64 us = 0;
+    if (read && gs_midi_parse(file, info.size, &m) == GS_OK && m.count &&
+        (m.events = malloc(sizeof *m.events * m.count))) {
+        m.room = m.count;
+        if (gs_midi_parse(file, info.size, &m) == GS_OK) {
+            u32 tick = 0, tempo = 500000;            /* a quarter note, in µs: 120 a minute until told */
+            for (u32 i = 0; i <= m.count; i++) {
+                u32 to = i < m.count ? m.events[i].tick : m.end;
+                us += (u64)(to - tick) * tempo / m.ticks_per_quarter;
+                tick = to;
+                if (i < m.count && m.events[i].kind == GS_MIDI_TEMPO)
+                    tempo = m.events[i].tempo;
+            }
+        }
+        free(m.events);
+    }
+    free(file);
+    return (u32)(us / 1000);
 }
 
 #endif

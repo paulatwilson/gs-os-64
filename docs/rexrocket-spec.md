@@ -24,7 +24,7 @@ Shown on the title screen.
 
 ## The opening (8 Dec 2026)
 
-Paul's choice, 8 Dec 2026: the title opens like an 80s action show's titles, over the theme. "NEON CITY, 1993", then each star slams in on a bar with a flash and speed lines, in a frame of their colour, and their caption types out: Rex ("as himself"), Shrapnel, Maddox Grim, Maddox and the Reapers ("music by"), then Dr Sprocket's robots. Then the logo lands with a flash and the title screen stays. 10 bars (16 s). Space skips it. The theme starts again from the top with it, and the cuts are timed by the clock (Music Shop can't say where a song is). The big pictures are `disk/rexrocket/pictures/*.svg`, installed as `Pictures/star-*.svg`. Code: "The opening" in `rexrocket.c`.
+Paul's choice, 8 Dec 2026: the title opens like an 80s action show's titles, over the theme. "NEON CITY, 1993", then each star slams in on a bar with a flash and speed lines, in a frame of their colour, drifting slowly while their caption types out: Rex ("as himself"), Shrapnel, Maddox Grim, Maddox and the Reapers ("music by"), then Dr Sprocket's robots. Then the logo lands with a flash and the title screen stays. Paul, 8 Dec: the first cuts were too fast; each character gets their moment: 4 bars (6.4 s) each, the city 2, 22 bars (35 s) in all. Space skips it. The theme starts again from the top with it, and the cuts are timed by the clock (Music Shop can't say where a song is). The big pictures are `disk/rexrocket/pictures/*.svg`, installed as `Pictures/star-*.svg`. Code: "The opening" in `rexrocket.c`.
 
 ## Rex
 
@@ -204,6 +204,8 @@ Hidden in **every level**: behind a cracked wall, down a secret drop, or up a cr
 - **Up by Maddox:** he gives that level's gift, once.
 - Up at the shop door leaves, back where Rex came in.
 
+**Built (8 Dec 2026, Paul's choice: a walk-in room).** Up at `M` puts the level aside exactly as it is and Rex is in a one-screen room (`shop_room` in `rexrocket.c`): he runs and jumps as anywhere, the two record racks are ledges, and he can't fire. The room's pictures are drawn by `tools/rexrocket/shop.py` (the room, the counter, Maddox in three poses, the door with RECORDS in neon), and the Reapers' poster and the band stickers hang on the wall. Maddox stands behind his counter, still or polishing a 7-inch, and does a stiff little dance for a few seconds whenever a new song starts. Up at the counter: that level's gift, once (1,000 points; `kit.gifts`). Up at the door: back where Rex came in, with what he has (cards, health), and the level's tune from the top. Inside, the record shop songs (below, "Music") play at random, a different one as each ends: `theme_song_ms` in `apps/common/theme.h` reads how long a song runs. Each level has one shop door (level 1: on the girder ledge by the crate and pizza; 2 to 4 placed in their drafts); the level checker now also says if the shop's door can't be reached. Maddox's lines are placeholders. Not built yet: the trophy shelf, and the band posters' own art (the stickers stand in).
+
 ### Maddox's gifts
 
 Just for fun: they don't help in the game. **(Paul writes: the gifts and the made-up song titles)**
@@ -311,6 +313,8 @@ Placeholders, in capitals in Ada.64: level start ("TIME TO ROCK."), soda ("FIZZY
 Shrapnel's lines and Rex's take turns: when she's talking, he doesn't.
 
 ## Sound
+
+**New music (8 Dec 2026).** `tools/rexrocket/music.py` writes each level's tune and five record shop songs as MIDI files into `disk/rexrocket/music/` (Paul heard them as MP3s and liked them). Levels: Downtown (driving synthwave, A minor, 132), The Sewers (slow, drips, a clarinet, D minor, 92), Robot Factory (industrial, bleeps, a guitar riff, C minor climbing to D minor, 140), Sprocket Tower (organ, chugging guitars, a heroic lead, B minor, 156); each 32 to 36 bars in 4 or 5 sections, so not quick to repeat. Each level plays its own tune from the top; the title keeps the theme. The shop's songs, by made-up bands (titles are placeholders): Neon Heartache (synth-pop), Chrome Romance (hi-energy), Static Lovers (dark synth), Riot on Route 9 (punk), and Maddox and the Reapers' own (new romantic, a sax).
 
 Through Music Shop, on the game's own Ensoniq chip. The level tune, the shop tune, Shrapnel's typing bleeps, the Keytar's notes, and effects. M turns the music off; effects stay. Shared player: `userland/apps/common/chiptune.h`.
 

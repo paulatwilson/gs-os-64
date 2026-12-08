@@ -1,0 +1,34 @@
+# Little Foxcroft, room 5: the beechwood's edge, and the Briar-Toll.
+name = The Briar-Toll
+picture = room5
+music = Wood
+scale = 118 0.55 192 0.9
+start = 60 170
+walk = 0,140 56,118 112,118 130,134 286,134 286,192 0,192
+walk = toll 286,134 384,134 384,192 286,192
+block = 236,152 264,152 264,160 236,160
+block = 178,168 198,168 198,174 178,174
+exit = -10 130 18 62 4 368 -1
+exit = 50 108 66 14 3 300 178
+exit = toll 376 130 14 62 6 0 0
+# fronts (written by tools/foxcroft/rooms.py)
+front = room5-briars 276 54 108 138 192
+front = room5-parted 276 54 108 138 192
+front = room5-beech 168 -5 40 180 172
+look = The edge of the beechwood. The trees go up and up, silver-grey, and the leaves come down and down, copper and gold. The path runs east towards the Whispering Downs, and stops dead at a wall of briars, thick as a hedge and twice as thorny. By the path stands an old stone with words cut into it.
+thing = briars,briar,brambles,thorns,hedge,wall,briar-toll | 330 176 | A wall of briars, right across the path. It wasn't here on Sunday. It rustles when you come close, the way a dog's tail moves before it's decided whether to like you.
+thing = blackberries,berries | 330 176 | Blackberries, very late, very black. You know better than to eat a blackberry after Michaelmas.
+thing = stone,toll-stone,toll stone,carving,words | 250 164 | A mossy standing stone. Cut into it, in old square letters: TOLL. And underneath, smaller: ONE TRUE THING, OR ONE GOOD BISCUIT.
+thing = beech,beeches,trees,trunks,wood,beechwood | 188 176 | Beech trees, tall and smooth as pillars. Someone carved initials into one, long ago. The bark has grown round them until they look like a word you almost know.
+thing = leaves,leaf litter,ground | 160 180 | Ankle-deep and crisp, and every step sounds like someone else's.
+thing = light,downs,whispering downs | 340 176 | Beyond the briars, the path goes on into a pale, golden light. The Whispering Downs are up there somewhere.
+thing = path | 200 176 | The path to the Downs. Or it would be, without the briars.
+say = take briars | You reach in. The briars draw back from your fingers, then lean in, interested.
+say = cut briars | With what, your manners? Your mending kit has scissors, but they're for thread, not for things that might take it personally.
+say = eat blackberries | Not after Michaelmas. Everyone knows the devil spits on them, and you'd rather not find out what else does.
+say = take blackberries | Not after Michaelmas.
+say = take stone | It's a standing stone. Standing is very much its whole thing.
+say = climb beech | The lowest branch is twenty feet up. You are not twenty feet tall.
+say = take leaves | You gather an armful and throw them up in the air. It's very satisfying. Nothing else happens.
+say = talk briars | 'Hello,' you say. The briars rustle. It sounds a lot like the word 'toll'.
+say = push briars | Thorns. Many thorns. Your coat's sleeve takes the worst of it, and says so.

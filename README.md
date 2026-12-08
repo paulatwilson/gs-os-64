@@ -150,6 +150,13 @@ and the Toolbox for windowed programs.
   `userland/apps/common/`: `chiptune.h` (tunes and effects) and `letters.h` (5 by 7
   letters). Draft 2 (being built): pushable crates and steel boxes. Its test harness
   and level checker are in `tools/rexrocket/`: run `tools/rexrocket/run.sh` on Linux.
+- **Little Foxcroft** (8 Dec 2026): "The Unmaking of Little Foxcroft", a Sierra-style
+  graphical adventure in `/Apps/Games/Little Foxcroft` (`userland/apps/foxcroft.c`, spec in
+  `docs/foxcroft-spec.md`), and the start of our own AGI-like engine. Walk Evelyn Highblossom
+  round five rooms of an English village with the arrow keys or the mouse, and type what she
+  should do. Rooms are text files (words, ground, exits, depth), pictures SVG, music MIDI and
+  sounds WAV, all in the package. Art, music and sounds are made by `tools/foxcroft/` and
+  `sounds/foxcroft/`.
 - **Toolbox programs on the desktop** (Phase 4 stage 6, piece 3, 6 Dec 2026): in
   Desktop mode, `open PROGRAM` (for example `open gsedit notes.txt`) launches a
   Toolbox program in real windows, with dialogs and alerts centred over their

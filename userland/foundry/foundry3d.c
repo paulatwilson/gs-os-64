@@ -54,49 +54,98 @@ enum { H3_VS = 200, H3_FS_COLOUR, H3_FS_TEXTURE, H3_BLEND, H3_DSA, H3_RASTER, H3
  *                 thickens (1 over the distance that hides half)
  *   CONST[11]     the texture's place in its picture: x, y, then width
  *                 and height (0 to 1)
+ *   CONST[12..43] the lamps (foundry_lamps), two each: where (x, y, z)
+ *                 and 1 / reach squared in w; then its colour (0: none)
  * Out: GENERIC[0] the lit colour; GENERIC[1] the texture spot (x, y)
- * and how much isn't haze (z, 1 near, 0 far). */
-static const char vs3_text[] =
-    "VERT\n"
-    "DCL IN[0]\n"
-    "DCL IN[1]\n"
-    "DCL IN[2]\n"
-    "DCL IN[3]\n"
-    "DCL OUT[0], POSITION\n"
-    "DCL OUT[1], GENERIC[0]\n"
-    "DCL OUT[2], GENERIC[1]\n"
-    "DCL CONST[0..11]\n"
-    "DCL TEMP[0..3]\n"
-    "IMM[0] FLT32 {1.0000, 0.0000, 0.0000, 0.0000}\n"
-    "  0: MOV TEMP[0].xyz, IN[0].xyzz\n"
-    "  1: MOV TEMP[0].w, IMM[0].xxxx\n"
-    "  2: DP4 OUT[0].x, CONST[0], TEMP[0]\n"
-    "  3: DP4 OUT[0].y, CONST[1], TEMP[0]\n"
-    "  4: DP4 OUT[0].z, CONST[2], TEMP[0]\n"
-    "  5: DP4 OUT[0].w, CONST[3], TEMP[0]\n"
-    "  6: DP4 TEMP[1].x, CONST[4], TEMP[0]\n"         /* the corner in the world */
-    "  7: DP4 TEMP[1].y, CONST[5], TEMP[0]\n"
-    "  8: DP4 TEMP[1].z, CONST[6], TEMP[0]\n"
-    "  9: DP3 TEMP[2].x, CONST[4].xyzz, IN[1].xyzz\n"  /* its normal in the world */
-    " 10: DP3 TEMP[2].y, CONST[5].xyzz, IN[1].xyzz\n"
-    " 11: DP3 TEMP[2].z, CONST[6].xyzz, IN[1].xyzz\n"
-    " 12: DP3 TEMP[2].w, TEMP[2].xyzz, TEMP[2].xyzz\n"
-    " 13: RSQ TEMP[2].w, TEMP[2].wwww\n"
-    " 14: MUL TEMP[2].xyz, TEMP[2].xyzz, TEMP[2].wwww\n"
-    " 15: DP3 TEMP[3].x, TEMP[2].xyzz, CONST[7].xyzz\n"   /* how much it faces the sun */
-    " 16: MAX TEMP[3].x, TEMP[3].xxxx, IMM[0].yyyy\n"
-    " 17: MAD TEMP[3].xyz, CONST[8].xyzz, TEMP[3].xxxx, CONST[9].xyzz\n"
-    " 18: MUL OUT[1].xyz, IN[3].xyzz, TEMP[3].xyzz\n"
-    " 19: MOV OUT[1].w, IN[3].wwww\n"
-    " 20: ADD TEMP[1].xyz, TEMP[1].xyzz, -CONST[10].xyzz\n"   /* the haze: 2 to the */
-    " 21: DP3 TEMP[1].x, TEMP[1].xyzz, TEMP[1].xyzz\n"        /* -(distance / half) */
-    " 22: SQRT TEMP[1].x, TEMP[1].xxxx\n"
-    " 23: MUL TEMP[1].x, TEMP[1].xxxx, -CONST[10].wwww\n"
-    " 24: EX2 TEMP[1].x, TEMP[1].xxxx\n"
-    " 25: MAD OUT[2].xy, IN[2].xyyy, CONST[11].zwww, CONST[11].xyyy\n"
-    " 26: MOV OUT[2].z, TEMP[1].xxxx\n"
-    " 27: MOV OUT[2].w, IMM[0].xxxx\n"
-    " 28: END\n";
+ * and how much isn't haze (z, 1 near, 0 far).
+ *
+ * Light at a corner: the sun (as much as the corner faces it), the light
+ * from everywhere, and each lamp: its colour times (1 - d^2 / reach^2)^2,
+ * times how much the corner faces it (a quarter even facing away, so
+ * pools look soft). Then a corner's alpha below 1 makes it light itself:
+ * at 0 it shows its own colour whatever the light (lamps, windows). The
+ * lamps are written out one by one (no loops: kept to what virgl surely
+ * takes); vs3_make builds the text. */
+#define LAMPS FOUNDRY_LAMPS
+static char vs3_text[24576];
+static void vs3_make(void)
+{
+    static const char head[] =
+        "VERT\n"
+        "DCL IN[0]\n"
+        "DCL IN[1]\n"
+        "DCL IN[2]\n"
+        "DCL IN[3]\n"
+        "DCL OUT[0], POSITION\n"
+        "DCL OUT[1], GENERIC[0]\n"
+        "DCL OUT[2], GENERIC[1]\n"
+        "DCL CONST[0..43]\n"
+        "DCL TEMP[0..5]\n"
+        "IMM[0] FLT32 {1.0000, 0.0000, 0.0000, 0.0000}\n"
+        "IMM[1] FLT32 {0.7500, 0.2500, 0.0001, 0.0000}\n";
+    static const char *const start[] = {
+        "MOV TEMP[0].xyz, IN[0].xyzz",
+        "MOV TEMP[0].w, IMM[0].xxxx",
+        "DP4 OUT[0].x, CONST[0], TEMP[0]",
+        "DP4 OUT[0].y, CONST[1], TEMP[0]",
+        "DP4 OUT[0].z, CONST[2], TEMP[0]",
+        "DP4 OUT[0].w, CONST[3], TEMP[0]",
+        "DP4 TEMP[1].x, CONST[4], TEMP[0]",            /* the corner in the world */
+        "DP4 TEMP[1].y, CONST[5], TEMP[0]",
+        "DP4 TEMP[1].z, CONST[6], TEMP[0]",
+        "DP3 TEMP[2].x, CONST[4].xyzz, IN[1].xyzz",     /* its normal in the world */
+        "DP3 TEMP[2].y, CONST[5].xyzz, IN[1].xyzz",
+        "DP3 TEMP[2].z, CONST[6].xyzz, IN[1].xyzz",
+        "DP3 TEMP[2].w, TEMP[2].xyzz, TEMP[2].xyzz",
+        "RSQ TEMP[2].w, TEMP[2].wwww",
+        "MUL TEMP[2].xyz, TEMP[2].xyzz, TEMP[2].wwww",
+        "DP3 TEMP[3].x, TEMP[2].xyzz, CONST[7].xyzz",   /* how much it faces the sun */
+        "MAX TEMP[3].x, TEMP[3].xxxx, IMM[0].yyyy",
+        "MAD TEMP[3].xyz, CONST[8].xyzz, TEMP[3].xxxx, CONST[9].xyzz",
+    };
+    static const char *const lamp[] = {
+        "ADD TEMP[4].xyz, CONST[%d].xyzz, -TEMP[1].xyzz",       /* towards the lamp */
+        "DP3 TEMP[5].x, TEMP[4].xyzz, TEMP[4].xyzz",
+        "MAD TEMP[5].y, -TEMP[5].xxxx, CONST[%d].wwww, IMM[0].xxxx",
+        "MAX TEMP[5].y, TEMP[5].yyyy, IMM[0].yyyy",
+        "MUL TEMP[5].y, TEMP[5].yyyy, TEMP[5].yyyy",            /* how near */
+        "ADD TEMP[5].x, TEMP[5].xxxx, IMM[1].zzzz",
+        "RSQ TEMP[5].x, TEMP[5].xxxx",
+        "DP3 TEMP[5].z, TEMP[4].xyzz, TEMP[2].xyzz",
+        "MUL TEMP[5].z, TEMP[5].zzzz, TEMP[5].xxxx",            /* how much it faces it */
+        "MAD TEMP[5].z, TEMP[5].zzzz, IMM[1].xxxx, IMM[1].yyyy",
+        "MAX TEMP[5].z, TEMP[5].zzzz, IMM[0].yyyy",
+        "MUL TEMP[5].y, TEMP[5].yyyy, TEMP[5].zzzz",
+        "MAD TEMP[3].xyz, CONST[%d].xyzz, TEMP[5].yyyy, TEMP[3].xyzz",
+    };
+    static const char *const end[] = {
+        "LRP TEMP[3].xyz, IN[3].wwww, TEMP[3].xyzz, IMM[0].xxxx",   /* glow: alpha below 1 */
+        "MUL OUT[1].xyz, IN[3].xyzz, TEMP[3].xyzz",
+        "MOV OUT[1].w, IMM[0].xxxx",
+        "ADD TEMP[1].xyz, TEMP[1].xyzz, -CONST[10].xyzz",          /* the haze: 2 to the */
+        "DP3 TEMP[1].x, TEMP[1].xyzz, TEMP[1].xyzz",               /* -(distance / half) */
+        "SQRT TEMP[1].x, TEMP[1].xxxx",
+        "MUL TEMP[1].x, TEMP[1].xxxx, -CONST[10].wwww",
+        "EX2 TEMP[1].x, TEMP[1].xxxx",
+        "MAD OUT[2].xy, IN[2].xyyy, CONST[11].zwww, CONST[11].xyyy",
+        "MOV OUT[2].z, TEMP[1].xxxx",
+        "MOV OUT[2].w, IMM[0].xxxx",
+    };
+    usize n = 0, room = sizeof(vs3_text);
+    int line = 0;
+    char ins[96];
+    n += (usize)snprintf(vs3_text + n, room - n, "%s", head);
+    for (u32 i = 0; i < sizeof(start) / sizeof(start[0]); i++)
+        n += (usize)snprintf(vs3_text + n, room - n, "%3d: %s\n", line++, start[i]);
+    for (int l = 0; l < LAMPS; l++)
+        for (u32 i = 0; i < sizeof(lamp) / sizeof(lamp[0]); i++) {
+            snprintf(ins, sizeof(ins), lamp[i], i == 12 ? 13 + 2 * l : 12 + 2 * l);
+            n += (usize)snprintf(vs3_text + n, room - n, "%3d: %s\n", line++, ins);
+        }
+    for (u32 i = 0; i < sizeof(end) / sizeof(end[0]); i++)
+        n += (usize)snprintf(vs3_text + n, room - n, "%3d: %s\n", line++, end[i]);
+    snprintf(vs3_text + n, room - n, "%3d: END\n", line);
+}
 
 /* Colours only: CONST[0] is the haze's colour. */
 static const char fs3_colour_text[] =
@@ -142,6 +191,7 @@ static float view[16];                   /* the camera: world to clip space, row
 static float eye[3];
 static float sun_to[3] = { 0, 1, 0 }, sun_colour[3] = { 1, 1, 1 }, ambient[3] = { 0.3f, 0.3f, 0.3f };
 static float haze[3], haze_rate;         /* 1 / the distance that hides half */
+static float lamps[LAMPS * 8];           /* CONST[12..43]: where and 1 / reach^2, colour */
 
 static bool in_3d;                       /* between foundry_3d and foundry_2d */
 static u32 bound_fs3;
@@ -161,7 +211,7 @@ static void make_shader(u32 handle, u32 type, const char *text)
     w[1] = handle;
     w[2] = type;
     w[3] = bytes;
-    w[4] = 2048;                         /* room for the translated shader */
+    w[4] = bytes > 2048 ? bytes : 2048;  /* room for the translated shader (tokens) */
     w[5] = 0;
     w[6 + words - 1] = 0;
     memcpy(&w[6], text, bytes);
@@ -200,6 +250,7 @@ static bool start3(void)
         return true;
     if (foundry_start())
         return false;
+    vs3_make();
     make_shader(H3_VS, SHADER_VERTEX, vs3_text);
     make_shader(H3_FS_COLOUR, SHADER_FRAGMENT, fs3_colour_text);
     make_shader(H3_FS_TEXTURE, SHADER_FRAGMENT, fs3_texture_text);
@@ -429,6 +480,20 @@ void foundry_light(const float towards_sun[3], u32 sun, u32 everywhere, u32 haze
     haze_rate = haze_half > 0 ? 1.0f / haze_half : 0;
 }
 
+void foundry_lamps(const foundry_lamp *list, int count)
+{
+    memset(lamps, 0, sizeof(lamps));
+    for (int i = 0; i < count && i < LAMPS; i++) {
+        float *l = &lamps[i * 8];
+        l[0] = list[i].x;
+        l[1] = list[i].y;
+        l[2] = list[i].z;
+        l[3] = list[i].reach > 0 ? 1 / (list[i].reach * list[i].reach) : 1;
+        for (int c = 0; c < 3; c++)
+            l[4 + c] = list[i].reach > 0 ? ((list[i].colour >> (16 - c * 8)) & 0xff) / 255.0f : 0;
+    }
+}
+
 void foundry_place_at(foundry_place *p, float x, float y, float z, float yaw, float pitch,
                       float scale)
 {
@@ -552,7 +617,7 @@ void foundry_draw_mesh(const foundry_mesh *m, const foundry_place *at, const fou
                         at->m[7], at->m[8], at->m[9], at->m[10], at->m[11], 0, 0, 0, 1 };
     float clip[16];
     multiply(clip, view, place);
-    float c[48];
+    float c[48 + LAMPS * 8];
     memcpy(c, clip, sizeof(clip));
     memcpy(c + 16, at->m, sizeof(at->m));
     float tex[4] = { 0, 0, 1, 1 };
@@ -570,11 +635,13 @@ void foundry_draw_mesh(const foundry_mesh *m, const foundry_place *at, const fou
         tex[0], tex[1], tex[2], tex[3],
     };
     memcpy(c + 28, lights, sizeof(lights));
-    w = fd_words(3 + 48);
-    w[0] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + 48);
+    memcpy(c + 48, lamps, sizeof(lamps));
+    enum { NC = 48 + LAMPS * 8 };
+    w = fd_words(3 + NC);
+    w[0] = CMD(CCMD_SET_CONSTANT_BUFFER, 0, 2 + NC);
     w[1] = SHADER_VERTEX;
     w[2] = 0;
-    for (int i = 0; i < 48; i++)
+    for (int i = 0; i < NC; i++)
         w[3 + i] = fd_f2u(c[i]);
 
     /* Its corners, and its triangles if it has a list of them. */
