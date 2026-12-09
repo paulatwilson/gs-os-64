@@ -537,13 +537,19 @@ static void open_window(int c, const char *root, struct gs_identity *who)
 /* Starts a shell on console `c`. */
 /* since: the first shell gets your last login time, as "-since TIME", so
  * it can say which name clashes are new (NULL for the others). */
+static char run_in_term[248];         /* a text app to open in a new GS/Term window */
+
 static bool open_shell(struct gs_identity *who, int c, const char *root, const char *since)
 {
     char path[400];
     path_join(path, sizeof(path), root, "System/shell");
     char *args[3] = { "shell", "-since", (char *)since };
+    if (run_in_term[0]) {                /* shell -run APP (LOGIN_RUN_IN_TERM) */
+        args[1] = "-run";
+        args[2] = run_in_term;
+    }
     who->console = (u32)c;
-    int id = gs_spawn_as(path, since ? 3 : 1, args, who);
+    int id = gs_spawn_as(path, since || run_in_term[0] ? 3 : 1, args, who);
     who->console = 0;
     if (id < 0) {
         printf(C_RED "  Couldn't start a shell: %s" C_RESET "\n", gs_error_text(id));
@@ -787,6 +793,10 @@ static bool session_letters(const struct account *a, const char *root, struct gs
             continue;
         memset(&l, 0, sizeof(l));
         memcpy(&l, m.data, m.length < sizeof(l) ? m.length : sizeof(l));
+        struct login_run r;              /* LOGIN_RUN_IN_TERM's path */
+        memset(&r, 0, sizeof(r));
+        if (l.kind == LOGIN_RUN_IN_TERM && m.length >= sizeof(r))
+            memcpy(&r, m.data, sizeof(r));
         memset(m.data, 0, sizeof(m.data));
         if (l.kind == LOGIN_UNLOCK) {
             unlock(a, &l);
@@ -794,6 +804,22 @@ static bool session_letters(const struct account *a, const char *root, struct gs
         }
         if (l.kind == LOGIN_ABOUT) {
             show_about(root, who);
+            continue;
+        }
+        if (l.kind == LOGIN_RUN_IN_TERM) {
+            r.path[sizeof(r.path) - 1] = '\0';
+            int c = r.path[0] == '/' ? gs_console_new(&a->uid) : -1;
+            if (c >= 0) {
+                strlcpy(run_in_term, r.path, sizeof(run_in_term));
+                bool ok = open_shell(who, c, root, NULL);
+                run_in_term[0] = '\0';
+                if (ok) {
+                    gs_console(GS_CONSOLE_SWITCH, c);
+                    open_window(c, root, who);
+                } else {
+                    gs_console(GS_CONSOLE_CLOSE, c);
+                }
+            }
             continue;
         }
         if (l.kind == LOGIN_RESTART || l.kind == LOGIN_SHUT_DOWN) {

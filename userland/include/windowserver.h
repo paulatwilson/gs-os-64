@@ -120,6 +120,7 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_UNLOCKED     35   /* login -> window server: the password was right */
 #define WINDOWSERVER_END_SESSION  41   /* the person -> window server: struct ws_end_session */
 #define WINDOWSERVER_FULL_SCREEN  42   /* program -> window server: struct ws_full_screen */
+#define WINDOWSERVER_RUN_IN_TERM  43   /* the person -> window server: struct ws_run_in_term */
 
 /* Log Out, Restart or Shut Down, asked by any program of the desktop's
  * person (Scout's Special menu; desktop-spec, "Stage 7", bit 2). The
@@ -142,6 +143,16 @@ struct ws_end_session {
     u32 kind;                          /* WINDOWSERVER_END_SESSION */
     u32 how;                           /* WS_END_... */
 };
+
+/* A text app opened on the desktop (Scout's double-click): it has no
+ * window of its own, so login runs it in a new GS/Term window (Paul's
+ * choice, 9 Dec 2026). The window server passes it on, as for
+ * ws_end_session, because only system programs may write to login. */
+struct ws_run_in_term {
+    u32  kind;                         /* WINDOWSERVER_RUN_IN_TERM */
+    char path[248];                    /* the APP's full path */
+};
+int gs_run_in_term(const char *app);
 
 /* ---- The desktop picture and the screen saver (desktop-spec.md,
  * "Desktop pictures and screen savers") ----

@@ -1,0 +1,27 @@
+--- a/ui/sdl2-gl.c
++++ b/ui/sdl2-gl.c
+@@ -228,6 +228,24 @@ void sdl2_gl_scanout_texture(DisplayChangeListener *dcl,
+     sdl2_set_scanout_mode(scon, true);
+     egl_fb_setup_for_tex(&scon->guest_fb, backing_width, backing_height,
+                          backing_id, false);
++
++#ifdef __APPLE__
++    /* GS/OS 64: the window follows the guest's GPU picture too, as it
++     * does a 2D one (sdl2_set_point_size), in points. Upstream only
++     * resizes for 2D, so after a restart the window stayed the size of
++     * QEMU's 640 by 480 "not active" picture. */
++    {
++        int ww, wh, dw, dh, scale;
++
++        SDL_GetWindowSize(scon->real_window, &ww, &wh);
++        SDL_GL_GetDrawableSize(scon->real_window, &dw, &dh);
++        scale = ww > 0 && dw / ww > 1 ? dw / ww : 1;
++        if (w > 0 && h > 0 &&
++            (ww != (int)w / scale || wh != (int)h / scale)) {
++            SDL_SetWindowSize(scon->real_window, w / scale, h / scale);
++        }
++    }
++#endif
+ }
+ 
+ void sdl2_gl_scanout_flush(DisplayChangeListener *dcl,

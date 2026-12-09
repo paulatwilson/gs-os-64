@@ -110,6 +110,18 @@ struct tk_list *tk_rt_list_with(struct tk_list *l, i64 i, i64 item)
     return l;
 }
 
+/* For setting inside a value (list[i] = x, team[1].lives = 2): the list
+ * in *holder is made one held only there, copying it if it's shared, so
+ * a change through the place given back is seen by nobody else. */
+i64 *tk_rt_list_slot(struct tk_list **holder, i64 i)
+{
+    struct tk_list *l = *holder;
+    inside(l, i);
+    if (l->count != 1)
+        *holder = l = copy(l, l->len, l->len);
+    return &l->items[i];
+}
+
 /* As JavaScript's toSpliced: start counts from the end if it's below 0,
  * and both are kept within the list. */
 struct tk_list *tk_rt_list_spliced(struct tk_list *l, i64 start, i64 skip, struct tk_list *in)

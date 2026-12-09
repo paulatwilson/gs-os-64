@@ -27,6 +27,7 @@
 
 #include "gen.h"
 #include "a64.h"
+#include "parse.h"
 #include "runtime/runtime.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -1104,65 +1105,94 @@ static void declaration(struct gen *g, struct tk_node *n)
     }
 }
 
-/* x0 = which item or field t sets: list[i]'s i, or record.name's place. */
-static void which(struct gen *g, struct tk_node *t)
-{
-    if (t->kind == N_INDEX)
-        value(g, t->b);
-    else
-        a64_mov_imm(&g->a, A64_X0, (u64)field_place(t->a->type, t->text, t->len));
-}
-
-/* list[i] = x and record.name = x, and += and so on. The variable's
- * reference is handed to the runtime, which changes the value where it is
- * if nobody else holds it, or a copy if they do (values, not shared). */
-static void set_item(struct gen *g, struct tk_node *n, struct tk_node *t)
+/* Setting inside a value: list[i] = x, p.lives += 1, team[1].lives = 2.
+ * From the variable's place, each step asks the runtime where the next
+ * item or field is kept, making each value on the way one held only
+ * there (copying any that's shared: values, not shared). The last place
+ * is then set: its old value given up, or worked on with +=. */
+static void set_inside(struct gen *g, struct tk_node *n, struct tk_node *t)
 {
     struct a64 *a = &g->a;
-    const struct tk_node *var = t->a->decl;
-    bool list = t->kind == N_INDEX;
-    if (n->op == TK_ASSIGN) {
-        value(g, n->b);
-        fit(g, A64_X0, kind_of(n->b), t->type);
-        push(g, A64_X0);
-        which(g, t);
-        a64_mov(a, A64_X1, A64_X0);
-        pop(g, A64_X2);
-    } else {
-        which(g, t);
-        push(g, A64_X0);
-        load_var(g, A64_X0, var);
-        a64_ldr(a, A64_X1, A64_SP, 0);
-        call_c(g, t, list ? "tk_rt_list_get" : "tk_rt_record_get");
-        push(g, A64_X0);
-        value(g, n->b);
-        fit(g, A64_X0, kind_of(n->b), t->type);
-        a64_mov(a, A64_X1, A64_X0);
-        pop(g, A64_X0);
-        enum tk_type_kind k = kind(t->type);
-        if (k == T_FLOAT)
-            decimal_operate(g, n->op, n);
-        else if (is_text(k))
-            string_operate(g, n->op, n);
-        else
-            operate(g, n->op, n);
-        a64_mov(a, A64_X2, A64_X0);
-        pop(g, A64_X1);
+    struct tk_node *steps[TK_MAX_DEPTH];
+    usize count = 0;
+    struct tk_node *root = t;
+    while ((root->kind == N_INDEX || root->kind == N_MEMBER) && count < TK_MAX_DEPTH) {
+        steps[count++] = root;
+        root = root->a;
     }
-    peek_var(g, A64_X0, var);
-    call_c(g, n, list ? "tk_rt_list_with" : "tk_rt_record_with");
-    store_var(g, A64_X0, var);
+    if (root->kind != N_NAME || !root->decl || root->decl->kind != N_VAR) {
+        later(g, t, "only something inside a variable can be set");
+        return;
+    }
+    for (usize i = 0; i < count; i++) {
+        enum tk_type_kind k = kind_of(steps[i]->a);
+        if (k != (steps[i]->kind == N_INDEX ? T_LIST : T_RECORD) || !storable(g, steps[i]->a, steps[i]->a->type)) {
+            later(g, steps[i], "setting this isn't made yet");
+            return;
+        }
+    }
+    value(g, n->b);                             /* the value, then each list index, outermost first */
+    fit(g, A64_X0, kind_of(n->b), t->type);
+    push(g, A64_X0);
+    for (usize i = count; i-- > 0;) {
+        if (steps[i]->kind == N_INDEX) {
+            value(g, steps[i]->b);
+            push(g, A64_X0);
+        }
+    }
+    /* x0 = the variable's place, then each step's. */
+    const struct tk_node *var = root->decl;
+    if (var->global)
+        address(g, A64_X0, GLOBALS, var->slot);
+    else
+        move_sp(a, A64_X0, A64_FP, var->slot);
+    usize indexes = 0;
+    for (usize i = count; i-- > 0;)
+        indexes += steps[i]->kind == N_INDEX;
+    usize index = 0;
+    for (usize i = count; i-- > 0;) {
+        struct tk_node *s = steps[i];
+        if (s->kind == N_INDEX) {
+            a64_ldr(a, A64_X1, A64_SP, (i64)(indexes - 1 - index++) * 16);
+            call_c(g, s, "tk_rt_list_slot");
+        } else {
+            a64_mov_imm(a, A64_X1, (u64)field_place(s->a->type, s->text, s->len));
+            call_c(g, s, "tk_rt_record_slot");
+        }
+    }
+    move_sp(a, A64_SP, A64_SP, (i64)indexes * 16);
+    pop(g, A64_X1);                             /* the value; x0 is where it goes */
+    enum tk_type_kind k = kind(t->type);
+    if (n->op == TK_ASSIGN) {
+        a64_ldr(a, A64_X2, A64_X0, 0);
+        a64_str(a, A64_X1, A64_X0, 0);
+        if (counted(k)) {
+            a64_mov(a, A64_X0, A64_X2);
+            call_c(g, n, "tk_rt_release");
+        }
+        return;
+    }
+    push(g, A64_X0);
+    a64_ldr(a, A64_X0, A64_X0, 0);              /* the old value, handed to the sum */
+    if (k == T_FLOAT)
+        decimal_operate(g, n->op, n);
+    else if (is_text(k))
+        string_operate(g, n->op, n);
+    else
+        operate(g, n->op, n);
+    pop(g, A64_X1);
+    a64_str(a, A64_X0, A64_X1, 0);
 }
 
 static void assignment(struct gen *g, struct tk_node *n)
 {
     for (usize i = 0; i < n->count; i++) {
         struct tk_node *t = n->items[i];
-        if (t && n->count == 1 && (t->kind == N_INDEX || t->kind == N_MEMBER) && t->a->kind == N_NAME &&
-            t->a->decl && t->a->decl->kind == N_VAR &&
-            kind_of(t->a) == (t->kind == N_INDEX ? T_LIST : T_RECORD)) {
-            if (storable(g, t->a, t->a->type))
-                set_item(g, n, t);
+        if (t && (t->kind == N_INDEX || t->kind == N_MEMBER)) {
+            if (n->count == 1)
+                set_inside(g, n, t);
+            else
+                later(g, t, "setting several at once, with one inside a value, isn't made yet");
             return;
         }
         if (!t || t->kind != N_NAME || !t->decl) {

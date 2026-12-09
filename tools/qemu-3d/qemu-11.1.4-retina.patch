@@ -1,21 +1,17 @@
 --- a/ui/sdl2.c
 +++ b/ui/sdl2.c
-@@ -684,6 +684,19 @@
+@@ -684,6 +684,15 @@
                  .width = ev->window.data1,
                  .height = ev->window.data2,
              };
 +#ifdef __APPLE__
-+            /* GS/OS 64: the size the guest is asked for, in dots, not
-+             * points. The window is the guest's size in points
-+             * (sdl2_set_point_size), so in points a 2560 by 1440 guest
-+             * was asked for 1280 by 720, and came back at that size
-+             * after a restart. */
-+            int dw, dh;
-+            SDL_GL_GetDrawableSize(scon->real_window, &dw, &dh);
-+            if (dw > 0 && dh > 0) {
-+                info.width = dw;
-+                info.height = dh;
-+            }
++            /* GS/OS 64: don't pass the window's size on as the size the
++             * guest should use. The window can't be resized by hand, so
++             * its size only follows the guest's picture: passing it on
++             * meant a restart came back at that size (half size in
++             * points, or QEMU's 640 by 480 placeholder). The guest keeps
++             * xres and yres from the command line. */
++            if (0)
 +#endif
              qemu_console_set_ui_info(scon->dcl.con, &info, true);
          }

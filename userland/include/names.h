@@ -122,6 +122,9 @@ bool gs_names_description(const char *package, char *out, usize size);
 /* Does the app package's opens line list this type? With type NULL:
  * does it have an opens line at all? */
 bool gs_app_opens_type(const char *app, const char *type);
+/* A text app (its package.info says "text = yes"): it runs in GS/Term,
+ * so the desktop opens it in a GS/Term window (GS BASIC). */
+bool gs_app_is_text(const char *app);
 
 /* The app that opens files of a type (desktop-spec, question 93): the
  * first package whose opens line lists it, looking in Home/Apps, then

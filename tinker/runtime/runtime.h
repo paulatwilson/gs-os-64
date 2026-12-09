@@ -131,7 +131,8 @@ struct tk_list *tk_rt_list_new(const struct tk_shape *shape, i64 len);   /* len 
 struct tk_list *tk_rt_list_add(struct tk_list *l, i64 item);     /* [...l, item] */
 struct tk_list *tk_rt_list_join(struct tk_list *a, struct tk_list *b);    /* [...a, ...b] */
 i64 tk_rt_list_get(struct tk_list *l, i64 i);                   /* l[i]; outside stops */
-struct tk_list *tk_rt_list_with(struct tk_list *l, i64 i, i64 item);      /* l.with(i, item) and l[i] = item */
+struct tk_list *tk_rt_list_with(struct tk_list *l, i64 i, i64 item);      /* l.with(i, item) */
+i64 *tk_rt_list_slot(struct tk_list **holder, i64 i);    /* where l[i] is kept, *holder held only there */
 struct tk_list *tk_rt_list_spliced(struct tk_list *l, i64 start, i64 skip, struct tk_list *in);
 i64 tk_rt_list_length(struct tk_list *l);
 i64 tk_rt_equal(void *a, void *b);      /* lists and records, item by item */
@@ -140,7 +141,7 @@ i64 tk_rt_equal(void *a, void *b);      /* lists and records, item by item */
 struct tk_record *tk_rt_record_new(const struct tk_shape *shape);      /* every field empty (0) */
 struct tk_record *tk_rt_record_put(struct tk_record *r, i64 i, i64 value);   /* field i = value, r only here */
 i64 tk_rt_record_get(struct tk_record *r, i64 i);
-struct tk_record *tk_rt_record_with(struct tk_record *r, i64 i, i64 value);  /* p.x = value */
+i64 *tk_rt_record_slot(struct tk_record **holder, i64 i);    /* where field i is kept, as list_slot */
 void tk_rt_free_record(struct tk_record *r);
 
 /* For lists.c: free a counted value whose count reached 0. */

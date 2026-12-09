@@ -1243,7 +1243,7 @@ static CURLcode fetch_curl_set_options(struct curl_fetch_info *f)
 	}
 
 	/* Force-enable SSL session ID caching, as some distros are odd. */
-	SETOPT(CURLOPT_SSL_SESSIONID_CACHE, 1);
+	SETOPT(CURLOPT_SSL_SESSIONID_CACHE, 1L);
 
 	if (urldb_get_cert_permissions(f->url)) {
 		/* Disable certificate verification */
@@ -2008,9 +2008,9 @@ nserror fetch_curl_register(void)
 		goto curl_multi_setopt_failed;				\
 	}
 
-		SETOPT(CURLMOPT_MAXCONNECTS, maxconnects);
-		SETOPT(CURLMOPT_MAX_TOTAL_CONNECTIONS, maxconnects);
-		SETOPT(CURLMOPT_MAX_HOST_CONNECTIONS, nsoption_int(max_fetchers_per_host));
+		SETOPT(CURLMOPT_MAXCONNECTS, (long)maxconnects);
+		SETOPT(CURLMOPT_MAX_TOTAL_CONNECTIONS, (long)maxconnects);
+		SETOPT(CURLMOPT_MAX_HOST_CONNECTIONS, (long)nsoption_int(max_fetchers_per_host));
 	}
 #endif
 
@@ -2045,13 +2045,13 @@ nserror fetch_curl_register(void)
 	SETOPT(CURLOPT_WRITEFUNCTION, fetch_curl_data);
 	SETOPT(CURLOPT_HEADERFUNCTION, fetch_curl_header);
 	SETOPT(NSCURLOPT_PROGRESS_FUNCTION, fetch_curl_progress);
-	SETOPT(CURLOPT_NOPROGRESS, 0);
+	SETOPT(CURLOPT_NOPROGRESS, 0L);
 	SETOPT(CURLOPT_USERAGENT, user_agent_string());
 	SETOPT(CURLOPT_ENCODING, "gzip");
 	SETOPT(CURLOPT_LOW_SPEED_LIMIT, 1L);
 	SETOPT(CURLOPT_LOW_SPEED_TIME, 180L);
 	SETOPT(CURLOPT_NOSIGNAL, 1L);
-	SETOPT(CURLOPT_CONNECTTIMEOUT, nsoption_uint(curl_fetch_timeout));
+	SETOPT(CURLOPT_CONNECTTIMEOUT, (long)nsoption_uint(curl_fetch_timeout));
 
 	if (nsoption_charp(ca_bundle) &&
 	    strcmp(nsoption_charp(ca_bundle), "")) {

@@ -45,15 +45,17 @@ i64 tk_rt_record_get(struct tk_record *r, i64 i)
     return value;
 }
 
-struct tk_record *tk_rt_record_with(struct tk_record *r, i64 i, i64 value)
+/* As tk_rt_list_slot, for a record's field. */
+i64 *tk_rt_record_slot(struct tk_record **holder, i64 i)
 {
+    struct tk_record *r = *holder;
     if (r->count != 1) {
         struct tk_record *c = make(r->shape);
         memcpy(c->fields, r->fields, (usize)r->shape->count * sizeof(r->fields[0]));
         for (i64 f = 0; f < r->shape->count; f++)
             tk_rt_retain_as(c->fields[f], r->shape->parts[f]);
         tk_rt_release(r);
-        r = c;
+        *holder = r = c;
     }
-    return tk_rt_record_put(r, i, value);
+    return &r->fields[i];
 }

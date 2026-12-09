@@ -580,6 +580,16 @@ bool gs_app_opens_type(const char *app, const char *type)
     return !type || type_listed(list, type);
 }
 
+bool gs_app_is_text(const char *app)
+{
+    char info_path[GSNAMES_PATH_MAX + 16], value[16];
+    path_join(info_path, sizeof(info_path), app, "package.info");
+    gs_settings *settings = gs_settings_open_file(info_path);
+    bool have = settings && gs_settings_text(settings, "text", value, sizeof(value), NULL);
+    gs_settings_close(settings);
+    return have && (strcmp(value, "yes") == 0 || strcmp(value, "true") == 0);
+}
+
 static int name_order(const char *a, const char *b)
 {
     while (*a && lower(*a) == lower(*b))

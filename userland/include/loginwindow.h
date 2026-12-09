@@ -72,6 +72,15 @@
 #define LOGIN_SWITCH_DESKTOP 17
 #define LOGIN_SWITCH_CLI     18
 #define LOGIN_ABOUT          19
+/* The window server, from gs_run_in_term: open a text app (one whose
+ * package.info says "text = yes", such as GS BASIC) in a new GS/Term
+ * window. A struct login_run. */
+#define LOGIN_RUN_IN_TERM    20
+
+struct login_run {
+    u32  kind;                     /* LOGIN_RUN_IN_TERM */
+    char path[248];                /* the APP's full path */
+};
 
 struct login_message {
     u32  kind;                     /* LOGIN_... */

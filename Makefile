@@ -626,6 +626,8 @@ $(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/l
 	@# (desktop-spec, "Drag and drop, bit 4").
 	@$(MKVOL) setting $(DISK) "Apps/GS Edit" opens "TXT, BAS, INI, EXEC, MD, CSV, TSV, HTML, CSS, C, CPP, ASM, JS, PY, RB, PL, SWIFT, GO, RS, JAVA, KT, LUA, JSON, XML, SH, SVG"
 	@$(MKVOL) app $(DISK) "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
+	@# A text app: double-clicked on the desktop it opens in a GS/Term window.
+	@$(MKVOL) setting $(DISK) "Apps/GS BASIC" text yes
 	@$(MKVOL) app $(DISK) "Apps/Window Test" $(BUILD)/programs/windowtest windowtest windowtest "Three test windows for the desktop (temporary)"
 	@# Games have their own folder in Apps (Paul's choice, 6 Dec 2026); older
 	@# disks had Solitaire in Apps itself, so it's moved, keeping its id.

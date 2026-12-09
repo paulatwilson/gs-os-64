@@ -53,7 +53,7 @@ let team = [paul, sam];
 team[1] = hurt(team[1]);
 let names = "";
 for (const member of team) {
-    names += `${member.name}=${member.lives} `;
+    names += ` ${member.name}=${member.lives}`;
 }
 print(names);
 type Bag = {
@@ -73,6 +73,25 @@ let last: Bag;
 for (let i = 0; i < 300000; i += 1) {
     let b: Bag = { owner: `${i}`, things: [chunk + "!", "x"] };
     b.owner += "!";
+    b.things[0] = chunk + "?";
     last = { ...b, things: ["y"] };
 }
 print(`${last.owner} ${last.things[0]}`);
+
+// Setting inside values: only this copy changes.
+type Team = {
+    name: string;
+    players: Player[];
+};
+let reds: Team = { name: "Reds", players: [paul, sam] };
+let before = reds;
+reds.players[1].lives = 9;
+reds.players[0].name += "!";
+reds.players[0].lives -= 1;
+print(`${reds.players[0].name} ${reds.players[0].lives} ${reds.players[1].lives}`);
+print(`${before.players[0].name} ${before.players[0].lives} ${before.players[1].lives}`);
+let grid = [[1, 2], [3, 4]];
+let grid2 = grid;
+grid[1][0] = 30;
+grid[0][1] *= 10;
+print(`${grid[0][1]} ${grid[1][0]} / ${grid2[0][1]} ${grid2[1][0]}`);

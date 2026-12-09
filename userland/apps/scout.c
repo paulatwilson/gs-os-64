@@ -1766,6 +1766,9 @@ static int open_item(struct scout *s, const char *folder, const struct gs_file_i
         char *args[] = {opener, path, NULL};
         return gs_spawn_on_desktop(opener, 2, args);
     }
+    /* A text app (GS BASIC) has no window: login runs it in GS/Term. */
+    if (app && gs_app_is_text(path))
+        return gs_run_in_term(path);
     char *args[] = {path, NULL};
     return gs_spawn_on_desktop(path, 1, args);
 }

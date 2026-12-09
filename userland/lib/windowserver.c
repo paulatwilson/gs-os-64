@@ -642,6 +642,17 @@ int gs_end_session(u32 how)
     return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
 }
 
+int gs_run_in_term(const char *app)
+{
+    struct ws_run_in_term m;
+    memset(&m, 0, sizeof(m));
+    m.kind = WINDOWSERVER_RUN_IN_TERM;
+    if (strlen(app) >= sizeof(m.path))
+        return GS_ERR_BAD_NAME;
+    strlcpy(m.path, app, sizeof(m.path));
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
 /* ---- Drag and drop (windowserver.h, "Drag and drop") ---- */
 
 /* The drag is built straight into its share: items go up from the head,

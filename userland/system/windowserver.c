@@ -142,7 +142,7 @@ static void draw_sign(ink_canvas *pc, ink_path *p, int sign)
  * text areas, windowserver.h). The I-beam is black with a white edge,
  * as the arrow is, held at the middle of its stem. Points in the
  * picture; the stem is one point wide, on whole points. */
-enum { SHAPE_ARROW, SHAPE_IBEAM };
+enum { SHAPE_ARROW, SHAPE_IBEAM, SHAPE_HAND };
 static int pointer_shape;
 static const float ibeam[][2] = {
     { 5, 3 }, { 12, 3 }, { 12, 4 }, { 9, 4 }, { 9, 20 }, { 12, 20 },
@@ -152,6 +152,31 @@ static const float ibeam_edge[][2] = {
     { 4, 2 }, { 13, 2 }, { 13, 5 }, { 10, 5 }, { 10, 19 }, { 13, 19 },
     { 13, 22 }, { 4, 22 }, { 4, 19 }, { 7, 19 }, { 7, 5 }, { 4, 5 },
 };
+/* The pointing hand, over something to click (a path's parts in an info
+ * bar): white with a black edge, as the Mac's, held at the fingertip.
+ * Rounded pieces in points, run together: x, y, w, h, corner. */
+static const float hand[][5] = {
+    { 4, 1, 4, 12, 2 },                   /* the index finger, up, on the left */
+    { 3, 10, 13, 9, 3.5f },               /* the palm */
+    { 8, 8, 2.8f, 5, 1.4f },              /* three fingers curled, to its right */
+    { 10.6f, 8.5f, 2.8f, 5, 1.4f },
+    { 13.2f, 9, 2.8f, 5, 1.4f },
+    { 0.5f, 11.5f, 4, 5, 2 },             /* the thumb, low on the left */
+};
+/* The lines between the curled fingers, so they read as fingers. */
+static const float knuckle_lines[][2] = { { 10.6f, 9.0f }, { 13.2f, 9.5f } };
+#define HAND_X 6.0f
+#define HAND_Y 1.0f
+
+static void hand_shape(ink_path *p, float grow)
+{
+    float k = pointer_k;
+    for (usize i = 0; i < sizeof(hand) / sizeof(hand[0]); i++)
+        ink_add_round_rect(p, (hand[i][0] - grow) * k, (hand[i][1] - grow) * k,
+                           (hand[i][2] + 2 * grow) * k, (hand[i][3] + 2 * grow) * k,
+                           (hand[i][4] + grow) * k);
+}
+
 #define IBEAM_X 8.5f                      /* where it's held, in points */
 #define IBEAM_Y 12.0f
 
@@ -174,7 +199,17 @@ static bool make_pointer(void)
     if (!p)
         return false;
     bool beam = pointer_shape == SHAPE_IBEAM && pointer_sign == SIGN_NONE;
-    if (beam) {
+    bool pointing = pointer_shape == SHAPE_HAND && pointer_sign == SIGN_NONE;
+    if (pointing) {
+        hand_shape(p, 1.0f);
+        ink_fill_path(&pc, p, INK_HEX(0x000000));
+        ink_clear_path(p);
+        hand_shape(p, 0.0f);
+        ink_fill_path(&pc, p, INK_HEX(0xFFFFFF));
+        for (usize i = 0; i < sizeof(knuckle_lines) / sizeof(knuckle_lines[0]); i++)
+            ink_rect(&pc, (knuckle_lines[i][0] - 0.4f) * pointer_k, knuckle_lines[i][1] * pointer_k,
+                     0.8f * pointer_k, 3.5f * pointer_k, INK_HEX(0x000000));
+    } else if (beam) {
         polygon(p, ibeam_edge, 12);
         ink_fill_path(&pc, p, INK_HEX(0xFFFFFF));
         ink_clear_path(p);
@@ -205,7 +240,8 @@ static bool make_pointer(void)
         pointer_pixels[i] = out;
     }
     float k = pointer_k * (float)scale;
-    int err = beam ? gs_screen_pointer(pointer_pixels, (u32)(IBEAM_X * k), (u32)(IBEAM_Y * k))
+    int err = pointing ? gs_screen_pointer(pointer_pixels, (u32)(HAND_X * k), (u32)(HAND_Y * k))
+            : beam ? gs_screen_pointer(pointer_pixels, (u32)(IBEAM_X * k), (u32)(IBEAM_Y * k))
                    : gs_screen_pointer(pointer_pixels, (u32)(TIP_X * k), (u32)(TIP_Y * k));
     pointer_shown = !err;
     if (err) {
@@ -1081,11 +1117,13 @@ static void info_parts_joined(const char *text, char *out, usize size)
 
 /* Which part of a window's info bar is at x (dots on the screen), or -1:
  * as bar_words lays the words out. Only bars with parts have any. */
-static int info_part_at(const struct window *w, i32 x)
+/* Where part `want` of an info bar's path lies, in points from the bar's
+ * left; or, with want -1, which part is at `px`. */
+static int info_part_span(const struct window *w, float px, int want, float *x0, float *x1)
 {
     if (!font || !strchr(w->info, WS_INFO_PART[0]))
         return -1;
-    float at = 10, px = (float)(x - w->x) / (float)scale();
+    float at = 10;
     float join = badged_words(NULL, INFO_JOIN, 0, 0, 0);
     const char *t = w->info;
     for (int part = 0; *t && *t != '\t'; part++) {
@@ -1096,8 +1134,11 @@ static int info_part_at(const struct window *w, i32 x)
         memcpy(piece, t, n);
         piece[n] = '\0';
         float pw = badged_words(NULL, piece, 0, 0, 0);
-        if (px >= at && px < at + pw)
+        if (want == part || (want < 0 && px >= at && px < at + pw)) {
+            if (x0) *x0 = at;
+            if (x1) *x1 = at + pw;
             return part;
+        }
         at += pw + join;
         t += n;
         if (*t == WS_INFO_PART[0])
@@ -1107,6 +1148,14 @@ static int info_part_at(const struct window *w, i32 x)
     }
     return -1;
 }
+
+static int info_part_at(const struct window *w, i32 x)
+{
+    return info_part_span(w, (float)(x - w->x) / (float)scale(), -1, NULL, NULL);
+}
+
+/* The part of a path the pointer is over, underlined: its window, or -1. */
+static int hover_info_win = -1, hover_info_part = -1;
 
 static void bar_words(ink_canvas *c, const char *text, float x, float y, float fw, float right)
 {
@@ -1156,6 +1205,10 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     if (w->info[0]) {
         ink_rect(c, x, y + TITLE_H, fw, BAR_TEXT_H, TEXT_BAR);
         bar_words(c, w->info, x, y + TITLE_H, fw, 0);
+        float x0, x1;
+        if (hover_info_win >= 0 && &windows[hover_info_win] == w &&
+            info_part_span(w, 0, hover_info_part, &x0, &x1) >= 0 && x1 < fw - 10)
+            ink_rect(c, x + x0, y + TITLE_H + BAR_TEXT_H - 3.5f, x1 - x0, 1.2f, INK_HEX(0xe6e6ee));
     }
     if (w->keys[0]) {
         float ky = y + fh - BAR_TEXT_H;
@@ -1885,6 +1938,7 @@ static void remove_window(int i)
     if (captured == i) captured = -1;
     if (close_pressed == i) close_pressed = -1;
     if (info_pressed == i) info_pressed = -1;
+    if (hover_info_win == i) hover_info_win = -1;
     if (w->shown >= 0)
         damage_window(w);
     if (open_owner == i)
@@ -3479,9 +3533,39 @@ static bool over_text(i32 x, i32 y)
     return false;
 }
 
+/* Over a part of a window's path in its info bar: which window, and part. */
+static int over_info_part(i32 x, i32 y, int *which)
+{
+    if (drag.on || resizing >= 0 || dragging >= 0 || open_menu >= 0 || close_pressed >= 0 ||
+        captured >= 0 || y < pts(BAR_H))
+        return -1;
+    int part, i = window_at(x, y, &part);
+    if (i < 0 || part != PART_TITLE || windows[i].full_screen)
+        return -1;
+    const struct window *w = &windows[i];
+    if (y < w->y + title_h(w) || y >= w->y + title_h(w) + info_h(w))
+        return -1;
+    *which = info_part_at(w, x);
+    return *which >= 0 ? i : -1;
+}
+
 static void update_shape(void)
 {
-    int shape = desktop && have_screen && over_text((i32)at_x, (i32)at_y) ? SHAPE_IBEAM : SHAPE_ARROW;
+    int part = -1, win = desktop && have_screen ? over_info_part((i32)at_x, (i32)at_y, &part) : -1;
+    if (win != hover_info_win || (win >= 0 && part != hover_info_part)) {
+        if (hover_info_win >= 0 && hover_info_win < MAX_WINDOWS) {
+            const struct window *o = &windows[hover_info_win];
+            damage(o->x, o->y + title_h(o), frame_w(o), info_h(o));
+        }
+        hover_info_win = win;
+        hover_info_part = win >= 0 ? part : -1;
+        if (win >= 0) {
+            const struct window *o = &windows[win];
+            damage(o->x, o->y + title_h(o), frame_w(o), info_h(o));
+        }
+    }
+    int shape = desktop && have_screen && over_text((i32)at_x, (i32)at_y) ? SHAPE_IBEAM :
+                win >= 0 ? SHAPE_HAND : SHAPE_ARROW;
     if (shape == pointer_shape)
         return;
     pointer_shape = shape;
@@ -3794,6 +3878,20 @@ static void window_letter(const struct gs_message *m, u32 kind)
             saver_failures = 0;
             last_input = gs_uptime();
         }
+        return;
+    }
+    if (kind == WINDOWSERVER_RUN_IN_TERM) {
+        struct ws_run_in_term r;
+        if (!desktop || locked || m->length < sizeof(r) ||
+            !(gs_id_same(&m->from_user, &person.uid) || (m->from_who & GS_WHO_SYSTEM)))
+            return;
+        memcpy(&r, m->data, sizeof(r));
+        struct login_run l;
+        memset(&l, 0, sizeof(l));
+        l.kind = LOGIN_RUN_IN_TERM;
+        memcpy(l.path, r.path, sizeof(l.path));
+        l.path[sizeof(l.path) - 1] = '\0';
+        gs_box_post(LOGIN_BOX, &l, sizeof(l));
         return;
     }
     if (kind == WINDOWSERVER_END_SESSION) {

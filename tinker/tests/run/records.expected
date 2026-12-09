@@ -8,6 +8,9 @@ true
 3 13 Sam 2
 1.5, 2.5
 [] 0 false
-Paul=2 Sam=2 
+ Paul=2 Sam=2
 1 2 lamp
 299999! y
+Paul! 1 9
+Paul 2 3
+20 30 / 2 3

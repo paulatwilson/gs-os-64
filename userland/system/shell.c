@@ -1042,6 +1042,19 @@ int main(int argc, char **argv)
 
     if (argc == 3 && strcmp(argv[1], "-script") == 0)
         return run_script(argv[2]);
+    /* "shell -run APP": a text app opened from the desktop (login starts
+     * it in a GS/Term window of its own). The shell ends with the app,
+     * so its window closes too. */
+    if (argc == 3 && strcmp(argv[1], "-run") == 0) {
+        char *run_args[2] = { argv[2], NULL };
+        int id = gs_spawn(argv[2], 1, run_args);
+        if (id < 0) {
+            printf(C_RED "%s: %s" C_RESET "\n", argv[2], gs_error_text(id));
+            gs_sleep(3000);
+            return 1;
+        }
+        return gs_wait(id);
+    }
     bool note = argc == 3 && strcmp(argv[1], "-since") == 0;
     u64 since = 0;
     for (const char *d = note ? argv[2] : ""; *d >= '0' && *d <= '9'; d++)

@@ -19,7 +19,10 @@
 #     shrinks the guest's pointer picture by the screen's scale (the Mac
 #     shows a cursor one dot per point, so it came out twice its size),
 #     and tells the guest the window's size in dots, not points (in
-#     points, a restart came back at half the size).
+#     points, a restart came back at half the size). A third,
+#     qemu-11.1.4-scanout.patch, resizes the window for the guest's GPU
+#     picture too (upstream only does for 2D, so after a restart the
+#     window stuck at QEMU's 640 by 480 "not active" size).
 set -e
 
 PREFIX="$HOME/opt/qemu-3d"
@@ -48,6 +51,7 @@ tar xf qemu-11.1.4.tar.xz
 cd qemu-11.1.4
 patch -p1 < "$HERE/qemu-11.1.4.patch"
 patch -p1 < "$HERE/qemu-11.1.4-retina.patch"
+patch -p1 < "$HERE/qemu-11.1.4-scanout.patch"
 # --disable-pvg: Apple's own virtual GPU device doesn't build on macOS 27.
 # -Wno-error=int-conversion: QEMU's EGL helpers, never used on the Mac.
 PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" ./configure \
