@@ -202,21 +202,6 @@ for x, y, z, c in sorted(cubes, key=lambda t: (t[0] + t[1], t[2])):
     body += iso.box(x, y, z, 1, 1, 1, c)
 svg("app-defrag", "Defrag", body)
 
-# Window Test: a lab flask of rainbow, a window bubbling out of it
-FLASK = "M26,5 H38 V9 H36.5 V22 L53,50 Q56,56 50,57 H14 Q8,56 11,50 L27.5,22 V9 H26 Z"
-liquid = f'<clipPath id="flask"><path d="{FLASK}"/></clipPath><g clip-path="url(#flask)">'
-for i, c in enumerate(RAIN):
-    liquid += f'<rect x="0" y="{33+i*4.2:.1f}" width="64" height="4.4" fill="{c}"/>'
-liquid += f'<path d="M0,33 Q16,30 32,33 Q48,36 64,33 V31 H0 Z" fill="{light(G,0.3)}"/></g>'
-svg("app-windowtest", "Window Test",
-    f'<path d="{FLASK}" fill="{GR1}" opacity="0.22"/>' + liquid +
-    f'<path d="{FLASK}" fill="none" stroke="{GR1}" stroke-width="2" stroke-linejoin="round"/>'
-    f'<path d="M30,12 V23 L17,46" fill="none" stroke="{PAPER}" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>'
-    f'<circle cx="35" cy="27" r="1.6" fill="{GR1}"/><circle cx="31" cy="20" r="1.1" fill="{GR1}"/>'
-    f'<g transform="rotate(12 47 12)"><rect x="40" y="5" width="16" height="13" rx="2" fill="#2e2e3a"/>'
-    + "".join(f'<rect x="42" y="{7+i*0.9:.1f}" width="12" height="0.55" fill="{c}"/>' for i, c in enumerate(RAIN)) +
-    f'<rect x="42" y="13.5" width="8" height="1.2" rx="0.6" fill="{GR2}"/></g>')
-
 # Any app without its own icon: a box with the Apps diamond on its side
 iso = Iso(26, 32, 26)
 box = iso.box(0, 0, 0, 1, 1, 0.85, O)

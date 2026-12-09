@@ -628,7 +628,8 @@ $(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/l
 	@$(MKVOL) app $(DISK) "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
 	@# A text app: double-clicked on the desktop it opens in a GS/Term window.
 	@$(MKVOL) setting $(DISK) "Apps/GS BASIC" text yes
-	@$(MKVOL) app $(DISK) "Apps/Window Test" $(BUILD)/programs/windowtest windowtest windowtest "Three test windows for the desktop (temporary)"
+	@# Window Test was taken out (Paul, 9 Dec 2026): delete it from older disks.
+	@$(MKVOL) delete $(DISK) "Apps/Window Test" 2>/dev/null || true
 	@# Games have their own folder in Apps (Paul's choice, 6 Dec 2026); older
 	@# disks had Solitaire in Apps itself, so it's moved, keeping its id.
 	@$(MKVOL) folder $(DISK) Apps/Games
@@ -697,7 +698,6 @@ $(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/l
 	@for f in favicon netsurf; do $(MKVOL) add $(DISK) $(NSF)/resources/$$f.png Apps/Beagle/Resources/$$f.png PNG || exit 1; done
 	@$(MKVOL) add $(DISK) disk/web/roots.pem Apps/Beagle/Resources/roots.pem TXT
 	@$(MKVOL) icon $(DISK) "Apps/GS BASIC" disk/icons/app-gsbasic.svg
-	@$(MKVOL) icon $(DISK) "Apps/Window Test" disk/icons/app-windowtest.svg
 	@$(MKVOL) icon $(DISK) Apps/Games/Solitaire disk/icons/app-solitaire.svg
 	@$(MKVOL) icon $(DISK) System/Commands/mount disk/icons/app-mount.svg
 	@$(MKVOL) access $(DISK) System/Commands/password/password "-RUDX -R--X -R--X" run-as-owner
@@ -714,7 +714,7 @@ $(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/l
 	  $(MKVOL) access $(DISK) "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
 	done
 	@$(MKVOL) names $(DISK)
-	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Task Manager, Log Viewer, Solitaire, Ratbags, Little Foxcroft, Oceanus, Rex Rocket and Window Test apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Task Manager, Log Viewer, Solitaire, Ratbags, Little Foxcroft, Oceanus and Rex Rocket apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
