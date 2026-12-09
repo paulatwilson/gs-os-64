@@ -17,6 +17,10 @@ Marked **(to check)**: guesses Paul may want to change. Marked **(Paul writes)**
 - **Muck on the road:** slip, and a bottle drops and smashes. Go back for another.
 - **Press S** still moves the Jetcar, as a hidden nod. **(to check)**
 
+## Tone
+
+Paul, 9 Dec 2026: slightly irreverent, a bit ghetto and thug-ish. The milkman has attitude: shades, a gold chain, his cap on backwards. His line: *"I'm gettin' the milk delivered, bitches!"* **(Paul writes: more lines in this spirit)**
+
 ## The story
 
 Shown on the title screen. **(Paul writes)**
@@ -89,6 +93,7 @@ The worst thing that can happen on your round.
 - **Milk-themed moves** (Paul's choice, 9 Dec 2026): a crate swing, a bottle spin, and a gold top special. Silly but fierce. **(to check: the full move list)**
 - Win, and you keep the customer. Lose, and he takes them. **(to check)**
 - **(Paul writes: his look, his float and his lines)**
+- Mock-up: `docs/designs/jetcar-fight.png` (9 Dec 2026). Side-on like the arcade fighters, on the pavement outside the house, with the street watching: the customer at the window with a mug, the kid on the fence with popcorn, the cat, the dog barking, a crow on the lamp. Both floats parked either side. The HUD is riveted metal like the doorstep dashboard (Paul, 9 Dec 2026: keep the green phosphor and the dials): health as segmented bars on CRT screens (green for you, amber for him), gold tops for rounds won, a round clock dial, a GOLD TOP gauge, and the moves and combos on green screens. Move names land in big chrome letters. Hyper Dairy's look there is a placeholder: a purple jumpsuit with a neon green stripe, a lightning badge, a neon visor, a quiff and a chrome milk tank on his back; his float is sleek and purple with neon. **(to check)**
 
 ## Scoring
 
@@ -121,7 +126,7 @@ Seven to start, one for each day of the week. More later.
 
 ## Characters
 
-- **You.** The milkman, with the name you typed. Flat cap, white coat, very fast legs.
+- **You.** The milkman, with the name you typed. White coat, cap on backwards, shades, a gold chain and a gold tooth. Very fast legs, a big mouth.
 - **Dave.** The dairy boss. Moustache, clipboard. Proud of the Jetcar, which he built in his shed. **(Paul writes: his lines)**
 - **Hyper Dairy.** Your rival milkman (above).
 - **The customers.** A face in the window of each house, cross if you're slow, happy if you're quick.
@@ -134,6 +139,8 @@ Big, loud, 80s.
 - **JETCAR** in chrome letters, with a flame trail.
 - The Jetcar roars across, flames out the back, and the logo lands with a flash and a splash of milk.
 - Press Space to start. Then Dave asks your name.
+- Along the bottom: **"For my homie Colin, from Nibble."** (Paul, 9 Dec 2026)
+- Mock-up: `docs/designs/jetcar-title.png` (9 Dec 2026): an atomic-age dawn over Hollowbay, the water tower and the dairy with its giant bottle, the Jetcar blasting down the road with a flame trail, a gold top flying off the back, JETCAR in chrome with atom rings, and THE MILK MUST GET THROUGH on a ribbon. The milkman has his head out of the driver's window (Paul: "he is YOLOing it"), one hand on the wheel, the other arm out of the window holding a bottle high, shouting his line. HYPER DAIRY SUCKS is sprayed on the water tower. The real logo would be drawn as an SVG, not typed in a font. **(to check)**
 
 ## The look
 
@@ -144,7 +151,7 @@ Paul, 9 Dec 2026: retro cool, not kiddy. Draft 1's flat cartoon look is out.
 - **Gritty:** cracked tarmac, faded paint, rust streaks, grime, long dawn shadows, morning mist, warm window light.
 - **The Jetcar:** a chrome milk float with a glowing jet turbine on the back, tail fins and a roof beacon.
 - **The dashboard** along the bottom: riveted metal, green CRT screens with scanlines, a LOAD dial, a clock racing to 7:00, a JET HEAT bar, the crates left on the float.
-- Mock-up: `docs/designs/jetcar-doorstep.png`. **(to check)**
+- Mock-up: `docs/designs/jetcar-doorstep.png`. Paul, 9 Dec 2026: "looks good". The game must sort what it draws by depth (nearest last), as the mock-up does.
 
 ## Screen and art
 
