@@ -432,6 +432,7 @@ struct window {
     char box[GS_BOX_NAME];
     char title[WS_TITLE_MAX];
     char program[24];
+    ink_picture *dock_icon;
     char keep[64];                       /* its name in Windows.ini: the program's, or "program: key" */
     i32  x, y;                           /* the frame's top left, in dots */
     u32  w, h;                           /* the inside, in dots */
@@ -491,6 +492,9 @@ static struct window windows[MAX_WINDOWS];
 static int order[MAX_WINDOWS], order_count;   /* shown windows, back to front */
 static int front = -1;                   /* the window keys go to */
 static bool dock_visible;
+static bool dock_target, dock_animating;
+static float dock_from, dock_progress;
+static u64 dock_anim_at;
 static int desktop_layer = -1;           /* outside the ordinary window stack */
 static i32 cascade_x, cascade_y;         /* points */
 
@@ -1200,6 +1204,7 @@ static bool peeking;                     /* drawing a full-screen window's slid-
 
 /* A window opening or closing (closing_start, below). */
 #define CLOSE_MS 210
+#define DOCK_MS 260
 static bool closing;
 static bool opening;                     /* the other way: growing, its window hidden till done */
 static int opening_win = -1;
@@ -1585,6 +1590,7 @@ static void draw_grip(ink_canvas *c, const struct window *w, float ox, float oy)
 static void draw_drag(i32 rx0, i32 ry0, i32 rx1, i32 ry1);
 static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn);
 static void draw_dock(ink_canvas *c, float ox, float oy);
+static void dock_step(void);
 
 /* Draw everything in the damaged area again, and show it. */
 static void paint(void)
@@ -2024,13 +2030,18 @@ static void remove_window(int i)
             order[k] = order[k + 1];
         order_count--;
     }
+    if (w->dock_icon)
+        ink_dispose_picture(w->dock_icon);
     memset(w, 0, sizeof(*w));
     update_shape();                              /* its text areas went with it */
     if (front == i) {
         front = -1;
-        if (order_count)
-            set_front(order[order_count - 1]);
-        else if (desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
+        for (int k = order_count - 1; k >= 0; k--)
+            if (!windows[order[k]].minimized && !windows[order[k]].desktop_layer) {
+                set_front(order[k]);
+                break;
+            }
+        if (front < 0 && desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
             set_front(desktop_layer);
     }
 }
@@ -2076,6 +2087,29 @@ static bool open_pair(const i32 shares[2], u32 width, u32 height, int out[2], u3
     return true;
 }
 
+static ink_picture *load_dock_icon(const char *program, const char *title)
+{
+    struct gs_volume_info vol;
+    char slug[24], path[360], why[120];
+    if (gs_volume(&vol) != GS_OK) return NULL;
+    const char *names[] = { program, title };
+    for (int candidate = 0; candidate < 2; candidate++) {
+        int n = 0;
+        for (const char *p = names[candidate]; *p && n < (int)sizeof(slug) - 1; p++) {
+            unsigned char ch = (unsigned char)*p;
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) slug[n++] = (char)ch;
+            else if (ch >= 'A' && ch <= 'Z') slug[n++] = (char)(ch + ('a' - 'A'));
+        }
+        slug[n] = '\0';
+        if (!n) continue;
+        snprintf(path, sizeof(path), "/%s/System/Icons/app-%s.svg", vol.name, slug);
+        ink_picture *pic = ink_open_picture(path, why, sizeof(why));
+        if (pic) return pic;
+    }
+    snprintf(path, sizeof(path), "/%s/System/Icons/app-generic.svg", vol.name);
+    return ink_open_picture(path, why, sizeof(why));
+}
+
 static bool new_window(const struct gs_message *msg, const struct ws_new_window *m)
 {
     if (find_window(msg->from_task, m->window) >= 0)
@@ -2118,6 +2152,7 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     for (int k = 0; k < n; k++)
         if (list[k].id == w->task)
             strlcpy(w->program, list[k].name, sizeof(w->program));
+    w->dock_icon = load_dock_icon(w->program, w->title);
     char key[sizeof(m->keep) + 1];
     memcpy(key, m->keep, sizeof(m->keep));
     key[sizeof(m->keep)] = '\0';
@@ -2669,7 +2704,7 @@ static void zoom(struct window *w)
 
 static int dock_window_at(i32 x, i32 y)
 {
-    if (!dock_visible || y < (i32)screen.height - pts(68)) return -1;
+    if (!dock_visible) return -1;
     int count = 0;
     for (int k = 0; k < order_count; k++)
         if (windows[order[k]].used && !windows[order[k]].desktop_layer && !windows[order[k]].alert) count++;
@@ -2680,7 +2715,8 @@ static int dock_window_at(i32 x, i32 y)
         int i = order[k];
         if (!windows[i].used || windows[i].desktop_layer || windows[i].alert) continue;
         int ix = left + n++ * (size + gap);
-        if (x >= ix && x < ix + size && y >= (i32)screen.height - pts(62) && y < (i32)screen.height - pts(14)) return i;
+        i32 top = (i32)screen.height - pts(62) + (i32)((1.0f - dock_progress) * pts(20));
+        if (x >= ix && x < ix + size && y >= top && y < top + pts(48)) return i;
     }
     return -1;
 }
@@ -2688,23 +2724,47 @@ static int dock_window_at(i32 x, i32 y)
 static void draw_dock(ink_canvas *c, float ox, float oy)
 {
     if (!dock_visible) return;
+    float progress = dock_progress;
     int count = 0;
     for (int k = 0; k < order_count; k++)
         if (windows[order[k]].used && !windows[order[k]].desktop_layer && !windows[order[k]].alert) count++;
     if (!count) return;
     float size = 48, gap = 10, width = count * size + (count - 1) * gap;
     float sw = (float)screen.width / scale(), sh = (float)screen.height / scale();
-    float left = (sw - width) / 2, top = sh - 62;
-    ink_round_rect(c, left - 10 - ox, top - 7 - oy, width + 20, 58, 19, 0xbabfd0dd);
+    float left = (sw - width) / 2, top = sh - 62 + (1.0f - progress) * 20.0f;
+    u32 glass = (u32)(0x66 * progress) << 24 | (u32)(0xd0 * progress) << 16 |
+                (u32)(0xe0 * progress) << 8 | (u32)(0xf0 * progress);
+    ink_round_rect(c, left - 10 - ox, top - 7 - oy, width + 20, 58, 19, glass);
     int n = 0;
     for (int k = 0; k < order_count; k++) {
         int i = order[k]; struct window *w = &windows[i];
         if (!w->used || w->desktop_layer || w->alert) continue;
         float x = left + n++ * (size + gap);
-        ink_round_rect(c, x - ox, top - oy, size, size, 12, w->minimized ? 0xd9424b61 : 0xe0647188);
-        char glyph[2] = { w->program[0] ? w->program[0] : (w->title[0] ? w->title[0] : '?'), 0 };
-        if (font) ink_text(c, font, 22, x + 16 - ox, top + 31 - oy, glyph, WHITE);
-        if (!w->minimized) ink_circle(c, x + size / 2 - ox, top + 53 - oy, 2, WHITE);
+        u32 tile = w->minimized ? 0xd9424b61 : 0xe0647188;
+        u32 a = (tile >> 24) * progress, r = ((tile >> 16) & 255) * progress;
+        u32 g = ((tile >> 8) & 255) * progress, b = (tile & 255) * progress;
+        ink_round_rect(c, x - ox, top - oy, size, size, 12, a << 24 | r << 16 | g << 8 | b);
+        if (w->dock_icon)
+            ink_draw_picture(c, w->dock_icon, x + 4 - ox, top + 4 - oy, size - 8, size - 8, progress);
+        else {
+            char glyph[2] = { w->program[0] ? w->program[0] : (w->title[0] ? w->title[0] : '?'), 0 };
+            if (font) ink_text(c, font, 22, x + 16 - ox, top + 31 - oy, glyph, WHITE);
+        }
+        if (!w->minimized) ink_circle(c, x + size / 2 - ox, top + 53 - oy, 2, INK_HEX(0xffffff) & ((u32)(255 * progress) << 24 | 0x00ffffff));
+    }
+}
+
+static void dock_step(void)
+{
+    if (!dock_animating) return;
+    u64 elapsed = gs_uptime() - dock_anim_at;
+    float t = elapsed >= DOCK_MS ? 1.0f : (float)elapsed / DOCK_MS;
+    float eased = t * t * (3.0f - 2.0f * t);
+    dock_progress = dock_from + ((dock_target ? 1.0f : 0.0f) - dock_from) * eased;
+    damage(0, (i32)screen.height - pts(76), (i32)screen.width, pts(76));
+    if (t >= 1.0f) {
+        dock_animating = false;
+        if (!dock_target) dock_visible = false;
     }
 }
 
@@ -3915,10 +3975,15 @@ static void set_strips(const struct gs_message *m, const struct ws_text_areas *t
 
 static void desktop_moved(void)
 {
-    bool show_dock = at_y >= (u32)screen.height - (u32)pts(10);
-    if (show_dock != dock_visible) {
-        dock_visible = show_dock;
-        damage(0, (i32)screen.height - pts(76), (i32)screen.width, pts(76));
+    bool show_dock = at_y >= (u32)screen.height - (u32)pts(10) ||
+                     (dock_visible && at_y >= (u32)screen.height - (u32)pts(76));
+    if (show_dock != dock_target) {
+        dock_from = dock_progress;
+        dock_target = show_dock;
+        dock_anim_at = gs_uptime();
+        dock_animating = true;
+        dock_visible = true;
+        dock_step();
     }
     update_shape();
     update_hover();
@@ -4746,6 +4811,8 @@ int main(int argc, char **argv)
             wait = to_saver;
         if (closing && wait > PEEK_EVERY_MS)
             wait = PEEK_EVERY_MS;      /* a frame of a window's shrink */
+        if (dock_animating && wait > PEEK_EVERY_MS)
+            wait = PEEK_EVERY_MS;      /* a frame of the dock's eased slide */
         if (peek_anim && wait > PEEK_EVERY_MS)
             wait = PEEK_EVERY_MS;      /* a frame of the title bar's slide */
         if (peek_due && (peek_due > now ? peek_due - now : 0) < wait)
@@ -4813,6 +4880,7 @@ int main(int argc, char **argv)
         if (drag.sliding)
             slide_step();
         closing_step();
+        dock_step();
         if (peek_due || peek_away || peek_anim || peek) {
             u64 t = gs_uptime();
             if (!peek_available()) {

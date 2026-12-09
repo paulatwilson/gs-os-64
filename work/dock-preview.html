@@ -1,0 +1,280 @@
+<div id="gs-dock-preview" class="gs-preview" role="img" aria-label="GS OS desktop with Circuit Stack hidden and the glass dock open at the bottom">
+  <style>
+    #gs-dock-preview {
+      --gs-text: #f2f4fa;
+      --gs-dim: #c5cede;
+      --gs-line: rgba(255,255,255,.2);
+      --gs-glass: rgba(207,222,245,.28);
+      --gs-glass-edge: rgba(255,255,255,.42);
+      color: var(--gs-text);
+      width: 100%;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #gs-dock-preview * { box-sizing: border-box; }
+    #gs-dock-preview .screen {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      min-height: 390px;
+      overflow: hidden;
+      border-radius: 14px;
+      background:
+        radial-gradient(ellipse at 76% 34%, rgba(98,152,194,.74), transparent 37%),
+        radial-gradient(ellipse at 20% 65%, rgba(29,91,129,.8), transparent 44%),
+        linear-gradient(155deg, #263d66 2%, #3a6991 44%, #132942 100%);
+      box-shadow: 0 24px 70px rgba(0,0,0,.32);
+      isolation: isolate;
+    }
+    #gs-dock-preview .screen::before,
+    #gs-dock-preview .screen::after {
+      content: "";
+      position: absolute;
+      inset: 24% -8% -15%;
+      z-index: -1;
+      background: linear-gradient(145deg, transparent 22%, rgba(16,39,60,.72) 22.2% 38%, transparent 38.2%),
+                  linear-gradient(28deg, #14283e 12%, #1b3e58 12.2% 35%, transparent 35.2%);
+      clip-path: polygon(0 54%, 19% 28%, 32% 47%, 53% 12%, 69% 41%, 82% 24%, 100% 50%, 100% 100%, 0 100%);
+      opacity: .92;
+    }
+    #gs-dock-preview .screen::after {
+      inset: 40% -8% -18%;
+      background: linear-gradient(160deg, rgba(49,88,113,.72), #10253a 74%);
+      clip-path: polygon(0 34%, 17% 46%, 40% 18%, 57% 42%, 78% 8%, 100% 35%, 100% 100%, 0 100%);
+      opacity: .82;
+    }
+    #gs-dock-preview .menubar {
+      position: absolute;
+      z-index: 5;
+      inset: 0 0 auto;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      gap: 21px;
+      padding: 0 17px;
+      background: rgba(10,20,34,.53);
+      border-bottom: 1px solid rgba(255,255,255,.16);
+      backdrop-filter: blur(16px);
+      font-size: 12px;
+      letter-spacing: .01em;
+    }
+    #gs-dock-preview .brand { font-size: 15px; font-weight: 600; }
+    #gs-dock-preview .menu { color: rgba(242,244,250,.88); }
+    #gs-dock-preview .status { margin-left: auto; color: rgba(242,244,250,.82); }
+    #gs-dock-preview .window {
+      position: absolute;
+      top: 16%;
+      left: 17%;
+      width: 58%;
+      height: 59%;
+      border: 1px solid rgba(255,255,255,.23);
+      border-radius: 12px;
+      overflow: hidden;
+      background: rgba(25,34,49,.94);
+      box-shadow: 0 20px 58px rgba(0,0,0,.36), 0 0 0 1px rgba(255,255,255,.04);
+    }
+    #gs-dock-preview .titlebar {
+      height: 38px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 13px;
+      border-bottom: 1px solid rgba(255,255,255,.1);
+      background: rgba(255,255,255,.055);
+    }
+    #gs-dock-preview .light { width: 9px; height: 9px; border-radius: 50%; background: #de6672; }
+    #gs-dock-preview .light:nth-child(2) { background: #d9bd69; }
+    #gs-dock-preview .light:nth-child(3) { background: #6bb783; }
+    #gs-dock-preview .window-title { margin: 0 auto; padding-right: 42px; font-size: 12px; color: #e2e7f0; }
+    #gs-dock-preview .game-window { position: absolute; z-index: 4; top: 23%; left: 35%; width: 38%; height: 40%; overflow: hidden; border: 1px solid rgba(255,255,255,.28); border-radius: 11px; background: #242535; box-shadow: 0 18px 48px rgba(0,0,0,.44); }
+    #gs-dock-preview .game-window[hidden] { display: none; }
+    #gs-dock-preview .game-title { padding: 10px 13px; border-bottom: 1px solid rgba(255,255,255,.12); color: #f1f2f8; font-size: 11px; }
+    #gs-dock-preview .game-board { display: grid; place-content: center; gap: 5px; height: calc(100% - 34px); background: radial-gradient(ellipse at center, #453b68, #20212f 75%); color: #dce8b6; font: 12px ui-monospace, monospace; text-align: center; }
+    #gs-dock-preview .term {
+      padding: 22px 25px;
+      color: #d8e2ed;
+      font: 12px/1.85 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    #gs-dock-preview .term .prompt { color: #8bd0ad; }
+    #gs-dock-preview .term .muted { color: #8292a9; }
+    #gs-dock-preview .term .cursor { display: inline-block; width: 7px; height: 14px; vertical-align: -3px; background: #e2e9f4; opacity: .8; }
+    #gs-dock-preview .desktop-note {
+      position: absolute;
+      right: 20px;
+      top: 52px;
+      width: 148px;
+      display: grid;
+      justify-items: center;
+      gap: 7px;
+      color: rgba(255,255,255,.9);
+      text-align: center;
+      font-size: 11px;
+      text-shadow: 0 1px 8px rgba(0,0,0,.5);
+    }
+    #gs-dock-preview .folder {
+      width: 42px;
+      height: 33px;
+      border-radius: 5px 8px 7px 7px;
+      background: linear-gradient(145deg, #e6c977, #c4954b);
+      box-shadow: 0 7px 18px rgba(0,0,0,.28);
+      position: relative;
+    }
+    #gs-dock-preview .folder::before { content: ""; position: absolute; top: -5px; left: 3px; width: 17px; height: 8px; border-radius: 4px 4px 0 0; background: #d8b762; }
+    #gs-dock-preview .dock-zone {
+      position: absolute;
+      z-index: 8;
+      inset: auto 0 0;
+      height: 21%;
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      padding-bottom: 12px;
+    }
+    #gs-dock-preview .dock {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px 11px;
+      border: 1px solid var(--gs-glass-edge);
+      border-radius: 19px;
+      background: var(--gs-glass);
+      box-shadow: 0 10px 36px rgba(2,12,24,.34), inset 0 1px 0 rgba(255,255,255,.26);
+      backdrop-filter: blur(24px) saturate(145%);
+      transform: translateY(18px);
+      opacity: 0;
+      transition: transform 260ms cubic-bezier(.2,.8,.2,1), opacity 220ms ease-out;
+    }
+    #gs-dock-preview .dock-zone:hover .dock,
+    #gs-dock-preview .dock-zone:focus-within .dock,
+    #gs-dock-preview .dock-zone.is-open .dock { transform: translateY(0); opacity: 1; }
+    #gs-dock-preview .app {
+      position: relative;
+      appearance: none;
+      padding: 0;
+      width: 48px;
+      height: 48px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,.28);
+      border-radius: 13px;
+      color: #f7f8fc;
+      background: linear-gradient(145deg, rgba(255,255,255,.34), rgba(19,36,60,.63));
+      box-shadow: 0 5px 12px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.32);
+      font-size: 19px;
+      font-weight: 500;
+      text-shadow: 0 1px 4px rgba(0,0,0,.4);
+      cursor: pointer;
+    }
+    #gs-dock-preview .app[data-kind="finder"] { color: #eaf6ff; background: linear-gradient(140deg, rgba(106,197,231,.96) 0 49%, rgba(33,113,167,.96) 50%); }
+    #gs-dock-preview .app[data-kind="browser"] { background: linear-gradient(145deg, #f0a96f, #b74d58 53%, #473a80); }
+    #gs-dock-preview .app[data-kind="game"] { background: linear-gradient(145deg, #715bc4, #342969); }
+    #gs-dock-preview .app[data-kind="terminal"] { background: linear-gradient(145deg, #647b89, #263845); }
+    #gs-dock-preview .app img { width: 42px; height: 42px; object-fit: contain; border-radius: 9px; }
+    #gs-dock-preview .app .dot {
+      position: absolute;
+      left: 50%;
+      bottom: -7px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: rgba(250,252,255,.94);
+      transform: translateX(-50%);
+    }
+    #gs-dock-preview .app.is-hidden { box-shadow: 0 5px 12px rgba(0,0,0,.2), inset 0 0 0 1px rgba(255,255,255,.12); }
+    #gs-dock-preview .app-name {
+      position: absolute;
+      left: 50%;
+      bottom: calc(100% + 15px);
+      transform: translateX(-50%) translateY(3px);
+      padding: 5px 9px;
+      border: 1px solid rgba(255,255,255,.17);
+      border-radius: 7px;
+      color: #f4f6fb;
+      background: rgba(20,27,40,.88);
+      font-size: 11px;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 120ms ease, transform 120ms ease;
+    }
+    #gs-dock-preview .app:hover .app-name,
+    #gs-dock-preview .app:focus-visible .app-name { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #gs-dock-preview .pointer {
+      position: absolute;
+      z-index: 10;
+      right: 27%;
+      bottom: 13%;
+      width: 0;
+      height: 0;
+      border-top: 17px solid #fff;
+      border-right: 8px solid transparent;
+      filter: drop-shadow(1px 2px 2px rgba(0,0,0,.72));
+      transform: rotate(-18deg);
+      pointer-events: none;
+    }
+    #gs-dock-preview .hidden-label {
+      position: absolute;
+      z-index: 2;
+      left: 50%;
+      bottom: 23%;
+      transform: translateX(-50%);
+      padding: 7px 11px;
+      border-radius: 7px;
+      color: rgba(242,244,250,.82);
+      background: rgba(16,25,39,.55);
+      font-size: 11px;
+      letter-spacing: .01em;
+      backdrop-filter: blur(9px);
+    }
+    @media (max-width: 560px) {
+      #gs-dock-preview .screen { min-height: 300px; }
+      #gs-dock-preview .menubar { gap: 10px; height: 30px; padding: 0 10px; font-size: 10px; }
+      #gs-dock-preview .window { top: 17%; left: 8%; width: 76%; height: 57%; }
+      #gs-dock-preview .desktop-note { right: 5px; top: 38px; transform: scale(.82); transform-origin: top right; }
+      #gs-dock-preview .dock { gap: 5px; padding: 7px 7px 10px; }
+      #gs-dock-preview .app { width: 40px; height: 42px; font-size: 16px; }
+      #gs-dock-preview .hidden-label { bottom: 25%; }
+    }
+    @media (prefers-reduced-motion: reduce) { #gs-dock-preview .dock, #gs-dock-preview .app-name { transition: none; } }
+  </style>
+  <div class="screen">
+    <div class="menubar">
+      <span class="brand">◉</span>
+      <span class="menu">Scout</span>
+      <span class="menu">File</span>
+      <span class="menu">Edit</span>
+      <span class="menu">Window</span>
+      <span class="status">Tue 9 Dec&nbsp;&nbsp; 10:42</span>
+    </div>
+    <div class="window" aria-label="GS Term remains open on the desktop">
+      <div class="titlebar"><span class="light"></span><span class="light"></span><span class="light"></span><span class="window-title">GS/Term</span></div>
+      <div class="term"><span class="prompt">paul@gs-os</span> <span class="muted">~</span> <span class="prompt">›</span> catalog<br><br>GS OS 64-bit<br>Applications&nbsp; &nbsp; Documents&nbsp; &nbsp; System<br><span class="muted">Ready.</span><br><span class="prompt">paul@gs-os</span> <span class="muted">~</span> <span class="prompt">›</span> <span class="cursor"></span></div>
+    </div>
+    <div class="desktop-note"><span class="folder"></span><span>Documents</span></div>
+    <div class="hidden-label">Circuit Stack is hidden</div>
+    <div class="dock-zone is-open" aria-label="Pointer at the bottom edge; application dock revealed">
+      <div class="dock" role="group" aria-label="Running applications">
+        <div class="app" data-kind="finder" aria-label="Scout"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48dGl0bGU+U2NvdXQ8L3RpdGxlPjxjbGlwUGF0aCBpZD0iYml0ZSI+PHBhdGggZD0iTTI2NCwzNCBRMjY0LDMwIDI2OCwzMCBIMzEwIEEyNiwyNiAwIDAgMCAzMzYsNTYgVjEwNiBRMzM2LDExMCAzMzIsMTEwIEgyNjggUTI2NCwxMTAgMjY0LDEwNiBaIi8+PC9jbGlwUGF0aD48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg2LjQsNCkgc2NhbGUoMC43KSB0cmFuc2xhdGUoLTI2NCwtMzApIj48ZyBjbGlwLXBhdGg9InVybCgjYml0ZSkiPjxyZWN0IHg9IjI2NCIgeT0iMzAiIHdpZHRoPSI3MiIgaGVpZ2h0PSI4MCIgZmlsbD0iIzNhM2E0NiIvPjxyZWN0IHg9IjI4MiIgeT0iMzAiIHdpZHRoPSIzNiIgaGVpZ2h0PSIyMCIgZmlsbD0iIzlhYTBhOCIvPjxyZWN0IHg9IjMwMiIgeT0iMzQiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjM2EzYTQ2Ii8+PC9nPjxyZWN0IHg9IjI3MCIgeT0iNTgiIHdpZHRoPSI2MCIgaGVpZ2h0PSIzNCIgcng9IjMiIGZpbGw9IiNmM2YyZWMiLz48cmVjdCB4PSIyODgiIHk9IjYyIiB3aWR0aD0iNSIgaGVpZ2h0PSI4IiByeD0iMi41IiBmaWxsPSIjMWMxYzI0Ii8+PHJlY3QgeD0iMzA3IiB5PSI2MiIgd2lkdGg9IjUiIGhlaWdodD0iOCIgcng9IjIuNSIgZmlsbD0iIzFjMWMyNCIvPjxwYXRoIGQ9Ik0yODMsNzYgUTMwMCw5MCAzMTcsNzYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzFjMWMyNCIgc3Ryb2tlLXdpZHRoPSI0LjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxyZWN0IHg9IjI3MCIgeT0iOTIuMDAiIHdpZHRoPSI2MCIgaGVpZ2h0PSIyLjM4IiBmaWxsPSIjNjFCQjQ2Ii8+PHJlY3QgeD0iMjcwIiB5PSI5NC4zMyIgd2lkdGg9IjYwIiBoZWlnaHQ9IjIuMzgiIGZpbGw9IiNGREI4MjciLz48cmVjdCB4PSIyNzAiIHk9Ijk2LjY3IiB3aWR0aD0iNjAiIGhlaWdodD0iMi4zOCIgZmlsbD0iI0Y1ODIxRiIvPjxyZWN0IHg9IjI3MCIgeT0iOTkuMDAiIHdpZHRoPSI2MCIgaGVpZ2h0PSIyLjM4IiBmaWxsPSIjRTAzQTNFIi8+PHJlY3QgeD0iMjcwIiB5PSIxMDEuMzMiIHdpZHRoPSI2MCIgaGVpZ2h0PSIyLjM4IiBmaWxsPSIjOTYzRDk3Ii8+PHJlY3QgeD0iMjcwIiB5PSIxMDMuNjciIHdpZHRoPSI2MCIgaGVpZ2h0PSIyLjM4IiBmaWxsPSIjMDA5RERDIi8+PC9nPjwvc3ZnPgo=" alt=""><span class="dot"></span><span class="app-name">Scout</span></div>
+        <div class="app" data-kind="browser" aria-label="Beagle"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48dGl0bGU+QmVhZ2xlPC90aXRsZT4KPGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMzAiIGZpbGw9IiM2MUJCNDYiLz4KPGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMzAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJmN2EyNCIgc3Ryb2tlLXdpZHRoPSIyIi8+CjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzlhZDk4YSIgc3Ryb2tlLXdpZHRoPSIxLjMiPjxlbGxpcHNlIGN4PSIzMiIgY3k9IjMyIiByeD0iMTMiIHJ5PSIyOSIvPjxwYXRoIGQ9Ik0zLDMyIEg2MSBNNiwyMCBINTggTTYsNDQgSDU4Ii8+PC9nPgo8Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIyNCIgZmlsbD0iI2YzZjJlYyIgc3Ryb2tlPSIjMmY3YTI0IiBzdHJva2Utd2lkdGg9IjIiLz4KPGcgc3Ryb2tlPSIjMWMxYzI0IiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CjxwYXRoIGQ9Ik0xOSwyNiBRMTIsMjggMTMsNDIgUTE0LDQ4IDE5LDQ2IFEyMiwzNiAyMiwyOCBaIiBmaWxsPSIjNmIzZjFmIi8+CjxwYXRoIGQ9Ik00NSwyNiBRNTIsMjggNTEsNDIgUTUwLDQ4IDQ1LDQ2IFE0MiwzNiA0MiwyOCBaIiBmaWxsPSIjNmIzZjFmIi8+CjxwYXRoIGQ9Ik0yMSwzMCBRMjEsMjEgMzIsMjEgUTQzLDIxIDQzLDMwIFE0NCw0MCA0MCw0NSBIMjQgUTIwLDQwIDIxLDMwIFoiIGZpbGw9IiNjOThhNDUiLz4KPHBhdGggZD0iTTI5LjUsMjIgSDM0LjUgVjMzIFEzOSwzNiAzOC41LDQyIFEzNiw0OCAzMiw0OCBRMjgsNDggMjUuNSw0MiBRMjUsMzYgMjkuNSwzMyBaIiBmaWxsPSIjZjNmMmVjIi8+CjxwYXRoIGQ9Ik0xOCwyMiBRMzIsMTkgNDYsMjIgTDQ1LDI0LjUgUTMyLDIyIDE5LDI0LjUgWiIgZmlsbD0iIzFjMWMyNCIvPgo8cGF0aCBkPSJNMjMsMjIgUTIzLDkgMzIsOSBRNDEsOSA0MSwyMiBaIiBmaWxsPSIjMWMxYzI0Ii8+CjxjaXJjbGUgY3g9IjI3IiBjeT0iMzAiIHI9IjMuNiIgZmlsbD0iI2YzZjJlYyIvPjxjaXJjbGUgY3g9IjM3IiBjeT0iMzAiIHI9IjMuNiIgZmlsbD0iI2YzZjJlYyIvPgo8cGF0aCBkPSJNMzAuNiwzMCBIMzMuNCBNMjMuNCwyOS41IEwyMSwyOC41IE00MC42LDI5LjUgTDQzLDI4LjUiIGZpbGw9Im5vbmUiLz4KPHBhdGggZD0iTTI5LjYsMzcgUTMyLDM1LjMgMzQuNCwzNyBRMzMuNCwzOS40IDMyLDM5LjQgUTMwLjYsMzkuNCAyOS42LDM3IFoiIGZpbGw9IiMxYzFjMjQiLz4KPHBhdGggZD0iTTMyLDQ3IEwyNiw0NCBWNTEgWiBNMzIsNDcgTDM4LDQ0IFY1MSBaIiBmaWxsPSIjRTAzQTNFIi8+CjwvZz4KPHJlY3QgeD0iMjUiIHk9IjE3IiB3aWR0aD0iMTQiIGhlaWdodD0iMi4yIiBmaWxsPSIjRTAzQTNFIi8+CjxjaXJjbGUgY3g9IjI3IiBjeT0iMzAuNSIgcj0iMS4zIiBmaWxsPSIjMWMxYzI0Ii8+PGNpcmNsZSBjeD0iMzciIGN5PSIzMC41IiByPSIxLjMiIGZpbGw9IiMxYzFjMjQiLz4KPGNpcmNsZSBjeD0iMzIiIGN5PSI0NyIgcj0iMS42IiBmaWxsPSIjRTAzQTNFIiBzdHJva2U9IiMxYzFjMjQiIHN0cm9rZS13aWR0aD0iMSIvPgo8ZyBzdHJva2U9IiMxYzFjMjQiIHN0cm9rZS13aWR0aD0iMS4yIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik0zMy41LDQxLjUgUTM4LDQzIDQyLDQyLjQgTDQyLjMsNDQgUTM4LDQ0LjggMzMuMyw0MyBaIiBmaWxsPSIjM2EyNDE0Ii8+PHBhdGggZD0iTTQxLDM4IEg0NyBWNDMgUTQ3LDQ2LjUgNDQsNDYuNSBRNDEsNDYuNSA0MSw0MyBaIiBmaWxsPSIjOGE1YTJiIi8+PHBhdGggZD0iTTQxLDM4IEg0NyIgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxLjYiLz48L2c+PGcgZmlsbD0iI2NkZWVmYSIgc3Ryb2tlPSIjMDA5RERDIiBzdHJva2Utd2lkdGg9IjAuOCI+PGNpcmNsZSBjeD0iNDQuNSIgY3k9IjM1IiByPSIxLjYiLz48Y2lyY2xlIGN4PSI0Ni41IiBjeT0iMzAuNSIgcj0iMi4yIi8+PGNpcmNsZSBjeD0iNDQiIGN5PSIyNiIgcj0iMS4zIi8+PC9nPjxnIGZpbGw9IiNmZmZmZmYiPjxjaXJjbGUgY3g9IjQ1LjkiIGN5PSIyOS44IiByPSIwLjYiLz48Y2lyY2xlIGN4PSI0NCIgY3k9IjM0LjUiIHI9IjAuNDUiLz48L2c+CjxwYXRoIGQ9Ik0zMiw0MCBRMjksMzkgMjcsNDAuNSBRMjQuNSw0Mi41IDIzLDQwLjUgUTIyLDM4LjUgMjQsMzcuOCBRMjMuNCwzOS42IDI1LDM5LjggUTI3LDM4LjYgMjksMzguNiBRMzEsMzguNiAzMiwzOS40IFEzMywzOC42IDM1LDM4LjYgUTM3LDM4LjYgMzksMzkuOCBRNDAuNiwzOS42IDQwLDM3LjggUTQyLDM4LjUgNDEsNDAuNSBRMzkuNSw0Mi41IDM3LDQwLjUgUTM1LDM5IDMyLDQwIFoiIGZpbGw9IiMzYTI0MTQiIHN0cm9rZT0iIzFjMWMyNCIgc3Ryb2tlLXdpZHRoPSIwLjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPC9zdmc+Cg==" alt=""><span class="dot"></span><span class="app-name">Beagle</span></div>
+        <button class="app is-hidden" data-kind="game" type="button" aria-label="Restore Circuit Stack" aria-pressed="false"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KPHRpdGxlPkNpcmN1aXQgU3RhY2s8L3RpdGxlPgo8cmVjdCB4PSIzIiB5PSIzIiB3aWR0aD0iNTgiIGhlaWdodD0iNTgiIHJ4PSIxMyIgZmlsbD0iIzI5MjkzNiIvPgo8cGF0aCBkPSJNMTAgMTNoNDQiIHN0cm9rZT0iIzYxYmI0NiIgc3Ryb2tlLXdpZHRoPSIyIi8+PHBhdGggZD0iTTEwIDE2aDQ0IiBzdHJva2U9IiNmZGI4MjciIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIGQ9Ik0xMCAxOWg0NCIgc3Ryb2tlPSIjZjU4MjFmIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTAgMjJoNDQiIHN0cm9rZT0iI2UwM2EzZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHBhdGggZD0iTTEwIDI1aDQ0IiBzdHJva2U9IiM5NjNkOTciIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIGQ9Ik0xMCAyOGg0NCIgc3Ryb2tlPSIjMDA5ZGRjIiBzdHJva2Utd2lkdGg9IjIiLz4KPHBhdGggZD0iTTEzIDMzaDEydi05aDEydjloMTJ2MTJIMzd2OUgyNXYtOUgxM3oiIGZpbGw9IiMyOTljNzAiIHN0cm9rZT0iI2I0ZTBiNCIgc3Ryb2tlLXdpZHRoPSIyIi8+CjxwYXRoIGQ9Ik0xNiAzOWg3bDMtM2g4bDMgM2g5TTI5IDQ3aDYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Q2ZTNhMiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz4KPHJlY3QgeD0iMjgiIHk9IjM1IiB3aWR0aD0iNyIgaGVpZ2h0PSI4IiByeD0iMSIgZmlsbD0iIzE5M2UzNiIvPjxjaXJjbGUgY3g9IjE5IiBjeT0iMzkiIHI9IjIiIGZpbGw9IiNmOGQ0NWUiLz48Y2lyY2xlIGN4PSI0MyIgY3k9IjM5IiByPSIyIiBmaWxsPSIjZmY3NzcwIi8+CjxwYXRoIGQ9Ik0xMiAzNnYybTAgM3YybTM4LTd2Mm0wIDN2MiIgc3Ryb2tlPSIjZWZjNzViIiBzdHJva2Utd2lkdGg9IjIiLz4KPC9zdmc+Cg==" alt=""><span class="app-name">Circuit Stack · hidden</span></button>
+        <div class="app" data-kind="terminal" aria-label="GS Term"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48dGl0bGU+R1MgVGVybTwvdGl0bGU+PHJlY3QgeD0iNSIgeT0iNyIgd2lkdGg9IjU3IiBoZWlnaHQ9IjUzIiByeD0iNiIgZmlsbD0iIzhhOGE5YSIvPjxyZWN0IHg9IjIiIHk9IjQiIHdpZHRoPSI1NyIgaGVpZ2h0PSI1MyIgcng9IjYiIGZpbGw9IiNkNGQ0ZGUiLz48cmVjdCB4PSIyIiB5PSI0IiB3aWR0aD0iNTciIGhlaWdodD0iMyIgcng9IjEuNSIgZmlsbD0iI2YzZjJlYyIvPjxyZWN0IHg9IjYiIHk9IjgiIHdpZHRoPSI3IiBoZWlnaHQ9IjciIHJ4PSIxLjIiIGZpbGw9IiNFMDNBM0UiLz48cmVjdCB4PSI3LjYiIHk9IjkuNiIgd2lkdGg9IjMuOCIgaGVpZ2h0PSIzLjgiIHJ4PSIuNiIgZmlsbD0iI2Q0ZDRkZSIvPjxyZWN0IHg9IjE2IiB5PSI4LjAiIHdpZHRoPSIzOSIgaGVpZ2h0PSIxLjIiIGZpbGw9IiM2MUJCNDYiLz48cmVjdCB4PSIxNiIgeT0iOS4yIiB3aWR0aD0iMzkiIGhlaWdodD0iMS4yIiBmaWxsPSIjRkRCODI3Ii8+PHJlY3QgeD0iMTYiIHk9IjEwLjQiIHdpZHRoPSIzOSIgaGVpZ2h0PSIxLjIiIGZpbGw9IiNGNTgyMUYiLz48cmVjdCB4PSIxNiIgeT0iMTEuNiIgd2lkdGg9IjM5IiBoZWlnaHQ9IjEuMiIgZmlsbD0iI0UwM0EzRSIvPjxyZWN0IHg9IjE2IiB5PSIxMi44IiB3aWR0aD0iMzkiIGhlaWdodD0iMS4yIiBmaWxsPSIjOTYzRDk3Ii8+PHJlY3QgeD0iMTYiIHk9IjE0LjAiIHdpZHRoPSIzOSIgaGVpZ2h0PSIxLjIiIGZpbGw9IiMwMDlEREMiLz48cmVjdCB4PSI2IiB5PSIxOCIgd2lkdGg9IjQ5IiBoZWlnaHQ9IjM1IiByeD0iMyIgZmlsbD0iIzFjMWMyNCIvPjxyZWN0IHg9IjEwIiB5PSIyMyIgd2lkdGg9IjEyIiBoZWlnaHQ9IjQiIHJ4PSIyIiBmaWxsPSIjMDA5RERDIi8+PHJlY3QgeD0iMjciIHk9IjIxLjUiIHdpZHRoPSIyLjYiIGhlaWdodD0iNyIgZmlsbD0iI2YzZjJlYyIvPjxyZWN0IHg9IjI0LjYiIHk9IjIxLjUiIHdpZHRoPSI1IiBoZWlnaHQ9IjIuMiIgZmlsbD0iI2YzZjJlYyIvPjxyZWN0IHg9IjI0LjYiIHk9IjI2LjMiIHdpZHRoPSI1IiBoZWlnaHQ9IjIuMiIgZmlsbD0iI2YzZjJlYyIvPjxyZWN0IHg9IjMzIiB5PSIyMyIgd2lkdGg9IjE3IiBoZWlnaHQ9IjQiIHJ4PSIyIiBmaWxsPSIjYThhOGI4Ii8+PHJlY3QgeD0iMTAiIHk9IjMyIiB3aWR0aD0iMjIiIGhlaWdodD0iNCIgcng9IjIiIGZpbGw9IiM5NjNEOTciLz48cmVjdCB4PSIzNSIgeT0iMzIiIHdpZHRoPSIxMCIgaGVpZ2h0PSI0IiByeD0iMiIgZmlsbD0iIzVhNWE2YSIvPjxyZWN0IHg9IjEwIiB5PSI0MiIgd2lkdGg9IjEyIiBoZWlnaHQ9IjQiIHJ4PSIyIiBmaWxsPSIjMDA5RERDIi8+PHJlY3QgeD0iMjciIHk9IjQwLjUiIHdpZHRoPSIyLjYiIGhlaWdodD0iNyIgZmlsbD0iI2YzZjJlYyIvPjxyZWN0IHg9IjI0LjYiIHk9IjQwLjUiIHdpZHRoPSI1IiBoZWlnaHQ9IjIuMiIgZmlsbD0iI2YzZjJlYyIvPjxyZWN0IHg9IjI0LjYiIHk9IjQ1LjMiIHdpZHRoPSI1IiBoZWlnaHQ9IjIuMiIgZmlsbD0iI2YzZjJlYyIvPjxyZWN0IHg9IjMzIiB5PSIzOS41IiB3aWR0aD0iNiIgaGVpZ2h0PSI5IiBmaWxsPSIjNjFCQjQ2Ii8+PC9zdmc+Cg==" alt=""><span class="dot"></span><span class="app-name">GS/Term</span></div>
+      </div>
+    </div>
+    <div class="game-window" hidden aria-label="Circuit Stack restored">
+      <div class="game-title">Circuit Stack</div>
+      <div class="game-board">▧ &nbsp; ▦<br>▦ &nbsp; ▧</div>
+    </div>
+    <span class="pointer" aria-hidden="true"></span>
+  </div>
+  <script>
+    const dockPreview = document.getElementById("gs-dock-preview");
+    const circuitStackApp = dockPreview.querySelector('[data-kind="game"]');
+    const circuitStackWindow = dockPreview.querySelector(".game-window");
+    circuitStackApp.addEventListener("click", () => {
+      circuitStackWindow.hidden = false;
+      circuitStackApp.classList.remove("is-hidden");
+      circuitStackApp.setAttribute("aria-pressed", "true");
+      circuitStackApp.setAttribute("aria-label", "Circuit Stack, running");
+      circuitStackApp.querySelector(".app-name").textContent = "Circuit Stack";
+      dockPreview.querySelector(".hidden-label").textContent = "Circuit Stack restored";
+    });
+  </script>
+</div>
