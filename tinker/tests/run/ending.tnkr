@@ -1,0 +1,37 @@
+// A function whose only result is an error may reach its end, meaning
+// no error (Paul's choice B, 9 Dec 2026).
+function checkAge(age: int): error {
+    if (age < 0) {
+        return error("age can't be below 0");
+    }
+    if (age > 150) {
+        return error("that's very old");
+    }
+}
+
+function report(age: int): void {
+    let err = checkAge(age);
+    if (err == none) {
+        print(`${age}: fine`);
+    } else {
+        print(`${age}: ${string(err)}`);
+    }
+}
+
+report(30);
+report(-1);
+report(200);
+
+let tidy = (n: int): error => {
+    if (n % 2 == 1) {
+        return error(`${n} is odd`);
+    }
+};
+for (let i = 0; i < 4; i++) {
+    let e = tidy(i);
+    print(e == none ? "none" : string(e));
+}
+
+// try works on it as on any error: this one stops the program.
+try checkAge(-5);
+print("never printed");

@@ -57,7 +57,7 @@ enum tk_node_kind {
     /* The top of a file */
     N_FUNCTION,     /* text: name, items: N_VAR inputs, more: output types, b: N_BLOCK,
                        or NULL with external set: made in C, in a Tinkle file */
-    N_TYPEDEF,      /* text: name, a: the type */
+    N_TYPEDEF,      /* text: name, a: the type (NULL when made in C: external) */
     N_IMPORT,       /* items: N_NAME, text: where from */
     N_PROGRAM,      /* items: everything at the top, in order */
     N_KIND_COUNT
@@ -69,7 +69,7 @@ struct tk_node {
     enum tk_node_kind kind;
     enum tk_tok op;
     bool exported;              /* N_FUNCTION, N_TYPEDEF, N_CONST */
-    bool external;              /* N_FUNCTION: made in C (written with ; for { }) */
+    bool external;              /* N_FUNCTION, N_TYPEDEF: made in C (written with ; for { } or = ...) */
     u32 line, col;
     const char *text;
     usize len;

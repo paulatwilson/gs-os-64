@@ -41,6 +41,7 @@ struct bitmap {
 
 /* Fonts (font.c). */
 bool  beagle_open_fonts(void);
+ink_font *beagle_ui_font(void);       /* the toolbar's font */
 ink_font *beagle_font(const struct plot_font_style *style, float *size, bool *bold);
 
 /* Drawing (plot.c): set the canvas the plotters draw on, and its origin

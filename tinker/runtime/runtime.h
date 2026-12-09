@@ -125,6 +125,7 @@ enum tk_stop_why {
     TK_STOP_OUTSIDE_STRING,     /* s[i] with i not one of s's characters */
     TK_STOP_OUTSIDE_LIST,       /* list[i] with i not one of its places */
     TK_STOP_BELOW_ZERO,         /* a count below 0, as in s.repeat(-1) */
+    TK_STOP_NO_SCREEN,          /* the Toolbox couldn't start: the shell's screen is taken */
 };
 
 /* Where the program is: made code notes its file and line here before
@@ -179,6 +180,8 @@ i64 tk_rt_length(struct tk_string *s);        /* s.length: its characters (UTF-8
 i64 tk_rt_bytes(struct tk_string *s);         /* s.bytes */
 struct tk_string *tk_rt_char_at(struct tk_string *s, i64 i);   /* s[i], one character; outside stops */
 void tk_rt_stop(const char *file, i64 line, i64 why);
+void tk_rt_stopped(const char *file, i64 line, const char *what, usize len);   /* the one way out */
+extern void (*tk_rt_before_stop)(void);    /* set while something has the screen (toolbox.c) */
 void tk_rt_stop_here(i64 why);          /* at tk_rt_where */
 
 /* Lists, in lists.c. Like strings, these take their values' references.

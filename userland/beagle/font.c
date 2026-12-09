@@ -44,6 +44,11 @@ bool beagle_open_fonts(void)
     return sans != NULL;
 }
 
+ink_font *beagle_ui_font(void)
+{
+    return sans;
+}
+
 ink_font *beagle_font(const plot_font_style_t *style, float *size, bool *bold)
 {
     *size = plot_style_fixed_to_float(style->size) * PIXELS_PER_POINT;

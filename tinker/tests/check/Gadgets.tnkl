@@ -1,0 +1,5 @@
+// Types made in C (9 Dec 2026): a name and ;, as for a function made in C.
+export type Gadget;
+export type Knob;
+export function newGadget(name: string): Gadget;
+export function newKnob(on: Gadget): Knob;

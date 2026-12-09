@@ -23,3 +23,4 @@ mistakes, line 28, column 11: expected ';' but found '++' (++ and -- go after a 
 mistakes, line 29, column 8: expected ')' but found '++' (++ and -- go after a name, on a line of their own, as in count++;)
 mistakes, line 30, column 1: expected a statement but found '++' (++ and -- go after a name, on a line of their own, as in count++;)
 mistakes, line 31, column 11: expected ';' but found '--' (++ and -- go after a name, on a line of their own, as in count++;)
+mistakes, line 32, column 10: a type without = is made in C, so it can only go in a Tinkle file (TNKL)

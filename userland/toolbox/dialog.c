@@ -80,7 +80,9 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
     for (;;) {
         tbx_paint_and_send();
         struct tbx_input in;
-        tbe_modal_wait(TB_FOREVER, &in);
+        if (tbw_scroll_tick())               /* a text selection held past the edge */
+            continue;
+        tbe_modal_wait(tbw_scroll_wait(), &in);
         if (in.kind == TBX_STOPPING) {
             tb_quit();               /* the program is being stopped */
             break;
@@ -106,13 +108,27 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
             tbx_invalidate();
             continue;
         }
+        /* A press held in a text area or field: dragging picks text, as
+         * in a window (Get Info, About boxes). */
+        if (in.kind == TBX_MOVED) {
+            tbw_moved(in.x, in.y, &e);
+            tbx_invalidate();
+            continue;
+        }
         if (in.kind == TBX_CONTEXT_CHOICE) {
             if (tbc_context_choosable(in.col) && !tbw_label_menu_choice(in.col))
                 tbw_text_menu_choice(in.col, &e);
             tbx_invalidate();
             continue;
         }
-        if (in.kind == TBX_CLICK && in.window == d) {
+        if (in.kind == TBX_LET_GO) {
+            used = tbw_let_go(&e);           /* a press on one of several picked rows */
+            if (used == 0) {
+                tbx_invalidate();
+                continue;
+            }
+        } else if (in.kind == TBX_CLICK && in.window == d) {
+            tbw_press_at(in.x, in.y, in.mods);   /* where, and Shift: for text clicks */
             if (tbw_label_press(d, in.row, in.x, in.y, in.mods)) {
                 tbx_invalidate();
                 continue;

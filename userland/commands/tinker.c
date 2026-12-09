@@ -21,6 +21,7 @@
 
 #include "gs.h"
 #include "gen.h"
+#include "libraries.h"
 #include "package.h"
 #include <stdlib.h>
 #include <string.h>
@@ -153,16 +154,14 @@ static const char *find(void *ctx, const char *folder, const char *name, struct 
     return fd->why;
 }
 
-/* The libraries every Tinker program is linked with, from this command's
- * own package: crt0 (OBJ), libtinker and libgs (LIB). Kept in files[]
- * until the link is done (the linker reads them where they are). */
-static bool add_libraries(struct linker *lk, const char *package, u8 *files[3])
+/* The libraries every Tinker program is linked with (libraries.h), from
+ * this command's own package. Kept in files[] until the link is done (the
+ * linker reads them where they are). */
+static bool add_libraries(struct linker *lk, const char *package, u8 *files[TK_LIBRARY_COUNT])
 {
-    static const struct { const char *name; bool archive; } libs[3] = {
-        { "crt0", false }, { "libtinker", true }, { "libgs", true },
-    };
+    const struct tk_library *libs = tk_libraries;
     char path[GS_PATH_MAX];
-    for (int i = 0; i < 3; i++) {
+    for (usize i = 0; i < TK_LIBRARY_COUNT; i++) {
         usize len;
         int err;
         snprintf(path, sizeof(path), "%s/Libraries/%s", package, libs[i].name);
@@ -184,7 +183,7 @@ static bool add_libraries(struct linker *lk, const char *package, u8 *files[3])
 static int build(struct tk_check *c, const char *package, const char *name, u64 start)
 {
     struct linker *lk = lk_new();
-    u8 *files[3] = { NULL, NULL, NULL };
+    u8 *files[TK_LIBRARY_COUNT] = { NULL };
     struct tk_gen *g = NULL;
     u8 *program = NULL;
     int status = 1;
@@ -233,7 +232,7 @@ done:
     free(program);
     tk_gen_free(g);
     lk_free(lk);
-    for (int i = 0; i < 3; i++)
+    for (usize i = 0; i < TK_LIBRARY_COUNT; i++)
         free(files[i]);
     return status;
 }

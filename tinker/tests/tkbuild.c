@@ -10,6 +10,7 @@
 
 #define _DEFAULT_SOURCE
 #include "gen.h"
+#include "libraries.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -142,7 +143,7 @@ int main(int argc, char **argv)
     struct tk_check *c = tk_check(&prog, &bsrc, find, &fd);
     int status = 1;
     struct linker *lk = lk_new();
-    char *files[3] = { NULL, NULL, NULL };
+    char *files[TK_LIBRARY_COUNT] = { NULL };
     struct tk_gen *g = NULL;
     if (!c || !lk) {
         printf("out of memory\n");
@@ -152,9 +153,9 @@ int main(int argc, char **argv)
         printf("%s, line %u, column %u: %s\n", c->errors[i].file, c->errors[i].line, c->errors[i].col, c->errors[i].text);
     if (c->error_count)
         goto done;
-    if (!add_lib(lk, libs, "crt0", false, &files[0]) || !add_lib(lk, libs, "libtinker", true, &files[1]) ||
-        !add_lib(lk, libs, "libgs", true, &files[2]))
-        goto done;
+    for (usize i = 0; i < TK_LIBRARY_COUNT; i++)
+        if (!add_lib(lk, libs, tk_libraries[i].name, tk_libraries[i].archive, &files[i]))
+            goto done;
     g = tk_gen(c, lk);
     if (!g) {
         printf("out of memory\n");
@@ -186,7 +187,7 @@ done:
     tk_gen_free(g);
     tk_check_free(c);
     lk_free(lk);
-    for (int i = 0; i < 3; i++)
+    for (usize i = 0; i < TK_LIBRARY_COUNT; i++)
         free(files[i]);
     free(text);
     free(fd.last);

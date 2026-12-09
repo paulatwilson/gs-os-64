@@ -29,4 +29,5 @@ let p1 = i++;
 print(i++);
 ++i;
 let p2 = i--1;
+type Made;
 print("still reading after all that");

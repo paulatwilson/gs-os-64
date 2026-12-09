@@ -78,6 +78,11 @@ It looks like JavaScript, but it isn't object-oriented. It's procedural: functio
 | String and list functions | The ones that give a new value; the ones that change a list, or repeat another way (`push`, `forEach`, `concat`, `substring`, `replace`...), are left out (Paul's choice A, 9 Dec 2026) |
 | `++` and `--` | Back in, as a statement of their own only: `i++;`, `count--;`, and in a `for` loop's step, `for (let i = 0; i < 10; i++)`. No `++i`, and never inside a value (`x = i++` is a mistake), so there's one way and no puzzles. On a whole number or a decimal, the same as `+= 1` and `-= 1`, overflow check included (Paul's choice A, 9 Dec 2026) |
 | SynSu | Paul's name for a Tinker framework (from "syntactic sugar"): a Tinkle file someone chooses to import to bring back old JavaScript ways Tinker leaves out, so the core stays one way. Functions only (`forEach`, `concat`, a `push` that gives a new list), plus a way for a Tinkle file to add methods, so `names.forEach(...)` can work. No syntax changes or macros (Paul's choice A, 9 Dec 2026). A nice-to-have, not built yet |
+| Milestone 2's first calls | The smallest app that works: `newWindow`, `newButton`, `onClick` and `run()`, with `newLabel` and `setText` so a click can show something (Paul's choice A, 9 Dec 2026) |
+| Where the window calls live | A Tinkle file, `/Libraries/Toolbox`: `import { newWindow } from "Toolbox";`, as Maths is. It wraps the GS/OS Toolbox (Paul's choice A, 9 Dec 2026) |
+| Grid or points | The Toolbox places things in rows and columns, so one program runs in text and on the desktop. A window made with a new flag will be GUI-only and placed in points; no flag keeps the common Toolbox, so nothing changes for programs today (Paul's choice, 9 Dec 2026). Tinker's windows come first, on the grid; the points change to the Toolbox follows as its own piece (Paul's choice A) |
+| What a click handler gives back | An `error`: `onClick(button, handler)` takes `() => error`, and `run()` shows any error in a Stop alert, so none is silently dropped (Paul's choice B, 9 Dec 2026) |
+| A function that gives back only an error | May reach its end, which means no error: `function save(): error { ... }` needs no `return none;` at the bottom. A real error is still given back on purpose (Paul's choice B, 9 Dec 2026) |
 | Decimals that aren't numbers | A result that's infinity or NaN (`5 / 0`, `1e308 * 10`, `sqrt(-1)`) stops the program with the file and line, like whole-number overflow (8 Dec 2026) |
 | Comparing strings | `<` `<=` `>` `>=` go character by character by Unicode number, so capitals come first. A proper alphabetical compare can come later, as a function (8 Dec 2026) |
 | Maths | A Tinkle file in `/Libraries`, `import { sqrt } from "Maths";`, not built in, so programs stay tight (8 Dec 2026) |
@@ -377,7 +382,38 @@ Space Rocks/
 - Loose code in a library is refused: `Ship, line 1: only functions, types and consts can go in a library. Loose code goes in a program (TNKR).`
 - GS/Edit's File menu gets New Program and New Library.
 
+## Milestone 2: windows
+
+**Step 1, a window, buttons and a label (9 Dec 2026). Done.**
+
+```
+import { newWindow, newButton, newLabel, setText, onClick, run } from "Toolbox";
+
+let count = 0;
+let win = newWindow("Clicker", 10, 40);       // title, rows, columns
+let add = newButton(win, 2, 2, "Add one");     // window, row, column, name
+let label = newLabel(win, 5, 2, 36, "Clicked 0 times");
+
+function addOne(): error {
+    count++;
+    setText(label, `Clicked ${count} times`);
+}
+
+onClick(add, addOne);
+run();
+```
+
+- **`tinker/lib/Toolbox.tnkl`**, on the disk as `/Libraries/Toolbox` (TNKL, locked): `Window`, `Button` and `Label`, and `newWindow`, `newButton`, `newLabel`, `setText`, `onClick` and `run`, each made in C (`tinker/runtime/toolbox.c`, in libtinker), wrapping the Toolbox's own calls.
+- **Types made in C:** `export type Window;`, a name and `;`, as a function made in C is written, and only in a Tinkle file. Underneath it's a pointer C made (`T_HANDLE` in `check.h`). Each such type fits only itself (a `Button` isn't a `Window`), can go in variables, lists, records and inputs, and can be compared with `==`, but has no fields, no empty value (`let w: Window;` needs a starting value), and can't be printed or added to. Not yet: `Window | none`.
+- **`run()`** starts nothing itself: the first `newWindow` starts the Toolbox. It waits for events; a pressed button calls its handler through `tk_rt_hand` (as `filter` does), and an error the handler gives back is shown in a Stop alert with OK. Closing a window hides it (it isn't freed, so a `Button` or `Label` still held can't point at freed memory) and gives up its buttons' handlers; closing the last one ends `run()`, the Toolbox gives the screen back, and the program carries on below it. A second `onClick` on a button replaces the first.
+- **C borrows what it's handed:** a function made in C may now be handed a function, and any counted value (a list, a record...) is given up by the caller after the call, as strings always were (`borrowed` in `gen.c`). C keeps its own reference to anything it holds on to (`onClick` does).
+- **Every Tinker program is linked with the Toolbox libraries too:** `libtb`, `libink` and `libfoundry` sit beside `libgs` in `tinker`'s package. One list, `tinker/libraries.h`, read by the `tinker` command and `tkbuild`; one Makefile rule makes each. The linker takes only what a program reaches, so text programs are unchanged in size (`Steps` 44,451 bytes before and after); a windowed one is about 244 KB, most of it the Toolbox, Ink and the font reader.
+- **A stop gives the screen back first:** a program that stops while its windows are open used to print its stop where nobody saw it (the Toolbox had the screen, and that output is thrown away); it went only to the system log. Now there's one way out, `tk_rt_stopped` in `runtime.c`, which first calls whatever has the screen (`tk_rt_before_stop`, set by toolbox.c to `tb_end`), so the stop is on screen and in the log. `try` in loose code goes the same way.
+- Tested: `make test-tinker`, with `tinker/tests/check/handles.tnkr` (types made in C, from `Gadgets.tnkl`: five mistakes), `tinker/tests/run/ending.tnkr` (functions giving back only an error reaching their end, an arrow too, `try` on one), `tinker/tests/run/clicker.tnkr` (built, not run: it waits for clicks), `Toolbox.tnkl` checked, and the reader's `mistakes.tnkr` with `type Made;` in a program. In QEMU, in text, on a fresh disk: `tinker Clicker` built inside GS/OS in about 200 ms; the window showed; Space on Add one counted; Go wrong with fewer than 3 clicks gave a Stop alert with the handler's error, Return closed it; three clicks later Go wrong gave no error and set the label. Its 300,000 `onClick` calls, each replacing the last with a new arrow seeing a new 10 KB string, finished; with the giving up of the old handler taken out on purpose it stopped with `Clicker, line 31: stopped: out of memory`, on screen. Then `Ending`, `Steps`, `Filters`, `Functions`, `Closures`, `Maybe`, `Errors`, `Reading`, `Choices`, `Library`, `Lists`, `Records`, `Strings`, `Templates`, `Text`, `Decimals`, `Maths Test`, `Edges` and `Methods` all matched. Pictures: `Claude outputs/Tinker Clicker window in GS-OS.png`, `Tinker Clicker alert in GS-OS.png`, `Tinker Clicker no error in GS-OS.png`, `Tinker Toolbox leak test.png`.
+- Not tested yet: on the desktop (`open Clicker`); the test scripts drive GS/OS over serial, in text.
+- Known gap: in text, an ordinary window has no way to be closed from the keyboard (the desktop has its close box), so `run()` there only ends at logout or with the task menu's Stop.
+
 ## Still to ask Paul
 
-- Milestone 2 onwards: which Toolbox, Ink and Music Shop calls come first
-- Whether the Toolbox, Ink and sound calls are built in, or libraries in `/Libraries` (`import { newWindow } from "Toolbox";`)
+- How a window is closed in text (see the known gap above)
+- Which Ink and Music Shop calls come after the Toolbox's

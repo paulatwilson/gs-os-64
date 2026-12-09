@@ -318,24 +318,28 @@ $(BUILD)/user/userland/commands/tinker.c.o: USER_CFLAGS += -Itinker
 $(BUILD)/user/userland/commands/tinker.c.o: $(wildcard tinker/*.h)
 $(BUILD)/programs/tinker: $(LIBTINKERCORE)
 # The libraries tinker links programs with, in its own package
-# (System/Commands/tinker/Libraries, Paul's choice, 8 Dec 2026): crt0 and
-# libgs, without their debug information.
+# (System/Commands/tinker/Libraries, Paul's choice, 8 Dec 2026), each
+# without its debug information. The list is tinker/libraries.h: crt0 (an
+# OBJ), then LIBs: libtinker (Tinker's runtime, tinker/runtime/), the
+# Toolbox with Ink and Foundry, which it draws with, and libgs.
 TINKER_LIBS := $(BUILD)/tinker-libs
+TINKER_RUNTIME_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(wildcard tinker/runtime/*.c))
+$(TINKER_RUNTIME_OBJS): tinker/runtime/runtime.h
+$(BUILD)/user/tinker/runtime/toolbox.c.o: USER_CFLAGS += -Iuserland/toolbox
+TINKER_ARCHIVES := libtinker libtb libink libfoundry libgs
+TINKER_PACKAGE_LIBS := $(TINKER_LIBS)/crt0 $(addprefix $(TINKER_LIBS)/,$(TINKER_ARCHIVES))
 $(TINKER_LIBS)/crt0: $(CRT0_OBJ)
 	@mkdir -p $(dir $@)
 	$(OBJCOPY) --strip-debug $< $@
-$(TINKER_LIBS)/libgs: $(filter-out $(CRT0_OBJ),$(LIBGS_OBJS))
-	@rm -rf $@ $(TINKER_LIBS)/parts && mkdir -p $(TINKER_LIBS)/parts
-	@for o in $^; do $(OBJCOPY) --strip-debug $$o $(TINKER_LIBS)/parts/$$(echo $$o | sed 's#$(BUILD)/user/##; s#/#_#g'); done
-	$(AR) rcs $@ $(TINKER_LIBS)/parts/*
-# Tinker's runtime (tinker/runtime/), which every Tinker program is linked
-# with: libtinker, beside libgs in the package, also without debug information.
-TINKER_RUNTIME_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(wildcard tinker/runtime/*.c))
-$(TINKER_RUNTIME_OBJS): tinker/runtime/runtime.h
-$(TINKER_LIBS)/libtinker: $(TINKER_RUNTIME_OBJS)
-	@rm -rf $@ $(TINKER_LIBS)/runtime && mkdir -p $(TINKER_LIBS)/runtime
-	@for o in $^; do $(OBJCOPY) --strip-debug $$o $(TINKER_LIBS)/runtime/$$(basename $$o); done
-	$(AR) rcs $@ $(TINKER_LIBS)/runtime/*
+$(TINKER_LIBS)/libtinker:  $(TINKER_RUNTIME_OBJS)
+$(TINKER_LIBS)/libtb:      $(LIBTB_OBJS)
+$(TINKER_LIBS)/libink:     $(LIBINK_OBJS)
+$(TINKER_LIBS)/libfoundry: $(LIBFOUNDRY_OBJS)
+$(TINKER_LIBS)/libgs:      $(filter-out $(CRT0_OBJ),$(LIBGS_OBJS))
+$(addprefix $(TINKER_LIBS)/,$(TINKER_ARCHIVES)):
+	@rm -rf $@ $@-parts && mkdir -p $@-parts
+	@for o in $^; do $(OBJCOPY) --strip-debug $$o $@-parts/$$(echo $$o | sed 's#$(BUILD)/user/##; s#/#_#g'); done
+	$(AR) rcs $@ $@-parts/*
 
 SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver endsession about
 # The version (System/about): "major.minor" and the stage from VERSION, set
@@ -492,7 +496,7 @@ DISK_STAMP := $(BUILD)/disk-stamp$(subst /,_,$(abspath $(DISK)))
 $(shell [ -f '$(DISK)' ] || rm -f '$(DISK_STAMP)')
 $(DISK): $(DISK_STAMP)
 
-$(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
+$(DISK_STAMP): userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
@@ -594,15 +598,16 @@ $(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/l
 	@# Tinker's libraries, inside its own package (see TINKER_LIBS).
 	@$(MKVOL) folder $(DISK) System/Commands/tinker/Libraries
 	@$(MKVOL) add $(DISK) $(TINKER_LIBS)/crt0 System/Commands/tinker/Libraries/crt0 OBJ
-	@$(MKVOL) add $(DISK) $(TINKER_LIBS)/libgs System/Commands/tinker/Libraries/libgs LIB
 	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/crt0
-	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/libgs
-	@$(MKVOL) add $(DISK) $(TINKER_LIBS)/libtinker System/Commands/tinker/Libraries/libtinker LIB
-	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/libtinker
+	@for l in $(TINKER_ARCHIVES); do \
+	  $(MKVOL) add $(DISK) $(TINKER_LIBS)/$$l System/Commands/tinker/Libraries/$$l LIB && \
+	  $(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/$$l || exit 1; \
+	done
 	@$(MKVOL) add $(DISK) tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
 	@$(MKVOL) folder $(DISK) Libraries
-	@$(MKVOL) add $(DISK) tinker/lib/Maths.tnkl Libraries/Maths TNKL
-	@$(MKVOL) lock $(DISK) Libraries/Maths
+	@for l in Maths Toolbox; do \
+	  $(MKVOL) add $(DISK) tinker/lib/$$l.tnkl Libraries/$$l TNKL && $(MKVOL) lock $(DISK) Libraries/$$l || exit 1; \
+	done
 	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/Tinker
 	@$(MKVOL) delete $(DISK) System/Commands/defrag 2>/dev/null || true
 	@# The system's own apps live in System/Utilities (Paul's choice, 6 Dec
@@ -996,7 +1001,7 @@ TINKER_CHECK = -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/t
 # The deepest a value may go: TK_MAX_DEPTH less one level for the value itself.
 TK_MAX_DEPTH_LEFT = $(shell expr $$(sed -n 's/^\#define TK_MAX_DEPTH //p' tinker/parse.h) - 1)
 TINKER_HOSTCC = $(HOSTCC) -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -Icommon/include
-test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker
+test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_PACKAGE_LIBS)
 	@mkdir -p $(TINKER_TEST)
 	$(TINKER_HOSTCC) tinker/tests/a64_list.c tinker/a64.c -o $(TINKER_TEST)/a64_list
 	cd $(TINKER_TEST) && ./a64_list && python3 $(CURDIR)/tinker/tests/a64_check.py $(CC) $(OBJCOPY)
@@ -1027,11 +1032,12 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(T
 	$(TINKER_HOSTCC) -Itinker tinker/tests/tkcheck.c $(TINKER_PARSER) -o $(TINKER_TEST)/tkcheck
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Tinker.tnkl
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Maths.tnkl
+	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Toolbox.tnkl
 	@for f in tinker/tests/check/*.tnkr; do \
 	  if [ -f $${f%.*}.types ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) -types $$f | diff -u $${f%.*}.types - || exit 1; fi; \
 	  if [ -f $${f%.*}.out ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) $$f | diff -u $${f%.*}.out - || exit 1; fi; \
 	done; echo "tkcheck: every test file gives the types and messages it should"
-	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl tinker/tests/run/*.tnkl tinker/lib/Maths.tnkl $(TINKER_TEST)/libs/
+	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl tinker/tests/run/*.tnkl tinker/lib/Maths.tnkl tinker/lib/Toolbox.tnkl $(TINKER_TEST)/libs/
 	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 -check $(CURDIR)/tinker/lib/Tinker.tnkl libs \
 	  $(wildcard $(CURDIR)/tinker/tests/check/*.tnkr) $(wildcard $(CURDIR)/tinker/tests/run/*.tnkr) \
 	  $(CURDIR)/tinker/tests/parse/taste.tnkr

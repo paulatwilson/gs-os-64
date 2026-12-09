@@ -1082,7 +1082,14 @@ static struct tk_node *parse_typedef(struct parser *p)
 {
     struct tk_node *n = node(p, N_TYPEDEF);
     advance(p);
-    if (take_name(p, n, false) && expect(p, TK_ASSIGN, "")) {
+    if (take_name(p, n, false) && at(p, TK_SEMI)) {
+        /* No shape: made in C, as a function without { } is (type Window;). */
+        if (!p->library)
+            report(p, p->t.line, p->t.col, "a type without = is made in C, so it can only go in a "
+                   "Tinkle file (TNKL)");
+        n->external = true;
+        advance(p);
+    } else if (!p->quiet && expect(p, TK_ASSIGN, "")) {
         n->a = parse_type(p);
         expect(p, TK_SEMI, "");
     }

@@ -389,7 +389,9 @@ and the Toolbox for windowed programs.
   errors as values with `try`, `readFile`, `writeFile`, `input`, `args`,
   `int("42")`, and
   printing (`print` takes any string, number or bool), and `import { sqrt } from "Maths";` for maths (a Tinkle file
-  in `/Libraries`). A program that goes wrong (overflow, dividing by zero,
+  in `/Libraries`). Windows too: `import { newWindow, newButton, onClick, run } from "Toolbox";`
+  gives a window with buttons and labels, the same program in text or on the desktop, and a
+  click handler that gives back an error shows it in an alert. A program that goes wrong (overflow, dividing by zero,
   a decimal too big) stops with its file and line, in the system log too.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it, with `name = value`
@@ -719,7 +721,7 @@ On the disk:
                                   (System Settings, Defrag)
 /Main Drive/System/Icons/         the standard icons (SVG): folders, drives, Bin, documents
 /Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC; games in Apps/Games (Solitaire)
-/Main Drive/Libraries/            Tinkle files for every Tinker program: Maths
+/Main Drive/Libraries/            Tinkle files for every Tinker program: Maths, Toolbox
 ```
 
 ## Writing your own program

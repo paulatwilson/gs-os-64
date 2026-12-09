@@ -2,8 +2,8 @@
  * License version 2 (NOTICES.md), as it is built on NetSurf.
  *
  * Beagle's window: a Toolbox window whose painter draws the page, with a
- * scroll bar of Beagle's own down the right (a painter's window has no
- * Toolbox controls). The address is typed into the Open Location dialog.
+ * toolbar and scroll bar of Beagle's own (a painter's window has no
+ * Toolbox controls). The address is typed into the toolbar's pill.
  *
  * Keys go to the page first (into a form's text box, say); those it
  * doesn't want scroll it. A click on a link follows it. */
@@ -13,6 +13,8 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
+#include <libwapcaplet/libwapcaplet.h>
 
 #include "utils/nsurl.h"
 #include "utils/messages.h"
@@ -40,14 +42,360 @@ struct gui_window {
 };
 
 static struct gui_window *only;     /* one window for now */
-static tb_window *dialog;
-static tb_control *address;
 static int open_item, reload_item, back_item, forward_item, stop_item, quit_item;
 static bool quitting;
 
 bool beagle_quitting(void)
 {
     return quitting;
+}
+
+/* ---- The toolbar ----
+ *
+ * A slim dark bar: round Back, Forward and Reload buttons, then the
+ * address pill. Click the pill (or Cmd-L) to type an address. While a
+ * page loads, Reload becomes Stop and a trail of paw prints walks along
+ * the bottom of the pill: Beagle sniffing it out. Under the bar, the
+ * Apple II's six colours as a hairline. */
+
+#define TOP       46.0f      /* the toolbar's height, in points */
+#define BTN_R     14.0f      /* a button's radius */
+#define PILL_X    (16 + 3 * 34 + 8)
+#define TEXT_SIZE 13.0f
+
+#define C_BAR     INK_HEX(0x1c1d2b)
+#define C_BTN     INK_HEX(0x2a2c3e)
+#define C_ICON    INK_HEX(0xe7e5df)
+#define C_DIM     INK_HEX(0x5c5e72)
+#define C_PILL    INK_HEX(0x2a2c3e)
+#define C_FOCUS   INK_HEX(0xf2a541)      /* beagle tan */
+#define C_TEXT    INK_HEX(0xf1f0ed)
+#define C_SOFT    INK_HEX(0x8f91a6)
+#define C_SELECT  INK_HEX(0x5a4a2e)
+
+enum { B_BACK, B_FORWARD, B_RELOAD, B_COUNT };
+
+static char edit[1024];          /* the address being typed */
+static int  edit_len, caret;
+static bool editing, all_selected;
+static bool loading;
+static int  anim_timer, anim_phase;
+static ink_path *line_path, *shape_path;
+
+static float button_x(int b)
+{
+    return 16 + BTN_R + b * 34;
+}
+
+static void stroke_line(ink_canvas *c, float w, ink_colour colour)
+{
+    ink_clear_path(shape_path);
+    ink_stroke(shape_path, line_path, w, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+    ink_fill_path(c, shape_path, colour);
+}
+
+static void draw_button(ink_canvas *c, int b, bool enabled)
+{
+    float cx = button_x(b), cy = TOP / 2;
+    ink_colour ic = enabled ? C_ICON : C_DIM;
+    ink_circle(c, cx, cy, BTN_R, C_BTN);
+    ink_clear_path(line_path);
+    switch (b) {
+    case B_BACK:
+        ink_move_to(line_path, cx + 2, cy - 5);
+        ink_line_to(line_path, cx - 3, cy);
+        ink_line_to(line_path, cx + 2, cy + 5);
+        stroke_line(c, 2.2f, ic);
+        break;
+    case B_FORWARD:
+        ink_move_to(line_path, cx - 2, cy - 5);
+        ink_line_to(line_path, cx + 3, cy);
+        ink_line_to(line_path, cx - 2, cy + 5);
+        stroke_line(c, 2.2f, ic);
+        break;
+    case B_RELOAD:
+        if (loading) {                       /* Stop: a cross */
+            ink_move_to(line_path, cx - 4, cy - 4);
+            ink_line_to(line_path, cx + 4, cy + 4);
+            ink_move_to(line_path, cx + 4, cy - 4);
+            ink_line_to(line_path, cx - 4, cy + 4);
+            stroke_line(c, 2.2f, ic);
+        } else {                             /* Reload: a circling arrow */
+            ink_arc(line_path, cx, cy, 5.5f, -1.2f, 4.2f);
+            stroke_line(c, 2.0f, ic);
+            float ax = cx + 5.5f * cosf(-1.2f), ay = cy + 5.5f * sinf(-1.2f);
+            ink_clear_path(line_path);
+            ink_move_to(line_path, ax - 4, ay - 2);
+            ink_line_to(line_path, ax + 1, ay);
+            ink_line_to(line_path, ax - 1, ay + 4.5f);
+            stroke_line(c, 2.0f, ic);
+        }
+        break;
+    }
+}
+
+/* A padlock, for a secure page. */
+static void draw_lock(ink_canvas *c, float x, float cy, ink_colour colour)
+{
+    ink_round_rect(c, x, cy - 1, 9, 7, 1.5f, colour);
+    ink_clear_path(line_path);
+    ink_arc(line_path, x + 4.5f, cy - 1, 3, 3.14159f, 6.28318f);
+    stroke_line(c, 1.6f, colour);
+}
+
+/* One paw print, centred on x, y. */
+static void draw_paw(ink_canvas *c, float x, float y, float s, ink_colour colour)
+{
+    ink_circle(c, x, y + 1.2f * s, 1.6f * s, colour);
+    ink_circle(c, x - 1.9f * s, y - 0.9f * s, 0.75f * s, colour);
+    ink_circle(c, x,            y - 1.7f * s, 0.75f * s, colour);
+    ink_circle(c, x + 1.9f * s, y - 0.9f * s, 0.75f * s, colour);
+}
+
+static float text_w(const char *s, int n)
+{
+    char tmp[1024];
+    if (n > (int)sizeof tmp - 1)
+        n = sizeof tmp - 1;
+    memcpy(tmp, s, n);
+    tmp[n] = 0;
+    return ink_text_width(beagle_ui_font(), TEXT_SIZE, tmp);
+}
+
+/* What the pill shows when not typing: the host (and a lock for https). */
+static const char *shown_host(struct gui_window *g, bool *secure, char *buf, int size)
+{
+    *secure = false;
+    nsurl *now = g->bw ? browser_window_access_url(g->bw) : NULL;
+    if (!now)
+        return "Search or type an address";
+    lwc_string *scheme = nsurl_get_component(now, NSURL_SCHEME);
+    lwc_string *host = nsurl_get_component(now, NSURL_HOST);
+    if (scheme) {
+        *secure = strcmp(lwc_string_data(scheme), "https") == 0;
+        lwc_string_unref(scheme);
+    }
+    if (host) {
+        const char *h = lwc_string_data(host);
+        if (strncmp(h, "www.", 4) == 0)
+            h += 4;
+        snprintf(buf, size, "%s", h);
+        lwc_string_unref(host);
+        return buf;
+    }
+    snprintf(buf, size, "%s", nsurl_access(now));
+    return buf;
+}
+
+static void paint_bar(ink_canvas *c, struct gui_window *g, float w)
+{
+    if (!line_path) {
+        line_path = ink_new_path();
+        shape_path = ink_new_path();
+    }
+    ink_font *f = beagle_ui_font();
+    ink_rect(c, 0, 0, w, TOP, C_BAR);
+
+    /* The Apple II hairline along the bottom. */
+    static const u32 stripe[6] = { 0x61bb46, 0xfdb827, 0xf5821f, 0xe03a3e, 0x963d97, 0x009ddc };
+    for (int i = 0; i < 6; i++)
+        ink_rect(c, w * i / 6, TOP - 2, w / 6 + 1, 2, INK_HEX(stripe[i]));
+
+    draw_button(c, B_BACK, g->bw && browser_window_back_available(g->bw));
+    draw_button(c, B_FORWARD, g->bw && browser_window_forward_available(g->bw));
+    draw_button(c, B_RELOAD, g->bw != NULL);
+
+    /* The pill. */
+    float px = PILL_X, pw = w - PILL_X - 16, ph = 30, py = (TOP - 2 - ph) / 2;
+    if (pw < 60)
+        pw = 60;
+    if (editing)
+        ink_round_rect(c, px - 2, py - 2, pw + 4, ph + 4, ph / 2 + 2, C_FOCUS);
+    ink_round_rect(c, px, py, pw, ph, ph / 2, C_PILL);
+
+    float asc, desc, gap;
+    ink_font_metrics(f, TEXT_SIZE, &asc, &desc, &gap);
+    float base = py + ph / 2 + (asc - desc) / 2 - 1;
+    float tx = px + 16, room = pw - 32;
+
+    if (editing) {
+        /* Scroll the text so the caret shows. */
+        int from = 0;
+        while (from < caret && text_w(edit + from, caret - from) > room)
+            from++;
+        int to = from;
+        while (to < edit_len && text_w(edit + from, to + 1 - from) <= room)
+            to++;
+        char vis[1024];
+        memcpy(vis, edit + from, to - from);
+        vis[to - from] = 0;
+        if (all_selected && edit_len)
+            ink_round_rect(c, tx - 2, py + 6, ink_text_width(f, TEXT_SIZE, vis) + 4, ph - 12, 3, C_SELECT);
+        ink_text(c, f, TEXT_SIZE, tx, base, vis, C_TEXT);
+        if (!all_selected) {
+            float cx = tx + text_w(edit + from, caret - from);
+            ink_rect(c, cx, py + 7, 1.5f, ph - 14, C_FOCUS);
+        }
+    } else {
+        bool secure;
+        char buf[300];
+        const char *s = shown_host(g, &secure, buf, sizeof buf);
+        bool placeholder = !g->bw || !browser_window_access_url(g->bw);
+        if (secure) {
+            draw_lock(c, tx, py + ph / 2 - 2, C_SOFT);
+            tx += 15;
+        }
+        float sw = ink_text_width(f, TEXT_SIZE, s);
+        float x = placeholder ? tx : px + (pw - sw) / 2;    /* the host, centred */
+        if (x < tx)
+            x = tx;
+        ink_text(c, f, TEXT_SIZE, x, base, s, placeholder ? C_SOFT : C_TEXT);
+    }
+
+    /* Loading: paw prints walk along the pill's foot, left, right, left... */
+    if (loading) {
+        int steps = (int)((pw - 40) / 14);
+        for (int i = 0; i < 4; i++) {
+            int at = anim_phase - i;
+            if (at < 0)
+                continue;
+            at %= steps;
+            float x = px + 22 + at * 14;
+            float y = py + ph - 5 + ((anim_phase - i) % 2 ? -2.5f : 0);
+            u32 fade[4] = { 0xf2a541, 0xb37d3a, 0x7a5834, 0x4a3a30 };
+            draw_paw(c, x, y, 1.1f, INK_HEX(fade[i]));
+        }
+    }
+}
+
+static void redraw_bar(struct gui_window *g)
+{
+    tb_redraw_part(g->tb, 0, 0, (int)((g->width + BAR) * g->dots + 1), (int)(TOP * g->dots + 1));
+}
+
+static void set_loading(struct gui_window *g, bool on)
+{
+    if (on == loading)
+        return;
+    loading = on;
+    if (on) {
+        anim_phase = 0;
+        anim_timer = tb_set_timer(140, true);
+    } else if (anim_timer) {
+        tb_stop_timer(anim_timer);
+        anim_timer = 0;
+    }
+    redraw_bar(g);
+}
+
+static void start_editing(struct gui_window *g)
+{
+    nsurl *now = g->bw ? browser_window_access_url(g->bw) : NULL;
+    snprintf(edit, sizeof edit, "%s", now ? nsurl_access(now) : "");
+    edit_len = caret = (int)strlen(edit);
+    editing = true;
+    all_selected = edit_len > 0;
+    redraw_bar(g);
+}
+
+static void stop_editing(struct gui_window *g)
+{
+    if (!editing)
+        return;
+    editing = false;
+    redraw_bar(g);
+}
+
+/* A key while typing an address. */
+static void edit_key(struct gui_window *g, int key)
+{
+    int base = GS_KEY_BASE(key);
+    if (base == GS_KEY_RETURN) {
+        stop_editing(g);
+        if (edit_len)
+            beagle_open_url(edit);
+        return;
+    }
+    if (base == GS_KEY_ESCAPE) {
+        stop_editing(g);
+        return;
+    }
+    if (all_selected && (base == GS_KEY_BACKSPACE || base == GS_KEY_DELETE ||
+                         (base >= 32 && base < 0x100 && !(key & GS_KEY_CTRL)))) {
+        edit_len = caret = 0;
+        edit[0] = 0;
+        all_selected = false;
+        if (base == GS_KEY_BACKSPACE || base == GS_KEY_DELETE) {
+            redraw_bar(g);
+            return;
+        }
+    }
+    switch (base) {
+    case GS_KEY_LEFT:
+        if (all_selected) caret = 0; else if (caret > 0) caret--;
+        break;
+    case GS_KEY_RIGHT:
+        if (!all_selected && caret < edit_len) caret++;
+        break;
+    case GS_KEY_HOME: caret = 0; break;
+    case GS_KEY_END:  caret = edit_len; break;
+    case GS_KEY_BACKSPACE:
+        if (caret > 0) {
+            memmove(edit + caret - 1, edit + caret, edit_len - caret + 1);
+            caret--;
+            edit_len--;
+        }
+        break;
+    case GS_KEY_DELETE:
+        if (caret < edit_len) {
+            memmove(edit + caret, edit + caret + 1, edit_len - caret);
+            edit_len--;
+        }
+        break;
+    default:
+        if (base >= 32 && base < 0x100 && !(key & GS_KEY_CTRL) && edit_len < (int)sizeof edit - 1) {
+            memmove(edit + caret + 1, edit + caret, edit_len - caret + 1);
+            edit[caret++] = (char)base;
+            edit_len++;
+        }
+        break;
+    }
+    all_selected = false;
+    redraw_bar(g);
+}
+
+/* A click in the toolbar. */
+static void bar_click(struct gui_window *g, int x, int y)
+{
+    for (int b = 0; b < B_COUNT; b++) {
+        float dx = x - button_x(b), dy = y - TOP / 2;
+        if (dx * dx + dy * dy > (BTN_R + 2) * (BTN_R + 2))
+            continue;
+        stop_editing(g);
+        if (!g->bw)
+            return;
+        if (b == B_BACK && browser_window_back_available(g->bw))
+            browser_window_history_back(g->bw, false);
+        else if (b == B_FORWARD && browser_window_forward_available(g->bw))
+            browser_window_history_forward(g->bw, false);
+        else if (b == B_RELOAD) {
+            if (loading)
+                browser_window_stop(g->bw);
+            else
+                browser_window_reload(g->bw, false);
+        }
+        return;
+    }
+    if (x >= PILL_X) {
+        if (!editing)
+            start_editing(g);
+        else if (all_selected) {
+            all_selected = false;
+            redraw_bar(g);
+        }
+    } else {
+        stop_editing(g);
+    }
 }
 
 /* ---- Sizes and scrolling ---- */
@@ -106,9 +454,9 @@ static void paint(ink_canvas *c)
         return;
     float w = ink_width(c), h = ink_height(c);
     g->dots = ink_dots(c);
-    if (w - BAR != g->width || h != g->height) {
+    if (w - BAR != g->width || h - TOP != g->height) {
         g->width = w - BAR;
-        g->height = h;
+        g->height = h - TOP;
         if (g->bw)
             browser_window_schedule_reformat(g->bw);
     }
@@ -117,7 +465,7 @@ static void paint(ink_canvas *c)
     int px, py, pw, ph;
     tb_painting_part(&px, &py, &pw, &ph);
     struct rect clip = {
-        .x0 = (int)(px / g->dots), .y0 = (int)(py / g->dots),
+        .x0 = (int)(px / g->dots), .y0 = (int)(py / g->dots) < (int)TOP ? (int)TOP : (int)(py / g->dots),
         .x1 = (int)((px + pw) / g->dots + 1), .y1 = (int)((py + ph) / g->dots + 1),
     };
     if (clip.x1 > (int)g->width)
@@ -131,17 +479,19 @@ static void paint(ink_canvas *c)
     };
     if (clip.x1 > clip.x0 && clip.y1 > clip.y0) {
         if (!g->bw || !browser_window_redraw_ready(g->bw) ||
-            !browser_window_redraw(g->bw, -g->sx, -g->sy, &clip, &ctx))
+            !browser_window_redraw(g->bw, -g->sx, (int)TOP - g->sy, &clip, &ctx))
             ink_rect(c, clip.x0, clip.y0, clip.x1 - clip.x0, clip.y1 - clip.y0, INK_HEX(0xffffff));
     }
     beagle_plot_end();
 
-    /* The scroll bar. */
+    /* The scroll bar: a slim rounded thumb on a light track. */
     float top, size;
     thumb(g, &top, &size);
-    ink_rect(c, g->width, 0, BAR, h, INK_HEX(0xeeeeee));
-    ink_rect(c, g->width, 0, 1, h, INK_HEX(0xcccccc));
-    ink_round_rect(c, g->width + 3, top + 2, BAR - 5, size - 4, (BAR - 5) / 2, INK_HEX(0x999999));
+    ink_rect(c, g->width, TOP, BAR, h - TOP, INK_HEX(0xf4f4f7));
+    ink_round_rect(c, g->width + 3, TOP + top + 3, BAR - 6, size - 6, (BAR - 6) / 2, INK_HEX(0xb4b6c4));
+
+    if (py < (int)(TOP * g->dots) + 1)
+        paint_bar(c, g, w);
 }
 
 /* ---- NetSurf's window calls ---- */
@@ -196,8 +546,10 @@ static nserror invalidate(struct gui_window *g, const struct rect *r)
         tb_redraw_window(g->tb);
         return NSERROR_OK;
     }
-    int x0 = (int)((r->x0 - g->sx) * g->dots), y0 = (int)((r->y0 - g->sy) * g->dots);
-    int x1 = (int)((r->x1 - g->sx) * g->dots + 1), y1 = (int)((r->y1 - g->sy) * g->dots + 1);
+    int x0 = (int)((r->x0 - g->sx) * g->dots), y0 = (int)((r->y0 - g->sy + TOP) * g->dots);
+    int x1 = (int)((r->x1 - g->sx) * g->dots + 1), y1 = (int)((r->y1 - g->sy + TOP) * g->dots + 1);
+    if (y0 < (int)(TOP * g->dots))
+        y0 = (int)(TOP * g->dots);
     if (x1 > x0 && y1 > y0)
         tb_redraw_part(g->tb, x0, y0, x1 - x0, y1 - y0);
     return NSERROR_OK;
@@ -236,9 +588,10 @@ static nserror event(struct gui_window *g, enum gui_window_event ev)
         tb_redraw_window(g->tb);
         break;
     case GW_EVENT_START_THROBBER:
-        tb_set_info(g->tb, "Loading...");
+        set_loading(g, true);
         break;
     case GW_EVENT_STOP_THROBBER:
+        set_loading(g, false);
         tb_set_info(g->tb, "");
         break;
     default:
@@ -254,8 +607,9 @@ static void set_title(struct gui_window *g, const char *title)
 
 static nserror set_url(struct gui_window *g, struct nsurl *url)
 {
-    (void)g;
     (void)url;
+    if (!editing)
+        redraw_bar(g);
     return NSERROR_OK;
 }
 
@@ -326,20 +680,7 @@ void beagle_open_url(const char *text)
 
 static void open_location(struct gui_window *g)
 {
-    if (!dialog) {
-        dialog = tb_new_dialog("Open Location", 1, 56);
-        address = tb_new_field(dialog, 0, 0, 56, "https://");
-        tb_new_button(dialog, TB_BUTTON_ROW, 0, "Cancel", 0);
-        tb_new_button(dialog, TB_BUTTON_ROW, 0, "Open", TB_BUTTON_DEFAULT);
-    }
-    nsurl *now = g->bw ? browser_window_access_url(g->bw) : NULL;
-    tb_set_text(address, now ? nsurl_access(now) : "https://");
-    tb_focus(address);
-    if (tb_run_dialog(dialog) == 1) {
-        char url[1024];
-        tb_get_text(address, url, sizeof url);
-        beagle_open_url(url);
-    }
+    start_editing(g);
 }
 
 /* A key for the page, as NetSurf names it; 0 for none. */
@@ -400,32 +741,38 @@ static void bar_to(struct gui_window *g, int y)
 
 static void mouse(struct gui_window *g, const tb_event *e)
 {
+    if (e->how == TB_MOUSE_DOWN && e->y < TOP) {
+        bar_click(g, e->x, (int)e->y);
+        return;
+    }
+    if (e->how == TB_MOUSE_DOWN)
+        stop_editing(g);
     if (e->how == TB_MOUSE_DOWN && e->x >= g->width) {
         g->dragging_bar = true;
-        bar_to(g, e->y);
+        bar_to(g, e->y - (int)TOP);
         return;
     }
     if (g->dragging_bar) {
-        bar_to(g, e->y);
+        bar_to(g, e->y - (int)TOP);
         if (e->how == TB_MOUSE_UP)
             g->dragging_bar = false;
         return;
     }
     if (!g->bw)
         return;
-    int x = e->x + g->sx, y = e->y + g->sy;
+    int x = e->x + g->sx, y = e->y - (int)TOP + g->sy;
     switch (e->how) {
     case TB_MOUSE_DOWN:
         g->pressed = true;
         g->dragged = false;
         g->press_x = e->x;
-        g->press_y = e->y;
+        g->press_y = e->y - (int)TOP;
         browser_window_mouse_click(g->bw, BROWSER_MOUSE_PRESS_1, x, y);
         break;
     case TB_MOUSE_MOVED:
         if (!g->pressed)
             break;
-        if (!g->dragged && (abs(e->x - g->press_x) > 4 || abs(e->y - g->press_y) > 4)) {
+        if (!g->dragged && (abs(e->x - g->press_x) > 4 || abs(e->y - (int)TOP - g->press_y) > 4)) {
             g->dragged = true;
             browser_window_mouse_click(g->bw, BROWSER_MOUSE_DRAG_1, g->press_x + g->sx, g->press_y + g->sy);
         }
@@ -467,7 +814,17 @@ bool beagle_window_event(void *p)
         else if (e->item == forward_item && g->bw && browser_window_forward_available(g->bw))
             browser_window_history_forward(g->bw, false);
         return true;
+    case TB_EVENT_TIMER:
+        if (e->timer != anim_timer)
+            return false;
+        anim_phase++;
+        redraw_bar(g);
+        return true;
     case TB_EVENT_KEY: {
+        if (editing) {
+            edit_key(g, e->key);
+            return true;
+        }
         uint32_t k = ns_key(e->key);
         if (!(k && g->bw && browser_window_key_press(g->bw, k)))
             scroll_key(g, e->key);

@@ -126,9 +126,7 @@ struct tk_string *tk_rt_string_error(struct tk_string *err)
 
 void tk_rt_stop_error(struct tk_string *err)
 {
-    gs_log_printf(GS_LOG_WARNING, "%s, line %ld: stopped: %.*s\n", tk_rt_where.file, (long)tk_rt_where.line,
-                  (int)err->len, err->bytes);
-    gs_exit(1);
+    tk_rt_stopped(tk_rt_where.file, tk_rt_where.line, err->bytes, (usize)err->len);
 }
 
 /* int("42") and float("1.5"): the text read as a number, spaces around it

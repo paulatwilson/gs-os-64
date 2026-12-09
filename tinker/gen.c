@@ -236,6 +236,15 @@ static bool gives_text(const struct tk_node *input)
     return k == T_STRING || k == T_TEXT || k == T_PRINTABLE;
 }
 
+static bool counted(enum tk_type_kind k);
+
+/* An input of a function made in C that's handed a counted value, which C
+ * borrows: a string (or text made for a printable), a function, a list... */
+static bool borrowed(const struct tk_node *input)
+{
+    return gives_text(input) || counted(kind(input->type));
+}
+
 static bool is_number(enum tk_type_kind k)
 {
     return k == T_INT || k == T_FLOAT;
@@ -254,7 +263,7 @@ static bool keepable(struct tk_type *t, int depth)
 {
     enum tk_type_kind k = kind(t);
     if (k == T_INT || k == T_FLOAT || k == T_BOOL || k == T_STRING || k == T_TEXT || k == T_FUNCTION ||
-        k == T_ERROR || k == T_BOXED)
+        k == T_ERROR || k == T_BOXED || k == T_HANDLE)
         return true;
     if (depth >= 64)
         return false;
@@ -927,7 +936,8 @@ static void binary(struct gen *g, struct tk_node *n)
         }
         return;
     }
-    bool whole = (ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL) && n->op != TK_SLASH;
+    bool whole = ((ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL) && n->op != TK_SLASH) ||
+                 (ka == T_HANDLE && kb == T_HANDLE);            /* the same window: the same pointer */
     bool decimal = is_number(ka) && is_number(kb) && !whole;    /* a float on either side, or / */
     bool text = is_text(ka) && is_text(kb);
     bool lists = ((ka == T_LIST && kb == T_LIST) || (ka == T_RECORD && kb == T_RECORD)) &&
@@ -1315,10 +1325,6 @@ static void call(struct gen *g, struct tk_node *n)
     }
     for (usize i = 0; i < n->count; i++) {
         enum tk_type_kind k = kind_of(n->items[i]);
-        if (fn->external && kind(fn->items[i]->type) == T_FUNCTION) {
-            later(g, n->items[i], "handing a function to one made in C isn't made yet");
-            return;
-        }
         value(g, n->items[i]);
         if (kind(fn->items[i]->type) == T_PRINTABLE)
             to_text(g, k, n->items[i]);         /* handed over as its text */
@@ -1354,17 +1360,18 @@ static void call(struct gen *g, struct tk_node *n)
     } else {
         a64_bl(a, (int)fn->slot);
     }
-    /* C's strings are given up after the call; a Tinker function has
-     * taken its own over. */
+    /* C borrows what it's handed: its strings, functions and other counted
+     * values are given up after the call (C keeps its own reference to any
+     * it holds on to). A Tinker function has taken its own over. */
     bool strings = false;
     for (usize i = 0; fn->external && i < n->count; i++)
-        strings |= gives_text(fn->items[i]);
+        strings |= borrowed(fn->items[i]);
     if (strings) {
         usize results = fn->more_count;         /* kept while the strings are given up */
         for (usize r = 0; r < results; r++)
             push(g, (int)r);
         for (usize i = 0; i < n->count; i++) {
-            if (gives_text(fn->items[i])) {
+            if (borrowed(fn->items[i])) {
                 a64_ldr(a, A64_X0, A64_SP, (i64)(n->count - 1 - i + results) * 16);
                 call_c(g, n, "tk_rt_release");
             }
@@ -2032,6 +2039,7 @@ static void function(struct gen *g, struct tk_node *fn)
         }
     }
     block(g, fn->b);
+    a64_mov_imm(&g->a, A64_X0, 0);              /* reaching the end: no result, or none for an error */
     end(g);
     g->top = top;
     g->fn = NULL;

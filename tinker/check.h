@@ -34,6 +34,9 @@ enum tk_type_kind {
     T_FUNCTION,     /* fields: the inputs (names and types); items: the outputs */
     T_PRINTABLE,    /* an input of a function made in C: a string, int, float or bool,
                      * handed over as its text, as string() makes it (print) */
+    T_HANDLE,       /* a type made in C (type Window; in a Tinkle file): text its
+                     * name. Underneath, a pointer C made, never looked inside;
+                     * each declaration is its own type, fitting only itself */
     T_BOXED,        /* never made by the checker: how the code maker keeps a value
                      * that may be none and is otherwise an int, float or bool
                      * (int | none), in a counted box, so none can be 0 */
@@ -47,7 +50,7 @@ struct tk_field {
 
 struct tk_type {
     enum tk_type_kind kind;
-    const char *text;           /* T_TEXT: the string; T_NAMED: the type's name */
+    const char *text;           /* T_TEXT: the string; T_NAMED, T_HANDLE: the type's name */
     usize len;
     struct tk_type *of;
     struct tk_type **items;

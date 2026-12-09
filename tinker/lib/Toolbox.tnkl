@@ -1,0 +1,30 @@
+// Toolbox: windows, buttons and labels, for programs that open windows.
+// A Tinkle file in /Libraries, so a program takes only what it imports:
+//
+//     import { newWindow, newButton, onClick, run } from "Toolbox";
+//
+// It's the GS/OS Toolbox (userland/include/toolbox.h), wrapped: each
+// function is made in C (tinker/runtime/toolbox.c). The same program runs
+// in text from a shell and in real windows on the desktop (open NAME).
+// Places and sizes are in rows and columns, as the Toolbox's are.
+
+export type Window;
+export type Button;
+export type Label;
+
+// A window, shown at once, with a close box. Closing the last window
+// ends run().
+export function newWindow(title: string, rows: int, columns: int): Window;
+
+export function newButton(window: Window, row: int, column: int, name: string): Button;
+export function newLabel(window: Window, row: int, column: int, columns: int, text: string): Label;
+export function setText(label: Label, text: string);
+
+// What to do when a button is pressed. If the handler gives back an
+// error, run() shows its words in a Stop alert.
+export function onClick(button: Button, handler: () => error);
+
+// Waits for clicks and calls their handlers, until the last window is
+// closed (or the system asks the program to quit). The program then
+// carries on below it.
+export function run();

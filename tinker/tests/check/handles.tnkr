@@ -1,0 +1,19 @@
+// Types made in C: passed around, kept in lists and records, compared,
+// never looked inside.
+import { Gadget, Knob, newGadget, newKnob } from "Gadgets";
+type Panel = {
+    gadget: Gadget;
+    knobs: Knob[];
+};
+let g = newGadget("radio");
+let k = newKnob(g);
+let panel: Panel = { gadget: g, knobs: [k, newKnob(g)] };
+let same = panel.gadget == g;
+function first(p: Panel): Knob {
+    return p.knobs[0];
+}
+let wrong: Gadget = k;
+let empty: Gadget;
+let sum = g + 1;
+let text = `${g}`;
+let size = g.length;

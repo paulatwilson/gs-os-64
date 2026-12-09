@@ -11,6 +11,22 @@ const struct tk_shape tk_rt_shape_string = { TK_SHAPE_STRING, 0 };
 const struct tk_shape tk_rt_shape_float = { TK_SHAPE_FLOAT, 0 };
 const struct tk_shape tk_rt_shape_function = { TK_SHAPE_FUNCTION, 0 };
 
+void (*tk_rt_before_stop)(void);
+
+/* The one way a program stops: whatever has the screen gives it back
+ * first (the Toolbox, while windows are open), so the words are seen; then
+ * they go on screen and into the system log (Paul's rule: real bugs stop
+ * the program with the file and line), and the program ends with 1. */
+void tk_rt_stopped(const char *file, i64 line, const char *what, usize len)
+{
+    void (*before)(void) = tk_rt_before_stop;
+    tk_rt_before_stop = NULL;           /* once, even if it stops again */
+    if (before)
+        before();
+    gs_log_printf(GS_LOG_WARNING, "%s, line %ld: stopped: %.*s\n", file, (long)line, (int)len, what);
+    gs_exit(1);
+}
+
 void tk_rt_stop(const char *file, i64 line, i64 why)
 {
     static const char *const words[] = {
@@ -22,13 +38,12 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_OUTSIDE_STRING] = "this place is outside the string",
         [TK_STOP_OUTSIDE_LIST] = "this place is outside the list",
         [TK_STOP_BELOW_ZERO] = "this count can't be below 0",
+        [TK_STOP_NO_SCREEN] = "windows can't open: another program has this shell's screen (open another "
+                              "shell with Ctrl-E)",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";
-    /* On screen and in the system log (Paul's rule: real bugs stop the
-     * program with the file and line). */
-    gs_log_printf(GS_LOG_WARNING, "%s, line %ld: stopped: %s\n", file, (long)line, what);
-    gs_exit(1);
+    tk_rt_stopped(file, line, what, strlen(what));
 }
 
 void tk_rt_stop_here(i64 why)

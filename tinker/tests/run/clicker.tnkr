@@ -1,0 +1,39 @@
+// Milestone 2: a window, buttons, a label and click handlers.
+// Not run by make test-tinker (it waits for clicks): try it in GS/OS.
+import { newWindow, newButton, newLabel, setText, onClick, run } from "Toolbox";
+
+let count = 0;
+let win = newWindow("Clicker", 10, 40);
+let add = newButton(win, 2, 2, "Add one");
+let fail = newButton(win, 2, 16, "Go wrong");
+let label = newLabel(win, 5, 2, 36, "Clicked 0 times");
+
+function addOne(): error {
+    count++;
+    setText(label, `Clicked ${count} times`);
+}
+
+onClick(add, addOne);
+onClick(fail, () => {
+    if (count < 3) {
+        return error(`Only ${count} clicks so far: try 3`);
+    }
+    setText(label, "Three or more: no error");
+});
+
+// No leaks: a new handler 300,000 times, each seeing a new 10 KB string,
+// each replacing the one before. Only the last is kept.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+for (let i = 0; i < 300000; i++) {
+    let words = chunk + `${i % 10}`;
+    onClick(add, () => {
+        count++;
+        setText(label, `Clicked ${count} times (${words.bytes} bytes seen)`);
+    });
+}
+
+run();
+print(`Closed after ${count} clicks.`);

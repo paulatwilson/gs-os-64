@@ -212,6 +212,7 @@ static void name_type(struct text_out *o, const struct tk_type *t, int depth)
         say(o, "\"", 1);
         break;
     case T_NAMED:
+    case T_HANDLE:
         say(o, t->text, t->len);
         break;
     case T_LIST:
@@ -357,6 +358,8 @@ static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up,
             if (!fits_in(rv->items[i], rw->items[i], &here, true))
                 return false;
         return true;
+    case T_HANDLE:
+        return rv == rw;
     case T_RESULTS:
         if (rv->kind != T_RESULTS || rv->count != rw->count)
             return false;
@@ -885,9 +888,15 @@ static void sign(C *c, struct module *m)
     m->state = M_SIGNED;
     struct module *was = c->mod;
     c->mod = m;
-    for (struct sym *s = m->top; s; s = s->next)
-        if (s->kind == S_TYPE)
+    for (struct sym *s = m->top; s; s = s->next) {
+        if (s->kind == S_TYPE && s->node->external) {     /* type Window; made in C */
+            s->type->of = new_type(c, T_HANDLE);
+            s->type->of->text = s->node->text;
+            s->type->of->len = s->node->len;
+        } else if (s->kind == S_TYPE) {
             s->type->of = written_type(c, s->node->a);
+        }
+    }
     for (struct sym *s = m->top; s; s = s->next)
         if (s->kind == S_TYPE && bare_loop(s->type->of, s->type, 0)) {
             fail(c, s->node, "type %s is made of itself: put it inside a list or a record", name_of(c, s->node));
@@ -1685,6 +1694,14 @@ static struct tk_type *name_value(C *c, struct tk_node *n)
 static void block(C *c, struct tk_node *n);
 static bool ends(const struct tk_node *n);
 
+/* A function may reach its end when it gives back nothing, or only an
+ * error: reaching the end then means no error (Paul's choice B, 9 Dec
+ * 2026), as giving back nothing does. */
+static bool may_end(struct tk_type **outputs, usize count)
+{
+    return count == 0 || (count == 1 && real(outputs[0])->kind == T_ERROR);
+}
+
 /* (n) => { ... }: an input with no type takes it from where the arrow is
  * going (want), as does a missing output type; with nothing there, the
  * outputs are those of its first return (Paul's choices, 9 Dec 2026). */
@@ -1730,7 +1747,7 @@ static struct tk_type *arrow(C *c, struct tk_node *n, struct tk_type *want)
     for (usize i = 0; i < n->count; i++)
         declare(c, S_VAR, n->items[i], inputs[i]);
     block(c, n->b);
-    if (s->output_count && !ends(n->b))
+    if (!may_end(s->outputs, s->output_count) && !ends(n->b))
         fail(c, n, "this arrow can reach its end without giving back %s",
              type_words(c, results(c, s->outputs, s->output_count)));
     leave(c, was);
@@ -2253,7 +2270,7 @@ static void function(C *c, struct tk_node *n)
     for (usize i = 0; i < n->count; i++)
         declare(c, S_VAR, n->items[i], s->inputs[i]);
     block(c, n->b);
-    if (s->output_count && !ends(n->b))
+    if (!may_end(s->outputs, s->output_count) && !ends(n->b))
         fail(c, n, "%s can reach its end without giving back %s", name_of(c, n),
              type_words(c, results(c, s->outputs, s->output_count)));
     leave(c, was);
