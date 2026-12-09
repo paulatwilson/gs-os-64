@@ -467,6 +467,7 @@ struct window {
     /* Full-screen (windowserver.h, ws_full_screen): its place and size
      * before, to go back to. */
     bool full_screen;
+    bool peek_copy;                      /* peek_frame's copy of the front window */
     i32  full_x, full_y;
     u32  full_w, full_h;
     bool modal;                          /* a dialog: its program's other windows wait */
@@ -1194,8 +1195,28 @@ static void bar_words(ink_canvas *c, const char *text, float x, float y, float f
  * bottom, when the program sets them. A window at the back has no
  * stripes and grey boxes, as on the IIgs. */
 static bool peeking;                     /* drawing a full-screen window's slid-down title bar */
+
+/* A title-bar box held down: its window, which box, and whether the
+ * pointer is still over it. It's shaded while held over, and acts when
+ * let go over it, as on the Mac. */
+enum { PART_NONE, PART_TITLE, PART_CLOSE, PART_ZOOM, PART_INSIDE, PART_GRIP, PART_FULL };
+static int box_pressed = -1;
+static int box_part;
+static bool box_over;
+
+/* The box shaded on this frame (or its peek copy), or PART_NONE. */
+static int shaded_box(const struct window *w)
+{
+    if (box_pressed < 0 || !box_over)
+        return PART_NONE;
+    const struct window *p = &windows[box_pressed];
+    if (w == p || (w->peek_copy && box_pressed == front && p->full_screen))
+        return box_part;
+    return PART_NONE;
+}
 static bool bar_hidden(void);
 static void draw_peek(ink_canvas *c, float ox, float oy);
+static void draw_closing(ink_canvas *c, float ox, float oy);
 static void peek_end(void);
 static void peek_check(void);
 
@@ -1254,11 +1275,17 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     ink_colour red = is_front ? ink_rainbow[3] : DIM_BOX, green = is_front ? ink_rainbow[0] : DIM_BOX;
     ink_colour blue = is_front ? ink_rainbow[5] : DIM_BOX;
     if (is_front) {
-        ink_round_rect(c, cx, by, BOX, BOX, 1, tint(red, TITLE_BAR));
+        /* Held down: a stronger tint inside. */
+        int held = shaded_box(w);
+        ink_colour rf = tint(red, TITLE_BAR), bf = tint(blue, TITLE_BAR), gf = tint(green, TITLE_BAR);
+        if (held == PART_CLOSE) rf = tint(red, tint(red, rf));
+        if (held == PART_FULL)  bf = tint(blue, tint(blue, bf));
+        if (held == PART_ZOOM)  gf = tint(green, tint(green, gf));
+        ink_round_rect(c, cx, by, BOX, BOX, 1, rf);
         if (resizable(w)) {
-            ink_round_rect(c, fx, by, BOX, BOX, 1, tint(blue, TITLE_BAR));
+            ink_round_rect(c, fx, by, BOX, BOX, 1, bf);
             if (!peeking)
-                ink_round_rect(c, zx, by, BOX, BOX, 1, tint(green, TITLE_BAR));
+                ink_round_rect(c, zx, by, BOX, BOX, 1, gf);
         }
     }
     ring(c, cx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, red);
@@ -1621,6 +1648,7 @@ static void paint(void)
                 ring(&c, w->x / (float)s - ox, w->y / (float)s - oy, frame_w(w) / (float)s,
                      frame_h(w) / (float)s, CORNER, 0.8f, EDGE);
         }
+        draw_closing(&c, ox, oy);
         draw_peek(&c, ox, oy);
         if (!bar_hidden())
             draw_bar(&c, ox, oy, (float)screen.width / s);
@@ -1928,11 +1956,11 @@ static u32 resize_w, resize_h;           /* and the inside's size */
 static int dragging = -1;                /* the window whose title bar is held */
 static i32 drag_dx, drag_dy;
 static int captured = -1;                /* the window a press inside went to, until let go */
-static int close_pressed = -1;           /* close box pressed, acts when let go over it */
 static int info_pressed = -1, info_press_part;   /* an info bar part pressed: the same */
 
 static void drag_window_gone(int i);
 static void update_shape(void);
+static void closing_start(const struct window *w);
 
 static void remove_window(int i)
 {
@@ -1943,11 +1971,13 @@ static void remove_window(int i)
     if (resizing == i) resizing = -1;            /* nothing held on a window that's gone */
     if (dragging == i) dragging = -1;
     if (captured == i) captured = -1;
-    if (close_pressed == i) close_pressed = -1;
+    if (box_pressed == i) box_pressed = -1;
     if (info_pressed == i) info_pressed = -1;
     if (hover_info_win == i) hover_info_win = -1;
-    if (w->shown >= 0)
+    if (w->shown >= 0) {
         damage_window(w);
+        closing_start(w);                        /* a quick shrink to nothing */
+    }
     if (open_owner == i)
         close_menus();
     free_bar(w->bar);
@@ -2285,7 +2315,6 @@ static void end_desktop(void)
 
 /* ---- The pointer on the desktop ---- */
 
-enum { PART_NONE, PART_TITLE, PART_CLOSE, PART_ZOOM, PART_INSIDE, PART_GRIP, PART_FULL };
 
 /* A full-screen window in front hides the bar, until the system key and
  * Space opens it (question 103). */
@@ -2318,6 +2347,7 @@ static struct window peek_frame(void)
 {
     struct window t = windows[front];
     t.full_screen = false;
+    t.peek_copy = true;
     t.x = t.y = 0;
     t.w = screen.width;
     t.info[0] = t.keys[0] = '\0';
@@ -2341,6 +2371,66 @@ static void draw_peek(ink_canvas *c, float ox, float oy)
 static void peek_damage(void)
 {
     damage(0, 0, (i32)screen.width, pts(TITLE_H));
+}
+
+/* A window closing: its frame shrinks to nothing at its middle, in
+ * CLOSE_MS, as a dark rounded box with an edge. Its place in dots. */
+#define CLOSE_MS 160
+static bool closing;
+static i32 closing_x, closing_y, closing_w, closing_h;
+static u64 closing_at;
+
+static void closing_start(const struct window *w)
+{
+    if (!desktop || w->desktop_layer || w->full_screen)
+        return;
+    if (closing)
+        damage(closing_x, closing_y, closing_w, closing_h);   /* the last one, gone */
+    closing = true;
+    closing_x = w->x;
+    closing_y = w->y;
+    closing_w = frame_w(w);
+    closing_h = frame_h(w);
+    closing_at = gs_uptime();
+}
+
+static void draw_closing(ink_canvas *c, float ox, float oy)
+{
+    if (!closing)
+        return;
+    float k = (float)(gs_uptime() - closing_at) / CLOSE_MS;
+    if (k >= 1.0f)
+        return;
+    float e = 1.0f - k * (2.0f - k);     /* quick, then gentle */
+    float s = (float)scale();
+    float w = closing_w / s * e, h = closing_h / s * e;
+    float x = (closing_x + closing_w / 2.0f) / s - w / 2 - ox;
+    float y = (closing_y + closing_h / 2.0f) / s - h / 2 - oy;
+    if (w < 2 || h < 2)
+        return;
+    float r = CORNER * e;
+    if (r > w / 2) r = w / 2;
+    if (r > h / 2) r = h / 2;
+    ink_round_rect(c, x, y, w, h, r, TITLE_BAR);
+    ring(c, x, y, w, h, r, 1.0f, EDGE);
+}
+
+/* A frame of it. */
+static void closing_step(void)
+{
+    if (!closing)
+        return;
+    if (gs_uptime() - closing_at >= CLOSE_MS)
+        closing = false;
+    damage(closing_x, closing_y, closing_w, closing_h);
+}
+
+/* A held box's window drawn again, and the slid-down bar if it shows. */
+static void box_damage(int i)
+{
+    damage_window(&windows[i]);
+    if (windows[i].full_screen && peek_k > 0.0f)
+        peek_damage();
 }
 
 /* Start it down (true) or up (false), from wherever it is now. */
@@ -3250,7 +3340,7 @@ static u32 chrome_key(const struct window *w, bool is_front)
     u32 h = 2166136261u;
 #define MIX(v) (h = (h ^ (u32)(v)) * 16777619u)
     MIX(w->w); MIX(w->h); MIX(is_front); MIX(w->alert); MIX(w->desktop_layer);
-    MIX(glow_colour); MIX(w->rules.step_w); MIX(w->rules.step_h); MIX(font != NULL);
+    MIX(glow_colour); MIX(shaded_box(w)); MIX(w->rules.step_w); MIX(w->rules.step_h); MIX(font != NULL);
     for (const char *t = w->title; *t; t++) MIX(*t);
     MIX(1);
     for (const char *t = w->info; *t; t++) MIX(*t);
@@ -3322,13 +3412,14 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
 
     /* The bar and menus: drawn again only where damaged, and while no
      * menu is open, only on the bar. */
-    bool busy = open_menu >= 0 || peek || peek_k > 0.0f;
+    bool busy = open_menu >= 0 || peek || peek_k > 0.0f || closing;
     i32 oy1 = busy || overlay_busy ? y1 : (y1 < pts(BAR_H) ? y1 : pts(BAR_H));
     overlay_busy = busy;
     if (oy1 > y0) {
         struct gs_rect r = { (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(oy1 - y0) };
         ink_canvas *c = wsgpu_overlay(&r);
         float ox = (float)x0 / s, oy = (float)y0 / s;
+        draw_closing(c, ox, oy);
         if (!bar_hidden())
             draw_bar(c, ox, oy, (float)screen.width / s);
         draw_open(c, ox, oy);
@@ -3430,11 +3521,17 @@ static void desktop_button(bool down, u16 button)
             remember(&windows[dragging]);
             dragging = -1;
         }
-        if (close_pressed >= 0) {
-            int part, i = window_at(x, y, &part);
-            if (i == close_pressed && part == PART_CLOSE)
+        if (box_pressed >= 0) {
+            int i = box_pressed;
+            bool over = box_over;
+            box_pressed = -1;
+            box_damage(i);
+            if (over && box_part == PART_CLOSE)
                 tell(&windows[i], WS_CLOSE, 0, 0, 0, NULL, 0);
-            close_pressed = -1;
+            else if (over && box_part == PART_ZOOM)
+                zoom(&windows[i]);
+            else if (over && box_part == PART_FULL)
+                full_screen(&windows[i], !windows[i].full_screen);
         }
         if (info_pressed >= 0) {
             int part, i = window_at(x, y, &part);
@@ -3533,13 +3630,12 @@ static void desktop_button(bool down, u16 button)
         drag_dy = y - windows[i].y;
         break;
     case PART_CLOSE:
-        close_pressed = i;
-        break;
     case PART_ZOOM:
-        zoom(&windows[i]);               /* acts at once, as the IIgs's did */
-        break;
     case PART_FULL:
-        full_screen(&windows[i], !windows[i].full_screen);   /* at once too */
+        box_pressed = i;                 /* shaded; acts when let go over it */
+        box_part = part;
+        box_over = true;
+        box_damage(i);
         break;
     case PART_GRIP:
         resizing = i;
@@ -3563,7 +3659,7 @@ static void desktop_button(bool down, u16 button)
  * selecting text keeps it); otherwise the arrow. */
 static bool over_text(i32 x, i32 y)
 {
-    if (drag.on || resizing >= 0 || dragging >= 0 || open_menu >= 0 || close_pressed >= 0)
+    if (drag.on || resizing >= 0 || dragging >= 0 || open_menu >= 0 || box_pressed >= 0)
         return false;
     if (captured >= 0)
         return pointer_shape == SHAPE_IBEAM;
@@ -3586,7 +3682,7 @@ static bool over_text(i32 x, i32 y)
 /* Over a part of a window's path in its info bar: which window, and part. */
 static int over_info_part(i32 x, i32 y, int *which)
 {
-    if (drag.on || resizing >= 0 || dragging >= 0 || open_menu >= 0 || close_pressed >= 0 ||
+    if (drag.on || resizing >= 0 || dragging >= 0 || open_menu >= 0 || box_pressed >= 0 ||
         captured >= 0 || y < pts(BAR_H))
         return -1;
     int part, i = window_at(x, y, &part);
@@ -3656,7 +3752,7 @@ static int pointer_window(void)
 {
     i32 x = (i32)at_x, y = (i32)at_y;
     if (!desktop || !have_screen || drag.on || resizing >= 0 || dragging >= 0 ||
-        open_menu >= 0 || close_pressed >= 0 || y < pts(BAR_H))
+        open_menu >= 0 || box_pressed >= 0 || y < pts(BAR_H))
         return -1;
     int part, i = window_at(x, y, &part);
     if (i < 0 || part != PART_INSIDE || modal_for(windows[i].task, i) >= 0)
@@ -3731,6 +3827,13 @@ static void desktop_moved(void)
     peek_check();
     if (drag.on) {
         drag_moved();
+    } else if (box_pressed >= 0) {
+        int part, i = window_at(x, y, &part);
+        bool over = i == box_pressed && part == box_part;
+        if (over != box_over) {
+            box_over = over;
+            box_damage(box_pressed);
+        }
     } else if (resizing >= 0) {
         struct window *w = &windows[resizing];
         u32 nw, nh;
@@ -4541,6 +4644,8 @@ int main(int argc, char **argv)
         u64 to_saver = saver_wait(now);
         if (to_saver < wait)
             wait = to_saver;
+        if (closing && wait > PEEK_EVERY_MS)
+            wait = PEEK_EVERY_MS;      /* a frame of a window's shrink */
         if (peek_anim && wait > PEEK_EVERY_MS)
             wait = PEEK_EVERY_MS;      /* a frame of the title bar's slide */
         if (peek_due && (peek_due > now ? peek_due - now : 0) < wait)
@@ -4607,6 +4712,7 @@ int main(int argc, char **argv)
 
         if (drag.sliding)
             slide_step();
+        closing_step();
         if (peek_due || peek_away || peek_anim || peek) {
             u64 t = gs_uptime();
             if (!peek_available()) {

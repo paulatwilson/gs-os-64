@@ -107,7 +107,8 @@ The worst thing that can happen on your round.
 - If he does, you have a **street fighter style fight** on the pavement.
 - **Milk-themed moves** (Paul's choice, 9 Dec 2026): a crate swing, a bottle spin, and a gold top special. Silly but fierce. **(to check: the full move list)**
 - Win, and you keep the customer. Lose, and he takes them. **(to check)**
-- **(Paul writes: his look, his float and his lines)**
+- **His look** (Paul, 9 Dec 2026: "Great"): `docs/designs/jetcar-hyper-sheet.png`, drawn by `tools/jetcar/hyper.py`. Colin's opposite: taller, big shoulders on little legs, a spray tan, a huge quiff, a cleft chin and a glowing neon visor. A purple jumpsuit with a neon zip, a lightning badge and HD on his belt. A chrome milk tank on his back, with a hose to the **Hyper Spray** on his hip. Expressions: sneer, laughing ("MILK BOY!"), furious, pasteurised. Poses: arms folded, and the Hyper Spray.
+- **(Paul writes: his lines)**
 - Mock-up: `docs/designs/jetcar-fight.png` (9 Dec 2026). Side-on like the arcade fighters, on the pavement outside the house, with the street watching: the customer at the window with a mug, the kid on the fence with popcorn, the cat, the dog barking, a crow on the lamp. Both floats parked either side. The HUD is riveted metal like the doorstep dashboard (Paul, 9 Dec 2026: keep the green phosphor and the dials): health as segmented bars on CRT screens (green for you, amber for him), gold tops for rounds won, a round clock dial, a GOLD TOP gauge, and the moves and combos on green screens. Move names land in big chrome letters. Hyper Dairy's look there is a placeholder: a purple jumpsuit with a neon green stripe, a lightning badge, a neon visor, a quiff and a chrome milk tank on his back; his float is sleek and purple with neon. **(to check)**
 
 ## Scoring
@@ -142,6 +143,7 @@ Seven to start, one for each day of the week. More later.
 ## Characters
 
 - **You.** The milkman, with the name you typed. White coat, cap on backwards, shades, a gold chain and a gold tooth. Very fast legs, a big mouth.
+  - **Character sheet** (Paul, 9 Dec 2026: "Colin is great"): `docs/designs/jetcar-colin-sheet.png`, drawn by `tools/jetcar/characters.py`. The characters are cartoons in the style of Paul's Nibble drawing: thick ink lines with round ends, flat warm colours with one highlight, a big head, about 3 heads tall. Turnaround, four expressions (smug, shouting, knackered, slipped), the doorstep and crate-swing poses, and his colours.
 - **Dave.** The dairy boss. Moustache, clipboard. Proud of the Jetcar, which he built in his shed. **(Paul writes: his lines)**
 - **Hyper Dairy.** Your rival milkman (above).
 - **The customers.** A face in the window of each house, cross if you're slow, happy if you're quick.
