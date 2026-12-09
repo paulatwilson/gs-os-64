@@ -2,21 +2,29 @@
 // (toolbox-spec, "Windows placed in points"). Not run by make test-tinker
 // (it waits for clicks): try it in GS/OS with open Points. Run in text, it
 // stops at newWindowAt.
-import { newWindowAt, newButtonAt, newLabelAt, moveAt, setSizeLimitsAt, onClick, onResize, setText, run } from "Toolbox";
+import {
+    newWindowAt, newButtonAt, newLabelAt, newCheckAt, newRadioAt, newPopupAt, newFieldAt,
+    moveAt, setSizeLimitsAt, onClick, onCheck, onChoose, onEdit, onResize, setText, run
+} from "Toolbox";
 
 const pad = 16;
 const buttonWidth = 96;
 const buttonHeight = 24;
 
 let count = 0;
-let win = newWindowAt("Points", 320, 140);
+let win = newWindowAt("Points", 320, 240);
 let label = newLabelAt(win, pad, pad, 288, buttonHeight, "Clicked 0 times");
-let add = newButtonAt(win, pad, 100, buttonWidth, buttonHeight, "Add one");
-let size = newLabelAt(win, 208, 100, buttonWidth, buttonHeight, "320 by 140");
+let loud = newCheckAt(win, pad, 48, 140, buttonHeight, "Loud");
+let speed = newRadioAt(win, 164, 48, 140, 48, ["Slow", "Fast"], true);
+let who = newPopupAt(win, pad, 104, 140, buttonHeight, ["sam", "bob"]);
+let name = newFieldAt(win, pad, 140, 288, buttonHeight, "notes.txt");
+let add = newButtonAt(win, pad, 200, buttonWidth, buttonHeight, "Add one");
+let size = newLabelAt(win, 208, 200, buttonWidth, buttonHeight, "320 by 240");
 
 // The program places its controls itself, from the window's new size.
 function place(width: int, height: int): error {
     moveAt(label, pad, pad, width - 2 * pad, buttonHeight);
+    moveAt(name, pad, 140, width - 2 * pad, buttonHeight);
     moveAt(add, pad, height - pad - buttonHeight, buttonWidth, buttonHeight);
     moveAt(size, width - pad - buttonWidth, height - pad - buttonHeight, buttonWidth, buttonHeight);
     setText(size, `${width} by ${height}`);
@@ -26,7 +34,19 @@ onClick(add, () => {
     count++;
     setText(label, `Clicked ${count} times`);
 });
-setSizeLimitsAt(win, 240, 100, 0, 0);
+onCheck(loud, (on) => {
+    setText(label, `Loud: ${on}`);
+});
+onChoose(speed, (choice) => {
+    setText(label, `Speed: ${choice}`);
+});
+onChoose(who, (choice) => {
+    setText(label, `Who: ${choice}`);
+});
+onEdit(name, (text) => {
+    setText(label, `Name: ${text}`);
+});
+setSizeLimitsAt(win, 320, 240, 0, 0);
 
 // No leaks: a new resize handler 300,000 times, each seeing a new 10 KB
 // string, each replacing the one before. Only the last is kept.

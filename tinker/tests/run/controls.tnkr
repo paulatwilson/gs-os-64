@@ -1,0 +1,57 @@
+// Milestone 2: check boxes, radio sets, pop-ups and text fields, on the
+// grid, so it runs in text and on the desktop. Not run by make
+// test-tinker (it waits for the person): try it in GS/OS.
+import {
+    newWindow, newLabel, newButton, newCheck, newRadio, newPopup, newField, newPasswordField,
+    setText, getText, isChecked, setChecked, getChoice, setChoice,
+    onClick, onCheck, onChoose, onEdit, run
+} from "Toolbox";
+
+let win = newWindow("Controls", 14, 50);
+let bold = newCheck(win, 1, 2, "Bold");
+let size = newRadio(win, 3, 2, ["Small", "Medium", "Large"], false);
+let who = newPopup(win, 5, 2, 0, ["sam", "bob", "eve|x"]);
+let name = newField(win, 7, 2, 30, "notes.txt");
+let secret = newPasswordField(win, 9, 2, 30);
+let said = newLabel(win, 11, 2, 46, "Nothing changed yet");
+let reset = newButton(win, 12, 2, "Reset");
+
+onCheck(bold, (on) => {
+    setText(said, `Bold: ${on}`);
+});
+onChoose(size, (choice) => {
+    setText(said, `Size: ${choice}`);
+});
+onChoose(who, (choice) => {
+    setText(said, `Who: ${choice}`);
+});
+onEdit(secret, (text) => {
+    setText(said, `Password: ${text.length} letters`);
+});
+onClick(reset, () => {
+    setChecked(bold, false);
+    setChoice(size, 0);
+    setChoice(who, 0);
+    setText(name, "notes.txt");
+    setText(said, `Reset (bold ${isChecked(bold)}, size ${getChoice(size)}, name ${getText(name)})`);
+});
+
+// No leaks: 300,000 times the field is given a new 10 KB string and read
+// back, and a new edit handler sees both, replacing the one before. Only
+// the last handler is kept.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+for (let i = 0; i < 300000; i++) {
+    let words = chunk + `${i % 10}`;
+    setText(name, words);
+    let now = getText(name);
+    onEdit(name, (text) => {
+        setText(said, `Name: ${text} (${words.bytes + now.length} seen before)`);
+    });
+}
+setText(name, "notes.txt");
+
+run();
+print(`Closed: bold ${isChecked(bold)}, size ${getChoice(size)}, who ${getChoice(who)}, name ${getText(name)}`);

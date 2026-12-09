@@ -1,4 +1,4 @@
-// Toolbox: windows, buttons and labels, for programs that open windows.
+// Toolbox: windows and their controls, for programs that open windows.
 // A Tinkle file in /Libraries, so a program takes only what it imports:
 //
 //     import { newWindow, newButton, onClick, run } from "Toolbox";
@@ -12,6 +12,12 @@
 export type Window;
 export type Button;
 export type Label;
+export type Check;
+export type Radio;
+export type Popup;
+export type Field;
+export type Menu;
+export type MenuItem;
 
 // A window, shown at once, with a close box. Closing the last window
 // ends run().
@@ -19,11 +25,57 @@ export function newWindow(title: string, rows: int, columns: int): Window;
 
 export function newButton(window: Window, row: int, column: int, name: string): Button;
 export function newLabel(window: Window, row: int, column: int, columns: int, text: string): Label;
-export function setText(label: Label, text: string);
 
-// What to do when a button is pressed. If the handler gives back an
-// error, run() shows its words in a Stop alert.
-export function onClick(button: Button, handler: () => error);
+// A check box, ticked or not.
+export function newCheck(window: Window, row: int, column: int, name: string): Check;
+// A radio set: one control holding its choices, the first on. Across the
+// row, or one to a row when down is true.
+export function newRadio(window: Window, row: int, column: int, names: string[], down: bool): Radio;
+// A pop-up showing the chosen name, opening a small menu of the names (0
+// columns: as wide as the widest).
+export function newPopup(window: Window, row: int, column: int, columns: int, names: string[]): Popup;
+// A one-line text field holding text, and one for a password, whose
+// letters show as dots. Both are a Field.
+export function newField(window: Window, row: int, column: int, columns: int, text: string): Field;
+export function newPasswordField(window: Window, row: int, column: int, columns: int): Field;
+
+// A label's or a field's text.
+export function setText(control: Label | Field, text: string);
+export function getText(field: Field): string;
+// A check box's tick, and the choice on in a radio set or pop-up (from 0).
+export function isChecked(check: Check): bool;
+export function setChecked(check: Check, on: bool);
+export function getChoice(control: Radio | Popup): int;
+export function setChoice(control: Radio | Popup, choice: int);
+
+// Menus, on a window's bar: Ctrl-Space opens it in text; on the desktop
+// it's the bar at the top. The Toolbox puts Quit at the end of the first
+// menu itself.
+export function newMenu(title: string): Menu;
+// An item and its shortcut, one letter ("" for none): Ctrl and the
+// letter in text, the system key and the letter on the desktop.
+export function addItem(menu: Menu, name: string, shortcut: string): MenuItem;
+export function addSeparator(menu: Menu);
+// A window's bar: these menus, in order. Windows can share menus.
+export function setMenuBar(window: Window, menus: Menu[]);
+// A menu item's tick.
+export function isTicked(item: MenuItem): bool;
+export function setTicked(item: MenuItem, on: bool);
+// Whether a control or menu item can be used: one that can't is greyed
+// out, and Tab and its shortcut pass it by.
+export function isEnabled(thing: Button | Label | Check | Radio | Popup | Field | MenuItem): bool;
+export function setEnabled(thing: Button | Label | Check | Radio | Popup | Field | MenuItem, on: bool);
+
+// What to do when a button is pressed or a menu item chosen. If the
+// handler gives back an error, run() shows its words in a Stop alert.
+export function onClick(control: Button | MenuItem, handler: () => error);
+// What to do when the person changes a control, handed its new value: a
+// check box ticked or not, a radio set's or pop-up's new choice, a field's
+// new text (after each change typed). The program's own setChecked,
+// setChoice and setText don't call them.
+export function onCheck(check: Check, handler: (on: bool) => error);
+export function onChoose(control: Radio | Popup, handler: (choice: int) => error);
+export function onEdit(field: Field, handler: (text: string) => error);
 
 // Windows placed in points, for the desktop only (toolbox-spec, "Windows
 // placed in points"). A window made with newWindowAt takes only controls
@@ -33,7 +85,12 @@ export function onClick(button: Button, handler: () => error);
 export function newWindowAt(title: string, width: int, height: int): Window;
 export function newButtonAt(window: Window, x: int, y: int, width: int, height: int, name: string): Button;
 export function newLabelAt(window: Window, x: int, y: int, width: int, height: int, text: string): Label;
-export function moveAt(control: Button | Label, x: int, y: int, width: int, height: int);
+export function newCheckAt(window: Window, x: int, y: int, width: int, height: int, name: string): Check;
+export function newRadioAt(window: Window, x: int, y: int, width: int, height: int, names: string[], down: bool): Radio;
+export function newPopupAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Popup;
+export function newFieldAt(window: Window, x: int, y: int, width: int, height: int, text: string): Field;
+export function newPasswordFieldAt(window: Window, x: int, y: int, width: int, height: int): Field;
+export function moveAt(control: Button | Label | Check | Radio | Popup | Field, x: int, y: int, width: int, height: int);
 
 // A points window keeps the size it was made until it's given its
 // smallest size (a largest of 0 is the screen); then it can be resized,
@@ -42,7 +99,7 @@ export function moveAt(control: Button | Label, x: int, y: int, width: int, heig
 export function setSizeLimitsAt(window: Window, minWidth: int, minHeight: int, maxWidth: int, maxHeight: int);
 export function onResize(window: Window, handler: (width: int, height: int) => error);
 
-// Waits for clicks and calls their handlers, until the last window is
+// Waits for clicks, changes and resizes and calls their handlers, until the last window is
 // closed (or the system asks the program to quit). The program then
 // carries on below it.
 export function run();
