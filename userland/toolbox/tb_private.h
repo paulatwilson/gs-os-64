@@ -459,6 +459,7 @@ enum { TBX_NOTHING, TBX_KEY, TBX_REDRAW, TBX_QUIT, TBX_STOPPING,
        TBX_MOVED,                 /* the pointer moved while a press is held */
        TBX_LET_GO,                /* the press was let go */
        TBX_DRAG_OVER, TBX_DRAG_LEFT, TBX_DROP, TBX_DRAG_DONE,
+       TBX_INFO,                  /* a part of `window`'s info bar was clicked: row */
        TBX_WHEEL,                 /* the wheel turned over `window`: row, col, wheel_x, wheel_y */
        TBX_HOVER,                 /* the pointer over a scroll strip of `window` (key 1, x, y) or off (0) */
        TBX_SYSTEM_KEY };          /* the system key held over `window` (key 1) or not (0) */

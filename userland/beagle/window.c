@@ -15,7 +15,6 @@
 #include <stdlib.h>
 
 #include "utils/nsurl.h"
-#include "utils/log.h"
 #include "utils/messages.h"
 #include "netsurf/window.h"
 #include "netsurf/misc.h"
@@ -25,12 +24,6 @@
 #include "netsurf/mouse.h"
 #include "netsurf/types.h"
 #include "desktop/browser_history.h"
-#include "desktop/browser_private.h"
-#include <dom/dom.h>
-#include <libcss/libcss.h>
-#include "html/box.h"
-#include "html/box_inspect.h"
-#include "html/html_save.h"
 
 #define BAR       12.0f      /* the scroll bar's width, in points */
 #define LINE      40         /* an arrow key's scroll */
@@ -104,29 +97,6 @@ static void thumb(struct gui_window *g, float *top, float *size)
     *top = (g->height - *size) * g->sy / (h - g->height);
 }
 
-/* DEBUG */
-#include <stdarg.h>
-void beagle_dbg(const char *fmt, ...)
-{
-    static char all[60000];
-    static int used;
-    if (used > (int)sizeof all - 500)
-        return;
-    va_list ap;
-    va_start(ap, fmt);
-    int n = vsnprintf(all + used, 400, fmt, ap);
-    va_end(ap);
-    if (n > 398) n = 398;
-    used += n;
-    all[used++] = '\n';
-    gs_create("/Main Drive/Users/tester/dbg.txt", NULL);
-    int fd = gs_open("/Main Drive/Users/tester/dbg.txt", GS_OPEN_WRITE, NULL);
-    if (fd >= 0) {
-        gs_write(fd, all, used);
-        gs_close(fd);
-    }
-}
-
 /* ---- Painting ---- */
 
 static void paint(ink_canvas *c)
@@ -161,20 +131,9 @@ static void paint(ink_canvas *c)
     };
     if (clip.x1 > clip.x0 && clip.y1 > clip.y0) {
         if (!g->bw || !browser_window_redraw_ready(g->bw) ||
-            !browser_window_redraw(g->bw, -g->sx, -g->sy, &clip, &ctx)) {
-            beagle_dbg("DEBUG paint failed ready %d", g->bw ? browser_window_redraw_ready(g->bw) : -1);
+            !browser_window_redraw(g->bw, -g->sx, -g->sy, &clip, &ctx))
             ink_rect(c, clip.x0, clip.y0, clip.x1 - clip.x0, clip.y1 - clip.y0, INK_HEX(0xffffff));
-        }
     }
-    { int ew = 0, eh = 0; if (g->bw) browser_window_get_extents(g->bw, false, &ew, &eh); beagle_dbg("DEBUG extents %d %d", ew, eh);
-      static bool dumped;
-      if (!dumped && ew > 0 && g->bw->current_content) {
-        struct box *b = html_get_box_tree(g->bw->current_content);
-        FILE *df = fopen("/Main Drive/Users/tester/boxes.txt", "w");
-        if (df && b) { dumped = true; box_dump(df, b, 0, true); }
-        if (df) fclose(df);
-      } }
-    beagle_dbg("DEBUG paint clip %d %d %d %d dots %f", clip.x0, clip.y0, clip.x1, clip.y1, g->dots);
     beagle_plot_end();
 
     /* The scroll bar. */
@@ -233,7 +192,6 @@ static void destroy(struct gui_window *g)
 
 static nserror invalidate(struct gui_window *g, const struct rect *r)
 {
-    beagle_dbg("DEBUG invalidate %d %d %d %d", r ? r->x0 : -1, r ? r->y0 : -1, r ? r->x1 : -1, r ? r->y1 : -1);
     if (!r || g->dots <= 0) {
         tb_redraw_window(g->tb);
         return NSERROR_OK;
@@ -267,7 +225,6 @@ static nserror get_dimensions(struct gui_window *g, int *width, int *height)
 
 static nserror event(struct gui_window *g, enum gui_window_event ev)
 {
-    beagle_dbg("DEBUG event %d", (int)ev);
     switch (ev) {
     case GW_EVENT_UPDATE_EXTENT:
         clamp_scroll(g);

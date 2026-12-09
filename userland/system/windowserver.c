@@ -1062,12 +1062,58 @@ static float badged_words(ink_canvas *c, const char *text, float x, float base, 
     return at - x;
 }
 
+/* An info bar's parts (split by WS_INFO_PART) as they're shown: joined
+ * by a small arrow, as a path. */
+#define INFO_JOIN " \xe2\x96\xb8 "
+static void info_parts_joined(const char *text, char *out, usize size)
+{
+    usize n = 0;
+    for (; *text && n + 1 < size; text++) {
+        if (*text == WS_INFO_PART[0]) {
+            for (const char *j = INFO_JOIN; *j && n + 1 < size; j++)
+                out[n++] = *j;
+        } else {
+            out[n++] = *text;
+        }
+    }
+    out[n] = '\0';
+}
+
+/* Which part of a window's info bar is at x (dots on the screen), or -1:
+ * as bar_words lays the words out. Only bars with parts have any. */
+static int info_part_at(const struct window *w, i32 x)
+{
+    if (!font || !strchr(w->info, WS_INFO_PART[0]))
+        return -1;
+    float at = 10, px = (float)(x - w->x) / (float)scale();
+    float join = badged_words(NULL, INFO_JOIN, 0, 0, 0);
+    const char *t = w->info;
+    for (int part = 0; *t && *t != '\t'; part++) {
+        char piece[WS_TEXT_MAX];
+        usize n = 0;
+        while (t[n] && t[n] != WS_INFO_PART[0] && t[n] != '\t' && n + 1 < sizeof(piece))
+            n++;
+        memcpy(piece, t, n);
+        piece[n] = '\0';
+        float pw = badged_words(NULL, piece, 0, 0, 0);
+        if (px >= at && px < at + pw)
+            return part;
+        at += pw + join;
+        t += n;
+        if (*t == WS_INFO_PART[0])
+            t++;
+        else
+            break;
+    }
+    return -1;
+}
+
 static void bar_words(ink_canvas *c, const char *text, float x, float y, float fw, float right)
 {
     if (!font || !text[0])
         return;
     char left[WS_TEXT_MAX];
-    strlcpy(left, text, sizeof(left));
+    info_parts_joined(text, left, sizeof(left));
     char *tab = strchr(left, '\t');
     if (tab)
         *tab++ = '\0';
@@ -1823,6 +1869,7 @@ static int dragging = -1;                /* the window whose title bar is held *
 static i32 drag_dx, drag_dy;
 static int captured = -1;                /* the window a press inside went to, until let go */
 static int close_pressed = -1;           /* close box pressed, acts when let go over it */
+static int info_pressed = -1, info_press_part;   /* an info bar part pressed: the same */
 
 static void drag_window_gone(int i);
 static void update_shape(void);
@@ -1837,6 +1884,7 @@ static void remove_window(int i)
     if (dragging == i) dragging = -1;
     if (captured == i) captured = -1;
     if (close_pressed == i) close_pressed = -1;
+    if (info_pressed == i) info_pressed = -1;
     if (w->shown >= 0)
         damage_window(w);
     if (open_owner == i)
@@ -3284,6 +3332,14 @@ static void desktop_button(bool down, u16 button)
                 tell(&windows[i], WS_CLOSE, 0, 0, 0, NULL, 0);
             close_pressed = -1;
         }
+        if (info_pressed >= 0) {
+            int part, i = window_at(x, y, &part);
+            struct window *w = &windows[info_pressed];
+            if (i == info_pressed && y >= w->y + title_h(w) && y < w->y + title_h(w) + info_h(w) &&
+                info_part_at(w, x) == info_press_part)
+                tell(w, WS_INFO_CLICK, (u16)info_press_part, 0, 0, NULL, 0);
+            info_pressed = -1;
+        }
         if (captured >= 0) {
             struct window *w = &windows[captured];
             tell(w, WS_BUTTON_UP, button, x - inside_x(w), y - inside_y(w), NULL, 0);
@@ -3362,6 +3418,12 @@ static void desktop_button(bool down, u16 button)
     case PART_TITLE:
         if (windows[i].full_screen)
             break;                       /* the slid-down title bar doesn't move */
+        if (y >= windows[i].y + title_h(&windows[i]) &&
+            y < windows[i].y + title_h(&windows[i]) + info_h(&windows[i]) &&
+            (info_press_part = info_part_at(&windows[i], x)) >= 0) {
+            info_pressed = i;            /* a part of its path: acts when let go on it */
+            break;
+        }
         dragging = i;
         drag_dx = x - windows[i].x;
         drag_dy = y - windows[i].y;

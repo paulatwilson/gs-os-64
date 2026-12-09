@@ -962,6 +962,13 @@ static bool take_news(struct tbx_input *in)
         in->kind = TBX_CLOSE;
         in->window = w;
         return true;
+    case WS_INFO_CLICK:
+        if (!w)
+            return false;
+        in->kind = TBX_INFO;
+        in->window = w;
+        in->row = e.code;
+        return true;
     case WS_FRONT:
         if (!w)
             return false;

@@ -14,11 +14,9 @@
 #include <stdlib.h>
 
 #include "utils/utils.h"
-#include "utils/log.h"
 #include "netsurf/plotters.h"
 #include "netsurf/plot_style.h"
 
-void beagle_dbg(const char *fmt, ...);
 static ink_canvas *canvas;        /* the window's, during a redraw */
 static float clip_x0, clip_y0, clip_x1, clip_y1;   /* in points */
 static ink_path *path, *outline;
@@ -200,7 +198,6 @@ static nserror rectangle(const struct redraw_context *ctx, const plot_style_t *s
 {
     (void)ctx;
     struct part p;
-    beagle_dbg("DEBUG rect %d %d %d %d fill %d %06x", r->x0, r->y0, r->x1, r->y1, style->fill_type, style->fill_colour);
     if (!clip_part(&p))
         return NSERROR_OK;
     float x = r->x0 - p.ox, y = r->y0 - p.oy, w = r->x1 - r->x0, h = r->y1 - r->y0;
@@ -380,7 +377,6 @@ static nserror text(const struct redraw_context *ctx, const plot_font_style_t *s
 {
     (void)ctx;
     struct part p;
-    beagle_dbg("DEBUG text call %d,%d len %d clip %f %f %f %f", x, y, (int)length, clip_x0, clip_y0, clip_x1, clip_y1);
     if (!length || !clip_part(&p))
         return NSERROR_OK;
     float size;
@@ -395,7 +391,6 @@ static nserror text(const struct redraw_context *ctx, const plot_font_style_t *s
     memcpy(s, words, length);
     s[length] = 0;
     ink_colour colour = ink_of(style->foreground);
-    beagle_dbg("DEBUG text %d,%d size %f part %d,%d %dx%d '%s'", x, y, size, p.x0, p.y0, p.c.width, p.c.height, s);
     ink_text(&p.c, f, size, x - p.ox, y - p.oy, s, colour);
     if (bold)
         ink_text(&p.c, f, size, x - p.ox + size / 28 + 0.25f, y - p.oy, s, colour);

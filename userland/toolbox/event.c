@@ -429,6 +429,12 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             e->window = in.window;
             return true;
         }
+        if (in.kind == TBX_INFO) {       /* a part of its info bar */
+            e->kind = TB_EVENT_INFO;
+            e->window = in.window;
+            e->item = in.row;
+            return true;
+        }
         if (in.kind == TBX_RESIZE) {     /* resized with its grip */
             e->kind = TB_EVENT_RESIZE;
             e->window = in.window;

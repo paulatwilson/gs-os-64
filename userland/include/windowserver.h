@@ -554,6 +554,10 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
                                           front window, so games can tell which keys are held */
 #define WS_HOVER       19              /* the pointer came over scroll strip `code` (from 1),
                                           or left them all (code 0): see Scroll strips */
+#define WS_INFO_CLICK  22              /* a part of the info bar was clicked (code: which, from 0):
+                                          an info bar split by WS_INFO_PART shows its parts as a
+                                          path, "Main Drive ▸ Users", each one clickable */
+#define WS_INFO_PART   "\x1f"
 #define WS_FULL_SCREEN 21              /* it went full-screen (code 1) or back (code 0) */
 #define WS_SYSTEM_KEY  20              /* to the window under the pointer: the system key (or
                                           Ctrl-Alt) is held (code 1), or no longer, or the pointer

@@ -123,6 +123,8 @@ enum {
     TB_EVENT_PLACED,    /* tb_list_free_places: the picked tiles of `control`
                            were dragged to new places (tb_list_place_of says
                            where), `x`, `y` how far, in points */
+    TB_EVENT_INFO,      /* desktop: a part of `window`'s info bar was clicked: `item`
+                           (see tb_set_info) */
 };
 
 typedef struct tb_event {
@@ -395,6 +397,10 @@ bool tb_window_background(const tb_window *w);
 bool tb_key_held(int usb);
 void tb_set_title(tb_window *w, const char *title);
 void tb_set_info(tb_window *w, const char *text);      /* the info bar under the title */
+/* On the desktop, an info bar split by TB_INFO_PART shows its parts as a
+ * path ("Main Drive ▸ Users"), each one clickable: TB_EVENT_INFO. A tab
+ * puts what follows on the right, as always. */
+#define TB_INFO_PART "\x1f"
 void tb_set_key_bar(tb_window *w, const char *keys);   /* "^S Save  ^O Open  ^Q Quit" */
 void tb_show_window(tb_window *w);                     /* show it, at the front */
 void tb_close_window(tb_window *w);                     /* hide it; it can be shown again */

@@ -78,7 +78,6 @@ struct browser {
     int style;                      /* STYLE_ */
     /* The tab on the left edge, and the tree it opens (Paul, 9 Dec 2026) */
     tb_control *tab, *tree;
-    tb_control *crumbs;             /* the path along the top: a click goes there */
     bool tree_open;
     struct tree_node *nodes;
     int node_count, node_room;
@@ -857,6 +856,8 @@ static int browse_host(struct scout *s, const char *path)
     char status[HOST_PATH_LIMIT + 32];
     snprintf(status, sizeof(status), "%d items  Host Computer/%s", s->b->count, path);
     tb_set_info(s->b->window, status);
+    if (s->b->here[0])
+        update_columns(s, s->b);
     sort_items(s, s->b->sort_column, s->b->descending);
     fill_list(s, NULL, FOLDER_ENTRY);
     return GS_OK;
@@ -1041,6 +1042,8 @@ static int browse_net(struct scout *s, const char *path)
     snprintf(status, sizeof(status), "%d %s  //%s/%s", s->b->count,
              *path ? "items" : "shares", s->net->where.server, path);
     tb_set_info(s->b->window, status);
+    if (s->b->here[0])
+        update_columns(s, s->b);
     sort_items(s, s->b->sort_column, s->b->descending);
     fill_list(s, NULL, FOLDER_ENTRY);
     return GS_OK;
@@ -1424,7 +1427,6 @@ static struct browser *new_browser(struct scout *s, const char *key)
         tb_list_icons(b->list, true);
         tb_list_icon_grid(b->list, b->style == STYLE_ICONS);
         b->tab = tb_new_button(b->window, 1, -1, ">", TB_BUTTON_EDGE);
-        b->crumbs = tb_new_tabs(b->window, 0, 1, " ");
         tb_set_size_limits(b->window, 5, 14, 0, 0);
     }
     tb_list_clickable_headers(b->list, true);
@@ -3017,7 +3019,6 @@ static void lay_out(struct scout *s, struct browser *b)
     int x = 1;
     int tab_row = (rows - 3) / 2;
     tb_place_control(b->tab, tab_row > 1 ? tab_row : 1, -1, 3, 0);
-    tb_place_control(b->crumbs, 0, 1, 1, 0);
     if (b->tree) {
         tb_show_control(b->tree, b->tree_open);
         if (b->tree_open) {
@@ -3094,22 +3095,23 @@ static int crumb_parts(const struct scout *s, const struct browser *b, char part
 
 #define CRUMBS 32
 
+/* The info bar: the path, each folder clickable, and the count on the
+ * right. Apps and the Network window keep their own words. */
 static void set_crumbs(struct scout *s, struct browser *b)
 {
-    if (!b->crumbs)
+    if (b->apps_view || b->servers_view)
         return;
-    char parts[CRUMBS][256], names[SCOUT_PATH + CRUMBS * 4] = "";
+    char parts[CRUMBS][256], info[SCOUT_PATH + CRUMBS * 4 + 32] = "";
     int n = crumb_parts(s, b, parts, CRUMBS);
     for (int i = 0; i < n; i++) {
-        for (char *c = parts[i]; *c; c++)
-            if (*c == '|')
-                *c = '/';
         if (i)
-            strlcat(names, "|", sizeof(names));
-        strlcat(names, parts[i], sizeof(names));
+            strlcat(info, TB_INFO_PART, sizeof(info));
+        strlcat(info, parts[i], sizeof(info));
     }
-    tb_set_text(b->crumbs, n ? names : " ");
-    tb_set_value(b->crumbs, n - 1);
+    char count[32];
+    snprintf(count, sizeof(count), "\t%d item%s", b->count, b->count == 1 ? "" : "s");
+    strlcat(info, count, sizeof(info));
+    tb_set_info(b->window, info);
 }
 
 /* A click on part i of the path: the window goes there. */
@@ -3198,7 +3200,8 @@ static void update_columns(struct scout *s, struct browser *b)
 /* A click on the tab, the tree or a column. True if it was one. */
 static bool side_event(struct scout *s, struct browser *b, const tb_event *e)
 {
-    if (!e->control || (e->kind != TB_EVENT_CONTROL && e->kind != TB_EVENT_SELECT))
+    if (e->kind != TB_EVENT_INFO &&
+        (!e->control || (e->kind != TB_EVENT_CONTROL && e->kind != TB_EVENT_SELECT)))
         return false;
     s->b = b;
     int result = GS_OK;
@@ -3221,9 +3224,8 @@ static bool side_event(struct scout *s, struct browser *b, const tb_event *e)
         lay_out(s, b);
         return true;
     }
-    if (e->control == b->crumbs) {
-        if (e->kind == TB_EVENT_CONTROL)
-            result = crumb_go(s, b, e->item);
+    if (e->kind == TB_EVENT_INFO) {
+        result = crumb_go(s, b, e->item);
         if (result == NET_ERROR_REPORTED)
             show_net_error(s, "Couldn't open the network folder");
         else if (result == HOST_ERROR_REPORTED)
