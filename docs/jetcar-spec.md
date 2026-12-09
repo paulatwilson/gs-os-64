@@ -56,11 +56,15 @@ Each level is one morning's **milk round**. The sun rises as you play: finish be
 
 ### Loading: the big decision
 
+- Mock-up: `docs/designs/jetcar-dairy.png` (9 Dec 2026). The Cascadeville Dairy loading bay at dawn: Dave reads the orders off his clipboard, Colin carries a crate to the Jetcar, the round chalked on a board, a 1950s MILK! IT'S ATOMIC! poster, and Hyper Dairy peeking round the door. Along the bottom, the riveted panel: the round on a green screen, the crates to load (◀ 3 ▶ = 12 PINTS), a LOAD dial, what too few and too many mean, and SPACE: HIT THE ROAD. **(to check)**
+
 - Too few bottles: you must drive back to the dairy for more. That costs time.
 - Too many: the Jetcar is heavier. Slower to boost, longer to stop, and a crash smashes more.
 - The orders board shows the total wanted. Some houses add to their order with a note on the step. **(to check)**
 
 ### Driving
+
+- Mock-up: `docs/designs/jetcar-driving.png` (9 Dec 2026). The same isometric street as the doorstep, so the two join up: the Jetcar on full boost in the near lane with a flame down the road, Colin at the wheel, a car alongside, a green NO.12 sign by the gate and a dashed box on the road to stop in. The dashboard swaps LOAD for SPEED, JET HEAT is nearly full, and the screen says NEXT: NO.12, 60 YDS. **(to check)**
 
 - A road three lanes wide, scrolling sideways (like the original's road). **(to check: or top-down)**
 - **Traffic:** cars, a bus, tractors, a learner driver, a paper boy on a bike, cows crossing.

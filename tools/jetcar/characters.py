@@ -374,6 +374,40 @@ def pose_swing(x, y, s=1.0):
     end()
     end()
 
+def pose_carry(x, y, s=1.0):
+    """Carrying a full crate in both arms, leaning back under it."""
+    group(x, y, s)
+    tube([(-6, -92), (-20, -56), (-30, -22)], 28, NAVY_SH)
+    group(-32, 0, .95, rot=6); P("M-14 0 Q-18 -16 -4 -20 L10 -20 Q30 -16 34 -6 Q36 0 30 0 Z", SHOE); line("M-14 -4 H33", 4, SOLE); end()
+    tube([(6, -92), (18, -56), (22, -22)], 28, NAVY)
+    shoe(24, 0)
+    P("M-10 -206 h20 v20 h-20 Z", SKIN_SH, 4)
+    tube([(-4, -182), (14, -160), (40, -152)], 24, COAT_SH)                                # far arm, round the crate
+    group(0, -84, rot=-6)
+    P("M-30 -104 Q-40 -56 -38 0 Q0 8 34 0 Q36 -56 30 -94 Q20 -112 -4 -114 Q-22 -113 -30 -104 Z", COAT)
+    P("M-30 -104 Q-40 -56 -38 0 Q-30 2 -24 3 Q-28 -56 -18 -110 Q-26 -109 -30 -104 Z", COAT_SH, 0)
+    line("M30 -94 Q36 -56 34 0", 3.5)
+    chain(20, -110, 9, 28)
+    end()
+    # the crate, held against his chest
+    group(62, -150)
+    for i, bx in enumerate((-24, -8, 8, 24)):
+        P(f"M{bx - 6} -26 V-40 Q{bx - 6} -46 {bx - 3} -48 V-54 H{bx + 3} V-48 Q{bx + 6} -46 {bx + 6} -40 V-26 Z", "#ffffff", 3)
+        P(f"M{bx - 4} -59 h8 v6 h-8 Z", GOLD if i == 1 else "#c8ccd4", 2.5)
+    P("M-36 -26 h72 v50 h-72 Z", "#3f6b80")
+    P("M-36 -26 h72 v10 h-72 Z", "#5687a0", 3.5)
+    line("M-12 -16 v40 M12 -16 v40", 3.5)
+    P("M-14 -4 h28 v8 h-28 Z", "#22343e", 3)
+    end()
+    tube([(-6, -180), (8, -150), (30, -140)], 26, COAT)                                    # near arm, under it
+    tube([(24, -142), (32, -139)], 27, RED)
+    hand(38, -136, ang=-80)
+    group(4, -256, rot=-8)
+    head("side", "knackered")
+    end()
+    end()
+
+
 # ---------------------------------------------------------------- the sheet
 def sheet():
     add('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000">')

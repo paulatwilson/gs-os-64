@@ -52,7 +52,7 @@ def flame(x, y, length=80, h=26, rot=0):
     end()
 
 
-def side(x, y, s=1.0, mood="smug", boost=False, flame_len=50, crash=False):
+def side(x, y, s=1.0, mood="smug", boost=False, flame_len=50, crash=False, driver=True):
     """Facing right; (x, y) is the ground under the middle."""
     group(x, y, s)
     if boost or flame_len:
@@ -84,9 +84,10 @@ def side(x, y, s=1.0, mood="smug", boost=False, flame_len=50, crash=False):
     P("M48 -138 H110 Q120 -138 122 -126 L124 -102 H48 Z", GLASS)
     line("M58 -132 l22 -2 M60 -124 l14 -1", 3, GLASS_HI)
     # Colin, at the wheel
-    group(94, -114, .34)
-    colin.head("side", mood)
-    end()
+    if driver:
+        group(94, -114, .34)
+        colin.head("side", mood)
+        end()
     P("M48 -138 H110 Q120 -138 122 -126 L124 -102 H48 Z", "none")
     line("M30 -86 H140", 7, RED)
     line("M30 -86 H140", 3, RED_SH)
