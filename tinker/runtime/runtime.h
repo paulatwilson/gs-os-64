@@ -31,13 +31,16 @@ enum tk_shape_kind {
     TK_SHAPE_FLOAT,
     TK_SHAPE_LIST,              /* parts[0]: the shape of each item */
     TK_SHAPE_RECORD,            /* parts: each field's shape, in order */
+    TK_SHAPE_FUNCTION,
+    TK_SHAPE_BOX,
 };
 struct tk_shape {
     i64 kind;
     i64 count;                  /* how many parts */
     const struct tk_shape *parts[];
 };
-extern const struct tk_shape tk_rt_shape_string, tk_rt_shape_float;
+extern const struct tk_shape tk_rt_shape_string, tk_rt_shape_float, tk_rt_shape_function, tk_rt_shape_box,
+    tk_rt_shape_strings;
 
 #define TK_SHAPE_KIND  0        /* offsets, for code made by gen.c */
 #define TK_SHAPE_COUNT 8
@@ -80,6 +83,36 @@ struct tk_record {
 
 #define TK_RECORD_FIELDS 16     /* offset, for code made by gen.c */
 
+/* A variable an arrow sees from around it lives in a box, shared by its
+ * own function and every arrow that sees it, so each sees it live. A box
+ * is counted; giving up its last reference gives up its value. */
+struct tk_box {
+    i64 count;
+    const struct tk_shape *shape;   /* &tk_rt_shape_box */
+    i64 value;
+    const struct tk_shape *of;      /* the value's shape */
+};
+
+#define TK_BOX_VALUE 16         /* offset, for code made by gen.c */
+
+/* A function as a value: counted like the rest. A named function, or an
+ * arrow that sees nothing around it, is made by gen.c in the program's
+ * read-only data (count -1); an arrow that sees variables around it is
+ * made by tk_rt_function_new each time it's met, holding their boxes.
+ * Made code calls one with its inputs in x0 up and the value itself in
+ * x9, which is how an arrow reaches its boxes. */
+struct tk_function {
+    i64 count;
+    const struct tk_shape *shape;   /* &tk_rt_shape_function */
+    void *code;
+    i64 box_count;
+    struct tk_box *boxes[];
+};
+
+#define TK_FUNCTION_CODE  16    /* offsets, for code made by gen.c */
+#define TK_FUNCTION_BOXES 32
+#define TK_FUNCTION_SELF  9     /* the register that holds it in a call */
+
 /* Why a program stopped (tk_rt_stop). */
 enum tk_stop_why {
     TK_STOP_OVERFLOW = 1,       /* a whole number went past an int's limits */
@@ -89,6 +122,7 @@ enum tk_stop_why {
     TK_STOP_NOT_A_NUMBER,       /* a decimal isn't a real number (NaN) */
     TK_STOP_OUTSIDE_STRING,     /* s[i] with i not one of s's characters */
     TK_STOP_OUTSIDE_LIST,       /* list[i] with i not one of its places */
+    TK_STOP_BELOW_ZERO,         /* a count below 0, as in s.repeat(-1) */
 };
 
 /* Where the program is: made code notes its file and line here before
@@ -103,9 +137,29 @@ extern struct tk_where tk_rt_where;
 #define TK_WHERE_FILE 0                 /* offsets, for code made by gen.c */
 #define TK_WHERE_LINE 8
 
-/* Built in (Tinker.tnkl) */
+/* Two results from C, in x0 and x1 (the ARM64 C rule for a 16-byte
+ * struct), as a Tinker function with two results gives them back. */
+struct tk_two {
+    i64 a, b;
+};
+
+/* Built in (Tinker.tnkl). An error is a string underneath (its words);
+ * none is 0, as for any value that may be none. */
 void tinker_print(struct tk_string *text);
 void tinker_exit(i64 code);
+struct tk_string *tinker_input(struct tk_string *prompt);
+struct tk_two tinker_readFile(struct tk_string *name);         /* text, error */
+struct tk_string *tinker_writeFile(struct tk_string *name, struct tk_string *text);   /* error */
+struct tk_list *tinker_args(void);
+
+/* For made code: main hands over its argc and argv first; an error's
+ * words (or "none"); a program stopped by try in loose code. */
+void tk_rt_start(i64 argc, char **argv);
+struct tk_string *tk_rt_string_error(struct tk_string *err);
+void tk_rt_stop_error(struct tk_string *err);
+struct tk_string *tk_rt_text(const char *bytes, i64 len);
+struct tk_two tk_rt_int_text(struct tk_string *s);      /* int("42"): the number and an error */
+struct tk_two tk_rt_float_text(struct tk_string *s);
 
 /* For made code */
 struct tk_string *tk_rt_string_int(i64 n);
@@ -129,13 +183,14 @@ void tk_rt_stop_here(i64 why);          /* at tk_rt_where */
  * An item goes in and comes out as 8 bytes; a counted one is a reference. */
 struct tk_list *tk_rt_list_new(const struct tk_shape *shape, i64 len);   /* len empty items, to fill */
 struct tk_list *tk_rt_list_add(struct tk_list *l, i64 item);     /* [...l, item] */
-struct tk_list *tk_rt_list_join(struct tk_list *a, struct tk_list *b);    /* [...a, ...b] */
+struct tk_list *tk_rt_list_concat(struct tk_list *a, struct tk_list *b);    /* [...a, ...b] */
 i64 tk_rt_list_get(struct tk_list *l, i64 i);                   /* l[i]; outside stops */
 struct tk_list *tk_rt_list_with(struct tk_list *l, i64 i, i64 item);      /* l.with(i, item) */
 i64 *tk_rt_list_slot(struct tk_list **holder, i64 i);    /* where l[i] is kept, *holder held only there */
 struct tk_list *tk_rt_list_spliced(struct tk_list *l, i64 start, i64 skip, struct tk_list *in);
 i64 tk_rt_list_length(struct tk_list *l);
 i64 tk_rt_equal(void *a, void *b);      /* lists and records, item by item */
+bool tk_rt_same(i64 a, i64 b, const struct tk_shape *shape);     /* without taking references */
 
 /* Records, in records.c. */
 struct tk_record *tk_rt_record_new(const struct tk_shape *shape);      /* every field empty (0) */
@@ -143,6 +198,20 @@ struct tk_record *tk_rt_record_put(struct tk_record *r, i64 i, i64 value);   /* 
 i64 tk_rt_record_get(struct tk_record *r, i64 i);
 i64 *tk_rt_record_slot(struct tk_record **holder, i64 i);    /* where field i is kept, as list_slot */
 void tk_rt_free_record(struct tk_record *r);
+
+/* Functions and boxes, in functions.c. */
+struct tk_box *tk_rt_box_new(const struct tk_shape *of, i64 value);     /* takes value's reference */
+struct tk_function *tk_rt_function_new(const struct tk_function *made, i64 boxes);  /* made's code, boxes to fill */
+i64 tk_rt_call(const struct tk_function *f, i64 a, i64 b, i64 c);   /* f(a, b, c) from C; f takes them over */
+i64 tk_rt_list_reduce(struct tk_list *l, struct tk_function *f, i64 start);
+struct tk_list *tk_rt_list_filter(struct tk_list *l, struct tk_function *f);
+struct tk_list *tk_rt_list_map(struct tk_list *l, struct tk_function *f, const struct tk_shape *shape);
+void tk_rt_free_box(struct tk_box *b);
+
+/* String and list functions, in methods.c: tk_rt_text_NAME and
+ * tk_rt_list_NAME for s.NAME(...) and list.NAME(...). Each takes its
+ * values' references; the last input is how many were written. */
+void tk_rt_free_function(struct tk_function *f);
 
 /* For lists.c: free a counted value whose count reached 0. */
 void tk_rt_free_list(struct tk_list *l);

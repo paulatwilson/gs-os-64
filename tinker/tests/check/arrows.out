@@ -1,0 +1,17 @@
+arrows, line 6, column 29: g: expected (n: string) => int, not (n: int) => int
+arrows, line 7, column 15: give n a type, as in (n: int) => { ... }: nothing here says what it is
+arrows, line 11, column 1: x is int, not a function, so it can't be called
+arrows, line 12, column 9: f's input n: expected int, not "two"
+arrows, line 13, column 14: functions can't be compared, nor lists and records holding them
+arrows, line 14, column 13: this arrow can reach its end without giving back int
+arrows, line 19, column 13: print is made in C, and those can't be values yet: wrap it in an arrow, as in (text: string) => { print(text); }
+arrows, line 20, column 8: void only goes after =>, or as a function's output, for one that gives back nothing
+arrows, line 22, column 5: break only goes inside a loop
+arrows, line 28, column 12: what it gives back: expected int, not "one"
+arrows, line 31, column 5: give this arrow its output type, as in (): Player | none => { ... }
+arrows, line 38, column 9: an arrow can't use action from around it, since action can hold a function (it could hold the arrow itself, and never be freed): hand it in as an input
+arrows, line 44, column 12: what it gives back: expected bool, not int
+arrows, line 46, column 18: map takes one function, as in names.map((name) => { ... })
+arrows, line 47, column 24: map takes a function of an item (int) and its index (int) giving back a value, and this is (a: int, b: int, c: ?) => int
+arrows, line 47, column 31: give c a type, as in (c: int) => { ... }: nothing here says what it is
+arrows, line 50, column 26: map takes a function of an item (int) and its index (int) giving back a value, and this is (s: string) => string

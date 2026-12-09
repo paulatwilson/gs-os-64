@@ -1,0 +1,49 @@
+// a ? b : c, a ?? b and a?.name.
+
+type Player = {
+    name: string;
+    lives: int;
+};
+type Team = {
+    name: string;
+    captain: Player | none;
+};
+
+let n = 5;
+print(n > 3 ? "big" : "small");
+let grade = n > 8 ? "A" : n > 4 ? "B" : "C";
+print(grade);
+let mixed = n > 3 ? 1 : 2.5;
+print(mixed);
+
+let paul: Player = { name: "Paul", lives: 3 };
+let sam: Player = { name: "Sam", lives: 2 };
+let found: Player | none = none;
+print((found ?? sam).name);
+found = paul;
+print((found ?? sam).name);
+let nick: string | none;
+print(nick ?? "no nick");
+nick = "Pj";
+print(nick ?? "no nick");
+
+let team: Team = { name: "Reds", captain: none };
+print(team.captain?.name ?? "no captain");
+team.captain = paul;
+print(team.captain?.name ?? "no captain");
+let noTeam: Team | none = none;
+print(noTeam?.captain?.name ?? "nobody");
+print(found != none ? found.name : "?");
+
+// No leaks: a new 10 KB string or none, each round.
+let chunk = "";
+for (let i = 0; i < 1000; i += 1) {
+    chunk += "0123456789";
+}
+let total = 0;
+for (let i = 0; i < 300000; i += 1) {
+    let s = i % 2 == 0 ? chunk + "a" : none;
+    let kept = s ?? "x";
+    total = kept.bytes + (i % 3 == 0 ? 1 : 0);
+}
+print(total);

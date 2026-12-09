@@ -113,7 +113,7 @@ static const char *const kind_names[N_KIND_COUNT] = {
     [N_FOR] = "for", [N_FOR_OF] = "for-of", [N_SWITCH] = "switch", [N_CASE] = "case",
     [N_BREAK] = "break", [N_CONTINUE] = "continue", [N_RETURN] = "return",
     [N_FUNCTION] = "function", [N_TYPEDEF] = "type", [N_IMPORT] = "import",
-    [N_PROGRAM] = "program",
+    [N_PROGRAM] = "program", [N_ARROW] = "arrow", [N_CHOOSE] = "choose", [N_TYPE_FUNCTION] = "function-type",
 };
 
 /* Statements in a list go one a line; everything else on the same line. */
@@ -185,7 +185,7 @@ static void print_node(struct printer *pr, const struct tk_node *n, int indent)
         }
         if (i > 0)
             continue;
-        if (n->kind == N_FUNCTION) {
+        if (n->kind == N_FUNCTION || n->kind == N_ARROW) {
             put(pr, " (");
             print_list(pr, n->items, n->count, false, indent);
             put(pr, " ) (");

@@ -1,0 +1,15 @@
+// A Tinkle file written in Tinker, imported by library.tnkr.
+export type Point = {
+    x: int;
+    y: int;
+};
+export const ORIGIN: Point = { x: 0, y: 0 };
+export function moved(p: Point, by: int): Point {
+    return { ...p, x: p.x + by, y: p.y + by };
+}
+export function describe(p: Point): string {
+    return `(${p.x}, ${p.y})`;
+}
+function hidden(): int {
+    return 1;
+}

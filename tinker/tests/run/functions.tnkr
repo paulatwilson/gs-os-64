@@ -1,0 +1,114 @@
+// Functions as values, and arrows that use only their own inputs
+// (slice 3, piece 3, step 1).
+
+function twice(n: int): int {
+    return n * 2;
+}
+
+function apply(f: (n: int) => int, x: int): int {
+    return f(x);
+}
+
+function greet(name: string): string {
+    return `Hello, ${name}`;
+}
+
+// A named function as a value, kept and called.
+let double = twice;
+print(double(21));
+print(apply(twice, 5));
+
+// An arrow, its input's type written; its output worked out.
+let square = (n: int) => {
+    return n * n;
+};
+print(square(9));
+
+// Inputs and output taken from where the arrow goes.
+print(apply((n) => {
+    return n + 100;
+}, 1));
+
+// An output type written; an int handed in becomes a decimal.
+let half = (n: float): float => {
+    return n / 2;
+};
+print(half(5));
+
+// Strings in and out, and several results.
+let shout = (s: string) => {
+    return s + "!";
+};
+print(shout(greet("Paul")));
+let both = (a: int, b: int) => {
+    return a + b, a * b;
+};
+let sum, product = both(3, 4);
+print(`${sum} ${product}`);
+
+// One that gives back nothing, and a type with void.
+let hello: (name: string) => void = (name) => {
+    print(`Hi ${name}`);
+};
+hello("Sam");
+
+// In lists and records, called from there.
+let steps: ((n: int) => int)[] = [twice, square, (n) => {
+    return n - 1;
+}];
+let total = 3;
+for (let step of steps) {
+    total = step(total);
+}
+print(total);
+type Button = {
+    label: string;
+    onClick: (times: int) => string;
+};
+let ok: Button = { label: "OK", onClick: (times) => {
+    return `clicked ${times}`;
+} };
+print(ok.onClick(2));
+print(steps[1](7));
+
+// A function setting another, and one handed back.
+function adder(): (a: int, b: int) => int {
+    return (a, b) => {
+        return a + b;
+    };
+}
+let add = adder();
+print(add(2, 3));
+print(adder()(10, 20));
+let pick = twice;
+pick = square;
+print(pick(4));
+
+// Loops inside an arrow, with their own break.
+let firstOver = (list: int[], limit: int) => {
+    let found = -1;
+    for (let n of list) {
+        if (n > limit) {
+            found = n;
+            break;
+        }
+    }
+    return found;
+};
+print(firstOver([1, 5, 9, 12], 6));
+
+// No leaks: a new 10 KB string each round, through an arrow kept in a list.
+let chunk = "";
+for (let i = 0; i < 1000; i += 1) {
+    chunk += "0123456789";
+}
+let makers = [(s: string) => {
+    return s + "?";
+}];
+let last = "";
+for (let i = 0; i < 300000; i += 1) {
+    let made = makers[0](chunk + `${i}`);
+    let keep = shout;
+    last = keep(made);
+}
+print(last.bytes);

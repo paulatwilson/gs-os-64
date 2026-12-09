@@ -1,0 +1,97 @@
+// String and list functions, the modern JavaScript ones.
+
+let s = "  Hello, café world  ";
+let t = s.trim();
+print(`[${t}] [${s.trimStart()}] [${s.trimEnd()}]`);
+print(`${t.includes("café")} ${t.startsWith("Hello")} ${t.endsWith("world")} ${t.endsWith("Hello")}`);
+print(`${t.indexOf("world")} ${t.indexOf("nope")} ${t.indexOf("")}`);
+print(`${t.slice(7)}|${t.slice(0, 5)}|${t.slice(-5)}|${t.slice(-5, -2)}|${t.slice(4, 2)}|`);
+print(`${t.toUpperCase()} ${t.toLowerCase()}`);
+print("straße ÉCOLE".toUpperCase());
+let parts = "a,b,,c".split(",");
+print(`${parts.length} ${parts.join("|")}`);
+print("café".split("").join(" "));
+print("no commas".split(",").length);
+print("one two one".replaceAll("one", "1"));
+print("abc".replaceAll("", "-"));
+print("ab".repeat(3) + "|" + "x".repeat(0) + "|");
+print(`[${"7".padStart(3, "0")}] [${"7".padStart(3)}] [${"abc".padEnd(8, "12")}] [${"long".padStart(2, "x")}]`);
+
+let numbers = [5, 3, 8, 1, 9, 2];
+print(`${numbers.includes(8)} ${numbers.includes(4)} ${numbers.indexOf(9)} ${numbers.indexOf(7)}`);
+let decimals = [1.5, 2.0];
+print(decimals.includes(2));
+let asText = (n: int) => {
+    return `${n}`;
+};
+print(numbers.slice(1, 3).map(asText).join(","));
+print(numbers.slice(-2).map(asText).join(","));
+print(numbers.toReversed().map(asText).join(","));
+print(numbers.toSorted((a, b) => {
+    return a - b;
+}).map(asText).join(","));
+print(numbers.map(asText).join(","));
+print(`${numbers.findIndex((n) => {
+    return n > 6;
+})} ${numbers.some((n) => {
+    return n > 8;
+})} ${numbers.every((n) => {
+    return n > 0;
+})} ${numbers.every((n) => {
+    return n > 1;
+})}`);
+
+type Player = {
+    name: string;
+    lives: int;
+};
+let players: Player[] = [{ name: "Paul", lives: 3 }, { name: "Sam", lives: 3 }, { name: "Jo", lives: 1 }];
+let sam = players.find((p) => {
+    return p.name == "Sam";
+});
+print(sam?.name ?? "nobody");
+let nobody = players.find((p) => {
+    return p.lives > 5;
+});
+print(nobody == none);
+let byLives = players.toSorted((a, b) => {
+    return a.lives - b.lives;
+});
+print(byLives.map((p) => {
+    return p.name;
+}).join(" "));
+let names = ["Sam", "paul", "Jo", "Ann"];
+print(names.toSorted((a, b) => {
+    return a < b ? -1 : a > b ? 1 : 0;
+}).join(" "));
+
+// No leaks: each round, a new 10 KB string through many functions.
+let chunk = "";
+for (let i = 0; i < 1000; i += 1) {
+    chunk += "0123456789";
+}
+let total = 0;
+for (let i = 0; i < 300000; i += 1) {
+    let text = chunk + ` ${i % 7} `;
+    let words = text.trim().split(" ");
+    let sorted = [text, "a", "b"].toSorted((a, b) => {
+        return b.bytes - a.bytes;
+    });
+    total = words.join("+").toUpperCase().replaceAll("0", "").slice(0, 3).length + sorted[0].bytes;
+}
+print(total);
+
+// reduce, and { name, lives } for { name: name, lives: lives }.
+print(numbers.reduce((sum, n) => {
+    return sum + n;
+}, 0));
+print(names.reduce((best, name) => {
+    return name.length > best.length ? name : best;
+}, ""));
+print(["a", "b"].reduce((text, word, i) => {
+    return `${text}${i}${word}`;
+}, ""));
+let name = "Kim";
+let lives = 4;
+let kim: Player = { name, lives };
+print(`${kim.name} ${kim.lives}`);

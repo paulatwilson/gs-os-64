@@ -1,0 +1,124 @@
+// Arrows that see the variables around them, live (slice 3, piece 3, step 2).
+
+// A change after the arrow is made is seen, both ways.
+function live() {
+    let bonus = 10;
+    let add = (n: int) => {
+        return n + bonus;
+    };
+    bonus = 20;
+    print(add(1));
+    let bump = () => {
+        bonus += 5;
+    };
+    bump();
+    bump();
+    print(bonus);
+}
+live();
+
+// A counter: its variable outlives the function that made it.
+function makeCounter(start: int): () => int {
+    let count = start;
+    return () => {
+        count += 1;
+        return count;
+    };
+}
+let first = makeCounter(0);
+let second = makeCounter(100);
+first();
+first();
+print(`${first()} ${second()}`);
+
+// An input seen by an arrow, and strings.
+function greeter(greeting: string): (name: string) => string {
+    return (name) => {
+        return `${greeting}, ${name}`;
+    };
+}
+let hello = greeter("Hello");
+print(hello("Paul"));
+function renamed(): string {
+    let name = "Paul";
+    let greet = () => {
+        return `Hi ${name}`;
+    };
+    name = "Sam";
+    return greet();
+}
+print(renamed());
+
+// Each round of a loop is its own variable, as in JavaScript.
+let makers: (() => int)[] = [];
+for (let i = 0; i < 3; i += 1) {
+    makers = [...makers, () => {
+        return i * 10;
+    }];
+}
+for (const word of ["a", "b"]) {
+    makers = [...makers, () => {
+        return word.length + 100;
+    }];
+}
+for (const make of makers) {
+    print(make());
+}
+
+// Arrows inside arrows, seeing a variable two levels out.
+function nest(): int {
+    let total = 1;
+    let outer = () => {
+        let inner = (n: int) => {
+            total *= n;
+        };
+        inner(2);
+        inner(3);
+    };
+    outer();
+    outer();
+    return total;
+}
+print(nest());
+
+// Setting inside a value an arrow sees.
+function team(): string {
+    let scores = [1, 2, 3];
+    let reset = (at: int) => {
+        scores[at] = 0;
+    };
+    let before = scores;
+    reset(1);
+    return `${scores[1]} ${before[1]}`;
+}
+print(team());
+
+// A loose { } at the top: its variables are seen like a function's.
+for (let round = 0; round < 1; round += 1) {
+    let word = "top";
+    let say = () => {
+        return word + "!";
+    };
+    word = "loose";
+    print(say());
+}
+
+// No leaks: each round, a new 10 KB string seen by a new arrow, and a
+// counter made and used.
+let chunk = "";
+for (let i = 0; i < 1000; i += 1) {
+    chunk += "0123456789";
+}
+function measure(text: string): int {
+    let size = () => {
+        return text.bytes;
+    };
+    return size();
+}
+let total = 0;
+for (let i = 0; i < 300000; i += 1) {
+    let made = chunk + `${i % 10}`;
+    let count = makeCounter(i);
+    total = measure(made) + count() - i;
+}
+print(total);

@@ -31,6 +31,7 @@ struct parser {
     usize error_room;
     int depth;
     bool quiet, library, out_of_memory;
+    bool colon_ends;            /* reading a case's values or a ? :'s first choice, where ): ends them */
     struct tk_node spare;       /* written to when out of memory, so nothing crashes */
 };
 
@@ -308,12 +309,13 @@ static struct tk_node *parse_block(struct parser *p, const char *hint);
 static int binary_strength(enum tk_tok k)
 {
     switch (k) {
-    case TK_OR:                                      return 1;
-    case TK_AND:                                     return 2;
-    case TK_EQ: case TK_NE:                          return 3;
-    case TK_LT: case TK_LE: case TK_GT: case TK_GE:  return 4;
-    case TK_PLUS: case TK_MINUS:                     return 5;
-    case TK_STAR: case TK_SLASH: case TK_PERCENT:    return 6;
+    case TK_NONE_OR:                                 return 1;
+    case TK_OR:                                      return 2;
+    case TK_AND:                                     return 3;
+    case TK_EQ: case TK_NE:                          return 4;
+    case TK_LT: case TK_LE: case TK_GT: case TK_GE:  return 5;
+    case TK_PLUS: case TK_MINUS:                     return 6;
+    case TK_STAR: case TK_SLASH: case TK_PERCENT:    return 7;
     default:                                         return 0;
     }
 }
@@ -402,8 +404,18 @@ static struct tk_node *parse_record(struct parser *p)
         if (accept(p, TK_DOTS)) {
             f->kind = N_SPREAD;
             f->a = parse_value(p);
-        } else if (take_name(p, f, true) && expect(p, TK_COLON, "")) {
-            f->a = parse_value(p);
+        } else if (take_name(p, f, true)) {
+            if (at(p, TK_COMMA) || at(p, TK_RBRACE)) {
+                /* { name, lives }: a field set from the variable of its name */
+                struct tk_node *v = node(p, N_NAME);
+                v->line = f->line;
+                v->col = f->col;
+                v->text = f->text;
+                v->len = f->len;
+                f->a = v;
+            } else if (expect(p, TK_COLON, "")) {
+                f->a = parse_value(p);
+            }
         }
         push(p, &fields, f);
         if (!accept(p, TK_COMMA))
@@ -411,6 +423,71 @@ static struct tk_node *parse_record(struct parser *p)
     }
     expect(p, TK_RBRACE, "");
     n->items = finish(p, &fields, &n->count);
+    return n;
+}
+
+/* Is the ( being looked at the start of an arrow or a function type?
+ * It is if => follows its matching ), or for an arrow, : (its output
+ * type), except after a case's values, where : ends them. Read ahead on
+ * a copy of the lexer, so nothing is used up. */
+static bool arrow_ahead(struct parser *p, bool value)
+{
+    struct tk_lexer lx = p->lx;
+    lx.open = NULL;
+    if (p->lx.room) {
+        lx.open = malloc(p->lx.room * sizeof(*lx.open));
+        if (!lx.open) {
+            p->out_of_memory = true;
+            return false;
+        }
+        memcpy(lx.open, p->lx.open, p->lx.room * sizeof(*lx.open));
+    }
+    struct tk_token t;
+    int depth = 1;
+    do {
+        t = tk_lex_next(&lx);
+        depth += (t.kind == TK_LPAREN) - (t.kind == TK_RPAREN);
+    } while (depth && t.kind != TK_END && !lx.out_of_memory);
+    if (!depth)
+        t = tk_lex_next(&lx);
+    tk_lex_free(&lx);
+    return !depth && (t.kind == TK_ARROW || (value && t.kind == TK_COLON && !p->colon_ends));
+}
+
+/* Inputs, up to ): name: type, or for an arrow just name, the type then
+ * worked out from where it goes. */
+static void parse_inputs(struct parser *p, struct list *inputs, bool typed)
+{
+    while (!at(p, TK_RPAREN) && !p->quiet) {
+        struct tk_node *v = node(p, N_VAR);
+        if (take_name(p, v, false)) {
+            if (typed ? expect(p, TK_COLON, " (a function's inputs need types, as in name: string)")
+                      : accept(p, TK_COLON))
+                v->a = parse_type(p);
+        }
+        push(p, inputs, v);
+        if (!accept(p, TK_COMMA))
+            break;
+    }
+    expect(p, TK_RPAREN, "");
+}
+
+/* (n: int): int => { ... }, the output type left out to be worked out. */
+static struct tk_node *parse_arrow(struct parser *p)
+{
+    struct tk_node *n = node(p, N_ARROW);
+    struct list inputs = { 0 }, outputs = { 0 };
+    advance(p);
+    bool colon_ends = p->colon_ends;
+    p->colon_ends = false;
+    parse_inputs(p, &inputs, false);
+    if (!p->quiet && accept(p, TK_COLON))
+        push(p, &outputs, parse_type(p));
+    if (!p->quiet && expect(p, TK_ARROW, ""))
+        n->b = parse_block(p, " (an arrow's statements go in { }, as in (n) => { return n * 2; })");
+    p->colon_ends = colon_ends;
+    n->items = finish(p, &inputs, &n->count);
+    n->more = finish(p, &outputs, &n->more_count);
     return n;
 }
 
@@ -439,6 +516,8 @@ static struct tk_node *parse_primary(struct parser *p)
         advance(p);
         return n;
     case TK_LPAREN:
+        if (arrow_ahead(p, true))
+            return parse_arrow(p);
         advance(p);
         n = parse_value(p);
         expect(p, TK_RPAREN, "");
@@ -489,8 +568,10 @@ static struct tk_node *parse_postfix(struct parser *p)
             advance(p);
             n->b = parse_value(p);
             expect(p, TK_RBRACKET, "");
-        } else if (accept(p, TK_DOT)) {
+        } else if (at(p, TK_DOT) || at(p, TK_MAYBE_DOT)) {
             n = node(p, N_MEMBER);
+            n->op = p->t.kind;
+            advance(p);
             take_name(p, n, true);
         } else {
             break;
@@ -539,9 +620,30 @@ static struct tk_node *parse_binary(struct parser *p, int least)
     return left;
 }
 
+/* A value: operators, then a ? b : c, which takes the weakest hold, as
+ * in JavaScript (cond ? a : b ? c : d chooses from the right). */
 static struct tk_node *parse_value(struct parser *p)
 {
-    return parse_binary(p, 1);
+    struct tk_node *v = parse_binary(p, 1);
+    if (p->quiet || !at(p, TK_QUESTION))
+        return v;
+    if (!enter(p))
+        return v;
+    struct tk_node *n = node(p, N_CHOOSE);
+    if (v) {
+        n->line = v->line;
+        n->col = v->col;
+    }
+    advance(p);
+    n->a = v;
+    bool colon_ends = p->colon_ends;
+    p->colon_ends = true;
+    n->b = parse_value(p);
+    p->colon_ends = colon_ends;
+    if (expect(p, TK_COLON, " (a ? b : c chooses b when a is true, c when it's false)"))
+        n->c = parse_value(p);
+    leave(p);
+    return n;
 }
 
 /* Types */
@@ -557,6 +659,15 @@ static struct tk_node *parse_type_part(struct parser *p)
         advance(p);
     } else if (at(p, TK_STRING)) {
         n = text_piece(p, 1, 1);
+    } else if (at(p, TK_LPAREN) && arrow_ahead(p, false)) {
+        struct list inputs = { 0 };             /* (n: int) => int */
+        n = node(p, N_TYPE_FUNCTION);
+        advance(p);
+        parse_inputs(p, &inputs, true);
+        if (!p->quiet && expect(p, TK_ARROW, ""))
+            n->a = parse_type(p);
+        n->items = finish(p, &inputs, &n->count);
+        return n;
     } else if (at(p, TK_LPAREN)) {
         advance(p);
         n = parse_type(p);
@@ -781,9 +892,11 @@ static struct tk_node *parse_switch(struct parser *p)
                 struct tk_node *c = node(p, N_CASE);
                 struct list values = { 0 };
                 if (accept(p, TK_CASE)) {
+                    p->colon_ends = true;
                     do
                         push(p, &values, parse_value(p));
                     while (!p->quiet && accept(p, TK_COMMA));
+                    p->colon_ends = false;
                 } else if (!accept(p, TK_DEFAULT)) {
                     fail_expected(p, "'case', 'default' or '}'", "");
                 }
@@ -893,15 +1006,8 @@ static struct tk_node *parse_function(struct parser *p)
     struct list inputs = { 0 }, outputs = { 0 };
     advance(p);
     if (take_name(p, n, false) && expect(p, TK_LPAREN, "")) {
-        while (!at(p, TK_RPAREN) && !p->quiet) {
-            struct tk_node *v = node(p, N_VAR);
-            if (take_name(p, v, false) && expect(p, TK_COLON, " (a function's inputs need types, as in name: string)"))
-                v->a = parse_type(p);
-            push(p, &inputs, v);
-            if (!accept(p, TK_COMMA))
-                break;
-        }
-        if (expect(p, TK_RPAREN, "") && accept(p, TK_COLON)) {
+        parse_inputs(p, &inputs, true);
+        if (!p->quiet && accept(p, TK_COLON)) {
             do
                 push(p, &outputs, parse_type(p));
             while (!p->quiet && accept(p, TK_COMMA));

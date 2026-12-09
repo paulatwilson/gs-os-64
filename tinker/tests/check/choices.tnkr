@@ -1,0 +1,13 @@
+// Mistakes with ? :, ?? and ?.
+type Player = {
+    name: string;
+    lives: int;
+};
+let paul: Player = { name: "Paul", lives: 3 };
+let maybe: Player | none = none;
+let a = 5 ?? 3;
+let b = true ? 1 : "one";
+let c = paul?.name;
+let d = 5 ? 1 : 2;
+maybe?.name = "Sam";
+let e = maybe?.lives;

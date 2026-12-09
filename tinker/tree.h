@@ -24,14 +24,18 @@ enum tk_node_kind {
     N_BINARY,       /* op, a, b */
     N_TRY,          /* a: the call whose error goes back to the caller */
     N_CALL,         /* a: what's called, items: the arguments */
-    N_MEMBER,       /* a, text: the field's name */
+    N_MEMBER,       /* a, text: the field's name; op TK_MAYBE_DOT for a?.name (none if a is) */
+    N_CHOOSE,       /* a ? b : c */
     N_INDEX,        /* a, b: the index */
+    N_ARROW,        /* items: N_VAR inputs (a: type or NULL), more: output type or none,
+                       b: N_BLOCK. Its type (T_FUNCTION) is set by the checker */
 
     /* Types */
     N_TYPE_NAME,    /* text: int, float, string, a type's name... */
     N_TYPE_LIST,    /* a: the type of each item (int[] is a list of int) */
     N_TYPE_RECORD,  /* items: N_FIELD (text, a: its type) */
     N_TYPE_UNION,   /* items: the choices (types, or N_STRING for "text") */
+    N_TYPE_FUNCTION,/* items: N_VAR inputs (a: type), a: the output type (void for none) */
 
     /* Statements */
     N_LET, N_CONST, /* items: N_VAR (text, a: type or NULL), b: value or NULL */
@@ -78,6 +82,18 @@ struct tk_node {
      * N_NAME the N_VAR or N_FUNCTION it names. */
     struct tk_type *type;
     struct tk_node *decl;
+    /* An N_VAR's function: the N_FUNCTION or N_ARROW it belongs to, or
+     * NULL for loose code. Set by the checker. */
+    struct tk_node *owner;
+    /* An N_ARROW's: the function or arrow it's written in (NULL in loose
+     * code), and the variables from around it that it sees (N_VARs), in
+     * the order its value keeps their boxes. */
+    struct tk_node *up;
+    struct tk_node **captures;
+    usize capture_count;
+    /* An N_VAR seen by an arrow: kept in a box (runtime.h), shared with the
+     * arrows that see it, so each sees it live. */
+    bool boxed;
     /* Filled in when code is made (gen.h): an N_VAR's place, an offset in
      * its function's frame, or in the program's globals if global. */
     i64 slot;

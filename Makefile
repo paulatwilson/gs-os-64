@@ -629,6 +629,8 @@ $(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/l
 	@$(MKVOL) move $(DISK) "Apps/Beagle/Web Browser" Apps 2>/dev/null && $(MKVOL) delete $(DISK) Apps/Beagle || true
 	@$(MKVOL) rename $(DISK) "Apps/Web Browser" Beagle 2>/dev/null || true
 	@$(MKVOL) app $(DISK) Apps/Beagle $(BUILD)/programs/browser browser "browser, beagle" "Read web pages and follow links"
+	@$(MKVOL) app $(DISK) "Apps/Tinker Workshop" $(BUILD)/programs/workshop workshop "workshop" "Design and write Tinker apps and games"
+	@$(MKVOL) setting $(DISK) "Apps/Tinker Workshop" opens "TNKR, TNKL"
 	@$(MKVOL) app $(DISK) "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@# The file types an app opens: Scout lights its icon only for those
 	@# (desktop-spec, "Drag and drop, bit 4").
@@ -715,6 +717,7 @@ $(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/l
 	@$(MKVOL) icon $(DISK) System/Utilities/Scout disk/icons/app-scout.svg
 	@$(MKVOL) icon $(DISK) "System/Utilities/GS Term" disk/icons/app-gsterm.svg
 	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/Log Viewer" disk/icons/app-logviewer.svg
+	@$(MKVOL) icon $(DISK) "Apps/Tinker Workshop" disk/icons/app-workshop.svg
 	@$(MKVOL) icon $(DISK) "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $(DISK) Apps/Beagle disk/icons/app-beagle.svg
 	@# Beagle's Resources: NetSurf's styles, pages and words (Messages, made
@@ -1028,7 +1031,7 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(T
 	  if [ -f $${f%.*}.types ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) -types $$f | diff -u $${f%.*}.types - || exit 1; fi; \
 	  if [ -f $${f%.*}.out ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) $$f | diff -u $${f%.*}.out - || exit 1; fi; \
 	done; echo "tkcheck: every test file gives the types and messages it should"
-	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl tinker/lib/Maths.tnkl $(TINKER_TEST)/libs/
+	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl tinker/tests/run/*.tnkl tinker/lib/Maths.tnkl $(TINKER_TEST)/libs/
 	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 -check $(CURDIR)/tinker/lib/Tinker.tnkl libs \
 	  $(wildcard $(CURDIR)/tinker/tests/check/*.tnkr) $(wildcard $(CURDIR)/tinker/tests/run/*.tnkr) \
 	  $(CURDIR)/tinker/tests/parse/taste.tnkr

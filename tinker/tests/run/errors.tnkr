@@ -1,0 +1,98 @@
+// none, errors, try, files and args (slice 4).
+
+type Player = {
+    name: string;
+    lives: int;
+};
+
+function find(players: Player[], name: string): Player | none {
+    for (const p of players) {
+        if (p.name == name) {
+            return p;
+        }
+    }
+    return none;
+}
+
+let players: Player[] = [{ name: "Paul", lives: 3 }, { name: "Sam", lives: 2 }];
+let found = find(players, "Sam");
+if (found != none) {
+    print(found.lives);
+}
+let missing = find(players, "Zed");
+if (missing == none) {
+    print("no Zed");
+}
+let maybe: string | none;
+print(maybe == none);
+maybe = "here";
+if (maybe != none) {
+    print(maybe.length);
+}
+let slots: (Player | none)[] = [none, players[0]];
+print(`${slots[0] == none} ${slots[1] == none}`);
+let same: (Player | none)[] = [none, { name: "Paul", lives: 3 }];
+print(slots == same);
+
+// Errors are values.
+function check(age: int): string, error {
+    if (age < 0) {
+        return "", error("age can't be below 0");
+    }
+    return `age ${age}`, none;
+}
+let text, err = check(5);
+print(`${text} ${err == none} ${string(err)}`);
+let bad, badErr = check(-1);
+print(`[${bad}] ${string(badErr)}`);
+
+// try hands an error back to the caller.
+function both(a: int, b: int): string, error {
+    let x = try check(a);
+    let y = try check(b);
+    return `${x} and ${y}`, none;
+}
+let fine, fineErr = both(1, 2);
+print(`${fine} ${fineErr == none}`);
+let half, halfErr = both(1, -2);
+print(`[${half}] ${string(halfErr)}`);
+
+// Files.
+let saveErr = writeFile("Tinker Test Notes", "line one\nline two");
+print(saveErr == none);
+let notes, readErr = readFile("Tinker Test Notes");
+print(notes);
+print(readErr == none);
+let gone, goneErr = readFile("No Such File");
+print(`[${gone}] ${string(goneErr)}`);
+print(args().length);
+
+// No leaks: each round, a new 10 KB error or string, through try.
+let chunk = "";
+for (let i = 0; i < 1000; i += 1) {
+    chunk += "0123456789";
+}
+function risky(i: int): string, error {
+    if (i % 2 == 0) {
+        return "", error(chunk + "!");
+    }
+    return chunk + "?", none;
+}
+function passOn(i: int): string, error {
+    let s = try risky(i);
+    return s + "+", none;
+}
+let total = 0;
+for (let i = 0; i < 300000; i += 1) {
+    let s, e = passOn(i);
+    if (e != none) {
+        total = string(e).bytes;
+    } else {
+        total = s.bytes;
+    }
+}
+print(total);
+
+// try in loose code stops the program, naming the line.
+let last = try readFile("No Such File");
+print(last);

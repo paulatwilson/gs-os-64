@@ -1,0 +1,5 @@
+choices, line 8, column 11: ?? gives b when a is none, and this can never be none: it's int
+choices, line 9, column 9: this ? : gives back int or "one": they need to be one type
+choices, line 10, column 9: paul can never be none, so use . here: paul.name
+choices, line 11, column 9: ? : needs a bool (true or false), and this is int. Compare it, as in x > 0 or x != none
+choices, line 12, column 1: ?. can't be set: check for none first, as in if (p != none) { p.name = ... }

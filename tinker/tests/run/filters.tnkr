@@ -1,0 +1,96 @@
+// list.filter and list.map (slice 3, piece 3, step 3).
+
+function joined(list: string[]): string {
+    let text = "";
+    for (let i = 0; i < list.length; i += 1) {
+        if (i > 0) {
+            text += ", ";
+        }
+        text += list[i];
+    }
+    return text;
+}
+
+function twice(n: int): int {
+    return n * 2;
+}
+
+let numbers = [1, 2, 3, 4, 5, 6];
+let asText = (n: int) => {
+    return `${n}`;
+};
+
+// Keep some, change each, or both.
+let evens = numbers.filter((n) => {
+    return n % 2 == 0;
+});
+print(joined(evens.map(asText)));
+print(joined(numbers.map((n) => {
+    return n * n;
+}).map(asText)));
+print(joined(numbers.map(twice).filter((n) => {
+    return n > 6;
+}).map(asText)));
+
+// The index comes second, as in JavaScript.
+print(joined(numbers.map((n, i) => {
+    return n * i;
+}).map(asText)));
+
+// Seeing a variable around the arrow.
+function over(limit: int): int[] {
+    return numbers.filter((n) => {
+        return n > limit;
+    });
+}
+print(joined(over(4).map(asText)));
+
+// Decimals in and out, and strings.
+let halves = numbers.map((n) => {
+    return n / 2;
+});
+print(joined(halves.map((x) => {
+    return `${x}`;
+})));
+let names = ["Paul", "Sam", "Jo"];
+print(joined(names.map((name, i) => {
+    return `${i + 1}. ${name}!`;
+})));
+print(joined(names.filter((name) => {
+    return name.length > 2;
+})));
+
+// Records, and an empty list.
+type Player = {
+    name: string;
+    lives: int;
+};
+let players: Player[] = [{ name: "Paul", lives: 3 }, { name: "Sam", lives: 0 }, { name: "Jo", lives: 1 }];
+let alive = players.filter((p) => {
+    return p.lives > 0;
+});
+print(joined(alive.map((p) => {
+    return p.name;
+})));
+let empty: int[] = [];
+print(empty.filter((n) => {
+    return true;
+}).length);
+print(joined(empty.map(asText)));
+
+// No leaks: each round, a list holding a new 10 KB string, kept and changed.
+let chunk = "";
+for (let i = 0; i < 1000; i += 1) {
+    chunk += "0123456789";
+}
+let total = 0;
+for (let i = 0; i < 300000; i += 1) {
+    let words = [chunk + `${i % 10}`, "short"];
+    let long = words.filter((w) => {
+        return w.bytes > 100;
+    }).map((w) => {
+        return w + "?";
+    });
+    total = long[0].bytes + long.length;
+}
+print(total);

@@ -26,6 +26,7 @@
  * clear its frame, when it has any. */
 
 #include "gen.h"
+#include "methods.h"
 #include "a64.h"
 #include "parse.h"
 #include "runtime/runtime.h"
@@ -55,6 +56,20 @@ struct loop {
     int breaks, continues;
 };
 
+/* A function as a value in the read-only data: where its code's address
+ * goes, filled in once the code is placed. */
+struct literal {
+    int label;
+    usize at;
+};
+
+/* An arrow met while making other code, made after it. */
+struct pending {
+    struct tk_node *arrow;
+    const char *file_name;
+    usize file_name_at;
+};
+
 struct gen {
     struct a64 a;
     struct tk_gen *out;
@@ -73,6 +88,10 @@ struct gen {
     usize data_fixup_count, data_fixup_room;
     struct stop *stops;
     usize stop_count, stop_room;
+    struct literal *literals;
+    usize literal_count, literal_room;
+    struct pending *pending;
+    usize pending_count, pending_room;
 
     /* The function being made */
     i64 frame;              /* bytes of variables so far */
@@ -83,7 +102,9 @@ struct gen {
     struct loop *loops;
     usize loop_count, loop_room;
     bool top;               /* at the top of a file: variables are globals */
-    struct tk_node *fn;     /* the function being made; NULL for loose code */
+    struct tk_node *fn;     /* the function or arrow being made; NULL for loose code */
+    i64 self;               /* an arrow's frame place holding itself (x9 when called) */
+    const struct tk_node *here;     /* the value or statement being made, for a stop's line */
 };
 
 /* Growing arrays */
@@ -130,18 +151,71 @@ static void later(struct gen *g, const struct tk_node *at, const char *fmt, ...)
 
 /* Types */
 
+static bool counted(enum tk_type_kind k);
+static enum tk_type_kind kind(struct tk_type *t);
+
+/* What a type stands for, past names, and past none: a value that may
+ * be none is kept as the other type is, with none as 0 (Player | none is
+ * a record, or 0). Only counted values can be none so far: int | none
+ * stays a choice, which isn't made yet, and says so. */
+static struct tk_type *solid(struct tk_type *t)
+{
+    struct tk_type *r = tk_type_real(t), *one = NULL;
+    if (r->kind != T_UNION)
+        return r;
+    usize n = 0;
+    for (usize i = 0; i < r->count; i++)
+        if (tk_type_real(r->items[i])->kind != T_NONE) {
+            one = r->items[i];
+            n++;
+        }
+    return n == 1 && counted(kind(one)) ? solid(one) : r;
+}
+
+/* Can a value of this type be none (0)? An error can (no error). */
+static bool may_be_none(struct tk_type *t)
+{
+    struct tk_type *r = tk_type_real(t);
+    if (r->kind == T_ERROR || r->kind == T_NONE)
+        return true;
+    for (usize i = 0; r->kind == T_UNION && i < r->count; i++)
+        if (may_be_none(r->items[i]))
+            return true;
+    return false;
+}
+
 /* What a value of type t is underneath. A choice of texts ("text" |
  * "desktop") is a string, like each text in it. */
+/* int | none, float | none, bool | none: kept in a box (T_BOXED). */
+static bool boxed_kind(struct tk_type *t)
+{
+    struct tk_type *r = tk_type_real(t), *one = NULL;
+    usize n = 0;
+    for (usize i = 0; r->kind == T_UNION && i < r->count; i++)
+        if (tk_type_real(r->items[i])->kind != T_NONE) {
+            one = r->items[i];
+            n++;
+        }
+    if (n != 1 || !may_be_none(t))
+        return false;
+    enum tk_type_kind k = tk_type_real(one)->kind;
+    return k == T_INT || k == T_FLOAT || k == T_BOOL;
+}
+
 static enum tk_type_kind kind(struct tk_type *t)
 {
     if (!t)
         return T_BAD;
-    t = tk_type_real(t);
+    if (boxed_kind(t))
+        return T_BOXED;
+    t = solid(t);
     if (t->kind != T_UNION || !t->count)
         return t->kind;
-    for (usize i = 0; i < t->count; i++)
-        if (kind(t->items[i]) != T_TEXT)
+    for (usize i = 0; i < t->count; i++) {
+        enum tk_type_kind k = kind(t->items[i]);
+        if (k != T_TEXT && k != T_NONE)
             return T_UNION;
+    }
     return T_TEXT;
 }
 
@@ -170,7 +244,7 @@ static bool is_number(enum tk_type_kind k)
 /* The kind of the i-th value n gives: a call can give several. */
 static enum tk_type_kind kind_at(const struct tk_node *n, usize i)
 {
-    struct tk_type *t = n && n->type ? tk_type_real(n->type) : NULL;
+    struct tk_type *t = n && n->type ? solid(n->type) : NULL;
     if (t && t->kind == T_RESULTS)
         return i < t->count ? kind(t->items[i]) : T_BAD;
     return kind(t);
@@ -179,11 +253,12 @@ static enum tk_type_kind kind_at(const struct tk_node *n, usize i)
 static bool keepable(struct tk_type *t, int depth)
 {
     enum tk_type_kind k = kind(t);
-    if (k == T_INT || k == T_FLOAT || k == T_BOOL || k == T_STRING || k == T_TEXT)
+    if (k == T_INT || k == T_FLOAT || k == T_BOOL || k == T_STRING || k == T_TEXT || k == T_FUNCTION ||
+        k == T_ERROR || k == T_BOXED)
         return true;
     if (depth >= 64)
         return false;
-    struct tk_type *r = tk_type_real(t);
+    struct tk_type *r = solid(t);
     if (k == T_LIST)
         return r->of && keepable(r->of, depth + 1);
     if (k != T_RECORD)
@@ -197,25 +272,38 @@ static bool keepable(struct tk_type *t, int depth)
 /* Can this slice keep a value of this kind in a variable? */
 static bool storable(struct gen *g, const struct tk_node *at, struct tk_type *t)
 {
-    if (keepable(t, 0))
+    if (keepable(t, 0) && (!may_be_none(t) || counted(kind(t))))
         return true;
     char buf[128];
     tk_type_name(t, buf, sizeof(buf));
-    later(g, at, "variables holding %s aren't made yet (so far: int, float, bool, string, and lists and records of them)", buf);
+    later(g, at, "variables holding %s aren't made yet (so far: int, float, bool, string, functions, and lists and records of them)", buf);
     return false;
 }
 
-/* A counted value (runtime.h): a string, a list or a record. */
+/* A counted value (runtime.h): a string, a list, a record or a function. */
 static bool counted(enum tk_type_kind k)
 {
-    return k == T_STRING || k == T_TEXT || k == T_LIST || k == T_RECORD;
+    return k == T_STRING || k == T_TEXT || k == T_LIST || k == T_RECORD || k == T_FUNCTION || k == T_ERROR ||
+           k == T_BOXED;
+}
+
+/* A function's outputs, from its type (named functions and arrows alike). */
+static usize output_count(const struct tk_node *fn)
+{
+    struct tk_type *t = fn && fn->type ? solid(fn->type) : NULL;
+    return t && t->kind == T_FUNCTION ? t->count : 0;
+}
+
+static struct tk_type *output_type(const struct tk_node *fn, usize i)
+{
+    return solid(fn->type)->items[i];
 }
 
 /* Where a record's field is kept: its fields go in the order of their
  * names (runtime.h), so this is how many names come before it. */
 static i64 field_place(struct tk_type *t, const char *name, usize len)
 {
-    struct tk_type *r = tk_type_real(t);
+    struct tk_type *r = solid(t);
     i64 n = 0;
     for (usize i = 0; i < r->field_count; i++) {
         usize m = r->fields[i].len < len ? r->fields[i].len : len;
@@ -228,7 +316,7 @@ static i64 field_place(struct tk_type *t, const char *name, usize len)
 /* The field kept at place p. */
 static struct tk_field *field_at(struct tk_type *t, i64 p)
 {
-    struct tk_type *r = tk_type_real(t);
+    struct tk_type *r = solid(t);
     for (usize i = 0; i < r->field_count; i++)
         if (field_place(t, r->fields[i].name, r->fields[i].len) == p)
             return &r->fields[i];
@@ -242,6 +330,7 @@ static bool holds_counted(const struct tk_node *var)
 
 #define DATA "tinker.data"
 #define GLOBALS "tinker.globals"
+#define CODE "tinker.code"
 
 /* Read-only data */
 
@@ -273,28 +362,33 @@ struct shape {
     i64 addend;
 };
 
+static void data_fixup(struct gen *g, usize at, const char *symbol, i64 addend);
+
 static struct shape shape_of(struct gen *g, struct tk_type *t)
 {
     enum tk_type_kind k = kind(t);
-    if (k == T_STRING || k == T_TEXT)
+    if (k == T_STRING || k == T_TEXT || k == T_ERROR)        /* an error is its words */
         return (struct shape){ "tk_rt_shape_string", 0 };
     if (k == T_FLOAT)
         return (struct shape){ "tk_rt_shape_float", 0 };
+    if (k == T_FUNCTION)
+        return (struct shape){ "tk_rt_shape_function", 0 };
+    if (k == T_BOXED)
+        return (struct shape){ "tk_rt_shape_box", 0 };
     if (k != T_LIST && k != T_RECORD)
         return (struct shape){ NULL, 0 };
     /* Its parts' shapes first, so each is laid out before it. */
-    usize count = k == T_LIST ? 1 : tk_type_real(t)->field_count;
+    usize count = k == T_LIST ? 1 : solid(t)->field_count;
     struct shape parts[count ? count : 1];
     for (usize i = 0; i < count; i++)
-        parts[i] = shape_of(g, k == T_LIST ? tk_type_real(t)->of : field_at(t, (i64)i)->type);
+        parts[i] = shape_of(g, k == T_LIST ? solid(t)->of : field_at(t, (i64)i)->type);
     i64 head[2] = { k == T_LIST ? TK_SHAPE_LIST : TK_SHAPE_RECORD, (i64)count };
     usize at = add_data(g, head, sizeof(head), 8);
     for (usize i = 0; i < count; i++) {
         i64 zero = 0;
         usize part = add_data(g, &zero, 8, 8);
-        if (parts[i].symbol && grow(g, (void **)&g->data_fixups, &g->data_fixup_room, g->data_fixup_count + 1,
-                                    sizeof(*g->data_fixups)))
-            g->data_fixups[g->data_fixup_count++] = (struct fixup){ part, LK_ABS64, parts[i].symbol, parts[i].addend };
+        if (parts[i].symbol)
+            data_fixup(g, part, parts[i].symbol, parts[i].addend);
     }
     return (struct shape){ DATA, (i64)at };
 }
@@ -323,6 +417,30 @@ static void link_call(struct gen *g, const char *symbol)
     a64_word(&g->a, 0x94000000);                                /* bl symbol */
 }
 
+static void data_fixup(struct gen *g, usize at, const char *symbol, i64 addend)
+{
+    if (grow(g, (void **)&g->data_fixups, &g->data_fixup_room, g->data_fixup_count + 1, sizeof(*g->data_fixups)))
+        g->data_fixups[g->data_fixup_count++] = (struct fixup){ at, LK_ABS64, symbol, addend };
+}
+
+/* reg = the function whose code is at label, as a value (runtime.h): one
+ * kept in the read-only data, never freed, made once for each function. */
+static void function_value(struct gen *g, int reg, int label)
+{
+    usize i = 0;
+    while (i < g->literal_count && g->literals[i].label != label)
+        i++;
+    if (i == g->literal_count) {
+        if (!grow(g, (void **)&g->literals, &g->literal_room, i + 1, sizeof(*g->literals)))
+            return;
+        i64 head[4] = { -1, 0, 0, 0 };          /* count, shape, code, no boxes */
+        usize at = add_data(g, head, sizeof(head), 8);
+        data_fixup(g, at + 8, "tk_rt_shape_function", 0);
+        data_fixup(g, at + TK_FUNCTION_CODE, CODE, 0);      /* its addend once the code is placed */
+        g->literals[g->literal_count++] = (struct literal){ label, at };
+    }
+    address(g, reg, DATA, (i64)g->literals[i].at);
+}
 
 /* A call into C: first the file and line go into tk_rt_where (Paul's
  * choice), so anything in C that stops names the caller's line. x16 and
@@ -386,10 +504,59 @@ static void to_decimal(struct gen *g, int reg)
 
 /* reg holds a value of kind `from`, going where `to` is wanted: an int
  * where a float is wanted becomes a decimal there. */
+static void load_shape(struct gen *g, int reg, struct shape sh);
+
+/* What a boxed type holds: int for int | none. */
+static struct tk_type *boxed_of(struct tk_type *t)
+{
+    struct tk_type *r = tk_type_real(t);
+    for (usize i = 0; i < r->count; i++)
+        if (tk_type_real(r->items[i])->kind != T_NONE)
+            return r->items[i];
+    return r;
+}
+
+/* reg = a new box holding reg, a value of type `inner`; every other
+ * register is kept, as the box is made in C. */
+static void wrap(struct gen *g, int reg, struct tk_type *inner)
+{
+    struct a64 *a = &g->a;
+    for (int r = 0; r < MAX_REGISTERS; r += 2)
+        a64_stp_pre(a, r, r + 1, A64_SP, -16);
+    i64 kept = (i64)(MAX_REGISTERS / 2 - 1 - reg / 2) * 16 + (reg % 2) * 8;   /* where reg was saved */
+    a64_ldr(a, A64_X1, A64_SP, kept);
+    load_shape(g, A64_X0, shape_of(g, inner));
+    call_c(g, g->here, "tk_rt_box_new");
+    a64_str(a, A64_X0, A64_SP, kept);
+    for (int r = MAX_REGISTERS - 2; r >= 0; r -= 2)
+        a64_ldp_post(a, r, r + 1, A64_SP, 16);
+}
+
+/* x0 = what the box in x0 holds; the box's reference is given up. */
+static void unwrap(struct gen *g, const struct tk_node *at)
+{
+    a64_ldr(&g->a, A64_X1, A64_X0, TK_BOX_VALUE);
+    push(g, A64_X1);
+    call_c(g, at, "tk_rt_release");
+    pop(g, A64_X0);
+}
+
+/* reg holds a value of kind `from`, going where `to` is wanted: an int
+ * where a float is wanted becomes a decimal there, and an int, float or
+ * bool where one may be none goes into a box. */
 static void fit(struct gen *g, int reg, enum tk_type_kind from, struct tk_type *to)
 {
-    if (from == T_INT && to && kind(to) == T_FLOAT)
+    if (!to)
+        return;
+    enum tk_type_kind k = kind(to);
+    if (from == T_INT && k == T_FLOAT)
         to_decimal(g, reg);
+    if (k == T_BOXED && (from == T_INT || from == T_FLOAT || from == T_BOOL)) {
+        struct tk_type *inner = boxed_of(to);
+        if (from == T_INT && kind(inner) == T_FLOAT)
+            to_decimal(g, reg);
+        wrap(g, reg, inner);
+    }
 }
 
 /* d0 holds a decimal just worked out: stop if it isn't a real number, or
@@ -416,6 +583,13 @@ static i64 frame_place(struct gen *g, bool string)
     return slot;
 }
 
+/* A variable's own place holds a counted value: a string, list, record or
+ * function, or the box of one an arrow sees (given up at ret). */
+static bool slot_counted(const struct tk_node *var)
+{
+    return var->boxed || holds_counted(var);
+}
+
 static void place_var(struct gen *g, struct tk_node *var)
 {
     if (g->top) {
@@ -424,15 +598,16 @@ static void place_var(struct gen *g, struct tk_node *var)
         g->globals += 8;
     } else {
         var->global = false;
-        var->slot = frame_place(g, holds_counted(var));
+        var->slot = frame_place(g, slot_counted(var));
     }
 }
 
-/* reg holds a string: one more reference to it (a literal stays as it is). */
+/* reg holds a counted value: one more reference to it (a literal stays as it is). */
 static void retain(struct gen *g, int reg)
 {
     struct a64 *a = &g->a;
     int done = a64_label(a);
+    a64_cbz(a, reg, done);                      /* none */
     a64_ldr(a, A64_X16, reg, 0);                /* its count */
     a64_cmp(a, A64_X16, A64_XZR);
     a64_b_cond(a, A64_LT, done);                /* -1: a literal */
@@ -441,49 +616,87 @@ static void retain(struct gen *g, int reg)
     a64_place(a, done);
 }
 
-static void load_var(struct gen *g, int reg, const struct tk_node *var)
+/* Where the arrow being made keeps var's box, from around it. */
+static i64 capture_at(struct gen *g, const struct tk_node *var)
+{
+    for (usize i = 0; g->fn && i < g->fn->capture_count; i++)
+        if (g->fn->captures[i] == var)
+            return TK_FUNCTION_BOXES + (i64)i * 8;
+    later(g, var, "%.*s can't be reached here (a bug in Tinker)", (int)var->len, var->text);
+    return TK_FUNCTION_BOXES;
+}
+
+/* reg = var's box: its own, or, from around an arrow, the arrow's. */
+static void box_of(struct gen *g, int reg, const struct tk_node *var)
+{
+    if (var->owner == g->fn) {
+        a64_ldr(&g->a, reg, A64_FP, var->slot);
+    } else {
+        a64_ldr(&g->a, reg, A64_FP, g->self);
+        a64_ldr(&g->a, reg, reg, capture_at(g, var));
+    }
+}
+
+/* reg = the address where var's value is kept: a global, a frame place,
+ * or inside its box. */
+static void value_place(struct gen *g, int reg, const struct tk_node *var)
 {
     if (var->global) {
-        address(g, A64_X17, GLOBALS, var->slot);
-        a64_ldr(&g->a, reg, A64_X17, 0);
+        address(g, reg, GLOBALS, var->slot);
+    } else if (var->boxed) {
+        box_of(g, reg, var);
+        a64_add_imm(&g->a, reg, reg, TK_BOX_VALUE);
     } else {
-        a64_ldr(&g->a, reg, A64_FP, var->slot);
+        move_sp(&g->a, reg, A64_FP, var->slot);
     }
+}
+
+static void load_var(struct gen *g, int reg, const struct tk_node *var)
+{
+    value_place(g, A64_X17, var);
+    a64_ldr(&g->a, reg, A64_X17, 0);
     if (holds_counted(var))
         retain(g, reg);
 }
 
-/* Straight into the place, for one known to be empty (a function's inputs). */
+/* Straight into the place, for one known to be empty. */
 static void store_var(struct gen *g, int reg, const struct tk_node *var)
 {
-    if (var->global) {
-        address(g, A64_X17, GLOBALS, var->slot);
-        a64_str(&g->a, reg, A64_X17, 0);
-    } else {
-        a64_str(&g->a, reg, A64_FP, var->slot);
-    }
+    value_place(g, A64_X17, var);
+    a64_str(&g->a, reg, A64_X17, 0);
 }
 
-/* x0 = what var holds, without a reference of its own: the place's. */
-static void peek_var(struct gen *g, int reg, const struct tk_node *var)
+static void load_shape(struct gen *g, int reg, struct shape sh);
+
+/* x0 = a new box holding x0, a value of var's type. */
+static void new_box(struct gen *g, const struct tk_node *at, const struct tk_node *var)
 {
-    if (var->global) {
-        address(g, A64_X17, GLOBALS, var->slot);
-        a64_ldr(&g->a, reg, A64_X17, 0);
-    } else {
-        a64_ldr(&g->a, reg, A64_FP, var->slot);
-    }
+    a64_mov(&g->a, A64_X1, A64_X0);
+    load_shape(g, A64_X0, shape_of(g, var->type));
+    call_c(g, at, "tk_rt_box_new");
 }
 
-/* The values in x0 up go into vars. A string's place gives up the value
- * it had (0 at first, which tk_rt_release passes over). */
-static void store_vars(struct gen *g, const struct tk_node *at, usize count, struct tk_node *const *vars)
+/* x0 goes into var's own place, which gives up what it held. */
+static void swap_into(struct gen *g, const struct tk_node *at, i64 slot)
+{
+    a64_ldr(&g->a, A64_X1, A64_FP, slot);
+    a64_str(&g->a, A64_X0, A64_FP, slot);
+    a64_mov(&g->a, A64_X0, A64_X1);
+    call_c(g, at, "tk_rt_release");
+}
+
+/* The values in x0 up go into vars. A counted value's place gives up the
+ * value it had (0 at first, which tk_rt_release passes over). `fresh`
+ * for a let (and each round of a for ... of): as in JavaScript, each is a
+ * new variable, so a boxed one gets a new box, and an arrow made before
+ * keeps the old one. */
+static void store_vars(struct gen *g, const struct tk_node *at, usize count, struct tk_node *const *vars, bool fresh)
 {
     struct a64 *a = &g->a;
-    bool strings = false;
+    bool work = false;
     for (usize i = 0; i < count; i++)
-        strings |= holds_counted(vars[i]);
-    if (!strings) {
+        work |= holds_counted(vars[i]) || vars[i]->boxed;
+    if (!work) {
         for (usize i = 0; i < count; i++)
             store_var(g, (int)i, vars[i]);
         return;
@@ -492,9 +705,13 @@ static void store_vars(struct gen *g, const struct tk_node *at, usize count, str
         push(g, (int)i);
     for (usize i = 0; i < count; i++) {
         a64_ldr(a, A64_X0, A64_SP, (i64)(count - 1 - i) * 16);
-        if (holds_counted(vars[i])) {
-            peek_var(g, A64_X1, vars[i]);
-            store_var(g, A64_X0, vars[i]);
+        if (vars[i]->boxed && fresh) {
+            new_box(g, at, vars[i]);
+            swap_into(g, at, vars[i]->slot);
+        } else if (holds_counted(vars[i])) {
+            value_place(g, A64_X17, vars[i]);
+            a64_ldr(a, A64_X1, A64_X17, 0);
+            a64_str(a, A64_X0, A64_X17, 0);
             a64_mov(a, A64_X0, A64_X1);
             call_c(g, at, "tk_rt_release");
         } else {
@@ -504,9 +721,42 @@ static void store_vars(struct gen *g, const struct tk_node *at, usize count, str
     move_sp(a, A64_SP, A64_SP, (i64)count * 16);
 }
 
+/* A for loop's boxed variable before each step: a new box with its value,
+ * as JavaScript gives each round its own (an arrow made in a round keeps
+ * that round's). */
+static void rebox(struct gen *g, const struct tk_node *at, const struct tk_node *var)
+{
+    load_var(g, A64_X0, var);
+    new_box(g, at, var);
+    swap_into(g, at, var->slot);
+}
+
 /* Values */
 
 static void value(struct gen *g, struct tk_node *n);
+
+/* x0 = an arrow, as a value. Its code is made after the code it's in. */
+static void arrow(struct gen *g, struct tk_node *n)
+{
+    if (!grow(g, (void **)&g->pending, &g->pending_room, g->pending_count + 1, sizeof(*g->pending)))
+        return;
+    n->slot = a64_label(&g->a);
+    g->pending[g->pending_count++] = (struct pending){ n, g->file_name, g->file_name_at };
+    function_value(g, A64_X0, (int)n->slot);
+    if (!n->capture_count)
+        return;
+    /* One that sees variables around it: a new value holding their boxes. */
+    a64_mov_imm(&g->a, A64_X1, n->capture_count);
+    call_c(g, n, "tk_rt_function_new");
+    push(g, A64_X0);
+    for (usize i = 0; i < n->capture_count; i++) {
+        box_of(g, A64_X1, n->captures[i]);
+        retain(g, A64_X1);
+        a64_ldr(&g->a, A64_X0, A64_SP, 0);
+        a64_str(&g->a, A64_X1, A64_X0, TK_FUNCTION_BOXES + (i64)i * 8);
+    }
+    pop(g, A64_X0);
+}
 
 /* x0 = x0 op x1, for whole numbers and bools, stopping on overflow. */
 static void operate(struct gen *g, enum tk_tok op, const struct tk_node *at)
@@ -634,6 +884,21 @@ static void string_operate(struct gen *g, enum tk_tok op, const struct tk_node *
 static void binary(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
+    if (n->op == TK_NONE_OR) {                  /* a ?? b: b only when a is none (0) */
+        int other = a64_label(a), end = a64_label(a);
+        value(g, n->a);
+        a64_cbz(a, A64_X0, other);
+        if (kind_of(n->a) == T_BOXED && kind(n->type) != T_BOXED) {
+            unwrap(g, n);
+            fit(g, A64_X0, kind(boxed_of(n->a->type)), n->type);
+        }
+        a64_b(a, end);
+        a64_place(a, other);
+        value(g, n->b);
+        fit(g, A64_X0, kind_of(n->b), n->type);
+        a64_place(a, end);
+        return;
+    }
     if (n->op == TK_AND || n->op == TK_OR) {
         int end = a64_label(a);
         value(g, n->a);
@@ -646,6 +911,21 @@ static void binary(struct gen *g, struct tk_node *n)
         return;
     }
     enum tk_type_kind ka = kind_of(n->a), kb = kind_of(n->b);
+    if ((ka == T_NONE || kb == T_NONE) && (n->op == TK_EQ || n->op == TK_NE)) {
+        /* x == none: is it 0? The other side's reference is given up. */
+        struct tk_node *other = ka == T_NONE ? n->b : n->a;
+        value(g, other);
+        a64_mov(a, A64_X1, A64_X0);
+        a64_cmp(a, A64_X1, A64_XZR);
+        a64_cset(a, A64_X0, n->op == TK_EQ ? A64_EQ : A64_NE);
+        if (counted(kind_of(other))) {
+            push(g, A64_X0);
+            a64_mov(a, A64_X0, A64_X1);
+            call_c(g, n, "tk_rt_release");
+            pop(g, A64_X0);
+        }
+        return;
+    }
     bool whole = (ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL) && n->op != TK_SLASH;
     bool decimal = is_number(ka) && is_number(kb) && !whole;    /* a float on either side, or / */
     bool text = is_text(ka) && is_text(kb);
@@ -699,6 +979,8 @@ static void to_text(struct gen *g, enum tk_type_kind k, const struct tk_node *at
     } else if (k == T_FLOAT) {
         a64_fmov_from_x(&g->a, 0, A64_X0);
         call_c(g, at, "tk_rt_string_float");
+    } else if (k == T_ERROR) {
+        call_c(g, at, "tk_rt_string_error");    /* its words, or "none" */
     } else if (!is_text(k)) {
         later(g, at, "this conversion isn't made yet");
     }
@@ -765,7 +1047,7 @@ static void part(struct gen *g, struct tk_node *n)
 static void list_of(struct gen *g, const struct tk_node *at, struct tk_type *t, struct tk_node **items, usize count)
 {
     struct a64 *a = &g->a;
-    struct tk_type *of = tk_type_real(t)->of;
+    struct tk_type *of = solid(t)->of;
     bool spreads = false;
     for (usize i = 0; i < count; i++)
         spreads |= items[i]->kind == N_SPREAD;
@@ -784,7 +1066,7 @@ static void list_of(struct gen *g, const struct tk_node *at, struct tk_type *t, 
         if (spreads) {
             a64_mov(a, A64_X1, A64_X0);
             pop(g, A64_X0);
-            call_c(g, item, item->kind == N_SPREAD ? "tk_rt_list_join" : "tk_rt_list_add");
+            call_c(g, item, item->kind == N_SPREAD ? "tk_rt_list_concat" : "tk_rt_list_add");
             push(g, A64_X0);
         } else {
             a64_ldr(a, A64_X1, A64_SP, 0);
@@ -814,7 +1096,7 @@ static void record_of(struct gen *g, struct tk_node *n, struct tk_type *t)
             call_c(g, f, "tk_rt_record_put");
             continue;
         }
-        struct tk_type *from = tk_type_real(f->a->type);    /* ...other: each of its fields */
+        struct tk_type *from = solid(f->a->type);    /* ...other: each of its fields */
         value(g, f->a);
         push(g, A64_X0);
         for (usize j = 0; j < from->field_count; j++) {
@@ -838,14 +1120,16 @@ static void empty(struct gen *g, const struct tk_node *at, struct tk_type *t)
 {
     struct a64 *a = &g->a;
     enum tk_type_kind k = kind(t);
-    if (k == T_LIST) {
+    if (may_be_none(t)) {
+        a64_mov_imm(a, A64_X0, 0);              /* none */
+    } else if (k == T_LIST) {
         load_shape(g, A64_X0, shape_of(g, t));
         a64_mov_imm(a, A64_X1, 0);
         call_c(g, at, "tk_rt_list_new");
     } else if (k == T_RECORD) {
         load_shape(g, A64_X0, shape_of(g, t));
         call_c(g, at, "tk_rt_record_new");
-        for (usize i = 0; i < tk_type_real(t)->field_count; i++) {
+        for (usize i = 0; i < solid(t)->field_count; i++) {
             push(g, A64_X0);
             empty(g, at, field_at(t, (i64)i)->type);
             a64_mov(a, A64_X2, A64_X0);
@@ -860,14 +1144,66 @@ static void empty(struct gen *g, const struct tk_node *at, struct tk_type *t)
     }
 }
 
-/* list.with(i, item) and list.toSpliced(start, skip, items...): x0 = the new list. */
+/* list.with(i, item), list.toSpliced(start, skip, items...), list.filter(f)
+ * and list.map(f): x0 = the new list. */
+/* s.NAME(...) and list.NAME(...) from methods.h: the value, then each
+ * input (0 for one left out), then how many were written. The runtime
+ * takes the references. */
+static void method_call(struct gen *g, struct tk_node *n, const struct tk_method *m)
+{
+    struct a64 *a = &g->a;
+    struct tk_node *f = n->a;
+    usize most = strlen(m->inputs);
+    value(g, f->a);
+    push(g, A64_X0);
+    for (usize i = 0; i < most; i++) {
+        if (i < n->count) {
+            value(g, n->items[i]);
+            if (m->inputs[i] == 'T')
+                fit(g, A64_X0, kind_of(n->items[i]), solid(f->a->type)->of);
+        } else {
+            a64_mov_imm(a, A64_X0, 0);
+        }
+        push(g, A64_X0);
+    }
+    for (usize i = 0; i <= most; i++)
+        a64_ldr(a, (int)i, A64_SP, (i64)(most - i) * 16);
+    a64_mov_imm(a, (int)most + 1, n->count);
+    call_c(g, n, m->symbol);
+    move_sp(a, A64_SP, A64_SP, (i64)(most + 1) * 16);
+}
+
 static void list_call(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
     struct tk_node *f = n->a;
-    struct tk_type *of = tk_type_real(f->a->type)->of;
+    struct tk_type *of = solid(f->a->type)->of;
+    const struct tk_method *m = tk_method_find(true, f->text, f->len);
+    if (m) {
+        method_call(g, n, m);
+        return;
+    }
     value(g, f->a);
     push(g, A64_X0);
+    if (named(f, "reduce")) {                   /* the runtime calls the function for each item */
+        value(g, n->items[0]);
+        push(g, A64_X0);
+        value(g, n->items[1]);
+        fit(g, A64_X0, kind_of(n->items[1]), n->type);
+        a64_mov(a, A64_X2, A64_X0);
+        pop(g, A64_X1);
+        pop(g, A64_X0);
+        call_c(g, n, "tk_rt_list_reduce");
+        return;
+    }
+    if (named(f, "filter") || named(f, "map")) {     /* the runtime calls the function for each item */
+        value(g, n->items[0]);
+        a64_mov(a, A64_X1, A64_X0);
+        load_shape(g, A64_X2, shape_of(g, n->type));
+        pop(g, A64_X0);
+        call_c(g, n, named(f, "map") ? "tk_rt_list_map" : "tk_rt_list_filter");
+        return;
+    }
     if (named(f, "with")) {
         value(g, n->items[0]);
         push(g, A64_X0);
@@ -891,13 +1227,54 @@ static void list_call(struct gen *g, struct tk_node *n)
     call_c(g, n, "tk_rt_list_spliced");
 }
 
+/* f(...) for any value f holding a function: f, then the values, are
+ * worked out and pushed; the function's code is called with f in x9
+ * (runtime.h), which keeps its reference until the call is done. */
+static void call_value(struct gen *g, struct tk_node *n)
+{
+    struct a64 *a = &g->a;
+    struct tk_type *t = solid(n->a->type);
+    if (n->count > MAX_REGISTERS || t->count > MAX_REGISTERS) {
+        later(g, n, "calls with more than %d values or results aren't made yet", MAX_REGISTERS);
+        return;
+    }
+    value(g, n->a);
+    push(g, A64_X0);
+    for (usize i = 0; i < n->count; i++) {
+        value(g, n->items[i]);
+        fit(g, A64_X0, kind_of(n->items[i]), t->fields[i].type);
+        push(g, A64_X0);
+    }
+    for (usize i = 0; i < n->count; i++)
+        a64_ldr(a, (int)i, A64_SP, (i64)(n->count - 1 - i) * 16);
+    a64_ldr(a, TK_FUNCTION_SELF, A64_SP, (i64)n->count * 16);
+    a64_ldr(a, A64_X16, TK_FUNCTION_SELF, TK_FUNCTION_CODE);
+    a64_blr(a, A64_X16);
+    for (usize r = 0; r < t->count; r++)       /* kept while f is given up */
+        push(g, (int)r);
+    a64_ldr(a, A64_X0, A64_SP, (i64)(t->count + n->count) * 16);
+    call_c(g, n, "tk_rt_release");
+    for (usize r = t->count; r-- > 0;)
+        pop(g, (int)r);
+    move_sp(a, A64_SP, A64_SP, (i64)(n->count + 1) * 16);
+}
+
 static void call(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
     struct tk_node *f = n->a, *fn = f ? f->decl : NULL;
-    if (f && f->kind == N_MEMBER) {
+    if (f && f->kind == N_MEMBER && kind_of(f) == T_LIST) {
         if (storable(g, n, n->type))
             list_call(g, n);
+        return;
+    }
+    if (f && f->kind == N_MEMBER && is_text(kind_of(f))) {
+        if (storable(g, n, n->type))
+            method_call(g, n, tk_method_find(false, f->text, f->len));
+        return;
+    }
+    if (kind_of(f) == T_FUNCTION && !(fn && fn->kind == N_FUNCTION)) {
+        call_value(g, n);
         return;
     }
     if (!fn) {
@@ -920,6 +1297,11 @@ static void call(struct gen *g, struct tk_node *n)
             a64_fcmp(a, 0, 1);
             a64_b_cond(a, A64_LT, stop_label(g, n, TK_STOP_OVERFLOW));
             a64_fcvtzs(a, A64_X0, 0);
+        } else if (is_text(from) && (kind_at(n, 0) == T_INT || kind_at(n, 0) == T_FLOAT)) {
+            /* int("42"): the number and an error; the runtime takes the text's reference */
+            call_c(g, n, kind_at(n, 0) == T_INT ? "tk_rt_int_text" : "tk_rt_float_text");
+        } else if (to == T_ERROR && is_text(from)) {
+            /* error("Not found"): an error is its words */
         } else if (to != from) {
             later(g, n, "this conversion isn't made yet");
         }
@@ -931,6 +1313,10 @@ static void call(struct gen *g, struct tk_node *n)
     }
     for (usize i = 0; i < n->count; i++) {
         enum tk_type_kind k = kind_of(n->items[i]);
+        if (fn->external && kind(fn->items[i]->type) == T_FUNCTION) {
+            later(g, n->items[i], "handing a function to one made in C isn't made yet");
+            return;
+        }
         value(g, n->items[i]);
         if (kind(fn->items[i]->type) == T_PRINTABLE)
             to_text(g, k, n->items[i]);         /* handed over as its text */
@@ -988,12 +1374,56 @@ static void call(struct gen *g, struct tk_node *n)
         move_sp(a, A64_SP, A64_SP, (i64)n->count * 16);
 }
 
+static void empty(struct gen *g, const struct tk_node *at, struct tk_type *t);
+
+/* try f(...): f's last result is an error. With none, the value is f's
+ * other results. With one, the function hands it back as its own last
+ * result, with its other results empty; in loose code the program stops
+ * with it, naming its line (Paul's choice). */
+static void try_value(struct gen *g, struct tk_node *n)
+{
+    struct a64 *a = &g->a;
+    struct tk_node *call = n->a;
+    struct tk_type *t = solid(call->type);
+    usize count = t->kind == T_RESULTS ? t->count : 1;
+    value(g, call);
+    int ok = a64_label(a);
+    a64_cbz(a, (int)count - 1, ok);
+    if (!g->fn) {
+        a64_mov(a, A64_X0, (int)count - 1);
+        call_c(g, n, "tk_rt_stop_error");
+    } else {
+        for (usize r = 0; r < count; r++)
+            push(g, (int)r);
+        for (usize r = 0; r + 1 < count; r++) {     /* the other results are given up */
+            if (counted(kind_at(call, r))) {
+                a64_ldr(a, A64_X0, A64_SP, (i64)(count - 1 - r) * 16);
+                call_c(g, n, "tk_rt_release");
+            }
+        }
+        a64_ldr(a, A64_X0, A64_SP, 0);
+        move_sp(a, A64_SP, A64_SP, (i64)count * 16);
+        push(g, A64_X0);                        /* the error, under the empty results */
+        usize outs = output_count(g->fn);
+        for (usize i = 0; i + 1 < outs; i++) {
+            empty(g, n, output_type(g->fn, i));
+            push(g, A64_X0);
+        }
+        for (usize i = outs - 1; i-- > 0;)
+            pop(g, (int)i);
+        pop(g, (int)outs - 1);                  /* the error, last */
+        a64_b(a, g->ret);
+    }
+    a64_place(a, ok);
+}
+
 /* A value into x0 (several results into x0 up). */
 static void value(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
     if (!n)
         return;
+    g->here = n;
     switch (n->kind) {
     case N_INT:
         a64_mov_imm(a, A64_X0, n->value);
@@ -1006,9 +1436,30 @@ static void value(struct gen *g, struct tk_node *n)
         address(g, A64_X0, DATA, (i64)add_string(g, n->text, n->len));
         break;
     case N_NAME:
-        if (n->decl && n->decl->kind == N_VAR && storable(g, n, n->type))
+        if (n->decl && n->decl->kind == N_FUNCTION)
+            function_value(g, A64_X0, (int)n->decl->slot);
+        else if (n->decl && n->decl->kind == N_VAR && storable(g, n, n->type)) {
             load_var(g, A64_X0, n->decl);
+            if (kind(n->decl->type) == T_BOXED && kind(n->type) != T_BOXED)
+                unwrap(g, n);                   /* checked: it isn't none here */
+        }
         break;
+    case N_ARROW:
+        arrow(g, n);
+        break;
+    case N_CHOOSE: {
+        int other = a64_label(a), end = a64_label(a);
+        value(g, n->a);
+        a64_cbz(a, A64_X0, other);
+        value(g, n->b);
+        fit(g, A64_X0, kind_of(n->b), n->type);
+        a64_b(a, end);
+        a64_place(a, other);
+        value(g, n->c);
+        fit(g, A64_X0, kind_of(n->c), n->type);
+        a64_place(a, end);
+        break;
+    }
     case N_UNARY:
         if (n->op == TK_MINUS && n->a && n->a->kind == N_INT) {
             a64_mov_imm(a, A64_X0, 0 - n->a->value);    /* -9223372036854775808 too */
@@ -1047,10 +1498,16 @@ static void value(struct gen *g, struct tk_node *n)
             part(g, n);
             break;
         }
-        if (n->kind == N_MEMBER && kind_of(n->a) == T_RECORD && storable(g, n->a, n->a->type)) {
+        if (n->kind == N_MEMBER && kind_of(n->a) == T_RECORD && storable(g, n->a, n->a->type) &&
+            storable(g, n, n->type)) {
+            int none = a64_label(a);
             value(g, n->a);
+            if (n->op == TK_MAYBE_DOT)
+                a64_cbz(a, A64_X0, none);       /* a?.name: none when a is */
             a64_mov_imm(a, A64_X1, (u64)field_place(n->a->type, n->text, n->len));
             call_c(g, n, "tk_rt_record_get");
+            fit(g, A64_X0, kind(field_at(n->a->type, field_place(n->a->type, n->text, n->len))->type), n->type);
+            a64_place(a, none);
             break;
         }
         later(g, n, "this isn't made yet");
@@ -1064,8 +1521,10 @@ static void value(struct gen *g, struct tk_node *n)
             record_of(g, n, n->type);
         break;
     case N_NONE:
+        a64_mov_imm(a, A64_X0, 0);
+        break;
     case N_TRY:
-        later(g, n, "none, errors and try aren't made yet (slice 4)");
+        try_value(g, n);
         break;
     default:
         later(g, n, "this isn't made yet");
@@ -1096,12 +1555,12 @@ static void declaration(struct gen *g, struct tk_node *n)
         value(g, n->b);
         for (usize i = 0; i < n->count; i++)
             fit(g, (int)i, kind_at(n->b, i), n->items[i]->type);
-        store_vars(g, n, n->count, n->items);
+        store_vars(g, n, n->count, n->items, true);
         return;
     }
     for (usize i = 0; i < n->count; i++) {
         empty(g, n, n->items[i]->type);
-        store_vars(g, n, 1, &n->items[i]);
+        store_vars(g, n, 1, &n->items[i], true);
     }
 }
 
@@ -1141,11 +1600,7 @@ static void set_inside(struct gen *g, struct tk_node *n, struct tk_node *t)
         }
     }
     /* x0 = the variable's place, then each step's. */
-    const struct tk_node *var = root->decl;
-    if (var->global)
-        address(g, A64_X0, GLOBALS, var->slot);
-    else
-        move_sp(a, A64_X0, A64_FP, var->slot);
+    value_place(g, A64_X0, root->decl);
     usize indexes = 0;
     for (usize i = count; i-- > 0;)
         indexes += steps[i]->kind == N_INDEX;
@@ -1212,10 +1667,12 @@ static void assignment(struct gen *g, struct tk_node *n)
     if (n->op == TK_ASSIGN) {
         value(g, n->b);
         for (usize i = 0; i < n->count; i++)
-            fit(g, (int)i, kind_at(n->b, i), n->items[i]->type);
+            fit(g, (int)i, kind_at(n->b, i), vars[i]->type);     /* its own type, not one narrowed */
     } else {
         struct tk_type *t = n->items[0]->type;
         load_var(g, A64_X0, vars[0]);
+        if (kind(vars[0]->type) == T_BOXED)
+            unwrap(g, n);
         push(g, A64_X0);
         value(g, n->b);
         fit(g, A64_X0, kind_of(n->b), t);
@@ -1228,8 +1685,9 @@ static void assignment(struct gen *g, struct tk_node *n)
             string_operate(g, n->op, n);
         else
             operate(g, n->op, n);
+        fit(g, A64_X0, k, vars[0]->type);       /* back into its box, if it may be none */
     }
-    store_vars(g, n, n->count, vars);
+    store_vars(g, n, n->count, vars, false);
 }
 
 static void return_statement(struct gen *g, struct tk_node *n)
@@ -1237,13 +1695,13 @@ static void return_statement(struct gen *g, struct tk_node *n)
     struct tk_node *fn = g->fn;
     if (n->count == 1) {
         value(g, n->items[0]);
-        for (usize i = 0; fn && i < fn->more_count; i++)
-            fit(g, (int)i, kind_at(n->items[0], i), fn->more[i]->type);
+        for (usize i = 0; i < output_count(fn); i++)
+            fit(g, (int)i, kind_at(n->items[0], i), output_type(fn, i));
     } else {
         for (usize i = 0; i < n->count; i++) {
             value(g, n->items[i]);
-            if (fn && i < fn->more_count)
-                fit(g, A64_X0, kind_of(n->items[i]), fn->more[i]->type);
+            if (i < output_count(fn))
+                fit(g, A64_X0, kind_of(n->items[i]), output_type(fn, i));
             push(g, A64_X0);
         }
         for (usize i = n->count; i-- > 0;)
@@ -1350,7 +1808,7 @@ static void for_of(struct gen *g, struct tk_node *n)
     a64_ldr(a, A64_X0, A64_X0, TK_LIST_ITEMS);
     if (holds_counted(item))
         retain(g, A64_X0);
-    store_vars(g, n, 1, &item);
+    store_vars(g, n, 1, &item, true);
     loop_body(g, n->d, end, step);
     a64_place(a, step);
     a64_ldr(a, A64_X1, A64_FP, at);
@@ -1366,6 +1824,7 @@ static void statement(struct gen *g, struct tk_node *n)
     struct a64 *a = &g->a;
     if (!n)
         return;
+    g->here = n;
     int top, end, other;
     switch (n->kind) {
     case N_LET:
@@ -1377,7 +1836,7 @@ static void statement(struct gen *g, struct tk_node *n)
         break;
     case N_EXPR:
         value(g, n->a);
-        if (n->a && n->a->kind == N_CALL && counted(kind_of(n->a)))
+        if (n->a && (n->a->kind == N_CALL || n->a->kind == N_TRY) && counted(kind_of(n->a)))
             call_c(g, n, "tk_rt_release");      /* a string or list made and not used */
         break;
     case N_BLOCK:
@@ -1421,6 +1880,9 @@ static void statement(struct gen *g, struct tk_node *n)
         }
         loop_body(g, n->d, end, other);
         a64_place(a, other);
+        for (usize i = 0; n->a && (n->a->kind == N_LET || n->a->kind == N_CONST) && i < n->a->count; i++)
+            if (n->a->items[i]->boxed)
+                rebox(g, n, n->a->items[i]);
         statement(g, n->c);
         a64_b(a, top);
         a64_place(a, end);
@@ -1540,26 +2002,55 @@ static void end(struct gen *g)
 
 static void function(struct gen *g, struct tk_node *fn)
 {
-    if (fn->count > MAX_REGISTERS || fn->more_count > MAX_REGISTERS) {
+    if (fn->count > MAX_REGISTERS || output_count(fn) > MAX_REGISTERS) {
         later(g, fn, "functions with more than %d inputs or results aren't made yet", MAX_REGISTERS);
         return;
     }
-    for (usize i = 0; i < fn->more_count; i++)
-        storable(g, fn->more[i], fn->more[i]->type);
+    for (usize i = 0; i < output_count(fn); i++)
+        storable(g, fn, output_type(fn, i));
     a64_place(&g->a, (int)fn->slot);
     bool top = g->top;
     g->top = false;
     g->fn = fn;
     begin(g);
+    if (fn->capture_count) {                    /* before any call: x9 is the arrow itself */
+        g->self = frame_place(g, false);
+        a64_str(&g->a, TK_FUNCTION_SELF, A64_FP, g->self);
+    }
     for (usize i = 0; i < fn->count; i++) {
         storable(g, fn->items[i], fn->items[i]->type);
         place_var(g, fn->items[i]);
-        store_var(g, (int)i, fn->items[i]);
+        a64_str(&g->a, (int)i, A64_FP, fn->items[i]->slot);
+    }
+    for (usize i = 0; i < fn->count; i++) {     /* an input an arrow sees goes into a box */
+        if (fn->items[i]->boxed) {
+            a64_ldr(&g->a, A64_X0, A64_FP, fn->items[i]->slot);
+            new_box(g, fn, fn->items[i]);
+            a64_str(&g->a, A64_X0, A64_FP, fn->items[i]->slot);
+        }
     }
     block(g, fn->b);
     end(g);
     g->top = top;
     g->fn = NULL;
+}
+
+static void stops(struct gen *g);
+
+/* The arrows met so far, each made as a function; they may meet more. */
+static void arrows(struct gen *g)
+{
+    const char *name = g->file_name;
+    usize name_at = g->file_name_at;
+    while (g->pending_count) {
+        struct pending p = g->pending[--g->pending_count];
+        g->file_name = p.file_name;
+        g->file_name_at = p.file_name_at;
+        function(g, p.arrow);
+        stops(g);
+    }
+    g->file_name = name;
+    g->file_name_at = name_at;
 }
 
 /* The stops: each loads its file and line and calls tk_rt_stop. */
@@ -1605,6 +2096,7 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
     int main_label = a64_label(&g->a);
     a64_place(&g->a, main_label);
     begin(g);
+    call_c(g, NULL, "tk_rt_start");         /* argc and argv, still in x0 and x1, for args() */
     for (usize i = 0; i < c->file_count; i++) {
         use_file(g, &c->files[i]);
         struct tk_node *tree = c->files[i].tree;
@@ -1619,6 +2111,7 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
     a64_mov_imm(&g->a, A64_X0, 0);
     end(g);
     stops(g);
+    arrows(g);
 
     for (usize i = 0; i < c->file_count; i++) {
         use_file(g, &c->files[i]);
@@ -1627,11 +2120,16 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
             if (tree->items[j] && tree->items[j]->kind == N_FUNCTION && !tree->items[j]->external) {
                 function(g, tree->items[j]);
                 stops(g);
+                arrows(g);
             }
     }
 
     if (!a64_finish(&g->a) && !out->error_count)
         later(g, NULL, "couldn't make the code: %s (a bug in Tinker)", g->a.error);
+    for (usize i = 0; i < g->literal_count; i++)        /* each function value's code, now placed */
+        for (usize j = 0; j < g->data_fixup_count; j++)
+            if (g->data_fixups[j].at == g->literals[i].at + TK_FUNCTION_CODE)
+                g->data_fixups[j].addend = (i64)g->a.labels[g->literals[i].label] * 4;
     if (!out->error_count && !g->out_of_memory) {
         /* Hand it all to the linker as one made object. */
         int obj = lk_made_object(lk, "made by Tinker");
@@ -1641,6 +2139,7 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
         bool ok = obj >= 0 && code >= 0 && data >= 0 && globals >= 0 &&
                   lk_made_symbol(lk, obj, "main", code, (u64)g->a.labels[main_label] * 4, true) &&
                   lk_made_symbol(lk, obj, DATA, data, 0, false) &&
+                  lk_made_symbol(lk, obj, CODE, code, 0, false) &&
                   lk_made_symbol(lk, obj, GLOBALS, globals, 0, false);
         for (usize i = 0; ok && i < g->fixup_count; i++)
             ok = lk_made_fixup(lk, obj, code, g->fixups[i].at * 4, g->fixups[i].kind, g->fixups[i].symbol,
@@ -1658,6 +2157,8 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
     free(g->fixups);
     free(g->data_fixups);
     free(g->stops);
+    free(g->literals);
+    free(g->pending);
     free(g->loops);
     free(g->strings);
     free(g->data);

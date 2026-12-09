@@ -1,0 +1,15 @@
+int 42
+int -7
+int 3
+int 9223372036854775807
+int -9223372036854775808
+"9223372036854775808" is too big for an int
+"4.5" isn't a whole number
+"" isn't a whole number
+"12abc" isn't a whole number
+1500.0 true
+0.30000000000000004
+"1e999" is too big for a float
+"ten" isn't a number
+42
+10024

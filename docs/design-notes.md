@@ -661,6 +661,14 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 - **OBJ** (`.o`): object code for linking, an ELF file that isn't a program. **LIB** (`.a`): a library of object code (an ar archive). Both in `disk/file-types.txt`, for the libraries Tinker links programs with. Neither can be run.
 
+**Functions as values in Tinker** (9 Dec 2026)
+
+- A Tinker function value is counted like strings, lists and records (`struct tk_function`: count, shape, code, then the boxes it holds; `tk_rt_shape_function`). Named functions, and arrows that see nothing around them, are kept in the program's read-only data, never freed; an arrow that sees variables is made each time it's met. Made code calls one with its inputs in x0 up and the function value itself in x9 (`TK_FUNCTION_SELF`), which is how an arrow reaches its boxes.
+- A variable an arrow sees lives in a counted box (`struct tk_box`), shared by its function and the arrows, so all see it live. A variable that could hold a function can't be seen, so a box can never end up holding an arrow holding the box (Paul's choice A): counting alone frees everything, with no garbage collector.
+- C calls a Tinker function with `tk_rt_call(f, a, b, c)` in libtinker (9 Dec 2026): `filter`, `map`, `reduce`, `find`, `toSorted` and the rest use it, and handlers (`onClick`) will (docs/tinker-spec.md, slice 3, piece 3).
+- **none is 0** (Tinker slice 4, 9 Dec 2026): a value that may be none is kept as its other type is, so a string, list, record, function or error that's none is a 0 pointer, and `x == none` is one compare. An int, float or bool that may be none is kept in a counted box (`struct tk_box`, the same as an arrow's shared variable), so 0 means none for them too. An error is its words underneath (a counted string).
+- **Two results from C** come back in x0 and x1, the ARM64 C rule for a 16-byte struct (`struct tk_two`), exactly as a Tinker function gives back two, so `readFile(...)` and `int("42")` are ordinary calls.
+
 **Tinker file types** (8 Dec 2026)
 
 - **TNKR** (`.tnkr`): a Tinker program. **TNKL** (`.tnkl`): a Tinker library, a "Tinkle file" (Paul's name), added to `disk/file-types.txt` with step 3. Both plain text. The ending is only for files made on other computers; `mkvol add` and the kernel type them from it (docs/tinker-spec.md, "File types").

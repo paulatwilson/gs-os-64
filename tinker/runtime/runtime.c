@@ -9,6 +9,7 @@
 struct tk_where tk_rt_where = { "Tinker", 0 };
 const struct tk_shape tk_rt_shape_string = { TK_SHAPE_STRING, 0 };
 const struct tk_shape tk_rt_shape_float = { TK_SHAPE_FLOAT, 0 };
+const struct tk_shape tk_rt_shape_function = { TK_SHAPE_FUNCTION, 0 };
 
 void tk_rt_stop(const char *file, i64 line, i64 why)
 {
@@ -20,6 +21,7 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_NOT_A_NUMBER] = "this decimal isn't a real number",
         [TK_STOP_OUTSIDE_STRING] = "this place is outside the string",
         [TK_STOP_OUTSIDE_LIST] = "this place is outside the list",
+        [TK_STOP_BELOW_ZERO] = "this count can't be below 0",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";
@@ -67,6 +69,14 @@ void tk_rt_release(void *value)
     }
     if (v->shape->kind == TK_SHAPE_RECORD) {
         tk_rt_free_record(value);
+        return;
+    }
+    if (v->shape->kind == TK_SHAPE_FUNCTION) {
+        tk_rt_free_function(value);
+        return;
+    }
+    if (v->shape->kind == TK_SHAPE_BOX) {
+        tk_rt_free_box(value);
         return;
     }
     if (last_place.s == value)
@@ -251,6 +261,14 @@ struct tk_string *tk_rt_string_float(double d)
     i64 n = p - buf;
     struct tk_string *s = new_string(n);
     memcpy(s->bytes, buf, (usize)n);
+    return s;
+}
+
+/* A new counted string holding these bytes. */
+struct tk_string *tk_rt_text(const char *bytes, i64 len)
+{
+    struct tk_string *s = new_string(len);
+    memcpy(s->bytes, bytes, (usize)len);
     return s;
 }
 

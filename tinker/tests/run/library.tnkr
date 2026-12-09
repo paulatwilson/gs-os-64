@@ -1,0 +1,8 @@
+// A program importing a Tinkle file written in Tinker: a type, a const and functions.
+import { Point, ORIGIN, moved, describe } from "Shapes";
+let p: Point = moved(ORIGIN, 3);
+print(describe(p));
+let points = [ORIGIN, p].map((q) => {
+    return describe(moved(q, 1));
+});
+print(points.join(" "));

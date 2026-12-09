@@ -70,7 +70,7 @@ struct tk_list *tk_rt_list_add(struct tk_list *l, i64 item)
     return l;
 }
 
-struct tk_list *tk_rt_list_join(struct tk_list *a, struct tk_list *b)
+struct tk_list *tk_rt_list_concat(struct tk_list *a, struct tk_list *b)
 {
     if (b->len == 0) {
         tk_rt_release(b);
@@ -154,9 +154,9 @@ i64 tk_rt_list_length(struct tk_list *l)
 }
 
 /* Two values of one shape: the same? */
-static bool same(i64 a, i64 b, const struct tk_shape *shape)
+bool tk_rt_same(i64 a, i64 b, const struct tk_shape *shape)
 {
-    if (!shape)
+    if (!shape || (shape->kind != TK_SHAPE_FLOAT && (!a || !b)))    /* an int or bool, or none (0) */
         return a == b;
     switch (shape->kind) {
     case TK_SHAPE_FLOAT: {
@@ -174,15 +174,19 @@ static bool same(i64 a, i64 b, const struct tk_shape *shape)
         if (l->len != m->len)
             return false;
         for (i64 i = 0; i < l->len; i++)
-            if (!same(l->items[i], m->items[i], shape->parts[0]))
+            if (!tk_rt_same(l->items[i], m->items[i], shape->parts[0]))
                 return false;
         return true;
+    }
+    case TK_SHAPE_BOX: {
+        const struct tk_box *x = (const void *)a, *y = (const void *)b;
+        return tk_rt_same(x->value, y->value, x->of);
     }
     case TK_SHAPE_RECORD: {
         const i64 *f = (const i64 *)((const struct tk_counted *)a + 1);
         const i64 *g = (const i64 *)((const struct tk_counted *)b + 1);
         for (i64 i = 0; i < shape->count; i++)
-            if (!same(f[i], g[i], shape->parts[i]))
+            if (!tk_rt_same(f[i], g[i], shape->parts[i]))
                 return false;
         return true;
     }
@@ -192,7 +196,7 @@ static bool same(i64 a, i64 b, const struct tk_shape *shape)
 
 i64 tk_rt_equal(void *a, void *b)
 {
-    bool r = same((i64)a, (i64)b, ((struct tk_counted *)a)->shape);
+    bool r = a && b ? tk_rt_same((i64)a, (i64)b, ((struct tk_counted *)a)->shape) : a == b;
     tk_rt_release(a);
     tk_rt_release(b);
     return r;

@@ -1,0 +1,59 @@
+// Numbers read from text: int("42") and float("1.5") (slice 4).
+
+function show(text: string) {
+    let n, err = int(text);
+    if (err == none) {
+        print(`int ${n}`);
+    } else {
+        print(string(err));
+    }
+}
+show("42");
+show(" -7 ");
+show("+3");
+show("9223372036854775807");
+show("-9223372036854775808");
+show("9223372036854775808");
+show("4.5");
+show("");
+show("12abc");
+let f, ferr = float("1.5e3");
+print(`${f} ${ferr == none}`);
+let g, gerr = float("  0.1 ");
+print(`${g + 0.2}`);
+let h, herr = float("1e999");
+print(string(herr));
+let k, kerr = float("ten");
+print(string(kerr));
+
+// Read from a file and added up.
+let saveErr = writeFile("Tinker Test Numbers", "10\n20\n 12 \n");
+let text, readErr = readFile("Tinker Test Numbers");
+let total = 0;
+let line = "";
+for (let i = 0; i < text.length; i += 1) {
+    if (text[i] == "\n") {
+        let n, err = int(line);
+        if (err == none) {
+            total += n;
+        }
+        line = "";
+    } else {
+        line += text[i];
+    }
+}
+print(total);
+
+// No leaks: a new 10 KB text that isn't a number, each round.
+let chunk = "";
+for (let i = 0; i < 1000; i += 1) {
+    chunk += "0123456789";
+}
+let bytes = 0;
+for (let i = 0; i < 300000; i += 1) {
+    let n, err = int(chunk + "x");
+    if (err != none) {
+        bytes = string(err).bytes;
+    }
+}
+print(bytes);

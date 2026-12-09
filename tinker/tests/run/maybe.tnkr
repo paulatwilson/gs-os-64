@@ -1,0 +1,86 @@
+// int, float and bool that may be none: int | none.
+
+let n: int | none;
+print(n == none);
+n = 5;
+if (n != none) {
+    print(n + 1);
+    n += 10;
+}
+print(n ?? 0);
+let f: float | none = 2;
+print(f ?? 0.5);
+let flag: bool | none = none;
+print(flag ?? true);
+
+let scores = [3, 8, 12];
+let big = scores.find((s) => {
+    return s > 5;
+});
+print(big ?? -1);
+let huge = scores.find((s) => {
+    return s > 50;
+});
+print(huge == none);
+
+function maybeHalf(x: int): float | none {
+    if (x % 2 == 1) {
+        return none;
+    }
+    return x / 2;
+}
+print(maybeHalf(8) ?? -1.0);
+print(maybeHalf(3) == none);
+
+type Player = {
+    name: string;
+    best: int | none;
+};
+let p: Player = { name: "Paul", best: none };
+print(p.best == none);
+p.best = 42;
+print(p.best ?? 0);
+let q: Player | none = p;
+print(q?.best ?? -1);
+
+let marks: (int | none)[] = [1, none, 3];
+let same: (int | none)[] = [1, none, 3];
+print(marks == same);
+let total = 0;
+for (const m of marks) {
+    if (m != none) {
+        total += m;
+    }
+}
+print(total);
+
+// No leaks: many boxes made and given up each round.
+let sum = 0;
+for (let i = 0; i < 300000; i += 1) {
+    for (let j = 0; j < 40; j += 1) {
+        let v: int | none = j;
+        sum = v ?? 0;
+    }
+}
+print(sum);
+
+// After an early return or continue, none has been checked away.
+function nameOf(who: Player | none): string {
+    if (who == none) {
+        return "nobody";
+    }
+    return who.name;
+}
+print(nameOf(q));
+print(nameOf(none));
+function firstBig(list: int[]): int {
+    for (const n of list) {
+        let found: int | none = n > 5 ? n : none;
+        if (found == none) {
+            continue;
+        }
+        return found * 2;
+    }
+    return 0;
+}
+print(firstBig(scores));

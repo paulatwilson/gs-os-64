@@ -1,0 +1,52 @@
+// Mistakes with functions as values and arrows.
+function twice(n: int): int {
+    return n * 2;
+}
+let f = twice;
+let g: (n: string) => int = twice;
+let noType = (n) => {
+    return n;
+};
+let x = 5;
+x(1);
+print(f("two"));
+let same = f == twice;
+let early = (n: int): int => {
+    if (n > 0) {
+        return 1;
+    }
+};
+let shown = print;
+let v: void;
+let loose = (n: int) => {
+    break;
+};
+let mixed = (n: int) => {
+    if (n > 0) {
+        return 1;
+    }
+    return "one";
+};
+let nothing = () => {
+    return none;
+};
+function holds() {
+    let action = () => {
+        print("a");
+    };
+    let again = () => {
+        action();
+    };
+    again();
+}
+let nums = [1, 2, 3];
+let notBool = nums.filter((n) => {
+    return n;
+});
+let noFunction = nums.map();
+let tooMany = nums.map((a, b, c) => {
+    return a;
+});
+let wrongItem = nums.map((s: string) => {
+    return s;
+});

@@ -19,12 +19,12 @@ static const struct { const char *text; enum tk_tok kind; } puncts[] = {
     { "...", TK_DOTS }, { "=>", TK_ARROW }, { "==", TK_EQ }, { "!=", TK_NE },
     { "<=", TK_LE }, { ">=", TK_GE }, { "&&", TK_AND }, { "||", TK_OR },
     { "+=", TK_PLUS_EQ }, { "-=", TK_MINUS_EQ }, { "*=", TK_STAR_EQ },
-    { "/=", TK_SLASH_EQ }, { "%=", TK_PERCENT_EQ },
+    { "/=", TK_SLASH_EQ }, { "%=", TK_PERCENT_EQ }, { "??", TK_NONE_OR }, { "?.", TK_MAYBE_DOT },
     { "(", TK_LPAREN }, { ")", TK_RPAREN }, { "{", TK_LBRACE }, { "}", TK_RBRACE },
     { "[", TK_LBRACKET }, { "]", TK_RBRACKET }, { ";", TK_SEMI }, { ",", TK_COMMA },
     { ":", TK_COLON }, { ".", TK_DOT }, { "|", TK_BAR }, { "+", TK_PLUS },
     { "-", TK_MINUS }, { "*", TK_STAR }, { "/", TK_SLASH }, { "%", TK_PERCENT },
-    { "=", TK_ASSIGN }, { "<", TK_LT }, { ">", TK_GT }, { "!", TK_NOT },
+    { "=", TK_ASSIGN }, { "<", TK_LT }, { ">", TK_GT }, { "!", TK_NOT }, { "?", TK_QUESTION },
 };
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
@@ -268,7 +268,9 @@ struct tk_token tk_lex_next(struct tk_lexer *lx)
     } else {
         for (usize i = 0; i < COUNT(puncts); i++) {
             usize n = strlen(puncts[i].text);
-            if ((usize)(lx->end - lx->p) >= n && memcmp(puncts[i].text, lx->p, n) == 0) {
+            if ((usize)(lx->end - lx->p) >= n && memcmp(puncts[i].text, lx->p, n) == 0 &&
+                /* ?. before a digit is ? and a decimal, as in JavaScript: a ?.5 : 1 */
+                !(puncts[i].kind == TK_MAYBE_DOT && (usize)(lx->end - lx->p) > 2 && lx->p[2] >= '0' && lx->p[2] <= '9')) {
                 t.kind = puncts[i].kind;
                 for (usize j = 0; j < n; j++)
                     step(lx);

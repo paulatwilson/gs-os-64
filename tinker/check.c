@@ -14,6 +14,7 @@
  * slip gives one message. */
 
 #include "check.h"
+#include "methods.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@ struct sym {
     struct tk_type **inputs, **outputs;   /* S_FUNC */
     usize input_count, output_count;
     u32 narrowed_line;          /* a copy whose none was checked away, on this line */
+    bool infer;                 /* an arrow whose outputs come from its first return */
     struct sym *next;
 };
 
@@ -62,6 +64,7 @@ struct tk_check_impl {
     struct module *modules, *builtin, *mod;
     struct scope *scope;
     struct sym *func;           /* the function being checked, or NULL in loose code */
+    struct tk_node *owner;      /* its N_FUNCTION or N_ARROW, given to each N_VAR made */
     int loops;
     tk_find_fn find;
     void *ctx;
@@ -138,6 +141,8 @@ static __attribute__((noinline)) void fail(C *c, const struct tk_node *at, const
 
 static const char *name_of(C *c, const struct tk_node *n)
 {
+    if (n && n->kind == N_ARROW)
+        return "this arrow";
     return n && n->text ? copy(c, n->text, n->len) : "?";
 }
 
@@ -231,6 +236,22 @@ static void name_type(struct text_out *o, const struct tk_type *t, int depth)
         }
         say(o, "}", 1);
         break;
+    case T_FUNCTION:
+        say(o, "(", 1);
+        for (usize i = 0; i < t->field_count; i++) {
+            say(o, i ? ", " : "", i ? 2 : 0);
+            say(o, t->fields[i].name, t->fields[i].len);
+            say(o, ": ", 2);
+            name_type(o, t->fields[i].type, depth + 1);
+        }
+        say(o, ") => ", 5);
+        if (!t->count)
+            say(o, "void", 4);
+        for (usize i = 0; i < t->count; i++) {
+            say(o, i ? ", " : "", i ? 2 : 0);
+            name_type(o, t->items[i], depth + 1);
+        }
+        break;
     case T_UNION:
     case T_RESULTS:
         for (usize i = 0; i < t->count; i++) {
@@ -323,6 +344,18 @@ static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up,
             if (!found)
                 return false;
         }
+        return true;
+    case T_FUNCTION:
+        /* Kept exactly: a function is called with w's inputs and its
+         * outputs are read as w's, with no converting on the way. */
+        if (rv->kind != T_FUNCTION || rv->field_count != rw->field_count || rv->count != rw->count)
+            return false;
+        for (usize i = 0; i < rw->field_count; i++)
+            if (!fits_in(rw->fields[i].type, rv->fields[i].type, &here, true))
+                return false;
+        for (usize i = 0; i < rw->count; i++)
+            if (!fits_in(rv->items[i], rw->items[i], &here, true))
+                return false;
         return true;
     case T_RESULTS:
         if (rv->kind != T_RESULTS || rv->count != rw->count)
@@ -448,6 +481,51 @@ static struct tk_type *widen(C *c, struct tk_type *t, int depth)
     return t;
 }
 
+/* t, or none: Player | none. */
+static struct tk_type *with_none(C *c, struct tk_type *t)
+{
+    if (has_none(t) || real(t)->kind == T_BAD)
+        return t;
+    struct tk_type *u = new_type(c, T_UNION);
+    u->items = alloc(c, 2 * sizeof(*u->items));
+    if (u == BAD || !u->items)
+        return BAD;
+    u->items[0] = t;
+    u->items[1] = &basic[T_NONE];
+    u->count = 2;
+    return u;
+}
+
+static bool fits(struct tk_type *v, struct tk_type *w);
+static bool is_number(struct tk_type *t);
+
+/* The one type two choices can both be (a ? b : c, a ?? b): the wider of
+ * them, a decimal for an int and a float, or either with none. NULL if
+ * there's none. */
+static struct tk_type *either(C *c, struct tk_type *a, struct tk_type *b)
+{
+    if (real(a)->kind == T_BAD)
+        return b;
+    if (real(b)->kind == T_BAD)
+        return a;
+    if (real(a)->kind == T_NONE)
+        return with_none(c, widen(c, b, 0));
+    if (real(b)->kind == T_NONE)
+        return with_none(c, widen(c, a, 0));
+    if (fits(b, a))
+        return a;
+    if (fits(a, b))
+        return b;
+    struct tk_type *wa = widen(c, a, 0), *wb = widen(c, b, 0);
+    if (fits(wb, wa))
+        return wa;
+    if (fits(wa, wb))
+        return wb;
+    if (is_number(a) && is_number(b))
+        return &basic[T_FLOAT];
+    return NULL;
+}
+
 /* Can a let leave out its starting value? Only if the type has an empty
  * one: 0, 0.0, false, "", [], none, or a record of those. */
 static bool has_empty(struct tk_type *t, int depth)
@@ -547,12 +625,49 @@ static struct sym *declare(C *c, enum sym_kind kind, struct tk_node *node, struc
     s->next = c->scope->syms;
     c->scope->syms = s;
     node->type = type;
+    node->owner = c->owner;
     return s;
 }
 
 /* Types written in the file */
 
 static struct tk_type *written_type_of(C *c, struct tk_node *n);
+static struct tk_type *written_type(C *c, struct tk_node *n);
+
+static bool is_void(const struct tk_node *n)
+{
+    return n && n->kind == N_TYPE_NAME && is_word(n->text, n->len, "void");
+}
+
+/* A function's written outputs: void alone means none. */
+static usize output_types(C *c, struct tk_node **written, usize count, struct tk_type ***out)
+{
+    if (count == 1 && is_void(written[0])) {
+        written[0]->type = &basic[T_NOTHING];
+        count = 0;
+    }
+    *out = alloc(c, (count + 1) * sizeof(**out));
+    if (!*out)
+        return 0;
+    for (usize i = 0; i < count; i++)
+        (*out)[i] = written_type(c, written[i]);
+    return count;
+}
+
+/* A function's type, from its inputs (N_VARs, for their names) and outputs. */
+static struct tk_type *function_type(C *c, struct tk_node **vars, struct tk_type **inputs, usize count,
+                                     struct tk_type **outputs, usize output_count)
+{
+    struct tk_type *t = new_type(c, T_FUNCTION);
+    if (t == BAD || !(t->fields = alloc(c, (count + 1) * sizeof(*t->fields))))
+        return BAD;
+    for (usize i = 0; i < count; i++)
+        t->fields[i] = (struct tk_field){ vars[i]->text, vars[i]->len, inputs[i] };
+    t->field_count = count;
+    t->items = outputs;
+    t->count = output_count;
+    return t;
+}
 
 /* A type written in the file, worked out and left in its node. */
 static struct tk_type *written_type(C *c, struct tk_node *n)
@@ -574,6 +689,10 @@ static struct tk_type *written_type_of(C *c, struct tk_node *n)
     struct tk_type *t;
     switch (n->kind) {
     case N_TYPE_NAME:
+        if (is_word(n->text, n->len, "void")) {
+            fail(c, n, "void only goes after =>, or as a function's output, for one that gives back nothing");
+            return BAD;
+        }
         if (is_word(n->text, n->len, "printable")) {
             if (n == c->printable_at)
                 return &basic[T_PRINTABLE];
@@ -609,6 +728,15 @@ static struct tk_type *written_type_of(C *c, struct tk_node *n)
         for (usize i = 0; i < n->count; i++)
             t->items[i] = written_type(c, n->items[i]);
         return t;
+    case N_TYPE_FUNCTION: {
+        struct tk_type **inputs = alloc(c, (n->count + 1) * sizeof(*inputs)), **outputs;
+        if (!inputs)
+            return BAD;
+        for (usize i = 0; i < n->count; i++)
+            inputs[i] = n->items[i]->type = written_type(c, n->items[i]->a);
+        usize count = output_types(c, &n->a, n->a ? 1 : 0, &outputs);
+        return function_type(c, n->items, inputs, n->count, outputs, count);
+    }
     case N_TYPE_RECORD:
         t = new_type(c, T_RECORD);
         t->fields = alloc(c, (n->count ? n->count : 1) * sizeof(*t->fields));
@@ -770,10 +898,8 @@ static void sign(C *c, struct module *m)
             continue;
         struct tk_node *f = s->node;
         s->input_count = f->count;
-        s->output_count = f->more_count;
         s->inputs = alloc(c, (f->count + 1) * sizeof(*s->inputs));
-        s->outputs = alloc(c, (f->more_count + 1) * sizeof(*s->outputs));
-        if (!s->inputs || !s->outputs)
+        if (!s->inputs)
             break;
         for (usize i = 0; i < f->count; i++) {
             c->printable_at = f->external ? f->items[i]->a : NULL;
@@ -781,8 +907,8 @@ static void sign(C *c, struct module *m)
             c->printable_at = NULL;
             f->items[i]->type = s->inputs[i];
         }
-        for (usize i = 0; i < f->more_count; i++)
-            s->outputs[i] = written_type(c, f->more[i]);
+        s->output_count = output_types(c, f->more, f->more_count, &s->outputs);
+        f->type = function_type(c, f->items, s->inputs, s->input_count, s->outputs, s->output_count);
     }
     c->mod = was;
 }
@@ -878,6 +1004,17 @@ static OUT_OF_LINE const char *record_why(C *c, struct tk_type *v, struct tk_typ
     return "";
 }
 
+/* "save's input text", for messages. */
+static OUT_OF_LINE const char *input_words(C *c, const char *name, const struct tk_field *input)
+{
+    const char *in = copy(c, input->name, input->len);
+    usize len = strlen(name) + strlen(in) + 16;
+    char *where = alloc(c, len);
+    if (where)
+        snprintf(where, len, "%s's input %s", name, in);
+    return where ? where : "this";
+}
+
 /* Check that a value fits where it's going. */
 static OUT_OF_LINE void expect(C *c, struct tk_node *at, struct tk_type *v, struct tk_type *w, const char *where)
 {
@@ -919,7 +1056,7 @@ static void narrow(C *c, struct tk_node *cond, bool when_true, int depth)
     if (!name || name->kind != N_NAME || !other || other->kind != N_NONE)
         return;
     struct sym *s = lookup(c, name->text, name->len);
-    if (!s || s->kind != S_VAR || !s->type || real(s->type)->kind == T_ERROR)
+    if (!s || (s->kind != S_VAR && s->kind != S_CONST) || !s->type || real(s->type)->kind == T_ERROR)
         return;
     struct sym *copy_of = alloc(c, sizeof(*copy_of));
     if (!copy_of || !c->scope)
@@ -931,6 +1068,164 @@ static void narrow(C *c, struct tk_node *cond, bool when_true, int depth)
     c->scope->syms = copy_of;
 }
 
+/* A function handed in, as to filter or toSorted: `fields` are the inputs
+ * it's handed (an arrow's untyped inputs take these types, and it may take
+ * fewer, as TypeScript allows), `out` what it must give back, or NULL to
+ * work it out. Its type, or BAD after saying what's wrong (`words`: what
+ * it should be). */
+static struct tk_type *function_input(C *c, struct tk_node *arg, const struct tk_field *fields, usize count,
+                                      struct tk_type *out, const char *who, const char *words)
+{
+    struct tk_type *want = new_type(c, T_FUNCTION);
+    if (want == BAD || !(want->fields = alloc(c, count * sizeof(*want->fields))))
+        return BAD;
+    memcpy(want->fields, fields, count * sizeof(*fields));
+    want->field_count = arg->kind == N_ARROW && arg->count < count ? arg->count : count;
+    if (out) {                                  /* else items NULL: the arrow works its output out */
+        if (!(want->items = alloc(c, sizeof(*want->items))))
+            return BAD;
+        want->items[0] = out;
+        want->count = 1;
+    }
+    struct tk_type *v = single(c, arg, want), *r = real(v);
+    if (r->kind == T_BAD)
+        return BAD;
+    bool ok = r->kind == T_FUNCTION && r->field_count <= count && r->count == 1 &&
+              (!out || fits_in(r->items[0], out, NULL, true));
+    for (usize i = 0; ok && i < r->field_count; i++)
+        ok = fits_in(fields[i].type, r->fields[i].type, NULL, true);
+    if (!ok) {
+        fail(c, arg, "%s takes %s, and this is %s", who, words, type_words(c, v));
+        return BAD;
+    }
+    return r;
+}
+
+/* Words for a function of an item and its index, for messages. */
+static OUT_OF_LINE const char *test_words(C *c, struct tk_type *of, const char *gives)
+{
+    const char *item = type_words(c, of);
+    usize n = strlen(item) + strlen(gives) + 64;
+    char *w = alloc(c, n);
+    if (w)
+        snprintf(w, n, "a function of an item (%s) and its index (int) giving back %s", item, gives);
+    return w ? w : gives;
+}
+
+/* list.filter(f) and list.map(f), as JavaScript's: f is handed each item
+ * and its index (Paul's rule: the TypeScript way). filter's f gives back
+ * a bool, and filter the items it says true to; map gives back a list of
+ * what f gives back, its type worked out. */
+static struct tk_type *list_walk(C *c, struct tk_node *n, struct tk_type *l, bool map)
+{
+    const char *name = map ? "map" : "filter";
+    struct tk_type *of = real(l)->of ? real(l)->of : BAD, *none = map ? BAD : l;
+    if (n->count != 1) {
+        fail(c, n, "%s takes one function, as in names.%s((name) => { ... })", name, name);
+        for (usize i = 0; i < n->count; i++)
+            value(c, n->items[i], NULL);
+        return none;
+    }
+    struct tk_field fields[2] = { { "item", 4, of }, { "index", 5, &basic[T_INT] } };
+    struct tk_type *r = function_input(c, n->items[0], fields, 2, map ? NULL : &basic[T_BOOL], name,
+                                       test_words(c, of, map ? "a value" : "a bool"));
+    if (r->kind == T_BAD)
+        return none;
+    if (!map)
+        return l;
+    struct tk_type *t = new_type(c, T_LIST);
+    t->of = r->items[0];
+    return t;
+}
+
+/* list.reduce(f, start): f(sum, item, index) gives each next sum, the
+ * first from start, whose type (made wider, as a let's is) is the sum's.
+ * start can't be left out (Claude's, for Paul to check: one way). */
+static struct tk_type *list_reduce(C *c, struct tk_node *n, struct tk_type *l)
+{
+    struct tk_type *of = real(l)->of ? real(l)->of : BAD;
+    if (n->count != 2) {
+        fail(c, n, "reduce takes a function and a starting value, as in "
+                   "numbers.reduce((sum, n) => { return sum + n; }, 0)");
+        for (usize i = 0; i < n->count; i++)
+            value(c, n->items[i], NULL);
+        return BAD;
+    }
+    struct tk_type *sum = widen(c, single(c, n->items[1], NULL), 0);
+    if (real(sum)->kind == T_NONE) {
+        fail(c, n->items[1], "give the starting value a type, as in let start: Player | none = none;");
+        sum = BAD;
+    }
+    struct tk_field fields[3] = { { "sum", 3, sum }, { "item", 4, of }, { "index", 5, &basic[T_INT] } };
+    const char *s = type_words(c, sum), *i = type_words(c, of);
+    usize len = strlen(s) * 2 + strlen(i) + 80;
+    char *words = alloc(c, len);
+    if (words)
+        snprintf(words, len, "a function of the sum so far (%s), an item (%s) and its index (int) giving back %s",
+                 s, i, s);
+    function_input(c, n->items[0], fields, 3, sum, "reduce", words ? words : "a function");
+    return sum;
+}
+
+/* s.NAME(...) and list.NAME(...) from the table in methods.h. */
+static struct tk_type *method_call(C *c, struct tk_node *n, struct tk_type *recv, bool list)
+{
+    struct tk_node *f = n->a;
+    const struct tk_method *m = tk_method_find(list, f->text, f->len);
+    struct tk_type *of = list && real(recv)->of ? real(recv)->of : BAD;
+    if (!m) {
+        fail(c, f, list ? "a list has no function %s" : "a string has no function %s", name_of(c, f));
+        for (usize i = 0; i < n->count; i++)
+            value(c, n->items[i], NULL);
+        return BAD;
+    }
+    usize most = strlen(m->inputs);
+    if (m->strings_only && real(of)->kind != T_BAD && !is_text(of))
+        fail(c, f, "%s joins a list of strings: turn each into text first, as in "
+                   "list.map((n) => { return `${n}`; }).%s(\", \")", m->name, m->name);
+    if (n->count < m->required || n->count > most) {
+        if (m->required == most)
+            fail(c, n, "%s takes %u value%s, not %u", m->name, (unsigned)most, most == 1 ? "" : "s", (unsigned)n->count);
+        else
+            fail(c, n, "%s takes %u to %u values, not %u", m->name, (unsigned)m->required, (unsigned)most,
+                 (unsigned)n->count);
+    }
+    usize len = strlen(m->name) + 16;
+    char *where = alloc(c, len);
+    if (where)
+        snprintf(where, len, "%s's input", m->name);
+    for (usize i = 0; i < n->count; i++) {
+        struct tk_node *arg = n->items[i];
+        char code = i < most ? m->inputs[i] : 0;
+        struct tk_type *want = code == 's' ? &basic[T_STRING] : code == 'i' ? &basic[T_INT] : code == 'T' ? of : NULL;
+        if (code == 'F') {
+            struct tk_field fields[2] = { { "item", 4, of }, { "index", 5, &basic[T_INT] } };
+            function_input(c, arg, fields, 2, &basic[T_BOOL], m->name, test_words(c, of, "a bool"));
+        } else if (code == 'C') {
+            struct tk_field fields[2] = { { "a", 1, of }, { "b", 1, of } };
+            function_input(c, arg, fields, 2, &basic[T_INT], m->name,
+                           "a function comparing two items, (a, b) => int, below 0 when a goes first");
+        } else {
+            struct tk_type *v = single(c, arg, want);
+            if (want)
+                expect(c, arg, v, want, where ? where : "this");
+        }
+    }
+    struct tk_type *t;
+    switch (m->output) {
+    case 'b': return &basic[T_BOOL];
+    case 'i': return &basic[T_INT];
+    case 's': return &basic[T_STRING];
+    case 'L': return recv;
+    case 'N': return with_none(c, of);
+    case 'S':
+        t = new_type(c, T_LIST);
+        t->of = &basic[T_STRING];
+        return t;
+    default:  return BAD;
+    }
+}
+
 /* list.with(i, item) and list.toSpliced(start, skip, items...): each
  * gives a new list, as JavaScript's do; the list itself is unchanged. */
 static struct tk_type *list_call(C *c, struct tk_node *n, struct tk_type *l)
@@ -938,12 +1233,13 @@ static struct tk_type *list_call(C *c, struct tk_node *n, struct tk_type *l)
     struct tk_node *f = n->a;
     struct tk_type *of = real(l)->of ? real(l)->of : BAD;
     bool with = is_word(f->text, f->len, "with"), spliced = is_word(f->text, f->len, "toSpliced");
-    if (!with && !spliced) {
-        fail(c, f, "a list has no function %s (it has with and toSpliced)", name_of(c, f));
-        for (usize i = 0; i < n->count; i++)
-            value(c, n->items[i], NULL);
-        return BAD;
-    }
+    bool map = is_word(f->text, f->len, "map");
+    if (map || is_word(f->text, f->len, "filter"))
+        return list_walk(c, n, l, map);
+    if (is_word(f->text, f->len, "reduce"))
+        return list_reduce(c, n, l);
+    if (!with && !spliced)
+        return method_call(c, n, l, true);
     if ((with && n->count != 2) || (spliced && n->count < 2))
         fail(c, n, with ? "with takes 2 values: a place and an item, as in names.with(0, \"Sam\")"
                         : "toSpliced takes a start, how many to take out, then any items to put in");
@@ -958,26 +1254,50 @@ static struct tk_type *list_call(C *c, struct tk_node *n, struct tk_type *l)
     return l;
 }
 
+static struct tk_type *member_of(C *c, struct tk_node *n, struct tk_type *t);
+
+/* f(...), where f's type t is worked out: a named function, or any value
+ * holding one (a variable, a field, an item). */
+static struct tk_type *call_value(C *c, struct tk_node *n, struct tk_type *t)
+{
+    struct tk_type *f = real(t);
+    const char *name = n->a && n->a->text ? name_of(c, n->a) : "this";
+    if (f->kind != T_FUNCTION) {
+        if (f->kind != T_BAD)
+            fail(c, n, "%s is %s, not a function, so it can't be called", name, type_words(c, t));
+        for (usize i = 0; i < n->count; i++)
+            value(c, n->items[i], NULL);
+        return BAD;
+    }
+    if (n->count != f->field_count)
+        fail(c, n, "%s takes %u value%s, not %u", name, (unsigned)f->field_count,
+             f->field_count == 1 ? "" : "s", (unsigned)n->count);
+    for (usize i = 0; i < n->count; i++) {
+        struct tk_type *want = i < f->field_count ? f->fields[i].type : NULL;
+        struct tk_type *v = single(c, n->items[i], want);
+        if (want)
+            expect(c, n->items[i], v, want, input_words(c, name, &f->fields[i]));
+    }
+    return results(c, f->items, f->count);
+}
+
 static struct tk_type *call(C *c, struct tk_node *n)
 {
     struct tk_node *f = n->a;
     if (f && f->kind == N_MEMBER) {
         struct tk_type *l = single(c, f->a, NULL);
-        f->type = l;                            /* what the function belongs to */
-        if (real(l)->kind == T_LIST)
+        if (real(l)->kind == T_LIST) {
+            f->type = l;                        /* what the function belongs to */
             return list_call(c, n, l);
-        if (real(l)->kind != T_BAD)
-            fail(c, f, "%s has no function %s", type_words(c, l), name_of(c, f));
-        for (usize i = 0; i < n->count; i++)
-            value(c, n->items[i], NULL);
-        return BAD;
+        }
+        if (real(l)->kind != T_BAD && is_text(l) && !has_none(l)) {
+            f->type = l;
+            return method_call(c, n, l, false);
+        }
+        return call_value(c, n, f->type = member_of(c, f, l));    /* a field holding a function */
     }
-    if (!f || f->kind != N_NAME) {
-        fail(c, n, "only a function's name can be called, as in save()");
-        for (usize i = 0; i < n->count; i++)
-            value(c, n->items[i], NULL);
-        return BAD;
-    }
+    if (!f || f->kind != N_NAME)
+        return call_value(c, n, single(c, f, NULL));
     /* A type's name converts to it: int(2.5), float(2), string(42), error("Not found"). */
     static const struct { const char *word; enum tk_type_kind to; unsigned from; } conversions[] = {
         { "int", T_INT, 1u << T_INT | 1u << T_FLOAT },
@@ -994,35 +1314,32 @@ static struct tk_type *call(C *c, struct tk_node *n)
         }
         struct tk_type *v = single(c, n->items[0], NULL);
         enum tk_type_kind vk = real(v)->kind;
+        enum tk_type_kind to = conversions[k].to;
+        if ((to == T_INT || to == T_FLOAT) && is_text(v)) {
+            /* int("42") reads text, which may not be a number: an error
+             * comes with it, as from any call that can go wrong. */
+            struct tk_type **two = alloc(c, 2 * sizeof(*two));
+            if (!two)
+                return BAD;
+            two[0] = &basic[to];
+            two[1] = &basic[T_ERROR];
+            return results(c, two, 2);
+        }
         if (vk != T_BAD && !(conversions[k].from & 1u << vk))
             fail(c, n->items[0], "%s(...) can't turn %s into %s", conversions[k].word, type_words(c, v),
                  conversions[k].word);
         return &basic[conversions[k].to];
     }
     struct sym *s = lookup(c, f->text, f->len);
-    if (!s || s->kind != S_FUNC) {
-        fail(c, f, s ? "%s isn't a function" : "unknown function: %s", name_of(c, f));
-        for (usize i = 0; i < n->count; i++)
-            value(c, n->items[i], NULL);
-        return BAD;
+    if (!s) {
+        fail(c, f, "unknown function: %s", name_of(c, f));
+        return call_value(c, n, BAD);
     }
+    if (s->kind != S_FUNC)
+        return call_value(c, n, single(c, f, NULL));    /* a variable holding a function */
     f->decl = s->node;
-    if (n->count != s->input_count)
-        fail(c, n, "%s takes %u value%s, not %u", name_of(c, f), (unsigned)s->input_count,
-             s->input_count == 1 ? "" : "s", (unsigned)n->count);
-    for (usize i = 0; i < n->count; i++) {
-        struct tk_type *want = i < s->input_count ? s->inputs[i] : NULL;
-        struct tk_type *v = single(c, n->items[i], want);
-        if (want) {
-            const char *input = name_of(c, s->node->items[i]);
-            usize len = strlen(input) + 40;
-            char *where = alloc(c, len);
-            if (where)
-                snprintf(where, len, "%s's input %s", name_of(c, f), input);
-            expect(c, n->items[i], v, want, where ? where : "this");
-        }
-    }
-    return results(c, s->outputs, s->output_count);
+    f->type = s->node->type;
+    return call_value(c, n, f->type);
 }
 
 /* try f(...): f's last result is an error; on an error it goes back to
@@ -1053,6 +1370,22 @@ static struct tk_type *try_value(C *c, struct tk_node *n)
 
 static void narrow(C *c, struct tk_node *cond, bool when_true, int depth);
 
+static bool holds_function(struct tk_type *t, int depth)
+{
+    struct tk_type *r = real(t);
+    if (depth > TK_MAX_DEPTH || r->kind == T_FUNCTION)
+        return r->kind == T_FUNCTION;
+    if (r->kind == T_LIST)
+        return r->of && holds_function(r->of, depth + 1);
+    for (usize i = 0; r->kind == T_RECORD && i < r->field_count; i++)
+        if (holds_function(r->fields[i].type, depth + 1))
+            return true;
+    for (usize i = 0; r->kind == T_UNION && i < r->count; i++)
+        if (holds_function(r->items[i], depth + 1))
+            return true;
+    return false;
+}
+
 static struct tk_type *binary(C *c, struct tk_node *n)
 {
     /* The right of && is only worked out when the left is true, and of
@@ -1073,6 +1406,20 @@ static struct tk_type *binary(C *c, struct tk_node *n)
     if (real(a)->kind == T_BAD || real(b)->kind == T_BAD)
         return compares ? &basic[T_BOOL] : BAD;        /* already said */
     switch (n->op) {
+    case TK_NONE_OR: {
+        /* a ?? b: a, or b when a is none */
+        if (!has_none(a)) {
+            fail(c, n, "?? gives b when a is none, and this can never be none: it's %s", type_words(c, a));
+            return a;
+        }
+        struct tk_type *t = either(c, without_none(c, a), b);
+        if (!t) {
+            fail(c, n, "?? gives back %s or %s: they need to be one type", type_words(c, without_none(c, a)),
+                 type_words(c, b));
+            return BAD;
+        }
+        return t;
+    }
     case TK_AND:
     case TK_OR:
         if (!is_kind(a, T_BOOL) || !is_kind(b, T_BOOL))
@@ -1080,7 +1427,9 @@ static struct tk_type *binary(C *c, struct tk_node *n)
         return &basic[T_BOOL];
     case TK_EQ:
     case TK_NE:
-        if (real(b)->kind == T_NONE && !has_none(a))
+        if (holds_function(a, 0) || holds_function(b, 0))
+            fail(c, n, "functions can't be compared, nor lists and records holding them");
+        else if (real(b)->kind == T_NONE && !has_none(a))
             fail(c, n, "this can never be none: it's %s", type_words(c, a));
         else if (real(a)->kind == T_NONE && !has_none(b))
             fail(c, n, "this can never be none: it's %s", type_words(c, b));
@@ -1209,9 +1558,10 @@ static struct tk_type *record_value(C *c, struct tk_node *n, struct tk_type *wan
     return t;
 }
 
-static struct tk_type *member(C *c, struct tk_node *n)
+/* n.field, where n's type t is already worked out. */
+static struct tk_type *member_of(C *c, struct tk_node *n, struct tk_type *t)
 {
-    struct tk_type *t = single(c, n->a, NULL), *r = real(t);
+    struct tk_type *r = real(t);
     if (r->kind == T_BAD)
         return BAD;
     if (has_none(t) && r->kind != T_ERROR) {
@@ -1235,6 +1585,53 @@ static struct tk_type *member(C *c, struct tk_node *n)
     return BAD;
 }
 
+static struct tk_type *member(C *c, struct tk_node *n)
+{
+    struct tk_type *t = single(c, n->a, NULL);
+    if (n->op != TK_MAYBE_DOT)
+        return member_of(c, n, t);
+    /* a?.name: none if a is, else its field */
+    if (real(t)->kind != T_BAD && !has_none(t)) {
+        fail(c, n, "%s can never be none, so use . here: %s.%.*s", name_of(c, n->a), name_of(c, n->a),
+             (int)n->len, n->text);
+        return member_of(c, n, t);
+    }
+    return with_none(c, member_of(c, n, without_none(c, t)));
+}
+
+/* A variable used inside an arrow, from the function or { } around it:
+ * the arrow, and each arrow between it and the variable's own function,
+ * keep the variable's box (Paul's choice: they see it live). One that
+ * can hold a function is refused, since a box holding an arrow that holds
+ * the box could never be freed (Paul's choice A, 9 Dec 2026). */
+static void see(C *c, struct tk_node *n, struct sym *s)
+{
+    struct tk_node *var = s->node;
+    if (var->global || var->owner == c->owner)
+        return;
+    if (holds_function(s->type, 0)) {
+        fail(c, n, "an arrow can't use %s from around it, since %s can hold a function (it could hold "
+                   "the arrow itself, and never be freed): hand it in as an input", name_of(c, n), name_of(c, n));
+        return;
+    }
+    var->boxed = true;
+    for (struct tk_node *a = c->owner; a && a != var->owner; a = a->up) {
+        usize i = 0;
+        while (i < a->capture_count && a->captures[i] != var)
+            i++;
+        if (i < a->capture_count)
+            continue;
+        struct tk_node **more = alloc(c, (a->capture_count + 1) * sizeof(*more));
+        if (!more)
+            return;
+        for (usize k = 0; k < a->capture_count; k++)
+            more[k] = a->captures[k];
+        more[a->capture_count] = var;
+        a->captures = more;
+        a->capture_count++;
+    }
+}
+
 static struct tk_type *name_value(C *c, struct tk_node *n)
 {
     struct sym *s = lookup(c, n->text, n->len);
@@ -1245,8 +1642,12 @@ static struct tk_type *name_value(C *c, struct tk_node *n)
     n->decl = s->node;
     switch (s->kind) {
     case S_FUNC:
-        fail(c, n, "%s is a function: call it, as in %s(). Functions as values come later", name_of(c, n), name_of(c, n));
-        return BAD;
+        if (s->node->external) {
+            fail(c, n, "%s is made in C, and those can't be values yet: wrap it in an arrow, "
+                       "as in (text: string) => { %s(text); }", name_of(c, n), name_of(c, n));
+            return BAD;
+        }
+        return s->node->type ? s->node->type : BAD;
     case S_TYPE:
         fail(c, n, "%s is a type, not a value", name_of(c, n));
         return BAD;
@@ -1259,9 +1660,74 @@ static struct tk_type *name_value(C *c, struct tk_node *n)
                 fail(c, n, "%s is used before its let on line %u", name_of(c, n), s->node->line);
             return BAD;
         }
+        see(c, n, s);
         return s->type ? s->type : BAD;
     }
 }
+
+static void block(C *c, struct tk_node *n);
+static bool ends(const struct tk_node *n);
+
+/* (n) => { ... }: an input with no type takes it from where the arrow is
+ * going (want), as does a missing output type; with nothing there, the
+ * outputs are those of its first return (Paul's choices, 9 Dec 2026). */
+static struct tk_type *arrow(C *c, struct tk_node *n, struct tk_type *want)
+{
+    struct tk_type *w = want ? real(want) : NULL;
+    if (w && w->kind != T_FUNCTION)
+        w = NULL;
+    struct sym *s = new_sym(c, S_FUNC, n);
+    struct tk_type **inputs = alloc(c, (n->count + 1) * sizeof(*inputs));
+    if (!s || !inputs)
+        return BAD;
+    s->inputs = inputs;
+    s->input_count = n->count;
+    for (usize i = 0; i < n->count; i++) {
+        struct tk_node *v = n->items[i];
+        if (v->a)
+            inputs[i] = written_type(c, v->a);
+        else if (w && i < w->field_count)
+            inputs[i] = w->fields[i].type;
+        else {
+            fail(c, v, "give %s a type, as in (%s: int) => { ... }: nothing here says what it is",
+                 name_of(c, v), name_of(c, v));
+            inputs[i] = BAD;
+        }
+    }
+    if (n->more_count)
+        s->output_count = output_types(c, n->more, n->more_count, &s->outputs);
+    else if (w && w->items) {
+        s->outputs = w->items;
+        s->output_count = w->count;
+    } else
+        s->infer = true;
+    struct sym *func = c->func;
+    struct tk_node *owner = c->owner;
+    struct scope *was = c->scope;
+    int loops = c->loops;
+    c->func = s;
+    n->up = owner;
+    c->owner = n;
+    c->loops = 0;                               /* break can't leave the arrow */
+    enter(c);
+    for (usize i = 0; i < n->count; i++)
+        declare(c, S_VAR, n->items[i], inputs[i]);
+    block(c, n->b);
+    if (s->output_count && !ends(n->b))
+        fail(c, n, "this arrow can reach its end without giving back %s",
+             type_words(c, results(c, s->outputs, s->output_count)));
+    leave(c, was);
+    c->loops = loops;
+    c->owner = owner;
+    c->func = func;
+    if (s->infer && !s->outputs) {              /* no return with a value: it gives back nothing */
+        s->outputs = inputs + n->count;         /* an empty list */
+        s->output_count = 0;
+    }
+    return function_type(c, n->items, inputs, n->count, s->outputs, s->output_count);
+}
+
+static void condition(C *c, struct tk_node *cond, const char *what);
 
 /* A value's type, checked; `want` (or NULL) is where it's going, which
  * gives [] and { } their types. Left in n->type. */
@@ -1332,6 +1798,27 @@ static struct tk_type *value(C *c, struct tk_node *n, struct tk_type *want)
     case N_CALL:
         t = call(c, n);
         break;
+    case N_ARROW:
+        t = arrow(c, n, want);
+        break;
+    case N_CHOOSE: {
+        condition(c, n->a, "? :");
+        struct scope *was = c->scope;
+        enter(c);
+        narrow(c, n->a, true, 0);
+        struct tk_type *b = single(c, n->b, want);
+        leave(c, was);
+        enter(c);
+        narrow(c, n->a, false, 0);
+        struct tk_type *e = single(c, n->c, want);
+        leave(c, was);
+        t = either(c, b, e);
+        if (!t) {
+            fail(c, n, "this ? : gives back %s or %s: they need to be one type", type_words(c, b), type_words(c, e));
+            t = BAD;
+        }
+        break;
+    }
     case N_MEMBER:
         t = member(c, n);
         break;
@@ -1361,14 +1848,49 @@ static struct tk_type *value(C *c, struct tk_node *n, struct tk_type *want)
 
 static void statement(C *c, struct tk_node *n);
 
+/* Does this always leave the { } it's in: return, break or continue on
+ * every way through? */
+static bool leaves(const struct tk_node *n)
+{
+    if (!n)
+        return false;
+    switch (n->kind) {
+    case N_RETURN:
+    case N_BREAK:
+    case N_CONTINUE:
+        return true;
+    case N_BLOCK:
+        for (usize i = 0; i < n->count; i++)
+            if (leaves(n->items[i]))
+                return true;
+        return false;
+    case N_IF:
+        return leaves(n->b) && n->c && leaves(n->c);
+    default:
+        return false;
+    }
+}
+
+/* Statements in { }. After an if whose one side always leaves, the rest
+ * of the { } knows what the other side does, as TypeScript does: after
+ * if (p == none) { return; }, p isn't none. */
 static void block(C *c, struct tk_node *n)
 {
     if (!n)
         return;
     struct scope *was = c->scope;
     enter(c);
-    for (usize i = 0; i < n->count; i++)
-        statement(c, n->items[i]);
+    for (usize i = 0; i < n->count; i++) {
+        struct tk_node *st = n->items[i];
+        statement(c, st);
+        if (st && st->kind == N_IF) {
+            bool then_leaves = leaves(st->b), else_leaves = st->c && leaves(st->c);
+            if (then_leaves && !else_leaves)
+                narrow(c, st->a, false, 0);
+            else if (else_leaves && !then_leaves)
+                narrow(c, st->a, true, 0);
+        }
+    }
     leave(c, was);
 }
 
@@ -1432,6 +1954,7 @@ static void declaration(C *c, struct tk_node *n, bool top)
         }
         var->type = type;
         if (top) {
+            var->global = true;                 /* never boxed: every function can reach it */
             struct sym *s = find_in(c->mod->top, var->text, var->len);
             if (s && s->node == var) {
                 s->type = type;
@@ -1462,6 +1985,11 @@ static struct tk_type *target(C *c, struct tk_node *t)
         return value(c, t, NULL);
     }
     if (t->kind == N_MEMBER) {
+        if (t->op == TK_MAYBE_DOT) {
+            fail(c, t, "?. can't be set: check for none first, as in if (p != none) { p.%.*s = ... }",
+                 (int)t->len, t->text);
+            return BAD;
+        }
         target(c, t->a);
         if ((is_word(t->text, t->len, "length") || is_word(t->text, t->len, "bytes"))
             && real(t->a->type)->kind != T_RECORD) {
@@ -1554,6 +2082,22 @@ static void return_statement(C *c, struct tk_node *n)
         return;
     }
     struct sym *f = c->func;
+    if (f->infer && !f->outputs) {
+        /* An arrow's first return gives its outputs. */
+        struct tk_type *v = n->count == 1 ? value(c, n->items[0], NULL) : NULL;
+        f->output_count = v && v->kind == T_RESULTS ? v->count : n->count;
+        f->outputs = alloc(c, (f->output_count + 1) * sizeof(*f->outputs));
+        if (!f->outputs)
+            return;
+        for (usize i = 0; i < f->output_count; i++) {
+            struct tk_type *t = v && v->kind == T_RESULTS ? v->items[i]
+                              : v ? one(c, n->items[0], v) : single(c, n->items[i], NULL);
+            f->outputs[i] = widen(c, t, 0);
+            if (real(f->outputs[i])->kind == T_NONE)
+                fail(c, n, "give this arrow its output type, as in (): Player | none => { ... }");
+        }
+        return;
+    }
     if (n->count == 1 && f->output_count > 1) {
         struct tk_type *v = value(c, n->items[0], NULL);
         if (v->kind == T_RESULTS || v->kind == T_BAD) {
@@ -1684,6 +2228,7 @@ static void function(C *c, struct tk_node *n)
         return;
     struct scope *was = c->scope;
     c->func = s;
+    c->owner = n;
     enter(c);
     for (usize i = 0; i < n->count; i++)
         declare(c, S_VAR, n->items[i], s->inputs[i]);
@@ -1693,6 +2238,7 @@ static void function(C *c, struct tk_node *n)
              type_words(c, results(c, s->outputs, s->output_count)));
     leave(c, was);
     c->func = NULL;
+    c->owner = NULL;
 }
 
 /* A file from top to bottom: Tinkle files it imports first. */

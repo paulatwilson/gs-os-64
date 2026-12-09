@@ -1,7 +1,6 @@
 mistakes2, line 2, column 1: Program is a program (TNKR), not a Tinkle file (TNKL)
 mistakes2, line 9, column 5: pair gives back 2 things, and this return has 1
 mistakes2, line 14, column 13: found was checked for none on line 13, so here it can't be set to none
-mistakes2, line 16, column 12: pick is a function: call it, as in pick(). Functions as values come later
 mistakes2, line 17, column 12: Player is a type, not a value
 mistakes2, line 18, column 22: name is in this record twice
 mistakes2, line 20, column 10: this case is "three", and the switch is on int
