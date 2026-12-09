@@ -196,6 +196,12 @@ static int button(int row, int col, int cols, const char *name, int state)
     return tbx_text(row, col, cols, b, fg, bg, 0);
 }
 
+static void edge_tab(int row, int col, int rows, bool open)
+{
+    for (int r = 0; r < (rows > 0 ? rows : 1); r++)
+        tbx_text(row + r, col, 1, r == rows / 2 ? (open ? "<" : ">") : " ", TB_BLACK, TB_LIGHT_GREY, 0);
+}
+
 /* Check boxes and radio buttons are symbols, not blocks, so ones stacked
  * under each other never join into a bar: the symbol, a space, then the
  * name, which turns into a white block while it has the keys. */
@@ -353,6 +359,7 @@ const struct tbp_drawing tbp_text_drawing = {
     .tab = tab,
     .bar = bar,
     .button = button,
+    .edge_tab = edge_tab,
     .choice = choice,
     .popup = popup,
     .popup_item = popup_item,

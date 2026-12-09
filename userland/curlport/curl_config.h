@@ -33,7 +33,6 @@
 /* NetSurf keeps its own cookies, its own history and no proxy yet. */
 #define CURL_DISABLE_ALTSVC     1
 #define CURL_DISABLE_AWS        1
-#define CURL_DISABLE_COOKIES    1
 #define CURL_DISABLE_DOH        1
 #define CURL_DISABLE_HSTS       1
 #define CURL_DISABLE_HTTPSIG    1
@@ -41,7 +40,6 @@
 #define CURL_DISABLE_NEGOTIATE_AUTH 1
 #define CURL_DISABLE_NETRC      1
 #define CURL_DISABLE_PROGRESS_METER 1
-#define CURL_DISABLE_PROXY      1
 #define CURL_DISABLE_SOCKETPAIR 1
 #define CURL_DISABLE_CA_SEARCH  1
 #define CURL_DISABLE_LIBCURL_OPTION 1

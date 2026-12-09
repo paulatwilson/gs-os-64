@@ -79,6 +79,9 @@ struct tbp_drawing {
     int  (*tab)(int row, int col, int max, const char *name, bool current, bool greyed);
     void (*bar)(int row, int col, int cols, int value, int colour);
     int  (*button)(int row, int col, int cols, const char *name, int state);
+    /* An edge tab (TB_BUTTON_EDGE): one cell wide, `rows` tall, its arrow
+     * pointing left when `open`. */
+    void (*edge_tab)(int row, int col, int rows, bool open);
     int  (*choice)(int row, int col, int cols, bool radio, bool on, const char *name, int state);
     void (*popup)(int row, int col, int cols, const char *name, int state);
     void (*popup_item)(int row, int left, int width, const char *name, bool ticked, bool lit);

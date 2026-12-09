@@ -3773,6 +3773,8 @@ bool layout_block_context(
 			max_pos_margin = max_neg_margin = 0;
 		}
 
+		{ extern void beagle_dbg(const char *, ...);
+		  beagle_dbg("DEBUG layout box %p type %d y %d cy %d y_ %d pos %d neg %d mt %d ppt %d", (void*)box, box->type, box->y, cy, y, max_pos_margin, max_neg_margin, box->margin[TOP], box->parent->padding[TOP]); }
 		/* Handle clearance */
 		if (box->type != BOX_INLINE_CONTAINER &&
 				(y > 0) && (cy < y)) {

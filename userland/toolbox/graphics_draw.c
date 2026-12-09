@@ -457,6 +457,32 @@ static int button(int row, int col, int cols, const char *name, int state)
     return n;
 }
 
+/* An edge tab: a handle against the window's left edge, rounded on its
+ * inner side, with an arrow pointing out (closed) or in (open). */
+static void edge_tab(int row, int col, int rows, bool open)
+{
+    if (rows < 1)
+        rows = 1;
+    float x = X(col) - CW, y = Y(row) + 2, h = Y(rows) - 4;
+    ink_round_rect(cv, x - 6, y, 2 * CW + 4, h, 5, CONTROL);
+    ink_path *p = ink_new_path();
+    if (!p)
+        return;
+    float cx = X(col) + 1, cy = y + h / 2, s = 3.5f;
+    if (open) {
+        ink_move_to(p, cx + s * 0.6f, cy - s);
+        ink_line_to(p, cx - s * 0.6f, cy);
+        ink_line_to(p, cx + s * 0.6f, cy + s);
+    } else {
+        ink_move_to(p, cx - s * 0.6f, cy - s);
+        ink_line_to(p, cx + s * 0.6f, cy);
+        ink_line_to(p, cx - s * 0.6f, cy + s);
+    }
+    ink_close(p);
+    ink_fill_path(cv, p, TEXT);
+    ink_dispose_path(p);
+}
+
 /* Check boxes and radio buttons: a rounded box or a circle, blue when on. */
 static int choice(int row, int col, int cols, bool radio, bool on, const char *name, int state)
 {
@@ -728,6 +754,7 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .tab = tab,
     .bar = bar,
     .button = button,
+    .edge_tab = edge_tab,
     .choice = choice,
     .popup = popup,
     .popup_item = popup_item,
@@ -797,6 +824,10 @@ static int h_button(int r, int c, int n, const char *t, int s)
     int w = cells_of(t) + 2;
     return w < n ? w : n;
 }
+static void h_edge_tab(int r, int c, int rows, bool open)
+{
+    mix(23); M2(r, c); M2(rows, open);
+}
 static int h_choice(int r, int c, int n, bool radio, bool on, const char *t, int s)
 {
     mix(10); M2(r, c); M2(n, s); M2(radio, on); mix_text(t);
@@ -858,6 +889,7 @@ const struct tbp_drawing tbp_summing = {
     .tab = h_tab,
     .bar = h_bar,
     .button = h_button,
+    .edge_tab = h_edge_tab,
     .choice = h_choice,
     .popup = h_popup,
     .popup_item = h_popup_item,

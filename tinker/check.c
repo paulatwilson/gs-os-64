@@ -1190,6 +1190,8 @@ static struct tk_type *record_value(C *c, struct tk_node *n, struct tk_type *wan
                 fw = w->fields[j].type;
         struct tk_type *v = single(c, f->a, fw);
         f->type = v;
+        if (fw && fits(v, fw))
+            v = fw;                     /* { x: 1 } where x is a float: made as a decimal */
         usize k = 0;
         while (k < t->field_count && !same(t->fields[k].name, t->fields[k].len, f->text, f->len))
             k++;

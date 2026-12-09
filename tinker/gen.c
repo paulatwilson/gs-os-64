@@ -180,7 +180,17 @@ static bool keepable(struct tk_type *t, int depth)
     enum tk_type_kind k = kind(t);
     if (k == T_INT || k == T_FLOAT || k == T_BOOL || k == T_STRING || k == T_TEXT)
         return true;
-    return k == T_LIST && depth < 64 && tk_type_real(t)->of && keepable(tk_type_real(t)->of, depth + 1);
+    if (depth >= 64)
+        return false;
+    struct tk_type *r = tk_type_real(t);
+    if (k == T_LIST)
+        return r->of && keepable(r->of, depth + 1);
+    if (k != T_RECORD)
+        return false;
+    for (usize i = 0; i < r->field_count; i++)
+        if (!keepable(r->fields[i].type, depth + 1))
+            return false;
+    return true;
 }
 
 /* Can this slice keep a value of this kind in a variable? */
@@ -190,14 +200,38 @@ static bool storable(struct gen *g, const struct tk_node *at, struct tk_type *t)
         return true;
     char buf[128];
     tk_type_name(t, buf, sizeof(buf));
-    later(g, at, "variables holding %s aren't made yet (so far: int, float, bool, string and lists of them)", buf);
+    later(g, at, "variables holding %s aren't made yet (so far: int, float, bool, string, and lists and records of them)", buf);
     return false;
 }
 
-/* A counted value (runtime.h): a string or a list. */
+/* A counted value (runtime.h): a string, a list or a record. */
 static bool counted(enum tk_type_kind k)
 {
-    return k == T_STRING || k == T_TEXT || k == T_LIST;
+    return k == T_STRING || k == T_TEXT || k == T_LIST || k == T_RECORD;
+}
+
+/* Where a record's field is kept: its fields go in the order of their
+ * names (runtime.h), so this is how many names come before it. */
+static i64 field_place(struct tk_type *t, const char *name, usize len)
+{
+    struct tk_type *r = tk_type_real(t);
+    i64 n = 0;
+    for (usize i = 0; i < r->field_count; i++) {
+        usize m = r->fields[i].len < len ? r->fields[i].len : len;
+        int d = memcmp(r->fields[i].name, name, m);
+        n += d < 0 || (d == 0 && r->fields[i].len < len);
+    }
+    return n;
+}
+
+/* The field kept at place p. */
+static struct tk_field *field_at(struct tk_type *t, i64 p)
+{
+    struct tk_type *r = tk_type_real(t);
+    for (usize i = 0; i < r->field_count; i++)
+        if (field_place(t, r->fields[i].name, r->fields[i].len) == p)
+            return &r->fields[i];
+    return NULL;
 }
 
 static bool holds_counted(const struct tk_node *var)
@@ -245,14 +279,22 @@ static struct shape shape_of(struct gen *g, struct tk_type *t)
         return (struct shape){ "tk_rt_shape_string", 0 };
     if (k == T_FLOAT)
         return (struct shape){ "tk_rt_shape_float", 0 };
-    if (k != T_LIST)
+    if (k != T_LIST && k != T_RECORD)
         return (struct shape){ NULL, 0 };
-    struct shape of = shape_of(g, tk_type_real(t)->of);       /* first, so it's laid out before */
-    i64 head[3] = { TK_SHAPE_LIST, 1, 0 };
+    /* Its parts' shapes first, so each is laid out before it. */
+    usize count = k == T_LIST ? 1 : tk_type_real(t)->field_count;
+    struct shape parts[count ? count : 1];
+    for (usize i = 0; i < count; i++)
+        parts[i] = shape_of(g, k == T_LIST ? tk_type_real(t)->of : field_at(t, (i64)i)->type);
+    i64 head[2] = { k == T_LIST ? TK_SHAPE_LIST : TK_SHAPE_RECORD, (i64)count };
     usize at = add_data(g, head, sizeof(head), 8);
-    if (of.symbol && grow(g, (void **)&g->data_fixups, &g->data_fixup_room, g->data_fixup_count + 1,
-                          sizeof(*g->data_fixups)))
-        g->data_fixups[g->data_fixup_count++] = (struct fixup){ at + TK_SHAPE_PARTS, LK_ABS64, of.symbol, of.addend };
+    for (usize i = 0; i < count; i++) {
+        i64 zero = 0;
+        usize part = add_data(g, &zero, 8, 8);
+        if (parts[i].symbol && grow(g, (void **)&g->data_fixups, &g->data_fixup_room, g->data_fixup_count + 1,
+                                    sizeof(*g->data_fixups)))
+            g->data_fixups[g->data_fixup_count++] = (struct fixup){ part, LK_ABS64, parts[i].symbol, parts[i].addend };
+    }
     return (struct shape){ DATA, (i64)at };
 }
 
@@ -606,7 +648,8 @@ static void binary(struct gen *g, struct tk_node *n)
     bool whole = (ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL) && n->op != TK_SLASH;
     bool decimal = is_number(ka) && is_number(kb) && !whole;    /* a float on either side, or / */
     bool text = is_text(ka) && is_text(kb);
-    bool lists = ka == T_LIST && kb == T_LIST && (n->op == TK_EQ || n->op == TK_NE);
+    bool lists = ((ka == T_LIST && kb == T_LIST) || (ka == T_RECORD && kb == T_RECORD)) &&
+                 (n->op == TK_EQ || n->op == TK_NE);
     if (lists) {                                /* item by item; the runtime takes both */
         value(g, n->a);
         push(g, A64_X0);
@@ -748,6 +791,72 @@ static void list_of(struct gen *g, const struct tk_node *at, struct tk_type *t, 
         }
     }
     pop(g, A64_X0);
+}
+
+/* A record of type t into x0: { name: value, ...other }, in order, so a
+ * later field takes the place of one copied before it. */
+static void record_of(struct gen *g, struct tk_node *n, struct tk_type *t)
+{
+    struct a64 *a = &g->a;
+    load_shape(g, A64_X0, shape_of(g, t));
+    call_c(g, n, "tk_rt_record_new");
+    push(g, A64_X0);
+    for (usize i = 0; i < n->count; i++) {
+        struct tk_node *f = n->items[i];
+        if (f->kind == N_FIELD) {
+            struct tk_type *want = field_at(t, field_place(t, f->text, f->len))->type;
+            value(g, f->a);
+            fit(g, A64_X0, kind_of(f->a), want);
+            a64_mov(a, A64_X2, A64_X0);
+            a64_mov_imm(a, A64_X1, (u64)field_place(t, f->text, f->len));
+            a64_ldr(a, A64_X0, A64_SP, 0);
+            call_c(g, f, "tk_rt_record_put");
+            continue;
+        }
+        struct tk_type *from = tk_type_real(f->a->type);    /* ...other: each of its fields */
+        value(g, f->a);
+        push(g, A64_X0);
+        for (usize j = 0; j < from->field_count; j++) {
+            struct tk_field *ff = &from->fields[j];
+            a64_ldr(a, A64_X0, A64_SP, 0);
+            a64_ldr(a, A64_X2, A64_X0, TK_RECORD_FIELDS + field_place(from, ff->name, ff->len) * 8);
+            if (counted(kind(ff->type)))
+                retain(g, A64_X2);
+            a64_mov_imm(a, A64_X1, (u64)field_place(t, ff->name, ff->len));
+            a64_ldr(a, A64_X0, A64_SP, 16);
+            call_c(g, f, "tk_rt_record_put");
+        }
+        pop(g, A64_X0);
+        call_c(g, f, "tk_rt_release");
+    }
+    pop(g, A64_X0);
+}
+
+/* The empty value of type t into x0: 0, false, 0.0, "", [], or a record of those. */
+static void empty(struct gen *g, const struct tk_node *at, struct tk_type *t)
+{
+    struct a64 *a = &g->a;
+    enum tk_type_kind k = kind(t);
+    if (k == T_LIST) {
+        load_shape(g, A64_X0, shape_of(g, t));
+        a64_mov_imm(a, A64_X1, 0);
+        call_c(g, at, "tk_rt_list_new");
+    } else if (k == T_RECORD) {
+        load_shape(g, A64_X0, shape_of(g, t));
+        call_c(g, at, "tk_rt_record_new");
+        for (usize i = 0; i < tk_type_real(t)->field_count; i++) {
+            push(g, A64_X0);
+            empty(g, at, field_at(t, (i64)i)->type);
+            a64_mov(a, A64_X2, A64_X0);
+            a64_mov_imm(a, A64_X1, i);
+            pop(g, A64_X0);
+            call_c(g, at, "tk_rt_record_put");
+        }
+    } else if (counted(k)) {
+        address(g, A64_X0, DATA, (i64)add_string(g, "", 0));
+    } else {
+        a64_mov_imm(a, A64_X0, 0);
+    }
 }
 
 /* list.with(i, item) and list.toSpliced(start, skip, items...): x0 = the new list. */
@@ -937,14 +1046,21 @@ static void value(struct gen *g, struct tk_node *n)
             part(g, n);
             break;
         }
-        later(g, n, "records aren't made yet (slice 3)");
+        if (n->kind == N_MEMBER && kind_of(n->a) == T_RECORD && storable(g, n->a, n->a->type)) {
+            value(g, n->a);
+            a64_mov_imm(a, A64_X1, (u64)field_place(n->a->type, n->text, n->len));
+            call_c(g, n, "tk_rt_record_get");
+            break;
+        }
+        later(g, n, "this isn't made yet");
         break;
     case N_LIST:
         if (storable(g, n, n->type))
             list_of(g, n, n->type, n->items, n->count);
         break;
     case N_RECORD:
-        later(g, n, "records aren't made yet (slice 3)");
+        if (storable(g, n, n->type))
+            record_of(g, n, n->type);
         break;
     case N_NONE:
     case N_TRY:
@@ -982,41 +1098,42 @@ static void declaration(struct gen *g, struct tk_node *n)
         store_vars(g, n, n->count, n->items);
         return;
     }
-    for (usize i = 0; i < n->count; i++) {      /* empty: 0, false, 0.0, "" or [] */
-        enum tk_type_kind k = kind(n->items[i]->type);
-        if (k == T_LIST) {
-            load_shape(g, A64_X0, shape_of(g, n->items[i]->type));
-            a64_mov_imm(&g->a, A64_X1, 0);
-            call_c(g, n, "tk_rt_list_new");
-        } else if (counted(k)) {
-            address(g, A64_X0, DATA, (i64)add_string(g, "", 0));
-        } else {
-            a64_mov_imm(&g->a, A64_X0, 0);
-        }
+    for (usize i = 0; i < n->count; i++) {
+        empty(g, n, n->items[i]->type);
         store_vars(g, n, 1, &n->items[i]);
     }
 }
 
-/* list[i] = x, and list[i] += x and so on. The variable's reference is
- * handed to the runtime, which changes the list where it is if nobody
- * else holds it, or a copy if they do (values, not shared). */
+/* x0 = which item or field t sets: list[i]'s i, or record.name's place. */
+static void which(struct gen *g, struct tk_node *t)
+{
+    if (t->kind == N_INDEX)
+        value(g, t->b);
+    else
+        a64_mov_imm(&g->a, A64_X0, (u64)field_place(t->a->type, t->text, t->len));
+}
+
+/* list[i] = x and record.name = x, and += and so on. The variable's
+ * reference is handed to the runtime, which changes the value where it is
+ * if nobody else holds it, or a copy if they do (values, not shared). */
 static void set_item(struct gen *g, struct tk_node *n, struct tk_node *t)
 {
     struct a64 *a = &g->a;
     const struct tk_node *var = t->a->decl;
+    bool list = t->kind == N_INDEX;
     if (n->op == TK_ASSIGN) {
         value(g, n->b);
         fit(g, A64_X0, kind_of(n->b), t->type);
         push(g, A64_X0);
-        value(g, t->b);
+        which(g, t);
         a64_mov(a, A64_X1, A64_X0);
         pop(g, A64_X2);
     } else {
-        value(g, t->b);
+        which(g, t);
         push(g, A64_X0);
         load_var(g, A64_X0, var);
         a64_ldr(a, A64_X1, A64_SP, 0);
-        call_c(g, t, "tk_rt_list_get");
+        call_c(g, t, list ? "tk_rt_list_get" : "tk_rt_record_get");
         push(g, A64_X0);
         value(g, n->b);
         fit(g, A64_X0, kind_of(n->b), t->type);
@@ -1033,7 +1150,7 @@ static void set_item(struct gen *g, struct tk_node *n, struct tk_node *t)
         pop(g, A64_X1);
     }
     peek_var(g, A64_X0, var);
-    call_c(g, n, "tk_rt_list_with");
+    call_c(g, n, list ? "tk_rt_list_with" : "tk_rt_record_with");
     store_var(g, A64_X0, var);
 }
 
@@ -1041,8 +1158,9 @@ static void assignment(struct gen *g, struct tk_node *n)
 {
     for (usize i = 0; i < n->count; i++) {
         struct tk_node *t = n->items[i];
-        if (t && t->kind == N_INDEX && n->count == 1 && t->a->kind == N_NAME && t->a->decl &&
-            t->a->decl->kind == N_VAR && kind_of(t->a) == T_LIST) {
+        if (t && n->count == 1 && (t->kind == N_INDEX || t->kind == N_MEMBER) && t->a->kind == N_NAME &&
+            t->a->decl && t->a->decl->kind == N_VAR &&
+            kind_of(t->a) == (t->kind == N_INDEX ? T_LIST : T_RECORD)) {
             if (storable(g, t->a, t->a->type))
                 set_item(g, n, t);
             return;

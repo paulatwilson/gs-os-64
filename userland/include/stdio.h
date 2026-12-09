@@ -27,6 +27,8 @@ typedef struct gs_stdio_file FILE;
 
 FILE  *fopen(const char *path, const char *mode);
 int    fclose(FILE *f);
+int fileno(FILE *fp);
+FILE *fdopen(int fd, const char *mode);
 int    feof(FILE *f);
 int    fgetc(FILE *f);
 char  *fgets(char *buf, int size, FILE *f);

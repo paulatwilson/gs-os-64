@@ -37,9 +37,24 @@ struct listing {
 /* One browser window (Paul's choice, 9 Dec 2026, replacing 6 Dec's
  * window per folder): a folder opened inside a window opens in that same
  * window, as on the Mac and Unix desktops, with Back to return. Only the
- * desktop's icons, and Open in New Window, make new windows. A window
- * keeps its view as it moves; a new one takes the view last chosen. */
+ * desktop's icons, and Open in New Window, make new windows. A folder
+ * given a view keeps it; one never given one takes its window's view
+ * (a new window's: the view last chosen). */
 #define BROWSER_HISTORY 16
+#define COLUMN_LISTS 8              /* As Columns: the folders above, at most */
+
+/* How a window shows its folder: View > As List, As Icons, As Columns. */
+enum { STYLE_LIST, STYLE_ICONS, STYLE_COLUMNS };
+static const char *const style_names[] = {"list", "icons", "columns"};
+
+/* One row of the side tree: a place, or a folder inside one. */
+struct tree_node {
+    char path[SCOUT_PATH];
+    char name[256];
+    int kind;                       /* VIEW_FOLDER, VIEW_APPS or VIEW_SERVERS */
+    int depth;
+    bool open;
+};
 struct browser {
     struct browser *next;
     tb_window *window;
@@ -60,7 +75,19 @@ struct browser {
     bool net_view;                  /* a network share's folder, or its server's shares */
     bool servers_view;              /* the Network window: the servers found */
     char net_folder[SCOUT_PATH];    /* "" (the shares), "Share" or "Share/Notes" */
-    bool grid;                      /* As Icons */
+    int style;                      /* STYLE_ */
+    /* The tab on the left edge, and the tree it opens (Paul, 9 Dec 2026) */
+    tb_control *tab, *tree;
+    tb_control *crumbs;             /* the path along the top: a click goes there */
+    bool tree_open;
+    struct tree_node *nodes;
+    int node_count, node_room;
+    /* As Columns: a list for each folder above this one, the nearest last */
+    tb_control *col_lists[COLUMN_LISTS];
+    char col_path[COLUMN_LISTS][SCOUT_PATH];
+    struct listing col_items[COLUMN_LISTS];
+    int col_count;
+    int laid_rows, laid_columns, laid_min;  /* what lay_out last worked from and set */
     int sort_column;
     bool descending;
 };
@@ -84,7 +111,7 @@ struct scout {
     struct gs_names_where places;
     int sort_column;                /* the last chosen, for folders with none of their own */
     bool descending;
-    bool last_grid;                 /* the view last chosen: new windows take it */
+    int last_style;                 /* the view last chosen: new windows take it */
     bool in_place;                  /* open folders in s->b, not a new window */
     bool going_back;                /* this move is Back: don't remember it */
     bool place_new;                 /* new desktop items go under this point (a drop's, */
@@ -96,6 +123,8 @@ struct scout {
     int found_count;
     char find_why[GS_FIND_WHY];     /* why it couldn't look, if it couldn't */
 };
+
+static void update_columns(struct scout *s, struct browser *b);
 
 /* The drives on the desktop, top to bottom. Local Host is there only
  * when GS/OS runs on another computer that can share its files. */
@@ -749,6 +778,8 @@ static int browse(struct scout *s, const char *path, const char *selected)
     sort_items(s, s->b->sort_column, s->b->descending);
     tb_list_set_sort(s->b->list, s->b->sort_column, s->b->descending);
     fill_list(s, selected, FOLDER_ENTRY);
+    if (s->b->here[0])
+        update_columns(s, s->b);
     return GS_OK;
 }
 
@@ -1282,11 +1313,13 @@ static void settings_path(const struct scout *s, char path[SCOUT_PATH])
         child_path(folder, "Scout.ini", path);
 }
 
-static void load_view(struct scout *s, struct browser *b)
+/* A folder's own view and sort, if it has been given one; otherwise the
+ * window keeps what it has (a new one: the view last chosen). */
+static void load_view(struct scout *s, struct browser *b, const char *key)
 {
     gs_settings *settings = s->icons ? gs_settings_open("Scout") : NULL;
     char value[64];
-    bool have = settings && gs_settings_text(settings, b->key, value, sizeof(value), NULL);
+    bool have = settings && gs_settings_text(settings, key, value, sizeof(value), NULL);
     gs_settings_close(settings);
     if (!have)
         return;
@@ -1301,7 +1334,9 @@ static void load_view(struct scout *s, struct browser *b)
         while (n && word[n - 1] == ' ')
             word[--n] = '\0';
         if (part == 0) {
-            /* the view: a new window takes the last chosen instead */
+            for (int i = 0; i < 3; i++)
+                if (strcmp(word, style_names[i]) == 0)
+                    b->style = i;
         } else if (part == 1) {
             b->sort_column = -1;
             for (int i = 0; i < COLUMN_COUNT; i++)
@@ -1318,17 +1353,17 @@ static void save_setting(struct scout *s, const char *key, const char *value);
 
 static void save_view(struct scout *s, const struct browser *b)
 {
-    if (!s->icons || !b->key[0])
+    if (!s->icons || !b->here[0])
         return;
     char value[64];
-    snprintf(value, sizeof(value), "%s", b->grid ? "icons" : "list");
+    snprintf(value, sizeof(value), "%s", style_names[b->style]);
     if (b->sort_column >= 0 && b->sort_column < COLUMN_COUNT) {
         strlcat(value, ", ", sizeof(value));
         strlcat(value, column_names[b->sort_column], sizeof(value));
         if (b->descending)
             strlcat(value, ", reversed", sizeof(value));
     }
-    save_setting(s, b->key, value);
+    save_setting(s, b->here, value);
 }
 
 static void save_setting(struct scout *s, const char *key, const char *value)
@@ -1383,11 +1418,13 @@ static struct browser *new_browser(struct scout *s, const char *key)
     tb_keep_place_as(b->window, key);
     b->sort_column = s->sort_column;
     b->descending = s->descending;
-    b->grid = s->last_grid;
-    load_view(s, b);
+    b->style = s->last_style;
+    load_view(s, b, key);
     if (s->icons) {
         tb_list_icons(b->list, true);
-        tb_list_icon_grid(b->list, b->grid);
+        tb_list_icon_grid(b->list, b->style == STYLE_ICONS);
+        b->tab = tb_new_button(b->window, 1, -1, ">", TB_BUTTON_EDGE);
+        b->crumbs = tb_new_tabs(b->window, 0, 1, " ");
         tb_set_size_limits(b->window, 5, 14, 0, 0);
     }
     tb_list_clickable_headers(b->list, true);
@@ -1411,6 +1448,9 @@ static void dispose_browser(struct scout *s, struct browser *b)
     }
     tb_dispose_window(b->window);
     free(b->items);
+    free(b->nodes);
+    for (int i = 0; i < COLUMN_LISTS; i++)
+        free(b->col_items[i].items);
     free(b);
     if (s->b == b)
         s->b = s->browsers;
@@ -1465,6 +1505,10 @@ static int open_view(struct scout *s, int kind, const char *path, const char *se
         b->back_count++;
         remembered = true;
     }
+    if (!made && s->icons) {          /* moved on: the folder's own view, if it has one */
+        load_view(s, b, key);
+        tb_list_icon_grid(b->list, b->style == STYLE_ICONS);
+    }
     int err = kind == VIEW_APPS ? browse_apps(s) :
               kind == VIEW_SERVERS ? browse_servers(s) :
               kind == VIEW_HOST ? browse_host(s, where) :
@@ -1478,6 +1522,7 @@ static int open_view(struct scout *s, int kind, const char *path, const char *se
         return err;
     }
     strlcpy(b->here, key, sizeof(b->here));
+    update_columns(s, b);
     if (show)
         tb_show_window(b->window);
     return GS_OK;
@@ -2833,6 +2878,419 @@ enum { CONTEXT_NONE, CONTEXT_OPEN, CONTEXT_INFO, CONTEXT_RENAME, CONTEXT_LINK, C
        CONTEXT_PUT_BACK, CONTEXT_FOLDER, CONTEXT_EMPTY_BIN, CONTEXT_DUPLICATE,
        CONTEXT_NEW_WINDOW };
 
+/* ---- The side tree and As Columns (Paul's choices, 9 Dec 2026) ----
+ * A tab on each window's left edge opens a tree beside its list: the
+ * places, as on the desktop, each folder opening with a double-click (or
+ * Return) to show the folders in it; a click shows that folder in the
+ * window. As Columns puts the folders above this one to its left, a
+ * list each, the nearest last; a click on a folder in any of them moves
+ * the window into it, so its contents become the next column. */
+
+#define TREE_COLUMNS 24
+#define COLUMN_WIDTH 22
+
+static bool tree_add(struct browser *b, int at, const char *name, const char *path,
+                     int kind, int depth)
+{
+    if (b->node_count == b->node_room) {
+        int room = b->node_room ? b->node_room * 2 : 16;
+        struct tree_node *more = realloc(b->nodes, (usize)room * sizeof(*more));
+        if (!more)
+            return false;
+        b->nodes = more;
+        b->node_room = room;
+    }
+    memmove(&b->nodes[at + 1], &b->nodes[at], (usize)(b->node_count - at) * sizeof(b->nodes[0]));
+    struct tree_node *n = &b->nodes[at];
+    memset(n, 0, sizeof(*n));
+    strlcpy(n->name, name, sizeof(n->name));
+    strlcpy(n->path, path, sizeof(n->path));
+    n->kind = kind;
+    n->depth = depth;
+    b->node_count++;
+    return true;
+}
+
+static void tree_places(struct scout *s, struct browser *b, const char *volume)
+{
+    static const struct { const char *name; int action; } places[] = {
+        {"Home", HOME}, {"Documents", DOCUMENTS}, {"Apps", APPS}, {"Common", COMMON},
+        {"System", SYSTEM},
+    };
+    char path[SCOUT_PATH];
+    b->node_count = 0;
+    for (usize i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+        if (places[i].action == APPS) {
+            tree_add(b, b->node_count, "Apps", "", VIEW_APPS, 0);
+            continue;
+        }
+        place_path(s, places[i].action, path);
+        if (path[0])
+            tree_add(b, b->node_count, places[i].name, path, VIEW_FOLDER, 0);
+    }
+    tree_add(b, b->node_count, volume, s->root, VIEW_FOLDER, 0);
+    tree_add(b, b->node_count, "Network", "", VIEW_SERVERS, 0);
+    if (bin_folder(s, path) == GS_OK)
+        tree_add(b, b->node_count, "Bin", path, VIEW_FOLDER, 0);
+}
+
+static bool is_folder_item(const struct gs_file_info *info)
+{
+    return (info->flags & GS_FLAG_FOLDER) && strcmp(info->type, "APP") != 0;
+}
+
+/* Items by name, folded: the columns and tree don't take the window's sort. */
+static void sort_by_name(struct listing *list)
+{
+    for (int i = 1; i < list->count; i++) {
+        struct scout_item item = list->items[i];
+        int j = i;
+        while (j > 0 && folded_name(list->items[j - 1].info.name, item.info.name) > 0) {
+            list->items[j] = list->items[j - 1];
+            j--;
+        }
+        list->items[j] = item;
+    }
+}
+
+static void tree_toggle(struct browser *b, int i)
+{
+    if (i < 0 || i >= b->node_count || b->nodes[i].kind != VIEW_FOLDER)
+        return;
+    int depth = b->nodes[i].depth;
+    if (b->nodes[i].open) {
+        int end = i + 1;
+        while (end < b->node_count && b->nodes[end].depth > depth)
+            end++;
+        memmove(&b->nodes[i + 1], &b->nodes[end], (usize)(b->node_count - end) * sizeof(b->nodes[0]));
+        b->node_count -= end - (i + 1);
+        b->nodes[i].open = false;
+        return;
+    }
+    struct listing list = {0};
+    if (read_listing(&list, b->nodes[i].path, FOLDER_ENTRY) < 0) {
+        free(list.items);
+        return;
+    }
+    sort_by_name(&list);
+    int at = i + 1;
+    char path[SCOUT_PATH];
+    for (int k = 0; k < list.count; k++)
+        if (is_folder_item(&list.items[k].info) &&
+            child_path(b->nodes[i].path, list.items[k].info.name, path) &&
+            tree_add(b, at, list.items[k].info.name, path, VIEW_FOLDER, depth + 1))
+            at++;
+    free(list.items);
+    b->nodes[i].open = true;
+}
+
+static void tree_fill(struct browser *b)
+{
+    if (!b->tree)
+        return;
+    int keep = tb_get_value(b->tree);
+    tb_list_set_count(b->tree, 0);
+    char row[400];
+    for (int i = 0; i < b->node_count; i++) {
+        const struct tree_node *n = &b->nodes[i];
+        int indent = n->depth * 2;
+        if (indent > 40)
+            indent = 40;
+        char name[256];
+        strlcpy(name, n->name, sizeof(name));
+        escape_list_name(name);
+        snprintf(row, sizeof(row), "%*s%s%s", indent, "",
+                 n->kind != VIEW_FOLDER ? "  " : n->open ? "\xe2\x96\xbe " : "\xe2\x96\xb8 ", name);
+        tb_list_set_row(b->tree, i, row);
+    }
+    if (keep >= 0 && keep < b->node_count)
+        tb_set_value(b->tree, keep);
+}
+
+/* Puts the tab, the tree, the columns and the list side by side. */
+static void lay_out(struct scout *s, struct browser *b)
+{
+    if (!s->icons || !b->tab)
+        return;
+    int rows, cols;
+    tb_content_size(b->window, &rows, &cols);
+    int x = 1;
+    int tab_row = (rows - 3) / 2;
+    tb_place_control(b->tab, tab_row > 1 ? tab_row : 1, -1, 3, 0);
+    tb_place_control(b->crumbs, 0, 1, 1, 0);
+    if (b->tree) {
+        tb_show_control(b->tree, b->tree_open);
+        if (b->tree_open) {
+            tb_place_control(b->tree, 1, x, 0, TREE_COLUMNS);
+            x += TREE_COLUMNS + 1;
+        }
+    }
+    /* As many of the columns as fit, the nearest kept, the list at least
+     * a column wide. */
+    int fit = (cols - x) / COLUMN_WIDTH - 1;
+    if (fit < 0)
+        fit = 0;
+    int shown = b->col_count < fit ? b->col_count : fit;
+    int first = b->col_count - shown;
+    for (int i = 0; i < COLUMN_LISTS; i++) {
+        if (!b->col_lists[i])
+            continue;
+        bool show = i >= first && i < b->col_count;
+        tb_show_control(b->col_lists[i], show);
+        if (show) {
+            tb_place_control(b->col_lists[i], 1, x, 0, COLUMN_WIDTH - 1);
+            x += COLUMN_WIDTH;
+        }
+    }
+    tb_place_control(b->list, 1, x, 0, 0);
+    /* Only when it changes: new limits go to the window server, which can
+     * answer with a resize, which lays out again. */
+    if (b->laid_min != x + 11) {
+        b->laid_min = x + 11;
+        tb_set_size_limits(b->window, 5, x + 11, 0, 0);
+    }
+    b->laid_rows = rows;
+    b->laid_columns = cols;
+}
+
+/* The path along the top, a name for each folder on the way down. */
+static int crumb_parts(const struct scout *s, const struct browser *b, char parts[][256], int room)
+{
+    int n = 0;
+    const char *p;
+    if (b->apps_view) {
+        strlcpy(parts[n++], "Apps", 256);
+        return n;
+    }
+    if (b->servers_view) {
+        strlcpy(parts[n++], "Network", 256);
+        return n;
+    }
+    if (b->host_view) {
+        strlcpy(parts[n++], "Host Computer", 256);
+        p = b->host_folder;
+    } else if (b->net_view) {
+        strlcpy(parts[n++], s->net ? s->net->where.server : "Network", 256);
+        p = b->net_folder;
+    } else {
+        p = b->folder;
+    }
+    while (*p && n < room) {
+        while (*p == '/')
+            p++;
+        if (!*p)
+            break;
+        const char *end = strchr(p, '/');
+        usize len = end ? (usize)(end - p) : strlen(p);
+        if (len > 255)
+            len = 255;
+        memcpy(parts[n], p, len);
+        parts[n][len] = '\0';
+        n++;
+        p += len;
+    }
+    return n;
+}
+
+#define CRUMBS 32
+
+static void set_crumbs(struct scout *s, struct browser *b)
+{
+    if (!b->crumbs)
+        return;
+    char parts[CRUMBS][256], names[SCOUT_PATH + CRUMBS * 4] = "";
+    int n = crumb_parts(s, b, parts, CRUMBS);
+    for (int i = 0; i < n; i++) {
+        for (char *c = parts[i]; *c; c++)
+            if (*c == '|')
+                *c = '/';
+        if (i)
+            strlcat(names, "|", sizeof(names));
+        strlcat(names, parts[i], sizeof(names));
+    }
+    tb_set_text(b->crumbs, n ? names : " ");
+    tb_set_value(b->crumbs, n - 1);
+}
+
+/* A click on part i of the path: the window goes there. */
+static int crumb_go(struct scout *s, struct browser *b, int i)
+{
+    if (b->apps_view || b->servers_view)
+        return GS_OK;
+    char parts[CRUMBS][256], path[SCOUT_PATH] = "";
+    int n = crumb_parts(s, b, parts, CRUMBS);
+    if (i < 0 || i >= n - 1)
+        return GS_OK;
+    bool local = !b->host_view && !b->net_view;
+    for (int k = local ? 0 : 1; k <= i; k++) {
+        if (local || k > 1)
+            strlcat(path, "/", sizeof(path));
+        strlcat(path, parts[k], sizeof(path));
+    }
+    s->b = b;
+    s->in_place = true;
+    int err = open_view(s, b->host_view ? VIEW_HOST : b->net_view ? VIEW_NET : VIEW_FOLDER,
+                        path, NULL, true);
+    s->in_place = false;
+    return err;
+}
+
+/* The folders above this one, for As Columns; then the layout. */
+static void update_columns(struct scout *s, struct browser *b)
+{
+    if (!s->icons || !b->tab)
+        return;
+    b->col_count = 0;
+    if (b->style == STYLE_COLUMNS && !b->apps_view && !remote(b) &&
+        strcmp(b->folder, s->root) != 0) {
+        /* The chain from the disk down, to this folder's parent. */
+        char chain[COLUMN_LISTS][SCOUT_PATH];
+        int n = 0;
+        char at[SCOUT_PATH];
+        strlcpy(at, b->folder, sizeof(at));
+        while (strcmp(at, s->root) != 0 && strlen(at) > 1) {
+            at[parent_length(at)] = '\0';
+            if (n == COLUMN_LISTS) {
+                memmove(chain[0], chain[1], sizeof(chain[0]) * (COLUMN_LISTS - 1));
+                n--;
+            }
+            strlcpy(chain[n++], at, SCOUT_PATH);
+        }
+        /* chain is nearest first: put it root first */
+        for (int i = 0; i < n; i++) {
+            const char *folder = chain[n - 1 - i];
+            const char *child = i + 1 < n ? chain[n - 2 - i] : b->folder;
+            if (!b->col_lists[i]) {
+                static const int widths[] = {0};
+                b->col_lists[i] = tb_new_list(b->window, 1, 0, 0, COLUMN_WIDTH - 1, NULL, widths);
+                if (!b->col_lists[i])
+                    break;
+                tb_list_icons(b->col_lists[i], true);
+                tb_list_double_click(b->col_lists[i], true);
+            }
+            struct listing *list = &b->col_items[i];
+            free(list->items);
+            *list = (struct listing){0};
+            if (read_listing(list, folder, FOLDER_ENTRY) < 0)
+                break;
+            sort_by_name(list);
+            strlcpy(b->col_path[i], folder, SCOUT_PATH);
+            tb_control *c = b->col_lists[i];
+            tb_list_set_count(c, 0);
+            int picked = -1;
+            for (int k = 0; k < list->count; k++) {
+                char name[256];
+                strlcpy(name, list->items[k].info.name, sizeof(name));
+                escape_list_name(name);
+                tb_list_set_row(c, k, name);
+                tb_list_set_icon(c, k, item_icon(folder, &list->items[k].info));
+                if (!strcmp(list->items[k].info.name, path_name(child)))
+                    picked = k;
+            }
+            tb_set_value(c, picked);
+            b->col_count = i + 1;
+        }
+    }
+    set_crumbs(s, b);
+    lay_out(s, b);
+}
+
+/* A click on the tab, the tree or a column. True if it was one. */
+static bool side_event(struct scout *s, struct browser *b, const tb_event *e)
+{
+    if (!e->control || (e->kind != TB_EVENT_CONTROL && e->kind != TB_EVENT_SELECT))
+        return false;
+    s->b = b;
+    int result = GS_OK;
+    if (e->control == b->tab) {
+        if (e->kind != TB_EVENT_CONTROL)
+            return true;
+        b->tree_open = !b->tree_open;
+        if (b->tree_open && !b->tree) {
+            static const int widths[] = {0};
+            b->tree = tb_new_list(b->window, 1, 1, 0, TREE_COLUMNS, NULL, widths);
+            if (b->tree)
+                tb_list_double_click(b->tree, true);
+        }
+        if (b->tree_open && !b->node_count) {
+            struct gs_file_info root;
+            tree_places(s, b, gs_info(s->root, &root) == GS_OK && root.name[0] ? root.name : "Disk");
+        }
+        tree_fill(b);
+        tb_set_text(b->tab, b->tree_open ? "<" : ">");
+        lay_out(s, b);
+        return true;
+    }
+    if (e->control == b->crumbs) {
+        if (e->kind == TB_EVENT_CONTROL)
+            result = crumb_go(s, b, e->item);
+        if (result == NET_ERROR_REPORTED)
+            show_net_error(s, "Couldn't open the network folder");
+        else if (result == HOST_ERROR_REPORTED)
+            tb_alert(TB_STOP, "Couldn't read the Mac folder.", "OK");
+        else if (result < 0)
+            show_error("Couldn't open the folder", result);
+        return true;
+    }
+    if (b->tree && e->control == b->tree) {
+        int i = e->item;
+        if (i < 0 || i >= b->node_count)
+            return true;
+        if (e->kind == TB_EVENT_CONTROL) {       /* double-click, Return: open or close it */
+            tree_toggle(b, i);
+            tree_fill(b);
+            tb_set_value(b->tree, i);
+            return true;
+        }
+        char path[SCOUT_PATH];
+        strlcpy(path, b->nodes[i].path, sizeof(path));
+        s->in_place = true;
+        result = open_view(s, b->nodes[i].kind, path, NULL, true);
+        s->in_place = false;
+    } else {
+        int c = -1;
+        for (int i = 0; i < b->col_count; i++)
+            if (e->control == b->col_lists[i])
+                c = i;
+        if (c < 0) {
+            /* The list itself: in columns, a click on a folder goes in. */
+            if (e->control != b->list || e->kind != TB_EVENT_SELECT || b->style != STYLE_COLUMNS ||
+                b->apps_view || remote(b))
+                return false;
+            const struct scout_item *item = selected_item(s);
+            if (!item || !is_folder_item(&item->info))
+                return true;
+            char path[SCOUT_PATH];
+            if (!child_path(b->folder, item->info.name, path))
+                return true;
+            s->in_place = true;
+            result = open_folder(s, path);
+            s->in_place = false;
+        } else {
+            const struct listing *list = &b->col_items[c];
+            if (e->item < 0 || e->item >= list->count)
+                return true;
+            const struct gs_file_info *info = &list->items[e->item].info;
+            char folder[SCOUT_PATH];
+            strlcpy(folder, b->col_path[c], sizeof(folder));
+            if (is_folder_item(info)) {
+                char path[SCOUT_PATH];
+                if (child_path(folder, info->name, path)) {
+                    s->in_place = true;
+                    result = open_folder(s, path);
+                    s->in_place = false;
+                }
+            } else if (e->kind == TB_EVENT_CONTROL) {
+                struct gs_file_info copy = *info;
+                result = open_item(s, folder, &copy);
+            }
+        }
+    }
+    if (result < 0)
+        show_error("Couldn't open the folder", result);
+    return true;
+}
+
 #define CONTEXT_ITEMS 16
 #define CONTEXT_NAMES 200                /* as the window server takes them */
 
@@ -2877,6 +3335,8 @@ static void context_at(struct scout *s, const tb_event *e, struct browser *b,
                        struct context_menu *m)
 {
     memset(m, 0, sizeof(*m));
+    if (b && e->control && e->control != b->list)
+        return;                          /* the tree, a column: no menu yet */
     m->b = b;
     m->control = e->control;
     m->row = e->item;
@@ -3186,10 +3646,11 @@ int main(int argc, char **argv)
      * (Paul, 8 Dec 2026). Scout in text has no desktop, so has them here. */
     int host = s.icons ? -1 : tb_add_item(s.jump, "Local Host", 0, 0);
     int network = s.icons ? -1 : tb_add_item(s.jump, "Network", 0, 0);
-    int as_icons = -1, as_list = -1;
+    int as_icons = -1, as_list = -1, as_columns = -1;
     if (s.icons) {
         as_icons = tb_add_item(view, "As Icons", 0, 0);
         as_list = tb_add_item(view, "As List", 0, TB_ITEM_TICKED);
+        as_columns = tb_add_item(view, "As Columns", 0, 0);
         tb_add_separator(view);
     }
     static const char *const sort_labels[COLUMN_COUNT] = {
@@ -3206,8 +3667,10 @@ int main(int argc, char **argv)
         char value[8];
         show_hidden = settings && gs_settings_text(settings, "show hidden", value, sizeof(value), NULL) &&
                       !strcmp(value, "yes");
-        s.last_grid = settings && gs_settings_text(settings, "view", value, sizeof(value), NULL) &&
-                      !strcmp(value, "icons");
+        if (settings && gs_settings_text(settings, "view", value, sizeof(value), NULL))
+            for (int i = 0; i < 3; i++)
+                if (!strcmp(value, style_names[i]))
+                    s.last_style = i;
         gs_settings_close(settings);
     }
 
@@ -3265,9 +3728,10 @@ int main(int argc, char **argv)
         if (close_window >= 0)
             tb_set_item(s.file, close_window, front ? 0 : TB_ITEM_DISABLED);
         if (s.icons) {
-            bool grid = front && front->grid;
-            tb_set_item(view, as_icons, !front ? TB_ITEM_DISABLED : grid ? TB_ITEM_TICKED : 0);
-            tb_set_item(view, as_list, !front ? TB_ITEM_DISABLED : grid ? 0 : TB_ITEM_TICKED);
+            int style = front ? front->style : -1;
+            tb_set_item(view, as_icons, !front ? TB_ITEM_DISABLED : style == STYLE_ICONS ? TB_ITEM_TICKED : 0);
+            tb_set_item(view, as_list, !front ? TB_ITEM_DISABLED : style == STYLE_LIST ? TB_ITEM_TICKED : 0);
+            tb_set_item(view, as_columns, !front ? TB_ITEM_DISABLED : style == STYLE_COLUMNS ? TB_ITEM_TICKED : 0);
         }
         for (int i = 0; i < COLUMN_COUNT; i++)
             tb_set_item(view, sort_items_menu[i], front ? 0 : TB_ITEM_DISABLED);
@@ -3423,6 +3887,15 @@ int main(int argc, char **argv)
             }
             continue;
         }
+        if (event.kind == TB_EVENT_RESIZE && target) {
+            int rows, cols;
+            tb_content_size(target->window, &rows, &cols);
+            if (rows != target->laid_rows || cols != target->laid_columns)
+                lay_out(&s, target);
+            continue;
+        }
+        if (target && side_event(&s, target, &event))
+            continue;
         if (event.kind == TB_EVENT_COLUMN && target && event.control == target->list) {
             sort_by(&s, event.item);
             save_view(&s, target);
@@ -3470,12 +3943,14 @@ int main(int argc, char **argv)
         if (event.kind == TB_EVENT_MENU && event.menu == view) {
             if (!s.b || (desktop_event && !front))
                 continue;
-            if (s.icons && (event.item == as_icons || event.item == as_list)) {
-                s.b->grid = event.item == as_icons;
-                s.last_grid = s.b->grid;
-                tb_list_icon_grid(s.b->list, s.b->grid);
+            if (s.icons && (event.item == as_icons || event.item == as_list || event.item == as_columns)) {
+                s.b->style = event.item == as_icons ? STYLE_ICONS :
+                             event.item == as_columns ? STYLE_COLUMNS : STYLE_LIST;
+                s.last_style = s.b->style;
+                tb_list_icon_grid(s.b->list, s.b->style == STYLE_ICONS);
+                update_columns(&s, s.b);
                 save_view(&s, s.b);
-                save_setting(&s, "view", s.last_grid ? "icons" : "list");
+                save_setting(&s, "view", style_names[s.last_style]);
             } else {
                 for (int i = 0; i < COLUMN_COUNT; i++)
                     if (event.item == sort_items_menu[i]) {

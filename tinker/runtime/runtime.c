@@ -65,6 +65,10 @@ void tk_rt_release(void *value)
         tk_rt_free_list(value);
         return;
     }
+    if (v->shape->kind == TK_SHAPE_RECORD) {
+        tk_rt_free_record(value);
+        return;
+    }
     if (last_place.s == value)
         last_place.s = NULL;
     free(v);

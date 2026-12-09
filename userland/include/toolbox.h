@@ -523,6 +523,11 @@ tb_control *tb_new_list(tb_window *w, int row, int column, int rows, int columns
  * window (the column is then ignored). In a dialog with no default set,
  * the last button made is the default, as in alerts. */
 #define TB_BUTTON_DEFAULT  1
+/* An edge tab: a narrow handle on the window's left edge (made at column
+ * -1 on the desktop: flush with the frame), as tall as tb_place_control
+ * makes it, with an arrow: name "<" points in (open), anything else out.
+ * Desktop only. A click gives TB_EVENT_CONTROL; it never takes the keys. */
+#define TB_BUTTON_EDGE     2
 tb_control *tb_new_button(tb_window *w, int row, int column, const char *name, int flags);
 
 /* A check box: value 0 or 1. */
@@ -573,6 +578,10 @@ void tb_dispose_control(tb_control *c);
 tb_control *tb_get_focus(tb_window *w);
 void tb_set_colour(tb_control *c, int colour);  /* a TB_ colour */
 void tb_show_control(tb_control *c, bool show);
+/* Moves a control and gives it a new size, in cells, as tb_new_ makes
+ * them (0 rows or columns: stretch to the window's edge). A button keeps
+ * its own width. For panels that come and go beside a list. */
+void tb_place_control(tb_control *c, int row, int column, int rows, int columns);
 
 /* List rows: the cells of one row as "shell|Waiting|0%". */
 void tb_list_set_count(tb_control *list, int rows);

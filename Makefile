@@ -217,7 +217,7 @@ NSF_INCLUDES := -Iuserland/nsport -I$(NSF) -I$(NSF)/include -I$(NSF)/content/han
                 -Iuserland/third_party/curl/include -I$(ZLIB_DIR)
 $(NSF_OBJS): USER_CFLAGS += $(NS_INCLUDES) $(NSF_INCLUDES) -DNDEBUG -DCURL_STATICLIB \
                  -DWITH_CURL -DWITH_UTF8PROC -DWITH_BMP -DWITH_GIF -DUTF8PROC_STATIC -D_POSIX_C_SOURCE=200809L \
-                 -DNETSURF_UA_FORMAT_STRING='"Mozilla/5.0 (GS/OS 64) NetSurf/%d.%d Beagle"' \
+                 -DNETSURF_UA_FORMAT_STRING='"Mozilla/5.0 (%s) NetSurf/%d.%d Beagle"' \
                  -DNETSURF_HOMEPAGE='"about:welcome"' -DNETSURF_LOG_LEVEL=$(BEAGLE_LOG) \
                  -DNETSURF_BUILTIN_LOG_FILTER='"(level:WARNING || cat:jserrors)"' \
                  -DNETSURF_BUILTIN_VERBOSE_FILTER='"(level:VERBOSE || cat:jserrors)"' \

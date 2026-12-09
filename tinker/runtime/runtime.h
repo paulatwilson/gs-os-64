@@ -69,6 +69,17 @@ struct tk_list {
 #define TK_LIST_LEN   16        /* offsets, for code made by gen.c */
 #define TK_LIST_ITEMS 24
 
+/* A record: counted like a list, its fields 8 bytes each, in the order
+ * of their names (so two records with the same fields are laid out alike,
+ * whatever order they were written in). Its shape gives each field's. */
+struct tk_record {
+    i64 count;
+    const struct tk_shape *shape;   /* TK_SHAPE_RECORD */
+    i64 fields[];
+};
+
+#define TK_RECORD_FIELDS 16     /* offset, for code made by gen.c */
+
 /* Why a program stopped (tk_rt_stop). */
 enum tk_stop_why {
     TK_STOP_OVERFLOW = 1,       /* a whole number went past an int's limits */
@@ -124,6 +135,13 @@ struct tk_list *tk_rt_list_with(struct tk_list *l, i64 i, i64 item);      /* l.w
 struct tk_list *tk_rt_list_spliced(struct tk_list *l, i64 start, i64 skip, struct tk_list *in);
 i64 tk_rt_list_length(struct tk_list *l);
 i64 tk_rt_equal(void *a, void *b);      /* lists and records, item by item */
+
+/* Records, in records.c. */
+struct tk_record *tk_rt_record_new(const struct tk_shape *shape);      /* every field empty (0) */
+struct tk_record *tk_rt_record_put(struct tk_record *r, i64 i, i64 value);   /* field i = value, r only here */
+i64 tk_rt_record_get(struct tk_record *r, i64 i);
+struct tk_record *tk_rt_record_with(struct tk_record *r, i64 i, i64 value);  /* p.x = value */
+void tk_rt_free_record(struct tk_record *r);
 
 /* For lists.c: free a counted value whose count reached 0. */
 void tk_rt_free_list(struct tk_list *l);

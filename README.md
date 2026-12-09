@@ -379,7 +379,8 @@ and the Toolbox for windowed programs.
   counted so none is lost), templates (`` `Lives: ${lives}` ``),
   `.length` in characters, `s[i]` and `.bytes`,
   lists (`[...names, "Sam"]`, `names.with(1, "Jo")`, `names.toSpliced(2, 1)`,
-  `for (const x of list)`), `if`, loops, `switch`, functions and
+  `for (const x of list)`),
+  records (`{ ...p, lives: 2 }`, `p.lives += 1`), `if`, loops, `switch`, functions and
   printing (`print` takes any string, number or bool), and `import { sqrt } from "Maths";` for maths (a Tinkle file
   in `/Libraries`). A program that goes wrong (overflow, dividing by zero,
   a decimal too big) stops with its file and line, in the system log too.

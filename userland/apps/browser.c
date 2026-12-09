@@ -64,6 +64,10 @@ static void fail(const char *why)
 int main(int argc, char **argv)
 {
     /* -v: NetSurf's log to the program's output; -V file: to a file. */
+    /* DEBUG */
+    char *dbg_argv[] = { argv[0], "-V", "/Main Drive/Users/tester/beagle.log", NULL };
+    int dbg_argc = 3;
+    if (argc == 1) { argc = dbg_argc; argv = dbg_argv; }
     nslog_init(NULL, &argc, argv);
     if (!tb_start())
         return 1;
@@ -111,6 +115,7 @@ int main(int argc, char **argv)
 
     browser_window_destroy(bw);
     netsurf_exit();
+    nslog_finalise();
     tb_end();
     return 0;
 }

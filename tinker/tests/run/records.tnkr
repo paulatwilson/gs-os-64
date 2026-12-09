@@ -1,0 +1,78 @@
+// Slice 3, piece 2: records. Values, not shared; a record fits a type by
+// its shape. The output must be exactly records.expected.
+type Player = {
+    name: string;
+    lives: int;
+    alive: bool;
+};
+
+type Point = {
+    x: float;
+    y: float;
+};
+
+function hurt(p: Player): Player {
+    let left = p.lives - 1;
+    return { ...p, lives: left, alive: left > 0 };
+}
+
+function show(p: Player): string {
+    return `${p.name}: ${p.lives} lives, alive ${p.alive}`;
+}
+
+let paul: Player = { name: "Paul", lives: 2, alive: true };
+print(show(paul));
+let hit = hurt(paul);
+print(show(hit));
+print(show(hurt(hit)));
+print(show(paul));
+
+// Fields written in any order make the same record.
+let sam = { alive: true, lives: 3, name: "Sam" };
+print(show(sam));
+print(sam == { name: "Sam", lives: 3, alive: true });
+print(sam != paul);
+
+// Setting a field changes only this copy.
+let copy = sam;
+copy.lives += 10;
+copy.name = "Sam 2";
+print(`${sam.lives} ${copy.lives} ${copy.name}`);
+
+// Ints where floats are kept.
+let p: Point = { x: 1, y: 2.5 };
+p.x += 0.5;
+print(`${p.x}, ${p.y}`);
+
+// Empty: every field empty.
+let nobody: Player;
+print(`[${nobody.name}] ${nobody.lives} ${nobody.alive}`);
+
+// Lists of records, and records holding lists.
+let team = [paul, sam];
+team[1] = hurt(team[1]);
+let names = "";
+for (const member of team) {
+    names += `${member.name}=${member.lives} `;
+}
+print(names);
+type Bag = {
+    owner: string;
+    things: string[];
+};
+let bag: Bag = { owner: "Paul", things: ["key"] };
+let bag2 = { ...bag, things: [...bag.things, "lamp"] };
+print(`${bag.things.length} ${bag2.things.length} ${bag2.things[1]}`);
+
+// Many rounds: no record, list or string may be lost.
+let chunk = "";
+for (let i = 0; i < 1000; i += 1) {
+    chunk += "0123456789";
+}
+let last: Bag;
+for (let i = 0; i < 300000; i += 1) {
+    let b: Bag = { owner: `${i}`, things: [chunk + "!", "x"] };
+    b.owner += "!";
+    last = { ...b, things: ["y"] };
+}
+print(`${last.owner} ${last.things[0]}`);

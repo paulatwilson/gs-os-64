@@ -440,6 +440,8 @@ bool tbc_field(tb_control *c)
 
 int tbc_button_width(tb_control *c)
 {
+    if (c->flags & TB_BUTTON_EDGE)
+        return 1;
     bool deflt = tbw_default_button(c->window) == c || (c->flags & TB_BUTTON_DEFAULT);
     (void)deflt;                     /* every button is " name ", default or not */
     return text_width(c->text ? c->text : "", NULL) + 2;
@@ -606,6 +608,21 @@ void tb_show_control(tb_control *c, bool show)
     }
 }
 
+void tb_place_control(tb_control *c, int row, int column, int rows, int columns)
+{
+    if (!c || c->row < 0)
+        return;                      /* the title bar's and button row's stay put */
+    if (c->kind == TBC_BUTTON)
+        columns = c->columns;
+    if (c->row == row && c->column == column && c->rows == rows && c->columns == columns)
+        return;
+    c->row = row;
+    c->column = column;
+    c->rows = rows;
+    c->columns = columns;
+    tbx_invalidate();
+}
+
 void tb_enable(tb_control *c, bool enabled)
 {
     if (!c || c->disabled == !enabled)
@@ -623,7 +640,8 @@ bool tbc_takes_keys(tb_control *c)
 {
     if (c->disabled)
         return false;
-    return c->kind == TBC_LIST || c->kind == TBC_TEXT || c->kind == TBC_BUTTON
+    return c->kind == TBC_LIST || c->kind == TBC_TEXT ||
+           (c->kind == TBC_BUTTON && !(c->flags & TB_BUTTON_EDGE))
         || c->kind == TBC_CHECK || c->kind == TBC_RADIO || c->kind == TBC_POPUP;
 }
 
@@ -1724,7 +1742,10 @@ void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
             tbt_paint(c->te, row, col, rows, cols);
         break;
     case TBC_BUTTON:
-        paint_button(c, row, col, cols);
+        if (c->flags & TB_BUTTON_EDGE)
+            tbp->edge_tab(row, col, rows, c->text && c->text[0] == '<');
+        else
+            paint_button(c, row, col, cols);
         break;
     case TBC_CHECK:
         paint_check(c, row, col, cols);

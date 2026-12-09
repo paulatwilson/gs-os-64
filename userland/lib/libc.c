@@ -386,7 +386,7 @@ FILE *fopen(const char *path, const char *mode)
         gs_close(fd);
         return f;
     }
-    if (mode[0] == 'w') {
+    if (mode[0] == 'w' || mode[0] == 'a') {
         f->fd = gs_open(path, GS_OPEN_WRITE, NULL);
         if (f->fd < 0)
             f->fd = gs_create(path, NULL) < 0 ? -1 : gs_open(path, GS_OPEN_WRITE, NULL);
@@ -394,7 +394,7 @@ FILE *fopen(const char *path, const char *mode)
             return f;
     }
     free(f);
-    errno = mode[0] == 'w' ? EACCES : EINVAL;
+    errno = mode[0] != 'r' ? EACCES : EINVAL;
     return NULL;
 }
 
@@ -595,4 +595,25 @@ int sprintf(char *buf, const char *fmt, ...)
     int n = vsnprintf(buf, (size_t)1 << 30, fmt, ap);
     va_end(ap);
     return n;
+}
+
+/* The file's descriptor: only files open for writing have one. */
+int fileno(FILE *fp)
+{
+    return fp ? fp->fd : -1;
+}
+
+/* A FILE over an open descriptor: writing only, as GS/OS files are
+   read whole by fopen. */
+FILE *fdopen(int fd, const char *mode)
+{
+    if (fd < 0 || mode[0] == 'r') {
+        errno = EINVAL;
+        return NULL;
+    }
+    FILE *f = calloc(1, sizeof(FILE));
+    if (!f)
+        return NULL;
+    f->fd = fd;
+    return f;
 }
