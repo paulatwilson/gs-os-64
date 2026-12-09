@@ -20,4 +20,16 @@
 
 int fcntl(int fd, int cmd, ...);
 
+#define AT_FDCWD            (-100)
+#define AT_SYMLINK_NOFOLLOW 0x100
+#define AT_REMOVEDIR        0x200
+
+#ifndef O_CREAT
+#define O_CREAT    0100
+#define O_TRUNC    01000
+#define O_EXCL     0200
+#define O_APPEND   02000
+#endif
+int open(const char *path, int flags, ...);   /* a GS/OS file (userland/lib/posix.c) */
+
 #endif

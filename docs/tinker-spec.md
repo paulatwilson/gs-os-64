@@ -55,6 +55,11 @@ It looks like JavaScript, but it isn't object-oriented. It's procedural: functio
 | Exact decimals | Turning text into decimals and back comes from David Gay's `dtoa.c`, borrowed into libgs, so C programs get an exact `strtod` and `%g` too (8 Dec 2026) |
 | A string's length | `.length` counts characters (UTF-8 code points); `s[i]` gives a one-character string; `.bytes` gives the byte count. The runtime may remember its last place, to keep loops fast (8 Dec 2026) |
 | Outside a string | `"Paul"[7]` or `s[-1]` stops the program with the file and line, as a bug, like dividing by zero (8 Dec 2026) |
+| Old JavaScript or new | Always the modern JavaScript way; old ways that do the same job are left out (8 Dec 2026) |
+| Changing lists | The modern way, giving new lists: `[...names, "Sam"]` to add, `names.toSpliced(2, 1)` to take out, `names.with(2, "Jo")` to change one, and `names.filter(...)` once arrows are in. `list[i] = x` too. No `push` or `pop` (8 Dec 2026) |
+| Arrow functions | Now, in slice 3, with `filter` and `map`: `(n) => n + bonus` (8 Dec 2026) |
+| What an arrow sees | The live variables around it, as JavaScript does: a change after the arrow is made is seen (8 Dec 2026) |
+| `function` | Stays for named functions, beside arrows, as in modern JavaScript and TypeScript (8 Dec 2026) |
 | Decimals that aren't numbers | A result that's infinity or NaN (`5 / 0`, `1e308 * 10`, `sqrt(-1)`) stops the program with the file and line, like whole-number overflow (8 Dec 2026) |
 | Comparing strings | `<` `<=` `>` `>=` go character by character by Unicode number, so capitals come first. A proper alphabetical compare can come later, as a function (8 Dec 2026) |
 | Maths | A Tinkle file in `/Libraries`, `import { sqrt } from "Maths";`, not built in, so programs stay tight (8 Dec 2026) |
@@ -95,7 +100,7 @@ run();
 **Kept from JavaScript**
 - `let` and `const`
 - `function`, `if`, `for`, `while`
-- lists: `[1, 2, 3]`
+- lists: `[1, 2, 3]`, `[...names, "Sam"]`, `names.with(1, "Jo")`, `names.toSpliced(2, 1)`
 - records written like objects: `{ name: "Paul", lives: 3 }`, and `...` to copy one with changes
 - strings with `+`, and template strings: `` `Hello ${name}` ``
 - `import` and `export` for modules
@@ -235,7 +240,7 @@ The steps, each tested before the next:
    Steps 5 and 6 are built together, in slices (Paul's choice):
    1. Whole numbers, bools, `if`, loops, `switch`, functions, and printing. **Done (8 Dec 2026).**
    2. Strings, templates and decimals (`float`, moved here from slice 1: turning text into decimals and back exactly needs its own code, which libgs didn't have). Pieces: exact decimals in libgs (done), decimals in Tinker (done), the Maths library (done), strings kept and compared (done), templates (done), `.length`, `s[i]` and `.bytes` (done), `switch` on strings (done, with piece 4).
-   3. Lists and records, with counting.
+   3. Lists and records, with counting, and arrow functions (Paul's choices, 8 Dec 2026). Pieces: lists (done), records, arrows with `filter` and `map`.
    4. `none`, errors, `try`, files and `input`.
 
    **Slice 1 (8 Dec 2026):**
@@ -265,6 +270,14 @@ The steps, each tested before the next:
    - **Piece 6, `.length`, `s[i]` and `.bytes`. Done.** `.length` counts characters (UTF-8 code points: every byte that doesn't carry on a character), `.bytes` the bytes, and `s[i]` gives character `i` as a new one-character string, all in the runtime (`tk_rt_length`, `tk_rt_bytes`, `tk_rt_char_at`), each taking the string's reference. Outside the string stops (Paul's choice A): `Text, line 44: stopped: this place is outside the string`. `s[i]` remembers its last place (string, character, byte), so walking a string from the front costs one step a character, not a walk from the start each time; a freed string is forgotten there, so its memory used again can't be mistaken for it. A string's characters can't be set (`name[0] = "S";`: `a string's characters can't be set one at a time: make a new string`), nor its `.length` or `.bytes`.
    - Found and fixed: a choice of texts (`type Mode = "text" | "desktop"`) is a string underneath, but the checker's test for a string didn't know it, so `mode.length` and `mode < "e"` were refused. It now counts a choice made only of texts as a string, everywhere.
    - Tested: `make test-tinker` builds `tinker/tests/run/text.tnkr`; `mistakes2` has the two new mistakes and the wider wording (`an index is an int`, `only a list or a string has items`). In QEMU on a fresh disk, `tinker Text` built inside GS/OS (80 ms) and matched `text.expected` exactly: `café` (4 characters, 5 bytes), an emoji and `ß`, a string walked backwards, 200,000 `s[i]` calls along a 4,000-character string, and the stop on line 44. `Templates` and `Strings` still matched. The screenshot's font has no emoji, so the fox shows as a box there; the bytes over serial were right. Picture: `Claude outputs/Tinker slice 2 text in GS-OS.png`.
+   **Slice 3 (8 Dec 2026), being built a piece at a time:**
+   - **Piece 1, lists. Done.** `[1, 2, 3]`, `[...a, x, ...b]`, `list[i]`, `list.length`, `for (const x of list)`, `list[i] = x` and `list[i] += x`, `list.with(i, x)`, `list.toSpliced(start, skip, items...)`, and `==` / `!=` item by item. Lists hold ints, floats, bools, strings and lists. Outside the list stops (as for strings): `Lists, line 88: stopped: this place is outside the list`. `toSpliced` keeps its start and count inside the list, and a start below 0 counts from the end, as JavaScript's does.
+   - **Counted values:** every string and list starts with its count and its *shape* (`runtime.h`), a small description gen.c writes into the program's read-only data (the linker fills in the addresses inside it). The shape says what a list holds, so one `tk_rt_release` frees any value and everything in it, and `==` compares any two. A string's layout gained the shape too (a literal's is never read).
+   - **Values, not shared:** `let b = a;` shares the list and adds one to its count. Changing it (`b[0] = 99`, `with`, `[...b, x]`) changes it where it is if nobody else holds it, and copies it first if they do, so `a` never sees the change, and a loop setting items doesn't copy each time. `tinker/runtime/lists.c`.
+   - **`int[]` isn't a `float[]`:** inside a list a value is kept as it is, and an int's bits aren't a decimal's, so the checker no longer lets an `int[]` go where a `float[]` is wanted. A list written out, `let scores: float[] = [1, 2.5];`, turns each int into a decimal as it's made. `[]` takes the type it's going into.
+   - Found and fixed: a call like `names.with(...)` left its name without a type, which the damaged-file test caught.
+   - Tested: `make test-tinker` builds `tinker/tests/run/lists.tnkr` (made code for 937 damaged programs, none crashing). In QEMU on a fresh disk, `tinker Lists` built inside GS/OS (120 ms) and matched `lists.expected` exactly: copies not seen by the original, lists of lists, decimals, lists into and out of functions, and 300,000 rounds each making a list holding a 10 KB string. With the freeing of a list's items taken out on purpose, the same program stopped with `Lists, line 81: stopped: out of memory`, so the test catches a lost item. (A first version of the test didn't: its big string was replaced by `words[1] = ...`, which frees it anyway, so it was moved.) `Text`, `Templates`, `Strings` and `Decimals` still matched. Picture: `Claude outputs/Tinker slice 3 lists in GS-OS.png`.
+
 7. **The `tinker` command.** It makes an APP package, so names, run lists and the Finder just work.
    - **Done for slice 1 (8 Dec 2026).** `tinker FILE` checks, makes the code, links it with `crt0`, `libtinker` and `libgs` from its own package, and puts the program in `Home/Apps/NAME` with `gs_make_package`. `Built Counting in 62 ms: Home/Apps/Counting (code 20542 bytes). Type Counting to run it.` Building again replaces the program and keeps the package's id and any lines added to its `package.info`. A Tinkle file is only checked.
    - Found while testing: GS/OS had no way for a program to make an APP package (only `mkvol` on the Mac could). The kernel's create call already took a type for folders, but libgs never passed one, and nothing checked it. Now `gs_create_folder_type(path, "APP")` makes one, and create follows the same type rule as set-type: a folder's type is DIR or APP, a file's never is. So `create -t txt Notes` (lower case) and `create -t DIR Notes` are now refused, as `filetype` already refused them.

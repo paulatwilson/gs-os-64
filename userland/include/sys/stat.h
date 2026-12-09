@@ -21,4 +21,13 @@ struct stat {
 int stat(const char *path, struct stat *st);
 int fstat(int fd, struct stat *st);
 
+#define S_IRWXU 0700
+#define S_IRUSR 0400
+#define S_IWUSR 0200
+#define S_IXUSR 0100
+#define S_IRWXG 0070
+#define S_IRWXO 0007
+int mkdir(const char *path, mode_t mode);
+int fstatat(int dirfd, const char *name, struct stat *st, int flags);
+
 #endif

@@ -447,7 +447,20 @@ static struct tk_node *parse_primary(struct parser *p)
         struct list items = { 0 };
         n = node(p, N_LIST);
         advance(p);
-        value_list(p, &items, TK_RBRACKET);
+        while (!at(p, TK_RBRACKET) && !at(p, TK_END) && !p->quiet) {     /* values, and ...lists */
+            struct tk_node *v;
+            if (at(p, TK_DOTS)) {
+                v = node(p, N_SPREAD);
+                advance(p);
+                v->a = parse_value(p);
+            } else {
+                v = parse_value(p);
+            }
+            push(p, &items, v);
+            if (!accept(p, TK_COMMA))
+                break;
+        }
+        expect(p, TK_RBRACKET, "");
         n->items = finish(p, &items, &n->count);
         return n;
     }

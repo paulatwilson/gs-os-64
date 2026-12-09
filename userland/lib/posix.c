@@ -220,3 +220,463 @@ int closedir(DIR *dir)
     free(dir);
     return 0;
 }
+
+int dirfd(DIR *dir)
+{
+    return dir->fd;
+}
+
+/* ---- More letter tests (ASCII) ---- */
+
+#include <ctype.h>
+
+int iscntrl(int c) { return (unsigned)c < 32 || c == 127; }
+int isgraph(int c) { return (unsigned)c - 33 < 94; }
+int ispunct(int c) { return isgraph(c) && !isalnum(c); }
+int isblank(int c) { return c == ' ' || c == '\t'; }
+
+/* ---- Files and folders by path ---- */
+
+#include <unistd.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdio.h>
+
+int access(const char *path, int mode)
+{
+    struct gs_file_info info;
+    (void)mode;
+    if (gs_info(path, &info) < 0) {
+        errno = ENOENT;
+        return -1;
+    }
+    return 0;
+}
+
+static int deleted(int r)
+{
+    if (r < 0) {
+        errno = r == GS_ERR_NOT_FOUND ? ENOENT : EACCES;
+        return -1;
+    }
+    return 0;
+}
+
+int unlink(const char *path) { return deleted(gs_delete(path)); }
+int rmdir(const char *path)  { return deleted(gs_delete(path)); }
+
+int mkdir(const char *path, mode_t mode)
+{
+    (void)mode;
+    struct gs_file_info info;
+    if (gs_info(path, &info) == 0) {
+        errno = EEXIST;
+        return -1;
+    }
+    if (gs_create_folder(path) < 0) {
+        errno = EACCES;
+        return -1;
+    }
+    return 0;
+}
+
+/* "name" inside the folder open as dirfd (or the path itself, if whole). */
+static int path_at(int fd, const char *name, char *out)
+{
+    if (name[0] == '/' || fd == AT_FDCWD) {
+        if (strlen(name) >= PATH_MAX)
+            return -1;
+        strcpy(out, name);
+        return 0;
+    }
+    char folder[GS_PATH_MAX];
+    struct gs_file_info info;
+    if (gs_info_open(fd, &info, folder) < 0)
+        return -1;
+    return snprintf(out, PATH_MAX, "%s/%s", folder, name) < PATH_MAX ? 0 : -1;
+}
+
+int fstatat(int fd, const char *name, struct stat *st, int flags)
+{
+    char path[PATH_MAX];
+    (void)flags;
+    if (path_at(fd, name, path) < 0) {
+        errno = EBADF;
+        return -1;
+    }
+    return stat(path, st);
+}
+
+int unlinkat(int fd, const char *name, int flags)
+{
+    char path[PATH_MAX];
+    (void)flags;
+    if (path_at(fd, name, path) < 0) {
+        errno = EBADF;
+        return -1;
+    }
+    return unlink(path);
+}
+
+char *realpath(const char *path, char *resolved)
+{
+    char *out = resolved ? resolved : malloc(PATH_MAX);
+    if (!out) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    if (gs_real_path(path, out, PATH_MAX) < 0) {
+        if (!resolved)
+            free(out);
+        errno = ENOENT;
+        return NULL;
+    }
+    return out;
+}
+
+float strtof(const char *s, char **end)
+{
+    return (float)strtod(s, end);
+}
+
+/* ---- Dates as text ---- */
+
+char *asctime(const struct tm *tm)
+{
+    static const char days[] = "SunMonTueWedThuFriSat";
+    static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    static char text[32];
+    snprintf(text, sizeof text, "%.3s %.3s%3d %02d:%02d:%02d %d\n",
+             days + 3 * (tm->tm_wday % 7), months + 3 * (tm->tm_mon % 12), tm->tm_mday,
+             tm->tm_hour, tm->tm_min, tm->tm_sec, tm->tm_year + 1900);
+    return text;
+}
+
+char *ctime(const time_t *t)
+{
+    return asctime(gmtime(t));
+}
+
+/* ---- This system ---- */
+
+#include <sys/utsname.h>
+
+int uname(struct utsname *out)
+{
+    memset(out, 0, sizeof *out);
+    strcpy(out->sysname, "GS/OS 64");
+    gethostname(out->nodename, sizeof out->nodename);
+    strcpy(out->release, "64");
+    strcpy(out->version, "GS/OS 64");
+    strcpy(out->machine, "aarch64");
+    return 0;
+}
+
+/* ---- Wide strings (musl's wide-character code wants these two) ---- */
+
+#include <wchar.h>
+
+size_t wcslen(const wchar_t *s)
+{
+    size_t n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
+wchar_t *wcschr(const wchar_t *s, wchar_t c)
+{
+    for (;; s++) {
+        if (*s == c)
+            return (wchar_t *)s;
+        if (!*s)
+            return NULL;
+    }
+}
+
+/* ---- Words in a string ---- */
+
+char *strtok_r(char *s, const char *sep, char **save)
+{
+    if (!s)
+        s = *save;
+    s += strspn(s, sep);
+    if (!*s) {
+        *save = s;
+        return NULL;
+    }
+    char *end = s + strcspn(s, sep);
+    if (*end)
+        *end++ = 0;
+    *save = end;
+    return s;
+}
+
+char *strtok(char *s, const char *sep)
+{
+    static char *save;
+    return strtok_r(s, sep, &save);
+}
+
+/* ---- remove and rename ---- */
+
+int remove(const char *path)
+{
+    return unlink(path);
+}
+
+int rename(const char *from, const char *to)
+{
+    struct gs_file_info info;
+    if (gs_info(from, &info) < 0) {
+        errno = ENOENT;
+        return -1;
+    }
+    if (gs_info(to, &info) == 0 && gs_delete(to) < 0) {
+        errno = EACCES;
+        return -1;
+    }
+    if (gs_rename(from, to) < 0) {
+        errno = EACCES;
+        return -1;
+    }
+    return 0;
+}
+
+/* ---- A date back into seconds ---- */
+
+time_t timegm(struct tm *tm)
+{
+    /* Normalise the month into the year, then count days from 1970
+     * (days_from_civil, by Howard Hinnant). */
+    long long y = tm->tm_year + 1900LL + tm->tm_mon / 12;
+    int m = tm->tm_mon % 12;
+    if (m < 0) {
+        m += 12;
+        y--;
+    }
+    m += 1;
+    y -= m <= 2;
+    long long era = (y >= 0 ? y : y - 399) / 400;
+    long long yoe = y - era * 400;
+    long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + tm->tm_mday - 1;
+    long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    long long days = era * 146097 + doe - 719468;
+    time_t t = (time_t)(days * 86400 + tm->tm_hour * 3600LL + tm->tm_min * 60LL + tm->tm_sec);
+    gmtime_r(&t, tm);
+    return t;
+}
+
+time_t mktime(struct tm *tm)
+{
+    return timegm(tm);
+}
+
+/* ---- Clocks ---- */
+
+#include <sys/time.h>
+
+int clock_gettime(clockid_t clock, struct timespec *tp)
+{
+    if (clock == CLOCK_MONOTONIC) {
+        u64 ms = gs_uptime();
+        tp->tv_sec = (time_t)(ms / 1000);
+        tp->tv_nsec = (long)(ms % 1000) * 1000000;
+        return 0;
+    }
+    if (clock == CLOCK_REALTIME) {
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+        tp->tv_sec = tv.tv_sec;
+        tp->tv_nsec = tv.tv_usec * 1000;
+        return 0;
+    }
+    errno = EINVAL;
+    return -1;
+}
+
+/* ---- "Mapped" files: read into memory (sys/mman.h) ---- */
+
+#include <sys/mman.h>
+
+void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
+{
+    (void)addr;
+    (void)flags;
+    if ((prot & PROT_WRITE) || offset < 0 || !length) {
+        errno = EINVAL;
+        return MAP_FAILED;
+    }
+    char *bytes = calloc(1, length);
+    if (!bytes) {
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    char skip[512];
+    while (offset > 0) {                      /* GS/OS files read from the start */
+        i64 n = gs_read(fd, skip, offset < (off_t)sizeof skip ? (usize)offset : sizeof skip);
+        if (n <= 0)
+            break;
+        offset -= n;
+    }
+    size_t got = 0;
+    while (got < length) {
+        i64 n = gs_read(fd, bytes + got, length - got);
+        if (n <= 0)
+            break;
+        got += (size_t)n;
+    }
+    return bytes;                             /* past the end reads as 0, as a mapping does */
+}
+
+int munmap(void *addr, size_t length)
+{
+    (void)length;
+    free(addr);
+    return 0;
+}
+
+/* ---- open ---- */
+
+int open(const char *path, int flags, ...)
+{
+    if ((flags & 3) == O_RDONLY) {
+        int fd = gs_open(path, GS_OPEN_READ, NULL);
+        if (fd < 0)
+            errno = ENOENT;
+        return fd < 0 ? -1 : fd;
+    }
+    /* Writing: GS/OS replaces the contents when the file is closed. */
+    struct gs_file_info info;
+    bool there = gs_info(path, &info) == 0;
+    if (there && (flags & O_CREAT) && (flags & O_EXCL)) {
+        errno = EEXIST;
+        return -1;
+    }
+    if (!there) {
+        if (!(flags & O_CREAT) || gs_create(path, NULL) < 0) {
+            errno = there ? EACCES : ENOENT;
+            return -1;
+        }
+    }
+    int fd = gs_open(path, GS_OPEN_WRITE, NULL);
+    if (fd < 0)
+        errno = EACCES;
+    return fd < 0 ? -1 : fd;
+}
+
+/* ---- scandir ---- */
+
+int alphasort(const struct dirent **a, const struct dirent **b)
+{
+    return strcmp((*a)->d_name, (*b)->d_name);
+}
+
+int scandir(const char *path, struct dirent ***list, int (*keep)(const struct dirent *),
+            int (*order)(const struct dirent **, const struct dirent **))
+{
+    DIR *dir = opendir(path);
+    if (!dir)
+        return -1;
+    struct dirent **items = NULL, *e;
+    size_t count = 0, room = 0;
+    while ((e = readdir(dir))) {
+        if (keep && !keep(e))
+            continue;
+        if (count == room) {
+            room = room ? room * 2 : 16;
+            struct dirent **more = realloc(items, room * sizeof *items);
+            if (!more)
+                goto fail;
+            items = more;
+        }
+        if (!(items[count] = malloc(sizeof *e)))
+            goto fail;
+        *items[count++] = *e;
+    }
+    closedir(dir);
+    if (order && count > 1)
+        qsort(items, count, sizeof *items, (int (*)(const void *, const void *))order);
+    *list = items;
+    return (int)count;
+fail:
+    while (count)
+        free(items[--count]);
+    free(items);
+    closedir(dir);
+    errno = ENOMEM;
+    return -1;
+}
+
+/* ---- strftime ---- */
+
+size_t strftime(char *out, size_t size, const char *fmt, const struct tm *tm)
+{
+    static const char *days[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+    static const char *months[] = { "January", "February", "March", "April", "May", "June", "July",
+                                    "August", "September", "October", "November", "December" };
+    size_t n = 0;
+    char piece[64];
+    for (; *fmt; fmt++) {
+        const char *add = piece;
+        if (*fmt != '%') {
+            piece[0] = *fmt;
+            piece[1] = 0;
+        } else {
+            fmt++;
+            int wday = ((tm->tm_wday % 7) + 7) % 7, mon = ((tm->tm_mon % 12) + 12) % 12;
+            int hour12 = tm->tm_hour % 12 ? tm->tm_hour % 12 : 12;
+            switch (*fmt) {
+            case 'a': snprintf(piece, sizeof piece, "%.3s", days[wday]); break;
+            case 'A': add = days[wday]; break;
+            case 'b': case 'h': snprintf(piece, sizeof piece, "%.3s", months[mon]); break;
+            case 'B': add = months[mon]; break;
+            case 'c': snprintf(piece, sizeof piece, "%.3s %.3s %2d %02d:%02d:%02d %d", days[wday], months[mon],
+                               tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, tm->tm_year + 1900); break;
+            case 'd': snprintf(piece, sizeof piece, "%02d", tm->tm_mday); break;
+            case 'e': snprintf(piece, sizeof piece, "%2d", tm->tm_mday); break;
+            case 'D': snprintf(piece, sizeof piece, "%02d/%02d/%02d", mon + 1, tm->tm_mday, tm->tm_year % 100); break;
+            case 'F': snprintf(piece, sizeof piece, "%d-%02d-%02d", tm->tm_year + 1900, mon + 1, tm->tm_mday); break;
+            case 'H': snprintf(piece, sizeof piece, "%02d", tm->tm_hour); break;
+            case 'I': snprintf(piece, sizeof piece, "%02d", hour12); break;
+            case 'j': snprintf(piece, sizeof piece, "%03d", tm->tm_yday + 1); break;
+            case 'm': snprintf(piece, sizeof piece, "%02d", mon + 1); break;
+            case 'M': snprintf(piece, sizeof piece, "%02d", tm->tm_min); break;
+            case 'n': add = "\n"; break;
+            case 't': add = "\t"; break;
+            case 'p': add = tm->tm_hour < 12 ? "AM" : "PM"; break;
+            case 'R': snprintf(piece, sizeof piece, "%02d:%02d", tm->tm_hour, tm->tm_min); break;
+            case 'S': snprintf(piece, sizeof piece, "%02d", tm->tm_sec); break;
+            case 'T': case 'X': snprintf(piece, sizeof piece, "%02d:%02d:%02d", tm->tm_hour, tm->tm_min, tm->tm_sec); break;
+            case 'x': snprintf(piece, sizeof piece, "%02d/%02d/%02d", mon + 1, tm->tm_mday, tm->tm_year % 100); break;
+            case 'u': snprintf(piece, sizeof piece, "%d", wday ? wday : 7); break;
+            case 'w': snprintf(piece, sizeof piece, "%d", wday); break;
+            case 'y': snprintf(piece, sizeof piece, "%02d", tm->tm_year % 100); break;
+            case 'Y': snprintf(piece, sizeof piece, "%d", tm->tm_year + 1900); break;
+            case 'z': add = "+0000"; break;          /* GS/OS keeps UTC */
+            case 'Z': add = "UTC"; break;
+            case '%': add = "%"; break;
+            case 0: fmt--; add = ""; break;
+            default: piece[0] = '%'; piece[1] = *fmt; piece[2] = 0; break;
+            }
+        }
+        size_t len = strlen(add);
+        if (n + len >= size)
+            return 0;                       /* doesn't fit: as C says, 0 */
+        memcpy(out + n, add, len);
+        n += len;
+    }
+    if (n < size)
+        out[n] = 0;
+    return n;
+}
+
+/* GS/OS files are read and written from the start, in order: no seeking. */
+off_t lseek(int fd, off_t offset, int whence)
+{
+    (void)fd;
+    (void)offset;
+    (void)whence;
+    errno = ESPIPE;
+    return -1;
+}

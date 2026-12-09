@@ -18,7 +18,7 @@
 
 enum { OPEN, NEW_FOLDER, RENAME, GET_INFO, MOVE_BIN, OPEN_BIN, EMPTY_BIN, RESTORE_BIN, UP, HOME, DOCUMENTS, APPS, COMMON, DISK,
        HOST, HOST_REFRESH, HOST_COPY, CLOSE, QUIT, DUPLICATE, SYSTEM, NETWORK, NET_PUT,
-       CONNECT };
+       CONNECT, BACK };
 enum { NAME, TYPE, SIZE, MODIFIED, OWNER, GROUP, ACCESS, FLAGS, COLUMN_COUNT };
 enum { FOLDER_ENTRY, SHARED_APP, PERSONAL_APP, SYSTEM_APP };
 
@@ -34,15 +34,22 @@ struct listing {
     int count, room;
 };
 
-/* One browser window: on the desktop each folder has its own, as the
- * IIgs Finder (Paul's choice, 6 Dec 2026), keeping its own place, size
- * and view. In text there's one, which goes wherever it's sent. */
+/* One browser window (Paul's choice, 9 Dec 2026, replacing 6 Dec's
+ * window per folder): a folder opened inside a window opens in that same
+ * window, as on the Mac and Unix desktops, with Back to return. Only the
+ * desktop's icons, and Open in New Window, make new windows. A window
+ * keeps its view as it moves; a new one takes the view last chosen. */
+#define BROWSER_HISTORY 16
 struct browser {
     struct browser *next;
     tb_window *window;
     tb_control *list;
-    char key[36];                   /* the folder's id, "Apps" or "Host ...": its line
+    char key[36];                   /* the first folder's id, "Apps" or "Host ...": its line
                                        in Windows.ini and Scout.ini */
+    char here[36];                  /* the key of what it shows now */
+    int back_kind[BROWSER_HISTORY]; /* Back: where it has been, newest last */
+    char back_path[BROWSER_HISTORY][SCOUT_PATH];
+    int back_count;
     char folder[SCOUT_PATH];
     char host_folder[HOST_PATH_LIMIT];
     struct scout_item *items;
@@ -77,6 +84,9 @@ struct scout {
     struct gs_names_where places;
     int sort_column;                /* the last chosen, for folders with none of their own */
     bool descending;
+    bool last_grid;                 /* the view last chosen: new windows take it */
+    bool in_place;                  /* open folders in s->b, not a new window */
+    bool going_back;                /* this move is Back: don't remember it */
     bool place_new;                 /* new desktop items go under this point (a drop's, */
     int place_x, place_y;           /* a right-click's), not the first free spot */
     bool just_placed;               /* the drag ending was icons put somewhere: nothing moved */
@@ -1291,7 +1301,7 @@ static void load_view(struct scout *s, struct browser *b)
         while (n && word[n - 1] == ' ')
             word[--n] = '\0';
         if (part == 0) {
-            b->grid = strcmp(word, "icons") == 0;
+            /* the view: a new window takes the last chosen instead */
         } else if (part == 1) {
             b->sort_column = -1;
             for (int i = 0; i < COLUMN_COUNT; i++)
@@ -1373,6 +1383,7 @@ static struct browser *new_browser(struct scout *s, const char *key)
     tb_keep_place_as(b->window, key);
     b->sort_column = s->sort_column;
     b->descending = s->descending;
+    b->grid = s->last_grid;
     load_view(s, b);
     if (s->icons) {
         tb_list_icons(b->list, true);
@@ -1410,6 +1421,7 @@ static void dispose_browser(struct scout *s, struct browser *b)
  * goes there. `show` false: made but kept closed (the desktop's File
  * menu works on its items through a Desktop window it doesn't show). */
 static int browse_net(struct scout *s, const char *path);
+static bool browser_alive(const struct scout *s, const struct browser *b);
 
 static int open_view(struct scout *s, int kind, const char *path, const char *selected,
                      bool show)
@@ -1422,9 +1434,10 @@ static int open_view(struct scout *s, int kind, const char *path, const char *se
             return err;
     }
     view_key(kind, where, key);
-    struct browser *b = s->icons ? NULL : s->browsers;
-    for (struct browser *o = s->browsers; s->icons && o; o = o->next)
-        if (strcmp(o->key, key) == 0)
+    bool moving = s->in_place && s->b && browser_alive(s, s->b);
+    struct browser *b = moving ? s->b : s->icons ? NULL : s->browsers;
+    for (struct browser *o = s->browsers; !b && o; o = o->next)
+        if (strcmp(o->here, key) == 0)
             b = o;
     bool made = false;
     if (!b) {
@@ -1436,16 +1449,35 @@ static int open_view(struct scout *s, int kind, const char *path, const char *se
     }
     struct browser *was = s->b;
     s->b = b;
+    /* Moving a window on: remember where it was, for Back. */
+    bool remembered = false;
+    if (!made && b->here[0] && strcmp(b->here, key) != 0 && !s->going_back) {
+        if (b->back_count == BROWSER_HISTORY) {
+            memmove(b->back_kind, b->back_kind + 1, sizeof(b->back_kind[0]) * (BROWSER_HISTORY - 1));
+            memmove(b->back_path, b->back_path + 1, sizeof(b->back_path[0]) * (BROWSER_HISTORY - 1));
+            b->back_count--;
+        }
+        int k = b->apps_view ? VIEW_APPS : b->servers_view ? VIEW_SERVERS :
+                b->host_view ? VIEW_HOST : b->net_view ? VIEW_NET : VIEW_FOLDER;
+        b->back_kind[b->back_count] = k;
+        strlcpy(b->back_path[b->back_count], k == VIEW_HOST ? b->host_folder :
+                k == VIEW_NET ? b->net_folder : b->folder, SCOUT_PATH);
+        b->back_count++;
+        remembered = true;
+    }
     int err = kind == VIEW_APPS ? browse_apps(s) :
               kind == VIEW_SERVERS ? browse_servers(s) :
               kind == VIEW_HOST ? browse_host(s, where) :
               kind == VIEW_NET ? browse_net(s, where) : browse(s, where, selected);
     if (err < 0) {
+        if (remembered)
+            b->back_count--;
         if (made)
             dispose_browser(s, b);
         s->b = was && was != b ? was : s->b;
         return err;
     }
+    strlcpy(b->here, key, sizeof(b->here));
     if (show)
         tb_show_window(b->window);
     return GS_OK;
@@ -1726,12 +1758,25 @@ static usize parent_length(const char *path)
     return at > 1 ? at - 1 : 1;
 }
 
-/* Up a Folder opens the folder it's in (in its own window, on the
- * desktop); the places open theirs. */
+/* Up a Folder opens the folder it's in; the places open theirs: in the
+ * same window from a window, in a new one from the desktop. */
 static int go_to(struct scout *s, int action)
 {
     char path[SCOUT_PATH];
     switch (action) {
+    case BACK: {
+        if (!s->b || !s->b->back_count)
+            return GS_OK;
+        struct browser *b = s->b;
+        int n = --b->back_count;
+        strlcpy(path, b->back_path[n], sizeof(path));
+        s->going_back = true;
+        int err = open_view(s, b->back_kind[n], path, NULL, true);
+        s->going_back = false;
+        if (err < 0 && browser_alive(s, b))
+            b->back_count++;
+        return err;
+    }
     case UP:
         if (!s->b || s->b->apps_view)
             return GS_OK;
@@ -2785,7 +2830,8 @@ static void show_net_error(struct scout *s, const char *action)
  * Bin (Put Back in the Bin); empty space New Folder and Get Info for the
  * folder; the Bin Open and Empty Bin. */
 enum { CONTEXT_NONE, CONTEXT_OPEN, CONTEXT_INFO, CONTEXT_RENAME, CONTEXT_LINK, CONTEXT_TO_BIN,
-       CONTEXT_PUT_BACK, CONTEXT_FOLDER, CONTEXT_EMPTY_BIN, CONTEXT_DUPLICATE };
+       CONTEXT_PUT_BACK, CONTEXT_FOLDER, CONTEXT_EMPTY_BIN, CONTEXT_DUPLICATE,
+       CONTEXT_NEW_WINDOW };
 
 #define CONTEXT_ITEMS 16
 #define CONTEXT_NAMES 200                /* as the window server takes them */
@@ -2872,6 +2918,8 @@ static void context_at(struct scout *s, const tb_event *e, struct browser *b,
         if (!child_path(folder, item->info.name, m->path))
             return;
         context_add(m, CONTEXT_OPEN, "Open", false);
+        if (b && s->icons && (item->info.flags & GS_FLAG_FOLDER) && strcmp(item->info.type, "APP"))
+            context_add(m, CONTEXT_NEW_WINDOW, "Open in New Window", false);
         context_add(m, CONTEXT_NONE, NULL, false);
         context_add(m, CONTEXT_INFO, "Get Info", false);
         if (in_bin) {
@@ -3119,6 +3167,7 @@ int main(int argc, char **argv)
      * unless Scout keeps the desktop. */
     int close_window = s.icons ? tb_add_item(s.file, "Close Window", 'W', 0) : -1;
     int quit = login_launch ? -1 : tb_add_item(s.file, "Quit Scout", 'Q', 0);
+    int back = tb_add_item(s.jump, "Back", '[', 0);
     int up = tb_add_item(s.jump, "Up a Folder", 0, 0);
     int home = tb_add_item(s.jump, "Home", 0, 0);
     int apps = tb_add_item(s.jump, "Apps", 0, 0);
@@ -3157,6 +3206,8 @@ int main(int argc, char **argv)
         char value[8];
         show_hidden = settings && gs_settings_text(settings, "show hidden", value, sizeof(value), NULL) &&
                       !strcmp(value, "yes");
+        s.last_grid = settings && gs_settings_text(settings, "view", value, sizeof(value), NULL) &&
+                      !strcmp(value, "icons");
         gs_settings_close(settings);
     }
 
@@ -3308,12 +3359,14 @@ int main(int argc, char **argv)
             } else {
                 int result = GS_OK;
                 const char *failure = "Couldn't do that";
-                if (choice == CONTEXT_OPEN) {
+                if (choice == CONTEXT_OPEN || choice == CONTEXT_NEW_WINDOW) {
                     failure = "Couldn't open the item";
                     if (cb) {
                         s.b = cb;
                         tb_set_value(cb->list, context.row);
+                        s.in_place = choice == CONTEXT_OPEN;
                         result = open_selection(&s);
+                        s.in_place = false;
                     } else {
                         result = open_desktop_icon(&s, context.control, context.row);
                     }
@@ -3419,8 +3472,10 @@ int main(int argc, char **argv)
                 continue;
             if (s.icons && (event.item == as_icons || event.item == as_list)) {
                 s.b->grid = event.item == as_icons;
+                s.last_grid = s.b->grid;
                 tb_list_icon_grid(s.b->list, s.b->grid);
                 save_view(&s, s.b);
+                save_setting(&s, "view", s.last_grid ? "icons" : "list");
             } else {
                 for (int i = 0; i < COLUMN_COUNT; i++)
                     if (event.item == sort_items_menu[i]) {
@@ -3434,7 +3489,7 @@ int main(int argc, char **argv)
             action = OPEN;
         if (event.kind == TB_EVENT_KEY && front && !desktop_event &&
             (event.key == GS_KEY_LEFT || event.key == GS_KEY_BACKSPACE))
-            action = UP;
+            action = event.key == GS_KEY_BACKSPACE ? BACK : UP;
         if (event.kind == TB_EVENT_MENU && event.menu == s.file) {
             if (event.item == make_folder) action = NEW_FOLDER;
             if (event.item == open) action = OPEN;
@@ -3451,6 +3506,7 @@ int main(int argc, char **argv)
             if (event.item == close_window) action = CLOSE;
         }
         if (event.kind == TB_EVENT_MENU && event.menu == s.jump) {
+            if (event.item == back) action = BACK;
             if (event.item == up) action = desktop_event ? HOME : UP;
             if (event.item == home) action = HOME;
             if (event.item == apps) action = APPS;
@@ -3568,8 +3624,10 @@ int main(int argc, char **argv)
         if (action == OPEN_BIN) {
             char path[SCOUT_PATH];
             int result = bin_folder(&s, path);
+            s.in_place = !desktop_event && front;
             if (result == GS_OK)
                 result = open_folder(&s, path);
+            s.in_place = false;
             if (result < 0)
                 show_error("Couldn't open the Bin", result);
             continue;
@@ -3623,7 +3681,11 @@ int main(int argc, char **argv)
                 show_error("Couldn't get info", result);
             continue;
         }
+        if (action == BACK && (desktop_event || !front))
+            continue;
+        s.in_place = !desktop_event && s.b && (front || target);
         int result = action == OPEN ? open_selection(&s) : go_to(&s, action);
+        s.in_place = false;
         if (result == NET_ERROR_REPORTED)
             show_net_error(&s, "Couldn't open the network folder");
         else if (result == HOST_ERROR_REPORTED)

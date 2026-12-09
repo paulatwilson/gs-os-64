@@ -7,6 +7,8 @@
 #include <string.h>
 
 struct tk_where tk_rt_where = { "Tinker", 0 };
+const struct tk_shape tk_rt_shape_string = { TK_SHAPE_STRING, 0 };
+const struct tk_shape tk_rt_shape_float = { TK_SHAPE_FLOAT, 0 };
 
 void tk_rt_stop(const char *file, i64 line, i64 why)
 {
@@ -17,6 +19,7 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_DECIMAL_TOO_BIG] = "this decimal is too big for a float",
         [TK_STOP_NOT_A_NUMBER] = "this decimal isn't a real number",
         [TK_STOP_OUTSIDE_STRING] = "this place is outside the string",
+        [TK_STOP_OUTSIDE_LIST] = "this place is outside the list",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";
@@ -37,6 +40,7 @@ static struct tk_string *new_string(i64 len)
     if (!s)
         tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
     s->count = 1;
+    s->shape = &tk_rt_shape_string;
     s->len = len;
     s->bytes[len] = '\0';
     return s;
@@ -50,14 +54,38 @@ static struct {
     i64 index, offset;          /* character index, and where it starts */
 } last_place;
 
+/* Give up a reference to a counted value; the last one frees it, and
+ * what it holds. 0 (an empty place) is passed over. */
 void tk_rt_release(void *value)
 {
-    struct tk_string *s = value;
-    if (s && s->count > 0 && --s->count == 0) {
-        if (last_place.s == s)
-            last_place.s = NULL;
-        free(s);
+    struct tk_counted *v = value;
+    if (!v || v->count <= 0 || --v->count > 0)
+        return;
+    if (v->shape->kind == TK_SHAPE_LIST) {
+        tk_rt_free_list(value);
+        return;
     }
+    if (last_place.s == value)
+        last_place.s = NULL;
+    free(v);
+}
+
+bool tk_rt_counted(const struct tk_shape *shape)
+{
+    return shape && shape->kind != TK_SHAPE_FLOAT;
+}
+
+void tk_rt_release_as(i64 value, const struct tk_shape *shape)
+{
+    if (tk_rt_counted(shape))
+        tk_rt_release((void *)value);
+}
+
+void tk_rt_retain_as(i64 value, const struct tk_shape *shape)
+{
+    struct tk_counted *v = (void *)value;
+    if (tk_rt_counted(shape) && v && v->count > 0)
+        v->count++;
 }
 
 /* A byte that carries on a character, rather than starting one. */

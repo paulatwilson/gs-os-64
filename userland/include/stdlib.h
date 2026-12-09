@@ -14,6 +14,9 @@ typedef __SIZE_TYPE__ size_t;
 
 void *bsearch(const void *key, const void *base, size_t count, size_t size,
               int (*compare)(const void *, const void *));
+float strtof(const char *s, char **end);
+char *realpath(const char *path, char *resolved);  /* resolved: PATH_MAX bytes, or NULL */
+int   atexit(void (*fn)(void));
 void  qsort(void *items, size_t count, size_t size, int (*compare)(const void *, const void *));
 void *malloc(size_t bytes);
 void *calloc(size_t count, size_t size);

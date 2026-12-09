@@ -84,7 +84,8 @@ USER_CFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 \
 USER_LDFLAGS := -T userland/user.ld -nostdlib -S -z max-page-size=4096 --gc-sections
 LIBGS_SRCS := userland/lib/crt0.S userland/lib/setjmp.S $(wildcard userland/lib/*.c) common/format.c common/date.c common/sha256.c \
               common/filetypes.c common/gsdb.c common/gsnames.c userland/third_party/dtoa/dtoa.c \
-              $(wildcard userland/third_party/musl-math/src/math/*.c)
+              $(wildcard userland/third_party/musl-math/src/math/*.c) \
+              $(wildcard userland/third_party/musl-text/src/*/*.c) userland/muslport/musl_glue.c
 LIBGS_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(LIBGS_SRCS))
 # libgs is a library like the others: crt0 (where a program starts) goes in
 # every program, and each of the rest only when something uses it.
@@ -109,6 +110,24 @@ $(patsubst %,$(BUILD)/user/%.o,$(wildcard $(MUSL_MATH)/src/math/*.c)): USER_CFLA
   -include features.h -Iuserland/mathport -I$(MUSL_MATH)/src/internal -I$(MUSL_MATH)/arch/aarch64 \
   -Wno-unused-but-set-variable
 $(patsubst %,$(BUILD)/user/%.o,$(wildcard $(MUSL_MATH)/src/math/*.c)): $(wildcard $(MUSL_MATH)/src/*/*.h userland/mathport/*.h)
+
+# musl's iconv, regex and wide characters, borrowed unchanged
+# (userland/third_party/musl-text), for NetSurf. Their glue is in
+# userland/muslport.
+MUSL_TEXT_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(wildcard userland/third_party/musl-text/src/*/*.c) userland/muslport/musl_glue.c)
+$(MUSL_TEXT_OBJS): USER_CFLAGS += -include features.h -Iuserland/muslport -Wno-unused-parameter -Wno-sign-compare \
+  -Wno-implicit-fallthrough -Wno-parentheses -Wno-missing-field-initializers -Wno-missing-braces -Wno-string-plus-int
+$(MUSL_TEXT_OBJS): $(wildcard userland/muslport/*.h userland/third_party/musl-text/src/*/*.h)
+
+# zlib, borrowed unchanged (userland/third_party/zlib): gzip for curl and
+# NetSurf, and PNG pictures.
+ZLIB_DIR  := userland/third_party/zlib
+ZLIB_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(wildcard $(ZLIB_DIR)/*.c))
+LIBZ      := $(BUILD)/libz.a
+$(ZLIB_OBJS): USER_CFLAGS += -DZ_HAVE_UNISTD_H -Wno-unused-parameter -Wno-implicit-fallthrough -Wno-sign-compare
+$(LIBZ): $(ZLIB_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
 
 # The Toolbox (windows, menus, controls, dialogs) is a library: a program
 # gets only the parts it uses, so programs without windows stay small.
@@ -142,8 +161,6 @@ $(filter $(BUILD)/user/$(HUB)/%,$(HTML_OBJS)) $(BUILD)/user/userland/web/page.c.
 $(filter $(BUILD)/user/$(PU)/%,$(HTML_OBJS)): USER_CFLAGS += -I$(PU)/src
 $(LIBWEB): $(TLS_OBJS) $(HTML_OBJS) $(BUILD)/user/userland/web/roots.S.o
 	$(AR) rcs $@ $^
-$(BUILD)/programs/browser: $(LIBWEB)
-$(BUILD)/user/userland/apps/browser.c.o: userland/web/web.h
 
 # NetSurf's page libraries for Beagle (userland/third_party, NOTICES.md):
 # libwapcaplet (interned strings), libcss (CSS) and libdom (the page's
@@ -163,13 +180,70 @@ $(filter $(BUILD)/user/$(NSD)/%,$(NS_OBJS)): USER_CFLAGS += -I$(NSD)/src -I$(NSD
 $(LIBNS): $(NS_OBJS)
 	$(AR) rcs $@ $^
 
+# NetSurf 3.11 itself, Beagle's engine (userland/third_party/netsurf, GPL 2),
+# without a frontend: Beagle's is userland/beagle. With it, NetSurf's
+# smaller libraries: libnsutils, utf8proc, libnsgif and libnsbmp. GS/OS's
+# own pieces for it (testament.h) are in userland/nsport.
+NSF := userland/third_party/netsurf
+# How much NetSurf can log (with Beagle's -v): WARNING, or INFO or DEBUG to look into a problem.
+BEAGLE_LOG ?= WARNING
+NSF_SRCS := $(addprefix $(NSF)/content/,content.c content_factory.c fetch.c hlcache.c llcache.c mimesniff.c \
+              textsearch.c urldb.c no_backing_store.c) \
+            $(addprefix $(NSF)/content/fetchers/,data.c resource.c curl.c) \
+            $(wildcard $(NSF)/content/fetchers/about/*.c $(NSF)/content/fetchers/file/*.c) \
+            $(addprefix $(NSF)/content/handlers/css/,css.c dump.c internal.c hints.c select.c) \
+            $(filter-out %/box_textarea_unused.c,$(wildcard $(NSF)/content/handlers/html/*.c)) \
+            $(addprefix $(NSF)/content/handlers/image/,image.c image_cache.c bmp.c gif.c ico.c) \
+            $(NSF)/content/handlers/text/textplain.c \
+            $(NSF)/content/handlers/javascript/none/none.c $(NSF)/content/handlers/javascript/fetcher.c \
+            $(addprefix $(NSF)/desktop/,cookie_manager.c knockout.c hotlist.c mouse.c plot_style.c print.c \
+              search.c searchweb.c scrollbar.c textarea.c version.c system_colour.c local_history.c \
+              global_history.c treeview.c page-info.c bitmap.c browser.c browser_window.c \
+              browser_history.c download.c frames.c netsurf.c cw_helper.c save_complete.c save_text.c \
+              selection.c textinput.c gui_factory.c save_pdf.c) \
+            $(addprefix $(NSF)/utils/,bloom.c corestrings.c file.c filename.c filepath.c hashmap.c \
+              hashtable.c idna.c libdom.c log.c messages.c nscolour.c nsoption.c punycode.c ssl_certs.c \
+              talloc.c time.c url.c useragent.c utf8.c utils.c) \
+            $(wildcard $(NSF)/utils/http/*.c $(NSF)/utils/nsurl/*.c) \
+            $(filter-out %/unistd.c,$(wildcard userland/third_party/libnsutils/src/*.c)) \
+            userland/third_party/libutf8proc/src/utf8proc.c \
+            userland/third_party/libnsgif/src/gif.c userland/third_party/libnsgif/src/lzw.c \
+            userland/third_party/libnsbmp/src/libnsbmp.c
+NSF_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(NSF_SRCS))
+LIBNETSURF := $(BUILD)/libnetsurf.a
+NSF_INCLUDES := -Iuserland/nsport -I$(NSF) -I$(NSF)/include -I$(NSF)/content/handlers -I$(NSF)/frontends \
+                -Iuserland/third_party/libnsutils/include -Iuserland/third_party/libutf8proc/include -Iuserland/third_party/libutf8proc/include/libutf8proc \
+                -Iuserland/third_party/libnsgif/include -Iuserland/third_party/libnsbmp/include \
+                -Iuserland/third_party/curl/include -I$(ZLIB_DIR)
+$(NSF_OBJS): USER_CFLAGS += $(NS_INCLUDES) $(NSF_INCLUDES) -DNDEBUG -DCURL_STATICLIB \
+                 -DWITH_CURL -DWITH_UTF8PROC -DWITH_BMP -DWITH_GIF -DUTF8PROC_STATIC -D_POSIX_C_SOURCE=200809L \
+                 -DNETSURF_UA_FORMAT_STRING='"Mozilla/5.0 (GS/OS 64) NetSurf/%d.%d Beagle"' \
+                 -DNETSURF_HOMEPAGE='"about:welcome"' -DNETSURF_LOG_LEVEL=$(BEAGLE_LOG) \
+                 -DNETSURF_BUILTIN_LOG_FILTER='"(level:WARNING || cat:jserrors)"' \
+                 -DNETSURF_BUILTIN_VERBOSE_FILTER='"(level:VERBOSE || cat:jserrors)"' \
+                 -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
+                 -Wno-unused-but-set-variable -Wno-unused-variable
+$(NSF_OBJS): $(wildcard userland/nsport/*.h)
+$(LIBNETSURF): $(NSF_OBJS)
+	@rm -f $@ 2>/dev/null || true
+	$(AR) rcs $@ $^
+
+# Beagle (Apps/Beagle): userland/apps/browser.c and its NetSurf frontend
+# in userland/beagle, on libnetsurf, libns, curl, zlib and libweb (Mbed
+# TLS and the trusted roots).
+BEAGLE_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(wildcard userland/beagle/*.c))
+$(BEAGLE_OBJS) $(BUILD)/user/userland/apps/browser.c.o: USER_CFLAGS += $(NS_INCLUDES) $(NSF_INCLUDES) \
+                 -Wno-unused-parameter -Wno-missing-field-initializers
+$(BEAGLE_OBJS) $(BUILD)/user/userland/apps/browser.c.o: userland/beagle/beagle.h
+$(BUILD)/programs/browser: $(BEAGLE_OBJS) $(LIBNETSURF) $(LIBNS) $(BUILD)/libcurl.a $(BUILD)/libz.a $(LIBWEB)
+
 # curl, Beagle's fetcher (userland/third_party/curl, unchanged), on Mbed
 # TLS. Its settings are in userland/curlport/curl_config.h.
 CURL_DIR  := userland/third_party/curl
 CURL_SRCS := $(wildcard $(CURL_DIR)/lib/*.c $(CURL_DIR)/lib/*/*.c)
 CURL_OBJS := $(patsubst %,$(BUILD)/user/%.o,$(CURL_SRCS))
 LIBCURL   := $(BUILD)/libcurl.a
-$(CURL_OBJS): USER_CFLAGS += -Iuserland/curlport -I$(CURL_DIR)/include -I$(CURL_DIR)/lib \
+$(CURL_OBJS): USER_CFLAGS += -Iuserland/curlport -I$(CURL_DIR)/include -I$(CURL_DIR)/lib -I$(ZLIB_DIR) \
                  -I$(TLS_DIR)/include -Iuserland/web -DMBEDTLS_CONFIG_FILE='"tls_config.h"' \
                  -DHAVE_CONFIG_H -DBUILDING_LIBCURL -DCURL_STATICLIB -DNDEBUG \
                  -Wno-unused-parameter -Wno-sign-compare
@@ -343,7 +417,8 @@ $(foreach p,$(SYSTEM_PROGS),$(eval $(call SYSTEM_PARTS,$(p)) $(BUILD)/user/userl
 
 $(patsubst %,$(BUILD)/programs/%,$(APP_PROGS)): $(BUILD)/programs/%: $(BUILD)/user/userland/apps/%.c.o $(USER_LIBS) userland/user.ld
 	@mkdir -p $(dir $@)
-	$(LD) $(USER_LDFLAGS) -o $@ $< $(filter %/libweb.a %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
+	$(LD) $(USER_LDFLAGS) -o $@ $< $(filter $(BUILD)/user/userland/beagle/%,$^) \
+	  $(filter %/libnetsurf.a %/libns.a %/libcurl.a %/libz.a %/libweb.a %/libgssmb.a %/liblibsmb2.a %/libtinkercore.a,$^) $(USER_LIBS)
 
 SAVER_SHARED := $(BUILD)/user/userland/savers/saver.c.o
 $(patsubst %,$(BUILD)/user/userland/savers/%.c.o,$(SAVER_PROGS) saver): userland/savers/saver.h
@@ -409,7 +484,7 @@ DISK_STAMP := $(BUILD)/disk-stamp$(subst /,_,$(abspath $(DISK)))
 $(shell [ -f '$(DISK)' ] || rm -f '$(DISK_STAMP)')
 $(DISK): $(DISK_STAMP)
 
-$(DISK_STAMP): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt disk/about/scout.svg \
+$(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
@@ -611,6 +686,14 @@ $(DISK_STAMP): $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker
 	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/Log Viewer" disk/icons/app-logviewer.svg
 	@$(MKVOL) icon $(DISK) "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $(DISK) Apps/Beagle disk/icons/app-beagle.svg
+	@# Beagle's Resources: NetSurf's styles, pages and words (Messages, made
+	@# from NetSurf's FatMessages: userland/beagle/res), and the trusted roots.
+	@$(MKVOL) folder $(DISK) Apps/Beagle/Resources
+	@$(MKVOL) add $(DISK) userland/beagle/res/Messages Apps/Beagle/Resources/Messages TXT
+	@for f in default adblock quirks internal; do $(MKVOL) add $(DISK) $(NSF)/resources/$$f.css Apps/Beagle/Resources/$$f.css CSS || exit 1; done
+	@for f in welcome credits licence; do $(MKVOL) add $(DISK) $(NSF)/resources/en/$$f.html Apps/Beagle/Resources/$$f.html HTML || exit 1; done
+	@for f in favicon netsurf; do $(MKVOL) add $(DISK) $(NSF)/resources/$$f.png Apps/Beagle/Resources/$$f.png PNG || exit 1; done
+	@$(MKVOL) add $(DISK) disk/web/roots.pem Apps/Beagle/Resources/roots.pem TXT
 	@$(MKVOL) icon $(DISK) "Apps/GS BASIC" disk/icons/app-gsbasic.svg
 	@$(MKVOL) icon $(DISK) "Apps/Window Test" disk/icons/app-windowtest.svg
 	@$(MKVOL) icon $(DISK) Apps/Games/Solitaire disk/icons/app-solitaire.svg

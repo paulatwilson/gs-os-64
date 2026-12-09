@@ -1,4 +1,4 @@
-/* Freestanding implementation for the TLS library's internal invariants. */
+/* assert, for code we borrow (Mbed TLS, NetSurf, musl). */
 #include <stdlib.h>
 #undef assert
 #ifdef NDEBUG

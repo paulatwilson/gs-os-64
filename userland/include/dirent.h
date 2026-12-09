@@ -17,4 +17,10 @@ DIR           *opendir(const char *path);
 struct dirent *readdir(DIR *dir);
 int            closedir(DIR *dir);
 
+int dirfd(DIR *dir);
+
+int scandir(const char *path, struct dirent ***list, int (*keep)(const struct dirent *),
+            int (*order)(const struct dirent **, const struct dirent **));
+int alphasort(const struct dirent **a, const struct dirent **b);
+
 #endif

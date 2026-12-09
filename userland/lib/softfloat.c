@@ -53,3 +53,39 @@ double __trunctfdf2(long double value)
     union { u64 u; double d; } res = { .u = out };
     return res.d;
 }
+
+/* double to long double (quad): exact, as every double is a quad. */
+long double __extenddftf2(double value)
+{
+    union { double d; u64 u; } in = { .d = value };
+    u64 sign = in.u >> 63;
+    int exp = (int)((in.u >> 52) & 0x7ff);
+    u64 m = in.u & 0xfffffffffffffULL;              /* 52 bits */
+    u64 hi, lo;
+    if (exp == 0x7ff) {                             /* infinity or NaN */
+        hi = (0x7fffULL << 48) | (m >> 4);
+        lo = m << 60;
+    } else if (exp == 0) {
+        if (!m) {
+            hi = 0;
+            lo = 0;
+        } else {                                    /* a subnormal double is a normal quad */
+            int shift = 0;
+            while (!(m & (1ULL << 52))) {
+                m <<= 1;
+                shift++;
+            }
+            m &= 0xfffffffffffffULL;
+            int e = 1 - 1023 - shift + 16383;
+            hi = ((u64)e << 48) | (m >> 4);
+            lo = m << 60;
+        }
+    } else {
+        int e = exp - 1023 + 16383;
+        hi = ((u64)e << 48) | (m >> 4);
+        lo = m << 60;
+    }
+    hi |= sign << 63;
+    union { long double q; struct { u64 lo, hi; } w; } out = { .w = { lo, hi } };
+    return out.q;
+}

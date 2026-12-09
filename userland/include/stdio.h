@@ -47,6 +47,11 @@ long   ftell(FILE *f);
 void   rewind(FILE *f);
 int    ferror(FILE *f);
 void   setbuf(FILE *f, char *buf);     /* streams have no buffer to set: does nothing */
+int    fflush(FILE *f);    /* files are written whole when closed: nothing to do */
+int    sscanf(const char *s, const char *fmt, ...);
+int    vsscanf(const char *s, const char *fmt, va_list ap);
+int    remove(const char *path);
+int    rename(const char *from, const char *to);   /* replaces `to` if it is there */
 extern FILE *stdin;                /* always at its end: programs have no input stream */
 
 #endif

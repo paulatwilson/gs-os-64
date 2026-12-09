@@ -71,5 +71,6 @@ extern int errno;
 #define EHOSTUNREACH    113
 #define EALREADY        114
 #define EINPROGRESS     115
+#define EILSEQ          84
 
 #endif

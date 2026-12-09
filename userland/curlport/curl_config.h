@@ -7,7 +7,7 @@
  * Kept: HTTP and HTTPS, basic and digest sign-in, MIME forms (NetSurf
  * posts files with them), the headers API. Names are looked up with the
  * plain synchronous getaddrinfo: no threads, no c-ares.
- * Not here yet: zlib (gzip), added with the images in step 5. */
+ * gzip and deflate come from zlib (userland/third_party/zlib). */
 #ifndef GS_CURL_CONFIG_H
 #define GS_CURL_CONFIG_H
 
@@ -80,6 +80,9 @@
 #define HAVE_GETPEERNAME        1
 #define HAVE_GETSOCKNAME        1
 #define HAVE_GETTIMEOFDAY       1
+#define HAVE_CLOCK_GETTIME_MONOTONIC 1
+#define HAVE_LIBZ               1
+#define HAVE_ZLIB_H             1
 #define HAVE_POLL               1
 #define HAVE_RECV               1
 #define HAVE_SA_FAMILY_T        1

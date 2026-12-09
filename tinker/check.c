@@ -272,7 +272,10 @@ struct pair {
     const struct pair *up;
 };
 
-static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up)
+/* Inside a list or record, a value is kept as it is, so an int doesn't fit
+ * where a float is kept (its bits differ): int[] isn't a float[]. A list
+ * written out, [1, 2], turns each int into a decimal as it's made. */
+static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up, bool inside)
 {
     for (const struct pair *p = up; p; p = p->up)
         if (p->v == v && p->w == w)
@@ -285,19 +288,19 @@ static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up)
         return true;
     if (rv->kind == T_UNION) {
         for (usize i = 0; i < rv->count; i++)
-            if (!fits_in(rv->items[i], w, &here))
+            if (!fits_in(rv->items[i], w, &here, inside))
                 return false;
         return true;
     }
     if (rw->kind == T_UNION) {
         for (usize i = 0; i < rw->count; i++)
-            if (fits_in(v, rw->items[i], &here))
+            if (fits_in(v, rw->items[i], &here, inside))
                 return true;
         return false;
     }
     switch (rw->kind) {
     case T_FLOAT:
-        return rv->kind == T_FLOAT || rv->kind == T_INT;
+        return rv->kind == T_FLOAT || (rv->kind == T_INT && !inside);
     case T_PRINTABLE:
         return rv->kind == T_STRING || rv->kind == T_TEXT || rv->kind == T_INT || rv->kind == T_FLOAT ||
                rv->kind == T_BOOL;
@@ -308,7 +311,7 @@ static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up)
     case T_TEXT:
         return rv->kind == T_TEXT && same(rv->text, rv->len, rw->text, rw->len);
     case T_LIST:
-        return rv->kind == T_LIST && (!rv->of || fits_in(rv->of, rw->of, &here));
+        return rv->kind == T_LIST && (!rv->of || fits_in(rv->of, rw->of, &here, true));
     case T_RECORD:
         if (rv->kind != T_RECORD || rv->field_count != rw->field_count)
             return false;
@@ -316,7 +319,7 @@ static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up)
             bool found = false;
             for (usize j = 0; j < rv->field_count && !found; j++)
                 if (same(rv->fields[j].name, rv->fields[j].len, rw->fields[i].name, rw->fields[i].len))
-                    found = fits_in(rv->fields[j].type, rw->fields[i].type, &here);
+                    found = fits_in(rv->fields[j].type, rw->fields[i].type, &here, true);
             if (!found)
                 return false;
         }
@@ -325,7 +328,7 @@ static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up)
         if (rv->kind != T_RESULTS || rv->count != rw->count)
             return false;
         for (usize i = 0; i < rw->count; i++)
-            if (!fits_in(rv->items[i], rw->items[i], &here))
+            if (!fits_in(rv->items[i], rw->items[i], &here, inside))
                 return false;
         return true;
     default:
@@ -335,7 +338,7 @@ static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up)
 
 static bool fits(struct tk_type *v, struct tk_type *w)
 {
-    return fits_in(v, w, NULL);
+    return fits_in(v, w, NULL, false);
 }
 
 static bool is_number(struct tk_type *t)
@@ -928,9 +931,47 @@ static void narrow(C *c, struct tk_node *cond, bool when_true, int depth)
     c->scope->syms = copy_of;
 }
 
+/* list.with(i, item) and list.toSpliced(start, skip, items...): each
+ * gives a new list, as JavaScript's do; the list itself is unchanged. */
+static struct tk_type *list_call(C *c, struct tk_node *n, struct tk_type *l)
+{
+    struct tk_node *f = n->a;
+    struct tk_type *of = real(l)->of ? real(l)->of : BAD;
+    bool with = is_word(f->text, f->len, "with"), spliced = is_word(f->text, f->len, "toSpliced");
+    if (!with && !spliced) {
+        fail(c, f, "a list has no function %s (it has with and toSpliced)", name_of(c, f));
+        for (usize i = 0; i < n->count; i++)
+            value(c, n->items[i], NULL);
+        return BAD;
+    }
+    if ((with && n->count != 2) || (spliced && n->count < 2))
+        fail(c, n, with ? "with takes 2 values: a place and an item, as in names.with(0, \"Sam\")"
+                        : "toSpliced takes a start, how many to take out, then any items to put in");
+    for (usize i = 0; i < n->count; i++) {
+        bool place = i < 2 && !(with && i == 1);
+        struct tk_type *v = single(c, n->items[i], place ? &basic[T_INT] : of);
+        if (place && !is_kind(v, T_INT))
+            fail(c, n->items[i], "this is a place in the list, an int, not %s", type_words(c, v));
+        else if (!place && !fits(v, of))
+            fail(c, n->items[i], "this list holds %s, and this is %s", type_words(c, of), type_words(c, v));
+    }
+    return l;
+}
+
 static struct tk_type *call(C *c, struct tk_node *n)
 {
     struct tk_node *f = n->a;
+    if (f && f->kind == N_MEMBER) {
+        struct tk_type *l = single(c, f->a, NULL);
+        f->type = l;                            /* what the function belongs to */
+        if (real(l)->kind == T_LIST)
+            return list_call(c, n, l);
+        if (real(l)->kind != T_BAD)
+            fail(c, f, "%s has no function %s", type_words(c, l), name_of(c, f));
+        for (usize i = 0; i < n->count; i++)
+            value(c, n->items[i], NULL);
+        return BAD;
+    }
     if (!f || f->kind != N_NAME) {
         fail(c, n, "only a function's name can be called, as in save()");
         for (usize i = 0; i < n->count; i++)
@@ -1075,12 +1116,34 @@ static struct tk_type *list_value(C *c, struct tk_node *n, struct tk_type *want)
 {
     struct tk_type *t = new_type(c, T_LIST);
     struct tk_type *of = want && real(want)->kind == T_LIST ? real(want)->of : NULL;
+    t->of = of;                                 /* [] where a string[] is wanted is a string[] */
+    bool kept = false;                          /* a ...list's items are in, as they are */
     for (usize i = 0; i < n->count; i++) {
-        struct tk_type *v = single(c, n->items[i], of);
+        struct tk_node *item = n->items[i];
+        struct tk_type *v;
+        if (item->kind == N_SPREAD) {           /* ...list: its items, kept as they are */
+            struct tk_type *l = single(c, item->a, want && real(want)->kind == T_LIST ? want : NULL);
+            item->type = l;
+            if (real(l)->kind == T_BAD)
+                continue;
+            if (real(l)->kind != T_LIST) {
+                fail(c, item->a, "... in a list takes a list, and this is %s", type_words(c, l));
+                continue;
+            }
+            if (!real(l)->of)
+                continue;                       /* [] adds nothing */
+            kept = true;
+            if (!t->of)
+                t->of = of ? of : real(l)->of;
+            if (!fits_in(real(l)->of, t->of, NULL, true))
+                fail(c, item->a, "this list holds %s, and this is %s", type_words(c, t->of), type_words(c, l));
+            continue;
+        }
+        v = single(c, item, of);
         if (!t->of) {
             t->of = of ? of : widen(c, v, 0);
         } else if (!fits(v, t->of)) {
-            if (!of && real(t->of)->kind == T_INT && real(v)->kind == T_FLOAT)
+            if (!of && !kept && real(t->of)->kind == T_INT && real(v)->kind == T_FLOAT)
                 t->of = &basic[T_FLOAT];
             else
                 fail(c, n->items[i], "this list holds %s, and this is %s", type_words(c, t->of), type_words(c, v));

@@ -27,4 +27,17 @@ struct tm *gmtime_r(const time_t *t, struct tm *out);
 struct tm *localtime(const time_t *t);       /* GS/OS keeps UTC */
 struct tm *localtime_r(const time_t *t, struct tm *out);
 
+char *asctime(const struct tm *tm);
+char *ctime(const time_t *t);
+
+time_t mktime(struct tm *tm);       /* GS/OS keeps UTC, so this is timegm */
+time_t timegm(struct tm *tm);
+
+typedef int clockid_t;
+#define CLOCK_REALTIME  0
+#define CLOCK_MONOTONIC 1             /* since start-up, to the millisecond */
+int clock_gettime(clockid_t clock, struct timespec *tp);
+
+size_t strftime(char *out, size_t size, const char *fmt, const struct tm *tm);
+
 #endif

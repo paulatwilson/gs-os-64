@@ -17,7 +17,7 @@ enum tk_node_kind {
     N_TEMPLATE,     /* items: N_STRING pieces and the ${...} values between, in order */
     N_TRUE, N_FALSE, N_NONE,
     N_NAME,         /* text */
-    N_LIST,         /* items: the values */
+    N_LIST,         /* items: the values, and N_SPREAD (a: a list) */
     N_RECORD,       /* items: N_FIELD (text, a: value) and N_SPREAD (a) */
     N_FIELD, N_SPREAD,
     N_UNARY,        /* op (TK_NOT, TK_MINUS), a */

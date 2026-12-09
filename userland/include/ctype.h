@@ -14,4 +14,11 @@ int isprint(int c);
 int toupper(int c);
 int tolower(int c);
 
+int iscntrl(int c);
+int ispunct(int c);
+int isgraph(int c);
+int isblank(int c);
+#define isascii(c) ((unsigned)(c) < 128)
+#define toascii(c) ((c) & 0x7f)
+
 #endif

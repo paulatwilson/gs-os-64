@@ -512,6 +512,12 @@ long ftell(FILE *f)
     return f->fd == -1 ? (long)f->at : (long)f->size;
 }
 
+int fflush(FILE *f)
+{
+    (void)f;
+    return 0;
+}
+
 int ferror(FILE *f)
 {
     (void)f;
@@ -558,8 +564,22 @@ int fprintf(FILE *f, const char *fmt, ...)
 
 /* ---- Ending ---- */
 
+/* atexit: up to 32 functions, run newest first by exit. */
+static void (*at_exit[32])(void);
+static int at_exit_count;
+
+int atexit(void (*fn)(void))
+{
+    if (at_exit_count == 32)
+        return -1;
+    at_exit[at_exit_count++] = fn;
+    return 0;
+}
+
 void exit(int code)
 {
+    while (at_exit_count > 0)
+        at_exit[--at_exit_count]();
     gs_exit(code);
 }
 

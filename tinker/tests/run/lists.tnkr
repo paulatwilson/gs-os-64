@@ -1,0 +1,89 @@
+// Slice 3, piece 1: lists. Values, not shared: a change to a copy is never
+// seen by the original. The output must be exactly lists.expected.
+let nums = [3, 1, 4, 1, 5];
+print(nums.length);
+print(nums[0] + nums[4]);
+
+// Values: b is a copy.
+let b = nums;
+b[0] = 99;
+print(`${nums[0]} and ${b[0]}`);
+
+// Adding, the modern way.
+let names: string[] = [];
+names = [...names, "Paul"];
+names = [...names, "Sam", "Jo"];
+print(names.length);
+let all = "";
+for (const name of names) {
+    all += `${name};`;
+}
+print(all);
+
+// with and toSpliced give new lists.
+let fixed = names.with(1, "Sally");
+print(`${names[1]} then ${fixed[1]}`);
+let fewer = names.toSpliced(0, 1);
+print(`${fewer.length}: ${fewer[0]}, ${fewer[1]}`);
+let more = names.toSpliced(1, 0, "Kim", "Lee");
+print(`${more.length}: ${more[1]} ${more[2]} ${more[3]}`);
+let end = names.toSpliced(-1, 1);
+print(end.length);
+
+// Decimals, and ints that go in as decimals.
+let scores: float[] = [1, 2.5];
+scores[0] += 0.5;
+print(`${scores[0]} ${scores[1]}`);
+
+// Lists of lists.
+let grid = [[1, 2], [3, 4]];
+let row = grid[1];
+row[0] = 30;
+print(`${grid[1][0]} ${row[0]}`);
+let total = 0;
+for (const r of grid) {
+    for (const x of r) {
+        total += x;
+    }
+}
+print(total);
+
+// Comparing, item by item.
+print([1, 2] == [1, 2]);
+print(names == ["Paul", "Sam", "Jo"]);
+print(nums != b);
+
+// In and out of functions.
+function evens(upTo: int): int[] {
+    let out: int[] = [];
+    for (let i = 0; i <= upTo; i += 2) {
+        out = [...out, i];
+    }
+    return out;
+}
+
+function sum(list: int[]): int {
+    let s = 0;
+    for (const x of list) {
+        s += x;
+    }
+    return s;
+}
+print(sum(evens(10)));
+
+// Many rounds: no list or string may be lost.
+let chunk = "";
+for (let i = 0; i < 1000; i += 1) {
+    chunk += "0123456789";
+}
+let keep: string[] = [];
+for (let i = 0; i < 300000; i += 1) {
+    let words = [`${i}`, "a", chunk + "b"];
+    words[1] = `${i * 2}`;
+    keep = [...keep.toSpliced(0, keep.length - 2), words[1]];
+}
+print(`${keep.length}: ${keep[0]} ${keep[1]} ${keep[2]}`);
+
+print("Now one outside:");
+print(nums[5]);
+print("never printed");
