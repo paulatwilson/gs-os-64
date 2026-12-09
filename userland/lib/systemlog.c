@@ -1,6 +1,7 @@
 /* The system log as text: see systemlog.h for the layout. */
 
 #include "systemlog.h"
+#include "date.h"
 
 void gs_log_time(u64 ms, char *out, usize max)
 {
@@ -83,6 +84,14 @@ bool gs_log_parse(char *line, struct gs_log_entry *out)
     strlcpy(out->from, field[2], sizeof(out->from));
     out->text = field[3];
     return true;
+}
+
+void gs_log_crash_name(u64 time, const char *program, char *out, usize max)
+{
+    struct date_time d;
+    date_from_seconds(time, &d);
+    snprintf(out, max, "%s %d-%02d-%02d %02d.%02d.%02d%s%s", GS_LOG_CRASH_NAME, d.year, d.month, d.day,
+             d.hour, d.minute, d.second, program ? " " : "", program ? program : "");
 }
 
 void gs_log_path(const char *name, char *out, usize max)

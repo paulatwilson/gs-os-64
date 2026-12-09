@@ -35,6 +35,13 @@
 
 /* ---- Programs ---- */
 void gs_exit(int code) __attribute__((noreturn));
+/* Give up: end this program as stopped, with its reason ("out of memory
+ * (line 38 of Points)"). The kernel keeps a crash report, and a program
+ * opened on the desktop is named in a Stop alert. It prints nothing: say
+ * it yourself first if there's a terminal to say it on. For bugs and
+ * running out of something, not for a command that only failed (that's
+ * gs_exit(1)). */
+void gs_give_up(const char *reason) __attribute__((noreturn));
 int  gs_spawn(const char *path, int argc, char **argv);   /* start, don't wait */
 /* Start it in the GUI (the `open` command): it has no console, and the
  * Toolbox gives it windows. Don't wait for it. A person has one copy of
@@ -425,6 +432,11 @@ i64  gs_log_read(void *buffer, usize size, u64 from);
 i64  gs_log_crash(void *buffer, usize size);
 int  gs_log_take(void);                                    /* system programs only */
 int  gs_log_crash_test(void);                              /* system programs only: stops GS/OS */
+/* Programs that stop (gs_api.h): the next kept report numbered `from` or
+ * after (struct gs_stop_report, then its text) -> bytes, 0 if none; and a
+ * bell rung when one is added (-1 to stop). System programs only. */
+i64  gs_log_stops(void *buffer, usize size, u64 from);
+int  gs_log_stops_bell(int bell);
 
 /* ---- Sound (see GS_CALL_SOUND in gs_api.h; system programs only) ----
  * gs_sound_play starts 16-bit samples playing and returns at once;

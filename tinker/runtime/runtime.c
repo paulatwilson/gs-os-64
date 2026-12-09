@@ -15,16 +15,21 @@ void (*tk_rt_before_stop)(void);
 
 /* The one way a program stops: whatever has the screen gives it back
  * first (the Toolbox, while windows are open), so the words are seen; then
- * they go on screen and into the system log (Paul's rule: real bugs stop
- * the program with the file and line), and the program ends with 1. */
+ * they're printed (Paul's rule: real bugs stop the program with the file
+ * and line), and the program gives up (gs_give_up): the kernel logs it and
+ * keeps a crash report, and on the desktop a Stop alert names it. */
 void tk_rt_stopped(const char *file, i64 line, const char *what, usize len)
 {
     void (*before)(void) = tk_rt_before_stop;
     tk_rt_before_stop = NULL;           /* once, even if it stops again */
     if (before)
         before();
-    gs_log_printf(GS_LOG_WARNING, "%s, line %ld: stopped: %.*s\n", file, (long)line, (int)len, what);
-    gs_exit(1);
+    printf("%s, line %ld: stopped: %.*s\n", file, (long)line, (int)len, what);
+    /* The kernel logs it, keeps a crash report, and on the desktop names
+     * it in a Stop alert (docs/system-log-spec.md, "Programs that stop"). */
+    char reason[GS_LOG_TEXT_MAX];
+    snprintf(reason, sizeof(reason), "%.*s (line %ld of %s)", (int)len, what, (long)line, file);
+    gs_give_up(reason);
 }
 
 void tk_rt_stop(const char *file, i64 line, i64 why)
@@ -40,6 +45,7 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_BELOW_ZERO] = "this count can't be below 0",
         [TK_STOP_NO_SCREEN] = "windows can't open: another program has this shell's screen (open another "
                               "shell with Ctrl-E)",
+        [TK_STOP_NEEDS_DESKTOP] = "this window needs the desktop: start the program there, or with open",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";

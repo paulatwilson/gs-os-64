@@ -1,0 +1,200 @@
+# Jetcar: game spec
+
+9 Dec 2026 · **Draft 1**, from Paul's original Apple II game and his notes. Nothing built yet.
+
+A remake of **Jetcar**, a game Paul wrote as a boy on his Apple II. You're a milkman with a jet-powered milk float. Load up, race down the road, dodge the traffic, then get the bottles to each doorstep on foot, Frogger-style.
+
+Marked **(to check)**: guesses Paul may want to change. Marked **(Paul writes)**: placeholder lines for Paul's own.
+
+## What we keep from the original
+
+- **"My name is Dave. What's your's?"** Dave the dairy boss asks your name at the start, and uses it. Typo and all, as a nod. **(to check)**
+- **The orders board:** each house wants a random number of bottles.
+- **Loading the Jetcar:** you choose how many bottles to take. That's the big decision.
+- **Driving:** down the road, dodging traffic.
+- **The doorstep run:** cross the road on foot with the bottles, and come back.
+- **Heavy bottles:** every bottle you carry makes you slower.
+- **Muck on the road:** slip, and a bottle drops and smashes. Go back for another.
+- **Press S** still moves the Jetcar, as a hidden nod. **(to check)**
+
+## The story
+
+Shown on the title screen. **(Paul writes)**
+
+> Sleepy Hollowbay is still in bed. The cows have been up since four. The milk must get through.
+>
+> And there's only one milkman fast enough. He drives a milk float with a jet engine bolted on the back.
+
+## A round
+
+Each level is one morning's **milk round**. The sun rises as you play: finish before the town wakes up at 7 o'clock.
+
+1. **The dairy.** Dave shows the orders board. You load crates onto the Jetcar.
+2. **The road.** Drive to each house in turn, dodging traffic.
+3. **The doorstep.** Stop by the house. Grab bottles off the float and cross on foot.
+4. **Back to the float**, and on to the next house.
+5. **Back to the dairy** when you run out, or when the round is done.
+
+### Loading: the big decision
+
+- Too few bottles: you must drive back to the dairy for more. That costs time.
+- Too many: the Jetcar is heavier. Slower to boost, longer to stop, and a crash smashes more.
+- The orders board shows the total wanted. Some houses add to their order with a note on the step. **(to check)**
+
+### Driving
+
+- A road three lanes wide, scrolling sideways (like the original's road). **(to check: or top-down)**
+- **Traffic:** cars, a bus, tractors, a learner driver, a paper boy on a bike, cows crossing.
+- **Jet boost:** a burst of speed with flames. It heats the engine; overheat and it splutters for a few seconds.
+- **Crash:** you spin, lose time, and some bottles smash.
+- A house sign appears ahead. Stop in the lay-by beside it. Overshoot, and you reverse (slowly, beeping).
+
+### The doorstep run
+
+The heart of the game. One screen: the float at the bottom, the house at the top, the road between.
+
+- **A tilted 3/4 view** (Paul's choice, 9 Dec 2026): isometric, so the house fronts, cars and the milkman show their sides as well as their tops. The road runs corner to corner.
+
+- **Take bottles off the float:** up to 6 at once. Each one makes you slower. **(to check: the numbers)**
+- **Cross the road**, Frogger-style. Lanes of traffic, each its own speed.
+- **The garden path:** hazards before the door.
+- **Put the bottles on the step.** The house's number counts down.
+- **Come back to the float** to finish the house.
+
+So: carry lots and be slow, or carry few and make more trips. The same choice as loading, in small.
+
+### Hazards on foot
+
+Paul, 9 Dec 2026: the town fights back.
+
+| Hazard | Does |
+|---|---|
+| Cars, vans, bikes | Knock you down: drop everything, start from the float |
+| Muck | **Hidden**: you can't see it. You only find it when you slip, and drop a bottle |
+| Dogs | Wake up and come after you. If one catches you, you drop a bottle |
+| Cats | Scratch you if you get close. You flinch and drop a bottle |
+| Birds | Swoop down at you from the rooftops and lamp posts |
+| Kids | Throw things at you from gardens and windows |
+| Garden gnome | Just in the way. Always the same smug face |
+
+**(to check: what each costs, and which are in level 1)**
+
+## Hyper Dairy, the rival
+
+The worst thing that can happen on your round.
+
+- **Hyper Dairy** is a rival milkman. He tries to steal your customers.
+- Now and then he turns up at a house on your round. **(to check: how often)**
+- If he does, you have a **street fighter style fight** on the pavement.
+- **Milk-themed moves** (Paul's choice, 9 Dec 2026): a crate swing, a bottle spin, and a gold top special. Silly but fierce. **(to check: the full move list)**
+- Win, and you keep the customer. Lose, and he takes them. **(to check)**
+- **(Paul writes: his look, his float and his lines)**
+
+## Scoring
+
+- Each bottle on a step: 100.
+- A house done with no smashes: 500 bonus.
+- **Tips:** some houses leave a coin under the empty bottle. Grab it on the way back.
+- **Time bonus:** minutes left before 7 o'clock.
+- **Gold top:** a rare order. Worth double, and Dave is very proud of you.
+
+## Rounds
+
+Seven to start, one for each day of the week. More later.
+
+| Round | Where | New thing |
+|---|---|---|
+| Monday | Hollowbay village | Two houses. Learn the ropes |
+| Tuesday | The high street | Buses, and the paper boy |
+| Wednesday | Farm lanes | Tractors, cows, cow pats |
+| Thursday | The seafront | Seagulls steal bottles; wet sand |
+| Friday | The new estate | Dogs, gnomes, sprinklers |
+| Saturday | Fog | You see the traffic late |
+| Sunday | Everywhere | Gold tops, and the big finish |
+
+**(to check: all of it)**
+
+## The Jetcar
+
+- An old electric milk float, with a jet engine bolted on the back. Chrome, flames, a racing stripe.
+- **Upgrades** between rounds, bought with tips: bigger engine, better brakes, a crate that doesn't smash, a horn that scares cats. **(to check: a nice-to-have)**
+
+## Characters
+
+- **You.** The milkman, with the name you typed. Flat cap, white coat, very fast legs.
+- **Dave.** The dairy boss. Moustache, clipboard. Proud of the Jetcar, which he built in his shed. **(Paul writes: his lines)**
+- **Hyper Dairy.** Your rival milkman (above).
+- **The customers.** A face in the window of each house, cross if you're slow, happy if you're quick.
+
+## The title screen
+
+Big, loud, 80s.
+
+- A dawn sky in pinks and oranges, with a sun rising behind the hills. A grid road running to the horizon.
+- **JETCAR** in chrome letters, with a flame trail.
+- The Jetcar roars across, flames out the back, and the logo lands with a flash and a splash of milk.
+- Press Space to start. Then Dave asks your name.
+
+## The look
+
+Paul, 9 Dec 2026: retro cool, not kiddy. Draft 1's flat cartoon look is out.
+
+- **Isometric**, in the spirit of the old isometric RPGs of the late 90s. Our own art: no characters, logos or names from any real game.
+- **An atomic-age town at dawn.** 1950s bungalows, picket fences, finned cars, atomic street lamps. A British twist: red pillar boxes, a milk float.
+- **Gritty:** cracked tarmac, faded paint, rust streaks, grime, long dawn shadows, morning mist, warm window light.
+- **The Jetcar:** a chrome milk float with a glowing jet turbine on the back, tail fins and a roof beacon.
+- **The dashboard** along the bottom: riveted metal, green CRT screens with scanlines, a LOAD dial, a clock racing to 7:00, a JET HEAT bar, the crates left on the float.
+- Mock-up: `docs/designs/jetcar-doorstep.png`. **(to check)**
+
+## Screen and art
+
+The same as Rex Rocket:
+
+- Laid out at **320 by 200** game units, filling the window at any size.
+- **Smooth SVG art**, drawn by Ink at the window's scale, on the GPU where there is one.
+- Text in **Ada.64**.
+- A missing or broken picture shows the "bad file" screen, never crashes.
+
+## Sound
+
+Through **Music Shop**, as standard MIDI files (no note tables).
+
+- **Title theme:** synthwave, driving and big. **(to check: the style)**
+- **A tune for driving**, and a tighter, bouncier one for the doorstep run.
+- **Each day** gets its own driving tune in time.
+- **Effects:** jet boost, the engine spluttering, horn, the reverse beep, bottles clinking (more bottles, more clink), a bottle smashing, slipping, a dog barking, the milk splash.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| Up / Down (or W / S) | Change lane; on foot, walk up and down |
+| Left / Right (or A / D) | Slow down and speed up; on foot, walk sideways |
+| Space | Jet boost; on foot, grab a bottle or put one down |
+| P | Pause |
+| M | Music on or off |
+
+**(to check)**
+
+## Levels
+
+Text files in the package (`Rounds/1.txt` and on), editable in GS Edit, like Rex Rocket's levels. Each has the road (traffic, houses, muck) and each house's doorstep screen. Format to decide at build time.
+
+## Build order
+
+So each piece can be played before the next:
+
+1. **The doorstep run.** One house, one road, bottles that slow you, muck that drops one. The core of the game.
+2. **Driving**, between two houses.
+3. **The dairy:** Dave, your name, the orders, loading.
+3b. **The fight** with Hyper Dairy. **(to check: where it goes in the order)**
+4. **A full round** and scoring.
+5. **The title screen** and music.
+6. More rounds and hazards.
+7. Upgrades.
+
+## Not in this version
+
+- High scores saved
+- Two players
+- Mouse controls

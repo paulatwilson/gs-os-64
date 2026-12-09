@@ -31,6 +31,13 @@ void gs_exit(int code)
         ;
 }
 
+void gs_give_up(const char *reason)
+{
+    call(GS_CALL_GIVE_UP, (u64)reason, strlen(reason), 0);
+    for (;;)
+        ;
+}
+
 int  gs_spawn(const char *path, int argc, char **argv)
 {
     return (int)call(GS_CALL_SPAWN, (u64)path, (u64)argc, (u64)argv);

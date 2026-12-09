@@ -4,7 +4,7 @@
  * one pushes out the oldest. Lines come from three places:
  *   - kprintf: every start-up line and warning, colour codes taken out
  *   - programs, through GS_LOG_WRITE (gs_log in libgs)
- *   - the exception handler, when a program crashes
+ *   - programs that stop: crashed, or given up with a reason (GS_CALL_GIVE_UP)
  * Nothing here writes files: logkeeper (System/Startup) reads the ring
  * and keeps System/Logs/System Log.
  *
@@ -175,12 +175,88 @@ static void sink_fmt(struct sink *s, const char *fmt, ...)
     va_end(ap);
 }
 
-void log_program_crash(int task, const char *name, const char *why, u64 far, u64 elr)
+/* ---- Programs that stop (gs_api.h, "Programs that stop") ----
+ *
+ * The newest GS_STOP_KEPT reports, each a struct gs_stop_report and its
+ * text, built by the exception handler (program_stopped) in the place the
+ * next one goes. logkeeper and login ask to be rung when one is added. */
+
+#define STOP_WATCHERS 4
+
+static struct {
+    struct gs_stop_report head;
+    char text[GS_STOP_TEXT_MAX];
+} stops[GS_STOP_KEPT];
+static u64 stop_next = 1;
+static struct { int task; u32 bell; } stop_watchers[STOP_WATCHERS];
+
+char *log_stop_text(usize *room)
 {
-    char text[160];
-    struct sink s = { text, sizeof(text), 0 };
-    sink_fmt(&s, "%s stopped: %s (address %lx, at %lx)", name, why, far, elr);
-    log_add(GS_LOG_CRASHED, GS_LOG_KERNEL, task, name, text, s.n);
+    *room = sizeof(stops[0].text);
+    return stops[(stop_next - 1) % GS_STOP_KEPT].text;
+}
+
+void log_stop_add(const struct gs_stop_report *head, usize length)
+{
+    struct gs_stop_report *h = &stops[(stop_next - 1) % GS_STOP_KEPT].head;
+    *h = *head;
+    h->number = stop_next++;
+    h->time = hal_rtc_seconds();
+    h->length = (u32)(length < GS_STOP_TEXT_MAX ? length : GS_STOP_TEXT_MAX);
+    char line[GS_LOG_TEXT_MAX];
+    struct sink s = { line, sizeof(line), 0 };
+    sink_fmt(&s, "%s stopped: %s", h->program, h->reason);
+    log_add(GS_LOG_CRASHED, GS_LOG_KERNEL, h->task, h->program, line, s.n);
+    for (int i = 0; i < STOP_WATCHERS; i++)
+        if (stop_watchers[i].bell)
+            task_ring(stop_watchers[i].task, stop_watchers[i].bell);
+}
+
+/* The kept report numbered `from` or the next after it. */
+static i64 stops_read(struct process *p, u64 buf, u64 size, u64 from)
+{
+    u64 irq = irq_save();
+    int best = -1;
+    for (int i = 0; i < GS_STOP_KEPT; i++) {
+        u64 n = stops[i].head.number;
+        if (n && n >= from && (best < 0 || n < stops[best].head.number))
+            best = i;
+    }
+    irq_restore(irq);
+    if (best < 0)
+        return 0;
+    u64 n = sizeof(stops[best].head) + stops[best].head.length;
+    if (n > size)
+        n = size;
+    if (copy_to_user(p, buf, &stops[best], n))
+        return GS_ERR_BAD_ADDRESS;
+    return (i64)n;
+}
+
+/* Ring this task's bell when a program stops; -1 stops. */
+static i64 stops_bell(struct task *t, i64 bell)
+{
+    if (bell > 31)
+        return GS_ERR_BAD_CALL;
+    u64 irq = irq_save();                 /* task_find, and the list, with interrupts off */
+    int free_at = -1;
+    for (int i = 0; i < STOP_WATCHERS; i++) {
+        if (stop_watchers[i].bell && stop_watchers[i].task == t->id) {
+            stop_watchers[i].bell = 0;
+            free_at = i;
+        } else if (free_at < 0 && (!stop_watchers[i].bell || !task_find(stop_watchers[i].task))) {
+            free_at = i;                  /* empty, or its task has ended */
+        }
+    }
+    i64 r = GS_OK;
+    if (bell >= 0 && free_at < 0) {
+        r = GS_ERR_TOO_MANY;
+    } else if (bell >= 0) {
+        stop_watchers[free_at].task = t->id;
+        stop_watchers[free_at].bell = GS_BELL(bell);
+    }
+    irq_restore(irq);
+    return r;
 }
 
 /* One line as System/Logs/System Log has it (docs/system-log-spec.md):
@@ -294,13 +370,8 @@ static i64 crash_take(void)
 
 /* ---- GS_CALL_LOG ---- */
 
-static i64 log_write(struct process *p, u64 text_u, u64 len, u64 kind)
+usize log_clean(char *text, usize len)
 {
-    char text[GS_LOG_TEXT_MAX];
-    if (len > sizeof(text))
-        len = sizeof(text);
-    if (copy_from_user(p, text, text_u, len))
-        return GS_ERR_BAD_ADDRESS;
     usize n = 0;
     for (usize i = 0; i < len; i++) {
         u8 c = (u8)text[i];
@@ -314,6 +385,17 @@ static i64 log_write(struct process *p, u64 text_u, u64 len, u64 kind)
     }
     while (n && text[n - 1] == ' ')
         n--;
+    return n;
+}
+
+static i64 log_write(struct process *p, u64 text_u, u64 len, u64 kind)
+{
+    char text[GS_LOG_TEXT_MAX];
+    if (len > sizeof(text))
+        len = sizeof(text);
+    if (copy_from_user(p, text, text_u, len))
+        return GS_ERR_BAD_ADDRESS;
+    usize n = log_clean(text, len);
     if (!n)
         return GS_OK;
     struct task *t = task_current();
@@ -397,6 +479,14 @@ i64 log_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
         if (!is_system(p))
             return GS_ERR_DENIED;
         return crash_take();
+    case GS_LOG_STOPS:
+        if (!is_system(p))
+            return GS_ERR_DENIED;
+        return stops_read(p, a1, a2, a3);
+    case GS_LOG_STOPS_BELL:
+        if (!is_system(p))
+            return GS_ERR_DENIED;
+        return stops_bell(task_current(), (i64)a1);
     case GS_LOG_CRASH_TEST:
         if (!is_system(p))
             return GS_ERR_DENIED;

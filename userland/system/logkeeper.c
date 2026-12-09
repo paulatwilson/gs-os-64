@@ -8,6 +8,9 @@
  *     saved as "Crash Log <date> <time>", named in the hidden list of
  *     ones no one has looked at yet (Unseen), and then taken, so it's
  *     only saved once.
+ *   - A program that stops (crashed, or gave up: gs_give_up) leaves a
+ *     report in the kernel: each is saved as "Crash Log <date> <time>
+ *     <program>" as soon as it comes (the kernel rings a bell).
  *   - Every 2 seconds it takes any new lines from the kernel's ring and,
  *     if there were any, saves the file again. A file can't be added to
  *     in GS/OS (a save replaces it, safely), so the file is kept in
@@ -71,18 +74,32 @@ static int save(const char *path)
     return w < 0 ? (int)w : err;
 }
 
-static void date_text(u64 secs, char *out, usize max, bool for_name)
+static void date_text(u64 secs, char *out, usize max)
 {
     static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
     struct date_time d;
     date_from_seconds(secs, &d);
-    if (for_name)       /* sorts by date in a list; no colons, which other systems refuse */
-        snprintf(out, max, "%d-%02d-%02d %02d.%02d.%02d", d.year, d.month, d.day,
-                 d.hour, d.minute, d.second);
-    else
-        snprintf(out, max, "%d %s %d, %02d:%02d:%02d", d.day, months[d.month - 1], d.year,
-                 d.hour, d.minute, d.second);
+    snprintf(out, max, "%d %s %d, %02d:%02d:%02d", d.day, months[d.month - 1], d.year,
+             d.hour, d.minute, d.second);
+}
+
+/* A crash report saved as `name` in System/Logs: its top line, then its
+ * text. Logged if it can't be. */
+static bool save_report(const char *name, const char *top, usize top_len, const void *body, usize body_len)
+{
+    char path[512];
+    gs_log_path(name, path, sizeof(path));
+    int fd = gs_open(path, GS_OPEN_WRITE, "TXT");
+    int err = fd;
+    if (fd >= 0) {
+        gs_write(fd, top, top_len);
+        gs_write(fd, body, body_len);
+        err = gs_close(fd);
+    }
+    if (err < 0)
+        gs_log_warning("Couldn't save the crash report as %s: %s", name, gs_error_text(err));
+    return err >= 0;
 }
 
 /* When this start-up began, in seconds since 1970, from a header line. */
@@ -172,32 +189,20 @@ static void save_crash(void)
     if (n <= (i64)sizeof(struct gsfs_crash_head))
         return;
     const struct gsfs_crash_head *h = (const void *)buf;
-    char when[40], stamp[40], name[96], path[512];
-    date_text(h->time, when, sizeof(when), false);
-    date_text(h->time, stamp, sizeof(stamp), true);
-    snprintf(name, sizeof(name), "%s %s", GS_LOG_CRASH_NAME, stamp);
-    gs_log_path(name, path, sizeof(path));
-
+    char when[40], name[96];
+    date_text(h->time, when, sizeof(when));
+    gs_log_crash_name(h->time, NULL, name, sizeof(name));
     char top[200];
     int t = snprintf(top, sizeof(top), "# GS/OS 64 crash report: it stopped on %s, after %lu.%03lu seconds running\n\n",
                      when, (unsigned long)(h->uptime_ms / 1000), (unsigned long)(h->uptime_ms % 1000));
-    int fd = gs_open(path, GS_OPEN_WRITE, "TXT");
-    if (fd < 0) {
-        gs_log_warning("Couldn't save the crash report as %s: %s", name, gs_error_text(fd));
-        return;
-    }
-    gs_write(fd, top, (u64)t);
     usize body = (usize)n - sizeof(*h);
     if (body > h->length)
         body = h->length;
-    gs_write(fd, buf + sizeof(*h), body);
-    int err = gs_close(fd);
-    if (err) {
-        gs_log_warning("Couldn't save the crash report as %s: %s", name, gs_error_text(err));
+    if (!save_report(name, top, (usize)t, buf + sizeof(*h), body))
         return;
-    }
 
     /* Into the list of ones no admin has looked at yet. */
+    int fd;
     char unseen[512], list[4096];
     gs_log_path(GS_LOG_UNSEEN, unseen, sizeof(unseen));
     i64 have = read_file(unseen, list, sizeof(list) - 100);
@@ -216,6 +221,27 @@ static void save_crash(void)
     gs_log_warning("GS/OS 64 stopped last time (%s). Its report is in System/Logs/%s", when, name);
 }
 
+/* Programs that stopped since the last look: each report saved, once. */
+static u64 next_stop = 1;
+
+static void save_stops(void)
+{
+    static u8 buf[sizeof(struct gs_stop_report) + GS_STOP_TEXT_MAX];
+    i64 n;
+    while ((n = gs_log_stops(buf, sizeof(buf), next_stop)) > (i64)sizeof(struct gs_stop_report)) {
+        const struct gs_stop_report *h = (const void *)buf;
+        next_stop = h->number + 1;
+        char when[40], name[96], top[200];
+        date_text(h->time, when, sizeof(when));
+        gs_log_crash_name(h->time, h->program, name, sizeof(name));
+        int t = snprintf(top, sizeof(top), "# GS/OS 64 crash report: %s stopped on %s\n\n", h->program, when);
+        usize body = (usize)n - sizeof(*h);
+        save_report(name, top, (usize)t, buf + sizeof(*h), body < h->length ? body : h->length);
+    }
+}
+
+#define BELL_STOPS 0
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -231,7 +257,7 @@ int main(int argc, char **argv)
     if (!same) {
         rotate();
         char when[40], head[160];
-        date_text(started, when, sizeof(when), false);
+        date_text(started, when, sizeof(when));
         int n = snprintf(head, sizeof(head), "%s%s (%lu)\n", GS_LOG_HEADER, when, (unsigned long)started);
         len = 0;
         add(head, (usize)n);
@@ -239,6 +265,7 @@ int main(int argc, char **argv)
     }
 
     save_crash();
+    gs_log_stops_bell(BELL_STOPS);
 
     static u8 buf[16 * 1024];
     char line[GS_LOG_TEXT_MAX + 64];
@@ -262,12 +289,13 @@ int main(int argc, char **argv)
                 at += r->size;
             }
         }
+        save_stops();
         same = false;           /* from here on everything is new */
         if (dirty) {
             trim();
             if (save(path) == GS_OK)
                 dirty = false;
         }
-        gs_sleep(EVERY_MS);
+        gs_bell_wait(GS_BELL(BELL_STOPS), EVERY_MS);    /* a program that stops: at once */
     }
 }

@@ -33,7 +33,7 @@ The crash report was two lines on the Mac terminal and was lost when QEMU closed
 
 - A ring of 64 KB of `struct gs_log_line` records; a new line pushes out the oldest. Each has a number that only goes up, the time since start-up (ms), where it came from (`kernel`, or the task's id and name), a kind (ordinary, warning, crashed) and the text (up to 400 bytes).
 - `kprintf` hands every character to `log_kernel_putc` as well (`kernel/lib/kprintf.c`), so every start-up line goes in with no changes elsewhere. Colour codes are taken out and the indent trimmed; a line coloured red, yellow or orange counts as a warning. The boot loader shares `kprintf.c` and has a weak, empty stand-in.
-- App crashes: `sync_handler` (`kernel/arch/aarch64/exceptions.c`) calls `log_program_crash` beside the line it already prints: "logdump stopped: bad memory access (address 8, at 100000154)".
+- App crashes: `sync_handler` (`kernel/arch/aarch64/exceptions.c`) prints "logdump stopped: bad memory access (address 8, at 100000154)" and, since 9 Dec 2026, hands it to `program_stopped`, which logs the same words and keeps a report (see "Programs that stop").
 
 ### For programs: `GS_CALL_LOG` (52)
 
@@ -44,6 +44,8 @@ The crash report was two lines on the Mac terminal and was lost when QEMU closed
 | `GS_LOG_CRASH (buffer, size)` | system, or admin with admin on | the crash report waiting from last time |
 | `GS_LOG_TAKE ()` | system | the report is saved: clear its mark |
 | `GS_LOG_CRASH_TEST ()` | system | stop the kernel on purpose (a real data abort in EL1) |
+| `GS_LOG_STOPS (buffer, size, from)` | system | the next report of a program that stopped (9 Dec 2026) |
+| `GS_LOG_STOPS_BELL (bell)` | system | ring my bell when a program stops; -1 to stop (9 Dec 2026) |
 
 libgs (`userland/lib/log.c`, in `gs.h`): `gs_log`, `gs_log_warning`, `gs_log_line`, `gs_log_printf(kind, fmt, ...)` (prints exactly as `printf` and logs the same line with colours, spaces and a leading `[name] ` taken out), `gs_log_read`, `gs_log_crash`, `gs_log_take`, `gs_log_crash_test`. `systemlog.h` (`userland/lib/systemlog.c`) turns records into the file's lines and back.
 
@@ -90,6 +92,20 @@ A TXT file. The first line says when this start-up began (the number in brackets
 - **Copy** (^C) puts the picked lines on the Scrap, as TXT in the file's layout. Shift with the arrows picks several (Toolbox change, choice 9); Select All (^A).
 - **Access:** without admin on, it says "The system log can only be read by admins, with admin turned on. In a shell, type: addo log", and ends.
 - **Crash alert:** if `Unseen` lists a report, the app opens on the newest, which takes it off the list.
+
+## Programs that stop (9 Dec 2026)
+
+Paul's choices: a program opened on the desktop that stops is named in a Stop alert, by the system, for any program (A); a stop is a crash, or a program giving up with its reason, never just an error code (A); each stop leaves a crash report file (A); the alert has Show Report for admins (A).
+
+- **What counts:** a crash (the kernel ends the program), or `gs_give_up("reason")` (libgs; `GS_CALL_GIVE_UP`, 55). A command that only fails (`exit 1`) hasn't stopped. Tinker's stops give up, with `out of memory (line 38 of Points)` as the reason. (`gs_stop` was taken: it stops another task.)
+- **The kernel** (`program_stopped` in `kernel/arch/aarch64/exceptions.c`) builds one report for both: who (program, person, task), why, the registers, the call chain (read from the program's own memory) and the last lines of the log; it logs a `!!` line, `Points stopped: out of memory (line 38 of Points)`. It keeps the newest `GS_STOP_KEPT` (4) in memory (`log_stop_add` in `log.c`), each `struct gs_stop_report` (`gs_api.h`) and up to 12 KB of text. The kernel's own report shares the register, call-chain and log-tail code (`report_registers`, `report_chain`, `report_tail`).
+- **Reading them** (system only): `GS_LOG_STOPS` (`gs_log_stops`), the next report from a number on; `GS_LOG_STOPS_BELL` (`gs_log_stops_bell`), a bell rung when one is added (up to 4 programs listen).
+- **logkeeper** saves each at once (it waits on the bell, or 2 seconds for new lines) as `System/Logs/Crash Log 2026-12-09 14.46.56 Boom` (`gs_log_crash_name` in `systemlog.c`, shared). These don't go in `Unseen`: that list stays for the kernel's own stops, which login notes.
+- **login**, during a session with a screen, listens too. For each new report of a program the person opened on the desktop, it starts **`System/stopnote`** as them, on the desktop: a Stop alert, `Boom stopped: divided by zero (line 6 of Boom)`. Someone in the admin group gets **Show Report** and OK; Show Report opens Log Viewer on that report (found by name with `gs_names_find`; Log Viewer asks for the password itself, as reading the logs needs admin on). Anyone else gets OK.
+- **Log Viewer** opens on a report given as its argument or handed to its running copy (`TB_EVENT_OPEN`). Its Crash Logs list shows When and What stopped (`GS/OS 64` for the kernel's own).
+- **In text** nothing changes on screen: a crash still prints its red line; Tinker still prints `Points, line 12: stopped: ...` (so every `.expected` is unchanged), and now leaves a report too.
+- Tested in QEMU (9 Dec 2026): `Boom` (a Tinker window whose button divides by zero) opened on the desktop gave the alert; Show Report, then the password, opened the report. `Points` with a release taken out on purpose stopped with the alert `Points stopped: out of memory (line 38 of Points)` on screen (before, the window just went). A C program reading address 8: the red line in text, and the alert with `open`. The reports were in `System/Logs`. `make test-tinker` passes.
+- *Claude's, for Paul to check:* program crash reports are never pruned, so `System/Logs` grows; `gs_give_up` prints nothing itself (a program says its words first); the alert shows for the person's own programs only, and only those started during this session.
 
 ## Testing (7 Dec 2026, in the cloud workspace)
 

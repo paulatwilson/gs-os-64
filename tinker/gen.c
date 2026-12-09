@@ -185,7 +185,8 @@ static bool may_be_none(struct tk_type *t)
 }
 
 /* What a value of type t is underneath. A choice of texts ("text" |
- * "desktop") is a string, like each text in it. */
+ * "desktop") is a string, like each text in it; a choice of types made
+ * in C (Button | Label) is a pointer C made, like each of them. */
 /* int | none, float | none, bool | none: kept in a box (T_BOXED). */
 static bool boxed_kind(struct tk_type *t)
 {
@@ -211,12 +212,13 @@ static enum tk_type_kind kind(struct tk_type *t)
     t = solid(t);
     if (t->kind != T_UNION || !t->count)
         return t->kind;
+    bool texts = true, handles = true;
     for (usize i = 0; i < t->count; i++) {
         enum tk_type_kind k = kind(t->items[i]);
-        if (k != T_TEXT && k != T_NONE)
-            return T_UNION;
+        texts = texts && (k == T_TEXT || k == T_NONE);
+        handles = handles && k == T_HANDLE;
     }
-    return T_TEXT;
+    return texts ? T_TEXT : handles ? T_HANDLE : T_UNION;
 }
 
 static enum tk_type_kind kind_of(const struct tk_node *n)

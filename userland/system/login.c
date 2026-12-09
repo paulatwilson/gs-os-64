@@ -34,6 +34,7 @@ static bool safe_mode;                /* no login screen, no session on the scre
 /* Bells: login sleeps until a key comes on serial or a letter comes. */
 #define BELL_KEY 0
 #define BELL_BOX 1
+#define BELL_STOPS 2          /* a program stopped (gs_log_stops_bell) */
 
 static struct account accounts[MAX_ACCOUNTS];
 
@@ -795,6 +796,42 @@ static void show_about(const char *root, struct gs_identity *who, const char *ap
         printf(C_RED "  Couldn't show About GS/OS 64: %s" C_RESET "\n", gs_error_text(about));
 }
 
+/* ---- Programs that stop (docs/system-log-spec.md, "Programs that stop") ----
+ * A program the person opened on the desktop that stops (it crashed, or
+ * gave up: gs_give_up) is named in a Stop alert, by System/stopnote, as
+ * them and on the desktop (Paul's choice A, 9 Dec 2026). Stops from before
+ * the session, or someone else's, aren't shown. */
+static u64 next_stop;
+
+/* The number after the newest report kept: where this session starts. */
+static void stops_from_now(void)
+{
+    static struct gs_stop_report h;
+    next_stop = 1;
+    while (gs_log_stops(&h, sizeof(h), next_stop) >= (i64)sizeof(h))
+        next_stop = h.number + 1;
+}
+
+static void tell_stops(const struct account *a, const char *root, struct gs_identity *who)
+{
+    static struct gs_stop_report h;
+    while (gs_log_stops(&h, sizeof(h), next_stop) >= (i64)sizeof(h)) {
+        next_stop = h.number + 1;
+        if (!h.desktop || !gs_id_same(&h.uid, &a->uid))
+            continue;
+        char path[400], report[96];
+        path_join(path, sizeof(path), root, "System/stopnote");
+        gs_log_crash_name(h.time, h.program, report, sizeof(report));
+        char *args[] = { "stopnote", h.program, h.reason, report, NULL };
+        u32 was = who->console;
+        who->console = GS_CONSOLE_DESKTOP;
+        int id = gs_spawn_as(path, 4, args, who);
+        who->console = was;
+        if (id < 0)
+            gs_log_warning("Couldn't say that %s stopped: %s", h.program, gs_error_text(id));
+    }
+}
+
 static bool session_letters(const struct account *a, const char *root, struct gs_identity *who)
 {
     struct gs_message m;
@@ -1029,8 +1066,12 @@ static void session(struct account *a, int index, int count, const char *mode_no
     gs_clear_screen();
 
     bool logout = false;
+    stops_from_now();
+    if (screen_on)
+        gs_log_stops_bell(BELL_STOPS);
     for (;;) {
-        gs_sleep(100);
+        if (gs_bell_wait(GS_BELL(BELL_STOPS), 100))
+            tell_stops(a, root, &who);
 
         /* New shells asked for (newshell, Ctrl-E, the task menu, GS Term
          * from Apps). On the desktop GS/Term shows each: in the window
@@ -1089,6 +1130,8 @@ static void session(struct account *a, int index, int count, const char *mode_no
             gs_serial_loud();
         }
     }
+
+    gs_log_stops_bell(-1);
 
     /* Close the rest; the system console comes back to the front. A
      * window ends by itself once its console has closed. */

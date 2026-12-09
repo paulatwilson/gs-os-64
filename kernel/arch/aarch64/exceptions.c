@@ -69,6 +69,63 @@ static bool frame_ok(const struct task *t, u64 addr)
     return addr >= RAM_BASE && addr + 16 <= RAM_BASE + (u64)pmm_total_pages() * 4096;
 }
 
+/* The registers, as both reports show them. */
+static void report_registers(struct report *r, const struct frame *f)
+{
+    report(r, "Registers\n");
+    for (int i = 0; i < 31; i += 2) {
+        if (i + 1 < 31)
+            report(r, "  x%-2d %016lx   x%-2d %016lx\n", i, f->x[i], i + 1, f->x[i + 1]);
+        else
+            report(r, "  x%-2d %016lx\n", i, f->x[i]);
+    }
+}
+
+/* The call chain: each function keeps its caller's frame pointer and
+ * return address in a frame record, x29 pointing at the newest. `read`
+ * fetches the record at an address (16 bytes), or says it can't. */
+static void report_chain(struct report *r, const struct frame *f,
+                         bool (*read)(const struct task *t, u64 at, u64 record[2]), const struct task *t)
+{
+    report(r, "\nCall chain (newest first)\n  %016lx\n", f->elr);
+    u64 fp = f->x[29], rec[2];
+    for (int depth = 0; depth < 32 && read(t, fp, rec); depth++) {
+        u64 next = rec[0], lr = rec[1];
+        if (!lr)
+            break;
+        report(r, "  %016lx\n", lr - 4);     /* the call, not the return */
+        if (next <= fp)
+            break;                           /* stacks grow down: callers are higher */
+        fp = next;
+    }
+}
+
+/* The last lines of the log, in whatever room is left. */
+static void report_tail(struct report *r)
+{
+    report(r, "\nThe last lines of the log\n");
+    usize tail = 8 * 1024;
+    if (r->room - r->n < tail)
+        tail = r->room - r->n;
+    r->n += log_tail_text(r->p + r->n, tail);
+}
+
+/* The kernel's own frame records, in its stacks. */
+static bool kernel_record(const struct task *t, u64 at, u64 record[2])
+{
+    if (!frame_ok(t, at))
+        return false;
+    record[0] = ((u64 *)at)[0];
+    record[1] = ((u64 *)at)[1];
+    return true;
+}
+
+/* A program's frame records, in its own memory. */
+static bool program_record(const struct task *t, u64 at, u64 record[2])
+{
+    return !(at & 7) && copy_from_user(t->proc, record, at, 16) == GS_OK;
+}
+
 /* Build the report and write it to the crash area with the polled disk
  * driver. Interrupts are off and stay off: nothing here waits for them. */
 static void save_report(const char *what, struct frame *f, u64 esr, u64 far)
@@ -90,39 +147,65 @@ static void save_report(const char *what, struct frame *f, u64 esr, u64 far)
     if (t)
         report(&r, "Task  %d, %s\n", t->id, t->name);
     report(&r, "Up    %lu.%03lu seconds\n\n", timer_ms() / 1000, timer_ms() % 1000);
-
-    report(&r, "Registers\n");
-    for (int i = 0; i < 31; i += 2) {
-        if (i + 1 < 31)
-            report(&r, "  x%-2d %016lx   x%-2d %016lx\n", i, f->x[i], i + 1, f->x[i + 1]);
-        else
-            report(&r, "  x%-2d %016lx\n", i, f->x[i]);
-    }
-
-    /* The call chain: each function keeps its caller's frame pointer and
-     * return address in a frame record, x29 pointing at the newest. */
-    report(&r, "\nCall chain (newest first)\n  %016lx\n", f->elr);
-    u64 fp = f->x[29];
-    for (int depth = 0; depth < 32 && frame_ok(t, fp); depth++) {
-        u64 next = ((u64 *)fp)[0], lr = ((u64 *)fp)[1];
-        if (!lr)
-            break;
-        report(&r, "  %016lx\n", lr - 4);     /* the call, not the return */
-        if (next <= fp)
-            break;                           /* stacks grow down: callers are higher */
-        fp = next;
-    }
-
-    report(&r, "\nThe last lines of the log\n");
-    usize tail = 8 * 1024;
-    if (r.room - r.n < tail)
-        tail = r.room - r.n;
-    r.n += log_tail_text(r.p + r.n, tail);
+    report_registers(&r, f);
+    report_chain(&r, f, kernel_record, t);
+    report_tail(&r);
 
     if (log_crash_save(r.n) == 0)
         kprintf("The report is saved; the next start-up puts it in System/Logs.\n");
     else
         kprintf("The report couldn't be saved (no crash area on this disk: run make).\n");
+}
+
+/* A program stopped: it crashed (`crashed`, with the fault's ESR and
+ * FAR), or gave up with a reason of its own (GS_CALL_GIVE_UP). Its report is
+ * kept (log_stop_add), and it ends, its half-saves thrown away.
+ * Interrupts are off. */
+static struct frame *program_stopped(struct frame *f, const char *reason, bool crashed, u64 esr, u64 far)
+{
+    struct task *t = task_current();
+    struct process *p = t->proc;
+    struct gs_stop_report h;
+    memset(&h, 0, sizeof(h));
+    h.task = t->id;
+    h.uid = p->real_uid;
+    h.desktop = p->console == GS_CONSOLE_DESKTOP;
+    h.crashed = crashed;
+    strlcpy(h.program, t->name, sizeof(h.program));
+    strlcpy(h.person, p->user_name, sizeof(h.person));
+    strlcpy(h.reason, reason, sizeof(h.reason));
+
+    usize room;
+    struct report r;
+    r.p = log_stop_text(&room);
+    r.room = room;
+    r.n = 0;
+    report(&r, "%s stopped: %s\n\n", h.program, h.reason);
+    report(&r, "Person  %s\n", h.person);
+    report(&r, "Task    %d\n", t->id);
+    report(&r, "Up      %lu.%03lu seconds\n", timer_ms() / 1000, timer_ms() % 1000);
+    if (crashed) {
+        report(&r, "ESR     %016lx  (class %lx)\n", esr, (esr >> 26) & 0x3f);
+        report(&r, "FAR     %016lx  the address it touched\n", far);
+    }
+    report(&r, "ELR     %016lx  where it %s\n", f->elr, crashed ? "stopped" : "asked to stop");
+    report(&r, "SP      %016lx\n\n", f->sp_el0);
+    report_registers(&r, f);
+    report_chain(&r, f, program_record, t);
+    report_tail(&r);
+    log_stop_add(&h, r.n);
+    return process_abandon(f, -1);
+}
+
+/* GS_CALL_GIVE_UP (reason, length): the calling program gives up. */
+struct frame *program_give_up(struct frame *f)
+{
+    char reason[GS_LOG_TEXT_MAX];
+    u64 len = f->x[1] < sizeof(reason) - 1 ? f->x[1] : sizeof(reason) - 1;
+    if (copy_from_user(task_current()->proc, reason, f->x[0], len))
+        len = 0;
+    reason[log_clean(reason, len)] = '\0';
+    return program_stopped(f, reason[0] ? reason : "it gave up", false, 0, 0);
 }
 
 static void panic_frame(const char *what, struct frame *f)
@@ -149,11 +232,12 @@ struct frame *sync_handler(struct frame *f)
         u64 far = read_sysreg(far_el1);
         const char *why = (ec == 0x24 || ec == 0x20) ? "bad memory access"
                         : (ec == 0x00) ? "unknown instruction" : "unexpected exception";
-        struct task *t = task_current();
-        console_note("\n" C_RED "  %s stopped: %s (address %lx, at %lx)" C_RESET "\n",
-                     t->name, why, far, f->elr);
-        log_program_crash(t->id, t->name, why, far, f->elr);
-        return process_abandon(f, -1);   /* crashed: half-saves are thrown away */
+        char reason[GS_LOG_TEXT_MAX];
+        struct report words = { reason, sizeof(reason) - 1, 0 };
+        report(&words, "%s (address %lx, at %lx)", why, far, f->elr);
+        reason[words.n] = '\0';
+        console_note("\n" C_RED "  %s stopped: %s" C_RESET "\n", task_current()->name, reason);
+        return program_stopped(f, reason, true, esr, far);
     }
 
     if (ec == EC_SVC64)

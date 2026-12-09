@@ -341,7 +341,7 @@ $(addprefix $(TINKER_LIBS)/,$(TINKER_ARCHIVES)):
 	@for o in $^; do $(OBJCOPY) --strip-debug $$o $@-parts/$$(echo $$o | sed 's#$(BUILD)/user/##; s#/#_#g'); done
 	$(AR) rcs $@ $@-parts/*
 
-SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver endsession about
+SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver endsession about stopnote
 # The version (System/about): "major.minor" and the stage from VERSION, set
 # by hand when something big lands, then the build, the number of commits.
 # gs_version.h is written only when the version changes, so nothing else
@@ -560,6 +560,7 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/scrapserver System/Scrap SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/endsession System/endsession SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/about System/about SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/stopnote System/stopnote SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/gsterm System/gsterm SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/tidy System/Startup/tidy SYS
 	@# The system log (docs/system-log-spec.md): logkeeper keeps it in

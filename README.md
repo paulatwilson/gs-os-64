@@ -301,7 +301,9 @@ and the Toolbox for windowed programs.
   `System/Startup/logkeeper` saves them in `System/Logs/System Log`
   (this start-up and the last 3). If the kernel stops, its report is saved
   to the disk and becomes a `Crash Log` at the next start-up;
-  `make crash-log` prints it on the Mac. Read them with the **Log
+  `make crash-log` prints it on the Mac. A program that crashes or gives up
+  (`gs_give_up`) leaves a Crash Log too, and one opened on the desktop is
+  named in a Stop alert (Show Report for admins). Read them with the **Log
   Viewer** (`System/Utilities/Log Viewer`, or `log`; admins, with
   `addo log`).
 - **Tidy**: a start-up item that keeps the disk healthy when the computer
@@ -399,7 +401,9 @@ and the Toolbox for windowed programs.
   printing (`print` takes any string, number or bool), and `import { sqrt } from "Maths";` for maths (a Tinkle file
   in `/Libraries`). Windows too: `import { newWindow, newButton, onClick, run } from "Toolbox";`
   gives a window with buttons and labels, the same program in text or on the desktop, and a
-  click handler that gives back an error shows it in an alert. A program that goes wrong (overflow, dividing by zero,
+  click handler that gives back an error shows it in an alert. On the desktop,
+  `newWindowAt` and the other `...At` calls place things in points, and
+  `onResize` moves them as the window is resized. A program that goes wrong (overflow, dividing by zero,
   a decimal too big) stops with its file and line, in the system log too.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it, with `name = value`

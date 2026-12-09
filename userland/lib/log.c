@@ -107,6 +107,16 @@ int gs_log_take(void)
     return (int)call4(GS_CALL_LOG, GS_LOG_TAKE, 0, 0, 0);
 }
 
+i64 gs_log_stops(void *buffer, usize size, u64 from)
+{
+    return call4(GS_CALL_LOG, GS_LOG_STOPS, (u64)buffer, size, from);
+}
+
+int gs_log_stops_bell(int bell)
+{
+    return (int)call4(GS_CALL_LOG, GS_LOG_STOPS_BELL, (u64)(i64)bell, 0, 0);
+}
+
 int gs_log_crash_test(void)
 {
     return (int)call4(GS_CALL_LOG, GS_LOG_CRASH_TEST, 0, 0, 0);

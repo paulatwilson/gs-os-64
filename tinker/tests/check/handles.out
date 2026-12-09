@@ -3,3 +3,4 @@ handles, line 16, column 5: give empty a starting value: Gadget has no empty one
 handles, line 17, column 13: '+' works on numbers, not Gadget and int
 handles, line 18, column 15: a template shows numbers, bools and strings, not Gadget
 handles, line 19, column 12: Gadget has no field length
+handles, line 25, column 6: turn's input part: expected Gadget | Knob, not Panel

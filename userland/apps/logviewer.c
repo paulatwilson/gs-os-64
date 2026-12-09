@@ -9,8 +9,11 @@
  *     has already saved come from System/Logs/System Log, the rest from
  *     the kernel's ring.
  *   - The earlier logs: System Log.1 to .3.
- *   - Crash Logs: the reports saved when the kernel stopped. Return opens
- *     one. If there's one no admin has seen yet, the app opens on it.
+ *   - Crash Logs: the reports saved when the kernel stopped, or a program
+ *     did (docs/system-log-spec.md, "Programs that stop"). Return opens
+ *     one. If there's one of the kernel's no admin has seen yet, the app
+ *     opens on it; given a report's path (a Stop alert's Show Report) it
+ *     opens on that one.
  *   - Filter: one program, or the kernel only. Find, and Copy to the Scrap.
  * Each line shows the time since start-up, where it came from and the
  * text. Warnings (!) and crashes (!!) are marked, and coloured.
@@ -24,6 +27,7 @@
 #include "toolbox.h"
 #include "systemlog.h"
 #include "date.h"
+#include <string.h>
 
 /* ---- The lines ---- */
 
@@ -415,19 +419,26 @@ static void list_crashes(void)
         }
     tb_list_set_count(crash_list, crash_count);
     for (int i = 0; i < crash_count; i++) {
-        /* "Crash Log 2026-12-07 16.56.03" shows as "2026-12-07  16:56:03". */
-        char cells[128], when[64];
+        /* "Crash Log 2026-12-09 14.30.05 Points" shows as "2026-12-09 14:30:05"
+         * and "Points"; the kernel's own, with no name, as "GS/OS 64". */
+        char cells[160], when[64];
         strlcpy(when, crash_names[i] + strlen(GS_LOG_CRASH_NAME) + 1, sizeof(when));
+        const char *what = "GS/OS 64";
         char *space = strchr(when, ' ');
+        char *after = space ? strchr(space + 1, ' ') : NULL;
+        if (after) {
+            *after = 0;
+            what = after + 1;
+        }
         if (space && strlen(space) == 9) {
             space[3] = ':';
             space[6] = ':';
         }
-        snprintf(cells, sizeof(cells), "%s|%s", when, crash_names[i]);
+        snprintf(cells, sizeof(cells), "%s|%s", when, what);
         tb_list_set_row(crash_list, i, cells);
     }
     tb_set_info(crash_win, crash_count ? "Return opens a report" :
-                "No crash reports: GS/OS 64 hasn't stopped since this disk was made.");
+                "No crash reports: nothing has stopped since this disk was made.");
 }
 
 static void open_crashes(void)
@@ -494,6 +505,14 @@ static void open_report(const char *name)
     seen(name);
     show_only(report_win);
     tb_text_go_to_line(report, 1);
+}
+
+/* A report given by its path (a Stop alert's Show Report, through the
+ * argument or TB_EVENT_OPEN): only ever one in System/Logs, by its name. */
+static void open_report_at(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+    open_report(slash ? slash + 1 : path);
 }
 
 /* An unseen report waiting? Open on the newest. */
@@ -719,7 +738,7 @@ static void make_windows(void)
     static const int cwidths[] = { 24, 0 };
     crash_win = tb_new_window("Crash Logs", 0, 0, TB_WINDOW_CLOSE);
     tb_set_key_bar(crash_win, "Return Open  Esc Back  ^B This Boot  ^Q Quit");
-    crash_list = tb_new_list(crash_win, 0, 0, 0, 0, "When|Report", cwidths);
+    crash_list = tb_new_list(crash_win, 0, 0, 0, 0, "When|What stopped", cwidths);
     tb_set_menu_bar(crash_win, menus, 4);
 
     report_win = tb_new_window("Crash Log", 0, 0, TB_WINDOW_CLOSE);
@@ -773,7 +792,10 @@ int main(void)
     make_windows();
     open_live();
     tb_focus(list);
-    open_unseen();
+    if (gs_argc > 1)
+        open_report_at(gs_argv[1]);  /* a report's path: that report (a Stop alert's Show Report) */
+    else
+        open_unseen();
 
     tb_set_timer(500, true);
     tb_event e;
@@ -791,6 +813,9 @@ int main(void)
                     update_info();
                 }
             }
+            break;
+        case TB_EVENT_OPEN:
+            open_report_at(e.path);
             break;
         case TB_EVENT_CONTROL:
             if (e.control == crash_list && crash_count)

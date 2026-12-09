@@ -16,8 +16,17 @@ void log_kernel_putc(char c);
 /* Add one line. `task` 0 is the kernel; `from` its name. */
 void log_add(int kind, int flags, int task, const char *from, const char *text, usize len);
 
-/* A program crashed (exceptions.c): its name, why, and the addresses. */
-void log_program_crash(int task, const char *name, const char *why, u64 far, u64 elr);
+/* A program stopped (exceptions.c, program_stopped): build its report's
+ * text in log_stop_text's place, then log_stop_add keeps it with its head
+ * (number and time filled in here), logs the crash line and rings the
+ * watchers. Interrupts off between the two. */
+char *log_stop_text(usize *room);
+void log_stop_add(const struct gs_stop_report *head, usize length);
+
+/* A line from a program made fit for the log: up to the first 0,
+ * newlines and tabs as spaces, no control codes, no trailing spaces.
+ * Returns its new length. */
+usize log_clean(char *text, usize len);
 
 /* GS_CALL_LOG. */
 i64 log_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3);

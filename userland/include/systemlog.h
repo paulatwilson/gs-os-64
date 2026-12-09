@@ -20,7 +20,8 @@
 #define GS_LOGS_FOLDER     "System/Logs"
 #define GS_LOG_FILE        "System Log"             /* this start-up's */
 #define GS_LOG_KEEP        3                        /* System Log.1 to .3: the ones before */
-#define GS_LOG_CRASH_NAME  "Crash Log"              /* "Crash Log 2026-12-07 16.56.03" */
+#define GS_LOG_CRASH_NAME  "Crash Log"              /* "Crash Log 2026-12-07 16.56.03", and for a program
+                                                       that stopped "Crash Log 2026-12-09 14.30.05 Points" */
 #define GS_LOG_UNSEEN      "Unseen"                 /* hidden: crash logs no admin has looked at, one a line */
 #define GS_LOG_HEADER      "# GS/OS 64 system log, started "
 
@@ -43,6 +44,10 @@ bool gs_log_parse(char *line, struct gs_log_entry *out);
 void gs_log_entry_of(const struct gs_log_line *line, struct gs_log_entry *out);
 /* "12.345": seconds since start-up, as the log shows them. */
 void gs_log_time(u64 ms, char *out, usize max);
+/* A crash report's file name: the kernel's (program NULL) or a
+ * program's that stopped, from when it happened (seconds since 1970).
+ * Sorts by date in a list; no colons, which other systems refuse. */
+void gs_log_crash_name(u64 time, const char *program, char *out, usize max);
 /* The folder's full path, and a file's in it ("System Log.1"). */
 void gs_log_path(const char *name, char *out, usize max);
 

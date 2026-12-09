@@ -413,6 +413,28 @@ run();
 - Not tested yet: on the desktop (`open Clicker`); the test scripts drive GS/OS over serial, in text.
 - **Quitting:** Quit is now the Toolbox's, in every program (Paul's choice, 9 Dec 2026; toolbox-spec, "Quit is the Toolbox's"): a Tinker window with no menus gets File with Quit, and Ctrl-Q (the system key and Q on the desktop) ends `run()`. Tested in QEMU, in text: `Clicker` printed `Closed after 1 clicks.` after Ctrl-Q.
 
+**Step 2, windows placed in points (9 Dec 2026). Done.** For the desktop only, wrapping the Toolbox's `_at` calls (toolbox-spec, "Windows placed in points"):
+
+```
+import { newWindowAt, newButtonAt, newLabelAt, moveAt, setSizeLimitsAt, onClick, onResize, setText, run } from "Toolbox";
+
+let win = newWindowAt("Points", 320, 140);              // title, width, height
+let add = newButtonAt(win, 16, 100, 96, 24, "Add one"); // window, x, y, width, height, name
+setSizeLimitsAt(win, 240, 100, 0, 0);                   // smallest, largest (0: the screen)
+onResize(win, (width, height) => {
+    moveAt(add, 16, height - 40, 96, 24);
+});
+run();
+```
+
+- **Calls that match the Toolbox's** (Paul's choice A): `newWindowAt`, `newButtonAt`, `newLabelAt`, `moveAt`, `setSizeLimitsAt` and `onResize`, one for each job, no flags.
+- **Run in text, `newWindowAt` stops the program** (Paul's choice A): `Points, line 12: stopped: this window needs the desktop: start the program there, or with open` (`TK_STOP_NEEDS_DESKTOP`).
+- **`onResize`'s handler is handed the new width and height** (Paul's choice A): `(width: int, height: int) => error`, an error shown in a Stop alert as for `onClick`. *Claude's, for Paul to check: only a points window keeps a resize handler; given a window in cells, `onResize` does nothing.*
+- **`setSizeLimitsAt`**, as the Toolbox's (Paul's choice A): with no smallest size the window keeps its size and has no grip.
+- **`moveAt(control: Button | Label, ...)`** (Paul's choice A): a choice of types made in C is itself one underneath, a pointer C made, as a choice of texts is a string (`kind` in `gen.c`). `Window | none` is still not made.
+- **One list of handlers** in `toolbox.c`, a button's and a window's alike (`struct handler`), so closing a window gives up both kinds, and every handler is called one way (`call`).
+- Tested: `make test-tinker`, with `tinker/tests/run/points.tnkr` (built, not run: it waits for clicks) and `handles.tnkr` (a `Gadget | Knob` input taking either, and refusing a record). In QEMU: `tinker Points` built inside GS/OS in 190 ms; typed in text, it stopped at line 12 with the message above; with `open Points`, two clicks counted, and resizing with the grip moved the button and the size label and showed `620 by 291`. Its 300,000 `onResize` calls, each replacing the last with a new arrow seeing a new 10 KB string, finished; with the giving up of the old handler taken out on purpose it stopped with `Points, line 38: stopped: out of memory`, in the system log. That stop didn't show on screen at first (a program started with `open` has nowhere to print); now every stop gives up through the kernel, which names it in a Stop alert (system-log-spec, "Programs that stop"), and it does. Pictures: `Claude outputs/Tinker Points in text.png`, `Tinker Points on the desktop.png`, `Tinker Points resized.png`.
+
 ## Still to ask Paul
 
 - Which Ink and Music Shop calls come after the Toolbox's

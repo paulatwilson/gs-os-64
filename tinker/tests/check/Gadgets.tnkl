@@ -3,3 +3,5 @@ export type Gadget;
 export type Knob;
 export function newGadget(name: string): Gadget;
 export function newKnob(on: Gadget): Knob;
+// A choice of types made in C is one too underneath: a pointer C made.
+export function turn(part: Gadget | Knob, by: int);

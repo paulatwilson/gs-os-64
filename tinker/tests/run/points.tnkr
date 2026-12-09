@@ -1,0 +1,46 @@
+// Milestone 2: a window placed in points, for the desktop only
+// (toolbox-spec, "Windows placed in points"). Not run by make test-tinker
+// (it waits for clicks): try it in GS/OS with open Points. Run in text, it
+// stops at newWindowAt.
+import { newWindowAt, newButtonAt, newLabelAt, moveAt, setSizeLimitsAt, onClick, onResize, setText, run } from "Toolbox";
+
+const pad = 16;
+const buttonWidth = 96;
+const buttonHeight = 24;
+
+let count = 0;
+let win = newWindowAt("Points", 320, 140);
+let label = newLabelAt(win, pad, pad, 288, buttonHeight, "Clicked 0 times");
+let add = newButtonAt(win, pad, 100, buttonWidth, buttonHeight, "Add one");
+let size = newLabelAt(win, 208, 100, buttonWidth, buttonHeight, "320 by 140");
+
+// The program places its controls itself, from the window's new size.
+function place(width: int, height: int): error {
+    moveAt(label, pad, pad, width - 2 * pad, buttonHeight);
+    moveAt(add, pad, height - pad - buttonHeight, buttonWidth, buttonHeight);
+    moveAt(size, width - pad - buttonWidth, height - pad - buttonHeight, buttonWidth, buttonHeight);
+    setText(size, `${width} by ${height}`);
+}
+
+onClick(add, () => {
+    count++;
+    setText(label, `Clicked ${count} times`);
+});
+setSizeLimitsAt(win, 240, 100, 0, 0);
+
+// No leaks: a new resize handler 300,000 times, each seeing a new 10 KB
+// string, each replacing the one before. Only the last is kept.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+for (let i = 0; i < 300000; i++) {
+    let words = chunk + `${i % 10}`;
+    onResize(win, (width, height) => {
+        setText(label, `Clicked ${count} times (${words.bytes} bytes seen)`);
+        return place(width, height);
+    });
+}
+
+run();
+print(`Closed after ${count} clicks.`);

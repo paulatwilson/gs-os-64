@@ -1191,6 +1191,8 @@ static i64 sys_exchange(struct process *p, u64 op, u64 address, u64 len)
     return (i64)done;
 }
 
+struct frame *program_give_up(struct frame *f);   /* exceptions.c */
+
 struct frame *syscall_dispatch(struct frame *f)
 {
     struct process *p = task_current()->proc;
@@ -1199,6 +1201,8 @@ struct frame *syscall_dispatch(struct frame *f)
 
     if (n == GS_CALL_EXIT)
         return process_exit(f, (int)a0);
+    if (n == GS_CALL_GIVE_UP)
+        return program_give_up(f);    /* with interrupts off, as a crash is */
 
     irq_enable();     /* calls can take a while: let other tasks run */
     switch (n) {

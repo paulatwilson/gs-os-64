@@ -6,7 +6,8 @@
 // It's the GS/OS Toolbox (userland/include/toolbox.h), wrapped: each
 // function is made in C (tinker/runtime/toolbox.c). The same program runs
 // in text from a shell and in real windows on the desktop (open NAME).
-// Places and sizes are in rows and columns, as the Toolbox's are.
+// Places and sizes are in rows and columns, as the Toolbox's are, or in
+// points with the ...At calls below.
 
 export type Window;
 export type Button;
@@ -23,6 +24,23 @@ export function setText(label: Label, text: string);
 // What to do when a button is pressed. If the handler gives back an
 // error, run() shows its words in a Stop alert.
 export function onClick(button: Button, handler: () => error);
+
+// Windows placed in points, for the desktop only (toolbox-spec, "Windows
+// placed in points"). A window made with newWindowAt takes only controls
+// made with the ...At calls, each in its own box: x and y from the
+// inside's top left, then its width and height. Run in text, newWindowAt
+// stops the program: start it on the desktop, or with open NAME.
+export function newWindowAt(title: string, width: int, height: int): Window;
+export function newButtonAt(window: Window, x: int, y: int, width: int, height: int, name: string): Button;
+export function newLabelAt(window: Window, x: int, y: int, width: int, height: int, text: string): Label;
+export function moveAt(control: Button | Label, x: int, y: int, width: int, height: int);
+
+// A points window keeps the size it was made until it's given its
+// smallest size (a largest of 0 is the screen); then it can be resized,
+// and onResize's handler is handed its new inside, to move things with
+// moveAt. Only a points window has a resize handler.
+export function setSizeLimitsAt(window: Window, minWidth: int, minHeight: int, maxWidth: int, maxHeight: int);
+export function onResize(window: Window, handler: (width: int, height: int) => error);
 
 // Waits for clicks and calls their handlers, until the last window is
 // closed (or the system asks the program to quit). The program then

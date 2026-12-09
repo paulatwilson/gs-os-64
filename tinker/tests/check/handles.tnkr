@@ -1,6 +1,6 @@
 // Types made in C: passed around, kept in lists and records, compared,
 // never looked inside.
-import { Gadget, Knob, newGadget, newKnob } from "Gadgets";
+import { Gadget, Knob, newGadget, newKnob, turn } from "Gadgets";
 type Panel = {
     gadget: Gadget;
     knobs: Knob[];
@@ -17,3 +17,9 @@ let empty: Gadget;
 let sum = g + 1;
 let text = `${g}`;
 let size = g.length;
+turn(g, 1);
+turn(k, 2);
+let either: Gadget | Knob = k;
+let both = either == g;
+turn(either, 3);
+turn(panel, 4);

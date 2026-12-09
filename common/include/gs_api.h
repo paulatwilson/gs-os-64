@@ -72,6 +72,8 @@ enum {
     GS_CALL_LOG         = 52,   /* (GS_LOG_..., ...): the system log, see below */
     GS_CALL_SECURE_RANDOM = 54, /* random bytes only after a hardware seed */
     GS_CALL_NET         = 53,   /* (GS_NET_..., ...): the network card's raw frames, system programs only, see below */
+    GS_CALL_GIVE_UP     = 55,   /* (reason, length): end this program as stopped, with its reason: a
+                                   crash report is kept (GS_LOG_STOPS). See "Programs that stop" below */
     GS_CALL_COUNT
 };
 
@@ -519,6 +521,11 @@ enum {
                                         then its text) -> bytes given, 0 if none waits */
 #define GS_LOG_TAKE       4          /* (): the report is saved, clear its mark on the disk */
 #define GS_LOG_CRASH_TEST 5          /* (): stop the kernel on purpose, to test crash reports */
+#define GS_LOG_STOPS      6          /* (buffer, size, from): the next report of a program that
+                                        stopped, numbered `from` or after (struct gs_stop_report,
+                                        then its text) -> bytes given, 0 if none. System only */
+#define GS_LOG_STOPS_BELL 7          /* (bell 0-31, or -1 to stop): ring my bell when a program
+                                        stops. System only */
 
 #define GS_LOG_INFO       0          /* gs_log_line.kind */
 #define GS_LOG_WARNING    1
@@ -539,6 +546,32 @@ struct gs_log_line {         /* records follow each other, each `size` bytes (a 
     u64  ms;                 /* milliseconds since start-up */
     char from[24];           /* "kernel", or the task's name */
     char text[];             /* ends with a 0 */
+};
+
+/* ---- Programs that stop (GS_CALL_GIVE_UP; docs/system-log-spec.md, "Programs
+ * that stop", Paul's choices 9 Dec 2026) ----
+ * A program stops when it crashes (the kernel ends it), or when it gives
+ * up with a reason of its own (GS_CALL_GIVE_UP, libgs gs_give_up): Tinker's stops
+ * do. Either way the kernel logs a crash line and keeps a report: who, why,
+ * where (registers and call chain) and the last lines of the log. It keeps
+ * the newest GS_STOP_KEPT; logkeeper saves each as a Crash Log, and login
+ * tells the person in a Stop alert when it was opened on the desktop. A
+ * program that only ends with an error code (exit 1) hasn't stopped. */
+#define GS_STOP_KEPT      4
+#define GS_STOP_TEXT_MAX  (12u * 1024)
+
+struct gs_stop_report {
+    u64   number;            /* 1, 2, 3...: never reused this start-up */
+    u64   time;              /* when, seconds since 1970 */
+    u32   length;            /* bytes of text after this header */
+    i32   task;
+    gs_id uid;               /* who ran it */
+    u8    desktop;           /* opened on the desktop */
+    u8    crashed;           /* the kernel ended it (not GS_CALL_GIVE_UP) */
+    u8    reserved[6];
+    char  program[24];       /* the task's name */
+    char  person[32];        /* who ran it, by name */
+    char  reason[GS_LOG_TEXT_MAX];
 };
 
 /* ---- Power ---- */
