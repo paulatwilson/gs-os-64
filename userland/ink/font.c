@@ -63,7 +63,7 @@ ink_font *ink_font_from_memory(const void *data, u64 length, const char **why)
     u8 *copy = malloc(length ? length : 1);
     if (!f || !copy) {
         free(copy);
-        reason = "couldn't be read: out of memory";
+        reason = ink_out_of_memory;
         goto out;
     }
     memcpy(copy, data, length);

@@ -345,3 +345,10 @@ struct tk_string *tk_rt_error_about(const char *what, usize len, const char *why
     free(buf);
     return e;
 }
+
+struct tk_string *tk_rt_gs_error(const char *what, usize len, int err)
+{
+    if (err == GS_ERR_NO_MEMORY)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    return tk_rt_error_about(what, len, gs_error_about(what, err));
+}

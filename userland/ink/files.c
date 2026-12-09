@@ -1,6 +1,9 @@
 /* Ink: reading a whole file (fonts, pictures). */
 
 #include "ink_files.h"
+#include "ink.h"
+
+const char ink_out_of_memory[] = "couldn't be read: out of memory";
 
 const char *ink_read_file(const char *path, u64 max, u8 **data, u64 *length)
 {
@@ -13,7 +16,7 @@ const char *ink_read_file(const char *path, u64 max, u8 **data, u64 *length)
         return "is too big";
     u8 *buf = malloc(info.size ? info.size : 1);
     if (!buf)
-        return "couldn't be read: out of memory";
+        return ink_out_of_memory;
     int fd = gs_open(path, GS_OPEN_READ, NULL);
     if (fd < 0) {
         free(buf);

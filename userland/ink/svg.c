@@ -173,7 +173,7 @@ static bool add_step(struct reader *r, struct geometry *g, u8 step, const float 
         return fail(r, "is too detailed");
     if (!grow((void **)&g->steps, &g->step_room, g->nsteps + 1, 1) ||
         !grow((void **)&g->nums, &g->num_room, g->nnums + (u32)n, sizeof(float)))
-        return fail(r, "couldn't be read: out of memory");
+        return fail(r, ink_out_of_memory);
     g->steps[g->nsteps++] = step;
     for (int i = 0; i < n; i++)
         g->nums[g->nnums++] = nums[i];
@@ -1187,7 +1187,7 @@ static int place_gradient(struct reader *r, int gi, matrix m, const struct geome
     if (pic->npaints == MAX_ELEMENTS * 2)
         return fail(r, "is too detailed"), -2;
     if (!grow((void **)&pic->paints, &pic->paint_room, pic->npaints + 1, sizeof(ink_gradient)))
-        return fail(r, "couldn't be read: out of memory"), -2;
+        return fail(r, ink_out_of_memory), -2;
     pic->paints[pic->npaints] = out;
     return (int)pic->npaints++;
 }
@@ -1281,7 +1281,7 @@ static bool shape(struct reader *r, const struct element *e, const struct style 
         if (pic->nshapes == MAX_ELEMENTS * 2)
             return fail(r, "is too detailed");
         if (!grow((void **)&pic->shapes, &pic->shape_room, pic->nshapes + 1, sizeof(struct shape)))
-            return fail(r, "couldn't be read: out of memory");
+            return fail(r, ink_out_of_memory);
         struct shape *sh = &pic->shapes[pic->nshapes++];
         sh->steps_from = steps_from;
         sh->steps_to = g->nsteps;
@@ -1577,13 +1577,13 @@ ink_picture *ink_picture_from_memory(const void *data, u64 length, const char **
     }
     ink_picture *pic = calloc(1, sizeof(*pic));
     if (!pic) {
-        *why = "couldn't be read: out of memory";
+        *why = ink_out_of_memory;
         return NULL;
     }
     struct reader *r = calloc(1, sizeof(*r));
     if (!r) {
         free(pic);
-        *why = "couldn't be read: out of memory";
+        *why = ink_out_of_memory;
         return NULL;
     }
     r->s = data;

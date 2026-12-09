@@ -14,12 +14,14 @@ static const char music_shop[] = "Music Shop";
 /* An error from Music Shop about a file, or none. */
 static struct tk_string *about_file(const struct tk_string *file, int err)
 {
-    return err == GS_OK ? NULL : tk_rt_error_about(file->bytes, (usize)file->len, gs_error_about(file->bytes, err));
+    return err == GS_OK ? NULL : tk_rt_gs_error(file->bytes, (usize)file->len, err);
 }
 
 /* An error from Music Shop itself, or none. */
 static struct tk_string *about_server(int err)
 {
+    if (err == GS_ERR_NO_MEMORY)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
     return err == GS_OK ? NULL : tk_rt_error_about(music_shop, sizeof(music_shop) - 1, gs_error_text(err));
 }
 

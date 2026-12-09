@@ -175,6 +175,11 @@ void ink_fill_gradient(ink_canvas *c, const ink_path *shape, const ink_path *con
  * (its letter height scale) is `size` points. No kerning yet. */
 typedef struct ink_font ink_font;
 
+/* The reason Ink gives, for a font or a picture, when there's no memory
+ * left: always this one, so a caller can tell running out of memory from
+ * a fault in the file (comparing with it). */
+extern const char ink_out_of_memory[];
+
 /* Read and check a font file. NULL if it can't be used, with the reason
  * in why (a short phrase, such as "isn't a TrueType font"). */
 ink_font *ink_open_font(const char *path, char *why, int why_size);

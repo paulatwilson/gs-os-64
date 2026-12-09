@@ -30,6 +30,7 @@
  * time, and shares nothing with stb_truetype. */
 
 #include "ink_font.h"
+#include "ink.h"
 
 #define TAG(a, b, c, d) ((u32)(a) << 24 | (u32)(b) << 16 | (u32)(c) << 8 | (u32)(d))
 
@@ -269,7 +270,7 @@ static const char *outlines(struct check *c)
     }
     u8 *state = calloc(c->glyphs, 1);
     if (!state)
-        return "couldn't be checked: out of memory";
+        return ink_out_of_memory;
     const char *why = NULL;
     for (u32 g = 0; g < c->glyphs && !why; g++)
         why = letter(c, g, state, 0);

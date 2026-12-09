@@ -93,7 +93,7 @@ static ink_font *font_named(const struct tk_string *name)
     snprintf(path, sizeof(path), "/%s/System/Fonts/%s", vol.name, name->bytes);
     ink_font *f = ink_open_font(path, why, sizeof(why));
     if (!f)
-        tk_rt_stop_here(TK_STOP_NO_FONT);
+        tk_rt_stop_here(strcmp(why, ink_out_of_memory) == 0 ? TK_STOP_OUT_OF_MEMORY : TK_STOP_NO_FONT);
     if (font_count == font_room) {
         i64 room = font_room ? font_room * 2 : 4;
         struct font *more = realloc(fonts, (usize)room * sizeof(*more));
@@ -134,7 +134,7 @@ static void give_up_picture(void *pic)
 
 /* An SVG file, read and checked (one using what GS/OS can't draw is
  * refused, with why), or none and the error. Freed once nothing holds
- * it. */
+ * it. No memory left stops the program, as anywhere in Tinker. */
 struct tk_two tinker_openPicture(struct tk_string *file)
 {
     char why[160];
@@ -142,6 +142,8 @@ struct tk_two tinker_openPicture(struct tk_string *file)
     struct tk_two r = { 0, 0 };
     if (pic)
         r.a = (i64)tk_rt_handle(pic, give_up_picture);
+    else if (strcmp(why, ink_out_of_memory) == 0)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
     else
         r.b = (i64)tk_rt_error_about(file->bytes, (usize)file->len, why);
     return r;

@@ -193,6 +193,10 @@ struct tk_list *tinker_args(void);
 void tk_rt_start(i64 argc, char **argv);
 struct tk_string *tk_rt_string_error(struct tk_string *err);
 struct tk_string *tk_rt_error_about(const char *what, usize len, const char *why);   /* "what: why" */
+/* An error for a GS/OS call that went wrong with `what`, as GS/OS words
+ * it; but no memory left stops the program, as it does anywhere in
+ * Tinker, rather than coming back as an error to be passed over. */
+struct tk_string *tk_rt_gs_error(const char *what, usize len, int err);
 void tk_rt_stop_error(struct tk_string *err);
 struct tk_string *tk_rt_text(const char *bytes, i64 len);
 struct tk_two tk_rt_int_text(struct tk_string *s);      /* int("42"): the number and an error */

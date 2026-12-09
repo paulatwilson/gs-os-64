@@ -18,7 +18,7 @@ static const char *c_text(const struct tk_string *s)
  * "Notes: Not found". */
 static struct tk_string *error_about(const struct tk_string *name, int err)
 {
-    return tk_rt_error_about(name->bytes, (usize)name->len, gs_error_about(c_text(name), err));
+    return tk_rt_gs_error(c_text(name), (usize)name->len, err);
 }
 
 /* A list of strings' shape, for args(). */
