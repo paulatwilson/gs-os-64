@@ -45,6 +45,8 @@ ASFLAGS := --target=aarch64-none-elf -mcpu=cortex-a72 -g $(INCLUDES)
 RATBAGS_SOUNDS := $(patsubst sounds/ratbags/%.py,$(BUILD)/sounds/ratbags/%.wav,$(wildcard sounds/ratbags/*.py))
 # Little Foxcroft's sounds, from sounds/foxcroft/ the same way.
 FOXCROFT_SOUNDS := $(patsubst sounds/foxcroft/%.py,$(BUILD)/sounds/foxcroft/%.wav,$(wildcard sounds/foxcroft/*.py))
+# Bastard Cat's sounds, from sounds/bastardcat/ the same way.
+BASTARDCAT_SOUNDS := $(patsubst sounds/bastardcat/%.py,$(BUILD)/sounds/bastardcat/%.wav,$(wildcard sounds/bastardcat/*.py))
 
 # ---- What goes into each program ----
 
@@ -488,6 +490,7 @@ $(BUILD)/user/userland/apps/ratbags.c.o: $(wildcard userland/apps/ratbags/*.h) $
 $(BUILD)/user/userland/apps/foxcroft.c.o: $(wildcard userland/apps/foxcroft/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/oceanus.c.o: $(wildcard userland/apps/oceanus/*.h) $(wildcard userland/apps/common/*.h)
 $(BUILD)/user/userland/apps/rexrocket.c.o: $(wildcard userland/apps/rexrocket/*.h) $(wildcard userland/apps/common/*.h)
+$(BUILD)/user/userland/apps/bastardcat.c.o: $(wildcard userland/apps/common/*.h)
 
 # The disk is up to date when its stamp is: QEMU writes to the disk
 # when it runs, so its own date says nothing about what is on it. No
@@ -497,7 +500,7 @@ $(shell [ -f '$(DISK)' ] || rm -f '$(DISK_STAMP)')
 $(DISK): $(DISK_STAMP)
 
 $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
-         $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
+         $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BASTARDCAT_SOUNDS) $(wildcard disk/bastardcat/sprites/*.svg) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
 	  $(MKVOL) new $(DISK) 640 "Main Drive" && \
@@ -695,6 +698,14 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	@for f in $(FOXCROFT_SOUNDS); do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Little Foxcroft/Sounds/$${f##*/}" WAV || exit 1; done
 	@for f in disk/foxcroft/rooms/*.txt; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Little Foxcroft/Rooms/$${f##*/}" TXT || exit 1; done
 	@for f in disk/foxcroft/pictures/*.svg; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Little Foxcroft/Pictures/$${f##*/}" SVG || exit 1; done
+	@# Bastard Cat (docs/bastard-cat-spec.md): pictures from tools/bastardcat/sprites.py,
+	@# music from tools/bastardcat/music.py, sounds from sounds/bastardcat/.
+	@$(MKVOL) app $(DISK) "Apps/Games/Bastard Cat" $(BUILD)/programs/bastardcat bastardcat bastardcat "Make the house worse, one glass at a time"
+	@$(MKVOL) icon $(DISK) "Apps/Games/Bastard Cat" disk/bastardcat/sprites/icon.svg
+	@for d in Music Sounds Pictures; do $(MKVOL) folder $(DISK) "Apps/Games/Bastard Cat/$$d" || exit 1; done
+	@for f in disk/bastardcat/music/*.mid; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Bastard Cat/Music/$${f##*/}" MIDI || exit 1; done
+	@for f in $(BASTARDCAT_SOUNDS); do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Bastard Cat/Sounds/$${f##*/}" WAV || exit 1; done
+	@for f in disk/bastardcat/sprites/*.svg; do $(MKVOL) add $(DISK) "$$f" "Apps/Games/Bastard Cat/Pictures/$${f##*/}" SVG || exit 1; done
 	@$(MKVOL) app $(DISK) Apps/Games/Oceanus $(BUILD)/programs/oceanus oceanus oceanus "A colony on Titan"
 	@$(MKVOL) icon $(DISK) Apps/Games/Oceanus docs/designs/oceanus-icon.svg
 	@# Its theme: a MIDI file, which Music Shop plays.
@@ -1080,7 +1091,7 @@ $(FONT_ENV)/ok: tools/font-requirements.txt
 # library, so nothing needs setting up. Output: build/sounds.
 SOUND_SRC := $(wildcard sounds/*.py) tools/build-sounds.py
 
-sounds: $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(FOXCROFT_SOUNDS)
+sounds: $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(FOXCROFT_SOUNDS) $(BASTARDCAT_SOUNDS)
 
 $(BUILD)/sounds/Startup.wav: $(SOUND_SRC)
 	python3 tools/build-sounds.py $(BUILD)/sounds startup
@@ -1092,6 +1103,10 @@ $(BUILD)/sounds/ratbags/%.wav: sounds/ratbags/%.py tools/build-sounds.py
 # Little Foxcroft's: the same, from sounds/foxcroft/.
 $(BUILD)/sounds/foxcroft/%.wav: sounds/foxcroft/%.py tools/build-sounds.py
 	python3 tools/build-sounds.py $(BUILD)/sounds/foxcroft foxcroft/$*
+
+# Bastard Cat's: the same, from sounds/bastardcat/.
+$(BUILD)/sounds/bastardcat/%.wav: sounds/bastardcat/%.py tools/build-sounds.py
+	python3 tools/build-sounds.py $(BUILD)/sounds/bastardcat bastardcat/$*
 
 .PHONY: sounds
 

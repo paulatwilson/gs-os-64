@@ -280,7 +280,7 @@ static struct thing things[] = {
 };
 enum { THINGS = sizeof things / sizeof things[0], T_LAPTOP = 6, T_BOWL = 7, T_SOFA = 8 };
 static bool sofa_torn;
-static float bowl_cooldown;
+static float bowl_cooldown, hiss_flash;
 
 /* ---- Mess ---- */
 enum { MAX_MESS = 12 };
@@ -586,11 +586,6 @@ static void centered(float y, const char *s, float size, u32 c)
 {
     words((GAME_W - words_w(s, size)) / 2, y, s, size, c);
 }
-static void shadowed(float x, float y, const char *s, float size, u32 c)
-{
-    words(x + size * 0.6f, y + size * 0.6f, s, size, 0x0b0b16);
-    words(x, y, s, size, c);
-}
 
 /* ---- Isometric placing ---- */
 static float sx_of(float x, float y) { return OX + (x - y) * HW; }
@@ -604,7 +599,7 @@ static void place_foot(int id, float x0, float y0, int w, int h)
 /* A picture standing on a point (sprites.py, `standing`). */
 static void place_stand(int id, float x, float y, float z, bool flip)
 {
-    pic(id, sx_of(x, y) - HW, sy_of(x, y, z) - (looks[id].h - HH), flip);
+    pic(id, sx_of(x, y) - looks[id].w / 2, sy_of(x, y, z) - (looks[id].h - HH), flip);
 }
 
 /* ---- Drawing in order: the painter's way ---- */
@@ -828,7 +823,6 @@ static void caught(const char *why)
      * was the bathroom, the kitchen. */
     hu.carry_to_room = banned_room == BATHROOM ? KITCHEN : BATHROOM;
     set_task(T_CARRY, hu.carry_to_room == BATHROOM ? 6.5f : 2.5f, hu.carry_to_room == BATHROOM ? 7.5f : 3.5f);
-    hu.x = cat.x < 0 ? hu.x : hu.x;
 }
 
 /* =====================================================================
@@ -1185,7 +1179,7 @@ static void start_night(void)
         cat.x = 8.5f, cat.y = 2.5f, cat.z = 0;
     }
     in.phase = I_NONE;
-    strlcpy(label, "11:00 PM. THE HUMAN HAS GONE TO BED.", sizeof label);
+    strlcpy(label, "11 PM. THE HUMAN IS IN BED.", sizeof label);
     strlcpy(label2, "THEY THINK THEY'RE SAFE.", sizeof label2);
 }
 static void end_day(void)
@@ -1441,6 +1435,8 @@ static void cat_room_check(void)
 static void tick_cat(float dt)
 {
     cat.anim += dt;
+    if (hiss_flash > 0)
+        hiss_flash -= dt;
     if (cat.busted > 0) {
         cat.busted -= dt;
         if (cat.innocent) {
@@ -1506,7 +1502,7 @@ static void tick_cat(float dt)
                 play("unroll");
             if (t->kind == O_SOFA && (int)(cat.progress * 5) != (int)((cat.progress - dt / t->hold) * 5))
                 play("scratch");
-            if (cat_seen())
+            if (cat_seen() && t->kind != O_LAPTOP && t->kind != O_BOWL)
                 hu.susp += dt * 1.4f;
             if (cat.progress >= 1)
                 finish_trick();
@@ -1736,7 +1732,7 @@ static int cat_picture(bool *flip)
         return P_CAT_SIT;
     if (cat.innocent)
         return P_CAT_INNOCENT;
-    if (cat.hold_h > 0 || (in.phase == I_HERE && window_near() == in.win && cat.anim - (float)(int)cat.anim < 0 && false))
+    if (cat.hold_h > 0 || hiss_flash > 0)
         return P_CAT_HISS;
     if (cat.state == C_DOING) {
         switch (things[cat.obj].kind) {
@@ -1757,7 +1753,6 @@ static int cat_picture(bool *flip)
         return P_CAT_SIT;
     return back ? P_CATB : P_CAT;
 }
-static float hiss_flash;
 static void draw_house_layer(void)
 {
     int tod = time_of_day();
@@ -1772,7 +1767,7 @@ static void draw_house_layer(void)
             bob = sinf((float)elapsed * 0.008f) * 3;
         float sx = windows[w].wall == 'x' ? OX - t * HW : OX + t * HW;
         float sy = OY + t * HH - (WIN_LO - 14 + bob) + sink;
-        pic(P_DAVE + in.kind, sx - 16, sy - (looks[P_DAVE + in.kind].h - 8), windows[w].wall == 'y');
+        pic(P_DAVE + in.kind, sx - looks[P_DAVE + in.kind].w / 2, sy - (looks[P_DAVE + in.kind].h - 8), windows[w].wall == 'y');
     }
     for (int k = 0; k < 3; k++) {
         float a = windows[k].a - PANE_MARGIN, b = windows[k].b + PANE_MARGIN;
@@ -2040,7 +2035,7 @@ enum { TITLE_EDGE = 300 };
 static void draw_title(void)
 {
     backdrop(P_TITLE);
-    float t = fmodf(scene_t, 6.5f);
+    float t = scene_t - 6.5f * floorf(scene_t / 6.5f);
     bool push = t > 2.6f && t < 3.6f;
     float gx = 288, gy = 176;
     float paw = 0;
@@ -2054,8 +2049,6 @@ static void draw_title(void)
             gy = 240;
     } else
         gx = 288 + paw * 14;
-    if (t >= 3.86f && t < 3.86f + 0.04f && !looks[0].kept[1])
-        ;
     static bool smashed;
     if (t >= 3.86f && !smashed) {
         smashed = true;
@@ -2064,17 +2057,13 @@ static void draw_title(void)
     }
     if (t < 1)
         smashed = false;
-    pic(push ? P_TITLE_PUSH : P_TITLE_CAT, 258 - 16 - 10, 176 - (looks[P_TITLE_CAT].h - 8), false);
+    pic(push ? P_TITLE_PUSH : P_TITLE_CAT, 252 - looks[P_TITLE_CAT].w / 2, 176 - (looks[P_TITLE_CAT].h - 8), false);
     if (t < 3.86f)
-        pic(P_TITLE_GLASS, gx - 16, gy - (looks[P_TITLE_GLASS].h - 8), false);
+        pic(P_TITLE_GLASS, gx - looks[P_TITLE_GLASS].w / 2, gy - (looks[P_TITLE_GLASS].h - 8), false);
     else if (t < 6.2f) {
         if (t < 4.2f)
             pic(P_BURST, gx - 16, 240 - 16, false);
         pic(P_MESS_GLASS, gx - 16, 242 - 8, false);
-    }
-    /* blink */
-    if ((int)(scene_t * 10) % 37 == 0 && !push) {
-        rect(258 - 10 + 2, 176 - 50, 18, 3, 0x222238);
     }
     if ((elapsed / 500) % 2)
         centered(226, "PRESS SPACE TO BE A MENACE", 2, 0xffd84a);
@@ -2133,7 +2122,8 @@ static void draw_results(void)
     if (shown >= 6) {
         centered(190, "YOU ARE", 1, 0xb9b1d5);
         centered(202, rank(total), 3, 0xf98ba9);
-        place_stand(P_CAT_INNOCENT, 0, 0, 0, false);
+        pic(P_CAT_INNOCENT, 372 - looks[P_CAT_INNOCENT].w / 2, 196 - looks[P_CAT_INNOCENT].h + 8, false);
+        pic(P_HALO, 372 - looks[P_HALO].w / 2, 196 - 26 - looks[P_HALO].h + 8, false);
     }
     if (shown >= 7 && (elapsed / 500) % 2)
         centered(GAME_H - 34, "SPACE: ANOTHER DAY", 1, 0xf5f3ff);
@@ -2250,6 +2240,7 @@ static void input(int k)
     bool at_intruder = in.phase == I_HERE && w == in.win;
     if (k == 'h' && cat.state == C_FREE) {
         play("hiss");
+        hiss_flash = 0.5f;
         noise(cat.x, cat.y, false);
         if (at_intruder)
             intruder_hit(false, false);
@@ -2260,6 +2251,7 @@ static void input(int k)
     if (k == 'e' && cat.state == C_FREE) {
         if (at_intruder) {
             play("smack");
+            hiss_flash = 0.3f;
             shake = 0.2f;
             noise(cat.x, cat.y, true);
             intruder_hit(false, true);

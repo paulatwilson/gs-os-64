@@ -118,10 +118,11 @@ def sprite(name, w, h, height, body, defs=()):
     ox, oy = h * HW, height - (w + h) * HH
     return svg(name, width, height, list(defs), group(body, ox, oy))
 
-def standing(name, height, body, defs=()):
-    """A character: footprint one cell, drawn with (0, 0) at the middle of
-    the cell's floor, so y up is negative."""
-    return svg(name, 2 * HW, height, list(defs), group(body, HW, height - HH))
+def standing(name, height, body, defs=(), width=2 * HW):
+    """A character: drawn with (0, 0) at the middle of the cell's floor, so
+    y up is negative; the game puts that point at the middle of the
+    picture's width, HH up from its bottom."""
+    return svg(name, width, height, list(defs), group(body, width / 2, height - HH))
 
 # =====================================================================
 # The house: floors and back walls, at three times of day
@@ -825,9 +826,9 @@ def cat_drawing(pose, c=CAT, back=False):
 CAT_POSES = ['stand', 'walk1', 'walk2', 'run', 'sit', 'push', 'innocent', 'hiss', 'scream', 'scratch', 'sleep', 'stare']
 
 for _pose in CAT_POSES:
-    picture(lambda p=_pose: standing('cat-' + p, 36, cat_drawing(p)))
+    picture(lambda p=_pose: standing('cat-' + p, 36, cat_drawing(p), width=40))
 for _pose in ('stand', 'walk1', 'walk2', 'run'):
-    picture(lambda p=_pose: standing('catb-' + p, 36, cat_drawing(p, back=True)))
+    picture(lambda p=_pose: standing('catb-' + p, 36, cat_drawing(p, back=True), width=40))
 
 # =====================================================================
 # The human: dressing gown, slippers, a mug that never leaves their hand
@@ -899,9 +900,9 @@ def human_drawing(pose, back=False):
     return b
 
 for _pose in ('stand', 'walk1', 'walk2', 'sit', 'crouch', 'carry'):
-    picture(lambda p=_pose: standing('human-' + p, 72, human_drawing(p)))
+    picture(lambda p=_pose: standing('human-' + p, 72, human_drawing(p), width=48))
 for _pose in ('stand', 'walk1', 'walk2', 'sit', 'carry'):
-    picture(lambda p=_pose: standing('humanb-' + p, 72, human_drawing(p, back=True)))
+    picture(lambda p=_pose: standing('humanb-' + p, 72, human_drawing(p, back=True), width=48))
 
 # =====================================================================
 # The intruders, as seen through the glass: head and shoulders
@@ -929,8 +930,8 @@ def intruder(kind):
         b += ellipse(-3, -12, 4, 3, '#4a3428', None, extra='opacity="0.7"') + ellipse(4, -26, 2.4, 2, '#d77a60', None)
         b += path('M-2 -32 l-3 -2 v4 z M-2 -32 l3 -2 v4 z', '#f98ba9', INK, 0.4)
     if kind == 'mirror':
-        return standing('intruder-' + kind, 60, f'<g opacity="0.55">{b}</g>')
-    return standing('intruder-' + kind, 60, b)
+        return standing('intruder-' + kind, 60, f'<g opacity="0.55">{b}</g>', width=48)
+    return standing('intruder-' + kind, 60, b, width=48)
 
 for _k in ('dave', 'stare', 'king', 'flirt', 'mirror'):
     picture(lambda k=_k: intruder(k))
@@ -984,11 +985,11 @@ def title():
 def title_cat():
     """The title's cat on the shelf, big: tail and all (title-cat), and
     reaching for the glass (title-push)."""
-    return standing('title-cat', 70, group(cat_drawing('sit'), 0, 0, 0, (2.6, 2.6)))
+    return standing('title-cat', 70, group(cat_drawing('sit'), 0, 0, 0, (2.6, 2.6)), width=80)
 
 @picture
 def title_push():
-    return standing('title-push', 70, group(cat_drawing('push'), 0, 0, 0, (2.6, 2.6)))
+    return standing('title-push', 70, group(cat_drawing('push'), 0, 0, 0, (2.6, 2.6)), width=80)
 
 @picture
 def title_glass():
