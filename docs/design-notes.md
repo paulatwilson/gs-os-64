@@ -616,6 +616,8 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 **The Toolbox** (finished for text in 0.8; full design in `docs/toolbox-spec.md`)
 
+- Quit is the Toolbox's, the same in every program (Paul's choice, 9 Dec 2026): Ctrl-Q in text, the system key and Q on the desktop, at the bottom of each window's first menu (or a File menu of its own). It gives the program the same `TB_EVENT_QUIT` as a logout, marked as the person's. Programs don't add their own; Scout (as the desktop) and GS/Term turn it off with `tb_allow_quit(false)`
+
 - One library of managers (Event, Window, Menu, Control, Dialog, TextEdit, Standard File), named after the IIgs Toolbox
 - Programs are written once: in text now, real windows in Phase 4. Text quietly leaves out what it can't do
 - The Toolbox draws, not the program, through a grid that sends only the cells that changed

@@ -2229,6 +2229,10 @@ static int window_main(int argc, char **argv, bool cli_mode)
     term_save(&pristine);
     if (!tb_start())
         return 0;                          /* running already: login hands it the shells */
+    /* No Quit (for Paul to decide): login starts GS/Term again whenever it
+     * ends with shells open, and in CLI mode it is the command line. A
+     * shell's window still closes its shell. */
+    tb_allow_quit(false);
     struct gs_screen_info screen;
     if (gs_display_size(&screen) == GS_OK)
         scale = (int)screen.scale;

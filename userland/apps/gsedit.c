@@ -31,7 +31,7 @@ struct doc {
 static struct doc docs[MAX_DOCS];
 static tb_menu *bar[4];
 static tb_menu *file_menu, *edit_menu, *search_menu, *view_menu;
-static int new_item, open_item, close_item, save_item, save_as_item, revert_item, quit_item;
+static int new_item, open_item, close_item, save_item, save_as_item, revert_item;
 static int undo_item, redo_item, cut_item, copy_item, paste_item, all_item;
 static int find_item, replace_item, line_item;
 static int wrap_item, numbers_item;
@@ -589,15 +589,14 @@ static void close_doc(struct doc *d)
      * document is open, and the memory goes back (Paul, 6 Dec 2026). */
 }
 
-/* Quit, from the menu or because the system asks (logout, shutdown).
- * Cancel on any "Save changes?" stops it; for the system's request
- * that calls off the logout too. */
-static void quit_all(bool system_asked)
+/* Quit, chosen by the person or asked by the system (logout, shutdown):
+ * TB_EVENT_QUIT either way. Cancel on any "Save changes?" stops it; for
+ * the system's request that calls off the logout too. */
+static void quit_all(void)
 {
     for (int i = 0; i < MAX_DOCS; i++)
         if (docs[i].in_use && !ask_save(&docs[i])) {
-            if (system_asked)
-                tb_cancel_quit();
+            tb_cancel_quit();
             return;
         }
     tb_quit();
@@ -776,8 +775,6 @@ static void make_menus(void)
     save_item = tb_add_item(file_menu, "Save", 'S', 0);
     save_as_item = tb_add_item(file_menu, "Save As\xe2\x80\xa6", 0, 0);
     revert_item = tb_add_item(file_menu, "Revert to Saved", 0, 0);
-    tb_add_separator(file_menu);
-    quit_item = tb_add_item(file_menu, "Quit", 'Q', 0);
 
     edit_menu = tb_new_menu("Edit");
     undo_item = tb_add_item(edit_menu, "Undo", 'Z', TB_ITEM_DISABLED);
@@ -836,8 +833,7 @@ static void menu_chosen(tb_menu *m, int item, struct doc *d)
             char path[PATH_MAX_LEN];
             if (tb_open_file(NULL, NULL, path, sizeof(path)))
                 open_file(path, true);
-        } else if (item == quit_item)  quit_all(false);
-        else if (!d)                   return;
+        } else if (!d)                   return;
         else if (item == close_item)   close_doc(d);
         else if (item == save_item)    save_doc(d, false);
         else if (item == save_as_item) save_doc(d, true);
@@ -908,7 +904,7 @@ int main(int argc, char **argv)
         else if (e.kind == TB_EVENT_CLOSE && d)
             close_doc(d);
         else if (e.kind == TB_EVENT_QUIT)
-            quit_all(true);
+            quit_all();
         else if (e.kind == TB_EVENT_DRAG_OVER)
             tb_drag_answer(TB_DRAG_OPEN, -1);   /* files shown only at the drop */
         else if (e.kind == TB_EVENT_DROP)

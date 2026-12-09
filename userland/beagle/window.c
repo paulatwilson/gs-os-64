@@ -43,6 +43,8 @@ struct gui_window {
 
 static struct gui_window *only;     /* one window for now */
 static int open_item, reload_item, back_item, forward_item, stop_item, quit_item;
+static tb_menu *edit_menu;
+static int cut_item, copy_item, paste_item, all_item;
 static bool quitting;
 
 bool beagle_quitting(void)
@@ -77,7 +79,15 @@ enum { B_BACK, B_FORWARD, B_RELOAD, B_COUNT };
 
 static char edit[1024];          /* the address being typed */
 static int  edit_len, caret;
-static bool editing, all_selected;
+static int  anchor;              /* the other end of the pick: picked is between it and caret */
+static bool editing;
+static int  vis_from;            /* the first byte shown, as last painted */
+static float pill_tx;            /* where the text starts, as last painted */
+static bool pill_held;           /* a press in the pill is held: dragging picks */
+static int  pill_unit;           /* 1 letters, 2 words, 3 all: what a drag keeps */
+static int  pill_u0, pill_u1;
+static u64  click_time;
+static int  click_at, clicks;
 static bool loading;
 static int  anim_timer, anim_phase;
 static ink_path *line_path, *shape_path;
@@ -209,6 +219,8 @@ static void paint_bar(ink_canvas *c, struct gui_window *g, float w)
     float px = PILL_X, pw = w - PILL_X - 16, ph = 30, py = (TOP - 2 - ph) / 2;
     if (pw < 60)
         pw = 60;
+    int spot[1][4] = { { (int)px, (int)py, (int)pw, (int)ph } };
+    tb_set_text_spots(g->tb, spot, 1);   /* the I-beam over the pill */
     if (editing)
         ink_round_rect(c, px - 2, py - 2, pw + 4, ph + 4, ph / 2 + 2, C_FOCUS);
     ink_round_rect(c, px, py, pw, ph, ph / 2, C_PILL);
@@ -229,10 +241,17 @@ static void paint_bar(ink_canvas *c, struct gui_window *g, float w)
         char vis[1024];
         memcpy(vis, edit + from, to - from);
         vis[to - from] = 0;
-        if (all_selected && edit_len)
-            ink_round_rect(c, tx - 2, py + 6, ink_text_width(f, TEXT_SIZE, vis) + 4, ph - 12, 3, C_SELECT);
+        vis_from = from;
+        pill_tx = tx;
+        int a = anchor < caret ? anchor : caret, b = anchor < caret ? caret : anchor;
+        if (a < from) a = from;
+        if (b > to) b = to;
+        if (b > a) {                         /* the picked part */
+            float x0 = tx + text_w(edit + from, a - from), x1 = tx + text_w(edit + from, b - from);
+            ink_round_rect(c, x0 - 1, py + 6, x1 - x0 + 2, ph - 12, 3, C_SELECT);
+        }
         ink_text(c, f, TEXT_SIZE, tx, base, vis, C_TEXT);
-        if (!all_selected) {
+        if (anchor == caret) {
             float cx = tx + text_w(edit + from, caret - from);
             ink_rect(c, cx, py + 7, 1.5f, ph - 14, C_FOCUS);
         }
@@ -293,8 +312,8 @@ static void start_editing(struct gui_window *g)
     nsurl *now = g->bw ? browser_window_access_url(g->bw) : NULL;
     snprintf(edit, sizeof edit, "%s", now ? nsurl_access(now) : "");
     edit_len = caret = (int)strlen(edit);
+    anchor = 0;                          /* all of it picked, ready to type over */
     editing = true;
-    all_selected = edit_len > 0;
     redraw_bar(g);
 }
 
@@ -306,10 +325,101 @@ static void stop_editing(struct gui_window *g)
     redraw_bar(g);
 }
 
+/* ---- Editing the address: picking, Cut, Copy, Paste ----
+ * As in any text box: Shift with the arrows, Home and End picks; a click
+ * places the caret, a drag picks, a double click picks a word, a triple
+ * click all of it, Shift-click stretches; the Edit menu and a right click
+ * have Cut, Copy, Paste and Select All. */
+
+static int pick_from(void) { return anchor < caret ? anchor : caret; }
+static int pick_to(void)   { return anchor < caret ? caret : anchor; }
+
+static int prev_char(int p)
+{
+    if (p > 0)
+        p--;
+    while (p > 0 && ((u8)edit[p] & 0xc0) == 0x80)
+        p--;
+    return p;
+}
+
+static int next_char(int p)
+{
+    if (p < edit_len)
+        p++;
+    while (p < edit_len && ((u8)edit[p] & 0xc0) == 0x80)
+        p++;
+    return p;
+}
+
+static void delete_picked(void)
+{
+    int a = pick_from(), b = pick_to();
+    memmove(edit + a, edit + b, edit_len - b + 1);
+    edit_len -= b - a;
+    caret = anchor = a;
+}
+
+static void insert_text(const char *t, int n)
+{
+    delete_picked();
+    int room = (int)sizeof edit - 1 - edit_len, k = 0;
+    char clean[1024];
+    for (int i = 0; i < n && k < room && k < (int)sizeof clean; i++)
+        if ((u8)t[i] >= 32 && t[i] != 127)  /* new lines and tabs left out */
+            clean[k++] = t[i];
+    memmove(edit + caret + k, edit + caret, edit_len - caret + 1);
+    memcpy(edit + caret, clean, k);
+    edit_len += k;
+    caret = anchor = caret + k;
+}
+
+static void copy_picked(void)
+{
+    int a = pick_from(), b = pick_to();
+    if (b <= a)
+        return;
+    struct gs_scrap_kind k = { "TXT", edit + a, (u64)(b - a) };
+    gs_scrap_put(&k, 1);
+}
+
+static void paste(void)
+{
+    struct gs_scrap sc;
+    if (gs_scrap_get("TXT", &sc) != GS_OK)
+        return;
+    insert_text((const char *)sc.data, (int)sc.length);
+    gs_scrap_done(&sc);
+}
+
+static bool can_paste(void)
+{
+    struct gs_scrap sc;
+    if (gs_scrap_get("TXT", &sc) != GS_OK)
+        return false;
+    gs_scrap_done(&sc);
+    return true;
+}
+
+/* Cut, Copy, Paste or Select All (0 to 3), from the Edit menu or a right click. */
+static void edit_command(struct gui_window *g, int which)
+{
+    if (!editing)
+        return;                          /* the page has no copying yet */
+    switch (which) {
+    case 0: copy_picked(); delete_picked(); break;
+    case 1: copy_picked(); break;
+    case 2: paste(); break;
+    case 3: anchor = 0; caret = edit_len; break;
+    }
+    redraw_bar(g);
+}
+
 /* A key while typing an address. */
 static void edit_key(struct gui_window *g, int key)
 {
     int base = GS_KEY_BASE(key);
+    bool shift = key & GS_KEY_SHIFT;
     if (base == GS_KEY_RETURN) {
         stop_editing(g);
         if (edit_len)
@@ -320,48 +430,148 @@ static void edit_key(struct gui_window *g, int key)
         stop_editing(g);
         return;
     }
-    if (all_selected && (base == GS_KEY_BACKSPACE || base == GS_KEY_DELETE ||
-                         (base >= 32 && base < 0x100 && !(key & GS_KEY_CTRL)))) {
-        edit_len = caret = 0;
-        edit[0] = 0;
-        all_selected = false;
-        if (base == GS_KEY_BACKSPACE || base == GS_KEY_DELETE) {
-            redraw_bar(g);
-            return;
-        }
-    }
+    bool picked = anchor != caret;
     switch (base) {
     case GS_KEY_LEFT:
-        if (all_selected) caret = 0; else if (caret > 0) caret--;
+        caret = picked && !shift ? pick_from() : prev_char(caret);
         break;
     case GS_KEY_RIGHT:
-        if (!all_selected && caret < edit_len) caret++;
+        caret = picked && !shift ? pick_to() : next_char(caret);
         break;
     case GS_KEY_HOME: caret = 0; break;
     case GS_KEY_END:  caret = edit_len; break;
     case GS_KEY_BACKSPACE:
-        if (caret > 0) {
-            memmove(edit + caret - 1, edit + caret, edit_len - caret + 1);
-            caret--;
-            edit_len--;
-        }
-        break;
+        if (!picked)
+            anchor = prev_char(caret);
+        delete_picked();
+        redraw_bar(g);
+        return;
     case GS_KEY_DELETE:
-        if (caret < edit_len) {
-            memmove(edit + caret, edit + caret + 1, edit_len - caret);
-            edit_len--;
-        }
-        break;
+        if (!picked)
+            anchor = next_char(caret);
+        delete_picked();
+        redraw_bar(g);
+        return;
     default:
-        if (base >= 32 && base < 0x100 && !(key & GS_KEY_CTRL) && edit_len < (int)sizeof edit - 1) {
-            memmove(edit + caret + 1, edit + caret, edit_len - caret + 1);
-            edit[caret++] = (char)base;
-            edit_len++;
+        if (base >= 32 && base < 0x100 && !(key & GS_KEY_CTRL)) {
+            char ch = (char)base;
+            insert_text(&ch, 1);
         }
-        break;
+        redraw_bar(g);
+        return;
     }
-    all_selected = false;
+    if (!shift)
+        anchor = caret;                  /* moving: nothing picked */
     redraw_bar(g);
+}
+
+/* The byte nearest x (points) in the pill, as last painted. */
+static int pill_pos(int x)
+{
+    float dx = x - pill_tx;
+    int p = vis_from;
+    float last = 0;
+    while (p < edit_len) {
+        int q = next_char(p);
+        float w = text_w(edit + vis_from, q - vis_from);
+        if (dx < (last + w) / 2)
+            return p;
+        p = q;
+        last = w;
+    }
+    return p;
+}
+
+static int kind_of(char c)
+{
+    if (c == ' ')
+        return 0;
+    if (strchr("/:.?&=#@", c))           /* an address's parts: a word stops at them */
+        return 2;
+    return 1;
+}
+
+/* The word (unit 2) or all (3) around byte p. */
+static void unit_at(int p, int unit, int *a, int *b)
+{
+    if (unit >= 3 || edit_len == 0) {
+        *a = 0;
+        *b = edit_len;
+        return;
+    }
+    if (p >= edit_len)
+        p = edit_len - 1;
+    int k = kind_of(edit[p]);
+    *a = p;
+    *b = p + 1;
+    if (k != 2) {
+        while (*a > 0 && kind_of(edit[*a - 1]) == k)
+            (*a)--;
+        while (*b < edit_len && kind_of(edit[*b]) == k)
+            (*b)++;
+    }
+}
+
+/* A press in the pill, a move while held, or letting go. */
+static void pill_mouse(struct gui_window *g, const tb_event *e)
+{
+    if (e->how == TB_MOUSE_DOWN && !editing) {
+        start_editing(g);                /* the first click picks it all, as in any browser */
+        pill_held = false;
+        clicks = 0;
+        return;
+    }
+    int p = pill_pos(e->x);
+    if (e->how == TB_MOUSE_DOWN) {
+        pill_held = true;
+        if (e->key & 1) {                /* Shift-click: stretch the pick */
+            pill_unit = 1;
+            pill_u0 = pill_u1 = anchor;
+            caret = p;
+            redraw_bar(g);
+            return;
+        }
+        u64 now = gs_uptime();
+        bool again = clicks > 0 && now - click_time <= 500 && abs(p - click_at) <= 1;
+        clicks = again && clicks < 3 ? clicks + 1 : 1;
+        click_time = now;
+        click_at = p;
+        pill_unit = clicks;
+        if (clicks == 1) {
+            pill_u0 = pill_u1 = p;
+        } else {
+            int under = pill_pos(e->x - 3);
+            unit_at(under < p ? under : p, clicks, &pill_u0, &pill_u1);
+        }
+        anchor = pill_u0;
+        caret = pill_u1;
+        redraw_bar(g);
+        return;
+    }
+    if (!pill_held)
+        return;
+    if (pill_unit <= 1) {
+        anchor = pill_u0;
+        caret = p;
+    } else {
+        int a, b;
+        unit_at(p, pill_unit, &a, &b);
+        if (a >= pill_u0) {
+            anchor = pill_u0;
+            caret = b > pill_u1 ? b : pill_u1;
+        } else {
+            anchor = pill_u1;
+            caret = a;
+        }
+    }
+    if (e->how == TB_MOUSE_UP)
+        pill_held = false;
+    redraw_bar(g);
+}
+
+static bool in_pill(int x, int y)
+{
+    return x >= PILL_X && y < TOP;
 }
 
 /* A click in the toolbar. */
@@ -386,16 +596,8 @@ static void bar_click(struct gui_window *g, int x, int y)
         }
         return;
     }
-    if (x >= PILL_X) {
-        if (!editing)
-            start_editing(g);
-        else if (all_selected) {
-            all_selected = false;
-            redraw_bar(g);
-        }
-    } else {
+    if (x < PILL_X)
         stop_editing(g);
-    }
 }
 
 /* ---- Sizes and scrolling ---- */
@@ -525,8 +727,14 @@ static struct gui_window *create(struct browser_window *bw, struct gui_window *e
     tb_menu *go = tb_new_menu("Go");
     back_item = tb_add_item(go, "Back", '[', 0);
     forward_item = tb_add_item(go, "Forward", ']', 0);
-    tb_menu *menus[2] = { file, go };
-    tb_set_menu_bar(g->tb, menus, 2);
+    edit_menu = tb_new_menu("Edit");       /* the address's (the page's has no copying yet) */
+    cut_item = tb_add_item(edit_menu, "Cut", 'X', 0);
+    copy_item = tb_add_item(edit_menu, "Copy", 'C', 0);
+    paste_item = tb_add_item(edit_menu, "Paste", 'V', 0);
+    tb_add_separator(edit_menu);
+    all_item = tb_add_item(edit_menu, "Select All", 'A', 0);
+    tb_menu *menus[3] = { file, edit_menu, go };
+    tb_set_menu_bar(g->tb, menus, 3);
     tb_set_painter(g->tb, paint);
     only = g;
     return g;
@@ -741,6 +949,10 @@ static void bar_to(struct gui_window *g, int y)
 
 static void mouse(struct gui_window *g, const tb_event *e)
 {
+    if ((e->how == TB_MOUSE_DOWN && in_pill(e->x, e->y)) || (e->how != TB_MOUSE_DOWN && pill_held)) {
+        pill_mouse(g, e);                /* typing an address: picking its text */
+        return;
+    }
     if (e->how == TB_MOUSE_DOWN && e->y < TOP) {
         bar_click(g, e->x, (int)e->y);
         return;
@@ -801,6 +1013,11 @@ bool beagle_window_event(void *p)
         quitting = true;
         return true;
     case TB_EVENT_MENU:
+        if (e->menu == edit_menu) {
+            edit_command(g, e->item == cut_item ? 0 : e->item == copy_item ? 1
+                          : e->item == paste_item ? 2 : 3);
+            return true;
+        }
         if (e->item == quit_item)
             quitting = true;
         else if (e->item == open_item)
@@ -832,6 +1049,25 @@ bool beagle_window_event(void *p)
     }
     case TB_EVENT_MOUSE:
         mouse(g, e);
+        return true;
+    case TB_EVENT_CONTEXT:                 /* a right click on the address */
+        if (!in_pill(e->x, e->y))
+            return false;
+        if (!editing)
+            start_editing(g);
+        {
+            bool picked = anchor != caret;
+            char names[64];
+            snprintf(names, sizeof names, "%sCut|%sCopy|%sPaste|-|Select All",
+                     picked ? "" : "!", picked ? "" : "!", can_paste() ? "" : "!");
+            tb_context_menu(e, names);
+        }
+        return true;
+    case TB_EVENT_CONTEXT_CHOICE:
+        if (e->item >= 0 && e->item <= 2)
+            edit_command(g, e->item);
+        else if (e->item == 4)
+            edit_command(g, 3);
         return true;
     case TB_EVENT_RESIZE:
         tb_redraw_window(g->tb);

@@ -140,7 +140,8 @@ typedef struct tb_event {
     int item;
     tb_control *control;
     tb_text *text;      /* TB_EVENT_TEXT: the text area */
-    int how;            /* TB_EVENT_DROP, _DRAG_DONE: TB_DRAG_; TB_EVENT_MOUSE: TB_MOUSE_ */
+    int how;            /* TB_EVENT_DROP, _DRAG_DONE: TB_DRAG_; TB_EVENT_MOUSE: TB_MOUSE_;
+                           TB_EVENT_QUIT: TB_QUIT_SYSTEM or TB_QUIT_PERSON */
     bool flip;          /* TB_EVENT_DRAG_OVER, _DROP: the system key (or Ctrl-Alt)
                            is held, which flips move and copy */
     int x, y;           /* TB_EVENT_MOUSE, _CONTEXT, _DROP: the pointer, in points
@@ -177,8 +178,23 @@ void tb_quit(void);
  *   - to say no, call tb_cancel_quit: the logout or shutdown is called
  *     off and the program carries on.
  * A program that goes quiet for 5 seconds without an alert or dialog up
- * is stopped. Ctrl-T's Stop doesn't ask: it always stops at once. */
+ * is stopped. Ctrl-T's Stop doesn't ask: it always stops at once.
+ *
+ * Quit is the Toolbox's, the same in every program (Paul's choice,
+ * 9 Dec 2026): the last item of the first menu on a window's bar, after
+ * a line, with Q (Ctrl-Q in text, the system key and Q on the desktop).
+ * A window with no menus gets a File menu holding only Quit. Choosing it
+ * gives TB_EVENT_QUIT with `how` TB_QUIT_PERSON, handled as the system's
+ * request is ("Save changes?", and tb_cancel_quit to stay), except that
+ * the program's windows aren't kept to reopen at the next login. So a
+ * program never adds a Quit of its own: Q is the Toolbox's, and an item
+ * given it gets no shortcut (tb_end warns). */
+#define TB_QUIT_SYSTEM 0        /* logout, shutdown or restart */
+#define TB_QUIT_PERSON 1        /* the person chose Quit */
 void tb_cancel_quit(void);
+/* A program the person mustn't quit (Scout, when it's the desktop) says
+ * so: no Quit item, and Q does nothing. Logout still asks it as usual. */
+void tb_allow_quit(bool allow);
 
 /* The file (or folder) a window shows, or NULL for none (Untitled). A
  * window that shows neither may give a word starting with -- that the
@@ -261,6 +277,12 @@ void tb_redraw_window(tb_window *w);
  * shown, or the whole canvas, and returns the window being painted (so
  * one painter can serve several windows). */
 void tb_redraw_part(tb_window *w, int x, int y, int width, int height);
+/* A painter's own text (an address bar it draws, say): where it is, so the
+ * pointer is an I-beam over it, as over the Toolbox's text. `spots` holds
+ * x, y, width, height for each, in points of the window's surface (as
+ * TB_EVENT_MOUSE's x, y); up to 8, count 0 for none. Each call replaces
+ * the last. Desktop only. */
+void tb_set_text_spots(tb_window *w, const int (*spots)[4], int count);
 tb_window *tb_painting_part(int *x, int *y, int *width, int *height);
 
 /* ---- Games: drawing with the GPU (docs/gpu-spec.md, step 4) ----

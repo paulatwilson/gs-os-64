@@ -512,6 +512,11 @@ static void send_text_areas(tb_window *w)
     if ((w->flags & TB_WINDOW_TERMINAL) && n < WS_TEXT_AREAS_MAX)
         a[n++] = (struct ws_text_area){ 0, 0, 0xffff, 0xffff };
     n += (u32)tbw_label_areas(w, a + n, (int)(WS_TEXT_AREAS_MAX - n));   /* labels' words (pick.c) */
+    for (int i = 0; i < w->text_spot_count && n < WS_TEXT_AREAS_MAX; i++) {   /* a painter's own */
+        const int *t = w->text_spots[i];
+        a[n++] = (struct ws_text_area){ (u16)tbx_real(t[0]), (u16)tbx_real(t[1]),
+                                        (u16)tbx_real(t[2]), (u16)tbx_real(t[3]) };
+    }
     struct tbg_window *g = w->gfx;
     if (n == g->text_count && memcmp(a, g->text_areas, n * sizeof(a[0])) == 0)
         return;
@@ -1362,4 +1367,20 @@ const char *tbg_drop_file(int i, u8 id[16])
     if (id)
         memcpy(id, own_ids[i], 16);
     return own_paths[i];
+}
+
+void tb_set_text_spots(tb_window *w, const int (*spots)[4], int count)
+{
+    if (!w)
+        return;
+    if (count < 0)
+        count = 0;
+    if (count > 8)
+        count = 8;
+    if (count == w->text_spot_count && memcmp(w->text_spots, spots, (usize)count * sizeof(spots[0])) == 0)
+        return;
+    memcpy(w->text_spots, spots, (usize)count * sizeof(spots[0]));
+    w->text_spot_count = count;
+    if (w->gfx && w->gfx->open)
+        send_text_areas(w);
 }

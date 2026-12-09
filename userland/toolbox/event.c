@@ -16,6 +16,11 @@ static bool started, quitting;
  * tb_next_event ends the loop. `quit_held`: the request came while an
  * alert or dialog was up; it's handed out once that closes. */
 static bool quit_given, quit_held, listening;
+/* Who asked: the system (logout, shutdown, restart), or the person, by
+ * Quit. Only the system is answered, and only its request keeps the
+ * windows to reopen at the next login. */
+static bool asked_by_system;
+static bool quit_allowed = true;
 static int modal_depth;
 static bool needs_paint = true;
 static tbx_painter painter;
@@ -170,7 +175,7 @@ void tb_end(void)
     /* Ended because the system asked (and nobody said Cancel): its line
      * stays, so it's opened again at the next login. Quit by the person:
      * the line goes. */
-    tbr_end(quit_given);
+    tbr_end(quit_given && asked_by_system);
     tbx_screen_end();
     tbm_end();
     started = false;
@@ -186,10 +191,31 @@ void tb_quit(void)
 
 void tb_cancel_quit(void)
 {
-    if (quit_given || quit_held)
+    if ((quit_given || quit_held) && asked_by_system)
         gs_quit(GS_QUIT_REPLY, GS_QUIT_CANCELLED);
-    quit_given = quit_held = false;
+    quit_given = quit_held = asked_by_system = false;
     tbr_hold(false);                 /* the session goes on: keep the line up to date */
+}
+
+void tb_allow_quit(bool allow)
+{
+    quit_allowed = allow;
+    tbx_invalidate();                /* the bar changes */
+}
+
+bool tbe_quit_allowed(void)
+{
+    return quit_allowed;
+}
+
+int tbe_person_quit(tb_event *e)
+{
+    if (!quit_allowed)
+        return 1;
+    e->kind = TB_EVENT_QUIT;
+    e->how = TB_QUIT_PERSON;
+    quit_given = true;               /* the next tb_next_event ends the loop, unless cancelled */
+    return 2;
 }
 
 /* ---- Alerts and dialogs during a quit ----
@@ -259,7 +285,7 @@ void tbe_modal_wait(u64 wait, struct tbx_input *in)
     }
     if (in->kind == TBX_QUIT) {
         gs_quit(GS_QUIT_REPLY, GS_QUIT_ASKING);
-        quit_held = true;
+        quit_held = asked_by_system = true;
         tbr_hold(true);
         in->kind = TBX_NOTHING;
     }
@@ -332,8 +358,8 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             *e = queue[queue_head];
             queue_head = (queue_head + 1) % QUEUE;
             queue_count--;
-            if (e->kind == TB_EVENT_QUIT) {
-                quit_given = true;
+            if (e->kind == TB_EVENT_QUIT) {  /* a held request from the system */
+                quit_given = asked_by_system = true;
                 tbr_hold(true);
             }
             return true;
@@ -397,13 +423,13 @@ static bool next_event(tb_event *e, u64 timeout_ms)
 
         if (in.kind == TBX_QUIT) {       /* the system asks politely */
             gs_quit(GS_QUIT_REPLY, GS_QUIT_SEEN);
-            quit_given = true;
+            quit_given = asked_by_system = true;
             tbr_hold(true);              /* windows closed from here on still reopen */
             e->kind = TB_EVENT_QUIT;
             return true;
         }
         if (in.kind == TBX_STOPPING) {   /* the system is stopping the program */
-            quitting = true;
+            quitting = asked_by_system = true;
             e->kind = TB_EVENT_QUIT;
             return true;
         }

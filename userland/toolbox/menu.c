@@ -24,6 +24,8 @@
 /* Letters a terminal can't send as Ctrl and the letter, or that the
  * system takes first. See toolbox.h. */
 static const char reserved[] = "TNELHIJM";
+/* Letters the Toolbox's own items use in every program: Quit. */
+static const char toolbox_keys[] = "Q";
 
 #define WARNINGS 512
 static char warnings[WARNINGS];
@@ -83,6 +85,13 @@ int tb_add_item(tb_menu *m, const char *text, int shortcut, int flags)
     it->flags = flags;
     if (shortcut >= 'a' && shortcut <= 'z')
         shortcut -= 'a' - 'A';
+    if (shortcut && strchr(toolbox_keys, shortcut)) {
+        char line[160];
+        snprintf(line, sizeof(line), "Toolbox: \"%s\" in the %s menu can't use %c: it's the Toolbox's\n"
+                 "         own (Quit, in every program), so it has no shortcut.\n", text, m->title, shortcut);
+        strlcat(warnings, line, sizeof(warnings));
+        shortcut = 0;
+    }
     if (shortcut >= 'A' && shortcut <= 'Z') {
         it->shortcut = shortcut;
         it->text_shortcut = !strchr(reserved, shortcut);
@@ -137,12 +146,49 @@ static tb_window *window_list[MAX_LISTED];
 static int listed_from;             /* window_items' first window: after Zoom and a line */
 static tb_menu window_menu = { "Window", window_items, 0, MAX_LISTED + 2 };
 
-/* The menus on `w`'s bar, the Window menu last if it's needed. */
+/* Quit, the Toolbox's own in every program (toolbox.h): after a line at
+ * the bottom of the first menu, which bar_menus shows as `first_menu`, a
+ * copy of the program's with these two added; or, for a window with no
+ * menus, alone in a File menu. The program's menu itself is never
+ * changed, so its item numbers stay its own. */
+static struct tbm_item quit_items[2] = {
+    { .text = "", .separator = true },
+    { .text = "Quit", .shortcut = 'Q', .text_shortcut = true },
+};
+static tb_menu file_menu = { "File", &quit_items[1], 1, 1 };
+static tb_menu first_menu;
+static tb_menu *first_of;           /* the program's menu first_menu copies */
+
+/* first_menu, as `m` with Quit after it. False if there's no memory. */
+static bool with_quit(tb_menu *m)
+{
+    int count = m->count + 2;
+    if (first_menu.room < count) {
+        struct tbm_item *items = realloc(first_menu.items, (usize)count * sizeof(*items));
+        if (!items)
+            return false;
+        first_menu.items = items;
+        first_menu.room = count;
+    }
+    memcpy(first_menu.items, m->items, (usize)m->count * sizeof(*m->items));
+    memcpy(first_menu.items + m->count, quit_items, sizeof(quit_items));
+    first_menu.title = m->title;
+    first_menu.count = count;
+    first_of = m;
+    return true;
+}
+
+/* The menus on `w`'s bar: the first with Quit, and the Window menu last
+ * if it's needed. */
 static int bar_menus(tb_window *w, tb_menu **out)
 {
     int n = 0;
     for (int i = 0; i < w->nmenus && n < MAX_MENUS - 1; i++)
         out[n++] = w->menus[i];
+    if (tbe_quit_allowed() && n == 0)
+        out[n++] = &file_menu;
+    else if (tbe_quit_allowed() && with_quit(out[0]))
+        out[0] = &first_menu;
     tb_window *front = tbw_base_window();
     int k = 0;
     for (tb_window *x = tbw_first_made(); x && k < MAX_LISTED; x = x->made_next)
@@ -282,6 +328,9 @@ void tb_dispose_menu(tb_menu *m)
 void tbm_end(void)
 {
     now.open = false;
+    free(first_menu.items);
+    first_menu = (tb_menu){ 0 };
+    first_of = NULL;
     if (warnings[0]) {
         print(warnings);
         warnings[0] = '\0';
@@ -399,6 +448,9 @@ static int choose(tb_menu **menus, int menu, int i, tb_event *e)
 {
     tb_window *w = now.window;
     close_menu();
+    bool first = menus[menu] == &first_menu;
+    if (menus[menu] == &file_menu || (first && i >= first_of->count))
+        return tbe_person_quit(e);
     if (menus[menu] == &window_menu) {
         if (i < listed_from) {           /* Zoom and Full Screen: the window server does them */
             if (i == 0)
@@ -417,7 +469,7 @@ static int choose(tb_menu **menus, int menu, int i, tb_event *e)
         return 2;
     }
     e->kind = TB_EVENT_MENU;
-    e->menu = menus[menu];
+    e->menu = first ? first_of : menus[menu];      /* the program's own menu */
     e->item = i;
     e->window = w;
     return 2;
@@ -431,26 +483,19 @@ static int shortcut(tb_window *w, int key, tb_event *e)
     int letter = command ? key & 0xff : 'A' + key - 1;
     if (command ? letter < 'A' || letter > 'Z' : key < 1 || key > 26)
         return 0;
-    for (int m = 0; m < w->nmenus; m++) {
-        tb_menu *menu = w->menus[m];
+    /* Every menu on the bar, the Toolbox's items too (Quit, and the
+     * Window menu's Zoom: the system key and M). */
+    tb_menu *menus[MAX_MENUS];
+    int n = bar_menus(w, menus);
+    for (int m = 0; m < n; m++) {
+        tb_menu *menu = menus[m];
         for (int i = 0; i < menu->count; i++) {
             struct tbm_item *it = &menu->items[i];
             if (it->shortcut == letter && (it->text_shortcut || command) && selectable(menu, i)) {
                 now.window = w;
-                return choose(w->menus, m, i, e);
+                return choose(menus, m, i, e);
             }
         }
-    }
-    /* The Window menu's Zoom, on the desktop: the system key and M. */
-    if (command) {
-        tb_menu *menus[MAX_MENUS];
-        int n = bar_menus(w, menus);
-        if (n > 0 && menus[n - 1] == &window_menu)
-            for (int i = 0; i < listed_from; i++)
-                if (window_items[i].shortcut == letter) {
-                    now.window = w;
-                    return choose(menus, n - 1, i, e);
-                }
     }
     return 0;
 }

@@ -2615,8 +2615,6 @@ int main(void)
     int new_item = tb_add_item(game, "New Game", 0, 0);
     int pause_item = tb_add_item(game, "Pause", 'P', 0);
     int music_item = tb_add_item(game, "Music", 0, 0);
-    tb_add_separator(game);
-    int quit_item = tb_add_item(game, "Quit", 'Q', 0);
     tb_set_menu_bar(window, &game, 1);
     tb_set_painter(window, paint);
     /* With a GPU, the same picture through it (paint_gpu). */
@@ -2651,8 +2649,6 @@ int main(void)
         if (event.kind == TB_EVENT_CLOSE || event.kind == TB_EVENT_QUIT)
             break;
         if (event.kind == TB_EVENT_MENU && event.menu == game) {
-            if (event.item == quit_item)
-                break;
             if (event.item == pause_item)
                 input('p');
             if (event.item == music_item)

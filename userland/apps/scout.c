@@ -17,7 +17,7 @@
 #define SCOUT_PATH 1024
 
 enum { OPEN, NEW_FOLDER, RENAME, GET_INFO, MOVE_BIN, OPEN_BIN, EMPTY_BIN, RESTORE_BIN, UP, HOME, DOCUMENTS, APPS, COMMON, DISK,
-       HOST, HOST_REFRESH, HOST_COPY, CLOSE, QUIT, DUPLICATE, SYSTEM, NETWORK, NET_PUT,
+       HOST, HOST_REFRESH, HOST_COPY, CLOSE, DUPLICATE, SYSTEM, NETWORK, NET_PUT,
        CONNECT, BACK };
 enum { NAME, TYPE, SIZE, MODIFIED, OWNER, GROUP, ACCESS, FLAGS, COLUMN_COUNT };
 enum { FOLDER_ENTRY, SHARED_APP, PERSONAL_APP, SYSTEM_APP };
@@ -3660,10 +3660,10 @@ int main(int argc, char **argv)
     int connect = tb_add_item(s.file, "Connect to Server...", 0, 0);
     int host_refresh = tb_add_item(s.file, "Refresh", 0, 0);
     bool login_launch = s.icons && argc >= 2 && strcmp(argv[1], "--desktop") == 0;
-    /* Several windows on the desktop: Close Window always, and Quit too
-     * unless Scout keeps the desktop. */
+    /* Several windows on the desktop: Close Window always. Quit is the
+     * Toolbox's, unless Scout keeps the desktop. */
     int close_window = s.icons ? tb_add_item(s.file, "Close Window", 'W', 0) : -1;
-    int quit = login_launch ? -1 : tb_add_item(s.file, "Quit Scout", 'Q', 0);
+    tb_allow_quit(!login_launch);
     int back = tb_add_item(s.jump, "Back", '[', 0);
     int up = tb_add_item(s.jump, "Up a Folder", 0, 0);
     int home = tb_add_item(s.jump, "Home", 0, 0);
@@ -3958,7 +3958,7 @@ int main(int argc, char **argv)
             continue;
         }
         if (desktop_event && event.menu == s.file &&
-            (event.item == close_window || event.item == quit))
+            event.item == close_window)
             continue;
         /* The desktop's File menu works on its picked item through the
          * Desktop folder's window, which it doesn't show. */
@@ -4032,7 +4032,6 @@ int main(int argc, char **argv)
             if (event.item == host_refresh) action = HOST_REFRESH;
             if (event.item == net_put) action = NET_PUT;
             if (event.item == connect) action = CONNECT;
-            if (event.item == quit) action = QUIT;
             if (event.item == close_window) action = CLOSE;
         }
         if (event.kind == TB_EVENT_MENU && event.menu == s.jump) {
@@ -4049,8 +4048,6 @@ int main(int argc, char **argv)
         }
         if (event.kind == TB_EVENT_MENU && event.menu == special && event.item == empty_bin)
             action = EMPTY_BIN;
-        if (action == QUIT)
-            break;
         if (action == CLOSE) {
             if (target)
                 dispose_browser(&s, target);

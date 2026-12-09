@@ -187,8 +187,6 @@ int main(int argc, char **argv)
     tb_add_separator(file);
     int float_item = tb_add_item(file, "Floating Window", 'B', 0);
     int dispose_item = tb_add_item(file, "Dispose Test", 0, 0);
-    tb_add_separator(file);
-    int quit_item = tb_add_item(file, "Quit", 'Q', 0);
     tb_menu *edit = tb_new_menu("Edit");
     int undo_item = tb_add_item(edit, "Undo", 'Z', TB_ITEM_DISABLED);
     int redo_item = tb_add_item(edit, "Redo", 'Y', TB_ITEM_DISABLED);
@@ -322,9 +320,7 @@ int main(int argc, char **argv)
             snprintf(b, sizeof(b), "%s: %s (item %d)", e.menu->title,
                      e.menu->items[e.item].text, e.item);
             tb_set_text(chose, b);
-            if (e.menu == file && e.item == quit_item)
-                tb_quit();
-            else if (e.menu == file && e.item == dispose_item)
+            if (e.menu == file && e.item == dispose_item)
                 dispose_test();
             else if (e.menu == file && e.item == float_item)
                 tb_show_window(box);

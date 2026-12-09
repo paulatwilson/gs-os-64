@@ -1645,8 +1645,6 @@ int main(void)
     tb_add_separator(game);
     int map_item = tb_add_item(game, "Show Whole Map", 0, 0);
     int music_item = tb_add_item(game, "Music", 0, 0);
-    tb_add_separator(game);
-    int quit_item = tb_add_item(game, "Quit", 'Q', 0);
     int speed_item[SPEEDS];
     static const char *const speed_menu[SPEEDS] = {"Pause", "Slow", "Normal", "Fast"};
     for (int i = 0; i < SPEEDS; i++)
@@ -1711,8 +1709,6 @@ int main(void)
         }
         bool in_game = !reports || event.window != reports;   /* clicks in the report do nothing */
         if (event.kind == TB_EVENT_MENU && event.menu == game) {
-            if (event.item == quit_item)
-                break;
             if (event.item == new_item)
                 ask_new();
             if (event.item == open_item)

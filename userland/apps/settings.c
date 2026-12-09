@@ -54,7 +54,7 @@ static const char *const panel_names[PANELS] = { "Appearance", "Desktop", "Displ
 static gs_settings *cfg;
 static tb_window *win;
 static tb_menu *file_menu;
-static int save_item, close_item, quit_item;
+static int save_item, close_item;
 static tb_control *sidebar;
 
 /* Each panel's controls, so the panel can be shown or hidden. */
@@ -754,8 +754,6 @@ static void make_window(void)
     file_menu = tb_new_menu("File");
     save_item = tb_add_item(file_menu, "Save", 'S', TB_ITEM_DISABLED);
     close_item = tb_add_item(file_menu, "Close", 'W', 0);
-    tb_add_separator(file_menu);
-    quit_item = tb_add_item(file_menu, "Quit", 'Q', 0);
     tb_set_menu_bar(win, &file_menu, 1);
 
     static const int widths[] = { SIDEBAR_COLS, 0 };
@@ -836,7 +834,7 @@ int main(void)
         case TB_EVENT_MENU:
             if (e.item == save_item)
                 save();
-            else if ((e.item == close_item || e.item == quit_item) && ask_save())
+            else if (e.item == close_item && ask_save())
                 tb_quit();
             break;
         case TB_EVENT_CLOSE:

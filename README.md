@@ -174,7 +174,8 @@ and the Toolbox for windowed programs.
   See `docs/desktop-spec.md`.
 - **The Toolbox** (finished for text in 0.8): windows, menus, controls and dialogs
   for programs, written once to run in text now and on the desktop
-  later. Done so far: the screen grid, which sends only what changed,
+  later. Quit is the same in every program: Ctrl-Q in text, the system
+  key and Q on the desktop, at the bottom of the first menu. Done so far: the screen grid, which sends only what changed,
   the Event Manager, full-screen windows, menus, what the task menu
   needs (floating windows, tabs, lists, bars and alerts), and TextEdit,
   the editing area (typing, Shift-arrow selection, undo by word, find,

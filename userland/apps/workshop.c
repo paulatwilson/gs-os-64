@@ -200,7 +200,7 @@ int main(int argc, char **argv)
     if (!font) { tb_alert(TB_STOP, "Couldn't open the desktop font.", "OK"); tb_end(); return 1; }
     tb_menu *file = tb_new_menu("File"), *edit = tb_new_menu("Edit"), *view = tb_new_menu("View"), *build = tb_new_menu("Build"), *templates = tb_new_menu("Templates");
     int open = tb_add_item(file, "Open Source...", 'O', 0), save = tb_add_item(file, "Save Source", 'S', 0);
-    int saveas = tb_add_item(file, "Save Source As...", 0, 0); tb_add_separator(file); int quit = tb_add_item(file, "Quit", 'Q', 0);
+    int saveas = tb_add_item(file, "Save Source As...", 0, 0);
     int undo = tb_add_item(edit, "Undo", 'Z', 0), redo = tb_add_item(edit, "Redo", 'Y', 0); tb_add_separator(edit);
     int cut = tb_add_item(edit, "Cut", 'X', 0), copy = tb_add_item(edit, "Copy", 'C', 0), paste = tb_add_item(edit, "Paste", 'V', 0), all = tb_add_item(edit, "Select All", 'A', 0);
     int design = tb_add_item(view, "Designer", '1', 0), code = tb_add_item(view, "Source Editor", '2', 0);
@@ -223,7 +223,7 @@ int main(int argc, char **argv)
         int flags = editing ? 0 : TB_ITEM_DISABLED;
         tb_set_item(edit, undo, flags); tb_set_item(edit, redo, flags); tb_set_item(edit, cut, flags); tb_set_item(edit, copy, flags); tb_set_item(edit, paste, flags); tb_set_item(edit, all, flags);
         if (!tb_next_event(&e, TB_FOREVER)) break;
-        if (e.kind == TB_EVENT_QUIT || (e.kind == TB_EVENT_CLOSE && e.window == workspace) || (e.kind == TB_EVENT_MENU && e.menu == file && e.item == quit)) {
+        if (e.kind == TB_EVENT_QUIT || (e.kind == TB_EVENT_CLOSE && e.window == workspace)) {
             if (!discard_source() || (design_changed && tb_alert(TB_CAUTION, "The visual layout is temporary and will be lost.", "Discard|Cancel") != 0)) { if (e.kind == TB_EVENT_QUIT) tb_cancel_quit(); continue; }
             break;
         }

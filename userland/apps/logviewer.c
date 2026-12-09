@@ -58,7 +58,7 @@ static tb_window *win, *crash_win, *report_win;
 static tb_control *list, *crash_list;
 static tb_text *report;
 static tb_menu *menus[4];
-static int item_close, item_quit;
+static int item_close;
 static int item_copy, item_all, item_find, item_again;
 static int item_boot, item_old[GS_LOG_KEEP + 1], item_crashes, item_pause;
 static int item_every, item_kernel, item_program;
@@ -682,8 +682,6 @@ static void make_menus(void)
 {
     menus[0] = tb_new_menu("File");
     item_close = tb_add_item(menus[0], "Close", 'W', 0);
-    tb_add_separator(menus[0]);
-    item_quit = tb_add_item(menus[0], "Quit", 'Q', 0);
 
     menus[1] = tb_new_menu("Edit");
     item_copy = tb_add_item(menus[1], "Copy", 'C', 0);
@@ -816,8 +814,6 @@ int main(void)
             if (e.menu == menus[0]) {
                 if (e.item == item_close)
                     back();
-                else if (e.item == item_quit)
-                    tb_quit();
             } else if (e.menu == menus[1]) {
                 if (e.item == item_copy)
                     copy_lines();

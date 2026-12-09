@@ -244,6 +244,8 @@ struct tb_window {
     bool want_frames;               /* tb_want_frames */
     bool frame_due;                 /* a picture came back since its last TB_EVENT_FRAME */
     u64  frame_at;                  /* when its last TB_EVENT_FRAME was sent */
+    int  text_spots[8][4];          /* tb_set_text_spots: x, y, w, h in points */
+    int  text_spot_count;
 };
 
 /* ---- Menus (menu.c) ---- */
@@ -420,6 +422,8 @@ void tbt_free(tb_text *t);            /* a text area's buffer and undo */
 /* Alerts and dialogs: around their key loop, so a polite quit waits
  * while they're up and is handed out afterwards (event.c). */
 void tbe_modal_start(void);
+bool tbe_quit_allowed(void);        /* tb_allow_quit */
+int  tbe_person_quit(tb_event *e);  /* Quit chosen: TB_EVENT_QUIT, TB_QUIT_PERSON (2: an event) */
 void tbe_modal_end(void);
 /* Input for an alert or dialog: as tbx_wait, but a quit request is held
  * (TBX_NOTHING) and handed out once the last one closes. */
