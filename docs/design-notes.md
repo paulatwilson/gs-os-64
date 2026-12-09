@@ -616,7 +616,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 
 **The Toolbox** (finished for text in 0.8; full design in `docs/toolbox-spec.md`)
 
-- Quit is the Toolbox's, the same in every program (Paul's choice, 9 Dec 2026): Ctrl-Q in text, the system key and Q on the desktop, at the bottom of each window's first menu (or a File menu of its own). It gives the program the same `TB_EVENT_QUIT` as a logout, marked as the person's. Programs don't add their own; Scout (as the desktop) and GS/Term turn it off with `tb_allow_quit(false)`
+- Quit is the Toolbox's, the same in every program (Paul's choice, 9 Dec 2026): Ctrl-Q in text, the system key and Q on the desktop, at the bottom of each window's first menu (or a File menu of its own). It gives the program the same `TB_EVENT_QUIT` as a logout, marked as the person's. Programs don't add their own; Scout, as the desktop, turns it off with `tb_allow_quit(false)`. GS/Term has it too: the system key and Q quits GS/Term (closing its shells), while Ctrl-Q goes to what runs in it
 
 - One library of managers (Event, Window, Menu, Control, Dialog, TextEdit, Standard File), named after the IIgs Toolbox
 - Programs are written once: in text now, real windows in Phase 4. Text quietly leaves out what it can't do
@@ -671,6 +671,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - **none is 0** (Tinker slice 4, 9 Dec 2026): a value that may be none is kept as its other type is, so a string, list, record, function or error that's none is a 0 pointer, and `x == none` is one compare. An int, float or bool that may be none is kept in a counted box (`struct tk_box`, the same as an arrow's shared variable), so 0 means none for them too. An error is its words underneath (a counted string).
 - **C borrows what it's handed** (9 Dec 2026, milestone 2): a function made in C may be handed any value, a function included; counted ones are given up by the caller after the call, and C keeps its own reference to anything it holds on to (`onClick` keeps its handler).
 - **Types made in C** (9 Dec 2026): `export type Window;` in a Tinkle file is a pointer C made, which Tinker passes around and never looks inside (`T_HANDLE`); the Toolbox's windows, buttons and labels are the first.
+- **Windows placed in points** (9 Dec 2026, toolbox-spec): `tb_new_window_at` and the `_at` calls, desktop only, with no flag: a separate call says what it does. A window is all points or all cells, never mixed. Underneath, every window's surface is measured in the Toolbox's own points, so cell windows and points windows share one path to the window server.
 - **One way to stop** (9 Dec 2026): `tk_rt_stopped` gives the screen back first if something has it (`tk_rt_before_stop`: the Toolbox, while a Tinker program's windows are open), so a stop is always seen, then logs and exits.
 - **Every Tinker program is linked with the same libraries** (`tinker/libraries.h`: crt0, libtinker, libtb, libink, libfoundry, libgs, all in `tinker`'s package); the linker keeps only what a program reaches, so text programs carry none of the Toolbox.
 - **Two results from C** come back in x0 and x1, the ARM64 C rule for a 16-byte struct (`struct tk_two`), exactly as a Tinker function gives back two, so `readFile(...)` and `int("42")` are ordinary calls.

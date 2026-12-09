@@ -1,0 +1,117 @@
+<div id="circuit-preview" aria-label="Circuit Stack game concept">
+  <div class="window">
+    <div class="title"><span class="close"></span><span class="pinstripes"></span><strong>Circuit Stack</strong><span class="pinstripes"></span><span class="zoom"></span></div>
+    <div class="menu"><span>● &nbsp;&nbsp; Game &nbsp;&nbsp; Controls</span><span>GS/OS 64</span></div>
+    <div class="content">
+      <div class="playfield"><canvas id="circuit-board" width="300" height="600" aria-label="Falling circuit board pieces in a ten-column well"></canvas></div>
+      <div class="sidebar">
+        <div class="brand"><div class="rainbow"></div><b>CIRCUIT<br>STACK<span>™</span></b><small>A LITTLE LOGIC GOES A LONG WAY</small></div>
+        <div class="label">SCORE</div><div class="number">12,450</div>
+        <div class="stats"><div><span>LINES</span><b>18</b></div><div><span>LEVEL</span><b>03</b></div></div>
+        <div class="label nextlabel">NEXT BOARD</div><canvas id="circuit-next" width="120" height="70" aria-label="Next circuit board piece"></canvas>
+        <div class="visitor"><div class="speech" id="visitor-speech">Nice connection!</div><svg viewBox="0 0 144 108" role="img" aria-label="A cheerful little vintage computer creature"><path d="M32 78 Q13 80 15 63 M112 78 Q132 75 127 57" fill="none" stroke="#d0c8aa" stroke-width="4" stroke-linecap="round"/><path d="M48 87 L43 99 L31 99 M95 87 L100 99 L112 99" fill="none" stroke="#d0c8aa" stroke-width="5" stroke-linecap="round"/><rect x="30" y="14" width="84" height="72" rx="13" fill="#e7dfc8" stroke="#a79e86" stroke-width="3"/><rect x="37" y="21" width="70" height="47" rx="8" fill="#344f4c"/><rect x="42" y="26" width="60" height="37" rx="5" fill="#86c6a4"/><circle cx="60" cy="42" r="3" fill="#223b36"/><circle cx="83" cy="42" r="3" fill="#223b36"/><path d="M64 49 Q72 57 80 49" fill="none" stroke="#223b36" stroke-width="2.5" stroke-linecap="round"/><circle cx="97" cy="76" r="3" fill="#61bb46"/><path d="M48 76 H80" stroke="#afa68e" stroke-width="3" stroke-linecap="round"/><path d="M46 17 H58" stroke="#fff8e8" stroke-width="2" stroke-linecap="round"/></svg><div class="visitor-name">A LITTLE VISITOR</div></div>
+        <div class="controls">← → &nbsp; Move<br>↑ &nbsp;&nbsp;&nbsp;&nbsp; Rotate<br>↓ &nbsp;&nbsp;&nbsp;&nbsp; Soft drop<br>Space &nbsp; Drop<br>P &nbsp;&nbsp;&nbsp;&nbsp; Pause</div>
+        <button type="button" id="solder-demo">▶ &nbsp; Replay line clear</button><button type="button" id="visitor-demo">Say hello</button>
+      </div>
+    </div>
+    <div class="status">Complete a circuit and watch it connect. <span>● &nbsp; READY</span></div>
+  </div>
+</div>
+<style>
+#circuit-preview {font-family: Geneva, Verdana, sans-serif; color:#24212a; max-width:650px; margin:auto} #circuit-preview * {box-sizing:border-box} #circuit-preview .window{background:#e6e2d8;border:2px solid #24212a;box-shadow:4px 5px 0 #716c69} #circuit-preview .title{height:31px;background:#f4f1e8;display:flex;align-items:center;justify-content:space-between;padding:0 9px;border-bottom:2px solid #27252b;font-size:14px} #circuit-preview .close,#circuit-preview .zoom{border:1px solid #29262c;width:17px;height:17px;text-align:center;line-height:14px;background:#fff} #circuit-preview .menu{height:27px;padding:5px 13px;border-bottom:1px solid #8b8880;font-size:12px;background:#f9f7ef} #circuit-preview .content{display:flex;gap:20px;padding:18px;justify-content:center;background:#d8d5cb} #circuit-preview .playfield{width:min(300px,58%);border:5px solid #353b3b;box-shadow:inset 0 0 0 1px #909a8b;background:#102a25} #circuit-preview canvas{display:block;width:100%;height:auto} #circuit-preview .sidebar{width:180px;color:#252b28} #circuit-preview .brand{background:#f4f1e7;border:1px solid #97958a;padding:11px 12px;margin-bottom:18px} #circuit-preview .brand b{font-size:19px;line-height:1;letter-spacing:1px;display:block} #circuit-preview .brand small{display:block;font-size:10px;letter-spacing:2px;margin-top:6px} #circuit-preview .rainbow{height:5px;background:linear-gradient(90deg,#cf423b 0 20%,#ed9d35 20% 40%,#eac94b 40% 60%,#51a77d 60% 80%,#4d8db2 80%);margin-bottom:10px} #circuit-preview .label,#circuit-preview .stats span{font-size:10px;letter-spacing:1px;font-weight:bold;color:#58615b} #circuit-preview .number{font-size:24px;font-weight:bold;margin:4px 0 14px} #circuit-preview .stats{display:flex;gap:30px} #circuit-preview .stats b{display:block;font-size:18px;margin-top:3px} #circuit-preview .nextlabel{margin-top:20px} #circuit-preview #circuit-next{width:120px;max-width:100%;margin:5px 0 14px;background:#253d35;border:2px solid #67736a} #circuit-preview .controls{font-size:11px;line-height:1.9;color:#48534c} #circuit-preview button{margin-top:12px;background:#f8f5ea;border:1px solid #45433e;border-radius:3px;padding:6px 8px;font:inherit;font-size:11px;box-shadow:1px 2px 0 #777} #circuit-preview .status{background:#f4f1e8;border-top:1px solid #aaa69a;padding:7px 12px;font-size:11px} #circuit-preview .status span{float:right;color:#46815e;font-weight:bold} @media(max-width:480px){#circuit-preview .content{gap:10px;padding:10px} #circuit-preview .sidebar{width:120px} #circuit-preview .brand b{font-size:15px} #circuit-preview .number{font-size:19px} #circuit-preview .stats{gap:12px} #circuit-preview .controls{font-size:10px}}
+/* GS/OS desktop chrome and the game's workbench */
+#circuit-preview {max-width:720px;color:#e6e6ee}
+#circuit-preview .window{background:#2c2c38;border:1px solid #525263;border-radius:9px;overflow:hidden;box-shadow:0 8px 24px #0005}
+#circuit-preview .title{height:37px;background:#383848;border-bottom:0;color:#fff;gap:10px;padding:0 12px;font-size:13px;font-weight:normal}
+#circuit-preview .title strong{white-space:nowrap;font-weight:normal}
+#circuit-preview .close,#circuit-preview .zoom{width:13px;height:13px;flex:none;background:#e03a3e40;border:1.5px solid #e03a3e;border-radius:2px}
+#circuit-preview .zoom{background:#61bb4640;border-color:#61bb46}
+#circuit-preview .pinstripes{height:19px;flex:1;background:repeating-linear-gradient(to bottom,#61bb46 0 1px,transparent 1px 3px,#fdb827 3px 4px,transparent 4px 6px,#f5821f 6px 7px,transparent 7px 9px,#e03a3e 9px 10px,transparent 10px 12px,#963d97 12px 13px,transparent 13px 15px,#009ddc 15px 16px,transparent 16px 19px)}
+#circuit-preview .menu{height:27px;background:#242430;color:#c8c8d4;border-bottom:1px solid #484858;display:flex;justify-content:space-between;font-size:11px}
+#circuit-preview .content{background:#2c2c38;gap:24px;padding:22px 20px;align-items:flex-start}
+#circuit-preview .playfield{border:5px solid #555963;border-radius:4px;box-shadow:0 0 0 1px #15171b,0 4px 12px #10101880}
+#circuit-preview .sidebar{width:210px;color:#e6e6ee}
+#circuit-preview .brand{background:#22232e;border:1px solid #4b4c5a;border-radius:5px;padding:12px;margin-bottom:16px}
+#circuit-preview .brand b{font-size:23px;letter-spacing:1.5px;line-height:.9;color:#f4f2e9}
+#circuit-preview .brand b span{font-size:8px;vertical-align:top;color:#a8a8b8}
+#circuit-preview .brand small{color:#aaaab9;font-size:8px;letter-spacing:.6px;line-height:1.4;margin-top:9px}
+#circuit-preview .rainbow{height:4px;background:linear-gradient(90deg,#61bb46 0 16.6%,#fdb827 16.6% 33.3%,#f5821f 33.3% 50%,#e03a3e 50% 66.6%,#963d97 66.6% 83.3%,#009ddc 83.3%)}
+#circuit-preview .label,#circuit-preview .stats span{color:#aaaaba}
+#circuit-preview .number{color:#f3d279;letter-spacing:1px;margin-bottom:12px}
+#circuit-preview .stats b{color:#efeff3}
+#circuit-preview .nextlabel{margin-top:15px}
+#circuit-preview #circuit-next{margin-bottom:6px;border-color:#515b59;border-radius:3px}
+#circuit-preview .visitor{position:relative;height:133px;margin-top:4px;text-align:center}
+#circuit-preview .visitor svg{height:91px;width:auto;display:block;margin:-2px auto 0}
+#circuit-preview .speech{display:inline-block;background:#f2eee1;color:#34343d;font-size:10px;padding:5px 8px;border-radius:7px;position:relative}
+#circuit-preview .speech:after{content:"";position:absolute;bottom:-5px;left:47%;border-width:5px 5px 0;border-style:solid;border-color:#f2eee1 transparent transparent}
+#circuit-preview .visitor-name{font-size:8px;color:#a6a6b4;letter-spacing:1px;margin-top:-4px}
+#circuit-preview .controls{color:#b6b6c2;line-height:1.65}
+#circuit-preview button{background:#454556;color:#f2f2f5;border:1px solid #737383;box-shadow:none;margin-top:7px;margin-right:4px;padding:6px;font-size:10px}
+#circuit-preview .status{background:#32323f;color:#b7b7c4;border-color:#484858}
+#circuit-preview .status span{color:#77ca87}
+@media(max-width:480px){#circuit-preview .content{gap:12px;padding:12px}#circuit-preview .sidebar{width:145px}#circuit-preview .brand b{font-size:18px}#circuit-preview .visitor{height:116px}#circuit-preview .visitor svg{height:74px}#circuit-preview .title{gap:6px}}
+</style>
+<script>
+(() => {
+ const root=document.getElementById('circuit-preview'), board=root.querySelector('#circuit-board'), ctx=board.getContext('2d'), next=root.querySelector('#circuit-next').getContext('2d');
+ const colours=['#287e59','#256d8c','#835e96','#b47736','#a14d53','#638638','#5073a3'];
+ const powered=['#30be73','#269ecb','#c181df','#efa339','#ef6267','#91c93b','#669de8'];
+ const rows=['..........','..........','...11.....','....11....','..........','..........','..........','..........','..........','..........','..........','..........','..........','..........','..........','......22..','...3..22..','..333.44..','555.66444.','5556664444'];
+ function tile(c,x,y,col,s=30){c.fillStyle='#102b23';c.fillRect(x,y,s,s);c.fillStyle=col;c.fillRect(x+1,y+1,s-2,s-2);c.strokeStyle='#8dc5a0';c.lineWidth=1;c.strokeRect(x+2.5,y+2.5,s-5,s-5);c.strokeStyle='#a9ca9c';c.beginPath();c.moveTo(x+3,y+8);c.lineTo(x+8,y+8);c.lineTo(x+11,y+11);c.lineTo(x+21,y+11);c.lineTo(x+24,y+8);c.lineTo(x+27,y+8);c.moveTo(x+3,y+22);c.lineTo(x+9,y+22);c.lineTo(x+12,y+19);c.lineTo(x+25,y+19);c.stroke();c.fillStyle='#243833';c.fillRect(x+11,y+10,9,10);c.fillStyle='#d7b754';for(let i=0;i<3;i++){c.fillRect(x+1,y+9+i*4,3,2);c.fillRect(x+s-4,y+9+i*4,3,2)}c.fillRect(x+8,y+4,2,2);c.fillRect(x+22,y+23,2,2);}
+ let phase=0, creatureTick=0;
+ function bug(c,x,y,colour,flip){
+   c.save();c.translate(x,y);if(flip)c.scale(-1,1);
+   c.strokeStyle='#d4ca98';c.lineWidth=1.7;c.lineCap='round';
+   for(let i=-1;i<=1;i++){c.beginPath();c.moveTo(i*4,-1);c.lineTo(i*5-2,-6);c.moveTo(i*4,2);c.lineTo(i*5-2,7);c.stroke()}
+   c.fillStyle='#182c2a';c.beginPath();c.ellipse(0,0,9,6,0,0,Math.PI*2);c.fill();
+   c.fillStyle=colour;c.beginPath();c.ellipse(0,-1,7,4.5,0,0,Math.PI*2);c.fill();
+   c.fillStyle='#fff5c4';c.fillRect(3,-3,2,2);c.restore();
+ }
+ function draw(){
+   ctx.fillStyle='#102a25';ctx.fillRect(0,0,300,600);ctx.strokeStyle='#1c3b32';ctx.lineWidth=1;
+   for(let x=0;x<=300;x+=30){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,600);ctx.stroke()}
+   for(let y=0;y<=600;y+=30){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(300,y);ctx.stroke()}
+   rows.forEach((row,y)=>[...row].forEach((v,x)=>{
+     if(v!=='.' && !(y===19 && phase===3)) tile(ctx,x*30,y*30,y===19 && phase!==3 ? powered[+v-1] : colours[+v-1]);
+   }));
+   if(phase!==3){
+     ctx.save();
+     // A halo sits outside the row, leaving its artwork clear and saturated.
+     ctx.shadowColor='#72ffa5';ctx.shadowBlur=phase===2?24:18;
+     ctx.strokeStyle=phase===2?'#e5fff0':'#9cffbd';ctx.lineWidth=phase===2?4:3;
+     ctx.strokeRect(2,571.5,296,27);
+     ctx.shadowBlur=0;
+     // Silver solder bridges sit only where neighbouring connectors meet.
+     for(let x=30;x<300;x+=30){
+       ctx.fillStyle='#bfcac3';ctx.beginPath();ctx.ellipse(x,585,3.2,4,0,0,Math.PI*2);ctx.fill();
+       ctx.fillStyle='#f8fff4';ctx.beginPath();ctx.arc(x-1,583.5,1.2,0,Math.PI*2);ctx.fill();
+     }
+     // Small indicator lights blink independently on the completed row only.
+     const ledColours=['#ff6860','#80f997','#76cfff','#ffd567','#e8a2ff'];
+     for(let i=0;i<10;i++){
+       if(((creatureTick+i*7)%13)<5){
+         const x=i*30+23, y=580+(i%2)*12, colour=ledColours[(i*3+Math.floor(creatureTick/13))%ledColours.length];
+         ctx.shadowBlur=0;ctx.fillStyle='#142522';ctx.beginPath();ctx.arc(x,y,4.5,0,Math.PI*2);ctx.fill();
+         ctx.fillStyle=colour;ctx.shadowColor=colour;ctx.shadowBlur=8;ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();
+         ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x-0.8,y-0.8,1,0,Math.PI*2);ctx.fill();
+       }
+     }
+     ctx.restore();
+   }
+   const t=creatureTick;
+   bug(ctx,192+(t%38),473,'#eab957',false);
+   bug(ctx,68-(t%22),557,'#92cde0',true);
+ }
+ draw();next.fillStyle='#253d35';next.fillRect(0,0,120,70);[[1,0],[0,1],[1,1],[2,1]].forEach(([x,y])=>tile(next,15+x*30,5+y*30,colours[2]));
+ let timers=[];
+ function sequence(){
+   timers.forEach(clearTimeout);timers=[];phase=0;draw();
+   [[900,1],[1350,2],[1850,3],[2700,0]].forEach(([delay,p])=>timers.push(setTimeout(()=>{phase=p;draw()},delay)));
+ }
+ root.querySelector('#solder-demo').addEventListener('click',sequence);
+ let greeting=0;root.querySelector('#visitor-demo').addEventListener('click',()=>{const lines=['Hello, operator!','Those traces look tidy.','Nice connection!','Beep!'];root.querySelector('#visitor-speech').textContent=lines[greeting++%lines.length]});
+ setInterval(()=>{creatureTick++;draw()},250);
+ sequence();
+})();
+</script>

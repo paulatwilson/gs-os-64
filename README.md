@@ -133,6 +133,10 @@ and the Toolbox for windowed programs.
   sound, mixed: each program's own Ensoniq chip, Apple II speaker clicks and WAV
   files, asked for with libgs calls (`musicshop.h`). init starts it first.
   GS/BASIC, the startup chime and Solitaire use it; GS/Term no longer makes sound.
+- **Circuit Stack**: falling circuit boards in `/Apps/Games/Circuit Stack`.
+  Complete rows to power their connections, blink their LEDs and clear them;
+  little circuit creatures and a friendly computer visit as you play. Use the
+  arrows to move and rotate, Space to drop, and P to pause.
 - **Solitaire** (6 Dec 2026): Klondike on the desktop, in `/Apps/Games/Solitaire`
   (`userland/apps/solitaire.c`, drawn with Ink through the window server). The
   suits are four retro computers drawn as little machines: Apple ][ and ZX
@@ -191,7 +195,10 @@ and the Toolbox for windowed programs.
   moves between them, Space presses). ^F (Find…), ^G (Go to Line…) and
   View > Text Settings… open dialogs. File > Open… (^O), Save (^S) and
   Save As… use the Open and Save dialogs with the third window.
-  `tbdemo FILE` opens a file in it. See `docs/toolbox-spec.md`.
+  `tbdemo FILE` opens a file in it. On the desktop a program can also
+  place a window's buttons and labels in points (`tb_new_window_at` and the
+  `_at` calls, 9 Dec 2026): such a window is desktop only.
+  See `docs/toolbox-spec.md`.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   Once the startup screen has finished, it starts everything in
   `System/Startup`, then **login** and the window server, and restarts

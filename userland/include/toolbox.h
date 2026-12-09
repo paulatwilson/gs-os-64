@@ -81,7 +81,8 @@ enum {
     TB_EVENT_CLOSE,     /* the user asked to close `window` */
     TB_EVENT_RESIZE,    /* text: the screen changed size; desktop: `window` was
                            resized. `rows`, `columns`: the new size (on the
-                           desktop, of the window's content) */
+                           desktop, of the window's content; 0 for a points
+                           window: see tb_content_size_at) */
     TB_EVENT_QUIT,      /* the system asks the program to end: see tb_cancel_quit */
     TB_EVENT_TIMER,     /* a timer went off: `timer` */
     TB_EVENT_MOUSE,     /* graphics only, in a window with a painter: the button
@@ -459,9 +460,36 @@ bool tb_window_full_screen(const tb_window *w);
 void tb_keep_place_as(tb_window *w, const char *key);
 tb_window *tb_front_window(void);                      /* the one keys go to, or NULL */
 
+/* ---- Windows placed in points (desktop only; toolbox-spec, "Windows
+ * placed in points", Paul's choices 9 Dec 2026) ----
+ *
+ * A window made with tb_new_window_at is placed in points, not cells:
+ * its inside is `width` by `height` points, and its controls are made
+ * with the _at calls, each with its own box (x, y from the inside's top
+ * left, width, height). A points window takes only _at controls, and a
+ * cell window only the others: the wrong kind gives NULL. The same
+ * program can't run in text with one: in text tb_new_window_at gives
+ * NULL (and the Note below, during a menu choice), and so does each _at
+ * call given NULL. Flags as tb_new_window's.
+ *
+ * It keeps the size it was made, with no grip, until the program gives
+ * it limits with tb_set_size_limits_at; then it resizes a point at a
+ * time, and on TB_EVENT_RESIZE the program reads tb_content_size_at and
+ * moves its controls with tb_move_at. So far: labels and buttons. */
+tb_window *tb_new_window_at(const char *title, int width, int height, int flags);
+tb_control *tb_new_label_at(tb_window *w, int x, int y, int width, int height, const char *text);
+tb_control *tb_new_button_at(tb_window *w, int x, int y, int width, int height,
+                             const char *name, int flags);
+void tb_move_at(tb_control *c, int x, int y, int width, int height);
+void tb_content_size_at(tb_window *w, int *width, int *height);
+/* Its smallest and largest inside, in points; a largest of 0 is the
+ * screen. A smallest of 0 (as made) keeps it the size it is. */
+void tb_set_size_limits_at(tb_window *w, int min_width, int min_height,
+                           int max_width, int max_height);
+
 /* ---- Desktop-only calls in text ----
  * tb_set_painter, tb_set_size_limits, tb_set_zoom_size, tb_set_full_screen,
- * tb_keep_place_as and tb_start_drag only work on the desktop. Made in text while the
+ * tb_keep_place_as, tb_start_drag and the points calls above only work on the desktop. Made in text while the
  * program handles a menu choice, the Toolbox shows a Note, "This needs
  * the desktop.", and greys that item for the rest of the run; made at any
  * other time, they're quietly ignored (desktop-spec, "GUI-only features

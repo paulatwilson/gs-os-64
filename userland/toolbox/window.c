@@ -53,6 +53,22 @@ tb_window *tb_new_window(const char *title, int rows, int columns, int flags)
     return w;
 }
 
+/* A window placed in points (toolbox-spec, "Windows placed in points"):
+ * desktop only. */
+tb_window *tb_new_window_at(const char *title, int width, int height, int flags)
+{
+    tbx_needs_desktop();
+    if (!tbx_graphics)
+        return NULL;
+    tb_window *w = tb_new_window(title, 0, 0, flags);
+    if (w) {
+        w->points = true;
+        w->width = width > 0 ? width : 1;
+        w->height = height > 0 ? height : 1;
+    }
+    return w;
+}
+
 tb_window *tb_new_desktop(void)
 {
     struct gs_screen_info screen;
@@ -341,12 +357,17 @@ static void layout_desktop(tb_window *w, struct layout *l)
     l->width = l->content_cols + 4;
 }
 
-void tbw_surface(tb_window *w, int *rows, int *columns)
+void tbw_surface(tb_window *w, int *width, int *height)
 {
+    if (w->points) {
+        *width = w->width;
+        *height = w->height;
+        return;
+    }
     struct layout l;
     layout_desktop(w, &l);
-    *rows = l.height;
-    *columns = l.width;
+    *width = l.width * TBX_CELL_W;
+    *height = l.height * TBX_CELL_H;
 }
 
 /* ---- Resizing on the desktop (desktop-spec, piece 3 step 4: questions
@@ -357,10 +378,11 @@ void tbw_surface(tb_window *w, int *rows, int *columns)
 
 bool tbw_resizable(tb_window *w)
 {
-    return !w->dialog && !(w->flags & (TB_WINDOW_FLOATING | TB_WINDOW_FIXED_SIZE));
+    return !w->dialog && !(w->flags & (TB_WINDOW_FLOATING | TB_WINDOW_FIXED_SIZE)) &&
+           (!w->points || (w->min_width > 0 && w->min_height > 0));
 }
 
-void tbw_margins(tb_window *w, int *rows, int *columns)
+static void margins(tb_window *w, int *rows, int *columns)
 {
     struct layout l;
     layout_desktop(w, &l);
@@ -373,7 +395,7 @@ void tbw_margins(tb_window *w, int *rows, int *columns)
  * question 41). Hidden controls count too: a program showing one panel
  * at a time (System Settings) hides the others, and each must fit when
  * it's shown, without the window changing size by itself. */
-void tbw_limits(tb_window *w, int *min_rows, int *min_columns, int *max_rows, int *max_columns)
+static void content_limits(tb_window *w, int *min_rows, int *min_columns, int *max_rows, int *max_columns)
 {
     int rows = 1, cols = 1, title = 0, buttons = -2;
     for (tb_control *c = w->controls; c; c = c->next) {
@@ -397,13 +419,80 @@ void tbw_limits(tb_window *w, int *min_rows, int *min_columns, int *max_rows, in
     *max_columns = w->max_columns;
 }
 
-void tbw_set_desktop_size(tb_window *w, int rows, int columns)
+/* Its resizing rules, in real points: a cell window's in whole cells,
+ * with the room round its content as the base and its smallest and
+ * largest content (content_limits); a points window's a point at a time,
+ * within tb_set_size_limits_at's. None (all 0) if it can't be resized. */
+void tbw_size_rules(tb_window *w, struct ws_size_rules *r)
 {
-    if (rows < 1) rows = 1;
-    if (columns < 1) columns = 1;
-    w->desk_rows = rows;
-    w->desk_columns = columns;
+    memset(r, 0, sizeof(*r));
+    if (!tbw_resizable(w))
+        return;
+    if (w->points) {
+        r->step_w = r->step_h = 1;
+        r->min_w = (u32)tbx_real(w->min_width);
+        r->min_h = (u32)tbx_real(w->min_height);
+        r->max_w = (u32)tbx_real(w->max_width);
+        r->max_h = (u32)tbx_real(w->max_height);
+        return;
+    }
+    int mr, mc, min_r, min_c, max_r, max_c;
+    margins(w, &mr, &mc);
+    content_limits(w, &min_r, &min_c, &max_r, &max_c);
+    r->step_w = (u32)TBX_CW;
+    r->step_h = (u32)TBX_CH;
+    r->base_w = (u32)mc * TBX_CW;
+    r->base_h = (u32)mr * TBX_CH;
+    r->min_w = (u32)(mc + min_c) * TBX_CW;
+    r->min_h = (u32)(mr + min_r) * TBX_CH;
+    r->max_w = max_c ? (u32)(mc + max_c) * TBX_CW : 0;
+    r->max_h = max_r ? (u32)(mr + max_r) * TBX_CH : 0;
+    r->zoom_w = w->zoom_columns ? (u32)(mc + w->zoom_columns) * TBX_CW : 0;
+    r->zoom_h = w->zoom_rows ? (u32)(mr + w->zoom_rows) * TBX_CH : 0;
+}
+
+/* Its new size from the window server, in real points: a cell window's
+ * content in whole cells, a points window's inside in its own points. */
+void tbw_set_desktop_size(tb_window *w, int width, int height)
+{
+    int across, down;
+    if (w->points) {
+        across = (int)((float)width / tbx_zoom + 0.5f);
+        down = (int)((float)height / tbx_zoom + 0.5f);
+    } else {
+        int mr, mc;
+        margins(w, &mr, &mc);
+        across = width / TBX_CW - mc;
+        down = height / TBX_CH - mr;
+    }
+    if (across < 1) across = 1;
+    if (down < 1) down = 1;
+    if (w->points) {
+        w->width = across;
+        w->height = down;
+    } else {
+        w->desk_columns = across;
+        w->desk_rows = down;
+    }
     tbx_invalidate();
+}
+
+void tb_set_size_limits_at(tb_window *w, int min_width, int min_height, int max_width, int max_height)
+{
+    tbx_needs_desktop();
+    if (!w || !w->points)
+        return;
+    w->min_width = min_width > 0 ? min_width : 0;
+    w->min_height = min_height > 0 ? min_height : 0;
+    w->max_width = max_width > 0 ? max_width : 0;
+    w->max_height = max_height > 0 ? max_height : 0;
+    tbx_invalidate();                /* the graphics back end sends the new rules */
+}
+
+void tb_content_size_at(tb_window *w, int *width, int *height)
+{
+    *width = w && w->points ? w->width : 0;
+    *height = w && w->points ? w->height : 0;
 }
 
 void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_rows, int max_columns)
@@ -504,6 +593,10 @@ void tbw_content_origin(tb_window *w, int *row, int *col, int *nrows, int *ncols
 
 void tb_content_size(tb_window *w, int *rows, int *columns)
 {
+    if (w->points) {                 /* no cells: tb_content_size_at */
+        *rows = *columns = 0;
+        return;
+    }
     int r, c;
     tbw_content_origin(w, &r, &c, rows, columns);
 }
@@ -565,10 +658,16 @@ static void paint_button_row(tb_window *w, struct layout *l)
 
 static void paint_window(tb_window *w)
 {
-    struct layout l;
-    layout(w, &l);
     for (tb_control *c = w->controls; c; c = c->next)
         c->at_rows = c->at_columns = 0;      /* not painted, until it is */
+    if (w->points) {                         /* each control in its own box */
+        for (tb_control *c = w->controls; c; c = c->next)
+            if (!c->hidden)
+                tbc_paint_at(c);
+        return;
+    }
+    struct layout l;
+    layout(w, &l);
     if (tbx_graphics) {
         if (l.title_row >= 0)
             paint_title_controls(w, l.title_row, l.width - 3);
@@ -1216,18 +1315,21 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
 
 /* The control a click lands on: the last made (drawn on top) of those
  * that take clicks; labels and bars don't. */
-int tbw_click(tb_window *w, int row, int col, bool focus_only, tb_event *e)
+int tbw_click(tb_window *w, int row, int col, int x, int y, bool focus_only, tb_event *e)
 {
     tbw_cancel_click();
     if (!w)
         return 0;
     tb_control *hit = NULL;
     for (tb_control *c = w->controls; c; c = c->next) {
-        if (c->hidden || c->disabled || c->at_rows <= 0 || c->at_columns <= 0 ||
-            c->kind == TBC_LABEL || c->kind == TBC_BAR)
+        if (c->hidden || c->disabled || c->kind == TBC_LABEL || c->kind == TBC_BAR)
             continue;
-        if (row >= c->at_row && row < c->at_row + c->at_rows &&
-            col >= c->at_column && col < c->at_column + c->at_columns)
+        bool on = w->points
+            ? x >= c->x && x < c->x + c->width && y >= c->y && y < c->y + c->height
+            : c->at_rows > 0 && c->at_columns > 0 &&
+              row >= c->at_row && row < c->at_row + c->at_rows &&
+              col >= c->at_column && col < c->at_column + c->at_columns;
+        if (on)
             hit = c;
     }
     return hit ? click_control(hit, row - hit->at_row, col - hit->at_column, focus_only, e) : 0;

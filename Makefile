@@ -496,7 +496,7 @@ DISK_STAMP := $(BUILD)/disk-stamp$(subst /,_,$(abspath $(DISK)))
 $(shell [ -f '$(DISK)' ] || rm -f '$(DISK_STAMP)')
 $(DISK): $(DISK_STAMP)
 
-$(DISK_STAMP): userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
+$(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
@@ -670,6 +670,8 @@ $(DISK_STAMP): userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard ti
 	@$(MKVOL) folder $(DISK) Apps/Games
 	@$(MKVOL) move $(DISK) Apps/Solitaire Apps/Games 2>/dev/null || true
 	@$(MKVOL) app $(DISK) Apps/Games/Solitaire $(BUILD)/programs/solitaire solitaire solitaire "Klondike, with four retro computers as the suits"
+	@$(MKVOL) app $(DISK) "Apps/Games/Circuit Stack" $(BUILD)/programs/circuitstack circuitstack circuitstack "Falling circuit boards and little computer creatures"
+	@$(MKVOL) icon $(DISK) "Apps/Games/Circuit Stack" disk/icons/app-circuitstack.svg
 	@$(MKVOL) app $(DISK) Apps/Games/Ratbags $(BUILD)/programs/ratbags ratbags ratbags "A cheese heist in six houses"
 	@$(MKVOL) icon $(DISK) Apps/Games/Ratbags docs/designs/ratbags-icon.svg
 	@$(MKVOL) folder $(DISK) Apps/Games/Ratbags/Music

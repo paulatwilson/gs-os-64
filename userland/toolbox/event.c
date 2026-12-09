@@ -590,7 +590,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             }
             used = focus_only ? 0 : tbc_popup_click(in.window, in.row, in.col, e);
             if (used == 0)
-                used = tbw_click(in.window, in.row, in.col, focus_only, e);
+                used = tbw_click(in.window, in.row, in.col, in.x, in.y, focus_only, e);
             else
                 tbw_cancel_click();
             needs_paint = true;

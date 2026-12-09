@@ -79,6 +79,10 @@ struct tbp_drawing {
     int  (*tab)(int row, int col, int max, const char *name, bool current, bool greyed);
     void (*bar)(int row, int col, int cols, int value, int colour);
     int  (*button)(int row, int col, int cols, const char *name, int state);
+    /* Graphics only (NULL in text): a label and a button in a box of
+     * their own, in points (a points window, tb_new_window_at). */
+    void (*label_at)(float x, float y, float w, float h, const char *text, int colour, bool greyed);
+    void (*button_at)(float x, float y, float w, float h, const char *name, int state);
     /* An edge tab (TB_BUTTON_EDGE): one cell wide, `rows` tall, its arrow
      * pointing left when `open`. */
     void (*edge_tab)(int row, int col, int rows, bool open);
@@ -162,6 +166,7 @@ struct tb_control {
     tb_window *window;
     tb_control *next;               /* the window's controls, in order made */
     int row, column, rows, columns;
+    int x, y, width, height;        /* in a points window: its box, in points */
     bool hidden;
     bool disabled;                  /* greyed out (tb_enable) */
     int value;
@@ -222,6 +227,11 @@ struct tb_window {
     bool background;
     char *title, *info, *keys;
     int rows, columns, flags;
+    /* A points window (tb_new_window_at): its inside, in points, as made
+     * and as resized; and tb_set_size_limits_at's (0 min: no grip). */
+    bool points;
+    int width, height;
+    int min_width, min_height, max_width, max_height;
     bool shown;
     tb_control *controls, *focus;
     tb_window *next;                /* all windows, back to front */
@@ -384,6 +394,7 @@ void tbw_paint(void);               /* windows, then any alert, into the grid */
 int  tbw_key(int key, tb_event *e); /* 0 not used, 1 used, 2 used and *e filled */
 void tbw_content_origin(tb_window *w, int *row, int *column, int *rows, int *columns);
 void tbc_paint(tb_control *c, int row, int column, int rows, int columns);
+void tbc_paint_at(tb_control *c);   /* a points window's control, in its own box */
 bool tbc_takes_keys(tb_control *c);
 int tbc_list_column_at(const tb_control *list, int offset);
 enum { TBC_TILE_ROWS = 4, TBC_TILE_COLUMNS = 12 };
@@ -484,8 +495,10 @@ extern bool tbx_graphics;
  * window server (window sizes, size steps, text areas, strips, events)
  * it changes between the two. Text mode doesn't use it. */
 extern float tbx_zoom;
-#define TBX_CW ((int)(8 * tbx_zoom + 0.5f))      /* a cell, in real points */
-#define TBX_CH ((int)(16 * tbx_zoom + 0.5f))
+#define TBX_CELL_W 8                              /* a cell, in the Toolbox's own points */
+#define TBX_CELL_H 16
+#define TBX_CW ((int)(TBX_CELL_W * tbx_zoom + 0.5f))   /* a cell, in real points */
+#define TBX_CH ((int)(TBX_CELL_H * tbx_zoom + 0.5f))
 static inline int tbx_real(int own) { return (int)((float)own * tbx_zoom + 0.5f); }
 void tbx_read_text_size(void);
 void tbx_needs_desktop(void);         /* a desktop-only call made in text (event.c) */
@@ -574,20 +587,23 @@ bool tbgpu_frame(struct tb_event *e, u64 now, u64 *wait);   /* gpu.c: a TB_EVENT
  * its path now; or an option (question 116): TB_EVENT_OPTION and the
  * word; 0 if nothing's waiting. */
 int  tbg_next_open(char path[GS_PATH_MAX]);   /* TB_EVENT_OPEN, _OPTION or 0 */
-/* A window's surface on the desktop, in cells (window.c). */
-void tbw_surface(tb_window *w, int *rows, int *columns);
-/* Desktop resizing: can it be resized; the cells round its content (the
- * surface less the content); its smallest and largest content (0: no
- * largest); and its new content size. */
+/* A window's surface on the desktop, in the Toolbox's own points (a cell
+ * window's is whole cells) (window.c). */
+void tbw_surface(tb_window *w, int *width, int *height);
+/* Desktop resizing: can it be resized; its rules for the window server,
+ * in real points (struct ws_size_rules, windowserver.h; none if it can't
+ * be); and its new size from the window server, in real points. */
+struct ws_size_rules;
 bool tbw_resizable(tb_window *w);
-void tbw_margins(tb_window *w, int *rows, int *columns);
-void tbw_limits(tb_window *w, int *min_rows, int *min_columns, int *max_rows, int *max_columns);
-void tbw_set_desktop_size(tb_window *w, int rows, int columns);
+void tbw_size_rules(tb_window *w, struct ws_size_rules *r);
+void tbw_set_desktop_size(tb_window *w, int width, int height);
 extern const struct tbp_drawing tbp_graphics_drawing;
 /* Painting one window's inside, into the current surface (window.c). */
 void tbw_paint_one(tb_window *w);
 /* A click in a window's surface (window.c): as tbw_key. */
-int  tbw_click(tb_window *w, int row, int col, bool focus_only, tb_event *e);
+/* `x`, `y`: the point, in points in the surface (a points window's
+ * controls are found by it). */
+int  tbw_click(tb_window *w, int row, int col, int x, int y, bool focus_only, tb_event *e);
 void tbw_cancel_click(void);
 /* Drag and drop (window.c): a click's keys and point (before tbw_click),
  * the pointer moving and letting go while it's held (as tbw_key), and

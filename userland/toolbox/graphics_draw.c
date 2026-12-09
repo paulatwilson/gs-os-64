@@ -127,15 +127,21 @@ static float fit_words(char *text, float size, float room)
 }
 
 /* Text in Ada.64 from (x, the row's baseline), cut to `max` cells' room. */
-static void words(float x, int row, int max, const char *text, ink_colour colour, float size)
+/* Words at `x`, cut to fit `width`, on a line a cell tall from `top`. */
+static void words_at(float x, float top, float width, const char *text, ink_colour colour, float size)
 {
-    if (!text || !*text || max <= 0)
+    if (!text || !*text || width <= 0)
         return;
     char cut[256];
     strlcpy(cut, text, sizeof(cut));
-    fit_words(cut, size, X(max));
+    fit_words(cut, size, width);
     float b = size == TEXT_SIZE ? base : baseline(font, size);
-    ink_text(cv, font, size, x, Y(row) + b, cut, colour);
+    ink_text(cv, font, size, x, top + b, cut, colour);
+}
+
+static void words(float x, int row, int max, const char *text, ink_colour colour, float size)
+{
+    words_at(x, Y(row), X(max), text, colour, size);
 }
 
 /* ---- Mono letters, each drawn once and kept as coverage ---- */
@@ -433,6 +439,12 @@ static int label(int row, int col, int max, const char *text, int colour, bool g
     return n < max ? n : max;
 }
 
+/* A label in a box of its own (a points window): its line in the middle. */
+static void label_at(float x, float y, float w, float h, const char *text, int colour, bool greyed)
+{
+    words_at(x, y + (h - CH) / 2, w, text, greyed ? DIM : colour_of(colour, TEXT), TEXT_SIZE);
+}
+
 /* Tabs: the current one white with a blue line under it. */
 static int tab(int row, int col, int max, const char *name, bool current, bool greyed)
 {
@@ -468,12 +480,8 @@ static void bar(int row, int col, int cols, int value, int colour)
 
 /* Buttons (designs.html, Alerts): rounded, dark grey; the default in
  * blue with a ring round it; the one with the keys with a white edge. */
-static int button(int row, int col, int cols, const char *name, int state)
+static void button_at(float x, float y, float w, float h, const char *name, int state)
 {
-    int n = cells_of(name) + 2;
-    if (n > cols)
-        n = cols;
-    float x = X(col) + 1, y = Y(row) + 1, w = X(n) - 2, h = CH - 2;
     bool greyed = state & TBP_GREYED, deflt = (state & TBP_DEFAULT) && !greyed;
     ink_round_rect(cv, x, y, w, h, 5, greyed ? CONTROL_OFF : deflt ? accent : CONTROL);
     if (deflt)
@@ -481,8 +489,16 @@ static int button(int row, int col, int cols, const char *name, int state)
     if ((state & TBP_LIT) && !greyed)
         ring(x, y, w, h, 5, 1.4f, WHITE);
     float tw = ink_text_width(font, TEXT_SIZE, name);
-    ink_text(cv, font, TEXT_SIZE, x + (w - tw) / 2, Y(row) + base, name,
+    ink_text(cv, font, TEXT_SIZE, x + (w - tw) / 2, y + (h - CH) / 2 + base, name,
              greyed ? DIM : deflt ? DARK_TEXT : TEXT);
+}
+
+static int button(int row, int col, int cols, const char *name, int state)
+{
+    int n = cells_of(name) + 2;
+    if (n > cols)
+        n = cols;
+    button_at(X(col) + 1, Y(row) + 1, X(n) - 2, CH - 2, name, state);
     return n;
 }
 
@@ -783,6 +799,8 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .tab = tab,
     .bar = bar,
     .button = button,
+    .label_at = label_at,
+    .button_at = button_at,
     .edge_tab = edge_tab,
     .choice = choice,
     .popup = popup,
@@ -853,6 +871,14 @@ static int h_button(int r, int c, int n, const char *t, int s)
     int w = cells_of(t) + 2;
     return w < n ? w : n;
 }
+static void h_label_at(float x, float y, float w, float h, const char *t, int col, bool g)
+{
+    mix(24); M2((i32)(x * 4), (i32)(y * 4)); M2((i32)(w * 4), (i32)(h * 4)); M2(col, g); mix_text(t);
+}
+static void h_button_at(float x, float y, float w, float h, const char *t, int s)
+{
+    mix(25); M2((i32)(x * 4), (i32)(y * 4)); M2((i32)(w * 4), (i32)(h * 4)); mix(s); mix_text(t);
+}
 static void h_edge_tab(int r, int c, int rows, bool open)
 {
     mix(23); M2(r, c); M2(rows, open);
@@ -918,6 +944,8 @@ const struct tbp_drawing tbp_summing = {
     .tab = h_tab,
     .bar = h_bar,
     .button = h_button,
+    .label_at = h_label_at,
+    .button_at = h_button_at,
     .edge_tab = h_edge_tab,
     .choice = h_choice,
     .popup = h_popup,

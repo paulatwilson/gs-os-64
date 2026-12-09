@@ -1864,21 +1864,33 @@ static void shell_gone(struct shell *s, bool close)
     s->shown = false;
 }
 
-/* The close box: all the window's shells, asking first if there are
- * several (a default, Paul may change it). The one on view goes last. */
-static void close_window(struct shell *s)
+/* Closes the shells in window `w`, or every one (w NULL), asking first
+ * if there are several (a default, Paul may change it). `last` (the one
+ * on view, or NULL) goes last. False if the person said Cancel. */
+static bool close_shells(tb_window *w, struct shell *last)
 {
-    int n = shells_in(s->w);
+    int n = 0;
+    for (int c = 1; c < CONSOLES; c++)
+        if (shells[c].console && (!w || shells[c].w == w))
+            n++;
     if (n > 1) {
         char msg[40];
         snprintf(msg, sizeof(msg), "Close %d shells?", n);
         if (tb_alert(TB_CAUTION, msg, "Close|Cancel") != 0)
-            return;
+            return false;
     }
     for (int c = 1; c < CONSOLES; c++)
-        if (shells[c].console && shells[c].w == s->w && &shells[c] != s)
+        if (shells[c].console && (!w || shells[c].w == w) && &shells[c] != last)
             shell_gone(&shells[c], true);
-    shell_gone(s, true);
+    if (last)
+        shell_gone(last, true);
+    return true;
+}
+
+/* The close box: all the window's shells. */
+static void close_window(struct shell *s)
+{
+    close_shells(s->w, s);
 }
 
 /* Ctrl-N in CLI mode: the next shell's window, in front. */
@@ -2198,6 +2210,13 @@ static void window_event(const tb_event *e)
         if (s)
             close_window(s);
         return;
+    case TB_EVENT_QUIT:
+        /* Quit (the system key and Q; Ctrl-Q goes to the shell, as every
+         * Ctrl key does): every shell closes, so login doesn't start
+         * GS/Term again; Cancel keeps them. A logout ends them anyway. */
+        if (e->how == TB_QUIT_PERSON && !close_shells(NULL, NULL))
+            tb_cancel_quit();
+        return;
     case TB_EVENT_FRONT:
         if (s)
             gs_console(GS_CONSOLE_SWITCH, s->console);
@@ -2229,10 +2248,6 @@ static int window_main(int argc, char **argv, bool cli_mode)
     term_save(&pristine);
     if (!tb_start())
         return 0;                          /* running already: login hands it the shells */
-    /* No Quit (for Paul to decide): login starts GS/Term again whenever it
-     * ends with shells open, and in CLI mode it is the command line. A
-     * shell's window still closes its shell. */
-    tb_allow_quit(false);
     struct gs_screen_info screen;
     if (gs_display_size(&screen) == GS_OK)
         scale = (int)screen.scale;

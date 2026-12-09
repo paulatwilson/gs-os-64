@@ -16,17 +16,14 @@
 
 #include "tb_private.h"
 
-tb_control *tbc_new(tb_window *w, int kind, int row, int col, int rows, int cols)
+/* A new control at the end of its window's list. */
+static tb_control *add_control(tb_window *w, int kind)
 {
     tb_control *c = calloc(1, sizeof(*c));
     if (!c)
         return NULL;
     c->kind = kind;
     c->window = w;
-    c->row = row;
-    c->column = col;
-    c->rows = rows;
-    c->columns = cols;
     c->colour = TB_DEFAULT;
     tb_control **p = &w->controls;
     while (*p)
@@ -34,6 +31,59 @@ tb_control *tbc_new(tb_window *w, int kind, int row, int col, int rows, int cols
     *p = c;
     tbx_invalidate();
     return c;
+}
+
+/* One placed in cells: not in a points window. */
+tb_control *tbc_new(tb_window *w, int kind, int row, int col, int rows, int cols)
+{
+    if (w->points)
+        return NULL;
+    tb_control *c = add_control(w, kind);
+    if (c) {
+        c->row = row;
+        c->column = col;
+        c->rows = rows;
+        c->columns = cols;
+    }
+    return c;
+}
+
+/* One placed in points, in a points window only (tb_new_window_at). */
+static tb_control *new_at(tb_window *w, int kind, int x, int y, int width, int height, const char *text)
+{
+    if (!w || !w->points)
+        return NULL;
+    tb_control *c = add_control(w, kind);
+    if (c) {
+        tb_move_at(c, x, y, width, height);
+        c->text = tbx_strdup(text);
+    }
+    return c;
+}
+
+tb_control *tb_new_label_at(tb_window *w, int x, int y, int width, int height, const char *text)
+{
+    return new_at(w, TBC_LABEL, x, y, width, height, text);
+}
+
+tb_control *tb_new_button_at(tb_window *w, int x, int y, int width, int height,
+                             const char *name, int flags)
+{
+    tb_control *c = new_at(w, TBC_BUTTON, x, y, width, height, name);
+    if (c)
+        c->flags = flags;
+    return c;
+}
+
+void tb_move_at(tb_control *c, int x, int y, int width, int height)
+{
+    if (!c || !c->window->points)
+        return;
+    c->x = x;
+    c->y = y;
+    c->width = width > 0 ? width : 0;
+    c->height = height > 0 ? height : 0;
+    tbx_invalidate();
 }
 
 /* The width of some UTF-8 text in columns. */
@@ -1716,6 +1766,20 @@ static void paint_field(tb_control *c, int row, int col, int cols)
     int look = TBP_FIELD | (has_keys(c) ? TBP_KEYS : 0) | (c->disabled ? TBP_AREA_GREYED : 0);
     tbp->field_ends(row, col, cols, look);
     tbt_paint(c->te, row, col, 1, cols);
+}
+
+void tbc_paint_at(tb_control *c)
+{
+    float x = (float)c->x, y = (float)c->y, w = (float)c->width, h = (float)c->height;
+    switch (c->kind) {
+    case TBC_LABEL:
+        tbp->label_at(x, y, w, h, c->text, c->colour, c->disabled);
+        break;
+    case TBC_BUTTON:
+        tbp->button_at(x, y, w, h, c->text ? c->text : "",
+                       state_of(c, has_keys(c)) | (tbw_default_button(c->window) == c ? TBP_DEFAULT : 0));
+        break;
+    }
 }
 
 void tbc_paint(tb_control *c, int row, int col, int rows, int cols)

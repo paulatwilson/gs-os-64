@@ -302,20 +302,20 @@ static bool open_window(tb_window *w)
         return true;
     if (!g->number)
         g->number = next_number++;
-    int rows, cols;
-    tbw_surface(w, &rows, &cols);
+    int width, height;
+    tbw_surface(w, &width, &height);
+    u32 real_w = (u32)tbx_real(width), real_h = (u32)tbx_real(height);
     int err;
     if (w->flags & TBW_DESKTOP_LAYER)
-        err = gs_window_new_desktop(&g->gw, box_name, g->number, (u32)cols * TBX_CW, (u32)rows * TBX_CH);
+        err = gs_window_new_desktop(&g->gw, box_name, g->number, real_w, real_h);
     else if (w->dialog && server_front && server_front != w && server_front->gfx &&
         server_front->gfx->open)
-        err = gs_window_new_dialog(&g->gw, box_name, g->number, w->title, (u32)cols * TBX_CW,
-                                   (u32)rows * TBX_CH, server_front->gfx->number);
+        err = gs_window_new_dialog(&g->gw, box_name, g->number, w->title, real_w, real_h,
+                                   server_front->gfx->number);
     else if (w->keep && !w->dialog)
-        err = gs_window_new_kept(&g->gw, box_name, g->number, w->title, (u32)cols * TBX_CW,
-                                 (u32)rows * TBX_CH, w->keep);
+        err = gs_window_new_kept(&g->gw, box_name, g->number, w->title, real_w, real_h, w->keep);
     else
-        err = gs_window_new(&g->gw, box_name, g->number, w->title, (u32)cols * TBX_CW, (u32)rows * TBX_CH,
+        err = gs_window_new(&g->gw, box_name, g->number, w->title, real_w, real_h,
                             w->dialog ? WS_PLACE_CENTRE : WS_PLACE_ANY, 0, 0);
     if (err != GS_OK)
         return false;
@@ -343,8 +343,10 @@ static void draw_calls(int rows, int cols, tb_window *w)
 static u64 stuck_since;               /* DEBUG (Task Manager freeze) */
 static bool told;
 
-static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool front)
+static void paint(struct tbg_window *g, int width, int height, tb_window *w, bool front)
 {
+    /* The cells drawing calls use: whole ones, covering it all. */
+    int rows = (height + TBX_CELL_H - 1) / TBX_CELL_H, cols = (width + TBX_CELL_W - 1) / TBX_CELL_W;
     /* First add up its drawing calls: if they're what's on the screen
      * already, there's nothing to draw. */
     tbp = &tbp_summing;
@@ -355,7 +357,7 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     u64 sum = content + (w ? w->frame : 0);
     tbp = &tbp_graphics_drawing;
     /* The pictures fit the surface: after a resize, a new pair. */
-    u32 need_w = (u32)cols * TBX_CW * g->gw.scale, need_h = (u32)rows * TBX_CH * g->gw.scale;
+    u32 need_w = (u32)tbx_real(width) * g->gw.scale, need_h = (u32)tbx_real(height) * g->gw.scale;
     if (need_w != g->gw.width || need_h != g->gw.height) {
         if (gs_window_resize(&g->gw, need_w, need_h) != GS_OK)
             return;                     /* no memory now: tried again at the next paint */
@@ -462,29 +464,12 @@ static void paint(struct tbg_window *g, int rows, int cols, tb_window *w, bool f
     }
 }
 
-/* Its resizing rules, to the window server when they change: whole
- * cells, the room round the content as the base, its smallest and
- * largest content (tbw_limits). None for dialogs, floating windows and
- * TB_WINDOW_FIXED_SIZE. */
+/* Its resizing rules (tbw_size_rules), to the window server when they
+ * change. */
 static void send_rules(tb_window *w)
 {
     struct ws_size_rules r;
-    memset(&r, 0, sizeof(r));
-    if (tbw_resizable(w)) {
-        int mr, mc, min_r, min_c, max_r, max_c;
-        tbw_margins(w, &mr, &mc);
-        tbw_limits(w, &min_r, &min_c, &max_r, &max_c);
-        r.step_w = (u32)TBX_CW;
-        r.step_h = (u32)TBX_CH;
-        r.base_w = (u32)mc * TBX_CW;
-        r.base_h = (u32)mr * TBX_CH;
-        r.min_w = (u32)(mc + min_c) * TBX_CW;
-        r.min_h = (u32)(mr + min_r) * TBX_CH;
-        r.max_w = max_c ? (u32)(mc + max_c) * TBX_CW : 0;
-        r.max_h = max_r ? (u32)(mr + max_r) * TBX_CH : 0;
-        r.zoom_w = w->zoom_columns ? (u32)(mc + w->zoom_columns) * TBX_CW : 0;
-        r.zoom_h = w->zoom_rows ? (u32)(mr + w->zoom_rows) * TBX_CH : 0;
-    }
+    tbw_size_rules(w, &r);
     struct tbg_window *g = w->gfx;
     r.kind = WINDOWSERVER_SIZE_RULES;
     r.window = g->number;
@@ -647,9 +632,9 @@ void tbg_paint_and_send(void)
             gs_window_full_screen(&w->gfx->gw, w->full_want == 1);
             w->full_want = -1;
         }
-        int rows, cols;
-        tbw_surface(w, &rows, &cols);
-        paint(w->gfx, rows, cols, w, w == front && !tba_up());
+        int width, height;
+        tbw_surface(w, &width, &height);
+        paint(w->gfx, width, height, w, w == front && !tba_up());
         send_text_areas(w);
         send_strips(w);
     }
@@ -676,7 +661,7 @@ void tbg_paint_and_send(void)
                 alert_win.open = true;
         }
         if (alert_win.open) {
-            paint(&alert_win, rows, cols, NULL, true);
+            paint(&alert_win, cols * TBX_CELL_W, rows * TBX_CELL_H, NULL, true);
             send_alert_areas();
         }
     } else if (alert_win.open) {
@@ -1044,13 +1029,11 @@ static bool take_news(struct tbx_input *in)
         }
         return false;
     case WS_RESIZED: {
-        /* Its new size, in dots, less the room round the content, in
-         * cells. The pictures follow at the next paint. */
+        /* Its new size, in dots, as real points (tbw_set_desktop_size).
+         * The pictures follow at the next paint. */
         if (!w)
             return false;
-        int mr, mc;
-        tbw_margins(w, &mr, &mc);
-        tbw_set_desktop_size(w, e.y / (TBX_CH * (i32)g->gw.scale) - mr, e.x / (TBX_CW * (i32)g->gw.scale) - mc);
+        tbw_set_desktop_size(w, e.x / (i32)g->gw.scale, e.y / (i32)g->gw.scale);
         in->kind = TBX_RESIZE;
         in->window = w;
         return true;
