@@ -40,7 +40,8 @@ enum tk_node_kind {
     /* Statements */
     N_LET, N_CONST, /* items: N_VAR (text, a: type or NULL), b: value or NULL */
     N_VAR,
-    N_ASSIGN,       /* op (TK_ASSIGN, TK_PLUS_EQ...), items: what's assigned to, b: value */
+    N_ASSIGN,       /* op (TK_ASSIGN, TK_PLUS_EQ...), items: what's assigned to, b: value;
+                       text: "++" or "--" when written so (read as += 1 or -= 1) */
     N_EXPR,         /* a: a value worked out for what it does (a call) */
     N_BLOCK,        /* items: statements */
     N_IF,           /* a: condition, b: N_BLOCK, c: else (N_BLOCK, N_IF or NULL) */

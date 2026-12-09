@@ -21,4 +21,12 @@ let v = #;
 export function f() { }
 }
 let w = [1, 2;
+let m1 = a ?? b || c;
+let m2 = a && b ?? c;
+let m3 = (a ?? b) || c;
+let m4 = a ?? (b && c) ?? d;
+let p1 = i++;
+print(i++);
+++i;
+let p2 = i--1;
 print("still reading after all that");

@@ -78,6 +78,34 @@ print(empty.filter((n) => {
 }).length);
 print(joined(empty.map(asText)));
 
+// Each item, its index and the list itself, as JavaScript hands them
+// (Paul's choice B, 9 Dec 2026). A function may take fewer.
+let tens = [10, 20, 30];
+print(joined(tens.map((n, i, list) => {
+    return `${n}/${list.length - i}`;
+})));
+print(joined(tens.filter((n, i, list) => {
+    return n < list[list.length - 1];
+}).map(asText)));
+print(`${tens.find((n, i, list) => {
+    return list.length == 3 && i == 1;
+}) ?? 0} ${tens.some((n, i, list) => {
+    return n == list[0] + 20;
+})} ${tens.every((n, i, list) => {
+    return list[i] == n;
+})} ${tens.findIndex((n, i, list) => {
+    return i == list.length - 1;
+})}`);
+print(tens.reduce((sum, n, i, list) => {
+    return sum + n * list.length;
+}, 0));
+print(joined(players.map((p, i, all) => {
+    return `${p.name} of ${all.length}`;
+})));
+print(tens.filter(() => {
+    return true;
+}).length);
+
 // No leaks: each round, a list holding a new 10 KB string, kept and changed.
 let chunk = "";
 for (let i = 0; i < 1000; i += 1) {
@@ -91,6 +119,20 @@ for (let i = 0; i < 300000; i += 1) {
     }).map((w) => {
         return w + "?";
     });
-    total = long[0].bytes + long.length;
+    let kept = words.filter(() => {
+        return true;
+    }).map((w, i, list) => {
+        return `${list.length}`;
+    });
+    let found = words.find((w, i, list) => {
+        return list[i] == w && i == 1;
+    }) ?? "";
+    let count = words.reduce((sum, w, i, list) => {
+        return sum + list.length;
+    }, 0);
+    let first = words.reduce((sum) => {
+        return sum;
+    }, chunk + "!");
+    total = long[0].bytes + long.length + kept.length + found.length + count + first.length;
 }
 print(total);

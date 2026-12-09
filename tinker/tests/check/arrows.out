@@ -12,6 +12,6 @@ arrows, line 31, column 5: give this arrow its output type, as in (): Player | n
 arrows, line 38, column 9: an arrow can't use action from around it, since action can hold a function (it could hold the arrow itself, and never be freed): hand it in as an input
 arrows, line 44, column 12: what it gives back: expected bool, not int
 arrows, line 46, column 18: map takes one function, as in names.map((name) => { ... })
-arrows, line 47, column 24: map takes a function of an item (int) and its index (int) giving back a value, and this is (a: int, b: int, c: ?) => int
-arrows, line 47, column 31: give c a type, as in (c: int) => { ... }: nothing here says what it is
-arrows, line 50, column 26: map takes a function of an item (int) and its index (int) giving back a value, and this is (s: string) => string
+arrows, line 47, column 24: map takes a function of an item (int), its index (int) and the list (int[]) giving back a value, and this is (a: int, b: int, c: int[], d: ?) => int
+arrows, line 47, column 34: give d a type, as in (d: int) => { ... }: nothing here says what it is
+arrows, line 50, column 26: map takes a function of an item (int), its index (int) and the list (int[]) giving back a value, and this is (s: string) => string

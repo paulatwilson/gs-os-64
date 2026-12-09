@@ -18,7 +18,7 @@ static const struct { const char *word; enum tk_tok kind; } keywords[] = {
 static const struct { const char *text; enum tk_tok kind; } puncts[] = {
     { "...", TK_DOTS }, { "=>", TK_ARROW }, { "==", TK_EQ }, { "!=", TK_NE },
     { "<=", TK_LE }, { ">=", TK_GE }, { "&&", TK_AND }, { "||", TK_OR },
-    { "+=", TK_PLUS_EQ }, { "-=", TK_MINUS_EQ }, { "*=", TK_STAR_EQ },
+    { "++", TK_PLUS_PLUS }, { "--", TK_MINUS_MINUS }, { "+=", TK_PLUS_EQ }, { "-=", TK_MINUS_EQ }, { "*=", TK_STAR_EQ },
     { "/=", TK_SLASH_EQ }, { "%=", TK_PERCENT_EQ }, { "??", TK_NONE_OR }, { "?.", TK_MAYBE_DOT },
     { "(", TK_LPAREN }, { ")", TK_RPAREN }, { "{", TK_LBRACE }, { "}", TK_RBRACE },
     { "[", TK_LBRACKET }, { "]", TK_RBRACKET }, { ";", TK_SEMI }, { ",", TK_COMMA },

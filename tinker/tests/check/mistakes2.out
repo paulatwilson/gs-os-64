@@ -20,3 +20,7 @@ mistakes2, line 38, column 14: this decimal is too big for a float (the most is 
 mistakes2, line 40, column 8: printable is only for the inputs of a function made in C (written with ;), as in print(text: printable);
 mistakes2, line 42, column 1: a string's characters can't be set one at a time: make a new string
 mistakes2, line 43, column 1: .bytes can't be set
+mistakes2, line 44, column 1: ++ works on a whole number or a decimal, and this is string
+mistakes2, line 46, column 1: -- works on a whole number or a decimal, and this is bool
+mistakes2, line 48, column 1: ++ works on a whole number or a decimal, and this is int | none
+mistakes2, line 50, column 1: most is a const, so it can't be changed

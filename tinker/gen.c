@@ -423,9 +423,10 @@ static void data_fixup(struct gen *g, usize at, const char *symbol, i64 addend)
         g->data_fixups[g->data_fixup_count++] = (struct fixup){ at, LK_ABS64, symbol, addend };
 }
 
-/* reg = the function whose code is at label, as a value (runtime.h): one
- * kept in the read-only data, never freed, made once for each function. */
-static void function_value(struct gen *g, int reg, int label)
+/* reg = the function whose code is at label, taking `inputs` inputs, as a
+ * value (runtime.h): one kept in the read-only data, never freed, made
+ * once for each function. */
+static void function_value(struct gen *g, int reg, int label, usize inputs)
 {
     usize i = 0;
     while (i < g->literal_count && g->literals[i].label != label)
@@ -433,7 +434,7 @@ static void function_value(struct gen *g, int reg, int label)
     if (i == g->literal_count) {
         if (!grow(g, (void **)&g->literals, &g->literal_room, i + 1, sizeof(*g->literals)))
             return;
-        i64 head[4] = { -1, 0, 0, 0 };          /* count, shape, code, no boxes */
+        i64 head[5] = { -1, 0, 0, (i64)inputs, 0 };     /* count, shape, code, inputs, no boxes */
         usize at = add_data(g, head, sizeof(head), 8);
         data_fixup(g, at + 8, "tk_rt_shape_function", 0);
         data_fixup(g, at + TK_FUNCTION_CODE, CODE, 0);      /* its addend once the code is placed */
@@ -742,7 +743,7 @@ static void arrow(struct gen *g, struct tk_node *n)
         return;
     n->slot = a64_label(&g->a);
     g->pending[g->pending_count++] = (struct pending){ n, g->file_name, g->file_name_at };
-    function_value(g, A64_X0, (int)n->slot);
+    function_value(g, A64_X0, (int)n->slot, n->count);
     if (!n->capture_count)
         return;
     /* One that sees variables around it: a new value holding their boxes. */
@@ -1191,6 +1192,7 @@ static void list_call(struct gen *g, struct tk_node *n)
         value(g, n->items[1]);
         fit(g, A64_X0, kind_of(n->items[1]), n->type);
         a64_mov(a, A64_X2, A64_X0);
+        load_shape(g, A64_X3, shape_of(g, n->type));
         pop(g, A64_X1);
         pop(g, A64_X0);
         call_c(g, n, "tk_rt_list_reduce");
@@ -1437,7 +1439,7 @@ static void value(struct gen *g, struct tk_node *n)
         break;
     case N_NAME:
         if (n->decl && n->decl->kind == N_FUNCTION)
-            function_value(g, A64_X0, (int)n->decl->slot);
+            function_value(g, A64_X0, (int)n->decl->slot, n->decl->count);
         else if (n->decl && n->decl->kind == N_VAR && storable(g, n, n->type)) {
             load_var(g, A64_X0, n->decl);
             if (kind(n->decl->type) == T_BOXED && kind(n->type) != T_BOXED)

@@ -1101,34 +1101,48 @@ static struct tk_type *function_input(C *c, struct tk_node *arg, const struct tk
     return r;
 }
 
-/* Words for a function of an item and its index, for messages. */
-static OUT_OF_LINE const char *test_words(C *c, struct tk_type *of, const char *gives)
+/* What filter, map, find and the rest hand their function, as JavaScript
+ * does: each item, its index and the list itself (Paul's choice B, 9 Dec
+ * 2026). The function may take fewer. `fields` must have room for 3. */
+static void item_fields(struct tk_field *fields, struct tk_type *l)
 {
-    const char *item = type_words(c, of);
-    usize n = strlen(item) + strlen(gives) + 64;
+    struct tk_type *of = real(l)->of ? real(l)->of : BAD;
+    fields[0] = (struct tk_field){ "item", 4, of };
+    fields[1] = (struct tk_field){ "index", 5, &basic[T_INT] };
+    fields[2] = (struct tk_field){ "list", 4, l };
+}
+
+/* Words for such a function, for messages: `before` names any input that
+ * comes first (reduce's sum). */
+static OUT_OF_LINE const char *test_words(C *c, struct tk_type *l, const char *before, const char *gives)
+{
+    const char *item = type_words(c, real(l)->of ? real(l)->of : BAD), *list = type_words(c, l);
+    usize n = strlen(before) + strlen(item) + strlen(list) + strlen(gives) + 80;
     char *w = alloc(c, n);
     if (w)
-        snprintf(w, n, "a function of an item (%s) and its index (int) giving back %s", item, gives);
+        snprintf(w, n, "a function of %san item (%s), its index (int) and the list (%s) giving back %s",
+                 before, item, list, gives);
     return w ? w : gives;
 }
 
-/* list.filter(f) and list.map(f), as JavaScript's: f is handed each item
- * and its index (Paul's rule: the TypeScript way). filter's f gives back
+/* list.filter(f) and list.map(f), as JavaScript's: f is handed each item,
+ * its index and the list (item_fields). filter's f gives back
  * a bool, and filter the items it says true to; map gives back a list of
  * what f gives back, its type worked out. */
 static struct tk_type *list_walk(C *c, struct tk_node *n, struct tk_type *l, bool map)
 {
     const char *name = map ? "map" : "filter";
-    struct tk_type *of = real(l)->of ? real(l)->of : BAD, *none = map ? BAD : l;
+    struct tk_type *none = map ? BAD : l;
     if (n->count != 1) {
         fail(c, n, "%s takes one function, as in names.%s((name) => { ... })", name, name);
         for (usize i = 0; i < n->count; i++)
             value(c, n->items[i], NULL);
         return none;
     }
-    struct tk_field fields[2] = { { "item", 4, of }, { "index", 5, &basic[T_INT] } };
-    struct tk_type *r = function_input(c, n->items[0], fields, 2, map ? NULL : &basic[T_BOOL], name,
-                                       test_words(c, of, map ? "a value" : "a bool"));
+    struct tk_field fields[3];
+    item_fields(fields, l);
+    struct tk_type *r = function_input(c, n->items[0], fields, 3, map ? NULL : &basic[T_BOOL], name,
+                                       test_words(c, l, "", map ? "a value" : "a bool"));
     if (r->kind == T_BAD)
         return none;
     if (!map)
@@ -1138,12 +1152,11 @@ static struct tk_type *list_walk(C *c, struct tk_node *n, struct tk_type *l, boo
     return t;
 }
 
-/* list.reduce(f, start): f(sum, item, index) gives each next sum, the
+/* list.reduce(f, start): f(sum, item, index, list) gives each next sum, the
  * first from start, whose type (made wider, as a let's is) is the sum's.
- * start can't be left out (Claude's, for Paul to check: one way). */
+ * start can't be left out (Paul's choice, 9 Dec 2026: one way). */
 static struct tk_type *list_reduce(C *c, struct tk_node *n, struct tk_type *l)
 {
-    struct tk_type *of = real(l)->of ? real(l)->of : BAD;
     if (n->count != 2) {
         fail(c, n, "reduce takes a function and a starting value, as in "
                    "numbers.reduce((sum, n) => { return sum + n; }, 0)");
@@ -1156,14 +1169,17 @@ static struct tk_type *list_reduce(C *c, struct tk_node *n, struct tk_type *l)
         fail(c, n->items[1], "give the starting value a type, as in let start: Player | none = none;");
         sum = BAD;
     }
-    struct tk_field fields[3] = { { "sum", 3, sum }, { "item", 4, of }, { "index", 5, &basic[T_INT] } };
-    const char *s = type_words(c, sum), *i = type_words(c, of);
-    usize len = strlen(s) * 2 + strlen(i) + 80;
-    char *words = alloc(c, len);
-    if (words)
-        snprintf(words, len, "a function of the sum so far (%s), an item (%s) and its index (int) giving back %s",
-                 s, i, s);
-    function_input(c, n->items[0], fields, 3, sum, "reduce", words ? words : "a function");
+    struct tk_field fields[4] = { { "sum", 3, sum } };
+    item_fields(fields + 1, l);
+    const char *s = type_words(c, sum);
+    usize len = strlen(s) + 32;
+    char *before = alloc(c, len), *gives = alloc(c, len);
+    if (before && gives) {
+        snprintf(before, len, "the sum so far (%s), ", s);
+        snprintf(gives, len, "%s", s);
+    }
+    function_input(c, n->items[0], fields, 4, sum, "reduce",
+                   before && gives ? test_words(c, l, before, gives) : "a function");
     return sum;
 }
 
@@ -1199,8 +1215,9 @@ static struct tk_type *method_call(C *c, struct tk_node *n, struct tk_type *recv
         char code = i < most ? m->inputs[i] : 0;
         struct tk_type *want = code == 's' ? &basic[T_STRING] : code == 'i' ? &basic[T_INT] : code == 'T' ? of : NULL;
         if (code == 'F') {
-            struct tk_field fields[2] = { { "item", 4, of }, { "index", 5, &basic[T_INT] } };
-            function_input(c, arg, fields, 2, &basic[T_BOOL], m->name, test_words(c, of, "a bool"));
+            struct tk_field fields[3];
+            item_fields(fields, recv);
+            function_input(c, arg, fields, 3, &basic[T_BOOL], m->name, test_words(c, recv, "", "a bool"));
         } else if (code == 'C') {
             struct tk_field fields[2] = { { "a", 1, of }, { "b", 1, of } };
             function_input(c, arg, fields, 2, &basic[T_INT], m->name,
@@ -2026,6 +2043,9 @@ static void assignment(C *c, struct tk_node *n)
                      where, s->narrowed_line);
             else
                 expect(c, n->b, v, types[0], where);
+        } else if (n->text && !is_number(types[0])) {
+            fail(c, n->items[0], "%.*s works on a whole number or a decimal, and this is %s", (int)n->len, n->text,
+                 type_words(c, types[0]));
         } else {
             struct tk_node op = { .kind = N_BINARY, .line = n->line, .col = n->col, .a = n->items[0], .b = n->b };
             op.op = n->op == TK_PLUS_EQ ? TK_PLUS : n->op == TK_MINUS_EQ ? TK_MINUS : n->op == TK_STAR_EQ ? TK_STAR :

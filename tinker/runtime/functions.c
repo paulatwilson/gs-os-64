@@ -37,6 +37,7 @@ struct tk_function *tk_rt_function_new(const struct tk_function *made, i64 boxes
     f->count = 1;
     f->shape = &tk_rt_shape_function;
     f->code = made->code;
+    f->inputs = made->inputs;
     f->box_count = boxes;
     memset(f->boxes, 0, (usize)boxes * sizeof(f->boxes[0]));
     return f;
@@ -54,25 +55,46 @@ void tk_rt_free_function(struct tk_function *f)
  * references; the caller keeps its own on f. Its code saves what C needs
  * kept (it uses only x0 to x17, d0 to d2, and its own frame), so this only
  * moves the values over and jumps. */
-__attribute__((naked)) i64 tk_rt_call(const struct tk_function *f, i64 a, i64 b, i64 c)
+__attribute__((naked)) i64 tk_rt_call(const struct tk_function *f, i64 a, i64 b, i64 c, i64 d)
 {
     __asm__ volatile("mov x9, x0\n\t"
                      "ldr x16, [x9, #16]\n\t"
                      "mov x0, x1\n\t"
                      "mov x1, x2\n\t"
                      "mov x2, x3\n\t"
+                     "mov x3, x4\n\t"
                      "br x16\n\t");
 }
 
-/* f(item, index) for one item: given its own reference, and the caller's
- * place noted back after, so a stop later names the caller's line. */
-static i64 call_on(const struct tk_function *f, const struct tk_list *l, i64 i)
+/* The one way C calls Tinker: f handed `count` values (up to 4), each with
+ * a reference of its own, their shapes in `shapes` (NULL for an int or
+ * bool). f may take fewer, as TypeScript allows; the ones it doesn't take
+ * are given up here, so nothing leaks. The caller's file and line are put
+ * back after, so a stop later names the caller's line. */
+i64 tk_rt_hand(const struct tk_function *f, const i64 *values, const struct tk_shape *const *shapes, i64 count)
 {
+    i64 v[4] = { 0, 0, 0, 0 };
+    for (i64 i = 0; i < count; i++) {
+        if (i < f->inputs)
+            v[i] = values[i];
+        else
+            tk_rt_release_as(values[i], shapes[i]);
+    }
     struct tk_where here = tk_rt_where;
-    tk_rt_retain_as(l->items[i], l->shape->parts[0]);
-    i64 r = tk_rt_call(f, l->items[i], i, 0);
+    i64 r = tk_rt_call(f, v[0], v[1], v[2], v[3]);
     tk_rt_where = here;
     return r;
+}
+
+/* f(item, index, list) for item i of l, as JavaScript's filter, map, find
+ * and the rest hand them: the item and the list each given a reference. */
+i64 tk_rt_ask(const struct tk_function *f, struct tk_list *l, i64 i)
+{
+    const struct tk_shape *shapes[3] = { l->shape->parts[0], NULL, l->shape };
+    i64 values[3] = { l->items[i], i, (i64)l };
+    tk_rt_retain_as(values[0], shapes[0]);
+    tk_rt_retain_as(values[2], shapes[2]);
+    return tk_rt_hand(f, values, shapes, 3);
 }
 
 /* list.filter(f): the items f says true to, in order. */
@@ -80,7 +102,7 @@ struct tk_list *tk_rt_list_filter(struct tk_list *l, struct tk_function *f)
 {
     struct tk_list *out = tk_rt_list_new(l->shape, 0);
     for (i64 i = 0; i < l->len; i++) {
-        if (call_on(f, l, i)) {
+        if (tk_rt_ask(f, l, i)) {
             tk_rt_retain_as(l->items[i], l->shape->parts[0]);
             out = tk_rt_list_add(out, l->items[i]);
         }
@@ -95,23 +117,24 @@ struct tk_list *tk_rt_list_map(struct tk_list *l, struct tk_function *f, const s
 {
     struct tk_list *out = tk_rt_list_new(shape, l->len);
     for (i64 i = 0; i < l->len; i++)
-        out->items[i] = call_on(f, l, i);
+        out->items[i] = tk_rt_ask(f, l, i);
     tk_rt_release(l);
     tk_rt_release(f);
     return out;
 }
 
-/* list.reduce(f, start): f(sum, item, index) for each item in turn, each
- * given the last one's result, the first given start. f takes over the
- * sum it's handed and gives back a new one. */
-i64 tk_rt_list_reduce(struct tk_list *l, struct tk_function *f, i64 start)
+/* list.reduce(f, start): f(sum, item, index, list) for each item in
+ * turn, each given the last one's result, the first given start. f takes
+ * over the sum it's handed and gives back a new one, of shape `sum`. */
+i64 tk_rt_list_reduce(struct tk_list *l, struct tk_function *f, i64 start, const struct tk_shape *sum_shape)
 {
     i64 sum = start;
+    const struct tk_shape *shapes[4] = { sum_shape, l->shape->parts[0], NULL, l->shape };
     for (i64 i = 0; i < l->len; i++) {
-        struct tk_where here = tk_rt_where;
-        tk_rt_retain_as(l->items[i], l->shape->parts[0]);
-        sum = tk_rt_call(f, sum, l->items[i], i);
-        tk_rt_where = here;
+        i64 values[4] = { sum, l->items[i], i, (i64)l };
+        tk_rt_retain_as(values[1], shapes[1]);
+        tk_rt_retain_as(values[3], shapes[3]);
+        sum = tk_rt_hand(f, values, shapes, 4);
     }
     tk_rt_release(l);
     tk_rt_release(f);

@@ -8,7 +8,7 @@
  *   s string   i int   b bool
  *   T the list's item type   L the list's own type   N an item, or none
  *   S a list of strings
- *   F a test of an item and its place: (item, index) => bool
+ *   F a test of an item, its place and the list: (item, index, list) => bool
  *   C a comparison of two items: (a, b) => int, below 0 if a goes first
  * Inputs after the first `required` may be left out. */
 #ifndef TINKER_METHODS_H

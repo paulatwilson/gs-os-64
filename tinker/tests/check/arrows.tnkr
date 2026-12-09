@@ -44,7 +44,7 @@ let notBool = nums.filter((n) => {
     return n;
 });
 let noFunction = nums.map();
-let tooMany = nums.map((a, b, c) => {
+let tooMany = nums.map((a, b, c, d) => {
     return a;
 });
 let wrongItem = nums.map((s: string) => {

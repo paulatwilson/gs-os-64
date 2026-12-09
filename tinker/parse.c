@@ -205,10 +205,13 @@ static void fail_token(struct parser *p, const char *message)
     fail_at(p, p->t.line, p->t.col, "%s", at(p, TK_BAD) ? p->t.bad : message);
 }
 
-/* "expected a value but found ')'", and an optional hint after it. */
+/* "expected a value but found ')'", and an optional hint after it. A ++
+ * or -- found anywhere but after a name on its own line says why. */
 static void fail_expected(struct parser *p, const char *what, const char *hint)
 {
     char buf[SHOW_MAX + 8];
+    if (at(p, TK_PLUS_PLUS) || at(p, TK_MINUS_MINUS))
+        hint = " (++ and -- go after a name, on a line of their own, as in count++;)";
     if (at(p, TK_BAD))
         fail_token(p, "");
     else
@@ -605,18 +608,42 @@ static struct tk_node *parse_unary(struct parser *p)
     return n;
 }
 
-static struct tk_node *parse_binary(struct parser *p, int least)
+/* ?? next to || or && needs brackets, as JavaScript says: which goes first
+ * isn't clear. `bare` are the sides made here, not in brackets (or NULL). */
+static void unclear_mix(struct parser *p, const struct tk_node *n, const struct tk_node *left,
+                        const struct tk_node *right)
+{
+    for (int i = 0; i < 2; i++) {
+        const struct tk_node *side = i ? right : left;
+        if (side && side->kind == N_BINARY && (side->op == TK_OR || side->op == TK_AND)) {
+            const char *op = side->op == TK_OR ? "||" : "&&";
+            fail_at(p, n->line, n->col, "?? can't sit next to %s without brackets, as it isn't clear which "
+                    "goes first: write (a ?? b) %s c or a ?? (b %s c)", op, op, op);
+        }
+    }
+}
+
+/* Operators by strength (Pratt). `bare`, if given, is set when the value
+ * was put together here, so isn't in brackets. */
+static struct tk_node *parse_binary(struct parser *p, int least, bool *bare)
 {
     struct tk_node *left = parse_unary(p);
+    bool left_bare = false;
     int strength;
     while ((strength = binary_strength(p->t.kind)) >= least) {
         struct tk_node *n = node(p, N_BINARY);
         n->op = p->t.kind;
         advance(p);
         n->a = left;
-        n->b = parse_binary(p, strength + 1);
+        bool right_bare = false;
+        n->b = parse_binary(p, strength + 1, &right_bare);
+        if (n->op == TK_NONE_OR)
+            unclear_mix(p, n, left_bare ? left : NULL, right_bare ? n->b : NULL);
         left = n;
+        left_bare = true;
     }
+    if (bare)
+        *bare = left_bare;
     return left;
 }
 
@@ -624,7 +651,7 @@ static struct tk_node *parse_binary(struct parser *p, int least)
  * in JavaScript (cond ? a : b ? c : d chooses from the right). */
 static struct tk_node *parse_value(struct parser *p)
 {
-    struct tk_node *v = parse_binary(p, 1);
+    struct tk_node *v = parse_binary(p, 1, NULL);
     if (p->quiet || !at(p, TK_QUESTION))
         return v;
     if (!enter(p))
@@ -776,6 +803,27 @@ static bool is_assign(enum tk_tok k)
            k == TK_SLASH_EQ || k == TK_PERCENT_EQ;
 }
 
+/* i++ and i-- (Paul's choice A, 9 Dec 2026): a statement of their own,
+ * never part of a value, read as i += 1 and i -= 1, so the checker and
+ * the code maker have nothing new to learn. */
+static struct tk_node *step_by_one(struct parser *p, struct tk_node *n, struct tk_node *target)
+{
+    n->kind = N_ASSIGN;
+    n->op = at(p, TK_PLUS_PLUS) ? TK_PLUS_EQ : TK_MINUS_EQ;
+    n->text = p->t.at;                  /* as written, for the checker's words */
+    n->len = p->t.len;
+    struct tk_node *one = node(p, N_INT);
+    one->value = 1;
+    struct list targets = { 0 };
+    push(p, &targets, target);
+    n->items = finish(p, &targets, &n->count);
+    n->b = one;
+    advance(p);
+    if (!p->quiet && target && target->kind != N_NAME && target->kind != N_MEMBER && target->kind != N_INDEX)
+        report(p, target->line, target->col, "can't change this: only a name, a field or a list item can be set");
+    return n;
+}
+
 /* A let or const, an assignment (a = 1, a += 1, a, b = f()), or a value
  * worked out for what it does (a call). No ; (a for loop uses these too). */
 static struct tk_node *parse_simple(struct parser *p)
@@ -784,6 +832,8 @@ static struct tk_node *parse_simple(struct parser *p)
         return parse_declaration(p);
     struct tk_node *n = node(p, N_EXPR);
     struct tk_node *first = parse_value(p);
+    if (at(p, TK_PLUS_PLUS) || at(p, TK_MINUS_MINUS))
+        return step_by_one(p, n, first);
     if (!at(p, TK_COMMA) && !is_assign(p->t.kind)) {
         n->a = first;
         return n;

@@ -410,22 +410,11 @@ struct tk_list *tk_rt_list_toReversed(struct tk_list *l, i64 given)
     return r;
 }
 
-/* f(item, index), the item given its own reference, the caller's line put
- * back after. */
-static i64 ask(const struct tk_function *f, const struct tk_list *l, i64 i)
-{
-    struct tk_where here = tk_rt_where;
-    tk_rt_retain_as(l->items[i], item_shape(l));
-    i64 r = tk_rt_call(f, l->items[i], i, 0);
-    tk_rt_where = here;
-    return r;
-}
-
 /* The first place f says true to, or -1. */
 static i64 first(struct tk_list *l, struct tk_function *f)
 {
     for (i64 i = 0; i < l->len; i++)
-        if (ask(f, l, i))
+        if (tk_rt_ask(f, l, i))
             return i;
     return -1;
 }
@@ -469,7 +458,7 @@ i64 tk_rt_list_every(struct tk_list *l, struct tk_function *f, i64 given)
     (void)given;
     i64 r = 1;
     for (i64 i = 0; i < l->len && r; i++)
-        r = ask(f, l, i) != 0;
+        r = tk_rt_ask(f, l, i) != 0;
     tk_rt_release(l);
     tk_rt_release(f);
     return r;
@@ -480,12 +469,11 @@ i64 tk_rt_list_every(struct tk_list *l, struct tk_function *f, i64 given)
  * JavaScript's toSorted keeps them). */
 static bool after(const struct tk_function *f, i64 a, i64 b, const struct tk_shape *shape)
 {
-    struct tk_where here = tk_rt_where;
+    const struct tk_shape *shapes[2] = { shape, shape };
+    i64 values[2] = { a, b };
     tk_rt_retain_as(a, shape);
     tk_rt_retain_as(b, shape);
-    i64 r = tk_rt_call(f, a, b, 0);
-    tk_rt_where = here;
-    return r > 0;
+    return tk_rt_hand(f, values, shapes, 2) > 0;
 }
 
 struct tk_list *tk_rt_list_toSorted(struct tk_list *l, struct tk_function *f, i64 given)

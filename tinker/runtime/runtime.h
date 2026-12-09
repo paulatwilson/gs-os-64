@@ -105,12 +105,14 @@ struct tk_function {
     i64 count;
     const struct tk_shape *shape;   /* &tk_rt_shape_function */
     void *code;
+    i64 inputs;                     /* how many it takes, for tk_rt_hand */
     i64 box_count;
     struct tk_box *boxes[];
 };
 
-#define TK_FUNCTION_CODE  16    /* offsets, for code made by gen.c */
-#define TK_FUNCTION_BOXES 32
+#define TK_FUNCTION_CODE   16   /* offsets, for code made by gen.c */
+#define TK_FUNCTION_INPUTS 24
+#define TK_FUNCTION_BOXES  40
 #define TK_FUNCTION_SELF  9     /* the register that holds it in a call */
 
 /* Why a program stopped (tk_rt_stop). */
@@ -202,8 +204,10 @@ void tk_rt_free_record(struct tk_record *r);
 /* Functions and boxes, in functions.c. */
 struct tk_box *tk_rt_box_new(const struct tk_shape *of, i64 value);     /* takes value's reference */
 struct tk_function *tk_rt_function_new(const struct tk_function *made, i64 boxes);  /* made's code, boxes to fill */
-i64 tk_rt_call(const struct tk_function *f, i64 a, i64 b, i64 c);   /* f(a, b, c) from C; f takes them over */
-i64 tk_rt_list_reduce(struct tk_list *l, struct tk_function *f, i64 start);
+i64 tk_rt_call(const struct tk_function *f, i64 a, i64 b, i64 c, i64 d);   /* f(a, b, c, d) from C; f takes them over */
+i64 tk_rt_hand(const struct tk_function *f, const i64 *values, const struct tk_shape *const *shapes, i64 count);
+i64 tk_rt_ask(const struct tk_function *f, struct tk_list *l, i64 i);  /* f(item i, i, l) */
+i64 tk_rt_list_reduce(struct tk_list *l, struct tk_function *f, i64 start, const struct tk_shape *sum_shape);
 struct tk_list *tk_rt_list_filter(struct tk_list *l, struct tk_function *f);
 struct tk_list *tk_rt_list_map(struct tk_list *l, struct tk_function *f, const struct tk_shape *shape);
 void tk_rt_free_box(struct tk_box *b);

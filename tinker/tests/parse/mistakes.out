@@ -1,7 +1,6 @@
 mistakes, line 1, column 39: expected ';' at the end of this line
 mistakes, line 3, column 12: expected a value but found ';'
 mistakes, line 4, column 12: expected '{' but found 'print' (if, else, for and while always need { })
-mistakes, line 6, column 26: expected a value but found '+'
 mistakes, line 7, column 9: strings use double quotes, as in "Hello"
 mistakes, line 8, column 9: this number is too big for an int (the most is 9223372036854775807)
 mistakes, line 9, column 9: an exponent needs digits, as in 1.5e3
@@ -18,3 +17,9 @@ mistakes, line 19, column 9: this string isn't closed on its line
 mistakes, line 21, column 1: export only means something in a library (TNKL)
 mistakes, line 22, column 1: this } has no { to close
 mistakes, line 23, column 14: expected ']' but found ';'
+mistakes, line 24, column 12: ?? can't sit next to || without brackets, as it isn't clear which goes first: write (a ?? b) || c or a ?? (b || c)
+mistakes, line 25, column 17: ?? can't sit next to && without brackets, as it isn't clear which goes first: write (a ?? b) && c or a ?? (b && c)
+mistakes, line 28, column 11: expected ';' but found '++' (++ and -- go after a name, on a line of their own, as in count++;)
+mistakes, line 29, column 8: expected ')' but found '++' (++ and -- go after a name, on a line of their own, as in count++;)
+mistakes, line 30, column 1: expected a statement but found '++' (++ and -- go after a name, on a line of their own, as in count++;)
+mistakes, line 31, column 11: expected ';' but found '--' (++ and -- go after a name, on a line of their own, as in count++;)

@@ -1,0 +1,56 @@
+// i++ and i-- (Paul's choice A, 9 Dec 2026): a statement of their own.
+type Player = {
+    name: string;
+    lives: int;
+};
+
+let total = 0;
+for (let i = 0; i < 5; i++) {
+    total += i;
+}
+print(total);
+
+let count = 3;
+while (count > 0) {
+    print(`count ${count}`);
+    count--;
+}
+
+let half = 0.5;
+half++;
+half++;
+half--;
+print(half);
+
+let paul: Player = { name: "Paul", lives: 3 };
+let copy = paul;
+paul.lives++;
+paul.lives++;
+print(`${paul.lives} ${copy.lives}`);
+
+let grid = [[1, 2], [3, 4]];
+grid[1][0]++;
+grid[0][1]--;
+print(`${grid[0][1]} ${grid[1][0]}`);
+
+let players = [paul, copy];
+players[1].lives--;
+print(`${players[0].lives} ${players[1].lives} ${copy.lives}`);
+
+function countdown(from: int): int {
+    let n = from;
+    let steps = 0;
+    while (n > 0) {
+        n--;
+        steps++;
+    }
+    return steps;
+}
+print(countdown(7));
+
+// The same overflow check as +=.
+let big = 9223372036854775806;
+big++;
+print(big);
+big++;
+print("never printed");
