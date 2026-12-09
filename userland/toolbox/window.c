@@ -920,6 +920,8 @@ void tbw_press_at(int x, int y, int mods)
 {
     hold.x = x;
     hold.y = y;
+    hold.tx = x;                    /* the drag point starts here: an old one, */
+    hold.ty = y;                    /* from an earlier press, would scroll and stretch to it */
     hold.mods = mods;
     hold.list = NULL;
     hold.armed = hold.collapse = false;
@@ -1229,6 +1231,86 @@ int tbw_click(tb_window *w, int row, int col, bool focus_only, tb_event *e)
             hit = c;
     }
     return hit ? click_control(hit, row - hit->at_row, col - hit->at_column, focus_only, e) : 0;
+}
+
+/* ---- Labels: their text can be picked and copied (pick.c) ---- */
+
+static tb_control *label_at(tb_window *w, int row, struct tbk_line *l, int x, int y)
+{
+    if (!w)
+        return NULL;
+    tb_control *hit = NULL;
+    for (tb_control *c = w->controls; c; c = c->next) {
+        if (c->kind != TBC_LABEL || c->hidden || !c->text || !*c->text ||
+            c->at_rows <= 0 || c->at_columns <= 0 || row != c->at_row)
+            continue;
+        struct tbk_line one = { c->at_row, c->at_column, c->at_columns, 0, (int)strlen(c->text) };
+        if (x >= c->at_column * 8 && x < (c->at_column + c->at_columns) * 8) {
+            hit = c;
+            *l = one;
+        }
+    }
+    (void)y;
+    return hit;
+}
+
+bool tbw_label_press(tb_window *w, int row, int x, int y, int mods)
+{
+    struct tbk_line l;
+    tb_control *c = label_at(w, row, &l, x, y);
+    return c && tbk_press(c, c->text, &l, 1, x, y, mods);
+}
+
+static tb_control *menu_label;               /* the label the right-click menu is for */
+
+bool tbw_label_menu(tb_window *w, int row, int col, int x, int y)
+{
+    menu_label = NULL;
+    struct tbk_line l;
+    tb_control *c = label_at(w, row, &l, x, y);
+    if (!c || !tbk_right_click(c, c->text, &l, 1, x, y))
+        return false;
+    tb_event click;
+    memset(&click, 0, sizeof(click));
+    click.kind = TB_EVENT_CONTEXT;
+    click.window = w;
+    click.rows = row;
+    click.columns = col;
+    click.x = x;
+    click.y = y;
+    tb_context_menu(&click, tbk_any() ? "Copy|-|Select All" : "!Copy|-|Select All");
+    menu_label = c;
+    tbx_invalidate();
+    return true;
+}
+
+bool tbw_label_menu_choice(int item)
+{
+    tb_control *c = menu_label;
+    menu_label = NULL;
+    if (!c)
+        return false;
+    if (tbk_owns(c)) {
+        if (item == 0)
+            tbk_copy();
+        else if (item == 2)
+            tbk_select_all();
+    }
+    tbx_invalidate();
+    return true;
+}
+
+/* Where the I-beam goes over a window's labels. */
+int tbw_label_areas(tb_window *w, struct ws_text_area *out, int room)
+{
+    int n = 0;
+    for (tb_control *c = w->controls; c && n < room; c = c->next) {
+        if (c->kind != TBC_LABEL || c->hidden || !c->text || c->at_rows <= 0 || c->at_columns <= 0)
+            continue;
+        struct tbk_line l = { c->at_row, c->at_column, c->at_columns, 0, (int)strlen(c->text) };
+        n += tbk_areas(c->text, &l, 1, out + n, room - n);
+    }
+    return n;
 }
 
 /* ---- The right-click menu for text (desktop-spec, question 88) ---- */

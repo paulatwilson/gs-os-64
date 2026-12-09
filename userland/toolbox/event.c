@@ -452,6 +452,10 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             tbw_cancel_click();
             if (!tbc_context_choosable(in.col))
                 continue;
+            if (tbw_label_menu_choice(in.col)) {     /* a label's: Copy, Select All */
+                needs_paint = true;
+                continue;
+            }
             if (tbw_text_menu_choice(in.col, e)) {   /* the text menu's: done here */
                 needs_paint = true;
                 if (e->kind == TB_EVENT_TEXT)
@@ -469,6 +473,14 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             needs_paint = true;
             if (used == 2)
                 return true;
+            continue;
+        }
+        /* A press held on a label's words: picking its text (pick.c). */
+        if ((in.kind == TBX_MOVED || in.kind == TBX_LET_GO) && tbk_held()) {
+            tbk_drag(in.x, in.y);
+            if (in.kind == TBX_LET_GO)
+                tbk_let_go();
+            needs_paint = true;
             continue;
         }
         /* A press held in a painted window, given to the program
@@ -519,6 +531,10 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             }
             tbc_close_popup();
             tbw_cancel_click();
+            if (tbw_label_menu(in.window, in.row, in.col, in.x, in.y)) {  /* on a label's words */
+                needs_paint = true;
+                continue;
+            }
             if (tbw_text_menu(in.window, in.row, in.col, in.x, in.y)) {   /* on text */
                 needs_paint = true;
                 continue;
@@ -535,6 +551,11 @@ static bool next_event(tb_event *e, u64 timeout_ms)
         if (in.kind == TBX_CLICK || in.kind == TBX_FOCUS_CLICK) {
             bool focus_only = in.kind == TBX_FOCUS_CLICK;
             tbw_press_at(in.x, in.y, in.mods);
+            if (!focus_only && tbw_label_press(in.window, in.row, in.x, in.y, in.mods)) {
+                needs_paint = true;          /* picking a label's text */
+                continue;
+            }
+            tbk_clear();                     /* a click anywhere else lets it go */
             int used = tbc_rename_click(in.window, in.row, in.col, e);
             if (used == 2) {
                 tbw_cancel_click();
@@ -555,6 +576,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
                 mouse_y = in.y;
                 e->kind = TB_EVENT_MOUSE;
                 e->how = TB_MOUSE_DOWN;
+                e->key = in.mods;            /* GS_MOD_ keys held (Shift-click) */
                 e->window = in.window;
                 e->x = in.x;
                 e->y = in.y;
@@ -566,6 +588,8 @@ static bool next_event(tb_event *e, u64 timeout_ms)
          * otherwise Ctrl-Space and shortcuts), then the front window's
          * controls. */
         tbw_cancel_click();
+        if (tbk_key(key))                /* Copy, with a label's text picked */
+            continue;
         if (key & TBX_PLAIN_CTRL) {      /* Ctrl alone on the desktop: the program's only */
             e->kind = TB_EVENT_KEY;
             e->key = key & 0xff;

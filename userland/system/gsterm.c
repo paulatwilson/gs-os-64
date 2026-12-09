@@ -76,8 +76,11 @@ static int wide = 1, tall = 1, size_id;
 static float font_size = FONT_SIZE;
 static usize grid_cells;                   /* room in each grid */
 
+static int sel_a, sel_b;                   /* picked text (see "Picking text") */
+
 static void use_layout(const struct layout *l)
 {
+    sel_a = sel_b = 0;                     /* a new grid: what was picked is let go */
     cols = l->cols;
     rows = l->rows;
     cw = l->cw;
@@ -224,6 +227,58 @@ static int icon_waiting, icon_half;        /* the next two letters' icon (slot +
 static bool icon_link;                     /* ...with the JumpLink badge */
 #define ICON_LINK 2                        /* in a cell's part: draw the badge */
 
+/* ---- Picking text (Paul, 9 Dec 2026) ----
+ * As in any modern terminal: drag to pick letters, double-click a word,
+ * triple-click a line, Shift-click to stretch. Copy (the system key and
+ * C, or the right-click menu) puts the picked text in the Scrap; Select
+ * All picks the whole screen. Positions are between letters, counted
+ * row * cols + col; the picked text is [sel_from, sel_to). It moves up
+ * with the text as the screen scrolls, and is let go when the letters
+ * under it change, the screen is cleared or the grid changes size. */
+
+#define CONTINUES 0x80                     /* a row's last cell's attr: the row wrapped onto the next */
+#define SELECT_BG 0x2a6fb0u                /* picked letters: white on blue */
+#define SELECT_FG 0xffffffu
+
+static int sel_unit;                       /* 1 letters, 2 words, 3 lines: clicks in a row */
+static int sel_u0, sel_u1;                 /* the word or line first clicked, which a drag keeps */
+static u64 click_time;
+static int click_at, clicks;               /* the cell last clicked, and how many in a row */
+
+static int sel_from(void) { return sel_a < sel_b ? sel_a : sel_b; }
+static int sel_to(void)   { return sel_a < sel_b ? sel_b : sel_a; }
+static bool any_picked(void) { return sel_a != sel_b; }
+
+static void sel_dirty(int from, int to)
+{
+    for (int r = from / cols; to > from && r <= (to - 1) / cols && r < rows; r++)
+        dirty[r] = true;
+}
+
+/* Picks from a (the anchor) to b. */
+static void sel_set(int a, int b)
+{
+    sel_dirty(sel_from(), sel_to());
+    sel_a = a;
+    sel_b = b;
+    sel_dirty(sel_from(), sel_to());
+}
+
+static void sel_clear(void)
+{
+    if (any_picked())
+        sel_set(0, 0);
+    sel_a = sel_b = 0;
+}
+
+/* Letters from..to (positions) are about to change: if any are picked,
+ * the picked text is let go. */
+static void sel_touched(int from, int to)
+{
+    if (any_picked() && from < sel_to() && to > sel_from())
+        sel_clear();
+}
+
 static struct cell blank(void)
 {
     struct cell b = { ' ', FOREGROUND, pen.bg, 0, 0, 0 };   /* cleared in the pen's background */
@@ -233,6 +288,7 @@ static struct cell blank(void)
 static void clear_cells(int r, int c0, int c1)    /* c1 exclusive */
 {
     struct cell b = blank();
+    sel_touched(r * cols + c0, r * cols + c1);
     for (int c = c0; c < c1; c++)
         *at(r, c) = b;
     dirty[r] = true;
@@ -274,6 +330,24 @@ static void reset_all(void)
 static void scroll(int r0, int r1, int n)
 {
     int h = r1 - r0 + 1;
+    if (any_picked()) {                    /* the picked text moves with the text */
+        if (r0 != 0 || r1 != rows - 1) {
+            sel_touched(r0 * cols, (r1 + 1) * cols);
+        } else {
+            int f = sel_from() - n * cols, t = sel_to() - n * cols, end = rows * cols;
+            if (t <= 0 || f >= end) {
+                sel_a = sel_b = 0;
+            } else {
+                bool fwd = sel_a <= sel_b;
+                f = f < 0 ? 0 : f;
+                t = t > end ? end : t;
+                sel_a = fwd ? f : t;
+                sel_b = fwd ? t : f;
+                sel_u0 -= n * cols;
+                sel_u1 -= n * cols;
+            }
+        }
+    }
     if (n >= h || -n >= h) {
         clear_rows(r0, r1 + 1);
         return;
@@ -303,10 +377,12 @@ static void line_feed(void)
 static void put_letter(u32 code)
 {
     if (pen.wrap_next) {
+        at(pen.row, cols - 1)->attr |= CONTINUES;   /* for copying: no new line here */
         pen.col = 0;
         line_feed();
         pen.wrap_next = false;
     }
+    sel_touched(pen.row * cols + pen.col, pen.row * cols + pen.col + 1);
     struct cell *k = at(pen.row, pen.col);
     k->code = code;
     k->fg = pen.fg;
@@ -1273,6 +1349,13 @@ static void draw_cell(int r, int c)
         fg = bg;
         bg = t;
     }
+    if (any_picked()) {
+        int i = r * cols + c;
+        if (i >= sel_from() && i < sel_to()) {
+            fg = SELECT_FG;
+            bg = SELECT_BG;
+        }
+    }
     const u32 *icon = k->icon && k->icon <= slots_used ? icon_dots(k->icon - 1, bg) : NULL;
     if (icon) {
         u32 *row = canvas.pixels + (u64)(top + r * ch) * canvas.stride + left + c * cw;
@@ -1510,7 +1593,8 @@ static void screen_show(u32 x, u32 y, u32 w, u32 h)
     X(icon_half) X(icon_link) X(pic) X(repaint_all) X(pic_dirty) X(pd_x0) X(pd_y0) \
     X(pd_x1) X(pd_y1) X(aim_dots) X(aim_w) X(aim_h) X(aim_shown) X(aim_single) \
     X(aim_page) X(params) X(nparams) X(private_mode) X(osc) X(osc_len) X(utf8_code) \
-    X(utf8_left) X(cursor_lit) X(run_x0) X(run_x1) X(run_y0) X(run_y1) X(offscreen) X(pend)
+    X(utf8_left) X(cursor_lit) X(sel_a) X(sel_b) X(sel_unit) X(sel_u0) X(sel_u1) \
+    X(click_time) X(click_at) X(clicks) X(run_x0) X(run_x1) X(run_y0) X(run_y1) X(offscreen) X(pend)
 
 #define TERM_FIELD(v) __typeof__(v) v;
 #define TERM_SAVE(v)  memcpy(&t->v, &v, sizeof(v));
@@ -1531,7 +1615,7 @@ static struct shell *in_use;               /* whose terminal is in the globals *
 static struct term pristine;               /* the terminal as it starts */
 static tb_menu *shell_menu, *edit_menu;
 static bool cli;                           /* CLI mode (gsterm --cli): full-screen, today's look */
-static int item_new, item_close, item_paste;
+static int item_new, item_close, item_copy, item_paste, item_all;
 static int scale = 1;
 static tb_window *asked_from;              /* Ctrl-E there: the next shell opens in it */
 static u64 asked_until;
@@ -1846,6 +1930,190 @@ static void paste(void)
     gs_scrap_done(&s);
 }
 
+/* ---- Picking text with the mouse, and copying it ("Picking text") ---- */
+
+/* The position nearest a point (TB_EVENT_MOUSE's x, y), and in *cell
+ * the letter under it. Above the grid is its start, below its end. */
+static int pos_at(int x, int y, int *cell)
+{
+    int dx = x * canvas.scale - left, dy = y * canvas.scale - top;
+    int r = dy < 0 ? 0 : dy / ch, c = dx < 0 ? 0 : dx / cw;
+    if (dy < 0) {
+        *cell = 0;
+        return 0;
+    }
+    if (r >= rows) {
+        *cell = rows * cols - 1;
+        return rows * cols;
+    }
+    if (c >= cols) {
+        *cell = r * cols + cols - 1;
+        return r * cols + cols;                /* past the row's end */
+    }
+    *cell = r * cols + c;
+    return r * cols + c + (dx - c * cw >= cw / 2 ? 1 : 0);
+}
+
+/* What a double click picks: a run of word letters (or of spaces); any
+ * other mark alone. Brackets and quotes end a word, so a path in quotes
+ * or brackets is picked without them. */
+static int letter_kind(u32 code)
+{
+    if (code == ' ' || code == '\t' || code == 0)
+        return 0;
+    if (code < 128 && strchr("\"'`()[]{}<>|,;", (int)code))
+        return 2;
+    return 1;
+}
+
+/* The word or line (unit 2 or 3) holding cell i, as positions. A line is
+ * the rows a long line wrapped onto. */
+static void unit_range(int i, int unit, int *from, int *to)
+{
+    int r = i / cols, c = i % cols;
+    if (unit >= 3) {
+        int r0 = r, r1 = r;
+        while (r0 > 0 && (at(r0 - 1, cols - 1)->attr & CONTINUES))
+            r0--;
+        while (r1 < rows - 1 && (at(r1, cols - 1)->attr & CONTINUES))
+            r1++;
+        *from = r0 * cols;
+        *to = (r1 + 1) * cols;
+        return;
+    }
+    int kind = letter_kind(at(r, c)->code), c0 = c, c1 = c + 1;
+    if (kind != 2) {
+        while (c0 > 0 && letter_kind(at(r, c0 - 1)->code) == kind)
+            c0--;
+        while (c1 < cols && letter_kind(at(r, c1)->code) == kind)
+            c1++;
+    }
+    *from = r * cols + c0;
+    *to = r * cols + c1;
+}
+
+/* A press, a move while it's held, or letting go (TB_EVENT_MOUSE). */
+static void mouse(const tb_event *e)
+{
+    int cell, p = pos_at(e->x, e->y, &cell);
+    if (e->how == TB_MOUSE_DOWN) {
+        if (e->key & 1) {                      /* Shift-click: stretch from the anchor */
+            int anchor = sel_a;
+            sel_unit = 1;
+            sel_u0 = sel_u1 = anchor;
+            sel_set(anchor, p);
+            return;
+        }
+        u64 now = gs_uptime();
+        bool again = clicks > 0 && now - click_time <= 500 && cell / cols == click_at / cols &&
+                     cell % cols - click_at % cols <= 1 && click_at % cols - cell % cols <= 1;
+        clicks = again && clicks < 3 ? clicks + 1 : 1;
+        click_time = now;
+        click_at = cell;
+        sel_unit = clicks;
+        if (clicks == 1)
+            sel_u0 = sel_u1 = p;
+        else
+            unit_range(cell, clicks, &sel_u0, &sel_u1);
+        sel_set(sel_u0, sel_u1);
+        return;
+    }
+    if (sel_unit <= 1) {
+        sel_set(sel_u0, p);
+        return;
+    }
+    int u0, u1;                                /* by whole words or lines */
+    unit_range(cell, sel_unit, &u0, &u1);
+    if (u0 >= sel_u0)
+        sel_set(sel_u0, u1 > sel_u1 ? u1 : sel_u1);
+    else
+        sel_set(sel_u1, u0);
+}
+
+static usize put_utf8(char *out, u32 code)
+{
+    if (code < 0x80) {
+        out[0] = (char)code;
+        return 1;
+    }
+    if (code < 0x800) {
+        out[0] = (char)(0xc0 | code >> 6);
+        out[1] = (char)(0x80 | (code & 0x3f));
+        return 2;
+    }
+    if (code < 0x10000) {
+        out[0] = (char)(0xe0 | code >> 12);
+        out[1] = (char)(0x80 | ((code >> 6) & 0x3f));
+        out[2] = (char)(0x80 | (code & 0x3f));
+        return 3;
+    }
+    out[0] = (char)(0xf0 | code >> 18);
+    out[1] = (char)(0x80 | ((code >> 12) & 0x3f));
+    out[2] = (char)(0x80 | ((code >> 6) & 0x3f));
+    out[3] = (char)(0x80 | (code & 0x3f));
+    return 4;
+}
+
+/* Edit > Copy: the picked text into the Scrap. Spaces at the ends of
+ * rows are left off, and a new line goes between rows, except where a
+ * long line wrapped (so it pastes back as one line). */
+static void copy_picked(void)
+{
+    int from = sel_from(), to = sel_to();
+    if (from >= to)
+        return;
+    int r0 = from / cols, r1 = (to - 1) / cols;
+    char *out = malloc((usize)(to - from) * 4 + (usize)(r1 - r0 + 2));
+    if (!out)
+        return;
+    usize n = 0;
+    for (int r = r0; r <= r1; r++) {
+        int c0 = r == r0 ? from % cols : 0;
+        int c1 = r == r1 ? (to - 1) % cols + 1 : cols;
+        int len = cols;                        /* the row without its spaces at the end */
+        while (len > 0 && at(r, len - 1)->code == ' ')
+            len--;
+        for (int c = c0; c < c1 && c < len; c++)
+            n += put_utf8(out + n, at(r, c)->code ? at(r, c)->code : ' ');
+        bool wrapped = at(r, cols - 1)->attr & CONTINUES;
+        if (!wrapped && (r < r1 || c1 == cols))
+            out[n++] = '\n';
+    }
+    struct gs_scrap_kind k = { "TXT", out, n };
+    int err = gs_scrap_put(&k, 1);
+    free(out);
+    if (err == GS_ERR_TOO_BIG)
+        tb_alert(TB_NOTE, "Too big to copy.", "OK");
+}
+
+static void select_all(void)
+{
+    sel_unit = 1;
+    sel_u0 = sel_u1 = 0;
+    sel_set(0, rows * cols);
+}
+
+static bool can_paste(void)
+{
+    struct gs_scrap s;
+    if (gs_scrap_get("TXT", &s) != GS_OK)
+        return false;
+    gs_scrap_done(&s);
+    return true;
+}
+
+/* Copy is greyed unless the front window's shell has text picked. */
+static void update_edit_menu(void)
+{
+    struct shell *s = shell_of(tb_front_window());
+    bool picked = false;
+    if (s) {
+        use(s);
+        picked = any_picked();
+    }
+    tb_set_item(edit_menu, item_copy, picked ? 0 : TB_ITEM_DISABLED);
+}
+
 /* One of our words, from argv or handed over (gsterm.h): --shell=N
  * opens console N's window, or brings it forward. Others are ignored. */
 static void take_word(const char *word)
@@ -1891,7 +2159,40 @@ static void window_event(const tb_event *e)
         else if (e->menu == edit_menu && e->item == item_paste && s) {
             use(s);
             paste();
+        } else if (e->menu == edit_menu && e->item == item_copy && s) {
+            use(s);
+            copy_picked();
+        } else if (e->menu == edit_menu && e->item == item_all && s) {
+            use(s);
+            select_all();
         }
+        return;
+    case TB_EVENT_MOUSE:
+        if (s) {
+            use(s);
+            mouse(e);
+        }
+        return;
+    case TB_EVENT_CONTEXT: {                       /* a right click: Copy, Paste, Select All */
+        if (!s)
+            return;
+        use(s);
+        char names[64];
+        snprintf(names, sizeof(names), "%sCopy|%sPaste|-|Select All",
+                 any_picked() ? "" : "!", can_paste() ? "" : "!");
+        tb_context_menu(e, names);
+        return;
+    }
+    case TB_EVENT_CONTEXT_CHOICE:
+        if (!s)
+            return;
+        use(s);
+        if (e->item == 0)
+            copy_picked();
+        else if (e->item == 1)
+            paste();
+        else if (e->item == 3)
+            select_all();
         return;
     case TB_EVENT_CLOSE:
         if (s)
@@ -1956,7 +2257,10 @@ static int window_main(int argc, char **argv, bool cli_mode)
     item_new = tb_add_item(shell_menu, "New Shell", 'N', 0);
     item_close = tb_add_item(shell_menu, "Close Shell", 'W', 0);
     edit_menu = tb_new_menu("Edit");
+    item_copy = tb_add_item(edit_menu, "Copy", 'C', TB_ITEM_DISABLED);
     item_paste = tb_add_item(edit_menu, "Paste", 'V', 0);
+    tb_add_separator(edit_menu);
+    item_all = tb_add_item(edit_menu, "Select All", 'A', 0);
 
     for (int i = 0; i < argc; i++)
         take_word(argv[i]);
@@ -1969,8 +2273,12 @@ static int window_main(int argc, char **argv, bool cli_mode)
         tb_event e;
         if (!tb_next_event(&e, busy ? 2 : FRAME_MS))
             break;                             /* stopped */
-        if (e.kind != TB_EVENT_NONE)
+        if (e.kind != TB_EVENT_NONE) {
             window_event(&e);
+            if (e.kind == TB_EVENT_MOUSE || e.kind == TB_EVENT_MENU || e.kind == TB_EVENT_FRONT ||
+                e.kind == TB_EVENT_CONTEXT_CHOICE)
+                update_edit_menu();
+        }
         busy = false;
         u64 now = gs_uptime();
         for (int c = 1; c < CONSOLES; c++) {

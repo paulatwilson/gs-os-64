@@ -425,6 +425,45 @@ void tbe_modal_end(void);
  * (TBX_NOTHING) and handed out once the last one closes. */
 void tbe_modal_wait(u64 wait, struct tbx_input *in);
 char *tbx_strdup(const char *s);
+
+/* Picking plain text, labels and alert messages (pick.c). A line is
+ * where a piece of the text was painted: its cell, its room in cells, and
+ * its bytes in the text. Positions and x, y are in the surface's own
+ * points. */
+#define TBK_LINES 32
+struct tbk_line { int row, col, cols, start, len; };
+struct ws_text_area;
+bool tbk_press(const void *owner, const char *text, const struct tbk_line *lines, int count,
+               int x, int y, int mods);
+bool tbk_right_click(const void *owner, const char *text, const struct tbk_line *lines,
+                     int count, int x, int y);
+bool tbk_held(void);
+void tbk_drag(int x, int y);
+void tbk_let_go(void);
+bool tbk_any(void);
+bool tbk_owns(const void *owner);
+void tbk_clear(void);
+void tbk_forget(const void *owner);
+void tbk_select_all(void);
+void tbk_copy(void);
+bool tbk_key(int key);
+int  tbk_areas(const char *text, const struct tbk_line *lines, int count,
+               struct ws_text_area *out, int room);
+/* Painting: call before a label's or message line's back-end call; the
+ * back end highlights bytes [tbx_pick_from, tbx_pick_to) of the line. */
+void tbk_paint_line(const void *owner, int start, int len);
+extern int tbx_pick_from, tbx_pick_to;
+/* Text's width in points as labels are drawn (graphics_draw.c; in text,
+ * 8 a cell). */
+float tbg_text_width(const char *text, usize bytes);
+/* Alerts (alert.c): their message's lines, last painted. */
+int  tba_lines(const char **text, struct tbk_line *lines, int room);
+/* Labels (window.c): a press or right click on one's words; the menu's
+ * choice; where the I-beam goes. */
+bool tbw_label_press(tb_window *w, int row, int x, int y, int mods);
+bool tbw_label_menu(tb_window *w, int row, int col, int x, int y);
+bool tbw_label_menu_choice(int item);
+int  tbw_label_areas(tb_window *w, struct ws_text_area *out, int room);
 void tbx_box(int row, int column, int rows, int columns, int colour);   /* a frame (text back end) */
 
 /* ---- The back ends ----

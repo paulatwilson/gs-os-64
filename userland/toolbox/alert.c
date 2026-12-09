@@ -24,6 +24,8 @@ static struct {
     char names[MAX_BUTTONS][24];
     int count, current;
     int button_row, button_x[MAX_BUTTONS];   /* where they were last painted, for clicks */
+    struct tbk_line lines[TBK_LINES];        /* the message's lines, last painted (pick.c) */
+    int line_count;
 } alert;
 
 /* Breaks the message into lines of at most `width` columns, at spaces.
@@ -57,7 +59,13 @@ static int wrap(const char *msg, int width, int row, int col, bool paint)
             usize n = (usize)(end - s) < sizeof(line) - 1 ? (usize)(end - s) : sizeof(line) - 1;
             memcpy(line, s, n);
             line[n] = '\0';
+            if (lines < TBK_LINES) {           /* kept, so its words can be picked */
+                alert.lines[lines] = (struct tbk_line){ row + lines, col, width, (int)(s - msg), (int)n };
+                alert.line_count = lines + 1;
+            }
+            tbk_paint_line(&alert, (int)(s - msg), (int)n);
             tbp->message(row + lines, col, width, line);
+            tbx_pick_from = tbx_pick_to = 0;
         }
         lines++;
         s = end;
@@ -125,6 +133,17 @@ void tba_paint(void)
     }
 }
 
+/* The message's lines as last painted, for picking its words. */
+int tba_lines(const char **text, struct tbk_line *lines, int room)
+{
+    *text = alert.up ? alert.message : NULL;
+    if (!alert.up || !alert.message)
+        return 0;
+    int n = alert.line_count < room ? alert.line_count : room;
+    memcpy(lines, alert.lines, (usize)n * sizeof(lines[0]));
+    return n;
+}
+
 bool tba_up(void)
 {
     return alert.up;
@@ -170,6 +189,7 @@ int tb_alert(int kind, const char *message, const char *buttons)
         s = bar ? bar + 1 : s + len;
     }
     alert.current = alert.count - 1;
+    alert.line_count = 0;
     alert.up = true;
     tbx_invalidate();
     print("\a");                     /* the beep, a nod to the Apple II */
@@ -190,8 +210,44 @@ int tb_alert(int kind, const char *message, const char *buttons)
                 result = b;
                 break;
             }
+            if (!tbk_press(&alert, alert.message, alert.lines, alert.line_count, in.x, in.y, in.mods))
+                tbk_clear();                 /* its words can be picked and copied (pick.c) */
+            tbx_invalidate();
             continue;
         }
+        if ((in.kind == TBX_MOVED || in.kind == TBX_LET_GO) && tbk_held()) {
+            tbk_drag(in.x, in.y);
+            if (in.kind == TBX_LET_GO)
+                tbk_let_go();
+            tbx_invalidate();
+            continue;
+        }
+        if (in.kind == TBX_CONTEXT && in.window == NULL) {   /* a right click: Copy, Select All */
+            if (tbk_right_click(&alert, alert.message, alert.lines, alert.line_count, in.x, in.y)) {
+                tb_event click;
+                memset(&click, 0, sizeof(click));
+                click.kind = TB_EVENT_CONTEXT;
+                click.rows = in.row;
+                click.columns = in.col;
+                click.x = in.x;
+                click.y = in.y;
+                tb_context_menu(&click, tbk_any() ? "Copy|-|Select All" : "!Copy|-|Select All");
+            }
+            tbx_invalidate();
+            continue;
+        }
+        if (in.kind == TBX_CONTEXT_CHOICE && in.window == NULL) {
+            if (tbc_context_choosable(in.col) && tbk_owns(&alert)) {
+                if (in.col == 0)
+                    tbk_copy();
+                else if (in.col == 2)
+                    tbk_select_all();
+            }
+            tbx_invalidate();
+            continue;
+        }
+        if (in.kind == TBX_KEY && tbk_key(in.key))
+            continue;                        /* Copy, with its words picked */
         if (in.kind != TBX_KEY && in.kind != TBX_REDRAW)
             continue;
         int key = in.key;
@@ -221,6 +277,7 @@ int tb_alert(int kind, const char *message, const char *buttons)
         tbx_invalidate();
     }
     tbe_modal_end();
+    tbk_forget(&alert);
     alert.up = false;
     tbx_invalidate();
     return result;

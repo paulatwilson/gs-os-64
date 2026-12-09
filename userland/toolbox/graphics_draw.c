@@ -390,15 +390,44 @@ done:
     ink_dispose_path(out);
 }
 
+/* Text's width as labels are drawn (pick.c measures with it). */
+float tbg_text_width(const char *text, usize bytes)
+{
+    char part[256];
+    if (bytes >= sizeof(part))
+        bytes = sizeof(part) - 1;
+    memcpy(part, text, bytes);
+    part[bytes] = '\0';
+    if (!font)
+        return (float)cells_of(part) * CW;
+    return ink_text_width(font, TEXT_SIZE, part);
+}
+
+/* Picked letters of a label or message line (pick.c): blue behind them,
+ * as TextEdit's picked text. */
+static void picked_behind(int row, int col, int max, const char *text)
+{
+    if (tbx_pick_to <= tbx_pick_from || !text)
+        return;
+    float x0 = X(col) + tbg_text_width(text, (usize)tbx_pick_from);
+    float x1 = X(col) + tbg_text_width(text, (usize)tbx_pick_to);
+    if (x1 > X(col + max))
+        x1 = X(col + max);
+    if (x1 > x0)
+        ink_rect(cv, x0, Y(row) + 1, x1 - x0, CH - 2, BLUE);
+}
+
 static int message(int row, int col, int max, const char *text)
 {
-    words(X(col), row, max, text, TEXT, TEXT_SIZE);
+    picked_behind(row, col, max, text);
+    words(X(col), row, max, text, tbx_pick_to > tbx_pick_from ? WHITE : TEXT, TEXT_SIZE);
     int n = cells_of(text);
     return n < max ? n : max;
 }
 
 static int label(int row, int col, int max, const char *text, int colour, bool greyed)
 {
+    picked_behind(row, col, max, text);
     words(X(col), row, max, text, greyed ? DIM : colour_of(colour, TEXT), TEXT_SIZE);
     int n = cells_of(text);
     return n < max ? n : max;
@@ -806,10 +835,10 @@ static void h_floating(int a, int b, int c, int d, int e, const char *f, const c
 }
 static void h_more(int r, int c, bool d, bool p) { mix(3); M2(r, c); M2(d, p); }
 static void h_alert_box(int t, int l, int h, int w, int k) { mix(4); M2(t, l); M2(h, w); mix(k); }
-static int h_message(int r, int c, int m, const char *t) { mix(5); M2(r, c); mix(m); mix_text(t); return message_cells(t, m); }
+static int h_message(int r, int c, int m, const char *t) { mix(5); M2(r, c); mix(m); M2(tbx_pick_from, tbx_pick_to); mix_text(t); return message_cells(t, m); }
 static int h_label(int r, int c, int m, const char *t, int col, bool g)
 {
-    mix(6); M2(r, c); M2(m, col); mix(g); mix_text(t);
+    mix(6); M2(r, c); M2(m, col); mix(g); M2(tbx_pick_from, tbx_pick_to); mix_text(t);
     return message_cells(t, m);
 }
 static int h_tab(int r, int c, int m, const char *n, bool cur, bool g)

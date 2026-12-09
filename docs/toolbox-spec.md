@@ -397,3 +397,15 @@ After step 7, everything the editor needs is ready.
   - Alerts: `tb_alert` returns the button pressed, from 0, or -1 for Esc. The last button is the default, so the safe choice goes last ("Stop|Keep"). A button's first letter presses it.
   - The task menu box is now centred, as the spec says, rather than at the top left.
 - **Step 1, done (5 Dec 2026):** screen grid with change-only drawing, the Event Manager (keys, timers, Ctrl-L, resize, shell switches), and a `tbdemo` command to try it. Also: Ctrl-Space now reaches programs (it sends a 0 byte, which used to mean "no key"), and libgs reads Shift, Ctrl and Alt with special keys.
+
+## Picking and copying text (9 Dec 2026)
+
+Paul's steer: text works as on any modern system, in every program. His choice: labels and alerts too; list rows stay rows.
+
+- **Text areas and fields** (TextEdit): I-beam, drag, double-click a word, triple-click a line, Shift-click, right-click Cut/Copy/Paste/Select All. Already there.
+- **Labels and alert messages** (`userland/toolbox/pick.c`): I-beam over the words, drag, double-click a word, triple-click all of it, Shift-click. Copy with the system key and C (taken before the program's menus, as it was the last thing clicked) or the right-click menu (Copy, Select All). A click anywhere else lets it go. One piece picked at a time. Works in windows, dialogs and alerts.
+- **Terminal windows** (`TB_WINDOW_TERMINAL`): the I-beam over the whole window, and presses come as `TB_EVENT_MOUSE`. `TB_EVENT_MOUSE` with `TB_MOUSE_DOWN` now gives the GS_MOD_ keys in `key`.
+- **GS/Term:** drag, double-click a word, triple-click a line (a wrapped line counts as one), Shift-click. Edit menu: Copy (greyed with nothing picked), Paste, Select All; the same on a right click. Copying leaves off spaces at row ends and doesn't break wrapped lines. The pick moves up as the text scrolls and goes when the letters under it change.
+- `WS_TEXT_AREAS_MAX` is now 30 (fills one letter).
+- **Bug fixed:** a double-click in a text area with the mouse held still stretched the pick back to the start. The drag point was left over from an earlier press (`tbw_press_at` now resets it).
+- Tested in QEMU (1920 by 1080): GS/Term drag, Copy, right-click menu, double and triple click, Paste; GS Edit double-click; an alert's word picked and copied; the Go to Line label dragged, copied with the system key and C, pasted in its field. Not seen: the I-beam itself (QEMU's screendump doesn't show the pointer).

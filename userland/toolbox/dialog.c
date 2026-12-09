@@ -94,17 +94,30 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
         tb_event e;
         memset(&e, 0, sizeof(e));
         int used;
-        if (in.kind == TBX_CONTEXT && in.window == d) {   /* the text menu, on a field */
-            tbw_text_menu(d, in.row, in.col, in.x, in.y);
+        if (in.kind == TBX_CONTEXT && in.window == d) {   /* the text menu, on a field or label */
+            if (!tbw_label_menu(d, in.row, in.col, in.x, in.y))
+                tbw_text_menu(d, in.row, in.col, in.x, in.y);
+            continue;
+        }
+        if ((in.kind == TBX_MOVED || in.kind == TBX_LET_GO) && tbk_held()) {   /* picking a label's text */
+            tbk_drag(in.x, in.y);
+            if (in.kind == TBX_LET_GO)
+                tbk_let_go();
+            tbx_invalidate();
             continue;
         }
         if (in.kind == TBX_CONTEXT_CHOICE) {
-            if (tbc_context_choosable(in.col))
+            if (tbc_context_choosable(in.col) && !tbw_label_menu_choice(in.col))
                 tbw_text_menu_choice(in.col, &e);
             tbx_invalidate();
             continue;
         }
         if (in.kind == TBX_CLICK && in.window == d) {
+            if (tbw_label_press(d, in.row, in.x, in.y, in.mods)) {
+                tbx_invalidate();
+                continue;
+            }
+            tbk_clear();
             used = tbc_popup_click(d, in.row, in.col, &e);
             if (used == 0)
                 used = tbw_click(d, in.row, in.col, false, &e);
@@ -112,6 +125,8 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
                 continue;
         } else if (in.kind == TBX_KEY) {
             int key = in.key;
+            if (tbk_key(key))
+                continue;
             if (h && h->key && h->key(key, h->data)) {
                 tbx_invalidate();
                 continue;

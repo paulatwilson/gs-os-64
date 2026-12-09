@@ -54,6 +54,7 @@ static int pop_at_top, pop_at_left, pop_at_rows, pop_at_width;   /* where its me
 
 void tbc_free(tb_control *c)
 {
+    tbk_forget(c);
     if (pop == c)
         pop = NULL;
     free(c->text);
@@ -555,6 +556,7 @@ void tb_set_text(tb_control *c, const char *text)
         return;
     char *s = tbx_strdup(text);
     if (s) {
+        tbk_forget(c);                      /* new words: nothing picked */
         free(c->text);
         c->text = s;
         if (c->kind == TBC_BUTTON)
@@ -1724,7 +1726,9 @@ void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
     c->at_columns = cols;
     switch (c->kind) {
     case TBC_LABEL:
+        tbk_paint_line(c, 0, c->text ? (int)strlen(c->text) : 0);   /* any picked part */
         tbp->label(row, col, cols, c->text, c->colour, c->disabled);
+        tbx_pick_from = tbx_pick_to = 0;
         break;
     case TBC_TABS:
         paint_tabs(c, row, col, cols);

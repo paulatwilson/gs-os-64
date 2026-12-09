@@ -87,7 +87,9 @@ enum {
     TB_EVENT_MOUSE,     /* graphics only, in a window with a painter: the button
                            pressed where no control is (`how` TB_MOUSE_DOWN), the
                            pointer moved while it's held (TB_MOUSE_MOVED), or let
-                           go (TB_MOUSE_UP); `x`, `y` say where (see below) */
+                           go (TB_MOUSE_UP); `x`, `y` say where (see below);
+                           on TB_MOUSE_DOWN `key` has the GS_MOD_ keys held
+                           (keyboard.h: Shift is 1) */
     TB_EVENT_FRONT,     /* the user brought `window` to the front (the Window
                            menu); not sent for the program's own tb_show_window */
     TB_EVENT_SELECT,    /* a list's highlight moved: `control`, `item` = the row
@@ -231,7 +233,9 @@ void tb_screen_size(int *rows, int *columns);
 /* A terminal (GS/Term): keys come as TB_EVENT_TYPED, the bytes a terminal
  * sends. Every Ctrl key is the program's, as on the serial line, Ctrl-Space
  * too; only the system key (Ctrl-Option on a Mac) works shortcuts and
- * menus (desktop-spec, "Stage 8", question 105). Desktop only. */
+ * menus (desktop-spec, "Stage 8", question 105). The pointer is an I-beam
+ * over all of it, and presses there come as TB_EVENT_MOUSE, so the
+ * program can let text be picked. Desktop only. */
 #define TB_WINDOW_TERMINAL  64
 /* Starts full-screen (desktop-spec, "Stage 8", questions 108 to 112):
  * the whole screen, menu bar and all, with no frame. Only a window that

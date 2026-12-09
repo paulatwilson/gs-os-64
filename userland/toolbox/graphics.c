@@ -507,12 +507,33 @@ static void send_text_areas(tb_window *w)
         a[n++] = (struct ws_text_area){ (u16)(c->at_column * TBX_CW), (u16)(c->at_row * TBX_CH),
                                         (u16)(c->at_columns * TBX_CW), (u16)(c->at_rows * TBX_CH) };
     }
+    /* A terminal window is text all over (GS/Term): the I-beam over the
+     * whole of it, so its text can be picked with the mouse. */
+    if ((w->flags & TB_WINDOW_TERMINAL) && n < WS_TEXT_AREAS_MAX)
+        a[n++] = (struct ws_text_area){ 0, 0, 0xffff, 0xffff };
+    n += (u32)tbw_label_areas(w, a + n, (int)(WS_TEXT_AREAS_MAX - n));   /* labels' words (pick.c) */
     struct tbg_window *g = w->gfx;
     if (n == g->text_count && memcmp(a, g->text_areas, n * sizeof(a[0])) == 0)
         return;
     if (sent(gs_window_text_areas(&g->gw, a, n))) {
         g->text_count = n;
         memcpy(g->text_areas, a, n * sizeof(a[0]));
+    }
+}
+
+/* The alert's message, so the I-beam shows over it (pick.c). */
+static void send_alert_areas(void)
+{
+    struct ws_text_area a[WS_TEXT_AREAS_MAX];
+    struct tbk_line lines[TBK_LINES];
+    const char *text;
+    int count = tba_lines(&text, lines, TBK_LINES);
+    u32 n = (u32)tbk_areas(text, lines, count, a, WS_TEXT_AREAS_MAX);
+    if (n == alert_win.text_count && memcmp(a, alert_win.text_areas, n * sizeof(a[0])) == 0)
+        return;
+    if (sent(gs_window_text_areas(&alert_win.gw, a, n))) {
+        alert_win.text_count = n;
+        memcpy(alert_win.text_areas, a, n * sizeof(a[0]));
     }
 }
 
@@ -575,6 +596,8 @@ static u32 context_number;          /* the right-click menu last sent */
 
 bool tbg_context_menu(tb_window *w, const char *names, u32 disabled)
 {
+    if (!w && tba_up() && alert_win.open)   /* on an alert's message (pick.c) */
+        return gs_window_context_menu(&alert_win.gw, names, disabled, ++context_number) == GS_OK;
     if (!w || !w->gfx || !w->gfx->open)
         return false;
     return gs_window_context_menu(&w->gfx->gw, names, disabled, ++context_number) == GS_OK;
@@ -647,8 +670,10 @@ void tbg_paint_and_send(void)
                                     parent) == GS_OK)
                 alert_win.open = true;
         }
-        if (alert_win.open)
+        if (alert_win.open) {
             paint(&alert_win, rows, cols, NULL, true);
+            send_alert_areas();
+        }
     } else if (alert_win.open) {
         close_window(&alert_win);
     }
@@ -879,7 +904,7 @@ static bool take_news(struct tbx_input *in)
         return false;
     case WS_BUTTON_DOWN:
     case WS_FOCUS_CLICK:
-        if (e.code != 1 && (e.code != 2 || is_alert))
+        if (e.code != 1 && e.code != 2)
             return false;
         in->kind = e.code == 2 ? TBX_CONTEXT : e.kind == WS_FOCUS_CLICK ? TBX_FOCUS_CLICK : TBX_CLICK;
         in->window = w;
@@ -888,7 +913,7 @@ static bool take_news(struct tbx_input *in)
         in->x = own(e.x, g);
         in->y = own(e.y, g);
         in->mods = (int)e.mods;
-        held = e.code == 1 && !is_alert;
+        held = e.code == 1;                 /* an alert's too: picking its message */
         return true;
     case WS_BUTTON_UP:
         if (e.code != 1 || !held)
@@ -896,6 +921,8 @@ static bool take_news(struct tbx_input *in)
         held = false;
         in->kind = TBX_LET_GO;
         in->window = w;
+        in->x = own(e.x, g);                /* where it was let go */
+        in->y = own(e.y, g);
         return true;
     case WS_HOVER:
     case WS_SYSTEM_KEY:
@@ -924,7 +951,7 @@ static bool take_news(struct tbx_input *in)
         }
         return true;
     case WS_MOVED:
-        if (!held || is_alert)
+        if (!held)
             return false;
         in->kind = TBX_MOVED;
         in->window = w;
@@ -1025,7 +1052,7 @@ static bool take_news(struct tbx_input *in)
     }
     case WS_MENU:
         if (e.code == WS_CONTEXT_MENU) {    /* from the right-click menu last sent */
-            if (!w || (u32)e.y != context_number)
+            if ((!w && !is_alert) || (u32)e.y != context_number)
                 return false;
             in->kind = TBX_CONTEXT_CHOICE;
             in->window = w;

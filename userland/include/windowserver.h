@@ -428,12 +428,13 @@ struct ws_context_menu {
     char names[WS_CONTEXT_NAMES_MAX];
 };
 
-/* Where text can be typed (a text area or field): over these the pointer
- * is an I-beam instead of the arrow, as on the Mac, and stays one while
- * a press that started there is held (selecting). In points, measured
- * from the inside's top left. Each letter replaces the last; count 0
- * means none. Sent by the Toolbox when they change. */
-#define WS_TEXT_AREAS_MAX 16
+/* Where there's text (a text area or field, a label's words, an alert's
+ * message, a terminal): over these the pointer is an I-beam instead of
+ * the arrow, as on the Mac, and stays one while a press that started
+ * there is held (selecting). In points, measured from the inside's top
+ * left. Each letter replaces the last; count 0 means none. Sent by the
+ * Toolbox when they change. 30 fills a letter (GS_MESSAGE_MAX). */
+#define WS_TEXT_AREAS_MAX 30
 struct ws_text_area { u16 x, y, w, h; };
 struct ws_text_areas {
     u32  kind;                           /* WINDOWSERVER_TEXT_AREAS */
