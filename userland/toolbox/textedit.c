@@ -1369,12 +1369,6 @@ tb_text *tb_new_text_at(tb_window *w, int x, int y, int width, int height, int f
     return t;
 }
 
-void tb_move_text_at(tb_text *t, int x, int y, int width, int height)
-{
-    if (t)
-        tb_move_at(t->control, x, y, width, height);
-}
-
 void tbt_free(tb_text *t)
 {
     for (usize i = 0; i < t->nops; i++)

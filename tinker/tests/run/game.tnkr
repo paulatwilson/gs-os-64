@@ -14,8 +14,8 @@ let last = 0.0;
 let frames = 0;
 
 onPaint(win, (canvas, width, height) => {
-    rect(canvas, 0, 40, width, height - 40, 0x102018);
-    circle(canvas, x, y, 16, 0x40C060);
+    rect(canvas, 0, 40, width, height - 40, 0xFF102018);
+    circle(canvas, x, y, 16, 0xFF40C060);
 });
 
 // No leaks: a new frame handler 300,000 times, each seeing a new 10 KB

@@ -62,7 +62,7 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_NEEDS_DESKTOP] = "this window needs the desktop: start the program there, or with open",
         [TK_STOP_NOT_A_SHORTCUT] = "a shortcut is one letter, A to Z, or \"\" for none",
         [TK_STOP_NOT_PAINTING] = "draw on a canvas only in its window's onPaint handler",
-        [TK_STOP_NOT_A_COLOUR] = "a colour is 0x000000 to 0xFFFFFF, as 0xRRGGBB",
+        [TK_STOP_NOT_A_COLOUR] = "a colour is 0x00000000 to 0xFFFFFFFF, as 0xAARRGGBB",
         [TK_STOP_NO_FONT] = "no font of that name in System/Fonts, or it won't open",
         [TK_STOP_NOT_A_KEY] = "not a key code the Toolbox follows: KeyA to KeyZ, Digit0 to Digit9, F1 to F12, the arrows, Space, Enter, Escape, Tab, Backspace or a punctuation key",
     };

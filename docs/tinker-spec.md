@@ -500,7 +500,7 @@ run();
 - **The same reads and handlers, widened:** tabs and a list's picked row are a choice (`getChoice`, `setChoice`, `onChoose`), as a radio set's are; a text area's text is `getText`, `setText` and `onEdit`, as a field's is; a bar's is `getPercent` and `setPercent`. `moveAt`, `isEnabled` and `setEnabled` take every control.
 - **A list's rows are a `string[][]`,** each row its cells, replacing all of them (`setRows`), and its headings a `string[]` (`[]` for none), a `|` showing as `¦` as in names. Its widths are an `int[]` for all but the last column, which takes what's left, as the Toolbox's do (in points for `newListAt`); 8 columns at most, the Toolbox's limit.
 - **A list has two handlers:** `onChoose` for a row picked (the Toolbox's `TB_EVENT_SELECT`) and `onClick` for a row opened (`TB_EVENT_CONTROL`), as a button's press is. So each handler now says which event it answers (`struct handler`'s `event`), and `run()` finds a handler by its control and event, one way for all.
-- **A text area is the control it is:** the Toolbox gained `tb_text_control(t)` (it was private, `tbt_control`), so `setText`, `getText`, `moveAt` and the rest take a text area as they take any control. *For Paul to check: with it, `tb_move_text_at(t, ...)` (his choice 1 last step) is the same as `tb_move_at(tb_text_control(t), ...)`, so there are now two ways; one could go.*
+- **A text area is the control it is:** the Toolbox gained `tb_text_control(t)` (it was private, `tbt_control`), so `setText`, `getText`, `moveAt` and the rest take a text area as they take any control. `tb_move_text_at`, which did the same, is gone (Paul's choice, 9 Dec 2026): one way to move a control.
 - **No text area options yet** (wrap, line numbers, read-only): `newTextArea` makes a plain one, as `newButton` dropped the default-button flag.
 - **A value past an int's range goes to its nearest end** before the Toolbox keeps it in range (`small` in `toolbox.c`), so `setPercent(bar, 5000000000)` is 100, never a wrapped number.
 - Tested: `make test-tinker`, with `tinker/tests/run/panels.tnkr` (on the grid) and `points.tnkr` (now with tabs, a bar, a list and a text area placed in points, the list and text area following the window's size). In QEMU, in text: Right moved the tabs (`Tab 1, bar 50%`, the bar half full); Down picked a row (`Row 1 picked (20002 seen before)`: only the last of 300,000 handlers kept); Return opened it (`Opened row 1`); typing in the text area gave `Notes: 27 characters`; `Song|One.mid` showed as `Song¦One.mid`. Its leak loop (300,000 rounds of a new list row and a new 10 KB text, read back, and a new handler) took about 55 seconds; with each row's cells kept on purpose it stopped with `Panels.tnkr, line 43: stopped: out of memory`. On the desktop, `open Points.tnkr`: tab Two (`Page: 1`, the bar full), a row clicked (`File: 1`), typing in the text area, and resizing to 564 by 552 with the text area following. Pictures: `Claude outputs/Tinker Panels in text.png`, `Tinker Points panels on the desktop.png`, `Tinker Points panels resized.png`.
@@ -518,9 +518,9 @@ import { Canvas, rect, circle, text } from "Ink";
 let win = newWindow("Draw", 20, 60);
 let x = 100.0;
 onPaint(win, (canvas, width, height) => {
-    rect(canvas, 0, 40, width, height - 40, 0x202830);     // colours are 0xRRGGBB
-    circle(canvas, x, 100, 30, 0xE04040);
-    text(canvas, 16, 180, "Hello", "Ada.64", 24, 0xFFFFFF);
+    rect(canvas, 0, 40, width, height - 40, 0xFF202830);   // colours are 0xAARRGGBB
+    circle(canvas, x, 100, 30, 0x80E04040);                // half see-through
+    text(canvas, 16, 180, "Hello", "Ada.64", 24, 0xFFFFFFFF);
 });
 onMouseDown(win, (mx, my) => {
     x = mx;
@@ -533,7 +533,7 @@ run();
 - **A canvas comes from the window, in its paint handler:** `onPaint(window, (canvas: Canvas, width: float, height: float) => error)` in the Toolbox, handed the window's canvas and its size, as `onResize` is handed its size. `redraw(window)` asks for it to be called soon. It draws over any controls (the Toolbox calls the painter after them). In text there's no canvas, so it's never called, and the program runs on (rule 2: text is a cut-down version).
 - **A canvas is drawn on only while its window paints.** Ink's canvas lasts only that long, so a `Canvas` is Tinker's own small record (`struct tk_canvas`, one per window, never freed, as windows aren't), live only during the handler; drawing on it at any other time stops: `draw on a canvas only in its window's onPaint handler` (`TK_STOP_NOT_PAINTING`). Nothing ever draws into dots that are gone.
 - **Places and sizes are `float`s,** in points from the window's top left, as Ink's are (an `int` fits a `float`, so `rect(canvas, 10, 10, 50, 50, ...)` is fine).
-- **A colour is an `int`, `0xRRGGBB`, solid,** as the system writes its own (`INK_HEX`), with Tinker's hex numbers. Outside `0x000000` to `0xFFFFFF` it stops (`TK_STOP_NOT_A_COLOUR`). Not chosen: JavaScript's canvas takes CSS strings ("#2080c0"); an `int` is checked by the type checker and costs nothing to read.
+- **A colour is an `int`, `0xAARRGGBB`, as Ink's `ink_colour` is** (Paul's choice, 9 Dec 2026; it was solid `0xRRGGBB`): AA is how solid, `FF` solid and `00` not drawn, so solid red is `0xFFFF0000` and half see-through red `0x80FF0000`. Handed to Ink as it is. Outside `0x00000000` to `0xFFFFFFFF` it stops (`TK_STOP_NOT_A_COLOUR`). Not chosen: JavaScript's canvas takes CSS strings ("#2080c0"); an `int` is checked by the type checker and costs nothing to read. Tested: `draw.tnkr` and `game.tnkr` changed to match, with a half see-through circle in `draw.tnkr`, built inside GS/OS and seen over the blue on the desktop (`Claude outputs/Tinker see-through colours.png`). Not tested on screen: the stop for a colour out of range.
 - **A font is named, as in `System/Fonts`** ("Ada.64", "Ada.64 Mono"), as CSS names a font family: opened the first time it's named and kept, so there's nothing to free. A name that isn't there, or won't open, stops (`TK_STOP_NO_FONT`).
 - **The mouse:** `onMouseDown`, `onMouseMove` (while held) and `onMouseUp`, each handed `(x: int, y: int)`, in points from the window's top left, as the Toolbox gives them; pressed where no control is. A window's handlers are found by what they answer (`event` and now `how`, for the mouse's three).
 - **A handler's error is shown once it's back in `run()`,** not inside it, since a paint handler runs while the Toolbox draws and can't open an alert there (`show_error`); one way for every handler.
@@ -554,7 +554,7 @@ onFrame(win, (time) => {               // milliseconds since the program's windo
 - **`isKeyDown(code: string): bool`,** by JavaScript's key codes (`KeyboardEvent.code`): "KeyA" to "KeyZ", "Digit0" to "Digit9", "F1" to "F12", "ArrowLeft" and the other arrows, "Space", "Enter", "Escape", "Tab", "Backspace" and the punctuation keys, each the same key whatever the keyboard's letters (the Toolbox follows keys by their USB number). Shift, Ctrl, Alt and the system key never come as keys, so their codes aren't there; any code that isn't followed stops: `not a key code the Toolbox follows: ...` (`TK_STOP_NOT_A_KEY`), never quietly false. The front window's keys only; always false in text.
 - Tested: `make test-tinker`, with `tinker/tests/run/game.tnkr`. In QEMU, on the desktop: `open Game.tnkr` drew a ball; holding Right for 1.5 seconds moved it about 300 points (0.2 a millisecond), then holding Down moved it down; frames came at about 30 a second in QEMU. `BadKey.tnkr` (`isKeyDown("ShiftLeft")`) stopped with the message. The leak loop (300,000 new frame handlers, each seeing a new 10 KB string, and four keys asked about each round) finished; with the old handler kept on purpose it stopped at its `onFrame` line with `out of memory`. Picture: `Claude outputs/Tinker Game on the desktop.png`.
 
-**Foundry is not built yet.** What Tinker would gain from it (drawing by the GPU: layers, kept pictures for sprites) needs answers the rules don't give: see "Still to ask Paul".
+**Foundry is not built yet. Paul's choice (9 Dec 2026): match the C Toolbox.** `onPaint` stays Ink's, drawn as now. Foundry comes later as its own Tinkle file, `/Libraries/Foundry`, with a GPU painter for games (layers and kept pictures, as `tb_set_gpu_painter` and `foundry.h` have them); the window's `onPaint` is what's drawn when the GPU can't, as in C.
 
 **Step 3, sound through Music Shop (9 Dec 2026). Done.** A new Tinkle file, `/Libraries/MusicShop` (`tinker/runtime/music.c`), in text and on the desktop alike.
 
@@ -588,6 +588,4 @@ err = playSong("Music/Theme.mid", true);                   // a MIDI song, round
 
 ## Still to ask Paul
 
-- **Foundry: what should a Tinker game draw with the GPU?** Its own drawing (`onPaint`) could be drawn by the GPU when there is one, with no new calls, as the Toolbox's GPU painter is handed an Ink canvas; but the GPU's canvas isn't zoomed by Text Size as the window's is, and the Toolbox would need to say which window it's painting. Layers and kept pictures (sprites) are things made in C, which Tinker can now free (step 4).
-- **See-through colours:** Ink can draw see-through (`0xAARRGGBB`); step 1 takes solid colours only. Should a colour be able to say how solid it is, and how?
 

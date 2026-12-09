@@ -11,14 +11,15 @@ let dots: float[] = [];
 let count = 0;
 
 function paint(canvas: Canvas, width: float, height: float): error {
-    rect(canvas, 0, 40, width, height - 40, 0x202830);
-    roundRect(canvas, 16, 36, 120, 60, 12, 0x2080C0);
-    circle(canvas, 200, 66, 30, 0xE04040);
-    line(canvas, 260, 40, 360, 92, 6, 0x40C060);
-    let wide = text(canvas, 16, 130, "Hello from Tinker", "Ada.64", 24, 0xFFFFFF);
-    text(canvas, 16 + wide + 8, 130, "mono", "Ada.64 Mono", 16, 0xF0C040);
+    rect(canvas, 0, 40, width, height - 40, 0xFF202830);
+    roundRect(canvas, 16, 36, 120, 60, 12, 0xFF2080C0);
+    circle(canvas, 200, 66, 30, 0xFFE04040);
+    circle(canvas, 140, 66, 30, 0x80F0C040);         // half see-through, over the blue
+    line(canvas, 260, 40, 360, 92, 6, 0xFF40C060);
+    let wide = text(canvas, 16, 130, "Hello from Tinker", "Ada.64", 24, 0xFFFFFFFF);
+    text(canvas, 16 + wide + 8, 130, "mono", "Ada.64 Mono", 16, 0xFFF0C040);
     for (let i = 0; i + 1 < dots.length; i += 2) {
-        circle(canvas, dots[i], dots[i + 1], 4, 0xF0C040);
+        circle(canvas, dots[i], dots[i + 1], 4, 0xFFF0C040);
     }
 }
 
@@ -44,7 +45,7 @@ for (let i = 0; i < 300000; i++) {
     measured = textWidth("Hello from Tinker", "Ada.64", 24);
     onPaint(win, (canvas, width, height) => {
         let err = paint(canvas, width, height);
-        text(canvas, 16, height - 12, `${words.bytes} bytes seen, ${measured} wide`, "Ada.64", 12, 0x8090A0);
+        text(canvas, 16, height - 12, `${words.bytes} bytes seen, ${measured} wide`, "Ada.64", 12, 0xFF8090A0);
         return err;
     });
 }

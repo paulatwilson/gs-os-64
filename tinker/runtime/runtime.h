@@ -145,7 +145,7 @@ enum tk_stop_why {
     TK_STOP_NEEDS_DESKTOP,      /* a window placed in points (newWindowAt), run in text */
     TK_STOP_NOT_A_SHORTCUT,     /* a menu item's shortcut isn't one letter or "" */
     TK_STOP_NOT_PAINTING,       /* drawing on a canvas outside its window's onPaint handler */
-    TK_STOP_NOT_A_COLOUR,       /* a colour outside 0x000000 to 0xFFFFFF */
+    TK_STOP_NOT_A_COLOUR,       /* a colour outside 0x00000000 to 0xFFFFFFFF */
     TK_STOP_NO_FONT,            /* a font name that isn't in System/Fonts, or won't open */
     TK_STOP_NOT_A_KEY,          /* isKeyDown given a code the Toolbox doesn't follow */
 };

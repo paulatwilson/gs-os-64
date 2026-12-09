@@ -9,8 +9,8 @@
 // Toolbox's onPaint, and is drawn on only in that handler.
 //
 // Places and sizes are in points, from the window's top left, and may
-// have fractions: Ink's edges are smooth. A colour is 0xRRGGBB, solid,
-// as in 0x2080C0. Fonts are named as in System/Fonts: "Ada.64" or
+// have fractions: Ink's edges are smooth. A colour is 0xAARRGGBB, as
+// Ink's is: AA is how solid (FF solid, 00 not drawn), as in 0xFF2080C0. Fonts are named as in System/Fonts: "Ada.64" or
 // "Ada.64 Mono".
 
 export type Canvas;

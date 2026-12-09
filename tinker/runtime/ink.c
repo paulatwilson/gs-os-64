@@ -1,7 +1,8 @@
 /* Ink.tnkl's functions (docs/tinker-spec.md, milestone 3): drawing on a
  * window's canvas with Ink (ink.h), from its onPaint handler (toolbox.c
  * hands the canvas over). Places and sizes are in points, as Ink's are;
- * a colour is 0xRRGGBB, solid, as the system writes its own (INK_HEX).
+ * a colour is 0xAARRGGBB, as Ink's is (AA is how solid: FF solid, 00
+ * not drawn).
  *
  * Fonts are named, as in System/Fonts ("Ada.64", "Ada.64 Mono"): each is
  * opened the first time it's named and kept, so there's nothing for a
@@ -25,9 +26,9 @@ static ink_canvas *drawing(const struct tk_handle *canvas)
 
 static ink_colour colour_of(i64 rgb)
 {
-    if (rgb < 0 || rgb > 0xffffff)
+    if (rgb < 0 || rgb > 0xffffffff)
         tk_rt_stop_here(TK_STOP_NOT_A_COLOUR);
-    return INK_HEX((u32)rgb);
+    return (ink_colour)rgb;
 }
 
 void tinker_fill(struct tk_handle *c, i64 colour)

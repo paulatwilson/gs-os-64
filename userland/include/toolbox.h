@@ -475,7 +475,7 @@ tb_window *tb_front_window(void);                      /* the one keys go to, or
  * It keeps the size it was made, with no grip, until the program gives
  * it limits with tb_set_size_limits_at; then it resizes a point at a
  * time, and on TB_EVENT_RESIZE the program reads tb_content_size_at and
- * moves its controls with tb_move_at (a text area with tb_move_text_at).
+ * moves its controls with tb_move_at (a text area through tb_text_control).
  *
  * Every control has the same _at call as its cell one, with a box (x, y
  * from the inside's top left, width, height, in points) in place of its
@@ -502,7 +502,6 @@ tb_control *tb_new_password_field_at(tb_window *w, int x, int y, int width, int 
 tb_control *tb_new_popup_at(tb_window *w, int x, int y, int width, int height, const char *names);
 tb_text *tb_new_text_at(tb_window *w, int x, int y, int width, int height, int flags);
 void tb_move_at(tb_control *c, int x, int y, int width, int height);
-void tb_move_text_at(tb_text *t, int x, int y, int width, int height);
 void tb_content_size_at(tb_window *w, int *width, int *height);
 /* Its smallest and largest inside, in points; a largest of 0 is the
  * screen. A smallest of 0 (as made) keeps it the size it is. */
