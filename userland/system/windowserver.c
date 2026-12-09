@@ -38,6 +38,7 @@
 #include "keyboard.h"
 #include "windowserver.h"
 #include "loginwindow.h"
+#include "names.h"
 #include "settings.h"
 #include "math.h"
 #include "date.h"
@@ -620,9 +621,12 @@ struct item {                            /* an item as shown */
     int  flags;                          /* WS_ITEM_... */
 };
 
-/* The badge menu (Paul, 8 Dec 2026): About, a line, the switch to the
- * other mode, a line, then Log Out, Restart and Shut Down. "-" is a line. */
-enum { BADGE_ABOUT, BADGE_SWITCH = 2, BADGE_LOG_OUT = 4, BADGE_RESTART, BADGE_SHUT_DOWN, BADGE_ITEMS };
+/* The badge menu (Paul, 8 Dec 2026): About, About <App Name> while an
+ * app is in front (9 Dec 2026, names-spec "About the app"), a line, the
+ * switch to the other mode, a line, then Log Out, Restart and Shut Down.
+ * "-" is a line; NULL isn't shown. */
+enum { BADGE_ABOUT, BADGE_ABOUT_APP, BADGE_SWITCH = 3, BADGE_LOG_OUT = 5, BADGE_RESTART,
+       BADGE_SHUT_DOWN, BADGE_ITEMS };
 static const char *badge_name(int i);
 
 static int open_menu = -1;               /* -1 none, 0 the badge's, 1 on the bar's, CONTEXT_MENU */
@@ -688,11 +692,14 @@ static int get_items(int m, struct item *out)
         return context_n;
     }
     if (m == 0) {
+        int n = 0;
         for (int i = 0; i < BADGE_ITEMS; i++) {
             const char *name = badge_name(i);
-            out[i] = (struct item){ name[0] == '-' ? "" : name, 0, name[0] == '-' ? WS_ITEM_SEPARATOR : 0 };
+            if (name)
+                out[n++] = (struct item){ name[0] == '-' ? "" : name, 0,
+                                          name[0] == '-' ? WS_ITEM_SEPARATOR : 0 };
         }
-        return BADGE_ITEMS;
+        return n;
     }
     bool greyed;
     int w = bar_window(&greyed);
@@ -2591,11 +2598,42 @@ static void tell_login(u32 kind)
     gs_box_post(LOGIN_BOX, &m, sizeof(m));
 }
 
+/* The app in front, for About <App Name>: its package, found from its
+ * task's app id when the badge menu opens (front_app_check). */
+static int  front_app_task = -1;
+static char front_app_path[GSNAMES_PATH_MAX];
+static char front_app_item[80];          /* "About Beagle", or "" for none */
+
+static void front_app_check(void)
+{
+    int task = front >= 0 && windows[front].used ? windows[front].task : -1;
+    if (task == front_app_task)
+        return;
+    front_app_task = task;
+    front_app_item[0] = front_app_path[0] = '\0';
+    if (task < 0)
+        return;
+    static struct gs_task_info list[64];
+    int n = gs_tasks(list, 64);
+    for (int i = 0; i < n; i++) {
+        if (list[i].id != task)
+            continue;
+        if (list[i].is_program &&
+            gs_app_find_id(list[i].app, front_app_path, sizeof(front_app_path)) == GS_OK) {
+            static struct gs_app_about about;
+            gs_app_about(front_app_path, &about);
+            snprintf(front_app_item, sizeof(front_app_item), "About %s", about.name);
+        }
+        break;
+    }
+}
+
 /* The badge menu's items. */
 static const char *badge_name(int i)
 {
     switch (i) {
     case BADGE_ABOUT:     return "About GS/OS 64";
+    case BADGE_ABOUT_APP: return front_app_item[0] ? front_app_item : NULL;
     case BADGE_SWITCH:    return person.cli ? "Switch to Desktop" : "Switch to CLI";
     case BADGE_LOG_OUT:   return "Log Out";
     case BADGE_RESTART:   return "Restart";
@@ -2604,9 +2642,19 @@ static const char *badge_name(int i)
     }
 }
 
-static void badge_choose(int item)
+static void badge_choose(int shown)
 {
-    if (item == BADGE_ABOUT)
+    int item = -1;                       /* the shown row back to its BADGE_ */
+    for (int i = 0, row = 0; i < BADGE_ITEMS && item < 0; i++)
+        if (badge_name(i) && row++ == shown)
+            item = i;
+    if (item == BADGE_ABOUT_APP) {
+        struct login_run l;
+        memset(&l, 0, sizeof(l));
+        l.kind = LOGIN_ABOUT_APP;
+        strlcpy(l.path, front_app_path, sizeof(l.path));
+        gs_box_post(LOGIN_BOX, &l, sizeof(l));
+    } else if (item == BADGE_ABOUT)
         tell_login(LOGIN_ABOUT);
     else if (item == BADGE_SWITCH)
         tell_login(person.cli ? LOGIN_SWITCH_DESKTOP : LOGIN_SWITCH_CLI);
@@ -2636,6 +2684,8 @@ static void open_at(int m, bool keyboard)
     damage_open();
     bool greyed;
     open_menu = m;
+    if (m == 0)
+        front_app_check();
     open_owner = m > 0 ? bar_window(&greyed) : -1;
     open_top = 0;
     open_item = keyboard ? step_item(m, -1, 1) : -1;

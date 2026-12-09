@@ -764,17 +764,29 @@ static void ask_end(bool restart, const char *root, struct gs_identity *who)
  * on the desktop. One at a time. */
 static int about = -1;
 
-static void show_about(const char *root, struct gs_identity *who)
+/* About GS/OS 64, one at a time; or, with app, About <App Name> (System/
+ * about --app), which can be open beside it. */
+static void show_about(const char *root, struct gs_identity *who, const char *app)
 {
     struct gs_task_info list[32];
+    char path[400];
+    path_join(path, sizeof(path), root, "System/about");
+    if (app) {
+        char *args[] = { "about", "--app", (char *)app, NULL };
+        u32 was = who->console;
+        who->console = GS_CONSOLE_DESKTOP;
+        int id = gs_spawn_as(path, 3, args, who);
+        who->console = was;
+        if (id < 0)
+            printf(C_RED "  Couldn't show About: %s" C_RESET "\n", gs_error_text(id));
+        return;
+    }
     if (about >= 0) {
         if (running(about, list, gs_tasks(list, 32)))
             return;
         gs_wait(about);
     }
-    char path[400];
     char *args[] = { "about", NULL };
-    path_join(path, sizeof(path), root, "System/about");
     u32 was = who->console;
     who->console = GS_CONSOLE_DESKTOP;
     about = gs_spawn_as(path, 1, args, who);
@@ -795,7 +807,7 @@ static bool session_letters(const struct account *a, const char *root, struct gs
         memcpy(&l, m.data, m.length < sizeof(l) ? m.length : sizeof(l));
         struct login_run r;              /* LOGIN_RUN_IN_TERM's path */
         memset(&r, 0, sizeof(r));
-        if (l.kind == LOGIN_RUN_IN_TERM && m.length >= sizeof(r))
+        if ((l.kind == LOGIN_RUN_IN_TERM || l.kind == LOGIN_ABOUT_APP) && m.length >= sizeof(r))
             memcpy(&r, m.data, sizeof(r));
         memset(m.data, 0, sizeof(m.data));
         if (l.kind == LOGIN_UNLOCK) {
@@ -803,7 +815,13 @@ static bool session_letters(const struct account *a, const char *root, struct gs
             continue;
         }
         if (l.kind == LOGIN_ABOUT) {
-            show_about(root, who);
+            show_about(root, who, NULL);
+            continue;
+        }
+        if (l.kind == LOGIN_ABOUT_APP) {
+            r.path[sizeof(r.path) - 1] = '\0';
+            if (r.path[0] == '/')
+                show_about(root, who, r.path);
             continue;
         }
         if (l.kind == LOGIN_RUN_IN_TERM) {

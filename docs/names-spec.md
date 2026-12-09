@@ -117,6 +117,46 @@ maker = Paul Wilson
 | `id` | A random 16-digit hex number, made once when the package is first built. It never changes, even in new versions |
 | `maker` | Who made it, for people to read. Optional |
 | `description` | One line saying what it does, shown by `help`. Optional (built in step 6) |
+| `copyright`, `licence N name`, `licence N file` | About the app, see below. Optional |
+
+### About the app: description, copyright and licences (Paul, 9 Dec 2026)
+
+An app can say what it is, who owns it and what licences its code comes under. Get Info shows all of it, and so does **About <App Name>** in the badge menu while that app is in front.
+
+```
+# Beagle
+binary = browser
+name = Beagle
+description = Read web pages and follow links
+copyright = Copyright © 2026 Nibble.
+licence 1 name = GS/OS 64 (PolyForm Noncommercial 1.0.0)
+licence 1 file = Licences/Licence 1.txt
+licence 2 name = NetSurf (GPL 2)
+licence 2 file = Licences/Licence 2.txt
+licence 3 name = curl (MIT/X)
+licence 3 file = Licences/Licence 3.txt
+```
+
+| Line | Meaning |
+| --- | --- |
+| `description` | What the app does. The same line `help` and Scout already use. Optional |
+| `copyright` | The copyright line, shown as written. Optional |
+| `licence N name` | A licence's name, as people should see it. N counts from 1 |
+| `licence N file` | Its full text: a text file inside the package, path from the package's top |
+
+- An app can have as many licences as it needs: one for its own code, one for each library it uses. They're shown in number order. A gap ends the list (1, 2, 4 shows 1 and 2).
+- The licence files are plain text (TXT), kept in the package, normally in a hidden `Licences` folder. So they can always be read, with no network.
+- A `licence N name` with no file is shown as a name only. A file with no name is skipped.
+- Up to 16 licences (`GS_APP_LICENCES_MAX`).
+- `mkvol licence DISK "Apps/Beagle" N "name" path/on/mac.txt` copies a licence file in as `Licences/Licence N.txt` (many are called COPYING on the Mac, so they'd clash) and writes both lines.
+- libgs reads them (`gs_app_about`). Get Info and About are one box: the Toolbox's `tb_get_info` (`userland/toolbox/appinfo.c`), the item's details then the app's description, copyright and licences. Scout shows it for Get Info, `System/about --app` for the badge menu (Paul, 9 Dec 2026: kept that way so About works without Scout; re-use is the rule).
+- The badge menu finds the app in front from its task's app id (`gs_app_find_id`: Home/Apps, Apps, Utilities and the Control Panel, and one folder down, for Apps/Games).
+
+**Built 9 Dec 2026, not tested yet:** mkvol `licence`; libgs `gs_app_about` and `gs_app_find_id`; Toolbox `tb_app_info` (`userland/toolbox/appinfo.c`); Scout's Get Info; `System/about --app`; the window server's About <App Name> (`LOGIN_ABOUT_APP` to login). Licences are on GS BASIC (GS/OS 64's own and jsbasic's Apache 2.0, built as `build/licences/jsbasic.txt`) and Beagle (13: GS/OS 64's, NetSurf, curl, the NetSurf libraries, utf8proc, Mbed TLS). Get Info shows licences in a pop-up with a Read Licence button.
+
+**Get Info** on an app (Scout's right-click, or the system key and I): under the usual details, the description and the copyright line. Below, a "Licences" pop-up with each name, and a Read Licence button that shows the chosen one's text (read only). In text, each name is a numbered line.
+
+**About <App Name>:** while an app is in front, the badge menu shows "About <App Name>" under "About GS/OS 64". It opens the same About window: the app's icon and name, its description and copyright, and its licences. The system draws it, not the app (Paul's choice, 9 Dec 2026): the window server starts `System/about --app <package path>` as the person, which reads the app's `package.info`. So every app gets an About window without writing any code. Chosen over the app drawing its own (more flexible, but every app would have to do the work).
 
 - The kernel already reads `package.info` to find the binary. Its reader changes from `binary:` to `binary =` (a one-line change). `mkvol` rewrites old packages.
 - The kernel ignores every other line, so names need no more kernel work.

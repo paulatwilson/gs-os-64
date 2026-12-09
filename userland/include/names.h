@@ -126,6 +126,36 @@ bool gs_app_opens_type(const char *app, const char *type);
  * so the desktop opens it in a GS/Term window (GS BASIC). */
 bool gs_app_is_text(const char *app);
 
+/* ---- About an app (names-spec, "About the app") ----
+ *
+ * What Get Info and About <App Name> show, read from the package's
+ * package.info. Licences are in number order; a gap ends the list. Each
+ * file is a full path inside the package ("" if the line has none, or
+ * it would leave the package). */
+#define GS_APP_LICENCES_MAX 16
+
+struct gs_app_licence {
+    char name[96];
+    char file[GSNAMES_PATH_MAX];
+};
+
+struct gs_app_about {
+    char name[64];                       /* "name", else the folder's name */
+    char description[200];
+    char copyright[200];
+    int  licences;
+    struct gs_app_licence licence[GS_APP_LICENCES_MAX];
+};
+
+/* Fills about for the app package; false if it has no package.info. */
+bool gs_app_about(const char *app, struct gs_app_about *about);
+
+/* The app package whose folder has this file id (struct gs_task_info's
+ * app), looked for in Home/Apps, Apps, System/Utilities and the Control
+ * Panel, and one plain folder down (Apps/Games). GS_ERR_NOT_FOUND if
+ * none. For the badge menu's About <App Name>. */
+int gs_app_find_id(const u8 id[16], char *path, usize size);
+
 /* The app that opens files of a type (desktop-spec, question 93): the
  * first package whose opens line lists it, looking in Home/Apps, then
  * /Apps, then System/Utilities, and in each by name (any capitals).

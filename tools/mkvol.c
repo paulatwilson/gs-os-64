@@ -20,6 +20,7 @@
  *   mkvol lock   <image> <path>   (or unlock) the ProDOS lock
  *   mkvol app    <image> <path> <Mac binary> <binary name> [aliases] [description]
  *   mkvol setting <image> <package> <name> [value]   (no value: take it out)
+ *   mkvol licence <image> <package> <n> <name> <file>   (names-spec, "About the app")
  *   mkvol runlist <image> <package> <name> [value]   the same for "run groups" or
  *                                     "run people", keeping a change made in GS/OS
  *                make or update an application package (an APP folder).
@@ -935,6 +936,7 @@ static void usage(void)
         "  mkvol defrag <image> [path]\n"
         "  mkvol app    <image> <path> <Mac binary> <binary name> [aliases] [description]\n"
         "  mkvol setting <image> <package> <name> [value]   (no value: take it out)\n"
+        "  mkvol licence <image> <package> <n> <name> <file>\n"
         "  mkvol runlist <image> <package> <name> [value]   (keeps a change made in GS/OS)\n"
         "  mkvol names  <image>\n"
         "  mkvol index  <image>\n"
@@ -1188,6 +1190,39 @@ int main(int argc, char **argv)
 
         write_package_info(app, bin_name, argc >= 7 ? argv[6] : NULL,
                            argc == 8 ? argv[7] : NULL);
+    } else if (!strcmp(cmd, "licence") && argc == 7) {
+        /* A licence's text into the package's hidden Licences folder, as
+         * TXT, and its two lines into package.info (names-spec, "About
+         * the app"). It's saved as "Licence N.txt": many are called
+         * COPYING on the Mac. */
+        mount_image(image);
+        int number = atoi(argv[4]);
+        if (number < 1) {
+            fprintf(stderr, "mkvol: licence numbers start at 1\n");
+            exit(1);
+        }
+        u64 len;
+        void *data = slurp(argv[6], &len);
+        char base[32];
+        snprintf(base, sizeof(base), "Licence %d.txt", number);
+        char folder[1024], path[1200], rel[300], key[64];
+        snprintf(folder, sizeof(folder), "%s/Licences", argv[3]);
+        struct gsfs_node n;
+        err = gsfs_create_path(&fs, folder, NULL, GSFS_F_FOLDER | GSFS_F_INVISIBLE, &n);
+        if (err && err != GSFS_ERR_EXISTS)
+            die(folder, err);
+        snprintf(path, sizeof(path), "%s/%s", folder, base);
+        err = gsfs_lookup(&fs, path, &n);
+        if (err == GSFS_ERR_NOT_FOUND)
+            err = gsfs_create_path(&fs, path, "TXT", 0, &n);
+        if (err || (err = gsfs_write_all(&fs, &n, GSFS_DATA, data, len)))
+            die(path, err);
+        free(data);
+        snprintf(rel, sizeof(rel), "Licences/%s", base);
+        snprintf(key, sizeof(key), "licence %d name", number);
+        set_package_setting(argv[3], key, argv[5]);
+        snprintf(key, sizeof(key), "licence %d file", number);
+        set_package_setting(argv[3], key, rel);
     } else if (!strcmp(cmd, "setting") && (argc == 5 || argc == 6)) {
         mount_image(image);
         set_package_setting(argv[3], argv[4], argc == 6 ? argv[5] : "");

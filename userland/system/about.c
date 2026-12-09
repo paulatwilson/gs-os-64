@@ -17,6 +17,8 @@
  * the Makefile into gs_version.h. */
 
 #include "toolbox.h"
+#include "names.h"
+#include <string.h>
 #include "ink.h"
 #include "gs_version.h"
 #include <math.h>
@@ -260,8 +262,26 @@ static void show_licences(void)
     free(text);
 }
 
-int main(void)
+/* about --app PACKAGE: About <App Name> from the badge menu (names-spec,
+ * "About the app"): the app's description, copyright and licences, the
+ * same as Get Info shows. */
+static int about_app(const char *app)
 {
+    if (!tb_start())
+        return 1;
+    struct gs_app_about a;
+    gs_app_about(app, &a);
+    char title[96];
+    snprintf(title, sizeof(title), "About %s", a.name);
+    int err = tb_get_info(title, app);
+    tb_end();
+    return err ? 1 : 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 3 && strcmp(argv[1], "--app") == 0)
+        return about_app(argv[2]);
     if (!tb_start())
         return 1;
     started = gs_uptime();

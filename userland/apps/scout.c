@@ -1676,58 +1676,11 @@ static int delete_contents(const char *folder)
     return result;
 }
 
+/* Get Info: the Toolbox's, shared with About <App Name> (names-spec,
+ * "About the app"), so both show exactly the same. */
 static int info_at(const char *path)
 {
-    struct gs_file_info info;
-    int err = gs_entry_info(path, &info);
-    if (err != GS_OK)
-        return err;
-
-    char created[24], modified[24], size[100], owner[32];
-    format_date(info.created, created, sizeof(created));
-    format_date(info.modified, modified, sizeof(modified));
-    user_name(&info.owner, owner, sizeof(owner));
-    if (info.flags & GS_FLAG_FOLDER) {
-        snprintf(size, sizeof(size), "Contains:  %lu items", info.items);
-    } else {
-        snprintf(size, sizeof(size), "Size:      %lu bytes\n           %lu data, %lu resource",
-                 info.size + info.resource_size, info.size, info.resource_size);
-    }
-    char access[18];
-    format_access(info.permissions, access);
-
-    char details[SCOUT_PATH + 640];
-    snprintf(details, sizeof(details),
-             "Name:      %s\nType:      %s\n%s\nCreated:   %s\nModified:  %s\n"
-             "Owner:     %s\nGroup:     %s\nAccess:    %s%s%s%s",
-             info.name, info.type, size, created, modified, owner, group_name(&info.group),
-             access, info.permissions & GS_PERM_RUN_AS_OWNER ? "\nRuns as owner" : "",
-             info.flags & GS_FLAG_LOCKED ? "\nLocked" : "",
-             info.flags & GS_FLAG_INVISIBLE ? "\nHidden" : "");
-    strlcat(details, "\nLocation:  ", sizeof(details));
-    strlcat(details, path, sizeof(details));
-    if (info.flags & GS_FLAG_JUMPLINK) {
-        char target[SCOUT_PATH];
-        err = gs_readlink(path, target, sizeof(target));
-        if (err)
-            return err;
-        strlcat(details, "\nPoints to: ", sizeof(details));
-        strlcat(details, target, sizeof(details));
-    }
-
-    tb_window *dialog = tb_new_dialog("Get Info", 12, 60);
-    if (!dialog)
-        return GS_ERR_NO_MEMORY;
-    tb_text *text = tb_new_text(dialog, 0, 0, 12, 60, TB_TEXT_READ_ONLY | TB_TEXT_WRAP);
-    tb_control *done = tb_new_button(dialog, TB_BUTTON_ROW, 0, "OK", TB_BUTTON_DEFAULT);
-    if (!text || !done || !tb_text_set(text, details, strlen(details))) {
-        tb_dispose_window(dialog);
-        return GS_ERR_NO_MEMORY;
-    }
-    tb_focus(done);
-    tb_run_dialog(dialog);
-    tb_dispose_window(dialog);
-    return GS_OK;
+    return tb_get_info("Get Info", path);
 }
 
 static bool app_opens(const char *app, int count, const char *const *paths);
@@ -2881,7 +2834,7 @@ static void show_net_error(struct scout *s, const char *action)
  * folder; the Bin Open and Empty Bin. */
 enum { CONTEXT_NONE, CONTEXT_OPEN, CONTEXT_INFO, CONTEXT_RENAME, CONTEXT_LINK, CONTEXT_TO_BIN,
        CONTEXT_PUT_BACK, CONTEXT_FOLDER, CONTEXT_EMPTY_BIN, CONTEXT_DUPLICATE,
-       CONTEXT_NEW_WINDOW };
+       CONTEXT_NEW_WINDOW, CONTEXT_CUT, CONTEXT_COPY, CONTEXT_PASTE };
 
 /* ---- The side tree and As Columns (Paul's choices, 9 Dec 2026) ----
  * A tab on each window's left edge opens a tree beside its list: the
@@ -3299,6 +3252,82 @@ static bool side_event(struct scout *s, struct browser *b, const tb_event *e)
 #define CONTEXT_ITEMS 16
 #define CONTEXT_NAMES 200                /* as the window server takes them */
 
+/* File references in the Scrap. IDs prevent a replaced path from being moved. */
+#define FILE_SCRAP "FILES"
+#define FILE_SCRAP_MAGIC 0x53434631u
+struct file_scrap_entry { char path[SCOUT_PATH]; u8 id[16]; };
+struct file_scrap { u32 magic, cut, count; struct file_scrap_entry entries[]; };
+
+static int scrap_selection(struct scout *s, struct browser *b, bool cut)
+{
+    if (b && (remote(b) || b->apps_view)) return GS_ERR_BAD_CALL;
+    tb_control *list = b ? b->list : s->desktop_icons;
+    int first = b ? 0 : DESKTOP_PLACES;
+    int rows = b ? b->count : DESKTOP_PLACES + s->desktop_items.count;
+    if (!list) return GS_ERR_BAD_CALL;
+    usize bytes = sizeof(struct file_scrap) + (usize)(rows - first) * sizeof(struct file_scrap_entry);
+    if (bytes > GS_SHARE_MAX - sizeof(struct gs_scrap_table)) return GS_ERR_TOO_BIG;
+    struct file_scrap *f = malloc(bytes);
+    if (!f) return GS_ERR_NO_MEMORY;
+    f->magic = FILE_SCRAP_MAGIC; f->cut = cut; f->count = 0;
+    for (int row = first; row < rows; row++) {
+        if (!tb_list_picked(list, row)) continue;
+        const struct scout_item *item = b ? &b->items[row] : &s->desktop_items.items[row - first];
+        struct file_scrap_entry *e = &f->entries[f->count];
+        if (!child_path(b ? item_folder(s, item) : s->desktop_path, item->info.name, e->path)) {
+            free(f); return GS_ERR_BAD_NAME;
+        }
+        memcpy(e->id, item->info.id, 16);
+        f->count++;
+    }
+    int err = GS_OK;
+    if (f->count) {
+        struct gs_scrap_kind k = { FILE_SCRAP, f, sizeof(*f) + f->count * sizeof(f->entries[0]) };
+        err = gs_scrap_put(&k, 1);
+    }
+    free(f);
+    return err;
+}
+
+static int paste_files(struct scout *s, const char *folder)
+{
+    struct gs_scrap scrap;
+    int err = gs_scrap_get(FILE_SCRAP, &scrap);
+    if (err) return err;
+    const struct file_scrap *input = scrap.data;
+    if (scrap.length < sizeof(*input) || input->magic != FILE_SCRAP_MAGIC || input->cut > 1 ||
+        input->count > (scrap.length - sizeof(*input)) / sizeof(input->entries[0]) ||
+        scrap.length != sizeof(*input) + (u64)input->count * sizeof(input->entries[0])) {
+        gs_scrap_done(&scrap); return GS_ERR_BAD_FORMAT;
+    }
+    struct file_scrap *f = malloc(scrap.length);
+    if (!f) { gs_scrap_done(&scrap); return GS_ERR_NO_MEMORY; }
+    memcpy(f, input, scrap.length);
+    gs_scrap_done(&scrap);
+    u32 done = 0;
+    for (; done < f->count; done++) {
+        struct file_scrap_entry *e = &f->entries[done];
+        struct gs_file_info info;
+        if (!memchr(e->path, 0, sizeof(e->path)) || e->path[0] != '/') { err = GS_ERR_BAD_FORMAT; break; }
+        err = gs_entry_info(e->path, &info);
+        if (err != GS_OK) break;
+        if (memcmp(info.id, e->id, 16)) { err = GS_ERR_NOT_FOUND; break; }
+        if (within(folder, e->path)) { err = GS_ERR_BAD_CALL; break; }
+        if (f->cut && in_folder(e->path, folder)) continue;
+        if (!drop_one(s, DROP_FOLDER, folder, f->cut ? TB_DRAG_MOVE : TB_DRAG_COPY, e->path)) break;
+    }
+    if (f->cut && done) {
+        f->count -= done;
+        memmove(f->entries, f->entries + done, f->count * sizeof(f->entries[0]));
+        struct gs_scrap_kind k = { FILE_SCRAP, f, sizeof(*f) + f->count * sizeof(f->entries[0]) };
+        int update = f->count ? gs_scrap_put(&k, 1) : gs_scrap_put(NULL, 0);
+        if (!err) err = update;
+    }
+    free(f);
+    refresh_views(s);
+    return err;
+}
+
 struct context_menu {
     int actions[CONTEXT_ITEMS], count;
     char names[CONTEXT_NAMES];
@@ -3387,11 +3416,16 @@ static void context_at(struct scout *s, const tb_event *e, struct browser *b,
             context_add(m, CONTEXT_NEW_WINDOW, "Open in New Window", false);
         context_add(m, CONTEXT_NONE, NULL, false);
         context_add(m, CONTEXT_INFO, "Get Info", false);
+        if (!in_bin && (item->info.flags & GS_FLAG_FOLDER) && !(item->info.flags & GS_FLAG_JUMPLINK) &&
+            strcmp(item->info.type, "APP"))
+            context_add(m, CONTEXT_PASTE, "Paste into Folder", false);
         if (in_bin) {
             context_add(m, CONTEXT_PUT_BACK, "Put Back", false);
         } else {
             bool own = !b || !b->apps_view;    /* the Apps view's apps live elsewhere */
             if (own) {
+                context_add(m, CONTEXT_CUT, "Cut", false);
+                context_add(m, CONTEXT_COPY, "Copy", false);
                 context_add(m, CONTEXT_RENAME, "Rename", false);
                 context_add(m, CONTEXT_DUPLICATE, "Duplicate", false);
             }
@@ -3406,6 +3440,7 @@ static void context_at(struct scout *s, const tb_event *e, struct browser *b,
     } else if (!b || !b->apps_view) {
         strlcpy(m->path, folder, sizeof(m->path));
         context_add(m, CONTEXT_FOLDER, "New Folder", false);
+        context_add(m, CONTEXT_PASTE, "Paste", false);
         context_add(m, CONTEXT_NONE, NULL, false);
         context_add(m, CONTEXT_INFO, "Get Info", false);
     }
@@ -3594,10 +3629,7 @@ int main(int argc, char **argv)
         return 1;
     }
     tb_menu *view = s.view;
-    /* Edit on the desktop only (desktop-spec, "Stage 7", question 96): Select
-     * All, with Undo, Cut, Copy and Paste greyed until files can be copied
-     * and pasted. Greyed, their keys still reach a name being typed. Text
-     * Scout picks one row at a time, so its bar stays as it was. */
+    /* Text Scout picks one row at a time; the desktop has Edit shortcuts. */
     tb_menu *edit = s.icons ? tb_new_menu("Edit") : NULL;
     s.menus[s.menu_count++] = s.file;
     if (edit)
@@ -3605,13 +3637,13 @@ int main(int argc, char **argv)
     s.menus[s.menu_count++] = view;
     s.menus[s.menu_count++] = s.jump;
     s.menus[s.menu_count++] = special;
-    int select_all = -1;
+    int select_all = -1, cut = -1, copy = -1, paste = -1;
     if (edit) {
         tb_add_item(edit, "Undo", 'Z', TB_ITEM_DISABLED);
         tb_add_separator(edit);
-        tb_add_item(edit, "Cut", 'X', TB_ITEM_DISABLED);
-        tb_add_item(edit, "Copy", 'C', TB_ITEM_DISABLED);
-        tb_add_item(edit, "Paste", 'V', TB_ITEM_DISABLED);
+        cut = tb_add_item(edit, "Cut", 'X', TB_ITEM_DISABLED);
+        copy = tb_add_item(edit, "Copy", 'C', TB_ITEM_DISABLED);
+        paste = tb_add_item(edit, "Paste", 'V', TB_ITEM_DISABLED);
         tb_add_separator(edit);
         select_all = tb_add_item(edit, "Select All", 'A', 0);
     }
@@ -3741,9 +3773,13 @@ int main(int argc, char **argv)
         for (int i = 0; i < COLUMN_COUNT; i++)
             tb_set_item(view, sort_items_menu[i], front ? 0 : TB_ITEM_DISABLED);
         tb_set_item(view, hidden_files, show_hidden ? TB_ITEM_TICKED : 0);
-        if (edit)
+        if (edit) {
+            tb_set_item(edit, cut, !in_place.on && local_folder && !in_bin && selected ? 0 : TB_ITEM_DISABLED);
+            tb_set_item(edit, copy, !in_place.on && local_folder && !in_bin && selected ? 0 : TB_ITEM_DISABLED);
+            tb_set_item(edit, paste, !in_place.on && local_folder && !in_bin ? 0 : TB_ITEM_DISABLED);
             tb_set_item(edit, select_all, !in_place.on && (front ? front->count > 0 :
                         on_desktop && s.desktop_items.count > 0) ? 0 : TB_ITEM_DISABLED);
+        }
         if (!tb_next_event(&event, TB_FOREVER))
             break;
         if (event.kind == TB_EVENT_TIMER && s.finding && event.timer == s.finding->timer) {
@@ -3842,6 +3878,12 @@ int main(int argc, char **argv)
                 } else if (choice == CONTEXT_INFO) {
                     failure = "Couldn't get info";
                     result = info_at(context.path);
+                } else if (choice == CONTEXT_CUT || choice == CONTEXT_COPY) {
+                    failure = "Couldn't put the selection in the Scrap";
+                    result = scrap_selection(&s, cb, choice == CONTEXT_CUT);
+                } else if (choice == CONTEXT_PASTE) {
+                    failure = "Couldn't paste the items";
+                    result = paste_files(&s, context.path[0] ? context.path : context.folder);
                 } else if (choice == CONTEXT_RENAME) {
                     start_rename(&s, cb, context.path, &in_place);
                 } else if (choice == CONTEXT_DUPLICATE) {
@@ -3929,6 +3971,14 @@ int main(int argc, char **argv)
             }
             if (name && (!selected_item(&s) || strcmp(selected_item(&s)->info.name, name)))
                 continue;
+        }
+        if (event.kind == TB_EVENT_MENU && edit && event.menu == edit &&
+            (event.item == cut || event.item == copy || event.item == paste)) {
+            int result = event.item == paste ? paste_files(&s, front ? front->folder : s.desktop_path) :
+                         scrap_selection(&s, front, event.item == cut);
+            if (result < 0) show_error(event.item == paste ? "Couldn't paste the items" :
+                                       "Couldn't put the selection in the Scrap", result);
+            continue;
         }
         if (event.kind == TB_EVENT_MENU && edit && event.menu == edit && event.item == select_all) {
             select_everything(&s, front);

@@ -76,6 +76,9 @@
  * package.info says "text = yes", such as GS BASIC) in a new GS/Term
  * window. A struct login_run. */
 #define LOGIN_RUN_IN_TERM    20
+/* The window server, from the badge menu: About <App Name>. A struct
+ * login_run with the app's package; login starts System/about --app. */
+#define LOGIN_ABOUT_APP      21
 
 struct login_run {
     u32  kind;                     /* LOGIN_RUN_IN_TERM */

@@ -718,6 +718,15 @@ const char *tb_drag_file(int i, u8 id[16]);   /* NULL past the end; `id` may be 
 enum { TB_NOTE, TB_CAUTION, TB_STOP };
 int tb_alert(int kind, const char *message, const char *buttons);
 
+/* Get Info and About <App Name> (names-spec, "About the app"): `details`
+ * (or NULL), then for an app package (or NULL) its description, copyright
+ * and a pop-up of its licences with Read Licence. */
+int tb_app_info(const char *title, const char *details, const char *app);
+/* Get Info on an item: its details (name, type, size, dates, owner,
+ * access...) and, for an app, all of the above. Get Info and About <App
+ * Name> both use it. */
+int tb_get_info(const char *title, const char *path);
+
 /* A dialog: a centred box, like a floating window, with controls added
  * by the program. `rows` and `columns` are the size of its content; a
  * row of buttons at TB_BUTTON_ROW goes below that.

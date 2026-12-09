@@ -348,6 +348,14 @@ $(BUILD)/include/gs_version.h: FORCE
 	@echo '#define GS_VERSION "$(GS_VERSION)"' > $@.new
 	@cmp -s $@.new $@ && rm -f $@.new || mv $@.new $@
 $(BUILD)/user/userland/system/about.c.o: $(BUILD)/include/gs_version.h
+# GS BASIC's jsbasic licence: its notice from NOTICES.md, then the Apache
+# 2.0 text (the first part of Mbed TLS's LICENSE).
+$(BUILD)/licences/jsbasic.txt: NOTICES.md userland/third_party/mbedtls/LICENSE
+	@mkdir -p $(dir $@)
+	@{ sed -n '/^## jsbasic/,/^## /p' NOTICES.md | sed '$$d'; \
+	   printf '%s\n\n' '======================================================================'; \
+	   sed -n '/Apache License/,/END OF TERMS AND CONDITIONS/p' userland/third_party/mbedtls/LICENSE; } > $@
+
 # System/Licences.txt (About's Licences...): the notices of the code from
 # elsewhere, GS/OS 64's own licence, and the full Apache, LGPL, GPL 2
 # (NetSurf's, so Beagle's) and utf8proc texts.
@@ -484,7 +492,7 @@ DISK_STAMP := $(BUILD)/disk-stamp$(subst /,_,$(abspath $(DISK)))
 $(shell [ -f '$(DISK)' ] || rm -f '$(DISK_STAMP)')
 $(DISK): $(DISK_STAMP)
 
-$(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt disk/about/scout.svg \
+$(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/libgs $(TINKER_LIBS)/libtinker $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
@@ -628,6 +636,26 @@ $(DISK_STAMP): userland/beagle/res/Messages $(TINKER_LIBS)/crt0 $(TINKER_LIBS)/l
 	@$(MKVOL) app $(DISK) "Apps/GS BASIC" $(BUILD)/programs/gsbasic gsbasic "gsbasic, basic" "Applesoft BASIC"
 	@# A text app: double-clicked on the desktop it opens in a GS/Term window.
 	@$(MKVOL) setting $(DISK) "Apps/GS BASIC" text yes
+	@# Each app's copyright and licences, for Get Info and About <App Name>
+	@# (names-spec, "About the app").
+	@$(MKVOL) setting $(DISK) "Apps/GS BASIC" copyright "Copyright © 2026 Nibble."
+	@$(MKVOL) licence $(DISK) "Apps/GS BASIC" 1 "GS/OS 64 (PolyForm Noncommercial 1.0.0)" LICENSE.md
+	@$(MKVOL) licence $(DISK) "Apps/GS BASIC" 2 "jsbasic (Apache 2.0)" $(BUILD)/licences/jsbasic.txt
+	@$(MKVOL) setting $(DISK) Apps/Beagle copyright "Copyright © 2026 Nibble."
+	@n=1; for l in "GS/OS 64 (PolyForm Noncommercial 1.0.0)|LICENSE.md" \
+	    "NetSurf (GPL 2)|userland/third_party/netsurf/COPYING" \
+	    "curl (MIT/X)|userland/third_party/curl/COPYING" \
+	    "libcss (MIT)|userland/third_party/libcss/COPYING" \
+	    "libdom (MIT)|userland/third_party/libdom/COPYING" \
+	    "libhubbub (MIT)|userland/third_party/libhubbub/COPYING" \
+	    "libparserutils (MIT)|userland/third_party/libparserutils/COPYING" \
+	    "libwapcaplet (MIT)|userland/third_party/libwapcaplet/COPYING" \
+	    "libnsutils (MIT)|userland/third_party/libnsutils/COPYING" \
+	    "libnsgif (MIT)|userland/third_party/libnsgif/COPYING" \
+	    "libnsbmp (MIT)|userland/third_party/libnsbmp/COPYING" \
+	    "utf8proc (MIT)|userland/third_party/libutf8proc/LICENSE.md" \
+	    "Mbed TLS (Apache 2.0)|userland/third_party/mbedtls/LICENSE"; do \
+	  $(MKVOL) licence $(DISK) Apps/Beagle $$n "$${l%%|*}" "$${l#*|}" || exit 1; n=$$((n + 1)); done
 	@# Window Test was taken out (Paul, 9 Dec 2026): delete it from older disks.
 	@$(MKVOL) delete $(DISK) "Apps/Window Test" 2>/dev/null || true
 	@# Games have their own folder in Apps (Paul's choice, 6 Dec 2026); older

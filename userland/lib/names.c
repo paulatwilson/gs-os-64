@@ -2,6 +2,7 @@
  * date. The rules themselves are in common/gsnames.c. See names.h. */
 
 #include "names.h"
+#include <string.h>
 #include "settings.h"
 
 #define INFO_MAX (64 * 1024)     /* a bigger package.info isn't read */
@@ -539,6 +540,78 @@ bool gs_names_description(const char *package, char *out, usize size)
     bool found = gsnames_info_value(text, len, "description", out, size);
     free(text);
     return found;
+}
+
+/* ---- About an app (names-spec, "About the app") ---- */
+
+bool gs_app_about(const char *app, struct gs_app_about *about)
+{
+    memset(about, 0, sizeof(*about));
+    const char *last = strrchr(app, '/');
+    strlcpy(about->name, last ? last + 1 : app, sizeof(about->name));
+    usize len;
+    char *text = read_info(app, &len);
+    if (!text)
+        return false;
+    char name[sizeof(about->name)];
+    if (gsnames_info_value(text, len, "name", name, sizeof(name)) && name[0])
+        strlcpy(about->name, name, sizeof(about->name));
+    gsnames_info_value(text, len, "description", about->description, sizeof(about->description));
+    gsnames_info_value(text, len, "copyright", about->copyright, sizeof(about->copyright));
+    for (int i = 0; i < GS_APP_LICENCES_MAX; i++) {
+        struct gs_app_licence *l = &about->licence[i];
+        char key[32], file[GSNAMES_PATH_MAX];
+        snprintf(key, sizeof(key), "licence %d name", i + 1);
+        if (!gsnames_info_value(text, len, key, l->name, sizeof(l->name)) || !l->name[0])
+            break;                       /* a gap ends the list */
+        snprintf(key, sizeof(key), "licence %d file", i + 1);
+        /* Inside the package only: no leading slash, no "..". */
+        if (gsnames_info_value(text, len, key, file, sizeof(file)) && file[0] &&
+            file[0] != '/' && !strstr(file, ".."))
+            path_join(l->file, sizeof(l->file), app, file);
+        about->licences = i + 1;
+    }
+    free(text);
+    return true;
+}
+
+static bool find_id_in(const char *folder, const u8 id[16], int depth, char *path, usize size)
+{
+    int fd = gs_open(folder, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return false;
+    struct gs_file_info info;
+    bool found = false;
+    while (!found && gs_read_folder(fd, &info) == 1) {
+        if (!(info.flags & GS_FLAG_FOLDER))
+            continue;
+        char child[GSNAMES_PATH_MAX];
+        path_join(child, sizeof(child), folder, info.name);
+        if (strcmp(info.type, "APP") == 0) {
+            if (memcmp(info.id, id, 16) == 0) {
+                strlcpy(path, child, size);
+                found = true;
+            }
+        } else if (depth > 0) {
+            found = find_id_in(child, id, depth - 1, path, size);
+        }
+    }
+    gs_close(fd);
+    return found;
+}
+
+int gs_app_find_id(const u8 id[16], char *path, usize size)
+{
+    static const u8 none[16];
+    if (memcmp(id, none, 16) == 0)
+        return GS_ERR_NOT_FOUND;
+    struct gs_names_where w;
+    gs_names_where(&w);
+    const char *folders[] = {w.home_apps, w.apps, w.utilities, w.control_panel};
+    for (int i = 0; i < 4; i++)
+        if (find_id_in(folders[i], id, 1, path, size))
+            return GS_OK;
+    return GS_ERR_NOT_FOUND;
 }
 
 /* ---- Which app opens a file (desktop-spec, "Stage 7", question 93) ---- */
