@@ -21,6 +21,19 @@ Marked **(to check)**: guesses Paul may want to change. Marked **(Paul writes)**
 
 Paul, 9 Dec 2026: slightly irreverent, a bit ghetto and thug-ish. The milkman has attitude: shades, a gold chain, his cap on backwards. His line: *"I'm gettin' the milk delivered, bitches!"* **(Paul writes: more lines in this spirit)**
 
+### Colin's lines (Paul writes)
+
+Paul, 9 Dec 2026: milk puns, with a "dork", a "dingus" or a "beearch" thrown in. Placeholders:
+
+- *"You just got pasteurised, dingus!"* (in the fight mock-up)
+- *"Skim this, dork!"*
+- *"Whey too slow, beearch!"*
+- *"Udderly destroyed, dingus."*
+- *"I'm the cream. You're the curdle, dork."*
+- *"Semi-skimmed? Semi-skilled, beearch."*
+- *"You've gone off, dork. Check your date."*
+- *"Churn, baby, churn!"*
+
 ## The story
 
 Shown on the title screen. **(Paul writes)**
@@ -131,6 +144,31 @@ Seven to start, one for each day of the week. More later.
 - **Hyper Dairy.** Your rival milkman (above).
 - **The customers.** A face in the window of each house, cross if you're slow, happy if you're quick.
 
+## The opening
+
+Paul, 9 Dec 2026: an 80s action-show opening with a narrator, in the style of Knight Rider's, but with the Fallout look: a 1950s TV broadcast in green phosphor. Our own words, not the show's. About 56 seconds, cut to the theme's bars (140 BPM). Space skips it.
+
+| Bars | Seconds | What |
+|---|---|---|
+| 0-3 | 0-7 | The TV warms up: a white line opens to the **PLEASE STAND BY** card (the Hollowbay Dairy Board, a milk bottle in an atom), with static. The bass pulses alone |
+| 4-11 | 7-21 | The roll of a changing channel, then Hollowbay at dawn, the road empty, pushing in. The narration types out in a green phosphor box |
+| 12-19 | 21-34 | The tune starts: the Jetcar comes down the road at you. *"I'm gettin' the milk delivered, bitches!"* pops up |
+| 20-23 | 34-41 | Hyper Dairy: his purple float slides in, and him in silhouette, visor glowing |
+| 24-27 | 41-48 | Flat out, shaking: **THE MILK MUST GET THROUGH.** typed big |
+| 28-31 | 48-55 | A flash, an orchestra hit, and the logo slams down. The title screen stays, PRESS SPACE blinking |
+
+The narration **(Paul writes)**:
+
+> HOLLOWBAY. 5:59 AM. / THE TOWN IS ASLEEP. / THE COWS ARE NOT.
+> ONE MAN STANDS BETWEEN THIS TOWN / AND A DRY BOWL OF CORNFLAKES.
+> A LONER. A LEGEND. / LACTOSE TOLERANT.
+> HE DRIVES A MILK FLOAT / WITH A JET ENGINE ON THE BACK.
+> IN A TOWN WHERE HYPER DAIRY / MAKES THE RULES... / ...ONE MILKMAN / DELIVERS HIS OWN.
+> THE MILK MUST GET THROUGH.
+
+- Every scene is a CRT: scanlines, a dark edge, a little flicker and grain, and a roll with static at each cut.
+- A preview video was made from the mock-up art and the theme (9 Dec 2026). It isn't the game: the game draws the opening itself, from the same SVG pictures.
+
 ## The title screen
 
 Big, loud, 80s.
@@ -166,7 +204,7 @@ The same as Rex Rocket:
 
 Through **Music Shop**, as standard MIDI files (no note tables).
 
-- **Title theme:** synthwave, driving and big. **(to check: the style)**
+- **Title theme** (built 9 Dec 2026): `disk/jetcar/music/Theme.mid`, written by `tools/jetcar/music.py` (which reuses Rex Rocket's MIDI writer). 80s chiptune in A minor, 140 BPM, 32 bars, 55 s: an octave-pumping synth bass, a square lead, a thin arpeggio, a saw harmony, gated drums and an orchestra hit when the logo lands. Its sections are timed to the opening (above). The title screen loops bars 12-27. **(to check: once heard)**
 - **A tune for driving**, and a tighter, bouncier one for the doorstep run.
 - **Each day** gets its own driving tune in time.
 - **Effects:** jet boost, the engine spluttering, horn, the reverse beep, bottles clinking (more bottles, more clink), a bottle smashing, slipping, a dog barking, the milk splash.

@@ -37,13 +37,15 @@ Doors can be open or shut. A shut door is **unacceptable**.
 
 | Key | Does |
 |---|---|
-| Arrow keys | Walk (hold Shift to run) |
-| Space | Jump up onto things / down |
-| E | Do the thing (push, sit, unroll, scream) |
-| **I** | **INNOCENT** pose: freeze and look sweet |
-| H | Hiss / war cry (at the window) |
+| Arrow keys or WASD | Sneak (hold Shift to run) |
+| E (hold) | Do the thing (push, unroll, scratch, scream); at a shut door, demand it |
+| **Space (hold)** | **INNOCENT** pose: freeze and look sweet |
+| H | Hiss (hold for the war cry) |
+| E at an intruder's window | Smack the glass |
+| Z | Nap (time flies; any key wakes you) |
+| P / M | Pause / music |
 
-**(to check)**
+Built 9 Dec 2026: no jumping. The sofa and the bed you can walk onto.
 
 ## Bastard Points
 

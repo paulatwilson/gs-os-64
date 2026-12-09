@@ -2229,6 +2229,10 @@ static void input(int k)
         return;
     if (cat.state == C_CARRIED || cat.state == C_LAPTOP)
         return;
+    if (k == ' ' && (cat.state == C_FREE || cat.state == C_DOING)) {
+        play("innocent");
+        return;
+    }
     if (k == 'z' && cat.state == C_FREE) {
         cat.state = C_NAP;
         cat.nap_t = 0;
