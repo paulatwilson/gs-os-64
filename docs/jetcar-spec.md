@@ -98,6 +98,8 @@ Paul, 9 Dec 2026: the town fights back.
 
 **(to check: what each costs, and which are in level 1)**
 
+- **Character sheet** (9 Dec 2026, Paul away: "just go with it"): `docs/designs/jetcar-hazards-sheet.png`, drawn by `tools/jetcar/hazards.py`. Two poses each: the dog (asleep, chasing), the cat (smug on a post, scratching), the crow (pecking a bottle's foil top, swooping), the kid (taking aim with a catapult, lobbing an egg), the gnome (fishing, innocent; then turned to watch you, with a NO MILK THANKS sign). **(to check)**
+
 ## Hyper Dairy, the rival
 
 The worst thing that can happen on your round.
@@ -109,7 +111,7 @@ The worst thing that can happen on your round.
 - Win, and you keep the customer. Lose, and he takes them. **(to check)**
 - **His look** (Paul, 9 Dec 2026: "Great"): `docs/designs/jetcar-hyper-sheet.png`, drawn by `tools/jetcar/hyper.py`. Colin's opposite: taller, big shoulders on little legs, a spray tan, a huge quiff, a cleft chin and a glowing neon visor. A purple jumpsuit with a neon zip, a lightning badge and HD on his belt. A chrome milk tank on his back, with a hose to the **Hyper Spray** on his hip. Expressions: sneer, laughing ("MILK BOY!"), furious, pasteurised. Poses: arms folded, and the Hyper Spray.
 - **(Paul writes: his lines)**
-- Mock-up: `docs/designs/jetcar-fight.png` (9 Dec 2026). Side-on like the arcade fighters, on the pavement outside the house, with the street watching: the customer at the window with a mug, the kid on the fence with popcorn, the cat, the dog barking, a crow on the lamp. Both floats parked either side. The HUD is riveted metal like the doorstep dashboard (Paul, 9 Dec 2026: keep the green phosphor and the dials): health as segmented bars on CRT screens (green for you, amber for him), gold tops for rounds won, a round clock dial, a GOLD TOP gauge, and the moves and combos on green screens. Move names land in big chrome letters. Hyper Dairy's look there is a placeholder: a purple jumpsuit with a neon green stripe, a lightning badge, a neon visor, a quiff and a chrome milk tank on his back; his float is sleek and purple with neon. **(to check)**
+- Mock-up: `docs/designs/jetcar-fight.png` (9 Dec 2026). Side-on like the arcade fighters, on the pavement outside the house, with the street watching: the customer at the window with a mug, the kid on the fence with popcorn, the cat, the dog barking, a crow on the lamp. Both floats parked either side. The HUD is riveted metal like the doorstep dashboard (Paul, 9 Dec 2026: keep the green phosphor and the dials): health as segmented bars on CRT screens (green for you, amber for him), gold tops for rounds won, a round clock dial, a GOLD TOP gauge, and the moves and combos on green screens. Move names land in big chrome letters. Redrawn with the cartoon cast (9 Dec 2026): Colin's crate swing against Hyper Dairy reeling back with milk in his face (`pose_reel` in `hyper.py`), the kid, the dog and the cat watching, and the Jetcar from its sheet. **(to check)**
 
 ## Scoring
 
@@ -138,13 +140,15 @@ Seven to start, one for each day of the week. More later.
 ## The Jetcar
 
 - An old electric milk float, with a jet engine bolted on the back. Chrome, flames, a racing stripe.
+- **Vehicle sheet** (9 Dec 2026): `docs/designs/jetcar-vehicle-sheet.png`, drawn by `tools/jetcar/vehicle.py`, in the cast's style: side, front and back, BOOST (stretched, wheels blurred, a big flame) and CRASH (tipped, a wheel off, bottles everywhere). EAT MY DUST on the back bumper. **(to check)**
 - **Upgrades** between rounds, bought with tips: bigger engine, better brakes, a crate that doesn't smash, a horn that scares cats. **(to check: a nice-to-have)**
 
 ## Characters
 
 - **You.** The milkman, with the name you typed. White coat, cap on backwards, shades, a gold chain and a gold tooth. Very fast legs, a big mouth.
   - **Character sheet** (Paul, 9 Dec 2026: "Colin is great"): `docs/designs/jetcar-colin-sheet.png`, drawn by `tools/jetcar/characters.py`. The characters are cartoons in the style of Paul's Nibble drawing: thick ink lines with round ends, flat warm colours with one highlight, a big head, about 3 heads tall. Turnaround, four expressions (smug, shouting, knackered, slipped), the doorstep and crate-swing poses, and his colours.
-- **Dave.** The dairy boss. Moustache, clipboard. Proud of the Jetcar, which he built in his shed. **(Paul writes: his lines)**
+- **Dave.** The dairy boss. Proud of the Jetcar, which he built in his shed. **(Paul writes: his lines)**
+  - **Character sheet** (Paul, 9 Dec 2026: "He's great"): `docs/designs/jetcar-dave-sheet.png`, drawn by `tools/jetcar/dave.py`. Shorter and wider than Colin, a round belly, a tweed flat cap, a walrus moustache, rosy cheeks, Cascadeville Dairy dungarees over a striped shirt, rolled sleeves, green wellies, a pencil behind his ear and a spanner in his pocket. Expressions: proud, "Where's my milk?!", worried, laughing. Poses: reading the orders, and "Built her in my shed".
 - **Hyper Dairy.** Your rival milkman (above).
 - **The customers.** A face in the window of each house, cross if you're slow, happy if you're quick.
 
@@ -171,7 +175,9 @@ The narration **(Paul writes)**:
 > THE MILK MUST GET THROUGH.
 
 - Every scene is a CRT: scanlines, a dark edge, a little flicker and grain, and a roll with static at each cut.
-- A preview video was made from the mock-up art and the theme (9 Dec 2026). It isn't the game: the game draws the opening itself, from the same SVG pictures.
+- **Colin throws bottles** (Paul, 9 Dec 2026): once the Jetcar is close and he's shouted his line, he throws three bottles out of the window, Molotov-style. You see each throw: he cocks his arm back with the bottle, flings it, reaches down for another. Each one bursts on the road behind in a splat of milk, a little fireball and smoke, with a whoosh, a smash and a boom. Then he stops, and straight away throws one last big one: a gold top, a huge fireball, a flash and the screen shaking, just before the cut to Hyper Dairy. It doesn't keep happening after that.
+- Hyper Dairy's shot uses his cartoon, arms folded, lit by his own neon.
+- A preview video was made from the mock-up art and the theme (9 Dec 2026, redone with the cartoon cast the same day). It isn't the game: the game draws the opening itself, from the same SVG pictures.
 
 ## The title screen
 
@@ -193,7 +199,7 @@ Paul, 9 Dec 2026: retro cool, not kiddy. Draft 1's flat cartoon look is out.
 - **Gritty:** cracked tarmac, faded paint, rust streaks, grime, long dawn shadows, morning mist, warm window light.
 - **The Jetcar:** a chrome milk float with a glowing jet turbine on the back, tail fins and a roof beacon.
 - **The dashboard** along the bottom: riveted metal, green CRT screens with scanlines, a LOAD dial, a clock racing to 7:00, a JET HEAT bar, the crates left on the float.
-- Mock-up: `docs/designs/jetcar-doorstep.png`. Paul, 9 Dec 2026: "looks good". The game must sort what it draws by depth (nearest last), as the mock-up does.
+- Mock-up: `docs/designs/jetcar-doorstep.png`. Paul, 9 Dec 2026: "looks good". Redrawn the same day with the cartoon cast (Colin with his basket, the hazards from their sheet) and ink outlines on the street, so the backgrounds match the characters. **(to check)** The game must sort what it draws by depth (nearest last), as the mock-up does.
 
 ## Screen and art
 

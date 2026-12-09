@@ -1196,6 +1196,15 @@ static void bar_words(ink_canvas *c, const char *text, float x, float y, float f
  * stripes and grey boxes, as on the IIgs. */
 static bool peeking;                     /* drawing a full-screen window's slid-down title bar */
 
+/* A window opening or closing (closing_start, below). */
+#define CLOSE_MS 210
+static bool closing;
+static bool opening;                     /* the other way: growing, its window hidden till done */
+static int opening_win = -1;
+static i32 closing_x, closing_y, closing_w, closing_h;
+static u64 closing_at;
+static bool hidden_opening(int i);
+
 /* A title-bar box held down: its window, which box, and whether the
  * pointer is still over it. It's shaded while held over, and acts when
  * let go over it, as on the Mac. */
@@ -1633,6 +1642,8 @@ static void paint(void)
         if (desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
             draw_inside(&windows[desktop_layer], x0, y0, x1 - x0, y1 - y0);
         for (int i = 0; i < order_count; i++) {
+            if (hidden_opening(order[i]))
+                continue;
             const struct window *w = &windows[order[i]];
             i32 ax, ay, aw, ah;
             window_area(w, &ax, &ay, &aw, &ah);
@@ -1961,6 +1972,8 @@ static int info_pressed = -1, info_press_part;   /* an info bar part pressed: th
 static void drag_window_gone(int i);
 static void update_shape(void);
 static void closing_start(const struct window *w);
+static void opening_start(int i);
+static bool hidden_opening(int i);
 
 static void remove_window(int i)
 {
@@ -1974,6 +1987,10 @@ static void remove_window(int i)
     if (box_pressed == i) box_pressed = -1;
     if (info_pressed == i) info_pressed = -1;
     if (hover_info_win == i) hover_info_win = -1;
+    if (opening_win == i) {
+        opening = closing = false;
+        opening_win = -1;
+    }
     if (w->shown >= 0) {
         damage_window(w);
         closing_start(w);                        /* a quick shrink to nothing */
@@ -2157,6 +2174,7 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         }
         front_asked = false;
         damage_window(w);
+        opening_start(i);                    /* grows from nothing first */
     } else {
         i32 x = m->x, y = m->y, wd = m->w, ht = m->h;
         if (x < 0) { wd += x; x = 0; }
@@ -2375,10 +2393,6 @@ static void peek_damage(void)
 
 /* A window closing: its frame shrinks to nothing at its middle, in
  * CLOSE_MS, as a dark rounded box with an edge. Its place in dots. */
-#define CLOSE_MS 160
-static bool closing;
-static i32 closing_x, closing_y, closing_w, closing_h;
-static u64 closing_at;
 
 static void closing_start(const struct window *w)
 {
@@ -2387,11 +2401,30 @@ static void closing_start(const struct window *w)
     if (closing)
         damage(closing_x, closing_y, closing_w, closing_h);   /* the last one, gone */
     closing = true;
+    opening = false;
+    opening_win = -1;
     closing_x = w->x;
     closing_y = w->y;
     closing_w = frame_w(w);
     closing_h = frame_h(w);
     closing_at = gs_uptime();
+}
+
+static void opening_start(int i)
+{
+    const struct window *w = &windows[i];
+    if (!desktop || w->desktop_layer || w->full_screen || w->alert)
+        return;
+    closing_start(w);
+    if (!closing)
+        return;
+    opening = true;
+    opening_win = i;
+}
+
+static bool hidden_opening(int i)
+{
+    return closing && opening && i == opening_win;
 }
 
 static void draw_closing(ink_canvas *c, float ox, float oy)
@@ -2402,6 +2435,8 @@ static void draw_closing(ink_canvas *c, float ox, float oy)
     if (k >= 1.0f)
         return;
     float e = 1.0f - k * (2.0f - k);     /* quick, then gentle */
+    if (opening)
+        e = 1.0f - (1.0f - k) * (1.0f - k);   /* growing: quick, then gentle */
     float s = (float)scale();
     float w = closing_w / s * e, h = closing_h / s * e;
     float x = (closing_x + closing_w / 2.0f) / s - w / 2 - ox;
@@ -2420,8 +2455,13 @@ static void closing_step(void)
 {
     if (!closing)
         return;
-    if (gs_uptime() - closing_at >= CLOSE_MS)
+    if (gs_uptime() - closing_at >= CLOSE_MS) {
         closing = false;
+        if (opening && opening_win >= 0 && windows[opening_win].used)
+            damage_window(&windows[opening_win]);
+        opening = false;
+        opening_win = -1;
+    }
     damage(closing_x, closing_y, closing_w, closing_h);
 }
 
@@ -3380,6 +3420,8 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
         gpu_inside(&windows[desktop_layer], desktop_layer);
     for (int k = 0; k < order_count; k++) {
         int i = order[k];
+        if (hidden_opening(i))
+            continue;
         const struct window *w = &windows[i];
         bool is_front = i == front;
         gpu_inside(w, i);

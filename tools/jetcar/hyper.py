@@ -63,6 +63,12 @@ def head(view="front", mood="sneer"):
             line("M34 34 q6 -4 10 0 q6 4 10 0", 4)
         else:
             line("M30 34 Q44 34 54 24", 4)
+        if mood == "splat":
+            P("M10 -40 Q-4 -16 14 6 Q26 16 40 4 Q54 18 66 2 Q76 -18 62 -40 Q38 -56 10 -40 Z", MILK, 4)
+            for dx, ln in ((18, 20), (38, 28), (58, 16)):
+                P(f"M{dx - 4} 4 v{ln} q4 8 8 0 v-{ln} Z", MILK, 3.5)
+            for sx, sy in ((84, -30), (90, -4), (76, -58), (96, -46)):
+                ell(sx, sy, 5, 4, MILK, 3)
         return
 
     three = view == "three"
@@ -320,6 +326,30 @@ def pose_spray(x, y, s=1.0):
     hand(120, -196, fist=True, s=1.1)
     group(10, -306, rot=-6)
     head("side", "laugh")
+    end()
+    end()
+
+
+def pose_reel(x, y, s=1.0):
+    """Hit full in the face: knocked back, arms flung, milk everywhere. Faces right."""
+    group(x, y, s)
+    tube([(-6, -112), (-24, -66), (-30, -24)], 24, PURPLE_SH)
+    trainer(-30, 0, s=.95)
+    tube([(6, -112), (30, -96), (52, -70)], 24, PURPLE)                                    # front leg kicked up
+    group(58, -64, 1, rot=-60); P("M-16 0 Q-20 -24 -8 -26 L8 -26 Q14 -14 34 -10 Q40 -4 36 0 Z", BLACK); line("M-17 -4 H37", 5, NEON); end()
+    group(0, -112, 1, rot=-16)
+    tank(-46, -150, 28, 112, label=False)
+    tube([(-4, -112), (-40, -140), (-70, -150)], 30, PURPLE_SH)                             # far arm flung back
+    colin.hand(-80, -152, ang=100, s=1.05)
+    P("M-30 -120 Q-38 -68 -26 2 Q4 10 30 2 Q58 -58 52 -104 Q36 -134 2 -134 Q-22 -132 -30 -120 Z", PURPLE)
+    line("M44 -118 Q56 -68 30 2", 5, NEON)
+    P("M-30 -12 H32 V0 H-28 Z", BLACK, 4)
+    tube([(8, -112), (36, -150), (40, -186)], 32, PURPLE)                                   # near arm thrown up
+    tube([(38, -180), (40, -190)], 33, NEON)
+    colin.hand(40, -200, ang=180, s=1.1)
+    group(6, -190, rot=-20)
+    head("side", "splat")
+    end()
     end()
     end()
 

@@ -1,0 +1,54 @@
+// Milestone 2: menus on a window's bar, their items' shortcuts, ticks and
+// greying out. Not run by make test-tinker (it waits for the person):
+// try it in GS/OS. Ctrl-Space opens the bar in text.
+import {
+    newWindow, newLabel, newCheck, newButton, newMenu, addItem, addSeparator, setMenuBar,
+    isTicked, setTicked, isEnabled, setEnabled, setText, onClick, run
+} from "Toolbox";
+
+let win = newWindow("Menus", 10, 50);
+let said = newLabel(win, 1, 2, 46, "Choose something from the menus");
+let loud = newCheck(win, 3, 2, "Loud");
+let lock = newButton(win, 5, 2, "Lock");
+
+let file = newMenu("File");
+let open = addItem(file, "Open", "O");
+addSeparator(file);
+let info = addItem(file, "About", "");
+let view = newMenu("View");
+let bold = addItem(view, "Bold", "B");
+let big = addItem(view, "Big", "G");
+setMenuBar(win, [file, view]);
+
+onClick(open, () => {
+    setText(said, "Open chosen");
+});
+onClick(info, () => {
+    return error("Menus, a Tinker test");
+});
+onClick(bold, () => {
+    setTicked(bold, !isTicked(bold));
+    setText(said, `Bold: ${isTicked(bold)}`);
+});
+onClick(lock, () => {
+    let now = !isEnabled(big);
+    setEnabled(big, now);
+    setEnabled(loud, now);
+    setText(said, `Big and Loud usable: ${isEnabled(big)}, ${isEnabled(loud)}`);
+});
+
+// No leaks: a new handler for Big 300,000 times, each seeing a new 10 KB
+// string, each replacing the one before. Only the last is kept.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+for (let i = 0; i < 300000; i++) {
+    let words = chunk + `${i % 10}`;
+    onClick(big, () => {
+        setText(said, `Big chosen (${words.bytes} bytes seen)`);
+    });
+}
+
+run();
+print(`Closed: bold ${isTicked(bold)}, big usable ${isEnabled(big)}`);

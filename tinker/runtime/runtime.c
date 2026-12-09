@@ -46,6 +46,7 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_NO_SCREEN] = "windows can't open: another program has this shell's screen (open another "
                               "shell with Ctrl-E)",
         [TK_STOP_NEEDS_DESKTOP] = "this window needs the desktop: start the program there, or with open",
+        [TK_STOP_NOT_A_SHORTCUT] = "a shortcut is one letter, A to Z, or \"\" for none",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";

@@ -127,6 +127,7 @@ enum tk_stop_why {
     TK_STOP_BELOW_ZERO,         /* a count below 0, as in s.repeat(-1) */
     TK_STOP_NO_SCREEN,          /* the Toolbox couldn't start: the shell's screen is taken */
     TK_STOP_NEEDS_DESKTOP,      /* a window placed in points (newWindowAt), run in text */
+    TK_STOP_NOT_A_SHORTCUT,     /* a menu item's shortcut isn't one letter or "" */
 };
 
 /* Where the program is: made code notes its file and line here before
