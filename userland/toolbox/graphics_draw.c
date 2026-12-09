@@ -18,8 +18,10 @@
 
 #define CW 8.0f                       /* a cell, in points */
 #define CH 16.0f
-#define X(col) ((float)(col) * CW)
-#define Y(row) ((float)(row) * CH)
+#define X(col) (ox + (float)(col) * CW)   /* a cell's place, in points */
+#define Y(row) (oy + (float)(row) * CH)
+#define W(cols) ((float)(cols) * CW)       /* a size in cells, in points */
+#define H(rows) ((float)(rows) * CH)
 
 /* The designs' colours. */
 #define BACK        INK_HEX(0x2c2c38)   /* a window's inside */
@@ -44,7 +46,9 @@ static bool on_desktop_layer;
 static ink_font *font, *mono;
 static float mono_size;                 /* so a letter is exactly a cell wide */
 static float base, mono_base;           /* the baseline, down from a cell's top */
-static int caret_row = -1, caret_col;
+static float ox, oy;                    /* where cells count from (origin) */
+static bool caret_on;
+static float caret_x, caret_y;
 static ink_colour accent = BLUE;        /* default buttons: an alert's own colour */
 
 static ink_colour colour_of(int tb, ink_colour fallback)
@@ -141,7 +145,7 @@ static void words_at(float x, float top, float width, const char *text, ink_colo
 
 static void words(float x, int row, int max, const char *text, ink_colour colour, float size)
 {
-    words_at(x, Y(row), X(max), text, colour, size);
+    words_at(x, Y(row), W(max), text, colour, size);
 }
 
 /* ---- Mono letters, each drawn once and kept as coverage ---- */
@@ -199,7 +203,8 @@ static void put_letter(int row, int col, u32 code, ink_colour colour)
     if (!cover)
         return;
     int w = cell_w(), h = cell_h();
-    int x0 = col * w, y0 = row * h;
+    float d = ink_dots(cv);
+    int x0 = (int)(ox * d + 0.5f) + col * w, y0 = (int)(oy * d + 0.5f) + row * h;
     u32 cr = (colour >> 16) & 0xff, cg = (colour >> 8) & 0xff, cb = colour & 0xff;
     for (int y = 0; y < h; y++) {
         int py = y0 + y;
@@ -300,14 +305,21 @@ static void clear(void)
     } else {
         ink_fill(cv, BACK);
     }
-    caret_row = -1;
+    caret_on = false;
     accent = BLUE;
 }
 
 static void cursor(int row, int col)
 {
-    caret_row = row;
-    caret_col = col;
+    caret_on = row >= 0;
+    caret_x = X(col);
+    caret_y = Y(row);
+}
+
+static void origin(float x, float y)
+{
+    ox = x;
+    oy = y;
 }
 
 static void no_frame(int a, int b, int c, const char *d, const char *e, int f, const char *g)
@@ -455,8 +467,8 @@ static int tab(int row, int col, int max, const char *name, bool current, bool g
     words(X(col), row, max, name, c, TEXT_SIZE);
     if (current && !greyed) {
         float w = ink_text_width(font, TEXT_SIZE, name);
-        if (w > X(max))
-            w = X(max);
+        if (w > W(max))
+            w = W(max);
         ink_round_rect(cv, X(col), Y(row) + CH - 2, w, 2, 1, BLUE);
     }
     return n;
@@ -467,7 +479,7 @@ static void bar(int row, int col, int cols, int value, int colour)
     int width = cols - 5;
     if (width < 1)
         width = 1;
-    float x = X(col), w = X(width) - 4, y = Y(row) + CH / 2 - 3;
+    float x = X(col), w = W(width) - 4, y = Y(row) + CH / 2 - 3;
     ink_round_rect(cv, x, y, w, 6, 3, CONTROL);
     if (value > 0)
         ink_round_rect(cv, x, y, w * (value > 100 ? 100 : value) / 100.0f, 6, 3,
@@ -498,7 +510,7 @@ static int button(int row, int col, int cols, const char *name, int state)
     int n = cells_of(name) + 2;
     if (n > cols)
         n = cols;
-    button_at(X(col) + 1, Y(row) + 1, X(n) - 2, CH - 2, name, state);
+    button_at(X(col) + 1, Y(row) + 1, W(n) - 2, CH - 2, name, state);
     return n;
 }
 
@@ -508,7 +520,7 @@ static void edge_tab(int row, int col, int rows, bool open)
 {
     if (rows < 1)
         rows = 1;
-    float x = X(col) - CW, y = Y(row) + 2, h = Y(rows) - 4;
+    float x = X(col) - CW, y = Y(row) + 2, h = H(rows) - 4;
     ink_round_rect(cv, x - 6, y, 2 * CW + 4, h, 5, CONTROL);
     ink_path *p = ink_new_path();
     if (!p)
@@ -561,7 +573,7 @@ static int choice(int row, int col, int cols, bool radio, bool on, const char *n
 static void popup(int row, int col, int cols, const char *name, int state)
 {
     bool greyed = state & TBP_GREYED;
-    float x = X(col) + 1, y = Y(row) + 1, w = X(cols) - 2, h = CH - 2;
+    float x = X(col) + 1, y = Y(row) + 1, w = W(cols) - 2, h = CH - 2;
     ink_round_rect(cv, x, y, w, h, 5, greyed ? CONTROL_OFF : CONTROL);
     if ((state & TBP_LIT) && !greyed)
         ring(x, y, w, h, 5, 1.4f, WHITE);
@@ -572,9 +584,9 @@ static void popup(int row, int col, int cols, const char *name, int state)
 
 static void popup_item(int row, int left, int width, const char *name, bool ticked, bool lit)
 {
-    ink_rect(cv, X(left), Y(row), X(width), CH, CONTROL);
+    ink_rect(cv, X(left), Y(row), W(width), CH, CONTROL);
     if (lit)
-        ink_round_rect(cv, X(left) + 2, Y(row), X(width) - 4, CH, 4, BLUE);
+        ink_round_rect(cv, X(left) + 2, Y(row), W(width) - 4, CH, 4, BLUE);
     if (ticked)
         tick(X(left) + 3, Y(row) + 2, 12, lit ? WHITE : TEXT);
     words(X(left + 2) + 2, row, width - 3, name, lit ? WHITE : TEXT, TEXT_SIZE);
@@ -584,7 +596,7 @@ static void popup_item(int row, int left, int width, const char *name, bool tick
  * without the keys), headings small and grey over a rule. */
 static void list_row(int row, int col, int cols, int look)
 {
-    float x = X(col), w = X(cols);
+    float x = X(col), w = W(cols);
     switch (look) {
     case TBP_ROW_CHOSEN:      ink_round_rect(cv, x, Y(row), w, CH, 4, BLUE); break;
     case TBP_ROW_CHOSEN_AWAY: ink_round_rect(cv, x, Y(row), w, CH, 4, AWAY); break;
@@ -653,7 +665,7 @@ static void grid_item_at(float x, float top, float tw, const char *name,
     bool link = (look & TBP_LINK_BADGE) != 0;
     look &= ~TBP_LINK_BADGE;
     float center = x + tw / 2;
-    float y = top + Y(TBC_TILE_ROWS - 1);
+    float y = top + H(TBC_TILE_ROWS - 1);
     bool dimmed = look == TBP_ROW_GREY || look == TBP_ROW_GREY_CHOSEN;
     if (look == TBP_ROW_TARGET) {       /* a drag would drop on it: lit behind the icon */
         ink_round_rect(cv, center - 30, y - 52, 60, 52, 8, AWAY);
@@ -693,7 +705,7 @@ static void grid_item_at(float x, float top, float tw, const char *name,
 static void grid_item(int row, int col, int cols, const char *name,
                       const struct ink_picture *icon, int look)
 {
-    grid_item_at(X(col), Y(row), X(cols), name, icon, look);
+    grid_item_at(X(col), Y(row), W(cols), name, icon, look);
 }
 
 /* ---- Text areas ---- */
@@ -704,13 +716,13 @@ static void text_area(int row, int col, int rows, int cols, int look)
 {
     area_look = look;
     if (!(look & TBP_FIELD))
-        ink_rect(cv, X(col), Y(row), X(cols), Y(rows), WELL);
+        ink_rect(cv, X(col), Y(row), W(cols), H(rows), WELL);
 }
 
 /* A field: a dark well, its edge blue while it has the keys. */
 static void field_ends(int row, int col, int cols, int look)
 {
-    float x = X(col - 1) + 2, y = Y(row), w = X(cols + 2) - 4, h = CH;
+    float x = X(col - 1) + 2, y = Y(row), w = W(cols + 2) - 4, h = CH;
     bool keys = (look & TBP_KEYS) && !(look & TBP_AREA_GREYED);
     ink_round_rect(cv, x, y, w, h, 4, keys ? BLUE : EDGE);
     ink_round_rect(cv, x + 1, y + 1, w - 2, h - 2, 3, WELL);
@@ -726,7 +738,7 @@ static void character(int row, int col, int span, u32 ch, int look)
 {
     bool keys = area_look & TBP_KEYS;
     if (look == TBP_CHAR_SELECTED)
-        ink_rect(cv, X(col), Y(row), X(span), CH, keys ? BLUE : AWAY);
+        ink_rect(cv, X(col), Y(row), W(span), CH, keys ? BLUE : AWAY);
     ink_colour c = (area_look & TBP_AREA_GREYED) ? DIM
                  : look == TBP_CHAR_SELECTED ? WHITE
                  : look == TBP_CHAR_CONTROL ? HEADING : TEXT;
@@ -771,14 +783,15 @@ void tbgd_begin(ink_canvas *c, bool desktop_layer)
 {
     cv = c;
     on_desktop_layer = desktop_layer;
-    caret_row = -1;
+    caret_on = false;
+    ox = oy = 0;
 }
 
 /* The text cursor: a thin white bar, in the front window only. */
 void tbgd_end(bool front)
 {
-    if (front && caret_row >= 0)
-        ink_rect(cv, X(caret_col), Y(caret_row) + 1, 1.5f, CH - 2, WHITE);
+    if (front && caret_on)
+        ink_rect(cv, caret_x, caret_y + 1, 1.5f, CH - 2, WHITE);
     cv = NULL;
 }
 
@@ -801,6 +814,7 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .button = button,
     .label_at = label_at,
     .button_at = button_at,
+    .origin = origin,
     .edge_tab = edge_tab,
     .choice = choice,
     .popup = popup,
@@ -879,6 +893,10 @@ static void h_button_at(float x, float y, float w, float h, const char *t, int s
 {
     mix(25); M2((i32)(x * 4), (i32)(y * 4)); M2((i32)(w * 4), (i32)(h * 4)); mix(s); mix_text(t);
 }
+static void h_origin(float x, float y)
+{
+    mix(26); M2((i32)(x * 4), (i32)(y * 4));
+}
 static void h_edge_tab(int r, int c, int rows, bool open)
 {
     mix(23); M2(r, c); M2(rows, open);
@@ -946,6 +964,7 @@ const struct tbp_drawing tbp_summing = {
     .button = h_button,
     .label_at = h_label_at,
     .button_at = h_button_at,
+    .origin = h_origin,
     .edge_tab = h_edge_tab,
     .choice = h_choice,
     .popup = h_popup,

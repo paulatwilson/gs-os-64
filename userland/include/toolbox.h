@@ -475,12 +475,34 @@ tb_window *tb_front_window(void);                      /* the one keys go to, or
  * It keeps the size it was made, with no grip, until the program gives
  * it limits with tb_set_size_limits_at; then it resizes a point at a
  * time, and on TB_EVENT_RESIZE the program reads tb_content_size_at and
- * moves its controls with tb_move_at. So far: labels and buttons. */
+ * moves its controls with tb_move_at (a text area with tb_move_text_at).
+ *
+ * Every control has the same _at call as its cell one, with a box (x, y
+ * from the inside's top left, width, height, in points) in place of its
+ * row, column and size; the rest is as the cell call's. Inside its box a
+ * control's lines and letters sit on the Toolbox's own cells (8 by 16
+ * points), counted from the box's left: one line in the middle of the
+ * box, or, for a list or text area, as many as fit, and a radio set's
+ * choices one to a line with TB_RADIO_DOWN. A field's box takes its
+ * ends. A list's column widths are in points too, each down to whole
+ * cells. A click anywhere in the box is on it. */
 tb_window *tb_new_window_at(const char *title, int width, int height, int flags);
 tb_control *tb_new_label_at(tb_window *w, int x, int y, int width, int height, const char *text);
 tb_control *tb_new_button_at(tb_window *w, int x, int y, int width, int height,
                              const char *name, int flags);
+tb_control *tb_new_tabs_at(tb_window *w, int x, int y, int width, int height, const char *names);
+tb_control *tb_new_bar_at(tb_window *w, int x, int y, int width, int height);
+tb_control *tb_new_list_at(tb_window *w, int x, int y, int width, int height,
+                           const char *headings, const int *widths);
+tb_control *tb_new_check_at(tb_window *w, int x, int y, int width, int height, const char *name);
+tb_control *tb_new_radio_at(tb_window *w, int x, int y, int width, int height,
+                            const char *names, int flags);
+tb_control *tb_new_field_at(tb_window *w, int x, int y, int width, int height, const char *text);
+tb_control *tb_new_password_field_at(tb_window *w, int x, int y, int width, int height);
+tb_control *tb_new_popup_at(tb_window *w, int x, int y, int width, int height, const char *names);
+tb_text *tb_new_text_at(tb_window *w, int x, int y, int width, int height, int flags);
 void tb_move_at(tb_control *c, int x, int y, int width, int height);
+void tb_move_text_at(tb_text *t, int x, int y, int width, int height);
 void tb_content_size_at(tb_window *w, int *width, int *height);
 /* Its smallest and largest inside, in points; a largest of 0 is the
  * screen. A smallest of 0 (as made) keeps it the size it is. */

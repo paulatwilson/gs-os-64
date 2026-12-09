@@ -489,7 +489,8 @@ static void send_text_areas(tb_window *w)
     for (tb_control *c = w->controls; c && n < WS_TEXT_AREAS_MAX; c = c->next) {
         if (c->kind != TBC_TEXT || c->hidden || c->disabled || c->at_rows <= 0 || c->at_columns <= 0)
             continue;
-        a[n++] = (struct ws_text_area){ (u16)(c->at_column * TBX_CW), (u16)(c->at_row * TBX_CH),
+        a[n++] = (struct ws_text_area){ (u16)tbx_real(c->ox + c->at_column * TBX_CELL_W),
+                                        (u16)tbx_real(c->oy + c->at_row * TBX_CELL_H),
                                         (u16)(c->at_columns * TBX_CW), (u16)(c->at_rows * TBX_CH) };
     }
     /* A terminal window is text all over (GS/Term): the I-beam over the
@@ -1177,8 +1178,8 @@ static int cells_in(const char *s)
 /* The picture (question 60): the picked rows or tiles that show, where
  * they are in the window, picked-looking and faded, and a count when
  * there are several. It's held where the press was. Worked out in
- * points; its edges stay on cells, so rows draw as they do in the
- * window, and tiles where they're put go anywhere in it. */
+ * points; each row and tile is drawn from where it shows in the window,
+ * so it looks as it does there. */
 #define DRAG_SHOWN 64                   /* rows or tiles drawn, at most */
 #define FADE 0xb0                       /* how much shows, of 255 */
 static int down_to(int v, int size)     /* to a whole cell, below or left */
@@ -1211,8 +1212,8 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
             for (int dx = 0; dx < tiles && k < DRAG_SHOWN; dx++) {
                 int n = l->top + dy * tiles + dx;
                 if (n < l->count && tb_list_picked(l, n))
-                    it[k++] = (struct shown){ n, (l->at_column + dx * TBC_TILE_COLUMNS) * 8,
-                                               (l->at_row + dy * TBC_TILE_ROWS) * 16, TBC_TILE_W };
+                    it[k++] = (struct shown){ n, l->ox + (l->at_column + dx * TBC_TILE_COLUMNS) * 8,
+                                               l->oy + (l->at_row + dy * TBC_TILE_ROWS) * 16, TBC_TILE_W };
             }
     } else {
         int first = l->at_row + (l->headings ? 1 : 0);
@@ -1227,7 +1228,7 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
             int cols = 1 + (l->icons ? 2 : 0) + cells_in(name) + 2;
             if (cols > l->at_columns)
                 cols = l->at_columns;
-            it[k++] = (struct shown){ n, l->at_column * 8, (first + i) * 16, cols * 8 };
+            it[k++] = (struct shown){ n, l->ox + l->at_column * 8, l->oy + (first + i) * 16, cols * 8 };
         }
     }
     /* The count's badge: at the top right of the first row's pill or
@@ -1286,10 +1287,12 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
         if (tiles) {
             dr->grid_item_at((float)x, (float)y, (float)it[i].w, name, item->icon, TBP_ROW_CHOSEN);
         } else {
-            int row = y / 16, col = x / 8, cols = it[i].w / 8;
-            dr->list_row(row, col, cols, TBP_ROW_CHOSEN);
-            int used = l->icons ? dr->list_icon(row, col + 1, item->icon, TBP_ROW_CHOSEN) : 0;
-            dr->list_cell(row, col + 1 + used, cols - 2 - used, name, 0, TBP_ROW_CHOSEN);
+            int cols = it[i].w / 8;
+            dr->origin((float)x, (float)y);  /* the row's cells count from where it shows */
+            dr->list_row(0, 0, cols, TBP_ROW_CHOSEN);
+            int used = l->icons ? dr->list_icon(0, 1, item->icon, TBP_ROW_CHOSEN) : 0;
+            dr->list_cell(0, 1 + used, cols - 2 - used, name, 0, TBP_ROW_CHOSEN);
+            dr->origin(0, 0);
         }
     }
     for (u32 i = 0; i < pw * ph; i++) {  /* faded: premultiplied, so every part */

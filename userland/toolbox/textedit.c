@@ -1330,19 +1330,21 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
 
 /* ---- Making one, and the calls programs use ---- */
 
-tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, int flags)
+/* A new text area on a control just made (NULL: none), or NULL with the
+ * control taken away if there's no memory. */
+static tb_text *text_on(tb_control *c, int flags)
 {
-    tb_text *t = calloc(1, sizeof(*t));
-    if (!t)
+    if (!c)
         return NULL;
-    t->cap = 4096;
-    t->buf = malloc(t->cap);
-    tb_control *c = t->buf ? tbc_new(w, TBC_TEXT, row, column, rows, columns) : NULL;
-    if (!c) {
-        free(t->buf);
+    tb_text *t = calloc(1, sizeof(*t));
+    char *buf = t ? malloc(4096) : NULL;
+    if (!buf) {
         free(t);
+        tb_dispose_control(c);
         return NULL;
     }
+    t->cap = 4096;
+    t->buf = buf;
     c->te = t;
     t->control = c;
     t->gap_end = t->cap;
@@ -1352,6 +1354,25 @@ tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, i
     t->tab_width = 4;
     update_info(t);
     return t;
+}
+
+tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, int flags)
+{
+    return text_on(tbc_new(w, TBC_TEXT, row, column, rows, columns), flags);
+}
+
+tb_text *tb_new_text_at(tb_window *w, int x, int y, int width, int height, int flags)
+{
+    tb_text *t = text_on(tbc_new_at(w, TBC_TEXT), flags);
+    if (t)
+        tb_move_at(t->control, x, y, width, height);
+    return t;
+}
+
+void tb_move_text_at(tb_text *t, int x, int y, int width, int height)
+{
+    if (t)
+        tb_move_at(t->control, x, y, width, height);
 }
 
 void tbt_free(tb_text *t)

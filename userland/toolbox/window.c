@@ -1044,6 +1044,57 @@ static int cell_of(int v, int size)
     return v >= 0 ? v / size : -((size - 1 - v) / size);
 }
 
+void tbw_cell_from(const tb_control *c, int row, int col, int x, int y, int *r, int *k)
+{
+    if (c->window && c->window->points) {
+        *r = cell_of(y - c->oy, TBX_CELL_H);
+        *k = cell_of(x - c->ox, TBX_CELL_W);
+    } else {
+        *r = row;
+        *k = col;
+    }
+}
+
+/* Whether a point is on a control: a cell window's by the cells it was
+ * painted in, a points window's by its box. */
+static bool on_control(const tb_control *c, int row, int col, int x, int y)
+{
+    if (c->window && c->window->points)
+        return x >= c->x && x < c->x + c->width && y >= c->y && y < c->y + c->height;
+    return c->at_rows > 0 && c->at_columns > 0 &&
+           row >= c->at_row && row < c->at_row + c->at_rows &&
+           col >= c->at_column && col < c->at_column + c->at_columns;
+}
+
+/* The cell within a control a point on it is in; a point in a points
+ * control's box but past its cells counts as the nearest. */
+static void cell_within(const tb_control *c, int row, int col, int x, int y, int *dr, int *dc)
+{
+    tbw_cell_from(c, row, col, x, y, dr, dc);
+    *dr -= c->at_row;
+    *dc -= c->at_column;
+    if (*dr >= c->at_rows) *dr = c->at_rows - 1;
+    if (*dc >= c->at_columns) *dc = c->at_columns - 1;
+    if (*dr < 0) *dr = 0;
+    if (*dc < 0) *dc = 0;
+}
+
+/* Whether a point is in the right half of its cell, counted from a
+ * control's origin: a text click there goes after the letter. */
+static bool right_half(const tb_control *c, int x)
+{
+    int v = x - c->ox;
+    return v - cell_of(v, TBX_CELL_W) * TBX_CELL_W >= TBX_CELL_W / 2;
+}
+
+/* A point's cell in a text area, counted from its first (its row and
+ * column may be outside it, as when selecting past its edge). */
+static void text_cell(const tb_control *c, int x, int y, int *r, int *k)
+{
+    *r = cell_of(y - c->oy, TBX_CELL_H) - c->at_row;
+    *k = cell_of(x - c->ox, TBX_CELL_W) - c->at_column;
+}
+
 int tbw_moved(int x, int y, tb_event *e)
 {
     if (hold.text) {                        /* selecting text: the selection follows */
@@ -1052,8 +1103,9 @@ int tbw_moved(int x, int y, tb_event *e)
             hold.text = NULL;
             return 0;
         }
-        int col = cell_of(x, 8);
-        tbt_drag(c->te, cell_of(y, 16) - c->at_row, col - c->at_column, x - col * 8 >= 4);
+        int r, k;
+        text_cell(c, x, y, &r, &k);
+        tbt_drag(c->te, r, k, right_half(c, x));
         hold.tx = x;
         hold.ty = y;
         hold.tick = gs_uptime() + 50;
@@ -1084,7 +1136,8 @@ static bool past_edge(void)
         hold.text = NULL;
         return false;
     }
-    int r = cell_of(hold.ty, 16) - c->at_row, col = cell_of(hold.tx, 8) - c->at_column;
+    int r, col;
+    text_cell(c, hold.tx, hold.ty, &r, &col);
     return r < 0 || r >= c->at_rows || col < 0 || col >= c->at_columns;
 }
 
@@ -1101,8 +1154,9 @@ bool tbw_scroll_tick(void)
     if (!past_edge() || gs_uptime() < hold.tick)
         return false;
     tb_control *c = hold.text;
-    int col = cell_of(hold.tx, 8);
-    tbt_drag(c->te, cell_of(hold.ty, 16) - c->at_row, col - c->at_column, hold.tx - col * 8 >= 4);
+    int r, k;
+    text_cell(c, hold.tx, hold.ty, &r, &k);
+    tbt_drag(c->te, r, k, right_half(c, hold.tx));
     hold.tick = gs_uptime() + 50;
     return true;
 }
@@ -1305,7 +1359,7 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
     case TBC_TEXT:
         if (tbc_takes_keys(c))
             c->window->focus = c;            /* not tb_focus: a field's would pick all of it */
-        tbt_click(c->te, dr, dc, hold.mods, hold.x - (hold.x / 8) * 8 >= 4);
+        tbt_click(c->te, dr, dc, hold.mods, right_half(c, hold.x));
         hold.text = c;                       /* dragging from here selects */
         return 1;
     default:
@@ -1324,15 +1378,14 @@ int tbw_click(tb_window *w, int row, int col, int x, int y, bool focus_only, tb_
     for (tb_control *c = w->controls; c; c = c->next) {
         if (c->hidden || c->disabled || c->kind == TBC_LABEL || c->kind == TBC_BAR)
             continue;
-        bool on = w->points
-            ? x >= c->x && x < c->x + c->width && y >= c->y && y < c->y + c->height
-            : c->at_rows > 0 && c->at_columns > 0 &&
-              row >= c->at_row && row < c->at_row + c->at_rows &&
-              col >= c->at_column && col < c->at_column + c->at_columns;
-        if (on)
+        if (on_control(c, row, col, x, y))
             hit = c;
     }
-    return hit ? click_control(hit, row - hit->at_row, col - hit->at_column, focus_only, e) : 0;
+    if (!hit)
+        return 0;
+    int dr, dc;
+    cell_within(hit, row, col, x, y, &dr, &dc);
+    return click_control(hit, dr, dc, focus_only, e);
 }
 
 /* ---- Labels: their text can be picked and copied (pick.c) ---- */
@@ -1426,11 +1479,9 @@ bool tbw_text_menu(tb_window *w, int row, int col, int x, int y)
         return false;
     tb_control *hit = NULL;
     for (tb_control *c = w->controls; c; c = c->next) {
-        if (c->hidden || c->disabled || c->at_rows <= 0 || c->at_columns <= 0 ||
-            c->kind == TBC_LABEL || c->kind == TBC_BAR)
+        if (c->hidden || c->disabled || c->kind == TBC_LABEL || c->kind == TBC_BAR)
             continue;
-        if (row >= c->at_row && row < c->at_row + c->at_rows &&
-            col >= c->at_column && col < c->at_column + c->at_columns)
+        if (on_control(c, row, col, x, y))
             hit = c;
     }
     if (!hit || hit->kind != TBC_TEXT || !hit->te)
@@ -1438,7 +1489,9 @@ bool tbw_text_menu(tb_window *w, int row, int col, int x, int y)
     if (tbc_takes_keys(hit))
         w->focus = hit;
     tb_text *t = hit->te;
-    tbt_right_click(t, row - hit->at_row, col - hit->at_column, x - (x / 8) * 8 >= 4);
+    int dr, dc;
+    cell_within(hit, row, col, x, y, &dr, &dc);
+    tbt_right_click(t, dr, dc, right_half(hit, x));
     int flags = tb_text_get_flags(t);
     bool picked = tb_text_selected(t) > 0;
     bool fixed = flags & TB_TEXT_READ_ONLY, hidden = flags & TB_TEXT_HIDDEN;
@@ -1516,16 +1569,12 @@ static void light(tb_control *c, int row)
  * now. True if something moved. */
 #define WHEEL_ROWS 3
 #define WHEEL_COLUMNS 4             /* text slides by the character, 4 a click */
-bool tbw_wheel(tb_window *w, int row, int col, int across, int down)
+bool tbw_wheel(tb_window *w, int row, int col, int x, int y, int across, int down)
 {
     tb_control *hit = NULL;
-    for (tb_control *c = w ? w->controls : NULL; c; c = c->next) {
-        if (c->hidden || c->at_rows <= 0 || c->at_columns <= 0)
-            continue;
-        if (row >= c->at_row && row < c->at_row + c->at_rows &&
-            col >= c->at_column && col < c->at_column + c->at_columns)
+    for (tb_control *c = w ? w->controls : NULL; c; c = c->next)
+        if (!c->hidden && on_control(c, row, col, x, y))
             hit = c;
-    }
     if (!hit || (!down && !across))
         return false;
     if (hit->kind == TBC_LIST) {
@@ -1544,17 +1593,15 @@ bool tbw_wheel(tb_window *w, int row, int col, int across, int down)
 tb_control *tbw_list_at(tb_window *w, int row, int col, int x, int y, int *item)
 {
     tb_control *hit = NULL;
-    for (tb_control *c = w ? w->controls : NULL; c; c = c->next) {
-        if (c->hidden || c->at_rows <= 0 || c->at_columns <= 0)
-            continue;
-        if (row >= c->at_row && row < c->at_row + c->at_rows &&
-            col >= c->at_column && col < c->at_column + c->at_columns)
+    for (tb_control *c = w ? w->controls : NULL; c; c = c->next)
+        if (!c->hidden && on_control(c, row, col, x, y))
             hit = c;
-    }
     *item = -1;
     if (!hit || hit->kind != TBC_LIST || hit->disabled)
         return NULL;
-    int r = row_at(hit, row - hit->at_row, col - hit->at_column, x, y);
+    int dr, dc;
+    cell_within(hit, row, col, x, y, &dr, &dc);
+    int r = row_at(hit, dr, dc, x, y);
     *item = r >= 0 ? r : -1;
     return hit;
 }

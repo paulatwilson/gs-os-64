@@ -196,8 +196,8 @@ and the Toolbox for windowed programs.
   View > Text Settings… open dialogs. File > Open… (^O), Save (^S) and
   Save As… use the Open and Save dialogs with the third window.
   `tbdemo FILE` opens a file in it. On the desktop a program can also
-  place a window's buttons and labels in points (`tb_new_window_at` and the
-  `_at` calls, 9 Dec 2026): such a window is desktop only.
+  place a window's controls in points (`tb_new_window_at` and an `_at`
+  call for every control, 9 Dec 2026): such a window is desktop only.
   See `docs/toolbox-spec.md`.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   Once the startup screen has finished, it starts everything in

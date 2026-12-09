@@ -30,7 +30,7 @@ bool tbc_pill_place(tb_control *c, bool big, struct tbc_pill_place *p)
     if (c->pill_rows < 1 || c->pill_cols < 1 || c->pill_total <= c->pill_shown)
         return false;
     float w = big ? PILL_BIG : PILL_WIDTH;
-    float x0 = (float)c->pill_col * 8, y0 = (float)c->pill_row * 16;
+    float x0 = (float)(c->ox + c->pill_col * 8), y0 = (float)(c->oy + c->pill_row * 16);
     p->w = w;
     p->x = x0 + (float)c->pill_cols * 8 - PILL_MARGIN - w;
     p->track_y = y0 + PILL_MARGIN;
@@ -57,7 +57,7 @@ bool tbc_xpill_place(tb_control *c, bool big, struct tbc_xpill_place *p)
     if (c->xpill_rows < 1 || c->xpill_cols < 1 || c->xpill_total <= c->xpill_shown)
         return false;
     float h = big ? PILL_BIG : PILL_WIDTH;
-    float x0 = (float)c->xpill_col * 8, y0 = (float)c->xpill_row * 16;
+    float x0 = (float)(c->ox + c->xpill_col * 8), y0 = (float)(c->oy + c->xpill_row * 16);
     p->h = h;
     p->y = y0 + (float)c->xpill_rows * 16 - PILL_MARGIN - h;
     p->track_x = x0 + PILL_MARGIN;
@@ -128,8 +128,8 @@ static bool has_xpill(tb_control *c)
 
 static struct ws_text_area xstrip(tb_control *c)
 {
-    int left = c->xpill_col * 8, bottom = (c->xpill_row + c->xpill_rows) * 16;
-    int right = (c->pill_col + c->pill_cols) * 8 - STRIP_WIDTH;
+    int left = c->ox + c->xpill_col * 8, bottom = c->oy + (c->xpill_row + c->xpill_rows) * 16;
+    int right = c->ox + (c->pill_col + c->pill_cols) * 8 - STRIP_WIDTH;
     return (struct ws_text_area){ (u16)left, (u16)(bottom - STRIP_WIDTH),
                                   (u16)(right > left ? right - left : 0), (u16)STRIP_WIDTH };
 }
@@ -140,8 +140,8 @@ int tbs_strips(tb_window *w, struct ws_text_area *out, int max)
     for (tb_control *c = w ? w->controls : NULL; c && n < max; c = c->next) {
         if (!has_pill(c))
             continue;
-        int right = (c->pill_col + c->pill_cols) * 8;
-        out[n++] = (struct ws_text_area){ (u16)(right - STRIP_WIDTH), (u16)(c->pill_row * 16),
+        int right = c->ox + (c->pill_col + c->pill_cols) * 8;
+        out[n++] = (struct ws_text_area){ (u16)(right - STRIP_WIDTH), (u16)(c->oy + c->pill_row * 16),
                                           (u16)STRIP_WIDTH, (u16)(c->pill_rows * 16) };
         if (n < max && has_xpill(c))
             out[n++] = xstrip(c);
@@ -158,7 +158,7 @@ static tb_control *strip_at(tb_window *w, int x, int y, bool *across)
     for (tb_control *c = w ? w->controls : NULL; c; c = c->next) {
         if (!has_pill(c))
             continue;
-        int right = (c->pill_col + c->pill_cols) * 8, top = c->pill_row * 16;
+        int right = c->ox + (c->pill_col + c->pill_cols) * 8, top = c->oy + c->pill_row * 16;
         if (x >= right - STRIP_WIDTH && x < right && y >= top && y < top + c->pill_rows * 16) {
             hit = c;
             *across = false;

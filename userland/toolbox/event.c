@@ -274,7 +274,7 @@ void tbe_modal_wait(u64 wait, struct tbx_input *in)
     if (tbs_input(in))                   /* the scroll pills, in dialogs too */
         in->kind = TBX_NOTHING;
     if (in->kind == TBX_WHEEL) {         /* a dialog's lists scroll as anywhere */
-        tbw_wheel(in->window, in->row, in->col, in->wheel_x, in->wheel_y);
+        tbw_wheel(in->window, in->row, in->col, in->x, in->y, in->wheel_x, in->wheel_y);
         in->kind = TBX_NOTHING;
     }
     if (in->kind == TBX_KEY && (in->key & TBX_COMMAND)) {
@@ -434,7 +434,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             return true;
         }
         if (in.kind == TBX_WHEEL) {      /* the list or text under the pointer scrolls */
-            if (tbw_wheel(in.window, in.row, in.col, in.wheel_x, in.wheel_y))
+            if (tbw_wheel(in.window, in.row, in.col, in.x, in.y, in.wheel_x, in.wheel_y))
                 needs_paint = true;
             in.kind = TBX_NOTHING;
         }
@@ -551,7 +551,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             return true;
         }
         if (in.kind == TBX_CONTEXT) {
-            if (tbc_rename_click(NULL, -1, -1, e) == 2) {   /* a right click ends a rename first */
+            if (tbc_rename_click(NULL, -1, -1, 0, 0, e) == 2) {   /* a right click ends a rename first */
                 needs_paint = true;
                 return true;
             }
@@ -582,13 +582,13 @@ static bool next_event(tb_event *e, u64 timeout_ms)
                 continue;
             }
             tbk_clear();                     /* a click anywhere else lets it go */
-            int used = tbc_rename_click(in.window, in.row, in.col, e);
+            int used = tbc_rename_click(in.window, in.row, in.col, in.x, in.y, e);
             if (used == 2) {
                 tbw_cancel_click();
                 needs_paint = true;
                 return true;
             }
-            used = focus_only ? 0 : tbc_popup_click(in.window, in.row, in.col, e);
+            used = focus_only ? 0 : tbc_popup_click(in.window, in.row, in.col, in.x, in.y, e);
             if (used == 0)
                 used = tbw_click(in.window, in.row, in.col, in.x, in.y, focus_only, e);
             else

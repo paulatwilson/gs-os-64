@@ -36,9 +36,11 @@ Paul, 9 Dec 2026: milk puns, with a "dork", a "dingus" or a "beearch" thrown in.
 
 ## The story
 
+The town is **Cascadeville** (Paul, 9 Dec 2026).
+
 Shown on the title screen. **(Paul writes)**
 
-> Sleepy Hollowbay is still in bed. The cows have been up since four. The milk must get through.
+> Sleepy Cascadeville is still in bed. The cows have been up since four. The milk must get through.
 >
 > And there's only one milkman fast enough. He drives a milk float with a jet engine bolted on the back.
 
@@ -122,7 +124,7 @@ Seven to start, one for each day of the week. More later.
 
 | Round | Where | New thing |
 |---|---|---|
-| Monday | Hollowbay village | Two houses. Learn the ropes |
+| Monday | Cascadeville village | Two houses. Learn the ropes |
 | Tuesday | The high street | Buses, and the paper boy |
 | Wednesday | Farm lanes | Tractors, cows, cow pats |
 | Thursday | The seafront | Seagulls steal bottles; wet sand |
@@ -150,17 +152,17 @@ Paul, 9 Dec 2026: an 80s action-show opening with a narrator, in the style of Kn
 
 | Bars | Seconds | What |
 |---|---|---|
-| 0-3 | 0-7 | The TV warms up: a white line opens to the **PLEASE STAND BY** card (the Hollowbay Dairy Board, a milk bottle in an atom), with static. The bass pulses alone |
-| 4-11 | 7-21 | The roll of a changing channel, then Hollowbay at dawn, the road empty, pushing in. The narration types out in a green phosphor box |
+| 0-3 | 0-7 | The TV warms up: a white line opens to the **PLEASE STAND BY** card (the Cascadeville Dairy Board, a milk bottle in an atom), with static. The bass pulses alone |
+| 4-11 | 7-21 | The roll of a changing channel, then Cascadeville at dawn, the road empty, pushing in. The narration types out in a green phosphor box |
 | 12-19 | 21-34 | The tune starts: the Jetcar comes down the road at you. *"I'm gettin' the milk delivered, bitches!"* pops up |
 | 20-23 | 34-41 | Hyper Dairy: his purple float slides in, and him in silhouette, visor glowing |
-| 24-27 | 41-48 | Flat out, shaking: **THE MILK MUST GET THROUGH.** typed big |
+| 24-27 | 41-48 | Flat out, shaking: **THE MILK MUST GET THROUGH.** typed big. Then a spray can rattles and hisses, and **BITCH!** is sprayed over it in pink, tilted, going outside the lines, with drips running down (Paul, 9 Dec 2026) |
 | 28-31 | 48-55 | A flash, an orchestra hit, and the logo slams down. The title screen stays, PRESS SPACE blinking |
 
 The narration **(Paul writes)**:
 
-> HOLLOWBAY. 5:59 AM. / THE TOWN IS ASLEEP. / THE COWS ARE NOT.
-> ONE MAN STANDS BETWEEN THIS TOWN / AND A DRY BOWL OF CORNFLAKES.
+> CASCADEVILLE. 5:59 AM. / THE TOWN IS ASLEEP. / THE COWS ARE NOT.
+> ONE MAN STANDS BETWEEN THIS TOWN / AND A DRY BOWL OF WEET-A-BRIX.
 > A LONER. A LEGEND. / LACTOSE TOLERANT.
 > HE DRIVES A MILK FLOAT / WITH A JET ENGINE ON THE BACK.
 > IN A TOWN WHERE HYPER DAIRY / MAKES THE RULES... / ...ONE MILKMAN / DELIVERS HIS OWN.
@@ -178,7 +180,7 @@ Big, loud, 80s.
 - The Jetcar roars across, flames out the back, and the logo lands with a flash and a splash of milk.
 - Press Space to start. Then Dave asks your name.
 - Along the bottom: **"For my homie Colin, from Nibble."** (Paul, 9 Dec 2026)
-- Mock-up: `docs/designs/jetcar-title.png` (9 Dec 2026): an atomic-age dawn over Hollowbay, the water tower and the dairy with its giant bottle, the Jetcar blasting down the road with a flame trail, a gold top flying off the back, JETCAR in chrome with atom rings, and THE MILK MUST GET THROUGH on a ribbon. The milkman has his head out of the driver's window (Paul: "he is YOLOing it"), one hand on the wheel, the other arm out of the window holding a bottle high, shouting his line. HYPER DAIRY SUCKS is sprayed on the water tower. The real logo would be drawn as an SVG, not typed in a font. **(to check)**
+- Mock-up: `docs/designs/jetcar-title.png` (9 Dec 2026): an atomic-age dawn over Cascadeville, the water tower and the dairy with its giant bottle, the Jetcar blasting down the road with a flame trail, a gold top flying off the back, JETCAR in chrome with atom rings, and THE MILK MUST GET THROUGH on a ribbon. The milkman has his head out of the driver's window (Paul: "he is YOLOing it"), one hand on the wheel, the other arm out of the window holding a bottle high, shouting his line. HYPER DAIRY SUCKS is sprayed on the water tower. The real logo would be drawn as an SVG, not typed in a font. **(to check)**
 
 ## The look
 
@@ -204,10 +206,10 @@ The same as Rex Rocket:
 
 Through **Music Shop**, as standard MIDI files (no note tables).
 
-- **Title theme** (built 9 Dec 2026): `disk/jetcar/music/Theme.mid`, written by `tools/jetcar/music.py` (which reuses Rex Rocket's MIDI writer). 80s chiptune in A minor, 140 BPM, 32 bars, 55 s: an octave-pumping synth bass, a square lead, a thin arpeggio, a saw harmony, gated drums and an orchestra hit when the logo lands. Its sections are timed to the opening (above). The title screen loops bars 12-27. **(to check: once heard)**
+- **Title theme** (built 9 Dec 2026): `disk/jetcar/music/Theme.mid`, written by `tools/jetcar/music.py` (which reuses Rex Rocket's MIDI writer). 80s chiptune in A minor, 140 BPM, 32 bars, 55 s: an octave-pumping synth bass, a square lead, a thin arpeggio, a saw harmony, gated drums with handclaps (Paul, 9 Dec 2026), and an orchestra hit when the logo lands. Its sections are timed to the opening (above). The title screen loops bars 12-27. **(to check: once heard)**
 - **A tune for driving**, and a tighter, bouncier one for the doorstep run.
 - **Each day** gets its own driving tune in time.
-- **Effects:** jet boost, the engine spluttering, horn, the reverse beep, bottles clinking (more bottles, more clink), a bottle smashing, slipping, a dog barking, the milk splash.
+- **Effects:** the spray can (two rattles, then the hiss) for the opening's graffiti, jet boost, the engine spluttering, horn, the reverse beep, bottles clinking (more bottles, more clink), a bottle smashing, slipping, a dog barking, the milk splash.
 
 ## Keys
 

@@ -9,8 +9,8 @@ Run from the top of the tree:
     python3 tools/jetcar/music.py
 
 80s chiptune: an octave-pumping bass, a square-wave lead, a thin arpeggio,
-gated drums and an orchestra hit when the logo lands. The song's sections
-line up with the opening (docs/jetcar-spec.md, "The opening"):
+gated drums with handclaps, and an orchestra hit when the logo lands. The
+song's sections line up with the opening (docs/jetcar-spec.md, "The opening"):
 
     bars  0-3   the TV warms up: the bass pulse alone, getting louder
     bars  4-11  the narration: bass, arpeggio and drums, no tune
@@ -24,7 +24,7 @@ import os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'rexrocket'))
 from music import (Song, write, bass, arp, pad, stabs, drum_bars, fill, end_section,
-                   KICK, SNARE, HAT, HAT_OPEN, CRASH, TOM_HI, TOM_MID, TOM_LO)
+                   KICK, SNARE, CLAP, HAT, HAT_OPEN, CRASH, TOM_HI, TOM_MID, TOM_LO)
 
 BPM = 140
 ORCH_HIT = 55
@@ -32,7 +32,8 @@ ORCH_HIT = 55
 PUMP = [(k * .25, .25, 0 if k % 2 == 0 else 12) for k in range(16)]
 UP = [0, 1, 2, 3, 4, 3, 2, 1]
 GROOVE = {KICK: 'x...x...x...x...', SNARE: '....X.......X...', HAT: 'x.x.x.x.x.x.x.x.'}
-DRIVE = {KICK: 'x...x...x...x.x.', SNARE: '....X.......X...', HAT: 'xoxoxoxoxoxoxoxo', HAT_OPEN: '..............x.'}
+CLAPS = {**GROOVE, CLAP: '....x.......x...'}
+DRIVE = {KICK: 'x...x...x...x.x.', SNARE: '....X.......X...', CLAP: '....x.......x..o', HAT: 'xoxoxoxoxoxoxoxo', HAT_OPEN: '..............x.'}
 
 VERSE = ['Am', 'F', 'G', 'Em', 'Am', 'F', 'G', 'E']
 CHORUS = ['F', 'G', 'Am', 'Am', 'F', 'G', 'E', 'E']
@@ -75,7 +76,8 @@ def theme():
     s.note('drums', s.at(0), 1, CRASH, 100)
     bass(s, 'bass', VERSE, PUMP)
     arp(s, 'arp', VERSE, UP, vel=54)
-    drum_bars(s, 8, GROOVE, vel=92)
+    drum_bars(s, 4, GROOVE, vel=92)
+    drum_bars(s, 4, CLAPS, start=4, vel=92)
     fill(s, 7, kind='toms')
     end_section(s, 8)
 
@@ -84,9 +86,10 @@ def theme():
     s.note('drums', s.at(0), 1, CRASH, 110)
     bass(s, 'bass', VERSE, PUMP)
     arp(s, 'arp', VERSE, UP, vel=48)
-    drum_bars(s, 8, GROOVE)
+    drum_bars(s, 8, CLAPS)
     s.melody('lead', TUNE, vel=100)
     fill(s, 7, kind='snare')
+    s.drums(7, {CLAP: '........x.x.xxxx'}, vel=96)
     end_section(s, 8)
 
     # 20-27: higher, with a harmony, the drums driving.
@@ -108,7 +111,8 @@ def theme():
     s.melody('lead', 'E6:.5 r:.5 E6:.5 G6:.5 A6:2 | A6:4 | A6:4', vel=110)
     bass(s, 'bass', ['Am', 'Am', 'Am'], PUMP, vel=88)
     arp(s, 'arp', ['Am', 'F', 'Am'], UP, vel=44)
-    drum_bars(s, 2, GROOVE, start=1)
+    drum_bars(s, 2, CLAPS, start=1)
+    s.note('drums', s.at(0), .25, CLAP, 120)
     stabs(s, 'hit', ['Am'], [0], vel=127, octave=1, length=2)
     s.note('drums', s.at(3), 2, CRASH, 127)
     s.note('drums', s.at(3), .25, KICK, 127)

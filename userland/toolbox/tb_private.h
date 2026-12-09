@@ -83,6 +83,10 @@ struct tbp_drawing {
      * their own, in points (a points window, tb_new_window_at). */
     void (*label_at)(float x, float y, float w, float h, const char *text, int colour, bool greyed);
     void (*button_at)(float x, float y, float w, float h, const char *name, int state);
+    /* Where the cells of the calls that follow count from, in points (a
+     * points window's control: its origin, tb_control's ox and oy); 0, 0
+     * after. Text: nothing, as its controls all count from 0, 0. */
+    void (*origin)(float x, float y);
     /* An edge tab (TB_BUTTON_EDGE): one cell wide, `rows` tall, its arrow
      * pointing left when `open`. */
     void (*edge_tab)(int row, int col, int rows, bool open);
@@ -167,6 +171,11 @@ struct tb_control {
     tb_control *next;               /* the window's controls, in order made */
     int row, column, rows, columns;
     int x, y, width, height;        /* in a points window: its box, in points */
+    /* Where its cells count from, in points in the window's surface: a
+     * cell window's control 0, 0 (its cells are the window's); a points
+     * window's control its box's left, and down so its lines sit in the
+     * middle of the box (tb_move_at). */
+    int ox, oy;
     bool hidden;
     bool disabled;                  /* greyed out (tb_enable) */
     int value;
@@ -283,6 +292,7 @@ int  tbm_key(int key, tb_event *e); /* as tbw_key */
 void tbm_end(void);                 /* tb_end: closes menus, prints warnings */
 
 tb_control *tbc_new(tb_window *w, int kind, int row, int col, int rows, int cols);
+tb_control *tbc_new_at(tb_window *w, int kind);   /* in a points window: then tb_move_at */
 tb_control *tbw_focus(tb_window *w); /* the control that gets keys, or NULL */
 tb_control *tbw_default_button(tb_window *w);  /* the one Return presses, or NULL */
 int  tbc_button_width(tb_control *c);
@@ -296,7 +306,7 @@ void tbc_paint_popup_menu(tb_window *w);
 void tbc_close_popup(void);
 bool tbc_context_choosable(int item);   /* not a separator or greyed */
 int  tbc_rename_key(tb_window *w, int key, tb_event *e);   /* as tbw_key */
-int  tbc_rename_click(tb_window *w, int row, int col, tb_event *e);  /* 2: ended, e set */
+int  tbc_rename_click(tb_window *w, int row, int col, int x, int y, tb_event *e);  /* 2: ended, e set */
 void tbc_rename_forget(tb_window *w, tb_control *c);
 tb_control *tbw_list_at(tb_window *w, int row, int col, int x, int y, int *item);
 
@@ -388,7 +398,7 @@ bool tbt_left_to(tb_text *t, u64 n);
 bool tbt_wheel_across(tb_text *t, int cells);
 /* Lists: put row (or row of icons) `n` at the top. */
 void tbc_list_top_line(tb_control *l, u64 n);
-bool tbw_wheel(tb_window *w, int row, int col, int across, int down);   /* what's under the pointer scrolls */
+bool tbw_wheel(tb_window *w, int row, int col, int x, int y, int across, int down);   /* what's under the pointer scrolls */
 
 void tbw_paint(void);               /* windows, then any alert, into the grid */
 int  tbw_key(int key, tb_event *e); /* 0 not used, 1 used, 2 used and *e filled */
@@ -604,6 +614,10 @@ void tbw_paint_one(tb_window *w);
 /* `x`, `y`: the point, in points in the surface (a points window's
  * controls are found by it). */
 int  tbw_click(tb_window *w, int row, int col, int x, int y, bool focus_only, tb_event *e);
+/* The cell a point is in, counted from a control's origin (ox, oy): a
+ * cell window's from its window's cell (`row`, `col`), a points
+ * window's from the point (`x`, `y`, in points). */
+void tbw_cell_from(const tb_control *c, int row, int col, int x, int y, int *r, int *k);
 void tbw_cancel_click(void);
 /* Drag and drop (window.c): a click's keys and point (before tbw_click),
  * the pointer moving and letting go while it's held (as tbw_key), and
@@ -628,7 +642,7 @@ void tbg_drag_answer(tb_window *w, int how);
 int  tbg_drop_count(void);
 const char *tbg_drop_file(int i, u8 id[16]);
 /* A click while a pop-up's menu is open (controls.c): 0 if none is. */
-int  tbc_popup_click(tb_window *w, int row, int col, tb_event *e);
+int  tbc_popup_click(tb_window *w, int row, int col, int x, int y, tb_event *e);
 /* Brings a window to the front without telling the window server (it
  * told us). */
 void tbw_to_front(tb_window *w);

@@ -48,31 +48,106 @@ tb_control *tbc_new(tb_window *w, int kind, int row, int col, int rows, int cols
     return c;
 }
 
-/* One placed in points, in a points window only (tb_new_window_at). */
-static tb_control *new_at(tb_window *w, int kind, int x, int y, int width, int height, const char *text)
+/* One placed in points, in a points window only (tb_new_window_at);
+ * the caller gives it its box with tb_move_at once it's set up. */
+tb_control *tbc_new_at(tb_window *w, int kind)
 {
-    if (!w || !w->points)
-        return NULL;
-    tb_control *c = add_control(w, kind);
+    return w && w->points ? add_control(w, kind) : NULL;
+}
+
+/* One with text (a name, or names "a|b"), its flags, and its box. */
+static tb_control *new_at(tb_window *w, int kind, int x, int y, int width, int height,
+                          const char *text, int flags)
+{
+    tb_control *c = tbc_new_at(w, kind);
     if (c) {
+        c->text = tbx_strdup(text ? text : "");
+        c->flags = flags;
         tb_move_at(c, x, y, width, height);
-        c->text = tbx_strdup(text);
     }
     return c;
 }
 
 tb_control *tb_new_label_at(tb_window *w, int x, int y, int width, int height, const char *text)
 {
-    return new_at(w, TBC_LABEL, x, y, width, height, text);
+    return new_at(w, TBC_LABEL, x, y, width, height, text, 0);
 }
 
 tb_control *tb_new_button_at(tb_window *w, int x, int y, int width, int height,
                              const char *name, int flags)
 {
-    tb_control *c = new_at(w, TBC_BUTTON, x, y, width, height, name);
-    if (c)
-        c->flags = flags;
-    return c;
+    return new_at(w, TBC_BUTTON, x, y, width, height, name, flags);
+}
+
+tb_control *tb_new_tabs_at(tb_window *w, int x, int y, int width, int height, const char *names)
+{
+    return new_at(w, TBC_TABS, x, y, width, height, names, 0);
+}
+
+tb_control *tb_new_bar_at(tb_window *w, int x, int y, int width, int height)
+{
+    return new_at(w, TBC_BAR, x, y, width, height, NULL, 0);
+}
+
+tb_control *tb_new_check_at(tb_window *w, int x, int y, int width, int height, const char *name)
+{
+    return new_at(w, TBC_CHECK, x, y, width, height, name, 0);
+}
+
+tb_control *tb_new_radio_at(tb_window *w, int x, int y, int width, int height,
+                            const char *names, int flags)
+{
+    return new_at(w, TBC_RADIO, x, y, width, height, names, flags);
+}
+
+tb_control *tb_new_popup_at(tb_window *w, int x, int y, int width, int height, const char *names)
+{
+    return new_at(w, TBC_POPUP, x, y, width, height, names, 0);
+}
+
+tb_control *tb_new_field_at(tb_window *w, int x, int y, int width, int height, const char *text)
+{
+    tb_text *t = tb_new_text_at(w, x, y, width, height, TB_TEXT_SINGLE_LINE);
+    if (t && text)
+        tb_text_set(t, text, strlen(text));
+    return t ? tbt_control(t) : NULL;
+}
+
+tb_control *tb_new_password_field_at(tb_window *w, int x, int y, int width, int height)
+{
+    tb_text *t = tb_new_text_at(w, x, y, width, height, TB_TEXT_SINGLE_LINE | TB_TEXT_HIDDEN);
+    return t ? tbt_control(t) : NULL;
+}
+
+/* Counts the |-separated names in `names`. */
+static int count_names(const char *names)
+{
+    int n = 1;
+    for (const char *s = names; *s; s++)
+        n += *s == '|';
+    return n;
+}
+
+/* A points control's cells, from its origin (tb_control's ox and oy):
+ * as many columns as fit its box (a field's inside its ends, a cell
+ * either side), and its lines: as many as fit for a list or text area,
+ * a radio set's choices one to a line with TB_RADIO_DOWN, otherwise
+ * one; the lines sit in the middle of the box. */
+static void cells_at(tb_control *c)
+{
+    int inset = tbc_field(c) ? 1 : 0;
+    int lines = 1;
+    if (c->kind == TBC_LIST || (c->kind == TBC_TEXT && !inset))
+        lines = c->height / TBX_CELL_H;
+    else if (c->kind == TBC_RADIO && (c->flags & TB_RADIO_DOWN))
+        lines = count_names(c->text);
+    c->row = c->column = 0;
+    c->rows = lines > 0 ? lines : 1;
+    c->columns = c->width / TBX_CELL_W - 2 * inset;
+    if (c->columns < 1)
+        c->columns = 1;
+    c->ox = c->x + inset * TBX_CELL_W;
+    c->oy = c->y + (c->height - c->rows * TBX_CELL_H) / 2;
 }
 
 void tb_move_at(tb_control *c, int x, int y, int width, int height)
@@ -83,6 +158,7 @@ void tb_move_at(tb_control *c, int x, int y, int width, int height)
     c->y = y;
     c->width = width > 0 ? width : 0;
     c->height = height > 0 ? height : 0;
+    cells_at(c);
     tbx_invalidate();
 }
 
@@ -141,15 +217,6 @@ tb_control *tb_new_tabs(tb_window *w, int row, int col, const char *names)
 tb_control *tb_new_bar(tb_window *w, int row, int col, int cols)
 {
     return tbc_new(w, TBC_BAR, row, col, 1, cols);
-}
-
-/* Counts the |-separated names in `names`. */
-static int count_names(const char *names)
-{
-    int n = 1;
-    for (const char *s = names; *s; s++)
-        n += *s == '|';
-    return n;
 }
 
 /* Copies the n-th |-separated name into out. */
@@ -429,22 +496,26 @@ void tbc_paint_popup_menu(tb_window *w)
     if (width < c->columns)
         width = c->columns;
     int rows = n < POPUP_ROWS ? n : POPUP_ROWS;
+    /* The window's edges, in cells from the pop-up's origin. */
+    int first_row = -(c->oy / TBX_CELL_H), last_row = (screen_rows * TBX_CELL_H - c->oy) / TBX_CELL_H;
+    int first_col = -(c->ox / TBX_CELL_W), last_col = (screen_cols * TBX_CELL_W - c->ox) / TBX_CELL_W;
     int top = c->at_row + 1;
-    if (top + rows > screen_rows)
+    if (top + rows > last_row)
         top = c->at_row - rows;
-    if (top < 0)
-        top = 0;
+    if (top < first_row)
+        top = first_row;
     int left = c->at_column;
-    if (left + width > screen_cols)
-        left = screen_cols - width;
-    if (left < 0)
-        left = 0;
+    if (left + width > last_col)
+        left = last_col - width;
+    if (left < first_col)
+        left = first_col;
     if (pop_pick < pop_top)
         pop_top = pop_pick;
     if (pop_pick >= pop_top + rows)
         pop_top = pop_pick - rows + 1;
 
     tbp->cursor(-1, 0);
+    tbp->origin((float)c->ox, (float)c->oy);
     pop_at_top = top;
     pop_at_left = left;
     pop_at_rows = rows;
@@ -459,17 +530,20 @@ void tbc_paint_popup_menu(tb_window *w)
         tbp->more(top, left + width - 1, false, true);
     if (pop_top + rows < n)
         tbp->more(top + rows - 1, left + width - 1, true, true);
+    tbp->origin(0, 0);
 }
 
 /* Graphics: a click while a pop-up's menu is open picks the row clicked,
  * or anywhere else closes it. */
-int tbc_popup_click(tb_window *w, int row, int col, tb_event *e)
+int tbc_popup_click(tb_window *w, int row, int col, int x, int y, tb_event *e)
 {
     if (!pop)
         return 0;
     tb_control *c = pop;
     pop = NULL;
     tbx_invalidate();
+    if (c->window == w)
+        tbw_cell_from(c, row, col, x, y, &row, &col);
     if (c->window != w || row < pop_at_top || row >= pop_at_top + pop_at_rows ||
         col < pop_at_left || col >= pop_at_left + pop_at_width)
         return 1;                        /* closed */
@@ -521,26 +595,41 @@ tb_control *tb_get_focus(tb_window *w)
     return w ? tbw_focus(w) : NULL;
 }
 
-tb_control *tb_new_list(tb_window *w, int row, int col, int rows, int cols,
-                        const char *headings, const int *widths)
+/* A new list's headings and columns: as many as there are widths
+ * before the closing 0, each `unit` to a cell (1: cells; a points list's
+ * are in points, down to whole cells). */
+static tb_control *set_up_list(tb_control *c, const char *headings, const int *widths, int unit)
 {
-    tb_control *c = tbc_new(w, TBC_LIST, row, col, rows, cols);
     if (!c)
         return NULL;
     if (headings)
         c->headings = tbx_strdup(headings);
     c->sort_column = -1;
     c->target = -1;
-    /* As many columns as there are widths before the closing 0. */
     c->ncolumns = 1;
     if (widths) {
         int n = 0;
         while (n < 7 && widths[n] > 0)
             n++;
         for (int i = 0; i < n; i++)
-            c->widths[i] = widths[i];
+            c->widths[i] = widths[i] / unit;
         c->ncolumns = n + 1;
     }
+    return c;
+}
+
+tb_control *tb_new_list(tb_window *w, int row, int col, int rows, int cols,
+                        const char *headings, const int *widths)
+{
+    return set_up_list(tbc_new(w, TBC_LIST, row, col, rows, cols), headings, widths, 1);
+}
+
+tb_control *tb_new_list_at(tb_window *w, int x, int y, int width, int height,
+                           const char *headings, const int *widths)
+{
+    tb_control *c = set_up_list(tbc_new_at(w, TBC_LIST), headings, widths, TBX_CELL_W);
+    if (c)
+        tb_move_at(c, x, y, width, height);
     return c;
 }
 
@@ -889,8 +978,8 @@ bool tbc_free_places(const tb_control *l)
 static void list_area(const tb_control *l, int *x0, int *y0, int *w, int *h)
 {
     if (l->at_rows > 0 && l->at_columns > 0) {
-        *x0 = l->at_column * 8;
-        *y0 = l->at_row * 16;
+        *x0 = l->ox + l->at_column * 8;
+        *y0 = l->oy + l->at_row * 16;
         *w = l->at_columns * 8;
         *h = l->at_rows * 16;
         return;
@@ -898,8 +987,8 @@ static void list_area(const tb_control *l, int *x0, int *y0, int *w, int *h)
     int rows = 0, cols = 0;
     if (l->window)
         tb_content_size(l->window, &rows, &cols);
-    *x0 = l->column * 8;
-    *y0 = l->row * 16;
+    *x0 = l->ox + l->column * 8;
+    *y0 = l->oy + l->row * 16;
     *w = (l->columns > 0 ? l->columns : cols - l->column) * 8;
     *h = (l->rows > 0 ? l->rows : rows - l->row) * 16;
 }
@@ -1069,6 +1158,18 @@ bool tb_list_renaming(void)
     return renaming.field != NULL;
 }
 
+/* A field over a list, at its cells `r`, `c` (from its origin), `cols`
+ * wide with its ends: in a points window placed in points; in a cell
+ * window in the window's cells, where it's painted less where it was
+ * put being the window's top and left margins. */
+static tb_control *field_over(tb_control *l, int r, int c, int cols, const char *name)
+{
+    if (l->window->points)
+        return tb_new_field_at(l->window, l->ox + c * TBX_CELL_W, l->oy + r * TBX_CELL_H,
+                               cols * TBX_CELL_W, TBX_CELL_H, name);
+    return tb_new_field(l->window, r - (l->at_row - l->row), c - (l->at_column - l->column), cols, name);
+}
+
 bool tb_list_rename(tb_control *l, int row)
 {
     if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count || renaming.field)
@@ -1078,8 +1179,8 @@ bool tb_list_rename(tb_control *l, int row)
     if (tiles > 0 && l->free_places) {   /* under the icon, wherever it is */
         int x, y;
         tbc_tile_at(l, row, &x, &y);
-        r = (y + (TBC_TILE_ROWS - 1) * 16 + 8) / 16;
-        c = (x + 4) / 8;
+        r = (y - l->oy + (TBC_TILE_ROWS - 1) * 16 + 8) / 16;
+        c = (x - l->ox + 4) / 8;
         cols = TBC_TILE_COLUMNS;
     } else if (tiles > 0) {              /* under the icon, across its tile */
         int n = row - l->top;
@@ -1102,8 +1203,6 @@ bool tb_list_rename(tb_control *l, int row)
         if (cols < 8)
             cols = 8;
     }
-    int mr = l->at_row - l->row;         /* where it's painted, less where it was put: */
-    int mc = l->at_column - l->column;   /* the window's top and left margins */
     char name[256];
     cell_text(l->items[row].text, 0, name, sizeof(name));
     if (tiles > 0) {                     /* wide enough for the name, centred on the tile */
@@ -1119,7 +1218,7 @@ bool tb_list_rename(tb_control *l, int row)
         if (c < l->at_column)
             c = l->at_column;
     }
-    tb_control *f = tb_new_field(l->window, r - mr, c - mc, cols, name);
+    tb_control *f = field_over(l, r, c, cols, name);
     if (!f)
         return false;
     renaming.list = l;
@@ -1165,11 +1264,13 @@ int tbc_rename_key(tb_window *w, int key, tb_event *e)
     return 0;
 }
 
-int tbc_rename_click(tb_window *w, int row, int col, tb_event *e)
+int tbc_rename_click(tb_window *w, int row, int col, int x, int y, tb_event *e)
 {
     tb_control *f = renaming.field;
     if (!f)
         return 0;
+    if (f->window == w)
+        tbw_cell_from(f, row, col, x, y, &row, &col);
     if (f->window == w && row >= f->at_row && row < f->at_row + f->at_rows &&
         col >= f->at_column - 1 && col < f->at_column + f->at_columns + 1)
         return 0;                        /* in the field: placing the caret */
@@ -1778,6 +1879,11 @@ void tbc_paint_at(tb_control *c)
     case TBC_BUTTON:
         tbp->button_at(x, y, w, h, c->text ? c->text : "",
                        state_of(c, has_keys(c)) | (tbw_default_button(c->window) == c ? TBP_DEFAULT : 0));
+        break;
+    default:                                 /* the rest in its cells, from its origin */
+        tbp->origin((float)c->ox, (float)c->oy);
+        tbc_paint(c, 0, 0, c->rows, c->columns);
+        tbp->origin(0, 0);
         break;
     }
 }
