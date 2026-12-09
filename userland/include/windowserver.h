@@ -253,15 +253,10 @@ struct ws_show {
  * (the Toolbox: 8 by 16) gives its cell as the step and the room round
  * the cells as `base`; a window with none gives a step of 1.
  *
- * Zooming (questions 13, 42, 47 to 51): only a window that can be
- * resized has a zoom box. It switches between your size and the zoomed
- * size: `zoom_w` by `zoom_h` (0: the screen below the menu bar), snapped
- * and kept within the limits like any size. The window grows from where
- * it is, sliding back on to the screen if it must; zooming back returns
- * your size and place. Dragging the grip ends the zoom; moving doesn't.
- * A window not zoomed but already at its zoomed size zooms to the
- * screen instead. The program is told with WS_RESIZED, as for the grip;
- * WINDOWSERVER_ZOOM (gs_window_zoom) does what the zoom box does.
+ * Zoom: the green box or WINDOWSERVER_ZOOM hides the window in the
+ * desktop dock. Selecting its dock icon restores it. Full Screen remains
+ * the separate blue-box toggle described below.
+ * The program's size and place stay as they were while hidden.
  * Home/Settings/Windows.ini keeps each program's place and size
  * (`GS Edit = 420, 300, 100, 40`: points, then steps), your size if it
  * was zoomed; its first window reopens at that size once its rules come.

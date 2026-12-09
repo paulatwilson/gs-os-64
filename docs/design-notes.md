@@ -317,6 +317,40 @@ Windows keep the GS/OS parts, drawn flat and dark.
 - Auto-hide: title and info bar slide away when the mouse leaves the top; a thin rainbow strip stays as a handle
 - Scroll bar: slim pill over the content, no arrows
 - Resize grip in the bottom-right corner
+- Other title bar styles, controls and pointers: see Appearance styles
+
+## Appearance styles
+
+Paul's choices, 9 Dec 2026. Designs: https://claude.ai/artifact/EcLP5oKK2oXNLmtMPYf8EU (boards A to H). Each person picks in System Settings > Appearance. Not built yet.
+
+**Title bars** (four, picked apart from the controls)
+
+- **Retro:** the window as it is now: rainbow pinstripes, the title in a gap, and the red, blue and green boxes
+- **Soft:** a plain bar with no stripes; the same three boxes with rounder corners, a coloured ring and a pale tint inside
+- **Keys:** little grey keycaps with a hard edge underneath; the symbol carries the colour
+- **Bare:** no box round them; the symbol is the button
+- Every style keeps the same symbols: close is an empty box (never an X), full screen a filled box, zoom a box with a smaller box in its corner. Close on the left, full screen and zoom on the right
+
+**Controls** (six styles, for buttons, tick boxes, radio buttons, fields, sliders, bars and switches)
+
+- **Phosphor:** hairlines, mono type, one glowing accent; a block cursor in fields, segmented bars
+- **Keycap:** controls as low keys with a hard bottom edge; inset wells for fields and bars; a lamp on the chosen option
+- **Pinstripe:** the retro set, shown with the Retro title bar: cream outlines, an offset edge on buttons, a ringed default button, pinstriped bars. Ticks are filled squares, not X's
+- **Needle** (analogue): ring and tint like the title boxes; a needle meter, a knob, switches as stretched boxes
+- **Console** (analogue): from Keycap; a fader, a balance knob, flip switches with lamps, an LED level ladder
+- **Instrument** (analogue): an arc dial, a turn selector, rocker switches, a tape gauge with a pointer
+- Each style has one accent, from the six rainbow colours
+- The pairings on the boards (Phosphor with Bare, Keycap and Console with Keys, Needle and Instrument with Soft, Pinstripe with Retro) are only examples
+- Suggestion, not decided: the Toolbox draws every control through one theme table; build two styles first and add the rest once the table has proved itself
+
+**Pointers** (a set for each title bar style: arrow, I-beam, hand and wait)
+
+- **Retro:** black with a white edge, sharp corners, as now
+- **Soft:** pale and rounded, with a blue edge
+- **Keys:** pale grey with a darker grey edge underneath; no black
+- **Bare:** slim and light: a small arrow, a thin I-beam
+- **Wait, our own stopwatch:** a square wristwatch whose face is one of the title bar boxes, with a strap above and below and two hands. While waiting the hands turn and the ring steps through the six rainbow colours. Bare's has no strap
+- To check: whether the pointer set follows the title bar style or is picked on its own
 
 ## Sound
 
@@ -674,6 +708,7 @@ Programs never touch hardware or the disk directly: they ask the kernel through 
 - **Windows placed in points** (9 Dec 2026, toolbox-spec): `tb_new_window_at` and the `_at` calls, desktop only, with no flag: a separate call says what it does. A window is all points or all cells, never mixed. Underneath, every window's surface is measured in the Toolbox's own points, so cell windows and points windows share one path to the window server. Every control has an `_at` call (all eleven, 9 Dec 2026); inside its box a control's lines and letters sit on the Toolbox's cells, counted from its own origin, so both kinds of window paint and find controls with the same code.
 - **A choice of types made in C** (9 Dec 2026): `Button | Label` is a pointer C made underneath, as each is, so one `moveAt` takes either; the same rule that makes a choice of texts a string.
 - **Programs that stop** (9 Dec 2026, system-log-spec): a crash, or `gs_give_up(reason)`, is one path in the kernel: a `!!` line and a kept report. logkeeper saves it as a Crash Log; login starts `System/stopnote` to name it in a Stop alert when it was opened on the desktop, with Show Report for admins.
+- **No memory left always stops** (9 Dec 2026, milestone 3): a library running out of memory (Ink, GS/OS calls) stops the Tinker program as its own running out does, never coming back as an error it could pass over: Ink gives one reason for it (`ink_out_of_memory`), and GS/OS errors become values through `tk_rt_gs_error`, which stops on `GS_ERR_NO_MEMORY`.
 - **One way to stop** (9 Dec 2026): `tk_rt_stopped` gives the screen back first if something has it (`tk_rt_before_stop`: the Toolbox, while a Tinker program's windows are open), so a stop is always seen, then logs and exits.
 - **Every Tinker program is linked with the same libraries** (`tinker/libraries.h`: crt0, libtinker, libtb, libink, libfoundry, libgs, all in `tinker`'s package); the linker keeps only what a program reaches, so text programs carry none of the Toolbox.
 - **Two results from C** come back in x0 and x1, the ARM64 C rule for a 16-byte struct (`struct tk_two`), exactly as a Tinker function gives back two, so `readFile(...)` and `int("42")` are ordinary calls.

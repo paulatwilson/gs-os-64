@@ -467,6 +467,7 @@ struct window {
     /* Full-screen (windowserver.h, ws_full_screen): its place and size
      * before, to go back to. */
     bool full_screen;
+    bool minimized;                     /* Zoom hides it in the desktop dock */
     bool peek_copy;                      /* peek_frame's copy of the front window */
     i32  full_x, full_y;
     u32  full_w, full_h;
@@ -489,6 +490,7 @@ static ink_font *font;
 static struct window windows[MAX_WINDOWS];
 static int order[MAX_WINDOWS], order_count;   /* shown windows, back to front */
 static int front = -1;                   /* the window keys go to */
+static bool dock_visible;
 static int desktop_layer = -1;           /* outside the ordinary window stack */
 static i32 cascade_x, cascade_y;         /* points */
 
@@ -1582,6 +1584,7 @@ static void draw_grip(ink_canvas *c, const struct window *w, float ox, float oy)
 
 static void draw_drag(i32 rx0, i32 ry0, i32 rx1, i32 ry1);
 static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn);
+static void draw_dock(ink_canvas *c, float ox, float oy);
 
 /* Draw everything in the damaged area again, and show it. */
 static void paint(void)
@@ -1642,7 +1645,7 @@ static void paint(void)
         if (desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
             draw_inside(&windows[desktop_layer], x0, y0, x1 - x0, y1 - y0);
         for (int i = 0; i < order_count; i++) {
-            if (hidden_opening(order[i]))
+            if (hidden_opening(order[i]) || windows[order[i]].minimized)
                 continue;
             const struct window *w = &windows[order[i]];
             i32 ax, ay, aw, ah;
@@ -1664,6 +1667,7 @@ static void paint(void)
         if (!bar_hidden())
             draw_bar(&c, ox, oy, (float)screen.width / s);
         draw_open(&c, ox, oy);
+        draw_dock(&c, ox, oy);
         draw_drag(x0, y0, x1, y1);
     }
     drawn = gs_uptime();
@@ -1730,6 +1734,10 @@ static bool front_asked;
 
 static void set_front(int i)
 {
+    if (i >= 0 && windows[i].minimized) {
+        windows[i].minimized = false;
+        damage(0, 0, (i32)screen.width, (i32)screen.height);
+    }
     if (front == i) {
         if (i >= 0 && front_asked)           /* answer every asking (question 116) */
             tell(&windows[i], WS_FRONT, WS_FRONT_ASKED, 0, 0, NULL, 0);
@@ -2544,6 +2552,8 @@ static int window_at(i32 x, i32 y, int *part)
     }
     for (int k = order_count - 1; k >= 0; k--) {
         const struct window *w = &windows[order[k]];
+        if (w->minimized)
+            continue;
         if (x < w->x || y < w->y || x >= w->x + frame_w(w) || y >= w->y + frame_h(w))
             continue;
         i32 s = scale();
@@ -2638,31 +2648,64 @@ static void move_and_size(struct window *w, i32 x, i32 y, u32 nw, u32 nh)
     damage_window(w);
 }
 
-/* The zoom box, or the Window menu's Zoom (questions 13, 47 to 51). */
+/* The green Zoom box or Window menu item hides this window in the dock. */
 static void zoom(struct window *w)
 {
-    if (!resizable(w) || w->modal || w->alert || w->full_screen)
+    if (!w || w->modal || w->alert || w->full_screen || w->desktop_layer)
         return;
-    if (w->zoomed) {                     /* back to your size and place */
-        w->zoomed = false;
-        move_and_size(w, w->your_x, w->your_y, w->your_w, w->your_h);
-    } else {
-        i32 s = scale();
-        u32 nw, nh;
-        snap(w, w->rules.zoom_w ? (i32)w->rules.zoom_w * s : (i32)screen.width,
-             w->rules.zoom_h ? (i32)w->rules.zoom_h * s : (i32)screen.height, &nw, &nh, true);
-        if (nw == w->w && nh == w->h)    /* already there: the screen instead (question 51) */
-            snap(w, (i32)screen.width, (i32)screen.height, &nw, &nh, true);
-        if (nw == w->w && nh == w->h)
-            return;                      /* it can't be any bigger */
-        w->your_x = w->x;
-        w->your_y = w->y;
-        w->your_w = w->w;
-        w->your_h = w->h;
-        w->zoomed = true;
-        move_and_size(w, w->x, w->y, nw, nh);   /* grows from where it is (question 48) */
+    damage_window(w);
+    w->minimized = true;
+    if (front >= 0 && &windows[front] == w) {
+        tell(w, WS_BACK, 0, 0, 0, NULL, 0);
+        front = -1;
+        for (int k = order_count - 1; k >= 0; k--)
+            if (windows[order[k]].used && !windows[order[k]].minimized && !windows[order[k]].desktop_layer) {
+                set_front(order[k]);
+                break;
+            }
     }
-    remember(w);                         /* your size, even while zoomed (question 50) */
+    damage(0, 0, (i32)screen.width, (i32)screen.height);
+}
+
+static int dock_window_at(i32 x, i32 y)
+{
+    if (!dock_visible || y < (i32)screen.height - pts(68)) return -1;
+    int count = 0;
+    for (int k = 0; k < order_count; k++)
+        if (windows[order[k]].used && !windows[order[k]].desktop_layer && !windows[order[k]].alert) count++;
+    if (!count) return -1;
+    int size = pts(48), gap = pts(10), width = count * size + (count - 1) * gap;
+    int left = ((i32)screen.width - width) / 2, n = 0;
+    for (int k = 0; k < order_count; k++) {
+        int i = order[k];
+        if (!windows[i].used || windows[i].desktop_layer || windows[i].alert) continue;
+        int ix = left + n++ * (size + gap);
+        if (x >= ix && x < ix + size && y >= (i32)screen.height - pts(62) && y < (i32)screen.height - pts(14)) return i;
+    }
+    return -1;
+}
+
+static void draw_dock(ink_canvas *c, float ox, float oy)
+{
+    if (!dock_visible) return;
+    int count = 0;
+    for (int k = 0; k < order_count; k++)
+        if (windows[order[k]].used && !windows[order[k]].desktop_layer && !windows[order[k]].alert) count++;
+    if (!count) return;
+    float size = 48, gap = 10, width = count * size + (count - 1) * gap;
+    float sw = (float)screen.width / scale(), sh = (float)screen.height / scale();
+    float left = (sw - width) / 2, top = sh - 62;
+    ink_round_rect(c, left - 10 - ox, top - 7 - oy, width + 20, 58, 19, 0xbabfd0dd);
+    int n = 0;
+    for (int k = 0; k < order_count; k++) {
+        int i = order[k]; struct window *w = &windows[i];
+        if (!w->used || w->desktop_layer || w->alert) continue;
+        float x = left + n++ * (size + gap);
+        ink_round_rect(c, x - ox, top - oy, size, size, 12, w->minimized ? 0xd9424b61 : 0xe0647188);
+        char glyph[2] = { w->program[0] ? w->program[0] : (w->title[0] ? w->title[0] : '?'), 0 };
+        if (font) ink_text(c, font, 22, x + 16 - ox, top + 31 - oy, glyph, WHITE);
+        if (!w->minimized) ink_circle(c, x + size / 2 - ox, top + 53 - oy, 2, WHITE);
+    }
 }
 
 /* The full-screen box, the system key and Return, or the program
@@ -3420,7 +3463,7 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
         gpu_inside(&windows[desktop_layer], desktop_layer);
     for (int k = 0; k < order_count; k++) {
         int i = order[k];
-        if (hidden_opening(i))
+        if (hidden_opening(i) || windows[i].minimized)
             continue;
         const struct window *w = &windows[i];
         bool is_front = i == front;
@@ -3454,7 +3497,7 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
 
     /* The bar and menus: drawn again only where damaged, and while no
      * menu is open, only on the bar. */
-    bool busy = open_menu >= 0 || peek || peek_k > 0.0f || closing;
+    bool busy = open_menu >= 0 || peek || peek_k > 0.0f || closing || dock_visible;
     i32 oy1 = busy || overlay_busy ? y1 : (y1 < pts(BAR_H) ? y1 : pts(BAR_H));
     overlay_busy = busy;
     if (oy1 > y0) {
@@ -3465,6 +3508,7 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
         if (!bar_hidden())
             draw_bar(c, ox, oy, (float)screen.width / s);
         draw_open(c, ox, oy);
+        draw_dock(c, ox, oy);
         wsgpu_overlay_drawn();
     }
     wsgpu_overlay_draw();
@@ -3517,6 +3561,15 @@ static void desktop_wheel(i32 across, i32 down)
 static void desktop_button(bool down, u16 button)
 {
     i32 x = (i32)at_x, y = (i32)at_y;
+    if (button == 1 && down && dock_visible) {
+        int di = dock_window_at(x, y);
+        if (di >= 0) {
+            windows[di].minimized = false;
+            set_front(di);
+            damage(0, 0, (i32)screen.width, (i32)screen.height);
+            return;
+        }
+    }
     if (button == 2 && down && captured < 0 && y >= pts(BAR_H)) {
         close_menus();
         right_x = x;
@@ -3862,6 +3915,11 @@ static void set_strips(const struct gs_message *m, const struct ws_text_areas *t
 
 static void desktop_moved(void)
 {
+    bool show_dock = at_y >= (u32)screen.height - (u32)pts(10);
+    if (show_dock != dock_visible) {
+        dock_visible = show_dock;
+        damage(0, (i32)screen.height - pts(76), (i32)screen.width, pts(76));
+    }
     update_shape();
     update_hover();
     update_glow();
