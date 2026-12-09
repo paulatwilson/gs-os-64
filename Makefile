@@ -609,7 +609,7 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	done
 	@$(MKVOL) add $(DISK) tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
 	@$(MKVOL) folder $(DISK) Libraries
-	@for l in Maths Toolbox; do \
+	@for l in Maths Toolbox Ink MusicShop; do \
 	  $(MKVOL) add $(DISK) tinker/lib/$$l.tnkl Libraries/$$l TNKL && $(MKVOL) lock $(DISK) Libraries/$$l || exit 1; \
 	done
 	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/Tinker
@@ -1047,11 +1047,13 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_PACKAGE_LIBS)
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Tinker.tnkl
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Maths.tnkl
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Toolbox.tnkl
+	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Ink.tnkl
+	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/MusicShop.tnkl
 	@for f in tinker/tests/check/*.tnkr; do \
 	  if [ -f $${f%.*}.types ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) -types $$f | diff -u $${f%.*}.types - || exit 1; fi; \
 	  if [ -f $${f%.*}.out ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) $$f | diff -u $${f%.*}.out - || exit 1; fi; \
 	done; echo "tkcheck: every test file gives the types and messages it should"
-	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl tinker/tests/run/*.tnkl tinker/lib/Maths.tnkl tinker/lib/Toolbox.tnkl $(TINKER_TEST)/libs/
+	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl tinker/tests/run/*.tnkl tinker/lib/Maths.tnkl tinker/lib/Toolbox.tnkl tinker/lib/Ink.tnkl tinker/lib/MusicShop.tnkl $(TINKER_TEST)/libs/
 	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 -check $(CURDIR)/tinker/lib/Tinker.tnkl libs \
 	  $(wildcard $(CURDIR)/tinker/tests/check/*.tnkr) $(wildcard $(CURDIR)/tinker/tests/run/*.tnkr) \
 	  $(CURDIR)/tinker/tests/parse/taste.tnkr

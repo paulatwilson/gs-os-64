@@ -1,0 +1,53 @@
+// Milestone 3: drawing with Ink in a window, on the desktop: shapes,
+// lines, words, and dots where the mouse is pressed. Not run by make
+// test-tinker (it waits for the person): try it in GS/OS with
+// open Draw.tnkr. In text there's no canvas, so the window is empty.
+import { newWindow, newLabel, setText, onPaint, redraw, onMouseDown, onMouseMove, run } from "Toolbox";
+import { Canvas, rect, roundRect, circle, line, text, textWidth } from "Ink";
+
+let win = newWindow("Draw", 20, 60);
+let said = newLabel(win, 0, 1, 50, "Press and drag to draw");
+let dots: float[] = [];
+let count = 0;
+
+function paint(canvas: Canvas, width: float, height: float): error {
+    rect(canvas, 0, 40, width, height - 40, 0x202830);
+    roundRect(canvas, 16, 36, 120, 60, 12, 0x2080C0);
+    circle(canvas, 200, 66, 30, 0xE04040);
+    line(canvas, 260, 40, 360, 92, 6, 0x40C060);
+    let wide = text(canvas, 16, 130, "Hello from Tinker", "Ada.64", 24, 0xFFFFFF);
+    text(canvas, 16 + wide + 8, 130, "mono", "Ada.64 Mono", 16, 0xF0C040);
+    for (let i = 0; i + 1 < dots.length; i += 2) {
+        circle(canvas, dots[i], dots[i + 1], 4, 0xF0C040);
+    }
+}
+
+function dot(x: int, y: int): error {
+    dots = [...dots, x, y];
+    count++;
+    setText(said, `${count} dots`);
+    redraw(win);
+}
+
+onMouseDown(win, dot);
+onMouseMove(win, dot);
+
+// No leaks: a new painter 300,000 times, each seeing a new 10 KB string,
+// each replacing the one before, and the words measured each time.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+let measured = 0.0;
+for (let i = 0; i < 300000; i++) {
+    let words = chunk + `${i % 10}`;
+    measured = textWidth("Hello from Tinker", "Ada.64", 24);
+    onPaint(win, (canvas, width, height) => {
+        let err = paint(canvas, width, height);
+        text(canvas, 16, height - 12, `${words.bytes} bytes seen, ${measured} wide`, "Ada.64", 12, 0x8090A0);
+        return err;
+    });
+}
+
+run();
+print(`Closed with ${count} dots.`);

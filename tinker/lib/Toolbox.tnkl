@@ -9,6 +9,8 @@
 // Places and sizes are in rows and columns, as the Toolbox's are, or in
 // points with the ...At calls below.
 
+import { Canvas } from "Ink";
+
 export type Window;
 export type Button;
 export type Label;
@@ -16,6 +18,10 @@ export type Check;
 export type Radio;
 export type Popup;
 export type Field;
+export type Tabs;
+export type Bar;
+export type List;
+export type TextArea;
 export type Menu;
 export type MenuItem;
 
@@ -38,15 +44,31 @@ export function newPopup(window: Window, row: int, column: int, columns: int, na
 // letters show as dots. Both are a Field.
 export function newField(window: Window, row: int, column: int, columns: int, text: string): Field;
 export function newPasswordField(window: Window, row: int, column: int, columns: int): Field;
+// Tabs: one control holding its names, the first current.
+export function newTabs(window: Window, row: int, column: int, names: string[]): Tabs;
+// A bar showing a percent, 0 to 100.
+export function newBar(window: Window, row: int, column: int, columns: int): Bar;
+// A list with headings ([] for none) and its columns' widths, all but
+// the last, which takes what's left (8 columns at most). Its rows come
+// from setRows.
+export function newList(window: Window, row: int, column: int, rows: int, columns: int,
+                        headings: string[], widths: int[]): List;
+export function setRows(list: List, rows: string[][]);
+// A text area for many lines (0 rows or columns: the rest of the window,
+// following its size).
+export function newTextArea(window: Window, row: int, column: int, rows: int, columns: int): TextArea;
 
-// A label's or a field's text.
-export function setText(control: Label | Field, text: string);
-export function getText(field: Field): string;
-// A check box's tick, and the choice on in a radio set or pop-up (from 0).
+// A label's, field's or text area's text.
+export function setText(control: Label | Field | TextArea, text: string);
+export function getText(control: Field | TextArea): string;
+// A check box's tick; the choice on in a radio set, pop-up or tabs, or a
+// list's picked row (from 0); a bar's percent.
 export function isChecked(check: Check): bool;
 export function setChecked(check: Check, on: bool);
-export function getChoice(control: Radio | Popup): int;
-export function setChoice(control: Radio | Popup, choice: int);
+export function getChoice(control: Radio | Popup | Tabs | List): int;
+export function setChoice(control: Radio | Popup | Tabs | List, choice: int);
+export function getPercent(bar: Bar): int;
+export function setPercent(bar: Bar, percent: int);
 
 // Menus, on a window's bar: Ctrl-Space opens it in text; on the desktop
 // it's the bar at the top. The Toolbox puts Quit at the end of the first
@@ -63,19 +85,21 @@ export function isTicked(item: MenuItem): bool;
 export function setTicked(item: MenuItem, on: bool);
 // Whether a control or menu item can be used: one that can't is greyed
 // out, and Tab and its shortcut pass it by.
-export function isEnabled(thing: Button | Label | Check | Radio | Popup | Field | MenuItem): bool;
-export function setEnabled(thing: Button | Label | Check | Radio | Popup | Field | MenuItem, on: bool);
+export function isEnabled(thing: Button | Label | Check | Radio | Popup | Field | Tabs | Bar | List | TextArea | MenuItem): bool;
+export function setEnabled(thing: Button | Label | Check | Radio | Popup | Field | Tabs | Bar | List | TextArea | MenuItem, on: bool);
 
-// What to do when a button is pressed or a menu item chosen. If the
+// What to do when a button is pressed, a menu item chosen or a list's
+// row opened (Return, or a click on the row already picked). If the
 // handler gives back an error, run() shows its words in a Stop alert.
-export function onClick(control: Button | MenuItem, handler: () => error);
+export function onClick(control: Button | MenuItem | List, handler: () => error);
 // What to do when the person changes a control, handed its new value: a
-// check box ticked or not, a radio set's or pop-up's new choice, a field's
-// new text (after each change typed). The program's own setChecked,
+// check box ticked or not, the new choice in a radio set, pop-up or tabs
+// or a list's newly picked row, a field's or text area's new text (after
+// each change typed). The program's own setChecked,
 // setChoice and setText don't call them.
 export function onCheck(check: Check, handler: (on: bool) => error);
-export function onChoose(control: Radio | Popup, handler: (choice: int) => error);
-export function onEdit(field: Field, handler: (text: string) => error);
+export function onChoose(control: Radio | Popup | Tabs | List, handler: (choice: int) => error);
+export function onEdit(control: Field | TextArea, handler: (text: string) => error);
 
 // Windows placed in points, for the desktop only (toolbox-spec, "Windows
 // placed in points"). A window made with newWindowAt takes only controls
@@ -90,7 +114,14 @@ export function newRadioAt(window: Window, x: int, y: int, width: int, height: i
 export function newPopupAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Popup;
 export function newFieldAt(window: Window, x: int, y: int, width: int, height: int, text: string): Field;
 export function newPasswordFieldAt(window: Window, x: int, y: int, width: int, height: int): Field;
-export function moveAt(control: Button | Label | Check | Radio | Popup | Field, x: int, y: int, width: int, height: int);
+export function newTabsAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Tabs;
+export function newBarAt(window: Window, x: int, y: int, width: int, height: int): Bar;
+// Its columns' widths are in points too.
+export function newListAt(window: Window, x: int, y: int, width: int, height: int,
+                          headings: string[], widths: int[]): List;
+export function newTextAreaAt(window: Window, x: int, y: int, width: int, height: int): TextArea;
+export function moveAt(control: Button | Label | Check | Radio | Popup | Field | Tabs | Bar | List | TextArea,
+                       x: int, y: int, width: int, height: int);
 
 // A points window keeps the size it was made until it's given its
 // smallest size (a largest of 0 is the screen); then it can be resized,
@@ -98,6 +129,33 @@ export function moveAt(control: Button | Label | Check | Radio | Popup | Field, 
 // moveAt. Only a points window has a resize handler.
 export function setSizeLimitsAt(window: Window, minWidth: int, minHeight: int, maxWidth: int, maxHeight: int);
 export function onResize(window: Window, handler: (width: int, height: int) => error);
+
+// A window's own drawing, on the desktop: its handler is handed the
+// window's canvas and its size in points, and draws on it with Ink's
+// calls, over any controls. It's called whenever the window is painted:
+// redraw asks for that soon. In text there's no canvas, so it's never
+// called.
+export function onPaint(window: Window, handler: (canvas: Canvas, width: float, height: float) => error);
+export function redraw(window: Window);
+// The mouse in a window, on the desktop: pressed where no control is,
+// moved while it's held, and let go. Each handler is handed where, in
+// points from the window's top left.
+export function onMouseDown(window: Window, handler: (x: int, y: int) => error);
+export function onMouseMove(window: Window, handler: (x: int, y: int) => error);
+export function onMouseUp(window: Window, handler: (x: int, y: int) => error);
+
+// A game's frames, on the desktop: each time the screen can show a new
+// picture of the window, the handler is handed the time, in milliseconds
+// since the program's windows started (as JavaScript's
+// requestAnimationFrame hands it). It moves the game on by the time since
+// the last frame, and calls redraw to show it. In text there are no frames.
+export function onFrame(window: Window, handler: (time: float) => error);
+// Whether a key is held down now, by its JavaScript code: "KeyA" to
+// "KeyZ", "Digit0" to "Digit9", "F1" to "F12", "ArrowLeft" and the other
+// arrows, "Space", "Enter", "Escape", "Tab", "Backspace", and the
+// punctuation keys ("Comma", "Slash"...). It's the same key whatever the
+// keyboard's letters. The front window's keys only; always false in text.
+export function isKeyDown(code: string): bool;
 
 // Waits for clicks, changes and resizes and calls their handlers, until the last window is
 // closed (or the system asks the program to quit). The program then

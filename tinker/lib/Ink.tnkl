@@ -1,0 +1,34 @@
+// Ink: drawing on a window's canvas, for programs that draw their own
+// pictures. A Tinkle file in /Libraries, so a program takes only what it
+// imports:
+//
+//     import { rect, circle, text } from "Ink";
+//
+// It's GS/OS's Ink (userland/include/ink.h), wrapped: each function is
+// made in C (tinker/runtime/ink.c). A window's canvas comes from the
+// Toolbox's onPaint, and is drawn on only in that handler.
+//
+// Places and sizes are in points, from the window's top left, and may
+// have fractions: Ink's edges are smooth. A colour is 0xRRGGBB, solid,
+// as in 0x2080C0. Fonts are named as in System/Fonts: "Ada.64" or
+// "Ada.64 Mono".
+
+export type Canvas;
+
+// The whole canvas in one colour.
+export function fill(canvas: Canvas, colour: int);
+export function rect(canvas: Canvas, x: float, y: float, width: float, height: float, colour: int);
+export function roundRect(canvas: Canvas, x: float, y: float, width: float, height: float, radius: float,
+                          colour: int);
+// A circle round its centre (x, y).
+export function circle(canvas: Canvas, x: float, y: float, radius: float, colour: int);
+// A straight line from (x1, y1) to (x2, y2), width points wide, with
+// round ends.
+export function line(canvas: Canvas, x1: float, y1: float, x2: float, y2: float, width: float, colour: int);
+
+// Words with their baseline at y, starting at x, in a font size points
+// high; gives back how wide they are.
+export function text(canvas: Canvas, x: float, y: float, words: string, font: string, size: float,
+                     colour: int): float;
+// How wide words would be, without drawing them.
+export function textWidth(words: string, font: string, size: float): float;

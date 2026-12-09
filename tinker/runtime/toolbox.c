@@ -1,7 +1,7 @@
 /* Toolbox.tnkl's functions (docs/tinker-spec.md, milestone 2): windows
  * and their controls, wrapping the GS/OS Toolbox (toolbox.h). A Window,
- * Button, Label, Check, Radio, Popup, Field or Menu is the Toolbox's own
- * pointer, which Tinker passes around and never looks inside (a type
+ * Button, Label, Check, Radio, Popup, Field, Tabs, Bar, List, TextArea
+ * (the control a text area is) or Menu is the Toolbox's own pointer, which Tinker passes around and never looks inside (a type
  * made in C). A MenuItem is one of ours (`struct item`): the Toolbox
  * knows an item by its menu and number.
  *
@@ -20,17 +20,24 @@
 
 #include "runtime.h"
 #include "toolbox.h"
+#include "ink.h"
+#include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* A handler a control, menu item or window has: the control or item
- * (NULL for a window's), its window (NULL for a menu item's: menus can
- * be on several), what it's handed (`hand`, below), and its own
- * reference to the Tinker function, or NULL. */
+ * (NULL for a window's, but a painting window's canvas), its window
+ * (NULL for a menu item's: menus can be on several), what it answers (a
+ * TB_EVENT_, and for the mouse which TB_MOUSE_; or PAINT), what it's
+ * handed (`hand`, below), and its own reference to the Tinker function,
+ * or NULL. A list has two: a row picked (onChoose) and opened (onClick). */
+#define PAINT (-1)                  /* no event: the Toolbox calls the painter while it draws */
 struct handler;
-typedef void hand_fn(struct handler *h);
+typedef void hand_fn(struct handler *h, const tb_event *e);
 struct handler {
     void *of;
     tb_window *window;
+    int event, how;
     hand_fn *hand;
     struct tk_function *f;
 };
@@ -43,11 +50,13 @@ struct item {
 
 static struct {
     bool started;
+    u64 began;                      /* gs_uptime when the Toolbox started: frames' time counts from it */
     i64 windows;                    /* open now */
     struct handler *handlers;
     i64 count, room;
     struct item **items;            /* every menu item made, never freed (as windows aren't) */
     i64 item_count, item_room;
+    struct tk_string *error;        /* a handler's, to show once it's back (painting can't show one) */
 } tb;
 
 static void start(void)
@@ -57,6 +66,7 @@ static void start(void)
     if (!tb_start())
         tk_rt_stop_here(TK_STOP_NO_SCREEN);
     tb.started = true;
+    tb.began = gs_uptime();
     tk_rt_before_stop = tb_end;         /* a stop gives the screen back first, so it's seen */
 }
 
@@ -93,7 +103,7 @@ static tb_control *made(tb_control *c)
 }
 
 /* Room for a control's, menu item's or window's handler, with none yet. */
-static void add_handler(void *of, tb_window *w, hand_fn *hand)
+static void add_handler(void *of, tb_window *w, int event, int how, hand_fn *hand)
 {
     if (tb.count == tb.room) {
         i64 room = tb.room ? tb.room * 2 : 16;
@@ -103,21 +113,23 @@ static void add_handler(void *of, tb_window *w, hand_fn *hand)
         tb.handlers = more;
         tb.room = room;
     }
-    tb.handlers[tb.count++] = (struct handler){ of, w, hand, NULL };
+    tb.handlers[tb.count++] = (struct handler){ of, w, event, how, hand, NULL };
 }
 
 /* ---- What each handler is handed ---- */
 
 static void call(struct handler *h, const i64 *values, const struct tk_shape *const *shapes, i64 count);
 
-static void hand_nothing(struct handler *h)
+static void hand_nothing(struct handler *h, const tb_event *e)
 {
+    (void)e;
     call(h, NULL, NULL, 0);
 }
 
 /* A value with no shape: a check box's tick, a choice. */
-static void hand_value(struct handler *h)
+static void hand_value(struct handler *h, const tb_event *e)
 {
+    (void)e;
     const i64 values[1] = { tb_get_value(h->of) };
     const struct tk_shape *const shapes[1] = { NULL };
     call(h, values, shapes, 1);
@@ -137,16 +149,18 @@ static struct tk_string *text_of(tb_control *field)
 }
 
 /* A field's text, which the handler takes over. */
-static void hand_text(struct handler *h)
+static void hand_text(struct handler *h, const tb_event *e)
 {
+    (void)e;
     const i64 values[1] = { (i64)text_of(h->of) };
     const struct tk_shape *const shapes[1] = { &tk_rt_shape_string };
     call(h, values, shapes, 1);
 }
 
 /* A points window's new inside. */
-static void hand_size(struct handler *h)
+static void hand_size(struct handler *h, const tb_event *e)
 {
+    (void)e;
     int width, height;
     tb_content_size_at(h->window, &width, &height);
     const i64 values[2] = { width, height };
@@ -154,15 +168,53 @@ static void hand_size(struct handler *h)
     call(h, values, shapes, 2);
 }
 
-/* A control that can have a handler, there with room for one. */
-static tb_control *handled(tb_control *c, tb_window *w, hand_fn *hand)
+/* Where the pointer is, in points from the window's top left. */
+static void hand_point(struct handler *h, const tb_event *e)
 {
-    add_handler(made(c), w, hand);
+    const i64 values[2] = { e->x, e->y };
+    const struct tk_shape *const shapes[2] = { NULL, NULL };
+    call(h, values, shapes, 2);
+}
+
+/* A decimal as it travels, its 64 bits. */
+static i64 bits_of(double d)
+{
+    i64 v;
+    memcpy(&v, &d, sizeof(v));
+    return v;
+}
+
+/* The time now, in milliseconds since the program's windows started, as
+ * JavaScript's requestAnimationFrame hands its time. */
+static void hand_time(struct handler *h, const tb_event *e)
+{
+    (void)e;
+    const i64 values[1] = { bits_of((double)(gs_uptime() - tb.began)) };
+    const struct tk_shape *const shapes[1] = { NULL };
+    call(h, values, shapes, 1);
+}
+
+/* The window's canvas (the handler's `of`), live only while this lasts,
+ * and its size in points. */
+static void hand_paint(struct handler *h, const tb_event *e)
+{
+    (void)e;
+    struct tk_canvas *c = h->of;
+    const i64 values[3] = { (i64)c, bits_of(ink_width(c->ink)), bits_of(ink_height(c->ink)) };
+    const struct tk_shape *const shapes[3] = { NULL, NULL, NULL };
+    call(h, values, shapes, 3);
+}
+
+/* A control that can have a handler, there with room for one: for the
+ * event it answers, and what it's handed. */
+static tb_control *handled(tb_control *c, tb_window *w, int event, hand_fn *hand)
+{
+    add_handler(made(c), w, event, 0, hand);
     return c;
 }
 
-/* Names as the Toolbox keeps them, "a|b": a | in a name shows as ¦, as
- * Standard File shows one. */
+/* Names (or a list row's cells) as the Toolbox keeps them, "a|b": a | in
+ * a name shows as ¦, as Standard File shows one. */
 static char *joined(struct tk_list *names)
 {
     i64 room = 1;
@@ -207,7 +259,7 @@ static tb_control *with_names(struct tk_list *names, tb_control *(*make)(const c
     char *j = joined(names);
     tb_control *c = make(j, p);
     free(j);
-    return handled(c, p->w, hand_value);
+    return handled(c, p->w, TB_EVENT_CONTROL, hand_value);
 }
 
 static tb_control *radio(const char *names, const struct place *p)
@@ -230,26 +282,36 @@ static tb_control *popup_at(const char *names, const struct place *p)
     return tb_new_popup_at(p->w, (int)p->a, (int)p->b, (int)p->c, (int)p->d, names);
 }
 
+static tb_control *tabs(const char *names, const struct place *p)
+{
+    return tb_new_tabs(p->w, (int)p->a, (int)p->b, names);
+}
+
+static tb_control *tabs_at(const char *names, const struct place *p)
+{
+    return tb_new_tabs_at(p->w, (int)p->a, (int)p->b, (int)p->c, (int)p->d, names);
+}
+
 /* ---- Controls ---- */
 
 tb_control *tinker_newButton(tb_window *w, i64 row, i64 column, struct tk_string *name)
 {
-    return handled(tb_new_button(w, (int)row, (int)column, name->bytes, 0), w, hand_nothing);
+    return handled(tb_new_button(w, (int)row, (int)column, name->bytes, 0), w, TB_EVENT_CONTROL, hand_nothing);
 }
 
 tb_control *tinker_newButtonAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_string *name)
 {
-    return handled(tb_new_button_at(w, (int)x, (int)y, (int)width, (int)height, name->bytes, 0), w, hand_nothing);
+    return handled(tb_new_button_at(w, (int)x, (int)y, (int)width, (int)height, name->bytes, 0), w, TB_EVENT_CONTROL, hand_nothing);
 }
 
 tb_control *tinker_newCheck(tb_window *w, i64 row, i64 column, struct tk_string *name)
 {
-    return handled(tb_new_check(w, (int)row, (int)column, name->bytes), w, hand_value);
+    return handled(tb_new_check(w, (int)row, (int)column, name->bytes), w, TB_EVENT_CONTROL, hand_value);
 }
 
 tb_control *tinker_newCheckAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_string *name)
 {
-    return handled(tb_new_check_at(w, (int)x, (int)y, (int)width, (int)height, name->bytes), w, hand_value);
+    return handled(tb_new_check_at(w, (int)x, (int)y, (int)width, (int)height, name->bytes), w, TB_EVENT_CONTROL, hand_value);
 }
 
 tb_control *tinker_newRadio(tb_window *w, i64 row, i64 column, struct tk_list *names, i64 down)
@@ -276,24 +338,121 @@ tb_control *tinker_newPopupAt(tb_window *w, i64 x, i64 y, i64 width, i64 height,
     return with_names(names, popup_at, &p);
 }
 
+tb_control *tinker_newTabs(tb_window *w, i64 row, i64 column, struct tk_list *names)
+{
+    const struct place p = { w, row, column, 0, 0, 0 };
+    return with_names(names, tabs, &p);
+}
+
+tb_control *tinker_newTabsAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_list *names)
+{
+    const struct place p = { w, x, y, width, height, 0 };
+    return with_names(names, tabs_at, &p);
+}
+
+tb_control *tinker_newBar(tb_window *w, i64 row, i64 column, i64 columns)
+{
+    return made(tb_new_bar(w, (int)row, (int)column, (int)columns));
+}
+
+tb_control *tinker_newBarAt(tb_window *w, i64 x, i64 y, i64 width, i64 height)
+{
+    return made(tb_new_bar_at(w, (int)x, (int)y, (int)width, (int)height));
+}
+
+/* A list's two handlers: a row picked, handed the row, and a row opened
+ * (Return, or a click on the row already picked). */
+static tb_control *list_handled(tb_control *c, tb_window *w)
+{
+    add_handler(made(c), w, TB_EVENT_SELECT, 0, hand_value);
+    add_handler(c, w, TB_EVENT_CONTROL, 0, hand_nothing);
+    return c;
+}
+
+/* A list's headings ("a|b", or NULL for none) and its columns' widths,
+ * ending with 0 as the Toolbox takes them (the last column takes what's
+ * left, and it shows 8 at most). */
+#define MOST_COLUMNS 8
+struct columns {
+    char *headings;
+    int widths[MOST_COLUMNS];
+};
+
+static void columns_of(struct tk_list *headings, struct tk_list *widths, struct columns *out)
+{
+    out->headings = headings->len ? joined(headings) : NULL;
+    i64 n = widths->len < MOST_COLUMNS - 1 ? widths->len : MOST_COLUMNS - 1;
+    for (i64 i = 0; i < n; i++)
+        out->widths[i] = (int)widths->items[i];
+    out->widths[n] = 0;
+}
+
+tb_control *tinker_newList(tb_window *w, i64 row, i64 column, i64 rows, i64 columns,
+                           struct tk_list *headings, struct tk_list *widths)
+{
+    struct columns c;
+    columns_of(headings, widths, &c);
+    tb_control *l = tb_new_list(w, (int)row, (int)column, (int)rows, (int)columns, c.headings, c.widths);
+    free(c.headings);
+    return list_handled(l, w);
+}
+
+tb_control *tinker_newListAt(tb_window *w, i64 x, i64 y, i64 width, i64 height,
+                             struct tk_list *headings, struct tk_list *widths)
+{
+    struct columns c;
+    columns_of(headings, widths, &c);
+    tb_control *l = tb_new_list_at(w, (int)x, (int)y, (int)width, (int)height, c.headings, c.widths);
+    free(c.headings);
+    return list_handled(l, w);
+}
+
+/* A list's rows, each a list of its cells, in place of the ones it had. */
+void tinker_setRows(tb_control *list, struct tk_list *rows)
+{
+    tb_list_set_count(list, (int)rows->len);
+    for (i64 i = 0; i < rows->len; i++) {
+        char *cells = joined((struct tk_list *)rows->items[i]);
+        tb_list_set_row(list, (int)i, cells);
+        free(cells);
+    }
+}
+
+/* A text area, as the control it is, so the calls every control takes
+ * work on it. */
+static tb_control *area(tb_text *t, tb_window *w)
+{
+    return handled(t ? tb_text_control(t) : NULL, w, TB_EVENT_TEXT, hand_text);
+}
+
+tb_control *tinker_newTextArea(tb_window *w, i64 row, i64 column, i64 rows, i64 columns)
+{
+    return area(tb_new_text(w, (int)row, (int)column, (int)rows, (int)columns, 0), w);
+}
+
+tb_control *tinker_newTextAreaAt(tb_window *w, i64 x, i64 y, i64 width, i64 height)
+{
+    return area(tb_new_text_at(w, (int)x, (int)y, (int)width, (int)height, 0), w);
+}
+
 tb_control *tinker_newField(tb_window *w, i64 row, i64 column, i64 columns, struct tk_string *text)
 {
-    return handled(tb_new_field(w, (int)row, (int)column, (int)columns, text->bytes), w, hand_text);
+    return handled(tb_new_field(w, (int)row, (int)column, (int)columns, text->bytes), w, TB_EVENT_TEXT, hand_text);
 }
 
 tb_control *tinker_newFieldAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_string *text)
 {
-    return handled(tb_new_field_at(w, (int)x, (int)y, (int)width, (int)height, text->bytes), w, hand_text);
+    return handled(tb_new_field_at(w, (int)x, (int)y, (int)width, (int)height, text->bytes), w, TB_EVENT_TEXT, hand_text);
 }
 
 tb_control *tinker_newPasswordField(tb_window *w, i64 row, i64 column, i64 columns)
 {
-    return handled(tb_new_password_field(w, (int)row, (int)column, (int)columns), w, hand_text);
+    return handled(tb_new_password_field(w, (int)row, (int)column, (int)columns), w, TB_EVENT_TEXT, hand_text);
 }
 
 tb_control *tinker_newPasswordFieldAt(tb_window *w, i64 x, i64 y, i64 width, i64 height)
 {
-    return handled(tb_new_password_field_at(w, (int)x, (int)y, (int)width, (int)height), w, hand_text);
+    return handled(tb_new_password_field_at(w, (int)x, (int)y, (int)width, (int)height), w, TB_EVENT_TEXT, hand_text);
 }
 
 tb_control *tinker_newLabel(tb_window *w, i64 row, i64 column, i64 columns, struct tk_string *text)
@@ -357,7 +516,7 @@ struct item *tinker_addItem(tb_menu *m, struct tk_string *name, struct tk_string
         tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
     *it = (struct item){ m, number };
     tb.items[tb.item_count++] = it;
-    add_handler(it, NULL, hand_nothing);
+    add_handler(it, NULL, TB_EVENT_MENU, 0, hand_nothing);
     return it;
 }
 
@@ -429,6 +588,14 @@ void tinker_setEnabled(void *thing, i64 on)
 
 /* ---- Values ---- */
 
+/* A value for the Toolbox, which keeps it in range (a bar 0 to 100, a
+ * choice one of its names): one past an int's range is its nearest end,
+ * not a wrapped number. */
+static int small(i64 v)
+{
+    return v < INT_MIN ? INT_MIN : v > INT_MAX ? INT_MAX : (int)v;
+}
+
 void tinker_setText(tb_control *c, struct tk_string *text)
 {
     tb_set_text(c, text->bytes);
@@ -449,6 +616,16 @@ void tinker_setChecked(tb_control *check, i64 on)
     tb_set_value(check, on ? 1 : 0);
 }
 
+i64 tinker_getPercent(tb_control *bar)
+{
+    return tb_get_value(bar);
+}
+
+void tinker_setPercent(tb_control *bar, i64 percent)
+{
+    tb_set_value(bar, small(percent));
+}
+
 i64 tinker_getChoice(tb_control *c)
 {
     return tb_get_value(c);
@@ -456,18 +633,20 @@ i64 tinker_getChoice(tb_control *c)
 
 void tinker_setChoice(tb_control *c, i64 choice)
 {
-    tb_set_value(c, (int)choice);
+    tb_set_value(c, small(choice));
 }
 
 /* ---- Handlers ---- */
 
-/* The handler kept for a control or menu item, or for a window (of
- * NULL). */
-static struct handler *handler_of(const void *of, const tb_window *w)
+/* The handler kept for a control or menu item, or else for a window
+ * (of NULL), that answers this event. */
+static struct handler *handler_of(const void *of, const tb_window *w, int event, int how)
 {
-    for (i64 i = 0; i < tb.count; i++)
-        if (tb.handlers[i].of == of && (of || tb.handlers[i].window == w))
+    for (i64 i = 0; i < tb.count; i++) {
+        const struct handler *h = &tb.handlers[i];
+        if ((of ? h->of == of : h->window == w) && h->event == event && h->how == how)
             return &tb.handlers[i];
+    }
     return NULL;
 }
 
@@ -481,49 +660,167 @@ static void keep(struct handler *h, struct tk_function *f)
     h->f = f;
 }
 
-/* A control whose window has been closed is gone: nothing to keep. */
-static void on(void *of, struct tk_function *f)
+/* The handler handed this (`hand`): a control whose window has been
+ * closed has none, so there's nothing to keep. */
+static void on(void *of, hand_fn *hand, struct tk_function *f)
 {
-    struct handler *h = handler_of(of, NULL);
-    if (h)
-        keep(h, f);
+    for (i64 i = 0; i < tb.count; i++)
+        if (tb.handlers[i].of == of && tb.handlers[i].hand == hand) {
+            keep(&tb.handlers[i], f);
+            return;
+        }
 }
 
 void tinker_onClick(void *control, struct tk_function *f)
 {
-    on(control, f);
+    on(control, hand_nothing, f);
 }
 
 void tinker_onCheck(tb_control *check, struct tk_function *f)
 {
-    on(check, f);
+    on(check, hand_value, f);
 }
 
 void tinker_onChoose(tb_control *c, struct tk_function *f)
 {
-    on(c, f);
+    on(c, hand_value, f);
 }
 
 void tinker_onEdit(tb_control *field, struct tk_function *f)
 {
-    on(field, f);
+    on(field, hand_text, f);
 }
 
 /* A window's resize handler, handed its new width and height. Only a
  * window placed in points has one: a window in cells (and any window in
  * text) is never resized by the program. */
-void tinker_onResize(tb_window *w, struct tk_function *f)
+/* A window's handler for this, made the first time it's asked for. */
+static struct handler *window_handler(tb_window *w, int event, int how, hand_fn *hand)
 {
-    struct handler *h = handler_of(NULL, w);
+    struct handler *h = handler_of(NULL, w, event, how);
     if (!h) {
-        int width, height;
-        tb_content_size_at(w, &width, &height);
-        if (!width)
-            return;
-        add_handler(NULL, w, hand_size);
+        add_handler(NULL, w, event, how, hand);
         h = &tb.handlers[tb.count - 1];
     }
+    return h;
+}
+
+/* The painter for every window with an onPaint handler: the window
+ * being painted lends its canvas to its handler, for the handler only. */
+static void painted(struct ink_canvas *ink)
+{
+    int x, y, width, height;
+    tb_window *w = tb_painting_part(&x, &y, &width, &height);
+    struct handler *h = handler_of(NULL, w, PAINT, 0);
+    if (!h || !h->f)
+        return;
+    struct tk_canvas *c = h->of;
+    c->ink = ink;
+    h->hand(h, NULL);
+    c->ink = NULL;
+}
+
+/* A window's painter: on the desktop, its handler draws the window,
+ * whenever the Toolbox paints it (after the controls, so over them). In
+ * text there's nothing to draw on, so it's never called. */
+void tinker_onPaint(tb_window *w, struct tk_function *f)
+{
+    struct handler *h = handler_of(NULL, w, PAINT, 0);
+    if (!h) {
+        struct tk_canvas *c = malloc(sizeof(*c));
+        if (!c)
+            tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+        *c = (struct tk_canvas){ w, NULL };
+        h = window_handler(w, PAINT, 0, hand_paint);
+        h->of = c;                  /* never freed: the program may still hold it */
+        tb_set_painter(w, painted);
+    }
     keep(h, f);
+    tb_redraw_window(w);
+}
+
+/* Paints the window again, soon: its onPaint handler is called. */
+void tinker_redraw(tb_window *w)
+{
+    tb_redraw_window(w);
+}
+
+void tinker_onMouseDown(tb_window *w, struct tk_function *f)
+{
+    keep(window_handler(w, TB_EVENT_MOUSE, TB_MOUSE_DOWN, hand_point), f);
+}
+
+void tinker_onMouseMove(tb_window *w, struct tk_function *f)
+{
+    keep(window_handler(w, TB_EVENT_MOUSE, TB_MOUSE_MOVED, hand_point), f);
+}
+
+void tinker_onMouseUp(tb_window *w, struct tk_function *f)
+{
+    keep(window_handler(w, TB_EVENT_MOUSE, TB_MOUSE_UP, hand_point), f);
+}
+
+/* A game's frames, on the desktop: each time the screen can show a new
+ * picture of the window, its handler is handed the time; it moves the
+ * game on by the time since the last, and calls redraw to show it. In
+ * text there are no frames. */
+void tinker_onFrame(tb_window *w, struct tk_function *f)
+{
+    keep(window_handler(w, TB_EVENT_FRAME, 0, hand_time), f);
+    tb_want_frames(w, true);
+}
+
+/* JavaScript's key codes (KeyboardEvent.code), each to its USB number
+ * (keyboard.h), for the keys the Toolbox follows; the modifier keys
+ * (Shift, Ctrl, Alt, the system key) never come as keys, so they're
+ * not here. */
+static const struct {
+    const char *code;
+    int usb;
+} key_codes[] = {
+    { "Enter", 0x28 }, { "Escape", 0x29 }, { "Backspace", 0x2a }, { "Tab", 0x2b }, { "Space", 0x2c },
+    { "Minus", 0x2d }, { "Equal", 0x2e }, { "BracketLeft", 0x2f }, { "BracketRight", 0x30 },
+    { "Backslash", 0x31 }, { "Semicolon", 0x33 }, { "Quote", 0x34 }, { "Backquote", 0x35 },
+    { "Comma", 0x36 }, { "Period", 0x37 }, { "Slash", 0x38 },
+    { "ArrowRight", 0x4f }, { "ArrowLeft", 0x50 }, { "ArrowDown", 0x51 }, { "ArrowUp", 0x52 },
+};
+
+/* A key code's USB number, or 0 if the Toolbox doesn't follow it:
+ * KeyA to KeyZ, Digit0 to Digit9 and F1 to F12 run in order. */
+static int usb_of(const char *code)
+{
+    usize n = strlen(code);
+    if (n == 4 && strncmp(code, "Key", 3) == 0 && code[3] >= 'A' && code[3] <= 'Z')
+        return 0x04 + (code[3] - 'A');
+    if (n == 6 && strncmp(code, "Digit", 5) == 0 && code[5] >= '0' && code[5] <= '9')
+        return code[5] == '0' ? 0x27 : 0x1e + (code[5] - '1');
+    if ((n == 2 || n == 3) && code[0] == 'F' && code[1] >= '1' && code[1] <= '9') {
+        int f = n == 2 ? code[1] - '0' : (code[2] >= '0' && code[2] <= '9' ? (code[1] - '0') * 10 + code[2] - '0' : 0);
+        return f >= 1 && f <= 12 ? 0x3a + f - 1 : 0;
+    }
+    for (usize i = 0; i < sizeof(key_codes) / sizeof(key_codes[0]); i++)
+        if (strcmp(code, key_codes[i].code) == 0)
+            return key_codes[i].usb;
+    return 0;
+}
+
+/* Whether a key is held down now, by its JavaScript code ("KeyA",
+ * "ArrowLeft", "Space"), the same key whatever the keyboard's letters.
+ * The front window's keys only; always false in text. */
+i64 tinker_isKeyDown(struct tk_string *code)
+{
+    int usb = usb_of(code->bytes);
+    if (!usb)
+        tk_rt_stop_here(TK_STOP_NOT_A_KEY);
+    return tb_key_held(usb);
+}
+
+void tinker_onResize(tb_window *w, struct tk_function *f)
+{
+    int width, height;
+    tb_content_size_at(w, &width, &height);
+    if (width)
+        keep(window_handler(w, TB_EVENT_RESIZE, 0, hand_size), f);
 }
 
 /* Forgets a window's handlers, or every one (window NULL), giving them
@@ -542,8 +839,8 @@ static void forget_handlers(const tb_window *window)
     tb.count = kept;
 }
 
-/* A handler called with its values, and any error it gives back shown in
- * a Stop alert. */
+/* A handler called with its values; any error it gives back is shown in
+ * a Stop alert once it's back in run() (`show_error`). */
 static void call(struct handler *h, const i64 *values, const struct tk_shape *const *shapes, i64 count)
 {
     struct tk_function *f = h->f;
@@ -551,18 +848,29 @@ static void call(struct handler *h, const i64 *values, const struct tk_shape *co
     struct tk_string *err = (struct tk_string *)tk_rt_hand(f, values, shapes, count);
     tk_rt_release(f);
     if (err) {
+        if (tb.error)
+            tk_rt_release(tb.error);    /* two in one go (both paints): the last is shown */
+        tb.error = err;
+    }
+}
+
+static void show_error(void)
+{
+    if (tb.error) {
+        struct tk_string *err = tb.error;
+        tb.error = NULL;
         tb_alert(TB_STOP, err->bytes, "OK");
         tk_rt_release(err);
     }
 }
 
-/* What happened to a control, menu item or window: its handler, if it
- * has one, handed what it takes. */
-static void happened(const void *of, const tb_window *w)
+/* What happened to a control, menu item or window: its handler for that
+ * event, if it has one, handed what it takes. */
+static void happened(const void *of, const tb_window *w, const tb_event *e)
 {
-    struct handler *h = handler_of(of, w);
+    struct handler *h = handler_of(of, w, e->kind, e->kind == TB_EVENT_MOUSE ? e->how : 0);
     if (h && h->f)
-        h->hand(h);
+        h->hand(h, e);
 }
 
 void tinker_run(void)
@@ -571,21 +879,22 @@ void tinker_run(void)
         return;                     /* no window was ever opened: nothing to wait for */
     tb_event e;
     while (tb.windows > 0 && tb_next_event(&e, TB_FOREVER)) {
-        if ((e.kind == TB_EVENT_CONTROL || e.kind == TB_EVENT_TEXT) && e.control) {
-            happened(e.control, NULL);
-        } else if (e.kind == TB_EVENT_MENU) {
+        if (e.kind == TB_EVENT_MENU) {
             const struct item *it = chosen(e.menu, e.item);
             if (it)
-                happened(it, NULL);
-        } else if (e.kind == TB_EVENT_RESIZE && e.window) {
-            happened(NULL, e.window);
+                happened(it, NULL, &e);
+        } else if ((e.kind == TB_EVENT_RESIZE || e.kind == TB_EVENT_MOUSE || e.kind == TB_EVENT_FRAME) && e.window) {
+            happened(NULL, e.window, &e);
         } else if (e.kind == TB_EVENT_CLOSE && e.window) {
             forget_handlers(e.window);
             tb_close_window(e.window);      /* hidden, not freed: the program may still hold its parts */
             tb.windows--;
         } else if (e.kind == TB_EVENT_QUIT) {
             tb_quit();
+        } else if (e.control) {             /* pressed, changed, typed in, a row picked */
+            happened(e.control, NULL, &e);
         }
+        show_error();
     }
     forget_handlers(NULL);
     tb_end();

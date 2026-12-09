@@ -1,0 +1,55 @@
+// Milestone 3: a game's frames and held keys, on the desktop: a ball
+// moved by the arrow keys at the same speed however many frames come.
+// Not run by make test-tinker (it waits for the person): try it in
+// GS/OS with open Game.tnkr. In text there are no frames.
+import { newWindow, newLabel, setText, onPaint, onFrame, redraw, isKeyDown, run } from "Toolbox";
+import { rect, circle } from "Ink";
+
+const speed = 0.2;              // points a millisecond
+let win = newWindow("Game", 20, 60);
+let said = newLabel(win, 0, 1, 50, "Hold the arrow keys");
+let x = 200.0;
+let y = 150.0;
+let last = 0.0;
+let frames = 0;
+
+onPaint(win, (canvas, width, height) => {
+    rect(canvas, 0, 40, width, height - 40, 0x102018);
+    circle(canvas, x, y, 16, 0x40C060);
+});
+
+// No leaks: a new frame handler 300,000 times, each seeing a new 10 KB
+// string, each replacing the one before, and every key asked about.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+let held = 0;
+for (let i = 0; i < 300000; i++) {
+    let words = chunk + `${i % 10}`;
+    if (isKeyDown("ArrowLeft") || isKeyDown("KeyZ") || isKeyDown("Digit0") || isKeyDown("F12")) {
+        held++;
+    }
+    onFrame(win, (time) => {
+        let step = (time - last) * speed;
+        last = time;
+        frames++;
+        if (isKeyDown("ArrowLeft")) {
+            x -= step;
+        }
+        if (isKeyDown("ArrowRight")) {
+            x += step;
+        }
+        if (isKeyDown("ArrowUp")) {
+            y -= step;
+        }
+        if (isKeyDown("ArrowDown")) {
+            y += step;
+        }
+        setText(said, `Frame ${frames} at ${int(time)} ms (${words.bytes} bytes seen)`);
+        redraw(win);
+    });
+}
+
+run();
+print(`Closed after ${frames} frames; ${held} keys held while starting.`);

@@ -900,6 +900,10 @@ bool tb_save_file_typed(const char *prompt, const char *suggested, const char *n
 /* `rows` or `columns` of 0 take the rest of the window, following its
  * size. The area starts empty. */
 tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, int flags);
+/* The control a text area is, for the calls every control takes
+ * (tb_set_text, tb_get_text, tb_enable, tb_move_at...): a text field is
+ * already one. */
+tb_control *tb_text_control(tb_text *t);
 /* Frees a text area, its text and its undo (tb_dispose_window does this
  * for every area in a window). */
 void tb_dispose_text(tb_text *t);

@@ -400,11 +400,16 @@ and the Toolbox for windowed programs.
   `int("42")`, and
   printing (`print` takes any string, number or bool), and `import { sqrt } from "Maths";` for maths (a Tinkle file
   in `/Libraries`). Windows too: `import { newWindow, newButton, onClick, run } from "Toolbox";`
-  gives a window with buttons, labels, check boxes, radio sets, pop-ups, text fields and
-  menus with shortcuts, the same program in text or on the desktop; their handlers are handed the new value
+  gives a window with every Toolbox control (buttons, labels, check boxes, radio sets,
+  pop-ups, text fields, tabs, bars, lists and text areas) and menus with shortcuts, the
+  same program in text or on the desktop; their handlers are handed the new value
   (`onCheck`, `onChoose`, `onEdit`), and one that gives back an error shows it in an alert. On the desktop,
   `newWindowAt` and the other `...At` calls place things in points, and
-  `onResize` moves them as the window is resized. A program that goes wrong (overflow, dividing by zero,
+  `onResize` moves them as the window is resized, and `onPaint` with
+  `import { rect, circle, text } from "Ink";` draws a window's own picture,
+  with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
+  `isKeyDown("ArrowLeft")` run a game; and `import { playSong } from "MusicShop";`
+  plays sound. A program that goes wrong (overflow, dividing by zero,
   a decimal too big) stops with its file and line, in the system log too.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it, with `name = value`
@@ -734,7 +739,7 @@ On the disk:
                                   (System Settings, Defrag)
 /Main Drive/System/Icons/         the standard icons (SVG): folders, drives, Bin, documents
 /Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC; games in Apps/Games (Solitaire)
-/Main Drive/Libraries/            Tinkle files for every Tinker program: Maths, Toolbox
+/Main Drive/Libraries/            Tinkle files for every Tinker program: Maths, Toolbox, Ink, MusicShop
 ```
 
 ## Writing your own program

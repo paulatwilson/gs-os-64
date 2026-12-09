@@ -47,6 +47,10 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
                               "shell with Ctrl-E)",
         [TK_STOP_NEEDS_DESKTOP] = "this window needs the desktop: start the program there, or with open",
         [TK_STOP_NOT_A_SHORTCUT] = "a shortcut is one letter, A to Z, or \"\" for none",
+        [TK_STOP_NOT_PAINTING] = "draw on a canvas only in its window's onPaint handler",
+        [TK_STOP_NOT_A_COLOUR] = "a colour is 0x000000 to 0xFFFFFF, as 0xRRGGBB",
+        [TK_STOP_NO_FONT] = "no font of that name in System/Fonts, or it won't open",
+        [TK_STOP_NOT_A_KEY] = "not a key code the Toolbox follows: KeyA to KeyZ, Digit0 to Digit9, F1 to F12, the arrows, Space, Enter, Escape, Tab, Backspace or a punctuation key",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";
@@ -303,4 +307,20 @@ void tinker_print(struct tk_string *text)
 void tinker_exit(i64 code)
 {
     gs_exit((int)code);
+}
+
+/* An error, "what: why": what went wrong (a file's name, say, `len`
+ * bytes of it) and why, as GS/OS words it. */
+struct tk_string *tk_rt_error_about(const char *what, usize len, const char *why)
+{
+    usize n = len + 2 + strlen(why);
+    char *buf = malloc(n);
+    if (!buf)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    memcpy(buf, what, len);
+    memcpy(buf + len, ": ", 2);
+    memcpy(buf + len + 2, why, strlen(why));
+    struct tk_string *e = tk_rt_text(buf, (i64)n);
+    free(buf);
+    return e;
 }

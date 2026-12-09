@@ -1,0 +1,34 @@
+// Milestone 3: sound through Music Shop, in text or on the desktop: a
+// WAV file and a song. Not run by make test-tinker (it waits for Return):
+// try it in GS/OS.
+import { playSound, playSong, pauseSong, stopSong, stopSounds } from "MusicShop";
+
+let err = playSound("/Main Drive/System/Sounds/Startup");
+print(`Startup chime: ${err == none ? "playing" : string(err)}`);
+print(`A missing file: ${string(playSound("Nowhere.wav") ?? error("played?"))}`);
+let wait = input("Return for the song: ");
+err = playSong("/Main Drive/Apps/Games/Little Foxcroft/Music/Theme.mid", true);
+print(`Song: ${err == none ? "playing" : string(err)}`);
+wait = input("Return to pause it: ");
+err = pauseSong(true);
+wait = input("Return to go on: ");
+err = pauseSong(false);
+
+// No leaks: 300,000 tries at a file that isn't there, each giving back a
+// new error naming a new 10 KB string. Only the last is kept.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+let last = "";
+for (let i = 0; i < 300000; i++) {
+    let missing = playSong(chunk + `${i % 10}.mid`, false);
+    if (missing != none) {
+        last = string(missing);
+    }
+}
+print(`Last error: ${last.length} characters`);
+wait = input("Return to stop: ");
+err = stopSong();
+err = stopSounds();
+print("Stopped.");

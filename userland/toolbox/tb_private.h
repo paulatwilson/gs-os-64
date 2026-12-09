@@ -328,7 +328,6 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h);
 
 /* ---- Text areas (textedit.c) ---- */
 int  tbt_key(tb_text *t, int key, tb_event *e);   /* as tbw_key */
-tb_control *tbt_control(tb_text *t);
 void tbt_paint(tb_text *t, int row, int column, int rows, int columns);
 /* The mouse (graphics): a click at a cell of the area (from its top
  * left; `mods` GS_MOD_ keys, `right` on the cell's right half), and the

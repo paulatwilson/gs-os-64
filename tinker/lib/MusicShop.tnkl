@@ -1,0 +1,21 @@
+// MusicShop: sound, for any program, in text or on the desktop. A Tinkle
+// file in /Libraries, so a program takes only what it imports:
+//
+//     import { playSound, playSong } from "MusicShop";
+//
+// It's GS/OS's sound server, Music Shop (userland/include/musicshop.h),
+// wrapped: each function is made in C (tinker/runtime/music.c). Each
+// gives back an error, as writeFile does: a file that can't be played,
+// or no sound at all. Nothing waits for the sound to finish, and a
+// program's sounds stop when it ends.
+
+// A WAV file (16-bit), played alongside anything else playing.
+export function playSound(file: string): error;
+// A song, a MIDI file, with General MIDI's instruments: one at a time, a
+// new one taking over. With loop it goes round for ever.
+export function playSong(file: string, loop: bool): error;
+// The song held where it is (true), or on again (false).
+export function pauseSong(paused: bool): error;
+export function stopSong(): error;
+// Every sound of the program's playing now stops; its song goes on.
+export function stopSounds(): error;

@@ -457,7 +457,7 @@ run();
 - **Handlers are handed the new value** (Paul's choice 1, and as `onResize` is handed its size): `onCheck(check, (on: bool) => error)`, `onChoose(control: Radio | Popup, (choice: int) => error)`, `onEdit(field, (text: string) => error)`, after each change typed. An error shows in a Stop alert, as for `onClick`. The program's own `setChecked`, `setChoice` and `setText` don't call them (the Toolbox sends no event for them).
 - **Reads and sets for any time:** `isChecked` and `setChecked`, `getChoice` and `setChoice` (from 0), `getText`, and `setText` now takes `Label | Field` (a label still works as before). `moveAt` takes all six control types.
 - **One kind of handler for everything** (`struct handler` in `toolbox.c`): each control or window that can have one gets its place when it's made, with what it's handed (`hand_nothing`, `hand_value`, `hand_text`, `hand_size`), so run() calls every handler one way (`happened`), for `TB_EVENT_CONTROL`, `TB_EVENT_TEXT` and `TB_EVENT_RESIZE` alike.
-- Tested: `make test-tinker`, with `tinker/tests/run/controls.tnkr` (on the grid) and `points.tnkr` (now with a check box, a radio set, a pop-up and a field placed in points); both built, not run, as they wait for the person. In QEMU, in text: `tinker Controls.tnkr` built inside GS/OS in 131 ms; ticking Bold showed `Bold: true`, Space on the radio set `Size: 1`, the pop-up opened and `b` then Return gave `Who: 1`, typing in the field `Name: X`, in the password field `Password: 3 letters` (dots shown), and Reset put everything back (`Reset (bold false, size 0, name notes.txt)`). Its leak loop (300,000 rounds, each giving the field a new 10 KB string, reading it back, and a new `onEdit` handler seeing both) finished in about 27 seconds; with `getText`'s string kept on purpose it stopped with `Controls.tnkr, line 49: stopped: out of memory`, on screen. On the desktop, `open Points.tnkr`: clicks on Loud (`Loud: true`), Fast (`Speed: 1`), the pop-up's menu and bob (`Who: 1`), and typing in the field (`Name: notes.txt-two`). Not done: the arrow keys over the test's serial line (each byte is sent apart, so an arrow arrives as Esc); Space, letters and Tab were used instead. Not tried: `Controls` on the desktop (the same calls as in text, drawn as `Points` is). Pictures: `Claude outputs/Tinker Controls in text.png`, `Tinker Points controls on the desktop.png`.
+- Tested: `make test-tinker`, with `tinker/tests/run/controls.tnkr` (on the grid) and `points.tnkr` (now with a check box, a radio set, a pop-up and a field placed in points); both built, not run, as they wait for the person. In QEMU, in text: `tinker Controls.tnkr` built inside GS/OS in 131 ms; ticking Bold showed `Bold: true`, Space on the radio set `Size: 1`, the pop-up opened and `b` then Return gave `Who: 1`, typing in the field `Name: X`, in the password field `Password: 3 letters` (dots shown), and Reset put everything back (`Reset (bold false, size 0, name notes.txt)`). Its leak loop (300,000 rounds, each giving the field a new 10 KB string, reading it back, and a new `onEdit` handler seeing both) finished in about 27 seconds; with `getText`'s string kept on purpose it stopped with `Controls.tnkr, line 49: stopped: out of memory`, on screen. On the desktop, `open Points.tnkr`: clicks on Loud (`Loud: true`), Fast (`Speed: 1`), the pop-up's menu and bob (`Who: 1`), and typing in the field (`Name: notes.txt-two`). The arrow keys weren't tried then: the test sent each byte of one apart, so it arrived as Esc; sent whole, as in step 5, they work. Not tried: `Controls` on the desktop (the same calls as in text, drawn as `Points` is). Pictures: `Claude outputs/Tinker Controls in text.png`, `Tinker Points controls on the desktop.png`.
 
 **Step 4, menus (9 Dec 2026). Done.** A window's bar, wrapping the Toolbox's Menu Manager. Paul's rule: consistent with what's there, ask only what the rules don't answer; so every choice below is *Claude's, for Paul to check*.
 
@@ -482,6 +482,98 @@ run();
 - **Handlers:** an item's handler is kept with the others (`struct handler`, now keyed by any control, item or window), with no window of its own, as a menu can be on several. It's given up when `run()` ends.
 - Tested: `make test-tinker`, with `tinker/tests/run/menus.tnkr` (built, not run: it waits for the person). In QEMU, in text: Ctrl-O gave `Open chosen`; Ctrl-B ticked Bold (`Bold: true`, and the tick showed in the menu); Ctrl-G ran Big's last handler only (`Big chosen (10001 bytes seen)`); Lock greyed out Big and Loud (`false, false`), after which Ctrl-G did nothing; Ctrl-Space opened the bar, with Bold ticked and Big greyed. Its leak loop (300,000 new handlers for Big, each seeing a new 10 KB string) finished in about 3 seconds; with the old handler kept on purpose it stopped with `Menus.tnkr, line 47: stopped: out of memory`. On the desktop, `open Menus.tnkr`: File and View on the bar at the top, with the shortcuts shown, and choosing Bold showed `Bold: true`. Not tried: About's error alert from a menu (the same `call` as `onClick`'s, already tested). Pictures: `Claude outputs/Tinker Menus in text.png`, `Tinker Menus on the desktop.png`.
 
+**Step 5, tabs, bars, lists and text areas (9 Dec 2026). Done.** Every Toolbox control is now in Tinker, on the grid and in points. Paul's rule: consistent with what's there; every choice below is *Claude's, for Paul to check*.
+
+```
+import { newWindow, newList, newTextArea, setRows, onChoose, onClick, run } from "Toolbox";
+
+let win = newWindow("Panels", 20, 60);
+let files = newList(win, 2, 2, 6, 56, ["Name", "Size"], [30]);   // headings, widths of all but the last
+let notes = newTextArea(win, 9, 2, 0, 0);                         // 0: the rest of the window
+setRows(files, [["Letter.txt", "2 K"], ["Jetcar", "120 K"]]);
+onChoose(files, (row) => { ... });      // a row picked
+onClick(files, () => { ... });          // a row opened: Return, or a click on the row already picked
+run();
+```
+
+- **Calls that match the Toolbox's:** `newTabs`, `newBar`, `newList`, `newTextArea`, each with `At`. Four new types made in C: `Tabs`, `Bar`, `List` and `TextArea`.
+- **The same reads and handlers, widened:** tabs and a list's picked row are a choice (`getChoice`, `setChoice`, `onChoose`), as a radio set's are; a text area's text is `getText`, `setText` and `onEdit`, as a field's is; a bar's is `getPercent` and `setPercent`. `moveAt`, `isEnabled` and `setEnabled` take every control.
+- **A list's rows are a `string[][]`,** each row its cells, replacing all of them (`setRows`), and its headings a `string[]` (`[]` for none), a `|` showing as `¦` as in names. Its widths are an `int[]` for all but the last column, which takes what's left, as the Toolbox's do (in points for `newListAt`); 8 columns at most, the Toolbox's limit.
+- **A list has two handlers:** `onChoose` for a row picked (the Toolbox's `TB_EVENT_SELECT`) and `onClick` for a row opened (`TB_EVENT_CONTROL`), as a button's press is. So each handler now says which event it answers (`struct handler`'s `event`), and `run()` finds a handler by its control and event, one way for all.
+- **A text area is the control it is:** the Toolbox gained `tb_text_control(t)` (it was private, `tbt_control`), so `setText`, `getText`, `moveAt` and the rest take a text area as they take any control. *For Paul to check: with it, `tb_move_text_at(t, ...)` (his choice 1 last step) is the same as `tb_move_at(tb_text_control(t), ...)`, so there are now two ways; one could go.*
+- **No text area options yet** (wrap, line numbers, read-only): `newTextArea` makes a plain one, as `newButton` dropped the default-button flag.
+- **A value past an int's range goes to its nearest end** before the Toolbox keeps it in range (`small` in `toolbox.c`), so `setPercent(bar, 5000000000)` is 100, never a wrapped number.
+- Tested: `make test-tinker`, with `tinker/tests/run/panels.tnkr` (on the grid) and `points.tnkr` (now with tabs, a bar, a list and a text area placed in points, the list and text area following the window's size). In QEMU, in text: Right moved the tabs (`Tab 1, bar 50%`, the bar half full); Down picked a row (`Row 1 picked (20002 seen before)`: only the last of 300,000 handlers kept); Return opened it (`Opened row 1`); typing in the text area gave `Notes: 27 characters`; `Song|One.mid` showed as `Song¦One.mid`. Its leak loop (300,000 rounds of a new list row and a new 10 KB text, read back, and a new handler) took about 55 seconds; with each row's cells kept on purpose it stopped with `Panels.tnkr, line 43: stopped: out of memory`. On the desktop, `open Points.tnkr`: tab Two (`Page: 1`, the bar full), a row clicked (`File: 1`), typing in the text area, and resizing to 564 by 552 with the text area following. Pictures: `Claude outputs/Tinker Panels in text.png`, `Tinker Points panels on the desktop.png`, `Tinker Points panels resized.png`.
+
+## Milestone 3: drawing and sound
+
+Ink first, then Foundry (it builds on Ink's pictures), then Music Shop (Paul's choice 1, 9 Dec 2026). Paul's rule while he's away: decide by the language's rules, and stop and ask where they don't answer; so every choice below is *Claude's, for Paul to check*, and what the rules don't answer is under "Still to ask Paul".
+
+**Step 1, drawing with Ink (9 Dec 2026). Done.**
+
+```
+import { newWindow, onPaint, redraw, onMouseDown, run } from "Toolbox";
+import { Canvas, rect, circle, text } from "Ink";
+
+let win = newWindow("Draw", 20, 60);
+let x = 100.0;
+onPaint(win, (canvas, width, height) => {
+    rect(canvas, 0, 40, width, height - 40, 0x202830);     // colours are 0xRRGGBB
+    circle(canvas, x, 100, 30, 0xE04040);
+    text(canvas, 16, 180, "Hello", "Ada.64", 24, 0xFFFFFF);
+});
+onMouseDown(win, (mx, my) => {
+    x = mx;
+    redraw(win);
+});
+run();
+```
+
+- **A new Tinkle file, `/Libraries/Ink`,** as the Toolbox's is: `import { rect } from "Ink";`, wrapping `ink.h` (`tinker/runtime/ink.c`). Calls that match Ink's: `fill`, `rect`, `roundRect`, `circle`, `text` and `textWidth`; and `line(canvas, x1, y1, x2, y2, width, colour)`, a straight line with round ends, made from Ink's paths inside the one call.
+- **A canvas comes from the window, in its paint handler:** `onPaint(window, (canvas: Canvas, width: float, height: float) => error)` in the Toolbox, handed the window's canvas and its size, as `onResize` is handed its size. `redraw(window)` asks for it to be called soon. It draws over any controls (the Toolbox calls the painter after them). In text there's no canvas, so it's never called, and the program runs on (rule 2: text is a cut-down version).
+- **A canvas is drawn on only while its window paints.** Ink's canvas lasts only that long, so a `Canvas` is Tinker's own small record (`struct tk_canvas`, one per window, never freed, as windows aren't), live only during the handler; drawing on it at any other time stops: `draw on a canvas only in its window's onPaint handler` (`TK_STOP_NOT_PAINTING`). Nothing ever draws into dots that are gone.
+- **Places and sizes are `float`s,** in points from the window's top left, as Ink's are (an `int` fits a `float`, so `rect(canvas, 10, 10, 50, 50, ...)` is fine).
+- **A colour is an `int`, `0xRRGGBB`, solid,** as the system writes its own (`INK_HEX`), with Tinker's hex numbers. Outside `0x000000` to `0xFFFFFF` it stops (`TK_STOP_NOT_A_COLOUR`). Not chosen: JavaScript's canvas takes CSS strings ("#2080c0"); an `int` is checked by the type checker and costs nothing to read.
+- **A font is named, as in `System/Fonts`** ("Ada.64", "Ada.64 Mono"), as CSS names a font family: opened the first time it's named and kept, so there's nothing to free. A name that isn't there, or won't open, stops (`TK_STOP_NO_FONT`).
+- **The mouse:** `onMouseDown`, `onMouseMove` (while held) and `onMouseUp`, each handed `(x: int, y: int)`, in points from the window's top left, as the Toolbox gives them; pressed where no control is. A window's handlers are found by what they answer (`event` and now `how`, for the mouse's three).
+- **A handler's error is shown once it's back in `run()`,** not inside it, since a paint handler runs while the Toolbox draws and can't open an alert there (`show_error`); one way for every handler.
+- Tested: `make test-tinker`, with `tinker/tests/run/draw.tnkr` (built, not run: it waits for the person). In QEMU, on the desktop: `open Draw.tnkr` drew a rounded rectangle, a circle, a line and words in Ada.64 and Ada.64 Mono; a drag drew dots where the pointer went, each press and move redrawing the window. In text it ran on with an empty window and closed with Ctrl-Q. Its leak loop (300,000 new painters, each seeing a new 10 KB string, with the words measured each time) finished; with the old painter kept on purpose it stopped at its `onPaint` line with `stopped: out of memory`, on screen. Pictures: `Claude outputs/Tinker Draw on the desktop.png`.
+
+**Step 2, a game's frames and held keys (9 Dec 2026). Done.** The Toolbox's game calls that need no Foundry: frames come as fast as the screen shows them, and the program asks which keys are held.
+
+```
+onFrame(win, (time) => {               // milliseconds since the program's windows started
+    let step = (time - last) * speed;
+    last = time;
+    if (isKeyDown("ArrowLeft")) { x -= step; }
+    redraw(win);
+});
+```
+
+- **`onFrame(window, (time: float) => error)`,** handed the time in milliseconds, as JavaScript's `requestAnimationFrame` hands its time, so a game moves on by the time since the last frame and runs at one speed however many frames come (the Toolbox's own advice). It turns on the window's frames (`tb_want_frames`); the handler answers each with `redraw`. In text there are no frames.
+- **`isKeyDown(code: string): bool`,** by JavaScript's key codes (`KeyboardEvent.code`): "KeyA" to "KeyZ", "Digit0" to "Digit9", "F1" to "F12", "ArrowLeft" and the other arrows, "Space", "Enter", "Escape", "Tab", "Backspace" and the punctuation keys, each the same key whatever the keyboard's letters (the Toolbox follows keys by their USB number). Shift, Ctrl, Alt and the system key never come as keys, so their codes aren't there; any code that isn't followed stops: `not a key code the Toolbox follows: ...` (`TK_STOP_NOT_A_KEY`), never quietly false. The front window's keys only; always false in text.
+- Tested: `make test-tinker`, with `tinker/tests/run/game.tnkr`. In QEMU, on the desktop: `open Game.tnkr` drew a ball; holding Right for 1.5 seconds moved it about 300 points (0.2 a millisecond), then holding Down moved it down; frames came at about 30 a second in QEMU. `BadKey.tnkr` (`isKeyDown("ShiftLeft")`) stopped with the message. The leak loop (300,000 new frame handlers, each seeing a new 10 KB string, and four keys asked about each round) finished; with the old handler kept on purpose it stopped at its `onFrame` line with `out of memory`. Picture: `Claude outputs/Tinker Game on the desktop.png`.
+
+**Foundry is not built yet.** What Tinker would gain from it (drawing by the GPU: layers, kept pictures for sprites) needs answers the rules don't give: see "Still to ask Paul".
+
+**Step 3, sound through Music Shop (9 Dec 2026). Done.** A new Tinkle file, `/Libraries/MusicShop` (`tinker/runtime/music.c`), in text and on the desktop alike.
+
+```
+import { playSound, playSong, stopSong } from "MusicShop";
+
+let err = playSound("Sounds/Boing.wav");                   // a WAV file
+err = playSong("Music/Theme.mid", true);                   // a MIDI song, round for ever
+```
+
+- **Calls that match Music Shop's:** `playSound` (a WAV), `playSong(file, loop: bool)`, `pauseSong(paused: bool)`, `stopSong`, and `stopSounds` (every WAV playing now; the song goes on, so there's one way to stop each).
+- **Each gives back an `error`,** as `writeFile` does: a file that can't be played names it, as GS/OS words it (`Nowhere.wav: Not found`), and no sound at all is `Music Shop: ...`. The words are made one way for files and sound alike (`tk_rt_error_about`, moved out of `files.c`).
+- **The library is called `MusicShop`,** with no space, so `import ... from "MusicShop";` reads as the other libraries do.
+- **Not wrapped:** the Ensoniq chip's registers and memory and the Apple II speaker's clicks: they're for programs written as a IIgs program is, and Tinker has no use for them yet.
+- Tested: `make test-tinker`, with `tinker/tests/run/sounds.tnkr`. In QEMU, in text, with the sound recorded through QEMU's WAV output: the startup chime and Little Foxcroft's theme were both in the recording; `Nowhere.wav: Not found` came back as an error. Not seen: the pause, as QEMU's WAV recorder drops time when the computer running it falls behind ("Resetting rate control"), so the recording's timing can't show where the pause was. The leak loop (300,000 tries at a missing song, each error naming a new 10 KB string) finished; with the error's words kept on purpose it stopped with `Sounds.tnkr, line 25: stopped: out of memory`.
+
 ## Still to ask Paul
 
-- Which Ink and Music Shop calls come after the Toolbox's
+- **Foundry: what should a Tinker game draw with the GPU?** Its own drawing (`onPaint`) could be drawn by the GPU when there is one, with no new calls, as the Toolbox's GPU painter is handed an Ink canvas; but the GPU's canvas isn't zoomed by Text Size as the window's is, and the Toolbox would need to say which window it's painting. Layers and kept pictures (sprites) are things made in C, which is the next question.
+- **Things made in C that hold memory, for Ink's next calls.** Ink's paths (`ink_path`), pictures (SVG files) and fonts from any file are made and freed in C. A type made in C is never freed today (Tinker can't tell C when a program is done with one), which is fine for windows and controls, made once, but not for a path made every paint. So: should Tinker learn to give a C-made thing back (a release C is told about, as for strings), or should these be Tinker values (a path as a list of points, a picture opened by name and kept, as fonts are)? Not built until Paul says.
+- **See-through colours:** Ink can draw see-through (`0xAARRGGBB`); step 1 takes solid colours only. Should a colour be able to say how solid it is, and how?
+

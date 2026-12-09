@@ -110,13 +110,13 @@ tb_control *tb_new_field_at(tb_window *w, int x, int y, int width, int height, c
     tb_text *t = tb_new_text_at(w, x, y, width, height, TB_TEXT_SINGLE_LINE);
     if (t && text)
         tb_text_set(t, text, strlen(text));
-    return t ? tbt_control(t) : NULL;
+    return t ? tb_text_control(t) : NULL;
 }
 
 tb_control *tb_new_password_field_at(tb_window *w, int x, int y, int width, int height)
 {
     tb_text *t = tb_new_text_at(w, x, y, width, height, TB_TEXT_SINGLE_LINE | TB_TEXT_HIDDEN);
-    return t ? tbt_control(t) : NULL;
+    return t ? tb_text_control(t) : NULL;
 }
 
 /* Counts the |-separated names in `names`. */
@@ -296,7 +296,7 @@ tb_control *tb_new_field(tb_window *w, int row, int col, int cols, const char *t
         return NULL;
     if (text)
         tb_text_set(t, text, strlen(text));
-    return tbt_control(t);
+    return tb_text_control(t);
 }
 
 tb_control *tb_new_password_field(tb_window *w, int row, int col, int cols)
@@ -304,7 +304,7 @@ tb_control *tb_new_password_field(tb_window *w, int row, int col, int cols)
     if (cols < 3)
         cols = 3;
     tb_text *t = tb_new_text(w, row, col + 1, 1, cols - 2, TB_TEXT_SINGLE_LINE | TB_TEXT_HIDDEN);
-    return t ? tbt_control(t) : NULL;
+    return t ? tb_text_control(t) : NULL;
 }
 
 /* ---- Pop-ups ---- */

@@ -1,0 +1,53 @@
+// Milestone 2: tabs, a bar, a list and a text area, on the grid, so it
+// runs in text and on the desktop. Not run by make test-tinker (it waits
+// for the person): try it in GS/OS.
+import {
+    newWindow, newLabel, newTabs, newBar, newList, newTextArea,
+    setRows, setText, getText, getChoice, setChoice, getPercent, setPercent,
+    onChoose, onClick, onEdit, run
+} from "Toolbox";
+
+let win = newWindow("Panels", 20, 60);
+let tabs = newTabs(win, 0, 2, ["Files", "Notes", "Done"]);
+let bar = newBar(win, 2, 2, 40);
+let said = newLabel(win, 4, 2, 56, "Nothing yet");
+let files = newList(win, 6, 2, 6, 56, ["Name", "Size"], [30]);
+let notes = newTextArea(win, 13, 2, 0, 0);
+
+setRows(files, [["Letter.txt", "2 K"], ["Song|One.mid", "9 K"], ["Jetcar", "120 K"]]);
+setText(notes, "Type here.\nA second line.");
+setPercent(bar, 25);
+
+onChoose(tabs, (choice) => {
+    setPercent(bar, choice * 50);
+    setText(said, `Tab ${choice}, bar ${getPercent(bar)}%`);
+});
+onClick(files, () => {
+    setText(said, `Opened row ${getChoice(files)}`);
+});
+onEdit(notes, (text) => {
+    setText(said, `Notes: ${text.length} characters`);
+});
+
+// No leaks: 300,000 times the list gets a new row and the text area a new
+// 10 KB string, read back, and a new handler for picking a row sees both,
+// replacing the one before. Only the last handler is kept.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+for (let i = 0; i < 300000; i++) {
+    let words = chunk + `${i % 10}`;
+    setRows(files, [["Letter.txt", "2 K"], ["Song|One.mid", "9 K"], [words, `${i}`]]);
+    setText(notes, words);
+    let now = getText(notes);
+    onChoose(files, (row) => {
+        setText(said, `Row ${row} picked (${words.bytes + now.length} seen before)`);
+    });
+}
+setRows(files, [["Letter.txt", "2 K"], ["Song|One.mid", "9 K"], ["Jetcar", "120 K"]]);
+setText(notes, "Type here.\nA second line.");
+setChoice(files, 0);
+
+run();
+print(`Closed: tab ${getChoice(tabs)}, row ${getChoice(files)}, bar ${getPercent(bar)}%, notes ${getText(notes).length} characters`);

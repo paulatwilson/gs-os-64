@@ -4,6 +4,7 @@
 // stops at newWindowAt.
 import {
     newWindowAt, newButtonAt, newLabelAt, newCheckAt, newRadioAt, newPopupAt, newFieldAt,
+    newTabsAt, newBarAt, newListAt, newTextAreaAt, setRows, setPercent,
     moveAt, setSizeLimitsAt, onClick, onCheck, onChoose, onEdit, onResize, setText, run
 } from "Toolbox";
 
@@ -12,19 +13,28 @@ const buttonWidth = 96;
 const buttonHeight = 24;
 
 let count = 0;
-let win = newWindowAt("Points", 320, 240);
+let win = newWindowAt("Points", 320, 420);
 let label = newLabelAt(win, pad, pad, 288, buttonHeight, "Clicked 0 times");
 let loud = newCheckAt(win, pad, 48, 140, buttonHeight, "Loud");
 let speed = newRadioAt(win, 164, 48, 140, 48, ["Slow", "Fast"], true);
 let who = newPopupAt(win, pad, 104, 140, buttonHeight, ["sam", "bob"]);
 let name = newFieldAt(win, pad, 140, 288, buttonHeight, "notes.txt");
-let add = newButtonAt(win, pad, 200, buttonWidth, buttonHeight, "Add one");
-let size = newLabelAt(win, 208, 200, buttonWidth, buttonHeight, "320 by 240");
+let pages = newTabsAt(win, pad, 176, 288, buttonHeight, ["One", "Two"]);
+let done = newBarAt(win, pad, 204, 288, 20);
+let files = newListAt(win, pad, 232, 140, 116, ["Name", "Size"], [80]);
+let notes = newTextAreaAt(win, 164, 232, 140, 116);
+let add = newButtonAt(win, pad, 380, buttonWidth, buttonHeight, "Add one");
+let size = newLabelAt(win, 208, 380, buttonWidth, buttonHeight, "320 by 420");
+setRows(files, [["Letter", "2 K"], ["Song", "9 K"]]);
+setText(notes, "Notes here");
+setPercent(done, 40);
 
 // The program places its controls itself, from the window's new size.
 function place(width: int, height: int): error {
     moveAt(label, pad, pad, width - 2 * pad, buttonHeight);
     moveAt(name, pad, 140, width - 2 * pad, buttonHeight);
+    moveAt(files, pad, 232, 140, height - 304);
+    moveAt(notes, 164, 232, width - 164 - pad, height - 304);
     moveAt(add, pad, height - pad - buttonHeight, buttonWidth, buttonHeight);
     moveAt(size, width - pad - buttonWidth, height - pad - buttonHeight, buttonWidth, buttonHeight);
     setText(size, `${width} by ${height}`);
@@ -46,7 +56,17 @@ onChoose(who, (choice) => {
 onEdit(name, (text) => {
     setText(label, `Name: ${text}`);
 });
-setSizeLimitsAt(win, 320, 240, 0, 0);
+onChoose(pages, (choice) => {
+    setPercent(done, choice * 100);
+    setText(label, `Page: ${choice}`);
+});
+onChoose(files, (row) => {
+    setText(label, `File: ${row}`);
+});
+onEdit(notes, (text) => {
+    setText(label, `Notes: ${text}`);
+});
+setSizeLimitsAt(win, 320, 420, 0, 0);
 
 // No leaks: a new resize handler 300,000 times, each seeing a new 10 KB
 // string, each replacing the one before. Only the last is kept.

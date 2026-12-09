@@ -128,6 +128,21 @@ enum tk_stop_why {
     TK_STOP_NO_SCREEN,          /* the Toolbox couldn't start: the shell's screen is taken */
     TK_STOP_NEEDS_DESKTOP,      /* a window placed in points (newWindowAt), run in text */
     TK_STOP_NOT_A_SHORTCUT,     /* a menu item's shortcut isn't one letter or "" */
+    TK_STOP_NOT_PAINTING,       /* drawing on a canvas outside its window's onPaint handler */
+    TK_STOP_NOT_A_COLOUR,       /* a colour outside 0x000000 to 0xFFFFFF */
+    TK_STOP_NO_FONT,            /* a font name that isn't in System/Fonts, or won't open */
+    TK_STOP_NOT_A_KEY,          /* isKeyDown given a code the Toolbox doesn't follow */
+};
+
+/* A window's canvas (Ink.tnkl's Canvas): Ink's canvas while the window
+ * paints, NULL otherwise, so drawing on it at any other time stops
+ * rather than drawing into dots that are gone. One per window, made by
+ * onPaint and never freed, as windows aren't (toolbox.c; drawn on in
+ * ink.c). */
+struct ink_canvas;
+struct tk_canvas {
+    void *window;
+    struct ink_canvas *ink;
 };
 
 /* Where the program is: made code notes its file and line here before
@@ -161,6 +176,7 @@ struct tk_list *tinker_args(void);
  * words (or "none"); a program stopped by try in loose code. */
 void tk_rt_start(i64 argc, char **argv);
 struct tk_string *tk_rt_string_error(struct tk_string *err);
+struct tk_string *tk_rt_error_about(const char *what, usize len, const char *why);   /* "what: why" */
 void tk_rt_stop_error(struct tk_string *err);
 struct tk_string *tk_rt_text(const char *bytes, i64 len);
 struct tk_two tk_rt_int_text(struct tk_string *s);      /* int("42"): the number and an error */

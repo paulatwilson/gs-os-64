@@ -1390,7 +1390,7 @@ void tb_dispose_text(tb_text *t)
         tb_dispose_control(t->control);
 }
 
-tb_control *tbt_control(tb_text *t)
+tb_control *tb_text_control(tb_text *t)
 {
     return t->control;
 }

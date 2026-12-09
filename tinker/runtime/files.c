@@ -18,17 +18,7 @@ static const char *c_text(const struct tk_string *s)
  * "Notes: Not found". */
 static struct tk_string *error_about(const struct tk_string *name, int err)
 {
-    const char *why = gs_error_about(c_text(name), err);
-    usize n = (usize)name->len + 2 + strlen(why);
-    char *buf = malloc(n);
-    if (!buf)
-        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
-    memcpy(buf, name->bytes, (usize)name->len);
-    memcpy(buf + name->len, ": ", 2);
-    memcpy(buf + name->len + 2, why, strlen(why));
-    struct tk_string *e = tk_rt_text(buf, (i64)n);
-    free(buf);
-    return e;
+    return tk_rt_error_about(name->bytes, (usize)name->len, gs_error_about(c_text(name), err));
 }
 
 /* A list of strings' shape, for args(). */
