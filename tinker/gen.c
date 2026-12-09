@@ -295,7 +295,7 @@ static bool storable(struct gen *g, const struct tk_node *at, struct tk_type *t)
 static bool counted(enum tk_type_kind k)
 {
     return k == T_STRING || k == T_TEXT || k == T_LIST || k == T_RECORD || k == T_FUNCTION || k == T_ERROR ||
-           k == T_BOXED;
+           k == T_BOXED || k == T_HANDLE;
 }
 
 /* A function's outputs, from its type (named functions and arrows alike). */
@@ -386,6 +386,8 @@ static struct shape shape_of(struct gen *g, struct tk_type *t)
         return (struct shape){ "tk_rt_shape_function", 0 };
     if (k == T_BOXED)
         return (struct shape){ "tk_rt_shape_box", 0 };
+    if (k == T_HANDLE)                                          /* a thing made in C, counted */
+        return (struct shape){ "tk_rt_shape_handle", 0 };
     if (k != T_LIST && k != T_RECORD)
         return (struct shape){ NULL, 0 };
     /* Its parts' shapes first, so each is laid out before it. */
@@ -938,11 +940,11 @@ static void binary(struct gen *g, struct tk_node *n)
         }
         return;
     }
-    bool whole = ((ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL) && n->op != TK_SLASH) ||
-                 (ka == T_HANDLE && kb == T_HANDLE);            /* the same window: the same pointer */
+    bool whole = (ka == T_INT || ka == T_BOOL) && (kb == T_INT || kb == T_BOOL) && n->op != TK_SLASH;
     bool decimal = is_number(ka) && is_number(kb) && !whole;    /* a float on either side, or / */
     bool text = is_text(ka) && is_text(kb);
-    bool lists = ((ka == T_LIST && kb == T_LIST) || (ka == T_RECORD && kb == T_RECORD)) &&
+    bool lists = ((ka == T_LIST && kb == T_LIST) || (ka == T_RECORD && kb == T_RECORD) ||
+                  (ka == T_HANDLE && kb == T_HANDLE)) &&      /* the same window: the same one */
                  (n->op == TK_EQ || n->op == TK_NE);
     if (lists) {                                /* item by item; the runtime takes both */
         value(g, n->a);

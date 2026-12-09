@@ -33,6 +33,7 @@ enum tk_shape_kind {
     TK_SHAPE_RECORD,            /* parts: each field's shape, in order */
     TK_SHAPE_FUNCTION,
     TK_SHAPE_BOX,
+    TK_SHAPE_HANDLE,
 };
 struct tk_shape {
     i64 kind;
@@ -40,7 +41,22 @@ struct tk_shape {
     const struct tk_shape *parts[];
 };
 extern const struct tk_shape tk_rt_shape_string, tk_rt_shape_float, tk_rt_shape_function, tk_rt_shape_box,
-    tk_rt_shape_strings;
+    tk_rt_shape_strings, tk_rt_shape_handle;
+
+/* A thing made in C (a type made in C: `export type Path;` in a Tinkle
+ * file), counted as Tinker's own values are. C keeps the thing itself,
+ * `c`; when the last reference goes, `give_up(c)` is called (NULL: there's
+ * nothing to give up, as the library keeps it: a window lives on the
+ * screen until closed), then the record is freed. One record for each
+ * thing, so two are the same thing when they're the same record. */
+struct tk_handle {
+    i64 count;
+    const struct tk_shape *shape;   /* &tk_rt_shape_handle */
+    void *c;
+    void (*give_up)(void *c);
+};
+/* A new record for a thing C made (count 1); NULL (no memory) stops. */
+struct tk_handle *tk_rt_handle(void *c, void (*give_up)(void *c));
 
 #define TK_SHAPE_KIND  0        /* offsets, for code made by gen.c */
 #define TK_SHAPE_COUNT 8
@@ -137,8 +153,8 @@ enum tk_stop_why {
 /* A window's canvas (Ink.tnkl's Canvas): Ink's canvas while the window
  * paints, NULL otherwise, so drawing on it at any other time stops
  * rather than drawing into dots that are gone. One per window, made by
- * onPaint and never freed, as windows aren't (toolbox.c; drawn on in
- * ink.c). */
+ * onPaint, a thing made in C (a tk_handle) freed once nothing holds it
+ * (toolbox.c; drawn on in ink.c). */
 struct ink_canvas;
 struct tk_canvas {
     void *window;

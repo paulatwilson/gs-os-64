@@ -406,7 +406,8 @@ and the Toolbox for windowed programs.
   (`onCheck`, `onChoose`, `onEdit`), and one that gives back an error shows it in an alert. On the desktop,
   `newWindowAt` and the other `...At` calls place things in points, and
   `onResize` moves them as the window is resized, and `onPaint` with
-  `import { rect, circle, text } from "Ink";` draws a window's own picture,
+  `import { rect, circle, text } from "Ink";` draws a window's own picture
+  (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
   `isKeyDown("ArrowLeft")` run a game; and `import { playSong } from "MusicShop";`
   plays sound. A program that goes wrong (overflow, dividing by zero,

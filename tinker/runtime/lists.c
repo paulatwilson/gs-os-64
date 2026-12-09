@@ -178,6 +178,8 @@ bool tk_rt_same(i64 a, i64 b, const struct tk_shape *shape)
                 return false;
         return true;
     }
+    case TK_SHAPE_HANDLE:                    /* one record for each thing */
+        return a == b;
     case TK_SHAPE_BOX: {
         const struct tk_box *x = (const void *)a, *y = (const void *)b;
         return tk_rt_same(x->value, y->value, x->of);

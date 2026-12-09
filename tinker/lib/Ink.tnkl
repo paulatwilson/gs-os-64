@@ -32,3 +32,16 @@ export function text(canvas: Canvas, x: float, y: float, words: string, font: st
                      colour: int): float;
 // How wide words would be, without drawing them.
 export function textWidth(words: string, font: string, size: float): float;
+
+// Pictures: SVG files, drawn from their shapes each time, so they're
+// sharp at any size. One using what GS/OS can't draw yet (a gradient, a
+// filter, text) is refused, with why. A picture is freed once nothing
+// holds it.
+export type Picture;
+export function openPicture(file: string): Picture | none, error;
+// Drawn fitted into the box, centred, keeping its shape; opacity 1 is
+// solid, 0 not there at all.
+export function drawPicture(canvas: Canvas, picture: Picture, x: float, y: float, width: float, height: float,
+                            opacity: float);
+// Its own width and height, in its own units (the SVG's viewBox).
+export function pictureSize(picture: Picture): float, float;

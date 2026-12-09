@@ -1,0 +1,38 @@
+// Milestone 3: SVG pictures, things made in C that Tinker frees once
+// nothing holds them. Not run by make test-tinker (it waits for the
+// person): try it in GS/OS with open Pictures.tnkr, with Confetti.svg
+// beside it.
+import { newWindow, newLabel, setText, onPaint, run } from "Toolbox";
+import { Picture, openPicture, drawPicture, pictureSize } from "Ink";
+
+let win = newWindow("Pictures", 20, 60);
+let said = newLabel(win, 0, 1, 50, "");
+let pic, err = openPicture("Confetti.svg");
+let missing, why = openPicture("Nowhere.svg");
+let width = 0.0;
+let height = 0.0;
+if (pic != none) {
+    width, height = pictureSize(pic);
+}
+setText(said, `${width} by ${height}; ${why != none ? string(why) : "found?"}`);
+
+onPaint(win, (canvas, w, h) => {
+    if (pic != none) {
+        drawPicture(canvas, pic, 20, 50, 200, 200, 1);
+        drawPicture(canvas, pic, 240, 50, 100, 100, 0.5);
+    }
+});
+
+// No leaks: 300,000 pictures read and dropped, each freed by Tinker once
+// nothing holds it, and each compared with the one kept.
+let same = 0;
+for (let i = 0; i < 300000; i++) {
+    let again, e = openPicture("Confetti.svg");
+    if (again != none && pic != none && again == pic) {
+        same++;
+    }
+}
+setText(said, `${width} by ${height}; ${same} the same as the first (should be 0)`);
+
+run();
+print(`Closed; ${same} the same.`);

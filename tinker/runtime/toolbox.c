@@ -80,18 +80,18 @@ static tb_window *shown(tb_window *w)
     return w;
 }
 
-tb_window *tinker_newWindow(struct tk_string *title, i64 rows, i64 columns)
+struct tk_handle *tinker_newWindow(struct tk_string *title, i64 rows, i64 columns)
 {
     start();
-    return shown(tb_new_window(title->bytes, (int)rows, (int)columns, TB_WINDOW_CLOSE));
+    return tk_rt_handle(shown(tb_new_window(title->bytes, (int)rows, (int)columns, TB_WINDOW_CLOSE)), NULL);
 }
 
-tb_window *tinker_newWindowAt(struct tk_string *title, i64 width, i64 height)
+struct tk_handle *tinker_newWindowAt(struct tk_string *title, i64 width, i64 height)
 {
     start();
     if (!tb_has(TB_FEATURE_PICTURES))
         tk_rt_stop_here(TK_STOP_NEEDS_DESKTOP);
-    return shown(tb_new_window_at(title->bytes, (int)width, (int)height, TB_WINDOW_CLOSE));
+    return tk_rt_handle(shown(tb_new_window_at(title->bytes, (int)width, (int)height, TB_WINDOW_CLOSE)), NULL);
 }
 
 /* A control just made: there, or out of memory. */
@@ -194,14 +194,16 @@ static void hand_time(struct handler *h, const tb_event *e)
     call(h, values, shapes, 1);
 }
 
-/* The window's canvas (the handler's `of`), live only while this lasts,
- * and its size in points. */
+/* The window's canvas (the handler's `of`, held by it), live only while
+ * this lasts, and its size in points. */
 static void hand_paint(struct handler *h, const tb_event *e)
 {
     (void)e;
-    struct tk_canvas *c = h->of;
-    const i64 values[3] = { (i64)c, bits_of(ink_width(c->ink)), bits_of(ink_height(c->ink)) };
-    const struct tk_shape *const shapes[3] = { NULL, NULL, NULL };
+    struct tk_handle *canvas = h->of;
+    const struct tk_canvas *c = canvas->c;
+    tk_rt_retain_as((i64)canvas, &tk_rt_shape_handle);     /* the handler takes this one over */
+    const i64 values[3] = { (i64)canvas, bits_of(ink_width(c->ink)), bits_of(ink_height(c->ink)) };
+    const struct tk_shape *const shapes[3] = { &tk_rt_shape_handle, NULL, NULL };
     call(h, values, shapes, 3);
 }
 
@@ -294,70 +296,82 @@ static tb_control *tabs_at(const char *names, const struct place *p)
 
 /* ---- Controls ---- */
 
-tb_control *tinker_newButton(tb_window *w, i64 row, i64 column, struct tk_string *name)
+struct tk_handle *tinker_newButton(struct tk_handle *w_h, i64 row, i64 column, struct tk_string *name)
 {
-    return handled(tb_new_button(w, (int)row, (int)column, name->bytes, 0), w, TB_EVENT_CONTROL, hand_nothing);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(handled(tb_new_button(w, (int)row, (int)column, name->bytes, 0), w, TB_EVENT_CONTROL, hand_nothing), NULL);
 }
 
-tb_control *tinker_newButtonAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_string *name)
+struct tk_handle *tinker_newButtonAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_string *name)
 {
-    return handled(tb_new_button_at(w, (int)x, (int)y, (int)width, (int)height, name->bytes, 0), w, TB_EVENT_CONTROL, hand_nothing);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(handled(tb_new_button_at(w, (int)x, (int)y, (int)width, (int)height, name->bytes, 0), w, TB_EVENT_CONTROL, hand_nothing), NULL);
 }
 
-tb_control *tinker_newCheck(tb_window *w, i64 row, i64 column, struct tk_string *name)
+struct tk_handle *tinker_newCheck(struct tk_handle *w_h, i64 row, i64 column, struct tk_string *name)
 {
-    return handled(tb_new_check(w, (int)row, (int)column, name->bytes), w, TB_EVENT_CONTROL, hand_value);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(handled(tb_new_check(w, (int)row, (int)column, name->bytes), w, TB_EVENT_CONTROL, hand_value), NULL);
 }
 
-tb_control *tinker_newCheckAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_string *name)
+struct tk_handle *tinker_newCheckAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_string *name)
 {
-    return handled(tb_new_check_at(w, (int)x, (int)y, (int)width, (int)height, name->bytes), w, TB_EVENT_CONTROL, hand_value);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(handled(tb_new_check_at(w, (int)x, (int)y, (int)width, (int)height, name->bytes), w, TB_EVENT_CONTROL, hand_value), NULL);
 }
 
-tb_control *tinker_newRadio(tb_window *w, i64 row, i64 column, struct tk_list *names, i64 down)
+struct tk_handle *tinker_newRadio(struct tk_handle *w_h, i64 row, i64 column, struct tk_list *names, i64 down)
 {
+    tb_window *w = w_h->c;
     const struct place p = { w, row, column, 0, 0, down ? TB_RADIO_DOWN : 0 };
-    return with_names(names, radio, &p);
+    return tk_rt_handle(with_names(names, radio, &p), NULL);
 }
 
-tb_control *tinker_newRadioAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_list *names, i64 down)
+struct tk_handle *tinker_newRadioAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_list *names, i64 down)
 {
+    tb_window *w = w_h->c;
     const struct place p = { w, x, y, width, height, down ? TB_RADIO_DOWN : 0 };
-    return with_names(names, radio_at, &p);
+    return tk_rt_handle(with_names(names, radio_at, &p), NULL);
 }
 
-tb_control *tinker_newPopup(tb_window *w, i64 row, i64 column, i64 columns, struct tk_list *names)
+struct tk_handle *tinker_newPopup(struct tk_handle *w_h, i64 row, i64 column, i64 columns, struct tk_list *names)
 {
+    tb_window *w = w_h->c;
     const struct place p = { w, row, column, columns, 0, 0 };
-    return with_names(names, popup, &p);
+    return tk_rt_handle(with_names(names, popup, &p), NULL);
 }
 
-tb_control *tinker_newPopupAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_list *names)
+struct tk_handle *tinker_newPopupAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_list *names)
 {
+    tb_window *w = w_h->c;
     const struct place p = { w, x, y, width, height, 0 };
-    return with_names(names, popup_at, &p);
+    return tk_rt_handle(with_names(names, popup_at, &p), NULL);
 }
 
-tb_control *tinker_newTabs(tb_window *w, i64 row, i64 column, struct tk_list *names)
+struct tk_handle *tinker_newTabs(struct tk_handle *w_h, i64 row, i64 column, struct tk_list *names)
 {
+    tb_window *w = w_h->c;
     const struct place p = { w, row, column, 0, 0, 0 };
-    return with_names(names, tabs, &p);
+    return tk_rt_handle(with_names(names, tabs, &p), NULL);
 }
 
-tb_control *tinker_newTabsAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_list *names)
+struct tk_handle *tinker_newTabsAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_list *names)
 {
+    tb_window *w = w_h->c;
     const struct place p = { w, x, y, width, height, 0 };
-    return with_names(names, tabs_at, &p);
+    return tk_rt_handle(with_names(names, tabs_at, &p), NULL);
 }
 
-tb_control *tinker_newBar(tb_window *w, i64 row, i64 column, i64 columns)
+struct tk_handle *tinker_newBar(struct tk_handle *w_h, i64 row, i64 column, i64 columns)
 {
-    return made(tb_new_bar(w, (int)row, (int)column, (int)columns));
+    tb_window *w = w_h->c;
+    return tk_rt_handle(made(tb_new_bar(w, (int)row, (int)column, (int)columns)), NULL);
 }
 
-tb_control *tinker_newBarAt(tb_window *w, i64 x, i64 y, i64 width, i64 height)
+struct tk_handle *tinker_newBarAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height)
 {
-    return made(tb_new_bar_at(w, (int)x, (int)y, (int)width, (int)height));
+    tb_window *w = w_h->c;
+    return tk_rt_handle(made(tb_new_bar_at(w, (int)x, (int)y, (int)width, (int)height)), NULL);
 }
 
 /* A list's two handlers: a row picked, handed the row, and a row opened
@@ -387,29 +401,32 @@ static void columns_of(struct tk_list *headings, struct tk_list *widths, struct 
     out->widths[n] = 0;
 }
 
-tb_control *tinker_newList(tb_window *w, i64 row, i64 column, i64 rows, i64 columns,
+struct tk_handle *tinker_newList(struct tk_handle *w_h, i64 row, i64 column, i64 rows, i64 columns,
                            struct tk_list *headings, struct tk_list *widths)
 {
+    tb_window *w = w_h->c;
     struct columns c;
     columns_of(headings, widths, &c);
     tb_control *l = tb_new_list(w, (int)row, (int)column, (int)rows, (int)columns, c.headings, c.widths);
     free(c.headings);
-    return list_handled(l, w);
+    return tk_rt_handle(list_handled(l, w), NULL);
 }
 
-tb_control *tinker_newListAt(tb_window *w, i64 x, i64 y, i64 width, i64 height,
+struct tk_handle *tinker_newListAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height,
                              struct tk_list *headings, struct tk_list *widths)
 {
+    tb_window *w = w_h->c;
     struct columns c;
     columns_of(headings, widths, &c);
     tb_control *l = tb_new_list_at(w, (int)x, (int)y, (int)width, (int)height, c.headings, c.widths);
     free(c.headings);
-    return list_handled(l, w);
+    return tk_rt_handle(list_handled(l, w), NULL);
 }
 
 /* A list's rows, each a list of its cells, in place of the ones it had. */
-void tinker_setRows(tb_control *list, struct tk_list *rows)
+void tinker_setRows(struct tk_handle *list_h, struct tk_list *rows)
 {
+    tb_control *list = list_h->c;
     tb_list_set_count(list, (int)rows->len);
     for (i64 i = 0; i < rows->len; i++) {
         char *cells = joined((struct tk_list *)rows->items[i]);
@@ -425,65 +442,75 @@ static tb_control *area(tb_text *t, tb_window *w)
     return handled(t ? tb_text_control(t) : NULL, w, TB_EVENT_TEXT, hand_text);
 }
 
-tb_control *tinker_newTextArea(tb_window *w, i64 row, i64 column, i64 rows, i64 columns)
+struct tk_handle *tinker_newTextArea(struct tk_handle *w_h, i64 row, i64 column, i64 rows, i64 columns)
 {
-    return area(tb_new_text(w, (int)row, (int)column, (int)rows, (int)columns, 0), w);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(area(tb_new_text(w, (int)row, (int)column, (int)rows, (int)columns, 0), w), NULL);
 }
 
-tb_control *tinker_newTextAreaAt(tb_window *w, i64 x, i64 y, i64 width, i64 height)
+struct tk_handle *tinker_newTextAreaAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height)
 {
-    return area(tb_new_text_at(w, (int)x, (int)y, (int)width, (int)height, 0), w);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(area(tb_new_text_at(w, (int)x, (int)y, (int)width, (int)height, 0), w), NULL);
 }
 
-tb_control *tinker_newField(tb_window *w, i64 row, i64 column, i64 columns, struct tk_string *text)
+struct tk_handle *tinker_newField(struct tk_handle *w_h, i64 row, i64 column, i64 columns, struct tk_string *text)
 {
-    return handled(tb_new_field(w, (int)row, (int)column, (int)columns, text->bytes), w, TB_EVENT_TEXT, hand_text);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(handled(tb_new_field(w, (int)row, (int)column, (int)columns, text->bytes), w, TB_EVENT_TEXT, hand_text), NULL);
 }
 
-tb_control *tinker_newFieldAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_string *text)
+struct tk_handle *tinker_newFieldAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_string *text)
 {
-    return handled(tb_new_field_at(w, (int)x, (int)y, (int)width, (int)height, text->bytes), w, TB_EVENT_TEXT, hand_text);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(handled(tb_new_field_at(w, (int)x, (int)y, (int)width, (int)height, text->bytes), w, TB_EVENT_TEXT, hand_text), NULL);
 }
 
-tb_control *tinker_newPasswordField(tb_window *w, i64 row, i64 column, i64 columns)
+struct tk_handle *tinker_newPasswordField(struct tk_handle *w_h, i64 row, i64 column, i64 columns)
 {
-    return handled(tb_new_password_field(w, (int)row, (int)column, (int)columns), w, TB_EVENT_TEXT, hand_text);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(handled(tb_new_password_field(w, (int)row, (int)column, (int)columns), w, TB_EVENT_TEXT, hand_text), NULL);
 }
 
-tb_control *tinker_newPasswordFieldAt(tb_window *w, i64 x, i64 y, i64 width, i64 height)
+struct tk_handle *tinker_newPasswordFieldAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height)
 {
-    return handled(tb_new_password_field_at(w, (int)x, (int)y, (int)width, (int)height), w, TB_EVENT_TEXT, hand_text);
+    tb_window *w = w_h->c;
+    return tk_rt_handle(handled(tb_new_password_field_at(w, (int)x, (int)y, (int)width, (int)height), w, TB_EVENT_TEXT, hand_text), NULL);
 }
 
-tb_control *tinker_newLabel(tb_window *w, i64 row, i64 column, i64 columns, struct tk_string *text)
+struct tk_handle *tinker_newLabel(struct tk_handle *w_h, i64 row, i64 column, i64 columns, struct tk_string *text)
 {
-    return made(tb_new_label(w, (int)row, (int)column, (int)columns, text->bytes));
+    tb_window *w = w_h->c;
+    return tk_rt_handle(made(tb_new_label(w, (int)row, (int)column, (int)columns, text->bytes)), NULL);
 }
 
-tb_control *tinker_newLabelAt(tb_window *w, i64 x, i64 y, i64 width, i64 height, struct tk_string *text)
+struct tk_handle *tinker_newLabelAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_string *text)
 {
-    return made(tb_new_label_at(w, (int)x, (int)y, (int)width, (int)height, text->bytes));
+    tb_window *w = w_h->c;
+    return tk_rt_handle(made(tb_new_label_at(w, (int)x, (int)y, (int)width, (int)height, text->bytes)), NULL);
 }
 
-void tinker_moveAt(tb_control *c, i64 x, i64 y, i64 width, i64 height)
+void tinker_moveAt(struct tk_handle *c_h, i64 x, i64 y, i64 width, i64 height)
 {
+    tb_control *c = c_h->c;
     tb_move_at(c, (int)x, (int)y, (int)width, (int)height);
 }
 
-void tinker_setSizeLimitsAt(tb_window *w, i64 min_width, i64 min_height, i64 max_width, i64 max_height)
+void tinker_setSizeLimitsAt(struct tk_handle *w_h, i64 min_width, i64 min_height, i64 max_width, i64 max_height)
 {
+    tb_window *w = w_h->c;
     tb_set_size_limits_at(w, (int)min_width, (int)min_height, (int)max_width, (int)max_height);
 }
 
 /* ---- Menus ---- */
 
-tb_menu *tinker_newMenu(struct tk_string *title)
+struct tk_handle *tinker_newMenu(struct tk_string *title)
 {
     start();
     tb_menu *m = tb_new_menu(title->bytes);
     if (!m)
         tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
-    return m;
+    return tk_rt_handle(m, NULL);
 }
 
 /* A shortcut: one letter, or "" for none. */
@@ -497,8 +524,9 @@ static int shortcut_of(const struct tk_string *s)
     return c;
 }
 
-struct item *tinker_addItem(tb_menu *m, struct tk_string *name, struct tk_string *shortcut)
+struct tk_handle *tinker_addItem(struct tk_handle *m_h, struct tk_string *name, struct tk_string *shortcut)
 {
+    tb_menu *m = m_h->c;
     int number = tb_add_item(m, name->bytes, shortcut_of(shortcut), 0);
     struct item *it = number >= 0 ? malloc(sizeof(*it)) : NULL;
     if (tb.item_count == tb.item_room && it) {
@@ -517,21 +545,23 @@ struct item *tinker_addItem(tb_menu *m, struct tk_string *name, struct tk_string
     *it = (struct item){ m, number };
     tb.items[tb.item_count++] = it;
     add_handler(it, NULL, TB_EVENT_MENU, 0, hand_nothing);
-    return it;
+    return tk_rt_handle(it, NULL);
 }
 
-void tinker_addSeparator(tb_menu *m)
+void tinker_addSeparator(struct tk_handle *m_h)
 {
+    tb_menu *m = m_h->c;
     tb_add_separator(m);
 }
 
-void tinker_setMenuBar(tb_window *w, struct tk_list *menus)
+void tinker_setMenuBar(struct tk_handle *w_h, struct tk_list *menus)
 {
+    tb_window *w = w_h->c;
     tb_menu **bar = malloc((usize)(menus->len ? menus->len : 1) * sizeof(*bar));
     if (!bar)
         tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
     for (i64 i = 0; i < menus->len; i++)
-        bar[i] = (tb_menu *)menus->items[i];
+        bar[i] = ((const struct tk_handle *)menus->items[i])->c;
     tb_set_menu_bar(w, bar, (int)menus->len);
     free(bar);
 }
@@ -561,24 +591,28 @@ static void set_flag(const struct item *it, int flag, bool on)
     tb_set_item(it->menu, it->number, on ? flags | flag : flags & ~flag);
 }
 
-i64 tinker_isTicked(struct item *it)
+i64 tinker_isTicked(struct tk_handle *it_h)
 {
+    struct item *it = it_h->c;
     return (tb_get_item(it->menu, it->number) & TB_ITEM_TICKED) != 0;
 }
 
-void tinker_setTicked(struct item *it, i64 on)
+void tinker_setTicked(struct tk_handle *it_h, i64 on)
 {
+    struct item *it = it_h->c;
     set_flag(it, TB_ITEM_TICKED, on);
 }
 
-i64 tinker_isEnabled(void *thing)
+i64 tinker_isEnabled(struct tk_handle *thing_h)
 {
+    void *thing = thing_h->c;
     const struct item *it = item_of(thing);
     return it ? !(tb_get_item(it->menu, it->number) & TB_ITEM_DISABLED) : tb_is_enabled(thing);
 }
 
-void tinker_setEnabled(void *thing, i64 on)
+void tinker_setEnabled(struct tk_handle *thing_h, i64 on)
 {
+    void *thing = thing_h->c;
     const struct item *it = item_of(thing);
     if (it)
         set_flag(it, TB_ITEM_DISABLED, !on);
@@ -596,43 +630,51 @@ static int small(i64 v)
     return v < INT_MIN ? INT_MIN : v > INT_MAX ? INT_MAX : (int)v;
 }
 
-void tinker_setText(tb_control *c, struct tk_string *text)
+void tinker_setText(struct tk_handle *c_h, struct tk_string *text)
 {
+    tb_control *c = c_h->c;
     tb_set_text(c, text->bytes);
 }
 
-struct tk_string *tinker_getText(tb_control *field)
+struct tk_string *tinker_getText(struct tk_handle *field_h)
 {
+    tb_control *field = field_h->c;
     return text_of(field);
 }
 
-i64 tinker_isChecked(tb_control *check)
+i64 tinker_isChecked(struct tk_handle *check_h)
 {
+    tb_control *check = check_h->c;
     return tb_get_value(check) != 0;
 }
 
-void tinker_setChecked(tb_control *check, i64 on)
+void tinker_setChecked(struct tk_handle *check_h, i64 on)
 {
+    tb_control *check = check_h->c;
     tb_set_value(check, on ? 1 : 0);
 }
 
-i64 tinker_getPercent(tb_control *bar)
+i64 tinker_getPercent(struct tk_handle *bar_h)
 {
+    tb_control *bar = bar_h->c;
     return tb_get_value(bar);
 }
 
-void tinker_setPercent(tb_control *bar, i64 percent)
+void tinker_setPercent(struct tk_handle *bar_h, i64 percent)
 {
+    tb_control *bar = bar_h->c;
     tb_set_value(bar, small(percent));
 }
 
-i64 tinker_getChoice(tb_control *c)
+i64 tinker_getChoice(struct tk_handle *c_h)
 {
+    tb_control *c = c_h->c;
     return tb_get_value(c);
 }
 
-void tinker_setChoice(tb_control *c, i64 choice)
+void tinker_setChoice(struct tk_handle *c_h, i64 choice)
 {
+    tb_control *c = c_h->c;
     tb_set_value(c, small(choice));
 }
 
@@ -671,23 +713,27 @@ static void on(void *of, hand_fn *hand, struct tk_function *f)
         }
 }
 
-void tinker_onClick(void *control, struct tk_function *f)
+void tinker_onClick(struct tk_handle *control_h, struct tk_function *f)
 {
+    void *control = control_h->c;
     on(control, hand_nothing, f);
 }
 
-void tinker_onCheck(tb_control *check, struct tk_function *f)
+void tinker_onCheck(struct tk_handle *check_h, struct tk_function *f)
 {
+    tb_control *check = check_h->c;
     on(check, hand_value, f);
 }
 
-void tinker_onChoose(tb_control *c, struct tk_function *f)
+void tinker_onChoose(struct tk_handle *c_h, struct tk_function *f)
 {
+    tb_control *c = c_h->c;
     on(c, hand_value, f);
 }
 
-void tinker_onEdit(tb_control *field, struct tk_function *f)
+void tinker_onEdit(struct tk_handle *field_h, struct tk_function *f)
 {
+    tb_control *field = field_h->c;
     on(field, hand_text, f);
 }
 
@@ -714,25 +760,30 @@ static void painted(struct ink_canvas *ink)
     struct handler *h = handler_of(NULL, w, PAINT, 0);
     if (!h || !h->f)
         return;
-    struct tk_canvas *c = h->of;
+    struct tk_handle *canvas = h->of;
+    struct tk_canvas *c = canvas->c;
+    tk_rt_retain_as((i64)canvas, &tk_rt_shape_handle);     /* kept through the call */
     c->ink = ink;
     h->hand(h, NULL);
     c->ink = NULL;
+    tk_rt_release(canvas);
 }
 
 /* A window's painter: on the desktop, its handler draws the window,
  * whenever the Toolbox paints it (after the controls, so over them). In
  * text there's nothing to draw on, so it's never called. */
-void tinker_onPaint(tb_window *w, struct tk_function *f)
+void tinker_onPaint(struct tk_handle *w_h, struct tk_function *f)
 {
+    tb_window *w = w_h->c;
     struct handler *h = handler_of(NULL, w, PAINT, 0);
     if (!h) {
         struct tk_canvas *c = malloc(sizeof(*c));
         if (!c)
             tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
         *c = (struct tk_canvas){ w, NULL };
+        struct tk_handle *canvas = tk_rt_handle(c, free);   /* freed once nothing holds it */
         h = window_handler(w, PAINT, 0, hand_paint);
-        h->of = c;                  /* never freed: the program may still hold it */
+        h->of = canvas;             /* the handler's reference */
         tb_set_painter(w, painted);
     }
     keep(h, f);
@@ -740,23 +791,27 @@ void tinker_onPaint(tb_window *w, struct tk_function *f)
 }
 
 /* Paints the window again, soon: its onPaint handler is called. */
-void tinker_redraw(tb_window *w)
+void tinker_redraw(struct tk_handle *w_h)
 {
+    tb_window *w = w_h->c;
     tb_redraw_window(w);
 }
 
-void tinker_onMouseDown(tb_window *w, struct tk_function *f)
+void tinker_onMouseDown(struct tk_handle *w_h, struct tk_function *f)
 {
+    tb_window *w = w_h->c;
     keep(window_handler(w, TB_EVENT_MOUSE, TB_MOUSE_DOWN, hand_point), f);
 }
 
-void tinker_onMouseMove(tb_window *w, struct tk_function *f)
+void tinker_onMouseMove(struct tk_handle *w_h, struct tk_function *f)
 {
+    tb_window *w = w_h->c;
     keep(window_handler(w, TB_EVENT_MOUSE, TB_MOUSE_MOVED, hand_point), f);
 }
 
-void tinker_onMouseUp(tb_window *w, struct tk_function *f)
+void tinker_onMouseUp(struct tk_handle *w_h, struct tk_function *f)
 {
+    tb_window *w = w_h->c;
     keep(window_handler(w, TB_EVENT_MOUSE, TB_MOUSE_UP, hand_point), f);
 }
 
@@ -764,8 +819,9 @@ void tinker_onMouseUp(tb_window *w, struct tk_function *f)
  * picture of the window, its handler is handed the time; it moves the
  * game on by the time since the last, and calls redraw to show it. In
  * text there are no frames. */
-void tinker_onFrame(tb_window *w, struct tk_function *f)
+void tinker_onFrame(struct tk_handle *w_h, struct tk_function *f)
 {
+    tb_window *w = w_h->c;
     keep(window_handler(w, TB_EVENT_FRAME, 0, hand_time), f);
     tb_want_frames(w, true);
 }
@@ -815,8 +871,9 @@ i64 tinker_isKeyDown(struct tk_string *code)
     return tb_key_held(usb);
 }
 
-void tinker_onResize(tb_window *w, struct tk_function *f)
+void tinker_onResize(struct tk_handle *w_h, struct tk_function *f)
 {
+    tb_window *w = w_h->c;
     int width, height;
     tb_content_size_at(w, &width, &height);
     if (width)
@@ -832,6 +889,8 @@ static void forget_handlers(const tb_window *window)
         if (!window || tb.handlers[i].window == window) {
             if (tb.handlers[i].f)
                 tk_rt_release(tb.handlers[i].f);
+            if (tb.handlers[i].event == PAINT)
+                tk_rt_release(tb.handlers[i].of);       /* the canvas it held */
         } else {
             tb.handlers[kept++] = tb.handlers[i];
         }

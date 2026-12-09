@@ -10,6 +10,20 @@ struct tk_where tk_rt_where = { "Tinker", 0 };
 const struct tk_shape tk_rt_shape_string = { TK_SHAPE_STRING, 0 };
 const struct tk_shape tk_rt_shape_float = { TK_SHAPE_FLOAT, 0 };
 const struct tk_shape tk_rt_shape_function = { TK_SHAPE_FUNCTION, 0 };
+const struct tk_shape tk_rt_shape_handle = { TK_SHAPE_HANDLE, 0 };
+
+struct tk_handle *tk_rt_handle(void *c, void (*give_up)(void *c))
+{
+    struct tk_handle *h = malloc(sizeof(*h));
+    if (!c || !h) {
+        if (c && give_up)
+            give_up(c);
+        free(h);
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    }
+    *h = (struct tk_handle){ 1, &tk_rt_shape_handle, c, give_up };
+    return h;
+}
 
 void (*tk_rt_before_stop)(void);
 
@@ -103,6 +117,13 @@ void tk_rt_release(void *value)
     }
     if (v->shape->kind == TK_SHAPE_BOX) {
         tk_rt_free_box(value);
+        return;
+    }
+    if (v->shape->kind == TK_SHAPE_HANDLE) {
+        struct tk_handle *h = value;
+        if (h->give_up)
+            h->give_up(h->c);
+        free(h);
         return;
     }
     if (last_place.s == value)
