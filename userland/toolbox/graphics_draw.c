@@ -3,7 +3,7 @@
  * window's picture (desktop-spec, stage 6, Paul's choice B).
  *
  * Cells still place things: a cell is 8 by 16 points. Buttons, check
- * boxes, radio buttons, pop-ups, lists, tabs and bars are drawn as shapes
+ * boxes, radio buttons, drop-downs, lists, tabs and bars are drawn as shapes
  * in the look of the approved designs (docs/designs.html): rounded, on
  * the window's dark grey, in Ada.64. Text areas stay in Ada.64 Mono, one
  * letter a cell, so columns line up.
@@ -33,7 +33,7 @@
 #define SOFT_TEXT   INK_HEX(0xc8c8d4)
 #define HEADING     INK_HEX(0x8a8a96)
 #define DIM         INK_HEX(0x5c5c6c)
-#define CONTROL     INK_HEX(0x383848)   /* buttons, pop-ups, unticked boxes */
+#define CONTROL     INK_HEX(0x383848)   /* buttons, drop-downs, unticked boxes */
 #define CONTROL_OFF INK_HEX(0x30303c)   /* greyed out */
 #define EDGE        INK_HEX(0x4a4a5c)
 #define WELL        INK_HEX(0x1c1c24)   /* text fields and areas */
@@ -354,9 +354,9 @@ static void no_menu_item(int a, int b, int c, const char *d, bool e, int f, bool
     (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h;
 }
 
-static void more(int row, int col, bool down, bool on_popup)
+static void more(int row, int col, bool down, bool on_dropdown)
 {
-    (void)on_popup;
+    (void)on_dropdown;
     triangle(X(col) + CW / 2, Y(row) + CH / 2, 7, down, HEADING);
 }
 
@@ -716,12 +716,12 @@ static bool radio_set(int row, int col, int rows, int cols, int state)
 }
 
 /* A closed drop-down from the theme: like a button, its choice on the left. */
-static bool theme_popup(int row, int col, int cols, const char *name, int state)
+static bool theme_dropdown(int row, int col, int cols, const char *name, int state)
 {
     if (!theme)
         return false;
     bool greyed = state & TBP_GREYED, faded;
-    int k = theme_piece("popup", greyed ? "disabled" : NULL, &faded);
+    int k = theme_piece("dropdown", greyed ? "disabled" : NULL, &faded);
     if (k < 0)
         return false;
     float x = X(col) + 1, y = Y(row) + 1, w = W(cols) - 2, h = CH - 2, opacity = greyed ? 0.45f : 1;
@@ -884,11 +884,11 @@ static int choice(int row, int col, int cols, bool radio, bool on, const char *n
     return n < cols ? n : cols;
 }
 
-/* A pop-up (designs.html, Control Panel): a dark rounded box with the
+/* A drop-down (designs.html, Control Panel): a dark rounded box with the
  * choice and a chevron. */
-static void popup(int row, int col, int cols, const char *name, int state)
+static void dropdown(int row, int col, int cols, const char *name, int state)
 {
-    if (theme_popup(row, col, cols, name, state))
+    if (theme_dropdown(row, col, cols, name, state))
         return;
     bool greyed = state & TBP_GREYED;
     float x = X(col) + 1, y = Y(row) + 1, w = W(cols) - 2, h = CH - 2;
@@ -900,7 +900,7 @@ static void popup(int row, int col, int cols, const char *name, int state)
     chevron(X(col + cols) - 10, Y(row) + CH / 2, c);
 }
 
-static void popup_item(int row, int left, int width, const char *name, bool ticked, bool lit)
+static void dropdown_item(int row, int left, int width, const char *name, bool ticked, bool lit)
 {
     ink_rect(cv, X(left), Y(row), W(width), CH, CONTROL);
     if (lit)
@@ -1141,8 +1141,8 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .choice = choice,
     .radio_set = radio_set,
     .list_frame = list_frame,
-    .popup = popup,
-    .popup_item = popup_item,
+    .dropdown = dropdown,
+    .dropdown_item = dropdown_item,
     .list_row = list_row,
     .list_cell = list_cell,
     .list_icon = list_icon,
@@ -1234,8 +1234,8 @@ static int h_choice(int r, int c, int n, bool radio, bool on, const char *t, int
     int w = 4 + cells_of(t);
     return w < n ? w : n;
 }
-static void h_popup(int r, int c, int n, const char *t, int s) { mix(11); M2(r, c); M2(n, s); mix_text(t); }
-static void h_popup_item(int r, int l, int w, const char *t, bool tick, bool lit)
+static void h_dropdown(int r, int c, int n, const char *t, int s) { mix(11); M2(r, c); M2(n, s); mix_text(t); }
+static void h_dropdown_item(int r, int l, int w, const char *t, bool tick, bool lit)
 {
     mix(12); M2(r, l); M2(w, tick); mix(lit); mix_text(t);
 }
@@ -1292,8 +1292,8 @@ const struct tbp_drawing tbp_summing = {
     .origin = h_origin,
     .edge_tab = h_edge_tab,
     .choice = h_choice,
-    .popup = h_popup,
-    .popup_item = h_popup_item,
+    .dropdown = h_dropdown,
+    .dropdown_item = h_dropdown_item,
     .list_row = h_list_row,
     .list_cell = h_list_cell,
     .list_icon = h_list_icon,

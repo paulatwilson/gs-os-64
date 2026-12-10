@@ -1,6 +1,6 @@
 /* Toolbox.tnkl's functions (docs/tinker-spec.md, milestone 2): windows
  * and their controls, wrapping the GS/OS Toolbox (toolbox.h). A Window,
- * Button, Label, Check, Radio, Popup, Field, Tabs, Bar, List, TextArea
+ * Button, Label, Check, Radio, Dropdown, Field, Tabs, Bar, List, TextArea
  * (the control a text area is) or Menu is the Toolbox's own pointer, which Tinker passes around and never looks inside (a type
  * made in C). A MenuItem is one of ours (`struct item`): the Toolbox
  * knows an item by its menu and number.
@@ -277,14 +277,14 @@ static tb_control *radio_at(const char *names, const struct place *p)
     return tb_new_radio_at(p->w, (int)p->a, (int)p->b, (int)p->c, (int)p->d, names, p->flags);
 }
 
-static tb_control *popup(const char *names, const struct place *p)
+static tb_control *dropdown(const char *names, const struct place *p)
 {
-    return tb_new_popup(p->w, (int)p->a, (int)p->b, (int)p->c, names);
+    return tb_new_dropdown(p->w, (int)p->a, (int)p->b, (int)p->c, names);
 }
 
-static tb_control *popup_at(const char *names, const struct place *p)
+static tb_control *dropdown_at(const char *names, const struct place *p)
 {
-    return tb_new_popup_at(p->w, (int)p->a, (int)p->b, (int)p->c, (int)p->d, names);
+    return tb_new_dropdown_at(p->w, (int)p->a, (int)p->b, (int)p->c, (int)p->d, names);
 }
 
 static tb_control *tabs(const char *names, const struct place *p)
@@ -337,18 +337,18 @@ struct tk_handle *tinker_newRadioAt(struct tk_handle *w_h, i64 x, i64 y, i64 wid
     return tk_rt_handle(with_names(names, radio_at, &p), NULL);
 }
 
-struct tk_handle *tinker_newPopup(struct tk_handle *w_h, i64 row, i64 column, i64 columns, struct tk_list *names)
+struct tk_handle *tinker_newDropdown(struct tk_handle *w_h, i64 row, i64 column, i64 columns, struct tk_list *names)
 {
     tb_window *w = w_h->c;
     const struct place p = { w, row, column, columns, 0, 0 };
-    return tk_rt_handle(with_names(names, popup, &p), NULL);
+    return tk_rt_handle(with_names(names, dropdown, &p), NULL);
 }
 
-struct tk_handle *tinker_newPopupAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_list *names)
+struct tk_handle *tinker_newDropdownAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_list *names)
 {
     tb_window *w = w_h->c;
     const struct place p = { w, x, y, width, height, 0 };
-    return tk_rt_handle(with_names(names, popup_at, &p), NULL);
+    return tk_rt_handle(with_names(names, dropdown_at, &p), NULL);
 }
 
 struct tk_handle *tinker_newTabs(struct tk_handle *w_h, i64 row, i64 column, struct tk_list *names)

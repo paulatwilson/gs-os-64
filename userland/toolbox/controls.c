@@ -9,7 +9,7 @@
  *   Check box  [x] Match case
  *   Radio set  (•) Down  ( ) Up
  *   Text field [notes.txt____]            a one-line TextEdit area
- *   Pop-up      sam ▾                     opens a small menu of choices
+ *   Drop-down      sam ▾                     opens a small menu of choices
  *
  * The control with the keys shows black on blue (a text field shows its
  * cursor and white brackets instead). */
@@ -100,9 +100,9 @@ tb_control *tb_new_radio_at(tb_window *w, int x, int y, int width, int height,
     return new_at(w, TBC_RADIO, x, y, width, height, names, flags);
 }
 
-tb_control *tb_new_popup_at(tb_window *w, int x, int y, int width, int height, const char *names)
+tb_control *tb_new_dropdown_at(tb_window *w, int x, int y, int width, int height, const char *names)
 {
-    return new_at(w, TBC_POPUP, x, y, width, height, names, 0);
+    return new_at(w, TBC_DROPDOWN, x, y, width, height, names, 0);
 }
 
 tb_control *tb_new_field_at(tb_window *w, int x, int y, int width, int height, const char *text)
@@ -173,7 +173,7 @@ static int text_width(const char *s, const char *end)
 
 /* Frees a control and everything it owns. It must already be off its
  * window's list (window.c does that). */
-static tb_control *pop;              /* the pop-up whose menu is open */
+static tb_control *pop;              /* the drop-down whose menu is open */
 static tb_control context;
 static int pop_pick, pop_top;
 static int pop_at_top, pop_at_left, pop_at_rows, pop_at_width;   /* where its menu was painted */
@@ -307,9 +307,9 @@ tb_control *tb_new_password_field(tb_window *w, int row, int col, int cols)
     return t ? tb_text_control(t) : NULL;
 }
 
-/* ---- Pop-ups ---- */
+/* ---- Drop-downs ---- */
 
-void tbc_close_popup(void)
+void tbc_close_dropdown(void)
 {
     pop = NULL;
     tbx_invalidate();
@@ -317,7 +317,7 @@ void tbc_close_popup(void)
 
 /* Names split by '|': "-" a separator, a leading '!' greys the item. On
  * the desktop the window server draws it as a real menu at the click; in
- * text, it's a pop-up list. */
+ * text, it's a drop-down list. */
 static u32 context_off;                  /* bit n: item n is a separator or greyed */
 
 bool tbc_context_choosable(int item)
@@ -364,18 +364,18 @@ void tb_context_menu(const tb_event *click, const char *names)
     tbx_invalidate();
 }
 
-static int popup_count(tb_control *c)
+static int dropdown_count(tb_control *c)
 {
     return c->text && c->text[0] ? count_names(c->text) : 0;
 }
 
 /* " name ▾ ": the widest name, a space either side, and the arrow. */
-static void popup_size(tb_control *c)
+static void dropdown_size(tb_control *c)
 {
     if (!c->fit)
         return;
     int widest = 4;                      /* "none" */
-    for (int i = 0; i < popup_count(c); i++) {
+    for (int i = 0; i < dropdown_count(c); i++) {
         char name[64];
         nth_name(c->text, i, name, sizeof(name));
         int w = text_width(name, NULL);
@@ -384,30 +384,30 @@ static void popup_size(tb_control *c)
     c->columns = widest + 4;
 }
 
-tb_control *tb_new_popup(tb_window *w, int row, int col, int cols, const char *names)
+tb_control *tb_new_dropdown(tb_window *w, int row, int col, int cols, const char *names)
 {
-    tb_control *c = tbc_new(w, TBC_POPUP, row, col, 1, cols);
+    tb_control *c = tbc_new(w, TBC_DROPDOWN, row, col, 1, cols);
     if (c) {
         c->text = tbx_strdup(names ? names : "");
         c->fit = cols <= 0;
-        popup_size(c);
+        dropdown_size(c);
     }
     return c;
 }
 
-void tb_popup_name(tb_control *c, char *out, usize max)
+void tb_dropdown_name(tb_control *c, char *out, usize max)
 {
     if (!max)
         return;
     out[0] = '\0';
-    if (c && c->kind == TBC_POPUP && c->value < popup_count(c))
+    if (c && c->kind == TBC_DROPDOWN && c->value < dropdown_count(c))
         nth_name(c->text, c->value, out, max);
 }
 
-int tbc_popup_open(tb_control *c, tb_event *e)
+int tbc_dropdown_open(tb_control *c, tb_event *e)
 {
     (void)e;
-    if (popup_count(c) == 0) {
+    if (dropdown_count(c) == 0) {
         print("\a");
         return 1;
     }
@@ -418,19 +418,19 @@ int tbc_popup_open(tb_control *c, tb_event *e)
     return 1;
 }
 
-#define POPUP_ROWS 8
+#define DROPDOWN_ROWS 8
 
-int tbc_popup_key(int key, tb_event *e)
+int tbc_dropdown_key(int key, tb_event *e)
 {
     if (!pop)
         return 0;
     tb_control *c = pop;
-    if (c->hidden || c->disabled || (c != &context && tb_front_window() != c->window) || popup_count(c) == 0) {
+    if (c->hidden || c->disabled || (c != &context && tb_front_window() != c->window) || dropdown_count(c) == 0) {
         pop = NULL;
         tbx_invalidate();
         return 0;
     }
-    int n = popup_count(c), base = GS_KEY_BASE(key);
+    int n = dropdown_count(c), base = GS_KEY_BASE(key);
     tbx_invalidate();
     switch (base) {
     case GS_KEY_UP:        if (pop_pick > 0) pop_pick--; return 1;
@@ -473,14 +473,14 @@ int tbc_popup_key(int key, tb_event *e)
     return 1;                            /* anything else: ignored while open */
 }
 
-/* The open menu: under the pop-up (or above it, if there's no room),
+/* The open menu: under the drop-down (or above it, if there's no room),
  * a tick by the current choice, the highlight blue. */
-void tbc_paint_popup_menu(tb_window *w)
+void tbc_paint_dropdown_menu(tb_window *w)
 {
     if (!pop || pop->hidden || w != pop->window || (pop != &context && w != tb_front_window()))
         return;
     tb_control *c = pop;
-    int n = popup_count(c);
+    int n = dropdown_count(c);
     if (!n)
         return;
     int screen_rows, screen_cols;
@@ -495,8 +495,8 @@ void tbc_paint_popup_menu(tb_window *w)
     int width = widest + 5;              /* "✓ name  " */
     if (width < c->columns)
         width = c->columns;
-    int rows = n < POPUP_ROWS ? n : POPUP_ROWS;
-    /* The window's edges, in cells from the pop-up's origin. */
+    int rows = n < DROPDOWN_ROWS ? n : DROPDOWN_ROWS;
+    /* The window's edges, in cells from the drop-down's origin. */
     int first_row = -(c->oy / TBX_CELL_H), last_row = (screen_rows * TBX_CELL_H - c->oy) / TBX_CELL_H;
     int first_col = -(c->ox / TBX_CELL_W), last_col = (screen_cols * TBX_CELL_W - c->ox) / TBX_CELL_W;
     int top = c->at_row + 1;
@@ -524,7 +524,7 @@ void tbc_paint_popup_menu(tb_window *w)
         int i = pop_top + r;
         char name[64];
         nth_name(c->text, i, name, sizeof(name));
-        tbp->popup_item(top + r, left, width, name, i == c->value, i == pop_pick);
+        tbp->dropdown_item(top + r, left, width, name, i == c->value, i == pop_pick);
     }
     if (pop_top > 0)
         tbp->more(top, left + width - 1, false, true);
@@ -533,9 +533,9 @@ void tbc_paint_popup_menu(tb_window *w)
     tbp->origin(0, 0);
 }
 
-/* Graphics: a click while a pop-up's menu is open picks the row clicked,
+/* Graphics: a click while a drop-down's menu is open picks the row clicked,
  * or anywhere else closes it. */
-int tbc_popup_click(tb_window *w, int row, int col, int x, int y, tb_event *e)
+int tbc_dropdown_click(tb_window *w, int row, int col, int x, int y, tb_event *e)
 {
     if (!pop)
         return 0;
@@ -548,7 +548,7 @@ int tbc_popup_click(tb_window *w, int row, int col, int x, int y, tb_event *e)
         col < pop_at_left || col >= pop_at_left + pop_at_width)
         return 1;                        /* closed */
     int pick = pop_top + (row - pop_at_top);
-    if (pick == c->value || pick >= popup_count(c) || (c == &context && !tbc_context_choosable(pick)))
+    if (pick == c->value || pick >= dropdown_count(c) || (c == &context && !tbc_context_choosable(pick)))
         return 1;
     c->value = pick;
     e->kind = c == &context ? TB_EVENT_CONTEXT_CHOICE : TB_EVENT_CONTROL;
@@ -668,8 +668,8 @@ void tb_set_value(tb_control *c, int value)
         if (value < 0) value = 0;
     } else if (c->kind == TBC_CHECK) {
         value = value != 0;
-    } else if (c->kind == TBC_POPUP) {
-        int n = popup_count(c);
+    } else if (c->kind == TBC_DROPDOWN) {
+        int n = dropdown_count(c);
         if (value >= n) value = n - 1;
         if (value < 0) value = 0;
     } else if (c->kind == TBC_RADIO || c->kind == TBC_TABS) {
@@ -704,11 +704,11 @@ void tb_set_text(tb_control *c, const char *text)
             c->columns = 4 + text_width(s, NULL);
         else if (c->kind == TBC_RADIO)
             radio_size(c);
-        else if (c->kind == TBC_POPUP) {
-            popup_size(c);
+        else if (c->kind == TBC_DROPDOWN) {
+            dropdown_size(c);
             if (pop == c)
                 pop = NULL;
-            int n = popup_count(c);
+            int n = dropdown_count(c);
             if (c->value >= n)
                 c->value = n ? n - 1 : 0;
         }
@@ -783,7 +783,7 @@ bool tbc_takes_keys(tb_control *c)
         return false;
     return c->kind == TBC_LIST || c->kind == TBC_TEXT ||
            (c->kind == TBC_BUTTON && !(c->flags & TB_BUTTON_EDGE))
-        || c->kind == TBC_CHECK || c->kind == TBC_RADIO || c->kind == TBC_POPUP;
+        || c->kind == TBC_CHECK || c->kind == TBC_RADIO || c->kind == TBC_DROPDOWN;
 }
 
 /* ---- Lists ---- */
@@ -1865,18 +1865,18 @@ static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
     }
 }
 
-/* A closed pop-up: a block like a button, the choice and an arrow. */
-static void paint_popup(tb_control *c, int row, int col, int cols)
+/* A closed drop-down: a block like a button, the choice and an arrow. */
+static void paint_dropdown(tb_control *c, int row, int col, int cols)
 {
     c->at_row = row;
     c->at_column = col;
     char name[64];
-    bool none = popup_count(c) == 0;
+    bool none = dropdown_count(c) == 0;
     if (none)
         strlcpy(name, "none", sizeof(name));
     else
         nth_name(c->text, c->value, name, sizeof(name));
-    tbp->popup(row, col, cols, name, state_of(c, has_keys(c) || pop == c) | (none ? TBP_NONE : 0));
+    tbp->dropdown(row, col, cols, name, state_of(c, has_keys(c) || pop == c) | (none ? TBP_NONE : 0));
 }
 
 /* A text field: the TextEdit area, with its block a space wider each side. */
@@ -1946,8 +1946,8 @@ void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
     case TBC_RADIO:
         paint_radio(c, row, col, rows, cols);
         break;
-    case TBC_POPUP:
-        paint_popup(c, row, col, cols);
+    case TBC_DROPDOWN:
+        paint_dropdown(c, row, col, cols);
         break;
     }
 }

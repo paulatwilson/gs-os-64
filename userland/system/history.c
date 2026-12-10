@@ -141,6 +141,15 @@ int main(int argc, char **argv)
         return 1;
     }
     read_history();
+    /* A pop-up draws on the front shell, so make ours the front one first,
+     * as the kernel does for Ctrl-T typed in a GS/Term window: there,
+     * another shell may be the front one. */
+    i64 status = gs_console(GS_CONSOLE_STATUS, 0);
+    if (status >= 0) {
+        int mine = (int)GS_CONSOLE_MINE(status);
+        if (mine > 0 && mine < GS_CONSOLE_DESKTOP && mine != (int)GS_CONSOLE_FRONT(status))
+            gs_console(GS_CONSOLE_SWITCH, mine);
+    }
     if (!tb_start_popup())
         return 1;                    /* another pop-up has the screen */
 

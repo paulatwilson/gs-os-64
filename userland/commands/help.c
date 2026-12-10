@@ -130,11 +130,16 @@ int main(void)
             printf("  " C_BLUE "%-10s" C_RESET " %-6s %s\n", commands[i].name,
                    commands[i].shorts, commands[i].text);
     printf("\n  Names with spaces go in quotes:  " C_WHITE "type \"Read Me\"" C_RESET "\n");
-    printf("  Up and down arrows bring back earlier commands.\n");
     printf("  Apps in the Apps folder run by name too, such as " C_WHITE "\"GS Edit\"" C_RESET
            ". " C_WHITE "names -a" C_RESET " lists them.\n\n");
-    printf("  Keys:  " C_WHITE "Ctrl-E" C_RESET " a new shell    " C_WHITE "Ctrl-N" C_RESET " the next shell\n");
-    printf("         " C_WHITE "Ctrl-T" C_RESET " the task menu: your programs and shells (Tab for its tabs)\n");
-    printf("         " C_WHITE "Ctrl-C" C_RESET " clears the line you're typing\n\n");
+    printf("  Typing:  " C_WHITE "Tab" C_RESET "        finishes a name (twice lists the choices)\n");
+    printf("           " C_WHITE "Up, Down" C_RESET "   earlier commands, kept after you log out\n");
+    printf("           " C_WHITE "Ctrl-minus" C_RESET " find an earlier command in a list\n");
+    printf("           " C_WHITE "Ctrl-C" C_RESET "     clears the line you're typing\n");
+    printf("           A command starting with a space isn't kept.\n\n");
+    printf("  Shells:  " C_WHITE "Ctrl-E" C_RESET "     a new shell\n");
+    printf("           " C_WHITE "Ctrl-N" C_RESET "     the next shell\n");
+    printf("           " C_WHITE "Ctrl-T" C_RESET "     the task menu: your programs and shells (Tab for its tabs)\n\n");
+    printf("  In programs:  " C_WHITE "Ctrl-Space" C_RESET " the menus    " C_WHITE "Ctrl-Q" C_RESET " quit\n\n");
     return 0;
 }

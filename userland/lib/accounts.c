@@ -437,7 +437,7 @@ int pictures_list(char names[][GS_PICTURE_NAME_MAX], int max)
     int n = 0;
     while (n < max && gs_read_folder(fd, &info) == 1)
         if (strcmp(info.type, "SVG") == 0 && strlen(info.name) < GS_PICTURE_NAME_MAX &&
-            !strchr(info.name, '|'))                    /* | parts pop-up choices */
+            !strchr(info.name, '|'))                    /* | parts drop-down choices */
             strlcpy(names[n++], info.name, GS_PICTURE_NAME_MAX);
     gs_close(fd);
     return n;

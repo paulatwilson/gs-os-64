@@ -134,7 +134,7 @@ int tbd_run(tb_window *d, const struct tbd_hooks *h)
                 continue;
             }
             tbk_clear();
-            used = tbc_popup_click(d, in.row, in.col, in.x, in.y, &e);
+            used = tbc_dropdown_click(d, in.row, in.col, in.x, in.y, &e);
             if (used == 0)
                 used = tbw_click(d, in.row, in.col, in.x, in.y, false, &e);
             if (used == 0)

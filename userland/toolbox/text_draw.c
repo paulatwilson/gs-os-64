@@ -126,10 +126,10 @@ static void menu_item(int row, int left, int width, const char *text, bool ticke
     }
 }
 
-static void more(int row, int col, bool down, bool on_popup)
+static void more(int row, int col, bool down, bool on_dropdown)
 {
     tbx_text(row, col, 1, down ? "\xe2\x96\xbe" : "\xe2\x96\xb4",        /* ▾ ▴ */
-             TB_GREY, on_popup ? TB_DARK_GREY : TB_DEFAULT, 0);
+             TB_GREY, on_dropdown ? TB_DARK_GREY : TB_DEFAULT, 0);
 }
 
 /* ---- Alerts ---- */
@@ -177,7 +177,7 @@ static void bar(int row, int col, int cols, int value, int colour)
     tbx_text(row, col + width, cols - width, percent, TB_DEFAULT, TB_DEFAULT, 0);
 }
 
-/* Buttons and pop-ups are blocks of colour: grey, the default blue, the
+/* Buttons and drop-downs are blocks of colour: grey, the default blue, the
  * one with the keys white, and greyed-out ones dark with dim words. */
 static void block_colours(int state, int *fg, int *bg)
 {
@@ -226,8 +226,8 @@ static int choice(int row, int col, int cols, bool radio, bool on, const char *n
     return x;
 }
 
-/* A closed pop-up: a block like a button, the choice and an arrow. */
-static void popup(int row, int col, int cols, const char *name, int state)
+/* A closed drop-down: a block like a button, the choice and an arrow. */
+static void dropdown(int row, int col, int cols, const char *name, int state)
 {
     char b[80];
     int fg, bg;
@@ -240,8 +240,8 @@ static void popup(int row, int col, int cols, const char *name, int state)
     tbx_text(row, col + cols - 2, 1, "\xe2\x96\xbe", fg, bg, 0);            /* ▾ */
 }
 
-/* A row of an open pop-up's menu: a tick by the current choice. */
-static void popup_item(int row, int left, int width, const char *name, bool ticked, bool lit)
+/* A row of an open drop-down's menu: a tick by the current choice. */
+static void dropdown_item(int row, int left, int width, const char *name, bool ticked, bool lit)
 {
     char line[80];
     int bg = lit ? TB_BLUE : TB_DARK_GREY, fg = lit ? TB_BLACK : TB_WHITE;
@@ -368,8 +368,8 @@ const struct tbp_drawing tbp_text_drawing = {
     .button = button,
     .edge_tab = edge_tab,
     .choice = choice,
-    .popup = popup,
-    .popup_item = popup_item,
+    .dropdown = dropdown,
+    .dropdown_item = dropdown_item,
     .list_row = list_row,
     .list_cell = list_cell,
     .list_icon = list_icon,

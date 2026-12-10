@@ -469,7 +469,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             return true;
         }
         if (in.kind == TBX_FRONT) {      /* brought forward with a click */
-            tbc_close_popup();
+            tbc_close_dropdown();
             e->kind = TB_EVENT_FRONT;
             e->window = in.window;
             return true;
@@ -555,7 +555,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
                 needs_paint = true;
                 return true;
             }
-            tbc_close_popup();
+            tbc_close_dropdown();
             tbw_cancel_click();
             if (tbw_label_menu(in.window, in.row, in.col, in.x, in.y)) {  /* on a label's words */
                 needs_paint = true;
@@ -588,7 +588,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
                 needs_paint = true;
                 return true;
             }
-            used = focus_only ? 0 : tbc_popup_click(in.window, in.row, in.col, in.x, in.y, e);
+            used = focus_only ? 0 : tbc_dropdown_click(in.window, in.row, in.col, in.x, in.y, e);
             if (used == 0)
                 used = tbw_click(in.window, in.row, in.col, in.x, in.y, focus_only, e);
             else

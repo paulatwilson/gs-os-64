@@ -507,7 +507,7 @@ tb_control *tb_new_radio_at(tb_window *w, int x, int y, int width, int height,
                             const char *names, int flags);
 tb_control *tb_new_field_at(tb_window *w, int x, int y, int width, int height, const char *text);
 tb_control *tb_new_password_field_at(tb_window *w, int x, int y, int width, int height);
-tb_control *tb_new_popup_at(tb_window *w, int x, int y, int width, int height, const char *names);
+tb_control *tb_new_dropdown_at(tb_window *w, int x, int y, int width, int height, const char *names);
 tb_text *tb_new_text_at(tb_window *w, int x, int y, int width, int height, int flags);
 void tb_move_at(tb_control *c, int x, int y, int width, int height);
 void tb_content_size_at(tb_window *w, int *width, int *height);
@@ -633,20 +633,20 @@ tb_control *tb_new_field(tb_window *w, int row, int column, int columns, const c
  * Clear it with tb_set_text(c, "") once it's been read. */
 tb_control *tb_new_password_field(tb_window *w, int row, int column, int columns);
 
-/* A pop-up: a block showing the chosen name, like the IIgs pop-up menus
+/* A drop-down: a block showing the chosen name, like the IIgs drop-down menus
  * (Paul's choice, 5 Dec 2026). With the keys, Space, Return or Down opens
  * a small menu of the choices under it ("sam|bob"); Up and Down move,
  * typing a letter jumps to the next name starting with it, Return or
  * Space picks (TB_EVENT_CONTROL, `item` = the choice, if it changed), Esc
  * or Tab closes it with nothing changed. `columns` 0 fits the widest name. With no choices ("")
  * it shows "none" and doesn't open. tb_set_text changes the choices;
- * tb_get_value is the choice; tb_popup_name gives its name. */
-tb_control *tb_new_popup(tb_window *w, int row, int column, int columns, const char *names);
+ * tb_get_value is the choice; tb_dropdown_name gives its name. */
+tb_control *tb_new_dropdown(tb_window *w, int row, int column, int columns, const char *names);
 void tb_context_menu(const tb_event *click, const char *names);
-void tb_popup_name(tb_control *c, char *out, usize max);
+void tb_dropdown_name(tb_control *c, char *out, usize max);
 
 int  tb_get_value(tb_control *c);              /* list: the row; tabs: the tab; bar: percent;
-                                                  check box: 0 or 1; radio set, pop-up: the choice */
+                                                  check box: 0 or 1; radio set, drop-down: the choice */
 void tb_set_value(tb_control *c, int value);
 void tb_set_text(tb_control *c, const char *text);  /* labels, buttons, check boxes, text fields */
 /* A text field's text (or a label's), as tb_text_get: copies up to
@@ -803,7 +803,7 @@ int tb_alert(int kind, const char *message, const char *buttons);
 
 /* Get Info and About <App Name> (names-spec, "About the app"): `details`
  * (or NULL), then for an app package (or NULL) its description, copyright
- * and a pop-up of its licences with Read Licence. */
+ * and a drop-down of its licences with Read Licence. */
 int tb_app_info(const char *title, const char *details, const char *app);
 /* Get Info on an item: its details (name, type, size, dates, owner,
  * access...) and, for an app, all of the above. Get Info and About <App
@@ -856,7 +856,7 @@ int tb_run_dialog(tb_window *d);
  * or Esc. Prompts of NULL give "Open which file?" and "Save as:". */
 bool tb_open_file(const char *prompt, const char *types, char *path, usize max);
 bool tb_save_file(const char *prompt, const char *suggested, char *path, usize max);
-/* Save with a choice of type, as a "Type:" pop-up under the name.
+/* Save with a choice of type, as a "Type:" drop-down under the name.
  * `names` are the choices ("Text|BASIC source|JSON data") and
  * `extensions` their endings, in the same order ("txt|bas|json").
  * *choice is the one to start with, and the one chosen after a Save.

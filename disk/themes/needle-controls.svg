@@ -56,7 +56,7 @@
   </svg>
 
   <!-- Pop-up (not on the board): a button with an accent triangle. -->
-  <svg data-piece="popup" x="270" y="52" width="160" height="30" overflow="visible" data-edges="5 5 26 5">
+  <svg data-piece="dropdown" x="270" y="52" width="160" height="30" overflow="visible" data-edges="5 5 26 5">
     <rect x="0.75" y="0.75" width="158.5" height="28.5" rx="3" fill="none" stroke="var(--edge)" stroke-width="1.5"/>
     <path d="M140 12h10l-5 6z" fill="var(--accent)"/>
   </svg>

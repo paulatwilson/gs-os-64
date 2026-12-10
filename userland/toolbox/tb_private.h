@@ -31,11 +31,11 @@ void tbx_size(int *rows, int *columns);
  * dots. Positions are rows and columns from the top left; a `max` or
  * `cols` clips. Calls that put down text return the columns used. */
 
-/* States for buttons, pop-ups and choices (added together). */
+/* States for buttons, drop-downs and choices (added together). */
 #define TBP_LIT      1               /* it has the keys */
 #define TBP_DEFAULT  2               /* the default button (Return) */
 #define TBP_GREYED   4               /* greyed out */
-#define TBP_NONE     8               /* a pop-up with no choices */
+#define TBP_NONE     8               /* a drop-down with no choices */
 /* Rows of a list. */
 #define TBP_LINK_BADGE 0x100
 #define TBP_PRESSED  0x200               /* a button held down with the pointer over it */
@@ -71,8 +71,8 @@ struct tbp_drawing {
     void (*menu_separator)(int row, int left, int width);
     void (*menu_item)(int row, int left, int width, const char *text, bool ticked,
                       int shortcut, bool lit, bool disabled);
-    /* "More above" or "more below" marks on a menu, list or pop-up menu. */
-    void (*more)(int row, int col, bool down, bool on_popup);
+    /* "More above" or "more below" marks on a menu, list or drop-down menu. */
+    void (*more)(int row, int col, bool down, bool on_dropdown);
     /* An alert's box with its coloured strip and sign (TB_NOTE...), and a
      * line of its message. */
     void (*alert_box)(int top, int left, int height, int width, int kind);
@@ -101,8 +101,8 @@ struct tbp_drawing {
     /* Graphics only (NULL in text): the frame round a plain list, from
      * the controls theme's list piece (nothing without one). */
     void (*list_frame)(int row, int col, int rows, int cols);
-    void (*popup)(int row, int col, int cols, const char *name, int state);
-    void (*popup_item)(int row, int left, int width, const char *name, bool ticked, bool lit);
+    void (*dropdown)(int row, int col, int cols, const char *name, int state);
+    void (*dropdown_item)(int row, int left, int width, const char *name, bool ticked, bool lit);
     void (*list_row)(int row, int col, int cols, int look);
     int  (*list_cell)(int row, int col, int max, const char *text, int colour, int look);
     /* A row's icon (NULL: none, just the room) at the start of its first
@@ -163,7 +163,7 @@ void tbx_invalidate(void);
 /* ---- Windows and controls (window.c, controls.c, alert.c) ---- */
 
 enum { TBC_LABEL, TBC_TABS, TBC_LIST, TBC_BAR, TBC_TEXT,
-       TBC_BUTTON, TBC_CHECK, TBC_RADIO, TBC_POPUP };
+       TBC_BUTTON, TBC_CHECK, TBC_RADIO, TBC_DROPDOWN };
 
 struct list_row {
     char *text;                     /* cells, separated by | */
@@ -215,7 +215,7 @@ struct tb_control {
     bool sort_descending;
     /* text areas (textedit.c) */
     tb_text *te;
-    /* where it was last painted, so a pop-up's menu opens under it and a
+    /* where it was last painted, so a drop-down's menu opens under it and a
      * click can find it (in the cells of the window's own surface) */
     int at_row, at_column, at_rows, at_columns;
     bool fit;                       /* made with 0 columns: fits its names */
@@ -307,12 +307,12 @@ tb_control *tbw_default_button(tb_window *w);  /* the one Return presses, or NUL
 int  tbc_button_width(tb_control *c);
 int  tbc_button_number(tb_control *c);          /* from 0, in the order made */
 bool tbc_field(tb_control *c);                  /* a one-line text field? */
-/* Pop-ups (controls.c): keys while one is open come here first; its menu
+/* Drop-downs (controls.c): keys while one is open come here first; its menu
  * is painted over everything but menus and alerts. */
-int  tbc_popup_key(int key, tb_event *e);       /* as tbw_key; 0 if none is open */
-int  tbc_popup_open(tb_control *c, tb_event *e);/* a key on a closed one that opens it */
-void tbc_paint_popup_menu(tb_window *w);
-void tbc_close_popup(void);
+int  tbc_dropdown_key(int key, tb_event *e);       /* as tbw_key; 0 if none is open */
+int  tbc_dropdown_open(tb_control *c, tb_event *e);/* a key on a closed one that opens it */
+void tbc_paint_dropdown_menu(tb_window *w);
+void tbc_close_dropdown(void);
 bool tbc_context_choosable(int item);   /* not a separator or greyed */
 int  tbc_rename_key(tb_window *w, int key, tb_event *e);   /* as tbw_key */
 int  tbc_rename_click(tb_window *w, int row, int col, int x, int y, tb_event *e);  /* 2: ended, e set */
@@ -665,8 +665,8 @@ bool tbg_start_drag(tb_control *list, int x, int y, int count, const char *const
 void tbg_drag_answer(tb_window *w, int how);
 int  tbg_drop_count(void);
 const char *tbg_drop_file(int i, u8 id[16]);
-/* A click while a pop-up's menu is open (controls.c): 0 if none is. */
-int  tbc_popup_click(tb_window *w, int row, int col, int x, int y, tb_event *e);
+/* A click while a drop-down's menu is open (controls.c): 0 if none is. */
+int  tbc_dropdown_click(tb_window *w, int row, int col, int x, int y, tb_event *e);
 /* Brings a window to the front without telling the window server (it
  * told us). */
 void tbw_to_front(tb_window *w);

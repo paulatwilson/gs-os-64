@@ -45,8 +45,8 @@
     <rect x="0.75" y="0.75" width="118.5" height="30.5" rx="4" fill="var(--well)" stroke="var(--cream)" stroke-width="1.5"/>
   </svg>
 
-  <!-- Pop-up: a cream outline with an offset edge, and a solid triangle. -->
-  <svg data-piece="popup" x="250" y="52" width="160" height="32" overflow="visible" data-edges="7 7 26 7">
+  <!-- Drop-down: a cream outline with an offset edge, and a solid triangle. -->
+  <svg data-piece="dropdown" x="250" y="52" width="160" height="32" overflow="visible" data-edges="7 7 26 7">
     <rect x="2.75" y="2.75" width="158.5" height="30.5" rx="4" fill="var(--cream)"/>
     <rect x="0.75" y="0.75" width="158.5" height="30.5" rx="4" fill="var(--window)" stroke="var(--cream)" stroke-width="1.5"/>
     <path d="M140 13h10l-5 6z" fill="var(--cream)"/>

@@ -33,8 +33,8 @@ int main(void)
     tb_set_value(grey_check, 1);
 
     tb_new_label(win, 5, 0, COL, "Alert:");
-    tb_new_popup(win, 5, COL, 16, "Glass|Sosumi|Wild Eep|Chime");
-    greyable[1] = tb_new_popup(win, 5, COL + 18, 12, "Greyed");
+    tb_new_dropdown(win, 5, COL, 16, "Glass|Sosumi|Wild Eep|Chime");
+    greyable[1] = tb_new_dropdown(win, 5, COL + 18, 12, "Greyed");
 
     tb_new_label(win, 7, 0, COL, "Name:");
     tb_new_field(win, 7, COL + 1, 20, "Studio speakers");

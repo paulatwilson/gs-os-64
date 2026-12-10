@@ -67,8 +67,8 @@
     <rect x="6" y="0" width="108" height="2" fill="var(--key-edge)"/>
   </svg>
 
-  <!-- Pop-up: a key, with an accent chevron in its right edge. -->
-  <svg data-piece="popup" x="290" y="54" width="120" height="34" overflow="visible" data-edges="9 9 28 9">
+  <!-- Drop-down: a key, with an accent chevron in its right edge. -->
+  <svg data-piece="dropdown" x="290" y="54" width="120" height="34" overflow="visible" data-edges="9 9 28 9">
     <rect x="0" y="3" width="120" height="34" rx="8" fill="var(--key-edge)"/>
     <rect x="0" y="0" width="120" height="34" rx="8" fill="var(--key)"/>
     <rect x="6" y="0.5" width="108" height="1" fill="var(--sheen)" fill-opacity="0.1"/>

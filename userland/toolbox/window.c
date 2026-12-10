@@ -696,7 +696,7 @@ void tbw_paint_one(tb_window *w)
 {
     tbp->clear();
     paint_window(w);
-    tbc_paint_popup_menu(w);
+    tbc_paint_dropdown_menu(w);
 }
 
 void tbw_to_front(tb_window *w)
@@ -715,7 +715,7 @@ void tbw_paint(void)
     for (tb_window *w = windows; w; w = w->next)
         if (w->shown && (w->flags & TB_WINDOW_FLOATING))
             paint_window(w);
-    tbc_paint_popup_menu(tb_front_window());
+    tbc_paint_dropdown_menu(tb_front_window());
     tbm_paint_open();
     tba_paint();
 }
@@ -812,7 +812,7 @@ int tbw_key(int key, tb_event *e)
         return 0;
     int base = GS_KEY_BASE(key);
 
-    int used = tbc_popup_key(key, e);   /* an open pop-up menu comes first */
+    int used = tbc_dropdown_key(key, e);   /* an open drop-down menu comes first */
     if (used)
         return used;
     used = tbc_rename_key(w, key, e);    /* then Return or Esc ending a rename */
@@ -836,9 +836,9 @@ int tbw_key(int key, tb_event *e)
     }
     if (f && f->kind == TBC_BUTTON && (key == ' ' || key == GS_KEY_RETURN))
         return press(f, e);
-    if (f && f->kind == TBC_POPUP &&
+    if (f && f->kind == TBC_DROPDOWN &&
         (key == ' ' || key == GS_KEY_RETURN || base == GS_KEY_DOWN))
-        return tbc_popup_open(f, e);
+        return tbc_dropdown_open(f, e);
     if (f && f->kind == TBC_CHECK && key == ' ') {
         tb_set_value(f, !f->value);
         return press(f, e);
@@ -1311,9 +1311,9 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
         tb_set_value(c, to);
         return press(c, e);
     }
-    case TBC_POPUP:
+    case TBC_DROPDOWN:
         tb_focus(c);
-        return tbc_popup_open(c, e);
+        return tbc_dropdown_open(c, e);
     case TBC_TABS: {
         int n = nth(c->text, -1, NULL, 0), x = 0;
         for (int i = 0; i < n; i++) {

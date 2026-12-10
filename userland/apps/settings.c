@@ -66,15 +66,15 @@ static int panel_count[PANELS];
 static tb_control *panel_first[PANELS];     /* where Tab or Return lands */
 static int shown = -1;
 
-static tb_control *colour_radio, *preview, *picture_popup, *theme_popup, *light_popup;
+static tb_control *colour_radio, *preview, *picture_dropdown, *theme_dropdown, *light_dropdown;
 static tb_control *mode_radio;
-static tb_control *backdrop_popup, *saver_popup, *after_popup, *try_button;
+static tb_control *backdrop_dropdown, *saver_dropdown, *after_dropdown, *try_button;
 static tb_control *gpu_check, *times_check;
 static tb_control *swap_status, *swap_size, *swap_enable;
 static tb_control *size_radio, *text_radio, *pointer_radio;
 static tb_control *types_list, *type_colour_radio, *defaults_button;
 static tb_control *apps_list, *apps_status, *runs_list, *remove_button, *open_button, *owner_button;
-static tb_control *people_popup, *add_person_button, *groups_popup, *add_group_button;
+static tb_control *people_dropdown, *add_person_button, *groups_dropdown, *add_group_button;
 static tb_control *rights_label, *apps_note;
 static tb_control *save_button;
 
@@ -96,7 +96,7 @@ static tb_control *label(int panel, int row, const char *text, int colour)
 }
 
 /* Picture: one of System/Pictures/People, by name. Login gives everyone
- * one, so yours is normally there; a pop-up always shows a choice, so if
+ * one, so yours is normally there; a drop-down always shows a choice, so if
  * yours has gone it shows the first until you pick (nothing is saved). */
 static char picture_names[GS_PICTURES_MAX][GS_PICTURE_NAME_MAX];
 static int picture_count;
@@ -114,15 +114,15 @@ static void build_picture(int p)
         strlcat(choices, picture_names[i], sizeof(choices));
     }
     label(p, 15, "Picture", 0);
-    picture_popup = add(p, tb_new_popup(win, 15, PANEL_COL + 9, 0, choices));
+    picture_dropdown = add(p, tb_new_dropdown(win, 15, PANEL_COL + 9, 0, choices));
     label(p, 16, "Yours on the login screen.", TB_GREY);
 
     char mine[GS_PICTURE_NAME_MAX];
     gs_settings_text(cfg, GS_SET_PICTURE, mine, sizeof(mine), "");
     for (int i = 0; i < picture_count; i++)
         if (strcmp(picture_names[i], mine) == 0)
-            tb_set_value(picture_popup, i);
-    tb_enable(picture_popup, picture_count > 0);
+            tb_set_value(picture_dropdown, i);
+    tb_enable(picture_dropdown, picture_count > 0);
 }
 
 /* Controls: a theme from System/Themes/Controls (or None, the built-in
@@ -154,16 +154,16 @@ static void build_theme(int p)
     strlcpy(theme_names[theme_count++], GS_NONE, 64);
     strlcat(menu, "None", sizeof(menu));
     add(p, tb_new_label(win, 6, PANEL_COL + 18, 10, "Controls"));
-    theme_popup = add(p, tb_new_popup(win, 6, PANEL_COL + 28, 0, menu));
+    theme_dropdown = add(p, tb_new_dropdown(win, 6, PANEL_COL + 28, 0, menu));
     char mine[64];
     gs_settings_text(cfg, GS_SET_CONTROLS_THEME, mine, sizeof(mine), GS_DEFAULT_CONTROLS_THEME);
     for (int i = 0; i < theme_count; i++)
         if (strcmp(theme_names[i], mine) == 0)
-            tb_set_value(theme_popup, i);
+            tb_set_value(theme_dropdown, i);
     add(p, tb_new_label(win, 8, PANEL_COL + 18, 10, "Mode"));
-    light_popup = add(p, tb_new_popup(win, 8, PANEL_COL + 28, 0, "Dark|Light"));
+    light_dropdown = add(p, tb_new_dropdown(win, 8, PANEL_COL + 28, 0, "Dark|Light"));
     gs_settings_text(cfg, GS_SET_LIGHT_DARK, mine, sizeof(mine), "dark");
-    tb_set_value(light_popup, strcasecmp(mine, "light") == 0 ? 1 : 0);
+    tb_set_value(light_dropdown, strcasecmp(mine, "light") == 0 ? 1 : 0);
 }
 
 static void build_appearance(int colour)
@@ -192,7 +192,7 @@ static const int after_minutes[] = { 1, 2, 5, 10, 15, 30, 0 };
 #define AFTER_CHOICES 7
 
 /* "None", then the names in a folder of the system's of one type, for a
- * pop-up. Returns how many, None included. */
+ * drop-down. Returns how many, None included. */
 static int list_choices(const char *folder, const char *type, char names[][CHOICE_MAX], char *menu, usize size)
 {
     strlcpy(names[0], GS_NONE, CHOICE_MAX);
@@ -217,14 +217,14 @@ static int list_choices(const char *folder, const char *type, char names[][CHOIC
     return n;
 }
 
-static void choose(tb_control *popup, char names[][CHOICE_MAX], int count, const char *setting,
+static void choose(tb_control *dropdown, char names[][CHOICE_MAX], int count, const char *setting,
                    const char *fallback)
 {
     char mine[CHOICE_MAX];
     gs_settings_text(cfg, setting, mine, sizeof(mine), fallback);
     for (int i = 0; i < count; i++)
         if (strcmp(names[i], mine) == 0)
-            tb_set_value(popup, i);
+            tb_set_value(dropdown, i);
 }
 
 static void build_desktop(void)
@@ -235,28 +235,28 @@ static void build_desktop(void)
 
     label(p, 3, "Picture", 0);
     backdrop_count = list_choices(DESKTOP_PICTURES_FOLDER, "SVG", backdrops, menu, sizeof(menu));
-    backdrop_popup = add(p, tb_new_popup(win, 3, PANEL_COL + 14, 0, menu));
-    choose(backdrop_popup, backdrops, backdrop_count, GS_SET_DESKTOP_PICTURE, GS_DEFAULT_DESKTOP_PICTURE);
+    backdrop_dropdown = add(p, tb_new_dropdown(win, 3, PANEL_COL + 14, 0, menu));
+    choose(backdrop_dropdown, backdrops, backdrop_count, GS_SET_DESKTOP_PICTURE, GS_DEFAULT_DESKTOP_PICTURE);
     label(p, 4, "Behind your icons and windows.", TB_GREY);
 
     label(p, 6, "Screen Saver", 0);
     saver_count = list_choices(SCREEN_SAVERS_FOLDER, "SYS", savers, menu, sizeof(menu));
-    saver_popup = add(p, tb_new_popup(win, 6, PANEL_COL + 14, 0, menu));
-    choose(saver_popup, savers, saver_count, GS_SET_SCREEN_SAVER, GS_DEFAULT_SCREEN_SAVER);
+    saver_dropdown = add(p, tb_new_dropdown(win, 6, PANEL_COL + 14, 0, menu));
+    choose(saver_dropdown, savers, saver_count, GS_SET_SCREEN_SAVER, GS_DEFAULT_SCREEN_SAVER);
 
     label(p, 8, "Start After", 0);
-    after_popup = add(p, tb_new_popup(win, 8, PANEL_COL + 14, 0,
+    after_dropdown = add(p, tb_new_dropdown(win, 8, PANEL_COL + 14, 0,
                                       "1 minute|2 minutes|5 minutes|10 minutes|15 minutes|30 minutes|Never"));
     i64 after = gs_settings_number(cfg, GS_SET_SAVER_AFTER, GS_DEFAULT_SAVER_AFTER);
     for (int i = 0; i < AFTER_CHOICES; i++)
         if (after_minutes[i] == after)
-            tb_set_value(after_popup, i);
+            tb_set_value(after_dropdown, i);
     label(p, 9, "With no key, click or move.", TB_GREY);
 
     try_button = add(p, tb_new_button(win, 11, PANEL_COL, "Try It Now", 0));
-    tb_enable(try_button, tb_get_value(saver_popup) > 0);
+    tb_enable(try_button, tb_get_value(saver_dropdown) > 0);
     label(p, 13, "Waking it asks for your password.", TB_GREY);
-    panel_first[p] = backdrop_popup;
+    panel_first[p] = backdrop_dropdown;
 }
 
 /* ---- Graphics: the GPU and Frame Times ---- */
@@ -363,7 +363,7 @@ static void build_storage(void)
     label(p, 1, "Swap on the main drive", TB_DEFAULT);
     swap_status = label(p, 3, "", TB_DEFAULT);
     label(p, 5, "Reserved space", TB_DEFAULT);
-    swap_size = add(p, tb_new_popup(win, 5, PANEL_COL + 17, 0, "16 MiB|32 MiB|64 MiB|96 MiB"));
+    swap_size = add(p, tb_new_dropdown(win, 5, PANEL_COL + 17, 0, "16 MiB|32 MiB|64 MiB|96 MiB"));
     tb_set_value(swap_size, 2);
     swap_enable = add(p, tb_new_button(win, 7, PANEL_COL, "Enable Swap", 0));
     label(p, 9, "Requires an administrator and a restart.", TB_GREY);
@@ -573,14 +573,14 @@ static void show_app(void)
     tb_list_set_count(runs_list, rows);
     tb_show_control(runs_list, run.restricted);
 
-    /* The pop-ups offer only people and groups not on the list, so
+    /* The drop-downs offer only people and groups not on the list, so
      * nobody can be added twice or by a wrong name. */
     static char people[1024];
     people[0] = '\0';
     struct people_text t = { people, sizeof(people) };
     if (have)
         gs_run_people_each(add_person_choice, &t);
-    tb_set_text(people_popup, people);
+    tb_set_text(people_dropdown, people);
     char groups[64] = "";
     for (int g = 0; g < GS_RUN_GROUP_COUNT && have; g++) {
         bool listed = false;
@@ -593,15 +593,15 @@ static void show_app(void)
             strlcat(groups, gs_run_group_names[g], sizeof(groups));
         }
     }
-    tb_set_text(groups_popup, groups);
+    tb_set_text(groups_dropdown, groups);
 
     tb_enable(runs_list, rows > 0);
     tb_enable(remove_button, can && rows > 0);
     tb_enable(open_button, can && run.restricted);
     tb_enable(owner_button, can && (!run.restricted || rows > 0));
-    tb_enable(people_popup, can && people[0]);
+    tb_enable(people_dropdown, can && people[0]);
     tb_enable(add_person_button, can && people[0]);
-    tb_enable(groups_popup, can && groups[0]);
+    tb_enable(groups_dropdown, can && groups[0]);
     tb_enable(add_group_button, can && groups[0]);
 
     if (!have || !run.rights[0])
@@ -634,10 +634,10 @@ static void build_apps(void)
     open_button = add(p, tb_new_button(win, 11, PANEL_COL + 24, "Anyone Can Run It", 0));
     owner_button = add(p, tb_new_button(win, 12, PANEL_COL + 24, "Owner Only", 0));
     label(p, 13, "Person", 0);
-    people_popup = add(p, tb_new_popup(win, 13, PANEL_COL + 8, 14, ""));
+    people_dropdown = add(p, tb_new_dropdown(win, 13, PANEL_COL + 8, 14, ""));
     add_person_button = add(p, tb_new_button(win, 13, PANEL_COL + 24, "Add", 0));
     label(p, 14, "Group", 0);
-    groups_popup = add(p, tb_new_popup(win, 14, PANEL_COL + 8, 14, ""));
+    groups_dropdown = add(p, tb_new_dropdown(win, 14, PANEL_COL + 8, 14, ""));
     add_group_button = add(p, tb_new_button(win, 14, PANEL_COL + 24, "Add", 0));
     rights_label = label(p, 15, "", 0);
     apps_note = label(p, 16, "", TB_GREY);
@@ -667,7 +667,7 @@ static bool apps_changed(tb_control *c)
                c == add_person_button || c == add_group_button;
     if (c == add_person_button || c == add_group_button) {
         bool person = c == add_person_button;
-        tb_popup_name(person ? people_popup : groups_popup, who, sizeof(who));
+        tb_dropdown_name(person ? people_dropdown : groups_dropdown, who, sizeof(who));
         if (who[0])
             err = gs_run_list_add(path, person, who);
     } else if (c == remove_button) {
@@ -729,7 +729,7 @@ static void mark(bool changes)
     unsaved = changes;
     tb_enable(save_button, changes);
     tb_set_item(file_menu, save_item, changes ? 0 : TB_ITEM_DISABLED);
-    tb_enable(try_button, !changes && tb_get_value(saver_popup) > 0);
+    tb_enable(try_button, !changes && tb_get_value(saver_dropdown) > 0);
 }
 
 /* True if it was saved. */
@@ -790,29 +790,29 @@ static void changed(tb_control *c)
     if (c == colour_radio) {
         gs_settings_set_colour(cfg, GS_SET_COLOUR, tb_get_value(c));
         tell_ws = true;                  /* the window server's glow, and apps' controls */
-    } else if (c == theme_popup || c == light_popup) {
+    } else if (c == theme_dropdown || c == light_dropdown) {
         int i = tb_get_value(c);
-        if (c == theme_popup && i >= 0 && i < theme_count)
+        if (c == theme_dropdown && i >= 0 && i < theme_count)
             gs_settings_set_text(cfg, GS_SET_CONTROLS_THEME, theme_names[i]);
-        else if (c == light_popup)
+        else if (c == light_dropdown)
             gs_settings_set_text(cfg, GS_SET_LIGHT_DARK, i == 1 ? "light" : "dark");
         else
             return;
         tell_ws = true;
         mark(true);
         return;
-    } else if (c == picture_popup) {
+    } else if (c == picture_dropdown) {
         int i = tb_get_value(c);
         if (i < 0 || i >= picture_count)
             return;
         gs_settings_set_text(cfg, GS_SET_PICTURE, picture_names[i]);
-    } else if (c == backdrop_popup || c == saver_popup || c == after_popup) {
+    } else if (c == backdrop_dropdown || c == saver_dropdown || c == after_dropdown) {
         int i = tb_get_value(c);
-        if (c == backdrop_popup && i >= 0 && i < backdrop_count)
+        if (c == backdrop_dropdown && i >= 0 && i < backdrop_count)
             gs_settings_set_text(cfg, GS_SET_DESKTOP_PICTURE, backdrops[i]);
-        else if (c == saver_popup && i >= 0 && i < saver_count)
+        else if (c == saver_dropdown && i >= 0 && i < saver_count)
             gs_settings_set_text(cfg, GS_SET_SCREEN_SAVER, savers[i]);
-        else if (c == after_popup && i >= 0 && i < AFTER_CHOICES)
+        else if (c == after_dropdown && i >= 0 && i < AFTER_CHOICES)
             gs_settings_set_number(cfg, GS_SET_SAVER_AFTER, after_minutes[i]);
         else
             return;
@@ -947,8 +947,8 @@ int main(void)
             else if (e.control == types_list)
                 tb_focus(type_colour_radio);        /* Return: on to its colour */
             else if (e.control == apps_list)
-                tb_focus(tb_is_enabled(people_popup) ? people_popup : runs_list);
-            else if (e.control == people_popup || e.control == groups_popup ||
+                tb_focus(tb_is_enabled(people_dropdown) ? people_dropdown : runs_list);
+            else if (e.control == people_dropdown || e.control == groups_dropdown ||
                      e.control == runs_list)
                 ;                                   /* a choice: nothing saved yet */
             else

@@ -70,9 +70,9 @@ struct sf {
     char *out;                       /* where the chosen path goes */
     usize max;
     char pending_name[256];          /* Save: the name to start with */
-    /* Save with a choice of type (tb_save_file_typed): the pop-up, the
+    /* Save with a choice of type (tb_save_file_typed): the drop-down, the
      * extension of each choice ("txt|bas|json"), and where the choice goes */
-    tb_control *type_label, *type_popup;
+    tb_control *type_label, *type_dropdown;
     const char *exts;
     int *choice;
 };
@@ -480,7 +480,7 @@ static bool may_add_here(struct sf *sf)
     return true;
 }
 
-/* ---- The type pop-up (tb_save_file_typed) ---- */
+/* ---- The type drop-down (tb_save_file_typed) ---- */
 
 /* The n-th of a list split by '|', or "" past its end. */
 static void nth_of(const char *list, int n, char *out, usize max)
@@ -539,13 +539,13 @@ static int choice_for(struct sf *sf, const char *ext)
     return -1;
 }
 
-/* A new choice in the pop-up: the name's extension changes to match
+/* A new choice in the drop-down: the name's extension changes to match
  * ("notes.txt" to "notes.bas"), and the part before it is selected. */
 static void type_chosen(struct sf *sf)
 {
     char name[300], ext[16];
     tb_get_text(sf->field, name, sizeof(name));
-    nth_of(sf->exts, tb_get_value(sf->type_popup), ext, sizeof(ext));
+    nth_of(sf->exts, tb_get_value(sf->type_dropdown), ext, sizeof(ext));
     if (!ext[0])
         return;
     char *old = extension_of(name);
@@ -569,11 +569,11 @@ static void match_type(struct sf *sf, char *name, usize max)
     if (ext) {
         int i = choice_for(sf, ext);
         if (i >= 0)
-            tb_set_value(sf->type_popup, i);
+            tb_set_value(sf->type_dropdown, i);
         return;
     }
     char want[16];
-    nth_of(sf->exts, tb_get_value(sf->type_popup), want, sizeof(want));
+    nth_of(sf->exts, tb_get_value(sf->type_dropdown), want, sizeof(want));
     if (want[0] && strlen(name) + strlen(want) + 2 <= max) {
         strlcat(name, ".", max);
         strlcat(name, want, max);
@@ -760,10 +760,10 @@ static int after(tb_event *e, void *data)
         if (!try_save(sf))
             return TBD_GO_ON;
         if (sf->choice)
-            *sf->choice = tb_get_value(sf->type_popup);
+            *sf->choice = tb_get_value(sf->type_dropdown);
         return 0;
     }
-    if (c == sf->type_popup) {
+    if (c == sf->type_dropdown) {
         type_chosen(sf);
         return TBD_GO_ON;
     }
@@ -790,9 +790,9 @@ static void make(struct sf *sf, bool saving)
     sf->files = tb_new_list(sf->d, 3, 16, 6, 44, "Name|Type|Size", widths);
     if (saving) {
         sf->type_label = tb_new_label(sf->d, 2, 1, 6, "Type:");
-        sf->type_popup = tb_new_popup(sf->d, 2, 7, 0, "");
+        sf->type_dropdown = tb_new_dropdown(sf->d, 2, 7, 0, "");
         tb_show_control(sf->type_label, false);
-        tb_show_control(sf->type_popup, false);
+        tb_show_control(sf->type_dropdown, false);
         sf->new_button = tb_new_button(sf->d, TB_BUTTON_ROW, 0, "New Folder", 0);
     }
     tb_new_button(sf->d, TB_BUTTON_ROW, 0, "Cancel", 0);
@@ -819,7 +819,7 @@ static void place(struct sf *sf)
     sf->d->rows = h;
     sf->d->columns = w;
 
-    int top = sf->saving ? (sf->exts ? 4 : 3) : 2;    /* the type pop-up: a row more */
+    int top = sf->saving ? (sf->exts ? 4 : 3) : 2;    /* the type drop-down: a row more */
     int side = w >= 50 ? 16 : 13;   /* room for "Documents", "▪ Main Drive" */
     sf->prompt->columns = w - 1;
     if (sf->field) {
@@ -895,10 +895,10 @@ bool tb_save_file_typed(const char *prompt, const char *suggested, const char *n
     sf->exts = typed ? extensions : NULL;
     sf->choice = typed ? choice : NULL;
     tb_show_control(sf->type_label, typed);
-    tb_show_control(sf->type_popup, typed);
+    tb_show_control(sf->type_dropdown, typed);
     if (typed) {
-        tb_set_text(sf->type_popup, names);
-        tb_set_value(sf->type_popup, *choice >= 0 ? *choice : 0);
+        tb_set_text(sf->type_dropdown, names);
+        tb_set_value(sf->type_dropdown, *choice >= 0 ? *choice : 0);
     }
     if (gs_get_home(sf->home, sizeof(sf->home)) != GS_OK)
         sf->home[0] = '\0';

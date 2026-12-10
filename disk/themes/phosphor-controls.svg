@@ -50,8 +50,8 @@
     <rect x="0" y="31" width="120" height="1" fill="var(--accent)"/>
   </svg>
 
-  <!-- Pop-up: like a button, with an accent chevron in its right edge. -->
-  <svg data-piece="popup" x="250" y="52" width="160" height="32" overflow="visible" data-edges="6 6 26 6">
+  <!-- Drop-down: like a button, with an accent chevron in its right edge. -->
+  <svg data-piece="dropdown" x="250" y="52" width="160" height="32" overflow="visible" data-edges="6 6 26 6">
     <rect x="0.5" y="0.5" width="159" height="31" rx="4" fill="none" stroke="var(--edge)"/>
     <path d="M145 14l4 4 4-4" fill="none" stroke="var(--accent)" stroke-width="1.2"/>
   </svg>

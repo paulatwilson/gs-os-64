@@ -4,7 +4,7 @@
  *
  * The details (Get Info's name, type, dates...) come first, if any; then,
  * for an app, its description and copyright. Its licences are in a
- * pop-up, and Read Licence shows the one chosen, read only. */
+ * drop-down, and Read Licence shows the one chosen, read only. */
 
 #include "tb_private.h"
 #include "names.h"
@@ -92,7 +92,7 @@ int tb_app_info(const char *title, const char *details, const char *app)
             strlcat(names, about->licence[i].name, sizeof(names));
         }
         tb_new_label(dialog, 15, 0, 10, "Licences:");
-        pick = tb_new_popup(dialog, 15, 11, 49, names);
+        pick = tb_new_dropdown(dialog, 15, 11, 49, names);
         read = tb_new_button(dialog, TB_BUTTON_ROW, 0, "Read Licence", 0);
     }
     tb_control *done = tb_new_button(dialog, TB_BUTTON_ROW, 0, "OK", TB_BUTTON_DEFAULT);

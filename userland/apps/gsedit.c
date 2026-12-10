@@ -44,7 +44,7 @@ static int tab_width = 4;
 static struct ft_table types;
 static bool have_types;
 
-/* The types Save offers, in its "Type:" pop-up: GS/OS's text types
+/* The types Save offers, in its "Type:" drop-down: GS/OS's text types
  * (System/File Types), the everyday ones first. */
 static const struct kind { const char *type, *name, *ext; } kinds[] = {
     { "TXT",  "Text",                   "txt"  },
@@ -80,7 +80,7 @@ static void make_kind_lists(void)
     }
 }
 
-/* The pop-up's choice for a type, or for a name's ending; Text if none. */
+/* The drop-down's choice for a type, or for a name's ending; Text if none. */
 static int kind_of(const char *type, const char *name)
 {
     for (int i = 0; type && type[0] && i < KINDS; i++)
@@ -470,7 +470,7 @@ static void open_file(const char *given, bool must_exist)
 }
 
 /* Writes the document to `path`, as `type` if given (chosen in Save's
- * pop-up). Otherwise a new file gets its type from its name, or TXT, and
+ * drop-down). Otherwise a new file gets its type from its name, or TXT, and
  * one saved in place keeps its own. */
 static bool write_file(struct doc *d, const char *path, const char *type)
 {

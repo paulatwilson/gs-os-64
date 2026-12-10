@@ -39,7 +39,7 @@ Being picked control by control from the six styles (Paul, 10 Dec 2026). The six
 - **Tick boxes:** Keycap (the sideways switch)
 - **Radios:** Keycap (one strip of keys), its lamp a small embedded LED: a dark bezel and a lit lens, no shine. The chosen tab uses the same LED
 - **Fields:** Keycap (a sunken well)
-- **Pop-ups:** Keycap (a raised key), with a solid triangle in the accent (the classic GS/OS pop-up mark) instead of the chevron
+- **Drop-downs:** Keycap (a raised key), with a solid triangle in the accent (the classic GS/OS drop-down mark) instead of the chevron
 - **Combo box:** Keycap's sunken well with the accent triangle (Paul, 10 Dec 2026: wanted soon; the Toolbox has to build it first)
 - **Tabs:** Keycap (a raised key in a well, with the LED)
 - **Progress bar:** Keycap (a rounded bar in a sunken well)
@@ -48,7 +48,7 @@ Being picked control by control from the six styles (Paul, 10 Dec 2026). The six
 - **Scroll pill:** Keycap's quiet grey (it still glows in the person's colour while the system key is held, as now)
 - **Words:** Keycap's: Ada.64, normal capitals, everywhere (no spaced capitals on buttons)
 
-- **Buttons and pop-ups are flat** (Paul, 10 Dec 2026): no edge or shadow under the key, and a pressed key brightens, as modern macOS does. The first small draft had a dark edge under each key, which looked like a stray shadow and pushed the words low.
+- **Buttons and drop-downs are flat** (Paul, 10 Dec 2026): no edge or shadow under the key, and a pressed key brightens, as modern macOS does. The first small draft had a dark edge under each key, which looked like a stray shadow and pushed the words low.
 
 - **No lamps at the Toolbox's size** (Paul, 10 Dec 2026): the chosen radio and the chosen tab are just the brighter key. A lamp and a word don't fit one slot at this size.
 

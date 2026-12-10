@@ -3,7 +3,7 @@
 // (it waits for clicks): try it in GS/OS with open Points. Run in text, it
 // stops at newWindowAt.
 import {
-    newWindowAt, newButtonAt, newLabelAt, newCheckAt, newRadioAt, newPopupAt, newFieldAt,
+    newWindowAt, newButtonAt, newLabelAt, newCheckAt, newRadioAt, newDropdownAt, newFieldAt,
     newTabsAt, newBarAt, newListAt, newTextAreaAt, setRows, setPercent,
     moveAt, setSizeLimitsAt, onClick, onCheck, onChoose, onEdit, onResize, setText, run
 } from "Toolbox";
@@ -17,7 +17,7 @@ let win = newWindowAt("Points", 320, 420);
 let label = newLabelAt(win, pad, pad, 288, buttonHeight, "Clicked 0 times");
 let loud = newCheckAt(win, pad, 48, 140, buttonHeight, "Loud");
 let speed = newRadioAt(win, 164, 48, 140, 48, ["Slow", "Fast"], true);
-let who = newPopupAt(win, pad, 104, 140, buttonHeight, ["sam", "bob"]);
+let who = newDropdownAt(win, pad, 104, 140, buttonHeight, ["sam", "bob"]);
 let name = newFieldAt(win, pad, 140, 288, buttonHeight, "notes.txt");
 let pages = newTabsAt(win, pad, 176, 288, buttonHeight, ["One", "Two"]);
 let done = newBarAt(win, pad, 204, 288, 20);

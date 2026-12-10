@@ -16,7 +16,7 @@ export type Button;
 export type Label;
 export type Check;
 export type Radio;
-export type Popup;
+export type Dropdown;
 export type Field;
 export type Tabs;
 export type Bar;
@@ -38,9 +38,9 @@ export function newCheck(window: Window, row: int, column: int, name: string): C
 // A radio set: one control holding its choices, the first on. Across the
 // row, or one to a row when down is true.
 export function newRadio(window: Window, row: int, column: int, names: string[], down: bool): Radio;
-// A pop-up showing the chosen name, opening a small menu of the names (0
+// A drop-down showing the chosen name, opening a small menu of the names (0
 // columns: as wide as the widest).
-export function newPopup(window: Window, row: int, column: int, columns: int, names: string[]): Popup;
+export function newDropdown(window: Window, row: int, column: int, columns: int, names: string[]): Dropdown;
 // A one-line text field holding text, and one for a password, whose
 // letters show as dots. Both are a Field.
 export function newField(window: Window, row: int, column: int, columns: int, text: string): Field;
@@ -75,12 +75,12 @@ export function setTabWidth(area: TextArea, columns: int);
 // A label's, field's or text area's text.
 export function setText(control: Label | Field | TextArea, text: string);
 export function getText(control: Field | TextArea): string;
-// A check box's tick; the choice on in a radio set, pop-up or tabs, or a
+// A check box's tick; the choice on in a radio set, drop-down or tabs, or a
 // list's picked row (from 0); a bar's percent.
 export function isChecked(check: Check): bool;
 export function setChecked(check: Check, on: bool);
-export function getChoice(control: Radio | Popup | Tabs | List): int;
-export function setChoice(control: Radio | Popup | Tabs | List, choice: int);
+export function getChoice(control: Radio | Dropdown | Tabs | List): int;
+export function setChoice(control: Radio | Dropdown | Tabs | List, choice: int);
 export function getPercent(bar: Bar): int;
 export function setPercent(bar: Bar, percent: int);
 
@@ -99,20 +99,20 @@ export function isTicked(item: MenuItem): bool;
 export function setTicked(item: MenuItem, on: bool);
 // Whether a control or menu item can be used: one that can't is greyed
 // out, and Tab and its shortcut pass it by.
-export function isEnabled(thing: Button | Label | Check | Radio | Popup | Field | Tabs | Bar | List | TextArea | MenuItem): bool;
-export function setEnabled(thing: Button | Label | Check | Radio | Popup | Field | Tabs | Bar | List | TextArea | MenuItem, on: bool);
+export function isEnabled(thing: Button | Label | Check | Radio | Dropdown | Field | Tabs | Bar | List | TextArea | MenuItem): bool;
+export function setEnabled(thing: Button | Label | Check | Radio | Dropdown | Field | Tabs | Bar | List | TextArea | MenuItem, on: bool);
 
 // What to do when a button is pressed, a menu item chosen or a list's
 // row opened (Return, or a click on the row already picked). If the
 // handler gives back an error, run() shows its words in a Stop alert.
 export function onClick(control: Button | MenuItem | List, handler: () => error);
 // What to do when the person changes a control, handed its new value: a
-// check box ticked or not, the new choice in a radio set, pop-up or tabs
+// check box ticked or not, the new choice in a radio set, drop-down or tabs
 // or a list's newly picked row, a field's or text area's new text (after
 // each change typed). The program's own setChecked,
 // setChoice and setText don't call them.
 export function onCheck(check: Check, handler: (on: bool) => error);
-export function onChoose(control: Radio | Popup | Tabs | List, handler: (choice: int) => error);
+export function onChoose(control: Radio | Dropdown | Tabs | List, handler: (choice: int) => error);
 export function onEdit(control: Field | TextArea, handler: (text: string) => error);
 
 // Windows placed in points, for the desktop only (toolbox-spec, "Windows
@@ -125,7 +125,7 @@ export function newButtonAt(window: Window, x: int, y: int, width: int, height: 
 export function newLabelAt(window: Window, x: int, y: int, width: int, height: int, text: string): Label;
 export function newCheckAt(window: Window, x: int, y: int, width: int, height: int, name: string): Check;
 export function newRadioAt(window: Window, x: int, y: int, width: int, height: int, names: string[], down: bool): Radio;
-export function newPopupAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Popup;
+export function newDropdownAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Dropdown;
 export function newFieldAt(window: Window, x: int, y: int, width: int, height: int, text: string): Field;
 export function newPasswordFieldAt(window: Window, x: int, y: int, width: int, height: int): Field;
 export function newTabsAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Tabs;
@@ -134,7 +134,7 @@ export function newBarAt(window: Window, x: int, y: int, width: int, height: int
 export function newListAt(window: Window, x: int, y: int, width: int, height: int,
                           headings: string[], widths: int[]): List;
 export function newTextAreaAt(window: Window, x: int, y: int, width: int, height: int): TextArea;
-export function moveAt(control: Button | Label | Check | Radio | Popup | Field | Tabs | Bar | List | TextArea,
+export function moveAt(control: Button | Label | Check | Radio | Dropdown | Field | Tabs | Bar | List | TextArea,
                        x: int, y: int, width: int, height: int);
 
 // A points window keeps the size it was made until it's given its
