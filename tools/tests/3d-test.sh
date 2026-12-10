@@ -17,5 +17,12 @@ if [ "$1" = "leak" ]; then
 fi
 make all
 make all
+# The leak is only in the build: the source is put back before GS/OS
+# starts, so it can't be committed by mistake. QEMU runs the disk as
+# built (-o: not rebuilt from the put-back source); on quitting, the
+# build is made again from it.
+if [ "$1" = "leak" ]; then
+    cp build/foundry.c.kept "$SRC"
+fi
 build/tools/mkvol add hard-disk.img tinker/tests/run/scene3d.tnkr Users/paul/Scene3d.tnkr TNKR
-make run
+make -o hard-disk.img run
