@@ -100,11 +100,12 @@ struct frame *process_abandon(struct frame *f, int code);
 /* Turn a program's path (relative, "Home/...", "..") into a full path. */
 int  path_resolve(struct process *p, const char *in, char *out);
 
-/* Safe access to a program's memory from the kernel. With PAN on, these
- * are the only way: any other kernel access to program memory faults.
- * They return GS_OK, or GS_ERR_BAD_ADDRESS if the range isn't the
- * program's (or isn't writable, for copy_to_user). */
+/* Check ownership and permissions, including swapped mappings. */
 bool user_range_ok(struct process *p, u64 addr, u64 len, bool write);
+
+/* Copy through the kernel's physical map after checking access. Copies
+ * may page in with IRQs enabled. With IRQs masked they use resident pages
+ * only, so exception reports can safely read the available stack. */
 int  copy_string_in(struct process *p, char *dst, u64 user_src, usize max);
 int  copy_from_user(struct process *p, void *dst, u64 user_src, u64 len);
 int  copy_to_user(struct process *p, u64 user_dst, const void *src, u64 len);

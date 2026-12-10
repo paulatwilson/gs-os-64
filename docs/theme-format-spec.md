@@ -191,6 +191,8 @@ So they aren't forgotten. Each gets its pieces when it's built.
 - **Done (10 Dec 2026):** draw a piece at its own size with its pivot on a point, turned about it (`ink_draw_piece_turned`): the wait hands, the progress needle, the turn selector. Turned 0, it's just moved: the sliding `progress-marker`. Without a pivot, it turns about its middle. A turned piece is drawn into dots and turned smoothly, so it's a touch softer than drawn straight.
 - **Done (10 Dec 2026):** repeat a piece's middle like tiles (`data-repeat`: `across`, `down` or `both`; it needs `data-edges`). The last tile is cut off where the box ends. `ink_piece_whole_tiles` gives the width that shows whole tiles only, for `progress-fill`. A filtered group inside a tile isn't cut off at the tile.
 - **Done (10 Dec 2026):** `text-transform="uppercase"` on text, set anywhere CSS allows and passed down (`none` turns it off). Accented Latin, Greek and Cyrillic letters too; ß becomes SS. Other values are refused. `ink_text_upper` does the same to real words, for the window server to use on labels when a sample asks for capitals.
+- **Done (10 Dec 2026):** hand over a text sample's style (`ink_find_text_sample`, by name and `data-state`): the GS/OS font its `font-family` picks, size and letter-spacing in points, colour with its opacity, and capitals. Found while planning the Toolbox step: it needs these to put real words on controls.
+- **Not done yet:** a text sample's filters (the `title` piece's glow or shadow, which the window server is meant to copy). `ink_find_text_sample` doesn't give them.
 
 ## Still to decide
 

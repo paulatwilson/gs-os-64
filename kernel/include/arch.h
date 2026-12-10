@@ -14,6 +14,8 @@ static inline void wfi(void) { __asm__ volatile("wfi"); }
 static inline void irq_enable(void)  { __asm__ volatile("msr daifclr, #2" ::: "memory"); }
 static inline void irq_disable(void) { __asm__ volatile("msr daifset, #2" ::: "memory"); }
 
+#define DAIF_IRQ (1UL << 7)
+
 /* Turn interrupts off and remember whether they were on. */
 static inline u64 irq_save(void)
 {
@@ -50,8 +52,8 @@ static inline void arch_code_ready(void)                         /* ...then once
 
 /* PAN ("privileged access never"): while it is on, the kernel can't touch
  * program memory at all, so a kernel bug can't quietly read or write a
- * program's data. The kernel turns it off only for the moment it copies
- * to or from a program (see copy_from_user and copy_to_user).
+ * program's data. Copies to or from programs use checked physical aliases
+ * with PAN still on (see copy_from_user and copy_to_user).
  * Older CPUs (ARMv8.0, like the Cortex-A72) don't have it; mmu_init checks.
  * The instructions are spelled out as numbers because the assembler,
  * targeting the A72, doesn't know them. */

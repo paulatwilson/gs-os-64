@@ -585,8 +585,8 @@ static void tell_desktop(const struct account *a, const char *home, bool cli)
  * The Toolbox keeps each desktop program's windows in the person's
  * Reopen.ini as they change ("Program <tag> = how it was started", then
  * "Program <tag> file <n> = a file or folder"), and login keeps the
- * number of GS/Term windows there ("GS Term windows = 2"). Nothing is
- * done at logout or shutdown. At a desktop login the list is read, a
+ * number of GS/Term windows there ("GS Term windows = 2"). At logout or
+ * shutdown only the clean-up is done (clean_reopen). At a desktop login the list is read, a
  * fresh one is started, and everything in it is opened again: Scout's
  * folders go to the Scout login starts. */
 #define REOPEN_PROGRAMS 16
@@ -715,6 +715,64 @@ static void note_terms(int count)
     if (gs_settings_save(s) == GS_OK)
         noted = count;
     gs_settings_close(s);
+}
+
+/* Before the session ends (log out, restart, shut down), the list keeps
+ * only programs still running. Each program's lines say its task id
+ * ("Program <tag> task = 42"); a program with no id (built before the
+ * ids), or whose task isn't running any more (stopped from outside, or
+ * crashed), is taken out, so it isn't opened again. Done before the
+ * programs are asked to quit: after that, none is running. A pulled
+ * plug skips this, so everything that was open still comes back. */
+#define REOPEN_TASKS 64
+
+static bool task_running(int id, const struct gs_task_info *list, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (list[i].id == id && strcmp(list[i].state, "Done") != 0)
+            return true;
+    return false;
+}
+
+static void clean_reopen(void)
+{
+    if (!reopen_file[0])
+        return;
+    struct gs_task_info *list = malloc(REOPEN_TASKS * sizeof(*list));
+    if (!list)
+        return;
+    int n = gs_tasks(list, REOPEN_TASKS);
+    gs_settings *s = n > 0 ? gs_settings_open_file(reopen_file) : NULL;
+    if (!s) {
+        free(list);
+        return;
+    }
+    char name[GS_SETTINGS_MAX_NAME + 1], key[GS_SETTINGS_MAX_NAME + 16];
+    bool changed = false;
+    for (int i = 0; gs_settings_name_at(s, i, name, sizeof(name)); ) {
+        if (strncmp(name, "Program ", 8) != 0 || strchr(name + 8, ' ')) {
+            i++;                         /* not a program line */
+            continue;
+        }
+        snprintf(key, sizeof(key), "%s task", name);
+        i64 task = gs_settings_number(s, key, -1);
+        if (task > 0 && task_running((int)task, list, n)) {
+            i++;
+            continue;
+        }
+        gs_settings_remove(s, name);
+        gs_settings_remove(s, key);
+        for (int f = 1; f <= REOPEN_FILES; f++) {
+            snprintf(key, sizeof(key), "%s file %d", name, f);
+            gs_settings_remove(s, key);
+        }
+        changed = true;
+        i = 0;                           /* the names moved: look again */
+    }
+    if (changed)
+        gs_settings_save(s);
+    gs_settings_close(s);
+    free(list);
 }
 
 /* The screen saver asks: is this the session person's password? The
@@ -891,6 +949,7 @@ static bool session_letters(const struct account *a, const char *root, struct gs
          * so a program with unsaved work can ask "Save changes?" (its
          * Cancel keeps the session going). */
         char who[64];
+        clean_reopen();                  /* while the programs are still running */
         if (gs_quit_programs(true, who, sizeof(who)) == GS_ERR_QUIT) {
             printf(C_RED "  %s cancelled by %s." C_RESET "\n",
                    l.kind == LOGIN_LOG_OUT ? "Log out" : l.kind == LOGIN_RESTART ? "Restart"

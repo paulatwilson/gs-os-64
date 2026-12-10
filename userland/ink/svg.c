@@ -171,6 +171,12 @@ struct piece_box {
     float turn[2];                             /* data-turn: degrees for 0% and 100% */
 };
 
+/* A theme's text sample: the style its real words are drawn in. */
+struct text_sample {
+    char  name[32], state[16];
+    ink_text_style style;
+};
+
 struct ink_picture {
     float vx, vy, vw, vh;                      /* its viewBox */
     struct geometry g;
@@ -189,6 +195,8 @@ struct ink_picture {
     u32   nlayers, layer_room;
     struct piece_box *pieces;                  /* a theme's pieces (data-piece), in order */
     u32   npieces, piece_room;
+    struct text_sample *samples;               /* a theme's text samples (<text data-piece>) */
+    u32   nsamples, sample_room;
 };
 
 /* ---- Reading ---- */
@@ -2780,7 +2788,9 @@ static bool same_any_case(const char *a, const char *b, const char *w)
     return a == b && !*w;
 }
 
-static ink_font *font_for(struct reader *r, const struct style *st)
+/* Which of GS/OS's fonts a font-family names: the first it knows (Ada.64
+ * if none). */
+static int font_choice(const struct style *st)
 {
     int which = 0;
     const char *q = st->family, *end = st->family_end;
@@ -2798,6 +2808,12 @@ static ink_font *font_for(struct reader *r, const struct style *st)
             break;                             /* Ada.64 itself, named first */
         q = comma < end ? comma + 1 : comma;
     }
+    return which;
+}
+
+static ink_font *font_for(struct reader *r, const struct style *st)
+{
+    int which = font_choice(st);
     for (;;) {
         if (!fonts[which]) {
             struct gs_volume_info vol;
@@ -2813,6 +2829,47 @@ static ink_font *font_for(struct reader *r, const struct style *st)
             return fail(r, "has text, but GS/OS couldn't read its font, Ada.64"), NULL;
         which = 0;                             /* that one missing: Ada.64 */
     }
+}
+
+/* A theme's text sample (<text data-piece="label">): its style kept, for
+ * the real words on controls. Only one drawn where it stands. */
+static bool text_sample(struct reader *r, const struct element *e, const struct level *l)
+{
+    if (l->where != IN_DRAW || r->use_depth)
+        return true;
+    ink_picture *pic = r->pic;
+    if (!grow((void **)&pic->samples, &pic->sample_room, pic->nsamples + 1, sizeof(struct text_sample)))
+        return fail(r, ink_out_of_memory);
+    struct text_sample *t = &pic->samples[pic->nsamples];
+    memset(t, 0, sizeof *t);
+    if (!short_name(find(e, "data-piece"), t->name, sizeof t->name) || !t->name[0])
+        return fail(r, "has a text sample (data-piece) with no proper name");
+    if (!short_name(find(e, "data-state"), t->state, sizeof t->state))
+        return fail(r, "has a text sample with a data-state that isn't one");
+    const struct style *st = &l->st;
+    /* Sizes in the picture's units (points), as its pieces are. */
+    float k = sqrtf(fabsf(st->m.a * st->m.d - st->m.b * st->m.c));
+    ink_text_style *ts = &t->style;
+    snprintf(ts->font, sizeof ts->font, "%s", font_names[font_choice(st)]);
+    ts->size = st->font_size * k;
+    ts->spacing = (st->spacing_em ? st->spacing * st->font_size : st->spacing) * k;
+    ts->upper = st->upper;
+    float a = (float)(st->fill >> 24) / 255 * st->fill_opacity * st->opacity;
+    ts->colour = st->fill_none ? 0 : (st->fill & 0x00ffffffu) | (u32)(a * 255 + 0.5f) << 24;
+    pic->nsamples++;
+    return true;
+}
+
+bool ink_find_text_sample(const ink_picture *pic, const char *name, const char *state, ink_text_style *out)
+{
+    if (!pic || !name)
+        return false;
+    for (u32 i = 0; i < pic->nsamples; i++)
+        if (strcmp(pic->samples[i].name, name) == 0 && strcmp(pic->samples[i].state, state ? state : "") == 0) {
+            *out = pic->samples[i].style;
+            return true;
+        }
+    return false;
 }
 
 /* A letter's outline into the line, as the font gives it. */
@@ -3002,7 +3059,8 @@ static bool read_from(struct reader *r, int floor)
 {
     static const struct style base = { IDENTITY, INK_HEX(0x000000), INK_HEX(0x000000), INK_HEX(0x000000), -1, -1,
                                        false, true, 1, 1, 1, 1, 4, INK_CAP_BUTT, INK_JOIN_MITER, -1, { 0 }, 0, 0,
-                                       NULL, NULL, 16, ANCHOR_START, BASE_ALPHABETIC, 0, false, false, false, -1 };
+                                       NULL, NULL, 16, ANCHOR_START, BASE_ALPHABETIC, 0, false, false, false, -1,
+                                       false };
     while (r->s < r->end) {
         const char *s = r->s;
         if (*s != '<' && depth && stack[depth - 1].text && stack[depth - 1].where != IN_SKIP) {
@@ -3253,6 +3311,8 @@ static bool read_from(struct reader *r, int floor)
             if (!text_place(r, &e, "x", &x, &has_x) || !text_place(r, &e, "y", &y, &has_y) ||
                 !text_place(r, &e, "dx", &dx, &has_dx) || !text_place(r, &e, "dy", &dy, &has_dy))
                 return false;
+            if (text && find(&e, "data-piece") && !text_sample(r, &e, l))
+                return false;
             if (text) {
                 l->text = l->text_root = true;
                 r->tx = r->ty = 0;
@@ -3451,6 +3511,7 @@ void ink_dispose_picture(ink_picture *pic)
     free(pic->filters);
     free(pic->layers);
     free(pic->pieces);
+    free(pic->samples);
     free(pic);
 }
 

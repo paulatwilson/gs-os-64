@@ -17,7 +17,8 @@
  * kept as dots first and those stretched (ink_keep_piece). With -r DEG
  * and -a X,Y (points; default the middle), the piece is drawn at its own
  * size, its pivot at X,Y, turned DEG clockwise (ink_draw_piece_turned).
- * With -i, the piece's hot spot, pivot and data-turn are printed.
+ * With -i, the piece's hot spot, pivot and data-turn are printed. With
+ * -T NAME (and -t STATE), that text sample's style is printed.
  *
  * Built from userland/ink (ink.c, svg.c, font.c, fontcheck.c, look.c)
  * with the real headers; only the file calls GS/OS would make are stood
@@ -98,7 +99,7 @@ int main(int argc, char **argv)
     static ink_named_colour given[16];
     static char given_names[16][64];
     ink_picture_settings settings = { given, 0, false };
-    const char *piece_name = NULL, *piece_state = NULL;
+    const char *piece_name = NULL, *piece_state = NULL, *sample_name = NULL;
     bool whole = false, kept = false, turned = false, info = false;
     float degrees = 0, ax = -1, ay = -1;
     for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
@@ -118,6 +119,7 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "-p")) piece_name = argv[i + 1];
         else if (!strcmp(argv[i], "-t")) piece_state = argv[i + 1];
+        else if (!strcmp(argv[i], "-T")) sample_name = argv[i + 1];
         else if (!strcmp(argv[i], "-v") && settings.ncolours < 16) {
             char *eq = strchr(argv[i + 1], '=');
             if (!eq || eq - argv[i + 1] >= 64)
@@ -141,7 +143,7 @@ int main(int argc, char **argv)
         else break;
     }
     if (argc - i != 2) {
-        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] [-v --NAME=RRGGBB] [-l] [-p PIECE [-t STATE] [-g] [-k] [-r DEG] [-a X,Y] [-i]] file.svg out.png\n");
+        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] [-v --NAME=RRGGBB] [-l] [-p PIECE [-t STATE] [-g] [-k] [-r DEG] [-a X,Y] [-i]] [-T SAMPLE [-t STATE]] file.svg out.png\n");
         return 2;
     }
     FILE *f = fopen(argv[i], "rb");
@@ -168,6 +170,14 @@ int main(int argc, char **argv)
     ink_canvas_init(&c, px, w, h, w, scale);
     ink_fill(&c, INK_HEX(bg));
     float pw_box = (float)w / scale, ph_box = (float)h / scale;
+    if (sample_name) {
+        ink_text_style ts;
+        if (!ink_find_text_sample(pic, sample_name, piece_state, &ts)) {
+            printf("%s: has no text sample %s\n", argv[i], sample_name);
+            return 1;
+        }
+        printf("%s %g %08x %g%s\n", ts.font, ts.size, (unsigned)ts.colour, ts.spacing, ts.upper ? " upper" : "");
+    }
     if (piece_name) {
         int k = ink_find_piece(pic, piece_name, piece_state, scale);
         if (k < 0) {

@@ -28,3 +28,82 @@ export function newSprite(window: Window, width: float, height: float,
 // each dot kept square and sharp, for pixel art.
 export function drawSprite(canvas: Canvas, sprite: Sprite, x: float, y: float, width: float, height: float,
                            opacity: float, turn: float, smooth: bool);
+
+// 3D, drawn by the GPU only: in onGpuPaint. The world is in metres: x
+// east, y up, z south (so -z is north). Angles are degrees: yaw turns
+// right of north (clockwise, seen from above), pitch up.
+
+// A corner of a triangle: where it is, which way its face looks (nx,
+// ny, nz, length 1), its spot on a texture (u, v, 0 to 1) and its colour
+// (white with a texture, for the texture's own colours). A colour less
+// than solid glows: at 0x00 it shows its own colour whatever the light.
+export type Corner = {
+    x: float;
+    y: float;
+    z: float;
+    nx: float;
+    ny: float;
+    nz: float;
+    u: float;
+    v: float;
+    colour: int;
+};
+// A shape made of triangles, sent to the GPU the first time it's drawn
+// and freed once nothing holds it. triangles holds three corner numbers
+// for each; [] makes every three corners a triangle. A face is drawn only
+// from its front: its corners going round anticlockwise as you look at
+// it. At most 4 MB of corners and triangles (36 and 12 bytes each).
+export type Mesh;
+export function newMesh(corners: Corner[], triangles: int[]): Mesh;
+
+// The camera: at (x, y, z), turned yaw right of north and pitch up,
+// seeing fov degrees from top to bottom (between 0 and 180). Nothing
+// nearer than near or further than far is drawn (0 < near < far).
+export type Camera = {
+    x: float;
+    y: float;
+    z: float;
+    yaw: float;
+    pitch: float;
+    fov: float;
+    near: float;
+    far: float;
+};
+// The light: which way the sun is (sunX, sunY, sunZ: any length), its
+// colour, the light from everywhere, the haze's colour, and the distance
+// at which the haze hides half of what's behind it (0: no haze). A
+// light's colour less than solid is that much dimmer.
+export type Light = {
+    sunX: float;
+    sunY: float;
+    sunZ: float;
+    sun: int;
+    everywhere: int;
+    haze: int;
+    hazeHalf: float;
+};
+// A lamp: a point of light lighting what's within reach metres, most
+// near it and on faces turned to it.
+export type Lamp = {
+    x: float;
+    y: float;
+    z: float;
+    reach: float;
+    colour: int;
+};
+// What draw3d's function draws meshes into, live only while it runs.
+export type Scene;
+// 3D drawn on the canvas over x, y, width by height (points, cut by the
+// window's edges), seen by camera, lit by light and lamps (16 at most),
+// near things in front of far ones. draw is handed the scene to draw
+// meshes into; the canvas is drawn on again after. Gives back draw's
+// error. Only in onGpuPaint: onPaint has no 3D.
+export function draw3d(canvas: Canvas, x: float, y: float, width: float, height: float,
+                       camera: Camera, light: Light, lamps: Lamp[], draw: (scene: Scene) => error): error;
+// A mesh drawn: turned pitch up (round x), then yaw right (round y),
+// made scale times as big, and moved to (x, y, z). texture: a sprite
+// laid on it by the corners' u and v (none: colours only); its dots
+// less than half solid aren't drawn. smooth: its dots blended; false:
+// each kept square and sharp.
+export function drawMesh(scene: Scene, mesh: Mesh, x: float, y: float, z: float, yaw: float, pitch: float,
+                         scale: float, texture: Sprite | none, smooth: bool);

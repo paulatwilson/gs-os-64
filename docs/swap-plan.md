@@ -1,6 +1,6 @@
 # Paging to disk on GS/OS 64
 
-**Status, 10 December 2026.** Stages 1 to 4 are implemented and tested. Resume with Stage 5.
+**Status, 10 December 2026.** Stages 1 to 5 are implemented and tested. Section 6 is deferred.
 
 Work in the main tree for AArch64 on QEMU virt. Use `kernel/` and `common/` for the OS changes and `tools/mkvol.c` for disk preparation. Ignore `video-worktrees/`.
 
@@ -66,6 +66,16 @@ In `sync_handler()`, recognise swap entries on user data or instruction aborts. 
 Run a background kernel task when free memory approaches `RESERVE_PAGES` in `kernel/core/memory.c`. Maintain a reverse map from physical page to process and virtual address. Use a clock algorithm with the ARM Access Flag. Clear the flag and handle access flag faults, or use hardware updates if supported.
 
 Evict ordinary counted heap pages and program data and stack pages. Exclude lent, shared, kernel and framebuffer pages. Test under memory pressure with desktop and sound active. Check that swapped data survives repeated eviction and that slots are reclaimed when programs exit.
+
+### Stage 5 results
+
+- A reverse map identifies the address space and virtual address of each pageable physical page. The clock clears the ARM Access Flag for a second chance. User access flag faults and kernel copies set it again. Ordinary counted heap, non-executable program segments and stacks can be evicted. Lent, shared, framebuffer and kernel memory stay resident.
+- A background task reclaims pages near the 2 MB reserve or when a user allocation needs more room. Page-in waits for reclaim at the reserve. Writes use the interrupt-driven driver, with the page busy until DMA completes. Failed writes restore the resident mapping and return the slot.
+- Kernel copies accept swapped buffers in normal syscall context. They resolve one page at a time and keep it resident through the copy with IRQs masked. Copies made from an already IRQ-masked context, such as a crash backtrace, use the pages already resident.
+- Built the kernel, loader and mkvol and passed `make test-btree`. Both volume layouts booted through the loader to the serial login prompt.
+- With usable RAM capped at 128 MB in a temporary QEMU test kernel, a 144 MB workload passed two full data checks and a file write/read using its pageable buffer. It issued 57,653 swap writes and 52,227 reads. Freeing half the blocks and exiting returned all 24,576 slots.
+- With a 1 MB swap area, the workload received an allocation failure and all 256 slots were reusable after exit. An injected write failure preserved the workload's existing data and released every slot.
+- The graphical run passed the same checks while a tone played. With disk I/O capped at 1,500 IOPS during the drag, screenshots showed the window move from (300, 220) to (420, 320) while the workload was active. The PCM capture had no quiet interval during the drag. An earlier 300 IOPS run did not show movement in the immediate capture.
 
 ## 6. Later work
 

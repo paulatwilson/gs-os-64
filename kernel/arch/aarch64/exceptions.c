@@ -24,6 +24,7 @@
 #define EC_USER_INSN_ABORT 0x20
 #define EC_USER_DATA_ABORT 0x24
 #define FSC_LEAF_TRANSLATION 0x07
+#define FSC_LEAF_ACCESS_FLAG 0x0b
 #define ESR_WRITE (1UL << 6)
 
 struct frame *syscall_dispatch(struct frame *f);
@@ -209,7 +210,10 @@ struct frame *program_give_up(struct frame *f)
 {
     char reason[GS_LOG_TEXT_MAX];
     u64 len = f->x[1] < sizeof(reason) - 1 ? f->x[1] : sizeof(reason) - 1;
-    if (copy_from_user(task_current()->proc, reason, f->x[0], len))
+    irq_enable();
+    int err = copy_from_user(task_current()->proc, reason, f->x[0], len);
+    irq_disable();
+    if (err)
         len = 0;
     reason[log_clean(reason, len)] = '\0';
     return program_stopped(f, reason[0] ? reason : "it gave up", false, 0, 0);
@@ -238,8 +242,11 @@ struct frame *sync_handler(struct frame *f)
         u64 far = read_sysreg(far_el1);
         bool abort = ec == EC_USER_DATA_ABORT || ec == EC_USER_INSN_ABORT;
         enum swap_fault swap = SWAP_BAD_ACCESS;
+        u32 access = ec == EC_USER_INSN_ABORT ? MAP_EXEC : (esr & ESR_WRITE) ? MAP_WRITE : 0;
+        if (abort && (esr & 0x3f) == FSC_LEAF_ACCESS_FLAG &&
+            mmu_touch(task_current()->space, far, access))
+            return f;
         if (abort && (esr & 0x3f) == FSC_LEAF_TRANSLATION) {
-            u32 access = ec == EC_USER_INSN_ABORT ? MAP_EXEC : (esr & ESR_WRITE) ? MAP_WRITE : 0;
             swap = swap_page_in(task_current()->space, far, access);
             if (task_stopping())
                 return process_abandon(f, -2);

@@ -18,6 +18,7 @@
 #include "input.h"
 #include "net.h"
 #include "sound.h"
+#include "swap.h"
 
 #define VERSION "0.8"
 
@@ -107,6 +108,7 @@ void kmain(void)
     kprintf("\n");
 
     files_enable_disk_irqs();
+    swap_start_reclaimer();
     irq_enable();
 
     /* The idle task: sleep until the next interrupt. */

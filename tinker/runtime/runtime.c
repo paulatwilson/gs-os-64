@@ -61,7 +61,7 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
                               "shell with Ctrl-E)",
         [TK_STOP_NEEDS_DESKTOP] = "this window needs the desktop: start the program there, or with open",
         [TK_STOP_NOT_A_SHORTCUT] = "a shortcut is one letter, A to Z, or \"\" for none",
-        [TK_STOP_NOT_PAINTING] = "draw on a canvas only in its window's onPaint handler",
+        [TK_STOP_NOT_PAINTING] = "draw on a canvas only in its window's onPaint handler, and not inside draw3d",
         [TK_STOP_NOT_A_COLOUR] = "a colour is 0x00000000 to 0xFFFFFFFF, as 0xAARRGGBB",
         [TK_STOP_NO_FONT] = "no font of that name in System/Fonts, or it won't open",
         [TK_STOP_NOT_A_KEY] = "not a key code the Toolbox follows: KeyA to KeyZ, Digit0 to Digit9, F1 to F12, the arrows, Space, Enter, Escape, Tab, Backspace or a punctuation key",
@@ -75,6 +75,13 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_NOT_A_LAYER_KIND] = "a layer is layerRedrawn or layerKept",
         [TK_STOP_OTHER_WINDOW] = "a layer is drawn only on its own window's canvas",
         [TK_STOP_LAYER_TOO_FAR] = "this part of the layer is too far out: its dots go past an int's 32 bits",
+        [TK_STOP_NOT_A_MESH] = "a mesh's triangles are three corner numbers each, 0 to one less than its corners "
+                               "(or none, for corners in threes)",
+        [TK_STOP_NEEDS_GPU] = "3D is drawn only by the GPU: draw3d goes in onGpuPaint",
+        [TK_STOP_NOT_IN_3D] = "draw meshes only inside draw3d's function, into the scene it hands over",
+        [TK_STOP_NOT_A_CAMERA] = "a camera's fov is between 0 and 180, and 0 < near < far",
+        [TK_STOP_TOO_MANY_LAMPS] = "3D takes 16 lamps at most",
+        [TK_STOP_TOO_MANY_3D] = "3D can be drawn in 8 windows at most",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";

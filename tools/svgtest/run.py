@@ -708,7 +708,21 @@ def main():
             print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
             caps_failed += 1
     print(f'{len(CAPITALS) + len(CAPITALS_REFUSED)} capitals tests: ' + ('ok' if not caps_failed else f'{caps_failed} FAILED'))
-    return 1 if failed or stretch_failed or names_failed or piece_failed or kept_failed or turn_failed or caps_failed else 0
+    sample_failed = 0
+    for name, (text, args, want) in SAMPLES.items():
+        src, png = f'{out}/ts.svg', f'{out}/ts.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200'] + args + [src, png], capture_output=True, text=True, timeout=20)
+        if want.startswith('refused: '):
+            ok = r.returncode == 1 and want[9:] in r.stdout
+        else:
+            ok = r.returncode == 0 and r.stdout.strip() == want
+        if not ok:
+            print(f'FAIL {name}: wanted {want!r}; got {r.returncode} {r.stdout.strip()!r}')
+            sample_failed += 1
+    print(f'{len(SAMPLES)} text sample tests: ' + ('ok' if not sample_failed else f'{sample_failed} FAILED'))
+    return 1 if failed or stretch_failed or names_failed or piece_failed or kept_failed or turn_failed or caps_failed \
+        or sample_failed else 0
 
 
 # A theme's pieces (data-piece), drawn on their own: name: (svg, svgpng's
@@ -875,6 +889,30 @@ CAPITALS = {
 }
 CAPITALS_REFUSED = {
     'lowercase': (words('<tspan text-transform="lowercase">A</tspan>'), 'other than uppercase'),
+}
+
+# Text samples (<text data-piece>): name: (svg, svgpng's settings, what's
+# printed: font, size, colour (AARRGGBB), spacing, and "upper"), or
+# "refused: " and the reason.
+def sample(attrs, more=''):
+    return pic(f'<style>:root {{ --text: #e6e8ec; }}</style>{more}<text data-piece="label" x="10" y="40" {attrs}>Chime</text>')
+SAMPLES = {
+    'a sample\'s style': (sample('font-family="Ada.64 Mono" font-size="12" fill="#ff0000"'), ['-T', 'label'],
+        'Ada.64 Mono 12 ffff0000 0'),
+    'its colour named': (sample('font-size="12" fill="var(--text)"'), ['-T', 'label'], 'Ada.64 12 ffe6e8ec 0'),
+    'capitals and spacing': (sample('font-size="12" letter-spacing="1.4" text-transform="uppercase"'),
+        ['-T', 'label'], 'Ada.64 12 ff000000 1.4 upper'),
+    'spacing in ems': (sample('font-size="10" letter-spacing="0.2em"'), ['-T', 'label'], 'Ada.64 10 ff000000 2'),
+    'an unknown font: Ada.64': (sample('font-family="Comic Sans" font-size="12"'), ['-T', 'label'], 'Ada.64 12 ff000000 0'),
+    'a list of fonts': (sample('font-family="\'Chicago\', Woz.40, Ada.64" font-size="12"'), ['-T', 'label'], 'Woz.40 12 ff000000 0'),
+    'faded': (sample('font-size="12" fill="#ffffff" fill-opacity="0.5"'), ['-T', 'label'], 'Ada.64 12 80ffffff 0'),
+    'style from a group, scaled': (pic('<g transform="scale(2)" font-size="6" fill="#00ff00"><text data-piece="label">a</text></g>'),
+        ['-T', 'label'], 'Ada.64 12 ff00ff00 0'),
+    'style from a style sheet': (pic('<style>.l { font-size: 14px; fill: #0000ff; }</style><text class="l" data-piece="label">a</text>'),
+        ['-T', 'label'], 'Ada.64 14 ff0000ff 0'),
+    'a sample\'s state': (sample('font-size="12"', more='<text data-piece="label" data-state="on" font-size="13">a</text>'),
+        ['-T', 'label', '-t', 'on'], 'Ada.64 13 ff000000 0'),
+    'no such sample': (sample('font-size="12"'), ['-T', 'title'], 'refused: has no text sample'),
 }
 
 sys.exit(main())

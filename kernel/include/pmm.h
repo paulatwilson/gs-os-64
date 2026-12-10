@@ -4,6 +4,8 @@
 
 #include "types.h"
 
+#define RESERVE_PAGES 512    /* 2 MB for the kernel and page-in */
+
 void  pmm_init(void);
 void *page_alloc(usize count);           /* NULL if no room */
 void  page_free(void *addr, usize count);

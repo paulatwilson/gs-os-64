@@ -334,6 +334,22 @@ ink_kept_piece *ink_keep_piece(const ink_picture *pic, int piece, int scale, flo
 void ink_draw_kept_piece(ink_canvas *c, const ink_kept_piece *k, float x, float y, float width, float height,
                          float opacity);
 void ink_dispose_kept_piece(ink_kept_piece *k);
+/* A theme's text sample (<text data-piece="label">, or button-label and
+ * the like, with an optional data-state): the style the real words on
+ * controls are drawn in. Found by name and state (NULL or "" for the
+ * normal one); false if there's none. The font is the GS/OS font the
+ * sample's font-family picks; sizes are in points; the colour is its
+ * fill, with its opacity (clear if it has none). With upper, the words
+ * go in capitals (ink_text_upper). A sample's filters (a glow) aren't
+ * given yet. */
+typedef struct {
+    char  font[32];                            /* "Ada.64", "Ada.64 Mono" or "Woz.40" */
+    float size;
+    ink_colour colour;
+    float spacing;                             /* letter-spacing, added after each letter */
+    bool  upper;
+} ink_text_style;
+bool ink_find_text_sample(const ink_picture *pic, const char *name, const char *state, ink_text_style *out);
 /* A piece's hidden circle (<circle data-hot>, or data-pivot if pivot):
  * its centre, in points from the piece's top left at its own size. False
  * if it has none. Those circles are never drawn. */

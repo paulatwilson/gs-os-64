@@ -6,6 +6,12 @@
 struct gsfs;
 
 void swap_init(const struct gsfs *fs);
+void swap_start_reclaimer(void);
+bool swap_reclaim(u64 free_pages);  /* wait for this many free RAM pages */
+
+/* Reverse map updates, with IRQs masked. */
+void swap_track_page(u64 *space, u64 va, u64 pa);
+bool swap_untrack_page(u64 *space, u64 va, u64 pa);
 
 /* Slots are numbered from the start of the swap area. */
 bool swap_alloc(u64 *slot);   /* false if disabled or full */

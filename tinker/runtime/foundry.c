@@ -82,6 +82,25 @@ struct tk_two tinker_newSprite(struct tk_handle *window, double width, double he
     return r;
 }
 
+/* The sprite kept on a Foundry sheet, the first time it's asked for:
+ * false if it can't be (no room, or no memory for a sheet). */
+static bool kept_on_gpu(struct sprite *s)
+{
+    if (s->kept)
+        return true;
+    u32 row, *to = foundry_keep((u32)s->width, (u32)s->height, &s->k, &row);
+    if (!to)
+        return false;
+    for (int j = 0; j < s->height; j++)
+        memcpy(to + (usize)j * row, s->dots + (usize)j * (usize)s->width, (usize)s->width * sizeof(u32));
+    if (foundry_kept_done(&s->k) != GS_OK) {
+        foundry_drop_kept(&s->k);
+        return false;
+    }
+    s->kept = true;
+    return true;
+}
+
 /* On the GPU's canvas (the only canvas with an engine is Foundry's, in a
  * window's onGpuPaint), from a Foundry sheet: kept there the first time.
  * False if it can't be (no room, or no memory for a sheet): then Ink
@@ -89,20 +108,8 @@ struct tk_two tinker_newSprite(struct tk_handle *window, double width, double he
 static bool by_gpu(struct sprite *s, const ink_canvas *on, double x, double y, double width, double height,
                    float opacity, float turn, bool smooth)
 {
-    if (!on->engine)
+    if (!on->engine || !kept_on_gpu(s))
         return false;
-    if (!s->kept) {
-        u32 row, *to = foundry_keep((u32)s->width, (u32)s->height, &s->k, &row);
-        if (!to)
-            return false;
-        for (int j = 0; j < s->height; j++)
-            memcpy(to + (usize)j * row, s->dots + (usize)j * (usize)s->width, (usize)s->width * sizeof(u32));
-        if (foundry_kept_done(&s->k) != GS_OK) {
-            foundry_drop_kept(&s->k);
-            return false;
-        }
-        s->kept = true;
-    }
     float per = ink_dots(on);
     double x0 = floor(x * per + 0.5), y0 = floor(y * per + 0.5);
     double x1 = floor((x + width) * per + 0.5), y1 = floor((y + height) * per + 0.5);
@@ -142,4 +149,241 @@ void tinker_drawSprite(struct tk_handle *canvas, struct tk_handle *sprite, doubl
                              (float)height, o, radians, smooth != 0);
     if (c->ink->out_of_memory)
         tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+}
+
+/* ---- 3D (milestone 3, Foundry step 4) ----
+ *
+ * Foundry's 3D, drawn only by the GPU (in onGpuPaint). A mesh keeps its
+ * corners and triangles, and is sent to Foundry's pools the first time
+ * it's drawn, as a sprite is kept on a sheet; both go once nothing
+ * holds it (foundry_drop_mesh). Records are read by field place: the
+ * order of their names (runtime.h). */
+
+enum corner_field { C_COLOUR, C_NX, C_NY, C_NZ, C_U, C_V, C_X, C_Y, C_Z };
+enum camera_field { K_FAR, K_FOV, K_NEAR, K_PITCH, K_X, K_Y, K_YAW, K_Z };
+enum light_field { L_EVERYWHERE, L_HAZE, L_HAZE_HALF, L_SUN, L_SUN_X, L_SUN_Y, L_SUN_Z };
+enum lamp_field { P_COLOUR, P_REACH, P_X, P_Y, P_Z };
+
+static double decimal(i64 bits)
+{
+    double d;
+    memcpy(&d, &bits, sizeof(d));
+    return d;
+}
+
+static float radians(double degrees)
+{
+    return (float)(fmod(degrees, 360) * M_PI / 180);
+}
+
+/* A colour, checked as everywhere. */
+static u32 colour_of(i64 c)
+{
+    if (c < 0 || c > 0xffffffffll)
+        tk_rt_stop_here(TK_STOP_NOT_A_COLOUR);
+    return (u32)c;
+}
+
+/* A light's colour, 0xRRGGBB for Foundry: less than solid is dimmer. */
+static u32 light_of(i64 c)
+{
+    u32 v = colour_of(c), a = v >> 24, out = 0;
+    for (int shift = 0; shift < 24; shift += 8)
+        out |= (((v >> shift) & 0xff) * a + 127) / 255 << shift;
+    return out;
+}
+
+struct mesh {
+    foundry_corner *corners;
+    u32 count;
+    u32 *triangles;             /* NULL: every three corners */
+    u32 triangle_count;
+    foundry_mesh m;
+    bool sent;                  /* in Foundry's pools */
+};
+
+static void give_up_mesh(void *c)
+{
+    struct mesh *m = c;
+    if (m->sent)
+        foundry_drop_mesh(&m->m);
+    free(m->corners);
+    free(m->triangles);
+    free(m);
+}
+
+/* A mesh, checked as Foundry takes one; empty (no corners) draws
+ * nothing. Sent to the GPU the first time it's drawn. */
+struct tk_handle *tinker_newMesh(struct tk_list *corners, struct tk_list *triangles)
+{
+    i64 n = corners->len, t = triangles->len;
+    if (t % 3 || (!t && n % 3) || n > 0xffffffffll)
+        tk_rt_stop_here(TK_STOP_NOT_A_MESH);
+    for (i64 i = 0; i < t; i++)
+        if (triangles->items[i] < 0 || triangles->items[i] >= n)
+            tk_rt_stop_here(TK_STOP_NOT_A_MESH);
+    struct mesh *m = calloc(1, sizeof(*m));
+    if (!m)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    struct tk_handle *h = tk_rt_handle(m, give_up_mesh);
+    if (!n)
+        return h;
+    if (!(m->corners = malloc((usize)n * sizeof(*m->corners))) ||
+        (t && !(m->triangles = malloc((usize)t * sizeof(u32)))))
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    for (i64 i = 0; i < n; i++) {
+        const struct tk_record *r = (const struct tk_record *)corners->items[i];
+        m->corners[i] = (foundry_corner){
+            (float)decimal(r->fields[C_X]), (float)decimal(r->fields[C_Y]), (float)decimal(r->fields[C_Z]),
+            (float)decimal(r->fields[C_NX]), (float)decimal(r->fields[C_NY]), (float)decimal(r->fields[C_NZ]),
+            (float)decimal(r->fields[C_U]), (float)decimal(r->fields[C_V]), colour_of(r->fields[C_COLOUR]),
+        };
+    }
+    for (i64 i = 0; i < t; i++)
+        m->triangles[i] = (u32)triangles->items[i];
+    m->count = (u32)n;
+    m->triangle_count = (u32)(t / 3);
+    return h;
+}
+
+/* A window's depth picture, the size of its frame, made the first time
+ * and again at a new size. At most Foundry's 8: one for each window
+ * drawn in 3D. 0 if there's no memory for it. */
+#define DEPTHS 8
+static struct { tb_window *window; int depth; u32 width, height; } depths[DEPTHS];
+
+static int depth_for(tb_window *w, u32 width, u32 height)
+{
+    int free_slot = -1;
+    for (int i = 0; i < DEPTHS; i++) {
+        if (depths[i].window == w) {
+            if (depths[i].width == width && depths[i].height == height)
+                return depths[i].depth;
+            foundry_drop_depth(depths[i].depth);
+            depths[i].window = NULL;
+            free_slot = i;
+            break;
+        }
+        if (!depths[i].window && free_slot < 0)
+            free_slot = i;
+    }
+    if (free_slot < 0)
+        tk_rt_stop_here(TK_STOP_TOO_MANY_3D);
+    int d = foundry_new_depth(width, height);
+    if (d <= 0)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    depths[free_slot] = (typeof(depths[0])){ w, d, width, height };
+    return d;
+}
+
+/* The scene draw3d hands its function: live only while it runs. */
+struct scene {
+    bool live;
+};
+
+/* An i32's limits, for the view's dots. */
+#define VIEW_LOW (-2147483648.0)
+#define VIEW_HIGH 2147483647.0
+
+i64 tinker_draw3d(struct tk_handle *canvas, double x, double y, double width, double height,
+                  struct tk_record *camera, struct tk_record *light, struct tk_list *lamps,
+                  struct tk_function *draw)
+{
+    struct tk_canvas *c = canvas->c;
+    if (!c->ink)
+        tk_rt_stop_here(TK_STOP_NOT_PAINTING);
+    ink_canvas *on = c->ink;
+    if (!on->engine)
+        tk_rt_stop_here(TK_STOP_NEEDS_GPU);
+    /* The camera, the light and the lamps, checked as Foundry takes them. */
+    double fov = decimal(camera->fields[K_FOV]), near = decimal(camera->fields[K_NEAR]);
+    double far = decimal(camera->fields[K_FAR]);
+    if (!(fov > 0 && fov < 180 && near > 0 && far > near))
+        tk_rt_stop_here(TK_STOP_NOT_A_CAMERA);
+    if (lamps->len > FOUNDRY_LAMPS)
+        tk_rt_stop_here(TK_STOP_TOO_MANY_LAMPS);
+    foundry_lamp lamp[FOUNDRY_LAMPS];
+    for (i64 i = 0; i < lamps->len; i++) {
+        const struct tk_record *r = (const struct tk_record *)lamps->items[i];
+        lamp[i] = (foundry_lamp){ (float)decimal(r->fields[P_X]), (float)decimal(r->fields[P_Y]),
+                                  (float)decimal(r->fields[P_Z]), (float)decimal(r->fields[P_REACH]),
+                                  light_of(r->fields[P_COLOUR]) };
+    }
+    float sun_to[3] = { (float)decimal(light->fields[L_SUN_X]), (float)decimal(light->fields[L_SUN_Y]),
+                        (float)decimal(light->fields[L_SUN_Z]) };
+    u32 sun = light_of(light->fields[L_SUN]), everywhere = light_of(light->fields[L_EVERYWHERE]);
+    u32 haze = light_of(light->fields[L_HAZE]);
+    double haze_half = decimal(light->fields[L_HAZE_HALF]);
+    /* The view in dots, to the nearest, cut to the canvas. */
+    float per = ink_dots(on);
+    double vx0 = floor(x * per + 0.5), vy0 = floor(y * per + 0.5);
+    double vx1 = floor((x + width) * per + 0.5), vy1 = floor((y + height) * per + 0.5);
+    vx0 = vx0 > 0 ? vx0 : 0;
+    vy0 = vy0 > 0 ? vy0 : 0;
+    vx1 = vx1 < on->width ? vx1 : on->width;
+    vy1 = vy1 < on->height ? vy1 : on->height;
+    if (!(vx1 > vx0) || !(vy1 > vy0))
+        return 0;                       /* nothing in view */
+    /* The camera sees the whole view as asked for, even where it's cut. */
+    double fw = floor((x + width) * per + 0.5) - floor(x * per + 0.5);
+    double fh = floor((y + height) * per + 0.5) - floor(y * per + 0.5);
+    double ax = floor(x * per + 0.5), ay = floor(y * per + 0.5);
+    if (ax < VIEW_LOW || ay < VIEW_LOW || fw > VIEW_HIGH || fh > VIEW_HIGH)
+        return 0;
+    int depth = depth_for(c->window, (u32)on->width, (u32)on->height);
+    struct gs_rect area = { (u32)(i32)ax, (u32)(i32)ay, (u32)fw, (u32)fh };
+    foundry_3d(depth, &area);
+    foundry_camera((float)decimal(camera->fields[K_X]), (float)decimal(camera->fields[K_Y]),
+                   (float)decimal(camera->fields[K_Z]), radians(decimal(camera->fields[K_YAW])),
+                   radians(decimal(camera->fields[K_PITCH])), radians(fov), (float)near, (float)far,
+                   (float)(fw / fh));
+    foundry_light(sun_to, sun, everywhere, haze, haze_half > 0 ? (float)haze_half : 0);
+    foundry_lamps(lamp, (int)lamps->len);
+    /* The scene, live for draw only; the canvas can't be drawn on meanwhile. */
+    struct scene *s = malloc(sizeof(*s));
+    if (!s)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    s->live = true;
+    struct tk_handle *scene = tk_rt_handle(s, free);
+    tk_rt_retain_as((i64)scene, &tk_rt_shape_handle);      /* draw takes this one over */
+    c->ink = NULL;
+    const i64 values[1] = { (i64)scene };
+    const struct tk_shape *const shapes[1] = { &tk_rt_shape_handle };
+    i64 err = tk_rt_hand(draw, values, shapes, 1);
+    c->ink = on;
+    s->live = false;                    /* if draw kept it, it can't be drawn into again */
+    tk_rt_release(scene);
+    foundry_2d();
+    return err;
+}
+
+/* A mesh drawn into the scene, sent to the GPU the first time. */
+void tinker_drawMesh(struct tk_handle *scene, struct tk_handle *mesh, double x, double y, double z, double yaw,
+                     double pitch, double scale, struct tk_handle *texture, i64 smooth)
+{
+    const struct scene *s = scene->c;
+    if (!s->live)
+        tk_rt_stop_here(TK_STOP_NOT_IN_3D);
+    struct mesh *m = mesh->c;
+    if (!m->count)
+        return;
+    if (!m->sent) {
+        if (foundry_new_mesh(m->corners, m->count, m->triangles, m->triangle_count, &m->m) != GS_OK)
+            tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+        m->sent = true;
+    }
+    const foundry_kept *k = NULL;
+    if (texture) {
+        struct sprite *t = texture->c;
+        if (!t->dots)
+            return;                     /* an empty sprite: nothing to lay on it */
+        if (!kept_on_gpu(t))
+            tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+        k = &t->k;
+    }
+    foundry_place p;
+    foundry_place_at(&p, (float)x, (float)y, (float)z, radians(yaw), radians(pitch), (float)scale);
+    foundry_smooth_3d(smooth != 0);
+    foundry_draw_mesh(&m->m, &p, k);
+    foundry_smooth_3d(false);
 }

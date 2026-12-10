@@ -287,7 +287,10 @@ static void key(int k)
             int id = t->id;
             snprintf(msg, sizeof(msg), "Stop %s?", t->name);
             if (tb_alert(TB_CAUTION, msg, "Stop|Keep") == 0) {
-                show_error(gs_stop(id));
+                int err = gs_stop(id);
+                show_error(err);
+                if (err == GS_OK)
+                    tb_reopen_forget(id);    /* the person stopped it: don't reopen it */
                 gs_sleep(150);
             }
         } else if (view == VIEW_SHELLS && shell_count) {

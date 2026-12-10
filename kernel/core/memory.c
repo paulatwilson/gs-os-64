@@ -30,10 +30,7 @@
 #include "mmu.h"
 #include "pmm.h"
 #include "arch.h"
-
-/* Always leave this much RAM for the system itself (2 MB), so one
- * program can't use up memory the kernel needs to keep going. */
-#define RESERVE_PAGES 512
+#include "swap.h"
 
 /* Takes pages [start, start + count) out of the program's map, and frees
  * them unless they were lent. */
@@ -86,7 +83,7 @@ static void remove_block(struct process *p, int i)
 
 bool memory_room(u64 pages)
 {
-    return pmm_free_pages() >= pages + RESERVE_PAGES;
+    return swap_reclaim(pages + RESERVE_PAGES);
 }
 
 i64 memory_new(struct process *p, u64 bytes)
@@ -107,8 +104,11 @@ i64 memory_new(struct process *p, u64 bytes)
         return GS_ERR_NO_MEMORY;
 
     for (u64 i = 0; i < pages; i++) {
-        void *page = page_alloc(1);  /* comes zeroed */
-        if (!page || mmu_map(p->space, start + i * PAGE_SIZE, (u64)page, MAP_WRITE)) {
+        u64 irq = irq_save();
+        /* Other tasks can allocate while a large block is being built. */
+        void *page = memory_room(1) ? page_alloc(1) : NULL;
+        irq_restore(irq);
+        if (!page || mmu_map(p->space, start + i * PAGE_SIZE, (u64)page, MAP_WRITE | MAP_PAGEABLE)) {
             if (page)
                 page_free(page, 1);
             unmap_pages(p, start, i, false);

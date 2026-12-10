@@ -1,0 +1,110 @@
+// Milestone 3, Foundry step 4: 3D. Two cubes turning (one coloured,
+// one with a sprite laid on it, sharp), a ground, sunlight and a lamp,
+// the camera going round; words drawn over the 3D after. Only the GPU
+// draws 3D: without it the window says so. Not run by make test-tinker
+// (it waits for the person): try it in GS/OS with open Scene3d.tnkr.
+//
+// No leaks: each frame makes 1,000 meshes from new lists, draws them and
+// drops them, 300,000 in all; the count is shown as it goes.
+import { newWindowAt, onPaint, onGpuPaint, onFrame, redraw, run } from "Toolbox";
+import { Canvas, rect, text } from "Ink";
+import { Sprite, newSprite, Corner, Mesh, Camera, Light, Lamp, Scene, newMesh, draw3d, drawMesh } from "Foundry";
+import { sin, cos } from "Maths";
+
+let win = newWindowAt("3D", 480, 320);
+let time = 0.0;
+let frames = 0;
+let made = 0;
+
+// One face of a cube: two triangles facing n, its corners a, b, c and
+// a + c - b going round anticlockwise as seen from in front.
+function face(out: Corner[], a: float[], b: float[], c: float[], n: float[], colour: int): Corner[] {
+    let d = [a[0] + c[0] - b[0], a[1] + c[1] - b[1], a[2] + c[2] - b[2]];
+    let p = [a, b, c, a, c, d];
+    let u = [0.0, 1, 1, 0, 1, 0];
+    let v = [1.0, 1, 0, 1, 0, 0];
+    for (let i = 0; i < 6; i++) {
+        out = [...out, { x: p[i][0], y: p[i][1], z: p[i][2], nx: n[0], ny: n[1], nz: n[2], u: u[i], v: v[i],
+                         colour: colour }];
+    }
+    return out;
+}
+
+// A cube 2 m across, round its middle, each face its own colour.
+function cube(colours: int[]): Mesh {
+    let c: Corner[] = [];
+    c = face(c, [-1.0, -1, 1], [1.0, -1, 1], [1.0, 1, 1], [0.0, 0, 1], colours[0]);         // south
+    c = face(c, [1.0, -1, -1], [-1.0, -1, -1], [-1.0, 1, -1], [0.0, 0, -1], colours[1]);    // north
+    c = face(c, [1.0, -1, 1], [1.0, -1, -1], [1.0, 1, -1], [1.0, 0, 0], colours[2]);        // east
+    c = face(c, [-1.0, -1, -1], [-1.0, -1, 1], [-1.0, 1, 1], [-1.0, 0, 0], colours[3]);     // west
+    c = face(c, [-1.0, 1, 1], [1.0, 1, 1], [1.0, 1, -1], [0.0, 1, 0], colours[4]);          // top
+    c = face(c, [-1.0, -1, -1], [1.0, -1, -1], [1.0, -1, 1], [0.0, -1, 0], colours[5]);     // bottom
+    return newMesh(c, []);
+}
+
+let coloured = cube([0xFFE04040, 0xFF40E040, 0xFF4040E0, 0xFFE0E040, 0xFFE040E0, 0xFF40E0E0]);
+let white = cube([0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF]);
+
+// The ground: a square 40 m across, facing up, as a list of four
+// corners and two triangles.
+let ground = newMesh([
+    { x: -20, y: 0, z: 20, nx: 0, ny: 1, nz: 0, u: 0, v: 0, colour: 0xFF607050 },
+    { x: 20, y: 0, z: 20, nx: 0, ny: 1, nz: 0, u: 0, v: 0, colour: 0xFF607050 },
+    { x: 20, y: 0, z: -20, nx: 0, ny: 1, nz: 0, u: 0, v: 0, colour: 0xFF607050 },
+    { x: -20, y: 0, z: -20, nx: 0, ny: 1, nz: 0, u: 0, v: 0, colour: 0xFF607050 },
+], [0, 1, 2, 0, 2, 3]);
+
+// A checkerboard, 8 by 8, laid on the white cube.
+let checks = try newSprite(win, 8, 8, (c) => {
+    for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+            rect(c, x, y, 1, 1, (x + y) % 2 == 0 ? 0xFFF0F0F0 : 0xFF303030);
+        }
+    }
+});
+
+let light: Light = { sunX: -1, sunY: 2, sunZ: 1, sun: 0xFFFFF0D0, everywhere: 0xFF404858,
+                     haze: 0xFF8090A0, hazeHalf: 60 };
+let lamp: Lamp = { x: 0, y: 1, z: 0, reach: 6, colour: 0xFFFF8020 };
+
+// Ten small triangles under the ground, made afresh each time: for the
+// leak test (about 1 KB each, so a leak fills Foundry's 32 MB of meshes
+// within the first 30,000).
+function churn(scene: Scene) {
+    for (let i = 0; i < 1000 && made < 300000; i++) {
+        let c: Corner[] = [];
+        for (let k = 0; k < 30; k++) {
+            c = [...c, { x: k % 3 * 0.1, y: 0, z: 0, nx: 0, ny: 0, nz: 1, u: 0, v: 0, colour: 0xFFFFFFFF }];
+        }
+        drawMesh(scene, newMesh(c, []), 0, -5, 0, 0, 0, 1, none, false);     // under the ground: not seen
+        made++;
+    }
+}
+
+onPaint(win, (canvas, width, height) => {
+    rect(canvas, 0, 0, width, height, 0xFF202830);
+    text(canvas, 20, 40, "3D needs the GPU.", "Ada.64", 16, 0xFFFFFFFF);
+});
+let onGpu = onGpuPaint(win, (canvas, width, height) => {
+    frames++;
+    rect(canvas, 0, 0, width, height, 0xFF8090A0);                 // the sky
+    let a = time / 4000;
+    let camera: Camera = { x: sin(a) * 9, y: 4, z: cos(a) * 9, yaw: -a * 180 / 3.14159265, pitch: -20,
+                           fov: 60, near: 0.5, far: 200 };
+    try draw3d(canvas, 0, 0, width, height, camera, light, [lamp], (scene) => {
+        drawMesh(scene, ground, 0, 0, 0, 0, 0, 1, none, false);
+        drawMesh(scene, coloured, -2.5, 1.5, 0, time * 0.05, 20, 1, none, false);
+        drawMesh(scene, white, 2.5, 1.5, 0, -time * 0.05, 0, 1, checks, false);
+        churn(scene);
+    });
+    rect(canvas, 0, 0, width, 26, 0xC0101010);                     // words over the 3D
+    text(canvas, 10, 18, `Drawn by the GPU. Frame ${frames}. Meshes made: ${made} of 300000`, "Ada.64", 12,
+         0xFFFFFFFF);
+});
+onFrame(win, (t) => {
+    time = t;
+    redraw(win);
+});
+
+run();
+print("Closed.");

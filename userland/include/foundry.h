@@ -187,13 +187,14 @@ typedef struct { float m[12]; } foundry_place;
 
 /* Send a mesh: `count` corners and `triangle_count` triangles (three
  * corner numbers each). triangles NULL: every three corners are a
- * triangle. GS_OK, or GS_ERR_NO_MEMORY when there's no room. Like kept
- * pictures they can't be dropped one at a time: foundry_forget_meshes
- * lets them all go (room for 32 MB of meshes, in eight 4 MB pools; one
- * mesh must fit in one pool). */
+ * triangle. GS_OK, or GS_ERR_NO_MEMORY when there's no room (32 MB of
+ * meshes, in eight 4 MB pools; one mesh must fit in one pool).
+ * foundry_drop_mesh lets one go: a pool's room is used again once every
+ * mesh in it has gone. foundry_forget_meshes lets them all go. */
 int  foundry_new_mesh(const foundry_corner *corners, u32 count, const u32 *triangles,
                       u32 triangle_count, foundry_mesh *m);
 void foundry_forget_meshes(void);
+void foundry_drop_mesh(const foundry_mesh *m);
 
 /* A depth picture, width by height dots (the target's size): > 0, or an
  * error. At most 8 a program. */

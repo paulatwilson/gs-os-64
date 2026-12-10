@@ -17,6 +17,7 @@
 #include "console.h"
 #include "timer.h"
 #include "gs_run_ids.h"
+#include "swap.h"
 
 #define PROCESS_PAGES ((sizeof(struct process) + PAGE_SIZE - 1) / PAGE_SIZE)
 #define PROGRAM_MAX   (16UL * 1024 * 1024)
@@ -142,52 +143,91 @@ bool user_range_ok(struct process *p, u64 addr, u64 len, bool write)
 {
     if (!p || addr < USER_BASE || addr + len < addr || addr + len > USER_END)
         return false;
-    for (u64 page = addr & ~(PAGE_SIZE - 1); page < addr + len; page += PAGE_SIZE)
-        if (!mmu_lookup(p->space, page, write))
+    for (u64 page = addr & ~(PAGE_SIZE - 1); page < addr + len; page += PAGE_SIZE) {
+        u64 irq = irq_save();
+        u64 slot;
+        u32 flags;
+        bool valid = mmu_lookup(p->space, page, write) ||
+                     (mmu_lookup_swap(p->space, page, &slot, &flags) &&
+                      (!write || (flags & MAP_WRITE)));
+        irq_restore(irq);
+        if (!valid)
             return false;
+    }
     return true;
 }
 
-/* These are the only places the kernel touches a program's memory
- * through the program's own addresses: everywhere else, PAN stops it. */
+/* The caller holds IRQs masked from translation through the page-sized
+ * copy, so the reclaimer cannot take the physical page mid-copy. A caller
+ * already running with IRQs off (such as a backtrace) cannot wait for I/O. */
+static u64 user_page(struct process *p, u64 va, u32 access, u64 saved_irq)
+{
+    u64 pa = mmu_touch(p->space, va, access);
+    if (!pa && !(saved_irq & DAIF_IRQ) && swap_page_in(p->space, va, access) == SWAP_RESTORED)
+        pa = mmu_touch(p->space, va, access);
+    return pa;
+}
+
 int copy_string_in(struct process *p, char *dst, u64 user_src, usize max)
 {
-    int err = GS_ERR_BAD_NAME;
-    user_access_begin();
-    for (usize i = 0; i < max; i++) {
-        if (i == 0 || ((user_src + i) & (PAGE_SIZE - 1)) == 0)
-            if (!user_range_ok(p, user_src + i, 1, false)) {
-                err = GS_ERR_BAD_ADDRESS;
-                break;
-            }
-        dst[i] = *(const char *)(user_src + i);
-        if (!dst[i]) {
-            err = GS_OK;
-            break;
+    for (usize done = 0; done < max;) {
+        u64 va = user_src + done;
+        if (!p || va < user_src)
+            return GS_ERR_BAD_ADDRESS;
+        u64 irq = irq_save();
+        const char *src = (const void *)user_page(p, va, 0, irq);
+        if (!src) {
+            irq_restore(irq);
+            return GS_ERR_BAD_ADDRESS;
         }
+        usize n = PAGE_SIZE - (va & (PAGE_SIZE - 1));
+        if (n > max - done)
+            n = max - done;
+        usize i = 0;
+        while (i < n && (dst[done + i] = src[i]))
+            i++;
+        __asm__ volatile("" ::: "memory");
+        irq_restore(irq);
+        if (i < n)
+            return GS_OK;
+        done += n;
     }
-    user_access_end();
-    return err;
+    return GS_ERR_BAD_NAME;
+}
+
+static int copy_user(struct process *p, u64 va, void *dst, const void *src, u64 len, bool write)
+{
+    if (!user_range_ok(p, va, len, write))
+        return GS_ERR_BAD_ADDRESS;
+    for (u64 done = 0; done < len;) {
+        u64 at = va + done;
+        u64 n = PAGE_SIZE - (at & (PAGE_SIZE - 1));
+        if (n > len - done)
+            n = len - done;
+        u64 irq = irq_save();
+        u64 pa = user_page(p, at, write ? MAP_WRITE : 0, irq);
+        if (!pa) {
+            irq_restore(irq);
+            return GS_ERR_BAD_ADDRESS;
+        }
+        if (write)
+            memcpy((void *)pa, (const u8 *)src + done, n);
+        else
+            memcpy((u8 *)dst + done, (const void *)pa, n);
+        irq_restore(irq);
+        done += n;
+    }
+    return GS_OK;
 }
 
 int copy_from_user(struct process *p, void *dst, u64 user_src, u64 len)
 {
-    if (!user_range_ok(p, user_src, len, false))
-        return GS_ERR_BAD_ADDRESS;
-    user_access_begin();
-    memcpy(dst, (const void *)user_src, len);
-    user_access_end();
-    return GS_OK;
+    return copy_user(p, user_src, dst, NULL, len, false);
 }
 
 int copy_to_user(struct process *p, u64 user_dst, const void *src, u64 len)
 {
-    if (!user_range_ok(p, user_dst, len, true))
-        return GS_ERR_BAD_ADDRESS;
-    user_access_begin();
-    memcpy((void *)user_dst, src, len);
-    user_access_end();
-    return GS_OK;
+    return copy_user(p, user_dst, NULL, src, len, true);
 }
 
 /* Write into another map (not the current one) via physical addresses. */
@@ -487,7 +527,8 @@ static int load_segments(u64 *space, const u8 *image, u64 size, u64 *pages)
             ph->filesz > ph->memsz || ph->offset + ph->filesz > size)
             return GS_ERR_NOT_PROGRAM;
 
-        u32 flags = ((ph->flags & PF_W) ? MAP_WRITE : 0) | ((ph->flags & PF_X) ? MAP_EXEC : 0);
+        u32 flags = ((ph->flags & PF_W) ? MAP_WRITE : 0) |
+                    ((ph->flags & PF_X) ? MAP_EXEC : MAP_PAGEABLE);
         u64 first = ph->vaddr & ~(PAGE_SIZE - 1);
         for (u64 va = first; va < ph->vaddr + ph->memsz; va += PAGE_SIZE) {
             u64 pa = mmu_lookup(space, va, false);
@@ -588,7 +629,9 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
 
     for (u64 i = 1; i <= USER_STACK_PAGES; i++) {
         void *page = page_alloc(1);
-        if (!page || mmu_map(space, USER_END - i * PAGE_SIZE, (u64)page, MAP_WRITE)) {
+        if (!page || mmu_map(space, USER_END - i * PAGE_SIZE, (u64)page, MAP_WRITE | MAP_PAGEABLE)) {
+            if (page)
+                page_free(page, 1);
             err = GS_ERR_NO_MEMORY;
             goto fail;
         }
@@ -663,6 +706,7 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
     for (int i = 0; i < 3; i++)
         p->files[i].kind = FD_CONSOLE;
 
+    mmu_enable_paging(space);
     int id = task_create_user(last_part(path), entry, sp, (u64)argc, sp, space, p);
     if (id < 0) {
         err = GS_ERR_TOO_MANY;
@@ -687,6 +731,7 @@ static void release(struct task *t, int code, bool keep_saves)
 {
     struct process *p = t->proc;
     if (p) {
+        mmu_disable_paging(p->space);
         files_close_all(p, keep_saves);
         claim_release_all(t->id);
         console_release_for(t->id);

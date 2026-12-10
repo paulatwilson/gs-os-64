@@ -217,6 +217,9 @@ void tb_allow_quit(bool allow);
  * file. Otherwise GS_OK. */
 int  tb_window_file(tb_window *w, const char *path);
 bool tb_window_read_only(tb_window *w);   /* tb_window_file said GS_ERR_BUSY */
+/* A program stopped from outside (the Task Manager's Stop) can't take
+ * itself out of Reopen.ini, so the one that stopped it does, by task id. */
+void tb_reopen_forget(int task);
 
 /* Timers: TB_EVENT_TIMER after `ms`, once or repeating. Returns the
  * timer's number (1 or more), or 0 if there are too many. */

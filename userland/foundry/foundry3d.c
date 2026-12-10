@@ -201,7 +201,7 @@ static u32 bound_sampler3;               /* 0: 2D's are bound */
 /* Meshes live in pools: big data pictures on shares we keep mapped. */
 #define POOLS      8
 #define POOL_WORDS (1024u * 1024)        /* 4 MB each */
-static struct { int pic, share; u32 *words; u32 used; } pools[POOLS];
+static struct { int pic, share; u32 *words; u32 used, meshes; } pools[POOLS];   /* meshes: in it now */
 
 static void make_shader(u32 handle, u32 type, const char *text)
 {
@@ -383,6 +383,7 @@ static u32 *pool_room(u32 words, int *pool, u32 *at)
             *pool = i;
             *at = pools[i].used;
             pools[i].used += words;
+            pools[i].meshes++;
             return pools[i].words + *at;
         }
     }
@@ -413,8 +414,11 @@ int foundry_new_mesh(const foundry_corner *corners, u32 count, const u32 *triang
     int r = fd_flush(false);
     if (!r)
         r = gs_gpu_upload(pools[pool].pic, &area);
-    if (r)
+    if (r) {
+        if (!--pools[pool].meshes)      /* not made: its room goes back as a dropped mesh's */
+            pools[pool].used = 0;
         return r;
+    }
     m->pool = pools[pool].pic;
     m->corners_at = at * 4;
     m->triangles_at = iw ? (at + cw) * 4 : 0;
@@ -425,7 +429,16 @@ int foundry_new_mesh(const foundry_corner *corners, u32 count, const u32 *triang
 void foundry_forget_meshes(void)
 {
     for (int i = 0; i < POOLS; i++)
-        pools[i].used = 0;
+        pools[i].used = pools[i].meshes = 0;
+}
+
+/* Let one mesh go: its pool is used again from the start once the last
+ * mesh in it has gone (as Foundry's sheets of kept pictures are). */
+void foundry_drop_mesh(const foundry_mesh *m)
+{
+    for (int i = 0; i < POOLS; i++)
+        if (m->pool && pools[i].pic == m->pool && pools[i].meshes && !--pools[i].meshes)
+            pools[i].used = 0;
 }
 
 /* ---- The camera, the light and places ---- */

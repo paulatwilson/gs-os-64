@@ -156,6 +156,12 @@ enum tk_stop_why {
     TK_STOP_NOT_A_LAYER_KIND,   /* newLayer given a kind that isn't layerRedrawn or layerKept */
     TK_STOP_OTHER_WINDOW,       /* a layer drawn on another window's canvas */
     TK_STOP_LAYER_TOO_FAR,      /* a layer's dots in view past an int's 32 bits */
+    TK_STOP_NOT_A_MESH,         /* newMesh's triangles not in threes, or naming a corner it hasn't */
+    TK_STOP_NEEDS_GPU,          /* draw3d on a canvas the GPU doesn't draw */
+    TK_STOP_NOT_IN_3D,          /* drawMesh with a scene draw3d has finished with */
+    TK_STOP_NOT_A_CAMERA,       /* a camera's fov not between 0 and 180, or near and far not 0 < near < far */
+    TK_STOP_TOO_MANY_LAMPS,     /* more lamps than Foundry takes (16) */
+    TK_STOP_TOO_MANY_3D,        /* more windows drawn in 3D than Foundry has depth pictures for (8) */
 };
 
 /* A window's canvas (Ink.tnkl's Canvas): Ink's canvas while the window
