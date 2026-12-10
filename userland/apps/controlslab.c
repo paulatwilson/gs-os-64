@@ -15,7 +15,7 @@
 #define COL 12                           /* where the controls start */
 
 static tb_window *win;
-static tb_control *bar, *status, *grey_check, *less, *more, *greyable[4];
+static tb_control *bar, *status, *grey_check, *less, *more, *busy, *greyable[4];
 static int amount = 40;
 
 int main(void)
@@ -64,6 +64,7 @@ int main(void)
     less = tb_new_button(win, 29, COL, "Less", 0);
     more = tb_new_button(win, 29, COL + 8, "More", 0);
     greyable[3] = tb_new_button(win, 29, COL + 16, "Greyed", 0);
+    busy = tb_new_button(win, 29, COL + 26, "Busy 5 s", 0);   /* the wait watch: no answer for 5 seconds */
 
     status = tb_new_label(win, 32, 0, 48, "Use anything: it shows here.");
     tb_new_button(win, TB_BUTTON_ROW, 0, "Cancel", 0);
@@ -84,6 +85,9 @@ int main(void)
             for (int i = 0; i < 4; i++)
                 tb_enable(greyable[i], !tb_get_value(c));
             snprintf(what, sizeof(what), "Grey out: %s", tb_get_value(c) ? "on" : "off");
+        } else if (c == busy) {
+            gs_sleep(5000);              /* not reading letters: the pointer over it is the watch */
+            snprintf(what, sizeof(what), "Busy for 5 seconds");
         } else if (c == less || c == more) {
             amount += c == less ? -10 : 10;
             amount = amount < 0 ? 0 : amount > 100 ? 100 : amount;

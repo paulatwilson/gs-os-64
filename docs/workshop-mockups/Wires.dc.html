@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workshop D · Wires</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4fd1c5}a:hover{color:#9ff0e8}
+.mono{font-family:'JetBrains Mono',monospace}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;position:relative;overflow:hidden;background:#0b1514;background-image:radial-gradient(#173230 1px,transparent 1px);background-size:20px 20px;font-family:Inter,sans-serif;color:#d9ece9;font-size:13px">
+  <!-- wires -->
+  <svg aria-hidden="true" width="1280" height="800" style="position:absolute;left:0;top:0">
+    <path d="M 430 300 C 520 300, 520 210, 610 210" stroke="{{accent}}" stroke-width="2.5" fill="none"></path>
+    <path d="M 430 340 C 540 340, 520 470, 610 470" stroke="#f6c33a" stroke-width="2.5" fill="none"></path>
+    <path d="M 930 470 C 990 470, 990 560, 1030 560" stroke="#c58cff" stroke-width="2.5" fill="none" stroke-dasharray="6 6"></path>
+    <circle cx="430" cy="300" r="5" fill="{{accent}}"></circle><circle cx="610" cy="210" r="5" fill="{{accent}}"></circle>
+    <circle cx="430" cy="340" r="5" fill="#f6c33a"></circle><circle cx="610" cy="470" r="5" fill="#f6c33a"></circle>
+  </svg>
+  <!-- top floating bar -->
+  <div style="position:absolute;left:50%;top:18px;transform:translateX(-50%);height:46px;display:flex;align-items:center;gap:6px;padding:0 8px;border-radius:14px;background:rgba(18,34,33,.92);border:1px solid #1f3d3a;box-shadow:0 10px 30px rgba(0,0,0,.4)">
+    <span style="padding:0 10px;font-weight:700">Weather Pal</span>
+    <sc-for list="{{tools}}" as="t" hint-placeholder-count="6"><span style="width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:{{t.bg}};color:{{t.fg}}">{{t.g}}</span></sc-for>
+    <span style="width:1px;height:24px;background:#1f3d3a;margin:0 4px"></span>
+    <span style="padding:7px 14px;border-radius:9px;background:{{accent}};color:#04201d;font-weight:700">▶ Run</span>
+  </div>
+  <!-- screen card -->
+  <div style="position:absolute;left:80px;top:130px;width:350px">
+    <div style="color:#7fa8a3;font-size:11px;letter-spacing:.08em;margin-bottom:8px">WINDOW · Main</div>
+    <div style="border-radius:14px;background:#eef6f5;color:#123;box-shadow:0 20px 50px rgba(0,0,0,.5);overflow:hidden">
+      <div style="height:28px;background:#dcebe9;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px">Weather Pal</div>
+      <div style="padding:20px;display:flex;flex-direction:column;gap:12px">
+        <div style="height:30px;border-radius:7px;background:#fff;border:1px solid #bcd3d0;display:flex;align-items:center;padding:0 10px;color:#5a7370">Leeds</div>
+        <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:40px;font-weight:700">12°</span><span style="padding:8px 14px;border-radius:8px;background:#1d8f86;color:#fff;font-weight:600;outline:2px solid {{accent}};outline-offset:3px">Check</span></div>
+        <div style="padding:8px 10px;border-radius:7px;background:#dcebe9;color:#3b5552">⚠ Rain later</div>
+      </div>
+    </div>
+  </div>
+  <!-- event nodes -->
+  <div style="position:absolute;left:610px;top:150px;width:320px;border-radius:12px;background:#122826;border:1px solid {{accent}};box-shadow:0 10px 30px rgba(0,0,0,.4)">
+    <div style="padding:9px 12px;display:flex;gap:8px;border-bottom:1px solid #1f3d3a"><span style="color:{{accent}};font-weight:700">onClick</span><span style="color:#7fa8a3">check</span></div>
+    <div class="mono" style="padding:10px 12px;font-size:12px;line-height:20px;white-space:pre;color:#cfe6e2">let w = fetchWeather(city.text);
+temp.text = w.degrees + "°";
+<span style="color:#7fa8a3">// then show any warning</span></div>
+  </div>
+  <div style="position:absolute;left:610px;top:430px;width:320px;border-radius:12px;background:#122826;border:1px solid #3f5a2a">
+    <div style="padding:9px 12px;display:flex;gap:8px;border-bottom:1px solid #1f3d3a"><span style="color:#f6c33a;font-weight:700">onTimer</span><span style="color:#7fa8a3">every 10 min</span></div>
+    <div class="mono" style="padding:10px 12px;font-size:12px;line-height:20px;white-space:pre;color:#cfe6e2">refresh();</div>
+  </div>
+  <!-- second window, smaller -->
+  <div style="position:absolute;left:1030px;top:500px;width:200px">
+    <div style="color:#7fa8a3;font-size:11px;letter-spacing:.08em;margin-bottom:8px">WINDOW · Alert</div>
+    <div style="height:120px;border-radius:12px;background:#eef6f5;color:#123;display:flex;align-items:center;justify-content:center;font-weight:600;box-shadow:0 14px 30px rgba(0,0,0,.4)">Bring a coat!</div>
+  </div>
+  <!-- inspector sheet -->
+  <div style="position:absolute;left:80px;bottom:24px;width:560px;height:150px;border-radius:14px;background:rgba(18,34,33,.95);border:1px solid #1f3d3a;padding:14px 18px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;gap:10px;align-items:baseline"><span style="font-weight:700;font-size:15px">check</span><span style="color:#7fa8a3">Button · drag the dot to wire an event</span></div>
+    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+      <sc-for list="{{props}}" as="p" hint-placeholder-count="4"><div style="padding:8px 10px;border-radius:8px;background:#0e201e"><div style="color:#7fa8a3;font-size:11px">{{p.k}}</div><div style="margin-top:2px;font-weight:600">{{p.v}}</div></div></sc-for>
+    </div>
+  </div>
+  <!-- minimap -->
+  <div style="position:absolute;right:24px;top:24px;width:150px;height:96px;border-radius:10px;background:rgba(18,34,33,.9);border:1px solid #1f3d3a">
+    <div style="position:absolute;left:14px;top:22px;width:34px;height:40px;border-radius:3px;background:#2b4e4a"></div><div style="position:absolute;left:62px;top:20px;width:30px;height:14px;border-radius:3px;background:{{accent}}"></div><div style="position:absolute;left:62px;top:50px;width:30px;height:10px;border-radius:3px;background:#5d6b2a"></div><div style="position:absolute;left:104px;top:56px;width:22px;height:16px;border-radius:3px;background:#2b4e4a"></div>
+  </div>
+  <div style="position:absolute;right:24px;bottom:24px;padding:8px 12px;border-radius:10px;background:rgba(18,34,33,.9);border:1px solid #1f3d3a;color:#7fa8a3">− 100% +</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#4fd1c5","options":["#4fd1c5","#f48a2c","#c58cff","#5cc8ff"]},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+const accent = this.props.accent ?? '#4fd1c5';
+return {
+accent,
+tools:[{g:'↖',bg:'#1f3d3a',fg:accent},{g:'Aa',bg:'transparent',fg:'#9cc0bb'},{g:'▭',bg:'transparent',fg:'#9cc0bb'},{g:'▤',bg:'transparent',fg:'#9cc0bb'},{g:'⚡',bg:'transparent',fg:'#9cc0bb'},{g:'{ }',bg:'transparent',fg:'#9cc0bb'}],
+props:[{k:'Caption',v:'Check'},{k:'Colour',v:'Teal'},{k:'Size',v:'84 × 34'},{k:'Events',v:'1 wired'}]
+};
+}
+}
+</script>
+</body>
+</html>

@@ -418,9 +418,6 @@ int main(int argc, char **argv)
                 break;
             }
             refresh_data();
-            static int beats;            /* DEBUG (freeze): still looping? */
-            if (++beats % 30 == 0)
-                printf("DEBUG task manager alive, %d\n", beats);
         }
         tb_stop_timer(timer);
         tb_end();

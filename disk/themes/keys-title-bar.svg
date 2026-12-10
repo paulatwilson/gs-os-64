@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" data-theme-version="1" width="300" height="190" viewBox="0 0 300 190">
+  <title>Keys title bar</title>
+  <desc>GS/OS 64 title bar theme: little grey keycaps with a hard edge underneath; the symbol carries the colour. From the designs board, G. Draft, 10 Dec 2026.</desc>
+  <style>
+    :root {
+      --desk: #1E1E28;
+      --bar: #2C2C38;
+      --line: #24242E;
+      --text: #FFFFFF;
+      --text-back: #8C8C9C;
+      --edge: #14141A;
+      --key: #4A4A5E;
+      --key-hover: #55556C;
+      --key-down: #5E5E78;
+      --key-back: #3C3C4C;
+      --red: #FF6B6E;
+      --blue: #35B8F0;
+      --green: #7FD466;
+      --dim: #7A7A8E;
+    }
+  </style>
+  <rect width="300" height="190" fill="var(--desk)"/>
+  <!-- The bar: the window's own grey, so the keys sit on it, with a fine line under it for definition. 28 points,
+       top corners rounded 8. -->
+  <svg data-piece="bar" x="8" y="8" width="130" height="28" overflow="visible" data-edges="8 0 8 0">
+    <path d="M8 0H122A8 8 0 0 1 130 8V28H0V8A8 8 0 0 1 8 0Z" fill="var(--bar)"/>
+    <rect y="27" width="130" height="1" fill="var(--line)"/>
+  </svg>
+  <text data-piece="title" x="73" y="26" text-anchor="middle" font-family="Ada.64" font-size="12" fill="var(--text)">Title</text>
+  <text data-piece="title" data-state="back" x="200" y="26" text-anchor="middle" font-family="Ada.64" font-size="12" fill="var(--text-back)">Title</text>
+  <!-- The keys, 20 by 14 with a 2-point edge underneath. Pressed, the key
+       goes down onto its edge. -->
+  <svg data-piece="close" x="8" y="48" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key)"/>
+    <g transform="translate(0 0)"><rect x="6.75" y="3.75" width="6.5" height="6.5" rx="1.5" fill="none" stroke="var(--red)" stroke-width="1.5"/></g>
+  </svg>
+  <svg data-piece="close" data-state="hover" x="34" y="48" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key-hover)"/>
+    <g transform="translate(0 0)"><rect x="6.75" y="3.75" width="6.5" height="6.5" rx="1.5" fill="none" stroke="var(--red)" stroke-width="1.5"/></g>
+  </svg>
+  <svg data-piece="close" data-state="pressed" x="60" y="48" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="2" width="20" height="14" rx="4" fill="var(--key-down)"/>
+    <g transform="translate(0 2)"><rect x="6.75" y="3.75" width="6.5" height="6.5" rx="1.5" fill="none" stroke="var(--red)" stroke-width="1.5"/></g>
+  </svg>
+  <svg data-piece="close" data-state="back" x="86" y="48" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key-back)"/>
+    <g transform="translate(0 0)"><rect x="6.75" y="3.75" width="6.5" height="6.5" rx="1.5" fill="none" stroke="var(--dim)" stroke-width="1.5"/></g>
+  </svg>
+  <svg data-piece="full" x="8" y="72" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key)"/>
+    <g transform="translate(0 0)"><rect x="6" y="3" width="8" height="8" rx="1.5" fill="var(--blue)"/></g>
+  </svg>
+  <svg data-piece="full" data-state="hover" x="34" y="72" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key-hover)"/>
+    <g transform="translate(0 0)"><rect x="6" y="3" width="8" height="8" rx="1.5" fill="var(--blue)"/></g>
+  </svg>
+  <svg data-piece="full" data-state="pressed" x="60" y="72" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="2" width="20" height="14" rx="4" fill="var(--key-down)"/>
+    <g transform="translate(0 2)"><rect x="6" y="3" width="8" height="8" rx="1.5" fill="var(--blue)"/></g>
+  </svg>
+  <svg data-piece="full" data-state="back" x="86" y="72" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key-back)"/>
+    <g transform="translate(0 0)"><rect x="6" y="3" width="8" height="8" rx="1.5" fill="var(--dim)"/></g>
+  </svg>
+  <svg data-piece="tuck" x="8" y="96" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key)"/>
+    <g transform="translate(0 0)"><rect x="6.75" y="3.75" width="6.5" height="6.5" rx="1.5" fill="none" stroke="var(--green)" stroke-width="1.5"/><rect x="6" y="8" width="8" height="3" rx="1" fill="var(--green)"/></g>
+  </svg>
+  <svg data-piece="tuck" data-state="hover" x="34" y="96" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key-hover)"/>
+    <g transform="translate(0 0)"><rect x="6.75" y="3.75" width="6.5" height="6.5" rx="1.5" fill="none" stroke="var(--green)" stroke-width="1.5"/><rect x="6" y="8" width="8" height="3" rx="1" fill="var(--green)"/></g>
+  </svg>
+  <svg data-piece="tuck" data-state="pressed" x="60" y="96" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="2" width="20" height="14" rx="4" fill="var(--key-down)"/>
+    <g transform="translate(0 2)"><rect x="6.75" y="3.75" width="6.5" height="6.5" rx="1.5" fill="none" stroke="var(--green)" stroke-width="1.5"/><rect x="6" y="8" width="8" height="3" rx="1" fill="var(--green)"/></g>
+  </svg>
+  <svg data-piece="tuck" data-state="back" x="86" y="96" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key-back)"/>
+    <g transform="translate(0 0)"><rect x="6.75" y="3.75" width="6.5" height="6.5" rx="1.5" fill="none" stroke="var(--dim)" stroke-width="1.5"/><rect x="6" y="8" width="8" height="3" rx="1" fill="var(--dim)"/></g>
+  </svg>
+  <!-- The frame: the person's colour glowing under the window, as Soft's. -->
+  <defs>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="1.5"/>
+    </filter>
+  </defs>
+  <svg data-piece="frame" x="130" y="56" width="70" height="56" overflow="visible" data-edges="14 14 14 14">
+    <rect x="0" y="2" width="70" height="56" rx="8" fill="none" stroke="var(--accent)" stroke-opacity="0.45" stroke-width="3" filter="url(#glow)"/>
+  </svg>
+  <svg data-piece="frame" data-state="back" x="216" y="56" width="70" height="56" overflow="visible" data-edges="14 14 14 14">
+    <rect x="0" y="2" width="70" height="56" rx="8" fill="none" stroke="var(--accent)" stroke-opacity="0.15" stroke-width="3" filter="url(#glow)"/>
+  </svg>
+</svg>

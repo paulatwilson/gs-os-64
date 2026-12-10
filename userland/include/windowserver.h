@@ -97,6 +97,8 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_CLOSE_WINDOW 12   /* program -> window server: struct ws_window */
 #define WINDOWSERVER_SET_TITLE    13   /* program -> window server: struct ws_window */
 #define WINDOWSERVER_FRONT        14   /* program -> window server: struct ws_window: bring it forward */
+#define WINDOWSERVER_PONG         45   /* program -> window server: struct ws_window: its WS_PING was
+                                          read (libgs sends it, gs_window_events) */
 #define WINDOWSERVER_BRING_BACK   44   /* program -> window server: struct ws_window: forward, out of the
                                          switcher too: the person asked (opened it again) */
 #define WINDOWSERVER_SET_TEXT     15   /* program -> window server: struct ws_window_text */
@@ -587,6 +589,9 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
                                           an info bar split by WS_INFO_PART shows its parts as a
                                           path, "Main Drive ▸ Users", each one clickable */
 #define WS_INFO_PART   "\x1f"
+#define WS_PING        25              /* are you there? libgs answers (WINDOWSERVER_PONG) and keeps it
+                                          from the program; unanswered for 2 seconds, the pointer over
+                                          its windows is the wait watch */
 #define WS_POINTER     24              /* the pointer is over the inside at x, y (code 0), or has left it
                                           (code 1): for controls that light up under it */
 #define WS_LOOK_CHANGED 23             /* Appearance's settings were saved: read the controls theme

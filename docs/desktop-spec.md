@@ -1893,3 +1893,15 @@ Paul's choice: Soft's pointers (designs board H), **edged in the person's colour
 - **The window server** (`windowserver.c`, "The pointer theme"): `read_pointer_theme` reads it with the settings; a missing piece or hot spot refuses the whole theme (System Log). `make_pointer` draws the piece for the job into the display's 64-dot pointer, with its hot spot; a Large pointer shrinks a little if it wouldn't fit (Soft's arrow at 2x). The drag signs still go on the arrow.
 - **Not yet:** the wait pointer. Its pieces are in the theme, but nothing shows it yet, and when it should show isn't decided. The ring uses the person's colour until it's animated.
 - **Not yet tested in QEMU.**
+
+## The wait pointer, and hover on the title bar boxes (10 Dec 2026)
+
+Built while Paul was away; **when the watch shows is Claude's choice, for Paul to check.**
+
+- **When:** over any window whose program hasn't read its letters for 2 seconds, as on a Mac. The watch goes as soon as the program catches up. Only the windows of the busy program show it; elsewhere the pointer is as normal.
+- **How the window server knows:** with a letter to a window, at most once a second, it adds `WS_PING`. libgs (`gs_window_events`) answers every one with `WINDOWSERVER_PONG` (45) and keeps it from the program, so every program answers without any change of its own. A ping unanswered for 2 seconds (`BUSY_MS`) makes the program busy. A program that's just quiet gets no letters, so no pings, and never counts as busy.
+- **The watch** (`themed_wait`): the theme's `wait` piece with its two hands turned about their pivots: the long hand once a second, the short once in 12 seconds; the ring steps through the six rainbow colours every quarter second (the theme is opened six times, `--wait` a different colour each). Drawn every 80 ms while it shows. Without a pointer theme the arrow stays.
+- **Hover:** the front window's close, full-screen and tuck boxes use the theme's `hover` piece under the pointer (not while a box is held, or while dragging). Back windows' boxes don't light up.
+- **Not yet tested in QEMU.** Test: Controls Lab's "Busy 5 s" button stops it answering for 5 seconds.
+
+**Next, paused (10 Dec 2026):** the Keys title bar and pointers are drawn and ready to build: `docs/appearance/keys-title-bar-plan.md`.

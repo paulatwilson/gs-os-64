@@ -381,8 +381,21 @@ int gs_window_events(const struct gs_message *m, u32 *window, struct ws_event *e
         m->length < 3 * sizeof(u32) + e.count * sizeof(struct ws_event))
         return -1;
     *window = e.window;
-    memcpy(events, e.events, e.count * sizeof(struct ws_event));
-    return (int)e.count;
+    /* The window server's "are you there?" (WS_PING): answered here, for
+     * every program, and not passed on. */
+    int n = 0;
+    for (u32 i = 0; i < e.count; i++) {
+        if (e.events[i].kind == WS_PING) {
+            struct ws_window pong;
+            memset(&pong, 0, sizeof(pong));
+            pong.kind = WINDOWSERVER_PONG;
+            pong.window = e.window;
+            gs_box_post(WINDOWSERVER_BOX, &pong, sizeof(pong));
+            continue;
+        }
+        events[n++] = e.events[i];
+    }
+    return n;
 }
 
 bool gs_window_note(struct gs_window *w, const struct ws_event *e)

@@ -354,9 +354,6 @@ static void draw_calls(int rows, int cols, tb_window *w)
     }
 }
 
-static u64 stuck_since;               /* DEBUG (Task Manager freeze) */
-static bool told;
-
 static void paint(struct tbg_window *g, int width, int height, tb_window *w, bool front)
 {
     /* The cells drawing calls use: whole ones, covering it all. */
@@ -393,21 +390,8 @@ static void paint(struct tbg_window *g, int width, int height, tb_window *w, boo
             g->full[k] = false;
         }
     int b = gs_window_back(&g->gw);
-    if (b < 0) {
-        /* DEBUG (Task Manager freeze): say once if it stays stuck. */
-
-        u64 now = gs_uptime();
-        if (!stuck_since)
-            stuck_since = now;
-        if (!told && now - stuck_since > 3000) {
-            told = true;
-            printf("DEBUG paint stuck: showing %d free %d/%d shares %d/%d pair %u gpu %d/%d ws_cpu %d\n",
-                   g->gw.showing, g->gw.is_free[0], g->gw.is_free[1], g->gw.shares[0],
-                   g->gw.shares[1], g->gw.pair, g->gpu_pic[0], g->gpu_pic[1], g->ws_cpu);
-        }
+    if (b < 0)
         return;                         /* both busy: the WS_FREE that comes paints again */
-    }
-    stuck_since = 0;
     if (w && g->gpu_pic[b] > 0 && !g->ws_cpu && tbgpu_wanted(w)) {
         /* Drawn by the GPU into its own picture (gpu.c): nothing to copy. */
         tbx_set_size(rows, cols);

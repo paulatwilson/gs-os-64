@@ -145,7 +145,7 @@ static void draw_sign(ink_canvas *pc, ink_path *p, int sign)
  * text areas, windowserver.h). The I-beam is black with a white edge,
  * as the arrow is, held at the middle of its stem. Points in the
  * picture; the stem is one point wide, on whole points. */
-enum { SHAPE_ARROW, SHAPE_IBEAM, SHAPE_HAND };
+enum { SHAPE_ARROW, SHAPE_IBEAM, SHAPE_HAND, SHAPE_WAIT };
 static int pointer_shape;
 static const float ibeam[][2] = {
     { 5, 3 }, { 12, 3 }, { 12, 4 }, { 9, 4 }, { 9, 20 }, { 12, 20 },
@@ -198,7 +198,12 @@ static void polygon(ink_path *p, const float (*pts)[2], int n)
  * black arrow, I-beam and hand, above. Read with the settings
  * (read_pointer_theme). */
 static ink_picture *pointer_theme;
+static ink_picture *wait_pics[6];        /* the theme again, --wait each rainbow colour */
 static char pointer_theme_read[160];     /* what it was read with: name, mode, colour */
+#define WAIT_EVERY_MS  80                /* a frame of the wait watch */
+#define WAIT_STEP_MS   250               /* its ring's next colour */
+#define WAIT_LONG_MS   1000              /* the long hand's turn */
+#define WAIT_SHORT_MS  12000             /* the short hand's */
 #define THEMED_PAD 1.0f                  /* points round a themed pointer, for its edge */
 
 /* Draw the theme's piece for this job (or its arrow) at the top left,
@@ -223,6 +228,41 @@ static bool themed_pointer(ink_canvas *pc, const char *name, float *hx, float *h
     return true;
 }
 
+/* The wait watch (theme-format-spec.md, "The wait pointer"): its ring
+ * stepping through the rainbow, its hands turning, drawn at its size
+ * (the canvas zoomed) so the hands turn about the watch's middle. */
+static bool themed_wait(ink_canvas *pc, float *hx, float *hy)
+{
+    u64 now = gs_uptime();
+    ink_picture *pic = wait_pics[(now / WAIT_STEP_MS) % 6];
+    if (!pic)
+        pic = pointer_theme;
+    int k = ink_find_piece(pic, "wait", NULL, pc->scale);
+    float w, h, x, y;
+    if (k < 0 || !ink_piece_point(pic, k, false, &x, &y))
+        return false;
+    ink_piece_size(pic, k, &w, &h);
+    float room = (float)GS_POINTER_SIZE / (float)(pc->scale > 0 ? pc->scale : 1);
+    float big = w > h ? w : h, kk = pointer_k;
+    if ((THEMED_PAD + big) * kk > room)
+        kk = room / (THEMED_PAD + big);
+    pc->zoom = kk;
+    ink_draw_piece(pc, pic, k, THEMED_PAD, THEMED_PAD, w, h, 1.0f);
+    static const char *const hands[2] = { "wait-hand-short", "wait-hand-long" };
+    float turn[2] = { (float)(now % WAIT_SHORT_MS) * 360.0f / WAIT_SHORT_MS,
+                      (float)(now % WAIT_LONG_MS) * 360.0f / WAIT_LONG_MS };
+    for (int i = 0; i < 2; i++) {
+        int hand = ink_find_piece(pic, hands[i], NULL, pc->scale);
+        float px, py;
+        if (hand >= 0 && ink_piece_point(pic, hand, true, &px, &py))
+            ink_draw_piece_turned(pc, pic, hand, THEMED_PAD + px, THEMED_PAD + py, turn[i], 1.0f);
+    }
+    pc->zoom = 1;
+    *hx = (THEMED_PAD + x) * kk;
+    *hy = (THEMED_PAD + y) * kk;
+    return true;
+}
+
 static bool make_pointer(void)
 {
     ink_canvas pc;
@@ -235,9 +275,11 @@ static bool make_pointer(void)
     bool beam = pointer_shape == SHAPE_IBEAM && pointer_sign == SIGN_NONE;
     bool pointing = pointer_shape == SHAPE_HAND && pointer_sign == SIGN_NONE;
     float hx = 0, hy = 0;
-    bool themed = pointer_theme && themed_pointer(&pc, pointing ? "hand" : beam ? "text" : "arrow", &hx, &hy);
+    bool waiting = pointer_shape == SHAPE_WAIT && pointer_sign == SIGN_NONE;
+    bool themed = pointer_theme && (waiting ? themed_wait(&pc, &hx, &hy) :
+                                    themed_pointer(&pc, pointing ? "hand" : beam ? "text" : "arrow", &hx, &hy));
     if (themed) {
-        if (!pointing && !beam)
+        if (!pointing && !beam && !waiting)
             draw_sign(&pc, p, pointer_sign);
     } else if (pointing) {
         hand_shape(p, 1.0f);
@@ -466,6 +508,10 @@ static float wz = 1.0f;
 struct window {
     bool used;
     int  task;
+    /* Is its program answering? A WS_PING goes with a letter at most once
+     * a second; its answer (WINDOWSERVER_PONG) clears ping_at. Unanswered
+     * for BUSY_MS: the wait watch over it. */
+    u64  ping_at, pong_at;
     gs_id uid;
     u32  number;                         /* the program's own number */
     char box[GS_BOX_NAME];
@@ -1214,6 +1260,7 @@ static int info_part_at(const struct window *w, i32 x)
 
 /* The part of a path the pointer is over, underlined: its window, or -1. */
 static int hover_info_win = -1, hover_info_part = -1;
+static int hover_box_win = -1, hover_box_part;   /* a title-bar box under the pointer */
 
 static void bar_words(ink_canvas *c, const char *text, float x, float y, float fw, float right)
 {
@@ -1401,15 +1448,17 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
     if (bar_theme) {                     /* the title and the boxes from the theme */
         themed_title(c, w, x, y, fw, is_front);
         int held = is_front ? shaded_box(w) : PART_NONE;
+        int over = is_front && !peeking && hover_box_win >= 0 && &windows[hover_box_win] == w ? hover_box_part
+                                                                                         : PART_NONE;
         const char *back = is_front ? NULL : "back";
         float cx = x + BOX_IN, zx = x + fw - BOX_IN - BOX, fx = zx - BOX_GAP - BOX, by = y + BOX_TOP;
         if (peeking)
             fx = zx;                     /* no tuck on the slid-down bar */
-        themed_piece(c, "close", held == PART_CLOSE ? "pressed" : back, cx, by, BOX, BOX);
+        themed_piece(c, "close", held == PART_CLOSE ? "pressed" : over == PART_CLOSE ? "hover" : back, cx, by, BOX, BOX);
         if (resizable(w)) {
-            themed_piece(c, "full", held == PART_FULL ? "pressed" : back, fx, by, BOX, BOX);
+            themed_piece(c, "full", held == PART_FULL ? "pressed" : over == PART_FULL ? "hover" : back, fx, by, BOX, BOX);
             if (!peeking)
-                themed_piece(c, "tuck", held == PART_TUCK ? "pressed" : back, zx, by, BOX, BOX);
+                themed_piece(c, "tuck", held == PART_TUCK ? "pressed" : over == PART_TUCK ? "hover" : back, zx, by, BOX, BOX);
         }
         return;
     }
@@ -1505,6 +1554,10 @@ static bool read_pointer_theme(const char *name, bool light)
     strlcpy(pointer_theme_read, key, sizeof(pointer_theme_read));
     ink_dispose_picture(pointer_theme);
     pointer_theme = NULL;
+    for (int i = 0; i < 6; i++) {
+        ink_dispose_picture(wait_pics[i]);
+        wait_pics[i] = NULL;
+    }
     struct gs_volume_info vol;
     if (strcasecmp(name, GS_NONE) == 0 || gs_volume(&vol) != GS_OK)
         return true;
@@ -1530,6 +1583,10 @@ static bool read_pointer_theme(const char *name, bool light)
         }
     }
     pointer_theme = pic;
+    for (int i = 0; i < 6; i++) {          /* the watch's ring in each colour */
+        given[1].colour = ink_rainbow[i];
+        wait_pics[i] = ink_open_picture_with(path, &set, why, sizeof(why));
+    }
     return true;
 }
 
@@ -1975,6 +2032,14 @@ static void paint_all(void)
 
 /* ---- Telling programs ---- */
 
+#define PING_EVERY_MS 1000
+#define BUSY_MS       2000              /* unanswered this long: the wait watch (Claude's, for Paul) */
+
+static bool program_busy(const struct window *w)
+{
+    return w->ping_at && gs_uptime() - w->ping_at >= BUSY_MS;
+}
+
 static int tell(struct window *w, u8 kind, u16 code, i32 x, i32 y, const u32 *chars, int n)
 {
     struct ws_window_events e;
@@ -1990,7 +2055,16 @@ static int tell(struct window *w, u8 kind, u16 code, i32 x, i32 y, const u32 *ch
     ev->y = y;
     for (int i = 0; i < n && i < 2; i++)
         ev->chars[ev->count++] = chars[i];
-    return gs_box_post(w->box, &e, (u32)(3 * sizeof(u32) + sizeof(struct ws_event)));
+    u64 now = gs_uptime();
+    bool ping = !w->ping_at && now - w->pong_at >= PING_EVERY_MS;
+    if (ping) {
+        e.events[1].kind = WS_PING;
+        e.count = 2;
+    }
+    int err = gs_box_post(w->box, &e, (u32)(3 * sizeof(u32) + e.count * sizeof(struct ws_event)));
+    if (ping && !err)
+        w->ping_at = now | 1;            /* never 0: that's "none out" */
+    return err;
 }
 
 static void close_menus(void);
@@ -2288,6 +2362,7 @@ static void remove_window(int i)
     if (box_pressed == i) box_pressed = -1;
     if (info_pressed == i) info_pressed = -1;
     if (hover_info_win == i) hover_info_win = -1;
+    if (hover_box_win == i) hover_box_win = -1;
     if (opening_win == i) {
         opening = closing = false;
         opening_win = -1;
@@ -4170,7 +4245,8 @@ static u32 chrome_key(const struct window *w, bool is_front)
     u32 h = 2166136261u;
 #define MIX(v) (h = (h ^ (u32)(v)) * 16777619u)
     MIX(w->w); MIX(w->h); MIX(is_front); MIX(w->alert); MIX(w->desktop_layer);
-    MIX(glow_colour); MIX(bar_theme_generation); MIX(shaded_box(w)); MIX(w->rules.step_w); MIX(w->rules.step_h); MIX(font != NULL);
+    MIX(glow_colour); MIX(bar_theme_generation); MIX(shaded_box(w));
+    MIX(hover_box_win >= 0 && &windows[hover_box_win] == w ? hover_box_part + 1 : 0); MIX(w->rules.step_w); MIX(w->rules.step_h); MIX(font != NULL);
     for (const char *t = w->title; *t; t++) MIX(*t);
     MIX(1);
     for (const char *t = w->info; *t; t++) MIX(*t);
@@ -4542,6 +4618,30 @@ static int over_info_part(i32 x, i32 y, int *which)
     return *which >= 0 ? i : -1;
 }
 
+static bool y_on_screen(void) { return at_x >= 0 && at_y >= 0; }
+
+/* The title-bar box under the pointer, on the front window, for its
+ * hover piece (none while a box is held or anything's being dragged). */
+static void update_hover_box(void)
+{
+    int part = PART_NONE, i = -1;
+    if (desktop && have_screen && y_on_screen() && box_pressed < 0 && dragging < 0 && resizing < 0 && !drag.on &&
+        open_menu < 0) {
+        i = window_at((i32)at_x, (i32)at_y, &part);
+        if (i != front || (part != PART_CLOSE && part != PART_FULL && part != PART_TUCK))
+            i = -1, part = PART_NONE;
+    }
+    if (i == hover_box_win && part == hover_box_part)
+        return;
+    if (hover_box_win >= 0 && windows[hover_box_win].used)
+        damage(windows[hover_box_win].x, windows[hover_box_win].y, frame_w(&windows[hover_box_win]),
+               title_h(&windows[hover_box_win]));
+    hover_box_win = i;
+    hover_box_part = part;
+    if (i >= 0)
+        damage(windows[i].x, windows[i].y, frame_w(&windows[i]), title_h(&windows[i]));
+}
+
 static void update_shape(void)
 {
     int part = -1, win = desktop && have_screen ? over_info_part((i32)at_x, (i32)at_y, &part) : -1;
@@ -4557,7 +4657,10 @@ static void update_shape(void)
             damage(o->x, o->y + title_h(o), frame_w(o), info_h(o));
         }
     }
-    int shape = desktop && have_screen && over_text((i32)at_x, (i32)at_y) ? SHAPE_IBEAM :
+    update_hover_box();
+    int bpart, under = desktop && have_screen && !drag.on && y_on_screen() ? window_at((i32)at_x, (i32)at_y, &bpart) : -1;
+    int shape = under >= 0 && program_busy(&windows[under]) ? SHAPE_WAIT :
+                desktop && have_screen && over_text((i32)at_x, (i32)at_y) ? SHAPE_IBEAM :
                 win >= 0 ? SHAPE_HAND : SHAPE_ARROW;
     if (shape == pointer_shape)
         return;
@@ -5148,6 +5251,17 @@ static void window_letter(const struct gs_message *m, u32 kind)
                 full_screen(&windows[i], f.on != 0);
         }
         break;
+    case WINDOWSERVER_PONG:
+        if (m->length >= sizeof(struct ws_window)) {
+            struct ws_window w;
+            memcpy(&w, m->data, sizeof(w));
+            int i = find_window(m->from_task, w.window);
+            if (i >= 0) {
+                windows[i].ping_at = 0;
+                windows[i].pong_at = gs_uptime();
+            }
+        }
+        break;
     case WINDOWSERVER_OPEN_MENUS:
     case WINDOWSERVER_CLOSE_WINDOW:
     case WINDOWSERVER_SET_TITLE:
@@ -5616,6 +5730,14 @@ int main(int argc, char **argv)
             wait = to_rest;                /* the overlay back to the bar's height */
         if (wait > FREE_RETRY_MS && frees_owed())
             wait = FREE_RETRY_MS;          /* a WS_FREE a full letterbox refused */
+        if (pointer_shape == SHAPE_WAIT && wait > WAIT_EVERY_MS)
+            wait = WAIT_EVERY_MS;          /* the wait watch's next frame */
+        for (int i = 0; i < MAX_WINDOWS; i++)  /* a program that may be about to count as busy */
+            if (windows[i].used && windows[i].ping_at) {
+                u64 due = windows[i].ping_at + BUSY_MS;
+                if (due > now && due - now < wait)
+                    wait = due - now;     /* past it, it already counts */
+            }
         u32 rang = gs_bell_wait(GS_BELL(BELL_INPUT) | GS_BELL(BELL_BOX) | GS_BELL(BELL_SCREEN) |
                                 GS_BELL(BELL_GONE), wait);
         static u64 last_minute;
@@ -5647,6 +5769,16 @@ int main(int argc, char **argv)
             send_events();
         else
             out_count = 0, moved = false;
+        if (desktop && have_screen && lend == LEND_NONE) {
+            static u64 last_wait_frame;
+            int was = pointer_shape;
+            update_shape();              /* a program now busy, or answering again */
+            if (pointer_shape == SHAPE_WAIT && was == SHAPE_WAIT && pointer_shown &&
+                now - last_wait_frame >= WAIT_EVERY_MS) {
+                last_wait_frame = now;
+                make_pointer();          /* the watch's hands and ring move on */
+            }
+        }
 
         /* Letters: a system program asking to borrow the screen. */
         if (rang & GS_BELL(BELL_BOX)) {

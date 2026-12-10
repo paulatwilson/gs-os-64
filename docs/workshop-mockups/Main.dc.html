@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workshop A · Studio</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#7cc4ff}a:hover{color:#b5ddff}
+.mono{font-family:'JetBrains Mono',monospace}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;box-sizing:border-box;background:#0d1018;font-family:Inter,sans-serif;color:#d7dbe6;display:flex;flex-direction:column;font-size:13px">
+  <!-- title bar -->
+  <div style="height:38px;display:flex;align-items:center;gap:14px;padding:0 14px;background:#141824;border-bottom:1px solid #232a3a">
+    <div style="display:flex;gap:7px"><span style="width:12px;height:12px;border-radius:6px;background:#ff5f57"></span><span style="width:12px;height:12px;border-radius:6px;background:#febc2e"></span><span style="width:12px;height:12px;border-radius:6px;background:#28c840"></span></div>
+    <div style="display:flex;gap:4px;height:6px;width:60px;border-radius:3px;overflow:hidden"><span style="flex:1;background:#5fbf4a"></span><span style="flex:1;background:#f6c33a"></span><span style="flex:1;background:#f48a2c"></span><span style="flex:1;background:#e0463f"></span><span style="flex:1;background:#9a4ec0"></span><span style="flex:1;background:#3a8fdc"></span></div>
+    <div style="font-weight:600">Tinker Workshop</div>
+    <div style="color:#7d8599">Greeter — Main Window</div>
+    <div style="flex:1"></div>
+    <button style="height:26px;padding:0 12px;border-radius:7px;border:1px solid #2c3446;background:#1b2130;color:#d7dbe6;font:inherit">Debug</button>
+    <button style="height:26px;padding:0 14px;border-radius:7px;border:0;background:{{accent}};color:#06121f;font:inherit;font-weight:700">▶ Run</button>
+  </div>
+  <div style="flex:1;display:flex;min-height:0">
+    <!-- activity bar -->
+    <div style="width:52px;background:#10141e;border-right:1px solid #1f2533;display:flex;flex-direction:column;align-items:center;gap:18px;padding-top:16px">
+      <sc-for list="{{acts}}" as="a" hint-placeholder-count="5"><div style="width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:{{a.bg}};color:{{a.fg}};font-size:15px">{{a.g}}</div></sc-for>
+    </div>
+    <!-- explorer + toolbox -->
+    <div style="width:220px;background:#121722;border-right:1px solid #1f2533;display:flex;flex-direction:column">
+      <div style="padding:12px 14px 6px;font-size:11px;letter-spacing:.08em;color:#8a93a8;font-weight:600">PROJECT</div>
+      <sc-for list="{{files}}" as="f" hint-placeholder-count="5"><div style="padding:5px 14px 5px {{f.pad}};display:flex;gap:8px;background:{{f.bg}};color:{{f.fg}}"><span style="color:{{f.ic}}">{{f.i}}</span>{{f.n}}</div></sc-for>
+      <div style="padding:18px 14px 8px;font-size:11px;letter-spacing:.08em;color:#8a93a8;font-weight:600">PARTS</div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 12px">
+        <sc-for list="{{parts}}" as="p" hint-placeholder-count="9"><div style="height:54px;border-radius:9px;background:#181e2b;border:1px solid #242c3d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px;color:#a8b0c2"><span style="font-size:16px;color:{{p.c}}">{{p.g}}</span>{{p.n}}</div></sc-for>
+      </div>
+    </div>
+    <!-- centre -->
+    <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+      <div style="height:34px;display:flex;background:#121722;border-bottom:1px solid #1f2533">
+        <div style="padding:0 16px;display:flex;align-items:center;background:#0d1018;border-top:2px solid {{accent}};color:#fff">Main Window · Design</div>
+        <div style="padding:0 16px;display:flex;align-items:center;color:#7d8599">Main.tnkr</div>
+      </div>
+      <!-- designer -->
+      <div style="flex:1;position:relative;background-color:#0d1018;background-image:radial-gradient(#1e2433 1px,transparent 1px);background-size:16px 16px">
+        <div style="position:absolute;left:90px;top:40px;width:440px;height:290px;border-radius:12px;background:#e9ebf0;box-shadow:0 20px 50px rgba(0,0,0,.5);overflow:hidden;color:#1d2230">
+          <div style="height:28px;background:linear-gradient(#f6f7f9,#dfe2e8);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;border-bottom:1px solid #c6cad3">Greeter</div>
+          <div style="padding:24px;display:flex;flex-direction:column;gap:14px">
+            <div style="font-size:20px;font-weight:700">Welcome to your app</div>
+            <div style="display:flex;flex-direction:column;gap:5px"><span style="font-size:11px;color:#525a6b">Your name</span><div style="height:30px;border-radius:7px;background:#fff;border:1px solid #c3c8d2"></div></div>
+            <div style="position:relative;align-self:flex-start"><div style="height:32px;padding:0 20px;border-radius:8px;background:#3a8fdc;color:#fff;display:flex;align-items:center;font-weight:600;outline:2px solid {{accent}};outline-offset:3px">Say hello</div>
+              <span style="position:absolute;left:-7px;top:-7px;width:7px;height:7px;background:{{accent}}"></span><span style="position:absolute;right:-7px;bottom:-7px;width:7px;height:7px;background:{{accent}}"></span>
+              <span style="position:absolute;left:0;top:-30px;background:{{accent}};color:#06121f;font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;white-space:nowrap">greet · Button</span></div>
+          </div>
+        </div>
+      </div>
+      <!-- code dock -->
+      <div style="height:230px;background:#0f131c;border-top:1px solid #1f2533;display:flex;flex-direction:column">
+        <div style="height:30px;display:flex;align-items:center;gap:18px;padding:0 14px;font-size:11px;letter-spacing:.06em;color:#8a93a8;border-bottom:1px solid #1a2030"><span style="color:#fff;font-weight:600">CODE · greet.onClick</span><span>OUTPUT</span><span>PROBLEMS</span></div>
+        <div class="mono" style="padding:10px 0;font-size:12.5px;line-height:21px;white-space:pre">
+<sc-for list="{{code}}" as="l" hint-placeholder-count="7"><div style="display:flex"><span style="width:44px;text-align:right;padding-right:14px;color:#4a5266">{{l.n}}</span><span style="color:{{l.c}}">{{l.t}}</span></div></sc-for>
+        </div>
+      </div>
+    </div>
+    <!-- inspector -->
+    <div style="width:260px;background:#121722;border-left:1px solid #1f2533;display:flex;flex-direction:column">
+      <div style="padding:14px;border-bottom:1px solid #1f2533"><div style="font-size:11px;color:#8a93a8;letter-spacing:.08em;font-weight:600">INSPECTOR</div><div style="margin-top:6px;font-size:15px;font-weight:600">greet <span style="color:#7d8599;font-weight:400">Button</span></div></div>
+      <sc-for list="{{props}}" as="p" hint-placeholder-count="7"><div style="display:flex;align-items:center;padding:7px 14px;gap:10px"><span style="width:80px;color:#8a93a8">{{p.k}}</span><span style="flex:1;height:26px;border-radius:6px;background:#181e2b;border:1px solid #242c3d;display:flex;align-items:center;padding:0 8px;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:{{p.sw}}"></span>{{p.v}}</span></div></sc-for>
+      <div style="padding:16px 14px 6px;font-size:11px;color:#8a93a8;letter-spacing:.08em;font-weight:600">EVENTS</div>
+      <div style="margin:0 14px;padding:8px 10px;border-radius:7px;background:#16243a;border:1px solid {{accent}};display:flex;justify-content:space-between"><span>onClick</span><span style="color:{{accent}}">greetClicked →</span></div>
+      <div style="margin:6px 14px;padding:8px 10px;border-radius:7px;background:#181e2b;color:#7d8599">onHover <span style="float:right">+ add</span></div>
+    </div>
+  </div>
+  <div style="height:24px;background:{{accent}};color:#06121f;display:flex;align-items:center;gap:20px;padding:0 12px;font-size:11px;font-weight:600"><span>● Ready</span><span>Tinker 0.9</span><span style="flex:1"></span><span>Ln 3, Col 18</span><span>GS/OS 64</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#5cc8ff","options":["#5cc8ff","#f6c33a","#5fbf4a","#c58cff"]},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+const accent = this.props.accent ?? '#5cc8ff';
+const kw='#c58cff', fn='#5cc8ff', st='#9be38a', tx='#d7dbe6', cm='#5f6a80';
+return {
+accent,
+acts:[{g:'▦',bg:'#1c2538',fg:accent},{g:'⌕',bg:'transparent',fg:'#6f788c'},{g:'⑂',bg:'transparent',fg:'#6f788c'},{g:'▶',bg:'transparent',fg:'#6f788c'},{g:'⚙',bg:'transparent',fg:'#6f788c'}],
+files:[{n:'Greeter',i:'▾',pad:'14px',bg:'transparent',fg:'#d7dbe6',ic:'#6f788c'},{n:'Main Window',i:'▣',pad:'28px',bg:'#1c2538',fg:'#fff',ic:accent},{n:'About Box',i:'▣',pad:'28px',bg:'transparent',fg:'#a8b0c2',ic:'#6f788c'},{n:'Main.tnkr',i:'{ }',pad:'28px',bg:'transparent',fg:'#a8b0c2',ic:'#f6c33a'},{n:'Icon.svg',i:'◆',pad:'28px',bg:'transparent',fg:'#a8b0c2',ic:'#f48a2c'}],
+parts:[{g:'Aa',n:'Label',c:'#5fbf4a'},{g:'▭',n:'Button',c:'#f6c33a'},{g:'▤',n:'Field',c:'#f48a2c'},{g:'☑',n:'Check',c:'#e0463f'},{g:'◉',n:'Choice',c:'#9a4ec0'},{g:'▦',n:'List',c:'#3a8fdc'},{g:'◩',n:'Image',c:'#5fbf4a'},{g:'⬚',n:'Panel',c:'#f6c33a'},{g:'✎',n:'Canvas',c:'#f48a2c'}],
+code:[{n:1,t:'// When greet is clicked',c:cm},{n:2,t:'onClick(greet, () => {',c:kw},{n:3,t:'    let who = nameField.text;',c:tx},{n:4,t:'    title.text = "Hello, " + who + "!";',c:st},{n:5,t:'    redraw(win);',c:fn},{n:6,t:'});',c:kw}],
+props:[{k:'Caption',v:'Say hello',sw:'transparent'},{k:'Left',v:'24',sw:'transparent'},{k:'Top',v:'150',sw:'transparent'},{k:'Width',v:'118',sw:'transparent'},{k:'Colour',v:'Blue',sw:'#3a8fdc'},{k:'Font',v:'Ada.64 · 13',sw:'transparent'},{k:'Enabled',v:'Yes',sw:'#5fbf4a'}]
+};
+}
+}
+</script>
+</body>
+</html>

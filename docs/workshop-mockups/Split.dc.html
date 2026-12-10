@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workshop C · Split</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#b9a4ff}a:hover{color:#d8ccff}
+.mono{font-family:'JetBrains Mono',monospace}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;background:#16132a;font-family:Inter,sans-serif;color:#e4e0f5;font-size:13px;display:flex;flex-direction:column">
+  <div style="height:44px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid #2a2548">
+    <div style="width:22px;height:22px;border-radius:7px;background:conic-gradient(#5fbf4a,#f6c33a,#f48a2c,#e0463f,#9a4ec0,#3a8fdc,#5fbf4a)"></div>
+    <span style="font-weight:700">Workshop</span>
+    <div style="margin-left:18px;display:flex;gap:4px">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><div style="padding:6px 12px;border-radius:8px;background:{{t.bg}};color:{{t.fg}}">{{t.n}}</div></sc-for>
+    </div>
+    <div style="flex:1"></div>
+    <div style="height:28px;width:300px;border-radius:8px;background:#211c3d;border:1px solid #2f2950;display:flex;align-items:center;padding:0 10px;color:#8b84ad">⌕  Search or type a command   <span style="margin-left:auto;font-size:11px">⌘K</span></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0">
+    <!-- code -->
+    <div style="flex:1;display:flex;flex-direction:column;min-width:0;border-right:1px solid #2a2548">
+      <div class="mono" style="flex:1;padding:18px 0;font-size:13px;line-height:23px;white-space:pre"><sc-for list="{{code}}" as="l" hint-placeholder-count="20"><div style="display:flex;background:{{l.bg}}"><span style="width:48px;text-align:right;padding-right:18px;color:#4d4675">{{l.n}}</span><span style="color:{{l.c}}">{{l.t}}</span><span style="margin-left:18px;color:#7a72a3;font-family:Inter;font-size:11px">{{l.h}}</span></div></sc-for></div>
+      <div style="height:150px;border-top:1px solid #2a2548;background:#120f22;display:flex;flex-direction:column">
+        <div style="height:30px;display:flex;align-items:center;gap:16px;padding:0 16px;font-size:11px;color:#8b84ad;letter-spacing:.06em"><span style="color:#fff;font-weight:600">CONSOLE</span><span>PROBLEMS 0</span><span style="flex:1"></span><span>Clear</span></div>
+        <div class="mono" style="padding:4px 16px;font-size:12px;line-height:21px;color:#b8b0d8"><div><span style="color:#5fbf4a">✓</span> Built Counter in 42 ms</div><div><span style="color:#8b84ad">›</span> count = 3</div><div><span style="color:#8b84ad">›</span> count = 4</div></div>
+      </div>
+    </div>
+    <!-- live preview -->
+    <div style="width:520px;display:flex;flex-direction:column;background:#1c1835">
+      <div style="height:40px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid #2a2548">
+        <span style="width:8px;height:8px;border-radius:4px;background:#5fbf4a;box-shadow:0 0 8px #5fbf4a"></span><span style="font-weight:600">Live</span><span style="color:#8b84ad">updates as you type</span>
+        <span style="flex:1"></span>
+        <div style="display:flex;background:#16132a;border-radius:7px;padding:2px"><span style="padding:4px 10px;border-radius:5px;background:#2f2950">Run</span><span style="padding:4px 10px;color:#8b84ad">Design</span></div>
+      </div>
+      <div style="flex:1;display:flex;align-items:center;justify-content:center;background-image:radial-gradient(circle at 50% 40%,#2a2450,#1c1835 70%)">
+        <div style="width:340px;border-radius:14px;background:#f4f2fb;color:#211c3d;box-shadow:0 30px 70px rgba(0,0,0,.55);overflow:hidden">
+          <div style="height:30px;background:#e7e3f3;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px">Counter</div>
+          <div style="padding:28px;display:flex;flex-direction:column;align-items:center;gap:18px">
+            <div style="font-size:64px;font-weight:700;line-height:1;outline:2px solid {{accent}};outline-offset:8px;border-radius:4px">4</div>
+            <div style="display:flex;gap:10px"><span style="padding:9px 18px;border-radius:9px;background:#e1dcf2;font-weight:600">− Less</span><span style="padding:9px 18px;border-radius:9px;background:{{accent}};color:#fff;font-weight:600">+ More</span></div>
+          </div>
+        </div>
+      </div>
+      <div style="padding:14px 16px;border-top:1px solid #2a2548;display:flex;gap:10px;align-items:center">
+        <span style="color:#8b84ad">Picked</span><span class="mono" style="padding:3px 8px;border-radius:6px;background:#2f2950;color:{{accent}}">total</span><span style="color:#8b84ad">→ line 9</span><span style="flex:1"></span><span style="color:#8b84ad">Click anything to jump to its code</span>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#8d6bff","options":["#8d6bff","#3a8fdc","#e0463f","#5fbf4a"]},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+const accent = this.props.accent ?? '#8d6bff';
+const kw='#c79bff', fn='#7cc4ff', st='#9be38a', tx='#e4e0f5', cm='#6a6394', nu='#f6c33a';
+const L=(n,t,c,h,bg)=>({n,t,c,h:h||'',bg:bg||'transparent'});
+return {
+accent,
+tabs:[{n:'Counter.tnkr',bg:'#2a2548',fg:'#fff'},{n:'Styles.tnkl',bg:'transparent',fg:'#8b84ad'},{n:'Icon.svg',bg:'transparent',fg:'#8b84ad'}],
+code:[L(1,'import { newWindowAt, onClick, redraw, run } from "Toolbox";',kw),L(2,'import { text, roundRect } from "Ink";',kw),L(3,'',tx),L(4,'// A tiny counter.',cm),L(5,'let win = newWindowAt("Counter", 340, 220);',tx),L(6,'let count = 4;',nu),L(7,'',tx),L(8,'let less = button(win, "− Less");',tx),L(9,'let more = button(win, "+ More");',tx,'',),L(10,'let total = bigLabel(win, count);',tx,'◂ picked in Live','#2a2450'),L(11,'',tx),L(12,'onClick(more, () => {',fn),L(13,'    count = count + 1;',tx),L(14,'    total.text = count;',st),L(15,'});',fn),L(16,'',tx),L(17,'run();',kw)]
+};
+}
+}
+</script>
+</body>
+</html>

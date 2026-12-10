@@ -102,7 +102,7 @@ A pointer theme is its own SVG file, like a title bar theme.
 
 ### Built (10 Dec 2026)
 
-The window server draws the arrow, I-beam and hand from the person's pointer theme (Soft first; desktop-spec.md, "Pointers from a theme"). The wait pointer's pieces are needed and checked, but nothing shows it yet.
+The window server draws the arrow, I-beam and hand from the person's pointer theme (Soft first; desktop-spec.md, "Pointers from a theme"). The wait watch shows over a window whose program hasn't answered for 2 seconds (desktop-spec.md, "The wait pointer"). Title bar boxes use `hover` on the front window.
 
 ### The wait pointer
 
