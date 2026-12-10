@@ -4,7 +4,6 @@
 
 Paul's choices. The pictures are in `appearance-designs.html` in this folder. The live canvas: https://claude.ai/artifact/EcLP5oKK2oXNLmtMPYf8EU (boards A to H). Each person picks their style in System Settings > Appearance. Not built yet.
 
-The same section is in `docs/design-notes.md` in the project folder on the Mac, under "Appearance styles".
 
 ## Title bars
 
@@ -29,6 +28,7 @@ Six styles, for buttons, tick boxes, radio buttons, fields, sliders, bars and sw
 - Each style has one accent, from the six rainbow colours
 - The pairings in the pictures (Phosphor with Bare, Keycap and Console with Keys, Needle and Instrument with Soft, Pinstripe with Retro) are only examples
 - Suggestion, not decided: the Toolbox draws every control through one theme table; build two styles first and add the rest once the table has proved itself
+- The analogue parts are looks for today's controls (a meter is a progress bar, a switch a tick box, a turn selector a radio); knobs, faders and dials wait for the slider. Format in `docs/theme-format-spec.md`
 
 ## Pointers
 

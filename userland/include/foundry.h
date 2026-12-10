@@ -100,8 +100,11 @@ int  foundry_frame_done(void);
  *     foundry_draw_kept(&k, &where, 1.0f);                in a frame, as often as you like
  *
  * The dots start clear (0x00000000), so they come out premultiplied.
- * They can't be taken out one at a time: foundry_forget_kept lets them
- * all go (at a new zoom, say) and their room is used again.
+ * foundry_drop_kept lets one go: once every picture on its sheet has
+ * gone, the sheet's room is used again (room isn't reused piece by
+ * piece, so a sheet holding one long-kept picture stays as full as it
+ * got). foundry_forget_kept lets them all go at once (at a new zoom,
+ * say); after it, drop none of the old ones.
  *
  * Room: at most 16 sheets of 1024 by 1024 dots (4 MB each) a program,
  * never given back, only reused after foundry_forget_kept. NULL from
@@ -119,6 +122,7 @@ int  foundry_kept_done(const foundry_kept *k);
 void foundry_draw_kept(const foundry_kept *k, const struct gs_rect *to, float opacity);
 void foundry_draw_kept_turned(const foundry_kept *k, const struct gs_rect *to, float opacity,
                              float turn);
+void foundry_drop_kept(const foundry_kept *k);
 void foundry_forget_kept(void);
 
 /* ---- Ink on the GPU (GPU step 7, docs/gpu-spec.md) ----

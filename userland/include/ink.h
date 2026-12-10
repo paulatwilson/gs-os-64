@@ -194,6 +194,17 @@ bool ink_blur(u32 *dots, int width, int height, int row, float sx, float sy);
  * (x, y) (in dots, not points), over what's there. Works on a GPU canvas
  * too (Ink's engine). */
 void ink_draw_dots(ink_canvas *c, int x, int y, const u32 *dots, int width, int height, int row);
+/* The same block stretched to fill the box at (x, y), w by h (points,
+ * as other shapes), turned `turn` radians clockwise round the box's
+ * middle (as foundry_picture_turned turns), `opacity` (0 to 1) more
+ * see-through still. smooth: neighbouring dots blended, for smooth
+ * stretching and smooth turned edges; false: each dot kept square and
+ * sharp, for pixel art. So a picture drawn once (a sprite) can be drawn
+ * again anywhere, as Foundry draws kept pictures, without the GPU.
+ * Works on a GPU canvas too. Marks the canvas out of memory if it
+ * couldn't. */
+void ink_draw_dots_turned(ink_canvas *c, const u32 *dots, int width, int height, int row, float x, float y,
+                          float w, float h, float opacity, float turn, bool smooth);
 
 /* ---- Text ----
  * Fonts are standard TrueType files (our own is Ada.64, in System/Fonts).

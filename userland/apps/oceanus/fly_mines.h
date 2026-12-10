@@ -6,7 +6,7 @@
  * chamber at the foot of each shaft; rails, and ice carts rolling along
  * them.
  *
- * How (my choices, docs/gpu-handover.md):
+ * How (my choices, docs/gpu-spec.md, "Build record"):
  * - The plan (fm_plan): each mine's chamber is FS_MINE_DEPTH below its
  *   pad. Mines are joined by the shortest tree that links them all, plus
  *   a short extra link where one is close, so there are loops. Each link

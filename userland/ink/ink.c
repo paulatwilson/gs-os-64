@@ -1184,3 +1184,79 @@ void ink_draw_dots(ink_canvas *c, int x, int y, const u32 *dots, int width, int 
     }
     mark_changed(c, x0, y0, x1, y1);
 }
+
+/* Dot (x, y) of a block, or clear off its edges. */
+static inline u32 dot_or_clear(const u32 *dots, int width, int height, int row, int x, int y)
+{
+    return x < 0 || y < 0 || x >= width || y >= height ? 0 : dots[(u64)y * row + x];
+}
+
+/* The block's colour at (sx, sy), in its dots: the dot it falls in
+ * (sharp), or the four round it blended by how near each is (smooth), so
+ * a stretched or turned edge fades over a dot rather than stepping. */
+static u32 dot_at(const u32 *dots, int width, int height, int row, float sx, float sy, bool smooth)
+{
+    if (!smooth)
+        return dot_or_clear(dots, width, height, row, (int)floorf(sx), (int)floorf(sy));
+    float fx = sx - 0.5f, fy = sy - 0.5f;
+    int x = (int)floorf(fx), y = (int)floorf(fy);
+    float ax = fx - (float)x, ay = fy - (float)y;
+    u32 d00 = dot_or_clear(dots, width, height, row, x, y), d10 = dot_or_clear(dots, width, height, row, x + 1, y);
+    u32 d01 = dot_or_clear(dots, width, height, row, x, y + 1), d11 = dot_or_clear(dots, width, height, row, x + 1, y + 1);
+    u32 out = 0;
+    for (int k = 0; k < 32; k += 8) {
+        float top = (float)(d00 >> k & 0xff) * (1 - ax) + (float)(d10 >> k & 0xff) * ax;
+        float bottom = (float)(d01 >> k & 0xff) * (1 - ax) + (float)(d11 >> k & 0xff) * ax;
+        out |= (u32)(top * (1 - ay) + bottom * ay + 0.5f) << k;
+    }
+    return out;
+}
+
+void ink_draw_dots_turned(ink_canvas *c, const u32 *dots, int width, int height, int row, float x, float y,
+                          float w, float h, float opacity, float turn, bool smooth)
+{
+    if (opacity > 1)
+        opacity = 1;
+    if (!dots || width <= 0 || height <= 0 || !(w > 0) || !(h > 0) || !(opacity > 0))
+        return;
+    float k = ink_dots(c);
+    float hw = w * k / 2, hh = h * k / 2, cx = x * k + hw, cy = y * k + hh;
+    float cs = cosf(turn), sn = sinf(turn);
+    /* The turned box's reach from its middle, in dots: its x side is
+     * (cos, sin), its y side (-sin, cos), as Foundry turns pictures. */
+    float rx = fabsf(cs) * hw + fabsf(sn) * hh, ry = fabsf(sn) * hw + fabsf(cs) * hh;
+    int x0 = (int)floorf(cx - rx), y0 = (int)floorf(cy - ry);
+    int x1 = (int)ceilf(cx + rx), y1 = (int)ceilf(cy + ry);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > c->width) x1 = c->width;
+    if (y1 > c->height) y1 = c->height;
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    int bw = x1 - x0, bh = y1 - y0;
+    u32 *block = malloc((usize)bw * (usize)bh * sizeof(*block));
+    if (!block) {
+        c->out_of_memory = true;
+        return;
+    }
+    /* Each dot's middle, turned back into the box, then into the block. */
+    float to_x = (float)width / (2 * hw), to_y = (float)height / (2 * hh);
+    u32 a = (u32)(opacity * 256 + 0.5f);       /* 0 to 256 */
+    for (int j = 0; j < bh; j++) {
+        float dy = (float)(y0 + j) + 0.5f - cy;
+        for (int i = 0; i < bw; i++) {
+            float dx = (float)(x0 + i) + 0.5f - cx;
+            float u = dx * cs + dy * sn + hw, v = -dx * sn + dy * cs + hh;
+            u32 d = dot_at(dots, width, height, row, u * to_x, v * to_y, smooth);
+            if (a < 256) {
+                u32 out = 0;
+                for (int s = 0; s < 32; s += 8)
+                    out |= ((d >> s & 0xff) * a >> 8) << s;
+                d = out;
+            }
+            block[(usize)j * (usize)bw + (usize)i] = d;
+        }
+    }
+    ink_draw_dots(c, x0, y0, block, bw, bh, bw);
+    free(block);
+}

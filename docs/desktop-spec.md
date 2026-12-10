@@ -1797,7 +1797,7 @@ Asked one at a time, before the stage that needs them.
 ## Not doing (for now)
 
 - **3D graphics.** Parked; see above.
-- The QEMU test of safe saving (in `handover.md`) stays open until Paul asks.
+- The QEMU test of safe saving (in `testing.md`) stays open until Paul asks.
 
 ## Desktop pictures and screen savers (7 Dec 2026, built)
 

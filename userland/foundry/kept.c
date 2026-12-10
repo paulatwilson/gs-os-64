@@ -7,10 +7,12 @@
  *
  * Packing is by shelves: a sheet is filled left to right along a shelf
  * as tall as its first picture; a picture that doesn't fit starts a new
- * shelf under it. Nothing is taken out one at a time: a game that needs
- * new sizes (a new zoom) forgets them all and keeps them again. A dot of
- * clear room is left round each picture, so smooth stretching never
- * borrows a neighbour's dots. */
+ * shelf under it. A sheet counts its pictures: once the last is let go
+ * (foundry_drop_kept), all its room is used again. A game that needs new
+ * sizes (a new zoom) can forget them all at once and keep them again. A
+ * dot of clear room is left round each picture, so smooth stretching
+ * never borrows a neighbour's dots. Room is cleared as it's handed out,
+ * so a picture's dots start clear however the room was used before. */
 
 #include "foundry.h"
 
@@ -23,6 +25,7 @@ static struct sheet {
     u32 *dots;
     u32 width, height;
     u32 shelf_y, shelf_h, x;             /* the shelf being filled, and how far along */
+    u32 pictures;                        /* kept in it and not let go */
 } sheets[SHEETS_MAX];
 static int nsheets;
 
@@ -39,7 +42,7 @@ static bool new_sheet(u32 width, u32 height)
         gs_share_drop(info.number);
         return false;
     }
-    sheets[nsheets++] = (struct sheet){ info.number, pic, (u32 *)info.address, width, height, 0, 0, 0 };
+    sheets[nsheets++] = (struct sheet){ info.number, pic, (u32 *)info.address, width, height, 0, 0, 0, 0 };
     return true;
 }
 
@@ -82,11 +85,28 @@ u32 *foundry_keep(u32 width, u32 height, foundry_kept *k, u32 *row)
         if (!fit(s, w, h, &x, &y))
             return NULL;
     }
+    for (u32 j = 0; j < h; j++)          /* clear, with its ring */
+        memset(s->dots + (usize)(y + j) * s->width + x, 0, (usize)w * 4);
+    s->pictures++;
     k->sheet = s->pic;
     k->at = (struct gs_rect){ x + GAP, y + GAP, width, height };
     if (row)
         *row = s->width;
     return s->dots + (usize)k->at.y * s->width + k->at.x;
+}
+
+void foundry_drop_kept(const foundry_kept *k)
+{
+    if (!k || k->sheet <= 0)
+        return;
+    for (int i = 0; i < nsheets; i++) {
+        struct sheet *s = &sheets[i];
+        if (s->pic == k->sheet && s->pictures > 0) {
+            if (--s->pictures == 0)
+                s->shelf_y = s->shelf_h = s->x = 0;   /* all its room, for the next */
+            return;
+        }
+    }
 }
 
 int foundry_kept_done(const foundry_kept *k)
@@ -115,10 +135,10 @@ void foundry_draw_kept_turned(const foundry_kept *k, const struct gs_rect *to, f
 
 void foundry_forget_kept(void)
 {
-    /* The sheets stay, cleared, for the next pictures: no new shares. */
+    /* The sheets stay for the next pictures: no new shares. Their room
+     * is cleared as foundry_keep hands it out. */
     for (int i = 0; i < nsheets; i++) {
         struct sheet *s = &sheets[i];
-        memset(s->dots, 0, (usize)s->width * s->height * 4);
-        s->shelf_y = s->shelf_h = s->x = 0;
+        s->shelf_y = s->shelf_h = s->x = s->pictures = 0;
     }
 }

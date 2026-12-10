@@ -1,0 +1,97 @@
+// Milestone 3, Foundry step 2: sprites, drawn once with Ink, then drawn
+// often: moved, stretched, turned and see-through. The same picture by
+// the GPU (onGpuPaint) and by Ink (onPaint). Not run by make test-tinker
+// (it waits for the person): try it in GS/OS with open Sprites.tnkr.
+import { newWindowAt, onPaint, onGpuPaint, onFrame, redraw, run } from "Toolbox";
+import { Canvas, rect, circle, text, newPath, moveTo, lineTo, close, fillPath, blurred } from "Ink";
+import { newSprite, drawSprite } from "Foundry";
+
+let win = newWindowAt("Sprites", 480, 300);
+let turn = 0.0;
+
+// A ship: a path and a window, drawn once.
+let ship = try newSprite(win, 40, 40, (c) => {
+    let hull = newPath();
+    moveTo(hull, 20, 2);
+    lineTo(hull, 36, 36);
+    lineTo(hull, 20, 28);
+    lineTo(hull, 4, 36);
+    close(hull);
+    fillPath(c, hull, 0xFFE0E0F0);
+    circle(c, 20, 18, 5, 0xFF2080C0);
+});
+
+// An invader, 8 by 8 dots of pixel art, a point each.
+let rows = ["00100100", "00011000", "00111100", "01011010", "11111111", "10111101", "10100101", "00011000"];
+let invader = try newSprite(win, 8, 8, (c) => {
+    for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+            if (rows[y][x] == "1") {
+                rect(c, x, y, 1, 1, 0xFF40C060);
+            }
+        }
+    }
+});
+
+// A glow, blurred as it's drawn, so the blur is worked out only once.
+let glow = try newSprite(win, 60, 60, (c) => {
+    return blurred(c, 8, 8, (b) => {
+        circle(b, 30, 30, 12, 0xFFF0C040);
+    });
+});
+
+// The one picture, drawn by whichever painter runs.
+function scene(canvas: Canvas, width: float, height: float, by: string): error {
+    rect(canvas, 0, 0, width, height, 0xFF101828);
+    drawSprite(canvas, glow, 10, 10, 60, 60, 1, 0, true);
+    drawSprite(canvas, ship, 20, 80, 40, 40, 1, 0, true);
+    drawSprite(canvas, ship, 80, 80, 40, 40, 1, turn, true);
+    drawSprite(canvas, ship, 140, 80, 40, 40, 1, turn, false);
+    drawSprite(canvas, ship, 200, 70, 60, 60, 0.5, -turn, true);
+    drawSprite(canvas, invader, 20, 150, 64, 64, 1, 0, false);
+    drawSprite(canvas, invader, 100, 150, 64, 64, 1, 0, true);
+    drawSprite(canvas, invader, 200, 150, 64, 64, 1, 45, false);
+    drawSprite(canvas, ship, 300, 60, 160, 40, 1, 0, true);
+    drawSprite(canvas, ship, -20, height - 30, 40, 40, 1, 90, true);
+    text(canvas, 300, 140, `Drawn by ${by}`, "Ada.64", 16, 0xFFFFFFFF);
+}
+
+onPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height, "Ink");
+});
+let onGpu = onGpuPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height, "the GPU");
+});
+onFrame(win, (time) => {
+    turn = time * 0.09;                // a turn every 4 seconds
+    redraw(win);
+});
+
+// No leaks: a small second window, whose first paint makes 300,000
+// sprites, each drawn by an arrow seeing a new 10 KB string, each drawn
+// on the window (by the GPU, when it draws it) and dropped.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+let small = newWindowAt("Churn", 120, 60);
+let rounds = 0;
+function churn(canvas: Canvas): error {
+    for (; rounds < 300000; rounds++) {
+        let words = chunk + `${rounds % 10}`;
+        let s = try newSprite(small, 40, 40, (c) => {
+            rect(c, 0, 0, words.bytes / 250, 40, 0xFF2080C0);
+        });
+        drawSprite(canvas, s, 10 + rounds % 60, 10, 40, 40, 1, rounds % 360, true);
+    }
+    text(canvas, 4, 56, `${rounds} sprites`, "Ada.64", 12, 0xFFFFFFFF);
+}
+onPaint(small, (canvas, width, height) => {
+    return churn(canvas);
+});
+let smallOnGpu = onGpuPaint(small, (canvas, width, height) => {
+    return churn(canvas);
+});
+
+run();
+print("Closed.");

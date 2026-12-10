@@ -436,6 +436,7 @@ struct window {
     char program[24];
     char dock_name[64];
     ink_picture *dock_icon;
+    ink_picture *dock_card_icon;
     u8 app_id[16];
     char keep[64];                       /* its name in Windows.ini: the program's, or "program: key" */
     i32  x, y;                           /* the frame's top left, in dots */
@@ -1216,8 +1217,10 @@ static bool peeking;                     /* drawing a full-screen window's slid-
 #define DOCK_MS 260
 static bool closing;
 static bool opening;                     /* the other way: growing, its window hidden till done */
+static bool opening_from_dock;
 static int opening_win = -1;
 static i32 closing_x, closing_y, closing_w, closing_h;
+static i32 opening_x, opening_y, opening_w, opening_h;
 static u64 closing_at;
 static bool hidden_opening(int i);
 
@@ -1752,12 +1755,14 @@ static void close_menus(void);
  * WS_FRONT says so, so the program can tell a late one from the person's
  * choice. */
 static bool front_asked;
+static void remember(const struct window *w);
 
 static void set_front(int i)
 {
     if (i >= 0 && windows[i].minimized) {
         windows[i].minimized = false;
         windows[i].minimizing = false;
+        remember(&windows[i]);
         damage(0, 0, (i32)screen.width, (i32)screen.height);
     }
     if (front == i) {
@@ -1828,9 +1833,10 @@ static i32 number(const char *t)
 
 /* A program's line in Windows.ini: its place in points, then its size
  * in steps if it has one (`*steps_w` -1 if not). */
-static bool remembered(const char *program, i32 *x, i32 *y, i32 *steps_w, i32 *steps_h)
+static bool remembered(const char *program, i32 *x, i32 *y, i32 *steps_w, i32 *steps_h,
+                       bool *minimized)
 {
-    char path[260], value[64];
+    char path[260], value[96];
     window_settings_path(path, sizeof(path));
     gs_settings *s = gs_settings_open_file(path);
     if (!s)
@@ -1839,9 +1845,9 @@ static bool remembered(const char *program, i32 *x, i32 *y, i32 *steps_w, i32 *s
     gs_settings_close(s);
     if (!ok)
         return false;
-    i32 n[4];
+    i32 n[5];
     int count = 0;
-    for (char *t = value; t && count < 4; t = strchr(t, ',')) {
+    for (char *t = value; t && count < 5; t = strchr(t, ',')) {
         if (*t == ',')
             t++;
         n[count++] = number(t);
@@ -1850,14 +1856,15 @@ static bool remembered(const char *program, i32 *x, i32 *y, i32 *steps_w, i32 *s
         return false;
     *x = n[0];
     *y = n[1];
-    *steps_w = count == 4 && n[2] >= 0 ? n[2] : -1;
-    *steps_h = count == 4 && n[3] >= 0 ? n[3] : -1;
+    *steps_w = (count == 4 || count == 5) && n[2] >= 0 ? n[2] : -1;
+    *steps_h = (count == 4 || count == 5) && n[3] >= 0 ? n[3] : -1;
+    if (minimized) *minimized = (count == 3 && n[2] == 1) || (count == 5 && n[4] == 1);
     return true;
 }
 
 static void remember(const struct window *w)
 {
-    char path[260], value[64];
+    char path[260], value[96];
     window_settings_path(path, sizeof(path));
     struct gs_file_info info;
     bool existed = gs_info(path, &info) == GS_OK;
@@ -1873,10 +1880,12 @@ static void remember(const struct window *w)
     if (resizable(w)) {
         const struct ws_size_rules *r = &w->rules;
         i32 pw = (i32)iw / k - (i32)r->base_w, ph = (i32)ih / k - (i32)r->base_h;
-        snprintf(value, sizeof(value), "%d, %d, %d, %d", (int)(x / k), (int)(y / k),
-                 (int)(pw > 0 ? pw / (i32)r->step_w : 0), (int)(ph > 0 ? ph / (i32)r->step_h : 0));
+        snprintf(value, sizeof(value), "%d, %d, %d, %d%s", (int)(x / k), (int)(y / k),
+                 (int)(pw > 0 ? pw / (i32)r->step_w : 0), (int)(ph > 0 ? ph / (i32)r->step_h : 0),
+                 w->minimized ? ", 1" : "");
     } else {
-        snprintf(value, sizeof(value), "%d, %d", (int)(x / k), (int)(y / k));
+        snprintf(value, sizeof(value), "%d, %d%s", (int)(x / k), (int)(y / k),
+                 w->minimized ? ", 1" : "");
     }
     gs_settings_set_text(s, w->keep, value);
     gs_settings_save(s);
@@ -1948,7 +1957,7 @@ static void place(struct window *w, int index, const struct ws_new_window *m)
         }
     } else if ((m->keep[0] || !program_has_window(w->task, index)) &&
                !name_has_window(w->keep, index) &&
-               remembered(w->keep, &x, &y, &w->restore_w, &w->restore_h)) {
+               remembered(w->keep, &x, &y, &w->restore_w, &w->restore_h, &w->minimized)) {
         /* Its program's first window, or one with a key of its own (each
          * folder in Scout): where that was left. */
         x = w->restore_x = pts(x);
@@ -2048,6 +2057,8 @@ static void remove_window(int i)
     }
     if (w->dock_icon)
         ink_dispose_picture(w->dock_icon);
+    if (w->dock_card_icon)
+        ink_dispose_picture(w->dock_card_icon);
     memset(w, 0, sizeof(*w));
     update_shape();                              /* its text areas went with it */
     if (front == i) {
@@ -2140,6 +2151,34 @@ static ink_picture *load_dock_icon(const u8 app[16], const char *program, char *
     return ink_open_picture(path, why, sizeof(why));
 }
 
+/* Scout's stack uses the app icon, while each expanded card uses the
+ * folder icon represented by that window's current title. */
+static void update_dock_card_icon(struct window *w)
+{
+    if (!w) return;
+    if (w->dock_card_icon) {
+        ink_dispose_picture(w->dock_card_icon);
+        w->dock_card_icon = NULL;
+    }
+    if (strcmp(w->program, "scout") != 0) return;
+
+    static const struct { const char *folder, *icon; } folders[] = {
+        { "Apps", "Folder Apps" }, { "Home", "Folder Home" },
+        { "Documents", "Folder Documents" }, { "Common", "Folder Common" },
+        { "Desktop", "Folder Desktop" }, { "Games", "Folder Games" },
+        { "Music", "Folder Music" }, { "Pictures", "Folder Pictures" },
+        { "Settings", "Folder Settings" }, { "Startup", "Folder Startup" },
+        { "System", "Folder System" }, { "Commands", "Folder Commands" },
+    };
+    const char *icon = NULL;
+    for (usize i = 0; i < sizeof(folders) / sizeof(folders[0]); i++)
+        if (strcmp(w->title, folders[i].folder) == 0) { icon = folders[i].icon; break; }
+    if (!icon) return;
+    char path[GS_PATH_MAX], why[120];
+    gs_standard_icon(icon, path, sizeof(path));
+    w->dock_card_icon = ink_open_picture(path, why, sizeof(why));
+}
+
 static bool new_window(const struct gs_message *msg, const struct ws_new_window *m)
 {
     if (find_window(msg->from_task, m->window) >= 0)
@@ -2196,6 +2235,8 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
             *c = '_';                                /* nothing that would break its line */
     if (key[0])
         snprintf(w->keep, sizeof(w->keep), "%s: %s", w->program, key);
+    else if (strcmp(w->program, "gsterm") == 0 && strncmp(w->title, "Shell ", 6) == 0)
+        snprintf(w->keep, sizeof(w->keep), "%s: %s", w->program, w->title);
     else
         strlcpy(w->keep, w->program, sizeof(w->keep));
     w->used = true;
@@ -2246,13 +2287,15 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         front_asked = true;
         if (!w->desktop_layer) {
             order[order_count++] = i;
-            set_front(i);
+            if (!w->minimized)
+                set_front(i);
         } else if (front < 0) {
             set_front(i);
         }
         front_asked = false;
         damage_window(w);
-        opening_start(i);                    /* grows from nothing first */
+        if (!w->minimized)
+            opening_start(i);                /* grows from nothing first */
     } else {
         i32 x = m->x, y = m->y, wd = m->w, ht = m->h;
         if (x < 0) { wd += x; x = 0; }
@@ -2480,6 +2523,7 @@ static void closing_start(const struct window *w)
         damage(closing_x, closing_y, closing_w, closing_h);   /* the last one, gone */
     closing = true;
     opening = false;
+    opening_from_dock = false;
     opening_win = -1;
     closing_x = w->x;
     closing_y = w->y;
@@ -2498,6 +2542,23 @@ static void opening_start(int i)
         return;
     opening = true;
     opening_win = i;
+    opening_from_dock = false;
+}
+
+static void opening_from_dock_start(int i, i32 x, i32 y, i32 w, i32 h)
+{
+    struct window *target = &windows[i];
+    if (!desktop || target->desktop_layer || target->full_screen || target->alert)
+        return;
+    closing_start(target);
+    if (!closing) return;
+    opening = true;
+    opening_win = i;
+    opening_from_dock = true;
+    opening_x = x; opening_y = y; opening_w = w; opening_h = h;
+    closing_at = gs_uptime();
+    damage(x, y, w, h);
+    damage_window(target);
 }
 
 static bool hidden_opening(int i)
@@ -2519,6 +2580,15 @@ static void draw_closing(ink_canvas *c, float ox, float oy)
     float w = closing_w / s * e, h = closing_h / s * e;
     float x = (closing_x + closing_w / 2.0f) / s - w / 2 - ox;
     float y = (closing_y + closing_h / 2.0f) / s - h / 2 - oy;
+    if (opening && opening_from_dock && opening_win >= 0 && windows[opening_win].used) {
+        const struct window *target = &windows[opening_win];
+        float sx = opening_x / s - ox, sy = opening_y / s - oy;
+        float sw = opening_w / s, sh = opening_h / s;
+        float tx = target->x / s - ox, ty = target->y / s - oy;
+        float tw = frame_w(target) / s, th = frame_h(target) / s;
+        x = sx + (tx - sx) * e; y = sy + (ty - sy) * e;
+        w = sw + (tw - sw) * e; h = sh + (th - sh) * e;
+    }
     if (w < 2 || h < 2)
         return;
     float r = CORNER * e;
@@ -2526,6 +2596,14 @@ static void draw_closing(ink_canvas *c, float ox, float oy)
     if (r > h / 2) r = h / 2;
     ink_round_rect(c, x, y, w, h, r, TITLE_BAR);
     ring(c, x, y, w, h, r, 1.0f, EDGE);
+    if (opening && opening_from_dock && opening_win >= 0 && k < 0.55f) {
+        struct window *target = &windows[opening_win];
+        ink_picture *icon = target->dock_card_icon ? target->dock_card_icon : target->dock_icon;
+        float side = w < h ? w * 0.52f : h * 0.52f;
+        if (icon && side > 8)
+            ink_draw_picture(c, icon, x + (w - side) / 2, y + (h - side) / 2,
+                             side, side, 1.0f - k / 0.55f);
+    }
 }
 
 /* A frame of it. */
@@ -2538,9 +2616,12 @@ static void closing_step(void)
         if (opening && opening_win >= 0 && windows[opening_win].used)
             damage_window(&windows[opening_win]);
         opening = false;
+        opening_from_dock = false;
         opening_win = -1;
     }
     damage(closing_x, closing_y, closing_w, closing_h);
+    if (opening_from_dock && opening_win >= 0 && windows[opening_win].used)
+        damage_window(&windows[opening_win]);
 }
 
 /* A held box's window drawn again, and the slid-down bar if it shows. */
@@ -2731,6 +2812,7 @@ static void zoom(struct window *w)
     w->minimize_y = w->y;
     w->minimize_w = frame_w(w);
     w->minimize_h = frame_h(w);
+    remember(w);
     dock_reveal();
     if (front >= 0 && &windows[front] == w) {
         tell(w, WS_BACK, 0, 0, 0, NULL, 0);
@@ -2867,6 +2949,18 @@ static int dock_window_at(i32 x, i32 y)
     return -1;
 }
 
+static bool dock_restore_rect(int i, i32 *x, i32 *y, i32 *w, i32 *h)
+{
+    int hovered = dock_preview_at((i32)at_x, (i32)at_y);
+    if (hovered == i && dock_expanded >= 0) {
+        int members[MAX_WINDOWS], count = dock_group_members(dock_expanded, members);
+        for (int slot = 0; slot < count; slot++)
+            if (members[slot] == i)
+                return dock_preview_rect(dock_expanded, slot, x, y, w, h);
+    }
+    return dock_icon_rect(i, x, y, w, h);
+}
+
 static bool dock_pointer_inside(void)
 {
     if (dock_group_at((i32)at_x, (i32)at_y) >= 0) return true;
@@ -2919,10 +3013,11 @@ static void draw_minimizing(ink_canvas *c, float ox, float oy)
         if (fw > 70 && fh > 24 && font)
             ink_text(c, font, SMALL, x + 12, y + middle(title_h, SMALL),
                      w->dock_name[0] ? w->dock_name : w->title, TEXT);
-        if (w->dock_icon && fw > 18 && fh > title_h + 8) {
+        ink_picture *icon = w->dock_card_icon ? w->dock_card_icon : w->dock_icon;
+        if (icon && fw > 18 && fh > title_h + 8) {
             float side = fw < fh - title_h ? fw - 8 : fh - title_h - 8;
             if (side > 0)
-                ink_draw_picture(c, w->dock_icon, x + (fw - side) / 2,
+                ink_draw_picture(c, icon, x + (fw - side) / 2,
                                  y + title_h + (fh - title_h - side) / 2,
                                  side, side, e);
         }
@@ -2993,28 +3088,30 @@ static void draw_dock(ink_canvas *c, float ox, float oy)
             bool selected = members[slot] == dock_hover;
             ink_round_rect(c, x - ox, y - oy, cw, ch, 10,
                            selected ? 0xf1e8edf4 : 0xe5dce3ed);
-            ink_round_rect(c, x + 2 - ox, y + 2 - oy, cw - 4, 16, 8, TITLE_BAR);
+            ink_round_rect(c, x + 2 - ox, y + 2 - oy, cw - 4, 21, 8, INK_HEX(0x303744));
             if (font) {
                 const char *source = w->title[0] ? w->title : w->dock_name;
                 char title[64];
                 strlcpy(title, source, sizeof(title));
-                float maxw = cw - 12;
-                while (title[0] && ink_text_width(font, DOCK_TINY, title) > maxw)
+                float maxw = cw - 14;
+                while (title[0] && ink_text_width(font, SMALL, title) > maxw)
                     title[strlen(title) - 1] = '\0';
-                ink_text(c, font, DOCK_TINY, x + 7 - ox, y + 2 + middle(16, DOCK_TINY) - oy, title, TEXT);
+                ink_text(c, font, SMALL, x + 7 - ox, y + 2 + middle(21, SMALL) - oy,
+                         title, INK_HEX(0xffffff));
             }
-            float side = ch - 26;
+            float side = ch - 31;
             if (side > cw - 12) side = cw - 12;
-            if (w->dock_icon && side > 0)
-                ink_draw_picture(c, w->dock_icon, x + (cw - side) / 2 - ox,
-                                 y + 20 + (ch - 20 - side) / 2 - oy, side, side, 1.0f);
+            ink_picture *icon = w->dock_card_icon ? w->dock_card_icon : w->dock_icon;
+            if (icon && side > 0)
+                ink_draw_picture(c, icon, x + (cw - side) / 2 - ox,
+                                 y + 25 + (ch - 25 - side) / 2 - oy, side, side, 1.0f);
             ring(c, x - ox, y - oy, cw, ch, 10, selected ? 2.0f : 1.0f,
                  selected ? INK_HEX(0xffffff) : EDGE);
         }
     }
 
     int hovered = dock_hover;
-    if (hovered >= 0 && font) {
+    if (hovered >= 0 && dock_expanded < 0 && font) {
         const char *name = windows[hovered].dock_name[0] ? windows[hovered].dock_name : windows[hovered].title;
         float label_w = ink_text_width(font, SMALL, name) + 18;
         i32 ix, iy, iw, ih;
@@ -3934,9 +4031,12 @@ static void desktop_button(bool down, u16 button)
     if (button == 1 && down && dock_visible) {
         int di = dock_window_at(x, y);
         if (di >= 0) {
-            windows[di].minimized = false;
-            windows[di].minimizing = false;
+            bool was_minimized = windows[di].minimized;
+            i32 sx, sy, sw, sh;
+            bool have_source = dock_restore_rect(di, &sx, &sy, &sw, &sh);
             set_front(di);
+            if (was_minimized && have_source)
+                opening_from_dock_start(di, sx, sy, sw, sh);
             damage(0, 0, (i32)screen.width, (i32)screen.height);
             return;
         }
@@ -4738,6 +4838,9 @@ static void window_letter(const struct gs_message *m, u32 kind)
             } else {
                 memcpy(windows[i].title, w.title, sizeof(windows[i].title));
                 windows[i].title[sizeof(windows[i].title) - 1] = '\0';
+                update_dock_card_icon(&windows[i]);
+                if (dock_expanded >= 0 && same_dock_app(dock_expanded, i))
+                    damage(0, (i32)screen.height - pts(190), (i32)screen.width, pts(190));
                 damage(windows[i].x, windows[i].y, frame_w(&windows[i]), pts(TITLE_H));
             }
         }

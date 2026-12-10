@@ -749,7 +749,16 @@ static void take_listing(struct scout *s, const struct listing *list, const char
     /* Reopened at the next login with this: the folder, or for the Apps
      * view (not a folder of its own) the word --apps. */
     tb_window_file(s->b->window, path ? path : "--apps");
-    tb_set_title(s->b->window, path ? path_name(path) : "Apps");
+    char title[64];
+    strlcpy(title, path ? path_name(path) : "Apps", sizeof(title));
+    if (path) {
+        char home[SCOUT_PATH], real_home[SCOUT_PATH];
+        if (gs_get_home(home, sizeof(home)) >= 0 &&
+            gs_real_path(home, real_home, sizeof(real_home)) == GS_OK &&
+            strcmp(path, real_home) == 0)
+            strlcpy(title, "Home", sizeof(title));
+    }
+    tb_set_title(s->b->window, title);
     char info[SCOUT_PATH + 32];
     if (path)
         snprintf(info, sizeof(info), "%d items  %s", s->b->count, path);

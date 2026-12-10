@@ -2,7 +2,7 @@
 
 10 Dec 2026 · Paul Wilson. Paul's choices. Not built yet.
 
-This covers title bars, the window frame, pointers and controls (controls still being decided).
+This covers title bars, the window frame, pointers and controls.
 
 ## Files
 
@@ -25,7 +25,7 @@ A piece is any element (usually a `<g>`) with `data-piece`. A theme maker's own 
 ## Settings beside `data-piece`
 
 - **`data-edges="L T R B"`:** how far in the edges are, in points. They keep their size; only the middle stretches. A piece without it never stretches.
-- **`data-state`:** `back` (window not in front), `pressed`, `hover`, `disabled` (greyed out) or `focus` (has the keys). A piece without it is the normal one.
+- **`data-state`:** `back` (window not in front), `pressed`, `hover`, `disabled` (greyed out), `focus` (has the keys) or `on` (the chosen tab). A piece without it is the normal one.
 - **`data-scale="1"`:** an optional hand-tuned piece for 1x screens. Without it, the normal piece is scaled.
 
 ## Who draws what
@@ -95,25 +95,61 @@ The screen hardware draws it when it fits (64 by 64 dots on QEMU's screen), so i
 
 ## Controls
 
-A controls theme is its own SVG file, like the others. Being decided with Paul, one question at a time.
+A controls theme is its own SVG file, like the others.
 
-- **Only the controls the Toolbox has today:** button, default button, tick box, radio, field, pop-up, tabs, bar, list.
+| Control | Pieces (all needed) |
+|---|---|
+| Button | `button`, `default-button` |
+| Tick box | `tick`, `tick-mark` |
+| Radio | `radio`, `radio-mark` |
+| Field | `field` |
+| Pop-up | `popup` |
+| Tabs | `tab` (the chosen one: `data-state="on"`) |
+| Progress | `progress`, `progress-fill` |
+| List | `list` (its frame) |
+| Scroll | `scroll-pill` |
+| Text | `label`, `field-text` |
+
+A theme missing any of these is refused, as with title bars. The optional ones are `default-label`, `highlight`, `highlight-text` and the states.
+
+- **Only the controls the Toolbox has today:** button, default button, tick box, radio, field, pop-up, tabs, progress bar, list.
 - **Scroll bars are in the controls theme**, for lists, text areas and windows alike, so they match the other controls. One `scroll-pill` piece that stretches along its length. The Toolbox still decides where it sits and when it fades. No track or arrows; those would change how scrolling works, so they'd be a Toolbox change first.
 - **Controls added later** join the format when the Toolbox gets them. A theme without them isn't refused: they fall back to a built-in look, as pointers do.
-- **Tick boxes and radios are two pieces:** the empty box, and a `mark` drawn on top when it's ticked or chosen. The box has the states; the mark just sits on it.
-- **Two more states for controls:** `disabled` (greyed out) and `focus` (has the keys). Both optional. With no `disabled` piece, the normal one is drawn faded. With no `focus` piece, the window server draws a ring round the control in the accent colour.
+- **Tick boxes and radios are two pieces:** the empty box (`tick`, `radio`), and its mark (`tick-mark`, `radio-mark`) drawn on top when it's ticked or chosen. The box has the states; the mark just sits on it.
+- **More states for controls:** `disabled` (greyed out) and `focus` (has the keys), both optional, and `on` for the chosen tab. With no `disabled` piece, the normal one is drawn faded. With no `focus` piece, the window server draws a ring round the control in the accent colour.
+- **Controls in a window at the back:** an optional `back` state, so a theme can, say, take the colour off the default button. Without it, controls are drawn as normal, not faded (faded means greyed out).
+- **Sizes:** the Toolbox sets every control's size, as now (its cells, or the box a program gives). Pieces stretch to fill it. `tick`, `radio` and their marks keep their own size and sit centred on their line. One taller than its line is shrunk to fit (Paul, 10 Dec 2026).
+- **Also settled** (Paul, 10 Dec 2026):
+  - The pop-up's arrow sits in the `popup` piece's right edge, so `data-edges` keeps it from stretching.
+  - Text areas use the `field` frame and `field-text`, as fields do.
+  - The icon grid uses `highlight` for its chosen items, and `label` for their names.
+  - A label control uses the `label` style, unless the program gives it a font of its own.
 - **Text in controls:** two sample `<text>` pieces, copied like `title`. `label` styles the words on every control (buttons, tick box and radio names, tabs, pop-ups). `field-text` styles what's typed in fields and shown in lists. An optional `default-label` styles the default button's words (often on the accent colour); without it, `label` is used.
-- **The highlight** (a chosen list row, selected text): an optional `highlight` piece that stretches, and an optional `highlight-text` sample. Without them, the window server fills with `var(--accent-light)` and uses `field-text`. *Claude's, for Paul to check: the grey highlight shown when the list or field hasn't got the keys is `highlight` with `data-state="back"`; without it, the normal one is drawn faded.*
-- **The progress bar** is the `progress` control (`bar` is the title bar): two pieces, `progress` (the empty track) and `progress-fill`. Both stretch. The fill is drawn full length, then cut off at the amount done, so stripes and segments stay still as it grows.
+- **The highlight** (a chosen list row, selected text): an optional `highlight` piece that stretches, and an optional `highlight-text` sample. Without them, the window server fills with `var(--accent-light)` and uses `field-text`. The grey highlight shown when the list or field hasn't got the keys is `highlight` with `data-state="back"`; without it, the normal one is drawn faded (Paul, 10 Dec 2026).
+- **The progress bar** is the `progress` control (`bar` is the title bar): `progress` (the empty track) and `progress-fill`. Both stretch. The fill is drawn full length, then cut off at the amount done, so stripes and segments stay still as it grows.
+- **A progress bar as a needle** (Needle's meter): an optional `progress-needle` piece holding a hidden `<circle data-pivot>`, as the wait hands do. It carries `data-turn="FROM TO"`: the angles in degrees for 0% and 100% (0 is straight up, turning clockwise). The window server turns the needle between them; the fill isn't drawn. (Paul, 10 Dec 2026.)
+- **A radio set as a turn selector** (Instrument's Quality knob): an optional `radio-selector` piece holding a hidden `<circle data-pivot>`, with `data-turn="FROM TO"`. The choices are spread evenly between those angles; the knob turns to point at the chosen one, and the window server writes each choice's name round it in the `label` style. Without it, radios are drawn as normal.
+
+### The analogue styles
+
+Needle, Console and Instrument are looks for the same controls, not new controls (Paul, 10 Dec 2026). Every design board shows the same Sound panel, so each part stands in for a normal control:
+
+| Analogue part | Is really a |
+|---|---|
+| Needle meter, LED level ladder, tape gauge | progress bar (shows an amount) |
+| Switches: flip, rocker, stretched box | tick box |
+| Turn selector | radio |
+| Knob, fader, dial, balance knob | slider (not in the Toolbox yet) |
+
+They are made now, for today's controls. The needle meter is a `progress-needle` and the turn selector a `radio-selector` (above).
 
 ### Controls for later (not in the Toolbox yet)
 
 So they aren't forgotten. Each gets its pieces when it's built.
 
-- Slider and switch (the flat styles: Phosphor, Keycap, Pinstripe)
-- The analogue ones: knob, meter, fader, dial (Needle, Console, Instrument)
-- From those styles too: the balance knob, flip switches with lamps, the LED level ladder, the turn selector, rocker switches and the tape gauge
-- Their moving parts (thumb, knob turn, needle) will likely reuse `data-pivot`
+- **Slider**: drawn flat (Phosphor, Keycap, Pinstripe), or as a knob, fader, dial or balance knob (the analogue styles)
+- **Switch**, if it becomes a control of its own rather than a look for the tick box
+- Their moving parts (thumb, knob turn) will likely reuse `data-pivot`
 
 ## What Ink needs to learn
 
@@ -121,9 +157,10 @@ So they aren't forgotten. Each gets its pieces when it's built.
 - CSS colour names in `var(--name)`, filled in by the caller.
 - Keep a blurred frame as dots and stretch those (it can already stretch pictures).
 - Find the centre of a `data-hot` or `data-pivot` circle after moves and scaling, and leave those circles undrawn.
-- Draw a piece turned about a point (for the wait hands).
+- Draw a piece turned about a point (the wait hands, the progress needle, the turn selector).
+- Cut a stretched piece off part way (the progress fill).
 
 ## Still to decide
 
-- Controls themes: the pieces for each control, how they stretch, their states, and text in buttons and fields.
+- The slider, when the Toolbox gets one (see "Controls for later").
 - Pointers: how fast the wait hands turn and the ring steps (left to the window server for now).

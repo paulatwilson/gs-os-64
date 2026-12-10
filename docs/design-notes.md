@@ -321,36 +321,7 @@ Windows keep the GS/OS parts, drawn flat and dark.
 
 ## Appearance styles
 
-Paul's choices, 9 Dec 2026. Designs: https://claude.ai/artifact/EcLP5oKK2oXNLmtMPYf8EU (boards A to H). Each person picks in System Settings > Appearance. Not built yet.
-
-**Title bars** (four, picked apart from the controls)
-
-- **Retro:** the window as it is now: rainbow pinstripes, the title in a gap, and the red, blue and green boxes
-- **Soft:** a plain bar with no stripes; the same three boxes with rounder corners, a coloured ring and a pale tint inside
-- **Keys:** little grey keycaps with a hard edge underneath; the symbol carries the colour
-- **Bare:** no box round them; the symbol is the button
-- Every style keeps the same symbols: close is an empty box (never an X), full screen a filled box, zoom a box with a smaller box in its corner. Close on the left, full screen and zoom on the right
-
-**Controls** (six styles, for buttons, tick boxes, radio buttons, fields, sliders, bars and switches)
-
-- **Phosphor:** hairlines, mono type, one glowing accent; a block cursor in fields, segmented bars
-- **Keycap:** controls as low keys with a hard bottom edge; inset wells for fields and bars; a lamp on the chosen option
-- **Pinstripe:** the retro set, shown with the Retro title bar: cream outlines, an offset edge on buttons, a ringed default button, pinstriped bars. Ticks are filled squares, not X's
-- **Needle** (analogue): ring and tint like the title boxes; a needle meter, a knob, switches as stretched boxes
-- **Console** (analogue): from Keycap; a fader, a balance knob, flip switches with lamps, an LED level ladder
-- **Instrument** (analogue): an arc dial, a turn selector, rocker switches, a tape gauge with a pointer
-- Each style has one accent, from the six rainbow colours
-- The pairings on the boards (Phosphor with Bare, Keycap and Console with Keys, Needle and Instrument with Soft, Pinstripe with Retro) are only examples
-- Suggestion, not decided: the Toolbox draws every control through one theme table; build two styles first and add the rest once the table has proved itself
-
-**Pointers** (a set for each title bar style: arrow, I-beam, hand and wait)
-
-- **Retro:** black with a white edge, sharp corners, as now
-- **Soft:** pale and rounded, with a blue edge
-- **Keys:** pale grey with a darker grey edge underneath; no black
-- **Bare:** slim and light: a small arrow, a thin I-beam
-- **Wait, our own stopwatch:** a square wristwatch whose face is one of the title bar boxes, with a strap above and below and two hands. While waiting the hands turn and the ring steps through the six rainbow colours. Bare's has no strap
-- To check: whether the pointer set follows the title bar style or is picked on its own
+In `docs/appearance/appearance-styles.md`, with the pictures beside it. The theme file format is in `docs/theme-format-spec.md`.
 
 ## Sound
 

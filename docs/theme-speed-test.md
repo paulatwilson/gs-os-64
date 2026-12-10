@@ -98,7 +98,7 @@ The CPU's time to list one title bar for the GPU:
 
 "Kept" means the GPU still has the shapes from last time, so Ink skips them.
 
-**A live resize:** 100 frames took 1.09 to 1.2 seconds, every style, every way. That's about 11 ms a frame. It's QEMU's wait for the GPU to finish (`docs/gpu-handover.md`, step 7), not the drawing. So on screen, no one would see a difference between the three ways.
+**A live resize:** 100 frames took 1.09 to 1.2 seconds, every style, every way. That's about 11 ms a frame. It's QEMU's wait for the GPU to finish (`docs/gpu-spec.md`, "Build record", step 7), not the drawing. So on screen, no one would see a difference between the three ways.
 
 **Once at start-up:**
 - Reading all four styles (52 pieces): 675 µs, about 256 KB.

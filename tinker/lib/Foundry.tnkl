@@ -1,0 +1,30 @@
+// Foundry: pictures for games, drawn by the GPU. A Tinkle file in
+// /Libraries, so a program takes only what it imports:
+//
+//     import { newSprite, drawSprite } from "Foundry";
+//
+// It's GS/OS's Foundry (userland/include/foundry.h), made simple: each
+// function is made in C (tinker/runtime/foundry.c). The Toolbox's GPU
+// calls (onGpuPaint) are in Toolbox, as C has them.
+
+import { Canvas } from "Ink";
+import { Window } from "Toolbox";
+
+// Sprites: pictures drawn once with Ink and drawn as often as you like
+// after, moved, stretched, turned and see-through: ships, tiles,
+// buildings. Drawn by the GPU in onGpuPaint, and by Ink in onPaint, so
+// both draw the same picture. A sprite is freed once nothing holds it.
+export type Sprite;
+
+// A sprite width by height points, drawn now by draw on a clear canvas of
+// its own (its top left at 0, 0), at the window's dots per point, so it's
+// as sharp there as the window's own drawing. Gives back draw's error,
+// with the sprite as far as draw got.
+export function newSprite(window: Window, width: float, height: float,
+                          draw: (canvas: Canvas) => error): Sprite, error;
+// Drawn to fill the box, turned `turn` degrees clockwise round its middle
+// (as arc's angles go), opacity 1 solid and 0 not there at all. smooth:
+// its dots blended when stretched or turned, with smooth edges; false:
+// each dot kept square and sharp, for pixel art.
+export function drawSprite(canvas: Canvas, sprite: Sprite, x: float, y: float, width: float, height: float,
+                           opacity: float, turn: float, smooth: bool);

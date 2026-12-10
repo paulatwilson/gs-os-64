@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds a QEMU for the Mac that can do 3D (virtio-gpu-gl with virgl),
-# into ~/opt/qemu-3d. Used by make run GPU=3d. See docs/gpu-handover.md.
+# into ~/opt/qemu-3d. Used by make run GPU=3d. See docs/gpu-spec.md, "Build record".
 #
 # Needs from Homebrew: virglrenderer libepoxy sdl2-compat pkgconf ninja
 # meson python. The Mac's own Python is too old for QEMU.

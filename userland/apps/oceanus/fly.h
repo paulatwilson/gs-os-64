@@ -1,4 +1,4 @@
-/* Oceanus: the fly-through (phase 4; GPU step 6, docs/gpu-handover.md).
+/* Oceanus: the fly-through (phase 4; GPU step 6, docs/gpu-spec.md, "Build record").
  *
  * A drone flies over the colony in 3D, in first person, where the map
  * view was. The panels stay round it. It's the test bed for Doom.

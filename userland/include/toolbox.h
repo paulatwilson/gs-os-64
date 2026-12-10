@@ -225,6 +225,10 @@ void tb_stop_timer(int timer);
 
 /* The screen's size in text cells. */
 void tb_screen_size(int *rows, int *columns);
+/* Dots for one point in the window: its screen's scale times Text Size,
+ * as its painters' canvases have (ink_dots). 1 in text. So a picture
+ * can be drawn ahead of time at the size it will be shown. */
+float tb_window_dots(const tb_window *w);
 
 /* ---- Window Manager ----
  *

@@ -108,6 +108,12 @@ void tbx_read_text_size(void)
     tbx_zoom = strcasecmp(size, "larger") == 0 ? 1.5f : strcasecmp(size, "large") == 0 ? 1.25f : 1.0f;
 }
 
+float tb_window_dots(const tb_window *w)
+{
+    const struct tbg_window *g = w ? w->gfx : NULL;
+    return g && g->gw.scale ? (float)g->gw.scale * tbx_zoom : 1.0f;
+}
+
 /* Dots from the window server as the Toolbox's own points. */
 static i32 own(i32 dots, const struct tbg_window *g)
 {
