@@ -439,6 +439,10 @@ Paul's steer: text works as on any modern system, in every program. His choice: 
   - **A text area is a control** (9 Dec 2026, for Tinker): `tb_text_control(t)` gives the control a text area is (it was private, `tbt_control`), so `tb_set_text`, `tb_get_text`, `tb_enable`, `tb_move_at` and the rest take one as they take any control. `tb_move_text_at`, which did the same, is gone (Paul's choice, 9 Dec 2026): one way to move a control. `tb_control_text(c)` goes the other way (10 Dec 2026, for Tinker's text area options): the text area a control is, or NULL for any other control.
   - **Tested in QEMU** with a temporary `pointsall` (not merged): all nine drawn; clicks on the check box, both radio sets, the tabs and a button; the pop-up's menu opening under it and picking; typing in the field, the password field (dots) and the text area at the place clicked; a list row picked, and the wheel scrolling it with its pill in place; resizing bigger and to its smallest with the list and text area following. System Settings (a cell window) unchanged, its pop-up too; `make test-tinker` passes. Checked in the code only, not on screen: renaming a list item in a points window, and dragging a points list's rows.
 
+## Dots per point (10 Dec 2026)
+
+`tb_window_dots(w)`: dots for one point in a window, its screen's scale times Text Size, as its painters' canvases have (`ink_dots`); 1 in text. For drawing a picture ahead of time at the size it will be shown (Tinker's sprites, docs/tinker-spec.md step 11).
+
 ## To do later
 
 - **Tab order set by hand** (Paul's choice, 10 Dec 2026): a Toolbox call so a program can set the order Tab moves through its controls. Today it is the order they were made (`next_control` in `window.c`), and that stays the default. The call's shape is still to decide.

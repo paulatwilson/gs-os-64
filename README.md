@@ -410,7 +410,9 @@ and the Toolbox for windowed programs.
   `import { rect, circle, text } from "Ink";` draws a window's own picture
   (colours as `0xAARRGGBB`, so `0x80FF0000` is half see-through red;
   any outline with paths, lines with `stroke`, cut-outs, clips and
-  gradients, blurs, words as shapes; `onGpuPaint` has the GPU draw it)
+  gradients, blurs, words as shapes; `onGpuPaint` has the GPU draw it,
+  and `import { newSprite, drawSprite } from "Foundry";` gives sprites, drawn
+  once and then moved, stretched, turned and faded, by the GPU or Ink)
   (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
   `isKeyDown("ArrowLeft")` run a game; and `import { playSong } from "MusicShop";`
