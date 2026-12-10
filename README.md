@@ -85,7 +85,7 @@ and the Toolbox for windowed programs.
   right. Appearance has your CLI colour and your picture for the login
   screen; Startup has CLI or GUI. Apps shows who
   may run each app, for everyone; an app's owner or an admin can change
-  it there, picking people and groups from pop-ups (that changes the
+  it there, picking people and groups from dropdowns (that changes the
   app's own `package.info`). Every other change is saved at once to your
   private `Home/Settings/System Settings.ini`, so every person has their
   own. The shell shows a new
@@ -277,7 +277,7 @@ and the Toolbox for windowed programs.
   access "/Main Drive/Apps/GS Edit" run open            anyone with X
   ```
   Tab completes people and group names, and only real ones are taken.
-  System Settings > Apps does the same with pop-ups. Changing a list
+  System Settings > Apps does the same with dropdowns. Changing a list
   needs U on the app's `package.info` (its owner and admins, by default).
   Rights can't be changed inside GS/OS: they're set when it's built.
   Someone given `power` who isn't an admin can ask everyone's programs to
@@ -402,7 +402,7 @@ and the Toolbox for windowed programs.
   printing (`print` takes any string, number or bool), and `import { sqrt } from "Maths";` for maths (a Tinkle file
   in `/Libraries`). Windows too: `import { newWindow, newButton, onClick, run } from "Toolbox";`
   gives a window with every Toolbox control (buttons, labels, check boxes, radio sets,
-  pop-ups, text fields, tabs, bars, lists and text areas, with word wrap, line
+  dropdowns, text fields, tabs, bars, lists and text areas, with word wrap, line
   numbers and the rest) and menus with shortcuts, the
   same program in text or on the desktop; their handlers are handed the new value
   (`onCheck`, `onChoose`, `onEdit`), and one that gives back an error shows it in an alert. On the desktop,
