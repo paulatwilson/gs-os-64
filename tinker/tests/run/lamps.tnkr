@@ -1,0 +1,105 @@
+// Milestone 3 check: lamps seen clearly, and 3D in two windows at once.
+// No sun, only a little light everywhere, so the lamps show: red, green
+// and blue, going round over a grey ground and a white cube. Window 1
+// looks from the south, window 2 from above. Only the GPU draws 3D.
+// Not run by make test-tinker (it waits for the person): try it in
+// GS/OS with open Lamps.
+//
+// No leaks: window 2 makes 1,000 meshes a frame from new lists, draws
+// them under the ground and drops them, 300,000 in all, counted on screen.
+import { newWindowAt, onPaint, onGpuPaint, onFrame, redraw, run } from "Toolbox";
+import { Canvas, rect, text } from "Ink";
+import { Corner, Mesh, Camera, Light, Lamp, Scene, newMesh, draw3d, drawMesh } from "Foundry";
+import { sin, cos } from "Maths";
+
+let one = newWindowAt("Lamps 1", 400, 300);
+let two = newWindowAt("Lamps 2", 400, 300);
+let time = 0.0;
+let frames = 0;
+let made = 0;
+
+// A flat square, side long, facing up, at height y.
+function square(side: float, y: float, colour: int): Mesh {
+    let h = side / 2;
+    return newMesh([
+        { x: -h, y: y, z: h, nx: 0, ny: 1, nz: 0, u: 0, v: 0, colour: colour },
+        { x: h, y: y, z: h, nx: 0, ny: 1, nz: 0, u: 0, v: 0, colour: colour },
+        { x: h, y: y, z: -h, nx: 0, ny: 1, nz: 0, u: 0, v: 0, colour: colour },
+        { x: -h, y: y, z: -h, nx: 0, ny: 1, nz: 0, u: 0, v: 0, colour: colour },
+    ], [0, 1, 2, 0, 2, 3]);
+}
+
+// An upright wall, side long, facing south (towards window 1).
+function wall(side: float, colour: int): Mesh {
+    let h = side / 2;
+    return newMesh([
+        { x: -h, y: 0, z: 0, nx: 0, ny: 0, nz: 1, u: 0, v: 0, colour: colour },
+        { x: h, y: 0, z: 0, nx: 0, ny: 0, nz: 1, u: 0, v: 0, colour: colour },
+        { x: h, y: side, z: 0, nx: 0, ny: 0, nz: 1, u: 0, v: 0, colour: colour },
+        { x: -h, y: side, z: 0, nx: 0, ny: 0, nz: 1, u: 0, v: 0, colour: colour },
+    ], [0, 1, 2, 0, 2, 3]);
+}
+
+let ground = square(20, 0, 0xFFC0C0C0);
+let back = wall(8, 0xFFC0C0C0);
+let light: Light = { sunX: 0, sunY: 1, sunZ: 0, sun: 0xFF000000, everywhere: 0xFF181818,
+                     haze: 0xFF000000, hazeHalf: 1000 };
+
+// Three lamps going round, a third of a turn apart, 1 m up.
+function lamps(): Lamp[] {
+    let out: Lamp[] = [];
+    let colours = [0xFFFF3030, 0xFF30FF30, 0xFF3030FF];
+    for (let i = 0; i < 3; i++) {
+        let a = time / 1500 + i * 2.0944;
+        out = [...out, { x: sin(a) * 3, y: 1, z: cos(a) * 3 + 2, reach: 5, colour: colours[i] }];
+    }
+    return out;
+}
+
+function churn(scene: Scene) {
+    for (let i = 0; i < 1000 && made < 300000; i++) {
+        let c: Corner[] = [];
+        for (let k = 0; k < 30; k++) {
+            c = [...c, { x: k % 3 * 0.1, y: 0, z: 0, nx: 0, ny: 0, nz: 1, u: 0, v: 0, colour: 0xFFFFFFFF }];
+        }
+        drawMesh(scene, newMesh(c, []), 0, -5, 0, 0, 0, 1, none, false);     // under the ground: not seen
+        made++;
+    }
+}
+
+function view(canvas: Canvas, width: float, height: float, camera: Camera, words: string, more: bool): error {
+    rect(canvas, 0, 0, width, height, 0xFF000000);
+    try draw3d(canvas, 0, 0, width, height, camera, light, lamps(), (scene) => {
+        drawMesh(scene, ground, 0, 0, 0, 0, 0, 1, none, false);
+        drawMesh(scene, back, 0, 0, -1, 0, 0, 1, none, false);
+        if (more) {
+            churn(scene);
+        }
+    });
+    rect(canvas, 0, 0, width, 26, 0xC0101010);
+    text(canvas, 10, 18, words, "Ada.64", 12, 0xFFFFFFFF);
+}
+
+for (let w of [one, two]) {
+    onPaint(w, (canvas, width, height) => {
+        rect(canvas, 0, 0, width, height, 0xFF202830);
+        text(canvas, 20, 40, "3D needs the GPU.", "Ada.64", 16, 0xFFFFFFFF);
+    });
+}
+let gpuOne = onGpuPaint(one, (canvas, width, height) => {
+    frames++;
+    let camera: Camera = { x: 0, y: 3, z: 10, yaw: 0, pitch: -15, fov: 60, near: 0.5, far: 100 };
+    return view(canvas, width, height, camera, `From the south. Frame ${frames}`, false);
+});
+let gpuTwo = onGpuPaint(two, (canvas, width, height) => {
+    let camera: Camera = { x: 0, y: 12, z: 2.01, yaw: 0, pitch: -89, fov: 60, near: 0.5, far: 100 };
+    return view(canvas, width, height, camera, `From above. Meshes made: ${made} of 300000`, true);
+});
+onFrame(one, (t) => {
+    time = t;
+    redraw(one);
+    redraw(two);
+});
+
+run();
+print("Closed.");
