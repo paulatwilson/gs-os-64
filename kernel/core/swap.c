@@ -6,6 +6,7 @@
 #include "mmu.h"
 #include "pmm.h"
 #include "sched.h"
+#include "timer.h"
 
 #define SLOTS_PER_WORD 64
 
@@ -30,6 +31,44 @@ static struct page_owner *owners;
 static u64 ram_start, ram_pages, clock_hand;
 static int reclaimer;
 static u64 wanted_free, reclaim_epoch;
+
+#define EARLY_PAGES 64
+#define EARLY_DELAY_MS 500
+
+static struct {
+    u64 *space;
+    u64 ready_at, scanned;
+    unsigned remaining;
+} early[MAX_TASKS];
+static unsigned early_hand;
+
+void swap_minimised(u64 *space, bool minimised)
+{
+    if (reclaimer <= 0)
+        return;
+    u64 irq = irq_save();
+    unsigned empty = MAX_TASKS;
+    for (unsigned i = 0; i < MAX_TASKS; i++) {
+        if (early[i].space == space) {
+            if (!minimised)
+                early[i].space = NULL;
+            irq_restore(irq);
+            return;
+        }
+        if (!early[i].space && empty == MAX_TASKS)
+            empty = i;
+    }
+    if (minimised && empty < MAX_TASKS)
+        early[empty] = (typeof(early[0])){ space, timer_ms() + EARLY_DELAY_MS, 0, EARLY_PAGES };
+    irq_restore(irq);
+}
+
+void swap_clear_minimised(void)
+{
+    u64 irq = irq_save();
+    memset(early, 0, sizeof(early));
+    irq_restore(irq);
+}
 
 void swap_init(const struct gsfs *fs)
 {
@@ -173,6 +212,22 @@ enum swap_fault swap_page_in(u64 *space, u64 va, u32 access)
     return result;
 }
 
+/* The busy entry owns both the slot and the physical page while DMA runs. */
+static bool write_victim(struct page_owner owner, u64 slot)
+{
+    u64 pa = mmu_begin_eviction(owner.space, owner.va, slot);
+    if (!pa) {
+        swap_release(slot);
+        return false;
+    }
+    const u32 sectors = GSFS_BLOCK_SIZE / SECTOR_SIZE;
+    int err = swap_disk->write(swap_disk, (swap_start + slot) * sectors, sectors, (void *)pa);
+    if (!err)
+        page_free((void *)pa, 1);
+    mmu_end_swap_io(owner.space, owner.va, err ? pa : 0);
+    return !err;
+}
+
 /* Look at up to two revolutions. Short IRQ-masked batches keep the
  * ownership record stable from inspection through claiming a victim. */
 static bool evict_one(u64 target)
@@ -197,16 +252,9 @@ static bool evict_one(u64 target)
             if (age != MMU_COLD)
                 continue;
 
-            pa = mmu_begin_eviction(owner.space, owner.va, slot);
-            if (!pa)
-                continue;
-            const u32 sectors = GSFS_BLOCK_SIZE / SECTOR_SIZE;
-            int err = swap_disk->write(swap_disk, (swap_start + slot) * sectors, sectors, (void *)pa);
-            if (!err)
-                page_free((void *)pa, 1);
-            mmu_end_swap_io(owner.space, owner.va, err ? pa : 0);
+            bool written = write_victim(owner, slot);
             irq_restore(irq);
-            return !err;
+            return written;
         }
         irq_restore(irq);
         if (scanned >= ram_pages && !recent)
@@ -214,6 +262,58 @@ static bool evict_one(u64 target)
     }
     swap_release(slot);
     return pmm_free_pages() >= target;
+}
+
+/* Give tucked apps a small, paced head start. Scan in short batches and
+ * leave a second chance for pages the app continues to use while tucked. */
+static bool reclaim_early(void)
+{
+    u64 irq = irq_save();
+    if (wanted_free) {
+        irq_restore(irq);
+        return false;
+    }
+    unsigned job = MAX_TASKS;
+    for (unsigned i = 0; i < MAX_TASKS; i++) {
+        unsigned at = (early_hand + i) % MAX_TASKS;
+        if (early[at].space && early[at].remaining && early[at].scanned < 2 * ram_pages) {
+            job = at;
+            break;
+        }
+    }
+    if (job == MAX_TASKS) {
+        irq_restore(irq);
+        return false;
+    }
+    early_hand = (job + 1) % MAX_TASKS;
+    if (timer_ms() < early[job].ready_at) {
+        irq_restore(irq);
+        return true;
+    }
+    u64 *space = early[job].space;
+    for (unsigned n = 0; n < 2048 && early[job].scanned < 2 * ram_pages; n += 128) {
+        for (unsigned i = 0; i < 128 && early[job].scanned < 2 * ram_pages; i++) {
+            u64 index = early[job].scanned++ % ram_pages;
+            if (owners[index].space != space)
+                continue;
+            struct page_owner owner = owners[index];
+            if (mmu_age_page(space, owner.va, ram_start + index * PAGE_SIZE) != MMU_COLD)
+                continue;
+            u64 slot;
+            if (swap_alloc(&slot)) {
+                early[job].remaining--;
+                write_victim(owner, slot);
+            }
+            irq_restore(irq);
+            return true;
+        }
+        irq_restore(irq);
+        irq = irq_save();
+        if (early[job].space != space || timer_ms() < early[job].ready_at || wanted_free)
+            break;
+    }
+    irq_restore(irq);
+    return true;
 }
 
 static bool reclaim_requested(void *unused)
@@ -249,7 +349,8 @@ static void reclaim_task(void)
         reclaim_epoch++;
         task_wake_event(&reclaim_epoch);
         irq_restore(irq);
-        task_sleep_unless(100, reclaim_requested, NULL);
+        bool early_pending = progress && reclaim_early();
+        task_sleep_unless(early_pending ? 20 : 100, reclaim_requested, NULL);
     }
 }
 

@@ -57,6 +57,7 @@ static u64 kernel_l1[512] __attribute__((aligned(4096)));
 #define ASIDS 64
 static u64 *asid_owner[ASIDS];
 static bool paging_enabled[ASIDS];
+static u64 swapped_pages[ASIDS];
 
 bool arch_has_pan;
 
@@ -133,6 +134,11 @@ void mmu_enable_paging(u64 *space)
 void mmu_disable_paging(u64 *space)
 {
     paging_enabled[asid_of(space)] = false;
+}
+
+u64 mmu_swapped_pages(u64 *space)
+{
+    return swapped_pages[asid_of(space)];
 }
 
 /* The ASID goes in the top 16 bits of the map's address. */
@@ -253,6 +259,7 @@ static u64 mark_swapped(u64 *space, u64 va, u64 slot, u64 busy)
         flags |= MAP_EXEC;
     u64 pageable = swap_untrack_page(space, va, pa) ? SWAP_PAGEABLE : 0;
     *e = (slot << SWAP_SLOT_SHIFT) | (flags << SWAP_FLAGS_SHIFT) | SWAP_MARK | pageable | busy;
+    swapped_pages[asid_of(space)]++;
     invalidate_page(space, va);
     return pa;
 }
@@ -313,6 +320,7 @@ void mmu_end_swap_io(u64 *space, u64 va, u64 pa)
         *e = page_descriptor(pa, swap_flags(entry));
         if (entry & SWAP_PAGEABLE)
             swap_track_page(space, va, pa);
+        swapped_pages[asid_of(space)]--;
         invalidate_page(space, va);
         swap_release(entry >> SWAP_SLOT_SHIFT);
     } else {
@@ -332,8 +340,10 @@ u64 mmu_unmap(u64 *space, u64 va)
     wait_swap_io(e);
     u64 entry = *e;
     *e = 0;
-    if (is_swapped(entry))
+    if (is_swapped(entry)) {
+        swapped_pages[asid_of(space)]--;
         swap_release(entry >> SWAP_SLOT_SHIFT);
+    }
     if (entry & 1) {
         swap_untrack_page(space, va, entry & ADDR_MASK);
         invalidate_page(space, va);
@@ -390,6 +400,7 @@ enum mmu_age mmu_age_page(u64 *space, u64 va, u64 pa)
 void mmu_free_space(u64 *space)
 {
     mmu_disable_paging(space);
+    swap_minimised(space, false);
     /* First forget every translation tagged with its ASID, so nothing
      * can reach its pages once they belong to someone else. */
     u64 asid = asid_of(space);
@@ -429,6 +440,7 @@ void mmu_free_space(u64 *space)
     }
     if (asid) {
         u64 flags = irq_save();
+        swapped_pages[asid] = 0;
         asid_owner[asid] = NULL;
         irq_restore(flags);
     }

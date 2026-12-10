@@ -415,7 +415,7 @@ and the Toolbox for windowed programs.
   and `import { newSprite, drawSprite } from "Foundry";` gives sprites, drawn
   once and then moved, stretched, turned and faded, by the GPU or Ink;
   `newLayer` and `drawLayer` give layers, kept and scrolling, drawn again
-  only where they changed)
+  only where they changed; `newMesh` and `draw3d` draw 3D on the GPU)
   (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
   `isKeyDown("ArrowLeft")` run a game; and `import { playSong } from "MusicShop";`

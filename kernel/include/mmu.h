@@ -28,6 +28,7 @@ void mmu_free_space(u64 *space);
 void mmu_switch(u64 *space);
 void mmu_enable_paging(u64 *space);
 void mmu_disable_paging(u64 *space);
+u64 mmu_swapped_pages(u64 *space);
 
 /* Map one 4 KB page. Returns 0 on success. Swapped entries are held
  * until page-in or unmap. */

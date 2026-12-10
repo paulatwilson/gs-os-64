@@ -1,6 +1,6 @@
 # Paging to disk on GS/OS 64
 
-**Status, 10 December 2026.** Stages 1 to 5 are implemented and tested. Section 6 is deferred.
+**Status, 10 December 2026.** Stages 1 to 6 are implemented and tested.
 
 Work in the main tree for AArch64 on QEMU virt. Use `kernel/` and `common/` for the OS changes and `tools/mkvol.c` for disk preparation. Ignore `video-worktrees/`.
 
@@ -77,6 +77,10 @@ Evict ordinary counted heap pages and program data and stack pages. Exclude lent
 - With a 1 MB swap area, the workload received an allocation failure and all 256 slots were reusable after exit. An injected write failure preserved the workload's existing data and released every slot.
 - The graphical run passed the same checks while a tone played. With disk I/O capped at 1,500 IOPS during the drag, screenshots showed the window move from (300, 220) to (420, 320) while the workload was active. The PCM capture had no quiet interval during the drag. An earlier 300 IOPS run did not show movement in the immediate capture.
 
-## 6. Later work
+## 6. Lazy heap allocation and early eviction
 
-Defer lazy allocation in `memory_new()` and early eviction for apps minimised to the switcher.
+- `memory_new()` reserves virtual addresses. The kernel supplies a zeroed writable page on the first data access, including a syscall copying to or from that page. The reservation can exceed the backing memory available at first touch. Task memory figures count resident pages.
+- When all of a task's shown windows are tucked into the switcher, the screen owner can hint to the reclaimer. After a 500 ms grace period the worker can write up to 64 cold pages per tuck, paced at one page per worker iteration. A visible window cancels further early eviction. Pressure reclaim takes precedence, and all writes still use interrupt-driven I/O.
+- Built the kernel, loader, mkvol and window server and passed `make test-btree`. In QEMU, a 600 MB reservation on a 512 MB guest left free RAM unchanged until touched, with and without swap. First-touch zeroing, syscall buffers and resident-memory reporting passed. Guard-page, use-after-free and instruction-fetch probes stopped only the test programs.
+- In the QEMU desktop test, a task with two windows generated zero early writes while either window was visible. After both were tucked, 50 pages were written before a new window appeared. No further early writes occurred, and the task read its original data back correctly.
+- Repeated the 144 MB pressure workload with 128 MB usable RAM. Both integrity passes succeeded and all 24,576 swap slots were reusable after the program ended.

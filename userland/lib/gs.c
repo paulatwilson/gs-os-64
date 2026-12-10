@@ -333,6 +333,10 @@ void gs_app_box_name_for(char name[GS_BOX_NAME], const gs_id *person, const u8 *
 int  gs_screen_open(struct gs_screen_info *i)  { return (int)call(GS_CALL_SCREEN, GS_SCREEN_OPEN, (u64)i, 0); }
 int  gs_display_size(struct gs_screen_info *i) { return (int)call(GS_CALL_SCREEN, GS_SCREEN_SIZE, (u64)i, 0); }
 int  gs_screen_close(void)                     { return (int)call(GS_CALL_SCREEN, GS_SCREEN_CLOSE, 0, 0); }
+int  gs_screen_tucked(int task, bool tucked)
+{
+    return (int)call(GS_CALL_SCREEN, tucked ? GS_SCREEN_TUCKED : GS_SCREEN_UNTUCKED, (u64)task, 0);
+}
 int  gs_screen_show(u32 x, u32 y, u32 w, u32 h)
 {
     struct gs_rect r = { x, y, w, h };

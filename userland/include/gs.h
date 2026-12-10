@@ -228,6 +228,7 @@ int  gs_volume(struct gs_volume_info *info);
 int  gs_screen_open(struct gs_screen_info *info);
 int  gs_screen_show(u32 x, u32 y, u32 width, u32 height);
 int  gs_screen_close(void);
+int  gs_screen_tucked(int task, bool tucked);
 /* The graphics screen's size and dots per point, for any program (no
  * pixels: those are the window server's). GS_ERR_NOT_FOUND with no screen. */
 int  gs_display_size(struct gs_screen_info *info);

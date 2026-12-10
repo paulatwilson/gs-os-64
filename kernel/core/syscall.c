@@ -10,6 +10,7 @@
 
 #include "gs_api.h"
 #include "process.h"
+#include "mmu.h"
 #include "files.h"
 #include "console.h"
 #include "screen.h"
@@ -971,10 +972,14 @@ static i64 sys_get_user(struct process *p, u64 info_u)
 static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
 {
     struct task list[MAX_TASKS];
+    struct gs_task_info items[MAX_TASKS];
     if (max > MAX_TASKS)
         max = MAX_TASKS;
     if (!user_range_ok(p, info_u, max * sizeof(struct gs_task_info), true))
         return GS_ERR_BAD_ADDRESS;
+    /* Keep the process records alive while taking the snapshot. Copying
+     * it to the caller can fault on a lazy or swapped buffer. */
+    u64 irq = irq_save();
     int n = task_list(list, MAX_TASKS);
     int shown = 0;
     for (int i = 0; i < n && (u64)shown < max; i++) {
@@ -999,13 +1004,14 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
         t.console = tp ? tp->console : 0;
         if (tp) {
             memcpy(t.app, tp->app_id, sizeof(t.app));
-            t.memory = (tp->base_pages + tp->block_pages) * PAGE_SIZE;
+            t.memory = (tp->base_pages + tp->block_pages - mmu_swapped_pages(tp->space)) * PAGE_SIZE;
             t.gpu_us = tp->gpu_us;
         }
-        if (copy_to_user(p, info_u + (u64)shown * sizeof(t), &t, sizeof(t)))
-            return GS_ERR_BAD_ADDRESS;
-        shown++;
+        items[shown++] = t;
     }
+    irq_restore(irq);
+    if (shown && copy_to_user(p, info_u, items, (u64)shown * sizeof(items[0])))
+        return GS_ERR_BAD_ADDRESS;
     return shown;
 }
 

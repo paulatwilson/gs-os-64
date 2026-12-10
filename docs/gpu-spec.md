@@ -714,7 +714,7 @@ Decided (Paul, 8 Dec 2026):
 
 #### Bit 2: Foundry 3D, done and tested (8 Dec 2026)
 
-- Calls (`foundry.h`, "3D"): `foundry_new_mesh` / `foundry_forget_meshes`, `foundry_new_depth` / `foundry_drop_depth`, and in a frame `foundry_3d(depth, area)`, `foundry_camera`, `foundry_light`, `foundry_place_at`, `foundry_draw_mesh(mesh, place, texture)`, `foundry_smooth_3d`, `foundry_2d()`.
+- Calls (`foundry.h`, "3D"): `foundry_new_mesh` / `foundry_forget_meshes` (and since 10 Dec 2026 `foundry_drop_mesh`, one at a time, for Tinker), `foundry_new_depth` / `foundry_drop_depth`, and in a frame `foundry_3d(depth, area)`, `foundry_camera`, `foundry_light`, `foundry_place_at`, `foundry_draw_mesh(mesh, place, texture)`, `foundry_smooth_3d`, `foundry_2d()`.
 - World: metres, x east, y up, z south. Camera by place, yaw (right of north) and pitch, OpenGL-style perspective (depth 0 to 1 through the viewport). The 3D viewport turns y over, so up is up; front faces go anticlockwise; back faces are dropped.
 - Corners are 36 bytes (place, normal, texture spot, 0xAARRGGBB colour). Meshes are packed into up to 8 pools (4 MB data pictures, shares kept mapped); triangle lists are u32. Like kept pictures, they are only let go all at once.
 - Shaders (TGSI): one vertex shader (lights each corner: sun plus light from everywhere; haze as 2 to the -(distance / half)); two fragment shaders (colour; texture times colour, dots under half solid cut out with `KILL_IF`). One 48-float constant block a draw (176 since the lamps, part 3). Textures are kept pictures or any picture (clamped, no mipmaps yet: far textures may shimmer).

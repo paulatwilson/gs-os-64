@@ -97,6 +97,8 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_CLOSE_WINDOW 12   /* program -> window server: struct ws_window */
 #define WINDOWSERVER_SET_TITLE    13   /* program -> window server: struct ws_window */
 #define WINDOWSERVER_FRONT        14   /* program -> window server: struct ws_window: bring it forward */
+#define WINDOWSERVER_BRING_BACK   44   /* program -> window server: struct ws_window: forward, out of the
+                                         switcher too: the person asked (opened it again) */
 #define WINDOWSERVER_SET_TEXT     15   /* program -> window server: struct ws_window_text */
 #define WINDOWSERVER_MENUS        16   /* program -> window server: struct ws_menus */
 #define WINDOWSERVER_MENU_ITEM    17   /* program -> window server: struct ws_menu_item_flags */

@@ -147,9 +147,13 @@ bool user_range_ok(struct process *p, u64 addr, u64 len, bool write)
         u64 irq = irq_save();
         u64 slot;
         u32 flags;
-        bool valid = mmu_lookup(p->space, page, write) ||
-                     (mmu_lookup_swap(p->space, page, &slot, &flags) &&
-                      (!write || (flags & MAP_WRITE)));
+        bool valid = mmu_lookup(p->space, page, write) != 0;
+        if (!valid) {
+            if (mmu_lookup_swap(p->space, page, &slot, &flags))
+                valid = !write || (flags & MAP_WRITE);
+            else
+                valid = memory_lazy_contains(p, page);
+        }
         irq_restore(irq);
         if (!valid)
             return false;
@@ -163,8 +167,12 @@ bool user_range_ok(struct process *p, u64 addr, u64 len, bool write)
 static u64 user_page(struct process *p, u64 va, u32 access, u64 saved_irq)
 {
     u64 pa = mmu_touch(p->space, va, access);
-    if (!pa && !(saved_irq & DAIF_IRQ) && swap_page_in(p->space, va, access) == SWAP_RESTORED)
-        pa = mmu_touch(p->space, va, access);
+    if (!pa && !(saved_irq & DAIF_IRQ)) {
+        enum swap_fault fault = swap_page_in(p->space, va, access);
+        if (fault == SWAP_RESTORED ||
+            (fault == SWAP_BAD_ACCESS && memory_fault_zero(p, va) == GS_OK))
+            pa = mmu_touch(p->space, va, access);
+    }
     return pa;
 }
 
@@ -749,7 +757,6 @@ static void release(struct task *t, int code, bool keep_saves)
         mmu_switch(t->space);
         irq_restore(flags);
         mmu_free_space(p->space);
-        page_free(p, PROCESS_PAGES);
     }
     u64 flags = irq_save();
     exits[next_exit] = (typeof(exits[0])){ t->id, code, true };
@@ -757,6 +764,8 @@ static void release(struct task *t, int code, bool keep_saves)
     t->proc = NULL;
     t->space = mmu_kernel_space();
     irq_restore(flags);
+    if (p)
+        page_free(p, PROCESS_PAGES);
 }
 
 static struct frame *end_program(struct frame *f, int code, bool keep_saves)

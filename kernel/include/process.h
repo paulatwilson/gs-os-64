@@ -46,7 +46,7 @@ struct process {
     u64 *space;
     struct mem_block blocks[MAX_BLOCKS];   /* kept in address order */
     int block_count;
-    u64 block_pages;               /* their total size, in pages */
+    u64 block_pages;               /* materialised heap pages and counted shares */
     u64 base_pages;                /* its code, data, stack and this record, in pages */
     u64 gpu_us;                    /* time the GPU spent on its work (Task Manager) */
     char prefix[PATH_LEN];         /* current folder */
@@ -139,6 +139,8 @@ int  checked_parent(struct process *p, struct gsfs *fs, const char *path, int wa
 /* Memory blocks (memory.c). They are all given back when the program
  * ends, with the rest of its map. */
 i64  memory_new(struct process *p, u64 bytes);      /* -> address, or an error */
+bool memory_lazy_contains(const struct process *p, u64 va);
+int  memory_fault_zero(struct process *p, u64 va);
 int  memory_free(struct process *p, u64 address);
 /* Lend the program `pages` pages of the system's own memory, starting at
  * physical address `pa` (the screen's framebuffer). Returns the program

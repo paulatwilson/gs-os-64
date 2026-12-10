@@ -296,6 +296,8 @@ enum {
                                         opening the screen yourself ends the watch. One watcher. */
 #define GS_SCREEN_SIZE    7          /* (struct gs_screen_info *): its size and scale, pixels 0.
                                         Any program may ask; GS_ERR_NOT_FOUND with no screen */
+#define GS_SCREEN_TUCKED   8         /* (task id): all its windows are tucked */
+#define GS_SCREEN_UNTUCKED 9         /* (task id): cancel the tuck hint */
 #define GS_POINTER_SIZE   64
 
 /* ---- Letterboxes (GS_CALL_LETTERBOX, kernel/core/letterbox.c) ----
@@ -649,7 +651,7 @@ struct gs_task_info {
                                 program's own; all 0 for the system's tasks */
     gs_id runs_as;           /* who it acts as: uid, or a "run as owner"
                                 program's owner */
-    u64  memory;             /* bytes it holds: code, data, stack, its blocks
+    u64  memory;             /* resident bytes: code, data, stack, its blocks
                                 (0 for the system's tasks) */
     u64  gpu_us;             /* time the GPU has spent on its work, in us */
 };

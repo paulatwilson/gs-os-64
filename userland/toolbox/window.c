@@ -107,7 +107,7 @@ static void unlink_window(tb_window *w)
     }
 }
 
-void tb_show_window(tb_window *w)
+static void to_front(tb_window *w)
 {
     unlink_window(w);                /* then put it at the front */
     tb_window **p = &windows;
@@ -117,6 +117,13 @@ void tb_show_window(tb_window *w)
     w->shown = true;
     tbx_invalidate();
     tbr_changed();
+}
+
+void tb_show_window(tb_window *w)
+{
+    if (tbx_graphics)
+        tbg_bring_back(w);           /* shown again: out of the switcher too */
+    to_front(w);
 }
 
 void tb_close_window(tb_window *w)
@@ -694,7 +701,7 @@ void tbw_paint_one(tb_window *w)
 
 void tbw_to_front(tb_window *w)
 {
-    tb_show_window(w);
+    to_front(w);                     /* the window server put it there already */
 }
 
 void tbw_paint(void)

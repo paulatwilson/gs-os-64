@@ -739,6 +739,30 @@ try drawLayer(canvas, ground, 0, 30, width, height - 30, camX, camY, 1, (c, x, y
 - Tested by Paul on the Mac (10 Dec 2026, `tools/tests/layers-test.sh`, virgl 1.3.0, the final code): on the GPU, the leak loop ran through with the program steady at 15 MB, and the panel drawn once until clicked; with `leak`, it stopped with `out of memory` at once.
 - *Not tested:* the three new stops on screen; Text Size 1.25 or 1.5 with layers; a see-through scrolling layer showing its parts come clear; Oceanus with the Toolbox's changes.
 
+**Step 13, Foundry step 4: 3D (10 Dec 2026).** Paul: "Go on" (3D after layers, as planned). In `/Libraries/Foundry`, as C has it in `foundry.h`.
+
+```
+import { Corner, Camera, Light, Lamp, newMesh, draw3d, drawMesh } from "Foundry";
+
+let rock = newMesh(corners, []);                     // every three corners a triangle
+// in onGpuPaint:
+try draw3d(canvas, 0, 0, width, height, camera, light, [lamp], (scene) => {
+    drawMesh(scene, rock, x, y, z, yaw, pitch, scale, none, false);
+});
+```
+
+- **A mesh, `newMesh(corners: Corner[], triangles: int[]): Mesh`,** as `foundry_new_mesh`: `Corner` is a record with C's `foundry_corner` fields (`x, y, z, nx, ny, nz, u, v, colour`), and `triangles` three corner numbers each, `[]` for every three corners (C's NULL), so there's one call. Triangles not in threes, or naming a corner it hasn't, stop (`TK_STOP_NOT_A_MESH`). It keeps its corners and is sent to Foundry's pools the first time it's drawn, as a sprite is kept on a sheet the first time, so it can be made with or without a GPU. Freed once nothing holds it.
+- **Foundry can let one mesh go** (`foundry_drop_mesh`, new in `foundry.h`): each pool counts its meshes and is used again from the start once the last has gone, as sheets of kept pictures are (step 11). *Claude's, for Paul to check.*
+- **One call draws a scene, saying everything** (as Ink's calls hold no settings): `draw3d(canvas, x, y, width, height, camera, light, lamps, draw): error`, the view in points on the window, `Camera`, `Light` and `Lamp` records with C's values, up to 16 lamps (more stop, `TK_STOP_TOO_MANY_LAMPS`). `draw` is handed the scene to draw meshes into, as `blurred` hands a canvas; it gives back `draw`'s error. Foundry's `foundry_3d`, `foundry_camera`, `foundry_light`, `foundry_lamps` and `foundry_2d` are all inside it.
+- **`drawMesh(scene, mesh, x, y, z, yaw, pitch, scale, texture, smooth)`,** as `foundry_place_at` and `foundry_draw_mesh`: `texture` a `Sprite` or `none`, `smooth` given each time (`foundry_smooth_3d` set for the one draw and put back).
+- **Degrees, as everywhere in Tinker:** yaw turns right of north (clockwise seen from above, as `arc` and `drawSprite` turn), pitch up, fov top to bottom. A camera's fov must be between 0 and 180 and `0 < near < far` (`TK_STOP_NOT_A_CAMERA`).
+- **Colours are `0xAARRGGBB`, as everywhere.** A corner's alpha is Foundry's glow. A light's or lamp's colour less than solid is that much dimmer (Foundry takes `0xRRGGBB`). *Claude's, for Paul to check.*
+- **The depth picture is Tinker's to keep:** one for each window drawn in 3D, the size of its frame, made again at a new size (Foundry has 8; a ninth window stops, `TK_STOP_TOO_MANY_3D`).
+- **Only on the GPU:** `draw3d` on any other canvas stops (`TK_STOP_NEEDS_GPU`), as `onGpuPaint`'s `false` already tells a program there's no GPU. While `draw` runs, the canvas can't be drawn on (3D and Ink would mix); drawing on it stops, and the words for drawing outside a paint now say so. A scene kept after `draw3d` stops if drawn into (`TK_STOP_NOT_IN_3D`).
+- **No room or no memory stops** with `out of memory`: a mesh over a pool's 4 MB, all 32 MB of pools full, a texture with no room on Foundry's sheets, no memory for a depth picture.
+- Tested: `make test-tinker`, with `tinker/tests/run/scene3d.tnkr` (built, not run: it waits for the person). In QEMU with virgl (the cloud), built inside GS/OS: two cubes turning over a lit ground, one coloured face by face, one with an 8 by 8 checkerboard sprite laid on it sharp, the camera going round, words over the 3D after (`Claude outputs/Tinker 3D by the GPU.png`); its leak loop (1,000 meshes a frame from new lists, drawn under the ground and dropped, 300,000 in all, counted on screen) finished. Tested by Paul on the Mac (10 Dec 2026, `tools/tests/3d-test.sh`), with the loop's meshes ten triangles each: it ran through steady at 41.5 MB; with `leak` (dropping a mesh taken out) it stopped with `out of memory`.
+- *Not tested:* the new stops on screen; lamps' light seen clearly; Text Size 1.25 or 1.5 in 3D; two windows in 3D.
+
 ## Still to ask Paul
 
 

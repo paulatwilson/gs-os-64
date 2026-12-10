@@ -24,6 +24,7 @@
 #define EC_USER_INSN_ABORT 0x20
 #define EC_USER_DATA_ABORT 0x24
 #define FSC_LEAF_TRANSLATION 0x07
+#define FSC_L1_TRANSLATION 0x05
 #define FSC_LEAF_ACCESS_FLAG 0x0b
 #define ESR_WRITE (1UL << 6)
 
@@ -242,20 +243,26 @@ struct frame *sync_handler(struct frame *f)
         u64 far = read_sysreg(far_el1);
         bool abort = ec == EC_USER_DATA_ABORT || ec == EC_USER_INSN_ABORT;
         enum swap_fault swap = SWAP_BAD_ACCESS;
+        int zero = GS_ERR_BAD_ADDRESS;
         u32 access = ec == EC_USER_INSN_ABORT ? MAP_EXEC : (esr & ESR_WRITE) ? MAP_WRITE : 0;
         if (abort && (esr & 0x3f) == FSC_LEAF_ACCESS_FLAG &&
             mmu_touch(task_current()->space, far, access))
             return f;
-        if (abort && (esr & 0x3f) == FSC_LEAF_TRANSLATION) {
-            swap = swap_page_in(task_current()->space, far, access);
+        u32 fsc = esr & 0x3f;
+        if (abort && fsc >= FSC_L1_TRANSLATION && fsc <= FSC_LEAF_TRANSLATION) {
+            if (fsc == FSC_LEAF_TRANSLATION)
+                swap = swap_page_in(task_current()->space, far, access);
+            if (ec == EC_USER_DATA_ABORT && swap == SWAP_BAD_ACCESS)
+                zero = memory_fault_zero(task_current()->proc, far);
             if (task_stopping())
                 return process_abandon(f, -2);
-            if (swap == SWAP_RESTORED)
+            if (swap == SWAP_RESTORED || zero == GS_OK)
                 return f;
         }
         /* Anything else a program does wrong ends that program only. */
         const char *why = swap == SWAP_READ_ERROR ? "swap read failed"
                         : swap == SWAP_NO_MEMORY ? "no memory for swap page"
+                        : zero == GS_ERR_NO_MEMORY ? "no memory for heap page"
                         : abort ? "bad memory access"
                         : (ec == 0x00) ? "unknown instruction" : "unexpected exception";
         char reason[GS_LOG_TEXT_MAX];

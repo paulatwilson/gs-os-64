@@ -40,6 +40,7 @@
 #include "kernel.h"
 #include "input.h"
 #include "files.h"
+#include "swap.h"
 #include "gsfs.h"
 
 /* The size the display asks for (QEMU's xres and yres; a monitor's own
@@ -70,6 +71,7 @@ static u32 watcher_bell;
 /* The screen has been given back: ring whoever is waiting for it, once. */
 static void free_now(void)
 {
+    swap_clear_minimised();
     owner = 0;
     if (watcher) {
         task_ring(watcher, watcher_bell);
@@ -308,6 +310,21 @@ i64 screen_call(struct process *p, u64 op, u64 arg)
             r = hal_pointer_move(x, y) ? GS_ERR_IO : GS_OK;
         }
         break;
+    case GS_SCREEN_TUCKED:
+    case GS_SCREEN_UNTUCKED: {
+        r = GS_ERR_DENIED;
+        if (owner == me && arg && arg <= 0x7fffffff && arg != (u64)me) {
+            u64 irq = irq_save();
+            struct task *t = task_find((int)arg);
+            r = GS_ERR_NO_TASK;
+            if (t && t->proc && t->space == t->proc->space) {
+                swap_minimised(t->space, op == GS_SCREEN_TUCKED);
+                r = GS_OK;
+            }
+            irq_restore(irq);
+        }
+        break;
+    }
     default:
         r = GS_ERR_BAD_CALL;
     }

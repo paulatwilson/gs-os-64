@@ -56,8 +56,11 @@ Theme colours can use `var(--accent)` and `var(--accent-light)`, filled in from 
 </style>
 ```
 
+- **Changing at once** (Paul, 10 Dec 2026): when Appearance's theme, colour or Light/Dark is saved, the window server tells every app, and each app's Toolbox reads its controls theme again and redraws. Each app's Toolbox reads the controls theme itself, from `System/Themes`, when it starts (Paul, 10 Dec 2026).
+- Appearance gets a Light/Dark setting now (Paul, 10 Dec 2026), even before any theme has a light set; until one does, Light shows the dark colours.
 - The first set is the dark one. The light set is optional: without it, the dark colours are used in light mode too.
 - Names are the theme maker's own. `--accent`, `--accent-light` and `--wait` are the system's, filled in by the window server, and a theme can't set them.
+- `--accent` is the person's rainbow colour, the `colour` setting already used by the prompt, login and the window server's glow (Paul, 10 Dec 2026: for now; it may become a setting of its own later). Appearance's "CLI Colour" is to be called "Colour".
 - `--accent-light` is a softer partner for each rainbow accent, hand-picked, one for dark mode and one for light (Paul, 10 Dec 2026). It's the highlight behind a chosen row, with `field-text` on top, so it has to stay readable. Mixing the accent with white was turned down: in dark mode the row goes too pale for light text. The shades are still to be picked.
 - A browser shows the set that matches the computer it runs on. Not every editor understands CSS variables (Inkscape, as far as I know, doesn't), so there a theme may show its colours wrongly. *Claude's, not checked.*
 - *Claude's, for Paul to check: the light set is chosen with `@media (prefers-color-scheme: light)`, CSS's own way, so a theme previews correctly in a browser.*

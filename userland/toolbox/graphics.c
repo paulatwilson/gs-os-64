@@ -139,6 +139,10 @@ static char box_name[GS_BOX_NAME];
 static u32 next_number = 1;         /* 0 is the alert */
 static tb_window *server_front;     /* the one the window server says is in front */
 static tb_window *asked_front;      /* one we asked to bring forward, not yet answered */
+/* The next forward asking is the person's (a window shown again, files
+ * handed over): it brings the window out of the switcher too. Only then:
+ * a window reopened tucked at login must stay tucked. */
+static bool bring_back;
 static struct tbg_window alert_win;
 static bool stopped;                /* refused, or the window server has gone */
 
@@ -661,8 +665,9 @@ void tbg_paint_and_send(void)
         front->gfx && front->gfx->open) {
         struct ws_window m;
         memset(&m, 0, sizeof(m));
-        m.kind = WINDOWSERVER_FRONT;
+        m.kind = bring_back ? WINDOWSERVER_BRING_BACK : WINDOWSERVER_FRONT;
         m.window = front->gfx->number;
+        bring_back = false;
         gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
         server_front = asked_front = front;
     }
@@ -785,6 +790,7 @@ static void collect(void)
         if (m.length == sizeof(h) && memcmp(m.data, &(u32){GS_HANDOVER_MAGIC}, 4) == 0) {
             memcpy(&h, m.data, sizeof(h));
             server_front = NULL;            /* come forward, whatever the app does with it */
+            bring_back = true;              /* the person opened it again: out of the switcher too */
             tbx_invalidate();
             if (h.kind != GS_HANDOVER_FRONT && handover_count < HANDOVERS) {
                 handovers[(handover_head + handover_count) % HANDOVERS] = h;
@@ -1385,4 +1391,16 @@ void tb_set_text_spots(tb_window *w, const int (*spots)[4], int count)
     w->text_spot_count = count;
     if (w->gfx && w->gfx->open)
         send_text_areas(w);
+}
+
+/* tb_show_window on a window already on the desktop: the program showing
+ * it again, as Scout does for a folder that's opened again. Asked for
+ * even if it's already the front one, since it may be tucked away. */
+void tbg_bring_back(tb_window *w)
+{
+    if (!w->gfx || !w->gfx->open)
+        return;                         /* not made yet: it opens as it was */
+    bring_back = true;
+    if (server_front == w)
+        server_front = NULL;
 }

@@ -1758,11 +1758,29 @@ static void close_menus(void);
 static bool front_asked;
 static void remember(const struct window *w);
 
+/* One visible window is enough to keep the task out of early eviction. */
+static void update_tuck_hint(int task)
+{
+    bool tucked = false;
+    for (int i = 0; i < MAX_WINDOWS; i++) {
+        const struct window *w = &windows[i];
+        if (!w->used || w->task != task || w->shown < 0)
+            continue;
+        if (!w->tucked) {
+            gs_screen_tucked(task, false);
+            return;
+        }
+        tucked = true;
+    }
+    gs_screen_tucked(task, tucked);
+}
+
 static void set_front(int i)
 {
     if (i >= 0 && windows[i].tucked) {
         windows[i].tucked = false;
         windows[i].tucking = false;
+        update_tuck_hint(windows[i].task);
         remember(&windows[i]);
         damage(0, 0, (i32)screen.width, (i32)screen.height);
     }
@@ -2060,7 +2078,9 @@ static void remove_window(int i)
         ink_dispose_picture(w->switcher_icon);
     if (w->switcher_card_icon)
         ink_dispose_picture(w->switcher_card_icon);
+    int task = w->task;
     memset(w, 0, sizeof(*w));
+    update_tuck_hint(task);
     update_shape();                              /* its text areas went with it */
     if (front == i) {
         front = -1;
@@ -2295,6 +2315,7 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
     }
     w->shown = (int)m->which;
     if (old < 0) {
+        update_tuck_hint(w->task);
         front_asked = true;
         if (!w->desktop_layer) {
             order[order_count++] = i;
@@ -2818,6 +2839,7 @@ static void tuck(struct window *w)
         return;
     damage_window(w);
     w->tucked = true;
+    update_tuck_hint(w->task);
     w->tucking = true;
     w->tuck_at = gs_uptime();
     w->tuck_x = w->x;
@@ -4861,6 +4883,7 @@ static void window_letter(const struct gs_message *m, u32 kind)
     case WINDOWSERVER_CLOSE_WINDOW:
     case WINDOWSERVER_SET_TITLE:
     case WINDOWSERVER_FRONT:
+    case WINDOWSERVER_BRING_BACK:
     case WINDOWSERVER_TUCK:
         if (m->length >= sizeof(struct ws_window)) {
             struct ws_window w;
@@ -4880,6 +4903,23 @@ static void window_letter(const struct gs_message *m, u32 kind)
             } else if (kind == WINDOWSERVER_TUCK) {
                 if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0)
                     tuck(&windows[i]);
+            } else if (kind == WINDOWSERVER_BRING_BACK) {
+                /* The person opened it again: as choosing its switcher
+                 * card does, out of the switcher if it was tucked. */
+                int dialog = modal_for(windows[i].task, i);
+                if (dialog >= 0)
+                    i = dialog;
+                if (windows[i].shown >= 0) {
+                    bool was_tucked = windows[i].tucked;
+                    i32 sx, sy, sw, sh;
+                    bool have_source = was_tucked && switcher_restore_rect(i, &sx, &sy, &sw, &sh);
+                    front_asked = true;
+                    set_front(i);
+                    front_asked = false;
+                    if (have_source)
+                        opening_from_switcher_start(i, sx, sy, sw, sh);
+                    damage(0, 0, (i32)screen.width, (i32)screen.height);
+                }
             } else if (kind == WINDOWSERVER_FRONT) {
                 /* With a dialog up, the dialog comes forward instead, as
                  * for a click; either way the program hears an answer, so

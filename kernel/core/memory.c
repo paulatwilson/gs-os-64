@@ -3,7 +3,8 @@
  * A program starts with a fixed amount of memory: its code, its data and
  * a 64 KB stack. When it needs more (a text editor loading a file, say),
  * it asks for a block with GS_CALL_NEW_MEMORY and gets back the address
- * of fresh, zeroed pages in its own map, between HEAP_BASE and HEAP_END.
+ * of a range between HEAP_BASE and HEAP_END. Each page starts zeroed
+ * when it is first touched.
  * It hands a block back with GS_CALL_FREE_MEMORY, and the pages return
  * to the system straight away. Anything it still has when it ends is
  * given back with the rest of its map.
@@ -37,9 +38,19 @@
 static void unmap_pages(struct process *p, u64 start, u64 count, bool lent)
 {
     for (u64 i = 0; i < count; i++) {
-        u64 pa = mmu_unmap(p->space, start + i * PAGE_SIZE);
-        if (pa && !lent)
-            page_free((void *)pa, 1);
+        u64 va = start + i * PAGE_SIZE;
+        u64 irq = irq_save();
+        u64 slot;
+        u32 flags;
+        bool swapped = !lent && mmu_lookup_swap(p->space, va, &slot, &flags);
+        u64 pa = mmu_unmap(p->space, va);
+        if (!lent) {
+            if (swapped || pa)
+                p->block_pages--;
+            if (pa)
+                page_free((void *)pa, 1);
+        }
+        irq_restore(irq);
     }
 }
 
@@ -66,7 +77,7 @@ static void add_block(struct process *p, int slot, struct mem_block b)
         p->blocks[i] = p->blocks[i - 1];
     p->blocks[slot] = b;
     p->block_count++;
-    if (b.counted)
+    if (b.counted && b.lent)
         p->block_pages += b.pages;
 }
 
@@ -74,7 +85,7 @@ static void add_block(struct process *p, int slot, struct mem_block b)
 static void remove_block(struct process *p, int i)
 {
     unmap_pages(p, p->blocks[i].start, p->blocks[i].pages, p->blocks[i].lent);
-    if (p->blocks[i].counted)
+    if (p->blocks[i].counted && p->blocks[i].lent)
         p->block_pages -= p->blocks[i].pages;
     for (int j = i; j < p->block_count - 1; j++)
         p->blocks[j] = p->blocks[j + 1];
@@ -95,31 +106,56 @@ i64 memory_new(struct process *p, u64 bytes)
     u64 pages = (bytes + PAGE_SIZE - 1) / PAGE_SIZE;
     if (p->block_count == MAX_BLOCKS)
         return GS_ERR_TOO_MANY;
-    if (!memory_room(pages))
-        return GS_ERR_NO_MEMORY;
-
     int slot;
     u64 start = find_gap(p, pages, &slot);
     if (!start)
         return GS_ERR_NO_MEMORY;
 
-    for (u64 i = 0; i < pages; i++) {
-        u64 irq = irq_save();
-        /* Other tasks can allocate while a large block is being built. */
-        void *page = memory_room(1) ? page_alloc(1) : NULL;
-        irq_restore(irq);
-        if (!page || mmu_map(p->space, start + i * PAGE_SIZE, (u64)page, MAP_WRITE | MAP_PAGEABLE)) {
-            if (page)
-                page_free(page, 1);
-            unmap_pages(p, start, i, false);
-            return GS_ERR_NO_MEMORY;
-        }
-    }
-    dsb();          /* the new table entries are in place before it uses them */
-    isb();
-
     add_block(p, slot, (struct mem_block){ start, pages, false, true, false });
     return (i64)start;
+}
+
+bool memory_lazy_contains(const struct process *p, u64 va)
+{
+    if (!p || va < HEAP_BASE || va >= HEAP_END)
+        return false;
+    for (int i = 0; i < p->block_count; i++) {
+        const struct mem_block *b = &p->blocks[i];
+        if (va < b->start)
+            break;
+        if (va - b->start < b->pages * PAGE_SIZE)
+            return b->counted && !b->lent;
+    }
+    return false;
+}
+
+/* The owning task serialises its heap changes, including first touch.
+ * Hold IRQs masked from the reserve check to publishing the mapping. */
+int memory_fault_zero(struct process *p, u64 va)
+{
+    if (!memory_lazy_contains(p, va))
+        return GS_ERR_BAD_ADDRESS;
+    u64 irq = irq_save();
+    u64 slot;
+    u32 flags;
+    if (mmu_lookup(p->space, va, false) || mmu_lookup_swap(p->space, va, &slot, &flags)) {
+        irq_restore(irq);
+        return GS_ERR_BAD_ADDRESS;
+    }
+    void *page = memory_room(1) ? page_alloc(1) : NULL;
+    int result = GS_ERR_NO_MEMORY;
+    if (page) {
+        if (mmu_map(p->space, va & ~(PAGE_SIZE - 1), (u64)page, MAP_WRITE | MAP_PAGEABLE))
+            page_free(page, 1);
+        else {
+            p->block_pages++;
+            dsb();
+            isb();
+            result = GS_OK;
+        }
+    }
+    irq_restore(irq);
+    return result;
 }
 
 i64 memory_lend(struct process *p, u64 pa, u64 pages)

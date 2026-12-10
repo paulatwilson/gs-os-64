@@ -8,6 +8,8 @@ struct gsfs;
 void swap_init(const struct gsfs *fs);
 void swap_start_reclaimer(void);
 bool swap_reclaim(u64 free_pages);  /* wait for this many free RAM pages */
+void swap_minimised(u64 *space, bool minimised);
+void swap_clear_minimised(void);
 
 /* Reverse map updates, with IRQs masked. */
 void swap_track_page(u64 *space, u64 va, u64 pa);
