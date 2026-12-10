@@ -4,7 +4,7 @@
 // open Paths.tnkr.
 import { newWindow, newLabel, setText, onPaint, run } from "Toolbox";
 import { Path, newPath, clearPath, moveTo, lineTo, quadTo, cubicTo, arc, close, pathEvenOdd, addRect, addRoundRect,
-         addCircle, fillPath, stroke, capButt, capRound, capSquare, joinMiter, joinRound, joinBevel } from "Ink";
+         addCircle, addText, fillPath, stroke, capButt, capRound, capSquare, joinMiter, joinRound, joinBevel } from "Ink";
 
 let win = newWindow("Paths", 20, 60);
 let said = newLabel(win, 0, 1, 50, "");
@@ -60,6 +60,12 @@ function star(path: Path, cx: float, cy: float) {
     lineTo(path, cx + 29, cy - 9);
     lineTo(path, cx - 18, cy + 24);
 }
+// Words as shapes: filled, and outlined with stroke.
+let words = newPath();
+let wordsWide = addText(words, 20, 300, "Tinker", "Ada.64", 44, 2);
+let wordsEdge = newPath();
+stroke(wordsEdge, words, 1.5, capRound, joinRound, 4);
+
 let solidStar = newPath();
 star(solidStar, 360, 230);
 let holedStar = newPath();
@@ -75,6 +81,8 @@ onPaint(win, (canvas, width, height) => {
     fillPath(canvas, wavy, 0xFF40C060);
     fillPath(canvas, boxed, 0xFFFFFFFF);
     fillPath(canvas, tile, 0x80E04040);
+    fillPath(canvas, words, 0xFF2080C0);
+    fillPath(canvas, wordsEdge, 0xFFFFFFFF);
     fillPath(canvas, solidStar, 0xFFF0C040);
     fillPath(canvas, holedStar, 0xFFF0C040);
 });
@@ -94,6 +102,7 @@ for (let i = 0; i < 300000; i++) {
     clearPath(again);
     pathEvenOdd(again, i % 2 == 0);
     addRect(again, 0, 0, i % 50, 10);
+    addText(again, 0, 40, "Tk", "Ada.64", 12 + i % 10, 0);
     points++;
 }
 setText(said, `${points} paths made and dropped`);

@@ -89,6 +89,12 @@ export function pathEvenOdd(path: Path, on: bool);
 export function addRect(path: Path, x: float, y: float, width: float, height: float);
 export function addRoundRect(path: Path, x: float, y: float, width: float, height: float, radius: float);
 export function addCircle(path: Path, cx: float, cy: float, radius: float);
+// Words' outlines, as text would draw them (their baseline at y, starting
+// at x), with spacing points after each letter; gives back how wide they
+// are. So words can be filled with a gradient, outlined with stroke, or
+// be what other drawing is kept within.
+export function addText(path: Path, x: float, y: float, words: string, font: string, size: float,
+                        spacing: float): float;
 export function fillPath(canvas: Canvas, path: Path, colour: int);
 // Filled with cut taken out of it.
 export function fillCut(canvas: Canvas, shape: Path, cut: Path, colour: int);

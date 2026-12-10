@@ -266,6 +266,31 @@ void tinker_addCircle(struct tk_handle *path, double cx, double cy, double radiu
     kept(path);
 }
 
+/* One step of a letter's outline (ink_text_outline), added to the path. */
+static bool outline_step(void *path, int kind, const float *p)
+{
+    if (kind == INK_OUTLINE_MOVE)
+        ink_move_to(path, p[0], p[1]);
+    else if (kind == INK_OUTLINE_LINE)
+        ink_line_to(path, p[0], p[1]);
+    else
+        ink_quad_to(path, p[0], p[1], p[2], p[3]);
+    return true;
+}
+
+/* Words' outlines, added to the path as text would draw them; how wide
+ * they are. A letter Ink couldn't read into memory stops, as anywhere. */
+double tinker_addText(struct tk_handle *path, double x, double y, struct tk_string *words, struct tk_string *font,
+                      double size, double spacing)
+{
+    float width = ink_text_outline(font_named(font), (float)size, (float)x, (float)y, (float)spacing, words->bytes,
+                                   outline_step, path->c);
+    if (width < 0)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    kept(path);
+    return width;
+}
+
 void tinker_fillPath(struct tk_handle *c, struct tk_handle *path, i64 colour)
 {
     ink_fill_path(drawing(c), path->c, colour_of(colour));
