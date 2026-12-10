@@ -49,6 +49,7 @@
 #define BACKGROUND      INK_HEX(0x1C1C24)
 #define REPEAT_DELAY_MS 500           /* hold this long before a key repeats */
 #define REPEAT_EVERY_MS 33            /* then about 30 a second */
+#define DOCK_TINY       10.0f
 /* Bells (gs_bell_wait): one sleep covers everything it waits for. */
 #define BELL_INPUT  0                  /* keys, moves and clicks have come */
 #define BELL_BOX    1                  /* a letter in the letterbox */
@@ -435,6 +436,7 @@ struct window {
     char program[24];
     char dock_name[64];
     ink_picture *dock_icon;
+    u8 app_id[16];
     char keep[64];                       /* its name in Windows.ini: the program's, or "program: key" */
     i32  x, y;                           /* the frame's top left, in dots */
     u32  w, h;                           /* the inside, in dots */
@@ -497,7 +499,7 @@ static struct window windows[MAX_WINDOWS];
 static int order[MAX_WINDOWS], order_count;   /* shown windows, back to front */
 static int front = -1;                   /* the window keys go to */
 static bool dock_visible;
-static int dock_hover = -1;
+static int dock_hover = -1, dock_expanded = -1;
 static bool dock_target, dock_animating;
 static float dock_from, dock_progress;
 static u64 dock_anim_at;
@@ -2181,6 +2183,7 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
         if (list[k].id == w->task) {
             strlcpy(w->program, list[k].name, sizeof(w->program));
             strlcpy(w->dock_name, list[k].name, sizeof(w->dock_name));
+            memcpy(w->app_id, list[k].app, sizeof(w->app_id));
             w->dock_icon = load_dock_icon(list[k].app, list[k].name, w->dock_name, sizeof(w->dock_name));
         }
     if (!w->dock_name[0])
@@ -2741,40 +2744,153 @@ static void zoom(struct window *w)
     damage(0, 0, (i32)screen.width, (i32)screen.height);
 }
 
-static int dock_window_at(i32 x, i32 y)
+static bool same_dock_app(int a, int b)
 {
-    if (!dock_visible) return -1;
-    int count = 0;
-    for (int k = 0; k < order_count; k++)
-        if (windows[order[k]].used && !windows[order[k]].desktop_layer && !windows[order[k]].alert) count++;
-    if (!count) return -1;
-    int size = pts(48), gap = pts(10), width = count * size + (count - 1) * gap;
-    int left = ((i32)screen.width - width) / 2, n = 0;
+    static const u8 none[16];
+    bool az = memcmp(windows[a].app_id, none, sizeof(none)) == 0;
+    bool bz = memcmp(windows[b].app_id, none, sizeof(none)) == 0;
+    if (!az && !bz) return memcmp(windows[a].app_id, windows[b].app_id, sizeof(none)) == 0;
+    return az && bz && windows[a].task == windows[b].task;
+}
+
+static int dock_groups(int reps[MAX_WINDOWS], int counts[MAX_WINDOWS])
+{
+    int groups = 0;
     for (int k = 0; k < order_count; k++) {
         int i = order[k];
         if (!windows[i].used || windows[i].desktop_layer || windows[i].alert) continue;
-        int ix = left + n++ * (size + gap);
-        i32 top = (i32)screen.height - pts(62) + (i32)((1.0f - dock_progress) * pts(20));
-        if (x >= ix && x < ix + size && y >= top && y < top + pts(48)) return i;
+        int g = 0;
+        while (g < groups && !same_dock_app(reps[g], i)) g++;
+        if (g == groups) {
+            reps[groups] = i;
+            counts[groups] = 0;
+            groups++;
+        }
+        counts[g]++;
     }
-    return -1;
+    return groups;
+}
+
+static int dock_group_members(int rep, int members[MAX_WINDOWS])
+{
+    int count = 0;
+    for (int k = order_count - 1; k >= 0; k--) {
+        int i = order[k];
+        if (windows[i].used && !windows[i].desktop_layer && !windows[i].alert && same_dock_app(rep, i))
+            members[count++] = i;
+    }
+    return count;
 }
 
 static bool dock_icon_rect(int target, i32 *x, i32 *y, i32 *w, i32 *h)
 {
-    int count = 0, position = -1;
-    for (int k = 0; k < order_count; k++) {
-        int i = order[k];
-        if (!windows[i].used || windows[i].desktop_layer || windows[i].alert) continue;
-        if (i == target) position = count;
-        count++;
-    }
-    if (position < 0 || !count) return false;
+    int reps[MAX_WINDOWS], counts[MAX_WINDOWS], groups = dock_groups(reps, counts), position = -1;
+    for (int g = 0; g < groups; g++)
+        if (same_dock_app(reps[g], target)) { position = g; break; }
+    if (position < 0 || !groups) return false;
     *w = *h = pts(48);
-    int gap = pts(10), total = count * *w + (count - 1) * gap;
+    int gap = pts(10), total = groups * *w + (groups - 1) * gap;
     *x = ((i32)screen.width - total) / 2 + position * (*w + gap);
     *y = (i32)screen.height - pts(62);
     return true;
+}
+
+static int dock_group_at(i32 x, i32 y)
+{
+    if (!dock_visible) return -1;
+    int reps[MAX_WINDOWS], counts[MAX_WINDOWS], groups = dock_groups(reps, counts);
+    if (!groups) return -1;
+    int size = pts(48), gap = pts(10), width = groups * size + (groups - 1) * gap;
+    int left = ((i32)screen.width - width) / 2;
+    i32 top = (i32)screen.height - pts(62) + (i32)((1.0f - dock_progress) * pts(20));
+    for (int g = 0; g < groups; g++) {
+        int ix = left + g * (size + gap);
+        if (x >= ix && x < ix + size && y >= top && y < top + size) return reps[g];
+    }
+    return -1;
+}
+
+static bool dock_preview_rect(int rep, int slot, i32 *x, i32 *y, i32 *w, i32 *h)
+{
+    i32 ix, iy, iw, ih;
+    int members[MAX_WINDOWS], count = dock_group_members(rep, members);
+    if (slot < 0 || slot >= count || !dock_icon_rect(rep, &ix, &iy, &iw, &ih)) return false;
+    *w = pts(108); *h = pts(76);
+    int gap = pts(8), total = count * *w + (count - 1) * gap;
+    int sw = (i32)screen.width;
+    int left = ix + iw / 2 - total / 2;
+    if (left < pts(8)) left = pts(8);
+    if (left + total > sw - pts(8)) left = sw - pts(8) - total;
+    *x = left + slot * (*w + gap);
+    *y = iy - *h;
+    return true;
+}
+
+static bool dock_fan_contains(int rep, i32 x, i32 y)
+{
+    i32 px, py, pw, ph;
+    int members[MAX_WINDOWS];
+    int count = dock_group_members(rep, members);
+    if (count < 2 || !dock_preview_rect(rep, 0, &px, &py, &pw, &ph)) return false;
+    i32 lx = px, rx = px + count * pw + (count - 1) * pts(8);
+    i32 bottom = (i32)screen.height - pts(62) + pts(48);
+    return x >= lx && x < rx && y >= py && y < bottom;
+}
+
+static int dock_preview_at(i32 x, i32 y)
+{
+    if (dock_expanded < 0) return -1;
+    int members[MAX_WINDOWS], count = dock_group_members(dock_expanded, members);
+    for (int slot = 0; slot < count; slot++) {
+        i32 px, py, pw, ph;
+        if (dock_preview_rect(dock_expanded, slot, &px, &py, &pw, &ph) &&
+            x >= px && x < px + pw && y >= py && y < py + ph)
+            return members[slot];
+    }
+    return -1;
+}
+
+static int dock_window_at(i32 x, i32 y)
+{
+    if (!dock_visible) return -1;
+    int preview = dock_preview_at(x, y);
+    if (preview >= 0) return preview;
+    int group = dock_group_at(x, y);
+    if (group >= 0) {
+        int members[MAX_WINDOWS];
+        return dock_group_members(group, members) ? members[0] : -1;
+    }
+    if (dock_expanded >= 0 && dock_fan_contains(dock_expanded, x, y)) {
+        int members[MAX_WINDOWS];
+        return dock_group_members(dock_expanded, members) ? members[0] : -1;
+    }
+    return -1;
+}
+
+static bool dock_pointer_inside(void)
+{
+    if (dock_group_at((i32)at_x, (i32)at_y) >= 0) return true;
+    return dock_expanded >= 0 && dock_fan_contains(dock_expanded, (i32)at_x, (i32)at_y);
+}
+
+static void dock_update_hover(void)
+{
+    int old_hover = dock_hover, old_expanded = dock_expanded;
+    int group = dock_group_at((i32)at_x, (i32)at_y);
+    if (group >= 0) {
+        int members[MAX_WINDOWS], count = dock_group_members(group, members);
+        dock_expanded = count > 1 ? group : -1;
+        dock_hover = count ? members[0] : -1;
+    } else if (dock_expanded >= 0 && dock_fan_contains(dock_expanded, (i32)at_x, (i32)at_y)) {
+        int preview = dock_preview_at((i32)at_x, (i32)at_y), members[MAX_WINDOWS];
+        int count = dock_group_members(dock_expanded, members);
+        dock_hover = preview >= 0 ? preview : count ? members[0] : -1;
+    } else {
+        dock_expanded = -1;
+        dock_hover = -1;
+    }
+    if (old_hover != dock_hover || old_expanded != dock_expanded)
+        damage(0, (i32)screen.height - pts(190), (i32)screen.width, pts(190));
 }
 
 static void draw_minimizing(ink_canvas *c, float ox, float oy)
@@ -2818,34 +2934,86 @@ static void draw_dock(ink_canvas *c, float ox, float oy)
 {
     if (!dock_visible) return;
     float progress = dock_progress;
-    int count = 0;
-    for (int k = 0; k < order_count; k++)
-        if (windows[order[k]].used && !windows[order[k]].desktop_layer && !windows[order[k]].alert) count++;
-    if (!count) return;
-    float size = 48, gap = 10, width = count * size + (count - 1) * gap;
+    int reps[MAX_WINDOWS], counts[MAX_WINDOWS];
+    int groups = dock_groups(reps, counts);
+    if (!groups) return;
+    float size = 48, gap = 10, width = groups * size + (groups - 1) * gap;
     float sw = (float)screen.width / scale(), sh = (float)screen.height / scale();
     float left = (sw - width) / 2, top = sh - 62 + (1.0f - progress) * 20.0f;
     u32 glass = (u32)(0x66 * progress) << 24 | (u32)(0xd0 * progress) << 16 |
                 (u32)(0xe0 * progress) << 8 | (u32)(0xf0 * progress);
     ink_round_rect(c, left - 10 - ox, top - 7 - oy, width + 20, 58, 19, glass);
-    int n = 0;
-    for (int k = 0; k < order_count; k++) {
-        int i = order[k]; struct window *w = &windows[i];
-        if (!w->used || w->desktop_layer || w->alert) continue;
-        float x = left + n++ * (size + gap);
-        u32 tile = w->minimized ? 0xd9424b61 : 0xe0647188;
+    for (int g = 0; g < groups; g++) {
+        int members[MAX_WINDOWS], member_count = dock_group_members(reps[g], members);
+        if (!member_count) continue;
+        struct window *w = &windows[members[0]];
+        float x = left + g * (size + gap);
+        bool running = false;
+        for (int m = 0; m < member_count; m++)
+            if (!windows[members[m]].minimized) running = true;
+        u32 tile = running ? 0xe0647188 : 0xd9424b61;
         u32 a = (tile >> 24) * progress, r = ((tile >> 16) & 255) * progress;
-        u32 g = ((tile >> 8) & 255) * progress, b = (tile & 255) * progress;
-        ink_round_rect(c, x - ox, top - oy, size, size, 12, a << 24 | r << 16 | g << 8 | b);
+        u32 green = ((tile >> 8) & 255) * progress, b = (tile & 255) * progress;
+        /* Offset backplates make multiple windows from one app read as a stack. */
+        if (member_count > 1) {
+            ink_round_rect(c, x + 4 - ox, top - 4 - oy, size - 8, size - 8, 10,
+                           0x9e465469 & ((u32)(255 * progress) << 24 | 0x00ffffff));
+            ink_round_rect(c, x + 2 - ox, top - 2 - oy, size - 4, size - 4, 11,
+                           0xb858687b & ((u32)(255 * progress) << 24 | 0x00ffffff));
+        }
+        ink_round_rect(c, x - ox, top - oy, size, size, 12, a << 24 | r << 16 | green << 8 | b);
         if (w->dock_icon)
             ink_draw_picture(c, w->dock_icon, x + 4 - ox, top + 4 - oy, size - 8, size - 8, progress);
         else {
             char glyph[2] = { w->program[0] ? w->program[0] : (w->title[0] ? w->title[0] : '?'), 0 };
             if (font) ink_text(c, font, 22, x + 16 - ox, top + 31 - oy, glyph, WHITE);
         }
-        if (!w->minimized) ink_circle(c, x + size / 2 - ox, top + 53 - oy, 2, INK_HEX(0xffffff) & ((u32)(255 * progress) << 24 | 0x00ffffff));
+        if (running) ink_circle(c, x + size / 2 - ox, top + 53 - oy, 2,
+                                INK_HEX(0xffffff) & ((u32)(255 * progress) << 24 | 0x00ffffff));
+        if (member_count > 1 && font) {
+            char badge[8];
+            snprintf(badge, sizeof(badge), "%d", member_count);
+            float bw = ink_text_width(font, DOCK_TINY, badge) + 9;
+            float bx = x + size - bw + 2, by = top - 3;
+            ink_round_rect(c, bx - ox, by - oy, bw, 15, 7,
+                           0xe52b3444 & ((u32)(255 * progress) << 24 | 0x00ffffff));
+            ink_text(c, font, DOCK_TINY, bx + 4 - ox, by + middle(15, DOCK_TINY) - oy, badge, WHITE);
+        }
     }
-    int hovered = dock_window_at((i32)at_x, (i32)at_y);
+
+    /* Hovering a stack fans its windows into separate clickable cards. */
+    if (dock_expanded >= 0) {
+        int members[MAX_WINDOWS], member_count = dock_group_members(dock_expanded, members);
+        for (int slot = 0; slot < member_count; slot++) {
+            i32 px, py, pw, ph;
+            if (!dock_preview_rect(dock_expanded, slot, &px, &py, &pw, &ph)) continue;
+            struct window *w = &windows[members[slot]];
+            float x = (float)px / scale(), y = (float)py / scale();
+            float cw = (float)pw / scale(), ch = (float)ph / scale();
+            bool selected = members[slot] == dock_hover;
+            ink_round_rect(c, x - ox, y - oy, cw, ch, 10,
+                           selected ? 0xf1e8edf4 : 0xe5dce3ed);
+            ink_round_rect(c, x + 2 - ox, y + 2 - oy, cw - 4, 16, 8, TITLE_BAR);
+            if (font) {
+                const char *source = w->title[0] ? w->title : w->dock_name;
+                char title[64];
+                strlcpy(title, source, sizeof(title));
+                float maxw = cw - 12;
+                while (title[0] && ink_text_width(font, DOCK_TINY, title) > maxw)
+                    title[strlen(title) - 1] = '\0';
+                ink_text(c, font, DOCK_TINY, x + 7 - ox, y + 2 + middle(16, DOCK_TINY) - oy, title, TEXT);
+            }
+            float side = ch - 26;
+            if (side > cw - 12) side = cw - 12;
+            if (w->dock_icon && side > 0)
+                ink_draw_picture(c, w->dock_icon, x + (cw - side) / 2 - ox,
+                                 y + 20 + (ch - 20 - side) / 2 - oy, side, side, 1.0f);
+            ring(c, x - ox, y - oy, cw, ch, 10, selected ? 2.0f : 1.0f,
+                 selected ? INK_HEX(0xffffff) : EDGE);
+        }
+    }
+
+    int hovered = dock_hover;
     if (hovered >= 0 && font) {
         const char *name = windows[hovered].dock_name[0] ? windows[hovered].dock_name : windows[hovered].title;
         float label_w = ink_text_width(font, SMALL, name) + 18;
@@ -4118,9 +4286,10 @@ static void set_strips(const struct gs_message *m, const struct ws_text_areas *t
 
 static void desktop_moved(void)
 {
+    if (dock_visible) dock_update_hover();
     bool show_dock = at_y >= (u32)screen.height - (u32)pts(10) ||
                      (dock_visible && (at_y >= (u32)screen.height - (u32)pts(76) ||
-                                       gs_uptime() < dock_hold_until));
+                                       dock_pointer_inside() || gs_uptime() < dock_hold_until));
     if (show_dock != dock_target) {
         if (show_dock) dock_reveal();
         else {
@@ -4131,11 +4300,7 @@ static void desktop_moved(void)
             dock_hold_until = 0;
         }
     }
-    int hovered_dock = dock_visible ? dock_window_at((i32)at_x, (i32)at_y) : -1;
-    if (hovered_dock != dock_hover) {
-        dock_hover = hovered_dock;
-        damage(0, (i32)screen.height - pts(112), (i32)screen.width, pts(112));
-    }
+    if (dock_visible) dock_update_hover();
     update_shape();
     update_hover();
     update_glow();

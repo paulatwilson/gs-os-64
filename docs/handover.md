@@ -237,7 +237,7 @@ After each change:
 
 1. Build and test in QEMU in the cloud workspace. Clone the Mac folder into the workspace if it isn't there.
 2. Copy the changed files to Paul's Mac.
-3. Update `README.md` and `docs/design-notes.md` on the Mac and in the Project.
+3. Update `README.md` and `docs/design-notes.md`. They live only on the Mac, in the source folder: one copy of each doc, never a copy in the Project (Paul, 10 Dec 2026).
 4. Update the live design doc to match.
 
 ## Testing in the cloud workspace
