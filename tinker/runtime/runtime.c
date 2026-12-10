@@ -65,6 +65,9 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_NOT_A_COLOUR] = "a colour is 0x00000000 to 0xFFFFFFFF, as 0xAARRGGBB",
         [TK_STOP_NO_FONT] = "no font of that name in System/Fonts, or it won't open",
         [TK_STOP_NOT_A_KEY] = "not a key code the Toolbox follows: KeyA to KeyZ, Digit0 to Digit9, F1 to F12, the arrows, Space, Enter, Escape, Tab, Backspace or a punctuation key",
+        [TK_STOP_NOT_A_CAP] = "a line's ends are capButt, capRound or capSquare",
+        [TK_STOP_NOT_A_JOIN] = "a line's corners are joinMiter, joinRound or joinBevel",
+        [TK_STOP_SAME_PATH] = "stroke draws one path's lines into another: give it two paths",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";

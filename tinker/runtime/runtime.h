@@ -148,6 +148,9 @@ enum tk_stop_why {
     TK_STOP_NOT_A_COLOUR,       /* a colour outside 0x00000000 to 0xFFFFFFFF */
     TK_STOP_NO_FONT,            /* a font name that isn't in System/Fonts, or won't open */
     TK_STOP_NOT_A_KEY,          /* isKeyDown given a code the Toolbox doesn't follow */
+    TK_STOP_NOT_A_CAP,          /* stroke given a line end that isn't capButt, capRound or capSquare */
+    TK_STOP_NOT_A_JOIN,         /* stroke given a corner that isn't joinMiter, joinRound or joinBevel */
+    TK_STOP_SAME_PATH,          /* stroke given one path as both out and line */
 };
 
 /* A window's canvas (Ink.tnkl's Canvas): Ink's canvas while the window

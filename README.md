@@ -407,7 +407,8 @@ and the Toolbox for windowed programs.
   `newWindowAt` and the other `...At` calls place things in points, and
   `onResize` moves them as the window is resized, and `onPaint` with
   `import { rect, circle, text } from "Ink";` draws a window's own picture
-  (colours as `0xAARRGGBB`, so `0x80FF0000` is half see-through red)
+  (colours as `0xAARRGGBB`, so `0x80FF0000` is half see-through red;
+  any outline with paths, and lines with `stroke`)
   (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
   `isKeyDown("ArrowLeft")` run a game; and `import { playSong } from "MusicShop";`

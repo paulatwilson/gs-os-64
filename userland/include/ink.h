@@ -101,6 +101,9 @@ typedef struct ink_path ink_path;
 ink_path *ink_new_path(void);                     /* NULL if out of memory */
 void ink_dispose_path(ink_path *p);
 void ink_clear_path(ink_path *p);                 /* empty it, to reuse it */
+/* Whether a point or outline couldn't be kept since it was made or
+ * cleared (memory ran out): the path is missing part of its shape. */
+bool ink_path_out_of_memory(const ink_path *p);
 void ink_move_to(ink_path *p, float x, float y);  /* starts a new outline */
 void ink_line_to(ink_path *p, float x, float y);
 void ink_quad_to(ink_path *p, float cx, float cy, float x, float y);   /* curve bent towards (cx, cy) */
@@ -132,6 +135,7 @@ void ink_fill_path(ink_canvas *c, const ink_path *p, ink_colour colour);
 #define INK_JOIN_ROUND  1
 #define INK_JOIN_BEVEL  2                    /* the corner cut off */
 void ink_stroke(ink_path *out, const ink_path *line, float width, int cap, int join, float miter_limit);
+/* (out and line must be different paths: out grows as line is read.) */
 /* Fill `shape` with `cut` taken out of it (cut may be NULL). */
 void ink_fill_cut(ink_canvas *c, const ink_path *shape, const ink_path *cut, ink_colour colour);
 /* Fill only the part of `shape` that's inside `within`. */

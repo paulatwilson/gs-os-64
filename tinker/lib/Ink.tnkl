@@ -22,9 +22,6 @@ export function roundRect(canvas: Canvas, x: float, y: float, width: float, heig
                           colour: int);
 // A circle round its centre (x, y).
 export function circle(canvas: Canvas, x: float, y: float, radius: float, colour: int);
-// A straight line from (x1, y1) to (x2, y2), width points wide, with
-// round ends.
-export function line(canvas: Canvas, x1: float, y1: float, x2: float, y2: float, width: float, colour: int);
 
 // Words with their baseline at y, starting at x, in a font size points
 // high; gives back how wide they are.
@@ -45,3 +42,43 @@ export function drawPicture(canvas: Canvas, picture: Picture, x: float, y: float
                             opacity: float);
 // Its own width and height, in its own units (the SVG's viewBox).
 export function pictureSize(picture: Picture): float, float;
+
+// Paths: any outline, as Ink's. Built with moveTo, lineTo and the rest,
+// then filled. Where outlines overlap, one drawn the other way round
+// inside another makes a hole. A path is freed once nothing holds it,
+// and can be built at any time, not only while painting.
+export type Path;
+export function newPath(): Path;
+// Empties it, to build it again.
+export function clearPath(path: Path);
+// Starts a new outline at (x, y).
+export function moveTo(path: Path, x: float, y: float);
+export function lineTo(path: Path, x: float, y: float);
+// A curve to (x, y), bent towards (cx, cy).
+export function quadTo(path: Path, cx: float, cy: float, x: float, y: float);
+// A curve to (x, y), bent towards (c1x, c1y) then (c2x, c2y).
+export function cubicTo(path: Path, c1x: float, c1y: float, c2x: float, c2y: float, x: float, y: float);
+// Part of the circle round (cx, cy), from angle `from` to `to`, in
+// degrees: 0 points right, 90 down, 180 left, 270 up; `to` less than
+// `from` goes anticlockwise. A line joins it to the outline so far.
+export function arc(path: Path, cx: float, cy: float, radius: float, from: float, to: float);
+// Back to the outline's start (it matters only for stroke).
+export function close(path: Path);
+// Whole outlines, added to a path.
+export function addRect(path: Path, x: float, y: float, width: float, height: float);
+export function addRoundRect(path: Path, x: float, y: float, width: float, height: float, radius: float);
+export function addCircle(path: Path, cx: float, cy: float, radius: float);
+export function fillPath(canvas: Canvas, path: Path, colour: int);
+
+// Lines: stroke adds to out the outlines of line drawn with a pen width
+// points wide, as a shape to fill with fillPath. An outline is open
+// unless closed with close; open ones get cap at both ends. Where lines
+// meet: join; a mitred corner longer than miterLimit times the width is
+// cut off (SVG's usual is 4). out and line are two different paths.
+export function stroke(out: Path, line: Path, width: float, cap: int, join: int, miterLimit: float);
+export const capButt = 0;       // stops square at the end point
+export const capRound = 1;
+export const capSquare = 2;     // goes on half the width past it
+export const joinMiter = 0;     // a sharp corner
+export const joinRound = 1;
+export const joinBevel = 2;     // the corner cut off

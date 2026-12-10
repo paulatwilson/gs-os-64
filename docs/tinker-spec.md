@@ -529,7 +529,7 @@ onMouseDown(win, (mx, my) => {
 run();
 ```
 
-- **A new Tinkle file, `/Libraries/Ink`,** as the Toolbox's is: `import { rect } from "Ink";`, wrapping `ink.h` (`tinker/runtime/ink.c`). Calls that match Ink's: `fill`, `rect`, `roundRect`, `circle`, `text` and `textWidth`; and `line(canvas, x1, y1, x2, y2, width, colour)`, a straight line with round ends, made from Ink's paths inside the one call.
+- **A new Tinkle file, `/Libraries/Ink`,** as the Toolbox's is: `import { rect } from "Ink";`, wrapping `ink.h` (`tinker/runtime/ink.c`). Calls that match Ink's: `fill`, `rect`, `roundRect`, `circle`, `text` and `textWidth`. (A `line` call, with round ends, came first; it went when paths came, step 5.)
 - **A canvas comes from the window, in its paint handler:** `onPaint(window, (canvas: Canvas, width: float, height: float) => error)` in the Toolbox, handed the window's canvas and its size, as `onResize` is handed its size. `redraw(window)` asks for it to be called soon. It draws over any controls (the Toolbox calls the painter after them). In text there's no canvas, so it's never called, and the program runs on (rule 2: text is a cut-down version).
 - **A canvas is drawn on only while its window paints.** Ink's canvas lasts only that long, so a `Canvas` is Tinker's own small record (`struct tk_canvas`, one per window, never freed, as windows aren't), live only during the handler; drawing on it at any other time stops: `draw on a canvas only in its window's onPaint handler` (`TK_STOP_NOT_PAINTING`). Nothing ever draws into dots that are gone.
 - **Places and sizes are `float`s,** in points from the window's top left, as Ink's are (an `int` fits a `float`, so `rect(canvas, 10, 10, 50, 50, ...)` is fine).
@@ -585,6 +585,28 @@ err = playSong("Music/Theme.mid", true);                   // a MIDI song, round
   - Tinker stops on it, as it does when its own memory runs out: `openPicture` and fonts compare with `ink_out_of_memory`, and every GS/OS error Tinker turns into a value (`readFile`, `writeFile`, Music Shop) goes through one function, `tk_rt_gs_error`, which stops on `GS_ERR_NO_MEMORY`.
   - Tested: with the leak on purpose, `Pictures.tnkr, line 30: stopped: out of memory`, on screen. *Not covered:* memory running out inside Ink's drawing calls (a shape or words), which draw nothing rather than say so.
 - The full 300,000-round loop without the leak takes about 25 minutes, as each round reads the file from disk.
+
+**Step 5, paths (10 Dec 2026). Done.** Any outline, as Ink's, and lines drawn with a pen.
+
+```
+import { newPath, moveTo, lineTo, stroke, fillPath, capRound, joinRound } from "Ink";
+
+let pen = newPath();
+moveTo(pen, 260, 40);
+lineTo(pen, 360, 92);
+let wire = newPath();
+stroke(wire, pen, 6, capRound, joinRound, 4);    // the line's outline, as a shape
+// in onPaint:
+fillPath(canvas, wire, 0xFF40C060);
+```
+
+- **Calls that match Ink's paths:** `newPath`, `clearPath`, `moveTo`, `lineTo`, `quadTo`, `cubicTo`, `arc`, `close`, `addRect`, `addRoundRect`, `addCircle`, `fillPath` and `stroke`, each the C call without `ink_`, in Tinker's camel case. A `Path` is a thing made in C, freed once nothing holds it (`ink_dispose_path`), so there's no dispose call. It can be built at any time; only `fillPath` needs the canvas.
+- **`line` is gone** (Paul's choice, 10 Dec 2026): Ink in C has no line call, and with paths it was a second way to draw one. A line is a path drawn with `stroke`.
+- **`stroke(out, line, width, cap, join, miterLimit)`, as `ink_stroke`:** every setting given each time, so there's no default to choose (JavaScript's butt ends against the old `line`'s round ones). Ends and corners are Ink's numbers, as constants in `Ink.tnkl`: `capButt`, `capRound`, `capSquare`, `joinMiter`, `joinRound`, `joinBevel`. Anything else stops (`TK_STOP_NOT_A_CAP`, `TK_STOP_NOT_A_JOIN`), as a colour does. *Claude's, for Paul to check: the constants' names, as `pi` is named in Maths.*
+- **`out` and `line` must be two paths:** `ink_stroke` adds to `out` while it reads `line`, so one path as both would read memory that has moved. Tinker stops (`TK_STOP_SAME_PATH`), and `ink.h` now says so. *Claude's, for Paul to check.*
+- **Running out of memory while building a path now shows, and stops** (the rule from step 4). Ink used to drop the point and carry on, so a path could quietly lose part of its shape. Now Ink remembers it (`ink_path_out_of_memory(p)`, new in `ink.h`, cleared by `ink_clear_path`), and every Tinker path call checks it. *Claude's, for Paul to check: a change to Ink's C side; nothing else in the system calls it yet.*
+- **Not wrapped yet:** `ink_fill_cut`, `ink_fill_within` and gradients.
+- Tested: `make test-tinker`, with `tinker/tests/run/paths.tnkr` (built, not run: it waits for the person) and `draw.tnkr` (its line is now a stroked path). In QEMU, both built inside GS/OS; on the desktop `open Paths.tnkr` drew a heart from two curves, a ring with a hole (a circle with one drawn the other way inside it), three zig-zags showing each end and corner, a wave from two quadratic curves, a closed rounded box drawn as a line, and a half see-through square. Its leak loop (300,000 paths made, built, stroked into another and dropped, and one path cleared and rebuilt) finished (within about four minutes; not timed closely). With the path freeing taken out on purpose it stopped with `Paths.tnkr stopped: out of memory (line 76 of Paths.tnkr)`, on screen: the `stroke` line, so Ink's new flag is what caught it. Pictures: `Claude outputs/Tinker paths.png`, `Claude outputs/Tinker paths leak caught.png`. *Not tested:* the three new stops on screen.
 
 ## Still to ask Paul
 

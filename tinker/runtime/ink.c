@@ -4,6 +4,8 @@
  * a colour is 0xAARRGGBB, as Ink's is (AA is how solid: FF solid, 00
  * not drawn).
  *
+ * A path is Ink's, freed once nothing holds it.
+ *
  * Fonts are named, as in System/Fonts ("Ada.64", "Ada.64 Mono"): each is
  * opened the first time it's named and kept, so there's nothing for a
  * program to free. */
@@ -51,25 +53,6 @@ void tinker_roundRect(struct tk_handle *c, double x, double y, double width, dou
 void tinker_circle(struct tk_handle *c, double x, double y, double radius, i64 colour)
 {
     ink_circle(drawing(c), (float)x, (float)y, (float)radius, colour_of(colour));
-}
-
-/* A straight line `width` wide, with round ends. */
-void tinker_line(struct tk_handle *c, double x1, double y1, double x2, double y2, double width, i64 colour)
-{
-    ink_canvas *ink = drawing(c);
-    ink_colour ink_c = colour_of(colour);
-    ink_path *line = ink_new_path(), *shape = ink_new_path();
-    if (!line || !shape) {
-        ink_dispose_path(line);
-        ink_dispose_path(shape);
-        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
-    }
-    ink_move_to(line, (float)x1, (float)y1);
-    ink_line_to(line, (float)x2, (float)y2);
-    ink_stroke(shape, line, (float)width, INK_CAP_ROUND, INK_JOIN_ROUND, 4.0f);
-    ink_fill_path(ink, shape, ink_c);
-    ink_dispose_path(line);
-    ink_dispose_path(shape);
 }
 
 /* ---- Fonts ---- */
@@ -168,4 +151,104 @@ struct tk_two tinker_pictureSize(struct tk_handle *picture)
     memcpy(&r.a, &w, sizeof(r.a));
     memcpy(&r.b, &h, sizeof(r.b));
     return r;
+}
+
+/* ---- Paths: any outline, as Ink's ---- */
+
+static void give_up_path(void *path)
+{
+    ink_dispose_path(path);
+}
+
+/* Ink keeps going when a path can't grow, missing part of its shape;
+ * Tinker stops, as it does wherever memory runs out. */
+static void kept(const struct tk_handle *path)
+{
+    if (ink_path_out_of_memory(path->c))
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+}
+
+/* An empty path, freed once nothing holds it. */
+struct tk_handle *tinker_newPath(void)
+{
+    return tk_rt_handle(ink_new_path(), give_up_path);
+}
+
+void tinker_clearPath(struct tk_handle *path)
+{
+    ink_clear_path(path->c);
+}
+
+void tinker_moveTo(struct tk_handle *path, double x, double y)
+{
+    ink_move_to(path->c, (float)x, (float)y);
+    kept(path);
+}
+
+void tinker_lineTo(struct tk_handle *path, double x, double y)
+{
+    ink_line_to(path->c, (float)x, (float)y);
+    kept(path);
+}
+
+void tinker_quadTo(struct tk_handle *path, double cx, double cy, double x, double y)
+{
+    ink_quad_to(path->c, (float)cx, (float)cy, (float)x, (float)y);
+    kept(path);
+}
+
+void tinker_cubicTo(struct tk_handle *path, double c1x, double c1y, double c2x, double c2y, double x, double y)
+{
+    ink_cubic_to(path->c, (float)c1x, (float)c1y, (float)c2x, (float)c2y, (float)x, (float)y);
+    kept(path);
+}
+
+void tinker_arc(struct tk_handle *path, double cx, double cy, double radius, double from, double to)
+{
+    ink_arc(path->c, (float)cx, (float)cy, (float)radius, (float)from, (float)to);
+    kept(path);
+}
+
+void tinker_close(struct tk_handle *path)
+{
+    ink_close(path->c);
+}
+
+void tinker_addRect(struct tk_handle *path, double x, double y, double width, double height)
+{
+    ink_add_rect(path->c, (float)x, (float)y, (float)width, (float)height);
+    kept(path);
+}
+
+void tinker_addRoundRect(struct tk_handle *path, double x, double y, double width, double height, double radius)
+{
+    ink_add_round_rect(path->c, (float)x, (float)y, (float)width, (float)height, (float)radius);
+    kept(path);
+}
+
+void tinker_addCircle(struct tk_handle *path, double cx, double cy, double radius)
+{
+    ink_add_circle(path->c, (float)cx, (float)cy, (float)radius);
+    kept(path);
+}
+
+void tinker_fillPath(struct tk_handle *c, struct tk_handle *path, i64 colour)
+{
+    ink_fill_path(drawing(c), path->c, colour_of(colour));
+}
+
+/* The outlines of `line` drawn with a pen `width` wide, added to `out`
+ * as a shape to fill. Ends and corners are Ink's own numbers (capButt
+ * and the rest in Ink.tnkl); anything else stops, as a colour does. */
+void tinker_stroke(struct tk_handle *out, struct tk_handle *line, double width, i64 cap, i64 join,
+                   double miterLimit)
+{
+    if (cap != INK_CAP_BUTT && cap != INK_CAP_ROUND && cap != INK_CAP_SQUARE)
+        tk_rt_stop_here(TK_STOP_NOT_A_CAP);
+    if (join != INK_JOIN_MITER && join != INK_JOIN_ROUND && join != INK_JOIN_BEVEL)
+        tk_rt_stop_here(TK_STOP_NOT_A_JOIN);
+    if (out == line)
+        tk_rt_stop_here(TK_STOP_SAME_PATH);
+    ink_stroke(out->c, line->c, (float)width, (int)cap, (int)join, (float)miterLimit);
+    kept(out);
 }

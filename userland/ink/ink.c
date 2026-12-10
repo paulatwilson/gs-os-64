@@ -122,6 +122,7 @@ struct ink_path {
     int    outlines, outline_room;
     float  min_x, min_y, max_x, max_y;
     bool   has_bounds;
+    bool   out_of_memory;      /* a point or outline couldn't be kept */
 };
 
 ink_path *ink_new_path(void)
@@ -145,6 +146,12 @@ void ink_clear_path(ink_path *p)
     p->count = 0;
     p->outlines = 0;
     p->has_bounds = false;
+    p->out_of_memory = false;
+}
+
+bool ink_path_out_of_memory(const ink_path *p)
+{
+    return p->out_of_memory;
 }
 
 /* Points far off any screen (or not numbers at all, from a damaged
@@ -167,8 +174,10 @@ static void add_point(ink_path *p, float x, float y)
     if (p->count == p->room) {
         int room = p->room ? p->room * 2 : 64;
         float *xy = realloc(p->xy, (u64)room * 2 * sizeof(float));
-        if (!xy)
-            return;                /* out of memory: the shape loses detail, nothing worse */
+        if (!xy) {
+            p->out_of_memory = true;   /* the shape loses detail, nothing worse */
+            return;
+        }
         p->xy = xy;
         p->room = room;
     }
@@ -191,12 +200,16 @@ void ink_move_to(ink_path *p, float x, float y)
     if (p->outlines == p->outline_room) {
         int room = p->outline_room ? p->outline_room * 2 : 8;
         int *s = realloc(p->starts, (u64)room * sizeof(int));
-        if (!s)
+        if (!s) {
+            p->out_of_memory = true;
             return;
+        }
         p->starts = s;
         u8 *c = realloc(p->closed, (u64)room);
-        if (!c)
+        if (!c) {
+            p->out_of_memory = true;
             return;
+        }
         p->closed = c;
         p->outline_room = room;
     }
@@ -412,8 +425,10 @@ void ink_stroke(ink_path *out, const ink_path *line, float width, int cap, int h
         /* The corners, leaving out points on top of the one before. */
         int n = 0;
         float *v = malloc((u64)(last - first) * 2 * sizeof(float));
-        if (!v)
+        if (!v) {
+            out->out_of_memory = true;
             return;
+        }
         for (int i = first; i < last; i++) {
             float x = line->xy[i * 2], y = line->xy[i * 2 + 1];
             if (n && fabsf(x - v[n * 2 - 2]) < 1e-5f && fabsf(y - v[n * 2 - 1]) < 1e-5f)

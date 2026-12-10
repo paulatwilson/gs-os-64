@@ -3,11 +3,19 @@
 // test-tinker (it waits for the person): try it in GS/OS with
 // open Draw.tnkr. In text there's no canvas, so the window is empty.
 import { newWindow, newLabel, setText, onPaint, redraw, onMouseDown, onMouseMove, run } from "Toolbox";
-import { Canvas, rect, roundRect, circle, line, text, textWidth } from "Ink";
+import { Canvas, rect, roundRect, circle, text, textWidth, newPath, moveTo, lineTo, stroke, fillPath, capRound,
+         joinRound } from "Ink";
 
 let win = newWindow("Draw", 20, 60);
 let said = newLabel(win, 0, 1, 50, "Press and drag to draw");
 let dots: float[] = [];
+
+// A line is a path drawn with a pen, made once and filled each time.
+let pen = newPath();
+moveTo(pen, 260, 40);
+lineTo(pen, 360, 92);
+let wire = newPath();
+stroke(wire, pen, 6, capRound, joinRound, 4);
 let count = 0;
 
 function paint(canvas: Canvas, width: float, height: float): error {
@@ -15,7 +23,7 @@ function paint(canvas: Canvas, width: float, height: float): error {
     roundRect(canvas, 16, 36, 120, 60, 12, 0xFF2080C0);
     circle(canvas, 200, 66, 30, 0xFFE04040);
     circle(canvas, 140, 66, 30, 0x80F0C040);         // half see-through, over the blue
-    line(canvas, 260, 40, 360, 92, 6, 0xFF40C060);
+    fillPath(canvas, wire, 0xFF40C060);
     let wide = text(canvas, 16, 130, "Hello from Tinker", "Ada.64", 24, 0xFFFFFFFF);
     text(canvas, 16 + wide + 8, 130, "mono", "Ada.64 Mono", 16, 0xFFF0C040);
     for (let i = 0; i + 1 < dots.length; i += 2) {
