@@ -70,17 +70,19 @@ onMouseDown(win, (x, y) => {
     redrawLayer(panel, 0, 0, 160, 60);
 });
 
-// No leaks: a small second window, whose first paint makes 300,000
-// layers of both kinds, each drawn by an arrow seeing a new 10 KB
-// string, asked to draw again, drawn again and dropped.
+// No leaks: a small second window makes 200 layers a frame, of both
+// kinds, each drawn by an arrow seeing a new 10 KB string, asked to draw
+// again, drawn again and dropped, 300,000 in all; the count is shown as
+// it goes.
 let chunk = "";
 for (let i = 0; i < 1000; i++) {
     chunk += "0123456789";
 }
-let small = newWindowAt("Churn", 120, 60);
+let small = newWindowAt("Churn", 200, 60);
 let rounds = 0;
-function churn(canvas: Canvas): error {
-    for (; rounds < 300000; rounds++) {
+function churn(canvas: Canvas, width: float, height: float): error {
+    rect(canvas, 0, 0, width, height, 0xFF101828);
+    for (let i = 0; i < 200 && rounds < 300000; i++) {
         let words = chunk + `${rounds % 10}`;
         let kind = rounds % 2 == 0 ? layerKept : layerRedrawn;
         let l = newLayer(small, kind, rounds % 3 == 0);
@@ -90,14 +92,21 @@ function churn(canvas: Canvas): error {
         try drawLayer(canvas, l, 10, 10, 60, 30, rounds % 7, 0, 1, draw);
         redrawLayer(l, 0, 0, 60, 30);
         try drawLayer(canvas, l, 10, 10, 60, 30, rounds % 7, 0, 1, draw);
+        rounds++;
     }
-    text(canvas, 4, 56, `${rounds} layers`, "Ada.64", 12, 0xFFFFFFFF);
+    text(canvas, 4, 56, `Layers: ${rounds} of 300000`, "Ada.64", 12, 0xFFFFFFFF);
 }
 onPaint(small, (canvas, width, height) => {
-    return churn(canvas);
+    return churn(canvas, width, height);
 });
 let smallOnGpu = onGpuPaint(small, (canvas, width, height) => {
-    return churn(canvas);
+    return churn(canvas, width, height);
+});
+
+onFrame(small, (time) => {
+    if (rounds < 300000) {
+        redraw(small);
+    }
 });
 
 run();

@@ -765,6 +765,8 @@ try draw3d(canvas, 0, 0, width, height, camera, light, [lamp], (scene) => {
 
 **Checks (10 Dec 2026).** `tools/tests/checks-test.sh SIZE GPU` sets Text Size and "Draw with the GPU" on the disk and adds two programs. `Looks` (`tinker/tests/run/looks.tnkr`) shows a scrolling kept layer, sprites turning sharp and smooth, a blur, 3D on the GPU and a ring to click that says where. `Stops` (`stops.tnkr`) has a button for each of milestone 3's stops. Seen in the cloud: `Looks` at Text Size 1.5 on the GPU, the blur drawn on the GPU's canvas (`Claude outputs/Tinker looks at Text Size 1.5 on the GPU.png`). Paul ran both on the Mac (10 Dec 2026): all worked. Test programs on the disk now have plain names (`Layers`, not `Layers.tnkr`): `tinker` goes by the file's type (TNKR), never its name.
 
+**Tidying up (10 Dec 2026).** The leak loops in `sprites.tnkr`, `glow.tnkr`, `gpu.tnkr` and `layers.tnkr` ran all at once and froze the window. Now each does a batch a frame (500 sprites, 1,000 blurs, 1,000 painters, 200 layers) and counts on screen up to 300,000, as `scene3d.tnkr` does. Each has a script: `tools/tests/sprites-test.sh`, `glow-test.sh`, `gpu-test.sh` (GPU on), `layers-test.sh`, `3d-test.sh`, each with `leak`. They share `tools/tests/tinker-test.sh`: a test names its program, its C file and the exact lines the leak takes out, which must be there once (*Claude's, for Paul to check*). Checked: all four still pass Tinker's checker on the Mac. Paul ran all four on the Mac (10 Dec 2026): they look good.
+
 ## Still to ask Paul
 
 

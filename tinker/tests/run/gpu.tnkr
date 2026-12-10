@@ -37,6 +37,7 @@ onFrame(win, (time) => {
         }
     }
     last = time;
+    churn();
     redraw(win);
 });
 onMouseDown(win, (mx, my) => {
@@ -45,19 +46,25 @@ onMouseDown(win, (mx, my) => {
     redraw(win);
 });
 
-// No leaks: 300,000 new GPU painters, each seeing a new 10 KB string,
-// each replacing the one before.
+// No leaks: 1,000 new GPU painters a frame, each seeing a new 10 KB
+// string, each replacing the one before, 300,000 in all; the count is
+// shown as it goes (with the GPU only: without it nothing is kept).
 let chunk = "";
 for (let i = 0; i < 1000; i++) {
     chunk += "0123456789";
 }
-for (let i = 0; i < 300000; i++) {
-    let words = chunk + `${i % 10}`;
-    onGpu = onGpuPaint(win, (canvas, width, height) => {
-        let err = scene(canvas, width, height, "the GPU");
-        text(canvas, 20, height - 40, `${words.bytes} bytes seen`, "Ada.64", 12, 0xFF8090A0);
-        return err;
-    });
+let made = 0;
+function churn() {
+    for (let i = 0; i < 1000 && made < 300000; i++) {
+        let words = chunk + `${made % 10}`;
+        onGpu = onGpuPaint(win, (canvas, width, height) => {
+            let err = scene(canvas, width, height, "the GPU");
+            text(canvas, 20, height - 40, `${words.bytes} bytes seen. Painters: ${made} of 300000`, "Ada.64", 12,
+                 0xFF8090A0);
+            return err;
+        });
+        made++;
+    }
 }
 
 run();

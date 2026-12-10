@@ -67,30 +67,37 @@ onFrame(win, (time) => {
     redraw(win);
 });
 
-// No leaks: a small second window, whose first paint makes 300,000
-// sprites, each drawn by an arrow seeing a new 10 KB string, each drawn
-// on the window (by the GPU, when it draws it) and dropped.
+// No leaks: a small second window makes 500 sprites a frame, each
+// drawn by an arrow seeing a new 10 KB string, drawn turned and
+// dropped, 300,000 in all; the count is shown as it goes.
 let chunk = "";
 for (let i = 0; i < 1000; i++) {
     chunk += "0123456789";
 }
-let small = newWindowAt("Churn", 120, 60);
+let small = newWindowAt("Churn", 200, 60);
 let rounds = 0;
-function churn(canvas: Canvas): error {
-    for (; rounds < 300000; rounds++) {
+function churn(canvas: Canvas, width: float, height: float): error {
+    rect(canvas, 0, 0, width, height, 0xFF101828);
+    for (let i = 0; i < 500 && rounds < 300000; i++) {
         let words = chunk + `${rounds % 10}`;
         let s = try newSprite(small, 40, 40, (c) => {
             rect(c, 0, 0, words.bytes / 250, 40, 0xFF2080C0);
         });
         drawSprite(canvas, s, 10 + rounds % 60, 10, 40, 40, 1, rounds % 360, true);
+        rounds++;
     }
-    text(canvas, 4, 56, `${rounds} sprites`, "Ada.64", 12, 0xFFFFFFFF);
+    text(canvas, 4, 56, `Sprites: ${rounds} of 300000`, "Ada.64", 12, 0xFFFFFFFF);
 }
 onPaint(small, (canvas, width, height) => {
-    return churn(canvas);
+    return churn(canvas, width, height);
 });
 let smallOnGpu = onGpuPaint(small, (canvas, width, height) => {
-    return churn(canvas);
+    return churn(canvas, width, height);
+});
+onFrame(small, (time) => {
+    if (rounds < 300000) {
+        redraw(small);
+    }
 });
 
 run();

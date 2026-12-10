@@ -1,7 +1,7 @@
 // Ink's blur, made simple: everything drawn inside blurred comes out
 // blurred, for soft shadows and glows. Not run by make test-tinker (it
 // waits for the person): try it in GS/OS with open Glow.tnkr.
-import { newWindowAt, onPaint, redraw, run } from "Toolbox";
+import { newWindowAt, onPaint, onFrame, redraw, run } from "Toolbox";
 import { Canvas, rect, roundRect, circle, text, blurred } from "Ink";
 
 let win = newWindowAt("Glow", 420, 260);
@@ -30,19 +30,26 @@ onPaint(win, (canvas, width, height) => {
         });
         circle(c, 300, 200, 10, 0xFFFFFFFF);
     });
-    text(canvas, 10, height - 8, `${rounds} blurs in the small window`, "Ada.64", 12, 0xFF8090A0);
 });
 
-// No leaks: a small second window, whose first paint blurs 300,000
-// times, each with a clear block of its own given up after.
-let small = newWindowAt("Blurs", 60, 40);
+// No leaks: a small second window blurs 1,000 times a frame, each with
+// a clear block of its own given up after, 300,000 in all; the count is
+// shown as it goes.
+let small = newWindowAt("Blurs", 200, 40);
 onPaint(small, (canvas, width, height) => {
-    for (; rounds < 300000; rounds++) {
+    rect(canvas, 0, 0, width, height, 0xFF1C2430);
+    for (let i = 0; i < 1000 && rounds < 300000; i++) {
         try blurred(canvas, 1, 1, (c) => {
             circle(c, 30, 20, 6, 0xFF40C060);
         });
+        rounds++;
     }
-    redraw(win);
+    text(canvas, 60, 26, `Blurs: ${rounds} of 300000`, "Ada.64", 12, 0xFFFFFFFF);
+});
+onFrame(small, (time) => {
+    if (rounds < 300000) {
+        redraw(small);
+    }
 });
 
 run();
