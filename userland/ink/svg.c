@@ -1641,24 +1641,65 @@ void ink_picture_size(const ink_picture *pic, float *width, float *height)
 
 /* ---- Drawing ---- */
 
-/* Steps from..to of the picture, scaled into points, into path p. */
-static void build(ink_path *p, const struct geometry *g, u32 from, u32 to, u32 nums,
-                  float s, float dx, float dy)
+/* Where the picture goes, along one side (across or down). The picture
+ * starts at `start` in its own units and is `units` long; it's placed at
+ * `to` in points. Its first `lo` and last `hi` units are `edge` points
+ * each, the part between `mid` points each. Drawn fitted, `lo` and `hi`
+ * are 0, so every unit is the same size. Each part is one scale and one
+ * move (`base`), worked out once, so a fitted picture's sums are what
+ * they always were. */
+struct side { float start, lo, hi, units, edge, mid, lo_base, mid_base, hi_base; };
+
+static struct side make_side(float to, float start, float units, float lo, float hi, float edge, float mid)
 {
+    struct side d = { start, lo, hi, units, edge, mid, 0, 0, 0 };
+    float end = to + (lo + hi) * edge + (units - lo - hi) * mid;
+    d.lo_base = to - start * edge;
+    d.mid_base = to + lo * edge - (start + lo) * mid;
+    d.hi_base = end - (start + units) * edge;
+    return d;
+}
+
+/* Which part v (in the picture's units) is in: its scale and move. Points
+ * beyond the picture go on as the nearest part does. */
+static void place_line(const struct side *d, float v, float *scale, float *move)
+{
+    if (d->lo > 0 && v < d->start + d->lo)
+        *scale = d->edge, *move = d->lo_base;
+    else if (d->hi > 0 && v > d->start + d->units - d->hi)
+        *scale = d->edge, *move = d->hi_base;
+    else
+        *scale = d->mid, *move = d->mid_base;
+}
+
+static float place(const struct side *d, float v)
+{
+    float scale, move;
+    place_line(d, v, &scale, &move);
+    return v * scale + move;
+}
+
+struct placing { struct side x, y; float lines; };
+
+/* Steps from..to of the picture, placed in points, into path p. */
+static void build(ink_path *p, const struct geometry *g, u32 from, u32 to, u32 nums, const struct placing *at)
+{
+#define PX(v) place(&at->x, v)
+#define PY(v) place(&at->y, v)
     ink_clear_path(p);
     for (u32 k = from; k < to; k++) {
         const float *v = g->nums + nums;
         switch (g->steps[k]) {
         case STEP_MOVE:
-            ink_move_to(p, v[0] * s + dx, v[1] * s + dy);
+            ink_move_to(p, PX(v[0]), PY(v[1]));
             nums += 2;
             break;
         case STEP_LINE:
-            ink_line_to(p, v[0] * s + dx, v[1] * s + dy);
+            ink_line_to(p, PX(v[0]), PY(v[1]));
             nums += 2;
             break;
         case STEP_CUBIC:
-            ink_cubic_to(p, v[0] * s + dx, v[1] * s + dy, v[2] * s + dx, v[3] * s + dy, v[4] * s + dx, v[5] * s + dy);
+            ink_cubic_to(p, PX(v[0]), PY(v[1]), PX(v[2]), PY(v[3]), PX(v[4]), PY(v[5]));
             nums += 6;
             break;
         case STEP_CLOSE:
@@ -1666,17 +1707,29 @@ static void build(ink_path *p, const struct geometry *g, u32 from, u32 to, u32 n
             break;
         }
     }
+#undef PX
+#undef PY
 }
 
-void ink_draw_picture(ink_canvas *c, const ink_picture *pic, float x, float y, float width, float height,
-                      float opacity)
+/* The middle of a shape's outline, in the picture's units. */
+static void middle_of(const struct geometry *g, u32 from, u32 to, u32 nums, float *mx, float *my)
 {
-    if (!pic || !(width > 0) || !(height > 0))
-        return;
-    /* Fit the picture's box into ours, centred, keeping its shape (SVG's
-     * usual "xMidYMid meet"). */
-    float s = width / pic->vw < height / pic->vh ? width / pic->vw : height / pic->vh;
-    float dx = x + (width - pic->vw * s) / 2 - pic->vx * s, dy = y + (height - pic->vh * s) / 2 - pic->vy * s;
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+    for (u32 k = from; k < to; k++) {
+        int n = g->steps[k] == STEP_CUBIC ? 6 : g->steps[k] == STEP_CLOSE ? 0 : 2;
+        for (int i = 0; i < n; i += 2) {
+            float x = g->nums[nums + i], y = g->nums[nums + i + 1];
+            x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1;
+            y0 = y < y0 ? y : y0, y1 = y > y1 ? y : y1;
+        }
+        nums += (u32)n;
+    }
+    *mx = x0 <= x1 ? (x0 + x1) / 2 : 0;
+    *my = y0 <= y1 ? (y0 + y1) / 2 : 0;
+}
+
+static void draw(ink_canvas *c, const ink_picture *pic, const struct placing *at, float opacity)
+{
     ink_path *p = ink_new_path(), *line = ink_new_path();
     ink_path *clips[MAX_CLIP_DEPTH] = { 0 };
     int built[MAX_CLIP_DEPTH];                 /* which clip each holds, -1 none */
@@ -1692,27 +1745,34 @@ void ink_draw_picture(ink_canvas *c, const ink_picture *pic, float x, float y, f
         const struct shape *sh = &pic->shapes[i];
         ink_colour colour = (sh->colour & 0x00ffffffu) | (u32)((sh->colour >> 24) * opacity + 0.5f) << 24;
         if (sh->stroke) {
-            build(line, &pic->g, sh->steps_from, sh->steps_to, sh->nums_from, s, dx, dy);
+            /* The line is placed, then given its width: so it keeps its
+             * width where the picture stretches. */
+            build(line, &pic->g, sh->steps_from, sh->steps_to, sh->nums_from, at);
             ink_clear_path(p);
-            ink_stroke(p, line, sh->width * s, sh->cap, sh->join, sh->miter);
+            ink_stroke(p, line, sh->width * at->lines, sh->cap, sh->join, sh->miter);
         } else {
-            build(p, &pic->g, sh->steps_from, sh->steps_to, sh->nums_from, s, dx, dy);
+            build(p, &pic->g, sh->steps_from, sh->steps_to, sh->nums_from, at);
         }
         /* Its clips, innermost first, each built once while it's in use. */
         int n = 0;
         for (int cl = sh->clip; cl >= 0 && n < MAX_CLIP_DEPTH; cl = pic->clips[cl].outer, n++) {
             if (built[n] != cl) {
                 const struct clip *k = &pic->clips[cl];
-                build(clips[n], &pic->g, k->steps_from, k->steps_to, k->nums_from, s, dx, dy);
+                build(clips[n], &pic->g, k->steps_from, k->steps_to, k->nums_from, at);
                 built[n] = cl;
             }
         }
         if (sh->paint >= 0) {
-            /* The gradient, moved from the picture's units into points. */
+            /* The gradient, moved from the picture's units into points, as
+             * the part of the picture the shape's middle is in is placed. */
+            float mx, my, sx, ex, sy, ey;
+            middle_of(&pic->g, sh->steps_from, sh->steps_to, sh->nums_from, &mx, &my);
+            place_line(&at->x, mx, &sx, &ex);
+            place_line(&at->y, my, &sy, &ey);
             ink_gradient gr = pic->paints[sh->paint];
-            gr.a *= s, gr.b *= s, gr.c *= s, gr.d *= s;
-            gr.e = gr.e * s + dx;
-            gr.f = gr.f * s + dy;
+            gr.a *= sx, gr.b *= sy, gr.c *= sx, gr.d *= sy;
+            gr.e = gr.e * sx + ex;
+            gr.f = gr.f * sy + ey;
             ink_fill_gradient(c, p, (const ink_path *const *)clips, n, &gr, (float)(colour >> 24) / 255);
         } else {
             ink_fill_within_all(c, p, (const ink_path *const *)clips, n, colour);
@@ -1722,4 +1782,48 @@ void ink_draw_picture(ink_canvas *c, const ink_picture *pic, float x, float y, f
     ink_dispose_path(line);
     for (int i = 0; i < MAX_CLIP_DEPTH; i++)
         ink_dispose_path(clips[i]);
+}
+
+void ink_draw_picture(ink_canvas *c, const ink_picture *pic, float x, float y, float width, float height,
+                      float opacity)
+{
+    if (!pic || !(width > 0) || !(height > 0))
+        return;
+    /* Fit the picture's box into ours, centred, keeping its shape (SVG's
+     * usual "meet"). */
+    float s = width / pic->vw < height / pic->vh ? width / pic->vw : height / pic->vh;
+    struct placing at = {
+        make_side(x + (width - pic->vw * s) / 2, pic->vx, pic->vw, 0, 0, s, s),
+        make_side(y + (height - pic->vh * s) / 2, pic->vy, pic->vh, 0, 0, s, s),
+        s,
+    };
+    draw(c, pic, &at, opacity);
+}
+
+void ink_draw_picture_stretched(ink_canvas *c, const ink_picture *pic, float x, float y, float width,
+                                float height, float left, float top, float right, float bottom, float opacity)
+{
+    if (!pic || !(width > 0) || !(height > 0))
+        return;
+    /* Edges outside the picture, or overlapping, are cut back to fit. */
+    left = left > 0 ? left : 0, right = right > 0 ? right : 0;
+    top = top > 0 ? top : 0, bottom = bottom > 0 ? bottom : 0;
+    if (left + right > pic->vw)
+        left = pic->vw * left / (left + right), right = pic->vw - left;
+    if (top + bottom > pic->vh)
+        top = pic->vh * top / (top + bottom), bottom = pic->vh - top;
+    /* A unit is a point, unless the box is too small for the edges: then
+     * the edges (and the lines) shrink to fit. */
+    float k = 1;
+    if (left + right > 0 && width / (left + right) < k)
+        k = width / (left + right);
+    if (top + bottom > 0 && height / (top + bottom) < k)
+        k = height / (top + bottom);
+    float mw = pic->vw - left - right, mh = pic->vh - top - bottom;
+    struct placing at = {
+        make_side(x, pic->vx, pic->vw, left, right, k, mw > 0 ? (width - (left + right) * k) / mw : 0),
+        make_side(y, pic->vy, pic->vh, top, bottom, k, mh > 0 ? (height - (top + bottom) * k) / mh : 0),
+        k,
+    };
+    draw(c, pic, &at, opacity);
 }

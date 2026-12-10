@@ -85,6 +85,15 @@ static ink_colour tint(ink_colour a, ink_colour b)
     return INK_RGB(r, g, bl);
 }
 
+/* Each style's boxes: the slot each takes in the bar (as BOX does for
+ * Retro), and where its picture sits from the slot's top left. */
+struct style_shape { const char *name; float slot, dx, dy, w, h; };
+static const struct style_shape shapes[] = {
+    { "retro", 14, -1, 7, 16, 16 }, { "soft", 14, -1, 7, 16, 16 },
+    { "keys", 20, 0, 6, 20, 16 },   { "bare", 14, 0, 7, 14, 14 },
+};
+static const struct style_shape *shape = &shapes[0];
+
 /* Where the title and stripes go: as draw_frame works it out. */
 struct layout { float tx, tw, left_end, right_start, right_end; };
 static struct layout lay_out(float x, float fw)
@@ -94,7 +103,7 @@ static struct layout lay_out(float x, float fw)
     if (l.tw > fw - 2 * STRIPES_IN - 20)
         l.tw = 0;
     l.tx = whole(x + (fw - l.tw) / 2);
-    float right_in = STRIPES_IN + BOX + BOX_GAP;
+    float right_in = STRIPES_IN + shape->slot + BOX_GAP;
     l.left_end = l.tw > 0 ? l.tx - 10 : x + fw - right_in;
     l.right_start = l.tw > 0 ? l.tx + l.tw + 10 : l.left_end;
     l.right_end = x + fw - right_in;
@@ -147,8 +156,17 @@ static const char *piece_file[PIECES] = {
     "close-normal", "close-pressed", "close-back", "full-normal", "full-pressed", "full-back",
     "zoom-normal", "zoom-pressed", "zoom-back",
 };
-static const float piece_w[PIECES] = { 8, 8, 32, 32, 16, 16, 16, 16, 16, 16, 16, 16, 16 };
-static const float piece_h[PIECES] = { 28, 28, 28, 28, 16, 16, 16, 16, 16, 16, 16, 16, 16 };
+static float piece_w[PIECES] = { 8, 8, 32, 32 };
+static float piece_h[PIECES] = { 28, 28, 28, 28 };
+static bool striped = true;
+
+static void use_style(int k)
+{
+    shape = &shapes[k];
+    striped = k == 0;
+    for (int i = P_CLOSE; i < PIECES; i++)
+        piece_w[i] = shape->w, piece_h[i] = shape->h;
+}
 static ink_picture *pic[PIECES];
 static long svg_bytes;
 
@@ -221,7 +239,7 @@ static void draw_svg(ink_canvas *c, float fw, bool front, int held)
     ink_draw_picture(c, pic[P_RIGHT], x + fw - 8, y, 8, TITLE_H, 1);
     tile_svg(c, P_PLAIN, x + 8, x + fw - 8);
     struct layout l = lay_out(x, fw);
-    if (front) {
+    if (front && striped) {
         if (l.left_end > x + STRIPES_IN)
             tile_svg(c, P_STRIPES, x + STRIPES_IN, l.left_end);
         if (l.right_end > l.right_start)
@@ -229,10 +247,11 @@ static void draw_svg(ink_canvas *c, float fw, bool front, int held)
     }
     if (l.tw > 0)
         ink_text(c, font, TITLE_SIZE, l.tx, y + 19, title, front ? WHITE : GREY_TEXT);
-    float cx = x + BOX_IN, zx = x + fw - BOX_IN - BOX, fx = zx - BOX_GAP - BOX, by = y + BOX_TOP;
-    ink_draw_picture(c, pic[box_piece(P_CLOSE, front, held, HELD_CLOSE)], cx - 1, by - 1, 16, 16, 1);
-    ink_draw_picture(c, pic[box_piece(P_FULL, front, held, HELD_FULL)], fx - 1, by - 1, 16, 16, 1);
-    ink_draw_picture(c, pic[box_piece(P_ZOOM, front, held, HELD_ZOOM)], zx - 1, by - 1, 16, 16, 1);
+    float sl = shape->slot, cx = x + BOX_IN, zx = x + fw - BOX_IN - sl, fx = zx - BOX_GAP - sl;
+    float dx = shape->dx, dy = y + shape->dy, bw = shape->w, bh = shape->h;
+    ink_draw_picture(c, pic[box_piece(P_CLOSE, front, held, HELD_CLOSE)], cx + dx, dy, bw, bh, 1);
+    ink_draw_picture(c, pic[box_piece(P_FULL, front, held, HELD_FULL)], fx + dx, dy, bw, bh, 1);
+    ink_draw_picture(c, pic[box_piece(P_ZOOM, front, held, HELD_ZOOM)], zx + dx, dy, bw, bh, 1);
 }
 
 /* ---- c: the pieces as dots, made once per scale ---- */
@@ -311,7 +330,7 @@ static void draw_cached(ink_canvas *c, float fw, bool front, int held)
     blit(c, &cache[P_LEFT], 0, 0);
     blit(c, &cache[P_RIGHT], (int)((x + fw - 8) * s), 0);
     struct layout l = lay_out(x, fw);
-    if (front) {
+    if (front && striped) {
         if (l.left_end > x + STRIPES_IN)
             spread(c, &cache[P_STRIPES], (int)((x + STRIPES_IN) * s), (int)(l.left_end * s));
         if (l.right_end > l.right_start)
@@ -319,10 +338,11 @@ static void draw_cached(ink_canvas *c, float fw, bool front, int held)
     }
     if (l.tw > 0)
         ink_text(c, font, TITLE_SIZE, l.tx, y + 19, title, front ? WHITE : GREY_TEXT);
-    float cx = x + BOX_IN, zx = x + fw - BOX_IN - BOX, fx = zx - BOX_GAP - BOX, by = y + BOX_TOP;
-    blit(c, &cache[box_piece(P_CLOSE, front, held, HELD_CLOSE)], (int)((cx - 1) * s), (int)((by - 1) * s));
-    blit(c, &cache[box_piece(P_FULL, front, held, HELD_FULL)], (int)((fx - 1) * s), (int)((by - 1) * s));
-    blit(c, &cache[box_piece(P_ZOOM, front, held, HELD_ZOOM)], (int)((zx - 1) * s), (int)((by - 1) * s));
+    float sl = shape->slot, cx = x + BOX_IN, zx = x + fw - BOX_IN - sl, fx = zx - BOX_GAP - sl;
+    float dx = shape->dx, dy = y + shape->dy;
+    blit(c, &cache[box_piece(P_CLOSE, front, held, HELD_CLOSE)], (int)((cx + dx) * s), (int)(dy * s));
+    blit(c, &cache[box_piece(P_FULL, front, held, HELD_FULL)], (int)((fx + dx) * s), (int)(dy * s));
+    blit(c, &cache[box_piece(P_ZOOM, front, held, HELD_ZOOM)], (int)((zx + dx) * s), (int)(dy * s));
 }
 
 /* ---- timing ---- */
@@ -506,6 +526,10 @@ int main(int argc, char **argv)
     pixels = malloc((size_t)MAX_W * 2 * (size_t)TITLE_H * 2 * 4);
     other = malloc((size_t)MAX_W * 2 * (size_t)TITLE_H * 2 * 4);
 
+    use_style(0);
+    char retro[512];
+    snprintf(retro, sizeof(retro), "%s/retro", folder);
+    folder = retro;
     if (!read_files(folder))
         return 1;
     long before = ts_heap();
@@ -551,5 +575,36 @@ int main(int argc, char **argv)
         free_cache();
     }
     free_pieces();
+
+    /* The other three: SVG and cached only (there's no code for them yet). */
+    for (int k = 1; k < 4; k++) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/../%s", folder, shapes[k].name);
+        use_style(k);
+        if (!read_files(path) || !parse_pieces())
+            return 1;
+        for (int scale = 1; scale <= 2; scale++) {
+            make_cache(scale);
+            printf("\n%s %dx:\n", shapes[k].name, scale);
+            for (int d = 1; d < 3; d++)
+                printf("%-7s one frame: front %.1f us, close held %.1f us, back %.1f us; 100-frame resize %.2f ms\n",
+                       names[d], time_one(ds[d], scale, true, HELD_NONE), time_one(ds[d], scale, true, HELD_CLOSE),
+                       time_one(ds[d], scale, false, HELD_NONE), time_resize(ds[d], scale));
+            if (shots)
+                for (int st = 0; st < 3; st++) {
+                    static const bool fr[] = { true, true, false };
+                    static const int hd[] = { HELD_NONE, HELD_ZOOM, HELD_NONE };
+                    static const char *what[] = { "front", "zoom-held", "back" };
+                    for (int d = 1; d < 3; d++) {
+                        one(ds[d], scale, 640, fr[st], hd[st]);
+                        char name[64];
+                        snprintf(name, sizeof(name), "%s-%dx-%s-%s", shapes[k].name, scale, what[st], names[d]);
+                        save(shots, name, 640 * scale, (int)TITLE_H * scale);
+                    }
+                }
+            free_cache();
+        }
+        free_pieces();
+    }
     return 0;
 }

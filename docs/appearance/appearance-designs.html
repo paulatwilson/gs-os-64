@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>GS/OS 64 appearance styles</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600&family=Space+Grotesk:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+body{margin:0;padding:40px;background:#0A0A0E;color:#E6E6EE;font-family:'Space Grotesk',sans-serif}
+h1{font-size:28px;margin:0 0 6px} p.lede{color:#A8A8B8;margin:0 0 36px}
+h2{font-size:16px;font-weight:600;margin:0 0 12px}
+section{margin-bottom:44px} .board{display:inline-block;border-radius:10px;overflow:hidden}
+button{font-family:inherit;cursor:pointer}
+</style></head><body>
+<h1>GS/OS 64 appearance styles</h1>
+<p class="lede">Picked 9 Dec 2026. Notes in appearance-styles.md. Live canvas: https://claude.ai/artifact/EcLP5oKK2oXNLmtMPYf8EU</p>
+<section><h2>A · Phosphor controls, Bare title bar</h2><div class="board">
+<div style="width: 760px; height: 560px; box-sizing: border-box; background: #0E1012; display: flex; align-items: center; justify-content: center; font-family: 'IBM Plex Mono', monospace; color: #C9D1D6">
+<div style="width: 680px; background: #15181B; border: 1px solid #2E353B; border-radius: 10px; overflow: hidden">
+<div style="height: 36px; border-bottom: 1px solid #2E353B; display: flex; align-items: center; gap: 6px; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; box-sizing: border-box; border: 2px solid #F0595D; border-radius: 3px"></span></button>
+<div style="flex: 1; text-align: center; font-size: 12px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase">Sound</div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; border-radius: 3px; background: #009DDC"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; box-sizing: border-box; border: 2px solid #61BB46; border-radius: 3px; display: flex"><span style="width: 4px; height: 4px; background: #61BB46"></span></span></button>
+</div>
+<div style="display: flex">
+<div style="flex: 1; padding: 28px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 36px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #8C98A1">Output</div>
+<button style="height: 32px; padding: 0 10px; border: 1px solid #46505A; border-radius: 4px; background: none; color: #C9D1D6; font-size: 13px; display: flex; align-items: center; justify-content: space-between">Internal speaker<svg aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" stroke="#44FF99" stroke-width="1.2" fill="none"/></svg></button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<label for="alert" style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #8C98A1">Alert name</label>
+<div style="height: 32px; display: flex; align-items: center; gap: 2px; border-bottom: 1px solid #44FF99">
+<input id="alert" value="Chime" size="5" style="background: none; border: 0; outline: 0; padding: 0; color: #C9D1D6; font: inherit; font-size: 13px">
+<span aria-hidden="true" style="width: 8px; height: 16px; background: #44FF99"></span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #8C98A1"><span>Volume</span><span style="color: #44FF99">07</span></div>
+<div style="position: relative; height: 24px">
+<div style="position: absolute; left: 0; right: 0; top: 3px; height: 6px; background: repeating-linear-gradient(90deg, #46505A 0 1px, transparent 1px 10%)"></div>
+<div style="position: absolute; left: 0; right: 0; top: 15px; height: 1px; background: #46505A"></div>
+<div style="position: absolute; left: 0; width: 70%; top: 15px; height: 1px; background: #44FF99"></div>
+<div style="position: absolute; left: 70%; top: 7px; width: 3px; height: 17px; background: #44FF99"></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #8C98A1">Quality</div>
+<div style="display: flex; gap: 24px; height: 24px; align-items: center; font-size: 13px">
+<button aria-pressed="true" style="display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #C9D1D6; font-size: 13px"><span style="width: 14px; height: 14px; box-sizing: border-box; border: 1px solid #44FF99; border-radius: 50%; display: flex; align-items: center; justify-content: center"><span style="width: 6px; height: 6px; border-radius: 50%; background: #44FF99"></span></span>Standard</button>
+<button aria-pressed="false" style="display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #C9D1D6; font-size: 13px"><span style="width: 14px; height: 14px; box-sizing: border-box; border: 1px solid #5A6670; border-radius: 50%"></span>High</button>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<button aria-pressed="true" style="display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: #C9D1D6; font-size: 13px"><span style="width: 14px; height: 14px; box-sizing: border-box; border: 1px solid #44FF99; border-radius: 2px; display: flex; align-items: center; justify-content: center"><span style="width: 6px; height: 6px; background: #44FF99"></span></span>Play startup chime</button>
+<button aria-pressed="false" style="display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: #C9D1D6; font-size: 13px"><span style="width: 14px; height: 14px; box-sizing: border-box; border: 1px solid #5A6670; border-radius: 2px"></span>Mute alerts</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #8C98A1"><span>Copying samples</span><span style="color: #44FF99">58%</span></div>
+<div style="display: flex; gap: 3px; height: 10px">
+<span style="flex: 1; background: #44FF99"></span><span style="flex: 1; background: #44FF99"></span><span style="flex: 1; background: #44FF99"></span><span style="flex: 1; background: #44FF99"></span><span style="flex: 1; background: #44FF99"></span><span style="flex: 1; background: #44FF99"></span><span style="flex: 1; background: #44FF99"></span><span style="flex: 1; background: #262C31"></span><span style="flex: 1; background: #262C31"></span><span style="flex: 1; background: #262C31"></span><span style="flex: 1; background: #262C31"></span><span style="flex: 1; background: #262C31"></span>
+</div>
+</div>
+<div style="grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 12px; padding-top: 8px">
+<button style="height: 32px; padding: 0 18px; border: 1px solid #46505A; border-radius: 4px; background: none; color: #C9D1D6; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase">Cancel</button>
+<button style="height: 32px; padding: 0 22px; border: 1px solid #44FF99; border-radius: 4px; background: #44FF99; color: #0E1012; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase">Save</button>
+</div>
+</div>
+<div aria-hidden="true" style="width: 14px; border-left: 1px solid #2E353B; display: flex; justify-content: center; padding: 8px 0">
+<div style="width: 4px; height: 96px; border-radius: 2px; background: #44FF99"></div>
+</div>
+</div>
+</div>
+</div>
+</div></section>
+<section><h2>B · Keycap controls, Keys title bar</h2><div class="board">
+<div style="width: 760px; height: 560px; box-sizing: border-box; background: #101116; display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; color: #E6E8EC">
+<div style="width: 680px; background: #1C1E25; border-radius: 12px; overflow: hidden; box-shadow: 0 18px 40px rgba(0,0,0,0.5)">
+<div style="height: 40px; background: #22252D; display: flex; align-items: center; gap: 6px; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid #FF6B6E; border-radius: 1.5px"></span></button>
+<div style="flex: 1; text-align: center; font-size: 14px; font-weight: 600">Sound</div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 1.5px; background: #35B8F0"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid #7FD466; border-radius: 1.5px; display: flex"><span style="width: 4.5px; height: 4.5px; box-sizing: border-box; border-right: 1.5px solid #7FD466; border-bottom: 1.5px solid #7FD466"></span></span></button>
+</div>
+<div style="display: flex">
+<div style="flex: 1; padding: 28px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 36px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 12px; font-weight: 500; color: #9BA1AE">Output</div>
+<button style="height: 34px; margin-bottom: 3px; padding: 0 12px; border: 0; border-radius: 8px; background: #2B2F39; color: #E6E8EC; font-size: 14px; box-shadow: 0 3px 0 #0A0B0E, inset 0 1px 0 rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: space-between">Internal speaker<svg aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" stroke="#FF6600" stroke-width="1.6" fill="none"/></svg></button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<label for="alert" style="font-size: 12px; font-weight: 500; color: #9BA1AE">Alert name</label>
+<input id="alert" value="Chime" style="height: 36px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 8px; background: #0D0E12; box-shadow: inset 0 2px 0 #050608, 0 1px 0 rgba(255,255,255,0.06); color: #E6E8EC; font: inherit; font-size: 14px; outline: 0">
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 500; color: #9BA1AE"><span>Volume</span><span style="font-family: 'IBM Plex Mono', monospace; color: #E6E8EC">07</span></div>
+<div style="position: relative; height: 26px">
+<div style="position: absolute; left: 0; right: 0; top: 9px; height: 8px; border-radius: 4px; background: #0D0E12; box-shadow: inset 0 2px 0 #050608"></div>
+<div style="position: absolute; left: 0; width: 70%; top: 9px; height: 8px; border-radius: 4px; background: #FF6600"></div>
+<div style="position: absolute; left: calc(70% - 8px); top: 0; width: 16px; height: 23px; border-radius: 4px; background: #D9DCE2; box-shadow: 0 3px 0 #0A0B0E; display: flex; align-items: center; justify-content: center"><span style="width: 2px; height: 11px; background: #343844"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 12px; font-weight: 500; color: #9BA1AE">Quality</div>
+<div style="display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: #0D0E12; box-shadow: inset 0 2px 0 #050608">
+<button aria-pressed="true" style="flex: 1; height: 28px; border: 0; border-radius: 6px; background: #343844; color: #E6E8EC; font-size: 13px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #FF6600"></span>Standard</button>
+<button aria-pressed="false" style="flex: 1; height: 28px; border: 0; border-radius: 6px; background: none; color: #9BA1AE; font-size: 13px; font-weight: 500">High</button>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<button aria-pressed="true" style="display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: #E6E8EC; font-size: 14px"><span style="width: 40px; height: 22px; box-sizing: border-box; padding: 3px; border-radius: 7px; background: #0D0E12; box-shadow: inset 0 2px 0 #050608; display: flex; justify-content: flex-end"><span style="width: 18px; height: 16px; border-radius: 4px; background: #FF6600"></span></span>Play startup chime</button>
+<button aria-pressed="false" style="display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: #E6E8EC; font-size: 14px"><span style="width: 40px; height: 22px; box-sizing: border-box; padding: 3px; border-radius: 7px; background: #0D0E12; box-shadow: inset 0 2px 0 #050608; display: flex"><span style="width: 18px; height: 16px; border-radius: 4px; background: #4A4F5C"></span></span>Mute alerts</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 500; color: #9BA1AE"><span>Copying samples</span><span style="font-family: 'IBM Plex Mono', monospace; color: #E6E8EC">58%</span></div>
+<div style="height: 12px; padding: 3px; box-sizing: border-box; border-radius: 6px; background: #0D0E12; box-shadow: inset 0 2px 0 #050608"><div style="width: 58%; height: 6px; border-radius: 3px; background: #FF6600"></div></div>
+</div>
+<div style="grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 12px; padding-top: 6px">
+<button style="height: 34px; margin-bottom: 3px; padding: 0 20px; border: 0; border-radius: 8px; background: #2B2F39; color: #E6E8EC; font-size: 14px; font-weight: 500; box-shadow: 0 3px 0 #0A0B0E, inset 0 1px 0 rgba(255,255,255,0.1)">Cancel</button>
+<button style="height: 34px; margin-bottom: 3px; padding: 0 26px; border: 0; border-radius: 8px; background: #FF6600; color: #14161A; font-size: 14px; font-weight: 600; box-shadow: 0 3px 0 #0A0B0E, inset 0 1px 0 rgba(255,255,255,0.3)">Save</button>
+</div>
+</div>
+<div aria-hidden="true" style="width: 18px; background: #16181E; display: flex; justify-content: center; padding: 6px 0">
+<div style="width: 8px; height: 100px; border-radius: 4px; background: #4A4F5C"></div>
+</div>
+</div>
+</div>
+</div>
+</div></section>
+<section><h2>C · Pinstripe controls, Retro title bar</h2><div class="board">
+<div style="width: 760px; height: 560px; box-sizing: border-box; background: #0F1013; display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; color: #ECEAE3">
+<div style="width: 680px; box-sizing: border-box; background: #191B20; border: 1.5px solid #ECEAE3; border-radius: 8px; overflow: hidden">
+<div style="height: 30px; background: #24262C; border-bottom: 1.5px solid #ECEAE3; display: flex; align-items: center; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #E03A3E; border-radius: 2px; background: #6A3945"></button>
+<div aria-hidden="true" style="flex: 1; height: 19px; margin: 0 10px 0 8px; background: linear-gradient(#61BB46 0 1.5px, transparent 1.5px 3.5px, #FDB827 3.5px 5px, transparent 5px 7px, #F5821F 7px 8.5px, transparent 8.5px 10.5px, #E03A3E 10.5px 12px, transparent 12px 14px, #963D97 14px 15.5px, transparent 15.5px 17.5px, #009DDC 17.5px 19px)"></div>
+<div style="font-family: 'Pixelify Sans', sans-serif; font-size: 16px; font-weight: 600; color: #ECEAE3">Sound</div>
+<div aria-hidden="true" style="flex: 1; height: 19px; margin: 0 8px 0 10px; background: linear-gradient(#61BB46 0 1.5px, transparent 1.5px 3.5px, #FDB827 3.5px 5px, transparent 5px 7px, #F5821F 7px 8.5px, transparent 8.5px 10.5px, #E03A3E 10.5px 12px, transparent 12px 14px, #963D97 14px 15.5px, transparent 15.5px 17.5px, #009DDC 17.5px 19px)"></div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; margin-right: 6px; border: 1.5px solid #009DDC; border-radius: 2px; background: #2B5672; display: flex; align-items: center; justify-content: center"><span style="width: 7px; height: 7px; background: #009DDC"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #61BB46; border-radius: 2px; background: #456052; display: flex"><span style="width: 7px; height: 7px; box-sizing: border-box; border-right: 1.5px solid #61BB46; border-bottom: 1.5px solid #61BB46"></span></button>
+</div>
+<div style="display: flex">
+<div style="flex: 1; padding: 28px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 36px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 12px; font-weight: 600; color: #B4B2AC">Output</div>
+<button style="height: 32px; margin: 0 2px 2px 0; padding: 0 10px; border: 1.5px solid #ECEAE3; border-radius: 4px; background: #191B20; color: #ECEAE3; font-size: 14px; box-shadow: 2px 2px 0 #ECEAE3; display: flex; align-items: center; justify-content: space-between">Internal speaker<svg aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path d="M0 0h10L5 6z" fill="#ECEAE3"/></svg></button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<label for="alert" style="font-size: 12px; font-weight: 600; color: #B4B2AC">Alert name</label>
+<input id="alert" value="Chime" style="height: 32px; box-sizing: border-box; padding: 0 10px; border: 1.5px solid #ECEAE3; border-radius: 4px; background: #0F1013; color: #ECEAE3; font: inherit; font-size: 14px; outline: 0">
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: #B4B2AC"><span>Volume</span><span style="color: #ECEAE3">7</span></div>
+<div style="position: relative; height: 22px">
+<div style="position: absolute; left: 0; right: 0; top: 7px; height: 8px; box-sizing: border-box; border: 1.5px solid #ECEAE3; border-radius: 2px"></div>
+<div style="position: absolute; left: 0; width: 70%; top: 7px; height: 8px; border-radius: 2px; background: #66AAFF"></div>
+<div style="position: absolute; left: calc(70% - 7px); top: 0; width: 14px; height: 22px; box-sizing: border-box; border: 1.5px solid #ECEAE3; border-radius: 3px; background: #191B20"></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 12px; font-weight: 600; color: #B4B2AC">Quality</div>
+<div style="display: flex; gap: 24px; height: 22px; align-items: center">
+<button aria-pressed="true" style="display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #ECEAE3; font-size: 14px"><span style="width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid #ECEAE3; border-radius: 50%; display: flex; align-items: center; justify-content: center"><span style="width: 7px; height: 7px; border-radius: 50%; background: #66AAFF"></span></span>Standard</button>
+<button aria-pressed="false" style="display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #ECEAE3; font-size: 14px"><span style="width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid #ECEAE3; border-radius: 50%"></span>High</button>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<button aria-pressed="true" style="display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: #ECEAE3; font-size: 14px"><span style="width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid #ECEAE3; border-radius: 2px; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; background: #66AAFF"></span></span>Play startup chime</button>
+<button aria-pressed="false" style="display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: #ECEAE3; font-size: 14px"><span style="width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid #ECEAE3; border-radius: 2px"></span>Mute alerts</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: #B4B2AC"><span>Copying samples</span><span style="color: #ECEAE3">58%</span></div>
+<div style="height: 12px; box-sizing: border-box; border: 1.5px solid #ECEAE3; border-radius: 2px; background: repeating-linear-gradient(0deg, rgba(236,234,227,0.3) 0 1px, transparent 1px 3px)"><div style="width: 58%; height: 100%; background: #66AAFF"></div></div>
+</div>
+<div style="grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; gap: 16px; padding-top: 8px">
+<button style="height: 32px; padding: 0 20px; border: 1.5px solid #ECEAE3; border-radius: 6px; background: none; color: #ECEAE3; font-size: 14px; font-weight: 500">Cancel</button>
+<button style="height: 32px; margin: 3px; padding: 0 26px; border: 1.5px solid #ECEAE3; border-radius: 6px; background: #ECEAE3; color: #0F1013; font-size: 14px; font-weight: 600; outline: 1.5px solid #ECEAE3; outline-offset: 2px">Save</button>
+</div>
+</div>
+<div aria-hidden="true" style="width: 16px; border-left: 1.5px solid #ECEAE3; display: flex; flex-direction: column">
+<div style="height: 16px; border-bottom: 1.5px solid #ECEAE3; display: flex; align-items: center; justify-content: center"><svg width="8" height="5" viewBox="0 0 8 5"><path d="M0 5h8L4 0z" fill="#ECEAE3"/></svg></div>
+<div style="flex: 1; padding: 0; background: repeating-linear-gradient(0deg, rgba(236,234,227,0.3) 0 1px, transparent 1px 3px)"><div style="height: 90px; margin-top: 24px; box-sizing: border-box; border-top: 1.5px solid #ECEAE3; border-bottom: 1.5px solid #ECEAE3; background: #191B20"></div></div>
+<div style="height: 16px; border-top: 1.5px solid #ECEAE3; display: flex; align-items: center; justify-content: center"><svg width="8" height="5" viewBox="0 0 8 5"><path d="M0 0h8L4 5z" fill="#ECEAE3"/></svg></div>
+</div>
+</div>
+</div>
+</div>
+</div></section>
+<section><h2>D · Needle controls (analogue), Soft title bar</h2><div class="board">
+<div style="width: 760px; height: 560px; box-sizing: border-box; background: #101016; display: flex; align-items: center; justify-content: center; font-family: 'IBM Plex Mono', monospace; color: #E6E6EE">
+<div style="width: 680px; background: #24242E; border-radius: 8px; overflow: hidden">
+<div style="height: 30px; background: #2C2C38; display: flex; align-items: center; gap: 6px; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #E03A3E; border-radius: 4px; background: #5A2F3A"></button>
+<div style="flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: #FFFFFF">Sound</div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #009DDC; border-radius: 4px; background: #214A63; display: flex; align-items: center; justify-content: center"><span style="width: 6px; height: 6px; border-radius: 1.5px; background: #009DDC"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #61BB46; border-radius: 4px; background: #3B5244; display: flex"><span style="width: 7px; height: 7px; box-sizing: border-box; border-right: 1.5px solid #61BB46; border-bottom: 1.5px solid #61BB46; border-radius: 0 0 2px 0"></span></button>
+</div>
+<div style="padding: 26px; display: grid; grid-template-columns: 220px 130px minmax(0, 1fr); gap: 28px 32px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #A8A8B8">Output level</div>
+<svg role="img" aria-label="Needle meter reading just above the middle" width="220" height="130" viewBox="0 0 220 130">
+<rect x="1" y="1" width="218" height="128" rx="3" fill="color-mix(in srgb, #009DDC 28%, #24242E)" stroke="#009DDC" stroke-width="1.5"/>
+<path d="M44.1 62.7A86 86 0 0 1 175.9 62.7" fill="none" stroke="#E6E6EE" stroke-width="1.5"/>
+<path d="M146.3 40.1A86 86 0 0 1 175.9 62.7" fill="none" stroke="#E03A3E" stroke-width="4"/>
+<path d="M44.1 62.7L36.5 56.3M73.7 40.1L69.4 31M110 32V22M146.3 40.1L150.6 31M175.9 62.7L183.5 56.3" stroke="#E6E6EE" stroke-width="1.5"/>
+<path d="M110 118L126.6 39.8" stroke="#009DDC" stroke-width="2"/>
+<rect x="105.5" y="110" width="9" height="9" fill="#009DDC"/>
+<text x="24" y="76" font-size="10" fill="#A8A8B8" font-family="IBM Plex Mono, monospace">0</text>
+<text x="186" y="76" font-size="10" fill="#A8A8B8" font-family="IBM Plex Mono, monospace">10</text>
+</svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #A8A8B8"><span>Volume</span><span style="color: #E6E6EE">07</span></div>
+<svg role="img" aria-label="Volume knob set to seven" width="130" height="130" viewBox="-10 -6 130 130">
+<path d="M55 16V10M84.7 28.3L88.9 24.1M25.3 28.3L21.1 24.1M97 58H103M13 58H7M84.7 87.7L88.9 91.9M25.3 87.7L21.1 91.9" stroke="#A8A8B8" stroke-width="1.5"/>
+<circle cx="55" cy="58" r="32" fill="color-mix(in srgb, #009DDC 28%, #24242E)" stroke="#009DDC" stroke-width="1.5"/>
+<rect x="69.3" y="41.6" width="7" height="7" fill="#009DDC" transform="rotate(54 72.8 45.1)"/>
+</svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #A8A8B8">Switches</div>
+<button aria-pressed="true" style="display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: #E6E6EE; font-size: 13px"><span style="width: 30px; height: 14px; box-sizing: border-box; padding: 1.5px; border: 1.5px solid #009DDC; border-radius: 2px; background: color-mix(in srgb, #009DDC 28%, #24242E); display: flex; justify-content: flex-end; align-items: center"><span style="width: 8px; height: 8px; background: #009DDC"></span></span>Startup chime</button>
+<button aria-pressed="false" style="display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: #E6E6EE; font-size: 13px"><span style="width: 30px; height: 14px; box-sizing: border-box; padding: 1.5px; border: 1.5px solid #7C7C90; border-radius: 2px; display: flex; align-items: center"><span style="width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid #7C7C90"></span></span>Mute alerts</button>
+<div style="margin-top: 8px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #A8A8B8">Quality</div>
+<div style="display: flex; gap: 18px">
+<button aria-pressed="true" style="display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #E6E6EE; font-size: 13px"><span style="width: 14px; height: 14px; box-sizing: border-box; border: 1.5px solid #009DDC; border-radius: 2px; background: color-mix(in srgb, #009DDC 28%, #24242E); display: flex; align-items: center; justify-content: center"><span style="width: 7px; height: 7px; background: #009DDC"></span></span>Standard</button>
+<button aria-pressed="false" style="display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #E6E6EE; font-size: 13px"><span style="width: 14px; height: 14px; box-sizing: border-box; border: 1.5px solid #7C7C90; border-radius: 2px"></span>High</button>
+</div>
+</div>
+<div style="grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; gap: 16px">
+<button style="height: 30px; padding: 0 18px; border: 1.5px solid #7C7C90; border-radius: 3px; background: none; color: #E6E6EE; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase">Cancel</button>
+<button style="height: 30px; margin: 4px; padding: 0 22px; border: 1.5px solid #009DDC; border-radius: 3px; background: color-mix(in srgb, #009DDC 28%, #24242E); color: #FFFFFF; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; outline: 1.5px solid #009DDC; outline-offset: 2px">Save</button>
+</div>
+</div>
+</div>
+</div>
+</div></section>
+<section><h2>E · Console controls (analogue), Keys title bar</h2><div class="board">
+<div style="width: 760px; height: 560px; box-sizing: border-box; background: #101016; display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; color: #E6E6EE">
+<div style="width: 680px; background: #24242E; border-radius: 8px; overflow: hidden; box-shadow: 0 18px 40px rgba(0,0,0,0.5)">
+<div style="height: 30px; background: #2C2C38; display: flex; align-items: center; gap: 6px; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid #FF6B6E; border-radius: 1.5px"></span></button>
+<div style="flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: #FFFFFF">Sound</div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 1.5px; background: #35B8F0"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid #7FD466; border-radius: 1.5px; display: flex"><span style="width: 4.5px; height: 4.5px; box-sizing: border-box; border-right: 1.5px solid #7FD466; border-bottom: 1.5px solid #7FD466"></span></span></button>
+</div>
+<div style="padding: 26px; display: grid; grid-template-columns: minmax(0, 1fr) 120px 150px; gap: 26px 32px">
+<div style="display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 500; color: #A8A8B8"><span>Volume</span><span style="font-family: 'IBM Plex Mono', monospace; color: #E6E6EE">07</span></div>
+<div style="height: 6px; background: repeating-linear-gradient(90deg, #7C7C90 0 1.5px, transparent 1.5px 10%)"></div>
+<div style="position: relative; height: 32px">
+<div style="position: absolute; left: 0; right: 0; top: 11px; height: 8px; border-radius: 4px; background: #121218; box-shadow: inset 0 2px 0 #08080C"></div>
+<div style="position: absolute; left: calc(70% - 10px); top: 0; width: 20px; height: 28px; border-radius: 4px; background: #D9DCE2; box-shadow: 0 3px 0 #08080C; display: flex; align-items: center; justify-content: center"><span style="width: 14px; height: 3px; background: #F5821F"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 12px; font-weight: 500; color: #A8A8B8">Output level</div>
+<div style="display: flex; gap: 4px; padding: 5px; border-radius: 5px; background: #121218; box-shadow: inset 0 2px 0 #08080C">
+<span style="flex: 1; height: 12px; border-radius: 2px; background: #61BB46"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #61BB46"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #61BB46"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #61BB46"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #61BB46"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #61BB46"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #61BB46"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #61BB46"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #2A2A36"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #2A2A36"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #2A2A36"></span><span style="flex: 1; height: 12px; border-radius: 2px; background: #2A2A36"></span>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<div style="align-self: stretch; font-size: 12px; font-weight: 500; color: #A8A8B8">Balance</div>
+<svg role="img" aria-label="Balance knob set to the centre" width="120" height="112" viewBox="0 0 120 112">
+<path d="M60 14V7M89.7 26.3L94.6 21.4M30.3 26.3L25.4 21.4M102 56H109M18 56H11" stroke="#7C7C90" stroke-width="1.5"/>
+<circle cx="60" cy="60" r="32" fill="#08080C"/>
+<circle cx="60" cy="56" r="32" fill="#3A3A4A"/>
+<circle cx="60" cy="56" r="31" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+<circle cx="60" cy="56" r="22" fill="#2E2E3A"/>
+<path d="M60 48V28" stroke="#F5821F" stroke-width="3"/>
+<text x="6" y="106" font-size="11" fill="#A8A8B8" font-family="Space Grotesk, sans-serif">L</text>
+<text x="107" y="106" font-size="11" fill="#A8A8B8" font-family="Space Grotesk, sans-serif">R</text>
+</svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 12px; font-weight: 500; color: #A8A8B8">Switches</div>
+<div style="display: flex; gap: 22px">
+<button aria-pressed="true" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #E6E6EE; font-size: 12px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #F5821F"></span><span style="position: relative; width: 34px; height: 54px; border-radius: 8px; background: #121218; box-shadow: inset 0 2px 0 #08080C"><span style="position: absolute; left: 10px; top: 6px; width: 14px; height: 26px; border-radius: 7px; background: #D9DCE2; box-shadow: 0 3px 0 #08080C"></span></span>Chime</button>
+<button aria-pressed="false" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #E6E6EE; font-size: 12px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #45455A"></span><span style="position: relative; width: 34px; height: 54px; border-radius: 8px; background: #121218; box-shadow: inset 0 2px 0 #08080C"><span style="position: absolute; left: 10px; top: 19px; width: 14px; height: 26px; border-radius: 7px; background: #8C8C9E; box-shadow: 0 3px 0 #08080C"></span></span>Mute</button>
+</div>
+</div>
+<div style="grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center">
+<div style="display: flex; gap: 4px; padding: 4px; border-radius: 9px; background: #121218; box-shadow: inset 0 2px 0 #08080C">
+<button aria-pressed="true" style="height: 28px; padding: 0 14px; border: 0; border-radius: 6px; background: #3A3A4A; color: #E6E6EE; font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 8px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #F5821F"></span>Standard</button>
+<button aria-pressed="false" style="height: 28px; padding: 0 14px; border: 0; border-radius: 6px; background: none; color: #A8A8B8; font-size: 13px; font-weight: 500">High</button>
+</div>
+<div style="display: flex; gap: 12px">
+<button style="height: 34px; margin-bottom: 3px; padding: 0 20px; border: 0; border-radius: 7px; background: #3A3A4A; color: #E6E6EE; font-size: 14px; font-weight: 500; box-shadow: 0 3px 0 #08080C, inset 0 1px 0 rgba(255,255,255,0.1)">Cancel</button>
+<button style="height: 34px; margin-bottom: 3px; padding: 0 26px; border: 0; border-radius: 7px; background: #F5821F; color: #101016; font-size: 14px; font-weight: 600; box-shadow: 0 3px 0 #08080C, inset 0 1px 0 rgba(255,255,255,0.3)">Save</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div></section>
+<section><h2>F · Instrument controls (analogue), Soft title bar</h2><div class="board">
+<div style="width: 760px; height: 560px; box-sizing: border-box; background: #101016; display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; color: #E6E6EE">
+<div style="width: 680px; background: #24242E; border-radius: 8px; overflow: hidden">
+<div style="height: 30px; background: #2C2C38; display: flex; align-items: center; gap: 6px; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #E03A3E; border-radius: 4px; background: #5A2F3A"></button>
+<div style="flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: #FFFFFF">Sound</div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #009DDC; border-radius: 4px; background: #214A63; display: flex; align-items: center; justify-content: center"><span style="width: 6px; height: 6px; border-radius: 1.5px; background: #009DDC"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #61BB46; border-radius: 4px; background: #3B5244; display: flex"><span style="width: 7px; height: 7px; box-sizing: border-box; border-right: 1.5px solid #61BB46; border-bottom: 1.5px solid #61BB46; border-radius: 0 0 2px 0"></span></button>
+</div>
+<div style="padding: 26px; display: grid; grid-template-columns: 130px minmax(0, 1fr) 180px; gap: 28px 32px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 12px; font-weight: 500; color: #A8A8B8">Volume</div>
+<svg role="img" aria-label="Volume dial at seven out of ten" width="130" height="118" viewBox="-10 0 130 118">
+<circle cx="55" cy="60" r="44" fill="none" stroke="#3F3F50" stroke-width="8" stroke-dasharray="207.3 276.5" transform="rotate(135 55 60)"/>
+<circle cx="55" cy="60" r="44" fill="none" stroke="#61BB46" stroke-width="8" stroke-dasharray="145.1 276.5" transform="rotate(135 55 60)"/>
+<circle cx="55" cy="60" r="30" fill="color-mix(in srgb, #61BB46 28%, #24242E)" stroke="#61BB46" stroke-width="1.5"/>
+<text x="55" y="69" text-anchor="middle" font-size="26" font-weight="600" fill="#FFFFFF" font-family="IBM Plex Mono, monospace">7</text>
+</svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 12px; font-weight: 500; color: #A8A8B8">Quality</div>
+<div style="display: flex; align-items: center; gap: 12px; font-size: 13px">
+<span style="font-weight: 600; color: #FFFFFF">Standard</span>
+<button aria-label="Quality selector, set to Standard" style="width: 40px; height: 40px; box-sizing: border-box; padding: 0; border: 1.5px solid #61BB46; border-radius: 50%; background: color-mix(in srgb, #61BB46 28%, #24242E); display: flex; justify-content: center; transform: rotate(-55deg)"><span style="width: 3px; height: 14px; margin-top: 3px; background: #61BB46"></span></button>
+<span style="color: #A8A8B8">High</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 500; color: #A8A8B8"><span>Copying samples</span><span style="font-family: 'IBM Plex Mono', monospace; color: #E6E6EE">58%</span></div>
+<div style="position: relative; height: 22px">
+<svg aria-hidden="true" width="10" height="7" viewBox="0 0 10 7" style="position: absolute; left: calc(58% - 5px); top: 0"><path d="M0 0h10L5 7z" fill="#61BB46"/></svg>
+<div style="position: absolute; left: 0; right: 0; top: 10px; height: 8px; background: repeating-linear-gradient(90deg, #A8A8B8 0 1.5px, transparent 1.5px 5%)"></div>
+<div style="position: absolute; left: 0; right: 0; top: 18px; height: 1.5px; background: #A8A8B8"></div>
+</div>
+<div style="display: flex; justify-content: space-between; font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #A8A8B8"><span>0</span><span>50</span><span>100</span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="font-size: 12px; font-weight: 500; color: #A8A8B8">Switches</div>
+<button aria-pressed="true" style="display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: #E6E6EE; font-size: 13px"><span style="width: 46px; height: 24px; box-sizing: border-box; border: 1.5px solid #61BB46; border-radius: 3px; overflow: hidden; display: flex"><span style="flex: 1; background: #3F3F50; box-shadow: inset 0 -3px 0 #2C2C3A; display: flex; align-items: center; justify-content: center"><span style="width: 7px; height: 7px; box-sizing: border-box; border: 1.5px solid #8C8CA0; border-radius: 50%"></span></span><span style="flex: 1; background: color-mix(in srgb, #61BB46 28%, #24242E); display: flex; align-items: center; justify-content: center"><span style="width: 2.5px; height: 10px; background: #61BB46"></span></span></span>Startup chime</button>
+<button aria-pressed="false" style="display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: #E6E6EE; font-size: 13px"><span style="width: 46px; height: 24px; box-sizing: border-box; border: 1.5px solid #7C7C90; border-radius: 3px; overflow: hidden; display: flex"><span style="flex: 1; background: #1A1A22; display: flex; align-items: center; justify-content: center"><span style="width: 7px; height: 7px; box-sizing: border-box; border: 1.5px solid #E6E6EE; border-radius: 50%"></span></span><span style="flex: 1; background: #3F3F50; box-shadow: inset 0 -3px 0 #2C2C3A; display: flex; align-items: center; justify-content: center"><span style="width: 2.5px; height: 10px; background: #8C8CA0"></span></span></span>Mute alerts</button>
+</div>
+<div style="grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; gap: 16px">
+<button style="height: 30px; padding: 0 20px; border: 1.5px solid #7C7C90; border-radius: 4px; background: #2E2E3A; color: #E6E6EE; font-size: 13px; font-weight: 500; box-shadow: 0 2px 0 #121218">Cancel</button>
+<button style="height: 30px; padding: 0 26px; border: 1.5px solid #61BB46; border-radius: 4px; background: color-mix(in srgb, #61BB46 28%, #24242E); color: #FFFFFF; font-size: 13px; font-weight: 600; box-shadow: 0 2px 0 #121218">Save</button>
+</div>
+</div>
+</div>
+</div>
+</div></section>
+<section><h2>G · The four title bars</h2><div class="board">
+<div style="width: 760px; height: 520px; box-sizing: border-box; padding: 36px; background: #101016; display: flex; flex-direction: column; gap: 24px; font-family: 'Space Grotesk', sans-serif; color: #E6E6EE">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 13px; font-weight: 600">Retro <span style="font-weight: 400; color: #A8A8B8">pinstripes and coloured boxes, as now</span></div>
+<div style="display: flex; gap: 24px; align-items: center">
+<div style="flex: 1; height: 30px; border-radius: 8px 8px 0 0; background: #383848; display: flex; align-items: center; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #E03A3E; border-radius: 2px; background: #6A3945"></button>
+<div aria-hidden="true" style="flex: 1; height: 19px; margin: 0 10px 0 8px; background: linear-gradient(#61BB46 0 1.5px, transparent 1.5px 3.5px, #FDB827 3.5px 5px, transparent 5px 7px, #F5821F 7px 8.5px, transparent 8.5px 10.5px, #E03A3E 10.5px 12px, transparent 12px 14px, #963D97 14px 15.5px, transparent 15.5px 17.5px, #009DDC 17.5px 19px)"></div>
+<div style="font-size: 12px; font-weight: 600; color: #FFFFFF">Sound</div>
+<div aria-hidden="true" style="flex: 1; height: 19px; margin: 0 8px 0 10px; background: linear-gradient(#61BB46 0 1.5px, transparent 1.5px 3.5px, #FDB827 3.5px 5px, transparent 5px 7px, #F5821F 7px 8.5px, transparent 8.5px 10.5px, #E03A3E 10.5px 12px, transparent 12px 14px, #963D97 14px 15.5px, transparent 15.5px 17.5px, #009DDC 17.5px 19px)"></div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; margin-right: 6px; border: 1.5px solid #009DDC; border-radius: 2px; background: #2B5672; display: flex; align-items: center; justify-content: center"><span style="width: 7px; height: 7px; background: #009DDC"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #61BB46; border-radius: 2px; background: #456052; display: flex"><span style="width: 7px; height: 7px; box-sizing: border-box; border-right: 1.5px solid #61BB46; border-bottom: 1.5px solid #61BB46"></span></button>
+</div>
+<div aria-hidden="true" style="width: 210px; height: 56px; box-sizing: border-box; padding-left: 16px; border-radius: 8px; background: #383848; display: flex; align-items: center">
+<div style="display: flex; gap: 6px; transform: scale(2.5); transform-origin: left center"><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #E03A3E; border-radius: 2px; background: #6A3945"></button><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #009DDC; border-radius: 2px; background: #2B5672; display: flex; align-items: center; justify-content: center"><span style="width: 7px; height: 7px; background: #009DDC"></span></button><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #61BB46; border-radius: 2px; background: #456052; display: flex"><span style="width: 7px; height: 7px; box-sizing: border-box; border-right: 1.5px solid #61BB46; border-bottom: 1.5px solid #61BB46"></span></button></div>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 13px; font-weight: 600">Soft <span style="font-weight: 400; color: #A8A8B8">today's boxes, rounder</span></div>
+<div style="display: flex; gap: 24px; align-items: center">
+<div style="flex: 1; height: 30px; border-radius: 8px 8px 0 0; background: #2C2C38; display: flex; align-items: center; gap: 6px; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #E03A3E; border-radius: 4px; background: #5A2F3A"></button>
+<div style="flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: #FFFFFF">Sound</div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #009DDC; border-radius: 4px; background: #214A63; display: flex; align-items: center; justify-content: center"><span style="width: 6px; height: 6px; border-radius: 1.5px; background: #009DDC"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #61BB46; border-radius: 4px; background: #3B5244; display: flex"><span style="width: 7px; height: 7px; box-sizing: border-box; border-right: 1.5px solid #61BB46; border-bottom: 1.5px solid #61BB46; border-radius: 0 0 2px 0"></span></button>
+</div>
+<div aria-hidden="true" style="width: 210px; height: 56px; box-sizing: border-box; padding-left: 16px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center">
+<div style="display: flex; gap: 6px; transform: scale(2.5); transform-origin: left center"><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #E03A3E; border-radius: 4px; background: #5A2F3A"></button><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #009DDC; border-radius: 4px; background: #214A63; display: flex; align-items: center; justify-content: center"><span style="width: 6px; height: 6px; border-radius: 1.5px; background: #009DDC"></span></button><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 1.5px solid #61BB46; border-radius: 4px; background: #3B5244; display: flex"><span style="width: 7px; height: 7px; box-sizing: border-box; border-right: 1.5px solid #61BB46; border-bottom: 1.5px solid #61BB46; border-radius: 0 0 2px 0"></span></button></div>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 13px; font-weight: 600">Keys <span style="font-weight: 400; color: #A8A8B8">little keycaps, the symbol carries the colour</span></div>
+<div style="display: flex; gap: 24px; align-items: center">
+<div style="flex: 1; height: 30px; border-radius: 8px 8px 0 0; background: #2C2C38; display: flex; align-items: center; gap: 6px; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid #FF6B6E; border-radius: 1.5px"></span></button>
+<div style="flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: #FFFFFF">Sound</div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 1.5px; background: #35B8F0"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid #7FD466; border-radius: 1.5px; display: flex"><span style="width: 4.5px; height: 4.5px; box-sizing: border-box; border-right: 1.5px solid #7FD466; border-bottom: 1.5px solid #7FD466"></span></span></button>
+</div>
+<div aria-hidden="true" style="width: 210px; height: 56px; box-sizing: border-box; padding-left: 16px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center">
+<div style="display: flex; gap: 6px; transform: scale(2.5); transform-origin: left center"><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; box-sizing: border-box; border: 1.5px solid #FF6B6E; border-radius: 1.5px"></span></button><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 1.5px; background: #35B8F0"></span></button><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; width: 20px; margin-bottom: 2px; border: 0; border-radius: 4px; background: #4A4A5E; box-shadow: 0 2px 0 #14141A; display: flex; align-items: center; justify-content: center"><span style="width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid #7FD466; border-radius: 1.5px; display: flex"><span style="width: 4.5px; height: 4.5px; box-sizing: border-box; border-right: 1.5px solid #7FD466; border-bottom: 1.5px solid #7FD466"></span></span></button></div>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 13px; font-weight: 600">Bare <span style="font-weight: 400; color: #A8A8B8">no box round them, the symbol is the button</span></div>
+<div style="display: flex; gap: 24px; align-items: center">
+<div style="flex: 1; height: 30px; border-radius: 8px 8px 0 0; background: #2C2C38; display: flex; align-items: center; gap: 6px; padding: 0 12px">
+<button aria-label="Close" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; box-sizing: border-box; border: 2px solid #F0595D; border-radius: 3px"></span></button>
+<div style="flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: #FFFFFF">Sound</div>
+<button aria-label="Full screen" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; border-radius: 3px; background: #009DDC"></span></button>
+<button aria-label="Zoom" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; box-sizing: border-box; border: 2px solid #61BB46; border-radius: 3px; display: flex"><span style="width: 4px; height: 4px; background: #61BB46"></span></span></button>
+</div>
+<div aria-hidden="true" style="width: 210px; height: 56px; box-sizing: border-box; padding-left: 16px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center">
+<div style="display: flex; gap: 6px; transform: scale(2.5); transform-origin: left center"><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; box-sizing: border-box; border: 2px solid #F0595D; border-radius: 3px"></span></button><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; border-radius: 3px; background: #009DDC"></span></button><button tabindex="-1" style="width: 14px; height: 14px; box-sizing: border-box; padding: 0; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; box-sizing: border-box; border: 2px solid #61BB46; border-radius: 3px; display: flex"><span style="width: 4px; height: 4px; background: #61BB46"></span></span></button></div>
+</div>
+</div>
+</div>
+</div>
+</div></section>
+<section><h2>H · Pointers and the wait watch</h2><div class="board">
+<div style="width: 760px; height: 700px; box-sizing: border-box; padding: 36px; background: #101016; display: flex; flex-direction: column; gap: 14px; font-family: 'Space Grotesk', sans-serif; color: #E6E6EE">
+
+<div style="display: flex; gap: 14px; align-items: center; font-size: 12px; font-weight: 500; color: #A8A8B8">
+<div style="width: 190px"></div>
+<div style="width: 84px; text-align: center">Arrow</div>
+<div style="width: 84px; text-align: center">Text</div>
+<div style="width: 84px; text-align: center">Hand</div>
+<div style="width: 84px; text-align: center">Wait</div>
+</div>
+
+<div style="display: flex; gap: 14px; align-items: center">
+<div style="width: 190px"><div style="font-size: 14px; font-weight: 600">Retro</div><div style="font-size: 12px; color: #A8A8B8">Black with a white edge, sharp corners</div></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Retro arrow" width="72" height="72" viewBox="0 0 24 24"><path d="M5 2V19.5L9.5 15.5L12.5 22.5L15.5 21.2L12.6 14.5H18.5Z" fill="#000000" stroke="#FFFFFF" stroke-width="1.5"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Retro text beam" width="72" height="72" viewBox="0 0 24 24" fill="none"><path d="M8 3.5H11L12 4.5L13 3.5H16M12 4.5V19.5M8 20.5H11L12 19.5L13 20.5H16" stroke="#FFFFFF" stroke-width="4"/><path d="M8 3.5H11L12 4.5L13 3.5H16M12 4.5V19.5M8 20.5H11L12 19.5L13 20.5H16" stroke="#000000" stroke-width="1.5"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Retro pointing hand" width="72" height="72" viewBox="0 0 24 24"><path d="M9 2.5H12.5V9.5H15V10.5H17.5V11.5H20V18L17.5 21.5H11L5 14.5V12.5H7.5L9 14.5Z" fill="#000000" stroke="#FFFFFF" stroke-width="1.5"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Retro wait watch" width="72" height="72" viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="22" fill="#000000" stroke="#FFFFFF" stroke-width="1"/><rect x="19" y="10.5" width="2.5" height="3" fill="#000000" stroke="#FFFFFF" stroke-width="1"/><rect x="5" y="5" width="14" height="14" fill="#FFFFFF" stroke="#000000" stroke-width="1.5"/><path d="M12 8V12H15" fill="none" stroke="#000000" stroke-width="1.5"/></svg></div>
+</div>
+
+<div style="display: flex; gap: 14px; align-items: center">
+<div style="width: 190px"><div style="font-size: 14px; font-weight: 600">Soft</div><div style="font-size: 12px; color: #A8A8B8">Pale, rounded, the watch is one of the boxes</div></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Soft arrow" width="72" height="72" viewBox="0 0 24 24"><path d="M5 2V19.5L9.5 15.5L12.5 22.5L15.5 21.2L12.6 14.5H18.5Z" fill="#F2F2F6" stroke="#009DDC" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Soft text beam" width="72" height="72" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.5H10.5Q12 3.5 12 5Q12 3.5 13.5 3.5H16M12 5V19M8 20.5H10.5Q12 20.5 12 19Q12 20.5 13.5 20.5H16" stroke="#009DDC" stroke-width="4.5"/><path d="M8 3.5H10.5Q12 3.5 12 5Q12 3.5 13.5 3.5H16M12 5V19M8 20.5H10.5Q12 20.5 12 19Q12 20.5 13.5 20.5H16" stroke="#F2F2F6" stroke-width="1.75"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Soft pointing hand" width="72" height="72" viewBox="0 0 24 24"><path d="M9.5 4a1.5 1.5 0 0 1 3 0V9.5a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0V17q0 4.5-4.5 4.5H12q-2 0-3.2-1.8L5.3 14.6q-.8-1.3.4-2q1.1-.6 2 .4L9.5 15Z" fill="#F2F2F6" stroke="#009DDC" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Soft wait watch" width="72" height="72" viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="22" rx="1.5" fill="#009DDC"/><rect x="19.5" y="10.5" width="2" height="3" rx="1" fill="#009DDC"/><rect x="5" y="5" width="14" height="14" rx="4" fill="#214A63" stroke="#009DDC" stroke-width="1.5"/><path d="M12 8V12H15" fill="none" stroke="#F2F2F6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+</div>
+
+<div style="display: flex; gap: 14px; align-items: center">
+<div style="width: 190px"><div style="font-size: 14px; font-weight: 600">Keys</div><div style="font-size: 12px; color: #A8A8B8">Chunky, with a grey key edge underneath</div></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Keys arrow" width="72" height="72" viewBox="0 0 24 24" stroke-linejoin="round"><path d="M5 3.5V21L9.5 17L12.5 24L15.5 22.7L12.6 16H18.5Z" fill="#7C7C90" stroke="#7C7C90" stroke-width="1.5"/><path d="M5 1.5V19L9.5 15L12.5 22L15.5 20.7L12.6 14H18.5Z" fill="#E6E8EC" stroke="#E6E8EC" stroke-width="1.5"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Keys text beam" width="72" height="72" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.5H16M12 5.5V21.5M8 21.5H16" stroke="#7C7C90" stroke-width="2.5"/><path d="M8 3.5H16M12 3.5V19.5M8 19.5H16" stroke="#E6E8EC" stroke-width="2.5"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Keys pointing hand" width="72" height="72" viewBox="0 0 24 26"><path d="M9.5 4a1.5 1.5 0 0 1 3 0V9.5a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0V17q0 4.5-4.5 4.5H12q-2 0-3.2-1.8L5.3 14.6q-.8-1.3.4-2q1.1-.6 2 .4L9.5 15Z" transform="translate(0 2)" fill="#7C7C90" stroke="#7C7C90" stroke-width="1.5" stroke-linejoin="round"/><path d="M9.5 4a1.5 1.5 0 0 1 3 0V9.5a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0V17q0 4.5-4.5 4.5H12q-2 0-3.2-1.8L5.3 14.6q-.8-1.3.4-2q1.1-.6 2 .4L9.5 15Z" fill="#E6E8EC" stroke="#E6E8EC" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Keys wait watch" width="72" height="72" viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="22" rx="1.5" fill="#5A5A6E"/><rect x="5" y="7" width="14" height="14" rx="4" fill="#7C7C90"/><rect x="5" y="4.5" width="14" height="14" rx="4" fill="#E6E8EC"/><path d="M12 7.5V11.5H15" fill="none" stroke="#F5821F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+</div>
+
+<div style="display: flex; gap: 14px; align-items: center">
+<div style="width: 190px"><div style="font-size: 14px; font-weight: 600">Bare</div><div style="font-size: 12px; color: #A8A8B8">Slim and light, no strap on the watch</div></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Bare arrow" width="72" height="72" viewBox="0 0 24 24"><path d="M6 3V18L10 14.5L15.5 14.2Z" fill="#FFFFFF" stroke="#101016" stroke-width="1" stroke-linejoin="round"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Bare text beam" width="72" height="72" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><path d="M9.5 4H14.5M12 4V20M9.5 20H14.5" stroke="#101016" stroke-width="3"/><path d="M9.5 4H14.5M12 4V20M9.5 20H14.5" stroke="#FFFFFF" stroke-width="1.25"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Bare pointing hand" width="72" height="72" viewBox="0 0 24 24"><path d="M9.5 4a1.5 1.5 0 0 1 3 0V9.5a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0V17q0 4.5-4.5 4.5H12q-2 0-3.2-1.8L5.3 14.6q-.8-1.3.4-2q1.1-.6 2 .4L9.5 15Z" transform="translate(1.8 1.8) scale(0.85)" fill="#FFFFFF" stroke="#101016" stroke-width="1.2" stroke-linejoin="round"/></svg></div>
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg role="img" aria-label="Bare wait watch" width="72" height="72" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#61BB46" stroke-width="2"/><path d="M12 8.5V12H14.5" fill="none" stroke="#61BB46" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+</div>
+
+<div style="margin-top: 14px; font-size: 14px; font-weight: 600">The wait watch, ticking <span style="font-weight: 400; font-size: 12px; color: #A8A8B8">the hands turn and the colour steps through the rainbow</span></div>
+<div style="display: flex; gap: 14px">
+
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="72" height="72" viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="22" rx="1.5" fill="#61BB46"/><rect x="19.5" y="10.5" width="2" height="3" rx="1" fill="#61BB46"/><rect x="5" y="5" width="14" height="14" rx="4" fill="#3B5244"/><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#61BB46" stroke-width="1.5"/><path d="M12 8V12H15" fill="none" stroke="#F2F2F6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" transform="rotate(0 12 12)"/></svg></div>
+
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="72" height="72" viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="22" rx="1.5" fill="#FDB827"/><rect x="19.5" y="10.5" width="2" height="3" rx="1" fill="#FDB827"/><rect x="5" y="5" width="14" height="14" rx="4" fill="#6A5A30"/><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#FDB827" stroke-width="1.5"/><path d="M12 8V12H15" fill="none" stroke="#F2F2F6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" transform="rotate(60 12 12)"/></svg></div>
+
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="72" height="72" viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="22" rx="1.5" fill="#F5821F"/><rect x="19.5" y="10.5" width="2" height="3" rx="1" fill="#F5821F"/><rect x="5" y="5" width="14" height="14" rx="4" fill="#684A2E"/><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#F5821F" stroke-width="1.5"/><path d="M12 8V12H15" fill="none" stroke="#F2F2F6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" transform="rotate(120 12 12)"/></svg></div>
+
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="72" height="72" viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="22" rx="1.5" fill="#E03A3E"/><rect x="19.5" y="10.5" width="2" height="3" rx="1" fill="#E03A3E"/><rect x="5" y="5" width="14" height="14" rx="4" fill="#5A2F3A"/><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#E03A3E" stroke-width="1.5"/><path d="M12 8V12H15" fill="none" stroke="#F2F2F6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" transform="rotate(180 12 12)"/></svg></div>
+
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="72" height="72" viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="22" rx="1.5" fill="#963D97"/><rect x="19.5" y="10.5" width="2" height="3" rx="1" fill="#963D97"/><rect x="5" y="5" width="14" height="14" rx="4" fill="#4C3052"/><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#963D97" stroke-width="1.5"/><path d="M12 8V12H15" fill="none" stroke="#F2F2F6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" transform="rotate(240 12 12)"/></svg></div>
+
+<div style="width: 84px; height: 84px; border-radius: 8px; background: #2C2C38; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="72" height="72" viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="22" rx="1.5" fill="#009DDC"/><rect x="19.5" y="10.5" width="2" height="3" rx="1" fill="#009DDC"/><rect x="5" y="5" width="14" height="14" rx="4" fill="#214A63"/><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#009DDC" stroke-width="1.5"/><path d="M12 8V12H15" fill="none" stroke="#F2F2F6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" transform="rotate(300 12 12)"/></svg></div>
+
+</div>
+
+</div>
+</div></section>
+</body></html>

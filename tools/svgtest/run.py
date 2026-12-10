@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for Ink's SVG gradients: each SVG is drawn by svgpng (GS/OS's own
+"""Tests for Ink's SVG gradients, and for stretched pictures: each SVG is drawn by svgpng (GS/OS's own
 Ink, built for this machine), then colours are measured at points where
 the SVG standard says what they must be.
 
@@ -94,6 +94,27 @@ TESTS = {
         'too many stops'),
 }
 
+# Stretched pictures (ink_draw_picture_stretched): name: (svg, svgpng's
+# size and edges, [(x, y, expected rgb)]).
+BLACK, WHITE = (0, 0, 0), (255, 255, 255)
+BAR = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 28">'
+       '<path d="M0 8A8 8 0 0 1 8 0H16A8 8 0 0 1 24 8V28H0Z"/></svg>')
+CROSS = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">'
+         '<path d="M0 10H20M10 0V20" stroke="#000" stroke-width="2" fill="none"/></svg>')
+STRETCH = {
+    'a bar: round corners keep their size': (BAR, ['-w', '200', '-h', '28', '-e', '8,0,8,0'],
+        [(100, 1, BLACK), (2, 3, BLACK), (0, 0, WHITE), (197, 3, BLACK), (199, 0, WHITE), (5, 27, BLACK)]),
+    'lines keep their width': (CROSS, ['-w', '200', '-h', '100', '-e', '0,0,0,0'],
+        [(150, 47, WHITE), (150, 49, BLACK), (150, 50, BLACK), (150, 52, WHITE),
+         (99, 20, BLACK), (100, 20, BLACK), (97, 20, WHITE), (102, 20, WHITE)]),
+    'a box too small for the edges': (BAR, ['-w', '8', '-h', '28', '-e', '8,0,8,0'],
+        [(4, 27, BLACK), (0, 0, WHITE)]),
+    'a gradient in the middle': ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 10">'
+        f'<defs><linearGradient id="g">{BW}</linearGradient></defs>'
+        '<rect x="10" width="10" height="10" fill="url(#g)"/></svg>', ['-w', '200', '-h', '10', '-e', '10,0,10,0'],
+        [(10, 5, grey(0.5 / 180)), (100, 5, grey(90.5 / 180)), (189, 5, grey(179.5 / 180)), (5, 5, WHITE)]),
+}
+
 def main():
     prog = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else tempfile.mkdtemp()
@@ -119,6 +140,22 @@ def main():
                 print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
                 failed += 1
     print(f'{len(TESTS)} gradient tests: ' + ('ok' if not failed else f'{failed} FAILED'))
-    return 1 if failed else 0
+    stretch_failed = 0
+    for i, (name, (text, args, want)) in enumerate(STRETCH.items()):
+        src, png = f'{out}/s{i:02d}.svg', f'{out}/s{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog] + args + [src, png], capture_output=True, text=True)
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            stretch_failed += 1
+            continue
+        px = read_png(png)
+        for x, y, rgb in want:
+            got = px(x, y)
+            if max(abs(a - b) for a, b in zip(got, rgb)) > 2:
+                print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
+                stretch_failed += 1
+    print(f'{len(STRETCH)} stretch tests: ' + ('ok' if not stretch_failed else f'{stretch_failed} FAILED'))
+    return 1 if failed or stretch_failed else 0
 
 sys.exit(main())

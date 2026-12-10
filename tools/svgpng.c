@@ -1,11 +1,13 @@
 /* svgpng: draw SVG files with GS/OS's own Ink, on Linux or a Mac, and
  * save them as PNG. For testing Ink's SVG reader and for previewing art.
  *
- *     svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] file.svg out.png
+ *     svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] file.svg out.png
  *
  * The picture is fitted into WIDTH by HEIGHT (default: its own size, at
  * 1 dot a unit) as GS/OS fits it, over a background colour (default
- * white). A file GS/OS refuses prints the reason and exits 1.
+ * white). A file GS/OS refuses prints the reason and exits 1. With -e,
+ * it's stretched to fill WIDTH by HEIGHT instead, its edges L, T, R and
+ * B units in keeping their size (ink_draw_picture_stretched).
  *
  * Built from userland/ink/ink.c and svg.c with the real headers; only the
  * file calls GS/OS would make are stood in for, below. */
@@ -53,15 +55,26 @@ int main(int argc, char **argv)
 {
     int w = 0, h = 0;
     unsigned bg = 0xffffff;
+    float edge[4] = { 0 };
+    bool stretch = false;
     int i = 1;
     for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
         if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-b")) bg = (unsigned)strtoul(argv[i + 1], NULL, 16);
+        else if (!strcmp(argv[i], "-e")) {
+            char *e = argv[i + 1];
+            for (int k = 0; k < 4; k++) {
+                edge[k] = strtof(e, &e);
+                if (*e == ',')
+                    e++;
+            }
+            stretch = true;
+        }
         else break;
     }
     if (argc - i != 2) {
-        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] file.svg out.png\n");
+        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] file.svg out.png\n");
         return 2;
     }
     FILE *f = fopen(argv[i], "rb");
@@ -87,7 +100,10 @@ int main(int argc, char **argv)
     ink_canvas c;
     ink_canvas_init(&c, px, w, h, w, 1);
     ink_fill(&c, INK_HEX(bg));
-    ink_draw_picture(&c, pic, 0, 0, (float)w, (float)h, 1);
+    if (stretch)
+        ink_draw_picture_stretched(&c, pic, 0, 0, (float)w, (float)h, edge[0], edge[1], edge[2], edge[3], 1);
+    else
+        ink_draw_picture(&c, pic, 0, 0, (float)w, (float)h, 1);
     ink_dispose_picture(pic);
 
     size_t row = (size_t)w * 3 + 1;

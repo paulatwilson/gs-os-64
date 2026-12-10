@@ -47,7 +47,7 @@ So speed isn't a reason to say no. Either way works.
 ## Things to know
 
 - **Strips must sit on whole dots.** Laid at a part-dot position, the joins showed as faint lines. The test rounds them.
-- **Ink can't stretch a picture out of shape.** It always keeps the picture's shape. So a bar has to be built from strips laid end to end. `preserveAspectRatio="none"` is quietly ignored.
+- **Ink couldn't stretch a picture out of shape** when this was measured, so the test built the bar from strips. It can now (below). `preserveAspectRatio="none"` in a file is still ignored.
 - **Text size multiplies the cache.** The cache is per scale. The 1.25 and 1.5 text sizes would each need their own set too.
 - **Not the real setting.** This ran in the Linux VM on the Mac, drawing into memory. Inside GS/OS, frames go through the GPU (`wsgpu_chrome`). The gap between the three should hold, but the real numbers will differ.
 - **Only Retro was tried.** Soft, Keys and Bare use the same kinds of shapes, so they should cost about the same.
@@ -65,7 +65,6 @@ Things a theme author would likely reach for. Each is refused with a reason, unl
 - **`rgba()`, `hsl()` and `currentColor`.** Only `#rgb`, `#rrggbb`, `rgb()` and a few colour names work.
 - **Images inside the SVG** (such as a PNG).
 - **The even-odd fill rule.**
-- **Stretching out of shape** (see above; ignored, not refused).
 - **See-through groups** are close but not exact: where shapes overlap, it shows a little darker.
 
 It can do gradients, see-through colours, strokes with caps and joins, clips and transforms.
@@ -80,10 +79,58 @@ tools/themespeed/run.sh
 
 Pictures of all three go in `build/themespeed/shots`. The harness is in `tools/themespeed/`.
 
-## Open questions for Paul
+Inside GS/OS, on the Mac with the 3D QEMU: `tools/themespeed/gpu.sh`. It uses a throwaway disk and doesn't touch `hard-disk.img`. Results go in `build/themespeed/gpu-results.txt`.
 
-1. Draw themes live from SVG, or cache them as dots?
-2. Should Ink learn to stretch a picture out of shape, so a bar can be one piece?
-3. Should Ink's SVG reader grow to take any of the missing parts? `<style>`, `<use>` and `rgba()` would help files from drawing programs most.
-4. Should titles, the window glow and shadows stay in code, outside the theme?
-5. Worth running the same test inside GS/OS, on the GPU, before deciding?
+## Inside GS/OS, on the GPU (10 Dec 2026)
+
+Run on Paul's Mac, in the 3D QEMU, with `tools/themespeed/gpu.sh`. All four title bars this time. Code exists for Retro only.
+
+GS/OS's clock counts whole milliseconds. So each time is for 100 title bars in one frame, shown here per bar. Each could be out by about 10 µs.
+
+The CPU's time to list one title bar for the GPU:
+
+| | 1x, new width | 1x, kept | 2x, new width | 2x, kept |
+|---|---|---|---|---|
+| Retro, code | 40 µs | 20 µs | 40 µs | 20 µs |
+| Retro, SVG | 170 µs | 50 µs | 180 µs | 50 µs |
+| Retro, cached | under 10 µs | under 10 µs | under 10 µs | under 10 µs |
+| Soft, SVG | 40 µs | 20 µs | 60 µs | 20 µs |
+| Keys, SVG | 40 µs | 20 µs | 50 µs | 20 µs |
+| Bare, SVG | 30 µs | 30 µs | 30 µs | 10 µs |
+| Soft, Keys, Bare, cached | under 10 µs | under 10 µs | under 10 µs | under 10 µs |
+
+"Kept" means the GPU still has the shapes from last time, so Ink skips them.
+
+**A live resize:** 100 frames took 1.09 to 1.2 seconds, every style, every way. That's about 11 ms a frame. It's QEMU's wait for the GPU to finish (`docs/gpu-handover.md`, step 7), not the drawing. So on screen, no one would see a difference between the three ways.
+
+**Once at start-up:**
+- Reading all four styles (52 pieces): 675 µs, about 256 KB.
+- Making the cached pieces for all four: about 3 ms per scale. They take 44 KB at 1x and 176 KB at 2x.
+
+**Do they match?** Mostly. Retro at 640 wide differed from the code in 25 to 53 dots out of about 18,000 to 72,000. Most likely these are on the edges of the stripes, where the SVG ways round positions to whole dots. That's a guess: the GPU run saved no pictures to look at.
+
+**Verdict:** dots once (Paul's choice) is also the cheapest on the GPU. The CPU's work almost vanishes. Live SVG costs up to four times the code for Retro, because of its many strips. Either way, the GPU wait sets the pace, not the theme.
+
+## Paul's decisions (10 Dec 2026)
+
+1. Themes are turned into dots once, then copied. Not drawn live.
+2. Ink learns to stretch a picture. Corners keep their size; only the middle stretches. Done 10 Dec 2026: `ink_draw_picture_stretched` (below).
+3. Ink's SVG reader learns `<text>`, using our own fonts.
+4. For `<style>`, `<use>`, `rgba()` and the like: take PlutoSVG's file reader (C, MIT licence) and hand its shapes to Ink. Use resvg's test files to check what still breaks.
+5. Themes can change the title, the glow and the shadow too. So Ink needs blur, for soft shadows and glows.
+6. Run this speed test again inside GS/OS, on the GPU, before building. Done: see above.
+
+## Stretching, built (10 Dec 2026)
+
+`ink_draw_picture_stretched(c, pic, x, y, w, h, left, top, right, bottom, opacity)` in `userland/ink/svg.c`.
+
+- It fills the box exactly. One unit of the picture is one point.
+- The edges (`left`, `top`, `right`, `bottom` units in) keep their size. Only the middle stretches.
+- So round corners stay round, and lines keep their width everywhere.
+- If the box is too small for the edges, they shrink until they fit.
+- A gradient stretches as the part of the picture its shape's middle is in.
+
+Tested:
+- 4 new tests in `tools/svgtest/run.py` (`svgpng -e L,T,R,B`): a bar's round corners, lines keeping their width, a box too small, a gradient in the middle. All pass, as do the 23 gradient tests, under the address and undefined-behaviour checkers.
+- All 430 SVGs in the source tree that GS/OS can draw (game art, icons, desktop pictures, designs) come out exactly the same as before, dot for dot. `ink_draw_picture` itself didn't change how it draws.
+- It builds for GS/OS with no warnings. Not yet run inside GS/OS: nothing calls it yet.
