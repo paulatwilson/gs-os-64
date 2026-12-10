@@ -653,18 +653,21 @@ static void build_apps(void)
     apps_list = add(p, tb_new_list(win, 3, PANEL_COL, 6, PANEL_COLS, NULL, widths));
     apps_status = label(p, 9, "", 0);
     static const int run_widths[] = { 14, 0 };
-    runs_list = add(p, tb_new_list(win, 10, PANEL_COL, 3, 22, NULL, run_widths));
+    /* Buttons spill 2 points above and below their row (Keycap's 20-point
+     * keys), so each has an empty row between it and the next (Paul,
+     * 10 Dec 2026). */
+    runs_list = add(p, tb_new_list(win, 10, PANEL_COL, 5, 22, NULL, run_widths));
     remove_button = add(p, tb_new_button(win, 10, PANEL_COL + 24, "Remove", 0));
-    open_button = add(p, tb_new_button(win, 11, PANEL_COL + 24, "Anyone Can Run It", 0));
-    owner_button = add(p, tb_new_button(win, 12, PANEL_COL + 24, "Owner Only", 0));
-    label(p, 13, "Person", 0);
-    people_dropdown = add(p, tb_new_dropdown(win, 13, PANEL_COL + 8, 14, ""));
-    add_person_button = add(p, tb_new_button(win, 13, PANEL_COL + 24, "Add", 0));
-    label(p, 14, "Group", 0);
-    groups_dropdown = add(p, tb_new_dropdown(win, 14, PANEL_COL + 8, 14, ""));
-    add_group_button = add(p, tb_new_button(win, 14, PANEL_COL + 24, "Add", 0));
-    rights_label = label(p, 15, "", 0);
-    apps_note = label(p, 16, "", TB_GREY);
+    open_button = add(p, tb_new_button(win, 12, PANEL_COL + 24, "Anyone Can Run It", 0));
+    owner_button = add(p, tb_new_button(win, 14, PANEL_COL + 24, "Owner Only", 0));
+    label(p, 16, "Person", 0);
+    people_dropdown = add(p, tb_new_dropdown(win, 16, PANEL_COL + 8, 14, ""));
+    add_person_button = add(p, tb_new_button(win, 16, PANEL_COL + 24, "Add", 0));
+    label(p, 18, "Group", 0);
+    groups_dropdown = add(p, tb_new_dropdown(win, 18, PANEL_COL + 8, 14, ""));
+    add_group_button = add(p, tb_new_button(win, 18, PANEL_COL + 24, "Add", 0));
+    rights_label = label(p, 20, "", 0);
+    apps_note = label(p, 21, "", TB_GREY);
     list_apps();
     panel_first[p] = apps_list;
 }

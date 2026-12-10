@@ -612,6 +612,15 @@ static bool theme_button(float x, float y, float w, float h, const char *name, i
     if (k < 0)
         return false;
     float opacity = faded ? 0.45f : 1;
+    /* A piece taller than its row spills evenly above and below it, its
+     * words still on the row's middle (Keycap's 20-point keys; Paul,
+     * 10 Dec 2026). */
+    float pw, ph;
+    ink_piece_size(theme, k, &pw, &ph);
+    if (ph > h) {
+        y -= (ph - h) / 2;
+        h = ph;
+    }
     ink_draw_piece(cv, theme, k, x, y, w, h, opacity);
     if ((state & TBP_LIT) && !greyed) {
         bool f2;
