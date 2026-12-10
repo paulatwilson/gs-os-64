@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1600px; height: 1320px; box-sizing: border-box; padding: 48px; background: #070B16; font-family: Inter, sans-serif; color: #EAF1FF; display: flex; flex-direction: column; gap: 24px">
+<div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #4DF3FF">Game screen v1 · at home</div>
+<h1 style="margin: 4px 0 0; font-family: 'Space Grotesk', sans-serif; font-size: 52px; font-weight: 700; line-height: 1.1">What you see while playing</h1>
+</div>
+<div style="position: relative; width: 1504px; height: 760px; border-radius: 20px; overflow: hidden; border: 1px solid #1E2B4F; flex: none">
+<svg width="1504" height="760" viewBox="0 0 1504 760" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="He stands in the Core Room, with his bed, window, terminal and power cell" style="position: absolute; inset: 0">
+<defs>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0 H0 V40" stroke="#121C3A" stroke-width="1"/></pattern>
+<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<g id="him" stroke="#4DF3FF" stroke-width="4">
+<rect x="66" y="210" width="32" height="16" rx="8" fill="#0A1022"/><rect x="102" y="210" width="32" height="16" rx="8" fill="#0A1022"/>
+<path d="M72 124 q28 -12 56 0 l-8 62 q-20 10 -40 0 z" fill="#0A1022"/>
+<circle cx="100" cy="152" r="8" fill="#FFC857" stroke="none"/>
+<path d="M72 120 q28 14 56 0" stroke="#FF4FD8" stroke-width="7"/><path d="M128 120 q22 10 26 36" stroke="#FF4FD8" stroke-width="5"/>
+<circle cx="52" cy="162" r="11" fill="#0A1022"/><circle cx="150" cy="140" r="11" fill="#0A1022"/>
+<rect x="50" y="28" width="100" height="84" rx="30" fill="#0A1022"/>
+<path d="M100 28 q6 -22 26 -20" stroke-width="3"/><circle cx="126" cy="8" r="6" fill="#9BFF6A" stroke="none"/>
+<path d="M76 72 q7 -14 14 0 M110 72 q7 -14 14 0"/><path d="M92 84 q8 8 16 0" stroke-width="3"/>
+</g>
+</defs>
+<rect width="1504" height="760" fill="#080D1C"/><rect width="1504" height="760" fill="url(#grid)"/>
+<rect x="-160" y="110" width="398" height="510" rx="26" stroke="#2E4270" stroke-width="3" stroke-dasharray="12 12"/>
+<rect x="1266" y="110" width="398" height="510" rx="26" stroke="#2E4270" stroke-width="3" stroke-dasharray="12 12"/>
+<rect x="252" y="-420" width="1000" height="516" rx="26" stroke="#9BFF6A" stroke-opacity="0.5" stroke-width="3" stroke-dasharray="12 12"/>
+<g filter="url(#glow)">
+<rect x="252" y="110" width="1000" height="510" rx="26" fill="#0C1530" stroke="#4DF3FF" stroke-width="4"/>
+<path d="M276 590 H1228" stroke="#4DF3FF" stroke-width="5"/>
+<path d="M752 112 V186" stroke="#6F86BF" stroke-width="3"/><circle cx="752" cy="200" r="14" fill="#FFC857"/>
+<rect x="330" y="190" width="180" height="120" rx="60" stroke="#6F86BF" stroke-width="4"/><path d="M366 268 l30 -34 l26 20 l36 -40" stroke="#4DF3FF" stroke-width="4"/>
+<rect x="300" y="538" width="270" height="44" rx="22" fill="#0A1022" stroke="#B58CFF" stroke-width="5"/><path d="M312 538 q8 -46 54 -46 q44 0 48 46" fill="#0A1022" stroke="#B58CFF" stroke-width="5"/>
+<path d="M880 590 v-92 h170 v92 M866 498 h198" stroke="#4DF3FF" stroke-width="5"/>
+<rect x="902" y="376" width="126" height="92" rx="12" fill="#06202A" stroke="#9BFF6A" stroke-width="4"/><path d="M920 400 h50 M920 420 h80 M934 440 h44 M965 468 v30" stroke="#9BFF6A" stroke-width="4"/>
+<rect x="1096" y="372" width="118" height="212" rx="22" fill="#0A1022" stroke="#FFC857" stroke-width="5"/>
+<path d="M1120 552 h70 M1120 520 h70 M1120 488 h70 M1120 456 h70" stroke="#FFC857" stroke-width="12"/><path d="M1120 424 h70" stroke="#FFC857" stroke-width="12" opacity="0.3"/>
+<use href="#him" transform="translate(600 307) scale(1.25)"/>
+</g>
+</svg>
+<div style="position: absolute; background: rgba(13, 20, 41, 0.92); border: 1px solid #2A3A66; border-radius: 16px; left: 24px; top: 24px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 64px; font-size: 15px; font-weight: 600; color: #EAF1FF">Energy</div>
+<div style="width: 150px; height: 12px; border-radius: 6px; background: #1A2548; overflow: hidden"><div style="width: 80%; height: 100%; border-radius: 6px; background: #FFC857; box-shadow: 0 0 10px #FFC857"></div></div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #C9D6F2">80%</div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 64px; font-size: 15px; font-weight: 600; color: #EAF1FF">Food</div>
+<div style="width: 150px; height: 12px; border-radius: 6px; background: #1A2548; overflow: hidden"><div style="width: 45%; height: 100%; border-radius: 6px; background: #9BFF6A; box-shadow: 0 0 10px #9BFF6A"></div></div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #C9D6F2">45%</div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 64px; font-size: 15px; font-weight: 600; color: #EAF1FF">Fun</div>
+<div style="width: 150px; height: 12px; border-radius: 6px; background: #1A2548; overflow: hidden"><div style="width: 60%; height: 100%; border-radius: 6px; background: #FF4FD8; box-shadow: 0 0 10px #FF4FD8"></div></div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #C9D6F2">60%</div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 64px; font-size: 15px; font-weight: 600; color: #EAF1FF">Tidy</div>
+<div style="width: 150px; height: 12px; border-radius: 6px; background: #1A2548; overflow: hidden"><div style="width: 90%; height: 100%; border-radius: 6px; background: #4DF3FF; box-shadow: 0 0 10px #4DF3FF"></div></div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #C9D6F2">90%</div>
+</div>
+</div>
+<div style="position: absolute; background: rgba(13, 20, 41, 0.92); border: 1px solid #2A3A66; border-radius: 16px; right: 24px; top: 24px; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; width: 190px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Day 3 · 14:20</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #FFC857">128 bits</div>
+<div style="font-size: 13px; color: #9FB2D9">Map: Core Room</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px"><div style="height: 26px; border-radius: 6px; border: 1.5px dashed #3A4F85; background: transparent"></div><div style="height: 26px; border-radius: 6px; border: 1.5px dashed #9BFF6A; background: transparent"></div><div style="height: 26px; border-radius: 6px; border: 1.5px dashed #3A4F85; background: transparent"></div><div style="height: 26px; border-radius: 6px; border: 1.5px dashed #3A4F85; background: transparent"></div><div style="height: 26px; border-radius: 6px; border: 1.5px solid #4DF3FF; background: #12406A"></div><div style="height: 26px; border-radius: 6px; border: 1.5px dashed #3A4F85; background: transparent"></div></div>
+</div>
+<div style="position: absolute; left: 800px; top: 236px; max-width: 300px; padding: 14px 18px; border-radius: 18px 18px 18px 4px; background: #0D1429; border: 1.5px solid #4DF3FF; box-shadow: 0 0 18px rgba(77, 243, 255, 0.35); font-size: 18px; line-height: 1.4">Hello! I fixed a bug today. Can we play a song?</div>
+<div style="position: absolute; background: rgba(13, 20, 41, 0.92); border: 1px solid #2A3A66; border-radius: 16px; left: 24px; right: 24px; bottom: 24px; padding: 14px 16px; display: flex; align-items: center; gap: 12px">
+<label for="say" style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; flex: none">Talk to him</label>
+<input id="say" type="text" value="please play a song" style="flex: 1; min-width: 0; min-height: 48px; box-sizing: border-box; padding: 0 16px; border-radius: 12px; border: 1.5px solid #3A4F85; background: #060A14; color: #9BFF6A; font-family: 'JetBrains Mono', monospace; font-size: 17px">
+<button type="button" style="min-height: 48px; padding: 0 20px; border-radius: 12px; border: 1.5px solid #4DF3FF; background: #0A1022; color: #EAF1FF; font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; cursor: pointer">Feed</button>
+<button type="button" style="min-height: 48px; padding: 0 20px; border-radius: 12px; border: 1.5px solid #4DF3FF; background: #0A1022; color: #EAF1FF; font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; cursor: pointer">Play</button>
+<button type="button" style="min-height: 48px; padding: 0 20px; border-radius: 12px; border: 1.5px solid #4DF3FF; background: #0A1022; color: #EAF1FF; font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; cursor: pointer">Tidy</button>
+<button type="button" style="min-height: 48px; padding: 0 20px; border-radius: 12px; border: 1.5px solid #4DF3FF; background: #0A1022; color: #EAF1FF; font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; cursor: pointer">Build</button>
+<button type="button" style="min-height: 48px; padding: 0 20px; border-radius: 12px; border: 1.5px solid #4DF3FF; background: #0A1022; color: #EAF1FF; font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; cursor: pointer; border-color: #FF4FD8">Quests</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px">
+<div style="background: #0D1429; border: 1px solid #1E2B4F; border-radius: 16px; padding: 20px"><h2 style="margin: 0 0 6px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: #EAF1FF">His needs</h2><p style="margin: 0; font-size: 16px; line-height: 1.5; color: #C9D6F2">Four bars, top left: Energy, Food, Fun and Tidy. He also shows them himself, in his chest light and his mood.</p></div>
+<div style="background: #0D1429; border: 1px solid #1E2B4F; border-radius: 16px; padding: 20px"><h2 style="margin: 0 0 6px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: #EAF1FF">Talk by typing</h2><p style="margin: 0; font-size: 16px; line-height: 1.5; color: #C9D6F2">Type plain words, like the original game: "please play a song". He answers in speech bubbles, and may say no.</p></div>
+<div style="background: #0D1429; border: 1px solid #1E2B4F; border-radius: 16px; padding: 20px"><h2 style="margin: 0 0 6px; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: #EAF1FF">Quick buttons</h2><p style="margin: 0; font-size: 16px; line-height: 1.5; color: #C9D6F2">The buttons do the common jobs without typing. Build grows the house. Quests sends him out to the Network.</p></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":1320}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Character sheet</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+body{margin:0}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+.bob{animation:bob 2.6s ease-in-out infinite}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+.blink{animation:blink 4s infinite;transform-origin:100px 68px}
+</style>
+</helmet>
+<div style="width: 1600px; height: 1260px; box-sizing: border-box; padding: 48px; background: #070B16; font-family: Inter, sans-serif; color: #EAF1FF; display: flex; flex-direction: column; gap: 24px">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+<defs>
+<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<g id="p-head"><rect x="-50" y="-42" width="100" height="84" rx="30" fill="#0A1022" stroke="currentColor" stroke-width="4"/><rect x="-38" y="-27" width="76" height="52" rx="18" fill="#05202E" stroke="currentColor" stroke-width="2" stroke-opacity="0.35"/></g>
+<g id="p-ant"><path d="M0 -42 q6 -22 26 -20" fill="none" stroke="currentColor" stroke-width="3"/></g>
+<g id="p-body"><path d="M-28 0 q28 -12 56 0 l-8 62 q-20 10 -40 0 z" fill="#0A1022" stroke="currentColor" stroke-width="4"/></g>
+<g id="p-hand"><circle r="11" fill="#0A1022" stroke="currentColor" stroke-width="4"/></g>
+<g id="p-foot"><rect x="-16" y="-8" width="32" height="16" rx="8" fill="#0A1022" stroke="currentColor" stroke-width="4"/></g>
+</defs>
+</svg>
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 24px">
+<div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #4DF3FF">Character sheet v1 · Neon glow · working title</div>
+<h1 style="margin: 4px 0 0; font-family: 'Space Grotesk', sans-serif; font-size: 52px; font-weight: 700; line-height: 1.1">Little Code Person</h1>
+</div>
+<div style="font-size: 16px; color: #9FB2D9; max-width: 460px; text-align: right">[HIS NAME] is made of light and lives inside the code. Dark shapes, bright edges, soft glow.</div>
+</div>
+<div style="display: grid; grid-template-columns: 7fr 5fr; gap: 24px; flex: 1">
+<div style="background: #0D1429; border: 1px solid #1E2B4F; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: #EAF1FF">Turnaround</h2>
+<div style="display: flex; justify-content: space-around; align-items: center; flex: 1">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="200" height="280" viewBox="0 0 200 280" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Front" filter="url(#glow)">
+<ellipse cx="100" cy="246" rx="54" ry="6" fill="#4DF3FF" opacity="0.22"/><g class="bob">
+<use href="#p-foot" transform="translate(82 218)" style="color: #4DF3FF"/><use href="#p-foot" transform="translate(118 218)" style="color: #4DF3FF"/>
+<use href="#p-body" transform="translate(100 124)" style="color: #4DF3FF"/>
+<circle class="pulse" cx="100" cy="152" r="8" fill="#FFC857"/>
+<path d="M72 120 q28 14 56 0" stroke="#FF4FD8" stroke-width="7"/><path d="M128 120 q22 10 26 36" stroke="#FF4FD8" stroke-width="5"/>
+<use href="#p-hand" transform="translate(52 162)" style="color: #4DF3FF"/><use href="#p-hand" transform="translate(148 162)" style="color: #4DF3FF"/>
+<use href="#p-head" transform="translate(100 70)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(100 70)" style="color: #4DF3FF"/><circle cx="126" cy="8" r="6" fill="#9BFF6A"/>
+<g class="blink" fill="#4DF3FF"><rect x="78" y="58" width="10" height="20" rx="5"/><rect x="112" y="58" width="10" height="20" rx="5"/></g>
+<path d="M92 86 q8 7 16 0" stroke="#4DF3FF" stroke-width="3"/>
+</g>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Front</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="200" height="280" viewBox="0 0 200 280" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Side" filter="url(#glow)">
+<ellipse cx="100" cy="246" rx="54" ry="6" fill="#4DF3FF" opacity="0.22"/><use href="#p-foot" transform="translate(90 218)" style="color: #4DF3FF"/><use href="#p-foot" transform="translate(112 218)" style="color: #4DF3FF"/>
+<path d="M84 120 q-30 6 -46 34" stroke="#FF4FD8" stroke-width="5"/>
+<use href="#p-body" transform="translate(100 124) scale(0.72 1)" style="color: #4DF3FF"/>
+<circle cx="112" cy="152" r="6" fill="#FFC857"/>
+<path d="M80 120 q20 12 42 0" stroke="#FF4FD8" stroke-width="7"/>
+<use href="#p-hand" transform="translate(116 164)" style="color: #4DF3FF"/>
+<use href="#p-head" transform="translate(104 70)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(104 70) scale(-1 1)" style="color: #4DF3FF"/><circle cx="78" cy="8" r="6" fill="#9BFF6A"/>
+<rect x="124" y="58" width="10" height="20" rx="5" fill="#4DF3FF"/>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Side</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="200" height="280" viewBox="0 0 200 280" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Back" filter="url(#glow)">
+<ellipse cx="100" cy="246" rx="54" ry="6" fill="#4DF3FF" opacity="0.22"/><use href="#p-foot" transform="translate(82 218)" style="color: #4DF3FF"/><use href="#p-foot" transform="translate(118 218)" style="color: #4DF3FF"/>
+<use href="#p-body" transform="translate(100 124)" style="color: #4DF3FF"/>
+<use href="#p-hand" transform="translate(52 162)" style="color: #4DF3FF"/><use href="#p-hand" transform="translate(148 162)" style="color: #4DF3FF"/>
+<use href="#p-head" transform="translate(100 70)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(100 70) scale(-1 1)" style="color: #4DF3FF"/><circle cx="74" cy="8" r="6" fill="#9BFF6A"/>
+<rect x="88" y="62" width="24" height="8" rx="4" fill="#4DF3FF" opacity="0.5"/>
+<path d="M72 120 q28 14 56 0" stroke="#FF4FD8" stroke-width="7"/><circle cx="100" cy="128" r="6" fill="#FF4FD8"/>
+<path d="M98 132 q-10 24 -4 44" stroke="#FF4FD8" stroke-width="5"/><path d="M103 132 q12 20 8 36" stroke="#FF4FD8" stroke-width="5"/>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Back</div>
+</div>
+</div>
+</div>
+<div style="background: #0D1429; border: 1px solid #1E2B4F; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: #EAF1FF">Moods</h2>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; flex: 1; align-content: space-around">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="140" height="140" viewBox="-70 -80 140 150" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Happy" filter="url(#glow)">
+<g transform="rotate(0)" opacity="1"><use href="#p-head" transform="translate(0 0)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(0 0)" style="color: #4DF3FF"/><circle cx="26" cy="-62" r="6" fill="#9BFF6A"/>
+<g stroke="#4DF3FF" stroke-width="4" fill="none"><path d="M-24 2 q7 -14 14 0"/><path d="M10 2 q7 -14 14 0"/><path d="M-8 12 q8 8 16 0" stroke-width="3"/></g></g>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Happy</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="140" height="140" viewBox="-70 -80 140 150" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Low power" filter="url(#glow)">
+<g transform="rotate(0)" opacity="0.75"><use href="#p-head" transform="translate(0 0)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(0 0)" style="color: #4DF3FF"/><circle cx="26" cy="-62" r="6" fill="#FFC857"/>
+<g stroke="#4DF3FF" stroke-width="4" fill="none"><path d="M-22 0 h10"/><path d="M12 0 h10"/><path d="M-6 16 h12" stroke-width="3"/><rect x="-16" y="-36" width="32" height="6" rx="3" stroke="none" fill="#FFC857" opacity="0.9"/></g></g>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Low power</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="140" height="140" viewBox="-70 -80 140 150" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Sleepy" filter="url(#glow)">
+<g transform="rotate(6)" opacity="1"><use href="#p-head" transform="translate(0 0)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(0 0)" style="color: #4DF3FF"/><circle cx="26" cy="-62" r="6" fill="#B58CFF"/>
+<g stroke="#4DF3FF" stroke-width="4" fill="none"><path d="M-24 0 q7 6 14 0"/><path d="M10 0 q7 6 14 0"/><text x="34" y="-18" font-family="JetBrains Mono, monospace" font-size="18" stroke="none" fill="#B58CFF">z</text><text x="46" y="-34" font-family="JetBrains Mono, monospace" font-size="13" stroke="none" fill="#B58CFF">z</text></g></g>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Sleepy</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="140" height="140" viewBox="-70 -80 140 150" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Curious" filter="url(#glow)">
+<g transform="rotate(-9)" opacity="1"><use href="#p-head" transform="translate(0 0)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(0 0)" style="color: #4DF3FF"/><circle cx="26" cy="-62" r="6" fill="#FFFFFF"/>
+<g stroke="#4DF3FF" stroke-width="4" fill="none"><rect x="-22" y="-10" width="10" height="18" rx="5" stroke="none" fill="#4DF3FF"/><circle cx="17" cy="-2" r="10"/><circle cx="19" cy="-3" r="3" stroke="none" fill="#4DF3FF"/><path d="M-4 16 q4 -3 8 0" stroke-width="3"/></g></g>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Curious</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="140" height="140" viewBox="-70 -80 140 150" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Sad" filter="url(#glow)">
+<g transform="rotate(0)" opacity="1"><use href="#p-head" transform="translate(0 0)" style="color: #6FA8FF"/><use href="#p-ant" transform="translate(0 0)" style="color: #6FA8FF"/><circle cx="26" cy="-62" r="6" fill="#6FA8FF"/>
+<g stroke="#6FA8FF" stroke-width="4" fill="none"><path d="M-24 -6 l14 6"/><path d="M24 -6 l-14 6"/><path d="M-8 18 q8 -8 16 0" stroke-width="3"/></g></g>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Sad</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="140" height="140" viewBox="-70 -80 140 150" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Glitched" filter="url(#glow)">
+<g transform="rotate(0)" opacity="1"><use href="#p-head" transform="translate(0 0)" style="color: #FF5470"/><use href="#p-ant" transform="translate(0 0)" style="color: #FF5470"/><circle cx="26" cy="-62" r="6" fill="#FF5470"/>
+<g stroke="#FF5470" stroke-width="4" fill="none"><rect x="-26" y="-14" width="10" height="12" stroke="none" fill="#FF5470"/><rect x="10" y="-4" width="16" height="8" stroke="none" fill="#FF5470"/><path d="M-10 16 l5 -5 l5 5 l5 -5 l5 5" stroke-width="3"/><path d="M-58 -8 h20 M40 10 h20 M-56 22 h12" stroke="#FF4FD8" stroke-width="3"/></g></g>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Glitched</div>
+</div>
+</div>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 7fr 5fr; gap: 24px; flex: 1">
+<div style="background: #0D1429; border: 1px solid #1E2B4F; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: #EAF1FF">Key poses</h2>
+<div style="display: flex; justify-content: space-around; align-items: center; flex: 1">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="180" height="216" viewBox="0 0 200 240" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Idle (bobs)" filter="url(#glow)">
+<ellipse cx="100" cy="206" rx="50" ry="5" fill="#4DF3FF" opacity="0.22"/><g transform="translate(0 -40)"><use href="#p-foot" transform="translate(82 218)" style="color: #4DF3FF"/><use href="#p-foot" transform="translate(118 218)" style="color: #4DF3FF"/><use href="#p-body" transform="translate(100 124)" style="color: #4DF3FF"/><circle cx="100" cy="152" r="8" fill="#FFC857"/>
+<path d="M72 120 q28 14 56 0" stroke="#FF4FD8" stroke-width="7"/><path d="M128 120 q14 18 10 40" stroke="#FF4FD8" stroke-width="5"/>
+<use href="#p-hand" transform="translate(56 172)" style="color: #4DF3FF"/><use href="#p-hand" transform="translate(144 172)" style="color: #4DF3FF"/><use href="#p-head" transform="translate(100 70)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(100 70)" style="color: #4DF3FF"/><circle cx="126" cy="8" r="6" fill="#9BFF6A"/>
+<g fill="#4DF3FF"><rect x="78" y="58" width="10" height="20" rx="5"/><rect x="112" y="58" width="10" height="20" rx="5"/></g></g>
+<path d="M22 96 v-16 m-6 6 l6 -6 l6 6 M22 112 v16 m-6 -6 l6 6 l6 -6" stroke="#5B6C94" stroke-width="2.5"/>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Idle (bobs)</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="180" height="216" viewBox="0 0 200 240" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Walk" filter="url(#glow)">
+<ellipse cx="100" cy="206" rx="50" ry="5" fill="#4DF3FF" opacity="0.22"/><path d="M6 70 h34 M0 100 h46 M10 130 h30" stroke="#4DF3FF" stroke-width="3" opacity="0.4"/>
+<g transform="translate(8 -40)"><path d="M84 120 q-34 2 -56 22" stroke="#FF4FD8" stroke-width="5"/>
+<use href="#p-foot" transform="translate(74 212) rotate(-28)" style="color: #4DF3FF"/><use href="#p-foot" transform="translate(124 218)" style="color: #4DF3FF"/>
+<use href="#p-body" transform="translate(102 124) rotate(8) scale(0.72 1)" style="color: #4DF3FF"/><path d="M82 120 q20 12 42 2" stroke="#FF4FD8" stroke-width="7"/>
+<use href="#p-hand" transform="translate(134 150)" style="color: #4DF3FF"/><use href="#p-hand" transform="translate(76 172)" style="color: #4DF3FF"/>
+<use href="#p-head" transform="translate(110 70) rotate(6)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(110 70) scale(-1 1) rotate(-6)" style="color: #4DF3FF"/><circle cx="80" cy="10" r="6" fill="#9BFF6A"/>
+<rect x="130" y="60" width="10" height="20" rx="5" fill="#4DF3FF"/></g>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Walk</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="180" height="216" viewBox="0 0 200 240" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Coding" filter="url(#glow)">
+<ellipse cx="100" cy="206" rx="50" ry="5" fill="#4DF3FF" opacity="0.22"/><g transform="translate(-34 -40)"><use href="#p-foot" transform="translate(90 218)" style="color: #4DF3FF"/><use href="#p-foot" transform="translate(112 218)" style="color: #4DF3FF"/>
+<path d="M84 120 q-22 12 -26 38" stroke="#FF4FD8" stroke-width="5"/><use href="#p-body" transform="translate(100 124) scale(0.72 1)" style="color: #4DF3FF"/><path d="M80 120 q20 12 42 0" stroke="#FF4FD8" stroke-width="7"/>
+<use href="#p-head" transform="translate(104 70)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(104 70) scale(-1 1)" style="color: #4DF3FF"/><circle cx="78" cy="8" r="6" fill="#FFFFFF"/>
+<rect x="124" y="58" width="10" height="20" rx="5" fill="#4DF3FF"/><use href="#p-hand" transform="translate(146 146)" style="color: #4DF3FF"/><use href="#p-hand" transform="translate(152 170)" style="color: #4DF3FF"/></g>
+<rect x="128" y="58" width="64" height="92" rx="10" fill="#06202A" stroke="#9BFF6A" stroke-width="3" transform="skewY(-6)"/>
+<path d="M140 62 h30 M140 76 h40 M148 90 h24 M140 104 h36 M140 118 h18" stroke="#9BFF6A" stroke-width="3" transform="skewY(-6)"/>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Coding</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<svg width="180" height="216" viewBox="0 0 200 240" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Asleep" filter="url(#glow)">
+<ellipse cx="100" cy="212" rx="60" ry="5" fill="#B58CFF" opacity="0.2"/>
+<g opacity="0.8"><path d="M60 170 q40 26 86 6" stroke="#FF4FD8" stroke-width="5"/>
+<use href="#p-body" transform="translate(118 150) rotate(62)" style="color: #4DF3FF"/><circle cx="96" cy="168" r="6" fill="#FFC857" opacity="0.6"/>
+<use href="#p-foot" transform="translate(52 186) rotate(20)" style="color: #4DF3FF"/><use href="#p-foot" transform="translate(70 198) rotate(8)" style="color: #4DF3FF"/><use href="#p-hand" transform="translate(112 188)" style="color: #4DF3FF"/>
+<use href="#p-head" transform="translate(134 120) rotate(22)" style="color: #4DF3FF"/><use href="#p-ant" transform="translate(134 120) rotate(40)" style="color: #4DF3FF"/><circle cx="178" cy="92" r="6" fill="#B58CFF"/>
+<g stroke="#4DF3FF" stroke-width="4" transform="translate(134 120) rotate(22)"><path d="M-24 0 q7 6 14 0"/><path d="M10 0 q7 6 14 0"/></g></g>
+<text x="40" y="96" font-family="JetBrains Mono, monospace" font-size="26" fill="#B58CFF">z</text><text x="62" y="68" font-family="JetBrains Mono, monospace" font-size="18" fill="#B58CFF">z</text><text x="78" y="48" font-family="JetBrains Mono, monospace" font-size="12" fill="#B58CFF">z</text>
+</svg>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #9FB2D9">Asleep</div>
+</div>
+</div>
+</div>
+<div style="background: #0D1429; border: 1px solid #1E2B4F; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: #EAF1FF">Colours</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px">
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 40px; height: 40px; border-radius: 50%; background: #4DF3FF; border: 1px solid #2A3A66; box-shadow: 0 0 14px #4DF3FF; flex: none"></div>
+<div><div style="font-size: 15px; font-weight: 600; color: #EAF1FF">Cyan</div><div style="font-size: 13px; color: #9FB2D9">His outline and eyes</div></div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 40px; height: 40px; border-radius: 50%; background: #FF4FD8; border: 1px solid #2A3A66; box-shadow: 0 0 14px #FF4FD8; flex: none"></div>
+<div><div style="font-size: 15px; font-weight: 600; color: #EAF1FF">Magenta</div><div style="font-size: 13px; color: #9FB2D9">His scarf of light</div></div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 40px; height: 40px; border-radius: 50%; background: #FFC857; border: 1px solid #2A3A66; box-shadow: 0 0 14px #FFC857; flex: none"></div>
+<div><div style="font-size: 15px; font-weight: 600; color: #EAF1FF">Amber</div><div style="font-size: 13px; color: #9FB2D9">His core: energy left</div></div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 40px; height: 40px; border-radius: 50%; background: #9BFF6A; border: 1px solid #2A3A66; box-shadow: 0 0 14px #9BFF6A; flex: none"></div>
+<div><div style="font-size: 15px; font-weight: 600; color: #EAF1FF">Lime</div><div style="font-size: 13px; color: #9FB2D9">Healthy code, good mood</div></div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 40px; height: 40px; border-radius: 50%; background: #B58CFF; border: 1px solid #2A3A66; box-shadow: 0 0 14px #B58CFF; flex: none"></div>
+<div><div style="font-size: 15px; font-weight: 600; color: #EAF1FF">Violet</div><div style="font-size: 13px; color: #9FB2D9">Sleep and night</div></div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 40px; height: 40px; border-radius: 50%; background: #FF5470; border: 1px solid #2A3A66; box-shadow: 0 0 14px #FF5470; flex: none"></div>
+<div><div style="font-size: 15px; font-weight: 600; color: #EAF1FF">Red</div><div style="font-size: 13px; color: #9FB2D9">Glitches and danger</div></div>
+</div>
+</div>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: #EAF1FF; margin-top: 8px">How he moves</h2>
+<ul style="margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.6; color: #C9D6F2">
+<li>Head, body, hands and feet are separate parts, so they glide and turn smoothly.</li>
+<li>Hands and feet float. No stiff arms or legs.</li>
+<li>The scarf trails behind him. The aerial light shows his mood.</li>
+</ul>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":1260}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
