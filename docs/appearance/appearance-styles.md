@@ -13,7 +13,8 @@ Four styles, picked apart from the controls.
 - **Soft:** a plain bar with no stripes; the same three boxes with rounder corners, a coloured ring and a pale tint inside
 - **Keys:** little grey keycaps with a hard edge underneath; the symbol carries the colour
 - **Bare:** no box round them; the symbol is the button
-- Every style keeps the same symbols: close is an empty box (never an X), full screen a filled box, zoom a box with a smaller box in its corner. Close on the left, full screen and zoom on the right
+- Every style keeps the same symbols: close is an empty box (never an X), full screen a filled box, and **tuck** a box with a filled bar along its bottom. Retro draws tuck as zoom used to be drawn, an outlined flat strip sharing the bottom edge, to keep the classic box-in-box look. Close on the left, full screen and tuck on the right
+- **Tuck** (Paul, 10 Dec 2026) is the old zoom box: it tucks the window away into the switcher at the bottom of the screen. Window menu: Tuck Away. Never called minimise
 
 ## Controls
 

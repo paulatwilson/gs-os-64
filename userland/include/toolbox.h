@@ -260,7 +260,7 @@ float tb_window_dots(const tb_window *w);
 #define TB_WINDOW_TERMINAL  64
 /* Starts full-screen (desktop-spec, "Stage 8", questions 108 to 112):
  * the whole screen, menu bar and all, with no frame. Only a window that
- * can zoom can be full-screen. Desktop only. */
+ * resizes can be full-screen. Desktop only. */
 #define TB_WINDOW_FULL_SCREEN 128
 /* Mostly still (Scout's folders): lets its spare picture go a second
  * after it last drew, not five (windowserver.h, "Spare pictures"). */
@@ -449,11 +449,6 @@ void tb_content_size(tb_window *w, int *rows, int *columns);
  * cells, replacing the one worked out from its controls. 0: the usual
  * (smallest: what its controls need; largest: the screen). Ignored in text. */
 void tb_set_size_limits(tb_window *w, int min_rows, int min_columns, int max_rows, int max_columns);
-/* The size its zoom box (and the Window menu's Zoom, the system key and
- * M) gives its content on the desktop, in cells; 0 fills the screen that
- * way, as by default. Kept within its smallest and largest size. Only
- * windows that resize zoom. Ignored in text. */
-void tb_set_zoom_size(tb_window *w, int rows, int columns);
 /* Full-screen, or back where it was (as its blue box, the Window menu's
  * Full Screen and the system key and Return do); and whether it is. The
  * program gets TB_EVENT_RESIZE with its new size. */
@@ -516,7 +511,7 @@ void tb_set_size_limits_at(tb_window *w, int min_width, int min_height,
                            int max_width, int max_height);
 
 /* ---- Desktop-only calls in text ----
- * tb_set_painter, tb_set_size_limits, tb_set_zoom_size, tb_set_full_screen,
+ * tb_set_painter, tb_set_size_limits, tb_set_full_screen,
  * tb_keep_place_as, tb_start_drag and the points calls above only work on the desktop. Made in text while the
  * program handles a menu choice, the Toolbox shows a Note, "This needs
  * the desktop.", and greys that item for the rest of the run; made at any

@@ -334,7 +334,7 @@ static bool has_title_controls(tb_window *w)
 }
 
 /* On the desktop every window is its own surface: the window server draws
- * the frame (title, close and zoom boxes), so the surface holds a margin,
+ * the frame (title, close, full-screen and tuck boxes), so the surface holds a margin,
  * any title-bar controls, the content and the row of buttons. A window
  * made with 0 rows or columns gets a usual size. */
 #define DESKTOP_ROWS 24
@@ -447,8 +447,6 @@ void tbw_size_rules(tb_window *w, struct ws_size_rules *r)
     r->min_h = (u32)(mr + min_r) * TBX_CH;
     r->max_w = max_c ? (u32)(mc + max_c) * TBX_CW : 0;
     r->max_h = max_r ? (u32)(mr + max_r) * TBX_CH : 0;
-    r->zoom_w = w->zoom_columns ? (u32)(mc + w->zoom_columns) * TBX_CW : 0;
-    r->zoom_h = w->zoom_rows ? (u32)(mr + w->zoom_rows) * TBX_CH : 0;
 }
 
 /* Its new size from the window server, in real points: a cell window's
@@ -523,14 +521,6 @@ void tb_set_full_screen(tb_window *w, bool on)
 bool tb_window_full_screen(const tb_window *w)
 {
     return w->full_screen;
-}
-
-void tb_set_zoom_size(tb_window *w, int rows, int columns)
-{
-    tbx_needs_desktop();
-    w->zoom_rows = rows > 0 ? rows : 0;
-    w->zoom_columns = columns > 0 ? columns : 0;
-    tbx_invalidate();                /* sent with the rules */
 }
 
 static void layout(tb_window *w, struct layout *l)

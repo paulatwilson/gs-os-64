@@ -237,9 +237,9 @@ int gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r)
     return gs_box_post(WINDOWSERVER_BOX, r, sizeof(*r));
 }
 
-int gs_window_zoom(struct gs_window *w)
+int gs_window_tuck(struct gs_window *w)
 {
-    return post_window(WINDOWSERVER_ZOOM, w, NULL);
+    return post_window(WINDOWSERVER_TUCK, w, NULL);
 }
 
 int gs_window_full_screen(struct gs_window *w, bool on)

@@ -143,7 +143,7 @@ void tb_set_menu_bar(tb_window *w, tb_menu **menus, int count)
 
 static struct tbm_item window_items[MAX_LISTED + 2];
 static tb_window *window_list[MAX_LISTED];
-static int listed_from;             /* window_items' first window: after Zoom and a line */
+static int listed_from;             /* window_items' first window: after Tuck Away and a line */
 static tb_menu window_menu = { "Window", window_items, 0, MAX_LISTED + 2 };
 
 /* Quit, the Toolbox's own in every program (toolbox.h): after a line at
@@ -194,14 +194,15 @@ static int bar_menus(tb_window *w, tb_menu **out)
     for (tb_window *x = tbw_first_made(); x && k < MAX_LISTED; x = x->made_next)
         if (x->shown && !(x->flags & (TB_WINDOW_FLOATING | TBW_DESKTOP_LAYER)))
             window_list[k++] = x;
-    /* On the desktop, a window that zooms has Zoom first, the system key
-     * and M (questions 44 to 46); the list of windows follows a line, if
-     * there's more than one. In text there's no Zoom, and the menu shows
-     * only with more than one window (question 33), as before. */
-    bool zoom = tbx_graphics && tbw_resizable(w);
+    /* On the desktop, a window that resizes has Tuck Away first, the
+     * system key and M (questions 44 to 46; tuck replaced zoom, 10 Dec
+     * 2026); the list of windows follows a line, if there's more than one.
+     * In text there's no Tuck Away, and the menu shows only with more than
+     * one window (question 33), as before. */
+    bool tuck = tbx_graphics && tbw_resizable(w);
     int i = 0;
-    if (zoom) {
-        window_items[i++] = (struct tbm_item){ .text = "Zoom", .shortcut = 'M',
+    if (tuck) {
+        window_items[i++] = (struct tbm_item){ .text = "Tuck Away", .shortcut = 'M',
                                                .flags = w->full_screen ? TB_ITEM_DISABLED : 0 };
         /* Full Screen (question 111): ticked while it is; the system key
          * and Return, which the window server does itself. */
@@ -452,9 +453,9 @@ static int choose(tb_menu **menus, int menu, int i, tb_event *e)
     if (menus[menu] == &file_menu || (first && i >= first_of->count))
         return tbe_person_quit(e);
     if (menus[menu] == &window_menu) {
-        if (i < listed_from) {           /* Zoom and Full Screen: the window server does them */
+        if (i < listed_from) {           /* Tuck Away and Full Screen: the window server does them */
             if (i == 0)
-                tbg_zoom(w);
+                tbg_tuck(w);
             else if (w)
                 tbg_full_screen(w, !w->full_screen);
             return 1;
@@ -484,7 +485,7 @@ static int shortcut(tb_window *w, int key, tb_event *e)
     if (command ? letter < 'A' || letter > 'Z' : key < 1 || key > 26)
         return 0;
     /* Every menu on the bar, the Toolbox's items too (Quit, and the
-     * Window menu's Zoom: the system key and M). */
+     * Window menu's Tuck Away: the system key and M). */
     tb_menu *menus[MAX_MENUS];
     int n = bar_menus(w, menus);
     for (int m = 0; m < n; m++) {

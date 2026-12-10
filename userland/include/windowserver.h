@@ -67,8 +67,8 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 /* ---- Windows (Phase 4 stage 6; desktop-spec.md, "Stage 6") ----
  *
  * In a desktop session the window server keeps the screen and stacks
- * programs' windows. It draws each window's frame (title bar, close and
- * zoom boxes); the program draws only the inside, into two pictures
+ * programs' windows. It draws each window's frame (title bar, close,
+ * full-screen and tuck boxes); the program draws only the inside, into two pictures
  * (double buffering), each a share given to the window server read-only.
  *
  *   1. The program opens a letterbox for its events, makes the two
@@ -103,7 +103,7 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_OPEN_MENUS   18   /* program -> window server: struct ws_window (Ctrl-Space) */
 #define WINDOWSERVER_SIZE_RULES   19   /* program -> window server: struct ws_size_rules */
 #define WINDOWSERVER_PICTURES     21   /* program -> window server: struct ws_pictures (a new size) */
-#define WINDOWSERVER_ZOOM         22   /* program -> window server: struct ws_window (the Window menu's Zoom) */
+#define WINDOWSERVER_TUCK         22   /* program -> window server: struct ws_window (the Window menu's Tuck Away) */
 #define WINDOWSERVER_DRAG         23   /* program -> window server: struct ws_drag (Drag and drop, below) */
 #define WINDOWSERVER_DRAG_ANSWER  24   /* program -> window server: struct ws_drag_answer */
 #define WINDOWSERVER_CONTEXT_MENU 25   /* program -> window server: struct ws_context_menu */
@@ -253,13 +253,14 @@ struct ws_show {
  * (the Toolbox: 8 by 16) gives its cell as the step and the room round
  * the cells as `base`; a window with none gives a step of 1.
  *
- * Zoom: the green box or WINDOWSERVER_ZOOM hides the window in the
- * desktop dock. Selecting its dock icon restores it. Full Screen remains
- * the separate blue-box toggle described below.
- * The program's size and place stay as they were while hidden.
+ * Tuck: the green tuck box or WINDOWSERVER_TUCK tucks the window away
+ * into the switcher at the bottom of the screen.
+ * Choosing it there brings it back. Full Screen is the separate blue box,
+ * below. The program's size and place stay as they were while tucked.
  * Home/Settings/Windows.ini keeps each program's place and size
- * (`GS Edit = 420, 300, 100, 40`: points, then steps), your size if it
- * was zoomed; its first window reopens at that size once its rules come.
+ * (`GS Edit = 420, 300, 100, 40`: points, then steps, and a last `1` if
+ * it was tucked away); its first window reopens at that size once its
+ * rules come.
  * A window made with a key (ws_new_window's `keep`) has a line of its own,
  * `Scout: 0a1b... = ...`, and reopens there whenever no other window
  * with that key is open. */
@@ -270,7 +271,6 @@ struct ws_size_rules {
     u32  base_w, base_h;               /* the inside is base + whole steps */
     u32  min_w, min_h;                 /* smallest inside (0: one step) */
     u32  max_w, max_h;                 /* largest inside (0: the screen) */
-    u32  zoom_w, zoom_h;               /* zoomed inside (0: the screen below the menu bar) */
 };
 
 struct ws_pictures {
@@ -299,16 +299,16 @@ struct ws_picture {
 };
 
 struct ws_window {
-    u32  kind;                         /* WINDOWSERVER_CLOSE_WINDOW, _SET_TITLE, _FRONT or _ZOOM */
+    u32  kind;                         /* WINDOWSERVER_CLOSE_WINDOW, _SET_TITLE, _FRONT or _TUCK */
     u32  window;
     char title[WS_TITLE_MAX];          /* SET_TITLE */
 };
 
 /* Full-screen windows (desktop-spec, "Stage 8", questions 108 to 112).
- * A window that can zoom can fill the whole screen, menu bar and all,
+ * A window that resizes can fill the whole screen, menu bar and all,
  * with no frame. It stacks like any other window: another brought
  * forward sits over it, with the bar. Its blue box (between the title
- * and the zoom box), the system key and Return, or WINDOWSERVER_FULL_SCREEN
+ * and the tuck box), the system key and Return, or WINDOWSERVER_FULL_SCREEN
  * (gs_window_full_screen) switch it; switching back puts it where it was,
  * at the size it was. While it's in front the bar is hidden: the system
  * key and Space brings it up, and with the pointer resting at the top
@@ -634,8 +634,9 @@ u32  gs_window_menu_number(const struct gs_window *w);
 /* Resizing (see Resizing above). Rules in points; `r`'s kind and window
  * are filled in. */
 int  gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r);
-/* Zooms the window or zooms it back, as its zoom box does (see Resizing). */
-int  gs_window_zoom(struct gs_window *w);
+/* Tucks the window away into the switcher, as its tuck box does (see
+ * Resizing). */
+int  gs_window_tuck(struct gs_window *w);
 int  gs_window_full_screen(struct gs_window *w, bool on);   /* see ws_full_screen */
 /* After a WS_RESIZED: two new pictures, `width` by `height` dots, given
  * to the window server; the old pair is let go. Both new ones are free to

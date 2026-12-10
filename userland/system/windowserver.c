@@ -49,7 +49,7 @@
 #define BACKGROUND      INK_HEX(0x1C1C24)
 #define REPEAT_DELAY_MS 500           /* hold this long before a key repeats */
 #define REPEAT_EVERY_MS 33            /* then about 30 a second */
-#define DOCK_TINY       10.0f
+#define SWITCHER_TINY       10.0f
 /* Bells (gs_bell_wait): one sleep covers everything it waits for. */
 #define BELL_INPUT  0                  /* keys, moves and clicks have come */
 #define BELL_BOX    1                  /* a letter in the letterbox */
@@ -398,10 +398,10 @@ static float wz = 1.0f;
 #define TITLE_H        ZI(28)            /* the title bar */
 #define BAR_TEXT_H     ZI(16)            /* the info bar, and the key bar */
 #define CORNER         (8.0f * wz)       /* the window's rounded corners */
-#define BOX            (14.0f * wz)      /* close and zoom boxes */
+#define BOX            (14.0f * wz)      /* close, full-screen and tuck boxes */
 #define BOX_IN         (12.0f * wz)      /* from the frame's side */
 #define BOX_TOP        (8.0f * wz)       /* from the frame's top */
-#define BOX_GAP        (6.0f * wz)       /* between the full-screen and zoom boxes */
+#define BOX_GAP        (6.0f * wz)       /* between the full-screen and tuck boxes */
 #define PEEK_AT        4                 /* points from the top: the title bar slides down */
 #define PEEK_PUSH_AT   12                /* catch a fast push before the host window edge */
 #define PEEK_MS        250               /* after the pointer has rested there this long */
@@ -434,9 +434,9 @@ struct window {
     char box[GS_BOX_NAME];
     char title[WS_TITLE_MAX];
     char program[24];
-    char dock_name[64];
-    ink_picture *dock_icon;
-    ink_picture *dock_card_icon;
+    char switcher_name[64];
+    ink_picture *switcher_icon;
+    ink_picture *switcher_card_icon;
     u8 app_id[16];
     char keep[64];                       /* its name in Windows.ini: the program's, or "program: key" */
     i32  x, y;                           /* the frame's top left, in dots */
@@ -461,22 +461,17 @@ struct window {
      * pictures busy for good, and the window never drew again. */
     u8   free_owed;
     struct ws_size_rules rules;          /* step_w 0: not resizable */
-    /* Zooming (windowserver.h, "Resizing"): your size and place, kept
-     * while it's zoomed; and the size from Windows.ini, in steps, until
-     * its rules come (-1: none). */
-    bool zoomed;
-    i32  your_x, your_y;
-    u32  your_w, your_h;
+    /* The size from Windows.ini, in steps, until its rules come (-1: none). */
     i32  restore_w, restore_h;
     i32  restore_x, restore_y;           /* where it was left, in dots: it goes back there with
                                             its size, as its first size may not fit there */
     /* Full-screen (windowserver.h, ws_full_screen): its place and size
      * before, to go back to. */
     bool full_screen;
-    bool minimized;                     /* Zoom hides it in the desktop dock */
-    bool minimizing;                     /* its frame is travelling to the dock */
-    u64 minimize_at;
-    i32 minimize_x, minimize_y, minimize_w, minimize_h;
+    bool tucked;                         /* tucked away in the switcher, by its tuck box */
+    bool tucking;                        /* its frame is travelling to the switcher */
+    u64 tuck_at;
+    i32 tuck_x, tuck_y, tuck_w, tuck_h;
     bool peek_copy;                      /* peek_frame's copy of the front window */
     i32  full_x, full_y;
     u32  full_w, full_h;
@@ -499,12 +494,12 @@ static ink_font *font;
 static struct window windows[MAX_WINDOWS];
 static int order[MAX_WINDOWS], order_count;   /* shown windows, back to front */
 static int front = -1;                   /* the window keys go to */
-static bool dock_visible;
-static int dock_hover = -1, dock_expanded = -1;
-static bool dock_target, dock_animating;
-static float dock_from, dock_progress;
-static u64 dock_anim_at;
-static u64 dock_hold_until;
+static bool switcher_visible;
+static int switcher_hover = -1, switcher_expanded = -1;
+static bool switcher_target, switcher_animating;
+static float switcher_from, switcher_progress;
+static u64 switcher_anim_at;
+static u64 switcher_hold_until;
 static int desktop_layer = -1;           /* outside the ordinary window stack */
 static i32 cascade_x, cascade_y;         /* points */
 
@@ -1206,18 +1201,19 @@ static void bar_words(ink_canvas *c, const char *text, float x, float y, float f
 
 /* The frame, as in the designs: a dark rounded window; the title bar
  * with the rainbow pinstripes either side of the title, the close box (a
- * red square, pale inside) and the zoom box (a green box with a smaller
- * one in its corner); the info bar under it and the key bar along the
+ * red square, pale inside), the full-screen box (blue, filled) and the
+ * tuck box (a green box with a flat strip along its bottom); the info bar
+ * under it and the key bar along the
  * bottom, when the program sets them. A window at the back has no
  * stripes and grey boxes, as on the IIgs. */
 static bool peeking;                     /* drawing a full-screen window's slid-down title bar */
 
 /* A window opening or closing (closing_start, below). */
 #define CLOSE_MS 210
-#define DOCK_MS 260
+#define SWITCHER_MS 260
 static bool closing;
 static bool opening;                     /* the other way: growing, its window hidden till done */
-static bool opening_from_dock;
+static bool opening_from_switcher;
 static int opening_win = -1;
 static i32 closing_x, closing_y, closing_w, closing_h;
 static i32 opening_x, opening_y, opening_w, opening_h;
@@ -1227,7 +1223,7 @@ static bool hidden_opening(int i);
 /* A title-bar box held down: its window, which box, and whether the
  * pointer is still over it. It's shaded while held over, and acts when
  * let go over it, as on the Mac. */
-enum { PART_NONE, PART_TITLE, PART_CLOSE, PART_ZOOM, PART_INSIDE, PART_GRIP, PART_FULL };
+enum { PART_NONE, PART_TITLE, PART_CLOSE, PART_TUCK, PART_INSIDE, PART_GRIP, PART_FULL };
 static int box_pressed = -1;
 static int box_part;
 static bool box_over;
@@ -1294,8 +1290,8 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
         }
     }
 
-    /* The boxes: close (red), full-screen (blue) and zoom (green). The
-     * slid-down title bar of a full-screen window (peeking) has no zoom,
+    /* The boxes: close (red), full-screen (blue) and tuck (green). The
+     * slid-down title bar of a full-screen window (peeking) has no tuck,
      * and its blue box's inner box is smaller: it takes the window back. */
     float cx = x + BOX_IN, zx = x + fw - BOX_IN - BOX, fx = zx - BOX_GAP - BOX, by = y + BOX_TOP;
     if (peeking)
@@ -1308,7 +1304,7 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
         ink_colour rf = tint(red, TITLE_BAR), bf = tint(blue, TITLE_BAR), gf = tint(green, TITLE_BAR);
         if (held == PART_CLOSE) rf = tint(red, tint(red, rf));
         if (held == PART_FULL)  bf = tint(blue, tint(blue, bf));
-        if (held == PART_ZOOM)  gf = tint(green, tint(green, gf));
+        if (held == PART_TUCK)  gf = tint(green, tint(green, gf));
         ink_round_rect(c, cx, by, BOX, BOX, 1, rf);
         if (resizable(w)) {
             ink_round_rect(c, fx, by, BOX, BOX, 1, bf);
@@ -1317,13 +1313,16 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
         }
     }
     ring(c, cx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, red);
-    if (resizable(w)) {                  /* only a window that resizes zooms (question 42) */
+    if (resizable(w)) {                  /* only a window that resizes tucks (question 42) */
         ring(c, fx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, blue);
         float in = peeking ? 4.5f : 3.0f;   /* filled to its edges (question 112) */
         ink_round_rect(c, fx + in, by + in, BOX - 2 * in, BOX - 2 * in, 0.5f, blue);
         if (!peeking) {
             ring(c, zx - 0.75f, by - 0.75f, BOX + 1.5f, BOX + 1.5f, 1.5f, 1.5f, green);
-            ring(c, zx - 0.75f, by - 0.75f, 8 + 1.5f, 8 + 1.5f, 1.5f, 1.5f, green);
+            /* Tuck, in the Retro style: a flat strip sharing the box's
+             * bottom edge (appearance-styles.md). */
+            float strip = 5.0f * wz;
+            ring(c, zx - 0.75f, by + BOX - strip - 0.75f, BOX + 1.5f, strip + 1.5f, 1.5f, 1.5f, green);
         }
     }
 }
@@ -1601,13 +1600,13 @@ static void draw_grip(ink_canvas *c, const struct window *w, float ox, float oy)
 
 static void draw_drag(i32 rx0, i32 ry0, i32 rx1, i32 ry1);
 static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn);
-static void draw_dock(ink_canvas *c, float ox, float oy);
-static void dock_step(void);
-static bool minimize_animating(void);
-static void minimize_step(void);
-static void dock_reveal(void);
-static bool dock_icon_rect(int i, i32 *x, i32 *y, i32 *w, i32 *h);
-static void draw_minimizing(ink_canvas *c, float ox, float oy);
+static void draw_switcher(ink_canvas *c, float ox, float oy);
+static void switcher_step(void);
+static bool tuck_animating(void);
+static void tuck_step(void);
+static void switcher_reveal(void);
+static bool switcher_icon_rect(int i, i32 *x, i32 *y, i32 *w, i32 *h);
+static void draw_tucking(ink_canvas *c, float ox, float oy);
 
 /* Draw everything in the damaged area again, and show it. */
 static void paint(void)
@@ -1668,7 +1667,7 @@ static void paint(void)
         if (desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
             draw_inside(&windows[desktop_layer], x0, y0, x1 - x0, y1 - y0);
         for (int i = 0; i < order_count; i++) {
-            if (hidden_opening(order[i]) || windows[order[i]].minimized)
+            if (hidden_opening(order[i]) || windows[order[i]].tucked)
                 continue;
             const struct window *w = &windows[order[i]];
             i32 ax, ay, aw, ah;
@@ -1685,13 +1684,13 @@ static void paint(void)
                 ring(&c, w->x / (float)s - ox, w->y / (float)s - oy, frame_w(w) / (float)s,
                      frame_h(w) / (float)s, CORNER, 0.8f, EDGE);
         }
-        draw_minimizing(&c, ox, oy);
+        draw_tucking(&c, ox, oy);
         draw_closing(&c, ox, oy);
         draw_peek(&c, ox, oy);
         if (!bar_hidden())
             draw_bar(&c, ox, oy, (float)screen.width / s);
         draw_open(&c, ox, oy);
-        draw_dock(&c, ox, oy);
+        draw_switcher(&c, ox, oy);
         draw_drag(x0, y0, x1, y1);
     }
     drawn = gs_uptime();
@@ -1759,9 +1758,9 @@ static void remember(const struct window *w);
 
 static void set_front(int i)
 {
-    if (i >= 0 && windows[i].minimized) {
-        windows[i].minimized = false;
-        windows[i].minimizing = false;
+    if (i >= 0 && windows[i].tucked) {
+        windows[i].tucked = false;
+        windows[i].tucking = false;
         remember(&windows[i]);
         damage(0, 0, (i32)screen.width, (i32)screen.height);
     }
@@ -1834,7 +1833,7 @@ static i32 number(const char *t)
 /* A program's line in Windows.ini: its place in points, then its size
  * in steps if it has one (`*steps_w` -1 if not). */
 static bool remembered(const char *program, i32 *x, i32 *y, i32 *steps_w, i32 *steps_h,
-                       bool *minimized)
+                       bool *tucked)
 {
     char path[260], value[96];
     window_settings_path(path, sizeof(path));
@@ -1858,7 +1857,7 @@ static bool remembered(const char *program, i32 *x, i32 *y, i32 *steps_w, i32 *s
     *y = n[1];
     *steps_w = (count == 4 || count == 5) && n[2] >= 0 ? n[2] : -1;
     *steps_h = (count == 4 || count == 5) && n[3] >= 0 ? n[3] : -1;
-    if (minimized) *minimized = (count == 3 && n[2] == 1) || (count == 5 && n[4] == 1);
+    if (tucked) *tucked = (count == 3 && n[2] == 1) || (count == 5 && n[4] == 1);
     return true;
 }
 
@@ -1871,21 +1870,21 @@ static void remember(const struct window *w)
     gs_settings *s = gs_settings_open_file(path);
     if (!s)
         return;
-    /* Your size and place, not the zoomed ones (question 50). */
+    /* Your size and place, not the full-screen ones. */
     i32 k = scale();
-    i32 x = w->zoomed ? w->your_x : w->full_screen ? w->full_x : w->x;
-    i32 y = w->zoomed ? w->your_y : w->full_screen ? w->full_y : w->y;
-    u32 iw = w->zoomed ? w->your_w : w->full_screen ? w->full_w : w->w;
-    u32 ih = w->zoomed ? w->your_h : w->full_screen ? w->full_h : w->h;
+    i32 x = w->full_screen ? w->full_x : w->x;
+    i32 y = w->full_screen ? w->full_y : w->y;
+    u32 iw = w->full_screen ? w->full_w : w->w;
+    u32 ih = w->full_screen ? w->full_h : w->h;
     if (resizable(w)) {
         const struct ws_size_rules *r = &w->rules;
         i32 pw = (i32)iw / k - (i32)r->base_w, ph = (i32)ih / k - (i32)r->base_h;
         snprintf(value, sizeof(value), "%d, %d, %d, %d%s", (int)(x / k), (int)(y / k),
                  (int)(pw > 0 ? pw / (i32)r->step_w : 0), (int)(ph > 0 ? ph / (i32)r->step_h : 0),
-                 w->minimized ? ", 1" : "");
+                 w->tucked ? ", 1" : "");
     } else {
         snprintf(value, sizeof(value), "%d, %d%s", (int)(x / k), (int)(y / k),
-                 w->minimized ? ", 1" : "");
+                 w->tucked ? ", 1" : "");
     }
     gs_settings_set_text(s, w->keep, value);
     gs_settings_save(s);
@@ -1957,7 +1956,7 @@ static void place(struct window *w, int index, const struct ws_new_window *m)
         }
     } else if ((m->keep[0] || !program_has_window(w->task, index)) &&
                !name_has_window(w->keep, index) &&
-               remembered(w->keep, &x, &y, &w->restore_w, &w->restore_h, &w->minimized)) {
+               remembered(w->keep, &x, &y, &w->restore_w, &w->restore_h, &w->tucked)) {
         /* Its program's first window, or one with a key of its own (each
          * folder in Scout): where that was left. */
         x = w->restore_x = pts(x);
@@ -2055,16 +2054,16 @@ static void remove_window(int i)
             order[k] = order[k + 1];
         order_count--;
     }
-    if (w->dock_icon)
-        ink_dispose_picture(w->dock_icon);
-    if (w->dock_card_icon)
-        ink_dispose_picture(w->dock_card_icon);
+    if (w->switcher_icon)
+        ink_dispose_picture(w->switcher_icon);
+    if (w->switcher_card_icon)
+        ink_dispose_picture(w->switcher_card_icon);
     memset(w, 0, sizeof(*w));
     update_shape();                              /* its text areas went with it */
     if (front == i) {
         front = -1;
         for (int k = order_count - 1; k >= 0; k--)
-            if (!windows[order[k]].minimized && !windows[order[k]].desktop_layer) {
+            if (!windows[order[k]].tucked && !windows[order[k]].desktop_layer) {
                 set_front(order[k]);
                 break;
             }
@@ -2114,7 +2113,7 @@ static bool open_pair(const i32 shares[2], u32 width, u32 height, int out[2], u3
     return true;
 }
 
-static ink_picture *load_dock_icon(const u8 app[16], const char *program, char *name, usize name_size)
+static ink_picture *load_switcher_icon(const u8 app[16], const char *program, char *name, usize name_size)
 {
     char package[GS_PATH_MAX], path[GS_PATH_MAX], why[120];
     name[0] = '\0';
@@ -2153,14 +2152,18 @@ static ink_picture *load_dock_icon(const u8 app[16], const char *program, char *
 
 /* Scout's stack uses the app icon, while each expanded card uses the
  * folder icon represented by that window's current title. */
-static void update_dock_card_icon(struct window *w)
+static void update_switcher_card_icon(struct window *w)
 {
     if (!w) return;
-    if (w->dock_card_icon) {
-        ink_dispose_picture(w->dock_card_icon);
-        w->dock_card_icon = NULL;
+    if (w->switcher_card_icon) {
+        ink_dispose_picture(w->switcher_card_icon);
+        w->switcher_card_icon = NULL;
     }
-    if (strcmp(w->program, "scout") != 0) return;
+    /* Task names may preserve the package's display-name casing ("Scout"),
+     * while command binaries are usually lowercase ("scout"). */
+    if (strcmp(w->program, "scout") != 0 && strcmp(w->program, "Scout") != 0 &&
+        strcmp(w->switcher_name, "Scout") != 0)
+        return;
 
     static const struct { const char *folder, *icon; } folders[] = {
         { "Apps", "Folder Apps" }, { "Home", "Folder Home" },
@@ -2176,7 +2179,7 @@ static void update_dock_card_icon(struct window *w)
     if (!icon) return;
     char path[GS_PATH_MAX], why[120];
     gs_standard_icon(icon, path, sizeof(path));
-    w->dock_card_icon = ink_open_picture(path, why, sizeof(why));
+    w->switcher_card_icon = ink_open_picture(path, why, sizeof(why));
 }
 
 static bool new_window(const struct gs_message *msg, const struct ws_new_window *m)
@@ -2221,12 +2224,12 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
     for (int k = 0; k < n; k++)
         if (list[k].id == w->task) {
             strlcpy(w->program, list[k].name, sizeof(w->program));
-            strlcpy(w->dock_name, list[k].name, sizeof(w->dock_name));
+            strlcpy(w->switcher_name, list[k].name, sizeof(w->switcher_name));
             memcpy(w->app_id, list[k].app, sizeof(w->app_id));
-            w->dock_icon = load_dock_icon(list[k].app, list[k].name, w->dock_name, sizeof(w->dock_name));
+            w->switcher_icon = load_switcher_icon(list[k].app, list[k].name, w->switcher_name, sizeof(w->switcher_name));
         }
-    if (!w->dock_name[0])
-        strlcpy(w->dock_name, w->title, sizeof(w->dock_name));
+    if (!w->switcher_name[0])
+        strlcpy(w->switcher_name, w->title, sizeof(w->switcher_name));
     char key[sizeof(m->keep) + 1];
     memcpy(key, m->keep, sizeof(m->keep));
     key[sizeof(m->keep)] = '\0';
@@ -2287,14 +2290,14 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         front_asked = true;
         if (!w->desktop_layer) {
             order[order_count++] = i;
-            if (!w->minimized)
+            if (!w->tucked)
                 set_front(i);
         } else if (front < 0) {
             set_front(i);
         }
         front_asked = false;
         damage_window(w);
-        if (!w->minimized)
+        if (!w->tucked)
             opening_start(i);                /* grows from nothing first */
     } else {
         i32 x = m->x, y = m->y, wd = m->w, ht = m->h;
@@ -2523,7 +2526,7 @@ static void closing_start(const struct window *w)
         damage(closing_x, closing_y, closing_w, closing_h);   /* the last one, gone */
     closing = true;
     opening = false;
-    opening_from_dock = false;
+    opening_from_switcher = false;
     opening_win = -1;
     closing_x = w->x;
     closing_y = w->y;
@@ -2542,10 +2545,10 @@ static void opening_start(int i)
         return;
     opening = true;
     opening_win = i;
-    opening_from_dock = false;
+    opening_from_switcher = false;
 }
 
-static void opening_from_dock_start(int i, i32 x, i32 y, i32 w, i32 h)
+static void opening_from_switcher_start(int i, i32 x, i32 y, i32 w, i32 h)
 {
     struct window *target = &windows[i];
     if (!desktop || target->desktop_layer || target->full_screen || target->alert)
@@ -2554,7 +2557,7 @@ static void opening_from_dock_start(int i, i32 x, i32 y, i32 w, i32 h)
     if (!closing) return;
     opening = true;
     opening_win = i;
-    opening_from_dock = true;
+    opening_from_switcher = true;
     opening_x = x; opening_y = y; opening_w = w; opening_h = h;
     closing_at = gs_uptime();
     damage(x, y, w, h);
@@ -2580,7 +2583,7 @@ static void draw_closing(ink_canvas *c, float ox, float oy)
     float w = closing_w / s * e, h = closing_h / s * e;
     float x = (closing_x + closing_w / 2.0f) / s - w / 2 - ox;
     float y = (closing_y + closing_h / 2.0f) / s - h / 2 - oy;
-    if (opening && opening_from_dock && opening_win >= 0 && windows[opening_win].used) {
+    if (opening && opening_from_switcher && opening_win >= 0 && windows[opening_win].used) {
         const struct window *target = &windows[opening_win];
         float sx = opening_x / s - ox, sy = opening_y / s - oy;
         float sw = opening_w / s, sh = opening_h / s;
@@ -2596,9 +2599,9 @@ static void draw_closing(ink_canvas *c, float ox, float oy)
     if (r > h / 2) r = h / 2;
     ink_round_rect(c, x, y, w, h, r, TITLE_BAR);
     ring(c, x, y, w, h, r, 1.0f, EDGE);
-    if (opening && opening_from_dock && opening_win >= 0 && k < 0.55f) {
+    if (opening && opening_from_switcher && opening_win >= 0 && k < 0.55f) {
         struct window *target = &windows[opening_win];
-        ink_picture *icon = target->dock_card_icon ? target->dock_card_icon : target->dock_icon;
+        ink_picture *icon = target->switcher_card_icon ? target->switcher_card_icon : target->switcher_icon;
         float side = w < h ? w * 0.52f : h * 0.52f;
         if (icon && side > 8)
             ink_draw_picture(c, icon, x + (w - side) / 2, y + (h - side) / 2,
@@ -2616,11 +2619,11 @@ static void closing_step(void)
         if (opening && opening_win >= 0 && windows[opening_win].used)
             damage_window(&windows[opening_win]);
         opening = false;
-        opening_from_dock = false;
+        opening_from_switcher = false;
         opening_win = -1;
     }
     damage(closing_x, closing_y, closing_w, closing_h);
-    if (opening_from_dock && opening_win >= 0 && windows[opening_win].used)
+    if (opening_from_switcher && opening_win >= 0 && windows[opening_win].used)
         damage_window(&windows[opening_win]);
 }
 
@@ -2703,7 +2706,7 @@ static int window_at(i32 x, i32 y, int *part)
     }
     for (int k = order_count - 1; k >= 0; k--) {
         const struct window *w = &windows[order[k]];
-        if (w->minimized)
+        if (w->tucked)
             continue;
         if (x < w->x || y < w->y || x >= w->x + frame_w(w) || y >= w->y + frame_h(w))
             continue;
@@ -2719,7 +2722,7 @@ static int window_at(i32 x, i32 y, int *part)
                     *part = PART_CLOSE;
                 else if (resizable(w) && x >= w->x + frame_w(w) - (i32)((BOX_IN + BOX) * s) - s &&
                          x < w->x + frame_w(w) - (i32)(BOX_IN * s) + s)
-                    *part = PART_ZOOM;
+                    *part = PART_TUCK;
                 else if (resizable(w) && x >= w->x + frame_w(w) - (i32)((BOX_IN + 2 * BOX + BOX_GAP) * s) - s &&
                          x < w->x + frame_w(w) - (i32)((BOX_IN + BOX + BOX_GAP) * s) + s)
                     *part = PART_FULL;
@@ -2754,8 +2757,8 @@ static i32 snap_side(i32 want, u32 step, u32 base, i32 least, i32 most)
 /* The inside's size for a wanted one (in dots), following the window's
  * rules and keeping the frame on the screen: within the room to the
  * screen's right and bottom edges from where it is, or, with `anywhere`,
- * the room the whole screen below the menu bar has (zooming, which then
- * slides the window back on). */
+ * the room the whole screen below the menu bar has (a size from
+ * Windows.ini, which then slides the window back on). */
 static void snap(const struct window *w, i32 want_w, i32 want_h, u32 *out_w, u32 *out_h, bool anywhere)
 {
     const struct ws_size_rules *r = &w->rules;
@@ -2799,26 +2802,27 @@ static void move_and_size(struct window *w, i32 x, i32 y, u32 nw, u32 nh)
     damage_window(w);
 }
 
-/* The green Zoom box or Window menu item hides this window in the dock. */
-static void zoom(struct window *w)
+/* The green tuck box, or the Window menu's Tuck Away, tucks this window
+ * away into the switcher. */
+static void tuck(struct window *w)
 {
     if (!w || w->modal || w->alert || w->full_screen || w->desktop_layer)
         return;
     damage_window(w);
-    w->minimized = true;
-    w->minimizing = true;
-    w->minimize_at = gs_uptime();
-    w->minimize_x = w->x;
-    w->minimize_y = w->y;
-    w->minimize_w = frame_w(w);
-    w->minimize_h = frame_h(w);
+    w->tucked = true;
+    w->tucking = true;
+    w->tuck_at = gs_uptime();
+    w->tuck_x = w->x;
+    w->tuck_y = w->y;
+    w->tuck_w = frame_w(w);
+    w->tuck_h = frame_h(w);
     remember(w);
-    dock_reveal();
+    switcher_reveal();
     if (front >= 0 && &windows[front] == w) {
         tell(w, WS_BACK, 0, 0, 0, NULL, 0);
         front = -1;
         for (int k = order_count - 1; k >= 0; k--)
-            if (windows[order[k]].used && !windows[order[k]].minimized && !windows[order[k]].desktop_layer) {
+            if (windows[order[k]].used && !windows[order[k]].tucked && !windows[order[k]].desktop_layer) {
                 set_front(order[k]);
                 break;
             }
@@ -2826,7 +2830,7 @@ static void zoom(struct window *w)
     damage(0, 0, (i32)screen.width, (i32)screen.height);
 }
 
-static bool same_dock_app(int a, int b)
+static bool same_switcher_app(int a, int b)
 {
     static const u8 none[16];
     bool az = memcmp(windows[a].app_id, none, sizeof(none)) == 0;
@@ -2835,14 +2839,14 @@ static bool same_dock_app(int a, int b)
     return az && bz && windows[a].task == windows[b].task;
 }
 
-static int dock_groups(int reps[MAX_WINDOWS], int counts[MAX_WINDOWS])
+static int switcher_groups(int reps[MAX_WINDOWS], int counts[MAX_WINDOWS])
 {
     int groups = 0;
     for (int k = 0; k < order_count; k++) {
         int i = order[k];
         if (!windows[i].used || windows[i].desktop_layer || windows[i].alert) continue;
         int g = 0;
-        while (g < groups && !same_dock_app(reps[g], i)) g++;
+        while (g < groups && !same_switcher_app(reps[g], i)) g++;
         if (g == groups) {
             reps[groups] = i;
             counts[groups] = 0;
@@ -2853,22 +2857,22 @@ static int dock_groups(int reps[MAX_WINDOWS], int counts[MAX_WINDOWS])
     return groups;
 }
 
-static int dock_group_members(int rep, int members[MAX_WINDOWS])
+static int switcher_group_members(int rep, int members[MAX_WINDOWS])
 {
     int count = 0;
     for (int k = order_count - 1; k >= 0; k--) {
         int i = order[k];
-        if (windows[i].used && !windows[i].desktop_layer && !windows[i].alert && same_dock_app(rep, i))
+        if (windows[i].used && !windows[i].desktop_layer && !windows[i].alert && same_switcher_app(rep, i))
             members[count++] = i;
     }
     return count;
 }
 
-static bool dock_icon_rect(int target, i32 *x, i32 *y, i32 *w, i32 *h)
+static bool switcher_icon_rect(int target, i32 *x, i32 *y, i32 *w, i32 *h)
 {
-    int reps[MAX_WINDOWS], counts[MAX_WINDOWS], groups = dock_groups(reps, counts), position = -1;
+    int reps[MAX_WINDOWS], counts[MAX_WINDOWS], groups = switcher_groups(reps, counts), position = -1;
     for (int g = 0; g < groups; g++)
-        if (same_dock_app(reps[g], target)) { position = g; break; }
+        if (same_switcher_app(reps[g], target)) { position = g; break; }
     if (position < 0 || !groups) return false;
     *w = *h = pts(48);
     int gap = pts(10), total = groups * *w + (groups - 1) * gap;
@@ -2877,14 +2881,14 @@ static bool dock_icon_rect(int target, i32 *x, i32 *y, i32 *w, i32 *h)
     return true;
 }
 
-static int dock_group_at(i32 x, i32 y)
+static int switcher_group_at(i32 x, i32 y)
 {
-    if (!dock_visible) return -1;
-    int reps[MAX_WINDOWS], counts[MAX_WINDOWS], groups = dock_groups(reps, counts);
+    if (!switcher_visible) return -1;
+    int reps[MAX_WINDOWS], counts[MAX_WINDOWS], groups = switcher_groups(reps, counts);
     if (!groups) return -1;
     int size = pts(48), gap = pts(10), width = groups * size + (groups - 1) * gap;
     int left = ((i32)screen.width - width) / 2;
-    i32 top = (i32)screen.height - pts(62) + (i32)((1.0f - dock_progress) * pts(20));
+    i32 top = (i32)screen.height - pts(62) + (i32)((1.0f - switcher_progress) * pts(20));
     for (int g = 0; g < groups; g++) {
         int ix = left + g * (size + gap);
         if (x >= ix && x < ix + size && y >= top && y < top + size) return reps[g];
@@ -2892,11 +2896,11 @@ static int dock_group_at(i32 x, i32 y)
     return -1;
 }
 
-static bool dock_preview_rect(int rep, int slot, i32 *x, i32 *y, i32 *w, i32 *h)
+static bool switcher_preview_rect(int rep, int slot, i32 *x, i32 *y, i32 *w, i32 *h)
 {
     i32 ix, iy, iw, ih;
-    int members[MAX_WINDOWS], count = dock_group_members(rep, members);
-    if (slot < 0 || slot >= count || !dock_icon_rect(rep, &ix, &iy, &iw, &ih)) return false;
+    int members[MAX_WINDOWS], count = switcher_group_members(rep, members);
+    if (slot < 0 || slot >= count || !switcher_icon_rect(rep, &ix, &iy, &iw, &ih)) return false;
     *w = pts(108); *h = pts(76);
     int gap = pts(8), total = count * *w + (count - 1) * gap;
     int sw = (i32)screen.width;
@@ -2908,101 +2912,101 @@ static bool dock_preview_rect(int rep, int slot, i32 *x, i32 *y, i32 *w, i32 *h)
     return true;
 }
 
-static bool dock_fan_contains(int rep, i32 x, i32 y)
+static bool switcher_fan_contains(int rep, i32 x, i32 y)
 {
     i32 px, py, pw, ph;
     int members[MAX_WINDOWS];
-    int count = dock_group_members(rep, members);
-    if (count < 2 || !dock_preview_rect(rep, 0, &px, &py, &pw, &ph)) return false;
+    int count = switcher_group_members(rep, members);
+    if (count < 2 || !switcher_preview_rect(rep, 0, &px, &py, &pw, &ph)) return false;
     i32 lx = px, rx = px + count * pw + (count - 1) * pts(8);
     i32 bottom = (i32)screen.height - pts(62) + pts(48);
     return x >= lx && x < rx && y >= py && y < bottom;
 }
 
-static int dock_preview_at(i32 x, i32 y)
+static int switcher_preview_at(i32 x, i32 y)
 {
-    if (dock_expanded < 0) return -1;
-    int members[MAX_WINDOWS], count = dock_group_members(dock_expanded, members);
+    if (switcher_expanded < 0) return -1;
+    int members[MAX_WINDOWS], count = switcher_group_members(switcher_expanded, members);
     for (int slot = 0; slot < count; slot++) {
         i32 px, py, pw, ph;
-        if (dock_preview_rect(dock_expanded, slot, &px, &py, &pw, &ph) &&
+        if (switcher_preview_rect(switcher_expanded, slot, &px, &py, &pw, &ph) &&
             x >= px && x < px + pw && y >= py && y < py + ph)
             return members[slot];
     }
     return -1;
 }
 
-static int dock_window_at(i32 x, i32 y)
+static int switcher_window_at(i32 x, i32 y)
 {
-    if (!dock_visible) return -1;
-    int preview = dock_preview_at(x, y);
+    if (!switcher_visible) return -1;
+    int preview = switcher_preview_at(x, y);
     if (preview >= 0) return preview;
-    int group = dock_group_at(x, y);
+    int group = switcher_group_at(x, y);
     if (group >= 0) {
         int members[MAX_WINDOWS];
-        return dock_group_members(group, members) ? members[0] : -1;
+        return switcher_group_members(group, members) ? members[0] : -1;
     }
-    if (dock_expanded >= 0 && dock_fan_contains(dock_expanded, x, y)) {
+    if (switcher_expanded >= 0 && switcher_fan_contains(switcher_expanded, x, y)) {
         int members[MAX_WINDOWS];
-        return dock_group_members(dock_expanded, members) ? members[0] : -1;
+        return switcher_group_members(switcher_expanded, members) ? members[0] : -1;
     }
     return -1;
 }
 
-static bool dock_restore_rect(int i, i32 *x, i32 *y, i32 *w, i32 *h)
+static bool switcher_restore_rect(int i, i32 *x, i32 *y, i32 *w, i32 *h)
 {
-    int hovered = dock_preview_at((i32)at_x, (i32)at_y);
-    if (hovered == i && dock_expanded >= 0) {
-        int members[MAX_WINDOWS], count = dock_group_members(dock_expanded, members);
+    int hovered = switcher_preview_at((i32)at_x, (i32)at_y);
+    if (hovered == i && switcher_expanded >= 0) {
+        int members[MAX_WINDOWS], count = switcher_group_members(switcher_expanded, members);
         for (int slot = 0; slot < count; slot++)
             if (members[slot] == i)
-                return dock_preview_rect(dock_expanded, slot, x, y, w, h);
+                return switcher_preview_rect(switcher_expanded, slot, x, y, w, h);
     }
-    return dock_icon_rect(i, x, y, w, h);
+    return switcher_icon_rect(i, x, y, w, h);
 }
 
-static bool dock_pointer_inside(void)
+static bool switcher_pointer_inside(void)
 {
-    if (dock_group_at((i32)at_x, (i32)at_y) >= 0) return true;
-    return dock_expanded >= 0 && dock_fan_contains(dock_expanded, (i32)at_x, (i32)at_y);
+    if (switcher_group_at((i32)at_x, (i32)at_y) >= 0) return true;
+    return switcher_expanded >= 0 && switcher_fan_contains(switcher_expanded, (i32)at_x, (i32)at_y);
 }
 
-static void dock_update_hover(void)
+static void switcher_update_hover(void)
 {
-    int old_hover = dock_hover, old_expanded = dock_expanded;
-    int group = dock_group_at((i32)at_x, (i32)at_y);
+    int old_hover = switcher_hover, old_expanded = switcher_expanded;
+    int group = switcher_group_at((i32)at_x, (i32)at_y);
     if (group >= 0) {
-        int members[MAX_WINDOWS], count = dock_group_members(group, members);
-        dock_expanded = count > 1 ? group : -1;
-        dock_hover = count ? members[0] : -1;
-    } else if (dock_expanded >= 0 && dock_fan_contains(dock_expanded, (i32)at_x, (i32)at_y)) {
-        int preview = dock_preview_at((i32)at_x, (i32)at_y), members[MAX_WINDOWS];
-        int count = dock_group_members(dock_expanded, members);
-        dock_hover = preview >= 0 ? preview : count ? members[0] : -1;
+        int members[MAX_WINDOWS], count = switcher_group_members(group, members);
+        switcher_expanded = count > 1 ? group : -1;
+        switcher_hover = count ? members[0] : -1;
+    } else if (switcher_expanded >= 0 && switcher_fan_contains(switcher_expanded, (i32)at_x, (i32)at_y)) {
+        int preview = switcher_preview_at((i32)at_x, (i32)at_y), members[MAX_WINDOWS];
+        int count = switcher_group_members(switcher_expanded, members);
+        switcher_hover = preview >= 0 ? preview : count ? members[0] : -1;
     } else {
-        dock_expanded = -1;
-        dock_hover = -1;
+        switcher_expanded = -1;
+        switcher_hover = -1;
     }
-    if (old_hover != dock_hover || old_expanded != dock_expanded)
+    if (old_hover != switcher_hover || old_expanded != switcher_expanded)
         damage(0, (i32)screen.height - pts(190), (i32)screen.width, pts(190));
 }
 
-static void draw_minimizing(ink_canvas *c, float ox, float oy)
+static void draw_tucking(ink_canvas *c, float ox, float oy)
 {
     if (!c || !scale()) return;
     const float s = (float)scale();
     for (int i = 0; i < MAX_WINDOWS; i++) {
         struct window *w = &windows[i];
-        if (!w->used || !w->minimizing) continue;
+        if (!w->used || !w->tucking) continue;
         i32 tx, ty, tw, th;
-        if (!dock_icon_rect(i, &tx, &ty, &tw, &th)) continue;
-        u64 elapsed = gs_uptime() - w->minimize_at;
-        float t = elapsed >= DOCK_MS ? 1.0f : (float)elapsed / DOCK_MS;
+        if (!switcher_icon_rect(i, &tx, &ty, &tw, &th)) continue;
+        u64 elapsed = gs_uptime() - w->tuck_at;
+        float t = elapsed >= SWITCHER_MS ? 1.0f : (float)elapsed / SWITCHER_MS;
         float e = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
-        float x = (w->minimize_x + (tx - w->minimize_x) * e) / s - ox;
-        float y = (w->minimize_y + (ty - w->minimize_y) * e) / s - oy;
-        float fw = (w->minimize_w + (tw - w->minimize_w) * e) / s;
-        float fh = (w->minimize_h + (th - w->minimize_h) * e) / s;
+        float x = (w->tuck_x + (tx - w->tuck_x) * e) / s - ox;
+        float y = (w->tuck_y + (ty - w->tuck_y) * e) / s - oy;
+        float fw = (w->tuck_w + (tw - w->tuck_w) * e) / s;
+        float fh = (w->tuck_h + (th - w->tuck_h) * e) / s;
         if (fw < 2 || fh < 2) continue;
         float radius = 3 + 8 * e;
         if (radius > fw / 2) radius = fw / 2;
@@ -3012,8 +3016,8 @@ static void draw_minimizing(ink_canvas *c, float ox, float oy)
         ink_round_rect(c, x, y, fw, title_h, radius, TITLE_BAR);
         if (fw > 70 && fh > 24 && font)
             ink_text(c, font, SMALL, x + 12, y + middle(title_h, SMALL),
-                     w->dock_name[0] ? w->dock_name : w->title, TEXT);
-        ink_picture *icon = w->dock_card_icon ? w->dock_card_icon : w->dock_icon;
+                     w->switcher_name[0] ? w->switcher_name : w->title, TEXT);
+        ink_picture *icon = w->switcher_card_icon ? w->switcher_card_icon : w->switcher_icon;
         if (icon && fw > 18 && fh > title_h + 8) {
             float side = fw < fh - title_h ? fw - 8 : fh - title_h - 8;
             if (side > 0)
@@ -3025,12 +3029,12 @@ static void draw_minimizing(ink_canvas *c, float ox, float oy)
     }
 }
 
-static void draw_dock(ink_canvas *c, float ox, float oy)
+static void draw_switcher(ink_canvas *c, float ox, float oy)
 {
-    if (!dock_visible) return;
-    float progress = dock_progress;
+    if (!switcher_visible) return;
+    float progress = switcher_progress;
     int reps[MAX_WINDOWS], counts[MAX_WINDOWS];
-    int groups = dock_groups(reps, counts);
+    int groups = switcher_groups(reps, counts);
     if (!groups) return;
     float size = 48, gap = 10, width = groups * size + (groups - 1) * gap;
     float sw = (float)screen.width / scale(), sh = (float)screen.height / scale();
@@ -3039,13 +3043,13 @@ static void draw_dock(ink_canvas *c, float ox, float oy)
                 (u32)(0xe0 * progress) << 8 | (u32)(0xf0 * progress);
     ink_round_rect(c, left - 10 - ox, top - 7 - oy, width + 20, 58, 19, glass);
     for (int g = 0; g < groups; g++) {
-        int members[MAX_WINDOWS], member_count = dock_group_members(reps[g], members);
+        int members[MAX_WINDOWS], member_count = switcher_group_members(reps[g], members);
         if (!member_count) continue;
         struct window *w = &windows[members[0]];
         float x = left + g * (size + gap);
         bool running = false;
         for (int m = 0; m < member_count; m++)
-            if (!windows[members[m]].minimized) running = true;
+            if (!windows[members[m]].tucked) running = true;
         u32 tile = running ? 0xe0647188 : 0xd9424b61;
         u32 a = (tile >> 24) * progress, r = ((tile >> 16) & 255) * progress;
         u32 green = ((tile >> 8) & 255) * progress, b = (tile & 255) * progress;
@@ -3057,8 +3061,8 @@ static void draw_dock(ink_canvas *c, float ox, float oy)
                            0xb858687b & ((u32)(255 * progress) << 24 | 0x00ffffff));
         }
         ink_round_rect(c, x - ox, top - oy, size, size, 12, a << 24 | r << 16 | green << 8 | b);
-        if (w->dock_icon)
-            ink_draw_picture(c, w->dock_icon, x + 4 - ox, top + 4 - oy, size - 8, size - 8, progress);
+        if (w->switcher_icon)
+            ink_draw_picture(c, w->switcher_icon, x + 4 - ox, top + 4 - oy, size - 8, size - 8, progress);
         else {
             char glyph[2] = { w->program[0] ? w->program[0] : (w->title[0] ? w->title[0] : '?'), 0 };
             if (font) ink_text(c, font, 22, x + 16 - ox, top + 31 - oy, glyph, WHITE);
@@ -3068,40 +3072,42 @@ static void draw_dock(ink_canvas *c, float ox, float oy)
         if (member_count > 1 && font) {
             char badge[8];
             snprintf(badge, sizeof(badge), "%d", member_count);
-            float bw = ink_text_width(font, DOCK_TINY, badge) + 9;
+            float bw = ink_text_width(font, SWITCHER_TINY, badge) + 9;
             float bx = x + size - bw + 2, by = top - 3;
             ink_round_rect(c, bx - ox, by - oy, bw, 15, 7,
                            0xe52b3444 & ((u32)(255 * progress) << 24 | 0x00ffffff));
-            ink_text(c, font, DOCK_TINY, bx + 4 - ox, by + middle(15, DOCK_TINY) - oy, badge, WHITE);
+            ink_text(c, font, SWITCHER_TINY, bx + 4 - ox, by + middle(15, SWITCHER_TINY) - oy, badge, WHITE);
         }
     }
 
     /* Hovering a stack fans its windows into separate clickable cards. */
-    if (dock_expanded >= 0) {
-        int members[MAX_WINDOWS], member_count = dock_group_members(dock_expanded, members);
+    if (switcher_expanded >= 0) {
+        int members[MAX_WINDOWS], member_count = switcher_group_members(switcher_expanded, members);
         for (int slot = 0; slot < member_count; slot++) {
             i32 px, py, pw, ph;
-            if (!dock_preview_rect(dock_expanded, slot, &px, &py, &pw, &ph)) continue;
+            if (!switcher_preview_rect(switcher_expanded, slot, &px, &py, &pw, &ph)) continue;
             struct window *w = &windows[members[slot]];
             float x = (float)px / scale(), y = (float)py / scale();
             float cw = (float)pw / scale(), ch = (float)ph / scale();
-            bool selected = members[slot] == dock_hover;
+            bool selected = members[slot] == switcher_hover;
             ink_round_rect(c, x - ox, y - oy, cw, ch, 10,
                            selected ? 0xf1e8edf4 : 0xe5dce3ed);
             ink_round_rect(c, x + 2 - ox, y + 2 - oy, cw - 4, 21, 8, INK_HEX(0x303744));
             if (font) {
-                const char *source = w->title[0] ? w->title : w->dock_name;
+                const char *source = w->title[0] ? w->title : w->switcher_name;
                 char title[64];
                 strlcpy(title, source, sizeof(title));
                 float maxw = cw - 14;
                 while (title[0] && ink_text_width(font, SMALL, title) > maxw)
                     title[strlen(title) - 1] = '\0';
-                ink_text(c, font, SMALL, x + 7 - ox, y + 2 + middle(21, SMALL) - oy,
+                /* middle() takes an absolute centre coordinate. Keep the
+                 * baseline inside the card's 21-point title strip. */
+                ink_text(c, font, SMALL, x + 7 - ox, middle(y + 12.5f, SMALL) - oy,
                          title, INK_HEX(0xffffff));
             }
             float side = ch - 31;
             if (side > cw - 12) side = cw - 12;
-            ink_picture *icon = w->dock_card_icon ? w->dock_card_icon : w->dock_icon;
+            ink_picture *icon = w->switcher_card_icon ? w->switcher_card_icon : w->switcher_icon;
             if (icon && side > 0)
                 ink_draw_picture(c, icon, x + (cw - side) / 2 - ox,
                                  y + 25 + (ch - 25 - side) / 2 - oy, side, side, 1.0f);
@@ -3110,12 +3116,12 @@ static void draw_dock(ink_canvas *c, float ox, float oy)
         }
     }
 
-    int hovered = dock_hover;
-    if (hovered >= 0 && dock_expanded < 0 && font) {
-        const char *name = windows[hovered].dock_name[0] ? windows[hovered].dock_name : windows[hovered].title;
+    int hovered = switcher_hover;
+    if (hovered >= 0 && switcher_expanded < 0 && font) {
+        const char *name = windows[hovered].switcher_name[0] ? windows[hovered].switcher_name : windows[hovered].title;
         float label_w = ink_text_width(font, SMALL, name) + 18;
         i32 ix, iy, iw, ih;
-        if (dock_icon_rect(hovered, &ix, &iy, &iw, &ih)) {
+        if (switcher_icon_rect(hovered, &ix, &iy, &iw, &ih)) {
             float lx = (ix + iw / 2.0f) / (float)scale() - label_w / 2;
             if (lx < 8) lx = 8;
             if (lx + label_w > sw - 8) lx = sw - 8 - label_w;
@@ -3127,49 +3133,49 @@ static void draw_dock(ink_canvas *c, float ox, float oy)
     }
 }
 
-static void dock_step(void)
+static void switcher_step(void)
 {
-    if (!dock_animating) return;
-    u64 elapsed = gs_uptime() - dock_anim_at;
-    float t = elapsed >= DOCK_MS ? 1.0f : (float)elapsed / DOCK_MS;
+    if (!switcher_animating) return;
+    u64 elapsed = gs_uptime() - switcher_anim_at;
+    float t = elapsed >= SWITCHER_MS ? 1.0f : (float)elapsed / SWITCHER_MS;
     float eased = t * t * (3.0f - 2.0f * t);
-    dock_progress = dock_from + ((dock_target ? 1.0f : 0.0f) - dock_from) * eased;
+    switcher_progress = switcher_from + ((switcher_target ? 1.0f : 0.0f) - switcher_from) * eased;
     damage(0, (i32)screen.height - pts(76), (i32)screen.width, pts(76));
     if (t >= 1.0f) {
-        dock_animating = false;
-        if (!dock_target) dock_visible = false;
+        switcher_animating = false;
+        if (!switcher_target) switcher_visible = false;
     }
 }
 
-static void dock_reveal(void)
+static void switcher_reveal(void)
 {
     u64 now = gs_uptime();
-    dock_hold_until = now + DOCK_MS + 900;
-    dock_visible = true;
-    if (dock_target) return;
-    dock_from = dock_progress;
-    dock_target = true;
-    dock_animating = true;
-    dock_anim_at = now;
-    dock_step();
+    switcher_hold_until = now + SWITCHER_MS + 900;
+    switcher_visible = true;
+    if (switcher_target) return;
+    switcher_from = switcher_progress;
+    switcher_target = true;
+    switcher_animating = true;
+    switcher_anim_at = now;
+    switcher_step();
 }
 
-static bool minimize_animating(void)
+static bool tuck_animating(void)
 {
     for (int i = 0; i < MAX_WINDOWS; i++)
-        if (windows[i].used && windows[i].minimizing) return true;
+        if (windows[i].used && windows[i].tucking) return true;
     return false;
 }
 
-static void minimize_step(void)
+static void tuck_step(void)
 {
     bool any = false;
     u64 now = gs_uptime();
     for (int i = 0; i < MAX_WINDOWS; i++) {
         struct window *w = &windows[i];
-        if (!w->used || !w->minimizing) continue;
+        if (!w->used || !w->tucking) continue;
         any = true;
-        if (now - w->minimize_at >= DOCK_MS) w->minimizing = false;
+        if (now - w->tuck_at >= SWITCHER_MS) w->tucking = false;
     }
     if (any) damage(0, 0, (i32)screen.width, (i32)screen.height);
 }
@@ -3215,10 +3221,8 @@ static void set_rules(const struct gs_message *msg, const struct ws_size_rules *
         (i32)r->base_w > sw || (i32)r->base_h > sh)
         memset(&w->rules, 0, sizeof(w->rules));   /* an alert, or nonsense: a fixed size */
     if (was != resizable(w) && w->shown >= 0)
-        damage_window(w);                         /* the grip and zoom box come or go */
-    if (!resizable(w))
-        w->zoomed = false;
-    else if (w->restore_w >= 0 && w->restore_h >= 0) {
+        damage_window(w);                         /* the grip and tuck box come or go */
+    if (resizable(w) && w->restore_w >= 0 && w->restore_h >= 0) {
         /* Its first rules: the size it was left at (Windows.ini). */
         u32 nw, nh;
         snap(w, (i32)(w->rules.base_w + (u32)w->restore_w * w->rules.step_w) * scale(),
@@ -3929,7 +3933,7 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
         gpu_inside(&windows[desktop_layer], desktop_layer);
     for (int k = 0; k < order_count; k++) {
         int i = order[k];
-        if (hidden_opening(i) || windows[i].minimized)
+        if (hidden_opening(i) || windows[i].tucked)
             continue;
         const struct window *w = &windows[i];
         bool is_front = i == front;
@@ -3963,19 +3967,19 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
 
     /* The bar and menus: drawn again only where damaged, and while no
      * menu is open, only on the bar. */
-    bool busy = open_menu >= 0 || peek || peek_k > 0.0f || closing || dock_visible;
+    bool busy = open_menu >= 0 || peek || peek_k > 0.0f || closing || switcher_visible;
     i32 oy1 = busy || overlay_busy ? y1 : (y1 < pts(BAR_H) ? y1 : pts(BAR_H));
     overlay_busy = busy;
     if (oy1 > y0) {
         struct gs_rect r = { (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(oy1 - y0) };
         ink_canvas *c = wsgpu_overlay(&r);
         float ox = (float)x0 / s, oy = (float)y0 / s;
-        draw_minimizing(c, ox, oy);
+        draw_tucking(c, ox, oy);
         draw_closing(c, ox, oy);
         if (!bar_hidden())
             draw_bar(c, ox, oy, (float)screen.width / s);
         draw_open(c, ox, oy);
-        draw_dock(c, ox, oy);
+        draw_switcher(c, ox, oy);
         wsgpu_overlay_drawn();
     }
     wsgpu_overlay_draw();
@@ -4028,15 +4032,15 @@ static void desktop_wheel(i32 across, i32 down)
 static void desktop_button(bool down, u16 button)
 {
     i32 x = (i32)at_x, y = (i32)at_y;
-    if (button == 1 && down && dock_visible) {
-        int di = dock_window_at(x, y);
+    if (button == 1 && down && switcher_visible) {
+        int di = switcher_window_at(x, y);
         if (di >= 0) {
-            bool was_minimized = windows[di].minimized;
+            bool was_tucked = windows[di].tucked;
             i32 sx, sy, sw, sh;
-            bool have_source = dock_restore_rect(di, &sx, &sy, &sw, &sh);
+            bool have_source = switcher_restore_rect(di, &sx, &sy, &sw, &sh);
             set_front(di);
-            if (was_minimized && have_source)
-                opening_from_dock_start(di, sx, sy, sw, sh);
+            if (was_tucked && have_source)
+                opening_from_switcher_start(di, sx, sy, sw, sh);
             damage(0, 0, (i32)screen.width, (i32)screen.height);
             return;
         }
@@ -4094,8 +4098,8 @@ static void desktop_button(bool down, u16 button)
             box_damage(i);
             if (over && box_part == PART_CLOSE)
                 tell(&windows[i], WS_CLOSE, 0, 0, 0, NULL, 0);
-            else if (over && box_part == PART_ZOOM)
-                zoom(&windows[i]);
+            else if (over && box_part == PART_TUCK)
+                tuck(&windows[i]);
             else if (over && box_part == PART_FULL)
                 full_screen(&windows[i], !windows[i].full_screen);
         }
@@ -4196,7 +4200,7 @@ static void desktop_button(bool down, u16 button)
         drag_dy = y - windows[i].y;
         break;
     case PART_CLOSE:
-    case PART_ZOOM:
+    case PART_TUCK:
     case PART_FULL:
         box_pressed = i;                 /* shaded; acts when let go over it */
         box_part = part;
@@ -4386,21 +4390,21 @@ static void set_strips(const struct gs_message *m, const struct ws_text_areas *t
 
 static void desktop_moved(void)
 {
-    if (dock_visible) dock_update_hover();
-    bool show_dock = at_y >= (u32)screen.height - (u32)pts(10) ||
-                     (dock_visible && (at_y >= (u32)screen.height - (u32)pts(76) ||
-                                       dock_pointer_inside() || gs_uptime() < dock_hold_until));
-    if (show_dock != dock_target) {
-        if (show_dock) dock_reveal();
+    if (switcher_visible) switcher_update_hover();
+    bool show_switcher = at_y >= (u32)screen.height - (u32)pts(10) ||
+                     (switcher_visible && (at_y >= (u32)screen.height - (u32)pts(76) ||
+                                       switcher_pointer_inside() || gs_uptime() < switcher_hold_until));
+    if (show_switcher != switcher_target) {
+        if (show_switcher) switcher_reveal();
         else {
-            dock_from = dock_progress;
-            dock_target = false;
-            dock_anim_at = gs_uptime();
-            dock_animating = true;
-            dock_hold_until = 0;
+            switcher_from = switcher_progress;
+            switcher_target = false;
+            switcher_anim_at = gs_uptime();
+            switcher_animating = true;
+            switcher_hold_until = 0;
         }
     }
-    if (dock_visible) dock_update_hover();
+    if (switcher_visible) switcher_update_hover();
     update_shape();
     update_hover();
     update_glow();
@@ -4419,8 +4423,6 @@ static void desktop_moved(void)
         struct window *w = &windows[resizing];
         u32 nw, nh;
         snap(w, (i32)resize_w + (x - resize_x), (i32)resize_h + (y - resize_y), &nw, &nh, false);
-        if (nw != w->w || nh != w->h)
-            w->zoomed = false;               /* the grip ends the zoom (question 49) */
         set_size(w, nw, nh);
     } else if (dragging >= 0) {
         struct window *w = &windows[dragging];
@@ -4804,7 +4806,7 @@ static void window_letter(const struct gs_message *m, u32 kind)
     case WINDOWSERVER_CLOSE_WINDOW:
     case WINDOWSERVER_SET_TITLE:
     case WINDOWSERVER_FRONT:
-    case WINDOWSERVER_ZOOM:
+    case WINDOWSERVER_TUCK:
         if (m->length >= sizeof(struct ws_window)) {
             struct ws_window w;
             memcpy(&w, m->data, sizeof(w));
@@ -4820,9 +4822,9 @@ static void window_letter(const struct gs_message *m, u32 kind)
                 }
             } else if (kind == WINDOWSERVER_CLOSE_WINDOW) {
                 remove_window(i);
-            } else if (kind == WINDOWSERVER_ZOOM) {
+            } else if (kind == WINDOWSERVER_TUCK) {
                 if (windows[i].shown >= 0 && modal_for(windows[i].task, i) < 0)
-                    zoom(&windows[i]);
+                    tuck(&windows[i]);
             } else if (kind == WINDOWSERVER_FRONT) {
                 /* With a dialog up, the dialog comes forward instead, as
                  * for a click; either way the program hears an answer, so
@@ -4838,8 +4840,8 @@ static void window_letter(const struct gs_message *m, u32 kind)
             } else {
                 memcpy(windows[i].title, w.title, sizeof(windows[i].title));
                 windows[i].title[sizeof(windows[i].title) - 1] = '\0';
-                update_dock_card_icon(&windows[i]);
-                if (dock_expanded >= 0 && same_dock_app(dock_expanded, i))
+                update_switcher_card_icon(&windows[i]);
+                if (switcher_expanded >= 0 && same_switcher_app(switcher_expanded, i))
                     damage(0, (i32)screen.height - pts(190), (i32)screen.width, pts(190));
                 damage(windows[i].x, windows[i].y, frame_w(&windows[i]), pts(TITLE_H));
             }
@@ -5230,12 +5232,12 @@ int main(int argc, char **argv)
             wait = to_saver;
         if (closing && wait > PEEK_EVERY_MS)
             wait = PEEK_EVERY_MS;      /* a frame of a window's shrink */
-        if (dock_animating && wait > PEEK_EVERY_MS)
-            wait = PEEK_EVERY_MS;      /* a frame of the dock's eased slide */
-        if (minimize_animating() && wait > PEEK_EVERY_MS)
-            wait = PEEK_EVERY_MS;      /* a window travelling into the dock */
-        if (dock_hold_until > now && dock_hold_until - now < wait)
-            wait = dock_hold_until - now;
+        if (switcher_animating && wait > PEEK_EVERY_MS)
+            wait = PEEK_EVERY_MS;      /* a frame of the switcher's eased slide */
+        if (tuck_animating() && wait > PEEK_EVERY_MS)
+            wait = PEEK_EVERY_MS;      /* a window travelling into the switcher */
+        if (switcher_hold_until > now && switcher_hold_until - now < wait)
+            wait = switcher_hold_until - now;
         if (peek_anim && wait > PEEK_EVERY_MS)
             wait = PEEK_EVERY_MS;      /* a frame of the title bar's slide */
         if (peek_due && (peek_due > now ? peek_due - now : 0) < wait)
@@ -5303,10 +5305,10 @@ int main(int argc, char **argv)
         if (drag.sliding)
             slide_step();
         closing_step();
-        dock_step();
-        minimize_step();
-        if (dock_target && dock_hold_until && gs_uptime() >= dock_hold_until) {
-            dock_hold_until = 0;
+        switcher_step();
+        tuck_step();
+        if (switcher_target && switcher_hold_until && gs_uptime() >= switcher_hold_until) {
+            switcher_hold_until = 0;
             desktop_moved();
         }
         if (peek_due || peek_away || peek_anim || peek) {

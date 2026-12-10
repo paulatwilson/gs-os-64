@@ -1862,3 +1862,14 @@ New messages: `WINDOWSERVER_SETTINGS` (33, System Settings: read my settings aga
 **Tested** (QEMU, 2560 by 1440, a fresh disk in Desktop mode): the badge menu with its lines; About showing "Version 0.2.103 alpha" and 512 MB; Switch to CLI (Oceanus quit and the full-screen shell came up); in CLI mode the badge menu (Ctrl-Alt-Space, Left) shows Switch to Desktop; `desktop` back to the desktop, Scout's icons and Oceanus reopened.
 
 **Known:** `desktop` typed in Desktop mode says "Switching to the desktop..." and nothing happens (the window server ignores it). Not tried on the GPU QEMU.
+
+## Tuck replaces zoom (10 Dec 2026)
+
+Paul's choices. The green box no longer zooms: since the switcher came in, it puts the window away there. So it was renamed and redrawn. Never "minimise".
+
+- **Name:** Tuck. The Window menu item is **Tuck Away** (the system key and M, as Zoom had).
+- **Symbol:** a box with a filled bar along its bottom, in every style but Retro. Retro keeps the classic box-in-box look: an outlined flat strip sharing the box's bottom edge. Today's built-in frame is Retro, so that is what's drawn now. See `docs/appearance/appearance-styles.md`; the theme piece is `tuck` (`docs/theme-format-spec.md`).
+- **Code:** in the window server `zoom()` is `tuck()`, `PART_ZOOM` is `PART_TUCK`, and `minimized` and the `minimize_` fields are `tucked`, `tucking` and `tuck_`. `WINDOWSERVER_ZOOM` is `WINDOWSERVER_TUCK` (still 22), and libgs's `gs_window_zoom` is `gs_window_tuck`. The Toolbox's `tbg_zoom` is `tbg_tuck`.
+- **Zoom's leftovers removed:** the window server's `zoomed` and `your_` size (nothing set them any more), `zoom_w` and `zoom_h` in `struct ws_size_rules`, and the Toolbox's `tb_set_zoom_size` (it did nothing; Circuit Stack's one call came out).
+- **Tested** in QEMU (TCG, 1920 by 1080, a throwaway disk in Desktop mode): the new symbol in Scout's title bar; Window > Tuck Away with the system key and M; clicking the tuck box puts the window into the switcher; clicking its icon there brings it back. Built with no warnings. Not tested on Paul's Mac, at 2x, or the Text Sizes.
+- **The switcher's name in the code** (Paul, 10 Dec 2026: "switcher, that is our name for it"): "dock" became "switcher" everywhere in `windowserver.c` (`switcher_reveal`, `switcher_groups`, `SWITCHER_MS` and the rest, 215 places). Built with no warnings; tucking and bringing back tested again in QEMU.

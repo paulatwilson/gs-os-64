@@ -250,7 +250,6 @@ struct tb_window {
     bool dialog;                    /* made by tb_new_dialog */
     int desk_rows, desk_columns;    /* desktop: its content's size once resized; 0 as made */
     int min_rows, min_columns, max_rows, max_columns;   /* tb_set_size_limits; 0 the usual */
-    int zoom_rows, zoom_columns;    /* tb_set_zoom_size; 0 the screen */
     char *keep;                     /* tb_keep_place_as, or NULL */
     char *file;                     /* tb_window_file, or NULL */
     bool pills_glow;                /* the system key is held over it: every pill shows */
@@ -569,7 +568,7 @@ int  tbm_desktop_choice(tb_window *w, int menu, int item, tb_event *e);
 void tbg_open_menus(void);
 /* A right-click menu drawn by the window server: true if it was sent. */
 bool tbg_context_menu(tb_window *w, const char *names, u32 disabled);
-void tbg_zoom(tb_window *w);        /* the Window menu's Zoom: as its zoom box does */
+void tbg_tuck(tb_window *w);        /* the Window menu's Tuck Away: as its tuck box does */
 void tbg_full_screen(tb_window *w, bool on);   /* its Full Screen */
 
 /* Graphics only (graphics.c). */

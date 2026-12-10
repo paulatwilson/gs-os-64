@@ -575,10 +575,10 @@ static void send_menus(tb_window *w)
         sent(err);                   /* the window server is busy: again soon */
 }
 
-void tbg_zoom(tb_window *w)
+void tbg_tuck(tb_window *w)
 {
     if (w && w->gfx && w->gfx->open)
-        gs_window_zoom(&w->gfx->gw);
+        gs_window_tuck(&w->gfx->gw);
 }
 
 void tbg_full_screen(tb_window *w, bool on)

@@ -17,7 +17,7 @@ A piece is any element (usually a `<g>`) with `data-piece`. A theme maker's own 
 | Piece | Needed? | What it is |
 |---|---|---|
 | `bar` | yes | The title bar. Stretches. |
-| `close`, `full`, `zoom` | yes | The three boxes. Never stretch. |
+| `close`, `full`, `tuck` | yes | The three boxes. Never stretch. Tuck (the old zoom box) tucks the window into the switcher. |
 | `title` | yes | A sample `<text>`. Its style is copied. |
 | `title-back` | no | Drawn behind the title, over the bar. Stretches to fit the title. |
 | `frame` | yes | The window's border and shadow. Stretches. The middle is left clear. |
@@ -30,7 +30,7 @@ A piece is any element (usually a `<g>`) with `data-piece`. A theme maker's own 
 
 ## Who draws what
 
-- **The window server places the pieces.** Close on the left, full screen and zoom on the right, the title in the middle. The theme sets only the pieces' sizes and looks.
+- **The window server places the pieces.** Close on the left, full screen and tuck on the right, the title in the middle. The theme sets only the pieces' sizes and looks.
 - **The title:** the window server takes the font, size, colour and filters (such as glow or shadow) of the `title` piece, and draws the real window name with them.
 - **States:** if a box has no `hover` or `pressed` piece, it's drawn as normal. If a piece has no `back` version, the normal one is drawn, faded.
 - **Sizes:** drawn in points. Ink scales them for 1x, 2x and the text sizes, and keeps the dots for each (dots once).
@@ -55,7 +55,7 @@ If a needed piece is missing or can't be drawn, the whole theme is refused. The 
   <g data-piece="close">...red box...</g>
   <g data-piece="close" data-state="pressed">...</g>
   <g data-piece="full">...</g>
-  <g data-piece="zoom">...</g>
+  <g data-piece="tuck">...</g>
   <g data-piece="frame" data-edges="8 8 8 8" filter="url(#shadow)">...</g>
 </svg>
 ```

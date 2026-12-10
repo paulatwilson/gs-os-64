@@ -8,7 +8,7 @@
  * the window's dark grey, in Ada.64. Text areas stay in Ada.64 Mono, one
  * letter a cell, so columns line up.
  *
- * The window server draws the frame (title bar, close and zoom boxes), so
+ * The window server draws the frame (title bar, close, full-screen and tuck boxes), so
  * frames and the text menu bar draw nothing here. */
 
 #include "tb_private.h"

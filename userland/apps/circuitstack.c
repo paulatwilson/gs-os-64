@@ -201,7 +201,7 @@ int main(void) {
     if(!window) {tb_end();return 1;}
     tb_menu *game=tb_new_menu("Game"); if(!game) {tb_end();return 1;}
     int new_item=tb_add_item(game,"New Game",'N',0), pause_item=tb_add_item(game,"Pause",'P',0);
-    tb_set_size_limits(window,20,34,0,0); tb_set_zoom_size(window,0,0);
+    tb_set_size_limits(window,20,34,0,0);
     tb_set_menu_bar(window,&game,1); tb_set_painter(window,paint); new_game();
     int timer=tb_set_timer(40,true); if(!timer) {tb_end();return 1;}
     u64 last=gs_uptime(); tb_event e;
