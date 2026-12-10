@@ -124,6 +124,7 @@ struct ink_path {
     float  min_x, min_y, max_x, max_y;
     bool   has_bounds;
     bool   out_of_memory;      /* a point or outline couldn't be kept */
+    bool   even_odd;           /* filled by the even-odd rule (ink_path_even_odd) */
 };
 
 ink_path *ink_new_path(void)
@@ -148,6 +149,26 @@ void ink_clear_path(ink_path *p)
     p->outlines = 0;
     p->has_bounds = false;
     p->out_of_memory = false;
+    p->even_odd = false;
+}
+
+void ink_path_even_odd(ink_path *p, bool on)
+{
+    p->even_odd = on;
+}
+
+/* How much of a dot a path covers, from its running sum of edges: the
+ * non-zero rule (any winding is inside) or the even-odd rule (inside
+ * where the winding is odd, so a shape inside another is a hole whichever
+ * way it goes round). Edges a dot only partly crosses give fractions, so
+ * both stay smooth. */
+static inline float coverage(float sum, bool even_odd)
+{
+    float w = fabsf(sum);
+    if (!even_odd)
+        return w > 1 ? 1 : w;
+    w -= 2 * floorf(w / 2);
+    return w > 1 ? 2 - w : w;
 }
 
 bool ink_path_out_of_memory(const ink_path *p)
@@ -736,7 +757,7 @@ static inline u64 hash_word(u64 h, u64 v)
 static u64 hash_path(u64 h, const ink_path *p, float scale, int left, int top)
 {
     union { float f; u32 u; } x, y;
-    h = hash_word(h, (u64)(u32)p->count << 32 | (u32)p->outlines);
+    h = hash_word(h, (u64)(u32)p->count << 32 | (u32)p->outlines | (u64)p->even_odd << 63);
     for (int o = 0; o < p->outlines; o++)
         h = hash_word(h, (u64)(u32)p->starts[o]);
     for (int i = 0; i < p->count; i++) {
@@ -827,14 +848,10 @@ static void engine_fill(ink_canvas *c, const ink_path *shape, const ink_path *cu
             u64 at = (u64)(top - y0 + y) * w;
             for (int x = 0; x < w; x++) {
                 sum += ra[x];
-                float cover = fabsf(sum);
-                if (cover > 1)
-                    cover = 1;
+                float cover = coverage(sum, shape->even_odd);
                 for (int m = 0; m < masks; m++) {
                     sums[m] += a[band_size * (u64)(m + 1) + (u64)y * (w + 2) + x];
-                    float cc = fabsf(sums[m]);
-                    if (cc > 1)
-                        cc = 1;
+                    float cc = coverage(sums[m], mask_path[m]->even_odd);
                     cover *= (cutting && m == n) ? 1 - cc : cc;
                 }
                 if (paint)
@@ -923,7 +940,7 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
             if (solid) {
                 for (int x = 0; x < w; x++) {
                     sum += ra[x];
-                    float cover = fabsf(sum);
+                    float cover = coverage(sum, shape->even_odd);
                     if (cover >= 0.998f)
                         dots[x] = colour;
                     else if (cover > 0.002f)
@@ -933,14 +950,10 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
             }
             for (int x = 0; x < w; x++) {
                 sum += ra[x];
-                float cover = fabsf(sum);
-                if (cover > 1)
-                    cover = 1;
+                float cover = coverage(sum, shape->even_odd);
                 for (int m = 0; m < masks; m++) {
                     sums[m] += a[band_size * (u64)(m + 1) + (u64)y * (w + 2) + x];
-                    float cc = fabsf(sums[m]);
-                    if (cc > 1)
-                        cc = 1;
+                    float cc = coverage(sums[m], mask_path[m]->even_odd);
                     cover *= (cutting && m == n) ? 1 - cc : cc;
                 }
                 if (cover > 0.002f)
@@ -1064,4 +1077,110 @@ void ink_round_rect(ink_canvas *c, float x, float y, float w, float h, float rad
 void ink_circle(ink_canvas *c, float cx, float cy, float radius, ink_colour colour)
 {
     fill_one(c, add_circle5, cx, cy, radius, 0, 0, colour);
+}
+
+/* ---- Blur, and dots laid on a canvas ---- */
+
+/* One line of dots, through a box `r` dots either side: what's off the
+ * ends is clear. in and out are different lines; step is how far apart
+ * the dots are. */
+static void box_line(const u32 *in, u32 *out, int n, int r)
+{
+    u32 sum[4] = { 0, 0, 0, 0 }, d = (u32)(2 * r + 1);
+    for (int i = 0; i < r && i < n; i++)
+        for (int k = 0; k < 4; k++)
+            sum[k] += in[i] >> (k * 8) & 0xff;
+    for (int i = 0; i < n; i++) {
+        if (i + r < n)
+            for (int k = 0; k < 4; k++)
+                sum[k] += in[i + r] >> (k * 8) & 0xff;
+        u32 v = 0;
+        for (int k = 0; k < 4; k++)
+            v |= ((sum[k] + d / 2) / d) << (k * 8);
+        out[i] = v;
+        if (i - r >= 0)
+            for (int k = 0; k < 4; k++)
+                sum[k] -= in[i - r] >> (k * 8) & 0xff;
+    }
+}
+
+/* The three box widths that together blur as a Gaussian of `sigma`. */
+static void boxes_for(float sigma, int r[3])
+{
+    float ideal = sqrtf(12 * sigma * sigma / 3 + 1);
+    int lo = (int)floorf(ideal);
+    if (lo % 2 == 0)
+        lo--;
+    int hi = lo + 2;
+    float m_ideal = (12 * sigma * sigma - 3.0f * lo * lo - 12.0f * lo - 9) / (-4.0f * lo - 4);
+    int m = (int)(m_ideal + 0.5f);
+    for (int i = 0; i < 3; i++)
+        r[i] = ((i < m ? lo : hi) - 1) / 2;
+}
+
+bool ink_blur(u32 *dots, int width, int height, int row, float sx, float sy)
+{
+    int n = width > height ? width : height;
+    u32 *a = malloc((u64)n * 2 * sizeof(u32));
+    if (!a)
+        return false;
+    u32 *b = a + n;
+    int r[3];
+    if (sx > 0.1f) {
+        boxes_for(sx, r);
+        for (int y = 0; y < height; y++) {
+            u32 *line = dots + (u64)y * row;
+            box_line(line, a, width, r[0]);
+            box_line(a, b, width, r[1]);
+            box_line(b, line, width, r[2]);
+        }
+    }
+    if (sy > 0.1f) {
+        boxes_for(sy, r);
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++)
+                b[y] = dots[(u64)y * row + x];
+            box_line(b, a, height, r[0]);
+            box_line(a, b, height, r[1]);
+            box_line(b, a, height, r[2]);
+            for (int y = 0; y < height; y++)
+                dots[(u64)y * row + x] = a[y];
+        }
+    }
+    free(a);
+    return true;
+}
+
+void ink_draw_dots(ink_canvas *c, int x, int y, const u32 *dots, int width, int height, int row)
+{
+    /* Only the part on the canvas. */
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    int x1 = x + width > c->width ? c->width : x + width, y1 = y + height > c->height ? c->height : y + height;
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    const u32 *from = dots + (u64)(y0 - y) * row + (x0 - x);
+    if (c->engine) {
+        c->engine->dots(c, 0, x0, y0, x0, y0, x1 - x0, y1 - y0, from, row);
+    } else {
+        for (int j = 0; j < y1 - y0; j++) {
+            u32 *to = c->pixels + (u64)(y0 + j) * c->stride + x0;
+            const u32 *src = from + (u64)j * row;
+            for (int i = 0; i < x1 - x0; i++) {
+                u32 s = src[i], a = s >> 24;
+                if (!a)
+                    continue;
+                if (a == 255) {
+                    to[i] = s;
+                    continue;
+                }
+                u32 d = to[i], out = 0;
+                for (int k = 0; k < 32; k += 8) {
+                    u32 v = (s >> k & 0xff) + ((d >> k & 0xff) * (255 - a) + 127) / 255;
+                    out |= (v > 255 ? 255 : v) << k;
+                }
+                to[i] = out;
+            }
+        }
+    }
+    mark_changed(c, x0, y0, x1, y1);
 }

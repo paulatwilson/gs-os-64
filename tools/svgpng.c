@@ -9,8 +9,9 @@
  * it's stretched to fill WIDTH by HEIGHT instead, its edges L, T, R and
  * B units in keeping their size (ink_draw_picture_stretched).
  *
- * Built from userland/ink/ink.c and svg.c with the real headers; only the
- * file calls GS/OS would make are stood in for, below. */
+ * Built from userland/ink (ink.c, svg.c, font.c, fontcheck.c, look.c)
+ * with the real headers; only the file calls GS/OS would make are stood
+ * in for, below. */
 #include "gs.h"
 #include "ink.h"
 #include <stdio.h>
@@ -18,13 +19,37 @@
 #include <string.h>
 #include <zlib.h>
 
-/* svg.c's ink_open_picture reads through GS/OS; svgpng reads the file
- * itself and uses ink_picture_from_memory, so these are never reached. */
+/* svg.c's ink_open_picture reads through GS/OS; svgpng reads the picture
+ * itself and uses ink_picture_from_memory. The one file Ink reads is a
+ * font, for <text>: GS/OS's /<drive>/System/Fonts/<name> is read here
+ * from build/fonts/<name>.ttf, or $SVGPNG_FONTS/<name>.ttf. */
 #include "../userland/ink/ink_files.h"
+int gs_volume(struct gs_volume_info *info)
+{
+    memset(info, 0, sizeof *info);
+    memcpy(info->name, "Main Drive", 11);
+    return GS_OK;
+}
+
 const char *ink_read_file(const char *path, u64 max, u8 **data, u64 *length)
 {
-    (void)path, (void)max, (void)data, (void)length;
-    abort();
+    const char *name = strrchr(path, '/'), *folder = getenv("SVGPNG_FONTS");
+    char real[1024];
+    snprintf(real, sizeof real, "%s/%s.ttf", folder ? folder : "build/fonts", name ? name + 1 : path);
+    FILE *f = fopen(real, "rb");
+    if (!f)
+        return "isn't there";
+    static u8 buf[16 << 20];
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    if (n > max)
+        return "is too big";
+    *data = malloc(n ? n : 1);
+    if (!*data)
+        return "couldn't be read: out of memory";
+    memcpy(*data, buf, n);
+    *length = n;
+    return NULL;
 }
 void strlcpy(char *dst, const char *src, usize size)
 {

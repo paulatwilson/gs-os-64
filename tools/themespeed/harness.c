@@ -26,6 +26,11 @@ const char *ink_read_file(const char *path, u64 max, u8 **data, u64 *length)
     abort();
 }
 const char ink_out_of_memory[] = "couldn't be read: out of memory";
+int gs_volume(struct gs_volume_info *info)     /* (svg.c's fonts: not used here) */
+{
+    memset(info, 0, sizeof *info);
+    return GS_ERR_NOT_FOUND;
+}
 void strlcpy(char *dst, const char *src, usize size)
 {
     if (!size)

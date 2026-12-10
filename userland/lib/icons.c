@@ -41,6 +41,17 @@ static bool standard_there(const char *name, char *path, usize size)
     return usable(path);
 }
 
+/* Folder paths can arrive with a trailing slash (for example after
+ * navigating to the volume root). Treat that as the same directory when
+ * assigning its standard folder icon. */
+static bool same_folder(const char *a, const char *b)
+{
+    usize na = strlen(a), nb = strlen(b);
+    while (na > 1 && a[na - 1] == '/') na--;
+    while (nb > 1 && b[nb - 1] == '/') nb--;
+    return na == nb && memcmp(a, b, na) == 0;
+}
+
 /* System/File Types, read the first time a file's kind is wanted. */
 static struct ft_table *types;
 
@@ -80,25 +91,25 @@ static const char *special_folder(const char *folder, const char *name)
     char root[300] = "/", home[GS_PATH_ICON], path[GS_PATH_ICON];
     if (gs_volume(&vol) == GS_OK)
         strlcpy(root + 1, vol.name, sizeof(root) - 1);
-    if (strcmp(folder, root) == 0)
+    if (same_folder(folder, root))
         for (usize i = 0; i < sizeof(top) / sizeof(top[0]); i++)
             if (strcmp(name, top[i]) == 0)
                 return top[i];
     path_join(path, sizeof(path), root, "System");
-    if (strcmp(folder, path) == 0 && strcmp(name, "Commands") == 0)
+    if (same_folder(folder, path) && strcmp(name, "Commands") == 0)
         return "Commands";
     path_join(path, sizeof(path), root, "System/Utilities");
-    if (strcmp(folder, path) == 0 && strcmp(name, "Control Panel") == 0)
+    if (same_folder(folder, path) && strcmp(name, "Control Panel") == 0)
         return "Control Panel";
     path_join(path, sizeof(path), root, "Apps");
-    if (strcmp(folder, path) == 0 && strcmp(name, "Games") == 0)
+    if (same_folder(folder, path) && strcmp(name, "Games") == 0)
         return "Games";
     if (gs_get_home(home, sizeof(home)) < 0)
         return NULL;
     path_join(path, sizeof(path), folder, name);
-    if (strcmp(path, home) == 0)
+    if (same_folder(path, home))
         return "Home";
-    if (strcmp(folder, home) == 0)
+    if (same_folder(folder, home))
         for (usize i = 0; i < sizeof(mine) / sizeof(mine[0]); i++)
             if (strcmp(name, mine[i]) == 0)
                 return mine[i];

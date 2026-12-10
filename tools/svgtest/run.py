@@ -1,11 +1,23 @@
 #!/usr/bin/env python3
-"""Tests for Ink's SVG gradients, and for stretched pictures: each SVG is drawn by svgpng (GS/OS's own
-Ink, built for this machine), then colours are measured at points where
-the SVG standard says what they must be.
+"""Tests for Ink's SVG reader: gradients, colours, <use> and <symbol>,
+<style> sheets, dashed lines, text, fill rules, filters (blur), and
+stretched pictures. Each SVG is
+drawn by svgpng (GS/OS's own Ink, built for this machine), then colours
+are measured at points where the SVG standard says what they must be.
 
     tools/svgtest/run.py SVGPNG-PROGRAM [PICTURES-FOLDER]
+
+From the top of the source tree, after make (text needs build/fonts):
+
+    I="-Iuserland/include -Icommon/include"
+    cc -O1 $I tools/svgpng.c userland/ink/{ink,svg,font,fontcheck,look}.c -lz -lm -o /tmp/svgpng
+    tools/svgtest/run.py /tmp/svgpng
 """
 import os, subprocess, sys, tempfile, zlib, struct
+
+def read_size(path):
+    d = open(path, 'rb').read()
+    return struct.unpack('>II', d[16:24])
 
 def read_png(path):
     d = open(path, 'rb').read()
@@ -94,9 +106,263 @@ TESTS = {
         'too many stops'),
 }
 
+# Colours, each filling the picture over white: name: (fill, attributes,
+# expected rgb), or a string: the reason it must be refused.
+def filled(fill, attrs='', group=''):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><g {group}>'
+            f'<rect width="200" height="200" fill="{fill}" {attrs}/></g></svg>')
+COLOURS = {
+    'rgba()': (filled('rgba(255,0,0,0.5)'), (255, 127, 127)),
+    'rgb() with spaces and a / alpha': (filled('rgb(255 0 0 / 50%)'), (255, 127, 127)),
+    'rgb() in percentages': (filled('rgb(0%, 100%, 0%)'), (0, 255, 0)),
+    '#rgba': (filled('#f008'), (255, 119, 119)),
+    '#rrggbbaa': (filled('#ff000080'), (255, 127, 127)),
+    'hsl()': (filled('hsl(120, 100%, 50%)'), (0, 255, 0)),
+    'hsl() with deg and spaces': (filled('hsl(240deg 100% 25%)'), (0, 0, 128)),
+    'hsla()': (filled('hsla(0, 100%, 50%, 0.5)'), (255, 127, 127)),
+    'hsl() a turn round': (filled('hsl(480, 100%, 50%)'), (0, 255, 0)),
+    'currentColor': (filled('currentColor', 'color="blue"'), (0, 0, 255)),
+    'currentColor from a group': (filled('currentColor', '', 'color="#0f0"'), (0, 255, 0)),
+    'a CSS name': (filled('lightgoldenrodyellow'), (0xfa, 0xfa, 0xd2)),
+    'a CSS name, any case': (filled('RebeccaPurple'), (0x66, 0x33, 0x99)),
+    'transparent': (filled('transparent'), (255, 255, 255)),
+    'rgb() too short': (filled('rgb(1, 2)'), "has a colour that isn't one"),
+    'an unknown name': (filled('glitter'), "has a colour GS/OS doesn't know"),
+    'a bad #': (filled('#12345'), "has a colour that isn't one"),
+}
+
+# <use> and <symbol>: name: (svg body, [(x, y, rgb)]), or a string: the
+# reason it must be refused.
+def pic(body): return f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 200">{body}</svg>'
+RED, BLACK, WHITE = (255, 0, 0), (0, 0, 0), (255, 255, 255)
+BOMB = '<rect id="b0" width="1" height="1"/>' + ''.join(
+    f'<g id="b{i}">' + f'<use href="#b{i - 1}"/>' * 10 + '</g>' for i in range(1, 7))
+USES = {
+    'a use moved by x and y': (pic('<defs><rect id="r" width="50" height="50"/></defs><use href="#r" x="100" y="100"/>'),
+        [(125, 125, BLACK), (25, 25, WHITE)]),
+    'xlink:href': (pic('<defs><rect id="r" width="50" height="50"/></defs><use xlink:href="#r" x="100"/>'),
+        [(125, 25, BLACK)]),
+    'the use\'s fill passed down': (pic('<defs><rect id="r" width="50" height="50"/></defs><use href="#r" fill="red"/>'),
+        [(25, 25, RED)]),
+    'the shape\'s own fill wins': (pic('<defs><rect id="r" width="50" height="50" fill="#000"/></defs>'
+        '<use href="#r" fill="red"/>'), [(25, 25, BLACK)]),
+    'a shape drawn, then used again': (pic('<rect id="r" width="50" height="50"/><use href="#r" transform="translate(100 0)"/>'),
+        [(25, 25, BLACK), (125, 25, BLACK), (75, 25, WHITE)]),
+    'a group used': (pic('<g id="g"><rect width="20" height="20"/><rect x="30" width="20" height="20"/></g>'
+        '<use href="#g" y="100"/>'), [(10, 110, BLACK), (40, 110, BLACK), (25, 110, WHITE)]),
+    'a symbol fitted into the use': (pic('<symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol>'
+        '<use href="#s" x="50" y="50" width="100" height="100"/>'),
+        [(100, 100, BLACK), (55, 55, BLACK), (40, 40, WHITE), (160, 160, WHITE), (5, 5, WHITE)]),
+    'a symbol kept in shape': (pic('<symbol id="s" viewBox="0 0 10 20"><rect width="10" height="20"/></symbol>'
+        '<use href="#s" width="200" height="100"/>'), [(100, 50, BLACK), (60, 50, WHITE), (140, 50, WHITE)]),
+    'a symbol, not used': (pic('<symbol id="s"><rect width="200" height="200"/></symbol>'), [(100, 100, WHITE)]),
+    'a use before its shape': (pic('<use href="#r"/><rect id="r" width="9" height="9"/>'), 'before it\'s defined'),
+    'a use inside what it uses': (pic('<g id="a"><rect width="9" height="9"/><use href="#a"/></g>'), 'inside itself'),
+    'a use that names nothing': (pic('<use href="r"/>'), "doesn't name a shape"),
+    'too many uses inside uses': (pic(BOMB), 'is too detailed'),
+}
+
+# <style> sheets: name: (svg body, [(x, y, rgb)]), or the reason refused.
+BLUE, GREEN = (0, 0, 255), (0, 128, 0)
+def sheet(css, body): return pic(f'<style>{css}</style>{body}')
+BOX = '<rect class="a" id="x" width="200" height="200"/>'
+SHEETS = {
+    'a class': (sheet('.a{fill:red}', BOX), [(100, 100, RED)]),
+    'a tag': (sheet('rect { fill: red; }', BOX), [(100, 100, RED)]),
+    'tag and class together': (sheet('rect.a{fill:red} circle.a{fill:blue}', BOX), [(100, 100, RED)]),
+    'an id beats a class': (sheet('#x{fill:blue} .a{fill:red}', BOX), [(100, 100, BLUE)]),
+    'the later of two equal rules': (sheet('.a{fill:blue} .a{fill:red}', BOX), [(100, 100, RED)]),
+    'a sheet beats an attribute': (sheet('.a{fill:red}', '<rect class="a" fill="green" width="200" height="200"/>'),
+        [(100, 100, RED)]),
+    'style="" beats a sheet': (sheet('.a{fill:red}', '<rect class="a" style="fill:green" width="200" height="200"/>'),
+        [(100, 100, GREEN)]),
+    'style="" beats an attribute, whatever the order': (pic('<rect style="fill:green" fill="red" width="200" height="200"/>'),
+        [(100, 100, GREEN)]),
+    'one of several classes': (sheet('.b{fill:red}', '<rect class="a  b" width="200" height="200"/>'), [(100, 100, RED)]),
+    'commas': (sheet('.q, .a , .z{fill:red}', BOX), [(100, 100, RED)]),
+    'inside': (sheet('g.box rect{fill:red}', '<g class="box"><g><rect width="100" height="200"/></g></g>'
+        '<rect x="100" width="100" height="200"/>'), [(50, 100, RED), (150, 100, BLACK)]),
+    'directly inside': (sheet('g.box > rect{fill:red}', '<g class="box"><rect width="100" height="200"/>'
+        '<g><rect x="100" width="100" height="200"/></g></g>'), [(50, 100, RED), (150, 100, BLACK)]),
+    'a sheet at the end of the file': (pic(BOX + '<style>.a{fill:red}</style>'), [(100, 100, RED)]),
+    'CDATA and comments': (sheet('<![CDATA[ /* hello */ .a { fill: red } ]]>', BOX), [(100, 100, RED)]),
+    '!important': (sheet('.a{fill:red !important}', BOX), [(100, 100, RED)]),
+    'currentColor from a sheet': (sheet('.a{color:red; fill:currentColor}', BOX), [(100, 100, RED)]),
+    'a gradient stop styled': (sheet('.s1{stop-color:red} .s2{stop-color:red}',
+        '<linearGradient id="g"><stop class="s1" offset="0"/><stop class="s2" offset="1"/></linearGradient>'
+        '<rect width="200" height="200" fill="url(#g)"/>'), [(100, 100, RED)]),
+    ':hover never shows': (sheet('.a:hover{fill:red}', BOX), [(100, 100, BLACK)]),
+    'animation skipped': (sheet('@keyframes spin{to{transform:rotate(1turn)}} '
+        '@media (prefers-reduced-motion:no-preference){.a{animation:spin 1s}} .a{fill:red}', BOX), [(100, 100, RED)]),
+    'other @-rules': (sheet('@import url(x.css); .a{fill:red}', BOX), '@-rules'),
+    'a + b': (sheet('.a + .b{fill:red}', BOX), "can't read"),
+    '[attributes]': (sheet('rect[x]{fill:red}', BOX), "can't read"),
+    ':first-child': (sheet('rect:first-child{fill:red}', BOX), "can't read"),
+    'a sheet that\'s cut short': (sheet('.a{fill:red', BOX), "can't read"),
+}
+
+# Dashed lines: name: (svg body, svgpng's extra arguments, [(x, y, rgb)]),
+# or the reason refused.
+def dash(attrs, d='M0 100H200', width=10):
+    return pic(f'<path d="{d}" stroke="#000" stroke-width="{width}" fill="none" {attrs}/>')
+DASHES = {
+    'dash and gap': (dash('stroke-dasharray="20 20"'), [], [(10, 100, BLACK), (30, 100, WHITE), (50, 100, BLACK)]),
+    'commas': (dash('stroke-dasharray="20,20"'), [], [(10, 100, BLACK), (30, 100, WHITE)]),
+    'an odd list said twice': (dash('stroke-dasharray="20"'), [], [(10, 100, BLACK), (30, 100, WHITE), (50, 100, BLACK)]),
+    'an offset': (dash('stroke-dasharray="20 20" stroke-dashoffset="20"'), [], [(10, 100, WHITE), (30, 100, BLACK)]),
+    'a negative offset': (dash('stroke-dasharray="20 20" stroke-dashoffset="-10"'), [], [(5, 100, WHITE), (15, 100, BLACK)]),
+    'round dots from 0-long dashes': (dash('stroke-dasharray="0 20" stroke-linecap="round"'), [],
+        [(40, 100, BLACK), (50, 100, WHITE), (60, 100, BLACK)]),
+    'in a sheet': (pic('<style>.d{stroke-dasharray:20 20}</style><path class="d" d="M0 100H200" stroke="#000" '
+        'stroke-width="10"/>'), [], [(10, 100, BLACK), (30, 100, WHITE)]),
+    'round a corner': (dash('stroke-dasharray="150 1000"', 'M0 100H100V200'), [],
+        [(50, 100, BLACK), (100, 140, BLACK), (100, 160, WHITE)]),
+    'each outline starts again': (dash('stroke-dasharray="20 20"', 'M0 50H200M10 150H200'), [],
+        [(15, 50, BLACK), (25, 50, WHITE), (25, 150, BLACK), (35, 150, WHITE)]),
+    'scaled with the picture': (dash('stroke-dasharray="20 20" transform="scale(0.5)"', 'M0 100H400', 10), [],
+        [(5, 50, BLACK), (15, 50, WHITE), (25, 50, BLACK)]),
+    'stretched: dashes keep their size': ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">'
+        '<path d="M0 10H20" stroke="#000" stroke-width="2" stroke-dasharray="2 2"/></svg>',
+        ['-h', '100', '-e', '0,0,0,0'], [(1, 50, BLACK), (3, 50, WHITE), (5, 50, BLACK)]),
+    'none': (dash('stroke-dasharray="none"'), [], [(30, 100, BLACK)]),
+    'all 0: solid': (dash('stroke-dasharray="0 0"'), [], [(30, 100, BLACK)]),
+    'so many dashes it\'s drawn solid': (dash('stroke-dasharray="0.00001"'), [], [(30, 100, BLACK)]),
+    'percentages': (dash('stroke-dasharray="10%"'), [], 'percentages'),
+    'a negative length': (dash('stroke-dasharray="10 -5"'), [], "can't read"),
+}
+
+# Text: name: (svg body, a check given the picture, its width and height,
+# which returns what's wrong or None), or the reason it must be refused.
+def ink_box(px, w, h, colour=None):
+    """Where the dots that aren't white are (or are near `colour`)."""
+    xs, ys = [], []
+    for y in range(h):
+        for x in range(w):
+            c = px(x, y)
+            near = max(abs(a - b) for a, b in zip(c, colour)) < 60 if colour else min(c) < 128
+            if near:
+                xs.append(x); ys.append(y)
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+def box_check(left=None, right=None, middle=None, top=None, bottom=None, colour=None, slack=3):
+    def check(px, w, h):
+        b = ink_box(px, w, h, colour)
+        if not b:
+            return 'nothing drawn'
+        x0, y0, x1, y1 = b
+        for name, want, got in (('left', left, x0), ('right', right, x1), ('middle', middle, (x0 + x1) / 2),
+                                ('top', top, y0), ('bottom', bottom, y1)):
+            if want is not None and abs(got - want) > slack:
+                return f'{name} at {got}, not {want} (box {b})'
+        return None
+    return check
+
+def same_as(other):
+    def check(px, w, h, other=other):
+        return ('same', other)
+    return check
+
+T = lambda body: pic(f'<g font-size="40">{body}</g>')
+TEXTS = {
+    'text starts at x': (T('<text x="20" y="100">Ink</text>'), box_check(left=20, bottom=100, slack=4)),
+    'middle': (T('<text x="100" y="100" text-anchor="middle">Middle</text>'), box_check(middle=100)),
+    'end': (T('<text x="180" y="100" text-anchor="end">End</text>'), box_check(right=177, slack=4)),
+    'a whole line, tspans and all, anchored': (T('<text x="100" y="100" text-anchor="middle">a<tspan>bc</tspan>'
+        '<tspan font-size="20">def</tspan></text>'), box_check(middle=100)),
+    'a tspan in its own colour': (T('<text x="10" y="100">ab<tspan fill="red">cd</tspan></text>'),
+        box_check(colour=(255, 0, 0), left=60, slack=25)),
+    'dominant-baseline middle': (T('<text x="10" y="100" dominant-baseline="middle">x</text>'),
+        box_check(middle=None, top=92, bottom=108, slack=8)),
+    'a clip made of text': (pic('<clipPath id="c"><text x="10" y="150" font-size="150">I</text></clipPath>'
+        '<rect width="200" height="200" fill="red" clip-path="url(#c)"/>'), box_check(colour=(255, 0, 0), left=10, slack=40)),
+    'text through a <use>': (T('<defs><text id="t" x="0" y="0">Hi</text></defs><use href="#t" x="50" y="100"/>'),
+        box_check(left=50, bottom=100, slack=6)),
+    'moved by a transform': (T('<text transform="translate(60 120)">Hi</text>'), box_check(left=60, bottom=120, slack=6)),
+    '&amp; and &#38; the same': (T('<text x="10" y="100">a&amp;b</text>'), ('same', T('<text x="10" y="100">a&#38;b</text>'))),
+    'runs of spaces become one': (T('<text x="10" y="100">a  \n\t b</text>'), ('same', T('<text x="10" y="100">a b</text>'))),
+    'no space at the start': (T('<text x="10" y="100">   a</text>'), ('same', T('<text x="10" y="100">a</text>'))),
+    'a font GS/OS lacks: Ada.64': (T('<text x="10" y="100" font-family="Helvetica, sans-serif">Aa</text>'),
+        ('same', T('<text x="10" y="100">Aa</text>'))),
+    'named fonts, any case': (T('<text x="10" y="100" font-family="\'woz.40\'">Aa</text>'),
+        ('same', T('<text x="10" y="100" font-family="Woz.40">Aa</text>'))),
+    'the font shorthand in a sheet': (sheet('.t{font:700 40px Woz.40, monospace}', '<text class="t" x="10" y="100">Aa</text>'),
+        ('same', T('<text x="10" y="100" font-family="Woz.40">Aa</text>'))),
+    'em sizes': (pic('<g font-size="20"><text x="10" y="100" font-size="2em">Aa</text></g>'),
+        ('same', T('<text x="10" y="100">Aa</text>'))),
+    'letters placed one by one': (T('<text x="10 20 30" y="100">abc</text>'), 'one by one'),
+    'a textPath': (T('<text x="10" y="100"><textPath href="#p">abc</textPath></text>'), 'textPath'),
+    'text inside text': (T('<text x="10" y="100"><text>abc</text></text>'), 'text inside text'),
+    'a tspan on its own': (T('<tspan>abc</tspan>'), 'outside text'),
+    'an unknown &-code': (T('<text x="10" y="100">&nbsp;</text>'), "doesn't know"),
+}
+
+# Fill rules: name: (svg body, [(x, y, rgb)]), or the reason refused.
+STAR = 'M100 10 L153 180 L10 75 L190 75 L47 180 Z'          # a five-pointed star, drawn in one line
+RINGS = 'M20 20H180V180H20Z M60 60H140V140H60Z'             # two squares, both the same way round
+RULES = {
+    'a star, non-zero: filled': (pic(f'<path d="{STAR}"/>'), [(100, 100, BLACK), (100, 40, BLACK)]),
+    'a star, even-odd: a hole in the middle': (pic(f'<path d="{STAR}" fill-rule="evenodd"/>'),
+        [(100, 100, WHITE), (100, 40, BLACK), (30, 79, BLACK)]),
+    'squares the same way, non-zero: filled': (pic(f'<path d="{RINGS}"/>'), [(100, 100, BLACK), (40, 100, BLACK)]),
+    'squares the same way, even-odd: a ring': (pic(f'<path d="{RINGS}" fill-rule="evenodd"/>'),
+        [(100, 100, WHITE), (40, 100, BLACK), (5, 5, WHITE)]),
+    'even-odd from a sheet': (sheet('.e{fill-rule:evenodd}', f'<path class="e" d="{RINGS}"/>'), [(100, 100, WHITE)]),
+    'even-odd passed down from a group': (pic(f'<g fill-rule="evenodd"><path d="{RINGS}"/></g>'), [(100, 100, WHITE)]),
+    'nonzero again inside': (pic(f'<g fill-rule="evenodd"><path d="{RINGS}" fill-rule="nonzero"/></g>'),
+        [(100, 100, BLACK)]),
+    'with a gradient': (pic(f'<linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="red"/>'
+        f'</linearGradient><path d="{RINGS}" fill="url(#g)" fill-rule="evenodd"/>'), [(100, 100, WHITE), (40, 100, RED)]),
+    'the line of an even-odd shape is whole': (pic(f'<path d="{RINGS}" fill="none" stroke="#000" stroke-width="4" '
+        'fill-rule="evenodd"/>'), [(60, 100, BLACK), (100, 100, WHITE)]),
+    'clip-rule even-odd': (pic(f'<clipPath id="c"><path d="{RINGS}" clip-rule="evenodd"/></clipPath>'
+        '<rect width="200" height="200" fill="red" clip-path="url(#c)"/>'), [(100, 100, WHITE), (40, 100, RED)]),
+    'clip-rule non-zero': (pic(f'<clipPath id="c"><path d="{RINGS}"/></clipPath>'
+        '<rect width="200" height="200" fill="red" clip-path="url(#c)"/>'), [(100, 100, RED)]),
+    'fill-rule doesn\'t change a clip': (pic(f'<clipPath id="c"><path d="{RINGS}" fill-rule="evenodd"/></clipPath>'
+        '<rect width="200" height="200" fill="red" clip-path="url(#c)"/>'), [(100, 100, RED)]),
+    'a clip with mixed rules': (pic(f'<clipPath id="c"><path d="{RINGS}" clip-rule="evenodd"/><rect width="9" height="9"/>'
+        '</clipPath><rect width="200" height="200" clip-path="url(#c)"/>'), 'different clip rules'),
+    'a rule GS/OS doesn\'t know': (pic(f'<path d="{RINGS}" fill-rule="inside"/>'), "doesn't know"),
+}
+
+# Filters: name: (svg body, [(x, y, rgb, slack)]), or the reason refused.
+def filt(f, body, region='x="-100%" y="-100%" width="300%" height="300%"'):
+    return pic(f'<filter id="f" {region} color-interpolation-filters="sRGB">{f}</filter>{body}')
+SQ = '<rect x="50" y="50" width="100" height="100" filter="url(#f)"/>'
+FILTERS = {
+    'a blur: solid in the middle, half at the edge': (filt('<feGaussianBlur stdDeviation="10"/>', SQ),
+        [(100, 100, BLACK, 2), (50, 100, (128, 128, 128), 12), (25, 100, (250, 250, 250), 8), (5, 100, WHITE, 2)]),
+    'a blur only one way': (filt('<feGaussianBlur stdDeviation="10 0"/>', SQ),
+        [(50, 100, (128, 128, 128), 12), (100, 48, WHITE, 2), (100, 52, BLACK, 2)]),
+    'the default region cuts it off': (filt('<feGaussianBlur stdDeviation="20"/>', SQ, ''),
+        [(35, 100, WHITE, 2), (45, 100, (200, 200, 200), 40)]),
+    'a drop shadow': (filt('<feDropShadow dx="40" dy="0" stdDeviation="0" flood-color="red"/>',
+        '<rect x="50" y="50" width="100" height="100" fill="#00f" filter="url(#f)"/>'),
+        [(100, 100, (0, 0, 255), 2), (170, 100, RED, 2), (30, 100, WHITE, 2)]),
+    'offset, flood, composite and merge': (filt('<feOffset in="SourceAlpha" dx="40" dy="0" result="o"/>'
+        '<feFlood flood-color="#0f0"/><feComposite in2="o" operator="in"/>'
+        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>', SQ),
+        [(100, 100, BLACK, 2), (170, 100, (0, 255, 0), 2), (30, 100, WHITE, 2)]),
+    'grey by a colour matrix': (filt('<feColorMatrix type="saturate" values="0"/>',
+        '<rect x="50" y="50" width="100" height="100" fill="red" filter="url(#f)"/>'), [(100, 100, (54, 54, 54), 3)]),
+    'a colour matrix of numbers': (filt('<feColorMatrix values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/>',
+        '<rect x="50" y="50" width="100" height="100" fill="red" filter="url(#f)"/>'), [(100, 100, (0, 0, 255), 2)]),
+    'a blend': (filt('<feFlood flood-color="#808080" result="g"/><feBlend in="SourceGraphic" in2="g" mode="multiply"/>',
+        '<rect x="50" y="50" width="100" height="100" fill="#fff" filter="url(#f)"/>'), [(100, 100, (128, 128, 128), 3)]),
+    'a whole group, once': (filt('<feOffset dx="50" dy="0"/>', '<g filter="url(#f)"><rect x="0" y="50" width="50" height="50"/>'
+        '<rect x="0" y="100" width="50" height="50" fill="red"/></g>'), [(75, 75, BLACK, 2), (75, 125, RED, 2), (25, 75, WHITE, 2)]),
+    'a filter from a sheet': (filt('<feOffset dx="50" dy="0"/>', '<style>.s{filter:url(#f)}</style>'
+        '<rect class="s" x="0" y="50" width="50" height="50"/>'), [(75, 75, BLACK, 2), (25, 75, WHITE, 2)]),
+    'text, blurred': (filt('<feGaussianBlur stdDeviation="3"/>', '<text x="20" y="120" font-size="80" filter="url(#f)">I</text>'),
+        [(5, 5, WHITE, 2)]),
+    'a step GS/OS can\'t draw': (filt('<feTurbulence baseFrequency="0.1"/>', SQ), "can't draw yet"),
+    'the background': (filt('<feGaussianBlur in="BackgroundImage" stdDeviation="2"/>', SQ), 'background'),
+    'a filter before it\'s defined': (pic(SQ + '<filter id="f"><feGaussianBlur stdDeviation="2"/></filter>'), 'before it\'s defined'),
+    'a CSS blur()': (pic('<rect width="10" height="10" style="filter: blur(2px)"/>'), "url(#name)"),
+}
+
 # Stretched pictures (ink_draw_picture_stretched): name: (svg, svgpng's
 # size and edges, [(x, y, expected rgb)]).
-BLACK, WHITE = (0, 0, 0), (255, 255, 255)
 BAR = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 28">'
        '<path d="M0 8A8 8 0 0 1 8 0H16A8 8 0 0 1 24 8V28H0Z"/></svg>')
 CROSS = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">'
@@ -140,6 +406,166 @@ def main():
                 print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
                 failed += 1
     print(f'{len(TESTS)} gradient tests: ' + ('ok' if not failed else f'{failed} FAILED'))
+    colour_failed = 0
+    for i, (name, (text, want)) in enumerate(COLOURS.items()):
+        src, png = f'{out}/c{i:02d}.svg', f'{out}/c{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200', src, png], capture_output=True, text=True)
+        if isinstance(want, str):
+            if r.returncode != 1 or want not in r.stdout:
+                print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+                colour_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            colour_failed += 1
+            continue
+        got = read_png(png)(100, 100)
+        if max(abs(a - b) for a, b in zip(got, want)) > 2:
+            print(f'FAIL {name}: {got}, not {want}')
+            colour_failed += 1
+    print(f'{len(COLOURS)} colour tests: ' + ('ok' if not colour_failed else f'{colour_failed} FAILED'))
+    failed += colour_failed
+    use_failed = 0
+    for i, (name, (text, want)) in enumerate(USES.items()):
+        src, png = f'{out}/u{i:02d}.svg', f'{out}/u{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200', src, png], capture_output=True, text=True, timeout=20)
+        if isinstance(want, str):
+            if r.returncode != 1 or want not in r.stdout:
+                print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+                use_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            use_failed += 1
+            continue
+        px = read_png(png)
+        for x, y, rgb in want:
+            got = px(x, y)
+            if max(abs(a - b) for a, b in zip(got, rgb)) > 2:
+                print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
+                use_failed += 1
+    print(f'{len(USES)} use tests: ' + ('ok' if not use_failed else f'{use_failed} FAILED'))
+    failed += use_failed
+    sheet_failed = 0
+    for i, (name, (text, want)) in enumerate(SHEETS.items()):
+        src, png = f'{out}/y{i:02d}.svg', f'{out}/y{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200', src, png], capture_output=True, text=True, timeout=20)
+        if isinstance(want, str):
+            if r.returncode != 1 or want not in r.stdout:
+                print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+                sheet_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            sheet_failed += 1
+            continue
+        px = read_png(png)
+        for x, y, rgb in want:
+            got = px(x, y)
+            if max(abs(a - b) for a, b in zip(got, rgb)) > 2:
+                print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
+                sheet_failed += 1
+    print(f'{len(SHEETS)} style sheet tests: ' + ('ok' if not sheet_failed else f'{sheet_failed} FAILED'))
+    failed += sheet_failed
+    dash_failed = 0
+    for i, (name, (text, args, want)) in enumerate(DASHES.items()):
+        src, png = f'{out}/d{i:02d}.svg', f'{out}/d{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200'] + args + [src, png], capture_output=True, text=True, timeout=20)
+        if isinstance(want, str):
+            if r.returncode != 1 or want not in r.stdout:
+                print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+                dash_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            dash_failed += 1
+            continue
+        px = read_png(png)
+        for x, y, rgb in want:
+            got = px(x, y)
+            if max(abs(a - b) for a, b in zip(got, rgb)) > 2:
+                print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
+                dash_failed += 1
+    print(f'{len(DASHES)} dash tests: ' + ('ok' if not dash_failed else f'{dash_failed} FAILED'))
+    failed += dash_failed
+    text_failed = 0
+    for i, (name, (text, want)) in enumerate(TEXTS.items()):
+        src, png = f'{out}/x{i:02d}.svg', f'{out}/x{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200', src, png], capture_output=True, text=True, timeout=30)
+        if isinstance(want, str):
+            if r.returncode != 1 or want not in r.stdout:
+                print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+                text_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            text_failed += 1
+            continue
+        if isinstance(want, tuple):            # ('same', other svg)
+            src2, png2 = f'{out}/x{i:02d}b.svg', f'{out}/x{i:02d}b.png'
+            open(src2, 'w').write(want[1])
+            subprocess.run([prog, '-w', '200', src2, png2], capture_output=True, timeout=30)
+            a, b = open(png, 'rb').read(), open(png2, 'rb').read()
+            if a != b:
+                print(f'FAIL {name}: not the same picture')
+                text_failed += 1
+            continue
+        w, h = read_size(png)
+        wrong = want(read_png(png), w, h)
+        if wrong:
+            print(f'FAIL {name}: {wrong}')
+            text_failed += 1
+    print(f'{len(TEXTS)} text tests: ' + ('ok' if not text_failed else f'{text_failed} FAILED'))
+    failed += text_failed
+    rule_failed = 0
+    for i, (name, (text, want)) in enumerate(RULES.items()):
+        src, png = f'{out}/r{i:02d}.svg', f'{out}/r{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200', src, png], capture_output=True, text=True, timeout=20)
+        if isinstance(want, str):
+            if r.returncode != 1 or want not in r.stdout:
+                print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+                rule_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            rule_failed += 1
+            continue
+        px = read_png(png)
+        for x, y, rgb in want:
+            got = px(x, y)
+            if max(abs(a - b) for a, b in zip(got, rgb)) > 2:
+                print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
+                rule_failed += 1
+    print(f'{len(RULES)} fill rule tests: ' + ('ok' if not rule_failed else f'{rule_failed} FAILED'))
+    failed += rule_failed
+    filter_failed = 0
+    for i, (name, (text, want)) in enumerate(FILTERS.items()):
+        src, png = f'{out}/f{i:02d}.svg', f'{out}/f{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200', src, png], capture_output=True, text=True, timeout=30)
+        if isinstance(want, str):
+            if r.returncode != 1 or want not in r.stdout:
+                print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+                filter_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            filter_failed += 1
+            continue
+        px = read_png(png)
+        for x, y, rgb, slack in want:
+            got = px(x, y)
+            if max(abs(a - b) for a, b in zip(got, rgb)) > slack:
+                print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
+                filter_failed += 1
+    print(f'{len(FILTERS)} filter tests: ' + ('ok' if not filter_failed else f'{filter_failed} FAILED'))
+    failed += filter_failed
     stretch_failed = 0
     for i, (name, (text, args, want)) in enumerate(STRETCH.items()):
         src, png = f'{out}/s{i:02d}.svg', f'{out}/s{i:02d}.png'

@@ -117,6 +117,12 @@ void ink_cubic_to(ink_path *p, float c1x, float c1y, float c2x, float c2y, float
  * `from` goes anticlockwise. A line joins it to the outline so far. */
 void ink_arc(ink_path *p, float cx, float cy, float radius, float from, float to);
 void ink_close(ink_path *p);                      /* back to the outline's start */
+/* Fill it by the even-odd rule (on) or the non-zero rule (off, the start;
+ * ink_clear_path goes back to it): with even-odd, a dot is inside where a
+ * line out from it crosses the outlines an odd number of times, so an
+ * outline inside another is a hole whichever way round it goes. Used
+ * when the path is filled, and when it's a `within` or a cut. */
+void ink_path_even_odd(ink_path *p, bool on);
 /* Whole outlines, added to a path. */
 void ink_add_rect(ink_path *p, float x, float y, float w, float h);
 void ink_add_round_rect(ink_path *p, float x, float y, float w, float h, float radius);
@@ -172,6 +178,23 @@ typedef struct ink_gradient {
 void ink_fill_gradient(ink_canvas *c, const ink_path *shape, const ink_path *const *within, int n,
                        const ink_gradient *g, float opacity);
 
+/* ---- Blur, and dots of your own ----
+ * For soft shadows and glows. Dots here are premultiplied, as Ink draws
+ * them onto clear dots (0x00000000): draw a shape onto a clear block,
+ * blur it, then lay it on the canvas. */
+
+/* Blur a block of dots (width by height, `row` dots from one row to the
+ * next) as a Gaussian blur would, `sx` dots across and `sy` down (each
+ * the blur's standard deviation; 0 for none). Off the block's edges
+ * counts as clear, so leave room round what's blurred. False if there's
+ * no memory (nothing changed). */
+bool ink_blur(u32 *dots, int width, int height, int row, float sx, float sy);
+
+/* Lay a block of premultiplied dots on the canvas, its top left at dot
+ * (x, y) (in dots, not points), over what's there. Works on a GPU canvas
+ * too (Ink's engine). */
+void ink_draw_dots(ink_canvas *c, int x, int y, const u32 *dots, int width, int height, int row);
+
 /* ---- Text ----
  * Fonts are standard TrueType files (our own is Ada.64, in System/Fonts).
  * Each font is checked before it's used (see userland/ink/fontcheck.c);
@@ -201,11 +224,25 @@ bool  ink_font_has(ink_font *f, u32 c);
 float ink_text_width(ink_font *f, float size, const char *text);
 /* Draw `text` with its baseline at y, starting at x. Returns its width. */
 float ink_text(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text, ink_colour colour);
+/* The outlines of `text`, as ink_text would draw it, handed one step at a
+ * time to `step` (for SVG's <text>, which becomes shapes): MOVE starts an
+ * outline at p[0], p[1]; LINE goes to p[0], p[1]; QUAD curves towards
+ * p[0], p[1] and ends at p[2], p[3]. `spacing` points go after each
+ * letter. Returns how far the text went (its width, with the spacing),
+ * or -1 if `step` said false or a letter couldn't be read. */
+#define INK_OUTLINE_MOVE 0
+#define INK_OUTLINE_LINE 1
+#define INK_OUTLINE_QUAD 2
+typedef bool (*ink_outline_step)(void *ctx, int kind, const float *p);
+float ink_text_outline(ink_font *f, float size, float x, float y, float spacing, const char *text,
+                       ink_outline_step step, void *ctx);
 
 /* ---- Pictures (userland/ink/svg.c) ----
  * SVG files: the part of SVG that flat pictures use (shapes, paths,
- * fills, lines, transforms, clips). Each file is checked as it's read;
- * one using anything else (gradients, filters, text) is refused with a
+ * fills, lines, transforms, clips, gradients, <use>, style sheets, dashes,
+ * text in GS/OS's own fonts; the full list is at the top of svg.c). Each
+ * file is checked as it's read; one using anything else (filters, masks)
+ * is refused with a
  * reason, rather than drawn wrong. Pictures are drawn from their shapes
  * each time, so they're sharp at any size. */
 typedef struct ink_picture ink_picture;

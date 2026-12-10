@@ -497,6 +497,7 @@ static struct window windows[MAX_WINDOWS];
 static int order[MAX_WINDOWS], order_count;   /* shown windows, back to front */
 static int front = -1;                   /* the window keys go to */
 static bool dock_visible;
+static int dock_hover = -1;
 static bool dock_target, dock_animating;
 static float dock_from, dock_progress;
 static u64 dock_anim_at;
@@ -2100,7 +2101,7 @@ static bool open_pair(const i32 shares[2], u32 width, u32 height, int out[2], u3
     return true;
 }
 
-static ink_picture *load_dock_icon(const u8 app[16], char *name, usize name_size)
+static ink_picture *load_dock_icon(const u8 app[16], const char *program, char *name, usize name_size)
 {
     char package[GS_PATH_MAX], path[GS_PATH_MAX], why[120];
     name[0] = '\0';
@@ -2114,6 +2115,20 @@ static ink_picture *load_dock_icon(const u8 app[16], char *name, usize name_size
             struct gs_app_about about;
             if (gs_app_about(package, &about) && about.name[0])
                 strlcpy(name, about.name, name_size);
+            path_join(path, sizeof(path), package, "Icon");
+            ink_picture *pic = ink_open_picture(path, why, sizeof(why));
+            if (pic) return pic;
+        }
+    }
+    /* The desktop's GS/Term windows are hosted by the small system binary
+     * /System/gsterm, while its user-facing app package (and icon) is in
+     * System/Utilities/GS Term. The task id therefore names the binary,
+     * not that package. */
+    if (strcmp(program, "gsterm") == 0) {
+        struct gs_volume_info vol;
+        if (gs_volume(&vol) == GS_OK) {
+            snprintf(package, sizeof(package), "/%s/System/Utilities/GS Term", vol.name);
+            strlcpy(name, "GS Term", name_size);
             path_join(path, sizeof(path), package, "Icon");
             ink_picture *pic = ink_open_picture(path, why, sizeof(why));
             if (pic) return pic;
@@ -2166,7 +2181,7 @@ static bool new_window(const struct gs_message *msg, const struct ws_new_window 
         if (list[k].id == w->task) {
             strlcpy(w->program, list[k].name, sizeof(w->program));
             strlcpy(w->dock_name, list[k].name, sizeof(w->dock_name));
-            w->dock_icon = load_dock_icon(list[k].app, w->dock_name, sizeof(w->dock_name));
+            w->dock_icon = load_dock_icon(list[k].app, list[k].name, w->dock_name, sizeof(w->dock_name));
         }
     if (!w->dock_name[0])
         strlcpy(w->dock_name, w->title, sizeof(w->dock_name));
@@ -2780,6 +2795,8 @@ static void draw_minimizing(ink_canvas *c, float ox, float oy)
         float fh = (w->minimize_h + (th - w->minimize_h) * e) / s;
         if (fw < 2 || fh < 2) continue;
         float radius = 3 + 8 * e;
+        if (radius > fw / 2) radius = fw / 2;
+        if (radius > fh / 2) radius = fh / 2;
         ink_round_rect(c, x, y, fw, fh, radius, PANEL);
         float title_h = fh < 20 ? fh : 20;
         ink_round_rect(c, x, y, fw, title_h, radius, TITLE_BAR);
@@ -4113,6 +4130,11 @@ static void desktop_moved(void)
             dock_animating = true;
             dock_hold_until = 0;
         }
+    }
+    int hovered_dock = dock_visible ? dock_window_at((i32)at_x, (i32)at_y) : -1;
+    if (hovered_dock != dock_hover) {
+        dock_hover = hovered_dock;
+        damage(0, (i32)screen.height - pts(112), (i32)screen.width, pts(112));
     }
     update_shape();
     update_hover();

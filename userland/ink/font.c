@@ -168,6 +168,40 @@ float ink_text_width(ink_font *f, float size, const char *text)
 static float draw_words(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text,
                         ink_colour colour);
 
+float ink_text_outline(ink_font *f, float size, float x, float y, float spacing, const char *text,
+                       ink_outline_step step, void *ctx)
+{
+    float scale = stbtt_ScaleForMappingEmToPixels(&f->info, size);
+    float pen = x;
+    while (*text) {
+        int g = glyph_for(f, next_char(&text));
+        int advance, lsb;
+        stbtt_GetGlyphHMetrics(&f->info, g, &advance, &lsb);
+        stbtt_vertex *v = NULL;
+        int n = stbtt_GetGlyphShape(&f->info, g, &v);
+        if (!n && !stbtt_IsGlyphEmpty(&f->info, g))
+            return -1;                         /* its outline couldn't be read into memory */
+        bool ok = true;
+        /* Font units go up from the baseline; the screen goes down. */
+        for (int i = 0; ok && i < n; i++) {
+            float p[4] = { pen + v[i].x * scale, y - v[i].y * scale, 0, 0 };
+            if (v[i].type == STBTT_vmove) {
+                ok = step(ctx, INK_OUTLINE_MOVE, p);
+            } else if (v[i].type == STBTT_vcurve) {
+                float q[4] = { pen + v[i].cx * scale, y - v[i].cy * scale, p[0], p[1] };
+                ok = step(ctx, INK_OUTLINE_QUAD, q);
+            } else {
+                ok = step(ctx, INK_OUTLINE_LINE, p);   /* (cubic: CFF only, refused when the font is read) */
+            }
+        }
+        stbtt_FreeShape(&f->info, v);
+        if (!ok)
+            return -1;
+        pen += advance * scale + spacing;
+    }
+    return pen - x;
+}
+
 /* Through an engine (ink.h, "Engines"), words drawn the same way again
  * (the same font, size and words, at the same place within a dot) are
  * asked for by a key before any letter is read, so kept words cost only

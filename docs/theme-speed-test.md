@@ -54,17 +54,14 @@ So speed isn't a reason to say no. Either way works.
 
 ## What Ink's SVG reader can't draw
 
-Things a theme author would likely reach for. Each is refused with a reason, unless noted.
+Things a theme author would likely reach for. Each is refused with a reason. Updated 10 Dec 2026: `<use>`, `<symbol>`, `<style>` sheets, the CSS colours, dashed lines, text, even-odd fills and blur filters now work (below).
 
-- **Text.** Titles would stay in code.
-- **Blurred shadows and glows** (filters). The window shadow in the designs is one.
-- **Dashed lines** (`stroke-dasharray`). The Instrument dial uses these.
 - **Masks, patterns and markers.**
-- **`<use>` and `<symbol>`**, for reusing a shape. Common in exported files.
-- **`<style>` sheets and CSS classes.** Figma and Illustrator often export these.
-- **`rgba()`, `hsl()` and `currentColor`.** Only `#rgb`, `#rrggbb`, `rgb()` and a few colour names work.
+- **Other filter steps** (feTurbulence, lighting, feMorphology and the like).
 - **Images inside the SVG** (such as a PNG).
-- **The even-odd fill rule.**
+- **Style rules with `+`, `~`, `[attributes]` or `:first-child`,** and `@`-rules other than animation.
+- **Text along a path** (`textPath`), and letters placed one by one (`x="1 2 3"`).
+- **Bold and italic:** GS/OS has one weight of each font, so they draw as normal text.
 - **See-through groups** are close but not exact: where shapes overlap, it shows a little darker.
 
 It can do gradients, see-through colours, strokes with caps and joins, clips and transforms.
@@ -115,9 +112,9 @@ The CPU's time to list one title bar for the GPU:
 
 1. Themes are turned into dots once, then copied. Not drawn live.
 2. Ink learns to stretch a picture. Corners keep their size; only the middle stretches. Done 10 Dec 2026: `ink_draw_picture_stretched` (below).
-3. Ink's SVG reader learns `<text>`, using our own fonts.
-4. For `<style>`, `<use>`, `rgba()` and the like: take PlutoSVG's file reader (C, MIT licence) and hand its shapes to Ink. Use resvg's test files to check what still breaks.
-5. Themes can change the title, the glow and the shadow too. So Ink needs blur, for soft shadows and glows.
+3. Ink's SVG reader learns `<text>`, using our own fonts. A font GS/OS doesn't have becomes Ada.64 (Paul, 10 Dec 2026).
+4. For `<style>`, `<use>`, `rgba()` and the like: grow our own reader, and use resvg's test files to check what still breaks. (PlutoSVG was chosen first, then dropped once its code was read: it has no `<style>` sheets or `<text>` either, Ink would still need even-odd fills, and it would bring a big part of PlutoVG and need hardening to our standard. Paul, 10 Dec 2026.)
+5. Themes can change the title, the glow and the shadow too. So Ink needs blur, for soft shadows and glows. Done 10 Dec 2026 (below).
 6. Run this speed test again inside GS/OS, on the GPU, before building. Done: see above.
 
 ## Stretching, built (10 Dec 2026)
@@ -134,3 +131,94 @@ Tested:
 - 4 new tests in `tools/svgtest/run.py` (`svgpng -e L,T,R,B`): a bar's round corners, lines keeping their width, a box too small, a gradient in the middle. All pass, as do the 23 gradient tests, under the address and undefined-behaviour checkers.
 - All 430 SVGs in the source tree that GS/OS can draw (game art, icons, desktop pictures, designs) come out exactly the same as before, dot for dot. `ink_draw_picture` itself didn't change how it draws.
 - It builds for GS/OS with no warnings. Not yet run inside GS/OS: nothing calls it yet.
+
+## The reader grown (10 Dec 2026)
+
+Added to `userland/ink/svg.c`:
+
+- **Colours:** `rgba()`, `hsl()`, `hsla()`, `#rgba`, `#rrggbbaa`, `currentColor` with `color`, and all 148 CSS colour names, in any case.
+- **`<use>` and `<symbol>`:** anything defined earlier in the file, moved by `x` and `y`. A symbol is fitted into the use's width and height. Up to 8 uses inside uses. A use inside itself is refused. So is a file that would grow too big.
+- **`<style>` sheets:** tag, `.class` and `#id` selectors, "inside" (`a b`) and "directly inside" (`a > b`), several apart by commas. Read before the picture, wherever they are in the file.
+- **CSS's order:** plain attributes, then the sheet (by how specific each rule is, then by order), then `style=""`. Before this, `style=""` could lose to an attribute written after it.
+- **Skipped, as a still picture never shows them:** `@keyframes`, `@media` for reduced motion, and rules for `:hover` and the like.
+
+Tested:
+- 54 new tests in `tools/svgtest/run.py`: 17 colour, 13 use and symbol, 24 style sheet. All 81 tests pass under the address and undefined-behaviour checkers.
+- All 430 pictures that drew before still draw exactly the same, dot for dot.
+- 7 more of the project's pictures now draw (badges, episode artwork). Checked against cairosvg, a reference drawer: the average difference is under 0.4 levels out of 255.
+- Builds for GS/OS with no warnings.
+
+PlutoSVG was dropped: see decision 4.
+
+## Dashed lines (10 Dec 2026)
+
+`stroke-dasharray` and `stroke-dashoffset`, in attributes, `style=""` or a sheet.
+
+- Lengths apart by commas or spaces, up to 16. An odd list is said twice, as SVG says. `none`, or all zeros, is a solid line.
+- Each outline starts the pattern again. Curves are cut into pieces about a dot long, so the dashes follow them.
+- Dashes are cut as the picture is drawn, so a stretched picture keeps its dash lengths, as it keeps its line widths.
+- A line with more than 20,000 dashes is drawn solid, so a file can't keep Ink busy.
+- Refused: percentages, and negative lengths.
+
+Tested: 16 new tests (97 in all, every one passing). All 430 old pictures still draw exactly the same. Two more episode pictures now draw. They, and the Instrument dial from the designs, match cairosvg to within 0.2 levels out of 255 on average.
+
+## Text (10 Dec 2026)
+
+`<text>` and `<tspan>` become outlines as the picture is read. So text is moved, clipped, stretched, dashed and filled like any other shape, gradients included.
+
+- **Fonts:** GS/OS's own, from `System/Fonts`: Ada.64, Ada.64 Mono and Woz.40, by name, in any case. Any other font becomes Ada.64 (Paul's choice). GS/OS has one weight of each, so bold draws as normal.
+- **Read:** `x`, `y`, `dx` and `dy` (one number each), `font-family`, `font-size` (px, pt, em, %), the CSS `font` shorthand, `text-anchor`, `letter-spacing`, the middle, hanging and bottom baselines, and `&`-codes.
+- **Spaces** are as a browser shows them: runs of spaces, tabs and new lines become one space, none at the start or end.
+- **A line** runs from one `x` or `y` to the next, tspans and all, and is anchored as a whole.
+- **New in Ink:** `ink_text_outline` in `font.c` hands a caller the outlines of some words, as `ink_text` draws them.
+- **Refused:** `textPath`, letters placed one by one, text inside text, and `&`-codes other than the XML ones and numbers.
+
+Tested:
+- 21 new tests (118 in all, every one passing), under the address and undefined-behaviour checkers.
+- All 430 old pictures still draw exactly the same. 23 more now draw (32 since the reader began to grow): all 12 design boards, the Jetcar sprite sheets, and episode artwork. Of the project's 483 SVGs, 21 are still refused, all for masks, filters or patterns.
+- Checked against cairosvg with Ada.64 installed: plain, outlined, mono and Woz.40 lines match. It differs where cairosvg makes up a bold Ada.64, and where it places a `<tspan>` in centred text wrongly.
+- Builds for GS/OS with no warnings. Not yet run inside GS/OS.
+
+## Even-odd fills (10 Dec 2026, overnight)
+
+- **In Ink:** `ink_path_even_odd(p, on)` fills a path by the even-odd rule: an outline inside another is a hole, whichever way round it goes. It also works for a path used as a cut or a clip, and on the GPU (the GPU's cache key includes the rule). `ink_clear_path` goes back to non-zero. Edges stay smooth.
+- **In SVG:** `fill-rule` and `clip-rule` (`nonzero` or `evenodd`), in attributes, `style=""` or a sheet, passed down from groups.
+- **One rule per clipPath:** its shapes are kept as one outline, so they share one rule. A clipPath mixing rules is refused.
+- **Tested:** 14 new tests. A star and a ring match resvg, a reference drawer, to 0.02 levels out of 255 on average.
+
+## Blur: shadows and glows (10 Dec 2026, overnight)
+
+**In Ink** (`ink.h`, "Blur, and dots of your own"):
+- `ink_blur(dots, w, h, row, sx, sy)` blurs a block of dots as a Gaussian blur would: three box blurs, done in whole numbers.
+- `ink_draw_dots(c, x, y, dots, w, h, row)` lays a block of premultiplied dots on a canvas. On a GPU canvas it goes through Ink's engine, as gradients do.
+
+**In SVG:** `<filter>`, used as `filter="url(#id)"` on a shape or a group.
+- Steps: `feGaussianBlur`, `feDropShadow`, `feOffset`, `feFlood`, `feComposite` (over, in, out, atop, xor, arithmetic), `feMerge`, `feColorMatrix` (matrix, saturate, hueRotate, luminanceToAlpha) and `feBlend` (normal, multiply, screen, darken, lighten). Inputs: `SourceGraphic`, `SourceAlpha` and earlier results.
+- A filtered group is drawn onto a clear block the size of the filter's region, filtered once as a whole, then laid on the canvas. Its lengths follow the picture, so a stretched picture keeps its blur size, as it keeps its line widths.
+- The region: `x`, `y`, `width` and `height`, as a part of the box round what's filtered (SVG's default: 10% more each way), or in the shape's units.
+- Limits: 32 filters, 16 steps each. A filter whose blocks would need more than 64 MB is drawn without its filter.
+- Refused: other steps, `BackgroundImage` and the like, `primitiveUnits="objectBoundingBox"`, and CSS's own filter functions such as `blur(2px)`.
+
+**Speed** (Linux VM on the Mac): a blur the size of a title bar's shadow takes 2 to 10 ms. A whole 1300 by 900 window's shadow at 2x takes about 200 ms. That's fine for a theme piece made once and kept (decision 1), but too slow to redo every frame.
+
+**Tested:**
+- 15 new tests, 147 in all, every one passing under the address and undefined-behaviour checkers.
+- A sample with a drop shadow, a glow, a coloured offset shadow on a group, blurred text and a greying matrix matches resvg to 0.25 levels out of 255 on average, when resvg mixes colours as Ink does (sRGB). With resvg's own default (linearRGB) the average is 1.38.
+- All 430 old pictures still draw exactly the same. Of the project's 483 SVGs, 466 now draw; the 17 refused all need masks, patterns or markers (NetSurf's icons).
+- Ink, the reader and the fonts build for GS/OS with no warnings, and a test program links against them.
+
+## Calls made overnight, for Paul to check
+
+Paul was asleep, so these were decided without him. Each is easy to change.
+
+1. **Blur mixes colours as sRGB, not linearRGB.** SVG's default is linearRGB. Shadows (black or grey) come out the same either way. A blur between two strong colours is a little darker in the middle than in a browser. sRGB is simpler and quicker, and matches how Ink mixes everything else.
+2. **A filter too big for memory is drawn without its filter,** rather than not drawn at all (SVG's rule). It seemed kinder for a theme.
+3. **Animation elements and editors' own elements are now skipped,** not refused (`<animate>`, `<set>`, Inkscape's `sodipodi:namedview` and the like). They're never drawn, so the picture is right without them. Four of NetSurf's icons draw because of this.
+4. **The GPU doesn't keep filtered blocks.** Each draw redoes the filter. That's fine while themes are made once and kept as dots.
+5. **Every program that reads SVG now carries the font code** (about 55 KB more), for `<text>`. Each picture read also takes about 1.3 KB more memory, for the new settings each shape keeps.
+
+## Still to do
+
+- **Run it all inside GS/OS.** Everything above was tested on the Mac's Linux VM, not yet inside GS/OS.
+- **A quicker blur for big shadows:** blur a smaller copy, then scale it up.
+- **Masks, patterns and markers,** if themes need them.
