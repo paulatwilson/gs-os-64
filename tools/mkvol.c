@@ -40,6 +40,7 @@
 #include <strings.h>
 #include <time.h>
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include "gsfs.h"
@@ -946,6 +947,7 @@ static void usage(void)
         "  mkvol owner  <image> <path> <owner> <group>\n"
         "  mkvol crash-area <image>          (set aside the crash report's blocks, if missing)\n"
         "  mkvol crash-log  <image>          (print the last crash report)\n"
+        "  mkvol swap-area <image> <size MB> (reserve swap blocks, if missing)\n"
         "  mkvol lock   <image> <path>\n"
         "  mkvol unlock <image> <path>\n");
     exit(2);
@@ -973,6 +975,17 @@ int main(int argc, char **argv)
         mount_image(image);
         if ((err = gsfs_crash_area(&fs, GSFS_CRASH_BLOCKS)))
             die("crash area", err);
+    } else if (!strcmp(cmd, "swap-area") && argc == 4) {
+        const u64 blocks_per_mb = 1024 * 1024 / GSFS_BLOCK_SIZE;
+        char *end;
+        errno = 0;
+        u64 mb = strtoull(argv[3], &end, 10);
+        if (errno || argv[3][0] < '0' || argv[3][0] > '9' || *end ||
+            !mb || mb > UINT64_MAX / blocks_per_mb)
+            usage();
+        mount_image(image);
+        if ((err = gsfs_swap_area(&fs, mb * blocks_per_mb)))
+            die("swap area", err);
     } else if (!strcmp(cmd, "volume") && argc == 4) {
         mount_image(image);
         if ((err = gsfs_rename_volume(&fs, argv[3])))

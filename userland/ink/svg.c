@@ -153,6 +153,20 @@ struct layer {
     matrix m;
 };
 
+/* A theme's piece: a picture inside the picture with data-piece. Its
+ * box is in the picture's units; its shapes are from..to. */
+#define REPEAT_ACROSS 1
+#define REPEAT_DOWN   2
+struct piece_box {
+    char  name[32], state[16];                 /* state "": the normal one */
+    bool  one_x;                               /* data-scale="1": hand-tuned for 1x */
+    bool  stretches;                           /* has data-edges */
+    u8    repeat;                              /* REPEAT_... */
+    float x, y, w, h;
+    float edge[4];                             /* left, top, right, bottom, in its units */
+    u32   from, to;
+};
+
 struct ink_picture {
     float vx, vy, vw, vh;                      /* its viewBox */
     struct geometry g;
@@ -169,6 +183,8 @@ struct ink_picture {
     u32   filter_room;
     struct layer *layers;                      /* in the order they end: inner ones first */
     u32   nlayers, layer_room;
+    struct piece_box *pieces;                  /* a theme's pieces (data-piece), in order */
+    u32   npieces, piece_room;
 };
 
 /* ---- Reading ---- */
@@ -1378,6 +1394,7 @@ struct level {
     struct style st;
     int  where;                                /* IN_... */
     int  source;                               /* IN_CLIP: the clip source being filled; IN_GRADIENT: the gradient */
+    int  piece;                                /* a theme's piece: its number, else -1 */
 };
 
 /* The levels open, from <svg> in: one picture is read at a time (Ink
@@ -2325,7 +2342,7 @@ static bool symbol_box(struct reader *r, const struct element *e, matrix *m)
 static bool last_value(const struct reader *r, const struct element *e, const char *name, const char **v,
                        const char **ve);
 
-static bool nested_box(struct reader *r, const struct element *e, matrix *m)
+static bool nested_box(struct reader *r, const struct element *e, matrix *m, float box[6])
 {
     const char *v, *ve;
     if (!last_value(r, e, "overflow", &v, &ve) ||
@@ -2336,6 +2353,11 @@ static bool nested_box(struct reader *r, const struct element *e, matrix *m)
     if (!get_number(r, e, "x", &x, 0) || !get_number(r, e, "y", &y, 0) ||
         !get_number(r, e, "width", &w, -1) || !get_number(r, e, "height", &h, -1))
         return false;
+    if (m->b != 0 || m->c != 0)
+        return fail(r, "has a picture inside a picture that's turned or slanted, which GS/OS can't draw yet");
+    box[0] = m->a * x + m->e, box[1] = m->d * y + m->f;
+    box[2] = w > 0 ? w * m->a : 0, box[3] = h > 0 ? h * m->d : 0;
+    box[4] = m->a, box[5] = m->d;              /* the picture's units for one of the box's */
     matrix move = { 1, 0, 0, 1, x, y };
     *m = times(*m, move);
     float was_w = r->use_w, was_h = r->use_h;
@@ -2343,6 +2365,68 @@ static bool nested_box(struct reader *r, const struct element *e, matrix *m)
     bool ok = symbol_box(r, e, m);
     r->use_w = was_w, r->use_h = was_h;
     return ok;
+}
+
+/* Copy an attribute's value into a short name; false if it's too long. */
+static bool short_name(const struct attr *a, char *out, usize size)
+{
+    usize n = a ? (usize)(a->value_end - a->value) : 0;
+    if (n >= size)
+        return false;
+    if (n)
+        memcpy(out, a->value, n);
+    out[n] = '\0';
+    return true;
+}
+
+/* A theme's piece (data-piece on a picture inside the picture): kept
+ * with its settings, so it can be found and drawn on its own. Only one
+ * drawn where it stands (not in <defs>, nor shown by a <use>). */
+static bool theme_piece(struct reader *r, const struct element *e, struct level *l, const float box[6])
+{
+    if (l->where != IN_DRAW || r->use_depth)
+        return true;
+    if (!(box[2] > 0) || !(box[3] > 0))
+        return fail(r, "has a piece (data-piece) with no width or height");
+    ink_picture *pic = r->pic;
+    if (!grow((void **)&pic->pieces, &pic->piece_room, pic->npieces + 1, sizeof(struct piece_box)))
+        return fail(r, ink_out_of_memory);
+    struct piece_box *p = &pic->pieces[pic->npieces];
+    memset(p, 0, sizeof *p);
+    if (!short_name(find(e, "data-piece"), p->name, sizeof p->name) || !p->name[0])
+        return fail(r, "has a piece (data-piece) with no proper name");
+    if (!short_name(find(e, "data-state"), p->state, sizeof p->state))
+        return fail(r, "has a piece with a data-state that isn't one");
+    const struct attr *scale = find(e, "data-scale");
+    if (scale && !word_is(scale->value, scale->value_end, "1"))
+        return fail(r, "has a piece with a data-scale other than 1");
+    p->one_x = scale != NULL;
+    const struct attr *edges = find(e, "data-edges");
+    if (edges) {
+        const char *q = edges->value;
+        for (int i = 0; i < 4; i++)
+            if (!number(&q, edges->value_end, &p->edge[i]) || p->edge[i] < 0)
+                return fail(r, "has a piece whose data-edges aren't four numbers");
+        if (skip_space(q, edges->value_end) != edges->value_end)
+            return fail(r, "has a piece whose data-edges aren't four numbers");
+        /* In the picture's units, as the box is. */
+        p->edge[0] *= box[4], p->edge[2] *= box[4];
+        p->edge[1] *= box[5], p->edge[3] *= box[5];
+        p->stretches = true;
+    }
+    const struct attr *repeat = find(e, "data-repeat");
+    if (repeat) {
+        if (word_is(repeat->value, repeat->value_end, "across")) p->repeat = REPEAT_ACROSS;
+        else if (word_is(repeat->value, repeat->value_end, "down")) p->repeat = REPEAT_DOWN;
+        else if (word_is(repeat->value, repeat->value_end, "both")) p->repeat = REPEAT_ACROSS | REPEAT_DOWN;
+        else return fail(r, "has a piece whose data-repeat isn't across, down or both");
+        if (!edges)
+            return fail(r, "has a piece with data-repeat but no data-edges");
+    }
+    p->x = box[0], p->y = box[1], p->w = box[2], p->h = box[3];
+    p->from = p->to = pic->nshapes;
+    l->piece = (int)pic->npieces++;
+    return true;
 }
 
 /* ---- Filters ----
@@ -2908,6 +2992,8 @@ static bool read_from(struct reader *r, int floor)
                 return false;
             if (!add_layer(r, &stack[depth]))
                 return false;
+            if (stack[depth].piece >= 0)
+                r->pic->pieces[stack[depth].piece].to = r->pic->nshapes;
             if (stack[depth].where == IN_CLIP && (depth == 0 || stack[depth - 1].where != IN_CLIP))
                 r->sources[stack[depth].source].steps_to = r->src.nsteps;
             if (depth == floor)
@@ -2957,6 +3043,7 @@ static bool read_from(struct reader *r, int floor)
         l->text = up ? up->text : false;
         l->text_root = false;
         l->st.filter = -1;                     /* a filter isn't passed down: it's for the whole group */
+        l->piece = -1;
         l->layer_filter = -1;
         if (l->where == IN_SKIP)
             goto next;
@@ -3082,7 +3169,10 @@ static bool read_from(struct reader *r, int floor)
         if (l->where != IN_SKIP) {
             if (!styled(r, &e, &l->st, l->where == IN_CLIP))
                 return false;
-            if (word_is(n, ne, "svg") && up && !nested_box(r, &e, &l->st.m))
+            float box[6];
+            if (word_is(n, ne, "svg") && up && !nested_box(r, &e, &l->st.m, box))
+                return false;
+            if (word_is(n, ne, "svg") && up && find(&e, "data-piece") && !theme_piece(r, &e, l, box))
                 return false;
             if (l->st.filter >= 0 && l->where == IN_DRAW && !tspan) {
                 l->layer_filter = l->st.filter;  /* its shapes, and its children's, through the filter */
@@ -3299,6 +3389,7 @@ void ink_dispose_picture(ink_picture *pic)
     free(pic->dashes);
     free(pic->filters);
     free(pic->layers);
+    free(pic->pieces);
     free(pic);
 }
 
@@ -3516,6 +3607,7 @@ static bool dashed(ink_path *out, const struct geometry *g, u32 from, u32 to, u3
 struct tools {
     ink_path *p, *line, *clips[MAX_CLIP_DEPTH];
     int  built[MAX_CLIP_DEPTH];                /* which clip each holds, -1 none */
+    ink_path *tile;                            /* a box everything is cut to (a piece's tile), or NULL */
 };
 
 static void draw_shape(ink_canvas *c, const ink_picture *pic, const struct placing *at, float opacity, u32 i,
@@ -3549,6 +3641,13 @@ static void draw_shape(ink_canvas *c, const ink_picture *pic, const struct placi
             t->built[n] = cl;
         }
     }
+    /* And a piece's tile, if it's being cut to one (with as many clips
+     * as Ink takes already, the tile is left out). */
+    const ink_path *within[MAX_CLIP_DEPTH];
+    for (int k = 0; k < n; k++)
+        within[k] = clips[k];
+    if (t->tile && n < MAX_CLIP_DEPTH)
+        within[n++] = t->tile;
     if (sh->paint >= 0) {
         /* The gradient, moved from the picture's units into points, as
          * the part of the picture the shape's middle is in is placed. */
@@ -3560,9 +3659,9 @@ static void draw_shape(ink_canvas *c, const ink_picture *pic, const struct placi
         gr.a *= sx, gr.b *= sy, gr.c *= sx, gr.d *= sy;
         gr.e = gr.e * sx + ex;
         gr.f = gr.f * sy + ey;
-        ink_fill_gradient(c, p, (const ink_path *const *)clips, n, &gr, (float)(colour >> 24) / 255);
+        ink_fill_gradient(c, p, within, n, &gr, (float)(colour >> 24) / 255);
     } else {
-        ink_fill_within_all(c, p, (const ink_path *const *)clips, n, colour);
+        ink_fill_within_all(c, p, within, n, colour);
     }
 }
 
@@ -3867,9 +3966,13 @@ static void draw_range(ink_canvas *c, const ink_picture *pic, const struct placi
     }
 }
 
-static void draw(ink_canvas *c, const ink_picture *pic, const struct placing *at, float opacity)
+/* Shapes from..to, cut to the box tile (x, y, w, h, in points) if given.
+ * A filtered group is laid on uncut. */
+static void draw_some(ink_canvas *c, const ink_picture *pic, const struct placing *at, float opacity, u32 from,
+                      u32 to, const float *tile)
 {
     struct tools t;
+    t.tile = NULL;
     t.p = ink_new_path(), t.line = ink_new_path();
     bool ok = t.p && t.line;
     for (int i = 0; i < MAX_CLIP_DEPTH; i++) {
@@ -3877,16 +3980,27 @@ static void draw(ink_canvas *c, const ink_picture *pic, const struct placing *at
         t.built[i] = -1;
         ok = ok && t.clips[i];
     }
+    if (ok && tile) {
+        ok = (t.tile = ink_new_path()) != NULL;
+        if (ok)
+            ink_add_rect(t.tile, tile[0], tile[1], tile[2], tile[3]);
+    }
     if (!ok)
         c->out_of_memory = true;               /* nothing of it can be drawn */
     if (opacity > 1)
         opacity = 1;
     if (ok && opacity > 0)
-        draw_range(c, pic, at, opacity, 0, pic->nshapes, pic->nlayers, &t, 0);
+        draw_range(c, pic, at, opacity, from, to, pic->nlayers, &t, 0);
+    ink_dispose_path(t.tile);
     ink_dispose_path(t.p);
     ink_dispose_path(t.line);
     for (int i = 0; i < MAX_CLIP_DEPTH; i++)
         ink_dispose_path(t.clips[i]);
+}
+
+static void draw(ink_canvas *c, const ink_picture *pic, const struct placing *at, float opacity)
+{
+    draw_some(c, pic, at, opacity, 0, pic->nshapes, NULL);
 }
 
 void ink_draw_picture(ink_canvas *c, const ink_picture *pic, float x, float y, float width, float height,
@@ -3931,4 +4045,114 @@ void ink_draw_picture_stretched(ink_canvas *c, const ink_picture *pic, float x, 
         k,
     };
     draw(c, pic, &at, opacity);
+}
+
+/* ---- A theme's pieces ---- */
+
+int ink_find_piece(const ink_picture *pic, const char *name, const char *state, int scale)
+{
+    if (!pic || !name)
+        return -1;
+    int found = -1;
+    for (u32 i = 0; i < pic->npieces; i++) {
+        const struct piece_box *p = &pic->pieces[i];
+        if (strcmp(p->name, name) != 0 || strcmp(p->state, state ? state : "") != 0)
+            continue;
+        if (p->one_x && scale == 1)
+            return (int)i;                     /* hand-tuned for 1x: the best there is */
+        if (!p->one_x && found < 0)
+            found = (int)i;
+    }
+    return found;
+}
+
+void ink_piece_size(const ink_picture *pic, int piece, float *width, float *height)
+{
+    *width = *height = 0;
+    if (pic && piece >= 0 && (u32)piece < pic->npieces)
+        *width = pic->pieces[piece].w, *height = pic->pieces[piece].h;
+}
+
+float ink_piece_whole_tiles(const ink_picture *pic, int piece, float width)
+{
+    if (!pic || piece < 0 || (u32)piece >= pic->npieces)
+        return width;
+    const struct piece_box *p = &pic->pieces[piece];
+    float ends = p->edge[0] + p->edge[2], tile = p->w - ends;
+    if (!(p->repeat & REPEAT_ACROSS) || !(tile > 0) || width <= ends)
+        return width;
+    return ends + floorf((width - ends) / tile + 0.001f) * tile;
+}
+
+/* One way across a piece: where each part of it goes. A part is placed
+ * by `side` and cut to from..to (points). Without repeating, one part,
+ * stretched; repeating, its edges and as many tiles as fit between. */
+#define MAX_TILES 1024
+struct stretch_part { struct side side; float from, to; };
+
+static int stretch_parts(struct stretch_part *out, float to, float width, float start, float units, float lo, float hi, float k,
+                 bool repeat)
+{
+    const float far = 1e6f;
+    float mid = units - lo - hi;
+    if (!repeat || !(mid * k > 0.01f)) {
+        out[0].side = make_side(to, start, units, lo, hi, k, mid > 0 ? (width - (lo + hi) * k) / mid : 0);
+        out[0].from = -far, out[0].to = far;
+        return 1;
+    }
+    int n = 0;
+    float a = to + lo * k, b = to + width - hi * k;   /* the middle, in points */
+    out[n].side = make_side(to, start, units, 0, 0, k, k);
+    out[n].from = -far, out[n].to = a;
+    n++;
+    for (float at = a; at < b - 0.001f && n < MAX_TILES - 1; at += mid * k) {
+        out[n].side = make_side(at - lo * k, start, units, 0, 0, k, k);
+        out[n].from = at, out[n].to = at + mid * k < b ? at + mid * k : b;
+        n++;
+    }
+    out[n].side = make_side(to + width - units * k, start, units, 0, 0, k, k);
+    out[n].from = b, out[n].to = far;
+    return n + 1;
+}
+
+void ink_draw_piece(ink_canvas *c, const ink_picture *pic, int piece, float x, float y, float width, float height,
+                    float opacity)
+{
+    if (!pic || piece < 0 || (u32)piece >= pic->npieces || !(width > 0) || !(height > 0))
+        return;
+    const struct piece_box *p = &pic->pieces[piece];
+    if (!p->stretches) {
+        /* It never stretches: fitted into the box, keeping its shape. */
+        float s = width / p->w < height / p->h ? width / p->w : height / p->h;
+        struct placing at = {
+            make_side(x + (width - p->w * s) / 2, p->x, p->w, 0, 0, s, s),
+            make_side(y + (height - p->h * s) / 2, p->y, p->h, 0, 0, s, s),
+            s,
+        };
+        draw_some(c, pic, &at, opacity, p->from, p->to, NULL);
+        return;
+    }
+    /* As ink_draw_picture_stretched: edges cut back to fit the piece, and
+     * shrunk (with its lines) if the box is too small for them. */
+    float left = p->edge[0], top = p->edge[1], right = p->edge[2], bottom = p->edge[3];
+    if (left + right > p->w)
+        left = p->w * left / (left + right), right = p->w - left;
+    if (top + bottom > p->h)
+        top = p->h * top / (top + bottom), bottom = p->h - top;
+    float k = 1;
+    if (left + right > 0 && width / (left + right) < k)
+        k = width / (left + right);
+    if (top + bottom > 0 && height / (top + bottom) < k)
+        k = height / (top + bottom);
+    static struct stretch_part across[MAX_TILES], down[MAX_TILES];
+    int na = stretch_parts(across, x, width, p->x, p->w, left, right, k, p->repeat & REPEAT_ACROSS);
+    int nd = stretch_parts(down, y, height, p->y, p->h, top, bottom, k, p->repeat & REPEAT_DOWN);
+    bool cut = na > 1 || nd > 1;
+    for (int j = 0; j < nd; j++)
+        for (int i = 0; i < na; i++) {
+            struct placing at = { across[i].side, down[j].side, k };
+            float tile[4] = { across[i].from, down[j].from, across[i].to - across[i].from, down[j].to - down[j].from };
+            if (tile[2] > 0 && tile[3] > 0)
+                draw_some(c, pic, &at, opacity, p->from, p->to, cut ? tile : NULL);
+        }
 }

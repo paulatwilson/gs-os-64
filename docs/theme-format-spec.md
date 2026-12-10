@@ -183,13 +183,13 @@ So they aren't forgotten. Each gets its pieces when it's built.
 
 ## What Ink needs to learn
 
-- Find pieces by `data-piece` and the other settings, and draw one piece on its own.
+- **Done (10 Dec 2026):** find pieces by `data-piece`, `data-state` and `data-scale` (`ink_find_piece`), and draw one on its own (`ink_draw_piece`), its edges kept and its middle stretched. A piece without `data-edges` is fitted into the box, keeping its shape. A piece must not be turned or slanted.
 - **Done (10 Dec 2026):** CSS colour names in `var(--name)`, with an optional otherwise (`var(--name, #fff)`). The caller gives the system's names and picks light or dark with `ink_open_picture_with` (`ink.h`). The theme's own come from `:root` in its `<style>`, and the light set from `@media (prefers-color-scheme: light)`. A theme that uses `--accent` when none is given is refused. Tested in `tools/svgtest/run.py`; `tools/svgpng` takes `-v --accent=RRGGBB` and `-l`.
 - Keep a blurred frame as dots and stretch those (it can already stretch pictures).
 - Find the centre of a `data-hot` or `data-pivot` circle after moves and scaling, and leave those circles undrawn.
 - **Done (10 Dec 2026):** read a nested `<svg>`: its box, places counted from its top left, and `overflow="visible"`. One without `overflow="visible"` is refused, as cutting off at the box isn't done yet.
 - Draw a piece turned about a point (the wait hands, the progress needle, the turn selector).
-- Repeat a piece's middle like tiles (`data-repeat`).
+- **Done (10 Dec 2026):** repeat a piece's middle like tiles (`data-repeat`: `across`, `down` or `both`; it needs `data-edges`). The last tile is cut off where the box ends. `ink_piece_whole_tiles` gives the width that shows whole tiles only, for `progress-fill`. A filtered group inside a tile isn't cut off at the tile.
 - `text-transform="uppercase"` on text (for `button-label` and the like).
 
 ## Still to decide

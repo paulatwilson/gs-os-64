@@ -1,6 +1,6 @@
 # Paging to disk on GS/OS 64
 
-**Status, 10 December 2026.** Stage 1 is implemented. Resume with Stage 2.
+**Status, 10 December 2026.** Stages 1 and 2 are implemented and tested. Resume with Stage 3.
 
 Work in the main tree for AArch64 on QEMU virt. Use `kernel/` and `common/` for the OS changes and `tools/mkvol.c` for disk preparation. Ignore `video-worktrees/`.
 
@@ -27,6 +27,15 @@ Work in the main tree for AArch64 on QEMU virt. Use `kernel/` and `common/` for 
 ## 2. Reserve a swap area
 
 Add `swap_start` and `swap_blocks` to the GSFS superblock. Follow `gsfs_crash_area()` in `common/gsfs.c` and the crash area command in `tools/mkvol.c`. Only mkvol reserves the blocks. The kernel uses a bitmap of free slots, one 4 KB GSFS block per page. Check that older volumes mount and run with swap disabled, and that the allocator leaves the reserved blocks alone.
+
+### Stage 2 results
+
+- Run `mkvol swap-area <image> <size MB>` to reserve swap on an unmounted image. Reservation is opt-in. The command marks a contiguous run used in the GSFS allocation bitmap and records it in the superblock's reserved bytes. The format version and root offset stay the same. Like crash-area reservation, the bitmap is written before the superblock, so an interrupted reservation can leave blocks marked used without a recorded area.
+- Built the kernel, loader and mkvol. Passed `make test-btree`.
+- Booted two throwaway copies through the loader in QEMU. The existing volume reported swap disabled and the volume with a 16 MB swap area reported 4,096 slots. Both reached the serial login prompt.
+- On a freshly formatted 12 MB image, reserved 4 MB. Repeating the command with a 2 MB request left the image byte-for-byte identical. Existing file contents survived. A test file consumed all 2,025 remaining free blocks and read back correctly. An extra file was rejected as disk full, and a test pattern in all 1,024 reserved blocks stayed intact.
+- A temporary QEMU kernel test task allocated every slot, checked exhaustion, released and reused slots across a bitmap word boundary, and released all slots. Three passes succeeded with 4,096 slots. The same test confirmed allocation was disabled on the old volume and checked rejection of invalid and duplicate releases.
+- Slot operations are in memory only. Runtime disk access still uses Stage 1's interrupt-driven task waits.
 
 ## 3. Represent swapped pages in the page table
 

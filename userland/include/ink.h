@@ -299,6 +299,23 @@ void ink_draw_picture(ink_canvas *c, const ink_picture *pic, float x, float y, f
 void ink_draw_picture_stretched(ink_canvas *c, const ink_picture *pic, float x, float y, float width,
                                 float height, float left, float top, float right, float bottom, float opacity);
 
+/* A theme's pieces: pictures inside the picture with data-piece
+ * (docs/theme-format-spec.md). Found by name and data-state (NULL or ""
+ * for the normal one); at scale 1, a data-scale="1" one is picked if
+ * there is one. -1 if there's none. */
+int ink_find_piece(const ink_picture *pic, const char *name, const char *state, int scale);
+/* Its own size, in the picture's units (points). */
+void ink_piece_size(const ink_picture *pic, int piece, float *width, float *height);
+/* Draw one piece on its own into the box (x, y, width, height), in
+ * points. With data-edges its edges keep their size and its middle
+ * stretches, or repeats like tiles with data-repeat (the last tile cut
+ * off where the box ends). Without, it's fitted in, keeping its shape. */
+void ink_draw_piece(ink_canvas *c, const ink_picture *pic, int piece, float x, float y, float width, float height,
+                    float opacity);
+/* The widest box no wider than `width` that shows only whole tiles
+ * across (for a progress fill that lights a segment at a time). */
+float ink_piece_whole_tiles(const ink_picture *pic, int piece, float width);
+
 /* ---- The GS/OS look (userland/ink/look.c) ----
  * Pieces shared by the system's screens: the startup screen, the login
  * screen, and later the desktop's menu bar. */

@@ -1080,6 +1080,24 @@ int gsfs_crash_area(struct gsfs *fs, u64 blocks)
     return commit(fs);
 }
 
+/* Only mkvol reserves swap. The same bitmap covers file data and swap,
+ * so every allocation path sees the reserved blocks as used. */
+int gsfs_swap_area(struct gsfs *fs, u64 blocks)
+{
+    if (fs->sb.swap_blocks)
+        return GSFS_OK;
+    if (!blocks || blocks > fs->sb.total_blocks)
+        return GSFS_ERR_NO_SPACE;
+
+    u64 start;
+    int err = alloc_run(fs, blocks, fs->sb.total_blocks - blocks, &start);
+    if (err)
+        return err;
+    fs->sb.swap_start = start;
+    fs->sb.swap_blocks = blocks;
+    return commit(fs);
+}
+
 int gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*clock)(void))
 {
     void (*new_id)(u8 id[16]) = fs->new_id;     /* set by the caller, if writing */

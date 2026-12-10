@@ -616,7 +616,80 @@ def main():
             print(f'FAIL {name}: {got}, not {want}')
             names_failed += 1
     print(f'{len(NAMES)} colour name tests: ' + ('ok' if not names_failed else f'{names_failed} FAILED'))
-    return 1 if failed or stretch_failed or names_failed else 0
+    piece_failed = 0
+    for i, (name, (text, args, want)) in enumerate(PIECES.items()):
+        src, png = f'{out}/p{i:02d}.svg', f'{out}/p{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200'] + args + [src, png], capture_output=True, text=True, timeout=20)
+        if isinstance(want, str):
+            if r.returncode != 1 or want not in r.stdout:
+                print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+                piece_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            piece_failed += 1
+            continue
+        px = read_png(png)
+        for x, y, rgb in want:
+            got = px(x, y)
+            if max(abs(a - b) for a, b in zip(got, rgb)) > 2:
+                print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
+                piece_failed += 1
+    print(f'{len(PIECES)} piece tests: ' + ('ok' if not piece_failed else f'{piece_failed} FAILED'))
+    return 1 if failed or stretch_failed or names_failed or piece_failed else 0
+
+# A theme's pieces (data-piece), drawn on their own: name: (svg, svgpng's
+# settings, [(x, y, rgb)]), or the reason refused. The canvas is 200 wide.
+def piece(attrs, body, x=100, y=100, w=30, h=30, more=''):
+    return pic(f'{more}<svg data-piece="p" x="{x}" y="{y}" width="{w}" height="{h}" overflow="visible" {attrs}>{body}</svg>')
+THREE = '<rect width="10" height="30" fill="red"/><rect x="10" width="10" height="30"/><rect x="20" width="10" height="30" fill="blue"/>'
+STRIPE = '<rect width="10" height="30" fill="red"/><rect x="10" width="10" height="30"/>'
+PIECES = {
+    'a piece drawn on its own': (piece('', THREE, more='<rect width="200" height="200" fill="#0f0"/>'),
+        ['-h', '200', '-p', 'p'], [(30, 100, RED), (100, 100, BLACK), (170, 100, BLUE)]),
+    'a piece stretched, its edges kept': (piece('data-edges="10 0 10 0"', THREE), ['-h', '50', '-p', 'p'],
+        [(5, 25, RED), (15, 25, BLACK), (100, 25, BLACK), (185, 25, BLACK), (195, 25, BLUE)]),
+    'a piece stretched down': (pic('<svg data-piece="p" y="50" width="30" height="30" overflow="visible" data-edges="0 10 0 10">'
+        '<rect width="30" height="10" fill="red"/><rect y="10" width="30" height="10"/><rect y="20" width="30" height="10" fill="blue"/></svg>'),
+        ['-h', '200', '-p', 'p'], [(100, 5, RED), (100, 100, BLACK), (100, 195, BLUE)]),
+    'a piece\'s state': (piece('', '<rect width="30" height="30"/>', more='<svg data-piece="p" data-state="pressed" '
+        'width="30" height="30" overflow="visible"><rect width="30" height="30" fill="red"/></svg>'),
+        ['-h', '200', '-p', 'p', '-t', 'pressed'], [(100, 100, RED)]),
+    'the normal piece, not a state': (piece('', '<rect width="30" height="30"/>', more='<svg data-piece="p" data-state="pressed" '
+        'width="30" height="30" overflow="visible"><rect width="30" height="30" fill="red"/></svg>'),
+        ['-h', '200', '-p', 'p'], [(100, 100, BLACK)]),
+    'a 1x piece at 1x': (piece('', '<rect width="30" height="30"/>', more='<svg data-piece="p" data-scale="1" '
+        'width="30" height="30" overflow="visible"><rect width="30" height="30" fill="red"/></svg>'),
+        ['-h', '200', '-p', 'p'], [(100, 100, RED)]),
+    'not the 1x piece at 2x': (piece('', '<rect width="30" height="30"/>', more='<svg data-piece="p" data-scale="1" '
+        'width="30" height="30" overflow="visible"><rect width="30" height="30" fill="red"/></svg>'),
+        ['-h', '200', '-s', '2', '-p', 'p'], [(100, 100, BLACK)]),
+    'tiles across': (piece('data-edges="0 0 0 0" data-repeat="across"', STRIPE, w=20), ['-h', '30', '-p', 'p'],
+        [(5, 15, RED), (15, 15, BLACK), (25, 15, RED), (185, 15, RED), (195, 15, BLACK)]),
+    'tiles between edges': (piece('data-edges="5 0 5 0" data-repeat="across"', '<rect width="5" height="30" fill="red"/>'
+        '<rect x="5" width="10" height="30"/><rect x="25" width="5" height="30" fill="blue"/>', w=30),
+        ['-h', '30', '-p', 'p'], [(2, 15, RED), (10, 15, BLACK), (20, 15, WHITE), (30, 15, BLACK), (40, 15, WHITE), (197, 15, BLUE)]),
+    'the last tile cut off': (piece('data-edges="0 0 0 0" data-repeat="across"', '<rect width="30" height="30"/>'
+        '<rect x="20" width="10" height="30" fill="red"/>', w=30), ['-h', '30', '-p', 'p'],
+        [(175, 15, RED), (185, 15, BLACK), (199, 15, BLACK)]),
+    'whole tiles only': (piece('data-edges="0 0 0 0" data-repeat="across"', STRIPE, w=20), ['-w', '195', '-h', '30', '-g', '-p', 'p'],
+        [(165, 15, RED), (175, 15, BLACK), (185, 15, WHITE)]),
+    'tiles both ways': (piece('data-edges="0 0 0 0" data-repeat="both"', '<rect width="10" height="10" fill="red"/>', w=20, h=20),
+        ['-h', '200', '-p', 'p'], [(5, 5, RED), (25, 25, RED), (15, 5, WHITE), (5, 15, WHITE), (185, 185, RED)]),
+    'a piece spilling past its box': (piece('data-edges="0 0 0 0"', '<rect x="-10" width="40" height="30" fill="red"/>'
+        '<rect width="20" height="30"/>', x=50, w=20), ['-h', '30', '-p', 'p'], [(100, 15, BLACK)]),
+    'a piece in a sheet that\'s scaled': (pic('<g transform="scale(2)"><svg data-piece="p" width="15" height="15" '
+        'overflow="visible" data-edges="5 0 5 0"><rect width="5" height="15" fill="red"/><rect x="5" width="5" height="15"/>'
+        '<rect x="10" width="5" height="15" fill="blue"/></svg></g>'), ['-h', '30', '-p', 'p'],
+        [(5, 15, RED), (100, 15, BLACK), (195, 15, BLUE)]),
+    'no such piece': (piece('', THREE), ['-h', '30', '-p', 'q'], 'has no piece'),
+    'a piece with no size': (pic('<svg data-piece="p" overflow="visible"/>'), [], 'no width or height'),
+    'edges that aren\'t four numbers': (piece('data-edges="1 2 3"', THREE), [], 'aren\'t four numbers'),
+    'a repeat that isn\'t one': (piece('data-edges="0 0 0 0" data-repeat="sideways"', THREE), [], 'across, down or both'),
+    'a repeat with no edges': (piece('data-repeat="across"', THREE), [], 'no data-edges'),
+    'a 1x piece that says 2': (piece('data-scale="2"', THREE), [], 'other than 1'),
+}
 
 # Colour names (var): name: (svg, svgpng's settings, rgb at the middle), or the reason refused.
 LIGHT = '@media (prefers-color-scheme: light) { :root { --k: #0000ff; } }'

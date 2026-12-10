@@ -158,7 +158,10 @@ struct gsfs_super {
      * all zeros on a disk that has none. Paul's choice, 7 Dec 2026. */
     uint64_t crash_start;
     uint64_t crash_blocks;
-    uint8_t  reserved[464 - sizeof(struct gs_builtin_ids) - sizeof(struct gsfs_fork) - 64];
+    /* Contiguous blocks reserved by mkvol. Zero on volumes without swap. */
+    uint64_t swap_start;
+    uint64_t swap_blocks;
+    uint8_t  reserved[464 - sizeof(struct gs_builtin_ids) - sizeof(struct gsfs_fork) - 80];
     struct gsfs_entry root;                         /* the volume's root folder */
 };
 

@@ -10,6 +10,7 @@
 #include "process.h"
 #include "timer.h"
 #include "log.h"
+#include "swap.h"
 
 static struct gsfs fs;
 static bool mounted;
@@ -89,6 +90,7 @@ void files_start(void)
     else if (fs.ix_bad)
         kprintf("  " C_YELLOW "--" C_RESET "  Index: can't be used\n");
     process_init(gsfs_volume_name(&fs));
+    swap_init(&fs);
     log_crash_setup(disk, fs.sb.crash_start, fs.sb.crash_blocks);
     kprintf("  " C_GREEN "ok" C_RESET "  Volume: /%s, %lu MB free of %lu MB\n",
             gsfs_volume_name(&fs), gsfs_free_bytes(&fs) / (1024 * 1024),
