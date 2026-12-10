@@ -19,6 +19,7 @@
 #include "mmu.h"
 #include "pmm.h"
 #include "kernel.h"
+#include "swap.h"
 
 /* Descriptor bits */
 #define DESC_BLOCK   0x1UL
@@ -28,12 +29,19 @@
 #define AP_KERNEL    (0UL << 6)            /* kernel read/write only */
 #define AP_USER_RW   (1UL << 6)            /* program read/write */
 #define AP_USER_RO   (3UL << 6)            /* program read only */
+#define AP_MASK      (3UL << 6)
 #define SH_INNER     (3UL << 8)
 #define AF           (1UL << 10)
 #define NOT_GLOBAL   (1UL << 11)
 #define PXN          (1UL << 53)           /* kernel may not run this */
 #define UXN          (1UL << 54)           /* program may not run this */
 #define ADDR_MASK    0x0000fffffffff000UL
+
+/* An invalid leaf: bit 0 clear, bit 1 marks swap, bits [3:2] hold
+ * MAP_EXEC / MAP_WRITE and bits [63:4] hold the slot number. */
+#define SWAP_MARK       (1UL << 1)
+#define SWAP_FLAGS_SHIFT 2
+#define SWAP_SLOT_SHIFT  4
 
 #define MAIR_DEVICE 0
 #define MAIR_NORMAL 1
@@ -166,12 +174,17 @@ static u64 *page_entry(u64 *space, u64 va, bool create)
     return &l3[(va >> 12) & 511];
 }
 
+static bool is_swapped(u64 entry)
+{
+    return (entry & 3) == SWAP_MARK;
+}
+
 int mmu_map(u64 *space, u64 va, u64 pa, u32 flags)
 {
     if (va < USER_BASE || va >= USER_END)
         return -1;
     u64 *e = page_entry(space, va, true);
-    if (!e)
+    if (!e || is_swapped(*e))
         return -1;
     u64 d = (pa & ADDR_MASK) | DESC_PAGE | ATTR(MAIR_NORMAL) | SH_INNER | AF | NOT_GLOBAL | PXN;
     d |= (flags & MAP_WRITE) ? AP_USER_RW : AP_USER_RO;
@@ -181,24 +194,61 @@ int mmu_map(u64 *space, u64 va, u64 pa, u32 flags)
     return 0;
 }
 
+/* Forget one translation tagged with this map's ASID. */
+static void invalidate_page(u64 *space, u64 va)
+{
+    dsb();
+    __asm__ volatile("tlbi vae1, %0" :: "r"((asid_of(space) << 48) | (va >> 12)) : "memory");
+    dsb();
+    isb();
+}
+
+u64 mmu_mark_swapped(u64 *space, u64 va, u64 slot)
+{
+    if (va < USER_BASE || va >= USER_END || slot > (~0ULL >> SWAP_SLOT_SHIFT))
+        return 0;
+    u64 *e = page_entry(space, va, false);
+    if (!e || !(*e & 1))
+        return 0;
+    u64 resident = *e;
+    u64 flags = (resident & AP_MASK) == AP_USER_RW ? MAP_WRITE : 0;
+    if (!(resident & UXN))
+        flags |= MAP_EXEC;
+    *e = (slot << SWAP_SLOT_SHIFT) | (flags << SWAP_FLAGS_SHIFT) | SWAP_MARK;
+    invalidate_page(space, va);
+    return resident & ADDR_MASK;
+}
+
+bool mmu_lookup_swap(u64 *space, u64 va, u64 *slot, u32 *flags)
+{
+    if (va < USER_BASE || va >= USER_END)
+        return false;
+    u64 *e = page_entry(space, va, false);
+    if (!e)
+        return false;
+    u64 entry = *e;
+    if (!is_swapped(entry))
+        return false;
+    *slot = entry >> SWAP_SLOT_SHIFT;
+    *flags = (entry >> SWAP_FLAGS_SHIFT) & (MAP_WRITE | MAP_EXEC);
+    return true;
+}
+
 u64 mmu_unmap(u64 *space, u64 va)
 {
     if (va < USER_BASE || va >= USER_END)
         return 0;
     u64 *e = page_entry(space, va, false);
-    if (!e || !(*e & 1))
+    if (!e)
         return 0;
-    u64 pa = *e & ADDR_MASK;
+    u64 entry = *e;
     *e = 0;
-
-    /* Forget the old translation (tagged with this map's ASID), so the
-     * program can't reach the page once it belongs to someone else. */
-    dsb();
-    __asm__ volatile("tlbi vae1, %0" :: "r"((asid_of(space) << 48) | ((va >> 12) & 0xfffffffffffUL))
-                     : "memory");
-    dsb();
-    isb();
-    return pa;
+    if (is_swapped(entry))
+        swap_release(entry >> SWAP_SLOT_SHIFT);
+    if (!(entry & 1))
+        return 0;
+    invalidate_page(space, va);
+    return entry & ADDR_MASK;
 }
 
 u64 mmu_lookup(u64 *space, u64 va, bool want_write)
@@ -208,7 +258,7 @@ u64 mmu_lookup(u64 *space, u64 va, bool want_write)
     u64 *e = page_entry(space, va, false);
     if (!e || !(*e & 1))
         return 0;
-    if (want_write && (*e & (3UL << 6)) != AP_USER_RW)
+    if (want_write && (*e & AP_MASK) != AP_USER_RW)
         return 0;
     return (*e & ADDR_MASK) | (va & (PAGE_SIZE - 1));
 }
@@ -235,9 +285,13 @@ void mmu_free_space(u64 *space)
             if (!(l2[j] & 1))
                 continue;
             u64 *l3 = (u64 *)(l2[j] & ADDR_MASK);
-            for (int k = 0; k < 512; k++)
-                if (l3[k] & 1)
-                    page_free((void *)(l3[k] & ADDR_MASK), 1);
+            for (int k = 0; k < 512; k++) {
+                u64 entry = l3[k];
+                if (entry & 1)
+                    page_free((void *)(entry & ADDR_MASK), 1);
+                else if (is_swapped(entry))
+                    swap_release(entry >> SWAP_SLOT_SHIFT);
+            }
             page_free(l3, 1);
         }
         page_free(l2, 1);

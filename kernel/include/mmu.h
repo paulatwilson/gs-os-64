@@ -26,12 +26,22 @@ u64 *mmu_new_space(void);
 void mmu_free_space(u64 *space);
 void mmu_switch(u64 *space);
 
-/* Map one 4 KB page. Returns 0 on success. */
+/* Map one 4 KB page. Returns 0 on success. Swapped entries are held
+ * until page-in or unmap. */
 int  mmu_map(u64 *space, u64 va, u64 pa, u32 flags);
+
+/* Replace a resident user page with a swap entry. The caller owns the
+ * slot and serialises changes to the mapping. Returns the old physical
+ * page on success (the entry now owns the slot), or 0 on failure. */
+u64  mmu_mark_swapped(u64 *space, u64 va, u64 slot);
+
+/* Read a swap entry and its original MAP_WRITE / MAP_EXEC permissions. */
+bool mmu_lookup_swap(u64 *space, u64 va, u64 *slot, u32 *flags);
 
 /* Take one page out of a map, and out of the CPU's cache of
  * translations. Returns the physical page that was there (for the
- * caller to free), or 0 if nothing was mapped. */
+ * caller to free). Returns 0 for an empty or swapped entry, releasing
+ * the slot in the latter case. */
 u64  mmu_unmap(u64 *space, u64 va);
 
 /* The physical address behind a program address, or 0 if it isn't

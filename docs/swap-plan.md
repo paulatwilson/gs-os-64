@@ -1,6 +1,6 @@
 # Paging to disk on GS/OS 64
 
-**Status, 10 December 2026.** Stages 1 and 2 are implemented and tested. Resume with Stage 3.
+**Status, 10 December 2026.** Stages 1 to 3 are implemented and tested. Resume with Stage 4.
 
 Work in the main tree for AArch64 on QEMU virt. Use `kernel/` and `common/` for the OS changes and `tools/mkvol.c` for disk preparation. Ignore `video-worktrees/`.
 
@@ -40,6 +40,13 @@ Add `swap_start` and `swap_blocks` to the GSFS superblock. Follow `gsfs_crash_ar
 ## 3. Represent swapped pages in the page table
 
 Use an invalid leaf PTE with a software marker and swap slot. Add helpers in `kernel/arch/aarch64/mmu.c` and `kernel/include/mmu.h` to mark a page swapped and read its slot. Preserve the original page permissions for restoration. Test slot encoding, ASID-tagged TLB invalidation and slot release when a block or process is freed.
+
+### Stage 3 results
+
+- An invalid leaf encodes the slot and the original write and execute flags. Marking it swapped invalidates the resident translation by virtual address and ASID. Freeing a memory block or tearing down a process map releases its slots.
+- Built the kernel, loader and mkvol and passed `make test-btree`. The production kernel reached the serial login prompt in QEMU on throwaway volumes with and without swap.
+- A temporary QEMU kernel loaded the same virtual address in two ASIDs, then marked one mapping swapped while the other was active. A load in the affected map raised a leaf translation fault and the other map still read its own page. The test also checked round trips for slot 0 and the last slot on a 4,096-slot volume, all four permission combinations, and slot reuse after `memory_free()` and process map teardown.
+- Stage 3 adds no disk I/O. Runtime disk access still uses interrupt-driven task waits.
 
 ## 4. Page in on a fault
 
