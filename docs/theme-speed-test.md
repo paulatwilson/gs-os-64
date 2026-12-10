@@ -219,6 +219,24 @@ Paul was asleep, so these were decided without him. Each is easy to change.
 
 ## Still to do
 
-- **Run it all inside GS/OS.** Everything above was tested on the Mac's Linux VM, not yet inside GS/OS.
 - **A quicker blur for big shadows:** blur a smaller copy, then scale it up.
 - **Masks, patterns and markers,** if themes need them.
+
+## Inside GS/OS (10 Dec 2026)
+
+`tools/themespeed/gpu.sh` now runs a second test, `svgcheck` (`tools/themespeed/svgcheck.c`, test only). It draws eight pictures at 2x, by the CPU and the GPU: text, blur, even-odd, dashes, a stretched bar (`tools/themespeed/checks/`), the window design board, `scout-shrug.svg` and `the-8-bit-guy.svg`. It saves the CPU's pictures to the disk, and the script copies them back to `build/themespeed/gsos/`.
+
+- **GS/OS and the Mac:** every dot the same, all eight pictures (`svgpng -s 2`, new, draws at 2x as GS/OS does).
+- **The GPU and the CPU, inside GS/OS:** at most 3 levels apart out of 255. Only 3 dots, all in the dashed dial, are more than 2 apart.
+- **Times inside GS/OS (QEMU):**
+
+| Picture | Read | CPU draw |
+|---|---|---|
+| Text sample | 250 µs | 0.8 ms |
+| Blur sample (5 filters) | 100 µs | 12.4 ms |
+| Window design board | 300 µs | 2.2 ms |
+| Others | under 0.1 ms | 0.2 to 3.4 ms |
+
+On the GPU, each took 12 to 28 ms a frame, most of it QEMU's wait for the GPU (as before).
+
+**Found:** a stretched picture stretches everything between its edges: the close box and the title in the test bar came out wide. So a theme's bar, boxes and title should be separate pieces, as in the speed test, or the theme format needs a way to mark parts that don't stretch. That's for when the theme format is designed.

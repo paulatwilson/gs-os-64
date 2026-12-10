@@ -1,0 +1,49 @@
+// Ink's blur, made simple: everything drawn inside blurred comes out
+// blurred, for soft shadows and glows. Not run by make test-tinker (it
+// waits for the person): try it in GS/OS with open Glow.tnkr.
+import { newWindowAt, onPaint, redraw, run } from "Toolbox";
+import { Canvas, rect, roundRect, circle, text, blurred } from "Ink";
+
+let win = newWindowAt("Glow", 420, 260);
+let rounds = 0;
+
+onPaint(win, (canvas, width, height) => {
+    rect(canvas, 0, 0, width, height, 0xFF1C2430);
+    // A soft shadow under a panel: the same shape, dark, blurred, moved down.
+    try blurred(canvas, 6, 6, (c) => {
+        roundRect(c, 34, 44, 160, 90, 14, 0xC0000000);
+    });
+    roundRect(canvas, 30, 36, 160, 90, 14, 0xFF2080C0);
+    text(canvas, 46, 80, "Shadow", "Ada.64", 20, 0xFFFFFFFF);
+    // Glowing words: blurred, then drawn sharp on top.
+    try blurred(canvas, 4, 4, (c) => {
+        text(c, 230, 80, "Glow", "Ada.64", 36, 0xFFF0C040);
+    });
+    text(canvas, 230, 80, "Glow", "Ada.64", 36, 0xFFFFF0C0);
+    // Blurred across only, and a nested blur.
+    try blurred(canvas, 8, 0, (c) => {
+        circle(c, 90, 200, 26, 0xFFE04040);
+    });
+    try blurred(canvas, 2, 2, (c) => {
+        try blurred(c, 6, 6, (inner) => {
+            circle(inner, 300, 200, 26, 0xFF40C060);
+        });
+        circle(c, 300, 200, 10, 0xFFFFFFFF);
+    });
+    text(canvas, 10, height - 8, `${rounds} blurs in the small window`, "Ada.64", 12, 0xFF8090A0);
+});
+
+// No leaks: a small second window, whose first paint blurs 300,000
+// times, each with a clear block of its own given up after.
+let small = newWindowAt("Blurs", 60, 40);
+onPaint(small, (canvas, width, height) => {
+    for (; rounds < 300000; rounds++) {
+        try blurred(canvas, 1, 1, (c) => {
+            circle(c, 30, 20, 6, 0xFF40C060);
+        });
+    }
+    redraw(win);
+});
+
+run();
+print("Closed.");

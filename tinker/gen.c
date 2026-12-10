@@ -1323,7 +1323,7 @@ static void call(struct gen *g, struct tk_node *n)
         }
         return;
     }
-    if (n->count > MAX_REGISTERS) {
+    if (!fn->external && n->count > MAX_REGISTERS) {
         later(g, n, "calls with more than %d values aren't made yet", MAX_REGISTERS);
         return;
     }
@@ -1336,11 +1336,25 @@ static void call(struct gen *g, struct tk_node *n)
         push(g, A64_X0);
     }
     /* Into registers: Tinker's own functions take everything in x0 up; C
-     * takes decimals in d0 up and the rest in x0 up. */
+     * takes decimals in d0 up and the rest in x0 up, 8 of each, and any
+     * past those on the stack, 8 bytes each in order (AAPCS64), in room
+     * made below the values (`spill`, kept a multiple of 16). */
+    usize past = 0;
+    for (int i = 0, x = 0, d = 0; fn->external && i < (int)n->count; i++)
+        past += kind(fn->items[i]->type) == T_FLOAT ? d++ >= MAX_REGISTERS : x++ >= MAX_REGISTERS;
+    i64 spill = (i64)((past * 8 + 15) & ~(usize)15);
+    if (spill)
+        move_sp(a, A64_SP, A64_SP, -spill);
     int xs = 0, ds = 0;
+    i64 stacked = 0;
     for (usize i = 0; i < n->count; i++) {
-        i64 at = (i64)(n->count - 1 - i) * 16;
-        if (fn->external && kind(fn->items[i]->type) == T_FLOAT) {
+        i64 at = spill + (i64)(n->count - 1 - i) * 16;
+        bool decimal = fn->external && kind(fn->items[i]->type) == T_FLOAT;
+        if ((decimal ? ds : xs) >= MAX_REGISTERS) {
+            a64_ldr(a, A64_X16, A64_SP, at);
+            a64_str(a, A64_X16, A64_SP, stacked);
+            stacked += 8;
+        } else if (decimal) {
             a64_ldr(a, A64_X16, A64_SP, at);
             a64_fmov_from_x(a, ds++, A64_X16);
         } else {
@@ -1357,6 +1371,8 @@ static void call(struct gen *g, struct tk_node *n)
         memcpy(symbol + 7, fn->text, fn->len);
         symbol[fn->len + 7] = '\0';
         call_c(g, n, symbol);                   /* freed with the fixups */
+        if (spill)
+            move_sp(a, A64_SP, A64_SP, spill);
         if (kind_of(n) == T_FLOAT) {            /* C's decimal comes back in d0: checked */
             check_decimal(g, n);
             a64_fmov_to_x(a, A64_X0, 0);

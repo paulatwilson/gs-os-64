@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Boot a throwaway GS/OS disk on the Mac's 3D QEMU, set it up on the
-serial line (paul / pass, CLI mode), run themetest, and save its "TT"
-lines. No extra Python packages needed.
+serial line (paul / pass, CLI mode), run each test command in turn, and
+save their lines (each test's lines start with its two letters: TT for
+themetest, SC for svgcheck; it ends with "XX END"). No extra Python
+packages needed.
 
-    gpurun.py QEMU LOADER DISK RESULTS
+    gpurun.py QEMU LOADER DISK RESULTS COMMAND:XX ...
 """
 import os, re, select, socket, subprocess, sys, time
 
 qemu, loader, disk, results = sys.argv[1:5]
+tests = [a.split(':') for a in sys.argv[5:]] or [['themetest', 'TT']]
 SERIAL, QMP = '/tmp/gsos-tt-serial.sock', '/tmp/gsos-tt-qmp.sock'   # under 104 bytes
 for p in (SERIAL, QMP):
     if os.path.exists(p):
@@ -61,16 +64,18 @@ def send(text):
 # now is answered: the one at the very end, once the line is quiet.
 answers = [('Press Return here', ''), ('User name:', 'paul'), ('User:', 'paul'), ('Password:', 'pass'),
            ('Type it again:', 'pass'), ('Return for', '')]
-done_at, sent, quiet_since = 0, False, time.time()
-end = time.time() + 900
+done_at, quiet_since, next_test = 0, time.time(), 0
+end = time.time() + 1800
 try:
     while time.time() < end:
         if pump(0.2):
             quiet_since = time.time()
             continue
-        if 'TT END' in seen:
+        if next_test and tests[next_test - 1][1] + ' END' not in seen[done_at:]:
+            continue                           # the test running hasn't finished
+        if next_test == len(tests):
             break
-        if sent or time.time() - quiet_since < 1.0:
+        if time.time() - quiet_since < 1.0:
             continue
         tail = seen[done_at:]
         lines = tail.rstrip().splitlines()
@@ -80,16 +85,17 @@ try:
             if want in last:
                 waiting = reply
                 break
-        if waiting is not None:
+        if waiting is not None and not next_test:
             done_at = len(seen)
             send(waiting)
         elif last.rstrip().endswith(']'):          # the shell's prompt
-            send('themetest')
-            sent, done_at = True, len(seen)
+            done_at = len(seen)
+            send(tests[next_test][0])
+            next_test += 1
 except KeyboardInterrupt:
     print('Stopped.')
 time.sleep(0.5)
-lines = [l for l in seen.splitlines() if l.startswith('TT')]
+lines = [l for l in seen.splitlines() if any(l.startswith(t[1] + ' ') for t in tests)]
 open(results, 'w').write('\n'.join(lines) + '\n')
 print('\n'.join(lines) if lines else 'No results: the serial line is in ' + results + '.log')
 try:

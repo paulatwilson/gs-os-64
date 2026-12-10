@@ -1,13 +1,15 @@
 /* svgpng: draw SVG files with GS/OS's own Ink, on Linux or a Mac, and
  * save them as PNG. For testing Ink's SVG reader and for previewing art.
  *
- *     svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] file.svg out.png
+ *     svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] file.svg out.png
  *
  * The picture is fitted into WIDTH by HEIGHT (default: its own size, at
  * 1 dot a unit) as GS/OS fits it, over a background colour (default
  * white). A file GS/OS refuses prints the reason and exits 1. With -e,
  * it's stretched to fill WIDTH by HEIGHT instead, its edges L, T, R and
- * B units in keeping their size (ink_draw_picture_stretched).
+ * B units in keeping their size (ink_draw_picture_stretched). With -s,
+ * the canvas has SCALE dots a point (2, as on a Mac's screen); WIDTH and
+ * HEIGHT are still dots.
  *
  * Built from userland/ink (ink.c, svg.c, font.c, fontcheck.c, look.c)
  * with the real headers; only the file calls GS/OS would make are stood
@@ -82,11 +84,13 @@ int main(int argc, char **argv)
     unsigned bg = 0xffffff;
     float edge[4] = { 0 };
     bool stretch = false;
+    int scale = 1;
     int i = 1;
     for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
         if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-b")) bg = (unsigned)strtoul(argv[i + 1], NULL, 16);
+        else if (!strcmp(argv[i], "-s")) scale = atoi(argv[i + 1]) > 1 ? atoi(argv[i + 1]) : 1;
         else if (!strcmp(argv[i], "-e")) {
             char *e = argv[i + 1];
             for (int k = 0; k < 4; k++) {
@@ -99,7 +103,7 @@ int main(int argc, char **argv)
         else break;
     }
     if (argc - i != 2) {
-        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] file.svg out.png\n");
+        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] file.svg out.png\n");
         return 2;
     }
     FILE *f = fopen(argv[i], "rb");
@@ -123,12 +127,13 @@ int main(int argc, char **argv)
     else if (!w) w = (int)(h * pw / ph + 0.5f);
     u32 *px = malloc((size_t)w * h * 4);
     ink_canvas c;
-    ink_canvas_init(&c, px, w, h, w, 1);
+    ink_canvas_init(&c, px, w, h, w, scale);
     ink_fill(&c, INK_HEX(bg));
+    float pw_box = (float)w / scale, ph_box = (float)h / scale;
     if (stretch)
-        ink_draw_picture_stretched(&c, pic, 0, 0, (float)w, (float)h, edge[0], edge[1], edge[2], edge[3], 1);
+        ink_draw_picture_stretched(&c, pic, 0, 0, pw_box, ph_box, edge[0], edge[1], edge[2], edge[3], 1);
     else
-        ink_draw_picture(&c, pic, 0, 0, (float)w, (float)h, 1);
+        ink_draw_picture(&c, pic, 0, 0, pw_box, ph_box, 1);
     ink_dispose_picture(pic);
 
     size_t row = (size_t)w * 3 + 1;

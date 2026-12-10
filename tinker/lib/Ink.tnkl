@@ -30,6 +30,13 @@ export function text(canvas: Canvas, x: float, y: float, words: string, font: st
 // How wide words would be, without drawing them.
 export function textWidth(words: string, font: string, size: float): float;
 
+// Blurred: everything draw draws on its canvas (shapes, words, pictures)
+// comes out blurred, sx points across and sy down (each the blur's
+// standard deviation, as CSS's blur() takes; 0 for none), laid over what's
+// there, as JavaScript's filter = "blur(4px)" does: for soft shadows and
+// glows. Gives back draw's error.
+export function blurred(canvas: Canvas, sx: float, sy: float, draw: (canvas: Canvas) => error): error;
+
 // Pictures: SVG files, drawn from their shapes each time, so they're
 // sharp at any size. One using what GS/OS can't draw yet (a gradient, a
 // filter, text) is refused, with why. A picture is freed once nothing
@@ -42,6 +49,14 @@ export function drawPicture(canvas: Canvas, picture: Picture, x: float, y: float
                             opacity: float);
 // Its own width and height, in its own units (the SVG's viewBox).
 export function pictureSize(picture: Picture): float, float;
+// Drawn to fill the box, its edges kept: left, top, right and bottom
+// units in from each side keep their size (a unit is a point), and only
+// the part between stretches, so round corners stay round and lines keep
+// their width. A box too small for the edges shrinks them to fit. All
+// four 0: the whole picture stretches.
+export function drawPictureStretched(canvas: Canvas, picture: Picture, x: float, y: float, width: float,
+                                     height: float, left: float, top: float, right: float, bottom: float,
+                                     opacity: float);
 
 // Paths: any outline, as Ink's. Built with moveTo, lineTo and the rest,
 // then filled. Where outlines overlap, one drawn the other way round
@@ -64,6 +79,12 @@ export function cubicTo(path: Path, c1x: float, c1y: float, c2x: float, c2y: flo
 export function arc(path: Path, cx: float, cy: float, radius: float, from: float, to: float);
 // Back to the outline's start (it matters only for stroke).
 export function close(path: Path);
+// Filled by the even-odd rule (on) or the non-zero rule (off, as it's
+// made; clearPath goes back to it): with even-odd, a dot is inside where
+// a line out from it crosses the outlines an odd number of times, so an
+// outline inside another is a hole whichever way round it goes. Used
+// when it's filled, and when it's a cut or one of within.
+export function pathEvenOdd(path: Path, on: bool);
 // Whole outlines, added to a path.
 export function addRect(path: Path, x: float, y: float, width: float, height: float);
 export function addRoundRect(path: Path, x: float, y: float, width: float, height: float, radius: float);

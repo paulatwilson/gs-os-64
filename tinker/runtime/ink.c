@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 /* The canvas to draw on now: only while its window paints. */
 static ink_canvas *drawing(const struct tk_handle *canvas)
@@ -158,6 +159,17 @@ void tinker_drawPicture(struct tk_handle *c, struct tk_handle *picture, double x
     drawn(c);
 }
 
+/* Drawn to fill the box, its edges (in its own units, a point each)
+ * keeping their size; only the part between stretches. */
+void tinker_drawPictureStretched(struct tk_handle *c, struct tk_handle *picture, double x, double y, double width,
+                                 double height, double left, double top, double right, double bottom,
+                                 double opacity)
+{
+    ink_draw_picture_stretched(drawing(c), picture->c, (float)x, (float)y, (float)width, (float)height,
+                               (float)left, (float)top, (float)right, (float)bottom, (float)opacity);
+    drawn(c);
+}
+
 /* Its own size, in its own units (the SVG's viewBox). */
 struct tk_two tinker_pictureSize(struct tk_handle *picture)
 {
@@ -229,6 +241,11 @@ void tinker_arc(struct tk_handle *path, double cx, double cy, double radius, dou
 void tinker_close(struct tk_handle *path)
 {
     ink_close(path->c);
+}
+
+void tinker_pathEvenOdd(struct tk_handle *path, i64 on)
+{
+    ink_path_even_odd(path->c, on != 0);
 }
 
 void tinker_addRect(struct tk_handle *path, double x, double y, double width, double height)
@@ -349,4 +366,54 @@ void tinker_fillGradient(struct tk_handle *c, struct tk_handle *shape, struct tk
     gradient_of(gradient, &g);
     ink_fill_gradient(drawing(c), shape->c, in, n, &g, (float)opacity);
     drawn(c);
+}
+
+/* ---- Blurred: drawn on clear dots of its own, blurred, then laid over ---- */
+
+/* Everything draw draws comes out blurred: the canvas lends it a clear
+ * block of dots the canvas's size (its canvas for the call), then only
+ * what it drew, and room for the blur round it, is blurred and laid on
+ * the canvas, which may be the GPU's (ink_draw_dots works on either).
+ * sx and sy are in points. Hands back draw's error. */
+i64 tinker_blurred(struct tk_handle *canvas, double sx, double sy, struct tk_function *draw)
+{
+    ink_canvas *under = drawing(canvas);
+    struct tk_canvas *c = canvas->c;
+    if (!(sx >= 0) || !(sy >= 0))
+        tk_rt_stop_here(TK_STOP_BELOW_ZERO);
+    int w = under->width, h = under->height;
+    u32 *block = calloc((usize)w * (usize)h, sizeof(*block));
+    if (!block)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    ink_canvas own;
+    ink_canvas_init(&own, block, w, h, w, under->scale);
+    own.zoom = under->zoom;
+    c->ink = &own;
+    tk_rt_retain_as((i64)canvas, &tk_rt_shape_handle);     /* draw takes this one over */
+    const i64 values[1] = { (i64)canvas };
+    const struct tk_shape *const shapes[1] = { &tk_rt_shape_handle };
+    i64 err = tk_rt_hand(draw, values, shapes, 1);
+    c->ink = under;
+    if (own.out_of_memory) {
+        free(block);
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    }
+    int x, y, dw, dh;
+    if (ink_take_changed(&own, &x, &y, &dw, &dh)) {
+        /* Room round it for the blur to spread into: three of its
+         * standard deviations, kept on the block. */
+        float dots = ink_dots(under);
+        int mx = (int)ceilf(3 * (float)sx * dots), my = (int)ceilf(3 * (float)sy * dots);
+        int x0 = x - mx > 0 ? x - mx : 0, y0 = y - my > 0 ? y - my : 0;
+        int x1 = x + dw + mx < w ? x + dw + mx : w, y1 = y + dh + my < h ? y + dh + my : h;
+        u32 *part = block + (usize)y0 * (usize)w + (usize)x0;
+        if (!ink_blur(part, x1 - x0, y1 - y0, w, (float)sx * dots, (float)sy * dots)) {
+            free(block);
+            tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+        }
+        ink_draw_dots(under, x0, y0, part, x1 - x0, y1 - y0, w);
+    }
+    free(block);
+    drawn(canvas);
+    return err;
 }

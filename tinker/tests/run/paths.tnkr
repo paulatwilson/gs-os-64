@@ -3,8 +3,8 @@
 // test-tinker (it waits for the person): try it in GS/OS with
 // open Paths.tnkr.
 import { newWindow, newLabel, setText, onPaint, run } from "Toolbox";
-import { Path, newPath, clearPath, moveTo, lineTo, quadTo, cubicTo, arc, close, addRect, addRoundRect, addCircle,
-         fillPath, stroke, capButt, capRound, capSquare, joinMiter, joinRound, joinBevel } from "Ink";
+import { Path, newPath, clearPath, moveTo, lineTo, quadTo, cubicTo, arc, close, pathEvenOdd, addRect, addRoundRect,
+         addCircle, fillPath, stroke, capButt, capRound, capSquare, joinMiter, joinRound, joinBevel } from "Ink";
 
 let win = newWindow("Paths", 20, 60);
 let said = newLabel(win, 0, 1, 50, "");
@@ -51,6 +51,21 @@ stroke(boxed, box, 3, capButt, joinMiter, 4);
 let tile = newPath();
 addRect(tile, 340, 120, 50, 50);
 
+// A five-pointed star drawn in one go, filled both ways: by the usual
+// rule its middle is filled; by the even-odd rule it's a hole.
+function star(path: Path, cx: float, cy: float) {
+    moveTo(path, cx, cy - 30);
+    lineTo(path, cx + 18, cy + 24);
+    lineTo(path, cx - 29, cy - 9);
+    lineTo(path, cx + 29, cy - 9);
+    lineTo(path, cx - 18, cy + 24);
+}
+let solidStar = newPath();
+star(solidStar, 360, 230);
+let holedStar = newPath();
+star(holedStar, 440, 230);
+pathEvenOdd(holedStar, true);
+
 onPaint(win, (canvas, width, height) => {
     fillPath(canvas, heart, 0xFFE04040);
     fillPath(canvas, ring, 0xFF2080C0);
@@ -60,6 +75,8 @@ onPaint(win, (canvas, width, height) => {
     fillPath(canvas, wavy, 0xFF40C060);
     fillPath(canvas, boxed, 0xFFFFFFFF);
     fillPath(canvas, tile, 0x80E04040);
+    fillPath(canvas, solidStar, 0xFFF0C040);
+    fillPath(canvas, holedStar, 0xFFF0C040);
 });
 
 // No leaks: 300,000 paths made, built, drawn with a pen into another and
@@ -75,6 +92,7 @@ for (let i = 0; i < 300000; i++) {
     let outline = newPath();
     stroke(outline, line, 2, capRound, joinRound, 4);
     clearPath(again);
+    pathEvenOdd(again, i % 2 == 0);
     addRect(again, 0, 0, i % 50, 10);
     points++;
 }

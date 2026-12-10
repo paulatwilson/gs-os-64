@@ -1,9 +1,10 @@
 // Milestone 3: filling with a cut-out, within other paths, and with
-// gradients, as Ink's. Not run by make test-tinker (it waits for the
-// person): try it in GS/OS with open Fills.tnkr.
+// gradients, as Ink's; and a picture stretched with its edges kept. Not
+// run by make test-tinker (it waits for the person): try it in GS/OS with
+// open Fills.tnkr, with Panel.svg beside it.
 import { newWindow, newLabel, setText, onPaint, run } from "Toolbox";
 import { Canvas, Path, Gradient, newPath, addRect, addRoundRect, addCircle, fillCut, fillWithinAll, fillGradient,
-         spreadPad, spreadReflect } from "Ink";
+         spreadPad, spreadReflect, openPicture, drawPictureStretched } from "Ink";
 
 let win = newWindow("Fills", 20, 60);
 let said = newLabel(win, 0, 1, 50, "");
@@ -53,6 +54,10 @@ addRect(lane, 300, 150, 120, 60);
 let laneTrack = newPath();
 addRoundRect(laneTrack, 300, 150, 120, 60, 30);
 
+// A panel picture stretched wide and tall: its corners and border keep
+// their size (12 units in from each side), only its middle stretches.
+let panel, panelWhy = openPicture("Panel.svg");
+
 function paint(canvas: Canvas, width: float, height: float): error {
     fillCut(canvas, square, hole, 0xFF2080C0);
     fillWithinAll(canvas, track, [], 0xFF404850);
@@ -61,6 +66,10 @@ function paint(canvas: Canvas, width: float, height: float): error {
     fillGradient(canvas, box, [], across, 1);
     fillGradient(canvas, ball, [], round, 1);
     fillGradient(canvas, lane, [laneTrack], stripes, 1);
+    if (panel != none) {
+        drawPictureStretched(canvas, panel, 200, 225, 210, 40, 12, 12, 12, 12, 1);
+        drawPictureStretched(canvas, panel, 420, 150, 40, 115, 12, 12, 12, 12, 0.5);   // half see-through
+    }
 }
 onPaint(win, paint);
 

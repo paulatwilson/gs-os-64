@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220">
+<style>.t{font:700 20px Helvetica,sans-serif;fill:#29283b}.c{text-anchor:middle}</style>
+<line x1="200" y1="0" x2="200" y2="220" stroke="#e03a3e" stroke-width="0.5"/>
+<line x1="0" y1="40" x2="400" y2="40" stroke="#009ddc" stroke-width="0.5"/>
+<text class="t" x="10" y="40">Hello, GS/OS &amp; friends</text>
+<text class="t c" x="200" y="80">Centred <tspan fill="#e03a3e">red</tspan> words</text>
+<text x="390" y="120" font-size="16" text-anchor="end" font-family="Woz.40">Woz.40, at the end</text>
+<text x="200" y="160" font-size="24" text-anchor="middle" dominant-baseline="middle" fill="none" stroke="#61bb46" stroke-width="1">Outlined, middle</text>
+<line x1="0" y1="160" x2="400" y2="160" stroke="#009ddc" stroke-width="0.5"/>
+<text x="10" y="200" font-family="'Ada.64 Mono', monospace" font-size="14" letter-spacing="2">Mono   spaced   out</text>
+</svg>
