@@ -111,9 +111,9 @@ Flags: `TB_WINDOW_CLOSE`, `TB_WINDOW_FIXED_SIZE`, `TB_WINDOW_FLOATING` (a small 
 
 `tb_new_desktop()` opens the session's fixed, frameless desktop layer beneath ordinary windows. It uses the usual controls and events. The window server draws the layer before the window stack and routes clicks on exposed parts to it. The call returns NULL in text mode.
 
-**Resizing on the desktop** (Paul's choices, desktop-spec questions 38 to 42, built 6 Dec 2026). Every ordinary window can be resized with its grip, a whole cell (8 by 16 points) at a time; floating windows, dialogs and windows made with `TB_WINDOW_FIXED_SIZE` keep their size. Controls made with 0 rows or columns stretch to fill, so programs need do nothing; each resize gives `TB_EVENT_RESIZE`. A window can't be made so small that any control, shown or hidden, no longer fits in full (hidden ones count, so a program showing one panel at a time, like System Settings, fits every panel); stretching controls keep about 4 rows by 10 columns. `tb_set_size_limits(w, min_rows, min_columns, max_rows, max_columns)` replaces that with the program's own (content cells; 0 the usual; ignored in text). `TB_WINDOW_ZOOM` and `TB_WINDOW_RESIZE` are gone: no program used them, and every ordinary window now resizes and zooms.
+**Resizing on the desktop** (Paul's choices, desktop-spec questions 38 to 42, built 6 Dec 2026). Every ordinary window can be resized with its grip, a whole cell (8 by 16 points) at a time; floating windows, dialogs and windows made with `TB_WINDOW_FIXED_SIZE` keep their size. Controls made with 0 rows or columns stretch to fill, so programs need do nothing; each resize gives `TB_EVENT_RESIZE`. A window can't be made so small that any control, shown or hidden, no longer fits in full (hidden ones count, so a program showing one panel at a time, like System Settings, fits every panel); stretching controls keep about 4 rows by 10 columns. `tb_set_size_limits(w, min_rows, min_columns, max_rows, max_columns)` replaces that with the program's own (content cells; 0 the usual; ignored in text). `TB_WINDOW_ZOOM` and `TB_WINDOW_RESIZE` are gone: no program used them, and every ordinary window now resizes (and can be tucked away, below).
 
-**Zooming on the desktop** (Paul's choices, desktop-spec questions 13, 42 to 51, built 6 Dec 2026). Every window that resizes has a zoom box; dialogs, floating windows, alerts and `TB_WINDOW_FIXED_SIZE` windows have none. Zoom switches between your size and the zoomed size, which by default fills the screen below the menu bar. `tb_set_zoom_size(w, rows, columns)` gives the program's own (content cells; 0 fills the screen that way; kept within the smallest and largest size; ignored in text), so GS Edit could call `tb_set_zoom_size(w, 0, 100)`. On the desktop the Window menu shows whenever the front window can zoom: Zoom (the system key and M) first, then a line and the list of windows if there's more than one. In text the Window menu is unchanged: no Zoom, and only with more than one window. Programs get `TB_EVENT_RESIZE` as for the grip. A window's place and size are kept in `Home/Settings/Windows.ini` by the window server, so a program's first window reopens as it was left.
+**Tucking away on the desktop** (Paul, 10 Dec 2026; it replaced zooming, desktop-spec questions 13, 42 to 51). Every window that resizes has a green tuck box; dialogs, floating windows, alerts and `TB_WINDOW_FIXED_SIZE` windows have none. Tuck puts the window away into the switcher at the bottom of the screen, keeping its size and place; choosing it there brings it back. Never called minimise. Zoom, which switched between two sizes, is gone, and `tb_set_zoom_size` with it. On the desktop the Window menu shows whenever the front window resizes: Tuck Away (the system key and M) first, then Full Screen, then a line and the list of windows if there's more than one. In text the Window menu is unchanged: no Tuck Away, and only with more than one window. Programs get `TB_EVENT_RESIZE` as for the grip. A window's place and size are kept in `Home/Settings/Windows.ini` by the window server, so a program's first window reopens as it was left.
 
 How a window looks in text:
 
@@ -128,7 +128,7 @@ How a window looks in text:
 ```
 
 - **In text:** the front window fills the screen. Other windows of the same program wait behind it, and a Window menu, added automatically in text only, switches between them (Paul's decision). A floating window is a centred box with a border, drawn over whatever is behind it.
-- **In graphics:** this is the window from the design notes, with rainbow pinstripes, the title in a gap, a red close box, a green zoom box, the info bar, auto-hide and a resize grip. The key bar shows as a strip along the bottom of the window.
+- **In graphics:** this is the window from the design notes, with rainbow pinstripes, the title in a gap, a red close box, a blue full-screen box, a green tuck box, the info bar, auto-hide and a resize grip. The key bar shows as a strip along the bottom of the window.
 
 ### Menu Manager
 
@@ -316,7 +316,7 @@ Built in step 7 (`stdfile.c`). Laid out like macOS (Paul's decision). In the pic
 | Colours | The six rainbow colours, greys, black and white. Others go to the nearest |
 | The mouse | Ignored. Everything has keys |
 | Several windows on screen | Front window only; the Window menu switches |
-| Moving, resizing, zooming, auto-hide | Ignored. Windows fill the screen; floating ones are centred. `TB_WINDOW_FIXED_SIZE`, `tb_set_size_limits` and `tb_set_zoom_size` change nothing |
+| Moving, resizing, tucking away, auto-hide | Ignored. Windows fill the screen; floating ones are centred. `TB_WINDOW_FIXED_SIZE` and `tb_set_size_limits` change nothing |
 | Drag and drop | Ignored |
 | Tooltips | Shown in the info bar instead |
 | Smooth scrolling and animation | Jumps straight to the end result |

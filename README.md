@@ -170,7 +170,8 @@ and the Toolbox for windowed programs.
   window; typed without `open` it runs in text, as before. Its menus are in the
   desktop's bar (click a title, or the system key and Space; Left
   reaches the badge menu), greyed while a dialog is up. Windows resize live in whole steps with the grip,
-  and zoom with the zoom box or the Window menu's Zoom (the system key and M);
+  and tuck away into the switcher with the green tuck box or the Window menu's Tuck Away
+  (the system key and M);
   each program's place and size are kept in `Home/Settings/Windows.ini`.
   Each person has one copy of each program on the desktop (7 Dec 2026): `open`
   again, or a drop on the app in Scout, hands the running copy the files (it
@@ -340,9 +341,9 @@ and the Toolbox for windowed programs.
   each person, with a window for each shell. Ctrl keys are the shell's,
   exactly as on the serial line (Ctrl-N brings the next shell's window
   forward, Ctrl-E opens one, Ctrl-T is the task menu); the system key
-  (Ctrl-Option on a Mac) works the menus. Its menus, resizing and zoom
+  (Ctrl-Option on a Mac) works the menus. Its menus, resizing and tucking
   are the Toolbox's.
-- **Full-screen windows** (7 Dec 2026): the blue box beside the zoom box
+- **Full-screen windows** (7 Dec 2026): the blue box beside the tuck box
   (or the system key and Return, or Window > Full Screen) fills the whole
   screen with the window, no frame or bar. Rest the pointer at the top to
   bring its title bar down; its blue box takes it back.
