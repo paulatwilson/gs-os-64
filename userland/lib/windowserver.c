@@ -341,11 +341,8 @@ int gs_window_file(struct gs_window *w, const char *path)
     if (path && strcmp(path, "--apps") == 0) {
         m.file_kind = WS_WINDOW_FILE_APPS;
     } else if (path && *path) {
-        struct gs_file_info info;
-        if (gs_info(path, &info) == GS_OK) {
-            m.file_kind = WS_WINDOW_FILE_ID;
-            memcpy(m.id, info.id, sizeof(m.id));
-        }
+        m.file_kind = WS_WINDOW_FILE_PATH;
+        strlcpy(m.path, path, sizeof(m.path));
     }
     return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
 }

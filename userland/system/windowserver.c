@@ -438,7 +438,7 @@ struct window {
     ink_picture *switcher_icon;
     ink_picture *switcher_card_icon;
     u32 switcher_file_kind;
-    u8 switcher_file_id[16];
+    char switcher_file_path[GS_MESSAGE_MAX - 12];
     u8 app_id[16];
     char keep[64];                       /* its name in Windows.ini: the program's, or "program: key" */
     i32  x, y;                           /* the frame's top left, in dots */
@@ -2167,20 +2167,10 @@ static void update_switcher_card_icon(struct window *w)
     if (w->switcher_file_kind == WS_WINDOW_FILE_APPS) {
         gs_standard_icon("Folder Apps", path, sizeof(path));
         fallback = "Folder Apps";
-    } else if (w->switcher_file_kind == WS_WINDOW_FILE_ID) {
-        int fd = gs_open_id(w->switcher_file_id, GS_OPEN_READ);
+    } else if (w->switcher_file_kind == WS_WINDOW_FILE_PATH) {
         struct gs_file_info info;
-        int err = fd < 0 ? fd : gs_info_open(fd, &info, path);
-        if (fd >= 0) gs_close(fd);
-        if (err != GS_OK) return;
-
-        /* Scout resolves a jumplink before asking the shared icon rules. */
-        if (info.flags & GS_FLAG_JUMPLINK) {
-            char real[GS_PATH_MAX];
-            if (gs_real_path(path, real, sizeof(real)) == GS_OK &&
-                gs_info(real, &info) == GS_OK)
-                strlcpy(path, real, sizeof(path));
-        }
+        strlcpy(path, w->switcher_file_path, sizeof(path));
+        if (gs_info(path, &info) != GS_OK) return;
 
         char parent[GS_PATH_MAX];
         strlcpy(parent, path, sizeof(parent));
@@ -2188,7 +2178,7 @@ static void update_switcher_card_icon(struct window *w)
         if (!slash) return;
         if (slash == parent) slash[1] = '\0';
         else *slash = '\0';
-        gs_item_icon(parent, &info, path, sizeof(path), &fallback);
+        gs_item_icon_for_home(person.home, parent, &info, path, sizeof(path), &fallback);
     } else {
         return;
     }
@@ -3079,8 +3069,10 @@ static void draw_switcher(ink_canvas *c, float ox, float oy)
                            0xb858687b & ((u32)(255 * progress) << 24 | 0x00ffffff));
         }
         ink_round_rect(c, x - ox, top - oy, size, size, 12, a << 24 | r << 16 | green << 8 | b);
-        if (w->switcher_icon)
-            ink_draw_picture(c, w->switcher_icon, x + 4 - ox, top + 4 - oy, size - 8, size - 8, progress);
+        ink_picture *icon = member_count == 1 && w->switcher_card_icon
+                          ? w->switcher_card_icon : w->switcher_icon;
+        if (icon)
+            ink_draw_picture(c, icon, x + 4 - ox, top + 4 - oy, size - 8, size - 8, progress);
         else {
             char glyph[2] = { w->program[0] ? w->program[0] : (w->title[0] ? w->title[0] : '?'), 0 };
             if (font) ink_text(c, font, 22, x + 16 - ox, top + 31 - oy, glyph, WHITE);
@@ -3136,7 +3128,9 @@ static void draw_switcher(ink_canvas *c, float ox, float oy)
 
     int hovered = switcher_hover;
     if (hovered >= 0 && switcher_expanded < 0 && font) {
-        const char *name = windows[hovered].switcher_name[0] ? windows[hovered].switcher_name : windows[hovered].title;
+        const struct window *w = &windows[hovered];
+        const char *name = (w->switcher_card_icon || !w->switcher_name[0]) && w->title[0]
+                         ? w->title : w->switcher_name;
         float label_w = ink_text_width(font, SMALL, name) + 18;
         i32 ix, iy, iw, ih;
         if (switcher_icon_rect(hovered, &ix, &iy, &iw, &ih)) {
@@ -4741,14 +4735,15 @@ static void window_letter(const struct gs_message *m, u32 kind)
         if (m->length >= sizeof(struct ws_window_file)) {
             struct ws_window_file f;
             memcpy(&f, m->data, sizeof(f));
+            f.path[sizeof(f.path) - 1] = '\0';
             int i = find_window(m->from_task, f.window);
             if (i < 0) break;
             struct window *w = &windows[i];
             w->switcher_file_kind = f.file_kind <= WS_WINDOW_FILE_APPS
                                   ? f.file_kind : WS_WINDOW_FILE_NONE;
-            memcpy(w->switcher_file_id, f.id, sizeof(w->switcher_file_id));
+            strlcpy(w->switcher_file_path, f.path, sizeof(w->switcher_file_path));
             update_switcher_card_icon(w);
-            if (switcher_expanded >= 0 && same_switcher_app(switcher_expanded, i))
+            if (switcher_visible)
                 damage(0, (i32)screen.height - pts(190), (i32)screen.width, pts(190));
         }
         break;

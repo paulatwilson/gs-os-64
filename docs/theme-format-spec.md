@@ -45,6 +45,22 @@ A sample `<text>` piece (`title`, `label`, `field-text` and the like) needs no b
 
 Theme colours can use `var(--accent)` and `var(--accent-light)`, filled in from the accent the person picks in Appearance. This matters most for controls.
 
+**Light and dark** (Paul, 10 Dec 2026): a theme names its colours once, as CSS variables in a `<style>` at the top, and its pieces use the names (`fill="var(--key)"`), never the colours. So one file covers both modes:
+
+```
+<style>
+  :root { --window: #1C1E25; --key: #2B2F39; --text: #E6E8EC; }
+  @media (prefers-color-scheme: light) {
+    :root { --window: #F2F2F5; --key: #FFFFFF; --text: #1C1E25; }
+  }
+</style>
+```
+
+- The first set is the dark one. The light set is optional: without it, the dark colours are used in light mode too.
+- Names are the theme maker's own. `--accent`, `--accent-light` and `--wait` are the system's, filled in by the window server, and a theme can't set them.
+- A browser shows the set that matches the computer it runs on. Not every editor understands CSS variables (Inkscape, as far as I know, doesn't), so there a theme may show its colours wrongly. *Claude's, not checked.*
+- *Claude's, for Paul to check: the light set is chosen with `@media (prefers-color-scheme: light)`, CSS's own way, so a theme previews correctly in a browser.*
+
 ## A broken theme
 
 If a needed piece is missing or can't be drawn, the whole theme is refused. The built-in style is used instead and the System Log says why. A missing optional piece (`title-back`, `hover`, `pressed`, `back`, `disabled`, `focus`, `data-scale="1"`) isn't a fault.
@@ -109,6 +125,8 @@ A controls theme is its own SVG file, like the others.
 | Radio | `radio`, `radio-mark` |
 | Field | `field` |
 | Pop-up | `popup` |
+| Combo box | `combo` (optional until the Toolbox has the control; without it, `field` is used) |
+| Search box | `search` (optional until the Toolbox has the control; without it, `field` is used) |
 | Tabs | `tab` (the chosen one: `data-state="on"`) |
 | Progress | `progress`, `progress-fill` |
 | List | `list` (its frame) |
@@ -131,6 +149,8 @@ A theme missing any of these is refused, as with title bars. The optional ones a
   - Text areas use the `field` frame and `field-text`, as fields do.
   - The icon grid uses `highlight` for its chosen items, and `label` for their names.
   - A label control uses the `label` style, unless the program gives it a font of its own.
+- **The combo box** (Paul, 10 Dec 2026, wanted soon): a field you can type into with a list that drops open and narrows to what matches. One piece, `combo`: drawn like a field, with the drop-down mark in its right edge (`data-edges` keeps it). Typed words use `field-text`; the list drops open as the pop-up's does. The Toolbox hasn't got the control yet (`toolbox-spec.md`, "To do later").
+- **The search box** (Paul, 10 Dec 2026): a field on top of a list that filters its rows as you type; one look wherever GS/OS searches (Scout, the Log Viewer, Find). One piece, `search`: drawn like a field, with a magnifying glass in its left edge (`data-edges` keeps it). Typed words use `field-text`. The Toolbox hasn't got it yet (`toolbox-spec.md`, "To do later").
 - **Text in controls:** two sample `<text>` pieces, copied like `title`. `label` styles the words on every control (buttons, tick box and radio names, tabs, pop-ups). `field-text` styles what's typed in fields and shown in lists. An optional `button-label` styles the words on buttons (Paul, 10 Dec 2026: Phosphor's spaced capitals); without it, `label` is used. An optional `default-label` styles the default button's words (often on the accent colour); without it, `button-label`, then `label`, is used. A sample may carry `text-transform="uppercase"` to show the words in capitals, and `letter-spacing`. A text sample can carry `data-state` too, like a piece (Paul, 10 Dec 2026): `label` with `data-state="on"` styles the words on a chosen tab, `button-label` with `data-state="pressed"` a pressed button's, so words can turn dark on a control filled in their colour. Without one, the normal sample is used.
 - **The highlight** (a chosen list row, selected text): an optional `highlight` piece that stretches, and an optional `highlight-text` sample. Without them, the window server fills with `var(--accent-light)` and uses `field-text`. The grey highlight shown when the list or field hasn't got the keys is `highlight` with `data-state="back"`; without it, the normal one is drawn faded (Paul, 10 Dec 2026).
 - **The progress bar** is the `progress` control (`bar` is the title bar): `progress` (the empty track) and `progress-fill`. Both stretch. The fill stretches to the amount done, keeping its edges, so a round end stays round. A fill with `data-repeat` lays its tiles from the left and shows whole tiles only, so segments and LEDs light one at a time and stay still as it grows (Paul, 10 Dec 2026) (Paul, 10 Dec 2026; this replaced cutting off a full-length fill).
@@ -163,7 +183,7 @@ So they aren't forgotten. Each gets its pieces when it's built.
 ## What Ink needs to learn
 
 - Find pieces by `data-piece` and the other settings, and draw one piece on its own.
-- CSS colour names in `var(--name)`, filled in by the caller.
+- CSS colour names in `var(--name)`, filled in by the caller; and a theme's own variables from `:root` in its `<style>`, with the light set from `@media (prefers-color-scheme: light)` when the person picks light mode.
 - Keep a blurred frame as dots and stretch those (it can already stretch pictures).
 - Find the centre of a `data-hot` or `data-pivot` circle after moves and scaling, and leave those circles undrawn.
 - Read a nested `<svg>` (today it refuses one: "a picture inside a picture"): its box, places counted from its top left, and `overflow="visible"`.

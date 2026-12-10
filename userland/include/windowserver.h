@@ -306,12 +306,12 @@ struct ws_window {
     char title[WS_TITLE_MAX];          /* SET_TITLE */
 };
 
-enum { WS_WINDOW_FILE_NONE, WS_WINDOW_FILE_ID, WS_WINDOW_FILE_APPS };
+enum { WS_WINDOW_FILE_NONE, WS_WINDOW_FILE_PATH, WS_WINDOW_FILE_APPS };
 struct ws_window_file {
     u32  kind;                         /* WINDOWSERVER_SET_FILE */
     u32  window;
     u32  file_kind;                    /* WS_WINDOW_FILE_... */
-    u8   id[16];                       /* GS file id, when FILE_ID */
+    char path[GS_MESSAGE_MAX - 12];    /* current file/folder, when FILE_PATH */
 };
 _Static_assert(sizeof(struct ws_window_file) <= GS_MESSAGE_MAX, "ws_window_file fits a letter");
 struct ws_window_keep {

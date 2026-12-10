@@ -445,4 +445,6 @@ Paul's steer: text works as on any modern system, in every program. His choice: 
 
 ## To do later
 
+- **Combo box, wanted soon** (Paul, 10 Dec 2026): a pop-up with a field at the top you can type into; the list below narrows to the names that match as you type, and Return or a click picks one. Today's pop-up only jumps to the next name starting with the letter pressed. Its look comes from the controls theme's `combo` piece (`theme-format-spec.md`).
+- **Searchable list box** (Paul, 10 Dec 2026): a search box on top of a list; typing filters the rows to those that match (today a list only jumps to a row by its first letters). Its look is the controls theme's `search` piece (`theme-format-spec.md`).
 - **Tab order set by hand** (Paul's choice, 10 Dec 2026): a Toolbox call so a program can set the order Tab moves through its controls. Today it is the order they were made (`next_control` in `window.c`), and that stays the default. The call's shape is still to decide.

@@ -29,6 +29,11 @@ void gs_standard_icon(const char *name, char *path, usize size);
 void gs_item_icon(const char *folder, const struct gs_file_info *item,
                   char *path, usize size, const char **fallback);
 
+/* The same lookup for a service acting on behalf of a signed-in person. */
+void gs_item_icon_for_home(const char *home, const char *folder,
+                          const struct gs_file_info *item, char *path,
+                          usize size, const char **fallback);
+
 /* An icon file a program may ask GS/Term to draw: one in System/Icons,
  * or a package's own Icon. GS/Term draws nothing else. */
 bool gs_is_icon_path(const char *path);

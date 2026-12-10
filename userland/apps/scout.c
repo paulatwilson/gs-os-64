@@ -193,19 +193,6 @@ static const ink_picture *item_icon(const char *folder, const struct gs_file_inf
 {
     char path[SCOUT_PATH];
     const char *fallback;
-    char link[SCOUT_PATH], target[SCOUT_PATH];
-    struct gs_file_info resolved;
-    if (item->flags & GS_FLAG_JUMPLINK) {
-        path_join(link, sizeof(link), folder, item->name);
-        if (gs_real_path(link, target, sizeof(target)) == GS_OK && gs_info(target, &resolved) == GS_OK) {
-            usize cut = (usize)(path_name(target) - target);
-            if (cut) {
-                target[cut - 1] = 0;
-                folder = target;
-                item = &resolved;
-            }
-        }
-    }
     gs_item_icon(folder, item, path, sizeof(path), &fallback);
     const ink_picture *pic = icon_file(path);
     return pic ? pic : standard_icon(fallback);

@@ -31,6 +31,22 @@ Six styles, for buttons, tick boxes, radio buttons, fields, sliders, bars and sw
 - Suggestion, not decided: the Toolbox draws every control through one theme table; build two styles first and add the rest once the table has proved itself
 - The analogue parts are looks for today's controls (a meter is a progress bar, a switch a tick box, a turn selector a radio); knobs, faders and dials wait for the slider. Format in `docs/theme-format-spec.md`
 
+## The default controls
+
+Being picked control by control from the six styles (Paul, 10 Dec 2026). The six are drawn as theme files in `themes/`, side by side in `themes/all-controls.png`.
+
+- **Buttons:** Keycap
+- **Tick boxes:** Keycap (the sideways switch)
+- **Radios:** Keycap (one strip of keys), its lamp a small embedded LED: a dark bezel and a lit lens, no shine. The chosen tab uses the same LED
+- **Fields:** Keycap (a sunken well)
+- **Pop-ups:** Keycap (a raised key), with a solid triangle in the accent (the classic GS/OS pop-up mark) instead of the chevron
+- **Combo box:** Keycap's sunken well with the accent triangle (Paul, 10 Dec 2026: wanted soon; the Toolbox has to build it first)
+- **Tabs:** Keycap (a raised key in a well, with the LED)
+- **Progress bar:** Keycap (a rounded bar in a sunken well)
+- **List:** Keycap (a sunken well; the chosen row a raised key colour)
+- **Search box:** Keycap's sunken well with a magnifying glass in its left edge, on top of a list that filters as you type (Paul, 10 Dec 2026; the Toolbox has to build it first)
+- **Scroll pill:** Keycap's quiet grey (it still glows in the person's colour while the system key is held, as now)
+
 ## Pointers
 
 A set for each title bar style: arrow, I-beam, hand and wait.

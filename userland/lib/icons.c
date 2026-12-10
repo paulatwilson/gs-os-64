@@ -82,13 +82,13 @@ static const struct ft_type *file_type(const char *name)
 /* A folder with its own icon: System, Apps and Common at the top of the drive,
  * System/Commands, System/Utilities/Control Panel, Apps/Games, your home, and Apps, Desktop, Documents, Games,
  * Music, Pictures, Settings and Startup in it. */
-static const char *special_folder(const char *folder, const char *name)
+static const char *special_folder(const char *home, const char *folder, const char *name)
 {
     static const char *top[] = { "System", "Apps", "Common" };
     static const char *mine[] = { "Apps", "Desktop", "Documents", "Games", "Music",
                                   "Pictures", "Settings", "Startup" };
     struct gs_volume_info vol;
-    char root[300] = "/", home[GS_PATH_ICON], path[GS_PATH_ICON];
+    char root[300] = "/", path[GS_PATH_ICON];
     if (gs_volume(&vol) == GS_OK)
         strlcpy(root + 1, vol.name, sizeof(root) - 1);
     if (same_folder(folder, root))
@@ -104,7 +104,7 @@ static const char *special_folder(const char *folder, const char *name)
     path_join(path, sizeof(path), root, "Apps");
     if (same_folder(folder, path) && strcmp(name, "Games") == 0)
         return "Games";
-    if (gs_get_home(home, sizeof(home)) < 0)
+    if (!home || !home[0])
         return NULL;
     path_join(path, sizeof(path), folder, name);
     if (same_folder(path, home))
@@ -116,9 +116,29 @@ static const char *special_folder(const char *folder, const char *name)
     return NULL;
 }
 
-void gs_item_icon(const char *folder, const struct gs_file_info *item,
-                  char *path, usize size, const char **fallback)
+void gs_item_icon_for_home(const char *home, const char *folder,
+                          const struct gs_file_info *item, char *path,
+                          usize size, const char **fallback)
 {
+    /* Links use the icon of the item they point to. Keep this in the shared
+     * resolver so Scout, the switcher and other callers agree. */
+    char link[GS_PATH_MAX], target[GS_PATH_MAX];
+    struct gs_file_info resolved;
+    if (item->flags & GS_FLAG_JUMPLINK) {
+        path_join(link, sizeof(link), folder, item->name);
+        if (gs_real_path(link, target, sizeof(target)) == GS_OK &&
+            gs_info(target, &resolved) == GS_OK) {
+            const char *base = target;
+            for (const char *c = target; *c; c++)
+                if (*c == '/') base = c + 1;
+            usize cut = (usize)(base - target);
+            if (cut) {
+                target[cut - 1] = '\0';
+                folder = target;
+                item = &resolved;
+            }
+        }
+    }
     char name[64];
     if (strcmp(item->type, "APP") == 0) {
         char package[GS_PATH_ICON];
@@ -129,7 +149,7 @@ void gs_item_icon(const char *folder, const struct gs_file_info *item,
     }
     if (item->flags & GS_FLAG_FOLDER) {
         *fallback = "Folder";
-        const char *special = special_folder(folder, item->name);
+        const char *special = special_folder(home, folder, item->name);
         if (special) {
             snprintf(name, sizeof(name), "Folder %s", special);
             if (standard_there(name, path, size))
@@ -152,6 +172,14 @@ void gs_item_icon(const char *folder, const struct gs_file_info *item,
     if (kind && standard_there(kind, path, size))
         return;
     gs_standard_icon("Document", path, size);
+}
+
+void gs_item_icon(const char *folder, const struct gs_file_info *item,
+                  char *path, usize size, const char **fallback)
+{
+    char home[GS_PATH_MAX];
+    const char *account_home = gs_get_home(home, sizeof(home)) >= 0 ? home : NULL;
+    gs_item_icon_for_home(account_home, folder, item, path, size, fallback);
 }
 
 /* Full, with no "." or ".." in it, so it means just what it says. */
