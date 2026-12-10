@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Jetcar's music: the title theme, written over the opening broadcast.
+"""Jetmobile's music: the title theme, written over the opening broadcast.
 
-Writes standard MIDI files into disk/jetcar/music/, played by Music Shop on
+Writes standard MIDI files into disk/jetmobile/music/, played by Music Shop on
 its own chip (docs/music-shop-spec.md, "Songs"). Uses Rex Rocket's small MIDI
 writer and building blocks (tools/rexrocket/music.py), so there's one writer.
 Run from the top of the tree:
 
-    python3 tools/jetcar/music.py
+    python3 tools/jetmobile/music.py
 
 80s chiptune: an octave-pumping bass, a square-wave lead, a thin arpeggio,
 gated drums with handclaps, and an orchestra hit when the logo lands. The
-song's sections line up with the opening (docs/jetcar-spec.md, "The opening"):
+song's sections line up with the opening (docs/jetmobile-spec.md, "The opening"):
 
     bars  0-3   the TV warms up: the bass pulse alone, getting louder
     bars  4-11  the narration: bass, arpeggio and drums, no tune
-    bars 12-19  the tune, over shots of the Jetcar
+    bars 12-19  the tune, over shots of the Jetmobile
     bars 20-27  the tune, higher, with a harmony
     bars 28-31  the logo lands: a hit, the last note held, a final hit
 
@@ -53,7 +53,7 @@ HARMONY = ('A5:.5 C6:1 C6:.5 C6:1 F6:1 | D6:1.5 D6:.5 C6:1 B5:1 |'
 
 
 def theme():
-    s = Song('Jetcar', BPM)
+    s = Song('Jetmobile', BPM)
     s.part('lead', 0, 80)           # square lead
     s.part('arp', 1, 80)
     s.part('bass', 2, 38)           # synth bass
@@ -124,7 +124,7 @@ def theme():
 SONGS = [('Theme', theme)]
 
 if __name__ == '__main__':
-    out = os.path.join(os.path.dirname(__file__), '..', '..', 'disk', 'jetcar', 'music')
+    out = os.path.join(os.path.dirname(__file__), '..', '..', 'disk', 'jetmobile', 'music')
     os.makedirs(out, exist_ok=True)
     for name, make in SONGS:
         song = make()

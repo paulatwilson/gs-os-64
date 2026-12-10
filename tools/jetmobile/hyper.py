@@ -364,7 +364,7 @@ def sheet():
         add(f'<line x1="0" y1="{y}" x2="1600" y2="{y}" stroke="#e0d4e6" stroke-width="1"/>')
     add('<rect x="0" y="0" width="1600" height="74" fill="#29283b"/>')
     add(f'<text x="40" y="50" font-family="Archivo Black" font-size="34" fill="{NEON}">HYPER DAIRY</text>')
-    add('<text x="322" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">THE RIVAL  ·  JETCAR CHARACTER SHEET  ·  DRAFT 1</text>')
+    add('<text x="322" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">THE RIVAL  ·  JETMOBILE CHARACTER SHEET  ·  DRAFT 1</text>')
     add('<text x="1560" y="48" font-family="Courier New, monospace" font-weight="bold" font-size="16" fill="#c9a0ff" text-anchor="end">IN THE STYLE OF NIBBLE</text>')
     add('<text x="40" y="112" font-family="Archivo Black" font-size="18" fill="#29283b">TURNAROUND</text>')
     base = 560

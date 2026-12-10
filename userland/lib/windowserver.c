@@ -332,6 +332,35 @@ int gs_window_title(struct gs_window *w, const char *title)
     return post_window(WINDOWSERVER_SET_TITLE, w, title);
 }
 
+int gs_window_file(struct gs_window *w, const char *path)
+{
+    struct ws_window_file m;
+    memset(&m, 0, sizeof(m));
+    m.kind = WINDOWSERVER_SET_FILE;
+    m.window = w->number;
+    if (path && strcmp(path, "--apps") == 0) {
+        m.file_kind = WS_WINDOW_FILE_APPS;
+    } else if (path && *path) {
+        struct gs_file_info info;
+        if (gs_info(path, &info) == GS_OK) {
+            m.file_kind = WS_WINDOW_FILE_ID;
+            memcpy(m.id, info.id, sizeof(m.id));
+        }
+    }
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
+int gs_window_keep(struct gs_window *w, const char *key)
+{
+    struct ws_window_keep m;
+    memset(&m, 0, sizeof(m));
+    m.kind = WINDOWSERVER_SET_KEEP;
+    m.window = w->number;
+    if (key)
+        strlcpy(m.keep, key, sizeof(m.keep));
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
 int gs_window_close(struct gs_window *w)
 {
     int err = post_window(WINDOWSERVER_CLOSE_WINDOW, w, NULL);

@@ -234,8 +234,8 @@ def body(view="front", arms="hang"):
         else:
             line("M0 -194 V-82", 3.5, COAT_SH)
             P("M-20 -196 Q0 -186 20 -196 L22 -188 Q0 -176 -22 -188 Z", COAT, 4)
-            P("M-38 -130 h76 v30 h-76 Z", RED, 3.5)
-            add(f'<text x="0" y="-109" font-family="Archivo Black" font-size="14" fill="{COAT}" text-anchor="middle">JETCAR</text>')
+            P("M-44 -130 h88 v30 h-88 Z", RED, 3.5)
+            add(f'<text x="0" y="-110" font-family="Archivo Black" font-size="11.5" fill="{COAT}" text-anchor="middle">JETMOBILE</text>')
             return (0, -252)
     if view == "three":
         tube([(-14, -92), (-18, -50), (-20, -20)], 28, NAVY_SH)
@@ -418,7 +418,7 @@ def sheet():
         add(f'<line x1="0" y1="{y}" x2="1600" y2="{y}" stroke="#e4d8bd" stroke-width="1"/>')
     add('<rect x="0" y="0" width="1600" height="74" fill="#29283b"/>')
     add('<text x="40" y="50" font-family="Archivo Black" font-size="34" fill="#f4c34e">COLIN</text>')
-    add('<text x="178" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">THE MILKMAN  ·  JETCAR CHARACTER SHEET  ·  DRAFT 1</text>')
+    add('<text x="178" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">THE MILKMAN  ·  JETMOBILE CHARACTER SHEET  ·  DRAFT 1</text>')
     add('<text x="1560" y="48" font-family="Courier New, monospace" font-weight="bold" font-size="16" fill="#8ec2e2" text-anchor="end">IN THE STYLE OF NIBBLE</text>')
     # turnaround, with head-height lines
     add('<text x="40" y="112" font-family="Archivo Black" font-size="18" fill="#29283b">TURNAROUND</text>')
@@ -462,7 +462,7 @@ def sheet():
              "Cap on backwards: the strap's gap shows at the front.",
              "Shades always on, unless he's slipped.",
              "Gold chain with a little gold milk bottle.",
-             "One gold tooth. JETCAR on his back.",
+             "One gold tooth. JETMOBILE on his back.",
              "Ink lines 4.5 wide, round ends. Flat colours."]
     for i, n in enumerate(notes):
         add(f'<text x="1030" y="{820 + i * 24}" font-family="Courier New, monospace" font-weight="bold" font-size="15" fill="#29283b">· {n}</text>')

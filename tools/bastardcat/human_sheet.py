@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Derek, the human: Bastard Cat's character sheet, in the same cartoon
-style as Jetcar's Colin (tools/jetcar/characters.py, after Paul's Nibble).
+style as Jetmobile's Colin (tools/jetmobile/characters.py, after Paul's Nibble).
 
     python3 tools/bastardcat/human_sheet.py OUT.svg
 

@@ -324,7 +324,7 @@ def sheet():
         add(f'<line x1="0" y1="{y}" x2="1600" y2="{y}" stroke="#e2dccc" stroke-width="1"/>')
     add('<rect x="0" y="0" width="1600" height="74" fill="#29283b"/>')
     add('<text x="40" y="50" font-family="Archivo Black" font-size="34" fill="#d0453c">THE HAZARDS</text>')
-    add('<text x="318" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">THE DOORSTEP RUN  ·  JETCAR CHARACTER SHEET  ·  DRAFT 1</text>')
+    add('<text x="318" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">THE DOORSTEP RUN  ·  JETMOBILE CHARACTER SHEET  ·  DRAFT 1</text>')
     add('<text x="1560" y="48" font-family="Courier New, monospace" font-weight="bold" font-size="16" fill="#8ec2e2" text-anchor="end">IN THE STYLE OF NIBBLE</text>')
     cols = [("THE DOG", "Asleep until you're slow. Then it", "comes for your ankles."),
             ("THE CAT", "Sits on a post looking smug.", "Get close and it scratches."),

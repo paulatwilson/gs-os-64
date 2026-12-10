@@ -14,7 +14,7 @@ let said = newLabel(win, 4, 2, 56, "Nothing yet");
 let files = newList(win, 6, 2, 6, 56, ["Name", "Size"], [30]);
 let notes = newTextArea(win, 13, 2, 0, 0);
 
-setRows(files, [["Letter.txt", "2 K"], ["Song|One.mid", "9 K"], ["Jetcar", "120 K"]]);
+setRows(files, [["Letter.txt", "2 K"], ["Song|One.mid", "9 K"], ["Jetmobile", "120 K"]]);
 setText(notes, "Type here.\nA second line.");
 setPercent(bar, 25);
 
@@ -45,7 +45,7 @@ for (let i = 0; i < 300000; i++) {
         setText(said, `Row ${row} picked (${words.bytes + now.length} seen before)`);
     });
 }
-setRows(files, [["Letter.txt", "2 K"], ["Song|One.mid", "9 K"], ["Jetcar", "120 K"]]);
+setRows(files, [["Letter.txt", "2 K"], ["Song|One.mid", "9 K"], ["Jetmobile", "120 K"]]);
 setText(notes, "Type here.\nA second line.");
 setChoice(files, 0);
 

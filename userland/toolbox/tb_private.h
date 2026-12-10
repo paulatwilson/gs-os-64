@@ -569,6 +569,7 @@ void tbg_open_menus(void);
 /* A right-click menu drawn by the window server: true if it was sent. */
 bool tbg_context_menu(tb_window *w, const char *names, u32 disabled);
 void tbg_tuck(tb_window *w);        /* the Window menu's Tuck Away: as its tuck box does */
+void tbg_keep(tb_window *w, const char *key);
 void tbg_full_screen(tb_window *w, bool on);   /* its Full Screen */
 
 /* Graphics only (graphics.c). */

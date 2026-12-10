@@ -175,7 +175,7 @@ Tested: 16 new tests (97 in all, every one passing). All 430 old pictures still 
 
 Tested:
 - 21 new tests (118 in all, every one passing), under the address and undefined-behaviour checkers.
-- All 430 old pictures still draw exactly the same. 23 more now draw (32 since the reader began to grow): all 12 design boards, the Jetcar sprite sheets, and episode artwork. Of the project's 483 SVGs, 21 are still refused, all for masks, filters or patterns.
+- All 430 old pictures still draw exactly the same. 23 more now draw (32 since the reader began to grow): all 12 design boards, the Jetmobile sprite sheets, and episode artwork. Of the project's 483 SVGs, 21 are still refused, all for masks, filters or patterns.
 - Checked against cairosvg with Ada.64 installed: plain, outlined, mono and Woz.40 lines match. It differs where cairosvg makes up a bold Ada.64, and where it places a `<tspan>` in centred text wrongly.
 - Builds for GS/OS with no warnings. Not yet run inside GS/OS.
 

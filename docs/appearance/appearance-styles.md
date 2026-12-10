@@ -26,7 +26,7 @@ Six styles, for buttons, tick boxes, radio buttons, fields, sliders, bars and sw
 - **Needle** (analogue): ring and tint like the title boxes; a needle meter, a knob, switches as stretched boxes
 - **Console** (analogue): from Keycap; a fader, a balance knob, flip switches with lamps, an LED level ladder
 - **Instrument** (analogue): an arc dial, a turn selector, rocker switches, a tape gauge with a pointer
-- Each style has one accent, from the six rainbow colours
+- Each style uses one accent: the rainbow colour the person picks in Appearance (`var(--accent)`). Phosphor in blue glows blue (Paul, 10 Dec 2026)
 - The pairings in the pictures (Phosphor with Bare, Keycap and Console with Keys, Needle and Instrument with Soft, Pinstripe with Retro) are only examples
 - Suggestion, not decided: the Toolbox draws every control through one theme table; build two styles first and add the rest once the table has proved itself
 - The analogue parts are looks for today's controls (a meter is a progress bar, a switch a tick box, a turn selector a radio); knobs, faders and dials wait for the slider. Format in `docs/theme-format-spec.md`

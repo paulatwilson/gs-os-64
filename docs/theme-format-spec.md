@@ -12,7 +12,11 @@ This covers title bars, the window frame, pointers and controls.
 
 ## Pieces
 
-A piece is any element (usually a `<g>`) with `data-piece`. A theme maker's own `id`s are left alone, for their gradients, clips and the like.
+A piece is a nested `<svg>` with `data-piece` (Paul, 10 Dec 2026). Its `x`, `y`, `width` and `height` are its box: its size, where `data-edges` counts from, and where its `data-hot` and `data-pivot` circles are measured. It carries `overflow="visible"`, so a glow or shadow may spill past the box without making the piece bigger. Plain SVG, so a theme opens and looks right in an editor or a browser. A theme maker's own `id`s are left alone, for their gradients, clips and the like.
+
+Inside a piece, places count from its box's top left, so a piece can be moved about the file without changing what's in it.
+
+A sample `<text>` piece (`title`, `label`, `field-text` and the like) needs no box: only its style is copied.
 
 | Piece | Needed? | What it is |
 |---|---|---|
@@ -25,6 +29,7 @@ A piece is any element (usually a `<g>`) with `data-piece`. A theme maker's own 
 ## Settings beside `data-piece`
 
 - **`data-edges="L T R B"`:** how far in the edges are, in points. They keep their size; only the middle stretches. A piece without it never stretches.
+- **`data-repeat`** (Paul, 10 Dec 2026): the middle (inside `data-edges`) repeats like tiles instead of stretching, for segments, stripes and dotted lines. `across`, `down` or `both`. The last tile is cut off where the piece ends. Without it, the middle stretches. *Claude's, for Paul to check: the three values.*
 - **`data-state`:** `back` (window not in front), `pressed`, `hover`, `disabled` (greyed out), `focus` (has the keys) or `on` (the chosen tab). A piece without it is the normal one.
 - **`data-scale="1"`:** an optional hand-tuned piece for 1x screens. Without it, the normal piece is scaled.
 
@@ -48,15 +53,15 @@ If a needed piece is missing or can't be drawn, the whole theme is refused. The 
 
 ```
 <svg xmlns="http://www.w3.org/2000/svg" data-theme-version="1">
-  <g data-piece="bar" data-edges="2 0 2 0">...stripes...</g>
-  <g data-piece="bar" data-state="back">...plain bar...</g>
-  <g data-piece="title-back" data-edges="6 0 6 0">...the gap...</g>
+  <svg data-piece="bar" x="0" y="0" width="240" height="28" overflow="visible" data-edges="2 0 2 0">...stripes...</svg>
+  <svg data-piece="bar" x="0" y="40" width="240" height="28" overflow="visible" data-state="back">...plain bar...</svg>
+  <svg data-piece="title-back" x="0" y="80" width="60" height="28" overflow="visible" data-edges="6 0 6 0">...the gap...</svg>
   <text data-piece="title" font-family="Ada.64" font-size="12" fill="#000">Title</text>
-  <g data-piece="close">...red box...</g>
-  <g data-piece="close" data-state="pressed">...</g>
-  <g data-piece="full">...</g>
-  <g data-piece="tuck">...</g>
-  <g data-piece="frame" data-edges="8 8 8 8" filter="url(#shadow)">...</g>
+  <svg data-piece="close" x="0" y="120" width="14" height="14" overflow="visible">...red box...</svg>
+  <svg data-piece="close" x="20" y="120" width="14" height="14" overflow="visible" data-state="pressed">...</svg>
+  <svg data-piece="full" x="40" y="120" width="14" height="14" overflow="visible">...</svg>
+  <svg data-piece="tuck" x="60" y="120" width="14" height="14" overflow="visible">...</svg>
+  <svg data-piece="frame" x="0" y="150" width="240" height="160" overflow="visible" data-edges="8 8 8 8" filter="url(#shadow)">...</svg>
 </svg>
 ```
 
@@ -84,12 +89,12 @@ The screen hardware draws it when it fits (64 by 64 dots on QEMU's screen), so i
 
 ```
 <svg xmlns="http://www.w3.org/2000/svg" data-theme-version="1">
-  <g data-piece="arrow">...<circle data-hot cx="1" cy="1" r="1"/></g>
-  <g data-piece="text">...<circle data-hot cx="4" cy="8" r="1"/></g>
-  <g data-piece="hand">...<circle data-hot cx="6" cy="1" r="1"/></g>
-  <g data-piece="wait">...<rect stroke="var(--wait)" .../>...<circle data-hot cx="8" cy="12" r="1"/></g>
-  <g data-piece="wait-hand-long">...<circle data-pivot cx="8" cy="12" r="1"/></g>
-  <g data-piece="wait-hand-short">...<circle data-pivot cx="8" cy="12" r="1"/></g>
+  <svg data-piece="arrow" x="0" y="0" width="16" height="24" overflow="visible">...<circle data-hot cx="1" cy="1" r="1"/></svg>
+  <svg data-piece="text" x="20" y="0" width="10" height="18" overflow="visible">...<circle data-hot cx="4" cy="8" r="1"/></svg>
+  <svg data-piece="hand" x="40" y="0" width="18" height="22" overflow="visible">...<circle data-hot cx="6" cy="1" r="1"/></svg>
+  <svg data-piece="wait" x="60" y="0" width="16" height="24" overflow="visible">...<rect stroke="var(--wait)" .../>...<circle data-hot cx="8" cy="12" r="1"/></svg>
+  <svg data-piece="wait-hand-long" x="80" y="0" width="16" height="24" overflow="visible">...<circle data-pivot cx="8" cy="12" r="1"/></svg>
+  <svg data-piece="wait-hand-short" x="100" y="0" width="16" height="24" overflow="visible">...<circle data-pivot cx="8" cy="12" r="1"/></svg>
 </svg>
 ```
 
@@ -110,24 +115,27 @@ A controls theme is its own SVG file, like the others.
 | Scroll | `scroll-pill` |
 | Text | `label`, `field-text` |
 
-A theme missing any of these is refused, as with title bars. The optional ones are `default-label`, `highlight`, `highlight-text` and the states.
+A theme missing any of these is refused, as with title bars. The optional ones are `radio-set`, `radio-selector`, `progress-marker`, `progress-meter`, `progress-needle`, `button-label`, `default-label`, `highlight`, `highlight-text` and the states.
 
 - **Only the controls the Toolbox has today:** button, default button, tick box, radio, field, pop-up, tabs, progress bar, list.
 - **Scroll bars are in the controls theme**, for lists, text areas and windows alike, so they match the other controls. One `scroll-pill` piece that stretches along its length. The Toolbox still decides where it sits and when it fades. No track or arrows; those would change how scrolling works, so they'd be a Toolbox change first.
 - **Controls added later** join the format when the Toolbox gets them. A theme without them isn't refused: they fall back to a built-in look, as pointers do.
 - **Tick boxes and radios are two pieces:** the empty box (`tick`, `radio`), and its mark (`tick-mark`, `radio-mark`) drawn on top when it's ticked or chosen. The box has the states; the mark just sits on it.
+- **A radio set as one strip** (Paul, 10 Dec 2026; Keycap's segmented look): an optional `radio-set` piece, a frame drawn behind all of a set's choices, which stretches. When a theme has one, each choice is a slot inside it: `radio` and `radio-mark` stretch to fill the slot (so they need `data-edges`), and the choice's name sits inside the slot, centred, not beside it. Slots share the set's width evenly, across or down as the set is laid out. Without `radio-set`, radios are small marks beside their names, as before. *Claude's, for Paul to check: slots share the width evenly.*
 - **More states for controls:** `disabled` (greyed out) and `focus` (has the keys), both optional, and `on` for the chosen tab. With no `disabled` piece, the normal one is drawn faded. With no `focus` piece, the window server draws a ring round the control in the accent colour.
 - **Controls in a window at the back:** an optional `back` state, so a theme can, say, take the colour off the default button. Without it, controls are drawn as normal, not faded (faded means greyed out).
+- **The text cursor is never themed** (Paul, 10 Dec 2026): it's always GS/OS's own, in every field and text area. Phosphor's block cursor on design board A is not part of the theme.
 - **Sizes:** the Toolbox sets every control's size, as now (its cells, or the box a program gives). Pieces stretch to fill it. `tick`, `radio` and their marks keep their own size and sit centred on their line. One taller than its line is shrunk to fit (Paul, 10 Dec 2026).
 - **Also settled** (Paul, 10 Dec 2026):
   - The pop-up's arrow sits in the `popup` piece's right edge, so `data-edges` keeps it from stretching.
   - Text areas use the `field` frame and `field-text`, as fields do.
   - The icon grid uses `highlight` for its chosen items, and `label` for their names.
   - A label control uses the `label` style, unless the program gives it a font of its own.
-- **Text in controls:** two sample `<text>` pieces, copied like `title`. `label` styles the words on every control (buttons, tick box and radio names, tabs, pop-ups). `field-text` styles what's typed in fields and shown in lists. An optional `default-label` styles the default button's words (often on the accent colour); without it, `label` is used.
+- **Text in controls:** two sample `<text>` pieces, copied like `title`. `label` styles the words on every control (buttons, tick box and radio names, tabs, pop-ups). `field-text` styles what's typed in fields and shown in lists. An optional `button-label` styles the words on buttons (Paul, 10 Dec 2026: Phosphor's spaced capitals); without it, `label` is used. An optional `default-label` styles the default button's words (often on the accent colour); without it, `button-label`, then `label`, is used. A sample may carry `text-transform="uppercase"` to show the words in capitals, and `letter-spacing`. A text sample can carry `data-state` too, like a piece (Paul, 10 Dec 2026): `label` with `data-state="on"` styles the words on a chosen tab, `button-label` with `data-state="pressed"` a pressed button's, so words can turn dark on a control filled in their colour. Without one, the normal sample is used.
 - **The highlight** (a chosen list row, selected text): an optional `highlight` piece that stretches, and an optional `highlight-text` sample. Without them, the window server fills with `var(--accent-light)` and uses `field-text`. The grey highlight shown when the list or field hasn't got the keys is `highlight` with `data-state="back"`; without it, the normal one is drawn faded (Paul, 10 Dec 2026).
-- **The progress bar** is the `progress` control (`bar` is the title bar): `progress` (the empty track) and `progress-fill`. Both stretch. The fill is drawn full length, then cut off at the amount done, so stripes and segments stay still as it grows.
-- **A progress bar as a needle** (Needle's meter): an optional `progress-needle` piece holding a hidden `<circle data-pivot>`, as the wait hands do. It carries `data-turn="FROM TO"`: the angles in degrees for 0% and 100% (0 is straight up, turning clockwise). The window server turns the needle between them; the fill isn't drawn. (Paul, 10 Dec 2026.)
+- **The progress bar** is the `progress` control (`bar` is the title bar): `progress` (the empty track) and `progress-fill`. Both stretch. The fill stretches to the amount done, keeping its edges, so a round end stays round. A fill with `data-repeat` lays its tiles from the left and shows whole tiles only, so segments and LEDs light one at a time and stay still as it grows (Paul, 10 Dec 2026) (Paul, 10 Dec 2026; this replaced cutting off a full-length fill).
+- **A pointer that slides along the bar** (Instrument's tape gauge; Paul, 10 Dec 2026): an optional `progress-marker` piece holding a hidden `<circle data-pivot>`. The window server slides it along the bar so its pivot sits at the amount done. The fill is still drawn under it. The slider's thumb will work the same way.
+- **A progress bar as a needle meter** (Needle's meter): two optional pieces, `progress-meter` (the face) and `progress-needle` (the needle, holding a hidden `<circle data-pivot>`, as the wait hands do). The needle carries `data-turn="FROM TO"`: the angles in degrees for 0% and 100% (0 is straight up, turning clockwise). The window server turns the needle between them (Paul, 10 Dec 2026). The meter is drawn only when the program gives the bar a box at least as big as the meter; otherwise the plain `progress` and `progress-fill` bar is drawn, so a theme with a meter still has both (Paul, 10 Dec 2026). The meter keeps its own size and is centred in the box. *Claude's, for Paul to check: the face's name, `progress-meter`.*
 - **A radio set as a turn selector** (Instrument's Quality knob): an optional `radio-selector` piece holding a hidden `<circle data-pivot>`, with `data-turn="FROM TO"`. The choices are spread evenly between those angles; the knob turns to point at the chosen one, and the window server writes each choice's name round it in the `label` style. Without it, radios are drawn as normal.
 
 ### The analogue styles
@@ -137,18 +145,19 @@ Needle, Console and Instrument are looks for the same controls, not new controls
 | Analogue part | Is really a |
 |---|---|
 | Needle meter, LED level ladder, tape gauge | progress bar (shows an amount) |
-| Switches: flip, rocker, stretched box | tick box |
+| Switches: rocker, stretched box | tick box |
+| Flip switch with a lamp (Console) | switch (not in the Toolbox yet) |
 | Turn selector | radio |
 | Knob, fader, dial, balance knob | slider (not in the Toolbox yet) |
 
-They are made now, for today's controls. The needle meter is a `progress-needle` and the turn selector a `radio-selector` (above).
+They are made now, for today's controls. The needle meter is a `progress-meter` and `progress-needle` and the turn selector a `radio-selector` (above).
 
 ### Controls for later (not in the Toolbox yet)
 
 So they aren't forgotten. Each gets its pieces when it's built.
 
 - **Slider**: drawn flat (Phosphor, Keycap, Pinstripe), or as a knob, fader, dial or balance knob (the analogue styles)
-- **Switch**, if it becomes a control of its own rather than a look for the tick box
+- **Switch**, a control of its own (Paul, 10 Dec 2026): Console's tall flip switches, with a lamp above and the name below, wait for it. Until then Console's tick boxes are sideways switches, as Keycap's
 - Their moving parts (thumb, knob turn) will likely reuse `data-pivot`
 
 ## What Ink needs to learn
@@ -157,8 +166,10 @@ So they aren't forgotten. Each gets its pieces when it's built.
 - CSS colour names in `var(--name)`, filled in by the caller.
 - Keep a blurred frame as dots and stretch those (it can already stretch pictures).
 - Find the centre of a `data-hot` or `data-pivot` circle after moves and scaling, and leave those circles undrawn.
+- Read a nested `<svg>` (today it refuses one: "a picture inside a picture"): its box, places counted from its top left, and `overflow="visible"`.
 - Draw a piece turned about a point (the wait hands, the progress needle, the turn selector).
-- Cut a stretched piece off part way (the progress fill).
+- Repeat a piece's middle like tiles (`data-repeat`).
+- `text-transform="uppercase"` on text (for `button-label` and the like).
 
 ## Still to decide
 

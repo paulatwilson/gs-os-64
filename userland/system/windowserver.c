@@ -437,6 +437,8 @@ struct window {
     char switcher_name[64];
     ink_picture *switcher_icon;
     ink_picture *switcher_card_icon;
+    u32 switcher_file_kind;
+    u8 switcher_file_id[16];
     u8 app_id[16];
     char keep[64];                       /* its name in Windows.ini: the program's, or "program: key" */
     i32  x, y;                           /* the frame's top left, in dots */
@@ -2150,8 +2152,7 @@ static ink_picture *load_switcher_icon(const u8 app[16], const char *program, ch
     return ink_open_picture(path, why, sizeof(why));
 }
 
-/* Scout's stack uses the app icon, while each expanded card uses the
- * folder icon represented by that window's current title. */
+/* Use the same file and folder icon rules as Scout and the desktop. */
 static void update_switcher_card_icon(struct window *w)
 {
     if (!w) return;
@@ -2159,27 +2160,44 @@ static void update_switcher_card_icon(struct window *w)
         ink_dispose_picture(w->switcher_card_icon);
         w->switcher_card_icon = NULL;
     }
-    /* Task names may preserve the package's display-name casing ("Scout"),
-     * while command binaries are usually lowercase ("scout"). */
-    if (strcmp(w->program, "scout") != 0 && strcmp(w->program, "Scout") != 0 &&
-        strcmp(w->switcher_name, "Scout") != 0)
-        return;
+    if (w->switcher_file_kind == WS_WINDOW_FILE_NONE) return;
 
-    static const struct { const char *folder, *icon; } folders[] = {
-        { "Apps", "Folder Apps" }, { "Home", "Folder Home" },
-        { "Documents", "Folder Documents" }, { "Common", "Folder Common" },
-        { "Desktop", "Folder Desktop" }, { "Games", "Folder Games" },
-        { "Music", "Folder Music" }, { "Pictures", "Folder Pictures" },
-        { "Settings", "Folder Settings" }, { "Startup", "Folder Startup" },
-        { "System", "Folder System" }, { "Commands", "Folder Commands" },
-    };
-    const char *icon = NULL;
-    for (usize i = 0; i < sizeof(folders) / sizeof(folders[0]); i++)
-        if (strcmp(w->title, folders[i].folder) == 0) { icon = folders[i].icon; break; }
-    if (!icon) return;
     char path[GS_PATH_MAX], why[120];
-    gs_standard_icon(icon, path, sizeof(path));
+    const char *fallback = "Folder";
+    if (w->switcher_file_kind == WS_WINDOW_FILE_APPS) {
+        gs_standard_icon("Folder Apps", path, sizeof(path));
+        fallback = "Folder Apps";
+    } else if (w->switcher_file_kind == WS_WINDOW_FILE_ID) {
+        int fd = gs_open_id(w->switcher_file_id, GS_OPEN_READ);
+        struct gs_file_info info;
+        int err = fd < 0 ? fd : gs_info_open(fd, &info, path);
+        if (fd >= 0) gs_close(fd);
+        if (err != GS_OK) return;
+
+        /* Scout resolves a jumplink before asking the shared icon rules. */
+        if (info.flags & GS_FLAG_JUMPLINK) {
+            char real[GS_PATH_MAX];
+            if (gs_real_path(path, real, sizeof(real)) == GS_OK &&
+                gs_info(real, &info) == GS_OK)
+                strlcpy(path, real, sizeof(path));
+        }
+
+        char parent[GS_PATH_MAX];
+        strlcpy(parent, path, sizeof(parent));
+        char *slash = strrchr(parent, '/');
+        if (!slash) return;
+        if (slash == parent) slash[1] = '\0';
+        else *slash = '\0';
+        gs_item_icon(parent, &info, path, sizeof(path), &fallback);
+    } else {
+        return;
+    }
+
     w->switcher_card_icon = ink_open_picture(path, why, sizeof(why));
+    if (!w->switcher_card_icon && fallback) {
+        gs_standard_icon(fallback, path, sizeof(path));
+        w->switcher_card_icon = ink_open_picture(path, why, sizeof(why));
+    }
 }
 
 static bool new_window(const struct gs_message *msg, const struct ws_new_window *m)
@@ -4719,6 +4737,48 @@ static void window_letter(const struct gs_message *m, u32 kind)
                 damage_window(w);
         }
         break;
+    case WINDOWSERVER_SET_FILE:
+        if (m->length >= sizeof(struct ws_window_file)) {
+            struct ws_window_file f;
+            memcpy(&f, m->data, sizeof(f));
+            int i = find_window(m->from_task, f.window);
+            if (i < 0) break;
+            struct window *w = &windows[i];
+            w->switcher_file_kind = f.file_kind <= WS_WINDOW_FILE_APPS
+                                  ? f.file_kind : WS_WINDOW_FILE_NONE;
+            memcpy(w->switcher_file_id, f.id, sizeof(w->switcher_file_id));
+            update_switcher_card_icon(w);
+            if (switcher_expanded >= 0 && same_switcher_app(switcher_expanded, i))
+                damage(0, (i32)screen.height - pts(190), (i32)screen.width, pts(190));
+        }
+        break;
+    case WINDOWSERVER_SET_KEEP:
+        if (m->length >= sizeof(struct ws_window_keep)) {
+            struct ws_window_keep k;
+            memcpy(&k, m->data, sizeof(k));
+            int i = find_window(m->from_task, k.window);
+            if (i < 0) break;
+            char key[sizeof(k.keep) + 1];
+            memcpy(key, k.keep, sizeof(k.keep));
+            key[sizeof(k.keep)] = '\0';
+            for (char *c = key; *c; c++)
+                if (*c == '=' || *c == '#' || (u8)*c < ' ')
+                    *c = '_';
+            if (key[0])
+                snprintf(windows[i].keep, sizeof(windows[i].keep), "%s: %s", windows[i].program, key);
+            if (windows[i].keep[0] && windows[i].shown < 0) {
+                i32 x, y;
+                if (remembered(windows[i].keep, &x, &y, &windows[i].restore_w,
+                               &windows[i].restore_h, &windows[i].tucked)) {
+                    windows[i].x = windows[i].restore_x = pts(x);
+                    windows[i].y = windows[i].restore_y = pts(y);
+                    keep_on_screen(&windows[i], &windows[i].x, &windows[i].y, true);
+                    windows[i].restore_x = windows[i].x;
+                    windows[i].restore_y = windows[i].y;
+                }
+            }
+        }
+        break;
     case WINDOWSERVER_MENUS:
         if (m->length >= sizeof(struct ws_menus)) {
             struct ws_menus d;
@@ -4832,7 +4892,11 @@ static void window_letter(const struct gs_message *m, u32 kind)
                 int dialog = modal_for(windows[i].task, i);
                 if (dialog >= 0)
                     i = dialog;
-                if (windows[i].shown >= 0) {
+                /* A Toolbox repaint can ask for its remembered front window
+                 * as soon as an app reopens. That must not undo a tucked
+                 * state restored from Windows.ini; only a user choosing the
+                 * switcher card or clicking the window brings it back. */
+                if (windows[i].shown >= 0 && !windows[i].tucked) {
                     front_asked = true;
                     set_front(i);
                     front_asked = false;
@@ -4840,7 +4904,6 @@ static void window_letter(const struct gs_message *m, u32 kind)
             } else {
                 memcpy(windows[i].title, w.title, sizeof(windows[i].title));
                 windows[i].title[sizeof(windows[i].title) - 1] = '\0';
-                update_switcher_card_icon(&windows[i]);
                 if (switcher_expanded >= 0 && same_switcher_app(switcher_expanded, i))
                     damage(0, (i32)screen.height - pts(190), (i32)screen.width, pts(190));
                 damage(windows[i].x, windows[i].y, frame_w(&windows[i]), pts(TITLE_H));

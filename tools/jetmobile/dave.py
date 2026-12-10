@@ -3,7 +3,7 @@
 
 Stocky and proud. A tweed flat cap, a walrus moustache, rosy cheeks, dairy
 dungarees over a striped shirt, sleeves rolled up, green wellies. A pencil
-behind his ear and a clipboard of orders. He built the Jetcar in his shed.
+behind his ear and a clipboard of orders. He built the Jetmobile in his shed.
 """
 import math
 from characters import (INK, W, add, out, P, line, tube, ell, group, end, hand, GOLD)
@@ -327,7 +327,7 @@ def sheet():
         add(f'<line x1="0" y1="{y}" x2="1600" y2="{y}" stroke="#d6e2d2" stroke-width="1"/>')
     add('<rect x="0" y="0" width="1600" height="74" fill="#29283b"/>')
     add('<text x="40" y="50" font-family="Archivo Black" font-size="34" fill="#f2b48e">DAVE</text>')
-    add('<text x="160" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">THE DAIRY BOSS  ·  JETCAR CHARACTER SHEET  ·  DRAFT 1</text>')
+    add('<text x="160" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">THE DAIRY BOSS  ·  JETMOBILE CHARACTER SHEET  ·  DRAFT 1</text>')
     add('<text x="1560" y="48" font-family="Courier New, monospace" font-weight="bold" font-size="16" fill="#9fd0a8" text-anchor="end">IN THE STYLE OF NIBBLE</text>')
     add('<text x="40" y="112" font-family="Archivo Black" font-size="18" fill="#29283b">TURNAROUND</text>')
     base = 540
@@ -368,7 +368,7 @@ def sheet():
              "A walrus moustache, bushy brows, rosy cheeks.",
              "Dungarees over a striped shirt, sleeves rolled.",
              "Green wellies. A pencil behind his ear.",
-             "A spanner in his pocket: he built the Jetcar."]
+             "A spanner in his pocket: he built the Jetmobile."]
     for i, n in enumerate(notes):
         add(f'<text x="1030" y="{842 + i * 24}" font-family="Courier New, monospace" font-weight="bold" font-size="15" fill="#29283b">· {n}</text>')
     add('</svg>')

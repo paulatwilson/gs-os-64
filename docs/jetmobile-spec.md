@@ -1,8 +1,10 @@
-# Jetcar: game spec
+# Jetmobile: game spec
 
 9 Dec 2026 · **Draft 1**, from Paul's original Apple II game and his notes. Nothing built yet.
 
-A remake of **Jetcar**, a game Paul wrote as a boy on his Apple II. You're a milkman with a jet-powered milk float. Load up, race down the road, dodge the traffic, then get the bottles to each doorstep on foot, Frogger-style.
+Paul's choice, 10 Dec 2026: the game is called **Jetmobile** (it was called Jetcar until then).
+
+A remake of **Jetmobile**, a game Paul wrote as a boy on his Apple II. You're a milkman with a jet-powered milk float. Load up, race down the road, dodge the traffic, then get the bottles to each doorstep on foot, Frogger-style.
 
 Marked **(to check)**: guesses Paul may want to change. Marked **(Paul writes)**: placeholder lines for Paul's own.
 
@@ -10,12 +12,12 @@ Marked **(to check)**: guesses Paul may want to change. Marked **(Paul writes)**
 
 - **"My name is Dave. What's your's?"** Dave the dairy boss asks your name at the start, and uses it. Typo and all, as a nod. **(to check)**
 - **The orders board:** each house wants a random number of bottles.
-- **Loading the Jetcar:** you choose how many bottles to take. That's the big decision.
+- **Loading the Jetmobile:** you choose how many bottles to take. That's the big decision.
 - **Driving:** down the road, dodging traffic.
 - **The doorstep run:** cross the road on foot with the bottles, and come back.
 - **Heavy bottles:** every bottle you carry makes you slower.
 - **Muck on the road:** slip, and a bottle drops and smashes. Go back for another.
-- **Press S** still moves the Jetcar, as a hidden nod. **(to check)**
+- **Press S** still moves the Jetmobile, as a hidden nod. **(to check)**
 
 ## Tone
 
@@ -48,7 +50,7 @@ Shown on the title screen. **(Paul writes)**
 
 Each level is one morning's **milk round**. The sun rises as you play: finish before the town wakes up at 7 o'clock.
 
-1. **The dairy.** Dave shows the orders board. You load crates onto the Jetcar.
+1. **The dairy.** Dave shows the orders board. You load crates onto the Jetmobile.
 2. **The road.** Drive to each house in turn, dodging traffic.
 3. **The doorstep.** Stop by the house. Grab bottles off the float and cross on foot.
 4. **Back to the float**, and on to the next house.
@@ -56,15 +58,15 @@ Each level is one morning's **milk round**. The sun rises as you play: finish be
 
 ### Loading: the big decision
 
-- Mock-up: `docs/designs/jetcar-dairy.png` (9 Dec 2026). The Cascadeville Dairy loading bay at dawn: Dave reads the orders off his clipboard, Colin carries a crate to the Jetcar, the round chalked on a board, a 1950s MILK! IT'S ATOMIC! poster, and Hyper Dairy peeking round the door. Along the bottom, the riveted panel: the round on a green screen, the crates to load (◀ 3 ▶ = 12 PINTS), a LOAD dial, what too few and too many mean, and SPACE: HIT THE ROAD. **(to check)**
+- Mock-up: `docs/designs/jetmobile-dairy.png` (9 Dec 2026). The Cascadeville Dairy loading bay at dawn: Dave reads the orders off his clipboard, Colin carries a crate to the Jetmobile, the round chalked on a board, a 1950s MILK! IT'S ATOMIC! poster, and Hyper Dairy peeking round the door. Along the bottom, the riveted panel: the round on a green screen, the crates to load (◀ 3 ▶ = 12 PINTS), a LOAD dial, what too few and too many mean, and SPACE: HIT THE ROAD. **(to check)**
 
 - Too few bottles: you must drive back to the dairy for more. That costs time.
-- Too many: the Jetcar is heavier. Slower to boost, longer to stop, and a crash smashes more.
+- Too many: the Jetmobile is heavier. Slower to boost, longer to stop, and a crash smashes more.
 - The orders board shows the total wanted. Some houses add to their order with a note on the step. **(to check)**
 
 ### Driving
 
-- Mock-up: `docs/designs/jetcar-driving.png` (9 Dec 2026). The same isometric street as the doorstep, so the two join up: the Jetcar on full boost in the near lane with a flame down the road, Colin at the wheel, a car alongside, a green NO.12 sign by the gate and a dashed box on the road to stop in. The dashboard swaps LOAD for SPEED, JET HEAT is nearly full, and the screen says NEXT: NO.12, 60 YDS. **(to check)**
+- Mock-up: `docs/designs/jetmobile-driving.png` (9 Dec 2026). The same isometric street as the doorstep, so the two join up: the Jetmobile on full boost in the near lane with a flame down the road, Colin at the wheel, a car alongside, a green NO.12 sign by the gate and a dashed box on the road to stop in. The dashboard swaps LOAD for SPEED, JET HEAT is nearly full, and the screen says NEXT: NO.12, 60 YDS. **(to check)**
 
 - A road three lanes wide, scrolling sideways (like the original's road). **(to check: or top-down)**
 - **Traffic:** cars, a bus, tractors, a learner driver, a paper boy on a bike, cows crossing.
@@ -102,7 +104,7 @@ Paul, 9 Dec 2026: the town fights back.
 
 **(to check: what each costs, and which are in level 1)**
 
-- **Character sheet** (9 Dec 2026, Paul away: "just go with it"): `docs/designs/jetcar-hazards-sheet.png`, drawn by `tools/jetcar/hazards.py`. Two poses each: the dog (asleep, chasing), the cat (smug on a post, scratching), the crow (pecking a bottle's foil top, swooping), the kid (taking aim with a catapult, lobbing an egg), the gnome (fishing, innocent; then turned to watch you, with a NO MILK THANKS sign). **(to check)**
+- **Character sheet** (9 Dec 2026, Paul away: "just go with it"): `docs/designs/jetmobile-hazards-sheet.png`, drawn by `tools/jetmobile/hazards.py`. Two poses each: the dog (asleep, chasing), the cat (smug on a post, scratching), the crow (pecking a bottle's foil top, swooping), the kid (taking aim with a catapult, lobbing an egg), the gnome (fishing, innocent; then turned to watch you, with a NO MILK THANKS sign). **(to check)**
 
 ## Hyper Dairy, the rival
 
@@ -113,9 +115,9 @@ The worst thing that can happen on your round.
 - If he does, you have a **street fighter style fight** on the pavement.
 - **Milk-themed moves** (Paul's choice, 9 Dec 2026): a crate swing, a bottle spin, and a gold top special. Silly but fierce. **(to check: the full move list)**
 - Win, and you keep the customer. Lose, and he takes them. **(to check)**
-- **His look** (Paul, 9 Dec 2026: "Great"): `docs/designs/jetcar-hyper-sheet.png`, drawn by `tools/jetcar/hyper.py`. Colin's opposite: taller, big shoulders on little legs, a spray tan, a huge quiff, a cleft chin and a glowing neon visor. A purple jumpsuit with a neon zip, a lightning badge and HD on his belt. A chrome milk tank on his back, with a hose to the **Hyper Spray** on his hip. Expressions: sneer, laughing ("MILK BOY!"), furious, pasteurised. Poses: arms folded, and the Hyper Spray.
+- **His look** (Paul, 9 Dec 2026: "Great"): `docs/designs/jetmobile-hyper-sheet.png`, drawn by `tools/jetmobile/hyper.py`. Colin's opposite: taller, big shoulders on little legs, a spray tan, a huge quiff, a cleft chin and a glowing neon visor. A purple jumpsuit with a neon zip, a lightning badge and HD on his belt. A chrome milk tank on his back, with a hose to the **Hyper Spray** on his hip. Expressions: sneer, laughing ("MILK BOY!"), furious, pasteurised. Poses: arms folded, and the Hyper Spray.
 - **(Paul writes: his lines)**
-- Mock-up: `docs/designs/jetcar-fight.png` (9 Dec 2026). Side-on like the arcade fighters, on the pavement outside the house, with the street watching: the customer at the window with a mug, the kid on the fence with popcorn, the cat, the dog barking, a crow on the lamp. Both floats parked either side. The HUD is riveted metal like the doorstep dashboard (Paul, 9 Dec 2026: keep the green phosphor and the dials): health as segmented bars on CRT screens (green for you, amber for him), gold tops for rounds won, a round clock dial, a GOLD TOP gauge, and the moves and combos on green screens. Move names land in big chrome letters. Redrawn with the cartoon cast (9 Dec 2026): Colin's crate swing against Hyper Dairy reeling back with milk in his face (`pose_reel` in `hyper.py`), the kid, the dog and the cat watching, and the Jetcar from its sheet. **(to check)**
+- Mock-up: `docs/designs/jetmobile-fight.png` (9 Dec 2026). Side-on like the arcade fighters, on the pavement outside the house, with the street watching: the customer at the window with a mug, the kid on the fence with popcorn, the cat, the dog barking, a crow on the lamp. Both floats parked either side. The HUD is riveted metal like the doorstep dashboard (Paul, 9 Dec 2026: keep the green phosphor and the dials): health as segmented bars on CRT screens (green for you, amber for him), gold tops for rounds won, a round clock dial, a GOLD TOP gauge, and the moves and combos on green screens. Move names land in big chrome letters. Redrawn with the cartoon cast (9 Dec 2026): Colin's crate swing against Hyper Dairy reeling back with milk in his face (`pose_reel` in `hyper.py`), the kid, the dog and the cat watching, and the Jetmobile from its sheet. **(to check)**
 
 ## Scoring
 
@@ -141,18 +143,18 @@ Seven to start, one for each day of the week. More later.
 
 **(to check: all of it)**
 
-## The Jetcar
+## The Jetmobile
 
 - An old electric milk float, with a jet engine bolted on the back. Chrome, flames, a racing stripe.
-- **Vehicle sheet** (9 Dec 2026): `docs/designs/jetcar-vehicle-sheet.png`, drawn by `tools/jetcar/vehicle.py`, in the cast's style: side, front and back, BOOST (stretched, wheels blurred, a big flame) and CRASH (tipped, a wheel off, bottles everywhere). EAT MY DUST on the back bumper. **(to check)**
+- **Vehicle sheet** (9 Dec 2026): `docs/designs/jetmobile-vehicle-sheet.png`, drawn by `tools/jetmobile/vehicle.py`, in the cast's style: side, front and back, BOOST (stretched, wheels blurred, a big flame) and CRASH (tipped, a wheel off, bottles everywhere). EAT MY DUST on the back bumper. **(to check)**
 - **Upgrades** between rounds, bought with tips: bigger engine, better brakes, a crate that doesn't smash, a horn that scares cats. **(to check: a nice-to-have)**
 
 ## Characters
 
 - **You.** The milkman, with the name you typed. White coat, cap on backwards, shades, a gold chain and a gold tooth. Very fast legs, a big mouth.
-  - **Character sheet** (Paul, 9 Dec 2026: "Colin is great"): `docs/designs/jetcar-colin-sheet.png`, drawn by `tools/jetcar/characters.py`. The characters are cartoons in the style of Paul's Nibble drawing: thick ink lines with round ends, flat warm colours with one highlight, a big head, about 3 heads tall. Turnaround, four expressions (smug, shouting, knackered, slipped), the doorstep and crate-swing poses, and his colours.
-- **Dave.** The dairy boss. Proud of the Jetcar, which he built in his shed. **(Paul writes: his lines)**
-  - **Character sheet** (Paul, 9 Dec 2026: "He's great"): `docs/designs/jetcar-dave-sheet.png`, drawn by `tools/jetcar/dave.py`. Shorter and wider than Colin, a round belly, a tweed flat cap, a walrus moustache, rosy cheeks, Cascadeville Dairy dungarees over a striped shirt, rolled sleeves, green wellies, a pencil behind his ear and a spanner in his pocket. Expressions: proud, "Where's my milk?!", worried, laughing. Poses: reading the orders, and "Built her in my shed".
+  - **Character sheet** (Paul, 9 Dec 2026: "Colin is great"): `docs/designs/jetmobile-colin-sheet.png`, drawn by `tools/jetmobile/characters.py`. The characters are cartoons in the style of Paul's Nibble drawing: thick ink lines with round ends, flat warm colours with one highlight, a big head, about 3 heads tall. Turnaround, four expressions (smug, shouting, knackered, slipped), the doorstep and crate-swing poses, and his colours.
+- **Dave.** The dairy boss. Proud of the Jetmobile, which he built in his shed. **(Paul writes: his lines)**
+  - **Character sheet** (Paul, 9 Dec 2026: "He's great"): `docs/designs/jetmobile-dave-sheet.png`, drawn by `tools/jetmobile/dave.py`. Shorter and wider than Colin, a round belly, a tweed flat cap, a walrus moustache, rosy cheeks, Cascadeville Dairy dungarees over a striped shirt, rolled sleeves, green wellies, a pencil behind his ear and a spanner in his pocket. Expressions: proud, "Where's my milk?!", worried, laughing. Poses: reading the orders, and "Built her in my shed".
 - **Hyper Dairy.** Your rival milkman (above).
 - **The customers.** A face in the window of each house, cross if you're slow, happy if you're quick.
 
@@ -164,7 +166,7 @@ Paul, 9 Dec 2026: an 80s action-show opening with a narrator, in the style of Kn
 |---|---|---|
 | 0-3 | 0-7 | The TV warms up: a white line opens to the **PLEASE STAND BY** card (the Cascadeville Dairy Board, a milk bottle in an atom), with static. The bass pulses alone |
 | 4-11 | 7-21 | The roll of a changing channel, then Cascadeville at dawn, the road empty, pushing in. The narration types out in a green phosphor box |
-| 12-19 | 21-34 | The tune starts: the Jetcar comes down the road at you. *"I'm gettin' the milk delivered, bitches!"* pops up |
+| 12-19 | 21-34 | The tune starts: the Jetmobile comes down the road at you. *"I'm gettin' the milk delivered, bitches!"* pops up |
 | 20-23 | 34-41 | Hyper Dairy: his purple float slides in, and him in silhouette, visor glowing |
 | 24-27 | 41-48 | Flat out, shaking: **THE MILK MUST GET THROUGH.** typed big. Then a spray can rattles and hisses, and **BITCH!** is sprayed over it in pink, tilted, going outside the lines, with drips running down (Paul, 9 Dec 2026) |
 | 28-31 | 48-55 | A flash, an orchestra hit, and the logo slams down. The title screen stays, PRESS SPACE blinking |
@@ -179,7 +181,7 @@ The narration **(Paul writes)**:
 > THE MILK MUST GET THROUGH.
 
 - Every scene is a CRT: scanlines, a dark edge, a little flicker and grain, and a roll with static at each cut.
-- **Colin throws bottles** (Paul, 9 Dec 2026): once the Jetcar is close and he's shouted his line, he throws three bottles out of the window, Molotov-style. You see each throw: he cocks his arm back with the bottle, flings it, reaches down for another. Each one bursts on the road behind in a splat of milk, a little fireball and smoke, with a whoosh, a smash and a boom. Then he stops, and straight away throws one last big one: a gold top, a huge fireball, a flash and the screen shaking, just before the cut to Hyper Dairy. It doesn't keep happening after that.
+- **Colin throws bottles** (Paul, 9 Dec 2026): once the Jetmobile is close and he's shouted his line, he throws three bottles out of the window, Molotov-style. You see each throw: he cocks his arm back with the bottle, flings it, reaches down for another. Each one bursts on the road behind in a splat of milk, a little fireball and smoke, with a whoosh, a smash and a boom. Then he stops, and straight away throws one last big one: a gold top, a huge fireball, a flash and the screen shaking, just before the cut to Hyper Dairy. It doesn't keep happening after that.
 - Hyper Dairy's shot uses his cartoon, arms folded, lit by his own neon.
 - A preview video was made from the mock-up art and the theme (9 Dec 2026, redone with the cartoon cast the same day). It isn't the game: the game draws the opening itself, from the same SVG pictures.
 
@@ -188,11 +190,11 @@ The narration **(Paul writes)**:
 Big, loud, 80s.
 
 - A dawn sky in pinks and oranges, with a sun rising behind the hills. A grid road running to the horizon.
-- **JETCAR** in chrome letters, with a flame trail.
-- The Jetcar roars across, flames out the back, and the logo lands with a flash and a splash of milk.
+- **JETMOBILE** in chrome letters, with a flame trail.
+- The Jetmobile roars across, flames out the back, and the logo lands with a flash and a splash of milk.
 - Press Space to start. Then Dave asks your name.
 - Along the bottom: **"For my homie Colin, from Nibble."** (Paul, 9 Dec 2026)
-- Mock-up: `docs/designs/jetcar-title.png` (9 Dec 2026): an atomic-age dawn over Cascadeville, the water tower and the dairy with its giant bottle, the Jetcar blasting down the road with a flame trail, a gold top flying off the back, JETCAR in chrome with atom rings, and THE MILK MUST GET THROUGH on a ribbon. The milkman has his head out of the driver's window (Paul: "he is YOLOing it"), one hand on the wheel, the other arm out of the window holding a bottle high, shouting his line. HYPER DAIRY SUCKS is sprayed on the water tower. The real logo would be drawn as an SVG, not typed in a font. **(to check)**
+- Mock-up: `docs/designs/jetmobile-title.png` (9 Dec 2026): an atomic-age dawn over Cascadeville, the water tower and the dairy with its giant bottle, the Jetmobile blasting down the road with a flame trail, a gold top flying off the back, JETMOBILE in chrome with atom rings, and THE MILK MUST GET THROUGH on a ribbon. The milkman has his head out of the driver's window (Paul: "he is YOLOing it"), one hand on the wheel, the other arm out of the window holding a bottle high, shouting his line. HYPER DAIRY SUCKS is sprayed on the water tower. The real logo would be drawn as an SVG, not typed in a font. **(to check)**
 
 ## The look
 
@@ -201,9 +203,9 @@ Paul, 9 Dec 2026: retro cool, not kiddy. Draft 1's flat cartoon look is out.
 - **Isometric**, in the spirit of the old isometric RPGs of the late 90s. Our own art: no characters, logos or names from any real game.
 - **An atomic-age town at dawn.** 1950s bungalows, picket fences, finned cars, atomic street lamps. A British twist: red pillar boxes, a milk float.
 - **Gritty:** cracked tarmac, faded paint, rust streaks, grime, long dawn shadows, morning mist, warm window light.
-- **The Jetcar:** a chrome milk float with a glowing jet turbine on the back, tail fins and a roof beacon.
+- **The Jetmobile:** a chrome milk float with a glowing jet turbine on the back, tail fins and a roof beacon.
 - **The dashboard** along the bottom: riveted metal, green CRT screens with scanlines, a LOAD dial, a clock racing to 7:00, a JET HEAT bar, the crates left on the float.
-- Mock-up: `docs/designs/jetcar-doorstep.png`. Paul, 9 Dec 2026: "looks good". Redrawn the same day with the cartoon cast (Colin with his basket, the hazards from their sheet) and ink outlines on the street, so the backgrounds match the characters. **(to check)** The game must sort what it draws by depth (nearest last), as the mock-up does.
+- Mock-up: `docs/designs/jetmobile-doorstep.png`. Paul, 9 Dec 2026: "looks good". Redrawn the same day with the cartoon cast (Colin with his basket, the hazards from their sheet) and ink outlines on the street, so the backgrounds match the characters. **(to check)** The game must sort what it draws by depth (nearest last), as the mock-up does.
 
 ## Screen and art
 
@@ -218,7 +220,7 @@ The same as Rex Rocket:
 
 Through **Music Shop**, as standard MIDI files (no note tables).
 
-- **Title theme** (built 9 Dec 2026): `disk/jetcar/music/Theme.mid`, written by `tools/jetcar/music.py` (which reuses Rex Rocket's MIDI writer). 80s chiptune in A minor, 140 BPM, 32 bars, 55 s: an octave-pumping synth bass, a square lead, a thin arpeggio, a saw harmony, gated drums with handclaps (Paul, 9 Dec 2026), and an orchestra hit when the logo lands. Its sections are timed to the opening (above). The title screen loops bars 12-27. **(to check: once heard)**
+- **Title theme** (built 9 Dec 2026): `disk/jetmobile/music/Theme.mid`, written by `tools/jetmobile/music.py` (which reuses Rex Rocket's MIDI writer). 80s chiptune in A minor, 140 BPM, 32 bars, 55 s: an octave-pumping synth bass, a square lead, a thin arpeggio, a saw harmony, gated drums with handclaps (Paul, 9 Dec 2026), and an orchestra hit when the logo lands. Its sections are timed to the opening (above). The title screen loops bars 12-27. **(to check: once heard)**
 - **A tune for driving**, and a tighter, bouncier one for the doorstep run.
 - **Each day** gets its own driving tune in time.
 - **Effects:** the spray can (two rattles, then the hiss) for the opening's graffiti, jet boost, the engine spluttering, horn, the reverse beep, bottles clinking (more bottles, more clink), a bottle smashing, slipping, a dog barking, the milk splash.

@@ -111,6 +111,8 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_SCROLL_STRIPS 36  /* program -> window server: struct ws_text_areas (Scroll strips) */
 #define WINDOWSERVER_DROP_PICTURE  37  /* program -> window server: struct ws_picture (Spare pictures) */
 #define WINDOWSERVER_NEW_PICTURE   38  /* program -> window server: struct ws_picture (Spare pictures) */
+#define WINDOWSERVER_SET_FILE      39  /* program -> window server: struct ws_window_file */
+#define WINDOWSERVER_SET_KEEP      40  /* program -> window server: struct ws_window_keep */
 #define WINDOWSERVER_WINDOW_EVENTS 20  /* window server -> program: struct ws_window_events */
 #define WINDOWSERVER_DESKTOP      30   /* login -> window server: struct ws_desktop */
 #define WINDOWSERVER_DESKTOP_END  31   /* login -> window server: the session is over */
@@ -303,6 +305,21 @@ struct ws_window {
     u32  window;
     char title[WS_TITLE_MAX];          /* SET_TITLE */
 };
+
+enum { WS_WINDOW_FILE_NONE, WS_WINDOW_FILE_ID, WS_WINDOW_FILE_APPS };
+struct ws_window_file {
+    u32  kind;                         /* WINDOWSERVER_SET_FILE */
+    u32  window;
+    u32  file_kind;                    /* WS_WINDOW_FILE_... */
+    u8   id[16];                       /* GS file id, when FILE_ID */
+};
+_Static_assert(sizeof(struct ws_window_file) <= GS_MESSAGE_MAX, "ws_window_file fits a letter");
+struct ws_window_keep {
+    u32  kind;                         /* WINDOWSERVER_SET_KEEP */
+    u32  window;
+    char keep[36];
+};
+_Static_assert(sizeof(struct ws_window_keep) <= GS_MESSAGE_MAX, "ws_window_keep fits a letter");
 
 /* Full-screen windows (desktop-spec, "Stage 8", questions 108 to 112).
  * A window that resizes can fill the whole screen, menu bar and all,
@@ -622,6 +639,8 @@ int  gs_window_back(struct gs_window *w);
 /* Picture `which` is drawn: show it. (x, y, wide, high: what changed.) */
 int  gs_window_show(struct gs_window *w, int which, i32 x, i32 y, i32 wide, i32 high);
 int  gs_window_title(struct gs_window *w, const char *title);
+int  gs_window_file(struct gs_window *w, const char *path);
+int  gs_window_keep(struct gs_window *w, const char *key);
 /* The info bar or key bar's words (WS_INFO_BAR, WS_KEY_BAR); "" for none. */
 int  gs_window_text(struct gs_window *w, u32 which, const char *text);
 /* Its menus: sends the window server only what changed since last time

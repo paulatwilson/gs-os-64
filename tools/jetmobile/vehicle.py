@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Jetcar: Dave's milk float with a jet engine on the back. Sheet in the cast's style."""
+"""The Jetmobile: Dave's milk float with a jet engine on the back. Sheet in the cast's style."""
 import math
 from characters import INK, W, add, out, P, line, tube, ell, group, end, GOLD
 import characters as colin
@@ -197,8 +197,8 @@ def sheet():
     for y in range(0, 1060, 40):
         add(f'<line x1="0" y1="{y}" x2="1600" y2="{y}" stroke="#ddd6c6" stroke-width="1"/>')
     add('<rect x="0" y="0" width="1600" height="74" fill="#29283b"/>')
-    add('<text x="40" y="50" font-family="Archivo Black" font-size="34" fill="#ffb33a">THE JETCAR</text>')
-    add('<text x="290" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">J-1  ·  JETCAR VEHICLE SHEET  ·  DRAFT 1</text>')
+    add('<text x="40" y="50" font-family="Archivo Black" font-size="34" fill="#ffb33a">THE JETMOBILE</text>')
+    add('<text x="372" y="50" font-family="Archivo Black" font-size="20" fill="#f7f2e7">J-1  ·  JETMOBILE VEHICLE SHEET  ·  DRAFT 1</text>')
     add('<text x="1560" y="48" font-family="Courier New, monospace" font-weight="bold" font-size="16" fill="#8ec2e2" text-anchor="end">IN THE STYLE OF NIBBLE</text>')
     def lab(x, y, t, size=18): add(f'<text x="{x}" y="{y}" font-family="Archivo Black" font-size="{size}" fill="#29283b">{t}</text>')
     lab(40, 112, "SIDE")
@@ -239,4 +239,4 @@ def sheet():
 
 if __name__ == "__main__":
     sheet()
-    open("jetcar-sheet.svg", "w").write("\n".join(out))
+    open("jetmobile-sheet.svg", "w").write("\n".join(out))

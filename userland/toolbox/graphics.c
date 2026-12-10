@@ -65,6 +65,7 @@ struct tbg_window {
     u32  number;                    /* our number for it, given to the window server */
     bool open;                      /* asked for, and not closed */
     char title[WS_TITLE_MAX];       /* as the window server has it */
+    char file[GS_PATH_MAX];         /* current file or folder identity for the switcher */
     char info[WS_TEXT_MAX];         /* the info bar's and key bar's words, as it has them */
     char keys[WS_TEXT_MAX];
     u64  drawn;                     /* what its drawing calls added up to, last drawn */
@@ -600,6 +601,12 @@ bool tbg_context_menu(tb_window *w, const char *names, u32 disabled)
     return gs_window_context_menu(&w->gfx->gw, names, disabled, ++context_number) == GS_OK;
 }
 
+void tbg_keep(tb_window *w, const char *key)
+{
+    if (w && w->gfx && w->gfx->open)
+        gs_window_keep(&w->gfx->gw, key);
+}
+
 void tbg_open_menus(void)
 {
     tb_window *w = tb_front_window();
@@ -623,6 +630,9 @@ void tbg_paint_and_send(void)
         if (!w->shown || !open_window(w))
             continue;
         struct tbg_window *g = w->gfx;
+        const char *file = w->file ? w->file : "";
+        if (strcmp(g->file, file) != 0 && sent(gs_window_file(&g->gw, file)))
+            strlcpy(g->file, file, sizeof(g->file));
         /* Each noted as the window server's only once it has gone. */
         if (strcmp(g->title, w->title) != 0 && sent(gs_window_title(&g->gw, w->title)))
             strlcpy(g->title, w->title, sizeof(g->title));

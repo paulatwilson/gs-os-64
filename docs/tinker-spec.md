@@ -491,7 +491,7 @@ import { newWindow, newList, newTextArea, setRows, onChoose, onClick, run } from
 let win = newWindow("Panels", 20, 60);
 let files = newList(win, 2, 2, 6, 56, ["Name", "Size"], [30]);   // headings, widths of all but the last
 let notes = newTextArea(win, 9, 2, 0, 0);                         // 0: the rest of the window
-setRows(files, [["Letter.txt", "2 K"], ["Jetcar", "120 K"]]);
+setRows(files, [["Letter.txt", "2 K"], ["Jetmobile", "120 K"]]);
 onChoose(files, (row) => { ... });      // a row picked
 onClick(files, () => { ... });          // a row opened: Return, or a click on the row already picked
 run();
@@ -704,12 +704,11 @@ drawSprite(canvas, ship, x, y, 40, 40, 1, turn, true);   // opacity 1, turned, s
   - Every picture made was logged: none dropped or reused, so the numbers were right.
   - No list failed to send, and virgl reported no bad command.
   - Foundry binding the picture again before every batch: gone. Binding again only at the start of each list sent: gone too. So the binding is lost between lists, where uploads go (Ink's sheets, sent as each list is).
-  - The cause is a known bug in virgl itself (QEMU's side; here virglrenderer 1.0.0): it skips binding a texture again when it thinks nothing changed, but an upload binds another texture behind its back ([virglrenderer issue 526](https://gitlab.freedesktop.org/virgl/virglrenderer/-/issues/526), fixed by merge request 1333; which release has it isn't known). C games mixing kept pictures and Ink's words could show it too. The Pi has no virgl, so it can't happen there.
+  - The cause is a known bug in virgl itself (QEMU's side; here virglrenderer 1.0.0): it skips binding a texture again when it thinks nothing changed, but an upload binds another texture behind its back ([virglrenderer issue 526](https://gitlab.freedesktop.org/virgl/virglrenderer/-/issues/526), fixed in virglrenderer 1.1.0, whose notes list "stop clobbering the texture bindings"). The cloud tests run 1.0.0, so they show it; the Mac's QEMU takes Homebrew's virglrenderer (gpu-spec notes 1.3.0), which Paul confirmed is 1.3.0 (10 Dec 2026), so it's fixed there. Paul's choice (10 Dec 2026): Foundry stays as it is. C games mixing kept pictures and Ink's words could show it too. The Pi has no virgl, so it can't happen there.
   - Every experiment taken out: Foundry is as committed.
 - *Not tested:* Text Size 1.25 or 1.5 with sprites; sprites with no room on the GPU drawn by Ink there.
 
 ## Still to ask Paul
 
-- Step 11's stray word is virgl's bug: leave Foundry as it is (a newer virgl for testing), or have Foundry bind its pictures at the start of every list, so any virgl draws right?
 
 

@@ -156,6 +156,7 @@ int tb_window_file(tb_window *w, const char *path)
         let_go(w);
         free(w->file);
         w->file = path && path[0] ? tbx_strdup(path) : NULL;
+        tbx_invalidate();            /* graphics also sends its file identity to the switcher */
     }
     tbr_changed();
     /* Once another program's, it stays read only until the window is
@@ -509,6 +510,7 @@ void tb_keep_place_as(tb_window *w, const char *key)
     char *s = key && *key ? tbx_strdup(key) : NULL;
     free(w->keep);
     w->keep = s;
+    tbg_keep(w, w->keep);
 }
 
 void tb_set_full_screen(tb_window *w, bool on)
