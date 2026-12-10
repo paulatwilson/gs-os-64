@@ -107,12 +107,16 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
 #define GS_SET_TEXT_SIZE       "text size"       /* normal, large or larger (the Toolbox and window server) */
 #define GS_SET_CONTROLS_THEME  "controls theme"  /* a name in System/Themes/Controls, or None (the Toolbox) */
 #define GS_SET_LIGHT_DARK      "light or dark"   /* dark or light: which of a theme's colours (the Toolbox) */
+#define GS_SET_TITLE_BAR_THEME "title bar theme" /* a name in System/Themes/Title Bars, or None (the window server) */
+#define GS_SET_POINTER_THEME   "pointer theme"   /* a name in System/Themes/Pointers, or None (the window server) */
 /* With no line: these (5 minutes is Paul's choice, 7 Dec 2026; the picture
  * and saver are placeholders until he picks). "None" turns either off. */
 #define GS_DEFAULT_DESKTOP_PICTURE "Ribbon"
 #define GS_DEFAULT_SCREEN_SAVER    "Tiny People"
 #define GS_DEFAULT_SAVER_AFTER     5
 #define GS_DEFAULT_CONTROLS_THEME  "Keycap"
+#define GS_DEFAULT_TITLE_BAR_THEME "Soft"
+#define GS_DEFAULT_POINTER_THEME   "Soft"
 #define GS_NONE                    "None"
 
 /* The computer's own settings, for everyone: System/Settings/System

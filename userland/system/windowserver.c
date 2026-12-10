@@ -192,6 +192,37 @@ static void polygon(ink_path *p, const float (*pts)[2], int n)
     ink_close(p);
 }
 
+/* ---- The pointer theme (docs/theme-format-spec.md, "Pointers") ----
+ * The person's, from System/Themes/Pointers (Soft unless they've picked
+ * another), edged in their colour (Paul, 10 Dec 2026). NULL: the built-in
+ * black arrow, I-beam and hand, above. Read with the settings
+ * (read_pointer_theme). */
+static ink_picture *pointer_theme;
+static char pointer_theme_read[160];     /* what it was read with: name, mode, colour */
+#define THEMED_PAD 1.0f                  /* points round a themed pointer, for its edge */
+
+/* Draw the theme's piece for this job (or its arrow) at the top left,
+ * pointer_k times its size, but no bigger than the display's pointer
+ * holds. *hx, *hy: its hot spot, in points on the picture. */
+static bool themed_pointer(ink_canvas *pc, const char *name, float *hx, float *hy)
+{
+    int k = ink_find_piece(pointer_theme, name, NULL, pc->scale);
+    if (k < 0)
+        k = ink_find_piece(pointer_theme, "arrow", NULL, pc->scale);
+    float w, h, x, y;
+    if (k < 0 || !ink_piece_point(pointer_theme, k, false, &x, &y))
+        return false;
+    ink_piece_size(pointer_theme, k, &w, &h);
+    float room = (float)GS_POINTER_SIZE / (float)(pc->scale > 0 ? pc->scale : 1);
+    float big = w > h ? w : h, kk = pointer_k;
+    if ((THEMED_PAD + big) * kk > room)
+        kk = room / (THEMED_PAD + big);
+    ink_draw_piece(pc, pointer_theme, k, THEMED_PAD * kk, THEMED_PAD * kk, w * kk, h * kk, 1.0f);
+    *hx = (THEMED_PAD + x) * kk;
+    *hy = (THEMED_PAD + y) * kk;
+    return true;
+}
+
 static bool make_pointer(void)
 {
     ink_canvas pc;
@@ -203,7 +234,12 @@ static bool make_pointer(void)
         return false;
     bool beam = pointer_shape == SHAPE_IBEAM && pointer_sign == SIGN_NONE;
     bool pointing = pointer_shape == SHAPE_HAND && pointer_sign == SIGN_NONE;
-    if (pointing) {
+    float hx = 0, hy = 0;
+    bool themed = pointer_theme && themed_pointer(&pc, pointing ? "hand" : beam ? "text" : "arrow", &hx, &hy);
+    if (themed) {
+        if (!pointing && !beam)
+            draw_sign(&pc, p, pointer_sign);
+    } else if (pointing) {
         hand_shape(p, 1.0f);
         ink_fill_path(&pc, p, INK_HEX(0x000000));
         ink_clear_path(p);
@@ -243,7 +279,8 @@ static bool make_pointer(void)
         pointer_pixels[i] = out;
     }
     float k = pointer_k * (float)scale;
-    int err = pointing ? gs_screen_pointer(pointer_pixels, (u32)(HAND_X * k), (u32)(HAND_Y * k))
+    int err = themed ? gs_screen_pointer(pointer_pixels, (u32)(hx * (float)scale), (u32)(hy * (float)scale))
+            : pointing ? gs_screen_pointer(pointer_pixels, (u32)(HAND_X * k), (u32)(HAND_Y * k))
             : beam ? gs_screen_pointer(pointer_pixels, (u32)(IBEAM_X * k), (u32)(IBEAM_Y * k))
                    : gs_screen_pointer(pointer_pixels, (u32)(TIP_X * k), (u32)(TIP_Y * k));
     pointer_shown = !err;
@@ -1201,6 +1238,94 @@ static void bar_words(ink_canvas *c, const char *text, float x, float y, float f
     badged_words(c, left, x + 10, base, mid);
 }
 
+/* ---- The title bar theme (docs/theme-format-spec.md) ----
+ * The person's, from System/Themes/Title Bars (Soft unless they've picked
+ * another), with their colour as --accent and its light or dark colours.
+ * NULL: the built-in frame (Retro, below). Read with the settings
+ * (read_bar_theme). The boxes go in the built-in 14-point slots, so clicks
+ * land as before. */
+static ink_picture *bar_theme;
+static char bar_theme_read[160];         /* what it was read with: name, mode, colour */
+static u32 bar_theme_generation;         /* in chrome_key: the GPU's copies are drawn again */
+static ink_kept_piece *kept_frame[2][4]; /* [front][scale]: the frame and its glow, kept as dots */
+static bool kept_faded[2][4];
+
+static void forget_kept_frames(void)
+{
+    for (int f = 0; f < 2; f++)
+        for (int s = 0; s < 4; s++) {
+            ink_dispose_kept_piece(kept_frame[f][s]);
+            kept_frame[f][s] = NULL;
+        }
+}
+
+/* A piece in state (NULL normal), or else the normal one; -1 if neither.
+ * *faded: the normal one stands in for "back" (drawn faded, as the spec
+ * says). */
+static int bar_piece(const char *name, const char *state, int scale, bool *faded)
+{
+    *faded = false;
+    int k = state ? ink_find_piece(bar_theme, name, state, scale) : -1;
+    if (k < 0) {
+        k = ink_find_piece(bar_theme, name, NULL, scale);
+        *faded = k >= 0 && state && strcmp(state, "back") == 0;
+    }
+    return k;
+}
+
+static void themed_piece(ink_canvas *c, const char *name, const char *state, float x, float y, float w, float h)
+{
+    bool faded;
+    int k = bar_piece(name, state, c->scale, &faded);
+    if (k >= 0)
+        ink_draw_piece(c, bar_theme, k, x, y, w, h, faded ? 0.5f : 1.0f);
+}
+
+/* The frame piece (its glow or shadow too), kept as dots once for each
+ * scale and stretched to the window: a blur is too slow to redo on every
+ * frame of a resize. Its box is the window's. */
+static void themed_glow(ink_canvas *c, float x, float y, float fw, float fh, bool is_front)
+{
+    int f = is_front ? 1 : 0, sc = c->scale >= 1 && c->scale <= 3 ? c->scale : 1;
+    if (!kept_frame[f][sc]) {
+        int k = bar_piece("frame", is_front ? NULL : "back", sc, &kept_faded[f][sc]);
+        if (k < 0)
+            return;
+        kept_frame[f][sc] = ink_keep_piece(bar_theme, k, sc, c->zoom > 0 ? c->zoom : 1.0f);
+        if (!kept_frame[f][sc])
+            return;
+    }
+    ink_draw_kept_piece(c, kept_frame[f][sc], x, y, fw, fh, kept_faded[f][sc] ? 0.5f : 1.0f);
+}
+
+/* The title in the theme's title sample's style, centred, if it fits
+ * between the boxes. */
+static void themed_title(ink_canvas *c, const struct window *w, float x, float y, float fw, bool is_front)
+{
+    ink_text_style st;
+    if (!(!is_front && ink_find_text_sample(bar_theme, "title", "back", &st)) &&
+        !ink_find_text_sample(bar_theme, "title", NULL, &st))
+        return;
+    if (!font || !w->title[0])
+        return;
+    char t[sizeof(w->title)];
+    if (st.upper)
+        ink_text_upper(w->title, t, sizeof(t));
+    else
+        strlcpy(t, w->title, sizeof(t));
+    float size = st.size * wz;
+    float tw = ink_text_width(font, size, t);
+    float room = fw - 2 * (BOX_IN + 2 * BOX + BOX_GAP) - 12 * wz;
+    if (tw > room)
+        return;
+    float ascent, descent;
+    ink_font_metrics(font, size, &ascent, &descent, NULL);
+    /* Its capitals' middle on the bar's (Ada.64's capitals are about 0.7
+     * of its ascent), as the Toolbox places words. */
+    float base = whole(y + TITLE_H / 2 + ascent * 0.35f);
+    ink_text(c, font, size, whole(x + (fw - tw) / 2), base, t, st.colour);
+}
+
 /* The frame, as in the designs: a dark rounded window; the title bar
  * with the rainbow pinstripes either side of the title, the close box (a
  * red square, pale inside), the full-screen box (blue, filled) and the
@@ -1255,7 +1380,10 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
      * rounded as it's copied (draw_inside). */
     if (w->alert || w->full_screen)      /* the alert draws its own strip; its edge goes on top */
         return;
-    top_round_rect(c, x, y, fw, TITLE_H, CORNER, TITLE_BAR);
+    if (bar_theme)
+        themed_piece(c, "bar", is_front ? NULL : "back", x, y, fw, TITLE_H);
+    else
+        top_round_rect(c, x, y, fw, TITLE_H, CORNER, TITLE_BAR);
     if (w->info[0]) {
         ink_rect(c, x, y + TITLE_H, fw, BAR_TEXT_H, TEXT_BAR);
         bar_words(c, w->info, x, y + TITLE_H, fw, 0);
@@ -1268,6 +1396,22 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
         float ky = y + fh - BAR_TEXT_H;
         bottom_round_rect(c, x, ky, fw, BAR_TEXT_H, CORNER, TEXT_BAR);
         bar_words(c, w->keys, x, ky, fw, w->rules.step_w ? GRIP - 4 : 0);
+    }
+
+    if (bar_theme) {                     /* the title and the boxes from the theme */
+        themed_title(c, w, x, y, fw, is_front);
+        int held = is_front ? shaded_box(w) : PART_NONE;
+        const char *back = is_front ? NULL : "back";
+        float cx = x + BOX_IN, zx = x + fw - BOX_IN - BOX, fx = zx - BOX_GAP - BOX, by = y + BOX_TOP;
+        if (peeking)
+            fx = zx;                     /* no tuck on the slid-down bar */
+        themed_piece(c, "close", held == PART_CLOSE ? "pressed" : back, cx, by, BOX, BOX);
+        if (resizable(w)) {
+            themed_piece(c, "full", held == PART_FULL ? "pressed" : back, fx, by, BOX, BOX);
+            if (!peeking)
+                themed_piece(c, "tuck", held == PART_TUCK ? "pressed" : back, zx, by, BOX, BOX);
+        }
+        return;
     }
 
     /* The title, and the stripes up to a gap round it. */
@@ -1347,6 +1491,92 @@ static u64 saver_started;
 static int saver_failures;             /* quick ends in a row while locked */
 static void start_saver(void);
 
+/* The pointer theme: read again if its name, Light or Dark, or the
+ * person's colour has changed. True if it has. Refused whole if a needed
+ * piece or its hot spot (the wait hands: their pivots) is missing. The
+ * wait watch's ring (--wait) is the person's colour until the wait
+ * pointer is animated. */
+static bool read_pointer_theme(const char *name, bool light)
+{
+    char key[160];
+    snprintf(key, sizeof(key), "%s|%d|%d", name, light, glow_colour);
+    if (strcmp(key, pointer_theme_read) == 0)
+        return false;
+    strlcpy(pointer_theme_read, key, sizeof(pointer_theme_read));
+    ink_dispose_picture(pointer_theme);
+    pointer_theme = NULL;
+    struct gs_volume_info vol;
+    if (strcasecmp(name, GS_NONE) == 0 || gs_volume(&vol) != GS_OK)
+        return true;
+    char path[300], why[120];
+    snprintf(path, sizeof(path), "/%s/%s/%s", vol.name, POINTER_THEMES_FOLDER, name);
+    ink_colour mine = ink_rainbow[glow_colour >= 0 && glow_colour < 6 ? glow_colour : 5];
+    ink_named_colour given[2] = { { "--accent", mine }, { "--wait", mine } };
+    ink_picture_settings set = { given, 2, light };
+    ink_picture *pic = ink_open_picture_with(path, &set, why, sizeof(why));
+    if (!pic) {
+        gs_log("The pointer theme %s %s, so the built-in pointers are drawn", name, why);
+        return true;
+    }
+    static const char *const needed[] = { "arrow", "text", "hand", "wait", "wait-hand-long", "wait-hand-short" };
+    for (int i = 0; i < 6; i++) {
+        int k = ink_find_piece(pic, needed[i], NULL, 2);
+        float x, y;
+        if (k < 0 || !ink_piece_point(pic, k, i >= 4, &x, &y)) {
+            gs_log("The pointer theme %s has no %s piece with its %s, so the built-in pointers are drawn", name,
+                   needed[i], i >= 4 ? "pivot" : "hot spot");
+            ink_dispose_picture(pic);
+            return true;
+        }
+    }
+    pointer_theme = pic;
+    return true;
+}
+
+/* The title bar theme: read again if its name, Light or Dark, or the
+ * person's colour has changed. True if it has. A theme that can't be
+ * read, or lacks a needed piece, is refused whole, and the built-in frame
+ * is drawn (theme-format-spec.md, "A broken theme"). */
+static bool read_bar_theme(const char *name, bool light)
+{
+    char key[160];
+    snprintf(key, sizeof(key), "%s|%d|%d", name, light, glow_colour);
+    if (strcmp(key, bar_theme_read) == 0)
+        return false;
+    strlcpy(bar_theme_read, key, sizeof(bar_theme_read));
+    forget_kept_frames();
+    ink_dispose_picture(bar_theme);
+    bar_theme = NULL;
+    bar_theme_generation++;
+    struct gs_volume_info vol;
+    if (strcasecmp(name, GS_NONE) == 0 || gs_volume(&vol) != GS_OK)
+        return true;
+    char path[300], why[120];
+    snprintf(path, sizeof(path), "/%s/%s/%s", vol.name, TITLE_BAR_THEMES_FOLDER, name);
+    ink_named_colour given[1] = { { "--accent", ink_rainbow[glow_colour >= 0 && glow_colour < 6 ? glow_colour : 5] } };
+    ink_picture_settings set = { given, 1, light };
+    ink_picture *pic = ink_open_picture_with(path, &set, why, sizeof(why));
+    if (!pic) {
+        gs_log("The title bar theme %s %s, so the built-in title bar is drawn", name, why);
+        return true;
+    }
+    static const char *const needed[] = { "bar", "close", "full", "tuck", "frame" };
+    ink_text_style st;
+    for (int i = 0; i < 5; i++)
+        if (ink_find_piece(pic, needed[i], NULL, 2) < 0) {
+            gs_log("The title bar theme %s has no %s piece, so the built-in title bar is drawn", name, needed[i]);
+            ink_dispose_picture(pic);
+            return true;
+        }
+    if (!ink_find_text_sample(pic, "title", NULL, &st)) {
+        gs_log("The title bar theme %s has no title sample, so the built-in title bar is drawn", name);
+        ink_dispose_picture(pic);
+        return true;
+    }
+    bar_theme = pic;
+    return true;
+}
+
 /* Read them again if the file has changed. True if the screen needs
  * drawing again. */
 static bool read_settings(void)
@@ -1371,6 +1601,11 @@ static bool read_settings(void)
     gs_settings_text(s, GS_SET_POINTER_SIZE, size, sizeof(size), "normal");
     char text_size[16];
     gs_settings_text(s, GS_SET_TEXT_SIZE, text_size, sizeof(text_size), "normal");
+    char bar_name[64], mode[16];
+    gs_settings_text(s, GS_SET_TITLE_BAR_THEME, bar_name, sizeof(bar_name), GS_DEFAULT_TITLE_BAR_THEME);
+    gs_settings_text(s, GS_SET_LIGHT_DARK, mode, sizeof(mode), "dark");
+    char pointer_name[64];
+    gs_settings_text(s, GS_SET_POINTER_THEME, pointer_name, sizeof(pointer_name), GS_DEFAULT_POINTER_THEME);
     gs_settings_close(s);
     float z = strcasecmp(text_size, "larger") == 0 ? 1.5f : strcasecmp(text_size, "large") == 0 ? 1.25f : 1.0f;
 
@@ -1386,6 +1621,10 @@ static bool read_settings(void)
         saver_name[0] = '\0';
     saver_after_ms = minutes > 0 && minutes <= 24 * 60 ? (u64)minutes * 60000 : 0;
     bool redraw = glow_colour != was;
+    if (read_bar_theme(bar_name, strcasecmp(mode, "light") == 0))
+        redraw = true;
+    if (read_pointer_theme(pointer_name, strcasecmp(mode, "light") == 0) && pointer_shown)
+        make_pointer();
     if (z != wz) {                       /* frames and menus: drawn again at the new size */
         wz = z;
         redraw = true;
@@ -1464,6 +1703,10 @@ static void draw_glow(ink_canvas *c, const struct window *w, float ox, float oy,
     if (w->full_screen)
         return;
     float s = (float)scale();
+    if (bar_theme && !w->alert) {
+        themed_glow(c, w->x / s - ox, w->y / s - oy, frame_w(w) / s, frame_h(w) / s, is_front);
+        return;
+    }
     float x = w->x / s - ox, y = w->y / s - oy + GLOW_DROP;
     float fw = frame_w(w) / s, fh = frame_h(w) / s;
     u32 alpha = is_front ? 9 : 3;                 /* out of 255, each layer */
@@ -3927,7 +4170,7 @@ static u32 chrome_key(const struct window *w, bool is_front)
     u32 h = 2166136261u;
 #define MIX(v) (h = (h ^ (u32)(v)) * 16777619u)
     MIX(w->w); MIX(w->h); MIX(is_front); MIX(w->alert); MIX(w->desktop_layer);
-    MIX(glow_colour); MIX(shaded_box(w)); MIX(w->rules.step_w); MIX(w->rules.step_h); MIX(font != NULL);
+    MIX(glow_colour); MIX(bar_theme_generation); MIX(shaded_box(w)); MIX(w->rules.step_w); MIX(w->rules.step_h); MIX(font != NULL);
     for (const char *t = w->title; *t; t++) MIX(*t);
     MIX(1);
     for (const char *t = w->info; *t; t++) MIX(*t);
@@ -4730,17 +4973,21 @@ static void window_letter(const struct gs_message *m, u32 kind)
         }
         return;
     }
-    /* Windows: only the desktop's person, or the system, and not while
-     * the screen is lent. A window that can't be shown is refused, so
-     * its program isn't left waiting. */
-    bool allowed = desktop && lend == LEND_NONE && (gs_id_same(&m->from_user, &person.uid) || (m->from_who & GS_WHO_SYSTEM));
+    /* Windows: only the desktop's person, or the system. A new window
+     * waits for the screen: while it's lent (the screen saver, the login
+     * screen) one is refused, so its program isn't left waiting. Windows
+     * already open carry on while it's lent: their letters are handled
+     * as usual (a picture shown is given back), and the screen catches
+     * up when it comes back. Dropping them left every program waiting
+     * for its pictures for good (the screen saver freeze, 10 Dec 2026). */
+    bool allowed = desktop && (gs_id_same(&m->from_user, &person.uid) || (m->from_who & GS_WHO_SYSTEM));
     if (kind == WINDOWSERVER_NEW_WINDOW) {
         if (m->length < sizeof(struct ws_new_window))
             return;
         struct ws_new_window w;
         memcpy(&w, m->data, sizeof(w));
         w.box[sizeof(w.box) - 1] = '\0';
-        if (!allowed || !new_window(m, &w)) {
+        if (!allowed || lend != LEND_NONE || !new_window(m, &w)) {
             struct window refused;
             memset(&refused, 0, sizeof(refused));
             refused.number = w.window;

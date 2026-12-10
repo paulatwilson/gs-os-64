@@ -1873,3 +1873,23 @@ Paul's choices. The green box no longer zooms: since the switcher came in, it pu
 - **Zoom's leftovers removed:** the window server's `zoomed` and `your_` size (nothing set them any more), `zoom_w` and `zoom_h` in `struct ws_size_rules`, and the Toolbox's `tb_set_zoom_size` (it did nothing; Circuit Stack's one call came out).
 - **Tested** in QEMU (TCG, 1920 by 1080, a throwaway disk in Desktop mode): the new symbol in Scout's title bar; Window > Tuck Away with the system key and M; clicking the tuck box puts the window into the switcher; clicking its icon there brings it back. Built with no warnings. Not tested on Paul's Mac, at 2x, or the Text Sizes.
 - **The switcher's name in the code** (Paul, 10 Dec 2026: "switcher, that is our name for it"): "dock" became "switcher" everywhere in `windowserver.c` (`switcher_reveal`, `switcher_groups`, `SWITCHER_MS` and the rest, 215 places). Built with no warnings; tucking and bringing back tested again in QEMU.
+
+## Title bars from a theme (10 Dec 2026)
+
+Paul's choices: the first title bar theme is **Soft** (a plain bar, rounded boxes with a coloured ring and a pale tint), with a **plain title** (no glow: the glow looked blurry) and **the person's colour glowing under the window**, as before. Title bars and the frame first; pointers from themes after.
+
+- **The theme:** `disk/themes/soft-title-bar.svg`, on the disk as `System/Themes/Title Bars/Soft`. Pieces: `bar`, `close`, `full` and `tuck` (normal, `hover`, `pressed`, `back`), the `title` sample (normal and `back`) and `frame` (normal and `back`, the back one a third as strong). The glow spreads 6 points, dropped 2, as the built-in one did: the window server redraws only that far round a window.
+- **Setting:** `title bar theme` in System Settings.ini, Soft unless set; None draws the built-in frame (Retro's look, as it was). System Settings > Appearance has a Title Bars drop-down (row 10, under Mode). Saving tells the window server, which reads the theme again; Light or Dark and the person's colour count too.
+- **The window server** (`windowserver.c`, "The title bar theme"): `read_bar_theme` reads it with the settings; a theme missing `bar`, `close`, `full`, `tuck`, `frame` or the `title` sample is refused whole and the System Log says why. `draw_frame` draws the bar, title and boxes from it; `draw_glow` draws the `frame` piece kept as dots (`ink_keep_piece`, once a scale, front and back), stretched to the window. The boxes go in the built-in 14-point slots, so clicks land as before. Held boxes use `pressed`; windows at the back use `back` (or the normal piece faded). The GPU path draws the same way; its copies are redrawn when the theme changes (`chrome_key`). Alerts keep their own look.
+- **Not yet:** `hover` (the window server doesn't track the pointer over the boxes yet); the title's glow (Ink doesn't hand over a text sample's filters); Keys, Retro and Bare as theme files; pointers.
+- **Not yet tested in QEMU.**
+
+## Pointers from a theme (10 Dec 2026)
+
+Paul's choice: Soft's pointers (designs board H), **edged in the person's colour**, as the window glow is, not always blue.
+
+- **The theme:** `disk/themes/soft-pointers.svg`, on the disk as `System/Themes/Pointers/Soft`: `arrow`, `text`, `hand`, `wait`, `wait-hand-long` and `wait-hand-short`, each with its hot spot (the hands: their pivots).
+- **Setting:** `pointer theme`, Soft unless set; None draws the built-in black pointers. Appearance has a Pointers drop-down (row 12). Picking a title bar style moves the pointers to the set of the same name, if there is one.
+- **The window server** (`windowserver.c`, "The pointer theme"): `read_pointer_theme` reads it with the settings; a missing piece or hot spot refuses the whole theme (System Log). `make_pointer` draws the piece for the job into the display's 64-dot pointer, with its hot spot; a Large pointer shrinks a little if it wouldn't fit (Soft's arrow at 2x). The drag signs still go on the arrow.
+- **Not yet:** the wait pointer. Its pieces are in the theme, but nothing shows it yet, and when it should show isn't decided. The ring uses the person's colour until it's animated.
+- **Not yet tested in QEMU.**

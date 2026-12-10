@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" data-theme-version="1" width="130" height="34" viewBox="0 0 130 34">
+  <title>Soft pointers</title>
+  <desc>GS/OS 64 pointer theme: pale and rounded, edged in the person's colour (Paul, 10 Dec 2026). From the designs board, H. Draft, 10 Dec 2026.</desc>
+  <style>
+    :root {
+      --desk: #2C2C38;
+      --pale: #F2F2F6;
+      --face: #22222C;
+    }
+  </style>
+  <rect width="130" height="34" fill="var(--desk)"/>
+
+  <!-- The arrow, held at its tip. -->
+  <svg data-piece="arrow" x="4" y="4" width="16" height="23" overflow="visible">
+    <path transform="translate(-4 -1)" d="M5 2V19.5L9.5 15.5L12.5 22.5L15.5 21.2L12.6 14.5H18.5Z" fill="var(--pale)" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle data-hot="" cx="1" cy="1" r="0.5"/>
+  </svg>
+
+  <!-- The I-beam, over a place to type, held at the middle of its stem. -->
+  <svg data-piece="text" x="26" y="4" width="14" height="22" overflow="visible">
+    <g transform="translate(-5 -1)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 3.5H10.5Q12 3.5 12 5Q12 3.5 13.5 3.5H16M12 5V19M8 20.5H10.5Q12 20.5 12 19Q12 20.5 13.5 20.5H16" stroke="var(--accent)" stroke-width="4.5"/>
+      <path d="M8 3.5H10.5Q12 3.5 12 5Q12 3.5 13.5 3.5H16M12 5V19M8 20.5H10.5Q12 20.5 12 19Q12 20.5 13.5 20.5H16" stroke="var(--pale)" stroke-width="1.75"/>
+    </g>
+    <circle data-hot="" cx="7" cy="11" r="0.5"/>
+  </svg>
+
+  <!-- The hand, over something to click, held at its fingertip. -->
+  <svg data-piece="hand" x="46" y="4" width="17" height="22" overflow="visible">
+    <path transform="translate(-4 -1)" d="M9.5 4a1.5 1.5 0 0 1 3 0V9.5a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0v1a1.25 1.25 0 0 1 2.5 0V17q0 4.5-4.5 4.5H12q-2 0-3.2-1.8L5.3 14.6q-.8-1.3.4-2q1.1-.6 2 .4L9.5 15Z" fill="var(--pale)" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle data-hot="" cx="7" cy="1.5" r="0.5"/>
+  </svg>
+
+  <!-- The wait watch: a strap, a crown, and a face that is one of the
+       title bar boxes. Its ring is var(\-\-wait), stepped through the six
+       rainbow colours by the window server. -->
+  <svg data-piece="wait" x="68" y="4" width="18" height="24" overflow="visible">
+    <g transform="translate(-4 0)">
+      <rect x="9" y="1" width="6" height="22" rx="1.5" fill="var(--accent)"/>
+      <rect x="19.5" y="10.5" width="2" height="3" rx="1" fill="var(--accent)"/>
+      <rect x="5" y="5" width="14" height="14" rx="4" fill="var(--face)"/>
+      <rect x="5" y="5" width="14" height="14" rx="4" fill="var(--wait)" fill-opacity="0.3" stroke="var(--wait)" stroke-width="1.5"/>
+    </g>
+    <circle data-hot="" cx="8" cy="12" r="0.5"/>
+  </svg>
+  <!-- Its hands, turned by the window server about their pivots. -->
+  <svg data-piece="wait-hand-long" x="90" y="4" width="18" height="24" overflow="visible">
+    <path d="M8 8V12" fill="none" stroke="var(--pale)" stroke-width="1.5" stroke-linecap="round"/>
+    <circle data-pivot="" cx="8" cy="12" r="0.5"/>
+  </svg>
+  <svg data-piece="wait-hand-short" x="110" y="4" width="18" height="24" overflow="visible">
+    <path d="M8 12H11" fill="none" stroke="var(--pale)" stroke-width="1.5" stroke-linecap="round"/>
+    <circle data-pivot="" cx="8" cy="12" r="0.5"/>
+  </svg>
+</svg>

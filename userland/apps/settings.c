@@ -3,7 +3,8 @@
  *
  *   Appearance   Colour: your prompt, welcome and controls; Picture: yours
  *                on the login screen (System/Pictures/People); Controls: the
- *                controls theme (System/Themes/Controls) and Light or Dark;
+ *                controls theme (System/Themes/Controls), the title bar
+ *                theme (System/Themes/Title Bars) and Light or Dark;
  *                apps redraw once saved (WS_LOOK_CHANGED)
  *   Desktop      the desktop picture (System/Pictures/Desktop), the screen
  *                saver (System/Screen Savers) and how long before it starts;
@@ -66,7 +67,7 @@ static int panel_count[PANELS];
 static tb_control *panel_first[PANELS];     /* where Tab or Return lands */
 static int shown = -1;
 
-static tb_control *colour_radio, *preview, *picture_dropdown, *theme_dropdown, *light_dropdown;
+static tb_control *colour_radio, *preview, *picture_dropdown, *theme_dropdown, *light_dropdown, *bar_dropdown, *pointer_dropdown;
 static tb_control *mode_radio;
 static tb_control *backdrop_dropdown, *saver_dropdown, *after_dropdown, *try_button;
 static tb_control *gpu_check, *times_check;
@@ -125,41 +126,64 @@ static void build_picture(int p)
     tb_enable(picture_dropdown, picture_count > 0);
 }
 
-/* Controls: a theme from System/Themes/Controls (or None, the built-in
- * look), and Light or Dark. */
+/* Controls and title bars: a theme from System/Themes/Controls and one
+ * from System/Themes/Title Bars (or None, the built-in look), and Light
+ * or Dark. */
 #define THEMES_MAX 32
-static char theme_names[THEMES_MAX][64];
-static int theme_count;
+static char theme_names[THEMES_MAX][64], bar_names[THEMES_MAX][64], pointer_names[THEMES_MAX][64];
+static int theme_count, bar_count, pointer_count;
 
-static void build_theme(int p)
+/* The SVG files in a themes folder, then None, as names and a menu. */
+static int read_themes(const char *folder, char names[][64], char *menu, usize menu_size)
 {
-    static char menu[THEMES_MAX * 64];
-    theme_count = 0;
-    strlcpy(menu, "", sizeof(menu));
+    int n = 0;
+    strlcpy(menu, "", menu_size);
     struct gs_volume_info vol;
     char path[300];
     if (gs_volume(&vol) == GS_OK) {
-        snprintf(path, sizeof(path), "/%s/%s", vol.name, CONTROLS_THEMES_FOLDER);
+        snprintf(path, sizeof(path), "/%s/%s", vol.name, folder);
         int fd = gs_open(path, GS_OPEN_READ, NULL);
         struct gs_file_info info;
-        while (fd >= 0 && theme_count < THEMES_MAX - 1 && gs_read_folder(fd, &info) == 1)
+        while (fd >= 0 && n < THEMES_MAX - 1 && gs_read_folder(fd, &info) == 1)
             if (strcmp(info.type, "SVG") == 0 && strlen(info.name) < 64 && !strchr(info.name, '|')) {
-                strlcpy(theme_names[theme_count++], info.name, 64);
-                strlcat(menu, info.name, sizeof(menu));
-                strlcat(menu, "|", sizeof(menu));
+                strlcpy(names[n++], info.name, 64);
+                strlcat(menu, info.name, menu_size);
+                strlcat(menu, "|", menu_size);
             }
         if (fd >= 0)
             gs_close(fd);
     }
-    strlcpy(theme_names[theme_count++], GS_NONE, 64);
-    strlcat(menu, "None", sizeof(menu));
-    add(p, tb_new_label(win, 6, PANEL_COL + 18, 10, "Controls"));
-    theme_dropdown = add(p, tb_new_dropdown(win, 6, PANEL_COL + 28, 0, menu));
+    strlcpy(names[n++], GS_NONE, 64);
+    strlcat(menu, "None", menu_size);
+    return n;
+}
+
+static tb_control *theme_choice(int p, int row, const char *title, const char *menu, char names[][64], int n,
+                                const char *key, const char *fallback)
+{
+    add(p, tb_new_label(win, row, PANEL_COL + 18, 10, title));
+    tb_control *d = add(p, tb_new_dropdown(win, row, PANEL_COL + 28, 0, menu));
     char mine[64];
-    gs_settings_text(cfg, GS_SET_CONTROLS_THEME, mine, sizeof(mine), GS_DEFAULT_CONTROLS_THEME);
-    for (int i = 0; i < theme_count; i++)
-        if (strcmp(theme_names[i], mine) == 0)
-            tb_set_value(theme_dropdown, i);
+    gs_settings_text(cfg, key, mine, sizeof(mine), fallback);
+    for (int i = 0; i < n; i++)
+        if (strcmp(names[i], mine) == 0)
+            tb_set_value(d, i);
+    return d;
+}
+
+static void build_theme(int p)
+{
+    static char menu[THEMES_MAX * 64], bar_menu[THEMES_MAX * 64], pointer_menu[THEMES_MAX * 64];
+    theme_count = read_themes(CONTROLS_THEMES_FOLDER, theme_names, menu, sizeof(menu));
+    bar_count = read_themes(TITLE_BAR_THEMES_FOLDER, bar_names, bar_menu, sizeof(bar_menu));
+    theme_dropdown = theme_choice(p, 6, "Controls", menu, theme_names, theme_count, GS_SET_CONTROLS_THEME,
+                                  GS_DEFAULT_CONTROLS_THEME);
+    bar_dropdown = theme_choice(p, 10, "Title Bars", bar_menu, bar_names, bar_count, GS_SET_TITLE_BAR_THEME,
+                                GS_DEFAULT_TITLE_BAR_THEME);
+    pointer_count = read_themes(POINTER_THEMES_FOLDER, pointer_names, pointer_menu, sizeof(pointer_menu));
+    pointer_dropdown = theme_choice(p, 12, "Pointers", pointer_menu, pointer_names, pointer_count,
+                                    GS_SET_POINTER_THEME, GS_DEFAULT_POINTER_THEME);
+    char mine[64];
     add(p, tb_new_label(win, 8, PANEL_COL + 18, 10, "Mode"));
     light_dropdown = add(p, tb_new_dropdown(win, 8, PANEL_COL + 28, 0, "Dark|Light"));
     gs_settings_text(cfg, GS_SET_LIGHT_DARK, mine, sizeof(mine), "dark");
@@ -790,10 +814,21 @@ static void changed(tb_control *c)
     if (c == colour_radio) {
         gs_settings_set_colour(cfg, GS_SET_COLOUR, tb_get_value(c));
         tell_ws = true;                  /* the window server's glow, and apps' controls */
-    } else if (c == theme_dropdown || c == light_dropdown) {
+    } else if (c == theme_dropdown || c == light_dropdown || c == bar_dropdown || c == pointer_dropdown) {
         int i = tb_get_value(c);
         if (c == theme_dropdown && i >= 0 && i < theme_count)
             gs_settings_set_text(cfg, GS_SET_CONTROLS_THEME, theme_names[i]);
+        else if (c == bar_dropdown && i >= 0 && i < bar_count) {
+            gs_settings_set_text(cfg, GS_SET_TITLE_BAR_THEME, bar_names[i]);
+            /* The pointers move to the matching set, if there is one; the
+             * person can change them back (theme-format-spec.md). */
+            for (int j = 0; j < pointer_count; j++)
+                if (strcmp(pointer_names[j], bar_names[i]) == 0) {
+                    tb_set_value(pointer_dropdown, j);
+                    gs_settings_set_text(cfg, GS_SET_POINTER_THEME, pointer_names[j]);
+                }
+        } else if (c == pointer_dropdown && i >= 0 && i < pointer_count)
+            gs_settings_set_text(cfg, GS_SET_POINTER_THEME, pointer_names[i]);
         else if (c == light_dropdown)
             gs_settings_set_text(cfg, GS_SET_LIGHT_DARK, i == 1 ? "light" : "dark");
         else

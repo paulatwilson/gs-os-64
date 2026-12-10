@@ -87,14 +87,22 @@ If a needed piece is missing or can't be drawn, the whole theme is refused. The 
 </svg>
 ```
 
+### Title bars: built (10 Dec 2026)
+
+The window server draws title bars and the frame from the person's title bar theme (Soft first; see desktop-spec.md, "Title bars from a theme"). For now the boxes go in the built-in 14-point slots, and `hover` isn't used yet. A frame's glow or shadow may spill at most 6 points round the window (8 below): the window server redraws no further.
+
 ## Pointers
 
 A pointer theme is its own SVG file, like a title bar theme.
 
 - **Picked on its own** in Appearance. Changing the title bar style moves the pointers to the matching set (Retro, Soft, Keys or Bare), but the person can change them back.
 - **Pieces, named by job:** `arrow`, `text`, `hand` and `wait`. All four are needed. Pointers added later (resize, say) fall back to `arrow` if a theme hasn't got them, and that isn't a fault.
-- **Hot spot:** each pointer piece holds a `<circle data-hot>`. Its centre is where the click lands. It is never drawn, so it can be any colour. A pointer without one refuses the theme.
+- **Hot spot:** each pointer piece holds a `<circle data-hot="">` (written with `=""`: SVG is XML, and a bare `data-hot` isn't proper XML, so the file is refused). Its centre is where the click lands. It is never drawn, so it can be any colour. A pointer without one refuses the theme.
 - **Sizes:** drawn in points, like the other pieces, and `data-scale="1"` works the same way. The format sets no size limit.
+
+### Built (10 Dec 2026)
+
+The window server draws the arrow, I-beam and hand from the person's pointer theme (Soft first; desktop-spec.md, "Pointers from a theme"). The wait pointer's pieces are needed and checked, but nothing shows it yet.
 
 ### The wait pointer
 
@@ -111,12 +119,12 @@ The screen hardware draws it when it fits (64 by 64 dots on QEMU's screen), so i
 
 ```
 <svg xmlns="http://www.w3.org/2000/svg" data-theme-version="1">
-  <svg data-piece="arrow" x="0" y="0" width="16" height="24" overflow="visible">...<circle data-hot cx="1" cy="1" r="1"/></svg>
-  <svg data-piece="text" x="20" y="0" width="10" height="18" overflow="visible">...<circle data-hot cx="4" cy="8" r="1"/></svg>
-  <svg data-piece="hand" x="40" y="0" width="18" height="22" overflow="visible">...<circle data-hot cx="6" cy="1" r="1"/></svg>
-  <svg data-piece="wait" x="60" y="0" width="16" height="24" overflow="visible">...<rect stroke="var(--wait)" .../>...<circle data-hot cx="8" cy="12" r="1"/></svg>
-  <svg data-piece="wait-hand-long" x="80" y="0" width="16" height="24" overflow="visible">...<circle data-pivot cx="8" cy="12" r="1"/></svg>
-  <svg data-piece="wait-hand-short" x="100" y="0" width="16" height="24" overflow="visible">...<circle data-pivot cx="8" cy="12" r="1"/></svg>
+  <svg data-piece="arrow" x="0" y="0" width="16" height="24" overflow="visible">...<circle data-hot="" cx="1" cy="1" r="1"/></svg>
+  <svg data-piece="text" x="20" y="0" width="10" height="18" overflow="visible">...<circle data-hot="" cx="4" cy="8" r="1"/></svg>
+  <svg data-piece="hand" x="40" y="0" width="18" height="22" overflow="visible">...<circle data-hot="" cx="6" cy="1" r="1"/></svg>
+  <svg data-piece="wait" x="60" y="0" width="16" height="24" overflow="visible">...<rect stroke="var(--wait)" .../>...<circle data-hot="" cx="8" cy="12" r="1"/></svg>
+  <svg data-piece="wait-hand-long" x="80" y="0" width="16" height="24" overflow="visible">...<circle data-pivot="" cx="8" cy="12" r="1"/></svg>
+  <svg data-piece="wait-hand-short" x="100" y="0" width="16" height="24" overflow="visible">...<circle data-pivot="" cx="8" cy="12" r="1"/></svg>
 </svg>
 ```
 

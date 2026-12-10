@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" data-theme-version="1" width="260" height="200" viewBox="0 0 260 200">
+  <title>Soft title bar</title>
+  <desc>GS/OS 64 title bar theme: a plain bar, rounded ringed boxes with a pale tint, the person's colour glowing under the window. Draft, 10 Dec 2026.</desc>
+  <style>
+    :root {
+      --desk: #1E1E28;
+      --bar: #383848;
+      --bar-back: #30303D;
+      --text: #E6E8EC;
+      --text-back: #8C8C9C;
+      --red: #E5534B;
+      --blue: #539BF5;
+      --green: #57AB5A;
+      --grey: #6E6E80;
+    }
+  </style>
+  <rect width="260" height="200" fill="var(--desk)"/>
+
+  <!-- The bar: 28 points, top corners rounded 8, as the window's. -->
+  <svg data-piece="bar" x="8" y="8" width="120" height="28" overflow="visible" data-edges="8 0 8 0">
+    <path d="M8 0H112A8 8 0 0 1 120 8V28H0V8A8 8 0 0 1 8 0Z" fill="var(--bar)"/>
+  </svg>
+  <svg data-piece="bar" data-state="back" x="134" y="8" width="120" height="28" overflow="visible" data-edges="8 0 8 0">
+    <path d="M8 0H112A8 8 0 0 1 120 8V28H0V8A8 8 0 0 1 8 0Z" fill="var(--bar-back)"/>
+  </svg>
+
+  <!-- The title: plain, no glow (Paul, 10 Dec 2026). -->
+  <text data-piece="title" x="68" y="26" text-anchor="middle" font-family="Ada.64" font-size="12" fill="var(--text)">Title</text>
+  <text data-piece="title" data-state="back" x="194" y="26" text-anchor="middle" font-family="Ada.64" font-size="12" fill="var(--text-back)">Title</text>
+
+  <!-- The boxes, 14 points: a ring with a pale tint inside. -->
+  <svg data-piece="close" x="8" y="48" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--red)" fill-opacity="0.25" stroke="var(--red)" stroke-width="1.5"/>
+  </svg>
+  <svg data-piece="close" data-state="hover" x="26" y="48" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--red)" fill-opacity="0.45" stroke="var(--red)" stroke-width="1.5"/>
+  </svg>
+  <svg data-piece="close" data-state="pressed" x="44" y="48" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--red)" fill-opacity="0.75" stroke="var(--red)" stroke-width="1.5"/>
+  </svg>
+  <svg data-piece="close" data-state="back" x="62" y="48" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--grey)" fill-opacity="0.2" stroke="var(--grey)" stroke-width="1.5"/>
+  </svg>
+
+  <svg data-piece="full" x="8" y="68" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--blue)" fill-opacity="0.25" stroke="var(--blue)" stroke-width="1.5"/>
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="var(--blue)"/>
+  </svg>
+  <svg data-piece="full" data-state="hover" x="26" y="68" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--blue)" fill-opacity="0.45" stroke="var(--blue)" stroke-width="1.5"/>
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="var(--blue)"/>
+  </svg>
+  <svg data-piece="full" data-state="pressed" x="44" y="68" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--blue)" fill-opacity="0.75" stroke="var(--blue)" stroke-width="1.5"/>
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="var(--text)"/>
+  </svg>
+  <svg data-piece="full" data-state="back" x="62" y="68" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--grey)" fill-opacity="0.2" stroke="var(--grey)" stroke-width="1.5"/>
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="var(--grey)"/>
+  </svg>
+
+  <svg data-piece="tuck" x="8" y="88" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--green)" fill-opacity="0.25" stroke="var(--green)" stroke-width="1.5"/>
+    <rect x="3.5" y="8" width="7" height="2.5" rx="1" fill="var(--green)"/>
+  </svg>
+  <svg data-piece="tuck" data-state="hover" x="26" y="88" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--green)" fill-opacity="0.45" stroke="var(--green)" stroke-width="1.5"/>
+    <rect x="3.5" y="8" width="7" height="2.5" rx="1" fill="var(--green)"/>
+  </svg>
+  <svg data-piece="tuck" data-state="pressed" x="44" y="88" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--green)" fill-opacity="0.75" stroke="var(--green)" stroke-width="1.5"/>
+    <rect x="3.5" y="8" width="7" height="2.5" rx="1" fill="var(--text)"/>
+  </svg>
+  <svg data-piece="tuck" data-state="back" x="62" y="88" width="14" height="14" overflow="visible">
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="4" fill="var(--grey)" fill-opacity="0.2" stroke="var(--grey)" stroke-width="1.5"/>
+    <rect x="3.5" y="8" width="7" height="2.5" rx="1" fill="var(--grey)"/>
+  </svg>
+
+  <!-- The frame: the person's colour glowing under the window (Paul's
+       glow, 7 Dec 2026), spreading 6 points, dropped 2. No further: the
+       window server redraws only that far round a window. The middle is
+       clear: the window covers it. Behind windows glow at a third. -->
+  <defs>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="1.5"/>
+    </filter>
+  </defs>
+  <svg data-piece="frame" x="100" y="56" width="70" height="56" overflow="visible" data-edges="14 14 14 14">
+    <rect x="0" y="2" width="70" height="56" rx="8" fill="none" stroke="var(--accent)" stroke-opacity="0.45" stroke-width="3" filter="url(#glow)"/>
+  </svg>
+  <svg data-piece="frame" data-state="back" x="186" y="56" width="70" height="56" overflow="visible" data-edges="14 14 14 14">
+    <rect x="0" y="2" width="70" height="56" rx="8" fill="none" stroke="var(--accent)" stroke-opacity="0.15" stroke-width="3" filter="url(#glow)"/>
+  </svg>
+</svg>

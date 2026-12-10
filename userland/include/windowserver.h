@@ -187,6 +187,8 @@ int gs_run_in_term(const char *app);
 #define SCREENSAVER_STOP        1      /* window server -> saver: a bare u32 */
 #define SCREEN_SAVERS_FOLDER    "System/Screen Savers"
 #define CONTROLS_THEMES_FOLDER  "System/Themes/Controls"   /* docs/theme-format-spec.md */
+#define TITLE_BAR_THEMES_FOLDER "System/Themes/Title Bars"
+#define POINTER_THEMES_FOLDER   "System/Themes/Pointers"
 #define DESKTOP_PICTURES_FOLDER "System/Pictures/Desktop"
 
 /* Use another keyboard layout from now on (first-time setup, System

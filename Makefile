@@ -550,6 +550,13 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	@$(MKVOL) folder $(DISK) System/Themes
 	@$(MKVOL) folder $(DISK) System/Themes/Controls
 	@$(MKVOL) add $(DISK) disk/themes/keycap-controls.svg "System/Themes/Controls/Keycap" SVG
+	@# Title bar themes: disk/themes/NAME-title-bar.svg goes in
+	@# System/Themes/Title Bars as Name. Soft first; Keys, Retro and Bare follow.
+	@$(MKVOL) folder $(DISK) "System/Themes/Title Bars"
+	@$(MKVOL) add $(DISK) disk/themes/soft-title-bar.svg "System/Themes/Title Bars/Soft" SVG
+	@# Pointer themes: disk/themes/NAME-pointers.svg in System/Themes/Pointers.
+	@$(MKVOL) folder $(DISK) System/Themes/Pointers
+	@$(MKVOL) add $(DISK) disk/themes/soft-pointers.svg "System/Themes/Pointers/Soft" SVG
 	@$(MKVOL) folder $(DISK) System/Settings
 	@$(MKVOL) access $(DISK) System/Settings "CRUD- -RU-- -R---"
 	@for f in $(KEYBOARDS); do \
