@@ -206,7 +206,7 @@ static void give_up_mesh(void *c)
 {
     struct mesh *m = c;
     if (m->sent)
-        (void)0; /* LEAK ON PURPOSE */
+        foundry_drop_mesh(&m->m);
     free(m->corners);
     free(m->triangles);
     free(m);
