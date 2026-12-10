@@ -125,8 +125,12 @@ u32 hal_gpu_kind(void)
 int hal_gpu_context(u32 ctx, bool make)
 {
     memset(&cmd, 0, sizeof(cmd));
-    if (!make)
-        return send(CMD_CTX_DESTROY, ctx, sizeof(hdr_t), NULL, 0, false);
+    if (!make) {
+        int result = send(CMD_CTX_DESTROY, ctx, sizeof(hdr_t), NULL, 0, true);
+        if (result)
+            virtio_gpu_fail();
+        return result;
+    }
     cmd.ctx.nlen = 6;
     memcpy(cmd.ctx.debug_name, "gsos64", 6);
     return send(CMD_CTX_CREATE, ctx, sizeof(struct ctx_create), NULL, 0, false);
@@ -224,15 +228,21 @@ int hal_gpu_picture_drop(u32 ctx, u32 id)
         row_bytes_of[id] = 0;
         is_data[id] = false;
     }
-    return send(CMD_RESOURCE_UNREF, 0, sizeof(struct resource_only), NULL, 0, false);
+    int result = send(CMD_RESOURCE_UNREF, 0, sizeof(struct resource_only), NULL, 0, true);
+    if (result)
+        virtio_gpu_fail();              /* backing may still be attached */
+    return result;
 }
 
 int hal_gpu_picture_lend(u32 ctx, u32 id, bool attach)
 {
     memset(&cmd, 0, sizeof(cmd));
     cmd.res.resource_id = id;
-    return send(attach ? CMD_CTX_ATTACH_RESOURCE : CMD_CTX_DETACH_RESOURCE, ctx,
-                sizeof(struct resource_only), NULL, 0, false);
+    int result = send(attach ? CMD_CTX_ATTACH_RESOURCE : CMD_CTX_DETACH_RESOURCE, ctx,
+                      sizeof(struct resource_only), NULL, 0, !attach);
+    if (result && !attach)
+        virtio_gpu_fail();
+    return result;
 }
 
 static int transfer(u32 type, u32 ctx, u32 id, u32 x, u32 y, u32 w, u32 h, bool fence)

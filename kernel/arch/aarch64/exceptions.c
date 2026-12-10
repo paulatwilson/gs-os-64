@@ -12,6 +12,7 @@
 #include "input.h"
 #include "net.h"
 #include "virtio_blk.h"
+#include "virtio_gpu.h"
 #include "log.h"
 #include "pmm.h"
 #include "board.h"
@@ -295,9 +296,10 @@ struct frame *irq_handler(struct frame *f)
     bool input = input_interrupt(irq);
     bool net = !input && net_interrupt(irq);
     bool disk = !input && !net && virtio_blk_interrupt(irq);
+    bool gpu = !input && !net && !disk && virtio_gpu_interrupt(irq);
     hal_irq_eoi(irq);
     /* If an IRQ woke a task while idle, run it now. */
-    if ((input || net || disk) && task_current()->id == 0)
+    if ((input || net || disk || gpu) && task_current()->id == 0)
         return sched_switch(f);
     return f;
 }

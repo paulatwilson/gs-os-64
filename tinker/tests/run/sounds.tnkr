@@ -1,6 +1,6 @@
 // Milestone 3: sound through Music Shop, in text or on the desktop: a
 // WAV file and a song. Not run by make test-tinker (it waits for Return):
-// try it in GS/OS.
+// try it in GS/OS with tinker Sounds, then Sounds.
 import { playSound, playSong, pauseSong, stopSong, stopSounds } from "MusicShop";
 
 let err = playSound("/Main Drive/System/Sounds/Startup");
@@ -25,6 +25,9 @@ for (let i = 0; i < 300000; i++) {
     let missing = playSong(chunk + `${i % 10}.mid`, false);
     if (missing != none) {
         last = string(missing);
+    }
+    if ((i + 1) % 30000 == 0) {
+        print(`Tries: ${i + 1} of 300000`);
     }
 }
 print(`Last error: ${last.length} characters`);

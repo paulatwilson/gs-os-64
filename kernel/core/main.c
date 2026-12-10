@@ -19,6 +19,7 @@
 #include "net.h"
 #include "sound.h"
 #include "swap.h"
+#include "virtio_gpu.h"
 
 #define VERSION "0.8"
 
@@ -108,6 +109,7 @@ void kmain(void)
     kprintf("\n");
 
     files_enable_disk_irqs();
+    virtio_gpu_enable_irqs(task_wait_event_until, task_wake_event, timer_ticks);
     swap_start_reclaimer();
     irq_enable();
 

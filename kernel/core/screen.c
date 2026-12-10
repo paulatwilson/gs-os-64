@@ -174,9 +174,10 @@ void screen_start(void)
         kprintf("  " C_RED "!!" C_RESET "  Screen: no room for its memory\n");
         return;
     }
-    if (hal_screen_start(WIDTH, HEIGHT, pixels) || hal_screen_show(0, 0, WIDTH, HEIGHT)) {
+    if (hal_screen_start(WIDTH, HEIGHT, pixels)) {
         kprintf("  " C_RED "!!" C_RESET "  Screen: the display refused %u by %u\n", WIDTH, HEIGHT);
-        page_free(pixels, pages);
+        if (hal_gpu_dma_safe())
+            page_free(pixels, pages);
         pixels = NULL;
         return;
     }
@@ -236,10 +237,8 @@ static i64 pointer(int me, struct process *p, u64 pointer_u)
         return GS_ERR_NOT_FOUND;
     if (!points(me))
         return GS_ERR_DENIED;
-    if (!pointer_u) {
-        hal_pointer_hide();
-        return GS_OK;
-    }
+    if (!pointer_u)
+        return hal_pointer_hide() ? GS_ERR_IO : GS_OK;
     struct gs_pointer ptr;
     if (copy_from_user(p, &ptr, pointer_u, sizeof(ptr)))
         return GS_ERR_BAD_ADDRESS;
@@ -276,13 +275,13 @@ i64 screen_call(struct process *p, u64 op, u64 arg)
         r = show(me, p, arg);
         break;
     case GS_SCREEN_CLOSE:
+        r = GS_OK;
         if (owner == me) {
-            if (!input_owner())
-                hal_pointer_hide();       /* it was the screen owner's pointer */
+            if (!input_owner() && hal_pointer_hide())
+                r = GS_ERR_IO;           /* it was the screen owner's pointer */
             memory_free(p, lent_at);
             free_now();
         }
-        r = GS_OK;
         break;
     case GS_SCREEN_BELL:
         if (arg > 31) {

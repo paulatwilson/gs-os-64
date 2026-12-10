@@ -76,6 +76,7 @@ void task_wake(int id);
 /* With IRQs masked, check the condition and call this while it is false.
  * Returns with IRQs still masked. Recheck the condition after waking. */
 void task_wait_event(const void *event);
+void task_wait_event_until(const void *event, u64 deadline); /* same, with a tick deadline */
 void task_wake_event(const void *event);  /* IRQs masked, including in an IRQ */
 /* Bells: ring bits on a task; it wakes if it's waiting for any of them.
  * Safe from interrupts. */

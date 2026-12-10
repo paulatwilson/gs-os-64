@@ -31,7 +31,7 @@
 
 #define LINE_MAX     512
 #define MAX_ARGS     32
-#define HISTORY      16
+#define HISTORY      100          /* kept, in the shell and in Shell History */
 
 static char volume_root[300];       /* "/Main Drive" */
 static char home[512];
@@ -551,6 +551,44 @@ static bool letter_unfinished(const char *line, int cur)
     return cur - start < need;
 }
 
+/* Ctrl-]: the history pop-up (System/history). It posts the chosen
+ * command to a box of ours, in pieces ('+' more, '.' the last); Esc
+ * posts nothing. True with the command in `out`. */
+static bool pick_history(char *out)
+{
+    struct gs_user_info me;
+    if (gs_get_user(&me) != GS_OK)
+        return false;
+    char name[40], path[400];
+    snprintf(name, sizeof(name), "shell history %d", me.task);
+    int box = gs_box_open(name, GS_POST_SAME_USER);
+    if (box < 0)
+        return false;
+    snprintf(path, sizeof(path), "%s/System/history", volume_root);
+    char *args[] = { "history", name, NULL };
+    int id = gs_spawn(path, 2, args);
+    bool got = false;
+    if (id >= 0) {
+        gs_wait(id);
+        usize len = 0;
+        struct gs_message m;
+        while (gs_box_collect(box, &m, 0) > 0 && m.length >= 1) {
+            usize n = m.length - 1;
+            if (len + n >= LINE_MAX)
+                n = LINE_MAX - 1 - len;
+            memcpy(out + len, m.data + 1, n);
+            len += n;
+            if (m.data[0] == '.') {
+                got = true;
+                break;
+            }
+        }
+        out[len] = '\0';
+    }
+    gs_box_close(box);
+    return got && out[0];
+}
+
 static int read_line(char *line)
 {
     int len = 0, cur = 0, hist = history_count;
@@ -631,6 +669,13 @@ static int read_line(char *line)
                 memmove(line + cur, line + end, (usize)(len - end + 1));
                 len -= end - cur;
             }
+        } else if (c == 0x1d) {         /* Ctrl-]: pick from the history */
+            char picked[LINE_MAX];
+            if (pick_history(picked)) {
+                strlcpy(line, picked, LINE_MAX);
+                len = cur = (int)strlen(line);
+                hist = history_count;
+            }
         } else if (c == 3) {            /* Ctrl-C: start again */
             finish_line(line, len, "^C");
             line[0] = '\0';
@@ -647,14 +692,99 @@ static int read_line(char *line)
     }
 }
 
+/* ---- History, kept between shells ----
+ * Home/Settings/Shell History, hidden, yours only: one command a line,
+ * the last HISTORY of them, oldest first. Like bash's .bash_history, with
+ * its usual fixes on: written after every command (a crash loses
+ * nothing), added to rather than overwritten (every shell's commands
+ * go in), and read when a shell starts, so Up works at once. A line
+ * starting with a space isn't kept at all (bash's ignorespace), nor the
+ * same command twice in a row. An admin shell (addo) reads it but
+ * doesn't write it: the file must stay the person's own. */
+
+static void history_path(char *path, usize size)
+{
+    snprintf(path, size, "%s/Settings/Shell History", home);
+}
+
+static void add_line(char lines[HISTORY][LINE_MAX], int *count, const char *line)
+{
+    if (*count && strcmp(lines[(*count - 1) % HISTORY], line) == 0)
+        return;
+    strlcpy(lines[*count % HISTORY], line, LINE_MAX);
+    (*count)++;
+}
+
+/* Reads the file into `lines` (oldest first), as remember adds them. */
+static void read_history(char lines[HISTORY][LINE_MAX], int *count)
+{
+    *count = 0;
+    char path[600];
+    history_path(path, sizeof(path));
+    int fd = gs_open(path, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return;
+    static char buf[HISTORY * LINE_MAX];
+    i64 n = gs_read(fd, buf, sizeof(buf) - 1);
+    gs_close(fd);
+    if (n <= 0)
+        return;
+    buf[n] = '\0';
+    for (char *at = buf; *at; ) {
+        char *end = strchr(at, '\n');
+        if (end)
+            *end = '\0';
+        if (*at)
+            add_line(lines, count, at);
+        if (!end)
+            break;
+        at = end + 1;
+    }
+}
+
+static void load_history(void)
+{
+    read_history(history, &history_count);
+}
+
+/* Adds the line to the file as it is now (other shells may have added
+ * theirs), keeping the last HISTORY. */
+static void save_history(const char *line)
+{
+    if (!home[0] || admin_on)
+        return;
+    static char lines[HISTORY][LINE_MAX];
+    int count;
+    read_history(lines, &count);
+    add_line(lines, &count, line);
+
+    char path[600], folder[600];
+    snprintf(folder, sizeof(folder), "%s/Settings", home);
+    gs_create_folder(folder);                     /* there already, as a rule */
+    history_path(path, sizeof(path));
+    bool made = gs_create(path, "TXT") == GS_OK;
+    int fd = gs_open(path, GS_OPEN_WRITE, "TXT");
+    if (fd < 0)
+        return;
+    int first = count > HISTORY ? count - HISTORY : 0;
+    for (int i = first; i < count; i++) {
+        const char *l = lines[i % HISTORY];
+        gs_write(fd, l, strlen(l));
+        gs_write(fd, "\n", 1);
+    }
+    gs_close(fd);
+    if (made) {
+        gs_set_access(path, GS_ACCESS(GS_PERM_READ | GS_PERM_UPDATE | GS_PERM_DELETE, 0, 0));
+        gs_set_hidden(path, true);
+    }
+}
+
 static void remember(const char *line)
 {
-    if (!line[0])
-        return;
-    if (history_count && strcmp(history[(history_count - 1) % HISTORY], line) == 0)
-        return;
-    strlcpy(history[history_count % HISTORY], line, LINE_MAX);
-    history_count++;
+    if (!line[0] || line[0] == ' ')
+        return;                       /* a leading space: not kept */
+    add_line(history, &history_count, line);
+    save_history(line);
 }
 
 /* ---- Splitting a line into words, honouring quotes ---- */
@@ -1070,6 +1200,7 @@ int main(int argc, char **argv)
         login_note(since, admin);
 
     char line[LINE_MAX], *args[MAX_ARGS];
+    load_history();
     for (;;) {
         show_prompt();
         int got = read_line(line);

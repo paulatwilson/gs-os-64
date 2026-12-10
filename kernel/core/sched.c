@@ -193,9 +193,17 @@ struct frame *sched_switch(struct frame *f)
     return next->frame;
 }
 
-struct frame *sched_exit_current(struct frame *f)
+/* The current task has ended: marked Done first, then anyone waiting
+ * for it is rung, so a watcher woken by it always finds it Done. */
+static void current_done(void)
 {
     current->state = TASK_DONE;
+    task_watch_ended(current->id);
+}
+
+struct frame *sched_exit_current(struct frame *f)
+{
+    current_done();
     current->proc = NULL;
     current->space = mmu_kernel_space();
     return sched_switch(f);
@@ -208,7 +216,7 @@ struct frame *sched_tick(struct frame *f)
 
     for (int i = 1; i < MAX_TASKS; i++) {
         struct task *t = &tasks[i];
-        if (t->state == TASK_WAITING && !t->wait_event && t->wake_tick <= now)
+        if (t->state == TASK_WAITING && t->wake_tick <= now)
             t->state = TASK_BACKGROUND;
         /* A finished task's stack is free to reuse once we're not on it. */
         if (t->state == TASK_DONE && t != current) {
@@ -275,7 +283,13 @@ void task_wake(int id)
 
 void task_wait_event(const void *event)
 {
+    task_wait_event_until(event, ~(u64)0);
+}
+
+void task_wait_event_until(const void *event, u64 deadline)
+{
     current->wait_event = event;
+    current->wake_tick = deadline;
     current->state = TASK_WAITING;
     arch_yield();
     current->wait_event = NULL;
@@ -392,7 +406,7 @@ u32 task_bell_wait(u32 mask, u64 ms)
 void task_exit(void)
 {
     irq_disable();
-    current->state = TASK_DONE;
+    current_done();
     irq_enable();
     arch_yield();
     for (;;)

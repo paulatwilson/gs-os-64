@@ -5,6 +5,11 @@
 
 #include "types.h"
 
+void virtio_gpu_enable_irqs(void (*wait)(const void *, u64),
+                            void (*wake)(const void *), u64 (*ticks)(void));
+bool virtio_gpu_interrupt(u32 irq);
+void virtio_gpu_fail(void);
+
 /* Every command and answer starts with this. */
 struct virtio_gpu_hdr {
     u32 type;

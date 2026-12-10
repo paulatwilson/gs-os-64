@@ -227,7 +227,7 @@ What it can't do: read dots (`ink_dim` does nothing on it). Words cut by the win
 - **One program hogging the GPU:** a game sending huge lists could slow the desktop. To watch for, and limit if it happens.
 - **Pi safety:** V3D's command lists hold memory addresses. The kernel must make sure a list can only reach its own program's memory (V3D has its own memory map for this). This is the hardest part of the Pi work.
 - **Pi shaders:** virgl takes shaders as text; V3D needs them compiled for its own processor. For a few fixed shaders we can write them by hand. Real 3D on the Pi will need a small shader compiler of our own.
-- **Interrupts:** today the screen driver waits in a loop for each answer. GPU work can take longer, so fences should ring a bell from the card's interrupt instead.
+- **Control queue contention:** QEMU completion waits now sleep in the scheduler. The compositor can still wait behind a long 3D request on the shared control queue.
 - **Big uploads on QEMU:** each upload copies dots into the Mac's GPU. Uploading only the changed area keeps this small.
 
 ## The goal
@@ -785,3 +785,21 @@ Decided (Paul, 8 Dec 2026): **in by flying down a mine's shaft** (no key); **one
 - **Carts:** one a tunnel, 3 m/s, resting 4 s at each end, drawn within 150 m. They don't stop the drone.
 - **Testing:** `build/gpu3d/run-mines.sh <steps.py>` builds with `-DFLY_TEST_MINE` (TEST ONLY: the drone starts over the first mine looking down, facing its nearest mine; carts at 12 m/s) and uses `build/gpu3d/oc/mines.colony` (the test colony plus four mines). Steps: `steps-mine.py`, `steps-mine2.py`, `steps-mine3.py`. Shots: `n0b` (looking down the shaft), `n1b` (in the shaft: ribs, lamp, rails below), `n3b` and `p1b` (the chamber, a tunnel mouth), `p0b` (back out at the top), `r0b` (down a tunnel), `r2` (a cart). **39 to 41 frames a second underground**, the same on the surface (`steps-bld.py` with the normal build). Free memory 377 MB before and after every run; no "Unknown opcode", "Illegal" or context errors.
 - Not yet: the drone can't fly through the surface tunnels (they're still solid tubes above ground). Walls still read fairly smooth from a distance; the bumps could be stronger (Paul's call).
+
+### QEMU GPU completion waits (10 Dec 2026)
+
+The kernel enables the GPU's virtio-MMIO interrupt after starting the screen. Boot uses the ARM counter to limit each polled request to two seconds. At runtime the control and cursor queues each allow one outstanding request. The interrupt acknowledges the device and wakes the waiter for each ring whose used index advanced. The scheduler also wakes a request at its two-second deadline.
+
+Screen transfers, scanout changes, pointer uploads and 3D commands share the control queue. A ticket covers an entire screen transaction, including its command construction and response. The screen lock serialises cursor commands, so moves can use queue 1 during an outstanding control request. The GPU core lock keeps 3D command construction, the submit-list copy and picture bookkeeping private to the caller until it returns. Picture teardown waits for fenced resource release before dropping the backing pin.
+
+On timeout the driver disables the GPU interrupt, requests a device-wide reset and wakes both queues. The timed-out call returns `GS_ERR_IO`. Both rings and their static DMA buffers are retired until reboot. Dynamic DMA memory, including attach page lists and picture backing, can be released only after the device confirms reset. If it never confirms, any such memory still at risk stays reserved for the remainder of the boot.
+
+#### QEMU checks
+
+- Built `build/gsos64.elf` and `build/loader.bin`. Tested with the Mac's virgl QEMU under HVF using throwaway images.
+- The desktop rendered normally. Command-T opened Task Manager while Oceanus was drawing, and stopping Oceanus from its task list removed the game and its window. `gputest` passed its pixel checks before and after the stop.
+- QEMU's cursor trace recorded move and update commands at the injected tablet coordinates.
+- A temporary test build delayed the first 3D readback kick by 1.2 seconds. Serial Ctrl-T opened the text task list and showed `gputest` waiting. The streamed test tone continued in the QEMU capture. The pixel check passed in 1,225 ms, and a second run passed in 21 ms.
+- A separate test build withheld the first 3D readback kick. Serial Ctrl-T again showed `gputest` waiting and the streamed tone continued. At the two-second deadline the reset was confirmed and readback returned `GS_ERR_IO` (shown as “Disk error”). A later GPU open returned the same error and the serial task list remained available. Booting a copy of that image with the normal kernel restored rendering and passed two more pixel checks.
+
+The shared control queue still serialises graphics work. A long request can delay compositing, and a pointer image change also needs the control queue. Recovery after timeout requires reboot. Recreating resources and restoring the desktop in place would require a separate recovery path. The reset test covered QEMU acknowledging reset. The quarantine branch for a device that keeps responding to MMIO without acknowledging reset was checked by inspection. If QEMU itself stops servicing MMIO, the guest cannot bound that host stall.

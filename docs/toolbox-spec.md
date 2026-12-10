@@ -456,3 +456,7 @@ For Tinker's layers (docs/tinker-spec.md step 12), in `userland/toolbox/gpu.c`. 
 - **Combo box, wanted soon** (Paul, 10 Dec 2026): a pop-up with a field at the top you can type into; the list below narrows to the names that match as you type, and Return or a click picks one. Today's pop-up only jumps to the next name starting with the letter pressed. Its look comes from the controls theme's `combo` piece (`theme-format-spec.md`).
 - **Searchable list box** (Paul, 10 Dec 2026): a search box on top of a list; typing filters the rows to those that match (today a list only jumps to a row by its first letters). Its look is the controls theme's `search` piece (`theme-format-spec.md`).
 - **Tab order set by hand** (Paul's choice, 10 Dec 2026): a Toolbox call so a program can set the order Tab moves through its controls. Today it is the order they were made (`next_control` in `window.c`), and that stays the default. The call's shape is still to decide.
+
+## Clicking a button (Paul, 10 Dec 2026)
+
+As on a Mac: a button lights up while the mouse is held on it, and fires when let go over it. Slide off before letting go and nothing happens. A quick click is shown pressed for 90 ms before it fires, so it's seen. Under the pointer a button lightens a touch (the window server's `WS_POINTER`). Return and Space still press at once. Windows, dialogs and alerts all work this way (`window.c`, `alert.c`).

@@ -90,6 +90,7 @@ static u32 seen_cpu, seen_version;            /* what the check read, for the st
 #define GICD_CTLR        (GICD_BASE + 0x000)
 #define GICD_IGROUPR     (GICD_BASE + 0x080)
 #define GICD_ISENABLER   (GICD_BASE + 0x100)
+#define GICD_ICENABLER   (GICD_BASE + 0x180)
 #define GICD_IPRIORITYR  (GICD_BASE + 0x400)
 #define GICD_ITARGETSR   (GICD_BASE + 0x800)
 #define GICD_IROUTER     (GICD_BASE + 0x6000)
@@ -208,6 +209,12 @@ void hal_irq_enable(u32 irq)
     REG32(GICD_ISENABLER + 4 * (irq / 32)) = 1u << (irq % 32);
     if (gic3)
         wait_distributor();
+}
+
+void hal_irq_disable_device(u32 irq)
+{
+    REG32(GICD_ICENABLER + 4 * (irq / 32)) = 1u << (irq % 32);
+    dsb();
 }
 
 u32 hal_irq_ack(void)

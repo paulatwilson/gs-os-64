@@ -34,6 +34,7 @@ u64  hal_rtc_seconds(void);
 void hal_irq_init(void);
 const char *hal_irq_name(void);     /* which controller it found, for the start-up list */
 void hal_irq_enable(u32 irq);
+void hal_irq_disable_device(u32 irq);
 u32  hal_irq_ack(void);
 void hal_irq_eoi(u32 irq);
 u32  hal_timer_irq(void);
@@ -92,7 +93,7 @@ void hal_sound_stop(void);                          /* stop now; it hands back t
 #define HAL_POINTER_SIZE 64
 int  hal_pointer_image(const u32 *pixels, u32 hot_x, u32 hot_y);   /* 0, or -1 */
 int  hal_pointer_move(u32 x, u32 y);                                /* where the hot spot is */
-void hal_pointer_hide(void);
+int  hal_pointer_hide(void);
 
 /* ---- GPU: the graphics card's 3D engine (docs/gpu-spec.md) ----
  * The kernel's side only: contexts, pictures and passing command lists
@@ -123,6 +124,8 @@ struct hal_gpu_picture {
 /* Which kind of GPU there is (HAL_GPU_NONE if none: then nothing below
  * is called). Call after hal_screen_find. */
 u32  hal_gpu_kind(void);
+bool hal_gpu_failed(void);
+bool hal_gpu_dma_safe(void); /* after a request returns: healthy, or reset confirmed */
 /* Contexts: ctx is 1 and up, chosen by the kernel. */
 int  hal_gpu_context(u32 ctx, bool make);
 /* Make picture `id` (chosen by the kernel, never reused soon) for

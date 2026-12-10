@@ -1834,6 +1834,19 @@ static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
         return;
     bool focus = has_keys(c), down = c->flags & TB_RADIO_DOWN;
     int n = count_names(c->text), x = col;
+    /* A strip behind the set, if the theme draws one: as wide as its
+     * choices (each 4 cells more than its name, a cell between). */
+    int strip = 0, span = 0, widest = 0;
+    for (int i = 0; i < n; i++) {
+        char name[64];
+        nth_name(c->text, i, name, sizeof(name));
+        int w = 4 + text_width(name, NULL);
+        span += w + (i ? 1 : 0);
+        widest = w > widest ? w : widest;
+    }
+    if (tbp->radio_set && tbp->radio_set(row, col, down ? (n < rows ? n : rows) : 1,
+                                         down ? widest : (span < cols ? span : cols), state_of(c, false)))
+        strip = TBP_STRIP;
     for (int i = 0; i < n; i++) {
         char name[64];
         nth_name(c->text, i, name, sizeof(name));
@@ -1844,7 +1857,9 @@ static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
         int room = col + cols - at;
         if (room <= 0)
             break;
-        x += tbp->choice(r, at, room, true, on, name, state_of(c, focus && on)) + 1;
+        if (strip && down && room > widest)
+            room = widest;               /* every slot as wide as the strip */
+        x += tbp->choice(r, at, room, true, on, name, state_of(c, focus && on) | strip) + 1;
     }
 }
 

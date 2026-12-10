@@ -40,6 +40,7 @@ void tbx_size(int *rows, int *columns);
 #define TBP_LINK_BADGE 0x100
 #define TBP_PRESSED  0x200               /* a button held down with the pointer over it */
 #define TBP_HOVER    0x400               /* the pointer over a button */
+#define TBP_STRIP    0x800               /* a radio choice drawn as a slot in its set's strip */
 enum { TBP_ROW_HEADING, TBP_ROW_PLAIN, TBP_ROW_CHOSEN, TBP_ROW_CHOSEN_AWAY,
        TBP_ROW_GREY, TBP_ROW_GREY_CHOSEN,
        TBP_ROW_TARGET };                /* graphics: a drag would drop on it */
@@ -93,6 +94,10 @@ struct tbp_drawing {
      * pointing left when `open`. */
     void (*edge_tab)(int row, int col, int rows, bool open);
     int  (*choice)(int row, int col, int cols, bool radio, bool on, const char *name, int state);
+    /* Graphics only (NULL in text): a radio set's strip behind its
+     * choices, from the controls theme's radio-set piece; false if the
+     * theme hasn't one (then each choice is a mark beside its name). */
+    bool (*radio_set)(int row, int col, int rows, int cols, int state);
     void (*popup)(int row, int col, int cols, const char *name, int state);
     void (*popup_item)(int row, int left, int width, const char *name, bool ticked, bool lit);
     void (*list_row)(int row, int col, int cols, int look);

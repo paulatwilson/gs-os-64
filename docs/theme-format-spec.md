@@ -205,6 +205,7 @@ So they aren't forgotten. Each gets its pieces when it's built.
 Paul's choices, 10 Dec 2026. Not built yet.
 
 1. **The button first, the whole way through**, then the other controls one at a time. The settings (`controls theme`, Light/Dark), the Makefile copying `disk/themes/` to `System/Themes/Controls`, the Toolbox reading the chosen theme with the person's colour, a "theme changed" message from the window server to every app on Save, and Appearance's pop-ups.
+   **Built and tested in QEMU (10 Dec 2026):** buttons from Keycap with the person's colour, Appearance's Colour, Controls and Mode pop-ups, and redrawing at once on Save (`WS_LOOK_CHANGED`). A button lightens under the pointer (`hover`) and more when held (`pressed`); the window server now tells a window where the pointer is (`WS_POINTER`). Keycap's keys were made lighter than the Toolbox's window grey (`#2C2C38`), which they had matched.
 2. Then tick boxes, radios, pop-ups, fields, tabs, lists and the progress bar, each checked in QEMU.
 3. The combo and search boxes once the Toolbox has those controls (`toolbox-spec.md`, "To do later").
 

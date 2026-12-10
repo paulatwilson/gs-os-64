@@ -343,7 +343,7 @@ $(addprefix $(TINKER_LIBS)/,$(TINKER_ARCHIVES)):
 	@for o in $^; do $(OBJCOPY) --strip-debug $$o $@-parts/$$(echo $$o | sed 's#$(BUILD)/user/##; s#/#_#g'); done
 	$(AR) rcs $@ $@-parts/*
 
-SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu gsterm tidy nameupdate windowserver scrapserver logkeeper netserver endsession about stopnote
+SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu history gsterm tidy nameupdate windowserver scrapserver logkeeper netserver endsession about stopnote
 # The version (System/about): "major.minor" and the stage from VERSION, set
 # by hand when something big lands, then the build, the number of commits.
 # gs_version.h is written only when the version changes, so nothing else
@@ -566,6 +566,7 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/loginwindow System/loginwindow SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/shell System/shell SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/taskmenu System/taskmenu SYS
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/history System/history SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/scrapserver System/Scrap SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/endsession System/endsession SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/about System/about SYS
@@ -679,6 +680,8 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	@# disks had Solitaire in Apps itself, so it's moved, keeping its id.
 	@$(MKVOL) folder $(DISK) Apps/Games
 	@$(MKVOL) move $(DISK) Apps/Solitaire Apps/Games 2>/dev/null || true
+	@# Controls Lab: every control in each state, for trying themes (Paul, 10 Dec 2026).
+	@$(MKVOL) app $(DISK) "Apps/Controls Lab" $(BUILD)/programs/controlslab controlslab controlslab "Every control in one window, for trying controls themes"
 	@$(MKVOL) app $(DISK) Apps/Games/Solitaire $(BUILD)/programs/solitaire solitaire solitaire "Klondike, with four retro computers as the suits"
 	@$(MKVOL) app $(DISK) "Apps/Games/Circuit Stack" $(BUILD)/programs/circuitstack circuitstack circuitstack "Falling circuit boards and little computer creatures"
 	@$(MKVOL) icon $(DISK) "Apps/Games/Circuit Stack" disk/icons/app-circuitstack.svg

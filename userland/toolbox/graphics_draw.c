@@ -45,6 +45,9 @@
 #define TEXT_SIZE   12.0f               /* Ada.64 */
 #define SMALL_SIZE  11.0f               /* list headings */
 
+static bool theme_tab(int row, int col, int n, const char *name, bool current, bool greyed);
+static bool theme_bar(float x, float y, float w, int value);
+static ink_colour theme_accent;          /* the person's colour, as the theme was given it */
 static ink_canvas *cv;
 static bool on_desktop_layer;
 static ink_font *font, *mono;
@@ -467,6 +470,8 @@ static int tab(int row, int col, int max, const char *name, bool current, bool g
     int n = cells_of(name);
     if (n > max)
         n = max;
+    if (theme_tab(row, col, n, name, current, greyed))
+        return n;
     ink_colour c = greyed ? DIM : current ? WHITE : HEADING;
     words(X(col), row, max, name, c, TEXT_SIZE);
     if (current && !greyed) {
@@ -484,6 +489,13 @@ static void bar(int row, int col, int cols, int value, int colour)
     if (width < 1)
         width = 1;
     float x = X(col), w = W(width) - 4, y = Y(row) + CH / 2 - 3;
+    if (theme_bar(x, y, w, value)) {
+        char percent[8];
+        snprintf(percent, sizeof(percent), "%d%%", value);
+        float pw = ink_text_width(font, TEXT_SIZE, percent);
+        ink_text(cv, font, TEXT_SIZE, X(col + cols) - pw, Y(row) + base, percent, TEXT);
+        return;
+    }
     ink_round_rect(cv, x, y, w, 6, 3, CONTROL);
     if (value > 0)
         ink_round_rect(cv, x, y, w * (value > 100 ? 100 : value) / 100.0f, 6, 3,
@@ -528,6 +540,7 @@ void tbx_read_theme(void)
     char path[300], why[120];
     snprintf(path, sizeof(path), "/%s/%s/%s", vol.name, CONTROLS_THEMES_FOLDER, name);
     ink_named_colour given[1] = { { "--accent", INK_HEX(rainbow[colour >= 0 && colour < 6 ? colour : 5]) } };
+    theme_accent = given[0].colour;
     ink_picture_settings set = { given, 1, light };
     theme = ink_open_picture_with(path, &set, why, sizeof(why));
     if (!theme) {
@@ -614,6 +627,165 @@ static bool theme_button(float x, float y, float w, float h, const char *name, i
     return true;
 }
 
+
+/* Words in a text sample's style, from x, on a row's line (left, not centred). */
+static void theme_words_left(const char *const *samples, const char *state, float x, float y, float h,
+                             float room, const char *text, float opacity)
+{
+    ink_text_style st;
+    bool found = false;
+    for (int i = 0; samples[i] && !found; i++)
+        found = (state && ink_find_text_sample(theme, samples[i], state, &st)) ||
+                ink_find_text_sample(theme, samples[i], NULL, &st);
+    if (!found) {
+        st.size = TEXT_SIZE, st.colour = TEXT, st.spacing = 0, st.upper = false;
+        strlcpy(st.font, "Ada.64", sizeof(st.font));
+    }
+    char cut[256];
+    if (st.upper)
+        ink_text_upper(text, cut, sizeof(cut));
+    else
+        strlcpy(cut, text, sizeof(cut));
+    ink_font *f = strcmp(st.font, "Ada.64 Mono") == 0 && mono ? mono : font;
+    fit_words(cut, st.size, room);
+    float ascent, descent;
+    ink_font_metrics(f, st.size, &ascent, &descent, NULL);
+    u32 a = (u32)((float)(st.colour >> 24) * opacity + 0.5f);
+    ink_text(cv, f, st.size, x, y + h / 2 + ascent * 0.35f, cut, (st.colour & 0x00ffffffu) | a << 24);
+}
+
+static const char *const label_names[] = { "label", NULL };
+
+/* Tick boxes and radio choices from the theme. A radio in a strip is a
+ * slot: the chosen one a key filling it, its name centred. */
+static bool theme_choice(int row, int col, int cols, bool radio, bool on, const char *name, int state, int *taken)
+{
+    if (!theme)
+        return false;
+    bool greyed = state & TBP_GREYED, faded;
+    int n = 4 + cells_of(name);
+    if (n > cols)
+        n = cols;
+    *taken = n;
+    float opacity = greyed ? 0.45f : 1;
+    if (radio) {
+        if (!(state & TBP_STRIP))
+            return false;               /* only strips so far */
+        float x = X(col), w = W(n);
+        if (on) {
+            int k = theme_piece("radio-mark", greyed ? "disabled" : NULL, &faded);
+            if (k >= 0)
+                ink_draw_piece(cv, theme, k, x + 1, Y(row) + 1.5f, w - 2, CH - 3, opacity);
+        }
+        if ((state & TBP_LIT) && !greyed)
+            ring(x + 0.5f, Y(row) + 1, w - 1, CH - 2, 4, 1.4f, theme_accent);
+        theme_words(label_names, on ? "on" : NULL, x, Y(row), w, CH, name, opacity);
+        return true;
+    }
+    int k = theme_piece(on ? "tick-mark" : "tick", greyed ? "disabled" : NULL, &faded);
+    if (k < 0)
+        return false;
+    float pw, ph;
+    ink_piece_size(theme, k, &pw, &ph);
+    float x = X(col) + 0.5f, y = Y(row) + (CH - ph) / 2;
+    ink_draw_piece(cv, theme, k, x, y, pw, ph, opacity);
+    if ((state & TBP_LIT) && !greyed)
+        ring(x - 2, y - 2, pw + 4, ph + 4, 6, 1.4f, theme_accent);
+    theme_words_left(label_names, NULL, x + pw + 7, Y(row), CH, W(n) - pw - 8, name, opacity);
+    return true;
+}
+
+static bool radio_set(int row, int col, int rows, int cols, int state)
+{
+    if (!theme)
+        return false;
+    bool faded;
+    int k = theme_piece("radio-set", (state & TBP_GREYED) ? "disabled" : NULL, &faded);
+    if (k < 0)
+        return false;
+    ink_draw_piece(cv, theme, k, X(col), Y(row), W(cols), H(rows), (state & TBP_GREYED) ? 0.45f : 1);
+    return true;
+}
+
+/* A closed drop-down from the theme: like a button, its choice on the left. */
+static bool theme_popup(int row, int col, int cols, const char *name, int state)
+{
+    if (!theme)
+        return false;
+    bool greyed = state & TBP_GREYED, faded;
+    int k = theme_piece("popup", greyed ? "disabled" : NULL, &faded);
+    if (k < 0)
+        return false;
+    float x = X(col) + 1, y = Y(row) + 1, w = W(cols) - 2, h = CH - 2, opacity = greyed ? 0.45f : 1;
+    ink_draw_piece(cv, theme, k, x, y, w, h, opacity);
+    if ((state & TBP_LIT) && !greyed)
+        ring(x - 1.5f, y - 1.5f, w + 3, h + 3, 5.5f, 1.4f, theme_accent);
+    theme_words_left(label_names, NULL, x + 8, y, h, w - 26, name, (state & TBP_NONE) ? opacity * 0.55f : opacity);
+    return true;
+}
+
+static bool theme_field(int row, int col, int cols, int look)
+{
+    if (!theme)
+        return false;
+    bool greyed = look & TBP_AREA_GREYED, faded;
+    int k = theme_piece("field", greyed ? "disabled" : NULL, &faded);
+    if (k < 0)
+        return false;
+    float x = X(col - 1) + 2, y = Y(row), w = W(cols + 2) - 4, h = CH;
+    ink_draw_piece(cv, theme, k, x, y, w, h, greyed ? 0.45f : 1);
+    if ((look & TBP_KEYS) && !greyed)
+        ring(x - 1, y - 3, w + 2, h + 6, 6, 1.4f, theme_accent);   /* round the well, as it spills */
+    return true;
+}
+
+static bool theme_tab(int row, int col, int n, const char *name, bool current, bool greyed)
+{
+    if (!theme)
+        return false;
+    bool faded;
+    int k = theme_piece("tab", current ? "on" : NULL, &faded);
+    if (k < 0)
+        return false;
+    float x = X(col) - 6, w = W(n) + 12, opacity = greyed ? 0.45f : 1;
+    ink_draw_piece(cv, theme, k, x, Y(row), w, CH, opacity);
+    theme_words(label_names, current ? "on" : NULL, x, Y(row), w, CH, name, opacity);
+    return true;
+}
+
+static bool theme_bar(float x, float y, float w, int value)
+{
+    if (!theme)
+        return false;
+    bool faded;
+    int track = theme_piece("progress", NULL, &faded), fill = theme_piece("progress-fill", NULL, &faded);
+    if (track < 0 || fill < 0)
+        return false;
+    float pw, ph;
+    ink_piece_size(theme, track, &pw, &ph);
+    float top = y + 3 - ph / 2;           /* centred on the built-in bar's middle */
+    ink_draw_piece(cv, theme, track, x, top, w, ph, 1);
+    if (value > 0) {
+        float fw = ink_piece_whole_tiles(theme, fill, w * (value > 100 ? 100 : value) / 100.0f);
+        if (fw > 0)
+            ink_draw_piece(cv, theme, fill, x, top, fw, ph, 1);
+    }
+    return true;
+}
+
+static bool theme_row(float x, float y, float w, int look)
+{
+    if (!theme || (look != TBP_ROW_CHOSEN && look != TBP_ROW_CHOSEN_AWAY && look != TBP_ROW_GREY_CHOSEN))
+        return false;
+    bool faded;
+    int k = theme_piece("highlight", look == TBP_ROW_CHOSEN ? NULL : "back", &faded);
+    if (k < 0)
+        return false;
+    float opacity = look == TBP_ROW_CHOSEN ? 1 : ink_find_piece(theme, "highlight", "back", cv->scale) >= 0 ? 1 : 0.5f;
+    ink_draw_piece(cv, theme, k, x, y, w, CH, opacity);
+    return true;
+}
+
 /* Buttons (designs.html, Alerts): rounded, dark grey; the default in
  * blue with a ring round it; the one with the keys with a white edge.
  * From the controls theme when there is one. */
@@ -676,6 +848,9 @@ static int choice(int row, int col, int cols, bool radio, bool on, const char *n
 {
     if (cols <= 0)
         return 0;
+    int taken;
+    if (theme_choice(row, col, cols, radio, on, name, state, &taken))
+        return taken;
     bool greyed = state & TBP_GREYED;
     float size = 12, x = X(col) + 0.5f, y = Y(row) + (CH - size) / 2;
     ink_colour fill = greyed ? CONTROL_OFF : on ? BLUE : CONTROL;
@@ -703,6 +878,8 @@ static int choice(int row, int col, int cols, bool radio, bool on, const char *n
  * choice and a chevron. */
 static void popup(int row, int col, int cols, const char *name, int state)
 {
+    if (theme_popup(row, col, cols, name, state))
+        return;
     bool greyed = state & TBP_GREYED;
     float x = X(col) + 1, y = Y(row) + 1, w = W(cols) - 2, h = CH - 2;
     ink_round_rect(cv, x, y, w, h, 5, greyed ? CONTROL_OFF : CONTROL);
@@ -728,6 +905,8 @@ static void popup_item(int row, int left, int width, const char *name, bool tick
 static void list_row(int row, int col, int cols, int look)
 {
     float x = X(col), w = W(cols);
+    if (theme_row(x, Y(row), w, look))
+        return;
     switch (look) {
     case TBP_ROW_CHOSEN:      ink_round_rect(cv, x, Y(row), w, CH, 4, BLUE); break;
     case TBP_ROW_CHOSEN_AWAY: ink_round_rect(cv, x, Y(row), w, CH, 4, AWAY); break;
@@ -853,6 +1032,8 @@ static void text_area(int row, int col, int rows, int cols, int look)
 /* A field: a dark well, its edge blue while it has the keys. */
 static void field_ends(int row, int col, int cols, int look)
 {
+    if (theme_field(row, col, cols, look))
+        return;
     float x = X(col - 1) + 2, y = Y(row), w = W(cols + 2) - 4, h = CH;
     bool keys = (look & TBP_KEYS) && !(look & TBP_AREA_GREYED);
     ink_round_rect(cv, x, y, w, h, 4, keys ? BLUE : EDGE);
@@ -948,6 +1129,7 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .origin = origin,
     .edge_tab = edge_tab,
     .choice = choice,
+    .radio_set = radio_set,
     .popup = popup,
     .popup_item = popup_item,
     .list_row = list_row,
@@ -985,7 +1167,7 @@ static void mix_text(const char *s)
 }
 
 #define M2(a, b)          (mix((u64)(a)), mix((u64)(b)))
-static void h_clear(void) { mix(1); }
+static void h_clear(void) { mix(1); mix((u64)tbx_theme_generation); }
 static void h_cursor(int r, int c) { mix(2); M2(r, c); }
 static void h_frame(int a, int b, int c, const char *d, const char *e, int f, const char *g)
 {

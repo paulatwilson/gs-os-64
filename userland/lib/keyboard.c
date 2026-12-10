@@ -381,6 +381,8 @@ int gs_key_terminal(u16 key, u32 mods, const u32 *chars, int n, char out[16])
         /* Ctrl and a letter is its control code (Ctrl-C is 3), Ctrl-Space 0. */
         if (key >= 0x04 && key <= 0x1d && !(mods & (GS_MOD_ALT | GS_MOD_SYSTEM)))
             out[len++] = (char)(key - 0x04 + 1);
+        else if (key == 0x30 && !(mods & (GS_MOD_ALT | GS_MOD_SYSTEM)))
+            out[len++] = 0x1d;           /* Ctrl-] (the shell's history) */
         else if (key == GS_USB_SPACE)
             out[len++] = 0;
         else

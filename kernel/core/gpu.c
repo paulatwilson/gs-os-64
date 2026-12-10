@@ -148,14 +148,20 @@ static int holders_of(u32 id)
     return n;
 }
 
-static void drop(u32 ctx, struct picture *pic)
+static i64 drop(u32 ctx, struct picture *pic)
 {
-    if (holders_of(pic->id) > 1)
-        hal_gpu_picture_lend(ctx, pic->id, false);   /* the others keep it */
-    else
-        hal_gpu_picture_drop(ctx, pic->id);
-    share_unpin(pic->share);
+    int bad = -1;
+    if (!hal_gpu_failed()) {
+        if (holders_of(pic->id) > 1) {
+            bad = hal_gpu_picture_lend(ctx, pic->id, false);
+        } else {
+            bad = hal_gpu_picture_drop(ctx, pic->id);
+        }
+    }
+    if (hal_gpu_dma_safe())
+        share_unpin(pic->share);
     *pic = (struct picture){ 0 };
+    return bad ? GS_ERR_IO : GS_OK;
 }
 
 /* ---- The calls ---- */
@@ -255,9 +261,14 @@ static i64 make_picture(struct process *p, int me, u64 info_u)
         return GS_ERR_NO_MEMORY;
     }
     int bad = hal_gpu_picture(ctx, id, &hp);
-    page_free(hp.work, work_pages);
+    /* The attach request lends both the page list and the picture's
+     * backing to the device. Quarantine them if reset is unconfirmed. */
+    bool safe = hal_gpu_dma_safe();
+    if (safe)
+        page_free(hp.work, work_pages);
     if (bad) {
-        share_unpin(g.share);
+        if (safe)
+            share_unpin(g.share);
         return GS_ERR_IO;
     }
     *slot = (struct picture){ id, me, g.share, g.offset, g.width, g.height, g.use, false, g.format };
@@ -342,6 +353,10 @@ i64 gpu_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
     int me = task_current()->id;
 
     lock_take(&gpu_lock);
+    if (hal_gpu_failed() && op != GS_GPU_DROP) {
+        lock_give(&gpu_lock);
+        return GS_ERR_IO;
+    }
     /* Every hal_gpu_* call waits for the card's answer, so the time
      * here is the time the GPU spent on this program's work. */
     u64 t0 = timer_us();
@@ -356,7 +371,7 @@ i64 gpu_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
         break;
     case GS_GPU_DROP: {
         struct picture *pic = find(me, (u32)a1);
-        r = pic ? (drop(context_of(me), pic), GS_OK) : GS_ERR_NOT_FOUND;
+        r = pic ? drop(context_of(me), pic) : GS_ERR_NOT_FOUND;
         break;
     }
     case GS_GPU_UPLOAD:
@@ -381,7 +396,9 @@ i64 gpu_call(struct process *p, u64 op, u64 a1, u64 a2, u64 a3)
 
 void gpu_release_for(int task)
 {
-    if (kind == HAL_GPU_NONE)
+    /* Only this task can open its context. Most exiting tasks never
+     * used the GPU and need no place in the GPU queue. */
+    if (kind == HAL_GPU_NONE || !context_of(task))
         return;
     lock_take(&gpu_lock);
     u32 ctx = context_of(task);
@@ -389,7 +406,8 @@ void gpu_release_for(int task)
         for (int i = 0; i < MAX_PICTURES; i++)
             if (pictures[i].id && pictures[i].task == task)
                 drop(ctx, &pictures[i]);
-        hal_gpu_context(ctx, false);
+        if (!hal_gpu_failed())
+            hal_gpu_context(ctx, false);
         ctx_task[ctx - 1] = 0;
     }
     lock_give(&gpu_lock);
