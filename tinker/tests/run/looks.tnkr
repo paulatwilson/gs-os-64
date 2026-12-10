@@ -1,0 +1,95 @@
+// A look at milestone 3's drawing in one window, at whatever Text Size
+// is set: a scrolling kept layer, sprites turning, a blur, 3D (on the
+// GPU only) and a target to click. The same picture by the GPU
+// (onGpuPaint) and by Ink (onPaint), but for the 3D. No leak loop: it's
+// for looking. Not run by make test-tinker (it waits for the person):
+// try it in GS/OS with open Looks.
+import { newWindowAt, onPaint, onGpuPaint, onFrame, onMouseDown, redraw, run, newLayer, drawLayer,
+         layerKept } from "Toolbox";
+import { Canvas, rect, circle, text, newPath, moveTo, lineTo, close, fillPath, blurred } from "Ink";
+import { newSprite, drawSprite, Corner, Camera, Light, Mesh, newMesh, draw3d, drawMesh } from "Foundry";
+import { floor } from "Maths";
+
+let win = newWindowAt("Looks", 480, 320);
+let ground = newLayer(win, layerKept, true);
+let time = 0.0;
+let clicked = "Click the middle of the white ring.";
+
+let ship = try newSprite(win, 40, 40, (c) => {
+    let hull = newPath();
+    moveTo(hull, 20, 2);
+    lineTo(hull, 36, 36);
+    lineTo(hull, 20, 28);
+    lineTo(hull, 4, 36);
+    close(hull);
+    fillPath(c, hull, 0xFFE0E0F0);
+    circle(c, 20, 18, 5, 0xFF2080C0);
+});
+
+// A pyramid for the 3D: four sides, each facing out (n), and no floor.
+function side(out: Corner[], a: float[], b: float[], n: float[], colour: int): Corner[] {
+    return [...out,
+        { x: a[0], y: a[1], z: a[2], nx: n[0], ny: n[1], nz: n[2], u: 0, v: 0, colour: colour },
+        { x: b[0], y: b[1], z: b[2], nx: n[0], ny: n[1], nz: n[2], u: 0, v: 0, colour: colour },
+        { x: 0, y: 1.5, z: 0, nx: n[0], ny: n[1], nz: n[2], u: 0, v: 0, colour: colour }];
+}
+let p: Corner[] = [];
+p = side(p, [-1.0, 0, 1], [1.0, 0, 1], [0.0, 0.55, 0.83], 0xFFE04040);
+p = side(p, [1.0, 0, 1], [1.0, 0, -1], [0.83, 0.55, 0], 0xFF40E040);
+p = side(p, [1.0, 0, -1], [-1.0, 0, -1], [0.0, 0.55, -0.83], 0xFF4040E0);
+p = side(p, [-1.0, 0, -1], [-1.0, 0, 1], [-0.83, 0.55, 0], 0xFFE0E040);
+let pyramid = newMesh(p, []);
+let light: Light = { sunX: -1, sunY: 2, sunZ: 1, sun: 0xFFFFFFFF, everywhere: 0xFF505050, haze: 0xFF203040,
+                     hazeHalf: 0 };
+
+function tiles(c: Canvas, x: float, y: float, w: float, h: float): error {
+    let tx0 = floor(x / 20);
+    let ty0 = floor(y / 20);
+    for (let ty = ty0; ty * 20 < y + h; ty++) {
+        for (let tx = tx0; tx * 20 < x + w; tx++) {
+            rect(c, tx * 20 - x, ty * 20 - y, 20, 20, (tx + ty) % 2 == 0 ? 0xFF283848 : 0xFF304458);
+        }
+    }
+}
+
+function scene(canvas: Canvas, width: float, height: float, gpu: bool): error {
+    try drawLayer(canvas, ground, 0, 0, width, height, time * 0.02, 0, 1, tiles);
+    try blurred(canvas, 6, 6, (b) => {
+        circle(b, 60, 220, 25, 0xFFF0C040);
+    });
+    drawSprite(canvas, ship, 40, 60, 40, 40, 1, time * 0.09, true);
+    drawSprite(canvas, ship, 100, 60, 40, 40, 1, time * 0.09, false);
+    circle(canvas, 200, 220, 12, 0xFFFFFFFF);                   // the target
+    circle(canvas, 200, 220, 9, 0xFF283848);
+    circle(canvas, 200, 220, 2, 0xFFFFFFFF);
+    if (gpu) {
+        let a = time / 3000;
+        let camera: Camera = { x: 0, y: 2, z: 5, yaw: 0, pitch: -20, fov: 50, near: 0.5, far: 50 };
+        rect(canvas, 280, 40, 180, 160, 0xFF203040);
+        try draw3d(canvas, 280, 40, 180, 160, camera, light, [], (s) => {
+            drawMesh(s, pyramid, 0, 0, 0, a * 57.3, 0, 1.5, none, false);
+        });
+    } else {
+        rect(canvas, 280, 40, 180, 160, 0xFF203040);
+        text(canvas, 300, 124, "3D: GPU only", "Ada.64", 14, 0xFFFFFFFF);
+    }
+    rect(canvas, 0, height - 50, width, 50, 0xE0101010);
+    text(canvas, 10, height - 30, gpu ? "Drawn by the GPU" : "Drawn by Ink", "Ada.64", 14, 0xFFFFFFFF);
+    text(canvas, 10, height - 10, clicked, "Ada.64", 12, 0xFFC0C0C0);
+}
+
+onPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height, false);
+});
+let onGpu = onGpuPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height, true);
+});
+onFrame(win, (t) => {
+    time = t;
+    redraw(win);
+});
+onMouseDown(win, (x, y) => {
+    clicked = `Clicked at ${x}, ${y}: the ring's middle is 200, 220.`;
+});
+
+run();
