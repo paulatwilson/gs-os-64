@@ -763,6 +763,8 @@ try draw3d(canvas, 0, 0, width, height, camera, light, [lamp], (scene) => {
 - Tested: `make test-tinker`, with `tinker/tests/run/scene3d.tnkr` (built, not run: it waits for the person). In QEMU with virgl (the cloud), built inside GS/OS: two cubes turning over a lit ground, one coloured face by face, one with an 8 by 8 checkerboard sprite laid on it sharp, the camera going round, words over the 3D after (`Claude outputs/Tinker 3D by the GPU.png`); its leak loop (1,000 meshes a frame from new lists, drawn under the ground and dropped, 300,000 in all, counted on screen) finished. Tested by Paul on the Mac (10 Dec 2026, `tools/tests/3d-test.sh`), with the loop's meshes ten triangles each: it ran through steady at 41.5 MB; with `leak` (dropping a mesh taken out) it stopped with `out of memory`.
 - *Not tested:* the new stops on screen; lamps' light seen clearly; Text Size 1.25 or 1.5 in 3D; two windows in 3D.
 
+**Checks (10 Dec 2026).** `tools/tests/checks-test.sh SIZE GPU` sets Text Size and "Draw with the GPU" on the disk and adds two programs. `Looks` (`tinker/tests/run/looks.tnkr`) shows a scrolling kept layer, sprites turning sharp and smooth, a blur, 3D on the GPU and a ring to click that says where. `Stops` (`stops.tnkr`) has a button for each of milestone 3's stops. Seen in the cloud: `Looks` at Text Size 1.5 on the GPU, the blur drawn on the GPU's canvas (`Claude outputs/Tinker looks at Text Size 1.5 on the GPU.png`). Paul ran both on the Mac (10 Dec 2026): all worked. Test programs on the disk now have plain names (`Layers`, not `Layers.tnkr`): `tinker` goes by the file's type (TNKR), never its name.
+
 ## Still to ask Paul
 
 
