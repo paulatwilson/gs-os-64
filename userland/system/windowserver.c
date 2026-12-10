@@ -4364,11 +4364,27 @@ static int pointer_window(void)
     return i;
 }
 
+static int point_task = -1;
+static u32 point_number;
+
 static void update_hover(void)
 {
     if (captured >= 0)
         return;                      /* a press held (the pill being dragged): as it is */
     int i = pointer_window(), strip = -1;
+    /* Where the pointer is, to the window it's over, so a button can
+     * light up under it (WS_POINTER); the one it left hears that too. */
+    {
+        int pt = i >= 0 ? windows[i].task : -1;
+        u32 pn = i >= 0 ? windows[i].number : 0;
+        if (pt != point_task || pn != point_number)
+            tell_again(point_task, point_number, WS_POINTER, 1);
+        point_task = pt;
+        point_number = pn;
+        if (i >= 0)
+            tell(&windows[i], WS_POINTER, 0, (i32)at_x - inside_x(&windows[i]),
+                 (i32)at_y - inside_y(&windows[i]), NULL, 0);
+    }
     i32 px = 0, py = 0;
     if (i >= 0) {
         const struct window *w = &windows[i];

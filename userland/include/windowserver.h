@@ -585,6 +585,8 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
                                           an info bar split by WS_INFO_PART shows its parts as a
                                           path, "Main Drive ▸ Users", each one clickable */
 #define WS_INFO_PART   "\x1f"
+#define WS_POINTER     24              /* the pointer is over the inside at x, y (code 0), or has left it
+                                          (code 1): for controls that light up under it */
 #define WS_LOOK_CHANGED 23             /* Appearance's settings were saved: read the controls theme
                                           again and redraw (theme-format-spec.md) */
 #define WS_FULL_SCREEN 21              /* it went full-screen (code 1) or back (code 0) */

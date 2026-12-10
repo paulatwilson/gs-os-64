@@ -17,6 +17,10 @@
 
 #define MAX_BUTTONS 4
 
+static int alert_held = -1;        /* a button held down with the pointer, or -1 */
+static bool alert_held_over;
+static u64 alert_held_at;
+
 static struct {
     bool up;
     int kind;
@@ -126,7 +130,10 @@ void tba_paint(void)
     alert.button_row = row;
     for (int i = 0; i < alert.count; i++) {
         /* As in dialogs: the default is the last. */
-        int state = (i == alert.current ? TBP_LIT : 0) | (i == alert.count - 1 ? TBP_DEFAULT : 0);
+        int state = (i == alert.current ? TBP_LIT : 0) | (i == alert.count - 1 ? TBP_DEFAULT : 0) |
+                    (i == alert_held && alert_held_over ? TBP_PRESSED : 0) |
+                    (tbx_pointer.on && tbx_pointer.alert &&
+                     tba_click(tbx_pointer.y / TBX_CELL_H, tbx_pointer.x / TBX_CELL_W) == i ? TBP_HOVER : 0);
         alert.button_x[i] = x;
         x += tbp->button(row, x, button_width(i), alert.names[i], state);
         x += 2;
@@ -195,6 +202,7 @@ int tb_alert(int kind, const char *message, const char *buttons)
     print("\a");                     /* the beep, a nod to the Apple II */
 
     int result = -1;
+    alert_held = -1;
     tbe_modal_start();
     for (;;) {
         tbx_paint_and_send();
@@ -206,13 +214,38 @@ int tb_alert(int kind, const char *message, const char *buttons)
             break;                   /* its close box: as Esc */
         if (in.kind == TBX_CLICK && in.window == NULL) {
             int b = tba_click(in.row, in.col);
-            if (b >= 0) {
-                result = b;
-                break;
+            if (b >= 0) {                /* lit while held; chosen when let go over it */
+                alert_held = b;
+                alert_held_over = true;
+                alert_held_at = gs_uptime();
+                tbx_invalidate();
+                continue;
             }
             if (!tbk_press(&alert, alert.message, alert.lines, alert.line_count, in.x, in.y, in.mods))
                 tbk_clear();                 /* its words can be picked and copied (pick.c) */
             tbx_invalidate();
+            continue;
+        }
+        if ((in.kind == TBX_MOVED || in.kind == TBX_LET_GO) && alert_held >= 0) {
+            bool over = tba_click(in.y / TBX_CELL_H, in.x / TBX_CELL_W) == alert_held;
+            if (in.kind == TBX_LET_GO) {
+                int b = alert_held;
+                u64 shown = gs_uptime() - alert_held_at;
+                if (over && shown < 90) {    /* a quick click: seen pressed a moment */
+                    tbx_invalidate();
+                    tbx_paint_and_send();
+                    gs_sleep(90 - shown);
+                }
+                alert_held = -1;
+                tbx_invalidate();
+                if (over) {
+                    result = b;
+                    break;
+                }
+            } else if (over != alert_held_over) {
+                alert_held_over = over;
+                tbx_invalidate();
+            }
             continue;
         }
         if ((in.kind == TBX_MOVED || in.kind == TBX_LET_GO) && tbk_held()) {

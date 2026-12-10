@@ -5,16 +5,18 @@
        @media (prefers-color-scheme: light). -->
   <style>
     :root {
-      --window: #1C1E25;
+      --window: #2C2C38;
       --key-edge: #0A0B0E;
-      --key: #2B2F39;
-      --key-down: #474D5C;
+      --key: #454B5E;
+      --key-hover: #4F566A;
+      --key-down: #5E6680;
       --well: #0D0E12;
       --well-edge: #050608;
       --thumb-off: #4A4F5C;
       --text: #E6E8EC;
       --text-on-accent: #14161A;
       --sheen: #FFFFFF;
+      --key-line: #FFFFFF;
     }
   </style>
   <rect width="240" height="200" fill="var(--window)"/>
@@ -24,13 +26,19 @@
        18 by 12, words 12. -->
 
   <!-- Buttons: flat keys (Paul, 10 Dec 2026). The face fills the box, so
-       words centre on it. Pressed, the key brightens. The default is
-       the accent. -->
+       words centre on it. Under the pointer the key lightens a touch, and
+       pressed it lightens more. The default is the accent. -->
   <svg data-piece="button" x="8" y="8" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
     <rect width="48" height="14" rx="4" fill="var(--key)"/>
+    <rect x="0.25" y="0.25" width="47.5" height="13.5" rx="3.75" fill="none" stroke="var(--key-line)" stroke-opacity="0.09" stroke-width="0.5"/>
   </svg>
   <svg data-piece="button" data-state="pressed" x="64" y="8" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
     <rect width="48" height="14" rx="4" fill="var(--key-down)"/>
+    <rect x="0.25" y="0.25" width="47.5" height="13.5" rx="3.75" fill="none" stroke="var(--key-line)" stroke-opacity="0.09" stroke-width="0.5"/>
+  </svg>
+  <svg data-piece="button" data-state="hover" x="8" y="26" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
+    <rect width="48" height="14" rx="4" fill="var(--key-hover)"/>
+    <rect x="0.25" y="0.25" width="47.5" height="13.5" rx="3.75" fill="none" stroke="var(--key-line)" stroke-opacity="0.09" stroke-width="0.5"/>
   </svg>
   <svg data-piece="default-button" x="120" y="8" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
     <rect width="48" height="14" rx="4" fill="var(--accent)"/>
@@ -38,6 +46,10 @@
   <svg data-piece="default-button" data-state="pressed" x="176" y="8" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
     <rect width="48" height="14" rx="4" fill="var(--accent)"/>
     <rect width="48" height="14" rx="4" fill="var(--sheen)" fill-opacity="0.28"/>
+  </svg>
+  <svg data-piece="default-button" data-state="hover" x="120" y="26" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
+    <rect width="48" height="14" rx="4" fill="var(--accent)"/>
+    <rect width="48" height="14" rx="4" fill="var(--sheen)" fill-opacity="0.13"/>
   </svg>
 
   <!-- Tick box as a switch: a sunken well, the thumb left and grey when
@@ -92,10 +104,12 @@
   <svg data-piece="popup" x="8" y="80" width="64" height="14" overflow="visible" data-edges="5 5 16 5">
     <rect width="64" height="14" rx="4" fill="var(--key)"/>
     <path d="M51.5 5.25h7l-3.5 4z" fill="var(--accent)"/>
+    <rect x="0.25" y="0.25" width="63.5" height="13.5" rx="3.75" fill="none" stroke="var(--key-line)" stroke-opacity="0.09" stroke-width="0.5"/>
   </svg>
   <svg data-piece="popup" data-state="pressed" x="8" y="96" width="64" height="14" overflow="visible" data-edges="5 5 16 5">
     <rect width="64" height="14" rx="4" fill="var(--key-down)"/>
     <path d="M51.5 5.25h7l-3.5 4z" fill="var(--accent)"/>
+    <rect x="0.25" y="0.25" width="63.5" height="13.5" rx="3.75" fill="none" stroke="var(--key-line)" stroke-opacity="0.09" stroke-width="0.5"/>
   </svg>
 
   <!-- Tabs: the chosen one is a key, raised out of the well. -->

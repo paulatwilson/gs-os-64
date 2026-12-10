@@ -27,10 +27,11 @@
 #include "gsterm.h"
 #include <stdio.h>
 
-#define WIDTH 52               /* the window's content */
+#define WIDTH 60               /* the window's content */
 #define LIST_ROWS 13           /* the heading and 12 rows */
 
 static struct gs_task_info tasks[32];
+static u64 swapped_bytes[32];
 static int count;
 /* The Tasks tab's rows: row 0 is the kernel (its own tasks, and the
  * memory no program holds), then each program: rows[i] is its index in
@@ -60,7 +61,7 @@ static int switch_to;        /* a console to bring to the front, or 0 */
 /* The window and its controls */
 static tb_window *win;
 static tb_control *tabs, *task_list, *shell_list;
-#define ACTIVITY 7
+#define ACTIVITY 8
 static tb_control *cpu_bar, *gpu_bar, *gpu_none, *memory_bar, *disk_bar;
 static tb_control *activity[ACTIVITY], *activity_names[ACTIVITY];   /* the Activity tab */
 
@@ -77,7 +78,11 @@ static void size_text(u64 bytes, char *out, int size)
 
 static void refresh_data(void)
 {
-    count = gs_tasks(tasks, 32);
+    count = gs_tasks_with_swap(tasks, 32, swapped_bytes);
+
+    bool has_task_swap = count >= 0;
+    if (count == GS_ERR_BAD_CALL)
+        count = gs_tasks(tasks, 32);
     if (count < 0)
         count = 0;
 
@@ -158,7 +163,7 @@ static void refresh_data(void)
     u64 used = si.memory_total - si.memory_free;
     size_text(used > program_memory ? used - program_memory : 0, mem, sizeof(mem));
     tb_list_set_count(task_list, row_count);
-    snprintf(row, sizeof(row), "Kernel|Running|%4lu%%|%8s|     -", kernel_cpu, mem);
+    snprintf(row, sizeof(row), "Kernel|Running|%4lu%%|%8s|       -|     -", kernel_cpu, mem);
     tb_list_set_row(task_list, 0, row);
     tb_list_set_colour(task_list, 0, 0, TB_BLUE);
     tb_list_set_colour(task_list, 0, 1, TB_GREEN);
@@ -166,12 +171,16 @@ static void refresh_data(void)
         struct gs_task_info *t = &tasks[rows[r]];
         int slot = t->id % 64;
         size_text(t->memory, mem, sizeof(mem));
+        char swapped[16] = "-";
+        if (has_task_swap)
+            size_text(swapped_bytes[rows[r]], swapped, sizeof(swapped));
         char gpu[8];
         if (has_gpu)
             snprintf(gpu, sizeof(gpu), "%4lu%%", gpu_used[slot]);
         else
             strlcpy(gpu, "    -", sizeof(gpu));
-        snprintf(row, sizeof(row), "%s|%s|%4lu%%|%8s| %s", t->name, t->state, cpu_used[slot], mem, gpu);
+        snprintf(row, sizeof(row), "%s|%s|%4lu%%|%8s|%8s| %s",
+                 t->name, t->state, cpu_used[slot], mem, swapped, gpu);
         tb_list_set_row(task_list, r, row);
         tb_list_set_colour(task_list, r, 0, TB_DEFAULT);
         int c = strcmp(t->state, "Active") == 0 ? TB_GREEN
@@ -200,10 +209,22 @@ static void refresh_data(void)
     tb_set_text(activity[4], b);
     snprintf(b, sizeof(b), "%lu MB of %lu MB", v.free_bytes >> 20, v.total_bytes >> 20);
     tb_set_text(activity[5], b);
+    struct gs_swap_info swap;
+    if (gs_swap_info(&swap) != GS_OK) {
+        tb_set_text(activity[6], "Unavailable");
+    } else if (!swap.total_bytes) {
+        tb_set_text(activity[6], "Disabled");
+    } else {
+        char used_swap[16], total_swap[16];
+        size_text(swap.used_bytes, used_swap, sizeof(used_swap));
+        size_text(swap.total_bytes, total_swap, sizeof(total_swap));
+        snprintf(b, sizeof(b), "%s of %s used", used_swap, total_swap);
+        tb_set_text(activity[6], b);
+    }
     u64 up = si.ticks / 100;
     snprintf(b, sizeof(b), "%luh %02lum %02lus, %u tasks", up / 3600, (up / 60) % 60, up % 60,
              si.task_count);
-    tb_set_text(activity[6], b);
+    tb_set_text(activity[7], b);
 }
 
 static bool windowed;          /* Task Manager, in a desktop window */
@@ -214,14 +235,14 @@ static void build_window(void)
                      tb_new_window("GS/OS 64 Tasks", LIST_ROWS, WIDTH, TB_WINDOW_FLOATING | TB_WINDOW_CLOSE);
     tabs = tb_new_tabs(win, TB_TITLE_BAR, 0, "Tasks|Shells|Activity");
 
-    static const int task_widths[] = { 15, 11, 6, 9, 0 };
-    task_list = tb_new_list(win, 0, 0, LIST_ROWS, WIDTH, "Task|State|  CPU|  Memory|  GPU", task_widths);
+    static const int task_widths[] = { 15, 11, 6, 9, 9, 0 };
+    task_list = tb_new_list(win, 0, 0, LIST_ROWS, WIDTH, "Task|State|  CPU|  Memory|    Swap|  GPU", task_widths);
     static const int shell_widths[] = { 11, 21, 0 };
     shell_list = tb_new_list(win, 0, 0, LIST_ROWS, WIDTH, "Shell|Running|", shell_widths);
 
     static const char *const labels[ACTIVITY] = { "CPU", "GPU", "Memory", "Disk",
-                                                  "Memory free:", "Disk free:", "Up for:" };
-    static const int label_rows[ACTIVITY] = { 0, 1, 2, 3, 5, 6, 7 };
+                                                  "Memory free:", "Disk free:", "Swap:", "Up for:" };
+    static const int label_rows[ACTIVITY] = { 0, 1, 2, 3, 5, 6, 7, 8 };
     for (int i = 0; i < ACTIVITY; i++) {
         activity_names[i] = tb_new_label(win, label_rows[i], 1, 13, labels[i]);
         if (i >= 4)

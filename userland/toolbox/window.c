@@ -1094,8 +1094,43 @@ static void text_cell(const tb_control *c, int x, int y, int *r, int *k)
     *k = cell_of(x - c->ox, TBX_CELL_W) - c->at_column;
 }
 
+/* A button pressed with the pointer: lit while held over it, and pressed
+ * when let go there; let go anywhere else, nothing happens (Paul, 10 Dec
+ * 2026, as on a Mac). Keys still press at once. */
+static bool on_control(const tb_control *c, int row, int col, int x, int y);
+static int press(tb_control *c, tb_event *e);
+static tb_control *held_button;
+static bool held_over;
+
+static u64 held_at;                     /* when it was pressed (gs_uptime) */
+
+bool tbw_button_held(const tb_control *c)
+{
+    return c && c == held_button && held_over;
+}
+
+bool tbw_button_hover(const tb_control *c)
+{
+    if (!c || !tbx_pointer.on || tbx_pointer.alert || tbx_pointer.window != c->window || c->disabled)
+        return false;
+    int x = tbx_pointer.x, y = tbx_pointer.y;
+    return on_control(c, y / TBX_CELL_H, x / TBX_CELL_W, x, y);
+}
+
 int tbw_moved(int x, int y, tb_event *e)
 {
+    if (held_button) {
+        if (!alive(held_button)) {
+            held_button = NULL;
+            return 0;
+        }
+        bool over = on_control(held_button, y / TBX_CELL_H, x / TBX_CELL_W, x, y);
+        if (over != held_over) {
+            held_over = over;
+            tbx_invalidate();
+        }
+        return 1;
+    }
     if (hold.text) {                        /* selecting text: the selection follows */
         tb_control *c = hold.text;
         if (!alive(c) || c->hidden || c->kind != TBC_TEXT) {
@@ -1162,6 +1197,23 @@ bool tbw_scroll_tick(void)
 
 int tbw_let_go(tb_event *e)
 {
+    if (held_button) {
+        tb_control *c = held_button;
+        bool over = held_over;
+        /* A quick click: shown pressed a moment before it fires, or
+         * it would never be seen. */
+        u64 shown = gs_uptime() - held_at;
+        if (over && shown < 90) {
+            tbx_invalidate();
+            tbx_paint_and_send();
+            gs_sleep(90 - shown);
+        }
+        held_button = NULL;
+        tbx_invalidate();
+        if (alive(c) && over && !c->hidden && !c->disabled)
+            return press(c, e);
+        return 1;
+    }
     tb_control *l = hold.list;
     bool collapse = hold.collapse && alive(l) && hold.row < l->count;
     hold.list = NULL;
@@ -1230,7 +1282,11 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
     switch (c->kind) {
     case TBC_BUTTON:
         tb_focus(c);
-        return press(c, e);
+        held_button = c;                 /* pressed when let go over it (tbw_let_go) */
+        held_over = true;
+        held_at = gs_uptime();
+        tbx_invalidate();
+        return 1;
     case TBC_CHECK:
         tb_focus(c);
         tb_set_value(c, !c->value);

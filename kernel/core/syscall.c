@@ -30,6 +30,7 @@
 #include "filetype.h"
 #include "lock.h"
 #include "log.h"
+#include "swap.h"
 
 void psci_system_off(void);
 void psci_system_reset(void);
@@ -969,13 +970,16 @@ static i64 sys_get_user(struct process *p, u64 info_u)
 /* Admins see every task; everyone else sees their own programs and the
  * system's (the kernel's tasks, the window server, the Music Store):
  * seeing them isn't stopping them, which gs_stop still checks. */
-static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
+static i64 sys_tasks(struct process *p, u64 info_u, u64 max, u64 swap_u)
 {
     struct task list[MAX_TASKS];
     struct gs_task_info items[MAX_TASKS];
+    u64 swapped[MAX_TASKS];
     if (max > MAX_TASKS)
         max = MAX_TASKS;
     if (!user_range_ok(p, info_u, max * sizeof(struct gs_task_info), true))
+        return GS_ERR_BAD_ADDRESS;
+    if (swap_u && !user_range_ok(p, swap_u, max * sizeof(swapped[0]), true))
         return GS_ERR_BAD_ADDRESS;
     /* Keep the process records alive while taking the snapshot. Copying
      * it to the caller can fault on a lazy or swapped buffer. */
@@ -1002,17 +1006,42 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max)
         t.ticks = list[i].ticks;
         t.is_program = tp != NULL;
         t.console = tp ? tp->console : 0;
+        u64 pages = tp ? mmu_swapped_pages(tp->space) : 0;
         if (tp) {
             memcpy(t.app, tp->app_id, sizeof(t.app));
-            t.memory = (tp->base_pages + tp->block_pages - mmu_swapped_pages(tp->space)) * PAGE_SIZE;
+            t.memory = (tp->base_pages + tp->block_pages - pages) * PAGE_SIZE;
             t.gpu_us = tp->gpu_us;
         }
+        swapped[shown] = pages * PAGE_SIZE;
         items[shown++] = t;
     }
     irq_restore(irq);
     if (shown && copy_to_user(p, info_u, items, (u64)shown * sizeof(items[0])))
         return GS_ERR_BAD_ADDRESS;
+    if (shown && swap_u && copy_to_user(p, swap_u, swapped, (u64)shown * sizeof(swapped[0])))
+        return GS_ERR_BAD_ADDRESS;
     return shown;
+}
+
+static i64 sys_swap_area(struct process *p, u64 mib)
+{
+    if (mib && !is_admin(p))
+        return GS_ERR_DENIED;
+    if (!files_mounted())
+        return GS_ERR_NOT_FOUND;
+
+    const u64 blocks_per_mib = (1UL << 20) / GSFS_BLOCK_SIZE;
+    struct gsfs *fs = files_lock();
+    int err = GS_OK;
+    if (mib && !fs->sb.swap_blocks) {
+        if (mib > fs->sb.total_blocks / blocks_per_mib)
+            err = GS_ERR_NO_SPACE;
+        else
+            err = gsfs_swap_area(fs, mib * blocks_per_mib);
+    }
+    i64 configured = fs->sb.swap_blocks / blocks_per_mib;
+    files_unlock();
+    return err ? err : configured;
 }
 
 static i64 sys_volume(struct process *p, u64 info_u)
@@ -1286,7 +1315,15 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_SLEEP:       task_sleep(a0); r = GS_OK; break;
     case GS_CALL_TIME:        r = (i64)hal_rtc_seconds(); break;
     case GS_CALL_UPTIME:      r = (i64)timer_ms(); break;
-    case GS_CALL_TASKS:       r = sys_tasks(p, a0, a1); break;
+    case GS_CALL_TASKS:       r = sys_tasks(p, a0, a1, 0); break;
+    case GS_CALL_TASKS_SWAP:  r = sys_tasks(p, a0, a1, a2); break;
+    case GS_CALL_SWAP_INFO: {
+        struct gs_swap_info info;
+        swap_info(&info);
+        r = copy_to_user(p, a0, &info, sizeof(info));
+        break;
+    }
+    case GS_CALL_SWAP_AREA:   r = sys_swap_area(p, a0); break;
     case GS_CALL_VOLUME:      r = sys_volume(p, a0); break;
     case GS_CALL_DEFRAG_FILE: r = sys_defrag_file(p, a0); break;
     case GS_CALL_COMPACT:     r = sys_compact(p, a0); break;

@@ -47,10 +47,10 @@
 #define PANEL_COL    (SIDEBAR_COLS + 4)
 #define PANEL_COLS   46
 
-enum { PANEL_APPEARANCE, PANEL_DESKTOP, PANEL_DISPLAY, PANEL_GRAPHICS, PANEL_STARTUP, PANEL_FILES,
+enum { PANEL_APPEARANCE, PANEL_DESKTOP, PANEL_DISPLAY, PANEL_GRAPHICS, PANEL_STORAGE, PANEL_STARTUP, PANEL_FILES,
        PANEL_APPS, PANELS };
 static const char *const panel_names[PANELS] = { "Appearance", "Desktop", "Display", "Graphics",
-                                                 "Startup", "File Colours", "Apps" };
+                                                 "Storage", "Startup", "File Colours", "Apps" };
 #define WINDOW_ROWS 17
 
 static gs_settings *cfg;
@@ -70,6 +70,7 @@ static tb_control *colour_radio, *preview, *picture_popup, *theme_popup, *light_
 static tb_control *mode_radio;
 static tb_control *backdrop_popup, *saver_popup, *after_popup, *try_button;
 static tb_control *gpu_check, *times_check;
+static tb_control *swap_status, *swap_size, *swap_enable;
 static tb_control *size_radio, *text_radio, *pointer_radio;
 static tb_control *types_list, *type_colour_radio, *defaults_button;
 static tb_control *apps_list, *apps_status, *runs_list, *remove_button, *open_button, *owner_button;
@@ -332,6 +333,66 @@ static bool save_screen_size(int pick)
                      "screensize", (char *)screen_sizes[pick], NULL };
     int id = gs_spawn(path, 5, args);
     return id >= 0 && gs_wait(id) == 0;
+}
+
+static const char *const swap_sizes[] = { "16", "32", "64", "96" };
+
+static void update_swap(void)
+{
+    i64 configured = gs_swap_area(0);
+    struct gs_swap_info active;
+    char text[64];
+    if (configured < 0 || gs_swap_info(&active) != GS_OK) {
+        strlcpy(text, "Swap is unavailable.", sizeof(text));
+        configured = -1;
+    } else if (active.total_bytes) {
+        snprintf(text, sizeof(text), "%lu MiB enabled.", active.total_bytes >> 20);
+    } else if (configured) {
+        snprintf(text, sizeof(text), "%ld MiB reserved. Restart to enable.", configured);
+    } else {
+        strlcpy(text, "Swap is disabled.", sizeof(text));
+    }
+    tb_set_text(swap_status, text);
+    tb_enable(swap_size, configured == 0);
+    tb_enable(swap_enable, configured == 0);
+}
+
+static void build_storage(void)
+{
+    int p = PANEL_STORAGE;
+    label(p, 1, "Swap on the main drive", TB_DEFAULT);
+    swap_status = label(p, 3, "", TB_DEFAULT);
+    label(p, 5, "Reserved space", TB_DEFAULT);
+    swap_size = add(p, tb_new_popup(win, 5, PANEL_COL + 17, 0, "16 MiB|32 MiB|64 MiB|96 MiB"));
+    tb_set_value(swap_size, 2);
+    swap_enable = add(p, tb_new_button(win, 7, PANEL_COL, "Enable Swap", 0));
+    label(p, 9, "Requires an administrator and a restart.", TB_GREY);
+    panel_first[p] = swap_size;
+}
+
+static void enable_swap(void)
+{
+    int pick = tb_get_value(swap_size);
+    if (pick < 0 || (usize)pick >= sizeof(swap_sizes) / sizeof(swap_sizes[0]))
+        return;
+    struct gs_volume_info vol;
+    int err = gs_volume(&vol);
+    if (!err) {
+        char addo[400], command[400], reason[96];
+        snprintf(addo, sizeof(addo), "/%s/System/Commands/addo", vol.name);
+        snprintf(command, sizeof(command), "/%s/System/Commands/swaparea", vol.name);
+        snprintf(reason, sizeof(reason), "System Settings wants to reserve %s MiB for swap.", swap_sizes[pick]);
+        char *args[] = { "addo", "--reason", reason, command, (char *)swap_sizes[pick], NULL };
+        err = gs_run(addo, 5, args);
+    }
+    update_swap();
+    if (err == -GS_ERR_NO_SPACE) {
+        tb_alert(TB_STOP, "There isn't enough contiguous space for that swap area.", "OK");
+    } else if (err && err != -GS_ERR_EXISTS) {
+        tb_alert(TB_NOTE, "Swap wasn't enabled.", "OK");
+    } else {
+        tb_alert(TB_NOTE, "Swap space is reserved. Restart to enable it.", "OK");
+    }
 }
 
 static void build_graphics(void)
@@ -644,13 +705,16 @@ static void show_panel(int panel)
         return;
     shown = panel;
     tb_set_info(win, panel == PANEL_APPS ? "Apps: who may run each one, for everyone."
-                                         : "Your own settings: other people have theirs.");
+                     : panel == PANEL_STORAGE ? "Storage settings for this computer."
+                     : "Your own settings: other people have theirs.");
     for (int p = 0; p < PANELS; p++)
         for (int i = 0; i < panel_count[p]; i++)
             tb_show_control(panel_controls[p][i], p == panel);
     update();
     if (panel == PANEL_APPS)
         show_app();             /* tb_show_control showed the run list too */
+    if (panel == PANEL_STORAGE)
+        update_swap();
 }
 
 /* ---- Saving ---- */
@@ -716,6 +780,12 @@ static bool ask_save(void)
 static void changed(tb_control *c)
 {
     if (apps_changed(c))
+        return;
+    if (c == swap_enable) {
+        enable_swap();
+        return;
+    }
+    if (c == swap_size)
         return;
     if (c == colour_radio) {
         gs_settings_set_colour(cfg, GS_SET_COLOUR, tb_get_value(c));
@@ -851,6 +921,7 @@ int main(void)
     build_desktop();
     build_display();
     build_graphics();
+    build_storage();
     build_startup(strcmp(mode, "desktop") == 0);
     build_file_colours();
     build_apps();

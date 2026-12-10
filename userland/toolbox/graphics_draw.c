@@ -594,7 +594,7 @@ static bool theme_button(float x, float y, float w, float h, const char *name, i
     if (!theme)
         return false;
     bool greyed = state & TBP_GREYED, deflt = (state & TBP_DEFAULT) && !greyed, faded;
-    const char *st = greyed ? "disabled" : NULL;
+    const char *st = greyed ? "disabled" : (state & TBP_PRESSED) ? "pressed" : (state & TBP_HOVER) ? "hover" : NULL;
     int k = theme_piece(deflt ? "default-button" : "button", st, &faded);
     if (k < 0)
         return false;
@@ -623,6 +623,10 @@ static void button_at(float x, float y, float w, float h, const char *name, int 
         return;
     bool greyed = state & TBP_GREYED, deflt = (state & TBP_DEFAULT) && !greyed;
     ink_round_rect(cv, x, y, w, h, 5, greyed ? CONTROL_OFF : deflt ? accent : CONTROL);
+    if ((state & TBP_PRESSED) && !greyed)
+        ink_round_rect(cv, x, y, w, h, 5, 0x40ffffffu);        /* held down: lighter */
+    else if ((state & TBP_HOVER) && !greyed)
+        ink_round_rect(cv, x, y, w, h, 5, 0x1cffffffu);        /* under the pointer: a touch lighter */
     if (deflt)
         ring(x - 3.5f, y - 3.5f, w + 7, h + 7, 8, 1.6f, accent);
     if ((state & TBP_LIT) && !greyed)

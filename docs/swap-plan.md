@@ -26,7 +26,7 @@ Work in the main tree for AArch64 on QEMU virt. Use `kernel/` and `common/` for 
 
 ## 2. Reserve a swap area
 
-Add `swap_start` and `swap_blocks` to the GSFS superblock. Follow `gsfs_crash_area()` in `common/gsfs.c` and the crash area command in `tools/mkvol.c`. Only mkvol reserves the blocks. The kernel uses a bitmap of free slots, one 4 KB GSFS block per page. Check that older volumes mount and run with swap disabled, and that the allocator leaves the reserved blocks alone.
+Add `swap_start` and `swap_blocks` to the GSFS superblock. Follow `gsfs_crash_area()` in `common/gsfs.c` and the crash area command in `tools/mkvol.c`. The initial reservation tool is mkvol. The kernel uses a bitmap of free slots, one 4 KB GSFS block per page. Check that older volumes mount and run with swap disabled, and that the allocator leaves the reserved blocks alone.
 
 ### Stage 2 results
 
@@ -99,3 +99,14 @@ Evict ordinary counted heap pages and program data and stack pages. Exclude lent
 - Idle eviction uses the same page eligibility, Access Flag second chance and interrupt-driven I/O as pressure reclaim. The worker writes at most one idle page per pass, paces idle work with a 20 ms sleep and leaves at least a quarter of the swap area available to other eviction paths. Pressure reclaim can interrupt the sleep, and tuck hints take priority over idle eviction.
 - In QEMU, a visible app with a 2 MiB test buffer had zero swapped pages after 26 seconds and 230 after 36 seconds. At 100 IOPS it had 235 swapped pages after 36 seconds. In both runs, an app waking every 50 ms had zero swapped pages. Both apps verified their data and released every slot they owned on exit. The no-swap control kept both apps resident and passed the data checks. The kernel build and `make test-btree` passed.
 - On a 1 MiB swap area, idle eviction stopped with 64 of 256 slots free. The pressure regression with the switcher interaction capped at 1,500 IOPS also passed, including the data checks, audio capture and workload slot reclamation.
+
+## 8. Task Manager swap figures
+
+- Tasks shows resident memory and swapped bytes separately for each visible task. Activity shows used and total swap, or Disabled when the volume has no swap area. The existing task and system calls keep their original layouts.
+- In QEMU, a sleeping app showed 1.0 MB swapped and Activity reported 1.2 MB of 96.0 MB used at the next refresh. The no-swap control showed zero usage and Disabled. The new Task Manager also ran on the previous kernel and showed swap as Unavailable.
+
+## 9. Enable swap from System Settings
+
+- In System Settings, select Storage, choose 16, 32, 64 or 96 MiB, then choose Enable Swap. The administrator prompt authorises a one-time reservation on the main drive. Swap starts on the next boot. The panel shows whether swap is disabled, reserved or enabled. An existing area keeps its size.
+- Reservation holds the filesystem lock while updating the allocation bitmap and volume header through the interrupt-driven disk path. The bitmap is written before the header. An interrupted reservation can leave blocks allocated without a recorded area.
+- In QEMU, a direct request without admin on was rejected, as was a request larger than the disk. The Storage panel prompted for the administrator password and reserved 64 MiB. The production kernel enabled all 16,384 slots on the next boot, and the allocation bitmap covered the whole area. The offline mkvol path and `make test-btree` passed.

@@ -1,5 +1,6 @@
 #include "swap.h"
 #include "arch.h"
+#include "gs_api.h"
 #include "gsfs.h"
 #include "hal.h"
 #include "kernel.h"
@@ -32,6 +33,14 @@ static struct page_owner *owners;
 static u64 ram_start, ram_pages, clock_hand, idle_hand;
 static int reclaimer;
 static u64 wanted_free, reclaim_epoch;
+
+void swap_info(struct gs_swap_info *info)
+{
+    u64 irq = irq_save();
+    info->total_bytes = slot_count * PAGE_SIZE;
+    info->used_bytes = (slot_count - slots_free) * PAGE_SIZE;
+    irq_restore(irq);
+}
 
 #define EARLY_PAGES 64
 #define EARLY_DELAY_MS 500

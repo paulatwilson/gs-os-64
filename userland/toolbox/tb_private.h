@@ -38,6 +38,8 @@ void tbx_size(int *rows, int *columns);
 #define TBP_NONE     8               /* a pop-up with no choices */
 /* Rows of a list. */
 #define TBP_LINK_BADGE 0x100
+#define TBP_PRESSED  0x200               /* a button held down with the pointer over it */
+#define TBP_HOVER    0x400               /* the pointer over a button */
 enum { TBP_ROW_HEADING, TBP_ROW_PLAIN, TBP_ROW_CHOSEN, TBP_ROW_CHOSEN_AWAY,
        TBP_ROW_GREY, TBP_ROW_GREY_CHOSEN,
        TBP_ROW_TARGET };                /* graphics: a drag would drop on it */
@@ -631,6 +633,14 @@ void tbw_cancel_click(void);
 void tbw_press_at(int x, int y, int mods);
 int  tbw_moved(int x, int y, tb_event *e);
 int  tbw_let_go(tb_event *e);
+/* Whether a button is held down with the pointer over it: it fires when
+ * let go there, as on a Mac (Paul, 10 Dec 2026). */
+bool tbw_button_held(const tb_control *c);
+/* Where the pointer is (graphics.c, from WS_POINTER), in a window's own
+ * points, and whether a button is under it. */
+struct tbx_pointer { bool on, alert; tb_window *window; int x, y; };
+extern struct tbx_pointer tbx_pointer;
+bool tbw_button_hover(const tb_control *c);
 /* Text selection held past an area's edge (window.c): ms until it
  * scrolls on, and scrolling on when that's due (true if it did). */
 u64  tbw_scroll_wait(void);

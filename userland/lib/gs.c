@@ -221,6 +221,21 @@ int gs_tasks(struct gs_task_info *list, int max)
     return (int)call(GS_CALL_TASKS, (u64)list, (u64)max, 0);
 }
 
+int gs_tasks_with_swap(struct gs_task_info *list, int max, u64 *swapped_bytes)
+{
+    return (int)call(GS_CALL_TASKS_SWAP, (u64)list, (u64)max, (u64)swapped_bytes);
+}
+
+int gs_swap_info(struct gs_swap_info *info)
+{
+    return (int)call(GS_CALL_SWAP_INFO, (u64)info, 0, 0);
+}
+
+i64 gs_swap_area(u64 mib)
+{
+    return call(GS_CALL_SWAP_AREA, mib, 0, 0);
+}
+
 int gs_run(const char *path, int argc, char **argv)
 {
     int id = gs_spawn(path, argc, argv);

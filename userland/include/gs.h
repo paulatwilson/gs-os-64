@@ -65,6 +65,9 @@ void gs_sleep(u64 ms);
 u64  gs_time(void);                    /* seconds since 1970 */
 u64  gs_uptime(void);                  /* milliseconds since start-up */
 int  gs_tasks(struct gs_task_info *list, int max);
+int  gs_tasks_with_swap(struct gs_task_info *list, int max, u64 *swapped_bytes);
+int  gs_swap_info(struct gs_swap_info *info);
+i64  gs_swap_area(u64 mib);    /* zero queries, otherwise reserves for the next boot */
 int  gs_power(int what);               /* GS_POWER_SHUTDOWN / GS_POWER_RESTART */
 int  gs_system(struct gs_system_info *info);
 int  gs_stop(int task_id);             /* ask a task to stop */

@@ -1819,7 +1819,8 @@ static int state_of(tb_control *c, bool lit)
 static void paint_button(tb_control *c, int row, int col, int cols)
 {
     tbp->button(row, col, cols, c->text ? c->text : "",
-                state_of(c, has_keys(c)) | (tbw_default_button(c->window) == c ? TBP_DEFAULT : 0));
+                state_of(c, has_keys(c)) | (tbw_default_button(c->window) == c ? TBP_DEFAULT : 0) |
+                (tbw_button_held(c) ? TBP_PRESSED : 0) | (tbw_button_hover(c) ? TBP_HOVER : 0));
 }
 
 static void paint_check(tb_control *c, int row, int col, int cols)
@@ -1878,7 +1879,8 @@ void tbc_paint_at(tb_control *c)
         break;
     case TBC_BUTTON:
         tbp->button_at(x, y, w, h, c->text ? c->text : "",
-                       state_of(c, has_keys(c)) | (tbw_default_button(c->window) == c ? TBP_DEFAULT : 0));
+                       state_of(c, has_keys(c)) | (tbw_default_button(c->window) == c ? TBP_DEFAULT : 0) |
+                       (tbw_button_held(c) ? TBP_PRESSED : 0) | (tbw_button_hover(c) ? TBP_HOVER : 0));
         break;
     default:                                 /* the rest in its cells, from its origin */
         tbp->origin((float)c->ox, (float)c->oy);

@@ -1080,8 +1080,8 @@ int gsfs_crash_area(struct gsfs *fs, u64 blocks)
     return commit(fs);
 }
 
-/* Only mkvol reserves swap. The same bitmap covers file data and swap,
- * so every allocation path sees the reserved blocks as used. */
+/* The caller serialises volume changes. Persist the bitmap before
+ * publishing the swap area so a restart cannot expose free swap blocks. */
 int gsfs_swap_area(struct gsfs *fs, u64 blocks)
 {
     if (fs->sb.swap_blocks)
@@ -1093,9 +1093,18 @@ int gsfs_swap_area(struct gsfs *fs, u64 blocks)
     int err = alloc_run(fs, blocks, fs->sb.total_blocks - blocks, &start);
     if (err)
         return err;
+    if ((err = bmap_flush(fs)))
+        return err;
     fs->sb.swap_start = start;
     fs->sb.swap_blocks = blocks;
-    return commit(fs);
+    err = commit(fs);
+    if (err) {
+        /* The bitmap is already on disk. Keep the blocks reserved even
+         * if we cannot tell whether the header write reached the disk. */
+        fs->sb.swap_start = 0;
+        fs->sb.swap_blocks = 0;
+    }
+    return err;
 }
 
 int gsfs_mount(struct gsfs *fs, struct block_device *dev, u64 (*clock)(void))

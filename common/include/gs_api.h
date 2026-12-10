@@ -74,6 +74,9 @@ enum {
     GS_CALL_NET         = 53,   /* (GS_NET_..., ...): the network card's raw frames, system programs only, see below */
     GS_CALL_GIVE_UP     = 55,   /* (reason, length): end this program as stopped, with its reason: a
                                    crash report is kept (GS_LOG_STOPS). See "Programs that stop" below */
+    GS_CALL_TASKS_SWAP  = 56,   /* (task list, max, swapped bytes for each returned task) */
+    GS_CALL_SWAP_INFO   = 57,   /* (struct gs_swap_info *) */
+    GS_CALL_SWAP_AREA   = 58,   /* (MiB to reserve, or zero to query) -> configured MiB */
     GS_CALL_COUNT
 };
 
@@ -686,6 +689,11 @@ struct gs_system_info {
     u64  ticks;              /* heartbeats since start-up (100 a second) */
     u64  idle_ticks;         /* of those, how many the CPU was idle */
     u32  task_count;
+};
+
+struct gs_swap_info {
+    u64 total_bytes;         /* zero when swap is disabled */
+    u64 used_bytes;          /* slots reserved, including I/O in flight */
 };
 
 struct gs_screen_info {      /* for GS_SCREEN_OPEN */

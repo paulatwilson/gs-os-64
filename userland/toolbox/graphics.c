@@ -95,6 +95,8 @@ static bool showed(struct tbg_window *g, int err)
     return true;
 }
 
+struct tbx_pointer tbx_pointer;
+
 /* ---- Text Size (tb_private.h) ---- */
 
 float tbx_zoom = 1.0f;
@@ -938,6 +940,15 @@ static bool take_news(struct tbx_input *in)
         in->x = own(e.x, g);                /* where it was let go */
         in->y = own(e.y, g);
         return true;
+    case WS_POINTER:
+        /* Where the pointer is, for buttons that light up under it. */
+        tbx_pointer.on = e.code == 0;
+        tbx_pointer.alert = is_alert;
+        tbx_pointer.window = w;
+        tbx_pointer.x = own(e.x, g);
+        tbx_pointer.y = own(e.y, g);
+        tbx_invalidate();
+        return false;
     case WS_HOVER:
     case WS_SYSTEM_KEY:
         if (is_alert || !w)
