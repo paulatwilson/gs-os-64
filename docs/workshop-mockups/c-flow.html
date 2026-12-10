@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Workshop C · Flow</title><link rel="stylesheet" href="gsos.css"></head>
+<body>
+<nav class="nav"><a href="a-studio.html">A · Studio</a><a href="a-debug.html">A · Debugging</a><a href="b-bench.html">B · Bench</a><a href="c-split.html">C · Split</a><a class="on" href="c-flow.html">C · Flow</a><a href="d-wires.html">D · Wires</a><a href="e-focus.html">E · Focus</a></nav>
+<div class="screen">
+  <div class="menubar"><span class="badge"><i style="background:var(--green)"></i><i style="background:var(--yellow)"></i><i style="background:var(--orange)"></i><i style="background:var(--red)"></i><i style="background:var(--purple)"></i><i style="background:var(--blue)"></i></span><b>Workshop</b><span>File</span><span>Edit</span><span>Program</span><span>Debug</span><span>Window</span><span style="flex:1"></span><span class="dim">⌘K  Find anything</span></div>
+  <div class="win" style="left:20px;top:42px;width:1240px;height:740px">
+    <div class="bar"><span class="close"></span><span class="stripes"></span><span class="title">Tinker Workshop — Counter</span><span class="stripes"></span><span class="zoom"></span></div>
+    <div class="toolbar"><span class="tb run">▶ Run</span><span class="tb debug">⬢ Debug</span><span class="tb off">❚❚ Pause</span><span class="tb off">■ Stop</span><span class="sep"></span><span class="tb off">↷ Step over</span><span class="tb off">↓ Step in</span><span class="tb off">↑ Step out</span><span class="sep"></span><span class="tb">● Stop points <span style="color:var(--soft)">1</span></span><span class="status"><span style="color:var(--green)">●</span> Live · Counter.tnkr · Saved</span></div>
+    <div class="body">
+      <div class="panel" style="width:180px;border-right:1px solid #1c1c24"><div class="head">CONTROLS</div><div class="ctls" style="padding:0 8px"><div class="ctl"><span class="m"><span class="mlabel">Aa</span></span>Label</div>
+<div class="ctl"><span class="m"><span class="mb">OK</span></span>Button</div>
+<div class="ctl"><span class="m"><span class="mb def">Save</span></span>Default button</div>
+<div class="ctl"><span class="m"><span class="mtick">✓</span><span class="mline" style="width:22px"></span></span>Tick box</div>
+<div class="ctl"><span class="m"><span class="mrad on"></span><span class="mrad"></span><span class="mrad"></span></span>Radio set</div>
+<div class="ctl"><span class="m"><span class="mfield"></span></span>Text field</div>
+<div class="ctl"><span class="m"><span class="marea"><i></i><i style="width:70%"></i></span></span>Text area</div>
+<div class="ctl"><span class="m"><span class="mdrop">▾</span></span>Drop-down</div>
+<div class="ctl"><span class="m"><span class="mlist"><i></i><i class="s"></i><i></i></span></span>List</div>
+<div class="ctl"><span class="m"><span class="mgrid"><i style="background:var(--blue)"></i><i style="background:var(--orange)"></i><i style="background:var(--purple)"></i><i style="background:var(--green)"></i></span></span>Icon grid</div>
+<div class="ctl"><span class="m"><span class="mtabs"><i class="s"></i><i></i><i></i></span></span>Tabs</div>
+<div class="ctl"><span class="m"><span class="mbar"><i></i></span></span>Bar</div>
+<div class="ctl"><span class="m"><span class="mpic"></span></span>Picture</div>
+<div class="ctl"><span class="m" style="color:var(--orange);font-size:14px">✎</span>Ink canvas</div>
+<div class="ctl"><span class="m" style="color:var(--red);font-size:14px">⏱</span>Timer</div>
+<div class="ctl"><span class="m" style="color:var(--yellow);font-size:14px">☰</span>Menu</div>
+</div></div>
+      <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+        <div class="tabs"><span class="tab on">Counter.tnkr</span><span class="tab"><span style="color:var(--purple);margin-right:5px">◆</span>Counting.tnkl</span><span class="tab">Icon.svg</span><span style="margin-left:auto;display:flex;align-items:center;gap:2px;padding-right:8px"><span class="btn" style="height:20px">All code</span><span class="btn" style="height:20px;background:transparent;color:var(--soft)">This control</span></span></div>
+        <div class="code well" style="flex:1;font-size:13px;line-height:22px;padding-top:12px"><div><i>1</i><span><span class="k">import</span> { newWindowAt, onClick, run } <span class="k">from</span> <span class="s">"Toolbox"</span>;</span></div><div><i>2</i><span></span></div><div><i>3</i><span class="c">// A tiny counter.</span></div><div><i>4</i><span><span class="k">let</span> win = <span class="f">newWindowAt</span>(<span class="s">"Counter"</span>, <span class="n">340</span>, <span class="n">220</span>);</span></div><div><i>5</i><span><span class="k">let</span> count = <span class="n">4</span>;</span></div><div><i>6</i><span></span></div><div><i>7</i><span><span class="k">let</span> less = <span class="f">button</span>(win, <span class="s">"− Less"</span>);</span></div><div><i>8</i><span><span class="k">let</span> more = <span class="f">button</span>(win, <span class="s">"+ More"</span>);</span></div><div style="background:#3a3424"><i>9</i><span><span class="k">let</span> total = <span class="f">bigLabel</span>(win, count);</span></div><div><i>10</i><span></span></div><div><i class="bp">11</i><span><span class="f">onClick</span>(more, () =&gt; {</span></div><div><i>12</i><span>    count = count + <span class="n">1</span>;</span></div><div><i>13</i><span>    total.text = count;</span></div><div><i>14</i><span>});</span></div><div><i>15</i><span></span></div><div><i>16</i><span><span class="f">onClick</span>(less, () =&gt; {</span></div><div><i>17</i><span>    count = count - <span class="n">1</span>;</span></div><div><i>18</i><span>    total.text = count;</span></div><div><i>19</i><span>});</span></div><div><i>20</i><span></span></div><div><i>21</i><span><span class="f">run</span>();</span></div></div>
+        <div class="panel" style="height:110px;border-top:1px solid #1c1c24">
+          <div class="info"><span>CONSOLE</span><span>Problems 0</span></div>
+          <div class="code" style="padding:4px 14px;font-size:12px"><div><span style="color:var(--green)">✓</span>&nbsp;Built Counter in 42 ms</div><div><span class="c">›</span>&nbsp;count = 4</div></div>
+        </div>
+      </div>
+      <div class="panel" style="width:480px;border-left:1px solid #1c1c24">
+        <div class="tabs"><span class="tab">Live</span><span class="tab on">Flow</span><span class="tab">Design</span></div>
+        <div class="dots" style="height:330px;flex:none;position:relative">
+          <svg width="480" height="330" style="position:absolute;left:0;top:0" aria-hidden="true">
+            <path d="M 150 96 C 200 96, 200 50, 250 50" stroke="#009DDC" stroke-width="2" fill="none"/>
+            <path d="M 150 122 C 200 122, 200 170, 250 170" stroke="#FDB827" stroke-width="2" fill="none"/>
+            <path d="M 400 70 C 430 70, 430 260, 330 250" stroke="#61BB46" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
+            <path d="M 400 190 C 440 190, 440 270, 330 258" stroke="#61BB46" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
+            <path d="M 210 258 C 120 258, 80 200, 80 150" stroke="#963D97" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
+          </svg>
+          <div class="node" style="left:20px;top:60px;width:130px;border:1px solid var(--raise)"><div class="nh" style="color:#fff">▣ Counter</div><div class="nb" style="font-family:Helvetica"><span style="color:var(--blue)">● more</span>
+<span style="color:var(--yellow)">● less</span>
+<span style="color:var(--purple)">● total</span></div></div>
+          <div class="node" style="left:250px;top:24px;width:150px;border:1.5px solid var(--blue)"><div class="nh" style="color:var(--blue)">onClick · more</div><div class="nb">count + 1</div></div>
+          <div class="node" style="left:250px;top:144px;width:150px;border:1.5px solid var(--yellow)"><div class="nh" style="color:var(--yellow)">onClick · less</div><div class="nb">count − 1</div></div>
+          <div class="node" style="left:210px;top:232px;width:120px;border:1.5px solid var(--green)"><div class="nh" style="color:var(--green)">count</div><div class="nb">4 → total.text</div></div>
+          <div style="position:absolute;left:14px;bottom:10px;font-size:11px;color:var(--soft)">Click a box to jump to its code · drag a dot to wire a new event</div>
+        </div>
+        <div style="flex:1;border-top:1px solid #1c1c24;display:flex;flex-direction:column">
+          <div class="head" style="display:flex;justify-content:space-between">INSPECTOR<span style="color:var(--yellow);letter-spacing:0">line 9 →</span></div>
+          <div style="padding:0 12px 8px;font-size:15px;color:#fff">total <span style="color:var(--soft);font-size:12px">Big label</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr">
+            <div class="kv"><span>Text</span><span class="field">count</span></div><div class="kv"><span>Font</span><span class="field">Ada.64 · 52</span></div>
+            <div class="kv"><span>Left, Top</span><span class="field">120, 36</span></div><div class="kv"><span>Colour</span><span class="field"><span style="width:10px;height:10px;background:#fff;margin-right:6px"></span>White</span></div>
+            <div class="kv"><span>Size</span><span class="field">60 × 56</span></div><div class="kv"><span>Align</span><span class="field">Centre ▾</span></div>
+          </div>
+          <div class="head" style="margin-top:4px">EVENTS</div>
+          <div style="display:flex;gap:6px;padding:0 12px"><span class="row" style="border-radius:5px;background:var(--well);color:var(--soft)">onClick  + add</span><span class="row" style="border-radius:5px;background:var(--well);border:1px solid var(--green)">changed by <span style="color:var(--green)">more, less</span></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note">C · Flow — the same screen with the Flow tab open: a map of how the app works, Wires-style. Windows, their controls, the events they fire and what those change.</p>
+<script src="fit.js"></script>
+</body></html>

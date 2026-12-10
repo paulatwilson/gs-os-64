@@ -1,0 +1,109 @@
+/* GS/OS 64 look, from docs/designs/03-window.svg. Helvetica stands in for Ada.64. */
+:root{
+  --desk:#101016; --win:#2c2c38; --bar:#383848; --info:#32323f; --well:#24242e;
+  --raise:#4a4a5c; --dim:#6a6a80; --text:#c8c8d4; --bright:#e6e6ee; --soft:#a8a8b8;
+  --green:#61BB46; --yellow:#FDB827; --orange:#F5821F; --red:#E03A3E; --purple:#963D97; --blue:#009DDC;
+  --mono:Menlo,Monaco,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#050508}
+body{font:13px Helvetica,Arial,sans-serif;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:16px;padding:24px}
+.nav{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.nav a{color:var(--soft);text-decoration:none;padding:6px 12px;border-radius:6px;background:#1a1a22}
+.nav a.on{background:var(--raise);color:#fff}
+.screen{width:1280px;height:800px;background:var(--desk);position:relative;overflow:hidden;border-radius:6px}
+
+/* menu bar along the top of the screen */
+.menubar{height:26px;background:#1a1a22;display:flex;align-items:center;gap:20px;padding:0 12px;color:var(--bright)}
+.badge{display:flex;gap:1px}.badge i{width:3px;height:14px}
+.menubar .dim{color:var(--soft)}
+
+/* window */
+.win{position:absolute;background:var(--win);border-radius:8px;box-shadow:0 18px 50px rgba(0,0,0,.6);overflow:hidden;display:flex;flex-direction:column}
+.bar{height:32px;flex:none;background:var(--bar);display:flex;align-items:center;gap:12px;padding:0 10px}
+.stripes{flex:1;height:22px;background:linear-gradient(var(--green) 0 2px,transparent 2px 4px,var(--yellow) 4px 6px,transparent 6px 8px,var(--orange) 8px 10px,transparent 10px 12px,var(--red) 12px 14px,transparent 14px 16px,var(--purple) 16px 18px,transparent 18px 20px,var(--blue) 20px 22px)}
+.title{color:#fff;white-space:nowrap}
+.close,.zoom{width:16px;height:16px;flex:none;border-radius:1px;position:relative}
+.close{border:1.5px solid var(--red);background:rgba(224,58,62,.25)}
+.zoom{border:1.5px solid var(--green);background:rgba(97,187,70,.25)}
+.zoom::after{content:"";position:absolute;left:-1.5px;top:-1.5px;width:9px;height:9px;border:1.5px solid var(--green);border-radius:1px}
+.back .bar{background:#30303d}.back .stripes{opacity:.35}.back .title{color:var(--soft)}
+.info{height:20px;flex:none;background:var(--info);display:flex;align-items:center;justify-content:space-between;padding:0 12px;font-size:11px;color:var(--soft)}
+.body{flex:1;display:flex;min-height:0}
+
+/* panels inside the Workshop */
+.panel{background:var(--win);display:flex;flex-direction:column;min-height:0}
+.head{font-size:10px;letter-spacing:.1em;color:var(--soft);padding:12px 12px 6px;font-weight:bold}
+.row{padding:5px 12px;display:flex;gap:8px;align-items:center;white-space:nowrap}
+.row.sel{background:var(--blue);color:#fff}
+.well{background:var(--well)}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:24px;padding:0 14px;border-radius:5px;background:var(--raise);color:#fff;white-space:nowrap}
+.btn.go{background:var(--green);color:#0c1a08;font-weight:bold}
+.btn.blue{background:var(--blue)}
+.field{height:24px;border-radius:4px;background:var(--well);border:1px solid #3c3c4c;display:flex;align-items:center;padding:0 8px;color:var(--bright)}
+.kv{display:flex;align-items:center;gap:8px;padding:4px 12px}.kv span:first-child{width:72px;color:var(--soft)}.kv .field{flex:1}
+.part{height:52px;border-radius:6px;background:var(--info);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10px;color:var(--soft)}
+.part b{font-size:15px}
+.tabs{display:flex;height:28px;background:var(--info);flex:none}
+.tab{padding:0 14px;display:flex;align-items:center;color:var(--soft)}
+.tab.on{background:var(--win);color:#fff;box-shadow:inset 0 2px var(--blue)}
+.dots{background-color:var(--desk);background-image:radial-gradient(#22222c 1px,transparent 1px);background-size:14px 14px}
+.code{font:12.5px/21px var(--mono);white-space:pre;padding:10px 0;color:var(--bright)}
+.code div{display:flex}.code i{font-style:normal;width:42px;text-align:right;padding-right:14px;color:#55556a;flex:none}
+.k{color:#c58cff}.f{color:#5cc8ff}.s{color:#9be38a}.c{color:#6a6a80}.n{color:var(--yellow)}
+.sel-ring{outline:2px solid var(--yellow);outline-offset:3px}
+.tag{position:absolute;background:var(--yellow);color:#1a1400;font-size:10px;font-weight:bold;padding:2px 6px;border-radius:3px;white-space:nowrap}
+.scroll{position:absolute;right:4px;width:5px;border-radius:3px;background:var(--dim)}
+.note{color:var(--soft);font-size:12px;max-width:1280px;text-align:center}
+
+/* Controls palette: one tile per Toolbox control, each a tiny drawing of the real thing */
+.ctls{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;padding:0 10px}
+.ctls.one{grid-template-columns:1fr}
+.ctl{height:50px;border-radius:6px;background:var(--info);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:10px;color:var(--soft)}
+.ctl.on{outline:1.5px solid var(--yellow)}
+.m{display:flex;align-items:center;gap:3px;height:16px}
+.mb{height:13px;padding:0 7px;border-radius:3px;background:var(--raise);color:#fff;font-size:8px;line-height:13px}
+.mb.def{background:var(--blue);box-shadow:0 0 0 1.5px var(--win),0 0 0 3px var(--blue)}
+.mtick{width:11px;height:11px;border-radius:2px;background:var(--blue);color:#fff;font-size:9px;line-height:11px;text-align:center}
+.mrad{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--soft)}
+.mrad.on{border-color:var(--blue);background:radial-gradient(var(--blue) 0 2.5px,transparent 3px)}
+.mline{height:3px;border-radius:2px;background:var(--dim)}
+.mfield{width:46px;height:13px;border-radius:2px;background:var(--well);border:1px solid #4a4a5c;position:relative}
+.mfield::after{content:"";position:absolute;left:5px;top:2px;width:1px;height:8px;background:#fff}
+.marea{width:46px;height:16px;border-radius:2px;background:var(--well);border:1px solid #4a4a5c;display:flex;flex-direction:column;gap:3px;padding:3px}
+.marea i{height:2px;background:var(--dim)}
+.mdrop{height:13px;width:40px;border-radius:3px;background:var(--raise);color:#fff;font-size:8px;line-height:13px;text-align:right;padding-right:4px}
+.mlist{width:44px;display:flex;flex-direction:column;gap:2px}.mlist i{height:4px;background:var(--dim);border-radius:1px}.mlist i.s{background:var(--blue)}
+.mgrid{display:grid;grid-template-columns:repeat(4,7px);gap:3px}.mgrid i{height:7px;border-radius:1px}
+.mtabs{display:flex;gap:2px}.mtabs i{width:14px;height:8px;border-radius:2px 2px 0 0;background:var(--raise)}.mtabs i.s{background:var(--blue)}
+.mbar{width:44px;height:6px;border-radius:3px;background:var(--well);overflow:hidden}.mbar i{display:block;width:60%;height:100%;background:var(--green)}
+.mlabel{color:#fff;font-size:13px;font-weight:bold}
+.mpic{width:26px;height:16px;border-radius:2px;background:linear-gradient(160deg,var(--blue) 0 50%,var(--green) 50%)}
+body{align-items:flex-start}
+.nav,.note{align-self:center}
+
+/* Toolbar under the title bar: run, debug and stepping */
+.toolbar{height:38px;flex:none;background:var(--info);display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--well)}
+.tb{height:26px;padding:0 10px;border-radius:5px;display:inline-flex;align-items:center;gap:6px;color:var(--bright);background:transparent;white-space:nowrap}
+.tb:hover{background:var(--raise)}
+.tb.run{background:var(--green);color:#0c1a08;font-weight:bold}
+.tb.debug{background:var(--raise)}
+.tb.stop{color:var(--red)}
+.tb.off{color:#55556a}
+.tb.on{background:var(--raise);color:#fff}
+.sep{width:1px;height:20px;background:var(--raise);margin:0 4px}
+.status{margin-left:auto;color:var(--soft);font-size:12px;display:flex;align-items:center;gap:8px}
+.pill{padding:2px 8px;border-radius:10px;font-size:11px;font-weight:bold}
+/* Stop points in the code margin */
+.code i{position:relative}
+.code i.bp::before{content:"";position:absolute;left:1px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--red)}
+.code div.here{background:rgba(253,184,39,.16);box-shadow:inset 3px 0 var(--yellow)}
+.code i.here::after{content:"▶";position:absolute;left:4px;top:0;color:var(--yellow);font-size:10px}
+.var{display:flex;gap:8px;padding:4px 12px;font:12px/18px var(--mono)}
+.var b{color:#5cc8ff;font-weight:normal;min-width:90px}
+.var.changed span{color:var(--yellow)}
+.code i.here::before{display:none}
+/* Flow view */
+.node{position:absolute;border-radius:7px;background:var(--win);font-size:11px;box-shadow:0 6px 16px rgba(0,0,0,.4)}
+.node .nh{padding:5px 9px;font-weight:bold;border-bottom:1px solid var(--well)}
+.node .nb{padding:5px 9px;font:11px/16px var(--mono);color:var(--bright);white-space:pre}

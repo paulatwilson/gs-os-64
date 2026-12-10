@@ -63,4 +63,5 @@ A set for each title bar style: arrow, I-beam, hand and wait.
 - **Keys:** pale grey with a darker grey edge underneath; no black
 - **Bare:** slim and light: a small arrow, a thin I-beam
 - **Wait, our own stopwatch:** a square wristwatch whose face is one of the title bar boxes, with a strap above and below and two hands. While waiting the hands turn and the ring steps through the six rainbow colours. Bare's has no strap
+- **The full set** (Paul said yes, 10 Dec 2026): 17 more, to match macOS's list: copy, alias, not here, vanish, open and closed hand, crosshair, two for screenshots, six resize arrows against a bar, two corner arrows. Badges are little title bar boxes (Keys: a key with a green, blue or red symbol). Drawn in Soft and Keys; Retro and Bare still to draw. The window server doesn't use them yet
 - Picked on its own; changing title bar style moves to the matching set. Format in `docs/theme-format-spec.md`

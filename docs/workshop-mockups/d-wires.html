@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Workshop D · Wires</title><link rel="stylesheet" href="gsos.css"></head>
+<body>
+<nav class="nav"><a href="a-studio.html">A · Studio</a><a href="a-debug.html">A · Debugging</a><a href="b-bench.html">B · Bench</a><a href="c-split.html">C · Split</a><a href="c-flow.html">C · Flow</a><a class="on" href="d-wires.html">D · Wires</a><a href="e-focus.html">E · Focus</a></nav>
+<div class="screen">
+  <div class="menubar"><span class="badge"><i style="background:var(--green)"></i><i style="background:var(--yellow)"></i><i style="background:var(--orange)"></i><i style="background:var(--red)"></i><i style="background:var(--purple)"></i><i style="background:var(--blue)"></i></span><b>Workshop</b><span>File</span><span>Edit</span><span>Arrange</span><span>Program</span><span>Window</span></div>
+
+  <div class="win" style="left:20px;top:42px;width:1240px;height:740px">
+    <div class="bar"><span class="close"></span><span class="stripes"></span><span class="title">Tinker Workshop — Weather Pal</span><span class="stripes"></span><span class="zoom"></span></div>
+    <div class="toolbar"><span class="tb run">▶ Run</span><span class="tb debug">⬢ Debug</span><span class="tb off">❚❚ Pause</span><span class="tb off">■ Stop</span><span class="sep"></span><span class="tb off">↷ Step over</span><span class="tb off">↓ Step in</span><span class="tb off">↑ Step out</span><span class="sep"></span><span class="tb">● Stop points <span style="color:var(--soft)">0</span></span><span class="status">2 windows · 3 events wired · 100%</span></div>
+    <div class="dots" style="flex:1;position:relative">
+      <svg width="1240" height="690" style="position:absolute;left:0;top:0" aria-hidden="true">
+        <path d="M 550 250 C 600 250, 600 150, 650 150" stroke="#FDB827" stroke-width="2.5" fill="none"/>
+        <path d="M 550 290 C 610 290, 590 420, 650 420" stroke="#009DDC" stroke-width="2.5" fill="none"/>
+        <path d="M 970 420 C 1000 420, 990 520, 1010 520" stroke="#963D97" stroke-width="2.5" fill="none" stroke-dasharray="6 6"/>
+        <circle cx="550" cy="250" r="5" fill="#FDB827"/><circle cx="650" cy="150" r="5" fill="#FDB827"/>
+        <circle cx="550" cy="290" r="5" fill="#009DDC"/><circle cx="650" cy="420" r="5" fill="#009DDC"/>
+      </svg>
+      <!-- controls -->
+      <div style="position:absolute;left:20px;top:16px;width:180px;padding-bottom:10px;background:var(--win);border-radius:8px"><div class="head">CONTROLS</div><div class="ctls"><div class="ctl"><span class="m"><span class="mlabel">Aa</span></span>Label</div>
+<div class="ctl"><span class="m"><span class="mb">OK</span></span>Button</div>
+<div class="ctl"><span class="m"><span class="mb def">Save</span></span>Default button</div>
+<div class="ctl"><span class="m"><span class="mtick">✓</span><span class="mline" style="width:22px"></span></span>Tick box</div>
+<div class="ctl"><span class="m"><span class="mrad on"></span><span class="mrad"></span><span class="mrad"></span></span>Radio set</div>
+<div class="ctl"><span class="m"><span class="mfield"></span></span>Text field</div>
+<div class="ctl"><span class="m"><span class="marea"><i></i><i style="width:70%"></i></span></span>Text area</div>
+<div class="ctl"><span class="m"><span class="mdrop">▾</span></span>Drop-down</div>
+<div class="ctl"><span class="m"><span class="mlist"><i></i><i class="s"></i><i></i></span></span>List</div>
+<div class="ctl"><span class="m"><span class="mgrid"><i style="background:var(--blue)"></i><i style="background:var(--orange)"></i><i style="background:var(--purple)"></i><i style="background:var(--green)"></i></span></span>Icon grid</div>
+<div class="ctl"><span class="m"><span class="mtabs"><i class="s"></i><i></i><i></i></span></span>Tabs</div>
+<div class="ctl"><span class="m"><span class="mbar"><i></i></span></span>Bar</div>
+<div class="ctl"><span class="m"><span class="mpic"></span></span>Picture</div>
+<div class="ctl"><span class="m" style="color:var(--orange);font-size:14px">✎</span>Ink canvas</div>
+<div class="ctl"><span class="m" style="color:var(--red);font-size:14px">⏱</span>Timer</div>
+<div class="ctl"><span class="m" style="color:var(--yellow);font-size:14px">☰</span>Menu</div>
+</div></div>
+      <!-- the app window -->
+      <div style="position:absolute;left:240px;top:110px;font-size:10px;letter-spacing:.1em;color:var(--soft)">WINDOW · MAIN</div>
+      <div class="win" style="left:240px;top:130px;width:310px;height:230px">
+        <div class="bar"><span class="close"></span><span class="stripes"></span><span class="title">Weather Pal</span><span class="stripes"></span><span class="zoom"></span></div>
+        <div style="padding:18px;display:flex;flex-direction:column;gap:12px">
+          <div class="field">Leeds</div>
+          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:40px;color:#fff;font-weight:bold">12°</span><span class="btn blue sel-ring">Check</span></div>
+          <div style="padding:6px 10px;border-radius:5px;background:var(--info);color:var(--yellow)">⚠ Rain later</div>
+        </div>
+      </div>
+      <!-- event cards -->
+      <div style="position:absolute;left:650px;top:100px;width:320px;border-radius:8px;background:var(--win);border:1.5px solid var(--yellow)">
+        <div class="info" style="height:26px;background:transparent;border-bottom:1px solid var(--well)"><span style="color:var(--yellow);font-weight:bold">onClick · check</span><span>⋯</span></div>
+        <div class="code" style="padding:8px 12px"><div><span class="k">let</span>&nbsp;w = <span class="f">fetchWeather</span>(city.text);</div><div>temp.text = w.degrees + <span class="s">"°"</span>;</div><div><span class="c">// then show any warning</span></div></div>
+      </div>
+      <div style="position:absolute;left:650px;top:380px;width:320px;border-radius:8px;background:var(--win);border:1.5px solid var(--blue)">
+        <div class="info" style="height:26px;background:transparent;border-bottom:1px solid var(--well)"><span style="color:var(--blue);font-weight:bold">onTimer · every 10 min</span><span>⋯</span></div>
+        <div class="code" style="padding:8px 12px"><div><span class="f">refresh</span>();</div></div>
+      </div>
+      <!-- second window -->
+      <div style="position:absolute;left:1010px;top:470px;font-size:10px;letter-spacing:.1em;color:var(--soft)">WINDOW · ALERT</div>
+      <div class="win back" style="left:1010px;top:490px;width:200px;height:120px">
+        <div class="bar"><span class="close"></span><span class="title" style="flex:1;text-align:center">Alert</span></div>
+        <div style="flex:1;display:flex;align-items:center;justify-content:center;color:#fff">Bring a coat!</div>
+      </div>
+      <!-- bottom inspector strip -->
+      <div style="position:absolute;left:240px;bottom:20px;width:640px;padding:12px 14px;border-radius:8px;background:var(--win)">
+        <div style="margin-bottom:8px"><b style="color:#fff">check</b> <span style="color:var(--soft)">Button · drag its dot to wire an event</span></div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+          <div class="field" style="height:auto;padding:6px 8px;display:block"><div style="font-size:10px;color:var(--soft)">Caption</div>Check</div>
+          <div class="field" style="height:auto;padding:6px 8px;display:block"><div style="font-size:10px;color:var(--soft)">Colour</div>Blue</div>
+          <div class="field" style="height:auto;padding:6px 8px;display:block"><div style="font-size:10px;color:var(--soft)">Size</div>64 × 24</div>
+          <div class="field" style="height:auto;padding:6px 8px;display:block"><div style="font-size:10px;color:var(--soft)">Events</div>1 wired</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note">D · Wires — one big canvas with all your windows. Drag a wire from a part to the code that runs when something happens to it.</p>
+<script src="fit.js"></script>
+</body></html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Workshop B · Bench</title><link rel="stylesheet" href="gsos.css"></head>
+<body>
+<nav class="nav"><a href="a-studio.html">A · Studio</a><a href="a-debug.html">A · Debugging</a><a class="on" href="b-bench.html">B · Bench</a><a href="c-split.html">C · Split</a><a href="c-flow.html">C · Flow</a><a href="d-wires.html">D · Wires</a><a href="e-focus.html">E · Focus</a></nav>
+<div class="screen">
+  <div class="menubar"><span class="badge"><i style="background:var(--green)"></i><i style="background:var(--yellow)"></i><i style="background:var(--orange)"></i><i style="background:var(--red)"></i><i style="background:var(--purple)"></i><i style="background:var(--blue)"></i></span><b>Workshop</b><span>File</span><span>Edit</span><span>Arrange</span><span>Program</span><span>Window</span><span style="flex:1"></span><span class="dim">Recipe Box</span></div>
+
+  <!-- Parts palette -->
+  <div class="win back" style="left:20px;top:44px;width:200px;height:500px">
+    <div class="bar"><span class="close"></span><span class="title" style="flex:1;text-align:center">Controls</span></div>
+    <div class="ctls" style="padding:8px"><div class="ctl"><span class="m"><span class="mlabel">Aa</span></span>Label</div>
+<div class="ctl"><span class="m"><span class="mb">OK</span></span>Button</div>
+<div class="ctl"><span class="m"><span class="mb def">Save</span></span>Default button</div>
+<div class="ctl"><span class="m"><span class="mtick">✓</span><span class="mline" style="width:22px"></span></span>Tick box</div>
+<div class="ctl"><span class="m"><span class="mrad on"></span><span class="mrad"></span><span class="mrad"></span></span>Radio set</div>
+<div class="ctl"><span class="m"><span class="mfield"></span></span>Text field</div>
+<div class="ctl"><span class="m"><span class="marea"><i></i><i style="width:70%"></i></span></span>Text area</div>
+<div class="ctl"><span class="m"><span class="mdrop">▾</span></span>Drop-down</div>
+<div class="ctl"><span class="m"><span class="mlist"><i></i><i class="s"></i><i></i></span></span>List</div>
+<div class="ctl"><span class="m"><span class="mgrid"><i style="background:var(--blue)"></i><i style="background:var(--orange)"></i><i style="background:var(--purple)"></i><i style="background:var(--green)"></i></span></span>Icon grid</div>
+<div class="ctl"><span class="m"><span class="mtabs"><i class="s"></i><i></i><i></i></span></span>Tabs</div>
+<div class="ctl"><span class="m"><span class="mbar"><i></i></span></span>Bar</div>
+<div class="ctl on"><span class="m"><span class="mpic"></span></span>Picture</div>
+<div class="ctl"><span class="m" style="color:var(--orange);font-size:14px">✎</span>Ink canvas</div>
+<div class="ctl"><span class="m" style="color:var(--red);font-size:14px">⏱</span>Timer</div>
+<div class="ctl"><span class="m" style="color:var(--yellow);font-size:14px">☰</span>Menu</div>
+</div>
+  </div>
+
+  <!-- The window being made, at real size on the desk -->
+  <div class="win" style="left:250px;top:64px;width:540px;height:370px">
+    <div class="bar"><span class="close"></span><span class="stripes"></span><span class="title">Recipe Box</span><span class="stripes"></span><span class="zoom"></span></div>
+    <div class="info"><span>Designing · drag parts in</span><span>540 × 338</span></div>
+    <div class="body">
+      <div style="width:170px;background:var(--info);padding:8px 0">
+        <div class="row">Banana Bread</div><div class="row sel">Lemon Drizzle</div><div class="row">Flapjacks</div><div class="row">Scones</div>
+      </div>
+      <div style="flex:1;padding:18px;display:flex;flex-direction:column;gap:12px">
+        <div style="font-size:22px;color:#fff;font-weight:bold">Lemon Drizzle</div>
+        <div class="sel-ring" style="height:120px;border-radius:6px;background:repeating-linear-gradient(45deg,#3a3a48 0 10px,#34343f 10px 20px);display:flex;align-items:center;justify-content:center;color:var(--soft);font-size:11px;position:relative">photo · Picture<span class="tag" style="right:-2px;top:-26px">photo</span></div>
+        <div style="display:flex;gap:8px"><span class="btn" style="background:var(--orange)">Cook</span><span class="btn">Share</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inspector palette -->
+  <div class="win back" style="left:986px;top:50px;width:270px;height:330px">
+    <div class="bar"><span class="close"></span><span class="title" style="flex:1;text-align:center">Inspector</span></div>
+    <div style="padding:10px 12px 6px;color:#fff;font-size:15px">photo <span style="color:var(--soft);font-size:12px">Picture</span></div>
+    <div style="display:flex;margin:0 12px 8px;background:var(--well);border-radius:5px;padding:2px"><span class="btn" style="flex:1;height:22px">Look</span><span style="flex:1;text-align:center;padding-top:4px;color:var(--soft)">Events</span><span style="flex:1;text-align:center;padding-top:4px;color:var(--soft)">Code</span></div>
+    <div class="kv"><span>Picture</span><span class="field">lemon.png</span></div>
+    <div class="kv"><span>Fit</span><span class="field">Fill ▾</span></div>
+    <div class="kv"><span>Corners</span><span class="field">6</span></div>
+    <div class="kv"><span>Size</span><span class="field">322 × 120</span></div>
+    <div style="display:flex;gap:6px;padding:10px 12px"><i style="width:28px;height:22px;border-radius:4px;background:var(--green)"></i><i style="width:28px;height:22px;border-radius:4px;background:var(--yellow)"></i><i style="width:28px;height:22px;border-radius:4px;background:var(--orange);outline:2px solid #fff"></i><i style="width:28px;height:22px;border-radius:4px;background:var(--red)"></i><i style="width:28px;height:22px;border-radius:4px;background:var(--purple)"></i><i style="width:28px;height:22px;border-radius:4px;background:var(--blue)"></i></div>
+  </div>
+
+  <!-- Code window -->
+  <div class="win back" style="left:250px;top:466px;width:720px;height:300px">
+    <div class="bar"><span class="close"></span><span class="stripes"></span><span class="title">Recipe Box.tnkr</span><span class="stripes"></span><span class="zoom"></span></div>
+    <div class="info"><span>recipes onSelect</span><span style="color:var(--green)">● No problems</span></div>
+    <div class="code well" style="flex:1"><div><i>1</i><span><span class="f">onSelect</span>(recipes, (item) =&gt; {</span></div><div><i>2</i><span>    heading.text = item.name;</span></div><div><i>3</i><span>    photo.picture = item.picture;</span></div><div><i>4</i><span>});</span></div><div><i>5</i><span></span></div><div><i>6</i><span><span class="f">onClick</span>(cook, () =&gt; <span class="f">startTimer</span>(item.minutes));</span></div></div>
+  </div>
+
+  <!-- desk icons -->
+  <div style="position:absolute;right:40px;bottom:120px;display:flex;flex-direction:column;align-items:center;gap:6px"><span style="width:44px;height:44px;border-radius:10px;background:var(--green);display:flex;align-items:center;justify-content:center;color:#0c1a08;font-size:22px">▶</span><span>Try it</span></div>
+  <div style="position:absolute;right:40px;bottom:30px;display:flex;flex-direction:column;align-items:center;gap:6px"><span style="width:44px;height:34px;border-radius:5px;background:var(--orange)"></span><span>Recipe Box</span></div>
+</div>
+<p class="note">B · Bench — the classic way: every part is its own GS/OS window on the desk, like VB 6. The window you're making sits at its real size.</p>
+<script src="fit.js"></script>
+</body></html>

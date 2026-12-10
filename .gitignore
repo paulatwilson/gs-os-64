@@ -3,3 +3,6 @@ build/
 Claude outputs
 __pycache__/
 *.pyc
+
+# Generated books and model data
+/work/brain/

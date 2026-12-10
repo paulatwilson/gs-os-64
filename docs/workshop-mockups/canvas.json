@@ -1,9 +1,0 @@
-{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-10T12:00:00Z"},"title":"Tinker Workshop mockups","launch":{"view":"canvas"},"pages":[],
-"boards":{
-"Main.dc.html":{"x":0,"y":0,"w":1280,"h":800,"title":"A · Studio — dark, docked panels"},
-"Bench.dc.html":{"x":1360,"y":0,"w":1280,"h":800,"title":"B · Bench — light, floating palettes"},
-"Split.dc.html":{"x":2720,"y":0,"w":1280,"h":800,"title":"C · Split — code beside live app"},
-"Wires.dc.html":{"x":0,"y":920,"w":1280,"h":800,"title":"D · Wires — canvas of screens and events"},
-"Focus.dc.html":{"x":1360,"y":920,"w":1280,"h":800,"title":"E · Focus — calm, panels on demand"}},
-"order":["Main.dc.html","Bench.dc.html","Split.dc.html","Wires.dc.html","Focus.dc.html"],
-"notes":{"t":{"x":0,"y":-300,"text":"Tinker Workshop — five directions","kind":"title1","maxW":4000}},"designSystems":[]}

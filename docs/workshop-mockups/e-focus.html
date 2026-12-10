@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Workshop E · Focus</title><link rel="stylesheet" href="gsos.css"></head>
+<body>
+<nav class="nav"><a href="a-studio.html">A · Studio</a><a href="a-debug.html">A · Debugging</a><a href="b-bench.html">B · Bench</a><a href="c-split.html">C · Split</a><a href="c-flow.html">C · Flow</a><a href="d-wires.html">D · Wires</a><a class="on" href="e-focus.html">E · Focus</a></nav>
+<div class="screen">
+  <div class="menubar"><span class="badge"><i style="background:var(--green)"></i><i style="background:var(--yellow)"></i><i style="background:var(--orange)"></i><i style="background:var(--red)"></i><i style="background:var(--purple)"></i><i style="background:var(--blue)"></i></span><b>Workshop</b><span>File</span><span>Edit</span><span>Program</span><span>Window</span></div>
+
+  <div class="win" style="left:20px;top:42px;width:1240px;height:740px">
+    <div class="bar"><span class="close"></span><span class="stripes"></span><span class="title">Pet Diary</span><span class="stripes"></span><span class="zoom"></span></div>
+    <div class="info" style="height:40px;padding:0 16px">
+      <span style="display:flex;gap:4px;background:var(--well);border-radius:6px;padding:3px"><span class="btn" style="height:24px">Design</span><span class="btn" style="height:24px;background:transparent;color:var(--soft)">Code</span><span class="btn" style="height:24px;background:transparent;color:var(--soft)">Both</span></span>
+      <span style="color:var(--soft)">3 windows · saved</span>
+      <span class="btn go">▶ Run</span>
+    </div>
+    <div class="dots" style="flex:1;position:relative">
+      <!-- the window being made, centre stage -->
+      <div class="win" style="left:330px;top:70px;width:560px;height:400px">
+        <div class="bar"><span class="close"></span><span class="stripes"></span><span class="title">Pet Diary</span><span class="stripes"></span><span class="zoom"></span></div>
+        <div style="padding:24px;display:flex;flex-direction:column;gap:16px">
+          <div style="font-size:24px;color:#fff;font-weight:bold">Today with Biscuit</div>
+          <div style="display:flex;gap:8px"><span class="btn" style="background:var(--green);color:#0c1a08">Walk ✓</span><span class="btn" style="background:var(--green);color:#0c1a08">Dinner ✓</span><span class="btn">Brush</span></div>
+          <div class="field sel-ring" style="height:110px;align-items:flex-start;padding-top:8px;color:var(--soft)">Went to the park, chased a pigeon…</div>
+          <div style="display:flex;justify-content:flex-end;gap:8px"><span class="btn">Cancel</span><span class="btn blue">Save entry</span></div>
+        </div>
+      </div>
+      <!-- popover inspector beside the picked part -->
+      <div style="position:absolute;left:910px;top:200px;width:250px;border-radius:8px;background:var(--win);box-shadow:0 12px 30px rgba(0,0,0,.5);border:1px solid var(--yellow)">
+        <div class="info" style="background:transparent;height:30px;border-bottom:1px solid var(--well)"><b style="color:#fff">notes</b><span>Text area</span></div>
+        <div class="kv" style="margin-top:6px"><span>Lines</span><span class="field">4</span></div>
+        <div class="kv"><span>Wrap</span><span class="field" style="color:var(--green)">On</span></div>
+        <div class="kv"><span>Font</span><span class="field">Ada.64 · 13</span></div>
+        <div class="code" style="padding:8px 12px;font-size:11.5px"><div><span class="f">onChange</span>&nbsp;→ <span class="s">saveEntry()</span></div></div>
+      </div>
+      <svg width="40" height="20" style="position:absolute;left:870px;top:290px" aria-hidden="true"><path d="M0 10 H40" stroke="#FDB827" stroke-width="1.5" stroke-dasharray="4 3"/></svg>
+      <!-- outline, tucked small -->
+      <div style="position:absolute;left:20px;top:20px;width:180px;border-radius:8px;background:var(--win);padding-bottom:6px">
+        <div class="head">OUTLINE</div>
+        <div class="row">Main window</div><div class="row" style="padding-left:24px;color:var(--soft)">heading</div><div class="row" style="padding-left:24px;color:var(--soft)">tasks</div><div class="row sel" style="padding-left:24px">notes</div><div class="row" style="padding-left:24px;color:var(--soft)">save</div>
+      </div>
+      <!-- controls -->
+      <div style="position:absolute;left:20px;top:200px;width:280px;padding-bottom:10px;background:var(--win);border-radius:8px"><div class="head">ADD A CONTROL</div><div class="ctls" style="grid-template-columns:repeat(3,1fr)"><div class="ctl"><span class="m"><span class="mlabel">Aa</span></span>Label</div>
+<div class="ctl"><span class="m"><span class="mb">OK</span></span>Button</div>
+<div class="ctl"><span class="m"><span class="mb def">Save</span></span>Default button</div>
+<div class="ctl"><span class="m"><span class="mtick">✓</span><span class="mline" style="width:22px"></span></span>Tick box</div>
+<div class="ctl"><span class="m"><span class="mrad on"></span><span class="mrad"></span><span class="mrad"></span></span>Radio set</div>
+<div class="ctl"><span class="m"><span class="mfield"></span></span>Text field</div>
+<div class="ctl"><span class="m"><span class="marea"><i></i><i style="width:70%"></i></span></span>Text area</div>
+<div class="ctl"><span class="m"><span class="mdrop">▾</span></span>Drop-down</div>
+<div class="ctl"><span class="m"><span class="mlist"><i></i><i class="s"></i><i></i></span></span>List</div>
+<div class="ctl"><span class="m"><span class="mgrid"><i style="background:var(--blue)"></i><i style="background:var(--orange)"></i><i style="background:var(--purple)"></i><i style="background:var(--green)"></i></span></span>Icon grid</div>
+<div class="ctl"><span class="m"><span class="mtabs"><i class="s"></i><i></i><i></i></span></span>Tabs</div>
+<div class="ctl"><span class="m"><span class="mbar"><i></i></span></span>Bar</div>
+<div class="ctl"><span class="m"><span class="mpic"></span></span>Picture</div>
+<div class="ctl"><span class="m" style="color:var(--orange);font-size:14px">✎</span>Ink canvas</div>
+<div class="ctl"><span class="m" style="color:var(--red);font-size:14px">⏱</span>Timer</div>
+<div class="ctl"><span class="m" style="color:var(--yellow);font-size:14px">☰</span>Menu</div>
+</div></div>
+      <!-- command bar -->
+      <div style="position:absolute;left:330px;bottom:30px;width:560px;height:44px;border-radius:8px;background:var(--win);border:1px solid var(--raise);display:flex;align-items:center;gap:10px;padding:0 14px;box-shadow:0 10px 30px rgba(0,0,0,.5)">
+        <span style="color:var(--yellow);font-size:16px">✦</span><span style="color:var(--soft)">Add a part, find code, or ask… “add a photo above the notes”</span><span style="margin-left:auto;padding:2px 7px;border-radius:4px;background:var(--well);font-size:11px;color:var(--soft)">Space</span>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note">E · Focus — calm and simple. Only your window shows; settings pop up beside what you pick, and a command bar adds parts or finds code.</p>
+<script src="fit.js"></script>
+</body></html>

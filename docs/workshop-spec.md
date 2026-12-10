@@ -1,0 +1,107 @@
+# Tinker Workshop: specification
+
+10 Dec 2026 · Draft 1, for Paul's review
+
+Tinker Workshop is where people make GS/OS apps in Tinker. You draw your windows, write the code beside them, watch the app run live, and step through it when it goes wrong. It's GS/OS's answer to Visual Basic 6, with the feel of a modern editor like VS Code.
+
+The look is in the mockups: `docs/workshop-mockups/c-split.html` and `c-flow.html` (open them in a browser).
+
+## Paul's choices
+
+| Question | Choice |
+| --- | --- |
+| What it's written in | Tinker itself, not C. It proves the language can build real tools (10 Dec 2026) |
+| The look | Mockup C, "Split": controls on the left, code in the middle, the app running live on the right with the Inspector under it (10 Dec 2026) |
+| Looks like GS/OS | Real GS/OS windows: the rainbow pinstripe title bar, close box, zoom box, dark greys and the six rainbow colours, from `docs/designs/03-window.svg` (10 Dec 2026) |
+| Run and debug | In a toolbar under the title bar, never in the title bar. Run, Debug, Pause, Stop, Step over, Step in, Step out, and stop points (10 Dec 2026) |
+| Wires | Not the main editor. A **Flow** tab that maps how the app works, as a picture to help (10 Dec 2026) |
+| Inspector | Yes, always there for the picked control (10 Dec 2026) |
+| Code for one control | A tab that shows only the picked control's code. Double-clicking a control with the full code open jumps to its code (10 Dec 2026) |
+| Libraries | Tinkle files (TNKL) are part of a project, beside the program (TNKR) (10 Dec 2026) |
+
+## The window
+
+One big Workshop window, laid out from left to right:
+
+1. **Controls.** One tile for each Toolbox control, each a small drawing of the real thing: Label, Button, Default button, Tick box, Radio set, Text field, Text area, Drop-down, List, Icon grid, Tabs, Bar, Picture, Ink canvas, Timer and Menu. Drag one onto the live app, or double-click it to add it to the picked window.
+2. **Code.** The project's files in tabs, with Tinker colouring and line numbers. Two views, switched by a tab above the code:
+   - **All code:** the whole file.
+   - **This control:** only the picked control's code: the line that makes it, its settings, and its handlers, wherever they are in the project. Edits here change the real file.
+
+   Double-clicking a control in the app jumps to its code: in All code it scrolls to the line that makes it, in This control it's already there.
+
+   A console under it shows build messages, `print` output and problems; clicking a problem jumps to its line.
+3. **The app, live.** Three tabs:
+   - **Live:** the program running as you type. Clicking a control picks it and jumps to the line that made it.
+   - **Flow:** the map (below).
+   - **Design:** the window frozen, for dragging and resizing controls without the program reacting.
+4. **Inspector,** under the app: the picked control's name and kind, its settings (text, place, size, colour, font, alignment), and its events. "Line 9 →" jumps to where it's made.
+
+**The toolbar** under the title bar: Run, Debug, Pause, Stop, the three steps, the stop point count, and on the right where you are (Live, the file, Saved).
+
+## Code and design stay one thing
+
+There is no hidden form file, as VB had. **The code is the design.** A control dragged on adds a line such as:
+
+```
+let total = newLabelAt(win, 120, 36, 60, 56, "4");
+```
+
+Moving or resizing it in Design changes the numbers in that line. Changing the line moves the control. The Inspector edits the same line, or the `set…` calls just under it.
+
+So a Workshop project is a normal Tinker program. It builds with the `tinker` command and opens in GS/Edit too. Nothing is locked into the Workshop.
+
+*Claude's, for Paul to check:* the Workshop only understands the lines it can read back (`newXAt` with plain numbers and text). A control made in a loop, or with worked-out numbers, still runs and shows in Live, but Design won't let you drag it. The Inspector says why.
+
+## Projects and Tinkle files
+
+A project is a folder holding one program (TNKR) and any number of Tinkle files (TNKL), the libraries. The Tinker rules still hold: a Tinkle file may hold only `function`, `type`, `const` and `export`, so windows and controls are made in the program, and handlers and helpers may live in a Tinkle file.
+
+- **The file tabs** show both kinds, each with its own mark. **File > New Tinkle File** adds one and its `import` line.
+- **This control** and **Flow** follow a handler into whichever file it's in. `onClick(more, addOne);` with `addOne` in `Counting.tnkl` shows `addOne` in This control and in Flow, labelled with its file.
+- **Stop points** work in Tinkle files as in the program.
+- **The Controls palette** can't drop a control into a Tinkle file: the code view says so and offers the program.
+- A Tinkle file shared by several projects is opened where it is, not copied.
+
+## Flow
+
+The Flow tab draws the program as boxes and wires:
+
+- **Windows,** each with the controls listed inside.
+- **Events,** one box for each handler (`onClick · more`), wired from its control. The box shows the handler's first lines.
+- **Values** the handlers change (`count`), wired to the controls that show them.
+
+Clicking a box jumps to its code. A handler from a Tinkle file is marked with the file's name. Dragging a control's dot onto empty space makes a new handler: it adds `onClick(more, () => { });` and puts the cursor inside it.
+
+Flow is worked out from the code each time it changes. It's never saved separately.
+
+## Debugging
+
+- **Stop points:** click in the margin by a line to set one (a red dot). Click again to remove it. The Stop points list switches them on and off without losing them.
+- **Debug** runs the program with its stop points. At one, the program freezes: the line turns yellow and its values show beside it (`who = "Ada"`).
+- **While paused,** the right side shows the values: those in the current function, the program's own, and a watch list you add to. The left shows the call stack. A small console lets you check a value by typing its name.
+- **Step over** runs the line. **Step in** goes into a function it calls. **Step out** finishes the current function. **Carry on** runs to the next stop point. **Stop** ends the program.
+- **When the program crashes,** the Workshop shows the file and line, as a stop point would, with the values at that moment.
+
+## What has to be built first
+
+The Workshop needs these before it can be written in Tinker:
+
+1. **Code colouring in TextEdit.** Already planned in the Tinker spec ("GS/Edit's core, for the Workshop"), so GS/Edit gets it too.
+2. **The document layer moved out of GS/Edit:** opening, safe saving, file types, Find and Replace. Also in the Tinker spec.
+3. **Tinker running a program from Tinker:** starting the built app and stopping it, with its `print` output coming back to the console.
+4. **The compiler telling the Workshop where things are:** which line made each control and each handler, and its problems as a list. The `tinker` command gives these as plain text when asked.
+5. **The debugger.** The compiler marks each line in the code it makes, and the Workshop sets and clears stop points in the running program, reads its values and steps it. *Claude's, for Paul to check:* the kernel needs a way for one task to pause another and read its memory. Following "keep the kernel small", this should be an access rule (only the task that started a program may do it), not a new family of calls.
+6. **Live picking:** the running app tells the Workshop which control was clicked, so it can jump to the line.
+
+## Built in steps
+
+1. **Code and Run.** The window, the code pane, the toolbar's Run and Stop, and the console. Replaces the early demo (`userland/apps/workshop.c`).
+2. **Live and Inspector.** The live app, picking a control, the Inspector, and jumping to the line.
+3. **Controls and Design.** Dragging controls on, moving and resizing them, the code changing to match.
+4. **Flow.**
+5. **Debugging.** Stop points, pausing, stepping, values and the call stack.
+
+## Still to ask Paul
+
+- Does a Workshop project keep one window per file, or can a file hold several windows?

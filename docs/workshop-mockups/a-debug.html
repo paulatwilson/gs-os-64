@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Workshop A · Debugging</title><link rel="stylesheet" href="gsos.css"></head>
+<body>
+<nav class="nav"><a href="a-studio.html">A · Studio</a><a class="on" href="a-debug.html">A · Debugging</a><a href="b-bench.html">B · Bench</a><a href="c-split.html">C · Split</a><a href="c-flow.html">C · Flow</a><a href="d-wires.html">D · Wires</a><a href="e-focus.html">E · Focus</a></nav>
+<div class="screen">
+  <div class="menubar"><span class="badge"><i style="background:var(--green)"></i><i style="background:var(--yellow)"></i><i style="background:var(--orange)"></i><i style="background:var(--red)"></i><i style="background:var(--purple)"></i><i style="background:var(--blue)"></i></span><b>Workshop</b><span>File</span><span>Edit</span><span>Arrange</span><span>Program</span><span>Window</span><span style="flex:1"></span><span class="dim">Thu 10 Dec  14:32</span></div>
+
+  <div class="win" style="left:20px;top:42px;width:1240px;height:740px">
+    <div class="bar"><span class="close"></span><span class="stripes"></span><span class="title">Tinker Workshop — Greeter · Debugging</span><span class="stripes"></span><span class="zoom"></span></div>
+    <div class="toolbar"><span class="tb off">▶ Run</span><span class="tb on" style="color:var(--yellow)">▶ Carry on</span><span class="tb off">❚❚ Pause</span><span class="tb stop">■ Stop</span><span class="sep"></span><span class="tb">↷ Step over</span><span class="tb">↓ Step in</span><span class="tb">↑ Step out</span><span class="sep"></span><span class="tb">● Stop points <span style="color:var(--soft)">2</span></span><span class="status"><span class="pill" style="background:var(--yellow);color:#1a1400">PAUSED</span>at stop point · Main.tnkr line 4</span></div>
+    <div class="body">
+      <!-- left: project, call stack, stop points -->
+      <div class="panel" style="width:210px;border-right:1px solid var(--well)">
+        <div class="head">PROJECT</div>
+        <div class="row">▾ Greeter</div>
+        <div class="row sel" style="padding-left:26px">▣ Main Window</div>
+        <div class="row" style="padding-left:26px"><span style="color:var(--purple)">▣</span> About Box</div>
+        <div class="row" style="padding-left:26px"><span style="color:var(--yellow)">{ }</span> Main.tnkr</div>
+        <div class="row" style="padding-left:26px"><span style="color:var(--orange)">◆</span> Icon.svg</div>
+        <div class="head" style="margin-top:8px">CALL STACK</div>
+        <div class="row sel">greet onClick <span style="margin-left:auto;font-size:11px">:4</span></div>
+        <div class="row" style="color:var(--soft)">Toolbox click <span style="margin-left:auto;font-size:11px">—</span></div>
+        <div class="row" style="color:var(--soft)">run <span style="margin-left:auto;font-size:11px">:12</span></div>
+        <div class="head" style="margin-top:8px">STOP POINTS</div>
+        <div class="row"><span style="width:9px;height:9px;border-radius:50%;background:var(--red)"></span>Main.tnkr <span style="margin-left:auto;color:var(--soft)">line 4</span></div>
+        <div class="row"><span style="width:9px;height:9px;border-radius:50%;background:var(--red)"></span>Main.tnkr <span style="margin-left:auto;color:var(--soft)">line 9</span></div>
+        <div class="row" style="color:var(--soft)"><span style="width:9px;height:9px;border-radius:50%;border:1.5px solid var(--soft)"></span>About.tnkr <span style="margin-left:auto">line 2 · off</span></div>
+        <div class="row" style="color:var(--soft);font-size:11px;white-space:normal;margin-top:6px">Click in the margin by any line to add or remove a stop point.</div>
+      </div>
+      <!-- centre: the running app over the code -->
+      <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+        <div class="tabs"><span class="tab on" style="box-shadow:inset 0 2px var(--yellow)">Greeter · running</span><span class="tab">Main Window · Design</span></div>
+        <div class="dots" style="flex:1;position:relative">
+          <div class="win" style="left:80px;top:36px;width:440px;height:270px">
+            <div class="bar"><span class="close"></span><span class="stripes"></span><span class="title">Greeter</span><span class="stripes"></span><span class="zoom"></span></div>
+            <div style="padding:22px;display:flex;flex-direction:column;gap:14px">
+              <div style="font-size:20px;color:#fff;font-weight:bold">Welcome to your app</div>
+              <div style="display:flex;flex-direction:column;gap:5px"><span style="font-size:11px;color:var(--soft)">Your name</span><div class="field">Ada</div></div>
+              <div style="align-self:flex-start;margin-top:8px"><span class="btn blue">Say hello</span></div>
+            </div>
+          </div>
+          <div style="position:absolute;left:540px;top:60px;width:200px;padding:10px 12px;border-radius:8px;background:var(--win);border:1px solid var(--yellow);font-size:12px;line-height:18px"><b style="color:var(--yellow)">Paused</b><br>Your app is frozen at line 4. Step through, or press Carry on.</div>
+        </div>
+        <div class="panel" style="height:250px;border-top:1px solid var(--well)">
+          <div class="tabs"><span class="tab on">Main.tnkr</span><span class="tab">Debug console</span><span class="tab">Output</span></div>
+          <div class="code well" style="flex:1"><div><i>1</i><span class="c">// When greet is clicked</span></div><div><i>2</i><span><span class="f">onClick</span>(greet, () =&gt; {</span></div><div><i>3</i><span>    <span class="k">let</span> who = nameField.text;</span></div><div class="here"><i class="bp here">4</i><span>    title.text = <span class="s">"Hello, "</span> + who + <span class="s">"!"</span>;</span><span style="margin-left:24px;color:var(--yellow);font-family:Helvetica;font-size:11px">who = "Ada"</span></div><div><i>5</i><span>    <span class="f">redraw</span>(win);</span></div><div><i>6</i><span>});</span></div><div><i>7</i><span></span></div><div><i>8</i><span class="c">// Count the visits</span></div><div><i class="bp">9</i><span>visits = visits + <span class="n">1</span>;</span></div></div>
+        </div>
+      </div>
+      <!-- right: variables and watch -->
+      <div class="panel" style="width:250px;border-left:1px solid var(--well)">
+        <div class="head">VARIABLES · here</div>
+        <div class="var changed"><b>who</b><span>"Ada"</span></div>
+        <div class="var"><b>nameField.text</b><span style="color:#9be38a">"Ada"</span></div>
+        <div class="var"><b>title.text</b><span style="color:#9be38a">"Welcome…"</span></div>
+        <div class="head" style="margin-top:6px">VARIABLES · program</div>
+        <div class="var"><b>visits</b><span style="color:var(--yellow)">3</span></div>
+        <div class="var"><b>win</b><span style="color:var(--soft)">Window "Greeter"</span></div>
+        <div class="head" style="margin-top:6px">WATCH</div>
+        <div class="var"><b>who.length</b><span style="color:var(--yellow)">3</span></div>
+        <div class="var" style="color:var(--soft)">+ add a watch</div>
+        <div class="head" style="margin-top:6px">DEBUG CONSOLE</div>
+        <div class="field" style="margin:0 12px;font:12px var(--mono);color:var(--soft)">› type to check a value</div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note">A · Debugging — paused at a stop point. Step through line by line, see every value, and watch the running app. Stop ends it; Carry on runs to the next stop point.</p>
+<script src="fit.js"></script>
+</body></html>
