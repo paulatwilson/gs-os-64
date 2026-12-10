@@ -160,6 +160,21 @@ USES = {
     'a use inside what it uses': (pic('<g id="a"><rect width="9" height="9"/><use href="#a"/></g>'), 'inside itself'),
     'a use that names nothing': (pic('<use href="r"/>'), "doesn't name a shape"),
     'too many uses inside uses': (pic(BOMB), 'is too detailed'),
+    'a picture inside a picture, moved to its box': (pic('<svg x="100" y="100" width="50" height="50" overflow="visible">'
+        '<rect width="50" height="50"/></svg>'), [(125, 125, BLACK), (25, 25, WHITE), (160, 125, WHITE)]),
+    'a picture inside spilling past its box': (pic('<svg x="100" y="100" width="50" height="50" overflow="visible">'
+        '<rect width="80" height="50"/></svg>'), [(170, 125, BLACK)]),
+    'a picture inside with its own viewBox': (pic('<svg x="50" y="50" width="100" height="100" viewBox="0 0 10 10" '
+        'overflow="visible"><rect width="10" height="10"/></svg>'), [(100, 100, BLACK), (55, 55, BLACK), (40, 40, WHITE), (160, 160, WHITE)]),
+    'overflow set in style=""': (pic('<svg x="100" width="50" height="50" style="overflow: visible">'
+        '<rect width="50" height="50"/></svg>'), [(125, 25, BLACK), (25, 25, WHITE)]),
+    'pictures inside pictures add up': (pic('<svg x="50" y="50" width="100" height="100" overflow="visible">'
+        '<svg x="50" y="50" width="50" height="50" overflow="visible"><rect width="50" height="50"/></svg></svg>'),
+        [(125, 125, BLACK), (75, 75, WHITE)]),
+    'a picture inside, its fill passed down': (pic('<g fill="red"><svg x="100" width="50" height="50" overflow="visible">'
+        '<rect width="50" height="50"/></svg></g>'), [(125, 25, RED)]),
+    'a picture inside, cut off at its box': (pic('<svg x="100" width="50" height="50"><rect width="80" height="50"/></svg>'),
+        'cut off at its box'),
 }
 
 # <style> sheets: name: (svg body, [(x, y, rgb)]), or the reason refused.
@@ -582,6 +597,63 @@ def main():
                 print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
                 stretch_failed += 1
     print(f'{len(STRETCH)} stretch tests: ' + ('ok' if not stretch_failed else f'{stretch_failed} FAILED'))
-    return 1 if failed or stretch_failed else 0
+    names_failed = 0
+    for i, (name, (text, args, want)) in enumerate(NAMES.items()):
+        src, png = f'{out}/n{i:02d}.svg', f'{out}/n{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200'] + args + [src, png], capture_output=True, text=True, timeout=20)
+        if isinstance(want, str):
+            if r.returncode != 1 or want not in r.stdout:
+                print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+                names_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            names_failed += 1
+            continue
+        got = read_png(png)(100, 100)
+        if max(abs(a - b) for a, b in zip(got, want)) > 2:
+            print(f'FAIL {name}: {got}, not {want}')
+            names_failed += 1
+    print(f'{len(NAMES)} colour name tests: ' + ('ok' if not names_failed else f'{names_failed} FAILED'))
+    return 1 if failed or stretch_failed or names_failed else 0
+
+# Colour names (var): name: (svg, svgpng's settings, rgb at the middle), or the reason refused.
+LIGHT = '@media (prefers-color-scheme: light) { :root { --k: #0000ff; } }'
+def named(css, fill, body=None):
+    return pic(f'<style>{css}</style>' + (body or f'<rect width="200" height="200" fill="{fill}"/>'))
+NAMES = {
+    'a name from :root': (named(':root { --k: #ff0000; }', 'var(--k)'), [], RED),
+    'a name with spaces': (named(':root{--k :  #ff0000 ;}', 'var( --k )'), [], RED),
+    'the last setting wins': (named(':root { --k: #000; } :root { --k: #ff0000; }', 'var(--k)'), [], RED),
+    'a name naming a name': (named(':root { --a: #ff0000; --k: var(--a); }', 'var(--k)'), [], RED),
+    'a name in a style rule': (named(':root { --k: #ff0000; } rect { fill: var(--k); }', None,
+        '<rect width="200" height="200"/>'), [], RED),
+    'a name in style=""': (named(':root { --k: #ff0000; }', None,
+        '<rect width="200" height="200" style="fill: var(--k)"/>'), [], RED),
+    'a name for a line': (named(':root { --k: #ff0000; }', None,
+        '<line x1="0" y1="100" x2="200" y2="100" stroke="var(--k)" stroke-width="40"/>'), [], RED),
+    'a name for a gradient stop': (named(':root { --k: #ff0000; }', None,
+        '<linearGradient id="g"><stop offset="0" stop-color="var(--k)"/><stop offset="1" stop-color="var(--k)"/></linearGradient>'
+        '<rect width="200" height="200" fill="url(#g)"/>'), [], RED),
+    'the otherwise, when not set': (named('', 'var(--k, #ff0000)'), [], RED),
+    'not the otherwise, when set': (named(':root { --k: #ff0000; }', 'var(--k, #000)'), [], RED),
+    'the dark set, in dark mode': (named(':root { --k: #ff0000; } ' + LIGHT, 'var(--k)'), [], RED),
+    'the light set, in light mode': (named(':root { --k: #ff0000; } ' + LIGHT, 'var(--k)'), ['-l'], BLUE),
+    'the dark set, in light mode without a light one': (named(':root { --k: #ff0000; --j: #000; } ' + LIGHT,
+        'var(--j)'), ['-l'], BLACK),
+    'the system\'s accent': (named('', 'var(--accent)'), ['-v', '--accent=0000ff'], BLUE),
+    'the system\'s light accent': (named('', 'var(--accent-light)'),
+        ['-v', '--accent=000000', '-v', '--accent-light=0000ff'], BLUE),
+    'the system\'s accent, not given': (named('', 'var(--accent)'), [], 'weren\'t given'),
+    'the system\'s accent, not given, with an otherwise': (named('', 'var(--accent, #ff0000)'), [], RED),
+    'a theme setting the accent': (named(':root { --accent: #ff0000; }', 'red'), [], 'system\'s own colours'),
+    'a name not set': (named(':root { --j: #000; }', 'var(--k)'), [], 'doesn\'t set'),
+    'names in a loop': (named(':root { --a: var(--k); --k: var(--a); }', 'var(--k)'), [], 'in a loop'),
+    'something else in :root': (named(':root { color: red; }', 'red'), [], 'other than colour names'),
+    'other rules for light mode': (named('@media (prefers-color-scheme: light) { rect { fill: red; } }', 'red'),
+        [], 'other than its colour names'),
+    'other @media': (named('@media print { :root { --k: #000; } }', 'red'), [], '@-rules'),
+}
 
 sys.exit(main())

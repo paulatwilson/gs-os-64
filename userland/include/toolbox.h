@@ -377,6 +377,8 @@ struct tb_gpu_frame {
  *         draw world dots p.x to p.x + p.width (and y) into p.canvas, at its 0, 0
  *     tb_draw_layer(ground, 1.0f);
  *
+ * Each part is handed out clear. tb_scroll_layer gives false if the
+ * layer has no dots (no memory, or no GPU): then nothing is handed out.
  * tb_layer_changed takes window dots, as for other layers. Use it with
  * TB_LAYER_SOLID for a ground; tb_layer_canvas gives NULL. */
 #define TB_LAYER_SCROLL 4
@@ -385,7 +387,7 @@ struct tb_layer_part {
     u32 width, height;
     struct ink_canvas *canvas;         /* its dots; (0, 0) is world dot (x, y). Until the next part */
 };
-void tb_scroll_layer(tb_layer *l, const struct gs_rect *view, i32 x, i32 y);
+bool tb_scroll_layer(tb_layer *l, const struct gs_rect *view, i32 x, i32 y);
 bool tb_layer_part(tb_layer *l, struct tb_layer_part *p);
 bool tb_set_gpu_painter(tb_window *w, void (*paint)(const struct tb_gpu_frame *f));
 bool tb_window_on_gpu(const tb_window *w);       /* is its next frame drawn by the GPU? */
@@ -418,7 +420,8 @@ bool tb_window_on_gpu(const tb_window *w);       /* is its next frame drawn by t
 bool tb_want_frames(tb_window *w, bool on);
 tb_layer *tb_new_layer(tb_window *w, int flags);
 void tb_dispose_layer(tb_layer *l);
-/* The layer's dots to draw into with Ink: only in the GPU painter. */
+/* The layer's dots to draw into with Ink: only in the GPU painter (a
+ * layer made during a frame gets them then). NULL if it has none. */
 struct ink_canvas *tb_layer_canvas(tb_layer *l);
 void tb_layer_changed(tb_layer *l, i32 x, i32 y, i32 width, i32 height);   /* dots */
 /* Send what changed, then stack the layer over the frame so far. */

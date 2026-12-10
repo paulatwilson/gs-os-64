@@ -262,6 +262,24 @@ typedef struct ink_picture ink_picture;
  * a gradient or pattern, which GS/OS can't draw yet"). */
 ink_picture *ink_open_picture(const char *path, char *why, int why_size);
 ink_picture *ink_picture_from_memory(const void *data, u64 length, const char **why);
+/* The same, with settings: colours the picture names but leaves to the
+ * program (var(--accent), var(--accent-light), var(--wait), given with
+ * their dashes), and whether to use its light set (the colour names in
+ * its @media (prefers-color-scheme: light), where it has them). A
+ * picture using the system's colours without them given is refused. */
+typedef struct {
+    const char *name;                          /* "--accent" */
+    ink_colour  colour;
+} ink_named_colour;
+typedef struct {
+    const ink_named_colour *colours;
+    int  ncolours;
+    bool light;
+} ink_picture_settings;
+ink_picture *ink_open_picture_with(const char *path, const ink_picture_settings *settings, char *why,
+                                   int why_size);
+ink_picture *ink_picture_from_memory_with(const void *data, u64 length, const ink_picture_settings *settings,
+                                          const char **why);
 void ink_dispose_picture(ink_picture *pic);
 /* Its own size, in its own units (the SVG's viewBox). */
 void ink_picture_size(const ink_picture *pic, float *width, float *height);

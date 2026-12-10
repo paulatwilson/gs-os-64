@@ -24,6 +24,7 @@ export type List;
 export type TextArea;
 export type Menu;
 export type MenuItem;
+export type Layer;
 
 // A window, shown at once, with a close box. Closing the last window
 // ends run().
@@ -156,6 +157,32 @@ export function redraw(window: Window);
 // drawn without one), so draw the same picture in both. False, and the
 // handler isn't kept, with no GPU (and always in text).
 export function onGpuPaint(window: Window, handler: (canvas: Canvas, width: float, height: float) => error): bool;
+// Layers, for games drawn by the GPU: a view's worth of dots on the
+// window, drawn with Ink and kept, then stacked by the GPU, so what's
+// costly to draw (a big scrolling map, a busy panel) is drawn again only
+// where it changed. A layer is the window's, and freed once nothing
+// holds it. Its kind:
+export const layerRedrawn = 0;   // drawn whole each time; several shapes faded as one
+export const layerKept = 1;      // kept: only what's new is drawn, and it can scroll
+// solid: no see-through dots (quicker); where nothing's drawn is black.
+export function newLayer(window: Window, kind: int, solid: bool): Layer;
+// The layer drawn on the canvas over x, y, width by height (points on
+// the window, cut by its edges), with the layer's point (left, top) at
+// that view's top left, so moving left and top scrolls it. opacity 1
+// solid and 0 not there at all. draw is handed each part to draw: a
+// canvas whose 0, 0 is the layer's point (x, y), and the part's size, so
+// it draws what's there, moved up and left by x and y. A redrawn layer:
+// all of the view, each time. A kept layer on the GPU: what's new in
+// view, and what redrawLayer asked for (all of it the first time and at
+// a new view size). Ink, in onPaint, draws all of it each time. Gives
+// back draw's error. On the GPU a layer is one picture: drawn twice in a
+// frame, it shows its last drawing both times.
+export function drawLayer(canvas: Canvas, layer: Layer, x: float, y: float, width: float, height: float,
+                          left: float, top: float, opacity: float,
+                          draw: (canvas: Canvas, x: float, y: float, width: float, height: float) => error): error;
+// That part of a kept layer (its own points) drawn again next time:
+// handed to draw. Nothing to do for a redrawn layer, drawn whole anyway.
+export function redrawLayer(layer: Layer, x: float, y: float, width: float, height: float);
 // The mouse in a window, on the desktop: pressed where no control is,
 // moved while it's held, and let go. Each handler is handed where, in
 // points from the window's top left.

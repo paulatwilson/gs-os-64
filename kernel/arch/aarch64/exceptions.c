@@ -11,6 +11,7 @@
 #include "console.h"
 #include "input.h"
 #include "net.h"
+#include "virtio_blk.h"
 #include "log.h"
 #include "pmm.h"
 #include "board.h"
@@ -154,7 +155,7 @@ static void save_report(const char *what, struct frame *f, u64 esr, u64 far)
     if (log_crash_save(r.n) == 0)
         kprintf("The report is saved; the next start-up puts it in System/Logs.\n");
     else
-        kprintf("The report couldn't be saved (no crash area on this disk: run make).\n");
+        kprintf("The crash report couldn't be saved.\n");
 }
 
 /* A program stopped: it crashed (`crashed`, with the fault's ESR and
@@ -261,10 +262,10 @@ struct frame *irq_handler(struct frame *f)
         return f;
     bool input = input_interrupt(irq);
     bool net = !input && net_interrupt(irq);
+    bool disk = !input && !net && virtio_blk_interrupt(irq);
     hal_irq_eoi(irq);
-    /* A key or a move has woken the window server, or frames netserver:
-     * if the CPU was idle, let it run now rather than at the next heartbeat. */
-    if ((input || net) && task_current()->id == 0)
+    /* If an IRQ woke a task while idle, run it now. */
+    if ((input || net || disk) && task_current()->id == 0)
         return sched_switch(f);
     return f;
 }

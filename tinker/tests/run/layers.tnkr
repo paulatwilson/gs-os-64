@@ -1,0 +1,104 @@
+// Milestone 3, Foundry step 3: layers. A kept, solid ground that
+// scrolls (only the strips coming into view are drawn), a kept panel
+// drawn again only when clicked, and a redrawn layer that fades three
+// circles as one. The same picture by the GPU (onGpuPaint) and by Ink
+// (onPaint). Not run by make test-tinker (it waits for the person): try
+// it in GS/OS with open Layers.tnkr.
+import { newWindowAt, onPaint, onGpuPaint, onFrame, onMouseDown, redraw, run,
+         newLayer, drawLayer, redrawLayer, layerKept, layerRedrawn } from "Toolbox";
+import { Canvas, rect, circle, text } from "Ink";
+import { floor, sin } from "Maths";
+
+let win = newWindowAt("Layers", 480, 320);
+let ground = newLayer(win, layerKept, true);
+let panel = newLayer(win, layerKept, false);
+let fade = newLayer(win, layerRedrawn, false);
+let time = 0.0;
+let groundParts = 0;
+let panelDraws = 0;
+let clicks = 0;
+
+// A map of 32-point tiles, as far as it goes: draw only those in the part.
+function tiles(c: Canvas, x: float, y: float, width: float, height: float): error {
+    groundParts++;
+    let tx0 = floor(x / 32);
+    let ty0 = floor(y / 32);
+    for (let ty = ty0; ty * 32 < y + height; ty++) {
+        for (let tx = tx0; tx * 32 < x + width; tx++) {
+            let colour = (tx + ty) % 2 == 0 ? 0xFF305070 : 0xFF406080;
+            rect(c, tx * 32 - x, ty * 32 - y, 32, 32, colour);
+            circle(c, tx * 32 - x + 16, ty * 32 - y + 16, 4, 0xFF80C0F0);
+        }
+    }
+}
+
+function scene(canvas: Canvas, width: float, height: float, by: string): error {
+    try drawLayer(canvas, ground, 0, 30, width, height - 30, time * 0.04, time * 0.025, 1, tiles);
+    try drawLayer(canvas, panel, width - 170, 40, 160, 60, 0, 0, 1, (c, x, y, w, h) => {
+        panelDraws++;
+        rect(c, 0, 0, 160, 60, 0xC0202020);
+        text(c, 10, 24, `Clicks: ${clicks}`, "Ada.64", 16, 0xFFFFFFFF);
+        text(c, 10, 48, `Panel drawn ${panelDraws}`, "Ada.64", 12, 0xFFC0C0C0);
+    });
+    // Three circles faded as one: where they cross is no darker.
+    let swing = sin(time / 600) * 30;
+    try drawLayer(canvas, fade, 20, 120, 220, 160, 0, 0, 0.5, (c, x, y, w, h) => {
+        circle(c, 70 + swing, 60, 50, 0xFFF04040);
+        circle(c, 130 - swing, 60, 50, 0xFF40F040);
+        circle(c, 100, 110, 50, 0xFF4040F0);
+    });
+    // The same circles each half see-through, for comparison.
+    circle(canvas, 330 + swing, 180, 50, 0x80F04040);
+    circle(canvas, 390 - swing, 180, 50, 0x8040F040);
+    circle(canvas, 360, 230, 50, 0x804040F0);
+    rect(canvas, 0, 0, width, 30, 0xFF101010);
+    text(canvas, 10, 21, `Drawn by ${by}, ${groundParts} ground parts`, "Ada.64", 14, 0xFFFFFFFF);
+}
+
+onPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height, "Ink");
+});
+let onGpu = onGpuPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height, "the GPU");
+});
+onFrame(win, (t) => {
+    time = t;
+    redraw(win);
+});
+onMouseDown(win, (x, y) => {
+    clicks++;
+    redrawLayer(panel, 0, 0, 160, 60);
+});
+
+// No leaks: a small second window, whose first paint makes 300,000
+// layers of both kinds, each drawn by an arrow seeing a new 10 KB
+// string, asked to draw again, drawn again and dropped.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+let small = newWindowAt("Churn", 120, 60);
+let rounds = 0;
+function churn(canvas: Canvas): error {
+    for (; rounds < 300000; rounds++) {
+        let words = chunk + `${rounds % 10}`;
+        let kind = rounds % 2 == 0 ? layerKept : layerRedrawn;
+        let l = newLayer(small, kind, rounds % 3 == 0);
+        let draw = (c: Canvas, x: float, y: float, w: float, h: float): error => {
+            rect(c, -x, -y, words.bytes / 250, 20, 0xFF2080C0);
+        };
+        try drawLayer(canvas, l, 10, 10, 60, 30, rounds % 7, 0, 1, draw);
+        redrawLayer(l, 0, 0, 60, 30);
+        try drawLayer(canvas, l, 10, 10, 60, 30, rounds % 7, 0, 1, draw);
+    }
+    text(canvas, 4, 56, `${rounds} layers`, "Ada.64", 12, 0xFFFFFFFF);
+}
+onPaint(small, (canvas, width, height) => {
+    return churn(canvas);
+});
+let smallOnGpu = onGpuPaint(small, (canvas, width, height) => {
+    return churn(canvas);
+});
+
+run();
+print("Closed.");

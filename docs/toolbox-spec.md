@@ -443,6 +443,14 @@ Paul's steer: text works as on any modern system, in every program. His choice: 
 
 `tb_window_dots(w)`: dots for one point in a window, its screen's scale times Text Size, as its painters' canvases have (`ink_dots`); 1 in text. For drawing a picture ahead of time at the size it will be shown (Tinker's sprites, docs/tinker-spec.md step 11).
 
+## Layers, three fixes (10 Dec 2026)
+
+For Tinker's layers (docs/tinker-spec.md step 12), in `userland/toolbox/gpu.c`. *Claude's, for Paul to check.*
+
+- **A layer made during a frame can be drawn in it:** it gets its dots when first asked for (`tb_layer_canvas`, `tb_layer_changed`, `tb_draw_layer`) while its window paints. Before, it had none until the next frame, so it drew nothing.
+- **A scrolling layer's parts are handed out clear** (`tb_layer_part`): the ring held the dots from before, so a see-through scrolling layer showed old drawing under new. A solid one is drawn over anyway (Oceanus' ground), so it looks the same.
+- **`tb_scroll_layer` gives back a `bool`:** false if the layer has no dots (no memory, or no GPU), so nothing will be handed out and the caller draws it another way.
+
 ## To do later
 
 - **Combo box, wanted soon** (Paul, 10 Dec 2026): a pop-up with a field at the top you can type into; the list below narrows to the names that match as you type, and Return or a click picks one. Today's pop-up only jumps to the next name starting with the letter pressed. Its look comes from the controls theme's `combo` piece (`theme-format-spec.md`).

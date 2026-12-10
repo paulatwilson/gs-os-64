@@ -70,6 +70,7 @@
 #define MAX_NUMBER    1e6f
 #define MAX_USE_DEPTH 8                       /* <use>s inside what other <use>s show */
 #define MAX_RULES     1024                    /* style sheet rules (one a selector) */
+#define MAX_NAMES     128                     /* colour names (--name) a picture sets */
 #define MAX_MATCHES   64                      /* rules that match one element */
 #define MAX_CLASSES   4                       /* .classes in one part of a selector */
 #define MAX_PARTS     4                       /* parts of a selector (a b > c) */
@@ -281,6 +282,14 @@ struct reader {
     bool   text_started, space_pending;        /* for SVG's spaces */
     char   filter_ids[MAX_FILTERS][32];
     char   results[MAX_PRIMS][32];             /* the filter being read: each step's result="" */
+    /* Colour names: the picture's own, from :root in its style sheets
+     * (light: inside @media (prefers-color-scheme: light)), and those the
+     * program reading it gives (--accent and the like). */
+    struct { const char *name, *name_end, *value, *value_end; bool light; } names[MAX_NAMES];
+    int    nnames;
+    const ink_picture_settings *settings;
+    bool   reading_light;                      /* the style sheet's light set */
+    int    name_depth;                         /* names naming names, to stop a loop */
 };
 
 static bool fail(struct reader *r, const char *why)
@@ -635,6 +644,68 @@ static bool word_is_any_case(const char *s, const char *end, const char *w)
  * commas or spaces, the alpha after a comma or a "/"), currentColor (the
  * `current` colour: the color property where it's written) and the 148
  * CSS colour names. Returns false if it's not one (why says so). */
+static bool colour(struct reader *r, const char *s, const char *end, ink_colour current, ink_colour *out, bool *none);
+
+static bool same(const char *a, const char *ae, const char *b, const char *be);
+
+/* The colour names only the system sets, filled in by the program
+ * reading the picture (the window server, from Appearance). */
+static bool system_name(const char *n, const char *ne)
+{
+    return word_is(n, ne, "--accent") || word_is(n, ne, "--accent-light") || word_is(n, ne, "--wait");
+}
+
+/* var(--name) or var(--name, otherwise): s is just past "var(", end at
+ * the closing ). The program's names first, then the picture's own (its
+ * light set's, when asked for and it has one), then the otherwise. */
+static bool named_colour(struct reader *r, const char *s, const char *end, ink_colour current, ink_colour *out,
+                         bool *none)
+{
+    if (end <= s || end[-1] != ')')
+        return fail(r, "has a colour that isn't one");
+    end--;
+    const char *n = s;
+    while (n < end && is_space(*n)) n++;
+    const char *ne = n;
+    while (ne < end && *ne != ',' && !is_space(*ne)) ne++;
+    const char *after = ne;
+    while (after < end && is_space(*after)) after++;
+    if (ne - n < 3 || n[0] != '-' || n[1] != '-' || (after < end && *after != ','))
+        return fail(r, "has a colour name (var) that isn't one");
+    const char *otherwise = after < end ? after + 1 : NULL;
+    const ink_picture_settings *set = r->settings;
+    for (int i = 0; set && i < set->ncolours; i++)
+        if (set->colours[i].name && word_is(n, ne, set->colours[i].name)) {
+            *none = false;
+            *out = set->colours[i].colour;
+            return true;
+        }
+    if (system_name(n, ne)) {
+        if (otherwise)
+            return colour(r, otherwise, end, current, out, none);
+        return fail(r, "uses the system's colours (var(--accent) and the like), which weren't given");
+    }
+    bool light = set && set->light;
+    int found = -1;
+    for (int i = r->nnames - 1; i >= 0 && found < 0; i--)
+        if (r->names[i].light && light && same(r->names[i].name, r->names[i].name_end, n, ne))
+            found = i;
+    for (int i = r->nnames - 1; i >= 0 && found < 0; i--)
+        if (!r->names[i].light && same(r->names[i].name, r->names[i].name_end, n, ne))
+            found = i;
+    if (found < 0) {
+        if (otherwise)
+            return colour(r, otherwise, end, current, out, none);
+        return fail(r, "uses a colour name (var) its style sheet doesn't set");
+    }
+    if (r->name_depth == 8)
+        return fail(r, "has colour names that name each other round in a loop");
+    r->name_depth++;
+    bool ok = colour(r, r->names[found].value, r->names[found].value_end, current, out, none);
+    r->name_depth--;
+    return ok;
+}
+
 static bool colour(struct reader *r, const char *s, const char *end, ink_colour current, ink_colour *out, bool *none)
 {
     while (s < end && is_space(*s)) s++;
@@ -650,6 +721,8 @@ static bool colour(struct reader *r, const char *s, const char *end, ink_colour 
         *out = current;
         return true;
     }
+    if (end - s >= 4 && memcmp(s, "var(", 4) == 0)
+        return named_colour(r, s + 4, end, current, out, none);
     if (*s == '#') {
         int n = (int)(end - s - 1), v[8];
         if (n != 3 && n != 4 && n != 6 && n != 8)
@@ -1451,6 +1524,51 @@ static bool starts(const char *s, const char *end, const char *w);
 
 /* A style sheet's text, s..end (CDATA markers and comments taken as
  * spaces). */
+/* "(prefers-color-scheme: light)", spaces anywhere: the light set. */
+static bool light_query(const char *s, const char *end)
+{
+    const char *want = "(prefers-color-scheme:light)";
+    for (; s < end; s++) {
+        if (is_space(*s))
+            continue;
+        if (*want != *s)
+            return false;
+        want++;
+    }
+    return *want == '\0';
+}
+
+/* :root { --name: colour; ... }: the picture's colour names. Nothing
+ * else may be set there, and not the system's own names. */
+static bool colour_names(struct reader *r, const char *s, const char *end)
+{
+    while (s < end) {
+        while (s < end && (is_space(*s) || *s == ';')) s++;
+        if (s == end)
+            break;
+        const char *n = s;
+        while (s < end && *s != ':' && *s != ';') s++;
+        const char *ne = s;
+        while (ne > n && is_space(ne[-1])) ne--;
+        if (s == end || *s != ':' || ne - n < 3 || n[0] != '-' || n[1] != '-')
+            return fail(r, "has :root style rules other than colour names (--name: colour)");
+        if (system_name(n, ne))
+            return fail(r, "sets the system's own colours (--accent, --accent-light or --wait)");
+        const char *v = ++s;
+        while (s < end && *s != ';') s++;
+        const char *ve = s;
+        while (v < ve && is_space(*v)) v++;
+        while (ve > v && is_space(ve[-1])) ve--;
+        if (r->nnames == MAX_NAMES)
+            return fail(r, "has too many colour names");
+        r->names[r->nnames].name = n, r->names[r->nnames].name_end = ne;
+        r->names[r->nnames].value = v, r->names[r->nnames].value_end = ve;
+        r->names[r->nnames].light = r->reading_light;
+        r->nnames++;
+    }
+    return true;
+}
+
 static bool style_sheet(struct reader *r, const char *s, const char *end)
 {
     while (s < end) {
@@ -1474,6 +1592,18 @@ static bool style_sheet(struct reader *r, const char *s, const char *end)
                 open++;
             bool keyframes = starts(s, end, "@keyframes") || starts(s, end, "@-webkit-keyframes");
             bool motion = starts(s, end, "@media");
+            if (motion && !r->reading_light && light_query(s + 6, open) && open < end && *open == '{') {
+                const char *close = block_end(open, end);
+                if (!close)
+                    return fail(r, "has a style sheet that's cut short");
+                r->reading_light = true;
+                bool ok = style_sheet(r, open + 1, close);
+                r->reading_light = false;
+                if (!ok)
+                    return false;
+                s = close + 1;
+                continue;
+            }
             if (motion) {
                 motion = false;
                 for (const char *q = s; q + 22 <= open; q++)
@@ -1496,6 +1626,17 @@ static bool style_sheet(struct reader *r, const char *s, const char *end)
             close++;
         if (close == end || *close != '}')
             return fail(r, "has a style sheet GS/OS can't read");
+        const char *sa = s, *sb = open;
+        while (sa < sb && is_space(*sa)) sa++;
+        while (sb > sa && is_space(sb[-1])) sb--;
+        if (word_is(sa, sb, ":root")) {
+            if (!colour_names(r, open + 1, close))
+                return false;
+            s = close + 1;
+            continue;
+        }
+        if (r->reading_light)
+            return fail(r, "has style rules for light mode other than its colour names (:root)");
         /* Each selector before the { is a rule of its own. */
         const char *sel = s;
         while (sel < open) {
@@ -2174,6 +2315,34 @@ static bool symbol_box(struct reader *r, const struct element *e, matrix *m)
     matrix fit = { k, 0, 0, k, (w - vw * k) / 2 - vx * k, (h - vh * k) / 2 - vy * k };
     *m = times(*m, fit);
     return true;
+}
+
+/* A picture inside a picture (a theme's pieces): its x, y, width and
+ * height are its box, and what's inside counts from the box's top left.
+ * A viewBox is fitted into the box as a symbol's is. Only one that lets
+ * its drawing spill past the box (overflow="visible", as a theme's pieces
+ * do) is drawn: cutting it off at the box isn't done yet. */
+static bool last_value(const struct reader *r, const struct element *e, const char *name, const char **v,
+                       const char **ve);
+
+static bool nested_box(struct reader *r, const struct element *e, matrix *m)
+{
+    const char *v, *ve;
+    if (!last_value(r, e, "overflow", &v, &ve) ||
+        !(word_is(v, ve, "visible") || word_is(v, ve, "auto")))
+        return fail(r, "has a picture inside a picture that's cut off at its box (not overflow=\"visible\"), "
+                       "which GS/OS can't draw yet");
+    float x, y, w, h;
+    if (!get_number(r, e, "x", &x, 0) || !get_number(r, e, "y", &y, 0) ||
+        !get_number(r, e, "width", &w, -1) || !get_number(r, e, "height", &h, -1))
+        return false;
+    matrix move = { 1, 0, 0, 1, x, y };
+    *m = times(*m, move);
+    float was_w = r->use_w, was_h = r->use_h;
+    r->use_w = w, r->use_h = h;
+    bool ok = symbol_box(r, e, m);
+    r->use_w = was_w, r->use_h = was_h;
+    return ok;
 }
 
 /* ---- Filters ----
@@ -2876,8 +3045,6 @@ static bool read_from(struct reader *r, int floor)
         if (word_is(n, ne, "title") || word_is(n, ne, "desc") || word_is(n, ne, "metadata") || foreign || animation ||
             (word_is(n, ne, "symbol") && !shown_symbol)) {
             l->where = IN_SKIP;
-        } else if (word_is(n, ne, "svg") && up) {
-            return fail(r, "has a picture inside a picture, which GS/OS can't draw yet");
         } else if (word_is(n, ne, "script")) {
             return fail(r, "has scripts, which GS/OS doesn't read");
         } else if (word_is(n, ne, "image")) {
@@ -2914,6 +3081,8 @@ static bool read_from(struct reader *r, int floor)
             return false;
         if (l->where != IN_SKIP) {
             if (!styled(r, &e, &l->st, l->where == IN_CLIP))
+                return false;
+            if (word_is(n, ne, "svg") && up && !nested_box(r, &e, &l->st.m))
                 return false;
             if (l->st.filter >= 0 && l->where == IN_DRAW && !tspan) {
                 l->layer_filter = l->st.filter;  /* its shapes, and its children's, through the filter */
@@ -3051,6 +3220,12 @@ static bool read_svg(struct reader *r)
 
 ink_picture *ink_picture_from_memory(const void *data, u64 length, const char **why)
 {
+    return ink_picture_from_memory_with(data, length, NULL, why);
+}
+
+ink_picture *ink_picture_from_memory_with(const void *data, u64 length, const ink_picture_settings *settings,
+                                          const char **why)
+{
     *why = NULL;
     if (length > MAX_BYTES) {
         *why = "is too big (over 1 MB)";
@@ -3070,6 +3245,7 @@ ink_picture *ink_picture_from_memory(const void *data, u64 length, const char **
     r->s = data;
     r->end = r->s + length;
     r->pic = pic;
+    r->settings = settings;
     bool ok = read_svg(r);
     if (ok && !r->seen_svg)
         ok = fail(r, "isn't an SVG file");
@@ -3093,6 +3269,11 @@ ink_picture *ink_picture_from_memory(const void *data, u64 length, const char **
 
 ink_picture *ink_open_picture(const char *path, char *why, int why_size)
 {
+    return ink_open_picture_with(path, NULL, why, why_size);
+}
+
+ink_picture *ink_open_picture_with(const char *path, const ink_picture_settings *settings, char *why, int why_size)
+{
     u8 *buf;
     u64 length;
     ink_picture *pic = NULL;
@@ -3100,7 +3281,7 @@ ink_picture *ink_open_picture(const char *path, char *why, int why_size)
     if (reason && strcmp(reason, "is too big") == 0)
         reason = "is too big (over 1 MB)";
     if (!reason)
-        pic = ink_picture_from_memory(buf, length, &reason);
+        pic = ink_picture_from_memory_with(buf, length, settings, &reason);
     free(buf);
     if (why && why_size > 0)
         strlcpy(why, reason ? reason : "", (usize)why_size);

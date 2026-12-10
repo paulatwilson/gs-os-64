@@ -57,6 +57,8 @@ struct tb_layer {
 
 static int started = -1;            /* Foundry: -1 not tried, 0 no, 1 yes */
 static u32 painting_scale;          /* the frame being painted: its dots per point */
+static const tb_window *painting;   /* the window being painted now (NULL between frames) */
+static u32 painting_width, painting_height;
 
 static bool start(void)
 {
@@ -213,6 +215,15 @@ static bool fit_layer(tb_layer *l, u32 width, u32 height, u32 scale)
     return true;
 }
 
+/* A window-sized layer made (or first drawn) during its window's frame:
+ * made then, so it can be drawn in that frame. False: it has no dots. */
+static bool ready(tb_layer *l)
+{
+    if (!l->dots && !(l->flags & TB_LAYER_SCROLL) && painting == l->window)
+        fit_layer(l, painting_width, painting_height, painting_scale);
+    return l->dots != NULL;
+}
+
 tb_layer *tb_new_layer(tb_window *w, int flags)
 {
     if (!w)
@@ -248,14 +259,14 @@ void tbgpu_forget(tb_window *w)
 
 struct ink_canvas *tb_layer_canvas(tb_layer *l)
 {
-    return l && l->dots && !(l->flags & TB_LAYER_SCROLL) ? &l->canvas : NULL;
+    return l && !(l->flags & TB_LAYER_SCROLL) && ready(l) ? &l->canvas : NULL;
 }
 
 static void scroll_todo(tb_layer *l, i32 x, i32 y, i32 w, i32 h);
 
 void tb_layer_changed(tb_layer *l, i32 x, i32 y, i32 width, i32 height)
 {
-    if (!l || !l->dots || width <= 0 || height <= 0)
+    if (!l || width <= 0 || height <= 0 || !ready(l))
         return;
     if (l->flags & TB_LAYER_SCROLL) {   /* on the window: into world dots */
         scroll_todo(l, x - (i32)l->view.x + l->sx, y - (i32)l->view.y + l->sy, width, height);
@@ -370,7 +381,7 @@ static void draw_scroll(tb_layer *l, float opacity);
 
 void tb_draw_layer(tb_layer *l, float opacity)
 {
-    if (!l || !l->dots)
+    if (!l || !ready(l))
         return;
     if (l->flags & TB_LAYER_SCROLL) {
         draw_scroll(l, opacity);
@@ -410,14 +421,14 @@ static void scroll_todo(tb_layer *l, i32 x, i32 y, i32 w, i32 h)
     l->todo[l->ntodo++] = (struct wrect){ x0, y0, x1 - x0, y1 - y0 };
 }
 
-void tb_scroll_layer(tb_layer *l, const struct gs_rect *view, i32 x, i32 y)
+bool tb_scroll_layer(tb_layer *l, const struct gs_rect *view, i32 x, i32 y)
 {
     if (!l || !view || !(l->flags & TB_LAYER_SCROLL) || !view->width || !view->height || !tbgpu_wanted(l->window))
-        return;
+        return false;
     u32 scale = painting_scale ? painting_scale : 1;
     if (!l->dots || l->width != view->width || l->height != view->height || l->scale != scale) {
         if (!fit_layer(l, view->width, view->height, scale))
-            return;
+            return false;
         l->whole = false;
     }
     l->view = *view;
@@ -428,7 +439,7 @@ void tb_scroll_layer(tb_layer *l, const struct gs_rect *view, i32 x, i32 y)
         l->ntodo = 0;
         scroll_todo(l, x, y, (i32)l->width, (i32)l->height);
         l->whole = true;
-        return;
+        return true;
     }
     /* Parts not yet drawn stay (cut to the new view); then the strips that came in. */
     int n = l->ntodo;
@@ -441,6 +452,7 @@ void tb_scroll_layer(tb_layer *l, const struct gs_rect *view, i32 x, i32 y)
     if (dx < 0) scroll_todo(l, x, y, -dx, (i32)l->height);
     if (dy > 0) scroll_todo(l, x, y + (i32)l->height - dy, (i32)l->width, dy);
     if (dy < 0) scroll_todo(l, x, y, (i32)l->width, -dy);
+    return true;
 }
 
 /* Send the part handed out last, now it's drawn. */
@@ -475,6 +487,9 @@ bool tb_layer_part(tb_layer *l, struct tb_layer_part *p)
     p->y = r.y;
     p->width = (u32)r.w;
     p->height = (u32)r.h;
+    /* Handed out clear: the ring still holds what was there before. */
+    for (i32 j = 0; j < r.h; j++)
+        memset(l->dots + (usize)(ry + j) * l->width + rx, 0, (usize)r.w * 4);
     ink_canvas_init(&l->canvas, l->dots + (usize)ry * l->width + rx, r.w, r.h, (int)l->width, (int)l->scale);
     p->canvas = &l->canvas;
     l->drawing = (struct gs_rect){ (u32)rx, (u32)ry, (u32)r.w, (u32)r.h };
@@ -517,6 +532,9 @@ bool tbgpu_paint(tb_window *w, struct gs_window *gw, int pic)
     }
     foundry_frame(pic);
     painting_scale = gw->scale;
+    painting = w;
+    painting_width = gw->width;
+    painting_height = gw->height;
     foundry_premultiplied(false);
     foundry_smooth(false);
     ink_canvas ink;
@@ -524,5 +542,6 @@ bool tbgpu_paint(tb_window *w, struct gs_window *gw, int pic)
     ink.zoom = tbx_zoom;                /* Text Size, as the window's own canvas */
     struct tb_gpu_frame f = { gw->width, gw->height, gw->scale, fresh, &ink, w };
     w->gpu_paint(&f);
+    painting = NULL;
     return foundry_frame_done() == GS_OK;
 }

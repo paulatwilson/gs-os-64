@@ -7,7 +7,7 @@ This covers title bars, the window frame, pointers and controls.
 ## Files
 
 - **One SVG file per part:** a title bar theme, a controls theme or a pointer theme. People mix them in System Settings > Appearance.
-- **Where they live:** built-in themes in `System/Themes`, and each person's own in a `Themes` folder in their home. Both show in Appearance.
+- **Where they live:** built-in themes in `System/Themes`, and each person's own in a `Themes` folder in their home. Both show in Appearance. In the source, built-in themes are in `disk/themes/` (Paul, 10 Dec 2026), as keyboards and icons are. The Makefile doesn't copy them to the disk yet.
 - **Version:** the `<svg>` element carries `data-theme-version="1"`. Readers ignore any `data-` setting they don't know, so the format can grow and old themes still work.
 
 ## Pieces
@@ -58,6 +58,7 @@ Theme colours can use `var(--accent)` and `var(--accent-light)`, filled in from 
 
 - The first set is the dark one. The light set is optional: without it, the dark colours are used in light mode too.
 - Names are the theme maker's own. `--accent`, `--accent-light` and `--wait` are the system's, filled in by the window server, and a theme can't set them.
+- `--accent-light` is a softer partner for each rainbow accent, hand-picked, one for dark mode and one for light (Paul, 10 Dec 2026). It's the highlight behind a chosen row, with `field-text` on top, so it has to stay readable. Mixing the accent with white was turned down: in dark mode the row goes too pale for light text. The shades are still to be picked.
 - A browser shows the set that matches the computer it runs on. Not every editor understands CSS variables (Inkscape, as far as I know, doesn't), so there a theme may show its colours wrongly. *Claude's, not checked.*
 - *Claude's, for Paul to check: the light set is chosen with `@media (prefers-color-scheme: light)`, CSS's own way, so a theme previews correctly in a browser.*
 
@@ -183,10 +184,10 @@ So they aren't forgotten. Each gets its pieces when it's built.
 ## What Ink needs to learn
 
 - Find pieces by `data-piece` and the other settings, and draw one piece on its own.
-- CSS colour names in `var(--name)`, filled in by the caller; and a theme's own variables from `:root` in its `<style>`, with the light set from `@media (prefers-color-scheme: light)` when the person picks light mode.
+- **Done (10 Dec 2026):** CSS colour names in `var(--name)`, with an optional otherwise (`var(--name, #fff)`). The caller gives the system's names and picks light or dark with `ink_open_picture_with` (`ink.h`). The theme's own come from `:root` in its `<style>`, and the light set from `@media (prefers-color-scheme: light)`. A theme that uses `--accent` when none is given is refused. Tested in `tools/svgtest/run.py`; `tools/svgpng` takes `-v --accent=RRGGBB` and `-l`.
 - Keep a blurred frame as dots and stretch those (it can already stretch pictures).
 - Find the centre of a `data-hot` or `data-pivot` circle after moves and scaling, and leave those circles undrawn.
-- Read a nested `<svg>` (today it refuses one: "a picture inside a picture"): its box, places counted from its top left, and `overflow="visible"`.
+- **Done (10 Dec 2026):** read a nested `<svg>`: its box, places counted from its top left, and `overflow="visible"`. One without `overflow="visible"` is refused, as cutting off at the box isn't done yet.
 - Draw a piece turned about a point (the wait hands, the progress needle, the turn selector).
 - Repeat a piece's middle like tiles (`data-repeat`).
 - `text-transform="uppercase"` on text (for `button-label` and the like).

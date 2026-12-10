@@ -50,30 +50,32 @@ void tk_rt_free_function(struct tk_function *f)
     free(f);
 }
 
-/* Call a Tinker function from C: its inputs in x0 up, itself in x9 (as
- * made code calls one), its result back in x0. It takes over the inputs'
+/* Call a Tinker function from C: its inputs (v, TK_HAND_MOST of them;
+ * those it doesn't take are anything) in x0 up, itself in x9 (as made
+ * code calls one), its result back in x0. It takes over the inputs'
  * references; the caller keeps its own on f. Its code saves what C needs
  * kept (it uses only x0 to x17, d0 to d2, and its own frame), so this only
  * moves the values over and jumps. */
-__attribute__((naked)) i64 tk_rt_call(const struct tk_function *f, i64 a, i64 b, i64 c, i64 d)
+__attribute__((naked)) i64 tk_rt_call(const struct tk_function *f, const i64 v[TK_HAND_MOST])
 {
     __asm__ volatile("mov x9, x0\n\t"
                      "ldr x16, [x9, #16]\n\t"
-                     "mov x0, x1\n\t"
-                     "mov x1, x2\n\t"
-                     "mov x2, x3\n\t"
-                     "mov x3, x4\n\t"
+                     "ldr x0, [x1, #0]\n\t"
+                     "ldp x2, x3, [x1, #16]\n\t"
+                     "ldp x4, x5, [x1, #32]\n\t"
+                     "ldr x6, [x1, #48]\n\t"
+                     "ldr x1, [x1, #8]\n\t"
                      "br x16\n\t");
 }
 
-/* The one way C calls Tinker: f handed `count` values (up to 4), each with
- * a reference of its own, their shapes in `shapes` (NULL for an int or
- * bool). f may take fewer, as TypeScript allows; the ones it doesn't take
+/* The one way C calls Tinker: f handed `count` values (up to
+ * TK_HAND_MOST), each with a reference of its own, their shapes in
+ * `shapes` (NULL for an int or bool). f may take fewer, as TypeScript allows; the ones it doesn't take
  * are given up here, so nothing leaks. The caller's file and line are put
  * back after, so a stop later names the caller's line. */
 i64 tk_rt_hand(const struct tk_function *f, const i64 *values, const struct tk_shape *const *shapes, i64 count)
 {
-    i64 v[4] = { 0, 0, 0, 0 };
+    i64 v[TK_HAND_MOST] = { 0 };
     for (i64 i = 0; i < count; i++) {
         if (i < f->inputs)
             v[i] = values[i];
@@ -81,7 +83,7 @@ i64 tk_rt_hand(const struct tk_function *f, const i64 *values, const struct tk_s
             tk_rt_release_as(values[i], shapes[i]);
     }
     struct tk_where here = tk_rt_where;
-    i64 r = tk_rt_call(f, v[0], v[1], v[2], v[3]);
+    i64 r = tk_rt_call(f, v);
     tk_rt_where = here;
     return r;
 }

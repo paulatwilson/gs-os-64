@@ -33,7 +33,7 @@ Six styles, for buttons, tick boxes, radio buttons, fields, sliders, bars and sw
 
 ## The default controls
 
-Being picked control by control from the six styles (Paul, 10 Dec 2026). The six are drawn as theme files in `themes/`, side by side in `themes/all-controls.png`.
+Being picked control by control from the six styles (Paul, 10 Dec 2026). The six are drawn as theme files in `disk/themes/`, side by side in `themes/all-controls.png`.
 
 - **Buttons:** Keycap
 - **Tick boxes:** Keycap (the sideways switch)
@@ -46,6 +46,9 @@ Being picked control by control from the six styles (Paul, 10 Dec 2026). The six
 - **List:** Keycap (a sunken well; the chosen row a raised key colour)
 - **Search box:** Keycap's sunken well with a magnifying glass in its left edge, on top of a list that filters as you type (Paul, 10 Dec 2026; the Toolbox has to build it first)
 - **Scroll pill:** Keycap's quiet grey (it still glows in the person's colour while the system key is held, as now)
+- **Words:** Keycap's: Ada.64, normal capitals, everywhere (no spaced capitals on buttons)
+
+So the default controls are Keycap, with the LED lamps, the solid accent triangle, and the combo and search boxes added: `disk/themes/keycap-controls.svg`.
 
 ## Pointers
 

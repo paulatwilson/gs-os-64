@@ -207,7 +207,7 @@ struct frame *sched_tick(struct frame *f)
 
     for (int i = 1; i < MAX_TASKS; i++) {
         struct task *t = &tasks[i];
-        if (t->state == TASK_WAITING && t->wake_tick <= now)
+        if (t->state == TASK_WAITING && !t->wait_event && t->wake_tick <= now)
             t->state = TASK_BACKGROUND;
         /* A finished task's stack is free to reuse once we're not on it. */
         if (t->state == TASK_DONE && t != current) {
@@ -252,9 +252,26 @@ void task_wake(int id)
 {
     u64 flags = irq_save();
     struct task *t = task_find(id);
-    if (t && t->state == TASK_WAITING)
+    if (t && t->state == TASK_WAITING && !t->wait_event)
         t->state = TASK_BACKGROUND;
     irq_restore(flags);
+}
+
+void task_wait_event(const void *event)
+{
+    current->wait_event = event;
+    current->state = TASK_WAITING;
+    arch_yield();
+    current->wait_event = NULL;
+}
+
+void task_wake_event(const void *event)
+{
+    for (int i = 1; i < MAX_TASKS; i++) {
+        struct task *t = &tasks[i];
+        if (t->state == TASK_WAITING && t->wait_event == event)
+            t->state = TASK_BACKGROUND;
+    }
 }
 
 /* ---- Bells (Paul's choice, like the Amiga's signals) ----
@@ -268,7 +285,7 @@ void task_ring(int id, u32 bits)
     struct task *t = task_find(id);
     if (t && t->state != TASK_DONE) {
         t->bells |= bits;
-        if (t->state == TASK_WAITING && (t->bells & t->bell_mask))
+        if (t->state == TASK_WAITING && !t->wait_event && (t->bells & t->bell_mask))
             t->state = TASK_BACKGROUND;
     }
     irq_restore(flags);

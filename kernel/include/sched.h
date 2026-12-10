@@ -12,7 +12,7 @@ enum task_state {
     TASK_FREE = 0,
     TASK_ACTIVE,        /* running right now */
     TASK_BACKGROUND,    /* ready, waiting for its turn */
-    TASK_WAITING,       /* asleep until a set time */
+    TASK_WAITING,       /* asleep until a set time or an event */
     TASK_DONE,          /* finished, memory to be tidied up */
     TASK_NEW,           /* being set up: not run, and not tidied up */
 };
@@ -40,6 +40,7 @@ struct task {
     void *stack;
     usize stack_pages;
     u64 wake_tick;
+    const void *wait_event;
     u64 ticks;              /* how many heartbeats it has used */
     u64 *space;             /* its memory map */
     struct process *proc;   /* NULL for parts of the system */
@@ -69,6 +70,10 @@ void task_sleep_unless(u64 ms, bool (*ready)(void *arg), void *arg);
 /* Wake a task that's sleeping (call it after making whatever it waits
  * for ready). Does nothing if it isn't asleep. */
 void task_wake(int id);
+/* With IRQs masked, check the condition and call this while it is false.
+ * Returns with IRQs still masked. Recheck the condition after waking. */
+void task_wait_event(const void *event);
+void task_wake_event(const void *event);  /* IRQs masked, including in an IRQ */
 /* Bells: ring bits on a task; it wakes if it's waiting for any of them.
  * Safe from interrupts. */
 void task_ring(int id, u32 bits);

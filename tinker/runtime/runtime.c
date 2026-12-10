@@ -72,6 +72,9 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_NOT_A_GRADIENT] = "a gradient has 1 to 16 stops, as many offsets as colours, each offset 0 to 1 "
                                    "and none less than the one before; its spread is spreadPad, spreadReflect or "
                                    "spreadRepeat",
+        [TK_STOP_NOT_A_LAYER_KIND] = "a layer is layerRedrawn or layerKept",
+        [TK_STOP_OTHER_WINDOW] = "a layer is drawn only on its own window's canvas",
+        [TK_STOP_LAYER_TOO_FAR] = "this part of the layer is too far out: its dots go past an int's 32 bits",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";

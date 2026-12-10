@@ -106,6 +106,7 @@ void kmain(void)
         task_create("Session", session_task);
     kprintf("\n");
 
+    files_enable_disk_irqs();
     irq_enable();
 
     /* The idle task: sleep until the next interrupt. */

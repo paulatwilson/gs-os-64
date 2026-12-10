@@ -708,6 +708,36 @@ drawSprite(canvas, ship, x, y, 40, 40, 1, turn, true);   // opacity 1, turned, s
   - Every experiment taken out: Foundry is as committed.
 - *Not tested:* Text Size 1.25 or 1.5 with sprites; sprites with no room on the GPU drawn by Ink there.
 
+**Step 12, Foundry step 3: layers (10 Dec 2026).** Paul: layers, scrolling ones too, in `/Libraries/Toolbox` as C has them (`tb_new_layer` and the rest); simple and consistent, nothing lost.
+
+```
+import { newLayer, drawLayer, redrawLayer, layerKept } from "Toolbox";
+
+let ground = newLayer(win, layerKept, true);              // kept, solid
+// in the scene onPaint and onGpuPaint both draw:
+try drawLayer(canvas, ground, 0, 30, width, height - 30, camX, camY, 1, (c, x, y, w, h) => {
+    // draw the map from (x, y), w by h, moved up and left by x and y
+});
+```
+
+- **Two kinds, C's:** `layerRedrawn` (drawn whole each time it's drawn) and `layerKept` (kept, so only what's new is drawn), constants with C's numbers, as `capRound` is; anything else stops (`TK_STOP_NOT_A_LAYER_KIND`). `solid` is a `bool`, as Toolbox flags are: no see-through dots, so quicker, and black where nothing's drawn.
+- **Every kept layer can scroll** *(Claude's, for Paul to check)*: Tinker's kept layer is the Toolbox's scrolling layer (`TB_LAYER_SCROLL`); a kept layer that never moves is one that never scrolls. So C's three kinds are two in Tinker, and nothing is lost.
+- **One call draws a layer, saying everything** (as Ink's calls hold no settings): `drawLayer(canvas, layer, x, y, width, height, left, top, opacity, draw): error`. The view is `x, y, width by height`, in points on the window, cut by its edges; the layer's point `(left, top)` is at the view's top left, so moving `left` and `top` scrolls it. `draw` is handed each part to draw, `(canvas, x, y, width, height)`: a canvas whose 0, 0 is the layer's point `(x, y)`, and the part's size, so it draws what's there moved up and left by `x` and `y` (as C's `tb_layer_part` hands parts). A function handed over, as `blurred` and `newSprite` take one; it gives back `draw`'s error, so it's written `try drawLayer(...)`. It does what C's `tb_layer_canvas`, `tb_layer_changed` (for what's drawn: Ink's own changed area says where), `tb_scroll_layer`, `tb_layer_part` and `tb_draw_layer` do.
+- **What `draw` is handed:** a redrawn layer, all of the view, each time. A kept layer on the GPU: the strips that came into view, what `redrawLayer` asked for, and all of it the first time and at a new view size. Each part comes clear.
+- **`redrawLayer(layer, x, y, width, height)`:** that part of a kept layer (in its own points) is handed to `draw` again next time, as C's `tb_layer_changed`. Nothing to do for a redrawn layer, nor for a part out of view (drawn as it comes in).
+- **The same picture in both painters** (as sprites): on a canvas the GPU doesn't draw (`onPaint`, inside `blurred`, a sprite's), the canvas lends `draw` a clear block the view's size (black for a solid layer, as the GPU shows it), handed all of it at once, then laid down with the opacity (`ink_draw_dots_turned`). So `onPaint` draws a kept layer whole every time, as C games' Ink painters do.
+- **A layer the GPU can't have dots for stops** with `out of memory` (no memory for them, or no room for another GPU picture), as running out of memory does everywhere (step 4). Found by the leak test: at first such a layer was drawn by Ink instead, as a sprite with no room on Foundry's sheets is, and that hid the leak (300,000 layers kept on purpose finished without a word). A sprite's room is a few sheets, so drawing it with Ink is right there; a layer's dots are the program's own memory.
+- **A layer's view is in whole dots,** on both painters, to the nearest, as the GPU draws it. Its dots past an int's 32 bits stop (`TK_STOP_LAYER_TOO_FAR`).
+- **A layer is its window's:** drawn on another window's canvas, it stops (`TK_STOP_OTHER_WINDOW`), in both painters. Freed once nothing holds it (`tb_dispose_layer`).
+- **On the GPU a layer is one picture,** so drawn twice in a frame it shows its last drawing both times, as in C. Said in `Toolbox.tnkl`, not stopped. *Claude's, for Paul to check.*
+- **C hands a Tinker function up to 7 values now** (`TK_HAND_MOST`, a Tinker function's 8 registers less the one C names it in; it was 4), for `draw`'s five. `tk_rt_call` takes them as an array.
+- **The Toolbox's layers, three fixes** (`userland/toolbox/gpu.c`) *(Claude's, for Paul to check)*:
+  - A layer made during a frame can be drawn in that frame: it gets its dots then (it had none until the next frame).
+  - A scrolling layer's parts are handed out clear. The ring still held the dots that were there before, so a see-through scrolling layer showed old drawing under new; a solid one was always drawn over (Oceanus' ground), so it looks the same.
+  - `tb_scroll_layer` gives back a `bool`: false if the layer has no dots (no memory, or no GPU), so a caller knows to draw it another way.
+- Tested: `make test-tinker`, with `tinker/tests/run/layers.tnkr` (built, not run: it waits for the person), and `Closures`, `Filters` and `Functions` built and run inside GS/OS, matching their `.expected` (handing values to arrows changed). In QEMU, built inside GS/OS; on the desktop without the GPU, `open Layers.tnkr` drew a kept, solid ground of tiles scrolling across and down, a see-through kept panel counting clicks, and three circles in a redrawn layer at half opacity (no darker where they cross) beside the same circles each half see-through (darker where they cross). Ink drew the ground and panel whole each paint, as it should (`Claude outputs/Tinker layers by Ink.png`). On the GPU (QEMU with virgl): the same picture; the panel drawn only on its first frame and once for each click (3 after 2 clicks), and the ground in strips, about two a frame (`Tinker layers by the GPU.png`). The leak loop (a small second window's first paint making 300,000 layers of both kinds, solid and not, each drawn by an arrow seeing a new 10 KB string, asked to draw again, drawn again and dropped) finished, with Ink (under 7 minutes) and on the GPU (15 to 20 minutes). With freeing a layer taken out on purpose, on the GPU, it stopped with `Layers.tnkr stopped: out of memory (line 90 of Layers.tnkr)`, the `drawLayer` line, on screen (`Tinker layers leak caught.png`).
+- *Not tested:* the final code's full GPU run (the stop in place of drawing with Ink came after the passing GPU run; the leak run used it); the three new stops on screen; Text Size 1.25 or 1.5 with layers; a see-through scrolling layer showing its parts come clear; Oceanus with the Toolbox's changes.
+
 ## Still to ask Paul
 
 

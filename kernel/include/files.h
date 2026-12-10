@@ -6,6 +6,7 @@
 
 /* Finds the disk and mounts it. */
 void files_start(void);
+void files_enable_disk_irqs(void);   /* after boot disk reads, before IRQs are unmasked */
 bool files_mounted(void);
 const char *files_volume_name(void);
 /* This disk's id for the system or a built-in group (all zeros if there's

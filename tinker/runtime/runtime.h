@@ -153,6 +153,9 @@ enum tk_stop_why {
     TK_STOP_SAME_PATH,          /* stroke given one path as both out and line */
     TK_STOP_TOO_MANY_WITHIN,    /* filling within more paths than Ink takes (4) */
     TK_STOP_NOT_A_GRADIENT,     /* a gradient's stops or spread aren't ones Ink can draw */
+    TK_STOP_NOT_A_LAYER_KIND,   /* newLayer given a kind that isn't layerRedrawn or layerKept */
+    TK_STOP_OTHER_WINDOW,       /* a layer drawn on another window's canvas */
+    TK_STOP_LAYER_TOO_FAR,      /* a layer's dots in view past an int's 32 bits */
 };
 
 /* A window's canvas (Ink.tnkl's Canvas): Ink's canvas while the window
@@ -250,7 +253,10 @@ void tk_rt_free_record(struct tk_record *r);
 /* Functions and boxes, in functions.c. */
 struct tk_box *tk_rt_box_new(const struct tk_shape *of, i64 value);     /* takes value's reference */
 struct tk_function *tk_rt_function_new(const struct tk_function *made, i64 boxes);  /* made's code, boxes to fill */
-i64 tk_rt_call(const struct tk_function *f, i64 a, i64 b, i64 c, i64 d);   /* f(a, b, c, d) from C; f takes them over */
+/* The most values C hands a Tinker function: its 8 registers, less the
+ * one C names the function in. */
+#define TK_HAND_MOST 7
+i64 tk_rt_call(const struct tk_function *f, const i64 v[TK_HAND_MOST]);   /* f(v...) from C; f takes them over */
 i64 tk_rt_hand(const struct tk_function *f, const i64 *values, const struct tk_shape *const *shapes, i64 count);
 i64 tk_rt_ask(const struct tk_function *f, struct tk_list *l, i64 i);  /* f(item i, i, l) */
 i64 tk_rt_list_reduce(struct tk_list *l, struct tk_function *f, i64 start, const struct tk_shape *sum_shape);

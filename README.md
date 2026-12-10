@@ -413,7 +413,9 @@ and the Toolbox for windowed programs.
   any outline with paths, lines with `stroke`, cut-outs, clips and
   gradients, blurs, words as shapes; `onGpuPaint` has the GPU draw it,
   and `import { newSprite, drawSprite } from "Foundry";` gives sprites, drawn
-  once and then moved, stretched, turned and faded, by the GPU or Ink)
+  once and then moved, stretched, turned and faded, by the GPU or Ink;
+  `newLayer` and `drawLayer` give layers, kept and scrolling, drawn again
+  only where they changed)
   (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
   `isKeyDown("ArrowLeft")` run a game; and `import { playSong } from "MusicShop";`

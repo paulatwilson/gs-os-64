@@ -23,6 +23,8 @@
 #include "hal.h"
 #include "format.h"
 #include "gsfs_format.h"
+#include "files.h"
+#include "virtio_blk.h"
 
 #define HEAD      ((usize)sizeof(struct gs_log_line))     /* 48 bytes */
 #define LINE_MAX  ((HEAD + GS_LOG_TEXT_MAX + 1 + 7) & ~(usize)7)
@@ -304,6 +306,7 @@ usize log_tail_text(char *out, usize max)
 static struct block_device *crash_disk;
 static u64  crash_start, crash_blocks;
 static u8   crash_buf[CRASH_BYTES] __attribute__((aligned(16)));
+static u8   panic_buf[CRASH_BYTES] __attribute__((aligned(16)));
 static bool crash_waiting;            /* crash_buf holds a report from last time */
 
 void log_crash_setup(struct block_device *disk, u64 start_block, u64 blocks)
@@ -330,15 +333,16 @@ void log_crash_setup(struct block_device *disk, u64 start_block, u64 blocks)
 char *log_crash_text(usize *room)
 {
     *room = CRASH_BYTES - sizeof(struct gsfs_crash_head);
-    return (char *)crash_buf + sizeof(struct gsfs_crash_head);
+    return (char *)panic_buf + sizeof(struct gsfs_crash_head);
 }
 
 int log_crash_save(usize length)
 {
     if (!crash_disk)
         return -1;
-    struct gsfs_crash_head *h = (struct gsfs_crash_head *)crash_buf;
-    u32 count = crash_waiting ? h->count : 0;
+    struct gsfs_crash_head *h = (struct gsfs_crash_head *)panic_buf;
+    const struct gsfs_crash_head *old = (const struct gsfs_crash_head *)crash_buf;
+    u32 count = crash_waiting ? old->count : 0;
     memcpy(h->magic, GSFS_CRASH_MAGIC, 8);
     h->count = count + 1;
     h->length = (u32)length;
@@ -348,24 +352,30 @@ int log_crash_save(usize length)
     u64 sectors = GSFS_BLOCK_SIZE / SECTOR_SIZE;
     usize bytes = sizeof(*h) + length;
     u64 blocks = (bytes + GSFS_BLOCK_SIZE - 1) / GSFS_BLOCK_SIZE;
-    return crash_disk->write(crash_disk, crash_start * sectors, (u32)(blocks * sectors), crash_buf);
+    return virtio_blk_panic_write(crash_start * sectors, (u32)(blocks * sectors), panic_buf);
 }
 
 /* GS_LOG_TAKE: logkeeper has saved it. Clear the mark on the disk. */
 static i64 crash_take(void)
 {
-    if (!crash_waiting)
-        return GS_OK;
-    /* Only the mark goes: the report stays, so make crash-log on the Mac
-     * can still show the last one. */
-    struct gsfs_crash_head *h = (struct gsfs_crash_head *)crash_buf;
-    memset(h->magic, 0, sizeof(h->magic));
-    h->count = 0;
-    u64 sectors = GSFS_BLOCK_SIZE / SECTOR_SIZE;
-    if (crash_disk->write(crash_disk, crash_start * sectors, (u32)sectors, crash_buf))
-        return GS_ERR_IO;
-    crash_waiting = false;
-    return GS_OK;
+    i64 result = GS_OK;
+    files_lock();
+    if (crash_waiting) {
+        /* Clear the disk mark without changing the in-memory report.
+         * A concurrent reader can still finish copying that report. */
+        u8 mark[SECTOR_SIZE] __attribute__((aligned(16)));
+        memcpy(mark, crash_buf, sizeof(mark));
+        struct gsfs_crash_head *h = (struct gsfs_crash_head *)mark;
+        memset(h->magic, 0, sizeof(h->magic));
+        h->count = 0;
+        u64 sectors = GSFS_BLOCK_SIZE / SECTOR_SIZE;
+        if (crash_disk->write(crash_disk, crash_start * sectors, 1, mark))
+            result = GS_ERR_IO;
+        else
+            crash_waiting = false;
+    }
+    files_unlock();
+    return result;
 }
 
 /* ---- GS_CALL_LOG ---- */

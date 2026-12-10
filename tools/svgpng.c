@@ -9,7 +9,9 @@
  * it's stretched to fill WIDTH by HEIGHT instead, its edges L, T, R and
  * B units in keeping their size (ink_draw_picture_stretched). With -s,
  * the canvas has SCALE dots a point (2, as on a Mac's screen); WIDTH and
- * HEIGHT are still dots.
+ * HEIGHT are still dots. With -v --NAME=RRGGBB (as many as needed), the
+ * picture's var(--NAME) is that colour (the system's --accent and the
+ * like); with -l, its light set is used.
  *
  * Built from userland/ink (ink.c, svg.c, font.c, fontcheck.c, look.c)
  * with the real headers; only the file calls GS/OS would make are stood
@@ -26,6 +28,7 @@
  * font, for <text>: GS/OS's /<drive>/System/Fonts/<name> is read here
  * from build/fonts/<name>.ttf, or $SVGPNG_FONTS/<name>.ttf. */
 #include "../userland/ink/ink_files.h"
+const char ink_out_of_memory[] = "couldn't be read: out of memory";  /* as files.c */
 int gs_volume(struct gs_volume_info *info)
 {
     memset(info, 0, sizeof *info);
@@ -86,10 +89,24 @@ int main(int argc, char **argv)
     bool stretch = false;
     int scale = 1;
     int i = 1;
+    static ink_named_colour given[16];
+    static char given_names[16][64];
+    ink_picture_settings settings = { given, 0, false };
     for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
         if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-b")) bg = (unsigned)strtoul(argv[i + 1], NULL, 16);
+        else if (!strcmp(argv[i], "-l")) { settings.light = true; i--; }
+        else if (!strcmp(argv[i], "-v") && settings.ncolours < 16) {
+            char *eq = strchr(argv[i + 1], '=');
+            if (!eq || eq - argv[i + 1] >= 64)
+                break;
+            int k = settings.ncolours++;
+            memcpy(given_names[k], argv[i + 1], (size_t)(eq - argv[i + 1]));
+            given_names[k][eq - argv[i + 1]] = 0;
+            given[k].name = given_names[k];
+            given[k].colour = INK_HEX(strtoul(eq + 1, NULL, 16));
+        }
         else if (!strcmp(argv[i], "-s")) scale = atoi(argv[i + 1]) > 1 ? atoi(argv[i + 1]) : 1;
         else if (!strcmp(argv[i], "-e")) {
             char *e = argv[i + 1];
@@ -103,7 +120,7 @@ int main(int argc, char **argv)
         else break;
     }
     if (argc - i != 2) {
-        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] file.svg out.png\n");
+        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] [-v --NAME=RRGGBB] [-l] file.svg out.png\n");
         return 2;
     }
     FILE *f = fopen(argv[i], "rb");
@@ -115,7 +132,7 @@ int main(int argc, char **argv)
     size_t n = fread(data, 1, sizeof data, f);
     fclose(f);
     const char *why = NULL;
-    ink_picture *pic = ink_picture_from_memory(data, n, &why);
+    ink_picture *pic = ink_picture_from_memory_with(data, n, &settings, &why);
     if (!pic) {
         printf("%s: %s\n", argv[i], why ? why : "can't be read");
         return 1;

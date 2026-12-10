@@ -21,7 +21,9 @@
 #include "runtime.h"
 #include "toolbox.h"
 #include "ink.h"
+#include "foundry.h"
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -841,6 +843,216 @@ i64 tinker_onGpuPaint(struct tk_handle *w_h, struct tk_function *f)
     keep(painter(w, PAINT_GPU), f);
     tb_redraw_window(w);
     return 1;
+}
+
+/* ---- Layers (milestone 3, Foundry step 3) ----
+ *
+ * A layer is a view's worth of dots, drawn with Ink and stacked by the
+ * GPU (toolbox.h, "Games: drawing with the GPU"). Tinker's two kinds are
+ * the Toolbox's: a redrawn layer is the Toolbox's own (window-sized,
+ * cleared where it was drawn the frame before), and a kept layer is the
+ * Toolbox's scrolling layer, so any kept layer can scroll, and only the
+ * parts not yet drawn (new in view, or asked for by redrawLayer) are
+ * handed to `draw`. On a canvas the GPU doesn't draw (onPaint, blurred,
+ * a sprite's), the canvas lends `draw` a clear block the view's size,
+ * laid on the canvas after, so both painters draw the same picture. A
+ * layer the GPU can't have dots for (no memory, or no room for another
+ * GPU picture) stops, as running out of memory does everywhere. */
+struct layer {
+    tb_layer *l;
+    tb_window *window;
+    bool kept, solid;
+    bool shown;                     /* drawn on the GPU: view, sx, sy and per are its last */
+    struct gs_rect view;            /* on the window, in dots */
+    i32 sx, sy;                     /* the layer's dot at the view's top left */
+    float per;                      /* dots per point */
+};
+
+static void give_up_layer(void *c)
+{
+    struct layer *y = c;
+    tb_dispose_layer(y->l);
+    free(y);
+}
+
+/* A layer of the window's: layerRedrawn or layerKept (C's numbers);
+ * solid: no see-through dots (where nothing's drawn is black). */
+struct tk_handle *tinker_newLayer(struct tk_handle *w_h, i64 kind, i64 solid)
+{
+    if (kind != 0 && kind != TB_LAYER_KEPT)
+        tk_rt_stop_here(TK_STOP_NOT_A_LAYER_KIND);
+    struct layer *y = calloc(1, sizeof(*y));
+    if (!y)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    y->window = w_h->c;
+    y->kept = kind == TB_LAYER_KEPT;
+    y->solid = solid != 0;
+    y->l = tb_new_layer(y->window, (y->kept ? TB_LAYER_SCROLL : 0) | (y->solid ? TB_LAYER_SOLID : 0));
+    if (!y->l) {
+        free(y);
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    }
+    return tk_rt_handle(y, give_up_layer);
+}
+
+/* draw handed a part to draw: the Tinker canvas lent `part` for the
+ * call, and where the part is on the layer, in points. Gives back
+ * draw's error; out of memory stops. */
+static i64 draw_part(struct tk_handle *canvas, ink_canvas *part, struct tk_function *draw, float per, i64 x, i64 y,
+                     i64 width, i64 height)
+{
+    struct tk_canvas *c = canvas->c;
+    ink_canvas *under = c->ink;
+    c->ink = part;
+    tk_rt_retain_as((i64)canvas, &tk_rt_shape_handle);     /* draw takes this one over */
+    const i64 values[5] = { (i64)canvas, bits_of((double)x / per), bits_of((double)y / per),
+                            bits_of((double)width / per), bits_of((double)height / per) };
+    const struct tk_shape *const shapes[5] = { &tk_rt_shape_handle, NULL, NULL, NULL, NULL };
+    i64 err = tk_rt_hand(draw, values, shapes, 5);
+    c->ink = under;
+    if (part->out_of_memory)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    return err;
+}
+
+/* By the GPU, into the Toolbox's layer. The view is on the window's
+ * frame, which is the size of a redrawn layer's dots. */
+static i64 layer_by_gpu(struct tk_handle *canvas, struct layer *y, const struct gs_rect *view, i32 sx, i32 sy,
+                        float per, float opacity, struct tk_function *draw)
+{
+    ink_canvas *on = ((struct tk_canvas *)canvas->c)->ink;
+    i64 err = 0;
+    if (y->kept) {
+        if (!tb_scroll_layer(y->l, view, sx, sy))
+            tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+        y->shown = true;
+        y->view = *view;
+        y->sx = sx;
+        y->sy = sy;
+        y->per = per;
+        struct tb_layer_part p;
+        while (!err && tb_layer_part(y->l, &p)) {
+            p.canvas->zoom = on->zoom;
+            err = draw_part(canvas, p.canvas, draw, per, p.x, p.y, p.width, p.height);
+        }
+        tb_draw_layer(y->l, opacity);
+        return err;
+    }
+    ink_canvas *all = tb_layer_canvas(y->l);
+    if (!all)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    ink_canvas part;
+    ink_canvas_init(&part, all->pixels + (usize)view->y * (usize)all->stride + view->x, (int)view->width,
+                    (int)view->height, all->stride, all->scale);
+    part.zoom = on->zoom;
+    err = draw_part(canvas, &part, draw, per, sx, sy, view->width, view->height);
+    int x, y0, w, h;
+    if (ink_take_changed(&part, &x, &y0, &w, &h))
+        tb_layer_changed(y->l, (i32)view->x + x, (i32)view->y + y0, w, h);
+    foundry_clip(view);                 /* a solid layer is black past what was drawn */
+    tb_draw_layer(y->l, opacity);
+    foundry_clip(NULL);                 /* as each frame starts: Tinker clips nothing else */
+    return err;
+}
+
+/* By Ink, on any canvas: draw handed all of the view at once, on a block
+ * of its own (black for a solid layer, as the GPU shows it), laid on
+ * the canvas after. */
+static i64 layer_by_ink(struct tk_handle *canvas, struct layer *y, const struct gs_rect *view, i32 sx, i32 sy,
+                        float per, float opacity, struct tk_function *draw)
+{
+    ink_canvas *on = ((struct tk_canvas *)canvas->c)->ink;
+    usize n = (usize)view->width * view->height;
+    u32 *block = y->solid ? malloc(n * sizeof(u32)) : calloc(n, sizeof(u32));
+    if (!block)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    if (y->solid)
+        for (usize i = 0; i < n; i++)
+            block[i] = 0xff000000u;
+    ink_canvas own;
+    ink_canvas_init(&own, block, (int)view->width, (int)view->height, (int)view->width, on->scale);
+    own.zoom = on->zoom;
+    i64 err = draw_part(canvas, &own, draw, per, sx, sy, view->width, view->height);
+    ink_draw_dots_turned(on, block, (int)view->width, (int)view->height, (int)view->width, (float)view->x / per,
+                         (float)view->y / per, (float)view->width / per, (float)view->height / per, opacity, 0,
+                         false);
+    free(block);
+    if (on->out_of_memory)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    return err;
+}
+
+/* An i32's limits, for a layer's dots. */
+#define I32_LOW (-2147483648.0)
+#define I32_HIGH 2147483647.0
+
+/* The layer drawn on the canvas over the view x, y, width by height
+ * (points on the window), the layer's point (left, top) at its top
+ * left, `opacity` 0 to 1. draw is handed each part to draw: a canvas
+ * whose 0, 0 is the layer's point (x, y), and the part's size. A
+ * redrawn layer: all of the view, each time. A kept layer: what's new
+ * in view, and what redrawLayer asked for (all of it the first time
+ * and at a new view size). Gives back draw's error. */
+i64 tinker_drawLayer(struct tk_handle *canvas, struct tk_handle *layer, double x, double y, double width,
+                     double height, double left, double top, double opacity, struct tk_function *draw)
+{
+    struct tk_canvas *c = canvas->c;
+    if (!c->ink)
+        tk_rt_stop_here(TK_STOP_NOT_PAINTING);
+    struct layer *ly = layer->c;
+    if (c->window != ly->window)
+        tk_rt_stop_here(TK_STOP_OTHER_WINDOW);
+    ink_canvas *on = c->ink;
+    float per = ink_dots(on);
+    /* The view in dots, to the nearest dot, cut to the canvas (the
+     * layer's point at its top left moving with what's cut off). */
+    double vx0 = floor(x * per + 0.5), vy0 = floor(y * per + 0.5);
+    double vx1 = floor((x + width) * per + 0.5), vy1 = floor((y + height) * per + 0.5);
+    double sx = floor(left * per + 0.5), sy = floor(top * per + 0.5);
+    if (vx0 < 0) {
+        sx -= vx0;
+        vx0 = 0;
+    }
+    if (vy0 < 0) {
+        sy -= vy0;
+        vy0 = 0;
+    }
+    vx1 = vx1 < on->width ? vx1 : on->width;
+    vy1 = vy1 < on->height ? vy1 : on->height;
+    if (!(vx1 > vx0) || !(vy1 > vy0))
+        return 0;                       /* nothing in view */
+    if (sx < I32_LOW || sy < I32_LOW || sx + (vx1 - vx0) > I32_HIGH || sy + (vy1 - vy0) > I32_HIGH)
+        tk_rt_stop_here(TK_STOP_LAYER_TOO_FAR);
+    struct gs_rect view = { (u32)vx0, (u32)vy0, (u32)(vx1 - vx0), (u32)(vy1 - vy0) };
+    float o = opacity < 0 ? 0 : opacity > 1 ? 1 : (float)opacity;
+    if (on->engine)
+        return layer_by_gpu(canvas, ly, &view, (i32)sx, (i32)sy, per, o, draw);
+    return layer_by_ink(canvas, ly, &view, (i32)sx, (i32)sy, per, o, draw);
+}
+
+/* The part of a kept layer x, y, width by height (its own points) is
+ * handed to draw again, next time it's drawn by the GPU. A redrawn
+ * layer is drawn whole each time, and Ink draws a kept one whole each
+ * time, so there's nothing to do for them; nor for a part out of view,
+ * which is drawn as it comes into view. */
+void tinker_redrawLayer(struct tk_handle *layer, double x, double y, double width, double height)
+{
+    struct layer *ly = layer->c;
+    if (!ly->kept || !ly->shown)
+        return;
+    /* In the layer's dots, out to whole dots, cut to the view. */
+    double x0 = floor(x * ly->per), y0 = floor(y * ly->per);
+    double x1 = ceil((x + width) * ly->per), y1 = ceil((y + height) * ly->per);
+    double vx1 = (double)ly->sx + ly->view.width, vy1 = (double)ly->sy + ly->view.height;
+    x0 = x0 > ly->sx ? x0 : ly->sx;
+    y0 = y0 > ly->sy ? y0 : ly->sy;
+    x1 = x1 < vx1 ? x1 : vx1;
+    y1 = y1 < vy1 ? y1 : vy1;
+    if (!(x1 > x0) || !(y1 > y0))
+        return;
+    /* The Toolbox takes it on the window. */
+    tb_layer_changed(ly->l, (i32)(ly->view.x + (x0 - ly->sx)), (i32)(ly->view.y + (y0 - ly->sy)), (i32)(x1 - x0),
+                     (i32)(y1 - y0));
 }
 
 /* Paints the window again, soon: its onPaint handler is called. */

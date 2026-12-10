@@ -31,13 +31,27 @@ static struct lock fs_lock;
 
 struct gsfs *files_lock(void)
 {
-    lock_take(&fs_lock);
+    u64 flags = irq_save();
+    u32 mine = fs_lock.next++;
+    while (fs_lock.serving != mine)
+        task_wait_event(&fs_lock);
+    irq_restore(flags);
     return &fs;
 }
 
 void files_unlock(void)
 {
+    u64 flags = irq_save();
     lock_give(&fs_lock);
+    task_wake_event(&fs_lock);
+    irq_restore(flags);
+}
+
+void files_enable_disk_irqs(void)
+{
+    int irq = virtio_blk_enable_irqs(task_wait_event, task_wake_event);
+    if (irq >= 0)
+        hal_irq_enable((u32)irq);
 }
 
 /* ---- Opening files ---- */

@@ -1,0 +1,47 @@
+# Paging to disk on GS/OS 64
+
+**Status, 10 December 2026.** Stage 1 is implemented. Resume with Stage 2.
+
+Work in the main tree for AArch64 on QEMU virt. Use `kernel/` and `common/` for the OS changes and `tools/mkvol.c` for disk preparation. Ignore `video-worktrees/`.
+
+**Hard requirement.** Waiting for disk must only pause the task that is waiting. The desktop, sound and other runnable tasks must keep running. Build and test each stage before starting the next.
+
+## 1. Interrupt-driven virtio block I/O
+
+- Keep polling for the loader, early kernel boot and panic writes. In panic, account for any request already in flight and bound the polling wait.
+- Enable the block IRQ once normal scheduling is available. In `kernel/arch/aarch64/exceptions.c`, handle it alongside input and network IRQs. Acknowledge completions and wake the task waiting for the request.
+- Add a scheduler wait for completion in `kernel/core/sched.c`. Check the completion predicate and enrol the waiter with IRQs masked so a fast completion cannot be missed. Audit the calling contexts and keep DMA buffers valid until the device finishes.
+- Make contenders for `files_lock` sleep until their turn. Preserve ticket order and GSFS serialisation while the holder sleeps for disk. Check callers that access GSFS directly, as well as mount and crash report handling.
+- Allow two requests in flight. The eight-entry queue fits two three-descriptor chains. Each request keeps its chain and DMA buffer until its caller collects the result.
+- Build the kernel and loader. In QEMU, run sustained reads and writes while using the desktop and playing sound. Check responsiveness, file integrity and concurrent callers. Verify loader boot and panic report writes, including a panic with I/O outstanding.
+
+### Stage 1 handover
+
+- `files_enable_disk_irqs()` switches to task waits after early boot disk access. The caller checks its condition and the scheduler registers the wait with IRQs masked, then switches tasks. The IRQ drains completed chains and wakes the matching waiters. GSFS callers sleep in ticket order when they need its lock.
+- The panic path polls for outstanding DMA before reusing the queue. It gives the drain and the report write up to two seconds each. The panic buffer is separate from the previous report.
+- Normal requests wait for device completion. A disk that never completes a request leaves its callers and callers queued for their filesystem lock asleep. Other runnable tasks can continue.
+- Built the kernel and loader and passed `make test-btree`. In QEMU, booted through the loader and tested on copies of the disk. At 250 IOPS, three raw block workers and two GSFS workers completed 1,406 write/read pairs with matching data. Three raw workers were observed asleep together, with two queue slots available.
+- Repeated the workload while playing a test tone and dragging an open window. Used QEMU's `block_set_io_throttle` monitor command to lower the disk from 250 to 2 IOPS for nine seconds while the workers were active. Screenshots confirmed the window moved during that interval, and the PCM capture showed continuous test audio.
+- Triggered a panic while three raw workers were waiting. The report was readable with `mkvol crash-log`. A subsequent GICv3 boot recovered it and logkeeper saved it to the volume.
+
+## 2. Reserve a swap area
+
+Add `swap_start` and `swap_blocks` to the GSFS superblock. Follow `gsfs_crash_area()` in `common/gsfs.c` and the crash area command in `tools/mkvol.c`. Only mkvol reserves the blocks. The kernel uses a bitmap of free slots, one 4 KB GSFS block per page. Check that older volumes mount and run with swap disabled, and that the allocator leaves the reserved blocks alone.
+
+## 3. Represent swapped pages in the page table
+
+Use an invalid leaf PTE with a software marker and swap slot. Add helpers in `kernel/arch/aarch64/mmu.c` and `kernel/include/mmu.h` to mark a page swapped and read its slot. Preserve the original page permissions for restoration. Test slot encoding, ASID-tagged TLB invalidation and slot release when a block or process is freed.
+
+## 4. Page in on a fault
+
+In `sync_handler()`, recognise swap entries on user data or instruction aborts. Allocate a page, read it through the interrupt-driven driver, and block the faulting task until the read completes. Restore the mapping and retry the instruction. Use per-page busy state for simultaneous faults and for access during write-out. Real bad accesses still stop the program. Test with a deliberately swapped page, including concurrent faults and disk errors.
+
+## 5. Evict pages under memory pressure
+
+Run a background kernel task when free memory approaches `RESERVE_PAGES` in `kernel/core/memory.c`. Maintain a reverse map from physical page to process and virtual address. Use a clock algorithm with the ARM Access Flag. Clear the flag and handle access flag faults, or use hardware updates if supported.
+
+Evict ordinary counted heap pages and program data and stack pages. Exclude lent, shared, kernel and framebuffer pages. Test under memory pressure with desktop and sound active. Check that swapped data survives repeated eviction and that slots are reclaimed when programs exit.
+
+## 6. Later work
+
+Defer lazy allocation in `memory_new()` and early eviction for apps minimised to the switcher.
