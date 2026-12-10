@@ -509,6 +509,12 @@ extern float tbx_zoom;
 #define TBX_CH ((int)(TBX_CELL_H * tbx_zoom + 0.5f))
 static inline int tbx_real(int own) { return (int)((float)own * tbx_zoom + 0.5f); }
 void tbx_read_text_size(void);
+/* The person's controls theme (graphics_draw.c): read when the Toolbox
+ * starts and again when Appearance is saved (WS_LOOK_CHANGED). Without
+ * one, or one that can't be used, controls are drawn as built in.
+ * tbx_theme_generation counts each change, so a window repaints. */
+void tbx_read_theme(void);
+extern int tbx_theme_generation;
 void tbx_needs_desktop(void);         /* a desktop-only call made in text (event.c) */
 bool tbx_screen_start(bool popup);
 void tbx_screen_end(void);

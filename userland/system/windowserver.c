@@ -4692,6 +4692,12 @@ static void window_letter(const struct gs_message *m, u32 kind)
         glow_file_time = (u64)-1;        /* saved this second, maybe: read it anyway */
         if (read_settings())
             damage(0, 0, (i32)screen.width, (i32)screen.height);
+        /* Every window's program reads its controls theme again and
+         * redraws (theme-format-spec.md, "Changing at once"). */
+        if (kind == WINDOWSERVER_SETTINGS)
+            for (int i = 0; i < MAX_WINDOWS; i++)
+                if (windows[i].used)
+                    tell(&windows[i], WS_LOOK_CHANGED, 0, 0, 0, NULL, 0);
         if (kind == WINDOWSERVER_SAVER_NOW && lend == LEND_NONE && !locked)
             start_saver();
         return;

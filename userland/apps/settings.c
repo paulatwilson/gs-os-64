@@ -1,8 +1,10 @@
 /* System Settings (Apps/System Settings): your own settings, like macOS's
  * System Settings. Panels down the left, the chosen panel on the right.
  *
- *   Appearance   CLI Colour: your prompt and welcome; Picture: yours on
- *                the login screen (System/Pictures/People)
+ *   Appearance   Colour: your prompt, welcome and controls; Picture: yours
+ *                on the login screen (System/Pictures/People); Controls: the
+ *                controls theme (System/Themes/Controls) and Light or Dark;
+ *                apps redraw once saved (WS_LOOK_CHANGED)
  *   Desktop      the desktop picture (System/Pictures/Desktop), the screen
  *                saver (System/Screen Savers) and how long before it starts;
  *                the window server is told once saved (WINDOWSERVER_SETTINGS)
@@ -64,7 +66,7 @@ static int panel_count[PANELS];
 static tb_control *panel_first[PANELS];     /* where Tab or Return lands */
 static int shown = -1;
 
-static tb_control *colour_radio, *preview, *picture_popup;
+static tb_control *colour_radio, *preview, *picture_popup, *theme_popup, *light_popup;
 static tb_control *mode_radio;
 static tb_control *backdrop_popup, *saver_popup, *after_popup, *try_button;
 static tb_control *gpu_check, *times_check;
@@ -122,18 +124,60 @@ static void build_picture(int p)
     tb_enable(picture_popup, picture_count > 0);
 }
 
+/* Controls: a theme from System/Themes/Controls (or None, the built-in
+ * look), and Light or Dark. */
+#define THEMES_MAX 32
+static char theme_names[THEMES_MAX][64];
+static int theme_count;
+
+static void build_theme(int p)
+{
+    static char menu[THEMES_MAX * 64];
+    theme_count = 0;
+    strlcpy(menu, "", sizeof(menu));
+    struct gs_volume_info vol;
+    char path[300];
+    if (gs_volume(&vol) == GS_OK) {
+        snprintf(path, sizeof(path), "/%s/%s", vol.name, CONTROLS_THEMES_FOLDER);
+        int fd = gs_open(path, GS_OPEN_READ, NULL);
+        struct gs_file_info info;
+        while (fd >= 0 && theme_count < THEMES_MAX - 1 && gs_read_folder(fd, &info) == 1)
+            if (strcmp(info.type, "SVG") == 0 && strlen(info.name) < 64 && !strchr(info.name, '|')) {
+                strlcpy(theme_names[theme_count++], info.name, 64);
+                strlcat(menu, info.name, sizeof(menu));
+                strlcat(menu, "|", sizeof(menu));
+            }
+        if (fd >= 0)
+            gs_close(fd);
+    }
+    strlcpy(theme_names[theme_count++], GS_NONE, 64);
+    strlcat(menu, "None", sizeof(menu));
+    add(p, tb_new_label(win, 6, PANEL_COL + 18, 10, "Controls"));
+    theme_popup = add(p, tb_new_popup(win, 6, PANEL_COL + 28, 0, menu));
+    char mine[64];
+    gs_settings_text(cfg, GS_SET_CONTROLS_THEME, mine, sizeof(mine), GS_DEFAULT_CONTROLS_THEME);
+    for (int i = 0; i < theme_count; i++)
+        if (strcmp(theme_names[i], mine) == 0)
+            tb_set_value(theme_popup, i);
+    add(p, tb_new_label(win, 8, PANEL_COL + 18, 10, "Mode"));
+    light_popup = add(p, tb_new_popup(win, 8, PANEL_COL + 28, 0, "Dark|Light"));
+    gs_settings_text(cfg, GS_SET_LIGHT_DARK, mine, sizeof(mine), "dark");
+    tb_set_value(light_popup, strcasecmp(mine, "light") == 0 ? 1 : 0);
+}
+
 static void build_appearance(int colour)
 {
     int p = PANEL_APPEARANCE;
     label(p, 1, "Appearance", TB_WHITE);
-    label(p, 3, "CLI Colour", 0);
-    label(p, 4, "Used for your prompt and your welcome.", TB_GREY);
+    label(p, 3, "Colour", 0);
+    label(p, 4, "Your prompt, your welcome and your controls.", TB_GREY);
     colour_radio = add(p, tb_new_radio(win, 6, PANEL_COL,
                                        "Green|Yellow|Orange|Red|Purple|Blue", TB_RADIO_DOWN));
     tb_set_value(colour_radio, colour);
     label(p, 13, "Preview:", TB_GREY);
     preview = add(p, tb_new_label(win, 13, PANEL_COL + 9, 12, "Home ]"));
     build_picture(p);
+    build_theme(p);
     panel_first[p] = colour_radio;
 }
 
@@ -673,9 +717,21 @@ static void changed(tb_control *c)
 {
     if (apps_changed(c))
         return;
-    if (c == colour_radio)
+    if (c == colour_radio) {
         gs_settings_set_colour(cfg, GS_SET_COLOUR, tb_get_value(c));
-    else if (c == picture_popup) {
+        tell_ws = true;                  /* the window server's glow, and apps' controls */
+    } else if (c == theme_popup || c == light_popup) {
+        int i = tb_get_value(c);
+        if (c == theme_popup && i >= 0 && i < theme_count)
+            gs_settings_set_text(cfg, GS_SET_CONTROLS_THEME, theme_names[i]);
+        else if (c == light_popup)
+            gs_settings_set_text(cfg, GS_SET_LIGHT_DARK, i == 1 ? "light" : "dark");
+        else
+            return;
+        tell_ws = true;
+        mark(true);
+        return;
+    } else if (c == picture_popup) {
         int i = tb_get_value(c);
         if (i < 0 || i >= picture_count)
             return;

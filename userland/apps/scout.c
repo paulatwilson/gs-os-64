@@ -1402,7 +1402,16 @@ static struct browser *new_browser(struct scout *s, const char *key)
     struct browser *b = calloc(1, sizeof(*b));
     if (!b)
         return NULL;
-    b->window = tb_new_window("Scout", 18, s->icons ? 128 : 126, TB_WINDOW_CLOSE | TB_WINDOW_STILL);
+    int columns = 126;
+    if (s->icons) {
+        int rows, screen_columns;
+        tb_screen_size(&rows, &screen_columns);
+        columns = 128;
+        /* The Toolbox adds two cells on each side of the content. */
+        if (screen_columns > 4 && columns > screen_columns - 4)
+            columns = screen_columns - 4;
+    }
+    b->window = tb_new_window("Scout", 18, columns, TB_WINDOW_CLOSE | TB_WINDOW_STILL);
     if (b->window)
         b->list = tb_new_list(b->window, 1, 1, 0, 0,
                               "Name|Type|Size (B)|Modified|Owner|Group|Access|Flags",

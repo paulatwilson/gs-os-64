@@ -54,17 +54,15 @@
   </svg>
 
   <!-- Radio set: one sunken well holding every choice. An empty slot
-       draws nothing; the chosen one is a raised key with a lamp. -->
-  <svg data-piece="radio-set" x="60" y="30" width="72" height="16" overflow="visible" data-edges="5 5 5 5">
-    <rect width="72" height="16" rx="5" fill="var(--well)"/>
-    <rect x="4" y="0" width="64" height="1" fill="var(--well-edge)"/>
+       draws nothing; the chosen one is a brighter key (no lamp: Paul,
+       10 Dec 2026). -->
+  <svg data-piece="radio-set" x="60" y="30" width="72" height="16" overflow="visible" data-edges="6 6 6 6">
+    <rect y="-3" width="72" height="22" rx="6" fill="var(--well)"/>
+    <rect x="5" y="-3" width="62" height="1" fill="var(--well-edge)"/>
   </svg>
-  <svg data-piece="radio" x="140" y="32" width="40" height="12" overflow="visible" data-edges="4 4 4 4"/>
-  <svg data-piece="radio-mark" x="188" y="32" width="40" height="12" overflow="visible" data-edges="12 4 4 4">
-    <rect width="40" height="12" rx="3.5" fill="var(--key-down)"/>
-    <!-- A little LED set into the key: a dark bezel and the lit lens. -->
-    <circle cx="6.5" cy="6" r="3" fill="var(--well-edge)"/>
-    <circle cx="6.5" cy="6" r="2" fill="var(--accent)"/>
+  <svg data-piece="radio" x="140" y="32" width="40" height="13" overflow="visible" data-edges="4 4 4 4"/>
+  <svg data-piece="radio-mark" x="188" y="32" width="40" height="13" overflow="visible" data-edges="4 4 4 4">
+    <rect width="40" height="13" rx="4.5" fill="var(--key-down)"/>
   </svg>
 
   <!-- Field: a sunken well, a whole row tall. -->
@@ -104,11 +102,9 @@
   <svg data-piece="tab" x="80" y="80" width="48" height="16" overflow="visible" data-edges="4 4 4 4">
     <rect width="48" height="16" rx="4" fill="var(--well)"/>
   </svg>
-  <svg data-piece="tab" data-state="on" x="136" y="80" width="48" height="16" overflow="visible" data-edges="12 4 4 4">
+  <svg data-piece="tab" data-state="on" x="136" y="80" width="48" height="16" overflow="visible" data-edges="4 4 4 4">
     <rect width="48" height="16" rx="4" fill="var(--well)"/>
     <rect x="1.5" y="1.5" width="45" height="13" rx="3" fill="var(--key-down)"/>
-    <circle cx="7.5" cy="8" r="3" fill="var(--well-edge)"/>
-    <circle cx="7.5" cy="8" r="2" fill="var(--accent)"/>
   </svg>
 
   <!-- Progress: a sunken well; the fill a rounded bar inside it. -->

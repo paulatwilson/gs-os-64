@@ -223,6 +223,7 @@ bool tbg_start(void)
     if (gs_display_size(&screen) != GS_OK || gs_app_box_name(box_name, NULL) != GS_OK)
         return false;
     tbx_read_text_size();
+    tbx_read_theme();
     /* Named after the app, so a person has one copy of it (step 5, bit 5):
      * if the name is taken, this app is already running for them (two
      * launches raced), so it's given our files and tb_start says no. */
@@ -998,6 +999,12 @@ static bool take_news(struct tbx_input *in)
         in->kind = TBX_DRAG_LEFT;
         in->window = w;
         return true;
+    case WS_LOOK_CHANGED:
+        /* Each of the app's windows hears it: the theme is read again
+         * only if it's changed since (tbx_read_theme compares). */
+        tbx_read_theme();
+        tbx_invalidate();
+        return false;
     case WS_CLOSE:
         in->kind = TBX_CLOSE;
         in->window = w;

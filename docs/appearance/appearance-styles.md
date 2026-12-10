@@ -50,6 +50,8 @@ Being picked control by control from the six styles (Paul, 10 Dec 2026). The six
 
 - **Buttons and pop-ups are flat** (Paul, 10 Dec 2026): no edge or shadow under the key, and a pressed key brightens, as modern macOS does. The first small draft had a dark edge under each key, which looked like a stray shadow and pushed the words low.
 
+- **No lamps at the Toolbox's size** (Paul, 10 Dec 2026): the chosen radio and the chosen tab are just the brighter key. A lamp and a word don't fit one slot at this size.
+
 So the default controls are Keycap, with the LED lamps, the solid accent triangle, and the combo and search boxes added: `disk/themes/keycap-controls.svg`.
 
 ## Pointers

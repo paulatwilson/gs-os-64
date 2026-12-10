@@ -500,7 +500,7 @@ $(shell [ -f '$(DISK)' ] || rm -f '$(DISK_STAMP)')
 $(DISK): $(DISK_STAMP)
 
 $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
-         $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BASTARDCAT_SOUNDS) $(wildcard disk/bastardcat/sprites/*.svg) $(BUILD)/pictures/ok $(KEYBOARDS) $(COMMON_FILES) $(ICONS)
+         $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BASTARDCAT_SOUNDS) $(wildcard disk/bastardcat/sprites/*.svg) $(BUILD)/pictures/ok $(KEYBOARDS) disk/themes/keycap-controls.svg $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
 	  $(MKVOL) new $(DISK) 640 "Main Drive" && \
@@ -544,6 +544,12 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	done
 	@$(MKVOL) add $(DISK) disk/file-types.txt "System/File Types" TXT
 	@$(MKVOL) folder $(DISK) System/Keyboards
+	@# Controls themes (docs/theme-format-spec.md): disk/themes/NAME-controls.svg
+	@# goes in System/Themes/Controls as Name. Only Keycap is drawn at the
+	@# Toolbox's sizes so far; the other five follow once they are.
+	@$(MKVOL) folder $(DISK) System/Themes
+	@$(MKVOL) folder $(DISK) System/Themes/Controls
+	@$(MKVOL) add $(DISK) disk/themes/keycap-controls.svg "System/Themes/Controls/Keycap" SVG
 	@$(MKVOL) folder $(DISK) System/Settings
 	@$(MKVOL) access $(DISK) System/Settings "CRUD- -RU-- -R---"
 	@for f in $(KEYBOARDS); do \

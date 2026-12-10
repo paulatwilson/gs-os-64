@@ -15,6 +15,10 @@
 #include "ink.h"
 #include "math.h"
 #include "keyboard.h"                   /* gs_utf8 */
+#include "settings.h"
+#include "windowserver.h"                /* CONTROLS_THEMES_FOLDER */
+#include <stdio.h>
+#include <strings.h>
 
 #define CW 8.0f                       /* a cell, in points */
 #define CH 16.0f
@@ -490,10 +494,133 @@ static void bar(int row, int col, int cols, int value, int colour)
     ink_text(cv, font, TEXT_SIZE, X(col + cols) - pw, Y(row) + base, percent, TEXT);
 }
 
+/* ---- The controls theme (docs/theme-format-spec.md) ----
+ * The person's, from System/Themes/Controls, with their colour as
+ * --accent and its light or dark colours. Drawn from its pieces where it
+ * has them; anything it hasn't is drawn as built in. Buttons so far
+ * (step 1 of the plan). */
+
+static ink_picture *theme;
+static char theme_read[160];            /* what it was read with: name, mode, colour */
+int tbx_theme_generation;
+static const u32 rainbow[6] = { 0x61bb46, 0xfdb827, 0xf5821f, 0xe03a3e, 0x963d97, 0x009ddc };
+
+void tbx_read_theme(void)
+{
+    gs_settings *s = gs_settings_open(GS_SYSTEM_SETTINGS);
+    char name[64], mode[16];
+    gs_settings_text(s, GS_SET_CONTROLS_THEME, name, sizeof(name), GS_DEFAULT_CONTROLS_THEME);
+    gs_settings_text(s, GS_SET_LIGHT_DARK, mode, sizeof(mode), "dark");
+    int colour = gs_settings_colour(s, GS_SET_COLOUR, 5);
+    gs_settings_close(s);
+    bool light = strcasecmp(mode, "light") == 0;
+    char key[160];
+    snprintf(key, sizeof(key), "%s|%d|%d", name, light, colour);
+    if (strcmp(key, theme_read) == 0)
+        return;                         /* the same as before: each window hears the news */
+    strlcpy(theme_read, key, sizeof(theme_read));
+    ink_dispose_picture(theme);
+    theme = NULL;
+    tbx_theme_generation++;
+    struct gs_volume_info vol;
+    if (strcasecmp(name, GS_NONE) == 0 || gs_volume(&vol) != GS_OK)
+        return;
+    char path[300], why[120];
+    snprintf(path, sizeof(path), "/%s/%s/%s", vol.name, CONTROLS_THEMES_FOLDER, name);
+    ink_named_colour given[1] = { { "--accent", INK_HEX(rainbow[colour >= 0 && colour < 6 ? colour : 5]) } };
+    ink_picture_settings set = { given, 1, light };
+    theme = ink_open_picture_with(path, &set, why, sizeof(why));
+    if (!theme) {
+        printf("[toolbox] the controls theme %s %s, so controls are drawn as built in\n", name, why);
+        return;
+    }
+    /* Needed pieces (theme-format-spec.md, "A broken theme"). */
+    if (ink_find_piece(theme, "button", NULL, 2) < 0 || ink_find_piece(theme, "default-button", NULL, 2) < 0) {
+        printf("[toolbox] the controls theme %s has no button or default-button, so controls are drawn as built in\n",
+               name);
+        ink_dispose_picture(theme);
+        theme = NULL;
+    }
+}
+
+/* A piece in state (NULL normal), or the normal one if it has no such
+ * state; -1 if neither. *faded: the normal one stands in for greyed. */
+static int theme_piece(const char *name, const char *state, bool *faded)
+{
+    *faded = false;
+    int k = state ? ink_find_piece(theme, name, state, cv->scale) : -1;
+    if (k < 0) {
+        k = ink_find_piece(theme, name, NULL, cv->scale);
+        *faded = k >= 0 && state && strcmp(state, "disabled") == 0;
+    }
+    return k;
+}
+
+/* Words in a text sample's style (the first of the names it has),
+ * centred in the box. */
+static void theme_words(const char *const *samples, const char *state, float x, float y, float w, float h,
+                        const char *text, float opacity)
+{
+    ink_text_style st;
+    bool found = false;
+    for (int i = 0; samples[i] && !found; i++)
+        found = (state && ink_find_text_sample(theme, samples[i], state, &st)) ||
+                ink_find_text_sample(theme, samples[i], NULL, &st);
+    if (!found) {
+        st.size = TEXT_SIZE, st.colour = TEXT, st.spacing = 0, st.upper = false;
+        strlcpy(st.font, "Ada.64", sizeof(st.font));
+    }
+    char up[256];
+    if (st.upper) {
+        ink_text_upper(text, up, sizeof(up));
+        text = up;
+    }
+    ink_font *f = strcmp(st.font, "Ada.64 Mono") == 0 && mono ? mono : font;
+    char cut[256];
+    strlcpy(cut, text, sizeof(cut));
+    float tw = fit_words(cut, st.size, w - 4);
+    u32 a = (u32)((float)(st.colour >> 24) * opacity + 0.5f);
+    float ascent, descent;
+    ink_font_metrics(f, st.size, &ascent, &descent, NULL);
+    /* Its capitals' middle on the box's: Ada.64's capitals are about
+     * 0.7 of its ascent. */
+    float baseline = y + h / 2 + ascent * 0.35f;
+    (void)descent;
+    ink_text(cv, f, st.size, x + (w - tw) / 2, baseline, cut, (st.colour & 0x00ffffffu) | a << 24);
+}
+
+static bool theme_button(float x, float y, float w, float h, const char *name, int state)
+{
+    if (!theme)
+        return false;
+    bool greyed = state & TBP_GREYED, deflt = (state & TBP_DEFAULT) && !greyed, faded;
+    const char *st = greyed ? "disabled" : NULL;
+    int k = theme_piece(deflt ? "default-button" : "button", st, &faded);
+    if (k < 0)
+        return false;
+    float opacity = faded ? 0.45f : 1;
+    ink_draw_piece(cv, theme, k, x, y, w, h, opacity);
+    if ((state & TBP_LIT) && !greyed) {
+        bool f2;
+        int focus = theme_piece(deflt ? "default-button" : "button", "focus", &f2);
+        if (focus >= 0 && focus != k)
+            ink_draw_piece(cv, theme, focus, x, y, w, h, 1);
+        else
+            ring(x - 1.5f, y - 1.5f, w + 3, h + 3, 5.5f, 1.4f, WHITE);   /* no focus piece: the built-in ring */
+    }
+    static const char *const plain[] = { "button-label", "label", NULL };
+    static const char *const lead[] = { "default-label", "button-label", "label", NULL };
+    theme_words(deflt ? lead : plain, NULL, x, y, w, h, name, opacity);
+    return true;
+}
+
 /* Buttons (designs.html, Alerts): rounded, dark grey; the default in
- * blue with a ring round it; the one with the keys with a white edge. */
+ * blue with a ring round it; the one with the keys with a white edge.
+ * From the controls theme when there is one. */
 static void button_at(float x, float y, float w, float h, const char *name, int state)
 {
+    if (theme_button(x, y, w, h, name, state))
+        return;
     bool greyed = state & TBP_GREYED, deflt = (state & TBP_DEFAULT) && !greyed;
     ink_round_rect(cv, x, y, w, h, 5, greyed ? CONTROL_OFF : deflt ? accent : CONTROL);
     if (deflt)
@@ -881,7 +1008,7 @@ static int h_tab(int r, int c, int m, const char *n, bool cur, bool g)
 static void h_bar(int r, int c, int n, int v, int col) { mix(8); M2(r, c); M2(n, v); mix(col); }
 static int h_button(int r, int c, int n, const char *t, int s)
 {
-    mix(9); M2(r, c); M2(n, s); mix_text(t);
+    mix(9); M2(r, c); M2(n, s); mix(tbx_theme_generation); mix_text(t);
     int w = cells_of(t) + 2;
     return w < n ? w : n;
 }
@@ -891,7 +1018,8 @@ static void h_label_at(float x, float y, float w, float h, const char *t, int co
 }
 static void h_button_at(float x, float y, float w, float h, const char *t, int s)
 {
-    mix(25); M2((i32)(x * 4), (i32)(y * 4)); M2((i32)(w * 4), (i32)(h * 4)); mix(s); mix_text(t);
+    mix(25); M2((i32)(x * 4), (i32)(y * 4)); M2((i32)(w * 4), (i32)(h * 4)); mix(s); mix(tbx_theme_generation);
+    mix_text(t);
 }
 static void h_origin(float x, float y)
 {
