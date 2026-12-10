@@ -401,14 +401,16 @@ and the Toolbox for windowed programs.
   printing (`print` takes any string, number or bool), and `import { sqrt } from "Maths";` for maths (a Tinkle file
   in `/Libraries`). Windows too: `import { newWindow, newButton, onClick, run } from "Toolbox";`
   gives a window with every Toolbox control (buttons, labels, check boxes, radio sets,
-  pop-ups, text fields, tabs, bars, lists and text areas) and menus with shortcuts, the
+  pop-ups, text fields, tabs, bars, lists and text areas, with word wrap, line
+  numbers and the rest) and menus with shortcuts, the
   same program in text or on the desktop; their handlers are handed the new value
   (`onCheck`, `onChoose`, `onEdit`), and one that gives back an error shows it in an alert. On the desktop,
   `newWindowAt` and the other `...At` calls place things in points, and
   `onResize` moves them as the window is resized, and `onPaint` with
   `import { rect, circle, text } from "Ink";` draws a window's own picture
   (colours as `0xAARRGGBB`, so `0x80FF0000` is half see-through red;
-  any outline with paths, and lines with `stroke`)
+  any outline with paths, lines with `stroke`, cut-outs, clips and
+  gradients; `onGpuPaint` has the GPU draw it)
   (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
   `isKeyDown("ArrowLeft")` run a game; and `import { playSong } from "MusicShop";`

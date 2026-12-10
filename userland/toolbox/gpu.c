@@ -521,7 +521,8 @@ bool tbgpu_paint(tb_window *w, struct gs_window *gw, int pic)
     foundry_smooth(false);
     ink_canvas ink;
     foundry_ink_canvas(&ink, gw->scale);
-    struct tb_gpu_frame f = { gw->width, gw->height, gw->scale, fresh, &ink };
+    ink.zoom = tbx_zoom;                /* Text Size, as the window's own canvas */
+    struct tb_gpu_frame f = { gw->width, gw->height, gw->scale, fresh, &ink, w };
     w->gpu_paint(&f);
     return foundry_frame_done() == GS_OK;
 }

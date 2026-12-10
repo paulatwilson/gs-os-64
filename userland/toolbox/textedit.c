@@ -1389,6 +1389,11 @@ tb_control *tb_text_control(tb_text *t)
     return t->control;
 }
 
+tb_text *tb_control_text(tb_control *c)
+{
+    return c ? c->te : NULL;
+}
+
 bool tb_text_set(tb_text *t, const char *text, usize len)
 {
     usize cap = len + 4096;

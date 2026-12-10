@@ -344,7 +344,8 @@ tb_window *tb_painting_part(int *x, int *y, int *width, int *height);
  *         ink_round_rect(f->ink, ...);  ink_text(f->ink, ...);   the panels
  *     }
  *
- * Positions on it are in points, as on any canvas (f->scale dots each).
+ * Positions on it are in points, as on any canvas (ink_dots(f->ink) dots
+ * each: f->scale times Text Size).
  * It has no dots to read: ink_dim does nothing on it. */
 typedef struct tb_layer tb_layer;
 struct tb_gpu_frame {
@@ -352,7 +353,9 @@ struct tb_gpu_frame {
     u32  scale;                        /* dots per point */
     bool fresh;                        /* the layers are new (first frame, or a new size):
                                           draw everything again */
-    struct ink_canvas *ink;            /* Ink, drawn by the GPU into this frame (step 7) */
+    struct ink_canvas *ink;            /* Ink, drawn by the GPU into this frame (step 7), its
+                                          points the window's own (Text Size, as tb_set_painter's) */
+    tb_window *window;                 /* the window being painted */
 };
 #define TB_LAYER_KEPT  1
 #define TB_LAYER_SOLID 2
@@ -903,6 +906,9 @@ tb_text *tb_new_text(tb_window *w, int row, int column, int rows, int columns, i
  * (tb_set_text, tb_get_text, tb_enable, tb_move_at...): a text field is
  * already one. */
 tb_control *tb_text_control(tb_text *t);
+/* The other way: the text area a control is (a text area or field), or
+ * NULL for any other control. */
+tb_text *tb_control_text(tb_control *c);
 /* Frees a text area, its text and its undo (tb_dispose_window does this
  * for every area in a window). */
 void tb_dispose_text(tb_text *t);

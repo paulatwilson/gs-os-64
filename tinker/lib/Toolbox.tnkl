@@ -57,6 +57,19 @@ export function setRows(list: List, rows: string[][]);
 // A text area for many lines (0 rows or columns: the rest of the window,
 // following its size).
 export function newTextArea(window: Window, row: int, column: int, rows: int, columns: int): TextArea;
+// A text area's options, each off when it's made, as the Toolbox's: words
+// wrapped at its edge; line numbers down its left; read-only (move,
+// select and copy only); Tab putting in spaces to the next tab stop;
+// Return keeping the line's indent; the window's info bar showing
+// "Line 3 of 13 · Column 7". Its tab width is 1 to 16 columns (4 when
+// it's made); others go to the nearest.
+export function setWordWrap(area: TextArea, on: bool);
+export function setLineNumbers(area: TextArea, on: bool);
+export function setReadOnly(area: TextArea, on: bool);
+export function setTabSpaces(area: TextArea, on: bool);
+export function setAutoIndent(area: TextArea, on: bool);
+export function setInfoBar(area: TextArea, on: bool);
+export function setTabWidth(area: TextArea, columns: int);
 
 // A label's, field's or text area's text.
 export function setText(control: Label | Field | TextArea, text: string);
@@ -137,6 +150,12 @@ export function onResize(window: Window, handler: (width: int, height: int) => e
 // called.
 export function onPaint(window: Window, handler: (canvas: Canvas, width: float, height: float) => error);
 export function redraw(window: Window);
+// A game's drawing by the GPU, on the desktop: as onPaint, but every Ink
+// call is drawn by the GPU, in among Foundry's. The window's onPaint
+// handler still draws it whenever the GPU can't (no GPU, or the screen
+// drawn without one), so draw the same picture in both. False, and the
+// handler isn't kept, with no GPU (and always in text).
+export function onGpuPaint(window: Window, handler: (canvas: Canvas, width: float, height: float) => error): bool;
 // The mouse in a window, on the desktop: pressed where no control is,
 // moved while it's held, and let go. Each handler is handed where, in
 // points from the window's top left.

@@ -1,0 +1,89 @@
+// Milestone 3: filling with a cut-out, within other paths, and with
+// gradients, as Ink's. Not run by make test-tinker (it waits for the
+// person): try it in GS/OS with open Fills.tnkr.
+import { newWindow, newLabel, setText, onPaint, run } from "Toolbox";
+import { Canvas, Path, Gradient, newPath, addRect, addRoundRect, addCircle, fillCut, fillWithinAll, fillGradient,
+         spreadPad, spreadReflect } from "Ink";
+
+let win = newWindow("Fills", 20, 60);
+let said = newLabel(win, 0, 1, 50, "");
+
+// A square with a round hole cut out, sticking out past its edge.
+let square = newPath();
+addRect(square, 20, 40, 80, 80);
+let hole = newPath();
+addCircle(hole, 100, 80, 25);
+
+// A bar's fill kept inside its rounded track, and a second clip: only
+// the part inside both the track and a circle.
+let track = newPath();
+addRoundRect(track, 130, 40, 160, 24, 12);
+let full = newPath();
+addRect(full, 130, 40, 110, 24);
+let spot = newPath();
+addCircle(spot, 275, 100, 30);
+let wide = newPath();
+addRect(wide, 130, 70, 160, 60);
+let roundTrack = newPath();
+addRoundRect(roundTrack, 130, 70, 160, 60, 20);
+
+// Gradients: one across a box (red to blue), one round from the middle,
+// and one reflected inside the track.
+let box = newPath();
+addRect(box, 20, 150, 160, 60);
+let across: Gradient = {
+    radial: false, spread: spreadPad,
+    a: 160, b: 0, c: 0, d: 1, e: 20, f: 0, fx: 0, fy: 0,
+    offsets: [0, 1], colours: [0xFFE04040, 0xFF2080C0],
+};
+let ball = newPath();
+addCircle(ball, 240, 180, 35);
+let round: Gradient = {
+    radial: true, spread: spreadPad,
+    a: 35, b: 0, c: 0, d: 35, e: 240, f: 180, fx: -0.3, fy: -0.3,
+    offsets: [0, 0.6, 1], colours: [0xFFFFFFFF, 0xFFF0C040, 0xFF805010],
+};
+let stripes: Gradient = {
+    radial: false, spread: spreadReflect,
+    a: 20, b: 0, c: 0, d: 1, e: 300, f: 0, fx: 0, fy: 0,
+    offsets: [0, 1], colours: [0xFF40C060, 0x0040C060],
+};
+let lane = newPath();
+addRect(lane, 300, 150, 120, 60);
+let laneTrack = newPath();
+addRoundRect(laneTrack, 300, 150, 120, 60, 30);
+
+function paint(canvas: Canvas, width: float, height: float): error {
+    fillCut(canvas, square, hole, 0xFF2080C0);
+    fillWithinAll(canvas, track, [], 0xFF404850);
+    fillWithinAll(canvas, full, [track], 0xFF40C060);
+    fillWithinAll(canvas, wide, [roundTrack, spot], 0xFFE04040);
+    fillGradient(canvas, box, [], across, 1);
+    fillGradient(canvas, ball, [], round, 1);
+    fillGradient(canvas, lane, [laneTrack], stripes, 1);
+}
+onPaint(win, paint);
+
+// No leaks: on the first paint, 300,000 fills, each handed a new
+// gradient (its lists made new) and a new list holding a new path, all
+// freed once each fill is done.
+let rounds = 0;
+let tiny = newPath();
+addRect(tiny, 20, 250, 4, 4);
+onPaint(win, (canvas, width, height) => {
+    let err = paint(canvas, width, height);
+    if (rounds == 0) {
+        for (; rounds < 300000; rounds++) {
+            let g: Gradient = { ...across, offsets: [0, 0.5 + (rounds % 5) / 10.0, 1],
+                                colours: [0xFFE04040, 0xFFFFFFFF, 0xFF2080C0] };
+            let blob = newPath();
+            addCircle(blob, 20, 250, 400);
+            fillGradient(canvas, tiny, [blob], g, 1);
+        }
+        setText(said, `${rounds} fills, each with a new gradient and path`);
+    }
+    return err;
+});
+
+run();
+print("Closed.");

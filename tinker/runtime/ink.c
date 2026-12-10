@@ -270,3 +270,83 @@ void tinker_stroke(struct tk_handle *out, struct tk_handle *line, double width, 
     ink_stroke(out->c, line->c, (float)width, (int)cap, (int)join, (float)miterLimit);
     kept(out);
 }
+
+/* ---- Filling with a cut-out, within other paths, and with gradients ---- */
+
+void tinker_fillCut(struct tk_handle *c, struct tk_handle *shape, struct tk_handle *cut, i64 colour)
+{
+    ink_fill_cut(drawing(c), shape->c, cut->c, colour_of(colour));
+    drawn(c);
+}
+
+/* Ink's paths from a Tinker list of them, up to the 4 Ink takes. */
+#define MOST_WITHIN 4
+static int within_of(const struct tk_list *within, const ink_path *out[MOST_WITHIN])
+{
+    if (within->len > MOST_WITHIN)
+        tk_rt_stop_here(TK_STOP_TOO_MANY_WITHIN);
+    for (i64 i = 0; i < within->len; i++)
+        out[i] = ((const struct tk_handle *)within->items[i])->c;
+    return (int)within->len;
+}
+
+void tinker_fillWithinAll(struct tk_handle *c, struct tk_handle *shape, struct tk_list *within, i64 colour)
+{
+    const ink_path *in[MOST_WITHIN];
+    int n = within_of(within, in);
+    ink_fill_within_all(drawing(c), shape->c, in, n, colour_of(colour));
+    drawn(c);
+}
+
+/* Ink.tnkl's Gradient, a record: its fields are kept in the order of
+ * their names (runtime.h), so these are their places. */
+enum gradient_field {
+    G_A, G_B, G_C, G_COLOURS, G_D, G_E, G_F, G_FX, G_FY, G_OFFSETS, G_RADIAL, G_SPREAD,
+};
+
+static double decimal(i64 bits)
+{
+    double d;
+    memcpy(&d, &bits, sizeof(d));
+    return d;
+}
+
+/* Ink's gradient from Tinker's, checked as Ink needs it. */
+static void gradient_of(const struct tk_record *r, ink_gradient *g)
+{
+    const struct tk_list *offsets = (const struct tk_list *)r->fields[G_OFFSETS];
+    const struct tk_list *colours = (const struct tk_list *)r->fields[G_COLOURS];
+    i64 spread = r->fields[G_SPREAD];
+    if (offsets->len < 1 || offsets->len > INK_MAX_STOPS || offsets->len != colours->len ||
+        (spread != INK_SPREAD_PAD && spread != INK_SPREAD_REFLECT && spread != INK_SPREAD_REPEAT))
+        tk_rt_stop_here(TK_STOP_NOT_A_GRADIENT);
+    *g = (ink_gradient){
+        .radial = r->fields[G_RADIAL] != 0,
+        .spread = (int)spread,
+        .a = (float)decimal(r->fields[G_A]), .b = (float)decimal(r->fields[G_B]),
+        .c = (float)decimal(r->fields[G_C]), .d = (float)decimal(r->fields[G_D]),
+        .e = (float)decimal(r->fields[G_E]), .f = (float)decimal(r->fields[G_F]),
+        .fx = (float)decimal(r->fields[G_FX]), .fy = (float)decimal(r->fields[G_FY]),
+        .stops = (int)offsets->len,
+    };
+    for (i64 i = 0; i < offsets->len; i++) {
+        double at = decimal(offsets->items[i]);
+        if (!(at >= 0 && at <= 1) || (i && at < g->offset[i - 1]))
+            tk_rt_stop_here(TK_STOP_NOT_A_GRADIENT);
+        g->offset[i] = (float)at;
+        g->colour[i] = colour_of(colours->items[i]);
+    }
+}
+
+/* Filled within every one of within (none: all of it), with the gradient,
+ * all of it made opacity see-through (1: as its colours say). */
+void tinker_fillGradient(struct tk_handle *c, struct tk_handle *shape, struct tk_list *within,
+                         struct tk_record *gradient, double opacity)
+{
+    const ink_path *in[MOST_WITHIN];
+    int n = within_of(within, in);
+    ink_gradient g;
+    gradient_of(gradient, &g);
+    ink_fill_gradient(drawing(c), shape->c, in, n, &g, (float)opacity);
+    drawn(c);
+}

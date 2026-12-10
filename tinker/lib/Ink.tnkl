@@ -69,6 +69,40 @@ export function addRect(path: Path, x: float, y: float, width: float, height: fl
 export function addRoundRect(path: Path, x: float, y: float, width: float, height: float, radius: float);
 export function addCircle(path: Path, cx: float, cy: float, radius: float);
 export function fillPath(canvas: Canvas, path: Path, colour: int);
+// Filled with cut taken out of it.
+export function fillCut(canvas: Canvas, shape: Path, cut: Path, colour: int);
+// Filled only where it's inside every one of within (up to 4: clips
+// inside clips), as fillWithinAll([track]) keeps a bar's fill in its
+// rounded track.
+export function fillWithinAll(canvas: Canvas, shape: Path, within: Path[], colour: int);
+
+// Gradients: colours that change across a shape, as Ink's are. A linear
+// one runs from (0, 0) to (1, 0) of its own space, the same along every
+// line across it; a radial one from its focal point (fx, fy) out to the
+// circle of radius 1 round (0, 0). a to f place that space on the
+// canvas, in points: x' = a x + c y + e, y' = b x + d y + f. offsets are
+// from 0 to 1, each no less than the one before, one for each of colours
+// (1 to 16 of them). Past the ends, spread says what happens.
+export type Gradient = {
+    radial: bool;
+    spread: int;
+    a: float;
+    b: float;
+    c: float;
+    d: float;
+    e: float;
+    f: float;
+    fx: float;
+    fy: float;
+    offsets: float[];
+    colours: int[];
+};
+export const spreadPad = 0;       // the end colours go on
+export const spreadReflect = 1;   // back and forth
+export const spreadRepeat = 2;    // over and over
+// Filled as fillWithinAll (within may be []), with the gradient, all of
+// it made opacity see-through (1: as its colours say).
+export function fillGradient(canvas: Canvas, shape: Path, within: Path[], gradient: Gradient, opacity: float);
 
 // Lines: stroke adds to out the outlines of line drawn with a pen width
 // points wide, as a shape to fill with fillPath. An outline is open

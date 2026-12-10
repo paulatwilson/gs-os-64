@@ -1,0 +1,64 @@
+// Milestone 3, Foundry step 1: a game drawn by the GPU. The same picture
+// is drawn by onPaint whenever the GPU can't. Not run by make
+// test-tinker (it waits for the person): try it in GS/OS with
+// open Gpu.tnkr.
+import { newWindowAt, newLabel, setText, onPaint, onGpuPaint, onFrame, onMouseDown, redraw, run } from "Toolbox";
+import { Canvas, rect, roundRect, circle, text } from "Ink";
+
+let win = newWindowAt("GPU", 400, 260);
+let x = 60.0;
+let speed = 0.1;                       // points a millisecond
+let last = 0.0;
+let where = "";
+let pressed = "press anywhere";
+
+// The one picture, drawn by whichever painter runs.
+function scene(canvas: Canvas, width: float, height: float, by: string): error {
+    rect(canvas, 0, 0, width, height, 0xFF102030);
+    roundRect(canvas, 20, 20, width - 40, 40, 12, 0xFF2080C0);
+    text(canvas, 32, 47, `Drawn by ${by}, ${width} by ${height}`, "Ada.64", 16, 0xFFFFFFFF);
+    circle(canvas, x, 140, 30, 0xFFE04040);
+    circle(canvas, x, 140, 30, 0x40FFFFFF);
+    text(canvas, 20, height - 20, pressed, "Ada.64", 14, 0xFFF0C040);
+}
+
+onPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height, "the CPU");
+});
+let onGpu = onGpuPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height, "the GPU");
+});
+
+onFrame(win, (time) => {
+    if (last > 0) {
+        x += (time - last) * speed;
+        if (x > 340 || x < 60) {
+            speed = -speed;
+        }
+    }
+    last = time;
+    redraw(win);
+});
+onMouseDown(win, (mx, my) => {
+    pressed = `pressed at ${mx}, ${my}`;
+    x = mx;
+    redraw(win);
+});
+
+// No leaks: 300,000 new GPU painters, each seeing a new 10 KB string,
+// each replacing the one before.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+for (let i = 0; i < 300000; i++) {
+    let words = chunk + `${i % 10}`;
+    onGpu = onGpuPaint(win, (canvas, width, height) => {
+        let err = scene(canvas, width, height, "the GPU");
+        text(canvas, 20, height - 40, `${words.bytes} bytes seen`, "Ada.64", 12, 0xFF8090A0);
+        return err;
+    });
+}
+
+run();
+print(`Closed; the GPU drew it: ${onGpu}.`);

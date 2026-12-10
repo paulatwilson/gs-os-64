@@ -36,7 +36,8 @@
 enum scene { TITLE, PLAY };
 static enum scene scene = TITLE;
 static tb_window *window;
-static int zoom = 1, canvas_scale = 1;
+static int zoom = 1;
+static float canvas_dots = 1;          /* the window's dots per Ink point: its scale and Text Size (ink_dots) */
 static u32 ms;                             /* real time, for animation */
 static u32 title_ms;
 static bool music = true, show_map, background;
@@ -792,7 +793,7 @@ static void game_resized(void)
 
 static void paint(ink_canvas *c)
 {
-    canvas_scale = c->scale > 0 ? c->scale : 1;
+    canvas_dots = ink_dots(c);
     dots = c->pixels;
     dots_w = c->width;
     dots_h = c->height;
@@ -913,7 +914,7 @@ static void ui_fill(int x0, int y0, int x1, int y1, u32 c)
     ui_colour = c;
     if (!ui_boxes)
         ui_box = r;
-    float k = (float)canvas_scale;
+    float k = canvas_dots;
     ink_add_rect(ui_path, (float)x0 / k, (float)y0 / k, (float)(x1 - x0) / k, (float)(y1 - y0) / k);
     ui_boxes++;
 }
@@ -1193,7 +1194,7 @@ static void paint_title_gpu(bool fresh)
 static void paint_gpu(const struct tb_gpu_frame *f)
 {
     frame_ink = f->ink;
-    canvas_scale = f->scale > 0 ? (int)f->scale : 1;
+    canvas_dots = ink_dots(f->ink);
     dots_w = (int)f->width;
     dots_h = (int)f->height;
     bool resized = layout(dots_w, dots_h);
@@ -1340,8 +1341,8 @@ static void open_reports(void)
 
 static void to_game(int ex, int ey, int *x, int *y)
 {
-    *x = (ex * canvas_scale - ox) / D;
-    *y = (ey * canvas_scale - oy) / D;
+    *x = (int)(((float)ex * canvas_dots - (float)ox) / (float)D);
+    *y = (int)(((float)ey * canvas_dots - (float)oy) / (float)D);
 }
 
 static void try_build(int tx, int ty, bool quiet_fail)
@@ -1616,11 +1617,9 @@ int main(void)
         gs_settings_close(s);
     }
 
-    struct gs_screen_info screen;
-    zoom = gs_display_size(&screen) == GS_OK && screen.scale && screen.width / screen.scale >= 1300 &&
-                   screen.height / screen.scale >= 860
-               ? 2
-               : 1;
+    int screen_rows, screen_columns;
+    tb_screen_size(&screen_rows, &screen_columns);   /* the Toolbox's cells (8 by 16 of its points), Text Size and all */
+    zoom = screen_columns * 8 >= 1300 && screen_rows * 16 >= 860 ? 2 : 1;
     window = tb_new_window("Oceanus", 25 * zoom - 2, 80 * zoom - 4, TB_WINDOW_CLOSE);
     if (!window) {
         tb_end();

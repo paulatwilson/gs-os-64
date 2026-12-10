@@ -545,17 +545,18 @@ static struct {
     bool gpu;
     ink_canvas *c;                     /* Ink's canvas: the window's, or on the GPU the frame's (f->ink) */
     float s;
-    int ox, oy, scale;                 /* scale: the window's dots per Ink point */
+    int ox, oy;
+    float dots;                        /* the window's dots per Ink point: its scale and Text Size (ink_dots) */
 } d;
 enum { GAME_W = 448, GAME_H = 272 };
 static int dot_x(int x) { return d.ox + (int)floorf((float)x * d.s + 0.5f); }
 static int dot_y(int y) { return d.oy + (int)floorf((float)y * d.s + 0.5f); }
-static void fit(int width, int height, int scale)
+static void fit(int width, int height, float dots)
 {
     d.s = (float)width / GAME_W < (float)height / GAME_H ? (float)width / GAME_W : (float)height / GAME_H;
     d.ox = (width - (int)floorf(GAME_W * d.s + 0.5f)) / 2;
     d.oy = (height - (int)floorf(GAME_H * d.s + 0.5f)) / 2;
-    d.scale = scale;
+    d.dots = dots;
 }
 /* A picture's dots go: drawn again when next wanted. */
 static void let_go(int id)
@@ -673,7 +674,7 @@ static void rect(int x, int y, int w, int h, u32 c)
     if (d.gpu)
         foundry_fill(&(struct gs_rect){(u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0)}, 0xff000000u | c);
     else {
-        float k = (float)d.scale;
+        float k = d.dots;
         ink_rect(d.c, (float)x0 / k, (float)y0 / k, (float)(x1 - x0) / k, (float)(y1 - y0) / k, INK_HEX(c));
     }
 }
@@ -690,7 +691,7 @@ static void pic(int id, int x, int y, bool flip)
     if (!looks[id].kept[flip]) {
         u32 row, *to = foundry_keep((u32)w, (u32)h, &looks[id].k[flip], &row);
         if (!to) {                     /* no room on the GPU: Ink draws it there (facing right) */
-            float k = (float)d.scale;
+            float k = d.dots;
             ink_draw_picture(d.c, looks[id].pic, (float)dot_x(x) / k, (float)dot_y(y) / k,
                              looks[id].w * d.s / k, looks[id].h * d.s / k, 1);
             return;
@@ -945,7 +946,7 @@ static void paint(ink_canvas *c)
 {
     d.gpu = false;
     d.c = c;
-    fit(c->width, c->height, c->scale);
+    fit(c->width, c->height, ink_dots(c));
     draw();
     /* Black round the game: anything drawn past its edges goes too. */
     int x1 = dot_x(GAME_W), y1 = dot_y(GAME_H);
@@ -969,7 +970,7 @@ static void paint_gpu(const struct tb_gpu_frame *f)
 {
     d.gpu = true;
     d.c = f->ink;
-    fit((int)f->width, (int)f->height, (int)f->scale);
+    fit((int)f->width, (int)f->height, ink_dots(f->ink));
     foundry_fill(&(struct gs_rect){0, 0, f->width, f->height}, 0xff000000);
     foundry_premultiplied(true);       /* kept pictures: Ink drew them on clear dots */
     foundry_clip(&(struct gs_rect){(u32)d.ox, (u32)d.oy, (u32)(dot_x(GAME_W) - d.ox), (u32)(dot_y(GAME_H) - d.oy)});
@@ -1017,11 +1018,9 @@ int main(void)
         printf("Ratbags needs the desktop.\n");
         return 1;
     }
-    struct gs_screen_info screen;
-    int zoom = gs_display_size(&screen) == GS_OK && screen.scale && screen.width / screen.scale >= 960 &&
-                   screen.height / screen.scale >= 640
-               ? 2
-               : 1;
+    int screen_rows, screen_columns;
+    tb_screen_size(&screen_rows, &screen_columns);   /* the Toolbox's cells (8 by 16 of its points), Text Size and all */
+    int zoom = screen_columns * 8 >= 960 && screen_rows * 16 >= 640 ? 2 : 1;
     window = tb_new_window("Ratbags", 17 * zoom - 2, 56 * zoom - 4, TB_WINDOW_CLOSE);   /* zoom and full screen: the game fits */
     if (!window) {
         tb_end();

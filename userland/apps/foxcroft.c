@@ -535,26 +535,28 @@ static void tick(int dt)
 
 /* Where drawing goes. The game's 384 by 216 is fitted into the window,
  * keeping its shape, black round it: s dots a game unit, (ox, oy) the
- * dot at its top left, scale the window's dots a point. On the GPU, c is
+ * dot at its top left, dots the window's dots an Ink point (its scale
+ * and Text Size, ink_dots). On the GPU, c is
  * the frame's Ink canvas; with Ink alone, the window's. */
 static struct {
     bool gpu, fresh;
     ink_canvas *c;
     float s;
-    int ox, oy, scale;
+    int ox, oy;
+    float dots;
 } d;
 static float dots_x(float x) { return (float)d.ox + x * d.s; }
 static float dots_y(float y) { return (float)d.oy + y * d.s; }
-static float pt_x(float x) { return dots_x(x) / (float)d.scale; }       /* game units to Ink points */
-static float pt_y(float y) { return dots_y(y) / (float)d.scale; }
-static float pt(float v) { return v * d.s / (float)d.scale; }
-static void fit(int width, int height, int scale)
+static float pt_x(float x) { return dots_x(x) / d.dots; }       /* game units to Ink points */
+static float pt_y(float y) { return dots_y(y) / d.dots; }
+static float pt(float v) { return v * d.s / d.dots; }
+static void fit(int width, int height, float dots)
 {
     float sx = (float)width / GAME_W, sy = (float)height / GAME_H;
     d.s = sx < sy ? sx : sy;
     d.ox = (width - (int)floorf(GAME_W * d.s + 0.5f)) / 2;
     d.oy = (height - (int)floorf(GAME_H * d.s + 0.5f)) / 2;
-    d.scale = scale;
+    d.dots = dots;
 }
 
 /* ---- pictures drawn once into dots, at the window's size ----
@@ -1151,7 +1153,7 @@ static void paint(ink_canvas *c)
 {
     d.gpu = false;
     d.c = c;
-    fit(c->width, c->height, c->scale);
+    fit(c->width, c->height, ink_dots(c));
     for (int y = 0; y < c->height; y++) {                 /* black round the game */
         u32 *row = c->pixels + (usize)y * (usize)c->stride;
         for (int x = 0; x < c->width; x++)
@@ -1164,7 +1166,7 @@ static void paint(ink_canvas *c)
 }
 static void paint_gpu(const struct tb_gpu_frame *f)
 {
-    fit((int)f->width, (int)f->height, (int)f->scale);
+    fit((int)f->width, (int)f->height, ink_dots(f->ink));
     d.fresh = f->fresh;
     d.c = f->ink;
     d.gpu = true;
@@ -1244,7 +1246,7 @@ static void click(int x, int y)
             message[0] = 0;
         return;
     }
-    float gx = ((float)x * (float)d.scale - (float)d.ox) / d.s, gy = ((float)y * (float)d.scale - (float)d.oy) / d.s;
+    float gx = ((float)x * d.dots - (float)d.ox) / d.s, gy = ((float)y * d.dots - (float)d.oy) / d.s;
     if (gy < PIC_Y || gy > PIC_Y + PIC_H)
         return;
     target_x = gx, target_y = gy - PIC_Y;
@@ -1287,9 +1289,9 @@ int main(void)
     font = ink_open_font(font_path, why, sizeof why);
     has_cursor_glyph = font && ink_font_has(font, 0xF814);
     path = ink_new_path();
-    struct gs_screen_info screen;
-    int zoom = gs_display_size(&screen) == GS_OK && screen.scale && screen.width / screen.scale >= 1000 &&
-                   screen.height / screen.scale >= 600 ? 2 : 1;
+    int screen_rows, screen_columns;
+    tb_screen_size(&screen_rows, &screen_columns);   /* the Toolbox's cells (8 by 16 of its points), Text Size and all */
+    int zoom = screen_columns * 8 >= 1000 && screen_rows * 16 >= 600 ? 2 : 1;
     window = tb_new_window(GAME, zoom == 2 ? 27 : 14, zoom == 2 ? 96 : 48, TB_WINDOW_CLOSE);
     if (!window) {
         tb_end();

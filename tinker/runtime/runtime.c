@@ -68,6 +68,10 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_NOT_A_CAP] = "a line's ends are capButt, capRound or capSquare",
         [TK_STOP_NOT_A_JOIN] = "a line's corners are joinMiter, joinRound or joinBevel",
         [TK_STOP_SAME_PATH] = "stroke draws one path's lines into another: give it two paths",
+        [TK_STOP_TOO_MANY_WITHIN] = "a shape can be filled within 4 paths at most",
+        [TK_STOP_NOT_A_GRADIENT] = "a gradient has 1 to 16 stops, as many offsets as colours, each offset 0 to 1 "
+                                   "and none less than the one before; its spread is spreadPad, spreadReflect or "
+                                   "spreadRepeat",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";

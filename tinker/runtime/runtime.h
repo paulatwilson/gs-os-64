@@ -151,6 +151,8 @@ enum tk_stop_why {
     TK_STOP_NOT_A_CAP,          /* stroke given a line end that isn't capButt, capRound or capSquare */
     TK_STOP_NOT_A_JOIN,         /* stroke given a corner that isn't joinMiter, joinRound or joinBevel */
     TK_STOP_SAME_PATH,          /* stroke given one path as both out and line */
+    TK_STOP_TOO_MANY_WITHIN,    /* filling within more paths than Ink takes (4) */
+    TK_STOP_NOT_A_GRADIENT,     /* a gradient's stops or spread aren't ones Ink can draw */
 };
 
 /* A window's canvas (Ink.tnkl's Canvas): Ink's canvas while the window

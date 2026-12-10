@@ -1,0 +1,41 @@
+// Milestone 2: a text area's options: word wrap, line numbers, read-only,
+// Tab as spaces, auto-indent, the info bar and the tab width. Not run by
+// make test-tinker (it waits for the person): try it in GS/OS with
+// open Notes.tnkr, or in text with Notes.tnkr.
+import { newWindow, newLabel, newTextArea, setText, setWordWrap, setLineNumbers, setReadOnly, setTabSpaces,
+         setAutoIndent, setInfoBar, setTabWidth, run } from "Toolbox";
+
+let win = newWindow("Notes", 22, 64);
+let said = newLabel(win, 0, 1, 60, "");
+let notes = newTextArea(win, 1, 0, 12, 0);
+setWordWrap(notes, true);
+setLineNumbers(notes, true);
+setTabSpaces(notes, true);
+setAutoIndent(notes, true);
+setInfoBar(notes, true);
+setTabWidth(notes, 2);
+let rules = newTextArea(win, 14, 0, 0, 0);
+setReadOnly(rules, true);
+
+// No leaks: 300,000 new 10 KB texts put in, each replacing the one
+// before, with every option turned off and on again.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+for (let i = 0; i < 300000; i++) {
+    setText(rules, chunk + `${i % 10}`);
+    setWordWrap(rules, i % 2 == 0);
+    setLineNumbers(rules, i % 2 == 0);
+    setTabWidth(rules, i % 20);
+}
+setText(said, "300000 texts put in and dropped");
+
+setText(notes, "Word wrap is on, so this long line goes round at the edge of the area instead of running off "
+               + "past it.\n\tTab puts in spaces, two wide.\n    Return keeps this line's indent.");
+setText(rules, "This area is read-only: you can move, select and copy, but not type.\nNo line numbers, no wrap.");
+setWordWrap(rules, false);
+setLineNumbers(rules, false);
+
+run();
+print("Closed.");

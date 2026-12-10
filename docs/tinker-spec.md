@@ -501,7 +501,7 @@ run();
 - **A list's rows are a `string[][]`,** each row its cells, replacing all of them (`setRows`), and its headings a `string[]` (`[]` for none), a `|` showing as `¦` as in names. Its widths are an `int[]` for all but the last column, which takes what's left, as the Toolbox's do (in points for `newListAt`); 8 columns at most, the Toolbox's limit.
 - **A list has two handlers:** `onChoose` for a row picked (the Toolbox's `TB_EVENT_SELECT`) and `onClick` for a row opened (`TB_EVENT_CONTROL`), as a button's press is. So each handler now says which event it answers (`struct handler`'s `event`), and `run()` finds a handler by its control and event, one way for all.
 - **A text area is the control it is:** the Toolbox gained `tb_text_control(t)` (it was private, `tbt_control`), so `setText`, `getText`, `moveAt` and the rest take a text area as they take any control. `tb_move_text_at`, which did the same, is gone (Paul's choice, 9 Dec 2026): one way to move a control.
-- **No text area options yet** (wrap, line numbers, read-only): `newTextArea` makes a plain one, as `newButton` dropped the default-button flag.
+- **Text area options:** none when it's made, as `newButton` dropped the default-button flag; set afterwards (milestone 3, step 8).
 - **A value past an int's range goes to its nearest end** before the Toolbox keeps it in range (`small` in `toolbox.c`), so `setPercent(bar, 5000000000)` is 100, never a wrapped number.
 - Tested: `make test-tinker`, with `tinker/tests/run/panels.tnkr` (on the grid) and `points.tnkr` (now with tabs, a bar, a list and a text area placed in points, the list and text area following the window's size). In QEMU, in text: Right moved the tabs (`Tab 1, bar 50%`, the bar half full); Down picked a row (`Row 1 picked (20002 seen before)`: only the last of 300,000 handlers kept); Return opened it (`Opened row 1`); typing in the text area gave `Notes: 27 characters`; `Song|One.mid` showed as `Song¦One.mid`. Its leak loop (300,000 rounds of a new list row and a new 10 KB text, read back, and a new handler) took about 55 seconds; with each row's cells kept on purpose it stopped with `Panels.tnkr, line 43: stopped: out of memory`. On the desktop, `open Points.tnkr`: tab Two (`Page: 1`, the bar full), a row clicked (`File: 1`), typing in the text area, and resizing to 564 by 552 with the text area following. Pictures: `Claude outputs/Tinker Panels in text.png`, `Tinker Points panels on the desktop.png`, `Tinker Points panels resized.png`.
 
@@ -554,7 +554,7 @@ onFrame(win, (time) => {               // milliseconds since the program's windo
 - **`isKeyDown(code: string): bool`,** by JavaScript's key codes (`KeyboardEvent.code`): "KeyA" to "KeyZ", "Digit0" to "Digit9", "F1" to "F12", "ArrowLeft" and the other arrows, "Space", "Enter", "Escape", "Tab", "Backspace" and the punctuation keys, each the same key whatever the keyboard's letters (the Toolbox follows keys by their USB number). Shift, Ctrl, Alt and the system key never come as keys, so their codes aren't there; any code that isn't followed stops: `not a key code the Toolbox follows: ...` (`TK_STOP_NOT_A_KEY`), never quietly false. The front window's keys only; always false in text.
 - Tested: `make test-tinker`, with `tinker/tests/run/game.tnkr`. In QEMU, on the desktop: `open Game.tnkr` drew a ball; holding Right for 1.5 seconds moved it about 300 points (0.2 a millisecond), then holding Down moved it down; frames came at about 30 a second in QEMU. `BadKey.tnkr` (`isKeyDown("ShiftLeft")`) stopped with the message. The leak loop (300,000 new frame handlers, each seeing a new 10 KB string, and four keys asked about each round) finished; with the old handler kept on purpose it stopped at its `onFrame` line with `out of memory`. Picture: `Claude outputs/Tinker Game on the desktop.png`.
 
-**Foundry is not built yet. Paul's choice (9 Dec 2026): match the C Toolbox.** `onPaint` stays Ink's, drawn as now. Foundry comes later as its own Tinkle file, `/Libraries/Foundry`, with a GPU painter for games (layers and kept pictures, as `tb_set_gpu_painter` and `foundry.h` have them); the window's `onPaint` is what's drawn when the GPU can't, as in C.
+**Foundry: Paul's choice (9 Dec 2026): match the C Toolbox.** `onPaint` stays Ink's, drawn as now; the window's `onPaint` is what's drawn when the GPU can't, as in C. Built in steps from step 9 on.
 
 **Step 3, sound through Music Shop (9 Dec 2026). Done.** A new Tinkle file, `/Libraries/MusicShop` (`tinker/runtime/music.c`), in text and on the desktop alike.
 
@@ -605,7 +605,7 @@ fillPath(canvas, wire, 0xFF40C060);
 - **`stroke(out, line, width, cap, join, miterLimit)`, as `ink_stroke`:** every setting given each time, so there's no default to choose (JavaScript's butt ends against the old `line`'s round ones). Ends and corners are Ink's numbers, as constants in `Ink.tnkl`: `capButt`, `capRound`, `capSquare`, `joinMiter`, `joinRound`, `joinBevel`. Anything else stops (`TK_STOP_NOT_A_CAP`, `TK_STOP_NOT_A_JOIN`), as a colour does. *Claude's, for Paul to check: the constants' names, as `pi` is named in Maths.*
 - **`out` and `line` must be two paths:** `ink_stroke` adds to `out` while it reads `line`, so one path as both would read memory that has moved. Tinker stops (`TK_STOP_SAME_PATH`), and `ink.h` now says so. *Claude's, for Paul to check.*
 - **Running out of memory while building a path now shows, and stops** (the rule from step 4). Ink used to drop the point and carry on, so a path could quietly lose part of its shape. Now Ink remembers it (`ink_path_out_of_memory(p)`, new in `ink.h`, cleared by `ink_clear_path`), and every Tinker path call checks it. *Claude's, for Paul to check: a change to Ink's C side; nothing else in the system calls it yet.*
-- **Not wrapped yet:** `ink_fill_cut`, `ink_fill_within` and gradients.
+- Filling with a cut-out, within other paths, and with gradients: step 7.
 - Tested: `make test-tinker`, with `tinker/tests/run/paths.tnkr` (built, not run: it waits for the person) and `draw.tnkr` (its line is now a stroked path). In QEMU, both built inside GS/OS; on the desktop `open Paths.tnkr` drew a heart from two curves, a ring with a hole (a circle with one drawn the other way inside it), three zig-zags showing each end and corner, a wave from two quadratic curves, a closed rounded box drawn as a line, and a half see-through square. Its leak loop (300,000 paths made, built, stroked into another and dropped, and one path cleared and rebuilt) finished (within about four minutes; not timed closely). With the path freeing taken out on purpose it stopped with `Paths.tnkr stopped: out of memory (line 76 of Paths.tnkr)`, on screen: the `stroke` line, so Ink's new flag is what caught it. Pictures: `Claude outputs/Tinker paths.png`, `Claude outputs/Tinker paths leak caught.png`. *Not tested:* the three new stops on screen.
 
 **Step 6, Ink's drawing running out of memory stops too (10 Dec 2026). Done.** Paul's choice: close the last gap in the rule from step 4.
@@ -614,8 +614,60 @@ fillPath(canvas, wire, 0xFF40C060);
 - **Now the canvas remembers it:** `ink_canvas` has `out_of_memory` (new in `ink.h`), set by any drawing call that couldn't finish and cleared by `ink_canvas_init`. It's set where Ink's memory is taken while drawing: filling a shape (`fill`, and its GPU form), the path a round rectangle or circle is made from, the path words are made from, a letter's outline (`font.c`), and filling any path that had itself lost points (step 5's flag), so pictures and strokes are covered through it. Plain rectangles and `fill` take no memory.
 - **Tinker checks it after every drawing call** (`drawn` in `tinker/runtime/ink.c`): `fill`, `rect`, `roundRect`, `circle`, `text`, `fillPath` and `drawPicture`, and stops with `out of memory` at the program's line. The Toolbox makes the window's canvas afresh for each paint, so it starts clear.
 - *Claude's, for Paul to check:* a field on the canvas, as its other settings are (`zoom`, `engine`), where a path, whose insides are hidden, has a call.
-- **Not covered yet:** a picture whose working paths can't even be made (`ink_new_path` giving NULL in `svg.c`'s `draw`) still draws nothing without saying so. `svg.c` has the other session's changes in it, not yet committed, so it's left until they are. Nor what Foundry's GPU engine does with no memory.
+- **A picture whose working paths can't be made** (`ink_new_path` giving NULL in `svg.c`'s `draw`) marks the canvas too, added in step 7 once `svg.c` was committed. **Not covered:** what Foundry's GPU engine does with no memory.
 - Tested: `make test-tinker`; the whole system built (`make all`). In QEMU, with Ink's circle path left undisposed on purpose, a temporary program (not merged) drawing 2,000 circles a frame stopped with `Inkleak.tnkr stopped: out of memory (line 9 of Inkleak.tnkr)`, the `circle` line, on screen. Before this step it would have gone on drawing nothing. Picture: `Claude outputs/Tinker drawing out of memory caught.png`.
+
+**Step 7, filling with a cut-out, within other paths, and with gradients (10 Dec 2026). Done.**
+
+```
+let across: Gradient = {
+    radial: false, spread: spreadPad,
+    a: 160, b: 0, c: 0, d: 1, e: 20, f: 0, fx: 0, fy: 0,     // (0,0) to (1,0) placed from x 20 to 180
+    offsets: [0, 1], colours: [0xFFE04040, 0xFF2080C0],
+};
+// in onPaint:
+fillCut(canvas, square, hole, 0xFF2080C0);
+fillWithinAll(canvas, full, [track], 0xFF40C060);       // a bar's fill kept in its rounded track
+fillGradient(canvas, box, [], across, 1);
+```
+
+- **`fillCut(canvas, shape, cut, colour)`,** as `ink_fill_cut`. `cut` is a `Path`, never none: a fill with nothing cut is `fillPath`, so there's one way. *Claude's, for Paul to check.*
+- **Only `fillWithinAll(canvas, shape, within: Path[], colour)`** (Paul's choice, 10 Dec 2026): it does what `ink_fill_within` does with a list of one, so that one isn't wrapped. Up to 4 paths, Ink's limit; more stops (`TK_STOP_TOO_MANY_WITHIN`). An empty list fills all of it, as "inside every one of none" means.
+- **A gradient is a record matching C's `ink_gradient`** (Paul's choice, 10 Dec 2026: it follows the rules most closely): `Gradient` in `Ink.tnkl`, with C's fields by name (`radial`, `spread`, `a` to `f`, `fx`, `fy`), its stops as two lists, `offsets` and `colours`, as C's two arrays are, and `spreadPad`, `spreadReflect` and `spreadRepeat` as constants. `fillGradient(canvas, shape, within: Path[], gradient, opacity)` as `ink_fill_gradient`. The first record handed to C: C reads its fields by place, which is the order of their names (`gen.c`'s `field_place`), named once in `ink.c` (`enum gradient_field`).
+- **A gradient Ink can't draw stops** (`TK_STOP_NOT_A_GRADIENT`): no stops or more than 16, a different number of offsets and colours, an offset outside 0 to 1 or less than the one before, or a spread that isn't one of the three. Colours are checked as everywhere (`TK_STOP_NOT_A_COLOUR`).
+- Tested: `make test-tinker`, with `tinker/tests/run/fills.tnkr` (built, not run: it waits for the person). In QEMU, built inside GS/OS; on the desktop `open Fills.tnkr` drew a square with a round hole cut out past its edge, a bar's fill inside its rounded track, a circle cut by a rounded track's end (within two paths), a red-to-blue gradient across a box, a round gradient lit from the top left, and a reflected stripe gradient inside a rounded lane. Its leak loop (300,000 fills on the first paint, each handed a new gradient with new lists and a new list holding a new path) finished. With C keeping hold of each path it's handed, on purpose, it stopped with `Fills.tnkr stopped: out of memory (line 80 of Fills.tnkr)`, the line making the next path, on screen. Pictures: `Claude outputs/Tinker fills and gradients.png`, `Claude outputs/Tinker fills leak caught.png`. *Not tested:* the two new stops on screen.
+
+**Step 8, a text area's options (10 Dec 2026). Done.** Paul's order: A, then C, then this.
+
+```
+let notes = newTextArea(win, 1, 0, 12, 0);
+setWordWrap(notes, true);
+setLineNumbers(notes, true);
+setTabWidth(notes, 2);
+```
+
+- **One call for each of the Toolbox's options, on or off:** `setWordWrap`, `setLineNumbers`, `setReadOnly`, `setTabSpaces`, `setAutoIndent` and `setInfoBar`, each a `TB_TEXT_` flag; and `setTabWidth(area, columns)`, as `tb_text_set_tab_width` (1 to 16; others go to the nearest, as the Toolbox keeps it, past an int's range first going to its nearest end, `small`). Tinker has no `|` for numbers, so a flag is a `bool`, as a menu item's tick (`setTicked`) and a control's greying (`setEnabled`) already are.
+- **Set after it's made, never when it's made:** `newTextArea` stays as it was, so there's one way. A single-line area is a field (`newField`) and a hidden one a password field, so those two flags aren't offered.
+- *Claude's, for Paul to check:* the names; and no `is...` calls to read them back, as the program set them and knows (a menu item's tick has one because the person changes it).
+- **The Toolbox gained `tb_control_text(c)`,** the text area a control is (NULL for any other), the other way from `tb_text_control`: Tinker keeps a text area as its control, so every control call takes it, and needs the text area back for these.
+- Tested: `make test-tinker`, with `tinker/tests/run/notes.tnkr` (built, not run: it waits for the person). In QEMU, built inside GS/OS; on the desktop `open Notes.tnkr` showed the first area with its words wrapped, line numbers, a tab two columns wide, and the window's info bar ("Line 1 of 3 · Column 1"), and the second read-only, unwrapped and unnumbered. Typing in the first: Return kept the line's indent, Tab put in spaces to the next stop, and the info bar followed ("Line 5 of 5 · Column 13"). Its leak loop (300,000 new 10 KB texts put in, every option turned off and on) finished. With each text kept on purpose it stopped with `Notes.tnkr stopped: out of memory (line 27 of Notes.tnkr)`, the `setText` line, on screen. Pictures: `Claude outputs/Tinker text area options.png`, `Tinker text area typing.png`, `Tinker text area leak caught.png`. *Not tested:* read-only refusing a key (seen only as made), and the options in text.
+
+**Step 9, Foundry step 1: a game's painter on the GPU (10 Dec 2026). Done.** Paul's choices (10 Dec 2026): the GPU painter, then kept pictures (sprites), then layers, one step at a time, 3D later; split as C splits them, the Toolbox's GPU calls in `Toolbox` (`onGpuPaint`, layers) and Foundry's in a new `Foundry` library (from step 10).
+
+```
+onPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height);        // whenever the GPU can't
+});
+let onGpu = onGpuPaint(win, (canvas, width, height) => {
+    return scene(canvas, width, height);        // every Ink call drawn by the GPU
+});
+```
+
+- **`onGpuPaint(window, handler): bool`, as `tb_set_gpu_painter`:** handed a canvas and the window's size in points, as `onPaint`'s handler is, and drawn on with Ink's calls, which the GPU draws (the frame's Ink canvas). False, and the handler isn't kept, with no GPU (always in text). The program still gives `onPaint` the same picture, as C's games do.
+- **The Toolbox now says which window it's painting:** `tb_gpu_frame` has `window` (it had none, so a painter for several windows couldn't tell; Tinker's one painter serves every window, as for `onPaint`). *Claude's, for Paul to check.*
+- **Text Size on the GPU (Paul's choice, 10 Dec 2026: one meaning of a point everywhere):** the GPU frame's Ink canvas now has the window's zoom, as the window's own canvas has, so a point is the same on both and the mouse's points match. The five C games (Rex Rocket, Ratbags, Little Foxcroft, Oceanus, Bastard Cat) worked out points from the screen's scale alone, so without a GPU they drew too big at a larger Text Size: each now counts dots per point with `ink_dots`, its scale and Text Size, in one place (and Foxcroft's and Oceanus's clicks the same way).
+- **Found on the way: the games didn't open at all at a larger Text Size.** Each chose its window's size from the screen's real size, and Text Size then made the window bigger than the screen, so `tb_new_window` refused it and the game ended without a word. Each now asks the Toolbox for the screen in its own cells (`tb_screen_size`, Text Size and all), the units `tb_new_window` takes.
+- Tested: `make test-tinker`, with `tinker/tests/run/gpu.tnkr` (built, not run: it waits for the person). In QEMU with virgl (a software OpenGL here, so slow), built inside GS/OS: `open Gpu.tnkr` was drawn by the GPU ("Drawn by the GPU, 400.0 by 260.0"), the ball moving each frame. Its leak loop (300,000 new GPU painters, each seeing a new 10 KB string) finished; with each painter kept on purpose it stopped with `Gpu.tnkr stopped: out of memory (line 55 of Gpu.tnkr)`, on screen. At Text Size 1.5, with the GPU and without: the window 1.5 times the size, a click at the same place giving `pressed at 90, 93` both ways, and all five games opening and filling their windows the same with and without the GPU. Rex Rocket also seen on the GPU at the usual size. Pictures: `Claude outputs/Tinker drawn by the GPU.png`, `Games at Text Size 1.5 on the GPU.png`, `Games at Text Size 1.5 without the GPU.png`, `Tinker GPU leak caught.png`. *Not tested:* the games played past their title screens at 1.5; Text Size 1.25.
 
 ## Still to ask Paul
 

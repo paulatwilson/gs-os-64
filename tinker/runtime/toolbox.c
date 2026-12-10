@@ -32,6 +32,7 @@
  * handed (`hand`, below), and its own reference to the Tinker function,
  * or NULL. A list has two: a row picked (onChoose) and opened (onClick). */
 #define PAINT (-1)                  /* no event: the Toolbox calls the painter while it draws */
+#define PAINT_GPU (-2)              /* the same, for the GPU's painter */
 struct handler;
 typedef void hand_fn(struct handler *h, const tb_event *e);
 struct handler {
@@ -630,6 +631,26 @@ static int small(i64 v)
     return v < INT_MIN ? INT_MIN : v > INT_MAX ? INT_MAX : (int)v;
 }
 
+/* A text area's options: one TB_TEXT_ flag each, on or off. */
+static void text_option(struct tk_handle *area_h, int flag, i64 on)
+{
+    tb_text *t = tb_control_text(area_h->c);
+    int flags = tb_text_get_flags(t);
+    tb_text_set_flags(t, on ? flags | flag : flags & ~flag);
+}
+
+void tinker_setWordWrap(struct tk_handle *area_h, i64 on)    { text_option(area_h, TB_TEXT_WRAP, on); }
+void tinker_setLineNumbers(struct tk_handle *area_h, i64 on) { text_option(area_h, TB_TEXT_LINE_NUMBERS, on); }
+void tinker_setReadOnly(struct tk_handle *area_h, i64 on)    { text_option(area_h, TB_TEXT_READ_ONLY, on); }
+void tinker_setTabSpaces(struct tk_handle *area_h, i64 on)   { text_option(area_h, TB_TEXT_TAB_SPACES, on); }
+void tinker_setAutoIndent(struct tk_handle *area_h, i64 on)  { text_option(area_h, TB_TEXT_AUTO_INDENT, on); }
+void tinker_setInfoBar(struct tk_handle *area_h, i64 on)     { text_option(area_h, TB_TEXT_INFO_BAR, on); }
+
+void tinker_setTabWidth(struct tk_handle *area_h, i64 columns)
+{
+    tb_text_set_tab_width(tb_control_text(area_h->c), small(columns));
+}
+
 void tinker_setText(struct tk_handle *c_h, struct tk_string *text)
 {
     tb_control *c = c_h->c;
@@ -751,13 +772,10 @@ static struct handler *window_handler(tb_window *w, int event, int how, hand_fn 
     return h;
 }
 
-/* The painter for every window with an onPaint handler: the window
- * being painted lends its canvas to its handler, for the handler only. */
-static void painted(struct ink_canvas *ink)
+/* A painting handler (PAINT or PAINT_GPU) lends its window's canvas to
+ * the Tinker function, for the call only. */
+static void paint_with(struct handler *h, struct ink_canvas *ink)
 {
-    int x, y, width, height;
-    tb_window *w = tb_painting_part(&x, &y, &width, &height);
-    struct handler *h = handler_of(NULL, w, PAINT, 0);
     if (!h || !h->f)
         return;
     struct tk_handle *canvas = h->of;
@@ -769,25 +787,60 @@ static void painted(struct ink_canvas *ink)
     tk_rt_release(canvas);
 }
 
+/* The painter for every window with an onPaint handler. */
+static void painted(struct ink_canvas *ink)
+{
+    int x, y, width, height;
+    tb_window *w = tb_painting_part(&x, &y, &width, &height);
+    paint_with(handler_of(NULL, w, PAINT, 0), ink);
+}
+
+/* The GPU's painter for every window with an onGpuPaint handler: the
+ * frame says which window, and its canvas is Ink drawn by the GPU. */
+static void gpu_painted(const struct tb_gpu_frame *f)
+{
+    paint_with(handler_of(NULL, f->window, PAINT_GPU, 0), f->ink);
+}
+
+/* A window's painting handler of this kind, made the first time, with a
+ * canvas of its own (freed once nothing holds it). */
+static struct handler *painter(tb_window *w, int kind)
+{
+    struct handler *h = handler_of(NULL, w, kind, 0);
+    if (!h) {
+        struct tk_canvas *c = malloc(sizeof(*c));
+        if (!c)
+            tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+        *c = (struct tk_canvas){ w, NULL };
+        struct tk_handle *canvas = tk_rt_handle(c, free);
+        h = window_handler(w, kind, 0, hand_paint);
+        h->of = canvas;             /* the handler's reference */
+    }
+    return h;
+}
+
 /* A window's painter: on the desktop, its handler draws the window,
  * whenever the Toolbox paints it (after the controls, so over them). In
  * text there's nothing to draw on, so it's never called. */
 void tinker_onPaint(struct tk_handle *w_h, struct tk_function *f)
 {
     tb_window *w = w_h->c;
-    struct handler *h = handler_of(NULL, w, PAINT, 0);
-    if (!h) {
-        struct tk_canvas *c = malloc(sizeof(*c));
-        if (!c)
-            tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
-        *c = (struct tk_canvas){ w, NULL };
-        struct tk_handle *canvas = tk_rt_handle(c, free);   /* freed once nothing holds it */
-        h = window_handler(w, PAINT, 0, hand_paint);
-        h->of = canvas;             /* the handler's reference */
-        tb_set_painter(w, painted);
-    }
-    keep(h, f);
+    keep(painter(w, PAINT), f);
+    tb_set_painter(w, painted);
     tb_redraw_window(w);
+}
+
+/* A game's painter on the GPU: as onPaint, drawn by the GPU, while the
+ * onPaint handler draws whenever the GPU can't. False, and nothing kept,
+ * with no GPU (and always in text). */
+i64 tinker_onGpuPaint(struct tk_handle *w_h, struct tk_function *f)
+{
+    tb_window *w = w_h->c;
+    if (!tb_set_gpu_painter(w, gpu_painted))
+        return 0;
+    keep(painter(w, PAINT_GPU), f);
+    tb_redraw_window(w);
+    return 1;
 }
 
 /* Paints the window again, soon: its onPaint handler is called. */

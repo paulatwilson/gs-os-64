@@ -1813,15 +1813,15 @@ static void shade(float x, float y, float w, float h, u32 c, int a)
 static void box(float x, float y, float w, float h, u32 c) { shade(x, y, w, h, c, 256); }
 
 /* Smooth shapes, through Ink (which works in points). */
-static float pt(int dots) { return (float)dots / (float)view.c->scale; }
+static float pt(int dots) { return (float)dots / ink_dots(view.c); }
 static void rounded(float x, float y, float w, float h, float r, u32 c)
 {
-    float k = view.s / (float)view.c->scale;
+    float k = view.s / ink_dots(view.c);
     ink_round_rect(view.c, pt(dot_x(x)), pt(dot_y(y)), w * k, h * k, r * k, c);
 }
 static void dot(float x, float y, float r, u32 c)
 {
-    float k = view.s / (float)view.c->scale;
+    float k = view.s / ink_dots(view.c);
     ink_circle(view.c, pt(dot_x(x)), pt(dot_y(y)), r * k, c);
 }
 
@@ -1832,7 +1832,7 @@ static float text_width(const char *s, int size) { return font ? ink_text_width(
 static void text(float x, float y, const char *s, int size, u32 c)
 {
     if (font)
-        ink_text(view.c, font, em(size) * view.s / (float)view.c->scale, pt(dot_x(x)), pt(dot_y(y + 7.0f * (float)size)), s, c);
+        ink_text(view.c, font, em(size) * view.s / ink_dots(view.c), pt(dot_x(x)), pt(dot_y(y + 7.0f * (float)size)), s, c);
 }
 static void text_shadow(float x, float y, const char *s, int size, u32 c)
 {
@@ -1856,7 +1856,7 @@ static void draw_at(int id, float x, float y, int k, int how)
     if (g.on) {
         /* No room on the GPU for it: Ink draws it on the frame's canvas
          * (not flipped or white: that needs its dots). */
-        float s = (float)view.c->scale;
+        float s = ink_dots(view.c);
         ink_draw_picture(view.c, looks[id].pic, (float)dot_x(x) / s, (float)dot_y(y) / s,
                          looks[id].w * view.s * (float)k / s, looks[id].h * view.s * (float)k / s, 1);
         return;
@@ -1902,9 +1902,9 @@ static void draw_centred(int id, float x, float y, int k, int how)
 
 /* Lines and rings, drawn by Ink as they are (they change every frame). */
 static ink_path *line_path, *edge_path;
-static float ink_x(float x) { return ((float)view.ox + x * view.s) / (float)view.c->scale; }
-static float ink_y(float y) { return ((float)view.oy + y * view.s) / (float)view.c->scale; }
-static float ink_len(float n) { return n * view.s / (float)view.c->scale; }
+static float ink_x(float x) { return ((float)view.ox + x * view.s) / ink_dots(view.c); }
+static float ink_y(float y) { return ((float)view.oy + y * view.s) / ink_dots(view.c); }
+static float ink_len(float n) { return n * view.s / ink_dots(view.c); }
 static bool paths(void)
 {
     if (!line_path)
@@ -2594,12 +2594,10 @@ int main(void)
     pictures_ok = load_pictures();
 
     /* As big as fits: three times on a big screen, twice on most. */
-    struct gs_screen_info screen;
-    int zoom = 1;
-    if (gs_display_size(&screen) == GS_OK && screen.scale) {
-        int sw = (int)(screen.width / screen.scale), sh = (int)(screen.height / screen.scale);
-        zoom = sw >= 1060 && sh >= 720 ? 3 : sw >= 700 && sh >= 500 ? 2 : 1;
-    }
+    int screen_rows, screen_columns;
+    tb_screen_size(&screen_rows, &screen_columns);   /* the Toolbox's cells (8 by 16 of its points), Text Size and all */
+    int sw = screen_columns * 8, sh = screen_rows * 16;
+    int zoom = sw >= 1060 && sh >= 720 ? 3 : sw >= 700 && sh >= 500 ? 2 : 1;
     int cols = VW * zoom / 8, rows = (VH * zoom + 15) / 16;
     window = tb_new_window("Rex Rocket", rows - 2, cols - 4, TB_WINDOW_CLOSE);
     if (!window) {
