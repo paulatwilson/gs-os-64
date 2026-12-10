@@ -38,6 +38,14 @@ u64  mmu_mark_swapped(u64 *space, u64 va, u64 slot);
 /* Read a swap entry and its original MAP_WRITE / MAP_EXEC permissions. */
 bool mmu_lookup_swap(u64 *space, u64 va, u64 *slot, u32 *flags);
 
+/* With IRQs masked, wait for any current I/O on this entry and claim it
+ * if it is still swapped. The owner must finish before the map can be freed. */
+bool mmu_begin_swap_io(u64 *space, u64 va, u64 *slot, u32 *flags);
+
+/* Finish a claim with IRQs masked. A nonzero pa restores the mapping and
+ * releases the slot. Zero leaves the page swapped. Both wake its waiters. */
+void mmu_end_swap_io(u64 *space, u64 va, u64 pa);
+
 /* Take one page out of a map, and out of the CPU's cache of
  * translations. Returns the physical page that was there (for the
  * caller to free). Returns 0 for an empty or swapped entry, releasing

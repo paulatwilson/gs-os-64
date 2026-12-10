@@ -19,6 +19,7 @@
 #include "mmu.h"
 #include "pmm.h"
 #include "kernel.h"
+#include "sched.h"
 #include "swap.h"
 
 /* Descriptor bits */
@@ -38,10 +39,11 @@
 #define ADDR_MASK    0x0000fffffffff000UL
 
 /* An invalid leaf: bit 0 clear, bit 1 marks swap, bits [3:2] hold
- * MAP_EXEC / MAP_WRITE and bits [63:4] hold the slot number. */
+ * MAP_EXEC / MAP_WRITE, bit 4 marks I/O and bits [63:5] hold the slot. */
 #define SWAP_MARK       (1UL << 1)
 #define SWAP_FLAGS_SHIFT 2
-#define SWAP_SLOT_SHIFT  4
+#define SWAP_BUSY       (1UL << 4)
+#define SWAP_SLOT_SHIFT  5
 
 #define MAIR_DEVICE 0
 #define MAIR_NORMAL 1
@@ -179,6 +181,20 @@ static bool is_swapped(u64 entry)
     return (entry & 3) == SWAP_MARK;
 }
 
+static u32 swap_flags(u64 entry)
+{
+    return (entry >> SWAP_FLAGS_SHIFT) & (MAP_WRITE | MAP_EXEC);
+}
+
+static u64 page_descriptor(u64 pa, u32 flags)
+{
+    u64 d = (pa & ADDR_MASK) | DESC_PAGE | ATTR(MAIR_NORMAL) | SH_INNER | AF | NOT_GLOBAL | PXN;
+    d |= (flags & MAP_WRITE) ? AP_USER_RW : AP_USER_RO;
+    if (!(flags & MAP_EXEC))
+        d |= UXN;
+    return d;
+}
+
 int mmu_map(u64 *space, u64 va, u64 pa, u32 flags)
 {
     if (va < USER_BASE || va >= USER_END)
@@ -186,11 +202,7 @@ int mmu_map(u64 *space, u64 va, u64 pa, u32 flags)
     u64 *e = page_entry(space, va, true);
     if (!e || is_swapped(*e))
         return -1;
-    u64 d = (pa & ADDR_MASK) | DESC_PAGE | ATTR(MAIR_NORMAL) | SH_INNER | AF | NOT_GLOBAL | PXN;
-    d |= (flags & MAP_WRITE) ? AP_USER_RW : AP_USER_RO;
-    if (!(flags & MAP_EXEC))
-        d |= UXN;
-    *e = d;
+    *e = page_descriptor(pa, flags);
     return 0;
 }
 
@@ -230,8 +242,45 @@ bool mmu_lookup_swap(u64 *space, u64 va, u64 *slot, u32 *flags)
     if (!is_swapped(entry))
         return false;
     *slot = entry >> SWAP_SLOT_SHIFT;
-    *flags = (entry >> SWAP_FLAGS_SHIFT) & (MAP_WRITE | MAP_EXEC);
+    *flags = swap_flags(entry);
     return true;
+}
+
+/* The leaf address is stable for the life of the mapping's page tables. */
+static void wait_swap_io(u64 *e)
+{
+    while (is_swapped(*e) && (*e & SWAP_BUSY))
+        task_wait_event(e);
+}
+
+bool mmu_begin_swap_io(u64 *space, u64 va, u64 *slot, u32 *flags)
+{
+    if (va < USER_BASE || va >= USER_END)
+        return false;
+    u64 *e = page_entry(space, va, false);
+    if (!e)
+        return false;
+    wait_swap_io(e);
+    if (!is_swapped(*e))
+        return false;
+    *slot = *e >> SWAP_SLOT_SHIFT;
+    *flags = swap_flags(*e);
+    *e |= SWAP_BUSY;
+    return true;
+}
+
+void mmu_end_swap_io(u64 *space, u64 va, u64 pa)
+{
+    u64 *e = page_entry(space, va, false);
+    u64 entry = *e;
+    if (pa) {
+        *e = page_descriptor(pa, swap_flags(entry));
+        invalidate_page(space, va);
+        swap_release(entry >> SWAP_SLOT_SHIFT);
+    } else {
+        *e = entry & ~SWAP_BUSY;
+    }
+    task_wake_event(e);
 }
 
 u64 mmu_unmap(u64 *space, u64 va)
@@ -241,14 +290,17 @@ u64 mmu_unmap(u64 *space, u64 va)
     u64 *e = page_entry(space, va, false);
     if (!e)
         return 0;
+    u64 irq = irq_save();
+    wait_swap_io(e);
     u64 entry = *e;
     *e = 0;
     if (is_swapped(entry))
         swap_release(entry >> SWAP_SLOT_SHIFT);
-    if (!(entry & 1))
-        return 0;
-    invalidate_page(space, va);
-    return entry & ADDR_MASK;
+    if (entry & 1)
+        invalidate_page(space, va);
+    __asm__ volatile("" ::: "memory");
+    irq_restore(irq);
+    return (entry & 1) ? entry & ADDR_MASK : 0;
 }
 
 u64 mmu_lookup(u64 *space, u64 va, bool want_write)
@@ -286,7 +338,12 @@ void mmu_free_space(u64 *space)
                 continue;
             u64 *l3 = (u64 *)(l2[j] & ADDR_MASK);
             for (int k = 0; k < 512; k++) {
+                u64 irq = irq_save();
+                wait_swap_io(&l3[k]);
                 u64 entry = l3[k];
+                l3[k] = 0;
+                __asm__ volatile("" ::: "memory");
+                irq_restore(irq);
                 if (entry & 1)
                     page_free((void *)(entry & ADDR_MASK), 1);
                 else if (is_swapped(entry))

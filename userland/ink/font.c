@@ -265,3 +265,57 @@ static float draw_words(ink_canvas *c, ink_font *f, float size, float x, float y
     return pen - x;
 }
 
+
+/* ---- Capitals (CSS's text-transform: uppercase) ---- */
+
+/* The capital of c, or c if it has none: Latin (with its accents and
+ * Latin Extended-A), Greek and Cyrillic. ß has no single capital: see
+ * ink_text_upper. */
+static u32 capital(u32 c)
+{
+    if (c >= 'a' && c <= 'z') return c - 32;
+    if (c >= 0xe0 && c <= 0xfe && c != 0xf7) return c - 32;
+    if (c == 0xff) return 0x178;                             /* ÿ */
+    if (c == 0x131) return 'I';                              /* dotless ı */
+    if (c == 0x17f) return 'S';                              /* long s */
+    if ((c >= 0x100 && c <= 0x12f) || (c >= 0x132 && c <= 0x137) || (c >= 0x14a && c <= 0x177))
+        return c & ~1u;                                      /* pairs: capital even, small odd */
+    if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17e))
+        return c & 1u ? c : c - 1;                           /* pairs: capital odd, small even */
+    if (c == 0x3c2) return 0x3a3;                            /* final sigma */
+    if (c >= 0x3b1 && c <= 0x3c9) return c - 32;             /* Greek */
+    if (c >= 0x430 && c <= 0x44f) return c - 32;             /* Cyrillic */
+    if (c >= 0x450 && c <= 0x45f) return c - 80;
+    return c;
+}
+
+static int put_char(char *out, u32 c)
+{
+    if (c < 0x80) { out[0] = (char)c; return 1; }
+    if (c < 0x800) { out[0] = (char)(0xc0 | c >> 6); out[1] = (char)(0x80 | (c & 0x3f)); return 2; }
+    if (c < 0x10000) {
+        out[0] = (char)(0xe0 | c >> 12); out[1] = (char)(0x80 | (c >> 6 & 0x3f)); out[2] = (char)(0x80 | (c & 0x3f));
+        return 3;
+    }
+    out[0] = (char)(0xf0 | c >> 18); out[1] = (char)(0x80 | (c >> 12 & 0x3f));
+    out[2] = (char)(0x80 | (c >> 6 & 0x3f)); out[3] = (char)(0x80 | (c & 0x3f));
+    return 4;
+}
+
+int ink_text_upper(const char *text, char *out, int size)
+{
+    int n = 0;
+    if (size <= 0)
+        return 0;
+    while (*text) {
+        u32 c = next_char(&text);
+        char b[8];
+        int k = c == 0xdf ? (b[0] = 'S', b[1] = 'S', 2) : put_char(b, capital(c));   /* ß becomes SS, as CSS says */
+        if (n + k >= size)
+            break;                             /* cut short at a whole letter */
+        for (int i = 0; i < k; i++)
+            out[n++] = b[i];
+    }
+    out[n] = '\0';
+    return n;
+}

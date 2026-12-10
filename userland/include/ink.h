@@ -233,6 +233,12 @@ void  ink_font_metrics(ink_font *f, float size, float *ascent, float *descent, f
 bool  ink_font_has(ink_font *f, u32 c);
 /* How wide `text` (UTF-8) is, in points. */
 float ink_text_width(ink_font *f, float size, const char *text);
+/* `text` (UTF-8) in capitals, as CSS's text-transform: uppercase makes
+ * it (a theme's button-label can ask for it), into out (size bytes, the
+ * ending 0 included; cut short at a whole letter if it doesn't fit). ß
+ * becomes SS. Latin, Greek and Cyrillic; other letters stay as they are.
+ * Returns the bytes written. */
+int ink_text_upper(const char *text, char *out, int size);
 /* Draw `text` with its baseline at y, starting at x. Returns its width. */
 float ink_text(ink_canvas *c, ink_font *f, float size, float x, float y, const char *text, ink_colour colour);
 /* The outlines of `text`, as ink_text would draw it, handed one step at a
@@ -328,6 +334,19 @@ ink_kept_piece *ink_keep_piece(const ink_picture *pic, int piece, int scale, flo
 void ink_draw_kept_piece(ink_canvas *c, const ink_kept_piece *k, float x, float y, float width, float height,
                          float opacity);
 void ink_dispose_kept_piece(ink_kept_piece *k);
+/* A piece's hidden circle (<circle data-hot>, or data-pivot if pivot):
+ * its centre, in points from the piece's top left at its own size. False
+ * if it has none. Those circles are never drawn. */
+bool ink_piece_point(const ink_picture *pic, int piece, bool pivot, float *x, float *y);
+/* A piece's data-turn: the angles in degrees for 0% and 100% (0 straight
+ * up, turning clockwise). False if it has none. */
+bool ink_piece_turn(const ink_picture *pic, int piece, float *from, float *to);
+/* Draw a piece at its own size, its pivot (or else its middle) at (x, y)
+ * in points, turned `degrees` clockwise about it: the wait hands, a
+ * needle, a turn selector. Turned 0, it's just moved there: a marker
+ * sliding along a bar. */
+void ink_draw_piece_turned(ink_canvas *c, const ink_picture *pic, int piece, float x, float y, float degrees,
+                           float opacity);
 
 /* ---- The GS/OS look (userland/ink/look.c) ----
  * Pieces shared by the system's screens: the startup screen, the login

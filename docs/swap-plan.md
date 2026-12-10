@@ -1,6 +1,6 @@
 # Paging to disk on GS/OS 64
 
-**Status, 10 December 2026.** Stages 1 to 3 are implemented and tested. Resume with Stage 4.
+**Status, 10 December 2026.** Stages 1 to 4 are implemented and tested. Resume with Stage 5.
 
 Work in the main tree for AArch64 on QEMU virt. Use `kernel/` and `common/` for the OS changes and `tools/mkvol.c` for disk preparation. Ignore `video-worktrees/`.
 
@@ -51,6 +51,15 @@ Use an invalid leaf PTE with a software marker and swap slot. Add helpers in `ke
 ## 4. Page in on a fault
 
 In `sync_handler()`, recognise swap entries on user data or instruction aborts. Allocate a page, read it through the interrupt-driven driver, and block the faulting task until the read completes. Restore the mapping and retry the instruction. Use per-page busy state for simultaneous faults and for access during write-out. Real bad accesses still stop the program. Test with a deliberately swapped page, including concurrent faults and disk errors.
+
+### Stage 4 results
+
+- EL0 leaf translation faults page in through the interrupt-driven block driver. The original permissions are restored, executable pages get instruction-cache maintenance, and the faulting instruction is retried. The slot stays reserved until the read completes. A failed read leaves the entry for process teardown to reclaim.
+- The busy bit serialises I/O per entry. Faults and teardown wait on that entry. A future write-out can mark and claim the entry with IRQs masked, then publish it after the write or restore the old page on failure.
+- Built the kernel, loader and mkvol and passed `make test-btree`. Production kernels booted to the serial login prompt from throwaway volumes with and without swap.
+- In QEMU, a temporary kernel test paged in executable code and writable data. With the disk throttled to 8 IOPS, two callers waited on the same busy page and generated one read. A separate fault and the test task made progress during the overlap. Process exit waited for a busy mapping and then reclaimed its slot.
+- QEMU injected a disk read error at a swap slot. The faulting program stopped, its slot was reusable and tests continued. A write to a swapped read-only page and an instruction fetch from a swapped non-executable page stopped their programs without issuing reads.
+- Page-in is wired to EL0 fault handling. Kernel copies of user buffers still require resident pages.
 
 ## 5. Evict pages under memory pressure
 

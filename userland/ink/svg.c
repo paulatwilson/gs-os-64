@@ -36,7 +36,8 @@
  *
  *   - text: <text> and <tspan> with x, y, dx and dy (one number each),
  *     font-family, font-size (px, pt, em, %), the font shorthand,
- *     text-anchor, letter-spacing and the middle, hanging and bottom
+ *     text-anchor, letter-spacing, text-transform: uppercase and the
+ *     middle, hanging and bottom
  *     baselines; &-codes. Text becomes outlines as it's read (see
  *     "Text", below)
  *
@@ -165,6 +166,9 @@ struct piece_box {
     float x, y, w, h;
     float edge[4];                             /* left, top, right, bottom, in its units */
     u32   from, to;
+    bool  has_hot, has_pivot, has_turn;
+    float hot[2], pivot[2];                    /* circles' centres, from the box's top left, in its units */
+    float turn[2];                             /* data-turn: degrees for 0% and 100% */
 };
 
 struct ink_picture {
@@ -220,6 +224,7 @@ struct style {
     bool   spacing_em;
     bool   even_odd, clip_even_odd;            /* fill-rule and clip-rule: evenodd */
     int    filter;                             /* -1, or the filter (not passed down: see read_from) */
+    bool   upper;                              /* text-transform: uppercase (last: base lists the others in order) */
 };
 
 enum { ANCHOR_START, ANCHOR_MIDDLE, ANCHOR_END };
@@ -1289,6 +1294,12 @@ static bool property(struct reader *r, struct style *st, const char *n, const ch
             st->baseline = BASE_BOTTOM;
         else
             st->baseline = BASE_ALPHABETIC;    /* auto, alphabetic, baseline */
+        return true;
+    }
+    if (word_is(n, ne, "text-transform")) {
+        if (word_is(v, ve, "uppercase")) st->upper = true;
+        else if (word_is(v, ve, "none")) st->upper = false;
+        else return fail(r, "has a text-transform other than uppercase, which GS/OS can't do yet");
         return true;
     }
     if (word_is(n, ne, "letter-spacing")) {
@@ -2423,9 +2434,51 @@ static bool theme_piece(struct reader *r, const struct element *e, struct level 
         if (!edges)
             return fail(r, "has a piece with data-repeat but no data-edges");
     }
+    const struct attr *turn = find(e, "data-turn");
+    if (turn) {
+        const char *q = turn->value;
+        if (!number(&q, turn->value_end, &p->turn[0]) || !number(&q, turn->value_end, &p->turn[1]) ||
+            skip_space(q, turn->value_end) != turn->value_end)
+            return fail(r, "has a piece whose data-turn isn't two angles");
+        p->has_turn = true;
+    }
     p->x = box[0], p->y = box[1], p->w = box[2], p->h = box[3];
     p->from = p->to = pic->nshapes;
     l->piece = (int)pic->npieces++;
+    return true;
+}
+
+/* A hidden circle in a piece (<circle data-hot> or data-pivot): its
+ * centre kept, the circle itself never drawn. True if e is one. */
+static bool marker_circle(struct reader *r, const struct element *e, const struct level *l, bool *is)
+{
+    const struct attr *hot = find(e, "data-hot"), *pivot = find(e, "data-pivot");
+    *is = hot || pivot;
+    if (!*is)
+        return true;
+    if (!word_is(l->name, l->name_end, "circle"))
+        return fail(r, "has data-hot or data-pivot on something other than a circle");
+    if (hot && pivot)
+        return fail(r, "has a circle that's both data-hot and data-pivot");
+    if (l->where != IN_DRAW || r->use_depth)
+        return true;
+    int piece = -1;
+    for (int i = depth; i >= 0 && piece < 0; i--)
+        piece = stack[i].piece;
+    if (piece < 0)
+        return fail(r, "has a data-hot or data-pivot circle outside a piece");
+    struct piece_box *p = &r->pic->pieces[piece];
+    if (hot ? p->has_hot : p->has_pivot)
+        return fail(r, hot ? "has a piece with two data-hot circles" : "has a piece with two data-pivot circles");
+    float cx, cy;
+    if (!get_number(r, e, "cx", &cx, 0) || !get_number(r, e, "cy", &cy, 0))
+        return false;
+    const matrix *m = &l->st.m;
+    float *at = hot ? p->hot : p->pivot;
+    at[0] = m->a * cx + m->c * cy + m->e - p->x;
+    at[1] = m->b * cx + m->d * cy + m->f - p->y;
+    if (hot) p->has_hot = true;
+    else p->has_pivot = true;
     return true;
 }
 
@@ -2804,6 +2857,11 @@ static bool words(struct reader *r, const struct style *st, const char *text)
     struct piece *pc = &r->pieces[r->npieces];
     pc->steps_from = r->line.nsteps;
     pc->nums_from = r->line.nnums;
+    static char capitals[2 * MAX_TEXT + 8];    /* ß becomes SS: up to twice as long */
+    if (st->upper) {
+        ink_text_upper(text, capitals, (int)sizeof capitals);
+        text = capitals;
+    }
     struct letters k = { r, 0, 0, false };
     float w = ink_text_outline(f, size, r->tx, y, st->spacing_em ? st->spacing * size : st->spacing, text,
                                letter_step, &k);
@@ -3179,7 +3237,10 @@ static bool read_from(struct reader *r, int floor)
                 l->layer_from = r->pic->nshapes;
                 l->layer_m = l->st.m;
             }
-            if (drawable && l->where == IN_DRAW && !shape(r, &e, &l->st, &r->pic->g, false))
+            bool marker;
+            if (drawable && !marker_circle(r, &e, l, &marker))
+                return false;
+            if (drawable && l->where == IN_DRAW && !marker && !shape(r, &e, &l->st, &r->pic->g, false))
                 return false;
             if (drawable && l->where == IN_CLIP && !shape(r, &e, &l->st, &r->src, true))
                 return false;
@@ -4308,4 +4369,72 @@ void ink_draw_kept_piece(ink_canvas *c, const ink_kept_piece *k, float x, float 
             if (lx[i] > 0 && ly[j] > 0 && sx[i] > 0 && sy[j] > 0)
                 ink_draw_dots_turned(c, k->dots + (usize)fy[j] * (usize)k->w + (usize)fx[i], lx[i], ly[j], k->w,
                                      ax[i], ay[j], sx[i], sy[j], opacity, 0, false);
+}
+
+/* ---- Pieces turned about a point ---- */
+
+bool ink_piece_point(const ink_picture *pic, int piece, bool pivot, float *x, float *y)
+{
+    *x = *y = 0;
+    if (!pic || piece < 0 || (u32)piece >= pic->npieces)
+        return false;
+    const struct piece_box *p = &pic->pieces[piece];
+    if (pivot ? !p->has_pivot : !p->has_hot)
+        return false;
+    *x = pivot ? p->pivot[0] : p->hot[0];
+    *y = pivot ? p->pivot[1] : p->hot[1];
+    return true;
+}
+
+bool ink_piece_turn(const ink_picture *pic, int piece, float *from, float *to)
+{
+    *from = *to = 0;
+    if (!pic || piece < 0 || (u32)piece >= pic->npieces || !pic->pieces[piece].has_turn)
+        return false;
+    *from = pic->pieces[piece].turn[0], *to = pic->pieces[piece].turn[1];
+    return true;
+}
+
+void ink_draw_piece_turned(ink_canvas *c, const ink_picture *pic, int piece, float x, float y, float degrees,
+                           float opacity)
+{
+    if (!pic || piece < 0 || (u32)piece >= pic->npieces)
+        return;
+    const struct piece_box *p = &pic->pieces[piece];
+    /* About its pivot, or else its middle. */
+    float px = p->has_pivot ? p->pivot[0] : p->w / 2, py = p->has_pivot ? p->pivot[1] : p->h / 2;
+    if (fabsf(degrees) < 0.001f) {
+        ink_draw_piece(c, pic, piece, x - px, y - py, p->w, p->h, opacity);   /* just moved */
+        return;
+    }
+    /* Drawn at its own size into a square of dots centred on the pivot,
+     * big enough for all of it turned any way, then laid on turned. */
+    float spill[4];
+    piece_spill(pic, p, spill);
+    float x0 = -spill[0] - px, y0 = -spill[1] - py, x1 = p->w + spill[2] - px, y1 = p->h + spill[3] - py;
+    float reach = 0;
+    for (int i = 0; i < 4; i++) {
+        float cx = i & 1 ? x1 : x0, cy = i & 2 ? y1 : y0;
+        reach = most(reach, sqrtf(cx * cx + cy * cy));
+    }
+    float d = ink_dots(c);
+    int n = (int)ceilf(reach * d) + 2;         /* half the square, in dots, with room for smoothing */
+    int side = 2 * n;
+    if ((u64)side * (u64)side > MAX_FILTER_DOTS)
+        return;
+    u32 *dots = calloc((usize)side * (usize)side, 4);
+    if (!dots) {
+        c->out_of_memory = true;
+        return;
+    }
+    ink_canvas off;
+    ink_canvas_init(&off, dots, side, side, side, c->scale);
+    off.zoom = c->zoom;
+    float half = (float)n / d;
+    ink_draw_piece(&off, pic, piece, half - px, half - py, p->w, p->h, 1);
+    if (off.out_of_memory)
+        c->out_of_memory = true;
+    ink_draw_dots_turned(c, dots, side, side, side, x - half, y - half, 2 * half, 2 * half, opacity,
+                         degrees * 3.14159265f / 180, true);
+    free(dots);
 }

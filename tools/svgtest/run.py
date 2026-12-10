@@ -659,7 +659,56 @@ def main():
             print(f'FAIL {name}: kept differs from drawn at {len(off)} dots, first {off[0]}')
             kept_failed += 1
     print(f'{len(KEPT)} kept piece tests: ' + ('ok' if not kept_failed else f'{kept_failed} FAILED'))
-    return 1 if failed or stretch_failed or names_failed or piece_failed or kept_failed else 0
+    turn_failed = 0
+    for i, (name, (text, args, want)) in enumerate(TURNS.items()):
+        src, png = f'{out}/r{i:02d}.svg', f'{out}/r{i:02d}.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '200', '-h', '200'] + args + [src, png], capture_output=True, text=True, timeout=20)
+        if isinstance(want, str):
+            if want.startswith(('hot ', 'pivot ', 'turn ')):
+                ok = r.returncode == 0 and r.stdout.strip() == want
+            else:
+                ok = r.returncode == 1 and want in r.stdout
+            if not ok:
+                print(f'FAIL {name}: wanted {want!r}; got {r.returncode} {r.stdout.strip()!r}')
+                turn_failed += 1
+            continue
+        if r.returncode:
+            print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            turn_failed += 1
+            continue
+        px = read_png(png)
+        for x, y, rgb in want:
+            got = px(x, y)
+            if max(abs(a - b) for a, b in zip(got, rgb)) > 2:
+                print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
+                turn_failed += 1
+    print(f'{len(TURNS)} hot spot and turning tests: ' + ('ok' if not turn_failed else f'{turn_failed} FAILED'))
+    caps_failed = 0
+    for i, (name, (a, b)) in enumerate(CAPITALS.items()):
+        pngs = []
+        for j, text in enumerate((a, b)):
+            src, png = f'{out}/x{i:02d}{j}.svg', f'{out}/x{i:02d}{j}.png'
+            open(src, 'w').write(text)
+            r = subprocess.run([prog, '-w', '400', src, png], capture_output=True, text=True, timeout=20)
+            pngs.append((r, png))
+        bad = [r for r, _ in pngs if r.returncode]
+        if bad:
+            print(f'FAIL {name}: {bad[0].stdout.strip()} {bad[0].stderr.strip()}')
+            caps_failed += 1
+            continue
+        if open(pngs[0][1], 'rb').read() != open(pngs[1][1], 'rb').read():
+            print(f'FAIL {name}: not the same as typed in capitals')
+            caps_failed += 1
+    for name, (text, want) in CAPITALS_REFUSED.items():
+        src, png = f'{out}/xr.svg', f'{out}/xr.png'
+        open(src, 'w').write(text)
+        r = subprocess.run([prog, '-w', '400', src, png], capture_output=True, text=True, timeout=20)
+        if r.returncode != 1 or want not in r.stdout:
+            print(f'FAIL {name}: should be refused ({want}); got {r.returncode} {r.stdout.strip()}')
+            caps_failed += 1
+    print(f'{len(CAPITALS) + len(CAPITALS_REFUSED)} capitals tests: ' + ('ok' if not caps_failed else f'{caps_failed} FAILED'))
+    return 1 if failed or stretch_failed or names_failed or piece_failed or kept_failed or turn_failed or caps_failed else 0
 
 
 # A theme's pieces (data-piece), drawn on their own: name: (svg, svgpng's
@@ -769,6 +818,63 @@ KEPT = {
     'a frame kept, drawn smaller than its edges': (FRAME, ['-b', 'D0D0D0', '-w', '18', '-h', '30', '-p', 'frame']),
     'tiles, drawn from their shapes': (piece('data-edges="0 0 0 0" data-repeat="across"', STRIPE, w=20),
         ['-w', '200', '-h', '30', '-p', 'p']),
+}
+
+# Hidden circles and turning (data-hot, data-pivot, data-turn): name: (svg,
+# svgpng's settings, [(x, y, rgb)]), what -i prints ("hot ..."), or the
+# reason refused. The canvas is 200 by 200.
+HALF = '<rect width="20" height="10"/>'          # the top half of a 20 by 20 piece
+def marked(inner, attrs='', x=50, y=40):
+    return pic(f'<svg data-piece="p" x="{x}" y="{y}" width="20" height="20" overflow="visible" {attrs}>{inner}</svg>')
+TURNS = {
+    'a hot spot found': (marked('<circle data-hot="" cx="3" cy="5" r="1"/>'), ['-p', 'p', '-i'], 'hot 3 5'),
+    'a pivot and turn found': (marked('<circle data-pivot="" cx="10" cy="12" r="1"/>', 'data-turn="-50 50"'),
+        ['-p', 'p', '-i'], 'pivot 10 12\nturn -50 50'),
+    'a hot spot moved and scaled': (pic('<g transform="translate(5 5) scale(2)"><svg data-piece="p" width="20" height="20" '
+        'overflow="visible"><g transform="translate(1 1)"><circle data-hot="" cx="3" cy="5" r="1"/></g></svg></g>'),
+        ['-p', 'p', '-i'], 'hot 8 12'),
+    'a hot circle never drawn': (marked('<circle data-hot="" cx="10" cy="10" r="10" fill="red"/>'), ['-p', 'p'],
+        [(100, 100, WHITE)]),
+    'nor in the whole picture': (marked('<circle data-hot="" cx="10" cy="10" r="10" fill="red"/>', x=90, y=90), [],
+        [(100, 100, WHITE)]),
+    'moved so its pivot is at a point': (marked(HALF + '<circle data-pivot="" cx="10" cy="10" r="1"/>'),
+        ['-p', 'p', '-a', '50,60'], [(50, 55, BLACK), (50, 65, WHITE), (35, 55, WHITE)]),
+    'turned a quarter about its pivot': (marked(HALF + '<circle data-pivot="" cx="10" cy="10" r="1"/>'),
+        ['-p', 'p', '-a', '100,100', '-r', '90'], [(105, 100, BLACK), (95, 100, WHITE), (100, 95, BLACK), (100, 85, WHITE)]),
+    'turned a half': (marked(HALF + '<circle data-pivot="" cx="10" cy="10" r="1"/>'),
+        ['-p', 'p', '-a', '100,100', '-r', '180'], [(100, 105, BLACK), (100, 95, WHITE)]),
+    'turned back a quarter': (marked(HALF + '<circle data-pivot="" cx="10" cy="10" r="1"/>'),
+        ['-p', 'p', '-a', '100,100', '-r', '-90'], [(95, 100, BLACK), (105, 100, WHITE)]),
+    'turned about a pivot off its middle': (marked('<rect x="8" width="4" height="20"/><circle data-pivot="" cx="10" cy="20" r="1"/>'),
+        ['-p', 'p', '-a', '100,100', '-r', '90'], [(110, 100, BLACK), (90, 100, WHITE), (100, 90, WHITE)]),
+    'turned at 2x': (marked(HALF + '<circle data-pivot="" cx="10" cy="10" r="1"/>'),
+        ['-s', '2', '-p', 'p', '-a', '50,50', '-r', '90'], [(110, 100, BLACK), (90, 100, WHITE)]),
+    'turned about its middle without a pivot': (marked(HALF), ['-p', 'p', '-a', '100,100', '-r', '90'],
+        [(105, 100, BLACK), (95, 100, WHITE)]),
+    'a hot spot on a rectangle': (marked('<rect data-hot="" width="2" height="2"/>'), [], 'other than a circle'),
+    'a hot spot outside a piece': (pic('<circle data-hot="" cx="3" cy="3" r="1"/>'), [], 'outside a piece'),
+    'two hot spots': (marked('<circle data-hot="" cx="3" cy="3" r="1"/><circle data-hot="" cx="4" cy="4" r="1"/>'), [],
+        'two data-hot'),
+    'a turn that isn\'t two angles': (marked(HALF, 'data-turn="-50"'), [], 'isn\'t two angles'),
+}
+
+# text-transform: uppercase: each pair must draw the same.
+def words(body, css=''):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 60"><style>{css}</style>'
+            f'<text x="10" y="40" font-family="Ada.64" font-size="24">{body}</text></svg>')
+CAPITALS = {
+    'capitals': (words('<tspan text-transform="uppercase">Save as…</tspan>'), words('SAVE AS…')),
+    'passed down from a group': (words('<tspan text-transform="uppercase">ok <tspan>go</tspan></tspan>'), words('OK GO')),
+    'set in a style sheet': (words('cancel', 'text { text-transform: uppercase; }'), words('CANCEL')),
+    'turned off again': (words('<tspan text-transform="uppercase">a<tspan text-transform="none">b</tspan></tspan>'), words('Ab')),
+    'accents': (words('<tspan text-transform="uppercase">éàçøÿ</tspan>'), words('ÉÀÇØŸ')),
+    'ß becomes SS': (words('<tspan text-transform="uppercase">straße</tspan>'), words('STRASSE')),
+    'Latin Extended-A': (words('<tspan text-transform="uppercase">łőžč</tspan>'), words('ŁŐŽČ')),
+    'with letter-spacing': (words('<tspan text-transform="uppercase" letter-spacing="3">play</tspan>'),
+        words('<tspan letter-spacing="3">PLAY</tspan>')),
+}
+CAPITALS_REFUSED = {
+    'lowercase': (words('<tspan text-transform="lowercase">A</tspan>'), 'other than uppercase'),
 }
 
 sys.exit(main())

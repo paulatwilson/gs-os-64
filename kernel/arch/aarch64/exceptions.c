@@ -16,9 +16,15 @@
 #include "pmm.h"
 #include "board.h"
 #include "format.h"
+#include "mmu.h"
+#include "swap.h"
 #include <stdarg.h>
 
 #define EC_SVC64 0x15   /* "svc" instruction: a yield or system call */
+#define EC_USER_INSN_ABORT 0x20
+#define EC_USER_DATA_ABORT 0x24
+#define FSC_LEAF_TRANSLATION 0x07
+#define ESR_WRITE (1UL << 6)
 
 struct frame *syscall_dispatch(struct frame *f);
 
@@ -229,9 +235,21 @@ struct frame *sync_handler(struct frame *f)
     if (from_program(f)) {
         if (ec == EC_SVC64)
             return syscall_dispatch(f);
-        /* Anything else a program does wrong ends that program only. */
         u64 far = read_sysreg(far_el1);
-        const char *why = (ec == 0x24 || ec == 0x20) ? "bad memory access"
+        bool abort = ec == EC_USER_DATA_ABORT || ec == EC_USER_INSN_ABORT;
+        enum swap_fault swap = SWAP_BAD_ACCESS;
+        if (abort && (esr & 0x3f) == FSC_LEAF_TRANSLATION) {
+            u32 access = ec == EC_USER_INSN_ABORT ? MAP_EXEC : (esr & ESR_WRITE) ? MAP_WRITE : 0;
+            swap = swap_page_in(task_current()->space, far, access);
+            if (task_stopping())
+                return process_abandon(f, -2);
+            if (swap == SWAP_RESTORED)
+                return f;
+        }
+        /* Anything else a program does wrong ends that program only. */
+        const char *why = swap == SWAP_READ_ERROR ? "swap read failed"
+                        : swap == SWAP_NO_MEMORY ? "no memory for swap page"
+                        : abort ? "bad memory access"
                         : (ec == 0x00) ? "unknown instruction" : "unexpected exception";
         char reason[GS_LOG_TEXT_MAX];
         struct report words = { reason, sizeof(reason) - 1, 0 };

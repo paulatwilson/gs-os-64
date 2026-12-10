@@ -14,7 +14,10 @@
  * like); with -l, its light set is used. With -p NAME (and -t STATE), just
  * that theme piece is drawn, into the whole WIDTH by HEIGHT
  * (ink_draw_piece); with -g too, only as wide as whole tiles fit; with -k,
- * kept as dots first and those stretched (ink_keep_piece).
+ * kept as dots first and those stretched (ink_keep_piece). With -r DEG
+ * and -a X,Y (points; default the middle), the piece is drawn at its own
+ * size, its pivot at X,Y, turned DEG clockwise (ink_draw_piece_turned).
+ * With -i, the piece's hot spot, pivot and data-turn are printed.
  *
  * Built from userland/ink (ink.c, svg.c, font.c, fontcheck.c, look.c)
  * with the real headers; only the file calls GS/OS would make are stood
@@ -96,7 +99,8 @@ int main(int argc, char **argv)
     static char given_names[16][64];
     ink_picture_settings settings = { given, 0, false };
     const char *piece_name = NULL, *piece_state = NULL;
-    bool whole = false, kept = false;
+    bool whole = false, kept = false, turned = false, info = false;
+    float degrees = 0, ax = -1, ay = -1;
     for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
         if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
@@ -104,6 +108,14 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-l")) { settings.light = true; i--; }
         else if (!strcmp(argv[i], "-g")) { whole = true; i--; }
         else if (!strcmp(argv[i], "-k")) { kept = true; i--; }
+        else if (!strcmp(argv[i], "-i")) { info = true; i--; }
+        else if (!strcmp(argv[i], "-r")) { turned = true; degrees = strtof(argv[i + 1], NULL); }
+        else if (!strcmp(argv[i], "-a")) {
+            char *e = argv[i + 1];
+            ax = strtof(e, &e);
+            ay = *e == ',' ? strtof(e + 1, NULL) : ax;
+            turned = true;
+        }
         else if (!strcmp(argv[i], "-p")) piece_name = argv[i + 1];
         else if (!strcmp(argv[i], "-t")) piece_state = argv[i + 1];
         else if (!strcmp(argv[i], "-v") && settings.ncolours < 16) {
@@ -129,7 +141,7 @@ int main(int argc, char **argv)
         else break;
     }
     if (argc - i != 2) {
-        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] [-v --NAME=RRGGBB] [-l] [-p PIECE [-t STATE] [-g] [-k]] file.svg out.png\n");
+        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] [-v --NAME=RRGGBB] [-l] [-p PIECE [-t STATE] [-g] [-k] [-r DEG] [-a X,Y] [-i]] file.svg out.png\n");
         return 2;
     }
     FILE *f = fopen(argv[i], "rb");
@@ -164,7 +176,15 @@ int main(int argc, char **argv)
         }
         if (whole)
             pw_box = ink_piece_whole_tiles(pic, k, pw_box);
-        if (kept) {
+        if (info) {
+            float x, y, a, b;
+            if (ink_piece_point(pic, k, false, &x, &y)) printf("hot %g %g\n", x, y);
+            if (ink_piece_point(pic, k, true, &x, &y)) printf("pivot %g %g\n", x, y);
+            if (ink_piece_turn(pic, k, &a, &b)) printf("turn %g %g\n", a, b);
+        }
+        if (turned) {
+            ink_draw_piece_turned(&c, pic, k, ax >= 0 ? ax : pw_box / 2, ay >= 0 ? ay : ph_box / 2, degrees, 1);
+        } else if (kept) {
             ink_kept_piece *kp = ink_keep_piece(pic, k, scale, 1);
             ink_draw_kept_piece(&c, kp, 0, 0, pw_box, ph_box, 1);
             ink_dispose_kept_piece(kp);

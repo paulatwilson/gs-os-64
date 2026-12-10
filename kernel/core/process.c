@@ -698,7 +698,11 @@ static void release(struct task *t, int code, bool keep_saves)
         net_release_for(t->id);
         letterbox_release_for(t->id);
         task_watch_ended(t->id);       /* rings anyone waiting for it to end */
-        mmu_switch(mmu_kernel_space());
+        /* Map teardown can wait for swap I/O. Resume on the kernel map. */
+        u64 flags = irq_save();
+        t->space = mmu_kernel_space();
+        mmu_switch(t->space);
+        irq_restore(flags);
         mmu_free_space(p->space);
         page_free(p, PROCESS_PAGES);
     }

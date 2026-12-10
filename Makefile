@@ -736,6 +736,7 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	@$(MKVOL) icon $(DISK) System/Utilities/Scout disk/icons/app-scout.svg
 	@$(MKVOL) icon $(DISK) "System/Utilities/GS Term" disk/icons/app-gsterm.svg
 	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/Log Viewer" disk/icons/app-logviewer.svg
+	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/Task Manager" disk/icons/app-taskmanager.svg
 	@$(MKVOL) icon $(DISK) "Apps/Tinker Workshop" disk/icons/app-workshop.svg
 	@$(MKVOL) icon $(DISK) "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $(DISK) Apps/Beagle disk/icons/app-beagle.svg
