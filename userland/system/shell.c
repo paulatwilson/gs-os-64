@@ -551,7 +551,7 @@ static bool letter_unfinished(const char *line, int cur)
     return cur - start < need;
 }
 
-/* Ctrl-]: the history pop-up (System/history). It posts the chosen
+/* Ctrl-minus: the history pop-up (System/history). It posts the chosen
  * command to a box of ours, in pieces ('+' more, '.' the last); Esc
  * posts nothing. True with the command in `out`. */
 static bool pick_history(char *out)
@@ -669,7 +669,7 @@ static int read_line(char *line)
                 memmove(line + cur, line + end, (usize)(len - end + 1));
                 len -= end - cur;
             }
-        } else if (c == 0x1d) {         /* Ctrl-]: pick from the history */
+        } else if (c == 0x1f) {         /* Ctrl-minus: pick from the history */
             char picked[LINE_MAX];
             if (pick_history(picked)) {
                 strlcpy(line, picked, LINE_MAX);

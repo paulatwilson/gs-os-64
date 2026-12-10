@@ -1,4 +1,4 @@
-/* history: the shell's history pop-up (Ctrl-] in a shell).
+/* history: the shell's history pop-up (Ctrl-minus in a shell).
  *
  * The shell starts it with the name of a letterbox it has opened. It
  * pops up over the shell, like the task menu: a floating window listing
@@ -137,7 +137,7 @@ static void post(const char *box, const char *command)
 int main(int argc, char **argv)
 {
     if (argc != 2) {
-        printf("Usage: history BOX\nThe shell's history pop-up: press Ctrl-] in a shell.\n");
+        printf("Usage: history BOX\nThe shell's history pop-up: press Ctrl-minus in a shell.\n");
         return 1;
     }
     read_history();

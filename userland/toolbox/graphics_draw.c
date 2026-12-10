@@ -668,21 +668,21 @@ static bool theme_choice(int row, int col, int cols, bool radio, bool on, const 
         n = cols;
     *taken = n;
     float opacity = greyed ? 0.45f : 1;
-    if (radio) {
-        if (!(state & TBP_STRIP))
-            return false;               /* only strips so far */
+    if (radio && (state & TBP_STRIP)) {
+        /* A slot in its set's strip: the chosen one a key filling the row. */
         float x = X(col), w = W(n);
         if (on) {
-            int k = theme_piece("radio-mark", greyed ? "disabled" : NULL, &faded);
+            int k = theme_piece("radio-slot-mark", greyed ? "disabled" : NULL, &faded);
             if (k >= 0)
-                ink_draw_piece(cv, theme, k, x + 1, Y(row) + 1.5f, w - 2, CH - 3, opacity);
+                ink_draw_piece(cv, theme, k, x + 1, Y(row), w - 2, CH, opacity);
         }
         if ((state & TBP_LIT) && !greyed)
             ring(x + 0.5f, Y(row) + 1, w - 1, CH - 2, 4, 1.4f, theme_accent);
         theme_words(label_names, on ? "on" : NULL, x, Y(row), w, CH, name, opacity);
         return true;
     }
-    int k = theme_piece(on ? "tick-mark" : "tick", greyed ? "disabled" : NULL, &faded);
+    int k = radio ? theme_piece(on ? "radio-mark" : "radio", greyed ? "disabled" : NULL, &faded)
+                  : theme_piece(on ? "tick-mark" : "tick", greyed ? "disabled" : NULL, &faded);
     if (k < 0)
         return false;
     float pw, ph;
@@ -690,9 +690,17 @@ static bool theme_choice(int row, int col, int cols, bool radio, bool on, const 
     float x = X(col) + 0.5f, y = Y(row) + (CH - ph) / 2;
     ink_draw_piece(cv, theme, k, x, y, pw, ph, opacity);
     if ((state & TBP_LIT) && !greyed)
-        ring(x - 2, y - 2, pw + 4, ph + 4, 6, 1.4f, theme_accent);
+        ring(x - 2, y - 2, pw + 4, ph + 4, radio ? ph / 2 + 2 : 6, 1.4f, theme_accent);
     theme_words_left(label_names, NULL, x + pw + 7, Y(row), CH, W(n) - pw - 8, name, opacity);
     return true;
+}
+
+static void list_frame(int row, int col, int rows, int cols)
+{
+    bool faded;
+    int k = theme ? theme_piece("list", NULL, &faded) : -1;
+    if (k >= 0)
+        ink_draw_piece(cv, theme, k, X(col) - 4, Y(row) - 3, W(cols) + 8, H(rows) + 6, 1);
 }
 
 static bool radio_set(int row, int col, int rows, int cols, int state)
@@ -747,9 +755,11 @@ static bool theme_tab(int row, int col, int n, const char *name, bool current, b
     int k = theme_piece("tab", current ? "on" : NULL, &faded);
     if (k < 0)
         return false;
-    float x = X(col) - 6, w = W(n) + 12, opacity = greyed ? 0.45f : 1;
+    /* A cell wider each side, so neighbours (two cells apart) join and
+     * the line under them runs unbroken. The others' names are dimmer. */
+    float x = X(col) - CW, w = W(n) + 2 * CW, opacity = greyed ? 0.45f : 1;
     ink_draw_piece(cv, theme, k, x, Y(row), w, CH, opacity);
-    theme_words(label_names, current ? "on" : NULL, x, Y(row), w, CH, name, opacity);
+    theme_words(label_names, current ? "on" : NULL, x, Y(row), w, CH, name, current ? opacity : opacity * 0.6f);
     return true;
 }
 
@@ -1130,6 +1140,7 @@ const struct tbp_drawing tbp_graphics_drawing = {
     .edge_tab = edge_tab,
     .choice = choice,
     .radio_set = radio_set,
+    .list_frame = list_frame,
     .popup = popup,
     .popup_item = popup_item,
     .list_row = list_row,

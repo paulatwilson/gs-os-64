@@ -3,66 +3,69 @@
  * trying it by hand (docs/theme-format-spec.md, "The Toolbox draws
  * controls from a theme: the plan"; Paul, 10 Dec 2026).
  *
- * Buttons (plain, default, greyed), tick boxes (on, off, greyed), radio
- * sets across and down, pop-ups, fields (and a greyed one), tabs, a list
- * and a progress bar. The buttons move the bar, so the fill can be
- * watched growing; Grey Out greys or brings back the controls marked
- * as greyable. Whatever was last used shows at the bottom. */
+ * Laid out as a form: each control's name on its left, a clear row
+ * between controls. Less and More move the bar, so the fill can be
+ * watched growing; Grey out greys or brings back the greyed controls.
+ * The list lets several rows be picked. Whatever was last used shows
+ * at the bottom. */
 
 #include "gs.h"
 #include "toolbox.h"
+
+#define COL 12                           /* where the controls start */
 
 static tb_window *win;
 static tb_control *bar, *status, *grey_check, *less, *more, *greyable[4];
 static int amount = 40;
 
-static void say(const char *what)
-{
-    tb_set_text(status, what);
-}
-
 int main(void)
 {
     if (!tb_start())
         return 1;
-    win = tb_new_window("Controls Lab", 22, 60, 0);
+    win = tb_new_window("Controls Lab", 34, 50, 0);
     if (!win)
         return 1;
 
-    tb_new_label(win, 0, 0, 20, "Buttons");
-    less = tb_new_button(win, 1, 0, "Less", 0);
-    more = tb_new_button(win, 1, 9, "More", 0);
-    greyable[0] = tb_new_button(win, 1, 18, "Greyed", 0);
-    tb_new_label(win, 3, 0, 20, "Tick boxes");
-    tb_set_value(tb_new_check(win, 4, 0, "Play startup chime"), 1);
-    tb_new_check(win, 5, 0, "Play alert sounds");
-    greyable[1] = tb_new_check(win, 6, 0, "Greyed tick box");
-    grey_check = tb_new_check(win, 7, 0, "Grey out");
+    tb_set_value(tb_new_check(win, 0, COL, "Play startup chime"), 1);
+    tb_new_check(win, 1, COL, "Play alert sounds");
+    greyable[0] = tb_new_check(win, 2, COL, "Greyed tick box");
+    grey_check = tb_new_check(win, 3, COL, "Grey out");
     tb_set_value(grey_check, 1);
 
-    tb_new_label(win, 9, 0, 20, "Radios across");
-    tb_set_value(tb_new_radio(win, 10, 0, "Low|Medium|High", 0), 1);
-    tb_new_label(win, 12, 0, 20, "Radios down");
-    tb_new_radio(win, 13, 0, "Green|Yellow|Blue", TB_RADIO_DOWN);
+    tb_new_label(win, 5, 0, COL, "Alert:");
+    tb_new_popup(win, 5, COL, 16, "Glass|Sosumi|Wild Eep|Chime");
+    greyable[1] = tb_new_popup(win, 5, COL + 18, 12, "Greyed");
 
-    tb_new_label(win, 0, 32, 20, "Pop-ups");
-    tb_new_popup(win, 1, 32, 16, "Glass|Sosumi|Wild Eep|Chime");
-    greyable[2] = tb_new_popup(win, 3, 32, 16, "Greyed");
-    tb_new_label(win, 5, 32, 20, "Fields");
-    tb_new_field(win, 6, 33, 20, "Studio speakers");
-    greyable[3] = tb_new_field(win, 8, 33, 20, "Greyed field");
+    tb_new_label(win, 7, 0, COL, "Name:");
+    tb_new_field(win, 7, COL + 1, 20, "Studio speakers");
+    tb_new_label(win, 9, 0, COL, "Greyed:");
+    greyable[2] = tb_new_field(win, 9, COL + 1, 20, "Greyed field");
 
-    tb_new_tabs(win, 10, 32, "General|Sound|Display");
-    tb_control *list = tb_new_list(win, 12, 32, 4, 24, NULL, NULL);
-    static const char *const rows[] = { "Chimes", "Glass", "Sosumi", "Wild Eep", "Boing", "Droplet" };
-    tb_list_set_count(list, 6);
-    for (int i = 0; i < 6; i++)
+    tb_new_label(win, 11, 0, COL, "Volume:");
+    tb_set_value(tb_new_radio(win, 11, COL, "Low|Medium|High", 0), 1);
+
+    tb_new_label(win, 13, 0, COL, "Colour:");
+    tb_set_value(tb_new_radio(win, 13, COL, "Green|Yellow|Blue", TB_RADIO_DOWN), 2);
+
+    tb_new_label(win, 17, 0, COL, "Tabs:");
+    tb_new_tabs(win, 17, COL + 1, "General|Sound|Display");
+
+    tb_new_label(win, 20, 0, COL, "Sounds:");
+    tb_control *list = tb_new_list(win, 20, COL + 1, 5, 24, NULL, NULL);
+    static const char *const rows[] = { "Chimes", "Glass", "Sosumi", "Wild Eep", "Boing", "Droplet", "Quack" };
+    tb_list_set_count(list, 7);
+    for (int i = 0; i < 7; i++)
         tb_list_set_row(list, i, rows[i]);
+    tb_list_pick_several(list, true);
 
-    tb_new_label(win, 17, 0, 20, "Progress");
-    bar = tb_new_bar(win, 18, 0, 56);
+    tb_new_label(win, 27, 0, COL, "Copying:");
+    bar = tb_new_bar(win, 27, COL, 30);
     tb_set_value(bar, amount);
-    status = tb_new_label(win, 20, 0, 40, "Use anything: it shows here.");
+    less = tb_new_button(win, 29, COL, "Less", 0);
+    more = tb_new_button(win, 29, COL + 8, "More", 0);
+    greyable[3] = tb_new_button(win, 29, COL + 16, "Greyed", 0);
+
+    status = tb_new_label(win, 32, 0, 48, "Use anything: it shows here.");
     tb_new_button(win, TB_BUTTON_ROW, 0, "Cancel", 0);
     tb_new_button(win, TB_BUTTON_ROW, 0, "OK", TB_BUTTON_DEFAULT);
     for (int i = 0; i < 4; i++)
@@ -81,18 +84,15 @@ int main(void)
             for (int i = 0; i < 4; i++)
                 tb_enable(greyable[i], !tb_get_value(c));
             snprintf(what, sizeof(what), "Grey out: %s", tb_get_value(c) ? "on" : "off");
-        } else if (c == less) {
-            amount = amount >= 10 ? amount - 10 : 0;
-            tb_set_value(bar, amount);
-            snprintf(what, sizeof(what), "Progress: %d%%", amount);
-        } else if (c == more) {
-            amount = amount <= 90 ? amount + 10 : 100;
+        } else if (c == less || c == more) {
+            amount += c == less ? -10 : 10;
+            amount = amount < 0 ? 0 : amount > 100 ? 100 : amount;
             tb_set_value(bar, amount);
             snprintf(what, sizeof(what), "Progress: %d%%", amount);
         } else {
             snprintf(what, sizeof(what), "Used: its value is now %d", e.item);
         }
-        say(what);
+        tb_set_text(status, what);
     }
     return 0;
 }

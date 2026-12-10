@@ -98,6 +98,9 @@ struct tbp_drawing {
      * choices, from the controls theme's radio-set piece; false if the
      * theme hasn't one (then each choice is a mark beside its name). */
     bool (*radio_set)(int row, int col, int rows, int cols, int state);
+    /* Graphics only (NULL in text): the frame round a plain list, from
+     * the controls theme's list piece (nothing without one). */
+    void (*list_frame)(int row, int col, int rows, int cols);
     void (*popup)(int row, int col, int cols, const char *name, int state);
     void (*popup_item)(int row, int left, int width, const char *name, bool ticked, bool lit);
     void (*list_row)(int row, int col, int cols, int look);

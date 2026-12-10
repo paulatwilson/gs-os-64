@@ -1737,6 +1737,8 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
         return;
     }
     int first = row;
+    if (tbp->list_frame)
+        tbp->list_frame(row, col, rows, cols);
     int most = list_left_most(l, cols);      /* a narrower window, or the window widened */
     if (l->left > most)
         l->left = most;
@@ -1844,8 +1846,10 @@ static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
         span += w + (i ? 1 : 0);
         widest = w > widest ? w : widest;
     }
-    if (tbp->radio_set && tbp->radio_set(row, col, down ? (n < rows ? n : rows) : 1,
-                                         down ? widest : (span < cols ? span : cols), state_of(c, false)))
+    /* Only a set laid out across: down the screen, each choice is a
+     * round mark beside its name (Paul, 10 Dec 2026). */
+    (void)widest;
+    if (!down && tbp->radio_set && tbp->radio_set(row, col, 1, span < cols ? span : cols, state_of(c, false)))
         strip = TBP_STRIP;
     for (int i = 0; i < n; i++) {
         char name[64];
@@ -1857,8 +1861,6 @@ static void paint_radio(tb_control *c, int row, int col, int rows, int cols)
         int room = col + cols - at;
         if (room <= 0)
             break;
-        if (strip && down && room > widest)
-            room = widest;               /* every slot as wide as the strip */
         x += tbp->choice(r, at, room, true, on, name, state_of(c, focus && on) | strip) + 1;
     }
 }
