@@ -334,6 +334,8 @@ bool tb_next_event(tb_event *e, u64 timeout_ms)
 {
     doing_menu = NULL;
     bool got = next_event(e, timeout_ms);
+    if (got)
+        tbc_map_event(e);                /* a narrowed list's rows, as the program counts them */
     if (got && e->kind == TB_EVENT_MENU) {
         doing_menu = e->menu;
         doing_item = e->item;

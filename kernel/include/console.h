@@ -18,6 +18,10 @@ void console_note(const char *fmt, ...);
 
 struct process;
 i64  console_call(struct process *p, u64 op, u64 arg, u64 arg2);   /* GS_CALL_CONSOLE */
-bool console_terminal(int task);           /* holds a console's window (GS/Term) */
+bool console_terminal(int task);
+/* GS_SPAWN_KEEP_OUTPUT: a slot for a program `starter` is starting, or -1
+ * if none is free; then console_kept_task names it once it has an id. */
+int  console_kept_new(int starter);
+void console_kept_task(int slot, int task);           /* holds a console's window (GS/Term) */
 
 #endif

@@ -1,0 +1,690 @@
+/* voxbox.h: VoxBox, Music Shop's voice (Paul's name, 10 Dec 2026). A
+ * small speech synthesiser in the spirit of S.A.M. (1982), written
+ * afresh: words become phonemes (voxtext.h), phonemes become a few
+ * numbers every millisecond (where the mouth's resonances are, how much
+ * buzz and hiss), and those become sound. British by default: rounded
+ * vowels, and an R only where a vowel follows it (Paul's choice).
+ *
+ * How the sound is made (a formant synthesiser, after Klatt, 1980):
+ *
+ *   buzz  a glottal pulse each period, at the pitch: a voice
+ *   hiss  noise, for breath (H) and for the hissing sounds (S, SH, F)
+ *
+ * The buzz and breath go through three resonators in a row, the mouth's
+ * first three formants (F1 to F3), and two fixed ones above; hiss for S
+ * and its kind goes through one resonator of its own, beside them. A
+ * vowel is three numbers: where F1, F2 and F3 are.
+ *
+ * Phonemes are written as codes, each one or two capital letters, with a
+ * 1 after a vowel for its stress (vox_phonemes below): "HH AX L OW1" is
+ * "hello". A voice is a number from 0 (deep, a man's) to 1 (high, a
+ * woman's): its pitch and the size of its mouth (formants up to 18%).
+ * Robot from 0 (pitch moves as in speech) to 1 (one pitch, buzzing).
+ *
+ * Everything is in this header, as gmsynth.h is, so Music Shop and the
+ * Linux tests share it. The includer gives u8 to u64, bool, memset,
+ * sin, cos, exp, sqrt and pow (or the libgs equivalents). */
+#ifndef VOXBOX_H
+#define VOXBOX_H
+
+enum { VX_PAUSE, VX_VOWEL, VX_DIPH, VX_LIQUID, VX_NASAL, VX_FRIC, VX_STOP, VX_AFFRIC, VX_ASPIR };
+
+/* A phoneme: its code, kind, voiced or not, how long (ms, at speed 1),
+ * its formants (a man's voice; a diphthong's start, then its end), and
+ * for hissing sounds where the hiss is, how wide, how loud (of 100).
+ * A stop's F2 is its locus: where the next vowel's F2 comes from, the
+ * cue that tells P, T and K apart. */
+struct vox_phoneme {
+    char code[3];
+    u8 kind;
+    bool voiced;
+    u16 ms;
+    u16 f1, f2, f3;
+    u16 e1, e2, e3;                 /* a diphthong's end; 0 for none */
+    u16 hiss_f, hiss_bw;
+    u8 hiss;
+};
+
+/* Standard Southern British English: the vowels from Deterding's
+ * measures (1997, "The formants of monophthong vowels in Standard
+ * Southern British English pronunciation"), rounded where RP rounds
+ * them (LOT, THOUGHT), GOOSE and FOOT a little forward, NURSE with no
+ * R in it. */
+static const struct vox_phoneme vox_phonemes[] = {
+    { "_",  VX_PAUSE,  false, 200,    0,    0,    0,   0,    0,    0,    0,    0,  0 },
+    /* Vowels: FLEECE, KIT, DRESS, TRAP, STRUT, BATH and PALM, LOT, THOUGHT, FOOT, GOOSE, NURSE, the schwa. */
+    { "IY", VX_VOWEL,  true,  130,  280, 2250, 2950,   0,    0,    0,    0,    0,  0 },
+    { "IH", VX_VOWEL,  true,   80,  380, 1950, 2650,   0,    0,    0,    0,    0,  0 },
+    { "EH", VX_VOWEL,  true,   90,  560, 1750, 2600,   0,    0,    0,    0,    0,  0 },
+    { "AE", VX_VOWEL,  true,  110,  780, 1450, 2500,   0,    0,    0,    0,    0,  0 },
+    { "AH", VX_VOWEL,  true,   85,  620, 1180, 2550,   0,    0,    0,    0,    0,  0 },
+    { "AA", VX_VOWEL,  true,  150,  660, 1050, 2550,   0,    0,    0,    0,    0,  0 },
+    { "OH", VX_VOWEL,  true,   90,  560,  880, 2550,   0,    0,    0,    0,    0,  0 },
+    { "AO", VX_VOWEL,  true,  150,  420,  720, 2500,   0,    0,    0,    0,    0,  0 },
+    { "UH", VX_VOWEL,  true,   80,  400, 1200, 2450,   0,    0,    0,    0,    0,  0 },
+    { "UW", VX_VOWEL,  true,  130,  300, 1450, 2350,   0,    0,    0,    0,    0,  0 },
+    { "ER", VX_VOWEL,  true,  150,  500, 1400, 2500,   0,    0,    0,    0,    0,  0 },
+    { "AX", VX_VOWEL,  true,   55,  500, 1450, 2550,   0,    0,    0,    0,    0,  0 },
+    /* Diphthongs: FACE, PRICE, CHOICE, MOUTH, GOAT (British, from the middle), NEAR, SQUARE, CURE. */
+    { "EY", VX_DIPH,   true,  170,  480, 1900, 2600, 340, 2150, 2750,    0,    0,  0 },
+    { "AY", VX_DIPH,   true,  190,  720, 1250, 2550, 400, 1950, 2600,    0,    0,  0 },
+    { "OY", VX_DIPH,   true,  200,  450,  760, 2500, 380, 1950, 2650,    0,    0,  0 },
+    { "AW", VX_DIPH,   true,  190,  720, 1300, 2550, 430,  900, 2400,    0,    0,  0 },
+    { "OW", VX_DIPH,   true,  170,  520, 1300, 2500, 410, 1050, 2350,    0,    0,  0 },
+    { "IA", VX_DIPH,   true,  180,  380, 2000, 2650, 520, 1500, 2550,    0,    0,  0 },
+    { "EA", VX_DIPH,   true,  180,  580, 1750, 2600, 560, 1500, 2550,    0,    0,  0 },
+    { "UA", VX_DIPH,   true,  180,  400, 1150, 2400, 520, 1400, 2500,    0,    0,  0 },
+    /* Liquids and glides. R is soft: its F3 only dips a little. L is clear. */
+    { "R",  VX_LIQUID, true,   60,  360, 1150, 1900,   0,    0,    0,    0,    0,  0 },
+    { "L",  VX_LIQUID, true,   60,  380, 1100, 2650,   0,    0,    0,    0,    0,  0 },
+    { "W",  VX_LIQUID, true,   55,  300,  700, 2300,   0,    0,    0,    0,    0,  0 },
+    { "Y",  VX_LIQUID, true,   55,  280, 2200, 3000,   0,    0,    0,    0,    0,  0 },
+    /* Nasals. */
+    { "M",  VX_NASAL,  true,   70,  260, 1000, 2300,   0,    0,    0,    0,    0,  0 },
+    { "N",  VX_NASAL,  true,   65,  260, 1650, 2600,   0,    0,    0,    0,    0,  0 },
+    { "NG", VX_NASAL,  true,   75,  260, 2000, 2600,   0,    0,    0,    0,    0,  0 },
+    /* Hissing sounds. */
+    { "F",  VX_FRIC,   false,  90,  300, 1100, 2400,   0,    0,    0, 5500, 5000, 34 },
+    { "V",  VX_FRIC,   true,   65,  300, 1100, 2400,   0,    0,    0, 5500, 5000, 18 },
+    { "TH", VX_FRIC,   false,  90,  300, 1600, 2600,   0,    0,    0, 6000, 5000, 28 },
+    { "DH", VX_FRIC,   true,   50,  300, 1600, 2600,   0,    0,    0, 6000, 5000, 10 },
+    { "S",  VX_FRIC,   false, 100,  300, 1700, 2600,   0,    0,    0, 5800, 1600, 42 },
+    { "Z",  VX_FRIC,   true,   75,  300, 1700, 2600,   0,    0,    0, 5800, 1600, 24 },
+    { "SH", VX_FRIC,   false, 100,  300, 1900, 2500,   0,    0,    0, 3000, 1400, 50 },
+    { "ZH", VX_FRIC,   true,   75,  300, 1900, 2500,   0,    0,    0, 3000, 1400, 28 },
+    { "HH", VX_ASPIR,  false,  60,    0,    0,    0,   0,    0,    0,    0,    0,  0 },
+    /* Stops: closed, then a burst; F2 is the locus. */
+    { "P",  VX_STOP,   false,  85,  300,  900, 2300,   0,    0,    0,  900, 2500, 60 },
+    { "B",  VX_STOP,   true,   65,  300,  900, 2300,   0,    0,    0,  900, 2500, 32 },
+    { "T",  VX_STOP,   false,  80,  300, 1750, 2700,   0,    0,    0, 4800, 1800, 85 },
+    { "D",  VX_STOP,   true,   60,  300, 1750, 2700,   0,    0,    0, 4800, 1800, 28 },
+    { "K",  VX_STOP,   false,  90,  300, 2100, 2500,   0,    0,    0, 2100,  900, 85 },
+    { "G",  VX_STOP,   true,   70,  300, 2100, 2500,   0,    0,    0, 2100,  900, 48 },
+    { "CH", VX_AFFRIC, false, 110,  300, 1900, 2500,   0,    0,    0, 3000, 1400, 50 },
+    { "JH", VX_AFFRIC, true,   90,  300, 1900, 2500,   0,    0,    0, 3000, 1400, 30 },
+};
+#define VOX_PHONEMES ((int)(sizeof(vox_phonemes) / sizeof(vox_phonemes[0])))
+
+/* A phoneme's number from its code ("AA"), or -1. */
+static int vox_find(const char *code, int len)
+{
+    for (int i = 0; i < VOX_PHONEMES; i++)
+        if ((int)strlen(vox_phonemes[i].code) == len && !memcmp(vox_phonemes[i].code, code, (usize)len))
+            return i;
+    return -1;
+}
+
+static bool vox_is_vowel(int p)
+{
+    return p >= 0 && (vox_phonemes[p].kind == VX_VOWEL || vox_phonemes[p].kind == VX_DIPH);
+}
+
+/* Levels, each measured (tools/voxbox, docs/voxbox-spec.md). */
+#ifndef VOX_BREATH
+#define VOX_BREATH  0.13f           /* H, and the breath after P, T and K */
+#define VOX_BREATHY 0.012f           /* breath in the voice itself */
+#define VOX_HISS    0.65f           /* S, F and the rest */
+#define VOX_BRIGHT  2.0f            /* how much the top (2 kHz up) is lifted, for clear consonants */
+#define VOX_JITTER  0.0015f
+#define VOX_SHIMMER 0.02f
+#endif
+
+/* ---- A line to say: phonemes, each with its stress, length and pitch ---- */
+
+#define VOX_MOST 512                /* phonemes in one line */
+
+struct vox_sound {
+    u8 phoneme;
+    u8 stress;                      /* 0, or 1 for stressed */
+    u16 ms;                         /* how long, worked out by vox_plan */
+    float pitch;                    /* a MIDI note (60 is middle C), as it starts */
+    float peak, out;                /* spoken vowels: the pitch 40% through, and at the end */
+    float loud;                     /* its voice's loudness, 1 as the table has it */
+};
+
+struct vox_line {
+    struct vox_sound s[VOX_MOST];
+    int count;
+    bool question;                  /* the pitch rises at the end */
+    bool sung;                      /* each sound holds its pitch, a note */
+    float lead;                     /* sung: ms from the line's start to its first note */
+};
+
+/* Reads phoneme codes ("HH AX L OW1 _ W ER1 L D"): codes apart by
+ * spaces, a 1 after a vowel for stress, _ for a pause. False for a code
+ * VoxBox doesn't know, or too many. */
+static bool vox_read_phonemes(struct vox_line *line, const char *text)
+{
+    const char *at = text;
+    while (*at) {
+        while (*at == ' ')
+            at++;
+        if (!*at)
+            break;
+        int n = 0;
+        while (at[n] && at[n] != ' ' && at[n] != '0' && at[n] != '1' && at[n] != '2')
+            n++;
+        int p = vox_find(at, n);
+        if (p < 0 || line->count >= VOX_MOST)
+            return false;
+        at += n;
+        u8 stress = 0;
+        if (*at >= '0' && *at <= '2')
+            stress = (u8)(*at++ != '0');
+        line->s[line->count++] = (struct vox_sound){ (u8)p, stress, 0, 0, 0, 0, 1 };
+    }
+    return true;
+}
+
+/* ---- The voice ---- */
+
+struct vox_voice {
+    float voice;                    /* 0 deep (a man's) to 1 high (a woman's) */
+    float robot;                    /* 0 speech's pitch, 1 one pitch and a harder buzz */
+    float speed;                    /* 1 as written, 2 twice as fast */
+    float pitch;                    /* a MIDI note to centre on; 0: the voice's own */
+};
+
+/* The voice's own pitch, a MIDI note: 43 (98 Hz) deep, 55 between, 67 (196 Hz) high. */
+static float vox_home_pitch(const struct vox_voice *v)
+{
+    return 43 + 24 * v->voice;
+}
+
+/* How long each sound lasts, how loud, and the line's tune, as English
+ * is spoken (after Klatt's rules for MITalk, 1979 and 1987, the family
+ * Stephen Hawking's voice came from):
+ *
+ *   - Each phrase (up to a pause) starts high and drifts down.
+ *   - A stressed vowel rises above that line and is louder and longer;
+ *     an unstressed one sits just under it, quieter and shorter.
+ *   - A sentence's last stress falls away to the bottom of the voice;
+ *     before a comma the pitch lifts, to say there's more; a question
+ *     ends rising.
+ *   - The last syllable before a pause is drawn out. Consonants side by
+ *     side are shorter. A vowel is long before a voiced sound and
+ *     clipped before a voiceless one ("code", "coat").
+ *
+ * The more robot the voice, the flatter the tune. One pause is a comma;
+ * two or more, a full stop. */
+static void vox_plan(struct vox_line *line, const struct vox_voice *v)
+{
+    float home = v->pitch > 0 ? v->pitch : vox_home_pitch(v);
+    float speed = v->speed > 0.1f ? v->speed : 0.1f, feel = 1 - v->robot;
+    for (int start = 0; start < line->count; ) {
+        /* A phrase: start to end, then its pauses. */
+        int end = start, pauses = 0, vowels = 0, last_vowel = -1, last_stress = -1;
+        while (end < line->count && vox_phonemes[line->s[end].phoneme].kind != VX_PAUSE) {
+            if (vox_is_vowel(line->s[end].phoneme)) {
+                vowels++;
+                last_vowel = end;
+                if (line->s[end].stress)
+                    last_stress = end;
+            }
+            end++;
+        }
+        while (end + pauses < line->count && vox_phonemes[line->s[end + pauses].phoneme].kind == VX_PAUSE)
+            pauses++;
+        bool last_phrase = end + pauses >= line->count;
+        bool stop = pauses != 1, asks = last_phrase && line->question;
+        if (last_stress < 0)
+            last_stress = last_vowel;
+        int seen = 0, accents = 0;
+        for (int i = start; i < end; i++) {
+            struct vox_sound *s = &line->s[i];
+            const struct vox_phoneme *ph = &vox_phonemes[s->phoneme];
+            bool vowel = vox_is_vowel(s->phoneme);
+            float ms = ph->ms * 1.1f;           /* unhurried: clearer */
+            if (vowel) {
+                ms *= s->stress ? 1.25f : 0.8f;
+                if (i == last_vowel)
+                    ms *= 1.35f;
+                if (i + 1 < end) {
+                    const struct vox_phoneme *nx = &vox_phonemes[line->s[i + 1].phoneme];
+                    if (nx->kind == VX_STOP || nx->kind == VX_FRIC || nx->kind == VX_AFFRIC)
+                        ms *= nx->voiced ? 1.15f : 0.8f;
+                }
+            } else {
+                bool before = i > start && !vox_is_vowel(line->s[i - 1].phoneme);
+                bool after = i + 1 < end && !vox_is_vowel(line->s[i + 1].phoneme);
+                if (before || after)
+                    ms *= 0.85f;
+                if (last_vowel >= 0 && i > last_vowel)
+                    ms *= 1.2f;
+            }
+            s->ms = (u16)(ms / speed + 0.5f);
+
+            /* The tune, in semitones round the voice's own pitch. */
+            float k = vowels > 1 ? (float)seen / (float)(vowels - 1) : 0.5f;
+            float base = 2.0f - 4.5f * k;
+            bool tail = last_stress >= 0 && i > last_stress;     /* after the last stress */
+            if (stop && !asks && tail)
+                base = -5.5f;                   /* the fall's been made: stay down */
+            float from = base, peak = base, out = base;
+            s->loud = 1;
+            if (vowel) {
+                float lift = s->stress ? (accents ? 2.5f : 3.5f) : -0.5f;
+                accents += s->stress;
+                from = base + 0.3f * lift;
+                peak = base + lift;
+                out = base + 0.2f * lift;
+                s->loud = s->stress ? 1.1f : 0.8f;
+                if (i == last_stress && !tail) {
+                    if (asks) {
+                        peak = base - 1;        /* low, then up */
+                        out = base + (i == last_vowel ? 7 : 2);
+                    } else if (stop) {
+                        peak = base + 3;        /* the sentence's fall */
+                        out = i == last_vowel ? -6.0f : -3.0f;
+                    }
+                }
+                if (i == last_vowel) {
+                    if (asks)
+                        out = base + 7;
+                    else if (!stop)
+                        out = base + 3;         /* a comma: more to come */
+                    else
+                        s->loud *= 0.8f;        /* dying away */
+                }
+                seen++;
+            }
+            s->pitch = home + from * feel;
+            s->peak = home + peak * feel;
+            s->out = home + out * feel;
+        }
+        for (int i = end; i < end + pauses; i++) {
+            /* A comma's pause is short; a full stop's two make a longer one. */
+            line->s[i].ms = (u16)(vox_phonemes[0].ms / speed + 0.5f);
+            line->s[i].pitch = line->s[i].peak = line->s[i].out = home;
+            line->s[i].loud = 1;
+        }
+        start = end + pauses;
+    }
+}
+
+/* ---- Making the sound ----
+ *
+ * Two things change through a line, at different speeds, as in a real
+ * mouth. Its shape (the formants, and the pitch) glides from one sound
+ * to the next over tens of milliseconds. What sounds (buzz, breath or
+ * hiss) switches in a few: an S stops and the voice starts, while the
+ * mouth is still on its way to the vowel. Gliding the two together
+ * smears hiss across the vowels either side. */
+
+struct vox_shape { float f1, f2, f3, b1, b2, b3; };
+/* The pitch at a moment: glided between, then eased, as a voice can't jump. */
+struct vox_pitch_key { float ms, pitch; };
+struct vox_shape_key { float ms; struct vox_shape f; };
+/* What sounds from `ms` on. */
+struct vox_source { float ms, buzz, breath, hiss, hiss_f, hiss_bw, nasal; };
+
+/* The sharp noises, made with the tongue (S, Z, SH, ZH, CH, J, and T,
+ * D, K and G's bursts): all in one band, with nothing below. The rest,
+ * made at the lips and teeth (F, V, TH, and P and B's bursts), are soft
+ * noise spread wide. It's how the ear tells K from P. */
+static bool vox_sharp(float hiss_f, float hiss_bw)
+{
+    return hiss_f >= 1500 && hiss_bw < 2500;
+}
+
+#define VOX_KEYS (VOX_MOST * 4 + 4)
+#define VOX_SOURCES (VOX_MOST * 3 + 4)
+#define VOX_PITCHES (VOX_MOST * 3 + 2)
+
+struct vox_resonator { float a, b, c, y1, y2; };
+
+static void vox_tune(struct vox_resonator *r, float f, float bw, float rate)
+{
+    float t = 1.0f / rate;
+    r->c = -(float)exp(-2 * 3.14159265 * bw * t);
+    r->b = 2 * (float)exp(-3.14159265 * bw * t) * (float)cos(2 * 3.14159265 * f * t);
+    r->a = 1 - r->b - r->c;
+}
+
+static float vox_ring(struct vox_resonator *r, float x)
+{
+    float y = r->a * x + r->b * r->y1 + r->c * r->y2;
+    r->y2 = r->y1;
+    r->y1 = y;
+    return y;
+}
+
+/* A band-pass filter (after Bristow-Johnson's "Audio EQ Cookbook"): full
+ * strength at f, falling away both sides, nothing at 0 Hz. For hiss:
+ * a resonator (above) lets everything below it through too, which put a
+ * "shh" from 0 to 4 kHz under every S. */
+struct vox_band { float b, a1, a2, x1, x2, y1, y2; };
+
+static void vox_band_tune(struct vox_band *f, float hz, float bw, float rate)
+{
+    if (hz > rate * 0.45f)
+        hz = rate * 0.45f;
+    float w = 2 * 3.14159265f * hz / rate, alpha = (float)sin(w) * bw / (2 * hz);
+    f->b = alpha / (1 + alpha);
+    f->a1 = -2 * (float)cos(w) / (1 + alpha);
+    f->a2 = (1 - alpha) / (1 + alpha);
+}
+
+static float vox_band_pass(struct vox_band *f, float x)
+{
+    float y = f->b * (x - f->x2) - f->a1 * f->y1 - f->a2 * f->y2;
+    f->x2 = f->x1;
+    f->x1 = x;
+    f->y2 = f->y1;
+    f->y1 = y;
+    return y;
+}
+
+struct vox_say {
+    struct vox_shape_key key[VOX_KEYS];
+    struct vox_source src[VOX_SOURCES];
+    struct vox_pitch_key tune[VOX_PITCHES];
+    int keys, next, sources, src_at, pitches, tune_at;
+    float f0;                       /* the pitch now, a MIDI note */
+    bool sung;                      /* a singer's vibrato on held notes, not speech's flutter */
+    float clock;                    /* seconds, for the flutter */
+    float ms_at, total_ms;
+    struct vox_voice voice;
+    float scale;                    /* the mouth's size: formants times this */
+    struct vox_resonator r[5], nose;
+    struct vox_band hiss[2];        /* one after the other, for steep sides */
+    float hiss_gain;
+    bool hiss_sharp;
+    float phase, last;              /* the buzz: where in its period, and the last sample */
+    u32 noise;
+    float jitter, shimmer;          /* this period's small wobble in pitch and loudness */
+    float buzz, breath, hiss_amp, nasal;    /* loudnesses, eased sample by sample */
+    float n1, n2, o1, o2;           /* the noise's and the output's low-pass filters */
+    float bright;                   /* the last sample, for the lift */
+};
+
+static void vox_key_at(struct vox_say *s, float ms, struct vox_shape f)
+{
+    if (s->keys < VOX_KEYS)
+        s->key[s->keys++] = (struct vox_shape_key){ ms, f };
+}
+
+static void vox_pitch_at(struct vox_say *s, float ms, float pitch)
+{
+    if (s->pitches < VOX_PITCHES)
+        s->tune[s->pitches++] = (struct vox_pitch_key){ ms, pitch };
+}
+
+static void vox_source_at(struct vox_say *s, struct vox_source src)
+{
+    if (s->sources < VOX_SOURCES)
+        s->src[s->sources++] = src;
+}
+
+/* A phoneme's shape (`end`: a diphthong's end). */
+static struct vox_shape vox_shape_of(int p, bool end)
+{
+    const struct vox_phoneme *ph = &vox_phonemes[p];
+    bool diph_end = end && ph->kind == VX_DIPH;
+    struct vox_shape f = { diph_end ? ph->e1 : ph->f1, diph_end ? ph->e2 : ph->f2, diph_end ? ph->e3 : ph->f3,
+                           60, 80, 110 };
+    if (ph->kind == VX_NASAL) {
+        f.b1 = 120; f.b2 = 300; f.b3 = 400;
+    } else if (ph->kind == VX_STOP || ph->kind == VX_AFFRIC) {
+        /* Shut: F1 right down (it rises as the mouth opens, a stop's
+         * sign), and what voice there is, B, D and G's, a low hum only. */
+        f.f1 = 200;
+        f.b2 = 250;
+        f.b3 = 350;
+    }
+    return f;
+}
+
+/* What a phoneme sounds with (a stop: while it's shut). */
+static struct vox_source vox_source_of(int p, float ms)
+{
+    const struct vox_phoneme *ph = &vox_phonemes[p];
+    struct vox_source o = { ms, 0, 0, 0, ph->hiss_f, ph->hiss_bw, 0 };
+    switch (ph->kind) {
+    case VX_PAUSE:  break;
+    case VX_VOWEL:
+    case VX_DIPH:   o.buzz = 1; break;
+    case VX_LIQUID: o.buzz = 0.75f; break;
+    case VX_NASAL:  o.buzz = 0.8f; o.nasal = 1; break;
+    case VX_FRIC:   o.buzz = ph->voiced ? 0.5f : 0; o.hiss = ph->hiss / 100.0f; break;
+    case VX_ASPIR:  o.breath = 1; break;
+    case VX_STOP:
+    case VX_AFFRIC: o.buzz = ph->voiced ? 0.35f : 0; break;
+    }
+    return o;
+}
+
+/* The line laid out: each phoneme's shape held through its middle and
+ * glided between, and what sounds switched at its start. */
+static void vox_start(struct vox_say *s, const struct vox_line *line, const struct vox_voice *v)
+{
+    memset(s, 0, sizeof(*s));
+    s->voice = *v;
+    s->scale = 1 + 0.18f * v->voice;
+    s->noise = 0x1234567;
+    s->sung = line->sung;
+    float speed = v->speed > 0.1f ? v->speed : 0.1f;
+    float t = 0;
+    struct vox_shape held = vox_shape_of(line->count ? line->s[0].phoneme : 0, false);
+    for (int i = 0; i < line->count; i++) {
+        const struct vox_sound *sd = &line->s[i];
+        const struct vox_phoneme *ph = &vox_phonemes[sd->phoneme];
+        float d = sd->ms;
+        int next = i + 1 < line->count ? line->s[i + 1].phoneme : 0;
+        if (line->sung) {                   /* a note: held */
+            vox_pitch_at(s, t + (d < 20 ? d / 2 : 10), sd->pitch);
+            vox_pitch_at(s, t + d, sd->pitch);
+        } else if (vox_is_vowel(sd->phoneme)) {     /* speech: the tune runs from vowel to vowel */
+            vox_pitch_at(s, t, sd->pitch);
+            vox_pitch_at(s, t + d * 0.4f, sd->peak);
+            vox_pitch_at(s, t + d, sd->out);
+        }
+        if (ph->kind == VX_PAUSE) {         /* silence: the mouth stays where it was */
+            vox_source_at(s, vox_source_of(0, t));
+            t += d;
+            vox_key_at(s, t, held);
+            continue;
+        }
+        struct vox_shape a = vox_shape_of(sd->phoneme, false);
+        struct vox_shape b = vox_shape_of(sd->phoneme, true);
+        if (ph->kind == VX_ASPIR && vox_is_vowel(next)) {   /* H: breath through the next vowel's mouth */
+            a = b = vox_shape_of(next, false);
+        }
+        bool after_quiet = i == 0 || vox_phonemes[line->s[i - 1].phoneme].kind == VX_PAUSE;
+        if (after_quiet)
+            vox_key_at(s, t, a);            /* out of silence, the mouth is already in place */
+        float glide = d * 0.3f > 35 ? 35 : d * 0.3f;
+        if (ph->kind == VX_STOP || ph->kind == VX_AFFRIC) {
+            /* K and G are made where the next vowel's tongue is: further
+             * forward before EE than before OO, so their burst and locus
+             * follow that vowel's F2. */
+            float hiss_f = ph->hiss_f;
+            if (ph->hiss_f >= 1500 && ph->hiss_f < 2600 && vox_is_vowel(next)) {
+                float f2 = vox_phonemes[next].f2;
+                a.f2 = f2 > 1200 ? f2 : 1200;
+                hiss_f = f2 > 1500 ? f2 * 1.2f : 1800;
+            }
+            /* Shut (silent, or a low hum if voiced), then the burst; after
+             * P, T and K a breath while the mouth opens to the vowel. */
+            float burst_ms = ph->kind == VX_AFFRIC ? d * 0.5f : (ph->hiss_f < 1500 ? 8 : ph->hiss_f < 2600 ? 22 : 14);
+            /* Before a pause or another stop ("code person"), a stop is hardly let go. */
+            int nk = vox_phonemes[next].kind;
+            bool released = !(nk == VX_PAUSE || nk == VX_STOP || nk == VX_AFFRIC || nk == VX_NASAL);
+            if (ph->kind == VX_STOP && ph->voiced && ph->hiss_f >= 2600)
+                burst_ms *= 0.5f;           /* D: a short tap, not a hiss */
+            vox_key_at(s, t + 8, a);
+            vox_key_at(s, t + d, a);
+            struct vox_source shut = vox_source_of(sd->phoneme, t);
+            vox_source_at(s, shut);
+            struct vox_source burst = shut;
+            burst.ms = t + d - burst_ms;
+            burst.hiss = ph->hiss / 100.0f * (released ? 1 : 0.25f);
+            burst.hiss_f = hiss_f;
+            vox_source_at(s, burst);
+            t += d;
+            if (!ph->voiced && ph->kind == VX_STOP && vox_is_vowel(next)) {
+                /* The breath before the voice starts: short after P, longer
+                 * after T, longest after K. */
+                struct vox_source breath = { t, 0, 0.7f, 0, 0, 0, 0 };
+                vox_source_at(s, breath);
+                t += (ph->hiss_f < 1500 ? 25 : ph->hiss_f < 2600 ? 50 : 38) / speed;
+            }
+            held = a;
+            continue;
+        }
+        struct vox_source sounds = vox_source_of(sd->phoneme, t);
+        sounds.buzz *= sd->loud > 0 ? sd->loud : 1;
+        vox_source_at(s, sounds);
+        if (ph->kind == VX_DIPH) {
+            vox_key_at(s, t + glide, a);
+            vox_key_at(s, t + d * 0.25f, a);
+            vox_key_at(s, t + d * 0.85f, b);
+        } else {
+            vox_key_at(s, t + glide, a);
+            vox_key_at(s, t + d - glide, b);
+        }
+        held = b;
+        t += d;
+    }
+    vox_source_at(s, vox_source_of(0, t));
+    s->total_ms = t + 60;
+    s->f0 = s->pitches ? s->tune[0].pitch : vox_home_pitch(v);
+}
+
+/* The shape at `ms`: between the moments either side. */
+static struct vox_shape vox_shape_at(struct vox_say *s, float ms)
+{
+    while (s->next + 1 < s->keys && s->key[s->next + 1].ms <= ms)
+        s->next++;
+    const struct vox_shape_key *a = &s->key[s->next];
+    if (s->next + 1 >= s->keys || ms <= a->ms)
+        return a->f;
+    const struct vox_shape_key *b = &s->key[s->next + 1];
+    float k = b->ms > a->ms ? (ms - a->ms) / (b->ms - a->ms) : 1;
+    k = k * k * (3 - 2 * k);                /* eased: a tongue doesn't start or stop at once */
+    struct vox_shape f;
+    const float *x = &a->f.f1, *y = &b->f.f1;
+    float *o = &f.f1;
+    for (usize i = 0; i < sizeof(f) / sizeof(float); i++)
+        o[i] = x[i] + (y[i] - x[i]) * k;
+    return f;
+}
+
+static float vox_noise(struct vox_say *s)
+{
+    s->noise = s->noise * 1664525u + 1013904223u;
+    return (float)(s->noise >> 8) / 8388608.0f - 1;
+}
+
+/* Adds n samples, at `rate` a second, to out (-1 to 1, about). False
+ * once the line has been said. */
+static bool vox_render(struct vox_say *s, float *out, int n, float rate)
+{
+    if (s->ms_at >= s->total_ms || !s->sources)
+        return false;
+    float step = 1000.0f / rate;
+    struct vox_shape f = vox_shape_at(s, s->ms_at);
+    int tune_every = (int)(rate / 1000), since = tune_every;
+    float ease_buzz = 1 - (float)exp(-1000.0 / (5 * rate));     /* voicing: about 5 ms */
+    float ease_pitch = 1 - (float)exp(-1000.0 / (20 * rate));
+    float ease_hiss = 1 - (float)exp(-1000.0 / (2 * rate));     /* noise: about 2 ms */
+    float lp = 1 - (float)exp(-2 * 3.14159265 * 7000 / rate);
+    float olp = 1 - (float)exp(-2 * 3.14159265 * 10000 / rate);
+    float human = 1 - s->voice.robot;
+    for (int i = 0; i < n; i++) {
+        if (since++ >= tune_every) {        /* each millisecond: where everything is */
+            since = 1;
+            f = vox_shape_at(s, s->ms_at);
+            while (s->src_at + 1 < s->sources && s->src[s->src_at + 1].ms <= s->ms_at)
+                s->src_at++;
+            float k = s->scale;
+            vox_tune(&s->r[0], f.f1 * k, f.b1, rate);
+            vox_tune(&s->r[1], f.f2 * k, f.b2, rate);
+            vox_tune(&s->r[2], f.f3 * k, f.b3, rate);
+            vox_tune(&s->r[3], 3400 * k, 300, rate);
+            vox_tune(&s->r[4], 4200 * k, 450, rate);
+            if (s->src[s->src_at].hiss > 0) {   /* kept while a hiss dies away */
+                /* A narrow band lets less noise through: made up for, so
+                 * each sound is as loud as its table says. */
+                s->hiss_gain = (float)sqrt(1600.0 / s->src[s->src_at].hiss_bw);
+                s->hiss_sharp = vox_sharp(s->src[s->src_at].hiss_f, s->src[s->src_at].hiss_bw);
+                for (int h = 0; h < 2; h++)
+                    vox_band_tune(&s->hiss[h], s->src[s->src_at].hiss_f * k, s->src[s->src_at].hiss_bw, rate);
+            }
+            vox_tune(&s->nose, 270, 100, rate);
+        }
+        const struct vox_source *src = &s->src[s->src_at];
+        s->buzz += (src->buzz - s->buzz) * ease_buzz;
+        s->nasal += (src->nasal - s->nasal) * ease_buzz;
+        s->breath += (src->breath - s->breath) * ease_hiss;
+        s->hiss_amp += (src->hiss - s->hiss_amp) * ease_hiss;
+
+        /* The buzz: a glottal pulse each period, opening then shutting,
+         * shorter and harder the more robot it is. A natural voice
+         * wobbles a very little from one period to the next. */
+        /* The pitch: along the tune, eased over about 20 ms. Speech
+         * wavers a little all the time, never evenly (Klatt's flutter:
+         * three slow waves that don't line up); a sung note has a
+         * singer's even vibrato instead. */
+        while (s->tune_at + 1 < s->pitches && s->tune[s->tune_at + 1].ms <= s->ms_at)
+            s->tune_at++;
+        float aim = s->pitches ? s->tune[s->tune_at].pitch : s->f0;
+        if (s->pitches && s->tune_at + 1 < s->pitches && s->ms_at > s->tune[s->tune_at].ms) {
+            const struct vox_pitch_key *a = &s->tune[s->tune_at], *b = a + 1;
+            aim = a->pitch + (b->pitch - a->pitch) * (s->ms_at - a->ms) / (b->ms - a->ms);
+        }
+        s->f0 += (aim - s->f0) * ease_pitch;
+        s->clock += 1 / rate;
+        float c = 2 * 3.14159265f * s->clock;
+        float wobble = s->sung ? 0.15f * (float)sin(c * 5.5f)
+                               : human * 0.12f * ((float)sin(c * 12.7f) + (float)sin(c * 7.1f) + (float)sin(c * 4.7f));
+        float hz = 440 * (float)pow(2, (s->f0 + wobble - 69) / 12.0) * (1 + s->jitter);
+        float dp = hz / rate;
+        s->phase += dp;
+        if (s->phase >= 1) {
+            s->phase -= 1;
+            s->jitter = vox_noise(s) * VOX_JITTER * human;
+            s->shimmer = vox_noise(s) * VOX_SHIMMER * human;
+        }
+        float open = 0.62f - 0.2f * s->voice.robot, shut = 0.24f - 0.1f * s->voice.robot, g = 0;
+        float rise = open * (1 - shut);
+        if (s->phase < rise)
+            g = 0.5f * (1 - (float)cos(3.14159265 * s->phase / rise));
+        else if (s->phase < open)
+            g = (float)cos(3.14159265 * 0.5 * (s->phase - rise) / (open - rise));
+        float pulse = g - s->last;          /* what the lips let out: its change */
+        s->last = g;
+
+        /* Breath: noise softened above 7 kHz (white noise all the way up is
+         * a machine's hiss, not a mouth's). Hiss has its own band. */
+        float white = vox_noise(s);
+        s->n1 += (white - s->n1) * lp;
+        s->n2 += (s->n1 - s->n2) * lp;
+        float noise = s->n2 * 2.2f;
+        float source = pulse * s->buzz * 6 * (1 + s->shimmer) +
+                       noise * (s->breath * VOX_BREATH + g * s->buzz * VOX_BREATHY * human);
+        float y = source;
+        for (int r = 0; r < 5; r++)
+            y = vox_ring(&s->r[r], y);
+        if (s->nasal > 0.001f)
+            y = y * (1 - 0.7f * s->nasal) + vox_ring(&s->nose, source) * s->nasal * 1.2f;
+        /* A voiced hiss (Z, V) comes in puffs, with the voice. */
+        float puffs = s->buzz > 0.05f ? 0.3f + 0.7f * g : 1;
+        float hiss = vox_band_pass(&s->hiss[0], white);
+        if (s->hiss_sharp)
+            hiss = vox_band_pass(&s->hiss[1], hiss);    /* twice: steep sides, nothing below */
+        y += hiss * s->hiss_amp * s->hiss_gain * puffs * VOX_HISS;
+        /* Five formants leave little above 4 kHz, where a real mouth has
+         * more of them: the top is lifted to make up for it. */
+        float lifted = y + VOX_BRIGHT * (y - s->bright);
+        s->bright = y;
+        y = lifted;
+        s->o1 += (y - s->o1) * olp;
+        s->o2 += (s->o1 - s->o2) * olp;
+        out[i] += s->o2;
+        s->ms_at += step;
+    }
+    return true;
+}
+
+#endif

@@ -7,22 +7,29 @@
  * between controls. Less and More move the bar, so the fill can be
  * watched growing; Grey out greys or brings back the greyed controls.
  * The list lets several rows be picked. Whatever was last used shows
- * at the bottom. */
+ * at the bottom. On the right, a combo box and a search box over a list
+ * (Paul, 10 Dec 2026). */
 
 #include "gs.h"
 #include "toolbox.h"
 
 #define COL 12                           /* where the controls start */
+#define RIGHT 54                         /* the right-hand column's controls */
 
 static tb_window *win;
 static tb_control *bar, *status, *grey_check, *less, *more, *busy, *greyable[4];
+static tb_control *combo, *found;
+static const char *const themes[] = { "Keycap", "Keys", "Phosphor", "Pinstripe", "Needle",
+                                      "Console", "Instrument", "Soft", "Retro", "Bare",
+                                      "Hockey Sticks", "Keyboard", "Monkey", "Turnkey" };
+#define THEMES ((int)(sizeof(themes) / sizeof(themes[0])))
 static int amount = 40;
 
 int main(void)
 {
     if (!tb_start())
         return 1;
-    win = tb_new_window("Controls Lab", 34, 50, 0);
+    win = tb_new_window("Controls Lab", 34, 80, 0);
     if (!win)
         return 1;
 
@@ -66,7 +73,17 @@ int main(void)
     greyable[3] = tb_new_button(win, 29, COL + 16, "Greyed", 0);
     busy = tb_new_button(win, 29, COL + 26, "Busy 5 s", 0);   /* the wait watch: no answer for 5 seconds */
 
-    status = tb_new_label(win, 32, 0, 48, "Use anything: it shows here.");
+    tb_new_label(win, 5, RIGHT - 8, 8, "Theme:");
+    combo = tb_new_combo(win, 5, RIGHT, 22, "Keycap|Keys|Phosphor|Pinstripe|Needle|Console|Instrument");
+    tb_new_label(win, 9, RIGHT - 8, 8, "Find:");
+    found = tb_new_list(win, 11, RIGHT + 1, 8, 20, NULL, NULL);
+    tb_list_set_count(found, THEMES);
+    for (int i = 0; i < THEMES; i++)
+        tb_list_set_row(found, i, themes[i]);
+    tb_list_pick_several(found, true);
+    tb_new_search(win, 9, RIGHT, 22, found);
+
+    status = tb_new_label(win, 32, 0, 78, "Use anything: it shows here.");
     tb_new_button(win, TB_BUTTON_ROW, 0, "Cancel", 0);
     tb_new_button(win, TB_BUTTON_ROW, 0, "OK", TB_BUTTON_DEFAULT);
     for (int i = 0; i < 4; i++)
@@ -93,6 +110,22 @@ int main(void)
             amount = amount < 0 ? 0 : amount > 100 ? 100 : amount;
             tb_set_value(bar, amount);
             snprintf(what, sizeof(what), "Progress: %d%%", amount);
+        } else if (c == combo) {
+            char typed[64];
+            tb_get_text(combo, typed, sizeof(typed));
+            snprintf(what, sizeof(what), "Combo box: picked %s (name %d)", typed, e.item);
+        } else if (c == found) {
+            /* Rows count every row, even while narrowed. */
+            int n = tb_list_picked_count(found), first = -1;
+            for (int i = 0; i < THEMES && first < 0; i++)
+                if (tb_list_picked(found, i))
+                    first = i;
+            if (n == 0)
+                snprintf(what, sizeof(what), "Search list: none picked");
+            else if (n == 1)
+                snprintf(what, sizeof(what), "Search list: row %d, %s", first, themes[first]);
+            else
+                snprintf(what, sizeof(what), "Search list: %d picked, first row %d, %s", n, first, themes[first]);
         } else {
             snprintf(what, sizeof(what), "Used: its value is now %d", e.item);
         }

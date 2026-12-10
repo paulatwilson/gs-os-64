@@ -179,6 +179,60 @@ static void hand_point(struct handler *h, const tb_event *e)
     call(h, values, shapes, 2);
 }
 
+/* A key, as JavaScript's KeyboardEvent.key names it: the character
+ * typed, or the key's name. Characters past ASCII come a byte at a time
+ * (UTF-8), so they're gathered here and handed over whole. */
+static struct { char bytes[4]; int have, want; } typing;
+
+static void hand_key(struct handler *h, const tb_event *e)
+{
+    static const struct { int key; const char *name; } named[] = {
+        { GS_KEY_RETURN, "Enter" }, { GS_KEY_ESCAPE, "Escape" }, { GS_KEY_BACKSPACE, "Backspace" },
+        { GS_KEY_TAB, "Tab" }, { GS_KEY_UP, "ArrowUp" }, { GS_KEY_DOWN, "ArrowDown" },
+        { GS_KEY_LEFT, "ArrowLeft" }, { GS_KEY_RIGHT, "ArrowRight" }, { GS_KEY_HOME, "Home" },
+        { GS_KEY_END, "End" }, { GS_KEY_PAGE_UP, "PageUp" }, { GS_KEY_PAGE_DOWN, "PageDown" },
+        { GS_KEY_INSERT, "Insert" }, { GS_KEY_DELETE, "Delete" }, { 127, "Delete" },
+    };
+    int k = GS_KEY_BASE(e->key);
+    bool shift = e->key & GS_KEY_SHIFT, ctrl = e->key & GS_KEY_CTRL, alt = e->key & GS_KEY_ALT;
+    const char *name = NULL;
+    char one[2] = { 0, 0 };
+    for (usize i = 0; i < sizeof(named) / sizeof(named[0]) && !name; i++)
+        if (named[i].key == k)
+            name = named[i].name;
+    struct tk_string *key;
+    if (name) {
+        typing.have = 0;
+        key = tk_rt_text(name, (i64)strlen(name));
+    } else if (k >= 1 && k <= 26) {         /* Ctrl alone and a letter: its control code */
+        typing.have = 0;
+        one[0] = (char)('a' + k - 1);
+        ctrl = true;
+        key = tk_rt_text(one, 1);
+    } else if (k >= 0x20 && k < 0x7f) {
+        typing.have = 0;
+        one[0] = (char)k;
+        key = tk_rt_text(one, 1);
+    } else if (k >= 0xc2 && k <= 0xf4) {    /* the first byte of a longer character */
+        typing.bytes[0] = (char)k;
+        typing.have = 1;
+        typing.want = k >= 0xf0 ? 4 : k >= 0xe0 ? 3 : 2;
+        return;
+    } else if (k >= 0x80 && k <= 0xbf && typing.have > 0) {
+        typing.bytes[typing.have++] = (char)k;
+        if (typing.have < typing.want)
+            return;
+        typing.have = 0;
+        key = tk_rt_text(typing.bytes, typing.want);
+    } else {
+        typing.have = 0;                    /* nothing JavaScript names */
+        return;
+    }
+    const i64 values[4] = { (i64)key, shift, ctrl, alt };
+    const struct tk_shape *const shapes[4] = { &tk_rt_shape_string, NULL, NULL, NULL };
+    call(h, values, shapes, 4);
+}
+
 /* A decimal as it travels, its 64 bits. */
 static i64 bits_of(double d)
 {
@@ -653,6 +707,20 @@ void tinker_setTabWidth(struct tk_handle *area_h, i64 columns)
     tb_text_set_tab_width(tb_control_text(area_h->c), small(columns));
 }
 
+void tinker_setCodeColours(struct tk_handle *area_h, i64 on) { text_option(area_h, TB_TEXT_CODE, on); }
+
+i64 tinker_getLine(struct tk_handle *area_h)
+{
+    usize line, column;
+    tb_text_cursor(tb_control_text(area_h->c), &line, &column);
+    return (i64)line;
+}
+
+void tinker_goToLine(struct tk_handle *area_h, i64 line)
+{
+    tb_text_go_to_line(tb_control_text(area_h->c), line < 1 ? 1 : (usize)line);
+}
+
 void tinker_setText(struct tk_handle *c_h, struct tk_string *text)
 {
     tb_control *c = c_h->c;
@@ -1080,6 +1148,15 @@ void tinker_onMouseUp(struct tk_handle *w_h, struct tk_function *f)
     keep(window_handler(w, TB_EVENT_MOUSE, TB_MOUSE_UP, hand_point), f);
 }
 
+/* A key pressed while the window is in front (one no control or menu
+ * used): handed the key, as JavaScript's KeyboardEvent.key, and whether
+ * Shift, Ctrl and Alt were held. */
+void tinker_onKeyDown(struct tk_handle *w_h, struct tk_function *f)
+{
+    tb_window *w = w_h->c;
+    keep(window_handler(w, TB_EVENT_KEY, 0, hand_key), f);
+}
+
 /* A game's frames, on the desktop: each time the screen can show a new
  * picture of the window, its handler is handed the time; it moves the
  * game on by the time since the last, and calls redraw to show it. In
@@ -1089,6 +1166,30 @@ void tinker_onFrame(struct tk_handle *w_h, struct tk_function *f)
     tb_window *w = w_h->c;
     keep(window_handler(w, TB_EVENT_FRAME, 0, hand_time), f);
     tb_want_frames(w, true);
+}
+
+/* A window's timer: its handler is the window's TB_EVENT_TIMER one, its
+ * `how` the Toolbox's timer number. */
+void tinker_onTimer(struct tk_handle *w_h, i64 ms, struct tk_function *f)
+{
+    tb_window *w = w_h->c;
+    for (i64 i = 0; i < tb.count; i++) {
+        struct handler *h = &tb.handlers[i];
+        if (h->window == w && h->event == TB_EVENT_TIMER && h->how) {
+            tb_stop_timer(h->how);
+            h->how = 0;
+            if (h->f)
+                tk_rt_release(h->f);
+            h->f = NULL;
+        }
+    }
+    if (ms <= 0)
+        return;
+    int timer = tb_set_timer((u64)(ms < 10 ? 10 : ms), true);
+    if (!timer)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    add_handler(NULL, w, TB_EVENT_TIMER, timer, hand_nothing);
+    keep(&tb.handlers[tb.count - 1], f);
 }
 
 /* JavaScript's key codes (KeyboardEvent.code), each to its USB number
@@ -1209,7 +1310,21 @@ void tinker_run(void)
                 happened(it, NULL, &e);
         } else if ((e.kind == TB_EVENT_RESIZE || e.kind == TB_EVENT_MOUSE || e.kind == TB_EVENT_FRAME) && e.window) {
             happened(NULL, e.window, &e);
+        } else if (e.kind == TB_EVENT_KEY) {
+            tb_window *front = tb_front_window();
+            if (front)
+                happened(NULL, front, &e);
+        } else if (e.kind == TB_EVENT_TIMER) {
+            for (i64 i = 0; i < tb.count; i++)
+                if (tb.handlers[i].event == TB_EVENT_TIMER && tb.handlers[i].how == e.timer) {
+                    if (tb.handlers[i].f)
+                        tb.handlers[i].hand(&tb.handlers[i], &e);
+                    break;
+                }
         } else if (e.kind == TB_EVENT_CLOSE && e.window) {
+            for (i64 i = 0; i < tb.count; i++)      /* its timers stop with it */
+                if (tb.handlers[i].window == e.window && tb.handlers[i].event == TB_EVENT_TIMER && tb.handlers[i].how)
+                    tb_stop_timer(tb.handlers[i].how);
             forget_handlers(e.window);
             tb_close_window(e.window);      /* hidden, not freed: the program may still hold its parts */
             tb.windows--;

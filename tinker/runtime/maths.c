@@ -6,6 +6,7 @@
 
 #include "runtime.h"
 #include <math.h>
+#include "gs.h"
 
 /* A whole decimal as an int: it fits if -2^63 <= w < 2^63. */
 static i64 whole(double w)
@@ -40,3 +41,34 @@ double tinker_tan(double x) { return tan(x); }
 double tinker_atan2(double y, double x) { return atan2(y, x); }
 double tinker_log(double x) { return log(x); }
 double tinker_exp(double x) { return exp(x); }
+
+/* ---- random ----
+ *
+ * xoshiro256** (Blackman and Vigna, 2018, public domain), as JavaScript
+ * engines use for Math.random: fast, so a game can call it thousands of
+ * times a frame, and seeded once from GS/OS's random numbers
+ * (gs_random), so each run is different. */
+
+static u64 state[4];
+static bool seeded;
+
+static u64 turn(u64 x, int k)
+{
+    return x << k | x >> (64 - k);
+}
+
+double tinker_random(void)
+{
+    while (!seeded) {
+        gs_random(state, sizeof(state));
+        seeded = state[0] | state[1] | state[2] | state[3];     /* all 0 would stay 0 */
+    }
+    u64 out = turn(state[1] * 5, 7) * 9, t = state[1] << 17;
+    state[2] ^= state[0];
+    state[3] ^= state[1];
+    state[1] ^= state[2];
+    state[0] ^= state[3];
+    state[2] ^= t;
+    state[3] = turn(state[3], 45);
+    return (double)(out >> 11) * 0x1.0p-53;     /* 53 bits: every float below 1 a step apart */
+}

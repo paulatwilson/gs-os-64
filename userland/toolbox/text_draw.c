@@ -241,13 +241,33 @@ static void dropdown(int row, int col, int cols, const char *name, int state)
 }
 
 /* A row of an open drop-down's menu: a tick by the current choice. */
+/* Text with the letters matching tbx_match in blue (on a plain
+ * background only: on the blue highlight they'd vanish). */
+static int lit_text(int row, int col, int max, const char *text, int fg, int bg)
+{
+    const char *m = bg != TB_BLUE && text ? tbx_find_match(text, tbx_match) : NULL;
+    if (!m)
+        return tbx_text(row, col, max, text, fg, bg, 0);
+    char part[256];
+    usize a = (usize)(m - text), b = a + strlen(tbx_match);
+    int used = 0;
+    for (int i = 0; i < 3 && used < max; i++) {
+        usize from = i == 0 ? 0 : i == 1 ? a : b, to = i == 0 ? a : i == 1 ? b : strlen(text);
+        usize n = to - from < sizeof(part) - 1 ? to - from : sizeof(part) - 1;
+        memcpy(part, text + from, n);
+        part[n] = '\0';
+        if (n)
+            used += tbx_text(row, col + used, max - used, part, i == 1 ? TB_BLUE : fg, bg, 0);
+    }
+    return used;
+}
+
 static void dropdown_item(int row, int left, int width, const char *name, bool ticked, bool lit)
 {
-    char line[80];
     int bg = lit ? TB_BLUE : TB_DARK_GREY, fg = lit ? TB_BLACK : TB_WHITE;
     tbx_fill(row, left, 1, width, ' ', fg, bg, 0);
-    snprintf(line, sizeof(line), "%s %s", ticked ? "\xe2\x9c\x93" : " ", name);  /* ✓ */
-    tbx_text(row, left + 1, width - 2, line, fg, bg, 0);
+    tbx_text(row, left + 1, 1, ticked ? "\xe2\x9c\x93" : " ", fg, bg, 0);   /* ✓ */
+    lit_text(row, left + 3, width - 4, name, fg, bg);
 }
 
 /* Lists: the highlight is blue on the list with the keys, grey on one
@@ -290,8 +310,10 @@ static int list_icon(int row, int col, const struct ink_picture *icon, int look)
 static int list_cell(int row, int col, int max, const char *text, int colour, int look)
 {
     int bg = row_background(look);
-    return tbx_text(row, col, max, text, colour && bg == TB_DEFAULT ? colour : row_colour(look),
-                    bg, 0);
+    int fg = colour && bg == TB_DEFAULT ? colour : row_colour(look);
+    if (look == TBP_ROW_HEADING)
+        return tbx_text(row, col, max, text, fg, bg, 0);
+    return lit_text(row, col, max, text, fg, bg);
 }
 
 /* ---- Text areas ----
@@ -313,9 +335,19 @@ static void text_area(int row, int col, int rows, int cols, int look)
 /* The spaces either side of a field are part of its block. */
 static void field_ends(int row, int col, int cols, int look)
 {
-    int bg = (look & TBP_KEYS) && !(look & TBP_AREA_GREYED) ? TB_DARK_GREY : TB_DARKER_GREY;
+    bool greyed = look & TBP_AREA_GREYED;
+    int bg = (look & TBP_KEYS) && !greyed ? TB_DARK_GREY : TB_DARKER_GREY;
+    if (look & (TBP_COMBO | TBP_SEARCH))   /* the whole block: the words don't fill it */
+        tbx_fill(row, col - 1, 1, cols + 2, ' ', TB_DEFAULT, bg, 0);
     tbx_fill(row, col - 1, 1, 1, ' ', TB_DEFAULT, bg, 0);
     tbx_fill(row, col + cols, 1, 1, ' ', TB_DEFAULT, bg, 0);
+    int mark = greyed ? TB_DIM_GREY : TB_BLUE;
+    if (look & TBP_COMBO)
+        tbx_text(row, col + cols - 1, 1, "\xe2\x96\xbe", mark, bg, 0);            /* ▾ */
+    if (look & TBP_SEARCH)
+        tbx_text(row, col, 1, "/", TB_GREY, bg, 0);           /* as vi and less search */
+    if ((look & TBP_CLEAR) && !greyed)
+        tbx_text(row, col + cols - 1, 1, "x", TB_GREY, bg, 0);
 }
 
 static void line_number(int row, int col, int width, const char *number)
@@ -325,7 +357,12 @@ static void line_number(int row, int col, int width, const char *number)
 
 static void character(int row, int col, int span, u32 ch, int look)
 {
-    int colour = look == TBP_CHAR_SELECTED ? sel_fg : look == TBP_CHAR_CONTROL ? TB_GREY : base_fg;
+    int colour = look == TBP_CHAR_SELECTED ? sel_fg
+               : look == TBP_CHAR_CONTROL || look == TBP_CHAR_COMMENT ? TB_GREY
+               : look == TBP_CHAR_KEYWORD ? TB_PURPLE
+               : look == TBP_CHAR_CALL ? TB_BLUE
+               : look == TBP_CHAR_STRING ? TB_GREEN
+               : look == TBP_CHAR_NUMBER ? TB_YELLOW : base_fg;
     int bg = look == TBP_CHAR_SELECTED ? sel_bg : base_bg;
     if (!ch) {
         tbx_fill(row, col, 1, span, ' ', colour, bg, 0);

@@ -1,0 +1,25 @@
+// A tiny counter, to try Tinker Workshop with.
+import { newWindowAt, newButtonAt, newLabelAt, setText, onClick, run } from "Toolbox";
+import { addOne, takeOne } from "Counting";
+
+let win = newWindowAt("Counter", 340, 160);
+let count = 4;
+
+let less = newButtonAt(win, 20, 100, 140, 32, "- Less");
+let more = newButtonAt(win, 180, 100, 140, 32, "+ More");
+let total = newLabelAt(win, 20, 30, 300, 40, `${count}`);
+
+onClick(more, () => {
+    count = addOne(count);
+    setText(total, `${count}`);
+    print(`count = ${count}`);
+});
+
+onClick(less, () => {
+    count = takeOne(count);
+    setText(total, `${count}`);
+    print(`count = ${count}`);
+});
+
+print("Counter started");
+run();

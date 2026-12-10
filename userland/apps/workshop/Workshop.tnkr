@@ -1,0 +1,397 @@
+// Tinker Workshop, step 1: Code and Run (docs/workshop-spec.md).
+//
+// One window: the toolbar (Run, Stop, and where you are), the project's
+// files in tabs, the code with Tinker colouring and line numbers, and the
+// console under it, with build messages, print output and problems.
+// Clicking a problem jumps to its line.
+//
+// A project is a Tinker program (TNKR) and the Tinkle files (TNKL) it
+// imports from its own folder. There's no hidden form file: the code is
+// the design. Run saves every file, builds the program with the tinker
+// command (tinker -list, so problems come as lines to read), then starts
+// the app it built, with its print output coming back to the console.
+
+import {
+    newWindowAt, newButtonAt, newLabelAt, newTabsAt, newTextAreaAt, newListAt,
+    setRows, setText, getText, getChoice, setChoice, setEnabled, moveAt,
+    setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, goToLine,
+    setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer,
+    newMenu, addItem, addSeparator, setMenuBar, run
+} from "Toolbox";
+import { startProgram, readOutput, hasEnded, endCode, stopProgram } from "Programs";
+
+// A file of the project: its name (as Tinker names it in problems), where
+// it is, its text as last loaded or switched away from, whether it's a
+// Tinkle file, and whether it has changes not saved.
+type Source = {
+    name: string;
+    path: string;
+    text: string;
+    library: bool;
+    changed: bool;
+};
+
+// A line in the console, and for a problem, the file and line it's on
+// (line 0 for any other line).
+type ConsoleLine = {
+    text: string;
+    file: string;
+    line: int;
+};
+
+// ---- The project ----
+
+let files: Source[] = [];
+let current = 0;               // the file in the code pane
+let lines: ConsoleLine[] = [];
+let problemCount = 0;
+
+// What's running: the build (the tinker command), then the app. 0 for none.
+let building = 0;
+let running = 0;
+let pending = "";              // output read so far that hasn't ended its line yet
+
+// The last part of a path: "/Main Drive/Home/Counter" gives "Counter".
+function lastPart(path: string): string {
+    let parts = path.split("/");
+    return parts[parts.length - 1];
+}
+
+// The folder a path is in ("" for a bare name).
+function folderOf(path: string): string {
+    let at = path.length - lastPart(path).length;
+    if (at <= 1) {
+        return "";
+    }
+    return path.slice(0, at - 1);
+}
+
+// The names a program imports: the text between quotes after `from`.
+function importsOf(text: string): string[] {
+    let found: string[] = [];
+    for (let line of text.split("\n")) {
+        let at = line.indexOf("from \"");
+        if (line.trimStart().startsWith("import") || at >= 0) {
+            if (at >= 0) {
+                let rest = line.slice(at + 6, line.length);
+                let end = rest.indexOf("\"");
+                if (end > 0) {
+                    found = [...found, rest.slice(0, end)];
+                }
+            }
+        }
+    }
+    return found;
+}
+
+// The program given, then each Tinkle file it imports from its own folder
+// (the Toolbox and other shared libraries are elsewhere, and not shown).
+function openProject(path: string): error {
+    let text, err = readFile(path);
+    if (err != none) {
+        return err;
+    }
+    files = [{ name: lastPart(path), path: path, text: text, library: false, changed: false }];
+    let folder = folderOf(path);
+    for (let name of importsOf(text)) {
+        let where = folder == "" ? name : `${folder}/${name}`;
+        let libText, libErr = readFile(where);
+        if (libErr == none) {
+            files = [...files, { name: name, path: where, text: libText, library: true, changed: false }];
+        }
+    }
+}
+
+// ---- Opening what we were given ----
+
+let opened = "";               // what's wrong, or "" once a program is open
+let words = args();
+if (words.length == 0) {
+    opened = "Open a Tinker program (TNKR) to start: drop one on Tinker Workshop, or type workshop NAME.";
+} else {
+    let err = openProject(words[0]);
+    if (err != none) {
+        opened = `✗ ${string(err)}`;
+    }
+}
+
+// ---- The window ----
+
+let width = 860;
+let height = 580;
+let win = newWindowAt("Tinker Workshop", width, height);
+setSizeLimitsAt(win, 560, 360, 0, 0);
+
+let runButton = newButtonAt(win, 10, 8, 84, 28, "▶ Run");
+let stopButton = newButtonAt(win, 100, 8, 84, 28, "■ Stop");
+let status = newLabelAt(win, 200, 8, width - 210, 28, "");
+
+let tabs = newTabsAt(win, 10, 44, width - 20, 28, opened == "" ? tabNames() : ["No file"]);
+let code = newTextAreaAt(win, 10, 76, width - 20, height - 76 - 176);
+setLineNumbers(code, true);
+setTabSpaces(code, true);
+setAutoIndent(code, true);
+setCodeColours(code, true);
+
+let consoleTitle = newLabelAt(win, 10, height - 168, width - 20, 20, "Console");
+let output = newListAt(win, 10, height - 146, width - 20, 136, [], []);
+
+let fileMenu = newMenu("File");
+let saveItem = addItem(fileMenu, "Save All", "s");
+let programMenu = newMenu("Program");
+let runItem = addItem(programMenu, "Run", "r");
+addSeparator(programMenu);
+let stopItem = addItem(programMenu, "Stop", "t");
+setMenuBar(win, [fileMenu, programMenu]);
+
+// Everything laid out again for the window's new inside.
+function layOut(w: int, h: int): error {
+    width = w;
+    height = h;
+    moveAt(status, 200, 8, w - 210, 28);
+    moveAt(tabs, 10, 44, w - 20, 28);
+    moveAt(code, 10, 76, w - 20, h - 76 - 176);
+    moveAt(consoleTitle, 10, h - 168, w - 20, 20);
+    moveAt(output, 10, h - 146, w - 20, 136);
+}
+
+// ---- Showing where we are ----
+
+function anyChanged(): bool {
+    return files.some((f) => { return f.changed; });
+}
+
+function showStatus() {
+    let what = "Saved";
+    if (building != 0) {
+        what = "Building…";
+    } else if (running != 0) {
+        what = "Running";
+    } else if (anyChanged()) {
+        what = "Not saved";
+    }
+    let name = files.length > 0 ? files[current].name : "No file";
+    setText(status, `${name} · ${what}`);
+    setEnabled(stopButton, building != 0 || running != 0);
+    setEnabled(stopItem, building != 0 || running != 0);
+}
+
+function tabNames(): string[] {
+    return files.map((f) => { return f.library ? `◆ ${f.name}` : `▶ ${f.name}`; });
+}
+
+function showConsole() {
+    setRows(output, lines.map((l) => { return [l.text]; }));
+    if (lines.length > 0) {
+        setChoice(output, lines.length - 1);
+    }
+    let count = problemCount == 1 ? "1 problem" : `${problemCount} problems`;
+    setText(consoleTitle, `Console · ${count}`);
+}
+
+function say(text: string) {
+    lines = [...lines, { text: text, file: "", line: 0 }];
+}
+
+// ---- Files ----
+
+// The code pane's text kept in its file, before switching or saving.
+function keepCurrent() {
+    if (files.length > 0) {
+        files[current] = { ...files[current], text: getText(code) };
+    }
+}
+
+function showFile(index: int) {
+    current = index;
+    setChoice(tabs, index);
+    setText(code, files[index].text);
+    showStatus();
+}
+
+function saveAll(): error {
+    keepCurrent();
+    for (let i = 0; i < files.length; i++) {
+        if (files[i].changed) {
+            try writeFile(files[i].path, files[i].text);
+            files[i] = { ...files[i], changed: false };
+        }
+    }
+    showStatus();
+}
+
+// ---- Running ----
+
+// A line the build or the app printed. tinker -list gives each problem as
+// problem<Tab>file<Tab>line<Tab>column<Tab>what's wrong.
+function took(line: string) {
+    if (building != 0 && line.startsWith("problem\t")) {
+        let parts = line.split("\t");
+        if (parts.length >= 5) {
+            let n, bad = int(parts[2]);
+            let at = bad == none ? n : 1;
+            problemCount += 1;
+            lines = [...lines, { text: `✗ ${parts[1]}, line ${at}: ${parts.slice(4, parts.length).join("\t")}`,
+                                 file: parts[1], line: at }];
+            return;
+        }
+    }
+    say(building != 0 ? line : `› ${line}`);
+}
+
+// What came since the last look, split into whole lines.
+function gather(program: int) {
+    let text = pending + readOutput(program);
+    let parts = text.split("\n");
+    pending = parts[parts.length - 1];
+    for (let i = 0; i + 1 < parts.length; i++) {
+        took(parts[i]);
+    }
+}
+
+// Anything left over once a program has ended.
+function flush() {
+    if (pending != "") {
+        took(pending);
+        pending = "";
+    }
+}
+
+function startRun(): error {
+    if (building != 0 || running != 0) {
+        stopRun();
+    }
+    try saveAll();
+    lines = [];
+    problemCount = 0;
+    pending = "";
+    say(`Building ${files[0].name}…`);
+    let task, err = startProgram("tinker", ["-list", files[0].path]);
+    if (err != none) {
+        say(`✗ Can't start the tinker command: ${string(err)}`);
+    } else {
+        building = task;
+    }
+    showConsole();
+    showStatus();
+}
+
+function stopRun() {
+    let which = building != 0 ? building : running;
+    if (which != 0) {
+        let err = stopProgram(which);
+        if (err == none) {
+            say(building != 0 ? "Build stopped." : `${files[0].name} stopped.`);
+        }
+        building = 0;
+        running = 0;
+        flush();
+        showConsole();
+        showStatus();
+    }
+}
+
+// The build has ended: start the app it made, unless there were problems.
+function built() {
+    flush();
+    let ended = endCode(building);
+    building = 0;
+    if (ended != 0 || problemCount > 0) {
+        if (problemCount == 0) {
+            say("✗ Not built.");
+        }
+        return;
+    }
+    let task, err = startProgram(files[0].name, []);
+    if (err != none) {
+        say(`✗ Can't start ${files[0].name}: ${string(err)}`);
+    } else {
+        running = task;
+        say(`✓ Running ${files[0].name}`);
+    }
+}
+
+// Ten times a second: what the build or the app printed, and whether it ended.
+function look(): error {
+    let before = lines.length;
+    if (building != 0) {
+        gather(building);
+        if (hasEnded(building)) {
+            built();
+            showStatus();
+        }
+    } else if (running != 0) {
+        gather(running);
+        if (hasEnded(running)) {
+            flush();
+            let ended = endCode(running);
+            say(ended == 0 ? `${files[0].name} ended.` : `${files[0].name} ended (code ${ended}).`);
+            running = 0;
+            showStatus();
+        }
+    }
+    if (lines.length != before) {
+        showConsole();
+    }
+}
+
+// A problem picked in the console: its file shown, at its line.
+function jump(row: int): error {
+    if (row < 0 || row >= lines.length || lines[row].line == 0) {
+        return none;
+    }
+    let target = lines[row];
+    for (let i = 0; i < files.length; i++) {
+        if (files[i].name == target.file || lastPart(files[i].path) == target.file) {
+            if (i != current) {
+                keepCurrent();
+                showFile(i);
+            }
+            goToLine(code, target.line);
+            return none;
+        }
+    }
+}
+
+// ---- Starting ----
+
+if (opened != "") {
+    say(opened);
+    setEnabled(runButton, false);
+    setEnabled(runItem, false);
+    setEnabled(code, false);
+} else {
+    showFile(0);
+    let more = files.length - 1;
+    say(more == 0 ? `Opened ${files[0].name}.` : `Opened ${files[0].name} and ${more} Tinkle file${more == 1 ? "" : "s"}.`);
+}
+showConsole();
+showStatus();
+
+onChoose(tabs, (choice) => {
+    if (choice != current && choice < files.length) {
+        keepCurrent();
+        showFile(choice);
+    }
+});
+onEdit(code, (text) => {
+    if (files.length > 0 && !files[current].changed) {
+        files[current] = { ...files[current], changed: true };
+        showStatus();
+    }
+});
+onClick(runButton, startRun);
+onClick(runItem, startRun);
+onClick(stopButton, () => {
+    stopRun();
+});
+onClick(stopItem, () => {
+    stopRun();
+});
+onClick(saveItem, saveAll);
+onChoose(output, jump);
+onClick(output, () => { return jump(getChoice(output)); });
+onResize(win, layOut);
+onTimer(win, 100, look);
+
+run();

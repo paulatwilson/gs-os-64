@@ -97,7 +97,7 @@ A pointer theme is its own SVG file, like a title bar theme.
 
 - **Picked on its own** in Appearance. Changing the title bar style moves the pointers to the matching set (Retro, Soft, Keys or Bare), but the person can change them back.
 - **Pieces, named by job:** `arrow`, `text`, `hand` and `wait`. All four are needed. Pointers added later (resize, say) fall back to `arrow` if a theme hasn't got them, and that isn't a fault.
-- **The rest of the set, optional** (Paul, 10 Dec 2026; drawn in Soft and Keys, not yet used by the window server): `copy`, `alias`, `no` and `poof` (dragging: a copy, an alias, can't drop here, let go and it's gone); `grab` and `grabbing` (the open and closed hand); `cross` (picking an area); `shot` and `shot-window` (screenshots: an area, a whole window); `resize-left`, `resize-right`, `resize-left-right`, `resize-up`, `resize-down`, `resize-up-down` (an arrow each way it can go, against a bar it can't pass); `resize-nwse` and `resize-nesw` (a window's corners). Each holds a hot spot. Pictures: `docs/appearance/themes/soft-pointers-all.png`, `keys-pointers-all.png`. Both files' new pieces are written by `tools/pointer-set.py` from one set of shapes.
+- **The rest of the set, optional** (Paul, 10 Dec 2026; drawn in Soft and Keys. The window server uses `copy` and `no` for a drag's answer, in place of the badge on the arrow, and `resize-nwse` over a window's grip and while it's dragged, 10 Dec 2026, not yet tried in QEMU; the rest wait for something to ask for them): `copy`, `alias`, `no` and `poof` (dragging: a copy, an alias, can't drop here, let go and it's gone); `grab` and `grabbing` (the open and closed hand); `cross` (picking an area); `shot` and `shot-window` (screenshots: an area, a whole window); `resize-left`, `resize-right`, `resize-left-right`, `resize-up`, `resize-down`, `resize-up-down` (an arrow each way it can go, against a bar it can't pass); `resize-nwse` and `resize-nesw` (a window's corners). Each holds a hot spot. Pictures: `docs/appearance/themes/soft-pointers-all.png`, `keys-pointers-all.png`. Both files' new pieces are written by `tools/pointer-set.py` from one set of shapes.
 - **Hot spot:** each pointer piece holds a `<circle data-hot="">` (written with `=""`: SVG is XML, and a bare `data-hot` isn't proper XML, so the file is refused). Its centre is where the click lands. It is never drawn, so it can be any colour. A pointer without one refuses the theme.
 - **Sizes:** drawn in points, like the other pieces, and `data-scale="1"` works the same way. The format sets no size limit.
 
@@ -171,8 +171,8 @@ A theme missing any of these is refused, as with title bars. The optional ones a
   - Text areas use the `field` frame and `field-text`, as fields do.
   - The icon grid uses `highlight` for its chosen items, and `label` for their names.
   - A label control uses the `label` style, unless the program gives it a font of its own.
-- **The combo box** (Paul, 10 Dec 2026, wanted soon): a field you can type into with a list that drops open and narrows to what matches. One piece, `combo`: drawn like a field, with the drop-down mark in its right edge (`data-edges` keeps it). Typed words use `field-text`; the list drops open as the drop-down's does. The Toolbox hasn't got the control yet (`toolbox-spec.md`, "To do later").
-- **The search box** (Paul, 10 Dec 2026): a field on top of a list that filters its rows as you type; one look wherever GS/OS searches (Scout, the Log Viewer, Find). One piece, `search`: drawn like a field, with a magnifying glass in its left edge (`data-edges` keeps it). Typed words use `field-text`. The Toolbox hasn't got it yet (`toolbox-spec.md`, "To do later").
+- **The combo box** (Paul, 10 Dec 2026, wanted soon): a field you can type into with a list that drops open and narrows to what matches. One piece, `combo`: drawn like a field, with the drop-down mark in its right edge (`data-edges` keeps it). Typed words use `field-text`; the list drops open as the drop-down's does. Built in the Toolbox, 10 Dec 2026, not yet tried in QEMU (`toolbox-spec.md`, "To do later").
+- **The search box** (Paul, 10 Dec 2026): a field on top of a list that filters its rows as you type; one look wherever GS/OS searches (Scout, the Log Viewer, Find). One piece, `search`: drawn like a field, with a magnifying glass in its left edge (`data-edges` keeps it). Typed words use `field-text`. Built in the Toolbox, 10 Dec 2026, with `search-clear`; not yet tried in QEMU (`toolbox-spec.md`, "To do later").
 - **Text in controls:** two sample `<text>` pieces, copied like `title`. `label` styles the words on every control (buttons, tick box and radio names, tabs, drop-downs). `field-text` styles what's typed in fields and shown in lists. An optional `button-label` styles the words on buttons (Paul, 10 Dec 2026: Phosphor's spaced capitals); without it, `label` is used. An optional `default-label` styles the default button's words (often on the accent colour); without it, `button-label`, then `label`, is used. A sample may carry `text-transform="uppercase"` to show the words in capitals, and `letter-spacing`. A text sample can carry `data-state` too, like a piece (Paul, 10 Dec 2026): `label` with `data-state="on"` styles the words on a chosen tab, `button-label` with `data-state="pressed"` a pressed button's, so words can turn dark on a control filled in their colour. Without one, the normal sample is used.
 - **The highlight** (a chosen list row, selected text): an optional `highlight` piece that stretches, and an optional `highlight-text` sample. Without them, the window server fills with `var(--accent-light)` and uses `field-text`. The grey highlight shown when the list or field hasn't got the keys is `highlight` with `data-state="back"`; without it, the normal one is drawn faded (Paul, 10 Dec 2026).
 - **The progress bar** is the `progress` control (`bar` is the title bar): `progress` (the empty track) and `progress-fill`. Both stretch. The fill stretches to the amount done, keeping its edges, so a round end stays round. A fill with `data-repeat` lays its tiles from the left and shows whole tiles only, so segments and LEDs light one at a time and stay still as it grows (Paul, 10 Dec 2026) (Paul, 10 Dec 2026; this replaced cutting off a full-length fill).
@@ -201,6 +201,23 @@ So they aren't forgotten. Each gets its pieces when it's built.
 - **Slider**: drawn flat (Phosphor, Keycap, Pinstripe), or as a knob, fader, dial or balance knob (the analogue styles)
 - **Switch**, a control of its own (Paul, 10 Dec 2026): Console's tall flip switches, with a lamp above and the name below, wait for it. Until then Console's tick boxes are sideways switches, as Keycap's
 - Their moving parts (thumb, knob turn) will likely reuse `data-pivot`
+
+**Drawn in Keycap** (Paul said yes, 10 Dec 2026; mock `docs/appearance/themes/new-controls-mock.png`, pieces `keycap-controls-all.png`). All optional, so the other five themes aren't refused; each falls back to a built-in look until it's drawn. The Toolbox has none of these yet.
+
+| Control | Pieces |
+|---|---|
+| Slider | `slider` (the well), `slider-fill`, `slider-thumb` (holds a `data-pivot`: the window server slides it so the pivot sits at the value; `pressed` state), `slider-stop` (a dot under the well for each stop) |
+| Stepper | `stepper` (one key, both halves; states `pressed-up`, `pressed-down`) |
+| Date | the `field` frame and a `stepper`; `date-part` behind the day, month or year being changed |
+| Calendar (drops open from a date) | `calendar` (the key), `calendar-back` and `calendar-next` (month arrows), `calendar-day` with `data-state="on"` behind today (other days draw nothing) |
+| Open and shut | `disclosure`, `disclosure-open` |
+| Colour well | `colour-well` (`hover` state); the window server fills inside its edges with the colour |
+| Help | `help` (`pressed` state) |
+| Busy | `busy` (holds a `data-pivot`; the window server turns it an eighth at a time) |
+| List headings | `header` (the strip, stretches), `header-divider` (between columns), `header-sort` (up; `data-state="down"` for down) |
+| Dropped-open list | `menu`, behind a drop-down's or combo box's list |
+| Search box | `search-clear`, in the right edge once something's typed |
+| Text | `match-text` (letters that match what's typed, in a combo box's or search list's rows), `dim-text` (column headings not sorted by, weekdays, the search list's count) |
 
 ## What Ink needs to learn
 

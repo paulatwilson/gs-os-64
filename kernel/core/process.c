@@ -709,17 +709,29 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
     memcpy(p->app_id, app_id, sizeof(p->app_id));
     /* Launched on the desktop: no console. What it prints goes nowhere,
      * and the Toolbox gives it windows. */
-    if (flags & GS_SPAWN_DESKTOP)
+    p->kept = -1;
+    if (flags & (GS_SPAWN_DESKTOP | GS_SPAWN_KEEP_OUTPUT))
         p->console = GS_CONSOLE_DESKTOP;
+    if ((flags & GS_SPAWN_KEEP_OUTPUT) && parent) {
+        p->kept = console_kept_new(task_current()->id);
+        if (p->kept < 0) {
+            err = GS_ERR_TOO_MANY;
+            goto fail;
+        }
+    }
     for (int i = 0; i < 3; i++)
         p->files[i].kind = FD_CONSOLE;
 
     mmu_enable_paging(space);
     int id = task_create_user(last_part(path), entry, sp, (u64)argc, sp, space, p);
     if (id < 0) {
+        if (p->kept >= 0)
+            console_kept_task(p->kept, 0);   /* let it go */
         err = GS_ERR_TOO_MANY;
         goto fail;
     }
+    if (p->kept >= 0)
+        console_kept_task(p->kept, id);
     page_free(image, image_pages);
     return id;
 

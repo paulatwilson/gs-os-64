@@ -53,6 +53,18 @@ int gs_spawn_on_desktop(const char *path, int argc, char **argv)
     return (int)call4(GS_CALL_SPAWN, (u64)path, (u64)argc, (u64)argv, GS_SPAWN_DESKTOP);
 }
 
+int gs_spawn_kept(const char *path, int argc, char **argv)
+{
+    return (int)call4(GS_CALL_SPAWN, (u64)path, (u64)argc, (u64)argv, GS_SPAWN_KEEP_OUTPUT);
+}
+
+int gs_read_kept(int task_id, char *buf, int len)
+{
+    if (len <= 0)
+        return 0;
+    return (int)call(GS_CALL_CONSOLE, GS_CONSOLE_MIRROR, (u64)buf, (u64)(unsigned)len | GS_MIRROR_TASK(task_id));
+}
+
 int gs_argc;          /* set by crt0.S before main */
 char **gs_argv;
 

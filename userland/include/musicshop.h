@@ -48,6 +48,10 @@ int gs_sound_quiet(void);
  * markers, if it has them); otherwise it plays once. Its own chip, so the
  * program's chip sounds play alongside it. */
 int gs_play_song(const char *path, bool loop);
+/* The same, from a MIDI file held in memory: made with gs_midi_write
+ * (midi.h), say, so a program can write its own music. Copied, so the
+ * memory is the program's again at once. */
+int gs_play_song_data(const u8 *file, u64 size, bool loop);
 int gs_song_pause(bool paused);         /* held where it is, or on again */
 int gs_song_stop(void);
 

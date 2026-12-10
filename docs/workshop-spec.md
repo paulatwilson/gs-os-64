@@ -97,6 +97,13 @@ The Workshop needs these before it can be written in Tinker:
 ## Built in steps
 
 1. **Code and Run.** The window, the code pane, the toolbar's Run and Stop, and the console. Replaces the early demo (`userland/apps/workshop.c`).
+   - **Built (10 Dec 2026), not yet tried in QEMU.** `userland/apps/workshop/Workshop.tnkr`, in Tinker, built by `tkbuild` in the Makefile; `workshop.c` is gone. What it needed:
+     - Code colouring: `TB_TEXT_CODE` in TextEdit, `setCodeColours` in Tinker.
+     - Running a program: `GS_SPAWN_KEEP_OUTPUT`, an access rule, not a new call (Paul's choice): the program that starts another reads its print output with `GS_CONSOLE_MIRROR`, and nobody else can. In Tinker: the `Programs` Tinkle file (`startProgram`, `readOutput`, `hasEnded`, `endCode`, `stopProgram`).
+     - Problems as a list: `tinker -list FILE` gives one line per problem.
+     - Also `goToLine`, `getLine` and `onTimer` in the Toolbox; `writeFile` keeps the type of a file it writes over.
+     - The document layer is left for later: step 1 only needs `readFile` and `writeFile`.
+     - To try it: `tools/tests/workshop-test.sh`.
 2. **Live and Inspector.** The live app, picking a control, the Inspector, and jumping to the line.
 3. **Controls and Design.** Dragging controls on, moving and resizing them, the code changing to match.
 4. **Flow.**

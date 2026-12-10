@@ -3,6 +3,8 @@
 #   PROGRAM  its source, tinker/tests/run/...
 #   SRC      the C file the leak goes into
 #   OLD/NEW  the exact lines taken out, and what goes in their place
+#   ALSO     optional: more files for Users/paul, each "source|name|TYPE",
+#            one a line (a program's libraries, another program)
 # With "leak" the leak is put in, in the build only: the source is put
 # back before GS/OS starts, so it can't be committed by mistake. QEMU
 # runs the disk as built (-o: not rebuilt from the put-back source); on
@@ -28,4 +30,9 @@ if [ "$1" = "leak" ]; then
     cp "$KEPT" "$SRC"
 fi
 build/tools/mkvol add hard-disk.img "$PROGRAM" "Users/paul/$NAME" TNKR
+if [ -n "$ALSO" ]; then
+    echo "$ALSO" | while IFS='|' read -r from name type; do
+        [ -n "$from" ] && build/tools/mkvol add hard-disk.img "$from" "Users/paul/$name" "$type"
+    done
+fi
 make -o hard-disk.img run

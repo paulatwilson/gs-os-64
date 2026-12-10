@@ -145,7 +145,8 @@ static void draw_sign(ink_canvas *pc, ink_path *p, int sign)
  * text areas, windowserver.h). The I-beam is black with a white edge,
  * as the arrow is, held at the middle of its stem. Points in the
  * picture; the stem is one point wide, on whole points. */
-enum { SHAPE_ARROW, SHAPE_IBEAM, SHAPE_HAND, SHAPE_WAIT };
+enum { SHAPE_ARROW, SHAPE_IBEAM, SHAPE_HAND, SHAPE_WAIT,
+       SHAPE_RESIZE };                    /* over a window's grip, or dragging it: a theme's resize-nwse */
 static int pointer_shape;
 static const float ibeam[][2] = {
     { 5, 3 }, { 12, 3 }, { 12, 4 }, { 9, 4 }, { 9, 20 }, { 12, 20 },
@@ -276,10 +277,18 @@ static bool make_pointer(void)
     bool pointing = pointer_shape == SHAPE_HAND && pointer_sign == SIGN_NONE;
     float hx = 0, hy = 0;
     bool waiting = pointer_shape == SHAPE_WAIT && pointer_sign == SIGN_NONE;
+    bool sizing = pointer_shape == SHAPE_RESIZE && pointer_sign == SIGN_NONE;
+    /* A drag's sign, when the theme draws it as a pointer of its own (the
+       full set, 10 Dec 2026: copy and no); otherwise a badge on the arrow. */
+    const char *signed_piece = pointer_sign == SIGN_COPY ? "copy" : pointer_sign == SIGN_NO ? "no" : NULL;
+    if (signed_piece && (!pointer_theme || ink_find_piece(pointer_theme, signed_piece, NULL, pc.scale) < 0))
+        signed_piece = NULL;
+    const char *job = signed_piece ? signed_piece : pointing ? "hand" : beam ? "text" :
+                      sizing ? "resize-nwse" : "arrow";
     bool themed = pointer_theme && (waiting ? themed_wait(&pc, &hx, &hy) :
-                                    themed_pointer(&pc, pointing ? "hand" : beam ? "text" : "arrow", &hx, &hy));
+                                    themed_pointer(&pc, job, &hx, &hy));
     if (themed) {
-        if (!pointing && !beam && !waiting)
+        if (!pointing && !beam && !waiting && !sizing && !signed_piece)
             draw_sign(&pc, p, pointer_sign);
     } else if (pointing) {
         hand_shape(p, 1.0f);
@@ -4440,6 +4449,7 @@ static void desktop_button(bool down, u16 button)
         if (resizing >= 0)
             remember(&windows[resizing]);
         resizing = -1;
+        update_shape();                  /* let go of the grip: the resize pointer may go */
         if (dragging >= 0) {
             remember(&windows[dragging]);
             dragging = -1;
@@ -4660,6 +4670,8 @@ static void update_shape(void)
     update_hover_box();
     int bpart, under = desktop && have_screen && !drag.on && y_on_screen() ? window_at((i32)at_x, (i32)at_y, &bpart) : -1;
     int shape = under >= 0 && program_busy(&windows[under]) ? SHAPE_WAIT :
+                resizing >= 0 || (under >= 0 && bpart == PART_GRIP && captured < 0 && dragging < 0 &&
+                                  box_pressed < 0 && open_menu < 0) ? SHAPE_RESIZE :
                 desktop && have_screen && over_text((i32)at_x, (i32)at_y) ? SHAPE_IBEAM :
                 win >= 0 ? SHAPE_HAND : SHAPE_ARROW;
     if (shape == pointer_shape)

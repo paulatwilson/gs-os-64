@@ -48,8 +48,13 @@ enum { TBP_ROW_HEADING, TBP_ROW_PLAIN, TBP_ROW_CHOSEN, TBP_ROW_CHOSEN_AWAY,
 #define TBP_FIELD    1
 #define TBP_KEYS     2
 #define TBP_AREA_GREYED 4
+#define TBP_COMBO    8               /* a combo box: the drop-down mark in its right end */
+#define TBP_SEARCH   16              /* a search box: a magnifying glass in its left end */
+#define TBP_CLEAR    32              /* a search box with words in: its clear button, right */
 /* Characters in a text area. */
-enum { TBP_CHAR_PLAIN, TBP_CHAR_CONTROL, TBP_CHAR_SELECTED };
+enum { TBP_CHAR_PLAIN, TBP_CHAR_CONTROL, TBP_CHAR_SELECTED,
+       /* Code (TB_TEXT_CODE): */
+       TBP_CHAR_KEYWORD, TBP_CHAR_CALL, TBP_CHAR_STRING, TBP_CHAR_NUMBER, TBP_CHAR_COMMENT };
 
 struct tbp_drawing {
     /* The whole screen, empty, with no text cursor. */
@@ -164,6 +169,8 @@ void tbx_invalidate(void);
 
 enum { TBC_LABEL, TBC_TABS, TBC_LIST, TBC_BAR, TBC_TEXT,
        TBC_BUTTON, TBC_CHECK, TBC_RADIO, TBC_DROPDOWN };
+/* What a one-line field (TBC_TEXT) is for. */
+enum { TBC_ROLE_FIELD, TBC_ROLE_COMBO, TBC_ROLE_SEARCH };
 
 struct list_row {
     char *text;                     /* cells, separated by | */
@@ -233,6 +240,19 @@ struct tb_control {
     int xpill_row, xpill_col, xpill_rows, xpill_cols;
     u64 xpill_total, xpill_first, xpill_shown;      /* columns (cells) in all, off the left, shown */
     bool xpill_hover;               /* the pointer is over its strip along the bottom */
+    /* combo boxes and search boxes: fields (TBC_TEXT) with a role */
+    int role;                       /* TBC_ROLE_ */
+    char *names;                    /* a combo box's names, "a|b|c" */
+    tb_control *buddy;              /* a search box's list, and that list's search box */
+    /* a list narrowed by its search box: `items` holds copies of the rows
+     * shown (sharing their text), `full` all of them, and map[i] is where
+     * shown row i is in `full`. NULL `full`: not narrowed. */
+    struct list_row *full;
+    int full_count, full_room;
+    int full_value;                 /* one-pick list, narrowed: the chosen row in `full`
+                                       (value is -1 while that row isn't shown) */
+    int *map, map_room;
+    char *matching;                 /* what the shown rows hold */
 };
 
 struct tb_window {
@@ -310,6 +330,25 @@ bool tbc_field(tb_control *c);                  /* a one-line text field? */
 /* Drop-downs (controls.c): keys while one is open come here first; its menu
  * is painted over everything but menus and alerts. */
 int  tbc_dropdown_key(int key, tb_event *e);       /* as tbw_key; 0 if none is open */
+/* Combo boxes and search boxes (controls.c). */
+void tbc_text_changed(tb_control *f);              /* its words changed: narrow */
+int  tbc_combo_open(tb_control *c);                /* Down, or a click on its mark */
+bool tbc_field_click(tb_control *c, int dc);       /* its mark or clear button: used */
+bool tbc_search_clear(tb_control *c);              /* Esc: false if it was empty */
+void tbc_map_event(tb_event *e);                   /* a narrowed list's rows, as the program counts them */
+int  tbc_field_button_cells(const tb_control *c);  /* cells at its end that are a button */
+tb_window *tbc_dropdown_window(void);              /* the window a drop-down's list is open over */
+/* A list's rows as shown, narrowed or not. The tb_list_ calls and
+   tb_set_value count every row, as the program does: inside the Toolbox,
+   where rows come from the screen, use these. */
+bool tbc_row_picked(tb_control *l, int row);
+void tbc_row_pick(tb_control *l, int row, bool on);
+int  tbc_rows_picked(tb_control *l);
+void tbc_row_choose(tb_control *l, int row);       /* as tb_set_value */
+/* While painting a combo box's list or a narrowed list: the letters to
+   light (NULL: none). tbx_find_match finds them in s, case ignored. */
+extern const char *tbx_match;
+const char *tbx_find_match(const char *s, const char *m);
 int  tbc_dropdown_open(tb_control *c, tb_event *e);/* a key on a closed one that opens it */
 void tbc_paint_dropdown_menu(tb_window *w);
 void tbc_close_dropdown(void);

@@ -418,8 +418,10 @@ and the Toolbox for windowed programs.
   only where they changed; `newMesh` and `draw3d` draw 3D on the GPU)
   (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
-  `isKeyDown("ArrowLeft")` run a game; and `import { playSong } from "MusicShop";`
-  plays sound. A program that goes wrong (overflow, dividing by zero,
+  `isKeyDown("ArrowLeft")` run a game, `onKeyDown` hands over each key pressed;
+  `import { random } from "Maths";` gives random numbers; and
+  `import { playSong } from "MusicShop";` plays sound, with `playMusic` playing
+  music written in Tinker itself (and `saveSong` saving it as a MIDI file). A program that goes wrong (overflow, dividing by zero,
   a decimal too big) stops with its file and line, in the system log too.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it, with `name = value`
@@ -707,6 +709,8 @@ tinker/            Tinker, GS/OS 64's own language (docs/tinker-spec.md):
                    writes program files; tests/ checks them (make
                    test-tinker). Built into the tinker command
                    (userland/commands/tinker.c), which runs inside GS/OS
+                   games/ holds games written in Tinker
+                   (code-person: Little Code Person's title)
 sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and

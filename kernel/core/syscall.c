@@ -1308,7 +1308,7 @@ struct frame *syscall_dispatch(struct frame *f)
     case GS_CALL_GET_PREFIX:  r = copy_out_string(p, a0, a1, p->prefix); break;
     case GS_CALL_GET_HOME:    r = copy_out_string(p, a0, a1, p->home); break;
     case GS_CALL_SPAWN:
-        r = a3 & ~(u64)GS_SPAWN_DESKTOP ? GS_ERR_BAD_CALL : sys_spawn(p, a0, a1, a2, 0, a3);
+        r = a3 & ~(u64)(GS_SPAWN_DESKTOP | GS_SPAWN_KEEP_OUTPUT) ? GS_ERR_BAD_CALL : sys_spawn(p, a0, a1, a2, 0, a3);
         break;
     case GS_CALL_SPAWN_AS:    r = sys_spawn(p, a0, a1, a2, a3 ? a3 : (u64)-1, 0); break;
     case GS_CALL_WAIT:        r = process_wait((int)a0); break;

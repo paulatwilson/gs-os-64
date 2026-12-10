@@ -48,6 +48,12 @@ int  gs_spawn(const char *path, int argc, char **argv);   /* start, don't wait *
  * each app on the desktop: if it's already running for them, it's handed
  * the files instead (gs_hand_over) and its task id is returned. */
 int  gs_spawn_on_desktop(const char *path, int argc, char **argv);
+/* Start it on the desktop, keeping what it prints for me alone to read
+ * with gs_read_kept (GS_SPAWN_KEEP_OUTPUT): how Tinker Workshop runs a
+ * program. gs_read_kept never waits: bytes read, 0 for nothing new yet,
+ * or GS_ERR_NO_TASK once it has ended and all of it was read. */
+int  gs_spawn_kept(const char *path, int argc, char **argv);
+int  gs_read_kept(int task_id, char *buf, int len);
 /* main's argc and argv, kept by the start-up code for libraries. */
 extern int gs_argc;
 extern char **gs_argv;

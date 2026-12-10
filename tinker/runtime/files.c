@@ -65,7 +65,11 @@ struct tk_two tinker_readFile(struct tk_string *name)
 
 struct tk_string *tinker_writeFile(struct tk_string *name, struct tk_string *text)
 {
-    int fd = gs_open(c_text(name), GS_OPEN_WRITE, "TXT");
+    /* Writing over a file keeps its type (a TNKR stays a TNKR, as
+     * Tinker Workshop needs); a new file is text. */
+    struct gs_file_info info;
+    const char *type = gs_info(c_text(name), &info) == GS_OK ? info.type : "TXT";
+    int fd = gs_open(c_text(name), GS_OPEN_WRITE, type);
     if (fd < 0)
         return error_about(name, fd);
     i64 put = gs_write(fd, text->bytes, (u64)text->len);

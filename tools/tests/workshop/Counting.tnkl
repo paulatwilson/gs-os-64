@@ -1,0 +1,8 @@
+// Counting: the counter's sums, in a Tinkle file.
+export function addOne(n: int): int {
+    return n + 1;
+}
+
+export function takeOne(n: int): int {
+    return n - 1;
+}

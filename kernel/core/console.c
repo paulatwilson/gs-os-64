@@ -397,12 +397,107 @@ static void record(struct console *k, const u8 *buf, u64 n)
     }
 }
 
+/* ---- Kept output (GS_SPAWN_KEEP_OUTPUT) ----
+ * A program started this way prints into a ring of its own, read only by
+ * the task that started it (GS_CONSOLE_MIRROR with GS_MIRROR_TASK). If the
+ * ring is full the oldest bytes go, so a chatty program never waits. */
+#define KEPT_SLOTS 8
+#define KEPT_BYTES 16384
+static struct kept {
+    int starter, task;             /* starter 0: the slot is free */
+    u32 head, tail;
+    u8 ring[KEPT_BYTES];
+} kept[KEPT_SLOTS];
+
+int console_kept_new(int starter)
+{
+    u64 flags = irq_save();
+    int found = -1;
+    for (int i = 0; i < KEPT_SLOTS && found < 0; i++) {
+        struct kept *k = &kept[i];
+        /* Free, or nobody left to read it. */
+        if (!k->starter || (!task_alive(k->starter) && (!k->task || !task_alive(k->task))))
+            found = i;
+    }
+    if (found >= 0) {
+        kept[found].starter = starter;
+        kept[found].task = -1;         /* starting: not readable yet */
+        kept[found].head = kept[found].tail = 0;
+    }
+    irq_restore(flags);
+    return found;
+}
+
+void console_kept_task(int slot, int task)
+{
+    u64 flags = irq_save();
+    if (task)
+        kept[slot].task = task;
+    else
+        kept[slot].starter = 0;
+    irq_restore(flags);
+}
+
+static void kept_write(int slot, const u8 *buf, u64 len)
+{
+    u64 flags = irq_save();
+    struct kept *k = &kept[slot];
+    int me = task_current()->id;
+    if (k->starter && (k->task == me || k->task == -1)) {
+        for (u64 i = 0; i < len; i++) {
+            k->ring[k->head] = buf[i];
+            k->head = (k->head + 1) % KEPT_BYTES;
+            if (k->head == k->tail)
+                k->tail = (k->tail + 1) % KEPT_BYTES;   /* full: the oldest goes */
+        }
+    }
+    irq_restore(flags);
+}
+
+static i64 kept_read(struct process *p, int task, u64 buf, u64 len)
+{
+    u8 chunk[256];
+    u64 got = 0;
+    int me = task_current()->id;
+    for (;;) {
+        u64 n = 0;
+        u64 flags = irq_save();
+        int i = 0;
+        while (i < KEPT_SLOTS && !(kept[i].starter == me && kept[i].task == task))
+            i++;
+        if (i == KEPT_SLOTS) {
+            irq_restore(flags);
+            return got ? (i64)got : GS_ERR_NO_TASK;
+        }
+        struct kept *k = &kept[i];
+        while (n < sizeof(chunk) && got + n < len && k->tail != k->head) {
+            chunk[n++] = k->ring[k->tail];
+            k->tail = (k->tail + 1) % KEPT_BYTES;
+        }
+        bool ended = !n && !got && !task_alive(task);
+        if (ended)
+            k->starter = 0;            /* all read, and it's gone: let it go */
+        irq_restore(flags);
+        if (ended)
+            return GS_ERR_NO_TASK;
+        if (!n)
+            return (i64)got;
+        if (copy_to_user(p, buf + got, chunk, n))
+            return GS_ERR_BAD_ADDRESS;
+        got += n;
+    }
+}
+
 i64 console_write(const u8 *buf, u64 len)
 {
     u8 chunk[256];
     int c = my_console();
-    if (c < 0)                        /* on the desktop: it goes nowhere */
+    if (c < 0) {                      /* on the desktop: it goes nowhere, */
+        struct process *me = task_current()->proc;
+        if (me && me->kept >= 0)      /* unless its starter keeps it */
+            kept_write(me->kept, buf, len);
         return (i64)len;
+    }
     for (u64 done = 0; done < len;) {
         u64 n = len - done > sizeof(chunk) ? sizeof(chunk) : len - done;
         for (u64 i = 0; i < n; i++)
@@ -913,6 +1008,8 @@ i64 console_call(struct process *p, u64 op, u64 arg, u64 arg2)
         return size_query();
 
     case GS_CONSOLE_MIRROR: {         /* (buffer, length) -> bytes */
+        if (arg2 >> 63)               /* a program this task started (GS_SPAWN_KEEP_OUTPUT) */
+            return kept_read(p, (int)((arg2 >> 32) & 0x7fffffff), arg, arg2 & 0xffffffffu);
         if (arg2 >> 32) {             /* (buffer, length | (console + 1) << 32): its window's copy */
             int c = named_console(arg2);
             if (c <= 0 || c >= GS_CONSOLES)

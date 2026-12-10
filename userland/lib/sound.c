@@ -219,7 +219,21 @@ int gs_play_sound(const char *path, u64 *ms)
     return err;
 }
 
-/* A song, the same way: checked here, read again by the server. */
+/* A song in a share: checked here (so a bad one is this program's
+ * error), then read again by the server, which never trusts it. */
+static int play_shared_song(int number, const u8 *file, u64 got, bool loop)
+{
+    struct gs_midi m = { 0 };                   /* no events: checked and counted only */
+    int err = gs_midi_parse(file, got, &m);
+    if (!err) {
+        u8 looping = loop;
+        err = hand_over(number, SOUND_SONG, got, &looping, 1);
+    }
+    gs_share_drop(number);                      /* the server keeps its own hold */
+    return err;
+}
+
+/* A song from a MIDI file. */
 int gs_play_song(const char *path, bool loop)
 {
     u8 *file;
@@ -227,14 +241,20 @@ int gs_play_song(const char *path, bool loop)
     int number = read_into_share(path, GS_MIDI_MAX_FILE, &file, &got);
     if (number < 0)
         return number;
-    struct gs_midi m = { 0 };                   /* no events: checked and counted only */
-    int err = gs_midi_parse(file, got, &m);
-    if (!err) {
-        u8 looping = loop;
-        err = hand_over(number, SOUND_SONG, got, &looping, 1);
-    }
-    gs_share_drop(number);
-    return err;
+    return play_shared_song(number, file, got, loop);
+}
+
+/* A song from a MIDI file in memory (one gs_midi_write made, say). */
+int gs_play_song_data(const u8 *file, u64 size, bool loop)
+{
+    if (size > GS_MIDI_MAX_FILE)
+        return GS_ERR_TOO_BIG;
+    struct gs_share_info share;
+    int number = gs_share_make(size ? size : 1, &share);
+    if (number < 0)
+        return number;
+    memcpy((u8 *)(usize)share.address, file, size);
+    return play_shared_song(number, (u8 *)(usize)share.address, size, loop);
 }
 
 int gs_song_pause(bool paused)

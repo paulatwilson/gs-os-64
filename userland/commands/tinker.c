@@ -3,7 +3,7 @@
  * Built a step at a time, inside GS/OS itself (Paul's rule: the compiler
  * must work in GS/OS).
  *
- *   tinker [-tree] FILE
+ *   tinker [-tree | -list] FILE
  *
  * reads a Tinker program (TNKR) and every Tinkle file (TNKL) it imports,
  * checks their types, makes its code and links it with crt0, Tinker's
@@ -13,7 +13,9 @@
  * its name runs it; building again replaces the program and keeps the
  * package's id and any lines added to its package.info. A Tinkle file is
  * only checked. -tree also prints what was read. Tinker's built-in
- * functions are declared in Libraries/Tinker.
+ * functions are declared in Libraries/Tinker. -list gives each mistake
+ * as one line a program can read (Tinker Workshop's Problems):
+ *   problem<Tab>file<Tab>line<Tab>column<Tab>what's wrong
  *
  * Its package.info (read by the Makefile):
  *   description = Tinker, GS/OS 64's own language (being built)
@@ -25,6 +27,17 @@
 #include "package.h"
 #include <stdlib.h>
 #include <string.h>
+
+/* -list: mistakes as lines for a program to read, not a person. */
+static bool listing;
+
+static void problem(const char *file, unsigned line, unsigned col, const char *text)
+{
+    if (listing)
+        printf("problem\t%s\t%u\t%u\t%s\n", file, line, col, text);
+    else
+        printf("%s, line %u, column %u: %s\n", file, line, col, text);
+}
 
 /* A whole file, read into memory from malloc. NULL and *err on failure. */
 static u8 *read_file(const char *path, usize *len, int *err)
@@ -199,8 +212,7 @@ static int build(struct tk_check *c, const char *package, const char *name, u64 
         goto done;
     }
     for (usize i = 0; i < g->error_count; i++)
-        printf("%s, line %u, column %u: %s\n", g->errors[i].file, g->errors[i].line, g->errors[i].col,
-               g->errors[i].text);
+        problem(g->errors[i].file, g->errors[i].line, g->errors[i].col, g->errors[i].text);
     if (g->error_count) {
         printf("Not built: %lu thing%s Tinker can't make yet.\n", (unsigned long)g->error_count,
                g->error_count == 1 ? "" : "s");
@@ -288,8 +300,7 @@ static int read_tinker(const char *path, bool tree)
         goto done;
     }
     for (usize i = 0; i < c->error_count; i++)
-        printf("%s, line %u, column %u: %s\n", c->errors[i].file, c->errors[i].line, c->errors[i].col,
-               c->errors[i].text);
+        problem(c->errors[i].file, c->errors[i].line, c->errors[i].col, c->errors[i].text);
     if (tree && c->program) {
         struct text t = { 0 };
         tk_print_tree(c->program, add_text, &t);
@@ -323,8 +334,10 @@ done:
 int main(int argc, char **argv)
 {
     bool tree = argc == 3 && strcmp(argv[1], "-tree") == 0;
-    if (argc == 2 + tree && argv[1 + tree][0] != '-')
-        return read_tinker(argv[1 + tree], tree);
-    printf("usage: tinker [-tree] FILE\n");
+    listing = argc == 3 && strcmp(argv[1], "-list") == 0;
+    int flag = tree || listing;
+    if (argc == 2 + flag && argv[1 + flag][0] != '-')
+        return read_tinker(argv[1 + flag], tree);
+    printf("usage: tinker [-tree | -list] FILE\n");
     return 1;
 }

@@ -484,12 +484,20 @@ static void send_text_areas(tb_window *w)
 {
     struct ws_text_area a[WS_TEXT_AREAS_MAX];
     u32 n = 0;
+    /* A drop-down's list open over the window: none, so the arrow shows
+     * over the list and over any field it covers (a click there only
+     * shuts the list). */
+    if (tbc_dropdown_window() == w)
+        goto send;
     for (tb_control *c = w->controls; c && n < WS_TEXT_AREAS_MAX; c = c->next) {
         if (c->kind != TBC_TEXT || c->hidden || c->disabled || c->at_rows <= 0 || c->at_columns <= 0)
             continue;
+        int cols = c->at_columns - tbc_field_button_cells(c);   /* not a combo's mark or the clear button */
+        if (cols <= 0)
+            continue;
         a[n++] = (struct ws_text_area){ (u16)tbx_real(c->ox + c->at_column * TBX_CELL_W),
                                         (u16)tbx_real(c->oy + c->at_row * TBX_CELL_H),
-                                        (u16)(c->at_columns * TBX_CW), (u16)(c->at_rows * TBX_CH) };
+                                        (u16)(cols * TBX_CW), (u16)(c->at_rows * TBX_CH) };
     }
     /* A terminal window is text all over (GS/Term): the I-beam over the
      * whole of it, so its text can be picked with the mouse. */
@@ -501,6 +509,7 @@ static void send_text_areas(tb_window *w)
         a[n++] = (struct ws_text_area){ (u16)tbx_real(t[0]), (u16)tbx_real(t[1]),
                                         (u16)tbx_real(t[2]), (u16)tbx_real(t[3]) };
     }
+send:;
     struct tbg_window *g = w->gfx;
     if (n == g->text_count && memcmp(a, g->text_areas, n * sizeof(a[0])) == 0)
         return;
@@ -1225,7 +1234,7 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
     char name[256];
     if (tiles && tbc_free_places(l)) {
         for (int n = 0; n < l->count && k < DRAG_SHOWN; n++)
-            if (tb_list_picked(l, n)) {
+            if (tbc_row_picked(l, n)) {
                 int x, y;
                 tbc_tile_at(l, n, &x, &y);
                 it[k++] = (struct shown){ n, x, y, TBC_TILE_W };
@@ -1235,7 +1244,7 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
         for (int dy = 0; dy < lines; dy++)
             for (int dx = 0; dx < tiles && k < DRAG_SHOWN; dx++) {
                 int n = l->top + dy * tiles + dx;
-                if (n < l->count && tb_list_picked(l, n))
+                if (n < l->count && tbc_row_picked(l, n))
                     it[k++] = (struct shown){ n, l->ox + (l->at_column + dx * TBC_TILE_COLUMNS) * 8,
                                                l->oy + (l->at_row + dy * TBC_TILE_ROWS) * 16, TBC_TILE_W };
             }
@@ -1246,7 +1255,7 @@ bool tbg_start_drag(tb_control *l, int px, int py, int count, const char *const 
             int n = l->top + i;
             if (n >= l->count)
                 break;
-            if (!tb_list_picked(l, n))
+            if (!tbc_row_picked(l, n))
                 continue;
             first_cell(l->items[n].text, name, sizeof(name));
             int cols = 1 + (l->icons ? 2 : 0) + cells_in(name) + 2;

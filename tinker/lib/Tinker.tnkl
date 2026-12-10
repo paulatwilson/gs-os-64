@@ -13,6 +13,7 @@ export function input(prompt: string): string;
 
 // Files
 export function readFile(name: string): string, error;
+// writeFile keeps the type of a file it writes over; a new file is text.
 export function writeFile(name: string, text: string): error;
 
 // The program itself

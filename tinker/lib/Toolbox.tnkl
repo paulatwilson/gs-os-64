@@ -71,6 +71,12 @@ export function setTabSpaces(area: TextArea, on: bool);
 export function setAutoIndent(area: TextArea, on: bool);
 export function setInfoBar(area: TextArea, on: bool);
 export function setTabWidth(area: TextArea, columns: int);
+// Tinker code coloured: keywords, calls, text, numbers and comments.
+export function setCodeColours(area: TextArea, on: bool);
+// The line the cursor is on (from 1), and putting the cursor at the
+// start of a line, scrolled into view (past the end: the last line).
+export function getLine(area: TextArea): int;
+export function goToLine(area: TextArea, line: int);
 
 // A label's, field's or text area's text.
 export function setText(control: Label | Field | TextArea, text: string);
@@ -196,6 +202,20 @@ export function onMouseUp(window: Window, handler: (x: int, y: int) => error);
 // requestAnimationFrame hands it). It moves the game on by the time since
 // the last frame, and calls redraw to show it. In text there are no frames.
 export function onFrame(window: Window, handler: (time: float) => error);
+// A timer: the handler is called every `ms` milliseconds (10 at least)
+// while the window is open, in text too. A second onTimer for the same
+// window replaces the first; 0 ms stops it.
+export function onTimer(window: Window, ms: int, handler: () => error);
+// A key pressed while the window is in front (one no
+// control or menu used). Its handler is handed the key as JavaScript's
+// KeyboardEvent.key names it: the character typed ("a", "A", "?", " ",
+// "é"), or "Enter", "Escape", "Backspace", "Tab", "Delete", "Insert",
+// "Home", "End", "PageUp", "PageDown", "ArrowUp" and the other arrows;
+// and whether Shift, Ctrl and Alt were held. A character typed with Shift
+// comes as itself ("A"), with shift false. Ctrl and a letter is the
+// letter with ctrl true; Ctrl-H, Ctrl-I and Ctrl-M are Backspace, Tab and
+// Enter, as in a terminal.
+export function onKeyDown(window: Window, handler: (key: string, shift: bool, ctrl: bool, alt: bool) => error);
 // Whether a key is held down now, by its JavaScript code: "KeyA" to
 // "KeyZ", "Digit0" to "Digit9", "F1" to "F12", "ArrowLeft" and the other
 // arrows, "Space", "Enter", "Escape", "Tab", "Backspace", and the

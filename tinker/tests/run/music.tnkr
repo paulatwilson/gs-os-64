@@ -1,0 +1,116 @@
+// Music written in Tinker (MusicShop's playMusic and saveSong), random
+// numbers (Maths' random) and keys (Toolbox's onKeyDown). Not run by
+// make test-tinker (it waits for the person): try it in GS/OS with
+// tinker Music, then open Music.
+import { newWindowAt, newButtonAt, onClick, onPaint, onFrame, onKeyDown, redraw, run } from "Toolbox";
+import { rect, text } from "Ink";
+import { floor, random } from "Maths";
+import { Note, Part, Song, drums, playMusic, playSong, saveSong, stopSong } from "MusicShop";
+
+// A song made here, at random each run: 32 bars of a pentatonic tune
+// over a bass and a beat, 4 bars of intro, then round from bar 5.
+const scale = [0, 3, 5, 7, 10];
+let tune: Note[] = [];
+let bass: Note[] = [];
+let beat: Note[] = [];
+for (let bar = 0; bar < 32; bar++) {
+    let root = [45, 41, 48, 43][bar % 4];
+    for (let i = 0; i < 8; i++) {
+        bass = [...bass, { at: bar * 4 + i * 0.5, pitch: root + (i % 2) * 12, length: 0.4, loudness: 0.8 }];
+        beat = [...beat, { at: bar * 4 + i * 0.5, pitch: i % 2 == 0 ? 36 : 42, length: 0.2, loudness: 0.7 }];
+    }
+    for (let i = 0; i < 16; i++) {
+        if (bar >= 4 && random() < 0.6) {
+            let p = 69 + scale[floor(random() * 5)] + 12 * floor(random() * 2);
+            tune = [...tune, { at: bar * 4 + i * 0.25, pitch: p, length: 0.22, loudness: 0.5 + random() * 0.4 }];
+        }
+    }
+}
+let song: Song = {
+    tempo: 126, beats: 128, loopFrom: 16,
+    parts: [{ instrument: drums, notes: beat }, { instrument: 38, notes: bass }, { instrument: 80, notes: tune }],
+};
+
+let win = newWindowAt("Music", 560, 420);
+let said = [
+    `A song made in Tinker: ${string(playMusic(song, true) ?? error("playing"))}`,
+    `Saved as Song.mid: ${string(saveSong(song, "Song.mid") ?? error("done"))}`,
+];
+let lastKey = "none yet";
+
+// Random numbers: 10 buckets, 600,000 draws, a batch a frame; each bar
+// should end close to 60,000, none ever below 0 or 1 and over.
+let buckets = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+let draws = 0;
+let outside = 0;
+
+// No leaks: the song played 300,000 times, a batch a frame, each time a
+// new MIDI file made from it and handed to Music Shop (it starts again
+// each time, so it stutters until the loop ends).
+let rounds = 0;
+let leaking = false;
+
+let fromFile = newButtonAt(win, 16, 372, 170, 32, "Play Song.mid");
+onClick(fromFile, () => {
+    said = [...said, `Played from the file: ${string(playSong("Song.mid", true) ?? error("playing"))}`];
+    redraw(win);
+});
+let again = newButtonAt(win, 196, 372, 170, 32, "Play it from Tinker");
+onClick(again, () => {
+    return playMusic(song, true);
+});
+let leak = newButtonAt(win, 376, 372, 168, 32, "Leak loop");
+onClick(leak, () => {
+    leaking = true;
+    rounds = 0;
+});
+
+onKeyDown(win, (key, shift, ctrl, alt) => {
+    lastKey = `"${key}"${shift ? " Shift" : ""}${ctrl ? " Ctrl" : ""}${alt ? " Alt" : ""}`;
+});
+
+onPaint(win, (canvas, width, height) => {
+    rect(canvas, 0, 0, width, 360, 0xFF101828);         // the buttons below stay clear
+    let y = 28.0;
+    for (let line of said) {
+        let w = text(canvas, 16, y, line, "Ada.64", 14, 0xFFE0F0FF);
+        y += 22;
+    }
+    let w1 = text(canvas, 16, y, `Last key: ${lastKey}`, "Ada.64", 14, 0xFF9BFF6A);
+    y += 22;
+    let w2 = text(canvas, 16, y, `Random: ${draws} draws, ${outside} outside 0 to 1`, "Ada.64", 14, 0xFFE0F0FF);
+    for (let i = 0; i < 10; i++) {
+        let h = buckets[i] / 60000 * 120;
+        rect(canvas, 16 + i * 52, 280 - h, 44, h, 0xFF4DF3FF);
+    }
+    rect(canvas, 16, 280 - 120, 512, 1, 0xFFFF4FD8);       // where each should end
+    let w3 = text(canvas, 16, 340, leaking ? `Leak loop: ${rounds} of 300000` : "Leak loop: press its button",
+                  "Ada.64", 14, 0xFFFFC857);
+});
+
+onFrame(win, (time) => {
+    for (let i = 0; i < 2000 && draws < 600000; i++) {
+        let r = random();
+        if (r < 0 || r >= 1) {
+            outside++;
+        } else {
+            let b = floor(r * 10);
+            buckets[b] = buckets[b] + 1;
+        }
+        draws++;
+    }
+    if (leaking) {
+        for (let i = 0; i < 100 && rounds < 300000; i++) {
+            let err = playMusic(song, true);
+            rounds++;
+        }
+        if (rounds >= 300000) {
+            leaking = false;
+            said = [...said, "Leak loop done: the song plays from the top."];
+        }
+    }
+    redraw(win);
+});
+
+run();
+let stopped = stopSong();

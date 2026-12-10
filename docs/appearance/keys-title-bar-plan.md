@@ -23,3 +23,17 @@ Paused by Paul, 10 Dec 2026, to get on with other things. Soft is built, tested 
 - `--accent-light` shades not picked yet.
 - `svgpng` crashes (segfault) on a picture with text when run from outside the source folder: it can't find `build/fonts`. It should say so and stop.
 - When the wait watch shows (2 seconds unanswered) was Claude's choice; Paul to confirm.
+
+## Done since (10 Dec 2026, evening, while Paul slept): to test first
+
+Not built or run: there's no clang here, so each file was only checked with a host `gcc -fsyntax-only`. Build and run, then:
+
+1. **Controls Lab** (now 80 wide). Right-hand side: the **Theme** combo box and the **Find** search list.
+   - Combo: type "p": its list opens with Phosphor and Pinstripe, the "P" lit. Down, Return: the field says Phosphor, the bottom line says "Combo box: picked Phosphor (name 2)". Click the ▾ mark: every name. Esc shuts it. Type something not in the list: no list, and it stays typed.
+   - Search: type "ke": Keycap, Keys, Hockey Sticks, Keyboard, Monkey, Turnkey, with "ke" lit. Down and Return from the box work the list; the bottom line names the right theme (row numbers count every row). Click the clear button or press Esc: all 14 back, the chosen row kept.
+   - Both in text (Ctrl-T): ▾ at the combo's end, / at the search box's start, x to clear.
+2. **Pointers:** over a window's bottom-right grip, Soft's corner arrow; dragging it keeps it. Drag a file in Scout over somewhere that copies, and somewhere that says no: Soft's copy and not-here pointers, not the badge.
+
+Where it is: `userland/toolbox/controls.c` ("Combo boxes and search boxes"), `window.c` (keys, clicks), `event.c` (row numbers), `graphics_draw.c` and `text_draw.c` (looks), `toolbox.h` (the calls), `windowserver.c` (`SHAPE_RESIZE`, the signs). The patches are kept in `build/cs-work/combo-search.patch` and `build/ptr-work/pointers.patch`.
+
+Not done yet: the combo box's dropped list still uses the built-in menu look, not Keycap's `menu` piece; Tinker hasn't got `newCombo` or `newSearch`; drag and drop and free places on a narrowed list; the Keys pointers on the disk (step 2 above).

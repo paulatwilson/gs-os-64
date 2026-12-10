@@ -228,6 +228,109 @@ static bool is_word(u32 c)
         || c == '_' || c >= 0x80;
 }
 
+/* ---- Code colouring (TB_TEXT_CODE) ----
+ * Tinker's words, as tinker/lex.c knows them. A scanner walks the text
+ * from the start, a byte at a time and only forwards, saying how each
+ * byte looks: painting walks it to the top row, then along the rows. */
+static const char *const code_words[] = {
+    "let", "const", "function", "return", "if", "else", "for", "while", "break",
+    "continue", "switch", "case", "default", "type", "import", "export", "try",
+    "true", "false", "none", "from", "of",
+};
+enum { CODE_NORMAL, CODE_LINE_COMMENT, CODE_BLOCK_COMMENT, CODE_STRING };
+struct code {
+    usize pos, until;          /* bytes before `until` look as `kind` */
+    int kind, mode, look;
+    u8 quote;
+};
+
+static bool word_start(u8 c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+static int code_classify(tb_text *t, struct code *s, usize p, usize len)
+{
+    u8 c = at(t, p), next = p + 1 < len ? at(t, p + 1) : 0;
+    if (p < s->until)
+        return s->kind;
+    switch (s->mode) {
+    case CODE_LINE_COMMENT:
+        if (c == '\n') {
+            s->mode = CODE_NORMAL;
+            return TBP_CHAR_PLAIN;
+        }
+        return TBP_CHAR_COMMENT;
+    case CODE_BLOCK_COMMENT:
+        if (c == '*' && next == '/') {
+            s->until = p + 2;
+            s->kind = TBP_CHAR_COMMENT;
+            s->mode = CODE_NORMAL;
+        }
+        return TBP_CHAR_COMMENT;
+    case CODE_STRING:
+        if (c == '\\') {
+            s->until = p + 2;
+            s->kind = TBP_CHAR_STRING;
+        } else if (c == s->quote || (c == '\n' && s->quote != '`')) {
+            s->mode = CODE_NORMAL;
+        }
+        return TBP_CHAR_STRING;
+    }
+    if (c == '/' && next == '/') {
+        s->mode = CODE_LINE_COMMENT;
+        return TBP_CHAR_COMMENT;
+    }
+    if (c == '/' && next == '*') {
+        s->mode = CODE_BLOCK_COMMENT;
+        s->until = p + 2;
+        s->kind = TBP_CHAR_COMMENT;
+        return TBP_CHAR_COMMENT;
+    }
+    if (c == '"' || c == '\'' || c == '`') {
+        s->mode = CODE_STRING;
+        s->quote = c;
+        return TBP_CHAR_STRING;
+    }
+    if ((c >= '0' && c <= '9') || word_start(c)) {
+        usize e = p;
+        while (e < len && (is_word(at(t, e)) || (c <= '9' && at(t, e) == '.')))
+            e++;
+        int kind = TBP_CHAR_NUMBER;
+        if (c > '9') {
+            kind = TBP_CHAR_PLAIN;
+            for (usize i = 0; i < sizeof(code_words) / sizeof(code_words[0]); i++)
+                if (strlen(code_words[i]) == e - p) {
+                    usize k = 0;
+                    while (k < e - p && at(t, p + k) == (u8)code_words[i][k])
+                        k++;
+                    if (k == e - p)
+                        kind = TBP_CHAR_KEYWORD;
+                }
+            if (kind == TBP_CHAR_PLAIN) {
+                usize a = e;
+                while (a < len && (at(t, a) == ' ' || at(t, a) == '\t'))
+                    a++;
+                if (a < len && at(t, a) == '(')
+                    kind = TBP_CHAR_CALL;
+            }
+        }
+        s->until = e;
+        s->kind = kind;
+        return kind;
+    }
+    return TBP_CHAR_PLAIN;
+}
+
+/* How the byte at q looks: q never goes backwards. */
+static int code_look(tb_text *t, struct code *s, usize q)
+{
+    usize len = length(t);
+    while (s->pos <= q && s->pos < len)
+        s->look = code_classify(t, s, s->pos++, len);
+    return s->look;
+}
+
 /* ---- Rows ---- */
 
 /* The size of the text, inside the window (0 rows or columns made it
@@ -1255,6 +1358,8 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
     usize len = length(t), from = sel_from(t), to = greyed ? sel_from(t) : sel_to(t);
     usize p = t->top, line = t->top_line;
     int nd = digits(t->lines);
+    bool code = (t->flags & TB_TEXT_CODE) && !(t->flags & TB_TEXT_HIDDEN);
+    struct code scan = { 0, 0, TBP_CHAR_PLAIN, CODE_NORMAL, TBP_CHAR_PLAIN, 0 };
 
     for (int i = 0; i < rows; i++) {
         struct row ri = layout(t, p, width);
@@ -1275,7 +1380,8 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
             if (sx >= 0 && sx < width) {
                 u32 raw = at(t, q);
                 int look = sel ? TBP_CHAR_SELECTED
-                         : (raw < 32 && raw != '\t') || raw == 127 ? TBP_CHAR_CONTROL : TBP_CHAR_PLAIN;
+                         : (raw < 32 && raw != '\t') || raw == 127 ? TBP_CHAR_CONTROL
+                         : code ? code_look(t, &scan, q) : TBP_CHAR_PLAIN;
                 int span = cw <= width - sx ? cw : width - sx;
                 /* A tab, or a wide one cut off at the edge, is blank. */
                 tbp->character(row + i, col + g + sx, span, c == ' ' || cw > span ? 0 : c, look);

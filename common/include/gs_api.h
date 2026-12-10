@@ -96,6 +96,12 @@ enum {
  * Only the launcher can ask for it, and it isn't passed on to programs
  * that one starts. */
 #define GS_SPAWN_DESKTOP 1
+/* GS_SPAWN_KEEP_OUTPUT: on the desktop too, but what it prints is kept
+ * (up to 16 KiB not yet read) for the task that started it, and only that
+ * task, to read with GS_CONSOLE_MIRROR naming it: GS_MIRROR_TASK below.
+ * An access rule, not a new call: how Tinker Workshop shows a program's
+ * print output in its console (workshop-spec, step 1; Paul, 10 Dec 2026). */
+#define GS_SPAWN_KEEP_OUTPUT 2
 
 /* ---- Standard file numbers ---- */
 #define GS_STDIN   0
@@ -196,6 +202,11 @@ enum {
                                           -> 1 if it was quiet */
 /* 18 was GS_CONSOLE_TERMINAL (CLI mode's GS/Term reading the screen's
  * copy), gone with stage 8's bit 5: not to be used again. */
+/* GS_CONSOLE_MIRROR (buffer, length | GS_MIRROR_TASK(id)): what task `id`
+ * printed since the last read, if the caller started it with
+ * GS_SPAWN_KEEP_OUTPUT. 0 = nothing new yet; GS_ERR_NO_TASK = it has ended
+ * and everything was read (the keeping is then let go). */
+#define GS_MIRROR_TASK(id)  ((1ull << 63) | ((unsigned long long)(unsigned)(id) << 32))
 #define GS_CONSOLE_OPEN(s)  ((s) & 0xff)
 #define GS_CONSOLE_FRONT(s) (((s) >> 8) & 0xff)
 #define GS_CONSOLE_MINE(s)  (((s) >> 16) & 0xff)

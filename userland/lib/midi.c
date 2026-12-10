@@ -209,3 +209,143 @@ int gs_midi_parse(const u8 *file, u64 size, struct gs_midi *m)
         m->loop_start = 0;
     return GS_OK;
 }
+
+/* ---- Writing (gs_midi_write) ---- */
+
+struct writer {
+    u8 *out;
+    u64 room, at;                   /* bytes put so far, whether they fit or not */
+};
+
+static void put(struct writer *w, u8 b)
+{
+    if (w->out && w->at < w->room)
+        w->out[w->at] = b;
+    w->at++;
+}
+
+static void put32(struct writer *w, u32 n)
+{
+    for (int shift = 24; shift >= 0; shift -= 8)
+        put(w, (u8)(n >> shift));
+}
+
+/* A variable-length number: 7 bits a byte, the top bit set on all but
+ * the last; at most 4 bytes, so below 2^28. */
+static void put_number(struct writer *w, u32 n)
+{
+    int bytes = 1;
+    while (bytes < 4 && n >> (7 * bytes))
+        bytes++;
+    for (int i = bytes - 1; i >= 0; i--)
+        put(w, (u8)((n >> (7 * i)) & 0x7f) | (i ? 0x80 : 0));
+}
+
+static void put_marker(struct writer *w, u32 wait, const char *word)
+{
+    usize n = strlen(word);
+    put_number(w, wait);
+    put(w, 0xff);
+    put(w, 0x06);
+    put_number(w, (u32)n);
+    for (usize i = 0; i < n; i++)
+        put(w, (u8)word[i]);
+}
+
+/* Each event as gs_midi_parse gives it back: true if it's one. */
+static bool writable(const struct gs_midi_event *e)
+{
+    if (e->kind == GS_MIDI_TEMPO)
+        return e->tempo >= 1 && e->tempo <= 0xffffff;
+    if (e->channel > 15 || e->a > 127 || e->b > 127)
+        return false;
+    switch (e->kind) {
+    case GS_MIDI_NOTE_ON: return e->b > 0;          /* 0 would be read as a note off */
+    case GS_MIDI_NOTE_OFF:
+    case GS_MIDI_CONTROL:
+    case GS_MIDI_PROGRAM:
+    case GS_MIDI_BEND: return true;
+    default: return false;
+    }
+}
+
+int gs_midi_write(const struct gs_midi *m, u8 *out, u64 room, u64 *size)
+{
+    *size = 0;
+    if (m->ticks_per_quarter < 1 || m->ticks_per_quarter > 0x7fff ||
+        m->loop_start >= m->loop_end || m->loop_end > m->end || (m->count && !m->events))
+        return GS_ERR_BAD_CALL;
+    if (m->end > 0x0fffffff || m->count > GS_MIDI_MAX_EVENTS)
+        return GS_ERR_TOO_BIG;
+    for (u32 i = 0; i < m->count; i++) {
+        const struct gs_midi_event *e = &m->events[i];
+        if (!writable(e) || e->tick > m->end || (i && e->tick < m->events[i - 1].tick))
+            return GS_ERR_BAD_CALL;
+    }
+
+    struct writer w = { out, out ? room : 0, 0 };
+    put32(&w, 0x4d546864);                          /* "MThd" */
+    put32(&w, 6);
+    put(&w, 0); put(&w, 0);                         /* format 0 */
+    put(&w, 0); put(&w, 1);                         /* one track */
+    put(&w, (u8)(m->ticks_per_quarter >> 8));
+    put(&w, (u8)m->ticks_per_quarter);
+    put32(&w, 0x4d54726b);                          /* "MTrk" */
+    u64 length_at = w.at;
+    put32(&w, 0);                                   /* its length, filled in below */
+    u64 body = w.at;
+
+    /* A marker goes before the events at its own tick, so a loop's first
+     * notes are inside it. */
+    bool start = m->loop_start > 0, end = m->loop_end < m->end;
+    u32 now = 0;
+    for (u32 i = 0; i <= m->count; i++) {
+        u32 tick = i < m->count ? m->events[i].tick : m->end;
+        if (start && m->loop_start <= tick) {
+            put_marker(&w, m->loop_start - now, "loopStart");
+            now = m->loop_start;
+            start = false;
+        }
+        if (end && m->loop_end <= tick) {
+            put_marker(&w, m->loop_end - now, "loopEnd");
+            now = m->loop_end;
+            end = false;
+        }
+        if (i == m->count)
+            break;
+        const struct gs_midi_event *e = &m->events[i];
+        put_number(&w, tick - now);
+        now = tick;
+        switch (e->kind) {
+        case GS_MIDI_TEMPO:
+            put(&w, 0xff); put(&w, 0x51); put(&w, 3);
+            put(&w, (u8)(e->tempo >> 16)); put(&w, (u8)(e->tempo >> 8)); put(&w, (u8)e->tempo);
+            break;
+        case GS_MIDI_PROGRAM:
+            put(&w, 0xc0 | e->channel);
+            put(&w, e->a);
+            break;
+        default: {
+            static const u8 status[] = { [GS_MIDI_NOTE_OFF] = 0x80, [GS_MIDI_NOTE_ON] = 0x90,
+                                         [GS_MIDI_CONTROL] = 0xb0, [GS_MIDI_BEND] = 0xe0 };
+            put(&w, status[e->kind] | e->channel);
+            put(&w, e->a);
+            put(&w, e->b);
+        }
+        }
+    }
+    put_number(&w, m->end - now);                   /* the end of the track */
+    put(&w, 0xff); put(&w, 0x2f); put(&w, 0);
+
+    u64 track = w.at - body;
+    if (w.at > GS_MIDI_MAX_FILE)
+        return GS_ERR_TOO_BIG;
+    *size = w.at;
+    if (out && w.at > room)
+        return GS_ERR_TOO_BIG;
+    if (out) {
+        w.at = length_at;
+        put32(&w, (u32)track);
+    }
+    return GS_OK;
+}

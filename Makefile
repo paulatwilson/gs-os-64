@@ -386,7 +386,19 @@ APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 # Screen savers: each is saver.c (shared) and a file of its own, whose
 # comment has a "name = " line: its name in System/Screen Savers.
 SAVER_PROGS   := $(filter-out saver,$(basename $(notdir $(wildcard userland/savers/*.c))))
-USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS) $(SAVER_PROGS))
+# Apps written in Tinker (each userland/apps/NAME/*.tnkr), built on the
+# Mac by tkbuild, Tinker's own compiler, with the libraries tinker links
+# programs with in GS/OS. Tinker Workshop is the first (workshop-spec).
+TINKER_APP_PROGS := workshop
+USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS) $(SAVER_PROGS) $(TINKER_APP_PROGS))
+TKBUILD := $(BUILD)/tools/tkbuild
+$(TKBUILD): tinker/tests/tkbuild.c $(wildcard tinker/*.c tinker/*.h)
+	@mkdir -p $(dir $@)
+	$(HOSTCC) -O1 -Icommon/include -Itinker tinker/tests/tkbuild.c tinker/lex.c tinker/parse.c tinker/tree.c \
+	  tinker/check.c tinker/gen.c tinker/a64.c tinker/link.c tinker/elf.c -o $@
+$(BUILD)/programs/workshop: userland/apps/workshop/Workshop.tnkr $(wildcard tinker/lib/*.tnkl) $(TKBUILD) $(TINKER_PACKAGE_LIBS)
+	@mkdir -p $(dir $@)
+	$(TKBUILD) -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/lib -libs $(TINKER_LIBS) -o $@ $<
 
 $(BUILD)/user/%.c.o: %.c $(USER_HEADERS)
 	@mkdir -p $(dir $@)
@@ -623,7 +635,7 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	done
 	@$(MKVOL) add $(DISK) tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
 	@$(MKVOL) folder $(DISK) Libraries
-	@for l in Maths Toolbox Ink MusicShop Foundry; do \
+	@for l in Maths Toolbox Ink MusicShop Foundry Programs; do \
 	  $(MKVOL) add $(DISK) tinker/lib/$$l.tnkl Libraries/$$l TNKL && $(MKVOL) lock $(DISK) Libraries/$$l || exit 1; \
 	done
 	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/Tinker
@@ -1067,11 +1079,12 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_PACKAGE_LIBS)
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Ink.tnkl
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/MusicShop.tnkl
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Foundry.tnkl
+	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Programs.tnkl
 	@for f in tinker/tests/check/*.tnkr; do \
 	  if [ -f $${f%.*}.types ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) -types $$f | diff -u $${f%.*}.types - || exit 1; fi; \
 	  if [ -f $${f%.*}.out ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) $$f | diff -u $${f%.*}.out - || exit 1; fi; \
 	done; echo "tkcheck: every test file gives the types and messages it should"
-	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl tinker/tests/run/*.tnkl tinker/lib/Maths.tnkl tinker/lib/Toolbox.tnkl tinker/lib/Ink.tnkl tinker/lib/MusicShop.tnkl tinker/lib/Foundry.tnkl $(TINKER_TEST)/libs/
+	@rm -rf $(TINKER_TEST)/libs && mkdir -p $(TINKER_TEST)/libs && cp tinker/tests/check/*.tnkl tinker/tests/check/libs/*.tnkl tinker/tests/run/*.tnkl tinker/lib/Maths.tnkl tinker/lib/Toolbox.tnkl tinker/lib/Ink.tnkl tinker/lib/MusicShop.tnkl tinker/lib/Foundry.tnkl tinker/lib/Programs.tnkl $(TINKER_TEST)/libs/
 	cd $(TINKER_TEST) && timeout 600 ./parse_fuzz $(TINKER_PARSE_ROUNDS) 1 -check $(CURDIR)/tinker/lib/Tinker.tnkl libs \
 	  $(wildcard $(CURDIR)/tinker/tests/check/*.tnkr) $(wildcard $(CURDIR)/tinker/tests/run/*.tnkr) \
 	  $(CURDIR)/tinker/tests/parse/taste.tnkr

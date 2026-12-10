@@ -155,6 +155,34 @@ static void words(float x, int row, int max, const char *text, ink_colour colour
     words_at(x, Y(row), W(max), text, colour, size);
 }
 
+/* Words with the letters matching tbx_match (a combo box's or search
+ * box's words) in the person's colour, when `light`. */
+static ink_colour theme_accent;
+static ink_picture *theme;
+static void lit_words(float x, int row, int max, const char *text, ink_colour colour, float size, bool light)
+{
+    const char *m = light && text ? tbx_find_match(text, tbx_match) : NULL;
+    if (!m) {
+        words(x, row, max, text, colour, size);
+        return;
+    }
+    char part[256];
+    usize a = (usize)(m - text), b = a + strlen(tbx_match);
+    float room = W(max), at = x;
+    for (int i = 0; i < 3 && room > 0; i++) {
+        usize from = i == 0 ? 0 : i == 1 ? a : b, to = i == 0 ? a : i == 1 ? b : strlen(text);
+        usize n = to - from < sizeof(part) - 1 ? to - from : sizeof(part) - 1;
+        memcpy(part, text + from, n);
+        part[n] = '\0';
+        if (!n)
+            continue;
+        words_at(at, Y(row), room, part, i == 1 ? (theme ? theme_accent : BLUE) : colour, size);
+        float used = ink_text_width(font, size, part);
+        at += used;
+        room -= used;
+    }
+}
+
 /* ---- Mono letters, each drawn once and kept as coverage ---- */
 
 #define CACHE 512
@@ -200,7 +228,22 @@ static const u8 *letter(u32 code)
     return cover;
 }
 
+static void blit_letter(int x0, int y0, u32 code, ink_colour colour);
+
 static void put_letter(int row, int col, u32 code, ink_colour colour)
+{
+    float d = ink_dots(cv);
+    blit_letter((int)(ox * d + 0.5f) + col * cell_w(), (int)(oy * d + 0.5f) + row * cell_h(), code, colour);
+}
+
+/* A mono letter with its cell's top left at x, y (points). */
+static void put_letter_at(float x, float y, u32 code, ink_colour colour)
+{
+    float d = ink_dots(cv);
+    blit_letter((int)(x * d + 0.5f), (int)(y * d + 0.5f), code, colour);
+}
+
+static void blit_letter(int x0, int y0, u32 code, ink_colour colour)
 {
     if (code == ' ' || !code)
         return;
@@ -210,8 +253,6 @@ static void put_letter(int row, int col, u32 code, ink_colour colour)
     if (!cover)
         return;
     int w = cell_w(), h = cell_h();
-    float d = ink_dots(cv);
-    int x0 = (int)(ox * d + 0.5f) + col * w, y0 = (int)(oy * d + 0.5f) + row * h;
     u32 cr = (colour >> 16) & 0xff, cg = (colour >> 8) & 0xff, cb = colour & 0xff;
     for (int y = 0; y < h; y++) {
         int py = y0 + y;
@@ -741,16 +782,80 @@ static bool theme_dropdown(int row, int col, int cols, const char *name, int sta
     return true;
 }
 
+/* A small filled triangle pointing down: the drop-down mark. */
+static void down_mark(float cx, float cy, ink_colour colour)
+{
+    ink_path *p = ink_new_path();
+    if (p) {
+        ink_move_to(p, cx - 3.5f, cy - 2);
+        ink_line_to(p, cx + 3.5f, cy - 2);
+        ink_line_to(p, cx, cy + 2);
+        ink_fill_path(cv, p, colour);
+    }
+    ink_dispose_path(p);
+}
+
+/* A combo box's mark, a search box's glass and its clear button, where
+ * the theme's piece hasn't drawn them (own: it has its own combo or
+ * search piece). */
+static void field_marks(float x, float y, float w, float h, int look, bool own)
+{
+    ink_colour accent = theme ? theme_accent : BLUE;
+    bool greyed = look & TBP_AREA_GREYED;
+    if ((look & TBP_COMBO) && !own)
+        down_mark(x + w - 10, y + h / 2, greyed ? DIM : accent);
+    if ((look & TBP_SEARCH) && !own) {
+        ring(x + 4.5f, y + h / 2 - 4, 7, 7, 3.5f, 1.2f, DIM);
+        ink_path *line = ink_new_path(), *out = ink_new_path();
+        if (line && out) {
+            ink_move_to(line, x + 10.3f, y + h / 2 + 2.3f);
+            ink_line_to(line, x + 12.7f, y + h / 2 + 4.7f);
+            ink_stroke(out, line, 1.3f, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+            ink_fill_path(cv, out, DIM);
+        }
+        ink_dispose_path(line);
+        ink_dispose_path(out);
+    }
+    if (!(look & TBP_CLEAR) || greyed)
+        return;
+    bool faded;
+    int k = theme ? theme_piece("search-clear", NULL, &faded) : -1;
+    if (k >= 0) {
+        float pw, ph;
+        ink_piece_size(theme, k, &pw, &ph);
+        ink_draw_piece(cv, theme, k, x + w - 6 - pw, y + (h - ph) / 2, pw, ph, 1);
+        return;
+    }
+    float cx = x + w - 11, cy = y + h / 2;
+    ink_round_rect(cv, cx - 5, cy - 5, 10, 10, 5, DIM);
+    ink_path *line = ink_new_path(), *out = ink_new_path();
+    if (line && out) {
+        ink_move_to(line, cx - 2, cy - 2);
+        ink_line_to(line, cx + 2, cy + 2);
+        ink_move_to(line, cx + 2, cy - 2);
+        ink_line_to(line, cx - 2, cy + 2);
+        ink_stroke(out, line, 1.3f, INK_CAP_ROUND, INK_JOIN_ROUND, 4);
+        ink_fill_path(cv, out, WELL);
+    }
+    ink_dispose_path(line);
+    ink_dispose_path(out);
+}
+
 static bool theme_field(int row, int col, int cols, int look)
 {
     if (!theme)
         return false;
     bool greyed = look & TBP_AREA_GREYED, faded;
-    int k = theme_piece("field", greyed ? "disabled" : NULL, &faded);
+    const char *name = (look & TBP_COMBO) ? "combo" : (look & TBP_SEARCH) ? "search" : "field";
+    int k = theme_piece(name, greyed ? "disabled" : NULL, &faded);
+    bool own = k >= 0;
+    if (k < 0)                           /* a theme without them: a field, and marks of our own */
+        k = theme_piece("field", greyed ? "disabled" : NULL, &faded);
     if (k < 0)
         return false;
     float x = X(col - 1) + 2, y = Y(row), w = W(cols + 2) - 4, h = CH;
     ink_draw_piece(cv, theme, k, x, y, w, h, greyed ? 0.45f : 1);
+    field_marks(x, y, w, h, look, own);
     if ((look & TBP_KEYS) && !greyed)
         ring(x - 1, y - 3, w + 2, h + 6, 6, 1.4f, theme_accent);   /* round the well, as it spills */
     return true;
@@ -916,7 +1021,7 @@ static void dropdown_item(int row, int left, int width, const char *name, bool t
         ink_round_rect(cv, X(left) + 2, Y(row), W(width) - 4, CH, 4, BLUE);
     if (ticked)
         tick(X(left) + 3, Y(row) + 2, 12, lit ? WHITE : TEXT);
-    words(X(left + 2) + 2, row, width - 3, name, lit ? WHITE : TEXT, TEXT_SIZE);
+    lit_words(X(left + 2) + 2, row, width - 3, name, lit ? WHITE : TEXT, TEXT_SIZE, !lit);
 }
 
 /* Lists (designs.html, Task Manager): the chosen row a blue bar (grey
@@ -952,7 +1057,8 @@ static int list_cell(int row, int col, int max, const char *text, int colour, in
     case TBP_ROW_GREY_CHOSEN: c = DIM; break;
     default:                  c = colour_of(colour, TEXT); break;
     }
-    words(X(col), row, max, text, c, size);
+    lit_words(X(col), row, max, text, c, size,
+              look != TBP_ROW_HEADING && (theme || (look != TBP_ROW_CHOSEN && look != TBP_ROW_TARGET)));
     int n = cells_of(text);
     return n < max ? n : max;
 }
@@ -1057,6 +1163,7 @@ static void field_ends(int row, int col, int cols, int look)
     bool keys = (look & TBP_KEYS) && !(look & TBP_AREA_GREYED);
     ink_round_rect(cv, x, y, w, h, 4, keys ? BLUE : EDGE);
     ink_round_rect(cv, x + 1, y + 1, w - 2, h - 2, 3, WELL);
+    field_marks(x, y, w, h, look, false);
 }
 
 static void line_number(int row, int col, int width, const char *number)
@@ -1072,7 +1179,12 @@ static void character(int row, int col, int span, u32 ch, int look)
         ink_rect(cv, X(col), Y(row), W(span), CH, keys ? BLUE : AWAY);
     ink_colour c = (area_look & TBP_AREA_GREYED) ? DIM
                  : look == TBP_CHAR_SELECTED ? WHITE
-                 : look == TBP_CHAR_CONTROL ? HEADING : TEXT;
+                 : look == TBP_CHAR_CONTROL ? HEADING
+                 : look == TBP_CHAR_KEYWORD ? INK_HEX(0xc58cff)     /* the Workshop mockups' colours */
+                 : look == TBP_CHAR_CALL ? INK_HEX(0x5cc8ff)
+                 : look == TBP_CHAR_STRING ? INK_HEX(0x9be38a)
+                 : look == TBP_CHAR_NUMBER ? INK_HEX(0xfdb827)
+                 : look == TBP_CHAR_COMMENT ? INK_HEX(0x6a6a80) : TEXT;
     if (ch)
         put_letter(row, col, ch, c);
 }
@@ -1118,11 +1230,11 @@ void tbgd_begin(ink_canvas *c, bool desktop_layer)
     ox = oy = 0;
 }
 
-/* The text cursor: a thin white bar, in the front window only. */
+/* The text cursor: Ada.64 Mono's U+F814 checkerboard, in the front window only. */
 void tbgd_end(bool front)
 {
     if (front && caret_on)
-        ink_rect(cv, caret_x, caret_y + 1, 1.5f, CH - 2, WHITE);
+        put_letter_at(caret_x, caret_y, 0xF814, WHITE);   /* the system's cursor, Ada.64 Mono's U+F814 (Paul's rule) */
     cv = NULL;
 }
 
@@ -1246,12 +1358,12 @@ static int h_choice(int r, int c, int n, bool radio, bool on, const char *t, int
 static void h_dropdown(int r, int c, int n, const char *t, int s) { mix(11); M2(r, c); M2(n, s); mix_text(t); }
 static void h_dropdown_item(int r, int l, int w, const char *t, bool tick, bool lit)
 {
-    mix(12); M2(r, l); M2(w, tick); mix(lit); mix_text(t);
+    mix(12); M2(r, l); M2(w, tick); mix(lit); mix_text(t); mix_text(tbx_match);
 }
 static void h_list_row(int r, int c, int n, int look) { mix(13); M2(r, c); M2(n, look); }
 static int h_list_cell(int r, int c, int m, const char *t, int col, int look)
 {
-    mix(14); M2(r, c); M2(m, col); mix(look); mix_text(t);
+    mix(14); M2(r, c); M2(m, col); mix(look); mix_text(t); mix_text(tbx_match);
     return message_cells(t, m);
 }
 static int h_list_icon(int r, int c, const struct ink_picture *icon, int look)

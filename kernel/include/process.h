@@ -59,6 +59,7 @@ struct process {
     char user_name[32];
     int console;                   /* which console it uses (0 = the system's;
                                       GS_CONSOLE_DESKTOP: none, launched on the desktop) */
+    int kept;                      /* its slot for GS_SPAWN_KEEP_OUTPUT, or -1 */
     u32 rights;                    /* RIGHT_...: what its package lets it do */
     u8  app_id[16];                /* which app it is: its APP folder's id, or a
                                       plain program's own (gs_task_info.app) */

@@ -178,15 +178,36 @@ static tb_control context;
 static int pop_pick, pop_top;
 static int pop_at_top, pop_at_left, pop_at_rows, pop_at_width;   /* where its menu was painted */
 
+const char *tbx_match;               /* letters to light while painting (tb_private.h) */
+#define COMBO_MOST 256
+static int combo_map[COMBO_MOST], combo_n;   /* the open combo box's names that match: where in its names */
+static void unnarrow(tb_control *l);
+static int shown_choice(tb_control *l);
+
 void tbc_free(tb_control *c)
 {
     tbk_forget(c);
     if (pop == c)
         pop = NULL;
+    if (c->role == TBC_ROLE_SEARCH && c->buddy) {   /* its list goes back to all its rows */
+        unnarrow(c->buddy);
+        c->buddy->buddy = NULL;
+    }
+    if (c->kind == TBC_LIST && c->buddy)
+        c->buddy->buddy = NULL;
     free(c->text);
     free(c->headings);
-    for (int i = 0; i < c->count; i++)
-        free(c->items[i].text);
+    free(c->names);
+    free(c->matching);
+    free(c->map);
+    if (c->full) {                       /* narrowed: the shown rows share their text */
+        for (int i = 0; i < c->full_count; i++)
+            free(c->full[i].text);
+        free(c->full);
+    } else {
+        for (int i = 0; i < c->count; i++)
+            free(c->items[i].text);
+    }
     free(c->items);
     if (c->te)
         tbt_free(c->te);
@@ -307,6 +328,338 @@ tb_control *tb_new_password_field(tb_window *w, int row, int col, int cols)
     return t ? tb_text_control(t) : NULL;
 }
 
+/* ---- Combo boxes and search boxes (Paul, 10 Dec 2026) ----
+ * Both are one-line fields with a role. A combo box keeps its names; a
+ * search box narrows a list to the rows holding what's typed. */
+
+/* Where m (lower case already, or not: case is ignored) first is in s. */
+const char *tbx_find_match(const char *s, const char *m)
+{
+    if (!s || !m || !*m)
+        return NULL;
+    for (; *s; s++) {
+        const char *a = s, *b = m;
+        while (*a && *b) {
+            char x = *a, y = *b;
+            if (x >= 'A' && x <= 'Z') x += 32;
+            if (y >= 'A' && y <= 'Z') y += 32;
+            if (x != y)
+                break;
+            a++, b++;
+        }
+        if (!*b)
+            return s;
+    }
+    return NULL;
+}
+
+/* A field's words, without spaces at either end. */
+static void field_words(tb_control *c, char *out, usize max)
+{
+    usize n = c->te ? tb_text_get(c->te, out, max - 1) : 0;
+    if (n > max - 1)
+        n = max - 1;
+    out[n] = '\0';
+    char *start = out;
+    while (*start == ' ')
+        start++;
+    usize len = strlen(start);
+    while (len && start[len - 1] == ' ')
+        len--;
+    memmove(out, start, len);
+    out[len] = '\0';
+}
+
+tb_control *tb_new_combo(tb_window *w, int row, int col, int cols, const char *names)
+{
+    if (cols < 6)
+        cols = 6;
+    tb_text *t = tb_new_text(w, row, col + 1, 1, cols - 2, TB_TEXT_SINGLE_LINE);
+    tb_control *c = t ? tb_text_control(t) : NULL;
+    if (c) {
+        c->role = TBC_ROLE_COMBO;
+        c->names = tbx_strdup(names ? names : "");
+    }
+    return c;
+}
+
+void tb_combo_names(tb_control *c, const char *names)
+{
+    if (!c || c->role != TBC_ROLE_COMBO)
+        return;
+    char *s = tbx_strdup(names ? names : "");
+    if (!s)
+        return;
+    free(c->names);
+    c->names = s;
+    if (pop == c)
+        pop = NULL;
+    tbx_invalidate();
+}
+
+/* The names holding what's typed (all of them when nothing is). */
+static void combo_match(tb_control *c)
+{
+    char typed[128], name[64];
+    field_words(c, typed, sizeof(typed));
+    int n = c->names && c->names[0] ? count_names(c->names) : 0;
+    combo_n = 0;
+    for (int i = 0; i < n && combo_n < COMBO_MOST; i++) {
+        nth_name(c->names, i, name, sizeof(name));
+        if (!typed[0] || tbx_find_match(name, typed))
+            combo_map[combo_n++] = i;
+    }
+}
+
+int tbc_combo_open(tb_control *c)
+{
+    if (pop == c) {                      /* its mark clicked again: shut */
+        pop = NULL;
+        tbx_invalidate();
+        return 1;
+    }
+    combo_match(c);
+    if (!combo_n) {
+        print("\a");
+        return 1;
+    }
+    pop = c;
+    pop_pick = pop_top = 0;
+    tbx_invalidate();
+    return 1;
+}
+
+/* A search box's list: narrowed to the rows holding its words, or back
+ * to all of them when it's empty. The chosen row stays chosen if it's
+ * still shown. */
+static void write_back(tb_control *l)
+{
+    for (int i = 0; l->full && i < l->count; i++)
+        l->full[l->map[i]].picked = l->items[i].picked;
+}
+
+static void narrow(tb_control *l, int keep)
+{
+    int n = 0;
+    for (int i = 0; i < l->full_count; i++) {
+        if (!tbx_find_match(l->full[i].text ? l->full[i].text : "", l->matching))
+            continue;
+        if (n >= l->room) {
+            int room = l->room ? l->room * 2 : 16;
+            struct list_row *items = realloc(l->items, (usize)room * sizeof(*items));
+            if (!items)
+                break;
+            l->items = items;
+            l->room = room;
+        }
+        if (n >= l->map_room) {
+            int room = l->map_room ? l->map_room * 2 : 16;
+            int *map = realloc(l->map, (usize)room * sizeof(*map));
+            if (!map)
+                break;
+            l->map = map;
+            l->map_room = room;
+        }
+        l->items[n] = l->full[i];
+        l->map[n++] = i;
+    }
+    l->count = n;
+    l->full_value = keep;
+    l->value = l->several && n ? 0 : -1;  /* several: value is only where the keys are */
+    for (int i = 0; i < n; i++)
+        if (l->map[i] == keep)
+            l->value = i;
+    if (l->top >= n || l->top > (l->value > 0 ? l->value : 0))
+        l->top = 0;
+    l->by_hand = false;
+    l->last_click = 0;
+    l->target = -1;
+    tbx_invalidate();
+}
+
+static void unnarrow(tb_control *l)
+{
+    if (!l || !l->full)
+        return;
+    write_back(l);
+    int keep = shown_choice(l);
+    free(l->items);
+    l->items = l->full;
+    l->count = l->full_count;
+    l->room = l->full_room;
+    l->full = NULL;
+    l->value = keep >= 0 ? keep : 0;
+    l->top = 0;
+    l->by_hand = false;
+    l->last_click = 0;
+    free(l->matching);
+    l->matching = NULL;
+    tbx_invalidate();
+}
+
+static void search_update(tb_control *l)
+{
+    if (!l || l->kind != TBC_LIST || !l->buddy)
+        return;
+    char typed[128];
+    field_words(l->buddy, typed, sizeof(typed));
+    if (!typed[0]) {
+        unnarrow(l);
+        return;
+    }
+    if (l->full && l->matching && strcmp(l->matching, typed) == 0)
+        return;
+    char *m = tbx_strdup(typed);
+    if (!m)
+        return;
+    int keep;
+    if (l->full) {
+        write_back(l);
+        keep = shown_choice(l);
+    } else {                             /* the list's rows become `full` */
+        keep = l->value;
+        l->full = l->items;
+        l->full_count = l->count;
+        l->full_room = l->room;
+        l->items = NULL;
+        l->count = l->room = 0;
+    }
+    free(l->matching);
+    l->matching = m;
+    narrow(l, keep);
+}
+
+tb_control *tb_new_search(tb_window *w, int row, int col, int cols, tb_control *list)
+{
+    if (!list || list->kind != TBC_LIST || list->buddy)
+        return NULL;
+    if (cols < 8)
+        cols = 8;
+    /* The words start two cells in, past the magnifying glass. */
+    tb_text *t = tb_new_text(w, row, col + 3, 1, cols - 4, TB_TEXT_SINGLE_LINE);
+    tb_control *c = t ? tb_text_control(t) : NULL;
+    if (c) {
+        c->role = TBC_ROLE_SEARCH;
+        c->buddy = list;
+        list->buddy = c;
+    }
+    return c;
+}
+
+void tbc_text_changed(tb_control *f)
+{
+    if (!f)
+        return;
+    if (f->role == TBC_ROLE_SEARCH) {
+        search_update(f->buddy);
+    } else if (f->role == TBC_ROLE_COMBO) {
+        char typed[128];
+        field_words(f, typed, sizeof(typed));
+        combo_match(f);
+        if (typed[0] && combo_n) {       /* typing opens it, narrowed */
+            pop = f;
+            pop_pick = pop_top = 0;
+        } else if (pop == f) {
+            pop = NULL;
+        }
+        tbx_invalidate();
+    }
+}
+
+bool tbc_search_clear(tb_control *c)
+{
+    if (!c || c->role != TBC_ROLE_SEARCH || !c->te || tb_text_length(c->te) == 0)
+        return false;
+    tb_text_set(c->te, "", 0);
+    tbc_text_changed(c);
+    return true;
+}
+
+/* A click in the last cell: a combo box's mark opens its names; a search
+ * box's clear button empties it. */
+bool tbc_field_click(tb_control *c, int dc)
+{
+    if (!c || dc < c->at_columns - 1)
+        return false;
+    if (c->role == TBC_ROLE_COMBO) {
+        tbc_combo_open(c);
+        return true;
+    }
+    if (c->role == TBC_ROLE_SEARCH)
+        return tbc_search_clear(c);
+    return false;
+}
+
+/* The cells at a field's end that are a button, not text: a combo box's
+ * mark, or a search box's clear button while it has words. */
+int tbc_field_button_cells(const tb_control *c)
+{
+    if (c->role == TBC_ROLE_COMBO)
+        return 1;
+    if (c->role == TBC_ROLE_SEARCH && c->te && tb_text_length(c->te) > 0)
+        return 1;
+    return 0;
+}
+
+/* The window a drop-down's list is open over, or NULL. */
+tb_window *tbc_dropdown_window(void)
+{
+    return pop && !pop->hidden ? pop->window : NULL;
+}
+
+/* Events from a narrowed list count its rows as the program does. */
+void tbc_map_event(tb_event *e)
+{
+    tb_control *l = e->control;
+    if (!l || l->kind != TBC_LIST || !l->full || e->item < 0 || e->item >= l->count)
+        return;
+    if (e->kind == TB_EVENT_SELECT || e->kind == TB_EVENT_CONTROL)
+        e->item = l->map[e->item];
+}
+
+/* A narrowed list's chosen row in `full`, as the program counts it (-1: none). */
+static int shown_choice(tb_control *l)
+{
+    if (l->value >= 0 && l->value < l->count)
+        return l->map[l->value];
+    return l->several ? -1 : l->full_value;
+}
+
+/* A narrowed list's program calls work on all its rows: `full` becomes
+ * the list for the call, then it's narrowed again. */
+struct shown { struct list_row *rows; int room, top; };
+
+static bool begin_full(tb_control *l, struct shown *s)
+{
+    if (!l || l->kind != TBC_LIST || !l->full)
+        return false;
+    write_back(l);
+    s->rows = l->items;
+    s->room = l->room;
+    s->top = l->top;
+    int keep = shown_choice(l);
+    if (keep < 0)
+        keep = 0;
+    l->items = l->full;
+    l->count = l->full_count;
+    l->room = l->full_room;
+    l->full = NULL;
+    l->value = keep;
+    return true;
+}
+
+static void end_full(tb_control *l, struct shown *s)
+{
+    l->full = l->items;
+    l->full_count = l->count;
+    l->full_room = l->room;
+    l->items = s->rows;
+    l->room = s->room;
+    l->count = 0;
+    l->top = s->top;
+    narrow(l, l->value);
+}
+
 /* ---- Drop-downs ---- */
 
 void tbc_close_dropdown(void)
@@ -420,16 +773,67 @@ int tbc_dropdown_open(tb_control *c, tb_event *e)
 
 #define DROPDOWN_ROWS 8
 
+/* A combo box's name picked: it becomes the words in the field. */
+static int combo_pick(tb_control *c, int pick, tb_event *e)
+{
+    pop = NULL;
+    tbx_invalidate();
+    if (pick < 0 || pick >= combo_n)
+        return 1;
+    char name[64];
+    int i = combo_map[pick];
+    nth_name(c->names, i, name, sizeof(name));
+    tb_text_set(c->te, name, strlen(name));
+    e->kind = TB_EVENT_CONTROL;
+    e->control = c;
+    e->window = c->window;
+    e->item = i;
+    return 2;
+}
+
+/* With a combo box's list open: the arrows move in it, Return picks, Esc
+ * shuts it; anything else goes on to the field, so typing narrows it. */
+static int combo_key(tb_control *c, int key, tb_event *e)
+{
+    int base = GS_KEY_BASE(key), n = combo_n;
+    switch (base) {
+    case GS_KEY_UP:        if (pop_pick > 0) pop_pick--; tbx_invalidate(); return 1;
+    case GS_KEY_DOWN:      if (pop_pick < n - 1) pop_pick++; tbx_invalidate(); return 1;
+    case GS_KEY_PAGE_UP:   pop_pick = 0; tbx_invalidate(); return 1;
+    case GS_KEY_PAGE_DOWN: pop_pick = n - 1; tbx_invalidate(); return 1;
+    case GS_KEY_TAB:
+        pop = NULL;
+        tbx_invalidate();
+        return 0;
+    }
+    if (key == GS_KEY_ESCAPE) {
+        pop = NULL;
+        tbx_invalidate();
+        return 1;
+    }
+    if (key == GS_KEY_RETURN)
+        return combo_pick(c, pop_pick, e);
+    return 0;
+}
+
+static int pop_count(tb_control *c)
+{
+    return c->role == TBC_ROLE_COMBO ? combo_n : dropdown_count(c);
+}
+
 int tbc_dropdown_key(int key, tb_event *e)
 {
     if (!pop)
         return 0;
     tb_control *c = pop;
-    if (c->hidden || c->disabled || (c != &context && tb_front_window() != c->window) || dropdown_count(c) == 0) {
+    if (c->hidden || c->disabled || (c != &context && tb_front_window() != c->window) || pop_count(c) == 0 ||
+        (c->role == TBC_ROLE_COMBO && tbw_focus(c->window) != c)) {
         pop = NULL;
         tbx_invalidate();
         return 0;
     }
+    if (c->role == TBC_ROLE_COMBO)
+        return combo_key(c, key, e);
     int n = dropdown_count(c), base = GS_KEY_BASE(key);
     tbx_invalidate();
     switch (base) {
@@ -480,7 +884,15 @@ void tbc_paint_dropdown_menu(tb_window *w)
     if (!pop || pop->hidden || w != pop->window || (pop != &context && w != tb_front_window()))
         return;
     tb_control *c = pop;
-    int n = dropdown_count(c);
+    bool combo = c->role == TBC_ROLE_COMBO;
+    char typed[128];
+    if (combo) {
+        combo_match(c);                  /* its words may have changed since */
+        field_words(c, typed, sizeof(typed));
+        if (pop_pick >= combo_n)
+            pop_pick = combo_n ? combo_n - 1 : 0;
+    }
+    int n = pop_count(c);
     if (!n)
         return;
     int screen_rows, screen_cols;
@@ -488,7 +900,7 @@ void tbc_paint_dropdown_menu(tb_window *w)
     int widest = 0;
     for (int i = 0; i < n; i++) {
         char name[64];
-        nth_name(c->text, i, name, sizeof(name));
+        nth_name(combo ? c->names : c->text, combo ? combo_map[i] : i, name, sizeof(name));
         int w = text_width(name, NULL);
         widest = w > widest ? w : widest;
     }
@@ -520,12 +932,14 @@ void tbc_paint_dropdown_menu(tb_window *w)
     pop_at_left = left;
     pop_at_rows = rows;
     pop_at_width = width;
+    tbx_match = combo && typed[0] ? typed : NULL;
     for (int r = 0; r < rows; r++) {
         int i = pop_top + r;
         char name[64];
-        nth_name(c->text, i, name, sizeof(name));
-        tbp->dropdown_item(top + r, left, width, name, i == c->value, i == pop_pick);
+        nth_name(combo ? c->names : c->text, combo ? combo_map[i] : i, name, sizeof(name));
+        tbp->dropdown_item(top + r, left, width, name, !combo && i == c->value, i == pop_pick);
     }
+    tbx_match = NULL;
     if (pop_top > 0)
         tbp->more(top, left + width - 1, false, true);
     if (pop_top + rows < n)
@@ -548,6 +962,8 @@ int tbc_dropdown_click(tb_window *w, int row, int col, int x, int y, tb_event *e
         col < pop_at_left || col >= pop_at_left + pop_at_width)
         return 1;                        /* closed */
     int pick = pop_top + (row - pop_at_top);
+    if (c->role == TBC_ROLE_COMBO)
+        return combo_pick(c, pick, e);
     if (pick == c->value || pick >= dropdown_count(c) || (c == &context && !tbc_context_choosable(pick)))
         return 1;
     c->value = pick;
@@ -650,6 +1066,10 @@ static void pick_only(tb_control *l, int row)
 
 int tb_get_value(tb_control *c)
 {
+    if (c && c->kind == TBC_LIST && c->full) {
+        int v = shown_choice(c);
+        return v >= 0 ? v : 0;
+    }
     return c ? c->value : 0;
 }
 
@@ -657,6 +1077,12 @@ void tb_set_value(tb_control *c, int value)
 {
     if (!c)
         return;
+    struct shown sh;
+    if (begin_full(c, &sh)) {
+        tb_set_value(c, value);
+        end_full(c, &sh);
+        return;
+    }
     if (c->kind == TBC_LIST) {
         c->last_click = 0;
         if (value >= c->count) value = c->count - 1;
@@ -689,6 +1115,8 @@ void tb_set_text(tb_control *c, const char *text)
         return;
     if (c->kind == TBC_TEXT) {              /* a text field, or any text area */
         tb_text_set(c->te, text, strlen(text));
+        if (c->role == TBC_ROLE_SEARCH)
+            tbc_text_changed(c);
         return;
     }
     if (c->text && strcmp(c->text, text) == 0)
@@ -835,6 +1263,12 @@ void tb_list_set_count(tb_control *l, int n)
 {
     if (!l || l->kind != TBC_LIST || n < 0)
         return;
+    struct shown sh;
+    if (begin_full(l, &sh)) {
+        tb_list_set_count(l, n);
+        end_full(l, &sh);
+        return;
+    }
     l->last_click = 0;
     if (n > l->room) {
         int room = l->room ? l->room : 16;
@@ -866,6 +1300,12 @@ void tb_list_set_row(tb_control *l, int row, const char *cells)
 {
     if (!l || l->kind != TBC_LIST || row < 0)
         return;
+    struct shown sh;
+    if (begin_full(l, &sh)) {
+        tb_list_set_row(l, row, cells);
+        end_full(l, &sh);
+        return;
+    }
     if (row >= l->count)
         tb_list_set_count(l, row + 1);
     if (row >= l->count)
@@ -884,6 +1324,12 @@ void tb_list_set_row(tb_control *l, int row, const char *cells)
 
 void tb_list_set_colour(tb_control *l, int row, int column, int colour)
 {
+    struct shown sh;
+    if (begin_full(l, &sh)) {
+        tb_list_set_colour(l, row, column, colour);
+        end_full(l, &sh);
+        return;
+    }
     if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count || column < 0 || column >= 8)
         return;
     if (l->items[row].colour[column] != colour) {
@@ -922,6 +1368,12 @@ void tb_list_pick_several(tb_control *l, bool on)
 
 bool tb_list_picked(tb_control *l, int row)
 {
+    if (l && l->kind == TBC_LIST && l->full) {
+        if (row < 0 || row >= l->full_count)
+            return false;
+        write_back(l);
+        return l->several ? l->full[row].picked : shown_choice(l) == row;
+    }
     if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count)
         return false;
     return l->several ? l->items[row].picked : row == l->value;
@@ -929,6 +1381,12 @@ bool tb_list_picked(tb_control *l, int row)
 
 void tb_list_pick(tb_control *l, int row, bool on)
 {
+    struct shown sh;
+    if (begin_full(l, &sh)) {
+        tb_list_pick(l, row, on);
+        end_full(l, &sh);
+        return;
+    }
     if (!l || l->kind != TBC_LIST || !l->several || row < 0 || row >= l->count ||
         l->items[row].picked == on)
         return;
@@ -939,9 +1397,59 @@ void tb_list_pick(tb_control *l, int row, bool on)
 int tb_list_picked_count(tb_control *l)
 {
     int n = 0;
+    if (l && l->kind == TBC_LIST && l->full) {
+        write_back(l);
+        for (int i = 0; i < l->full_count; i++)
+            n += l->several ? l->full[i].picked : shown_choice(l) == i;
+        return n;
+    }
     for (int i = 0; l && l->kind == TBC_LIST && i < l->count; i++)
         n += tb_list_picked(l, i);
     return n;
+}
+
+/* ---- Rows as shown (tb_private.h): for the Toolbox's own clicks, keys
+ * and painting, which see a narrowed list's shown rows. ---- */
+
+bool tbc_row_picked(tb_control *l, int row)
+{
+    if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count)
+        return false;
+    return l->several ? l->items[row].picked : row == l->value;
+}
+
+void tbc_row_pick(tb_control *l, int row, bool on)
+{
+    if (!l || l->kind != TBC_LIST || !l->several || row < 0 || row >= l->count ||
+        l->items[row].picked == on)
+        return;
+    l->items[row].picked = on;
+    tbx_invalidate();
+}
+
+int tbc_rows_picked(tb_control *l)
+{
+    int n = 0;
+    for (int i = 0; l && l->kind == TBC_LIST && i < l->count; i++)
+        n += tbc_row_picked(l, i);
+    return n;
+}
+
+void tbc_row_choose(tb_control *l, int row)
+{
+    if (!l || l->kind != TBC_LIST) {
+        tb_set_value(l, row);
+        return;
+    }
+    l->last_click = 0;
+    if (row >= l->count) row = l->count - 1;
+    if (row < 0) row = 0;
+    if (l->several)
+        pick_only(l, row);
+    if (l->value != row) {
+        l->value = row;
+        tbx_invalidate();
+    }
 }
 
 void tb_list_drags(tb_control *l, bool on)
@@ -1093,7 +1601,7 @@ int tbc_free_row_at(tb_control *l, int x, int y)
 {
     for (int pass = 0; pass < 2; pass++)
         for (int n = l->count - 1; n >= 0; n--) {
-            if (tb_list_picked(l, n) != (pass == 0))
+            if (tbc_row_picked(l, n) != (pass == 0))
                 continue;
             int tx, ty;
             tbc_tile_at(l, n, &tx, &ty);
@@ -1133,7 +1641,7 @@ int tbc_free_step(tb_control *l, int from, int base)
 void tbc_free_move_picked(tb_control *l, int dx, int dy)
 {
     for (int n = 0; n < l->count; n++)
-        if (tb_list_picked(l, n)) {
+        if (tbc_row_picked(l, n)) {
             int x, y;
             drawn_place(l, n, &x, &y);
             x += dx;
@@ -1289,6 +1797,12 @@ void tbc_rename_forget(tb_window *w, tb_control *c)
 
 void tb_list_link_badge(tb_control *list, int row, bool on)
 {
+    struct shown sh;
+    if (begin_full(list, &sh)) {
+        tb_list_link_badge(list, row, on);
+        end_full(list, &sh);
+        return;
+    }
     if (list && list->kind == TBC_LIST && row >= 0 && row < list->count &&
         list->items[row].link_badge != on) {
         list->items[row].link_badge = on;
@@ -1298,6 +1812,12 @@ void tb_list_link_badge(tb_control *list, int row, bool on)
 
 void tb_list_set_icon(tb_control *l, int row, const struct ink_picture *icon)
 {
+    struct shown sh;
+    if (begin_full(l, &sh)) {
+        tb_list_set_icon(l, row, icon);
+        end_full(l, &sh);
+        return;
+    }
     if (!l || l->kind != TBC_LIST || row < 0 || row >= l->count)
         return;
     if (l->items[row].icon != icon) {
@@ -1674,7 +2194,7 @@ static void paint_grid(tb_control *list, int row, int col, int tiles)
             char name[256];
             cell_text(item->text, 0, name, sizeof(name));
             int look = list->disabled ? TBP_ROW_GREY : TBP_ROW_PLAIN;
-            if (tb_list_picked(list, n))
+            if (tbc_row_picked(list, n))
                 look = list->disabled ? TBP_ROW_GREY_CHOSEN :
                        keys ? TBP_ROW_CHOSEN : TBP_ROW_CHOSEN_AWAY;
             if (n == list->target && !list->disabled)
@@ -1706,7 +2226,7 @@ static void paint_free(tb_control *list)
     bool keys = has_keys(list);
     for (int pass = 0; pass < 2; pass++)
         for (int n = 0; n < list->count; n++) {
-            bool picked = tb_list_picked(list, n);
+            bool picked = tbc_row_picked(list, n);
             if (picked != (pass == 1))
                 continue;
             const struct list_row *item = &list->items[n];
@@ -1727,6 +2247,8 @@ static void paint_free(tb_control *list)
 
 static void paint_list(tb_control *l, int row, int col, int rows, int cols)
 {
+    search_update(l);                    /* its search box's words may have changed */
+    tbx_match = l->full ? l->matching : NULL;
     int tiles = tbc_grid_columns(l);
     if (tiles > 0 && l->free_places && tbp->grid_item_at) {
         paint_free(l);
@@ -1765,7 +2287,7 @@ static void paint_list(tb_control *l, int row, int col, int rows, int cols)
         int n = l->top + i;
         if (n >= l->count)
             break;
-        bool chosen = tb_list_picked(l, n);
+        bool chosen = tbc_row_picked(l, n);
         if (l->disabled)
             paint_row(l, first + i, col, cols, l->items[n].text, NULL, l->items[n].icon,
                       chosen ? TBP_ROW_GREY_CHOSEN : TBP_ROW_GREY);
@@ -1883,8 +2405,21 @@ static void paint_dropdown(tb_control *c, int row, int col, int cols)
 static void paint_field(tb_control *c, int row, int col, int cols)
 {
     int look = TBP_FIELD | (has_keys(c) ? TBP_KEYS : 0) | (c->disabled ? TBP_AREA_GREYED : 0);
-    tbp->field_ends(row, col, cols, look);
-    tbt_paint(c->te, row, col, 1, cols);
+    int ends_col = col, ends_cols = cols, words = cols;
+    if (c->role == TBC_ROLE_COMBO) {     /* its mark in the last cell */
+        look |= TBP_COMBO;
+        words = cols - 1;
+    } else if (c->role == TBC_ROLE_SEARCH) {   /* the glass in two cells to the left */
+        look |= TBP_SEARCH;
+        ends_col = col - 2;
+        ends_cols = cols + 2;
+        if (c->te && tb_text_length(c->te) > 0) {
+            look |= TBP_CLEAR;
+            words = cols - 1;
+        }
+    }
+    tbp->field_ends(row, ends_col, ends_cols, look);
+    tbt_paint(c->te, row, col, 1, words);
 }
 
 void tbc_paint_at(tb_control *c)
@@ -1924,6 +2459,7 @@ void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
         break;
     case TBC_LIST:
         paint_list(c, row, col, rows, cols);
+        tbx_match = NULL;
         break;
     case TBC_BAR:
         tbp->bar(row, col, cols, c->value, c->colour);

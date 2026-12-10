@@ -19,3 +19,45 @@ export function pauseSong(paused: bool): error;
 export function stopSong(): error;
 // Every sound of the program's playing now stops; its song goes on.
 export function stopSounds(): error;
+
+// Music written in Tinker: a song made of parts, each an instrument and
+// its notes, played as a MIDI file is (one at a time, a new one taking
+// over; pauseSong and stopSong hold and stop it too), or saved as one,
+// so GarageBand or Logic can open it.
+//
+//     let bass: Part = { instrument: 38, notes: [
+//         { at: 0.0, pitch: 36, length: 0.5, loudness: 0.9 },
+//     ] };
+//     try playMusic({ tempo: 120.0, beats: 4.0, loopFrom: 0.0, parts: [bass] }, true);
+//
+// Times are in beats from the song's start. A note's pitch is MIDI's:
+// 60 is middle C, a semitone each, 0 to 127. Its loudness is above 0 and
+// at most 1. It lasts at least 1/960 of a beat and ends by the song's end.
+export type Note = {
+    at: float;
+    pitch: int;
+    length: float;
+    loudness: float;
+};
+// One of General MIDI's 128 instruments, 0 to 127 (38 is synth bass 1,
+// 80 a square lead, 81 a saw lead), or drums: then each note's pitch is
+// a drum, by General MIDI's drum notes (36 a kick, 38 a snare, 42 a
+// closed hi-hat). At most 15 parts that aren't drums.
+export type Part = {
+    instrument: int;
+    notes: Note[];
+};
+export const drums = 128;
+// tempo: beats a minute, as MIDI holds it (about 3.6 to 60 million).
+// beats: how long it lasts, above 0. With
+// loop it goes round from loopFrom (0 for the top) to its end, so an
+// intro can play once first.
+export type Song = {
+    tempo: float;
+    beats: float;
+    loopFrom: float;
+    parts: Part[];
+};
+export function playMusic(song: Song, loop: bool): error;
+// Saved as a MIDI file (type MIDI), to play with playSong or open elsewhere.
+export function saveSong(song: Song, file: string): error;

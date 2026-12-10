@@ -22,3 +22,8 @@ export function tan(x: float): float;
 export function atan2(y: float, x: float): float; // the angle of the point (x, y), -pi to pi
 export function log(x: float): float;           // the natural log
 export function exp(x: float): float;
+
+// A number at random, 0 or more and below 1, as JavaScript's
+// Math.random(): floor(random() * 6) + 1 throws a die. Different each
+// time the program runs. Not for secrets.
+export function random(): float;

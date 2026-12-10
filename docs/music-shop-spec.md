@@ -50,6 +50,7 @@ Declared in `userland/include/musicshop.h`, built in libgs (`userland/lib/sound.
 | `gs_sound_quiet()` | Stops everything of this program's: chip, clicks, WAVs and its song |
 | `gs_play_sound(path, &ms)` | Plays a WAV file, and says how long it lasts |
 | `gs_play_song(path, loop)` | Plays a MIDI file, once or round and round (see "Songs") |
+| `gs_play_song_data(file, size, loop)` | The same, from a MIDI file in memory (10 Dec 2026) |
 | `gs_song_pause(held)` | Holds the song where it is, or lets it go on |
 | `gs_song_stop()` | Stops the song |
 
@@ -128,6 +129,15 @@ Tested on Linux, under the address and undefined-behaviour checkers:
 - The real `musicshop.c`, its kernel calls stood in for: a song letter starts it, a hold lets Music Shop sleep, it goes on again, a stop frees everything (no leaks). Mixed peaks about 16,000 of 32,767, nothing clipped.
 
 Not tested: in QEMU (none in this session), and on Paul's Mac.
+
+## Songs made by programs (10 Dec 2026)
+
+*Claude's, for Paul to check.* So a program (a Tinker one first) can write its own music:
+
+- **`gs_midi_write`** (`midi.h`) writes a MIDI file from a list of events, the reader's other half: format 0, the loop as `loopStart` and `loopEnd` markers. With no room given it only says how big the file will be.
+- **`gs_play_song_data`** plays a MIDI file held in memory. It goes through a share, as a file's does, so Music Shop reads and checks it the same way. Nothing new in Music Shop.
+- Tested on Linux, under the address and undefined-behaviour checkers: 20,000 random event lists written and read back, every event, tick and loop the same; bad lists refused.
+- Tested in QEMU: Tinker's theme played, recorded through QEMU's WAV output; saved as a MIDI file and checked with Python's mido.
 
 ## Files
 

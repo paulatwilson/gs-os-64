@@ -819,6 +819,14 @@ int tbw_key(int key, tb_event *e)
     if (used)
         return used;
 
+    tb_control *sf = tbw_focus(w);
+    if (key == GS_KEY_ESCAPE && tbc_search_clear(sf)) {   /* Esc empties a search box before it closes anything */
+        e->kind = TB_EVENT_TEXT;
+        e->window = w;
+        e->control = sf;
+        e->text = sf->te;
+        return 2;
+    }
     if (key == GS_KEY_ESCAPE && (w->flags & TB_WINDOW_FLOATING) && (w->flags & TB_WINDOW_CLOSE)) {
         e->kind = TB_EVENT_CLOSE;
         e->window = w;
@@ -831,8 +839,18 @@ int tbw_key(int key, tb_event *e)
         return next_control(w, f, 1);    /* Tab types here, so Shift-Tab moves on */
     if (f && f->kind == TBC_TEXT) {
         int used = tbt_key(f->te, key, e);
+        if (used == 2 && f->role)
+            tbc_text_changed(f);         /* a combo box's list or a search box's list narrows */
         if (used)
             return used;
+        if (f->role == TBC_ROLE_COMBO && base == GS_KEY_DOWN)
+            return tbc_combo_open(f);
+        /* In a search box the arrows and Return work its list, so a row can
+           be found and opened without leaving the words. */
+        if (f->role == TBC_ROLE_SEARCH && f->buddy && !f->buddy->hidden && !f->buddy->disabled &&
+            (base == GS_KEY_UP || base == GS_KEY_DOWN || base == GS_KEY_PAGE_UP ||
+             base == GS_KEY_PAGE_DOWN || key == GS_KEY_RETURN))
+            f = f->buddy;
     }
     if (f && f->kind == TBC_BUTTON && (key == ' ' || key == GS_KEY_RETURN))
         return press(f, e);
@@ -907,7 +925,7 @@ int tbw_key(int key, tb_event *e)
             int from = f->anchor >= 0 && f->anchor < f->count ? f->anchor : f->value;
             int lo = from < to ? from : to, hi = from < to ? to : from;
             for (int i = 0; i < f->count; i++)
-                tb_list_pick(f, i, i >= lo && i <= hi);
+                tbc_row_pick(f, i, i >= lo && i <= hi);
             f->anchor = from;
             if (to == f->value)
                 return 1;
@@ -922,7 +940,7 @@ int tbw_key(int key, tb_event *e)
         }
         if (to != -100) {
             int was = f->value;
-            tb_set_value(f, to);
+            tbc_row_choose(f, to);
             if (f->value == was)
                 return 1;
             e->kind = TB_EVENT_SELECT;   /* the highlight moved */
@@ -1221,7 +1239,7 @@ int tbw_let_go(tb_event *e)
     hold.armed = hold.collapse = false;
     if (!collapse)
         return 0;
-    tb_set_value(l, hold.row);
+    tbc_row_choose(l, hold.row);
     e->kind = TB_EVENT_SELECT;
     e->control = l;
     e->window = l->window;
@@ -1261,11 +1279,11 @@ static void pick_with_keys(tb_control *c, int row)
         bool keep = TBX_COMMAND_MODS(hold.mods);  /* both: add the range */
         for (int i = 0; i < c->count; i++)
             if (i >= lo && i <= hi)
-                tb_list_pick(c, i, true);
+                tbc_row_pick(c, i, true);
             else if (!keep)
-                tb_list_pick(c, i, false);
+                tbc_row_pick(c, i, false);
     } else {
-        tb_list_pick(c, row, !c->items[row].picked);
+        tbc_row_pick(c, row, !c->items[row].picked);
         c->anchor = row;
     }
     c->value = row;
@@ -1360,7 +1378,7 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
         if (focus_only) {
             /* The click that brought its window forward picks nothing, but
              * rows already picked can be dragged from it. */
-            hold.armed = c->drags && tb_list_picked(c, row);
+            hold.armed = c->drags && tbc_row_picked(c, row);
             if (!c->double_click)
                 return 1;
         }
@@ -1372,7 +1390,7 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
         }
         /* A press on one of several picked keeps them all until it's let go. */
         bool keep = c->several && !focus_only && c->items[row].picked &&
-                    tb_list_picked_count(c) > 1;
+                    tbc_rows_picked(c) > 1;
         hold.collapse = keep;
         if (!focus_only)
             hold.armed = c->drags;
@@ -1386,7 +1404,7 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
                     c->value = c->anchor = row;  /* opens them all: they stay picked */
                     hold.collapse = false;
                 } else {
-                    tb_set_value(c, row);
+                    tbc_row_choose(c, row);
                 }
                 e->kind = TB_EVENT_CONTROL;
                 return 2;
@@ -1394,7 +1412,7 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
             if (keep)
                 c->value = c->anchor = row;
             else if (!focus_only)
-                tb_set_value(c, row);
+                tbc_row_choose(c, row);
             c->last_click = click_sequence;
             c->click_time = now;
             c->click_row = row;
@@ -1406,7 +1424,7 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
         } else if (keep) {
             c->value = c->anchor = row;
         } else {
-            tb_set_value(c, row);
+            tbc_row_choose(c, row);
         }
         e->kind = TB_EVENT_SELECT;
         return 2;
@@ -1414,6 +1432,16 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
     case TBC_TEXT:
         if (tbc_takes_keys(c))
             c->window->focus = c;            /* not tb_focus: a field's would pick all of it */
+        if (c->role && tbc_field_click(c, dc)) {   /* a combo box's mark, a search box's clear button */
+            tbx_invalidate();
+            if (c->role != TBC_ROLE_SEARCH)
+                return 1;
+            e->kind = TB_EVENT_TEXT;         /* emptied */
+            e->window = c->window;
+            e->control = c;
+            e->text = c->te;
+            return 2;
+        }
         tbt_click(c->te, dr, dc, hold.mods, right_half(c, hold.x));
         hold.text = c;                       /* dragging from here selects */
         return 1;
@@ -1668,7 +1696,7 @@ static int drag_x, drag_y;                   /* where its press was, in the surf
  * (or over one of themselves): they'd be put there. */
 static bool placing(tb_control *c, int item)
 {
-    return c && c == drag_from && tbc_free_places(c) && (item < 0 || tb_list_picked(c, item));
+    return c && c == drag_from && tbc_free_places(c) && (item < 0 || tbc_row_picked(c, item));
 }
 
 int tbw_drag_over(tb_window *w, int row, int col, int x, int y, int mods, tb_event *e)

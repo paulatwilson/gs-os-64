@@ -60,11 +60,24 @@ Four small parts. No big model.
 
 Found by looking at `tinker/lib` (10 Dec 2026):
 
-- **Random numbers.** Needed for variety. None yet.
+- **Random numbers.** Added: `random()` in Maths (tinker-spec, step 14).
 - **The clock and date.** Needed for his day, and for "you were gone a long time". None yet.
 - Saving is there: `readFile` and `writeFile`.
 
 Both are small additions to Tinker, to be done properly in its libraries, not worked round in the game.
+
+## The title screen (10 Dec 2026)
+
+`tinker/games/code-person/Title.tnkr`, with its music in `Theme.tnkl`. Test: `tools/tests/title-test.sh`, then `tinker Title` and `open Title`.
+
+- **What's on it:** him floating over a neon grid that moves towards you, data streams of 0s and 1s falling behind, the title in glowing neon letters with a light sweeping across, and "PRESS A KEY" breathing. He rises into place as it opens.
+- **He's alive:** his parts bob a little out of step, so they glide. His hands drift, his head tilts, his core light pulses, his antenna twinkles, and he looks about and blinks at random (sometimes twice).
+- **A key:** he hops and waves, and it says "HELLO!". The game itself isn't there yet.
+- **Drawn as the plan says:** each part a Foundry sprite, drawn once from the design's SVG with Ink paths, glow blurred. GPU when there is one, Ink when not.
+- **The title's font:** Ada.64, as neon tubes. The boards use Space Grotesk (a web font). Kare.64 is closer, but only Ada.64, Ada.64 Mono and Woz.40 are on the disk. *Claude's, for Paul to check.*
+- **The music** (*Claude's tune, for Paul to change*): A minor, 118 beats a minute. Eight bars of intro that build (arpeggio, then kick, bass, pad, snare and hats), then sixteen that loop: a square-wave lead over Am F C G, then higher over Dm Am F G Dm Am E E, with bells doubling it. Kick on every beat, snare and clap on two and four, falling toms to end each eight. Levels checked against the other games' themes: as loud, never more than 16 voices at once.
+- Where the game's Tinker files live: `tinker/games/code-person/`. *Claude's, for Paul to check.*
+- Tested in QEMU (2D, no GPU): seen and heard as above. *Not tested:* on the GPU, on the Mac, its speed.
 
 ## Steps
 
@@ -85,4 +98,4 @@ Each step ends with a test script (`tools/tests/*.sh`) that shows its progress o
 
 - Whether the designs look in Tinker as they do on the canvas. The canvas is drawn by a web browser.
 - The speed of glow and many sprites inside GS/OS.
-- Who writes the music, and in what form (Music Shop plays MIDI songs and WAV sounds).
+- The music: written in Tinker (Paul, 10 Dec 2026), Claude's first tune for Paul to change.

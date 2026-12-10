@@ -1,0 +1,23 @@
+// Programs: starting another program and following it, as Tinker
+// Workshop runs what you build. A Tinkle file in /Libraries:
+//
+//     import { startProgram, readOutput, hasEnded } from "Programs";
+//
+// Each function is made in C (tinker/runtime/programs.c).
+//
+// startProgram starts the program on the desktop, handed args, and gives
+// back its number. A name with no / is looked for in System/Commands,
+// then in Home/Apps, so "tinker" is the Tinker command and "Counter" the
+// app it built. What the program prints is kept for this program alone
+// to read (up to 16 KB not yet read; past that the oldest goes).
+export function startProgram(name: string, args: string[]): int, error;
+// What it printed since the last call, or "" if nothing new. Never waits:
+// call it from a timer (Toolbox's onTimer).
+export function readOutput(program: int): string;
+// True once it has ended and readOutput has given everything it printed:
+// readOutput finds that out, so call it first.
+export function hasEnded(program: int): bool;
+// How it ended: 0 for all right. Only after hasEnded is true.
+export function endCode(program: int): int;
+// Ask it to stop. An error if it can't be (it had already ended).
+export function stopProgram(program: int): error;

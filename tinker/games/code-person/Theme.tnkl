@@ -1,0 +1,185 @@
+// Little Code Person: the title theme, written in Tinker (working title).
+// Machine rhythms, a sequenced bass, a bright square lead and a warm pad,
+// in A minor at 118 beats a minute: eight bars of intro that build, then
+// sixteen that loop for ever (Claude's tune, for Paul to change).
+//
+//     import { theme } from "Theme";
+//     try playMusic(theme(), true);
+//
+// Pitches are MIDI's: 60 is middle C, a semitone each. Times in beats.
+
+import { Note, Part, Song, drums } from "MusicShop";
+
+// General MIDI's instruments and drums used here.
+const synthBass = 38;
+const squareLead = 80;
+const sawLead = 81;
+const warmPad = 89;
+const celesta = 8;
+const kick = 36;
+const snare = 38;
+const clap = 39;
+const closedHat = 42;
+const openHat = 46;
+const lowTom = 41;
+const midTom = 45;
+const highTom = 48;
+
+const introBars = 8;
+const loopBars = 16;
+
+// Each bar's chord, three notes from the bottom, round the loop: the
+// first eight Am F C G twice, then Dm Am F G Dm Am E E.
+const loopChords = [
+    [57, 60, 64], [53, 57, 60], [55, 60, 64], [55, 59, 62],
+    [57, 60, 64], [53, 57, 60], [55, 60, 64], [55, 59, 62],
+    [50, 53, 57], [52, 57, 60], [53, 57, 60], [55, 59, 62],
+    [50, 53, 57], [52, 57, 60], [52, 56, 59], [52, 56, 59],
+];
+// Each bar's bass note, the chord's root low down.
+const loopRoots = [45, 41, 48, 43, 45, 41, 48, 43, 38, 45, 41, 43, 38, 45, 40, 40];
+
+// The lead, a bar at a time: [beat, pitch, beats] for each note.
+const tune: float[][][] = [
+    [[0, 76, 1.5], [1.5, 74, 0.5], [2, 72, 1], [3, 71, 0.5], [3.5, 72, 0.5]],
+    [[0, 69, 2], [2, 72, 1], [3, 77, 1]],
+    [[0, 76, 1.5], [1.5, 79, 0.5], [2, 76, 1], [3, 72, 1]],
+    [[0, 74, 3], [3, 71, 0.5], [3.5, 74, 0.5]],
+    [[0, 76, 1.5], [1.5, 74, 0.5], [2, 72, 1], [3, 71, 0.5], [3.5, 72, 0.5]],
+    [[0, 69, 2], [2, 72, 1], [3, 77, 1]],
+    [[0, 76, 1.5], [1.5, 79, 0.5], [2, 76, 1], [3, 72, 1]],
+    [[0, 74, 1], [1, 76, 1], [2, 79, 2]],
+    [[0, 81, 1], [1, 77, 0.5], [1.5, 81, 0.5], [2, 84, 2]],
+    [[0, 81, 1.5], [1.5, 79, 0.5], [2, 76, 2]],
+    [[0, 77, 1], [1, 76, 1], [2, 77, 1], [3, 81, 1]],
+    [[0, 79, 3], [3, 74, 1]],
+    [[0, 77, 1], [1, 81, 1], [2, 86, 2]],
+    [[0, 84, 1.5], [1.5, 83, 0.5], [2, 81, 2]],
+    [[0, 80, 2], [2, 83, 1], [3, 88, 1]],
+    [[0, 76, 2], [2, 80, 1], [3, 83, 1]],
+];
+
+function note(at: float, pitch: int, length: float, loudness: float): Note {
+    return { at: at, pitch: pitch, length: length, loudness: loudness };
+}
+
+// The chord and root of any bar of the song: the intro plays the loop's
+// first eight bars' chords.
+function chordOf(bar: int): int[] {
+    return loopChords[bar < introBars ? bar : bar - introBars];
+}
+function rootOf(bar: int): int {
+    return loopRoots[bar < introBars ? bar : bar - introBars];
+}
+
+// The sequenced bass: eighths, root and octave, the off-beats softer.
+function bassBar(bar: int): Note[] {
+    const pattern = [0, 0, 12, 0, 0, 12, 0, 12];
+    let notes: Note[] = [];
+    for (let i = 0; i < 8; i++) {
+        let loud = i % 2 == 0 ? 0.95 : 0.7;
+        notes = [...notes, note(bar * 4 + i * 0.5, rootOf(bar) + pattern[i], 0.4, loud)];
+    }
+    return notes;
+}
+
+// The arpeggio: sixteenths up and down the chord, an octave up, quiet;
+// in the intro's first four bars it grows from nothing.
+function arpBar(bar: int): Note[] {
+    const steps = [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3, 1, 2];
+    let chord = chordOf(bar);
+    let up = [chord[0] + 12, chord[1] + 12, chord[2] + 12, chord[0] + 24];
+    let loud = bar < 4 ? 0.2 + bar * 0.08 : 0.5;
+    let notes: Note[] = [];
+    for (let i = 0; i < 16; i++) {
+        notes = [...notes, note(bar * 4 + i * 0.25, up[steps[i]], 0.2, i % 4 == 0 ? loud + 0.1 : loud)];
+    }
+    return notes;
+}
+
+// The pad: the chord held for the bar.
+function padBar(bar: int): Note[] {
+    let chord = chordOf(bar);
+    return chord.map((p) => {
+        return note(bar * 4, p + 12, 3.9, 0.42);
+    });
+}
+
+// The lead (and the bells over the second half of the loop).
+function leadBar(bar: int, loudness: float, octave: int): Note[] {
+    return tune[bar - introBars].map((n) => {
+        return note(bar * 4 + n[0], int(n[1]) + octave, n[2] - 0.05, loudness);
+    });
+}
+
+// The drums: a kick on every beat, snare and clap on two and four, hats
+// on the off-beats (sixteenths in the second half), an open hat every
+// other bar, and a fill of falling toms to end each eight.
+function drumBar(bar: int): Note[] {
+    let at = bar * 4.0;
+    let notes: Note[] = [];
+    let loopBar = bar - introBars;
+    for (let beat = 0; beat < 4; beat++) {
+        let fill = (bar % 8 == 7) && beat == 3 && bar >= introBars;
+        if (!fill) {
+            notes = [...notes, note(at + beat, kick, 0.25, beat == 0 ? 1.0 : 0.85)];
+        }
+        if (bar >= 4 && (beat == 1 || beat == 3) && !fill) {
+            notes = [...notes, note(at + beat, snare, 0.25, 0.8), note(at + beat, clap, 0.25, 0.6)];
+        }
+        if (bar >= 4 && !fill) {
+            notes = [...notes, note(at + beat + 0.5, closedHat, 0.1, 0.55)];
+            if (loopBar >= 8) {
+                notes = [...notes, note(at + beat + 0.25, closedHat, 0.1, 0.3),
+                                   note(at + beat + 0.75, closedHat, 0.1, 0.3)];
+            }
+        }
+        if (fill) {
+            const toms = [highTom, highTom, midTom, lowTom];
+            for (let i = 0; i < 4; i++) {
+                notes = [...notes, note(at + beat + i * 0.25, toms[i], 0.2, 0.75 + i * 0.05)];
+            }
+        }
+    }
+    if (bar >= introBars && bar % 2 == 1) {
+        notes = [...notes, note(at + 3.5, openHat, 0.4, 0.5)];
+    }
+    return notes;
+}
+
+// The whole song.
+export function theme(): Song {
+    let bass: Note[] = [];
+    let arp: Note[] = [];
+    let pad: Note[] = [];
+    let lead: Note[] = [];
+    let bells: Note[] = [];
+    let beat: Note[] = [];
+    for (let bar = 0; bar < introBars + loopBars; bar++) {
+        beat = [...beat, ...drumBar(bar)];
+        arp = [...arp, ...arpBar(bar)];
+        if (bar >= 4) {
+            bass = [...bass, ...bassBar(bar)];
+            pad = [...pad, ...padBar(bar)];
+        }
+        if (bar >= introBars) {
+            lead = [...lead, ...leadBar(bar, 0.85, 0)];
+        }
+        if (bar >= introBars + 8) {
+            bells = [...bells, ...leadBar(bar, 0.35, 12)];
+        }
+    }
+    return {
+        tempo: 118,
+        beats: (introBars + loopBars) * 4,
+        loopFrom: introBars * 4,
+        parts: [
+            { instrument: drums, notes: beat },
+            { instrument: synthBass, notes: bass },
+            { instrument: sawLead, notes: arp },
+            { instrument: warmPad, notes: pad },
+            { instrument: squareLead, notes: lead },
+            { instrument: celesta, notes: bells },
+        ],
+    };
+}

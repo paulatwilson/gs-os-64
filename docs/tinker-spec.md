@@ -767,6 +767,26 @@ try draw3d(canvas, 0, 0, width, height, camera, light, [lamp], (scene) => {
 
 **Tidying up (10 Dec 2026).** The leak loops in `sprites.tnkr`, `glow.tnkr`, `gpu.tnkr` and `layers.tnkr` ran all at once and froze the window. Now each does a batch a frame (500 sprites, 1,000 blurs, 1,000 painters, 200 layers) and counts on screen up to 300,000, as `scene3d.tnkr` does. Each has a script: `tools/tests/sprites-test.sh`, `glow-test.sh`, `gpu-test.sh` (GPU on), `layers-test.sh`, `3d-test.sh`, each with `leak`. They share `tools/tests/tinker-test.sh`: a test names its program, its C file and the exact lines the leak takes out, which must be there once (*Claude's, for Paul to check*). Checked: all four still pass Tinker's checker on the Mac. Paul ran all four on the Mac (10 Dec 2026): they look good.
 
+**Step 14, music, random numbers and keys (10 Dec 2026).** For Little Code Person's title screen. Paul: the music written in Tinker too. Every choice here is *Claude's, for Paul to check*.
+
+```
+import { Note, Song, drums, playMusic, saveSong } from "MusicShop";
+let song: Song = { tempo: 118, beats: 16, loopFrom: 0, parts: [
+    { instrument: 38, notes: [{ at: 0, pitch: 45, length: 0.4, loudness: 0.9 }] },
+] };
+try playMusic(song, true);
+```
+
+- **A song is records:** `Song` (tempo, beats, loopFrom, parts), `Part` (a General MIDI instrument, or `drums`) and `Note` (at, pitch, length, loudness). Times in beats. Pitches are MIDI's (60 is middle C).
+- **Why a MIDI file underneath:** the runtime turns the song into a MIDI file in memory (`gs_midi_write`) and hands it to Music Shop (`gs_play_song_data`). Music Shop already plays MIDI to the millisecond, so there's one kind of song, and `saveSong` writes a real `.mid` (type MIDI) that GarageBand opens. Not chosen: a new kind of letter with notes (a second song format to check), or notes sent each frame (timed by the frame rate).
+- **What's left out:** pitch bends, controllers and tempo changes. A MIDI file played with `playSong` still has them all, so nothing C can do is lost.
+- **A song MIDI can't hold stops** (`TK_STOP_NOT_A_SONG`): a tempo out of MIDI's range, a note outside 0 to 127, past the song's end or shorter than 1/960 of a beat, more than 15 parts that aren't drums. Too many notes for Music Shop (65,536 events) is an error, not a stop.
+- **`random(): float`** in Maths, as JavaScript's `Math.random()`: 0 or more, below 1. xoshiro256**, seeded once from GS/OS's random numbers, so it's quick enough for thousands a frame.
+- **`onKeyDown(window, (key, shift, ctrl, alt) => error)`** in Toolbox: the key as JavaScript's `KeyboardEvent.key` names it ("a", "A", "Enter", "ArrowUp"...). Characters past ASCII are gathered from their UTF-8 bytes. Ctrl-H, Ctrl-I and Ctrl-M arrive as Backspace, Tab and Enter, as in a terminal. A key a control uses (Return on a button) doesn't come.
+- **Not added yet: the clock and date.** The title screen doesn't need them (`onFrame` gives the time). They come with the game's step 1.
+- Tested: `music.tnkr` in QEMU on the desktop (`tools/tests/title-test.sh` on the Mac): the song played; 600,000 random numbers in ten even buckets, none outside 0 to 1; keys shown as named (a, B, ArrowUp). The theme saved from Tinker read by Python's mido: 96 beats, 48.8 s, `loopStart` at beat 32.
+- *Not tested:* `onKeyDown` in text; the leak loop on the Mac.
+
 ## Still to ask Paul
 
 

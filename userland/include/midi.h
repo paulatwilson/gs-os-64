@@ -47,4 +47,17 @@ struct gs_midi {
  * GS_ERR_TOO_BIG (more than `room`, or GS_MIDI_MAX_EVENTS, events). */
 int gs_midi_parse(const u8 *file, u64 size, struct gs_midi *m);
 
+/* A MIDI file made from `m`, the other way round: format 0 (one track),
+ * timed in m->ticks_per_quarter (1 to 32,767), so a program can make a
+ * song in memory to play (gs_play_song_data) or save. Its events, in
+ * time order, are the ones gs_midi_parse gives back; the track ends at
+ * m->end. A loop is marked "loopStart" at m->loop_start (when it isn't
+ * 0) and "loopEnd" at m->loop_end (when it isn't m->end). With `out`
+ * NULL, only *size is worked out, to know how much room to give.
+ * GS_OK; GS_ERR_BAD_CALL for anything gs_midi_parse wouldn't give back
+ * (out of order, past m->end, a loop not 0 <= start < end <= m->end);
+ * GS_ERR_TOO_BIG past `room`, GS_MIDI_MAX_EVENTS or GS_MIDI_MAX_FILE, or
+ * m->end past 0x0FFFFFFF ticks. */
+int gs_midi_write(const struct gs_midi *m, u8 *out, u64 room, u64 *size);
+
 #endif

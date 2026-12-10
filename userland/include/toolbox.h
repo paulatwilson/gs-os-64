@@ -645,6 +645,33 @@ tb_control *tb_new_dropdown(tb_window *w, int row, int column, int columns, cons
 void tb_context_menu(const tb_event *click, const char *names);
 void tb_dropdown_name(tb_control *c, char *out, usize max);
 
+/* A combo box (Paul, 10 Dec 2026): a text field with the drop-down mark
+ * in its right end and a list of names ("Keycap|Keys|Phosphor"). Typing
+ * opens the list narrowed to the names holding what's typed, case
+ * ignored, those letters lit; Down or a click on the mark opens it with
+ * every name (as narrowed). Up and Down move in it, Return or a click
+ * picks a name, which becomes the field's words (TB_EVENT_CONTROL,
+ * `item` = the name's place in the names); Esc or Tab shuts it. Anything
+ * at all can still be typed: tb_get_text reads it, and each change gives
+ * TB_EVENT_TEXT, as a field. tb_combo_names changes the names. */
+tb_control *tb_new_combo(tb_window *w, int row, int column, int columns, const char *names);
+void tb_combo_names(tb_control *c, const char *names);
+
+/* A search box over a list (Paul, 10 Dec 2026): a text field with a
+ * magnifying glass in its left end. As words are typed the list shows
+ * only the rows holding them (in any column, case ignored), those letters
+ * lit; a clear button in its right end, or Esc, empties it and every row
+ * comes back. Up, Down, Page Up, Page Down and Return in the box work
+ * the list, so a row can be found and opened without leaving the words.
+ *
+ * Row numbers don't change while it's narrowed: tb_get_value, events'
+ * `item`, tb_list_picked and the tb_list_set_ calls all count every row,
+ * shown or not, so a program needn't know. (Drag and drop's rows and
+ * free places aren't counted this way yet: use it on plain lists.) Each
+ * change of words gives TB_EVENT_TEXT. One search box to a list; NULL if
+ * `list` isn't a list or already has one. */
+tb_control *tb_new_search(tb_window *w, int row, int column, int columns, tb_control *list);
+
 int  tb_get_value(tb_control *c);              /* list: the row; tabs: the tab; bar: percent;
                                                   check box: 0 or 1; radio set, drop-down: the choice */
 void tb_set_value(tb_control *c, int value);
@@ -903,6 +930,8 @@ bool tb_save_file_typed(const char *prompt, const char *suggested, const char *n
                                       become spaces; Return, Tab, Up and Down pass on */
 #define TB_TEXT_HIDDEN      128    /* a password: shown as dots, and never cut or
                                       copied to the Scrap */
+#define TB_TEXT_CODE        256    /* Tinker code, coloured: keywords, calls, text,
+                                      numbers and comments (Tinker Workshop, GS/Edit) */
 
 /* `rows` or `columns` of 0 take the rest of the window, following its
  * size. The area starts empty. */
