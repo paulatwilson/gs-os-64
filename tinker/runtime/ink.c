@@ -26,6 +26,16 @@ static ink_canvas *drawing(const struct tk_handle *canvas)
     return c->ink;
 }
 
+/* Ink draws as much as it can when memory runs out, and marks the
+ * canvas; Tinker stops, as it does wherever memory runs out. Checked
+ * after every drawing call. */
+static void drawn(const struct tk_handle *canvas)
+{
+    const struct tk_canvas *c = canvas->c;
+    if (c->ink->out_of_memory)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+}
+
 static ink_colour colour_of(i64 rgb)
 {
     if (rgb < 0 || rgb > 0xffffffff)
@@ -36,11 +46,13 @@ static ink_colour colour_of(i64 rgb)
 void tinker_fill(struct tk_handle *c, i64 colour)
 {
     ink_fill(drawing(c), colour_of(colour));
+    drawn(c);
 }
 
 void tinker_rect(struct tk_handle *c, double x, double y, double width, double height, i64 colour)
 {
     ink_rect(drawing(c), (float)x, (float)y, (float)width, (float)height, colour_of(colour));
+    drawn(c);
 }
 
 void tinker_roundRect(struct tk_handle *c, double x, double y, double width, double height, double radius,
@@ -48,11 +60,13 @@ void tinker_roundRect(struct tk_handle *c, double x, double y, double width, dou
 {
     ink_round_rect(drawing(c), (float)x, (float)y, (float)width, (float)height, (float)radius,
                    colour_of(colour));
+    drawn(c);
 }
 
 void tinker_circle(struct tk_handle *c, double x, double y, double radius, i64 colour)
 {
     ink_circle(drawing(c), (float)x, (float)y, (float)radius, colour_of(colour));
+    drawn(c);
 }
 
 /* ---- Fonts ---- */
@@ -101,7 +115,9 @@ double tinker_text(struct tk_handle *c, double x, double y, struct tk_string *wo
 {
     ink_canvas *ink = drawing(c);
     ink_colour ink_c = colour_of(colour);
-    return ink_text(ink, font_named(font), (float)size, (float)x, (float)y, words->bytes, ink_c);
+    double width = ink_text(ink, font_named(font), (float)size, (float)x, (float)y, words->bytes, ink_c);
+    drawn(c);
+    return width;
 }
 
 double tinker_textWidth(struct tk_string *words, struct tk_string *font, double size)
@@ -139,6 +155,7 @@ void tinker_drawPicture(struct tk_handle *c, struct tk_handle *picture, double x
                         double height, double opacity)
 {
     ink_draw_picture(drawing(c), picture->c, (float)x, (float)y, (float)width, (float)height, (float)opacity);
+    drawn(c);
 }
 
 /* Its own size, in its own units (the SVG's viewBox). */
@@ -235,6 +252,7 @@ void tinker_addCircle(struct tk_handle *path, double cx, double cy, double radiu
 void tinker_fillPath(struct tk_handle *c, struct tk_handle *path, i64 colour)
 {
     ink_fill_path(drawing(c), path->c, colour_of(colour));
+    drawn(c);
 }
 
 /* The outlines of `line` drawn with a pen `width` wide, added to `out`

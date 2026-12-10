@@ -41,6 +41,7 @@ void ink_canvas_init(ink_canvas *c, u32 *pixels, int width, int height, int stri
     c->zoom = 1.0f;
     c->changed_x0 = c->changed_y0 = c->changed_x1 = c->changed_y1 = 0;
     c->engine = NULL;
+    c->out_of_memory = false;
 }
 
 float ink_width(const ink_canvas *c)  { return (float)c->width / ink_dots(c); }
@@ -805,6 +806,7 @@ static void engine_fill(ink_canvas *c, const ink_path *shape, const ink_path *cu
     if (!a || !out) {
         free(a);
         free(out);
+        c->out_of_memory = true;
         return;
     }
     u8 *cover8 = out;
@@ -856,7 +858,16 @@ static void engine_fill(ink_canvas *c, const ink_path *shape, const ink_path *cu
 static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, const ink_path *const *within, int n,
                  ink_colour colour, const struct shading *paint)
 {
-    if (!shape || !shape->count || (!paint && !(colour >> 24)) || n > MAX_WITHIN)
+    if (!shape || n > MAX_WITHIN)
+        return;
+    /* A path that lost points to memory running out is drawn as far as
+     * it goes, but the drawing is missing part of it. */
+    if (shape->out_of_memory || (cut && cut->out_of_memory))
+        c->out_of_memory = true;
+    for (int i = 0; i < n; i++)
+        if (within[i] && within[i]->out_of_memory)
+            c->out_of_memory = true;
+    if (!shape->count || (!paint && !(colour >> 24)))
         return;
     float s = ink_dots(c);
 
@@ -884,8 +895,10 @@ static void fill(ink_canvas *c, const ink_path *shape, const ink_path *cut, cons
 
     u64 band_size = (u64)(w + 2) * BAND;
     float *a = malloc(band_size * sizeof(float) * (u64)(1 + masks));
-    if (!a)
+    if (!a) {
+        c->out_of_memory = true;
         return;
+    }
     const ink_path *mask_path[MAX_WITHIN + 1];
     for (int i = 0; i < n; i++)
         mask_path[i] = within[i];
@@ -974,8 +987,10 @@ static void fill_one(ink_canvas *c, void (*add)(ink_path *, float, float, float,
                      float a, float b, float d, float e, float f, ink_colour colour)
 {
     ink_path *p = ink_new_path();
-    if (!p)
+    if (!p) {
+        c->out_of_memory = true;
         return;
+    }
     add(p, a, b, d, e, f);
     ink_fill_path(c, p, colour);
     ink_dispose_path(p);

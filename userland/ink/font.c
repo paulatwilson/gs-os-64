@@ -204,6 +204,8 @@ static float draw_words(ink_canvas *c, ink_font *f, float size, float x, float y
         stbtt_GetGlyphHMetrics(&f->info, g, &advance, &lsb);
         stbtt_vertex *v = NULL;
         int n = p ? stbtt_GetGlyphShape(&f->info, g, &v) : 0;
+        if (p && !n && !stbtt_IsGlyphEmpty(&f->info, g))
+            c->out_of_memory = true;               /* the letter's outline couldn't be read into memory */
         /* Font units go up from the baseline; the screen goes down. */
         #define PX(u) (pen + (u) * scale)
         #define PY(u) (y - (u) * scale)
@@ -223,6 +225,8 @@ static float draw_words(ink_canvas *c, ink_font *f, float size, float x, float y
     if (p) {
         ink_fill_path(c, p, colour);
         ink_dispose_path(p);
+    } else {
+        c->out_of_memory = true;
     }
     return pen - x;
 }

@@ -41,6 +41,8 @@ typedef struct ink_canvas {
                                 text size: 1, 1.25 or 1.5); ink_canvas_init sets 1 */
     int   changed_x0, changed_y0, changed_x1, changed_y1;   /* in dots; x1 <= x0 means nothing */
     const ink_engine *engine;   /* NULL: Ink draws the dots itself (ink_canvas_init) */
+    bool  out_of_memory;     /* a drawing call couldn't finish (memory ran out), so
+                                part of it is missing; ink_canvas_init clears it */
 } ink_canvas;
 
 void ink_canvas_init(ink_canvas *c, u32 *pixels, int width, int height, int stride, int scale);
@@ -219,6 +221,17 @@ void ink_picture_size(const ink_picture *pic, float *width, float *height);
  * keeping its shape; opacity 1 is solid. */
 void ink_draw_picture(ink_canvas *c, const ink_picture *pic, float x, float y, float width, float height,
                       float opacity);
+/* Draw it stretched to fill the box exactly, as a title bar or a frame is
+ * drawn at any size. One unit of the picture is one point. Its edges,
+ * `left`, `top`, `right` and `bottom` units in from each side, keep their
+ * size; only the part between them stretches, across and down. So round
+ * corners stay round, and lines keep their width everywhere. If the box
+ * is too small for the edges, they shrink (lines too) until they fit.
+ * All four 0: the whole picture stretches, lines one point a unit. A
+ * gradient is stretched as the part of the picture its shape's middle is
+ * in. */
+void ink_draw_picture_stretched(ink_canvas *c, const ink_picture *pic, float x, float y, float width,
+                                float height, float left, float top, float right, float bottom, float opacity);
 
 /* ---- The GS/OS look (userland/ink/look.c) ----
  * Pieces shared by the system's screens: the startup screen, the login
