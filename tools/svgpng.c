@@ -13,7 +13,8 @@
  * picture's var(--NAME) is that colour (the system's --accent and the
  * like); with -l, its light set is used. With -p NAME (and -t STATE), just
  * that theme piece is drawn, into the whole WIDTH by HEIGHT
- * (ink_draw_piece); with -g too, only as wide as whole tiles fit.
+ * (ink_draw_piece); with -g too, only as wide as whole tiles fit; with -k,
+ * kept as dots first and those stretched (ink_keep_piece).
  *
  * Built from userland/ink (ink.c, svg.c, font.c, fontcheck.c, look.c)
  * with the real headers; only the file calls GS/OS would make are stood
@@ -95,13 +96,14 @@ int main(int argc, char **argv)
     static char given_names[16][64];
     ink_picture_settings settings = { given, 0, false };
     const char *piece_name = NULL, *piece_state = NULL;
-    bool whole = false;
+    bool whole = false, kept = false;
     for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
         if (!strcmp(argv[i], "-w")) w = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-h")) h = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-b")) bg = (unsigned)strtoul(argv[i + 1], NULL, 16);
         else if (!strcmp(argv[i], "-l")) { settings.light = true; i--; }
         else if (!strcmp(argv[i], "-g")) { whole = true; i--; }
+        else if (!strcmp(argv[i], "-k")) { kept = true; i--; }
         else if (!strcmp(argv[i], "-p")) piece_name = argv[i + 1];
         else if (!strcmp(argv[i], "-t")) piece_state = argv[i + 1];
         else if (!strcmp(argv[i], "-v") && settings.ncolours < 16) {
@@ -127,7 +129,7 @@ int main(int argc, char **argv)
         else break;
     }
     if (argc - i != 2) {
-        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] [-v --NAME=RRGGBB] [-l] [-p PIECE [-t STATE] [-g]] file.svg out.png\n");
+        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] [-v --NAME=RRGGBB] [-l] [-p PIECE [-t STATE] [-g] [-k]] file.svg out.png\n");
         return 2;
     }
     FILE *f = fopen(argv[i], "rb");
@@ -162,7 +164,13 @@ int main(int argc, char **argv)
         }
         if (whole)
             pw_box = ink_piece_whole_tiles(pic, k, pw_box);
-        ink_draw_piece(&c, pic, k, 0, 0, pw_box, ph_box, 1);
+        if (kept) {
+            ink_kept_piece *kp = ink_keep_piece(pic, k, scale, 1);
+            ink_draw_kept_piece(&c, kp, 0, 0, pw_box, ph_box, 1);
+            ink_dispose_kept_piece(kp);
+        } else {
+            ink_draw_piece(&c, pic, k, 0, 0, pw_box, ph_box, 1);
+        }
     } else if (stretch)
         ink_draw_picture_stretched(&c, pic, 0, 0, pw_box, ph_box, edge[0], edge[1], edge[2], edge[3], 1);
     else

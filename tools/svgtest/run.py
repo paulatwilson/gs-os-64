@@ -637,7 +637,30 @@ def main():
                 print(f'FAIL {name}: at {x},{y} {got}, not {rgb}')
                 piece_failed += 1
     print(f'{len(PIECES)} piece tests: ' + ('ok' if not piece_failed else f'{piece_failed} FAILED'))
-    return 1 if failed or stretch_failed or names_failed or piece_failed else 0
+    kept_failed = 0
+    for i, (name, (text, args)) in enumerate(KEPT.items()):
+        src = f'{out}/k{i:02d}.svg'
+        open(src, 'w').write(text)
+        pngs = []
+        for how in ([], ['-k']):
+            png = f'{out}/k{i:02d}{"k" if how else ""}.png'
+            r = subprocess.run([prog] + args + how + [src, png], capture_output=True, text=True, timeout=20)
+            if r.returncode:
+                print(f'FAIL {name}: {r.stdout.strip()} {r.stderr.strip()}')
+            pngs.append(png)
+        if not all(os.path.exists(p) for p in pngs):
+            kept_failed += 1
+            continue
+        live, kept = read_png(pngs[0]), read_png(pngs[1])
+        w, h = read_size(pngs[0])
+        off = [(x, y) for y in range(0, h, 2) for x in range(0, w, 2)
+               if max(abs(a - b) for a, b in zip(live(x, y), kept(x, y))) > 8]
+        if off:
+            print(f'FAIL {name}: kept differs from drawn at {len(off)} dots, first {off[0]}')
+            kept_failed += 1
+    print(f'{len(KEPT)} kept piece tests: ' + ('ok' if not kept_failed else f'{kept_failed} FAILED'))
+    return 1 if failed or stretch_failed or names_failed or piece_failed or kept_failed else 0
+
 
 # A theme's pieces (data-piece), drawn on their own: name: (svg, svgpng's
 # settings, [(x, y, rgb)]), or the reason refused. The canvas is 200 wide.
@@ -727,6 +750,25 @@ NAMES = {
     'other rules for light mode': (named('@media (prefers-color-scheme: light) { rect { fill: red; } }', 'red'),
         [], 'other than its colour names'),
     'other @media': (named('@media print { :root { --k: #000; } }', 'red'), [], '@-rules'),
+}
+
+# Kept pieces (ink_keep_piece): drawn kept as dots, then stretched, must
+# look as drawn from their shapes. name: (svg, svgpng's settings).
+FRAME = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><filter id="sh" x="-50%" y="-50%" '
+    'width="200%" height="200%"><feDropShadow dy="4" stdDeviation="6" flood-opacity="0.6"/></filter>'
+    '<svg data-piece="frame" x="40" y="30" width="120" height="90" overflow="visible" data-edges="12 26 10 10" '
+    'filter="url(#sh)"><rect width="120" height="90" rx="8" fill="#2B2F39"/><rect width="120" height="22" rx="8" '
+    'fill="#378ADD"/><rect x="2" y="6" width="9" height="9" rx="2" fill="#E24B4A"/><rect x="4" y="26" width="112" '
+    'height="60" fill="#1C1E25"/></svg></svg>')
+KEPT = {
+    'a frame and its shadow, kept': (FRAME, ['-b', 'D0D0D0', '-w', '260', '-h', '170', '-p', 'frame']),
+    'a frame kept, at 2x': (FRAME, ['-b', 'D0D0D0', '-s', '2', '-w', '520', '-h', '340', '-p', 'frame']),
+    'a frame kept, drawn small': (FRAME, ['-b', 'D0D0D0', '-w', '60', '-h', '50', '-p', 'frame']),
+    'a piece that doesn\'t stretch, kept': (piece('', THREE), ['-w', '200', '-h', '100', '-p', 'p']),
+    'a piece that doesn\'t stretch, kept, at its own size': (piece('', THREE), ['-w', '30', '-h', '30', '-p', 'p']),
+    'a frame kept, drawn smaller than its edges': (FRAME, ['-b', 'D0D0D0', '-w', '18', '-h', '30', '-p', 'frame']),
+    'tiles, drawn from their shapes': (piece('data-edges="0 0 0 0" data-repeat="across"', STRIPE, w=20),
+        ['-w', '200', '-h', '30', '-p', 'p']),
 }
 
 sys.exit(main())

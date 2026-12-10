@@ -4156,3 +4156,156 @@ void ink_draw_piece(ink_canvas *c, const ink_picture *pic, int piece, float x, f
                 draw_some(c, pic, &at, opacity, p->from, p->to, cut ? tile : NULL);
         }
 }
+
+/* ---- Kept pieces ----
+ * A piece drawn once into dots and kept, then cut into nine and
+ * stretched each time it's drawn: for a window's frame and shadow, too
+ * slow to blur again on every frame of a resize. Its straight edges are
+ * the same all along, so the kept dots stretch as the shapes would. */
+struct ink_kept_piece {
+    const ink_picture *pic;
+    int   piece;
+    int   scale;                               /* the canvas it was drawn for */
+    float zoom;
+    u32  *dots;                                /* premultiplied, w by h */
+    int   w, h;
+    float margin[4];                           /* what spills past its box, in points: left, top, right, bottom */
+};
+
+/* The box round a piece's shapes and what its filters reach, in the
+ * picture's units, measured from its own box: how far it spills. */
+static void piece_spill(const ink_picture *pic, const struct piece_box *p, float spill[4])
+{
+    float x0 = p->x, y0 = p->y, x1 = p->x + p->w, y1 = p->y + p->h;
+    for (u32 i = p->from; i < p->to; i++) {
+        const struct shape *sh = &pic->shapes[i];
+        float edge = sh->stroke ? sh->width * (sh->join == INK_JOIN_MITER ? sh->miter : 1) / 2 : 0;
+        u32 nums = sh->nums_from;
+        for (u32 k = sh->steps_from; k < sh->steps_to; k++) {
+            int cnt = pic->g.steps[k] == STEP_CUBIC ? 6 : pic->g.steps[k] == STEP_CLOSE ? 0 : 2;
+            for (int j = 0; j < cnt; j += 2) {
+                float x = pic->g.nums[nums + j], y = pic->g.nums[nums + j + 1];
+                x0 = least(x0, x - edge), x1 = most(x1, x + edge);
+                y0 = least(y0, y - edge), y1 = most(y1, y + edge);
+            }
+            nums += (u32)cnt;
+        }
+    }
+    float reach = 0;
+    for (u32 i = 0; i < pic->nlayers; i++) {
+        const struct layer *L = &pic->layers[i];
+        if (L->from >= p->from && L->to <= p->to && L->to > L->from)
+            reach += filter_reach(&pic->filters[L->filter]) * sqrtf(fabsf(L->m.a * L->m.d - L->m.b * L->m.c));
+    }
+    spill[0] = p->x - x0 + reach, spill[1] = p->y - y0 + reach;
+    spill[2] = x1 - (p->x + p->w) + reach, spill[3] = y1 - (p->y + p->h) + reach;
+}
+
+ink_kept_piece *ink_keep_piece(const ink_picture *pic, int piece, int scale, float zoom)
+{
+    if (!pic || piece < 0 || (u32)piece >= pic->npieces)
+        return NULL;
+    ink_kept_piece *k = calloc(1, sizeof *k);
+    if (!k)
+        return NULL;
+    k->pic = pic, k->piece = piece, k->scale = scale < 1 ? 1 : scale, k->zoom = zoom > 0 ? zoom : 1;
+    const struct piece_box *p = &pic->pieces[piece];
+    if (p->repeat)
+        return k;                              /* tiles: drawn from its shapes each time */
+    ink_canvas probe;
+    ink_canvas_init(&probe, NULL, 0, 0, 0, k->scale);
+    probe.zoom = k->zoom;
+    float d = ink_dots(&probe), spill[4];
+    piece_spill(pic, p, spill);
+    for (int i = 0; i < 4; i++)
+        k->margin[i] = ceilf(most(spill[i], 0) * d + 1) / d;   /* whole dots, and one to spare */
+    k->w = (int)ceilf((p->w + k->margin[0] + k->margin[2]) * d);
+    k->h = (int)ceilf((p->h + k->margin[1] + k->margin[3]) * d);
+    if ((u64)k->w * (u64)k->h > MAX_FILTER_DOTS || !(k->dots = calloc((usize)k->w * (usize)k->h, 4)))
+        return k;                              /* too big to keep: drawn from its shapes */
+    ink_canvas c;
+    ink_canvas_init(&c, k->dots, k->w, k->h, k->w, k->scale);
+    c.zoom = k->zoom;
+    ink_draw_piece(&c, pic, piece, k->margin[0], k->margin[1], p->w, p->h, 1);
+    if (c.out_of_memory) {
+        free(k->dots);
+        k->dots = NULL;
+    }
+    return k;
+}
+
+void ink_dispose_kept_piece(ink_kept_piece *k)
+{
+    if (!k)
+        return;
+    free(k->dots);
+    free(k);
+}
+
+/* One way across: the kept dots' three parts (from, length, in dots) and
+ * where each goes (from, length, in points). */
+static void nine_way(int dots, float d, float margin_lo, float margin_hi, float lo, float hi, float units,
+                     float to, float size, int from[3], int len[3], float at[3], float span[3])
+{
+    float k = 1;
+    if (lo + hi > 0 && size / (lo + hi) < k)
+        k = size / (lo + hi);
+    int a = (int)floorf((margin_lo + lo) * d + 0.5f), b = dots - (int)floorf((margin_hi + hi) * d + 0.5f);
+    if (b < a)
+        b = a;
+    from[0] = 0, len[0] = a;
+    from[1] = a, len[1] = b - a;
+    from[2] = b, len[2] = dots - b;
+    at[0] = to - margin_lo * k, span[0] = (margin_lo + lo) * k;
+    at[1] = to + lo * k, span[1] = size - (lo + hi) * k;
+    at[2] = to + size - hi * k, span[2] = (hi + margin_hi) * k;
+    (void)units;
+}
+
+void ink_draw_kept_piece(ink_canvas *c, const ink_kept_piece *k, float x, float y, float width, float height,
+                         float opacity)
+{
+    if (!k || !(width > 0) || !(height > 0))
+        return;
+    const struct piece_box *p = &k->pic->pieces[k->piece];
+    if (!k->dots || c->scale != k->scale || c->zoom != k->zoom || p->repeat) {
+        ink_draw_piece(c, k->pic, k->piece, x, y, width, height, opacity);   /* not kept for this canvas */
+        return;
+    }
+    float d = ink_dots(c);
+    /* Kept dots only ever stretch along straight runs; anything bigger or
+     * smaller (a piece that doesn't stretch, not at its own size, or a box
+     * too small for the edges) is drawn from its shapes, to stay sharp. */
+    float s = width / p->w < height / p->h ? width / p->w : height / p->h;
+    if (!p->stretches) {
+        if (fabsf(s - 1) > 0.001f) {
+            ink_draw_piece(c, k->pic, k->piece, x, y, width, height, opacity);
+            return;
+        }
+        float bx = x + (width - p->w) / 2, by = y + (height - p->h) / 2;
+        ink_draw_dots_turned(c, k->dots, k->w, k->h, k->w, bx - k->margin[0], by - k->margin[1],
+                             (float)k->w / d, (float)k->h / d, opacity, 0, false);
+        return;
+    }
+    float left = p->edge[0], top = p->edge[1], right = p->edge[2], bottom = p->edge[3];
+    if (left + right > p->w)
+        left = p->w * left / (left + right), right = p->w - left;
+    if (top + bottom > p->h)
+        top = p->h * top / (top + bottom), bottom = p->h - top;
+    if ((left + right > 0 && width < left + right) || (top + bottom > 0 && height < top + bottom)) {
+        ink_draw_piece(c, k->pic, k->piece, x, y, width, height, opacity);
+        return;
+    }
+    int fx[3], lx[3], fy[3], ly[3];
+    float ax[3], sx[3], ay[3], sy[3];
+    nine_way(k->w, d, k->margin[0], k->margin[2], left, right, p->w, x, width, fx, lx, ax, sx);
+    nine_way(k->h, d, k->margin[1], k->margin[3], top, bottom, p->h, y, height, fy, ly, ay, sy);
+    /* Sharp, not smoothed: smoothing fades each part's border to clear,
+     * which shows as a seam where parts meet. Each part is the same all
+     * along the way it stretches, so nothing is lost. */
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++)
+            if (lx[i] > 0 && ly[j] > 0 && sx[i] > 0 && sy[j] > 0)
+                ink_draw_dots_turned(c, k->dots + (usize)fy[j] * (usize)k->w + (usize)fx[i], lx[i], ly[j], k->w,
+                                     ax[i], ay[j], sx[i], sy[j], opacity, 0, false);
+}

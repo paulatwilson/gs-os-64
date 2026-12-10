@@ -315,6 +315,19 @@ void ink_draw_piece(ink_canvas *c, const ink_picture *pic, int piece, float x, f
 /* The widest box no wider than `width` that shows only whole tiles
  * across (for a progress fill that lights a segment at a time). */
 float ink_piece_whole_tiles(const ink_picture *pic, int piece, float width);
+/* A piece drawn once into dots and kept (blur and all), for a canvas
+ * with `scale` dots a point at text size `zoom` (ink_canvas's). Drawn,
+ * the dots are cut into nine: the corners keep their size, the edges
+ * stretch one way and the middle both, so a window's frame and shadow
+ * needn't be blurred again on every frame of a resize. A piece with
+ * data-repeat, one too big to keep, or a canvas of another scale or
+ * zoom is drawn from its shapes instead. Keep it no longer than the
+ * picture. NULL only if there's no memory. */
+typedef struct ink_kept_piece ink_kept_piece;
+ink_kept_piece *ink_keep_piece(const ink_picture *pic, int piece, int scale, float zoom);
+void ink_draw_kept_piece(ink_canvas *c, const ink_kept_piece *k, float x, float y, float width, float height,
+                         float opacity);
+void ink_dispose_kept_piece(ink_kept_piece *k);
 
 /* ---- The GS/OS look (userland/ink/look.c) ----
  * Pieces shared by the system's screens: the startup screen, the login
