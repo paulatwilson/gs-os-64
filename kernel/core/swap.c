@@ -15,6 +15,7 @@ _Static_assert(GSFS_BLOCK_SIZE == PAGE_SIZE, "one swap block per page");
 /* A set bit is free. Words before first_word are full. */
 static u64 *free_slots;
 static u64 slot_count;
+static u64 slots_free;
 static u64 word_count;
 static u64 first_word;
 static struct block_device *swap_disk;
@@ -28,12 +29,13 @@ struct page_owner {
 /* Indexed by physical page. A program's address space is its identity
  * here, and its page-table teardown removes the entries. */
 static struct page_owner *owners;
-static u64 ram_start, ram_pages, clock_hand;
+static u64 ram_start, ram_pages, clock_hand, idle_hand;
 static int reclaimer;
 static u64 wanted_free, reclaim_epoch;
 
 #define EARLY_PAGES 64
 #define EARLY_DELAY_MS 500
+#define IDLE_TICKS (30 * TICKS_PER_SECOND)
 
 static struct {
     u64 *space;
@@ -99,6 +101,7 @@ void swap_init(const struct gsfs *fs)
     if (tail)
         free_slots[words - 1] = (1ULL << tail) - 1;
     slot_count = blocks;
+    slots_free = blocks;
     word_count = words;
     swap_disk = fs->dev;
     swap_start = start;
@@ -138,6 +141,7 @@ bool swap_alloc(u64 *slot)
     if (found) {
         unsigned bit = __builtin_ctzll(free_slots[first_word]);
         free_slots[first_word] &= ~(1ULL << bit);
+        slots_free--;
         *slot = first_word * SLOTS_PER_WORD + bit;
     }
     __asm__ volatile("" ::: "memory");
@@ -155,6 +159,7 @@ bool swap_release(u64 slot)
     bool allocated = !(free_slots[word] & mask);
     if (allocated) {
         free_slots[word] |= mask;
+        slots_free++;
         if (word < first_word)
             first_word = word;
     }
@@ -322,6 +327,42 @@ static bool reclaim_requested(void *unused)
     return wanted_free != 0;
 }
 
+/* Walk a separate clock for sleeping desktop apps. Recheck eligibility
+ * with IRQs masked before claiming a page, and leave swap for pressure. */
+static bool reclaim_idle(void)
+{
+    for (unsigned scanned = 0; scanned < 2048; scanned += 128) {
+        u64 irq = irq_save();
+        if (wanted_free || slots_free <= (slot_count + 3) / 4 ||
+            !task_idle_app(NULL, IDLE_TICKS)) {
+            irq_restore(irq);
+            return false;
+        }
+        u64 *last_space = NULL;
+        bool idle = false;
+        for (unsigned i = 0; i < 128; i++) {
+            u64 index = idle_hand++;
+            if (idle_hand == ram_pages)
+                idle_hand = 0;
+            struct page_owner owner = owners[index];
+            if (!owner.space)
+                continue;
+            if (owner.space != last_space) {
+                last_space = owner.space;
+                idle = task_idle_app(last_space, IDLE_TICKS);
+            }
+            if (!idle || mmu_age_page(owner.space, owner.va, ram_start + index * PAGE_SIZE) != MMU_COLD)
+                continue;
+            u64 slot;
+            bool written = swap_alloc(&slot) && write_victim(owner, slot);
+            irq_restore(irq);
+            return written;
+        }
+        irq_restore(irq);
+    }
+    return true;
+}
+
 static void reclaim_task(void)
 {
     for (;;) {
@@ -349,7 +390,7 @@ static void reclaim_task(void)
         reclaim_epoch++;
         task_wake_event(&reclaim_epoch);
         irq_restore(irq);
-        bool early_pending = progress && reclaim_early();
+        bool early_pending = progress && (reclaim_early() || reclaim_idle());
         task_sleep_unless(early_pending ? 20 : 100, reclaim_requested, NULL);
     }
 }

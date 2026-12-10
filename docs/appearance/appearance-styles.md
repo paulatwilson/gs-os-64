@@ -48,6 +48,8 @@ Being picked control by control from the six styles (Paul, 10 Dec 2026). The six
 - **Scroll pill:** Keycap's quiet grey (it still glows in the person's colour while the system key is held, as now)
 - **Words:** Keycap's: Ada.64, normal capitals, everywhere (no spaced capitals on buttons)
 
+- **Buttons and pop-ups are flat** (Paul, 10 Dec 2026): no edge or shadow under the key, and a pressed key brightens, as modern macOS does. The first small draft had a dark edge under each key, which looked like a stray shadow and pushed the words low.
+
 So the default controls are Keycap, with the LED lamps, the solid accent triangle, and the combo and search boxes added: `disk/themes/keycap-controls.svg`.
 
 ## Pointers

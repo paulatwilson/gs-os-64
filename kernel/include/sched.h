@@ -40,6 +40,7 @@ struct task {
     void *stack;
     usize stack_pages;
     u64 wake_tick;
+    u64 sleep_started;      /* start of the current timed or bell sleep */
     const void *wait_event;
     u64 ticks;              /* how many heartbeats it has used */
     u64 *space;             /* its memory map */
@@ -63,6 +64,8 @@ int  task_create_user(const char *name, u64 entry, u64 user_sp, u64 arg0, u64 ar
 bool task_alive(int id);
 struct task *task_find(int id);       /* call with interrupts off */
 bool task_stopping(void);             /* has the current task been asked to stop? */
+/* With IRQs masked, test a desktop app's sleep duration. NULL matches any. */
+bool task_idle_app(u64 *space, u64 min_ticks);
 void task_sleep(u64 ms);
 /* Sleep up to `ms`, unless ready(arg) is already true; checked with
  * interrupts off, so a task_wake that comes after can't be missed. */

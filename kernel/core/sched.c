@@ -15,6 +15,7 @@
 #include "timer.h"
 #include "kernel.h"
 #include "mmu.h"
+#include "process.h"
 
 #define STACK_PAGES 8                    /* 32 KB per task */
 #define SPSR_EL1H_IRQ_ON 0x5             /* kernel mode, interrupts on */
@@ -228,7 +229,8 @@ void task_sleep(u64 ms)
 {
     u64 t = ms * TICKS_PER_SECOND / 1000;
     u64 flags = irq_save();
-    current->wake_tick = timer_ticks() + (t ? t : 1);
+    current->sleep_started = timer_ticks();
+    current->wake_tick = current->sleep_started + (t ? t : 1);
     current->state = TASK_WAITING;
     irq_restore(flags);
     arch_yield();
@@ -242,10 +244,24 @@ void task_sleep_unless(u64 ms, bool (*ready)(void *arg), void *arg)
         irq_restore(flags);
         return;
     }
-    current->wake_tick = timer_ticks() + (t ? t : 1);
+    current->sleep_started = timer_ticks();
+    current->wake_tick = current->sleep_started + (t ? t : 1);
     current->state = TASK_WAITING;
     irq_restore(flags);
     arch_yield();
+}
+
+bool task_idle_app(u64 *space, u64 min_ticks)
+{
+    u64 now = timer_ticks();
+    for (int i = 1; i < MAX_TASKS; i++) {
+        const struct task *t = &tasks[i];
+        if (t->state == TASK_WAITING && !t->wait_event && !t->stop &&
+            t->proc && t->proc->console == GS_CONSOLE_DESKTOP &&
+            (!space || t->space == space) && now - t->sleep_started >= min_ticks)
+            return true;
+    }
+    return false;
 }
 
 void task_wake(int id)

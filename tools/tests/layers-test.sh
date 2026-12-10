@@ -2,9 +2,9 @@
 # Tinker layers test (docs/tinker-spec.md, step 12).
 #   tools/tests/layers-test.sh        the normal test
 #   tools/tests/layers-test.sh leak   with a leak put in on purpose (it must stop: out of memory)
-# Builds, puts Layers.tnkr in Users/paul, and starts GS/OS. Then in GS/Term:
-#   tinker Layers.tnkr
-#   open Layers.tnkr
+# Builds, puts Layers in Users/paul (a Tinker program by its type, TNKR), and starts GS/OS. Then in GS/Term:
+#   tinker Layers
+#   open Layers
 set -e
 cd "$(dirname "$0")/../.."
 SRC=tinker/runtime/toolbox.c
@@ -23,5 +23,5 @@ make all
 if [ "$1" = "leak" ]; then
     cp build/toolbox.c.kept "$SRC"
 fi
-build/tools/mkvol add hard-disk.img tinker/tests/run/layers.tnkr Users/paul/Layers.tnkr TNKR
+build/tools/mkvol add hard-disk.img tinker/tests/run/layers.tnkr Users/paul/Layers TNKR
 make -o hard-disk.img run

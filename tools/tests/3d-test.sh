@@ -2,9 +2,9 @@
 # Tinker 3D test (docs/tinker-spec.md, step 13).
 #   tools/tests/3d-test.sh        the normal test
 #   tools/tests/3d-test.sh leak   with a leak put in on purpose (it must stop: out of memory)
-# Builds, puts Scene3d.tnkr in Users/paul, and starts GS/OS. Then in GS/Term:
-#   tinker Scene3d.tnkr
-#   open Scene3d.tnkr
+# Builds, puts Scene3d in Users/paul (a Tinker program by its type, TNKR), and starts GS/OS. Then in GS/Term:
+#   tinker Scene3d
+#   open Scene3d
 # The bar at the top counts the meshes made, up to 300000.
 set -e
 cd "$(dirname "$0")/../.."
@@ -24,5 +24,5 @@ make all
 if [ "$1" = "leak" ]; then
     cp build/foundry.c.kept "$SRC"
 fi
-build/tools/mkvol add hard-disk.img tinker/tests/run/scene3d.tnkr Users/paul/Scene3d.tnkr TNKR
+build/tools/mkvol add hard-disk.img tinker/tests/run/scene3d.tnkr Users/paul/Scene3d TNKR
 make -o hard-disk.img run

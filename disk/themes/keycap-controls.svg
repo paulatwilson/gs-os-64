@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" data-theme-version="1" width="420" height="300" viewBox="0 0 420 300" xmlns:c2pa="http://c2pa.org/manifest">
+<svg xmlns="http://www.w3.org/2000/svg" data-theme-version="1" width="240" height="200" viewBox="0 0 240 200" xmlns:c2pa="http://c2pa.org/manifest">
   <title>Keycap controls</title>
   <desc>GS/OS 64 controls theme, from design board B. Draft, 10 Dec 2026.</desc>
   <!-- The colours, named once. A light set may follow, in
@@ -8,7 +8,7 @@
       --window: #1C1E25;
       --key-edge: #0A0B0E;
       --key: #2B2F39;
-      --key-down: #343844;
+      --key-down: #474D5C;
       --well: #0D0E12;
       --well-edge: #050608;
       --thumb-off: #4A4F5C;
@@ -17,122 +17,124 @@
       --sheen: #FFFFFF;
     }
   </style>
-  <rect width="420" height="300" fill="var(--window)"/>
+  <rect width="240" height="200" fill="var(--window)"/>
 
-  <!-- Buttons: low keys with a hard edge underneath. Pressed, the key
-       goes down onto its edge. The default is the accent. -->
-  <svg data-piece="button" x="10" y="10" width="80" height="34" overflow="visible" data-edges="9 9 9 9">
-    <rect x="0" y="3" width="80" height="34" rx="8" fill="var(--key-edge)"/>
-    <rect x="0" y="0" width="80" height="34" rx="8" fill="var(--key)"/>
-    <rect x="6" y="0.5" width="68" height="1" fill="var(--sheen)" fill-opacity="0.1"/>
+  <!-- Drawn at the Toolbox's own sizes (Paul, 10 Dec 2026): buttons and
+       pop-ups 14 points tall, fields, tabs and list rows 16, the tick box
+       18 by 12, words 12. -->
+
+  <!-- Buttons: flat keys (Paul, 10 Dec 2026). The face fills the box, so
+       words centre on it. Pressed, the key brightens. The default is
+       the accent. -->
+  <svg data-piece="button" x="8" y="8" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
+    <rect width="48" height="14" rx="4" fill="var(--key)"/>
   </svg>
-  <svg data-piece="button" data-state="pressed" x="100" y="10" width="80" height="34" overflow="visible" data-edges="9 9 9 9">
-    <rect x="0" y="3" width="80" height="34" rx="8" fill="var(--key-edge)"/>
-    <rect x="0" y="2" width="80" height="34" rx="8" fill="var(--key-down)"/>
+  <svg data-piece="button" data-state="pressed" x="64" y="8" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
+    <rect width="48" height="14" rx="4" fill="var(--key-down)"/>
   </svg>
-  <svg data-piece="default-button" x="190" y="10" width="80" height="34" overflow="visible" data-edges="9 9 9 9">
-    <rect x="0" y="3" width="80" height="34" rx="8" fill="var(--key-edge)"/>
-    <rect x="0" y="0" width="80" height="34" rx="8" fill="var(--accent)"/>
-    <rect x="6" y="0.5" width="68" height="1" fill="var(--sheen)" fill-opacity="0.3"/>
+  <svg data-piece="default-button" x="120" y="8" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
+    <rect width="48" height="14" rx="4" fill="var(--accent)"/>
+  </svg>
+  <svg data-piece="default-button" data-state="pressed" x="176" y="8" width="48" height="14" overflow="visible" data-edges="5 5 5 5">
+    <rect width="48" height="14" rx="4" fill="var(--accent)"/>
+    <rect width="48" height="14" rx="4" fill="var(--sheen)" fill-opacity="0.28"/>
   </svg>
 
   <!-- Tick box as a switch: a sunken well, the thumb left and grey when
        off; the mark redraws the well with the thumb right, in the accent. -->
-  <svg data-piece="tick" x="10" y="60" width="40" height="22" overflow="visible">
-    <rect width="40" height="22" rx="7" fill="var(--well)"/>
-    <rect x="4" y="0" width="32" height="2" fill="var(--well-edge)"/>
-    <rect x="3" y="3" width="18" height="16" rx="4" fill="var(--thumb-off)"/>
+  <svg data-piece="tick" x="8" y="32" width="18" height="12" overflow="visible">
+    <rect width="18" height="12" rx="4" fill="var(--well)"/>
+    <rect x="3" y="0" width="12" height="1" fill="var(--well-edge)"/>
+    <rect x="2" y="2" width="8" height="8" rx="2.5" fill="var(--thumb-off)"/>
   </svg>
-  <svg data-piece="tick-mark" x="60" y="60" width="40" height="22" overflow="visible">
-    <rect width="40" height="22" rx="7" fill="var(--well)"/>
-    <rect x="4" y="0" width="32" height="2" fill="var(--well-edge)"/>
-    <rect x="19" y="3" width="18" height="16" rx="4" fill="var(--accent)"/>
+  <svg data-piece="tick-mark" x="32" y="32" width="18" height="12" overflow="visible">
+    <rect width="18" height="12" rx="4" fill="var(--well)"/>
+    <rect x="3" y="0" width="12" height="1" fill="var(--well-edge)"/>
+    <rect x="8" y="2" width="8" height="8" rx="2.5" fill="var(--accent)"/>
   </svg>
 
   <!-- Radio set: one sunken well holding every choice. An empty slot
        draws nothing; the chosen one is a raised key with a lamp. -->
-  <svg data-piece="radio-set" x="110" y="56" width="120" height="36" overflow="visible" data-edges="10 10 10 10">
-    <rect width="120" height="36" rx="10" fill="var(--well)"/>
-    <rect x="8" y="0" width="104" height="2" fill="var(--well-edge)"/>
+  <svg data-piece="radio-set" x="60" y="30" width="72" height="16" overflow="visible" data-edges="5 5 5 5">
+    <rect width="72" height="16" rx="5" fill="var(--well)"/>
+    <rect x="4" y="0" width="64" height="1" fill="var(--well-edge)"/>
   </svg>
-  <svg data-piece="radio" x="240" y="60" width="60" height="28" overflow="visible" data-edges="6 6 6 6"/>
-  <svg data-piece="radio-mark" x="310" y="60" width="60" height="28" overflow="visible" data-edges="20 6 6 6">
-    <rect width="60" height="28" rx="6" fill="var(--key-down)"/>
+  <svg data-piece="radio" x="140" y="32" width="40" height="12" overflow="visible" data-edges="4 4 4 4"/>
+  <svg data-piece="radio-mark" x="188" y="32" width="40" height="12" overflow="visible" data-edges="12 4 4 4">
+    <rect width="40" height="12" rx="3.5" fill="var(--key-down)"/>
     <!-- A little LED set into the key: a dark bezel and the lit lens. -->
-    <circle cx="12" cy="14" r="5" fill="var(--well-edge)"/>
-    <circle cx="12" cy="14.5" r="4.5" fill="var(--sheen)" fill-opacity="0.08"/>
-    <circle cx="12" cy="14" r="3.5" fill="var(--accent)"/>
-    <circle cx="12" cy="14" r="3.5" fill="none" stroke="var(--well-edge)" stroke-opacity="0.5" stroke-width="0.75"/>
+    <circle cx="6.5" cy="6" r="3" fill="var(--well-edge)"/>
+    <circle cx="6.5" cy="6" r="2" fill="var(--accent)"/>
   </svg>
 
-  <!-- Field: a sunken well. -->
-  <svg data-piece="field" x="160" y="54" width="120" height="36" overflow="visible" data-edges="9 9 9 9">
-    <rect width="120" height="36" rx="8" fill="var(--well)"/>
-    <rect x="6" y="0" width="108" height="2" fill="var(--well-edge)"/>
+  <!-- Field: a sunken well, a whole row tall. -->
+  <svg data-piece="field" x="8" y="56" width="64" height="16" overflow="visible" data-edges="5 5 5 5">
+    <rect width="64" height="16" rx="4" fill="var(--well)"/>
+    <rect x="3" y="0" width="58" height="1" fill="var(--well-edge)"/>
   </svg>
 
   <!-- Combo box: a sunken well like a field, with the accent triangle
        in its right edge. -->
-  <svg data-piece="combo" x="160" y="230" width="120" height="36" overflow="visible" data-edges="9 9 28 9">
-    <rect width="120" height="36" rx="8" fill="var(--well)"/>
-    <rect x="6" y="0" width="108" height="2" fill="var(--well-edge)"/>
-    <path d="M101 15h10l-5 6z" fill="var(--accent)"/>
+  <svg data-piece="combo" x="80" y="56" width="64" height="16" overflow="visible" data-edges="5 5 16 5">
+    <rect width="64" height="16" rx="4" fill="var(--well)"/>
+    <rect x="3" y="0" width="58" height="1" fill="var(--well-edge)"/>
+    <path d="M52 6.5h7l-3.5 4z" fill="var(--accent)"/>
   </svg>
 
   <!-- Search box: a sunken well like a field, with a magnifying glass
        in its left edge. -->
-  <svg data-piece="search" x="290" y="230" width="120" height="36" overflow="visible" data-edges="34 9 9 9">
-    <rect width="120" height="36" rx="8" fill="var(--well)"/>
-    <rect x="6" y="0" width="108" height="2" fill="var(--well-edge)"/>
-    <circle cx="20" cy="17" r="5" fill="none" stroke="var(--thumb-off)" stroke-width="1.6"/>
-    <path d="M24 21l4 4" stroke="var(--thumb-off)" stroke-width="1.8" stroke-linecap="round"/>
+  <svg data-piece="search" x="152" y="56" width="64" height="16" overflow="visible" data-edges="18 5 5 5">
+    <rect width="64" height="16" rx="4" fill="var(--well)"/>
+    <rect x="3" y="0" width="58" height="1" fill="var(--well-edge)"/>
+    <circle cx="8" cy="7.5" r="3" fill="none" stroke="var(--thumb-off)" stroke-width="1.2"/>
+    <path d="M10.3 9.8l2.4 2.4" stroke="var(--thumb-off)" stroke-width="1.3" stroke-linecap="round"/>
   </svg>
 
   <!-- Pop-up: a key, with a solid accent triangle in its right edge. -->
-  <svg data-piece="popup" x="290" y="54" width="120" height="34" overflow="visible" data-edges="9 9 28 9">
-    <rect x="0" y="3" width="120" height="34" rx="8" fill="var(--key-edge)"/>
-    <rect x="0" y="0" width="120" height="34" rx="8" fill="var(--key)"/>
-    <rect x="6" y="0.5" width="108" height="1" fill="var(--sheen)" fill-opacity="0.1"/>
-    <path d="M101 14h10l-5 6z" fill="var(--accent)"/>
+  <svg data-piece="popup" x="8" y="80" width="64" height="14" overflow="visible" data-edges="5 5 16 5">
+    <rect width="64" height="14" rx="4" fill="var(--key)"/>
+    <path d="M51.5 5.25h7l-3.5 4z" fill="var(--accent)"/>
+  </svg>
+  <svg data-piece="popup" data-state="pressed" x="8" y="96" width="64" height="14" overflow="visible" data-edges="5 5 16 5">
+    <rect width="64" height="14" rx="4" fill="var(--key-down)"/>
+    <path d="M51.5 5.25h7l-3.5 4z" fill="var(--accent)"/>
   </svg>
 
   <!-- Tabs: the chosen one is a key, raised out of the well. -->
-  <svg data-piece="tab" x="10" y="104" width="90" height="28" overflow="visible" data-edges="6 6 6 6">
-    <rect width="90" height="28" rx="6" fill="var(--well)"/>
+  <svg data-piece="tab" x="80" y="80" width="48" height="16" overflow="visible" data-edges="4 4 4 4">
+    <rect width="48" height="16" rx="4" fill="var(--well)"/>
   </svg>
-  <svg data-piece="tab" data-state="on" x="110" y="104" width="90" height="28" overflow="visible" data-edges="20 6 6 6">
-    <rect width="90" height="28" rx="6" fill="var(--well)"/>
-    <rect x="3" y="3" width="84" height="22" rx="5" fill="var(--key-down)"/>
-    <circle cx="13" cy="14" r="5" fill="var(--well-edge)"/>
-    <circle cx="13" cy="14.5" r="4.5" fill="var(--sheen)" fill-opacity="0.08"/>
-    <circle cx="13" cy="14" r="3.5" fill="var(--accent)"/>
-    <circle cx="13" cy="14" r="3.5" fill="none" stroke="var(--well-edge)" stroke-opacity="0.5" stroke-width="0.75"/>
+  <svg data-piece="tab" data-state="on" x="136" y="80" width="48" height="16" overflow="visible" data-edges="12 4 4 4">
+    <rect width="48" height="16" rx="4" fill="var(--well)"/>
+    <rect x="1.5" y="1.5" width="45" height="13" rx="3" fill="var(--key-down)"/>
+    <circle cx="7.5" cy="8" r="3" fill="var(--well-edge)"/>
+    <circle cx="7.5" cy="8" r="2" fill="var(--accent)"/>
   </svg>
 
   <!-- Progress: a sunken well; the fill a rounded bar inside it. -->
-  <svg data-piece="progress" x="10" y="146" width="210" height="12" overflow="visible" data-edges="6 0 6 0">
-    <rect width="210" height="12" rx="6" fill="var(--well)"/>
-    <rect x="6" y="0" width="198" height="2" fill="var(--well-edge)"/>
+  <svg data-piece="progress" x="8" y="114" width="120" height="8" overflow="visible" data-edges="4 0 4 0">
+    <rect width="120" height="8" rx="4" fill="var(--well)"/>
+    <rect x="3" y="0" width="114" height="1" fill="var(--well-edge)"/>
   </svg>
-  <svg data-piece="progress-fill" x="10" y="164" width="210" height="12" overflow="visible" data-edges="6 0 6 0">
-    <rect x="3" y="3" width="204" height="6" rx="3" fill="var(--accent)"/>
+  <svg data-piece="progress-fill" x="8" y="124" width="120" height="8" overflow="visible" data-edges="4 0 4 0">
+    <rect x="2" y="2" width="116" height="4" rx="2" fill="var(--accent)"/>
   </svg>
 
   <!-- List frame, highlight and scroll pill. -->
-  <svg data-piece="list" x="240" y="100" width="170" height="120" overflow="visible" data-edges="9 9 9 9">
-    <rect width="170" height="120" rx="8" fill="var(--well)"/>
-    <rect x="6" y="0" width="158" height="2" fill="var(--well-edge)"/>
+  <svg data-piece="list" x="136" y="104" width="96" height="64" overflow="visible" data-edges="5 5 5 5">
+    <rect width="96" height="64" rx="4" fill="var(--well)"/>
+    <rect x="3" y="0" width="90" height="1" fill="var(--well-edge)"/>
   </svg>
-  <svg data-piece="highlight" x="10" y="190" width="210" height="20" overflow="visible" data-edges="5 5 5 5">
-    <rect width="210" height="20" rx="5" fill="var(--key-down)"/>
+  <svg data-piece="highlight" x="8" y="136" width="120" height="16" overflow="visible" data-edges="3 3 3 3">
+    <rect width="120" height="16" rx="3" fill="var(--key-down)"/>
   </svg>
-  <svg data-piece="scroll-pill" x="230" y="100" width="6" height="96" overflow="visible" data-edges="0 3 0 3">
-    <rect width="6" height="96" rx="3" fill="var(--thumb-off)"/>
+  <svg data-piece="scroll-pill" x="226" y="108" width="4" height="40" overflow="visible" data-edges="0 2 0 2">
+    <rect width="4" height="40" rx="2" fill="var(--thumb-off)"/>
   </svg>
 
   <!-- Words. -->
-  <text data-piece="label" x="10" y="240" font-family="Ada.64" font-size="14" fill="var(--text)">Play startup chime</text>
-  <text data-piece="default-label" x="10" y="260" font-family="Ada.64" font-size="14" fill="var(--text-on-accent)">Save</text>
-  <text data-piece="field-text" x="10" y="280" font-family="Ada.64" font-size="14" fill="var(--text)">Chime</text>
-  <text data-piece="highlight-text" x="200" y="280" font-family="Ada.64" font-size="14" fill="var(--sheen)">Selected</text>
+  <text data-piece="label" x="8" y="166" font-family="Ada.64" font-size="12" fill="var(--text)">Play startup chime</text>
+  <text data-piece="default-label" x="8" y="180" font-family="Ada.64" font-size="12" fill="var(--text-on-accent)">Save</text>
+  <text data-piece="field-text" x="8" y="194" font-family="Ada.64" font-size="12" fill="var(--text)">Chime</text>
+  <text data-piece="highlight-text" x="80" y="194" font-family="Ada.64" font-size="12" fill="var(--sheen)">Selected</text>
 <metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo3YWI2YzRhOC1mNzM5LTQ4MGYtOTdiZi03ZDIwZDNmNGFhODQAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaDylrVZT+qE3xZfdSLzisBgAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDpiNmQ3MTc2YS1jNTRlLTRhMTYtYmEwMi1mZjkxYWZlNGQwOThscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoiQx1IENHF30Mm85e4IVNjgAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggc1ls0SwsR8A2hTqc3QjdcKSXF3HRZbxkQcFmGa5PkZykZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaEaXGVac+Om9MGykdiC5oa0AAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIKgf1IAeFd4ZD2SM1pLQJ8IyaewzI6uzFFzBhOo3X9lIZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GR8XZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjdhYjZjNGE4LWY3MzktNDgwZi05N2JmLTdkMjBkM2Y0YWE4NC9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmIyZjE5MzE5LTQ2ZWYtNDE4Ny04ZmE3LTc4ZjllM2QyYzU0MnJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCBzWWzRLCxHwDaFOpzdCN1wpJcXcdFlvGRBwWYZrk+RnKJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggoRwffsvPrCgEwvqarTsKUUD1z6heAddFlGju5gav1baiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggmk3FQwBdLmQn3KZeREOBZ3cA2hfs0i0qNZpH/jv35jt0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQKUmu3IZTtxRI2O+V/p6yLE4jRV74OjCe4rbfVxs4MFWMbB5N8nzRl1bQJn1xyHHHLIBJlUthugBkUaZtAKPg4s=</c2pa:manifest></metadata></svg>

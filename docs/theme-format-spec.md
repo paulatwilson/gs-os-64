@@ -8,6 +8,7 @@ This covers title bars, the window frame, pointers and controls.
 
 - **One SVG file per part:** a title bar theme, a controls theme or a pointer theme. People mix them in System Settings > Appearance.
 - **Where they live:** built-in themes in `System/Themes`, and each person's own in a `Themes` folder in their home. Both show in Appearance. In the source, built-in themes are in `disk/themes/` (Paul, 10 Dec 2026), as keyboards and icons are. The Makefile doesn't copy them to the disk yet.
+- **A folder for each kind** (Paul, 10 Dec 2026): `Themes/Controls`, `Themes/Title Bars` and `Themes/Pointers`, in `System` and in a person's home. A file's name is what Appearance shows: `disk/themes/keycap-controls.svg` goes on the disk as `System/Themes/Controls/Keycap`.
 - **Version:** the `<svg>` element carries `data-theme-version="1"`. Readers ignore any `data-` setting they don't know, so the format can grow and old themes still work.
 
 ## Pieces
@@ -39,6 +40,7 @@ A sample `<text>` piece (`title`, `label`, `field-text` and the like) needs no b
 - **The title:** the window server takes the font, size, colour and filters (such as glow or shadow) of the `title` piece, and draws the real window name with them.
 - **States:** if a box has no `hover` or `pressed` piece, it's drawn as normal. If a piece has no `back` version, the normal one is drawn, faded.
 - **Sizes:** drawn in points. Ink scales them for 1x, 2x and the text sizes, and keeps the dots for each (dots once).
+- **Drawn at the Toolbox's sizes** (Paul, 10 Dec 2026): controls pieces are drawn the size the Toolbox shows them, not bigger. Buttons and pop-ups 14 points tall, fields, tabs, list rows and the highlight 16, the tick box 18 by 12, the progress bar 8, words 12. The first drafts were two to three times taller and lost their look when squeezed into a Toolbox row. Keycap is redrawn; the other five are still at the old size.
 - **The shadow:** blurred once at a small size and kept. The straight edges are the same all along, so the kept dots stretch. A big blur is too slow to redo on every frame of a resize.
 
 ## Colours
@@ -196,6 +198,16 @@ So they aren't forgotten. Each gets its pieces when it's built.
 - **Done (10 Dec 2026):** `text-transform="uppercase"` on text, set anywhere CSS allows and passed down (`none` turns it off). Accented Latin, Greek and Cyrillic letters too; ß becomes SS. Other values are refused. `ink_text_upper` does the same to real words, for the window server to use on labels when a sample asks for capitals.
 - **Done (10 Dec 2026):** hand over a text sample's style (`ink_find_text_sample`, by name and `data-state`): the GS/OS font its `font-family` picks, size and letter-spacing in points, colour with its opacity, and capitals. Found while planning the Toolbox step: it needs these to put real words on controls.
 - **Not done yet:** a text sample's filters (the `title` piece's glow or shadow, which the window server is meant to copy). `ink_find_text_sample` doesn't give them.
+
+## The Toolbox draws controls from a theme: the plan
+
+Paul's choices, 10 Dec 2026. Not built yet.
+
+1. **The button first, the whole way through**, then the other controls one at a time. The settings (`controls theme`, Light/Dark), the Makefile copying `disk/themes/` to `System/Themes/Controls`, the Toolbox reading the chosen theme with the person's colour, a "theme changed" message from the window server to every app on Save, and Appearance's pop-ups.
+2. Then tick boxes, radios, pop-ups, fields, tabs, lists and the progress bar, each checked in QEMU.
+3. The combo and search boxes once the Toolbox has those controls (`toolbox-spec.md`, "To do later").
+
+Today's hand-drawn controls stay as the built-in style, used when a theme is missing a needed piece or can't be read (see "A broken theme").
 
 ## Still to decide
 
