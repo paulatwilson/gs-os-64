@@ -35,7 +35,8 @@ def main():
     if not checkpoints: raise SystemExit('No checkpoints found')
     print('Lower validation loss is better; — means matching data was unavailable.', flush=True)
     print('Exact copies count only complete matches to labelled situation training lines.', flush=True)
-    print(f'{"step":>8} {"base":>8} {"books":>8} {"situations":>11} {"dialogue":>9} {"copies":>9}', flush=True)
+    print('Same/different labels describe those exact copies only, not whether a reply makes sense.', flush=True)
+    print(f'{"step":>8} {"base":>8} {"books":>8} {"situations":>11} {"dialogue":>9} {"copies":>9} {"same":>6} {"other":>6}', flush=True)
     outputs = []
     for name, path in checkpoints:
         proc = subprocess.run([sys.executable, str(EVALUATOR), str(path), '--samples', str(args.samples),
@@ -51,8 +52,10 @@ def main():
         copies = proc.stdout.count('[exact situation training line]')
         checked = 'Exact-match check unavailable' not in proc.stdout
         result = f'{copies}/{samples}' if checked else '—'
+        same = str(proc.stdout.count('[same labels]')) if checked else '—'
+        other = str(proc.stdout.count('[different labels:')) if checked else '—'
         print(f'{name:>8} {values.get("base", "—"):>8} {values.get("books", "—"):>8} '
-              f'{values.get("situations", "—"):>11} {values.get("dialogue", "—"):>9} {result:>9}', flush=True)
+              f'{values.get("situations", "—"):>11} {values.get("dialogue", "—"):>9} {result:>9} {same:>6} {other:>6}', flush=True)
         if args.replies: outputs.append((name, proc.stdout))
     for name, output in outputs:
         print(f'\n--- {name} ---\n{output}', end='')

@@ -45,15 +45,15 @@ def situation_replies(checkpoint, run, tokenizer):
         path = run / 'situation-data/train.bin'
     if not path.exists() or sha(path) != expected: return None
     ids = np.fromfile(path, dtype='<u2')
-    replies = set()
+    replies = {}
     start = None
     for i, token in enumerate(ids):
         if token == 1:
             start = i + 1
         elif token == 2 and start is not None:
             row = tokenizer.decode(ids[start:i].tolist())
-            match = re.fullmatch(r'\[Mood: [^\]]+\] \[Situation: [^\]]+\] -> "(.*)"', row)
-            if match: replies.add(match.group(1))
+            match = re.fullmatch(r'\[Mood: ([^\]]+)\] \[Situation: ([^\]]+)\] -> "(.*)"', row)
+            if match: replies.setdefault(match.group(3), set()).add((match.group(1), match.group(2)))
             start = None
     return replies
 
@@ -119,7 +119,14 @@ def main():
                 # Only mark a complete quoted reply, not a partial or similar one.
                 complete = text.endswith('"')
                 reply = text[:-1] if complete else text
-                marker = ' [exact situation training line]' if complete and known_replies is not None and reply in known_replies else ''
+                marker = ''
+                if complete and known_replies is not None and reply in known_replies:
+                    labels = known_replies[reply]
+                    marker = ' [exact situation training line]'
+                    if (mood, situation) in labels:
+                        marker += ' [same labels]'
+                    else:
+                        marker += ' [different labels: ' + '; '.join(f'{m} / {s}' for m, s in sorted(labels)) + ']'
                 print(f'  {mood} / {situation} (seed {seed}): {text!r}{marker}')
 
 if __name__ == '__main__': main()
