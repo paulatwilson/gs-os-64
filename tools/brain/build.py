@@ -197,6 +197,16 @@ def clean(text, name):
     if name in ('princess-and-curdie', 'second-jungle-book', 'little-princess', 'five-children-and-it'):
         paragraphs = [row for row in paragraphs if not re.match(
             r"(?i)^\*?(?:End of )?Project Gutenberg(?:’s|'s| Etext of )", row)]
+    # Standalone section numbers in these editions are headings, not prose.
+    roman_heading_books = {'boats-of-the-glen-carrig', 'golden-bowl', 'heart-of-darkness',
+                           'house-of-souls', 'phantastes', 'tess-of-the-durbervilles',
+                           'the-wendigo', 'turn-of-the-screw'}
+    if name in roman_heading_books:
+        paragraphs = [row for row in paragraphs if not re.fullmatch(r'[IVXLCDM]{1,8}', row)]
+    if name == 'treasure-island':
+        paragraphs = [row for row in paragraphs if not re.fullmatch(r'PART (?:ONE|TWO|THREE|FOUR|FIVE|SIX)--[^\n]+', row)]
+    if name == 'well-at-worlds-end':
+        paragraphs = [row for row in paragraphs if not re.fullmatch(r'BOOK (?:ONE|TWO|THREE|FOUR)', row)]
     # These editions put chapter titles on separate all-capital lines.
     heading_books = {'house-on-the-borderland', 'night-land', 'jekyll-and-hyde',
                      'war-of-the-worlds', 'warlord-of-mars', 'island-of-doctor-moreau',

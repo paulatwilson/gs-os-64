@@ -1465,7 +1465,10 @@ static void draw_frame(ink_canvas *c, const struct window *w, float ox, float oy
             fx = zx;                     /* no tuck on the slid-down bar */
         themed_piece(c, "close", held == PART_CLOSE ? "pressed" : over == PART_CLOSE ? "hover" : back, cx, by, BOX, BOX);
         if (resizable(w)) {
-            themed_piece(c, "full", held == PART_FULL ? "pressed" : over == PART_FULL ? "hover" : back, fx, by, BOX, BOX);
+            /* On the slid-down bar the blue box takes the window back: the
+             * theme's `restore` piece if it has one (question 112). */
+            const char *full = peeking && ink_find_piece(bar_theme, "restore", NULL, c->scale) >= 0 ? "restore" : "full";
+            themed_piece(c, full, held == PART_FULL ? "pressed" : over == PART_FULL ? "hover" : back, fx, by, BOX, BOX);
             if (!peeking)
                 themed_piece(c, "tuck", held == PART_TUCK ? "pressed" : over == PART_TUCK ? "hover" : back, zx, by, BOX, BOX);
         }

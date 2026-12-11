@@ -2,7 +2,7 @@
 
 These stories are from the [official Machine of Death PDF](https://machineofdeath.net/ebook), edited by Ryan North, Matthew Bennardo and David Malki !. Its copyright page says that all but four individual stories are licensed CC BY-NC-SA. This collection uses the 30 eligible stories listed below for a non-commercial experiment. The PDF does not state a version number for those individual licences. All illustrations are omitted.
 
-The four excluded works are *Flaming Marshmallow*, *Almond*, *Vegetables* and *Shot by Sniper*. The whole PDF has separate no-derivatives terms. The text was automatically extracted; its line breaks and spacing need review.
+The four excluded works are *Flaming Marshmallow*, *Almond*, *Vegetables* and *Shot by Sniper*. The whole PDF has separate no-derivatives terms. Two PDF extraction views were compared line by line to improve spacing, and line-end hyphen splits were reviewed. The result has not been fully proofread against page images.
 
 | Story | Author |
 |---|---|

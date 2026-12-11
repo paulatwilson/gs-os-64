@@ -23,6 +23,7 @@ A sample `<text>` piece (`title`, `label`, `field-text` and the like) needs no b
 |---|---|---|
 | `bar` | yes | The title bar. Stretches. |
 | `close`, `full`, `tuck` | yes | The three boxes. Never stretch. Tuck (the old zoom box) tucks the window into the switcher. |
+| `restore` | no | The full-screen box on a full-screen window's slid-down bar, which takes the window back (desktop-spec, question 112). Same states and size as `full`. Without it, `full` is drawn. |
 | `title` | yes | A sample `<text>`. Its style is copied. |
 | `title-back` | no | Drawn behind the title, over the bar. Stretches to fit the title. |
 | `frame` | yes | The window's border and shadow. Stretches. The middle is left clear. |

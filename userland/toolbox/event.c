@@ -268,8 +268,12 @@ void tbe_modal_wait(u64 wait, struct tbx_input *in)
     u64 pill = tbc_pill_wait(), paging = tbs_wait();
     if (paging < pill)
         pill = paging;
+    u64 blink = tbgd_blink_wait();
+    if (blink < pill)
+        pill = blink;
     tbx_wait(pill < wait ? pill : wait, in);
     tbc_pill_tick();
+    tbgd_blink_tick();
     tbs_tick();
     if (tbs_input(in))                   /* the scroll pills, in dialogs too */
         in->kind = TBX_NOTHING;
@@ -389,6 +393,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
         if (tbw_scroll_tick())           /* a text selection held past the edge */
             needs_paint = true;
         tbc_pill_tick();                 /* a scroll pill to fade */
+        tbgd_blink_tick();               /* the text cursor to flash */
         tbs_tick();                      /* or paging, the button held */
         tbx_paint_and_send();
         /* A game's next frame (tb_want_frames): after painting, so the
@@ -414,6 +419,9 @@ static bool next_event(tb_event *e, u64 timeout_ms)
         u64 pill = tbc_pill_wait();
         if (pill < wait)
             wait = pill;
+        u64 blink = tbgd_blink_wait();
+        if (blink < wait)
+            wait = blink;
         u64 paging = tbs_wait();
         if (paging < wait)
             wait = paging;

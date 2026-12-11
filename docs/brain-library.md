@@ -199,7 +199,8 @@ The requested texts are assessed as specific editions, not as general statements
 | Doctorow and Stross: *The Rapture of the Nerds* | Held: the [authors’ edition](https://craphound.com/rotn/Cory_Doctorow_and_Charles_Stross_-_Rapture_of_the_Nerds.html) says CC BY-NC-ND, not BY-NC-SA. |
 | *Machine of Death* and *This Is How You Die* | 30 individual BY-NC-SA stories from the first book are included. Four stricter-licensed stories and the illustrations are excluded. See [story credits](brain-anthology-credits.md). The second book is held: its licence has not been checked. |
 | *Metatropolis*, *The Quantum Thief* sample, Greg Egan excerpts | Held: the links are indexes or excerpts; licences and contributor rights have not been checked. |
-| *The Metamorphosis of Prime Intellect*, *Unsong*, *Worth the Candle* | Held: free-to-read text alone does not establish a suitable reuse licence; exact terms not yet checked. |
+| *The Metamorphosis of Prime Intellect* | Held: the [author's terms](https://www.plots-inc.com/fiction/sf/mopi/mopilegl.html) allow editing for personal use but restrict distribution to unedited HTML. Model distribution is not cleared. |
+| *Unsong*, *Worth the Candle* | Held: free-to-read text alone does not establish a suitable reuse licence; exact terms not yet checked. |
 | qntm: *Ra*, *Fine Structure*, *There Is No Antimemetics Division* | Held: [the author asks that their writing not be used to train an LLM](https://qntm.org/contact). |
 | SCP Foundation | Held: a large multi-author site needs individual page, credit and licence review. |
 
@@ -209,4 +210,4 @@ Paul’s `lines.txt` is not overwritten by the build. Its non-comment lines are 
 
 The cleaner now removes internal Gutenberg end notices from four children's books, and trailing transcriber notes from *Mrs Dalloway* and *The Book of Dragons*, and footnotes from *Gulliver's Travels*. This was a targeted search, not a full proofreading or a complete check for removed story text. Other headings, notes and broken paragraphs may remain.
 
-The Machine of Death PDF extraction still has missing spaces after punctuation and words split at line endings. Its 30 story boundaries and credits are selected by the extractor, but the text has not been fully checked against the pages. Do not treat it as clean for a new run yet. The four excluded stories and illustrations remain excluded by the extraction boundaries.
+The Machine of Death extractor now combines the PDF's two text views, requiring the characters on each line to agree, to recover spaces while keeping paragraph indentation. A reviewed list rejoins words split by hyphens at line ends and preserves likely hyphenated compounds. This is an automated check, not a complete proofread against page images: other extraction and paragraph errors may remain. The four excluded stories and illustrations remain excluded by the extraction boundaries.

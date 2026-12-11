@@ -364,6 +364,29 @@ static void cursor(int row, int col)
     caret_y = Y(row);
 }
 
+/* The cursor flashes: half a second shown, half hidden. Moving it starts
+ * it shown again, so it's never hidden while you type. */
+#define BLINK_MS 500
+static float blink_x = -1, blink_y = -1;
+static u64 blink_from;          /* when it last moved */
+static u64 blink_next;          /* when it next changes, or 0: none shown */
+
+u64 tbgd_blink_wait(void)
+{
+    if (!blink_next)
+        return TB_FOREVER;
+    u64 now = gs_uptime();
+    return blink_next > now ? blink_next - now : 0;
+}
+
+void tbgd_blink_tick(void)
+{
+    if (blink_next && gs_uptime() >= blink_next) {
+        blink_next = 0;
+        tbx_invalidate();
+    }
+}
+
 static void origin(float x, float y)
 {
     ox = x;
@@ -1233,8 +1256,21 @@ void tbgd_begin(ink_canvas *c, bool desktop_layer)
 /* The text cursor: Ada.64 Mono's U+F814 checkerboard, in the front window only. */
 void tbgd_end(bool front)
 {
-    if (front && caret_on)
-        put_letter_at(caret_x, caret_y, 0xF814, WHITE);   /* the system's cursor, Ada.64 Mono's U+F814 (Paul's rule) */
+    if (front && caret_on) {
+        u64 now = gs_uptime();
+        if (caret_x != blink_x || caret_y != blink_y) {
+            blink_x = caret_x;
+            blink_y = caret_y;
+            blink_from = now;
+        }
+        u64 phase = (now - blink_from) / BLINK_MS;
+        blink_next = blink_from + (phase + 1) * BLINK_MS;
+        if (phase % 2 == 0)
+            put_letter_at(caret_x, caret_y, 0xF814, WHITE);   /* the system's cursor, Ada.64 Mono's U+F814 (Paul's rule) */
+    } else if (front) {
+        blink_next = 0;
+        blink_x = blink_y = -1;
+    }
     cv = NULL;
 }
 

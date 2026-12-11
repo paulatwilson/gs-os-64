@@ -31,6 +31,8 @@ def extract(pdf_path: Path):
     except ImportError:
         raise SystemExit('pypdf is needed for the anthology: pip install --target work/brain/python pypdf')
     pdf = PdfReader(pdf_path)
+    repairs = {row for row in Path(__file__).with_name('machine_dehyphenation.txt').read_text(encoding='utf-8').splitlines()
+               if row and not row.startswith('#')}
     if len(pdf.pages) != 469:
         raise ValueError('Unexpected anthology edition: refusing to guess page boundaries')
     licence = pdf.pages[465].extract_text() or ''
@@ -49,6 +51,17 @@ def extract(pdf_path: Path):
         for i in range(start+13,end+13):
             page = pdf.pages[i].extract_text(extraction_mode='layout') or ''
             rows = page.splitlines()
+            # Layout preserves paragraph indentation, but can omit spaces within
+            # a line. The standard extractor preserves those spaces. Require an
+            # exact non-whitespace match before combining the two views.
+            normal = [row.strip() for row in (pdf.pages[i].extract_text() or '').splitlines() if row.strip()]
+            layout = [row for row in rows if row.strip()]
+            compact = lambda row: re.sub(r'\s+', '', row)
+            if list(map(compact, layout)) != list(map(compact, normal)):
+                raise ValueError(f'PDF extraction views disagree on page {i + 1}')
+            normal_iter = iter(normal)
+            rows = [(' ' * (len(row) - len(row.lstrip())) + next(normal_iter)) if row.strip() else row
+                    for row in rows]
             # The first non-empty line is a running page header.
             header = next((j for j, row in enumerate(rows) if row.strip()), None)
             if header is None: continue
@@ -62,7 +75,15 @@ def extract(pdf_path: Path):
                 first_text = False
                 if len(raw)-len(raw.lstrip()) >= 3 and current:
                     paragraphs.append(current); current = ''
-                current += (' ' if current else '') + text
+                left = re.search(r'([A-Za-z]+)-$', current)
+                right = re.match(r'([a-z]+)', text)
+                if left and right:
+                    fragment = left.group(1) + '-' + right.group(1)
+                    if fragment in repairs:
+                        current = current[:-1]
+                    current += text
+                else:
+                    current += (' ' if current else '') + text
             if stop: break
         if current: paragraphs.append(current)
         if not paragraphs or not stop: raise ValueError(f'Incomplete story extraction: {title}')

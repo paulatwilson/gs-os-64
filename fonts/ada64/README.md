@@ -45,10 +45,10 @@ This draws each line in both faces at 13 and 26 points on the desktop grey, unhi
 1. Add a function to `glyphs.py` with `@glyph(name, code, prop=width)`. Give `mono=` if its fixed-width version needs a different width, or `@mono(name, width)` for a different drawing.
 2. `make fonts`, then look at it with `font-preview.py`.
 
-## What's in it (199 characters)
+## What's in it (203 characters)
 
 - Printable ASCII
-- é · ¦ … • ✓ ▪ ▸ ▾ ▴ ← → ↑ ↓ ↵ ☑ ☐ ◉ ○ ◆ ⌛
+- é · ¦ … • ✓ ✗ ▶ ■ › ▪ ▸ ▾ ▴ ← → ↑ ↓ ↵ ☑ ☐ ◉ ○ ◆ ⌛
 - Curly quotes ‘ ’ “ ” and the pound and euro signs £ €
 - Box lines ─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ and blocks █ ▀ ▄ ░ ▉ ▏ ▕
 - Pictures of hidden characters, U+2400 to U+2421 (␍ and the rest), in tiny capitals

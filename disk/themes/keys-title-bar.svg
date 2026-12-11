@@ -70,6 +70,28 @@
     <rect y="0" width="20" height="14" rx="4" fill="var(--key-back)"/>
     <g transform="translate(0 0)"><rect x="6" y="3" width="8" height="8" rx="1.5" fill="var(--dim)"/></g>
   </svg>
+  <!-- Restore: the blue box on a full-screen window's slid-down bar, which
+       takes it back. Its inner box smaller (question 112). Optional. -->
+  <svg data-piece="restore" x="8" y="120" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key)"/>
+    <g transform="translate(0 0)"><rect x="8" y="5" width="4" height="4" rx="1" fill="var(--blue)"/></g>
+  </svg>
+  <svg data-piece="restore" data-state="hover" x="34" y="120" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key-hover)"/>
+    <g transform="translate(0 0)"><rect x="8" y="5" width="4" height="4" rx="1" fill="var(--blue)"/></g>
+  </svg>
+  <svg data-piece="restore" data-state="pressed" x="60" y="120" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="2" width="20" height="14" rx="4" fill="var(--key-down)"/>
+    <g transform="translate(0 2)"><rect x="8" y="5" width="4" height="4" rx="1" fill="var(--blue)"/></g>
+  </svg>
+  <svg data-piece="restore" data-state="back" x="86" y="120" width="20" height="16" overflow="visible">
+    <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
+    <rect y="0" width="20" height="14" rx="4" fill="var(--key-back)"/>
+    <g transform="translate(0 0)"><rect x="8" y="5" width="4" height="4" rx="1" fill="var(--dim)"/></g>
+  </svg>
   <svg data-piece="tuck" x="8" y="96" width="20" height="16" overflow="visible">
     <rect y="2" width="20" height="14" rx="4" fill="var(--edge)"/>
     <rect y="0" width="20" height="14" rx="4" fill="var(--key)"/>

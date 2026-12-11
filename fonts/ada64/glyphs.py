@@ -811,6 +811,27 @@ def check(b):
     return keep(join(line(0.6, 4, 2.3, 0.5), line(2.3, 0.5, b - 0.6, CAP - 1)), rect(0, 0, b, CAP - 1))
 
 
+@glyph("uni2717", 0x2717, prop=6)               # ✗ ballot x (a problem)
+def ballot_x(b):
+    return keep(join(line(0.6, 0.5, b - 0.6, CAP - 1.5), line(0.6, CAP - 1.5, b - 0.6, 0.5)),
+                rect(0, 0.5, b, CAP - 1.5))
+
+
+@glyph("uni25B6", 0x25B6, prop=6, mono=6)       # ▶ right triangle (Run)
+def play(b):
+    return poly((0, 0), (b, 4), (0, 8))
+
+
+@glyph("uni25A0", 0x25A0, prop=7, mono=7)       # ■ square (Stop)
+def square(b):
+    return rect(0, 0, 7, 7)
+
+
+@glyph("guilsinglright", 0x203A, prop=3)        # › single right angle quote
+def guilsinglright(b):
+    return keep(join(line(0.4, 6.5, b - 0.4, 3.5), line(b - 0.4, 3.5, 0.4, 0.5)), rect(0, 0.5, b, 6.5))
+
+
 @glyph("uni2610", 0x2610, prop=7)               # ☐ ballot box (a check box)
 def ballot_box(b):
     return ring(0, 0, b, b, 1.5)

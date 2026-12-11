@@ -414,6 +414,10 @@ void tbc_xpill_draw(tb_control *c, int row, int col, int rows, int cols, u64 tot
                     u64 shown, int alpha);
 u64  tbc_pill_wait(void);
 void tbc_pill_tick(void);
+
+/* The text cursor's flashing: the same, for graphics_draw.c. */
+u64  tbgd_blink_wait(void);
+void tbgd_blink_tick(void);
 /* Where a control's pill is, in points (pill.c); false if it has none
  * now (nothing to scroll). `big` while glowing. */
 struct tbc_pill_place { float x, w, track_y, track, y, len; };
