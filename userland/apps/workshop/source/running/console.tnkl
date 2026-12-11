@@ -1,0 +1,46 @@
+// Running: the tinker command builds the project, then the app it built
+// runs, and what each prints comes back to the console, a line at a time.
+
+// A line in the console, and for a problem, the file and line it's on
+// (line 0 for any other line).
+export type ConsoleLine = {
+    text: string;
+    file: string;
+    line: int;
+};
+
+// A plain line.
+export function plain(text: string): ConsoleLine {
+    return { text: text, file: "", line: 0 };
+}
+
+// tinker -list gives each problem as
+// problem<Tab>file<Tab>line<Tab>column<Tab>what's wrong.
+// Its console line, or a plain one for any other line.
+export function problemLine(line: string): ConsoleLine {
+    let parts = line.split("\t");
+    if (parts[0] != "problem" || parts.length < 5) {
+        return plain(line);
+    }
+    let n, bad = int(parts[2]);
+    let at = bad == none ? n : 1;
+    return { text: `✗ ${parts[1]}, line ${at}: ${parts.slice(4, parts.length).join("\t")}`, file: parts[1], line: at };
+}
+
+// What came since the last look, after what was kept from before, split
+// into whole lines: those, and the start of a line not ended yet.
+export function wholeLines(kept: string, more: string): string[], string {
+    let parts = `${kept}${more}`.split("\n");
+    return parts.slice(0, parts.length - 1), parts[parts.length - 1];
+}
+
+// The tinker command's words for the project: problems as lines, and the
+// version left as it is (Run and Debug never change it).
+export function buildArgs(project: string, debug: bool): string[] {
+    return debug ? ["-list", "-debug", project] : ["-list", "-same", project];
+}
+
+// Where the built app is: build/NAME in the project.
+export function builtApp(project: string, name: string): string {
+    return `${project}/build/${name}`;
+}

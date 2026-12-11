@@ -1,0 +1,1937 @@
+// Tinker Workshop: Code and Run, Live and Inspector, Controls and Design,
+// Flow, Debugging (docs/workshop-spec.md), in the look of the approved
+// mockup (docs/workshop-mockups/c-split.html).
+//
+// One window. Under the title bar, the toolbar: Run, Debug, Pause, Stop,
+// the three steps, the stop points, and on the right where you are. On
+// the left, the Controls palette (palette/palette). In the middle, the
+// project's files in tabs, "All code" or "This control", the code with
+// Tinker colouring and line numbers, and the console under it with build
+// messages, print output and problems (click one to jump to its line).
+// On the right, the app: Live (running inside the Workshop: clicking a
+// control picks it and jumps to the line that made it), Flow (flow/flow)
+// and Design (the app frozen: dragging a control moves it, its corner
+// resizes it, and the numbers in its line change). The Inspector
+// (inspector/inspector) under it shows the picked control.
+//
+// A project is a folder (files/files): project.info, the program in
+// source/main and the Tinkle files it imports. There's no hidden form
+// file: the code is the design (code/reading). Run saves every file,
+// builds the project with the tinker command (running/console), then
+// starts the app it built, with its print output coming back to the
+// console. Debug does the same for debugging (debugging/...).
+//
+// This file keeps the Workshop's state and joins the parts up; the
+// Tinkle files beside it do the work, each by job.
+
+import {
+    newWindowAt, newButtonAt, newTextAreaAt, newListAt,
+    setRows, setText, getText, getChoice, setChoice, setEnabled, moveAt,
+    setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, setReadOnly, goToLine,
+    setLineMarks, lineMarks, setLineNote, setLitLine, onLineNumberClick, newFieldAt,
+    setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn, hideProgramIn,
+    onPaintBehind, drawTitleBar, redraw, onMouseDown, onMouseMove, onMouseUp, onMouseWheel, setShown, setButtonStyle, buttonGo, buttonTool,
+    newMenu, addItem, addSeparator, setMenuBar, setTicked, getLine, setTitle, newCheckAt, isChecked, setChecked, run
+} from "Toolbox";
+import { Canvas, rect, roundRect, circle, text, textWidth } from "Ink";
+import { startProgram, readOutput, hasEnded, endCode, stopProgram, tellProgram } from "Programs";
+import {
+    cDesk, cWin, cInfo, cWell, cRaise, cDim, cSoft, cLine, cWhite, cGreen, cYellow, cRed, cPurple, cBlue, cDots,
+    sans, toolbarHeight, tabsHeight, paletteWidth, liveWidth, inspectorHeight, consoleHeight, barHeight, rowH,
+    inside, centred, fit, tabEdges, drawTabs, tabAt
+} from "layout/look";
+import { Source, folderOf, infoValue, projectOf, settingsPath, openProject, tabName, fileNamed } from "files/files";
+import {
+    controlsMade, appSize, appTitle, windowName, freshName, withImport, withBox, addBeforeRun, callAt,
+    twoNumbers, lastWords, eventsOf, controlCode
+} from "code/reading";
+import { kinds, tileW, tileAt, controlLine, baseName, drawPalette, drawHeldTile } from "palette/palette";
+import { Flow, FlowDrawn, workOutFlow, drawFlow, drawDragged, boxAt, dotAt } from "flow/flow";
+import { Picked, nothingPicked, fieldsDown, fieldLeft, fieldWidth, lineLinkBox, drawInspector } from "inspector/inspector";
+import {
+    Frame, Shown, ShownRow, ValuesPane, valueOf, valuesOnLine, drawValues, stackTop, stackRows, drawCallStack
+} from "debugging/values";
+import {
+    StopPoint, linesIn, toggled, moved, stopOrders, stopsText, stopsFrom, switchWords, drawStopList, rowAt
+} from "debugging/stops";
+import { ConsoleLine, plain, problemLine, wholeLines, buildArgs, builtApp } from "running/console";
+import {
+    Template, Panel, templatesFrom, listArgs, makeArgs, madeFolder, drawMaking, addArgs, withTinkleImport,
+    deployBuildArgs, deployArgs
+} from "making/making";
+
+// ---- The project ----
+
+let project = "";              // its folder
+let appName = "";              // project.info's name: the app it builds
+let files: Source[] = [];
+let current = 0;               // the file in the code pane
+let lines: ConsoleLine[] = [];
+let problemCount = 0;
+
+// What's running: the build (the tinker command), then the app. 0 for none.
+let building = 0;
+let running = 0;
+let pending = "";              // output read so far that hasn't ended its line yet
+
+// ---- Debugging's state (see "Debugging" below) ----
+
+let stopPoints: StopPoint[] = [];
+let stopList = false;           // the stop points listed where the palette is
+let openValues: string[] = [];  // the lists and records opened, by key
+let valueRows: ShownRow[] = [];  // where each value was drawn: a click prints it in full
+let runToOrder = "";            // Run to this line before the app's started: told it with the stop points
+let stopsOn = true;            // the Stop points button switches them all off and on
+let wantDebug = false;         // the build under way is for debugging
+let debugging = false;         // the app running was built for debugging
+let paused = false;
+let crashed = false;           // it stopped with a mistake: its last values stay shown
+let pauseFile = "";
+let pauseLine = 0;
+let callStack: Frame[] = [];
+let shownValues: Shown[] = [];
+let lastValues: Shown[] = [];  // the stop before: values changed since are shown yellow
+let comingFrames: Frame[] = [];
+let comingValues: Shown[] = [];
+let comingWhy = "";
+let orders: string[] = [];     // waiting to be told to the app
+let watching: string[] = [];
+let savedStops = "";           // the stop points as last kept
+let checkWord = "";            // typed in "Check a value"
+
+// ---- Opening what we were given ----
+
+// The project a path is in (its folder, its project.info, or any file in
+// it), with every file of it read.
+function open(path: string): error {
+    project = projectOf(path);
+    if (project == "") {
+        return error(`${path} isn't in a Tinker project (there's no project.info above it)`);
+    }
+    let info = try readFile(`${project}/project.info`);
+    appName = infoValue(info, "name");
+    files = try openProject(project);
+}
+
+let opened = "";               // what's wrong, or "" once a project is open
+let words = args();
+if (words.length == 0) {
+    opened = "Open a Tinker project to start: drop its folder (or a file in it) on Tinker Workshop.";
+} else {
+    let err = open(words[0]);
+    if (err != none) {
+        opened = `✗ ${string(err)}`;
+        files = [];
+    }
+}
+
+// ---- The window and its layout ----
+
+let width = 1200;
+let height = 700;
+let title = opened == "" ? `Tinker Workshop — ${appName}` : "Tinker Workshop";
+let win = newWindowAt(title, width, height);
+setSizeLimitsAt(win, 980, 560, 0, 0);
+
+function bodyTop(): int {
+    return toolbarHeight;
+}
+function codeX(): int {
+    return paletteWidth + 1;
+}
+function codeWidth(): int {
+    return width - liveWidth - paletteWidth - 2;
+}
+function codeTop(): int {
+    return bodyTop() + tabsHeight;
+}
+function consoleTop(): int {
+    return height - consoleHeight;
+}
+function liveX(): int {
+    return width - liveWidth;
+}
+function liveTop(): int {
+    return bodyTop() + tabsHeight;
+}
+function liveHeight(): int {
+    return height - liveTop() - inspectorHeight;
+}
+function inspectorY(): int {
+    return height - inspectorHeight;
+}
+
+// The toolbar: real buttons, in the toolbar's look.
+type Tool = {
+    title: string;
+    w: int;
+    gap: int;                  // points before it (a separator is 13)
+};
+let tools: Tool[] = [
+    { title: "▶ Run", w: 66, gap: 0 },
+    { title: "⬢ Debug", w: 78, gap: 6 },
+    { title: "❚❚ Pause", w: 78, gap: 6 },
+    { title: "■ Stop", w: 66, gap: 6 },
+    { title: "↷ Step over", w: 96, gap: 15 },
+    { title: "↓ Step in", w: 80, gap: 6 },
+    { title: "↑ Step out", w: 88, gap: 6 },
+    { title: "● Stop points 0", w: 124, gap: 15 }
+];
+function toolX(n: int): int {
+    let x = 10;
+    for (let i = 0; i < n; i++) {
+        x += tools[i].w + tools[i + 1].gap;
+    }
+    return x;
+}
+let runButton = newButtonAt(win, toolX(0), 6, tools[0].w, 26, tools[0].title);
+let debugButton = newButtonAt(win, toolX(1), 6, tools[1].w, 26, tools[1].title);
+let pauseButton = newButtonAt(win, toolX(2), 6, tools[2].w, 26, tools[2].title);
+let stopButton = newButtonAt(win, toolX(3), 6, tools[3].w, 26, tools[3].title);
+let overButton = newButtonAt(win, toolX(4), 6, tools[4].w, 26, tools[4].title);
+let inButton = newButtonAt(win, toolX(5), 6, tools[5].w, 26, tools[5].title);
+let outButton = newButtonAt(win, toolX(6), 6, tools[6].w, 26, tools[6].title);
+let pointsButton = newButtonAt(win, toolX(7), 6, tools[7].w, 26, tools[7].title);
+setButtonStyle(runButton, buttonGo);
+for (let b of [pauseButton, stopButton, overButton, inButton, outButton, pointsButton]) {
+    setButtonStyle(b, buttonTool);
+}
+for (let b of [pauseButton, overButton, inButton, outButton]) {
+    setEnabled(b, false);          // while debugging only
+}
+
+// The palette's tiles: the one picked, and one held to drag onto the app.
+let pickedTile = -1;
+let tileHeld = -1;
+let tileMoving = false;        // moved far enough to be a drag
+let tileX0 = 0;
+let tileY0 = 0;
+let tileAtX = 0;
+let tileAtY = 0;
+
+// The code, and the console under it.
+let code = newTextAreaAt(win, codeX(), codeTop(), codeWidth(), consoleTop() - codeTop());
+setLineNumbers(code, true);
+setTabSpaces(code, true);
+setAutoIndent(code, true);
+setCodeColours(code, true);
+let output = newListAt(win, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 46, [], []);
+let checkField = newFieldAt(win, codeX() + 100, height - 24, 190, 22, "");
+
+// The Inspector's fields that can be changed: the control's text, its
+// left and top, and its size. Placed over the wells drawInspector draws.
+let textEdit = newFieldAt(win, 0, 0, 10, 22, "");
+let placeEdit = newFieldAt(win, 0, 0, 10, 22, "");
+let sizeEdit = newFieldAt(win, 0, 0, 10, 22, "");
+
+// The panel for New Project, New Tinkle File and Deploy (see "The
+// panel" below).
+let making = false;
+let panelKind = 0;             // 0 New Project, 1 New Tinkle File, 2 Deploy
+let deployStage = 0;           // 1 building to deploy, 2 deploying
+let lister = 0;                // tinker init -list, while it runs
+let maker = 0;                 // tinker init, add, a build or deploy, while it runs
+let makeSaid = "";             // what the one running has printed
+let templates: Template[] = [];
+let makeName = "";
+let makeTemplate = "";
+let templateList = newListAt(win, 0, 0, 10, 10, ["Template", "What it makes"], [140]);
+let nameField = newFieldAt(win, 0, 0, 10, 22, "");
+let makeButton = newButtonAt(win, 0, 0, 90, 26, "Make");
+let cancelButton = newButtonAt(win, 0, 0, 90, 26, "Cancel");
+let everyoneCheck = newCheckAt(win, 0, 0, 10, 22, "For everyone, in /Apps (admins only)");
+setButtonStyle(makeButton, buttonGo);
+setShown(everyoneCheck, false);
+setShown(templateList, false);
+setShown(nameField, false);
+setShown(makeButton, false);
+setShown(cancelButton, false);
+
+
+// The right: Live, Flow or Design.
+let liveTab = 0;               // 0 Live, 1 Flow, 2 Design
+let designing = false;         // the Design tab: the app frozen, controls dragged
+let thisControl = false;       // the code shows only the picked control's
+
+let fileMenu = newMenu("File");
+let newItem = addItem(fileMenu, "New Project…", "n");
+let tinkleItem = addItem(fileMenu, "New Tinkle File…", "");
+addSeparator(fileMenu);
+let saveItem = addItem(fileMenu, "Save All", "s");
+let programMenu = newMenu("Program");
+let runItem = addItem(programMenu, "Run", "r");
+addSeparator(programMenu);
+let stopItem = addItem(programMenu, "Stop", "t");
+addSeparator(programMenu);
+let deployItem = addItem(programMenu, "Deploy…", "");
+let debugMenu = newMenu("Debug");
+let debugItem = addItem(debugMenu, "Debug", "d");
+let pauseItem = addItem(debugMenu, "Pause", "p");
+addSeparator(debugMenu);
+let overItem = addItem(debugMenu, "Step over", "j");
+let inItem = addItem(debugMenu, "Step in", "i");
+let outItem = addItem(debugMenu, "Step out", "u");
+addSeparator(debugMenu);
+let stopHereItem = addItem(debugMenu, "Stop point on this line", "b");
+let runToItem = addItem(debugMenu, "Run to this line", "");
+let stopListItem = addItem(debugMenu, "Show stop points", "");
+let stopsOnItem = addItem(debugMenu, "Stop points on", "");
+setTicked(stopsOnItem, true);
+setMenuBar(win, [fileMenu, programMenu, debugMenu]);
+
+// Everything laid out again for the window's new inside.
+function layOut(w: int, h: int): error {
+    width = w;
+    height = h;
+    moveAt(code, codeX(), codeTop(), codeWidth(), consoleTop() - codeTop());
+    moveAt(output, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 46);
+    moveAt(checkField, codeX() + 100, height - 24, 190, 22);
+    placeMaking();
+    placeInspector();
+    showLive();
+    redraw(win);
+}
+
+// Where the app's window sits in the Live pane: its frame's left, top,
+// and its inside's width and height (its own size, cut to fit).
+function appBox(): int[] {
+    let size = files.length > 0 ? appSize(files[0].text) : [0, 0];
+    let w = size[0] > 0 ? size[0] : 300;
+    let h = size[1] > 0 ? size[1] : 190;
+    if (w > liveWidth - 20) {
+        w = liveWidth - 20;
+    }
+    if (h > liveHeight() - barHeight - 20) {
+        h = liveHeight() - barHeight - 20;
+    }
+    let x = liveX() + int((liveWidth - w) / 2);
+    let y = liveTop() + int((liveHeight() - h - barHeight) / 2);
+    return [x, y, w, h];
+}
+
+// The running app's window, in the Live pane (or hidden, in Flow).
+function showLive() {
+    if (running != 0) {
+        let b = appBox();
+        if (liveTab == 1) {
+            hideProgramIn(win, running);
+        } else {
+            showProgramIn(win, running, b[0], b[1] + barHeight, b[2], b[3], designing);
+        }
+    }
+}
+
+// ---- Drawing: the panels, tabs, tiles and Inspector ----
+
+// The file tabs' names: a Tinkle file marked with a purple diamond,
+// drawn in front of it.
+function fileTabNames(): string[] {
+    return files.map((f) => { return f.library ? `    ${tabName(f)}` : tabName(f); });
+}
+
+// "All code" and "This control", at the right of the file tabs.
+function viewBoxes(): int[] {
+    let right = codeX() + codeWidth() - 8;
+    let w2 = int(textWidth("This control", sans, 12)) + 28;
+    let w1 = int(textWidth("All code", sans, 12)) + 28;
+    return [right - w2 - w1 - 2, w1, right - w2, w2];
+}
+
+// The app's window frame in the Live pane, as GS/OS draws one: its
+// title bar in the person's title bar theme (drawTitleBar).
+function drawAppFrame(c: Canvas) {
+    let b = appBox();
+    let x = b[0];
+    let y = b[1];
+    let w = b[2];
+    roundRect(c, x - 1, y - 1, w + 2, b[3] + barHeight + 2, 9, 0x60000000);
+    roundRect(c, x, y, w, b[3] + barHeight, 8, cWin);
+    drawTitleBar(c, x, y, w, files.length > 0 ? appTitle(files[0].text, appName) : "", false);
+    if (running == 0) {
+        centred(c, x, w, y + barHeight + b[3] / 2 + 4,
+                building != 0 ? "Building…" : "Press ▶ Run to see it here.", 12, cSoft);
+    }
+}
+
+// ---- The Inspector ----
+
+let picked: Picked = nothingPicked;
+let editTick = 0;              // when an Inspector field was last typed in (0: not since)
+
+// The Inspector can change the picked control's line: one made by the
+// program's own file, while it isn't paused.
+function inspectorEditable(): bool {
+    return picked.line > 0 && picked.kind != "" && !(paused || crashed) && files.length > 0;
+}
+
+// The fields over the Inspector's wells, shown when they can be used.
+function placeInspector() {
+    let fx = fieldLeft(liveX());
+    let fw = fieldWidth(int(liveWidth / 2));
+    let row = inspectorY() + fieldsDown;
+    moveAt(textEdit, fx + 1, row + 1, fw - 2, 22);
+    moveAt(placeEdit, fx + 1, row + 33, fw - 2, 22);
+    moveAt(sizeEdit, fx + 1, row + 65, fw - 2, 22);
+    let on = inspectorEditable();
+    setShown(textEdit, on && picked.hasText);
+    setShown(placeEdit, on);
+    setShown(sizeEdit, on);
+}
+
+// The picked control's values put in the fields.
+function fillInspector() {
+    setText(textEdit, picked.text);
+    setText(placeEdit, picked.box);
+    setText(sizeEdit, picked.size.split(" × ").join(", "));
+    editTick = 0;
+    placeInspector();
+}
+
+// Typed in the Inspector: once typing stops (half a second), the
+// control's line changes to match, and a running app runs again.
+function applyInspector(): error {
+    editTick = 0;
+    if (!inspectorEditable()) {
+        return none;
+    }
+    keepCurrent();
+    let all = files[0].text.split("\n");
+    let at = picked.line - 1;
+    if (at < 0 || at >= all.length || callAt(all[at], "At") < 0) {
+        return none;
+    }
+    let line = all[at];
+    let changed = line;
+    let typed = getText(textEdit);
+    if (picked.hasText && typed != picked.text) {
+        if (typed.indexOf("\"") >= 0 || typed.indexOf("\\") >= 0) {
+            say("✗ The Inspector can't put \" or \\ in a control's text yet: type it in the code.");
+            showConsole();
+        } else {
+            let parts = changed.split("\"");
+            if (parts.length >= 3) {
+                parts[parts.length - 2] = typed;
+                changed = parts.join("\"");
+            }
+        }
+    }
+    let place = twoNumbers(getText(placeEdit));
+    let size = twoNumbers(getText(sizeEdit));
+    let boxNow = `${picked.box}|${picked.size}`;
+    if (place.length == 2 && size.length == 2 && boxNow != `${place[0]}, ${place[1]}|${size[0]} × ${size[1]}`) {
+        let boxed = withBox(changed, place[0], place[1], size[0], size[1]);
+        if (boxed == "") {
+            say(`✗ Line ${at + 1} works out its place, so the Inspector can't change it.`);
+            showConsole();
+        } else {
+            changed = boxed;
+            picked.box = `${place[0]}, ${place[1]}`;
+            picked.size = `${size[0]} × ${size[1]}`;
+        }
+    }
+    if (changed == line) {
+        return none;
+    }
+    if (picked.hasText) {
+        picked.text = typed;
+    }
+    all[at] = changed;
+    changeProgram(all.join("\n"), at + 1);
+    redraw(win);
+    if (running != 0 && !debugging) {
+        return startRun();
+    }
+}
+
+// ---- Flow ----
+
+let flow: Flow = { windows: [], handlers: [], values: [] };
+let flowDrawn: FlowDrawn = { boxes: [], dots: [], maxScroll: 0 };
+let flowStale = false;         // the code changed since Flow was drawn
+let flowScroll = 0;            // how far Flow is scrolled down, in points
+let panning = false;           // dragging Flow's empty space scrolls it
+let panFromY = 0;
+let panFromScroll = 0;
+let dragging = "";             // the control whose dot is being dragged, or ""
+let dragX = 0;
+let dragY = 0;
+let dragFromX = 0;
+let dragFromY = 0;
+
+// A file's text as it is now: the code pane's, if it's showing that file.
+function textNow(i: int): string {
+    if (i == current && !thisControl && files.length > 0) {
+        return getText(code);
+    }
+    return files[i].text;
+}
+
+// Every file's text as it is now, and every file's text as saved in
+// files, and their tab names.
+function textsNow(): string[] {
+    let out: string[] = [];
+    for (let i = 0; i < files.length; i++) {
+        out = [...out, textNow(i)];
+    }
+    return out;
+}
+function texts(): string[] {
+    return files.map((f) => { return f.text; });
+}
+function tabNames(): string[] {
+    return files.map((f) => { return tabName(f); });
+}
+
+function paintFlow(c: Canvas) {
+    flow = workOutFlow(textsNow(), tabNames());
+    if (flowScroll > flowDrawn.maxScroll) {
+        flowScroll = flowDrawn.maxScroll;
+    }
+    let program = files.length > 0 ? textNow(0) : "";
+    flowDrawn = drawFlow(c, flow, program, liveX(), liveTop(), liveHeight(), flowScroll);
+    if (dragging != "") {
+        drawDragged(c, flow, dragging, dragFromX, dragFromY, dragX, dragY);
+    }
+}
+
+// The wheel over Flow scrolls it.
+function wheeled(x: int, y: int, across: int, down: int): error {
+    if (liveTab != 1 || !inside(x, y, liveX(), liveTop(), liveWidth, liveHeight())) {
+        return none;
+    }
+    scrollFlowTo(flowScroll + down * 36);
+}
+
+function scrollFlowTo(to: int) {
+    let was = flowScroll;
+    let most = flowDrawn.maxScroll;
+    flowScroll = to < 0 ? 0 : to > most ? most : to;
+    if (flowScroll != was) {
+        redraw(win);
+    }
+}
+
+// A click in Flow: on a dot, a new handler starts being dragged out;
+// on a box, its code is shown, in its own file.
+function flowPressed(x: int, y: int): error {
+    let d = dotAt(flowDrawn, x, y);
+    if (d >= 0) {
+        dragging = flowDrawn.dots[d].name;
+        dragFromX = flowDrawn.dots[d].x;
+        dragFromY = flowDrawn.dots[d].y;
+        dragX = x;
+        dragY = y;
+        redraw(win);
+        return none;
+    }
+    let b = boxAt(flowDrawn, x, y);
+    if (b >= 0) {
+        return showAt(flowDrawn.boxes[b].file, flowDrawn.boxes[b].line);
+    }
+    panning = flowDrawn.maxScroll > 0;   // empty space: dragging it scrolls
+    panFromY = y;
+    panFromScroll = flowScroll;
+}
+
+function mouseMoved(x: int, y: int): error {
+    if (tileHeld >= 0) {
+        tileDragged(x, y);
+        return none;
+    }
+    if (panning) {
+        scrollFlowTo(panFromScroll - (y - panFromY));
+        return none;
+    }
+    if (dragging != "") {
+        dragX = x;
+        dragY = y;
+        redraw(win);
+    }
+}
+
+// Let go: a tile onto the app, or a dot on empty space in Flow, which
+// adds `onClick(more, () => { });` before run(), with the cursor inside it.
+function mouseUp(x: int, y: int): error {
+    panning = false;
+    if (tileHeld >= 0) {
+        return tileDropped(x, y);
+    }
+    if (dragging == "") {
+        return none;
+    }
+    let name = dragging;
+    dragging = "";
+    redraw(win);
+    if (liveTab != 1 || boxAt(flowDrawn, x, y) >= 0 || !inside(x, y, liveX(), liveTop(), liveWidth, liveHeight())) {
+        return none;
+    }
+    showAllCode();
+    keepCurrent();
+    let added, at = addBeforeRun(withImport(files[0].text, "onClick"), [`onClick(${name}, () => {`, "    ", "});", ""]);
+    changeProgram(added, at + 2);
+    say(`Added onClick for ${name} on line ${at + 1}.`);
+    showConsole();
+}
+
+// A file shown at a line, in All code.
+function showAt(file: int, line: int): error {
+    if (file < 0 || file >= files.length) {
+        return none;
+    }
+    if (thisControl) {
+        showAllCode();
+        redraw(win);
+    }
+    if (file != current) {
+        keepCurrent();
+        showFile(file);
+    }
+    goToLine(code, line);
+}
+
+// Where the program is: "Live · main.tnkr · Saved".
+function statusWords(): string {
+    let mode = liveTab == 0 ? "Live" : liveTab == 1 ? "Flow" : "Design";
+    if (building != 0) {
+        mode = "Building";
+    } else if (paused) {
+        mode = "Paused";
+    } else if (crashed) {
+        mode = "Stopped with a mistake";
+    } else if (running == 0) {
+        mode = "Stopped";
+    } else if (debugging) {
+        mode = `Debugging · ${mode}`;
+    }
+    let saved = anyChanged() ? "Not saved" : "Saved";
+    let name = files.length > 0 ? tabName(files[current]) : "No file";
+    return `${mode} · ${name} · ${saved}`;
+}
+
+function paintBehind(c: Canvas, w: float, h: float): error {
+    rect(c, 0, 0, width, height, cWin);
+    // The toolbar, with its separators and where we are.
+    rect(c, 0, 0, width, toolbarHeight - 1, cInfo);
+    rect(c, 0, toolbarHeight - 1, width, 1, cWell);
+    rect(c, toolX(4) - 10, 9, 1, 20, cRaise);
+    rect(c, toolX(7) - 10, 9, 1, 20, cRaise);
+    let status = statusWords();
+    let sw = textWidth(status, sans, 12);
+    text(c, width - 12 - sw, 24, status, sans, 12, cSoft);
+    text(c, width - 12 - sw - 16, 24, "●", sans, 10,
+         paused ? cYellow : crashed ? cRed : running != 0 ? cGreen : building != 0 ? cYellow : cDim);
+
+    // The Controls palette, or while paused the call stack.
+    rect(c, paletteWidth, bodyTop(), 1, height - bodyTop(), cLine);
+    if (paused || crashed) {
+        drawCallStack(c, callStack, bodyTop(), height - 8);
+    }
+    if (stopListShown()) {
+        drawStopList(c, stopPoints, stopListTop(), height - 8, stopsOn, stopHere());
+    } else if (!(paused || crashed)) {
+        drawPalette(c, pickedTile);
+    }
+
+    // The file tabs, the view switch, and the console's title row.
+    let names = files.length > 0 ? fileTabNames() : ["No file"];
+    drawTabs(c, codeX(), bodyTop(), codeWidth(), names, current);
+    let edges = tabEdges(codeX(), names);
+    for (let i = 0; i < files.length; i++) {
+        if (files[i].library) {
+            text(c, edges[i] + 14, bodyTop() + 18, "◆", sans, 12, cPurple);
+        }
+    }
+    let v = viewBoxes();
+    roundRect(c, thisControl ? v[2] : v[0], bodyTop() + 4, thisControl ? v[3] : v[1], 20, 5, cRaise);
+    text(c, v[0] + 14, bodyTop() + 18, "All code", sans, 12, thisControl ? cSoft : cWhite);
+    text(c, v[2] + 14, bodyTop() + 18, "This control", sans, 12, thisControl ? cWhite : cSoft);
+    rect(c, codeX(), consoleTop(), codeWidth(), 1, cLine);
+    rect(c, codeX(), consoleTop() + 1, codeWidth(), 19, cInfo);
+    text(c, codeX() + 12, consoleTop() + 15, "CONSOLE", sans, 11, cSoft);
+    let problems = `Problems ${problemCount}`;
+    text(c, codeX() + codeWidth() - 12 - textWidth(problems, sans, 11), consoleTop() + 15, problems, sans, 11,
+         problemCount > 0 ? cRed : cSoft);
+
+    // The app: Live, Flow, Design.
+    rect(c, liveX() - 1, bodyTop(), 1, height - bodyTop(), cLine);
+    drawTabs(c, liveX(), bodyTop(), liveWidth, ["Live", "Flow", "Design"], liveTab);
+    rect(c, liveX(), liveTop(), liveWidth, liveHeight(), cDesk);
+    for (let dy = 7; dy < liveHeight(); dy += 14) {
+        for (let dx = 7; dx < liveWidth; dx += 14) {
+            circle(c, liveX() + dx, liveTop() + dy, 1, cDots);
+        }
+    }
+    if (liveTab == 1) {
+        paintFlow(c);
+    } else {
+        drawAppFrame(c);
+    }
+    if (paused || crashed) {
+        valueRows = drawValues(c, { x: liveX(), y: inspectorY(), w: liveWidth, bottom: height - 10, crashed: crashed,
+                                    pauseFile: pauseFile, pauseLine: pauseLine, stack: callStack,
+                                    values: shownValues, last: lastValues, watching: watching, open: openValues });
+    } else {
+        drawInspector(c, liveX(), inspectorY(), liveWidth, picked, inspectorEditable());
+    }
+    drawCheck(c);
+    if (making) {
+        drawMaking(c, codeX(), codeTop(), codeWidth(), consoleTop() - codeTop(), fieldTop(), panelWords());
+    }
+    if (tileHeld >= 0 && tileMoving) {
+        drawHeldTile(c, tileHeld, tileAtX, tileAtY);
+    }
+}
+onPaintBehind(win, paintBehind);
+
+// ---- Showing where we are ----
+
+function anyChanged(): bool {
+    return files.some((f) => { return f.changed; });
+}
+
+function showStatus() {
+    setEnabled(stopButton, building != 0 || running != 0);
+    setEnabled(stopItem, building != 0 || running != 0);
+    setEnabled(pauseButton, debugging && running != 0 && !paused);
+    setEnabled(pauseItem, debugging && running != 0 && !paused);
+    for (let b of [overButton, inButton, outButton]) {
+        setEnabled(b, paused);
+    }
+    for (let m of [overItem, inItem, outItem]) {
+        setEnabled(m, paused);
+    }
+    setText(debugButton, paused ? "⬢ Carry on" : "⬢ Debug");
+    placeInspector();
+    redraw(win);
+}
+
+function showConsole() {
+    setRows(output, lines.map((l) => { return [l.text]; }));
+    if (lines.length > 0) {
+        setChoice(output, lines.length - 1);
+    }
+    redraw(win);
+}
+
+function say(said: string) {
+    lines = [...lines, plain(said)];
+}
+
+// ---- Files ----
+
+// The code pane's text kept in its file, before switching or saving
+// (not in This control: that's a view, made from the file).
+function keepCurrent() {
+    if (files.length > 0 && !thisControl) {
+        files[current] = { ...files[current], text: getText(code) };
+    }
+}
+
+function showFile(index: int) {
+    current = index;
+    if (thisControl) {
+        showThisControl();
+    } else {
+        setText(code, files[index].text);
+    }
+    showMarks();
+    showStatus();
+}
+
+function saveAll(): error {
+    keepCurrent();
+    for (let i = 0; i < files.length; i++) {
+        if (files[i].changed) {
+            try writeFile(files[i].path, files[i].text);
+            files[i] = { ...files[i], changed: false };
+        }
+    }
+    keepStops();
+    showStatus();
+}
+
+// ---- This control: only the picked control's code ----
+
+// Read-only for now: edit it in All code.
+function showThisControl() {
+    setText(code, controlCode(texts(), tabNames(), picked.name));
+    setReadOnly(code, true);
+}
+
+// Back to All code, if This control was showing.
+function showAllCode() {
+    if (!thisControl) {
+        return;
+    }
+    thisControl = false;
+    setReadOnly(code, false);
+    setText(code, files.length > 0 ? files[current].text : "");
+}
+
+// ---- The panel: New Project, New Tinkle File and Deploy ----
+
+// It sits where the code goes. The tinker command does the work, so the
+// Workshop and the command line do the same: tinker init -list gives the
+// templates and tinker init makes a project, which is then opened;
+// tinker add makes a Tinkle file, and its import is added to the
+// program; a plain build then tinker deploy copies the app to Apps.
+
+// Where the panel's field (or check) goes; the list is above it.
+function fieldTop(): int {
+    if (panelKind != 0) {
+        return codeTop() + 90;
+    }
+    let bottom = consoleTop() - 140;
+    return (bottom < codeTop() + 150 ? codeTop() + 150 : bottom) + 30;
+}
+
+function panelWords(): Panel {
+    let waiting = "";
+    if (lister != 0) {
+        waiting = "Looking for templates…";
+    } else if (maker != 0) {
+        waiting = panelKind == 0 ? `Making ${makeName}…` : panelKind == 1 ? `Adding ${makeName}…`
+                  : deployStage == 1 ? `Building ${appName}…` : `Deploying ${appName}…`;
+    }
+    if (panelKind == 0) {
+        return { title: "New Project", pick: "Pick a template:", name: "The app's name:", waiting: waiting };
+    }
+    if (panelKind == 1) {
+        return { title: "New Tinkle File", pick: "",
+                 name: "Its name: lowercase letters and digits, with / for a folder (ship/ship).", waiting: waiting };
+    }
+    return { title: `Deploy ${appName}`, pick: "",
+             name: "It's built (its version moves on), then copied to your Apps. One already there is replaced.",
+             waiting: waiting };
+}
+
+function placeMaking() {
+    let x = codeX() + 20;
+    let w = codeWidth() - 40;
+    let top = fieldTop();
+    moveAt(templateList, x, codeTop() + 70, w, top - 30 - codeTop() - 70);
+    moveAt(nameField, x, top, w < 360 ? w : 360, 22);
+    moveAt(everyoneCheck, x, top, w < 360 ? w : 360, 22);
+    moveAt(makeButton, x, top + 34, 90, 26);
+    moveAt(cancelButton, x + 100, top + 34, 90, 26);
+}
+
+// The menu items that open the panel: not while it's open, and those for
+// a project only with one open.
+function showMenus() {
+    setEnabled(newItem, !making);
+    setEnabled(tinkleItem, !making && files.length > 0);
+    setEnabled(deployItem, !making && files.length > 0);
+}
+
+// The panel shown (in place of the code) or put away.
+function showMaking(on: bool) {
+    making = on;
+    placeMaking();
+    setShown(templateList, on && panelKind == 0);
+    setShown(nameField, on && panelKind != 2);
+    setShown(everyoneCheck, on && panelKind == 2);
+    setShown(makeButton, on);
+    setShown(cancelButton, on);
+    setText(makeButton, panelKind == 2 ? "Deploy" : panelKind == 1 ? "Add" : "Make");
+    setShown(code, !on);
+    showMenus();
+    redraw(win);
+}
+
+// File > New Project: the panel, with the templates tinker has.
+function newProject(): error {
+    if (making || maker != 0) {
+        return none;
+    }
+    panelKind = 0;
+    templates = [];
+    setRows(templateList, []);
+    setText(nameField, "");
+    makeSaid = "";
+    let task, err = startProgram("tinker", listArgs());
+    if (err != none) {
+        say(`✗ Can't start the tinker command: ${string(err)}`);
+        showConsole();
+        return none;
+    }
+    lister = task;
+    showMaking(true);
+}
+
+// File > New Tinkle File: asks its name.
+function newTinkle(): error {
+    if (making || maker != 0 || files.length == 0) {
+        return none;
+    }
+    panelKind = 1;
+    setText(nameField, "");
+    showMaking(true);
+}
+
+// Program > Deploy: asks first, and whether it's for everyone.
+function deployNow(): error {
+    if (making || maker != 0 || files.length == 0) {
+        return none;
+    }
+    panelKind = 2;
+    setChecked(everyoneCheck, false);
+    showMaking(true);
+}
+
+// The tinker command with these words, its output read each tick.
+function runTinker(words: string[]): bool {
+    makeSaid = "";
+    let task, err = startProgram("tinker", words);
+    if (err != none) {
+        say(`✗ Can't start the tinker command: ${string(err)}`);
+        showConsole();
+        return false;
+    }
+    maker = task;
+    setEnabled(makeButton, false);
+    redraw(win);
+    return true;
+}
+
+// The panel's Make, Add or Deploy.
+function panelGo(): error {
+    if (lister != 0 || maker != 0) {
+        return none;
+    }
+    if (panelKind == 2) {
+        let saveErr = saveAll();
+        if (saveErr != none) {
+            say(`✗ Can't save: ${string(saveErr)}`);
+            showConsole();
+            return none;
+        }
+        lines = [];
+        problemCount = 0;
+        say(`Building ${appName} to deploy…`);
+        showConsole();
+        if (runTinker(deployBuildArgs(project))) {
+            deployStage = 1;
+        }
+        return none;
+    }
+    makeName = getText(nameField).trim();
+    if (panelKind == 1) {
+        if (makeName == "") {
+            say("Type the Tinkle file's name.");
+            showConsole();
+            return none;
+        }
+        let ok = runTinker(addArgs(project, makeName));
+        return none;
+    }
+    let pick = getChoice(templateList);
+    if (pick < 0 || pick >= templates.length) {
+        say("Pick a template for the new project.");
+        showConsole();
+        return none;
+    }
+    if (makeName == "") {
+        say("Type the new app's name.");
+        showConsole();
+        return none;
+    }
+    makeTemplate = templates[pick].name;
+    let started = runTinker(makeArgs(makeTemplate, makeName));
+}
+
+// Every line the tinker command printed, in the console.
+function sayAll(said: string) {
+    for (let line of said.trim().split("\n")) {
+        if (line != "") {
+            say(line);
+        }
+    }
+}
+
+// Each tick: what tinker has printed, and whether it's ended.
+function lookMaking() {
+    if (lister != 0) {
+        makeSaid = `${makeSaid}${readOutput(lister)}`;
+        if (hasEnded(lister)) {
+            let ended = endCode(lister);
+            lister = 0;
+            templates = templatesFrom(makeSaid);
+            setRows(templateList, templates.map((t) => { return [t.name, t.description]; }));
+            if (templates.length > 0) {
+                setChoice(templateList, 0);
+            } else {
+                say(ended == 0 ? "✗ tinker has no templates." : `✗ ${makeSaid.trim()}`);
+                showConsole();
+            }
+            redraw(win);
+        }
+    }
+    if (maker == 0) {
+        return;
+    }
+    makeSaid = `${makeSaid}${readOutput(maker)}`;
+    if (!hasEnded(maker)) {
+        return;
+    }
+    let ended = endCode(maker);
+    maker = 0;
+    setEnabled(makeButton, true);
+    if (panelKind == 0) {
+        let folder = ended == 0 ? madeFolder(makeSaid, makeName, makeTemplate) : "";
+        sayAll(makeSaid);
+        if (folder != "") {
+            showMaking(false);
+            switchTo(folder);
+        }
+    } else if (panelKind == 1) {
+        sayAll(makeSaid);
+        if (ended == 0) {
+            showMaking(false);
+            addedTinkle(makeName);
+        }
+    } else if (deployStage == 1) {
+        for (let line of makeSaid.trim().split("\n")) {
+            let l = problemLine(line);
+            if (l.file != "") {
+                problemCount += 1;
+            }
+            if (line != "") {
+                lines = [...lines, l];
+            }
+        }
+        deployStage = 0;
+        if (ended != 0 || problemCount > 0) {
+            say("✗ Not built, so not deployed.");
+        } else if (runTinker(deployArgs(project, isChecked(everyoneCheck)))) {
+            deployStage = 2;
+        }
+    } else {
+        sayAll(makeSaid);
+        deployStage = 0;
+        if (ended == 0) {
+            showMaking(false);
+        }
+    }
+    showConsole();
+    showStatus();
+}
+
+// tinker add made source/NAME: the program imports it, and the project's
+// opened again, showing it.
+function addedTinkle(name: string) {
+    showAllCode();
+    keepCurrent();
+    files[0] = { ...files[0], text: withTinkleImport(files[0].text, name), changed: true };
+    if (current == 0) {
+        setText(code, files[0].text);
+    }
+    switchTo(project);
+    let at = fileNamed(files, name);
+    if (at > 0) {
+        showFile(at);
+    }
+}
+
+// Another project opened in this window: the one open is saved first,
+// and anything it was running stopped.
+function switchTo(folder: string) {
+    let saveErr = saveAll();
+    if (saveErr != none) {
+        say(`✗ Can't save: ${string(saveErr)}`);
+        return;
+    }
+    stopRun();
+    showAllCode();
+    picked = nothingPicked;
+    stopPoints = [];
+    savedStops = "";
+    current = 0;
+    flowScroll = 0;
+    flowStale = true;
+    let err = open(folder);
+    let ok = err == none;
+    setEnabled(runButton, ok);
+    setEnabled(runItem, ok);
+    setEnabled(code, ok);
+    if (!ok) {
+        files = [];
+        setText(code, "");
+        setTitle(win, "Tinker Workshop");
+        say(`✗ ${string(err)}`);
+        showMenus();
+        showStatus();
+        return;
+    }
+    setTitle(win, `Tinker Workshop — ${appName}`);
+    loadStops();
+    showFile(0);
+    showStopCount();
+    placeInspector();
+    showMenus();
+    say(`Opened ${appName}.`);
+}
+
+// ---- Running ----
+
+// A line the build or the app printed: the app's hidden reports to the
+// Workshop, the build's problems, or words for the console.
+function took(line: string) {
+    if (running != 0 && debugging && line.startsWith("\tworkshop-") && debugLine(line.split("\t"))) {
+        return;
+    }
+    if (running != 0 && line.startsWith("\tworkshop-pick\t")) {
+        pickedControl(line.split("\t"));
+        return;
+    }
+    if (running != 0 && line.startsWith("\tworkshop-moved\t")) {
+        movedControl(line.split("\t"));
+        return;
+    }
+    if (building != 0) {
+        let l = problemLine(line);
+        if (l.line > 0) {
+            problemCount += 1;
+        }
+        lines = [...lines, l];
+        return;
+    }
+    say(`› ${line}`);
+}
+
+// ---- Picking ----
+
+// "\tworkshop-pick\t" then the control's number (0: none), x, y, width
+// and height in points: the app's Toolbox sends it on each click.
+function pickedControl(parts: string[]) {
+    if (parts.length < 7) {
+        return;
+    }
+    let number, bad = int(parts[2]);
+    if (bad != none || number <= 0) {
+        return;
+    }
+    let made = controlsMade(files[0].text);
+    let box = `${parts[3]}, ${parts[4]}`;
+    let size = `${parts[5]} × ${parts[6]}`;
+    if (number > made.length) {
+        picked = { ...nothingPicked, name: `control ${number}`, box: box, size: size,
+                   note: "Made where the Workshop can't read it (in a loop or a function)." };
+        placeInspector();
+        redraw(win);
+        return;
+    }
+    let m = made[number - 1];
+    let events, changedBy = eventsOf(texts(), m.name);
+    picked = { line: m.line, name: m.name, kind: m.kind, text: lastWords(m.args), box: box, size: size, note: "",
+               events: events, changedBy: changedBy, hasText: m.args.indexOf("\"") >= 0 };
+    fillInspector();
+    if (thisControl) {
+        showThisControl();
+    } else {
+        toLine(m.line);
+    }
+    redraw(win);
+}
+
+// ---- Design: the code follows the controls ----
+
+// The program's text changed by the Workshop: kept, and shown if it's
+// the file in the code pane.
+function changeProgram(newText: string, line: int) {
+    keepCurrent();
+    files[0] = { ...files[0], text: newText, changed: true };
+    current = 0;
+    if (thisControl) {
+        showThisControl();
+    } else {
+        setText(code, newText);
+        goToLine(code, line);
+    }
+    showMarks();
+    showStatus();
+}
+
+// "\tworkshop-moved\t" then the control's number and its new box.
+function movedControl(parts: string[]) {
+    if (parts.length < 7) {
+        return;
+    }
+    let number, bad = int(parts[2]);
+    let x, b1 = int(parts[3]);
+    let y, b2 = int(parts[4]);
+    let w, b3 = int(parts[5]);
+    let h, b4 = int(parts[6]);
+    if (bad != none || b1 != none || b2 != none || b3 != none || b4 != none) {
+        return;
+    }
+    keepCurrent();
+    let made = controlsMade(files[0].text);
+    if (number < 1 || number > made.length) {
+        say("✗ The Workshop can't find the line that made that control.");
+        showConsole();
+        return;
+    }
+    let all = files[0].text.split("\n");
+    let at = made[number - 1].line - 1;
+    let changed = withBox(all[at], x, y, w, h);
+    if (changed == "") {
+        say(`✗ Line ${at + 1} works out its place, so the Workshop can't change it.`);
+        showConsole();
+        return;
+    }
+    all[at] = changed;
+    changeProgram(all.join("\n"), at + 1);
+    picked.box = `${x}, ${y}`;
+    picked.size = `${w} × ${h}`;
+    fillInspector();
+    redraw(win);
+}
+
+// ---- The Controls palette ----
+
+// Double-clicked in the palette, or dropped on the app: its line added
+// before run(), then the app runs again to show it.
+function addControl(k: int, x: int, y: int): error {
+    if (k < 0 || k >= kinds.length || files.length == 0) {
+        return none;
+    }
+    if (kinds[k].call == "") {
+        say(`✗ ${kinds[k].title} can't be added from the palette yet.`);
+        showConsole();
+        return none;
+    }
+    showAllCode();
+    keepCurrent();
+    let program = files[0].text;
+    let owner = windowName(program);
+    if (owner == "") {
+        say("✗ Make a window first (newWindowAt), then add controls to it.");
+        showConsole();
+        return none;
+    }
+    let name = freshName(program, baseName(k));
+    let added, at = addBeforeRun(withImport(program, kinds[k].call), [controlLine(k, name, owner, x, y), ""]);
+    changeProgram(added, at + 1);
+    say(`Added ${name} on line ${at + 1}.`);
+    showConsole();
+    if (running != 0) {
+        return startRun();
+    }
+}
+
+// A tile dragged: drawn under the pointer once it's moved a little.
+function tileDragged(x: int, y: int) {
+    if (!tileMoving && (x - tileX0) * (x - tileX0) + (y - tileY0) * (y - tileY0) < 36) {
+        return;
+    }
+    tileMoving = true;
+    tileAtX = x;
+    tileAtY = y;
+    redraw(win);
+}
+
+// Let go: on the app (Live or Design), the control is added where it
+// was dropped, its top left at the pointer, on the 2-point grid.
+function tileDropped(x: int, y: int): error {
+    let k = tileHeld;
+    let moving = tileMoving;
+    tileHeld = -1;
+    tileMoving = false;
+    if (!moving) {
+        return none;
+    }
+    redraw(win);
+    let b = appBox();
+    let top = b[1] + barHeight;
+    if (liveTab == 1 || !inside(x, y, b[0], top, b[2], b[3])) {
+        return none;
+    }
+    return addControl(k, int((x - b[0]) / 2) * 2, int((y - top) / 2) * 2);
+}
+
+// The program's own file, at a line.
+function toLine(line: int) {
+    showAllCode();
+    if (current != 0) {
+        keepCurrent();
+        showFile(0);
+    }
+    goToLine(code, line);
+}
+
+// What came since the last look, as whole lines.
+function gather(program: int) {
+    let whole, rest = wholeLines(pending, readOutput(program));
+    pending = rest;
+    for (let line of whole) {
+        took(line);
+    }
+}
+
+// Anything left over once a program has ended.
+function flush() {
+    if (pending != "") {
+        took(pending);
+        pending = "";
+    }
+}
+
+function startRun(): error {
+    return startBuild(false);
+}
+
+function startDebug(): error {
+    if (paused) {
+        return carryOn("go");      // the button says Carry on while paused
+    }
+    return startBuild(true);
+}
+
+// Saves every file, builds the project (for debugging, or not) with
+// tinker -list, then runs it.
+function startBuild(debug: bool): error {
+    if (building != 0 || running != 0) {
+        stopRun();
+    }
+    wantDebug = debug;
+    paused = false;
+    crashed = false;
+    callStack = [];
+    shownValues = [];
+    lastValues = [];
+    orders = [];
+    runToOrder = "";
+    showMarks();
+    lines = [];
+    problemCount = 0;
+    pending = "";
+    let saveErr = saveAll();
+    if (saveErr != none) {
+        say(`✗ Can't save: ${string(saveErr)}`);
+        showConsole();
+        showStatus();
+        return none;
+    }
+    say(debug ? `Building ${appName} for debugging…` : `Building ${appName}…`);
+    let task, err = startProgram("tinker", buildArgs(project, debug));
+    if (err != none) {
+        say(`✗ Can't start the tinker command: ${string(err)}`);
+    } else {
+        building = task;
+    }
+    showConsole();
+    showStatus();
+}
+
+function stopRun() {
+    let which = building != 0 ? building : running;
+    if (which != 0) {
+        let err = stopProgram(which);
+        if (err == none) {
+            say(building != 0 ? "Build stopped." : `${appName} stopped.`);
+        }
+        building = 0;
+        running = 0;
+        debugging = false;
+        paused = false;
+        flush();
+        showMarks();
+        showConsole();
+        showStatus();
+    }
+}
+
+// The build has ended: start the app it made in build/, unless there
+// were problems.
+function built() {
+    flush();
+    let ended = endCode(building);
+    building = 0;
+    if (ended != 0 || problemCount > 0) {
+        if (problemCount == 0) {
+            say("✗ Not built.");
+        }
+        return;
+    }
+    let task, err = startProgram(builtApp(project, appName), []);
+    if (err != none) {
+        say(`✗ Can't start ${appName}: ${string(err)}`);
+    } else {
+        running = task;
+        debugging = wantDebug;
+        say(wantDebug ? `✓ Built ${appName} for debugging, running` : `✓ Built ${appName}, running`);
+        showLive();
+    }
+}
+
+// Ten times a second: what the build or the app printed, and whether it
+// ended. Also the clock for double-clicks on the palette.
+let ticks = 0;
+let shown = false;             // the app's window placed in the Live pane yet
+function look(): error {
+    ticks += 1;
+    let before = lines.length;
+    lookMaking();
+    if (building != 0) {
+        gather(building);
+        if (hasEnded(building)) {
+            built();
+            showStatus();
+        }
+    } else if (running != 0) {
+        tellOrders();
+        gather(running);
+        if (!shown) {
+            showLive();    // its window may not have been open the first time
+            shown = ticks % 10 == 0;
+        }
+        if (hasEnded(running)) {
+            flush();
+            let ended = endCode(running);
+            say(ended == 0 ? `${appName} ended.` : `${appName} ended (code ${ended}).`);
+            running = 0;
+            debugging = false;
+            paused = false;
+            shown = false;
+            showMarks();
+            showStatus();
+        }
+    }
+    if (lines.length != before) {
+        showConsole();
+    }
+    if (editTick > 0 && ticks - editTick >= 5) {
+        let err = applyInspector();
+    }
+    if (flowStale && liveTab == 1) {
+        redraw(win);           // Flow follows the code as it's typed
+    }
+    flowStale = false;
+}
+
+// A problem picked in the console: its file shown, at its line.
+function jump(row: int): error {
+    if (row < 0 || row >= lines.length || lines[row].line == 0) {
+        return none;
+    }
+    return showAt(fileNamed(files, lines[row].file), lines[row].line);
+}
+
+// ---- Debugging ----
+//
+// Debug builds the project with tinker -debug and runs it. Its runtime
+// opens a letterbox and, before its first line, takes the stop points
+// and "go" from us (tellProgram). At a stop point, a step or Pause it
+// freezes and reports where it is, its call stack and its values, as
+// hidden output lines (tinker/runtime/debug.c). It then waits for go, in,
+// over or out. No new kernel call: only the program that started it may
+// tell it anything.
+
+// The red dots in the code pane: the shown file's stop points, and the
+// line paused at, with its values beside it.
+function showMarks() {
+    if (files.length == 0 || thisControl) {
+        setLineMarks(code, []);
+        setLitLine(code, 0);
+        return;
+    }
+    setLineMarks(code, linesIn(stopPoints, files[current].name));
+    let lit = (paused || crashed) && fileNamed(files, pauseFile) == current ? pauseLine : 0;
+    setLitLine(code, lit);
+    let all = getText(code).split("\n");
+    let note = lit > 0 && lit <= all.length ? valuesOnLine(all[lit - 1], shownValues) : "";
+    setLineNote(code, lit, note);
+}
+
+// The stop points changed: shown, counted, and told to a program being
+// debugged.
+function stopsChanged() {
+    showMarks();
+    showStopCount();
+    if (debugging && running != 0) {
+        orders = [...orders, ...stopOrders(stopPoints, stopsOn)];
+        tellOrders();
+    }
+}
+
+// Margin click: a stop point on that line, or off again.
+function toggleStop(line: int): error {
+    if (files.length == 0 || thisControl) {
+        return none;
+    }
+    stopPoints = toggled(stopPoints, files[current].name, line);
+    stopsChanged();
+}
+
+// Typing moves the red dots with their lines (the Toolbox does it): the
+// shown file's stop points are read back from them.
+function marksMoved() {
+    if (files.length == 0 || thisControl) {
+        return;
+    }
+    let name = files[current].name;
+    let now = lineMarks(code);
+    if (now == linesIn(stopPoints, name)) {
+        return;
+    }
+    stopPoints = moved(stopPoints, name, now);
+    showStopCount();
+    if (debugging && running != 0) {
+        orders = [...orders, ...stopOrders(stopPoints, stopsOn)];
+        tellOrders();
+    }
+}
+
+// The stop points are kept in the project, in .project-settings/stops,
+// so they're there next time it's opened.
+function loadStops() {
+    let saved, err = readFile(settingsPath(project, "stops"));
+    if (err != none) {
+        return;
+    }
+    savedStops = saved;
+    stopPoints = stopsFrom(saved).filter((p) => { return fileNamed(files, p.file) >= 0; });
+}
+function keepStops() {
+    if (files.length == 0) {
+        return;
+    }
+    let now = stopsText(stopPoints);
+    if (now == savedStops) {
+        return;
+    }
+    let err = writeFile(settingsPath(project, "stops"), now);
+    if (err == none) {
+        savedStops = now;
+    }
+}
+
+function showStopCount() {
+    setText(pointsButton, stopsOn ? `● Stop points ${stopPoints.length}` : "○ Stop points off");
+    if (stopListShown()) {
+        redraw(win);
+    }
+}
+
+// Told to the app, as soon as its letterbox takes it.
+function tellOrders() {
+    while (running != 0 && orders.length > 0) {
+        let err = tellProgram(running, orders[0]);
+        if (err != none) {
+            return;            // not open yet, or full: next tick
+        }
+        orders = orders.slice(1, orders.length);
+    }
+}
+
+// Go on from a pause: go, in, over or out.
+function carryOn(order: string): error {
+    if (!paused || running == 0) {
+        return none;
+    }
+    paused = false;
+    orders = [...orders, order];
+    tellOrders();
+    showMarks();
+    showStatus();
+}
+
+// The app's reports, line by line.
+function debugLine(parts: string[]): bool {
+    let kind = parts[1];
+    if (kind == "workshop-debug") {
+        let what = parts.length >= 3 ? parts[2] : "ready";
+        if (what == "ready") {
+            let start = stopOrders(stopPoints, stopsOn);
+            orders = runToOrder != "" ? [...start, runToOrder, "go"] : [...start, "go"];
+            runToOrder = "";
+        } else if (what == "going") {
+            say(`Debugging: ${parts.length >= 4 ? parts[3] : "0"} stop points set.`);
+            if (parts.length >= 6) {
+                say(`  (first stop in "${parts[4]}"; the program calls its file "${parts[5]}")`);
+            }
+        } else {
+            say(`✗ Can't debug: ${parts.length >= 4 ? parts[3] : what}`);
+        }
+        showConsole();
+        return true;
+    }
+    if (kind == "workshop-stopped" && parts.length >= 5) {
+        let n, bad = int(parts[3]);
+        pauseFile = parts[2];
+        pauseLine = bad == none ? n : 0;
+        comingWhy = parts[4];
+        comingFrames = [];
+        comingValues = [];
+        return true;
+    }
+    if (kind == "workshop-frame" && parts.length >= 5) {
+        let n, bad = int(parts[4]);
+        comingFrames = [...comingFrames, { name: parts[2], file: parts[3], line: bad == none ? n : 0 }];
+        return true;
+    }
+    if (kind == "workshop-value" && parts.length >= 5) {
+        comingValues = [...comingValues, { scope: parts[2], name: parts[3], value: parts.slice(4, parts.length).join("\t") }];
+        return true;
+    }
+    if (kind == "workshop-shown") {
+        callStack = comingFrames;
+        lastValues = shownValues;
+        shownValues = comingValues;
+        crashed = comingWhy == "crash";
+        paused = !crashed;
+        let where = `${pauseFile}, line ${pauseLine}`;
+        say(crashed ? `✗ Stopped with a mistake at ${where}: its values are on the right.`
+                    : comingWhy == "stop" ? `● Stop point: ${where}` : `❚❚ Paused at ${where}`);
+        showConsole();
+        let f = fileNamed(files, pauseFile);
+        if (f >= 0) {
+            let err = showAt(f, pauseLine);
+        }
+        showMarks();
+        showStatus();
+        return true;
+    }
+    return false;
+}
+
+// The stop points, listed where the palette is: under the call stack
+// while paused, or in its place when "Stop points" is clicked. Click one
+// to see its line, × to take it away; "all off" turns them all off.
+function stopListShown(): bool {
+    return stopList || ((paused || crashed) && stopPoints.length > 0);
+}
+function stopListTop(): int {
+    if (paused || crashed) {
+        return stackTop(bodyTop()) + stackRows(callStack) * (rowH + 4) + 34;
+    }
+    return bodyTop() + 30;
+}
+// The stop point paused at, or -1.
+function stopHere(): int {
+    if (!(paused || crashed)) {
+        return -1;
+    }
+    let f = fileNamed(files, pauseFile);
+    for (let i = 0; i < stopPoints.length; i++) {
+        if (stopPoints[i].line == pauseLine && fileNamed(files, stopPoints[i].file) == f) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+function toggleAllStops() {
+    stopsOn = !stopsOn;
+    setTicked(stopsOnItem, stopsOn);
+    stopsChanged();
+    redraw(win);
+}
+
+// A click in the list: true if it was there.
+function stopListClicked(x: int, y: int): bool {
+    if (!stopListShown() || x >= paletteWidth) {
+        return false;
+    }
+    let top = stopListTop();
+    if (y >= top - 26 && y < top) {
+        if (x >= paletteWidth - 16 - int(textWidth(switchWords(stopsOn), sans, 11))) {
+            toggleAllStops();
+        }
+        return true;
+    }
+    if (y < top) {
+        return false;
+    }
+    let i = rowAt(stopPoints, top, y);
+    if (i < 0) {
+        return true;
+    }
+    let p = stopPoints[i];
+    if (x >= paletteWidth - 30) {
+        stopPoints = [...stopPoints.slice(0, i), ...stopPoints.slice(i + 1, stopPoints.length)];
+        stopsChanged();
+        redraw(win);
+        return true;
+    }
+    let err = showAt(fileNamed(files, p.file), p.line);
+    return true;
+}
+
+// The "Check a value" field under the console: what it holds, and "+ Watch".
+function watchBox(): int[] {
+    let w = int(textWidth("+ Watch", sans, 11));
+    return [codeX() + codeWidth() - 12 - w, height - 22, w, 18];
+}
+function drawCheck(c: Canvas) {
+    let y = height - 9;
+    text(c, codeX() + 12, y, "Check a value:", sans, 11, cSoft);
+    if (checkWord != "") {
+        let v = valueOf(shownValues, checkWord);
+        let said = !(paused || crashed) ? "only while paused" : v == "" ? "not here" : `= ${v}`;
+        text(c, codeX() + 300, y, fit(said, 12, codeWidth() - 380), sans, 12, v == "" ? cDim : cGreen);
+        let b = watchBox();
+        text(c, b[0], y, "+ Watch", sans, 11, cBlue);
+    }
+}
+
+// ---- Clicks on what the Workshop draws ----
+
+let lastTile = -1;
+let lastTileTick = -100;
+
+function chooseLive(choice: int): error {
+    liveTab = choice;
+    designing = choice == 2;
+    redraw(win);
+    if (choice != 1 && running == 0 && building == 0 && files.length > 0 && designing) {
+        return startRun();           // Design shows the window, frozen: start it if needed
+    }
+    showLive();
+}
+
+function pressed(x: int, y: int): error {
+    // "+ Watch" by the checked value
+    if (checkWord != "") {
+        let b = watchBox();
+        if (inside(x, y, b[0] - 4, b[1], b[2] + 8, b[3])) {
+            if (!watching.includes(checkWord)) {
+                watching = [...watching, checkWord];
+            }
+            redraw(win);
+            return none;
+        }
+    }
+    // the stop points' list, where the palette is
+    if (stopListClicked(x, y)) {
+        return none;
+    }
+    if (stopList && !(paused || crashed) && x < paletteWidth && y >= bodyTop()) {
+        return none;               // the palette's tiles are hidden
+    }
+    // paused: the call stack (where the palette is), and where it's paused
+    if (paused || crashed) {
+        let top = stackTop(bodyTop());
+        if (x < paletteWidth && y >= top) {
+            let i = int((y - top) / (rowH + 4));
+            if (i >= 0 && i < stackRows(callStack)) {
+                return showAt(fileNamed(files, callStack[i].file), callStack[i].line);
+            }
+            return none;
+        }
+        if (x >= liveX() && y >= inspectorY() && y < inspectorY() + 28) {
+            return showAt(fileNamed(files, pauseFile), pauseLine);
+        }
+        if (x >= liveX()) {
+            for (let r of valueRows) {
+                if (y >= r.y - 14 && y < r.y + 4) {
+                    if (r.openable && x < liveX() + 150) {    // ▸ and its name: open it, or close it
+                        openValues = openValues.includes(r.key) ? openValues.filter((k) => { return k != r.key; })
+                                                                : [...openValues, r.key];
+                        redraw(win);
+                        return none;
+                    }
+                    say(`${r.name} = ${r.value}`);     // its value: in full, in the console
+                    showConsole();
+                    return none;
+                }
+            }
+        }
+        if (x < paletteWidth) {
+            return none;
+        }
+    }
+    // a tile: once picks it, twice adds it, held it may be dragged onto the app
+    let k = tileAt(x, y);
+    if (k >= 0) {
+        let twice = k == lastTile && ticks - lastTileTick <= 4;
+        pickedTile = k;
+        lastTile = k;
+        lastTileTick = ticks;
+        redraw(win);
+        if (twice) {
+            lastTile = -1;
+            return addControl(k, 20, 20);
+        }
+        tileHeld = k;
+        tileMoving = false;
+        tileX0 = x;
+        tileY0 = y;
+        return none;
+    }
+    // the file tabs, and All code or This control
+    if (y >= bodyTop() && y < bodyTop() + tabsHeight && x >= codeX() && x < codeX() + codeWidth()) {
+        let v = viewBoxes();
+        if (inside(x, y, v[0], bodyTop(), v[1], tabsHeight)) {
+            showAllCode();
+            redraw(win);
+            return none;
+        }
+        if (inside(x, y, v[2], bodyTop(), v[3], tabsHeight)) {
+            if (!thisControl && files.length > 0) {
+                keepCurrent();
+                thisControl = true;
+                showThisControl();
+                redraw(win);
+            }
+            return none;
+        }
+        let i = tabAt(x, codeX(), fileTabNames());
+        if (i >= 0 && i != current) {
+            keepCurrent();
+            showFile(i);
+        }
+        return none;
+    }
+    // Live, Flow, Design
+    if (y >= bodyTop() && y < bodyTop() + tabsHeight && x >= liveX()) {
+        let i = tabAt(x, liveX(), ["Live", "Flow", "Design"]);
+        if (i >= 0 && i != liveTab) {
+            return chooseLive(i);
+        }
+        return none;
+    }
+    // a box in Flow
+    if (liveTab == 1 && inside(x, y, liveX(), liveTop(), liveWidth, liveHeight())) {
+        return flowPressed(x, y);
+    }
+    // "line 9 →" in the Inspector
+    if (picked.line > 0) {
+        let b = lineLinkBox(width, inspectorY(), picked.line);
+        if (inside(x, y, b[0] - 4, b[1], b[2] + 8, b[3])) {
+            toLine(picked.line);
+        }
+    }
+}
+
+// Run to this line: the app stops there once (no stop point is left).
+// Debugging starts if it hasn't.
+function runToLine(): error {
+    if (files.length == 0 || thisControl) {
+        return none;
+    }
+    let order = `once\t${files[current].name}\t${getLine(code)}`;
+    if (paused) {
+        orders = [...orders, order];
+        return carryOn("go");
+    }
+    if (debugging && running != 0) {
+        orders = [...orders, order];
+        tellOrders();
+        return none;
+    }
+    let err = startBuild(true);
+    runToOrder = order;            // after startBuild, which clears the orders
+    return err;
+}
+
+function pauseNow(): error {
+    if (debugging && running != 0 && !paused) {
+        orders = [...orders, "pause"];
+        tellOrders();
+    }
+}
+
+function showStopList(): error {
+    stopList = !stopList;          // the list, where the palette is
+    redraw(win);
+}
+
+// ---- Starting ----
+
+if (opened != "") {
+    say(opened);
+    setEnabled(runButton, false);
+    setEnabled(runItem, false);
+    setEnabled(code, false);
+} else {
+    loadStops();
+    showFile(0);
+    showStopCount();
+    let more = files.length - 1;
+    say(more == 0 ? `Opened ${appName}.` : `Opened ${appName} and ${more} Tinkle file${more == 1 ? "" : "s"}.`);
+}
+showMenus();
+showConsole();
+showStatus();
+placeInspector();
+
+onEdit(code, (edited) => {
+    flowStale = true;
+    marksMoved();
+    if (files.length > 0 && !thisControl && !files[current].changed) {
+        files[current] = { ...files[current], changed: true };
+        showStatus();
+    }
+});
+onClick(runButton, startRun);
+onClick(runItem, startRun);
+onClick(stopButton, () => {
+    stopRun();
+});
+onClick(stopItem, () => {
+    stopRun();
+});
+onClick(saveItem, saveAll);
+onClick(newItem, newProject);
+onClick(tinkleItem, newTinkle);
+onClick(deployItem, deployNow);
+onClick(makeButton, panelGo);
+onClick(cancelButton, () => {
+    showMaking(false);
+});
+onChoose(templateList, (choice) => { return panelGo(); });
+onChoose(output, jump);
+onClick(output, () => { return jump(getChoice(output)); });
+onMouseDown(win, pressed);
+onClick(debugButton, startDebug);
+onClick(debugItem, startDebug);
+onClick(pauseButton, pauseNow);
+onClick(pauseItem, pauseNow);
+onClick(overButton, () => { return carryOn("over"); });
+onClick(inButton, () => { return carryOn("in"); });
+onClick(outButton, () => { return carryOn("out"); });
+onClick(overItem, () => { return carryOn("over"); });
+onClick(inItem, () => { return carryOn("in"); });
+onClick(outItem, () => { return carryOn("out"); });
+onClick(stopHereItem, () => { return toggleStop(getLine(code)); });
+onClick(runToItem, runToLine);
+onClick(stopListItem, showStopList);
+onClick(pointsButton, showStopList);
+onClick(stopsOnItem, () => {
+    toggleAllStops();
+});
+onLineNumberClick(code, toggleStop);
+onEdit(checkField, (typed) => {
+    checkWord = typed.trim();
+    redraw(win);
+});
+for (let f of [textEdit, placeEdit, sizeEdit]) {
+    onEdit(f, (typed) => {
+        editTick = ticks;
+    });
+}
+onMouseWheel(win, wheeled);
+onMouseMove(win, mouseMoved);
+onMouseUp(win, mouseUp);
+onResize(win, layOut);
+onTimer(win, 100, look);
+
+run();
+
+// The Workshop closed: the build or app it started goes with it, and
+// the stop points are kept for next time.
+keepStops();
+if (building != 0) {
+    let buildErr = stopProgram(building);
+}
+if (running != 0) {
+    let runErr = stopProgram(running);
+}
+if (lister != 0) {
+    let listErr = stopProgram(lister);
+}
+if (maker != 0) {
+    let makeErr = stopProgram(maker);
+}

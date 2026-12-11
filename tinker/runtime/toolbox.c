@@ -653,6 +653,11 @@ void tinker_setSizeLimitsAt(struct tk_handle *w_h, i64 min_width, i64 min_height
     tb_set_size_limits_at(w, (int)min_width, (int)min_height, (int)max_width, (int)max_height);
 }
 
+void tinker_setTitle(struct tk_handle *w_h, struct tk_string *title)
+{
+    tb_set_title(w_h->c, title->bytes);
+}
+
 i64 tinker_showProgramIn(struct tk_handle *w_h, i64 program, i64 x, i64 y, i64 width, i64 height, i64 design)
 {
     return tb_show_program_in(w_h->c, (int)program, (int)x, (int)y, (int)width, (int)height, design != 0);

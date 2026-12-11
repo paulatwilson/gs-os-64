@@ -33,6 +33,15 @@
  * -list gives each as a line for a program to read:
  *   template<Tab>name<Tab>description
  *
+ *   tinker add [-in PLACE] NAME
+ *
+ * adds a Tinkle file to the project PLACE is in (the current folder if
+ * left out): source/NAME, where NAME is lowercase letters and digits,
+ * in folders by job if wanted ("ship/ship"). Its last part must be new
+ * in the whole project, as Tinker names a file by it. The file starts
+ * with one function, aboutShip for "ship/ship", so it can be imported
+ * (the same as Tinker Workshop's New Tinkle File, which runs this).
+ *
  *   tinker deploy [system] [-yes] [PLACE]
  *
  * copies the project's built app to Home/Apps, or with system to /Apps
@@ -825,6 +834,112 @@ done:
     return status;
 }
 
+/* ---- New Tinkle files: tinker add ---- */
+
+/* Whether a file named `name` is anywhere under `folder`. */
+static bool name_used(const char *folder, const char *name)
+{
+    int fd = gs_open(folder, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return false;
+    bool used = false;
+    struct gs_file_info info;
+    while (!used && gs_read_folder(fd, &info) == 1) {
+        if (info.flags & GS_FLAG_FOLDER) {
+            char inner[GS_PATH_MAX];
+            snprintf(inner, sizeof(inner), "%s/%s", folder, info.name);
+            used = name_used(inner, name);
+        } else {
+            used = strcmp(info.name, name) == 0;
+        }
+    }
+    gs_close(fd);
+    return used;
+}
+
+/* A Tinkle file's name: parts of lowercase letters and digits (each
+ * starting with a letter), split by /. Its last part, or NULL. */
+static const char *good_tinkle_name(const char *name)
+{
+    const char *last = name;
+    bool start = true;
+    if (!name[0] || strlen(name) >= 64 || !strcmp(name, "main"))
+        return NULL;
+    for (const char *s = name; *s; s++) {
+        if (*s == '/') {
+            if (start)
+                return NULL;
+            start = true;
+            last = s + 1;
+        } else if ((*s >= 'a' && *s <= 'z') || (!start && *s >= '0' && *s <= '9')) {
+            start = false;
+        } else {
+            return NULL;
+        }
+    }
+    return start ? NULL : last;
+}
+
+static int add(int argc, char **argv)
+{
+    static struct project pr;
+    char here[GS_PATH_MAX];
+    const char *place = NULL;
+    int at = 2;
+    if (at + 1 < argc && strcmp(argv[at], "-in") == 0) {
+        place = argv[at + 1];
+        at += 2;
+    }
+    if (at != argc - 1) {
+        printf("usage: tinker add [-in PLACE] NAME\n");
+        return 1;
+    }
+    const char *name = argv[at];
+    const char *last = good_tinkle_name(name);
+    if (!last) {
+        printf("tinker: %s can't name a Tinkle file: use lowercase letters and digits, with / for folders "
+               "(ship/ship).\n", name);
+        return 1;
+    }
+    if (!place) {
+        gs_get_prefix(here, sizeof(here));
+        place = here;
+    }
+    if (!find_project(place, &pr)) {
+        printf("tinker: %s isn't in a project (no project.info above it).\n", place);
+        return 1;
+    }
+    char source[GS_PATH_MAX], path[GS_PATH_MAX], text[512];
+    snprintf(source, sizeof(source), "%s/" TK_PROJECT_SOURCE, pr.folder);
+    if (name_used(source, last)) {
+        printf("tinker: there's already a file called %s in this project: Tinker names a file by its "
+               "last part, so pick another name.\n", last);
+        return 1;
+    }
+    snprintf(path, sizeof(path), "%s/%s", source, name);
+    char *slash = strrchr(path, '/');
+    *slash = '\0';
+    int err = make_folders(path);
+    *slash = '/';
+    usize len = (usize)snprintf(text, sizeof(text),
+        "// %s: say here what this Tinkle file is for.\n"
+        "\n"
+        "// An example to start from: import it in main with\n"
+        "// import { about%c%s } from \"%s\";\n"
+        "export function about%c%s(): string {\n"
+        "    return \"%s\";\n"
+        "}\n",
+        last, last[0] - 'a' + 'A', last + 1, name, last[0] - 'a' + 'A', last + 1, last);
+    if (!err)
+        err = write_file(path, "TNKL", text, len);
+    if (err) {
+        printf("tinker: can't make %s: %s\n", path, gs_error_about(path, err));
+        return 1;
+    }
+    printf("Added %s.\n", name);
+    return 0;
+}
+
 /* ---- Deploying: tinker deploy ---- */
 
 /* Asks a yes or no question on the console. */
@@ -938,6 +1053,8 @@ int main(int argc, char **argv)
         return init(argc, argv);
     if (argc >= 2 && strcmp(argv[1], "deploy") == 0)
         return deploy(argc, argv);
+    if (argc >= 2 && strcmp(argv[1], "add") == 0)
+        return add(argc, argv);
     bool tree = false;
     enum tk_bump bump = TK_BUMP_BUILD;
     int at = 1;
@@ -969,6 +1086,7 @@ int main(int argc, char **argv)
     printf("usage: tinker [-tree | -list] [-debug] [-same | -minor | -major] [PLACE]\n"
            "       tinker init [-in FOLDER] [TEMPLATE] NAME\n"
            "       tinker init -list\n"
+           "       tinker add [-in PLACE] NAME\n"
            "       tinker deploy [system] [-yes] [PLACE]\n");
     return 1;
 }

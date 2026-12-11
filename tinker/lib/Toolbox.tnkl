@@ -214,6 +214,9 @@ export function moveAt(control: Button | Label | Check | Radio | Dropdown | Comb
 export function setSizeLimitsAt(window: Window, minWidth: int, minHeight: int, maxWidth: int, maxHeight: int);
 export function onResize(window: Window, handler: (width: int, height: int) => error);
 
+// A window's title, changed after it's made.
+export function setTitle(window: Window, title: string);
+
 // Shows a program's window inside this one, at x, y, width by height
 // points, with no frame: clicks and keys there go to it. Only for a
 // program this one started with startProgram (Programs). Call it again

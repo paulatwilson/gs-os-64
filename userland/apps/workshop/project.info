@@ -1,0 +1,8 @@
+# Tinker Workshop: a Tinker project (docs/workshop-spec.md, "The project folder")
+name = Tinker Workshop
+id = 1c66a37181811d3a
+version = 1.0.0
+description = Design and write Tinker apps and games
+copyright = Copyright © 2026 Nibble.
+licence 1 name = GS/OS 64 (PolyForm Noncommercial 1.0.0)
+licence 1 file = assets/licences/gsos64.txt

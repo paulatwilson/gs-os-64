@@ -387,19 +387,26 @@ APP_PROGS     := $(basename $(notdir $(wildcard userland/apps/*.c)))
 # Screen savers: each is saver.c (shared) and a file of its own, whose
 # comment has a "name = " line: its name in System/Screen Savers.
 SAVER_PROGS   := $(filter-out saver,$(basename $(notdir $(wildcard userland/savers/*.c))))
-# Apps written in Tinker (each userland/apps/NAME/*.tnkr), built on the
-# Mac by tkbuild, Tinker's own compiler, with the libraries tinker links
-# programs with in GS/OS. Tinker Workshop is the first (workshop-spec).
+# Apps written in Tinker, each a Tinker project in userland/apps/NAME
+# (project.info, source/main.tnkr and its Tinkle files: workshop-spec,
+# "The project folder"), built on the Mac by tkbuild, Tinker's own
+# compiler, with the libraries tinker links programs with in GS/OS.
+# Tinker Workshop is the first. -same: the version is Paul's to move on.
+# -info writes the app's package.info from its project.info, as tinker
+# does; the disk step copies its version, description and copyright.
 TINKER_APP_PROGS := workshop
+WORKSHOP := userland/apps/workshop
 USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS) $(SAVER_PROGS) $(TINKER_APP_PROGS))
 TKBUILD := $(BUILD)/tools/tkbuild
 $(TKBUILD): tinker/tests/tkbuild.c $(wildcard tinker/*.c tinker/*.h)
 	@mkdir -p $(dir $@)
 	$(HOSTCC) -O1 -Icommon/include -Itinker tinker/tests/tkbuild.c tinker/lex.c tinker/parse.c tinker/tree.c \
 	  tinker/check.c tinker/project.c tinker/gen.c tinker/a64.c tinker/link.c tinker/elf.c -o $@
-$(BUILD)/programs/workshop: userland/apps/workshop/Workshop.tnkr $(wildcard tinker/lib/*.tnkl) $(TKBUILD) $(TINKER_PACKAGE_LIBS)
+$(BUILD)/programs/workshop: $(WORKSHOP)/project.info $(shell find $(WORKSHOP)/source -name '*.tnk[rl]') \
+  $(wildcard tinker/lib/*.tnkl) $(TKBUILD) $(TINKER_PACKAGE_LIBS)
 	@mkdir -p $(dir $@)
-	$(TKBUILD) -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/lib -libs $(TINKER_LIBS) -o $@ $<
+	$(TKBUILD) -same -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/lib -libs $(TINKER_LIBS) \
+	  -info $@.info -o $@ -project $(CURDIR)/$(WORKSHOP)
 
 $(BUILD)/user/%.c.o: %.c $(USER_HEADERS)
 	@mkdir -p $(dir $@)
@@ -701,6 +708,13 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg $(addprefix tinker/templates/,$(T
 	@$(MKVOL) app $(DISK) Apps/Beagle $(BUILD)/programs/browser browser "browser, beagle" "Read web pages and follow links"
 	@$(MKVOL) app $(DISK) "Apps/Tinker Workshop" $(BUILD)/programs/workshop workshop "workshop" "Design and write Tinker apps and games"
 	@$(MKVOL) setting $(DISK) "Apps/Tinker Workshop" opens "TNKR, TNKL"
+	@# Its version, description and copyright from its project.info (the
+	@# package.info tkbuild -info made); its id stays the disk's own.
+	@for k in version description copyright; do \
+	  v=$$(sed -n "s/^$$k = //p" $(BUILD)/programs/workshop.info); \
+	  [ -z "$$v" ] || $(MKVOL) setting $(DISK) "Apps/Tinker Workshop" $$k "$$v" || exit 1; \
+	done
+	@$(MKVOL) licence $(DISK) "Apps/Tinker Workshop" 1 "GS/OS 64 (PolyForm Noncommercial 1.0.0)" $(WORKSHOP)/assets/licences/gsos64.txt
 	@$(MKVOL) app $(DISK) "Apps/GS Edit" $(BUILD)/programs/gsedit gsedit gsedit
 	@# The file types an app opens: Scout lights its icon only for those
 	@# (desktop-spec, "Drag and drop, bit 4").
@@ -800,7 +814,7 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg $(addprefix tinker/templates/,$(T
 	@$(MKVOL) icon $(DISK) "System/Utilities/GS Term" disk/icons/app-gsterm.svg
 	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/Log Viewer" disk/icons/app-logviewer.svg
 	@$(MKVOL) icon $(DISK) "System/Utilities/Control Panel/Task Manager" disk/icons/app-taskmanager.svg
-	@$(MKVOL) icon $(DISK) "Apps/Tinker Workshop" disk/icons/app-workshop.svg
+	@$(MKVOL) icon $(DISK) "Apps/Tinker Workshop" $(WORKSHOP)/assets/icon.svg
 	@$(MKVOL) icon $(DISK) "Apps/GS Edit" disk/icons/app-gsedit.svg
 	@$(MKVOL) icon $(DISK) Apps/Beagle disk/icons/app-beagle.svg
 	@# Beagle's Resources: NetSurf's styles, pages and words (Messages, made

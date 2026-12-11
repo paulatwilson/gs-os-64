@@ -1,0 +1,107 @@
+// The Inspector, under the app: the picked control's name, kind and
+// line, its text, place and size (fields the Workshop puts over the
+// wells, while they can be changed), and its events.
+
+import { Canvas, rect, roundRect, text, textWidth } from "Ink";
+import { cWell, cFieldEdge, cLine, cSoft, cBright, cWhite, cGreen, cYellow, sans, heading } from "layout/look";
+
+// The control picked in the app.
+export type Picked = {
+    line: int;                 // the line that made it, 0 for none
+    name: string;
+    kind: string;
+    text: string;
+    box: string;               // "20, 100"
+    size: string;              // "140 × 32"
+    note: string;
+    events: string[];
+    changedBy: string[];
+    hasText: bool;             // its line has "..." to change
+};
+
+export const nothingPicked: Picked = {
+    line: 0, name: "", kind: "", text: "", box: "", size: "", note: "Click a control in the app.",
+    events: [], changedBy: [], hasText: false
+};
+
+// The first row of fields, below the Inspector's top; the fields' left
+// edge and width in a half that's `half` wide.
+export const fieldsDown = 58;
+export function fieldLeft(x: int): int {
+    return x + 92;
+}
+export function fieldWidth(half: int): int {
+    return half - 92 - 12;
+}
+
+// Where "line 9 →" is, for clicks: x, y, width, height. right: the
+// Inspector's right edge.
+export function lineLinkBox(right: int, top: int, line: int): int[] {
+    let w = int(textWidth(`line ${line} →`, sans, 11));
+    return [right - 12 - w, top + 4, w, 18];
+}
+
+// A field: a name, and its value in a well.
+function field(c: Canvas, x: float, y: float, w: float, name: string, value: string, swatch: int) {
+    text(c, x + 12, y + 16, name, sans, 12, cSoft);
+    let fx = x + 12 + 72 + 8;
+    let fw = w - (fx - x) - 12;
+    roundRect(c, fx, y, fw, 24, 4, cFieldEdge);
+    roundRect(c, fx + 1, y + 1, fw - 2, 22, 3, cWell);
+    let tx = fx + 8;
+    if (swatch != 0) {
+        rect(c, tx, y + 7, 10, 10, swatch);
+        tx += 16;
+    }
+    text(c, tx, y + 16, value, sans, 12, cBright);
+}
+
+// The Inspector at x, y, w wide. editable: its fields are shown over the
+// wells, so the wells are left empty.
+export function drawInspector(c: Canvas, x: int, y: int, w: int, p: Picked, editable: bool) {
+    rect(c, x, y, w, 1, cLine);
+    heading(c, x + 12, y + 20, "INSPECTOR");
+    if (p.line > 0) {
+        let box = lineLinkBox(x + w, y, p.line);
+        text(c, box[0], y + 20, `line ${p.line} →`, sans, 11, cYellow);
+    }
+    if (p.name == "" && p.kind == "") {
+        text(c, x + 12, y + 46, p.note, sans, 12, cSoft);
+        return;
+    }
+    let nw = 0.0;
+    if (p.name != "") {
+        nw = text(c, x + 12, y + 46, p.name, sans, 15, cWhite) + 8;
+    }
+    text(c, x + 12 + nw, y + 46, p.kind, sans, 12, cSoft);
+    let half = w / 2;
+    let row = y + fieldsDown;
+    field(c, x, row, half, "Text", editable && p.hasText ? "" : p.text, 0);
+    field(c, x + half, row, half, "Font", "Ada.64 · 12", 0);
+    field(c, x, row + 32, half, "Left, Top", editable ? "" : p.box, 0);
+    field(c, x + half, row + 32, half, "Colour", "White", cWhite);
+    field(c, x, row + 64, half, "Size", editable ? "" : p.size, 0);
+    field(c, x + half, row + 64, half, "Align", p.kind == "Label" ? "Left ▾" : "Centre ▾", 0);
+    if (p.note != "") {
+        text(c, x + 12, row + 106, p.note, sans, 11, cSoft);
+    }
+    let ey = row + 124;
+    heading(c, x + 12, ey, "EVENTS");
+    let chipX = x + 12;
+    let chips = p.events.length > 0 ? p.events : ["onClick  + add"];
+    for (let chip of chips) {
+        let cw = int(textWidth(chip, sans, 12)) + 24;
+        roundRect(c, chipX, ey + 8, cw, 24, 5, cWell);
+        text(c, chipX + 12, ey + 24, chip, sans, 12, cSoft);
+        chipX += cw + 6;
+    }
+    if (p.changedBy.length > 0) {
+        let who = p.changedBy.join(", ");
+        let lead = textWidth("changed by ", sans, 12);
+        let cw = int(lead + textWidth(who, sans, 12)) + 24;
+        roundRect(c, chipX, ey + 8, cw, 24, 5, cGreen);
+        roundRect(c, chipX + 1, ey + 9, cw - 2, 22, 4, cWell);
+        text(c, chipX + 12, ey + 24, "changed by ", sans, 12, cBright);
+        text(c, chipX + 12 + lead, ey + 24, who, sans, 12, cGreen);
+    }
+}

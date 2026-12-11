@@ -1,0 +1,290 @@
+// While paused: the call stack (where the palette is), and the values
+// (where the Inspector is), as the program reported them
+// (tinker/runtime/debug.c). Lists and records open: ▸ before one.
+
+import { Canvas, rect, roundRect, text, textWidth } from "Ink";
+import { cInfo, cLine, cSoft, cDim, cBright, cGreen, cYellow, cRed, sans, rowH, paletteWidth, heading, fit } from "layout/look";
+
+// A function in the call stack.
+export type Frame = {
+    name: string;
+    file: string;
+    line: int;
+};
+
+// A value as the program reported it.
+export type Shown = {
+    scope: string;             // "local" or "global"
+    name: string;
+    value: string;
+};
+
+// A value's row as drawn: a click prints it in full, or opens it.
+export type ShownRow = {
+    y: int;
+    name: string;
+    value: string;
+    key: string;               // where it is: "local.who", "local.who/name"
+    openable: bool;            // a list or record: a click opens it
+    depth: int;
+};
+
+const nameLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
+
+// A value by its name: the current function's first, then the program's.
+// "" if it has none.
+export function valueOf(values: Shown[], name: string): string {
+    for (let scope of ["local", "global"]) {
+        for (let v of values) {
+            if (v.scope == scope && v.name == name) {
+                return v.value;
+            }
+        }
+    }
+    return "";
+}
+
+// The names on a line that have values now, each once: who = "Ada".
+// Not words in strings or comments.
+export function valuesOnLine(line: string, values: Shown[]): string {
+    let words = line;
+    let comment = words.indexOf("//");
+    if (comment >= 0) {
+        words = words.slice(0, comment);
+    }
+    let seen: string[] = [];
+    let out: string[] = [];
+    let name = "";
+    let quoted = "";
+    for (let i = 0; i <= words.length; i++) {
+        let ch = i < words.length ? words.slice(i, i + 1) : " ";
+        if (quoted != "") {
+            if (ch == quoted) {
+                quoted = "";
+            }
+            continue;
+        }
+        if (nameLetters.includes(ch)) {
+            name = `${name}${ch}`;
+            continue;
+        }
+        if (name != "" && !"0123456789".includes(name.slice(0, 1)) && !seen.includes(name)) {
+            seen = [...seen, name];
+            let v = valueOf(values, name);
+            if (v != "") {
+                out = [...out, `${name} = ${v}`];
+            }
+        }
+        name = "";
+        if (ch == "\"" || ch == "`" || ch == "'") {
+            quoted = ch;
+        }
+    }
+    return out.join("   ");
+}
+
+// Different from the stop before (one new since isn't counted).
+function changedSince(v: Shown, last: Shown[]): bool {
+    let before = last.find((w) => { return w.scope == v.scope && w.name == v.name; });
+    return before != none && before.value != v.value;
+}
+
+// What's inside a list or record, as the program showed it: `[1, 2]`
+// gives "1" and "2"; `{ name: "Ada", lives: 3 }` gives `name: "Ada"`
+// and "lives: 3". None for anything else.
+export function partsOf(value: string): string[] {
+    let v = value.trim();
+    if (v.length < 2) {
+        return [];
+    }
+    let open = v.slice(0, 1);
+    let close = v.slice(v.length - 1, v.length);
+    if (!((open == "{" && close == "}") || (open == "[" && close == "]"))) {
+        return [];
+    }
+    let inner = v.slice(1, v.length - 1).trim();
+    let out: string[] = [];
+    let depth = 0;
+    let quoted = false;
+    let start = 0;
+    let i = 0;
+    while (i < inner.length) {
+        let ch = inner.slice(i, i + 1);
+        if (quoted) {
+            if (ch == "\\") {
+                i += 1;                // what's after a backslash is kept
+            } else if (ch == "\"") {
+                quoted = false;
+            }
+        } else if (ch == "\"") {
+            quoted = true;
+        } else if ("{[".includes(ch)) {
+            depth += 1;
+        } else if ("}]".includes(ch)) {
+            depth -= 1;
+        } else if (ch == "," && depth == 0) {
+            out = [...out, inner.slice(start, i).trim()];
+            start = i + 1;
+        }
+        i += 1;
+    }
+    let last = inner.slice(start, inner.length).trim();
+    if (last != "") {
+        out = [...out, last];
+    }
+    return out;
+}
+
+// One part's name and value: a record's `name: "Ada"`, a list's [2].
+function partNamed(part: string, list: bool, n: int): string[] {
+    if (part.startsWith("…")) {
+        return ["", part];         // "… 60 more"
+    }
+    if (list) {
+        return [`[${n}]`, part];
+    }
+    let at = part.indexOf(": ");
+    if (at <= 0) {
+        return ["", part];
+    }
+    return [part.slice(0, at), part.slice(at + 2, part.length)];
+}
+
+// Where the Values pane is, and what it shows.
+export type ValuesPane = {
+    x: int;
+    y: int;
+    w: int;
+    bottom: int;
+    crashed: bool;
+    pauseFile: string;
+    pauseLine: int;
+    stack: Frame[];
+    values: Shown[];
+    last: Shown[];             // the stop before: values changed since are yellow
+    watching: string[];
+    open: string[];            // the lists and records opened, by key
+};
+
+// A value's row (`at`: where, its name, value, key and depth), and if
+// it's a list or record that's open, a row for each part under it, added
+// to rows. Gives back where the next row goes (-1 if out of room) and the
+// rows.
+function valueTree(c: Canvas, pane: ValuesPane, rows: ShownRow[], at: ShownRow, colour: int): int, ShownRow[] {
+    let x = pane.x;
+    let y = at.y;
+    if (y > pane.bottom) {
+        text(c, x + 20, pane.bottom, "…", sans, 12, cSoft);
+        return -1, rows;
+    }
+    let kids = partsOf(at.value);
+    let open = kids.length > 0 && pane.open.includes(at.key);
+    let out = [...rows, { ...at, openable: kids.length > 0 }];
+    let indent = at.depth * 12;
+    if (kids.length > 0) {
+        text(c, x + 8 + indent, y, open ? "▾" : "▸", sans, 11, cSoft);
+    }
+    text(c, x + 20 + indent, y, fit(at.name, 12, 120 - indent), sans, 12, cSoft);
+    let list = at.value.trim().startsWith("[");
+    let shown = !open ? at.value : list ? `${kids.length} in the list` : "";
+    text(c, x + 150, y, fit(shown, 12, pane.w - 166), sans, 12, open ? cDim : colour);
+    let next = y + rowH;
+    if (open) {
+        for (let i = 0; i < kids.length; i++) {
+            let nv = partNamed(kids[i], list, i);
+            let part = { y: next, name: nv[0], value: nv[1], key: `${at.key}/${nv[0]}`, openable: false, depth: at.depth + 1 };
+            let after, more = valueTree(c, pane, out, part, colour);
+            out = more;
+            next = after;
+            if (next < 0) {
+                return -1, out;
+            }
+        }
+    }
+    return next, out;
+}
+
+// A top row: a value by its name.
+function topRow(y: int, key: string, name: string, value: string): ShownRow {
+    return { y: y, name: name, value: value, key: key, openable: false, depth: 0 };
+}
+
+// The Values pane: the current function's, the program's, and those being
+// watched. Gives back where each row was drawn.
+export function drawValues(c: Canvas, pane: ValuesPane): ShownRow[] {
+    let rows: ShownRow[] = [];
+    let x = pane.x;
+    let y = pane.y;
+    rect(c, x, y, pane.w, 1, cLine);
+    heading(c, x + 12, y + 20, pane.crashed ? "VALUES WHEN IT STOPPED" : "VALUES");
+    let words = `${pane.pauseFile}, line ${pane.pauseLine} →`;
+    text(c, x + pane.w - 12 - textWidth(words, sans, 11), y + 20, words, sans, 11, pane.crashed ? cRed : cYellow);
+    let row = y + 42;
+    let here = pane.stack.length > 0 ? pane.stack[0].name : "";
+    let sections = [["local", here == "" || here == "=>" ? "IN THIS HANDLER" : `IN ${here.toUpperCase()}`],
+                    ["global", "THE PROGRAM'S"]];
+    for (let s of sections) {
+        if (!pane.values.some((v) => { return v.scope == s[0]; })) {
+            continue;
+        }
+        if (row + rowH > pane.bottom) {
+            return rows;
+        }
+        heading(c, x + 12, row, s[1]);
+        row += rowH;
+        for (let v of pane.values) {
+            if (v.scope != s[0]) {
+                continue;
+            }
+            let colour = changedSince(v, pane.last) ? cYellow : cBright;
+            let next, more = valueTree(c, pane, rows, topRow(row, `${v.scope}.${v.name}`, v.name, v.value), colour);
+            rows = more;
+            row = next;
+            if (row < 0) {
+                return rows;
+            }
+        }
+        row += 4;
+    }
+    if (pane.watching.length > 0 && row + rowH <= pane.bottom) {
+        heading(c, x + 12, row, "WATCHING");
+        row += rowH;
+        for (let w of pane.watching) {
+            let v = valueOf(pane.values, w);
+            let next, more = valueTree(c, pane, rows, topRow(row, `watch.${w}`, w, v == "" ? "not here" : v),
+                                       v == "" ? cDim : cGreen);
+            rows = more;
+            row = next;
+            if (row < 0) {
+                return rows;
+            }
+        }
+    }
+    return rows;
+}
+
+// The call stack, where the palette is. Click one to see its line.
+export function stackTop(top: int): int {
+    return top + 30;
+}
+export function stackRows(stack: Frame[]): int {
+    return stack.length < 8 ? stack.length : 8;
+}
+export function drawCallStack(c: Canvas, stack: Frame[], top: int, bottom: int) {
+    heading(c, 12, top + 20, "CALL STACK");
+    let y = stackTop(top);
+    for (let i = 0; i < stackRows(stack); i++) {
+        let f = stack[i];
+        if (y + rowH > bottom) {
+            break;
+        }
+        if (i == 0) {
+            roundRect(c, 6, y - 1, paletteWidth - 12, rowH + 2, 4, cInfo);
+        }
+        let name = f.name == "=>" ? "a handler" : f.name;
+        text(c, 14, y + 13, fit(name, 12, 100), sans, 12, i == 0 ? cYellow : cBright);
+        let where = fit(`${f.file} ${f.line}`, 10, 60);
+        text(c, paletteWidth - 12 - textWidth(where, sans, 10), y + 13, where, sans, 10, cSoft);
+        y += rowH + 4;
+    }
+}

@@ -1,0 +1,107 @@
+// Stop points: a red dot by a line's number. Kept in the project, in
+// .project-settings/stops (a line each: the file, Tab, the line), told to
+// a program being debugged as orders, and listed where the palette is.
+
+import { Canvas, roundRect, text, textWidth } from "Ink";
+import { cInfo, cRed, cDim, cSoft, cBright, cYellow, cBlue, sans, rowH, paletteWidth, heading, fit } from "layout/look";
+
+// A stop point: a file (as Tinker names it) and a line.
+export type StopPoint = {
+    file: string;
+    line: int;
+};
+
+// The lines a file has stop points on.
+export function linesIn(points: StopPoint[], file: string): int[] {
+    return points.filter((p) => { return p.file == file; }).map((p) => { return p.line; });
+}
+
+// A stop point on that line, or off again if it had one.
+export function toggled(points: StopPoint[], file: string, line: int): StopPoint[] {
+    if (points.some((p) => { return p.file == file && p.line == line; })) {
+        return points.filter((p) => { return !(p.file == file && p.line == line); });
+    }
+    return [...points, { file: file, line: line }];
+}
+
+// A file's stop points put on these lines (after typing moved them).
+export function moved(points: StopPoint[], file: string, lines: int[]): StopPoint[] {
+    let others = points.filter((p) => { return p.file != file; });
+    return [...others, ...lines.map((l) => { return { file: file, line: l }; })];
+}
+
+// The stop points as orders: "stops" then file and line, Tab between,
+// in pieces that fit a message (256 bytes); "stops+" adds to the first.
+// None at all if they're switched off.
+export function stopOrders(points: StopPoint[], on: bool): string[] {
+    let out: string[] = [];
+    let piece = "stops";
+    if (on) {
+        for (let p of points) {
+            let more = `\t${p.file}\t${p.line}`;
+            if (piece.length + more.length > 240) {
+                out = [...out, piece];
+                piece = "stops+";
+            }
+            piece = `${piece}${more}`;
+        }
+    }
+    return [...out, piece];
+}
+
+// As kept in .project-settings/stops.
+export function stopsText(points: StopPoint[]): string {
+    return points.map((p) => { return `${p.file}\t${p.line}`; }).join("\n");
+}
+export function stopsFrom(text: string): StopPoint[] {
+    let out: StopPoint[] = [];
+    for (let line of text.split("\n")) {
+        let parts = line.split("\t");
+        if (parts.length == 2) {
+            let n, bad = int(parts[1]);
+            if (bad == none && n > 0) {
+                out = [...out, { file: parts[0], line: n }];
+            }
+        }
+    }
+    return out;
+}
+
+// "all off" or "all on", at the top of the list.
+export function switchWords(on: bool): string {
+    return on ? "all off" : "all on";
+}
+
+// The list, its rows from `top`. here: the one paused at, or -1.
+export function drawStopList(c: Canvas, points: StopPoint[], top: int, bottom: int, on: bool, here: int) {
+    heading(c, 12, top - 10, "STOP POINTS");
+    let words = switchWords(on);
+    text(c, paletteWidth - 12 - textWidth(words, sans, 11), top - 10, words, sans, 11, cBlue);
+    let y = top;
+    if (points.length == 0) {
+        text(c, 14, y + 13, "Click a line's number", sans, 11, cDim);
+        text(c, 14, y + 13 + rowH, "to stop there.", sans, 11, cDim);
+        return;
+    }
+    for (let i = 0; i < points.length; i++) {
+        let p = points[i];
+        if (y + rowH > bottom) {
+            text(c, 14, y + 13, "…", sans, 12, cSoft);
+            break;
+        }
+        if (i == here) {
+            roundRect(c, 6, y - 1, paletteWidth - 12, rowH + 2, 4, cInfo);
+        }
+        let colour = !on ? cDim : i == here ? cYellow : cBright;
+        text(c, 14, y + 13, on ? "●" : "○", sans, 11, on ? cRed : cDim);
+        text(c, 30, y + 13, fit(`${p.file}  ${p.line}`, 12, paletteWidth - 66), sans, 12, colour);
+        text(c, paletteWidth - 24, y + 13, "×", sans, 12, cSoft);
+        y += rowH + 4;
+    }
+}
+
+// The row of the list at y (from `top`), or -1.
+export function rowAt(points: StopPoint[], top: int, y: int): int {
+    let i = int((y - top) / (rowH + 4));
+    return y >= top && i < points.length ? i : -1;
+}

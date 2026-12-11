@@ -1,0 +1,110 @@
+// New Project: the tinker command makes the project (tinker init), so
+// the Workshop and the command line make exactly the same thing. These
+// read what it prints and draw the panel that asks for the template and
+// the name, where the code goes.
+
+import { Canvas, rect, text } from "Ink";
+import { cWin, cSoft, cBright, sans } from "layout/look";
+
+// A template tinker init can make a project from.
+export type Template = {
+    name: string;
+    description: string;
+};
+
+// tinker init -list gives each template as
+// template<Tab>name<Tab>description.
+export function templatesFrom(said: string): Template[] {
+    let found: Template[] = [];
+    for (let line of said.split("\n")) {
+        let parts = line.split("\t");
+        if (parts[0] == "template" && parts.length >= 3) {
+            found = [...found, { name: parts[1], description: parts.slice(2, parts.length).join("\t") }];
+        }
+    }
+    return found;
+}
+
+// The words for tinker init.
+export function listArgs(): string[] {
+    return ["init", "-list"];
+}
+export function makeArgs(template: string, name: string): string[] {
+    return ["init", template, name];
+}
+
+// tinker init says "Made NAME (TEMPLATE) in FOLDER." on its first line
+// once the project is made: the folder, or "" if it wasn't.
+export function madeFolder(said: string, name: string, template: string): string {
+    let first = said.split("\n")[0];
+    let start = `Made ${name} (${template}) in `;
+    if (!first.startsWith(start) || !first.endsWith(".")) {
+        return "";
+    }
+    return first.slice(start.length, first.length - 1);
+}
+
+// What the panel says: its title, the words over the list ("" for no
+// list), over the field or check, and what's under way ("" for nothing).
+export type Panel = {
+    title: string;
+    pick: string;
+    name: string;
+    waiting: string;
+};
+
+// The panel's words, drawn behind its list, field and buttons, which sit
+// at x + 20: the list at y + 70, the field at fieldTop.
+export function drawMaking(c: Canvas, x: int, y: int, w: int, h: int, fieldTop: int, p: Panel) {
+    rect(c, x, y, w, h, cWin);
+    text(c, x + 20, y + 34, p.title, sans, 18, cBright);
+    if (p.pick != "") {
+        text(c, x + 20, y + 60, p.pick, sans, 12, cSoft);
+    }
+    text(c, x + 20, fieldTop - 8, p.name, sans, 12, cSoft);
+    if (p.waiting != "") {
+        text(c, x + 20, fieldTop + 62, p.waiting, sans, 12, cSoft);
+    }
+}
+
+// tinker add's words: a Tinkle file NAME in the project.
+export function addArgs(project: string, name: string): string[] {
+    return ["add", "-in", project, name];
+}
+
+// The function tinker add starts a Tinkle file with: aboutShip for
+// "ship/ship".
+export function starterOf(name: string): string {
+    let parts = name.split("/");
+    let last = parts[parts.length - 1];
+    return `about${last.slice(0, 1).toUpperCase()}${last.slice(1, last.length)}`;
+}
+
+// The program with `import { aboutShip } from "ship/ship";` added after
+// its last import (or at the top if it has none).
+export function withTinkleImport(text: string, name: string): string {
+    let all = text.split("\n");
+    let at = 0;
+    let inImport = false;
+    for (let i = 0; i < all.length; i++) {
+        let t = all[i].trimStart();
+        if (t.startsWith("import ")) {
+            inImport = true;
+        }
+        if (inImport && t.indexOf("from \"") >= 0) {
+            inImport = false;
+            at = i + 1;
+        }
+    }
+    let line = `import { ${starterOf(name)} } from "${name}";`;
+    return [...all.slice(0, at), line, ...all.slice(at, all.length)].join("\n");
+}
+
+// tinker's words to build the project for deploying (a plain build, so
+// its version moves on), then to deploy it: the Workshop has asked.
+export function deployBuildArgs(project: string): string[] {
+    return ["-list", project];
+}
+export function deployArgs(project: string, everyone: bool): string[] {
+    return everyone ? ["deploy", "system", "-yes", project] : ["deploy", "-yes", project];
+}
