@@ -1,0 +1,5 @@
+// The window everything is drawn in: the film, the title and the game.
+// 16 by 9, the promo storyboard's boards (640 by 360) at 1.75, so it
+// fits a 1280 by 720 point screen with the menu bar.
+export const width = 1120.0;
+export const height = 630.0;

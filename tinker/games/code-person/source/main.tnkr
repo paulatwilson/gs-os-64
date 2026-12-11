@@ -1,0 +1,174 @@
+// Little Code Person (working title): the program starts here.
+//
+//     open "Little Code Person"              the short intro, the title, then the game
+//     open "Little Code Person" promo        the promo film, with the whole song
+//     open "Little Code Person" promo 1:46   one still of it, 1 minute 46 seconds in
+//     open "Little Code Person" intro 0:30   one still of the short intro
+//
+// The intro, the title and the game share one window. A key skips the
+// intro; on the title, a key starts the game (after his hop and hello).
+// Escape, or any key, ends the film.
+import { newWindowAt, onPaint, onGpuPaint, onFrame, onKeyDown, redraw, redrawLayer, run } from "Toolbox";
+import { Canvas, text } from "Ink";
+import { floor } from "Maths";
+import { playMusic, stopSong, songBeat } from "MusicShop";
+import { theme } from "music/theme";
+import { width, height } from "screen/screen";
+import { Film, newFilm, drawFilm, colourfulAt, filmBeats } from "film/film";
+import { Title, TitleLook, newTitle, titleStart, titleStep, titleHop, titleHopped, drawTitle } from "title/title";
+import { Game, Play, newGame, gameStart, gameStep, speak, drawGame } from "game/game";
+
+let win = newWindowAt("Little Code Person", floor(width), floor(height));
+
+// What's showing: the film (or the intro), the title, or the game.
+const showFilm = 0;
+const showTitle = 1;
+const showGame = 2;
+
+let promo = args().includes("promo");
+let still = -1.0;                   // seconds in, for a still
+for (let a of args()) {
+    let parts = a.split(":");
+    if (parts.length == 2) {
+        let minutes, e1 = float(parts[0]);
+        let seconds, e2 = float(parts[1]);
+        if (e1 == none && e2 == none) {
+            still = minutes * 60 + seconds;
+        }
+    }
+}
+
+// His code, for the film's rain, is the project's own: this app is
+// built into build/NAME inside the project, beside source; once it's
+// copied to Apps, his project is looked for where projects are kept.
+function sourceFolders(): string[] {
+    let kept = "/Home/Documents/Tinker/Projects/little code person/source";
+    let app, err = appFolder();
+    if (err != none) {
+        return [kept];
+    }
+    let parts = app.split("/");
+    return [parts.slice(0, parts.length - 2).join("/") + "/source", kept];
+}
+
+let film = try newFilm(win, !promo, sourceFolders());
+let title = try newTitle(win);
+let game = try newGame(win);
+let showing = showFilm;
+let look = titleStart(0);
+let play = gameStart(0);
+let now = 0.0;                      // seconds, from the window's frames
+let musicSaid = "";
+
+// ---- The film's clock: the song's own ----
+
+let clockStart = -1.0;              // the window's time as the film started
+let clockLead = 0.0;                // the song's beat less the clock's, when the song last said
+let colourful = false;
+
+// Where the film is, in beats: the song's own clock while it plays, the
+// window's (kept in step) before it starts, after it ends, or with no
+// sound.
+function filmBeat(): float {
+    if (still >= 0) {
+        return still / film.secondsABeat;
+    }
+    if (clockStart < 0) {
+        clockStart = now;
+    }
+    let clock = (now - clockStart) / film.secondsABeat;
+    let heard = songBeat();
+    if (heard >= 0) {
+        clockLead = heard - clock;
+        return heard;
+    }
+    return clock + clockLead;
+}
+
+function scene(c: Canvas, w: float, h: float): error {
+    if (showing == showFilm) {
+        let b = filmBeat();
+        // The rain's colours change: its layers are drawn again.
+        let want = colourfulAt(film, b);
+        if (want != colourful) {
+            colourful = want;
+            for (let l of film.rainLayers) {
+                redrawLayer(l, 0, -100000, width, 200000);
+            }
+        }
+        try drawFilm(c, film, b);
+    } else if (showing == showTitle) {
+        try drawTitle(c, title, look, now);
+    } else {
+        try drawGame(c, game, play);
+    }
+    if (musicSaid != "") {
+        let m = text(c, 12, height - 12, musicSaid, "Ada.64", 12, 0x99FF5470);
+    }
+    return none;
+}
+
+onPaint(win, (canvas, w, h) => {
+    return scene(canvas, w, h);
+});
+let gpu = onGpuPaint(win, (canvas, w, h) => {
+    return scene(canvas, w, h);
+});
+// From the intro to the title, and from the title to the game.
+function toTitle() {
+    let stopped = stopSong();
+    showing = showTitle;
+    look = titleStart(now);
+    musicSaid = "";
+    let err = playMusic(theme(), true);
+    if (err != none) {
+        musicSaid = string(err);
+    }
+}
+function toGame() {
+    let stopped = stopSong();
+    musicSaid = "";
+    showing = showGame;
+    play = gameStart(now);
+}
+
+onFrame(win, (time) => {
+    now = time / 1000;
+    if (showing == showFilm && !promo && still < 0 && filmBeat() >= filmBeats(film)) {
+        toTitle();
+    } else if (showing == showTitle) {
+        look = titleStep(look, now);
+        if (titleHopped(look, now)) {
+            toGame();
+        }
+    } else if (showing == showGame) {
+        play = gameStep(play, now);
+    }
+    redraw(win);
+});
+// Escape ends the film; any other key skips the intro, starts the game
+// from the title, and in the game he says hello.
+onKeyDown(win, (key, shift, ctrl, alt) => {
+    if (showing == showFilm) {
+        if (key == "Escape" || promo) {
+            exit(0);
+        }
+        toTitle();
+    } else if (showing == showTitle) {
+        look = titleHop(look, now);
+    } else {
+        play = speak(play, "Hello!");
+    }
+    return none;
+});
+
+// The song, once. With no sound it says why, small, in the corner, and
+// the film keeps time by the clock.
+if (still < 0) {
+    let err = playMusic(film.song, false);
+    if (err != none) {
+        musicSaid = string(err);
+    }
+}
+
+run();

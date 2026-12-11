@@ -1,0 +1,280 @@
+// The game, step 1 (docs/code-person-spec.md, "Steps"): his home, the
+// Core Room, and him in it, in neon, idling and walking about, saying a
+// line now and then in a speech bubble.
+//
+// The room is the game screen's (docs/designs/code-person/Screen.dc.html)
+// across the window, drawn by room/room as the film draws it: once, glow
+// and all, into sprites, and kept on a layer; he's on a layer of his
+// own, redrawn each frame, drawn by him/him as the title draws him.
+import { Window, Layer, newLayer, layerKept, layerRedrawn, drawLayer, drawCursor, cursorTyped } from "Toolbox";
+import { Canvas, Path, rect, text, textWidth, blurred, newPath, moveTo, lineTo, addRoundRect, close, fillPath,
+         stroke, capRound, joinRound } from "Ink";
+import { floor, random } from "Maths";
+import { plainVoice, say } from "MusicShop";
+import { now, dateOf } from "Clock";
+import { Him, Pose, Point, newHim, idlePose, walkPose, walkSpeed, drawHim, mouthOf } from "him/him";
+import { Room, newRoom, drawBackdrop, drawRoom, designWidth, designHeight } from "room/room";
+import { width, height } from "screen/screen";
+
+const night = 0xFF080D1C;
+const cyan = 0xFF4DF3FF;
+
+// The screen design (1504 by 760) across the window, at k; the window's
+// spare height above and below.
+const k = width / designWidth;
+const top = (height - designHeight * k) / 2;
+
+const size = 1.25 * k;              // the design draws him at 1.25
+// His feet's bottoms (220 in his frame) on the floor (590).
+const floorY = top + 590 * k - 220 * size;
+
+// Where he can stand, by his middle (x, in points), and what he says
+// there (Claude's lines, for Paul to change).
+type Spot = {
+    x: float;
+    line: string;
+};
+const spots: Spot[] = [
+    { x: 400 * k, line: "Bed. Not yet. I am wide awake." },
+    { x: 560 * k, line: "" },
+    { x: 752 * k, line: "" },
+    { x: 965 * k, line: "Compiling. Beep boop." },
+    { x: 1060 * k, line: "Mmm. Fresh volts." },
+];
+
+// Everything the game draws with, made once (newGame).
+export type Game = {
+    room: Room;
+    roomLayer: Layer;
+    himLayer: Layer;
+    him: Him;
+};
+
+// Where he is and what he's doing.
+export type Play = {
+    t: float;                       // seconds since the game started
+    started: float;                 // the window's time then
+    lastFrame: float;
+    x: float;                       // his middle
+    target: int;                    // the spot he's at or going to
+    walking: bool;
+    walkedFor: float;               // seconds into this walk
+    restUntil: float;
+    saying: string;
+    sayLines: string[];             // saying, wrapped to fit
+    sayFrom: float;                 // when he started, in seconds
+    sayLong: float;                 // how long his voice takes, seconds
+};
+
+export function newGame(win: Window): Game, error {
+    return {
+        room: try newRoom(win, k),
+        roomLayer: newLayer(win, layerKept, true),
+        himLayer: newLayer(win, layerRedrawn, false),
+        him: try newHim(win, size),
+    }, none;
+}
+
+// The game starting at the window's time `now`.
+export function gameStart(at: float): Play {
+    return { t: 0, started: at, lastFrame: 0, x: 752 * k, target: 2, walking: false, walkedFor: 0, restUntil: 2,
+             saying: "", sayLines: [], sayFrom: 0, sayLong: 0 };
+}
+
+function pose(p: Play): Pose {
+    if (p.walking) {
+        return walkPose(p.walkedFor, spots[p.target].x > p.x ? 1 : -1);
+    }
+    return idlePose(p.t);
+}
+
+// ---- What he says: a speech bubble from his mouth ----
+
+// He speaks with VoxBox, and the words type themselves into a bubble in
+// time with his voice, in Woz.40 (the Apple II's text), GS/OS's own
+// cursor after them (Toolbox's drawCursor): lit while he types, then
+// blinking with every other cursor on the screen. Claude's look, for
+// Paul to check.
+const bubbleFont = "Woz.40";
+const bubbleSize = 16.0;            // 2 points a dot: sharp
+const bubbleLine = 20.0;            // a line of text
+const bubbleWide = 300.0;           // the most a line can be
+const bubblePad = 14.0;
+const cursor = "\u{F814}";         // GS/OS's cursor, for measuring lines with it at the end
+const stayFor = 2.5;                // seconds the words stay once typed
+
+// He says words: VoxBox speaks them, and the bubble types them in the
+// same time. With no sound, the bubble types at a talking pace.
+export function speak(p: Play, words: string): Play {
+    let ms, err = say(words, { ...plainVoice(), robot: 0.6 });
+    // The words, wrapped into lines no wider than bubbleWide.
+    let lines: string[] = [];
+    let line = "";
+    for (let word of words.split(" ")) {
+        let tried = line == "" ? word : `${line} ${word}`;
+        if (line != "" && textWidth(tried + cursor, bubbleFont, bubbleSize) > bubbleWide) {
+            lines = [...lines, line];
+            line = word;
+        } else {
+            line = tried;
+        }
+    }
+    lines = [...lines, line];
+    return { ...p, saying: words, sayFrom: p.t, sayLong: err == none ? ms / 1000 : words.length * 0.06,
+             sayLines: lines };
+}
+
+// The bubble and its tail as one shape, for its glow, its outline and
+// its fill.
+function bubbleShape(path: Path, x: float, y: float, w: float, h: float, mouth: Point, side: float) {
+    addRoundRect(path, x, y, w, h, 14);
+    // The tail: from the bubble's bottom, near his side, to his mouth.
+    let near = side > 0 ? x + 22 : x + w - 22;
+    moveTo(path, near, y + h - 2);
+    lineTo(path, near + side * 22, y + h - 2);
+    lineTo(path, mouth.x, mouth.y);
+    close(path);
+}
+
+// A colour at an opacity, 0 to 1.
+function faded(colour: int, opacity: float): int {
+    let rgb = colour % 16777216;
+    let a = opacity < 0 ? 0.0 : (opacity > 1 ? 1.0 : opacity);
+    return floor(a * 255) * 16777216 + rgb;
+}
+
+function drawBubble(c: Canvas, p: Play, ps: Pose, ox: float) {
+    let since = p.t - p.sayFrom;
+    if (p.saying == "" || since > p.sayLong + stayFor + 0.3) {
+        return;
+    }
+    let fade = since > p.sayLong + stayFor ? 1 - (since - p.sayLong - stayFor) / 0.3 : 1.0;
+    // How many letters are typed so far.
+    let typed = p.sayLong <= 0 ? p.saying.length : int(p.saying.length * (since / p.sayLong));
+    if (typed > p.saying.length) {
+        typed = p.saying.length;
+    }
+    let w = 0.0;
+    for (let l of p.sayLines) {
+        let lw = textWidth(l + cursor, bubbleFont, bubbleSize);
+        w = lw > w ? lw : w;
+    }
+    w += bubblePad * 2;
+    let h = p.sayLines.length * bubbleLine + bubblePad * 2 - 4;
+    // His mouth in the window; the bubble beside his head, the side he
+    // faces (or where there's room), still while his head bobs.
+    let m = mouthOf(ps);
+    let mouth: Point = { x: ox + m.x * size, y: floorY + m.y * size };
+    let side = ps.facing != 0 ? float(ps.facing) : (p.x < width / 2 ? 1.0 : -1.0);
+    let bx = side > 0 ? p.x + 40 * size : p.x - 40 * size - w;
+    if (bx + w > width - 12) {
+        bx = p.x - 40 * size - w;
+        side = -1;
+    } else if (bx < 12) {
+        bx = p.x + 40 * size;
+        side = 1;
+    }
+    let by = floorY + 10 * size - h;
+    // His mouth, a little out from it, so the tail ends at his lips.
+    let tip: Point = { x: mouth.x + side * 6, y: mouth.y };
+    let shape = newPath();
+    bubbleShape(shape, bx, by, w, h, tip, side);
+    let edge = newPath();
+    stroke(edge, shape, 5, capRound, joinRound, 4);
+    let e = blurred(c, 5, 5, (g) => {
+        fillPath(g, edge, faded(cyan, 0.8 * fade));
+        return none;
+    });
+    fillPath(c, edge, faded(cyan, fade));
+    fillPath(c, shape, faded(0xFF0D1429, 0.96 * fade));
+    // The words so far, and the cursor after them.
+    let left = typed;
+    let y = by + bubblePad + bubbleSize - 2;
+    let cx = bx + bubblePad;
+    let cy = y;
+    for (let l of p.sayLines) {
+        let shown = left >= l.length ? l : l.slice(0, left);
+        let tw = text(c, bx + bubblePad, y, shown, bubbleFont, bubbleSize, faded(0xFFD8FCFF, fade));
+        if (left >= 0) {
+            cx = bx + bubblePad + textWidth(shown, bubbleFont, bubbleSize);
+            cy = y;
+        }
+        left -= l.length + 1;       // and the space it wrapped at
+        y += bubbleLine;
+    }
+    if (typed < p.saying.length) {
+        cursorTyped();              // he's typing: it stays lit
+    }
+    let cw = drawCursor(c, cx, cy, bubbleFont, bubbleSize, faded(0xFFD8FCFF, fade));
+}
+
+// ---- The clock, top right (the design's "Day 3 · 14:20" panel) ----
+
+const days = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+function clockPanel(c: Canvas) {
+    let d = dateOf(now());
+    let hours = d.hour < 10 ? `0${d.hour}` : `${d.hour}`;
+    let mins = d.minute < 10 ? `0${d.minute}` : `${d.minute}`;
+    let p = newPath();
+    addRoundRect(p, width - 18 - 168, top + 18, 168, 62, 12);
+    fillPath(c, p, 0xEB0D1429);
+    let w = text(c, width - 18 - 154, top + 46, `${days[d.dayOfWeek]} · ${hours}:${mins}`, "Ada.64", 16, 0xFFEAF1FF);
+    w = text(c, width - 18 - 154, top + 68, "Map: Core Room", "Ada.64", 11, 0xFF9FB2D9);
+}
+
+// A moment on, at the window's time `at` (seconds): he walks, arrives,
+// rests, and sometimes says something.
+export function gameStep(p: Play, at: float): Play {
+    let t = at - p.started;
+    let dt = t - p.lastFrame;
+    if (dt > 0.5) {
+        dt = 0.5;                   // a long pause doesn't make him jump
+    }
+    let q = { ...p, t: t, lastFrame: t };
+    if (q.walking) {
+        q.walkedFor += dt;
+        let goal = spots[q.target].x;
+        let step = walkSpeed * size * dt;
+        if (goal > q.x + step) {
+            q.x += step;
+        } else if (goal < q.x - step) {
+            q.x -= step;
+        } else {
+            // There: turn to face us, and maybe say something.
+            q.x = goal;
+            q.walking = false;
+            q.restUntil = t + 3 + random() * 5;
+            let words = spots[q.target].line;
+            if (words != "" && random() < 0.7) {
+                return speak(q, words);
+            }
+        }
+    } else if (t > q.restUntil) {
+        let next = floor(random() * (spots.length - 1));
+        q.target = next >= q.target ? next + 1 : next;
+        q.walking = true;
+        q.walkedFor = 0;
+    }
+    return q;
+}
+
+// The game as it is now.
+export function drawGame(c: Canvas, g: Game, p: Play): error {
+    rect(c, 0, 0, width, height, night);
+    let room = g.room;
+    try drawLayer(c, g.roomLayer, 0, top, width, height - 2 * top, 0, 0, 1, (lc, lx, ly, lw, lh) => {
+        drawBackdrop(lc, room, -lx, -ly, 1);
+        drawRoom(lc, room, -lx, -ly, 1, 4, 1, 1);
+        return none;
+    });
+    let ps = pose(p);
+    let him = g.him;
+    let x = p.x;
+    try drawLayer(c, g.himLayer, 0, 0, width, height, 0, 0, 1, (hc, hx, hy, hw, hh) => {
+        drawHim(hc, him, ps, x - 100 * size - hx, floorY - hy, size, 1);
+        return none;
+    });
+    drawBubble(c, p, ps, p.x - 100 * size);
+    clockPanel(c);
+    return none;
+}

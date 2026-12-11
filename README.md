@@ -723,10 +723,10 @@ tinker/            Tinker, GS/OS 64's own language (docs/tinker-spec.md):
                    test-tinker). Built into the tinker command
                    (userland/commands/tinker.c), which runs inside GS/OS
                    games/ holds games written in Tinker
-                   (code-person: Little Code Person's title, Title,
-                   the game, Game, and the promo film, Promo, with
-                   the game's short intro; Him draws him, Room his
-                   room, Cast the cast and Scout, Theme the song)
+                   (code-person: Little Code Person, a Tinker project:
+                   the short intro, the title and the game, and the
+                   promo film; source/him draws him, room his room,
+                   cast the cast and Scout, music/theme the song)
 sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and

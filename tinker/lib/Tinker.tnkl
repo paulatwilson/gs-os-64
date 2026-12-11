@@ -18,4 +18,7 @@ export function writeFile(name: string, text: string): error;
 
 // The program itself
 export function args(): string[];
+// The folder this program's app is in (its package), wherever it's been
+// moved: its full path.
+export function appFolder(): string, error;
 export function exit(code: int);

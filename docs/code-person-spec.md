@@ -38,7 +38,7 @@ All names, rooms, places, needs and sample lines in the designs are *Claude's*.
 - Each character is separate parts (head, body, hands, feet), so parts glide and turn. No frame-by-frame pictures.
 - Each part is a Foundry sprite, drawn once with Ink paths. Glow is Ink's `blurred`, worked out once per sprite.
 - Rooms are layers: a kept layer for the room, a redrawn layer for him.
-- He's drawn one way, by `Him.tnkl` beside the game: the title and the game both use it (step 1).
+- He's drawn one way, by `Him.tnkl` beside the game (now `source/him/him` in the project): the title and the game both use it (step 1).
 - **How many glowing sprites a frame** (GlowSpeed on Paul's Mac, 11 Dec 2026): Ink 10: 42.8, 20: 39.4, 40: 31.9, 80: 23.5, 160: 15.9 frames a second; GPU 10: 42.3, 20: 37.7, 40: 30.3, 80: 22.6, 160: 15.2. So 40 at 30 frames a second, none at 60, by either. The top of about 42 at 10 sprites is the window server's own limit (gpu-spec: its "show" takes about 12 ms, so about 40 frames a second is the most any game sees; Rex Rocket and Oceanus top out there too). *Not known yet:* why each sprite costs the GPU as much as Ink (about 0.25 ms).
 
 ## His brain
@@ -118,9 +118,34 @@ Paul: a cool opening animation that doubles as a promo, with the song and him si
 - **Comes before step 2** (Paul, 11 Dec 2026). Step 2 was planned and not started: one question waits for Paul (GlowSpeed's numbers).
 - **30 frames a second** (Paul, 11 Dec 2026: A). GlowSpeed says about 40 glowing sprites keep 30 on his Mac, and nothing reaches 60: the window server's 12 ms "show" stops every game near 42. So the film is built for 30, its busiest shots kept near 40 sprites, and fixing the window server's limit is a job of its own, later. Then it can be recorded at 60.
 
+### One project (11 Dec 2026)
+
+Tinker's projects came in the same day (workshop-spec, "The project folder"), and the old single-file way went. So Little Code Person is one project, `tinker/games/code-person` in the repo, and `/Home/Documents/Tinker/Projects/little code person` on GS/OS. Paul: the structure is Claude's call, as long as it follows the pattern. *Claude's, for Paul to check.*
+
+```
+project.info              Little Code Person, its id, version, licence
+source/main.tnkr          the app: the intro, the title, the game; or the film
+source/screen/screen      the window's size, shared by all
+source/him/him            him (was Him.tnkl)
+source/cast/cast          the cast and Scout (was Cast.tnkl)
+source/room/room          his room (was Room.tnkl)
+source/music/theme        the song (was Theme.tnkl)
+source/film/film          the promo film and the intro (was Promo.tnkr)
+source/title/title        the title screen (was Title.tnkr)
+source/game/game          the game, step 1 (was Game.tnkr)
+assets/icon.svg           his head, in neon
+assets/licences/gsos64.txt
+```
+
+- **One app, one window** (1120 by 630, `screen/screen`). `open "Little Code Person"`: the short intro (a key skips it), the title (a key: he hops, says hello), then the game. `open "Little Code Person" promo`: the film; `promo 1:46` a still. The title and the game now fill the 16 by 9 window: the title laid out by the window's height, the room across its width.
+- **Tinkle files hold no variables,** so each part makes what it draws once (`newFilm`, `newTitle`, `newGame`) and keeps what changes in a record that `main` holds and hands back and forth (`titleStep`, `gameStep`), as the game template's ball does.
+- **His code in the film's rain** is read from the project's `source`, found from the app's own folder (`appFolder`, new in Tinker: build/NAME sits inside the project), or from where projects are kept once the app's deployed.
+- **The prompt it types** is the real command: `open "Little Code Person"` for the intro, `open "Little Code Person" promo` for the film, smaller if the line wouldn't fit.
+- **Later, a 4K video** (Paul, 11 Dec 2026): the film runs from a beat number (stills already do), so an export can step it 60 times a second and save each frame. Tinker can't save a frame yet: that goes in properly when we get there.
+
 ### Built (11 Dec 2026)
 
-`tinker/games/code-person/Promo.tnkr`. Test: `tools/tests/promo-test.sh`, then `tinker Promo` and `open Promo`. Every choice below is *Claude's, for Paul to check*, unless it says Paul's.
+Now `source/film/film` in the project (below). Test: `tools/tests/promo-test.sh`. Every choice below is *Claude's, for Paul to check*, unless it says Paul's.
 
 - **It keeps the song's time.** Each frame asks Music Shop where the song is as it's heard (`songBeat`, new: music-shop-spec, "The song's clock"), and every shot starts where the song's sections (`fullMarks`) or sung lines start, found by their words. The kicks, toms and bells it reacts to are the song's own notes. With no sound it keeps time by the clock, in step with where the song would be.
 - **Stills:** `open Promo 1:46` shows that moment, still and silent, to check a shot. Escape ends the film.

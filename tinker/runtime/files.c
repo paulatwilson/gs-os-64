@@ -112,6 +112,22 @@ struct tk_list *tinker_args(void)
     return l;
 }
 
+/* The folder this program's app is in (its package), wherever it's been
+ * moved: gs_my_package. */
+struct tk_two tinker_appFolder(void)
+{
+    char path[GS_PATH_MAX];
+    struct tk_two r = { 0, 0 };
+    int err = gs_my_package(path, sizeof(path));
+    if (err != GS_OK) {
+        r.a = (i64)tk_rt_text("", 0);
+        r.b = (i64)tk_rt_gs_error("this app", strlen("this app"), err);
+        return r;
+    }
+    r.a = (i64)tk_rt_text(path, (i64)strlen(path));
+    return r;
+}
+
 /* string(err): its words, or "none" for no error. */
 struct tk_string *tk_rt_string_error(struct tk_string *err)
 {

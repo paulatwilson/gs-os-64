@@ -1,0 +1,8 @@
+# Little Code Person (working title): a Tinker project (docs/workshop-spec.md, "The project folder")
+name = Little Code Person
+id = a7eefb6db09dfd38
+version = 1.0.0
+description = A little person who lives inside the code
+copyright = Copyright © 2026 Paul Wilson
+licence 1 name = GS/OS 64 (PolyForm Noncommercial 1.0.0)
+licence 1 file = assets/licences/gsos64.txt

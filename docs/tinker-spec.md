@@ -881,7 +881,9 @@ let picture, err = pictureOf(`<svg ...>...</svg>`);
 - **`addEllipse(path, cx, cy, rx, ry)`** in Ink, as the SVG reader draws `<ellipse>` (four curves). C had no call for it either: `ink_add_ellipse` is new, beside `ink_add_circle`.
 - **`pictureOf(svg): Picture | none, error`** in Ink: a picture from an SVG's own text, as `openPicture` reads a file (C's `ink_picture_from_memory`). So a picture can be written into a program: the cast's are their designs' SVG.
 - Found on the way, not changed: a function or call with more than 8 inputs isn't made yet, so Him's parts take their box as a record, and the film's bursts theirs.
-- Tested: `tinker/tests/run/songclock.tnkr` (the program `SongClock`) in QEMU: see promo-test.sh. *Not tested:* on the Mac.
+- **`appFolder(): string, error`**, a built-in: the folder the program's app is in (its package), wherever it's been moved, as C's `gs_my_package`. Little Code Person finds its project's source from it (build/NAME sits inside the project).
+- **Test scripts and projects:** `tools/tests/tinker-test.sh` takes `PROJECTS`, Tinker projects for `Documents/Tinker/Projects`: a project's folder from the repo, or a single test program made into one (its `source/main`, with a project.info). `ALSO` now comes after, so a project can be given more files.
+- Tested: built on the Mac's side by tkbuild (`-project`). *Not tested:* in GS/OS (`tools/tests/promo-test.sh`), on the Mac.
 
 ## Still to ask Paul
 

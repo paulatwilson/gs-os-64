@@ -1,0 +1,385 @@
+// The title screen: him floating over a neon grid racing towards you,
+// data streams of 0s and 1s falling behind, the title in glowing neon
+// letters with a light sweeping across, and "PRESS A KEY" breathing. He
+// rises into place as it opens. A key: he hops, waves and says
+// "HELLO!" (main then starts the game).
+import { Window } from "Toolbox";
+import { Canvas, rect, text, textWidth, blurred, Path, newPath, clearPath, moveTo, lineTo, close,
+         addRoundRect, addText, fillPath, fillWithinAll, stroke, capRound, joinRound,
+         Gradient, fillGradient, spreadPad } from "Ink";
+import { Sprite, newSprite, drawSprite } from "Foundry";
+import { sin, floor, pi, random } from "Maths";
+import { Him, Pose, newHim, standing, drawHim } from "him/him";
+import { width, height } from "screen/screen";
+
+// The design's colours (docs/designs/code-person, Main.dc.html).
+const night = 0xFF070B16;
+const deep = 0xFF0D1429;
+const cyan = 0xFF4DF3FF;
+const magenta = 0xFFFF4FD8;
+const rgbCyan = 0x4DF3FF;
+const rgbMagenta = 0xFF4FD8;
+
+// Laid out for 960 by 600 at first; now the window's height says.
+const tall = height / 600;
+const horizon = height * 0.62;      // where the grid meets the sky
+const scale = 1.2 * tall;           // him: the design's units to points
+const titleWords = "LITTLE CODE PERSON";
+const titleFont = "Ada.64";
+const titleSize = 66 * tall;
+const titleY = 108 * tall;          // its baseline
+const hopLong = 0.7;                // seconds
+
+// A colour of rgb at an opacity, 0 to 1.
+function faded(rgb: int, opacity: float): int {
+    let a = opacity < 0 ? 0.0 : (opacity > 1 ? 1.0 : opacity);
+    return floor(a * 255) * 16777216 + rgb;
+}
+// What's left of x after taking out whole ms.
+function wrap(x: float, m: float): float {
+    return x - floor(x / m) * m;
+}
+// The same number every time for the same inputs, 0 to below 1: for
+// things that should look random but stay put.
+function hash(a: float, b: float): float {
+    let s = sin(a * 12.9898 + b * 78.233) * 43758.5453;
+    return s - floor(s);
+}
+// How far into something lasting `long` seconds that began at `from`, 0
+// to 1, eased in and out.
+function ease(now: float, from: float, long: float): float {
+    let k = (now - from) / long;
+    if (k <= 0) {
+        return 0;
+    }
+    if (k >= 1) {
+        return 1;
+    }
+    return k * k * (3 - 2 * k);
+}
+
+// A data stream: a column of bits falling.
+type Stream = {
+    x: float;
+    speed: float;       // points a second
+    bits: int;          // how long
+    start: float;       // where it was at time 0
+    near: float;        // 0.5 far to 1 near: size and brightness
+};
+
+// Everything the title draws with, made once (newTitle).
+export type Title = {
+    him: Him;
+    titleWidth: float;
+    titleX: float;
+    letters: Path;          // the title's outlines, for the sweeping light
+    sharp: Sprite;
+    glow: Sprite;
+    ghost: Sprite;
+    zero: Sprite;
+    one: Sprite;
+    horizonGlow: Sprite;
+    skyShape: Path;
+    sky: Gradient;
+    mistShape: Path;
+    mist: Gradient;
+    streams: Stream[];
+    paths: Path[];
+};
+
+// How he is now: when he last hopped, and his next blink (twice, sometimes).
+export type TitleLook = {
+    since: float;           // when the title started, in seconds
+    hopAt: float;
+    blinkAt: float;
+    blinks: int;
+};
+
+// Neon tubes: Ada.64's even strokes, a bright core in a cyan glow.
+function lettering(c: Canvas, dx: float, dy: float, colour: int) {
+    let p = newPath();
+    let w = addText(p, dx, dy, titleWords, titleFont, titleSize, 2);
+    fillPath(c, p, colour);
+}
+
+// A bit for the data streams, a 0 or a 1, glowing.
+function bitSprite(win: Window, words: string): Sprite, error {
+    return newSprite(win, 24, 28, (c) => {
+        try blurred(c, 3, 3, (g) => {
+            let w = text(g, 6, 21, words, "Ada.64 Mono", 16, cyan);
+            return none;
+        });
+        let w = text(c, 6, 21, words, "Ada.64 Mono", 16, 0xFFD8FCFF);
+        return none;
+    });
+}
+
+export function newTitle(win: Window): Title, error {
+    let titleWidth = textWidth(titleWords, titleFont, titleSize) + 8 * 2;
+    let titleX = (width - titleWidth) / 2;
+    let letters = newPath();
+    let wide = addText(letters, titleX + 8, titleY, titleWords, titleFont, titleSize, 2);
+    let tall2 = titleSize * 1.5;
+    let base = titleSize * 1.06;
+    let sharp = try newSprite(win, titleWidth + 40, tall2, (c) => {
+        try blurred(c, 2, 2, (g) => {
+            lettering(g, 28, base, cyan);
+            return none;
+        });
+        lettering(c, 28, base, 0xFFE6FEFF);
+        return none;
+    });
+    let glow = try newSprite(win, titleWidth + 40, tall2, (c) => {
+        try blurred(c, 10, 10, (g) => {
+            lettering(g, 28, base, cyan);
+            return none;
+        });
+        return none;
+    });
+    let ghost = try newSprite(win, titleWidth + 40, tall2, (c) => {
+        try blurred(c, 3, 3, (g) => {
+            lettering(g, 28, base, magenta);
+            return none;
+        });
+        return none;
+    });
+    let horizonGlow = try newSprite(win, width, 60, (c) => {
+        try blurred(c, 6, 8, (g) => {
+            rect(g, 0, 28, width, 4, magenta);
+            return none;
+        });
+        rect(c, 0, 29, width, 2, 0xFFFFB0F0);
+        return none;
+    });
+    // The sky, darkest at the top; the mist over the far grid.
+    let skyShape = newPath();
+    addRoundRect(skyShape, 0, 0, width, horizon, 0);
+    let mistShape = newPath();
+    addRoundRect(mistShape, 0, horizon, width, 70, 0);
+    // The data streams' columns, worked out once at random, far ones
+    // first so near ones are on top.
+    let streams: Stream[] = [];
+    for (let i = 0; i < 40; i++) {
+        let near = 0.45 + random() * 0.55;
+        streams = [...streams, {
+            x: 10 + random() * (width - 30),
+            speed: (40 + random() * 70) * near,
+            bits: 5 + floor(random() * 10),
+            start: random() * 800,
+            near: near,
+        }];
+    }
+    streams = streams.toSorted((a, b) => {
+        return a.near < b.near ? -1 : (a.near > b.near ? 1 : 0);
+    });
+    return {
+        him: try newHim(win, scale),
+        titleWidth: titleWidth,
+        titleX: titleX,
+        letters: letters,
+        sharp: sharp,
+        glow: glow,
+        ghost: ghost,
+        zero: try bitSprite(win, "0"),
+        one: try bitSprite(win, "1"),
+        horizonGlow: horizonGlow,
+        skyShape: skyShape,
+        sky: {
+            radial: false, spread: spreadPad,
+            a: 0, b: horizon, c: -horizon, d: 0, e: 0, f: 0,    // (0, 0) to (1, 0) runs down the sky
+            fx: 0, fy: 0, offsets: [0, 0.75, 1], colours: [night, deep, 0xFF1A1438],
+        },
+        mistShape: mistShape,
+        mist: {
+            radial: false, spread: spreadPad,
+            a: 0, b: 70, c: -70, d: 0, e: 0, f: horizon,
+            fx: 0, fy: 0, offsets: [0, 0.35, 1], colours: [0xC0070B16, 0x60070B16, 0x00070B16],
+        },
+        streams: streams,
+        paths: [newPath(), newPath(), newPath()],
+    }, none;
+}
+
+// The title starting now (seconds).
+export function titleStart(now: float): TitleLook {
+    return { since: now, hopAt: -10, blinkAt: now + 2.5, blinks: 1 };
+}
+
+// A moment on: his next blink, when this one's done.
+export function titleStep(look: TitleLook, now: float): TitleLook {
+    if (now - look.blinkAt >= 0.14 * look.blinks) {
+        return { ...look, blinkAt: now + 2 + random() * 4, blinks: random() < 0.25 ? 2 : 1 };
+    }
+    return look;
+}
+
+// A key: he hops (unless he's hopping already).
+export function titleHop(look: TitleLook, now: float): TitleLook {
+    if (now - look.hopAt > hopLong) {
+        return { ...look, hopAt: now };
+    }
+    return look;
+}
+
+// Whether his hop, and its "HELLO!", are done: the game can start.
+export function titleHopped(look: TitleLook, now: float): bool {
+    return look.hopAt > 0 && now - look.hopAt > 1.6;
+}
+
+// The bob, as the design's: 6 units up and down every 2.6 seconds; `late`
+// seconds behind, so parts trail each other and glide.
+function bob(now: float, late: float): float {
+    return -sin((now - late) * 2 * pi / 2.6) * 6;
+}
+
+function drawGrid(c: Canvas, ti: Title, now: float, fade: float) {
+    let lines = ti.paths[0];
+    let wide = ti.paths[1];
+    clearPath(lines);
+    let floorDepth = height - horizon;
+    // Lines across, coming towards us: 1/z spacing, moving a line every
+    // 0.9 seconds.
+    let move = wrap(now / 0.9, 1);
+    for (let i = 0; i < 16; i++) {
+        let z = 16 - i - move + 0.6;
+        let y = horizon + floorDepth * 1.4 / z;
+        if (y < height) {
+            moveTo(lines, 0, y);
+            lineTo(lines, width, y);
+        }
+    }
+    // Lines into the distance, to the middle of the horizon.
+    let cx = width / 2 + sin(now * 0.25) * 30;
+    for (let i = -14; i <= 14; i++) {
+        moveTo(lines, cx + i * 6, horizon);
+        lineTo(lines, cx + i * 150, height + 40);
+    }
+    clearPath(wide);
+    stroke(wide, lines, 6, capRound, joinRound, 4);
+    fillPath(c, wide, faded(rgbMagenta, 0.10 * fade));
+    clearPath(wide);
+    stroke(wide, lines, 1.6, capRound, joinRound, 4);
+    fillPath(c, wide, faded(rgbCyan, 0.55 * fade));
+    // Mist at the horizon hides how thin the far lines get.
+    fillGradient(c, ti.mistShape, [], ti.mist, fade);
+}
+
+function drawStreams(c: Canvas, ti: Title, now: float, fade: float) {
+    for (let s = 0; s < ti.streams.length; s++) {
+        let st = ti.streams[s];
+        let step = 22 * st.near;
+        let long = st.bits * step;
+        let y = wrap(st.start + now * st.speed, horizon + long + 40) - long;
+        for (let b = 0; b < st.bits; b++) {
+            let by = y + b * step;
+            if (by > -step && by < horizon - 10) {
+                // Each bit changes now and then, a 0 or a 1.
+                let slot = floor(now * (2 + st.near * 3) + hash(s, b) * 10);
+                let bit = hash(s * 7 + b, slot) < 0.5 ? ti.zero : ti.one;
+                let lead = b == st.bits - 1;
+                let tail = (b + 1.0) / st.bits;
+                let low = (horizon - 10 - by) / 70;
+                let behind = by > titleY - 80 && by < titleY + 10 ? 0.35 : 1.0;    // the title stays clear
+                let o = (lead ? 1.0 : tail * 0.7) * st.near * fade * (low < 1 ? low : 1.0) * behind;
+                drawSprite(c, bit, st.x, by, 24 * st.near, 28 * st.near, o, 0, true);
+            }
+        }
+    }
+}
+
+// Him: the character sheet's front view (standing), floating. Each
+// part bobs a little out of step, so they glide. He rises into place as
+// the title starts, drifts a little, and hops when a key is pressed.
+function drawFloating(c: Canvas, ti: Title, look: TitleLook, now: float, fade: float) {
+    let rise = (1 - ease(now, look.since + 0.3, 2.4)) * 260;
+    let hopK = (now - look.hopAt) / hopLong;
+    let hopping = hopK >= 0 && hopK < 1;
+    let hop = hopping ? -sin(hopK * pi) * 45 : 0.0;
+    let ox = width / 2 - 100 * scale + sin(now * 0.37) * 14;
+    let oy = 128.0 * tall + rise + hop;
+    let spin = hopping ? sin(hopK * pi) * 10 : 0.0;
+    // Eyes: they look about, and blink (sometimes twice).
+    let open = 1.0;
+    let since = now - look.blinkAt;
+    if (since >= 0 && since < 0.14 * look.blinks) {
+        let k = wrap(since, 0.14) / 0.14;
+        open = 0.12 + 0.88 * (k < 0.5 ? 1 - k * 2 : k * 2 - 1);
+    }
+    // A wave on a hop: his right hand (B) up and down.
+    let wave = hopping ? sin(hopK * pi * 3) * 16 + 30 : 0.0;
+    let footTurn = sin((now - 0.4) * 2 * pi / 2.6) * 7;
+    let p = standing();
+    let pose: Pose = {
+        ...p,
+        headY: p.headY + bob(now, 0.0),
+        headTurn: sin(now * 0.9) * 3 + spin,               // tilts as he floats
+        look: sin(now * 0.6) * 3,
+        open: open,
+        bodyY: p.bodyY + bob(now, 0.08),
+        bodyTurn: spin * 0.3,
+        tailTurn: sin(now * 1.2) * 4,
+        core: 0.8 + 0.2 * sin(now * 2 * pi / 1.6),            // his chest light pulses
+        tip: hopping ? 1.0 : 0.75 + 0.25 * sin(now * 5.3),    // the antenna twinkles, and flashes on a hop
+        handAX: p.handAX + sin(now * 1.3) * 2.5,
+        handAY: p.handAY + bob(now, 0.18) + sin(now * 1.7) * 3.3,
+        handBX: p.handBX + sin(now * 1.1 + 1) * 2.5,
+        handBY: p.handBY + bob(now, 0.24) + sin(now * 1.5 + 2) * 3.3 - wave / scale,
+        footAY: p.footAY + bob(now, 0.32),
+        footATurn: footTurn - 4,
+        footBY: p.footBY + bob(now, 0.32) * 0.9,
+        footBTurn: -footTurn + 4,
+        // His shadow stays on the grid, smaller when he's higher.
+        floorY: (horizon + 92 * tall - oy) / scale,
+        lift: -(bob(now, 0) + hop) / scale,
+    };
+    drawHim(c, ti.him, pose, ox, oy, scale, fade);
+}
+
+function drawWords(c: Canvas, ti: Title, now: float, fade: float) {
+    let breathe = 0.55 + 0.45 * sin(now * 2 * pi / 3.2);
+    let tx = ti.titleX - 20;
+    let tall2 = titleSize * 1.5;
+    let ty = titleY - titleSize * 1.06;
+    drawSprite(c, ti.glow, tx, ty, ti.titleWidth + 40, tall2, breathe * fade, 0, true);
+    // A magenta ghost that slips off now and then, as an old screen does.
+    let slip = hash(floor(now * 8), 3) < 0.06 ? 4.0 : 1.5;
+    drawSprite(c, ti.ghost, tx + slip, ty + slip * 0.5, ti.titleWidth + 40, tall2, 0.7 * fade, 0, true);
+    drawSprite(c, ti.sharp, tx, ty, ti.titleWidth + 40, tall2, fade, 0, true);
+    // A light sweeps across the letters every 5 seconds.
+    let sweep = ti.paths[2];
+    clearPath(sweep);
+    let sx = ti.titleX - 120 + wrap(now, 5) / 1.4 * (ti.titleWidth + 240);
+    moveTo(sweep, sx, titleY - titleSize);
+    lineTo(sweep, sx + 50, titleY - titleSize);
+    lineTo(sweep, sx + 10, titleY + 20);
+    lineTo(sweep, sx - 40, titleY + 20);
+    close(sweep);
+    fillWithinAll(c, sweep, [ti.letters], faded(0xFFFFFF, 0.55 * fade));
+}
+
+// The title at `now` seconds.
+export function drawTitle(c: Canvas, ti: Title, look: TitleLook, now: float): error {
+    let fade = ease(now, look.since, 1.5);
+    rect(c, 0, 0, width, height, night);
+    fillGradient(c, ti.skyShape, [], ti.sky, 1);
+    drawStreams(c, ti, now, fade);
+    drawSprite(c, ti.horizonGlow, 0, horizon - 30, width, 60, (0.6 + 0.25 * sin(now * 1.3)) * fade, 0, true);
+    drawGrid(c, ti, now, fade);
+    drawFloating(c, ti, look, now, fade);
+    drawWords(c, ti, now, ease(now, look.since + 0.6, 1.8));
+    // "Press a key", breathing; "Hello!" after a key.
+    let hello = look.hopAt > 0 && now - look.hopAt < 1.6;
+    let words = hello ? "HELLO!" : "PRESS A KEY";
+    let o = hello ? 1.0 : 0.45 + 0.55 * (0.5 + 0.5 * sin(now * 2 * pi / 1.8));
+    let size = 20.0;
+    let ww = textWidth(words, "Ada.64 Mono", size);
+    let wx = (width - ww) / 2;
+    let wy = height - 44;
+    let shown = ease(now, look.since + 2.2, 1);
+    try blurred(c, 4, 4, (g) => {
+        let w2 = text(g, wx, wy, words, "Ada.64 Mono", size, faded(rgbCyan, o * shown));
+        return none;
+    });
+    let w3 = text(c, wx, wy, words, "Ada.64 Mono", size, faded(0xE8FDFF, o * shown));
+    return none;
+}

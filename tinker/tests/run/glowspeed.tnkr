@@ -1,7 +1,7 @@
 // Glow Speed: how many glowing sprites a frame Little Code Person can afford,
 // drawn by Ink and then by the GPU (docs/code-person-spec.md, "Not
-// known"). Not run by make test-tinker (it has a window): put Him beside
-// it, then tinker GlowSpeed and open GlowSpeed.
+// known"). Not run by make test-tinker (it has a window): a project with
+// Little Code Person's him/him in its source (home-test.sh makes one).
 // It draws more and more of his parts (each a sprite with its glow
 // drawn in), 3 seconds at each count, and shows the frames a second.
 // First by Ink alone; then, if there's a GPU, by the GPU. It stops
@@ -10,7 +10,7 @@ import { newWindowAt, onPaint, onGpuPaint, onFrame, redraw, run } from "Toolbox"
 import { Canvas, rect, text } from "Ink";
 import { Sprite, drawSprite } from "Foundry";
 import { sin, cos } from "Maths";
-import { Him, Part, newHim } from "Him";
+import { Him, Part, newHim } from "him/him";
 
 const width = 960;
 const height = 600;
