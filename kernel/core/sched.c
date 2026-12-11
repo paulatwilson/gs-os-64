@@ -9,6 +9,7 @@
  * only when nobody else wants the CPU. */
 
 #include "sched.h"
+#include "lock.h"
 #include "gs_api.h"
 #include "arch.h"
 #include "pmm.h"
@@ -215,6 +216,29 @@ struct frame *sched_tick(struct frame *f)
 {
     u64 now = timer_ticks();
     current->ticks++;
+
+    {   /* TEMP (closetrace): a task stuck ending, or stuck waiting for a lock */
+        static u64 last_look;
+        if (now - last_look >= TICKS_PER_SECOND) {
+            last_look = now;
+            for (int i = 1; i < MAX_TASKS; i++) {
+                struct task *t = &tasks[i];
+                if (t->state == TASK_FREE || t->watch_told)
+                    continue;
+                bool exiting = t->exit_since && now - t->exit_since > 3 * TICKS_PER_SECOND;
+                bool locked = t->lock_wait && now - t->lock_since > 3 * TICKS_PER_SECOND;
+                if (!exiting && !locked)
+                    continue;
+                t->watch_told = true;
+                const struct lock *l = t->lock_wait;
+                kprintf("[closetrace] WATCHDOG task %d (%s): %s, exit step %d, state %d, "
+                        "wait_event %p, lock %p held by task %d, current task %d\n",
+                        t->id, t->name, exiting ? "stuck ending" : "stuck on a lock",
+                        t->exit_since ? t->exit_step : 0, (int)t->state, t->wait_event,
+                        l, l ? l->holder : 0, current->id);
+            }
+        }
+    }
 
     for (int i = 1; i < MAX_TASKS; i++) {
         struct task *t = &tasks[i];

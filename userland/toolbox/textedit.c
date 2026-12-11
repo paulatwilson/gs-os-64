@@ -597,8 +597,48 @@ static void changed_view(tb_text *t)
  * These keep the cursor, the selection and the top of the view in the
  * right place. */
 
+/* Marks and the lit line follow their lines: k lines added (k > 0) or
+ * taken away (k < 0) just after line `line`. A mark on a line taken away
+ * goes to `line`; two on one line become one. */
+static void marks_follow(tb_text *t, usize line, long k)
+{
+    if (k == 0 || (t->mark_count == 0 && t->lit_line == 0))
+        return;
+    int kept = 0;
+    for (int i = 0; i < t->mark_count; i++) {
+        usize m = t->marks[i];
+        if (m > line)
+            m = k > 0 ? m + (usize)k : m > line + (usize)-k ? m - (usize)-k : line;
+        bool twice = false;
+        for (int j = 0; j < kept; j++)
+            twice |= t->marks[j] == m;
+        if (!twice)
+            t->marks[kept++] = m;
+    }
+    t->mark_count = kept;
+    if (t->lit_line > line)
+        t->lit_line = k > 0 ? t->lit_line + (usize)k : t->lit_line > line + (usize)-k ? t->lit_line - (usize)-k : line;
+}
+
+/* The line (from 1) of position pos; a mark on it moves when lines go in
+ * at its very start, so `line` is the one before. */
+static usize line_before(tb_text *t, usize pos, bool at_start_moves)
+{
+    usize line = count_newlines(t, 0, pos) + 1;
+    if (at_start_moves && (pos == 0 || at(t, pos - 1) == '\n'))
+        line--;
+    return line;
+}
+
 static bool raw_insert(tb_text *t, usize pos, const char *s, usize n)
 {
+    if (t->mark_count || t->lit_line) {
+        usize k = 0;
+        for (usize i = 0; i < n; i++)
+            k += s[i] == '\n';
+        if (k)
+            marks_follow(t, line_before(t, pos, true), (long)k);
+    }
     if (!make_room(t, n))
         return false;
     t->by_hand = false;                  /* an edit: show it */
@@ -629,6 +669,8 @@ static void raw_delete(tb_text *t, usize pos, usize n)
 {
     usize end = pos + n;
     usize k = count_newlines(t, pos, end);
+    if (k && (t->mark_count || t->lit_line))
+        marks_follow(t, line_before(t, pos, false), -(long)k);
     t->by_hand = false;                  /* an edit: show it */
     t->rows_ok = false;
     if (t->cursor >= end) {
@@ -1060,6 +1102,14 @@ void tb_text_set_marks(tb_text *t, const usize *lines, int count)
         t->marks[i] = lines[i];
     t->mark_count = count;
     tbx_invalidate();
+}
+
+int tb_text_get_marks(tb_text *t, usize *lines, int room)
+{
+    int n = 0;
+    for (int i = 0; t && i < t->mark_count && n < room; i++)
+        lines[n++] = t->marks[i];
+    return n;
 }
 
 void tb_text_set_lit_line(tb_text *t, usize line)

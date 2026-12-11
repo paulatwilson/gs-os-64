@@ -20,21 +20,32 @@
 struct lock {
     volatile u32 next;      /* the number the next task to ask will get */
     volatile u32 serving;   /* the number whose turn it is */
+    volatile int holder;    /* TEMP (closetrace): the task holding it, 0 if none */
 };
+
+u64 timer_ticks(void);
 
 static inline void lock_take(struct lock *l)
 {
     u64 flags = irq_save();
     u32 mine = l->next++;
     irq_restore(flags);
+    struct task *me = task_current();
+    if (l->serving != mine) {             /* TEMP (closetrace): note the wait */
+        me->lock_since = timer_ticks();
+        me->lock_wait = l;
+    }
     while (l->serving != mine)
         task_yield();
+    me->lock_wait = NULL;
+    l->holder = me->id;
     __asm__ volatile("" ::: "memory");
 }
 
 static inline void lock_give(struct lock *l)
 {
     __asm__ volatile("" ::: "memory");
+    l->holder = 0;
     l->serving++;
 }
 

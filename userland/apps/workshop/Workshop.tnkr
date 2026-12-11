@@ -30,7 +30,7 @@ import {
     newWindowAt, newButtonAt, newTextAreaAt, newListAt,
     setRows, setText, getText, getChoice, setChoice, setEnabled, moveAt,
     setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, setReadOnly, goToLine,
-    setLineMarks, setLitLine, onLineNumberClick, newFieldAt,
+    setLineMarks, lineMarks, setLitLine, onLineNumberClick, newFieldAt,
     setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn, hideProgramIn,
     onPaintBehind, drawTitleBar, redraw, onMouseDown, onMouseMove, onMouseUp, setButtonStyle, buttonGo, buttonTool,
     newMenu, addItem, addSeparator, setMenuBar, run
@@ -2039,6 +2039,35 @@ function toggleStop(line: int): error {
     }
 }
 
+// Typing moves the red dots with their lines (the Toolbox does it): the
+// shown file's stop points are read back from them.
+function marksMoved() {
+    if (files.length == 0 || thisControl) {
+        return;
+    }
+    let name = files[current].name;
+    let now = lineMarks(code);
+    let before = stopPoints.filter((p) => { return p.file == name; });
+    let same = before.length == now.length;
+    for (let i = 0; i < before.length && same; i++) {
+        same = before[i].line == now[i];
+    }
+    if (same) {
+        return;
+    }
+    let others = stopPoints.filter((p) => { return p.file != name; });
+    let mine: StopPoint[] = [];
+    for (let line of now) {
+        mine = [...mine, { file: name, line: line }];
+    }
+    stopPoints = [...others, ...mine];
+    showStopCount();
+    if (debugging && running != 0) {
+        orders = [...orders, ...stopOrders()];
+        tellOrders();
+    }
+}
+
 function showStopCount() {
     setText(pointsButton, stopsOn ? `● Stop points ${stopPoints.length}` : "○ Stop points off");
 }
@@ -2368,6 +2397,7 @@ showStatus();
 
 onEdit(code, (text) => {
     flowStale = true;
+    marksMoved();
     if (files.length > 0 && !thisControl && !files[current].changed) {
         files[current] = { ...files[current], changed: true };
         showStatus();

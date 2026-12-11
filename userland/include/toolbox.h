@@ -1033,6 +1033,9 @@ void  tb_text_go_to_line(tb_text *t, usize line);
  * with TB_TEXT_LINE_NUMBERS. A click on the numbers is TB_EVENT_MARGIN. */
 void  tb_text_set_marks(tb_text *t, const usize *lines, int count);
 void  tb_text_set_lit_line(tb_text *t, usize line);
+/* The marks now: they move with their lines as text is typed above them
+ * (a mark on a line deleted joins the line before). Gives the count. */
+int   tb_text_get_marks(tb_text *t, usize *lines, int room);
 
 /* Options: TB_TEXT_ flags, and the tab width (4 to start with). */
 int   tb_text_get_flags(tb_text *t);

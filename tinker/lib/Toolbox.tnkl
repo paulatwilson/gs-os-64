@@ -96,6 +96,8 @@ export function goToLine(area: TextArea, line: int);
 // whose number was clicked. Shown only with setLineNumbers on.
 export function setLineMarks(area: TextArea, lines: int[]);
 export function setLitLine(area: TextArea, line: int);
+// The marks now: they move with their lines as code is typed above them.
+export function lineMarks(area: TextArea): int[];
 export function onLineNumberClick(area: TextArea, handler: (line: int) => error);
 
 // A label's, field's, combo box's, search box's or text area's text, or

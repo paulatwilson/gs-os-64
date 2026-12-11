@@ -52,6 +52,12 @@ struct task {
     u32  quit_bell;         /* rung when it's asked to quit (GS_QUIT_BELL), 0 if none */
     u32  bells;             /* bells rung and not yet taken (GS_CALL_BELL) */
     u32  bell_mask;         /* the bells it's asleep waiting for, 0 if none */
+    /* TEMP: lock-up watchdog (closetrace) */
+    u64  exit_since;        /* tick it began releasing its program, 0 if not */
+    int  exit_step;         /* which release step it's on */
+    const void *lock_wait;  /* the lock it's waiting for, NULL if none */
+    u64  lock_since;        /* tick it started waiting for it */
+    bool watch_told;        /* the watchdog has reported it */
 };
 
 typedef void (*task_entry)(void);

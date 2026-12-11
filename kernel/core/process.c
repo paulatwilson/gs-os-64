@@ -753,24 +753,37 @@ static void release(struct task *t, int code, bool keep_saves)
 {
     struct process *p = t->proc;
     if (p) {
+        t->exit_since = timer_ticks(); t->exit_step = 1; t->watch_told = false;   /* TEMP watchdog */
         mmu_disable_paging(p->space);
+        t->exit_step = 2;   /* TEMP watchdog */
         files_close_all(p, keep_saves);
+        t->exit_step = 3;   /* TEMP watchdog */
         claim_release_all(t->id);
+        t->exit_step = 4;   /* TEMP watchdog */
         console_release_for(t->id);
+        t->exit_step = 5;   /* TEMP watchdog */
         gpu_release_for(t->id);        /* before its shares: the GPU stops using their memory */
+        t->exit_step = 6;   /* TEMP watchdog */
         share_release_for(t->id, p);   /* shares are unmapped, freed only when nobody holds them */
+        t->exit_step = 7;   /* TEMP watchdog */
         memory_take_back_lent(p);      /* the screen's memory isn't the program's to free */
+        t->exit_step = 8;   /* TEMP watchdog */
         screen_release_for(t->id);
+        t->exit_step = 9;   /* TEMP watchdog */
         input_release_for(t->id);
+        t->exit_step = 10;   /* TEMP watchdog */
         net_release_for(t->id);
+        t->exit_step = 11;   /* TEMP watchdog */
         letterbox_release_for(t->id);
         /* Map teardown can wait for swap I/O. Resume on the kernel map. */
         u64 flags = irq_save();
         t->space = mmu_kernel_space();
         mmu_switch(t->space);
         irq_restore(flags);
+        t->exit_step = 12;   /* TEMP watchdog */
         mmu_free_space(p->space);
     }
+    t->exit_since = 0;   /* TEMP watchdog */
     u64 flags = irq_save();
     exits[next_exit] = (typeof(exits[0])){ t->id, code, true };
     next_exit = (next_exit + 1) % MAX_EXITS;
@@ -781,9 +794,19 @@ static void release(struct task *t, int code, bool keep_saves)
         page_free(p, PROCESS_PAGES);
 }
 
+/* Every way here is a program's own trap into the kernel (its exit call,
+ * a crash, a stop), so interrupts are off. Releasing can wait: for a lock
+ * another task holds, for swap I/O, for the GPU. With interrupts off
+ * nothing else ran unless it yielded, so one program ending at the wrong
+ * moment could stop the whole system, the serial line too (Controls Lab's
+ * Busy button, 11 Dec 2026). Release with them on, as process_stopped
+ * does and as every ordinary call does; only the last switch away needs
+ * them off. */
 static struct frame *end_program(struct frame *f, int code, bool keep_saves)
 {
+    irq_enable();
     release(task_current(), code, keep_saves);
+    irq_disable();
     u64 flags = irq_save();
     struct frame *nf = sched_exit_current(f);
     irq_restore(flags);

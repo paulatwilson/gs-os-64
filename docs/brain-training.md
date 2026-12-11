@@ -42,7 +42,11 @@ The next proposed experiment starts from the same 20,000-step source and uses `-
 python3 tools/brain/focus.py work/brain/runs-noncommercial/20261211-023627-49464/checkpoint-020000.pt --balanced --start
 ```
 
-No balanced run has been started. Compare its held-out reply loss, `label_test.py`, general-language scores and sampled replies with the previous focused run. The same-split label diagnostic does not test unfamiliar label pairs.
+The balanced run finished in 109.5 seconds. Its full held-out reply loss was 3.280 at 200 steps, compared with 3.246 for the original focused run. On the same 302 label comparisons it preferred the original label 206 times, compared with 210 for the original focused run. These small differences do not establish a general winner; the test's alternative label can also fit the reply. No case for a longer balanced run has been established.
+
+`tools/brain/reply_study.py FIRST_CHECKPOINT SECOND_CHECKPOINT --output work/brain/REPORT.json` compares generated replies on 40 reproducibly selected held-out label pairs. It requires matching situation splits and tokenizers and will not overwrite a report. The first focused and balanced 200-step checkpoints both completed all 40 replies; respectively 13 and 15 were exact copies of labelled training lines. In each, five of those copies had different labels from the prompt. This does not automatically judge fluency or fit. Manual inspection found both suitable and muddled replies in each run. The report is `work/brain/reply-study-focus-v-balanced.json`.
+
+Next, investigate whether shorter, consistent situation labels help the model use the prompt, while preserving the original lines and the held-out split. Do not assume that labelling a different situation makes a reply wrong: some replies fit several situations. No further training has been started.
 
 `python3 tools/brain/test_focus.py` checks the response and padding masks without training. The 302 held-out replies were also checked for exact full-line matches against the current base training text; none were found. Similar phrases or passages in books were not ruled out.
 

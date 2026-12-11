@@ -39,7 +39,7 @@ All names, rooms, places, needs and sample lines in the designs are *Claude's*.
 - Each part is a Foundry sprite, drawn once with Ink paths. Glow is Ink's `blurred`, worked out once per sprite.
 - Rooms are layers: a kept layer for the room, a redrawn layer for him.
 - He's drawn one way, by `Him.tnkl` beside the game: the title and the game both use it (step 1).
-- *Not measured yet:* how many glowing sprites a frame the game can afford, with and without the GPU. `GlowSpeed` measures it (step 1); the numbers must come from the Mac.
+- **How many glowing sprites a frame** (GlowSpeed on Paul's Mac, 11 Dec 2026): Ink 10: 42.8, 20: 39.4, 40: 31.9, 80: 23.5, 160: 15.9 frames a second; GPU 10: 42.3, 20: 37.7, 40: 30.3, 80: 22.6, 160: 15.2. So 40 at 30 frames a second, none at 60, by either. The top of about 42 at 10 sprites is the window server's own limit (gpu-spec: its "show" takes about 12 ms, so about 40 frames a second is the most any game sees; Rex Rocket and Oceanus top out there too). *Not known yet:* why each sprite costs the GPU as much as Ink (about 0.25 ms).
 
 ## His brain
 
@@ -134,5 +134,5 @@ Each step ends with a test script (`tools/tests/*.sh`) that shows its progress o
 ## Not known
 
 - Whether the designs look in Tinker as they do on the canvas. The canvas is drawn by a web browser.
-- The speed of glow and many sprites inside GS/OS: `GlowSpeed` will say, on the Mac.
+- Why a sprite costs the GPU as much as Ink (GlowSpeed, 11 Dec 2026).
 - The music: written in Tinker (Paul, 10 Dec 2026), Claude's first tune for Paul to change.

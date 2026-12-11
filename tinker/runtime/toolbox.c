@@ -830,6 +830,18 @@ void tinker_setLineMarks(struct tk_handle *area_h, struct tk_list *lines)
     tb_text_set_marks(tb_control_text(area_h->c), got, n);
 }
 
+static const struct tk_shape ints = { TK_SHAPE_LIST, 1, { NULL } };   /* ints have no shape */
+
+struct tk_list *tinker_lineMarks(struct tk_handle *area_h)
+{
+    usize got[256];
+    int n = tb_text_get_marks(tb_control_text(area_h->c), got, 256);
+    struct tk_list *l = tk_rt_list_new(&ints, n);
+    for (int i = 0; i < n; i++)
+        l->items[i] = (i64)got[i];
+    return l;
+}
+
 void tinker_setLitLine(struct tk_handle *area_h, i64 line)
 {
     tb_text_set_lit_line(tb_control_text(area_h->c), line < 0 ? 0 : (usize)line);
