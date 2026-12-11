@@ -68,7 +68,9 @@ struct tk_string *tinker_stopSounds(void)
 
 enum note_field { N_AT, N_LENGTH, N_LOUDNESS, N_PITCH };
 enum part_field { P_INSTRUMENT, P_NOTES };
-enum song_field { S_BEATS, S_LOOP_FROM, S_PARTS, S_TEMPO };
+enum song_field { S_BEATS, S_LINES, S_LOOP_FROM, S_PARTS, S_TEMPO, S_VOICE };
+enum voice_field { V_LIVELY, V_PITCH, V_ROBOT, V_SPEED, V_VOICE };
+enum line_field { L_NOTES, L_WORDS };
 
 #define TICKS 960                   /* a beat: halves, thirds and fifths of it come out whole */
 #define DRUMS 128                   /* MusicShop.tnkl's drums */
@@ -195,16 +197,91 @@ static int song_file(const struct tk_record *song, u8 **file, u64 *size)
     return err;
 }
 
-/* A song written in Tinker, played as a MIDI file is. */
+/* A Voice record as Music Shop's; one out of range stops. */
+static struct gs_voice voice_of(const struct tk_record *v)
+{
+    struct gs_voice out = { (float)decimal(v->fields[V_VOICE]), (float)decimal(v->fields[V_ROBOT]),
+                            (float)decimal(v->fields[V_SPEED]), (float)decimal(v->fields[V_PITCH]),
+                            (float)decimal(v->fields[V_LIVELY]) };
+    if (!(out.voice >= 0 && out.voice <= 1) || !(out.robot >= 0 && out.robot <= 1) ||
+        !(out.speed >= 0.25f && out.speed <= 4) || !(out.pitch >= 0 && out.pitch <= 127) ||
+        !(out.lively >= 0 && out.lively <= 3))
+        tk_rt_stop_here(TK_STOP_NOT_A_VOICE);
+    return out;
+}
+
+/* The words said by VoxBox: how long they'll take, in ms, and an error. */
+struct tk_two tinker_say(struct tk_string *words, struct tk_record *voice)
+{
+    struct gs_voice v = voice_of(voice);
+    u64 ms = 0;
+    int err = gs_say(words->bytes, &v, &ms);
+    double took = (double)ms;
+    struct tk_two r;
+    memcpy(&r.a, &took, sizeof(r.a));
+    r.b = (i64)about_server(err);
+    return r;
+}
+
+struct tk_string *tinker_stopSaying(void)
+{
+    return about_server(gs_say_stop());
+}
+
+/* A song written in Tinker, played as a MIDI file is, its lines sung
+ * in time by VoxBox. */
 struct tk_string *tinker_playMusic(struct tk_record *song, i64 loop)
 {
     u8 *file;
     u64 size;
+    struct gs_voice v = voice_of((const struct tk_record *)song->fields[S_VOICE]);
+    const struct tk_list *lines = (const struct tk_list *)song->fields[S_LINES];
+    double beats = decimal(song->fields[S_BEATS]);
+    /* The lines, as libgs takes them: checked before anything is made. */
+    i64 total = 0;
+    for (i64 k = 0; k < lines->len; k++) {
+        const struct tk_record *line = (const struct tk_record *)lines->items[k];
+        const struct tk_list *notes = (const struct tk_list *)line->fields[L_NOTES];
+        if (!notes->len)
+            tk_rt_stop_here(TK_STOP_NOT_A_SONG);
+        for (i64 i = 0; i < notes->len; i++) {
+            const struct tk_record *note = (const struct tk_record *)notes->items[i];
+            double at = decimal(note->fields[N_AT]), length = decimal(note->fields[N_LENGTH]);
+            i64 pitch = note->fields[N_PITCH];
+            if (pitch < 1 || pitch > 127 || !(at >= 0) || !(length > 0) || !(at + length <= beats))
+                tk_rt_stop_here(TK_STOP_NOT_A_SONG);
+        }
+        total += notes->len;
+    }
     int err = song_file(song, &file, &size);
-    if (!err) {
+    if (err)
+        return about_server(err);
+    if (!lines->len) {
         err = gs_play_song_data(file, size, loop != 0);
         free(file);
+        return about_server(err);
     }
+    struct gs_sung_line *sung = malloc((usize)lines->len * sizeof(*sung));
+    struct gs_sung_note *sung_notes = malloc((usize)(total ? total : 1) * sizeof(*sung_notes));
+    if (!sung || !sung_notes)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    i64 at_note = 0;
+    for (i64 k = 0; k < lines->len; k++) {
+        const struct tk_record *line = (const struct tk_record *)lines->items[k];
+        const struct tk_list *notes = (const struct tk_list *)line->fields[L_NOTES];
+        sung[k] = (struct gs_sung_line){ ((const struct tk_string *)line->fields[L_WORDS])->bytes,
+                                         &sung_notes[at_note], (int)notes->len };
+        for (i64 i = 0; i < notes->len; i++) {
+            const struct tk_record *note = (const struct tk_record *)notes->items[i];
+            sung_notes[at_note++] = (struct gs_sung_note){ (float)decimal(note->fields[N_AT]),
+                                                           (float)decimal(note->fields[N_LENGTH]),
+                                                           (float)note->fields[N_PITCH] };
+        }
+    }
+    err = gs_play_song_sung(file, size, loop != 0, decimal(song->fields[S_TEMPO]), sung, (int)lines->len, &v);
+    free(sung_notes);
+    free(sung);
+    free(file);
     return about_server(err);
 }
 

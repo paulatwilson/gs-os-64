@@ -139,6 +139,10 @@ Not tested: in QEMU (none in this session), and on Paul's Mac.
 - Tested on Linux, under the address and undefined-behaviour checkers: 20,000 random event lists written and read back, every event, tick and loop the same; bad lists refused.
 - Tested in QEMU: Tinker's theme played, recorded through QEMU's WAV output; saved as a MIDI file and checked with Python's mido.
 
+## VoxBox, the voice (11 Dec 2026)
+
+Music Shop speaks and sings: `gs_say`, `gs_say_stop` and `gs_play_song_sung`, letters `SOUND_SAY` (10) and `SOUND_SAY_STOP` (11), and a song letter may carry lines to sing. All of it is in `docs/voxbox-spec.md`.
+
 ## Files
 
 | File | What's in it |
@@ -149,6 +153,7 @@ Not tested: in QEMU (none in this session), and on Paul's Mac.
 | `userland/include/ensoniq.h` | The Ensoniq chip, shared by Music Shop and GS/BASIC |
 | `userland/include/midi.h`, `userland/lib/midi.c` | Reading MIDI files |
 | `userland/include/gmsynth.h` | Playing a song with General MIDI's instruments |
+| `userland/include/voxbox.h`, `voxtext.h`, `userland/lib/speech.c` | VoxBox: making the voice, reading words, and the calls |
 | `kernel/core/sound.c` | The kernel's side: one stream, system programs only |
 
 ## Tested (6 Dec 2026, in QEMU, recorded with QEMU's WAV output)

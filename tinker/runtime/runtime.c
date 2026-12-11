@@ -82,10 +82,13 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
         [TK_STOP_NOT_A_CAMERA] = "a camera's fov is between 0 and 180, and 0 < near < far",
         [TK_STOP_TOO_MANY_LAMPS] = "3D takes 16 lamps at most",
         [TK_STOP_TOO_MANY_3D] = "3D can be drawn in 8 windows at most",
+        [TK_STOP_NOT_A_VOICE] = "not a voice VoxBox has: voice and robot are 0 to 1, speed 0.25 to 4, pitch 0 (its own) "
+                                "to 127, lively 0 to 3",
         [TK_STOP_NOT_A_SONG] = "not a song MIDI can hold: a tempo of about 3.6 to 60 million; beats above 0; "
                                "loopFrom 0 or more and before the end; each note's pitch 0 to 127, loudness above "
                                "0 and at most 1, at least 1/960 of a beat long and over by the end; 15 parts at "
-                               "most that aren't drums, each instrument 0 to 127 or drums",
+                               "most that aren't drums, each instrument 0 to 127 or drums; a sung line has a note "
+                               "or more, each pitch 1 to 127",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";

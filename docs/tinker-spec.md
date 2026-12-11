@@ -787,6 +787,19 @@ try playMusic(song, true);
 - Tested: `music.tnkr` in QEMU on the desktop (`tools/tests/title-test.sh` on the Mac): the song played; 600,000 random numbers in ten even buckets, none outside 0 to 1; keys shown as named (a, B, ArrowUp). The theme saved from Tinker read by Python's mido: 96 beats, 48.8 s, `loopStart` at beat 32.
 - *Not tested:* `onKeyDown` in text; the leak loop on the Mac.
 
+**Step 15, VoxBox: speaking and singing (11 Dec 2026).** Paul: a robot voice of our own in Music Shop, British, that can sing in a song. `docs/voxbox-spec.md` has the voice itself. Every choice here is *Claude's, for Paul to check*.
+
+```
+import { plainVoice, say } from "MusicShop";
+let ms, err = say("Hello! I live inside the code.", { ...plainVoice(), lively: 2.0 });
+```
+
+- **`say(words, voice): float, error`** gives back how long the line takes, in milliseconds (as `onFrame`'s time is), so a game can time a speech bubble or a mouth. One line at a time; `stopSaying()` stops it.
+- **`Voice` is a record** with every dial (`voice`, `robot`, `speed`, `pitch`, `lively`); `plainVoice()` gives the usual one to change with `...`, so there's no default hidden anywhere.
+- **A `Song` now has `voice` and `lines`** (a `Line` is `words` and `notes`): one way to make a song, sung or not (`lines: []`). Every song written before needs the two new fields.
+- A voice out of range stops (`TK_STOP_NOT_A_VOICE`); a sung line with no notes, or a note outside the song, stops as a bad song does.
+- Tested: `speech.tnkr` (text) and the title's theme (desktop) in QEMU, heard back by a speech recogniser from the recording. `tools/tests/speech-test.sh` for the Mac.
+
 ## Still to ask Paul
 
 

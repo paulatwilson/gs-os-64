@@ -421,7 +421,9 @@ and the Toolbox for windowed programs.
   `isKeyDown("ArrowLeft")` run a game, `onKeyDown` hands over each key pressed;
   `import { random } from "Maths";` gives random numbers; and
   `import { playSong } from "MusicShop";` plays sound, with `playMusic` playing
-  music written in Tinker itself (and `saveSong` saving it as a MIDI file). A program that goes wrong (overflow, dividing by zero,
+  music written in Tinker itself (and `saveSong` saving it as a MIDI file), and
+  `say("Hello", plainVoice())` speaks: VoxBox, a robot voice made by rules, with a
+  British accent, that can sing a song's lines in time (`docs/voxbox-spec.md`). A program that goes wrong (overflow, dividing by zero,
   a decimal too big) stops with its file and line, in the system log too.
 - **Apps** live in `Apps` as packages: a folder of type APP holding the
   program and a hidden `package.info` that names it, with `name = value`

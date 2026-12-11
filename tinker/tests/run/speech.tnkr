@@ -1,0 +1,57 @@
+// VoxBox, Music Shop's voice, in text or on the desktop: lines spoken in
+// three voices, and a song with a line sung. Not run by make test-tinker
+// (it waits for Return): try it in GS/OS with tinker Speech, then Speech.
+import { Note, Song, Line, plainVoice, say, stopSaying, playMusic, stopSong } from "MusicShop";
+
+let ms, err = say("Hello! I am a little code person, and I live inside the code.", plainVoice());
+print(`The plain voice: ${err == none ? `${int(ms)} ms` : string(err)}`);
+let wait = input("Return for a high voice, asking: ");
+ms, err = say("Would you like to play a game with me?", { ...plainVoice(), voice: 1.0, lively: 1.5 });
+print(`High and lively: ${err == none ? `${int(ms)} ms` : string(err)}`);
+wait = input("Return for a deep robot, with numbers and initials: ");
+ms, err = say("The GPU drew 300000 sprites, and nothing leaked.", { ...plainVoice(), voice: 0.0, robot: 1.0 });
+print(`Deep robot: ${err == none ? `${int(ms)} ms` : string(err)}`);
+wait = input("Return for sounds written out: ");
+ms, err = say("[HH AX L OW1 _ W ER1 L D]", plainVoice());
+print(`Phonemes: ${err == none ? `${int(ms)} ms` : string(err)}`);
+wait = input("Return for a line cut off by the next: ");
+ms, err = say("This line is far too long to finish, because another one takes over.", plainVoice());
+ms, err = say("Cut off.", plainVoice());
+
+// A line too long is an error, not a stop.
+let long = "";
+for (let i = 0; i < 300; i++) {
+    long += "word ";
+}
+ms, err = say(long, plainVoice());
+print(`300 words: ${string(err ?? error("said?"))}`);
+
+// A song with a line sung over a bass, round for ever.
+wait = input("Return for a song, sung: ");
+let bass: Note[] = [];
+for (let i = 0; i < 16; i++) {
+    bass = [...bass, { at: i * 0.5, pitch: i % 2 == 0 ? 33 : 45, length: 0.4, loudness: 0.8 }];
+}
+let line: Line = { words: "I live inside the code", notes: [
+    { at: 0, pitch: 57, length: 1, loudness: 1 }, { at: 1, pitch: 60, length: 1, loudness: 1 },
+    { at: 2, pitch: 57, length: 0.5, loudness: 1 }, { at: 2.5, pitch: 55, length: 1, loudness: 1 },
+    { at: 3.5, pitch: 55, length: 0.5, loudness: 1 }, { at: 4, pitch: 57, length: 3, loudness: 1 },
+] };
+let song: Song = { tempo: 100, beats: 8, loopFrom: 0, parts: [{ instrument: 38, notes: bass }],
+                   voice: { ...plainVoice(), robot: 0.6 }, lines: [line] };
+err = playMusic(song, true);
+print(`Song: ${err == none ? "playing, sung each time round" : string(err)}`);
+
+// No leaks: 300,000 lines said, each taking over from the last, each
+// from a new string. It stutters until it's done.
+wait = input("Return for the leak loop: ");
+err = stopSong();
+for (let i = 0; i < 300000; i++) {
+    ms, err = say(`Line ${i % 10}`, plainVoice());
+    if ((i + 1) % 30000 == 0) {
+        print(`Said: ${i + 1} of 300000`);
+    }
+}
+wait = input("Return to stop: ");
+err = stopSaying();
+print("Stopped.");

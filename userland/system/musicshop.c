@@ -10,6 +10,10 @@
  * A client may also have a song: a MIDI file played with General MIDI's
  * instruments, on a chip of the song's own (gmsynth.h). Each 20 ms piece
  * moves it on a millisecond at a time, so its notes land to the ms.
+ * And a voice, VoxBox (voxbox.h): a line spoken, and lines sung in time
+ * with its song. Programs read their words into sounds themselves
+ * (libgs); the sounds come here in a share, are checked, and are made
+ * into sound by rules.
  *
  * The chip and speaker came from GS/Term, which used to make GS/BASIC's
  * sound from escape codes in its output; that route is gone. */
@@ -20,6 +24,7 @@
 #include "ensoniq.h"
 #include "midi.h"
 #include "gmsynth.h"
+#include "voxbox.h"
 
 #define RATE        48000
 #define PIECE       (RATE / 50)                /* 20 ms */
@@ -27,6 +32,7 @@
 #define CLIENTS     16
 #define WAVS        8                          /* playing at once, per client */
 #define CLICKS_MOST (RATE * 10)                /* click samples that may wait: 10 s */
+#define SUNG        2                          /* lines sung at once, per client: one ending as the next starts */
 
 #define BELL_BOX    0
 #define BELL_ENDED  1
@@ -55,6 +61,13 @@ struct client {
     struct wav wavs[WAVS];
     struct gm_song *song;                      /* NULL when none */
     bool song_held;                            /* paused */
+    struct vox_say *said;                      /* the line being spoken, or NULL */
+    u8 *lines;                                 /* lines sung with the song (a checked vox_wire), or NULL */
+    u64 lines_size;
+    struct {                                   /* lines being sung now */
+        struct vox_say *say;
+        int wait;                              /* samples into the next piece before it starts */
+    } sung[SUNG];
 };
 
 static struct client clients[CLIENTS];
@@ -85,8 +98,25 @@ static void wav_stop(struct wav *w)
     memset(w, 0, sizeof(*w));
 }
 
+static void say_stop(struct client *c)
+{
+    free(c->said);
+    c->said = NULL;
+}
+
+static void sung_stop(struct client *c)
+{
+    for (int i = 0; i < SUNG; i++) {
+        free(c->sung[i].say);
+        c->sung[i].say = NULL;
+    }
+    free(c->lines);
+    c->lines = NULL;
+}
+
 static void song_stop(struct client *c)
 {
+    sung_stop(c);
     if (c->song) {
         free(c->song->midi.events);
         free(c->song);
@@ -98,6 +128,7 @@ static void song_stop(struct client *c)
 static void client_quiet(struct client *c)
 {
     song_stop(c);
+    say_stop(c);
     for (int i = 0; i < WAVS; i++)
         wav_stop(&c->wavs[i]);
     c->spk.r = c->spk.n = 0;
@@ -189,6 +220,86 @@ static void wav_start(struct client *c, const struct sound_letter *l)
     w->step = (double)rate / RATE;
 }
 
+/* Lines for VoxBox from a share: copied (the share let go) and checked,
+ * or NULL. */
+static u8 *lines_from(int share, u64 length, u64 *size)
+{
+    struct gs_share_info info;
+    if (gs_share_open(share, &info) != GS_OK)
+        return NULL;
+    *size = length < info.bytes ? length : info.bytes;
+    u8 *copy = malloc(*size ? *size : 1);
+    if (copy)
+        memcpy(copy, (const u8 *)(usize)info.address, *size);
+    gs_share_drop(share);
+    if (copy && !vox_wire_check(copy, *size)) {
+        free(copy);
+        copy = NULL;
+    }
+    return copy;
+}
+
+/* A phrase of checked lines, ready to make its sound; NULL with no memory. */
+static struct vox_say *phrase_start(const u8 *lines, u64 size, u32 n)
+{
+    static struct vox_line line;
+    const struct vox_wire_phrase *p = vox_wire_phrase(lines, size, n);
+    struct vox_say *say = p ? malloc(sizeof(*say)) : NULL;
+    if (!say)
+        return NULL;
+    vox_wire_line(p, &line);
+    vox_start(say, &line, &((const struct vox_wire *)(const void *)lines)->voice);
+    return say;
+}
+
+/* A line to say: a new one takes over. */
+static void say_start(struct client *c, const struct sound_letter *l)
+{
+    u64 size;
+    u8 *lines = lines_from((int)l->arg, l->count, &size);
+    if (!lines)
+        return;
+    if (((const struct vox_wire *)(const void *)lines)->phrases >= 1) {
+        struct vox_say *say = phrase_start(lines, size, 0);
+        if (say) {
+            say_stop(c);
+            c->said = say;
+        }
+    }
+    free(lines);
+}
+
+/* The song has moved on from tick `before` to `after` in this piece
+ * (round its loop, if after is the lesser): each sung line that starts
+ * in between is started, at its place in the piece. */
+static void sung_due(struct client *c, double before, double after)
+{
+    const struct vox_wire *w = (const void *)c->lines;
+    const struct gs_midi *m = &c->song->midi;
+    double a_ms = c->song->ticks_a_ms;
+    for (u32 n = 0; n < w->phrases; n++) {
+        const struct vox_wire_phrase *p = vox_wire_phrase(c->lines, c->lines_size, n);
+        double wait;                            /* ms into the piece */
+        if (p->tick >= before && (after < before || p->tick < after))
+            wait = (p->tick - before) / a_ms;
+        else if (after < before && p->tick >= m->loop_start && p->tick < after)
+            wait = 1000.0 * PIECE / RATE - (after - p->tick) / a_ms;
+        else
+            continue;
+        int slot = 0;                           /* a free one, else the one furthest on */
+        for (int i = 0; i < SUNG; i++)
+            if (!c->sung[i].say || (c->sung[slot].say && c->sung[i].say->ms_at > c->sung[slot].say->ms_at))
+                slot = i;
+        struct vox_say *say = phrase_start(c->lines, c->lines_size, n);
+        if (!say)
+            continue;
+        free(c->sung[slot].say);
+        c->sung[slot].say = say;
+        int samples = (int)(wait * RATE / 1000);
+        c->sung[slot].wait = samples < 0 ? 0 : samples >= PIECE ? PIECE - 1 : samples;
+    }
+}
+
 /* A song: read again here (never trusted), its events kept, the share
  * let go. A new song takes the place of the one playing. */
 static void song_start(struct client *c, const struct sound_letter *l, u32 data)
@@ -208,6 +319,12 @@ static void song_start(struct client *c, const struct sound_letter *l, u32 data)
             song_stop(c);
             gm_start(s, &m, data >= 1 && l->data[0]);
             c->song = s;
+            if (data >= 12 && l->data[1] == 1) {    /* with lines to sing */
+                u32 number, length;
+                memcpy(&number, l->data + 4, 4);
+                memcpy(&length, l->data + 8, 4);
+                c->lines = lines_from((int)number, length, &c->lines_size);
+            }
             s = NULL;
             m.events = NULL;
         }
@@ -284,6 +401,12 @@ static void letter(const struct gs_message *m)
     case SOUND_SONG_STOP:
         song_stop(c);
         break;
+    case SOUND_SAY:
+        say_start(c, l);
+        break;
+    case SOUND_SAY_STOP:
+        say_stop(c);
+        break;
     }
 }
 
@@ -295,7 +418,7 @@ static bool busy(struct client *c)
         return false;
     if (!c->spk.playing && c->spk.n > c->spk.r && (c->spk.ended || c->spk.n - c->spk.r >= RATE / 8))
         c->spk.playing = true;                 /* a burst waits until it ends, or 1/8 s is ready */
-    if (c->spk.playing || (c->chip && doc_running(c->chip)) || song_sounding(c))
+    if (c->spk.playing || (c->chip && doc_running(c->chip)) || song_sounding(c) || c->said)
         return true;
     for (int i = 0; i < WAVS; i++)
         if (c->wavs[i].share)
@@ -309,6 +432,20 @@ static bool anything_playing(void)
     for (int i = 0; i < CLIENTS; i++)
         any |= busy(&clients[i]);
     return any;
+}
+
+/* A piece of a voice, from `from` samples in, added to both sides. */
+static void voice_into(int *sum, struct vox_say *say, int from, int volume)
+{
+    static float voice[PIECE];
+    memset(voice, 0, sizeof(voice));
+    vox_render(say, voice + from, PIECE - from, RATE);
+    for (int i = from; i < PIECE; i++) {
+        float x = voice[i] * VOX_LEVEL;
+        int v = (int)(x > 32767 ? 32767 : x < -32768 ? -32768 : x) * volume / 15;
+        sum[2 * i] += v;
+        sum[2 * i + 1] += v;
+    }
 }
 
 static void mix_piece(short *out)
@@ -340,13 +477,31 @@ static void mix_piece(short *out)
         if (song_sounding(c)) {
             static int song[PIECE];
             memset(song, 0, sizeof(song));
+            double before = c->song->tick;
             if (!gm_render(c->song, song, PIECE, RATE))
                 song_stop(c);                  /* played once, and rung out */
+            else if (c->lines)
+                sung_due(c, before, c->song->tick);
             for (int i = 0; i < PIECE; i++) {
                 int v = song[i] * c->volume / 15;
                 sum[2 * i] += v;
                 sum[2 * i + 1] += v;
             }
+            for (int j = 0; j < SUNG; j++) {    /* its singing, held when it is */
+                if (!c->sung[j].say)
+                    continue;
+                voice_into(sum, c->sung[j].say, c->sung[j].wait, c->volume);
+                c->sung[j].wait = 0;
+                if (c->sung[j].say->ms_at >= c->sung[j].say->total_ms) {
+                    free(c->sung[j].say);
+                    c->sung[j].say = NULL;
+                }
+            }
+        }
+        if (c->said) {
+            voice_into(sum, c->said, 0, c->volume);
+            if (c->said->ms_at >= c->said->total_ms)
+                say_stop(c);
         }
         for (int j = 0; j < WAVS; j++) {
             struct wav *w = &c->wavs[j];

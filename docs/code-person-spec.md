@@ -76,6 +76,7 @@ Both are small additions to Tinker, to be done properly in its libraries, not wo
 - **Drawn as the plan says:** each part a Foundry sprite, drawn once from the design's SVG with Ink paths, glow blurred. GPU when there is one, Ink when not.
 - **The title's font:** Ada.64, as neon tubes. The boards use Space Grotesk (a web font). Kare.64 is closer, but only Ada.64, Ada.64 Mono and Woz.40 are on the disk. *Claude's, for Paul to check.*
 - **The music** (*Claude's tune, for Paul to change*): A minor, 118 beats a minute. Eight bars of intro that build (arpeggio, then kick, bass, pad, snare and hats), then sixteen that loop: a square-wave lead over Am F C G, then higher over Dm Am F G Dm Am E E, with bells doubling it. Kick on every beat, snare and clap on two and four, falling toms to end each eight. Levels checked against the other games' themes: as loud, never more than 16 voices at once.
+- **He sings in it** (11 Dec 2026): VoxBox, half robot, low, over the loop: "I am a little code person", "I live inside the code", "Made of light, awake all night", "Press a key, and play with me", "Hello". *Claude's words and tune, for Paul to change.*
 - Where the game's Tinker files live: `tinker/games/code-person/`. *Claude's, for Paul to check.*
 - Tested in QEMU (2D, no GPU): seen and heard as above. *Not tested:* on the GPU, on the Mac, its speed.
 

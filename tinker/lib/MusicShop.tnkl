@@ -28,7 +28,8 @@ export function stopSounds(): error;
 //     let bass: Part = { instrument: 38, notes: [
 //         { at: 0.0, pitch: 36, length: 0.5, loudness: 0.9 },
 //     ] };
-//     try playMusic({ tempo: 120.0, beats: 4.0, loopFrom: 0.0, parts: [bass] }, true);
+//     try playMusic({ tempo: 120.0, beats: 4.0, loopFrom: 0.0, parts: [bass],
+//                     voice: plainVoice(), lines: [] }, true);
 //
 // Times are in beats from the song's start. A note's pitch is MIDI's:
 // 60 is middle C, a semitone each, 0 to 127. Its loudness is above 0 and
@@ -48,16 +49,49 @@ export type Part = {
     notes: Note[];
 };
 export const drums = 128;
+// VoxBox, Music Shop's voice: words spoken or sung, in a voice made by
+// rules (no recordings), with a British accent. plainVoice() is the
+// usual one: change what you like, as in { ...plainVoice(), robot: 1 }.
+export type Voice = {
+    voice: float;       // 0 deep (a man's) to 1 high (a woman's)
+    robot: float;       // 0 speech's own tune to 1 one pitch and a hard buzz
+    speed: float;       // 1 unhurried, 2 twice as fast (0.25 to 4)
+    pitch: float;       // a MIDI note to speak round, or 0 for the voice's own
+    lively: float;      // how far the pitch swings: 1 as people speak, 0 flat, 2 excited (0 to 3)
+};
+export function plainVoice(): Voice {
+    return { voice: 0.3, robot: 0.2, speed: 1, pitch: 0, lively: 1 };
+}
+// Says the words, and gives back how many milliseconds they'll take. One
+// line at a time: a new one takes over. Numbers are said ("42"), a comma
+// is a short pause and a full stop a longer one, a "?" ends rising. A
+// word VoxBox says wrongly can be written as its sounds, in square
+// brackets: "the [K OW1 D] person" (docs/voxbox-spec.md has the sounds).
+// About 40 words at most (more gives an error).
+export function say(words: string, voice: Voice): float, error;
+export function stopSaying(): error;
+
+// A line sung with a song: each vowel sound of the words takes the next
+// note (its loudness isn't used); notes left over hold the last vowel
+// on. VoxBox's words are clearest sung low: about 45 to 62.
+export type Line = {
+    words: string;
+    notes: Note[];
+};
 // tempo: beats a minute, as MIDI holds it (about 3.6 to 60 million).
 // beats: how long it lasts, above 0. With
 // loop it goes round from loopFrom (0 for the top) to its end, so an
-// intro can play once first.
+// intro can play once first. lines are sung by voice, in time ([] for
+// none: a song with no singing).
 export type Song = {
     tempo: float;
     beats: float;
     loopFrom: float;
     parts: Part[];
+    voice: Voice;
+    lines: Line[];
 };
 export function playMusic(song: Song, loop: bool): error;
-// Saved as a MIDI file (type MIDI), to play with playSong or open elsewhere.
+// Saved as a MIDI file (type MIDI), to play with playSong or open
+// elsewhere. Its singing isn't saved: a MIDI file has no voice.
 export function saveSong(song: Song, file: string): error;

@@ -257,6 +257,17 @@ int gs_play_song_data(const u8 *file, u64 size, bool loop)
     return play_shared_song(number, (u8 *)(usize)share.address, size, loop);
 }
 
+/* For speech.c: the same letters and shares, for VoxBox's lines. */
+int gs_sound_post(u32 kind, u32 arg, u32 count, const void *data, u32 bytes)
+{
+    return post(kind, arg, count, data, bytes);
+}
+
+int gs_sound_hand_over(int number, u32 kind, u64 got, const void *data, u32 bytes)
+{
+    return hand_over(number, kind, got, data, bytes);
+}
+
 int gs_song_pause(bool paused)
 {
     return post(SOUND_SONG_PAUSE, paused, 0, NULL, 0);

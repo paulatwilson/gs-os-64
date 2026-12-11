@@ -8,6 +8,7 @@ A small speech synthesiser in the spirit of S.A.M. (1982), written afresh. Named
 - A British accent: rounded vowels, soft Rs, no R unless a vowel follows.
 - It understands phonemes as well as words, and pitch (MIDI notes), so it can sing.
 - Voices from more male to more female, and between.
+- No voice banks and no voice models: nothing big and heavy in the OS. The voice is made by rules, and stays VoxBox (11 Dec 2026, after round 7: "pretty good").
 - A little more than S.A.M., not overboard. Built now, so the title song can have him singing.
 
 ## How it works (*Claude's*)
@@ -45,17 +46,36 @@ On Linux, `tools/voxbox/say.c` into WAV files. Paul listens; a speech recogniser
   - A trace of breath in the voice, measured this time: 27 dB under the voice from 3 to 6 kHz (round 2's mistake was 11).
   - The robot dial flattens all of this: at 1 it is one pitch.
   - Checked: the pitch measured from the sound falls through "Hello" (157 to 121 Hz) and rises on a question (131 to 178). The recogniser now hears where sentences end and puts the question marks in.
+- **Round 7 (11 Dec 2026), less of a buzz.** Paul asked if it could sound less like a computer at all. Told plainly: a voice made by rules always will, a little; a recorded or neural voice is how to sound human, and a far bigger job. Paul chose one more round here first.
+  - The voice box no longer snaps shut: its buzz is softened above about 1.9 kHz (1.4 for a high voice), and it stays open longer each time. The robot dial brings the hard snap back.
+  - While the voice box is open, F1 rings less (wider by 300 Hz), as the windpipe soaks it up: each buzz dies away quicker, less like a bell.
+  - Sibilance: 65% of the sound from 5 to 7 kHz was S and T. Both turned down again.
+  - Tried and mostly taken out: smoothing the mouth's movement for weight. At 8 ms the recogniser's wrong words went from 35 to 44; with almost none, 24, the best yet. Kept at 2 ms.
 - **Clarity, round 3:** small words ("the", "is", "a") unstressed; 10% slower; the top lifted a little (five formants leave little above 4 kHz); singing an octave lower (at 330 to 520 Hz no voice's words are clear).
 - **The recogniser has stopped being a guide.** Whisper's small model gets 17 to 26 words of 99 wrong with VoxBox, and 21 with eSpeak NG's British voice (a grown-up formant synthesiser, measured the same way, for comparison only). The next model up: 10 to 16. So from here Paul's ear decides.
 
+## In GS/OS (11 Dec 2026)
+
+*Claude's, for Paul to check*, but for Paul's own choices above.
+
+- **Who does what.** The program that speaks does the reading (libgs, `userland/lib/speech.c`: the word list, the rules, each sound's length and pitch). Music Shop makes the sound (`voxbox.h`), from sounds handed over in a share, every number checked first. So Music Shop never reads a file, and a program knows at once how long its line will take.
+- **The word list** is on the disk as `System/VoxBox/Words` (the Makefile makes it with `tools/voxbox/words.py`). A program reads it the first time it speaks. Without it, the rules read everything.
+- **For C:** `gs_say(words, &voice, &ms)`, `gs_say_stop()`, and `gs_play_song_sung(...)` (`musicshop.h`). `gs_voice_plain` is the usual voice.
+- **For Tinker** (`/Libraries/MusicShop`): `say(words, voice)` gives back the milliseconds it takes and an error; `stopSaying()`; `plainVoice()`; a `Song` has a `voice` and `lines`, each line its words and a note for each vowel sound.
+- **A voice's dials:** `voice` (0 deep to 1 high), `robot`, `speed`, `pitch` (a MIDI note to speak round), and `lively` (how far the pitch swings: 0 flat, 1 as people speak, 2 excited). A voice out of range stops a Tinker program.
+- **One line a program at a time:** a new one takes over. About 40 words (512 sounds) at most: more is an error, `Too big`.
+- **Singing keeps time with the song:** each line starts at its place in the song's ticks, checked every 20 ms piece and placed to the sample, and again each time the song loops. Two lines at once at most. It keeps time only with a song of one tempo (Tinker's songs are).
+- **Loudness evened out:** a high voice was five times louder than a deep one (a buzz's size grows with its pitch); fixed in the source.
+- **The pitch is worked out each millisecond,** not each sample (a power function 48,000 times a second was the dearest thing in it).
+- Tested in QEMU (the cloud), sound recorded through QEMU's WAV output: `Speech` in text, built inside GS/OS. A speech recogniser, given the recording, wrote down the three spoken lines right but for "GPU" as "GP" and "sprites" as "stripes"; the phonemes as "hello world"; and the sung line each time round the song ("I live inside the cone"). 300 words gave `Music Shop: Too big`. On the desktop, `Title` played its theme with him singing for three times round, nothing clipped.
+- *Not tested:* the leak loop to its end, and with `leak`; on Paul's Mac (`tools/tests/speech-test.sh`); Music Shop's cost with several voices at once.
+
 ## Still to do
 
-0. The word list onto the disk and into the Makefile, when VoxBox goes into Music Shop.
-
-1. Paul's notes on the sound.
-2. Into Music Shop: a `say` call, and lyrics in songs (MIDI's lyric events) sung on a voice part.
-3. Tinker: `say(words, voice)`, and words in a song.
-4. Him singing in the title theme.
+- A saved song (`saveSong`) has no singing: a MIDI file has no voice.
+- A word said two ways by its job ("use", "read", "live").
+- The high voice is the least clear.
+- A tube model of the mouth (Pink Trombone's way, Neil Thapen, MIT licence) behind the same calls, to try: Paul's find, 11 Dec 2026. eSpeak NG is GPL 3: to learn from and measure against, not to copy.
 
 ## Not known
 

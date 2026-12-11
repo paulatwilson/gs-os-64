@@ -15,7 +15,7 @@ int main(int argc, char **argv)
 {
     if (argc < 5) { fprintf(stderr, "say out.wav voice robot phonemes | -w words\n"); return 2; }
     static struct vox_line line;
-    struct vox_voice v = { (float)strtod(argv[2], NULL), (float)strtod(argv[3], NULL), getenv("VOX_SPEED") ? (float)strtod(getenv("VOX_SPEED"), NULL) : 1, 0 };
+    struct vox_voice v = { (float)strtod(argv[2], NULL), (float)strtod(argv[3], NULL), getenv("VOX_SPEED") ? (float)strtod(getenv("VOX_SPEED"), NULL) : 1, 0, getenv("VOX_LIVELY") ? (float)strtod(getenv("VOX_LIVELY"), NULL) : 1 };
     const char *text = argv[4];
 #ifdef VOX_WORDS
     static char list[1 << 20];

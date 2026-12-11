@@ -55,6 +55,44 @@ int gs_play_song_data(const u8 *file, u64 size, bool loop);
 int gs_song_pause(bool paused);         /* held where it is, or on again */
 int gs_song_stop(void);
 
+/* ---- VoxBox, Music Shop's voice (docs/voxbox-spec.md) ----
+ *
+ * Words spoken, or sung with a song, in a voice made by rules: no
+ * recordings. Words are read as British English says them (a word list
+ * in System/VoxBox/Words, then spelling rules). Phonemes in square
+ * brackets are said as written: "Hello [K OW1 D] person". */
+
+/* A voice. gs_voice_plain is the usual one. */
+struct gs_voice {
+    float voice;                /* 0 deep (a man's) to 1 high (a woman's) */
+    float robot;                /* 0 speech's tune to 1 one pitch and a hard buzz */
+    float speed;                /* 1 unhurried; 2 twice as fast (0.25 to 4) */
+    float pitch;                /* a MIDI note to speak round; 0 for the voice's own */
+    float lively;               /* how far the pitch swings: 1 as people speak, 0 flat, 2 excited (0 to 3) */
+};
+extern const struct gs_voice gs_voice_plain;
+
+/* Says the words, and says how long they'll take (ms may be NULL). One
+ * line a program at a time: a new one takes over. At most about 40
+ * words (GS_ERR_TOO_BIG); GS_ERR_BAD_CALL for a voice out of range. */
+int gs_say(const char *words, const struct gs_voice *voice, u64 *ms);
+int gs_say_stop(void);
+
+/* A line sung with a song: each vowel sound of the words takes the next
+ * note (a note's start and length in beats from the song's start, its
+ * pitch a MIDI note); notes left over hold the last vowel. */
+struct gs_sung_note { float at, length, pitch; };
+struct gs_sung_line {
+    const char *words;
+    const struct gs_sung_note *notes;
+    int count;
+};
+/* gs_play_song_data, with lines sung in time with it (and again each
+ * time it loops). `tempo` is the song's, in beats a minute: lines keep
+ * time only with a song of one tempo. */
+int gs_play_song_sung(const u8 *file, u64 size, bool loop, double tempo, const struct gs_sung_line *lines,
+                      int count, const struct gs_voice *voice);
+
 /* ---- The letters (only libgs and the server use these) ---- */
 
 #define MUSICSHOP_BOX "musicshop"
@@ -66,9 +104,14 @@ int gs_song_stop(void);
 #define SOUND_WAV           5    /* arg: a share holding the WAV file, given read-only */
 #define SOUND_QUIET         6
 #define SOUND_SONG          7    /* arg: a share holding the MIDI file, given read-only;
-                                    count: its length; data[0]: 1 to loop */
+                                    count: its length; data[0]: 1 to loop; data[1]: 1 if lines are
+                                    sung with it, their share's number in data[4..7] and their
+                                    length in data[8..11] (a vox_wire, as SOUND_SAY's) */
 #define SOUND_SONG_PAUSE    8    /* arg: 1 held, 0 on again */
 #define SOUND_SONG_STOP     9
+#define SOUND_SAY          10    /* arg: a share holding lines to say (voxbox.h's vox_wire), given
+                                    read-only; count: its length */
+#define SOUND_SAY_STOP     11
 
 #define SOUND_LETTER_DATA  (GS_MESSAGE_MAX - 12)
 #define SOUND_CHIP_PAIRS   (SOUND_LETTER_DATA / 2)

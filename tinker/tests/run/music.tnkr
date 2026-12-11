@@ -1,11 +1,12 @@
-// Music written in Tinker (MusicShop's playMusic and saveSong), random
-// numbers (Maths' random) and keys (Toolbox's onKeyDown). Not run by
+// Music written in Tinker (MusicShop's playMusic and saveSong), VoxBox's
+// voice (say, and lines sung with a song), random numbers (Maths' random)
+// and keys (Toolbox's onKeyDown). Not run by
 // make test-tinker (it waits for the person): try it in GS/OS with
 // tinker Music, then open Music.
 import { newWindowAt, newButtonAt, onClick, onPaint, onFrame, onKeyDown, redraw, run } from "Toolbox";
 import { rect, text } from "Ink";
 import { floor, random } from "Maths";
-import { Note, Part, Song, drums, playMusic, playSong, saveSong, stopSong } from "MusicShop";
+import { Note, Part, Song, Line, drums, plainVoice, say, playMusic, playSong, saveSong, stopSong } from "MusicShop";
 
 // A song made here, at random each run: 32 bars of a pentatonic tune
 // over a bass and a beat, 4 bars of intro, then round from bar 5.
@@ -26,10 +27,24 @@ for (let bar = 0; bar < 32; bar++) {
         }
     }
 }
+// Sung over it by VoxBox, each time round: a line every eight bars.
+let lines: Line[] = [];
+for (let bar = 4; bar < 32; bar += 8) {
+    lines = [...lines, { words: "This song was made in Tinker", notes: [
+        { at: bar * 4, pitch: 57, length: 0.5, loudness: 1 }, { at: bar * 4 + 0.5, pitch: 60, length: 1, loudness: 1 },
+        { at: bar * 4 + 1.5, pitch: 57, length: 0.5, loudness: 1 }, { at: bar * 4 + 2, pitch: 55, length: 1, loudness: 1 },
+        { at: bar * 4 + 3, pitch: 57, length: 0.5, loudness: 1 }, { at: bar * 4 + 4, pitch: 60, length: 1, loudness: 1 },
+        { at: bar * 4 + 5, pitch: 57, length: 2, loudness: 1 },
+    ] }];
+}
 let song: Song = {
     tempo: 126, beats: 128, loopFrom: 16,
     parts: [{ instrument: drums, notes: beat }, { instrument: 38, notes: bass }, { instrument: 80, notes: tune }],
+    voice: { ...plainVoice(), robot: 0.6 }, lines: lines,
 };
+// The same with no singing, for the leak loop (300,000 sung songs would
+// be 300,000 word lists' worth of reading).
+let plain: Song = { ...song, lines: [] };
 
 let win = newWindowAt("Music", 560, 420);
 let said = [
@@ -45,11 +60,26 @@ let draws = 0;
 let outside = 0;
 
 // No leaks: the song played 300,000 times, a batch a frame, each time a
-// new MIDI file made from it and handed to Music Shop (it starts again
-// each time, so it stutters until the loop ends).
+// new MIDI file made from it and handed to Music Shop, and a word said
+// (each starts again each time, so it stutters until the loop ends).
 let rounds = 0;
 let leaking = false;
 
+// VoxBox speaking: three voices, a question, numbers and initials.
+let speak = newButtonAt(win, 16, 332, 528, 32, "Say something");
+let spoken = 0;
+onClick(speak, () => {
+    const things = [
+        "Hello! I am a little code person, and I live inside the code.",
+        "Would you like to play a game with me?",
+        "The GPU drew 300000 sprites, and nothing leaked.",
+    ];
+    const voices = [plainVoice(), { ...plainVoice(), voice: 1.0 }, { ...plainVoice(), voice: 0.0, robot: 1.0 }];
+    let ms, err = say(things[spoken % 3], voices[spoken % 3]);
+    said = [...said, `Said line ${spoken % 3 + 1}: ${err == none ? `${int(ms)} ms` : string(err)}`];
+    spoken++;
+    redraw(win);
+});
 let fromFile = newButtonAt(win, 16, 372, 170, 32, "Play Song.mid");
 onClick(fromFile, () => {
     said = [...said, `Played from the file: ${string(playSong("Song.mid", true) ?? error("playing"))}`];
@@ -70,7 +100,7 @@ onKeyDown(win, (key, shift, ctrl, alt) => {
 });
 
 onPaint(win, (canvas, width, height) => {
-    rect(canvas, 0, 0, width, 360, 0xFF101828);         // the buttons below stay clear
+    rect(canvas, 0, 0, width, 324, 0xFF101828);         // the buttons below stay clear
     let y = 28.0;
     for (let line of said) {
         let w = text(canvas, 16, y, line, "Ada.64", 14, 0xFFE0F0FF);
@@ -84,7 +114,7 @@ onPaint(win, (canvas, width, height) => {
         rect(canvas, 16 + i * 52, 280 - h, 44, h, 0xFF4DF3FF);
     }
     rect(canvas, 16, 280 - 120, 512, 1, 0xFFFF4FD8);       // where each should end
-    let w3 = text(canvas, 16, 340, leaking ? `Leak loop: ${rounds} of 300000` : "Leak loop: press its button",
+    let w3 = text(canvas, 16, 314, leaking ? `Leak loop: ${rounds} of 300000` : "Leak loop: press its button",
                   "Ada.64", 14, 0xFFFFC857);
 });
 
@@ -101,7 +131,8 @@ onFrame(win, (time) => {
     }
     if (leaking) {
         for (let i = 0; i < 100 && rounds < 300000; i++) {
-            let err = playMusic(song, true);
+            let err = playMusic(plain, true);
+            let ms, err2 = say("leak", plainVoice());
             rounds++;
         }
         if (rounds >= 300000) {

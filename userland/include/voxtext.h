@@ -27,6 +27,10 @@
 #ifndef VOXTEXT_H
 #define VOXTEXT_H
 
+/* Not every includer uses every function here. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+
 /* Words the rules can't spell out, with their stress (1 after the
  * stressed vowel). */
 static const struct { const char *word, *say; } vox_words_list[] = {
@@ -985,5 +989,7 @@ static bool vox_sing(struct vox_line *line, const char *words, const struct vox_
     }
     return true;
 }
+
+#pragma GCC diagnostic pop
 
 #endif

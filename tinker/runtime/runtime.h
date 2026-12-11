@@ -162,6 +162,7 @@ enum tk_stop_why {
     TK_STOP_NOT_A_CAMERA,       /* a camera's fov not between 0 and 180, or near and far not 0 < near < far */
     TK_STOP_TOO_MANY_LAMPS,     /* more lamps than Foundry takes (16) */
     TK_STOP_TOO_MANY_3D,        /* more windows drawn in 3D than Foundry has depth pictures for (8) */
+    TK_STOP_NOT_A_VOICE,        /* a Voice with a number out of range */
     TK_STOP_NOT_A_SONG,         /* a Song whose tempo, times, notes or parts MIDI can't hold */
 };
 
