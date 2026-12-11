@@ -30,7 +30,8 @@ def main():
         for row in json.loads(args.drafts.read_text())['examples']
         if row['task'] == 'reaction'
     ]
-    if {label for _, label in examples} != {'HURT', 'NONE'}:
+    labels = sorted({label for _, label in examples})
+    if not {'HURT', 'NONE'} <= set(labels):
         parser.error('drafts must contain HURT and NONE examples')
     for case in json.loads(args.test.read_text()):
         if any(case['player'].casefold() == user.casefold() for user, _ in examples):
@@ -39,10 +40,10 @@ def main():
         scores = {
             label: max(similarity(query, features(user))
                        for user, tag in examples if tag == label)
-            for label in ('HURT', 'NONE')
+            for label in labels
         }
-        best = max(scores, key=scores.get)
-        if scores[best] < 0.4 or abs(scores['HURT'] - scores['NONE']) < 0.15:
+        best, runner_up = sorted(scores, key=scores.get, reverse=True)[:2]
+        if scores[best] < 0.4 or scores[best] - scores[runner_up] < 0.15:
             best = 'UNSURE'
         print(f"{best:6} expected {case['expected']:6}  {case['player']}")
 
