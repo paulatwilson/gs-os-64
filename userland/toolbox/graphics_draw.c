@@ -963,6 +963,23 @@ static void button_at(float x, float y, float w, float h, const char *name, int 
     if (theme_button(x, y, w, h, name, state))
         return;
     bool greyed = state & TBP_GREYED, deflt = (state & TBP_DEFAULT) && !greyed;
+    if (state & (TBP_GO | TBP_TOOL)) {
+        /* Go: green with dark words. Toolbar: nothing behind it until the
+         * pointer's over it; greyed out, only its words dim. */
+        bool go = state & TBP_GO;
+        if (go && !greyed)
+            ink_round_rect(cv, x, y, w, h, 5, INK_HEX(0x61bb46));
+        else if (go || ((state & (TBP_HOVER | TBP_PRESSED | TBP_LIT)) && !greyed))
+            ink_round_rect(cv, x, y, w, h, 5, greyed ? CONTROL_OFF : EDGE);
+        if ((state & TBP_PRESSED) && !greyed)
+            ink_round_rect(cv, x, y, w, h, 5, 0x30ffffffu);
+        if ((state & TBP_LIT) && !greyed)
+            ring(x, y, w, h, 5, 1.4f, WHITE);
+        float gw = ink_text_width(font, TEXT_SIZE, name);
+        ink_text(cv, font, TEXT_SIZE, x + (w - gw) / 2, y + (h - CH) / 2 + base, name,
+                 greyed ? INK_HEX(0x55556a) : go ? INK_HEX(0x0c1a08) : TEXT);
+        return;
+    }
     ink_round_rect(cv, x, y, w, h, 5, greyed ? CONTROL_OFF : deflt ? accent : CONTROL);
     if ((state & TBP_PRESSED) && !greyed)
         ink_round_rect(cv, x, y, w, h, 5, 0x40ffffffu);        /* held down: lighter */
@@ -1266,6 +1283,11 @@ static void scroll_pill(float x, float y, float w, float h, int alpha, u32 glow)
 }
 
 /* ---- A window's picture ---- */
+
+ink_canvas *tbgd_canvas(void)
+{
+    return cv;
+}
 
 void tbgd_begin(ink_canvas *c, bool desktop_layer)
 {

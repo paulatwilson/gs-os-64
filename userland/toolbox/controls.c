@@ -19,6 +19,12 @@
 /* A new control at the end of its window's list. */
 static int controls_made;
 
+/* A button's style, as drawing flags. */
+static int style_of(const tb_control *c)
+{
+    return c->style == TB_BUTTON_STYLE_GO ? TBP_GO : c->style == TB_BUTTON_STYLE_TOOL ? TBP_TOOL : 0;
+}
+
 static tb_control *add_control(tb_window *w, int kind)
 {
     tb_control *c = calloc(1, sizeof(*c));
@@ -2380,7 +2386,7 @@ static void paint_button(tb_control *c, int row, int col, int cols)
 {
     tbp->button(row, col, cols, c->text ? c->text : "",
                 state_of(c, has_keys(c)) | (tbw_default_button(c->window) == c ? TBP_DEFAULT : 0) |
-                (tbw_button_held(c) ? TBP_PRESSED : 0) | (tbw_button_hover(c) ? TBP_HOVER : 0));
+                (tbw_button_held(c) ? TBP_PRESSED : 0) | (tbw_button_hover(c) ? TBP_HOVER : 0) | style_of(c));
 }
 
 static void paint_check(tb_control *c, int row, int col, int cols)
@@ -2468,7 +2474,7 @@ void tbc_paint_at(tb_control *c)
     case TBC_BUTTON:
         tbp->button_at(x, y, w, h, c->text ? c->text : "",
                        state_of(c, has_keys(c)) | (tbw_default_button(c->window) == c ? TBP_DEFAULT : 0) |
-                       (tbw_button_held(c) ? TBP_PRESSED : 0) | (tbw_button_hover(c) ? TBP_HOVER : 0));
+                       (tbw_button_held(c) ? TBP_PRESSED : 0) | (tbw_button_hover(c) ? TBP_HOVER : 0) | style_of(c));
         break;
     default:                                 /* the rest in its cells, from its origin */
         tbp->origin((float)c->ox, (float)c->oy);
@@ -2522,4 +2528,13 @@ void tbc_paint(tb_control *c, int row, int col, int rows, int cols)
         paint_dropdown(c, row, col, cols);
         break;
     }
+}
+
+/* A button's look (TB_BUTTON_STYLE_): plain, go or toolbar. */
+void tb_set_button_style(tb_control *c, int style)
+{
+    if (!c || c->kind != TBC_BUTTON || c->style == style)
+        return;
+    c->style = style;
+    tbx_invalidate();
 }

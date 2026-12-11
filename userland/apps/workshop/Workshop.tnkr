@@ -1,15 +1,23 @@
 // Tinker Workshop, steps 1 to 3: Code and Run, Live and Inspector,
-// Controls and Design (docs/workshop-spec.md).
+// Controls and Design (docs/workshop-spec.md), in the look of the
+// approved mockup (docs/workshop-mockups/c-split.html).
 //
-// One window: the toolbar (Run, Stop, and where you are), the project's
-// files in tabs, the code with Tinker colouring and line numbers, and the
-// console under it, with build messages, print output and problems.
-// Clicking a problem jumps to its line. On the right, the app running
-// live, inside the Workshop (showProgramIn), and the Inspector under it:
-// clicking a control in the app picks it and jumps to the line that made it.
-// The Design tab freezes the app: dragging a control moves it, its corner
-// resizes it, and the numbers in its line change to match. The Controls
-// palette on the left adds a control's line to the program.
+// One window. Under the title bar, the toolbar: Run, Debug, Pause, Stop,
+// the three steps, the stop points, and on the right where you are. On
+// the left, the Controls palette: a tile for each control, a small
+// drawing of the real thing; double-click one to add it. In the middle,
+// the project's files in tabs, "All code" or "This control", the code
+// with Tinker colouring and line numbers, and the console under it with
+// build messages, print output and problems (click one to jump to its
+// line). On the right, the app: Live (running inside the Workshop,
+// showProgramIn: clicking a control picks it and jumps to the line that
+// made it), Flow (step 4) and Design (the app frozen: dragging a control
+// moves it, its corner resizes it, and the numbers in its line change).
+// The Inspector under it shows the picked control.
+//
+// The panels, tabs, tiles and the Inspector are drawn by the Workshop
+// itself under its controls (onPaintBehind); clicks on them come through
+// onMouseDown.
 //
 // A project is a Tinker program (TNKR) and the Tinkle files (TNKL) it
 // imports from its own folder. There's no hidden form file: the code is
@@ -18,12 +26,14 @@
 // the app it built, with its print output coming back to the console.
 
 import {
-    newWindowAt, newButtonAt, newLabelAt, newTabsAt, newTextAreaAt, newListAt,
+    newWindowAt, newButtonAt, newTextAreaAt, newListAt,
     setRows, setText, getText, getChoice, setChoice, setEnabled, moveAt,
-    setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, goToLine,
+    setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, setReadOnly, goToLine,
     setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn,
+    onPaintBehind, redraw, onMouseDown, setButtonStyle, buttonGo, buttonTool,
     newMenu, addItem, addSeparator, setMenuBar, run
 } from "Toolbox";
+import { Canvas, rect, roundRect, circle, text, textWidth, newPath, moveTo, lineTo, close, fillPath } from "Ink";
 import { startProgram, readOutput, hasEnded, endCode, stopProgram } from "Programs";
 
 // A file of the project: its name (as Tinker names it in problems), where
@@ -131,6 +141,25 @@ if (words.length == 0) {
     }
 }
 
+// The file's name as a tab shows it: Tinker names a program without
+// ".tnkr", so the tab adds it ("Counter.tnkr", "Counting.tnkl").
+function tabName(f: Source): string {
+    let lower = f.name.toLowerCase();
+    if (lower.endsWith(".tnkr") || lower.endsWith(".tnkl")) {
+        return f.name;
+    }
+    return f.library ? `${f.name}.tnkl` : `${f.name}.tnkr`;
+}
+
+// The program's name, for the title: "Counter".
+function programName(): string {
+    if (files.length == 0) {
+        return "";
+    }
+    let name = files[0].name;
+    return name.toLowerCase().endsWith(".tnkr") ? name.slice(0, name.length - 5) : name;
+}
+
 // ---- Reading the code: which line made each control ----
 
 let capitals = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -189,24 +218,151 @@ function letName(line: string): string {
     return colon >= 0 ? name.slice(0, colon).trim() : name;
 }
 
-// ---- The window ----
+// The app's window size, from its first `newWindowAt("...", 340, 220)`;
+// 0, 0 if it isn't plain numbers.
+function appSize(text: string): int[] {
+    for (let line of text.split("\n")) {
+        let at = line.indexOf("newWindowAt(");
+        if (at >= 0 && !line.trimStart().startsWith("//")) {
+            let parts = line.slice(at + 12, line.length).split(",");
+            if (parts.length >= 3) {
+                let w, b1 = int(parts[1].trim());
+                let h, b2 = int(parts[2].split(")")[0].trim());
+                if (b1 == none && b2 == none) {
+                    return [w, h];
+                }
+            }
+        }
+    }
+    return [0, 0];
+}
 
-let width = 1100;
-let height = 660;
-let liveWidth = 380;           // the Live pane and the Inspector, on the right
-let inspectorHeight = 190;
-let win = newWindowAt("Tinker Workshop", width, height);
-setSizeLimitsAt(win, 820, 480, 0, 0);
+// The app's window title, from its first newWindowAt.
+function appTitle(text: string): string {
+    for (let line of text.split("\n")) {
+        let at = line.indexOf("newWindowAt(\"");
+        if (at >= 0) {
+            let rest = line.slice(at + 13, line.length);
+            let end = rest.indexOf("\"");
+            if (end >= 0) {
+                return rest.slice(0, end);
+            }
+        }
+    }
+    return programName();
+}
 
-let runButton = newButtonAt(win, 10, 8, 84, 28, "▶ Run");
-let stopButton = newButtonAt(win, 100, 8, 84, 28, "■ Stop");
-let status = newLabelAt(win, 200, 8, width - 210, 28, "");
+// ---- Colours, from the mockup (gsos.css) ----
 
-// The Controls palette, on the left: double-click one to add it.
-let paletteWidth = 130;
+let cDesk = 0xFF101016;
+let cWin = 0xFF2C2C38;
+let cBar = 0xFF383848;
+let cInfo = 0xFF32323F;
+let cWell = 0xFF24242E;
+let cRaise = 0xFF4A4A5C;
+let cDim = 0xFF6A6A80;
+let cBright = 0xFFE6E6EE;
+let cSoft = 0xFFA8A8B8;
+let cLine = 0xFF1C1C24;
+let cFieldEdge = 0xFF3C3C4C;
+let cWhite = 0xFFFFFFFF;
+let cGreen = 0xFF61BB46;
+let cYellow = 0xFFFDB827;
+let cOrange = 0xFFF5821F;
+let cRed = 0xFFE03A3E;
+let cPurple = 0xFF963D97;
+let cBlue = 0xFF009DDC;
+let rainbow = [cGreen, cYellow, cOrange, cRed, cPurple, cBlue];
+let sans = "Ada.64";
+
+// ---- The window and its layout ----
+
+let width = 1200;
+let height = 700;
+let toolbarHeight = 38;
+let tabsHeight = 28;
+let paletteWidth = 180;
+let liveWidth = 440;           // the app and the Inspector, on the right
+let inspectorHeight = 270;
+let consoleHeight = 110;
+let title = opened == "" ? `Tinker Workshop — ${programName()}` : "Tinker Workshop";
+let win = newWindowAt(title, width, height);
+setSizeLimitsAt(win, 980, 560, 0, 0);
+
+function bodyTop(): int {
+    return toolbarHeight;
+}
+function codeX(): int {
+    return paletteWidth + 1;
+}
+function codeWidth(): int {
+    return width - liveWidth - paletteWidth - 2;
+}
+function codeTop(): int {
+    return bodyTop() + tabsHeight;
+}
+function consoleTop(): int {
+    return height - consoleHeight;
+}
+function liveX(): int {
+    return width - liveWidth;
+}
+function liveTop(): int {
+    return bodyTop() + tabsHeight;
+}
+function liveHeight(): int {
+    return height - liveTop() - inspectorHeight;
+}
+function inspectorY(): int {
+    return height - inspectorHeight;
+}
+
+// The toolbar: real buttons, in the toolbar's look. Debug and the steps
+// wait for step 5 (debugging), so they're greyed out.
+type Tool = {
+    title: string;
+    w: int;
+    gap: int;                  // points before it (a separator is 13)
+};
+let tools: Tool[] = [
+    { title: "▶ Run", w: 66, gap: 0 },
+    { title: "⬢ Debug", w: 78, gap: 6 },
+    { title: "❚❚ Pause", w: 78, gap: 6 },
+    { title: "■ Stop", w: 66, gap: 6 },
+    { title: "↷ Step over", w: 96, gap: 15 },
+    { title: "↓ Step in", w: 80, gap: 6 },
+    { title: "↑ Step out", w: 88, gap: 6 },
+    { title: "● Stop points 0", w: 124, gap: 15 }
+];
+function toolX(n: int): int {
+    let x = 10;
+    for (let i = 0; i < n; i++) {
+        x += tools[i].w + tools[i + 1].gap;
+    }
+    return x;
+}
+let runButton = newButtonAt(win, toolX(0), 6, tools[0].w, 26, tools[0].title);
+let debugButton = newButtonAt(win, toolX(1), 6, tools[1].w, 26, tools[1].title);
+let pauseButton = newButtonAt(win, toolX(2), 6, tools[2].w, 26, tools[2].title);
+let stopButton = newButtonAt(win, toolX(3), 6, tools[3].w, 26, tools[3].title);
+let overButton = newButtonAt(win, toolX(4), 6, tools[4].w, 26, tools[4].title);
+let inButton = newButtonAt(win, toolX(5), 6, tools[5].w, 26, tools[5].title);
+let outButton = newButtonAt(win, toolX(6), 6, tools[6].w, 26, tools[6].title);
+let pointsButton = newButtonAt(win, toolX(7), 6, tools[7].w, 26, tools[7].title);
+setButtonStyle(runButton, buttonGo);
+for (let b of [pauseButton, stopButton, overButton, inButton, outButton, pointsButton]) {
+    setButtonStyle(b, buttonTool);
+}
+for (let b of [debugButton, pauseButton, overButton, inButton, outButton, pointsButton]) {
+    setEnabled(b, false);
+}
+
+// The Controls palette: a tile for each control, two to a row. Those
+// with a newXAt call can be added; the rest are shown, and say they're
+// coming.
 type Kind = {
     title: string;
-    call: string;
+    call: string;              // "" for one the palette can't add yet
     args: string;              // after the window and the box
     w: int;
     h: int;
@@ -214,58 +370,44 @@ type Kind = {
 let kinds: Kind[] = [
     { title: "Label", call: "newLabelAt", args: "\"Label\"", w: 120, h: 24 },
     { title: "Button", call: "newButtonAt", args: "\"Button\"", w: 100, h: 28 },
+    { title: "Default button", call: "newButtonAt", args: "\"Save\"", w: 100, h: 28 },
     { title: "Tick box", call: "newCheckAt", args: "\"Tick box\"", w: 140, h: 24 },
     { title: "Radio set", call: "newRadioAt", args: "[\"One\", \"Two\"], true", w: 160, h: 52 },
     { title: "Text field", call: "newFieldAt", args: "\"\"", w: 160, h: 26 },
     { title: "Text area", call: "newTextAreaAt", args: "", w: 240, h: 120 },
     { title: "Drop-down", call: "newDropdownAt", args: "[\"One\", \"Two\"]", w: 160, h: 26 },
     { title: "List", call: "newListAt", args: "[], []", w: 200, h: 120 },
+    { title: "Icon grid", call: "", args: "", w: 0, h: 0 },
     { title: "Tabs", call: "newTabsAt", args: "[\"One\", \"Two\"]", w: 240, h: 28 },
-    { title: "Bar", call: "newBarAt", args: "", w: 200, h: 16 }
+    { title: "Bar", call: "newBarAt", args: "", w: 200, h: 16 },
+    { title: "Picture", call: "", args: "", w: 0, h: 0 },
+    { title: "Ink canvas", call: "", args: "", w: 0, h: 0 },
+    { title: "Timer", call: "", args: "", w: 0, h: 0 },
+    { title: "Menu", call: "", args: "", w: 0, h: 0 }
 ];
-let paletteTitle = newLabelAt(win, 10, 44, paletteWidth, 28, "Controls");
-let palette = newListAt(win, 10, 76, paletteWidth, height - 86, [], []);
-setRows(palette, kinds.map((k) => { return [k.title]; }));
-
-function codeX(): int {
-    return 10 + paletteWidth + 10;
+let tileW = 79;
+let tileH = 50;
+let tileGap = 6;
+function tileX(k: int): int {
+    return 8 + (k % 2) * (tileW + tileGap);
 }
-function codeWidth(): int {
-    return width - liveWidth - paletteWidth - 40;
+function tileY(k: int): int {
+    return bodyTop() + 30 + int(k / 2) * (tileH + tileGap);
 }
+let pickedTile = -1;
 
-let tabs = newTabsAt(win, codeX(), 44, codeWidth(), 28, opened == "" ? tabNames() : ["No file"]);
-let code = newTextAreaAt(win, codeX(), 76, codeWidth(), height - 76 - 176);
+// The code, and the console under it.
+let code = newTextAreaAt(win, codeX(), codeTop(), codeWidth(), consoleTop() - codeTop());
 setLineNumbers(code, true);
 setTabSpaces(code, true);
 setAutoIndent(code, true);
 setCodeColours(code, true);
+let output = newListAt(win, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 20, [], []);
 
-let consoleTitle = newLabelAt(win, codeX(), height - 168, codeWidth(), 20, "Console");
-let output = newListAt(win, codeX(), height - 146, codeWidth(), 136, [], []);
-
-// The Live pane: the app's window is shown here once it's running.
-function liveX(): int {
-    return width - liveWidth - 10;
-}
-function liveHeight(): int {
-    return height - 76 - inspectorHeight - 10;
-}
-let liveTabs = newTabsAt(win, liveX(), 44, liveWidth, 28, ["Live", "Design"]);
+// The right: Live, Flow or Design.
+let liveTab = 0;               // 0 Live, 1 Flow, 2 Design
 let designing = false;         // the Design tab: the app frozen, controls dragged
-let liveNote = newLabelAt(win, liveX() + 10, 76 + 10, liveWidth - 20, 24, "Press Run, or choose Design, to see it here.");
-
-// The Inspector, under it: the picked control.
-function inspectorY(): int {
-    return height - inspectorHeight;
-}
-let inspectorTitle = newLabelAt(win, liveX(), inspectorY(), liveWidth - 110, 24, "Inspector");
-let lineButton = newButtonAt(win, width - 110, inspectorY(), 100, 24, "Go to line");
-let pickedName = newLabelAt(win, liveX(), inspectorY() + 30, liveWidth, 22, "Click a control in the app.");
-let pickedPlace = newLabelAt(win, liveX(), inspectorY() + 56, liveWidth, 22, "");
-let pickedSize = newLabelAt(win, liveX(), inspectorY() + 82, liveWidth, 22, "");
-let pickedArgs = newLabelAt(win, liveX(), inspectorY() + 108, liveWidth, 44, "");
-setEnabled(lineButton, false);
+let thisControl = false;       // the code shows only the picked control's
 
 let fileMenu = newMenu("File");
 let saveItem = addItem(fileMenu, "Save All", "s");
@@ -279,29 +421,376 @@ setMenuBar(win, [fileMenu, programMenu]);
 function layOut(w: int, h: int): error {
     width = w;
     height = h;
-    moveAt(status, 200, 8, w - 210, 28);
-    moveAt(palette, 10, 76, paletteWidth, h - 86);
-    moveAt(tabs, codeX(), 44, codeWidth(), 28);
-    moveAt(code, codeX(), 76, codeWidth(), h - 76 - 176);
-    moveAt(consoleTitle, codeX(), h - 168, codeWidth(), 20);
-    moveAt(output, codeX(), h - 146, codeWidth(), 136);
-    moveAt(liveTabs, liveX(), 44, liveWidth, 28);
-    moveAt(liveNote, liveX() + 10, 76 + 10, liveWidth - 20, 24);
-    moveAt(inspectorTitle, liveX(), inspectorY(), liveWidth - 110, 24);
-    moveAt(lineButton, w - 110, inspectorY(), 100, 24);
-    moveAt(pickedName, liveX(), inspectorY() + 30, liveWidth, 22);
-    moveAt(pickedPlace, liveX(), inspectorY() + 56, liveWidth, 22);
-    moveAt(pickedSize, liveX(), inspectorY() + 82, liveWidth, 22);
-    moveAt(pickedArgs, liveX(), inspectorY() + 108, liveWidth, 44);
+    moveAt(code, codeX(), codeTop(), codeWidth(), consoleTop() - codeTop());
+    moveAt(output, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 20);
     showLive();
+    redraw(win);
 }
 
-// The running app's window, in the Live pane.
+// Where the app's window sits in the Live pane: its frame's left, top,
+// and its inside's width and height (its own size, cut to fit).
+let barHeight = 32;
+function appBox(): int[] {
+    let size = files.length > 0 ? appSize(files[0].text) : [0, 0];
+    let w = size[0] > 0 ? size[0] : 300;
+    let h = size[1] > 0 ? size[1] : 190;
+    if (w > liveWidth - 20) {
+        w = liveWidth - 20;
+    }
+    if (h > liveHeight() - barHeight - 20) {
+        h = liveHeight() - barHeight - 20;
+    }
+    let x = liveX() + int((liveWidth - w) / 2);
+    let y = liveTop() + int((liveHeight() - h - barHeight) / 2);
+    return [x, y, w, h];
+}
+
+// The running app's window, in the Live pane (or let go, in Flow).
 function showLive() {
     if (running != 0) {
-        showProgramIn(win, running, liveX(), 76, liveWidth, liveHeight(), designing);
+        let b = appBox();
+        if (liveTab == 1) {
+            showProgramIn(win, running, 0, 0, 0, 0, false);
+        } else {
+            showProgramIn(win, running, b[0], b[1] + barHeight, b[2], b[3], designing);
+        }
     }
 }
+
+// ---- Drawing: the panels, tabs, tiles and Inspector ----
+
+// Words in the middle of a box, across; their baseline at y.
+function centred(c: Canvas, x: float, w: float, y: float, words: string, size: float, colour: int) {
+    let tw = textWidth(words, sans, size);
+    text(c, x + (w - tw) / 2, y, words, sans, size, colour);
+}
+
+// A section heading, as the mockup's: small capitals, spaced out.
+function heading(c: Canvas, x: int, y: int, words: string): float {
+    let at = float(x);
+    for (let i = 0; i < words.length; i++) {
+        let one = words.slice(i, i + 1);
+        at += text(c, at, y, one, sans, 10, cSoft) + 1;
+    }
+    return at - x;
+}
+
+// A strip of tabs: the current one lifted to the panel's colour with a
+// blue line along its top. Gives back each tab's left edge and, last,
+// where the strip's tabs end.
+function tabEdges(x: int, names: string[]): int[] {
+    let edges: int[] = [];
+    let at = x;
+    for (let name of names) {
+        edges = [...edges, at];
+        at += int(textWidth(name, sans, 12)) + 28;
+    }
+    return [...edges, at];
+}
+function drawTabs(c: Canvas, x: int, y: int, w: int, names: string[], on: int) {
+    rect(c, x, y, w, tabsHeight, cInfo);
+    let edges = tabEdges(x, names);
+    for (let i = 0; i < names.length; i++) {
+        let tw = edges[i + 1] - edges[i];
+        if (i == on) {
+            rect(c, edges[i], y, tw, tabsHeight, cWin);
+            rect(c, edges[i], y, tw, 2, cBlue);
+        }
+        text(c, edges[i] + 14, y + 18, names[i], sans, 12, i == on ? cWhite : cSoft);
+    }
+}
+
+// The file tabs' names: a Tinkle file marked with a purple diamond,
+// drawn in front of it.
+function fileTabNames(): string[] {
+    return files.map((f) => { return f.library ? `    ${tabName(f)}` : tabName(f); });
+}
+
+// "All code" and "This control", at the right of the file tabs.
+function viewBoxes(): int[] {
+    let right = codeX() + codeWidth() - 8;
+    let w2 = int(textWidth("This control", sans, 12)) + 28;
+    let w1 = int(textWidth("All code", sans, 12)) + 28;
+    return [right - w2 - w1 - 2, w1, right - w2, w2];
+}
+
+// A tile in the Controls palette: a small drawing of the control, and its name.
+function drawTile(c: Canvas, k: int) {
+    let x = tileX(k);
+    let y = tileY(k);
+    let mx = x + tileW / 2;    // the drawing's middle
+    let my = y + 17;
+    roundRect(c, x, y, tileW, tileH, 6, cInfo);
+    if (k == pickedTile) {
+        roundRect(c, x - 1.5, y - 1.5, tileW + 3, tileH + 3, 7, cYellow);
+        roundRect(c, x, y, tileW, tileH, 6, cInfo);
+    }
+    centred(c, x, tileW, y + 41, kinds[k].title, 10, cSoft);
+    let title = kinds[k].title;
+    if (title == "Label") {
+        centred(c, x, tileW, my + 5, "Aa", 13, cWhite);
+    } else if (title == "Button") {
+        roundRect(c, mx - 13, my - 6, 26, 13, 3, cRaise);
+        centred(c, mx - 13, 26, my + 3, "OK", 8, cWhite);
+    } else if (title == "Default button") {
+        roundRect(c, mx - 18, my - 9, 36, 19, 5, cBlue);
+        roundRect(c, mx - 16.5, my - 7.5, 33, 16, 4, cInfo);
+        roundRect(c, mx - 15, my - 6, 30, 13, 3, cBlue);
+        centred(c, mx - 15, 30, my + 3, "Save", 8, cWhite);
+    } else if (title == "Tick box") {
+        roundRect(c, mx - 17, my - 5, 11, 11, 2, cBlue);
+        centred(c, mx - 17, 11, my + 4, "✓", 9, cWhite);
+        roundRect(c, mx - 3, my - 1, 22, 3, 1.5, cDim);
+    } else if (title == "Radio set") {
+        circle(c, mx - 14, my, 5, cBlue);
+        circle(c, mx - 14, my, 3.5, cInfo);
+        circle(c, mx - 14, my, 2.5, cBlue);
+        circle(c, mx, my, 5, cSoft);
+        circle(c, mx, my, 3.5, cInfo);
+        circle(c, mx + 14, my, 5, cSoft);
+        circle(c, mx + 14, my, 3.5, cInfo);
+    } else if (title == "Text field") {
+        roundRect(c, mx - 23, my - 7, 46, 14, 2, cRaise);
+        roundRect(c, mx - 22, my - 6, 44, 12, 2, cWell);
+        rect(c, mx - 17, my - 4, 1, 8, cWhite);
+    } else if (title == "Text area") {
+        roundRect(c, mx - 23, my - 8, 46, 17, 2, cRaise);
+        roundRect(c, mx - 22, my - 7, 44, 15, 2, cWell);
+        rect(c, mx - 19, my - 3, 38, 2, cDim);
+        rect(c, mx - 19, my + 2, 26, 2, cDim);
+    } else if (title == "Drop-down") {
+        roundRect(c, mx - 20, my - 6, 40, 13, 3, cRaise);
+        text(c, mx + 10, my + 4, "▾", sans, 8, cWhite);
+    } else if (title == "List") {
+        rect(c, mx - 22, my - 7, 44, 4, cDim);
+        rect(c, mx - 22, my - 1, 44, 4, cBlue);
+        rect(c, mx - 22, my + 5, 44, 4, cDim);
+    } else if (title == "Icon grid") {
+        let colours = [cBlue, cOrange, cPurple, cGreen];
+        for (let i = 0; i < 4; i++) {
+            roundRect(c, mx - 19 + i * 10, my - 3, 7, 7, 1, colours[i]);
+        }
+    } else if (title == "Tabs") {
+        rect(c, mx - 23, my - 4, 14, 8, cBlue);
+        rect(c, mx - 7, my - 4, 14, 8, cRaise);
+        rect(c, mx + 9, my - 4, 14, 8, cRaise);
+    } else if (title == "Bar") {
+        roundRect(c, mx - 22, my - 3, 44, 6, 3, cWell);
+        roundRect(c, mx - 22, my - 3, 26, 6, 3, cGreen);
+    } else if (title == "Picture") {
+        let hill = newPath();
+        moveTo(hill, mx - 13, my - 8);
+        lineTo(hill, mx + 13, my - 8);
+        lineTo(hill, mx + 13, my + 8);
+        lineTo(hill, mx - 13, my + 8);
+        close(hill);
+        fillPath(c, hill, cBlue);
+        let ground = newPath();
+        moveTo(ground, mx - 13, my + 1);
+        lineTo(ground, mx + 13, my - 4);
+        lineTo(ground, mx + 13, my + 8);
+        lineTo(ground, mx - 13, my + 8);
+        close(ground);
+        fillPath(c, ground, cGreen);
+    } else if (title == "Ink canvas") {
+        centred(c, x, tileW, my + 6, "✎", 14, cOrange);
+    } else if (title == "Timer") {
+        centred(c, x, tileW, my + 6, "⏱", 14, cRed);
+    } else if (title == "Menu") {
+        centred(c, x, tileW, my + 6, "☰", 14, cYellow);
+    }
+}
+
+// The app's window frame in the Live pane, as GS/OS draws one: the
+// title bar with its close box, rainbow pinstripes, title and zoom box.
+function drawAppFrame(c: Canvas) {
+    let b = appBox();
+    let x = b[0];
+    let y = b[1];
+    let w = b[2];
+    roundRect(c, x - 1, y - 1, w + 2, b[3] + barHeight + 2, 8, 0xFF000000);
+    roundRect(c, x, y, w, b[3] + barHeight, 8, cWin);
+    roundRect(c, x, y, w, barHeight, 8, cBar);
+    rect(c, x, y + 16, w, barHeight - 16, cBar);
+    // the close box, red; the zoom box, green, with its smaller square
+    rect(c, x + 10, y + 8, 16, 16, cRed);
+    rect(c, x + 11.5, y + 9.5, 13, 13, 0xFF5A2A34);
+    rect(c, x + w - 26, y + 8, 16, 16, cGreen);
+    rect(c, x + w - 24.5, y + 9.5, 13, 13, 0xFF3C5A3C);
+    rect(c, x + w - 26, y + 8, 9, 9, cGreen);
+    rect(c, x + w - 24.5, y + 9.5, 6, 6, 0xFF3C5A3C);
+    let name = files.length > 0 ? appTitle(files[0].text) : "";
+    let tw = int(textWidth(name, sans, 12));
+    let tx = x + int((w - tw) / 2);
+    text(c, tx, y + 21, name, sans, 12, cWhite);
+    // the pinstripes, either side of the title
+    for (let i = 0; i < 6; i++) {
+        let sy = y + 5 + i * 4;
+        rect(c, x + 38, sy, tx - 12 - (x + 38), 2, rainbow[i]);
+        rect(c, tx + tw + 12, sy, x + w - 38 - (tx + tw + 12), 2, rainbow[i]);
+    }
+    if (running == 0) {
+        centred(c, x, w, y + barHeight + b[3] / 2 + 4,
+                building != 0 ? "Building…" : "Press ▶ Run to see it here.", 12, cSoft);
+    }
+}
+
+// What the Inspector shows: the picked control's name, kind, line,
+// box, text, and its events.
+let pickedLine = 0;            // the line that made the picked control, 0 for none
+let pickedName = "";
+let pickedKind = "";
+let pickedText = "";
+let pickedBox = "";
+let pickedSize = "";
+let pickedNote = "Click a control in the app.";
+let pickedEvents: string[] = [];
+let changedBy: string[] = [];
+
+// The Inspector's fields, two to a row: a name, and its value in a well.
+function field(c: Canvas, x: float, y: float, w: float, name: string, value: string, swatch: int) {
+    text(c, x + 12, y + 16, name, sans, 12, cSoft);
+    let fx = x + 12 + 72 + 8;
+    let fw = w - (fx - x) - 12;
+    roundRect(c, fx, y, fw, 24, 4, cFieldEdge);
+    roundRect(c, fx + 1, y + 1, fw - 2, 22, 3, cWell);
+    let tx = fx + 8;
+    if (swatch != 0) {
+        rect(c, tx, y + 7, 10, 10, swatch);
+        tx += 16;
+    }
+    text(c, tx, y + 16, value, sans, 12, cBright);
+}
+
+// Where "line 9 →" is, for clicks: x, y, width, height.
+function lineLinkBox(): int[] {
+    let words = `line ${pickedLine} →`;
+    let w = int(textWidth(words, sans, 11));
+    return [width - 12 - w, inspectorY() + 4, w, 18];
+}
+
+function drawInspector(c: Canvas) {
+    let x = liveX();
+    let y = inspectorY();
+    rect(c, x, y, liveWidth, 1, cLine);
+    heading(c, x + 12, y + 20, "INSPECTOR");
+    if (pickedLine > 0) {
+        let box = lineLinkBox();
+        text(c, box[0], y + 20, `line ${pickedLine} →`, sans, 11, cYellow);
+    }
+    if (pickedName == "" && pickedKind == "") {
+        text(c, x + 12, y + 46, pickedNote, sans, 12, cSoft);
+        return;
+    }
+    let nw = 0.0;
+    if (pickedName != "") {
+        nw = text(c, x + 12, y + 46, pickedName, sans, 15, cWhite) + 8;
+    }
+    text(c, x + 12 + nw, y + 46, pickedKind, sans, 12, cSoft);
+    let half = liveWidth / 2;
+    let row = y + 58;
+    field(c, x, row, half, "Text", pickedText, 0);
+    field(c, x + half, row, half, "Font", "Ada.64 · 12", 0);
+    field(c, x, row + 32, half, "Left, Top", pickedBox, 0);
+    field(c, x + half, row + 32, half, "Colour", "White", cWhite);
+    field(c, x, row + 64, half, "Size", pickedSize, 0);
+    field(c, x + half, row + 64, half, "Align", pickedKind == "Label" ? "Left ▾" : "Centre ▾", 0);
+    if (pickedNote != "") {
+        text(c, x + 12, row + 106, pickedNote, sans, 11, cSoft);
+    }
+    let ey = row + 124;
+    heading(c, x + 12, ey, "EVENTS");
+    let chipX = x + 12;
+    let chips = pickedEvents.length > 0 ? pickedEvents : ["onClick  + add"];
+    for (let chip of chips) {
+        let cw = int(textWidth(chip, sans, 12)) + 24;
+        roundRect(c, chipX, ey + 8, cw, 24, 5, cWell);
+        text(c, chipX + 12, ey + 24, chip, sans, 12, cSoft);
+        chipX += cw + 6;
+    }
+    if (changedBy.length > 0) {
+        let who = changedBy.join(", ");
+        let lead = textWidth("changed by ", sans, 12);
+        let cw = int(lead + textWidth(who, sans, 12)) + 24;
+        roundRect(c, chipX, ey + 8, cw, 24, 5, cGreen);
+        roundRect(c, chipX + 1, ey + 9, cw - 2, 22, 4, cWell);
+        text(c, chipX + 12, ey + 24, "changed by ", sans, 12, cBright);
+        text(c, chipX + 12 + lead, ey + 24, who, sans, 12, cGreen);
+    }
+}
+
+// Where the program is: "Live · Counter.tnkr · Saved".
+function statusWords(): string {
+    let mode = liveTab == 0 ? "Live" : liveTab == 1 ? "Flow" : "Design";
+    if (building != 0) {
+        mode = "Building";
+    } else if (running == 0) {
+        mode = "Stopped";
+    }
+    let saved = anyChanged() ? "Not saved" : "Saved";
+    let name = files.length > 0 ? tabName(files[current]) : "No file";
+    return `${mode} · ${name} · ${saved}`;
+}
+
+function paintBehind(c: Canvas, w: float, h: float): error {
+    rect(c, 0, 0, width, height, cWin);
+    // The toolbar, with its separators and where we are.
+    rect(c, 0, 0, width, toolbarHeight - 1, cInfo);
+    rect(c, 0, toolbarHeight - 1, width, 1, cWell);
+    rect(c, toolX(4) - 10, 9, 1, 20, cRaise);
+    rect(c, toolX(7) - 10, 9, 1, 20, cRaise);
+    let words = statusWords();
+    let sw = textWidth(words, sans, 12);
+    text(c, width - 12 - sw, 24, words, sans, 12, cSoft);
+    text(c, width - 12 - sw - 16, 24, "●", sans, 10, running != 0 ? cGreen : building != 0 ? cYellow : cDim);
+
+    // The Controls palette.
+    rect(c, paletteWidth, bodyTop(), 1, height - bodyTop(), cLine);
+    heading(c, 12, bodyTop() + 20, "CONTROLS");
+    for (let k = 0; k < kinds.length; k++) {
+        drawTile(c, k);
+    }
+
+    // The file tabs, the view switch, and the console's title row.
+    let names = files.length > 0 ? fileTabNames() : ["No file"];
+    drawTabs(c, codeX(), bodyTop(), codeWidth(), names, current);
+    let edges = tabEdges(codeX(), names);
+    for (let i = 0; i < files.length; i++) {
+        if (files[i].library) {
+            text(c, edges[i] + 14, bodyTop() + 18, "◆", sans, 12, cPurple);
+        }
+    }
+    let v = viewBoxes();
+    roundRect(c, thisControl ? v[2] : v[0], bodyTop() + 4, thisControl ? v[3] : v[1], 20, 5, cRaise);
+    text(c, v[0] + 14, bodyTop() + 18, "All code", sans, 12, thisControl ? cSoft : cWhite);
+    text(c, v[2] + 14, bodyTop() + 18, "This control", sans, 12, thisControl ? cWhite : cSoft);
+    rect(c, codeX(), consoleTop(), codeWidth(), 1, cLine);
+    rect(c, codeX(), consoleTop() + 1, codeWidth(), 19, cInfo);
+    text(c, codeX() + 12, consoleTop() + 15, "CONSOLE", sans, 11, cSoft);
+    let problems = `Problems ${problemCount}`;
+    text(c, codeX() + codeWidth() - 12 - textWidth(problems, sans, 11), consoleTop() + 15, problems, sans, 11,
+         problemCount > 0 ? cRed : cSoft);
+
+    // The app: Live, Flow, Design.
+    rect(c, liveX() - 1, bodyTop(), 1, height - bodyTop(), cLine);
+    drawTabs(c, liveX(), bodyTop(), liveWidth, ["Live", "Flow", "Design"], liveTab);
+    rect(c, liveX(), liveTop(), liveWidth, liveHeight(), cDesk);
+    for (let dy = 7; dy < liveHeight(); dy += 14) {
+        for (let dx = 7; dx < liveWidth; dx += 14) {
+            circle(c, liveX() + dx, liveTop() + dy, 1, 0xFF22222C);
+        }
+    }
+    if (liveTab == 1) {
+        centred(c, liveX(), liveWidth, liveTop() + liveHeight() / 2 - 6, "Flow", 15, cWhite);
+        centred(c, liveX(), liveWidth, liveTop() + liveHeight() / 2 + 16, "Coming in step 4: how the app works,",
+                12, cSoft);
+        centred(c, liveX(), liveWidth, liveTop() + liveHeight() / 2 + 34, "as boxes and wires.", 12, cSoft);
+    } else {
+        drawAppFrame(c);
+    }
+    drawInspector(c);
+}
+onPaintBehind(win, paintBehind);
 
 // ---- Showing where we are ----
 
@@ -310,22 +799,9 @@ function anyChanged(): bool {
 }
 
 function showStatus() {
-    let what = "Saved";
-    if (building != 0) {
-        what = "Building…";
-    } else if (running != 0) {
-        what = "Running";
-    } else if (anyChanged()) {
-        what = "Not saved";
-    }
-    let name = files.length > 0 ? files[current].name : "No file";
-    setText(status, `${name} · ${what}`);
     setEnabled(stopButton, building != 0 || running != 0);
     setEnabled(stopItem, building != 0 || running != 0);
-}
-
-function tabNames(): string[] {
-    return files.map((f) => { return f.library ? `◆ ${f.name}` : `▶ ${f.name}`; });
+    redraw(win);
 }
 
 function showConsole() {
@@ -333,8 +809,7 @@ function showConsole() {
     if (lines.length > 0) {
         setChoice(output, lines.length - 1);
     }
-    let count = problemCount == 1 ? "1 problem" : `${problemCount} problems`;
-    setText(consoleTitle, `Console · ${count}`);
+    redraw(win);
 }
 
 function say(text: string) {
@@ -343,17 +818,21 @@ function say(text: string) {
 
 // ---- Files ----
 
-// The code pane's text kept in its file, before switching or saving.
+// The code pane's text kept in its file, before switching or saving
+// (not in This control: that's a view, made from the file).
 function keepCurrent() {
-    if (files.length > 0) {
+    if (files.length > 0 && !thisControl) {
         files[current] = { ...files[current], text: getText(code) };
     }
 }
 
 function showFile(index: int) {
     current = index;
-    setChoice(tabs, index);
-    setText(code, files[index].text);
+    if (thisControl) {
+        showThisControl();
+    } else {
+        setText(code, files[index].text);
+    }
     showStatus();
 }
 
@@ -366,6 +845,57 @@ function saveAll(): error {
         }
     }
     showStatus();
+}
+
+// ---- This control: only the picked control's code ----
+
+// Each line that makes, sets or handles the picked control, in every
+// file of the project, with "// Counter.tnkr, line 9" over each piece.
+// It's read-only for now: edit it in All code.
+function controlCode(name: string): string {
+    let shown: string[] = [];
+    for (let f of files) {
+        let all = f.text.split("\n");
+        let i = 0;
+        while (i < all.length) {
+            let line = all[i];
+            let mentions = name != "" && (line.indexOf(`let ${name} `) >= 0 || line.indexOf(`(${name},`) >= 0 ||
+                                          line.indexOf(`(${name})`) >= 0 || line.indexOf(`${name}.`) >= 0);
+            if (!mentions) {
+                i++;
+                continue;
+            }
+            shown = [...shown, `// ${tabName(f)}, line ${i + 1}`, line];
+            // A handler: the rest of it, to its closing line.
+            if (line.trimEnd().endsWith("{")) {
+                let j = i + 1;
+                while (j < all.length && !all[j].startsWith("})") && !all[j].startsWith("}")) {
+                    shown = [...shown, all[j]];
+                    j++;
+                }
+                if (j < all.length) {
+                    shown = [...shown, all[j]];
+                }
+                i = j;
+            }
+            shown = [...shown, ""];
+            i++;
+        }
+    }
+    if (shown.length == 0) {
+        return "// Pick a control in the app (Live or Design) to see its code here.";
+    }
+    return shown.join("\n");
+}
+
+function showThisControl() {
+    setText(code, controlCode(pickedName));
+    setReadOnly(code, true);
+}
+
+function showAllCode() {
+    setReadOnly(code, false);
+    setText(code, files.length > 0 ? files[current].text : "");
 }
 
 // ---- Running ----
@@ -397,7 +927,55 @@ function took(line: string) {
 
 // ---- Picking ----
 
-let pickedLine = 0;            // the line that made the picked control, 0 for none
+// The handlers set on a control, and the controls whose handlers change
+// it: `onClick(more, () => {` ... `total.text = count;` ... `});` gives
+// onClick for more, and more changing total.
+function eventsOf(name: string) {
+    pickedEvents = [];
+    changedBy = [];
+    for (let f of files) {
+        let all = f.text.split("\n");
+        let handlerOf = "";
+        for (let i = 0; i < all.length; i++) {
+            let t = all[i].trim();
+            if (t.startsWith("on") && t.indexOf("(") > 2) {
+                let open = t.indexOf("(");
+                let rest = t.slice(open + 1, t.length);
+                let comma = rest.indexOf(",");
+                if (comma > 0) {
+                    let who = rest.slice(0, comma).trim();
+                    let event = t.slice(0, open);
+                    if (who == name) {
+                        pickedEvents = [...pickedEvents, `${event} · line ${i + 1}`];
+                    }
+                    if (t.endsWith("{")) {
+                        handlerOf = who;
+                    }
+                }
+                continue;
+            }
+            if (handlerOf != "" && (t.startsWith("})") || t == "}")) {
+                handlerOf = "";
+                continue;
+            }
+            if (handlerOf != "" && handlerOf != name &&
+                (t.indexOf(`${name}.`) >= 0 || t.indexOf(`(${name},`) >= 0) &&
+                !changedBy.some((n) => { return n == handlerOf; })) {
+                changedBy = [...changedBy, handlerOf];
+            }
+        }
+    }
+}
+
+// The text a control shows: the last "..." between its brackets.
+function lastWords(args: string): string {
+    let parts = args.split("\"");
+    if (parts.length < 3) {
+        let plain = args.split(",");
+        return plain.length > 5 ? plain[plain.length - 1].trim() : "";
+    }
+    return parts[parts.length - 2];
+}
 
 // "\tworkshop-pick\t" then the control's number (0: none), x, y, width
 // and height in points: the app's Toolbox sends it on each click.
@@ -410,22 +988,32 @@ function picked(parts: string[]) {
         return;
     }
     let made = controlsMade(files[0].text);
-    setText(pickedPlace, `Left, top: ${parts[3]}, ${parts[4]}`);
-    setText(pickedSize, `Size: ${parts[5]} by ${parts[6]}`);
+    pickedBox = `${parts[3]}, ${parts[4]}`;
+    pickedSize = `${parts[5]} × ${parts[6]}`;
     if (number > made.length) {
         pickedLine = 0;
-        setText(pickedName, `Control ${number}`);
-        setText(pickedArgs, "Made where the Workshop can't read it (in a loop or a function).");
-        setEnabled(lineButton, false);
+        pickedName = `control ${number}`;
+        pickedKind = "";
+        pickedText = "";
+        pickedNote = "Made where the Workshop can't read it (in a loop or a function).";
+        pickedEvents = [];
+        changedBy = [];
+        redraw(win);
         return;
     }
     let m = made[number - 1];
     pickedLine = m.line;
-    setText(pickedName, m.name == "" ? m.kind : `${m.name} · ${m.kind}`);
-    setText(pickedArgs, m.args);
-    setText(inspectorTitle, `Inspector · line ${m.line}`);
-    setEnabled(lineButton, true);
-    toLine(m.line);
+    pickedName = m.name;
+    pickedKind = m.kind;
+    pickedText = lastWords(m.args);
+    pickedNote = "";
+    eventsOf(m.name);
+    if (thisControl) {
+        showThisControl();
+    } else {
+        toLine(m.line);
+    }
+    redraw(win);
 }
 
 // ---- Design: the code follows the controls ----
@@ -459,11 +1047,13 @@ function withBox(line: string, x: int, y: int, w: int, h: int): string {
 function changeProgram(text: string, line: int) {
     keepCurrent();
     files[0] = { ...files[0], text: text, changed: true };
-    if (current == 0) {
-        setText(code, text);
-        goToLine(code, line);
+    if (current != 0) {
+        current = 0;
+    }
+    if (thisControl) {
+        showThisControl();
     } else {
-        showFile(0);
+        setText(code, text);
         goToLine(code, line);
     }
     showStatus();
@@ -499,8 +1089,9 @@ function moved(parts: string[]) {
     }
     all[at] = changed;
     changeProgram(all.join("\n"), at + 1);
-    setText(pickedPlace, `Left, top: ${x}, ${y}`);
-    setText(pickedSize, `Size: ${w} by ${h}`);
+    pickedBox = `${x}, ${y}`;
+    pickedSize = `${w} × ${h}`;
+    redraw(win);
 }
 
 // ---- The Controls palette ----
@@ -547,13 +1138,21 @@ function withImport(text: string, call: string): string {
 
 // Double-clicked in the palette: its line added before run(), then the
 // app runs again to show it.
-function addControl(): error {
-    let k = getChoice(palette);
+function addControl(k: int): error {
     if (k < 0 || k >= kinds.length || files.length == 0) {
         return none;
     }
-    keepCurrent();
     let kind = kinds[k];
+    if (kind.call == "") {
+        say(`✗ ${kind.title} can't be added from the palette yet.`);
+        showConsole();
+        return none;
+    }
+    if (thisControl) {
+        thisControl = false;
+        showAllCode();
+    }
+    keepCurrent();
     let text = files[0].text;
     let owner = windowName(text);
     if (owner == "") {
@@ -583,6 +1182,10 @@ function addControl(): error {
 
 // The program's own file, at a line.
 function toLine(line: int) {
+    if (thisControl) {
+        thisControl = false;
+        showAllCode();
+    }
     if (current != 0) {
         keepCurrent();
         showFile(0);
@@ -622,7 +1225,7 @@ function startRun(): error {
         showStatus();
         return none;
     }
-    say(`Building ${files[0].name}…`);
+    say(`Building ${programName()}…`);
     let task, err = startProgram("tinker", ["-list", files[0].path]);
     if (err != none) {
         say(`✗ Can't start the tinker command: ${string(err)}`);
@@ -638,11 +1241,10 @@ function stopRun() {
     if (which != 0) {
         let err = stopProgram(which);
         if (err == none) {
-            say(building != 0 ? "Build stopped." : `${files[0].name} stopped.`);
+            say(building != 0 ? "Build stopped." : `${programName()} stopped.`);
         }
         building = 0;
         running = 0;
-        setText(liveNote, "Press Run, or choose Design, to see it here.");
         flush();
         showConsole();
         showStatus();
@@ -662,17 +1264,20 @@ function built() {
     }
     let task, err = startProgram(files[0].name, []);
     if (err != none) {
-        say(`✗ Can't start ${files[0].name}: ${string(err)}`);
+        say(`✗ Can't start ${programName()}: ${string(err)}`);
     } else {
         running = task;
-        say(`✓ Running ${files[0].name}`);
-        setText(liveNote, "");
+        say(`✓ Built ${programName()}, running`);
         showLive();
     }
 }
 
-// Ten times a second: what the build or the app printed, and whether it ended.
+// Ten times a second: what the build or the app printed, and whether it
+// ended. Also the clock for double-clicks on the palette.
+let ticks = 0;
+let shown = false;             // the app's window placed in the Live pane yet
 function look(): error {
+    ticks += 1;
     let before = lines.length;
     if (building != 0) {
         gather(building);
@@ -682,12 +1287,16 @@ function look(): error {
         }
     } else if (running != 0) {
         gather(running);
+        if (!shown) {
+            showLive();    // its window may not have been open the first time
+            shown = ticks % 10 == 0;
+        }
         if (hasEnded(running)) {
             flush();
             let ended = endCode(running);
-            say(ended == 0 ? `${files[0].name} ended.` : `${files[0].name} ended (code ${ended}).`);
+            say(ended == 0 ? `${programName()} ended.` : `${programName()} ended (code ${ended}).`);
             running = 0;
-            setText(liveNote, "Press Run, or choose Design, to see it here.");
+            shown = false;
             showStatus();
         }
     }
@@ -704,12 +1313,100 @@ function jump(row: int): error {
     let target = lines[row];
     for (let i = 0; i < files.length; i++) {
         if (files[i].name == target.file || lastPart(files[i].path) == target.file) {
+            if (thisControl) {
+                thisControl = false;
+                showAllCode();
+            }
             if (i != current) {
                 keepCurrent();
                 showFile(i);
             }
             goToLine(code, target.line);
             return none;
+        }
+    }
+}
+
+// ---- Clicks on what the Workshop draws ----
+
+function inside(x: int, y: int, bx: int, by: int, bw: int, bh: int): bool {
+    return x >= bx && x < bx + bw && y >= by && y < by + bh;
+}
+
+let lastTile = -1;
+let lastTileTick = -100;
+
+function chooseLive(choice: int): error {
+    liveTab = choice;
+    designing = choice == 2;
+    redraw(win);
+    if (choice != 1 && running == 0 && building == 0 && files.length > 0 && designing) {
+        return startRun();           // Design shows the window, frozen: start it if needed
+    }
+    showLive();
+}
+
+function pressed(x: int, y: int): error {
+    // a tile: once picks it, twice adds it
+    for (let k = 0; k < kinds.length; k++) {
+        if (inside(x, y, tileX(k), tileY(k), tileW, tileH)) {
+            let twice = k == lastTile && ticks - lastTileTick <= 4;
+            pickedTile = k;
+            lastTile = k;
+            lastTileTick = ticks;
+            redraw(win);
+            if (twice) {
+                lastTile = -1;
+                return addControl(k);
+            }
+            return none;
+        }
+    }
+    // the file tabs, and All code or This control
+    if (y >= bodyTop() && y < bodyTop() + tabsHeight && x >= codeX() && x < codeX() + codeWidth()) {
+        let v = viewBoxes();
+        if (inside(x, y, v[0], bodyTop(), v[1], tabsHeight)) {
+            if (thisControl) {
+                thisControl = false;
+                showAllCode();
+                redraw(win);
+            }
+            return none;
+        }
+        if (inside(x, y, v[2], bodyTop(), v[3], tabsHeight)) {
+            if (!thisControl && files.length > 0) {
+                keepCurrent();
+                thisControl = true;
+                showThisControl();
+                redraw(win);
+            }
+            return none;
+        }
+        let edges = tabEdges(codeX(), fileTabNames());
+        for (let i = 0; i < files.length; i++) {
+            if (x >= edges[i] && x < edges[i + 1] && i != current) {
+                keepCurrent();
+                showFile(i);
+                return none;
+            }
+        }
+        return none;
+    }
+    // Live, Flow, Design
+    if (y >= bodyTop() && y < bodyTop() + tabsHeight && x >= liveX()) {
+        let edges = tabEdges(liveX(), ["Live", "Flow", "Design"]);
+        for (let i = 0; i < 3; i++) {
+            if (x >= edges[i] && x < edges[i + 1] && i != liveTab) {
+                return chooseLive(i);
+            }
+        }
+        return none;
+    }
+    // "line 9 →" in the Inspector
+    if (pickedLine > 0) {
+        let b = lineLinkBox();
+        if (inside(x, y, b[0] - 4, b[1], b[2] + 8, b[3])) {
+            toLine(pickedLine);
         }
     }
 }
@@ -724,19 +1421,13 @@ if (opened != "") {
 } else {
     showFile(0);
     let more = files.length - 1;
-    say(more == 0 ? `Opened ${files[0].name}.` : `Opened ${files[0].name} and ${more} Tinkle file${more == 1 ? "" : "s"}.`);
+    say(more == 0 ? `Opened ${tabName(files[0])}.` : `Opened ${tabName(files[0])} and ${more} Tinkle file${more == 1 ? "" : "s"}.`);
 }
 showConsole();
 showStatus();
 
-onChoose(tabs, (choice) => {
-    if (choice != current && choice < files.length) {
-        keepCurrent();
-        showFile(choice);
-    }
-});
 onEdit(code, (text) => {
-    if (files.length > 0 && !files[current].changed) {
+    if (files.length > 0 && !thisControl && !files[current].changed) {
         files[current] = { ...files[current], changed: true };
         showStatus();
     }
@@ -750,21 +1441,9 @@ onClick(stopItem, () => {
     stopRun();
 });
 onClick(saveItem, saveAll);
-onClick(palette, addControl);
-onChoose(liveTabs, (choice) => {
-    designing = choice == 1;
-    if (designing && running == 0 && building == 0 && files.length > 0) {
-        return startRun();           // Design shows the window, frozen: start it if needed
-    }
-    showLive();
-});
-onClick(lineButton, () => {
-    if (pickedLine > 0) {
-        toLine(pickedLine);
-    }
-});
 onChoose(output, jump);
 onClick(output, () => { return jump(getChoice(output)); });
+onMouseDown(win, pressed);
 onResize(win, layOut);
 onTimer(win, 100, look);
 

@@ -700,6 +700,8 @@ static void paint_window(tb_window *w)
 void tbw_paint_one(tb_window *w)
 {
     tbp->clear();
+    if (w->paint_behind && tbgd_canvas())
+        w->paint_behind(w, tbgd_canvas());   /* under its controls (tb_set_back_painter) */
     paint_window(w);
     tbc_paint_dropdown_menu(w);
 }
@@ -1834,6 +1836,13 @@ void tb_redraw_part(tb_window *w, int x, int y, int width, int height)
     w->frame++;
     tbx_rect_add(w->part, x, y, x + width, y + height);
     tbx_invalidate();
+}
+
+void tb_set_back_painter(tb_window *w, void (*paint)(tb_window *, struct ink_canvas *))
+{
+    tbx_needs_desktop();
+    w->paint_behind = paint;
+    tb_redraw_window(w);
 }
 
 void tb_set_painter(tb_window *w, void (*paint)(struct ink_canvas *))

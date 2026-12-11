@@ -143,6 +143,12 @@ export function onEdit(control: Field | Combo | Search | TextArea, handler: (tex
 export function newWindowAt(title: string, width: int, height: int): Window;
 export function newButtonAt(window: Window, x: int, y: int, width: int, height: int, name: string): Button;
 export function newLabelAt(window: Window, x: int, y: int, width: int, height: int, text: string): Label;
+// A button's look: plain (as made), go (green, for Run) or toolbar (flat
+// until the pointer's over it; greyed out, its words dim).
+export const buttonPlain = 0;
+export const buttonGo = 1;
+export const buttonTool = 2;
+export function setButtonStyle(button: Button, style: int);
 export function newCheckAt(window: Window, x: int, y: int, width: int, height: int, name: string): Check;
 export function newRadioAt(window: Window, x: int, y: int, width: int, height: int, names: string[], down: bool): Radio;
 export function newDropdownAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Dropdown;
@@ -184,6 +190,9 @@ export function showProgramIn(window: Window, program: int, x: int, y: int, widt
 // called.
 export function onPaint(window: Window, handler: (canvas: Canvas, width: float, height: float) => error);
 export function redraw(window: Window);
+// The same, but drawn under the window's controls rather than over them:
+// panels, headings, tiles and the like. redraw draws it again too.
+export function onPaintBehind(window: Window, handler: (canvas: Canvas, width: float, height: float) => error);
 // A game's drawing by the GPU, on the desktop: as onPaint, but every Ink
 // call is drawn by the GPU, in among Foundry's. The window's onPaint
 // handler still draws it whenever the GPU can't (no GPU, or the screen

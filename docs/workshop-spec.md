@@ -115,9 +115,21 @@ The Workshop needs these before it can be written in Tinker:
      - Design tab: `ws_host.design` (WS_HOSTED code 2). The app's own Toolbox freezes it: presses no longer reach the program. Dragging a control moves it; its corner square resizes it, on a 2-point grid. Let go, it reports `workshop-moved` with the new box, and the Workshop rewrites the four numbers in that line (only if they're plain numbers).
      - Controls palette: a list on the left. Double-clicking a kind adds `let button1 = newButtonAt(win, 20, 20, ...)` before `run();`, adds the call to the Toolbox import, and runs the app again.
      - Not yet: dragging from the palette onto the app (double-click only), and keys still reach the app in Design.
+   - **The mockup's look (11 Dec 2026), not yet tried in QEMU.** The Workshop now follows `c-split.html`:
+     - Title "Tinker Workshop — Counter". A toolbar under the title bar: ▶ Run (green), ⬢ Debug, ❚❚ Pause, ■ Stop, ↷ Step over, ↓ Step in, ↑ Step out, ● Stop points, and on the right "● Live · Counter.tnkr · Saved". Debug, Pause, the steps and Stop points are greyed out until step 5.
+     - Controls palette as tiles, two to a row, each a small drawing of the control. Click picks one (yellow ring); double-click adds it. Icon grid, Picture, Ink canvas, Timer and Menu are shown but say "can't be added from the palette yet".
+     - File tabs (a Tinkle file has a purple ◆), and "All code" / "This control" on the right. This control shows every line that makes, sets or handles the picked control, in every file, each piece headed "// Counter.tnkr, line 9". It's read-only for now.
+     - The console's title row: CONSOLE and "Problems N" (red when there are any).
+     - Live / Flow / Design tabs. Live and Design show the app inside a drawn GS/OS frame (pinstripes, close and zoom boxes), on the dotted desk, at the size its `newWindowAt` asks for. Flow says "Coming in step 4".
+     - The Inspector: INSPECTOR and "line 9 →" (click to jump), name and kind, Text, Font, Left/Top, Colour, Size, Align, and EVENTS (each `onX(name, …)` with its line, or "onClick + add", and "changed by" the controls whose handlers change it). Display only: editing in the Inspector comes later. Font, Colour and Align show the Toolbox's defaults, as programs can't change them yet.
+     - New in the Toolbox, for any app: `onPaintBehind` (a window's own drawing under its controls; C: `tb_set_back_painter`) and `setButtonStyle` with `buttonGo` and `buttonTool` (C: `tb_set_button_style`).
+     - New in Ada.64: ● × − ❚ ⬢ ↷ ✎ ⏱ ☰.
 4. **Flow.**
 5. **Debugging.** Stop points, pausing, stepping, values and the call stack.
 
 ## Still to ask Paul
 
 - Does a Workshop project keep one window per file, or can a file hold several windows?
+- The palette's "Default button" adds a plain button named Save: Tinker has no way yet to make a button the default (Return). Add one (`setDefault(button)`)?
+- Should "This control" be editable (changes going back into the real file, as the spec says), or is read-only fine until later?
+- The mockup's code uses `button(win, …)` and `bigLabel(win, …)`, which Tinker doesn't have. Keep the Workshop to `newXAt` calls only?

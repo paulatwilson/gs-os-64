@@ -853,6 +853,54 @@ def fisheye(b):
     return join(ring(0, 0, b, b, b / 2), rrect(2, 2, b - 2, b - 2, (b - 4) / 2))
 
 
+# ---- Tinker Workshop's toolbar, palette and Inspector ----------------------
+
+@glyph("uni25CF", 0x25CF, prop=7, mono=7)       # ● black circle (stop points, Live)
+def black_circle(b):
+    return rrect(0, 1, b, b + 1, b / 2)
+
+
+@glyph("multiply", 0xD7, prop=5)                # × (60 × 56)
+def multiply(b):
+    return keep(join(line(0.5, 1.5, b - 0.5, 6.5), line(0.5, 6.5, b - 0.5, 1.5)), rect(0, 1.5, b, 6.5))
+
+
+@glyph("minus", 0x2212, prop=6)                 # − minus sign
+def minus(b):
+    return rect(0, 4, b, 5)
+
+
+@glyph("uni275A", 0x275A, prop=2, mono=2)       # ❚ heavy bar (❚❚ Pause)
+def heavy_bar(b):
+    return rect(0, 0, b, 8)
+
+
+@glyph("uni2B22", 0x2B22, prop=8, mono=8)       # ⬢ black hexagon (Debug)
+def hexagon(b):
+    return poly((b / 2, 9), (b, 6.75), (b, 2.25), (b / 2, 0), (0, 2.25), (0, 6.75))
+
+
+@glyph("uni21B7", 0x21B7, prop=9)               # ↷ clockwise arc (Step over)
+def step_over(b):
+    arch = keep(ring(0, 0, b - 1, b - 1, (b - 1) / 2), rect(0, 4, b, b))
+    return join(arch, poly((b - 4, 4.5), (b, 4.5), (b - 2, 1.5)))
+
+
+@glyph("uni270E", 0x270E, prop=8)               # ✎ pencil (Ink canvas)
+def pencil(b):
+    return join(line(2.5, 2.5, b - 0.5, 8.5, w=2), poly((0, 0), (3.2, 1), (1, 3.2)))
+
+
+@glyph("uni23F1", 0x23F1, prop=9)               # ⏱ stopwatch (Timer)
+def stopwatch(b):
+    return join(ring(0, 0, b, b, b / 2), rect(4, 4, 5, 7), rect(3, 9, 6, 10))
+
+
+@glyph("uni2630", 0x2630, prop=8, mono=8)       # ☰ trigram (Menu)
+def trigram(b):
+    return join(rect(0, 1, b, 2), rect(0, 4, b, 5), rect(0, 7, b, 8))
+
+
 # ---- Cell shapes: box lines and blocks -------------------------------------
 # These fill the whole 8 by 16 cell (12 above the baseline, 4 below), so
 # they join up with their neighbours in text programs. Lines run through

@@ -41,6 +41,8 @@ void tbx_size(int *rows, int *columns);
 #define TBP_PRESSED  0x200               /* a button held down with the pointer over it */
 #define TBP_HOVER    0x400               /* the pointer over a button */
 #define TBP_STRIP    0x800               /* a radio choice drawn as a slot in its set's strip */
+#define TBP_GO       0x1000              /* a button in the go style (TB_BUTTON_STYLE_GO) */
+#define TBP_TOOL     0x2000              /* a toolbar button (TB_BUTTON_STYLE_TOOL) */
 enum { TBP_ROW_HEADING, TBP_ROW_PLAIN, TBP_ROW_CHOSEN, TBP_ROW_CHOSEN_AWAY,
        TBP_ROW_GREY, TBP_ROW_GREY_CHOSEN,
        TBP_ROW_TARGET };                /* graphics: a drag would drop on it */
@@ -55,6 +57,8 @@ enum { TBP_ROW_HEADING, TBP_ROW_PLAIN, TBP_ROW_CHOSEN, TBP_ROW_CHOSEN_AWAY,
 enum { TBP_CHAR_PLAIN, TBP_CHAR_CONTROL, TBP_CHAR_SELECTED,
        /* Code (TB_TEXT_CODE): */
        TBP_CHAR_KEYWORD, TBP_CHAR_CALL, TBP_CHAR_STRING, TBP_CHAR_NUMBER, TBP_CHAR_COMMENT };
+
+struct ink_canvas *tbgd_canvas(void);   /* the canvas being painted on, NULL when summing */
 
 struct tbp_drawing {
     /* The whole screen, empty, with no text cursor. */
@@ -199,6 +203,7 @@ struct tb_control {
     int value;
     int flags;                      /* TB_BUTTON_DEFAULT, TB_RADIO_DOWN */
     int colour;
+    int style;                      /* a button's TB_BUTTON_STYLE_ */
     char *text;                     /* label text; tab names "a|b|c" */
     /* lists */
     char *headings;
@@ -258,6 +263,7 @@ struct tb_control {
 
 struct tb_window {
     void (*paint)(struct ink_canvas *);
+    void (*paint_behind)(tb_window *, struct ink_canvas *);   /* tb_set_back_painter, or NULL */
     bool hosted;                    /* shown in its starter's window (WS_HOSTED): clicks are reported */
     bool design;                    /* and in Design: the program frozen, controls moved (event.c) */
     u64 frame;

@@ -36,6 +36,7 @@
  * so has a combo box: a name picked (onChoose) and its words (onEdit). */
 #define PAINT (-1)                  /* no event: the Toolbox calls the painter while it draws */
 #define PAINT_GPU (-2)              /* the same, for the GPU's painter */
+#define PAINT_BEHIND (-3)           /* the same, under the controls (onPaintBehind) */
 #define SEARCHED (-3)               /* no event: a list's mark that it has a search box */
 struct handler;
 typedef void hand_fn(struct handler *h, const tb_event *e);
@@ -988,6 +989,26 @@ void tinker_onPaint(struct tk_handle *w_h, struct tk_function *f)
     keep(painter(w, PAINT), f);
     tb_set_painter(w, painted);
     tb_redraw_window(w);
+}
+
+/* The painter under the controls, for every window with an
+ * onPaintBehind handler. */
+static void painted_behind(tb_window *w, struct ink_canvas *ink)
+{
+    paint_with(handler_of(NULL, w, PAINT_BEHIND, 0), ink);
+}
+
+/* A window's drawing under its controls: panels, headings, tiles. */
+void tinker_onPaintBehind(struct tk_handle *w_h, struct tk_function *f)
+{
+    tb_window *w = w_h->c;
+    keep(painter(w, PAINT_BEHIND), f);
+    tb_set_back_painter(w, painted_behind);
+}
+
+void tinker_setButtonStyle(struct tk_handle *b_h, i64 style)
+{
+    tb_set_button_style(b_h->c, (int)style);
 }
 
 /* A game's painter on the GPU: as onPaint, drawn by the GPU, while the

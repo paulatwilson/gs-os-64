@@ -277,6 +277,9 @@ tb_window *tb_new_desktop(void);
  * changing its contents. The canvas is valid only during the callback. */
 struct ink_canvas;
 void tb_set_painter(tb_window *w, void (*paint)(struct ink_canvas *));
+/* A window's own drawing under its controls: panels, headings, tiles.
+ * Called each time the window is drawn whole (tb_redraw_window). */
+void tb_set_back_painter(tb_window *w, void (*paint)(tb_window *, struct ink_canvas *));
 void tb_redraw_window(tb_window *w);
 /* For a painter that draws every dot of its window itself (no controls):
  * only this part (in the canvas's dots) has changed, so only it is drawn
@@ -629,6 +632,12 @@ tb_control *tb_new_list(tb_window *w, int row, int column, int rows, int columns
  * Desktop only. A click gives TB_EVENT_CONTROL; it never takes the keys. */
 #define TB_BUTTON_EDGE     2
 tb_control *tb_new_button(tb_window *w, int row, int column, const char *name, int flags);
+/* A button's look: plain (as made), go (green, for Run) or toolbar (flat
+ * until the pointer's over it, greyed out by its words only). */
+#define TB_BUTTON_STYLE_PLAIN 0
+#define TB_BUTTON_STYLE_GO    1
+#define TB_BUTTON_STYLE_TOOL  2
+void tb_set_button_style(tb_control *c, int style);
 
 /* A check box: value 0 or 1. */
 tb_control *tb_new_check(tb_window *w, int row, int column, const char *name);
