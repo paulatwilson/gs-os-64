@@ -108,4 +108,7 @@ html = (html.replace("/*TK*/", script("tools/promo/tk.js"))
 open(f"{out}/preview.html", "w", encoding="utf-8").write(html)
 print(f"{out}/preview.html: {len(html) // 1024 // 1024} MB")
 EOF
-open "$OUT/preview.html" 2>/dev/null || echo "Open $OUT/preview.html in Safari or Chrome."
+# OPEN=no: made, not opened (tools/promo/shorts.sh opens it its own way).
+if [ "${OPEN:-yes}" != no ]; then
+    open "$OUT/preview.html" 2>/dev/null || echo "Open $OUT/preview.html in Safari or Chrome."
+fi

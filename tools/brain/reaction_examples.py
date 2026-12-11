@@ -20,12 +20,32 @@ def similarity(left, right):
     return sum(n * right[key] for key, n in left.items()) / norm if norm else 0.0
 
 
+def guard_hurt(message, result):
+    if result != 'HURT':
+        return result
+    words = message.casefold().replace('’', "'").strip()
+    person = re.match(r"^(?:you are\b|you're\b|you\s+)", words)
+    game = re.match(
+        r"^(?:the|this|that|your)\s+(?:game|menu|controls|level|quest|"
+        r"save(?: system)?|sound|screen)\b", words
+    )
+    if game and not re.search(r"\byou(?:'re|\s+are)\b", words):
+        return 'GAME_COMPLAINT'
+    ambiguous = re.search(
+        r"[,;:.!?]|\b(?:but|if|said|called|told|not|anything but|actually)\b",
+        words.rstrip('.!?')
+    )
+    return 'HURT' if person and not ambiguous else 'UNSURE'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('drafts', type=Path)
     parser.add_argument('test', type=Path)
     parser.add_argument('--semantic', action='store_true',
                         help='compare Model2Vec embeddings instead of word overlap')
+    parser.add_argument('--guard-hurt', action='store_true',
+                        help='screen HURT predictions for a clearly addressed target')
     args = parser.parse_args()
     examples = [
         (row['user'], row['target'].split('|', 1)[0].strip())
@@ -65,7 +85,12 @@ def main():
         best, runner_up = sorted(scores, key=scores.get, reverse=True)[:2]
         margin = scores[best] - scores[runner_up]
         result = best if scores[best] >= 0.4 and margin >= 0.15 else 'UNSURE'
+        original = result
+        if args.guard_hurt:
+            result = guard_hurt(case['player'], result)
         print(f"{result:6} expected {case['expected']:6}  {case['player']}")
+        if original != result:
+            print(f'  Target check changed {original} to {result}')
         if args.semantic:
             print(f"  Closest: {best} ({scores[best]:.3f}), {runner_up} ({scores[runner_up]:.3f})")
 

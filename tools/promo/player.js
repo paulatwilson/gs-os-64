@@ -8,7 +8,10 @@
     const page = window.promoPage;          // fonts, files and songs, put in by preview.sh
     const $ = (id) => document.getElementById(id);
     const canvas = $("film");
-    const sizes = { "1080p": [1920, 1080], "4K": [3840, 2160] };
+    // Shorts: YouTube's upright 1080 by 1920, the middle of the film
+    // drawn 1920 high (Paul's: just cropped).
+    const sizes = { "1080p": [1920, 1080], "4K": [3840, 2160], "Shorts": [1080, 1920] };
+    let stage = canvas;                     // the film's canvas: the page's own, or wider for Shorts
     let film = null, buffer = null, short = false;
     let audio = null, source = null, startedAt = 0, offset = 0, playing = false;
     let making = false;
@@ -28,7 +31,12 @@
         const [w, h] = sizes[$("size").value];
         canvas.width = w;
         canvas.height = h;
-        tk.scale = w / tk.use("screen/screen").width;
+        const screen = tk.use("screen/screen");
+        const filmWide = Math.round(h * screen.width / screen.height);
+        stage = filmWide > w ? document.createElement("canvas") : canvas;
+        stage.width = filmWide > w ? filmWide : w;
+        stage.height = h;
+        tk.scale = stage.width / screen.width;
         for (let pass = 0; pass < 2; pass++) {
             tk.reset();
             tk.seed(1);
@@ -49,8 +57,14 @@
     const draw = () => {
         const t = seconds();
         tk.now = t;
-        const c = tk.canvasOf(canvas);
+        const c = tk.canvasOf(stage);
         tk.try(tk.use("film/film").drawFilm(c, film, t / film.secondsABeat));
+        if (stage !== canvas) {
+            const cut = (stage.width - canvas.width) / 2;
+            const out = canvas.getContext("2d", { willReadFrequently: false });
+            out.setTransform(1, 0, 0, 1, 0, 0);
+            out.drawImage(stage, cut, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+        }
         $("scrub").value = t;
         $("time").textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
     };
@@ -244,6 +258,7 @@
         if (e.key === " ") { e.preventDefault(); $("play").click(); }
     });
 
+    if (location.hash === "#shorts") $("size").value = "Shorts";      // tools/promo/shorts.sh
     await make();
 })().catch((e) => {
     document.getElementById("status").textContent = `Stopped: ${e.message || e}`;
