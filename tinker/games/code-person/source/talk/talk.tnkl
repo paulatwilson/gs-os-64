@@ -57,6 +57,11 @@ function plain(words: string): string {
 const askFeeling = ["how are you feeling", "how are you doing", "are you all right"];
 const askWant = ["what do you want to do", "what would you like to do", "what do you fancy doing"];
 
+// Whether the words ask how he's feeling, any of the ways he knows.
+export function asksFeeling(words: string): bool {
+    return askFeeling.includes(plain(words));
+}
+
 // His answer to the player's words, in this mood.
 export function reply(words: string, mood: int): Reply {
     let asked = plain(words);

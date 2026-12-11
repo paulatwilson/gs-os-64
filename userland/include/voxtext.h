@@ -573,10 +573,27 @@ static const char *const vox_tens[] = { "", "", "twenty", "thirty", "forty", "fi
 
 static void vox_word(struct vox_out *o, const char *word);
 
+/* Chips and computers known by a number, said in pairs as people say
+ * them: 6502 is "sixty-five oh two", not "six thousand five hundred and
+ * two" (Paul, 11 Dec 2026). Four digits each; add others here. */
+static const char *const vox_chip_numbers[] = { "6502", "6510", "6522", "6809", "8080", "8086", "8088" };
+
 /* A number, 0 to 999,999, said in words, as the British say it ("one
  * hundred and five"); longer ones a digit at a time. */
 static void vox_number(struct vox_out *o, const char *digits, int n)
 {
+    if (n == 4)
+        for (usize i = 0; i < sizeof(vox_chip_numbers) / sizeof(*vox_chip_numbers); i++)
+            if (!memcmp(digits, vox_chip_numbers[i], 4)) {
+                vox_number(o, digits, 2);
+                if (digits[2] == '0') {             /* "oh two" */
+                    vox_word(o, "oh");
+                    vox_word(o, vox_numbers[digits[3] - '0']);
+                } else {
+                    vox_number(o, digits + 2, 2);
+                }
+                return;
+            }
     if (n > 6) {
         for (int i = 0; i < n; i++)
             vox_word(o, vox_numbers[digits[i] - '0']);

@@ -1,5 +1,9 @@
 /* Brain worker for Tinker. It speaks one reply and exits; the caller must
  * discard output if the exit code is non-zero. The model stays outside git.
+ *   brain MODEL TOKENIZER MOOD SITUATION          [Mood: ..] [Situation: ..] -> "
+ *   brain MODEL TOKENIZER MOOD SITUATION USER     [Mood: ..] [Situation: ..] [User: ..] -> "
+ * The second is the conversation format (docs/brain-training.md): the
+ * player's own words, up to 200 bytes.
  *   description = Generate a short brain reply
  */
 #include <stdint.h>
@@ -34,19 +38,29 @@ static int good_text(const unsigned char *s, size_t n)
     return 1;
 }
 
-static int safe_label(const char *s)
+/* A label or the player's words, inside the prompt's brackets: no
+ * brackets or quotes of its own, so it can't end its part early. */
+static int safe_part(const char *s, size_t most)
 {
     size_t n = strlen(s);
-    if (!n || n > 120 || !good_text((const unsigned char *)s, n)) return 0;
+    if (!n || n > most || !good_text((const unsigned char *)s, n)) return 0;
     for (size_t i = 0; i < n; i++) if (s[i] == '[' || s[i] == ']' || s[i] == '"') return 0;
     return 1;
 }
 
+static int safe_label(const char *s)
+{
+    return safe_part(s, 120);
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 5 || !safe_label(argv[3]) || !safe_label(argv[4])) return 2;
-    char prompt[300];
-    int length = snprintf(prompt, sizeof(prompt), "[Mood: %s] [Situation: %s] -> \"", argv[3], argv[4]);
+    if ((argc != 5 && argc != 6) || !safe_label(argv[3]) || !safe_label(argv[4])) return 2;
+    if (argc == 6 && !safe_part(argv[5], 200)) return 2;
+    char prompt[600];
+    int length = argc == 6
+        ? snprintf(prompt, sizeof(prompt), "[Mood: %s] [Situation: %s] [User: %s] -> \"", argv[3], argv[4], argv[5])
+        : snprintf(prompt, sizeof(prompt), "[Mood: %s] [Situation: %s] -> \"", argv[3], argv[4]);
     if (length < 0 || (size_t)length >= sizeof(prompt)) return 2;
     unsigned long long seed = 0;
     if (gs_random(&seed, sizeof(seed)) || !seed) seed = 64;

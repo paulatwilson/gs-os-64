@@ -13,6 +13,13 @@ import { startProgram, readOutput, hasEnded, endCode, stopProgram } from "Progra
 export function brainStart(model: string, tokenizer: string, mood: string, situation: string): int, error {
     return startProgram("brain", [model, tokenizer, mood, situation]);
 }
+// The same, in the conversation format: the player's own words too, as
+// [Mood: ..] [Situation: ..] [User: ..] -> " (docs/brain-training.md).
+// Words with brackets or double quotes, or over 200 bytes, end the worker
+// with a non-zero code: use the written line then.
+export function brainAsk(model: string, tokenizer: string, mood: string, situation: string, user: string): int, error {
+    return startProgram("brain", [model, tokenizer, mood, situation, user]);
+}
 export function brainRead(task: int): string {
     return readOutput(task);
 }

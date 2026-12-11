@@ -20,13 +20,15 @@ import { width, height } from "screen/screen";
 import { Film, newFilm, drawFilm, colourfulAt, filmBeats } from "film/film";
 import { Title, TitleLook, newTitle, titleStart, titleStep, titleHop, titleHopped, drawTitle } from "title/title";
 import { Game, Play, newGame, gameStart, gameStep, speak, drawGame, isTired, checkEnergy, goRest, goWander,
-         checkActions } from "game/game";
-import { reply, rested, tired, moodName, drawSongPanel, checkReplies, actRest, actWander } from "talk/talk";
+         checkActions, checkQuiet, keepQuiet } from "game/game";
+import { reply, rested, tired, moodName, drawSongPanel, checkReplies, actRest, actWander, asksFeeling } from "talk/talk";
+import { Thought, thinkNone, thinkAsk, thinkPoll, thinkCancel, drainPoll, thoughtNote, brainModel, brainTokenizer,
+         brainWait } from "talk/think";
 
 // The replies checked, in text, before any window: a line each.
 if (args().includes("check")) {
     let failed = false;
-    for (let line of [...checkReplies(), ...checkEnergy(), ...checkActions()]) {
+    for (let line of [...checkReplies(), ...checkEnergy(), ...checkActions(), ...checkQuiet()]) {
         print(line);
         failed = failed || line.startsWith("FAIL");
     }
@@ -79,8 +81,8 @@ let musicSaid = "";
 
 // The field first, so it's the control that gets the keys.
 const talkY = floor(height) - 44;
-let talkField = newFieldAt(win, 24, talkY, floor(width) - 24 - 12 - 90 - 12 - 170 - 24, 28, "");
-let sendButton = newButtonAt(win, floor(width) - 24 - 170 - 12 - 90, talkY, 90, 28, "Send");
+let talkField = newFieldAt(win, 24, talkY, floor(width) - 24 - 12 - 90 - 12 - 170 - 12 - 150 - 24, 28, "");
+let sendButton = newButtonAt(win, floor(width) - 24 - 150 - 12 - 170 - 12 - 90, talkY, 90, 28, "Send");
 // His mood comes from his energy (game/game). For testing, the Mood
 // button can hold it: Auto (his energy), then Rested, then Tired.
 const moodAuto = -1;
@@ -98,11 +100,21 @@ function moodLabel(): string {
     }
     return `Auto: ${moodName(moodNow())} ${floor(play.energy)}`;
 }
-let moodButton = newButtonAt(win, floor(width) - 24 - 170, talkY, 170, 28, "Auto");
+let moodButton = newButtonAt(win, floor(width) - 24 - 150 - 12 - 170, talkY, 170, 28, "Auto");
 let moodShown = "";
+// Brain Test (talk/think): off, the written replies as always; on, "How
+// are you feeling?" goes to the trained model, the written reply standing
+// in. The worker is read from the frame, never waited for.
+let brainOn = false;
+let brainButton = newButtonAt(win, floor(width) - 24 - 150, talkY, 150, 28, "Brain Test: Off");
+let thought = thinkNone();
+let drains: int[] = [];                 // stopped workers, read till they end
+let brainNote = "";                     // on the screen: where his reply came from
+let brainPolled = 0.0;
 setShown(talkField, false);
 setShown(sendButton, false);
 setShown(moodButton, false);
+setShown(brainButton, false);
 // A song he's showing, in a panel, till the next thing's sent or Escape.
 let songTitle = "";
 let songLines: string[] = [];
@@ -151,6 +163,10 @@ function scene(c: Canvas, w: float, h: float): error {
         if (songTitle != "") {
             drawSongPanel(c, songTitle, songLines);
         }
+        if (brainOn) {
+            let note = brainNote != "" ? brainNote : "Brain Test on: ask \"How are you feeling?\"";
+            let w = text(c, 24, talkY - 10, note, "Ada.64", 13, 0xFF4DF3FF);
+        }
     }
     if (musicSaid != "") {
         let m = text(c, 12, height - 12, musicSaid, "Ada.64", 12, 0x99FF5470);
@@ -183,6 +199,20 @@ function toGame() {
     setShown(talkField, true);
     setShown(sendButton, true);
     setShown(moodButton, true);
+    setShown(brainButton, true);
+}
+
+// A question to the model still waiting, replaced: its worker stopped
+// and read till it ends, and nothing of it said.
+function dropThought() {
+    if (!thought.finished) {
+        play = keepQuiet(play, 0);
+    }
+    thought = thinkCancel(thought);
+    if (thought.drain >= 0) {
+        drains = [...drains, thought.drain];
+        thought.drain = -1;
+    }
 }
 
 // What the player typed, sent: his reply in his bubble, or a song's
@@ -193,7 +223,21 @@ function send() {
         return;
     }
     setText(talkField, "");
+    dropThought();
     let r = reply(words, moodNow());
+    if (brainOn && asksFeeling(words)) {
+        // Asked of the model; the written reply kept to stand in.
+        songTitle = "";
+        thought = thinkAsk(words, moodNow(), r.words, now, brainModel, brainTokenizer, brainWait);
+        brainNote = thoughtNote(thought);
+        if (thought.finished) {
+            play = speak(play, thought.words);
+        } else {
+            play = keepQuiet(play, brainWait + 1);  // none of his own lines while it thinks
+        }
+        return;
+    }
+    brainNote = "";
     if (r.song.length > 0) {
         songTitle = r.songTitle;
         songLines = r.song;
@@ -213,6 +257,13 @@ onClick(sendButton, () => {
     send();
     return none;
 });
+onClick(brainButton, () => {
+    brainOn = !brainOn;
+    setText(brainButton, brainOn ? "Brain Test: On" : "Brain Test: Off");
+    dropThought();
+    brainNote = "";
+    return none;
+});
 onClick(moodButton, () => {
     moodHeld = moodHeld == moodAuto ? rested : (moodHeld == rested ? tired : moodAuto);
     return none;
@@ -229,6 +280,24 @@ onFrame(win, (time) => {
         }
     } else if (showing == showGame) {
         play = gameStep(play, now);
+        // The model's workers, read every 50 ms: never a wait.
+        if (now - brainPolled >= 0.05) {
+            brainPolled = now;
+            if (drains.length > 0) {
+                drains = drainPoll(drains);
+            }
+            if (!thought.finished) {
+                thought = thinkPoll(thought, now);
+                if (thought.drain >= 0) {
+                    drains = [...drains, thought.drain];
+                    thought.drain = -1;
+                }
+                if (thought.finished) {
+                    play = speak(keepQuiet(play, 0), thought.words);
+                    brainNote = thoughtNote(thought);
+                }
+            }
+        }
         // The Mood button's words, when they change.
         let label = moodLabel();
         if (label != moodShown) {
@@ -267,3 +336,5 @@ if (still < 0) {
 }
 
 run();
+// Closed with a worker still running: stopped.
+dropThought();

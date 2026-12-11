@@ -1,0 +1,118 @@
+// Brain Test: his reply to "How are you feeling?" asked of the trained
+// model (the brain worker, tinker/lib/Brain.tnkl), with the player's own
+// words and his mood, in the conversation format it was trained on:
+//     [Mood: Happy] [Situation: User asks how he is] [User: ...] -> "
+// The written reply stands in whenever the model fails, takes too long
+// or says nothing. A reply from the model is only words: it never
+// changes how he feels or starts anything. Off, the game is as it was.
+//
+// The model and tokenizer are a pair from one training run, kept out of
+// git (non-commercial): copied to these places on the GS/OS disk.
+import { brainAsk, brainRead, brainDone, brainEndCode, brainCancel } from "Brain";
+import { rested, tired } from "talk/talk";
+
+export const brainModel = "Home/Documents/Tinker/Brain/Model";
+export const brainTokenizer = "Home/Documents/Tinker/Brain/Tokenizer";
+// A situation the model was trained on, for both moods.
+export const brainSituation = "User asks how he is";
+// Seconds before the written reply stands in.
+export const brainWait = 20.0;
+
+// His mood as the model knows it: it was trained on Happy and Tired, not
+// Rested.
+export function brainMood(mood: int): string {
+    return mood == tired ? "Tired" : "Happy";
+}
+
+// One question to the model.
+export type Thought = {
+    task: int;                      // the worker, or -1
+    heard: string;                  // what it's said so far
+    started: float;                 // seconds, the caller's clock
+    wait: float;                    // seconds before it's given up
+    fallback: string;               // the written reply
+    mood: int;
+    finished: bool;
+    words: string;                  // what he says, once finished
+    fromModel: bool;
+    why: string;                    // why the written reply, if it was
+    drain: int;                     // a worker stopped, to read till it ends (-1: none)
+};
+
+export function thinkNone(): Thought {
+    return { task: -1, heard: "", started: 0, wait: brainWait, fallback: "", mood: rested, finished: true,
+             words: "", fromModel: false, why: "", drain: -1 };
+}
+
+// The worker started on the player's words. If it can't start, the
+// written reply at once.
+export function thinkAsk(user: string, mood: int, fallback: string, now: float, model: string, tokenizer: string,
+                         wait: float): Thought {
+    let th = { ...thinkNone(), started: now, wait: wait, fallback: fallback, mood: mood, finished: false };
+    let task, err = brainAsk(model, tokenizer, brainMood(mood), brainSituation, user);
+    if (err != none) {
+        return { ...th, finished: true, words: fallback, why: `the worker didn't start: ${string(err)}` };
+    }
+    return { ...th, task: task };
+}
+
+// A moment on: what the worker's said, and whether it's done. Too long,
+// and it's stopped (left in drain for the caller) and the written reply
+// stands in.
+export function thinkPoll(th: Thought, now: float): Thought {
+    if (th.finished || th.task < 0) {
+        return th;
+    }
+    // Read before asking whether it has ended: reading notices its end.
+    let t = { ...th, heard: th.heard + brainRead(th.task) };
+    if (brainDone(t.task)) {
+        let code = brainEndCode(t.task);
+        let said = t.heard.trim();
+        t.task = -1;
+        t.finished = true;
+        if (code == 0 && said != "") {
+            return { ...t, words: said, fromModel: true };
+        }
+        let why = code != 0 ? `the worker failed (code ${code})` : "the model said nothing";
+        return { ...t, words: t.fallback, why: why };
+    }
+    if (now - t.started > t.wait) {
+        let e = brainCancel(t.task);
+        return { ...t, drain: t.task, task: -1, finished: true, words: t.fallback, why: "the model took too long" };
+    }
+    return t;
+}
+
+// Replaced by another request: its worker stopped (left in drain) and
+// nothing of it ever said.
+export function thinkCancel(th: Thought): Thought {
+    if (th.finished || th.task < 0) {
+        return th;
+    }
+    let e = brainCancel(th.task);
+    return { ...th, drain: th.task, task: -1, finished: true, words: "", fromModel: false, why: "replaced" };
+}
+
+// Stopped workers read till each has ended, so it lets go: those still
+// running.
+export function drainPoll(drains: int[]): int[] {
+    let left: int[] = [];
+    for (let t of drains) {
+        let thrown = brainRead(t);
+        if (!brainDone(t)) {
+            left = [...left, t];
+        }
+    }
+    return left;
+}
+
+// The line on the screen: where his reply came from.
+export function thoughtNote(th: Thought): string {
+    if (!th.finished) {
+        return `Brain Test: asking the model (mood ${brainMood(th.mood)})...`;
+    }
+    if (th.fromModel) {
+        return `Reply from: the model (mood ${brainMood(th.mood)})`;
+    }
+    return `Reply from: written fallback (${th.why})`;
+}

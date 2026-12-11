@@ -66,6 +66,7 @@ export type Play = {
     sayLong: float;                 // how long his voice takes, seconds
     energy: float;                  // 0 to energyFull: awake wears it down, bed brings it back
     resting: bool;                  // he chose to rest: in bed till his energy's full
+    quietUntil: float;              // no lines of his own before then (keepQuiet)
 };
 
 export function newGame(win: Window): Game, error {
@@ -89,7 +90,7 @@ const restsPerSecond = 10.0;
 // The game starting at the window's time `now`.
 export function gameStart(at: float): Play {
     return { t: 0, started: at, lastFrame: 0, x: 752 * k, target: 2, walking: false, walkedFor: 0, restUntil: 2,
-             saying: "", sayLines: [], sayFrom: 0, sayLong: 0, energy: energyFull, resting: false };
+             saying: "", sayLines: [], sayFrom: 0, sayLong: 0, energy: energyFull, resting: false, quietUntil: 0 };
 }
 
 // ---- His energy ----
@@ -144,8 +145,26 @@ const bubblePad = 14.0;
 const cursor = "\u{F814}";         // GS/OS's cursor, for measuring lines with it at the end
 const stayFor = 2.5;                // seconds the words stay once typed
 
+const quietAfter = 3.0;             // seconds after a line before one of his own
+
+// Whether he's speaking, has just spoken, or is keeping quiet (keepQuiet):
+// no lines of his own then.
+export function talking(p: Play): bool {
+    if (p.t < p.quietUntil) {
+        return true;
+    }
+    return p.saying != "" && p.t - p.sayFrom < p.sayLong + stayFor + quietAfter;
+}
+
+// No lines of his own for the next `seconds` (0: from now on he may),
+// while an answer's on its way (Brain Test).
+export function keepQuiet(p: Play, seconds: float): Play {
+    return { ...p, quietUntil: p.t + seconds };
+}
+
 // He says words: VoxBox speaks them, and the bubble types them in the
-// same time. With no sound, the bubble types at a talking pace.
+// same time. With no sound, the bubble types at a talking pace. A new
+// line takes over from one he's saying (Music Shop: one line at a time).
 export function speak(p: Play, words: string): Play {
     let ms, err = say(words, { ...plainVoice(), robot: 0.6 });
     // The words, wrapped into lines no wider than bubbleWide.
@@ -289,8 +308,10 @@ export function gameStep(p: Play, at: float): Play {
             if (q.resting) {
                 return q;           // in bed by choice: nothing said over his choice
             }
+            // His own line, only into a quiet moment: never over himself
+            // or an answer to the player.
             let words = spots[q.target].line;
-            if (words != "" && random() < 0.7) {
+            if (words != "" && !talking(q) && random() < 0.7) {
                 return speak(q, words);
             }
         }
@@ -333,6 +354,37 @@ export function goWander(p: Play): Play {
     let q = { ...p, resting: false, walking: true, walkedFor: 0.0 };
     q.target = choices[floor(random() * choices.length)];
     return q;
+}
+
+// A check, for open "Little Code Person" check: his own lines never go
+// over his speaking, a line each, PASS or FAIL.
+export function checkQuiet(): string[] {
+    let out: string[] = [];
+    // Answering, then arriving at a spot with a line, many times over:
+    // the answer is never replaced.
+    let replaced = 0;
+    let arrived = 0;
+    for (let n = 0; n < 40; n++) {
+        let p = gameStart(0);
+        p.target = 4;                   // walking to the power cell ("Mmm. Fresh volts.")
+        p.walking = true;
+        p.x = spots[3].x;
+        p = speak(p, "I could do with a nap.");
+        let at = 0.0;
+        while (at < 6 && p.walking) {
+            at += 0.1;
+            p = gameStep(p, at);
+        }
+        replaced += p.saying != "I could do with a nap." ? 1 : 0;
+        arrived += p.walking ? 0 : 1;
+    }
+    out = [...out, `${replaced == 0 && arrived == 40 ? "PASS" : "FAIL"}  Quiet: arrived ${arrived} times in 40 while answering; answer replaced ${replaced} times`];
+    // Keeping quiet holds his lines back; 0 lets them go again.
+    let q = keepQuiet(gameStart(0), 20);
+    let held = talking(q);
+    q = keepQuiet(q, 0);
+    out = [...out, `${held && !talking(q) ? "PASS" : "FAIL"}  Quiet: keepQuiet holds his own lines, and lets them go`];
+    return out;
 }
 
 // A check, for open "Little Code Person" check: each action played out
