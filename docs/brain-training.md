@@ -34,6 +34,16 @@ Paul ran the focused experiment for 600 steps on the Mac GPU. Held-out reply los
 
 In 24 fixed samples using eight familiar label pairs, the 200-step checkpoint copied eight labelled training replies exactly; all eight had those same labels. The 400-step checkpoint copied 14, of which 11 had the same labels and three had different labels. This is a small sample: a different label does not prove an answer is wrong, and non-exact answers still need review. It does not establish that the model reliably chooses fitting replies.
 
+`tools/brain/label_test.py CHECKPOINT` measures how much situation labels affect the likelihood of each held-out reply. For each of 302 replies it compares the original label with one other known situation in the same mood, keeping the reply fixed. On the same pairs, the 20,000-step source preferred the original label for 202/302; the 200-step focused checkpoint for 210/302; and the 200,000-step checkpoint for 208/302. These are teacher-forced likelihood comparisons, not generated answers or a measure of meaning. Some replies can fit both situations, so an alternative is not necessarily wrong. `--output` saves the detailed comparisons inside `work/brain/` without replacing an existing report.
+
+The next proposed experiment starts from the same 20,000-step source and uses `--balanced`: choose a mood/situation pair uniformly, then choose one of its examples. The earlier focused run chose examples uniformly, so pairs with more lines appeared more often. This changes the sampling, not the model or the data. Rare pairs will be repeated more, which may increase memorisation. It is a hypothesis to test, not a known improvement.
+
+```sh
+python3 tools/brain/focus.py work/brain/runs-noncommercial/20261211-023627-49464/checkpoint-020000.pt --balanced --start
+```
+
+No balanced run has been started. Compare its held-out reply loss, `label_test.py`, general-language scores and sampled replies with the previous focused run. The same-split label diagnostic does not test unfamiliar label pairs.
+
 `python3 tools/brain/test_focus.py` checks the response and padding masks without training. The 302 held-out replies were also checked for exact full-line matches against the current base training text; none were found. Similar phrases or passages in books were not ruled out.
 
 ## Check before starting

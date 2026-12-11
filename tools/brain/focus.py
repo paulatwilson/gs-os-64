@@ -70,6 +70,19 @@ def batch(rows, context, device):
     return torch.from_numpy(x).to(device), torch.from_numpy(y).to(device)
 
 
+def situation_groups(rows):
+    groups = {}
+    for index, row in enumerate(rows):
+        groups.setdefault(row[3], []).append(index)
+    return [groups[key] for key in sorted(groups)]
+
+
+def balanced_indices(groups, count, rng):
+    # Choose a label pair uniformly, then an example within that pair.
+    picks = rng.integers(0, len(groups), size=count)
+    return [group[int(rng.integers(0, len(group)))] for group in (groups[i] for i in picks)]
+
+
 def reply_loss(model, rows, context, batch_size, device):
     model.eval(); total = count = 0
     with torch.no_grad():
@@ -86,6 +99,7 @@ def main():
     p.add_argument('checkpoint', type=Path, help='source checkpoint.pt or numbered checkpoint')
     p.add_argument('--start', action='store_true', help='run training; otherwise print the plan')
     p.add_argument('--measure', action='store_true', help='measure all held-out replies without training')
+    p.add_argument('--balanced', action='store_true', help='sample mood/situation pairs evenly rather than individual examples')
     p.add_argument('--steps', type=int, default=600)
     p.add_argument('--batch', type=int, default=8)
     p.add_argument('--learning-rate', type=float, default=0.00003)
@@ -123,6 +137,7 @@ def main():
     print('Source:', args.checkpoint)
     print('Examples:', len(sets['train']), 'training,', len(sets['val']), 'held out;', unseen_labels, 'held-out examples with unseen labels')
     print('Training scores replies only; full prompts are supplied. Books are not sampled during this experiment.')
+    print('Sampling:', 'uniform mood/situation pairs' if args.balanced else 'uniform examples')
     print(f'Steps: {args.steps}; batch: {args.batch}; learning rate: {args.learning_rate}; validation and checkpoints every {args.checkpoint_every} steps')
     print('Source terms:', parent['notice'])
     if not args.start and not args.measure:
@@ -137,6 +152,7 @@ def main():
         print(f'Full held-out reply loss: {score:.4f} (lower is better). No training started.')
         return
     rng = np.random.default_rng(args.seed)
+    groups = situation_groups(sets['train']) if args.balanced else None
     device = 'mps' if torch.backends.mps.is_available() else 'cpu'
     model.to(device)
     optimiser = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.01)
@@ -167,7 +183,7 @@ def main():
     check(0)
     for step in range(1, args.steps + 1):
         model.train()
-        indices = rng.integers(0, len(sets['train']), size=args.batch)
+        indices = balanced_indices(groups, args.batch, rng) if groups is not None else rng.integers(0, len(sets['train']), size=args.batch)
         x, y = batch([sets['train'][i] for i in indices], context, device)
         optimiser.zero_grad(set_to_none=True); model(x, y); loss = model.last_loss
         loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); optimiser.step()
