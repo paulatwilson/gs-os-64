@@ -520,9 +520,9 @@ void tb_keep_place_as(tb_window *w, const char *key)
     tbg_keep(w, w->keep);
 }
 
-bool tb_show_program_in(tb_window *w, int task, int x, int y, int width, int height)
+bool tb_show_program_in(tb_window *w, int task, int x, int y, int width, int height, bool design)
 {
-    return tbx_graphics && tbg_host(w, task, x, y, width, height);
+    return tbx_graphics && tbg_host(w, task, x, y, width, height, design);
 }
 
 void tb_set_full_screen(tb_window *w, bool on)

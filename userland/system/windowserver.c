@@ -668,6 +668,7 @@ static struct hosting {
     int  host;                           /* the host window's index */
     int  task;                           /* the guest program */
     i32  x, y, w, h;                     /* the pane, in points from the host's inside */
+    bool design;                         /* the guest is told it's in Design */
 } hostings[HOSTINGS];
 
 static void set_size(struct window *w, u32 nw, u32 nh);
@@ -765,7 +766,7 @@ static void host_window(int g, struct hosting *p)
     set_size(w, (u32)pts(p->w), (u32)pts(p->h));
     damage_window(w);
     guests_above_hosts(-1);
-    tell(w, WS_HOSTED, 1, 0, 0, NULL, 0);
+    tell(w, WS_HOSTED, p->design ? 2 : 1, 0, 0, NULL, 0);
 }
 
 /* It gets its frame back, kept on the screen. */
@@ -834,7 +835,7 @@ static void host_message(int from_task, const struct ws_host *m)
         if (!p)
             return;
     }
-    *p = (struct hosting){ true, host, m->guest_task, m->x, m->y, m->w, m->h };
+    *p = (struct hosting){ true, host, m->guest_task, m->x, m->y, m->w, m->h, m->design != 0 };
     if (g >= 0 && windows[g].task == m->guest_task) {
         host_window(g, p);                /* moved or resized pane */
         return;

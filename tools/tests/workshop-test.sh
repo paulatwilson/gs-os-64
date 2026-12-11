@@ -10,10 +10,17 @@
 # Step 2: once running, Counter shows inside the Workshop's Live pane.
 # Click + More: the count goes up, the Inspector says "more · Button",
 # and the code jumps to its line.
+# Step 3: the Design tab. Drag + More: it moves, and its line's numbers
+# change. Drag its corner square: it resizes. Double-click Button in the
+# Controls list: a button1 line is added and the app runs again.
 set -e
 cd "$(dirname "$0")/../.."
 make all
 make all
 build/tools/mkvol add hard-disk.img tools/tests/workshop/Counter.tnkr Users/paul/Counter TNKR
 build/tools/mkvol add hard-disk.img tools/tests/workshop/Counting.tnkl Users/paul/Counting TNKL
+# Added by mkvol they're the system's: Paul may change them too, so the
+# Workshop can save them (Design rewrites the code).
+build/tools/mkvol access hard-disk.img Users/paul/Counter "CRUD- CRUD- CRUD-"
+build/tools/mkvol access hard-disk.img Users/paul/Counting "CRUD- CRUD- CRUD-"
 make -o hard-disk.img run

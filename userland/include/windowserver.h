@@ -143,6 +143,7 @@ struct ws_host {
     u32  window;                       /* the host's own window */
     i32  guest_task;
     i32  x, y, w, h;                   /* points */
+    u32  design;                       /* 1: Design, the program frozen; WS_HOSTED's code 2 */
 };
 
 /* Log Out, Restart or Shut Down, asked by any program of the desktop's
@@ -613,8 +614,9 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
                                           (code 1): for controls that light up under it */
 #define WS_LOOK_CHANGED 23             /* Appearance's settings were saved: read the controls theme
                                           again and redraw (theme-format-spec.md) */
-#define WS_HOSTED      26              /* it's shown inside its starter's window (code 1) or let go
-                                          (code 0): ws_host. The Toolbox then reports picks */
+#define WS_HOSTED      26              /* it's shown inside its starter's window (code 1; 2 in
+                                          Design) or let go (code 0): ws_host. The Toolbox then
+                                          reports picks, and in Design moves controls itself */
 #define WS_FULL_SCREEN 21              /* it went full-screen (code 1) or back (code 0) */
 #define WS_SYSTEM_KEY  20              /* to the window under the pointer: the system key (or
                                           Ctrl-Alt) is held (code 1), or no longer, or the pointer
@@ -690,7 +692,7 @@ int  gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r);
  * Resizing). */
 int  gs_window_tuck(struct gs_window *w);
 /* Shows task `guest`'s window inside w, at (x, y) sized w x h points (ws_host). */
-int  gs_window_host(struct gs_window *w, int guest, i32 x, i32 y, i32 width, i32 height);
+int  gs_window_host(struct gs_window *w, int guest, i32 x, i32 y, i32 width, i32 height, bool design);
 int  gs_window_full_screen(struct gs_window *w, bool on);   /* see ws_full_screen */
 /* After a WS_RESIZED: two new pictures, `width` by `height` dots, given
  * to the window server; the old pair is let go. Both new ones are free to

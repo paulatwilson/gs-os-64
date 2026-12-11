@@ -111,6 +111,10 @@ The Workshop needs these before it can be written in Tinker:
      - Inspector: the name, kind, place, size, and what's in the brackets. "Go to line" jumps there.
      - Not yet: the Flow and Design tabs, editing in the Inspector, and the events list.
 3. **Controls and Design.** Dragging controls on, moving and resizing them, the code changing to match.
+   - **Built (11 Dec 2026), not yet tried in QEMU.**
+     - Design tab: `ws_host.design` (WS_HOSTED code 2). The app's own Toolbox freezes it: presses no longer reach the program. Dragging a control moves it; its corner square resizes it, on a 2-point grid. Let go, it reports `workshop-moved` with the new box, and the Workshop rewrites the four numbers in that line (only if they're plain numbers).
+     - Controls palette: a list on the left. Double-clicking a kind adds `let button1 = newButtonAt(win, 20, 20, ...)` before `run();`, adds the call to the Toolbox import, and runs the app again.
+     - Not yet: dragging from the palette onto the app (double-click only), and keys still reach the app in Design.
 4. **Flow.**
 5. **Debugging.** Stop points, pausing, stepping, values and the call stack.
 

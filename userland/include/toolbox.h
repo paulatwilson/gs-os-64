@@ -522,7 +522,10 @@ void tb_set_size_limits_at(tb_window *w, int min_width, int min_height,
  * program w's own program started with gs_spawn_kept (Tinker Workshop's
  * Live pane; windowserver.h, ws_host). Call again when the place
  * changes; a width of 0 lets it go. False if w isn't open yet. */
-bool tb_show_program_in(tb_window *w, int task, int x, int y, int width, int height);
+bool tb_show_program_in(tb_window *w, int task, int x, int y, int width, int height, bool design);
+/* design: the program is frozen; dragging a control moves it, its
+ * corner resizes it, and each change is reported to the starter as a
+ * line of output (Tab "workshop-moved" Tab, number, x, y, width, height). */
 
 /* ---- Desktop-only calls in text ----
  * tb_set_painter, tb_set_size_limits, tb_set_full_screen,

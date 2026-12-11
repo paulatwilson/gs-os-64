@@ -27,6 +27,7 @@ def main():
     parser.add_argument('--start', action='store_true', help='actually begin training')
     parser.add_argument('--noncommercial', action='store_true', help='mix in the separate non-commercial books')
     parser.add_argument('--npc', action='store_true', help='mix in labelled character lines and, with --noncommercial, empathetic dialogue')
+    parser.add_argument('--size', choices=('small', 'medium'), default='small', help='model size (default: small)')
     parser.add_argument('--steps', type=int, default=1000)
     parser.add_argument('--batch', type=int, default=4)
     parser.add_argument('--context', type=int, default=128)
@@ -43,7 +44,8 @@ def main():
         from export import model_export
     except ImportError as exc:
         raise SystemExit(f'Missing training dependency: {exc}. See docs/brain-training.md.')
-    config = ModelArgs(dim=192, n_layers=4, n_heads=6, n_kv_heads=6, vocab_size=4000,
+    dim, layers, heads = (192, 4, 6) if args.size == 'small' else (384, 6, 6)
+    config = ModelArgs(dim=dim, n_layers=layers, n_heads=heads, n_kv_heads=heads, vocab_size=4000,
                        multiple_of=64, max_seq_len=args.context, dropout=0.0)
     torch.manual_seed(args.seed)
     model = Transformer(config)

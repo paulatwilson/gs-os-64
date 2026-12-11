@@ -242,9 +242,9 @@ int gs_window_tuck(struct gs_window *w)
     return post_window(WINDOWSERVER_TUCK, w, NULL);
 }
 
-int gs_window_host(struct gs_window *w, int guest, i32 x, i32 y, i32 width, i32 height)
+int gs_window_host(struct gs_window *w, int guest, i32 x, i32 y, i32 width, i32 height, bool design)
 {
-    struct ws_host m = { WINDOWSERVER_HOST, w->number, guest, x, y, width, height };
+    struct ws_host m = { WINDOWSERVER_HOST, w->number, guest, x, y, width, height, design ? 1u : 0u };
     return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
 }
 

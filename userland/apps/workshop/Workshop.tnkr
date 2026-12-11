@@ -1,5 +1,5 @@
-// Tinker Workshop, steps 1 and 2: Code and Run, Live and Inspector
-// (docs/workshop-spec.md).
+// Tinker Workshop, steps 1 to 3: Code and Run, Live and Inspector,
+// Controls and Design (docs/workshop-spec.md).
 //
 // One window: the toolbar (Run, Stop, and where you are), the project's
 // files in tabs, the code with Tinker colouring and line numbers, and the
@@ -7,6 +7,9 @@
 // Clicking a problem jumps to its line. On the right, the app running
 // live, inside the Workshop (showProgramIn), and the Inspector under it:
 // clicking a control in the app picks it and jumps to the line that made it.
+// The Design tab freezes the app: dragging a control moves it, its corner
+// resizes it, and the numbers in its line change to match. The Controls
+// palette on the left adds a control's line to the program.
 //
 // A project is a Tinker program (TNKR) and the Tinkle files (TNKL) it
 // imports from its own folder. There's no hidden form file: the code is
@@ -199,19 +202,47 @@ let runButton = newButtonAt(win, 10, 8, 84, 28, "▶ Run");
 let stopButton = newButtonAt(win, 100, 8, 84, 28, "■ Stop");
 let status = newLabelAt(win, 200, 8, width - 210, 28, "");
 
+// The Controls palette, on the left: double-click one to add it.
+let paletteWidth = 130;
+type Kind = {
+    title: string;
+    call: string;
+    args: string;              // after the window and the box
+    w: int;
+    h: int;
+};
+let kinds: Kind[] = [
+    { title: "Label", call: "newLabelAt", args: "\"Label\"", w: 120, h: 24 },
+    { title: "Button", call: "newButtonAt", args: "\"Button\"", w: 100, h: 28 },
+    { title: "Tick box", call: "newCheckAt", args: "\"Tick box\"", w: 140, h: 24 },
+    { title: "Radio set", call: "newRadioAt", args: "[\"One\", \"Two\"], true", w: 160, h: 52 },
+    { title: "Text field", call: "newFieldAt", args: "\"\"", w: 160, h: 26 },
+    { title: "Text area", call: "newTextAreaAt", args: "", w: 240, h: 120 },
+    { title: "Drop-down", call: "newDropdownAt", args: "[\"One\", \"Two\"]", w: 160, h: 26 },
+    { title: "List", call: "newListAt", args: "[], []", w: 200, h: 120 },
+    { title: "Tabs", call: "newTabsAt", args: "[\"One\", \"Two\"]", w: 240, h: 28 },
+    { title: "Bar", call: "newBarAt", args: "", w: 200, h: 16 }
+];
+let paletteTitle = newLabelAt(win, 10, 44, paletteWidth, 28, "Controls");
+let palette = newListAt(win, 10, 76, paletteWidth, height - 86, [], []);
+setRows(palette, kinds.map((k) => { return [k.title]; }));
+
+function codeX(): int {
+    return 10 + paletteWidth + 10;
+}
 function codeWidth(): int {
-    return width - liveWidth - 30;
+    return width - liveWidth - paletteWidth - 40;
 }
 
-let tabs = newTabsAt(win, 10, 44, codeWidth(), 28, opened == "" ? tabNames() : ["No file"]);
-let code = newTextAreaAt(win, 10, 76, codeWidth(), height - 76 - 176);
+let tabs = newTabsAt(win, codeX(), 44, codeWidth(), 28, opened == "" ? tabNames() : ["No file"]);
+let code = newTextAreaAt(win, codeX(), 76, codeWidth(), height - 76 - 176);
 setLineNumbers(code, true);
 setTabSpaces(code, true);
 setAutoIndent(code, true);
 setCodeColours(code, true);
 
-let consoleTitle = newLabelAt(win, 10, height - 168, codeWidth(), 20, "Console");
-let output = newListAt(win, 10, height - 146, codeWidth(), 136, [], []);
+let consoleTitle = newLabelAt(win, codeX(), height - 168, codeWidth(), 20, "Console");
+let output = newListAt(win, codeX(), height - 146, codeWidth(), 136, [], []);
 
 // The Live pane: the app's window is shown here once it's running.
 function liveX(): int {
@@ -220,8 +251,9 @@ function liveX(): int {
 function liveHeight(): int {
     return height - 76 - inspectorHeight - 10;
 }
-let liveTitle = newLabelAt(win, liveX(), 44, liveWidth, 28, "Live");
-let liveNote = newLabelAt(win, liveX() + 10, 76 + 10, liveWidth - 20, 24, "Run the program to see it here.");
+let liveTabs = newTabsAt(win, liveX(), 44, liveWidth, 28, ["Live", "Design"]);
+let designing = false;         // the Design tab: the app frozen, controls dragged
+let liveNote = newLabelAt(win, liveX() + 10, 76 + 10, liveWidth - 20, 24, "Press Run, or choose Design, to see it here.");
 
 // The Inspector, under it: the picked control.
 function inspectorY(): int {
@@ -248,11 +280,12 @@ function layOut(w: int, h: int): error {
     width = w;
     height = h;
     moveAt(status, 200, 8, w - 210, 28);
-    moveAt(tabs, 10, 44, codeWidth(), 28);
-    moveAt(code, 10, 76, codeWidth(), h - 76 - 176);
-    moveAt(consoleTitle, 10, h - 168, codeWidth(), 20);
-    moveAt(output, 10, h - 146, codeWidth(), 136);
-    moveAt(liveTitle, liveX(), 44, liveWidth, 28);
+    moveAt(palette, 10, 76, paletteWidth, h - 86);
+    moveAt(tabs, codeX(), 44, codeWidth(), 28);
+    moveAt(code, codeX(), 76, codeWidth(), h - 76 - 176);
+    moveAt(consoleTitle, codeX(), h - 168, codeWidth(), 20);
+    moveAt(output, codeX(), h - 146, codeWidth(), 136);
+    moveAt(liveTabs, liveX(), 44, liveWidth, 28);
     moveAt(liveNote, liveX() + 10, 76 + 10, liveWidth - 20, 24);
     moveAt(inspectorTitle, liveX(), inspectorY(), liveWidth - 110, 24);
     moveAt(lineButton, w - 110, inspectorY(), 100, 24);
@@ -266,7 +299,7 @@ function layOut(w: int, h: int): error {
 // The running app's window, in the Live pane.
 function showLive() {
     if (running != 0) {
-        showProgramIn(win, running, liveX(), 76, liveWidth, liveHeight());
+        showProgramIn(win, running, liveX(), 76, liveWidth, liveHeight(), designing);
     }
 }
 
@@ -344,6 +377,10 @@ function took(line: string) {
         picked(line.split("\t"));
         return;
     }
+    if (running != 0 && line.startsWith("\tworkshop-moved\t")) {
+        moved(line.split("\t"));
+        return;
+    }
     if (building != 0 && line.startsWith("problem\t")) {
         let parts = line.split("\t");
         if (parts.length >= 5) {
@@ -391,6 +428,159 @@ function picked(parts: string[]) {
     toLine(m.line);
 }
 
+// ---- Design: the code follows the controls ----
+
+// A line's call with its box changed: `newButtonAt(win, 20, 100, 140, 32,
+// ...)` gets the new numbers, if the four after the window are plain
+// numbers. "" if they aren't.
+function withBox(line: string, x: int, y: int, w: int, h: int): string {
+    let open = line.indexOf("At(");
+    if (open < 0) {
+        return "";
+    }
+    let head = line.slice(0, open + 3);
+    let parts = line.slice(open + 3, line.length).split(",");
+    if (parts.length < 5) {
+        return "";
+    }
+    for (let i = 1; i <= 4; i++) {
+        let n, bad = int(parts[i].trim());
+        if (bad != none) {
+            return "";
+        }
+    }
+    let rest = parts.slice(5, parts.length);
+    let box = `${parts[0]}, ${x}, ${y}, ${w}, ${h}`;
+    return rest.length > 0 ? `${head}${box},${rest.join(",")}` : `${head}${box}`;
+}
+
+// The program's text changed by the Workshop: kept, and shown if it's
+// the file in the code pane.
+function changeProgram(text: string, line: int) {
+    keepCurrent();
+    files[0] = { ...files[0], text: text, changed: true };
+    if (current == 0) {
+        setText(code, text);
+        goToLine(code, line);
+    } else {
+        showFile(0);
+        goToLine(code, line);
+    }
+    showStatus();
+}
+
+// "\tworkshop-moved\t" then the control's number and its new box.
+function moved(parts: string[]) {
+    if (parts.length < 7) {
+        return;
+    }
+    let number, bad = int(parts[2]);
+    let x, b1 = int(parts[3]);
+    let y, b2 = int(parts[4]);
+    let w, b3 = int(parts[5]);
+    let h, b4 = int(parts[6]);
+    if (bad != none || b1 != none || b2 != none || b3 != none || b4 != none) {
+        return;
+    }
+    keepCurrent();
+    let made = controlsMade(files[0].text);
+    if (number < 1 || number > made.length) {
+        say("✗ The Workshop can't find the line that made that control.");
+        showConsole();
+        return;
+    }
+    let all = files[0].text.split("\n");
+    let at = made[number - 1].line - 1;
+    let changed = withBox(all[at], x, y, w, h);
+    if (changed == "") {
+        say(`✗ Line ${at + 1} works out its place, so the Workshop can't change it.`);
+        showConsole();
+        return;
+    }
+    all[at] = changed;
+    changeProgram(all.join("\n"), at + 1);
+    setText(pickedPlace, `Left, top: ${x}, ${y}`);
+    setText(pickedSize, `Size: ${w} by ${h}`);
+}
+
+// ---- The Controls palette ----
+
+// The window the program makes first: its `let` name.
+function windowName(text: string): string {
+    for (let line of text.split("\n")) {
+        if (line.indexOf("newWindow") >= 0) {
+            let name = letName(line);
+            if (name != "") {
+                return name;
+            }
+        }
+    }
+    return "";
+}
+
+// A name not used yet: button1, button2...
+function freshName(text: string, base: string): string {
+    let n = 1;
+    while (text.indexOf(`let ${base}${n} `) >= 0 || text.indexOf(`let ${base}${n}:`) >= 0) {
+        n += 1;
+    }
+    return `${base}${n}`;
+}
+
+// The call added to the Toolbox import, if it isn't there.
+function withImport(text: string, call: string): string {
+    if (text.indexOf(call) >= 0) {
+        return text;
+    }
+    let all = text.split("\n");
+    for (let i = 0; i < all.length; i++) {
+        let at = all[i].indexOf("} from \"Toolbox\"");
+        if (at >= 0) {
+            let before = all[i].slice(0, at).trimEnd();
+            let comma = before.endsWith(",") || before.endsWith("{") || before == "" ? "" : ",";
+            all[i] = `${before}${comma} ${call} ${all[i].slice(at, all[i].length)}`;
+            return all.join("\n");
+        }
+    }
+    return text;
+}
+
+// Double-clicked in the palette: its line added before run(), then the
+// app runs again to show it.
+function addControl(): error {
+    let k = getChoice(palette);
+    if (k < 0 || k >= kinds.length || files.length == 0) {
+        return none;
+    }
+    keepCurrent();
+    let kind = kinds[k];
+    let text = files[0].text;
+    let owner = windowName(text);
+    if (owner == "") {
+        say("✗ Make a window first (newWindowAt), then add controls to it.");
+        showConsole();
+        return none;
+    }
+    let base = kind.call.slice(3, kind.call.length - 2).toLowerCase();
+    let name = freshName(text, base);
+    let extra = kind.args == "" ? "" : `, ${kind.args}`;
+    let added = `let ${name} = ${kind.call}(${owner}, 20, 20, ${kind.w}, ${kind.h}${extra});`;
+    let all = withImport(text, kind.call).split("\n");
+    let at = all.length;
+    for (let i = 0; i < all.length; i++) {
+        if (all[i].trimStart().startsWith("run(")) {
+            at = i;
+        }
+    }
+    let lines2 = [...all.slice(0, at), added, "", ...all.slice(at, all.length)];
+    changeProgram(lines2.join("\n"), at + 1);
+    say(`Added ${name} on line ${at + 1}.`);
+    showConsole();
+    if (running != 0) {
+        return startRun();
+    }
+}
+
 // The program's own file, at a line.
 function toLine(line: int) {
     if (current != 0) {
@@ -422,10 +612,16 @@ function startRun(): error {
     if (building != 0 || running != 0) {
         stopRun();
     }
-    try saveAll();
     lines = [];
     problemCount = 0;
     pending = "";
+    let saveErr = saveAll();
+    if (saveErr != none) {
+        say(`✗ Can't save: ${string(saveErr)}`);
+        showConsole();
+        showStatus();
+        return none;
+    }
     say(`Building ${files[0].name}…`);
     let task, err = startProgram("tinker", ["-list", files[0].path]);
     if (err != none) {
@@ -446,7 +642,7 @@ function stopRun() {
         }
         building = 0;
         running = 0;
-        setText(liveNote, "Run the program to see it here.");
+        setText(liveNote, "Press Run, or choose Design, to see it here.");
         flush();
         showConsole();
         showStatus();
@@ -491,7 +687,7 @@ function look(): error {
             let ended = endCode(running);
             say(ended == 0 ? `${files[0].name} ended.` : `${files[0].name} ended (code ${ended}).`);
             running = 0;
-            setText(liveNote, "Run the program to see it here.");
+            setText(liveNote, "Press Run, or choose Design, to see it here.");
             showStatus();
         }
     }
@@ -554,6 +750,14 @@ onClick(stopItem, () => {
     stopRun();
 });
 onClick(saveItem, saveAll);
+onClick(palette, addControl);
+onChoose(liveTabs, (choice) => {
+    designing = choice == 1;
+    if (designing && running == 0 && building == 0 && files.length > 0) {
+        return startRun();           // Design shows the window, frozen: start it if needed
+    }
+    showLive();
+});
 onClick(lineButton, () => {
     if (pickedLine > 0) {
         toLine(pickedLine);

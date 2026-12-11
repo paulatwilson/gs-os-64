@@ -217,6 +217,7 @@ void tbc_free(tb_control *c)
     free(c->items);
     if (c->te)
         tbt_free(c->te);
+    tbe_design_forget(c);
     free(c);
 }
 

@@ -259,6 +259,7 @@ struct tb_control {
 struct tb_window {
     void (*paint)(struct ink_canvas *);
     bool hosted;                    /* shown in its starter's window (WS_HOSTED): clicks are reported */
+    bool design;                    /* and in Design: the program frozen, controls moved (event.c) */
     u64 frame;
     int part[4];                    /* tb_redraw_part: changed since the last paint (dots:
                                        x0, y0, x1, y1), empty if x1 <= x0 */
@@ -421,6 +422,10 @@ void tbc_pill_tick(void);
 u64  tbgd_blink_wait(void);
 void tbgd_blink_tick(void);
 bool tbgd_blink_hidden(void);
+/* Design (tb_show_program_in): the control picked, and its frame drawn. */
+tb_control *tbe_design_pick(void);
+void tbe_design_forget(tb_control *c);   /* it's going */
+void tbgd_design(tb_window *w);
 /* Where a control's pill is, in points (pill.c); false if it has none
  * now (nothing to scroll). `big` while glowing. */
 struct tbc_pill_place { float x, w, track_y, track, y, len; };
@@ -634,7 +639,7 @@ void tbg_tuck(tb_window *w);        /* the Window menu's Tuck Away: as its tuck 
 void tbg_bring_back(tb_window *w);  /* shown again by the program: out of the switcher too */
 void tbg_keep(tb_window *w, const char *key);
 void tbg_full_screen(tb_window *w, bool on);   /* its Full Screen */
-bool tbg_host(tb_window *w, int task, int x, int y, int width, int height);   /* tb_show_program_in */
+bool tbg_host(tb_window *w, int task, int x, int y, int width, int height, bool design);   /* tb_show_program_in */
 
 /* Graphics only (graphics.c). */
 bool tbg_start(void);

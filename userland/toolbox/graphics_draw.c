@@ -379,6 +379,22 @@ u64 tbgd_blink_wait(void)
     return blink_next > now ? blink_next - now : 0;
 }
 
+/* Design: a blue frame round the picked control, and a square at its
+ * corner to resize it by. */
+void tbgd_design(tb_window *w)
+{
+    tb_control *c = tbe_design_pick();
+    if (!w || !w->design || !c || c->window != w)
+        return;
+    ring((float)c->x - 2, (float)c->y - 2, (float)c->width + 4, (float)c->height + 4, 2, 1.5f, BLUE);
+    ink_path *p = ink_new_path();
+    if (p) {
+        ink_add_round_rect(p, (float)(c->x + c->width) - 3, (float)(c->y + c->height) - 3, 6, 6, 1);
+        ink_fill_path(cv, p, BLUE);
+    }
+    ink_dispose_path(p);
+}
+
 /* Is the cursor in its hidden half now? */
 bool tbgd_blink_hidden(void)
 {

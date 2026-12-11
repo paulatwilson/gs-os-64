@@ -368,6 +368,8 @@ static void paint(struct tbg_window *g, int width, int height, tb_window *w, boo
     u64 sum = content + (w ? w->frame : 0);
     if (front && tbgd_blink_hidden())
         sum ^= 0x9e3779b97f4a7c15ull;   /* the cursor's flash changes the picture too */
+    if (w && w->design && tbe_design_pick() && tbe_design_pick()->window == w)
+        sum += 0x100000001b3ull * (u64)tbe_design_pick()->made;   /* Design's picked frame */
     tbp = &tbp_graphics_drawing;
     /* The pictures fit the surface: after a resize, a new pair. */
     u32 need_w = (u32)tbx_real(width) * g->gw.scale, need_h = (u32)tbx_real(height) * g->gw.scale;
@@ -435,6 +437,7 @@ static void paint(struct tbg_window *g, int width, int height, tb_window *w, boo
     }
     tbgd_begin(&c, w && (w->flags & TBW_DESKTOP_LAYER));
     draw_calls(rows, cols, w);
+    tbgd_design(w);
     tbgd_end(front);
     painting[0] = painting[1] = 0;
     painting[2] = pw;
@@ -592,11 +595,11 @@ void tbg_full_screen(tb_window *w, bool on)
         w->full_want = on;               /* once it's open and its rules are sent */
 }
 
-bool tbg_host(tb_window *w, int task, int x, int y, int width, int height)
+bool tbg_host(tb_window *w, int task, int x, int y, int width, int height, bool design)
 {
     if (!w || !w->gfx || !w->gfx->open)
         return false;
-    return gs_window_host(&w->gfx->gw, task, x, y, width, height) == GS_OK;
+    return gs_window_host(&w->gfx->gw, task, x, y, width, height, design) == GS_OK;
 }
 
 static u32 context_number;          /* the right-click menu last sent */
@@ -1066,8 +1069,11 @@ static bool take_news(struct tbx_input *in)
         tbx_invalidate();               /* its text cursor goes */
         return false;
     case WS_HOSTED:
-        if (w)
-            w->hosted = e.code == 1;
+        if (w) {
+            w->hosted = e.code != 0;
+            w->design = e.code == 2;
+            tbx_invalidate();               /* the picked control's frame comes or goes */
+        }
         return false;
     case WS_FULL_SCREEN:
         if (w) {

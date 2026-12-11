@@ -261,6 +261,79 @@ int tbx_plain_key(int key)
     return letter - 'A' + 1;
 }
 
+/* ---- Design (tb_show_program_in): the program frozen, controls moved ---- */
+
+static tb_control *design_pick;
+static int design_how;                   /* 0: nothing held; 1: moving; 2: resizing */
+static int design_x, design_y;           /* where the press was */
+static int design_box[4];                /* the control's box then */
+
+tb_control *tbe_design_pick(void)
+{
+    if (design_pick && (!design_pick->window || !design_pick->window->design))
+        return NULL;
+    return design_pick;
+}
+
+void tbe_design_forget(tb_control *c)
+{
+    if (design_pick == c) {
+        design_pick = NULL;
+        design_how = 0;
+    }
+}
+
+static void design_report(tb_control *c)
+{
+    char line[96];
+    int n = snprintf(line, sizeof(line), "\tworkshop-moved\t%d\t%d\t%d\t%d\t%d\n",
+                     c->made, c->x, c->y, c->width, c->height);
+    gs_write(1, line, (u64)n);
+}
+
+/* A press in Design: the control under it is picked; held on its corner
+ * square it resizes, anywhere else on it it moves. */
+static void design_press(tb_window *w, int x, int y)
+{
+    tb_control *found = NULL;
+    for (tb_control *c = w->controls; c; c = c->next)
+        if (!c->hidden && x >= c->x - 4 && y >= c->y - 4 && x < c->x + c->width + 4 && y < c->y + c->height + 4)
+            found = c;
+    design_pick = found;
+    design_how = 0;
+    if (found) {
+        bool corner = x >= found->x + found->width - 6 && y >= found->y + found->height - 6;
+        design_how = corner ? 2 : 1;
+        design_x = x;
+        design_y = y;
+        design_box[0] = found->x;
+        design_box[1] = found->y;
+        design_box[2] = found->width;
+        design_box[3] = found->height;
+        char line[96];                   /* picked, as in Live: the Workshop shows it */
+        int n = snprintf(line, sizeof(line), "\tworkshop-pick\t%d\t%d\t%d\t%d\t%d\n",
+                         found->made, found->x, found->y, found->width, found->height);
+        gs_write(1, line, (u64)n);
+    }
+    tbx_invalidate();
+}
+
+/* Held: moved or resized, on whole points of 2 (a tidy grid). */
+static void design_drag(int x, int y)
+{
+    tb_control *c = design_pick;
+    if (!c || !design_how)
+        return;
+    int dx = (x - design_x) / 2 * 2, dy = (y - design_y) / 2 * 2;
+    if (design_how == 1) {
+        tb_move_at(c, design_box[0] + dx, design_box[1] + dy, design_box[2], design_box[3]);
+    } else {
+        int nw = design_box[2] + dx, nh = design_box[3] + dy;
+        tb_move_at(c, design_box[0], design_box[1], nw < 8 ? 8 : nw, nh < 8 ? 8 : nh);
+    }
+    tbx_invalidate();
+}
+
 /* Shown in Tinker Workshop's Live pane (WS_HOSTED): a click tells the
  * Workshop which control it was on, as a line of output only it reads
  * (GS_SPAWN_KEEP_OUTPUT): Tab "workshop-pick" Tab, then the control's
@@ -531,6 +604,19 @@ static bool next_event(tb_event *e, u64 timeout_ms)
                 return true;
             continue;
         }
+        /* Design: a control held is moved or resized; let go, it's reported. */
+        if ((in.kind == TBX_MOVED || in.kind == TBX_LET_GO) && design_how) {
+            if (in.kind == TBX_MOVED) {
+                design_drag(in.x, in.y);
+            } else {
+                if (design_pick && (design_pick->x != design_box[0] || design_pick->y != design_box[1] ||
+                                    design_pick->width != design_box[2] || design_pick->height != design_box[3]))
+                    design_report(design_pick);
+                design_how = 0;
+            }
+            needs_paint = true;
+            continue;
+        }
         /* A press held on a label's words: picking its text (pick.c). */
         if ((in.kind == TBX_MOVED || in.kind == TBX_LET_GO) && tbk_held()) {
             tbk_drag(in.x, in.y);
@@ -606,6 +692,11 @@ static bool next_event(tb_event *e, u64 timeout_ms)
         }
         if (in.kind == TBX_CLICK || in.kind == TBX_FOCUS_CLICK) {
             bool focus_only = in.kind == TBX_FOCUS_CLICK;
+            if (in.window && in.window->design) {
+                design_press(in.window, in.x, in.y);   /* frozen: the program isn't told */
+                needs_paint = true;
+                continue;
+            }
             tbw_press_at(in.x, in.y, in.mods);
             if (!focus_only && tbw_label_press(in.window, in.row, in.x, in.y, in.mods)) {
                 needs_paint = true;          /* picking a label's text */

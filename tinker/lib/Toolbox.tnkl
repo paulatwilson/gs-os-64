@@ -170,8 +170,12 @@ export function onResize(window: Window, handler: (width: int, height: int) => e
 // points, with no frame: clicks and keys there go to it. Only for a
 // program this one started with startProgram (Programs). Call it again
 // when the place changes; a width of 0 lets it go. False if the window
-// isn't open yet. Tinker Workshop's Live pane.
-export function showProgramIn(window: Window, program: int, x: int, y: int, width: int, height: int): bool;
+// isn't open yet. Tinker Workshop's Live pane. With design true the
+// program is frozen: dragging a control moves it, its corner square
+// resizes it, and each change comes back as a line of its output
+// (Tab "workshop-moved" Tab, then the control's number, x, y, width and
+// height, Tab between each).
+export function showProgramIn(window: Window, program: int, x: int, y: int, width: int, height: int, design: bool): bool;
 
 // A window's own drawing, on the desktop: its handler is handed the
 // window's canvas and its size in points, and draws on it with Ink's
