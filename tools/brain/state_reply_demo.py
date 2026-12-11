@@ -84,7 +84,8 @@ def main():
     parser.add_argument('state', nargs='?', help='state ID supplied by the game')
     parser.add_argument('--seed', type=int, default=64)
     parser.add_argument('--say', action='store_true', help='look up a small set of player questions')
-    parser.add_argument('--storybook', type=Path, help='also answer typed story requests')
+    parser.add_argument('--storybook', type=Path, action='append',
+                        help='add a storybook for typed story requests; may be repeated')
     parser.add_argument('--songbook', type=Path, help='also answer typed requests for lyrics')
     parser.add_argument('--interactive', action='store_true', help='accept several player messages')
     args = parser.parse_args()
@@ -98,7 +99,8 @@ def main():
     rng = random.Random(args.seed)
     try:
         dialogue = json.loads(args.dialogue.read_text(encoding='utf-8'))
-        stories = read_stories(args.storybook) if args.storybook else None
+        stories = ([story for path in args.storybook for story in read_stories(path)]
+                   if args.storybook else None)
         songs = read_songs(args.songbook) if args.songbook else None
     except (OSError, ValueError) as error:
         parser.error(str(error))
