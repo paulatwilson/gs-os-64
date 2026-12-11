@@ -20,19 +20,30 @@ export const actNone = 0;
 export const actRest = 1;
 export const actWander = 2;
 
+// What was done to him, for the game to weigh: nothing, or HURT (an
+// insult said to him). What it does to him is the game's to decide.
+export const eventNone = 0;
+export const eventHurt = 1;
+
+export function eventName(event: int): string {
+    return event == eventHurt ? "HURT" : "none";
+}
+
 // What he does: words for his speech bubble, or a song to show in a
-// panel (no words then), and an action.
+// panel (no words then), an action, and an event.
 export type Reply = {
     words: string;
     songTitle: string;
     song: string[];
     action: int;
+    event: int;
 };
 
 // The words without case, the punctuation at the ends of sentences, or
 // extra spaces, so "how are you feeling" and "How are you feeling?" match.
 function plain(words: string): string {
-    let s = words.toLowerCase();
+    // A curly apostrophe as a straight one: "you’re" is "you're".
+    let s = words.toLowerCase().replaceAll("\u{2019}", "'");
     for (let mark of ["?", "!", ".", ","]) {
         s = s.replaceAll(mark, " ");
     }
@@ -47,18 +58,30 @@ export function reply(words: string, mood: int): Reply {
     let asked = plain(words);
     if (asked == "how are you feeling") {
         let said = mood == tired ? "I could do with a nap." : "Ready to see what today brings.";
-        return { words: said, songTitle: "", song: [], action: actNone };
+        return { words: said, songTitle: "", song: [], action: actNone, event: eventNone };
     }
     if (asked == "what do you want to do") {
         if (mood == tired) {
-            return { words: "I'd like a rest.", songTitle: "", song: [], action: actRest };
+            return { words: "I'd like a rest.", songTitle: "", song: [], action: actRest, event: eventNone };
         }
-        return { words: "I fancy a wander.", songTitle: "", song: [], action: actWander };
+        return { words: "I fancy a wander.", songTitle: "", song: [], action: actWander, event: eventNone };
+    }
+    // Said to him, as whole sentences only: "Someone called me useless"
+    // isn't calling him it.
+    if (asked == "you're brilliant") {
+        return { words: "Thanks! That made me smile.", songTitle: "", song: [], action: actNone, event: eventNone };
+    }
+    if (asked == "this game is rubbish") {
+        return { words: "Oh. What's gone wrong?", songTitle: "", song: [], action: actNone, event: eventNone };
+    }
+    if (asked == "you're useless") {
+        return { words: "That hurt. Please don't call me that.", songTitle: "", song: [], action: actNone,
+                 event: eventHurt };
     }
     if (asked == "sing off by one") {
-        return { words: "", songTitle: offByOneTitle, song: offByOne, action: actNone };
+        return { words: "", songTitle: offByOneTitle, song: offByOne, action: actNone, event: eventNone };
     }
-    return { words: "Could you ask me another way?", songTitle: "", song: [], action: actNone };
+    return { words: "Could you ask me another way?", songTitle: "", song: [], action: actNone, event: eventNone };
 }
 
 // ---- The song's panel ----
@@ -98,16 +121,25 @@ export function checkReplies(): string[] {
         { said: "What's your name?", mood: tired, want: "Could you ask me another way?" },
         { said: "What do you want to do?", mood: tired, want: "I'd like a rest." },
         { said: "What do you want to do?", mood: rested, want: "I fancy a wander." },
+        { said: "You're brilliant", mood: rested, want: "Thanks! That made me smile." },
+        { said: "you\u{2019}re BRILLIANT!", mood: tired, want: "Thanks! That made me smile." },
+        { said: "This game is rubbish.", mood: rested, want: "Oh. What's gone wrong?" },
+        { said: "You're useless", mood: rested, want: "That hurt. Please don't call me that." },
+        { said: "  YOU'RE USELESS!!  ", mood: tired, want: "That hurt. Please don't call me that." },
+        { said: "Someone called me useless", mood: rested, want: "Could you ask me another way?" },
+        { said: "They said you're useless", mood: rested, want: "Could you ask me another way?" },
     ];
     for (let k of cases) {
         let r = reply(k.said, k.mood);
         let act = k.want == "I'd like a rest." ? actRest : (k.want == "I fancy a wander." ? actWander : actNone);
-        let ok = r.words == k.want && r.song.length == 0 && r.action == act;
-        out = [...out, `${ok ? "PASS" : "FAIL"}  ${moodName(k.mood)}: "${k.said}" -> "${r.words}"`];
+        // Only being called useless is HURT.
+        let hurt = k.want == "That hurt. Please don't call me that." ? eventHurt : eventNone;
+        let ok = r.words == k.want && r.song.length == 0 && r.action == act && r.event == hurt;
+        out = [...out, `${ok ? "PASS" : "FAIL"}  ${moodName(k.mood)}: "${k.said}" -> "${r.words}", event ${eventName(r.event)}`];
     }
     for (let m of [rested, tired]) {
         let r = reply("Sing Off By One", m);
-        let ok = r.words == "" && r.songTitle == offByOneTitle && r.song.length == offByOne.length;
+        let ok = r.words == "" && r.songTitle == offByOneTitle && r.song.length == offByOne.length && r.event == eventNone;
         out = [...out, `${ok ? "PASS" : "FAIL"}  ${moodName(m)}: "Sing Off By One" -> song "${r.songTitle}", ${r.song.length} lines`];
     }
     return out;

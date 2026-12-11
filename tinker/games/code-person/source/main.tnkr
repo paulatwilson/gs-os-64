@@ -205,6 +205,8 @@ function send() {
             play = goWander(play);
         }
         play = speak(play, r.words);
+        // r.event (HURT, from talk/talk) is for the game to weigh: he has
+        // no happiness yet, so nothing changes. The check shows it.
     }
 }
 onClick(sendButton, () => {

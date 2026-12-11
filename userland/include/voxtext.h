@@ -767,6 +767,26 @@ static void vox_word(struct vox_out *o, const char *word)
             vox_put(o, "R");
         return;
     }
+    /* A hum: h's, if any, then only m's and n's ("mmm", "hmm", "Hmmmm"),
+     * not in the list. Said, not spelt: H's breath, then the M or N held.
+     * The same sound again runs on with no gap, so it's held by saying it
+     * again: four for each letter, ten at least (about 0.7 s, Paul: "much
+     * longer"), thirty at most (about 2 s). */
+    int hs = 0;
+    while (hs < n && low[hs] == 'h')
+        hs++;
+    bool hum = n >= 2 && hs < n;
+    for (int i = hs; i < n; i++)
+        hum = hum && (low[i] == 'm' || low[i] == 'n');
+    if (hum) {
+        if (hs)
+            vox_put(o, "HH");
+        int held = (n - hs) * 4;
+        held = held < 10 ? 10 : (held > 30 ? 30 : held);
+        for (int k = 0; k < held; k++)
+            vox_put(o, low[hs + k * (n - hs) / held] == 'm' ? "M" : "N");
+        return;
+    }
     /* Not a known word: initials if it's in capitals, or has no vowel to
      * say ("GPU", "kb"), spelt out a letter at a time. */
     bool capitals = n >= 2, vowels = false, letters = true;
