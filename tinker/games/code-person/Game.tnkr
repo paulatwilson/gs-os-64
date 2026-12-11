@@ -11,12 +11,12 @@
 import { newWindowAt, onPaint, onGpuPaint, onFrame, onKeyDown, redraw, run, Layer, newLayer, layerKept,
          layerRedrawn, drawLayer } from "Toolbox";
 import { Canvas, Path, rect, text, textWidth, blurred, newPath, moveTo, lineTo, quadTo, arc, addRoundRect,
-         fillPath, stroke, capRound, joinRound } from "Ink";
+         close, fillPath, stroke, capRound, joinRound } from "Ink";
 import { Sprite, newSprite, drawSprite } from "Foundry";
 import { sin, cos, pi, floor, random } from "Maths";
 import { plainVoice, say } from "MusicShop";
 import { now, dateOf } from "Clock";
-import { Him, Pose, newHim, idlePose, walkPose, walkSpeed, drawHim } from "Him";
+import { Him, Pose, Point, newHim, idlePose, walkPose, walkSpeed, drawHim, mouthOf } from "Him";
 
 // The design's colours (Screen.dc.html).
 const night = 0xFF080D1C;
@@ -216,6 +216,132 @@ function pose(): Pose {
     return idlePose(t);
 }
 
+// ---- What he says: a speech bubble from his mouth ----
+
+// He speaks with VoxBox, and the words type themselves into a bubble in
+// time with his voice, in Woz.40 (the Apple II's text), GS/OS's own
+// cursor after them: the checkerboard, U+F814, lit while he types and
+// flashing as GS/Term's does (every 250 ms) when he's done. Claude's
+// look, for Paul to check.
+const bubbleFont = "Woz.40";
+const bubbleSize = 16.0;            // 2 points a dot: sharp
+const bubbleLine = 20.0;            // a line of text
+const bubbleWide = 300.0;           // the most a line can be
+const bubblePad = 14.0;
+const cursor = "\u{F814}";
+const blinkMs = 250;                // as GS/Term's cursor
+const stayFor = 2.5;                // seconds the words stay once typed
+let saying = "";
+let sayLines: string[] = [];        // saying, wrapped to fit
+let sayFrom = 0.0;                  // when he started, in seconds
+let sayLong = 0.0;                  // how long his voice takes, seconds
+
+// He says words: VoxBox speaks them, and the bubble types them in the
+// same time. With no sound, the bubble types at a talking pace.
+function speak(words: string) {
+    let ms, err = say(words, { ...plainVoice(), robot: 0.6 });
+    saying = words;
+    sayFrom = t;
+    sayLong = err == none ? ms / 1000 : words.length * 0.06;
+    // The words, wrapped into lines no wider than bubbleWide.
+    sayLines = [];
+    let line = "";
+    for (let word of words.split(" ")) {
+        let tried = line == "" ? word : `${line} ${word}`;
+        if (line != "" && textWidth(tried + cursor, bubbleFont, bubbleSize) > bubbleWide) {
+            sayLines = [...sayLines, line];
+            line = word;
+        } else {
+            line = tried;
+        }
+    }
+    sayLines = [...sayLines, line];
+}
+
+// The bubble and its tail as one shape, for its glow, its outline and
+// its fill.
+function bubbleShape(p: Path, x: float, y: float, w: float, h: float, mouth: Point, side: float) {
+    addRoundRect(p, x, y, w, h, 14);
+    // The tail: from the bubble's bottom, near his side, to his mouth.
+    let near = side > 0 ? x + 22 : x + w - 22;
+    moveTo(p, near, y + h - 2);
+    lineTo(p, near + side * 22, y + h - 2);
+    lineTo(p, mouth.x, mouth.y);
+    close(p);
+}
+
+function drawBubble(c: Canvas, ps: Pose, ox: float) {
+    let since = t - sayFrom;
+    if (saying == "" || since > sayLong + stayFor + 0.3) {
+        return;
+    }
+    let fade = since > sayLong + stayFor ? 1 - (since - sayLong - stayFor) / 0.3 : 1.0;
+    // How many letters are typed so far.
+    let typed = sayLong <= 0 ? saying.length : int(saying.length * (since / sayLong));
+    if (typed > saying.length) {
+        typed = saying.length;
+    }
+    let w = 0.0;
+    for (let l of sayLines) {
+        let lw = textWidth(l + cursor, bubbleFont, bubbleSize);
+        w = lw > w ? lw : w;
+    }
+    w += bubblePad * 2;
+    let h = sayLines.length * bubbleLine + bubblePad * 2 - 4;
+    // His mouth in the window; the bubble beside his head, the side he
+    // faces (or where there's room), still while his head bobs.
+    let m = mouthOf(ps);
+    let mouth: Point = { x: ox + m.x * size, y: floorY + m.y * size };
+    let side = ps.facing != 0 ? float(ps.facing) : (x < width / 2 ? 1.0 : -1.0);
+    let bx = side > 0 ? x + 40 * size : x - 40 * size - w;
+    if (bx + w > width - 12) {
+        bx = x - 40 * size - w;
+        side = -1;
+    } else if (bx < 12) {
+        bx = x + 40 * size;
+        side = 1;
+    }
+    let by = floorY + 10 * size - h;
+    // His mouth, a little out from it, so the tail ends at his lips.
+    let tip: Point = { x: mouth.x + side * 6, y: mouth.y };
+    let shape = newPath();
+    bubbleShape(shape, bx, by, w, h, tip, side);
+    let edge = newPath();
+    stroke(edge, shape, 5, capRound, joinRound, 4);
+    let e = blurred(c, 5, 5, (g) => {
+        fillPath(g, edge, faded(cyan, 0.8 * fade));
+        return none;
+    });
+    fillPath(c, edge, faded(cyan, fade));
+    fillPath(c, shape, faded(0xFF0D1429, 0.96 * fade));
+    // The words so far, and the cursor after them.
+    let left = typed;
+    let y = by + bubblePad + bubbleSize - 2;
+    let cx = bx + bubblePad;
+    let cy = y;
+    for (let l of sayLines) {
+        let shown = left >= l.length ? l : l.slice(0, left);
+        let tw = text(c, bx + bubblePad, y, shown, bubbleFont, bubbleSize, faded(0xFFD8FCFF, fade));
+        if (left >= 0) {
+            cx = bx + bubblePad + textWidth(shown, bubbleFont, bubbleSize);
+            cy = y;
+        }
+        left -= l.length + 1;       // and the space it wrapped at
+        y += bubbleLine;
+    }
+    let lit = typed < saying.length || int((since - sayLong) * 1000 / blinkMs) % 2 == 0;
+    if (lit) {
+        let cw = text(c, cx, cy, cursor, bubbleFont, bubbleSize, faded(0xFFD8FCFF, fade));
+    }
+}
+
+// A colour of rgb at an opacity, 0 to 1.
+function faded(colour: int, opacity: float): int {
+    let rgb = colour % 16777216;
+    let a = opacity < 0 ? 0.0 : (opacity > 1 ? 1.0 : opacity);
+    return floor(a * 255) * 16777216 + rgb;
+}
+
 // ---- The clock, top right (the design's "Day 3 · 14:20" panel) ----
 
 const days = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -235,10 +361,12 @@ function scene(c: Canvas, w: float, h: float): error {
         drawSprite(lc, roomSprite, -lx, -ly, width, height, 1, 0, true);
         return none;
     });
+    let ps = pose();
     try drawLayer(c, himLayer, 0, 0, width, height, 0, 0, 1, (hc, hx, hy, hw, hh) => {
-        drawHim(hc, him, pose(), x - 100 * size - hx, floorY - hy, size, 1);
+        drawHim(hc, him, ps, x - 100 * size - hx, floorY - hy, size, 1);
         return none;
     });
+    drawBubble(c, ps, x - 100 * size);
     clockPanel(c);
     return none;
 }
@@ -272,7 +400,7 @@ onFrame(win, (time) => {
             restUntil = t + 3 + random() * 5;
             let words = spots[target].line;
             if (words != "" && random() < 0.7) {
-                let ms, err = say(words, { ...plainVoice(), robot: 0.6 });
+                speak(words);
             }
         }
     } else if (t > restUntil) {
@@ -287,7 +415,7 @@ onFrame(win, (time) => {
 
 // A key: he says hello, wherever he is.
 onKeyDown(win, (key, shift, ctrl, alt) => {
-    let ms, err = say("Hello!", { ...plainVoice(), robot: 0.6, lively: 2 });
+    speak("Hello!");
     return none;
 });
 

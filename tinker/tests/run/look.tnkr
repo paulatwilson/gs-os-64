@@ -1,0 +1,18 @@
+// The person's look, as Appearance chose it: each theme's name ("None"
+// for the built-in look) and light or dark. Change them in Appearance and
+// press Again: the label shows the new ones.
+
+import { newWindow, newLabel, newButton, onClick, setText, run,
+         getControlsTheme, getTitleBarTheme, getPointerTheme, isLight } from "Toolbox";
+
+let win = newWindow("Look", 8, 52);
+let said = newLabel(win, 1, 2, 48, "");
+
+function show() {
+    let mode = isLight() ? "Light" : "Dark";
+    setText(said, `Controls ${getControlsTheme()}, title bars ${getTitleBarTheme()}, pointers ${getPointerTheme()}, ${mode}`);
+}
+
+onClick(newButton(win, 4, 2, "Again"), () => { show(); });
+show();
+run();

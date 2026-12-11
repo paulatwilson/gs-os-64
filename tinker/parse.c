@@ -293,6 +293,30 @@ static struct tk_node *text_piece(struct parser *p, usize front, usize back)
         char c = *s++;
         if (c == '\\') {
             c = *s++;
+            if (c == 'u') {
+                /* \u{hex}, checked by the lexer: its UTF-8, 1 to 4 bytes
+                 * where the escape took at least 4. */
+                u32 v = 0;
+                for (s++; *s != '}'; s++)
+                    v = v * 16 + (u32)(*s <= '9' ? *s - '0' : (*s | 0x20) - 'a' + 10);
+                s++;
+                if (v < 0x80) {
+                    out[len++] = (char)v;
+                } else if (v < 0x800) {
+                    out[len++] = (char)(0xC0 | v >> 6);
+                    out[len++] = (char)(0x80 | (v & 0x3F));
+                } else if (v < 0x10000) {
+                    out[len++] = (char)(0xE0 | v >> 12);
+                    out[len++] = (char)(0x80 | (v >> 6 & 0x3F));
+                    out[len++] = (char)(0x80 | (v & 0x3F));
+                } else {
+                    out[len++] = (char)(0xF0 | v >> 18);
+                    out[len++] = (char)(0x80 | (v >> 12 & 0x3F));
+                    out[len++] = (char)(0x80 | (v >> 6 & 0x3F));
+                    out[len++] = (char)(0x80 | (v & 0x3F));
+                }
+                continue;
+            }
             c = c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c == '0' ? '\0' : c;
         }
         out[len++] = c;

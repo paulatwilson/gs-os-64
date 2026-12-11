@@ -24,3 +24,8 @@ mistakes, line 29, column 8: expected ')' but found '++' (++ and -- go after a n
 mistakes, line 30, column 1: expected a statement but found '++' (++ and -- go after a name, on a line of their own, as in count++;)
 mistakes, line 31, column 11: expected ';' but found '--' (++ and -- go after a name, on a line of their own, as in count++;)
 mistakes, line 32, column 10: a type without = is made in C, so it can only go in a Tinkle file (TNKL)
+mistakes, line 33, column 10: \u needs its number in { }, as in \u{F814}
+mistakes, line 34, column 10: \u{ } needs hex digits and a closing }, as in \u{F814}
+mistakes, line 35, column 10: \u{ } takes at most 6 hex digits
+mistakes, line 36, column 10: \u{ } is past Unicode's last character (10FFFF), or one of the halves UTF-16 pairs up (D800 to DFFF)
+mistakes, line 37, column 10: \u{ } is past Unicode's last character (10FFFF), or one of the halves UTF-16 pairs up (D800 to DFFF)

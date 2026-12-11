@@ -960,9 +960,9 @@ static bool theme_row(float x, float y, float w, int look)
  * From the controls theme when there is one. */
 static void button_at(float x, float y, float w, float h, const char *name, int state)
 {
-    if (theme_button(x, y, w, h, name, state))
-        return;
     bool greyed = state & TBP_GREYED, deflt = (state & TBP_DEFAULT) && !greyed;
+    if (!(state & (TBP_GO | TBP_TOOL)) && theme_button(x, y, w, h, name, state))
+        return;
     if (state & (TBP_GO | TBP_TOOL)) {
         /* Go: green with dark words. Toolbar: nothing behind it until the
          * pointer's over it; greyed out, only its words dim. */
@@ -1509,3 +1509,107 @@ const struct tbp_drawing tbp_summing = {
 
 void tbgd_sum_start(void) { sum = 0xcbf29ce484222325ull; }
 u64  tbgd_sum(void) { return sum; }
+
+
+/* ---- A title bar, as the window server draws one ----
+ * For a picture of a window inside another (Tinker Workshop's Live
+ * pane): the person's title bar theme from System/Themes/Title Bars, or
+ * the built-in pinstripes with None. Sizes as the window server's. */
+
+static ink_picture *bar_theme;
+static char bar_read[160];
+
+static void read_bar_theme(void)
+{
+    char name[64];
+    tb_theme_name(TB_THEME_TITLE_BAR, name, sizeof(name));   /* the person's (look.c) */
+    bool light = tb_look_light();
+    gs_settings *s = gs_settings_open(GS_SYSTEM_SETTINGS);
+    int colour = gs_settings_colour(s, GS_SET_COLOUR, 5);
+    gs_settings_close(s);
+    char key[160];
+    snprintf(key, sizeof(key), "%s|%d|%d", name, light, colour);
+    if (strcmp(key, bar_read) == 0)
+        return;
+    strlcpy(bar_read, key, sizeof(bar_read));
+    ink_dispose_picture(bar_theme);
+    bar_theme = NULL;
+    struct gs_volume_info vol;
+    if (strcasecmp(name, GS_NONE) == 0 || gs_volume(&vol) != GS_OK)
+        return;
+    char path[300], why[120];
+    snprintf(path, sizeof(path), "/%s/%s/%s", vol.name, TITLE_BAR_THEMES_FOLDER, name);
+    ink_named_colour given[1] = { { "--accent", INK_HEX(rainbow[colour >= 0 && colour < 6 ? colour : 5]) } };
+    ink_picture_settings set = { given, 1, light };
+    bar_theme = ink_open_picture_with(path, &set, why, sizeof(why));
+    ink_text_style st;
+    if (bar_theme && (ink_find_piece(bar_theme, "bar", NULL, 2) < 0 || ink_find_piece(bar_theme, "close", NULL, 2) < 0 ||
+                      !ink_find_text_sample(bar_theme, "title", NULL, &st))) {
+        ink_dispose_picture(bar_theme);
+        bar_theme = NULL;
+    }
+}
+
+static void bar_piece_at(ink_canvas *c, const char *name, float x, float y, float w, float h)
+{
+    int k = ink_find_piece(bar_theme, name, NULL, c->scale);
+    if (k >= 0)
+        ink_draw_piece(c, bar_theme, k, x, y, w, h, 1.0f);
+}
+
+void tb_draw_title_bar(struct ink_canvas *c, float x, float y, float w, const char *title, bool resizable)
+{
+    const float bar_h = 28, box = 14, box_in = 12, box_top = 8, gap = 6;
+    if (!c || !font)
+        return;
+    read_bar_theme();
+    float cx = x + box_in, zx = x + w - box_in - box, fx = zx - gap - box, by = y + box_top;
+    if (bar_theme) {
+        bar_piece_at(c, "bar", x, y, w, bar_h);
+        ink_text_style st;
+        if (title && title[0] && ink_find_text_sample(bar_theme, "title", NULL, &st)) {
+            char t[200];
+            if (st.upper)
+                ink_text_upper(title, t, sizeof(t));
+            else
+                strlcpy(t, title, sizeof(t));
+            float tw = ink_text_width(font, st.size, t);
+            if (tw <= w - 2 * (box_in + 2 * box + gap) - 12) {
+                float a, d;
+                ink_font_metrics(font, st.size, &a, &d, NULL);
+                ink_text(c, font, st.size, floorf(x + (w - tw) / 2), floorf(y + bar_h / 2 + a * 0.35f), t, st.colour);
+            }
+        }
+        bar_piece_at(c, "close", cx, by, box, box);
+        if (resizable) {
+            bar_piece_at(c, "full", fx, by, box, box);
+            bar_piece_at(c, "tuck", zx, by, box, box);
+        }
+        return;
+    }
+    /* Built in: the pinstripes either side of the title. */
+    ink_round_rect(c, x, y, w, bar_h + 8, 8, CONTROL);
+    ink_rect(c, x, y + bar_h, w, 8, BACK);
+    float tw = title && title[0] ? ink_text_width(font, 12, title) : 0;
+    float in = 36, right_in = in + (resizable ? box + gap : 0);
+    if (tw > w - 2 * in - 20)
+        tw = 0;
+    float tx = floorf(x + (w - tw) / 2);
+    if (tw > 0)
+        ink_text(c, font, 12, tx, y + 19, title, WHITE);
+    float le = tw > 0 ? tx - 10 : x + w - right_in, rs = tw > 0 ? tx + tw + 10 : le;
+    for (int i = 0; i < 6; i++) {
+        float sy = y + 6 + i * 3.5f;
+        if (le > x + in)
+            ink_rect(c, x + in, sy, le - (x + in), 1.5f, INK_HEX(rainbow[i]));
+        if (x + w - right_in > rs)
+            ink_rect(c, rs, sy, x + w - right_in - rs, 1.5f, INK_HEX(rainbow[i]));
+    }
+    const u32 boxes[3] = { rainbow[3], rainbow[5], rainbow[0] };
+    float bx[3] = { cx, fx, zx };
+    for (int i = 0; i < (resizable ? 3 : 1); i++)
+    {
+        ink_round_rect(c, bx[i], by, box, box, 2, INK_HEX(boxes[i]));
+        ink_round_rect(c, bx[i] + 1.5f, by + 1.5f, box - 3, box - 3, 1, CONTROL);
+    }
+}

@@ -280,6 +280,10 @@ void tb_set_painter(tb_window *w, void (*paint)(struct ink_canvas *));
 /* A window's own drawing under its controls: panels, headings, tiles.
  * Called each time the window is drawn whole (tb_redraw_window). */
 void tb_set_back_painter(tb_window *w, void (*paint)(tb_window *, struct ink_canvas *));
+/* A title bar 28 points high and `width` wide at (x, y), drawn as the
+ * window server draws one, with the person's title bar theme: for a
+ * picture of a window inside another (Tinker Workshop's Live pane). */
+void tb_draw_title_bar(struct ink_canvas *c, float x, float y, float width, const char *title, bool resizable);
 void tb_redraw_window(tb_window *w);
 /* For a painter that draws every dot of its window itself (no controls):
  * only this part (in the canvas's dots) has changed, so only it is drawn
@@ -664,6 +668,15 @@ tb_control *tb_new_password_field(tb_window *w, int row, int column, int columns
 tb_control *tb_new_dropdown(tb_window *w, int row, int column, int columns, const char *names);
 void tb_context_menu(const tb_event *click, const char *names);
 void tb_dropdown_name(tb_control *c, char *out, usize max);
+
+/* The person's look, as Appearance chose it (Paul, 11 Dec 2026), for a
+ * program that draws its own and wants to match: the chosen theme of a
+ * kind, its name in System/Themes (Controls, Title Bars or Pointers), or
+ * "None" for the built-in look; and whether Light or Dark is Light. Read
+ * fresh each call, so it's right after Appearance saves. */
+enum { TB_THEME_CONTROLS, TB_THEME_TITLE_BAR, TB_THEME_POINTERS };
+void tb_theme_name(int kind, char *out, usize size);
+bool tb_look_light(void);
 
 /* A combo box (Paul, 10 Dec 2026): a text field with the drop-down mark
  * in its right end and a list of names ("Keycap|Keys|Phosphor"). Typing

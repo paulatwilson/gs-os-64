@@ -121,6 +121,20 @@ static bool skip_space(struct tk_lexer *lx, const char **why)
     }
 }
 
+/* After a bad escape: the rest of the string, so the next mistake found
+ * is a real one, not this string's end read as code. */
+static const char *skip_string(struct tk_lexer *lx, int quote, const char *why)
+{
+    for (int c = peek(lx, 0); c > 0 && c != quote && !(c == '\n' && quote == '"'); c = peek(lx, 0)) {
+        step(lx);
+        if (c == '\\' && peek(lx, 0) > 0)
+            step(lx);
+    }
+    if (peek(lx, 0) == quote)
+        step(lx);
+    return why;
+}
+
 /* The body of a string or template, up to its closing quote, or (in a
  * template) up to ${. Escapes are only checked here; parse.c reads them. */
 static const char *read_quoted(struct tk_lexer *lx, int quote, bool *opens)
@@ -143,8 +157,30 @@ static const char *read_quoted(struct tk_lexer *lx, int quote, bool *opens)
         if (c == '\\') {
             step(lx);
             int e = peek(lx, 0);
-            if (e <= 0 || !strchr("nrt0\\\"'`${", e))
-                return "unknown escape: use \\n, \\r, \\t, \\0, \\\\, \\\", \\', \\`, \\$ or \\{";
+            if (e == 'u') {
+                /* \u{F814}: a character by its Unicode number, as in
+                 * JavaScript (1 to 6 hex digits, at most 10FFFF, and not
+                 * one of the halves UTF-16 pairs up). */
+                step(lx);
+                if (peek(lx, 0) != '{')
+                    return skip_string(lx, quote, "\\u needs its number in { }, as in \\u{F814}");
+                step(lx);
+                u32 v = 0;
+                int digits = 0;
+                while (is_hex(peek(lx, 0))) {
+                    int h = peek(lx, 0);
+                    v = v * 16 + (u32)(h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
+                    if (++digits > 6)
+                        return skip_string(lx, quote, "\\u{ } takes at most 6 hex digits");
+                    step(lx);
+                }
+                if (digits == 0 || peek(lx, 0) != '}')
+                    return skip_string(lx, quote, "\\u{ } needs hex digits and a closing }, as in \\u{F814}");
+                if (v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF))
+                    return skip_string(lx, quote, "\\u{ } is past Unicode's last character (10FFFF), or one of the halves UTF-16 pairs up (D800 to DFFF)");
+                e = '}';
+            } else if (e <= 0 || !strchr("nrt0\\\"'`${", e))
+                return skip_string(lx, quote, "unknown escape: use \\n, \\r, \\t, \\0, \\\\, \\\", \\', \\`, \\$, \\{ or \\u{...}");
         }
         step(lx);
     }

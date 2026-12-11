@@ -103,6 +103,14 @@ export function setChoice(control: Radio | Dropdown | Tabs | List, choice: int);
 export function getPercent(bar: Bar): int;
 export function setPercent(bar: Bar, percent: int);
 
+// The person's look, as Appearance chose it: the name of each chosen
+// theme (as in System/Themes), or "None" for the built-in look, and
+// whether it's Light rather than Dark. For drawing your own to match.
+export function getControlsTheme(): string;
+export function getTitleBarTheme(): string;
+export function getPointerTheme(): string;
+export function isLight(): bool;
+
 // Menus, on a window's bar: Ctrl-Space opens it in text; on the desktop
 // it's the bar at the top. The Toolbox puts Quit at the end of the first
 // menu itself.
@@ -193,6 +201,9 @@ export function redraw(window: Window);
 // The same, but drawn under the window's controls rather than over them:
 // panels, headings, tiles and the like. redraw draws it again too.
 export function onPaintBehind(window: Window, handler: (canvas: Canvas, width: float, height: float) => error);
+// A window's title bar, 28 points high, drawn as GS/OS draws one with the
+// person's title bar theme: for a picture of a window inside this one.
+export function drawTitleBar(canvas: Canvas, x: float, y: float, width: float, title: string, resizable: bool);
 // A game's drawing by the GPU, on the desktop: as onPaint, but every Ink
 // call is drawn by the GPU, in among Foundry's. The window's onPaint
 // handler still draws it whenever the GPU can't (no GPU, or the screen

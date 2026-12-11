@@ -823,6 +823,19 @@ struct tk_string *tinker_getText(struct tk_handle *field_h)
     return text_of(field);
 }
 
+/* The person's look (tb_theme_name, tb_look_light). */
+static struct tk_string *theme_name(int kind)
+{
+    char name[64];
+    tb_theme_name(kind, name, sizeof(name));
+    return tk_rt_text(name, (i64)strlen(name));
+}
+
+struct tk_string *tinker_getControlsTheme(void) { return theme_name(TB_THEME_CONTROLS); }
+struct tk_string *tinker_getTitleBarTheme(void) { return theme_name(TB_THEME_TITLE_BAR); }
+struct tk_string *tinker_getPointerTheme(void)  { return theme_name(TB_THEME_POINTERS); }
+i64 tinker_isLight(void) { return tb_look_light(); }
+
 i64 tinker_isChecked(struct tk_handle *check_h)
 {
     tb_control *check = check_h->c;
@@ -1004,6 +1017,15 @@ void tinker_onPaintBehind(struct tk_handle *w_h, struct tk_function *f)
     tb_window *w = w_h->c;
     keep(painter(w, PAINT_BEHIND), f);
     tb_set_back_painter(w, painted_behind);
+}
+
+void tinker_drawTitleBar(struct tk_handle *canvas, double x, double y, double width, struct tk_string *title,
+                         i64 resizable)
+{
+    const struct tk_canvas *c = canvas->c;
+    if (!c->ink)
+        tk_rt_stop_here(TK_STOP_NOT_PAINTING);
+    tb_draw_title_bar(c->ink, (float)x, (float)y, (float)width, title->bytes, resizable != 0);
 }
 
 void tinker_setButtonStyle(struct tk_handle *b_h, i64 style)

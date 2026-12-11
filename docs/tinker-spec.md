@@ -145,7 +145,7 @@ run();
 - Comments `//` and `/* */`; `else if`, `break`, `continue`, `return`.
 - `i++;` and `i--;` (9 Dec 2026, Paul's choice A) are read as `i += 1;` and `i -= 1;` (`step_by_one` in `parse.c`), so the checker and code maker have nothing new; the node keeps `++` or `--` as written, for messages: `++ works on a whole number or a decimal, and this is string`. Anywhere else, the message says `(++ and -- go after a name, on a line of their own, as in count++;)`. A side effect, as in JavaScript: `a--b` no longer reads as `a - -b`.
 - Operators, weakest first: `? :`, `??`, `||`, `&&`, `==` `!=`, `<` `<=` `>` `>=`, `+` `-`, `*` `/` `%`, then `!`, `-` and `try` in front of a value, and `.`, `?.`, calls and `[ ]` after one. `a ? b : c ? d : e` chooses from the right, as in JavaScript. No `**` (`pow` is in Maths) or bit operators yet. `??` next to `||` or `&&` needs brackets, as in JavaScript (Paul's choice, 9 Dec 2026): `a ?? b || c` says `?? can't sit next to || without brackets, as it isn't clear which goes first: write (a ?? b) || c or a ?? (b || c)`. The reader checks it, where brackets are still visible.
-- Strings in double quotes only. Escapes `\n`, `\t`, `\r`, `\0`, `\\`, `\"`, `\'`, `` \` ``, `\$`, `\{`. Numbers: `42`, `0xFF`, `1.5`, `1.5e3`.
+- Strings in double quotes only. Escapes `\n`, `\t`, `\r`, `\0`, `\\`, `\"`, `\'`, `` \` ``, `\$`, `\{`, and `\u{F814}` (a character by its Unicode number, as in JavaScript; 11 Dec 2026). Numbers: `42`, `0xFF`, `1.5`, `1.5e3`.
 - Setting a value is a statement, never a value inside something else, so `if (a = 1)` is a mistake, not a bug. Several at once: `text, err = readFile(...);`.
 - `let count: int;` may leave out a starting value if it has a type; a `const` always needs one. `for (const name of names)` works too.
 - A field may be named with one of Tinker's words: `p.type`, `{ default: 1 }`.
@@ -531,6 +531,17 @@ run();
 - **One search box to a list:** a second stops the program, `stopped: a list has one search box at most` (`TK_STOP_TWO_SEARCHES`), rather than as out of memory. `toolbox.c` marks a list with a box among its handlers (`SEARCHED`, never called).
 - Tested: `tools/tests/combos-test.sh` puts `tinker/tests/run/combos.tnkr` on the disk as Combos (built, not run, by `make test-tinker`: it waits for the person). Its leak loop gives the combo box 300,000 new names (one a new 10 KB string) and a new `onChoose` seeing them, and the search box new words, read back; `combos-test.sh leak` keeps `setNames`' joined names on purpose and must stop with `out of memory`. Not yet run: Paul builds and runs it.
 
+### The person's look (Paul, 11 Dec 2026)
+
+```
+import { getControlsTheme, getTitleBarTheme, getPointerTheme, isLight } from "Toolbox";
+print(`${getControlsTheme()}, ${isLight() ? "light" : "dark"}`);   // "Keycap, dark"
+```
+
+- **Four calls, none taking anything:** `getControlsTheme`, `getTitleBarTheme` and `getPointerTheme` give the chosen theme's name as in `System/Themes` (`"None"` for the built-in look); `isLight` is true when Appearance's Light or Dark is Light. For a program that draws its own and wants to match.
+- **Made in C** from `tb_theme_name` and `tb_look_light` (toolbox-spec, "The person's look"). Read fresh each call, so they're right after Appearance saves; there's no handler for a change yet.
+- Tried: `tinker/tests/run/look.tnkr`, a window showing all four, with Again to read them afresh. Checked by `tkcheck`; not yet run: Paul builds and runs it.
+
 ## Milestone 3: drawing and sound
 
 Ink first, then Foundry (it builds on Ink's pictures), then Music Shop (Paul's choice 1, 9 Dec 2026). Paul's rule while he's away: decide by the language's rules, and stop and ask where they don't answer; so every choice below is *Claude's, for Paul to check*, and what the rules don't answer is under "Still to ask Paul".
@@ -838,6 +849,7 @@ print(`${d.hour}:${d.minute}, ${d.day}/${d.month}/${d.year}`);
 - **`uptime(): int`**, milliseconds since GS/OS started, for timing things (it doesn't jump if the clock is set).
 - **`dateOf(time): DateTime`** in the computer's time zone, **`utcDateOf(time)`** in UTC. A `DateTime` has Temporal's names (JavaScript's newer dates): `year`, `month` (1 to 12, as people count, not `Date`'s 0 to 11), `day`, `hour`, `minute`, `second`, `millisecond`, `dayOfWeek` (1 Monday to 7 Sunday), `offset` (minutes ahead of UTC) and `timeZone` ("Europe/London"). The calendar is worked out in Tinker itself (Howard Hinnant's days-to-date, public domain); only the time, the zone and its offset come from C (`offsetAt(time)`, `timeZone()`).
 - **Not made:** turning a date back into a time, formatting, and other zones by name. A program can do them from these.
+- **`\u{...}` in strings** (11 Dec 2026, for the speech bubble's cursor): a character by its Unicode number, 1 to 6 hex digits, as JavaScript writes it, made into UTF-8 (`"\u{F814}"` is GS/OS's cursor). Refused with a message: no `{ }` (JavaScript's older `\u0041`), no digits, more than 6, past 10FFFF, and the halves UTF-16 pairs up (D800 to DFFF). After a bad escape the reader now skips the rest of that string, so the next message is a real mistake, not the string's end read as code. Tested: `tinker/tests/parse/escapes.tnkr` (its tree has the right bytes) and five bad ones in `mistakes.tnkr`; the damaged-file test, 3,000 rounds, nothing crashed; in QEMU, the bubble's cursor drawn from it.
 - Found on the way: Tinker's `/` gives a decimal, as JavaScript's does, so whole-number division is `int(a / b)` (with a check for negatives).
 - Tested: `tinker/tests/run/clock.tnkr` (the program `Dates`) in QEMU: 10 known dates right (worked out with Python's zoneinfo), the clocks going forward and back in 2026 among them; `now()` never went back; the leak loop counted 300,000 dates, and with the leak put in it stopped with no memory. `tools/tests/home-test.sh` for the Mac. *Not tested:* the Mac.
 

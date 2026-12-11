@@ -123,6 +123,7 @@ The Workshop needs these before it can be written in Tinker:
      - Live / Flow / Design tabs. Live and Design show the app inside a drawn GS/OS frame (pinstripes, close and zoom boxes), on the dotted desk, at the size its `newWindowAt` asks for. Flow says "Coming in step 4".
      - The Inspector: INSPECTOR and "line 9 →" (click to jump), name and kind, Text, Font, Left/Top, Colour, Size, Align, and EVENTS (each `onX(name, …)` with its line, or "onClick + add", and "changed by" the controls whose handlers change it). Display only: editing in the Inspector comes later. Font, Colour and Align show the Toolbox's defaults, as programs can't change them yet.
      - New in the Toolbox, for any app: `onPaintBehind` (a window's own drawing under its controls; C: `tb_set_back_painter`) and `setButtonStyle` with `buttonGo` and `buttonTool` (C: `tb_set_button_style`).
+     - The Live pane's title bar uses the person's own title bar theme (Settings; Soft as shipped), via the Toolbox's new `drawTitleBar` (C: `tb_draw_title_bar`). With None, the built-in pinstripes.
      - New in Ada.64: ● × − ❚ ⬢ ↷ ✎ ⏱ ☰.
 4. **Flow.**
 5. **Debugging.** Stop points, pausing, stepping, values and the call stack.

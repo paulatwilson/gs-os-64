@@ -719,7 +719,7 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             needs_paint = true;
             if (used == 2)
                 return true;
-            if (used == 0 && !focus_only && in.window && in.window->paint) {
+            if (used == 0 && !focus_only && in.window && (in.window->paint || in.window->paint_behind)) {
                 mouse_window = in.window;    /* the program's own drawing: its click */
                 mouse_x = in.x;
                 mouse_y = in.y;

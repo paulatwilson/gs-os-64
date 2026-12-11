@@ -357,6 +357,21 @@ export function drawHim(c: Canvas, him: Him, pose: Pose, x: float, y: float, siz
     }
 }
 
+// A point in his frame, in the designs' units.
+export type Point = {
+    x: float;
+    y: float;
+};
+
+// Where his mouth is, for a speech bubble to come from: front on, his
+// smile's middle (0, 19) from his head's; side on, the front of his
+// visor (36, 16), where his mouth would be. It turns with his head.
+export function mouthOf(pose: Pose): Point {
+    let dx = pose.facing == 0 ? 0.0 : (pose.facing > 0 ? 36.0 : -36.0);
+    let dy = pose.facing == 0 ? 19.0 : 16.0;
+    return { x: onHead(pose, dx, dy, true), y: onHead(pose, dx, dy, false) };
+}
+
 // An eye, squashed from the top and bottom as it shuts.
 function drawEye(at: Place, him: Him, x: float, y: float, turn: float, open: float, opacity: float) {
     let e = him.eye;

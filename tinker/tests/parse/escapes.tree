@@ -1,0 +1,6 @@
+(program
+  (let (var cursor) "")
+  (let (var a) "ABC")
+  (let (var pound) (template "£" cursor "😀"))
+  (let (var nul) "\x00")
+)

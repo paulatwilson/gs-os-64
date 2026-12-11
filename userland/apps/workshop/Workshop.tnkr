@@ -30,7 +30,7 @@ import {
     setRows, setText, getText, getChoice, setChoice, setEnabled, moveAt,
     setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, setReadOnly, goToLine,
     setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn,
-    onPaintBehind, redraw, onMouseDown, setButtonStyle, buttonGo, buttonTool,
+    onPaintBehind, drawTitleBar, redraw, onMouseDown, setButtonStyle, buttonGo, buttonTool,
     newMenu, addItem, addSeparator, setMenuBar, run
 } from "Toolbox";
 import { Canvas, rect, roundRect, circle, text, textWidth, newPath, moveTo, lineTo, close, fillPath } from "Ink";
@@ -429,7 +429,7 @@ function layOut(w: int, h: int): error {
 
 // Where the app's window sits in the Live pane: its frame's left, top,
 // and its inside's width and height (its own size, cut to fit).
-let barHeight = 32;
+let barHeight = 28;
 function appBox(): int[] {
     let size = files.length > 0 ? appSize(files[0].text) : [0, 0];
     let w = size[0] > 0 ? size[0] : 300;
@@ -601,34 +601,16 @@ function drawTile(c: Canvas, k: int) {
     }
 }
 
-// The app's window frame in the Live pane, as GS/OS draws one: the
-// title bar with its close box, rainbow pinstripes, title and zoom box.
+// The app's window frame in the Live pane, as GS/OS draws one: its
+// title bar in the person's title bar theme (drawTitleBar).
 function drawAppFrame(c: Canvas) {
     let b = appBox();
     let x = b[0];
     let y = b[1];
     let w = b[2];
-    roundRect(c, x - 1, y - 1, w + 2, b[3] + barHeight + 2, 8, 0xFF000000);
+    roundRect(c, x - 1, y - 1, w + 2, b[3] + barHeight + 2, 9, 0x60000000);
     roundRect(c, x, y, w, b[3] + barHeight, 8, cWin);
-    roundRect(c, x, y, w, barHeight, 8, cBar);
-    rect(c, x, y + 16, w, barHeight - 16, cBar);
-    // the close box, red; the zoom box, green, with its smaller square
-    rect(c, x + 10, y + 8, 16, 16, cRed);
-    rect(c, x + 11.5, y + 9.5, 13, 13, 0xFF5A2A34);
-    rect(c, x + w - 26, y + 8, 16, 16, cGreen);
-    rect(c, x + w - 24.5, y + 9.5, 13, 13, 0xFF3C5A3C);
-    rect(c, x + w - 26, y + 8, 9, 9, cGreen);
-    rect(c, x + w - 24.5, y + 9.5, 6, 6, 0xFF3C5A3C);
-    let name = files.length > 0 ? appTitle(files[0].text) : "";
-    let tw = int(textWidth(name, sans, 12));
-    let tx = x + int((w - tw) / 2);
-    text(c, tx, y + 21, name, sans, 12, cWhite);
-    // the pinstripes, either side of the title
-    for (let i = 0; i < 6; i++) {
-        let sy = y + 5 + i * 4;
-        rect(c, x + 38, sy, tx - 12 - (x + 38), 2, rainbow[i]);
-        rect(c, tx + tw + 12, sy, x + w - 38 - (tx + tw + 12), 2, rainbow[i]);
-    }
+    drawTitleBar(c, x, y, w, files.length > 0 ? appTitle(files[0].text) : "", false);
     if (running == 0) {
         centred(c, x, w, y + barHeight + b[3] / 2 + 4,
                 building != 0 ? "Building…" : "Press ▶ Run to see it here.", 12, cSoft);

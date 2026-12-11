@@ -1,0 +1,5 @@
+// \u{...}: a character by its Unicode number, as in JavaScript.
+let cursor = "\u{F814}";
+let a = "A\u{42}C";
+let pound = `\u{A3}${cursor}\u{1F600}`;
+let nul = "\u{0}";
