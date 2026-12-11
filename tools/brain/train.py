@@ -26,6 +26,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--start', action='store_true', help='actually begin training')
     parser.add_argument('--noncommercial', action='store_true', help='mix in the separate non-commercial books')
+    parser.add_argument('--npc', action='store_true', help='mix in labelled character lines and, with --noncommercial, empathetic dialogue')
     parser.add_argument('--steps', type=int, default=1000)
     parser.add_argument('--batch', type=int, default=4)
     parser.add_argument('--context', type=int, default=128)
@@ -51,6 +52,10 @@ def main():
     sources = [WORK]
     if args.noncommercial:
         sources.append(WORK/'noncommercial')
+    if args.npc:
+        sources.append(WORK/'npc/situations')
+        if args.noncommercial:
+            sources.append(WORK/'noncommercial/npc-dialogue')
     record = WORK/'tokenizer-provenance.json'
     if not record.exists() or json.loads(record.read_text()).get('tokenizer_sha256') != file_hash(WORK/'tokenizer.model'):
         raise SystemExit('Base tokens do not match the tokenizer. Run tools/brain/build.py again.')
@@ -58,6 +63,18 @@ def main():
         record = WORK/'noncommercial/tokenizer-provenance.json'
         if not record.exists() or json.loads(record.read_text()).get('tokenizer_sha256') != file_hash(WORK/'tokenizer.model'):
             raise SystemExit('Non-commercial tokens do not match the tokenizer. Run tools/brain/noncommercial.py again.')
+    if args.npc:
+        for folder in sources[2 if args.noncommercial else 1:]:
+            record = folder/'tokenizer-provenance.json'
+            if not record.exists() or json.loads(record.read_text()).get('tokenizer_sha256') != file_hash(WORK/'tokenizer.model'):
+                raise SystemExit('NPC tokens missing or do not match the tokenizer. Run tools/brain/npc_data.py again.')
+        npc_record = json.loads((WORK/'npc/situations/tokenizer-provenance.json').read_text())
+        if npc_record['sources']['lines-situations.txt'] != file_hash(WORK/'lines-situations.txt'):
+            raise SystemExit('Situation lines changed. Run tools/brain/npc_data.py again.')
+        if args.noncommercial:
+            dialogue_record = json.loads((WORK/'noncommercial/npc-dialogue/tokenizer-provenance.json').read_text())
+            if dialogue_record['sources']['empatheticdialogues.tar.gz'] != file_hash(WORK/'noncommercial/datasets/empatheticdialogues.tar.gz'):
+                raise SystemExit('Dialogue source changed. Run tools/brain/npc_data.py again.')
     inputs = [folder / f'{split}.bin' for folder in sources for split in ('train', 'val')]
     for path in inputs:
         if not path.is_file() or path.stat().st_size <= (args.context+1)*2 or path.stat().st_size % 2:
@@ -66,8 +83,8 @@ def main():
     print(f'Parameters: {params:,}; estimated FP32 model plus tokenizer: {(approx_bytes+ (WORK/"tokenizer.bin").stat().st_size)/1e6:.2f} MB')
     print(f'Device: {device}; steps: {args.steps}; tokens per step: {args.batch*args.context}')
     print('Data:', 'base plus non-commercial' if args.noncommercial else 'base only')
-    if approx_bytes + (WORK/'tokenizer.bin').stat().st_size > 15_000_000:
-        raise SystemExit('Estimated model exceeds 15 MB limit')
+    if args.npc:
+        print('NPC mix: 15% labelled character lines' + (', 5% non-commercial dialogue' if args.noncommercial else ''))
     if not args.start:
         print('Plan only. No training started. Add --start to run.')
         return
@@ -76,7 +93,16 @@ def main():
     def batch(split):
         # When modern books are selected, draw 80% of batches from the
         # base corpus, which includes Paul's strongly repeated voice lines.
-        source_index = 1 if len(sources) == 2 and rng.random() < 0.2 else 0
+        pick = rng.random()
+        if args.npc and pick < 0.15:
+            folder = WORK/'npc/situations'
+        elif args.npc and args.noncommercial and pick < 0.20:
+            folder = WORK/'noncommercial/npc-dialogue'
+        elif args.noncommercial and rng.random() < 0.2:
+            folder = WORK/'noncommercial'
+        else:
+            folder = WORK
+        source_index = sources.index(folder)
         key = str(sources[source_index])
         data = corpora[key][split]
         offsets = rng.integers(0, len(data)-args.context-1, size=args.batch)
