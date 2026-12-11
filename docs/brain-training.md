@@ -1,6 +1,6 @@
 # Little Code Person: training preparation
 
-One 1,000-step model was trained before the latest books and lines were added. It ran on the Mac GPU in 33 seconds, but its replies were muddled. No run has used the latest corpus. The small Llama-style model is initialised from random numbers. It uses a 4,000-piece tokenizer and contains 2,539,200 parameters. A float32 llama2.c model and tokenizer are about 10.2 MB together; the checkpoint and training software are much larger and stay in `work/brain/`.
+Two 1,000-step models have been trained. The first, before the latest books and lines, ran on the Mac GPU in 33 seconds and gave muddled replies. The second used the updated corpus and ran on the Mac GPU in 47.3 seconds. Its reported validation loss was 5.517, averaged over ten randomly sampled batches. A few sampled completions were shorter and more character-like than the first model's, but still included muddled phrases. This small sample does not establish an overall improvement. The small Llama-style model is initialised from random numbers. It uses a 4,000-piece tokenizer and contains 2,539,200 parameters. A float32 llama2.c model and tokenizer are about 10.2 MB together; the checkpoint and training software are much larger and stay in `work/brain/`.
 
 The model and export code under `tools/brain/llama2c/` is from [llama2.c](https://github.com/karpathy/llama2.c), commit `350e04fe35433e6d2941dce5a1f53308f87058eb`, MIT licence; see the included licence. No pre-trained model is downloaded or used.
 
