@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pick a draft written reply for a question and state supplied by the game."""
 import argparse
+from difflib import get_close_matches
 import json
 import random
 import re
@@ -27,10 +28,16 @@ def question_from_text(dialogue, message):
 
 
 def answer(dialogue, message, state, rng, stories, songs):
+    original_song = re.search(
+        r'\b(?:write|make up|invent)\b.*\b(?:song|rap|poem|lyrics)\b', message, re.I
+    )
+    if songs is not None and original_song:
+        return 'I can perform a piece from my songbook. Ask me for a title, or say “Sing a song”.'
     song = re.fullmatch(r'\s*(?:(?:could|can) you )?(?:please )?(?:sing|rap|recite)\b(.*)',
                         message, re.I)
     if songs is not None and song:
-        return perform(songs, song[1], rng)
+        title = re.sub(r'^\s*(?:me\s+)?a\s+(?:song|rap|poem)\s+about\s+', '', song[1], flags=re.I)
+        return perform(songs, title, rng)
     story = re.search(r'\b(?:story|tale)\s+about\s+(.+)', message, re.I)
     if stories is not None and story:
         return tell_story(stories, story[1])
@@ -56,7 +63,11 @@ def chat(dialogue, rng, stories, songs):
                 state = next_state
                 print(f'State: {state}')
             else:
-                print('Unknown state. Type :states for the available states.')
+                suggestion = get_close_matches(next_state, sorted(states), n=1, cutoff=0.6)
+                if suggestion:
+                    print(f'Did you mean :state {suggestion[0]}?')
+                else:
+                    print('Use :state NAME on its own line. Type :states for the available states.')
         elif message:
             print('Him:', answer(dialogue, message, state, rng, stories, songs))
 

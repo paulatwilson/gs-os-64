@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 STOP_WORDS = {
-    'a', 'an', 'about', 'could', 'have', 'i', 'little', 'me', 'please',
+    'a', 'an', 'about', 'and', 'could', 'have', 'i', 'little', 'me', 'please',
     'short', 'story', 'tale', 'tell', 'the', 'tiny', 'you',
 }
 
@@ -27,7 +27,7 @@ def find_story(stories, request):
     ranked = []
     for subject, story in stories:
         terms = set(subject_words(subject))
-        if query & terms:
+        if query & terms and len(query & terms) * 2 >= len(query):
             ranked.append((len(query & terms) / len(query | terms), subject, story))
     if not ranked:
         return None, False
