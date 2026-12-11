@@ -26,6 +26,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--start', action='store_true', help='actually begin training')
     parser.add_argument('--noncommercial', action='store_true', help='mix in the separate non-commercial books')
+    parser.add_argument('--extra-corpus', type=Path,
+                        help='mix in a prepared extra corpus inside work/brain')
     parser.add_argument('--npc', action='store_true', help='mix in labelled character lines and, with --noncommercial, empathetic dialogue')
     parser.add_argument('--size', choices=('small', 'medium'), default='small', help='model size (default: small)')
     parser.add_argument('--steps', type=int, default=1000)
@@ -77,6 +79,17 @@ def main():
             dialogue_record = json.loads((WORK/'noncommercial/npc-dialogue/tokenizer-provenance.json').read_text())
             if dialogue_record['sources']['empatheticdialogues.tar.gz'] != file_hash(WORK/'noncommercial/datasets/empatheticdialogues.tar.gz'):
                 raise SystemExit('Dialogue source changed. Run tools/brain/npc_data.py again.')
+    extra = args.extra_corpus.resolve() if args.extra_corpus else None
+    if extra:
+        if not extra.is_relative_to(WORK.resolve()) or extra in sources:
+            parser.error('--extra-corpus must name a separate prepared folder inside work/brain')
+        manifest = json.loads((extra/'manifest.json').read_text())
+        if manifest['tokenizer_sha256'] != file_hash(WORK/'tokenizer.model'):
+            raise SystemExit('Extra corpus does not match the tokenizer.')
+        if any(file_hash(extra/f'{split}.bin') != manifest['token_sha256'][split]
+               for split in ('train', 'val')):
+            raise SystemExit('Extra corpus tokens do not match the manifest.')
+        sources.append(extra)
     inputs = [folder / f'{split}.bin' for folder in sources for split in ('train', 'val')]
     for path in inputs:
         if not path.is_file() or path.stat().st_size <= (args.context+1)*2 or path.stat().st_size % 2:
@@ -87,6 +100,8 @@ def main():
     print('Data:', 'base plus non-commercial' if args.noncommercial else 'base only')
     if args.npc:
         print('NPC mix: 15% labelled character lines' + (', 5% non-commercial dialogue' if args.noncommercial else ''))
+    if extra:
+        print(f'Extra corpus: {extra}; half of batches remaining after NPC sampling. Non-commercial run.')
     if not args.start:
         print('Plan only. No training started. Add --start to run.')
         return
@@ -100,6 +115,8 @@ def main():
             folder = WORK/'npc/situations'
         elif args.npc and args.noncommercial and pick < 0.20:
             folder = WORK/'noncommercial/npc-dialogue'
+        elif extra and rng.random() < 0.5:
+            folder = extra
         elif args.noncommercial and rng.random() < 0.2:
             folder = WORK/'noncommercial'
         else:
@@ -111,15 +128,19 @@ def main():
         x = np.stack([np.asarray(data[i:i+args.context], dtype=np.int64) for i in offsets])
         y = np.stack([np.asarray(data[i+1:i+args.context+1], dtype=np.int64) for i in offsets])
         return torch.from_numpy(x).to(device), torch.from_numpy(y).to(device)
-    run_root = WORK / ('runs-noncommercial' if args.noncommercial else 'runs')
+    noncommercial = bool(args.noncommercial or extra)
+    run_root = WORK / ('runs-noncommercial' if noncommercial else 'runs')
     run_root.mkdir(parents=True, exist_ok=True)
     run = run_root / (time.strftime('%Y%m%d-%H%M%S') + '-' + str(os.getpid()))
     run.mkdir(exist_ok=False)
-    provenance = {'args':vars(args), 'device':device, 'parameters':params,
+    provenance = {'args':vars(args) | {'extra_corpus': str(extra) if extra else None},
+                  'device':device, 'parameters':params,
                   'tokenizer_sha256':file_hash(WORK/'tokenizer.model'),
                   'inputs':{str(p.relative_to(WORK)):file_hash(p) for p in inputs},
-                  'notice':'Non-commercial corpus; do not use commercially' if args.noncommercial else 'Base corpus'}
+                  'notice':'Non-commercial corpus; do not use commercially' if noncommercial else 'Base corpus'}
     (run/'manifest.json').write_text(json.dumps(provenance,indent=2)+'\n')
+    if extra:
+        shutil.copyfile(extra/'manifest.json', run/'extra-corpus-manifest.json')
     shutil.copyfile(WORK/'tokenizer.bin', run/'tokenizer.bin')
     shutil.copyfile(WORK/'tokenizer.model', run/'tokenizer.model')
     model.to(device)
