@@ -14,12 +14,19 @@ export function moodName(mood: int): string {
     return mood == tired ? "Tired" : "Rested";
 }
 
+// What he chooses to do, when asked: nothing new, rest in bed, or a
+// walk round the room (game/game's goRest and goWander).
+export const actNone = 0;
+export const actRest = 1;
+export const actWander = 2;
+
 // What he does: words for his speech bubble, or a song to show in a
-// panel (no words then).
+// panel (no words then), and an action.
 export type Reply = {
     words: string;
     songTitle: string;
     song: string[];
+    action: int;
 };
 
 // The words without case, the punctuation at the ends of sentences, or
@@ -40,12 +47,18 @@ export function reply(words: string, mood: int): Reply {
     let asked = plain(words);
     if (asked == "how are you feeling") {
         let said = mood == tired ? "I could do with a nap." : "Ready to see what today brings.";
-        return { words: said, songTitle: "", song: [] };
+        return { words: said, songTitle: "", song: [], action: actNone };
+    }
+    if (asked == "what do you want to do") {
+        if (mood == tired) {
+            return { words: "I'd like a rest.", songTitle: "", song: [], action: actRest };
+        }
+        return { words: "I fancy a wander.", songTitle: "", song: [], action: actWander };
     }
     if (asked == "sing off by one") {
-        return { words: "", songTitle: offByOneTitle, song: offByOne };
+        return { words: "", songTitle: offByOneTitle, song: offByOne, action: actNone };
     }
-    return { words: "Could you ask me another way?", songTitle: "", song: [] };
+    return { words: "Could you ask me another way?", songTitle: "", song: [], action: actNone };
 }
 
 // ---- The song's panel ----
@@ -83,10 +96,13 @@ export function checkReplies(): string[] {
         { said: "  how are you FEELING  ", mood: tired, want: "I could do with a nap." },
         { said: "What's your name?", mood: rested, want: "Could you ask me another way?" },
         { said: "What's your name?", mood: tired, want: "Could you ask me another way?" },
+        { said: "What do you want to do?", mood: tired, want: "I'd like a rest." },
+        { said: "What do you want to do?", mood: rested, want: "I fancy a wander." },
     ];
     for (let k of cases) {
         let r = reply(k.said, k.mood);
-        let ok = r.words == k.want && r.song.length == 0;
+        let act = k.want == "I'd like a rest." ? actRest : (k.want == "I fancy a wander." ? actWander : actNone);
+        let ok = r.words == k.want && r.song.length == 0 && r.action == act;
         out = [...out, `${ok ? "PASS" : "FAIL"}  ${moodName(k.mood)}: "${k.said}" -> "${r.words}"`];
     }
     for (let m of [rested, tired]) {

@@ -19,13 +19,14 @@ import { theme } from "music/theme";
 import { width, height } from "screen/screen";
 import { Film, newFilm, drawFilm, colourfulAt, filmBeats } from "film/film";
 import { Title, TitleLook, newTitle, titleStart, titleStep, titleHop, titleHopped, drawTitle } from "title/title";
-import { Game, Play, newGame, gameStart, gameStep, speak, drawGame, isTired, checkEnergy } from "game/game";
-import { reply, rested, tired, moodName, drawSongPanel, checkReplies } from "talk/talk";
+import { Game, Play, newGame, gameStart, gameStep, speak, drawGame, isTired, checkEnergy, goRest, goWander,
+         checkActions } from "game/game";
+import { reply, rested, tired, moodName, drawSongPanel, checkReplies, actRest, actWander } from "talk/talk";
 
 // The replies checked, in text, before any window: a line each.
 if (args().includes("check")) {
     let failed = false;
-    for (let line of [...checkReplies(), ...checkEnergy()]) {
+    for (let line of [...checkReplies(), ...checkEnergy(), ...checkActions()]) {
         print(line);
         failed = failed || line.startsWith("FAIL");
     }
@@ -198,6 +199,11 @@ function send() {
         songLines = r.song;
     } else {
         songTitle = "";
+        if (r.action == actRest) {
+            play = goRest(play);
+        } else if (r.action == actWander) {
+            play = goWander(play);
+        }
         play = speak(play, r.words);
     }
 }

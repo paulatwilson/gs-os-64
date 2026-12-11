@@ -65,6 +65,7 @@ export type Play = {
     sayFrom: float;                 // when he started, in seconds
     sayLong: float;                 // how long his voice takes, seconds
     energy: float;                  // 0 to energyFull: awake wears it down, bed brings it back
+    resting: bool;                  // he chose to rest: in bed till his energy's full
 };
 
 export function newGame(win: Window): Game, error {
@@ -88,7 +89,7 @@ const restsPerSecond = 10.0;
 // The game starting at the window's time `now`.
 export function gameStart(at: float): Play {
     return { t: 0, started: at, lastFrame: 0, x: 752 * k, target: 2, walking: false, walkedFor: 0, restUntil: 2,
-             saying: "", sayLines: [], sayFrom: 0, sayLong: 0, energy: energyFull };
+             saying: "", sayLines: [], sayFrom: 0, sayLong: 0, energy: energyFull, resting: false };
 }
 
 // ---- His energy ----
@@ -285,18 +286,109 @@ export function gameStep(p: Play, at: float): Play {
             q.x = goal;
             q.walking = false;
             q.restUntil = t + 3 + random() * 5;
+            if (q.resting) {
+                return q;           // in bed by choice: nothing said over his choice
+            }
             let words = spots[q.target].line;
             if (words != "" && random() < 0.7) {
                 return speak(q, words);
             }
         }
+    } else if (q.resting && q.energy < energyFull) {
+        // In bed by choice: he stays till his energy's full.
     } else if (t > q.restUntil) {
+        q.resting = false;
         let next = floor(random() * (spots.length - 1));
         q.target = next >= q.target ? next + 1 : next;
         q.walking = true;
         q.walkedFor = 0;
     }
     return q;
+}
+
+// ---- What he chooses to do (talk/talk's actions) ----
+
+// He goes to his bed and rests there till his energy's full, by the
+// walking and stopping he always does (gameStep). Already there and
+// standing: he rests at once.
+export function goRest(p: Play): Play {
+    let q = { ...p, target: 0, resting: true };
+    if (!q.walking && q.x == spots[0].x) {
+        return q;
+    }
+    q.walking = true;
+    q.walkedFor = 0;
+    return q;
+}
+
+// He walks to somewhere else in the room: not his bed, not where he is
+// or was going.
+export function goWander(p: Play): Play {
+    let choices: int[] = [];
+    for (let i = 1; i < spots.length; i++) {
+        if (i != p.target) {
+            choices = [...choices, i];
+        }
+    }
+    let q = { ...p, resting: false, walking: true, walkedFor: 0.0 };
+    q.target = choices[floor(random() * choices.length)];
+    return q;
+}
+
+// A check, for open "Little Code Person" check: each action played out
+// by gameStep, a frame a tenth of a second, a line each, PASS or FAIL.
+export function checkActions(): string[] {
+    let out: string[] = [];
+    // Tired, in the middle of the room: he goes to bed and stays till full.
+    let p = gameStart(0);
+    p.energy = 20;
+    p = goRest(p);
+    let at = 0.0;
+    let arrived = -1.0;
+    let leftEarly = false;
+    while (at < 60 && p.energy < energyFull) {
+        at += 0.1;
+        p = gameStep(p, at);
+        if (arrived < 0 && !p.walking && p.target == 0) {
+            arrived = at;
+        }
+        // Leaving as he gets full is his choice done, not early.
+        if (arrived >= 0 && p.energy < energyFull && (p.walking || p.target != 0)) {
+            leftEarly = true;
+        }
+    }
+    let ok = arrived >= 0 && !leftEarly && p.energy == energyFull && !p.resting;
+    out = [...out, `${ok ? "PASS" : "FAIL"}  Rest: in bed after ${floor(arrived * 10 + 0.5) / 10} s, stayed till full (${p.energy}), then free to wander`];
+    // Already in bed: rests there till full, no walk.
+    let b = gameStart(0);
+    b.x = spots[0].x;
+    b.target = 0;
+    b.energy = 50;
+    b = goRest(b);
+    let moved = b.walking;
+    at = 0.0;
+    while (at < 60 && b.energy < energyFull) {
+        at += 0.1;
+        b = gameStep(b, at);
+        moved = moved || (b.energy < energyFull && (b.walking || b.target != 0));
+    }
+    ok = !moved && b.energy == energyFull;
+    out = [...out, `${ok ? "PASS" : "FAIL"}  Rest: already at the bed, full in ${floor(at * 10 + 0.5) / 10} s, no walk`];
+    // Rested: a walk to another spot, not the bed, kept to the end.
+    let w = gameStart(0);
+    let from = w.target;
+    w = goWander(w);
+    let goal = w.target;
+    let kept = true;
+    at = 0.0;
+    while (at < 30 && w.walking) {
+        at += 0.1;
+        w = gameStep(w, at);
+        kept = kept && w.target == goal;
+    }
+    ok = goal != 0 && goal != from && kept && !w.walking && w.x == spots[goal].x;
+    out = [...out, `${ok ? "PASS" : "FAIL"}  Wander: from spot ${from} to spot ${goal}, walked all the way in ${floor(at * 10 + 0.5) / 10} s`];
+    return out;
 }
 
 // The game as it is now.
