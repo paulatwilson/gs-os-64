@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from focus import WORK, examples, sha, spm, torch, Transformer, ModelArgs
+from focus import WORK, PATTERN, examples, sha, spm, torch, Transformer, ModelArgs
 from evaluate import situation_replies
 
 
@@ -13,10 +13,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('first', type=Path)
     p.add_argument('second', type=Path)
-    p.add_argument('--count', type=int, default=40)
+    p.add_argument('--count', type=int, help='number of labels (default: 40, or all labels from --labels-from)')
+    p.add_argument('--labels-from', type=Path, help='compare the labelled situations in this text file')
+    p.add_argument('--allow-different-training', action='store_true', help='compare models with different situation training sets')
     p.add_argument('--output', type=Path, required=True, help='new JSON file inside work/brain')
     args = p.parse_args()
-    if args.count < 1: p.error('count must be positive')
+    if args.count is not None and args.count < 1: p.error('count must be positive')
     output = args.output.resolve()
     if not output.is_relative_to(WORK.resolve()): p.error('output must be inside work/brain')
     if output.exists(): raise SystemExit(f'{output} already exists; left unchanged')
@@ -27,9 +29,11 @@ def main():
     key = 'npc/situations/val.bin'
     train_key = 'npc/situations/train.bin'
     if (not p0['inputs'].get(key) or p0['inputs'][key] != p1['inputs'].get(key) or
-        not p0['inputs'].get(train_key) or p0['inputs'][train_key] != p1['inputs'].get(train_key) or
+        not p0['inputs'].get(train_key) or not p1['inputs'].get(train_key) or
         p0['tokenizer_sha256'] != p1['tokenizer_sha256']):
-        raise SystemExit('Checkpoints do not share the same situation splits and tokenizer')
+        raise SystemExit('Checkpoints do not have matching held-out situations and tokenizer')
+    if p0['inputs'][train_key] != p1['inputs'][train_key] and not args.allow_different_training:
+        raise SystemExit('Situation training sets differ; use --allow-different-training for an intentional comparison')
     if sha(runs[0]/'tokenizer.model') != p0['tokenizer_sha256'] or sha(runs[1]/'tokenizer.model') != p1['tokenizer_sha256']:
         raise SystemExit('A run tokenizer does not match its checkpoint')
     val = WORK / key
@@ -41,12 +45,23 @@ def main():
     context = checkpoints[0]['model_args']['max_seq_len']
     labels = {row[3] for row in examples(val, tokenizer, context)}
     def digest(label): return hashlib.sha256((label[0] + '\0' + label[1]).encode()).digest()
-    labels = sorted(labels, key=digest)[:args.count]
-    if len(labels) < args.count: raise SystemExit(f'Only {len(labels)} distinct held-out label pairs available')
+    if args.labels_from:
+        wanted = set()
+        for number, line in enumerate(args.labels_from.read_text(encoding='utf-8').splitlines(), 1):
+            if not line.strip() or line.lstrip().startswith('#'): continue
+            match = PATTERN.fullmatch(line.strip())
+            if not match: raise SystemExit(f'Invalid label source line {number}')
+            wanted.add((match[1], match[2]))
+        if not wanted or not wanted <= labels: raise SystemExit('Some requested labels have no held-out examples')
+        labels = wanted
+    count = args.count if args.count is not None else len(labels) if args.labels_from else 40
+    labels = sorted(labels, key=digest)[:count]
+    if len(labels) < count: raise SystemExit(f'Only {len(labels)} distinct held-out label pairs available')
     report = {'checkpoints': [str(args.first), str(args.second)],
               'checkpoint_sha256': [sha(args.first), sha(args.second)],
               'tokenizer_sha256': p0['tokenizer_sha256'], 'validation_sha256': p0['inputs'][key],
-              'training_sha256': p0['inputs'][train_key],
+              'training_sha256': [p0['inputs'][train_key], p1['inputs'][train_key]],
+              'labels_source_sha256': sha(args.labels_from) if args.labels_from else None,
               'temperature': 0.8, 'top_k': 40, 'max_tokens': 40, 'examples': []}
     for mood, situation in labels:
         report['examples'].append({'mood': mood, 'situation': situation,

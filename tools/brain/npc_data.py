@@ -57,6 +57,7 @@ def write_set(folder, splits, tokenizer, sources):
         counts[split] = len(rows)
     (folder / 'tokenizer-provenance.json').write_text(json.dumps({
         'tokenizer_sha256': digest(WORK / 'tokenizer.model'), 'sources': sources,
+        'token_sha256': {name: digest(folder / f'{name}.bin') for name in splits},
         'examples': counts}, indent=2) + '\n')
     print(folder.relative_to(WORK), counts)
 

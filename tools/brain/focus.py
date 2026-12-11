@@ -120,8 +120,9 @@ def main():
     p.add_argument('--checkpoint-every', type=int, default=200)
     p.add_argument('--seed', type=int, default=64)
     args = p.parse_args()
-    if args.steps < 1 or args.batch < 1 or args.learning_rate <= 0 or args.checkpoint_every < 1 or not 0 < args.extra_fraction < 1:
+    if args.steps < 1 or args.batch < 1 or args.learning_rate <= 0 or args.checkpoint_every < 1:
         p.error('steps, batch, learning rate and checkpoint interval must be positive')
+    if not 0 < args.extra_fraction < 1: p.error('extra fraction must be greater than 0 and less than 1')
     if args.start and args.measure: p.error('use either --start or --measure')
     if not args.checkpoint.is_file(): p.error('checkpoint does not exist')
     # Only load checkpoints we created ourselves. PyTorch checkpoint files can run code.
@@ -158,6 +159,8 @@ def main():
         if sha(WORK/'lines-situations.txt') != sources['lines-situations.txt']:
             raise SystemExit('Original lines changed since the expanded data was prepared')
         candidate_paths = {key: expanded/f'{key}.bin' for key in ('train', 'val')}
+        if any(sha(path) != manifest.get('token_sha256', {}).get(key) for key, path in candidate_paths.items()):
+            raise SystemExit('Expanded token files changed since preparation')
         if sha(candidate_paths['val']) != inputs['npc/situations/val.bin']:
             raise SystemExit('Expanded data changed the held-out token file')
         candidate = {key: examples(path, tokenizer, context) for key, path in candidate_paths.items()}
