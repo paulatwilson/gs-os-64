@@ -1,0 +1,15 @@
+// %NAME%: the program starts here.
+import { newWindow, newButton, newLabel, onClick, setText, run } from "Toolbox";
+import { countText } from "counting/counting";
+
+let count = 0;
+let win = newWindow("%NAME%", 10, 40);
+let label = newLabel(win, 2, 2, 36, countText(count));
+let more = newButton(win, 5, 2, "Add one");
+
+onClick(more, () => {
+    count++;
+    setText(label, countText(count));
+});
+
+run();

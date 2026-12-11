@@ -1,0 +1,7 @@
+// Words for the count. A Tinkle file holds functions, types and consts.
+export function countText(count: int): string {
+    if (count == 1) {
+        return "Clicked once";
+    }
+    return `Clicked ${count} times`;
+}

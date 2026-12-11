@@ -1,0 +1,14 @@
+// The ball: where it is, and how it moves.
+export type Ball = { x: float; y: float; };
+
+const speed = 0.2;              // points a millisecond
+
+export function newBall(x: float, y: float): Ball {
+    return { x: x, y: y };
+}
+
+// The ball after `ms` milliseconds going in direction dx, dy.
+export function moved(ball: Ball, dx: float, dy: float, ms: float): Ball {
+    let step = ms * speed;
+    return { x: ball.x + dx * step, y: ball.y + dy * step };
+}

@@ -63,6 +63,48 @@ A project is a folder holding one program (TNKR) and any number of Tinkle files 
 - **The Controls palette** can't drop a control into a Tinkle file: the code view says so and offers the program.
 - A Tinkle file shared by several projects is opened where it is, not copied.
 
+### The project folder (Paul's choices, 11 Dec 2026; not built yet)
+
+Every project has the same layout, tidy like a TypeScript project. File names are lowercase.
+
+```
+/Home/Documents/Tinker/Projects/space rocks/
+    project.info          the app's name, id, version, description, copyright, licences
+    source/
+        main.tnkr         the program starts here
+        ship/ship.tnkl    Tinkle files, in subfolders by job
+        scores.tnkl
+    assets/
+        icon.svg
+        licences/gsos64.txt
+    build/                made by the compiler, safe to delete
+        Space Rocks/      the finished app (package.info, Icon, Licences)
+    .project-settings/    hidden, kept by the Workshop (stop points)
+```
+
+```
+# project.info
+name = Space Rocks
+id = 7f3a9c21e4b05d88
+version = 1.2.7
+description = Shoot the rocks before they hit you
+copyright = Copyright © 2026 Paul Wilson
+licence 1 name = GS/OS 64 (PolyForm Noncommercial 1.0.0)
+licence 1 file = assets/licences/gsos64.txt
+```
+
+- **`name`** is a setting, any case, as in VB or VC++. It names the built app; the folder stays lowercase.
+- **`id`** is made once, when the project is created, and never changes.
+- **`version`** is Major.Minor.Build. A plain build adds 1 to Build; `-minor` adds 1 to Minor and sets Build to 0; `-major` adds 1 to Major and sets Minor and Build to 0. Run and Debug in the Workshop never change it. Shown in About and Get Info. History of the code is Git's job, not ours.
+- **One compiler** for the command line and the Workshop. It finds imports in subfolders of `source/` (`import { Ship } from "ship/ship"`), reads project.info, and builds the app into `build/`, writing package.info and copying in the icon and licences (names-spec "package.info").
+- **New projects:** one shared library makes them, used by `tinker init` (`tinker init game "space rocks"`) and the Workshop's New Project, so both make the same thing. Templates: window app, game, command-line program.
+- **Older programs** (a folder with no project.info) all move to this layout; the old way goes. The Workshop's own code in the repo follows it too.
+- **Deploying:** a build stays in `build/`. Copy it by hand, or `tinker deploy` copies it to `/Home/Apps`; an admin's `tinker deploy system` copies it to `/Apps` for everyone. If an app with the same id is already there, it asks first ("Replace Space Rocks 1.2.6 with 1.2.7?").
+- **Step 1 built (11 Dec 2026), not tried in QEMU yet:** `tinker/project.c` (text only, shared by GS/OS's `tinker` and the Mac's `tkbuild`) reads project.info, moves the version on and makes package.info. The checker takes `ship/ship` imports (no `.`, `..` or leading `/`); a file's own folder is searched first, then `source/`, then the libraries. `tinker [-same | -minor | -major] [PLACE]` looks up from PLACE (or the current folder) for project.info and builds `source/main` into `build/NAME/`, with Icon and Licences; `-debug` never changes the version. `tkbuild -project FOLDER [-info FILE]` does the same on the Mac. Until step 4, the Workshop's Run still calls `tinker` with a single file, so it only works on a project.
+- **Step 2 built (11 Dec 2026), not tried in QEMU yet:** `tinker init [-in FOLDER] [TEMPLATE] NAME` (it asks for the template if it's left out) and `tinker init -list`. The folder is NAME in lowercase; project.info keeps NAME as typed, with a new id and version 1.0.0; `.project-settings/` is made hidden. Templates `window`, `game` and `command` are in `tinker/templates/` (each a small working program importing a Tinkle file from a subfolder, with an icon); `%NAME%` in Tinker files and the icon becomes the name. The Workshop's New Project will run `tinker init`, so both make exactly the same project.
+- **Step 3 built (11 Dec 2026), not tried in QEMU yet:** `tinker deploy [system] [-yes] [PLACE]`. It needs a build first. An app with the same id is written over in place, so it keeps its identity (its folder's UUID); a different app of that name is left alone. `-yes` is for the Workshop, which asks in its own dialog. Init and deploy share one copying routine.
+- **Templates are folders.** Built-in ones in the tinker package, `System/Commands/tinker/Libraries/Templates/`; your own in `/Home/Documents/Tinker/Templates/`. Both show in the list.
+
 ## Flow
 
 The Flow tab draws the program as boxes and wires:

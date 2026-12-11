@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from focus import WORK, batch, examples, sha, spm, torch, Transformer, ModelArgs
+from focus import WORK, PATTERN, batch, examples, sha, spm, torch, Transformer, ModelArgs
 import torch.nn.functional as F
 
 
@@ -13,6 +13,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('checkpoint', type=Path)
     p.add_argument('--batch', type=int, default=8)
+    p.add_argument('--labels-from', type=Path, help='only test the labelled situations in this text file')
     p.add_argument('--output', type=Path, help='write a new detailed report inside work/brain')
     args = p.parse_args()
     if args.batch < 1: p.error('batch must be positive')
@@ -31,6 +32,16 @@ def main():
         paths[split] = path
     context = ck['model_args']['max_seq_len']
     train, val = (examples(paths[x], tokenizer, context) for x in ('train', 'val'))
+    if args.labels_from:
+        wanted = set()
+        for number, line in enumerate(args.labels_from.read_text(encoding='utf-8').splitlines(), 1):
+            if not line.strip() or line.lstrip().startswith('#'): continue
+            match = PATTERN.fullmatch(line.strip())
+            if not match: raise SystemExit(f'Invalid label source line {number}')
+            wanted.add((match[1], match[2]))
+        present = {row[3] for row in val}
+        if not wanted or not wanted <= present: raise SystemExit('Some requested labels have no held-out examples')
+        val = [row for row in val if row[3] in wanted]
     if {x[2] for x in train} & {x[2] for x in val}: raise SystemExit('Held-out replies overlap training replies')
     labels = {}
     for _, _, _, (mood, situation) in train: labels.setdefault(mood, set()).add(situation)
@@ -76,12 +87,15 @@ def main():
     ties = sum(abs(x['margin']) <= 1e-6 for x in results)
     report = {'checkpoint': str(args.checkpoint), 'checkpoint_sha256': sha(args.checkpoint),
               'tokenizer_sha256': prov['tokenizer_sha256'], 'validation_sha256': prov['inputs']['npc/situations/val.bin'],
+              'labels_source_sha256': sha(args.labels_from) if args.labels_from else None,
               'pairs': len(results), 'skipped': skipped, 'correct_label_preferred': wins, 'ties': ties,
               'other_label_preferred': len(results)-wins-ties,
+              'mean_correct_loss': sum(x['correct_loss'] for x in results) / len(results),
               'mean_margin': sum(x['margin'] for x in results) / len(results), 'examples': results}
     print(f"Held-out replies: {len(results)}; skipped: {skipped}")
     print(f"Original situation preferred: {wins}/{len(results)}; other situation: {report['other_label_preferred']}; ties: {ties}")
     print(f"Mean reply-loss difference (other minus original): {report['mean_margin']:.4f}")
+    print(f"Mean reply loss for original situations (per example): {report['mean_correct_loss']:.4f}")
     print('This is a controlled diagnostic, not a judgement of meaning: some replies fit both situations.')
     if args.output:
         path = args.output.resolve()

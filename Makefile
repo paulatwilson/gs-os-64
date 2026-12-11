@@ -310,7 +310,7 @@ $(patsubst %,$(BUILD)/programs/%,$(SMB2_PROGS)): $(LIBGSSMB) $(LIBSMB2)
 # built for GS/OS as a
 # library for the tinker command. The same files build on the Mac for
 # make test-tinker.
-TINKER_CORE_OBJS := $(patsubst %,$(BUILD)/user/%.o,tinker/a64.c tinker/elf.c tinker/link.c tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c tinker/gen.c)
+TINKER_CORE_OBJS := $(patsubst %,$(BUILD)/user/%.o,tinker/a64.c tinker/elf.c tinker/link.c tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c tinker/project.c tinker/gen.c)
 LIBTINKERCORE    := $(BUILD)/libtinkercore.a
 $(TINKER_CORE_OBJS): $(wildcard tinker/*.h)
 $(LIBTINKERCORE): $(TINKER_CORE_OBJS)
@@ -396,7 +396,7 @@ TKBUILD := $(BUILD)/tools/tkbuild
 $(TKBUILD): tinker/tests/tkbuild.c $(wildcard tinker/*.c tinker/*.h)
 	@mkdir -p $(dir $@)
 	$(HOSTCC) -O1 -Icommon/include -Itinker tinker/tests/tkbuild.c tinker/lex.c tinker/parse.c tinker/tree.c \
-	  tinker/check.c tinker/gen.c tinker/a64.c tinker/link.c tinker/elf.c -o $@
+	  tinker/check.c tinker/project.c tinker/gen.c tinker/a64.c tinker/link.c tinker/elf.c -o $@
 $(BUILD)/programs/workshop: userland/apps/workshop/Workshop.tnkr $(wildcard tinker/lib/*.tnkl) $(TKBUILD) $(TINKER_PACKAGE_LIBS)
 	@mkdir -p $(dir $@)
 	$(TKBUILD) -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/lib -libs $(TINKER_LIBS) -o $@ $<
@@ -519,7 +519,12 @@ $(BUILD)/voxbox/Words: tools/voxbox/words.py userland/third_party/britfone/britf
 	@mkdir -p $(dir $@)
 	python3 tools/voxbox/words.py $@
 
-$(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(TIME_ZONES) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt $(BUILD)/voxbox/Words disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
+# Tinker's project templates (tinker/templates), each file and folder
+# below a template's top, named from tinker/templates. No spaces in them.
+TINKER_TEMPLATE_DIRS := $(sort $(patsubst tinker/templates/%,%,$(shell find tinker/templates -mindepth 1 -type d)))
+TINKER_TEMPLATE_FILES := $(patsubst tinker/templates/%,%,$(shell find tinker/templates -mindepth 2 -type f))
+
+$(DISK_STAMP): disk/icons/app-circuitstack.svg $(addprefix tinker/templates/,$(TINKER_TEMPLATE_FILES)) userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(TIME_ZONES) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt $(BUILD)/voxbox/Words disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BASTARDCAT_SOUNDS) $(wildcard disk/bastardcat/sprites/*.svg) $(BUILD)/pictures/ok $(KEYBOARDS) disk/themes/keycap-controls.svg $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
@@ -652,6 +657,18 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	  $(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/$$l || exit 1; \
 	done
 	@$(MKVOL) add $(DISK) tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
+	@# Project templates for tinker init and the Workshop's New Project
+	@# (tinker/templates/README.md): Tinker files lose their ending.
+	@$(MKVOL) folder $(DISK) System/Commands/tinker/Libraries/Templates
+	@for d in $(TINKER_TEMPLATE_DIRS); do \
+	  $(MKVOL) folder $(DISK) "System/Commands/tinker/Libraries/Templates/$$d" || exit 1; \
+	done
+	@for f in $(TINKER_TEMPLATE_FILES); do \
+	  g="$$f"; case "$$f" in \
+	    *.tnkr) t=TNKR; g="$${f%.tnkr}";; *.tnkl) t=TNKL; g="$${f%.tnkl}";; \
+	    *.svg) t=SVG;; *.info) t=INI;; *) t=TXT;; esac; \
+	  $(MKVOL) add $(DISK) "tinker/templates/$$f" "System/Commands/tinker/Libraries/Templates/$$g" $$t || exit 1; \
+	done
 	@$(MKVOL) folder $(DISK) Libraries
 	@for l in Maths Toolbox Ink MusicShop Foundry Programs Clock Brain; do \
 	  $(MKVOL) add $(DISK) tinker/lib/$$l.tnkl Libraries/$$l TNKL && $(MKVOL) lock $(DISK) Libraries/$$l || exit 1; \
@@ -1057,7 +1074,7 @@ test-decimals: $(USER_LIBS)
 TINKER_TEST := $(BUILD)/tinker-test
 TINKER_ROUNDS ?= 150
 TINKER_PARSE_ROUNDS ?= 20000
-TINKER_PARSER := tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c tinker/gen.c tinker/a64.c tinker/link.c tinker/elf.c
+TINKER_PARSER := tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c tinker/project.c tinker/gen.c tinker/a64.c tinker/link.c tinker/elf.c
 TINKER_CHECK = -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/tests/check/libs
 # The deepest a value may go: TK_MAX_DEPTH less one level for the value itself.
 TK_MAX_DEPTH_LEFT = $(shell expr $$(sed -n 's/^\#define TK_MAX_DEPTH //p' tinker/parse.h) - 1)

@@ -87,6 +87,8 @@ def main():
             path = WORK / relative
             if relative == 'npc/situations/val.bin' and (not path.exists() or sha(path) != expected):
                 path = run / 'situation-data/val.bin'
+            if relative == 'npc/conversations/val.bin' and (not path.exists() or sha(path) != expected):
+                path = run / 'conversation-data/val.bin'
             if not path.exists() or sha(path) != expected:
                 print(f'  {relative}: skipped, matching validation data unavailable')
                 continue

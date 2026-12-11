@@ -1,0 +1,5 @@
+// %NAME%: the program starts here.
+import { greeting } from "words/greeting";
+
+let name = input("What's your name? ");
+print(greeting(name));

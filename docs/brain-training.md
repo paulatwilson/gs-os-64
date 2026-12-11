@@ -64,6 +64,22 @@ Paul ran the expanded-data experiment for 600 steps. Full held-out reply loss wa
 
 If the draft file changes, prepare a new folder with `python3 tools/brain/expand_situations.py --output work/brain/npc/NEW_FOLDER`; the prepared data cannot be silently reused with edited drafts. Compare the full held-out loss and `label_test.py` on the unchanged holdout, and compare generated replies with `reply_study.py --allow-different-training`. This flag is intentional: the two models have different training sets even though their holdout and tokenizer match. `--labels-from work/brain/lines-situations-extra.txt` narrows the generated-reply study to the six labels in the draft file; these labels are still checked against the holdout.
 
+## Draft conversation experiment
+
+`work/brain/conversations-context-draft.jsonl` contains 64 **assistant-drafted** exchanges: 48 for training and 16 held out, across eight familiar mood/situation pairs. It does not replace either of Paul's lines files. The `conversation_data.py` preparation checks the format, token boundaries, labels and exact train/validation overlaps and keeps the prepared tokens separately in `work/brain/npc/conversations-context-v1/`. The held-out examples use familiar situations and similar questions; they are not an independent test of general conversation. Two held-out joke requests ask about different subjects while retaining the same mood and situation.
+
+The proposed short run begins with the earlier 200-step focused model. It mixes about 25% draft conversations with original situation examples, uses reply-only loss, and measures both the old 302-example situation holdout and the new 16-example conversation holdout every 50 steps:
+
+```sh
+python3 tools/brain/focus.py work/brain/runs-noncommercial/20261211-121506-focus-81060/checkpoint-000200.pt --conversation work/brain/npc/conversations-context-v1 --extra-fraction 0.25 --steps 200 --checkpoint-every 50 --start
+```
+
+The 200-step experiment took 49.5 seconds. At the start, full held-out reply loss was 3.246 for the original situations and 4.253 for the draft conversations. At step 50 it was 3.286 and 3.963 respectively; by step 200 it was 3.342 and 4.151. Lower is better. Step 50 was the best conversation score measured, while the original situation score worsened slightly. This is a small experiment, not proof of general conversation ability.
+
+In a teacher-forced check swapping user messages within the same mood and situation, the starting model preferred the original message for 8 of 16 replies, and both step 50 and step 200 preferred it for 9 of 16. Some swapped messages have similar meanings and can both fit, so this does not measure understanding. Fixed-seed generated replies were still often irrelevant or muddled, including at step 50. The step 200 samples also included a potentially offensive word. Earlier situation-only samples included exact training lines and some wrong situations. The model is not ready for unrestricted conversation. Repeated exposure to only 48 draft exchanges can cause memorisation. The saved reports are `work/brain/conversation-context-baseline-usercheck.json`, `work/brain/conversation-context-50.json` and `work/brain/conversation-context-200.json`. The next useful work is a wider, carefully reviewed set of distinct user requests and replies, followed by a separate holdout and another comparison.
+
+`tools/brain/conversation_test.py CHECKPOINT --data work/brain/npc/conversations-context-v1` measures held-out reply loss, prints the same-situation message check and generates fixed-seed replies for human review. Add `--output work/brain/NEW_REPORT.json` to save a new report without overwriting another. The conversation column in `compare.py` uses randomly selected validation windows, so it is not the same measurement as the full reply loss. `python3 tools/brain/test_conversation.py` checks the prepared data and reply masks without training. The present GS/OS `Brain` worker accepts mood and situation labels, not the user's words; the conversation prompt and game integration remain untested there. Results inherit the source checkpoint's non-commercial terms.
+
 `python3 tools/brain/test_focus.py` checks the response and padding masks without training. The 302 held-out replies were also checked for exact full-line matches against the current base training text; none were found. Similar phrases or passages in books were not ruled out.
 
 ## Check before starting

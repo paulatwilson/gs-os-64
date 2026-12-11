@@ -1,0 +1,7 @@
+// What to say back.
+export function greeting(name: string): string {
+    if (name == "") {
+        return "Hello, whoever you are.";
+    }
+    return `Hello, ${name}.`;
+}

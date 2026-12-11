@@ -1,0 +1,136 @@
+// The project's files (docs/workshop-spec.md, "The project folder"):
+// project.info at the top, the program in source/main, and the Tinkle
+// files it imports, in subfolders of source/ by job. The Workshop shows
+// each in a tab; the Toolbox and the other shared libraries are elsewhere,
+// and not shown.
+
+// A file of the project: its name (as Tinker names it in problems and
+// stop points: "main", "flow"), where it is, where it is in source/
+// ("flow/flow"), its text as last loaded or switched away from, whether
+// it's a Tinkle file, and whether it has changes not saved.
+export type Source = {
+    name: string;
+    path: string;
+    shown: string;
+    text: string;
+    library: bool;
+    changed: bool;
+};
+
+// The last part of a path: "/Main Drive/Home/Counter" gives "Counter".
+export function lastPart(path: string): string {
+    let parts = path.split("/");
+    return parts[parts.length - 1];
+}
+
+// The folder a path is in ("" for a bare name).
+export function folderOf(path: string): string {
+    let at = path.length - lastPart(path).length;
+    if (at <= 1) {
+        return "";
+    }
+    return path.slice(0, at - 1);
+}
+
+// A name in a folder ("" for none).
+export function inFolder(folder: string, name: string): string {
+    return folder == "" ? name : `${folder}/${name}`;
+}
+
+// The names a file imports: the text between quotes after `from`.
+export function importsOf(text: string): string[] {
+    let found: string[] = [];
+    for (let line of text.split("\n")) {
+        let at = line.indexOf("from \"");
+        if (at >= 0) {
+            let rest = line.slice(at + 6, line.length);
+            let end = rest.indexOf("\"");
+            if (end > 0) {
+                found = [...found, rest.slice(0, end)];
+            }
+        }
+    }
+    return found;
+}
+
+// A setting in project.info's text: `name = Space Rocks` gives "Space
+// Rocks" for "name"; "" if it isn't there.
+export function infoValue(text: string, key: string): string {
+    for (let line of text.split("\n")) {
+        let t = line.trim();
+        let eq = t.indexOf("=");
+        if (!t.startsWith("#") && eq > 0 && t.slice(0, eq).trim().toLowerCase() == key) {
+            return t.slice(eq + 1, t.length).trim();
+        }
+    }
+    return "";
+}
+
+// The project a path is in: the folder holding project.info, looking up
+// from the path (the project's folder, or any file in it). "" if none.
+export function projectOf(path: string): string {
+    let at = path;
+    while (at != "") {
+        let text, err = readFile(`${at}/project.info`);
+        if (err == none) {
+            return at;
+        }
+        at = folderOf(at);
+    }
+    return "";
+}
+
+// Where the project keeps something for the Workshop alone:
+// .project-settings/NAME (hidden, made by tinker init).
+export function settingsPath(project: string, name: string): string {
+    return `${project}/.project-settings/${name}`;
+}
+
+// The project's program, source/main, then every Tinkle file it imports,
+// and each of theirs: found in the importing file's own folder, then in
+// source/, as Tinker finds them. One not found there is a shared library.
+export function openProject(project: string): Source[], error {
+    let source = `${project}/source`;
+    let mainPath = `${source}/main`;
+    let text = try readFile(mainPath);
+    let files: Source[] = [{ name: "main", path: mainPath, shown: "main", text: text, library: false, changed: false }];
+    let i = 0;
+    while (i < files.length) {
+        let here = folderOf(files[i].path);
+        for (let name of importsOf(files[i].text)) {
+            for (let place of [here, source]) {
+                let where = `${place}/${name}`;
+                if (files.some((f) => { return f.path == where; })) {
+                    break;
+                }
+                let libText, err = readFile(where);
+                if (err == none) {
+                    let shown = where.startsWith(`${source}/`) ? where.slice(source.length + 1, where.length) : name;
+                    files = [...files, { name: lastPart(name), path: where, shown: shown, text: libText,
+                                         library: true, changed: false }];
+                    break;
+                }
+            }
+        }
+        i++;
+    }
+    return files, none;
+}
+
+// The file's name as a tab shows it, with the ending a Mac would give it:
+// "main.tnkr", "flow/flow.tnkl".
+export function tabName(f: Source): string {
+    return f.library ? `${f.shown}.tnkl` : `${f.shown}.tnkr`;
+}
+
+// The file of the project Tinker names so (with or without its folder),
+// or -1.
+export function fileNamed(files: Source[], name: string): int {
+    let short = lastPart(name);
+    for (let i = 0; i < files.length; i++) {
+        if (files[i].name == name || files[i].name == short || files[i].shown == name || lastPart(files[i].path) == short) {
+            return i;
+        }
+    }
+    return -1;
+}

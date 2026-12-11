@@ -21,6 +21,7 @@ from model import ModelArgs, Transformer
 from export import model_export
 
 PATTERN = re.compile(r'^\[Mood: ([^\]]+)\] \[Situation: ([^\]]+)\] -> "(.+)"$')
+CONVERSATION_PATTERN = re.compile(r'^\[Mood: ([^\]]+)\] \[Situation: ([^\]]+)\] \[User: ([^\]]+)\] -> "(.+)"$')
 
 
 def sha(path):
@@ -30,7 +31,7 @@ def sha(path):
     return h.hexdigest()
 
 
-def examples(path, tokenizer, context):
+def examples(path, tokenizer, context, conversation=False):
     """Read whole examples, keeping the prompt but scoring only the reply."""
     data = np.fromfile(path, dtype='<u2').tolist()
     rows, current = [], None
@@ -42,15 +43,17 @@ def examples(path, tokenizer, context):
             if current is None: raise ValueError(f'EOS without BOS in {path}')
             current.append(2)
             text = tokenizer.decode(current[1:-1])
-            match = PATTERN.fullmatch(text)
+            match = (CONVERSATION_PATTERN if conversation else PATTERN).fullmatch(text)
             if not match: raise ValueError(f'Bad situation example in {path}')
-            prefix = f'[Mood: {match[1]}] [Situation: {match[2]}] -> "'
+            prefix = (f'[Mood: {match[1]}] [Situation: {match[2]}] [User: {match[3]}] -> "'
+                      if conversation else f'[Mood: {match[1]}] [Situation: {match[2]}] -> "')
+            reply = match[4] if conversation else match[3]
             prefix_ids = [1] + tokenizer.encode(prefix)
             if current[:len(prefix_ids)] != prefix_ids:
                 raise ValueError('Tokenizer joined a prompt token to a reply; refusing to guess the boundary')
             if len(current) > context + 1: raise ValueError(f'Example exceeds context in {path}')
             if len(current) <= len(prefix_ids) + 1: raise ValueError(f'Empty response in {path}')
-            rows.append((current, len(prefix_ids), match[3], (match[1], match[2])))
+            rows.append((current, len(prefix_ids), reply, (match[1], match[2])))
             current = None
         elif current is None:
             raise ValueError(f'Token outside an example in {path}')
@@ -113,6 +116,7 @@ def main():
     p.add_argument('--measure', action='store_true', help='measure all held-out replies without training')
     p.add_argument('--balanced', action='store_true', help='sample mood/situation pairs evenly rather than individual examples')
     p.add_argument('--situations', type=Path, help='use a verified expanded situation set inside work/brain')
+    p.add_argument('--conversation', type=Path, help='mix in a verified conversation set inside work/brain')
     p.add_argument('--extra-fraction', type=float, default=0.1, help='fraction of batch examples replaced with additions (default: 0.1)')
     p.add_argument('--steps', type=int, default=600)
     p.add_argument('--batch', type=int, default=8)
@@ -124,6 +128,7 @@ def main():
         p.error('steps, batch, learning rate and checkpoint interval must be positive')
     if not 0 < args.extra_fraction < 1: p.error('extra fraction must be greater than 0 and less than 1')
     if args.start and args.measure: p.error('use either --start or --measure')
+    if args.situations and args.conversation: p.error('choose one extra dataset per experiment')
     if not args.checkpoint.is_file(): p.error('checkpoint does not exist')
     # Only load checkpoints we created ourselves. PyTorch checkpoint files can run code.
     ck = torch.load(args.checkpoint, map_location='cpu', weights_only=False)
@@ -146,6 +151,8 @@ def main():
     sets = {k: examples(v, tokenizer, context) for k, v in data_paths.items()}
     original_training = sets['train']
     extra_training = []
+    conversation_validation = None
+    conversation_paths = None
     if args.situations:
         expanded = args.situations.resolve()
         if not expanded.is_relative_to(WORK.resolve()): p.error('situations must be inside work/brain')
@@ -173,6 +180,25 @@ def main():
         sets = candidate
         data_paths = candidate_paths
         inputs['npc/situations/train.bin'] = sha(candidate_paths['train'])
+    if args.conversation:
+        dialogue = args.conversation.resolve()
+        if not dialogue.is_relative_to(WORK.resolve()): p.error('conversation data must be inside work/brain')
+        record = json.loads((dialogue/'provenance.json').read_text())
+        source = (WORK / record['source']).resolve()
+        if not source.is_relative_to(WORK.resolve()) or sha(source) != record['source_sha256']:
+            raise SystemExit('Conversation drafts changed since preparation')
+        if record['tokenizer_sha256'] != parent['tokenizer_sha256']:
+            raise SystemExit('Conversation data uses a different tokenizer')
+        conversation_paths = {key: dialogue/f'{key}.bin' for key in ('train', 'val')}
+        if any(sha(path) != record['token_sha256'][key] for key, path in conversation_paths.items()):
+            raise SystemExit('Conversation token files changed since preparation')
+        conversation_sets = {key: examples(path, tokenizer, context, conversation=True) for key, path in conversation_paths.items()}
+        if {row[2].casefold() for row in conversation_sets['train']} & {row[2].casefold() for row in conversation_sets['val']}:
+            raise SystemExit('Conversation replies overlap between training and validation')
+        extra_training = conversation_sets['train']
+        conversation_validation = conversation_sets['val']
+        for key, path in conversation_paths.items(): inputs[f'npc/conversations/{key}.bin'] = sha(path)
+        print('Conversation set:', len(extra_training), 'training,', len(conversation_validation), 'held out')
     train_responses = {row[2] for row in sets['train']}
     val_responses = {row[2] for row in sets['val']}
     if train_responses & val_responses: raise SystemExit('A held-out response also appears in situation training')
@@ -195,7 +221,11 @@ def main():
     if args.measure:
         torch.set_num_threads(2)
         score = reply_loss(model, sets['val'], context, args.batch, 'cpu')
-        print(f'Full held-out reply loss: {score:.4f} (lower is better). No training started.')
+        print(f'Full held-out situation reply loss: {score:.4f} (lower is better).')
+        if conversation_validation:
+            score = reply_loss(model, conversation_validation, context, args.batch, 'cpu')
+            print(f'Full held-out conversation reply loss: {score:.4f} (lower is better).')
+        print('No training started.')
         return
     rng = np.random.default_rng(args.seed)
     extra_rng = np.random.default_rng(args.seed + 1)
@@ -209,7 +239,8 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     run = root / (time.strftime('%Y%m%d-%H%M%S') + '-focus-' + str(os.getpid()))
     run.mkdir(exist_ok=False)
-    provenance = {'args': vars(args) | {'checkpoint': str(args.checkpoint), 'situations': str(args.situations) if args.situations else None}, 'device': device,
+    provenance = {'args': vars(args) | {'checkpoint': str(args.checkpoint), 'situations': str(args.situations) if args.situations else None,
+                                         'conversation': str(args.conversation) if args.conversation else None}, 'device': device,
                   'parameters': sum(x.numel() for x in model.parameters()), 'tokenizer_sha256': parent['tokenizer_sha256'],
                   'inputs': inputs, 'notice': parent['notice'], 'parent_checkpoint_sha256': sha(args.checkpoint),
                   'objective': 'reply tokens and EOS only; complete labelled prompts'}
@@ -218,15 +249,23 @@ def main():
     shutil.copyfile(folder / 'tokenizer.bin', run / 'tokenizer.bin')
     (run / 'situation-data').mkdir()
     for split, path in data_paths.items(): shutil.copyfile(path, run / 'situation-data' / (split + '.bin'))
+    if conversation_paths:
+        (run / 'conversation-data').mkdir()
+        for split, path in conversation_paths.items(): shutil.copyfile(path, run / 'conversation-data' / (split + '.bin'))
     print('Device:', device, '\nRun directory:', run, flush=True)
 
     start = time.monotonic()
     history = []
     def check(step):
         score = reply_loss(model, sets['val'], context, args.batch, device)
-        history.append({'step': step, 'reply_validation_loss': score})
+        entry = {'step': step, 'reply_validation_loss': score}
+        if conversation_validation:
+            entry['conversation_validation_loss'] = reply_loss(model, conversation_validation, context, args.batch, device)
+        history.append(entry)
         (run / 'focus-validation.json').write_text(json.dumps(history, indent=2) + '\n')
         print(f'step {step}/{args.steps} held-out reply loss {score:.3f}, {time.monotonic()-start:.1f}s', flush=True)
+        if conversation_validation:
+            print(f'  held-out conversation reply loss {entry["conversation_validation_loss"]:.3f}', flush=True)
     check(0)
     for step in range(1, args.steps + 1):
         model.train()

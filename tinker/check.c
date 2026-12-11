@@ -15,6 +15,7 @@
 
 #include "check.h"
 #include "methods.h"
+#include "project.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -783,7 +784,12 @@ static void add_top(C *c, struct module *m, struct sym *s)
 static void collect_import(C *c, struct module *m, struct tk_node *imp)
 {
     struct tk_source src = { 0 };
-    const char *why = c->find ? c->find(c->ctx, m->src.folder, copy(c, imp->text, imp->len), &src) : "no finder";
+    const char *name = copy(c, imp->text, imp->len);
+    if (name && !tk_import_name_ok(name)) {
+        fail(c, imp, "%s isn't a name Tinker can import: use names and folders split by /, like ship/ship", name);
+        return;
+    }
+    const char *why = c->find ? c->find(c->ctx, m->src.folder, name, &src) : "no finder";
     if (why) {
         fail(c, imp, "%s", why);
         return;

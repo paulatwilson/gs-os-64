@@ -12,6 +12,7 @@ SCORES = {
     'noncommercial/val.bin': 'books',
     'npc/situations/val.bin': 'situations',
     'noncommercial/npc-dialogue/val.bin': 'dialogue',
+    'npc/conversations/val.bin': 'conversation',
 }
 
 
@@ -36,7 +37,7 @@ def main():
     print('Lower validation loss is better; — means matching data was unavailable.', flush=True)
     print('Exact copies count only complete matches to labelled situation training lines.', flush=True)
     print('Same/different labels describe those exact copies only, not whether a reply makes sense.', flush=True)
-    print(f'{"step":>8} {"base":>8} {"books":>8} {"situations":>11} {"dialogue":>9} {"copies":>9} {"same":>6} {"other":>6}', flush=True)
+    print(f'{"step":>8} {"base":>8} {"books":>8} {"situations":>11} {"dialogue":>9} {"conversation":>12} {"copies":>9} {"same":>6} {"other":>6}', flush=True)
     outputs = []
     for name, path in checkpoints:
         proc = subprocess.run([sys.executable, str(EVALUATOR), str(path), '--samples', str(args.samples),
@@ -55,7 +56,8 @@ def main():
         same = str(proc.stdout.count('[same labels]')) if checked else '—'
         other = str(proc.stdout.count('[different labels:')) if checked else '—'
         print(f'{name:>8} {values.get("base", "—"):>8} {values.get("books", "—"):>8} '
-              f'{values.get("situations", "—"):>11} {values.get("dialogue", "—"):>9} {result:>9} {same:>6} {other:>6}', flush=True)
+              f'{values.get("situations", "—"):>11} {values.get("dialogue", "—"):>9} '
+              f'{values.get("conversation", "—"):>12} {result:>9} {same:>6} {other:>6}', flush=True)
         if args.replies: outputs.append((name, proc.stdout))
     for name, output in outputs:
         print(f'\n--- {name} ---\n{output}', end='')

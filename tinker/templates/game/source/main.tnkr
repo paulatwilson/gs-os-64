@@ -1,0 +1,35 @@
+// %NAME%: the program starts here.
+import { newWindow, onPaint, onFrame, redraw, isKeyDown, run } from "Toolbox";
+import { rect, circle } from "Ink";
+import { Ball, newBall, moved } from "game/ball";
+
+let win = newWindow("%NAME%", 20, 60);
+let ball = newBall(200.0, 150.0);
+let last = 0.0;
+
+onPaint(win, (canvas, width, height) => {
+    rect(canvas, 0, 0, width, height, 0xFF102018);
+    circle(canvas, ball.x, ball.y, 16, 0xFF40C060);
+});
+
+onFrame(win, (time) => {
+    let dx = 0.0;
+    let dy = 0.0;
+    if (isKeyDown("ArrowLeft")) {
+        dx -= 1.0;
+    }
+    if (isKeyDown("ArrowRight")) {
+        dx += 1.0;
+    }
+    if (isKeyDown("ArrowUp")) {
+        dy -= 1.0;
+    }
+    if (isKeyDown("ArrowDown")) {
+        dy += 1.0;
+    }
+    ball = moved(ball, dx, dy, time - last);
+    last = time;
+    redraw(win);
+});
+
+run();

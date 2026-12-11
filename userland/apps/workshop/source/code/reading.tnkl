@@ -1,0 +1,425 @@
+// Reading the code: which line made each control, the handlers set on
+// them, and changing a control's line. There's no hidden form file: the
+// code is the design (docs/workshop-spec.md, "Code and design stay one
+// thing"), so all of this reads and writes plain Tinker lines.
+
+export const capitals = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+export const wordish = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
+
+// A control the program makes, as read from its code: the line that
+// makes it (from 1), its name (the `let` it's kept in, or ""), its kind
+// (newButtonAt gives "Button") and what's between the brackets.
+export type Made = {
+    line: int;
+    name: string;
+    kind: string;
+    args: string;
+};
+
+// ---- Lines and calls ----
+
+// Where a call's inputs start on a line: just after `call(`. -1 if it
+// isn't there, or the line is a comment.
+export function callAt(line: string, call: string): int {
+    if (line.trimStart().startsWith("//")) {
+        return -1;
+    }
+    let at = line.indexOf(`${call}(`);
+    return at < 0 ? -1 : at + call.length + 1;
+}
+
+// A call's inputs, from where they start to its closing bracket, split at
+// the commas between them (not those inside strings or brackets). Each
+// keeps its spaces, so joined with "," they're the text again.
+export function argsAt(line: string, at: int): string[] {
+    let out: string[] = [];
+    let depth = 0;
+    let quoted = "";
+    let start = at;
+    let i = at;
+    while (i < line.length) {
+        let ch = line.slice(i, i + 1);
+        if (quoted != "") {
+            if (ch == "\\") {
+                i += 1;
+            } else if (ch == quoted) {
+                quoted = "";
+            }
+        } else if (ch == "\"" || ch == "`" || ch == "'") {
+            quoted = ch;
+        } else if ("([{".includes(ch)) {
+            depth += 1;
+        } else if (")]}".includes(ch)) {
+            if (depth == 0) {
+                break;
+            }
+            depth -= 1;
+        } else if (ch == "," && depth == 0) {
+            out = [...out, line.slice(start, i)];
+            start = i + 1;
+        }
+        i += 1;
+    }
+    let last = line.slice(start, i);
+    if (out.length > 0 || last.trim() != "") {
+        out = [...out, last];
+    }
+    return out;
+}
+
+// Plain whole numbers: [20, 100] from " 20", "100 ". [] if any isn't.
+export function plainInts(parts: string[]): int[] {
+    let out: int[] = [];
+    for (let p of parts) {
+        let n, bad = int(p.trim());
+        if (bad != none) {
+            return [];
+        }
+        out = [...out, n];
+    }
+    return out;
+}
+
+// What's inside quotes: `"Counter"` gives Counter; "" if it isn't quoted.
+export function quoted(arg: string): string {
+    let t = arg.trim();
+    if (t.length >= 2 && t.startsWith("\"") && t.endsWith("\"")) {
+        return t.slice(1, t.length - 1);
+    }
+    return "";
+}
+
+// "20, 100" or "140 × 32" gives [20, 100]; [] if it isn't two numbers.
+export function twoNumbers(words: string): int[] {
+    let parts = words.split("×").join(",").split("x").join(",").split(",");
+    return parts.length == 2 ? plainInts(parts) : [];
+}
+
+// `let total = ...` gives "total".
+export function letName(line: string): string {
+    let t = line.trimStart();
+    if (!t.startsWith("let ")) {
+        return "";
+    }
+    let rest = t.slice(4, t.length);
+    let end = rest.indexOf("=");
+    if (end < 0) {
+        return "";
+    }
+    let name = rest.slice(0, end).trim();
+    let colon = name.indexOf(":");
+    return colon >= 0 ? name.slice(0, colon).trim() : name;
+}
+
+// Whether a line has the name as a whole word: "count" but not "counter".
+export function hasWord(line: string, name: string): bool {
+    if (name == "") {
+        return false;
+    }
+    let from = 0;
+    let at = line.indexOf(name);
+    while (at >= 0) {
+        let before = at == 0 ? " " : line.slice(at - 1, at);
+        let after = at + name.length >= line.length ? " " : line.slice(at + name.length, at + name.length + 1);
+        if (wordish.indexOf(before) < 0 && wordish.indexOf(after) < 0) {
+            return true;
+        }
+        from = at + 1;
+        let next = line.slice(from, line.length).indexOf(name);
+        at = next < 0 ? -1 : from + next;
+    }
+    return false;
+}
+
+export function isIn(list: string[], name: string): bool {
+    return list.some((n) => { return n == name; });
+}
+
+// How far "{" and "}" move in one line.
+export function braces(line: string): int {
+    return line.split("{").length - line.split("}").length;
+}
+
+// The lines inside a block that opens on line `at` (from 0), to where its
+// braces close.
+export function blockOf(all: string[], at: int): string[] {
+    let depth = braces(all[at]);
+    let inner: string[] = [];
+    let i = at + 1;
+    while (i < all.length && depth > 0) {
+        depth += braces(all[i]);
+        if (depth > 0) {
+            inner = [...inner, all[i]];
+        }
+        i++;
+    }
+    return inner;
+}
+
+// Where `function name(` is, in any of the texts: [text, line from 0],
+// or [-1, -1].
+export function functionAt(texts: string[], name: string): int[] {
+    for (let fi = 0; fi < texts.length; fi++) {
+        let all = texts[fi].split("\n");
+        for (let i = 0; i < all.length; i++) {
+            let t = all[i].trim();
+            if (t.startsWith(`function ${name}(`) || t.startsWith(`export function ${name}(`)) {
+                return [fi, i];
+            }
+        }
+    }
+    return [-1, -1];
+}
+
+// Whether a line sets a name: `count = ...`, `count += 1`, `count++`.
+export function setsName(line: string, name: string): bool {
+    let t = line.trim();
+    if (!t.startsWith(name)) {
+        return false;
+    }
+    let rest = t.slice(name.length, t.length).trimStart();
+    return (rest.startsWith("=") && !rest.startsWith("==")) || rest.startsWith("+=") || rest.startsWith("-=") ||
+           rest.startsWith("*=") || rest.startsWith("/=") || rest.startsWith("++") || rest.startsWith("--");
+}
+
+// Whether a line sets what a control shows: `setText(total, ...)`, `total.text = ...`.
+export function setsControl(line: string, name: string): bool {
+    return line.indexOf(`(${name},`) >= 0 || line.indexOf(`${name}.`) >= 0;
+}
+
+// A line that sets a handler, `onClick(more, () => {`: its event, the
+// control (or window) it's on, and what's after the comma. [] for any
+// other line.
+export function handlerHead(line: string): string[] {
+    let t = line.trim();
+    let open = t.indexOf("(");
+    if (!t.startsWith("on") || open < 3) {
+        return [];
+    }
+    let event = t.slice(0, open);
+    if (capitals.indexOf(event.slice(2, 3)) < 0) {
+        return [];
+    }
+    let rest = t.slice(open + 1, t.length);
+    let comma = rest.indexOf(",");
+    if (comma <= 0) {
+        return [];
+    }
+    return [event, rest.slice(0, comma).trim(), rest.slice(comma + 1, rest.length).trim()];
+}
+
+// ---- The program's controls and window ----
+
+// The program's control-making calls, in order: each `newXxx(` but
+// newWindow and newMenu. The Toolbox numbers controls in the order they're
+// made, so the nth here is control n, for a program that makes its
+// controls in plain lines.
+export function controlsMade(text: string): Made[] {
+    let found: Made[] = [];
+    let all = text.split("\n");
+    for (let i = 0; i < all.length; i++) {
+        let line = all[i];
+        if (line.trimStart().startsWith("//")) {
+            continue;
+        }
+        let rest = line;
+        let at = rest.indexOf("new");
+        while (at >= 0) {
+            let after = rest.slice(at + 3, rest.length);
+            let open = after.indexOf("(");
+            let word = open > 0 ? after.slice(0, open) : "";
+            if (word != "" && capitals.indexOf(word.slice(0, 1)) >= 0 && word.indexOf(" ") < 0 &&
+                !word.startsWith("Window") && !word.startsWith("Menu")) {
+                let kind = word.endsWith("At") ? word.slice(0, word.length - 2) : word;
+                let args = argsAt(after, open + 1).join(",").trim();
+                found = [...found, { line: i + 1, name: letName(line), kind: kind, args: args }];
+            }
+            rest = after;
+            at = rest.indexOf("new");
+        }
+    }
+    return found;
+}
+
+// The app's window size, from its first `newWindowAt("...", 340, 220)`;
+// 0, 0 if it isn't plain numbers.
+export function appSize(text: string): int[] {
+    for (let line of text.split("\n")) {
+        let at = callAt(line, "newWindowAt");
+        if (at >= 0) {
+            let size = plainInts(argsAt(line, at).slice(1, 3));
+            if (size.length == 2) {
+                return size;
+            }
+        }
+    }
+    return [0, 0];
+}
+
+// The app's window title, from its first newWindowAt, or `otherwise`.
+export function appTitle(text: string, otherwise: string): string {
+    for (let line of text.split("\n")) {
+        let at = callAt(line, "newWindowAt");
+        if (at >= 0) {
+            let args = argsAt(line, at);
+            if (args.length > 0 && quoted(args[0]) != "") {
+                return quoted(args[0]);
+            }
+        }
+    }
+    return otherwise;
+}
+
+// The window the program makes first: its `let` name.
+export function windowName(text: string): string {
+    for (let line of text.split("\n")) {
+        if (line.indexOf("newWindow") >= 0) {
+            let name = letName(line);
+            if (name != "") {
+                return name;
+            }
+        }
+    }
+    return "";
+}
+
+// The text a control shows: the last "..." between its brackets.
+export function lastWords(args: string): string {
+    let parts = args.split("\"");
+    if (parts.length < 3) {
+        let plain = args.split(",");
+        return plain.length > 5 ? plain[plain.length - 1].trim() : "";
+    }
+    return parts[parts.length - 2];
+}
+
+// The handlers set on a control, and the controls whose handlers change
+// it: `onClick(more, () => {` ... `total.text = count;` ... `});` gives
+// onClick for more, and more changing total.
+export function eventsOf(texts: string[], name: string): string[], string[] {
+    let events: string[] = [];
+    let changedBy: string[] = [];
+    for (let text of texts) {
+        let all = text.split("\n");
+        let handlerOf = "";
+        for (let i = 0; i < all.length; i++) {
+            let t = all[i].trim();
+            let head = handlerHead(t);
+            if (head.length == 3) {
+                if (head[1] == name) {
+                    events = [...events, `${head[0]} · line ${i + 1}`];
+                }
+                if (t.endsWith("{")) {
+                    handlerOf = head[1];
+                }
+                continue;
+            }
+            if (handlerOf != "" && (t.startsWith("})") || t == "}")) {
+                handlerOf = "";
+                continue;
+            }
+            if (handlerOf != "" && handlerOf != name &&
+                (t.indexOf(`${name}.`) >= 0 || t.indexOf(`(${name},`) >= 0) && !isIn(changedBy, handlerOf)) {
+                changedBy = [...changedBy, handlerOf];
+            }
+        }
+    }
+    return events, changedBy;
+}
+
+// Each line that makes, sets or handles a control, in every file, with
+// "// counter.tnkr, line 9" over each piece (This control).
+export function controlCode(texts: string[], names: string[], name: string): string {
+    let shown: string[] = [];
+    for (let f = 0; f < texts.length; f++) {
+        let all = texts[f].split("\n");
+        let i = 0;
+        while (i < all.length) {
+            let line = all[i];
+            let mentions = name != "" && (line.indexOf(`let ${name} `) >= 0 || line.indexOf(`(${name},`) >= 0 ||
+                                          line.indexOf(`(${name})`) >= 0 || line.indexOf(`${name}.`) >= 0);
+            if (!mentions) {
+                i++;
+                continue;
+            }
+            shown = [...shown, `// ${names[f]}, line ${i + 1}`, line];
+            // A handler: the rest of it, to its closing line.
+            if (line.trimEnd().endsWith("{")) {
+                let j = i + 1;
+                while (j < all.length && !all[j].startsWith("})") && !all[j].startsWith("}")) {
+                    shown = [...shown, all[j]];
+                    j++;
+                }
+                if (j < all.length) {
+                    shown = [...shown, all[j]];
+                }
+                i = j;
+            }
+            shown = [...shown, ""];
+            i++;
+        }
+    }
+    if (shown.length == 0) {
+        return "// Pick a control in the app (Live or Design) to see its code here.";
+    }
+    return shown.join("\n");
+}
+
+// ---- Changing the code ----
+
+// A line's call with its box changed: `newButtonAt(win, 20, 100, 140, 32,
+// ...)` gets the new numbers, if the four after the window are plain
+// numbers. "" if they aren't.
+export function withBox(line: string, x: int, y: int, w: int, h: int): string {
+    let at = callAt(line, "At");
+    if (at < 0) {
+        return "";
+    }
+    let parts = argsAt(line, at);
+    if (parts.length < 5 || plainInts(parts.slice(1, 5)).length != 4) {
+        return "";
+    }
+    let tail = line.slice(at + parts.join(",").length, line.length);
+    let box = [parts[0], ` ${x}`, ` ${y}`, ` ${w}`, ` ${h}`, ...parts.slice(5, parts.length)];
+    return `${line.slice(0, at)}${box.join(",")}${tail}`;
+}
+
+// A name not used yet: button1, button2...
+export function freshName(text: string, base: string): string {
+    let n = 1;
+    while (text.indexOf(`let ${base}${n} `) >= 0 || text.indexOf(`let ${base}${n}:`) >= 0) {
+        n += 1;
+    }
+    return `${base}${n}`;
+}
+
+// The call added to the Toolbox import, if it isn't there.
+export function withImport(text: string, call: string): string {
+    if (text.indexOf(call) >= 0) {
+        return text;
+    }
+    let all = text.split("\n");
+    for (let i = 0; i < all.length; i++) {
+        let at = all[i].indexOf("} from \"Toolbox\"");
+        if (at >= 0) {
+            let before = all[i].slice(0, at).trimEnd();
+            let comma = before.endsWith(",") || before.endsWith("{") || before == "" ? "" : ",";
+            all[i] = `${before}${comma} ${call} ${all[i].slice(at, all[i].length)}`;
+            return all.join("\n");
+        }
+    }
+    return text;
+}
+
+// Lines added before the program's last run(), or at its end if it has
+// none: the new text, and the line (from 0) the first one is on.
+export function addBeforeRun(text: string, added: string[]): string, int {
+    let all = text.split("\n");
+    let at = all.length;
+    for (let i = 0; i < all.length; i++) {
+        if (all[i].trimStart().startsWith("run(")) {
+            at = i;
+        }
+    }
+    return [...all.slice(0, at), ...added, ...all.slice(at, all.length)].join("\n"), at;
+}

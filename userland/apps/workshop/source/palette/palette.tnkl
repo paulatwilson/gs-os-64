@@ -1,0 +1,173 @@
+// The Controls palette: a tile for each control, two to a row, each a
+// small drawing of the real thing. Those with a newXAt call can be added
+// (double-click one, or drag it onto the app); the rest are shown, and
+// say they're coming.
+
+import { Canvas, rect, roundRect, circle, text, newPath, moveTo, lineTo, close, fillPath } from "Ink";
+import {
+    cInfo, cRaise, cWell, cDim, cSoft, cWhite, cGreen, cYellow, cOrange, cRed, cPurple, cBlue,
+    sans, toolbarHeight, centred, heading
+} from "layout/look";
+
+export type Kind = {
+    title: string;
+    call: string;              // "" for one the palette can't add yet
+    args: string;              // after the window and the box
+    w: int;
+    h: int;
+};
+
+export const kinds: Kind[] = [
+    { title: "Label", call: "newLabelAt", args: "\"Label\"", w: 120, h: 24 },
+    { title: "Button", call: "newButtonAt", args: "\"Button\"", w: 100, h: 28 },
+    { title: "Default button", call: "newButtonAt", args: "\"Save\"", w: 100, h: 28 },
+    { title: "Tick box", call: "newCheckAt", args: "\"Tick box\"", w: 140, h: 24 },
+    { title: "Radio set", call: "newRadioAt", args: "[\"One\", \"Two\"], true", w: 160, h: 52 },
+    { title: "Text field", call: "newFieldAt", args: "\"\"", w: 160, h: 26 },
+    { title: "Text area", call: "newTextAreaAt", args: "", w: 240, h: 120 },
+    { title: "Drop-down", call: "newDropdownAt", args: "[\"One\", \"Two\"]", w: 160, h: 26 },
+    { title: "List", call: "newListAt", args: "[], []", w: 200, h: 120 },
+    { title: "Icon grid", call: "", args: "", w: 0, h: 0 },
+    { title: "Tabs", call: "newTabsAt", args: "[\"One\", \"Two\"]", w: 240, h: 28 },
+    { title: "Bar", call: "newBarAt", args: "", w: 200, h: 16 },
+    { title: "Picture", call: "", args: "", w: 0, h: 0 },
+    { title: "Ink canvas", call: "", args: "", w: 0, h: 0 },
+    { title: "Timer", call: "", args: "", w: 0, h: 0 },
+    { title: "Menu", call: "", args: "", w: 0, h: 0 }
+];
+
+export const tileW = 79;
+export const tileH = 50;
+const tileGap = 6;
+
+export function tileX(k: int): int {
+    return 8 + (k % 2) * (tileW + tileGap);
+}
+export function tileY(k: int): int {
+    return toolbarHeight + 30 + int(k / 2) * (tileH + tileGap);
+}
+
+// The tile at a point, or -1.
+export function tileAt(x: int, y: int): int {
+    for (let k = 0; k < kinds.length; k++) {
+        if (x >= tileX(k) && x < tileX(k) + tileW && y >= tileY(k) && y < tileY(k) + tileH) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+// The line a tile adds: `let button1 = newButtonAt(win, 20, 20, 100, 28, "Button");`.
+export function controlLine(k: int, name: string, owner: string, x: int, y: int): string {
+    let kind = kinds[k];
+    let extra = kind.args == "" ? "" : `, ${kind.args}`;
+    return `let ${name} = ${kind.call}(${owner}, ${x}, ${y}, ${kind.w}, ${kind.h}${extra});`;
+}
+
+// What a tile's control is called at first: newButtonAt gives "button".
+export function baseName(k: int): string {
+    let call = kinds[k].call;
+    return call.slice(3, call.length - 2).toLowerCase();
+}
+
+// The palette: its heading and every tile, the picked one ringed.
+export function drawPalette(c: Canvas, picked: int) {
+    heading(c, 12, toolbarHeight + 20, "CONTROLS");
+    for (let k = 0; k < kinds.length; k++) {
+        drawTile(c, k, k == picked);
+    }
+}
+
+// A tile: a small drawing of the control, and its name.
+function drawTile(c: Canvas, k: int, picked: bool) {
+    let x = tileX(k);
+    let y = tileY(k);
+    let mx = x + tileW / 2;    // the drawing's middle
+    let my = y + 17;
+    roundRect(c, x, y, tileW, tileH, 6, cInfo);
+    if (picked) {
+        roundRect(c, x - 1.5, y - 1.5, tileW + 3, tileH + 3, 7, cYellow);
+        roundRect(c, x, y, tileW, tileH, 6, cInfo);
+    }
+    let title = kinds[k].title;
+    centred(c, x, tileW, y + 41, title, 10, cSoft);
+    if (title == "Label") {
+        centred(c, x, tileW, my + 5, "Aa", 13, cWhite);
+    } else if (title == "Button") {
+        roundRect(c, mx - 13, my - 6, 26, 13, 3, cRaise);
+        centred(c, mx - 13, 26, my + 3, "OK", 8, cWhite);
+    } else if (title == "Default button") {
+        roundRect(c, mx - 18, my - 9, 36, 19, 5, cBlue);
+        roundRect(c, mx - 16.5, my - 7.5, 33, 16, 4, cInfo);
+        roundRect(c, mx - 15, my - 6, 30, 13, 3, cBlue);
+        centred(c, mx - 15, 30, my + 3, "Save", 8, cWhite);
+    } else if (title == "Tick box") {
+        roundRect(c, mx - 17, my - 5, 11, 11, 2, cBlue);
+        centred(c, mx - 17, 11, my + 4, "✓", 9, cWhite);
+        roundRect(c, mx - 3, my - 1, 22, 3, 1.5, cDim);
+    } else if (title == "Radio set") {
+        circle(c, mx - 14, my, 5, cBlue);
+        circle(c, mx - 14, my, 3.5, cInfo);
+        circle(c, mx - 14, my, 2.5, cBlue);
+        circle(c, mx, my, 5, cSoft);
+        circle(c, mx, my, 3.5, cInfo);
+        circle(c, mx + 14, my, 5, cSoft);
+        circle(c, mx + 14, my, 3.5, cInfo);
+    } else if (title == "Text field") {
+        roundRect(c, mx - 23, my - 7, 46, 14, 2, cRaise);
+        roundRect(c, mx - 22, my - 6, 44, 12, 2, cWell);
+        rect(c, mx - 17, my - 4, 1, 8, cWhite);
+    } else if (title == "Text area") {
+        roundRect(c, mx - 23, my - 8, 46, 17, 2, cRaise);
+        roundRect(c, mx - 22, my - 7, 44, 15, 2, cWell);
+        rect(c, mx - 19, my - 3, 38, 2, cDim);
+        rect(c, mx - 19, my + 2, 26, 2, cDim);
+    } else if (title == "Drop-down") {
+        roundRect(c, mx - 20, my - 6, 40, 13, 3, cRaise);
+        text(c, mx + 10, my + 4, "▾", sans, 8, cWhite);
+    } else if (title == "List") {
+        rect(c, mx - 22, my - 7, 44, 4, cDim);
+        rect(c, mx - 22, my - 1, 44, 4, cBlue);
+        rect(c, mx - 22, my + 5, 44, 4, cDim);
+    } else if (title == "Icon grid") {
+        let colours = [cBlue, cOrange, cPurple, cGreen];
+        for (let i = 0; i < 4; i++) {
+            roundRect(c, mx - 19 + i * 10, my - 3, 7, 7, 1, colours[i]);
+        }
+    } else if (title == "Tabs") {
+        rect(c, mx - 23, my - 4, 14, 8, cBlue);
+        rect(c, mx - 7, my - 4, 14, 8, cRaise);
+        rect(c, mx + 9, my - 4, 14, 8, cRaise);
+    } else if (title == "Bar") {
+        roundRect(c, mx - 22, my - 3, 44, 6, 3, cWell);
+        roundRect(c, mx - 22, my - 3, 26, 6, 3, cGreen);
+    } else if (title == "Picture") {
+        let hill = newPath();
+        moveTo(hill, mx - 13, my - 8);
+        lineTo(hill, mx + 13, my - 8);
+        lineTo(hill, mx + 13, my + 8);
+        lineTo(hill, mx - 13, my + 8);
+        close(hill);
+        fillPath(c, hill, cBlue);
+        let ground = newPath();
+        moveTo(ground, mx - 13, my + 1);
+        lineTo(ground, mx + 13, my - 4);
+        lineTo(ground, mx + 13, my + 8);
+        lineTo(ground, mx - 13, my + 8);
+        close(ground);
+        fillPath(c, ground, cGreen);
+    } else if (title == "Ink canvas") {
+        centred(c, x, tileW, my + 6, "✎", 14, cOrange);
+    } else if (title == "Timer") {
+        centred(c, x, tileW, my + 6, "⏱", 14, cRed);
+    } else if (title == "Menu") {
+        centred(c, x, tileW, my + 6, "☰", 14, cYellow);
+    }
+}
+
+// A tile being dragged, under the pointer.
+export function drawHeldTile(c: Canvas, k: int, x: int, y: int) {
+    roundRect(c, x - 1.5, y - 1.5, tileW + 3, 27, 7, cYellow);
+    roundRect(c, x, y, tileW, 24, 6, cInfo);
+    centred(c, x, tileW, y + 16, kinds[k].title, 11, cWhite);
+}

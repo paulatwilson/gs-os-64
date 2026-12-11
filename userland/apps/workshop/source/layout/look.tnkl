@@ -1,0 +1,105 @@
+// The Workshop's look: its colours (from the mockup, gsos.css), the
+// sizes of its parts, and the small drawing pieces every part uses.
+
+import { Canvas, rect, text, textWidth } from "Ink";
+
+export const cDesk = 0xFF101016;
+export const cWin = 0xFF2C2C38;
+export const cBar = 0xFF383848;
+export const cInfo = 0xFF32323F;
+export const cWell = 0xFF24242E;
+export const cRaise = 0xFF4A4A5C;
+export const cDim = 0xFF6A6A80;
+export const cBright = 0xFFE6E6EE;
+export const cSoft = 0xFFA8A8B8;
+export const cLine = 0xFF1C1C24;
+export const cFieldEdge = 0xFF3C3C4C;
+export const cWhite = 0xFFFFFFFF;
+export const cGreen = 0xFF61BB46;
+export const cYellow = 0xFFFDB827;
+export const cOrange = 0xFFF5821F;
+export const cRed = 0xFFE03A3E;
+export const cPurple = 0xFF963D97;
+export const cBlue = 0xFF009DDC;
+export const cDots = 0xFF22222C;     // the dots on the app's desk
+export const sans = "Ada.64";
+
+// The parts' sizes, in points.
+export const toolbarHeight = 38;
+export const tabsHeight = 28;
+export const paletteWidth = 180;
+export const liveWidth = 440;          // the app and the Inspector, on the right
+export const inspectorHeight = 270;
+export const consoleHeight = 136;
+export const barHeight = 28;           // the app's title bar, in Live and Design
+export const rowH = 18;                // a row in the call stack, stop points and values
+
+// Whether a point is in a box.
+export function inside(x: int, y: int, bx: int, by: int, bw: int, bh: int): bool {
+    return x >= bx && x < bx + bw && y >= by && y < by + bh;
+}
+
+// Words in the middle of a box, across; their baseline at y.
+export function centred(c: Canvas, x: float, w: float, y: float, words: string, size: float, colour: int) {
+    let tw = textWidth(words, sans, size);
+    text(c, x + (w - tw) / 2, y, words, sans, size, colour);
+}
+
+// A section heading, as the mockup's: small capitals, spaced out.
+export function heading(c: Canvas, x: int, y: int, words: string): float {
+    let at = float(x);
+    for (let i = 0; i < words.length; i++) {
+        let one = words.slice(i, i + 1);
+        at += text(c, at, y, one, sans, 10, cSoft) + 1;
+    }
+    return at - x;
+}
+
+// Words cut to fit a width, with "…" if they don't.
+export function fit(words: string, size: float, w: float): string {
+    if (textWidth(words, sans, size) <= w) {
+        return words;
+    }
+    let cut = words;
+    while (cut.length > 0 && textWidth(`${cut}…`, sans, size) > w) {
+        cut = cut.slice(0, cut.length - 1);
+    }
+    return `${cut}…`;
+}
+
+// A strip of tabs: the current one lifted to the panel's colour with a
+// blue line along its top. tabEdges gives back each tab's left edge and,
+// last, where the strip's tabs end.
+export function tabEdges(x: int, names: string[]): int[] {
+    let edges: int[] = [];
+    let at = x;
+    for (let name of names) {
+        edges = [...edges, at];
+        at += int(textWidth(name, sans, 12)) + 28;
+    }
+    return [...edges, at];
+}
+
+export function drawTabs(c: Canvas, x: int, y: int, w: int, names: string[], on: int) {
+    rect(c, x, y, w, tabsHeight, cInfo);
+    let edges = tabEdges(x, names);
+    for (let i = 0; i < names.length; i++) {
+        let tw = edges[i + 1] - edges[i];
+        if (i == on) {
+            rect(c, edges[i], y, tw, tabsHeight, cWin);
+            rect(c, edges[i], y, tw, 2, cBlue);
+        }
+        text(c, edges[i] + 14, y + 18, names[i], sans, 12, i == on ? cWhite : cSoft);
+    }
+}
+
+// The tab a point across a strip is on, or -1.
+export function tabAt(x: int, left: int, names: string[]): int {
+    let edges = tabEdges(left, names);
+    for (let i = 0; i < names.length; i++) {
+        if (x >= edges[i] && x < edges[i + 1]) {
+            return i;
+        }
+    }
+    return -1;
+}
