@@ -54,8 +54,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('checkpoint', type=Path, help='checkpoint.pt or a numbered checkpoint')
     parser.add_argument('--batches', type=int, default=10)
+    parser.add_argument('--samples', type=int, default=1, help='repeatable replies per prompt')
+    parser.add_argument('--seed', type=int, default=1, help='first sampling seed')
     args = parser.parse_args()
-    if args.batches < 1: parser.error('batches must be positive')
+    if args.batches < 1 or args.samples < 1: parser.error('batches and samples must be positive')
     run = args.checkpoint.parent
     torch.set_num_threads(2)
     checkpoint = torch.load(args.checkpoint, map_location='cpu', weights_only=False)
@@ -88,24 +90,25 @@ def main():
                 y = torch.tensor(np.stack([np.asarray(data[i+1:i+context+1], dtype=np.int64) for i in offsets]))
                 model(x, y); scores.append(model.last_loss.item())
             print(f'  {relative}: {sum(scores)/len(scores):.3f}')
-        print('\nSample replies, seed 1, temperature 0.8, top 40:')
+        print(f'\nSample replies, seeds {args.seed} to {args.seed + args.samples - 1}, temperature 0.8, top 40:')
         if known_replies is None:
             print('  Exact-match check unavailable: matching situation training data not found.')
         for mood, situation in PROMPTS:
             prefix = f'[Mood: {mood}] [Situation: {situation}] -> "'
-            ids = [1] + tokenizer.encode(prefix); output = []
-            torch.manual_seed(1)
-            for _ in range(40):
-                logits = model(torch.tensor([ids[-context:]]))[0, -1] / 0.8
-                top = torch.topk(logits, min(40, len(logits)))
-                token = top.indices[torch.multinomial(torch.softmax(top.values, dim=-1), 1)].item()
-                if token == 2: break
-                ids.append(token); output.append(token)
-            text = tokenizer.decode(output)
-            # Only mark a complete quoted reply, not a partial or similar one.
-            complete = text.endswith('"')
-            reply = text[:-1] if complete else text
-            marker = ' [exact situation training line]' if complete and known_replies is not None and reply in known_replies else ''
-            print(f'  {mood} / {situation}: {text!r}{marker}')
+            for seed in range(args.seed, args.seed + args.samples):
+                ids = [1] + tokenizer.encode(prefix); output = []
+                torch.manual_seed(seed)
+                for _ in range(40):
+                    logits = model(torch.tensor([ids[-context:]]))[0, -1] / 0.8
+                    top = torch.topk(logits, min(40, len(logits)))
+                    token = top.indices[torch.multinomial(torch.softmax(top.values, dim=-1), 1)].item()
+                    if token == 2: break
+                    ids.append(token); output.append(token)
+                text = tokenizer.decode(output)
+                # Only mark a complete quoted reply, not a partial or similar one.
+                complete = text.endswith('"')
+                reply = text[:-1] if complete else text
+                marker = ' [exact situation training line]' if complete and known_replies is not None and reply in known_replies else ''
+                print(f'  {mood} / {situation} (seed {seed}): {text!r}{marker}')
 
 if __name__ == '__main__': main()
