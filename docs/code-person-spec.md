@@ -37,7 +37,8 @@ All names, rooms, places, needs and sample lines in the designs are *Claude's*.
 - Each character is separate parts (head, body, hands, feet), so parts glide and turn. No frame-by-frame pictures.
 - Each part is a Foundry sprite, drawn once with Ink paths. Glow is Ink's `blurred`, worked out once per sprite.
 - Rooms are layers: a kept layer for the room, a redrawn layer for him.
-- *Not tested:* how many glowing sprites a frame the game can afford, with and without the GPU.
+- He's drawn one way, by `Him.tnkl` beside the game: the title and the game both use it (step 1).
+- *Not measured yet:* how many glowing sprites a frame the game can afford, with and without the GPU. `GlowSpeed` measures it (step 1); the numbers must come from the Mac.
 
 ## His brain
 
@@ -61,10 +62,8 @@ Four small parts. No big model.
 Found by looking at `tinker/lib` (10 Dec 2026):
 
 - **Random numbers.** Added: `random()` in Maths (tinker-spec, step 14).
-- **The clock and date.** Needed for his day, and for "you were gone a long time". None yet.
+- **The clock and date.** Added: the `Clock` library (tinker-spec, step 16), with UK time (design-notes, "Time zones").
 - Saving is there: `readFile` and `writeFile`.
-
-Both are small additions to Tinker, to be done properly in its libraries, not worked round in the game.
 
 ## The title screen (10 Dec 2026)
 
@@ -80,11 +79,24 @@ Both are small additions to Tinker, to be done properly in its libraries, not wo
 - Where the game's Tinker files live: `tinker/games/code-person/`. *Claude's, for Paul to check.*
 - Tested in QEMU (2D, no GPU): seen and heard as above. *Not tested:* on the GPU, on the Mac, its speed.
 
+## Step 1: him on screen (11 Dec 2026)
+
+`tinker/games/code-person/Game.tnkr`, drawn with `Him.tnkl`. Test: `tools/tests/home-test.sh`, then `tinker Game` and `open Game`. Every choice here is *Claude's, for Paul to check*.
+
+- **The Core Room:** the game screen's design (Screen.dc.html) at three quarters of its size, a window 1128 by 570. The lamp, the window, the bed, the desk and terminal, the power cell, the floor, and the dashed slots where rooms can go. Drawn once, glow and all, into a sprite on a kept layer. Top right, the day and time from the real clock (the design's "Day 3 · 14:20" panel; days and bits come later).
+- **Him:** on a redrawn layer. He floats (the idle sheet, as one smooth movement), then walks side on to the bed, the middle, the lamp, the terminal or the power cell, turns to face you, and rests 3 to 8 seconds. At the bed, terminal and power cell he sometimes says a line with VoxBox ("Bed. Not yet. I am wide awake.", "Compiling. Beep boop.", "Mmm. Fresh volts."). Any key: "Hello!".
+- **His walk is the cycle sheet played backwards.** On the sheet his lifted foot moves back, so walking forwards he'd slide (a moonwalk). Backwards, the foot on the floor stays put, at 100 of his units a second. *For Paul to check against the sheet.*
+- **Poses glide:** the walk's 8 poses are joined by smooth curves (Catmull-Rom), not shown one by one.
+- **`Him.tnkl`:** his parts as sprites (front, side facing right, side facing left), a `Pose` record saying where each part is, `standing()` (the character sheet), `idlePose(t)`, `walkPose(t, facing)` and `drawHim`. The title now draws him with it too. The side view's chest light is the character sheet's (smaller, forward); the walk sheet leaves it and the antenna's light out, and he keeps both.
+- **Names:** the game's file is `Game`, not `Home`: `tinker Home` in your own folder means the folder itself.
+- **How many glowing sprites:** `tinker/tests/run/glowspeed.tnkr` (`GlowSpeed`) draws his parts, 10 then doubling, 3 seconds each, by Ink and then by the GPU, and says how many keep 30 and 60 frames a second. In the cloud (no hvf, no GPU) Ink managed 3 frames a second at 10: that only shows the cloud is slow. *Not known until it runs on the Mac.* One whole him is 12 sprites.
+- Tested in QEMU (2D, no GPU): the room; him idling, walking both ways and turning; the title unchanged. *Not tested:* on the GPU, on the Mac, his lines heard.
+
 ## Steps
 
 Each step ends with a test script (`tools/tests/*.sh`) that shows its progress on screen. *Claude's* order.
 
-1. **Him on screen.** The Core Room and him, in neon, idling and walking. Random numbers and the clock added to Tinker.
+1. **Him on screen.** The Core Room and him, in neon, idling and walking. Random numbers and the clock added to Tinker. *Built 11 Dec 2026: waiting for Paul's test.*
 2. **Needs and feelings.** Four needs fall over time. His face and lights show his mood. The bars show the needs.
 3. **Looking after him.** Feed, Play and Tidy. He walks to the thing and uses it. The game is saved and loaded.
 4. **His voice.** The grammar engine, speech bubbles, and Paul's first lines.
@@ -98,5 +110,5 @@ Each step ends with a test script (`tools/tests/*.sh`) that shows its progress o
 ## Not known
 
 - Whether the designs look in Tinker as they do on the canvas. The canvas is drawn by a web browser.
-- The speed of glow and many sprites inside GS/OS.
+- The speed of glow and many sprites inside GS/OS: `GlowSpeed` will say, on the Mac.
 - The music: written in Tinker (Paul, 10 Dec 2026), Claude's first tune for Paul to change.

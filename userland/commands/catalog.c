@@ -32,6 +32,7 @@
 #include "accounts.h"
 #include "access_text.h"
 #include "settings.h"
+#include "timezone.h"
 #include "icons.h"
 
 /* Your System Settings, read once; NULL if there's no memory for them
@@ -93,8 +94,9 @@ static void print_date(u64 secs, int this_year)
 {
     static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-    struct date_time d;
-    date_from_seconds(secs, &d);
+    struct gs_local_time l;                 /* the computer's time zone */
+    gs_local_time(secs, &l);
+    struct date_time d = l.when;
     if (d.year == this_year)
         printf("%2d %s %02d:%02d", d.day, months[d.month - 1], d.hour, d.minute);
     else
@@ -197,8 +199,9 @@ int main(int argc, char **argv)
         path = here[0] ? here : ".";        /* we're in it now */
     }
 
-    struct date_time now;
-    date_from_seconds(gs_time(), &now);
+    struct gs_local_time here_now;
+    gs_local_time(gs_time(), &here_now);
+    struct date_time now = here_now.when;
 
     if (verbose)
         printf(C_GREY "  %-17s %-5s %7s %-12s %-7s %-6s %s" C_RESET "\n",

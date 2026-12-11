@@ -1,0 +1,468 @@
+// Him: Little Code Person himself, drawn one way for the title and the
+// game. A Tinkle file beside them:
+//
+//     import { Him, newHim, idlePose, drawHim } from "Him";
+//     let him = try newHim(win, 1.2);
+//     drawHim(canvas, him, idlePose(now), x, y, 1.2, 1);
+//
+// He's parts (head, eyes, body, hands, feet...), each a Foundry sprite
+// drawn once from the designs' SVG with Ink paths, its glow blurred. A
+// Pose says where each part is; parts glide and turn, never frame by
+// frame. Numbers are the designs' units: his frame is 200 wide, as in
+// docs/designs/code-person (Main.dc.html for front and side, and
+// CyclesHim.dc.html for his walk and idle).
+import { Window } from "Toolbox";
+import { Canvas, Path, newPath, moveTo, lineTo, quadTo, close, addRoundRect, addCircle, fillPath,
+         stroke, capRound, joinRound, blurred } from "Ink";
+import { Sprite, newSprite, drawSprite } from "Foundry";
+import { sin, cos, pi } from "Maths";
+
+// The designs' colours.
+const shell = 0xFF0A1022;
+const visor = 0xFF05202E;
+const cyan = 0xFF4DF3FF;
+const magenta = 0xFFFF4FD8;
+const amber = 0xFFFFC857;
+const green = 0xFF9BFF6A;
+const glow = 5.0;                   // the designs' glow, in their units
+
+// One part: its sprite, and its box round the point it turns on (its
+// pivot), in the designs' units.
+export type Part = {
+    sprite: Sprite;
+    left: float;
+    top: float;
+    width: float;
+    height: float;
+};
+
+// All of him, as sprites, made for one size (points per unit).
+export type Him = {
+    made: float;
+    headFront: Part;        // with his smile
+    headRight: Part;        // side on, looking right: antenna swept back
+    headLeft: Part;
+    tip: Part;              // the antenna's light
+    eye: Part;
+    bodyFront: Part;        // with the scarf
+    bodyRight: Part;
+    bodyLeft: Part;
+    tailFront: Part;        // the scarf's tail
+    tailRight: Part;
+    tailLeft: Part;
+    core: Part;             // his chest light
+    hand: Part;
+    foot: Part;
+    shadow: Part;
+};
+
+// Where everything is, in his frame (200 wide). facing: 0 front, 1
+// right, -1 left. Hand and foot A are his left (front on) or the far
+// one (side on, drawn behind him); B the other. Turns in degrees,
+// clockwise. look moves his eyes sideways; open is 1 open, 0 shut. core
+// and tip are how bright his lights are, 0 to 1. lift: how far he is
+// above floorY, which shrinks his shadow.
+export type Pose = {
+    facing: int;
+    headX: float;
+    headY: float;
+    headTurn: float;
+    look: float;
+    open: float;
+    bodyX: float;
+    bodyY: float;
+    bodyTurn: float;
+    tailTurn: float;
+    core: float;
+    tip: float;
+    handAX: float;
+    handAY: float;
+    handBX: float;
+    handBY: float;
+    footAX: float;
+    footAY: float;
+    footATurn: float;
+    footBX: float;
+    footBY: float;
+    footBTurn: float;
+    floorY: float;
+    lift: float;
+};
+
+// ---- Drawing the parts once ----
+
+// A part's shapes in a sprite: (0, 0), its pivot, lands at the box's
+// own place. sx flips it (-1) for facing left.
+type Pen = {
+    c: Canvas;
+    made: float;
+    dx: float;
+    dy: float;
+    sx: float;
+};
+function px(p: Pen, x: float): float {
+    return p.dx + x * p.sx * p.made;
+}
+function py(p: Pen, y: float): float {
+    return p.dy + y * p.made;
+}
+// A line of the given width, round-ended, filled with colour.
+function line(p: Pen, path: Path, width: float, colour: int) {
+    let outline = newPath();
+    stroke(outline, path, width * p.made, capRound, joinRound, 4);
+    fillPath(p.c, outline, colour);
+}
+function box(p: Pen, path: Path, x: float, y: float, w: float, h: float, r: float) {
+    let left = p.sx > 0 ? px(p, x) : px(p, x + w);
+    addRoundRect(path, left, py(p, y), w * p.made, h * p.made, r * p.made);
+}
+function quad(p: Pen, path: Path, x0: float, y0: float, cx: float, cy: float, x1: float, y1: float) {
+    moveTo(path, px(p, x0), py(p, y0));
+    quadTo(path, px(p, cx), py(p, cy), px(p, x1), py(p, y1));
+}
+
+// What each part is, by the designs' SVG (all round its pivot).
+const kindHeadFront = 0;
+const kindHeadSide = 1;
+const kindTip = 2;
+const kindEye = 3;
+const kindBodyFront = 4;
+const kindBodySide = 5;
+const kindTailFront = 6;
+const kindTailSide = 7;
+const kindCore = 8;
+const kindHand = 9;
+const kindFoot = 10;
+const kindShadow = 11;
+
+function shapes(kind: int, p: Pen) {
+    if (kind == kindHeadFront || kind == kindHeadSide) {
+        // p-head: the shell and its visor, then p-ant, the antenna (its
+        // tip is a part of its own, so it can twinkle).
+        let s = newPath();
+        box(p, s, -50, -42, 100, 84, 30);
+        fillPath(p.c, s, shell);
+        let l = newPath();
+        box(p, l, -50, -42, 100, 84, 30);
+        line(p, l, 4, cyan);
+        let v = newPath();
+        box(p, v, -38, -27, 76, 52, 18);
+        fillPath(p.c, v, visor);
+        let vl = newPath();
+        box(p, vl, -38, -27, 76, 52, 18);
+        line(p, vl, 2, 0x594DF3FF);
+        let a = newPath();
+        // Front on it curls to his left; side on it sweeps back.
+        let back = kind == kindHeadSide ? -1.0 : 1.0;
+        quad(p, a, 0, -42, 6 * back, -64, 26 * back, -62);
+        line(p, a, 3, cyan);
+        if (kind == kindHeadFront) {
+            let m = newPath();                  // his smile
+            quad(p, m, -8, 16, 0, 23, 8, 16);
+            line(p, m, 3, cyan);
+        }
+    } else if (kind == kindTip) {
+        let s = newPath();
+        addCircle(s, px(p, 0), py(p, 0), 6 * p.made);
+        fillPath(p.c, s, green);
+    } else if (kind == kindEye) {
+        let s = newPath();
+        box(p, s, -5, -10, 10, 20, 5);
+        fillPath(p.c, s, cyan);
+    } else if (kind == kindBodyFront || kind == kindBodySide) {
+        // p-body, M-28 0 q28 -12 56 0 l-8 62 q-20 10 -40 0 z: side on,
+        // 0.72 as wide. Then the scarf over it.
+        let w = kind == kindBodySide ? 0.72 : 1.0;
+        let s = newPath();
+        moveTo(s, px(p, -28 * w), py(p, 0));
+        quadTo(s, px(p, 0), py(p, -12), px(p, 28 * w), py(p, 0));
+        lineTo(s, px(p, 20 * w), py(p, 62));
+        quadTo(s, px(p, 0), py(p, 72), px(p, -20 * w), py(p, 62));
+        close(s);
+        fillPath(p.c, s, shell);
+        line(p, s, 4, cyan);
+        let scarf = newPath();
+        if (kind == kindBodySide) {
+            quad(p, scarf, -20, -4, 0, 8, 22, -4);          // M80 120 q20 12 42 0
+        } else {
+            quad(p, scarf, -28, -4, 0, 10, 28, -4);         // M72 120 q28 14 56 0
+        }
+        line(p, scarf, 7, magenta);
+    } else if (kind == kindTailFront) {
+        let s = newPath();
+        quad(p, s, 0, 0, 22, 10, 26, 36);                   // M128 120 q22 10 26 36
+        line(p, s, 5, magenta);
+    } else if (kind == kindTailSide) {
+        let s = newPath();
+        quad(p, s, 0, 0, -30, 6, -46, 34);                  // M84 120 q-30 6 -46 34
+        line(p, s, 5, magenta);
+    } else if (kind == kindCore) {
+        let s = newPath();
+        addCircle(s, px(p, 0), py(p, 0), 8 * p.made);
+        fillPath(p.c, s, amber);
+    } else if (kind == kindHand) {
+        let s = newPath();
+        addCircle(s, px(p, 0), py(p, 0), 11 * p.made);
+        fillPath(p.c, s, shell);
+        line(p, s, 4, cyan);
+    } else if (kind == kindFoot) {
+        let s = newPath();
+        box(p, s, -16, -8, 32, 16, 8);
+        fillPath(p.c, s, shell);
+        line(p, s, 4, cyan);
+    }
+}
+
+// A part as a glowing sprite: its shapes blurred for the glow, then sharp
+// on top. left, top, width, height: its box round the pivot, glow
+// included.
+function newPart(win: Window, made: float, kind: int, flip: bool,
+                 left: float, top: float, width: float, height: float): Part, error {
+    let sx = flip ? -1.0 : 1.0;
+    // A flipped part's box is flipped too.
+    let l = flip ? -(left + width) : left;
+    let sprite = try newSprite(win, width * made, height * made, (c) => {
+        let pen: Pen = { c: c, made: made, dx: -l * made, dy: -top * made, sx: sx };
+        if (kind == kindShadow) {
+            // The ellipse on the floor, rx 54 ry 5, opacity 0.2.
+            return blurred(c, 10, 4, (g) => {
+                let s = newPath();
+                addRoundRect(s, px(pen, -54), py(pen, -5), 108 * made, 10 * made, 5 * made);
+                fillPath(g, s, 0x334DF3FF);
+                return none;
+            });
+        }
+        try blurred(c, glow * made, glow * made, (g) => {
+            shapes(kind, { ...pen, c: g });
+            return none;
+        });
+        shapes(kind, pen);
+        return none;
+    });
+    return { sprite: sprite, left: l, top: top, width: width, height: height }, none;
+}
+
+// All his parts, for drawing at `made` points to the unit (drawn at
+// other sizes they're stretched, so make him at the size he'll mostly be).
+export function newHim(win: Window, made: float): Him, error {
+    const g = glow * 2.4;           // room for the glow round each part
+    return {
+        made: made,
+        headFront: try newPart(win, made, kindHeadFront, false, -52 - g, -70 - g, 104 + 2 * g, 114 + 2 * g),
+        headRight: try newPart(win, made, kindHeadSide, false, -52 - g, -70 - g, 104 + 2 * g, 114 + 2 * g),
+        headLeft: try newPart(win, made, kindHeadSide, true, -52 - g, -70 - g, 104 + 2 * g, 114 + 2 * g),
+        tip: try newPart(win, made, kindTip, false, -7 - g, -7 - g, 14 + 2 * g, 14 + 2 * g),
+        eye: try newPart(win, made, kindEye, false, -6 - g, -11 - g, 12 + 2 * g, 22 + 2 * g),
+        bodyFront: try newPart(win, made, kindBodyFront, false, -32 - g, -12 - g, 64 + 2 * g, 82 + 2 * g),
+        bodyRight: try newPart(win, made, kindBodySide, false, -24 - g, -12 - g, 48 + 2 * g, 82 + 2 * g),
+        bodyLeft: try newPart(win, made, kindBodySide, true, -24 - g, -12 - g, 48 + 2 * g, 82 + 2 * g),
+        tailFront: try newPart(win, made, kindTailFront, false, -3 - g, -3 - g, 32 + 2 * g, 42 + 2 * g),
+        tailRight: try newPart(win, made, kindTailSide, false, -49 - g, -3 - g, 52 + 2 * g, 40 + 2 * g),
+        tailLeft: try newPart(win, made, kindTailSide, true, -49 - g, -3 - g, 52 + 2 * g, 40 + 2 * g),
+        core: try newPart(win, made, kindCore, false, -9 - g, -9 - g, 18 + 2 * g, 18 + 2 * g),
+        hand: try newPart(win, made, kindHand, false, -13 - g, -13 - g, 26 + 2 * g, 26 + 2 * g),
+        foot: try newPart(win, made, kindFoot, false, -18 - g, -10 - g, 36 + 2 * g, 20 + 2 * g),
+        shadow: try newPart(win, made, kindShadow, false, -80, -20, 160, 40),
+    }, none;
+}
+
+// ---- Drawing him ----
+
+// Where he's being drawn: his frame's (0, 0) at (ox, oy), size points
+// to a unit.
+type Place = {
+    c: Canvas;
+    ox: float;
+    oy: float;
+    size: float;
+};
+
+// A part with its pivot at (x, y) in his frame, turned round it. scale
+// stretches it about its pivot.
+function put(at: Place, part: Part, x: float, y: float, turn: float, scale: float, opacity: float) {
+    let size = at.size;
+    // The box's middle, from the pivot, turned with it.
+    let mx = (part.left + part.width / 2) * scale;
+    let my = (part.top + part.height / 2) * scale;
+    let a = turn * pi / 180;
+    let cx = x + mx * cos(a) - my * sin(a);
+    let cy = y + mx * sin(a) + my * cos(a);
+    let w = part.width * scale * size;
+    let h = part.height * scale * size;
+    drawSprite(at.c, part.sprite, at.ox + cx * size - w / 2, at.oy + cy * size - h / 2, w, h, opacity, turn, true);
+}
+
+// A point on his head, (dx, dy) from its middle, as the head turns.
+function onHead(pose: Pose, dx: float, dy: float, x: bool): float {
+    let a = pose.headTurn * pi / 180;
+    return x ? pose.headX + dx * cos(a) - dy * sin(a) : pose.headY + dx * sin(a) + dy * cos(a);
+}
+
+// Him in a pose, his frame's (0, 0) at (x, y), size points to a unit.
+export function drawHim(c: Canvas, him: Him, pose: Pose, x: float, y: float, size: float, opacity: float) {
+    let at: Place = { c: c, ox: x, oy: y, size: size };
+    let side = pose.facing != 0;
+    let right = pose.facing > 0;
+    let s = 1 - pose.lift / 120;
+    put(at, him.shadow, pose.bodyX, pose.floorY, 0, s < 0.4 ? 0.4 : s, opacity * (s < 0.4 ? 0.4 : s));
+    if (side) {
+        // Side on: the far hand behind, then the feet, the scarf's tail,
+        // the body, the near hand, the head.
+        put(at, him.hand, pose.handAX, pose.handAY, 0, 1, opacity);
+    }
+    put(at, him.foot, pose.footAX, pose.footAY, pose.footATurn, 1, opacity);
+    put(at, him.foot, pose.footBX, pose.footBY, pose.footBTurn, 1, opacity);
+    // The tail hangs from the scarf: front on at the body's right
+    // (28, -4), side on at its back (-16, -4).
+    let tx = side ? (right ? -16.0 : 16.0) : 28.0;
+    let a = pose.bodyTurn * pi / 180;
+    let tailX = pose.bodyX + tx * cos(a) + 4 * sin(a);
+    let tailY = pose.bodyY + tx * sin(a) - 4 * cos(a);
+    let tail = side ? (right ? him.tailRight : him.tailLeft) : him.tailFront;
+    put(at, tail, tailX, tailY, pose.bodyTurn + (right ? pose.tailTurn : -pose.tailTurn), 1, opacity);
+    let body = side ? (right ? him.bodyRight : him.bodyLeft) : him.bodyFront;
+    put(at, body, pose.bodyX, pose.bodyY, pose.bodyTurn, 1, opacity);
+    // The chest light: front on at (0, 28) on the body; side on smaller,
+    // forward, at (12, 28) (Main.dc.html's side view).
+    let kx = side ? (right ? 12.0 : -12.0) : 0.0;
+    let coreX = pose.bodyX + kx * cos(a) - 28 * sin(a);
+    let coreY = pose.bodyY + kx * sin(a) + 28 * cos(a);
+    put(at, him.core, coreX, coreY, 0, side ? 0.75 : 1.0, opacity * pose.core);
+    if (side) {
+        put(at, him.hand, pose.handBX, pose.handBY, 0, 1, opacity);
+    } else {
+        put(at, him.hand, pose.handAX, pose.handAY, 0, 1, opacity);
+        put(at, him.hand, pose.handBX, pose.handBY, 0, 1, opacity);
+    }
+    let head = side ? (right ? him.headRight : him.headLeft) : him.headFront;
+    put(at, head, pose.headX, pose.headY, pose.headTurn, 1, opacity);
+    // The antenna's light, at its end: front on (26, -62) from the head's
+    // middle, side on behind.
+    let tipDX = side ? (right ? -26.0 : 26.0) : 26.0;
+    put(at, him.tip, onHead(pose, tipDX, -62, true), onHead(pose, tipDX, -62, false), 0, 1,
+        opacity * pose.tip);
+    // Eyes: front on two at (-17, -2) and (17, -2); side on one, at the
+    // front of his visor (25, -2). They shut by squashing.
+    let open = pose.open < 0.12 ? 0.12 : pose.open;
+    if (side) {
+        let ex = (right ? 25.0 : -25.0) + pose.look;
+        put(at, him.eye, onHead(pose, ex, -2, true), onHead(pose, ex, -2, false), pose.headTurn,
+            1, opacity);
+    } else {
+        for (let ex of [-17.0, 17.0]) {
+            let ox = ex + pose.look;
+            drawEye(at, him, onHead(pose, ox, -2, true), onHead(pose, ox, -2, false),
+                    pose.headTurn, open, opacity);
+        }
+    }
+}
+
+// An eye, squashed from the top and bottom as it shuts.
+function drawEye(at: Place, him: Him, x: float, y: float, turn: float, open: float, opacity: float) {
+    let e = him.eye;
+    let size = at.size;
+    let w = e.width * size;
+    let h = (e.height - (1 - open) * 20) * size;
+    drawSprite(at.c, e.sprite, at.ox + x * size - w / 2, at.oy + y * size - h / 2, w, h, opacity, turn, true);
+}
+
+// ---- Poses ----
+
+// Standing front on, as on the character sheet (Main.dc.html): feet at
+// 218, shadow at 246.
+export function standing(): Pose {
+    return {
+        facing: 0, headX: 100, headY: 70, headTurn: 0, look: 0, open: 1,
+        bodyX: 100, bodyY: 124, bodyTurn: 0, tailTurn: 0, core: 1, tip: 1,
+        handAX: 52, handAY: 162, handBX: 148, handBY: 162,
+        footAX: 82, footAY: 218, footATurn: 0, footBX: 118, footBY: 218, footBTurn: 0,
+        floorY: 246, lift: 0,
+    };
+}
+
+// His idle (CyclesHim.dc.html): a 2.4 second float, up and down, his
+// chest light pulsing, as one smooth movement rather than its six
+// poses. Feet at 212, as on the cycle sheet; t in seconds.
+export function idlePose(t: float): Pose {
+    let k = sin(t * 2 * pi / 2.4);
+    return {
+        ...standing(),
+        headY: 70 - 4.3 * k,
+        bodyY: 124 - 2.6 * k,
+        tailTurn: -6 * k,
+        core: 0.65 + 0.35 * cos(t * 2 * pi / 2.4),
+        handAX: 54, handAY: 166 - 5.6 * k, handBX: 146, handBY: 166 - 5.6 * k,
+        footAY: 212, footBY: 212,
+        floorY: 216,
+    };
+}
+
+// His walk (CyclesHim.dc.html): 8 poses in 0.8 seconds, side on, here
+// facing right. On the sheet his lifted foot goes backwards, so he'd
+// slide; played backwards, each foot on the floor stays put as he goes
+// along at walkSpeed.
+type Step = {
+    aX: float; aY: float; bX: float; bY: float;     // hands: far, near
+    fAX: float; fAY: float; fAT: float;
+    fBX: float; fBY: float; fBT: float;
+    tail: float; body: float; head: float; turn: float;
+};
+const walkSheet: Step[] = [
+    { aX: 108, aY: 164, bX: 96, bY: 164, fAX: 81, fAY: 212, fAT: 0, fBX: 121, fBY: 212, fBT: 0,
+      tail: -5.9, body: 124, head: 70, turn: 0 },
+    { aX: 103.3, aY: 161.2, bX: 100.7, bY: 161.2, fAX: 86.9, fAY: 212, fAT: 0, fBX: 115.1, fBY: 202.1, fBT: -15.6,
+      tail: -4.3, body: 121.2, head: 66, turn: 2.8 },
+    { aX: 92, aY: 160, bX: 112, bY: 160, fAX: 101, fAY: 212, fAT: 0, fBX: 101, fBY: 198, fBT: -22,
+      tail: 0, body: 120, head: 64.4, turn: 4 },
+    { aX: 80.7, aY: 161.2, bX: 123.3, bY: 161.2, fAX: 115.1, fAY: 212, fAT: 0, fBX: 86.9, fBY: 202.1, fBT: -15.6,
+      tail: 4.9, body: 121.2, head: 66, turn: 2.8 },
+    { aX: 76, aY: 164, bX: 128, bY: 164, fAX: 121, fAY: 212, fAT: 0, fBX: 81, fBY: 212, fBT: 0,
+      tail: 7, body: 124, head: 70, turn: 0 },
+    { aX: 80.7, aY: 161.2, bX: 123.3, bY: 161.2, fAX: 115.1, fAY: 202.1, fAT: -15.6, fBX: 86.9, fBY: 212, fBT: 0,
+      tail: 4.9, body: 121.2, head: 66, turn: -2.8 },
+    { aX: 92, aY: 160, bX: 112, bY: 160, fAX: 101, fAY: 198, fAT: -22, fBX: 101, fBY: 212, fBT: 0,
+      tail: 0, body: 120, head: 64.4, turn: -4 },
+    { aX: 103.3, aY: 161.2, bX: 100.7, bY: 161.2, fAX: 86.9, fAY: 202.1, fAT: -15.6, fBX: 115.1, fBY: 212, fBT: 0,
+      tail: -4.3, body: 121.2, head: 66, turn: -2.8 },
+];
+export const walkLoop = 0.8;            // seconds
+// A foot on the floor goes 40 units in 4 of the 8 poses: 100 a second.
+export const walkSpeed = 100.0;
+
+// Catmull-Rom: a smooth curve through b and c, k of the way (0 to 1).
+function smooth(a: float, b: float, c: float, d: float, k: float): float {
+    return b + 0.5 * k * (c - a + k * (2 * a - 5 * b + 4 * c - d + k * (3 * (b - c) + d - a)));
+}
+
+// facing: 1 right, -1 left; t in seconds.
+export function walkPose(t: float, facing: int): Pose {
+    let n = walkSheet.length;
+    let at = t / walkLoop * n;
+    let i = at - float(int(at));
+    let whole = int(at) % n;
+    // Backwards through the sheet.
+    let b = walkSheet[(n - whole % n) % n];
+    let a = walkSheet[(n - whole + 1) % n];
+    let c = walkSheet[(n - whole - 1 + n) % n];
+    let d = walkSheet[(n - whole - 2 + 2 * n) % n];
+    let f = facing < 0 ? -1.0 : 1.0;
+    // Left is the sheet mirrored round his middle, x = 100.
+    let x = (v: float): float => {
+        return 100 + (v - 100) * f;
+    };
+    return {
+        ...standing(),
+        facing: facing < 0 ? -1 : 1,
+        headX: x(104), headY: smooth(a.head, b.head, c.head, d.head, i),
+        headTurn: smooth(a.turn, b.turn, c.turn, d.turn, i) * f,
+        bodyY: smooth(a.body, b.body, c.body, d.body, i), bodyTurn: 6 * f,
+        tailTurn: smooth(a.tail, b.tail, c.tail, d.tail, i),
+        handAX: x(smooth(a.aX, b.aX, c.aX, d.aX, i)), handAY: smooth(a.aY, b.aY, c.aY, d.aY, i),
+        handBX: x(smooth(a.bX, b.bX, c.bX, d.bX, i)), handBY: smooth(a.bY, b.bY, c.bY, d.bY, i),
+        footAX: x(smooth(a.fAX, b.fAX, c.fAX, d.fAX, i)), footAY: smooth(a.fAY, b.fAY, c.fAY, d.fAY, i),
+        footATurn: smooth(a.fAT, b.fAT, c.fAT, d.fAT, i) * f,
+        footBX: x(smooth(a.fBX, b.fBX, c.fBX, d.fBX, i)), footBY: smooth(a.fBY, b.fBY, c.fBY, d.fBY, i),
+        footBTurn: smooth(a.fBT, b.fBT, c.fBT, d.fBT, i) * f,
+        floorY: 216,
+    };
+}

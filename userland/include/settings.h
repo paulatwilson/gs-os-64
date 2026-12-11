@@ -126,6 +126,8 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
  *
  *     computer name = Paul's Pi
  *     keyboard = British (Mac)      a layout in System/Keyboards (keyboard.h)
+ *     time zone = London            a zone in System/Time Zones (timezone.h);
+ *                                   with none, London
  *     screen size = 2K              1080p, 2K or 4K: the kernel reads it at
  *                                   start-up (kernel/core/screen.c); with none,
  *                                   the display's own size. The screensize
@@ -136,6 +138,7 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
 #define GS_SET_COMPUTER_NAME "computer name"
 #define GS_SET_KEYBOARD      "keyboard"
 #define GS_SET_SCREEN_SIZE   "screen size"
+#define GS_SET_TIME_ZONE     "time zone"
 #define GS_COMPUTER_NAME_MAX 32           /* bytes, with the 0 */
 /* -RUD- -RU-- -R---: the system; admins; everyone. */
 #define GS_SYSTEM_SETTINGS_ACCESS \

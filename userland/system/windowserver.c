@@ -43,6 +43,7 @@
 #include "settings.h"
 #include "math.h"
 #include "date.h"
+#include "timezone.h"
 #include "windowserver/gpu.h"
 #include <string.h>
 
@@ -1187,15 +1188,14 @@ static void draw_bar(ink_canvas *c, float ox, float oy, float sw)
         ink_text(c, font, SMALL, tx + TITLE_PAD - ox, middle(BAR_H / 2.0f, SMALL) - oy,
                  bar_text(b, b->menus[m - 1].title), greyed ? GREY_TEXT : open_menu == m ? WHITE : TEXT);
     }
-    static const char *days[7] = { "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed" };
+    static const char *days[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
     static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-    u64 secs = gs_time();
-    struct date_time d;
-    date_from_seconds(secs, &d);
+    struct gs_local_time l;                 /* the computer's time zone */
+    gs_local_time(gs_time(), &l);
     char text[48];
-    snprintf(text, sizeof(text), "%s %d %s  %02d:%02d", days[(secs / 86400) % 7], d.day,
-             months[d.month - 1], d.hour, d.minute);
+    snprintf(text, sizeof(text), "%s %d %s  %02d:%02d", days[l.weekday], l.when.day,
+             months[l.when.month - 1], l.when.hour, l.when.minute);
     float tw = ink_text_width(font, SMALL, text);
     ink_text(c, font, SMALL, whole(sw - CLOCK_RIGHT - tw) - ox, middle(BAR_H / 2.0f, SMALL) - oy, text, TEXT);
     /* The person's name, left of the clock. */

@@ -493,6 +493,8 @@ COMMON_FILES := $(wildcard disk/common/*)
 
 # Keyboard layouts (JSON): each goes on the disk under its own "name".
 KEYBOARDS := $(wildcard disk/keyboards/*.json)
+# Time zones (timezone.h): disk/timezones/*.json in System/Time Zones, by name.
+TIME_ZONES := $(wildcard disk/timezones/*.json)
 
 # Icons (SVG): the standard ones listed in disk/icons/standard.txt go in
 # System/Icons; each app gets its own as the hidden Icon in its package.
@@ -516,7 +518,7 @@ $(BUILD)/voxbox/Words: tools/voxbox/words.py userland/third_party/britfone/britf
 	@mkdir -p $(dir $@)
 	python3 tools/voxbox/words.py $@
 
-$(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt $(BUILD)/voxbox/Words disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
+$(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(TIME_ZONES) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt $(BUILD)/voxbox/Words disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BASTARDCAT_SOUNDS) $(wildcard disk/bastardcat/sprites/*.svg) $(BUILD)/pictures/ok $(KEYBOARDS) disk/themes/keycap-controls.svg $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
@@ -585,6 +587,12 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	  [ -n "$$n" ] || { echo "$$f has no \"name\" line"; exit 1; }; \
 	  $(MKVOL) add $(DISK) $$f "System/Keyboards/$$n" JSON || exit 1; \
 	done
+	@$(MKVOL) folder $(DISK) "System/Time Zones"
+	@for f in $(TIME_ZONES); do \
+	  n="$$(sed -n 's/^  "name": "\(.*\)",$$/\1/p' $$f | head -1)"; \
+	  [ -n "$$n" ] || { echo "$$f has no \"name\" line"; exit 1; }; \
+	  $(MKVOL) add $(DISK) $$f "System/Time Zones/$$n" JSON || exit 1; \
+	done
 	$(MKVOL) add $(DISK) $(KERNEL) System/kernel SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/init System/init SYS
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/bootscreen System/bootscreen SYS
@@ -644,7 +652,7 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	done
 	@$(MKVOL) add $(DISK) tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
 	@$(MKVOL) folder $(DISK) Libraries
-	@for l in Maths Toolbox Ink MusicShop Foundry Programs; do \
+	@for l in Maths Toolbox Ink MusicShop Foundry Programs Clock; do \
 	  $(MKVOL) add $(DISK) tinker/lib/$$l.tnkl Libraries/$$l TNKL && $(MKVOL) lock $(DISK) Libraries/$$l || exit 1; \
 	done
 	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/Tinker
@@ -1089,6 +1097,7 @@ test-tinker: $(LIBGS_OBJS) $(LIBTB) $(TINKER_PACKAGE_LIBS)
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/MusicShop.tnkl
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Foundry.tnkl
 	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Programs.tnkl
+	$(TINKER_TEST)/tkcheck $(TINKER_CHECK) tinker/lib/Clock.tnkl
 	@for f in tinker/tests/check/*.tnkr; do \
 	  if [ -f $${f%.*}.types ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) -types $$f | diff -u $${f%.*}.types - || exit 1; fi; \
 	  if [ -f $${f%.*}.out ]; then $(TINKER_TEST)/tkcheck $(TINKER_CHECK) $$f | diff -u $${f%.*}.out - || exit 1; fi; \

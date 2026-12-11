@@ -2,6 +2,7 @@
  * string scanning, qsort, gmtime, stat and a do-nothing signal. */
 
 #include "gs.h"
+#include "timezone.h"
 #include <string.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -120,14 +121,23 @@ struct tm *gmtime(const time_t *t)
     return gmtime_r(t, &shared);
 }
 
+/* The computer's time zone (timezone.h). */
 struct tm *localtime_r(const time_t *t, struct tm *out)
 {
-    return gmtime_r(t, out);
+    if (*t < 0)
+        return gmtime_r(t, out);
+    struct gs_local_time l;
+    gs_local_time((u64)*t, &l);
+    time_t shifted = *t + (time_t)l.offset * 60;
+    gmtime_r(&shifted, out);
+    out->tm_isdst = l.summer;
+    return out;
 }
 
 struct tm *localtime(const time_t *t)
 {
-    return gmtime(t);
+    static struct tm shared;
+    return localtime_r(t, &shared);
 }
 
 /* ---- stat ---- */

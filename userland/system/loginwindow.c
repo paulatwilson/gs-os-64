@@ -35,6 +35,7 @@
 #include "math.h"
 #include "accounts.h"
 #include "settings.h"
+#include "timezone.h"
 #include "keyboard.h"
 #include "windowserver.h"
 #include "loginwindow.h"
@@ -217,15 +218,14 @@ float middle(float y, float size)
 
 static void draw_clock(void)
 {
-    static const char *days[7] = { "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed" };
+    static const char *days[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
     static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-    u64 secs = gs_time();
-    struct date_time d;
-    date_from_seconds(secs, &d);
+    struct gs_local_time l;                 /* the computer's time zone */
+    gs_local_time(gs_time(), &l);
     char text[48];
-    snprintf(text, sizeof(text), "%s %d %s  %02d:%02d", days[(secs / 86400) % 7], d.day,
-             months[d.month - 1], d.hour, d.minute);
+    snprintf(text, sizeof(text), "%s %d %s  %02d:%02d", days[l.weekday], l.when.day,
+             months[l.when.month - 1], l.when.hour, l.when.minute);
     if (!font)
         return;
     float w = ink_text_width(font, SMALL, text);

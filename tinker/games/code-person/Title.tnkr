@@ -9,6 +9,7 @@ import { Canvas, rect, text, textWidth, blurred, Path, newPath, clearPath, moveT
          Gradient, fillGradient, spreadPad } from "Ink";
 import { Sprite, newSprite, drawSprite } from "Foundry";
 import { sin, cos, floor, pi, random } from "Maths";
+import { Him, Pose, newHim, standing, drawHim } from "Him";
 import { playMusic } from "MusicShop";
 import { theme } from "Theme";
 
@@ -28,8 +29,6 @@ const width = 960;
 const height = 600;
 const horizon = 372.0;              // where the grid meets the sky
 const scale = 1.2;                  // him: the design's units to points
-const glow = 5.0;                   // the design's glow, in its units
-const pad = 16;                     // room round each part for its glow
 
 // A colour of rgb at an opacity, 0 to 1.
 function faded(rgb: int, opacity: float): int {
@@ -51,143 +50,9 @@ function hash(a: float, b: float): float {
 
 let win = newWindowAt("Little Code Person", width, height);
 
-// ---- Him, a part at a time (the design's front view, 200 by 280) ----
+// ---- Him: his parts, made once (Him, beside this file) ----
 
-// A path in the design's units, moved and scaled into a sprite.
-let line = newPath();
-let outline = newPath();
-function pen(c: Canvas, width: float, colour: int) {
-    clearPath(outline);
-    stroke(outline, line, width * scale, capRound, joinRound, 4);
-    fillPath(c, outline, colour);
-    clearPath(line);
-}
-function at(v: float, d: float): float {
-    return v * scale + d;
-}
-
-// A rounded box in the design's units, added to a path.
-function roundBox(p: Path, dx: float, dy: float, x: float, y: float, w: float, h: float, r: float) {
-    addRoundRect(p, at(x, dx), at(y, dy), w * scale, h * scale, r * scale);
-}
-
-function drawHead(c: Canvas, dx: float, dy: float) {
-    let p = newPath();
-    roundBox(p, dx, dy, 50, 28, 100, 84, 30);
-    fillPath(c, p, shell);
-    roundBox(line, dx, dy, 50, 28, 100, 84, 30);
-    pen(c, 4, cyan);
-    clearPath(p);
-    roundBox(p, dx, dy, 62, 43, 76, 52, 18);
-    fillPath(c, p, visor);
-    roundBox(line, dx, dy, 62, 43, 76, 52, 18);
-    pen(c, 2, 0x594DF3FF);
-    moveTo(line, at(100, dx), at(28, dy));                  // the antenna
-    quadTo(line, at(106, dx), at(6, dy), at(126, dx), at(8, dy));
-    pen(c, 3, cyan);
-    moveTo(line, at(92, dx), at(86, dy));                   // a smile
-    quadTo(line, at(100, dx), at(93, dy), at(108, dx), at(86, dy));
-    pen(c, 3, cyan);
-}
-function drawTip(c: Canvas, dx: float, dy: float) {
-    let p = newPath();
-    addCircle(p, at(126, dx), at(8, dy), 6 * scale);
-    fillPath(c, p, green);
-}
-function drawEye(c: Canvas, dx: float, dy: float) {
-    let p = newPath();
-    addRoundRect(p, dx, dy, 10 * scale, 20 * scale, 5 * scale);
-    fillPath(c, p, cyan);
-}
-// The body, M-28 0 q28 -12 56 0 l-8 62 q-20 10 -40 0 z at (100, 124),
-// and the scarf and its tail over it.
-function bodyOutline(p: Path, dx: float, dy: float) {
-    moveTo(p, at(72, dx), at(124, dy));
-    quadTo(p, at(100, dx), at(112, dy), at(128, dx), at(124, dy));
-    lineTo(p, at(120, dx), at(186, dy));
-    quadTo(p, at(100, dx), at(196, dy), at(80, dx), at(186, dy));
-    close(p);
-}
-function drawBody(c: Canvas, dx: float, dy: float) {
-    let p = newPath();
-    bodyOutline(p, dx, dy);
-    fillPath(c, p, shell);
-    bodyOutline(line, dx, dy);
-    pen(c, 4, cyan);
-    moveTo(line, at(72, dx), at(120, dy));
-    quadTo(line, at(100, dx), at(134, dy), at(128, dx), at(120, dy));
-    pen(c, 7, magenta);
-    moveTo(line, at(128, dx), at(120, dy));
-    quadTo(line, at(150, dx), at(130, dy), at(154, dx), at(156, dy));
-    pen(c, 5, magenta);
-}
-function drawCore(c: Canvas, dx: float, dy: float) {
-    let p = newPath();
-    addCircle(p, at(100, dx), at(152, dy), 8 * scale);
-    fillPath(c, p, amber);
-}
-function drawHand(c: Canvas, dx: float, dy: float) {
-    let p = newPath();
-    addCircle(p, dx, dy, 11 * scale);
-    fillPath(c, p, shell);
-    addCircle(line, dx, dy, 11 * scale);
-    pen(c, 4, cyan);
-}
-function drawFoot(c: Canvas, dx: float, dy: float) {
-    let p = newPath();
-    roundBox(p, dx, dy, -16, -8, 32, 16, 8);
-    fillPath(c, p, shell);
-    roundBox(line, dx, dy, -16, -8, 32, 16, 8);
-    pen(c, 4, cyan);
-}
-
-const partHead = 0;
-const partTip = 1;
-const partEye = 2;
-const partBody = 3;
-const partCore = 4;
-const partHand = 5;
-const partFoot = 6;
-function drawPart(kind: int, c: Canvas, dx: float, dy: float) {
-    switch (kind) {
-    case partHead: { drawHead(c, dx, dy); }
-    case partTip: { drawTip(c, dx, dy); }
-    case partEye: { drawEye(c, dx, dy); }
-    case partBody: { drawBody(c, dx, dy); }
-    case partCore: { drawCore(c, dx, dy); }
-    case partHand: { drawHand(c, dx, dy); }
-    case partFoot: { drawFoot(c, dx, dy); }
-    }
-}
-
-// A part as a glowing sprite: its shapes drawn blurred for the glow,
-// then sharp on top, at his scale. x, y, w, h: its box in the design's
-// units.
-function part(kind: int, x: float, y: float, w: float, h: float): Sprite, error {
-    let dx = pad - x * scale;
-    let dy = pad - y * scale;
-    return newSprite(win, w * scale + 2 * pad, h * scale + 2 * pad, (c) => {
-        try blurred(c, glow * scale, glow * scale, (g) => {
-            drawPart(kind, g, dx, dy);
-        });
-        drawPart(kind, c, dx, dy);
-    });
-}
-
-let head = try part(partHead, 48, -6, 104, 122);
-let tip = try part(partTip, 119, 1, 14, 14);
-let eye = try part(partEye, 0, 0, 10, 20);
-let body = try part(partBody, 68, 112, 88, 82);
-let core = try part(partCore, 90, 142, 20, 20);
-let hand = try part(partHand, -13, -13, 26, 26);
-let foot = try part(partFoot, -18, -10, 36, 20);
-let shadow = try newSprite(win, 200, 60, (c) => {
-    try blurred(c, 10, 4, (g) => {
-        let p = newPath();
-        addRoundRect(p, 40, 24, 120, 12, 6);
-        fillPath(g, p, cyan);
-    });
-});
+let him = try newHim(win, scale);
 
 // ---- The title, the streams' bits, the horizon ----
 
@@ -311,7 +176,7 @@ function ease(from: float, long: float): float {
 // The bob, as the design's: 6 units up and down every 2.6 seconds; `late`
 // seconds behind, so parts trail each other and glide.
 function bob(late: float): float {
-    return -sin((now - late) * 2 * pi / 2.6) * 6 * scale;
+    return -sin((now - late) * 2 * pi / 2.6) * 6;
 }
 
 function drawGrid(c: Canvas, fade: float) {
@@ -369,67 +234,18 @@ function drawStreams(c: Canvas, fade: float) {
     }
 }
 
-function drawHim(c: Canvas, fade: float) {
-    // He rises into place as the title starts, drifts a little, and hops
-    // when a key is pressed.
+// Him: the character sheet's front view (standing), floating. Each
+// part bobs a little out of step, so they glide. He rises into place as
+// the title starts, drifts a little, and hops when a key is pressed.
+function drawFloating(c: Canvas, fade: float) {
     let rise = (1 - ease(0.3, 2.4)) * 260;
     let hopK = (now - hopAt) / 0.7;
-    let hop = hopK >= 0 && hopK < 1 ? -sin(hopK * pi) * 45 : 0.0;
+    let hopping = hopK >= 0 && hopK < 1;
+    let hop = hopping ? -sin(hopK * pi) * 45 : 0.0;
     let ox = width / 2 - 100 * scale + sin(now * 0.37) * 14;
     let oy = 128.0 + rise + hop;
-    let spin = hopK >= 0 && hopK < 1 ? sin(hopK * pi) * 10 : 0.0;
-
-    // His shadow on the grid: smaller and fainter when he's higher.
-    let up = (bob(0) + hop) / (6 * scale + 70);
-    let sw = 200 * (1 + up * 0.5);
-    drawSprite(c, shadow, ox + 100 * scale - sw / 2, horizon + 62, sw, 60, (0.5 + up * 0.3) * fade, 0, true);
-
-    // Each part: its box's top left in the design, plus how it moves.
-    let b0 = bob(0.0);
-    let feetY = bob(0.32);
-    let bodyY = bob(0.08);
-    let headY = bob(0.0);
-    let handY = bob(0.18);
-    let footTurn = sin((now - 0.4) * 2 * pi / 2.6) * 7;
-    drawSprite(c, foot, ox + 82 * scale - 18 * scale - pad, oy + 218 * scale - 10 * scale - pad + feetY,
-               36 * scale + 2 * pad, 20 * scale + 2 * pad, fade, footTurn - 4, true);
-    drawSprite(c, foot, ox + 118 * scale - 18 * scale - pad, oy + 218 * scale - 10 * scale - pad + feetY * 0.9,
-               36 * scale + 2 * pad, 20 * scale + 2 * pad, fade, -footTurn + 4, true);
-    drawSprite(c, body, ox + 68 * scale - pad, oy + 112 * scale - pad + bodyY,
-               88 * scale + 2 * pad, 82 * scale + 2 * pad, fade, spin * 0.3, true);
-    let pulse = 0.8 + 0.2 * sin(now * 2 * pi / 1.6);
-    drawSprite(c, core, ox + 90 * scale - pad, oy + 142 * scale - pad + bodyY,
-               20 * scale + 2 * pad, 20 * scale + 2 * pad, pulse * fade, 0, true);
-    // Hands glide on their own, a little out of step.
-    let wave = hopK >= 0 && hopK < 1 ? sin(hopK * pi * 3) * 16 : 0.0;
-    let lhx = ox + 52 * scale + sin(now * 1.3) * 3;
-    let rhx = ox + 148 * scale + sin(now * 1.1 + 1) * 3;
-    let lhy = oy + 162 * scale + handY + sin(now * 1.7) * 4;
-    let rhy = oy + 162 * scale + bob(0.24) + sin(now * 1.5 + 2) * 4 - wave - (wave != 0 ? 30 : 0);
-    drawSprite(c, hand, lhx - 13 * scale - pad, lhy - 13 * scale - pad, 26 * scale + 2 * pad, 26 * scale + 2 * pad,
-               fade, 0, true);
-    drawSprite(c, hand, rhx - 13 * scale - pad, rhy - 13 * scale - pad, 26 * scale + 2 * pad, 26 * scale + 2 * pad,
-               fade, 0, true);
-    // The head tilts a little as he floats.
-    let tilt = sin(now * 0.9) * 3 + spin;
-    drawSprite(c, head, ox + 48 * scale - pad, oy - 6 * scale - pad + headY,
-               104 * scale + 2 * pad, 122 * scale + 2 * pad, fade, tilt, true);
-    // The antenna's tip twinkles, and flashes on a hop.
-    // What's on his head turns with it, round its middle.
-    let hx = ox + 100 * scale;
-    let hy = oy + 55 * scale + headY;
-    let turnCos = cos(tilt * pi / 180);
-    let turnSin = sin(tilt * pi / 180);
-    let twinkle = 0.75 + 0.25 * sin(now * 5.3);
-    let flash = hopK >= 0 && hopK < 1 ? 1.0 : twinkle;
-    let tdx = (126 - 100) * scale;
-    let tdy = (8 - 55) * scale;
-    let tipX = hx + tdx * turnCos - tdy * turnSin;
-    let tipY = hy + tdx * turnSin + tdy * turnCos;
-    drawSprite(c, tip, tipX - 7 * scale - pad, tipY - 7 * scale - pad,
-               14 * scale + 2 * pad, 14 * scale + 2 * pad, flash * fade, 0, true);
+    let spin = hopping ? sin(hopK * pi) * 10 : 0.0;
     // Eyes: they look about, and blink (sometimes twice).
-    let look = sin(now * 0.6) * 3 * scale;
     let open = 1.0;
     let since = now - blinkAt;
     if (since >= 0 && since < 0.14 * blinks) {
@@ -439,17 +255,35 @@ function drawHim(c: Canvas, fade: float) {
         blinkAt = now + 2 + random() * 4;
         blinks = random() < 0.25 ? 2 : 1;
     }
-    let eyeH = 20 * scale * open;
-    for (let ex of [83.0, 117.0]) {
-        let edx = (ex - 100) * scale + look;
-        let edy = (68 - 55) * scale;
-        let x = hx + edx * turnCos - edy * turnSin;
-        let y = hy + edx * turnSin + edy * turnCos;
-        drawSprite(c, eye, x - 5 * scale - pad, y - eyeH / 2 - pad, 10 * scale + 2 * pad, eyeH + 2 * pad, fade, tilt,
-                   true);
-    }
+    // A wave on a hop: his right hand (B) up and down.
+    let wave = hopping ? sin(hopK * pi * 3) * 16 + 30 : 0.0;
+    let footTurn = sin((now - 0.4) * 2 * pi / 2.6) * 7;
+    let p = standing();
+    let pose: Pose = {
+        ...p,
+        headY: p.headY + bob(0.0),
+        headTurn: sin(now * 0.9) * 3 + spin,               // tilts as he floats
+        look: sin(now * 0.6) * 3,
+        open: open,
+        bodyY: p.bodyY + bob(0.08),
+        bodyTurn: spin * 0.3,
+        tailTurn: sin(now * 1.2) * 4,
+        core: 0.8 + 0.2 * sin(now * 2 * pi / 1.6),            // his chest light pulses
+        tip: hopping ? 1.0 : 0.75 + 0.25 * sin(now * 5.3),    // the antenna twinkles, and flashes on a hop
+        handAX: p.handAX + sin(now * 1.3) * 2.5,
+        handAY: p.handAY + bob(0.18) + sin(now * 1.7) * 3.3,
+        handBX: p.handBX + sin(now * 1.1 + 1) * 2.5,
+        handBY: p.handBY + bob(0.24) + sin(now * 1.5 + 2) * 3.3 - wave / scale,
+        footAY: p.footAY + bob(0.32),
+        footATurn: footTurn - 4,
+        footBY: p.footBY + bob(0.32) * 0.9,
+        footBTurn: -footTurn + 4,
+        // His shadow stays on the grid, smaller when he's higher.
+        floorY: (horizon + 92 - oy) / scale,
+        lift: -(bob(0) + hop) / scale,
+    };
+    drawHim(c, him, pose, ox, oy, scale, fade);
 }
-
 function drawTitle(c: Canvas, fade: float) {
     let breathe = 0.55 + 0.45 * sin(now * 2 * pi / 3.2);
     let tx = titleX - 20;
@@ -479,7 +313,7 @@ function scene(c: Canvas, w: float, h: float): error {
     drawStreams(c, fade);
     drawSprite(c, horizonGlow, 0, horizon - 30, width, 60, (0.6 + 0.25 * sin(now * 1.3)) * fade, 0, true);
     drawGrid(c, fade);
-    drawHim(c, fade);
+    drawFloating(c, fade);
     drawTitle(c, ease(0.6, 1.8));
     // "Press a key", breathing; "Hello!" after a key.
     let words = now - hopAt < 1.6 ? "HELLO!" : "PRESS A KEY";

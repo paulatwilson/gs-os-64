@@ -1,0 +1,10 @@
+{
+  "name": "London",
+  "place": "Europe/London",
+  "standard": { "name": "GMT", "offset": "+00:00" },
+  "summer": {
+    "name": "BST", "offset": "+01:00",
+    "starts": { "month": 3, "week": "last", "day": "Sunday", "at": "01:00", "clock": "UTC" },
+    "ends": { "month": 10, "week": "last", "day": "Sunday", "at": "01:00", "clock": "UTC" }
+  }
+}

@@ -808,7 +808,7 @@ try playMusic(song, true);
 - **A song MIDI can't hold stops** (`TK_STOP_NOT_A_SONG`): a tempo out of MIDI's range, a note outside 0 to 127, past the song's end or shorter than 1/960 of a beat, more than 15 parts that aren't drums. Too many notes for Music Shop (65,536 events) is an error, not a stop.
 - **`random(): float`** in Maths, as JavaScript's `Math.random()`: 0 or more, below 1. xoshiro256**, seeded once from GS/OS's random numbers, so it's quick enough for thousands a frame.
 - **`onKeyDown(window, (key, shift, ctrl, alt) => error)`** in Toolbox: the key as JavaScript's `KeyboardEvent.key` names it ("a", "A", "Enter", "ArrowUp"...). Characters past ASCII are gathered from their UTF-8 bytes. Ctrl-H, Ctrl-I and Ctrl-M arrive as Backspace, Tab and Enter, as in a terminal. A key a control uses (Return on a button) doesn't come.
-- **Not added yet: the clock and date.** The title screen doesn't need them (`onFrame` gives the time). They come with the game's step 1.
+- **The clock and date** came with the game's step 1: step 16.
 - Tested: `music.tnkr` in QEMU on the desktop (`tools/tests/title-test.sh` on the Mac): the song played; 600,000 random numbers in ten even buckets, none outside 0 to 1; keys shown as named (a, B, ArrowUp). The theme saved from Tinker read by Python's mido: 96 beats, 48.8 s, `loopStart` at beat 32.
 - *Not tested:* `onKeyDown` in text; the leak loop on the Mac.
 
@@ -824,6 +824,22 @@ let ms, err = say("Hello! I live inside the code.", { ...plainVoice(), lively: 2
 - **A `Song` now has `voice` and `lines`** (a `Line` is `words` and `notes`): one way to make a song, sung or not (`lines: []`). Every song written before needs the two new fields.
 - A voice out of range stops (`TK_STOP_NOT_A_VOICE`); a sung line with no notes, or a note outside the song, stops as a bad song does.
 - Tested: `speech.tnkr` (text) and the title's theme (desktop) in QEMU, heard back by a speech recogniser from the recording. `tools/tests/speech-test.sh` for the Mac.
+
+**Step 16, the clock and the date (11 Dec 2026).** For Little Code Person's day. Paul: UK time first, more zones later (libgs's time zones: design-notes, "Time zones"). Every name here is *Claude's, for Paul to check*.
+
+```
+import { now, dateOf } from "Clock";
+let d = dateOf(now());
+print(`${d.hour}:${d.minute}, ${d.day}/${d.month}/${d.year}`);
+```
+
+- **A library of its own, `Clock`** (`tinker/lib/Clock.tnkl`, `tinker/runtime/clock.c`), as random numbers went in Maths. Not in `Tinker.tnkl`'s built-ins: a program that doesn't tell the time doesn't carry it.
+- **`now(): int`**, whole milliseconds since 1970 in UTC, as JavaScript's `Date.now()`. An `int`, as the count is whole and exact. It never goes back: GS/OS's clock counts seconds, so `now()` is the uptime plus the latest start time those seconds allow, which soon lands within a frame of the truth.
+- **`uptime(): int`**, milliseconds since GS/OS started, for timing things (it doesn't jump if the clock is set).
+- **`dateOf(time): DateTime`** in the computer's time zone, **`utcDateOf(time)`** in UTC. A `DateTime` has Temporal's names (JavaScript's newer dates): `year`, `month` (1 to 12, as people count, not `Date`'s 0 to 11), `day`, `hour`, `minute`, `second`, `millisecond`, `dayOfWeek` (1 Monday to 7 Sunday), `offset` (minutes ahead of UTC) and `timeZone` ("Europe/London"). The calendar is worked out in Tinker itself (Howard Hinnant's days-to-date, public domain); only the time, the zone and its offset come from C (`offsetAt(time)`, `timeZone()`).
+- **Not made:** turning a date back into a time, formatting, and other zones by name. A program can do them from these.
+- Found on the way: Tinker's `/` gives a decimal, as JavaScript's does, so whole-number division is `int(a / b)` (with a check for negatives).
+- Tested: `tinker/tests/run/clock.tnkr` (the program `Dates`) in QEMU: 10 known dates right (worked out with Python's zoneinfo), the clocks going forward and back in 2026 among them; `now()` never went back; the leak loop counted 300,000 dates, and with the leak put in it stopped with no memory. `tools/tests/home-test.sh` for the Mac. *Not tested:* the Mac.
 
 ## Still to ask Paul
 

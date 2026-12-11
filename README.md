@@ -419,7 +419,9 @@ and the Toolbox for windowed programs.
   (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
   `isKeyDown("ArrowLeft")` run a game, `onKeyDown` hands over each key pressed;
-  `import { random } from "Maths";` gives random numbers; and
+  `import { random } from "Maths";` gives random numbers;
+  `import { now, dateOf } from "Clock";` gives the time and date where the
+  computer is (UK time, with summer time); and
   `import { playSong } from "MusicShop";` plays sound, with `playMusic` playing
   music written in Tinker itself (and `saveSong` saving it as a MIDI file), and
   `say("Hello", plainVoice())` speaks: VoxBox, a robot voice made by rules, with a
@@ -712,7 +714,8 @@ tinker/            Tinker, GS/OS 64's own language (docs/tinker-spec.md):
                    test-tinker). Built into the tinker command
                    (userland/commands/tinker.c), which runs inside GS/OS
                    games/ holds games written in Tinker
-                   (code-person: Little Code Person's title)
+                   (code-person: Little Code Person's title, Title,
+                   and the game, Game; Him draws him for both)
 sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and
@@ -735,6 +738,8 @@ On the disk:
 /Main Drive/System/bootscreen      the startup screen
 /Main Drive/System/windowserver    owns the screen, keyboard and pointer
 /Main Drive/System/Keyboards/      keyboard layouts (JSON): British (Mac), British, US
+/Main Drive/System/Time Zones/     time zones (JSON): London (GMT and BST); the computer's
+                                  "time zone" setting names one, London if none
 /Main Drive/System/login           login and first-time setup
 /Main Drive/System/loginwindow     the login screen and the setup assistant
 /Main Drive/System/Settings/       the computer's own settings: computer name, keyboard
@@ -755,7 +760,8 @@ On the disk:
                                   (System Settings, Defrag)
 /Main Drive/System/Icons/         the standard icons (SVG): folders, drives, Bin, documents
 /Main Drive/Apps/                 apps for everyone: GS Edit, GS BASIC; games in Apps/Games (Solitaire)
-/Main Drive/Libraries/            Tinkle files for every Tinker program: Maths, Toolbox, Ink, MusicShop
+/Main Drive/Libraries/            Tinkle files for every Tinker program: Maths, Toolbox, Ink, MusicShop,
+                                  Foundry, Programs, Clock
 ```
 
 ## Writing your own program

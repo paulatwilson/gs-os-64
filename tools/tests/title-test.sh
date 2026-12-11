@@ -17,5 +17,6 @@ OLD='        err = gs_play_song_data(file, size, loop != 0);
         free(file);'
 NEW='        err = gs_play_song_data(file, size, loop != 0); /* LEAK ON PURPOSE */'
 ALSO='tinker/games/code-person/Title.tnkr|Title|TNKR
-tinker/games/code-person/Theme.tnkl|Theme|TNKL'
+tinker/games/code-person/Theme.tnkl|Theme|TNKL
+tinker/games/code-person/Him.tnkl|Him|TNKL'
 . "$(dirname "$0")/tinker-test.sh"

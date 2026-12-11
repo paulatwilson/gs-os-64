@@ -57,6 +57,8 @@ After each change:
 - a detached tmux session was blocked by a safety check in the cloud workspace. What worked: a foreground Python driver that runs QEMU with `-nographic` on a pty, types each step with pauses, answers `ESC [6n` with the screen size, and renders Toolbox screens with pyte (`pip install --break-system-packages pyte`). Passwords need at least 4 characters. `make DISK=x x` doesn't build `build/loader.bin`: run `make build/loader.bin` too.
 - a throwaway `ticker` program (prints a line every 0.3 s) is handy for testing background output. It isn't in the source; build it by hand and `mkvol add` it to a test disk.
 
+- **A window reopened at login can freeze GS/OS** (seen 11 Dec 2026, in the cloud workspace under TCG). Open a Tinker game (Title, or the Dates test), kill QEMU, and start again: the desktop reopens it at login, and a minute or so later everything stops (the screen, the menu bar's clock, the serial shell), with no crash report. Seen with Title built from the code as it was before that day's changes, so it isn't the time zone work. Opened by hand with `open`, the same programs ran for many minutes. *Not known:* why; swap is the first suspect. Until then, close test windows before quitting QEMU.
+
 ## Waiting for Paul's hand test (as written on 7 Dec 2026)
 
 Copied as it stood. Some may be done since: Paul to prune. Each item's detail is in the spec it names.

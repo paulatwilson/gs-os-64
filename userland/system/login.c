@@ -25,6 +25,7 @@
 #include "systemlog.h"
 #include "accounts.h"
 #include "settings.h"
+#include "timezone.h"
 #include "loginwindow.h"
 
 static bool safe_mode;                /* no login screen, no session on the screen (desktop-spec, "Safe mode") */
@@ -140,13 +141,13 @@ static int ask(const char *label, char *buf, int max, bool hidden)
 
 static void print_date(u64 secs)
 {
-    static const char *days[7] = { "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed" };
+    static const char *days[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
     static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-    struct date_time d;
-    date_from_seconds(secs, &d);
-    printf("%s %d %s %d, %02d:%02d", days[(secs / 86400) % 7], d.day, months[d.month - 1],
-           d.year, d.hour, d.minute);
+    struct gs_local_time l;                 /* the computer's time zone */
+    gs_local_time(secs, &l);
+    printf("%s %d %s %d, %02d:%02d", days[l.weekday], l.when.day, months[l.when.month - 1],
+           l.when.year, l.when.hour, l.when.minute);
 }
 
 /* ---- First-time setup ----

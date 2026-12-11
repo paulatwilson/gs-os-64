@@ -1,0 +1,294 @@
+// Little Code Person: his home, the Core Room (working title), written in
+// Tinker. Step 1 of the game (docs/code-person-spec.md, "Steps"): the
+// room and him, in neon, idling and walking about. Try it in GS/OS:
+// tinker Game, then open Game (not Home: that's your own folder).
+// Drawn by the GPU when there is one, and by Ink when not.
+//
+// The room is the game screen's (docs/designs/code-person/Screen.dc.html)
+// at three quarters of its size. It's drawn once, glow and all, into a
+// sprite, and kept on a layer; he's on a layer of his own, redrawn each
+// frame. He's drawn as the title draws him (Him, beside this file).
+import { newWindowAt, onPaint, onGpuPaint, onFrame, onKeyDown, redraw, run, Layer, newLayer, layerKept,
+         layerRedrawn, drawLayer } from "Toolbox";
+import { Canvas, Path, rect, text, textWidth, blurred, newPath, moveTo, lineTo, quadTo, arc, addRoundRect,
+         fillPath, stroke, capRound, joinRound } from "Ink";
+import { Sprite, newSprite, drawSprite } from "Foundry";
+import { sin, cos, pi, floor, random } from "Maths";
+import { plainVoice, say } from "MusicShop";
+import { now, dateOf } from "Clock";
+import { Him, Pose, newHim, idlePose, walkPose, walkSpeed, drawHim } from "Him";
+
+// The design's colours (Screen.dc.html).
+const night = 0xFF080D1C;
+const gridLine = 0xFF121C3A;
+const slot = 0xFF2E4270;
+const roomFill = 0xFF0C1530;
+const shell = 0xFF0A1022;
+const cyan = 0xFF4DF3FF;
+const grey = 0xFF6F86BF;
+const amber = 0xFFFFC857;
+const green = 0xFF9BFF6A;
+const violet = 0xFFB58CFF;
+const screenFill = 0xFF06202A;
+
+// The screen design is 1504 by 760; the window shows it at k.
+const k = 0.75;
+const width = 1128;
+const height = 570;
+
+let win = newWindowAt("Little Code Person", width, height);
+
+// ---- The room, drawn once ----
+
+// Lines in the design's units, k to a point.
+function line(c: Canvas, p: Path, w: float, colour: int) {
+    let outline = newPath();
+    stroke(outline, p, w * k, capRound, joinRound, 4);
+    fillPath(c, outline, colour);
+}
+function roundBox(p: Path, x: float, y: float, w: float, h: float, r: float) {
+    addRoundRect(p, x * k, y * k, w * k, h * k, r * k);
+}
+// A dashed rounded box (dashes of `dash`, gaps the same): Ink has no
+// dashes, so each is a short line; the corners are a dash each.
+function dashedBox(c: Canvas, x: float, y: float, w: float, h: float, r: float, dash: float, colour: int) {
+    let p = newPath();
+    let sides = [[x + r, y, x + w - r, y], [x + w, y + r, x + w, y + h - r],
+                 [x + w - r, y + h, x + r, y + h], [x, y + h - r, x, y + r]];
+    for (let s of sides) {
+        let long = s[2] - s[0] + s[3] - s[1];
+        let along = long < 0 ? -long : long;
+        let n = floor(along / (dash * 2));
+        for (let i = 0; i < n; i++) {
+            let a = (i * 2 + 0.5) / (n * 2);
+            let b = (i * 2 + 1.5) / (n * 2);
+            moveTo(p, (s[0] + (s[2] - s[0]) * a) * k, (s[1] + (s[3] - s[1]) * a) * k);
+            lineTo(p, (s[0] + (s[2] - s[0]) * b) * k, (s[1] + (s[3] - s[1]) * b) * k);
+        }
+    }
+    let corners = [[x + w - r, y + r, 270.0], [x + w - r, y + h - r, 0.0], [x + r, y + h - r, 90.0],
+                   [x + r, y + r, 180.0]];
+    for (let q of corners) {
+        let from = q[2] + 20;
+        moveTo(p, (q[0] + r * cosd(from)) * k, (q[1] + r * sind(from)) * k);
+        arc(p, q[0] * k, q[1] * k, r * k, from, q[2] + 70);
+    }
+    line(c, p, 3, colour);
+}
+function sind(d: float): float {
+    return sin(d * pi / 180);
+}
+function cosd(d: float): float {
+    return cos(d * pi / 180);
+}
+
+// Everything in the room that glows (the design's glow group).
+function furniture(c: Canvas) {
+    let p = newPath();
+    roundBox(p, 252, 110, 1000, 510, 26);                      // the room
+    fillPath(c, p, roomFill);
+    line(c, p, 4, cyan);
+    p = newPath();
+    moveTo(p, 276 * k, 590 * k);                                // the floor
+    lineTo(p, 1228 * k, 590 * k);
+    line(c, p, 5, cyan);
+    p = newPath();
+    moveTo(p, 752 * k, 112 * k);                                // the lamp
+    lineTo(p, 752 * k, 186 * k);
+    line(c, p, 3, grey);
+    p = newPath();
+    addRoundRect(p, (752 - 14) * k, (200 - 14) * k, 28 * k, 28 * k, 14 * k);
+    fillPath(c, p, amber);
+    p = newPath();
+    roundBox(p, 330, 190, 180, 120, 60);                        // the window
+    line(c, p, 4, grey);
+    p = newPath();
+    moveTo(p, 366 * k, 268 * k);
+    lineTo(p, 396 * k, 234 * k);
+    lineTo(p, 422 * k, 254 * k);
+    lineTo(p, 458 * k, 214 * k);
+    line(c, p, 4, cyan);
+    p = newPath();
+    roundBox(p, 300, 538, 270, 44, 22);                         // the bed
+    fillPath(c, p, shell);
+    line(c, p, 5, violet);
+    p = newPath();
+    moveTo(p, 312 * k, 538 * k);
+    quadTo(p, 320 * k, 492 * k, 366 * k, 492 * k);
+    quadTo(p, 410 * k, 492 * k, 414 * k, 538 * k);
+    fillPath(c, p, shell);
+    line(c, p, 5, violet);
+    p = newPath();
+    moveTo(p, 880 * k, 590 * k);                                // the desk
+    lineTo(p, 880 * k, 498 * k);
+    lineTo(p, 1050 * k, 498 * k);
+    lineTo(p, 1050 * k, 590 * k);
+    moveTo(p, 866 * k, 498 * k);
+    lineTo(p, 1064 * k, 498 * k);
+    line(c, p, 5, cyan);
+    p = newPath();
+    roundBox(p, 902, 376, 126, 92, 12);                         // the terminal
+    fillPath(c, p, screenFill);
+    line(c, p, 4, green);
+    p = newPath();
+    for (let l of [[920.0, 400, 970, 400], [920.0, 420, 1000, 420], [934.0, 440, 978, 440], [965.0, 468, 965, 498]]) {
+        moveTo(p, l[0] * k, l[1] * k);
+        lineTo(p, l[2] * k, l[3] * k);
+    }
+    line(c, p, 4, green);
+    p = newPath();
+    roundBox(p, 1096, 372, 118, 212, 22);                       // the power cell
+    fillPath(c, p, shell);
+    line(c, p, 5, amber);
+    p = newPath();
+    for (let y of [552.0, 520, 488, 456]) {
+        moveTo(p, 1120 * k, y * k);
+        lineTo(p, 1190 * k, y * k);
+    }
+    line(c, p, 12, amber);
+    p = newPath();
+    moveTo(p, 1120 * k, 424 * k);
+    lineTo(p, 1190 * k, 424 * k);
+    line(c, p, 12, 0x4DFFC857);                                 // the empty bar, at 0.3
+}
+
+let roomSprite = try newSprite(win, width, height, (c) => {
+    rect(c, 0, 0, width, height, night);
+    // The design's 40-unit grid.
+    let g = newPath();
+    for (let x = 0.0; x < 1504; x += 40) {
+        moveTo(g, x * k, 0);
+        lineTo(g, x * k, height);
+    }
+    for (let y = 0.0; y < 760; y += 40) {
+        moveTo(g, 0, y * k);
+        lineTo(g, width, y * k);
+    }
+    let outline = newPath();
+    stroke(outline, g, 1, capRound, joinRound, 4);
+    fillPath(c, outline, gridLine);
+    // Where rooms can go: either side, and above (being built).
+    dashedBox(c, -160, 110, 398, 510, 26, 12, slot);
+    dashedBox(c, 1266, 110, 398, 510, 26, 12, slot);
+    dashedBox(c, 252, -420, 1000, 516, 26, 12, 0x809BFF6A);
+    try blurred(c, 6 * k, 6 * k, (b) => {
+        furniture(b);
+        return none;
+    });
+    furniture(c);
+    return none;
+});
+let roomLayer = newLayer(win, layerKept, true);
+let himLayer = newLayer(win, layerRedrawn, false);
+
+// ---- Him ----
+
+const size = 1.25 * k;              // the design draws him at 1.25
+let him = try newHim(win, size);
+// His feet's bottoms (220 in his frame) on the floor (590).
+const floorY = 590 * k - 220 * size;
+// Where he can stand, by his middle (x, in points), and what he says
+// there (Claude's lines, for Paul to change).
+type Spot = {
+    x: float;
+    line: string;
+};
+const spots: Spot[] = [
+    { x: 400 * k, line: "Bed. Not yet. I am wide awake." },
+    { x: 560 * k, line: "" },
+    { x: 752 * k, line: "" },
+    { x: 965 * k, line: "Compiling. Beep boop." },
+    { x: 1060 * k, line: "Mmm. Fresh volts." },
+];
+
+let t = 0.0;                        // seconds since the window opened
+let x = 752 * k;                    // his middle
+let target = 2;                     // the spot he's at or going to
+let walking = false;
+let walkedFor = 0.0;                // seconds into this walk
+let restUntil = 2.0;
+let lastFrame = 0.0;
+
+function pose(): Pose {
+    if (walking) {
+        return walkPose(walkedFor, spots[target].x > x ? 1 : -1);
+    }
+    return idlePose(t);
+}
+
+// ---- The clock, top right (the design's "Day 3 · 14:20" panel) ----
+
+const days = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+function clockPanel(c: Canvas) {
+    let d = dateOf(now());
+    let hours = d.hour < 10 ? `0${d.hour}` : `${d.hour}`;
+    let mins = d.minute < 10 ? `0${d.minute}` : `${d.minute}`;
+    let p = newPath();
+    addRoundRect(p, width - 18 - 168, 18, 168, 62, 12);
+    fillPath(c, p, 0xEB0D1429);
+    let w = text(c, width - 18 - 154, 46, `${days[d.dayOfWeek]} · ${hours}:${mins}`, "Ada.64", 16, 0xFFEAF1FF);
+    w = text(c, width - 18 - 154, 68, "Map: Core Room", "Ada.64", 11, 0xFF9FB2D9);
+}
+
+function scene(c: Canvas, w: float, h: float): error {
+    try drawLayer(c, roomLayer, 0, 0, width, height, 0, 0, 1, (lc, lx, ly, lw, lh) => {
+        drawSprite(lc, roomSprite, -lx, -ly, width, height, 1, 0, true);
+        return none;
+    });
+    try drawLayer(c, himLayer, 0, 0, width, height, 0, 0, 1, (hc, hx, hy, hw, hh) => {
+        drawHim(hc, him, pose(), x - 100 * size - hx, floorY - hy, size, 1);
+        return none;
+    });
+    clockPanel(c);
+    return none;
+}
+
+onPaint(win, (canvas, w, h) => {
+    return scene(canvas, w, h);
+});
+let gpu = onGpuPaint(win, (canvas, w, h) => {
+    return scene(canvas, w, h);
+});
+
+onFrame(win, (time) => {
+    t = time / 1000;
+    let dt = t - lastFrame;
+    lastFrame = t;
+    if (dt > 0.5) {
+        dt = 0.5;                   // a long pause doesn't make him jump
+    }
+    if (walking) {
+        walkedFor += dt;
+        let goal = spots[target].x;
+        let step = walkSpeed * size * dt;
+        if (goal > x + step) {
+            x += step;
+        } else if (goal < x - step) {
+            x -= step;
+        } else {
+            // There: turn to face us, and maybe say something.
+            x = goal;
+            walking = false;
+            restUntil = t + 3 + random() * 5;
+            let words = spots[target].line;
+            if (words != "" && random() < 0.7) {
+                let ms, err = say(words, { ...plainVoice(), robot: 0.6 });
+            }
+        }
+    } else if (t > restUntil) {
+        let next = floor(random() * (spots.length - 1));
+        target = next >= target ? next + 1 : next;
+        walking = true;
+        walkedFor = 0;
+    }
+    redraw(win);
+    return none;
+});
+
+// A key: he says hello, wherever he is.
+onKeyDown(win, (key, shift, ctrl, alt) => {
+    let ms, err = say("Hello!", { ...plainVoice(), robot: 0.6, lively: 2 });
+    return none;
+});
+
+run();

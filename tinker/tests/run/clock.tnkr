@@ -1,0 +1,104 @@
+// Clock: Tinker's time and date (tinker/lib/Clock.tnkl), and the
+// computer's time zone. Not run by make test-tinker (it has a window):
+// try it in GS/OS with tinker Dates, then open Dates (not Clock: a
+// program can't share its name with a library it imports).
+// It shows the time now, checks dates it knows the answers to (green
+// when right), and runs a leak loop: 300,000 dates, a batch a frame.
+import { newWindowAt, newButtonAt, onClick, onPaint, onFrame, redraw, run } from "Toolbox";
+import { rect, text } from "Ink";
+import { DateTime, now, uptime, offsetAt, timeZone, dateOf, utcDateOf } from "Clock";
+
+let win = newWindowAt("Dates", 640, 420);
+
+const days = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+function two(n: int): string {
+    return n < 10 ? `0${n}` : `${n}`;
+}
+function shown(d: DateTime): string {
+    return `${days[d.dayOfWeek]} ${d.day}/${d.month}/${d.year} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}.${d.millisecond}`;
+}
+
+// Times whose answers are known (worked out on the Mac with Python's
+// zoneinfo, Europe/London): the clocks going forward and back in 2026,
+// a leap day, and times before 1970 and long after.
+type Check = { time: int; local: bool; want: string; };
+const known: Check[] = [
+    { time: 1774745999000, local: true, want: "Sunday 29/3/2026 00:59:59.0" },
+    { time: 1774746000000, local: true, want: "Sunday 29/3/2026 02:00:00.0" },
+    { time: 1792889999999, local: true, want: "Sunday 25/10/2026 01:59:59.999" },
+    { time: 1792890000000, local: true, want: "Sunday 25/10/2026 01:00:00.0" },
+    { time: 1709164800000, local: true, want: "Thursday 29/2/2024 00:00:00.0" },
+    { time: 0, local: false, want: "Thursday 1/1/1970 00:00:00.0" },
+    { time: -1, local: false, want: "Wednesday 31/12/1969 23:59:59.999" },
+    { time: -86400000 * 365, local: false, want: "Wednesday 1/1/1969 00:00:00.0" },
+    { time: 4102444800000, local: false, want: "Friday 1/1/2100 00:00:00.0" },
+    { time: 1781000000123, local: true, want: "Tuesday 9/6/2026 11:13:20.123" },
+];
+let right = 0;
+let results: string[] = [];
+for (let k of known) {
+    let got = shown(k.local ? dateOf(k.time) : utcDateOf(k.time));
+    if (got == k.want) {
+        right++;
+    } else {
+        results = [...results, `${k.time}: ${got}, not ${k.want}`];
+    }
+}
+
+let leaking = false;
+let rounds = 0;
+let lastNow = 0;
+let wentBack = 0;
+let leakButton = newButtonAt(win, 16, 372, 180, 32, "Leak loop");
+onClick(leakButton, () => {
+    leaking = true;
+    return none;
+});
+
+onPaint(win, (canvas, width, height) => {
+    rect(canvas, 0, 0, width, 360, 0xFF0D1429);
+    let t = now();
+    let d = dateOf(t);
+    let y = 34.0;
+    let w = text(canvas, 16, y, shown(d), "Ada.64", 22, 0xFF4DF3FF);
+    y += 30;
+    w = text(canvas, 16, y, `Time zone ${timeZone()}, ${offsetAt(t)} minutes ahead of UTC`, "Ada.64", 14, 0xFFE0F0FF);
+    y += 22;
+    w = text(canvas, 16, y, `UTC: ${shown(utcDateOf(t))}`, "Ada.64", 14, 0xFFE0F0FF);
+    y += 22;
+    w = text(canvas, 16, y, `now() ${t}, uptime() ${uptime()}`, "Ada.64", 14, 0xFFE0F0FF);
+    y += 34;
+    w = text(canvas, 16, y, `Known dates: ${right} of ${known.length} right`, "Ada.64", 16,
+             right == known.length ? 0xFF9BFF6A : 0xFFFF5470);
+    y += 22;
+    for (let r of results) {
+        w = text(canvas, 16, y, r, "Ada.64", 12, 0xFFFF5470);
+        y += 18;
+    }
+    w = text(canvas, 16, 300, `now() went back: ${wentBack} times`, "Ada.64", 14,
+             wentBack == 0 ? 0xFF9BFF6A : 0xFFFF5470);
+    w = text(canvas, 16, 340, leaking || rounds > 0 ? `Leak loop: ${rounds} of 300000` : "Leak loop: press its button",
+             "Ada.64", 14, 0xFFFFC857);
+    return none;
+});
+
+onFrame(win, (time) => {
+    let t = now();
+    if (t < lastNow) {
+        wentBack++;
+    }
+    lastNow = t;
+    if (leaking) {
+        for (let i = 0; i < 500 && rounds < 300000; i++) {
+            let d = dateOf(t + rounds * 3600000);
+            rounds++;
+        }
+        if (rounds >= 300000) {
+            leaking = false;
+        }
+    }
+    redraw(win);
+    return none;
+});
+
+run();

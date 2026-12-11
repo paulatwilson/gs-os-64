@@ -1,0 +1,117 @@
+// Glow Speed: how many glowing sprites a frame Little Code Person can afford,
+// drawn by Ink and then by the GPU (docs/code-person-spec.md, "Not
+// known"). Not run by make test-tinker (it has a window): put Him beside
+// it, then tinker GlowSpeed and open GlowSpeed.
+// It draws more and more of his parts (each a sprite with its glow
+// drawn in), 3 seconds at each count, and shows the frames a second.
+// First by Ink alone; then, if there's a GPU, by the GPU. It stops
+// counting up once a count falls below 20 frames a second.
+import { newWindowAt, onPaint, onGpuPaint, onFrame, redraw, run } from "Toolbox";
+import { Canvas, rect, text } from "Ink";
+import { Sprite, drawSprite } from "Foundry";
+import { sin, cos } from "Maths";
+import { Him, Part, newHim } from "Him";
+
+const width = 960;
+const height = 600;
+let win = newWindowAt("Glow Speed", width, height);
+let him = try newHim(win, 1.0);
+let parts: Part[] = [him.headFront, him.bodyFront, him.hand, him.foot, him.eye, him.core, him.tailFront,
+                     him.headRight, him.bodyRight, him.tip];
+
+type Result = {
+    gpu: bool;
+    count: int;
+    fps: float;
+};
+let results: Result[] = [];
+let count = 10;
+let onGpu = false;
+let started = -1.0;                 // when this count started, in seconds
+let frames = 0;
+let done = false;
+let drawn = 0;                      // sprites drawn in all
+let now = 0.0;
+let said = "Ink first";
+
+// The answer: the most sprites at or above `fps` frames a second.
+function most(gpu: bool, fps: float): int {
+    let best = 0;
+    for (let r of results) {
+        if (r.gpu == gpu && r.fps >= fps && r.count > best) {
+            best = r.count;
+        }
+    }
+    return best;
+}
+
+function scene(c: Canvas, w: float, h: float): error {
+    rect(c, 0, 0, width, height, 0xFF080D1C);
+    if (!done) {
+        // count sprites, each its own path round the window.
+        for (let i = 0; i < count; i++) {
+            let p = parts[i % parts.length];
+            let a = now * (0.4 + (i % 7) * 0.1) + i * 2.399;
+            let x = 480 + cos(a) * (120 + (i * 37) % 330) - p.width / 2;
+            let y = 330 + sin(a * 1.3) * (40 + (i * 53) % 230) - p.height / 2;
+            drawSprite(c, p.sprite, x, y, p.width, p.height, 1, (i % 5) * 4.0, true);
+        }
+        drawn += count;
+    }
+    rect(c, 0, 0, width, 40 + 20 * results.length + 70, 0xD0080D1C);
+    let t = text(c, 16, 28, done ? "Done." : `${onGpu ? "GPU" : "Ink"}: ${count} sprites a frame. ${said}`,
+                 "Ada.64", 16, 0xFF4DF3FF);
+    let y = 54.0;
+    for (let r of results) {
+        let shown = `${r.gpu ? "GPU" : "Ink"}  ${r.count} sprites: ${int(r.fps * 10) / 10.0} frames a second`;
+        t = text(c, 16, y, shown, "Ada.64 Mono", 13, r.fps >= 30 ? 0xFF9BFF6A : 0xFFFFC857);
+        y += 20;
+    }
+    t = text(c, 16, y + 10, `At 30 frames a second: Ink ${most(false, 30)}, GPU ${most(true, 30)}. ` +
+             `At 60: Ink ${most(false, 55)}, GPU ${most(true, 55)}.`, "Ada.64", 14, 0xFFEAF1FF);
+    t = text(c, 16, y + 32, `Sprites drawn in all: ${drawn} (leak loop: past 300000 means nothing leaked)`,
+             "Ada.64", 12, drawn >= 300000 ? 0xFF9BFF6A : 0xFFFFC857);
+    return none;
+}
+
+onPaint(win, (canvas, w, h) => {
+    return scene(canvas, w, h);
+});
+
+onFrame(win, (time) => {
+    now = time / 1000;
+    if (done) {
+        redraw(win);
+        return none;
+    }
+    if (started < 0) {
+        started = now + 0.5;        // half a second to settle first
+        frames = 0;
+    } else if (now >= started) {
+        frames++;
+    }
+    if (now - started >= 3) {
+        let fps = frames / (now - started);
+        results = [...results, { gpu: onGpu, count: count, fps: fps }];
+        started = -1;
+        if (fps >= 20 && count < 5120) {
+            count = count * 2;
+        } else if (!onGpu) {
+            // Now the GPU, if there is one.
+            count = 10;
+            onGpu = onGpuPaint(win, (canvas, w, h) => {
+                return scene(canvas, w, h);
+            });
+            if (!onGpu) {
+                said = "No GPU here.";
+                done = true;
+            }
+        } else {
+            done = true;
+        }
+    }
+    redraw(win);
+    return none;
+});
+
+run();
