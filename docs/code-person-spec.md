@@ -29,6 +29,7 @@ On the canvas "Little Code Person: character sheet" (claude.ai). Paul has seen t
 - The Network: Sky Port, Bit Market, Old Archive, Rust Sector, Signal Tower.
 - Who he meets: the Trader, the Archivist, the Courier, Old Kernel, Bugs, the Worm; each front and side.
 - Cycle sheets: his walk, idle, ride and sleep; one side-on cycle for each of the cast.
+- The promo film's storyboard (11 Dec 2026): `docs/designs/code-person/promo/` (`Storyboard.html` is all of it on one page).
 
 All names, rooms, places, needs and sample lines in the designs are *Claude's*.
 
@@ -92,6 +93,28 @@ Found by looking at `tinker/lib` (10 Dec 2026):
 - **Names:** the game's file is `Game`, not `Home`: `tinker Home` in your own folder means the folder itself.
 - **How many glowing sprites:** `tinker/tests/run/glowspeed.tnkr` (`GlowSpeed`) draws his parts, 10 then doubling, 3 seconds each, by Ink and then by the GPU, and says how many keep 30 and 60 frames a second. In the cloud (no hvf, no GPU) Ink managed 3 frames a second at 10: that only shows the cloud is slow. *Not known until it runs on the Mac.* One whole him is 12 sprites.
 - Tested in QEMU (2D, no GPU): the room; him idling, walking both ways and turning; the title unchanged. *Not tested:* on the GPU, on the Mac, his lines heard.
+
+## The theme, in full (11 Dec 2026)
+
+Paul: the old theme (49 seconds, looping, no ending) stopped abruptly; he wanted a full song for a promo video, about 2 1/2 minutes, and a shorter version for the game's intro. "Lets get the song right first."
+
+- **One song, made of sections** (`Theme.tnkl`): a `Section` says its chords (one a bar), a key change (`lift`), how the drums play (`kick`, `build`, `verse`, `drive`, `busy`, `half`, `hit`) and end (`toms`, `roll`), the arpeggio's loudness from start to end, bass, pad, the lead, bells, and the lines he sings. Each version is a list of sections, so they can't drift apart. *Claude's, for Paul to check.*
+- **`theme()`**, the title: intro, then round the chorus for ever, as before, plus a crash at the chorus's start.
+- **`fullTheme()`**, the promo: 2:35, 76 bars at 118. Intro (0:00), verse 1 (0:16), pre-chorus (0:33), chorus (0:41), verse 2 (1:13), pre-chorus (1:30), bridge, half time (1:38), the last chorus a tone up (1:54), the ending and one last hit, rung out (2:26). `fullMarks()` gives each section's name and first beat, for anything that follows the song.
+- **The words** (*Claude's, for Paul to change*). Verse 1: "Deep inside your computer / Where the little lights glow / There's a room made of numbers / And a friend you don't know". Pre-chorus: "Switch me on, wake me up / Here I come, say hello". Verse 2: "I can tidy up my room / I can sing you a song / Feed me volts and play a game / And we'll all sing along". Bridge: "When the screen goes dark at night / I am dreaming in code / Ones and zeros, stars of light / On the long data road". Ending: "Little code person". The chorus as before, plus "I'm alive!" after "Press a key, and play with me" (Paul, 11 Dec 2026).
+- **His timing fixed in VoxBox** (Paul heard "person" come in late): voxbox-spec, "Singing in time".
+- **Tested** in QEMU (the cloud), recorded through QEMU's WAV output: 2:35, no gaps; a speech recogniser heard most words ("Press a key" as "Bless a key"). Paul listened to draft 3: "Sounds great!!". *Not tested:* on the Mac; the short version (not made yet).
+
+## The promo film (11 Dec 2026)
+
+Paul: a cool opening animation that doubles as a promo, with the song and him singing; Tinker code scrolling behind him, faded, Matrix style; full and interesting; the other characters showing up, and a neon Scout now and then; him moving and seen from different angles, as his rig allows. The storyboard is agreed: `docs/designs/code-person/promo/Storyboard.html` (the canvas: https://claude.ai/artifact/BCJh2o2Tgmm3DadX7SwSNP).
+
+- **Six acts, timed to `fullTheme()`:** boot up (0:00), a room made of numbers (0:16), the first chorus (0:41), his day and his friends (1:13), the Network, night and a dream (1:30), the last chorus and the title (1:54).
+- **The code rain is his real code,** read from his files (Him, Game, Theme, Title) on the disk as it plays (Paul, 11 Dec 2026).
+- **The cursor is GS/OS's checkerboard** (U+F814), and the opening shows the real prompt, "Home ]" (Paul, 11 Dec 2026).
+- **The cast as their sheets draw them** (Cast.dc.html); **Scout** as the show's character (the file manager's floppy badge with its face and rainbow stripes, arms, legs and red trainers), in neon, four times.
+- *Claude's, for Paul to check:* a Tinker program, `Promo`, draws it live in GS/OS with the game's own Him, Foundry sprites and layers, then it's recorded from the screen; the game's short intro is Act 1, then the chorus, ending on the title, about 50 seconds, any key skipping it.
+- **Comes before step 2** (Paul, 11 Dec 2026). Step 2 was planned and not started: one question waits for Paul (GlowSpeed's numbers).
 
 ## Steps
 

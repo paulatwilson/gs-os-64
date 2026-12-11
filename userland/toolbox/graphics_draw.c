@@ -1230,8 +1230,10 @@ static void field_ends(int row, int col, int cols, int look)
  * a stop point a red dot in the first column (the mockup's). */
 static void line_number(int row, int col, int width, const char *number, int mark, int text_cols)
 {
-    if (mark & TBP_MARK_LIT)
-        ink_rect(cv, X(col), Y(row), W(width + text_cols), CH, INK_HEX(0x3a3424));
+    if (mark & TBP_MARK_LIT) {
+        ink_rect(cv, X(col), Y(row), W(width + text_cols), CH, INK_HEX(0x5c4c18));
+        ink_rect(cv, X(col), Y(row), 3, CH, INK_HEX(0xfdb827));    /* a yellow edge */
+    }
     if (mark & TBP_MARK_STOP) {
         float r = CH * 0.3f;
         ink_circle(cv, X(col) + r + 1, Y(row) + CH / 2, r, INK_HEX(0xe03a3e));

@@ -25,6 +25,18 @@ static const char *const themes[] = { "Keycap", "Keys", "Phosphor", "Pinstripe",
 #define THEMES ((int)(sizeof(themes) / sizeof(themes[0])))
 static int amount = 40;
 
+/* TEMP: close-lock-up tracing */
+static void ct(const char *fmt, ...)
+{
+    char line[160];
+    va_list a;
+    va_start(a, fmt);
+    int n = vsnprintf(line, sizeof(line), fmt, a);
+    va_end(a);
+    if (n > 0)
+        gs_log_line(GS_LOG_INFO, line, (usize)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
+}
+
 int main(void)
 {
     if (!tb_start())
@@ -92,7 +104,9 @@ int main(void)
 
     for (;;) {
         tb_event e;
-        if (!tb_next_event(&e, TB_FOREVER) || e.kind == TB_EVENT_QUIT || e.kind == TB_EVENT_CLOSE)
+        bool got = tb_next_event(&e, TB_FOREVER);
+        ct("[closetrace] app: event got=%d kind=%d", (int)got, got ? (int)e.kind : -1);
+        if (!got || e.kind == TB_EVENT_QUIT || e.kind == TB_EVENT_CLOSE)
             break;
         if (e.kind != TB_EVENT_CONTROL && e.kind != TB_EVENT_SELECT)
             continue;
@@ -103,7 +117,9 @@ int main(void)
                 tb_enable(greyable[i], !tb_get_value(c));
             snprintf(what, sizeof(what), "Grey out: %s", tb_get_value(c) ? "on" : "off");
         } else if (c == busy) {
+            ct("[closetrace] app: busy start");
             gs_sleep(5000);              /* not reading letters: the pointer over it is the watch */
+            ct("[closetrace] app: busy end");
             snprintf(what, sizeof(what), "Busy for 5 seconds");
         } else if (c == less || c == more) {
             amount += c == less ? -10 : 10;
@@ -131,5 +147,6 @@ int main(void)
         }
         tb_set_text(status, what);
     }
+    ct("[closetrace] app: leaving main");
     return 0;
 }

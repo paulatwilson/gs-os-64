@@ -470,6 +470,19 @@ static struct vox_source vox_source_of(int p, float ms)
 
 /* The line laid out: each phoneme's shape held through its middle and
  * glided between, and what sounds switched at its start. */
+/* The breath after P, T or K before a vowel, while the mouth opens and
+ * before the voice starts: short after P, longer after T, longest after
+ * K (ms, at speed 1). Spoken, it's time of its own after the stop; sung,
+ * it comes out of the vowel's time, and vox_sing starts the syllable
+ * early by as much. 0 for anything else. */
+static float vox_breath_ms(int phoneme, int next)
+{
+    const struct vox_phoneme *ph = &vox_phonemes[phoneme];
+    if (ph->voiced || ph->kind != VX_STOP || !vox_is_vowel(next))
+        return 0;
+    return ph->hiss_f < 1500 ? 25 : ph->hiss_f < 2600 ? 50 : 38;
+}
+
 static void vox_start(struct vox_say *s, const struct vox_line *line, const struct vox_voice *v)
 {
     memset(s, 0, sizeof(*s));
@@ -479,11 +492,15 @@ static void vox_start(struct vox_say *s, const struct vox_line *line, const stru
     s->sung = line->sung;
     float speed = v->speed > 0.1f ? v->speed : 0.1f;
     float t = 0;
+    float owed = 0;                         /* sung: a breath's time, taken from the next sound */
     struct vox_shape held = vox_shape_of(line->count ? line->s[0].phoneme : 0, false);
     for (int i = 0; i < line->count; i++) {
         const struct vox_sound *sd = &line->s[i];
         const struct vox_phoneme *ph = &vox_phonemes[sd->phoneme];
-        float d = sd->ms;
+        float d = sd->ms - owed;
+        if (d < 1)
+            d = 1;
+        owed = 0;
         int next = i + 1 < line->count ? line->s[i + 1].phoneme : 0;
         if (line->sung) {                   /* a note: held */
             vox_pitch_at(s, t + (d < 20 ? d / 2 : 10), sd->pitch);
@@ -536,12 +553,16 @@ static void vox_start(struct vox_say *s, const struct vox_line *line, const stru
             burst.hiss_f = hiss_f;
             vox_source_at(s, burst);
             t += d;
-            if (!ph->voiced && ph->kind == VX_STOP && vox_is_vowel(next)) {
-                /* The breath before the voice starts: short after P, longer
-                 * after T, longest after K. */
+            float breathe = vox_breath_ms(sd->phoneme, next) / speed;
+            if (breathe > 0) {
                 struct vox_source breath = { t, 0, 0.7f, 0, 0, 0, 0 };
                 vox_source_at(s, breath);
-                t += (ph->hiss_f < 1500 ? 25 : ph->hiss_f < 2600 ? 50 : 38) / speed;
+                t += breathe;
+                /* Sung, every sound keeps its place in time: the breath
+                 * comes out of the vowel after it (vox_sing starts the
+                 * syllable early by as much, so the voice is on the note). */
+                if (line->sung)
+                    owed = breathe;
             }
             held = a;
             continue;

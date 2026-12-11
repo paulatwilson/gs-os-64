@@ -911,7 +911,7 @@ else
 endif
 QEMU_SCREEN := -device $(GPU_DEVICE),xres=$(SCREEN_W),yres=$(SCREEN_H) \
                -device virtio-keyboard-device -device virtio-tablet-device \
-               -chardev stdio,id=serial0,mux=on,signal=off \
+               -chardev stdio,id=serial0,mux=on,signal=off,logfile=build/serial.log \
                -serial chardev:serial0 -mon chardev=serial0 \
                -qmp unix:$(QMP_SOCK),server=on,wait=off
 # On a Mac the window opens at GS/OS's own size. (zoom-to-fit was used

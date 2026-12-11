@@ -198,7 +198,9 @@ struct frame *sched_switch(struct frame *f)
 static void current_done(void)
 {
     current->state = TASK_DONE;
+    kprintf("[closetrace] kernel: task %d (%s) ended\n", (int)current->id, current->name);   /* TEMP */
     task_watch_ended(current->id);
+    kprintf("[closetrace] kernel: task %d watchers told\n", (int)current->id);              /* TEMP */
 }
 
 struct frame *sched_exit_current(struct frame *f)

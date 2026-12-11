@@ -560,6 +560,7 @@ struct window {
     i32  restore_w, restore_h;
     i32  restore_x, restore_y;           /* where it was left, in dots: it goes back there with
                                             its size, as its first size may not fit there */
+    bool restore_full;                   /* it was left full-screen: back so with its first rules */
     /* Full-screen (windowserver.h, ws_full_screen): its place and size
      * before, to go back to. */
     bool full_screen;
@@ -2247,6 +2248,20 @@ static void paint_all(void)
     paint();
 }
 
+/* TEMP: close-lock-up tracing, through the system log to serial. */
+static void ct(const char *fmt, ...)
+{
+    char line[160];
+    va_list a;
+    va_start(a, fmt);
+    int n = vsnprintf(line, sizeof(line), fmt, a);
+    va_end(a);
+    if (n > 0 && line[n - 1] == '\n')
+        n--;
+    if (n > 0)
+        gs_log_line(GS_LOG_INFO, line, (usize)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
+}
+
 /* ---- Telling programs ---- */
 
 #define PING_EVERY_MS 1000
@@ -2386,9 +2401,10 @@ static i32 number(const char *t)
 }
 
 /* A program's line in Windows.ini: its place in points, then its size
- * in steps if it has one (`*steps_w` -1 if not). */
+ * in steps if it has one (`*steps_w` -1 if not), then its flags if any
+ * (1 tucked away, 2 full-screen). */
 static bool remembered(const char *program, i32 *x, i32 *y, i32 *steps_w, i32 *steps_h,
-                       bool *tucked)
+                       bool *tucked, bool *full)
 {
     char path[260], value[96];
     window_settings_path(path, sizeof(path));
@@ -2412,7 +2428,8 @@ static bool remembered(const char *program, i32 *x, i32 *y, i32 *steps_w, i32 *s
     *y = n[1];
     *steps_w = (count == 4 || count == 5) && n[2] >= 0 ? n[2] : -1;
     *steps_h = (count == 4 || count == 5) && n[3] >= 0 ? n[3] : -1;
-    if (tucked) *tucked = (count == 3 && n[2] == 1) || (count == 5 && n[4] == 1);
+    if (tucked) *tucked = (count == 3 && n[2] == 1) || (count == 5 && (n[4] & 1));
+    if (full) *full = count == 5 && (n[4] & 2);
     return true;
 }
 
@@ -2434,9 +2451,13 @@ static void remember(const struct window *w)
     if (resizable(w)) {
         const struct ws_size_rules *r = &w->rules;
         i32 pw = (i32)iw / k - (i32)r->base_w, ph = (i32)ih / k - (i32)r->base_h;
+        int flags = (w->tucked ? 1 : 0) | (w->full_screen ? 2 : 0);
+        char tail[8] = "";
+        if (flags)
+            snprintf(tail, sizeof(tail), ", %d", flags);
         snprintf(value, sizeof(value), "%d, %d, %d, %d%s", (int)(x / k), (int)(y / k),
                  (int)(pw > 0 ? pw / (i32)r->step_w : 0), (int)(ph > 0 ? ph / (i32)r->step_h : 0),
-                 w->tucked ? ", 1" : "");
+                 tail);
     } else {
         snprintf(value, sizeof(value), "%d, %d%s", (int)(x / k), (int)(y / k),
                  w->tucked ? ", 1" : "");
@@ -2511,7 +2532,8 @@ static void place(struct window *w, int index, const struct ws_new_window *m)
         }
     } else if ((m->keep[0] || !program_has_window(w->task, index)) &&
                !name_has_window(w->keep, index) &&
-               remembered(w->keep, &x, &y, &w->restore_w, &w->restore_h, &w->tucked)) {
+               remembered(w->keep, &x, &y, &w->restore_w, &w->restore_h, &w->tucked,
+                          &w->restore_full)) {
         /* Its program's first window, or one with a key of its own (each
          * folder in Scout): where that was left. */
         x = w->restore_x = pts(x);
@@ -2571,8 +2593,10 @@ static bool hidden_opening(int i);
 static void remove_window(int i)
 {
     struct window *w = &windows[i];
+    ct("[closetrace] ws: remove_window %d (%s) start\n", i, w->title);   /* TEMP */
     hosting_gone(i);
     drag_window_gone(i);
+    ct("[closetrace] ws: rw %d hosting/drag done", i);
     if (desktop_layer == i)
         desktop_layer = -1;
     if (resizing == i) resizing = -1;            /* nothing held on a window that's gone */
@@ -2590,12 +2614,15 @@ static void remove_window(int i)
         damage_window(w);
         closing_start(w);                        /* a quick shrink to nothing */
     }
+    ct("[closetrace] ws: rw %d closing anim started", i);
     if (open_owner == i)
         close_menus();
     free_bar(w->bar);
     w->bar = NULL;
     damage(0, 0, (i32)screen.width, pts(BAR_H));
+    ct("[closetrace] ws: rw %d before wsgpu_forget", i);
     wsgpu_forget(i);                             /* before its shares go */
+    ct("[closetrace] ws: rw %d after wsgpu_forget", i);
     for (int k = 0; k < 2; k++) {
         if (w->shares[k] > 0)
             gs_share_drop(w->shares[k]);
@@ -2617,8 +2644,11 @@ static void remove_window(int i)
         ink_dispose_picture(w->switcher_card_icon);
     int task = w->task;
     memset(w, 0, sizeof(*w));
+    ct("[closetrace] ws: rw %d shares dropped, cleared", i);
     update_tuck_hint(task);
+    ct("[closetrace] ws: rw %d tuck hint done", i);
     update_shape();                              /* its text areas went with it */
+    ct("[closetrace] ws: rw %d shape done, front %d", i, front);
     if (front == i) {
         front = -1;
         for (int k = order_count - 1; k >= 0; k--)
@@ -2629,6 +2659,7 @@ static void remove_window(int i)
         if (front < 0 && desktop_layer >= 0 && windows[desktop_layer].shown >= 0)
             set_front(desktop_layer);
     }
+    ct("[closetrace] ws: remove_window %d done\n", i);   /* TEMP */
 }
 
 static bool share_in_use(int share)
@@ -2970,8 +3001,10 @@ static void new_picture(const struct gs_message *msg, const struct ws_picture *m
 static void windows_gone(void)
 {
     for (int i = 0; i < MAX_WINDOWS; i++)
-        if (windows[i].used && gs_bell_on_end(windows[i].task, BELL_GONE) == GS_ERR_NO_TASK)
+        if (windows[i].used && gs_bell_on_end(windows[i].task, BELL_GONE) == GS_ERR_NO_TASK) {
+            ct("[closetrace] ws: task %d gone, removing window %d\n", windows[i].task, i);   /* TEMP */
             remove_window(i);
+        }
 }
 
 static void start_desktop(const struct ws_desktop *d)
@@ -3804,7 +3837,10 @@ static void set_rules(const struct gs_message *msg, const struct ws_size_rules *
              (i32)(w->rules.base_h + (u32)w->restore_h * w->rules.step_h) * scale(), &nw, &nh, true);
         move_and_size(w, w->restore_x, w->restore_y, nw, nh);
     }
+    if (resizable(w) && w->restore_full)
+        full_screen(w, true);                     /* it was left full-screen (Windows.ini) */
     w->restore_w = w->restore_h = -1;            /* only ever the first rules */
+    w->restore_full = false;
 }
 
 
@@ -4675,9 +4711,11 @@ static void desktop_button(bool down, u16 button)
             bool over = box_over;
             box_pressed = -1;
             box_damage(i);
-            if (over && box_part == PART_CLOSE)
-                tell(&windows[i], WS_CLOSE, 0, 0, 0, NULL, 0);
-            else if (over && box_part == PART_TUCK)
+            if (over && box_part == PART_CLOSE) {
+                ct("[closetrace] ws: close box on window %d (%s)\n", i, windows[i].title);   /* TEMP */
+                int ct_err = tell(&windows[i], WS_CLOSE, 0, 0, 0, NULL, 0);
+                ct("[closetrace] ws: close told, err %d", ct_err);
+            } else if (over && box_part == PART_TUCK)
                 tuck(&windows[i]);
             else if (over && box_part == PART_FULL)
                 full_screen(&windows[i], !windows[i].full_screen);
@@ -4782,6 +4820,7 @@ static void desktop_button(bool down, u16 button)
     case PART_TUCK:
     case PART_FULL:
         box_pressed = i;                 /* shaded; acts when let go over it */
+        ct("[closetrace] ws: box pressed on window %d, part %d", i, (int)part);   /* TEMP */
         box_part = part;
         box_over = true;
         box_damage(i);
@@ -5386,7 +5425,8 @@ static void window_letter(const struct gs_message *m, u32 kind)
             if (windows[i].keep[0] && windows[i].shown < 0) {
                 i32 x, y;
                 if (remembered(windows[i].keep, &x, &y, &windows[i].restore_w,
-                               &windows[i].restore_h, &windows[i].tucked)) {
+                               &windows[i].restore_h, &windows[i].tucked,
+                               &windows[i].restore_full)) {
                     windows[i].x = windows[i].restore_x = pts(x);
                     windows[i].y = windows[i].restore_y = pts(y);
                     keep_on_screen(&windows[i], &windows[i].x, &windows[i].y, true);
@@ -5499,6 +5539,7 @@ static void window_letter(const struct gs_message *m, u32 kind)
         break;
     case WINDOWSERVER_OPEN_MENUS:
     case WINDOWSERVER_CLOSE_WINDOW:
+        ct("[closetrace] ws: CLOSE_WINDOW from task %d\n", m->from_task);   /* TEMP */
     case WINDOWSERVER_SET_TITLE:
     case WINDOWSERVER_FRONT:
     case WINDOWSERVER_BRING_BACK:
@@ -5980,8 +6021,22 @@ int main(int argc, char **argv)
             last_minute = gs_time() / 60;
             damage(0, 0, (i32)screen.width, pts(BAR_H));
         }
-        if (rang & GS_BELL(BELL_GONE))
+        {   /* TEMP: is the loop spinning? */
+            static u64 ct_sec; static u32 ct_loops;
+            ct_loops++;
+            if (gs_uptime() / 1000 != ct_sec) {
+                if (ct_loops > 300)
+                    ct("[closetrace] ws: loop ran %u times in a second (wait %u, shape %d, rang %x)",
+                       ct_loops, (unsigned)wait, (int)pointer_shape, rang);
+                ct_sec = gs_uptime() / 1000;
+                ct_loops = 0;
+            }
+        }
+        if (rang & GS_BELL(BELL_GONE)) {
+            ct("[closetrace] ws: BELL_GONE");
             windows_gone();
+            ct("[closetrace] ws: windows_gone done");
+        }
 
         if (rang & GS_BELL(BELL_INPUT)) {
             int n;

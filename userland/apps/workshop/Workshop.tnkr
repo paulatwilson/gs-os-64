@@ -1973,8 +1973,9 @@ function jump(row: int): error {
 
 // The file of the project Tinker names so, or -1.
 function fileNamed(name: string): int {
+    let short = lastPart(name);        // with or without its folder
     for (let i = 0; i < files.length; i++) {
-        if (files[i].name == name || lastPart(files[i].path) == name) {
+        if (files[i].name == name || files[i].name == short || lastPart(files[i].path) == short) {
             return i;
         }
     }
@@ -2069,7 +2070,18 @@ function carryOn(order: string): error {
 function debugLine(parts: string[]): bool {
     let kind = parts[1];
     if (kind == "workshop-debug") {
-        orders = [...stopOrders(), "go"];
+        let what = parts.length >= 3 ? parts[2] : "ready";
+        if (what == "ready") {
+            orders = [...stopOrders(), "go"];
+        } else if (what == "going") {
+            say(`Debugging: ${parts.length >= 4 ? parts[3] : "0"} stop points set.`);
+            if (parts.length >= 6) {
+                say(`  (first stop in "${parts[4]}"; the program calls its file "${parts[5]}")`);
+            }
+        } else {
+            say(`✗ Can't debug: ${parts.length >= 4 ? parts[3] : what}`);
+        }
+        showConsole();
         return true;
     }
     if (kind == "workshop-stopped" && parts.length >= 5) {
@@ -2402,3 +2414,11 @@ onResize(win, layOut);
 onTimer(win, 100, look);
 
 run();
+
+// The Workshop closed: the build or app it started goes with it.
+if (building != 0) {
+    let buildErr = stopProgram(building);
+}
+if (running != 0) {
+    let runErr = stopProgram(running);
+}

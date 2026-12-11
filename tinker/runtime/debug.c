@@ -297,9 +297,15 @@ static void stop_here(const char *why)
 /* ---- Called by made code ---- */
 
 /* The program that started this one, as the kernel's task list says. */
+static int me;                           /* this program's task */
+
 static int my_starter(void)
 {
-    int me = getpid(), found = 0;
+    struct gs_user_info u;
+    if (gs_get_user(&u) != GS_OK)
+        return 0;
+    me = u.task;                         /* not getpid(): libc's is always 1 */
+    int found = 0;
     struct gs_task_info *list = malloc(sizeof(*list) * 256);
     if (!list)
         return 0;
@@ -325,15 +331,24 @@ void tk_rt_debug_start(const struct dbg_table *table, u8 *globals_at, const char
     globals = globals_at;
     global_table = table;
     starter = my_starter();
-    if (!starter)
-        return;                          /* not started by a Workshop: run as ever */
-    char name[GS_BOX_NAME];
-    if (gs_app_box_name(name, NULL) != GS_OK)
+    if (!starter) {
+        say("\tworkshop-debug\tfailed\tits starter isn't known\n");
+        return;                          /* run as ever */
+    }
+    char name[GS_BOX_NAME], line[128];
+    int err = gs_app_box_name(name, NULL);
+    if (err != GS_OK) {
+        snprintf(line, sizeof(line), "\tworkshop-debug\tfailed\tno letterbox name (%d)\n", err);
+        say(line);
         return;
-    snprintf(name + 33, GS_BOX_NAME - 33, "tinker-%d", getpid());
+    }
+    snprintf(name + 33, GS_BOX_NAME - 33, "tinker-%d", me);
     box = gs_box_open(name, GS_POST_SAME_USER);
-    if (box < 0)
+    if (box < 0) {
+        snprintf(line, sizeof(line), "\tworkshop-debug\tfailed\tcan't open its letterbox (%d)\n", box);
+        say(line);
         return;
+    }
     on = true;
     tk_rt_debug_crashed = crashed;
     say("\tworkshop-debug\tready\n");
@@ -342,10 +357,15 @@ void tk_rt_debug_start(const struct dbg_table *table, u8 *globals_at, const char
     u64 waited = 0;
     while (waited < 5000) {
         bool came;
-        if (next_order(100, &came))
-            break;
+        if (next_order(100, &came)) {
+            snprintf(line, sizeof(line), "\tworkshop-debug\tgoing\t%d\t%s\t%s\n", stop_count,
+                     stop_count ? stops[0].file : "", tk_rt_where.file ? tk_rt_where.file : "");
+            say(line);
+            return;
+        }
         waited = came ? 0 : waited + 100;
     }
+    say("\tworkshop-debug\tfailed\tno go from the Workshop\n");
 }
 
 /* Orders that came while running: new stop points, or pause. */

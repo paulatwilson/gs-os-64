@@ -405,6 +405,19 @@ static i64 log_write(struct process *p, u64 text_u, u64 len, u64 kind)
         len = sizeof(text);
     if (copy_from_user(p, text, text_u, len))
         return GS_ERR_BAD_ADDRESS;
+    {   /* TEMP: [closetrace] lines go to serial too */
+        static const char tag[] = "[closetrace]";
+        bool hit = len >= sizeof(tag) - 1;
+        for (usize i = 0; hit && i < sizeof(tag) - 1; i++)
+            hit = text[i] == tag[i];
+        if (hit) {
+            char line[GS_LOG_TEXT_MAX + 1];
+            for (usize i = 0; i < len; i++)
+                line[i] = text[i];
+            line[len] = '\0';
+            kprintf("%s\n", line);
+        }
+    }
     usize n = log_clean(text, len);
     if (!n)
         return GS_OK;

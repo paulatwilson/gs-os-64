@@ -71,7 +71,15 @@ On Linux, `tools/voxbox/say.c` into WAV files. Paul listens; a speech recogniser
 - Tested in QEMU (the cloud), sound recorded through QEMU's WAV output: `Speech` in text, built inside GS/OS. A speech recogniser, given the recording, wrote down the three spoken lines right but for "GPU" as "GP" and "sprites" as "stripes"; the phonemes as "hello world"; and the sung line each time round the song ("I live inside the cone"). 300 words gave `Music Shop: Too big`. On the desktop, `Title` played its theme with him singing for three times round, nothing clipped.
 - *Not tested:* the leak loop to its end, and with `leak`; on Paul's Mac (`tools/tests/speech-test.sh`); Music Shop's cost with several voices at once.
 
-## Still to do
+## Singing in time (11 Dec 2026)
+
+Paul heard "person", at the end of "I am a little code person" and "Little code person", come in a smidge late.
+
+- **Measured, not guessed.** Lines start on time: a click track recorded from GS/OS put every line's first vowel within 3 ms of its note. Inside a line they didn't: rendered alone, "Little code person" had "tle" 38 ms late, "code" 88, "per" 111 and "son" 111.
+- **The root cause.** After P, T or K before a vowel, `vox_start` adds a breath (25 ms after P, 38 after T, 50 after K) as time of its own. `vox_sing` planned every vowel to start on its note without knowing of it, so each breath pushed the rest of the line later, and it added up to the line's end.
+- **The fix** (*Claude's, for Paul to check*). One function for the breath's length, `vox_breath_ms` (`voxbox.h`), used by both. Spoken, the breath is still time of its own, so speech is unchanged. Sung, it comes out of the vowel after it (`owed` in `vox_start`), so every sound keeps its planned place; and `vox_sing` starts each syllable early by its breath (`syl[k].breath`, the sound before the vowel, the last syllable's end too, as in "light, awake"), so the voice starts on the note. A gap before a vowel with no consonants of its own has no breath, as the stop before it isn't let go into it.
+- **Tested.** Rendered with `tools/voxbox/say.c`: every syllable after P, T or K voiced within 3 ms of its note. In GS/OS (QEMU, the cloud, recorded): "per" 4 ms after its note, its P's burst just before it. The full theme recorded again (draft 3): Paul, 11 Dec 2026: "Sounds great!!".
+- *Not tested:* on the Mac.
 
 - A saved song (`saveSong`) has no singing: a MIDI file has no voice.
 - A word said two ways by its job ("use", "read", "live").

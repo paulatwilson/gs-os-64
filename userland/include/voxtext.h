@@ -896,7 +896,7 @@ static bool vox_sing(struct vox_line *line, const char *words, const struct vox_
 
     /* The syllables: the consonants before each vowel (split evenly
      * between two vowels), the vowel, and after the last one its coda. */
-    struct { int first, vowel, end; float onset; } syl[VOX_MOST];
+    struct { int first, vowel, end; float onset, breath; } syl[VOX_MOST];
     int count = 0;
     for (int i = 0; i < said.count; ) {
         int first = i;
@@ -920,30 +920,49 @@ static bool vox_sing(struct vox_line *line, const char *words, const struct vox_
         if (k + 1 < count)
             syl[k + 1].first = syl[k].end;
     }
+    /* Each syllable's consonants before its vowel; and after a P, T or K
+     * the breath (vox_breath_ms), which comes out of the vowel's time, so
+     * the syllable starts that much earlier and the voice is on the note.
+     * The sound before the vowel may end the syllable before ("light,
+     * awake"). */
+    float speed = v->speed > 0.1f ? v->speed : 0.1f;
     for (int k = 0; k < count; k++) {
         syl[k].onset = 0;
         for (int j = syl[k].first; j < syl[k].vowel; j++)
             if (vox_phonemes[said.s[j].phoneme].kind != VX_PAUSE)
                 syl[k].onset += said.s[j].ms;
+        int before = syl[k].vowel - 1;
+        while (before >= 0 && vox_phonemes[said.s[before].phoneme].kind == VX_PAUSE)
+            before--;
+        syl[k].breath = before < 0 ? 0 :
+                        vox_breath_ms(said.s[before].phoneme, said.s[syl[k].vowel].phoneme) / speed;
     }
 
     line->count = 0;
     line->question = false;
     line->sung = true;
-    line->lead = syl[0].onset;
-    float t = notes[0].at - syl[0].onset;   /* the line's clock, in the song's time */
+    line->lead = syl[0].onset + syl[0].breath;
+    float t = notes[0].at - line->lead;     /* the line's clock, in the song's time */
     for (int k = 0; k < count; k++) {
         int note = k < n ? k : n - 1;
         const struct vox_note *nt = &notes[note];
         bool last = k == count - 1;
-        /* Its consonants, ending on the note (shortened if there's no room). */
-        float start = nt->at - syl[k].onset;
+        /* Its consonants, ending on the note less its breath (shortened if
+         * there's no room). */
+        float breath = syl[k].breath;
+        float start = nt->at - syl[k].onset - breath;
         float squeeze = 1;
         if (start < t) {
-            squeeze = syl[k].onset > 0 ? (nt->at - t) / syl[k].onset : 1;
+            squeeze = syl[k].onset > 0 ? (nt->at - breath - t) / syl[k].onset : 1;
             if (squeeze < 0.35f) squeeze = 0.35f;
             start = t;
         } else if (start > t + 1 && line->count < VOX_MOST) {
+            /* A gap before it: the last syllable's stop isn't let go into
+             * this vowel, so no breath (when it has no consonants of its own). */
+            if (syl[k].onset == 0) {
+                start += breath;
+                breath = 0;
+            }
             line->s[line->count++] = (struct vox_sound){ 0, 0, (u16)(start - t), nt->pitch, 0, 0, 1 };
         }
         t = start;
@@ -967,8 +986,8 @@ static bool vox_sing(struct vox_line *line, const char *words, const struct vox_
             float until = hn->at + hn->ms;
             if (h == notes_here - 1) {
                 until -= coda;
-                if (!last && k + 1 < n && notes[k + 1].at - syl[k + 1].onset - coda < until)
-                    until = notes[k + 1].at - syl[k + 1].onset - coda;
+                if (!last && k + 1 < n && notes[k + 1].at - syl[k + 1].onset - syl[k + 1].breath - coda < until)
+                    until = notes[k + 1].at - syl[k + 1].onset - syl[k + 1].breath - coda;
             }
             float ms = until - t;
             if (ms < 40) ms = 40;
