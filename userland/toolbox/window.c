@@ -520,6 +520,11 @@ void tb_keep_place_as(tb_window *w, const char *key)
     tbg_keep(w, w->keep);
 }
 
+bool tb_show_program_in(tb_window *w, int task, int x, int y, int width, int height)
+{
+    return tbx_graphics && tbg_host(w, task, x, y, width, height);
+}
+
 void tb_set_full_screen(tb_window *w, bool on)
 {
     tbx_needs_desktop();

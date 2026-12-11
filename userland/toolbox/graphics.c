@@ -366,6 +366,8 @@ static void paint(struct tbg_window *g, int width, int height, tb_window *w, boo
     tbp->cursor(front, 0);
     u64 content = tbgd_sum();
     u64 sum = content + (w ? w->frame : 0);
+    if (front && tbgd_blink_hidden())
+        sum ^= 0x9e3779b97f4a7c15ull;   /* the cursor's flash changes the picture too */
     tbp = &tbp_graphics_drawing;
     /* The pictures fit the surface: after a resize, a new pair. */
     u32 need_w = (u32)tbx_real(width) * g->gw.scale, need_h = (u32)tbx_real(height) * g->gw.scale;
@@ -588,6 +590,13 @@ void tbg_full_screen(tb_window *w, bool on)
         gs_window_full_screen(&w->gfx->gw, on);
     else if (w)
         w->full_want = on;               /* once it's open and its rules are sent */
+}
+
+bool tbg_host(tb_window *w, int task, int x, int y, int width, int height)
+{
+    if (!w || !w->gfx || !w->gfx->open)
+        return false;
+    return gs_window_host(&w->gfx->gw, task, x, y, width, height) == GS_OK;
 }
 
 static u32 context_number;          /* the right-click menu last sent */
@@ -1055,6 +1064,10 @@ static bool take_news(struct tbx_input *in)
         memset(keys_held, 0, sizeof keys_held);   /* its keys go to another window now */
         tbw_cancel_click();
         tbx_invalidate();               /* its text cursor goes */
+        return false;
+    case WS_HOSTED:
+        if (w)
+            w->hosted = e.code == 1;
         return false;
     case WS_FULL_SCREEN:
         if (w) {

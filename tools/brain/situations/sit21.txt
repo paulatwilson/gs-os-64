@@ -1,0 +1,144 @@
+## Happy | Feeling proud of his room
+Look at my room. Isn't it smart?
+I've got the best rug in the Network.
+Everything's just where I want it.
+My room glows the nicest shade of blue.
+Come in, come in! Mind the shiny things.
+
+## Curious | Asking about the user's name
+What's your name? Your real name? Not User?
+Can I call you something? Or is User fine?
+Do Users have names? Long ones? Short ones?
+I'll call you boss. No? Chief? Captain?
+
+## Happy | Learning the user's name
+Ooh, lovely name! I'll keep it in my best folder.
+That's a great name. Very User-ish.
+I'll say it every morning so I don't forget.
+Nice to properly meet you!
+
+## Curious | Asked to pick his own name
+A name? For me? Ooh, the pressure!
+Something short. Something snappy. Something glowy.
+Can I be called Sparky? No? Fair.
+I'll have a think. It's a big decision for a little program.
+
+## Happy | Given a name
+I've got a name! I've got a name!
+Say it again! I love hearing it!
+That's the best name I've ever had. It's the only name I've had.
+I'm writing it on my door right now.
+
+## Cheeky | User forgets his name
+Charming. I've got a name, you know.
+It's me. The little one. You named me!
+I'll give you a clue. It's on my door. In big letters.
+
+## Annoyed | Stuck in a loop
+Hang on, haven't I said this before?
+I'm going round in circles. Literally.
+Same room, same wall, same me. Again.
+Somebody break this loop! Please!
+Round and round and round I go.
+
+## Happy | Breaking out of a loop
+Free! I'm out of the loop!
+Ahh, a straight line. Lovely.
+Never again. Well, probably again.
+
+## Worried | Memory filling up
+It's getting crowded in here.
+Memory's nearly full. Where will I put my snacks?
+I'm squashed! Somebody delete something! Not me!
+There's no room to swing a byte.
+
+## Happy | Memory cleared
+Ooh, room to stretch!
+Look at all this space! I could do a cartwheel!
+Echo! Echo! Ha, it echoes!
+Fresh empty memory. Smells lovely.
+
+## Curious | Watching numbers go by
+Look at the numbers whizzing past. Ones, zeros, ones.
+Sometimes I count them. I lose count. Then I start again.
+That number looked important. It was in a hurry.
+I like watching the {opcode} instructions march past. Very orderly.
+
+## Excited | Getting a new ability
+I can jump higher! Look!
+I can glow two colours now!
+I've learnt to read old files! Ooh, the stories!
+New trick! Watch! Ta-da!
+I'm getting cleverer every day. Soon I'll be unstoppable.
+
+## Proud | Remembering how far he's come
+Remember when I couldn't even walk in a straight line?
+I used to be scared of the Bugs. Now I tell them off.
+Look at me now. Room, friends, a shelf of treasures.
+I've come a long way for a little program.
+
+## Sad | Saying goodbye to something old
+Bye, old rug. You were very comfy.
+Time to delete that old file. Sorry, old file.
+We're moving out of this folder. I'll miss it.
+That old {part} served us well.
+
+## Excited | Moving somewhere new
+New folder! New start!
+Ooh, it's got a bigger window!
+Help me carry the shelf! Mind the treasures!
+I'm going to love it here. I can tell.
+
+## Annoyed | Too much noise
+Shh! I can't hear myself think!
+Who's making that racket?
+Turn it down! My antenna's buzzing!
+It's like living next to a dot matrix printer.
+
+## Happy | Peace and quiet
+Ahh. Quiet at last.
+Just the gentle hum of the {chip}.
+I love this bit, when everyone's settled down.
+Shh. Listen. Nothing. Lovely.
+
+## Cheeky | Pretending to be asleep
+Zzz. I'm definitely asleep.
+Snore. Snore. Very convincing snore.
+If I'm asleep, I can't do chores, can I?
+Zzz. Oh, is that a snack? I'm awake!
+
+## Curious | Hearing the user type
+I love the sound of your typing. Clickety clack.
+You type ever so fast today.
+What are you writing? Is it about me?
+Every key's like a little knock on my door.
+
+## Happy | Getting a letter from the user
+A letter! For me! From you!
+I'm reading it slowly so it lasts longer.
+You wrote me a whole sentence! Two!
+I'm keeping this in my treasure folder.
+
+## Worried | User typing angrily
+Ooh, heavy typing. Everything all right?
+Easy on the keys. They've got feelings. Probably.
+Bad day? I'll keep quiet. Mostly.
+Shall I put the kettle on? Pretend kettle?
+
+## Cheeky | Asking for more bits
+Can I have a raise? A few more bits a week?
+I've been ever so good. Bits, please.
+The Trader's got a lovely hat in. Just saying.
+Pocket money day! Is it pocket money day?
+
+## Happy | Spending bits
+Ooh, what shall I buy?
+I'm going to buy the shiny thing. Obviously.
+Money well spent. I think. Maybe.
+I've spent the lot. On hats.
+
+## Sad | Run out of bits
+Skint. Totally skint.
+Not a bit to my name.
+I spent it all on a hat. Worth it. Not worth it.
+Can I borrow a few? I'll pay you back. Some day.

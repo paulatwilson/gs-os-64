@@ -17,11 +17,14 @@
 #include "tb_private.h"
 
 /* A new control at the end of its window's list. */
+static int controls_made;
+
 static tb_control *add_control(tb_window *w, int kind)
 {
     tb_control *c = calloc(1, sizeof(*c));
     if (!c)
         return NULL;
+    c->made = ++controls_made;
     c->kind = kind;
     c->window = w;
     c->colour = TB_DEFAULT;
@@ -136,6 +139,9 @@ static int count_names(const char *names)
 static void cells_at(tb_control *c)
 {
     int inset = tbc_field(c) ? 1 : 0;
+    int left = inset;                /* a search box's words start past its glass */
+    if (c->kind == TBC_TEXT && c->role == TBC_ROLE_SEARCH)
+        left = 3;
     int lines = 1;
     if (c->kind == TBC_LIST || (c->kind == TBC_TEXT && !inset))
         lines = c->height / TBX_CELL_H;
@@ -143,10 +149,10 @@ static void cells_at(tb_control *c)
         lines = count_names(c->text);
     c->row = c->column = 0;
     c->rows = lines > 0 ? lines : 1;
-    c->columns = c->width / TBX_CELL_W - 2 * inset;
+    c->columns = c->width / TBX_CELL_W - left - inset;
     if (c->columns < 1)
         c->columns = 1;
-    c->ox = c->x + inset * TBX_CELL_W;
+    c->ox = c->x + left * TBX_CELL_W;
     c->oy = c->y + (c->height - c->rows * TBX_CELL_H) / 2;
 }
 
@@ -383,6 +389,18 @@ tb_control *tb_new_combo(tb_window *w, int row, int col, int cols, const char *n
     return c;
 }
 
+/* The same in points: the box takes the field's ends and the mark. */
+tb_control *tb_new_combo_at(tb_window *w, int x, int y, int width, int height, const char *names)
+{
+    tb_text *t = tb_new_text_at(w, x, y, width, height, TB_TEXT_SINGLE_LINE);
+    tb_control *c = t ? tb_text_control(t) : NULL;
+    if (c) {
+        c->role = TBC_ROLE_COMBO;
+        c->names = tbx_strdup(names ? names : "");
+    }
+    return c;
+}
+
 void tb_combo_names(tb_control *c, const char *names)
 {
     if (!c || c->role != TBC_ROLE_COMBO)
@@ -542,6 +560,23 @@ tb_control *tb_new_search(tb_window *w, int row, int col, int cols, tb_control *
         c->role = TBC_ROLE_SEARCH;
         c->buddy = list;
         list->buddy = c;
+    }
+    return c;
+}
+
+/* The same in points: the box takes the glass, the field's ends and the
+ * clear button, the words three cells in, as above. */
+tb_control *tb_new_search_at(tb_window *w, int x, int y, int width, int height, tb_control *list)
+{
+    if (!list || list->kind != TBC_LIST || list->buddy)
+        return NULL;
+    tb_text *t = tb_new_text_at(w, x, y, width, height, TB_TEXT_SINGLE_LINE);
+    tb_control *c = t ? tb_text_control(t) : NULL;
+    if (c) {
+        c->role = TBC_ROLE_SEARCH;
+        c->buddy = list;
+        list->buddy = c;
+        tb_move_at(c, x, y, width, height);     /* its cells again, past the glass */
     }
     return c;
 }

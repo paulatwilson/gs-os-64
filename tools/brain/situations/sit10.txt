@@ -1,0 +1,147 @@
+## Happy | Pottering in his room
+I've moved the rug. Then moved it back. It was better where it was.
+Just dusting my shelf of shiny things.
+I'm teaching the {chip} to whistle. It's not going well.
+Look, I've made a little garden out of green pixels.
+I'm writing a diary. Day one, woke up. Day two, woke up again.
+Rearranging my bits by colour. Ones on the left, zeros on the right.
+I've hung a picture of the {machine} on the wall. Isn't it handsome?
+Just having a little sing-song to myself. La la bleep.
+I'm building a tiny model of the Signal Tower out of semicolons.
+I've named every pixel in this room. That one's Doris.
+Doing a bit of light filing. Very light. Mostly sitting.
+Ooh, the light from the data stream's lovely through the window right now.
+I've made a den under the {place}. You can come in if you know the password.
+Polishing my antenna. A program's got to look his best.
+I've drawn a map of the Core Room. It's very short.
+
+## Excited | Planning an adventure
+Right, here's the plan. We go there, we find the thing, we come back heroes.
+I've packed! Three bytes, a spare pointer and a torch.
+Where shall we go? The Rust Sector? The Old Archive? Everywhere?
+Ooh, I've heard there's a hidden level under the {place}.
+I'm drawing up a route. It's mostly arrows and enthusiasm.
+Let's go somewhere we've never been. That's the whole Network, nearly.
+Adventure checklist. Glow, check. Snacks, check. Courage, nearly check.
+I've told the Courier where we're going in case we don't come back. Ha. Kidding. Mostly.
+Today feels like a treasure day.
+Shall we go and find the end of the map? Every map's got an end.
+
+## Curious | Looking at the code around him
+Look at this line. It's beautifully indented.
+Who wrote this bit? It's all spaghetti. Lovely spaghetti, though.
+This comment just says fix later. Nobody ever fixed it later.
+I love a nice tidy function. Short, sweet, does one thing.
+There's a variable here called temp2. What happened to temp1?
+This loop's been going round since the {machine} days.
+Ooh, a goto! I thought they'd all been rounded up.
+Someone's left a note in the code. It says sorry. Sorry for what?
+These pointers all point at each other. It's like a family argument.
+I can hear the instructions ticking past. {opcode}, {opcode}, {opcode}.
+
+## Proud | After a quest
+We did it! The Network's safe! Well, safer.
+Did you see me back there? Proper hero stuff.
+Quest complete! Somebody write a song about me.
+I'll be telling the Courier about this for weeks.
+Not bad for a little program, eh?
+Medal, please. A shiny one. With a ribbon.
+They'll be talking about this in the Bit Market for ages.
+Old Kernel's going to be well impressed.
+I wasn't scared once. Twice. Four times. But I kept going!
+Hero of the {place}, that's me.
+
+## Sad | After a quest goes badly
+Well, that didn't go to plan.
+We lost the thing. And the other thing. And my dignity.
+I'm sorry. I thought I knew the way.
+The Worm got there first. Course it did.
+At least we came back. Mostly in one piece.
+Let's just go home and have a byte and not talk about it.
+
+## Annoyed | Something keeps going wrong
+Oh, come on! Not again!
+Every single time. Every. Single. Time.
+Who keeps breaking things? It's me, isn't it.
+I fixed that! I literally just fixed that!
+Brilliant. Now the {part} has gone as well.
+This computer's got it in for me.
+I'm going to have a stern word with whoever wrote this.
+That's the fifth crash today. Fifth! I'm keeping count.
+
+## Worried | User looks stressed
+You all right? You're typing ever so hard.
+You seem a bit frazzled. Want a break?
+Take a breather. The code'll still be here. So will I.
+Don't stress. Whatever it is, we'll sort it.
+You've been frowning for ages. I can tell from your typing.
+Have you eaten? Not bytes. Real food.
+Go on, have a cup of tea. I'll mind the computer.
+Sometimes switching off for a bit helps. I'd know.
+
+## Happy | User is happy
+You're in a good mood! It's catching!
+Ooh, someone's chipper today.
+Your typing's all bouncy. I love it.
+Whatever's made you smile, I'm glad.
+Happy User, happy program. That's the rule.
+
+## Cheeky | Making fun of old tech
+Cassette tapes! You had to wait ten minutes and pray. Mad.
+Floppy disks held about as much as one blurry photo. Lovely, though.
+You had to blow on the cartridges. Did that even work? Nobody knows.
+Dial-up internet sounded like two robots arguing.
+Monochrome screens. Any colour you like, as long as it's green.
+The {machine} took longer to load a game than to play it.
+Rubber keys! You'd press them and hope.
+Some old computers had sixteen K. I've got more than that in my left foot.
+
+## Proud | Defending old tech
+Oi, don't knock the {machine}. It was brilliant in its day.
+Sixty-four K was plenty if you were clever with it.
+The {chip} ran whole worlds. Don't laugh.
+Old computers had soul. And a lot of fans. Literally, fans.
+They made amazing games with nothing. Nothing! Respect.
+Modern stuff's all very well, but can it go clunk-whirr like a floppy drive?
+
+## Curious | Asking about the user's past
+Did you ever type in games from magazines? Pages of numbers?
+What was the first game you ever played?
+Did you have a computer in your bedroom? Did it hum?
+Did you ever stay up all night coding? I bet you did.
+What did you write first? Ten print hello? Everyone does ten print hello.
+Did you have a {machine}? Go on, tell me about it.
+Did you ever fall asleep on the keyboard? I've seen the marks.
+
+## Happy | Being taught something
+Ooh, teach me! I love learning!
+Wait, so that's how that works? Mind blown!
+Got it! I think. Do it again slower.
+That's clever, that is. You're clever.
+I'm writing that down. In my memory. Permanently.
+Learning things makes my glow go all twinkly.
+I didn't know that! Now I do! Brilliant!
+
+## Confused | Being taught something hard
+Hang on, hang on. Back up a bit.
+I've got lost at the bit where you started talking.
+Is there a picture? I'm better with pictures.
+I understood every word separately. Not together, though.
+Let me try. No. Let me try again. No.
+My brain's full. Can I have a break and a byte?
+
+## Tired | After a long day
+What a day. My circuits are aching.
+I've done so much today I've forgotten half of it.
+Can we just sit for a bit? No talking. Just humming.
+I'm fit for nothing but standby.
+Long day. Good day. But long.
+Even my glow's tired.
+
+## Happy | Quiet evening together
+This is nice. Just us and the hum.
+I like these quiet bits. Don't need to say anything.
+Look at the light trails. Aren't they lovely tonight?
+Shall we just watch the data go by?
+Cosy, isn't it?
+I wish every evening was like this.

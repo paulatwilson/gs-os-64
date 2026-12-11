@@ -379,6 +379,12 @@ u64 tbgd_blink_wait(void)
     return blink_next > now ? blink_next - now : 0;
 }
 
+/* Is the cursor in its hidden half now? */
+bool tbgd_blink_hidden(void)
+{
+    return blink_next && ((gs_uptime() - blink_from) / BLINK_MS) % 2 == 1;
+}
+
 void tbgd_blink_tick(void)
 {
     if (blink_next && gs_uptime() >= blink_next) {

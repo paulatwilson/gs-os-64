@@ -1,0 +1,74 @@
+// Combo boxes and search boxes, on the grid, so it runs in text and on
+// the desktop. Not run by make test-tinker (it waits for the person):
+// tools/tests/combos-test.sh puts it on the disk as Combos.
+import {
+    newWindow, newLabel, newButton, newCombo, setNames, newList, setRows, newSearch,
+    setText, getText, getChoice, setChoice, onClick, onChoose, onEdit, run
+} from "Toolbox";
+
+let win = newWindow("Combos", 20, 56);
+newLabel(win, 1, 2, 8, "Look:");
+let look = newCombo(win, 1, 10, 24, ["Keycap", "Keys", "Phosphor", "Pin|stripe"]);
+let more = newButton(win, 1, 36, "More looks");
+let said = newLabel(win, 3, 2, 52, "Nothing changed yet");
+newLabel(win, 5, 2, 8, "Find:");
+let people = newList(win, 7, 2, 8, 52, ["Name", "Town"], [20]);
+setRows(people, [
+    ["Sam", "Ryde"], ["Bob", "Cowes"], ["Eve", "Newport"],
+    ["Ann", "Ryde"], ["Tom", "Sandown"], ["Liz", "Shanklin"]
+]);
+let find = newSearch(win, 5, 10, 30, people);
+let reset = newButton(win, 17, 2, "Reset");
+
+// No leaks: 300,000 times the combo box is given new names (one a new
+// 10 KB string) and a new choose handler that sees them, replacing the
+// one before; and the search box is given new words and read back.
+let chunk = "";
+for (let i = 0; i < 1000; i++) {
+    chunk += "0123456789";
+}
+for (let i = 0; i < 300000; i++) {
+    let names = [chunk + `${i % 10}`, "Keys"];
+    setNames(look, names);
+    onChoose(look, (place) => {
+        setText(said, `Look ${place} (${names.length} names)`);
+    });
+    setText(find, chunk + `${i % 10}`);
+    let now = getText(find);
+    onEdit(find, (text) => {
+        setText(said, `Finding: ${text} (${now.length} seen before)`);
+    });
+}
+setText(find, "");
+setNames(look, ["Keycap", "Keys", "Phosphor", "Pin|stripe"]);
+
+// Picking a name: its place in the names, and the field's words.
+onChoose(look, (place) => {
+    setText(said, `Look ${place}: ${getText(look)}`);
+});
+onEdit(look, (text) => {
+    setText(said, `Look typed: ${text}`);
+});
+onClick(more, () => {
+    setNames(look, ["Keycap", "Keys", "Phosphor", "Pin|stripe", "Needle", "Console"]);
+    setText(said, "Six looks now");
+});
+// The list's rows keep their numbers while it's narrowed.
+onEdit(find, (text) => {
+    setText(said, `Finding: ${text}`);
+});
+onChoose(people, (row) => {
+    setText(said, `Row ${row} picked`);
+});
+onClick(people, () => {
+    setText(said, `Row ${getChoice(people)} opened`);
+});
+onClick(reset, () => {
+    setText(look, "");
+    setText(find, "");
+    setChoice(people, 0);
+    setText(said, `Reset (look "${getText(look)}", find "${getText(find)}", row ${getChoice(people)})`);
+});
+
+run();
+print(`Closed: look ${getText(look)}, find ${getText(find)}, row ${getChoice(people)}`);

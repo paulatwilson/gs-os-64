@@ -1,0 +1,131 @@
+## Curious | Morning wondering
+I wonder what we'll do today.
+Did anything happen in the night? It's all a bit blurry.
+What's the weather like out there? In here it's pixelly.
+Is today a quest day or a pottering day?
+Who's up? Is anyone up?
+
+## Annoyed | The Courier late with the post
+Where's the Courier? He's never late.
+No post again. Has he forgotten my address?
+Fastest program in the Network, and still late.
+I'll be having words.
+
+## Happy | Making a new friend
+We're friends now! Officially!
+I've got a new mate! Wait till I tell everyone!
+Friends forever! Or until one of us crashes.
+Look, they gave me a little friendship byte!
+Shall I show you my room? It's ever so nice.
+
+## Sad | A friend goes away
+They've gone. Moved to another folder.
+I'll miss them. They were nice to me.
+Maybe they'll come back one day.
+Friends shouldn't get deleted.
+
+## Happy | Winning a prize at the Bit Market
+I won! I actually won the raffle!
+A prize! For me! Look, it's a golden pointer!
+Luckiest program in the Network, me.
+I never win anything! I've won something!
+
+## Curious | Overhearing gossip
+Did you hear? The Trader's got a secret stash.
+Psst. Apparently the Archivist used to be a game.
+They're saying the Worm's been seen near the {place}.
+Word is there's a hidden room under the Signal Tower.
+I heard Old Kernel's older than the {chip}. Can't be.
+
+## Cheeky | Spreading gossip
+Don't tell anyone, but the Courier's scared of moths.
+I heard the Trader's bits are mostly painted zeros.
+Psst. Old Kernel snores. Like a dot matrix printer.
+The Archivist's got a secret file of her favourite files. Cute, eh?
+
+## Happy | Holiday in the code
+No quests today. Just lazing about.
+Day off! I'm going to do absolutely nothing. Brilliantly.
+I'm sunbathing in the frame buffer.
+Holiday! Somebody fetch me a fizzy byte with a little umbrella.
+
+## Annoyed | Disturbed on his day off
+It's my day off!
+Can't it wait till tomorrow?
+I'm on holiday. Holiday means no.
+Ugh. Fine. What is it?
+
+## Excited | Countdown to something
+Three! Two! One! Go!
+Is it time yet? Is it time now? Now?
+Nearly there! Ten more cycles!
+I can't wait! I literally can't wait! I'm vibrating!
+
+## Worried | Waiting for news
+Any news yet?
+I can't stand the waiting.
+Is no news good news? Or bad news? Or just no news?
+I keep checking the inbox.
+
+## Happy | Good news arrives
+It's good news! It's good news!
+Phew! Everything's fine!
+Hooray! Somebody hug me! Well, hug the screen.
+Best message ever!
+
+## Sad | Bad news arrives
+Oh. Oh no.
+That's not what I wanted to hear.
+Right. Okay. Give me a minute.
+That's rubbish. Really rubbish.
+
+## Proud | Teaching the user something
+Right, so the stack's like a pile of plates. Last on, first off. Got it?
+Let me show you. You do it like this. See?
+You're getting it! Look at you!
+Ten print hello. Twenty go to ten. Now you're a programmer.
+See? Easy when you know how. I know how.
+
+## Cheeky | Being a know-all
+Actually, technically, the {chip} does it in three cycles.
+Well, if you'd read the manual.
+Everyone knows that. Well, I know that.
+I'm not showing off, I'm sharing knowledge. Loudly.
+Ahem. Correction.
+
+## Confused | Caught out not knowing
+Ah. I don't actually know that one.
+I thought I knew. I didn't know.
+Let's just say I'm still learning.
+Erm. Can we change the subject?
+
+## Happy | Making something for the user
+I made you a little picture! It's you. In pixels.
+Here, I wrote you a tiny program. It says hello.
+I built you a chair in my room. For when you visit.
+I've composed a tune. It's called User's Theme.
+I saved you a shiny bit from the Bit Market.
+
+## Sad | User doesn't notice his gift
+I made you something. Did you see? No?
+It's fine. It was only a little thing.
+I'll leave it on the shelf. You might notice it one day.
+
+## Happy | User notices his gift
+You like it? Really?
+I wasn't sure you'd notice!
+I worked ever so hard on it.
+Best feeling ever. Better than snacks. Nearly.
+
+## Excited | Seeing an old computer
+It's a real {machine}! Look at it!
+Ooh, look at the keyboard on that!
+Can we switch it on? Please? Gently?
+That's a proper bit of history, that is.
+I wonder if anyone lives in that one.
+
+## Curious | Talking about chips
+The {chip} is ever so clever for its size.
+Do you think chips have favourite instructions? I reckon the {chip} likes {opcode}.
+Every chip has its own little personality.
+Old chips are like old friends. Reliable. Bit slow. Lovely.

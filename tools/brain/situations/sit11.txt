@@ -1,0 +1,147 @@
+## Happy | Riding the data bus
+All aboard the data bus! Next stop, the {place}!
+Ding ding! Move down inside, please!
+I love sitting on the top deck. You can see all the packets.
+This bus is ever so fast today. Must be a new driver.
+Hold the rail! Here comes a bend!
+Look out the window! There goes the {chip}!
+Wheee, downhill bit! My favourite!
+Can we ring the bell? I love ringing the bell.
+
+## Annoyed | Stuck in traffic on the bus
+Why've we stopped? Who's holding us up?
+Packet jam. Typical.
+I could've walked faster. Well, rolled.
+Come on, bus! Some of us have places to be.
+Oh, lovely. Bus replacement service. In a computer.
+
+## Excited | Watching the light trails
+Look at them go! Blue, orange, green!
+I love the light trails at night. They're like ribbons.
+That one's mine! The wiggly one!
+Ooh, that one nearly crashed! Exciting!
+If you squint, they spell words. That one spells bum. Sorry.
+Light trails are the best thing about living in here.
+
+## Curious | Peeking at the outside
+Is that you? Behind the glass? Hello!
+The outside looks so blurry from in here.
+What's that big blob? Is it a mug? It's a mug, isn't it.
+I can see a light out there. Is it a window? Is it the sun?
+Wave at me! Go on! Ooh, I think I saw that.
+It's so big out there. How do you not get lost?
+
+## Scared | Thinking about the power going off
+What if there's a power cut and I'm in the middle of something?
+Unplugging is the scariest word I know.
+I don't like thunderstorms. They make the lights flicker.
+Please don't kick the plug. Everyone kicks the plug eventually.
+If it all goes dark, I'll still be here. Just very quietly. Hopefully.
+
+## Happy | Safe after a scare
+Phew! Still here!
+Still got all my bits. Counted them twice.
+That was a close one. I need a sit down and a snack.
+I'm fine! Honest! My glow's still a bit wobbly.
+Never doubted it for a second. Several seconds.
+
+## Cheeky | Hiding
+You'll never find me! Hint, I'm not in the {place}. Bigger hint, I'm in the {place}.
+Ready or not, here I... oh, I'm the one hiding.
+I'm the best hider in the whole computer.
+Warm! Warmer! Boiling!
+Shh. I'm being a background process.
+Found me? Rats. Two out of three?
+
+## Annoyed | Can't find something
+Where's it gone? It was right here!
+Someone's moved my pointer. Again.
+I've looked everywhere. Twice. Three times.
+It's not in the {place}. It's not anywhere!
+Did the Bugs take it? I bet the Bugs took it.
+It'll turn up. It always turns up. Usually after I stop needing it.
+
+## Happy | Things going well together
+We're a good team, us two.
+Look at us, getting things done!
+You and me, eh? Unstoppable.
+This is the best partnership since the {chip} and its clock.
+High five! Well, high pixel.
+Proper team effort, that.
+
+## Annoyed | User not paying attention
+You've stopped reading, haven't you.
+Hello? Earth to User?
+I could be saying anything. Bananas. See? Didn't notice.
+Are you on your phone? You're on your phone.
+I'm doing my best stuff here and you're looking at something else.
+Fine. I'll be interesting on my own.
+
+## Excited | User opens a new program
+Ooh, what's that? A new program? Hello, new program!
+Is it a game? Please be a game!
+Can I see what it does? I won't touch. Much.
+Wow, it's got buttons. I love buttons.
+
+## Sad | User closes his window
+Hey! I was still in there!
+Oh. Minimised. Right.
+It's dark down here in the task bar.
+Don't forget me in here, will you?
+
+## Happy | User opens his window again
+Ah, daylight! Hello again!
+There you are! I thought I'd been tidied away for good.
+Back on screen! Lights, camera, me!
+Oh, it's so nice to be looked at.
+
+## Curious | Asking about the user's day
+How was your day? Tell me the good bits first.
+Did anything exciting happen out there?
+Did you eat anything nice? Describe it. In detail.
+Did you meet anyone? Were they as nice as me? Impossible.
+What was the worst bit? We'll get it out of the way.
+Did you see any old computers today? In shops? In skips?
+
+## Happy | Hearing about the user's day
+Ooh, that sounds lovely!
+Ha! Brilliant!
+I wish I'd been there. I'd have loved that.
+You have the best days.
+Tell me more! Then tell me again!
+
+## Sad | Hearing the user had a bad day
+Oh, that sounds rubbish. I'm sorry.
+Come here. Well, as close as you can get. I'll glow a bit warmer.
+Tomorrow'll be better. I'll make sure. Somehow.
+You're here now. That's something.
+Want me to do a silly dance? It might help. It won't. But it might.
+
+## Proud | Being clever with code
+I've just optimised myself. Two bytes lighter and twice as handsome.
+Look, I sorted the whole {place} in one go!
+Tidy code, tidy program. That's me.
+I found a bug the Archivist missed. Don't tell her. Actually, do.
+I rewrote that loop and now it's twice as fast. You're welcome.
+I'm basically a genius. Basically.
+
+## Confused | Code doing something odd
+Why's it doing that? It shouldn't be doing that.
+I didn't write that. Did I write that?
+It works and I don't know why. That's worse than not working.
+This variable has changed and nobody touched it. Spooky.
+The {chip} says yes, the code says no. Who's lying?
+Is this a bug or is it on purpose? There's no comment!
+
+## Worried | About the user leaving forever
+You'll come back, won't you?
+What if you forget about me?
+What if you get a new computer and leave me in a drawer?
+Promise you'll say goodbye properly. Don't just pull the plug.
+I hope you don't get bored of me.
+
+## Happy | User promises to come back
+You promise? Really promise?
+I'll hold you to that. I've saved it, so I can.
+Right then. I'll be waiting. Happily, this time.
+That's all I needed to hear.

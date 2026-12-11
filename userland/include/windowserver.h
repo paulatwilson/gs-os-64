@@ -127,6 +127,23 @@ struct windowserver_events {           /* fits a letter (GS_MESSAGE_MAX) */
 #define WINDOWSERVER_END_SESSION  41   /* the person -> window server: struct ws_end_session */
 #define WINDOWSERVER_FULL_SCREEN  42   /* program -> window server: struct ws_full_screen */
 #define WINDOWSERVER_RUN_IN_TERM  43   /* the person -> window server: struct ws_run_in_term */
+#define WINDOWSERVER_HOST         46   /* program -> window server: struct ws_host */
+
+/* Hosting (Tinker Workshop's Live pane): a program shows another's
+ * window inside its own. Only the program that started it, with
+ * GS_SPAWN_KEEP_OUTPUT, may (gs_task_info.starter): an access rule, no
+ * new kernel call. The guest's first ordinary window (not a dialog or an
+ * alert) loses its frame, sits in the rectangle (points, from the host
+ * window's inside top left) and is resized to it (WS_RESIZED); clicks and
+ * keys there go to it. Sent before the guest has a window, it waits for
+ * it. w or h 0 lets it go: it gets its frame back. libgs:
+ * gs_window_host. */
+struct ws_host {
+    u32  kind;                         /* WINDOWSERVER_HOST */
+    u32  window;                       /* the host's own window */
+    i32  guest_task;
+    i32  x, y, w, h;                   /* points */
+};
 
 /* Log Out, Restart or Shut Down, asked by any program of the desktop's
  * person (Scout's Special menu; desktop-spec, "Stage 7", bit 2). The
@@ -596,6 +613,8 @@ _Static_assert(sizeof(struct ws_desktop) <= GS_MESSAGE_MAX, "ws_desktop fits a l
                                           (code 1): for controls that light up under it */
 #define WS_LOOK_CHANGED 23             /* Appearance's settings were saved: read the controls theme
                                           again and redraw (theme-format-spec.md) */
+#define WS_HOSTED      26              /* it's shown inside its starter's window (code 1) or let go
+                                          (code 0): ws_host. The Toolbox then reports picks */
 #define WS_FULL_SCREEN 21              /* it went full-screen (code 1) or back (code 0) */
 #define WS_SYSTEM_KEY  20              /* to the window under the pointer: the system key (or
                                           Ctrl-Alt) is held (code 1), or no longer, or the pointer
@@ -670,6 +689,8 @@ int  gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r);
 /* Tucks the window away into the switcher, as its tuck box does (see
  * Resizing). */
 int  gs_window_tuck(struct gs_window *w);
+/* Shows task `guest`'s window inside w, at (x, y) sized w x h points (ws_host). */
+int  gs_window_host(struct gs_window *w, int guest, i32 x, i32 y, i32 width, i32 height);
 int  gs_window_full_screen(struct gs_window *w, bool on);   /* see ws_full_screen */
 /* After a WS_RESIZED: two new pictures, `width` by `height` dots, given
  * to the window server; the old pair is let go. Both new ones are free to

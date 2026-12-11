@@ -710,10 +710,12 @@ int process_spawn_as(struct process *parent, const char *path, int argc, const c
     /* Launched on the desktop: no console. What it prints goes nowhere,
      * and the Toolbox gives it windows. */
     p->kept = -1;
+    p->starter = 0;
     if (flags & (GS_SPAWN_DESKTOP | GS_SPAWN_KEEP_OUTPUT))
         p->console = GS_CONSOLE_DESKTOP;
     if ((flags & GS_SPAWN_KEEP_OUTPUT) && parent) {
-        p->kept = console_kept_new(task_current()->id);
+        p->starter = task_current()->id;
+        p->kept = console_kept_new(p->starter);
         if (p->kept < 0) {
             err = GS_ERR_TOO_MANY;
             goto fail;

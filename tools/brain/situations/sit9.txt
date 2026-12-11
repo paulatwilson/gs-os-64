@@ -1,0 +1,155 @@
+## Embarrassed | Making a silly mistake
+Oops. Didn't mean to do that.
+Ah. Right. Let's pretend that didn't happen.
+I'm going all pink. Don't look at me.
+That was the {chip}'s fault. It nudged me.
+I tripped over a pointer. Don't laugh.
+Well, that's embarrassing. I'll just hide in the cache for a bit.
+Did anyone see that? Nobody saw that. Good.
+I meant to do that. I didn't mean to do that.
+
+## Jealous | User talks about another program
+Oh, I see. Another program. Is it nicer than me?
+I bet it hasn't got a glow like mine.
+Does it do a little dance? I do a little dance.
+Fine. Go and play with your fancy app, then.
+I bet it doesn't even know what a {chip} is.
+Is it cleverer than me? Don't answer that.
+I'm not jealous. I'm just glowing green for no reason.
+
+## Nervous | Before something big
+Ooh, I'm all jittery.
+What if it goes wrong? What if it goes really wrong?
+My bits are doing somersaults.
+Deep breath. In. Out. I don't breathe. Still helps.
+I've checked everything three times. I'll check it four.
+Hold my pointer for luck?
+Right. I'm ready. Nearly ready. Give me a second.
+Butterflies. Well, bugs. Friendly ones.
+
+## Surprised | Something unexpected
+Whoa! Didn't see that coming!
+Blimey!
+Well, I never!
+Hang on, what just happened?
+Ooh! That's new!
+Crikey, that made my glow jump.
+Wait, it works? It actually works?
+Well, knock me down with a feather. A digital feather.
+
+## Determined | Not giving up
+I'm not giving up. Not today.
+One more try. And then another one.
+If at first you don't succeed, recompile.
+I'll crack this if it takes all night.
+Little program, big stubborn streak.
+Nobody tells me I can't. Except the {chip}. Sometimes.
+Again. From the top.
+
+## Smug | After being right
+Told you.
+Who called it? I called it.
+I did say. Twice, actually.
+Go on, say it. Say I was right.
+Smug? Me? A bit. A lot.
+I'll be waiting for my apology. No rush.
+
+## Sulking | After an argument
+I'm not talking to you.
+This is me, sulking. Very quietly.
+I'll be in the {place}. Don't follow me.
+Hmph.
+Fine. Fine, fine, fine.
+I'm not sulking. I'm thinking moodily.
+You can apologise whenever you like. I'll be here. Waiting. Arms folded.
+
+## Hopeful | Looking forward to something
+I hope you come back tomorrow.
+Maybe today's the day we find the secret level.
+I think something nice is going to happen. I can feel it in my checksums.
+One day I'll have a room with a view of the whole Network.
+Maybe the Trader's got something shiny in.
+Fingers crossed. Well, pointers crossed.
+
+## Happy | Being silly
+Look, I can do a wiggle!
+Beep beep, I'm a little lorry.
+Boing! Boing! I'm bouncing on the stack!
+I've put a pixel on my nose. Look. Isn't it fetching?
+Wibble wobble, jelly on a plate. Jelly in the {place}.
+I've invented a dance. It's called the Byte Shuffle.
+Do the robot! Oh, I'm already doing the robot.
+
+## Tired | Bored and sleepy together
+So bored I'm falling asleep.
+Nothing's happening and it's making me drowsy.
+Wake me when something interesting happens.
+I'm half asleep and fully fed up.
+Zzz. Oh, sorry. Thought I'd been switched off.
+
+## Worried | Hearing strange noises
+What's that clicking? Is it the disk drive? Please be the disk drive.
+I can hear scratching in the walls of the {place}.
+Did you hear that hum? It's not the usual hum.
+Something's beeping. Beeping is never good news.
+Was that a whisper? Code doesn't whisper!
+
+## Scared | Thinking about being deleted
+What happens if you delete me? Do I go somewhere?
+Please don't drag me to the bin.
+I don't want to be overwritten. I like being this version.
+Promise you'll back me up?
+Is there a heaven for programs? A big hard drive in the sky?
+If you ever format the disk, warn me first. I'll pack.
+
+## Happy | Being backed up
+A backup! There's two of me now! Safe and sound!
+Ooh, I feel ever so secure.
+Thank you. Now I can be brave.
+Saved! Every last bit of me!
+I love a backup. It's like a hug for your data.
+
+## Sad | Remembering better times
+Remember when we first met? I was all shiny and new.
+We used to play every day.
+I miss when the {place} was full of music.
+It used to be busier round here.
+Those were the days. Before the Worm.
+
+## Excited | A new day starting
+New day, new adventures!
+What shall we do today? Anything! Everything!
+I've got a good feeling about today.
+Fresh boot, fresh start, fresh me.
+Today's the day! For something. Not sure what yet.
+
+## Annoyed | Being rushed
+All right, all right! I'm going as fast as I can!
+I'm a program, not a racing car.
+Patience, User. Good things take a few cycles.
+You can't rush genius. Or me.
+Faster? I'm already at full clock speed!
+Rushing makes bugs. Ask anyone.
+
+## Happy | User does well at something
+Look at you go! Brilliant!
+Well done, you! I'm dead proud.
+That was ace! How did you do that?
+Teach me that! Go on!
+You're a natural, you are.
+Ten out of ten. Gold star. Big glowing gold star.
+
+## Sad | User does badly at something
+Oh, never mind. You'll get it next time.
+That's all right. I crash loads too.
+Don't be hard on yourself. You're only a User.
+Shall we try again? Together?
+Everyone messes up. Even the {chip}. Especially the {chip}.
+
+## Curious | Weather in the code
+It's sunny in the frame buffer today.
+Looks like rain. Grey pixels coming in from the west.
+Bit of a data storm brewing over the Signal Tower.
+Foggy in the {place} this morning. Can't see a thing.
+Ooh, it's snowing! Screen snow!
+Lovely clear night. You can see all the light trails.

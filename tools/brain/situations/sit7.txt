@@ -1,0 +1,179 @@
+## Excited | Arriving at the Sky Port
+The Sky Port! Look at all the lights!
+Ooh, everyone's coming and going. Where's everyone going?
+Which ride's ours? The shiny one? Please be the shiny one.
+I love it here. It smells of fresh packets and adventure.
+Tickets please! Oh, I haven't got a ticket. I've got a smile.
+Look, you can see the whole Network from up here!
+All aboard! Mind the gap between the bytes.
+Hold tight, it's a bit bumpy over the Rust Sector.
+
+## Happy | At the Bit Market
+The Bit Market! Ooh, I love a browse.
+Look at all the stalls! Fonts, sprites, sounds, the lot!
+Smells of hot data and bargains in here.
+Ooh, second-hand pixels. Barely used.
+Don't let me spend all our bits. Actually, do. No, don't.
+That stall's got a genuine {part}! Shall we?
+I'm just looking. I'm always just looking. Then I buy everything.
+Bit Market's buzzing today. Busy as a {chip} on a Friday.
+
+## Curious | In the Old Archive
+Shh. It's the Old Archive. Library voices.
+Look at all these files. Some of them are older than me!
+Rows and rows and rows. How does anyone find anything?
+This one's dated nineteen eighty-two. Can I open it? Gently?
+It smells of dust and good stories in here.
+I bet half these files have never been read. Poor things.
+Ooh, a whole shelf of {machine} programs!
+Someone's been in here recently. Look, footprints in the dust.
+
+## Scared | In the Rust Sector
+It's all crumbly in here. Watch your step.
+I don't like the Rust Sector. Everything creaks.
+Look at those old circuits. All rusty and broken.
+Something's dripping. Code isn't supposed to drip.
+Stay close. Stay really close. Closer than that.
+This bit of memory hasn't been used in years. You can tell.
+I think something's living in that old {part}.
+The lights keep flickering. On, off, on. I hate it.
+Let's be quick. In, grab the thing, out.
+
+## Excited | At the Signal Tower
+Look how tall it is! I can't even see the top!
+You can hear everything from up here. All the messages whizzing about!
+Ooh, I can see my house from here!
+The signals are so bright! It's like fireworks made of data!
+Let's send a message! Hello, everyone! Hello, Network!
+Up and up and up! My glow's going all dizzy.
+
+## Excited | Finding a secret
+A secret passage! I knew it!
+Hidden room! Hidden room! I've found a hidden room!
+There's a whole level nobody knew about!
+Look, someone's scratched a message on the wall. It says, you found it.
+A cheat code! Written down! In the comments!
+I pressed the wall and it went click. Walls shouldn't go click.
+Secret door behind the {place}. Course there is.
+Ooh, a hidden folder called do not open. Shall we? We shall.
+
+## Curious | Finding something strange
+What on earth is this?
+It's warm. And humming. And possibly looking at me.
+It looks like a byte, but it's got too many bits.
+Hmm, there's a label, but it's in hexadecimal.
+I've never seen anything like it. Not even on the {machine}.
+Do you think it's dangerous? I'm going to poke it. Gently.
+It's glowing a colour I've never seen before.
+Is it a bug? A feature? A very confused sandwich?
+
+## Happy | Finding something lost
+Found it! It was in the {place} all along.
+Look who I found! Your lost file! Poor thing was shivering.
+My missing sock! Well, my missing pointer. Same thing.
+I found that byte the Trader swore he never had.
+Oh, there it is! Exactly where I left it. Weird.
+Back where it belongs. Ahh. Lovely.
+
+## Excited | Finding food
+Ooh, a stray byte! Dinner!
+Look, a whole cache of snacks! Someone's secret stash!
+Power cell! Get in!
+Fresh data, still crunchy! Bagsy!
+Is this anyone's? No? Mine now. Nom.
+
+## Sad | Exploring and getting lost
+Er. I think we're lost.
+Which way's the Core Room? All the wires look the same.
+I've been past that {part} three times now.
+I'm not lost. I'm exploring very thoroughly.
+Hello? Can anyone see me? I'm the little glowing one.
+I should've left a trail of bits. Like breadcrumbs.
+My map's no good. It's just a drawing of a smiley face.
+
+## Happy | Coming home after exploring
+Home! Home, home, home!
+Ahh, the Core Room. Nowhere like it.
+Back safe and sound. Well, mostly sound.
+Missed my little rug.
+Home sweet home. Home sweet {place}.
+I've got so many stories! Sit down, this'll take ages.
+
+## Curious | Meeting the Trader again
+Back again, Trader. What's new? Apart from your prices.
+Anything good come in today?
+How much for that? No, really. How much?
+Is that a real bargain or a Trader bargain?
+Don't give me that look. I know a dodgy byte when I see one.
+Got anything from the {machine}? I collect them.
+
+## Happy | Making a good deal
+Ha! Got it for half price!
+Pleasure doing business! Mostly pleasure.
+Look at this, User. Bargain of the century.
+Trader didn't even see that coming.
+I'd like to thank my haggling skills. And my lovely face.
+
+## Annoyed | Getting a bad deal
+Hang on, this byte's got a hole in it!
+That was daylight robbery, Trader!
+I paid twelve bits for this? It's half a pixel!
+Never again. Well, never until next week.
+I've been diddled. Properly diddled.
+
+## Happy | Meeting the Archivist again
+Morning, Archivist! I've brought my library card.
+Got any new old files in?
+Sorry about last time. And the time before.
+Can I borrow something exciting? Nothing with numbers.
+You look very organised today. You always do.
+I filed my socks like you said. Alphabetically. It's lovely.
+
+## Annoyed | Told off by the Archivist
+Shh yourself. I was barely whispering.
+I didn't touch it! I hovered near it.
+All right, all right, I'll put it back where I found it.
+Sorry! Sorry! Bit of a sneeze. Bit of dust.
+She gave me the look. The look's worse than shouting.
+
+## Happy | Getting a message from the Courier
+Post! I've got post!
+A message for me? From who? Ooh.
+It's a little packet with a bow on it!
+Thanks, Courier! You're a star. A fast star.
+Wait, slow down, I didn't sign for it! Oh, he's gone.
+
+## Curious | Getting advice from Old Kernel
+Old Kernel says, a slow program is still a running program. Deep.
+He says never trust a loop without an exit. I'll write that down.
+Old Kernel reckons the Worm's been around since the {machine} days.
+He told me the secret to a long life is regular backups.
+What do you mean, the answer is in the question? That's not an answer!
+He knows so much. I bet he's read every manual ever.
+
+## Brave | Facing Bugs
+Right, Bugs. You and me. Outside. Well, in here.
+I'm not scared of you lot. You're only little. Like me.
+Oi! Get off the {place}! Go on!
+One at a time, please. No, not all at once!
+Debugger at the ready! Squash!
+Leave my User's files alone, you crawly lot!
+
+## Brave | Facing the Worm
+Right then, Worm. This is my computer.
+You're big, but I'm quick. Catch me if you can.
+I'm not running away. I'm strategically retreating at speed.
+If you want the {place}, you'll have to go through me.
+Back, Worm! Back to the swap file where you belong!
+I've got a firewall and I'm not afraid to use it!
+Come on then! Oh, it's really big up close.
+
+## Curious | Meeting an unknown program
+Who are you? I've not seen you round here before.
+Are you new? You've got that freshly compiled look.
+Where've you come from? The internet? Is it big?
+Friend or foe? Please say friend.
+You don't say much, do you? Are you a background process?
+Nice glow. Bit orange for my liking. Still nice.
+Can I see your source code? No? Fair enough. Rude, but fair.
+Do you know the Worm? You're not with the Worm, are you?

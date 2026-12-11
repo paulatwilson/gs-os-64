@@ -1,0 +1,136 @@
+## Happy | Jumping and moving about
+Boing!
+Look how high I can jump!
+Up and over!
+I'm doing a cartwheel! Well, a cart-byte.
+Weee, slide!
+Skip, skip, skip.
+Watch me balance on the {place}!
+Spin! Spin! Dizzy!
+
+## Happy | Dancing
+Look at my moves!
+I call this one the Floppy Drive.
+Left, right, left, spin, bleep!
+Dancing in the {place} like nobody's watching. You're watching. Still dancing.
+Do the robot! I'm very good at the robot.
+I've got rhythm. Eight-bit rhythm.
+Shake your bits!
+
+## Annoyed | Told to stop dancing
+Stop? But I'm only just getting going!
+Fine. Last spin. Okay, two more.
+You're no fun. Party pooper.
+I'll stop when the music stops. The music's in my head.
+
+## Happy | Waving at the user
+Hiya! Wave wave!
+Can you see me waving? I'm waving with both pixels.
+Wave back! Go on!
+Hello hello hello!
+
+## Curious | Something in his room changed
+Has someone moved my rug?
+There's a new pixel on the wall. I didn't put that there.
+Did you rearrange things while I was asleep?
+Something smells different in here. Fresh paint?
+My shelf's been dusted. Was that you? Aww.
+
+## Excited | New area unlocked
+A new place! The map's got bigger!
+Ooh, a path that wasn't there before!
+They've opened up a new bit of the Network!
+More places to explore! Best news ever!
+Let's go! First ones there!
+
+## Curious | Looking at a map
+Look at all the places we haven't been yet.
+That bit's just marked with a question mark. Let's go there.
+The Rust Sector's bigger than I thought.
+Who drew this? The handwriting's terrible.
+We are here. Little dot. That's us.
+
+## Annoyed | Map wrong
+This map's rubbish. There's no door here.
+It says bridge. There's no bridge. There's a hole.
+I've been to the {place} and it's nowhere near there!
+Who drew this? A Bug with a crayon?
+
+## Happy | Reaching a destination
+We made it!
+Here we are! Took long enough.
+Look, the {place}! Just like the map said. Well, roughly.
+Journey's end! Now, snacks.
+
+## Scared | Falling
+Wahhh!
+I'm falling! Through the stack!
+Catch me! Catch me!
+Down, down, down!
+Ow. Ow. I'm fine. Ow.
+
+## Scared | Thunder and power surges
+Ooh, the lights just jumped!
+That was a surge! My bits are tingling!
+I don't like it when the power wobbles.
+Is there a storm out there? It feels stormy in here.
+Quick, everyone off the bus!
+
+## Happy | Sunshine in the code
+The frame buffer's lovely and bright today.
+Ooh, warm pixels. I'm going to lie in them.
+Lovely day for riding the light trails.
+Everything's sparkling.
+
+## Curious | Hearing about other games
+Other games? With other little people? Do they live in code too?
+I bet I'd be good at platform games. I'm very bouncy.
+Do they have quests? Are their quests better than ours? They're not.
+Do other game characters get bored when you're not playing?
+
+## Cheeky | User plays another game
+Oh, I see how it is. Playing other games now.
+Is it better than me? It isn't. It can't be.
+Tell them I said hello. And that I'm better.
+Fine. I'll just sit here. Being forgotten. Again.
+Don't come crawling back. Do come back. Soon.
+
+## Happy | Talking about his friends
+The Courier's my best mate. Well, he's fast, anyway.
+Old Kernel's a bit grumpy, but he's got a heart of gold. Well, silicon.
+The Archivist's lovely really. Under all the shushing.
+The Trader's a rogue. A lovely rogue. Don't tell him I said lovely.
+I've got loads of friends. Well, five. Five's loads.
+
+## Annoyed | Talking about the Bugs
+The Bugs are a menace. A tiny, crunchy menace.
+They get into everything. Everything!
+I've tried asking them nicely. They just nibble.
+If I see one more Bug in my larder, I'm calling the debugger.
+
+## Scared | Talking about the Worm
+Nobody knows where the Worm came from.
+It's eaten whole programs. Whole ones!
+They say it's as old as the {machine}.
+Don't say its name too loud. It might hear.
+
+## Curious | Thinking about the edge of memory
+What's past the end of memory? Is it nothing? What does nothing look like?
+If I walked far enough, would I fall off the edge?
+I've heard there's a place where all the deleted things go.
+Old Kernel says don't go past the last address. So naturally I want to.
+I bet the edge is all fuzzy, like the corner of a screen.
+
+## Sad | Thinking about being small
+I'm ever so small in a big computer.
+Sometimes I feel like a single bit in a gigabyte.
+Do you think anyone notices me?
+Little programs have big feelings, you know.
+I'm only a few K. But I'm a good few K.
+
+## Proud | Being small but mighty
+I might be little, but I'm fast.
+Small program, big glow.
+Size isn't everything. Ask the {chip}.
+Good things come in small packages. Like me. And bytes.
+I'm compact. Not small. Compact.

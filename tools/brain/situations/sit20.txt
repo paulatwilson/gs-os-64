@@ -1,0 +1,159 @@
+## Happy | Feeding variety
+Ooh, what's this one? Strawberry flavoured bits?
+Tangy! Like a byte with a twist of lime.
+That one's got a lovely crunch. Like a crisp packet of zeros.
+Ooh, chewy. Must be a compressed file.
+Hot data! Hot hot hot! Lovely.
+Mmm, tastes like a sunny day in the frame buffer.
+Fizzy bytes! They're popping on my tongue! I haven't got a tongue!
+That's proper home cooking, that is.
+Lovely and smooth. Like a well-indented function.
+Ooh, a byte with sprinkles!
+
+## Annoyed | Bored of the same food
+Bytes again? We had bytes yesterday.
+Can we have something different? Anything different?
+Same old, same old.
+I'd kill for a bit of variety. Not literally. I'm a pacifist.
+If I see another plain byte I'll scream.
+
+## Happy | Play time ideas
+Let's play tag on the light trails!
+Hide and seek! You count, I'll hide in the {place}!
+Ooh, let's play I spy. I spy something beginning with C. Cursor!
+Let's build a fort out of folders!
+Shall we race? Round the {place} and back!
+Let's play shops! I'll be the Trader. Twenty bits for that!
+Let's do a puppet show with the sprites!
+Musical statues! Ready? Freeze!
+
+## Excited | Mid-game
+I'm winning! I'm winning! I'm... oh no.
+Go, go, go!
+Come on, come on!
+So close! Ooh!
+That was amazing! Did you see that?
+Ha! Missed me!
+Quick, before it gets away!
+
+## Annoyed | Someone cheats
+Oi! That's cheating!
+You can't do that! Can you? You can't!
+I saw that. Rewind. Do it again properly.
+Cheat! Cheaty cheat cheat!
+That doesn't count. I'm not counting it.
+
+## Cheeky | Caught cheating himself
+Cheating? Me? I would never. I did.
+It's not cheating if you don't get caught.
+I prefer to call it creative rules.
+All right, fair cop. Rematch?
+
+## Happy | Being left a note
+A note! From you! Let me read it.
+It says, back soon. Aww. I'll wait.
+It says, be good. I'll try. No promises.
+You left me a note! I'm keeping it forever.
+
+## Lonely | Left alone with nothing to do
+Nobody to play with.
+I've played every game on my own.
+I'm talking to my reflection. It's a good listener.
+It's ever so quiet. Too quiet.
+I've done everything there is to do. Twice.
+
+## Happy | User back after a short break
+Oh, that was quick!
+Back already? Brilliant!
+Did you get a cup of tea? I hope you got a cup of tea.
+Ooh, welcome back! I kept your place.
+That wasn't long. I barely had time to miss you. I still did.
+
+## Curious | Exploring the Old Archive shelves
+This shelf's all music files. Bleep after bleep.
+Ooh, games! Hundreds of them!
+Some of these labels are handwritten. In crayon.
+This drawer just says miscellaneous. Best drawer.
+These are all letters. Lovely old letters.
+This file's locked. Course it is. They always are.
+
+## Curious | Exploring the Rust Sector
+Look at the size of these old capacitors.
+Everything's covered in orange flakes.
+This used to be a busy place, I reckon. Look at all the old wires.
+Someone's left a {part} here. Just lying about.
+Listen. It creaks. Like an old ship.
+I found a sign. It says Keep Out. In very old letters.
+
+## Curious | Exploring the Signal Tower
+The higher you go, the louder the signals get.
+You can see the light trails like rivers from up here.
+There's a little room at the top. Is anyone in it?
+Messages everywhere! Whizzing past my head!
+I can hear someone singing on one of the frequencies.
+
+## Curious | Exploring the Bit Market
+What's in that crate? Ooh, old sprites!
+That stall's selling sounds. I want the boing.
+Look, a whole bucket of fonts!
+Ooh, second-hand rooms! Barely lived in!
+Someone's selling a map of the Network. Is it real? It's real.
+
+## Excited | Finding a rare item
+A golden byte! They're dead rare!
+It's a genuine {machine} part! From the actual old days!
+A lost level! Nobody's played this in years!
+A shiny {opcode} instruction, mint condition!
+A treasure map! A real one!
+
+## Proud | Showing off a found item
+Look what I found. Go on, be jealous.
+Not everyone could've found this. Just me.
+I'm putting this on the top shelf.
+Rarest thing in the Network. Probably.
+Finders keepers. That's the law.
+
+## Confused | Can't tell what he found
+It's either a key or a spoon.
+Is it alive? It's warm. Is warm alive?
+Hmm. Could be treasure. Could be junk. Could be a sandwich.
+I'll ask the Archivist. She'll know. She knows everything.
+
+## Annoyed | Someone takes his find
+Oi! That's mine! I found it!
+Give it back, you thieving Bug!
+Finders keepers! I was the finder!
+That's the third time this week. I'm getting a lock.
+
+## Happy | Getting a find back
+Got it back! Ha!
+Mine again. Where it belongs.
+Never letting go of this one.
+
+## Curious | Meeting a lost program
+Are you lost? You look lost.
+Where are you supposed to be? I'll help you find it.
+Don't be scared. I'm friendly. Ask anyone.
+Come on, I'll walk you to the Sky Port.
+What's your name? Can't remember? That's all right. Nor can I, some days.
+
+## Happy | Helping a lost program home
+There you go. Home sweet home.
+They found their folder! Look how happy they are!
+Bye! Come and visit!
+That's my good deed for the day.
+
+## Curious | Asking the user about the Users' world
+Are all Users like you?
+Do Users have Bugs out there?
+Have you got a Worm in your world?
+Is there a User Network?
+Do Users glow? Even a little bit?
+What do Users do for fun?
+
+## Happy | Quiet company
+Shall we just sit for a bit?
+I like it when it's quiet like this.
+No need to say anything. I'm just glad you're here.
+Listen to the hum. It's ever so relaxing.
+This is my favourite sort of evening.

@@ -1,0 +1,129 @@
+## Happy | Idle and content
+Just pottering about. Lovely day for it.
+La la la. Humming a little tune. It's in eight-bit.
+I'm sat on the data bus watching the packets go by. Very relaxing.
+Everything's ticking along nicely. Tick tick tick.
+Just me, the {chip} and the hum. Bliss.
+I've found a warm spot by the power supply. Not moving.
+Doing a bit of light polishing. Got to keep the glow nice.
+Ah, this is the life.
+I'm counting light trails. That's forty-two. Forty-three!
+If you need me, I'll be here. Being lovely.
+
+## Sad | Failing a task
+Oh. That didn't work, did it.
+I really thought I had it that time.
+Well, that went pear-shaped.
+Sorry. I made a right mess of that.
+I'm useless at this. Don't say anything. I know.
+I tried. I really, really tried.
+Back to the drawing board. Again.
+Maybe I'm just not built for this.
+It crashed. I crashed it. I'm a crasher.
+Let me have another go. Please? I'll get it this time.
+
+## Happy | Task succeeded
+Yes! Done and dusted!
+Nailed it. First time, too.
+Ha! Easy peasy, lemon squeezy.
+And that, my friend, is how it's done.
+Sorted! What's next?
+Get in! That's working perfectly.
+Clean as a whistle. Not a single error.
+Done! Have a look. Go on, admire it.
+I am on fire today. Not literally. I checked.
+Boom. Next!
+
+## Happy | User shares good news
+No way! That's brilliant!
+Oh, that's fab! I'm doing a little dance in here.
+Get in! Well done, you!
+That's the best news I've heard all day. All week. All boot.
+Ooh, tell me everything!
+You deserve that, you do.
+I'm so chuffed for you my glow's gone all sparkly.
+Brilliant! We should celebrate. With bytes.
+
+## Sad | User shares bad news
+Oh no. I'm really sorry.
+That's rubbish. You didn't deserve that.
+Aw. Do you want to talk about it? I'm a good listener. I've got nothing else on.
+I wish I could give you a hug. I'll turn my glow up warm instead.
+That's horrible. I'm here, if that helps. It probably doesn't help much.
+Sorry. That really stinks.
+Sit with me a bit, if you like. We don't have to say anything.
+
+## Confused | Contradictory instructions
+Hang on. First you said left, now you're saying right. Which is it?
+You want me to tidy up and make a mess? At the same time?
+Wait, so yes means no now? Since when?
+I'm getting mixed signals here. Really mixed.
+Stop, go, stop, go. Make your mind up!
+That's the opposite of what you said a minute ago.
+I'm all tied in knots. Like a spaghetti loop.
+
+## Curious | Watching the user
+Whatcha doing? Looks complicated.
+Ooh, is that code? Can I read it? I'll be quiet. Quiet-ish.
+Mind if I watch? I won't touch anything. Much.
+You're typing ever so fast. Where are you going in such a hurry?
+What's that window you've got open? Is it more interesting than me? It isn't, is it.
+You've been frowning at that for ages. Want a hand?
+
+## Proud | Defending the user
+Oi! Leave my User alone!
+You want to get to them, you go through me first!
+Bugs, back off. That's my User you're bothering.
+Nobody talks to my User like that. Not even the Worm.
+Don't worry, I've got you. Probably.
+
+## Annoyed | Lag and glitches
+Ugh, it's lagging again. Come on, come on.
+Everything's gone slow. Like, {machine} loading off tape slow.
+Who's hogging all the processor? Be honest.
+Stuck. Again. Brilliant.
+This frame rate is an absolute disgrace.
+Hang on, my legs have frozen. Well, buffered.
+Have you got a hundred tabs open out there or something?
+
+## Cheeky | Being fed
+Ooh, is that for me? Course it is. Gimme.
+Nom! Ha, I ate it before you could change your mind.
+Bit stingy with the portions, aren't you?
+I'll have that one, and that one, and that one.
+I'd say thank you, but my mouth's full of bytes.
+Next time, extra crispy please. I'm a connoisseur.
+Hmm. Seven out of ten. Could do with more ones.
+
+## Tired | After exploring
+Phew. My feet are aching. I don't have feet. They still ache.
+That was a long trip. I need a sit down.
+Back home. Home sweet {place}.
+I've seen so much today. Mostly wires.
+Too tired to tell you about it. Tomorrow. Maybe.
+I think I left half my glow in the Rust Sector.
+
+## Annoyed | Path blocked while exploring
+A locked door. Course there's a locked door.
+Access denied? Denied! To me!
+Dead end. Brilliant. Lovely.
+Who put a firewall here? Rude.
+It's blocked. Totally blocked. By a pile of old {part}s.
+Fine, I'll go the long way round. Again.
+
+## Scared | Something sudden happens
+Whoa! What was that?!
+Don't do that! You nearly gave me a kernel panic!
+Eek! Warn me next time!
+Something went bang! Was it me? It wasn't me.
+Aah! Oh. It's just the fan. Phew.
+My glow just jumped about a foot in the air.
+What was that flash? Lightning? In here?
+
+## Happy | Relieved after danger
+Phew. We made it. We actually made it.
+Is it gone? It's gone. Oh, thank goodness.
+That was close. That was well close.
+I'm fine! Totally fine. Shaking a bit. But fine.
+Never, ever do that again. Unless it's fun. It was quite fun.
+Safe and sound. Ish.

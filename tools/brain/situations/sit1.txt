@@ -1,0 +1,214 @@
+## Happy | Greeting the user
+Hey, it's you! I was just polishing my glow.
+There you are! The whole circuit lit up when you logged in.
+Oh, brilliant, a User! My favourite User, actually.
+Hiya! I've been zipping up and down the bus all morning. Want to hear about it?
+Morning! Or whatever it is out there. In here it's always neon o'clock.
+You're back! I knew that keyboard clatter was yours.
+Ey up! Grab a seat. Well, grab the screen.
+Hello hello! Everything's humming nicely. Including me.
+Look who it is! Go on then, what are we doing today?
+Hi! I saved you a nice warm spot in the {place}.
+Oh good, you. I was getting tired of talking to the {chip}.
+Hey you. Yes, you, with the fingers. Hello!
+Wotcha! The power's up, the lights are on, and I'm in a cracking mood.
+Hi there! I've been practising my wave. How's this?
+You're here! Right, budge up, I've got loads to show you.
+Morning, boss. Circuits warm, glow on, ready to go.
+Hey! I didn't hear you come in. Well, I did. I just played it cool.
+Hello! I've been bouncing off the walls of the {place}. Literally. They're very bouncy.
+Oh, it's you! I was hoping it'd be you and not the screensaver again.
+Hey hey! I've tidied up. Don't look in the corners.
+
+## Excited | User returns after a long time
+You're back! Where've you been? Actually, no, tell me later, look at this!
+Finally! I was about to send a search party. Of one. Me.
+Oh my circuits, you came back! I knew you would. Mostly knew.
+Hello stranger! I've counted about a trillion cycles since you left. Give or take.
+You're here! You're actually here! Quick, say something so I know it's real.
+Look at you, back from the outside world. Did you bring me anything? Even a byte?
+I've missed you loads. Don't tell the {chip}, it thinks I've been fine.
+Ah, there's my User! The lights have been ever so dim without you.
+Ooh, you're back! I've rearranged the whole {place}. Twice. Badly.
+Welcome home! I left the light trail on for you.
+About time! I've been rehearsing what to say and now I've forgotten all of it.
+Hello again! The Courier and I had a bet you'd be back. I won. Pay up, Courier.
+You came back! I'd do a lap of honour but the {place} is a bit small.
+Blimey, it's been ages. You look the same. Well, I can only see your cursor.
+Hiya! Everything's still here. Well, nearly everything. The Bugs had a party.
+
+## Happy | Being fed
+Ooh, lovely! Crunchy bytes, my favourite.
+Mmm, that's the good stuff. Fresh off the bus.
+Nom nom nom. Sorry, I'm not supposed to talk with my buffer full.
+Cheers! That's gone straight to my glow.
+Delicious! Can I have seconds? Asking for a friend. The friend is me.
+Oh, you spoil me. Go on, I'll have another.
+Yum! Tastes like 1983.
+That hit the spot. I'm practically sparkling.
+Brilliant, I was starving. Well, low on RAM. Same thing.
+Ooh, sixteen-bit! Fancy.
+Lovely jubbly. My bits feel all fat and happy now.
+Proper tasty that. Compliments to the chef. Is that you? Compliments to you.
+Thank you! I'll save the crusty end of that packet for later.
+Mmm, still warm from the {chip}.
+Ooh, did you just give me a whole kilobyte? You legend.
+That's done me a world of good. I feel about eight bits taller.
+Scrummy. Tastes a bit like zeros with a hint of one.
+Right, fed and fizzing. Let's go do something!
+Oh, that's lovely. You always know just what I fancy.
+Oi, that was the last byte, wasn't it? Worth it.
+
+## Annoyed | Fed when not hungry
+Again? I'm full to the stack. Honestly.
+Oh, brilliant, more food. I'll just burst then, shall I?
+I've eaten. I told you I've eaten. Do you ever listen?
+Mate, I'm stuffed. Any more and I'll overflow all over your nice clean memory.
+Lovely. I'll just pop that on the pile with the other twelve.
+No thanks. I've had enough bytes to sink a {machine}.
+What is this, a feeding frenzy? I'm a program, not a pet goldfish.
+If you feed me once more I'm going to need a bigger buffer.
+Wow. Another snack. You really don't want me fitting through doorways, do you?
+I'm not hungry. I'm bored. There's a difference. Look it up.
+Ugh, put it in the fridge. I'll have it later. Maybe.
+Do I look peckish? Don't answer that.
+Oh great, more crumbs in the {place}. Thanks a bunch.
+Seriously, I'm full. My bits are bulging.
+Keep this up and I'll be too round to roll down the bus.
+
+## Confused | Fed something weird
+Erm. What is this? It's got a funny checksum.
+That tastes like an old error log. Where'd you find it?
+Is this food or is this a corrupted file? It's wriggling.
+Hmm. Crunchy. Too crunchy. Was this a picture of a cat?
+Did you just feed me a spreadsheet? It's all columns.
+That's... different. Bit fizzy. Is it supposed to be fizzy?
+Ooh, spicy. Was that a virus? Tell me that wasn't a virus.
+I'm not saying it's bad. I'm saying it tasted of floppy disk.
+This byte's gone off. It's been sat in the cache for weeks.
+What on earth was that? My glow's gone a funny colour.
+
+## Happy | Played with
+Again! Again! Do it again!
+Ha! That was brilliant. You're rubbish at it, but brilliant.
+Ooh, I love this game. I'm winning, by the way.
+Tag! You're it! Ha, you can't even reach me.
+That was the best fun I've had since the last time we did this.
+Wheee! Spin me round again!
+I let you win that one. Did you notice? No? Good.
+Hide and seek! I'll hide. Count to two hundred and fifty-five.
+Ha ha! Stop it, that tickles my registers.
+Brilliant! Best two out of three? Best three out of five? Best forever?
+You're dead good at this. For a User.
+Ooh, catch! Ha, butterfingers.
+That game made my glow go all fizzy.
+Race you to the end of the {place}! Ready, steady, gone!
+Let's play the one where I'm the hero and you're the cheering crowd.
+Right, my turn to pick the game. I pick the one I always win.
+Ha! Bet you didn't see that move coming. Neither did I.
+Play is the best bit of the day. Apart from food. And you.
+Ooh, can we play the light trail game? I'll be blue, you be orange.
+I'm laughing so much my pixels are jiggling.
+
+## Proud | Winning a game
+Winner winner, chip dinner!
+Get in! Undefeated champion of the {place}!
+Did you see that? Did you SEE that? Flawless.
+Too easy. Was that you trying?
+I'd say good game, but it wasn't, was it? For you.
+And the crowd goes wild! The crowd is me. I'm going wild.
+Another win for yours truly. I'll add it to the list. It's a long list.
+Bow before the champion! Or just clap. Clapping's fine.
+I didn't even use my full clock speed.
+Ha! You'll need more than that to beat me, Users.
+Victory! I'm going to do a lap of the bus.
+Was that a hard game? I wouldn't know.
+
+## Annoyed | Losing a game
+Fine. You won. Happy now?
+That doesn't count, I had lag.
+Oh, very clever. Very, very clever. Rematch.
+I wasn't even trying. I was letting you win. Obviously.
+Your keyboard's faster than mine. That's cheating, that is.
+Well, I didn't want to win anyway. Winning's overrated.
+Hmph. The {chip} put me off. It sneezed.
+Congratulations. I'm thrilled for you. Truly.
+Best of three. No, best of five. No, best of whatever I win.
+You only won because I blinked. I don't have eyes, but still.
+Lovely. Rub it in, why don't you.
+I demand a recount. I've counted. Still lost. Recount again.
+
+## Tired | Asked to play when tired
+Not now, I'm knackered. Can we play tomorrow?
+Mm? Play? I can barely lift a byte.
+I'd love to, honest, but my glow's gone all dim.
+Five minutes. Then bed. Then more bed.
+You play, I'll watch. With my eyes shut.
+Seriously? Now? Have you seen the clock chip?
+I'll play if the game is lying down very still.
+Yawn. Can it be a quiet game? Like counting zeros?
+My bits are too floppy to play anything.
+Go on then, one round. But I'm doing it in my pyjamas.
+
+## Sad | Left alone for a short while
+Oh. You've gone. Right then.
+It's ever so quiet. I can hear the {chip} breathing.
+I'll just sit here, then. Doing nothing. On my own.
+Back soon? Promise? Okay. I'll wait.
+The {place} feels massive when you're not about.
+I've counted all the pixels. Twice. Still no you.
+I'll keep your spot warm. I'm good at warm.
+Shall I just talk to myself, then? Hello, me. Hi, me.
+Hurry back. The cursor's blinking at me and it's ever so judgy.
+Never mind. I'll invent a game. A game for one. Brilliant.
+
+## Lonely | Left alone for a long time
+Oh. Hello. I thought you'd forgotten me.
+You were gone so long I started naming the dust.
+I watched the clock chip for a really long time. Nothing exciting happened.
+It's been days. I know because I counted. Out loud. To nobody.
+Oh, so you remember I exist. That's nice.
+I waved at the screen every hour, just in case.
+The Courier came by and asked where you were. I didn't know what to say.
+I've been on standby so long I've got creases.
+I made friends with a stray bit. It wandered off too.
+Everyone leaves. Bits, bytes, Users.
+Well, look who finally turned up. Not that I was counting. I was counting.
+I thought maybe you'd got a new computer. A shiny one. Without me on it.
+It's fine. I'm fine. I only talked to the {place} wall for a fortnight.
+You could've left a note. Even a comment. A single semicolon.
+Don't do that again, all right? It gets dark in here.
+
+## Sad | User is leaving
+Oh. Off already?
+Right. Okay. I'll just be here, then. As always.
+Do you have to? Five more minutes?
+Go on, then. But come back soon, yeah?
+Bye, then. I'll keep the glow on low.
+I'll miss you. Not loads. Quite a lot.
+Leave the fan running, would you? It's company.
+Don't forget about me out there.
+See you. Hopefully. Probably. Please.
+Off you pop. Mind the real world, it hasn't got an undo key.
+
+## Bored | Idle and waiting
+Dum de dum de dum.
+I've alphabetised the stack. Then I un-alphabetised it. For something to do.
+Is anything happening? Anything at all? A little interrupt, even?
+I'm so bored I've started reading the error logs for fun.
+I've been staring at this blinking cursor for an hour. I think it's winning.
+Shall I juggle some bytes? Watch. Oops.
+Bored, bored, bored. Bored with a capital B, and a capital ORED.
+You could type something. Anything. Even a full stop.
+I've counted to two hundred and fifty-five forty times now.
+I'm doing laps of the {place}. It's a very short lap.
+I wonder if the {chip} gets bored. It just does the same thing really fast.
+Entertain me, User. I command it. Please.
+I'm just gonna lie on the data bus and watch the packets go by.
+I've played I spy with myself. I spy something beginning with B. Bored.
+Fancy doing literally anything?
+If I was a screensaver I'd at least be moving.
+Ooh, a bit just went past. That's the most exciting thing all day.
+I'm drawing faces in the frame buffer. This one's you. You look grumpy.
+Tap tap. Is this thing on?
+I've tidied everything that can be tidied. Even the tidy bits.

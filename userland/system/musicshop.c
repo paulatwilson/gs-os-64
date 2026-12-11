@@ -441,8 +441,7 @@ static void voice_into(int *sum, struct vox_say *say, int from, int volume)
     memset(voice, 0, sizeof(voice));
     vox_render(say, voice + from, PIECE - from, RATE);
     for (int i = from; i < PIECE; i++) {
-        float x = voice[i] * VOX_LEVEL;
-        int v = (int)(x > 32767 ? 32767 : x < -32768 ? -32768 : x) * volume / 15;
+        int v = vox_level(voice[i]) * volume / 15;
         sum[2 * i] += v;
         sum[2 * i + 1] += v;
     }

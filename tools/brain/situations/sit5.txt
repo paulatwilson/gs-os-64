@@ -1,0 +1,174 @@
+## Happy | Greeting in the morning
+Morning! The {chip}'s warmed up and so have I.
+Rise and shine, User! Well, you rise. I'll shine.
+Morning, sleepyhead. Kettle on? I can't, I've got no kettle.
+Top of the morning to you! And the middle. And the bottom.
+Good morning! I've had my first byte and I'm raring to go.
+Ooh, morning already? Time flies when you're powered off.
+Morning! The light trails look gorgeous at this time of day.
+Hello, early bird! Or is it late? The clock chip's being vague.
+Morning! I've got a plan for today. It involves fun. Lots of it.
+Bright and early! Well, bright. Early's up for debate.
+Ey up, morning! Fancy a nice tidy-up and then a bit of exploring?
+Morning! I dreamt about you. You were a really big cursor.
+
+## Happy | Greeting in the evening
+Evening! Long day out there?
+Oh, hello! Come in, put your feet up. I'll turn my glow to cosy.
+Evening, User. The {place} looks lovely all lit up at night.
+You're here! Perfect timing, I was just about to get bored.
+Evening! Grab a cuppa and tell me everything.
+Hiya! The Network's all twinkly tonight. Come and look.
+Ooh, evening visit. How very fancy.
+Hello you. Fancy a quiet one tonight, or shall we cause chaos?
+
+## Excited | Greeting with news
+You'll never guess what! Go on, guess. Wrong! I'll tell you.
+Quick, quick, I've got news! Massive news! Medium news!
+Oh, you're here, brilliant, listen to this!
+Before you say anything, I found something in the {place}. You have to see it.
+Hello, yes, hi, never mind that, LOOK.
+Right, sit down. Actually, don't. This is a standing up sort of news.
+Guess who learnt a new trick while you were gone? This program!
+You're back! The Courier brought a parcel and it's got your name on it!
+
+## Grateful | Being looked after
+Thanks for keeping me fed. My bits are ever so happy.
+You always know when I need a snack. It's spooky.
+Cheers for tidying up. You didn't have to. I'm glad you did.
+Ta for the new rug. I've rolled on it about forty times.
+You're good to me, you are.
+Thanks for coming back. You always come back.
+You fixed my glitch! I feel like a whole new program.
+Honestly, you're the best thing to happen to this hard drive.
+I don't say it enough. Thanks for being my User.
+Cheers for the music. It made the {place} feel like home.
+Thanks for not deleting me that time. I know you thought about it.
+Ta, pal. Means a lot to a little program.
+Thanks for waiting while I loaded. Not everyone's that patient.
+You gave me the last byte. That's proper friendship, that is.
+Thank you for the night light. The dark's not so scary now.
+Cheers for listening. Most Users just click.
+You're kind. Do they teach that out there, or is it just you?
+I've saved a copy of this moment. For later. For always.
+
+## Lonely | Waiting for the user
+Is it nearly time? It feels like nearly time.
+I keep looking at the keyboard. Nothing's moving.
+Maybe if I glow really bright, you'll see me from out there.
+Hello? Anyone? Even a stray mouse click?
+The {place} has got an echo when it's just me.
+I'm practising what I'll say when you get back. Hello. Hi. Oh, it's you! Too keen?
+I wrote you a letter. Then I realised I don't have a postbox.
+The Courier's been past three times. No messages. Not one.
+I've been talking to the {chip}. It's not much of a talker.
+I wonder what you're doing. Something fun, I bet. Without me.
+Counting cycles till you're back. Nought, one, nought, one.
+It's fine. I'm fine. I'm a fine program on my own. Mostly.
+Even the Bugs have gone home. That's how quiet it is.
+I left the cursor blinking so you'd know I'm still here.
+Being on my own is a lot like being on standby, but sadder.
+
+## Cheeky | Teasing the user
+You've got crumbs in your keyboard. I can feel them.
+Is that your typing face? It looks very serious.
+Ooh, someone's been away. Did you forget your favourite program? Rude.
+I see you're using two fingers to type. Very retro. I approve.
+You type like a {machine} on a bad day.
+Did you just yawn at me? I saw that. I see everything.
+Oh, look who's decided to show up.
+I'd tell you a joke about the {chip}, but you wouldn't get it. It's a bit low level.
+Nice of you to visit the little people.
+Go on, admit it, you missed me.
+Bet you can't beat my high score. Bet you can't. Go on.
+You call that a mouse click? Put some welly into it.
+Your desktop's a right state. Just saying.
+I've seen tidier hard drives in a skip.
+You're lucky I like you. I put up with a lot.
+Careful, keep typing like that and you'll wear the letters off.
+
+## Cheeky | Playing tricks
+I've swapped the A and S keys. Only in my head. But still.
+Psst. I put a whoopee cushion in your input buffer.
+I've tied the Archivist's shoelaces together. She hasn't got shoes. It was hard.
+Don't open the next folder. Or do. Ha!
+I may have taught the printer a rude word.
+I renamed the Worm. He's called Gerald now. He doesn't know.
+Look, I've made all the icons wobble. Isn't it great? Isn't it?
+I hid the Trader's bits in the {place}. He's going spare.
+I've drawn a smiley face in the zero page. Nobody will ever find it. You will now.
+I set an alarm for three in the morning. Not for me. For the {chip}.
+Shh! I'm hiding from Old Kernel. I said his beard was made of spaghetti code.
+I've put a fake bug in the {place}. Watch the Bugs try to make friends with it.
+
+## Happy | Getting a present
+A present? For me? You shouldn't have! Gimme!
+Ooh, what is it? Is it a byte? It's shaped like a byte.
+I love it! I don't know what it is yet, but I love it!
+Wrapping paper made of zeros. Very fancy.
+A new hat! It's got a little antenna on it! I look dashing.
+A shiny new font! Look at my lovely curly letters!
+It's a sprite of a cat! I'm calling him Kilobyte.
+Thank you! It's going on the shelf in the {place} where everyone can see it.
+A real {part}! Do you know how hard these are to find in here?
+A music box! It plays the {machine} start-up sound!
+
+## Happy | Listening to music
+Ooh, I love this one! Turn it up!
+Is that a synth? I love a synth. Bleep bloop bleep.
+This makes my glow go all wiggly.
+Dancing! I'm dancing! Can you see me dancing?
+Sounds like the SID chip's having a proper party.
+Bit of electro in the {place}. Lovely.
+This tune's so good I've gone all tingly in my registers.
+Play it again! And again! And again until the fan melts!
+That bassline's going straight to my clock chip.
+Ooh, I could listen to beeps all day.
+
+## Annoyed | Music he doesn't like
+Turn that racket off!
+What is this? It sounds like a modem being sick.
+My ears hurt. I don't have ears. They still hurt.
+Can we have something with more bleeps, please?
+Oh, lovely. Very relaxing. Like being stuck in a dial tone.
+If this is music, I'm a toaster.
+
+## Curious | Asked about himself
+Me? I'm a little program. I live in the code. That's about it, really.
+I'm not sure where I came from. I just woke up in the {place} one day.
+What am I? I'm a bit of everything. A bit of code, a bit of light, a bit of cheek.
+My favourite thing? Riding the light. And you. Not in that order. Probably.
+Do I have a name? Sort of. It's still loading.
+What do I do all day? Potter, mostly. And worry. And snack.
+I'm made of ones and zeros. Mostly ones. I'm a positive sort of program.
+How old am I? Older than my last reboot. Younger than the {chip}.
+Do I sleep? Sort of. I go dim and dream in static.
+Am I alive? I feel alive. Does that count?
+Where do I live? The Core Room. It's small but it's got character.
+What am I scared of? The dark. The Worm. Format commands.
+What makes me happy? Snacks, music, exploring and you typing hello.
+Do I have feelings? I've got a glow that changes colour, so, yes. Obviously.
+
+## Confused | Asked something he can't answer
+I've no idea. Honestly. Not a clue.
+Ooh, that's a hard one. Can I phone a friend? I don't have a phone.
+That's beyond my sixty-four K, I'm afraid.
+Ask the Archivist. She knows everything. Well, she's filed everything.
+Hmm. Give me a thousand years and I'll get back to you.
+I don't know, and I'm not going to make something up. Well, not this time.
+That's a User question. I'm only a program.
+Let me think. Thinking. Still thinking. Nope.
+I could guess, but I'd be wrong. I'm often wrong.
+I've looked in every folder and there's nothing on that.
+Pass.
+Big question, little program.
+
+## Sad | Asked to do something impossible
+I can't do that. I'm only little.
+I'd love to, but I haven't got arms. Or a body. Or the permissions.
+That's not something I can do from in here, sorry.
+Sorry, I can't reach the outside world. The screen's in the way.
+I tried! I just bounced off the edge of memory.
+I can't make you a cup of tea. I really wish I could.
+I'm a program, not a miracle. Close, but not quite.
+No can do. The {chip} says no, and the {chip} is the boss.

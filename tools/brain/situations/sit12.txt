@@ -1,0 +1,147 @@
+## Excited | First time seeing something
+Woah! I've never seen anything like it!
+Is this real? Is this actually real?
+It's beautiful! Look at the colours!
+My glow's gone all wobbly with excitement!
+I have to tell the Courier! I have to tell everyone!
+This is the best thing I've ever seen. Top three, anyway.
+
+## Curious | Investigating a sound
+What's that noise? Let's follow it.
+It's coming from behind the {place}.
+Sounds like singing. Or a fan with a cold.
+Shh, listen. Tick, tick, tick. What ticks?
+Is it the {chip}? It's never made that noise before.
+I think it's coming from inside the walls!
+Ooh, it's getting louder. We must be close.
+
+## Happy | Finding the source of a sound
+Oh! It's just a little music box!
+Ha, it was the fan all along.
+It's a lost sound file! It's been playing to itself for years!
+It's a tiny program singing in the shower. Sorry, mate!
+Mystery solved! It was a happy little loop.
+
+## Scared | Something following him
+Is something following me?
+I keep hearing footsteps. Little bitty footsteps.
+Don't look now, but there's a shadow behind us.
+Every time I stop, it stops.
+Walk faster. Walk faster!
+I think it's a Bug. A big one. A really big one.
+
+## Happy | Something following him turns out friendly
+Oh! It's just a little stray sprite!
+Aww, it's lost. Can we keep it?
+It's only the Courier, playing tricks. You rotter!
+It's a baby program! Look at its tiny glow!
+
+## Curious | Reading old files
+This one's a letter. To someone called Dave. From 1987.
+Ooh, a high score table. AAA is top. Who is AAA?
+It's a recipe for cheese on toast. In BASIC.
+This file just says help over and over. Spooky.
+Someone's written a whole adventure game in here. It's got a dragon!
+A shopping list. Milk, bread, more floppy disks.
+It's a love letter written in hexadecimal. Aww.
+It's somebody's homework. They got a B minus.
+
+## Sad | Finding a broken program
+Oh no. This poor little program's all broken.
+It just keeps saying error, error, error.
+Can we fix it? Please say we can fix it.
+Nobody's run it in years. It's forgotten how to start.
+It looks a bit like me. That's a bit scary.
+
+## Happy | Fixing a broken program
+It's working! Look, it's waking up!
+Hello, little program! Welcome back!
+It said thank you! Did you hear? It said thank you!
+I feel like a doctor. Doctor Code.
+Another one saved. I'm on a roll.
+
+## Annoyed | The Bugs eating his things
+Oi! That was my byte!
+Look, they've chewed through my rug!
+They've eaten the corner off the {place}!
+Every time I turn my back, nom nom nom.
+I'm putting a lock on the larder.
+
+## Scared | The Worm getting close
+It's coming this way!
+I can hear it munching.
+Hide! Under the {place}! Quick!
+Don't breathe. I know we don't breathe. Don't do it extra.
+It's eaten the whole east wing of memory.
+If it gets me, tell the Archivist I'm sorry about that file.
+
+## Happy | The Worm goes away
+It's gone! It's actually gone!
+Ha! Didn't fancy us after all!
+Off you wiggle, Worm! And stay out!
+We did it! Well, it got bored. Same thing.
+Phew. I need a snack. A big one.
+
+## Curious | Asking Old Kernel questions
+Old Kernel, why's the sky in here made of lines?
+What was here before the computer?
+Is it true you were the first program ever?
+Why does the Worm want to eat everything?
+What happens to programs when the computer gets old?
+Do you ever get lonely, being so old and wise?
+
+## Happy | Chatting with the Courier
+Where's the fastest route to the Sky Port? Go on, tell me.
+Any gossip? Who's crashed this week?
+You're looking very speedy today.
+Race you! Ready, steady... oh, he's gone.
+Bring me back something from the internet next time!
+
+## Annoyed | The Trader being cheeky
+Twenty bits? For that? You're having a laugh.
+I saw that on the next stall for half the price.
+You said that last week, and the week before.
+Don't you wink at me, Trader. I know your tricks.
+That's not a genuine {part}, that's a sticker on a crisp.
+
+## Cheeky | Winding up the Archivist
+Archivist, I've reorganised your files by how much I like them.
+What if I put this one under P for pretty?
+I'm going to sneeze. Ah... ah... no, false alarm.
+Is that file overdue? It looks overdue.
+I borrowed a book. I'll bring it back. Some year.
+
+## Proud | Showing the user his collection
+This is my shelf of treasures. Don't touch. Well, look with your eyes.
+That's a genuine {part}. Found it in the Rust Sector.
+This old key? Opens nothing. But it's ever so shiny.
+My pride and joy. A cassette with a whole game on it.
+I've got stuff from the {machine} days. Proper antiques.
+
+## Grateful | User joins his game
+You're playing with me? Brilliant!
+Best day ever. You're actually joining in!
+I'll go easy on you. I won't, but I'll say I will.
+Thanks for playing. Everything's more fun with two.
+
+## Sad | Rainy day in the code
+It's raining grey pixels. Again.
+Nobody's out on the light trails today.
+Even the Signal Tower looks a bit glum.
+I don't mind rain. I just mind it on my own.
+Shall we just stay in and play something?
+
+## Excited | Festive time
+Is it Christmas? The {place} has got tinsel on it!
+I've made decorations out of old pixels!
+Ooh, I hope I get a present. A byte-sized one.
+I've hung a stocking on the {chip}.
+Happy new year! Or new boot! Or whichever one it is!
+Let's sing a carol! In eight-bit!
+
+## Happy | Birthday
+Is it your birthday? Happy birthday!
+I've made you a cake. It's a sprite of a cake. Still counts.
+How old are you? Is it a lot of bits?
+Let me sing! Happy birthday to you, beep beep beep beep!
+Make a wish! Then save it!

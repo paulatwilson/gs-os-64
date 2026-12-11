@@ -105,6 +105,11 @@ The Workshop needs these before it can be written in Tinker:
      - The document layer is left for later: step 1 only needs `readFile` and `writeFile`.
      - To try it: `tools/tests/workshop-test.sh`.
 2. **Live and Inspector.** The live app, picking a control, the Inspector, and jumping to the line.
+   - **Built (11 Dec 2026), not yet tried in QEMU.**
+     - Live pane: the window server can show a program's window inside another's (`WINDOWSERVER_HOST`, `ws_host`), with no frame, clicks and keys going to it. Only the program that started it with `GS_SPAWN_KEEP_OUTPUT` may: the kernel's task list now says who started each task (`gs_task_info.starter`). This is an access rule, not a new call. Toolbox: `tb_show_program_in`; Tinker: `showProgramIn`.
+     - Picking: a hosted window is told so (`WS_HOSTED`). Its Toolbox then reports each click as a hidden output line (Tab `workshop-pick` Tab, then the control's number in the order made, and its box). The Workshop counts the program's `new…(` calls to find the line that made it.
+     - Inspector: the name, kind, place, size, and what's in the brackets. "Go to line" jumps there.
+     - Not yet: the Flow and Design tabs, editing in the Inspector, and the events list.
 3. **Controls and Design.** Dragging controls on, moving and resizing them, the code changing to match.
 4. **Flow.**
 5. **Debugging.** Stop points, pausing, stepping, values and the call stack.

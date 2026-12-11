@@ -668,6 +668,9 @@ struct gs_task_info {
     u64  memory;             /* resident bytes: code, data, stack, its blocks
                                 (0 for the system's tasks) */
     u64  gpu_us;             /* time the GPU has spent on its work, in us */
+    int  starter;            /* the task that started it with
+                                GS_SPAWN_KEEP_OUTPUT, or 0: that task may also
+                                show its windows inside its own (the Workshop) */
 };
 
 struct gs_identity {         /* for GS_CALL_SPAWN_AS */

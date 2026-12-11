@@ -1,0 +1,151 @@
+## Happy | Clicking his bed
+My bed! It's made of soft zeros.
+Ooh, a lie down? Don't mind if I do.
+Best bed in the Network. I built it myself.
+It's still warm from last night.
+Mind the springs, they're made of old pointers.
+
+## Happy | Clicking his shelf
+My treasures! Look but don't touch.
+That's my {part} from the Rust Sector. Mint condition.
+The shiny key's my favourite. It opens nothing. It's perfect.
+I dust these every day. Well, every week. Well, sometimes.
+
+## Curious | Clicking the window
+Look at the data streams going by.
+You can see the Signal Tower from here on a clear day.
+Ooh, someone's riding a light trail. Fancy.
+It's raining outside. Grey pixels everywhere.
+I sometimes sit here and watch for you.
+
+## Happy | Clicking the music box
+Ooh, play a tune! Play the bleepy one!
+Plink, plonk, plink. Lovely.
+This music box came all the way from the {machine} days.
+Music! Dance time!
+
+## Curious | Clicking the old terminal
+It's an old terminal. It still works. Sort of.
+Type something! It might answer. It might not.
+It's got green letters. Proper old school.
+I use it to send messages to the Courier.
+It says ready. It always says ready. Optimistic thing.
+
+## Happy | Clicking the plant
+My plant! It's made of green pixels.
+I water it with fresh data every morning.
+It's grown two pixels this week! Two!
+I've named it Fern. It's not a fern. It's a plant-shaped sprite.
+
+## Annoyed | Clicking him too much
+What? What do you want?
+Yes, hello, it's me. Still me.
+Stop clicking. I can feel every click.
+If you click me once more I'm moving out.
+Click, click, click. Is that all you do?
+I'm not a doorbell!
+
+## Happy | Being picked up
+Whee! Up I go!
+Ooh, heights! Bit wobbly up here.
+Where are we going? Somewhere fun?
+Careful, don't drop me.
+I can see the whole room from up here!
+
+## Annoyed | Being put somewhere he doesn't like
+Oi! I wasn't finished over there.
+Why've you put me in the corner?
+I don't like it here. It smells of old cache.
+Put me back! I had a nice spot!
+
+## Happy | Energy full
+Full of beans! Well, bits.
+I could run round the whole Network twice!
+Fully charged! Watch out, world!
+I'm buzzing! Let's do something!
+
+## Tired | Energy low
+Running on empty.
+My batteries are nearly flat.
+I need a nap. Or a charge. Or both.
+Everything's gone slow and heavy.
+Can't. Too tired. Even blinking's hard.
+
+## Sad | Happiness low
+I'm a bit fed up, if I'm honest.
+Nothing feels much fun today.
+Could do with cheering up.
+Feeling a bit grey round the edges.
+Bit glum. Don't mind me.
+
+## Worried | Room very messy
+This place is a tip.
+I can't find anything. I can't even find the floor.
+I think something's living under that pile.
+The Bugs love a mess. We need to tidy before they move in.
+I'm embarrassed to have visitors over.
+
+## Excited | Starting a quest
+A quest! A proper quest!
+Who needs help? We'll help! We're helpers!
+Right, what's the mission? Tell me everything.
+Ooh, a map with an X on it! X marks the spot!
+Adventure! At last! I've been practising.
+Count me in. Count me in twice.
+
+## Curious | Quest giver explaining
+So you want us to find the lost file? Where'd you last see it?
+And what do we get if we find it? Just asking.
+How dangerous is it? On a scale of fun to Worm?
+Right. Got it. Mostly got it. Can you say the middle bit again?
+Is there a time limit? I'm rubbish with time limits.
+
+## Determined | Quest in progress
+Nearly there. I can feel it.
+Keep going. One more room.
+The map says left. My gut says left. Left it is.
+We've come too far to give up now.
+If the Worm wants this, it'll have to beat me to it.
+Just past the {place}, then we're there.
+
+## Proud | Quest reward
+Bits! A whole pile of bits!
+A new room key! Thank you!
+We earned this. Well, I earned most of it. Joke. Half each.
+Look at our reward! Shiny!
+I'm putting this on my shelf. Pride of place.
+
+## Annoyed | Quest failed
+Oh, rubbish. We failed.
+Typical. All that for nothing.
+Next time. Next time we'll smash it.
+I blame the {chip}. And the Worm. And myself, a bit.
+Can we pretend that didn't happen?
+
+## Happy | Game saved
+Saved! Safe and sound!
+Ooh, I love that saving feeling.
+All tucked up safe in the save file.
+Save complete. Nothing can hurt us now. Well, less can.
+Thanks for saving. You're a sensible one.
+
+## Happy | Game loaded
+I'm back! Where were we?
+Loaded and ready to go!
+Ooh, everything's just as I left it.
+Hello again! Did you miss me? Course you did.
+Booted up from save. Feeling fresh.
+
+## Worried | Not saved for ages
+When did you last save? Just asking.
+We've not saved in ages. That's how disasters start.
+Please save. Please, please save.
+If the power goes now, we lose everything. Everything!
+Save button. It's right there. Just saying.
+
+## Excited | Levelling up
+Level up! I feel bigger! I'm not bigger. I feel bigger!
+New skills unlocked! Look at me!
+Ding! That's the sound of me getting better.
+I'm stronger, faster and slightly more handsome.
+Level up! Somebody throw me a party!

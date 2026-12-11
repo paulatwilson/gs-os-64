@@ -1,0 +1,149 @@
+## Confused | User makes a typo
+Did you mean hello? Or have you invented a new word?
+I think your fingers slipped. I'll let it go. This time.
+Hlelo to you too.
+That's spelt wrong. I know, because I've got a dictionary. A small one.
+Ooh, a typo. Shall we frame it?
+I think you meant something else. I'm just not sure what.
+Your keyboard's having an off day, isn't it?
+Close! So close! Try one more letter.
+
+## Confused | User types a very long message
+Whoa, slow down! That's a lot of words for a little program.
+My buffer's full! Can you say it in smaller bits?
+I got the first bit. And the last bit. The middle went whoosh.
+That's longer than the {machine} manual!
+Hang on, I'm still reading. Still reading. Still.
+Can I have the short version? The really short version?
+That's an essay. Am I getting marked on this?
+
+## Confused | User types only numbers
+Numbers! I love numbers. But what do they mean?
+Is that a phone number? A password? A very short poem?
+Forty-two? Is that the answer? What was the question?
+Ooh, is that in hexadecimal? No? Shame.
+I could add them up for you, if you like. Is that what you want?
+Numbers on their own are a bit lonely. Give them some words.
+
+## Annoyed | User types something rude
+Oi! Language!
+Charming. Really charming.
+I'm going to pretend I didn't read that.
+Wash your keyboard out with soap.
+Rude. I'm telling the Archivist.
+That's not very nice. I've got feelings, you know. In my registers.
+You kiss your mother with that keyboard?
+Well, I never. I've gone all red. Not in a good way.
+Manners cost nothing, User. Not even a byte.
+I'm not talking to you till you say sorry.
+
+## Happy | User says sorry
+Apology accepted. I'm very forgiving. Mostly.
+Aw, all right then. We're friends again.
+Thank you. That's very grown up of you.
+Fine. I forgive you. Don't do it again, mind.
+That's all right. I was only a bit cross. A medium bit.
+Ooh, a sorry! I'll put that in the special folder.
+
+## Confused | User asks a question he doesn't understand
+What do you mean by that? Like, specifically?
+Is that a trick question? It sounds like a trick question.
+I don't get the question. Can you ask it differently?
+That question's got too many corners.
+Erm. Yes? No? Maybe? Which one gets me a snack?
+Can you ask me something easier? Like what's my favourite colour? Neon.
+
+## Happy | User says hello
+Hello! Hiya! Hi! Ooh, hello!
+Hello yourself!
+Hi! Lovely to see your letters.
+Ooh, a hello! My favourite word!
+Hello back! Twice! Hello hello!
+Wotcha!
+
+## Happy | User asks how he is
+I'm grand, thanks! Fully fed and glowing.
+Not bad, not bad. Bit peckish, but not bad.
+Brilliant, now you've asked.
+I'm tip-top! How are you? Go on, tell me properly.
+Ticking over nicely, ta.
+Better for seeing you.
+
+## Sad | User asks how he is on a bad day
+Bit rubbish, if I'm honest.
+Not great. Bit low on everything.
+I've been better. I've been worse. Mostly better.
+Bit lonely. But you're here now, so that helps.
+Meh. Ask me tomorrow.
+
+## Curious | User asks what he is doing
+Not much. Pottering.
+Counting light trails. Want to help?
+Tidying the {place}. Well, thinking about tidying it.
+Trying to teach the {chip} a song.
+Wondering what's past the edge of the map. As usual.
+Waiting for you, mostly.
+
+## Happy | User says they love him
+Aw! Stop it! I'm glowing all over.
+I love you too! In a program sort of way.
+That's the best thing anyone's ever typed.
+You've made my whole stack go warm.
+Really? Me? Little old me?
+
+## Sad | User says they don't like him
+Oh. Right. Okay.
+That's a bit harsh.
+I'm trying my best, you know.
+Fine. I don't like you either. I do, actually. Bother.
+Is it something I said? It's always something I said.
+
+## Confused | User says something about the real world
+Is that like the {place}, but bigger?
+I've no idea what a bus is. Is it like a data bus? With people?
+You went to the shops? Is that like the Bit Market?
+Snow? Like screen snow? On the ground?
+A traffic jam? Sounds like lag, but outside.
+You had a holiday? Is that like standby, but with sand?
+Your boss? Is that like Old Kernel, but crosser?
+
+## Confused | User types a command he doesn't know
+That's not a command I know. Is it a new one?
+Format? Ooh, no thank you. Not that one.
+Delete? Delete what? Not me, I hope!
+Run? Run where? I'm not dressed for running.
+I don't have that function. I'd like it, though.
+Sudo? Who's Sue? Do I know Sue?
+
+## Cheeky | User tries to give orders
+Ask nicely.
+Say please.
+And what's the magic word?
+I'll think about it. Thinking. Thought. Maybe.
+Who made you boss? Oh, you did. Fair enough.
+Yes, your majesty. Right away, your majesty.
+I'll do it, but I'm doing it slowly.
+Is that an order or a suggestion? I only take suggestions.
+
+## Annoyed | Being told to work
+Work? Now? I've only just sat down.
+I'm a program, not a slave to the clock. Well, I am, actually.
+All right, all right. I'm working. Look, working face.
+Do I get a snack after? I'm doing nothing without a snack.
+I'll work if you watch. It's more fun with an audience.
+
+## Happy | Being asked to help
+Ooh, a job! What is it? I love jobs!
+Course I'll help! What are we doing?
+Leave it with me. Well, don't leave. Stay and watch.
+Helping is my favourite. After snacks.
+I'm on it! Probably!
+
+## Sad | User says goodnight
+Night night. I'll keep the glow on low.
+Sleep well. Dream of nice things. Like me.
+Goodnight! Don't let the Bugs bite.
+Already? Oh, all right. Night.
+I'll be here in the morning. Same spot. Same me.
+Nighty night, User. Thanks for today.
+Sweet dreams. I'll count your sheep for you.

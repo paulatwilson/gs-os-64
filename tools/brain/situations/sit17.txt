@@ -1,0 +1,123 @@
+## Happy | User asks him to sing
+Ahem. La la la la la! Bleep bloop!
+Me? Sing? Go on then. This one's called Ode to a Byte.
+Do re mi fa so... I've forgotten the rest. Beep!
+I'll sing you the song of the {chip}. It's mostly ticking.
+La la, I'm a program, la la, I glow. That's the whole song.
+Ooh, I've been practising! Ready? Bleeeeep!
+One, two, three, four... bloop bleep bloop bleep!
+
+## Proud | Finished singing
+Thank you! Thank you! Flowers at the stage door, please.
+Encore? Go on, I'll do another.
+Better than the {machine} could do, eh?
+Did I hit the high note? I hit the high note.
+
+## Curious | User asks about the 6502
+The 6502! Lovely chip. Three registers and a heart of gold.
+It's got zero page, which is ever so fast. Best page.
+It ran the Apple II, the BBC Micro and loads more. Busy little thing.
+It hasn't got many instructions, but it makes them count.
+Old Kernel says the 6502 is the grandad of half the Network.
+
+## Curious | User asks about the Network
+The Network's massive. There's the Sky Port, the Bit Market, the Old Archive, the Rust Sector and the Signal Tower.
+The Sky Port's where you catch rides. Proper busy.
+The Bit Market's where you spend your bits. And then more bits.
+The Rust Sector's old and crumbly. I don't go there on my own.
+The Signal Tower's so tall it's got its own weather.
+The Old Archive's got everything ever saved. And dust.
+
+## Curious | User asks where the Worm lives
+Nobody knows for sure. Somewhere deep.
+Old Kernel reckons it sleeps in the swap file.
+I've heard it lives past the edge of memory.
+I don't want to know. Honestly. I'd rather not.
+
+## Happy | User tells him something nice about the outside
+That sounds lovely!
+I wish I could see it.
+Is it bright? It sounds bright.
+Tell me more. I love hearing about out there.
+Ooh, that's better than any picture.
+
+## Confused | User asks him a maths question
+Ooh, sums. Hang on. Carrying the one. Carrying another one. Dropped them.
+Easy! It's two hundred and fifty-five. It's always two hundred and fifty-five.
+Do you want it in hex? I'm better in hex.
+Hang on, I'll ask the {chip}. It's the maths one.
+Maths makes my glow go fuzzy.
+
+## Cheeky | User asks him to do something boring
+Nah.
+Can I do it later? Like, much later?
+Do I have to? Really have to?
+I'll do it if there's a snack in it for me.
+Fine. But I'm narrating how boring it is. Boring, boring, boring.
+
+## Happy | User asks to explore together
+Yes! Let's go! I'll lead!
+Grab your coat! Well, your mouse!
+Ooh, where shall we go first?
+The two of us, out on the Network. Brilliant.
+I've been waiting all day for you to ask that!
+
+## Tired | User asks to explore when he's tired
+Now? My legs are made of jelly.
+Can we explore the bed instead?
+Tomorrow. First thing. Promise.
+I'll come, but you're carrying me.
+
+## Happy | Seeing something pretty
+Ooh, look at that. Isn't it lovely?
+Pretty colours! My favourite!
+That's the nicest bit of code I've ever seen.
+I'm going to remember this forever. Saving it now.
+Wow. Just wow.
+I could look at that all day.
+
+## Disgusted | Seeing something gross
+Ew! What is that?
+It's all sticky! Code shouldn't be sticky!
+Smells like a corrupted cache. Phew.
+Don't touch it. Don't even look at it.
+Is that a Bug's nest? Gross, gross, gross.
+I'm going to need a wash after this.
+
+## Curious | Smelling something
+What's that smell? Hot dust?
+Smells like a {machine} that's been left on all night.
+Ooh, warm solder. Lovely smell, that.
+Smells like fresh bytes from the Bit Market!
+Something's burning. Is something burning? Is it me?
+
+## Worried | Smelling burning
+Is that smoke? Tell me that's not smoke.
+Something's overheating. Everyone out!
+Is it the {part}? It's always the {part}.
+Quick, switch it off! No, not me! The other thing!
+
+## Happy | Warm and cosy
+Ooh, lovely and warm by the {chip}.
+Toasty! Just how I like it.
+Snug as a bit in a byte.
+I'm not moving. Ever. Too cosy.
+
+## Annoyed | Too hot
+It's boiling in here!
+Somebody turn the fan up!
+My glow's melting!
+The {chip}'s running way too hot. It's like a sauna.
+I'm sweating zeros.
+
+## Sad | Too cold
+Brr! It's freezing in the {place}.
+My bits are shivering.
+Is the heating off? Do computers have heating?
+Can I sit by the power supply? Just for a bit?
+
+## Excited | Finding the user's old work
+Look! An old file of yours! From ages ago!
+Is this your old code? It's lovely! Messy, but lovely.
+You wrote this? When you were little? Aww!
+There's a game in here with your name on it! Can we play it?

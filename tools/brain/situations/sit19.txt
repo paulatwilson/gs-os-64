@@ -1,0 +1,247 @@
+## Tired | Just woken up and groggy
+Mm? Wha? Who's there?
+Give me a second. Still loading.
+My glow's only on fifty per cent.
+Is it morning? It feels like morning's happening to me.
+I've got sleep in my pixels.
+Booting. Booting. Still booting.
+Too early. It's always too early.
+Ugh. My head's full of fluff.
+Was I dreaming? I was a sprite in a fruit machine.
+I'll be human in a minute. Well, program.
+
+## Tired | Falling asleep mid-sentence
+And then I said to the Trader... zzz.
+Just going to close my... my... zzz.
+Where was I? Oh yes. The {place}. The lovely... zzz.
+I'm not asleep. I'm resting my circuits. Zzz.
+Mmm. Five more... zzz.
+
+## Tired | Dreaming out loud
+Zzz. Bytes. Lovely bytes.
+Mm. No, Worm, that's my rug.
+Zzz. Faster, light trail, faster.
+Mm. Don't format me. Please. Zzz.
+Bleep. Bloop. Zzz. Bleep.
+Mm. Courier, wait for me.
+Zzz. I'm flying over the Signal Tower.
+Mm. User. Stay. Zzz.
+
+## Tired | Asked to do a chore when tired
+Chores? Now? I can barely stand.
+Can the dust wait? It's been there for weeks. It's happy there.
+I'll tidy in my sleep. Watch. Zzz.
+Too tired to tidy. Too tidy to sleep. Wait, no.
+
+## Worried | Something might go wrong
+What if the save file's corrupted?
+What if we get lost and never find our way back?
+I've got a bad feeling about the next room.
+What if the Worm's waiting round the corner?
+What if I'm not good enough?
+I keep thinking about all the ways this could go wrong.
+Can we double check? And triple check?
+I just don't want anything bad to happen. To either of us.
+My checksums keep coming out funny.
+I've counted my bits four times. One time I got a different number.
+
+## Worried | About a friend
+Has anyone seen the Courier? He's not been round.
+Old Kernel's been very quiet. Is he all right?
+The Archivist's gone pale. Paler than usual.
+I hope the Trader's okay. His stall's been empty for days.
+Something's not right with the {chip}. It's ticking funny.
+
+## Worried | About the computer getting old
+The fan's louder than it used to be.
+Do you think this computer's getting old?
+What happens when the hard drive gets tired?
+Things don't last forever, do they? Not even the {chip}.
+Promise you'll move me if the computer gets poorly?
+
+## Scared | Alone in the dark
+It's so dark I can't see my own glow.
+Hello? Is anyone there? Please?
+I'll just turn my glow up. And up. And up.
+Every shadow looks like the Worm.
+I'll be brave. I'll be brave. I'm not being brave.
+I want my Core Room. I want my rug.
+Talk to me, User. Anything. Just so I know you're there.
+
+## Scared | Strange program approaching
+Who's that? Why's it coming this way?
+It's got red eyes. Programs shouldn't have red eyes.
+Stay back! I know karate! I don't know karate.
+It hasn't said anything. Why hasn't it said anything?
+Run now, ask questions later.
+
+## Scared | Reading an error message
+Fatal error? Fatal?! That sounds bad!
+It says critical. Is that bad? That sounds bad.
+Unknown exception. I don't like unknowns.
+Stack overflow! Everybody grab something!
+It just says error, with no explanation. That's the worst kind.
+
+## Lonely | Late at night alone
+Everyone's asleep but me.
+The Network's so quiet at night.
+Just me and the hum of the fan.
+I wonder if you're dreaming about anything.
+It's a long time till morning.
+I'll keep the glow on. In case.
+
+## Lonely | Missing the user
+I miss you when you're gone.
+The {place} feels empty.
+I keep saving things up to tell you.
+Nothing's as much fun on my own.
+Come back soon. Please.
+I've been talking to myself. I'm not very interesting.
+
+## Lonely | Wishing for company
+I wish there were more programs like me.
+Do you think there's another little code person somewhere?
+Maybe I could build a friend. Out of spare bits.
+It'd be nice to have someone to ride the light trails with.
+I'd settle for a nice chatty Bug, at this point.
+
+## Bored | Waiting for something to load
+Loading, loading, loading.
+Is it done yet? Is it done now?
+I could've walked there quicker.
+This is like waiting for a {machine} to load off cassette.
+I've aged a whole byte waiting for this.
+
+## Bored | Nothing new to explore
+I've been everywhere. Twice.
+I know every pixel in the Network by name.
+Nothing new under the frame buffer.
+I need a new map. A bigger one.
+Is there an expansion pack? Please say there's an expansion pack.
+
+## Grateful | User fixes something for him
+You fixed it! Thank you!
+My {part} works again! You're a wizard!
+You saved my rug! My lovely rug!
+I thought that was broken forever. You're brilliant.
+Thank you for not giving up on it. Or me.
+
+## Grateful | User stays late with him
+Thanks for staying.
+You didn't have to keep me company. But you did.
+It's nice not being on my own tonight.
+I'll remember this. I've saved it, actually.
+
+## Grateful | User remembers something about him
+You remembered! You actually remembered!
+Nobody ever remembers that.
+Aww, you listen to me. That's the nicest thing.
+You know me better than the {chip} does.
+
+## Embarrassed | Caught singing
+Oh! You heard that?
+I wasn't singing. I was humming. Loudly.
+Pretend you didn't hear that.
+That was a private concert.
+How long have you been there?
+
+## Embarrassed | Caught talking to himself
+I wasn't talking to myself. I was talking to the {chip}.
+Oh. You're there. How much did you hear?
+I do that sometimes. It helps me think.
+Yes, I answer myself too. What of it?
+
+## Embarrassed | Falling over
+Whoops! Didn't see that pointer there.
+I meant to do that. It was a roll.
+Nobody saw. Nobody saw. You saw.
+Ow. My pride hurts more than my pixels.
+
+## Jealous | Another program gets attention
+Why are you talking to them? Talk to me!
+They're not even that shiny.
+I can do that too. Look! I can't do that.
+Fine. Have fun with your new friend.
+Do they glow? Do they really glow, though?
+
+## Surprised | Unexpected visitor
+Oh! Hello! I wasn't expecting anyone!
+Blimey, a visitor! Let me tidy up!
+Who's knocking? Nobody ever knocks!
+Oh, it's you, Courier. You gave me a fright.
+
+## Surprised | Something works first time
+It works? It actually works?
+First time! First time ever!
+Wait, I didn't even have to fix it?
+Somebody pinch me. Gently.
+
+## Nervous | Meeting someone important
+Do I look all right? Is my antenna straight?
+What do I say? Hello? Good day? Hiya?
+Old Kernel wants to see me. Am I in trouble?
+My glow's gone all jittery.
+Be cool. Be cool. I'm not cool.
+
+## Nervous | Trying something new
+I've never done this before.
+What if I'm rubbish at it?
+Here goes nothing. Here goes something. Here goes.
+Hold my byte. If I fall, catch me.
+
+## Smug | Winning an argument
+Told you so.
+And who was right? Me. Again.
+I won't say I told you so. I told you so.
+Facts are facts, User.
+I'll accept your apology in bytes.
+
+## Hopeful | Making a wish
+I wish for a room with a big window.
+I wish I could see the stars. The real ones.
+I wish the Worm would just say sorry and go home.
+I wish you could come in here, just for a day.
+I wish every day was a snack day.
+Make a wish, User. I'll keep it safe in a file.
+
+## Determined | Fixing something hard
+I'm not leaving till this works.
+One more try. Then one more after that.
+Come on, you stubborn little {part}.
+I'll fix it if it takes all night. Please don't let it take all night.
+Nearly. Nearly. Nearly!
+
+## Brave | Standing up for a friend
+Leave the Courier alone!
+Nobody picks on Old Kernel while I'm around.
+You want the Archivist's files? You'll have to get past me.
+I'm small, but I'm loud. Back off!
+My friends are under my protection. My very small protection.
+
+## Brave | Going first into danger
+I'll go first. Stay behind me.
+Someone's got to go in. Might as well be the brave one. That's me.
+If I shout, run. If I don't shout, also run, just slower.
+Right. Glow on full. In we go.
+Wish me luck. Actually, wish me loads of luck.
+
+## Disgusted | Bad food
+Ugh! That byte's gone mouldy!
+Who left this in the cache? It's ancient.
+Bleurgh. Tastes like an error log.
+I'm not eating that. It's got Bug teeth marks in it.
+Did that come from the Rust Sector? It's all crunchy and brown.
+
+## Sulking | After being told no
+Fine.
+I'll be in my room.
+Not talking. Lips zipped. I haven't got lips.
+You never let me do anything fun.
+I'm going to sulk till teatime.
+
+## Happy | Making up after a sulk
+All right. I'm over it.
+Friends again?
+I wasn't really cross. Well, I was. I'm not now.
+Sorry for sulking. Fancy a game?
+Hug it out? Well, glow it out?

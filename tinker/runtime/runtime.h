@@ -164,6 +164,7 @@ enum tk_stop_why {
     TK_STOP_TOO_MANY_3D,        /* more windows drawn in 3D than Foundry has depth pictures for (8) */
     TK_STOP_NOT_A_VOICE,        /* a Voice with a number out of range */
     TK_STOP_NOT_A_SONG,         /* a Song whose tempo, times, notes or parts MIDI can't hold */
+    TK_STOP_TWO_SEARCHES,       /* a second search box over one list */
 };
 
 /* A window's canvas (Ink.tnkl's Canvas): Ink's canvas while the window

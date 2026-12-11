@@ -1,9 +1,12 @@
-// Tinker Workshop, step 1: Code and Run (docs/workshop-spec.md).
+// Tinker Workshop, steps 1 and 2: Code and Run, Live and Inspector
+// (docs/workshop-spec.md).
 //
 // One window: the toolbar (Run, Stop, and where you are), the project's
 // files in tabs, the code with Tinker colouring and line numbers, and the
 // console under it, with build messages, print output and problems.
-// Clicking a problem jumps to its line.
+// Clicking a problem jumps to its line. On the right, the app running
+// live, inside the Workshop (showProgramIn), and the Inspector under it:
+// clicking a control in the app picks it and jumps to the line that made it.
 //
 // A project is a Tinker program (TNKR) and the Tinkle files (TNKL) it
 // imports from its own folder. There's no hidden form file: the code is
@@ -15,7 +18,7 @@ import {
     newWindowAt, newButtonAt, newLabelAt, newTabsAt, newTextAreaAt, newListAt,
     setRows, setText, getText, getChoice, setChoice, setEnabled, moveAt,
     setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, goToLine,
-    setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer,
+    setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn,
     newMenu, addItem, addSeparator, setMenuBar, run
 } from "Toolbox";
 import { startProgram, readOutput, hasEnded, endCode, stopProgram } from "Programs";
@@ -29,6 +32,16 @@ type Source = {
     text: string;
     library: bool;
     changed: bool;
+};
+
+// A control the program makes, as read from its code: the line that
+// makes it (from 1), its name (the `let` it's kept in, or ""), its kind
+// (newButtonAt gives "Button") and what's between the brackets.
+type Made = {
+    line: int;
+    name: string;
+    kind: string;
+    args: string;
 };
 
 // A line in the console, and for a problem, the file and line it's on
@@ -115,26 +128,112 @@ if (words.length == 0) {
     }
 }
 
+// ---- Reading the code: which line made each control ----
+
+let capitals = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+// The program's control-making calls, in order: each `newXxx(` but
+// newWindow and newMenu. The Toolbox numbers controls in the order they're
+// made, so the nth here is control n, for a program that makes its
+// controls in plain lines (docs/workshop-spec.md, "Code and design stay
+// one thing").
+function controlsMade(text: string): Made[] {
+    let found: Made[] = [];
+    let all = text.split("\n");
+    for (let i = 0; i < all.length; i++) {
+        let line = all[i];
+        if (line.trimStart().startsWith("//")) {
+            continue;
+        }
+        let rest = line;
+        let at = rest.indexOf("new");
+        while (at >= 0) {
+            let after = rest.slice(at + 3, rest.length);
+            let open = after.indexOf("(");
+            let word = open > 0 ? after.slice(0, open) : "";
+            if (word != "" && capitals.indexOf(word.slice(0, 1)) >= 0 && word.indexOf(" ") < 0 &&
+                !word.startsWith("Window") && !word.startsWith("Menu")) {
+                let kind = word.endsWith("At") ? word.slice(0, word.length - 2) : word;
+                let args = after.slice(open + 1, after.length).trim();
+                if (args.endsWith(";")) {
+                    args = args.slice(0, args.length - 1);
+                }
+                if (args.endsWith(")")) {
+                    args = args.slice(0, args.length - 1);
+                }
+                found = [...found, { line: i + 1, name: letName(line), kind: kind, args: args }];
+            }
+            rest = after;
+            at = rest.indexOf("new");
+        }
+    }
+    return found;
+}
+
+// `let total = ...` gives "total".
+function letName(line: string): string {
+    let t = line.trimStart();
+    if (!t.startsWith("let ")) {
+        return "";
+    }
+    let rest = t.slice(4, t.length);
+    let end = rest.indexOf("=");
+    if (end < 0) {
+        return "";
+    }
+    let name = rest.slice(0, end).trim();
+    let colon = name.indexOf(":");
+    return colon >= 0 ? name.slice(0, colon).trim() : name;
+}
+
 // ---- The window ----
 
-let width = 860;
-let height = 580;
+let width = 1100;
+let height = 660;
+let liveWidth = 380;           // the Live pane and the Inspector, on the right
+let inspectorHeight = 190;
 let win = newWindowAt("Tinker Workshop", width, height);
-setSizeLimitsAt(win, 560, 360, 0, 0);
+setSizeLimitsAt(win, 820, 480, 0, 0);
 
 let runButton = newButtonAt(win, 10, 8, 84, 28, "▶ Run");
 let stopButton = newButtonAt(win, 100, 8, 84, 28, "■ Stop");
 let status = newLabelAt(win, 200, 8, width - 210, 28, "");
 
-let tabs = newTabsAt(win, 10, 44, width - 20, 28, opened == "" ? tabNames() : ["No file"]);
-let code = newTextAreaAt(win, 10, 76, width - 20, height - 76 - 176);
+function codeWidth(): int {
+    return width - liveWidth - 30;
+}
+
+let tabs = newTabsAt(win, 10, 44, codeWidth(), 28, opened == "" ? tabNames() : ["No file"]);
+let code = newTextAreaAt(win, 10, 76, codeWidth(), height - 76 - 176);
 setLineNumbers(code, true);
 setTabSpaces(code, true);
 setAutoIndent(code, true);
 setCodeColours(code, true);
 
-let consoleTitle = newLabelAt(win, 10, height - 168, width - 20, 20, "Console");
-let output = newListAt(win, 10, height - 146, width - 20, 136, [], []);
+let consoleTitle = newLabelAt(win, 10, height - 168, codeWidth(), 20, "Console");
+let output = newListAt(win, 10, height - 146, codeWidth(), 136, [], []);
+
+// The Live pane: the app's window is shown here once it's running.
+function liveX(): int {
+    return width - liveWidth - 10;
+}
+function liveHeight(): int {
+    return height - 76 - inspectorHeight - 10;
+}
+let liveTitle = newLabelAt(win, liveX(), 44, liveWidth, 28, "Live");
+let liveNote = newLabelAt(win, liveX() + 10, 76 + 10, liveWidth - 20, 24, "Run the program to see it here.");
+
+// The Inspector, under it: the picked control.
+function inspectorY(): int {
+    return height - inspectorHeight;
+}
+let inspectorTitle = newLabelAt(win, liveX(), inspectorY(), liveWidth - 110, 24, "Inspector");
+let lineButton = newButtonAt(win, width - 110, inspectorY(), 100, 24, "Go to line");
+let pickedName = newLabelAt(win, liveX(), inspectorY() + 30, liveWidth, 22, "Click a control in the app.");
+let pickedPlace = newLabelAt(win, liveX(), inspectorY() + 56, liveWidth, 22, "");
+let pickedSize = newLabelAt(win, liveX(), inspectorY() + 82, liveWidth, 22, "");
+let pickedArgs = newLabelAt(win, liveX(), inspectorY() + 108, liveWidth, 44, "");
+setEnabled(lineButton, false);
 
 let fileMenu = newMenu("File");
 let saveItem = addItem(fileMenu, "Save All", "s");
@@ -149,10 +248,26 @@ function layOut(w: int, h: int): error {
     width = w;
     height = h;
     moveAt(status, 200, 8, w - 210, 28);
-    moveAt(tabs, 10, 44, w - 20, 28);
-    moveAt(code, 10, 76, w - 20, h - 76 - 176);
-    moveAt(consoleTitle, 10, h - 168, w - 20, 20);
-    moveAt(output, 10, h - 146, w - 20, 136);
+    moveAt(tabs, 10, 44, codeWidth(), 28);
+    moveAt(code, 10, 76, codeWidth(), h - 76 - 176);
+    moveAt(consoleTitle, 10, h - 168, codeWidth(), 20);
+    moveAt(output, 10, h - 146, codeWidth(), 136);
+    moveAt(liveTitle, liveX(), 44, liveWidth, 28);
+    moveAt(liveNote, liveX() + 10, 76 + 10, liveWidth - 20, 24);
+    moveAt(inspectorTitle, liveX(), inspectorY(), liveWidth - 110, 24);
+    moveAt(lineButton, w - 110, inspectorY(), 100, 24);
+    moveAt(pickedName, liveX(), inspectorY() + 30, liveWidth, 22);
+    moveAt(pickedPlace, liveX(), inspectorY() + 56, liveWidth, 22);
+    moveAt(pickedSize, liveX(), inspectorY() + 82, liveWidth, 22);
+    moveAt(pickedArgs, liveX(), inspectorY() + 108, liveWidth, 44);
+    showLive();
+}
+
+// The running app's window, in the Live pane.
+function showLive() {
+    if (running != 0) {
+        showProgramIn(win, running, liveX(), 76, liveWidth, liveHeight());
+    }
 }
 
 // ---- Showing where we are ----
@@ -225,6 +340,10 @@ function saveAll(): error {
 // A line the build or the app printed. tinker -list gives each problem as
 // problem<Tab>file<Tab>line<Tab>column<Tab>what's wrong.
 function took(line: string) {
+    if (running != 0 && line.startsWith("\tworkshop-pick\t")) {
+        picked(line.split("\t"));
+        return;
+    }
     if (building != 0 && line.startsWith("problem\t")) {
         let parts = line.split("\t");
         if (parts.length >= 5) {
@@ -237,6 +356,48 @@ function took(line: string) {
         }
     }
     say(building != 0 ? line : `› ${line}`);
+}
+
+// ---- Picking ----
+
+let pickedLine = 0;            // the line that made the picked control, 0 for none
+
+// "\tworkshop-pick\t" then the control's number (0: none), x, y, width
+// and height in points: the app's Toolbox sends it on each click.
+function picked(parts: string[]) {
+    if (parts.length < 7) {
+        return;
+    }
+    let number, bad = int(parts[2]);
+    if (bad != none || number <= 0) {
+        return;
+    }
+    let made = controlsMade(files[0].text);
+    setText(pickedPlace, `Left, top: ${parts[3]}, ${parts[4]}`);
+    setText(pickedSize, `Size: ${parts[5]} by ${parts[6]}`);
+    if (number > made.length) {
+        pickedLine = 0;
+        setText(pickedName, `Control ${number}`);
+        setText(pickedArgs, "Made where the Workshop can't read it (in a loop or a function).");
+        setEnabled(lineButton, false);
+        return;
+    }
+    let m = made[number - 1];
+    pickedLine = m.line;
+    setText(pickedName, m.name == "" ? m.kind : `${m.name} · ${m.kind}`);
+    setText(pickedArgs, m.args);
+    setText(inspectorTitle, `Inspector · line ${m.line}`);
+    setEnabled(lineButton, true);
+    toLine(m.line);
+}
+
+// The program's own file, at a line.
+function toLine(line: int) {
+    if (current != 0) {
+        keepCurrent();
+        showFile(0);
+    }
+    goToLine(code, line);
 }
 
 // What came since the last look, split into whole lines.
@@ -285,6 +446,7 @@ function stopRun() {
         }
         building = 0;
         running = 0;
+        setText(liveNote, "Run the program to see it here.");
         flush();
         showConsole();
         showStatus();
@@ -308,6 +470,8 @@ function built() {
     } else {
         running = task;
         say(`✓ Running ${files[0].name}`);
+        setText(liveNote, "");
+        showLive();
     }
 }
 
@@ -327,6 +491,7 @@ function look(): error {
             let ended = endCode(running);
             say(ended == 0 ? `${files[0].name} ended.` : `${files[0].name} ended (code ${ended}).`);
             running = 0;
+            setText(liveNote, "Run the program to see it here.");
             showStatus();
         }
     }
@@ -389,6 +554,11 @@ onClick(stopItem, () => {
     stopRun();
 });
 onClick(saveItem, saveAll);
+onClick(lineButton, () => {
+    if (pickedLine > 0) {
+        toLine(pickedLine);
+    }
+});
 onChoose(output, jump);
 onClick(output, () => { return jump(getChoice(output)); });
 onResize(win, layOut);

@@ -102,7 +102,7 @@ function arpBar(bar: int): Note[] {
 function padBar(bar: int): Note[] {
     let chord = chordOf(bar);
     return chord.map((p) => {
-        return note(bar * 4, p + 12, 3.9, 0.42);
+        return note(bar * 4, p + 12, 3.9, 0.36);
     });
 }
 
@@ -196,10 +196,10 @@ export function theme(): Song {
             pad = [...pad, ...padBar(bar)];
         }
         if (bar >= introBars) {
-            lead = [...lead, ...leadBar(bar, 0.85, 0)];
+            lead = [...lead, ...leadBar(bar, 0.55, 0)];      // under his singing
         }
         if (bar >= introBars + 8) {
-            bells = [...bells, ...leadBar(bar, 0.35, 12)];
+            bells = [...bells, ...leadBar(bar, 0.3, 12)];
         }
     }
     return {

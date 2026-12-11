@@ -506,6 +506,31 @@ run();
 - **A value past an int's range goes to its nearest end** before the Toolbox keeps it in range (`small` in `toolbox.c`), so `setPercent(bar, 5000000000)` is 100, never a wrapped number.
 - Tested: `make test-tinker`, with `tinker/tests/run/panels.tnkr` (on the grid) and `points.tnkr` (now with tabs, a bar, a list and a text area placed in points, the list and text area following the window's size). In QEMU, in text: Right moved the tabs (`Tab 1, bar 50%`, the bar half full); Down picked a row (`Row 1 picked (20002 seen before)`: only the last of 300,000 handlers kept); Return opened it (`Opened row 1`); typing in the text area gave `Notes: 27 characters`; `Song|One.mid` showed as `Song¦One.mid`. Its leak loop (300,000 rounds of a new list row and a new 10 KB text, read back, and a new handler) took about 55 seconds; with each row's cells kept on purpose it stopped with `Panels.tnkr, line 43: stopped: out of memory`. On the desktop, `open Points.tnkr`: tab Two (`Page: 1`, the bar full), a row clicked (`File: 1`), typing in the text area, and resizing to 564 by 552 with the text area following. Pictures: `Claude outputs/Tinker Panels in text.png`, `Tinker Points panels on the desktop.png`, `Tinker Points panels resized.png`.
 
+**Step 6, combo boxes and search boxes (11 Dec 2026). Built, not yet tried in QEMU.** The Toolbox's two newest controls (toolbox-spec, "Combo box" and "Search box over a list", tested by Paul 11 Dec 2026), on the grid and in points. Paul's rule: consistent with what's there; the choices below are *Claude's, for Paul to check*, but for the `At` calls.
+
+```
+import { newWindow, newCombo, newList, setRows, newSearch, newLabel, setText, getText, onChoose, onEdit, run } from "Toolbox";
+
+let win = newWindow("Combos", 16, 50);
+let look = newCombo(win, 1, 2, 24, ["Keycap", "Keys", "Phosphor"]);     // window, row, column, columns, names
+let people = newList(win, 5, 2, 8, 46, ["Name", "Town"], [20]);
+setRows(people, [["Sam", "Ryde"], ["Bob", "Cowes"], ["Ann", "Ryde"]]);
+let find = newSearch(win, 3, 2, 30, people);                            // ..., the list it narrows
+let said = newLabel(win, 14, 2, 46, "");
+onChoose(look, (place) => { setText(said, `Look ${place}: ${getText(look)}`); });
+onEdit(find, (text) => { setText(said, `Finding: ${text}`); });
+onChoose(people, (row) => { setText(said, `Row ${row}`); });          // "ryde", then Ann: row 2, not 1
+run();
+```
+
+- **Calls that match the Toolbox's:** `newCombo` and `setNames` (`tb_new_combo`, `tb_combo_names`), `newSearch` (`tb_new_search`), and `newComboAt` and `newSearchAt`. Two new types made in C: `Combo` and `Search`.
+- **The `At` calls needed two new Toolbox calls,** `tb_new_combo_at` and `tb_new_search_at` (Paul's choice, 11 Dec 2026; toolbox-spec, "Combo and search boxes in points").
+- **Names are a `string[]`,** a `|` showing as `¦`, as a drop-down's are.
+- **A combo box is also a field:** `getText`, `setText`, `onEdit`, `isEnabled`, `setEnabled` and `moveAt` take it. It has two handlers, as a list has: `onChoose` for a name picked, handed the name's place in its names (from 0; the Toolbox keeps no choice for a combo box, so it's the event's `item`, `hand_item`), and `onEdit` for its words, after each change typed. Picking a name puts it in the field without calling `onEdit`. `setNames` leaves its words alone. `getChoice` doesn't take one: what's in it is its words.
+- **A search box is a field too** (`getText`, `setText`, `onEdit`...). The list keeps its own `onChoose` and `onClick`, unchanged, and while it's narrowed every row keeps its number: `getChoice`, `setChoice`, `setRows` and both handlers count every row, shown or not, as the Toolbox's calls do. `setText` on the box narrows the list, as typing does.
+- **One search box to a list:** a second stops the program, `stopped: a list has one search box at most` (`TK_STOP_TWO_SEARCHES`), rather than as out of memory. `toolbox.c` marks a list with a box among its handlers (`SEARCHED`, never called).
+- Tested: `tools/tests/combos-test.sh` puts `tinker/tests/run/combos.tnkr` on the disk as Combos (built, not run, by `make test-tinker`: it waits for the person). Its leak loop gives the combo box 300,000 new names (one a new 10 KB string) and a new `onChoose` seeing them, and the search box new words, read back; `combos-test.sh leak` keeps `setNames`' joined names on purpose and must stop with `out of memory`. Not yet run: Paul builds and runs it.
+
 ## Milestone 3: drawing and sound
 
 Ink first, then Foundry (it builds on Ink's pictures), then Music Shop (Paul's choice 1, 9 Dec 2026). Paul's rule while he's away: decide by the language's rules, and stop and ask where they don't answer; so every choice below is *Claude's, for Paul to check*, and what the rules don't answer is under "Still to ask Paul".

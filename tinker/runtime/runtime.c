@@ -89,6 +89,7 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
                                "0 and at most 1, at least 1/960 of a beat long and over by the end; 15 parts at "
                                "most that aren't drums, each instrument 0 to 127 or drums; a sung line has a note "
                                "or more, each pitch 1 to 127",
+        [TK_STOP_TWO_SEARCHES] = "a list has one search box at most",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";

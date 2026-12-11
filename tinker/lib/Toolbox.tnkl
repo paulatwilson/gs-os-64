@@ -17,7 +17,9 @@ export type Label;
 export type Check;
 export type Radio;
 export type Dropdown;
+export type Combo;
 export type Field;
+export type Search;
 export type Tabs;
 export type Bar;
 export type List;
@@ -45,6 +47,17 @@ export function newDropdown(window: Window, row: int, column: int, columns: int,
 // letters show as dots. Both are a Field.
 export function newField(window: Window, row: int, column: int, columns: int, text: string): Field;
 export function newPasswordField(window: Window, row: int, column: int, columns: int): Field;
+// A combo box: a field with a list of names, opened by its mark or by
+// typing (narrowed to the names holding what's typed). Picking a name
+// puts it in the field; anything else can still be typed. setNames gives
+// it new names and leaves its words alone.
+export function newCombo(window: Window, row: int, column: int, columns: int, names: string[]): Combo;
+export function setNames(combo: Combo, names: string[]);
+// A search box over a list: as words are typed the list shows only the
+// rows holding them; Esc or its clear button brings every row back. The
+// list's rows keep their numbers while it's narrowed, so getChoice,
+// setRows and its handlers count every row, shown or not. One to a list.
+export function newSearch(window: Window, row: int, column: int, columns: int, list: List): Search;
 // Tabs: one control holding its names, the first current.
 export function newTabs(window: Window, row: int, column: int, names: string[]): Tabs;
 // A bar showing a percent, 0 to 100.
@@ -78,9 +91,9 @@ export function setCodeColours(area: TextArea, on: bool);
 export function getLine(area: TextArea): int;
 export function goToLine(area: TextArea, line: int);
 
-// A label's, field's or text area's text.
-export function setText(control: Label | Field | TextArea, text: string);
-export function getText(control: Field | TextArea): string;
+// A label's, field's, combo box's, search box's or text area's text.
+export function setText(control: Label | Field | Combo | Search | TextArea, text: string);
+export function getText(control: Field | Combo | Search | TextArea): string;
 // A check box's tick; the choice on in a radio set, drop-down or tabs, or a
 // list's picked row (from 0); a bar's percent.
 export function isChecked(check: Check): bool;
@@ -105,8 +118,8 @@ export function isTicked(item: MenuItem): bool;
 export function setTicked(item: MenuItem, on: bool);
 // Whether a control or menu item can be used: one that can't is greyed
 // out, and Tab and its shortcut pass it by.
-export function isEnabled(thing: Button | Label | Check | Radio | Dropdown | Field | Tabs | Bar | List | TextArea | MenuItem): bool;
-export function setEnabled(thing: Button | Label | Check | Radio | Dropdown | Field | Tabs | Bar | List | TextArea | MenuItem, on: bool);
+export function isEnabled(thing: Button | Label | Check | Radio | Dropdown | Combo | Field | Search | Tabs | Bar | List | TextArea | MenuItem): bool;
+export function setEnabled(thing: Button | Label | Check | Radio | Dropdown | Combo | Field | Search | Tabs | Bar | List | TextArea | MenuItem, on: bool);
 
 // What to do when a button is pressed, a menu item chosen or a list's
 // row opened (Return, or a click on the row already picked). If the
@@ -114,12 +127,13 @@ export function setEnabled(thing: Button | Label | Check | Radio | Dropdown | Fi
 export function onClick(control: Button | MenuItem | List, handler: () => error);
 // What to do when the person changes a control, handed its new value: a
 // check box ticked or not, the new choice in a radio set, drop-down or tabs
-// or a list's newly picked row, a field's or text area's new text (after
-// each change typed). The program's own setChecked,
+// or a list's newly picked row, the place in its names of the name picked
+// in a combo box, a field's, combo box's, search box's or text area's new
+// text (after each change typed). The program's own setChecked,
 // setChoice and setText don't call them.
 export function onCheck(check: Check, handler: (on: bool) => error);
-export function onChoose(control: Radio | Dropdown | Tabs | List, handler: (choice: int) => error);
-export function onEdit(control: Field | TextArea, handler: (text: string) => error);
+export function onChoose(control: Radio | Dropdown | Combo | Tabs | List, handler: (choice: int) => error);
+export function onEdit(control: Field | Combo | Search | TextArea, handler: (text: string) => error);
 
 // Windows placed in points, for the desktop only (toolbox-spec, "Windows
 // placed in points"). A window made with newWindowAt takes only controls
@@ -134,13 +148,15 @@ export function newRadioAt(window: Window, x: int, y: int, width: int, height: i
 export function newDropdownAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Dropdown;
 export function newFieldAt(window: Window, x: int, y: int, width: int, height: int, text: string): Field;
 export function newPasswordFieldAt(window: Window, x: int, y: int, width: int, height: int): Field;
+export function newComboAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Combo;
+export function newSearchAt(window: Window, x: int, y: int, width: int, height: int, list: List): Search;
 export function newTabsAt(window: Window, x: int, y: int, width: int, height: int, names: string[]): Tabs;
 export function newBarAt(window: Window, x: int, y: int, width: int, height: int): Bar;
 // Its columns' widths are in points too.
 export function newListAt(window: Window, x: int, y: int, width: int, height: int,
                           headings: string[], widths: int[]): List;
 export function newTextAreaAt(window: Window, x: int, y: int, width: int, height: int): TextArea;
-export function moveAt(control: Button | Label | Check | Radio | Dropdown | Field | Tabs | Bar | List | TextArea,
+export function moveAt(control: Button | Label | Check | Radio | Dropdown | Combo | Field | Search | Tabs | Bar | List | TextArea,
                        x: int, y: int, width: int, height: int);
 
 // A points window keeps the size it was made until it's given its
@@ -149,6 +165,13 @@ export function moveAt(control: Button | Label | Check | Radio | Dropdown | Fiel
 // moveAt. Only a points window has a resize handler.
 export function setSizeLimitsAt(window: Window, minWidth: int, minHeight: int, maxWidth: int, maxHeight: int);
 export function onResize(window: Window, handler: (width: int, height: int) => error);
+
+// Shows a program's window inside this one, at x, y, width by height
+// points, with no frame: clicks and keys there go to it. Only for a
+// program this one started with startProgram (Programs). Call it again
+// when the place changes; a width of 0 lets it go. False if the window
+// isn't open yet. Tinker Workshop's Live pane.
+export function showProgramIn(window: Window, program: int, x: int, y: int, width: int, height: int): bool;
 
 // A window's own drawing, on the desktop: its handler is handed the
 // window's canvas and its size in points, and draws on it with Ink's

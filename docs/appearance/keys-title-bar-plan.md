@@ -24,6 +24,10 @@ Paused by Paul, 10 Dec 2026, to get on with other things. Soft is built, tested 
 - `svgpng` crashes (segfault) on a picture with text when run from outside the source folder: it can't find `build/fonts`. It should say so and stop.
 - When the wait watch shows (2 seconds unanswered) was Claude's choice; Paul to confirm.
 
+## Tested by Paul, 11 Dec 2026
+
+Combo and search boxes, the pointers and the full-screen box's `restore` piece all built, run and passed. Fixed on the way: the I-beam over the combo's mark, the clear button and an open list (text areas now leave those out); a narrowed list picking the wrong rows (the Toolbox's own clicks, keys and drawing now count shown rows: `tbc_row_picked`, `tbc_row_pick`, `tbc_rows_picked`, `tbc_row_choose`); Controls Lab's Find list now picks several. Paul: the default theme is done.
+
 ## Done since (10 Dec 2026, evening, while Paul slept): to test first
 
 Not built or run: there's no clang here, so each file was only checked with a host `gcc -fsyntax-only`. Build and run, then:

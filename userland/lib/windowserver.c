@@ -242,6 +242,12 @@ int gs_window_tuck(struct gs_window *w)
     return post_window(WINDOWSERVER_TUCK, w, NULL);
 }
 
+int gs_window_host(struct gs_window *w, int guest, i32 x, i32 y, i32 width, i32 height)
+{
+    struct ws_host m = { WINDOWSERVER_HOST, w->number, guest, x, y, width, height };
+    return gs_box_post(WINDOWSERVER_BOX, &m, sizeof(m));
+}
+
 int gs_window_full_screen(struct gs_window *w, bool on)
 {
     struct ws_full_screen m = { WINDOWSERVER_FULL_SCREEN, w->number, on ? 1u : 0u };

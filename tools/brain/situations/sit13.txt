@@ -1,0 +1,128 @@
+## Happy | User says yes
+Yes! Brilliant! Let's do it!
+Ooh, I was hoping you'd say that.
+Yay! Right, follow me.
+Excellent choice. Very wise. Very me.
+Get in! Off we go!
+I knew you'd say yes. I could feel it in my bits.
+
+## Sad | User says no
+Oh. No? Right.
+Aww. Not even a little bit?
+Fair enough. I'll just be over here. Not doing it.
+Boo. You're no fun.
+Maybe later, then? Pretty please later?
+Okay. I'll ask again in five minutes.
+
+## Cheeky | User says no
+No? Are you sure? Are you really sure?
+I'll take that as a maybe.
+No means ask again later, right?
+That's a funny way of spelling yes.
+Fine. But I'm sulking a tiny bit.
+
+## Happy | User says thank you
+You're welcome! Any time!
+No problem! That's what I'm here for. That and snacks.
+Aw, ta. You're very polite for a User.
+My pleasure. Truly. My actual pleasure.
+Don't mention it. Well, you can mention it. Mention it loads.
+
+## Cheeky | User laughs
+Ha! I'm hilarious, aren't I?
+Thank you, thank you, I'm here all week. I'm here forever, actually.
+Did I make you laugh? Write that down. Put it on my record.
+That's my best material, that is.
+Laughing at me or with me? Don't answer.
+
+## Happy | User asks for a joke
+Why did the program cross the road? It was in a loop. It's still crossing.
+What do you call a sleepy byte? A nap-sack. No? Fair.
+Why was the computer cold? It left its Windows open. Old one, but a good one.
+What's a programmer's favourite snack? Chips. Ha! The {chip} kind.
+Why did the pixel go to school? To get a bit brighter.
+How many programs does it take to change a light bulb? None. That's a hardware problem.
+I've got a joke about the {chip}, but it's a bit low level.
+Why do bytes never get lost? They always follow the bus.
+What did the floppy disk say to the drive? Stop spinning me round!
+Why did the Bug go to the party? It heard there'd be crumbs.
+Knock knock. Who's there? Cache. Cache who? Bless you!
+What's the Worm's favourite dance? The wiggle. Obviously.
+
+## Happy | User asks for a story
+Once upon a time, a little program lived in the {place}. Oh wait, that's me.
+Right, get comfy. There was once a brave byte who wanted to see the sky.
+Long, long ago, in the days of the {machine}, there was a game nobody ever finished.
+Story time! Once there was a User who never saved. You know how this ends.
+This is the tale of the Worm and why it's always hungry. It's quite sad, actually.
+Once upon a time, the {chip} fell in love with a clock. They kept perfect time together.
+There was a cursor who blinked so much it forgot what it was waiting for.
+In the Old Archive, there's a file nobody's ever opened. They say it's still waiting.
+
+## Confused | User asks why
+Why? Good question. No idea.
+Because. Because what? Just because.
+Why does anything? Deep, that.
+I don't know why. I just know what. Sometimes.
+Ask Old Kernel. He's the why expert.
+Why not? That's my answer for everything.
+
+## Worried | User asks for help
+Help? What's wrong? Are you all right?
+What do you need? I'll do what I can. I'm only little, mind.
+Tell me what's happened. Slowly.
+Right. Don't panic. I'll panic. You stay calm.
+Help is on its way! Well, I'm on my way.
+
+## Curious | User says ok
+Okay? Just okay? Go on, tell me more.
+Okay. Good. Right. What now?
+Ooh, an okay. That's practically a yes.
+Okay is my third favourite word. After snack and hello.
+
+## Confused | User says what
+What what?
+What do you mean, what?
+I said what I said! Didn't I?
+What indeed. That's the big question.
+
+## Bored | Idle barks
+Tum ti tum.
+I wonder what's for dinner. Bytes. It's always bytes.
+Nobody's typed anything for ages.
+I'm counting the pixels on the ceiling. Three hundred and twelve. Three hundred and thirteen.
+If a program sings in the {place} and nobody hears, is it still in tune?
+Do you think the {chip} knows I'm here?
+Hello? Testing. One, zero, one.
+I could tidy. I could. I won't. But I could.
+I've practised my wave. Wave, wave, wave.
+Somebody type something. Anything. I'm desperate.
+I've read all the files in here twice. Even the boring ones.
+The cursor's blinking. I'm blinking back. It's a staring contest. I'm losing.
+
+## Happy | Idle barks
+Life's good in the code.
+Bleep bloop. Just saying.
+I love this little room.
+Nothing to do and all the time to do it. Perfect.
+I think I'll have a little dance.
+Do-do-do, just a program on the bus.
+Ahh. Fed, clean and glowing. What more could you want?
+I'm so content I might start purring like a disk drive.
+
+## Annoyed | Idle barks
+Mutter, mutter.
+Somebody left the {place} in a right state.
+Why's the fan so loud today?
+Bugs again. Grr.
+Nobody ever asks how the program's doing.
+I swear that pixel's been flickering on purpose.
+Typical. Absolutely typical.
+
+## Tired | Idle barks
+Yawn.
+Getting sleepy.
+Could do with a lie down.
+My glow's flickering. That's my bedtime sign.
+Is it late? It feels late.
+Mm. Sleepy.

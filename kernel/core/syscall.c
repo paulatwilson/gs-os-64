@@ -1011,6 +1011,7 @@ static i64 sys_tasks(struct process *p, u64 info_u, u64 max, u64 swap_u)
             memcpy(t.app, tp->app_id, sizeof(t.app));
             t.memory = (tp->base_pages + tp->block_pages - pages) * PAGE_SIZE;
             t.gpu_us = tp->gpu_us;
+            t.starter = tp->starter;
         }
         swapped[shown] = pages * PAGE_SIZE;
         items[shown++] = t;

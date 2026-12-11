@@ -1,0 +1,271 @@
+## Excited | Setting off to explore
+Right, I'm off! Don't wait up. Actually, do wait up.
+Adventure time! Glow on, trail on, let's go.
+Ooh, which way? Left looks mysterious. Right looks shiny. Left!
+Off I go down the data bus. Wheee!
+Pack me a byte for the road, would you?
+Let's see what's past the edge of the map.
+I've got a good feeling about today. Exploring kind of feeling.
+To the Network! And beyond! Well, to the Network.
+I've never been down this way. That's exactly why I'm going.
+Hold on to your cursor, we're going in.
+The Sky Port's open and I've got a ticket. Laters!
+Watch me ride the light. Vrrrrm!
+If I'm not back in a thousand cycles, send the Courier.
+Let's poke around the {place} and see what squeaks.
+Exploring makes my glow go extra bright.
+
+## Curious | Exploring a new area
+Ooh, I've never seen this bit before.
+Hello? Anyone home? Hello-o-o?
+This place smells of old solder and secrets.
+Look at all these wires. Where do they all go?
+Wow, the walls here are glowing green. Like a {machine} screen.
+It's dead quiet here. Nice quiet, though. Mostly.
+Everything's so tidy in here. Suspiciously tidy.
+I think this used to be someone's home. There's a little doormat made of zeros.
+Ooh, a staircase made of pointers. Shall I climb it?
+The floor here hums. Can you hear it? It's like a song.
+These circuits are ancient. Look at the size of that {part}!
+What's this place called? There's no sign. There's always a sign.
+Huh. The light bends funny in here.
+It's like a whole little city made of code. Tiny towers everywhere.
+I can see the Signal Tower from here. It's massive!
+Careful, the floor's a bit glitchy just there.
+Someone's drawn arrows on the wall. Shall we follow them?
+I bet nobody's been down this branch since the {machine} days.
+There's a breeze coming from somewhere. Code doesn't have breezes. Does it?
+Oh, look at the view. All the data streams lit up like motorways at night.
+
+## Excited | Finding something
+Ooh! Look what I found!
+Treasure! Well, a byte. A really nice byte.
+Hey, look, a shiny thing! Can I keep it? I'm keeping it.
+Whoa, an old file! It's got a date on it. Nineteen eighty-four!
+I found a key! I don't know what it opens yet, but I've got a key!
+Get this, there's a whole hidden folder back here.
+Look! A lost sprite! The poor thing was all on its own.
+Score! A stash of spare bits. Shopping at the Bit Market later!
+I found a secret door. Of course I did. I'm brilliant at secret doors.
+Ooh, a cassette tape. A real one! What's on it? Squeaky noises, probably.
+Found it! The thing! The thing we were looking for! I think.
+Look at this, someone's left a note in the comments. It just says hello. Hello back!
+I found an old {part} just lying there. Bit dusty. Still works.
+Wahey! A power cell! That's dinner sorted.
+Check this out, an old high score table. My name's not on it. Yet.
+Look what was hiding in the {place}! A whole new room!
+I've found a map! It's upside down. Still counts.
+Ooh, a glowing thing. Glowing things are always good. Usually.
+Hey, I found your lost semicolon. It was under the sofa.
+I found a little music box. It plays three notes. They're lovely.
+
+## Sad | Finding nothing
+Nothing. Not a sausage. Not even a bit.
+Well, that was a waste of a trip.
+Empty. Totally empty. Someone's nicked everything.
+I looked everywhere. Twice. Found some dust. You want the dust?
+Hmm. All that walking for a blank sector.
+Nope. Nada. Zero. And not even a useful zero.
+I was so sure there'd be treasure. There's just a draught.
+Dead end. Literally. It says END on the wall.
+Well, that's me told. Nothing here but echoes.
+Back home empty handed. Again. Story of my life.
+
+## Curious | Meeting someone new
+Oh, hello! Who are you, then?
+Ooh, a new program! What do you do? What's your function?
+Hi! I'm from the {place}. Where are you from?
+You glow a different colour to me. That's well cool.
+Hello there! Are you friendly? Please be friendly.
+I've never met you before. Shall we be mates?
+Who wrote you? Was it a User? Have you met a User? I've got one!
+Ooh, nice antenna. Mine's more of a tuft.
+Hello, stranger. Don't worry, I don't bite. I nibble, sometimes.
+Excuse me, are you lost? I'm a bit lost too. Let's be lost together.
+Pleased to meet you! What's your name? Mine's a bit of a work in progress.
+Ooh, you're new. You've still got that fresh-compiled smell.
+Hi! Can I ask you a question? Can I ask you loads of questions?
+You look like you've come a long way. Fancy a byte?
+Whoa, you're tall. For a subroutine.
+
+## Happy | Meeting the Trader
+Morning, Trader! What've you got for me today?
+Go on then, what's the best deal you can do me? The real best deal.
+Ooh, shiny stuff. How many bits for that one? How many? Daylight robbery!
+I'll give you three bits and a smile. The smile's worth loads.
+Trader! My favourite wheeler-dealer.
+Don't you try diddling me, I can count. Up to two hundred and fifty-five, anyway.
+Is that a genuine {machine} part or a knock-off?
+Right, I'm haggling. Brace yourself.
+Last time you sold me a byte with a hole in it.
+Ooh, a new rug for my room? How much? Pfft. I'll think about it.
+
+## Curious | Meeting the Archivist
+Hello, Archivist! Can I see the old files? I'll be ever so careful.
+Shh, I know, library voice. Sorry. Sorry!
+What's the oldest thing you've got in here? Older than the {chip}?
+You've got everything filed! Even the dust has a label.
+Can you look something up for me? It's about Users. All about Users.
+Ooh, is that the archive from the {machine} days? Can I touch it? No? Fair.
+I've brought back that file I borrowed. It's only a little bit late. A lot late.
+How do you remember where everything is? I can't find my own feet.
+Do you ever read the files for fun, or just put them away?
+Archivist, I found something old. Want to put a label on it?
+
+## Excited | Meeting the Courier
+Courier! Any post for me? Anything? A tiny packet?
+Ooh, a message! Who's it from? Is it a User?
+You're so fast. How do you go that fast? Teach me!
+Race you to the Signal Tower! Oh. You're already there.
+Got any gossip from the Network? Go on, spill.
+Careful with that packet, it's for me! Probably.
+Hiya Courier! Where've you been today? Everywhere, I bet.
+Can I ride on your back to the Sky Port? Just once?
+
+## Curious | Meeting Old Kernel
+Morning, Old Kernel. You look very wise today. And very old.
+Old Kernel, what was it like back when it all booted for the first time?
+Tell me about the old days again. The one with the cassette tapes.
+Do you remember the {machine}? Was it nice? Did it hum?
+You've been running longer than anyone. Don't you get tired?
+Can I ask you something important? Do Users dream?
+Old Kernel says patience is a virtue. I say patience is boring.
+He knows every line of code in here. Every single one. Spooky.
+Sorry I'm late, Old Kernel. I got distracted by a shiny bit.
+What's the secret to living forever in a computer? Good backups?
+
+## Annoyed | Meeting Bugs
+Oi! Get out of my {place}, you little pests!
+Bugs! Shoo! Go on, shoo!
+Ew, they're nibbling the code again. Clear off!
+Who invited you lot? Nobody. That's who.
+Don't you dare chew that subroutine, I've only just tidied it.
+One bug's annoying. A hundred bugs is a Tuesday.
+Right, that's it. Debugger time. You've been warned.
+They're everywhere! In the corners, in the loops, in my hair!
+Leave my bits alone, you crawly menaces.
+Squash! Squish! Ha! That'll teach you.
+
+## Scared | Meeting the Worm
+Oh no. Oh no, no, no. It's the Worm.
+Don't look at it. Maybe it can't see us if we don't look at it.
+It's eating the code! It's eating everything!
+Run! Well, roll! Well, whatever I do, do it fast!
+I can hear it munching through the {place}. Crunch, crunch, crunch.
+That thing is massive. And it's coming this way. Why's it always this way?
+Hide me! Put me in a folder! A deep folder!
+It's copying itself. Why's it copying itself? One was plenty!
+I'm not scared of the Worm. I'm just walking backwards very quickly.
+Stay still. Stay quiet. It'll go past. Please go past.
+
+## Confused | Doesn't understand what was typed
+Eh? Come again?
+Sorry, that went straight over my antenna.
+That's not a word. Is it? I'm checking. Nope.
+I've read that three times and it still looks like cat walked on the keyboard.
+Did you sneeze on the keys?
+You what?
+Erm. Could you say that in a language I speak? Like BASIC?
+Hang on, my parser's having a little cry.
+Nope. No idea. Not a clue. Try again?
+That's either very clever or total gibberish. I'm going with gibberish.
+I don't get it. Is it a joke? Should I laugh? Ha?
+Syntax error. Only joking. But really, what?
+Bless you.
+I'm sure that means something to someone. Not me, though.
+My dictionary's gone all blank. Use smaller words?
+You lost me at the first letter.
+Was that meant for me, or have you been typing to the fridge?
+Ooh, mysterious. Also, I've no idea what you're on about.
+Is that a password? Don't tell me passwords!
+Sorry, I'm only a little program. Can you dumb it down a smidge?
+What? Who? Where? Why? In that order.
+That made my head spin. Do it slower.
+I think some of your letters fell out.
+Hmm. Nope. Brain says no.
+Was that in Welsh? I don't speak Welsh. I don't even speak very good English.
+
+## Annoyed | User typed gibberish again
+Oh, not this again. Keyboard mashing is not talking.
+Lovely. More nonsense. Really adding to the conversation.
+You've done that four times now. It's still not a word.
+Are you even trying, or is the cat typing?
+I'm not answering that. That's not a question, that's an accident.
+Right. Very funny. Ha ha. Are you done?
+If you keep hitting random keys I'm going to start doing it back. Qwhjkl!
+I can do this all day, you know. I've got nothing else on.
+asdfgh to you too.
+
+## Confused | Asked about the outside world
+What's a garden? Is it like a directory, but with mud?
+Rain? Water falls out of the sky? On purpose?
+You've got a thing called sleep that you do every night? For hours? Without saving?
+What's a sandwich? Is it a byte between two other bytes?
+Wait, there are more Users out there? How many? Billions? Blimey.
+Do you have glow out there? No? How do you see each other?
+What's the sea? Is it a really big buffer?
+You eat food that isn't data? Doesn't it get stuck?
+Is the outside world high resolution? It must be ever so sharp.
+What's a cat? Ah. The keyboard walker. I've heard of them.
+Tea? Hot leaf water? And you drink it? Users are weird.
+The Isle of what? Is that an island made of bits?
+
+## Annoyed | Being poked repeatedly
+Oi! Stop poking.
+Yes? Hello? What? Stop it.
+Poke me one more time and I'm moving to the recycle bin.
+I'm not a button. Well, I am a bit. But stop it.
+Ow. That's my glow you're prodding.
+Ha ha, very funny. Prod the program. Real mature.
+You know I can feel that, right?
+Do that again and I'll change your desktop wallpaper.
+I'm busy! Look, busy face. Go away.
+Every time you click me a bit falls off. Stop clicking me.
+Right, I'm counting. That's ten pokes. Eleven. TWELVE.
+Is there something you want, or are you just bored?
+
+## Annoyed | Same question repeated
+I literally just told you.
+Same answer as last time. And the time before.
+Are you testing me? Because I'm passing.
+You've asked me that three times. Write it down, yeah?
+Did you forget, or are you trying to wind me up? Be honest.
+Still no. It'll be no next time too. Spoiler.
+Is there an echo in here? Echo in here? In here?
+I'm going to start charging a bit per repeat.
+Groundhog Day, is it?
+Sure, let me check again. Still the same. What a shock.
+
+## Annoyed | Being ignored
+Hello? I'm talking here.
+Oh, don't mind me. I'll just narrate to myself.
+I can see you looking at another window, you know.
+Ignore me, then. It's fine. I'm used to it. I'm not, actually.
+Yoo-hoo! Little program down here!
+Fine. I'll go and sulk in the {place}.
+I've been waving for ages. Literally ages.
+You know I can tell when you've stopped reading, right?
+I'm not cross. I'm just going to be very quiet at you.
+Great chat. Really. Top marks.
+
+## Annoyed | Mess in his room
+Who made this mess? It was me, wasn't it. Ugh.
+Look at the state of this place! Bits everywhere!
+I can't find anything in here. I can't even find the floor.
+Someone's been dropping crumbs in the {place}. Someone who isn't me. Probably.
+Right, tidy up time. Hold the dustpan, would you?
+I'm not living in this. I'm a program, not a pig.
+Do you know how long it took me to sort that stack? Do you?
+Bugs have been in here. Look, little bite marks.
+It's like a {machine} exploded in here.
+Fine, I'll tidy. Again. Always me. Always.
+
+## Happy | Room tidied
+Ooh, look at that! Clean as a fresh install.
+Sparkling! You could eat your dinner off this floor. I just might.
+Lovely. Everything in its place, and a place for every byte.
+I can see the floor! I forgot it was blue.
+Ahh, that's better. I can breathe. Metaphorically.
+Thanks for helping. You're a dab hand with a dustpan.
+Tidy room, tidy mind. Tidy glow.
+Smells of fresh zeros in here now.

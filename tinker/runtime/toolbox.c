@@ -1,7 +1,7 @@
 /* Toolbox.tnkl's functions (docs/tinker-spec.md, milestone 2): windows
  * and their controls, wrapping the GS/OS Toolbox (toolbox.h). A Window,
- * Button, Label, Check, Radio, Dropdown, Field, Tabs, Bar, List, TextArea
- * (the control a text area is) or Menu is the Toolbox's own pointer, which Tinker passes around and never looks inside (a type
+ * Button, Label, Check, Radio, Dropdown, Combo, Field, Search, Tabs, Bar,
+ * List, TextArea (the control a text area is) or Menu is the Toolbox's own pointer, which Tinker passes around and never looks inside (a type
  * made in C). A MenuItem is one of ours (`struct item`): the Toolbox
  * knows an item by its menu and number.
  *
@@ -32,9 +32,11 @@
  * (NULL for a menu item's: menus can be on several), what it answers (a
  * TB_EVENT_, and for the mouse which TB_MOUSE_; or PAINT), what it's
  * handed (`hand`, below), and its own reference to the Tinker function,
- * or NULL. A list has two: a row picked (onChoose) and opened (onClick). */
+ * or NULL. A list has two: a row picked (onChoose) and opened (onClick);
+ * so has a combo box: a name picked (onChoose) and its words (onEdit). */
 #define PAINT (-1)                  /* no event: the Toolbox calls the painter while it draws */
 #define PAINT_GPU (-2)              /* the same, for the GPU's painter */
+#define SEARCHED (-3)               /* no event: a list's mark that it has a search box */
 struct handler;
 typedef void hand_fn(struct handler *h, const tb_event *e);
 struct handler {
@@ -119,6 +121,8 @@ static void add_handler(void *of, tb_window *w, int event, int how, hand_fn *han
     tb.handlers[tb.count++] = (struct handler){ of, w, event, how, hand, NULL };
 }
 
+static struct handler *handler_of(const void *of, const tb_window *w, int event, int how);
+
 /* ---- What each handler is handed ---- */
 
 static void call(struct handler *h, const i64 *values, const struct tk_shape *const *shapes, i64 count);
@@ -134,6 +138,15 @@ static void hand_value(struct handler *h, const tb_event *e)
 {
     (void)e;
     const i64 values[1] = { tb_get_value(h->of) };
+    const struct tk_shape *const shapes[1] = { NULL };
+    call(h, values, shapes, 1);
+}
+
+/* A combo box's name picked: its place in the names, as the event gives
+ * it (the Toolbox keeps no choice for one). */
+static void hand_item(struct handler *h, const tb_event *e)
+{
+    const i64 values[1] = { e ? e->item : 0 };
     const struct tk_shape *const shapes[1] = { NULL };
     call(h, values, shapes, 1);
 }
@@ -480,6 +493,77 @@ struct tk_handle *tinker_newListAt(struct tk_handle *w_h, i64 x, i64 y, i64 widt
     return tk_rt_handle(list_handled(l, w), NULL);
 }
 
+/* A combo box: a field with a list of names. Its two handlers: a name
+ * picked (onChoose), handed its place in the names, and its words
+ * changed (onEdit), as a field's. */
+static tb_control *combo_handled(tb_control *c, tb_window *w)
+{
+    add_handler(made(c), w, TB_EVENT_CONTROL, 0, hand_item);
+    add_handler(c, w, TB_EVENT_TEXT, 0, hand_text);
+    return c;
+}
+
+struct tk_handle *tinker_newCombo(struct tk_handle *w_h, i64 row, i64 column, i64 columns, struct tk_list *names)
+{
+    tb_window *w = w_h->c;
+    char *j = joined(names);
+    tb_control *c = tb_new_combo(w, (int)row, (int)column, (int)columns, j);
+    free(j);
+    return tk_rt_handle(combo_handled(c, w), NULL);
+}
+
+struct tk_handle *tinker_newComboAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_list *names)
+{
+    tb_window *w = w_h->c;
+    char *j = joined(names);
+    tb_control *c = tb_new_combo_at(w, (int)x, (int)y, (int)width, (int)height, j);
+    free(j);
+    return tk_rt_handle(combo_handled(c, w), NULL);
+}
+
+/* A combo box's names, in place of the ones it had; its words stay. */
+void tinker_setNames(struct tk_handle *combo_h, struct tk_list *names)
+{
+    char *j = joined(names);
+    tb_combo_names(combo_h->c, j);
+    free(j);
+}
+
+/* A search box over a list, as a field: onEdit is handed its words. The
+ * list keeps its own handlers, and its rows are counted as ever, shown
+ * or not. A list takes one search box: one with a box has a SEARCHED
+ * mark among the handlers (never called), so a second stops plainly
+ * rather than as out of memory. */
+static void one_search(tb_control *list)
+{
+    if (handler_of(list, NULL, SEARCHED, 0))
+        tk_rt_stop_here(TK_STOP_TWO_SEARCHES);
+}
+
+static tb_control *search_handled(tb_control *s, tb_control *list, tb_window *w)
+{
+    handled(s, w, TB_EVENT_TEXT, hand_text);
+    add_handler(list, w, SEARCHED, 0, NULL);
+    return s;
+}
+
+struct tk_handle *tinker_newSearch(struct tk_handle *w_h, i64 row, i64 column, i64 columns, struct tk_handle *list_h)
+{
+    tb_window *w = w_h->c;
+    tb_control *list = list_h->c;
+    one_search(list);
+    return tk_rt_handle(search_handled(tb_new_search(w, (int)row, (int)column, (int)columns, list), list, w), NULL);
+}
+
+struct tk_handle *tinker_newSearchAt(struct tk_handle *w_h, i64 x, i64 y, i64 width, i64 height, struct tk_handle *list_h)
+{
+    tb_window *w = w_h->c;
+    tb_control *list = list_h->c;
+    one_search(list);
+    return tk_rt_handle(search_handled(tb_new_search_at(w, (int)x, (int)y, (int)width, (int)height, list), list, w),
+                        NULL);
+}
+
 /* A list's rows, each a list of its cells, in place of the ones it had. */
 void tinker_setRows(struct tk_handle *list_h, struct tk_list *rows)
 {
@@ -557,6 +641,11 @@ void tinker_setSizeLimitsAt(struct tk_handle *w_h, i64 min_width, i64 min_height
 {
     tb_window *w = w_h->c;
     tb_set_size_limits_at(w, (int)min_width, (int)min_height, (int)max_width, (int)max_height);
+}
+
+i64 tinker_showProgramIn(struct tk_handle *w_h, i64 program, i64 x, i64 y, i64 width, i64 height)
+{
+    return tb_show_program_in(w_h->c, (int)program, (int)x, (int)y, (int)width, (int)height);
 }
 
 /* ---- Menus ---- */
@@ -820,6 +909,7 @@ void tinker_onChoose(struct tk_handle *c_h, struct tk_function *f)
 {
     tb_control *c = c_h->c;
     on(c, hand_value, f);
+    on(c, hand_item, f);            /* a combo box's (it has only one of the two) */
 }
 
 void tinker_onEdit(struct tk_handle *field_h, struct tk_function *f)

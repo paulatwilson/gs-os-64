@@ -572,6 +572,7 @@ struct window {
     bool modal;                          /* a dialog: its program's other windows wait */
     bool alert;                          /* no title bar */
     bool desktop_layer;
+    int  hosted;                         /* shown inside another's window (ws_host): its index + 1, or 0 */
     char info[WS_TEXT_MAX];              /* the info bar's words, "" for none */
     char keys[WS_TEXT_MAX];              /* the key bar's */
     i32  parent;                         /* a dialog's: the program's number for its window, or -1 */
@@ -620,10 +621,10 @@ static void damage(i32 x, i32 y, i32 w, i32 h)
     if (y + h > dmg_y1) dmg_y1 = y + h;
 }
 
-static i32 info_h(const struct window *w) { return w->info[0] && !w->full_screen ? pts(BAR_TEXT_H) : 0; }
-static i32 keys_h(const struct window *w) { return w->keys[0] && !w->full_screen ? pts(BAR_TEXT_H) : 0; }
+static i32 info_h(const struct window *w) { return w->info[0] && !w->full_screen && !w->hosted ? pts(BAR_TEXT_H) : 0; }
+static i32 keys_h(const struct window *w) { return w->keys[0] && !w->full_screen && !w->hosted ? pts(BAR_TEXT_H) : 0; }
 static i32 frame_w(const struct window *w) { return (i32)w->w; }
-static i32 title_h(const struct window *w) { return w->alert || w->desktop_layer || w->full_screen ? 0 : pts(TITLE_H); }
+static i32 title_h(const struct window *w) { return w->alert || w->desktop_layer || w->full_screen || w->hosted ? 0 : pts(TITLE_H); }
 static i32 frame_h(const struct window *w) { return title_h(w) + info_h(w) + (i32)w->h + keys_h(w); }
 static i32 inside_x(const struct window *w) { return w->x; }
 static i32 inside_y(const struct window *w) { return w->y + title_h(w) + info_h(w); }
@@ -657,6 +658,192 @@ static void damage_window(const struct window *w)
     window_area(w, &x, &y, &fw, &fh);
     damage(x, y, fw, fh);
     damage(w->x, w->y, frame_w(w), frame_h(w));
+}
+
+/* ---- Hosting (windowserver.h, ws_host): a window inside another's ---- */
+
+#define HOSTINGS 8
+static struct hosting {
+    bool used;
+    int  host;                           /* the host window's index */
+    int  task;                           /* the guest program */
+    i32  x, y, w, h;                     /* the pane, in points from the host's inside */
+} hostings[HOSTINGS];
+
+static void set_size(struct window *w, u32 nw, u32 nh);
+static void keep_on_screen(const struct window *w, i32 *x, i32 *y, bool whole_window);
+static int find_window(int task, u32 number);
+static int tell(struct window *w, u8 kind, u16 code, i32 x, i32 y, const u32 *chars, int n);
+
+static struct hosting *hosting_for(int host, int task)
+{
+    for (int k = 0; k < HOSTINGS; k++)
+        if (hostings[k].used && hostings[k].host == host && hostings[k].task == task)
+            return &hostings[k];
+    return NULL;
+}
+
+static int guest_of(int host)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++)
+        if (windows[i].used && windows[i].hosted == host + 1)
+            return i;
+    return -1;
+}
+
+/* Its frame looks like the front window's while its guest has the keys. */
+static bool looks_front(int i)
+{
+    return i == front || (front >= 0 && windows[front].hosted == i + 1);
+}
+
+/* Window `top` to the top of the stack, then every guest just above its
+ * host, so a host and its guest always move as one. */
+static void guests_above_hosts(int top)
+{
+    int was[MAX_WINDOWS], n = order_count, k = 0;
+    memcpy(was, order, sizeof(was));
+    if (top >= 0) {
+        int at = -1;
+        for (int j = 0; j < n; j++)
+            if (was[j] == top)
+                at = j;
+        if (at >= 0) {
+            for (int j = at; j < n - 1; j++)
+                was[j] = was[j + 1];
+            was[n - 1] = top;
+        }
+    }
+    for (int j = 0; j < n; j++) {
+        int i = was[j];
+        int h = windows[i].hosted - 1;
+        bool host_shown = false;
+        for (int q = 0; q < n && h >= 0; q++)
+            host_shown |= was[q] == h;
+        if (h >= 0 && host_shown)
+            continue;                    /* placed with its host */
+        order[k++] = i;
+        int g = guest_of(i);
+        for (int q = 0; q < n && g >= 0; q++)
+            if (was[q] == g)
+                order[k++] = g;
+    }
+    order_count = k;
+}
+
+/* Guests follow their hosts: where the pane is now. */
+static void sync_guests(void)
+{
+    for (int i = 0; i < MAX_WINDOWS; i++) {
+        struct window *w = &windows[i];
+        if (!w->used || !w->hosted)
+            continue;
+        const struct window *h = &windows[w->hosted - 1];
+        const struct hosting *p = hosting_for(w->hosted - 1, w->task);
+        if (!p)
+            continue;
+        i32 x = inside_x(h) + pts(p->x), y = inside_y(h) + pts(p->y);
+        if (x != w->x || y != w->y || w->tucked != h->tucked) {
+            damage_window(w);
+            w->x = x;
+            w->y = y;
+            w->tucked = h->tucked;
+            damage_window(w);
+        }
+    }
+}
+
+static void host_window(int g, struct hosting *p)
+{
+    struct window *w = &windows[g];
+    damage_window(w);
+    w->hosted = p->host + 1;
+    w->full_screen = false;
+    w->tucked = windows[p->host].tucked;
+    w->x = inside_x(&windows[p->host]) + pts(p->x);
+    w->y = inside_y(&windows[p->host]) + pts(p->y);
+    set_size(w, (u32)pts(p->w), (u32)pts(p->h));
+    damage_window(w);
+    guests_above_hosts(-1);
+    tell(w, WS_HOSTED, 1, 0, 0, NULL, 0);
+}
+
+/* It gets its frame back, kept on the screen. */
+static void unhost(int g)
+{
+    struct window *w = &windows[g];
+    damage_window(w);
+    w->hosted = 0;
+    tell(w, WS_HOSTED, 0, 0, 0, NULL, 0);
+    w->y -= title_h(w) + info_h(w);
+    keep_on_screen(w, &w->x, &w->y, true);
+    damage_window(w);
+}
+
+/* Window `i` is going: a host lets its guest go, and its rectangles. */
+static void hosting_gone(int i)
+{
+    int g = guest_of(i);
+    if (g >= 0)
+        unhost(g);
+    for (int k = 0; k < HOSTINGS; k++)
+        if (hostings[k].used && hostings[k].host == i)
+            hostings[k].used = false;
+}
+
+/* A guest's first ordinary window, the first time it's shown. */
+static void host_if_asked(int i)
+{
+    struct window *w = &windows[i];
+    if (w->modal || w->alert || w->desktop_layer || w->hosted)
+        return;
+    for (int k = 0; k < HOSTINGS; k++)
+        if (hostings[k].used && hostings[k].task == w->task && guest_of(hostings[k].host) < 0) {
+            host_window(i, &hostings[k]);
+            return;
+        }
+}
+
+/* WINDOWSERVER_HOST: only the program that started the guest may. */
+static void host_message(int from_task, const struct ws_host *m)
+{
+    int host = find_window(from_task, m->window);
+    if (host < 0 || windows[host].hosted || windows[host].desktop_layer)
+        return;
+    static struct gs_task_info list[64];
+    int n = gs_tasks(list, 64);
+    bool starter = false;
+    for (int k = 0; k < n; k++)
+        if (list[k].id == m->guest_task && list[k].starter == from_task && from_task > 0)
+            starter = true;
+    if (!starter)
+        return;
+    struct hosting *p = hosting_for(host, m->guest_task);
+    int g = guest_of(host);
+    if (m->w <= 0 || m->h <= 0) {        /* let it go */
+        if (p)
+            p->used = false;
+        if (g >= 0 && windows[g].task == m->guest_task)
+            unhost(g);
+        return;
+    }
+    if (!p) {
+        for (int k = 0; k < HOSTINGS && !p; k++)
+            if (!hostings[k].used)
+                p = &hostings[k];
+        if (!p)
+            return;
+    }
+    *p = (struct hosting){ true, host, m->guest_task, m->x, m->y, m->w, m->h };
+    if (g >= 0 && windows[g].task == m->guest_task) {
+        host_window(g, p);                /* moved or resized pane */
+        return;
+    }
+    for (int i = 0; i < MAX_WINDOWS && g < 0; i++)
+        if (windows[i].used && windows[i].task == m->guest_task && windows[i].shown >= 0) {
+            host_if_asked(i);
+            g = guest_of(host);
+        }
 }
 
 /* ---- Drawing ---- */
@@ -1827,7 +2014,7 @@ static void draw_inside(const struct window *w, i32 rx, i32 ry, i32 rw, i32 rh)
     u32 stride = screen.row_bytes / 4;
     /* With no key bar the inside's bottom corners are the window's: they
      * are rounded, blending into what's behind. */
-    i32 r = w->desktop_layer || w->keys[0] || w->full_screen ? 0 : pts((i32)CORNER);
+    i32 r = w->desktop_layer || w->hosted || w->keys[0] || w->full_screen ? 0 : pts((i32)CORNER);
     i32 rt = w->alert ? pts((i32)CORNER) : 0;    /* an alert's top corners too */
     i32 bottom = iy + (i32)w->h;
     u32 past = edge_colour(w, pic);              /* past the picture's edge */
@@ -1925,6 +2112,7 @@ static void draw_tucking(ink_canvas *c, float ox, float oy);
 /* Draw everything in the damaged area again, and show it. */
 static void paint(void)
 {
+    sync_guests();
     if (!dmg || !have_screen) {
         dmg = false;
         return;
@@ -1988,10 +2176,14 @@ static void paint(void)
             window_area(w, &ax, &ay, &aw, &ah);
             if (ax >= x1 || ay >= y1 || ax + aw <= x0 || ay + ah <= y0)
                 continue;
-            draw_glow(&c, w, ox, oy, order[i] == front);
+            if (w->hosted) {                 /* no frame: just its inside, in its host's pane */
+                draw_inside(w, x0, y0, x1 - x0, y1 - y0);
+                continue;
+            }
+            draw_glow(&c, w, ox, oy, looks_front(order[i]));
             if (w->x >= x1 || w->y >= y1 || w->x + frame_w(w) <= x0 || w->y + frame_h(w) <= y0)
                 continue;
-            draw_frame(&c, w, ox, oy, order[i] == front);
+            draw_frame(&c, w, ox, oy, looks_front(order[i]));
             draw_inside(w, x0, y0, x1 - x0, y1 - y0);
             draw_grip(&c, w, ox, oy);
             if (w->alert)                /* a faint edge, as in the designs */
@@ -2140,6 +2332,7 @@ static void set_front(int i)
                 order[k] = order[k + 1];
             order[order_count - 1] = i;
         }
+        guests_above_hosts(windows[i].hosted ? windows[i].hosted - 1 : i);
         tell(&windows[i], WS_FRONT, front_asked ? WS_FRONT_ASKED : 0, 0, 0, NULL, 0);
         damage_window(&windows[i]);
     }
@@ -2365,6 +2558,7 @@ static bool hidden_opening(int i);
 static void remove_window(int i)
 {
     struct window *w = &windows[i];
+    hosting_gone(i);
     drag_window_gone(i);
     if (desktop_layer == i)
         desktop_layer = -1;
@@ -2649,6 +2843,7 @@ static void show_window(const struct gs_message *msg, const struct ws_show *m)
         front_asked = true;
         if (!w->desktop_layer) {
             order[order_count++] = i;
+            host_if_asked(i);            /* the Workshop's Live pane, if it asked */
             if (!w->tucked)
                 set_front(i);
         } else if (front < 0) {
@@ -3063,6 +3258,7 @@ static int window_at(i32 x, i32 y, int *part)
         }
         return front;
     }
+    sync_guests();
     for (int k = order_count - 1; k >= 0; k--) {
         const struct window *w = &windows[order[k]];
         if (w->tucked)
@@ -3071,7 +3267,9 @@ static int window_at(i32 x, i32 y, int *part)
             continue;
         i32 s = scale();
         i32 by = w->y + (i32)(BOX_TOP * s);
-        if (resizable(w) && !w->full_screen &&
+        if (w->hosted) {
+            *part = PART_INSIDE;             /* all inside: no frame, no grip */
+        } else if (resizable(w) && !w->full_screen &&
             x >= w->x + frame_w(w) - pts(GRIP) && y >= w->y + frame_h(w) - pts(GRIP)) {
             *part = PART_GRIP;               /* over the inside's corner, or the key bar's end */
         } else if (y < w->y + title_h(w) + info_h(w)) {
@@ -4273,7 +4471,7 @@ static void gpu_inside(const struct window *w, int i)
     if (w->shown < 0)
         return;
     struct gs_rect to = { (u32)inside_x(w), (u32)inside_y(w), w->w, w->h };
-    u32 r = w->desktop_layer || w->keys[0] || w->full_screen ? 0 : (u32)pts((i32)CORNER);
+    u32 r = w->desktop_layer || w->hosted || w->keys[0] || w->full_screen ? 0 : (u32)pts((i32)CORNER);
     u32 rt = w->alert ? (u32)pts((i32)CORNER) : 0;
     wsgpu_inside(i, w->shown, w->shares[w->shown], w->pw, w->ph, &to, rt, r, w->desktop_layer,
                  edge_colour(w, w->pics[w->shown]));
@@ -4301,8 +4499,10 @@ static bool paint_gpu(i32 x0, i32 y0, i32 x1, i32 y1, u64 *drawn)
         if (hidden_opening(i) || windows[i].tucked)
             continue;
         const struct window *w = &windows[i];
-        bool is_front = i == front;
+        bool is_front = looks_front(i);
         gpu_inside(w, i);
+        if (w->hosted)
+            continue;                    /* no frame or glow */
         i32 ax, ay, aw, ah;
         window_area(w, &ax, &ay, &aw, &ah);
         struct gs_rect area = { (u32)ax, (u32)ay, (u32)aw, (u32)ah };
@@ -5255,6 +5455,13 @@ static void window_letter(const struct gs_message *m, u32 kind)
             struct ws_menu_item_flags f;
             memcpy(&f, m->data, sizeof(f));
             set_menu_item(m, &f);
+        }
+        break;
+    case WINDOWSERVER_HOST:
+        if (m->length >= sizeof(struct ws_host)) {
+            struct ws_host h;
+            memcpy(&h, m->data, sizeof(h));
+            host_message(m->from_task, &h);
         }
         break;
     case WINDOWSERVER_FULL_SCREEN:

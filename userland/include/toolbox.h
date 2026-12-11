@@ -508,6 +508,8 @@ tb_control *tb_new_radio_at(tb_window *w, int x, int y, int width, int height,
 tb_control *tb_new_field_at(tb_window *w, int x, int y, int width, int height, const char *text);
 tb_control *tb_new_password_field_at(tb_window *w, int x, int y, int width, int height);
 tb_control *tb_new_dropdown_at(tb_window *w, int x, int y, int width, int height, const char *names);
+tb_control *tb_new_combo_at(tb_window *w, int x, int y, int width, int height, const char *names);
+tb_control *tb_new_search_at(tb_window *w, int x, int y, int width, int height, tb_control *list);
 tb_text *tb_new_text_at(tb_window *w, int x, int y, int width, int height, int flags);
 void tb_move_at(tb_control *c, int x, int y, int width, int height);
 void tb_content_size_at(tb_window *w, int *width, int *height);
@@ -515,6 +517,12 @@ void tb_content_size_at(tb_window *w, int *width, int *height);
  * screen. A smallest of 0 (as made) keeps it the size it is. */
 void tb_set_size_limits_at(tb_window *w, int min_width, int min_height,
                            int max_width, int max_height);
+/* Shows program `task`'s window inside w, at (x, y), width x height
+ * points, with no frame; clicks and keys there go to it. Only for a
+ * program w's own program started with gs_spawn_kept (Tinker Workshop's
+ * Live pane; windowserver.h, ws_host). Call again when the place
+ * changes; a width of 0 lets it go. False if w isn't open yet. */
+bool tb_show_program_in(tb_window *w, int task, int x, int y, int width, int height);
 
 /* ---- Desktop-only calls in text ----
  * tb_set_painter, tb_set_size_limits, tb_set_full_screen,

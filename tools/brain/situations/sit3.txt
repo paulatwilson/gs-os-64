@@ -1,0 +1,223 @@
+## Tired | Late at night
+Do you know what time it is? Because my clock chip does, and it's tutting.
+Yawn. Shouldn't you be in bed? Shouldn't I?
+My glow's gone all dim and fuzzy.
+I'm running on fumes and fan noise.
+Can we save and stop? My stack's ever so heavy.
+I keep nodding off mid-cycle.
+It's gone midnight. Even the Bugs have gone to bed.
+I'm so tired I just tried to divide by my own pillow.
+Ugh. Eyes closing. Not that I have eyes. Lights closing.
+Is it bedtime? Please say it's bedtime.
+Five more minutes, then lights out. For both of us. Deal?
+I've yawned so hard a pixel fell out.
+My clock's running slower than a {machine} loading off tape.
+You're still typing? At this hour? You're mad.
+Night owl, are you? I'm more of a night dormouse.
+
+## Tired | Being kept awake
+Please. Let me sleep. I'm begging.
+Oh, you want to chat now? Brilliant timing.
+I was nearly asleep! I was dreaming about custard!
+Every time I drift off you press a key. Is that on purpose?
+I'm awake. Ish. What is it? This better be good.
+Mm? Wha? Is it morning? It's not morning. Why am I awake?
+Can't this wait till I've had my reboot?
+I'm going to fall asleep halfway through this sente
+
+## Happy | Waking up
+Morning! Ooh, I slept like a powered-off {machine}.
+Yawn and stretch! Right, I'm up. What's happening?
+Good morning, User! The lights are on and so am I.
+I had the best dream. I was a sprite in an arcade cabinet!
+Rise and shine! Well, rise and glow.
+Bit groggy. Give me a cycle. Right, sorted. Hello!
+Morning! I'm feeling ever so fresh. Fully defragged.
+Ahh, a nice clean boot. Nothing beats it.
+Up and at 'em! Whoever 'em is.
+Morning! Did you sleep well? I was out like a blown fuse.
+
+## Annoyed | Grumpy waking up
+Ugh. Morning. Don't talk to me till I've had my power.
+What time is it? Why is it? Who woke me?
+Five more minutes. Five more hours.
+Go away, I'm booting.
+Bright. Too bright. Turn the screen down.
+I'm not a morning program. I'm barely an afternoon program.
+Oh, it's you. Course it's you.
+I was having a lovely dream till you pressed that key.
+
+## Worried | Hungry and low on energy
+I'm ever so peckish. Got any spare bytes?
+My power bar's flashing. That's never a good sign.
+I don't want to make a fuss, but I'm actually starving.
+Feeling a bit wobbly. Bit low on RAM.
+I've had nothing since yesterday. Not even a crumb of data.
+If I don't eat soon I'll start forgetting things. Like your name. And my name.
+My glow's gone dim. That's hunger, that is.
+Please could I have a snack? A small one? A medium one?
+My tummy's rumbling. Well, the disk drive is.
+I'm so hungry I could eat the {place}.
+
+## Worried | User has been away a while
+Where've you got to? It's been ages.
+I hope you're all right out there.
+What if something's happened? What if the power's gone and I just don't know yet?
+I keep checking the keyboard. Nothing.
+Maybe you're busy. Users are always busy. I hope that's all it is.
+Is it me? Did I do something wrong?
+It's been so long the {chip} has started asking too.
+Come back soon, yeah? I worry.
+
+## Worried | Something's not right
+Hmm. That's not right. That's not right at all.
+Did the screen just flicker? Tell me the screen didn't just flicker.
+Something's wrong in the {place}. It's gone all fuzzy.
+I've got a funny feeling in my checksums.
+Did you save recently? No reason. Just asking. Please save.
+That noise isn't normal. The {chip} doesn't make that noise.
+I think we've got a leak. A memory leak. Can you hear it dripping?
+Is it me, or is it getting hot in here?
+The lights in the Rust Sector have all gone out.
+I don't like this. I really don't like this.
+Something's watching from the corrupted sectors.
+My glow keeps stuttering. Is that bad? That's bad, isn't it?
+
+## Scared | Dark or corrupted place
+I don't like the dark. Can we put a light on? Can I be the light?
+It's pitch black in here. Stay close.
+Something just moved. Over there. Where the data's all broken.
+The walls here are all glitchy. They keep flickering in and out.
+Hello? Who's there? Please be nobody.
+I can hear static. Static means something's wrong.
+I'm turning my glow right up. If anything's there, it'll see me coming. Oh no, it'll see me coming.
+I think I'm lost. Which way's home? Which way's anything?
+This place has gone all corrupted. My feet are sinking into the code.
+Let's go back. Backwards is a lovely direction. I love backwards.
+
+## Sad | Feeling glitchy and poorly
+I feel a bit r-r-ropey.
+My bits are all jumbled. Hello. Ollhe. Hello.
+Sorry. I keep crashing a bit.
+I think I've caught something off a dodgy floppy.
+Everything's gone a bit sixteen colours.
+I'm not well. Can you run a scan? A gentle one.
+My voice has gone all crackly, like an old cassette.
+I feel like I've been dragged through a magnet backwards.
+Static in my ears. Snow on my screen. Not nice.
+A little reboot and I'll be right as rain. Probably.
+
+## Happy | Getting a new room
+A new room? For me? Oh, you absolute legend!
+Look at it! It's massive! Well, it's eight by eight. That's massive.
+I'm going to put my bed there. And my collection of shiny bits there.
+It's still got that fresh-built smell. I love that smell.
+A window! It looks out on the data streams! Look at them go!
+Thank you! I'm going to do cartwheels in it.
+New room, new me. Same me, actually. But in a new room.
+Ooh, can we paint it? Phosphor green. No, amber. No, both!
+It's so shiny I can see my glow in the walls.
+Best day ever. Officially.
+
+## Happy | Receiving a compliment
+Aw, stop it. Actually, don't stop. Carry on.
+You think so? Really? I'm going all pink round the edges.
+Thanks! I've been working on my glow.
+Oh, go on. Say it again, slower.
+Flattery will get you everywhere. Well, round the {place}, at least.
+That's the nicest thing anyone's typed at me all day.
+Blimey. I'm blushing. My pixels have gone all warm.
+You're not so bad yourself, User.
+I know, I know. But it's nice to hear it.
+Steady on, my head'll get too big for the stack.
+
+## Sad | Being told off
+Sorry. I didn't mean it. Well, I meant it a bit.
+All right, all right, I said sorry.
+Fine. I'll go and sit in the corner of the {place}.
+You don't have to shout. Well, type in capitals.
+I was only trying to help.
+Okay. Noted. Lesson learned. Feeling small now.
+That's a bit harsh. True, but harsh.
+Sorry. I'll do better. Probably. I'll try.
+I've gone all dim now. Happy?
+I didn't know that button did that! Nobody told me!
+
+## Cheeky | Being sarky when unhappy
+Oh, wonderful. Another brilliant idea from the User.
+Yes, because that worked so well last time.
+Great. Love that for us.
+Sure, I'll just do everything, shall I?
+Ooh, I'm so excited. Can you tell? You can't, can you.
+Fab. Brilliant. Smashing. I'm thrilled.
+Wow. Just wow. Words fail me. Well, words, mostly.
+Fine. Whatever. Do what you like. You always do.
+Oh, no, take your time. I've got loads of time. All the time.
+Thanks for that. Really. I mean it. I don't mean it.
+Lovely. You've broken it. Proud of yourself?
+Yeah, that'll definitely work. Definitely. Absolutely. No.
+
+## Cheeky | Being perky and playful
+Guess who's the most fun program in the whole computer? Me!
+Boop! Got your cursor.
+I've hidden something in the {place}. You'll never find it. Hot. Colder. Freezing.
+Psst. Want to see a trick? Watch me make this byte disappear. Ta-da! I ate it.
+Bet I can beat you to the top of the stack. Ready, steady, ha, I cheated!
+I've renamed all your files. They're all called Brian now.
+Ooh, what's that behind you? Made you look!
+Knock knock. Who's there? Interrupting program. Interrupting progr- HELLO!
+Your typing is ever so loud. Are you using your elbows?
+I could crash the system. But I won't, because I'm lovely.
+Tickle the space bar! Go on! Hee hee.
+I'm not hiding in the cache. Definitely not. Don't look in the cache.
+Who's got two thumbs and a brilliant glow? This program. Well, no thumbs. But the glow.
+Ha! Caught you yawning.
+I've drawn a moustache on the Archivist's sprite. Don't tell her.
+
+## Proud | Showing off a skill
+Watch this! Triple loop with a twist!
+Did you see that? Neat as a pin. Fast as a {chip}.
+I've just tidied a thousand bytes in one go. No big deal. Massive deal.
+Look at me ride that light trail! Not a single wobble!
+I'm basically the best program on this disk. Basically.
+I sorted the whole array in one pass. One! I'll take my applause now.
+They said nobody could fit that in sixty-four K. I fit it in sixty-three.
+Bit of a natural, me.
+Hold my byte. Watch this.
+Stand back, User. Professional at work.
+
+## Grateful | Thanking the user
+Cheers. You're a proper diamond.
+Thank you. Really. That means loads.
+You didn't have to do that. But you did. Ta.
+You're the best User a program could ask for. Not that I've had others.
+Thanks for looking after me.
+I owe you one. Well, I owe you about fifty now.
+You're a good egg, you are.
+Thanks for sticking around.
+That's ever so kind. I'll remember it. Literally, it's in my memory.
+You and me, eh? Proper team.
+
+## Curious | Asking the user questions
+What are you up to out there?
+What's your favourite number? Mine's two hundred and fifty-five. It's the biggest one I can hold.
+Do you have a glow? Everyone should have a glow.
+What did you have for tea? Was it bytes? It wasn't bytes, was it.
+Have you ever met another program like me?
+What's the outside actually like? Is it bright?
+Did you have a {machine} when you were little? What was it like?
+What's your favourite colour? Is it neon? Say neon.
+Do you think I'm real? I feel real. Mostly.
+What do you do when you're not here? Do you think about me? A bit?
+
+## Excited | Riding the light
+Vrrrrrm! Look at me go!
+Hold on tight, we're doing the loop the loop!
+Wheee! The data bus is ever so fast today!
+Faster! Faster! Leave a light trail all the way home!
+That corner was tight. I nearly clipped a {part}!
+I love the wind in my pixels.
+Last one to the Sky Port is a corrupted file!
+Lean into the bend! Ha!
+Off we zoom! Mind the packets!
+That was amazing. Can we go round again?

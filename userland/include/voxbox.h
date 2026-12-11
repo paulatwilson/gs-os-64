@@ -746,7 +746,17 @@ static bool vox_render(struct vox_say *s, float *out, int n, float rate)
  * sounds. Music Shop trusts none of it: vox_wire_check. */
 
 #define VOX_WIRE 0x42584F56u            /* "VOXB" */
-#define VOX_LEVEL 18000.0f              /* a sample's worth of 1.0, of 32,767: as loud as a song */
+/* A sample of the voice as one of the mix's (of 32,767). A voice is
+ * spiky: a few tall peaks, and much quieter between. Turned up straight,
+ * the peaks clip before the rest is loud enough to hear over a song. So
+ * it's pressed gently: quiet parts come up about three times, and the
+ * peaks lean over (never past VOX_LEVEL) rather than being cut off. */
+#define VOX_LEVEL 22000.0f
+static int vox_level(float x)
+{
+    float u = 3 * x;
+    return (int)(VOX_LEVEL * u / (1 + (u < 0 ? -u : u)));
+}
 
 struct vox_wire {
     u32 magic, phrases;

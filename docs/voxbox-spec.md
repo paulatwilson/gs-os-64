@@ -66,6 +66,7 @@ On Linux, `tools/voxbox/say.c` into WAV files. Paul listens; a speech recogniser
 - **One line a program at a time:** a new one takes over. About 40 words (512 sounds) at most: more is an error, `Too big`.
 - **Singing keeps time with the song:** each line starts at its place in the song's ticks, checked every 20 ms piece and placed to the sample, and again each time the song loops. Two lines at once at most. It keeps time only with a song of one tempo (Tinker's songs are).
 - **Loudness evened out:** a high voice was five times louder than a deep one (a buzz's size grows with its pitch); fixed in the source.
+- **Louder (Paul, 11 Dec 2026):** a voice is spiky, so turned straight up its peaks clipped against the theme (44 samples at the limit) before the rest was loud enough. Now it's pressed gently (`vox_level`): quiet parts about three times louder, peaks leaning over, never cut. In the theme, its lead and pad are a little quieter under him. Measured in QEMU: the theme's peak 27,410 of 32,767, nothing at the limit.
 - **The pitch is worked out each millisecond,** not each sample (a power function 48,000 times a second was the dearest thing in it).
 - Tested in QEMU (the cloud), sound recorded through QEMU's WAV output: `Speech` in text, built inside GS/OS. A speech recogniser, given the recording, wrote down the three spoken lines right but for "GPU" as "GP" and "sprites" as "stripes"; the phonemes as "hello world"; and the sung line each time round the song ("I live inside the cone"). 300 words gave `Music Shop: Too big`. On the desktop, `Title` played its theme with him singing for three times round, nothing clipped.
 - *Not tested:* the leak loop to its end, and with `leak`; on Paul's Mac (`tools/tests/speech-test.sh`); Music Shop's cost with several voices at once.
@@ -81,3 +82,13 @@ On Linux, `tools/voxbox/say.c` into WAV files. Paul listens; a speech recogniser
 
 - How it sounds to Paul's ear. A recogniser can't judge "British" or "nice".
 - Its cost inside Music Shop: it works out every sample, not measured yet.
+
+## The tube mouth: a try-out (11 Dec 2026)
+
+Paul's find: Pink Trombone (Neil Thapen, MIT licence). `userland/include/voxtube.h`, written afresh from the method; `tools/voxbox/tube.c` to hear it; `tools/voxbox/fit.py` fits its vowels. Not in GS/OS. The reading, word list, tune and rhythm are VoxBox's, unchanged.
+
+- **The mouth is a tube** of 41 to 48 pieces (a high voice has a shorter throat), with a nose joined on, and a rounder buzz (the Liljencrants-Fant pulse).
+- **Vowels work, and fit themselves.** For each vowel, every tongue and lip shape on a grid was tried, and the one whose tube rings nearest VoxBox's formants kept: F1 and F2 land within a few Hz for all 20 (IY wanted 295 and 2371, got 292 and 2390).
+- **Consonants are behind.** With the hiss made by the tube's own rush of air (Pink Trombone's way), the recogniser got 45 to 60 words of 99 wrong (VoxBox: 4), hearing P for T and K. With VoxBox's own hisses and bursts put beside the tube: 32 (deep voice) and 53 (middle).
+- *Not known:* whether more work closes the gap. L, W, R and the stops' places are the weak part. Fitted for one voice size only.
+- **Paul heard both (11 Dec 2026): VoxBox "sounds way better".** The tube is shelved. VoxBox, by formants, is the voice.

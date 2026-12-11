@@ -261,6 +261,26 @@ int tbx_plain_key(int key)
     return letter - 'A' + 1;
 }
 
+/* Shown in Tinker Workshop's Live pane (WS_HOSTED): a click tells the
+ * Workshop which control it was on, as a line of output only it reads
+ * (GS_SPAWN_KEEP_OUTPUT): Tab "workshop-pick" Tab, then the control's
+ * number in the order made, and its box in points; 0 and the window's
+ * size for none. The Workshop finds the line that made it. */
+static void report_pick(tb_window *w, int x, int y)
+{
+    if (!w || !w->hosted || !w->points)
+        return;
+    tb_control *found = NULL;
+    for (tb_control *c = w->controls; c; c = c->next)
+        if (!c->hidden && x >= c->x && y >= c->y && x < c->x + c->width && y < c->y + c->height)
+            found = c;                   /* the last made is on top */
+    char line[96];
+    int n = found ? snprintf(line, sizeof(line), "\tworkshop-pick\t%d\t%d\t%d\t%d\t%d\n",
+                             found->made, found->x, found->y, found->width, found->height)
+                  : snprintf(line, sizeof(line), "\tworkshop-pick\t0\t0\t0\t0\t0\n");
+    gs_write(1, line, (u64)n);
+}
+
 void tbe_modal_wait(u64 wait, struct tbx_input *in)
 {
     /* A scroll pill fading in a dialog wakes it, as TBX_NOTHING, so the
@@ -592,6 +612,8 @@ static bool next_event(tb_event *e, u64 timeout_ms)
                 continue;
             }
             tbk_clear();                     /* a click anywhere else lets it go */
+            if (!focus_only)
+                report_pick(in.window, in.x, in.y);
             int used = tbc_rename_click(in.window, in.row, in.col, in.x, in.y, e);
             if (used == 2) {
                 tbw_cancel_click();

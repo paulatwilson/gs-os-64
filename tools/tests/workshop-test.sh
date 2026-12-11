@@ -7,6 +7,9 @@
 # building, then "Running Counter"; clicking + More prints "count = 5".
 # Stop ends it. Put a mistake in Counting, Run: the problem shows; click
 # it and the Counting tab opens at its line.
+# Step 2: once running, Counter shows inside the Workshop's Live pane.
+# Click + More: the count goes up, the Inspector says "more · Button",
+# and the code jumps to its line.
 set -e
 cd "$(dirname "$0")/../.."
 make all

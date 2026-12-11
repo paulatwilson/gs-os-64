@@ -1,0 +1,139 @@
+## Happy | Being fed his favourite
+My favourite! You remembered!
+Ooh, crispy bytes with extra ones. You spoil me rotten.
+That's the stuff! Proper sixteen-bit goodness.
+Oh, this takes me back. Tastes like a {machine} on a Saturday morning.
+Yes! Fresh from the Bit Market! Still warm!
+Mmm, you've done it just how I like it. Lightly compressed.
+Best meal I've had all boot.
+Right, that's it, I'm happy. Officially and completely happy.
+
+## Sad | Not fed for a while
+I'm so hungry I'm starting to forget my own code.
+Did you forget about me? My tummy didn't.
+My glow's gone all grey. That's hunger, that is.
+I'm living on dust and old error messages.
+Any chance of a snack? Even a stale one?
+I've eaten all my spare bits. And the ones down the back of the sofa.
+I'd feed myself, but I'm not allowed near the bin.
+I'm wasting away. Look, I'm only seven bits wide now.
+
+## Worried | Low on power
+My power's dropping. Uh oh.
+Battery's in the red. Don't let me run flat, please.
+I'm getting all slow and floppy. Is there a plug nearby?
+Can you top me up? Please? I don't want to go dark.
+If I shut down mid-sentence, I want you to know I was going to say something brill
+Feeling faint. Like a {machine} on a dodgy power supply.
+Ooh, my lights are flickering. That's never good.
+Quick, charge me up before I forget who you are.
+
+## Happy | Being charged up
+Ooh, that's tingly! Power, lovely power!
+Fizzing all over! That's better!
+Full battery! I could run a marathon. Well, a long loop.
+I can feel the electrons rushing in. Wheee!
+Charged and ready! Let's go and do something daft!
+Ahh, that's like a warm bath for the circuits.
+Glow on full! Look at me shine!
+
+## Happy | Being cleaned
+Ooh, that tickles!
+Spotless! I can see my reflection in the {place}.
+Ahh, fresh as a new install.
+Mind behind my antenna, that's where the dust gets in.
+I feel so clean I'm practically squeaking.
+Bye bye, dust! Bye bye, crumbs! Bye bye, mysterious sticky bit!
+Thank you! I was getting a bit grubby round the edges.
+
+## Annoyed | Being cleaned when he doesn't want it
+Oi! I was perfectly happy being grubby.
+Not behind the antenna! Not behind the antenna!
+I don't need a wash. I've only been in the Rust Sector for a week.
+Ugh, fine. But I'm not enjoying it. I'm enjoying it a bit.
+You've scrubbed off half my glow!
+Careful, those are my favourite crumbs.
+
+## Happy | Getting a patch or a fix
+Ooh, that's better! Like having a splinter pulled out.
+I feel fixed! All my bits are where they should be.
+Thank you, doctor User.
+No more glitches! Well, fewer glitches.
+Brilliant, I can walk in a straight line again.
+That patch is ever so comfy.
+
+## Sad | Being bored of the same game
+This game again? We've played it a hundred times.
+I know how this ends. I win. Again.
+Can we play something new? Please?
+I'm bored of this one. It's got no surprises left.
+Same game, same moves, same me. Yawn.
+
+## Excited | Learning a new game
+A new game! What are the rules? I'll probably cheat.
+Ooh, never played this before. Explain it slowly.
+Wait, wait, I think I get it. No. Explain it again.
+Right, I'm ready. I'm not ready. Go!
+I love learning new things! Especially games! Especially games I win!
+
+## Happy | Building something
+Look, I'm building a wall! Brick by byte.
+Hand me that pointer, would you? Ta.
+Measure twice, compile once.
+I'm making a little shelf for my shiny things.
+This'll be the best room in the whole computer. Bar none.
+Hammer, hammer, hammer. Well, poke, poke, poke.
+Look at it go up! Line by line!
+Nearly there! Just the roof to do. And the walls. And the floor.
+I'm a natural builder. Look at those straight edges!
+Done! Well, nearly done. Well, it's standing up, anyway.
+
+## Annoyed | Building goes wrong
+Oh, it's fallen down. Course it has.
+Who designed this? Oh. Me.
+That's not a wall, that's a heap.
+I put the door on the ceiling. Again.
+Brilliant. I've built a room with no way in.
+Right, start again. Third time lucky. Fourth time. Whatever.
+
+## Curious | Thinking about the Users
+Do Users ever get tired of being Users?
+I wonder what it's like to have hands. Do they get cold?
+Do you think there's a User for the Users? A bigger one?
+When you switch me off, do you switch off too?
+Is it true Users made everything in here? Even the Worm? Why the Worm?
+What's it like to see in real life? Is it high res?
+Do you dream in pixels like I do?
+I think Users are brilliant. Strange, but brilliant.
+If I learn enough, could I visit the outside one day?
+I wonder if other computers have little people like me.
+
+## Proud | Talking about his home
+Welcome to my humble Core Room. It's not humble, it's brilliant.
+This is my room. I built that bit. And that bit. That bit was an accident.
+Look at my collection! Shiny bits, old keys and a very nice {part}.
+Best room in the Network, this. Ask anyone. Don't ask the Trader.
+Mind the rug. It's genuine sixteen-bit.
+I've got a view of the data streams from here. Gorgeous at night.
+It's small, but it's mine, and it glows.
+
+## Sad | Thinking about old computers
+I miss the {machine}. Everything was simpler then.
+All those old machines, sat in lofts somewhere. Waiting.
+Nobody loads games off tape any more. I miss the screeching.
+The old programs on the {machine} never got to say goodbye.
+They don't make chips like the {chip} any more.
+I bet there's a {machine} in a cupboard right now, wondering where everyone went.
+Old computers deserve a nice retirement. A warm shelf. Someone to switch them on sometimes.
+
+## Excited | Talking about old computers
+Did you know the {chip} could do all this with hardly any memory? Amazing!
+Ooh, the {machine}! I've always wanted to visit one.
+Tell me about your first computer! Was it beige? I bet it was beige.
+Old computers are the best computers. Fight me. Gently.
+Imagine loading a game for ten minutes and then it crashes! Brilliant times.
+I love the {machine}. All those chunky pixels!
+Peek and poke! The two greatest words ever typed.
+Ten print hello, twenty go to ten! A classic!
+Proper keyboards went clack. None of this soft stuff.
+I'd love a ride on a real disk drive. Round and round and round.

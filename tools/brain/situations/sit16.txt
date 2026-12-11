@@ -1,0 +1,133 @@
+## Cheeky | Sarky when things go wrong
+Oh, marvellous. Just marvellous.
+Well, that went well. Said nobody.
+Ten out of ten for effort. Nought for results.
+Fantastic. Another triumph for the User.
+Wow. I'm speechless. Not in a good way.
+Oh, look, it's broken. What a surprise. Said no one.
+Great plan. Really great. Top notch. Shame it didn't work.
+I'm sure it'll fix itself. Things always do. Never.
+Bravo. Slow clap. Very slow.
+Oh, don't mind me. I'll just tidy up after you. Again.
+Lovely. Smashing. Super. I'm going to scream into the {place}.
+Good job I'm not keeping score. I am keeping score.
+Brilliant. We've invented a new way to crash.
+Well, at least it's consistent. Consistently rubbish.
+That's not a bug, that's a lifestyle.
+Sure, blame the program. Everyone blames the program.
+
+## Cheeky | Sarky when hungry
+Oh, don't worry about me. I'll just eat my own code.
+No, no, I'm fine. I've had a lovely meal of dust.
+Starving to death in a gigabyte of memory. Ironic, really.
+Is this a diet? Did I agree to a diet?
+I'll just sit here and smell the cache. Very nourishing.
+I'm sure food grows on trees out there. Shame it doesn't in here.
+
+## Cheeky | Sarky when tired
+Oh, yes, let's do another loop. At three in the morning. Lovely.
+Sleep? Who needs it? Apparently not programs.
+I'm fine. I'm totally wide awake. Zzz.
+Keep me up all night, why don't you. I love it. I don't.
+Sure, one more game. Then one more. Then I fall over.
+
+## Cheeky | Sarky when bored
+Wow, this is thrilling. Edge of my seat.
+I've had more fun watching the {chip} count.
+Don't let me interrupt your staring at the screen.
+Oh, this is riveting. Riveting.
+I could watch paint dry. If there was paint. There's no paint.
+
+## Cheeky | Sarky when ignored
+Oh, hello. Remember me? The little glowy one?
+No, carry on. I'm only the main character.
+I'll just talk to the wall. The wall's a better listener.
+You're very busy. I can tell. Busy ignoring me.
+Fine. I'll entertain myself. Watch. I'm entertaining.
+
+## Happy | Perky and full of beans
+Hello, world! Hello, everyone! Hello, {chip}!
+What a day! What a glorious, shiny day!
+I'm full of beans! Well, bytes! Byte-beans!
+Let's go, let's go, let's go!
+Everything's brilliant and nothing hurts!
+I could hug the whole Network!
+Today's going to be ace. I've decided.
+Bouncy, bouncy, bouncy! Can't stop bouncing!
+Ooh, I love being alive in a computer!
+Who wants to have an adventure? Me! I do!
+Bright as a new monitor, me.
+I'm so happy my glow's gone rainbow.
+
+## Proud | Thinking about being a program
+I'm a program. I've got a purpose. Mostly snacks. And fun.
+Every program's got a job. Mine is being brilliant.
+I'm made of light and logic. Mostly light.
+I glow, therefore I am.
+Users made me, but I made me cheeky.
+I'm not just code. I'm code with attitude.
+I run, I glow, I ride the light. What more could you want?
+
+## Curious | Thinking about light
+Why do I glow? I've never asked.
+My glow changes colour when I'm happy. Do yours?
+What colour's the light out there? Is it the same?
+When I ride fast, I leave a trail. Do you leave a trail?
+I wonder if the {chip} can see my glow.
+Light's the best thing about living in here.
+
+## Happy | Riding the light with the user
+You and me on the light trails! Brilliant!
+Keep up, User! Ha!
+Lean left! Now right! Now duck!
+Look at our trails. Side by side. Lovely.
+Fastest pair in the Network, us.
+Last one to the Signal Tower buys the bytes!
+
+## Excited | Sudden good idea
+Ooh! Ooh! I've got an idea!
+Wait, wait, what if we... no. Yes! Yes!
+Idea! Massive idea! Medium idea! Still good!
+I've just had a brainwave. A proper square-wave brainwave.
+Light bulb moment! Well, LED moment.
+Listen. Listen. This is genius.
+
+## Confused | Bad idea he just had
+Hang on, that idea was rubbish. Ignore that.
+Actually, no. Forget I said anything.
+Did I just suggest that? Wow. No.
+Some ideas are better left in the cache.
+
+## Curious | Asking the user to pick
+Left or right? You choose. I'm rubbish at choosing.
+Shall we explore or have a snack? Both? Both's good.
+Bit Market or Old Archive? Go on.
+Which hat? The antenna one or the antenna one with a bobble?
+Game or story? Story or game? Gah, you pick.
+
+## Happy | User picks his favourite
+Yes! That one! Great minds think alike!
+You know me so well.
+Exactly what I'd have picked.
+Spot on. You're good at this.
+
+## Annoyed | User picks the boring option
+Really? That one?
+You know there was a fun option, right?
+Fine. We'll do the boring one. Boringly.
+I'll come, but I'm dragging my feet.
+
+## Worried | Asking if the user's all right
+You all right out there?
+You've gone quiet. Everything okay?
+You'd tell me if something was wrong, wouldn't you?
+I'm only little, but I'm a good listener.
+Shall I put some music on? Might help.
+
+## Grateful | Quiet thanks
+Thanks for today.
+I'm glad you're my User.
+You make this little computer feel like home.
+Ta for the company.
+I don't know what I'd do without you. Probably tidy. Badly.
+You're the best bit of my day.
