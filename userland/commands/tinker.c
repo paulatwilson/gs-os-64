@@ -166,8 +166,11 @@ static int take(struct finder *fd, const char *path, struct tk_source *src)
 {
     struct gs_file_info info;
     int err = gs_info(path, &info);
-    if (err == GS_ERR_NOT_FOUND)
-        return err;
+    /* A part of the path that's a file is nothing here too: source/talk/songs
+     * looked for from source/talk goes through the Tinkle file talk, as
+     * GSFS files have no .tnkl to tell them from folders. */
+    if (err == GS_ERR_NOT_FOUND || err == GS_ERR_NOT_FOLDER)
+        return GS_ERR_NOT_FOUND;
     if (!err && strcmp(info.type, "TNKL") != 0 && strcmp(info.type, "TNKR") != 0) {
         snprintf(fd->why, sizeof(fd->why), "%s is a %s file, not a Tinkle file (TNKL)", path, info.type);
         return WRONG_TYPE;
