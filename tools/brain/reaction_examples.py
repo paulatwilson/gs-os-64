@@ -24,6 +24,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('drafts', type=Path)
     parser.add_argument('test', type=Path)
+    parser.add_argument('--semantic', action='store_true',
+                        help='compare Model2Vec embeddings instead of word overlap')
     args = parser.parse_args()
     examples = [
         (row['user'], row['target'].split('|', 1)[0].strip())
@@ -33,19 +35,39 @@ def main():
     labels = sorted({label for _, label in examples})
     if not {'HURT', 'NONE'} <= set(labels):
         parser.error('drafts must contain HURT and NONE examples')
-    for case in json.loads(args.test.read_text()):
-        if any(case['player'].casefold() == user.casefold() for user, _ in examples):
-            parser.error('a test message is also a draft example')
-        query = features(case['player'])
+    cases = json.loads(args.test.read_text())
+    draft_messages = {user.casefold() for user, _ in examples}
+    if any(case['player'].casefold() in draft_messages for case in cases):
+        parser.error('a test message is also a draft example')
+    if args.semantic:
+        try:
+            from model2vec import StaticModel
+        except ImportError:
+            parser.error('install model2vec in your Python environment to use --semantic')
+        model = StaticModel.from_pretrained('minishlab/potion-base-2M')
+        vectors = model.encode([user for user, _ in examples] + [case['player'] for case in cases])
+        draft_vectors = vectors[:len(examples)]
+        queries = vectors[len(examples):]
+
+        def compare(left, right):
+            norm = sqrt(float((left @ left) * (right @ right)))
+            return float(left @ right) / norm if norm else 0.0
+    else:
+        draft_vectors = [features(user) for user, _ in examples]
+        queries = [features(case['player']) for case in cases]
+        compare = similarity
+    for case, query in zip(cases, queries):
         scores = {
-            label: max(similarity(query, features(user))
-                       for user, tag in examples if tag == label)
+            label: max(compare(query, vector)
+                       for vector, (_, tag) in zip(draft_vectors, examples) if tag == label)
             for label in labels
         }
         best, runner_up = sorted(scores, key=scores.get, reverse=True)[:2]
-        if scores[best] < 0.4 or scores[best] - scores[runner_up] < 0.15:
-            best = 'UNSURE'
-        print(f"{best:6} expected {case['expected']:6}  {case['player']}")
+        margin = scores[best] - scores[runner_up]
+        result = best if scores[best] >= 0.4 and margin >= 0.15 else 'UNSURE'
+        print(f"{result:6} expected {case['expected']:6}  {case['player']}")
+        if args.semantic:
+            print(f"  Closest: {best} ({scores[best]:.3f}), {runner_up} ({scores[runner_up]:.3f})")
 
 
 if __name__ == '__main__':
