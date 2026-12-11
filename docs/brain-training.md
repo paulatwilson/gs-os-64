@@ -16,6 +16,22 @@ A medium model trained for 20,000 steps on the same expanded data took 1,977.3 s
 
 The 200,000-step medium run finished in 20,417.7 seconds on the Mac GPU. With the fixed checkpoint comparison, 20,000 to 200,000 steps reduced base loss from 4.203 to 3.900 and dialogue loss from 3.050 to 2.397, but situation loss increased from 1.539 to 1.706. These are sampled checks, not full-corpus measurements. Eight of 24 final-checkpoint replies exactly copied labelled training responses; some fitted the situation, others did not, and other replies remained muddled. No single checkpoint was best on every source. The final model passed `test-gs.py` through the Tinker library on an isolated QEMU disk, including file-error and cancellation checks; this is a runtime check, not proof of dialogue quality. All output from this run remains non-commercial.
 
+## Focused situation experiment
+
+`python3 tools/brain/audit_situations.py` checks the prepared lines against their source and tokenizer. The current set has 3,022 examples across 24 moods and 397 mood/situation pairs. Its existing split has 2,720 training and 302 held-out examples, with no exact reply in both sets and no held-out reply exactly matching a line in `lines.txt`. All held-out label pairs also appear in training, so this checks new wording for familiar situations, not unfamiliar situations. These checks do not establish whether the labels are appropriate. Add `--review` to list the examples grouped by their labels; they have not all been reviewed for meaning.
+
+`tools/brain/focus.py` is a separate proposed experiment. It begins with a saved model's weights and a **new** optimizer, not a resume of the old optimizer. It trains on complete labelled examples, scoring reply tokens and end-of-reply rather than the prompt or padding. The experiment samples only situation lines, so it may make the model worse at general language. The tokenizer and training and held-out data must match the original run; the script refuses a mismatch and saves the situation token files with the new run. It preserves the source model's non-commercial status.
+
+For a 600-step test from the overnight run's 20,000-step checkpoint:
+
+```sh
+python3 tools/brain/focus.py work/brain/runs-noncommercial/20261211-023627-49464/checkpoint-020000.pt --start
+```
+
+Omit `--start` for a plan. No focused run has been started yet. The script measures all 302 held-out replies before training and every 200 steps. With the source checkpoint the full held-out reply loss was 3.388; the overnight run's 100,000-step and final checkpoints scored 3.461 and 3.555 on the same check. Lower is better, but this does not by itself show whether generated replies fit. Use `--measure` without `--start` to repeat the full held-out check on a checkpoint. Compare generated replies and general-language scores as well, using `evaluate.py` and `compare.py`. The small early checks justified trying the 20,000-step checkpoint; they do not prove it is the best starting point.
+
+`python3 tools/brain/test_focus.py` checks the response and padding masks without training. The 302 held-out replies were also checked for exact full-line matches against the current base training text; none were found. Similar phrases or passages in books were not ruled out.
+
 ## Check before starting
 
 - `python3 tools/brain/train.py --noncommercial` prints a plan without training.
