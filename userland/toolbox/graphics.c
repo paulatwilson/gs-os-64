@@ -746,6 +746,8 @@ bool tb_key_held(int usb)
 static void key_from(const struct ws_event *e, tb_window *w)
 {
     u32 m = e->mods;
+    if (w && w->design)
+        return;                         /* frozen in Tinker Workshop's Design: keys don't reach it */
     bool command = (m & GS_MOD_SYSTEM) || ((m & GS_MOD_CTRL) && (m & GS_MOD_ALT));
     if (w && (w->flags & TB_WINDOW_TERMINAL) &&
         !(command && e->code >= 0x04 && e->code <= 0x1d)) {

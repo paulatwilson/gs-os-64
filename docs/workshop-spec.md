@@ -155,6 +155,13 @@ The Workshop needs these before it can be written in Tinker:
        - A Debug menu: Debug (D), Pause (P), Step over (J), Step in (I), Step out (U), Stop point on this line (B, the cursor's line), Run to this line, Show stop points, Stop points on (ticked). Its items grey out as the buttons do.
        - Run to this line: the app stops there once, leaving no stop point (order `once FILE LINE`); it starts debugging if it isn't.
        - Values changed since the last stop are yellow in VALUES.
+6. **The open jobs (11 Dec 2026, while Paul was out). Built, not yet tried in QEMU.**
+   - Flow scrolls: the mouse wheel over it, or dragging its empty space. Only boxes wholly in view are drawn; the line along the bottom says "scroll for more". New in the Toolbox, for any app: `onMouseWheel(window, (x, y, across, down) => …)`, the wheel over a window's own drawing (C: `TB_MOUSE_WHEEL`, with `wheel_x`, `wheel_y` in `tb_event`). Lists and text under the pointer still scroll themselves.
+   - Dragging from the palette: hold a tile and drag it onto the app (Live or Design); let go and its line is added with the drop point as its left and top (on the 2-point grid). Double-click still adds it at 20, 20.
+   - Editing in the Inspector: Text, Left/Top and Size are fields. Half a second after typing stops, the control's line changes (its last "…", and its four numbers if they're plain), and a running app (not debugging) runs again. `"` and `\` can't be typed there yet. New in the Toolbox: `setShown(control, on)` (C: `tb_show_control`).
+   - Stop points are remembered: kept beside the program in `NAME.stops` (file, Tab, line), written when saving, running and closing, read when opening.
+   - Lists and records open in VALUES and WATCHING: ▸ before one; click its name to open it (▾), a row for each part, inside ones open too. Clicking the value still prints it in full in the console.
+   - Keys don't reach the app in Design (the Toolbox drops them in a window in Design).
 
 ## Still to ask Paul
 
@@ -163,4 +170,4 @@ The Workshop needs these before it can be written in Tinker:
 - Should "This control" be editable (changes going back into the real file, as the spec says), or is read-only fine until later?
 - The mockup's code uses `button(win, …)` and `bigLabel(win, …)`, which Tinker doesn't have. Keep the Workshop to `newXAt` calls only?
 - Flow's dragged dot always adds onClick. Should it ask which event (onChange for a field, onChoose for a list)?
-- Flow has no scrolling: a big program's extra boxes are only named along the bottom. Scroll it, or shrink the boxes?
+- Stop points are kept in `NAME.stops` beside the program. Fine, or somewhere hidden?

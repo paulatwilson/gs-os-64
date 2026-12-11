@@ -32,7 +32,7 @@ import {
     setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, setReadOnly, goToLine,
     setLineMarks, lineMarks, setLineNote, setLitLine, onLineNumberClick, newFieldAt,
     setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn, hideProgramIn,
-    onPaintBehind, drawTitleBar, redraw, onMouseDown, onMouseMove, onMouseUp, setButtonStyle, buttonGo, buttonTool,
+    onPaintBehind, drawTitleBar, redraw, onMouseDown, onMouseMove, onMouseUp, onMouseWheel, setShown, setButtonStyle, buttonGo, buttonTool,
     newMenu, addItem, addSeparator, setMenuBar, setTicked, getLine, run
 } from "Toolbox";
 import {
@@ -108,7 +108,11 @@ type ShownRow = {
     y: int;
     name: string;
     value: string;
+    key: string;               // where it is: "local.who", "local.who/name"
+    openable: bool;            // a list or record: a click opens it
+    depth: int;
 };
+let openValues: string[] = [];  // the lists and records opened, by key
 let valueRows: ShownRow[] = [];  // where each value was drawn: a click prints it in full
 let runToOrder = "";            // Run to this line before the app's started: told it with the stop points
 let stopsOn = true;            // the Stop points button switches them all off and on
@@ -446,6 +450,12 @@ function tileY(k: int): int {
     return bodyTop() + 30 + int(k / 2) * (tileH + tileGap);
 }
 let pickedTile = -1;
+let tileHeld = -1;             // a tile pressed: dragged onto the app, it's added there
+let tileMoving = false;        // moved far enough to be a drag
+let tileX0 = 0;
+let tileY0 = 0;
+let tileAtX = 0;
+let tileAtY = 0;
 
 // The code, and the console under it.
 let code = newTextAreaAt(win, codeX(), codeTop(), codeWidth(), consoleTop() - codeTop());
@@ -455,6 +465,12 @@ setAutoIndent(code, true);
 setCodeColours(code, true);
 let output = newListAt(win, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 46, [], []);
 let checkField = newFieldAt(win, codeX() + 100, height - 24, 190, 22, "");
+
+// The Inspector's fields that can be changed: the control's text, its
+// left and top, and its size. Placed over the wells drawInspector draws.
+let textEdit = newFieldAt(win, 0, 0, 10, 22, "");
+let placeEdit = newFieldAt(win, 0, 0, 10, 22, "");
+let sizeEdit = newFieldAt(win, 0, 0, 10, 22, "");
 
 // The right: Live, Flow or Design.
 let liveTab = 0;               // 0 Live, 1 Flow, 2 Design
@@ -489,6 +505,7 @@ function layOut(w: int, h: int): error {
     moveAt(code, codeX(), codeTop(), codeWidth(), consoleTop() - codeTop());
     moveAt(output, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 46);
     moveAt(checkField, codeX() + 100, height - 24, 190, 22);
+    placeInspector();
     showLive();
     redraw(win);
 }
@@ -694,6 +711,107 @@ let pickedSize = "";
 let pickedNote = "Click a control in the app.";
 let pickedEvents: string[] = [];
 let changedBy: string[] = [];
+let pickedHasText = false;     // its line has "..." to change
+let editTick = 0;              // when an Inspector field was last typed in (0: not since)
+
+// The Inspector can change the picked control's line: one made by the
+// program's own file, while it isn't paused.
+function inspectorEditable(): bool {
+    return pickedLine > 0 && pickedKind != "" && !(paused || crashed) && files.length > 0;
+}
+
+// The fields over the Inspector's wells, shown when they can be used.
+function placeInspector() {
+    let x = liveX();
+    let half = int(liveWidth / 2);
+    let row = inspectorY() + 58;
+    let fx = x + 92;
+    let fw = half - 92 - 12;
+    moveAt(textEdit, fx + 1, row + 1, fw - 2, 22);
+    moveAt(placeEdit, fx + 1, row + 33, fw - 2, 22);
+    moveAt(sizeEdit, fx + 1, row + 65, fw - 2, 22);
+    let on = inspectorEditable();
+    setShown(textEdit, on && pickedHasText);
+    setShown(placeEdit, on);
+    setShown(sizeEdit, on);
+}
+
+// The picked control's values put in the fields.
+function fillInspector() {
+    setText(textEdit, pickedText);
+    setText(placeEdit, pickedBox);
+    setText(sizeEdit, pickedSize.split(" × ").join(", "));
+    editTick = 0;
+    placeInspector();
+}
+
+// "20, 100" or "140 × 32" gives [20, 100]; [] if it isn't two numbers.
+function twoNumbers(words: string): int[] {
+    let parts = words.split("×").join(",").split("x").join(",").split(",");
+    if (parts.length != 2) {
+        return [];
+    }
+    let a, bad1 = int(parts[0].trim());
+    let b, bad2 = int(parts[1].trim());
+    if (bad1 != none || bad2 != none) {
+        return [];
+    }
+    return [a, b];
+}
+
+// Typed in the Inspector: once typing stops (half a second), the
+// control's line changes to match, and a running app runs again.
+function applyInspector(): error {
+    editTick = 0;
+    if (!inspectorEditable()) {
+        return none;
+    }
+    keepCurrent();
+    let all = files[0].text.split("\n");
+    let at = pickedLine - 1;
+    if (at < 0 || at >= all.length || all[at].indexOf("At(") < 0) {
+        return none;
+    }
+    let line = all[at];
+    let changed = line;
+    let words = getText(textEdit);
+    if (pickedHasText && words != pickedText) {
+        if (words.indexOf("\"") >= 0 || words.indexOf("\\") >= 0) {
+            say("✗ The Inspector can't put \" or \\ in a control's text yet: type it in the code.");
+            showConsole();
+        } else {
+            let parts = changed.split("\"");
+            if (parts.length >= 3) {
+                parts[parts.length - 2] = words;
+                changed = parts.join("\"");
+            }
+        }
+    }
+    let place = twoNumbers(getText(placeEdit));
+    let size = twoNumbers(getText(sizeEdit));
+    let boxNow = `${pickedBox}|${pickedSize}`;
+    if (place.length == 2 && size.length == 2 && boxNow != `${place[0]}, ${place[1]}|${size[0]} × ${size[1]}`) {
+        let boxed = withBox(changed, place[0], place[1], size[0], size[1]);
+        if (boxed == "") {
+            say(`✗ Line ${at + 1} works out its place, so the Inspector can't change it.`);
+            showConsole();
+        } else {
+            changed = boxed;
+            pickedBox = `${place[0]}, ${place[1]}`;
+            pickedSize = `${size[0]} × ${size[1]}`;
+        }
+    }
+    if (changed == line) {
+        return none;
+    }
+    pickedText = pickedHasText ? words : pickedText;
+    all[at] = changed;
+    changeProgram(all.join("\n"), at + 1);
+    redraw(win);
+    if (running != 0 && !debugging) {
+        return startRun();
+    }
+}
 
 // The Inspector's fields, two to a row: a name, and its value in a well.
 function field(c: Canvas, x: float, y: float, w: float, name: string, value: string, swatch: int) {
@@ -737,11 +855,12 @@ function drawInspector(c: Canvas) {
     text(c, x + 12 + nw, y + 46, pickedKind, sans, 12, cSoft);
     let half = liveWidth / 2;
     let row = y + 58;
-    field(c, x, row, half, "Text", pickedText, 0);
+    let edits = inspectorEditable();
+    field(c, x, row, half, "Text", edits && pickedHasText ? "" : pickedText, 0);
     field(c, x + half, row, half, "Font", "Ada.64 · 12", 0);
-    field(c, x, row + 32, half, "Left, Top", pickedBox, 0);
+    field(c, x, row + 32, half, "Left, Top", edits ? "" : pickedBox, 0);
     field(c, x + half, row + 32, half, "Colour", "White", cWhite);
-    field(c, x, row + 64, half, "Size", pickedSize, 0);
+    field(c, x, row + 64, half, "Size", edits ? "" : pickedSize, 0);
     field(c, x + half, row + 64, half, "Align", pickedKind == "Label" ? "Left ▾" : "Centre ▾", 0);
     if (pickedNote != "") {
         text(c, x + 12, row + 106, pickedNote, sans, 11, cSoft);
@@ -820,6 +939,11 @@ let flowHandlers: FlowHandler[] = [];
 let flowValues: FlowValue[] = [];
 let flowBoxes: FlowBox[] = [];
 let flowStale = false;         // the code changed since Flow was drawn
+let flowScroll = 0;            // how far Flow is scrolled down, in points
+let flowMaxScroll = 0;         // as far as it goes (what's drawn, less the pane)
+let panning = false;           // dragging Flow's empty space scrolls it
+let panFromY = 0;
+let panFromScroll = 0;
 
 // A control's dot, for dragging a new handler out of it.
 type FlowDot = {
@@ -1120,6 +1244,11 @@ function flowBox(c: Canvas, x: int, y: int, w: int, h: int, edge: int, head: str
     text(c, x + 10, y + 16, fit(head, 12, w - 20), sans, 12, headColour);
 }
 
+// Whether a box at y, h high, is in Flow's pane as scrolled.
+function flowSeen(y: int, h: int): bool {
+    return y >= liveTop() + 4 && y + h <= liveTop() + liveHeight() - 30;
+}
+
 function drawFlow(c: Canvas) {
     workOutFlow();
     flowBoxes = [];
@@ -1127,27 +1256,31 @@ function drawFlow(c: Canvas) {
     let px = liveX();
     let py = liveTop();
     let bottom = py + liveHeight() - 30;
-    let left: string[] = [];   // what didn't fit
+    if (flowScroll > flowMaxScroll) {
+        flowScroll = flowMaxScroll;
+    }
+    let first = py + 16 - flowScroll;  // where the top boxes are, scrolled
 
     // Windows on the left, each control a row with its dot. Where each
-    // control's row is, for wires: [x, y] by name.
+    // control's row is, for wires: [x, y] by name. Only what's in view
+    // is drawn; the wheel (or dragging empty space) scrolls.
     let ww = 136;
     let wx = px + 16;
-    let wy = py + 16;
+    let wy = first;
     let rowNames: string[] = [];
     let rowY: int[] = [];
     let windowY: int[] = [];
     for (let w of flowWindows) {
         let h = 30 + w.controls.length * 18;
-        if (wy + h > bottom) {
-            left = [...left, w.title];
+        let seen = flowSeen(wy, h);
+        if (seen) {
+            flowBox(c, wx, wy, ww, h, cRaise, `▣ ${w.title}`, cWhite);
+            flowBoxes = [...flowBoxes, { x: wx, y: wy, w: ww, h: 22, file: 0, line: w.line }];
+            windowY = [...windowY, wy + 11];
+        } else {
             windowY = [...windowY, -1];
-            continue;
         }
-        flowBox(c, wx, wy, ww, h, cRaise, `▣ ${w.title}`, cWhite);
-        flowBoxes = [...flowBoxes, { x: wx, y: wy, w: ww, h: 22, file: 0, line: w.line }];
-        windowY = [...windowY, wy + 11];
-        for (let k = 0; k < w.controls.length; k++) {
+        for (let k = 0; k < w.controls.length && seen; k++) {
             let name = w.controls[k];
             let ry = wy + 26 + k * 18;
             let colour = controlColour(name);
@@ -1166,14 +1299,14 @@ function drawFlow(c: Canvas) {
     // Handlers on the right, each wired from its control (or window).
     let hw = 164;
     let hx = px + liveWidth - 24 - hw;
-    let hy = py + 16;
+    let hy = first;
     let handlerY: int[] = [];
     for (let hd of flowHandlers) {
         let shown = hd.body.length > 2 ? 2 : hd.body.length;
         let h = 28 + shown * 16 + (hd.from != "" ? 16 : 0);
-        if (hy + h > bottom) {
-            left = [...left, `${hd.event} · ${hd.on}`];
+        if (!flowSeen(hy, h)) {
             handlerY = [...handlerY, -1];
+            hy += h + 12;
             continue;
         }
         let colour = controlColour(hd.on);
@@ -1209,8 +1342,8 @@ function drawFlow(c: Canvas) {
     let vy = hy + 4;
     for (let v of flowValues) {
         let h = 44;
-        if (vy + h > bottom) {
-            left = [...left, v.name];
+        if (!flowSeen(vy, h)) {
+            vy += h + 12;
             continue;
         }
         let shows = v.shownBy.length > 0 ? ` → ${v.shownBy.join(", ")}` : "";
@@ -1230,6 +1363,11 @@ function drawFlow(c: Canvas) {
         vy += h + 12;
     }
 
+    // How far it can scroll: all of it, less what the pane shows.
+    let end = wy > vy ? wy : vy;
+    let tall = end + flowScroll - (py + 16);
+    flowMaxScroll = tall > bottom - py - 16 ? tall - (bottom - py - 16) : 0;
+
     // A new handler being dragged out of a dot.
     if (dragging != "") {
         wire(c, dragFromX, dragFromY, 50, dragX, dragY, -50, controlColour(dragging));
@@ -1238,10 +1376,26 @@ function drawFlow(c: Canvas) {
 
     let hint = flowHandlers.length == 0 ? "No handlers yet: add one with onClick(control, () => { … });"
                                         : "Click a box to jump to its code · drag a dot to add an event";
-    if (left.length > 0) {
-        hint = `${hint} · not shown: ${left.join(", ")}`;
+    if (flowMaxScroll > 0) {
+        hint = flowScroll >= flowMaxScroll ? `${hint} · scroll up for more` : `${hint} · scroll for more`;
     }
     text(c, px + 14, py + liveHeight() - 12, fit(hint, 11, liveWidth - 28), sans, 11, cSoft);
+}
+
+// The wheel over Flow scrolls it.
+function wheeled(x: int, y: int, across: int, down: int): error {
+    if (liveTab != 1 || !inside(x, y, liveX(), liveTop(), liveWidth, liveHeight())) {
+        return none;
+    }
+    scrollFlowTo(flowScroll + down * 36);
+}
+
+function scrollFlowTo(to: int) {
+    let was = flowScroll;
+    flowScroll = to < 0 ? 0 : to > flowMaxScroll ? flowMaxScroll : to;
+    if (flowScroll != was) {
+        redraw(win);
+    }
 }
 
 // A click in Flow: on a dot, a new handler starts being dragged out;
@@ -1263,9 +1417,20 @@ function flowPressed(x: int, y: int): error {
             return showAt(b.file, b.line);
         }
     }
+    panning = flowMaxScroll > 0;   // empty space: dragging it scrolls
+    panFromY = y;
+    panFromScroll = flowScroll;
 }
 
 function flowDragged(x: int, y: int): error {
+    if (tileHeld >= 0) {
+        tileDragged(x, y);
+        return none;
+    }
+    if (panning) {
+        scrollFlowTo(panFromScroll - (y - panFromY));
+        return none;
+    }
     if (dragging != "") {
         dragX = x;
         dragY = y;
@@ -1276,6 +1441,10 @@ function flowDragged(x: int, y: int): error {
 // Let go: on empty space in Flow, `onClick(more, () => { });` is added
 // before run(), with the cursor inside it.
 function flowDropped(x: int, y: int): error {
+    panning = false;
+    if (tileHeld >= 0) {
+        return tileDropped(x, y);
+    }
     if (dragging == "") {
         return none;
     }
@@ -1409,6 +1578,7 @@ function paintBehind(c: Canvas, w: float, h: float): error {
         drawInspector(c);
     }
     drawCheck(c);
+    drawHeldTile(c);
 }
 onPaintBehind(win, paintBehind);
 
@@ -1430,6 +1600,7 @@ function showStatus() {
         setEnabled(m, paused);
     }
     setText(debugButton, paused ? "⬢ Carry on" : "⬢ Debug");
+    placeInspector();
     redraw(win);
 }
 
@@ -1474,6 +1645,7 @@ function saveAll(): error {
             files[i] = { ...files[i], changed: false };
         }
     }
+    keepStops();
     showStatus();
 }
 
@@ -1631,6 +1803,7 @@ function picked(parts: string[]) {
         pickedNote = "Made where the Workshop can't read it (in a loop or a function).";
         pickedEvents = [];
         changedBy = [];
+        placeInspector();
         redraw(win);
         return;
     }
@@ -1639,8 +1812,10 @@ function picked(parts: string[]) {
     pickedName = m.name;
     pickedKind = m.kind;
     pickedText = lastWords(m.args);
+    pickedHasText = m.args.indexOf("\"") >= 0;
     pickedNote = "";
     eventsOf(m.name);
+    fillInspector();
     if (thisControl) {
         showThisControl();
     } else {
@@ -1724,6 +1899,7 @@ function moved(parts: string[]) {
     changeProgram(all.join("\n"), at + 1);
     pickedBox = `${x}, ${y}`;
     pickedSize = `${w} × ${h}`;
+    fillInspector();
     redraw(win);
 }
 
@@ -1771,7 +1947,7 @@ function withImport(text: string, call: string): string {
 
 // Double-clicked in the palette: its line added before run(), then the
 // app runs again to show it.
-function addControl(k: int): error {
+function addControl(k: int, x: int, y: int): error {
     if (k < 0 || k >= kinds.length || files.length == 0) {
         return none;
     }
@@ -1796,7 +1972,7 @@ function addControl(k: int): error {
     let base = kind.call.slice(3, kind.call.length - 2).toLowerCase();
     let name = freshName(text, base);
     let extra = kind.args == "" ? "" : `, ${kind.args}`;
-    let added = `let ${name} = ${kind.call}(${owner}, 20, 20, ${kind.w}, ${kind.h}${extra});`;
+    let added = `let ${name} = ${kind.call}(${owner}, ${x}, ${y}, ${kind.w}, ${kind.h}${extra});`;
     let all = withImport(text, kind.call).split("\n");
     let at = all.length;
     for (let i = 0; i < all.length; i++) {
@@ -1811,6 +1987,48 @@ function addControl(k: int): error {
     if (running != 0) {
         return startRun();
     }
+}
+
+// A tile dragged: drawn under the pointer once it's moved a little.
+function tileDragged(x: int, y: int) {
+    if (!tileMoving && (x - tileX0) * (x - tileX0) + (y - tileY0) * (y - tileY0) < 36) {
+        return;
+    }
+    tileMoving = true;
+    tileAtX = x;
+    tileAtY = y;
+    redraw(win);
+}
+
+// Let go: on the app (Live or Design), the control is added where it
+// was dropped, its top left at the pointer, on the 2-point grid.
+function tileDropped(x: int, y: int): error {
+    let k = tileHeld;
+    let moving = tileMoving;
+    tileHeld = -1;
+    tileMoving = false;
+    if (!moving) {
+        return none;
+    }
+    redraw(win);
+    let b = appBox();
+    let top = b[1] + barHeight;
+    if (liveTab == 1 || !inside(x, y, b[0], top, b[2], b[3])) {
+        return none;
+    }
+    return addControl(k, int((x - b[0]) / 2) * 2, int((y - top) / 2) * 2);
+}
+
+// The tile being dragged, under the pointer.
+function drawHeldTile(c: Canvas) {
+    if (tileHeld < 0 || !tileMoving) {
+        return;
+    }
+    let w = tileW;
+    let h = 24;
+    roundRect(c, tileAtX - 1.5, tileAtY - 1.5, w + 3, h + 3, 7, cYellow);
+    roundRect(c, tileAtX, tileAtY, w, h, 6, cInfo);
+    centred(c, tileAtX, w, tileAtY + 16, kinds[tileHeld].title, 11, cWhite);
 }
 
 // The program's own file, at a line.
@@ -1965,6 +2183,9 @@ function look(): error {
     if (lines.length != before) {
         showConsole();
     }
+    if (editTick > 0 && ticks - editTick >= 5) {
+        let err = applyInspector();
+    }
     if (flowStale && liveTab == 1) {
         redraw(win);           // Flow follows the code as it's typed
     }
@@ -2099,6 +2320,50 @@ function marksMoved() {
     if (debugging && running != 0) {
         orders = [...orders, ...stopOrders()];
         tellOrders();
+    }
+}
+
+// The stop points are kept beside the program, in NAME.stops (a line
+// each: the file, Tab, the line), so they're there next time it's opened.
+let savedStops = "";
+function stopsPath(): string {
+    let folder = folderOf(files[0].path);
+    let name = `${programName()}.stops`;
+    return folder == "" ? name : `${folder}/${name}`;
+}
+function stopsText(): string {
+    return stopPoints.map((p) => { return `${p.file}\t${p.line}`; }).join("\n");
+}
+function loadStops() {
+    if (files.length == 0) {
+        return;
+    }
+    let text, err = readFile(stopsPath());
+    if (err != none) {
+        return;
+    }
+    savedStops = text;
+    for (let line of text.split("\n")) {
+        let parts = line.split("\t");
+        if (parts.length == 2 && fileNamed(parts[0]) >= 0) {
+            let n, bad = int(parts[1]);
+            if (bad == none && n > 0) {
+                stopPoints = [...stopPoints, { file: parts[0], line: n }];
+            }
+        }
+    }
+}
+function keepStops() {
+    if (files.length == 0) {
+        return;
+    }
+    let text = stopsText();
+    if (text == savedStops) {
+        return;
+    }
+    let err = writeFile(stopsPath(), text);
+    if (err == none) {
+        savedStops = text;
     }
 }
 
@@ -2376,11 +2641,98 @@ function changedSince(v: Shown): bool {
     return before != none && before.value != v.value;
 }
 
-function valueRow(c: Canvas, y: int, name: string, value: string, colour: int) {
+// What's inside a list or record, as the program showed it: `[1, 2]`
+// gives "1" and "2"; `{ name: "Ada", lives: 3 }` gives `name: "Ada"`
+// and "lives: 3". None for anything else.
+function partsOf(value: string): string[] {
+    let v = value.trim();
+    if (v.length < 2) {
+        return [];
+    }
+    let open = v.slice(0, 1);
+    let close = v.slice(v.length - 1, v.length);
+    if (!((open == "{" && close == "}") || (open == "[" && close == "]"))) {
+        return [];
+    }
+    let inner = v.slice(1, v.length - 1).trim();
+    let out: string[] = [];
+    let depth = 0;
+    let quoted = false;
+    let start = 0;
+    let i = 0;
+    while (i < inner.length) {
+        let ch = inner.slice(i, i + 1);
+        if (quoted) {
+            if (ch == "\\") {
+                i += 1;                // what's after a backslash is kept
+            } else if (ch == "\"") {
+                quoted = false;
+            }
+        } else if (ch == "\"") {
+            quoted = true;
+        } else if ("{[".includes(ch)) {
+            depth += 1;
+        } else if ("}]".includes(ch)) {
+            depth -= 1;
+        } else if (ch == "," && depth == 0) {
+            out = [...out, inner.slice(start, i).trim()];
+            start = i + 1;
+        }
+        i += 1;
+    }
+    let last = inner.slice(start, inner.length).trim();
+    if (last != "") {
+        out = [...out, last];
+    }
+    return out;
+}
+
+// One part's name and value: a record's `name: "Ada"`, a list's [2].
+function partNamed(part: string, list: bool, n: int): string[] {
+    if (part.startsWith("…")) {
+        return ["", part];         // "… 60 more"
+    }
+    if (list) {
+        return [`[${n}]`, part];
+    }
+    let at = part.indexOf(": ");
+    if (at <= 0) {
+        return ["", part];
+    }
+    return [part.slice(0, at), part.slice(at + 2, part.length)];
+}
+
+// A value's row, and if it's a list or record that's open, a row for each
+// part under it. Gives back where the next row goes, or -1 if out of room.
+function valueTree(c: Canvas, y: int, key: string, name: string, value: string, colour: int, depth: int,
+                   bottom: int): int {
     let x = liveX();
-    valueRows = [...valueRows, { y: y, name: name, value: value }];
-    text(c, x + 20, y, fit(name, 12, 120), sans, 12, cSoft);
-    text(c, x + 150, y, fit(value, 12, liveWidth - 166), sans, 12, colour);
+    if (y > bottom) {
+        text(c, x + 20, bottom, "…", sans, 12, cSoft);
+        return -1;
+    }
+    let kids = partsOf(value);
+    let open = kids.length > 0 && openValues.includes(key);
+    valueRows = [...valueRows, { y: y, name: name, value: value, key: key, openable: kids.length > 0, depth: depth }];
+    let indent = depth * 12;
+    if (kids.length > 0) {
+        text(c, x + 8 + indent, y, open ? "▾" : "▸", sans, 11, cSoft);
+    }
+    text(c, x + 20 + indent, y, fit(name, 12, 120 - indent), sans, 12, cSoft);
+    let list = value.trim().startsWith("[");
+    let shown = !open ? value : list ? `${kids.length} in the list` : "";
+    text(c, x + 150, y, fit(shown, 12, liveWidth - 166), sans, 12, open ? cDim : colour);
+    let next = y + rowH;
+    if (open) {
+        for (let i = 0; i < kids.length; i++) {
+            let nv = partNamed(kids[i], list, i);
+            next = valueTree(c, next, `${key}/${nv[0]}`, nv[0], nv[1], colour, depth + 1, bottom);
+            if (next < 0) {
+                return -1;
+            }
+        }
+    }
+    return next;
 }
 
 function drawValues(c: Canvas) {
@@ -2410,12 +2762,11 @@ function drawValues(c: Canvas) {
             if (v.scope != s[0]) {
                 continue;
             }
-            if (row > bottom) {
-                text(c, x + 20, bottom, "…", sans, 12, cSoft);
+            row = valueTree(c, row, `${v.scope}.${v.name}`, v.name, v.value, changedSince(v) ? cYellow : cBright,
+                            0, bottom);
+            if (row < 0) {
                 return;
             }
-            valueRow(c, row, v.name, v.value, changedSince(v) ? cYellow : cBright);
-            row += rowH;
         }
         row += 4;
     }
@@ -2423,12 +2774,11 @@ function drawValues(c: Canvas) {
         heading(c, x + 12, row, "WATCHING");
         row += rowH;
         for (let w of watching) {
-            if (row > bottom) {
+            let v = valueOf(w);
+            row = valueTree(c, row, `watch.${w}`, w, v == "" ? "not here" : v, v == "" ? cDim : cGreen, 0, bottom);
+            if (row < 0) {
                 return;
             }
-            let v = valueOf(w);
-            valueRow(c, row, w, v == "" ? "not here" : v, v == "" ? cDim : cGreen);
-            row += rowH;
         }
     }
 }
@@ -2505,7 +2855,13 @@ function pressed(x: int, y: int): error {
         if (x >= liveX()) {        // a value: in full, in the console
             for (let r of valueRows) {
                 if (y >= r.y - 14 && y < r.y + 4) {
-                    say(`${r.name} = ${r.value}`);
+                    if (r.openable && x < liveX() + 150) {    // ▸ and its name: open it, or close it
+                        openValues = openValues.includes(r.key) ? openValues.filter((k) => { return k != r.key; })
+                                                                : [...openValues, r.key];
+                        redraw(win);
+                        return none;
+                    }
+                    say(`${r.name} = ${r.value}`);     // its value: in full, in the console
                     showConsole();
                     return none;
                 }
@@ -2525,8 +2881,12 @@ function pressed(x: int, y: int): error {
             redraw(win);
             if (twice) {
                 lastTile = -1;
-                return addControl(k);
+                return addControl(k, 20, 20);
             }
+            tileHeld = k;              // held: it may be dragged onto the app
+            tileMoving = false;
+            tileX0 = x;
+            tileY0 = y;
             return none;
         }
     }
@@ -2591,12 +2951,15 @@ if (opened != "") {
     setEnabled(runItem, false);
     setEnabled(code, false);
 } else {
+    loadStops();
     showFile(0);
+    showStopCount();
     let more = files.length - 1;
     say(more == 0 ? `Opened ${tabName(files[0])}.` : `Opened ${tabName(files[0])} and ${more} Tinkle file${more == 1 ? "" : "s"}.`);
 }
 showConsole();
 showStatus();
+placeInspector();
 
 onEdit(code, (text) => {
     flowStale = true;
@@ -2673,6 +3036,12 @@ onEdit(checkField, (text) => {
     checkWord = text.trim();
     redraw(win);
 });
+for (let f of [textEdit, placeEdit, sizeEdit]) {
+    onEdit(f, (text) => {
+        editTick = ticks;
+    });
+}
+onMouseWheel(win, wheeled);
 onMouseMove(win, flowDragged);
 onMouseUp(win, flowDropped);
 onResize(win, layOut);
@@ -2680,7 +3049,9 @@ onTimer(win, 100, look);
 
 run();
 
-// The Workshop closed: the build or app it started goes with it.
+// The Workshop closed: the build or app it started goes with it, and
+// the stop points are kept for next time.
+keepStops();
 if (building != 0) {
     let buildErr = stopProgram(building);
 }

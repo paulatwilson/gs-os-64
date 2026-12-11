@@ -159,6 +159,9 @@ export function setTicked(item: MenuItem, on: bool);
 // out, and Tab and its shortcut pass it by.
 export function isEnabled(thing: Button | Label | Check | Radio | Dropdown | Combo | Field | Search | Tabs | Bar | List | TextArea | MenuItem): bool;
 export function setEnabled(thing: Button | Label | Check | Radio | Dropdown | Combo | Field | Search | Tabs | Bar | List | TextArea | MenuItem, on: bool);
+// Shows a control, or hides it (false): hidden, it isn't drawn and takes
+// no clicks or keys. Controls start shown. For panels that come and go.
+export function setShown(control: Button | Label | Check | Radio | Dropdown | Combo | Field | Search | Tabs | Bar | List | TextArea, on: bool);
 
 // What to do when a button is pressed, a menu item chosen or a list's
 // row opened (Return, or a click on the row already picked). If the
@@ -275,6 +278,10 @@ export function redrawLayer(layer: Layer, x: float, y: float, width: float, heig
 export function onMouseDown(window: Window, handler: (x: int, y: int) => error);
 export function onMouseMove(window: Window, handler: (x: int, y: int) => error);
 export function onMouseUp(window: Window, handler: (x: int, y: int) => error);
+// The mouse wheel turned over the window's own drawing (a list or text
+// under it scrolls itself instead): where, and its clicks across and
+// down (right and down are more than 0). To scroll what onPaintBehind draws.
+export function onMouseWheel(window: Window, handler: (x: int, y: int, across: int, down: int) => error);
 
 // A game's frames, on the desktop: each time the screen can show a new
 // picture of the window, the handler is handed the time, in milliseconds

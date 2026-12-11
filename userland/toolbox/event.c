@@ -545,8 +545,19 @@ static bool next_event(tb_event *e, u64 timeout_ms)
             return true;
         }
         if (in.kind == TBX_WHEEL) {      /* the list or text under the pointer scrolls */
-            if (tbw_wheel(in.window, in.row, in.col, in.x, in.y, in.wheel_x, in.wheel_y))
+            if (tbw_wheel(in.window, in.row, in.col, in.x, in.y, in.wheel_x, in.wheel_y)) {
                 needs_paint = true;
+            } else if (in.window && (in.window->paint || in.window->paint_behind) &&
+                       (in.wheel_x || in.wheel_y)) {
+                e->kind = TB_EVENT_MOUSE;    /* over the program's own drawing: its to use */
+                e->how = TB_MOUSE_WHEEL;
+                e->window = in.window;
+                e->x = in.x;
+                e->y = in.y;
+                e->wheel_x = in.wheel_x;
+                e->wheel_y = in.wheel_y;
+                return true;
+            }
             in.kind = TBX_NOTHING;
         }
         if (tbs_input(&in))              /* the scroll pills: hover, the system key, a press */

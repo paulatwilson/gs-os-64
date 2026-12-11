@@ -154,6 +154,7 @@ typedef struct tb_event {
                            (good until the next event) */
     const char *bytes;  /* TB_EVENT_TYPED */
     int count;
+    int wheel_x, wheel_y; /* TB_EVENT_MOUSE, TB_MOUSE_WHEEL */
 } tb_event;
 
 /* TB_EVENT_MOUSE's `how`. The window server only tells of the pointer
@@ -161,6 +162,10 @@ typedef struct tb_event {
 #define TB_MOUSE_DOWN   1
 #define TB_MOUSE_MOVED  2
 #define TB_MOUSE_UP     3
+#define TB_MOUSE_WHEEL  4   /* the wheel turned over the window's own drawing
+                               (not over a list or text, which scroll):
+                               `x`, `y` where; `wheel_x`, `wheel_y` its clicks
+                               across and down (right and down +) */
 
 /* Waits up to `timeout_ms` (or TB_FOREVER) for the next event. Redraws
  * are dealt with inside and never reach the program: Ctrl-L, and coming

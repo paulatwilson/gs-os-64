@@ -193,6 +193,13 @@ static void hand_point(struct handler *h, const tb_event *e)
     call(h, values, shapes, 2);
 }
 
+static void hand_wheel(struct handler *h, const tb_event *e)
+{
+    const i64 values[4] = { e->x, e->y, e->wheel_x, e->wheel_y };
+    const struct tk_shape *const shapes[4] = { NULL, NULL, NULL, NULL };
+    call(h, values, shapes, 4);
+}
+
 /* A key, as JavaScript's KeyboardEvent.key names it: the character
  * typed, or the key's name. Characters past ASCII come a byte at a time
  * (UTF-8), so they're gathered here and handed over whole. */
@@ -774,6 +781,12 @@ void tinker_setEnabled(struct tk_handle *thing_h, i64 on)
         tb_enable(thing, on != 0);
 }
 
+/* Shown or hidden: a panel's controls that come and go. */
+void tinker_setShown(struct tk_handle *control_h, i64 on)
+{
+    tb_show_control(control_h->c, on != 0);
+}
+
 /* ---- Values ---- */
 
 /* A value for the Toolbox, which keeps it in range (a bar 0 to 100, a
@@ -1352,6 +1365,14 @@ void tinker_onMouseUp(struct tk_handle *w_h, struct tk_function *f)
 {
     tb_window *w = w_h->c;
     keep(window_handler(w, TB_EVENT_MOUSE, TB_MOUSE_UP, hand_point), f);
+}
+
+/* The wheel turned over the window's own drawing: where, and its clicks
+ * across and down. */
+void tinker_onMouseWheel(struct tk_handle *w_h, struct tk_function *f)
+{
+    tb_window *w = w_h->c;
+    keep(window_handler(w, TB_EVENT_MOUSE, TB_MOUSE_WHEEL, hand_wheel), f);
 }
 
 /* A key pressed while the window is in front (one no control or menu
