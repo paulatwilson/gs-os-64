@@ -12,6 +12,8 @@ The original situation token files were saved in that run's `situation-data/` fo
 
 A second 20,000-step NPC run on the expanded set took 871.9 seconds on the Mac GPU. In the same ten-batch-per-source checkpoint check, situation validation loss fell from 1.60 at 5,000 steps to 1.45 at 15,000 and was 1.46 at 20,000. The held-out situations changed between runs, so those scores cannot be directly compared. Five sampled replies from the final checkpoint were still muddled and often missed the requested mood. More training or data has not yet produced usable conversation.
 
+A medium model trained for 20,000 steps on the same expanded data took 1,977.3 seconds on the Mac GPU. Its exported model is 48,664,092 bytes, plus the tokenizer. Using `evaluate.py` with the same fixed samples, medium versus small losses were: base 4.214 versus 4.373, modern books 3.856 versus 4.022, situations 1.497 versus 1.560, and dialogue 3.043 versus 3.163. Lower is better, but this is a small sample. The medium model produced some coherent replies, including exact copies of training lines, and some replies were irrelevant or muddled. At 10,000 steps its situation loss was 1.488, so further training did not clearly improve that source by 20,000. Model size and response speed in GS/OS remain untested.
+
 ## Check before starting
 
 - `python3 tools/brain/train.py --noncommercial` prints a plan without training.
