@@ -651,6 +651,40 @@ static i64 debug_kind(struct tk_node *var)
     }
 }
 
+/* A type, as debug.c reads it to look inside a value: i f b s h F (int,
+ * float, bool, string, handle, function), [X a list of X, {name:X,...} a
+ * record, ? anything else. Deeper than 4 is ?. */
+static void debug_type(struct tk_type *t, char *out, usize room, usize *n, int depth)
+{
+    enum tk_type_kind k = kind(t);
+    char c = k == T_INT ? 'i' : k == T_FLOAT ? 'f' : k == T_BOOL ? 'b' : k == T_STRING || k == T_TEXT ? 's'
+           : k == T_HANDLE ? 'h' : k == T_FUNCTION ? 'F' : 0;
+    struct tk_type *r = t ? solid(t) : NULL;
+    if (!c && depth < 4 && k == T_LIST && r->of && *n + 2 < room) {
+        out[(*n)++] = '[';
+        debug_type(r->of, out, room, n, depth + 1);
+        return;
+    }
+    if (!c && depth < 4 && k == T_RECORD && *n + 2 < room) {
+        out[(*n)++] = '{';
+        for (usize i = 0; i < r->field_count; i++) {
+            if (*n + r->fields[i].len + 4 >= room)
+                break;
+            if (i)
+                out[(*n)++] = ',';
+            memcpy(out + *n, r->fields[i].name, r->fields[i].len);
+            *n += r->fields[i].len;
+            out[(*n)++] = ':';
+            debug_type(r->fields[i].type, out, room, n, depth + 1);
+        }
+        if (*n + 1 < room)
+            out[(*n)++] = '}';
+        return;
+    }
+    if (*n + 1 < room)
+        out[(*n)++] = c ? c : '?';
+}
+
 /* Before a statement: debug.c may stop here (at its line, in tk_rt_where). */
 static void debug_line(struct gen *g, struct tk_node *n)
 {
@@ -680,7 +714,8 @@ static usize debug_enter(struct gen *g, const struct tk_node *at)
 
 /* The table: the name and file, then each variable's name, kind, where
  * it's kept (0 a global, 1 the frame, 2 a box in the frame), its place
- * and line; its address filled in where debug_table_address asked. */
+ * and line, and its type (debug_type); its address filled in where
+ * debug_table_address asked. */
 static void debug_table(struct gen *g, const char *name, usize len, struct tk_node **vars, usize count, usize fix)
 {
     /* The names first, so the table itself is in one piece. */
@@ -691,18 +726,30 @@ static void debug_table(struct gen *g, const char *name, usize len, struct tk_no
         g->out_of_memory = true;
         return;
     }
+    i64 *types = calloc(count ? count : 1, sizeof(i64));
+    if (!types) {
+        free(names);
+        g->out_of_memory = true;
+        return;
+    }
     for (usize i = 0; i < count; i++) {
         names[i] = (i64)add_data(g, vars[i]->text, vars[i]->len, 1);
         add_data(g, "", 1, 1);
+        char desc[512];
+        usize n = 0;
+        debug_type(vars[i]->type, desc, sizeof(desc) - 1, &n, 0);
+        desc[n] = '\0';
+        types[i] = (i64)add_data(g, desc, n + 1, 1);
     }
     i64 head[3] = { name_at, (i64)g->file_name_at, (i64)count };
     usize at = add_data(g, head, sizeof(head), 8);
     for (usize i = 0; i < count; i++) {
         struct tk_node *v = vars[i];
-        i64 entry[5] = { names[i], debug_kind(v), v->global ? 0 : v->boxed ? 2 : 1, v->slot, v->line };
+        i64 entry[6] = { names[i], debug_kind(v), v->global ? 0 : v->boxed ? 2 : 1, v->slot, v->line, types[i] };
         add_data(g, entry, sizeof(entry), 8);
     }
     free(names);
+    free(types);
     if (fix + 1 < g->fixup_count) {
         g->fixups[fix].addend = (i64)at;
         g->fixups[fix + 1].addend = (i64)at;

@@ -365,7 +365,7 @@ static void character(int row, int col, int span, u32 ch, int look)
                : look == TBP_CHAR_KEYWORD ? TB_PURPLE
                : look == TBP_CHAR_CALL ? TB_BLUE
                : look == TBP_CHAR_STRING ? TB_GREEN
-               : look == TBP_CHAR_NUMBER ? TB_YELLOW : base_fg;
+               : look == TBP_CHAR_NUMBER || look == TBP_CHAR_NOTE ? TB_YELLOW : base_fg;
     int bg = look == TBP_CHAR_SELECTED ? sel_bg : base_bg;
     if (!ch) {
         tbx_fill(row, col, 1, span, ' ', colour, bg, 0);

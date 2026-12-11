@@ -34,7 +34,7 @@
  * globals') name and file, then its variables. Names are offsets into
  * the data, as C strings. */
 struct dbg_var {
-    i64 name, kind, where, slot, line;
+    i64 name, kind, where, slot, line, type;   /* type: gen.c's debug_type, as text */
 };
 struct dbg_table {
     i64 name, file, count;
@@ -112,6 +112,136 @@ static void decimal_text(char *out, usize room, double d)
     snprintf(out, room, "%s%ld.%0*ld", minus ? "-" : "", (long)whole, tail, (long)part);
 }
 
+/* ---- Inside lists and records, by the type gen.c wrote ---- */
+
+struct shown {
+    char *out;
+    usize room, n;
+};
+
+static void put(struct shown *s, const char *text)
+{
+    while (*text && s->n + 1 < s->room)
+        s->out[s->n++] = *text++;
+    s->out[s->n] = '\0';
+}
+
+/* Past one type in the text. */
+static void skip_type(const char **d)
+{
+    char c = **d;
+    if (!c)
+        return;
+    (*d)++;
+    if (c == '[') {
+        skip_type(d);
+    } else if (c == '{') {
+        while (**d && **d != '}') {
+            while (**d && **d != ':')
+                (*d)++;
+            if (**d == ':')
+                (*d)++;
+            skip_type(d);
+            if (**d == ',')
+                (*d)++;
+        }
+        if (**d == '}')
+            (*d)++;
+    }
+}
+
+static void show_value(struct shown *s, const char **d, i64 v, int depth);
+
+static void show_list(struct shown *s, const char **d, const struct tk_list *l, int depth)
+{
+    const char *item = *d;
+    skip_type(d);
+    if (!l) {
+        put(s, "none");
+        return;
+    }
+    put(s, "[");
+    for (i64 i = 0; i < l->len; i++) {
+        if (s->n + 24 >= s->room || depth >= 3) {
+            char more[32];
+            snprintf(more, sizeof(more), "%s… %ld more", i ? ", " : "", (long)(l->len - i));
+            put(s, more);
+            break;
+        }
+        if (i)
+            put(s, ", ");
+        const char *t = item;
+        show_value(s, &t, l->items[i], depth + 1);
+    }
+    put(s, "]");
+}
+
+static void show_record(struct shown *s, const char **d, const struct tk_record *r, int depth)
+{
+    put(s, "{ ");
+    i64 i = 0;
+    bool cut = false;
+    while (**d && **d != '}') {
+        char name[48];
+        usize k = 0;
+        while (**d && **d != ':') {
+            if (k + 1 < sizeof(name))
+                name[k++] = **d;
+            (*d)++;
+        }
+        name[k] = '\0';
+        if (**d == ':')
+            (*d)++;
+        if (!cut && (s->n + 24 >= s->room || depth >= 3)) {
+            put(s, "…");
+            cut = true;
+        }
+        if (cut) {
+            skip_type(d);
+        } else {
+            if (i)
+                put(s, ", ");
+            put(s, name);
+            put(s, ": ");
+            show_value(s, d, r->shape && i < r->shape->count ? r->fields[i] : 0, depth + 1);
+        }
+        if (**d == ',')
+            (*d)++;
+        i++;
+    }
+    if (**d == '}')
+        (*d)++;
+    put(s, " }");
+}
+
+static void value_text(char *out, usize room, i64 kind, i64 v);
+
+static void show_value(struct shown *s, const char **d, i64 v, int depth)
+{
+    char c = **d, one[160];
+    switch (c) {
+    case '[':
+        (*d)++;
+        show_list(s, d, (const struct tk_list *)v, depth);
+        return;
+    case '{':
+        if (!v) {
+            skip_type(d);                /* past its fields */
+            put(s, "none");
+            return;
+        }
+        (*d)++;
+        show_record(s, d, (const struct tk_record *)v, depth);
+        return;
+    default:
+        if (c)
+            (*d)++;
+        value_text(one, sizeof(one), c == 'i' ? K_INT : c == 'f' ? K_FLOAT : c == 'b' ? K_BOOL : c == 's' ? K_STRING
+                   : c == 'h' ? K_HANDLE : c == 'F' ? K_FUNCTION : K_OTHER, v);
+        put(s, one);
+    }
+}
+
 static void value_text(char *out, usize room, i64 kind, i64 v)
 {
     char inner[96];
@@ -182,7 +312,12 @@ static void report_vars(const struct dbg_table *t, u64 fp, const char *which, i6
         if (upto && v->line > upto)
             continue;                    /* not made yet */
         const i64 *p = place_of(v, fp);
-        if (p)
+        const char *type = at_data(v->type);
+        if (p && (type[0] == '[' || type[0] == '{')) {
+            struct shown s = { value, sizeof(value), 0 };
+            value[0] = '\0';
+            show_value(&s, &type, *p, 0);
+        } else if (p)
             value_text(value, sizeof(value), v->kind, *p);
         else
             snprintf(value, sizeof(value), "none");

@@ -1036,6 +1036,9 @@ void  tb_text_set_lit_line(tb_text *t, usize line);
 /* The marks now: they move with their lines as text is typed above them
  * (a mark on a line deleted joins the line before). Gives the count. */
 int   tb_text_get_marks(tb_text *t, usize *lines, int room);
+/* A note after one line's end, dimmed (an editor's values beside a
+ * paused line: who = "Ada"); a new line or "" takes the last away. */
+void  tb_text_set_note(tb_text *t, usize line, const char *note);
 
 /* Options: TB_TEXT_ flags, and the tab width (4 to start with). */
 int   tb_text_get_flags(tb_text *t);

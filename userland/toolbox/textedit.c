@@ -74,6 +74,9 @@ struct tb_text {
     usize marks[256];
     int mark_count;
     usize lit_line;
+    /* a note after one line's end (tb_text_set_note), 0 for none */
+    usize note_line;
+    char note[160];
 };
 
 #ifndef MAX_OPS
@@ -602,7 +605,7 @@ static void changed_view(tb_text *t)
  * goes to `line`; two on one line become one. */
 static void marks_follow(tb_text *t, usize line, long k)
 {
-    if (k == 0 || (t->mark_count == 0 && t->lit_line == 0))
+    if (k == 0 || (t->mark_count == 0 && t->lit_line == 0 && t->note_line == 0))
         return;
     int kept = 0;
     for (int i = 0; i < t->mark_count; i++) {
@@ -616,6 +619,8 @@ static void marks_follow(tb_text *t, usize line, long k)
             t->marks[kept++] = m;
     }
     t->mark_count = kept;
+    if (t->note_line > line)
+        t->note_line = k > 0 ? t->note_line + (usize)k : t->note_line > line + (usize)-k ? t->note_line - (usize)-k : line;
     if (t->lit_line > line)
         t->lit_line = k > 0 ? t->lit_line + (usize)k : t->lit_line > line + (usize)-k ? t->lit_line - (usize)-k : line;
 }
@@ -632,7 +637,7 @@ static usize line_before(tb_text *t, usize pos, bool at_start_moves)
 
 static bool raw_insert(tb_text *t, usize pos, const char *s, usize n)
 {
-    if (t->mark_count || t->lit_line) {
+    if (t->mark_count || t->lit_line || t->note_line) {
         usize k = 0;
         for (usize i = 0; i < n; i++)
             k += s[i] == '\n';
@@ -669,7 +674,7 @@ static void raw_delete(tb_text *t, usize pos, usize n)
 {
     usize end = pos + n;
     usize k = count_newlines(t, pos, end);
-    if (k && (t->mark_count || t->lit_line))
+    if (k && (t->mark_count || t->lit_line || t->note_line))
         marks_follow(t, line_before(t, pos, false), -(long)k);
     t->by_hand = false;                  /* an edit: show it */
     t->rows_ok = false;
@@ -1104,6 +1109,15 @@ void tb_text_set_marks(tb_text *t, const usize *lines, int count)
     tbx_invalidate();
 }
 
+void tb_text_set_note(tb_text *t, usize line, const char *note)
+{
+    if (!t)
+        return;
+    t->note_line = note && note[0] ? line : 0;
+    snprintf(t->note, sizeof(t->note), "%s", note ? note : "");
+    tbx_invalidate();
+}
+
 int tb_text_get_marks(tb_text *t, usize *lines, int room)
 {
     int n = 0;
@@ -1493,6 +1507,22 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
             }
             x += cw;
             q += n;
+        }
+        /* The line's note, two cells after its end. */
+        if (ri.ends_line && t->note_line == line + 1 && t->note[0]) {
+            int nx = x + 2 - t->left;
+            for (const u8 *s = (const u8 *)t->note; *s && nx < width;) {
+                u32 c = *s++;
+                if (c >= 0xc0) {                 /* UTF-8: two to four bytes */
+                    int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : 1;
+                    c &= 0x3f >> more;
+                    while (more-- && (*s & 0xc0) == 0x80)
+                        c = c << 6 | (*s++ & 0x3f);
+                }
+                if (nx >= 0)
+                    tbp->character(row + i, col + g + nx, 1, c == ' ' ? 0 : c, TBP_CHAR_NOTE);
+                nx++;
+            }
         }
         /* A selected newline shows as one selected cell. */
         if (ri.ends_line && ri.end < len && ri.end >= from && ri.end < to) {

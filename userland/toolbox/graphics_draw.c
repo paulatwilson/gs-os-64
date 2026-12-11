@@ -1260,7 +1260,8 @@ static void character(int row, int col, int span, u32 ch, int look)
                  : look == TBP_CHAR_CALL ? INK_HEX(0x5cc8ff)
                  : look == TBP_CHAR_STRING ? INK_HEX(0x9be38a)
                  : look == TBP_CHAR_NUMBER ? INK_HEX(0xfdb827)
-                 : look == TBP_CHAR_COMMENT ? INK_HEX(0x6a6a80) : plain_text();
+                 : look == TBP_CHAR_COMMENT ? INK_HEX(0x6a6a80)
+                 : look == TBP_CHAR_NOTE ? INK_HEX(0xd8b860) : plain_text();
     if (ch)
         put_letter(row, col, ch, c);
 }

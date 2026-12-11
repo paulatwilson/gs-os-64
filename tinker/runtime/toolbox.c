@@ -842,6 +842,11 @@ struct tk_list *tinker_lineMarks(struct tk_handle *area_h)
     return l;
 }
 
+void tinker_setLineNote(struct tk_handle *area_h, i64 line, struct tk_string *note)
+{
+    tb_text_set_note(tb_control_text(area_h->c), line < 0 ? 0 : (usize)line, note->bytes);
+}
+
 void tinker_setLitLine(struct tk_handle *area_h, i64 line)
 {
     tb_text_set_lit_line(tb_control_text(area_h->c), line < 0 ? 0 : (usize)line);

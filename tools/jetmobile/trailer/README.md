@@ -15,3 +15,15 @@ by 1000 (the step 1 patch), `Theme.mid`, and `assets.py`'s output. Then:
       -map "[v]" -map 1:a -c:v libx264 -crf 18 -c:a aac -b:a 192k "Jetmobile trailer.mp4"
 
 A preview, not the game: the game draws its opening itself.
+
+## 4K (11 Dec 2026)
+
+`opening.py` takes a scale: `Z=2.16 LAYERS=L4k` draws 3456 by 2160, with the
+title pictures drawn 10.8 times over into `L4k/` (and the card, Hyper and his
+float at `rsvg-convert -z 2.16`). `render4k.py FIRST LAST out.mp4` pipes the
+frames straight into ffmpeg (no PNGs: 4K frames would fill the disk), padded
+to 3840 by 2160. Render two halves at once, then join them and add the sound:
+
+    printf "file 'seg1.mp4'\nfile 'seg2.mp4'\n" > segs.txt
+    ffmpeg -f concat -safe 0 -i segs.txt -i trailer.wav -map 0:v -map 1:a \
+      -c:v copy -c:a aac -b:a 256k -shortest "Jetmobile trailer 4K.mp4"

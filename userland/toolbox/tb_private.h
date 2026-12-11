@@ -56,7 +56,8 @@ enum { TBP_ROW_HEADING, TBP_ROW_PLAIN, TBP_ROW_CHOSEN, TBP_ROW_CHOSEN_AWAY,
 /* Characters in a text area. */
 enum { TBP_CHAR_PLAIN, TBP_CHAR_CONTROL, TBP_CHAR_SELECTED,
        /* Code (TB_TEXT_CODE): */
-       TBP_CHAR_KEYWORD, TBP_CHAR_CALL, TBP_CHAR_STRING, TBP_CHAR_NUMBER, TBP_CHAR_COMMENT };
+       TBP_CHAR_KEYWORD, TBP_CHAR_CALL, TBP_CHAR_STRING, TBP_CHAR_NUMBER, TBP_CHAR_COMMENT,
+       TBP_CHAR_NOTE /* a line's note (tb_text_set_note), after its end */ };
 
 struct ink_canvas *tbgd_canvas(void);   /* the canvas being painted on, NULL when summing */
 

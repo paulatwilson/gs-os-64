@@ -30,7 +30,7 @@ import {
     newWindowAt, newButtonAt, newTextAreaAt, newListAt,
     setRows, setText, getText, getChoice, setChoice, setEnabled, moveAt,
     setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, setReadOnly, goToLine,
-    setLineMarks, lineMarks, setLitLine, onLineNumberClick, newFieldAt,
+    setLineMarks, lineMarks, setLineNote, setLitLine, onLineNumberClick, newFieldAt,
     setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn, hideProgramIn,
     onPaintBehind, drawTitleBar, redraw, onMouseDown, onMouseMove, onMouseUp, setButtonStyle, buttonGo, buttonTool,
     newMenu, addItem, addSeparator, setMenuBar, run
@@ -103,6 +103,7 @@ type Shown = {
 };
 
 let stopPoints: StopPoint[] = [];
+let stopList = false;           // the stop points listed where the palette is
 let stopsOn = true;            // the Stop points button switches them all off and on
 let wantDebug = false;         // the build under way is for debugging
 let debugging = false;         // the app running was built for debugging
@@ -1335,6 +1336,11 @@ function paintBehind(c: Canvas, w: float, h: float): error {
     rect(c, paletteWidth, bodyTop(), 1, height - bodyTop(), cLine);
     if (paused || crashed) {
         drawCallStack(c);
+        if (stopListShown()) {
+            drawStopList(c);
+        }
+    } else if (stopList) {
+        drawStopList(c);
     } else {
         heading(c, 12, bodyTop() + 20, "CONTROLS");
         for (let k = 0; k < kinds.length; k++) {
@@ -1998,6 +2004,7 @@ function showMarks() {
     setLineMarks(code, mine);
     let lit = (paused || crashed) && fileNamed(pauseFile) == current ? pauseLine : 0;
     setLitLine(code, lit);
+    setLineNote(code, lit, lit > 0 ? valuesOnLine(lit) : "");
 }
 
 // The stop points as orders: "stops" then file and line, Tab between,
@@ -2070,6 +2077,9 @@ function marksMoved() {
 
 function showStopCount() {
     setText(pointsButton, stopsOn ? `● Stop points ${stopPoints.length}` : "○ Stop points off");
+    if (stopListShown()) {
+        redraw(win);
+    }
 }
 
 // Told to the app, as soon as its letterbox takes it.
@@ -2166,16 +2176,155 @@ function valueOf(name: string): string {
     return "";
 }
 
+// The names on a line that have values now, each once: who = "Ada".
+let nameLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
+function valuesOnLine(line: int): string {
+    let all = getText(code).split("\n");
+    if (line < 1 || line > all.length) {
+        return "";
+    }
+    let words = all[line - 1];
+    let comment = words.indexOf("//");
+    if (comment >= 0) {
+        words = words.slice(0, comment);
+    }
+    let seen: string[] = [];
+    let out: string[] = [];
+    let name = "";
+    let quoted = "";
+    for (let i = 0; i <= words.length; i++) {
+        let ch = i < words.length ? words.slice(i, i + 1) : " ";
+        if (quoted != "") {            // not inside strings
+            if (ch == quoted) {
+                quoted = "";
+            }
+            continue;
+        }
+        if (nameLetters.includes(ch)) {
+            name = `${name}${ch}`;
+            continue;
+        }
+        if (name != "" && !"0123456789".includes(name.slice(0, 1)) && !seen.includes(name)) {
+            seen = [...seen, name];
+            let v = valueOf(name);
+            if (v != "") {
+                out = [...out, `${name} = ${v}`];
+            }
+        }
+        name = "";
+        if (ch == "\"" || ch == "`" || ch == "'") {
+            quoted = ch;
+        }
+    }
+    return out.join("   ");
+}
+
 // While paused: the call stack where the palette is (click one to see
 // its line), and the values where the Inspector is.
 let rowH = 18;
 function stackTop(): int {
     return bodyTop() + 30;
 }
+function stackRows(): int {
+    return callStack.length < 8 ? callStack.length : 8;
+}
+
+// The stop points, listed where the palette is: under the call stack
+// while paused, or in its place when "Stop points" is clicked. Click one
+// to see its line, × to take it away; "all off" turns them all off.
+function stopListShown(): bool {
+    return stopList || ((paused || crashed) && stopPoints.length > 0);
+}
+function stopListTop(): int {
+    if (paused || crashed) {
+        return stackTop() + stackRows() * (rowH + 4) + 34;
+    }
+    return bodyTop() + 30;
+}
+function stopSwitchWords(): string {
+    return stopsOn ? "all off" : "all on";
+}
+function drawStopList(c: Canvas) {
+    let top = stopListTop();
+    heading(c, 12, top - 10, "STOP POINTS");
+    let words = stopSwitchWords();
+    text(c, paletteWidth - 12 - textWidth(words, sans, 11), top - 10, words, sans, 11, cBlue);
+    let y = top;
+    if (stopPoints.length == 0) {
+        text(c, 14, y + 13, "Click a line's number", sans, 11, cDim);
+        text(c, 14, y + 13 + rowH, "to stop there.", sans, 11, cDim);
+        return;
+    }
+    for (let p of stopPoints) {
+        if (y + rowH > height - 8) {
+            text(c, 14, y + 13, "…", sans, 12, cSoft);
+            break;
+        }
+        let here = (paused || crashed) && fileNamed(p.file) == fileNamed(pauseFile) && p.line == pauseLine;
+        if (here) {
+            roundRect(c, 6, y - 1, paletteWidth - 12, rowH + 2, 4, cInfo);
+        }
+        let colour = !stopsOn ? cDim : here ? cYellow : cBright;
+        text(c, 14, y + 13, stopsOn ? "●" : "○", sans, 11, stopsOn ? cRed : cDim);
+        text(c, 30, y + 13, fit(`${p.file}  ${p.line}`, 12, paletteWidth - 66), sans, 12, colour);
+        text(c, paletteWidth - 24, y + 13, "×", sans, 12, cSoft);
+        y += rowH + 4;
+    }
+}
+
+function toggleAllStops() {
+    stopsOn = !stopsOn;
+    showStopCount();
+    if (debugging && running != 0) {
+        orders = [...orders, ...stopOrders()];
+        tellOrders();
+    }
+    redraw(win);
+}
+
+// A click in the list: true if it was there.
+function stopListClicked(x: int, y: int): bool {
+    if (!stopListShown() || x >= paletteWidth) {
+        return false;
+    }
+    let top = stopListTop();
+    if (y >= top - 26 && y < top) {
+        let words = stopSwitchWords();
+        if (x >= paletteWidth - 16 - int(textWidth(words, sans, 11))) {
+            toggleAllStops();
+        }
+        return true;
+    }
+    if (y < top) {
+        return false;
+    }
+    let i = int((y - top) / (rowH + 4));
+    if (i < 0 || i >= stopPoints.length) {
+        return true;
+    }
+    let p = stopPoints[i];
+    if (x >= paletteWidth - 30) {
+        stopPoints = [...stopPoints.slice(0, i), ...stopPoints.slice(i + 1, stopPoints.length)];
+        showMarks();
+        showStopCount();
+        if (debugging && running != 0) {
+            orders = [...orders, ...stopOrders()];
+            tellOrders();
+        }
+        redraw(win);
+        return true;
+    }
+    let f = fileNamed(p.file);
+    if (f >= 0) {
+        let err = showAt(f, p.line);
+    }
+    return true;
+}
+
 function drawCallStack(c: Canvas) {
     heading(c, 12, bodyTop() + 20, "CALL STACK");
     let y = stackTop();
-    for (let i = 0; i < callStack.length; i++) {
+    for (let i = 0; i < stackRows(); i++) {
         let f = callStack[i];
         if (y + rowH > height - 8) {
             break;
@@ -2295,11 +2444,18 @@ function pressed(x: int, y: int): error {
             return none;
         }
     }
+    // the stop points' list, where the palette is
+    if (stopListClicked(x, y)) {
+        return none;
+    }
+    if (stopList && !(paused || crashed) && x < paletteWidth && y >= bodyTop()) {
+        return none;               // the palette's tiles are hidden
+    }
     // paused: the call stack (where the palette is), and where it's paused
     if (paused || crashed) {
         if (x < paletteWidth && y >= stackTop()) {
             let i = int((y - stackTop()) / (rowH + 4));
-            if (i >= 0 && i < callStack.length) {
+            if (i >= 0 && i < stackRows()) {
                 let f = fileNamed(callStack[i].file);
                 return showAt(f, callStack[i].line);
             }
@@ -2426,12 +2582,8 @@ onClick(overButton, () => { return carryOn("over"); });
 onClick(inButton, () => { return carryOn("in"); });
 onClick(outButton, () => { return carryOn("out"); });
 onClick(pointsButton, () => {
-    stopsOn = !stopsOn;
-    showStopCount();
-    if (debugging && running != 0) {
-        orders = [...orders, ...stopOrders()];
-        tellOrders();
-    }
+    stopList = !stopList;          // the list, where the palette is
+    redraw(win);
 });
 onLineNumberClick(code, toggleStop);
 onEdit(checkField, (text) => {
