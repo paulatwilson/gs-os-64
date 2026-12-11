@@ -92,6 +92,7 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
  *     screen saver after = 5       idle minutes before it starts; 0 never
  *     frame times = off  the desktop's speed shown on the menu bar
  *     draw with gpu = on the window server stacks windows with the GPU, if there is one
+ *     cursor blink = 250 the text cursor: ms lit, then dark; 0 never blinks
  *     APP colour = Orange   file colours: see below
  */
 #define GS_SYSTEM_SETTINGS  "System Settings"
@@ -109,6 +110,7 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
 #define GS_SET_LIGHT_DARK      "light or dark"   /* dark or light: which of a theme's colours (the Toolbox) */
 #define GS_SET_TITLE_BAR_THEME "title bar theme" /* a name in System/Themes/Title Bars, or None (the window server) */
 #define GS_SET_POINTER_THEME   "pointer theme"   /* a name in System/Themes/Pointers, or None (the window server) */
+#define GS_SET_CURSOR_BLINK    "cursor blink"    /* the text cursor: ms lit, then dark; 0 never blinks (the Toolbox) */
 /* With no line: these (5 minutes is Paul's choice, 7 Dec 2026; the picture
  * and saver are placeholders until he picks). "None" turns either off. */
 #define GS_DEFAULT_DESKTOP_PICTURE "Ribbon"
@@ -117,6 +119,7 @@ int  gs_settings_set_colour(gs_settings *s, const char *name, int colour);
 #define GS_DEFAULT_CONTROLS_THEME  "Keycap"
 #define GS_DEFAULT_TITLE_BAR_THEME "Soft"
 #define GS_DEFAULT_POINTER_THEME   "Soft"
+#define GS_DEFAULT_CURSOR_BLINK    250   /* Paul's, 11 Dec 2026: as GS/Term's always was */
 #define GS_NONE                    "None"
 
 /* The computer's own settings, for everyone: System/Settings/System

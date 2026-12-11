@@ -303,6 +303,8 @@ struct tb_window {
     u64  frame_at;                  /* when its last TB_EVENT_FRAME was sent */
     int  text_spots[8][4];          /* tb_set_text_spots: x, y, w, h in points */
     int  text_spot_count;
+    int  cursor_box[4];             /* tb_draw_cursor's in its last paint (dots: x0, y0,
+                                       x1, y1), empty if x1 <= x0; cursor.c redraws it */
 };
 
 /* ---- Menus (menu.c) ---- */
@@ -428,6 +430,12 @@ void tbc_pill_tick(void);
 u64  tbgd_blink_wait(void);
 void tbgd_blink_tick(void);
 bool tbgd_blink_hidden(void);
+/* The text cursor (cursor.c): painters' cursors, drawn again as they
+ * blink; and the window whose painter draws now (graphics.c, gpu.c). */
+u64  tbcur_wait(void);
+void tbcur_tick(void);
+tb_window *tbg_painting_window(void);
+tb_window *tbgpu_painting_window(void);
 /* Design (tb_show_program_in): the control picked, and its frame drawn. */
 tb_control *tbe_design_pick(void);
 void tbe_design_forget(tb_control *c);   /* it's going */

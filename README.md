@@ -199,7 +199,11 @@ and the Toolbox for windowed programs.
   `tbdemo FILE` opens a file in it. On the desktop a program can also
   place a window's controls in points (`tb_new_window_at` and an `_at`
   call for every control, 9 Dec 2026): such a window is desktop only.
-  See `docs/toolbox-spec.md`.
+  One text cursor for everything (11 Dec 2026): the Apple IIe's
+  checkerboard, lit while typing, then blinking in step everywhere, as
+  `cursor blink` in System Settings.ini says (250 ms). Text areas and
+  fields have it; a program drawing its own text calls `tb_draw_cursor`
+  (Tinker's `drawCursor`). See `docs/toolbox-spec.md`.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   Once the startup screen has finished, it starts everything in
   `System/Startup`, then **login** and the window server, and restarts
@@ -418,7 +422,8 @@ and the Toolbox for windowed programs.
   only where they changed; `newMesh` and `draw3d` draw 3D on the GPU)
   (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
-  `isKeyDown("ArrowLeft")` run a game, `onKeyDown` hands over each key pressed;
+  `isKeyDown("ArrowLeft")` run a game, `onKeyDown` hands over each key pressed,
+  and `drawCursor` draws GS/OS's text cursor after text a program draws;
   `import { random } from "Maths";` gives random numbers;
   `import { now, dateOf } from "Clock";` gives the time and date where the
   computer is (UK time, with summer time); and

@@ -846,6 +846,8 @@ int tbw_key(int key, tb_event *e)
         return next_control(w, f, 1);    /* Tab types here, so Shift-Tab moves on */
     if (f && f->kind == TBC_TEXT) {
         int used = tbt_key(f->te, key, e);
+        if (used)
+            tb_cursor_typed();           /* lit while typing (cursor.c) */
         if (used == 2 && f->role)
             tbc_text_changed(f);         /* a combo box's list or a search box's list narrows */
         if (used)

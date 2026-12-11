@@ -462,3 +462,50 @@ For Tinker's layers (docs/tinker-spec.md step 12), in `userland/toolbox/gpu.c`. 
 ## Clicking a button (Paul, 10 Dec 2026)
 
 As on a Mac: a button lights up while the mouse is held on it, and fires when let go over it. Slide off before letting go and nothing happens. A quick click is shown pressed for 90 ms before it fires, so it's seen. Under the pointer a button lightens a touch (the window server's `WS_POINTER`). Return and Space still press at once. Windows, dialogs and alerts all work this way (`window.c`, `alert.c`).
+
+## The text cursor (11 Dec 2026)
+
+Paul: every program drew its own text cursor, each a bit differently. As on macOS (AppKit's text views draw it for free; one blink setting), the Toolbox owns it. Paul's scope: the checkerboard is the standard, but a program may draw its own; this step is the Toolbox, its controls and one call, and Tinker reaching it. Other programs move over later.
+
+**Found before changing anything (11 Dec 2026):**
+
+| Where | Look | Blink |
+|---|---|---|
+| GS/Term | U+F814, Ada.64 Mono; colour by ESC ] 12 (admin gold) | 250 ms, lit while text arrives |
+| Toolbox text controls (graphics) | U+F814, Ada.64 Mono, always white | 500 ms, lit when moved |
+| Toolbox in text, GS BASIC | the terminal's own cursor | the terminal's |
+| Login window and setup | U+F814, Ada.64 | 250 ms, lit on each key |
+| Startup screen | U+F814 after "GS/OS 64" | 250 ms |
+| Foxcroft's parser line | gold U+F814 (a box without it) | 450 ms, not lit while typing |
+| Oceanus title | an orange box | 400 ms, lit while the story types |
+| Little Code Person's bubble | U+F814 in Woz.40, copied by hand | 250 ms, lit while he types |
+| Beagle's address bar | a thin blue line | none |
+| Web pages in Beagle | NetSurf's thin line | NetSurf's |
+
+**The design.** Every choice here is *Claude's, for Paul to check*, unless marked Paul's.
+
+- **The look:** the Apple IIe's checkerboard, U+F814 (Paul's), in the text's own font and size, so it matches the letters beside it. A font without U+F814 gets Ada.64's at the same size.
+- **The blink:** lit while typing, then blinking (Paul's). Lit for one blink after the last key or move, then on for one blink and off for one. Every cursor keeps time with GS/OS's uptime, not its own start, so all cursors in all programs blink together.
+- **The setting:** `cursor blink = 250` in the person's `System Settings.ini` (`GS_SET_CURSOR_BLINK`, settings.h): milliseconds lit, then the same dark (Paul's: 250 ms, today's). 0 means it never blinks. Read once, when a program first asks, so a change shows in programs opened after it.
+- **The colour:** the program's, given with each call: the text's colour, so the cursor suits Light and Dark. The Toolbox's text controls now use their text's colour (they were always white). GS/Term's admin gold stays.
+- **Who owns what:** the program says where (the point the next letter would start at, on the text's baseline), in which font, size and colour, and whether it shows at all (only where the keys go: macOS shows it in the front window). The Toolbox owns the look, the blink and redrawing it when it blinks.
+- **Drawing your own** (Paul's): a program may draw any cursor it likes. `tb_cursor_lit` and `tb_cursor_typed` keep it blinking with everyone else's.
+- **In text** there's no canvas: `tb_draw_cursor` draws nothing, the terminal shows its own cursor.
+
+```c
+/* The system's text cursor: U+F814 in `font` at `size` points, its
+ * baseline at y, starting at x, in colour, if it's lit now. Gives back
+ * its width, lit or not. Call it from a painter: the Toolbox then
+ * redraws it as it blinks. */
+float tb_draw_cursor(struct ink_canvas *c, float x, float y, struct ink_font *font, float size,
+                     u32 colour);
+float tb_cursor_width(struct ink_font *font, float size);
+void  tb_cursor_typed(void);   /* text was typed or arrived: keep it lit */
+bool  tb_cursor_lit(void);     /* in its lit half now (for a cursor of your own) */
+u64   tb_cursor_wait(void);    /* ms until tb_cursor_lit changes; TB_FOREVER if never */
+```
+
+- **Redrawing as it blinks:** a painter that draws a cursor needs no timer. Each window remembers the box its last cursor took (in dots). When the blink turns, a window drawn only by its painter is asked for that box again (`tb_redraw_part`), so only the cursor is drawn and shown; a window with controls or a GPU painter is drawn whole. A window whose painter drew no cursor in its last whole paint is left alone.
+- **The Toolbox's own text controls** now use the same clock and setting (`graphics_draw.c`): a key a text area or field takes (Delete too, which doesn't move the cursor) counts as typing, as does moving the cursor.
+- **Not moved yet** (Paul's scope, 11 Dec 2026): GS/Term, the login window, the startup screen, Foxcroft, Oceanus, Beagle and Little Code Person's bubble still draw their own. All but Oceanus and Beagle already look like it.
+- **Tested** (11 Dec 2026), in QEMU on the desktop, 1920 by 1080, with Tinker's `Cursors` (tinker-spec, step 17): five painter cursors and a field's blinking in step across two windows; lit while typing; the leak loop. A field's cursor drawn in its text's colour. Every Tinker test program still builds (`glowspeed` didn't before this change either: it can't find `Him`). *Not tested:* the Mac; Light; a font without U+F814; a GPU painter's cursor; changing the setting.

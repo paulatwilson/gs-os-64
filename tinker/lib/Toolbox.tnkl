@@ -111,6 +111,24 @@ export function getTitleBarTheme(): string;
 export function getPointerTheme(): string;
 export function isLight(): bool;
 
+// The text cursor: GS/OS's own, the Apple IIe's checkerboard, for text you
+// draw yourself (text areas and fields have it already). In the text's
+// font and size, at x, where the next letter would start, on the text's
+// baseline y, as Ink's text takes them; drawn only while it's lit, so
+// draw it every time you paint, and only where the keys go. Lit while
+// typing, then blinking with every other cursor, as the person's
+// System Settings say; the window is drawn again as it blinks, with no
+// timer. Gives back its width, lit or not. In text it draws nothing.
+export function drawCursor(canvas: Canvas, x: float, y: float, font: string, size: float,
+                           colour: int): float;
+export function cursorWidth(font: string, size: float): float;
+// Text was typed, or arrived: it stays lit for a blink.
+export function cursorTyped();
+// For a cursor of your own: whether it's lit now, so yours blinks in step;
+// and milliseconds until that changes (-1: it never blinks).
+export function isCursorLit(): bool;
+export function cursorWait(): int;
+
 // Menus, on a window's bar: Ctrl-Space opens it in text; on the desktop
 // it's the bar at the top. The Toolbox puts Quit at the end of the first
 // menu itself.

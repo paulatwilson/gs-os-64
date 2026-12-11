@@ -109,6 +109,17 @@ static ink_font *font_named(const struct tk_string *name)
     return f;
 }
 
+/* The same for the rest of the runtime (Toolbox's drawCursor, toolbox.c). */
+struct ink_font *tk_font_named(const struct tk_string *name)
+{
+    return font_named(name);
+}
+
+u32 tk_colour(i64 colour)
+{
+    return colour_of(colour);
+}
+
 /* Words with their baseline at y, starting at x; gives back how wide
  * they are. */
 double tinker_text(struct tk_handle *c, double x, double y, struct tk_string *words, struct tk_string *font,

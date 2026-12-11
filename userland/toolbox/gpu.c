@@ -516,6 +516,11 @@ static void draw_scroll(tb_layer *l, float opacity)
 
 /* ---- A frame ---- */
 
+tb_window *tbgpu_painting_window(void)
+{
+    return (tb_window *)painting;
+}
+
 bool tbgpu_paint(tb_window *w, struct gs_window *gw, int pic)
 {
     bool fresh = false;
@@ -541,6 +546,7 @@ bool tbgpu_paint(tb_window *w, struct gs_window *gw, int pic)
     foundry_ink_canvas(&ink, gw->scale);
     ink.zoom = tbx_zoom;                /* Text Size, as the window's own canvas */
     struct tb_gpu_frame f = { gw->width, gw->height, gw->scale, fresh, &ink, w };
+    memset(w->cursor_box, 0, sizeof(w->cursor_box));   /* drawn again if it's still there (cursor.c) */
     w->gpu_paint(&f);
     painting = NULL;
     return foundry_frame_done() == GS_OK;

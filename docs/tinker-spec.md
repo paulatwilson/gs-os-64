@@ -853,6 +853,20 @@ print(`${d.hour}:${d.minute}, ${d.day}/${d.month}/${d.year}`);
 - Found on the way: Tinker's `/` gives a decimal, as JavaScript's does, so whole-number division is `int(a / b)` (with a check for negatives).
 - Tested: `tinker/tests/run/clock.tnkr` (the program `Dates`) in QEMU: 10 known dates right (worked out with Python's zoneinfo), the clocks going forward and back in 2026 among them; `now()` never went back; the leak loop counted 300,000 dates, and with the leak put in it stopped with no memory. `tools/tests/home-test.sh` for the Mac. *Not tested:* the Mac.
 
+**Step 17, the text cursor (11 Dec 2026).** Paul: one text cursor for all of GS/OS, owned by the Toolbox, and Tinker reaching it in one call (toolbox-spec, "The text cursor"). Every name here is *Claude's, for Paul to check*.
+
+```
+import { drawCursor, cursorTyped } from "Toolbox";
+let x = 16 + text(canvas, 16, y, typed, "Woz.40", 16, colour);
+let w = drawCursor(canvas, x, y, "Woz.40", 16, colour);
+```
+
+- **In Toolbox, not Ink:** the Toolbox owns the cursor (its blink, its setting, drawing it again), as it does in C (`tb_draw_cursor`). It takes Ink's `Canvas`, as `drawTitleBar` does.
+- **`drawCursor(canvas, x, y, font, size, colour): float`** takes what Ink's `text` takes, so the cursor goes where the next letter would. It draws only while lit, so a program draws it every paint, and the window is drawn again as it blinks: no timer, no `onFrame`. Gives back its width, lit or not. A bad colour or a missing font stops, as Ink's calls do (Ink's `tk_font_named` and `tk_colour`, now shared through `runtime.h`).
+- **`cursorWidth(font, size)`**, **`cursorTyped()`** (keep it lit: text was typed or arrived), **`isCursorLit()`** and **`cursorWait()`** (milliseconds to the next change, -1 if it never blinks), for a cursor of your own that blinks in step. So nothing C can do is lost.
+- Tested: `tinker/tests/run/cursors.tnkr` (the program `Cursors`) in QEMU on the desktop: five cursors in Ada.64, Ada.64 Mono and Woz.40, sizes 13 to 32, each its own colour, blinking in step with the Toolbox's own cursor in another window (28 screenshots, the one difference at a blink's edge); typing keeps them lit; the leak loop counted 300,000, and with the leak put in it stopped with no memory. `tools/tests/cursor-test.sh` for the Mac. *Not tested:* the Mac; a font without U+F814 (every font GS/OS has, has one).
+- Little Code Person's bubble still draws its own (Paul's scope, 11 Dec 2026). Moving it is one line: `drawCursor` in place of its `text(..., cursor, ...)`.
+
 ## Still to ask Paul
 
 

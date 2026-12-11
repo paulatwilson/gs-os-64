@@ -172,6 +172,13 @@ enum tk_stop_why {
  * rather than drawing into dots that are gone. One per window, made by
  * onPaint, a thing made in C (a tk_handle) freed once nothing holds it
  * (toolbox.c; drawn on in ink.c). */
+/* A font by its name in System/Fonts, opened once and kept, and a
+ * colour checked (0xAARRGGBB): stops as Ink's calls do (ink.c). */
+struct ink_font;
+struct tk_string;
+struct ink_font *tk_font_named(const struct tk_string *name);
+u32 tk_colour(i64 colour);
+
 struct ink_canvas;
 struct tk_canvas {
     void *window;

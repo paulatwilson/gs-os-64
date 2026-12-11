@@ -56,6 +56,7 @@ static float base, mono_base;           /* the baseline, down from a cell's top 
 static float ox, oy;                    /* where cells count from (origin) */
 static bool caret_on;
 static float caret_x, caret_y;
+static ink_colour caret_colour;         /* its text's colour */
 static ink_colour accent = BLUE;        /* default buttons: an alert's own colour */
 
 static ink_colour colour_of(int tb, ink_colour fallback)
@@ -357,26 +358,25 @@ static void clear(void)
     accent = BLUE;
 }
 
+static ink_colour plain_text(void);
+
 static void cursor(int row, int col)
 {
     caret_on = row >= 0;
     caret_x = X(col);
     caret_y = Y(row);
+    caret_colour = plain_text();
 }
 
-/* The cursor flashes: half a second shown, half hidden. Moving it starts
- * it shown again, so it's never hidden while you type. */
-#define BLINK_MS 500
+/* The cursor blinks with every other cursor in GS/OS (cursor.c, the
+ * person's "cursor blink"). Moving it counts as typing, so it's lit. */
 static float blink_x = -1, blink_y = -1;
-static u64 blink_from;          /* when it last moved */
-static u64 blink_next;          /* when it next changes, or 0: none shown */
+static bool blink_shown;        /* the front window has one */
+static int  blink_was = -1;     /* lit (1) or not (0) when last drawn */
 
 u64 tbgd_blink_wait(void)
 {
-    if (!blink_next)
-        return TB_FOREVER;
-    u64 now = gs_uptime();
-    return blink_next > now ? blink_next - now : 0;
+    return blink_shown ? tb_cursor_wait() : TB_FOREVER;
 }
 
 /* Design: a blue frame round the picked control, and a square at its
@@ -398,15 +398,13 @@ void tbgd_design(tb_window *w)
 /* Is the cursor in its hidden half now? */
 bool tbgd_blink_hidden(void)
 {
-    return blink_next && ((gs_uptime() - blink_from) / BLINK_MS) % 2 == 1;
+    return blink_shown && !tb_cursor_lit();
 }
 
 void tbgd_blink_tick(void)
 {
-    if (blink_next && gs_uptime() >= blink_next) {
-        blink_next = 0;
+    if (blink_shown && (int)tb_cursor_lit() != blink_was)
         tbx_invalidate();
-    }
 }
 
 static void origin(float x, float y)
@@ -1234,19 +1232,25 @@ static void line_number(int row, int col, int width, const char *number)
         put_letter(row, col + i, (u8)number[i], HEADING);
 }
 
+/* A text area's plain letters: their colour, the cursor's too. */
+static ink_colour plain_text(void)
+{
+    return (area_look & TBP_AREA_GREYED) ? DIM : TEXT;
+}
+
 static void character(int row, int col, int span, u32 ch, int look)
 {
     bool keys = area_look & TBP_KEYS;
     if (look == TBP_CHAR_SELECTED)
         ink_rect(cv, X(col), Y(row), W(span), CH, keys ? BLUE : AWAY);
-    ink_colour c = (area_look & TBP_AREA_GREYED) ? DIM
+    ink_colour c = (area_look & TBP_AREA_GREYED) ? plain_text()
                  : look == TBP_CHAR_SELECTED ? WHITE
                  : look == TBP_CHAR_CONTROL ? HEADING
                  : look == TBP_CHAR_KEYWORD ? INK_HEX(0xc58cff)     /* the Workshop mockups' colours */
                  : look == TBP_CHAR_CALL ? INK_HEX(0x5cc8ff)
                  : look == TBP_CHAR_STRING ? INK_HEX(0x9be38a)
                  : look == TBP_CHAR_NUMBER ? INK_HEX(0xfdb827)
-                 : look == TBP_CHAR_COMMENT ? INK_HEX(0x6a6a80) : TEXT;
+                 : look == TBP_CHAR_COMMENT ? INK_HEX(0x6a6a80) : plain_text();
     if (ch)
         put_letter(row, col, ch, c);
 }
@@ -1297,22 +1301,23 @@ void tbgd_begin(ink_canvas *c, bool desktop_layer)
     ox = oy = 0;
 }
 
-/* The text cursor: Ada.64 Mono's U+F814 checkerboard, in the front window only. */
+/* The text cursor: Ada.64 Mono's U+F814 checkerboard (Paul's rule), in
+ * its text's colour, in the front window only (toolbox-spec, "The text
+ * cursor"). */
 void tbgd_end(bool front)
 {
     if (front && caret_on) {
-        u64 now = gs_uptime();
         if (caret_x != blink_x || caret_y != blink_y) {
             blink_x = caret_x;
             blink_y = caret_y;
-            blink_from = now;
+            tb_cursor_typed();
         }
-        u64 phase = (now - blink_from) / BLINK_MS;
-        blink_next = blink_from + (phase + 1) * BLINK_MS;
-        if (phase % 2 == 0)
-            put_letter_at(caret_x, caret_y, 0xF814, WHITE);   /* the system's cursor, Ada.64 Mono's U+F814 (Paul's rule) */
+        blink_shown = true;
+        blink_was = tb_cursor_lit();
+        if (blink_was)
+            put_letter_at(caret_x, caret_y, 0xF814, caret_colour);
     } else if (front) {
-        blink_next = 0;
+        blink_shown = false;
         blink_x = blink_y = -1;
     }
     cv = NULL;

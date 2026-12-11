@@ -1,0 +1,89 @@
+// Cursors: GS/OS's one text cursor (toolbox-spec, "The text cursor";
+// tinker-spec, step 17). Not run by make test-tinker (it has windows):
+// try it in GS/OS with tinker Cursors, then open Cursors.
+//
+// Two windows (drag them side by side). "Cursors" is drawn only by its
+// painter, with no frames and no timer: a cursor in five fonts, sizes and
+// colours, each after its own words, so the Toolbox drawing it again as
+// it blinks is all that makes them blink. Type and the words grow, the
+// cursors lit while you type. "Cursors: controls" has a field and a text
+// area, the Toolbox's own cursor, which should blink with the five; and
+// a leak loop: 300,000 rounds of the cursor's calls, a batch a frame.
+import { newWindowAt, newFieldAt, newTextAreaAt, newButtonAt, newLabelAt, setText, onClick,
+         onPaint, onFrame, onKeyDown, redraw, drawCursor, cursorWidth, cursorTyped, isCursorLit,
+         cursorWait, run } from "Toolbox";
+import { fill, text } from "Ink";
+
+let win = newWindowAt("Cursors", 640, 330);
+let side = newWindowAt("Cursors: controls", 420, 300);
+
+type Sample = { font: string; size: float; colour: int; };
+const samples: Sample[] = [
+    { font: "Ada.64", size: 13.0, colour: 0xFFE6E6EE },
+    { font: "Ada.64", size: 26.0, colour: 0xFFFDB827 },
+    { font: "Ada.64 Mono", size: 16.0, colour: 0xFF9BFF6A },
+    { font: "Woz.40", size: 16.0, colour: 0xFFD8FCFF },
+    { font: "Woz.40", size: 32.0, colour: 0xFFFF7AC8 },
+];
+let typed = "Hello";
+
+onPaint(win, (canvas, width, height) => {
+    fill(canvas, 0xFF1C1C24);
+    let w = text(canvas, 16, 24, "Type here: every cursor stays lit while you type.", "Ada.64", 13, 0xFFC8C8D4);
+    let y = 64.0;
+    for (let s of samples) {
+        let words = `${s.font} ${s.size}: ${typed}`;
+        let x = 16 + text(canvas, 16, y, words, s.font, s.size, s.colour);
+        w = drawCursor(canvas, x, y, s.font, s.size, s.colour);
+        y += s.size + 26;
+    }
+    return none;
+});
+
+onKeyDown(win, (key, shift, ctrl, alt) => {
+    if (key == "Backspace") {
+        typed = typed.length > 0 ? typed.slice(0, typed.length - 1) : typed;
+    } else if (key.length == 1) {
+        typed = typed + key;
+    }
+    cursorTyped();
+    redraw(win);
+    return none;
+});
+
+// The Toolbox's own cursor, in a field and a text area.
+let field = newFieldAt(side, 16, 16, 388, 28, "Click here and type");
+let area = newTextAreaAt(side, 16, 56, 388, 120);
+setText(area, "Or here.\nThis cursor is the Toolbox's own.");
+
+// The leak loop.
+let said = newLabelAt(side, 16, 230, 388, 24, "Leak loop: press its button");
+let leaking = false;
+let rounds = 0;
+let lit = 0;
+let leakButton = newButtonAt(side, 16, 188, 180, 32, "Leak loop");
+onClick(leakButton, () => {
+    leaking = true;
+    rounds = 0;
+    lit = 0;
+    return none;
+});
+onFrame(side, (time) => {
+    if (!leaking) {
+        return none;
+    }
+    for (let i = 0; i < 5000 && rounds < 300000; i++) {
+        let width = cursorWidth(samples[i % samples.length].font, 16.0);
+        if (isCursorLit() && cursorWait() >= 0 && width > 0) {
+            lit++;
+        }
+        rounds++;
+    }
+    if (rounds >= 300000) {
+        leaking = false;
+    }
+    setText(said, `Leak loop: ${rounds} of 300000 (lit ${lit})`);
+    return none;
+});
+
+run();

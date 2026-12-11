@@ -126,6 +126,13 @@ static i32 own(i32 dots, const struct tbg_window *g)
 /* The part of the canvas the painter is to draw (tb_painting_part). */
 static int painting[4];
 static tb_window *painting_window;
+static bool in_painter;             /* a painter is drawing now (tbg_painting_window) */
+
+/* The window whose painter is drawing now, CPU or GPU, or NULL. */
+tb_window *tbg_painting_window(void)
+{
+    return in_painter ? painting_window : tbgpu_painting_window();
+}
 
 tb_window *tb_painting_part(int *x, int *y, int *width, int *height)
 {
@@ -424,7 +431,9 @@ static void paint(struct tbg_window *g, int width, int height, tb_window *w, boo
         if (u[2] > u[0] && u[3] > u[1]) {
             memcpy(painting, u, sizeof(painting));
             painting_window = w;
+            in_painter = true;
             w->paint(&c);
+            in_painter = false;
             if (!showed(g, gs_window_show(&g->gw, b, u[0], u[1], u[2] - u[0], u[3] - u[1])))
                 return;
             tbx_rect_add(g->stale[1 - b], w->part[0], w->part[1], w->part[2], w->part[3]);
@@ -443,8 +452,12 @@ static void paint(struct tbg_window *g, int width, int height, tb_window *w, boo
     painting[2] = pw;
     painting[3] = ph;
     painting_window = w;
-    if (w && w->paint)
+    if (w && w->paint) {
+        memset(w->cursor_box, 0, sizeof(w->cursor_box));   /* drawn again if it's still there (cursor.c) */
+        in_painter = true;
         w->paint(&c);
+        in_painter = false;
+    }
     if (showed(g, gs_window_show(&g->gw, b, 0, 0, (i32)g->gw.width, (i32)g->gw.height))) {
         g->drawn = sum;
         g->drawn_ok = true;

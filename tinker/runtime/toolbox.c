@@ -836,6 +836,33 @@ struct tk_string *tinker_getTitleBarTheme(void) { return theme_name(TB_THEME_TIT
 struct tk_string *tinker_getPointerTheme(void)  { return theme_name(TB_THEME_POINTERS); }
 i64 tinker_isLight(void) { return tb_look_light(); }
 
+/* The text cursor (toolbox-spec, "The text cursor"). */
+double tinker_drawCursor(struct tk_handle *canvas, double x, double y, struct tk_string *font, double size,
+                         i64 colour)
+{
+    const struct tk_canvas *c = canvas->c;
+    if (!c->ink)
+        tk_rt_stop_here(TK_STOP_NOT_PAINTING);
+    double width = tb_draw_cursor(c->ink, (float)x, (float)y, tk_font_named(font), (float)size, tk_colour(colour));
+    if (c->ink->out_of_memory)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    return width;
+}
+
+double tinker_cursorWidth(struct tk_string *font, double size)
+{
+    return tb_cursor_width(tk_font_named(font), (float)size);
+}
+
+void tinker_cursorTyped(void) { tb_cursor_typed(); }
+i64  tinker_isCursorLit(void) { return tb_cursor_lit(); }
+
+i64 tinker_cursorWait(void)
+{
+    u64 ms = tb_cursor_wait();
+    return ms == TB_FOREVER ? -1 : (i64)ms;
+}
+
 i64 tinker_isChecked(struct tk_handle *check_h)
 {
     tb_control *check = check_h->c;

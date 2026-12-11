@@ -249,6 +249,7 @@ The desktop is dark, with the six retro rainbow colours as highlights.
 - No app list at the top right; switching happens in the system menu
 - Font: our own, Ada.64, inspired by the IIgs Shaston font. Smooth outlines on a whole-dot grid, 1-dot strokes; a fixed-width face, Ada.64 Mono, for text. Includes MouseText (with the IIe's running man). Made 5 Dec 2026; details in `docs/desktop-spec.md`
 - Original boot chime
+- **One text cursor** (Paul, 11 Dec 2026): the Apple IIe's checkerboard, U+F814, in the text's own font and colour. Lit while typing, then blinking; every cursor blinks together, as `cursor blink` in System Settings.ini says (250 ms). The Toolbox owns it, as AppKit does on macOS: text areas and fields draw it, and a program drawing its own text asks for it (`tb_draw_cursor`, Tinker's `drawCursor`). A program may still draw its own. GS/Term, the login window, the startup screen and some games still draw theirs; they move over later. `docs/toolbox-spec.md`, "The text cursor"
 
 **System menu** (opens from the disk badge)
 

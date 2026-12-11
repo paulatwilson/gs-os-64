@@ -300,6 +300,31 @@ void tb_redraw_part(tb_window *w, int x, int y, int width, int height);
 void tb_set_text_spots(tb_window *w, const int (*spots)[4], int count);
 tb_window *tb_painting_part(int *x, int *y, int *width, int *height);
 
+/* ---- The text cursor (toolbox-spec, "The text cursor") ----
+ *
+ * GS/OS's one text cursor, for a program that draws its own text: the
+ * Apple IIe's checkerboard, U+F814, in the text's font and size (Ada.64's
+ * if the font hasn't one). Lit while typing, then blinking, as the
+ * person's "cursor blink" setting says; every cursor everywhere blinks
+ * together. The Toolbox's own text areas and fields draw it themselves.
+ *
+ * The program says where: x is where the next letter would start, y the
+ * text's baseline, as for ink_text. Draw it only where the keys go.
+ * tb_draw_cursor draws it if it's lit now and gives back its width, lit
+ * or not. Called from a painter, the Toolbox draws that window again as
+ * it blinks: no timer needed. In text it draws nothing (the terminal
+ * shows its own).
+ *
+ * A program that draws a cursor of its own can keep it in step: call
+ * tb_cursor_typed when text is typed or arrives, and draw it while
+ * tb_cursor_lit; tb_cursor_wait says when that next changes. */
+struct ink_font;
+float tb_draw_cursor(struct ink_canvas *c, float x, float y, struct ink_font *font, float size, u32 colour);
+float tb_cursor_width(struct ink_font *font, float size);
+void  tb_cursor_typed(void);
+bool  tb_cursor_lit(void);
+u64   tb_cursor_wait(void);          /* milliseconds; TB_FOREVER if it never blinks */
+
 /* ---- Games: drawing with the GPU (docs/gpu-spec.md, step 4) ----
  *
  * A game window can be drawn by the GPU, through Foundry (foundry.h).
