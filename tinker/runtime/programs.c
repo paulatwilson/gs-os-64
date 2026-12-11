@@ -6,6 +6,7 @@
 #include "runtime.h"
 #include "gs.h"
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #define ENDED_KEPT 32
@@ -92,6 +93,22 @@ struct tk_string *tinker_stopProgram(i64 program)
 {
     int err = gs_stop((int)program);
     if (err)
+        return tk_rt_gs_error("the program", 11, err);
+    return NULL;
+}
+
+/* tellProgram: posted to the program's letterbox, PERSON/tinker-NUMBER
+ * (debug.c opens it; it checks the message came from its starter). */
+struct tk_string *tinker_tellProgram(i64 program, struct tk_string *words)
+{
+    char name[GS_BOX_NAME];
+    int err = gs_app_box_name(name, NULL);
+    if (err)
+        return tk_rt_gs_error("the program", 11, err);
+    snprintf(name + 33, GS_BOX_NAME - 33, "tinker-%ld", (long)program);
+    u32 len = words->len < GS_MESSAGE_MAX ? (u32)words->len : GS_MESSAGE_MAX;
+    err = gs_box_post(name, words->bytes, len);
+    if (err < 0)
         return tk_rt_gs_error("the program", 11, err);
     return NULL;
 }

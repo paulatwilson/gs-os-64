@@ -431,6 +431,14 @@ static void paint(struct tbg_window *g, int width, int height, tb_window *w, boo
         if (u[2] > u[0] && u[3] > u[1]) {
             memcpy(painting, u, sizeof(painting));
             painting_window = w;
+            /* A part that takes in the painter's whole cursor: it says
+             * again if the cursor's still there (cursor.c), so one that's
+             * gone, such as Beagle's when its address is left, stops
+             * being drawn again as it blinks. */
+            int *cb = w->cursor_box;
+            if (cb[2] > cb[0] && u[0] <= (cb[0] > 0 ? cb[0] : 0) && u[1] <= (cb[1] > 0 ? cb[1] : 0) &&
+                u[2] >= (cb[2] < pw ? cb[2] : pw) && u[3] >= (cb[3] < ph ? cb[3] : ph))
+                memset(cb, 0, 4 * sizeof(*cb));
             in_painter = true;
             w->paint(&c);
             in_painter = false;
@@ -613,6 +621,13 @@ bool tbg_host(tb_window *w, int task, int x, int y, int width, int height, bool 
     if (!w || !w->gfx || !w->gfx->open)
         return false;
     return gs_window_host(&w->gfx->gw, task, x, y, width, height, design) == GS_OK;
+}
+
+bool tbg_host_hide(tb_window *w, int task)
+{
+    if (!w || !w->gfx || !w->gfx->open)
+        return false;
+    return gs_window_host_hide(&w->gfx->gw, task) == GS_OK;
 }
 
 static u32 context_number;          /* the right-click menu last sent */
@@ -1032,6 +1047,7 @@ static bool take_news(struct tbx_input *in)
         /* Each of the app's windows hears it: the theme is read again
          * only if it's changed since (tbx_read_theme compares). */
         tbx_read_theme();
+        tbcur_reread();                  /* the cursor's blink, too */
         tbx_invalidate();
         return false;
     case WS_CLOSE:

@@ -1,5 +1,5 @@
-// Tinker Workshop, steps 1 to 4: Code and Run, Live and Inspector,
-// Controls and Design, Flow (docs/workshop-spec.md), in the look of the
+// Tinker Workshop, steps 1 to 5: Code and Run, Live and Inspector,
+// Controls and Design, Flow, Debugging (docs/workshop-spec.md), in the look of the
 // approved mockup (docs/workshop-mockups/c-split.html).
 //
 // One window. Under the title bar, the toolbar: Run, Debug, Pause, Stop,
@@ -30,7 +30,8 @@ import {
     newWindowAt, newButtonAt, newTextAreaAt, newListAt,
     setRows, setText, getText, getChoice, setChoice, setEnabled, moveAt,
     setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, setReadOnly, goToLine,
-    setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn,
+    setLineMarks, setLitLine, onLineNumberClick, newFieldAt,
+    setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn, hideProgramIn,
     onPaintBehind, drawTitleBar, redraw, onMouseDown, onMouseMove, onMouseUp, setButtonStyle, buttonGo, buttonTool,
     newMenu, addItem, addSeparator, setMenuBar, run
 } from "Toolbox";
@@ -38,7 +39,7 @@ import {
     Canvas, rect, roundRect, circle, text, textWidth, newPath, moveTo, lineTo, cubicTo, close, fillPath,
     stroke, capButt, joinRound
 } from "Ink";
-import { startProgram, readOutput, hasEnded, endCode, stopProgram } from "Programs";
+import { startProgram, readOutput, hasEnded, endCode, stopProgram, tellProgram } from "Programs";
 
 // A file of the project: its name (as Tinker names it in problems), where
 // it is, its text as last loaded or switched away from, whether it's a
@@ -80,6 +81,43 @@ let problemCount = 0;
 let building = 0;
 let running = 0;
 let pending = "";              // output read so far that hasn't ended its line yet
+
+// ---- Debugging's state (see "Debugging" below) ----
+
+// A stop point: a file (as Tinker names it) and a line.
+type StopPoint = {
+    file: string;
+    line: int;
+};
+
+// A function in the call stack, and a value as the program reported it.
+type Frame = {
+    name: string;
+    file: string;
+    line: int;
+};
+type Shown = {
+    scope: string;             // "local" or "global"
+    name: string;
+    value: string;
+};
+
+let stopPoints: StopPoint[] = [];
+let stopsOn = true;            // the Stop points button switches them all off and on
+let wantDebug = false;         // the build under way is for debugging
+let debugging = false;         // the app running was built for debugging
+let paused = false;
+let crashed = false;           // it stopped with a mistake: its last values stay shown
+let pauseFile = "";
+let pauseLine = 0;
+let callStack: Frame[] = [];
+let shownValues: Shown[] = [];
+let comingFrames: Frame[] = [];
+let comingValues: Shown[] = [];
+let comingWhy = "";
+let orders: string[] = [];     // waiting to be told to the app
+let watching: string[] = [];
+let checkWord = "";            // typed in "Check a value"
 
 // The last part of a path: "/Main Drive/Home/Counter" gives "Counter".
 function lastPart(path: string): string {
@@ -288,7 +326,7 @@ let tabsHeight = 28;
 let paletteWidth = 180;
 let liveWidth = 440;           // the app and the Inspector, on the right
 let inspectorHeight = 270;
-let consoleHeight = 110;
+let consoleHeight = 136;
 let title = opened == "" ? `Tinker Workshop — ${programName()}` : "Tinker Workshop";
 let win = newWindowAt(title, width, height);
 setSizeLimitsAt(win, 980, 560, 0, 0);
@@ -357,8 +395,8 @@ setButtonStyle(runButton, buttonGo);
 for (let b of [pauseButton, stopButton, overButton, inButton, outButton, pointsButton]) {
     setButtonStyle(b, buttonTool);
 }
-for (let b of [debugButton, pauseButton, overButton, inButton, outButton, pointsButton]) {
-    setEnabled(b, false);
+for (let b of [pauseButton, overButton, inButton, outButton]) {
+    setEnabled(b, false);          // while debugging only
 }
 
 // The Controls palette: a tile for each control, two to a row. Those
@@ -406,7 +444,8 @@ setLineNumbers(code, true);
 setTabSpaces(code, true);
 setAutoIndent(code, true);
 setCodeColours(code, true);
-let output = newListAt(win, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 20, [], []);
+let output = newListAt(win, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 46, [], []);
+let checkField = newFieldAt(win, codeX() + 100, height - 24, 190, 22, "");
 
 // The right: Live, Flow or Design.
 let liveTab = 0;               // 0 Live, 1 Flow, 2 Design
@@ -426,7 +465,8 @@ function layOut(w: int, h: int): error {
     width = w;
     height = h;
     moveAt(code, codeX(), codeTop(), codeWidth(), consoleTop() - codeTop());
-    moveAt(output, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 20);
+    moveAt(output, codeX(), consoleTop() + 20, codeWidth(), consoleHeight - 46);
+    moveAt(checkField, codeX() + 100, height - 24, 190, 22);
     showLive();
     redraw(win);
 }
@@ -449,12 +489,12 @@ function appBox(): int[] {
     return [x, y, w, h];
 }
 
-// The running app's window, in the Live pane (or let go, in Flow).
+// The running app's window, in the Live pane (or hidden, in Flow).
 function showLive() {
     if (running != 0) {
         let b = appBox();
         if (liveTab == 1) {
-            showProgramIn(win, running, 0, 0, 0, 0, false);
+            hideProgramIn(win, running);
         } else {
             showProgramIn(win, running, b[0], b[1] + barHeight, b[2], b[3], designing);
         }
@@ -1264,8 +1304,14 @@ function statusWords(): string {
     let mode = liveTab == 0 ? "Live" : liveTab == 1 ? "Flow" : "Design";
     if (building != 0) {
         mode = "Building";
+    } else if (paused) {
+        mode = "Paused";
+    } else if (crashed) {
+        mode = "Stopped with a mistake";
     } else if (running == 0) {
         mode = "Stopped";
+    } else if (debugging) {
+        mode = `Debugging · ${mode}`;
     }
     let saved = anyChanged() ? "Not saved" : "Saved";
     let name = files.length > 0 ? tabName(files[current]) : "No file";
@@ -1282,13 +1328,18 @@ function paintBehind(c: Canvas, w: float, h: float): error {
     let words = statusWords();
     let sw = textWidth(words, sans, 12);
     text(c, width - 12 - sw, 24, words, sans, 12, cSoft);
-    text(c, width - 12 - sw - 16, 24, "●", sans, 10, running != 0 ? cGreen : building != 0 ? cYellow : cDim);
+    text(c, width - 12 - sw - 16, 24, "●", sans, 10,
+         paused ? cYellow : crashed ? cRed : running != 0 ? cGreen : building != 0 ? cYellow : cDim);
 
     // The Controls palette.
     rect(c, paletteWidth, bodyTop(), 1, height - bodyTop(), cLine);
-    heading(c, 12, bodyTop() + 20, "CONTROLS");
-    for (let k = 0; k < kinds.length; k++) {
-        drawTile(c, k);
+    if (paused || crashed) {
+        drawCallStack(c);
+    } else {
+        heading(c, 12, bodyTop() + 20, "CONTROLS");
+        for (let k = 0; k < kinds.length; k++) {
+            drawTile(c, k);
+        }
     }
 
     // The file tabs, the view switch, and the console's title row.
@@ -1325,7 +1376,12 @@ function paintBehind(c: Canvas, w: float, h: float): error {
     } else {
         drawAppFrame(c);
     }
-    drawInspector(c);
+    if (paused || crashed) {
+        drawValues(c);
+    } else {
+        drawInspector(c);
+    }
+    drawCheck(c);
 }
 onPaintBehind(win, paintBehind);
 
@@ -1338,6 +1394,11 @@ function anyChanged(): bool {
 function showStatus() {
     setEnabled(stopButton, building != 0 || running != 0);
     setEnabled(stopItem, building != 0 || running != 0);
+    setEnabled(pauseButton, debugging && running != 0 && !paused);
+    for (let b of [overButton, inButton, outButton]) {
+        setEnabled(b, paused);
+    }
+    setText(debugButton, paused ? "⬢ Carry on" : "⬢ Debug");
     redraw(win);
 }
 
@@ -1370,6 +1431,7 @@ function showFile(index: int) {
     } else {
         setText(code, files[index].text);
     }
+    showMarks();
     showStatus();
 }
 
@@ -1440,6 +1502,9 @@ function showAllCode() {
 // A line the build or the app printed. tinker -list gives each problem as
 // problem<Tab>file<Tab>line<Tab>column<Tab>what's wrong.
 function took(line: string) {
+    if (running != 0 && debugging && line.startsWith("\tworkshop-") && debugLine(line.split("\t"))) {
+        return;
+    }
     if (running != 0 && line.startsWith("\tworkshop-pick\t")) {
         picked(line.split("\t"));
         return;
@@ -1749,9 +1814,28 @@ function flush() {
 }
 
 function startRun(): error {
+    return startBuild(false);
+}
+
+function startDebug(): error {
+    if (paused) {
+        return carryOn("go");      // the button says Carry on while paused
+    }
+    return startBuild(true);
+}
+
+// Builds the program (for debugging, or not), then runs it.
+function startBuild(debug: bool): error {
     if (building != 0 || running != 0) {
         stopRun();
     }
+    wantDebug = debug;
+    paused = false;
+    crashed = false;
+    callStack = [];
+    shownValues = [];
+    orders = [];
+    showMarks();
     lines = [];
     problemCount = 0;
     pending = "";
@@ -1762,8 +1846,8 @@ function startRun(): error {
         showStatus();
         return none;
     }
-    say(`Building ${programName()}…`);
-    let task, err = startProgram("tinker", ["-list", files[0].path]);
+    say(debug ? `Building ${programName()} for debugging…` : `Building ${programName()}…`);
+    let task, err = startProgram("tinker", debug ? ["-list", "-debug", files[0].path] : ["-list", files[0].path]);
     if (err != none) {
         say(`✗ Can't start the tinker command: ${string(err)}`);
     } else {
@@ -1782,7 +1866,10 @@ function stopRun() {
         }
         building = 0;
         running = 0;
+        debugging = false;
+        paused = false;
         flush();
+        showMarks();
         showConsole();
         showStatus();
     }
@@ -1804,7 +1891,8 @@ function built() {
         say(`✗ Can't start ${programName()}: ${string(err)}`);
     } else {
         running = task;
-        say(`✓ Built ${programName()}, running`);
+        debugging = wantDebug;
+        say(wantDebug ? `✓ Built ${programName()} for debugging, running` : `✓ Built ${programName()}, running`);
         showLive();
     }
 }
@@ -1823,6 +1911,7 @@ function look(): error {
             showStatus();
         }
     } else if (running != 0) {
+        tellOrders();
         gather(running);
         if (!shown) {
             showLive();    // its window may not have been open the first time
@@ -1833,7 +1922,10 @@ function look(): error {
             let ended = endCode(running);
             say(ended == 0 ? `${programName()} ended.` : `${programName()} ended (code ${ended}).`);
             running = 0;
+            debugging = false;
+            paused = false;
             shown = false;
+            showMarks();
             showStatus();
         }
     }
@@ -1868,6 +1960,269 @@ function jump(row: int): error {
     }
 }
 
+// ---- Debugging (step 5) ----
+//
+// Debug builds the program with tinker -debug and runs it. Its runtime
+// opens a letterbox and, before its first line, takes the stop points
+// and "go" from us (tellProgram). At a stop point, a step or Pause it
+// freezes and reports where it is, its call stack and its values, as
+// hidden output lines (tinker/runtime/debug.c). It then waits for go, in,
+// over or out. No new kernel call: only the program that started it may
+// tell it anything.
+
+
+// The file of the project Tinker names so, or -1.
+function fileNamed(name: string): int {
+    for (let i = 0; i < files.length; i++) {
+        if (files[i].name == name || lastPart(files[i].path) == name) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The red dots in the code pane: the shown file's stop points.
+function showMarks() {
+    if (files.length == 0 || thisControl) {
+        setLineMarks(code, []);
+        setLitLine(code, 0);
+        return;
+    }
+    let mine: int[] = [];
+    for (let p of stopPoints) {
+        if (p.file == files[current].name) {
+            mine = [...mine, p.line];
+        }
+    }
+    setLineMarks(code, mine);
+    let lit = (paused || crashed) && fileNamed(pauseFile) == current ? pauseLine : 0;
+    setLitLine(code, lit);
+}
+
+// The stop points as orders: "stops" then file and line, Tab between,
+// in pieces that fit a message (256 bytes); "stops+" adds to the first.
+function stopOrders(): string[] {
+    let out: string[] = [];
+    let piece = "stops";
+    let any = false;
+    if (stopsOn) {
+        for (let p of stopPoints) {
+            let more = `\t${p.file}\t${p.line}`;
+            if (piece.length + more.length > 240) {
+                out = [...out, piece];
+                piece = "stops+";
+            }
+            piece = `${piece}${more}`;
+            any = true;
+        }
+    }
+    return [...out, piece];
+}
+
+// Margin click: a stop point on that line, or off again.
+function toggleStop(line: int): error {
+    if (files.length == 0 || thisControl) {
+        return none;
+    }
+    let name = files[current].name;
+    let had = stopPoints.some((p) => { return p.file == name && p.line == line; });
+    if (had) {
+        stopPoints = stopPoints.filter((p) => { return !(p.file == name && p.line == line); });
+    } else {
+        stopPoints = [...stopPoints, { file: name, line: line }];
+    }
+    showMarks();
+    showStopCount();
+    if (debugging && running != 0) {
+        orders = [...orders, ...stopOrders()];
+    }
+}
+
+function showStopCount() {
+    setText(pointsButton, stopsOn ? `● Stop points ${stopPoints.length}` : "○ Stop points off");
+}
+
+// Told to the app, as soon as its letterbox takes it.
+function tellOrders() {
+    while (running != 0 && orders.length > 0) {
+        let err = tellProgram(running, orders[0]);
+        if (err != none) {
+            return;            // not open yet, or full: next tick
+        }
+        orders = orders.slice(1, orders.length);
+    }
+}
+
+// Go on from a pause: go, in, over or out.
+function carryOn(order: string): error {
+    if (!paused || running == 0) {
+        return none;
+    }
+    paused = false;
+    orders = [...orders, order];
+    tellOrders();
+    showMarks();
+    showStatus();
+}
+
+// The app's reports, line by line.
+function debugLine(parts: string[]): bool {
+    let kind = parts[1];
+    if (kind == "workshop-debug") {
+        orders = [...stopOrders(), "go"];
+        return true;
+    }
+    if (kind == "workshop-stopped" && parts.length >= 5) {
+        let n, bad = int(parts[3]);
+        pauseFile = parts[2];
+        pauseLine = bad == none ? n : 0;
+        comingWhy = parts[4];
+        comingFrames = [];
+        comingValues = [];
+        return true;
+    }
+    if (kind == "workshop-frame" && parts.length >= 5) {
+        let n, bad = int(parts[4]);
+        comingFrames = [...comingFrames, { name: parts[2], file: parts[3], line: bad == none ? n : 0 }];
+        return true;
+    }
+    if (kind == "workshop-value" && parts.length >= 5) {
+        comingValues = [...comingValues, { scope: parts[2], name: parts[3], value: parts.slice(4, parts.length).join("\t") }];
+        return true;
+    }
+    if (kind == "workshop-shown") {
+        callStack = comingFrames;
+        shownValues = comingValues;
+        crashed = comingWhy == "crash";
+        paused = !crashed;
+        let where = `${pauseFile}, line ${pauseLine}`;
+        say(crashed ? `✗ Stopped with a mistake at ${where}: its values are on the right.`
+                    : comingWhy == "stop" ? `● Stop point: ${where}` : `❚❚ Paused at ${where}`);
+        showConsole();
+        let f = fileNamed(pauseFile);
+        if (f >= 0) {
+            let err = showAt(f, pauseLine);
+        }
+        showMarks();
+        showStatus();
+        return true;
+    }
+    return false;
+}
+
+// A value by its name: the current function's first, then the program's.
+function valueOf(name: string): string {
+    for (let v of shownValues) {
+        if (v.scope == "local" && v.name == name) {
+            return v.value;
+        }
+    }
+    for (let v of shownValues) {
+        if (v.scope == "global" && v.name == name) {
+            return v.value;
+        }
+    }
+    return "";
+}
+
+// While paused: the call stack where the palette is (click one to see
+// its line), and the values where the Inspector is.
+let rowH = 18;
+function stackTop(): int {
+    return bodyTop() + 30;
+}
+function drawCallStack(c: Canvas) {
+    heading(c, 12, bodyTop() + 20, "CALL STACK");
+    let y = stackTop();
+    for (let i = 0; i < callStack.length; i++) {
+        let f = callStack[i];
+        if (y + rowH > height - 8) {
+            break;
+        }
+        if (i == 0) {
+            roundRect(c, 6, y - 1, paletteWidth - 12, rowH + 2, 4, cInfo);
+        }
+        let name = f.name == "=>" ? "a handler" : f.name;
+        text(c, 14, y + 13, fit(name, 12, 100), sans, 12, i == 0 ? cYellow : cBright);
+        let where = `${f.file} ${f.line}`;
+        text(c, paletteWidth - 12 - textWidth(fit(where, 10, 60), sans, 10), y + 13, fit(where, 10, 60), sans, 10, cSoft);
+        y += rowH + 4;
+    }
+}
+
+function valueRow(c: Canvas, y: int, name: string, value: string, colour: int) {
+    let x = liveX();
+    text(c, x + 20, y, fit(name, 12, 120), sans, 12, cSoft);
+    text(c, x + 150, y, fit(value, 12, liveWidth - 166), sans, 12, colour);
+}
+
+function drawValues(c: Canvas) {
+    let x = liveX();
+    let y = inspectorY();
+    rect(c, x, y, liveWidth, 1, cLine);
+    heading(c, x + 12, y + 20, crashed ? "VALUES WHEN IT STOPPED" : "VALUES");
+    let words = `${pauseFile}, line ${pauseLine} →`;
+    text(c, width - 12 - textWidth(words, sans, 11), y + 20, words, sans, 11, crashed ? cRed : cYellow);
+    let row = y + 42;
+    let bottom = height - 10;
+    let here = callStack.length > 0 ? callStack[0].name : "";
+    let sections = [["local", here == "" || here == "=>" ? "IN THIS HANDLER" : `IN ${here.toUpperCase()}`],
+                    ["global", "THE PROGRAM'S"]];
+    for (let s of sections) {
+        let any = shownValues.some((v) => { return v.scope == s[0]; });
+        if (!any) {
+            continue;
+        }
+        if (row + rowH > bottom) {
+            return;
+        }
+        heading(c, x + 12, row, s[1]);
+        row += rowH;
+        for (let v of shownValues) {
+            if (v.scope != s[0]) {
+                continue;
+            }
+            if (row > bottom) {
+                text(c, x + 20, bottom, "…", sans, 12, cSoft);
+                return;
+            }
+            valueRow(c, row, v.name, v.value, cBright);
+            row += rowH;
+        }
+        row += 4;
+    }
+    if (watching.length > 0 && row + rowH <= bottom) {
+        heading(c, x + 12, row, "WATCHING");
+        row += rowH;
+        for (let w of watching) {
+            if (row > bottom) {
+                return;
+            }
+            let v = valueOf(w);
+            valueRow(c, row, w, v == "" ? "not here" : v, v == "" ? cDim : cGreen);
+            row += rowH;
+        }
+    }
+}
+
+// The "Check a value" field under the console: what it holds, and "+ Watch".
+function watchBox(): int[] {
+    let words = "+ Watch";
+    let w = int(textWidth(words, sans, 11));
+    return [codeX() + codeWidth() - 12 - w, height - 22, w, 18];
+}
+function drawCheck(c: Canvas) {
+    let y = height - 9;
+    text(c, codeX() + 12, y, "Check a value:", sans, 11, cSoft);
+    if (checkWord != "") {
+        let v = valueOf(checkWord);
+        let shown = !(paused || crashed) ? "only while paused" : v == "" ? "not here" : `= ${v}`;
+        text(c, codeX() + 300, y, fit(shown, 12, codeWidth() - 380), sans, 12, v == "" ? cDim : cGreen);
+        let b = watchBox();
+        text(c, b[0], y, "+ Watch", sans, 11, cBlue);
+    }
+}
+
 // ---- Clicks on what the Workshop draws ----
 
 function inside(x: int, y: int, bx: int, by: int, bw: int, bh: int): bool {
@@ -1888,6 +2243,34 @@ function chooseLive(choice: int): error {
 }
 
 function pressed(x: int, y: int): error {
+    // "+ Watch" by the checked value
+    if (checkWord != "") {
+        let b = watchBox();
+        if (inside(x, y, b[0] - 4, b[1], b[2] + 8, b[3])) {
+            if (!watching.some((w) => { return w == checkWord; })) {
+                watching = [...watching, checkWord];
+            }
+            redraw(win);
+            return none;
+        }
+    }
+    // paused: the call stack (where the palette is), and where it's paused
+    if (paused || crashed) {
+        if (x < paletteWidth && y >= stackTop()) {
+            let i = int((y - stackTop()) / (rowH + 4));
+            if (i >= 0 && i < callStack.length) {
+                let f = fileNamed(callStack[i].file);
+                return showAt(f, callStack[i].line);
+            }
+            return none;
+        }
+        if (x >= liveX() && y >= inspectorY() && y < inspectorY() + 28) {
+            return showAt(fileNamed(pauseFile), pauseLine);
+        }
+        if (x < paletteWidth) {
+            return none;
+        }
+    }
     // a tile: once picks it, twice adds it
     for (let k = 0; k < kinds.length; k++) {
         if (inside(x, y, tileX(k), tileY(k), tileW, tileH)) {
@@ -1990,6 +2373,29 @@ onClick(saveItem, saveAll);
 onChoose(output, jump);
 onClick(output, () => { return jump(getChoice(output)); });
 onMouseDown(win, pressed);
+onClick(debugButton, startDebug);
+onClick(pauseButton, () => {
+    if (debugging && running != 0 && !paused) {
+        orders = [...orders, "pause"];
+        tellOrders();
+    }
+});
+onClick(overButton, () => { return carryOn("over"); });
+onClick(inButton, () => { return carryOn("in"); });
+onClick(outButton, () => { return carryOn("out"); });
+onClick(pointsButton, () => {
+    stopsOn = !stopsOn;
+    showStopCount();
+    if (debugging && running != 0) {
+        orders = [...orders, ...stopOrders()];
+        tellOrders();
+    }
+});
+onLineNumberClick(code, toggleStop);
+onEdit(checkField, (text) => {
+    checkWord = text.trim();
+    redraw(win);
+});
 onMouseMove(win, flowDragged);
 onMouseUp(win, flowDropped);
 onResize(win, layOut);

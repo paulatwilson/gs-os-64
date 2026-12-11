@@ -628,6 +628,7 @@ static void ti_pieces(float t)
 
 /* The log's words (pixel letters, as in the game): typed out line by
  * line, with the height above the ground, then the prompt. */
+static void ti_cursor(int x, int y);
 static void ti_words(float t)
 {
     float sx, sy, p = ti_descent(t, &sx, &sy);
@@ -650,9 +651,22 @@ static void ti_words(float t)
         strlcpy(line, story[i], (usize)(n + 1 < (int)sizeof line ? n + 1 : (int)sizeof line));
         int y = TI_LOG_Y + 20 + i * 11;
         int x = words(26, y, line, 1, RGB(i >= 4 ? 0xfdb827 : 0xefe6d8));
-        if (n < len || (i == 5 && (title_ms / 400) % 2))
-            fill(x + 1, y, 5, 7, RGBA(0xf5821f, 0xc0));   /* the cursor */
+        if (n < len)
+            tb_cursor_typed();                           /* the log is typing: lit */
+        if (n < len || (i == 5 && tb_cursor_lit()))
+            ti_cursor(x + 1, y);
     }
+}
+
+/* GS/OS's text cursor (toolbox-spec, "The text cursor") in the log's own
+ * letters: the Apple IIe's checkerboard, a letter's 5 by 7, every other
+ * dot, in the log's orange. It blinks in step with every other cursor
+ * (tb_cursor_lit). */
+static void ti_cursor(int x, int y)
+{
+    for (int i = 0; i < 35; i++)
+        if ((i % 5 + i / 5) % 2 == 0)
+            fill(x + i % 5, y + i / 5, 1, 1, RGBA(0xf5821f, 0xc0));
 }
 
 /* The title with Ink, straight onto the dots. */

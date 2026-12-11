@@ -2,7 +2,7 @@
  * make its code, and link it with crt0, libtinker and libgs into a GS/OS
  * program file.
  *
- *   tkbuild -builtin FILE -libs FOLDER [-lib FOLDER]... -o PROGRAM FILE
+ *   tkbuild [-debug] -builtin FILE -libs FOLDER [-lib FOLDER]... -o PROGRAM FILE
  *
  * -libs is where crt0, libtinker and libgs are (build/tinker-libs, made
  * by make); -lib as for tkcheck. Prints mistakes as GS/OS's tinker does.
@@ -113,6 +113,8 @@ int main(int argc, char **argv)
             builtin = argv[++i];
         else if (strcmp(argv[i], "-libs") == 0 && i + 1 < argc)
             libs = argv[++i];
+        else if (strcmp(argv[i], "-debug") == 0)
+            tk_gen_debug = true;            /* for Tinker Workshop's Debug (runtime/debug.c) */
         else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc)
             out = argv[++i];
         else if (strcmp(argv[i], "-lib") == 0 && i + 1 < argc && fd.lib_count < MAX_LIBS)

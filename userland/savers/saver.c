@@ -8,6 +8,7 @@
 #include "windowserver.h"
 #include "loginwindow.h"
 #include "keyboard.h"
+#include "toolbox.h"                      /* GS/OS's text cursor */
 
 #define FRAME_MS     33                /* about 30 frames a second */
 #define ASK_FOR_MS   30000             /* the box goes again after this long untouched */
@@ -249,8 +250,15 @@ static void draw_box(u64 now)
     int dots = typed > 24 ? 24 : typed;
     for (int i = 0; i < dots; i++)
         ink_circle(s.screen, fx + 18 + i * 13, fy + fh / 2, 4, phase == CHECKING ? GREY : TEXT);
-    if (phase == ASKING && (now / 500) % 2 == 0)
-        ink_rect(s.screen, fx + 14 + dots * 13, fy + 8, 1.5f, fh - 16, TEXT);
+    if (phase == ASKING && s.font) {
+        /* GS/OS's text cursor (toolbox-spec, "The text cursor"), as the
+         * login window's: lit while typing, then blinking in step. */
+        float ascent, descent, gap;
+        ink_font_metrics(s.font, 13, &ascent, &descent, &gap);
+        if (descent < 0)
+            descent = -descent;
+        tb_draw_cursor(s.screen, fx + 14 + dots * 13, fy + fh / 2 + (ascent - descent) / 2, s.font, 13, TEXT);
+    }
     centred(phase == CHECKING ? "Checking..." : "Return to unlock      Esc to go back", 11,
             x + BOX_W / 2, y + BOX_H - 18, GREY);
     if (to_dots(x - 24, y - 6, BOX_W + 48, BOX_H + 12, &a))
@@ -275,6 +283,7 @@ static void ask(void)
         wrong = false;
     }
     asked_at = gs_uptime();
+    tb_cursor_typed();                             /* a key: the cursor stays lit */
 }
 
 static void send_password(void)

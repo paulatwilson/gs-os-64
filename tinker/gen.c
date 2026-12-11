@@ -35,6 +35,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+bool tk_gen_debug;
+
 /* Where values go between functions: x0 to x7 (the ARM64 C rule). */
 #define MAX_REGISTERS 8
 
@@ -105,6 +107,16 @@ struct gen {
     struct tk_node *fn;     /* the function or arrow being made; NULL for loose code */
     i64 self;               /* an arrow's frame place holding itself (x9 when called) */
     const struct tk_node *here;     /* the value or statement being made, for a stop's line */
+
+    /* Debugging (tk_gen_debug): the variables placed in the function being
+     * made, and the program's globals, for their tables (runtime/debug.c);
+     * and the fixups of the address of the function's table, filled in
+     * once it's made. */
+    struct tk_node **dvars;
+    usize dvar_count, dvar_room;
+    struct tk_node **dglobals;
+    usize dglobal_count, dglobal_room;
+    usize table_fix;
 };
 
 /* Growing arrays */
@@ -610,9 +622,90 @@ static void place_var(struct gen *g, struct tk_node *var)
         var->global = true;
         var->slot = (i64)g->globals;
         g->globals += 8;
+        if (tk_gen_debug && grow(g, (void **)&g->dglobals, &g->dglobal_room, g->dglobal_count + 1, sizeof(var)))
+            g->dglobals[g->dglobal_count++] = var;
     } else {
         var->global = false;
         var->slot = frame_place(g, slot_counted(var));
+        if (tk_gen_debug && grow(g, (void **)&g->dvars, &g->dvar_room, g->dvar_count + 1, sizeof(var)))
+            g->dvars[g->dvar_count++] = var;
+    }
+}
+
+/* ---- Debugging (tk_gen_debug, runtime/debug.c) ---- */
+
+/* A variable's kind, as debug.c shows it. */
+static i64 debug_kind(struct tk_node *var)
+{
+    switch (kind(var->type)) {
+    case T_INT:      return 1;
+    case T_FLOAT:    return 2;
+    case T_BOOL:     return 3;
+    case T_STRING:
+    case T_TEXT:     return 4;
+    case T_LIST:     return 5;
+    case T_RECORD:   return 6;
+    case T_HANDLE:   return 7;
+    case T_FUNCTION: return 8;
+    default:         return 0;
+    }
+}
+
+/* Before a statement: debug.c may stop here (at its line, in tk_rt_where). */
+static void debug_line(struct gen *g, struct tk_node *n)
+{
+    if (tk_gen_debug && n->kind != N_BLOCK)
+        call_c(g, n, "tk_rt_debug_line");
+}
+
+/* x0 = the address of the table made later for this function (or the
+ * globals), its fixups noted in table_fix. */
+static void debug_table_address(struct gen *g, int reg)
+{
+    g->table_fix = g->fixup_count;
+    address(g, reg, DATA, 0);
+}
+
+/* A function starting: x0 its table (made at its end), x1 its frame. */
+static usize debug_enter(struct gen *g, const struct tk_node *at)
+{
+    if (!tk_gen_debug)
+        return 0;
+    debug_table_address(g, A64_X0);
+    usize fix = g->table_fix;
+    a64_mov(&g->a, A64_X1, A64_FP);
+    call_c(g, at, "tk_rt_debug_enter");
+    return fix;
+}
+
+/* The table: the name and file, then each variable's name, kind, where
+ * it's kept (0 a global, 1 the frame, 2 a box in the frame), its place
+ * and line; its address filled in where debug_table_address asked. */
+static void debug_table(struct gen *g, const char *name, usize len, struct tk_node **vars, usize count, usize fix)
+{
+    /* The names first, so the table itself is in one piece. */
+    i64 name_at = (i64)add_data(g, name, len, 1);
+    add_data(g, "", 1, 1);
+    i64 *names = calloc(count ? count : 1, sizeof(i64));
+    if (!names) {
+        g->out_of_memory = true;
+        return;
+    }
+    for (usize i = 0; i < count; i++) {
+        names[i] = (i64)add_data(g, vars[i]->text, vars[i]->len, 1);
+        add_data(g, "", 1, 1);
+    }
+    i64 head[3] = { name_at, (i64)g->file_name_at, (i64)count };
+    usize at = add_data(g, head, sizeof(head), 8);
+    for (usize i = 0; i < count; i++) {
+        struct tk_node *v = vars[i];
+        i64 entry[5] = { names[i], debug_kind(v), v->global ? 0 : v->boxed ? 2 : 1, v->slot, v->line };
+        add_data(g, entry, sizeof(entry), 8);
+    }
+    free(names);
+    if (fix + 1 < g->fixup_count) {
+        g->fixups[fix].addend = (i64)at;
+        g->fixups[fix + 1].addend = (i64)at;
     }
 }
 
@@ -1854,6 +1947,7 @@ static void statement(struct gen *g, struct tk_node *n)
     if (!n)
         return;
     g->here = n;
+    debug_line(g, n);
     int top, end, other;
     switch (n->kind) {
     case N_LET:
@@ -2006,6 +2100,7 @@ static void begin(struct gen *g)
     clear_room(g);
     g->frame = 0;
     g->string_count = 0;
+    g->dvar_count = 0;
     g->ret = a64_label(&g->a);
 }
 
@@ -2013,9 +2108,11 @@ static void end(struct gen *g)
 {
     struct a64 *a = &g->a;
     a64_place(a, g->ret);
-    if (g->string_count) {                      /* give up its strings, keeping the results */
+    if (g->string_count || tk_gen_debug) {      /* give up its strings, keeping the results */
         for (int r = 0; r < MAX_REGISTERS; r += 2)
             a64_stp_pre(a, r, r + 1, A64_SP, -16);
+        if (tk_gen_debug)
+            call_c(g, g->fn, "tk_rt_debug_leave");
         for (usize i = 0; i < g->string_count; i++) {
             a64_ldr(a, A64_X0, A64_FP, g->strings[i]);
             call_c(g, g->fn, "tk_rt_release");
@@ -2058,9 +2155,14 @@ static void function(struct gen *g, struct tk_node *fn)
             a64_str(&g->a, A64_X0, A64_FP, fn->items[i]->slot);
         }
     }
+    usize fix = debug_enter(g, fn);
     block(g, fn->b);
     a64_mov_imm(&g->a, A64_X0, 0);              /* reaching the end: no result, or none for an error */
     end(g);
+    if (tk_gen_debug) {
+        bool named = fn->kind == N_FUNCTION && fn->text;
+        debug_table(g, named ? fn->text : "=>", named ? fn->len : 2, g->dvars, g->dvar_count, fix);
+    }
     g->top = top;
     g->fn = NULL;
 }
@@ -2127,6 +2229,15 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
     a64_place(&g->a, main_label);
     begin(g);
     call_c(g, NULL, "tk_rt_start");         /* argc and argv, still in x0 and x1, for args() */
+    usize globals_fix = 0, main_fix = 0;
+    if (tk_gen_debug) {                     /* the globals' table, where they are, and the data */
+        debug_table_address(g, A64_X0);
+        globals_fix = g->table_fix;
+        address(g, A64_X1, GLOBALS, 0);
+        address(g, A64_X2, DATA, 0);
+        call_c(g, NULL, "tk_rt_debug_start");
+        main_fix = debug_enter(g, NULL);
+    }
     for (usize i = 0; i < c->file_count; i++) {
         use_file(g, &c->files[i]);
         struct tk_node *tree = c->files[i].tree;
@@ -2140,6 +2251,10 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
     g->top = false;
     a64_mov_imm(&g->a, A64_X0, 0);
     end(g);
+    if (tk_gen_debug) {
+        debug_table(g, "", 0, g->dvars, g->dvar_count, main_fix);
+        debug_table(g, "", 0, g->dglobals, g->dglobal_count, globals_fix);
+    }
     stops(g);
     arrows(g);
 
@@ -2191,6 +2306,8 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
     free(g->pending);
     free(g->loops);
     free(g->strings);
+    free(g->dvars);
+    free(g->dglobals);
     free(g->data);
     a64_free(&g->a);
     bool failed = g->out_of_memory;

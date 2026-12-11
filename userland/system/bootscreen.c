@@ -40,6 +40,7 @@
 #include "ink.h"
 #include "math.h"
 #include "bootscreen.h"
+#include "toolbox.h"                      /* GS/OS's text cursor */
 
 /* Colours (designs.html and design-notes.md) */
 #define BACKGROUND  INK_HEX(0x1c1c24)      /* the startup screen */
@@ -66,11 +67,11 @@
 #define FONT_PATH     "System/Fonts/Ada.64"
 #define NAME_SIZE     26.0f
 
-/* The cursor: Ada.64's U+F814, in UTF-8. On for a quarter of a second,
- * off for a quarter, so it flashes twice a second. */
+/* The cursor: GS/OS's own (toolbox-spec, "The text cursor"), Ada.64's
+ * U+F814, in UTF-8, blinking in step as every cursor does (cursor.c). No
+ * one has logged in yet, so at the usual pace. */
 #define CURSOR        "\xEF\xA0\x94"
 #define CURSOR_CODE   0xF814
-#define BLINK_MS      250
 
 /* The animation (Paul's design): the screen comes up empty for a moment,
  * then the logo fades in; the bar glides, at a steady speed, to wherever
@@ -239,17 +240,11 @@ static void fade(void)
     free(was);
 }
 
-static u64 blink;                          /* when the cursor next changes */
-
-/* Turn the cursor on or off, if it's due. */
-static void flash_cursor(u64 now)
+/* Turn the cursor on or off, if the blink has turned. */
+static void flash_cursor(void)
 {
-    if (!has_cursor || now < blink)
-        return;
-    draw_cursor(!cursor_on);
-    blink += BLINK_MS;
-    if (blink <= now)                  /* fell behind: keep in step, don't rush */
-        blink = now + BLINK_MS;
+    if (has_cursor && tb_cursor_lit() != cursor_on)
+        draw_cursor(!cursor_on);
 }
 
 /* ---- Safe mode ---- */
@@ -402,7 +397,7 @@ int main(int argc, char **argv)
     u64 now = gs_uptime(), heard = now, last_frame = now;
     bool done = box < 0;
     float target = 0, shown = 0;
-    blink = now + BLINK_MS;
+    tb_cursor_typed();                 /* it comes up lit */
     for (;;) {
         now = gs_uptime();
         if (!done && now >= heard + QUIET_MS)
@@ -415,7 +410,7 @@ int main(int argc, char **argv)
             fill_bar(shown);
         }
         last_frame = now;
-        flash_cursor(now);
+        flash_cursor();
         show_changes();
         if (done && shown >= target && now >= chime_ends) {
             /* The card may be a moment behind the clock: let it finish. */
@@ -427,8 +422,9 @@ int main(int argc, char **argv)
 
         /* Wait for a message until the next thing is due. */
         u64 until = done ? ~0ULL : heard + QUIET_MS;
-        if (has_cursor && blink < until)
-            until = blink;
+        u64 blink = has_cursor ? tb_cursor_wait() : TB_FOREVER;
+        if (blink != TB_FOREVER && now + blink < until)
+            until = now + blink;
         if (shown < target && now + FRAME_MS < until)
             until = now + FRAME_MS;
         if (now < chime_ends && chime_ends < until)

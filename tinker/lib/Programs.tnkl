@@ -21,3 +21,9 @@ export function hasEnded(program: int): bool;
 export function endCode(program: int): int;
 // Ask it to stop. An error if it can't be (it had already ended).
 export function stopProgram(program: int): error;
+// A message to a program this one started, up to 256 bytes: posted to
+// its letterbox, PERSON/tinker-NUMBER, which a Tinker program built with
+// tinker -debug opens (Tinker Workshop's Debug, tinker/runtime/debug.c).
+// It takes messages only from the program that started it. An error if
+// it has no letterbox (yet), or it's full: try again on the next tick.
+export function tellProgram(program: int, words: string): error;

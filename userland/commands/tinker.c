@@ -3,7 +3,7 @@
  * Built a step at a time, inside GS/OS itself (Paul's rule: the compiler
  * must work in GS/OS).
  *
- *   tinker [-tree | -list] FILE
+ *   tinker [-tree | -list] [-debug] FILE
  *
  * reads a Tinker program (TNKR) and every Tinkle file (TNKL) it imports,
  * checks their types, makes its code and links it with crt0, Tinker's
@@ -16,6 +16,9 @@
  * functions are declared in Libraries/Tinker. -list gives each mistake
  * as one line a program can read (Tinker Workshop's Problems):
  *   problem<Tab>file<Tab>line<Tab>column<Tab>what's wrong
+ * -debug builds it for debugging in Tinker Workshop: stop points,
+ * stepping and values (runtime/debug.c). It's slower, so only the
+ * Workshop's Debug asks for it.
  *
  * Its package.info (read by the Makefile):
  *   description = Tinker, GS/OS 64's own language (being built)
@@ -333,11 +336,20 @@ done:
 
 int main(int argc, char **argv)
 {
-    bool tree = argc == 3 && strcmp(argv[1], "-tree") == 0;
-    listing = argc == 3 && strcmp(argv[1], "-list") == 0;
-    int flag = tree || listing;
-    if (argc == 2 + flag && argv[1 + flag][0] != '-')
-        return read_tinker(argv[1 + flag], tree);
-    printf("usage: tinker [-tree | -list] FILE\n");
+    bool tree = false;
+    int at = 1;
+    for (; at < argc - 1 && argv[at][0] == '-'; at++) {
+        if (strcmp(argv[at], "-tree") == 0 && !listing)
+            tree = true;
+        else if (strcmp(argv[at], "-list") == 0 && !tree)
+            listing = true;
+        else if (strcmp(argv[at], "-debug") == 0)
+            tk_gen_debug = true;
+        else
+            break;
+    }
+    if (at == argc - 1 && argv[at][0] != '-')
+        return read_tinker(argv[at], tree);
+    printf("usage: tinker [-tree | -list] [-debug] FILE\n");
     return 1;
 }

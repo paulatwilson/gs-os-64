@@ -33,6 +33,7 @@
 #include "windowserver.h"
 #include "loginwindow.h"
 #include "look.h"
+#include "toolbox.h"                      /* GS/OS's text cursor */
 
 enum { WELCOME, KEYBOARD, NAME, PASSWORD, YOU, START_IN, COMPUTER, FINISH, PAGES };
 
@@ -71,8 +72,7 @@ static u64 turn_start;
 static u64 began;                            /* the welcome's animation */
 static float ribbon, ribbon_from, ribbon_to;
 static u64 ribbon_start;
-static bool cursor_on;
-static u64 next_blink;
+static bool cursor_drawn_lit;                /* the field's cursor as last drawn (cursor.c) */
 static char problem[120];                    /* said in red under a page's fields */
 static int focus;                            /* what has the keys on this page */
 /* The page sliding away, if any, is drawn too: this tells a page it isn't
@@ -384,10 +384,12 @@ static void draw_field(const struct field *f, const char *label, const char *pla
         after = left + (font ? ink_text(&canvas, font, LARGE, whole(left), base, s, faded(TEXT, alpha)) : 0);
     }
     if (!f->len && placeholder)
-        text_at(placeholder, LARGE, left + (has_keys ? width_of(CURSOR, LARGE) + 4 : 0), base,
+        text_at(placeholder, LARGE, left + (has_keys ? tb_cursor_width(font, LARGE) + 4 : 0), base,
                 faded(EDGE, alpha));
-    if (has_keys && cursor_on)
-        text_at(CURSOR, LARGE, after + (f->hidden && f->len ? 2 : 0), base, faded(TEXT, alpha));
+    if (has_keys && font) {
+        cursor_drawn_lit = tb_cursor_lit();
+        tb_draw_cursor(&canvas, after + (f->hidden && f->len ? 2 : 0), base, font, LARGE, faded(TEXT, alpha));
+    }
 }
 
 static void draw_problem(float y, float dx, float alpha)
@@ -762,8 +764,7 @@ static void tell_keyboard(void)
 
 static void wake_cursor(void)
 {
-    cursor_on = true;
-    next_blink = gs_uptime() + BLINK_MS;
+    tb_cursor_typed();
 }
 
 static void go_to(int to)
@@ -928,7 +929,8 @@ bool setup_moving(void)
 
 u64 setup_next_blink(void)
 {
-    return focused_field() ? next_blink : 0;
+    u64 wait = tb_cursor_wait();
+    return focused_field() && wait != TB_FOREVER ? gs_uptime() + wait : 0;
 }
 
 void setup_tick(u64 now)
@@ -943,11 +945,8 @@ void setup_tick(u64 now)
         float t = clamp01((float)(now - picture_start) / SLIDE_MS);
         picture_pos = t >= 1 ? (float)picture_at : picture_from + ((float)picture_at - picture_from) * ease(t);
     }
-    if (focused_field() && now >= next_blink) {
-        cursor_on = !cursor_on;
-        next_blink = now + BLINK_MS;
+    if (focused_field() && tb_cursor_lit() != cursor_drawn_lit)
         dirty |= DRAW_ALL;
-    }
     if (setup_moving())
         dirty |= DRAW_ALL;
 }

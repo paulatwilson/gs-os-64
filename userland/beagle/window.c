@@ -81,6 +81,7 @@ static char edit[1024];          /* the address being typed */
 static int  edit_len, caret;
 static int  anchor;              /* the other end of the pick: picked is between it and caret */
 static bool editing;
+static int caret_drawn = -1, len_drawn = -1;   /* where the cursor was last drawn: a move counts as typing */
 static int  vis_from;            /* the first byte shown, as last painted */
 static float pill_tx;            /* where the text starts, as last painted */
 static bool pill_held;           /* a press in the pill is held: dragging picks */
@@ -252,8 +253,16 @@ static void paint_bar(ink_canvas *c, struct gui_window *g, float w)
         }
         ink_text(c, f, TEXT_SIZE, tx, base, vis, C_TEXT);
         if (anchor == caret) {
+            /* GS/OS's text cursor (toolbox-spec, "The text cursor"), over
+             * the letter after the caret; the Toolbox redraws it as it
+             * blinks. */
+            if (caret != caret_drawn || edit_len != len_drawn) {
+                caret_drawn = caret;
+                len_drawn = edit_len;
+                tb_cursor_typed();
+            }
             float cx = tx + text_w(edit + from, caret - from);
-            ink_rect(c, cx, py + 7, 1.5f, ph - 14, C_FOCUS);
+            tb_draw_cursor(c, cx, base, f, TEXT_SIZE, C_TEXT);
         }
     } else {
         bool secure;

@@ -40,6 +40,7 @@
 #include "windowserver.h"
 #include "loginwindow.h"
 #include "loginwindow/look.h"
+#include "toolbox.h"                      /* GS/OS's text cursor */
 
 #define FONT_PATH    "System/Fonts/Ada.64"   /* the menu bar's font: Kare.12 later, here only */
 
@@ -145,8 +146,7 @@ static char password[PASSWORD_MAX + 1];
 static int typed;
 static bool menu_open;
 static int menu_item = -1;                   /* highlighted, -1 none */
-static bool cursor_on = true;
-static u64 next_blink;
+static bool cursor_drawn_lit;                /* the password cursor as last drawn (GS/OS's, cursor.c) */
 static u64 off_asked;                        /* when Shut Down or Restart was sent */
 
 static const char *const menu_names[2] = { "Restart", "Shut Down" };
@@ -327,10 +327,11 @@ static void draw_field(u64 now)
         ink_circle(&canvas, dot_x + DOT_R + i * DOT_STEP, y + FIELD_H / 2, DOT_R, ink);
     float after = dot_x + shown * DOT_STEP;
     if (!typed && font)
-        ink_text(&canvas, font, SMALL, after + whole(ink_text_width(font, SMALL, CURSOR)) + 6, base,
+        ink_text(&canvas, font, SMALL, after + whole(tb_cursor_width(font, SMALL)) + 6, base,
                  "Password", faded(GREY_TEXT, alpha));
-    if (phase == PASSWORD && cursor_on && font)
-        ink_text(&canvas, font, SMALL, after, base, CURSOR, faded(TEXT, alpha));
+    cursor_drawn_lit = tb_cursor_lit();
+    if (phase == PASSWORD && font)
+        tb_draw_cursor(&canvas, after, base, font, SMALL, faded(TEXT, alpha));
 }
 
 static void draw_all(u64 now)
@@ -428,8 +429,7 @@ static void pick(int i)
     focus = i;
     forget_password();
     phase = PASSWORD;
-    cursor_on = true;
-    next_blink = gs_uptime() + BLINK_MS;
+    tb_cursor_typed();
     glide(1);
     dirty |= DRAW_ALL;
 }
@@ -566,8 +566,7 @@ static void key(const struct ws_event *e)
             dirty |= DRAW_FIELD;
         }
     }
-    cursor_on = true;
-    next_blink = gs_uptime() + BLINK_MS;
+    tb_cursor_typed();
 }
 
 static void click(const struct ws_event *e)
@@ -666,8 +665,7 @@ static void login_letter(const struct gs_message *m)
         forget_password();
         phase = PASSWORD;
         shake_start = gs_uptime();
-        cursor_on = true;
-        next_blink = shake_start + BLINK_MS;
+        tb_cursor_typed();
         dirty |= DRAW_FIELD;
         break;
     case LOGIN_PEOPLE_CHANGED:
@@ -714,13 +712,8 @@ static void tick(u64 now)
             shake_start = 0;
         dirty |= DRAW_FIELD;
     }
-    if (phase == PASSWORD && now >= next_blink) {
-        cursor_on = !cursor_on;
-        next_blink += BLINK_MS;
-        if (next_blink <= now)
-            next_blink = now + BLINK_MS;
+    if (phase == PASSWORD && tb_cursor_lit() != cursor_drawn_lit)
         dirty |= DRAW_FIELD;
-    }
     static u64 minute;
     u64 m = gs_time() / 60;
     if (m != minute) {
@@ -742,7 +735,7 @@ static u64 next_wait(u64 now)
             wait = b;
     }
     if (phase == PASSWORD) {
-        u64 b = next_blink > now ? next_blink - now : 0;
+        u64 b = tb_cursor_wait();        /* TB_FOREVER if it never blinks */
         if (b < wait)
             wait = b;
     }

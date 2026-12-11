@@ -32,7 +32,7 @@ enum facing { RIGHT, LEFT, DOWN, UP };
 static enum scene scene = TITLE;
 static tb_window *window;
 static ink_font *font;
-static bool has_cursor_glyph, sound_on = true;
+static bool sound_on = true;
 static u32 elapsed;                       /* ms the game has run */
 static char typed[64];                    /* the parser line */
 static int typed_len;
@@ -966,13 +966,10 @@ static void parser_line(void)
     char s[80];
     snprintf(s, sizeof s, ">%s", typed);
     text(6, y + 8.8f, s, 8, 0xfff3e6c4);
-    if ((elapsed / 450) % 2 == 0) {
-        float x = 6 + text_w(s, 8) + .6f;
-        if (has_cursor_glyph)
-            text(x, y + 8.8f, "\xef\xa0\x94", 8, 0xffe0bb62);       /* Ada.64's cursor, U+F814 */
-        else
-            box(x, y + 2.6f, 4.4f, 7, 0xffe0bb62);
-    }
+    /* GS/OS's text cursor (toolbox-spec, "The text cursor"), in gold:
+     * lit while she types, then blinking with every other cursor. */
+    if (font)
+        tb_draw_cursor(d.c, pt_x(6 + text_w(s, 8) + .6f), pt_y(y + 8.8f), font, pt(8), 0xffe0bb62);
 }
 /* The narrator's box: words wrapped to fit, Sierra-style, in the middle. */
 static void message_box(const char *msg)
@@ -1217,6 +1214,7 @@ static void key(int k, int mods)
             return;
     }
     (void)mods;
+    tb_cursor_typed();                                    /* the parser line's cursor stays lit */
     if (k == GS_KEY_RETURN) {
         if (typed_len) {
             respond();
@@ -1287,7 +1285,6 @@ int main(void)
     char font_path[260], why[80];
     snprintf(font_path, sizeof font_path, "/%s/System/Fonts/Ada.64", volume.name);
     font = ink_open_font(font_path, why, sizeof why);
-    has_cursor_glyph = font && ink_font_has(font, 0xF814);
     path = ink_new_path();
     int screen_rows, screen_columns;
     tb_screen_size(&screen_rows, &screen_columns);   /* the Toolbox's cells (8 by 16 of its points), Text Size and all */

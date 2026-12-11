@@ -128,13 +128,17 @@ struct tbp_drawing {
      * characters (`ch` 0: blank, as for a tab). */
     void (*text_area)(int row, int col, int rows, int cols, int look);
     void (*field_ends)(int row, int col, int cols, int look);
-    void (*line_number)(int row, int col, int width, const char *number);
+    /* `mark`: TBP_MARK_STOP, a stop point's red dot; TBP_MARK_LIT, the
+     * line lit right across (`text_cols` more columns after the numbers). */
+    void (*line_number)(int row, int col, int width, const char *number, int mark, int text_cols);
     void (*character)(int row, int col, int span, u32 ch, int look);
     /* Graphics: the scroll pill, in points in the window's surface;
      * `alpha` 1 to 255 as it fades; `glow` 0, or the person's colour
      * (0xRRGGBB) to glow in while the system key is held. Text: nothing. */
     void (*scroll_pill)(float x, float y, float w, float h, int alpha, u32 glow);
 };
+#define TBP_MARK_STOP 1
+#define TBP_MARK_LIT  2
 extern const struct tbp_drawing *tbp;    /* the back end in use */
 extern const struct tbp_drawing tbp_text_drawing;
 
@@ -392,6 +396,7 @@ void tbt_paint(tb_text *t, int row, int column, int rows, int columns);
  * left; `mods` GS_MOD_ keys, `right` on the cell's right half), and the
  * pointer moving there while the press is held. */
 void tbt_click(tb_text *t, int row, int column, int mods, bool right);
+usize tbt_margin_line(tb_text *t, int row, int column);
 void tbt_drag(tb_text *t, int row, int column, bool right);
 /* A right click at a cell: the cursor goes there, unless it's on the selection. */
 void tbt_right_click(tb_text *t, int row, int column, bool right);
@@ -434,6 +439,7 @@ bool tbgd_blink_hidden(void);
  * blink; and the window whose painter draws now (graphics.c, gpu.c). */
 u64  tbcur_wait(void);
 void tbcur_tick(void);
+void tbcur_reread(void);           /* the blink setting again (WS_LOOK_CHANGED) */
 tb_window *tbg_painting_window(void);
 tb_window *tbgpu_painting_window(void);
 /* Design (tb_show_program_in): the control picked, and its frame drawn. */
@@ -654,6 +660,7 @@ void tbg_bring_back(tb_window *w);  /* shown again by the program: out of the sw
 void tbg_keep(tb_window *w, const char *key);
 void tbg_full_screen(tb_window *w, bool on);   /* its Full Screen */
 bool tbg_host(tb_window *w, int task, int x, int y, int width, int height, bool design);   /* tb_show_program_in */
+bool tbg_host_hide(tb_window *w, int task);                                              /* tb_hide_program_in */
 
 /* Graphics only (graphics.c). */
 bool tbg_start(void);

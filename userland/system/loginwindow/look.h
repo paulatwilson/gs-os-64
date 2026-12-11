@@ -26,8 +26,7 @@
 #define LETTER       39.0f
 
 #define BAR_H        24.0f                   /* the menu bar */
-#define CURSOR       "\xEF\xA0\x94"          /* Ada.64's U+F814, the IIe checkerboard */
-#define BLINK_MS     250
+#define CURSOR       "\xEF\xA0\x94"          /* Ada.64's U+F814: the CLI picture's cursor, which stays lit */
 #define FRAME_MS     16
 
 extern ink_canvas canvas;

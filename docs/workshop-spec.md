@@ -135,6 +135,14 @@ The Workshop needs these before it can be written in Tinker:
      - What doesn't fit in the pane is named in the line along the bottom ("not shown: …"). No scrolling yet.
      - Dragging a control's dot draws a wire after the pointer. Let go on empty space in Flow: `onClick(more, () => {` … `});` is added before `run();` (and `onClick` to the Toolbox import), with the cursor on the empty line inside. Only controls kept in a `let` have a dot. It always adds onClick: other events are typed by hand for now.
 5. **Debugging.** Stop points, pausing, stepping, values and the call stack.
+   - **Built (11 Dec 2026), not yet tried in QEMU.** No new kernel call, and no reading another program's memory: the program debugs itself, on orders from the Workshop.
+     - `tinker -debug` (and `tkbuild -debug`): the compiler adds a call before each statement, and as each function starts and ends, with a table of each function's variables and the program's globals (where each is kept, its kind and line). The runtime's `debug.c` keeps a call stack of its own from these.
+     - Orders go by letterbox. The debugged program opens `PERSON/tinker-TASK` and obeys only the program that started it (the kernel stamps each message with its sender; `gs_task_info.starter`). Tinker: `tellProgram` in Programs. Orders: `stops` (file, line …), `go`, `in`, `over`, `out`, `pause`. Reports come back as hidden output lines, as Live's picks do: `workshop-stopped`, `workshop-frame`, `workshop-value`, `workshop-shown`.
+     - Stop points: click a line number (red dot; again to remove). New in the Toolbox, for any editor: `tb_text_set_marks`, `tb_text_set_lit_line` and `TB_EVENT_MARGIN`; in Tinker `setLineMarks`, `setLitLine` and `onLineNumberClick`. The toolbar's "● Stop points N" switches them all off and on. `setText` can now retitle a button.
+     - Debug builds for debugging and runs. At a stop point, a step or Pause, the app freezes: its line is lit yellow and shown, the call stack takes the palette's place (click a function to see its line), and the Inspector's place shows its values: the current function's, the program's own, and the watch list. Debug says "Carry on" while paused. Step over, Step in, Step out.
+     - Under the console, "Check a value": type a name to see its value while paused; "+ Watch" adds it to the watch list.
+     - When it stops with a mistake: the line is lit, and its values stay shown ("Values when it stopped").
+     - Not yet: values beside the paused line (`who = "Ada"`), a list of the stop points (only all on or off), stop points following their lines as code is typed above them (they stay on the same line number), and the insides of lists and records (shown as `[3 items]`, `{ ... }`). A handler's variables from around it (an arrow's) aren't shown, unless they're the program's own.
 
 ## Still to ask Paul
 
@@ -144,3 +152,4 @@ The Workshop needs these before it can be written in Tinker:
 - The mockup's code uses `button(win, …)` and `bigLabel(win, …)`, which Tinker doesn't have. Keep the Workshop to `newXAt` calls only?
 - Flow's dragged dot always adds onClick. Should it ask which event (onChange for a field, onChoose for a list)?
 - Flow has no scrolling: a big program's extra boxes are only named along the bottom. Scroll it, or shrink the boxes?
+- Debugging: should stop points move with their lines as code is added above them? And show values beside the paused line?

@@ -128,6 +128,8 @@ enum {
                            where), `x`, `y` how far, in points */
     TB_EVENT_INFO,      /* desktop: a part of `window`'s info bar was clicked: `item`
                            (see tb_set_info) */
+    TB_EVENT_MARGIN,    /* a text area's line numbers were clicked: `control`, `text`,
+                           `item` = the line, from 1 (an editor's stop points) */
 };
 
 typedef struct tb_event {
@@ -555,6 +557,8 @@ void tb_set_size_limits_at(tb_window *w, int min_width, int min_height,
  * Live pane; windowserver.h, ws_host). Call again when the place
  * changes; a width of 0 lets it go. False if w isn't open yet. */
 bool tb_show_program_in(tb_window *w, int task, int x, int y, int width, int height, bool design);
+/* Its window kept in the pane but not shown, till tb_show_program_in again. */
+bool tb_hide_program_in(tb_window *w, int task);
 /* design: the program is frozen; dragging a control moves it, its
  * corner resizes it, and each change is reported to the starter as a
  * line of output (Tab "workshop-moved" Tab, number, x, y, width, height). */
@@ -1023,6 +1027,12 @@ usize tb_text_get_selected(tb_text *t, char *out, usize max);
 void  tb_text_select(tb_text *t, usize from, usize to);   /* byte offsets */
 void  tb_text_select_all(tb_text *t);
 void  tb_text_go_to_line(tb_text *t, usize line);
+/* Marks beside the line numbers, for an editor's stop points: a red dot
+ * by each line given (from 1; up to 256, a new list each call), and one
+ * line lit (yellow, where a program is paused), 0 for none. Shown only
+ * with TB_TEXT_LINE_NUMBERS. A click on the numbers is TB_EVENT_MARGIN. */
+void  tb_text_set_marks(tb_text *t, const usize *lines, int count);
+void  tb_text_set_lit_line(tb_text *t, usize line);
 
 /* Options: TB_TEXT_ flags, and the tab width (4 to start with). */
 int   tb_text_get_flags(tb_text *t);

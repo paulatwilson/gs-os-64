@@ -143,7 +143,9 @@ struct ws_host {
     u32  window;                       /* the host's own window */
     i32  guest_task;
     i32  x, y, w, h;                   /* points */
-    u32  design;                       /* 1: Design, the program frozen; WS_HOSTED's code 2 */
+    u32  design;                       /* 1: Design, the program frozen; WS_HOSTED's code 2.
+                                        * 2: hidden, kept in its pane but not shown,
+                                        * till the next ws_host with a size */
 };
 
 /* Log Out, Restart or Shut Down, asked by any program of the desktop's
@@ -693,6 +695,7 @@ int  gs_window_size_rules(struct gs_window *w, struct ws_size_rules *r);
 int  gs_window_tuck(struct gs_window *w);
 /* Shows task `guest`'s window inside w, at (x, y) sized w x h points (ws_host). */
 int  gs_window_host(struct gs_window *w, int guest, i32 x, i32 y, i32 width, i32 height, bool design);
+int  gs_window_host_hide(struct gs_window *w, int guest);   /* kept in its pane, not shown */
 int  gs_window_full_screen(struct gs_window *w, bool on);   /* see ws_full_screen */
 /* After a WS_RESIZED: two new pictures, `width` by `height` dots, given
  * to the window server; the old pair is let go. Both new ones are free to

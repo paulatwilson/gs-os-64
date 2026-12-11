@@ -7,6 +7,7 @@
 #include <string.h>
 
 struct tk_where tk_rt_where = { "Tinker", 0 };
+void (*tk_rt_debug_crashed)(const char *file, i64 line);
 const struct tk_shape tk_rt_shape_string = { TK_SHAPE_STRING, 0 };
 const struct tk_shape tk_rt_shape_float = { TK_SHAPE_FLOAT, 0 };
 const struct tk_shape tk_rt_shape_function = { TK_SHAPE_FUNCTION, 0 };
@@ -34,6 +35,10 @@ void (*tk_rt_before_stop)(void);
  * keeps a crash report, and on the desktop a Stop alert names it. */
 void tk_rt_stopped(const char *file, i64 line, const char *what, usize len)
 {
+    void (*crash)(const char *, i64) = tk_rt_debug_crashed;
+    tk_rt_debug_crashed = NULL;         /* once */
+    if (crash)
+        crash(file, line);              /* the Workshop shows where, and the values */
     void (*before)(void) = tk_rt_before_stop;
     tk_rt_before_stop = NULL;           /* once, even if it stops again */
     if (before)

@@ -201,9 +201,11 @@ and the Toolbox for windowed programs.
   call for every control, 9 Dec 2026): such a window is desktop only.
   One text cursor for everything (11 Dec 2026): the Apple IIe's
   checkerboard, lit while typing, then blinking in step everywhere, as
-  `cursor blink` in System Settings.ini says (250 ms). Text areas and
-  fields have it; a program drawing its own text calls `tb_draw_cursor`
-  (Tinker's `drawCursor`). See `docs/toolbox-spec.md`.
+  `cursor blink` in System Settings.ini says (250 ms; Appearance's
+  Cursor drop-down). Text areas and fields have it; a program drawing
+  its own text calls `tb_draw_cursor` (Tinker's `drawCursor`). GS/Term,
+  the login window, the startup screen, Beagle and the games use it
+  too. See `docs/toolbox-spec.md`.
 - **init**: the first program, like launchd on macOS or systemd on Linux.
   Once the startup screen has finished, it starts everything in
   `System/Startup`, then **login** and the window server, and restarts

@@ -245,6 +245,8 @@ void tk_rt_stop(const char *file, i64 line, i64 why);
 void tk_rt_stopped(const char *file, i64 line, const char *what, usize len);   /* the one way out */
 extern void (*tk_rt_before_stop)(void);    /* set while something has the screen (toolbox.c) */
 void tk_rt_stop_here(i64 why);          /* at tk_rt_where */
+/* Set while a Workshop debugs the program (debug.c): told before it stops. */
+extern void (*tk_rt_debug_crashed)(const char *file, i64 line);
 
 /* Lists, in lists.c. Like strings, these take their values' references.
  * An item goes in and comes out as 8 bytes; a counted one is a reference. */

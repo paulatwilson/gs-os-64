@@ -581,7 +581,9 @@ void tinker_setRows(struct tk_handle *list_h, struct tk_list *rows)
  * work on it. */
 static tb_control *area(tb_text *t, tb_window *w)
 {
-    return handled(t ? tb_text_control(t) : NULL, w, TB_EVENT_TEXT, hand_text);
+    tb_control *c = handled(t ? tb_text_control(t) : NULL, w, TB_EVENT_TEXT, hand_text);
+    add_handler(c, w, TB_EVENT_MARGIN, 0, hand_item);   /* onLineNumberClick */
+    return c;
 }
 
 struct tk_handle *tinker_newTextArea(struct tk_handle *w_h, i64 row, i64 column, i64 rows, i64 columns)
@@ -647,6 +649,11 @@ void tinker_setSizeLimitsAt(struct tk_handle *w_h, i64 min_width, i64 min_height
 i64 tinker_showProgramIn(struct tk_handle *w_h, i64 program, i64 x, i64 y, i64 width, i64 height, i64 design)
 {
     return tb_show_program_in(w_h->c, (int)program, (int)x, (int)y, (int)width, (int)height, design != 0);
+}
+
+i64 tinker_hideProgramIn(struct tk_handle *w_h, i64 program)
+{
+    return tb_hide_program_in(w_h->c, (int)program);
 }
 
 /* ---- Menus ---- */
@@ -809,6 +816,28 @@ i64 tinker_getLine(struct tk_handle *area_h)
 void tinker_goToLine(struct tk_handle *area_h, i64 line)
 {
     tb_text_go_to_line(tb_control_text(area_h->c), line < 1 ? 1 : (usize)line);
+}
+
+static void on(void *of, hand_fn *hand, struct tk_function *f);
+
+void tinker_setLineMarks(struct tk_handle *area_h, struct tk_list *lines)
+{
+    usize got[256];
+    int n = 0;
+    for (i64 i = 0; i < lines->len && n < 256; i++)
+        if (lines->items[i] > 0)
+            got[n++] = (usize)lines->items[i];
+    tb_text_set_marks(tb_control_text(area_h->c), got, n);
+}
+
+void tinker_setLitLine(struct tk_handle *area_h, i64 line)
+{
+    tb_text_set_lit_line(tb_control_text(area_h->c), line < 0 ? 0 : (usize)line);
+}
+
+void tinker_onLineNumberClick(struct tk_handle *area_h, struct tk_function *f)
+{
+    on(area_h->c, hand_item, f);
 }
 
 void tinker_setText(struct tk_handle *c_h, struct tk_string *text)

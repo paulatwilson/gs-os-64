@@ -70,6 +70,10 @@ struct tb_text {
     u64 click_time;
     int click_row, click_col, clicks;
     usize unit_from, unit_to;
+    /* marks by the line numbers (tb_text_set_marks): lines from 1 */
+    usize marks[256];
+    int mark_count;
+    usize lit_line;
 };
 
 #ifndef MAX_OPS
@@ -1024,6 +1028,57 @@ static void select_units(tb_text *t, usize p)
     }
 }
 
+/* The line (from 1) whose number is at a cell of the area, or 0 if the
+ * cell isn't on the line numbers (TB_EVENT_MARGIN). */
+usize tbt_margin_line(tb_text *t, int dr, int dc)
+{
+    tb_control *c = t->control;
+    int cols = c->at_columns;
+    if (cols < 1 || !(t->flags & TB_TEXT_LINE_NUMBERS) || (t->flags & TB_TEXT_SINGLE_LINE) ||
+        dc < 0 || dc >= gutter(t, cols) || dr < 0)
+        return 0;
+    usize p = pos_at_cell(t, dr, gutter(t, cols), false);
+    usize top = row_start(t, t->top, cols - gutter(t, cols));
+    if (p < top)
+        return 0;
+    usize line = t->top_line;
+    for (usize i = top; i < p; i++)
+        if (at(t, i) == '\n')
+            line++;
+    return line + 1;
+}
+
+void tb_text_set_marks(tb_text *t, const usize *lines, int count)
+{
+    if (!t)
+        return;
+    if (count < 0)
+        count = 0;
+    if (count > 256)
+        count = 256;
+    for (int i = 0; i < count; i++)
+        t->marks[i] = lines[i];
+    t->mark_count = count;
+    tbx_invalidate();
+}
+
+void tb_text_set_lit_line(tb_text *t, usize line)
+{
+    if (!t)
+        return;
+    t->lit_line = line;
+    tbx_invalidate();
+}
+
+static int mark_of(tb_text *t, usize line)
+{
+    int mark = line == t->lit_line ? TBP_MARK_LIT : 0;
+    for (int i = 0; i < t->mark_count; i++)
+        if (t->marks[i] == line)
+            return mark | TBP_MARK_STOP;
+    return mark;
+}
+
 /* A click at a cell of the area; `mods` the GS_MOD_ keys held, `right`
  * if on the right half of the cell. */
 void tbt_click(tb_text *t, int dr, int dc, int mods, bool right)
@@ -1366,7 +1421,7 @@ void tbt_paint(tb_text *t, int row, int col, int rows, int cols)
         if ((t->flags & TB_TEXT_LINE_NUMBERS) && (p == 0 || at(t, p - 1) == '\n')) {
             char num[24];
             snprintf(num, sizeof(num), "%*lu", nd + 1, line + 1);
-            tbp->line_number(row + i, col, g, num);
+            tbp->line_number(row + i, col, g, num, mark_of(t, line + 1), width);
         }
         /* The characters. */
         int x = 0;

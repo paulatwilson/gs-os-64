@@ -1226,10 +1226,18 @@ static void field_ends(int row, int col, int cols, int look)
     field_marks(x, y, w, h, look, false);
 }
 
-static void line_number(int row, int col, int width, const char *number)
+/* A line's number; a paused program's line lit yellow right across,
+ * a stop point a red dot in the first column (the mockup's). */
+static void line_number(int row, int col, int width, const char *number, int mark, int text_cols)
 {
+    if (mark & TBP_MARK_LIT)
+        ink_rect(cv, X(col), Y(row), W(width + text_cols), CH, INK_HEX(0x3a3424));
+    if (mark & TBP_MARK_STOP) {
+        float r = CH * 0.3f;
+        ink_circle(cv, X(col) + r + 1, Y(row) + CH / 2, r, INK_HEX(0xe03a3e));
+    }
     for (int i = 0; i < width && number[i]; i++)
-        put_letter(row, col + i, (u8)number[i], HEADING);
+        put_letter(row, col + i, (u8)number[i], (mark & TBP_MARK_STOP) ? WHITE : HEADING);
 }
 
 /* A text area's plain letters: their colour, the cursor's too. */
@@ -1469,7 +1477,10 @@ static void h_grid_item_at(float x, float y, float w, const char *name,
 }
 static void h_text_area(int r, int c, int n, int k, int look) { mix(15); M2(r, c); M2(n, k); mix(look); }
 static void h_field_ends(int r, int c, int n, int look) { mix(16); M2(r, c); M2(n, look); }
-static void h_line_number(int r, int c, int w, const char *t) { mix(17); M2(r, c); mix(w); mix_text(t); }
+static void h_line_number(int r, int c, int w, const char *t, int mark, int tc)
+{
+    mix(17); M2(r, c); M2(w, mark); mix(tc); mix_text(t);
+}
 static void h_character(int r, int c, int s, u32 ch, int look) { mix(18); M2(r, c); M2(s, ch); mix(look); }
 static void h_scroll_pill(float x, float y, float w, float h, int alpha, u32 glow)
 {

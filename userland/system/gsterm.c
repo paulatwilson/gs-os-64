@@ -16,8 +16,10 @@
  *     cursor. Anything else is quietly skipped.
  *   - Letters are drawn once each, the first time they're needed, and
  *     kept; after that a letter is just mixed onto the screen.
- *   - The cursor is Ada.64's U+F814, the Apple IIe's checkerboard,
- *     flashing twice a second like the startup screen's. Its colour can
+ *   - The cursor is GS/OS's own (toolbox-spec, "The text cursor"): the
+ *     font's U+F814, the Apple IIe's checkerboard, lit while text
+ *     arrives, then blinking in step with every other cursor
+ *     (tb_cursor_typed, tb_cursor_lit). Its colour can
  *     be set with the usual ESC ] 12 ; #rrggbb ST and put back with
  *     ESC ] 112 ST (the shell's gold admin cursor, docs/addo-spec.md).
  *   - Keys come from the Toolbox as a terminal sends them (every Ctrl
@@ -40,9 +42,8 @@
 #define WOZ_PATH    "System/Fonts/Woz.40"  /* GS/BASIC's 40 and 80 columns */
 #define BACKGROUND  0x1c1c24u              /* as the startup screen */
 #define FOREGROUND  0xdcdcdcu
-#define BLINK_MS    250
 #define FRAME_MS    16
-#define CURSOR_CODE 0xF814
+#define CURSOR_CODE 0xF814                 /* GS/OS's cursor (cursor.c) */
 #define MAX_ROWS    200
 #define MAX_COLS    400
 #define MIRROR_READ 16384                  /* as much as the kernel keeps */
@@ -1608,7 +1609,7 @@ struct shell {
     tb_window *w;                          /* its window: several may share one */
     bool shown;                            /* the one its window shows */
     struct term t;                         /* its terminal, while another's is in use */
-    u64 blink, drawn;
+    u64 drawn;
 };
 static struct shell shells[CONSOLES];
 static struct shell *in_use;               /* whose terminal is in the globals */
@@ -1827,7 +1828,7 @@ static void shell_open(int c)
     }
     reset_all();
     front_changed();
-    s->blink = gs_uptime() + BLINK_MS;
+    tb_cursor_typed();
     cursor_lit = true;
     int r, cc;
     tb_content_size(s->w, &r, &cc);            /* the canvas is its surface, margins too */
@@ -2315,13 +2316,12 @@ static int window_main(int argc, char **argv, bool cli_mode)
                 for (int i = 0; i < n; i++)
                     take(bytes[i]);
                 dirty[was_row] = dirty[pen.row] = true;
+                tb_cursor_typed();       /* text arrived: lit */
                 cursor_lit = true;
-                s->blink = now + BLINK_MS;
                 busy = true;
-            } else if (now >= s->blink) {
+            } else if (tb_cursor_lit() != cursor_lit) {
                 cursor_lit = !cursor_lit;
                 dirty[pen.row] = true;
-                s->blink = now + BLINK_MS;
             }
             if (n == 0 || now >= s->drawn + FRAME_MS) {
                 draw();

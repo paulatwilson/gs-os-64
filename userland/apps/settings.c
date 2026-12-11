@@ -68,6 +68,7 @@ static tb_control *panel_first[PANELS];     /* where Tab or Return lands */
 static int shown = -1;
 
 static tb_control *colour_radio, *preview, *picture_dropdown, *theme_dropdown, *light_dropdown, *bar_dropdown, *pointer_dropdown;
+static tb_control *blink_dropdown;
 static tb_control *mode_radio;
 static tb_control *backdrop_dropdown, *saver_dropdown, *after_dropdown, *try_button;
 static tb_control *gpu_check, *times_check;
@@ -171,6 +172,26 @@ static tb_control *theme_choice(int p, int row, const char *title, const char *m
     return d;
 }
 
+/* The text cursor's blink (toolbox-spec, "The text cursor"): ms lit,
+ * then dark; 0 never blinks. Normal is GS/OS's from the start. A number
+ * put in the file by hand shows as the nearest. */
+static const int blink_ms[] = { 0, 500, GS_DEFAULT_CURSOR_BLINK, 125 };
+#define BLINK_CHOICES 4
+
+static void build_blink(int p)
+{
+    add(p, tb_new_label(win, 14, PANEL_COL + 18, 10, "Cursor"));
+    blink_dropdown = add(p, tb_new_dropdown(win, 14, PANEL_COL + 28, 0, "Steady|Slow|Normal|Fast"));
+    i64 mine = gs_settings_number(cfg, GS_SET_CURSOR_BLINK, GS_DEFAULT_CURSOR_BLINK);
+    int best = 2;
+    for (int i = 0; i < BLINK_CHOICES; i++) {
+        i64 d = mine - blink_ms[i], b = mine - blink_ms[best];
+        if ((d < 0 ? -d : d) < (b < 0 ? -b : b))
+            best = i;
+    }
+    tb_set_value(blink_dropdown, best);
+}
+
 static void build_theme(int p)
 {
     static char menu[THEMES_MAX * 64], bar_menu[THEMES_MAX * 64], pointer_menu[THEMES_MAX * 64];
@@ -188,6 +209,7 @@ static void build_theme(int p)
     light_dropdown = add(p, tb_new_dropdown(win, 8, PANEL_COL + 28, 0, "Dark|Light"));
     gs_settings_text(cfg, GS_SET_LIGHT_DARK, mine, sizeof(mine), "dark");
     tb_set_value(light_dropdown, strcasecmp(mine, "light") == 0 ? 1 : 0);
+    build_blink(p);
 }
 
 static void build_appearance(int colour)
@@ -817,7 +839,8 @@ static void changed(tb_control *c)
     if (c == colour_radio) {
         gs_settings_set_colour(cfg, GS_SET_COLOUR, tb_get_value(c));
         tell_ws = true;                  /* the window server's glow, and apps' controls */
-    } else if (c == theme_dropdown || c == light_dropdown || c == bar_dropdown || c == pointer_dropdown) {
+    } else if (c == theme_dropdown || c == light_dropdown || c == bar_dropdown || c == pointer_dropdown ||
+               c == blink_dropdown) {
         int i = tb_get_value(c);
         if (c == theme_dropdown && i >= 0 && i < theme_count)
             gs_settings_set_text(cfg, GS_SET_CONTROLS_THEME, theme_names[i]);
@@ -834,6 +857,8 @@ static void changed(tb_control *c)
             gs_settings_set_text(cfg, GS_SET_POINTER_THEME, pointer_names[i]);
         else if (c == light_dropdown)
             gs_settings_set_text(cfg, GS_SET_LIGHT_DARK, i == 1 ? "light" : "dark");
+        else if (c == blink_dropdown && i >= 0 && i < BLINK_CHOICES)
+            gs_settings_set_number(cfg, GS_SET_CURSOR_BLINK, blink_ms[i]);
         else
             return;
         tell_ws = true;

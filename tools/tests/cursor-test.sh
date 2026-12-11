@@ -15,6 +15,18 @@
 #     stay lit while you type, then blink again.
 #     Leak loop button: counts to "300000 of 300000"
 #   With leak: the leak loop stops Cursors with "no memory".
+# Then the programs that moved over (11 Dec 2026), each beside Cursors:
+#   GS/Term          its cursor blinks with the others, and stays lit
+#                    while a command prints
+#   Beagle           click the address twice, press End: the checkerboard
+#                    after the address, blinking with the others
+#   Little Foxcroft  start a game, type: the gold cursor stays lit while
+#                    you type, then blinks with the others
+#   Oceanus          the title's log: a checkerboard after the last line,
+#                    blinking with the others
+#   System Settings  Appearance, Cursor: pick Fast, Save: every cursor
+#                    blinks faster at once; Steady: none blink; Normal back
+#   The login screen (log out): the password cursor blinks the same way
 # Close the windows before quitting QEMU.
 NAME=Cursors
 PROGRAM=tinker/tests/run/cursors.tnkr

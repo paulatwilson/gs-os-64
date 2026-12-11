@@ -90,9 +90,17 @@ export function setCodeColours(area: TextArea, on: bool);
 // start of a line, scrolled into view (past the end: the last line).
 export function getLine(area: TextArea): int;
 export function goToLine(area: TextArea, line: int);
+// Marks by the line numbers, for an editor's stop points: a red dot by
+// each line given (from 1, up to 256), and one line lit yellow (where a
+// program is paused), 0 for none. onLineNumberClick is handed the line
+// whose number was clicked. Shown only with setLineNumbers on.
+export function setLineMarks(area: TextArea, lines: int[]);
+export function setLitLine(area: TextArea, line: int);
+export function onLineNumberClick(area: TextArea, handler: (line: int) => error);
 
-// A label's, field's, combo box's, search box's or text area's text.
-export function setText(control: Label | Field | Combo | Search | TextArea, text: string);
+// A label's, field's, combo box's, search box's or text area's text, or
+// a button's title.
+export function setText(control: Label | Button | Field | Combo | Search | TextArea, text: string);
 export function getText(control: Field | Combo | Search | TextArea): string;
 // A check box's tick; the choice on in a radio set, drop-down or tabs, or a
 // list's picked row (from 0); a bar's percent.
@@ -208,6 +216,8 @@ export function onResize(window: Window, handler: (width: int, height: int) => e
 // (Tab "workshop-moved" Tab, then the control's number, x, y, width and
 // height, Tab between each).
 export function showProgramIn(window: Window, program: int, x: int, y: int, width: int, height: int, design: bool): bool;
+// Its window kept in the pane but not shown, till showProgramIn again.
+export function hideProgramIn(window: Window, program: int): bool;
 
 // A window's own drawing, on the desktop: its handler is handed the
 // window's canvas and its size in points, and draws on it with Ink's

@@ -525,6 +525,11 @@ bool tb_show_program_in(tb_window *w, int task, int x, int y, int width, int hei
     return tbx_graphics && tbg_host(w, task, x, y, width, height, design);
 }
 
+bool tb_hide_program_in(tb_window *w, int task)
+{
+    return tbx_graphics && tbg_host_hide(w, task);
+}
+
 void tb_set_full_screen(tb_window *w, bool on)
 {
     tbx_needs_desktop();
@@ -1450,6 +1455,17 @@ static int click_control(tb_control *c, int dr, int dc, bool focus_only, tb_even
             e->control = c;
             e->text = c->te;
             return 2;
+        }
+        {
+            usize line = tbt_margin_line(c->te, dr, dc);   /* on the line numbers: stop points */
+            if (line) {
+                e->kind = TB_EVENT_MARGIN;
+                e->window = c->window;
+                e->control = c;
+                e->text = c->te;
+                e->item = (int)line;
+                return 2;
+            }
         }
         tbt_click(c->te, dr, dc, hold.mods, right_half(c, hold.x));
         hold.text = c;                       /* dragging from here selects */

@@ -131,6 +131,13 @@ float tb_draw_cursor(struct ink_canvas *c, float x, float y, struct ink_font *fo
     return w;
 }
 
+/* Appearance saved (WS_LOOK_CHANGED): the blink is read again, so a
+ * change shows at once in every program, as a theme's does. */
+void tbcur_reread(void)
+{
+    blink_ms = -1;
+}
+
 /* ---- For the event loop (event.c) ---- */
 
 u64 tbcur_wait(void)

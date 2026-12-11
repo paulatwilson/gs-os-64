@@ -26,6 +26,11 @@ struct tk_gen {
     usize error_count;
 };
 
+/* Set before tk_gen to make code for debugging (tinker -debug): a call
+ * before each statement, and as each function starts and ends, with
+ * tables of the variables, for Tinker Workshop (runtime/debug.c). */
+extern bool tk_gen_debug;
+
 /* Make the checked program's code into lk. NULL only if out of memory. */
 struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk);
 void tk_gen_free(struct tk_gen *g);

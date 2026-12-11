@@ -350,9 +350,12 @@ static void field_ends(int row, int col, int cols, int look)
         tbx_text(row, col + cols - 1, 1, "x", TB_GREY, bg, 0);
 }
 
-static void line_number(int row, int col, int width, const char *number)
+/* In text: a stop point's number in red, a paused line's in yellow. */
+static void line_number(int row, int col, int width, const char *number, int mark, int text_cols)
 {
-    tbx_text(row, col, width, number, TB_GREY, TB_DEFAULT, 0);
+    (void)text_cols;
+    int colour = (mark & TBP_MARK_LIT) ? TB_YELLOW : (mark & TBP_MARK_STOP) ? TB_RED : TB_GREY;
+    tbx_text(row, col, width, number, colour, TB_DEFAULT, 0);
 }
 
 static void character(int row, int col, int span, u32 ch, int look)

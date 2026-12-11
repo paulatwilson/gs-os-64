@@ -670,6 +670,7 @@ static struct hosting {
     int  task;                           /* the guest program */
     i32  x, y, w, h;                     /* the pane, in points from the host's inside */
     bool design;                         /* the guest is told it's in Design */
+    bool hidden;                         /* kept, but not shown (ws_host design 2) */
 } hostings[HOSTINGS];
 
 static void set_size(struct window *w, u32 nw, u32 nh);
@@ -745,11 +746,12 @@ static void sync_guests(void)
         if (!p)
             continue;
         i32 x = inside_x(h) + pts(p->x), y = inside_y(h) + pts(p->y);
-        if (x != w->x || y != w->y || w->tucked != h->tucked) {
+        bool tucked = h->tucked || p->hidden;
+        if (x != w->x || y != w->y || w->tucked != tucked) {
             damage_window(w);
             w->x = x;
             w->y = y;
-            w->tucked = h->tucked;
+            w->tucked = tucked;
             damage_window(w);
         }
     }
@@ -761,7 +763,7 @@ static void host_window(int g, struct hosting *p)
     damage_window(w);
     w->hosted = p->host + 1;
     w->full_screen = false;
-    w->tucked = windows[p->host].tucked;
+    w->tucked = windows[p->host].tucked || p->hidden;
     w->x = inside_x(&windows[p->host]) + pts(p->x);
     w->y = inside_y(&windows[p->host]) + pts(p->y);
     set_size(w, (u32)pts(p->w), (u32)pts(p->h));
@@ -822,6 +824,16 @@ static void host_message(int from_task, const struct ws_host *m)
         return;
     struct hosting *p = hosting_for(host, m->guest_task);
     int g = guest_of(host);
+    if (m->design & 2) {                 /* hidden, kept where it was */
+        if (p && !p->hidden) {
+            p->hidden = true;
+            if (g >= 0 && windows[g].task == m->guest_task) {
+                damage_window(&windows[g]);
+                windows[g].tucked = true;
+            }
+        }
+        return;
+    }
     if (m->w <= 0 || m->h <= 0) {        /* let it go */
         if (p)
             p->used = false;
@@ -836,7 +848,7 @@ static void host_message(int from_task, const struct ws_host *m)
         if (!p)
             return;
     }
-    *p = (struct hosting){ true, host, m->guest_task, m->x, m->y, m->w, m->h, m->design != 0 };
+    *p = (struct hosting){ true, host, m->guest_task, m->x, m->y, m->w, m->h, m->design != 0, false };
     if (g >= 0 && windows[g].task == m->guest_task) {
         host_window(g, p);                /* moved or resized pane */
         return;

@@ -13,6 +13,9 @@
 # Step 3: the Design tab. Drag + More: it moves, and its line's numbers
 # change. Drag its corner square: it resizes. Double-click Button in the
 # Controls list: a button1 line is added and the app runs again.
+# Step 5: click line 13's number (a red dot). Debug: click + More; the
+# app freezes, line 13 lights up, CALL STACK on the left, VALUES (count)
+# on the right. Step over, Step in (into addOne), Carry on.
 set -e
 cd "$(dirname "$0")/../.."
 make all
