@@ -53,14 +53,18 @@ function plain(words: string): string {
     return s.trim();
 }
 
+// Ways of asking the same thing, as plain() leaves them.
+const askFeeling = ["how are you feeling", "how are you doing", "are you all right"];
+const askWant = ["what do you want to do", "what would you like to do", "what do you fancy doing"];
+
 // His answer to the player's words, in this mood.
 export function reply(words: string, mood: int): Reply {
     let asked = plain(words);
-    if (asked == "how are you feeling") {
+    if (askFeeling.includes(asked)) {
         let said = mood == tired ? "I could do with a nap." : "Ready to see what today brings.";
         return { words: said, songTitle: "", song: [], action: actNone, event: eventNone };
     }
-    if (asked == "what do you want to do") {
+    if (askWant.includes(asked)) {
         if (mood == tired) {
             return { words: "I'd like a rest.", songTitle: "", song: [], action: actRest, event: eventNone };
         }
@@ -128,6 +132,17 @@ export function checkReplies(): string[] {
         { said: "  YOU'RE USELESS!!  ", mood: tired, want: "That hurt. Please don't call me that." },
         { said: "Someone called me useless", mood: rested, want: "Could you ask me another way?" },
         { said: "They said you're useless", mood: rested, want: "Could you ask me another way?" },
+        { said: "How are you doing?", mood: rested, want: "Ready to see what today brings." },
+        { said: "How are you doing?", mood: tired, want: "I could do with a nap." },
+        { said: "Are you all right?", mood: rested, want: "Ready to see what today brings." },
+        { said: "are you ALL RIGHT", mood: tired, want: "I could do with a nap." },
+        { said: "What would you like to do?", mood: rested, want: "I fancy a wander." },
+        { said: "What would you like to do?", mood: tired, want: "I'd like a rest." },
+        { said: "What do you fancy doing?", mood: rested, want: "I fancy a wander." },
+        { said: "What do you fancy doing?", mood: tired, want: "I'd like a rest." },
+        { said: "This game is rubbish", mood: tired, want: "Oh. What's gone wrong?" },
+        { said: "Someone called me useless", mood: tired, want: "Could you ask me another way?" },
+        { said: "Sing me a song", mood: rested, want: "Could you ask me another way?" },
     ];
     for (let k of cases) {
         let r = reply(k.said, k.mood);
