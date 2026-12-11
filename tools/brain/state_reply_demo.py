@@ -9,6 +9,7 @@ from pathlib import Path
 from songbook import perform, read_songs
 from storybook_demo import read_stories, tell_story
 
+
 def pick_reply(dialogue, question, state, rng):
     choices = dialogue['replies'].get(question, {}).get(state, [])
     return rng.choice(choices) if choices else dialogue['fallback']
@@ -25,40 +26,72 @@ def question_from_text(dialogue, message):
     return ''
 
 
+def answer(dialogue, message, state, rng, stories, songs):
+    song = re.fullmatch(r'\s*(?:(?:could|can) you )?(?:please )?(?:sing|rap|recite)\b(.*)',
+                        message, re.I)
+    if songs is not None and song:
+        return perform(songs, song[1], rng)
+    story = re.search(r'\b(?:story|tale)\s+about\s+(.+)', message, re.I)
+    if stories is not None and story:
+        return tell_story(stories, story[1])
+    return pick_reply(dialogue, question_from_text(dialogue, message), state, rng)
+
+
+def chat(dialogue, rng, stories, songs):
+    state = 'rested'
+    states = {key for replies in dialogue['replies'].values() for key in replies}
+    print('State: rested. Use :state NAME to change it, :states to list, or :quit to leave.')
+    while True:
+        try:
+            message = input('You: ').strip()
+        except EOFError:
+            return
+        if message == ':quit':
+            return
+        if message == ':states':
+            print(', '.join(sorted(states)))
+        elif message.startswith(':state '):
+            next_state = message.split(maxsplit=1)[1]
+            if next_state in states:
+                state = next_state
+                print(f'State: {state}')
+            else:
+                print('Unknown state. Type :states for the available states.')
+        elif message:
+            print('Him:', answer(dialogue, message, state, rng, stories, songs))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('dialogue', type=Path)
-    parser.add_argument('question', help='question ID, or player text with --say')
-    parser.add_argument('state', help='state ID supplied by the game')
+    parser.add_argument('question', nargs='?', help='question ID, or player text with --say')
+    parser.add_argument('state', nargs='?', help='state ID supplied by the game')
     parser.add_argument('--seed', type=int, default=64)
     parser.add_argument('--say', action='store_true', help='look up a small set of player questions')
     parser.add_argument('--storybook', type=Path, help='also answer typed story requests')
     parser.add_argument('--songbook', type=Path, help='also answer typed requests for lyrics')
+    parser.add_argument('--interactive', action='store_true', help='accept several player messages')
     args = parser.parse_args()
-    if (args.storybook or args.songbook) and not args.say:
-        parser.error('--storybook and --songbook require --say')
+    if args.interactive:
+        if args.question is not None or args.state is not None:
+            parser.error('--interactive does not take a question or state on the command line')
+    elif args.question is None or args.state is None:
+        parser.error('provide a question and state, or use --interactive')
+    if (args.storybook or args.songbook) and not (args.say or args.interactive):
+        parser.error('--storybook and --songbook require --say or --interactive')
     rng = random.Random(args.seed)
-    song_request = re.fullmatch(r'\s*(?:(?:could|can) you )?(?:please )?(?:sing|rap|recite)\b(.*)',
-                                args.question, re.I)
-    if args.songbook and song_request:
-        try:
-            songs = read_songs(args.songbook)
-        except ValueError as error:
-            parser.error(str(error))
-        print(perform(songs, song_request[1], rng))
-        return
-    story_request = re.search(r'\b(?:story|tale)\s+about\s+(.+)', args.question, re.I)
-    if args.storybook and story_request:
-        subject = story_request[1]
-        try:
-            stories = read_stories(args.storybook)
-        except ValueError as error:
-            parser.error(str(error))
-        print(tell_story(stories, subject))
-        return
-    dialogue = json.loads(args.dialogue.read_text(encoding='utf-8'))
-    question = question_from_text(dialogue, args.question) if args.say else args.question
-    print(pick_reply(dialogue, question, args.state, rng))
+    try:
+        dialogue = json.loads(args.dialogue.read_text(encoding='utf-8'))
+        stories = read_stories(args.storybook) if args.storybook else None
+        songs = read_songs(args.songbook) if args.songbook else None
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    if args.interactive:
+        chat(dialogue, rng, stories, songs)
+    elif args.say:
+        print(answer(dialogue, args.question, args.state, rng, stories, songs))
+    else:
+        print(pick_reply(dialogue, args.question, args.state, rng))
 
 
 if __name__ == '__main__':
