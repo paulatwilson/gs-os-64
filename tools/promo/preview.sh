@@ -7,8 +7,11 @@
 # does (song), and makes build/promo/preview.html, which it opens. The
 # page plays the film with the song; drag the bar to move through it,
 # Space plays and pauses; pick the full promo or the game's intro, and
-# 1080p or 4K; Record plays it from the start and saves a video to your
-# Downloads, ready for YouTube.
+# 1080p or 4K; Make video draws it a frame at a time (none dropped, so
+# 4K is whole) and saves an MP4 with the song, ready for YouTube: Chrome
+# asks where, other browsers put it in Downloads. 60 frames a second.
+# mp4-muxer (tools/promo/vendor, MIT) puts the pictures and sound in one
+# file.
 #
 # The film is the same code GS/OS runs (source/film/film and the rest):
 # change it there, run this again, and the page shows the change.
@@ -88,6 +91,7 @@ script = lambda p: open(p, encoding="utf-8").read().replace("</script", "<\\/scr
 html = (html.replace("/*TK*/", script("tools/promo/tk.js"))
             .replace("/*FILM*/", script(f"{out}/lcp.js"))
             .replace("/*PAGE*/", "window.promoPage = " + json.dumps(page).replace("</", "<\\/") + ";")
+            .replace("/*MUXER*/", script("tools/promo/vendor/mp4-muxer.js"))
             .replace("/*PLAYER*/", script("tools/promo/player.js")))
 open(f"{out}/preview.html", "w", encoding="utf-8").write(html)
 print(f"{out}/preview.html: {len(html) // 1024 // 1024} MB")

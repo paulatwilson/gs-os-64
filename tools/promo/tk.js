@@ -81,17 +81,21 @@ const tk = (() => {
 
     // ---- Canvases: a 2D context, drawn in points ----
 
+    // Never read back by the page, so the browser keeps every canvas on
+    // the GPU (a canvas it expects to be read is kept in memory instead).
+    const gpu = { willReadFrequently: false };
+
     // A canvas `w` by `h` points, scale dots a point.
     const surface = (w, h) => {
         const el = document.createElement("canvas");
         el.width = Math.max(1, Math.ceil(w * tk.scale));
         el.height = Math.max(1, Math.ceil(h * tk.scale));
-        const ctx = el.getContext("2d");
+        const ctx = el.getContext("2d", gpu);
         ctx.setTransform(tk.scale, 0, 0, tk.scale, 0, 0);
         return { el, ctx };
     };
     tk.canvasOf = (el) => {
-        const ctx = el.getContext("2d");
+        const ctx = el.getContext("2d", gpu);
         ctx.setTransform(tk.scale, 0, 0, tk.scale, 0, 0);
         return { el, ctx };
     };
@@ -100,7 +104,7 @@ const tk = (() => {
         const el = document.createElement("canvas");
         el.width = c.el.width;
         el.height = c.el.height;
-        const ctx = el.getContext("2d");
+        const ctx = el.getContext("2d", gpu);
         ctx.setTransform(c.ctx.getTransform());
         return { el, ctx };
     };

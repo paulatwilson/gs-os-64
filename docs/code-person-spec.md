@@ -145,12 +145,13 @@ assets/licences/gsos64.txt
 
 ### Watching and recording it on the Mac (11 Dec 2026)
 
-Paul: to watch the film and make changes before building it in Tinker, and to put it on YouTube without fuss. `tools/promo/preview.sh` makes `build/promo/preview.html` and opens it: the film with its song, a bar to move through it, the promo or the game's intro, 1080p or 4K, and Record, which plays it from the start and saves a video to Downloads. *Claude's, for Paul to check.*
+Paul: to watch the film and make changes before building it in Tinker, and to put it on YouTube without fuss. `tools/promo/preview.sh` makes `build/promo/preview.html` and opens it: the film with its song, a bar to move through it, the promo or the game's intro, 1080p or 4K, and Make video. *Claude's, for Paul to check.*
 
 - **The same code, not a copy:** `tools/promo/tkjs.c` turns the project's Tinkle files into JavaScript with Tinker's own parser, and `tools/promo/tk.js` gives them what GS/OS's libraries give (Ink, Foundry, layers, the cursor) on a browser's canvas. Change `source/film/film`, run the script again, and the page shows it.
 - **The song as GS/OS plays it:** `tools/promo/song.c` plays the theme with Music Shop's own chip and VoxBox's singing (the same headers), started as Music Shop starts each sung line, into a WAV the page plays and keeps time by.
 - Found doing it: four sung lines in the film had been mangled by its move into the project ("a f.room made of numbers"), so those shots never started in GS/OS. Fixed.
-- *Not tested:* on the Mac (Safari and Chrome); recording at 4K in real time may drop frames on a slow Mac.
+- **Make video (Paul's: 4K recorded only half, 11 Dec 2026):** recording as it played (MediaRecorder) couldn't keep up at 4K, so half the film was lost. Now each frame is drawn in turn by the film's clock, 60 a second, and encoded with the song (WebCodecs: H.264, AAC or else Opus) into an MP4 by mp4-muxer (`tools/promo/vendor`, MIT). No frame is dropped however slow it is to draw; 4K just takes longer than the film. Chrome asks where to save it and writes it as it goes; Safari keeps it in memory and saves it to Downloads. Bit rates: 50 Mbit/s at 4K, 12 at 1080p, as YouTube suggests for 60 frames a second. *Claude's, for Paul to check.* **On the GPU only (Paul's):** the encoder must use the Mac's video chip (`prefer-hardware`); a browser that can't refuses with a message, never using the processor. Every canvas asks to be kept on the GPU (`willReadFrequently: false`); a browser can't be made to, so a Mac with the GPU turned off in the browser would still draw on the processor.
+- Tested: 3 seconds at 1080p and at 4K, in Chrome on Linux (H.264 and Opus: Linux Chrome has no AAC), before the GPU was required; with it, Linux Chrome (no video chip) refuses, as it should. *Not tested:* on the Mac, Safari, the whole film.
 
 ### Built (11 Dec 2026)
 
