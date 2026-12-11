@@ -178,6 +178,8 @@ def main():
     p.add_argument('--situations', type=Path, help='use a verified expanded situation set inside work/brain')
     p.add_argument('--conversation', type=Path, help='mix in a verified conversation set inside work/brain')
     p.add_argument('--game-role', type=Path, help='mix in game-role training drafts inside work/brain')
+    p.add_argument('--stories-only', action='store_true',
+                    help='train only on the stories in --game-role')
     p.add_argument('--state-preference', action='store_true', help='also reward the fitting reply over its paired alternative')
     p.add_argument('--extra-fraction', type=float, default=0.1, help='fraction of batch examples replaced with additions (default: 0.1)')
     p.add_argument('--steps', type=int, default=600)
@@ -194,6 +196,8 @@ def main():
         p.error('choose one extra dataset per experiment')
     if args.state_preference and not args.game_role:
         p.error('--state-preference requires --game-role')
+    if args.stories_only and (not args.game_role or args.state_preference or args.balanced):
+        p.error('--stories-only requires --game-role and uses uniform story sampling')
     if not args.checkpoint.is_file(): p.error('checkpoint does not exist')
     # Only load checkpoints we created ourselves. PyTorch checkpoint files can run code.
     ck = torch.load(args.checkpoint, map_location='cpu', weights_only=False)
@@ -273,6 +277,8 @@ def main():
         extra_training = game_role_examples(game_role_source, tokenizer, context)
         inputs['game-role-training.json'] = hashlib.sha256(game_role_source).hexdigest()
         print('Game-role set:', len(extra_training), 'training examples; scores any event or choice ID and the reply')
+        if args.stories_only and any(row[3] != 'story' for row in extra_training):
+            p.error('--stories-only requires a data file containing only stories')
         if args.state_preference:
             preferences = state_preferences(game_role_source, tokenizer, context)
             print(f'State preference: {len(preferences)} training pairs; fit is checked on both states')
@@ -285,7 +291,9 @@ def main():
     print('Examples:', len(sets['train']), 'training,', len(sets['val']), 'held out;', unseen_labels, 'held-out examples with unseen labels')
     print('Training scores replies only; full prompts are supplied. Books are not sampled during this experiment.')
     print('Sampling:', 'uniform mood/situation pairs' if args.balanced else 'uniform examples')
-    if extra_training:
+    if args.stories_only:
+        print(f'Training samples only the {len(extra_training)} supplied stories.')
+    elif extra_training:
         print(f'About {args.extra_fraction:.0%} of examples are new; the remaining original draws use the previous seed and order.')
     print(f'Steps: {args.steps}; batch: {args.batch}; learning rate: {args.learning_rate}; validation and checkpoints every {args.checkpoint_every} steps')
     print('Source terms:', parent['notice'])
@@ -339,6 +347,9 @@ def main():
     def check(step):
         score = reply_loss(model, sets['val'], context, args.batch, device)
         entry = {'step': step, 'reply_validation_loss': score}
+        if args.stories_only:
+            entry['story_training_loss'] = reply_loss(model, extra_training, context, args.batch, device)
+            print(f'  Practice story loss: {entry["story_training_loss"]:.3f}', flush=True)
         if preferences:
             with torch.inference_mode():
                 margins = torch.cat([preference_margins(model, [pair], context, device)
@@ -356,8 +367,11 @@ def main():
     check(0)
     for step in range(1, args.steps + 1):
         model.train()
-        rows = sample_training_rows(original_training, groups, extra_training, args.extra_fraction,
-                                    args.batch, rng, extra_rng)
+        if args.stories_only:
+            rows = [extra_training[i] for i in rng.integers(len(extra_training), size=args.batch)]
+        else:
+            rows = sample_training_rows(original_training, groups, extra_training, args.extra_fraction,
+                                        args.batch, rng, extra_rng)
         x, y = batch(rows, context, device)
         optimiser.zero_grad(set_to_none=True); model(x, y); loss = model.last_loss
         if preferences:
