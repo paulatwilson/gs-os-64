@@ -87,6 +87,42 @@ def game_role_examples(source, tokenizer, context):
     return rows
 
 
+def state_preferences(source, tokenizer, context):
+    groups = {}
+    for row in json.loads(source)['examples']:
+        if row['task'] == 'state_pair':
+            key = re.sub(r' \[State: [^\]]+\]', '', row['prompt'], count=1)
+            if key == row['prompt']:
+                raise ValueError('A state pair needs a State field')
+            groups.setdefault(key, []).append(row)
+    pairs = []
+    for first, second in groups.values():
+        if first['target'] == second['target']:
+            raise ValueError('A state pair needs different replies')
+        rows = []
+        for current, other in ((first, second), (second, first)):
+            prefix = [1] + tokenizer.encode(current['prompt'])
+            for reply in (current['target'], other['target']):
+                ids = [1] + tokenizer.encode(current['prompt'] + reply) + [2]
+                if ids[:len(prefix)] != prefix or len(ids) > context + 1:
+                    raise ValueError('Invalid state preference token boundary or context')
+                rows.append((ids, len(prefix), reply, 'state_pair'))
+        pairs.append(rows)
+    if not pairs:
+        raise ValueError('No state pairs found')
+    return pairs
+
+
+def preference_margins(model, pairs, context, device):
+    rows = [row for pair in pairs for row in pair]
+    x, y = batch(rows, context, device)
+    logits = model(x, y)
+    present = y != -1
+    token_scores = logits.log_softmax(dim=-1).gather(-1, y.clamp_min(0).unsqueeze(-1)).squeeze(-1)
+    reply_scores = (token_scores * present).sum(dim=1) / present.sum(dim=1)
+    return reply_scores[::2] - reply_scores[1::2]
+
+
 def batch(rows, context, device):
     x = np.zeros((len(rows), context), dtype=np.int64)
     y = np.full((len(rows), context), -1, dtype=np.int64)
@@ -142,6 +178,7 @@ def main():
     p.add_argument('--situations', type=Path, help='use a verified expanded situation set inside work/brain')
     p.add_argument('--conversation', type=Path, help='mix in a verified conversation set inside work/brain')
     p.add_argument('--game-role', type=Path, help='mix in game-role training drafts inside work/brain')
+    p.add_argument('--state-preference', action='store_true', help='also reward the fitting reply over its paired alternative')
     p.add_argument('--extra-fraction', type=float, default=0.1, help='fraction of batch examples replaced with additions (default: 0.1)')
     p.add_argument('--steps', type=int, default=600)
     p.add_argument('--batch', type=int, default=8)
@@ -155,6 +192,8 @@ def main():
     if args.start and args.measure: p.error('use either --start or --measure')
     if sum(path is not None for path in (args.situations, args.conversation, args.game_role)) > 1:
         p.error('choose one extra dataset per experiment')
+    if args.state_preference and not args.game_role:
+        p.error('--state-preference requires --game-role')
     if not args.checkpoint.is_file(): p.error('checkpoint does not exist')
     # Only load checkpoints we created ourselves. PyTorch checkpoint files can run code.
     ck = torch.load(args.checkpoint, map_location='cpu', weights_only=False)
@@ -225,6 +264,7 @@ def main():
         conversation_validation = conversation_sets['val']
         for key, path in conversation_paths.items(): inputs[f'npc/conversations/{key}.bin'] = sha(path)
         print('Conversation set:', len(extra_training), 'training,', len(conversation_validation), 'held out')
+    preferences = []
     if args.game_role:
         source = args.game_role.resolve()
         if not source.is_relative_to(WORK.resolve()):
@@ -233,6 +273,9 @@ def main():
         extra_training = game_role_examples(game_role_source, tokenizer, context)
         inputs['game-role-training.json'] = hashlib.sha256(game_role_source).hexdigest()
         print('Game-role set:', len(extra_training), 'training examples; scores any event or choice ID and the reply')
+        if args.state_preference:
+            preferences = state_preferences(game_role_source, tokenizer, context)
+            print(f'State preference: {len(preferences)} training pairs; fit is checked on both states')
     train_responses = {row[2] for row in sets['train']}
     val_responses = {row[2] for row in sets['val']}
     if train_responses & val_responses: raise SystemExit('A held-out response also appears in situation training')
@@ -296,6 +339,13 @@ def main():
     def check(step):
         score = reply_loss(model, sets['val'], context, args.batch, device)
         entry = {'step': step, 'reply_validation_loss': score}
+        if preferences:
+            with torch.inference_mode():
+                margins = torch.cat([preference_margins(model, [pair], context, device)
+                                     for pair in preferences])
+            entry['state_preference_correct'] = (margins > 0).sum().item()
+            entry['state_preference_total'] = margins.numel()
+            print(f'  Training state preferences: {entry["state_preference_correct"]}/{margins.numel()}', flush=True)
         if conversation_validation:
             entry['conversation_validation_loss'] = reply_loss(model, conversation_validation, context, args.batch, device)
         history.append(entry)
@@ -310,6 +360,9 @@ def main():
                                     args.batch, rng, extra_rng)
         x, y = batch(rows, context, device)
         optimiser.zero_grad(set_to_none=True); model(x, y); loss = model.last_loss
+        if preferences:
+            pair = preferences[(step - 1) % len(preferences)]
+            loss = loss + torch.nn.functional.softplus(-preference_margins(model, [pair], context, device)).mean()
         loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); optimiser.step()
         if step % args.checkpoint_every == 0 or step == args.steps:
             check(step)
