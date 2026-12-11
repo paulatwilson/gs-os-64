@@ -27,6 +27,8 @@
 #   System Settings  Appearance, Cursor: pick Fast, Save: every cursor
 #                    blinks faster at once; Steady: none blink; Normal back
 #   The login screen (log out): the password cursor blinks the same way
+#   The lock screen (leave it 5 minutes for the saver, then press a key):
+#                    the checkerboard in the password box, not a thin line
 # Close the windows before quitting QEMU.
 NAME=Cursors
 PROGRAM=tinker/tests/run/cursors.tnkr
