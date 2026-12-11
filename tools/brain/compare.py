@@ -20,6 +20,7 @@ def main():
     parser.add_argument('run', type=Path, help='completed run directory')
     parser.add_argument('--samples', type=int, default=3, help='replies per prompt')
     parser.add_argument('--batches', type=int, default=10, help='fixed validation batches per source')
+    parser.add_argument('--prompts', choices=('legacy', 'known', 'both'), default='legacy')
     parser.add_argument('--replies', action='store_true', help='also show all generated replies')
     args = parser.parse_args()
     if args.samples < 1 or args.batches < 1: parser.error('samples and batches must be positive')
@@ -38,7 +39,7 @@ def main():
     outputs = []
     for name, path in checkpoints:
         proc = subprocess.run([sys.executable, str(EVALUATOR), str(path), '--samples', str(args.samples),
-                               '--batches', str(args.batches)], text=True, capture_output=True)
+                               '--batches', str(args.batches), '--prompts', args.prompts], text=True, capture_output=True)
         if proc.returncode:
             raise SystemExit(f'Evaluation failed for {path}:\n{proc.stderr or proc.stdout}')
         values = {}

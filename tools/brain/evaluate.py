@@ -15,11 +15,18 @@ import sentencepiece as spm
 import torch
 from model import ModelArgs, Transformer
 
+# Legacy prompts remain unchanged for comparisons with earlier reports.
 PROMPTS = [
     ('Happy', 'Greeting the user'), ('Sad', 'User is leaving'),
     ('Curious', 'Hearing something unfamiliar'), ('Annoyed', 'Being interrupted'),
     ('Tired', 'Late at night'), ('Scared', 'Facing an unknown threat'),
     ('Proud', 'Helping the user succeed'), ('Confused', 'Nonsensical user input'),
+]
+KNOWN_PROMPTS = [
+    ('Happy', 'Greeting the user'), ('Sad', 'User is leaving'),
+    ('Curious', 'Finding something strange'), ('Annoyed', 'Being rushed'),
+    ('Tired', 'Late at night'), ('Scared', 'Strange program approaching'),
+    ('Proud', 'Teaching the user something'), ('Confused', "Doesn't understand what was typed"),
 ]
 
 def sha(path):
@@ -56,6 +63,8 @@ def main():
     parser.add_argument('--batches', type=int, default=10)
     parser.add_argument('--samples', type=int, default=1, help='repeatable replies per prompt')
     parser.add_argument('--seed', type=int, default=1, help='first sampling seed')
+    parser.add_argument('--prompts', choices=('legacy', 'known', 'both'), default='legacy',
+                        help='legacy prompts, known training labels, or both')
     args = parser.parse_args()
     if args.batches < 1 or args.samples < 1: parser.error('batches and samples must be positive')
     run = args.checkpoint.parent
@@ -93,7 +102,9 @@ def main():
         print(f'\nSample replies, seeds {args.seed} to {args.seed + args.samples - 1}, temperature 0.8, top 40:')
         if known_replies is None:
             print('  Exact-match check unavailable: matching situation training data not found.')
-        for mood, situation in PROMPTS:
+        prompts = PROMPTS if args.prompts == 'legacy' else KNOWN_PROMPTS if args.prompts == 'known' else PROMPTS + KNOWN_PROMPTS
+        print('  Prompt set:', args.prompts)
+        for mood, situation in prompts:
             prefix = f'[Mood: {mood}] [Situation: {situation}] -> "'
             for seed in range(args.seed, args.seed + args.samples):
                 ids = [1] + tokenizer.encode(prefix); output = []
