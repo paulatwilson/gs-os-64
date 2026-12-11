@@ -9,6 +9,7 @@ from pathlib import Path
 
 from songbook import perform, read_songs
 from storybook_demo import read_stories, tell_story
+from verse_demo import make_verse
 
 
 def pick_reply(dialogue, question, state, rng):
@@ -29,10 +30,14 @@ def question_from_text(dialogue, message):
 
 def answer(dialogue, message, state, rng, stories, songs):
     original_song = re.search(
-        r'\b(?:write|make up|invent)\b.*\b(?:song|rap|poem|lyrics)\b', message, re.I
+        r'\b(?:write|make up|invent)\b.*\b(?:song|rap|poem|lyrics|verse)\b', message, re.I
     )
-    if songs is not None and original_song:
-        return 'I can perform a piece from my songbook. Ask me for a title, or say “Sing a song”.'
+    if original_song:
+        subject = re.search(r'\babout\s+(.+)', message[original_song.end():], re.I)
+        verse = make_verse(subject[1], rng) if subject else None
+        if verse is not None:
+            return verse
+        return 'I can make a little verse about kittens, robots or computers. Which would you like?'
     song = re.fullmatch(r'\s*(?:(?:could|can) you )?(?:please )?(?:sing|rap|recite)\b(.*)',
                         message, re.I)
     if songs is not None and song:
