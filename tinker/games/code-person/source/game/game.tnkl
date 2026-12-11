@@ -64,6 +64,7 @@ export type Play = {
     sayLines: string[];             // saying, wrapped to fit
     sayFrom: float;                 // when he started, in seconds
     sayLong: float;                 // how long his voice takes, seconds
+    energy: float;                  // 0 to energyFull: awake wears it down, bed brings it back
 };
 
 export function newGame(win: Window): Game, error {
@@ -75,10 +76,49 @@ export function newGame(win: Window): Game, error {
     }, none;
 }
 
+// His energy. Awake, it goes down; standing still at his bed (spot 0), it comes back
+// quicker. Below tiredBelow he's tired. Claude's numbers, for Paul to
+// change: from full, tired after about a minute awake; a few seconds in
+// bed and he's rested again.
+export const energyFull = 100.0;
+export const tiredBelow = 40.0;
+const wearsPerSecond = 1.0;
+const restsPerSecond = 10.0;
+
 // The game starting at the window's time `now`.
 export function gameStart(at: float): Play {
     return { t: 0, started: at, lastFrame: 0, x: 752 * k, target: 2, walking: false, walkedFor: 0, restUntil: 2,
-             saying: "", sayLines: [], sayFrom: 0, sayLong: 0 };
+             saying: "", sayLines: [], sayFrom: 0, sayLong: 0, energy: energyFull };
+}
+
+// ---- His energy ----
+
+// His energy dt seconds on, resting or not, kept between 0 and full.
+export function energyAfter(energy: float, dt: float, resting: bool): float {
+    let e = energy + (resting ? restsPerSecond : -wearsPerSecond) * dt;
+    return e < 0 ? 0.0 : (e > energyFull ? energyFull : e);
+}
+
+export function isResting(p: Play): bool {
+    return !p.walking && p.target == 0;
+}
+
+export function isTired(p: Play): bool {
+    return p.energy < tiredBelow;
+}
+
+// A check, for open "Little Code Person" check: a line each, PASS or FAIL.
+export function checkEnergy(): string[] {
+    let out: string[] = [];
+    let awake = energyAfter(energyFull, 61, false);
+    out = [...out, `${awake < tiredBelow ? "PASS" : "FAIL"}  Energy: full, 61 s awake -> ${awake} (tired below ${tiredBelow})`];
+    let back = energyAfter(awake, 3, true);
+    out = [...out, `${back >= tiredBelow ? "PASS" : "FAIL"}  Energy: ${awake}, 3 s in bed -> ${back}`];
+    let low = energyAfter(5, 60, false);
+    out = [...out, `${low == 0 ? "PASS" : "FAIL"}  Energy: never below 0 -> ${low}`];
+    let high = energyAfter(95, 60, true);
+    out = [...out, `${high == energyFull ? "PASS" : "FAIL"}  Energy: never above full -> ${high}`];
+    return out;
 }
 
 function pose(p: Play): Pose {
@@ -231,6 +271,7 @@ export function gameStep(p: Play, at: float): Play {
         dt = 0.5;                   // a long pause doesn't make him jump
     }
     let q = { ...p, t: t, lastFrame: t };
+    q.energy = energyAfter(q.energy, dt, isResting(q));
     if (q.walking) {
         q.walkedFor += dt;
         let goal = spots[q.target].x;

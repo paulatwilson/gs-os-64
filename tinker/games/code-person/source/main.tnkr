@@ -19,13 +19,13 @@ import { theme } from "music/theme";
 import { width, height } from "screen/screen";
 import { Film, newFilm, drawFilm, colourfulAt, filmBeats } from "film/film";
 import { Title, TitleLook, newTitle, titleStart, titleStep, titleHop, titleHopped, drawTitle } from "title/title";
-import { Game, Play, newGame, gameStart, gameStep, speak, drawGame } from "game/game";
+import { Game, Play, newGame, gameStart, gameStep, speak, drawGame, isTired, checkEnergy } from "game/game";
 import { reply, rested, tired, moodName, drawSongPanel, checkReplies } from "talk/talk";
 
 // The replies checked, in text, before any window: a line each.
 if (args().includes("check")) {
     let failed = false;
-    for (let line of checkReplies()) {
+    for (let line of [...checkReplies(), ...checkEnergy()]) {
         print(line);
         failed = failed || line.startsWith("FAIL");
     }
@@ -78,11 +78,27 @@ let musicSaid = "";
 
 // The field first, so it's the control that gets the keys.
 const talkY = floor(height) - 44;
-let talkField = newFieldAt(win, 24, talkY, floor(width) - 24 - 12 - 90 - 12 - 140 - 24, 28, "");
-let sendButton = newButtonAt(win, floor(width) - 24 - 140 - 12 - 90, talkY, 90, 28, "Send");
-// The game has no mood of its own yet: this switches it, for the test.
-let mood = rested;
-let moodButton = newButtonAt(win, floor(width) - 24 - 140, talkY, 140, 28, `Mood: ${moodName(mood)}`);
+let talkField = newFieldAt(win, 24, talkY, floor(width) - 24 - 12 - 90 - 12 - 170 - 24, 28, "");
+let sendButton = newButtonAt(win, floor(width) - 24 - 170 - 12 - 90, talkY, 90, 28, "Send");
+// His mood comes from his energy (game/game). For testing, the Mood
+// button can hold it: Auto (his energy), then Rested, then Tired.
+const moodAuto = -1;
+let moodHeld = moodAuto;
+function moodNow(): int {
+    if (moodHeld != moodAuto) {
+        return moodHeld;
+    }
+    return isTired(play) ? tired : rested;
+}
+// Auto shows his mood and energy as they are now.
+function moodLabel(): string {
+    if (moodHeld != moodAuto) {
+        return `Mood: ${moodName(moodHeld)}`;
+    }
+    return `Auto: ${moodName(moodNow())} ${floor(play.energy)}`;
+}
+let moodButton = newButtonAt(win, floor(width) - 24 - 170, talkY, 170, 28, "Auto");
+let moodShown = "";
 setShown(talkField, false);
 setShown(sendButton, false);
 setShown(moodButton, false);
@@ -176,7 +192,7 @@ function send() {
         return;
     }
     setText(talkField, "");
-    let r = reply(words, mood);
+    let r = reply(words, moodNow());
     if (r.song.length > 0) {
         songTitle = r.songTitle;
         songLines = r.song;
@@ -190,8 +206,7 @@ onClick(sendButton, () => {
     return none;
 });
 onClick(moodButton, () => {
-    mood = mood == rested ? tired : rested;
-    setText(moodButton, `Mood: ${moodName(mood)}`);
+    moodHeld = moodHeld == moodAuto ? rested : (moodHeld == rested ? tired : moodAuto);
     return none;
 });
 
@@ -206,6 +221,12 @@ onFrame(win, (time) => {
         }
     } else if (showing == showGame) {
         play = gameStep(play, now);
+        // The Mood button's words, when they change.
+        let label = moodLabel();
+        if (label != moodShown) {
+            moodShown = label;
+            setText(moodButton, label);
+        }
     }
     redraw(win);
 });
