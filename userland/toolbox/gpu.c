@@ -548,6 +548,17 @@ bool tbgpu_paint(tb_window *w, struct gs_window *gw, int pic)
     struct tb_gpu_frame f = { gw->width, gw->height, gw->scale, fresh, &ink, w };
     memset(w->cursor_box, 0, sizeof(w->cursor_box));   /* drawn again if it's still there (cursor.c) */
     w->gpu_paint(&f);
+    /* Its controls over the game's frame, as the Ink painter has them
+     * under its own drawing on the CPU: a game with a text field and a
+     * button (Little Code Person). Nothing to draw with none shown. */
+    bool controls = false;
+    for (tb_control *c = w->controls; c && !controls; c = c->next)
+        controls = !c->hidden;
+    if (controls) {
+        tbgd_begin(&ink, false);
+        tbw_paint_controls(w);
+        tbgd_end(w == tb_front_window());
+    }
     painting = NULL;
     return foundry_frame_done() == GS_OK;
 }

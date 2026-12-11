@@ -4,11 +4,14 @@
 //     open "Little Code Person" promo        the promo film, with the whole song
 //     open "Little Code Person" promo 1:46   one still of it, 1 minute 46 seconds in
 //     open "Little Code Person" intro 0:30   one still of the short intro
+//     open "Little Code Person" check        his typed replies checked, in text
 //
 // The intro, the title and the game share one window. A key skips the
 // intro; on the title, a key starts the game (after his hop and hello).
-// Escape, or any key, ends the film.
-import { newWindowAt, onPaint, onGpuPaint, onFrame, onKeyDown, redraw, redrawLayer, run } from "Toolbox";
+// Escape, or any key, ends the film. In the game the player types to
+// him in a field at the bottom and presses Send (or Return).
+import { newWindowAt, onPaint, onGpuPaint, onFrame, onKeyDown, redraw, redrawLayer, run,
+         newFieldAt, newButtonAt, setShown, setText, getText, onClick } from "Toolbox";
 import { Canvas, text } from "Ink";
 import { floor } from "Maths";
 import { playMusic, stopSong, songBeat } from "MusicShop";
@@ -17,6 +20,17 @@ import { width, height } from "screen/screen";
 import { Film, newFilm, drawFilm, colourfulAt, filmBeats } from "film/film";
 import { Title, TitleLook, newTitle, titleStart, titleStep, titleHop, titleHopped, drawTitle } from "title/title";
 import { Game, Play, newGame, gameStart, gameStep, speak, drawGame } from "game/game";
+import { reply, rested, tired, moodName, drawSongPanel, checkReplies } from "talk/talk";
+
+// The replies checked, in text, before any window: a line each.
+if (args().includes("check")) {
+    let failed = false;
+    for (let line of checkReplies()) {
+        print(line);
+        failed = failed || line.startsWith("FAIL");
+    }
+    exit(failed ? 1 : 0);
+}
 
 let win = newWindowAt("Little Code Person", floor(width), floor(height));
 
@@ -60,6 +74,22 @@ let play = gameStart(0);
 let now = 0.0;                      // seconds, from the window's frames
 let musicSaid = "";
 
+// ---- Talking to him: a field and Send, shown only in the game ----
+
+// The field first, so it's the control that gets the keys.
+const talkY = floor(height) - 44;
+let talkField = newFieldAt(win, 24, talkY, floor(width) - 24 - 12 - 90 - 12 - 140 - 24, 28, "");
+let sendButton = newButtonAt(win, floor(width) - 24 - 140 - 12 - 90, talkY, 90, 28, "Send");
+// The game has no mood of its own yet: this switches it, for the test.
+let mood = rested;
+let moodButton = newButtonAt(win, floor(width) - 24 - 140, talkY, 140, 28, `Mood: ${moodName(mood)}`);
+setShown(talkField, false);
+setShown(sendButton, false);
+setShown(moodButton, false);
+// A song he's showing, in a panel, till the next thing's sent or Escape.
+let songTitle = "";
+let songLines: string[] = [];
+
 // ---- The film's clock: the song's own ----
 
 let clockStart = -1.0;              // the window's time as the film started
@@ -101,6 +131,9 @@ function scene(c: Canvas, w: float, h: float): error {
         try drawTitle(c, title, look, now);
     } else {
         try drawGame(c, game, play);
+        if (songTitle != "") {
+            drawSongPanel(c, songTitle, songLines);
+        }
     }
     if (musicSaid != "") {
         let m = text(c, 12, height - 12, musicSaid, "Ada.64", 12, 0x99FF5470);
@@ -130,7 +163,37 @@ function toGame() {
     musicSaid = "";
     showing = showGame;
     play = gameStart(now);
+    setShown(talkField, true);
+    setShown(sendButton, true);
+    setShown(moodButton, true);
 }
+
+// What the player typed, sent: his reply in his bubble, or a song's
+// panel.
+function send() {
+    let words = getText(talkField).trim();
+    if (words == "") {
+        return;
+    }
+    setText(talkField, "");
+    let r = reply(words, mood);
+    if (r.song.length > 0) {
+        songTitle = r.songTitle;
+        songLines = r.song;
+    } else {
+        songTitle = "";
+        play = speak(play, r.words);
+    }
+}
+onClick(sendButton, () => {
+    send();
+    return none;
+});
+onClick(moodButton, () => {
+    mood = mood == rested ? tired : rested;
+    setText(moodButton, `Mood: ${moodName(mood)}`);
+    return none;
+});
 
 onFrame(win, (time) => {
     now = time / 1000;
@@ -146,8 +209,9 @@ onFrame(win, (time) => {
     }
     redraw(win);
 });
-// Escape ends the film; any other key skips the intro, starts the game
-// from the title, and in the game he says hello.
+// Escape ends the film; any other key skips the intro and starts the
+// game from the title. In the game, keys go to the field; Return there
+// sends, and Escape puts a song's panel away.
 onKeyDown(win, (key, shift, ctrl, alt) => {
     if (showing == showFilm) {
         if (key == "Escape" || promo) {
@@ -156,8 +220,10 @@ onKeyDown(win, (key, shift, ctrl, alt) => {
         toTitle();
     } else if (showing == showTitle) {
         look = titleHop(look, now);
-    } else {
-        play = speak(play, "Hello!");
+    } else if (key == "Enter") {
+        send();
+    } else if (key == "Escape") {
+        songTitle = "";
     }
     return none;
 });

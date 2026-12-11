@@ -1,0 +1,98 @@
+// Talking to him, typed: a first demo. The player types into the game's
+// field and presses Send (or Return); reply picks what he says back from
+// the words and his mood. No brain yet: written answers only.
+import { Canvas, text, newPath, addRoundRect, fillPath } from "Ink";
+import { width, height } from "screen/screen";
+import { offByOneTitle, offByOne } from "talk/songs";
+
+// His mood. The game has none of its own yet, so the demo switches it
+// with a button.
+export const rested = 0;
+export const tired = 1;
+
+export function moodName(mood: int): string {
+    return mood == tired ? "Tired" : "Rested";
+}
+
+// What he does: words for his speech bubble, or a song to show in a
+// panel (no words then).
+export type Reply = {
+    words: string;
+    songTitle: string;
+    song: string[];
+};
+
+// The words without case, the punctuation at the ends of sentences, or
+// extra spaces, so "how are you feeling" and "How are you feeling?" match.
+function plain(words: string): string {
+    let s = words.toLowerCase();
+    for (let mark of ["?", "!", ".", ","]) {
+        s = s.replaceAll(mark, " ");
+    }
+    while (s.includes("  ")) {
+        s = s.replaceAll("  ", " ");
+    }
+    return s.trim();
+}
+
+// His answer to the player's words, in this mood.
+export function reply(words: string, mood: int): Reply {
+    let asked = plain(words);
+    if (asked == "how are you feeling") {
+        let said = mood == tired ? "I could do with a nap." : "Ready to see what today brings.";
+        return { words: said, songTitle: "", song: [] };
+    }
+    if (asked == "sing off by one") {
+        return { words: "", songTitle: offByOneTitle, song: offByOne };
+    }
+    return { words: "Could you ask me another way?", songTitle: "", song: [] };
+}
+
+// ---- The song's panel ----
+
+const panelLine = 20.0;
+const panelPad = 18.0;
+const panelWide = 460.0;
+
+// The lyrics on a panel at the left of the room, as written, a blank
+// line between verses.
+export function drawSongPanel(c: Canvas, title: string, lines: string[]) {
+    let h = panelPad * 2 + 30 + lines.length * panelLine;
+    let x = 24.0;
+    let y = (height - h) / 2 - 30;
+    let p = newPath();
+    addRoundRect(p, x, y, panelWide, h, 14);
+    fillPath(c, p, 0xEB0D1429);
+    let w = text(c, x + panelPad, y + panelPad + 16, title, "Ada.64", 18, 0xFF4DF3FF);
+    let ly = y + panelPad + 30 + 16;
+    for (let l of lines) {
+        w = text(c, x + panelPad, ly, l, "Woz.40", 16, 0xFFD8FCFF);
+        ly += panelLine;
+    }
+}
+
+// ---- A check, for open "Little Code Person" check ----
+
+// The same typed words in both moods, and the request and an unknown
+// question: a line each, PASS or FAIL.
+export function checkReplies(): string[] {
+    let out: string[] = [];
+    let cases = [
+        { said: "How are you feeling?", mood: rested, want: "Ready to see what today brings." },
+        { said: "How are you feeling?", mood: tired, want: "I could do with a nap." },
+        { said: "  how are you FEELING  ", mood: tired, want: "I could do with a nap." },
+        { said: "What's your name?", mood: rested, want: "Could you ask me another way?" },
+        { said: "What's your name?", mood: tired, want: "Could you ask me another way?" },
+    ];
+    for (let k of cases) {
+        let r = reply(k.said, k.mood);
+        let ok = r.words == k.want && r.song.length == 0;
+        out = [...out, `${ok ? "PASS" : "FAIL"}  ${moodName(k.mood)}: "${k.said}" -> "${r.words}"`];
+    }
+    for (let m of [rested, tired]) {
+        let r = reply("Sing Off By One", m);
+        let ok = r.words == "" && r.songTitle == offByOneTitle && r.song.length == offByOne.length;
+        out = [...out, `${ok ? "PASS" : "FAIL"}  ${moodName(m)}: "Sing Off By One" -> song "${r.songTitle}", ${r.song.length} lines`];
+    }
+    return out;
+}

@@ -1,0 +1,21 @@
+// Paul's songs, as he wrote them (work/brain/little-code-person-songs-source-v1.txt),
+// one line to an item and "" between verses. Copied by script, word for
+// word: change them in the songbook and copy again, not here.
+
+export const offByOneTitle = "Off By One";
+export const offByOne: string[] = [
+    "I counted all the sheep from one to ten",
+    "The loop went round and counted them again",
+    "Eleven sheep are standing in the pen",
+    "I'm off by one, I'm off by one again",
+    "",
+    "Off by one, off by one",
+    "Started at zero, should've started at one",
+    "Or was it one when it should have been none?",
+    "Close enough, ship it, off by one",
+    "",
+    "I built a fence with posts along the lane",
+    "Ten bits of fence, ten posts, and then the rain",
+    "Showed up a gap right where the cows got out",
+    "You need eleven posts. I'll sort it out.",
+];

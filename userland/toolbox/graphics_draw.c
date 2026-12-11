@@ -254,6 +254,17 @@ static void blit_letter(int x0, int y0, u32 code, ink_colour colour)
     if (!cover)
         return;
     int w = cell_w(), h = cell_h();
+    if (cv->engine) {
+        /* A canvas with no dots (the GPU's, under a game's controls): the
+         * letter's cover goes to its engine, cut to the canvas. */
+        int x1 = x0 < 0 ? 0 : x0, y1 = y0 < 0 ? 0 : y0;
+        int x2 = x0 + w > cv->width ? cv->width : x0 + w;
+        int y2 = y0 + h > cv->height ? cv->height : y0 + h;
+        if (x2 > x1 && y2 > y1)
+            cv->engine->cover(cv, 0, 0, 0, x1, y1, x2 - x1, y2 - y1,
+                              cover + (y1 - y0) * w + (x1 - x0), w, 0xff000000u | (colour & 0xffffff));
+        return;
+    }
     u32 cr = (colour >> 16) & 0xff, cg = (colour >> 8) & 0xff, cb = colour & 0xff;
     for (int y = 0; y < h; y++) {
         int py = y0 + y;

@@ -700,6 +700,11 @@ void tbw_set_desktop_size(tb_window *w, int width, int height);
 extern const struct tbp_drawing tbp_graphics_drawing;
 /* Painting one window's inside, into the current surface (window.c). */
 void tbw_paint_one(tb_window *w);
+/* Its controls only, with no clearing first: over a GPU painter's frame
+ * (gpu.c, tbgpu_paint). */
+void tbw_paint_controls(tb_window *w);
+void tbgd_begin(struct ink_canvas *c, bool desktop_layer);
+void tbgd_end(bool front);
 /* A click in a window's surface (window.c): as tbw_key. */
 /* `x`, `y`: the point, in points in the surface (a points window's
  * controls are found by it). */

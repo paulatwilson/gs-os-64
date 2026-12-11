@@ -711,6 +711,14 @@ void tbw_paint_one(tb_window *w)
     tbc_paint_dropdown_menu(w);
 }
 
+/* Graphics: its controls only, over what's on the surface already: a
+ * game's GPU frame (gpu.c). No clearing, and nothing painted behind. */
+void tbw_paint_controls(tb_window *w)
+{
+    paint_window(w);
+    tbc_paint_dropdown_menu(w);
+}
+
 void tbw_to_front(tb_window *w)
 {
     to_front(w);                     /* the window server put it there already */
