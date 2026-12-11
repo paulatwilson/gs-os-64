@@ -865,7 +865,7 @@ let w = drawCursor(canvas, x, y, "Woz.40", 16, colour);
 - **`drawCursor(canvas, x, y, font, size, colour): float`** takes what Ink's `text` takes, so the cursor goes where the next letter would. It draws only while lit, so a program draws it every paint, and the window is drawn again as it blinks: no timer, no `onFrame`. Gives back its width, lit or not. A bad colour or a missing font stops, as Ink's calls do (Ink's `tk_font_named` and `tk_colour`, now shared through `runtime.h`).
 - **`cursorWidth(font, size)`**, **`cursorTyped()`** (keep it lit: text was typed or arrived), **`isCursorLit()`** and **`cursorWait()`** (milliseconds to the next change, -1 if it never blinks), for a cursor of your own that blinks in step. So nothing C can do is lost.
 - Tested: `tinker/tests/run/cursors.tnkr` (the program `Cursors`) in QEMU on the desktop: five cursors in Ada.64, Ada.64 Mono and Woz.40, sizes 13 to 32, each its own colour, blinking in step with the Toolbox's own cursor in another window (28 screenshots, the one difference at a blink's edge); typing keeps them lit; the leak loop counted 300,000, and with the leak put in it stopped with no memory. `tools/tests/cursor-test.sh` for the Mac. *Not tested:* the Mac; a font without U+F814 (every font GS/OS has, has one).
-- Little Code Person's bubble still draws its own (Paul's scope, 11 Dec 2026). Moving it is one line: `drawCursor` in place of its `text(..., cursor, ...)`.
+- Little Code Person's bubble uses it (Paul, 11 Dec 2026): `drawCursor` in place of its own `text(..., cursor, ...)` and 250 ms count, with `cursorTyped()` each frame he's still typing, so it's lit until his voice ends. Checked by `tkcheck`; *not tested:* in QEMU or on the Mac.
 
 ## Still to ask Paul
 

@@ -9,7 +9,7 @@
 // sprite, and kept on a layer; he's on a layer of his own, redrawn each
 // frame. He's drawn as the title draws him (Him, beside this file).
 import { newWindowAt, onPaint, onGpuPaint, onFrame, onKeyDown, redraw, run, Layer, newLayer, layerKept,
-         layerRedrawn, drawLayer } from "Toolbox";
+         layerRedrawn, drawLayer, drawCursor, cursorTyped } from "Toolbox";
 import { Canvas, Path, rect, text, textWidth, blurred, newPath, moveTo, lineTo, quadTo, arc, addRoundRect,
          close, fillPath, stroke, capRound, joinRound } from "Ink";
 import { Sprite, newSprite, drawSprite } from "Foundry";
@@ -220,16 +220,15 @@ function pose(): Pose {
 
 // He speaks with VoxBox, and the words type themselves into a bubble in
 // time with his voice, in Woz.40 (the Apple II's text), GS/OS's own
-// cursor after them: the checkerboard, U+F814, lit while he types and
-// flashing as GS/Term's does (every 250 ms) when he's done. Claude's
-// look, for Paul to check.
+// cursor after them (Toolbox's drawCursor): lit while he types, then
+// blinking with every other cursor on the screen. Claude's look, for
+// Paul to check.
 const bubbleFont = "Woz.40";
 const bubbleSize = 16.0;            // 2 points a dot: sharp
 const bubbleLine = 20.0;            // a line of text
 const bubbleWide = 300.0;           // the most a line can be
 const bubblePad = 14.0;
-const cursor = "\u{F814}";
-const blinkMs = 250;                // as GS/Term's cursor
+const cursor = "\u{F814}";         // GS/OS's cursor, for measuring lines with it at the end
 const stayFor = 2.5;                // seconds the words stay once typed
 let saying = "";
 let sayLines: string[] = [];        // saying, wrapped to fit
@@ -329,10 +328,10 @@ function drawBubble(c: Canvas, ps: Pose, ox: float) {
         left -= l.length + 1;       // and the space it wrapped at
         y += bubbleLine;
     }
-    let lit = typed < saying.length || int((since - sayLong) * 1000 / blinkMs) % 2 == 0;
-    if (lit) {
-        let cw = text(c, cx, cy, cursor, bubbleFont, bubbleSize, faded(0xFFD8FCFF, fade));
+    if (typed < saying.length) {
+        cursorTyped();              // he's typing: it stays lit
     }
+    let cw = drawCursor(c, cx, cy, bubbleFont, bubbleSize, faded(0xFFD8FCFF, fade));
 }
 
 // A colour of rgb at an opacity, 0 to 1.
