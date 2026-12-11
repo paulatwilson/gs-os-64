@@ -85,6 +85,12 @@ extern const struct gs_voice gs_voice_plain;
 int gs_say(const char *words, const struct gs_voice *voice, u64 *ms);
 int gs_say_stop(void);
 
+/* How many syllables (vowel sounds) VoxBox sings in each word of the
+ * text, words split at spaces: counts[0] the first's. Up to `room`;
+ * returns how many words. Sung, each takes the next note, so a picture
+ * can show the words in time. */
+int gs_syllables(const char *words, int *counts, int room);
+
 /* A line sung with a song: each vowel sound of the words takes the next
  * note (a note's start and length in beats from the song's start, its
  * pitch a MIDI note); notes left over hold the last vowel. */

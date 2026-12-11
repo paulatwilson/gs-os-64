@@ -6,8 +6,12 @@
  * preview (tools/promo/preview.sh), so the film can be heard without
  * GS/OS.
  *
- *   song OUT.wav WORDS < SONG
+ *   song OUT.wav WORDS SONG [SYLLABLES]
  *
+ * SYLLABLES, if given, is written with each line's words and how many
+ * syllables VoxBox sings in each word (vox_syllables), a tab between:
+ *   I am a little code person\t1 1 1 2 1 2
+ * for the film's sung words, as MusicShop's syllables gives them in GS/OS.
  * WORDS is VoxBox's word list (build/voxbox/Words, made by make). SONG
  * is the song as text, one thing a line, made from Tinker's Song record
  * by tools/promo/song.js:
@@ -68,14 +72,21 @@ static void put16(FILE *f, u32 v) { fputc(v & 255, f); fputc(v >> 8 & 255, f); }
 
 int main(int argc, char **argv)
 {
-    if (argc != 3) {
-        fprintf(stderr, "usage: song OUT.wav WORDS < SONG\n");
+    /* No stdin or stderr: built with GS/OS's own headers first, whose
+     * stdio.h has them where the Mac's libc doesn't. */
+    if (argc != 4 && argc != 5) {
+        printf("usage: song OUT.wav WORDS SONG [SYLLABLES]\n");
         return 2;
+    }
+    FILE *in = fopen(argv[3], "rb");
+    if (!in) {
+        printf("song: can't read %s\n", argv[3]);
+        return 1;
     }
     static char list[1 << 22];
     FILE *lf = fopen(argv[2], "rb");
     if (!lf) {
-        fprintf(stderr, "song: can't read %s\n", argv[2]);
+        printf("song: can't read %s\n", argv[2]);
         return 1;
     }
     vox_use_words(list, fread(list, 1, sizeof list, lf));
@@ -86,7 +97,7 @@ int main(int argc, char **argv)
     u32 n = 0, nlines = 0;
     int channel = 9, next_channel = 0;
     char buf[1024];
-    while (fgets(buf, sizeof buf, stdin)) {
+    while (fgets(buf, sizeof buf, in)) {
         buf[strcspn(buf, "\n")] = 0;
         if (!strncmp(buf, "tempo ", 6)) {
             tempo = strtod(buf + 6, NULL);
@@ -131,7 +142,7 @@ int main(int argc, char **argv)
     for (u32 k = 0; k < nlines; k++) {
         struct line *l = &lines[k];
         if (!vox_sing(&l->sung, l->words, l->notes, l->count, &voice)) {
-            fprintf(stderr, "song: can't sing \"%s\"\n", l->words);
+            printf("song: can't sing \"%s\"\n", l->words);
             return 1;
         }
         /* It starts its first consonants' length before its first note. */
@@ -140,9 +151,25 @@ int main(int argc, char **argv)
         l->sung.lead = 0;
     }
 
+    if (argc == 5) {
+        FILE *sf = fopen(argv[4], "wb");
+        if (!sf) {
+            printf("song: can't write %s\n", argv[4]);
+            return 1;
+        }
+        for (u32 k = 0; k < nlines; k++) {
+            int counts[64];
+            int words = vox_syllables(lines[k].words, counts, 64);
+            fprintf(sf, "%s\t", lines[k].words);
+            for (int i = 0; i < words; i++)
+                fprintf(sf, i ? " %d" : "%d", counts[i]);
+            fprintf(sf, "\n");
+        }
+        fclose(sf);
+    }
     FILE *out = fopen(argv[1], "wb");
     if (!out) {
-        fprintf(stderr, "song: can't write %s\n", argv[1]);
+        printf("song: can't write %s\n", argv[1]);
         return 1;
     }
     fwrite("RIFF\0\0\0\0WAVEfmt ", 1, 16, out);

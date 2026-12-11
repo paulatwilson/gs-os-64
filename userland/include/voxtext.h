@@ -867,6 +867,42 @@ static void vox_words(const char *text, char *out, usize room, bool *question)
     vox_drop_rs(out);
 }
 
+/* How many vowel sounds (syllables) each word of the text has, as
+ * vox_sing reads it: each takes a note. Words are split at spaces, a
+ * [phonemes] spelling kept whole. Up to `room` counts; returns how many
+ * words. A word that won't read has none. */
+static int vox_syllables(const char *text, int *counts, int room)
+{
+    static char ph[1024];
+    static struct vox_line said;
+    char word[256];
+    int n = 0;
+    const char *at = text;
+    while (*at && n < room) {
+        while (*at == ' ') at++;
+        if (!*at) break;
+        usize len = 0;
+        bool inside = false;
+        while (at[len] && (inside || at[len] != ' ')) {
+            if (at[len] == '[') inside = true;
+            else if (at[len] == ']') inside = false;
+            len++;
+        }
+        snprintf(word, sizeof(word), "%.*s", (int)(len < sizeof(word) ? len : sizeof(word) - 1), at);
+        at += len;
+        bool question;
+        vox_words(word, ph, sizeof(ph), &question);
+        said.count = 0;
+        int c = 0;
+        if (vox_read_phonemes(&said, ph))
+            for (int i = 0; i < said.count; i++)
+                if (vox_is_vowel(said.s[i].phoneme))
+                    c++;
+        counts[n++] = c;
+    }
+    return n;
+}
+
 /* ---- Singing ---- */
 
 /* A sung note: when (ms from the line's start), how long, and its pitch

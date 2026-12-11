@@ -359,6 +359,11 @@ const tk = (() => {
     const MusicShop = {
         drums: 128,
         plainVoice() { return { voice: 0.3, robot: 0.2, speed: 1, pitch: 0, lively: 1 }; },
+        // Counted by VoxBox itself, by tools/promo/song, into the page.
+        syllables(words) {
+            if (!tk.syllables || !(words in tk.syllables)) throw new Error(`syllables: "${words}" wasn't counted`);
+            return tk.syllables[words];
+        },
     };
 
     const libraries = { Ink, Foundry, Toolbox, Maths, MusicShop };

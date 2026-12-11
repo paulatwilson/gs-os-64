@@ -24,7 +24,7 @@ make fonts build/voxbox/Words >/dev/null
 # The translator and the song player, built for this computer.
 cc -O1 -Icommon/include -Itinker tools/promo/tkjs.c tinker/lex.c tinker/parse.c tinker/tree.c -o "$OUT/tkjs"
 cc -O2 -iquote userland/include -iquote common/include -include stdio.h -include stdlib.h -include string.h \
-   -include math.h -DVOX_WORDS tools/promo/song.c -lm -o "$OUT/song"
+   -include math.h -DVOX_WORDS -Wno-incompatible-library-redeclaration tools/promo/song.c -lm -o "$OUT/song"
 
 # Every Tinkle file of the project, as JavaScript.
 : > "$OUT/lcp.js"
@@ -60,8 +60,10 @@ EOF
         osascript -l JavaScript "$OUT/song-$1.js"
     fi
 }
-song_text full | "$OUT/song" "$OUT/full.wav" build/voxbox/Words
-song_text short | "$OUT/song" "$OUT/short.wav" build/voxbox/Words
+for which in full short; do
+    song_text $which > "$OUT/$which.song"
+    "$OUT/song" "$OUT/$which.wav" build/voxbox/Words "$OUT/$which.song" "$OUT/$which.syllables"
+done
 
 # The page: everything in one file, so it opens straight from the disk.
 python3 - "$PROJECT" "$OUT" <<'EOF'
@@ -75,7 +77,12 @@ for root, dirs, names in os.walk(f"{project}/source"):
         path = os.path.join(root, n)
         name = "source/" + os.path.relpath(path, f"{project}/source").rsplit(".", 1)[0]
         files[name] = open(path, encoding="utf-8").read()
-page = {"fonts": fonts, "files": files, "fullSong": b64(f"{out}/full.wav"), "shortSong": b64(f"{out}/short.wav")}
+syllables = {}
+for which in ["full", "short"]:
+    for line in open(f"{out}/{which}.syllables", encoding="utf-8"):
+        words, counts = line.rstrip("\n").split("\t")
+        syllables[words] = [int(c) for c in counts.split()]
+page = {"fonts": fonts, "files": files, "syllables": syllables, "fullSong": b64(f"{out}/full.wav"), "shortSong": b64(f"{out}/short.wav")}
 html = open("tools/promo/preview.html", encoding="utf-8").read()
 script = lambda p: open(p, encoding="utf-8").read().replace("</script", "<\\/script")
 html = (html.replace("/*TK*/", script("tools/promo/tk.js"))

@@ -139,6 +139,11 @@ Not tested: in QEMU (none in this session), and on Paul's Mac.
 - Tested on Linux, under the address and undefined-behaviour checkers: 20,000 random event lists written and read back, every event, tick and loop the same; bad lists refused.
 - Tested in QEMU: Tinker's theme played, recorded through QEMU's WAV output; saved as a MIDI file and checked with Python's mido.
 
+## Syllables (11 Dec 2026)
+
+- **`gs_syllables(words, counts, room)`**: how many syllables (vowel sounds) VoxBox sings in each word of the words, split at spaces (a `[phonemes]` spelling kept whole). Read as `vox_sing` reads them (`vox_syllables`, voxtext.h), with the system's word list. Sung, each takes the next note, so a picture can show words in time with the voice. Tinker's is `syllables()`. For Little Code Person's subtitles. *Claude's, for Paul to check.*
+- Tested: every line of the theme, on Linux (tools/promo/song), each line's syllables matching its notes. *Not tested:* in GS/OS.
+
 ## The song's clock (11 Dec 2026)
 
 For Little Code Person's promo film, which keeps time with the song (code-person-spec, "The promo film"). *Claude's, for Paul to check.*

@@ -229,6 +229,19 @@ struct tk_two tinker_say(struct tk_string *words, struct tk_record *voice)
     return r;
 }
 
+static const struct tk_shape ints = { TK_SHAPE_LIST, 1, { NULL } };   /* ints have no shape */
+
+/* How many syllables VoxBox sings in each word: each takes a note. */
+struct tk_list *tinker_syllables(struct tk_string *words)
+{
+    static int counts[256];
+    int n = gs_syllables(words->bytes, counts, 256);
+    struct tk_list *l = tk_rt_list_new(&ints, n);
+    for (int i = 0; i < n; i++)
+        l->items[i] = counts[i];
+    return l;
+}
+
 struct tk_string *tinker_stopSaying(void)
 {
     return about_server(gs_say_stop());

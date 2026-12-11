@@ -882,6 +882,7 @@ let picture, err = pictureOf(`<svg ...>...</svg>`);
 - **`pictureOf(svg): Picture | none, error`** in Ink: a picture from an SVG's own text, as `openPicture` reads a file (C's `ink_picture_from_memory`). So a picture can be written into a program: the cast's are their designs' SVG.
 - Found on the way, not changed: a function or call with more than 8 inputs isn't made yet, so Him's parts take their box as a record, and the film's bursts theirs.
 - **`appFolder(): string, error`**, a built-in: the folder the program's app is in (its package), wherever it's been moved, as C's `gs_my_package`. Little Code Person finds its project's source from it (build/NAME sits inside the project).
+- **`syllables(words): int[]`** in MusicShop: how many syllables VoxBox sings in each word (split at spaces): `[1, 1, 1, 2, 1, 2]` for "I am a little code person". Sung, each takes the next note, so subtitles can show the words in time. C's is `gs_syllables`; both use VoxBox's own reading (`vox_syllables` in voxtext.h). For Little Code Person's subtitles. *Claude's, for Paul to check.*
 - **Test scripts and projects:** `tools/tests/tinker-test.sh` takes `PROJECTS`, Tinker projects for `Documents/Tinker/Projects`: a project's folder from the repo, or a single test program made into one (its `source/main`, with a project.info). `ALSO` now comes after, so a project can be given more files.
 - Tested: built on the Mac's side by tkbuild (`-project`). *Not tested:* in GS/OS (`tools/tests/promo-test.sh`), on the Mac.
 

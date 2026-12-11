@@ -19,6 +19,7 @@
         document.fonts.add(await face.load());
     }
     tk.files = page.files;
+    tk.syllables = page.syllables;
 
     // Made twice: the first time starts the cast's pictures loading,
     // the second draws them once they have.

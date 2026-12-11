@@ -75,6 +75,10 @@ export function plainVoice(): Voice {
 // About 40 words at most (more gives an error).
 export function say(words: string, voice: Voice): float, error;
 export function stopSaying(): error;
+// How many syllables VoxBox sings in each word of the words, split at
+// spaces: [1, 1, 1, 2, 1, 2] for "I am a little code person". Sung,
+// each syllable takes the next note, so words can be shown in time.
+export function syllables(words: string): int[];
 
 // A line sung with a song: each vowel sound of the words takes the next
 // note (its loudness isn't used); notes left over hold the last vowel

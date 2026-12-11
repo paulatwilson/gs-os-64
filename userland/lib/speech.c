@@ -121,6 +121,12 @@ int gs_say(const char *words, const struct gs_voice *voice, u64 *ms)
     return err;
 }
 
+int gs_syllables(const char *words, int *counts, int room)
+{
+    words_ready();
+    return vox_syllables(words, counts, room);
+}
+
 int gs_say_stop(void)
 {
     return gs_sound_post(SOUND_SAY_STOP, 0, 0, NULL, 0);

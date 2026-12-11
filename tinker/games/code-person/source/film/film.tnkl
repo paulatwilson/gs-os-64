@@ -13,18 +13,18 @@
 // room/room, as the title and the game draw them. The code falling
 // behind it all is his own, read from the project's source as it
 // starts.
-import { Window, Layer, newLayer, layerKept, drawLayer, drawCursor, cursorTyped } from "Toolbox";
+import { Window, Layer, newLayer, layerKept, drawLayer, drawCursor, cursorWidth, cursorTyped } from "Toolbox";
 import { Canvas, Path, rect, text, textWidth, blurred, newPath, clearPath, moveTo, lineTo, quadTo, close,
-         addRoundRect, addCircle, addEllipse, fillPath, stroke, capRound, joinRound,
+         addRoundRect, addCircle, addEllipse, fillPath, fillWithinAll, stroke, capRound, joinRound,
          Gradient, fillGradient, spreadPad } from "Ink";
 import { Sprite, newSprite, drawSprite } from "Foundry";
-import { sin, cos, floor, pi, abs, sqrt } from "Maths";
+import { sin, cos, floor, pi, abs, sqrt, pow } from "Maths";
 import { Him, Pose, newHim, newHimColoured, standing, idlePose, walkPose, walkSpeed, ridePose, sleepPose,
          drawHim, facingFront, facingRight, facingLeft, facingBack, faceSmile, faceSing, faceHappy,
          faceCurious, faceAsleep, faceGlitch } from "him/him";
 import { Cast, Scout, ScoutPose, newCast, newScout, drawCharacter, drawScout, scoutStanding } from "cast/cast";
 import { Room, newRoom, drawRoom } from "room/room";
-import { Song, Note } from "MusicShop";
+import { Song, Note, syllables } from "MusicShop";
 import { width, height } from "screen/screen";
 import { Mark, fullTheme, fullMarks, shortTheme, shortMarks } from "music/theme";
 
@@ -120,6 +120,27 @@ type Burst = {
     seed: float;
 };
 
+// A sung line, as its subtitle: its words, and the beat each starts
+// on (the note of its first syllable, as VoxBox sings it).
+type Caption = {
+    words: string[];
+    at: float[];
+    end: float;                     // its last note's end
+};
+
+// Where the dream is drawn: the screen's middle at (x, y), k times its
+// size, filled only within the cloud's puffs (none: everywhere), its
+// sprites kept to the ellipse rx by ry round the middle.
+type View = {
+    x: float;
+    y: float;
+    k: float;
+    within: Path[];
+    rx: float;
+    ry: float;
+    opacity: float;
+};
+
 type Trace = {
     x: float;
     y: float;
@@ -139,6 +160,7 @@ export type Film = {
     toms: float[];
     bellNotes: float[];
     singing: Note[];                // every note he sings
+    captions: Caption[];
     him: Him;
     himBig: Him;                    // close-ups
     himRed: Him;                    // glitched
@@ -535,6 +557,79 @@ function act1(f: Film, c: Canvas, b: float): error {
         }
     }
     return none;
+}
+
+// ---- Subtitles: his words typed as he sings them ----
+
+const captionSize = 13 * unit;
+const captionY = height - 18 * unit;    // the baseline
+const captionHold = 2.0;                // beats it stays after he's sung it
+
+// Each word starts on the note its first syllable takes: VoxBox sings
+// a syllable a note (MusicShop's syllables counts them as it does).
+function captionOf(line: string, notes: Note[]): Caption {
+    let words = line.split(" ").filter((w) => {
+        return w.length > 0;
+    });
+    let counts = syllables(line);
+    let at: float[] = [];
+    let n = 0;
+    for (let i = 0; i < words.length; i++) {
+        let note = n < notes.length ? n : notes.length - 1;
+        at = [...at, notes[note].at];
+        n += i < counts.length ? counts[i] : 1;
+    }
+    let last = notes[notes.length - 1];
+    return { words: words, at: at, end: last.at + last.length };
+}
+
+// The line being sung at beat b, typed a word at a time as each is
+// sung, the cursor after it; it goes when the next starts, or a little
+// after he's finished.
+function drawCaptions(f: Film, c: Canvas, b: float) {
+    for (let i = 0; i < f.captions.length; i++) {
+        let cap = f.captions[i];
+        let from = cap.at[0];
+        let next = i + 1 < f.captions.length ? f.captions[i + 1].at[0] : f.song.beats;
+        let to = cap.end + captionHold < next ? cap.end + captionHold : next;
+        if (b >= from && b < to) {
+            drawCaption(c, cap, b, along(b, from, 0.25) * (1 - along(b, to - 0.25, 0.25)));
+            return;
+        }
+    }
+}
+
+function drawCaption(c: Canvas, cap: Caption, b: float, opacity: float) {
+    let all = cap.words.join(" ");
+    let wide = textWidth(all, codeFont, captionSize) + cursorWidth(codeFont, captionSize);
+    let x = (width - wide) / 2;
+    let pad = captionSize * 0.6;
+    let band = newPath();
+    addRoundRect(band, x - pad, captionY - captionSize * 1.15, wide + 2 * pad, captionSize * 1.7, captionSize * 0.4);
+    fillPath(c, band, faded(night, 0.72 * opacity));
+    // Each word typed over its first half beat, or till the next starts.
+    let shown = "";
+    let typing = false;
+    for (let i = 0; i < cap.words.length; i++) {
+        if (b < cap.at[i]) {
+            break;
+        }
+        let w = cap.words[i];
+        let next = i + 1 < cap.words.length ? cap.at[i + 1] : cap.end;
+        let span = next - cap.at[i] < 0.5 ? next - cap.at[i] : 0.5;
+        let k = span > 0 ? (b - cap.at[i]) / span : 1.0;
+        let n = k >= 1 ? w.length : floor(k * w.length) + 1;
+        typing = typing || n < w.length;
+        shown = (i > 0 ? shown + " " : "") + w.slice(0, n);
+    }
+    if (shown.length > 0) {
+        let tw = text(c, x, captionY, shown, codeFont, captionSize, faded(white, opacity));
+    }
+    if (typing) {
+        cursorTyped();
+    }
+    let cw = drawCursor(c, x + textWidth(shown, codeFont, captionSize), captionY, codeFont, captionSize,
+                        faded(white, opacity));
 }
 
 function drawAt(c: Canvas, who: Him, pose: Pose, cx: float, floorY: float, size: float, opacity: float) {
@@ -1022,39 +1117,181 @@ function network(f: Film, c: Canvas, b: float, from: float) {
     }
 }
 
-function dreamRoad(f: Film, c: Canvas, b: float) {
+// The whole screen, for the dream once it's all there is.
+function wholeView(): View {
+    return { x: width / 2, y: height / 2, k: 1, within: [], rx: 0, ry: 0, opacity: 1 };
+}
+
+function viewX(v: View, x: float): float {
+    return v.x + (x - width / 2) * v.k;
+}
+
+function viewY(v: View, y: float): float {
+    return v.y + (y - height / 2) * v.k;
+}
+
+function fillIn(c: Canvas, p: Path, v: View, colour: int) {
+    if (v.within.length == 0) {
+        fillPath(c, p, faded(colour, v.opacity));
+    } else {
+        fillWithinAll(c, p, v.within, faded(colour, v.opacity));
+    }
+}
+
+// Whether (x, y) is far enough in the view for a sprite drawn there.
+function inView(v: View, x: float, y: float): bool {
+    if (v.within.length == 0) {
+        return true;
+    }
+    let dx = (x - v.x) / v.rx;
+    let dy = (y - v.y) / v.ry;
+    return dx * dx + dy * dy < 1;
+}
+
+// His dream: he rides his board down a road of light, drawn in v.
+function dream(f: Film, c: Canvas, b: float, v: View) {
     let t = b * f.secondsABeat;
+    // Its sky, past the screen's edges, so it fills the cloud too.
+    let sky = newPath();
+    addRoundRect(sky, viewX(v, -width), viewY(v, -height), 3 * width * v.k, 3 * height * v.k, 0);
+    fillIn(c, sky, v, 0xFF0B0820);
     let vx = width / 2;
     let vy = height * 0.3;
     let road = newPath();
-    moveTo(road, vx - 8, vy);
-    lineTo(road, 60, height + 10);
-    moveTo(road, vx + 8, vy);
-    lineTo(road, width - 60, height + 10);
+    moveTo(road, viewX(v, vx - 8), viewY(v, vy));
+    lineTo(road, viewX(v, 60), viewY(v, height + 10));
+    moveTo(road, viewX(v, vx + 8), viewY(v, vy));
+    lineTo(road, viewX(v, width - 60), viewY(v, height + 10));
     let o = newPath();
-    stroke(o, road, 4, capRound, joinRound, 4);
-    fillPath(c, o, faded(violet, 0.9));
+    stroke(o, road, 4 * v.k, capRound, joinRound, 4);
+    fillIn(c, o, v, faded(violet, 0.9));
     // The middle line's dashes, coming at us.
     let dash = newPath();
     for (let i = 0; i < 8; i++) {
         let z = wrap(i / 8.0 + t * 0.9, 1);
         let y1 = vy + (height - vy) * z * z;
         let y2 = vy + (height - vy) * (z + 0.05) * (z + 0.05);
-        moveTo(dash, vx, y1);
-        lineTo(dash, vx, y2 > height ? height : y2);
+        moveTo(dash, viewX(v, vx), viewY(v, y1));
+        lineTo(dash, viewX(v, vx), viewY(v, y2 > height ? height : y2));
     }
     let od = newPath();
-    stroke(od, dash, 5, capRound, joinRound, 4);
-    fillPath(c, od, faded(cyan, 0.9));
+    stroke(od, dash, 5 * v.k, capRound, joinRound, 4);
+    fillIn(c, od, v, faded(cyan, 0.9));
     // Stars of bits, rushing past.
     for (let i = 0; i < 26; i++) {
         let z = wrap(hash(i, 4) + t * 0.25, 1);
         let a = hash(i, 9) * 2 * pi;
         let r = 60 + z * z * 900;
-        let x = vx + cos(a) * r;
-        let y = vy + sin(a) * r * 0.6 - 40;
-        let s = 0.4 + z * 1.2;
-        drawSprite(c, bitFor(f, i, 0, i % 2 == 0 ? 0 : 4), x - 14 * s, y - 16 * s, 28 * s, 32 * s, z * 0.9, 0, true);
+        let x = viewX(v, vx + cos(a) * r);
+        let y = viewY(v, vy + sin(a) * r * 0.6 - 40);
+        let s = (0.4 + z * 1.2) * v.k;
+        if (inView(v, x, y)) {
+            drawSprite(c, bitFor(f, i, 0, i % 2 == 0 ? 0 : 4), x - 14 * s, y - 16 * s, 28 * s, 32 * s,
+                       z * 0.9 * v.opacity, 0, true);
+        }
+    }
+    // Him on his board, the wind's lines behind him.
+    let size = 1.5;
+    let speed = newPath();
+    for (let i = 0; i < 3; i++) {
+        let y = height * 0.72 - 140 * size + i * 34 * size;
+        let long = 60 + hash(i, floor(t * 6)) * 80;
+        moveTo(speed, viewX(v, width / 2 - 140 * size - long), viewY(v, y));
+        lineTo(speed, viewX(v, width / 2 - 120 * size), viewY(v, y));
+    }
+    let so = newPath();
+    stroke(so, speed, 4 * v.k, capRound, joinRound, 4);
+    fillIn(c, so, v, faded(cyan, 0.45));
+    drawAt(c, f.him, { ...ridePose(t, facingRight), dream: 1 }, viewX(v, width / 2), viewY(v, height * 0.8),
+           size * v.k, v.opacity);
+}
+
+// The dream cloud: puffs round its middle, as fractions of its size r.
+const puffX: float[] = [0, -0.55, 0.55, -0.27, 0.3, -0.88, 0.88, 0];
+const puffY: float[] = [0.05, 0.12, 0.12, -0.28, -0.3, 0.22, 0.22, 0.32];
+const puffR: float[] = [0.6, 0.42, 0.42, 0.4, 0.44, 0.28, 0.28, 0.4];
+const dreamShade = 0xFF1A0E38;
+
+function cloudShape(cx: float, cy: float, r: float): Path {
+    let p = newPath();
+    for (let i = 0; i < puffX.length; i++) {
+        addCircle(p, cx + puffX[i] * r, cy + puffY[i] * r, puffR[i] * r);
+    }
+    return p;
+}
+
+// A thought bubble's ring, or the cloud's: the outline of the puffs
+// together (each ring drawn, then the inside filled over the rings
+// within).
+function drawPuffs(c: Canvas, shape: Path, line: float, opacity: float) {
+    let ring = newPath();
+    stroke(ring, shape, line * 2, capRound, joinRound, 4);
+    fillPath(c, ring, faded(violet, opacity));
+    fillPath(c, shape, faded(dreamShade, opacity));
+}
+
+// Popping into being over a third of a beat, a little too big at first.
+function popped(b: float, at: float): float {
+    let k = along(b, at, 0.35);
+    return k <= 0 ? 0.0 : ease(k) * (1 + 0.3 * sin(k * pi));
+}
+
+// Asleep: bubbles pop out of his head to a cloud of ones and zeros,
+// which opens on his dream and grows till the dream is the whole screen
+// as he sings "Ones and zeros". hx, hy: the top of his head.
+function dreamCloud(f: Film, c: Canvas, b: float, hx: float, hy: float, from: float, to: float) {
+    let t = b * f.secondsABeat;
+    let r0 = 75 * unit;
+    let cx0 = hx + 170 * unit;
+    let cy0 = hy - 70 * unit;
+    let open = to - 4;
+    let grow = ease(along(b, to - 2, 2));
+    // The bubbles, a beat apart, bobbing.
+    let bubbleOut = 1 - grow;
+    for (let i = 0; i < 3; i++) {
+        let k = (i + 1) / 4.0;
+        let s = popped(b, from + i * 0.5);
+        if (s > 0 && bubbleOut > 0) {
+            let x = mix(hx + 8 * unit, cx0 - 0.7 * r0, k);
+            let y = mix(hy - 10 * unit, cy0 + 0.45 * r0, k) + sin(t * 2 + i) * 2 * unit;
+            let bubble = newPath();
+            addCircle(bubble, x, y, (3 + 2.5 * i) * unit * s);
+            drawPuffs(c, bubble, 1.5, bubbleOut);
+        }
+    }
+    let s = popped(b, from + 1.5);
+    if (s <= 0) {
+        return;
+    }
+    // Growing: bigger and bigger, to the middle of the screen, till its
+    // middle puff covers it all.
+    let full = sqrt(width * width + height * height) * 1.25;
+    let r = r0 * s * pow(full / r0, grow);
+    let cx = mix(cx0, width / 2, grow);
+    let cy = mix(cy0, height / 2, grow);
+    let shape = cloudShape(cx, cy, r);
+    drawPuffs(c, shape, 2.5, 1);
+    // Opening: the ones and zeros drift apart and fade, and the dream
+    // shows through.
+    let opening = ease(along(b, open, 2));
+    if (opening < 1) {
+        for (let i = 0; i < 14; i++) {
+            let a = hash(i, 21) * 2 * pi;
+            let d = 0.25 + 0.6 * hash(i, 22);
+            let spread = 1 + 1.4 * opening;
+            let x = cx + cos(a) * d * 0.8 * r * spread;
+            let y = cy + sin(a) * d * 0.42 * r * spread + sin(t * 1.5 + i) * 3;
+            let k = 0.5 + 0.35 * hash(i, 23);
+            let twinkle = 0.6 + 0.4 * sin(t * 3 + i * 1.7);
+            let bit = f.bits[(i % bitColours.length) * 2 + (hash(i, floor(t * 2)) < 0.5 ? 0 : 1)];
+            drawSprite(c, bit, x - 14 * k, y - 16 * k, 28 * k, 32 * k, twinkle * (1 - opening), 0, true);
+        }
+    }
+    if (opening > 0) {
+        let inner = cloudShape(cx, cy, r);
+        // At first the dream fills the cloud; grown, it's the screen.
+        dream(f, c, b, { x: cx, y: cy, k: mix(1.6 * r / width, 1.0, grow), within: [inner], rx: 0.8 * r,
+                         ry: 0.45 * r, opacity: opening });
     }
 }
 
@@ -1089,33 +1326,22 @@ function act5(f: Film, c: Canvas, b: float): error {
         let ox = roomPx(430) - 118 * size;
         let oy = roomPy(540) - 200 * size;
         drawHim(c, f.him, { ...p, dream: dim }, ox, oy, size, 1);
-        // z's drifting up from his head.
+        // z's drifting up from his head, till the bubbles come.
         let hx = ox + 134 * size;
         let hy = oy + 90 * size;
+        let bubbles = br + 1.5;
+        let zs = dim * (1 - along(b, bubbles, 1));
         for (let i = 0; i < 3; i++) {
             let k = wrap(t / 3 + i / 3.0, 1);
-            let zs = (24 - i * 5) * unit * (1 - k * 0.4);
-            let z = text(c, hx + 20 + k * 60 + i * 6, hy - k * 120, "z", codeFont, zs, faded(violet, (1 - k) * dim));
+            let zSize = (24 - i * 5) * unit * (1 - k * 0.4);
+            let z = text(c, hx + 20 + k * 60 + i * 6, hy - k * 120, "z", codeFont, zSize, faded(violet, (1 - k) * zs));
         }
+        dreamCloud(f, c, b, hx, hy - 40 * size, bubbles, dreamAt);
         return none;
     }
     if (b < rollAt) {
-        // His dream: he rides his board down a road of light.
-        rect(c, 0, 0, width, height, 0xFF0B0820);
-        dreamRoad(f, c, b);
-        let size = 1.5;
-        let p = ridePose(t, facingRight);
-        let speed = newPath();
-        for (let i = 0; i < 3; i++) {
-            let y = height * 0.72 - 140 * size + i * 34 * size;
-            let long = 60 + hash(i, floor(t * 6)) * 80;
-            moveTo(speed, width / 2 - 140 * size - long, y);
-            lineTo(speed, width / 2 - 120 * size, y);
-        }
-        let so = newPath();
-        stroke(so, speed, 4, capRound, joinRound, 4);
-        fillPath(c, so, faded(cyan, 0.45));
-        drawAt(c, f.him, { ...p, dream: 1 }, width / 2, height * 0.8, size, 1);
+        // His dream, the whole screen: he rides his board down a road of light.
+        dream(f, c, b, wholeView());
         return none;
     }
     // The snare roll: the Worm looms and glitches him; the screen tears;
@@ -1171,19 +1397,38 @@ function act6(f: Film, c: Canvas, b: float): error {
         drawFriends(f, c, b, 1, true);
         let size = 1.5;
         let p = floating(f, t, faceSing, b);
-        let spinning = b >= ch2B;
-        if (spinning) {
-            // Round him: front, side, back, the other side.
-            let turn = floor((b - ch2B) / 2) % 4;
-            let facing = turn == 0 ? facingFront : (turn == 1 ? facingRight : (turn == 2 ? facingBack : facingLeft));
-            if (facing == facingRight || facing == facingLeft) {
-                let w = walkPose(0, facing);
-                p = { ...w, bodyY: p.bodyY, headY: p.headY, core: p.core, footAY: 212, footBY: 212, floorY: 216 };
+        let x = width / 2;
+        let lift = hop(b, 8);
+        if (b >= ch2B) {
+            // He dances, in front of his friends: round on the spot, to
+            // the right, to the left, and back, four beats each.
+            let d = wrap(b - ch2B, 16);
+            let far = width * 0.2;
+            if (d < 4) {
+                // Round him: front, side, back, the other side.
+                let turn = floor(d) % 4;
+                let facing = turn == 0 ? facingFront : (turn == 1 ? facingRight : (turn == 2 ? facingBack : facingLeft));
+                if (facing == facingRight || facing == facingLeft) {
+                    let w = walkPose(0, facing);
+                    p = { ...w, bodyY: p.bodyY, headY: p.headY, core: p.core, footAY: 212, footBY: 212, floorY: 216 };
+                } else {
+                    p = { ...p, facing: facing };
+                }
             } else {
-                p = { ...p, facing: facing };
+                let leg = floor(d / 4);                     // 1 right, 2 left, 3 back right
+                let k = (d - leg * 4) / 4;
+                let fromX = leg == 1 ? 0.0 : (leg == 2 ? far : -far);
+                let toX = leg == 1 ? far : (leg == 2 ? -far : 0.0);
+                let gone = abs(toX - fromX) * k;
+                x = width / 2 + mix(fromX, toX, k);
+                // Stepping as far as he goes, so his feet don't slide.
+                let w = walkPose(gone / (walkSpeed * size), toX > fromX ? facingRight : facingLeft);
+                p = { ...w, face: faceSing, mouth: mouthAt(f, b), core: p.core };
+                lift = hop(b, 14);
             }
         }
-        // Scout, bopping at his feet; then cartwheeling through the
+        drawAt(c, f.him, p, x, gridFloor - 10 + lift, size, 1);
+        // Scout, bopping in front of him; then cartwheeling through the
         // fireworks.
         let alive = sung(f, "I'm alive!", 1);
         if (b >= alive && b < alive + 6) {
@@ -1193,7 +1438,6 @@ function act6(f: Film, c: Canvas, b: float): error {
         } else {
             drawScout(c, f.scout, scoutDancing(b, 0), width * 0.4, gridFloor + hop(b, 16), 0.9, 1);
         }
-        drawAt(c, f.him, p, width / 2, gridFloor - 10 + hop(b, 8), size, 1);
         if (b >= alive) {
             burst(f, c, b, { from: alive, x: width * 0.2, y: height * 0.25, n: 7, far: 220, colour: 0, seed: 11 });
             burst(f, c, b, { from: alive + 0.5, x: width * 0.5, y: height * 0.15, n: 7, far: 260, colour: 1, seed: 12 });
@@ -1272,6 +1516,9 @@ export function newFilm(win: Window, short: bool, sources: string[]): Film, erro
     for (let l of song.lines) {
         singing = [...singing, ...l.notes];
     }
+    let captions = song.lines.map((l) => {
+        return captionOf(l.words, l.notes);
+    });
     let him = try newHim(win, 1.4);
     let himBig = try newHim(win, 4.0);              // close-ups
     let himRed = try newHimColoured(win, 1.4, red); // glitched
@@ -1443,6 +1690,7 @@ export function newFilm(win: Window, short: bool, sources: string[]): Film, erro
         toms: toms,
         bellNotes: bellNotes,
         singing: singing,
+        captions: captions,
         him: him,
         himBig: himBig,
         himRed: himRed,
@@ -1516,5 +1764,6 @@ export function drawFilm(c: Canvas, f: Film, b: float): error {
     } else {
         try act6(f, c, b);
     }
+    drawCaptions(f, c, b);
     return none;
 }
