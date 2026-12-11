@@ -35,23 +35,32 @@ def find_story(stories, request):
     return (subject, story), False
 
 
+def read_stories(path):
+    text = path.read_text(encoding='utf-8')
+    stories = re.findall(r'^Player: Tell me a story about (.+)\.\nStory: (.+)$', text, re.M)
+    if not stories:
+        raise ValueError('no Player and Story entries found')
+    return stories
+
+
+def tell_story(stories, request):
+    found, exact = find_story(stories, request)
+    if found is None:
+        return 'I haven’t got a story about that yet. Could you try another subject?'
+    subject, story = found
+    return story if exact else f'I have a story about {subject}.\n{story}'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('storybook', type=Path)
     parser.add_argument('request')
     args = parser.parse_args()
-    text = args.storybook.read_text(encoding='utf-8')
-    stories = re.findall(r'^Player: Tell me a story about (.+)\.\nStory: (.+)$', text, re.M)
-    if not stories:
-        parser.error('no Player and Story entries found')
-    found, exact = find_story(stories, args.request)
-    if found is None:
-        print('I haven’t got a story about that yet. Could you try another subject?')
-    else:
-        subject, story = found
-        if not exact:
-            print(f'I have a story about {subject}.')
-        print(story)
+    try:
+        stories = read_stories(args.storybook)
+    except ValueError as error:
+        parser.error(str(error))
+    print(tell_story(stories, args.request))
 
 
 if __name__ == '__main__':

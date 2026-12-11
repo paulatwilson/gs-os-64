@@ -6,6 +6,7 @@ import random
 import re
 from pathlib import Path
 
+from storybook_demo import read_stories, tell_story
 
 def pick_reply(dialogue, question, state, rng):
     choices = dialogue['replies'].get(question, {}).get(state, [])
@@ -30,7 +31,19 @@ def main():
     parser.add_argument('state', help='state ID supplied by the game')
     parser.add_argument('--seed', type=int, default=64)
     parser.add_argument('--say', action='store_true', help='look up a small set of player questions')
+    parser.add_argument('--storybook', type=Path, help='also answer typed story requests')
     args = parser.parse_args()
+    if args.storybook and not args.say:
+        parser.error('--storybook requires --say')
+    story_request = re.search(r'\b(?:story|tale)\s+about\s+(.+)', args.question, re.I)
+    if args.storybook and story_request:
+        subject = story_request[1]
+        try:
+            stories = read_stories(args.storybook)
+        except ValueError as error:
+            parser.error(str(error))
+        print(tell_story(stories, subject))
+        return
     dialogue = json.loads(args.dialogue.read_text(encoding='utf-8'))
     question = question_from_text(dialogue, args.question) if args.say else args.question
     print(pick_reply(dialogue, question, args.state, random.Random(args.seed)))
