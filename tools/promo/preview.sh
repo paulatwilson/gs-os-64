@@ -96,7 +96,7 @@ for which in ["full", "short"]:
     for line in open(f"{out}/{which}.syllables", encoding="utf-8"):
         words, counts = line.rstrip("\n").split("\t")
         syllables[words] = [int(c) for c in counts.split()]
-page = {"fonts": fonts, "files": files, "syllables": syllables, "fullSong": b64(f"{out}/full.wav"), "shortSong": b64(f"{out}/short.wav"),
+page = {"startSize": "1080p", "fonts": fonts, "files": files, "syllables": syllables, "fullSong": b64(f"{out}/full.wav"), "shortSong": b64(f"{out}/short.wav"),
         "fullAac": b64(f"{out}/full.aac"), "shortAac": b64(f"{out}/short.aac")}
 html = open("tools/promo/preview.html", encoding="utf-8").read()
 script = lambda p: open(p, encoding="utf-8").read().replace("</script", "<\\/script")

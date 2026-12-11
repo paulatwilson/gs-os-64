@@ -258,7 +258,7 @@
         if (e.key === " ") { e.preventDefault(); $("play").click(); }
     });
 
-    if (location.hash === "#shorts") $("size").value = "Shorts";      // tools/promo/shorts.sh
+    $("size").value = page.startSize;              // Shorts in tools/promo/shorts.sh's page
     await make();
 })().catch((e) => {
     document.getElementById("status").textContent = `Stopped: ${e.message || e}`;
