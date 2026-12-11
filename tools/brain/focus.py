@@ -63,6 +63,30 @@ def examples(path, tokenizer, context, conversation=False):
     return rows
 
 
+def game_role_examples(source, tokenizer, context):
+    rows = []
+    messages = set()
+    for filename in ('game-role-draft-v1.json', 'game-role-language-draft-v1.json'):
+        for case in json.loads((WORK / filename).read_bytes()):
+            user = case['prompt'].split('[User: ', 1)[1].split(']', 1)[0]
+            messages.add(user.casefold())
+    prompts = set()
+    for row in json.loads(source)['examples']:
+        prompt, target, user = row['prompt'], row['target'], row['user']
+        if (f'[User: {user}]' not in prompt or user.casefold() in messages
+                or prompt in prompts or not target.strip()):
+            raise ValueError('Invalid, duplicate or held-out game-role example')
+        prompts.add(prompt)
+        prefix = [1] + tokenizer.encode(prompt)
+        ids = [1] + tokenizer.encode(prompt + target) + [2]
+        if len(ids) > context + 1 or ids[:len(prefix)] != prefix or len(ids) <= len(prefix) + 1:
+            raise ValueError('Game-role example exceeds context or has an invalid target boundary')
+        rows.append((ids, len(prefix), target, row['task']))
+    if not rows:
+        raise ValueError('Empty game-role training set')
+    return rows
+
+
 def batch(rows, context, device):
     x = np.zeros((len(rows), context), dtype=np.int64)
     y = np.full((len(rows), context), -1, dtype=np.int64)
@@ -117,6 +141,7 @@ def main():
     p.add_argument('--balanced', action='store_true', help='sample mood/situation pairs evenly rather than individual examples')
     p.add_argument('--situations', type=Path, help='use a verified expanded situation set inside work/brain')
     p.add_argument('--conversation', type=Path, help='mix in a verified conversation set inside work/brain')
+    p.add_argument('--game-role', type=Path, help='mix in game-role training drafts inside work/brain')
     p.add_argument('--extra-fraction', type=float, default=0.1, help='fraction of batch examples replaced with additions (default: 0.1)')
     p.add_argument('--steps', type=int, default=600)
     p.add_argument('--batch', type=int, default=8)
@@ -128,7 +153,8 @@ def main():
         p.error('steps, batch, learning rate and checkpoint interval must be positive')
     if not 0 < args.extra_fraction < 1: p.error('extra fraction must be greater than 0 and less than 1')
     if args.start and args.measure: p.error('use either --start or --measure')
-    if args.situations and args.conversation: p.error('choose one extra dataset per experiment')
+    if sum(path is not None for path in (args.situations, args.conversation, args.game_role)) > 1:
+        p.error('choose one extra dataset per experiment')
     if not args.checkpoint.is_file(): p.error('checkpoint does not exist')
     # Only load checkpoints we created ourselves. PyTorch checkpoint files can run code.
     ck = torch.load(args.checkpoint, map_location='cpu', weights_only=False)
@@ -199,6 +225,14 @@ def main():
         conversation_validation = conversation_sets['val']
         for key, path in conversation_paths.items(): inputs[f'npc/conversations/{key}.bin'] = sha(path)
         print('Conversation set:', len(extra_training), 'training,', len(conversation_validation), 'held out')
+    if args.game_role:
+        source = args.game_role.resolve()
+        if not source.is_relative_to(WORK.resolve()):
+            p.error('game-role data must be inside work/brain')
+        game_role_source = source.read_bytes()
+        extra_training = game_role_examples(game_role_source, tokenizer, context)
+        inputs['game-role-training.json'] = hashlib.sha256(game_role_source).hexdigest()
+        print('Game-role set:', len(extra_training), 'training examples; scores any event or choice ID and the reply')
     train_responses = {row[2] for row in sets['train']}
     val_responses = {row[2] for row in sets['val']}
     if train_responses & val_responses: raise SystemExit('A held-out response also appears in situation training')
@@ -240,7 +274,8 @@ def main():
     run = root / (time.strftime('%Y%m%d-%H%M%S') + '-focus-' + str(os.getpid()))
     run.mkdir(exist_ok=False)
     provenance = {'args': vars(args) | {'checkpoint': str(args.checkpoint), 'situations': str(args.situations) if args.situations else None,
-                                         'conversation': str(args.conversation) if args.conversation else None}, 'device': device,
+                                         'conversation': str(args.conversation) if args.conversation else None,
+                                         'game_role': str(args.game_role) if args.game_role else None}, 'device': device,
                   'parameters': sum(x.numel() for x in model.parameters()), 'tokenizer_sha256': parent['tokenizer_sha256'],
                   'inputs': inputs, 'notice': parent['notice'], 'parent_checkpoint_sha256': sha(args.checkpoint),
                   'objective': 'reply tokens and EOS only; complete labelled prompts'}
@@ -252,6 +287,8 @@ def main():
     if conversation_paths:
         (run / 'conversation-data').mkdir()
         for split, path in conversation_paths.items(): shutil.copyfile(path, run / 'conversation-data' / (split + '.bin'))
+    if args.game_role:
+        (run / 'game-role-training.json').write_bytes(game_role_source)
     print('Device:', device, '\nRun directory:', run, flush=True)
 
     start = time.monotonic()
