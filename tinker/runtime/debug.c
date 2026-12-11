@@ -17,6 +17,7 @@
  *   pause           stop at the next line run
  *   stops\tF\tL...  the stop points, in place of any before (F a file as
  *                   Tinker names it, L its line); stops+ adds more
+ *   once\tF\tL      stop there just once (Run to this line), then forget it
  * Reports, each a line:
  *   \tworkshop-stopped\tFILE\tLINE\tWHY     WHY: stop, step, pause, crash
  *   \tworkshop-frame\tNAME\tFILE\tLINE      the call stack, innermost first
@@ -41,7 +42,7 @@ struct dbg_table {
     struct dbg_var vars[];
 };
 enum { K_OTHER, K_INT, K_FLOAT, K_BOOL, K_STRING, K_LIST, K_RECORD, K_HANDLE, K_FUNCTION };
-enum { W_GLOBAL, W_FRAME, W_BOXED };
+enum { W_GLOBAL, W_FRAME, W_BOXED, W_CAPTURED };   /* W_CAPTURED: slot is where the arrow is, box number << 32 */
 
 struct frame {
     const struct dbg_table *table;
@@ -64,6 +65,7 @@ static int box = -1;
 static int starter;
 static struct { char file[FILE_NAME]; i64 line; } stops[MOST_STOPS];
 static int stop_count;
+static struct { char file[FILE_NAME]; i64 line; } once;   /* line 0: none */
 static enum { RUN, STEP_IN, STEP_OVER, STEP_OUT, PAUSE } mode;
 static int step_depth;
 static u32 ticks;
@@ -133,7 +135,7 @@ static void skip_type(const char **d)
     if (!c)
         return;
     (*d)++;
-    if (c == '[') {
+    if (c == '[' || c == 'B') {
         skip_type(d);
     } else if (c == '{') {
         while (**d && **d != '}') {
@@ -218,12 +220,23 @@ static void value_text(char *out, usize room, i64 kind, i64 v);
 
 static void show_value(struct shown *s, const char **d, i64 v, int depth)
 {
-    char c = **d, one[160];
+    char c = **d, one[480];
     switch (c) {
     case '[':
         (*d)++;
         show_list(s, d, (const struct tk_list *)v, depth);
         return;
+    case 'B': {                          /* kept in a box, or none */
+        (*d)++;
+        const struct tk_box *b = (const struct tk_box *)v;
+        if (!b) {
+            skip_type(d);
+            put(s, "none");
+            return;
+        }
+        show_value(s, d, b->value, depth);
+        return;
+    }
     case '{':
         if (!v) {
             skip_type(d);                /* past its fields */
@@ -244,7 +257,7 @@ static void show_value(struct shown *s, const char **d, i64 v, int depth)
 
 static void value_text(char *out, usize room, i64 kind, i64 v)
 {
-    char inner[96];
+    char inner[400];
     switch (kind) {
     case K_INT:
         snprintf(out, room, "%ld", (long)v);
@@ -296,6 +309,13 @@ static const i64 *place_of(const struct dbg_var *v, u64 fp)
 {
     if (v->where == W_GLOBAL)
         return (const i64 *)(globals + v->slot);
+    if (v->where == W_CAPTURED) {        /* from around an arrow: in its boxes */
+        const struct tk_function *f = *(const struct tk_function **)(fp + (u64)(v->slot & 0xffffffff));
+        i64 i = v->slot >> 32;
+        if (!f || i >= f->box_count || !f->boxes[i])
+            return NULL;
+        return &f->boxes[i]->value;
+    }
     const i64 *slot = (const i64 *)(fp + (u64)v->slot);
     if (v->where == W_BOXED) {
         const struct tk_box *b = (const struct tk_box *)*slot;
@@ -306,14 +326,14 @@ static const i64 *place_of(const struct dbg_var *v, u64 fp)
 
 static void report_vars(const struct dbg_table *t, u64 fp, const char *which, i64 upto)
 {
-    char line[256], value[160];
+    char line[1100], value[1000];
     for (i64 i = 0; t && i < t->count; i++) {
         const struct dbg_var *v = &t->vars[i];
         if (upto && v->line > upto)
             continue;                    /* not made yet */
         const i64 *p = place_of(v, fp);
         const char *type = at_data(v->type);
-        if (p && (type[0] == '[' || type[0] == '{')) {
+        if (p && (type[0] == '[' || type[0] == '{' || type[0] == 'B')) {
             struct shown s = { value, sizeof(value), 0 };
             value[0] = '\0';
             show_value(&s, &type, *p, 0);
@@ -368,6 +388,15 @@ static void take_stops(char *s, bool adding)
 /* One order; true if it lets a stopped program go on. */
 static bool obey(char *order)
 {
+    if (strncmp(order, "once\t", 5) == 0) {
+        char *file = order + 5, *tab = strchr(file, '\t');
+        if (tab) {
+            *tab = '\0';
+            snprintf(once.file, FILE_NAME, "%s", file);
+            once.line = atol(tab + 1);
+        }
+        return false;
+    }
     if (strncmp(order, "stops", 5) == 0) {
         bool adding = order[5] == '+';
         char *rest = order + (adding ? 6 : 5);
@@ -537,6 +566,8 @@ static const char *last_part(const char *name)
 
 static bool is_stop(const char *file, i64 line)
 {
+    if (once.line == line && strcmp(last_part(once.file), last_part(file)) == 0)
+        return true;
     for (int i = 0; i < stop_count; i++)
         if (stops[i].line == line && strcmp(last_part(stops[i].file), last_part(file)) == 0)
             return true;
@@ -562,6 +593,7 @@ void tk_rt_debug_line(void)
         why = "stop";
     if (why) {
         mode = RUN;
+        once.line = 0;                   /* any stop ends a Run to this line */
         stop_here(why);
     }
 }

@@ -33,7 +33,7 @@ import {
     setLineMarks, lineMarks, setLineNote, setLitLine, onLineNumberClick, newFieldAt,
     setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn, hideProgramIn,
     onPaintBehind, drawTitleBar, redraw, onMouseDown, onMouseMove, onMouseUp, setButtonStyle, buttonGo, buttonTool,
-    newMenu, addItem, addSeparator, setMenuBar, run
+    newMenu, addItem, addSeparator, setMenuBar, setTicked, getLine, run
 } from "Toolbox";
 import {
     Canvas, rect, roundRect, circle, text, textWidth, newPath, moveTo, lineTo, cubicTo, close, fillPath,
@@ -104,6 +104,13 @@ type Shown = {
 
 let stopPoints: StopPoint[] = [];
 let stopList = false;           // the stop points listed where the palette is
+type ShownRow = {
+    y: int;
+    name: string;
+    value: string;
+};
+let valueRows: ShownRow[] = [];  // where each value was drawn: a click prints it in full
+let runToOrder = "";            // Run to this line before the app's started: told it with the stop points
 let stopsOn = true;            // the Stop points button switches them all off and on
 let wantDebug = false;         // the build under way is for debugging
 let debugging = false;         // the app running was built for debugging
@@ -113,6 +120,7 @@ let pauseFile = "";
 let pauseLine = 0;
 let callStack: Frame[] = [];
 let shownValues: Shown[] = [];
+let lastValues: Shown[] = [];  // the stop before: values changed since are shown yellow
 let comingFrames: Frame[] = [];
 let comingValues: Shown[] = [];
 let comingWhy = "";
@@ -459,7 +467,20 @@ let programMenu = newMenu("Program");
 let runItem = addItem(programMenu, "Run", "r");
 addSeparator(programMenu);
 let stopItem = addItem(programMenu, "Stop", "t");
-setMenuBar(win, [fileMenu, programMenu]);
+let debugMenu = newMenu("Debug");
+let debugItem = addItem(debugMenu, "Debug", "d");
+let pauseItem = addItem(debugMenu, "Pause", "p");
+addSeparator(debugMenu);
+let overItem = addItem(debugMenu, "Step over", "j");
+let inItem = addItem(debugMenu, "Step in", "i");
+let outItem = addItem(debugMenu, "Step out", "u");
+addSeparator(debugMenu);
+let stopHereItem = addItem(debugMenu, "Stop point on this line", "b");
+let runToItem = addItem(debugMenu, "Run to this line", "");
+let stopListItem = addItem(debugMenu, "Show stop points", "");
+let stopsOnItem = addItem(debugMenu, "Stop points on", "");
+setTicked(stopsOnItem, true);
+setMenuBar(win, [fileMenu, programMenu, debugMenu]);
 
 // Everything laid out again for the window's new inside.
 function layOut(w: int, h: int): error {
@@ -1401,8 +1422,12 @@ function showStatus() {
     setEnabled(stopButton, building != 0 || running != 0);
     setEnabled(stopItem, building != 0 || running != 0);
     setEnabled(pauseButton, debugging && running != 0 && !paused);
+    setEnabled(pauseItem, debugging && running != 0 && !paused);
     for (let b of [overButton, inButton, outButton]) {
         setEnabled(b, paused);
+    }
+    for (let m of [overItem, inItem, outItem]) {
+        setEnabled(m, paused);
     }
     setText(debugButton, paused ? "⬢ Carry on" : "⬢ Debug");
     redraw(win);
@@ -1840,7 +1865,9 @@ function startBuild(debug: bool): error {
     crashed = false;
     callStack = [];
     shownValues = [];
+    lastValues = [];
     orders = [];
+    runToOrder = "";
     showMarks();
     lines = [];
     problemCount = 0;
@@ -2111,7 +2138,8 @@ function debugLine(parts: string[]): bool {
     if (kind == "workshop-debug") {
         let what = parts.length >= 3 ? parts[2] : "ready";
         if (what == "ready") {
-            orders = [...stopOrders(), "go"];
+            orders = runToOrder != "" ? [...stopOrders(), runToOrder, "go"] : [...stopOrders(), "go"];
+            runToOrder = "";
         } else if (what == "going") {
             say(`Debugging: ${parts.length >= 4 ? parts[3] : "0"} stop points set.`);
             if (parts.length >= 6) {
@@ -2143,6 +2171,7 @@ function debugLine(parts: string[]): bool {
     }
     if (kind == "workshop-shown") {
         callStack = comingFrames;
+        lastValues = shownValues;
         shownValues = comingValues;
         crashed = comingWhy == "crash";
         paused = !crashed;
@@ -2274,6 +2303,7 @@ function drawStopList(c: Canvas) {
 
 function toggleAllStops() {
     stopsOn = !stopsOn;
+    setTicked(stopsOnItem, stopsOn);
     showStopCount();
     if (debugging && running != 0) {
         orders = [...orders, ...stopOrders()];
@@ -2340,13 +2370,21 @@ function drawCallStack(c: Canvas) {
     }
 }
 
+// Different from the stop before (one new since isn't counted).
+function changedSince(v: Shown): bool {
+    let before = lastValues.find((w) => { return w.scope == v.scope && w.name == v.name; });
+    return before != none && before.value != v.value;
+}
+
 function valueRow(c: Canvas, y: int, name: string, value: string, colour: int) {
     let x = liveX();
+    valueRows = [...valueRows, { y: y, name: name, value: value }];
     text(c, x + 20, y, fit(name, 12, 120), sans, 12, cSoft);
     text(c, x + 150, y, fit(value, 12, liveWidth - 166), sans, 12, colour);
 }
 
 function drawValues(c: Canvas) {
+    valueRows = [];
     let x = liveX();
     let y = inspectorY();
     rect(c, x, y, liveWidth, 1, cLine);
@@ -2376,7 +2414,7 @@ function drawValues(c: Canvas) {
                 text(c, x + 20, bottom, "…", sans, 12, cSoft);
                 return;
             }
-            valueRow(c, row, v.name, v.value, cBright);
+            valueRow(c, row, v.name, v.value, changedSince(v) ? cYellow : cBright);
             row += rowH;
         }
         row += 4;
@@ -2463,6 +2501,15 @@ function pressed(x: int, y: int): error {
         }
         if (x >= liveX() && y >= inspectorY() && y < inspectorY() + 28) {
             return showAt(fileNamed(pauseFile), pauseLine);
+        }
+        if (x >= liveX()) {        // a value: in full, in the console
+            for (let r of valueRows) {
+                if (y >= r.y - 14 && y < r.y + 4) {
+                    say(`${r.name} = ${r.value}`);
+                    showConsole();
+                    return none;
+                }
+            }
         }
         if (x < paletteWidth) {
             return none;
@@ -2572,11 +2619,47 @@ onChoose(output, jump);
 onClick(output, () => { return jump(getChoice(output)); });
 onMouseDown(win, pressed);
 onClick(debugButton, startDebug);
-onClick(pauseButton, () => {
+// Run to this line: the app stops there once (no stop point is left).
+// Debugging starts if it hasn't.
+function runToLine(): error {
+    if (files.length == 0 || thisControl) {
+        return none;
+    }
+    let order = `once\t${files[current].name}\t${getLine(code)}`;
+    if (paused) {
+        orders = [...orders, order];
+        return carryOn("go");
+    }
+    if (debugging && running != 0) {
+        orders = [...orders, order];
+        tellOrders();
+        return none;
+    }
+    let err = startBuild(true);
+    runToOrder = order;            // after startBuild, which clears the orders
+    return err;
+}
+
+function pauseNow(): error {
     if (debugging && running != 0 && !paused) {
         orders = [...orders, "pause"];
         tellOrders();
     }
+}
+onClick(pauseButton, pauseNow);
+onClick(pauseItem, pauseNow);
+onClick(debugItem, startDebug);
+onClick(overItem, () => { return carryOn("over"); });
+onClick(inItem, () => { return carryOn("in"); });
+onClick(outItem, () => { return carryOn("out"); });
+onClick(stopHereItem, () => { return toggleStop(getLine(code)); });
+onClick(runToItem, runToLine);
+onClick(stopListItem, () => {
+    stopList = !stopList;
+    redraw(win);
+});
+onClick(stopsOnItem, () => {
+    toggleAllStops();
 });
 onClick(overButton, () => { return carryOn("over"); });
 onClick(inButton, () => { return carryOn("in"); });

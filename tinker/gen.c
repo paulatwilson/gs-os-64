@@ -653,13 +653,18 @@ static i64 debug_kind(struct tk_node *var)
 
 /* A type, as debug.c reads it to look inside a value: i f b s h F (int,
  * float, bool, string, handle, function), [X a list of X, {name:X,...} a
- * record, ? anything else. Deeper than 4 is ?. */
+ * record, BX an X kept in a box (int | none...), ? anything else. Deeper than 4 is ?. */
 static void debug_type(struct tk_type *t, char *out, usize room, usize *n, int depth)
 {
     enum tk_type_kind k = kind(t);
     char c = k == T_INT ? 'i' : k == T_FLOAT ? 'f' : k == T_BOOL ? 'b' : k == T_STRING || k == T_TEXT ? 's'
            : k == T_HANDLE ? 'h' : k == T_FUNCTION ? 'F' : 0;
     struct tk_type *r = t ? solid(t) : NULL;
+    if (k == T_BOXED && *n + 2 < room) {        /* int | none...: a box, or none */
+        out[(*n)++] = 'B';
+        debug_type(boxed_of(t), out, room, n, depth);
+        return;
+    }
     if (!c && depth < 4 && k == T_LIST && r->of && *n + 2 < room) {
         out[(*n)++] = '[';
         debug_type(r->of, out, room, n, depth + 1);
@@ -716,8 +721,25 @@ static usize debug_enter(struct gen *g, const struct tk_node *at)
  * it's kept (0 a global, 1 the frame, 2 a box in the frame), its place
  * and line, and its type (debug_type); its address filled in where
  * debug_table_address asked. */
-static void debug_table(struct gen *g, const char *name, usize len, struct tk_node **vars, usize count, usize fix)
+static void debug_table(struct gen *g, const char *name, usize len, struct tk_node **vars, usize count, usize fix,
+                        const struct tk_node *arrow)
 {
+    /* An arrow's variables from around it come after its own: kept in the
+     * arrow's boxes, the arrow itself at g->self in the frame. */
+    usize own = count;
+    struct tk_node **all = NULL;
+    if (arrow && arrow->capture_count) {
+        all = calloc(count + arrow->capture_count, sizeof(*all));
+        if (!all) {
+            g->out_of_memory = true;
+            return;
+        }
+        memcpy(all, vars, count * sizeof(*all));
+        for (usize i = 0; i < arrow->capture_count; i++)
+            all[count + i] = arrow->captures[i];
+        vars = all;
+        count += arrow->capture_count;
+    }
     /* The names first, so the table itself is in one piece. */
     i64 name_at = (i64)add_data(g, name, len, 1);
     add_data(g, "", 1, 1);
@@ -746,10 +768,16 @@ static void debug_table(struct gen *g, const char *name, usize len, struct tk_no
     for (usize i = 0; i < count; i++) {
         struct tk_node *v = vars[i];
         i64 entry[6] = { names[i], debug_kind(v), v->global ? 0 : v->boxed ? 2 : 1, v->slot, v->line, types[i] };
+        if (i >= own && !v->global) {           /* from around it: box i - own of the arrow */
+            entry[2] = 3;
+            entry[3] = g->self | (i64)(i - own) << 32;
+            entry[4] = 0;
+        }
         add_data(g, entry, sizeof(entry), 8);
     }
     free(names);
     free(types);
+    free(all);
     if (fix + 1 < g->fixup_count) {
         g->fixups[fix].addend = (i64)at;
         g->fixups[fix + 1].addend = (i64)at;
@@ -2208,7 +2236,7 @@ static void function(struct gen *g, struct tk_node *fn)
     end(g);
     if (tk_gen_debug) {
         bool named = fn->kind == N_FUNCTION && fn->text;
-        debug_table(g, named ? fn->text : "=>", named ? fn->len : 2, g->dvars, g->dvar_count, fix);
+        debug_table(g, named ? fn->text : "=>", named ? fn->len : 2, g->dvars, g->dvar_count, fix, fn);
     }
     g->top = top;
     g->fn = NULL;
@@ -2299,8 +2327,8 @@ struct tk_gen *tk_gen(const struct tk_check *c, struct linker *lk)
     a64_mov_imm(&g->a, A64_X0, 0);
     end(g);
     if (tk_gen_debug) {
-        debug_table(g, "", 0, g->dvars, g->dvar_count, main_fix);
-        debug_table(g, "", 0, g->dglobals, g->dglobal_count, globals_fix);
+        debug_table(g, "", 0, g->dvars, g->dvar_count, main_fix, NULL);
+        debug_table(g, "", 0, g->dglobals, g->dglobal_count, globals_fix, NULL);
     }
     stops(g);
     arrows(g);

@@ -149,7 +149,12 @@ The Workshop needs these before it can be written in Tinker:
        - Values beside the paused line, dimmed yellow after its end: each name on the line that has a value (`who = "Ada"   count = 5`), not words in strings or comments. Toolbox `tb_text_set_note`, Tinker `setLineNote`, for any editor.
        - A list of the stop points where the palette is: "● Stop points N" opens and closes it, and it shows under the call stack while paused. Click one to see its line, × to take it away, "all off" / "all on" at the top.
        - Inside lists and records: the compiler writes each variable's type in its table (`{name:s,lives:i,tags:[s}`), and values show as `{ name: "Ada", lives: 3, tags: ["a", "b"] }` and `[1, 2, 3, … 60 more]`, three deep at most. Long ones are cut to fit the Values pane; no opening them up yet.
-     - Not yet: a handler's variables from around it (an arrow's) aren't shown, unless they're the program's own. `int | none` values show as `...`.
+       - A handler's variables from around it (an arrow's, `total` in `make`) are shown with its own: the compiler adds them to the arrow's table, found through its boxes.
+       - `int | none` (and float, bool) values show their number or `none`.
+       - Click a value in VALUES or WATCHING: it's printed in full in the console (up to about 1000 characters).
+       - A Debug menu: Debug (D), Pause (P), Step over (J), Step in (I), Step out (U), Stop point on this line (B, the cursor's line), Run to this line, Show stop points, Stop points on (ticked). Its items grey out as the buttons do.
+       - Run to this line: the app stops there once, leaving no stop point (order `once FILE LINE`); it starts debugging if it isn't.
+       - Values changed since the last stop are yellow in VALUES.
 
 ## Still to ask Paul
 

@@ -83,6 +83,18 @@ def balanced_indices(groups, count, rng):
     return [group[int(rng.integers(0, len(group)))] for group in (groups[i] for i in picks)]
 
 
+def sample_training_rows(base, groups, extra, fraction, count, rng, extra_rng):
+    # Always draw the original batch first, so the same seed reproduces the
+    # earlier experiment wherever an extra example is not substituted.
+    indices = balanced_indices(groups, count, rng) if groups is not None else rng.integers(0, len(base), size=count)
+    rows = [base[i] for i in indices]
+    if extra:
+        for i in range(count):
+            if extra_rng.random() < fraction:
+                rows[i] = extra[int(extra_rng.integers(0, len(extra)))]
+    return rows
+
+
 def reply_loss(model, rows, context, batch_size, device):
     model.eval(); total = count = 0
     with torch.no_grad():
@@ -100,19 +112,21 @@ def main():
     p.add_argument('--start', action='store_true', help='run training; otherwise print the plan')
     p.add_argument('--measure', action='store_true', help='measure all held-out replies without training')
     p.add_argument('--balanced', action='store_true', help='sample mood/situation pairs evenly rather than individual examples')
+    p.add_argument('--situations', type=Path, help='use a verified expanded situation set inside work/brain')
+    p.add_argument('--extra-fraction', type=float, default=0.1, help='fraction of batch examples replaced with additions (default: 0.1)')
     p.add_argument('--steps', type=int, default=600)
     p.add_argument('--batch', type=int, default=8)
     p.add_argument('--learning-rate', type=float, default=0.00003)
     p.add_argument('--checkpoint-every', type=int, default=200)
     p.add_argument('--seed', type=int, default=64)
     args = p.parse_args()
-    if args.steps < 1 or args.batch < 1 or args.learning_rate <= 0 or args.checkpoint_every < 1:
+    if args.steps < 1 or args.batch < 1 or args.learning_rate <= 0 or args.checkpoint_every < 1 or not 0 < args.extra_fraction < 1:
         p.error('steps, batch, learning rate and checkpoint interval must be positive')
     if args.start and args.measure: p.error('use either --start or --measure')
     if not args.checkpoint.is_file(): p.error('checkpoint does not exist')
     # Only load checkpoints we created ourselves. PyTorch checkpoint files can run code.
     ck = torch.load(args.checkpoint, map_location='cpu', weights_only=False)
-    parent = ck['provenance']; inputs = parent['inputs']; folder = args.checkpoint.parent
+    parent = ck['provenance']; inputs = dict(parent['inputs']); folder = args.checkpoint.parent
     if parent.get('notice') not in ('Non-commercial corpus; do not use commercially', 'Base corpus'):
         raise SystemExit('Unknown source provenance')
     tokenizer_path = folder / 'tokenizer.model'
@@ -129,6 +143,33 @@ def main():
     tokenizer = spm.SentencePieceProcessor(model_file=str(tokenizer_path))
     context = ck['model_args']['max_seq_len']
     sets = {k: examples(v, tokenizer, context) for k, v in data_paths.items()}
+    original_training = sets['train']
+    extra_training = []
+    if args.situations:
+        expanded = args.situations.resolve()
+        if not expanded.is_relative_to(WORK.resolve()): p.error('situations must be inside work/brain')
+        manifest = json.loads((expanded/'tokenizer-provenance.json').read_text())
+        if manifest['tokenizer_sha256'] != parent['tokenizer_sha256']:
+            raise SystemExit('Expanded situations use a different tokenizer')
+        sources = manifest['sources']
+        extra = (WORK / sources['extra_path']).resolve()
+        if not extra.is_relative_to(WORK.resolve()) or sha(extra) != sources['extra_lines_sha256']:
+            raise SystemExit('Extra lines changed since the expanded data was prepared')
+        if sha(WORK/'lines-situations.txt') != sources['lines-situations.txt']:
+            raise SystemExit('Original lines changed since the expanded data was prepared')
+        candidate_paths = {key: expanded/f'{key}.bin' for key in ('train', 'val')}
+        if sha(candidate_paths['val']) != inputs['npc/situations/val.bin']:
+            raise SystemExit('Expanded data changed the held-out token file')
+        candidate = {key: examples(path, tokenizer, context) for key, path in candidate_paths.items()}
+        original_rows = {tuple(row[0]) for row in sets['train']}
+        expanded_rows = {tuple(row[0]) for row in candidate['train']}
+        if len(expanded_rows) != len(candidate['train']) or not original_rows < expanded_rows:
+            raise SystemExit('Expanded training data must be a duplicate-free strict superset of the original')
+        extra_training = [row for row in candidate['train'] if tuple(row[0]) not in original_rows]
+        print('Expanded set:', len(expanded_rows) - len(original_rows), 'new training examples; holdout unchanged')
+        sets = candidate
+        data_paths = candidate_paths
+        inputs['npc/situations/train.bin'] = sha(candidate_paths['train'])
     train_responses = {row[2] for row in sets['train']}
     val_responses = {row[2] for row in sets['val']}
     if train_responses & val_responses: raise SystemExit('A held-out response also appears in situation training')
@@ -138,6 +179,8 @@ def main():
     print('Examples:', len(sets['train']), 'training,', len(sets['val']), 'held out;', unseen_labels, 'held-out examples with unseen labels')
     print('Training scores replies only; full prompts are supplied. Books are not sampled during this experiment.')
     print('Sampling:', 'uniform mood/situation pairs' if args.balanced else 'uniform examples')
+    if extra_training:
+        print(f'About {args.extra_fraction:.0%} of examples are new; the remaining original draws use the previous seed and order.')
     print(f'Steps: {args.steps}; batch: {args.batch}; learning rate: {args.learning_rate}; validation and checkpoints every {args.checkpoint_every} steps')
     print('Source terms:', parent['notice'])
     if not args.start and not args.measure:
@@ -152,7 +195,8 @@ def main():
         print(f'Full held-out reply loss: {score:.4f} (lower is better). No training started.')
         return
     rng = np.random.default_rng(args.seed)
-    groups = situation_groups(sets['train']) if args.balanced else None
+    extra_rng = np.random.default_rng(args.seed + 1)
+    groups = situation_groups(original_training) if args.balanced else None
     device = 'mps' if torch.backends.mps.is_available() else 'cpu'
     model.to(device)
     optimiser = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.01)
@@ -162,7 +206,7 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     run = root / (time.strftime('%Y%m%d-%H%M%S') + '-focus-' + str(os.getpid()))
     run.mkdir(exist_ok=False)
-    provenance = {'args': vars(args) | {'checkpoint': str(args.checkpoint)}, 'device': device,
+    provenance = {'args': vars(args) | {'checkpoint': str(args.checkpoint), 'situations': str(args.situations) if args.situations else None}, 'device': device,
                   'parameters': sum(x.numel() for x in model.parameters()), 'tokenizer_sha256': parent['tokenizer_sha256'],
                   'inputs': inputs, 'notice': parent['notice'], 'parent_checkpoint_sha256': sha(args.checkpoint),
                   'objective': 'reply tokens and EOS only; complete labelled prompts'}
@@ -183,8 +227,9 @@ def main():
     check(0)
     for step in range(1, args.steps + 1):
         model.train()
-        indices = balanced_indices(groups, args.batch, rng) if groups is not None else rng.integers(0, len(sets['train']), size=args.batch)
-        x, y = batch([sets['train'][i] for i in indices], context, device)
+        rows = sample_training_rows(original_training, groups, extra_training, args.extra_fraction,
+                                    args.batch, rng, extra_rng)
+        x, y = batch(rows, context, device)
         optimiser.zero_grad(set_to_none=True); model(x, y); loss = model.last_loss
         loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); optimiser.step()
         if step % args.checkpoint_every == 0 or step == args.steps:
