@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Little Code Person: promo preview</title>
+<style>
+    body { margin: 0; background: #05070d; color: #eaf1ff; font: 14px -apple-system, system-ui, sans-serif; }
+    #film { display: block; width: 100vw; max-height: calc(100vh - 56px); object-fit: contain; background: #070b16; }
+    #bar { display: flex; gap: 10px; align-items: center; padding: 10px 14px; height: 36px; }
+    button, select { background: #141c33; color: #eaf1ff; border: 1px solid #2a3a66; border-radius: 6px;
+                     padding: 6px 12px; font: inherit; }
+    button:disabled { opacity: 0.4; }
+    #record { border-color: #ff5470; }
+    #scrub { flex: 1; }
+    #time { font-variant-numeric: tabular-nums; width: 3em; }
+    #status { color: #ffc857; }
+</style>
+</head>
+<body>
+<canvas id="film" width="1920" height="1080"></canvas>
+<div id="bar">
+    <button id="play">Play</button>
+    <button id="start">From the start</button>
+    <span id="time">0:00</span>
+    <input id="scrub" type="range" min="0" max="160" step="0.01" value="0">
+    <select id="which"><option value="promo">Promo</option><option value="intro">Game intro</option></select>
+    <select id="size"><option>1080p</option><option>4K</option></select>
+    <button id="record">Record video</button>
+    <span id="status"></span>
+</div>
+<script>/*TK*/</script>
+<script>/*FILM*/</script>
+<script>/*PAGE*/</script>
+<script>/*PLAYER*/</script>
+</body>
+</html>

@@ -702,7 +702,7 @@ function act2(f: Film, c: Canvas, b: float): error {
     let v1 = mark(f, "Verse 1", 0);
     let pre = mark(f, "Pre-chorus", 0);
     let ch = mark(f, "Chorus", 0);
-    let roomAt = sung(f, "There's a f.room made of numbers", 0);
+    let roomAt = sung(f, "There's a room made of numbers", 0);
     let friendAt = sung(f, "And a friend you don't know", 0);
     let t = b * f.secondsABeat;
     try drawRain(f, c, { opacity: 0.35, columns: columns, t: t, colourful: false });
@@ -837,7 +837,7 @@ function act3(f: Film, c: Canvas, b: float): error {
     let floorY = gridFloor - 10;
     let p = floating(f, t, faceSing, b);
     // Made of light: his hands sweep, leaving trails.
-    let trailsFrom = sung(f, "I am a little f.code person", 1);
+    let trailsFrom = sung(f, "I am a little code person", 1);
     let trails = along(b, trailsFrom, 1) * (1 - along(b, chB - 1, 1));
     if (trails > 0) {
         drawTrails(c, b, cx, floorY, size, trails);
@@ -897,8 +897,8 @@ function batAndBall(c: Canvas, b: float, opacity: float) {
 function act4(f: Film, c: Canvas, b: float): error {
     let v2 = mark(f, "Verse 2", 0);
     let t = b * f.secondsABeat;
-    let tidy = sung(f, "I can tidy up my f.room", 0);
-    let singAt = sung(f, "I can sing you a f.song", 0);
+    let tidy = sung(f, "I can tidy up my room", 0);
+    let singAt = sung(f, "I can sing you a song", 0);
     let volts = sung(f, "Feed me volts and play a game", 0);
     let along1 = sung(f, "And we'll all sing along", 0);
     try drawRain(f, c, { opacity: 0.35, columns: columns, t: t, colourful: false });

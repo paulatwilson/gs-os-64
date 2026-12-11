@@ -143,6 +143,15 @@ assets/licences/gsos64.txt
 - **The prompt it types** is the real command: `open "Little Code Person"` for the intro, `open "Little Code Person" promo` for the film, smaller if the line wouldn't fit.
 - **Later, a 4K video** (Paul, 11 Dec 2026): the film runs from a beat number (stills already do), so an export can step it 60 times a second and save each frame. Tinker can't save a frame yet: that goes in properly when we get there.
 
+### Watching and recording it on the Mac (11 Dec 2026)
+
+Paul: to watch the film and make changes before building it in Tinker, and to put it on YouTube without fuss. `tools/promo/preview.sh` makes `build/promo/preview.html` and opens it: the film with its song, a bar to move through it, the promo or the game's intro, 1080p or 4K, and Record, which plays it from the start and saves a video to Downloads. *Claude's, for Paul to check.*
+
+- **The same code, not a copy:** `tools/promo/tkjs.c` turns the project's Tinkle files into JavaScript with Tinker's own parser, and `tools/promo/tk.js` gives them what GS/OS's libraries give (Ink, Foundry, layers, the cursor) on a browser's canvas. Change `source/film/film`, run the script again, and the page shows it.
+- **The song as GS/OS plays it:** `tools/promo/song.c` plays the theme with Music Shop's own chip and VoxBox's singing (the same headers), started as Music Shop starts each sung line, into a WAV the page plays and keeps time by.
+- Found doing it: four sung lines in the film had been mangled by its move into the project ("a f.room made of numbers"), so those shots never started in GS/OS. Fixed.
+- *Not tested:* on the Mac (Safari and Chrome); recording at 4K in real time may drop frames on a slow Mac.
+
 ### Built (11 Dec 2026)
 
 Now `source/film/film` in the project (below). Test: `tools/tests/promo-test.sh`. Every choice below is *Claude's, for Paul to check*, unless it says Paul's.
