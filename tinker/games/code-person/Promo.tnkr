@@ -1,0 +1,1541 @@
+// Little Code Person: the promo film (working title), written in Tinker.
+// The storyboard (docs/designs/code-person/promo/Storyboard.html), drawn
+// live in GS/OS in time with the whole theme (Theme, beside this file):
+// six acts, from the "Home ]" prompt to the title. Try it in GS/OS:
+// tinker Promo, then open Promo. Drawn by the GPU when there is one, and
+// by Ink when not.
+//
+// It keeps time by the song itself (MusicShop's songBeat: where the song
+// is as it's heard), not by counting frames; each shot starts where the
+// song's sections and sung lines do (fullMarks, and the song's own
+// lines). With no sound it keeps time by the clock instead.
+//
+//     open Promo           the film, with the song
+//     open Promo 1:46      one still, 1 minute 46 seconds in, no sound
+//     open Promo intro     the game's short intro (about 57 seconds)
+//     open Promo intro 0:30   a still of it
+//
+// Escape ends it; in the intro, any key does.
+//
+// He's drawn by Him, the cast and Scout by Cast, his room by Room, all
+// beside this file, as the game and the title draw them. The code
+// falling behind it all is his own, read from his files on the disk
+// (Him, Game, Theme, Title) as it starts.
+import { Window, newWindowAt, onPaint, onGpuPaint, onFrame, onKeyDown, redraw, run, Layer, newLayer,
+         layerKept, drawLayer, redrawLayer, drawCursor, cursorTyped } from "Toolbox";
+import { Canvas, Path, rect, text, textWidth, blurred, newPath, clearPath, moveTo, lineTo, quadTo, close,
+         addRoundRect, addCircle, addEllipse, addText, fillPath, fillWithinAll, stroke, capRound, joinRound,
+         Gradient, fillGradient, spreadPad } from "Ink";
+import { Sprite, newSprite, drawSprite } from "Foundry";
+import { sin, cos, floor, pi, random, abs, sqrt } from "Maths";
+import { Him, Pose, newHim, newHimColoured, standing, idlePose, walkPose, walkSpeed, ridePose, sleepPose,
+         drawHim, facingFront, facingRight, facingLeft, facingBack, faceSmile, faceSing, faceHappy,
+         faceCurious, faceAsleep, faceGlitch } from "Him";
+import { Cast, Scout, ScoutPose, newCast, newScout, drawCharacter, drawScout, scoutStanding } from "Cast";
+import { Room, newRoom, drawRoom } from "Room";
+import { Song, Note, playMusic, songBeat } from "MusicShop";
+import { Mark, fullTheme, fullMarks, shortTheme, shortMarks } from "Theme";
+
+// ---- The screen ----
+
+// The storyboard's boards are 640 by 360; the window is 1.75 times that,
+// 16 by 9, and fits a 1280 by 720 point screen with the menu bar.
+const unit = 1.75;
+const width = 640 * unit;
+const height = 360 * unit;
+
+// The designs' colours.
+const night = 0xFF070B16;
+const shell = 0xFF0A1022;
+const cyan = 0xFF4DF3FF;
+const magenta = 0xFFFF4FD8;
+const amber = 0xFFFFC857;
+const green = 0xFF9BFF6A;
+const violet = 0xFFB58CFF;
+const red = 0xFFFF5470;
+const white = 0xFFEAF1FF;
+const promptGreen = 0xFF5FAF00;     // the storyboard's "Home"
+const codeFont = "Ada.64 Mono";
+const titleFont = "Ada.64";
+
+// A colour at an opacity, 0 to 1: its own alpha times opacity.
+function faded(colour: int, opacity: float): int {
+    let a = opacity < 0 ? 0.0 : (opacity > 1 ? 1.0 : opacity);
+    let rgb = colour % 16777216;
+    let own = floor(colour / 16777216) % 256;
+    return floor(a * own) * 16777216 + rgb;
+}
+
+// 0 to 1, eased in and out.
+function ease(k: float): float {
+    if (k <= 0) {
+        return 0;
+    }
+    if (k >= 1) {
+        return 1;
+    }
+    return k * k * (3 - 2 * k);
+}
+// How far through, 0 to 1, of something `long` beats from `from`.
+function along(b: float, from: float, long: float): float {
+    let k = (b - from) / long;
+    return k < 0 ? 0.0 : (k > 1 ? 1.0 : k);
+}
+function wrap(x: float, m: float): float {
+    return x - floor(x / m) * m;
+}
+function mix(a: float, b: float, k: float): float {
+    return a + (b - a) * k;
+}
+// The same number every time for the same inputs, 0 to below 1.
+function hash(a: float, b: float): float {
+    let s = sin(a * 12.9898 + b * 78.233) * 43758.5453;
+    return s - floor(s);
+}
+
+let win = newWindowAt("Little Code Person", floor(width), floor(height));
+
+// ---- The song, and where things happen in it ----
+
+// "open Promo intro" is the game's short intro: Act 1, the chorus, and
+// the title, to the short version of the song; any key ends it.
+let intro = args().includes("intro");
+let song = intro ? shortTheme() : fullTheme();
+let marks = intro ? shortMarks() : fullMarks();
+let secondsABeat = 60 / song.tempo;
+
+// Where the nth section with this name starts, in beats (n from 0).
+function mark(name: string, n: int): float {
+    let seen = 0;
+    for (let m of marks) {
+        if (m.name == name) {
+            if (seen == n) {
+                return m.beat;
+            }
+            seen++;
+        }
+    }
+    return song.beats;
+}
+// Where the section after the one with this name starts.
+function after(name: string): float {
+    for (let i = 0; i < marks.length; i++) {
+        if (marks[i].name == name) {
+            return i + 1 < marks.length ? marks[i + 1].beat : song.beats;
+        }
+    }
+    return song.beats;
+}
+// Where a sung line starts (its first note), the nth time it's sung.
+function sung(words: string, n: int): float {
+    let seen = 0;
+    for (let l of song.lines) {
+        if (l.words == words) {
+            if (seen == n) {
+                return l.notes[0].at;
+            }
+            seen++;
+        }
+    }
+    return song.beats;
+}
+// The beat of the ith note (a vowel sound) of a sung line.
+function sungNote(words: string, n: int, i: int): float {
+    let seen = 0;
+    for (let l of song.lines) {
+        if (l.words == words) {
+            if (seen == n) {
+                return l.notes[i < l.notes.length ? i : l.notes.length - 1].at;
+            }
+            seen++;
+        }
+    }
+    return song.beats;
+}
+
+// The drums' hits, by General MIDI's drum notes, in order.
+function hitsOf(pitches: int[]): float[] {
+    let found: float[] = [];
+    for (let n of song.parts[0].notes) {
+        if (pitches.includes(n.pitch)) {
+            found = [...found, n.at];
+        }
+    }
+    return found.toSorted((a, b) => {
+        return a < b ? -1 : (a > b ? 1 : 0);
+    });
+}
+let kicks = hitsOf([36]);
+let snares = hitsOf([38, 39]);
+let toms = hitsOf([41, 45, 48]);
+let bellNotes = song.parts[5].notes.map((n) => {
+    return n.at;
+});
+// Every note he sings, in order: when, and how long.
+let singing: Note[] = [];
+for (let l of song.lines) {
+    singing = [...singing, ...l.notes];
+}
+
+// The last of these at or before b: how many beats ago (a big number if
+// none yet). Lists are in order, so it halves its way there.
+function since(list: float[], b: float): float {
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+        let m = floor((lo + hi) / 2);
+        if (list[m] <= b) {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    return lo == 0 ? 1000.0 : b - list[lo - 1];
+}
+// The first of these after `from`, before `to`, or -1.
+function firstIn(list: float[], from: float, to: float): float {
+    for (let x of list) {
+        if (x >= from && x < to) {
+            return x;
+        }
+    }
+    return -1;
+}
+
+// How open his mouth is as he sings at beat b: open at each note's
+// start, closing a little through it, shut between.
+function mouthAt(b: float): float {
+    for (let n of singing) {
+        if (b >= n.at && b < n.at + n.length) {
+            let k = (b - n.at) / n.length;
+            return 1 - 0.45 * k;
+        }
+        if (n.at > b) {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+// ---- Keeping time ----
+
+// A still: "open Promo 1:46" shows that moment, without the song.
+let stillAt = -1.0;
+for (let a of args()) {
+    let parts = a.split(":");
+    if (parts.length == 2) {
+        let minutes, e1 = float(parts[0]);
+        let seconds, e2 = float(parts[1]);
+        if (e1 == none && e2 == none) {
+            stillAt = (minutes * 60 + seconds) / secondsABeat;
+        }
+    }
+}
+
+let clockStart = -1.0;              // the window's time, in seconds, as the film started
+let clockLead = 0.0;                // the song's beat less the clock's, last time the song said
+let frameTime = 0.0;
+let musicSaid = "";
+
+// Where the film is, in beats: the song's own clock while it plays, and
+// the window's clock (kept in step with it) before it starts, after it
+// ends, or with no sound.
+function beatNow(): float {
+    if (stillAt >= 0) {
+        return stillAt;
+    }
+    if (clockStart < 0) {
+        clockStart = frameTime;
+    }
+    let clock = (frameTime - clockStart) / secondsABeat;
+    let heard = songBeat();
+    if (heard >= 0) {
+        clockLead = heard - clock;
+        return heard;
+    }
+    return clock + clockLead;
+}
+
+// ---- Drawn once ----
+
+let him = try newHim(win, 1.4);
+let himBig = try newHim(win, 4.0);              // close-ups
+let himRed = try newHimColoured(win, 1.4, red); // glitched
+let cast = try newCast(win, 0.8);
+let scout = try newScout(win, 1.2);
+// The room's walls (1000 of the design's units) 560 board units across.
+let room = try newRoom(win, 560 * unit / 1000);
+
+// A bit, a 0 or a 1, glowing, in a colour.
+function bitSprite(words: string, colour: int): Sprite, error {
+    return newSprite(win, 28, 32, (c) => {
+        try blurred(c, 3, 3, (g) => {
+            let w = text(g, 7, 24, words, codeFont, 18, colour);
+            return none;
+        });
+        let w = text(c, 7, 24, words, codeFont, 18, faded(0xFFFFFFFF, 0.85));
+        return none;
+    });
+}
+let bitColours = [cyan, magenta, amber, green, violet];
+let bits: Sprite[] = [];
+for (let colour of bitColours) {
+    bits = [...bits, try bitSprite("0", colour), try bitSprite("1", colour)];
+}
+// A bit at random but the same each time for (a, b).
+function bitFor(a: float, b: float, colour: int): Sprite {
+    let i = colour < 0 ? floor(hash(a, b + 9) * bitColours.length) : colour;
+    return bits[i * 2 + (hash(a, b) < 0.5 ? 0 : 1)];
+}
+
+// Words in neon: a core of `core` in a glow of `colour`, drawn once.
+function neonWords(words: string, font: string, size: float, colour: int, core: int): Sprite, error {
+    let w = textWidth(words, font, size) + size;
+    return newSprite(win, w, size * 1.8, (c) => {
+        try blurred(c, size * 0.15, size * 0.15, (g) => {
+            let t = text(g, size / 2, size * 1.3, words, font, size, colour);
+            return none;
+        });
+        let t = text(c, size / 2, size * 1.3, words, font, size, core);
+        return none;
+    });
+}
+// Its size, as made.
+function neonWidth(words: string, font: string, size: float): float {
+    return textWidth(words, font, size) + size;
+}
+
+// A ring of light, for each kick.
+let ring = try newSprite(win, 200, 200, (c) => {
+    try blurred(c, 4, 4, (g) => {
+        let p = newPath();
+        addCircle(p, 100, 100, 88);
+        let o = newPath();
+        stroke(o, p, 4, capRound, joinRound, 4);
+        fillPath(g, o, cyan);
+        return none;
+    });
+    return none;
+});
+
+// ---- His code, falling behind it all ----
+
+// His lines of code, read from his files as it starts: each line
+// trimmed, without blank lines or comments.
+let code: string[] = [];
+for (let name of ["Him", "Game", "Theme", "Title"]) {
+    let words, err = readFile(name);
+    if (err == none) {
+        for (let line of words.split("\n")) {
+            let t = line.trim();
+            if (t != "" && !t.startsWith("//")) {
+                code = [...code, t];
+            }
+        }
+    }
+}
+if (code.length == 0) {
+    code = ["// his files aren't beside Promo"];
+}
+
+const columns = 5;
+let columnWide = width / columns;
+const codeSize = 10 * unit;
+let pitch = 26 * unit;              // a line every 26 board units, as the storyboard
+let codeChars = floor((columnWide - 14) / textWidth("M", codeFont, codeSize));
+// Each column a kept layer: its code drawn once and scrolled.
+let rainLayers: Layer[] = [];
+for (let i = 0; i < columns; i++) {
+    rainLayers = [...rainLayers, newLayer(win, layerKept, false)];
+}
+let rainColourful = false;          // the last chorus: every colour
+// The line of code in column col, row r (rows go on for ever).
+function codeAt(col: int, r: int): string {
+    let n = code.length;
+    let i = (col * 97 + r) % n;
+    if (i < 0) {
+        i += n;
+    }
+    return code[i].slice(0, codeChars);
+}
+function codeColour(col: int, r: int): int {
+    if (rainColourful) {
+        return bitColours[(col * 3 + r) % bitColours.length];
+    }
+    return col % 2 == 0 ? green : cyan;
+}
+
+// Where the rain is: how much of it shows (0 to 1), how many columns
+// (fading in one by one), and how bright.
+type Rain = {
+    opacity: float;
+    columns: float;
+    t: float;                       // seconds, for its movement
+};
+
+// The trails: in each column a trail of lines lit from its top down to
+// its bright lead, moving down; the code itself stays put, scrolling
+// slowly up, so the trails light it as they pass.
+function drawRain(c: Canvas, rain: Rain): error {
+    let wallTop = rain.t * 6;
+    let trail = height * 0.85;
+    for (let col = 0; col < columns; col++) {
+        let shown = ease(rain.columns - col);
+        if (shown <= 0) {
+            continue;
+        }
+        let o = rain.opacity * shown;
+        let x = col * columnWide;
+        let speed = 70 + hash(col, 3) * 60;
+        let lead = wrap(hash(col, 1) * 900 + rain.t * speed, height + trail) - pitch;
+        try drawLayer(c, rainLayers[col], x, 0, columnWide, height, 0, wallTop, o * 0.75, (lc, lx, ly, lw, lh) => {
+            let from = floor(ly / pitch) - 1;
+            let to = floor((ly + lh) / pitch) + 1;
+            for (let r = from; r <= to; r++) {
+                let w = text(lc, 7 - lx, r * pitch + codeSize - ly, codeAt(col, r), codeFont, codeSize,
+                             codeColour(col, r));
+            }
+            return none;
+        });
+        // Dark everywhere but the trail, which brightens down to its lead.
+        let top = lead - trail;
+        let shape = newPath();
+        addRoundRect(shape, x, 0, columnWide, height, 0);
+        let g: Gradient = {
+            radial: false, spread: spreadPad,
+            a: 0, b: height, c: -height, d: 0, e: x, f: 0,
+            fx: 0, fy: 0,
+            offsets: inOrder([0, top / height, (lead + pitch * 0.2) / height, (lead + pitch * 0.25) / height, 1]),
+            colours: [night, faded(night, 0.92), faded(night, 0), night, night],
+        };
+        fillGradient(c, shape, [], g, 1);
+        // The lead: its line, bright.
+        let row = floor((lead + wallTop) / pitch);
+        let ly = row * pitch - wallTop;
+        if (ly > -pitch && ly < height) {
+            let w = text(c, x + 7, ly + codeSize, codeAt(col, row), codeFont, codeSize, faded(0xFFE8FFF0, o));
+        }
+    }
+    return none;
+}
+
+// Gradient offsets as Ink takes them: each 0 to 1, none less than the
+// one before.
+function inOrder(offsets: float[]): float[] {
+    let out: float[] = [];
+    let last = 0.0;
+    for (let o of offsets) {
+        let k = o < last ? last : (o > 1 ? 1.0 : o);
+        out = [...out, k];
+        last = k;
+    }
+    return out;
+}
+
+// The storyboard's 40-unit grid, faint, over the dark.
+function drawGridLines(c: Canvas, opacity: float) {
+    let p = newPath();
+    for (let x = 0.0; x < 640; x += 40) {
+        moveTo(p, x * unit, 0);
+        lineTo(p, x * unit, height);
+    }
+    for (let y = 0.0; y < 360; y += 40) {
+        moveTo(p, 0, y * unit);
+        lineTo(p, width, y * unit);
+    }
+    let o = newPath();
+    stroke(o, p, 1, capRound, joinRound, 4);
+    fillPath(c, o, faded(0xFF121C3A, opacity));
+}
+
+// ---- Act 1: boot up ----
+
+let homeWord = try neonWords("Home", codeFont, 28 * unit, promptGreen, promptGreen);
+let homeWide = neonWidth("Home", codeFont, 28 * unit);
+const typed = "open Promo";
+
+// The prompt, "Home ] ", and what's typed after it, as GS/Term shows it.
+function drawPrompt(c: Canvas, b: float, opacity: float) {
+    let size = 28 * unit;
+    let fontW = textWidth("M", codeFont, size);
+    let all = textWidth("Home ] " + typed, codeFont, size) + fontW;
+    let x = (width - all) / 2;
+    let y = 192 * unit;
+    drawSprite(c, homeWord, x - size / 2, y - size * 1.3, homeWide, size * 1.8, opacity, 0, true);
+    let hw = textWidth("Home ", codeFont, size);
+    let w = text(c, x + hw, y, "] ", codeFont, size, faded(white, opacity));
+    // A letter each 0.4 of a beat from beat 1, then Return on beat 6.
+    let letters = floor((b - 1) / 0.4);
+    let n = letters < 0 ? 0 : (letters > typed.length ? typed.length : letters);
+    let words = typed.slice(0, n);
+    let px = x + hw + textWidth("] ", codeFont, size);
+    if (n > 0) {
+        w = text(c, px, y, words, codeFont, size, faded(white, opacity));
+    }
+    if (n > 0 && n < typed.length) {
+        cursorTyped();
+    }
+    let cw = drawCursor(c, px + textWidth(words, codeFont, size), y, codeFont, size, faded(white, opacity));
+}
+
+// A soft ring of light on each kick.
+function drawKickRing(c: Canvas, b: float, opacity: float) {
+    let ago = since(kicks, b);
+    if (ago < 1.5) {
+        let k = ago / 1.5;
+        let r = (150 + 230 * k) * unit;
+        drawSprite(c, ring, width / 2 - r * 200 / 176, height / 2 - r * 200 / 176, r * 400 / 176, r * 400 / 176,
+                   (1 - k) * 0.35 * opacity, 0, true);
+    }
+}
+
+// His lines that name the parts he's built from, flying out of the rain
+// to make them: real lines of his, found in his code.
+function lineNaming(part: string): string {
+    for (let line of code) {
+        if (line.startsWith(part)) {
+            return line;
+        }
+    }
+    return part;
+}
+let partLines = [lineNaming("foot:"), lineNaming("bodyFront:"), lineNaming("hand:"), lineNaming("headFront:")];
+// Where each part is, in his frame, for the line to fly to.
+const partX: float[] = [100, 100, 52, 100];
+const partY: float[] = [218, 124, 162, 70];
+
+function act1(c: Canvas, b: float): error {
+    let build = mark("Intro, building", 0);
+    let end = after("Intro, building");
+    let t = b * secondsABeat;
+    // The prompt, typed, Return, gone.
+    let promptOut = 1 - along(b, 6, 2);
+    if (promptOut > 0) {
+        drawPrompt(c, b, promptOut);
+    }
+    drawKickRing(c, b, 1);
+    // The rain, a column at a time as the arpeggio grows.
+    let rain: Rain = { opacity: 0.55 * along(b, 8, 1), columns: (b - 8) / (build - 8) * columns + 0.5, t: t };
+    if (b >= 8) {
+        try drawRain(c, rain);
+        drawGridLines(c, 0.4 * along(b, 8, 4));
+    }
+    if (b < build) {
+        return none;
+    }
+    // Built a part a bar, a line of his code flying to each.
+    let bar = 4.0;
+    let closeAt = end - bar;            // the last bar: close on his face
+    let size = 1.6;
+    let ox = width / 2 - 100 * size;
+    let oy = 70 * unit;
+    let p = idlePose(t);
+    let built = (b - build) / bar;
+    let first = firstIn(toms, closeAt, end);
+    let woke = first >= 0 ? first : end - 1;
+    let pose: Pose = { ...p, built: built, face: b >= woke ? faceSmile : faceAsleep,
+                       tip: ease((b - woke - 0.5) * 4), core: p.core * along(b, build + bar, bar) };
+    // The close-up: towards his face over the last bar.
+    let z = ease(along(b, closeAt, bar * 0.6));
+    if (z > 0) {
+        let big = mix(size, 3.6, z);
+        let fx = mix(ox + 100 * size, width / 2, z);
+        let fy = mix(oy + 70 * size, height * 0.42, z);
+        drawHim(c, himBig, { ...pose, built: 4 }, fx - 100 * big, fy - 70 * big, big, 1);
+        return none;
+    }
+    drawHim(c, him, standing(), ox, oy, size, 0.08);       // where he'll be, faint
+    drawHim(c, him, pose, ox, oy, size, 1);
+    for (let i = 0; i < 4; i++) {
+        let k = along(b, build + i * bar, 1.5);
+        if (k > 0 && k < 1) {
+            let line = partLines[i];
+            let sx = (i * 2 + 1) * columnWide / 2 - 60;
+            let sy = (hash(i, 5) * 0.5 + 0.2) * height;
+            let tx = ox + partX[i] * size;
+            let ty = oy + partY[i] * size;
+            let e = ease(k);
+            let x = mix(sx, tx, e);
+            let y = mix(sy, ty, e);
+            // A dotted trail behind it.
+            let dots = newPath();
+            for (let d = 0; d < 12; d++) {
+                let dk = e * d / 12;
+                addCircle(dots, mix(sx, tx, dk), mix(sy, ty, dk), 1.6);
+            }
+            fillPath(c, dots, faded(white, 0.6 * (1 - k)));
+            let w = text(c, x, y, line.slice(0, 18), codeFont, 9 * unit, faded(white, 1 - k * k));
+        }
+    }
+    return none;
+}
+
+// ---- Shared by the acts ----
+
+// Him at his middle cx, his frame's floor (216: his idle's feet) at
+// floorY, size points a unit.
+function drawAt(c: Canvas, who: Him, pose: Pose, cx: float, floorY: float, size: float, opacity: float) {
+    drawHim(c, who, pose, cx - 100 * size, floorY - 216 * size, size, opacity);
+}
+
+// Him floating, as the title has him, his face and the rest as asked.
+function floating(t: float, face: int, b: float): Pose {
+    let p = idlePose(t);
+    return { ...p, face: face, mouth: mouthAt(b), headTurn: sin(t * 0.9) * 3, look: sin(t * 0.6) * 3 };
+}
+
+// The room, filling the window as the storyboard's boards show it: its
+// walls 70 points in from the left and top. Him in it, at the size the
+// game draws him beside it (1.25 of the design's).
+let roomSize = 1.0;
+let roomK = room.k;
+let roomX = 70 - 252 * roomK;
+let roomY = 70 - 110 * roomK;
+let inRoom = 1.25 * roomK;
+function roomPx(x: float): float {
+    return roomX + x * roomK;
+}
+function roomPy(y: float): float {
+    return roomY + y * roomK;
+}
+let roomFloor = roomPy(590);                         // his feet's bottoms here (220 in his frame)
+
+// A frame of the room: everything, or part of it shown (to x), zoomed
+// round (fx, fy) by zoom.
+let roomLayer = newLayer(win, layerKept, false);
+let scanLine = try newSprite(win, 40, height, (c) => {
+    try blurred(c, 8, 0, (g) => {
+        rect(g, 16, 0, 8, height, cyan);
+        return none;
+    });
+    rect(c, 18, 0, 4, height, faded(0xFFFFFFFF, 0.9));
+    return none;
+});
+
+// The neon grid racing towards us, as the title's, with its sky.
+let horizon = height * 0.62;
+let gridPaths: Path[] = [newPath(), newPath()];
+let horizonGlow = try newSprite(win, width, 60, (c) => {
+    try blurred(c, 6, 8, (g) => {
+        rect(g, 0, 28, width, 4, magenta);
+        return none;
+    });
+    rect(c, 0, 29, width, 2, 0xFFFFB0F0);
+    return none;
+});
+let skyShape = newPath();
+addRoundRect(skyShape, 0, 0, width, horizon, 0);
+let sky: Gradient = {
+    radial: false, spread: spreadPad,
+    a: 0, b: horizon, c: -horizon, d: 0, e: 0, f: 0,
+    fx: 0, fy: 0, offsets: [0, 0.75, 1], colours: [0x00070B16, 0x400D1429, 0xC01A1438],
+};
+let mistShape = newPath();
+addRoundRect(mistShape, 0, horizon, width, 70, 0);
+let mist: Gradient = {
+    radial: false, spread: spreadPad,
+    a: 0, b: 70, c: -70, d: 0, e: 0, f: horizon,
+    fx: 0, fy: 0, offsets: [0, 0.35, 1], colours: [0xC0070B16, 0x60070B16, 0x00070B16],
+};
+function drawNeonGrid(c: Canvas, t: float, fade: float) {
+    fillGradient(c, skyShape, [], sky, fade);
+    drawSprite(c, horizonGlow, 0, horizon - 30, width, 60, (0.6 + 0.25 * sin(t * 1.3)) * fade, 0, true);
+    let lines = gridPaths[0];
+    let wide = gridPaths[1];
+    clearPath(lines);
+    let depth = height - horizon;
+    let move = wrap(t / 0.45, 1);
+    for (let i = 0; i < 16; i++) {
+        let z = 16 - i - move + 0.6;
+        let y = horizon + depth * 1.4 / z;
+        if (y < height) {
+            moveTo(lines, 0, y);
+            lineTo(lines, width, y);
+        }
+    }
+    let cx = width / 2 + sin(t * 0.25) * 30;
+    for (let i = -14; i <= 14; i++) {
+        moveTo(lines, cx + i * 6, horizon);
+        lineTo(lines, cx + i * 170, height + 40);
+    }
+    clearPath(wide);
+    stroke(wide, lines, 6, capRound, joinRound, 4);
+    fillPath(c, wide, faded(magenta, 0.10 * fade));
+    clearPath(wide);
+    stroke(wide, lines, 1.6, capRound, joinRound, 4);
+    fillPath(c, wide, faded(magenta, 0.6 * fade));
+    fillGradient(c, mistShape, [], mist, fade);
+}
+// Where someone stands on the grid: their feet this far below the horizon.
+let gridFloor = horizon + 70;
+
+// Scout, dancing to the beat: hops, his arms up and down by turns.
+function scoutDancing(b: float, wonder: float): ScoutPose {
+    let beat = wrap(b, 1);
+    let up = sin(b * pi);
+    return { ...scoutStanding(), turn: up * 8, armLeft: 60 + up * 50, armRight: -60 + up * 50,
+             legLeft: -up * 10, legRight: -up * 10, wonder: wonder, eyes: beat < 0.9 ? 1.0 : 0.2 };
+}
+// His middle's height as he hops on each beat.
+function hop(b: float, high: float): float {
+    return -abs(sin(b * pi)) * high;
+}
+
+// The cast as the last chorus and the verse have them: swaying, each a
+// little out of step.
+function drawFriends(c: Canvas, b: float, shown: float, hopping: bool) {
+    let who = [cast.trader, cast.archivist, cast.courier, cast.kernel];
+    let xs: float[] = [0.09, 0.25, 0.76, 0.92];
+    for (let i = 0; i < 4; i++) {
+        let k = ease(shown * 4 - i * 0.6);
+        if (k <= 0) {
+            continue;
+        }
+        let side = xs[i] < 0.5 ? -1.0 : 1.0;
+        let x = xs[i] * width + side * (1 - k) * 260;
+        let sway = sin((b + i * 0.25) * pi) * 6;
+        let up = hopping ? hop(b + i * 0.5, 14) : 0.0;
+        drawCharacter(c, who[i], x, gridFloor + 26 + up, 1.05, sway, k);
+    }
+}
+
+// Bits bursting out from (x, y), started at beat `from`: n of them, in
+// one colour (bitColours' number, or every colour, -1), going `far`
+// points.
+type Burst = {
+    from: float;
+    x: float;
+    y: float;
+    n: int;
+    far: float;
+    colour: int;
+    seed: float;
+};
+function burst(c: Canvas, b: float, bu: Burst) {
+    let from = bu.from;
+    let x = bu.x;
+    let y = bu.y;
+    let n = bu.n;
+    let far = bu.far;
+    let colour = bu.colour;
+    let seed = bu.seed;
+    let k = (b - from) / 2.5;
+    if (k <= 0 || k >= 1) {
+        return;
+    }
+    let e = 1 - (1 - k) * (1 - k);
+    for (let i = 0; i < n; i++) {
+        let a = (i + hash(i, seed) * 0.6) * 2 * pi / n;
+        let r = far * e * (0.6 + 0.4 * hash(seed, i));
+        let size = 1.4 - 0.6 * k;
+        let bx = x + cos(a) * r;
+        let by = y + sin(a) * r + 120 * k * k;
+        drawSprite(c, bitFor(i, seed, colour), bx - 14 * size, by - 16 * size, 28 * size, 32 * size, 1 - k * k, 0,
+                   true);
+    }
+}
+
+// ---- Act 2: a room made of numbers ----
+
+// The circuit's lines: in board units from the chip's middle, each
+// going out, turning, and on to the edge.
+type Trace = {
+    x: float;
+    y: float;
+    dx: float;
+    dy: float;
+    turnAt: float;
+};
+let traces: Trace[] = [];
+for (let i = 0; i < 16; i++) {
+    let side = i % 4;
+    let along = (hash(i, 2) - 0.5) * 1.6;
+    let x = side == 0 ? -1.0 : (side == 1 ? 1.0 : along);
+    let y = side == 2 ? -1.0 : (side == 3 ? 1.0 : along * 0.75);
+    traces = [...traces, { x: x, y: y, dx: side == 0 ? -1.0 : (side == 1 ? 1.0 : 0.0),
+                           dy: side == 2 ? -1.0 : (side == 3 ? 1.0 : 0.0), turnAt: 0.3 + hash(i, 7) * 0.8 }];
+}
+
+function chipDive(c: Canvas, b: float, from: float, to: float): error {
+    let t = b * secondsABeat;
+    let z = ease(along(b, from, to - from));
+    // The chip: small, far, growing as we dive.
+    let w = mix(120, 760, z * z) * unit / 1.75;
+    let h = w * 0.62;
+    let cx = width / 2;
+    let cy = height / 2;
+    let lines = newPath();
+    for (let tr of traces) {
+        let sx = cx + tr.x * w / 2;
+        let sy = cy + tr.y * h / 2;
+        let out = tr.turnAt * w;
+        let mx = sx + tr.dx * out;
+        let my = sy + tr.dy * out;
+        moveTo(lines, sx, sy);
+        lineTo(lines, mx, my);
+        // ...then turns along, out of the window.
+        if (tr.dx != 0) {
+            lineTo(lines, mx, tr.y > 0 ? height + 40 : -40.0);
+        } else {
+            lineTo(lines, tr.x > 0 ? width + 40 : -40.0, my);
+        }
+    }
+    let o = newPath();
+    stroke(o, lines, 3, capRound, joinRound, 4);
+    fillPath(c, o, faded(cyan, 0.55));
+    // Its body, glowing at the edge.
+    let chip = newPath();
+    addRoundRect(chip, cx - w / 2, cy - h / 2, w, h, 12 * w / 140);
+    fillPath(c, chip, 0xFF0C1530);
+    let edge = newPath();
+    stroke(edge, chip, 4, capRound, joinRound, 4);
+    try blurred(c, 6, 6, (g) => {
+        fillPath(g, edge, cyan);
+        return none;
+    });
+    fillPath(c, edge, cyan);
+    // Him inside it, tiny, floating.
+    let size = h / 300;
+    let p = floating(t, faceHappy, b);
+    drawAt(c, him, p, cx, cy + h * 0.38, size, ease(along(b, from + 1, 2)));
+    // Scout peeks in at the corner.
+    let peek = ease(along(b, from + 4, 2)) * (1 - ease(along(b, to - 1.5, 1.5)));
+    if (peek > 0) {
+        let sp = { ...scoutStanding(), turn: -14 + sin(t * 2) * 4, armRight: -40 + sin(t * 5) * 20, wonder: 1.0 };
+        drawScout(c, scout, sp, 1020, height + 60 - peek * 210, 1.0, 1);
+    }
+    return none;
+}
+
+// The room, a sweep drawing it from the left; then all of it, lit as
+// the pre-chorus says, zoomed round (fx, fy).
+function roomShot(c: Canvas, revealed: float, bars: float, lamp: float, zoom: float, fx: float, fy: float,
+                  opacity: float): error {
+    if (revealed < width) {
+        let rx = roomX;
+        let ry = roomY;
+        try drawLayer(c, roomLayer, 0, 0, revealed, height, 0, 0, opacity, (lc, lx, ly, lw, lh) => {
+            drawRoom(lc, room, rx - lx, ry - ly, roomSize, bars, lamp, 1);
+            return none;
+        });
+        drawSprite(c, scanLine, revealed - 20, 0, 40, height, opacity, 0, true);
+        return none;
+    }
+    drawRoom(c, room, fx + (roomX - fx) * zoom, fy + (roomY - fy) * zoom, roomSize * zoom, bars, lamp, opacity);
+    return none;
+}
+
+function act2(c: Canvas, b: float): error {
+    let v1 = mark("Verse 1", 0);
+    let pre = mark("Pre-chorus", 0);
+    let ch = mark("Chorus", 0);
+    let roomAt = sung("There's a room made of numbers", 0);
+    let friendAt = sung("And a friend you don't know", 0);
+    let t = b * secondsABeat;
+    try drawRain(c, { opacity: 0.35, columns: columns, t: t });
+    drawGridLines(c, 0.4);
+    if (b < roomAt) {
+        try chipDive(c, b, v1, roomAt);
+        return none;
+    }
+    // Drawn in by a sweep over 6 beats, bed, lamp, desk, power cell.
+    let revealed = along(b, roomAt, 6) * (width + 40);
+    let bars = b < pre ? 0.0 : (b - pre > 5 ? 5.0 : b - pre);
+    let lampAt = sungNote("Switch me on, wake me up", 0, 3);
+    let lamp = b < lampAt ? 0.0 : (b - lampAt < 0.25 && wrap((b - lampAt) * 16, 2) < 1 ? 0.3 : 1.0);
+    // He walks in, side on, to the middle, then turns to us.
+    let size = inRoom;
+    let goal = roomPx(700);
+    let walked = (b - roomAt) * secondsABeat;
+    let x = roomPx(200) + walked * walkSpeed * size;
+    let pose = walkPose(walked, facingRight);
+    if (x >= goal) {
+        x = goal;
+        let p = idlePose(t);
+        let face = b >= friendAt && b < friendAt + 4 ? faceCurious : (b >= pre + 8 ? faceHappy : faceSmile);
+        // A small wave: his hand (B) up and back.
+        let waving = (b >= friendAt + 1 && b < friendAt + 5) || (b >= pre + 8 && b < pre + 12);
+        let wave = waving ? 34 + sin(t * 9) * 10 : 0.0;
+        pose = { ...p, face: face, handBX: p.handBX + (waving ? 10.0 : 0.0), handBY: p.handBY - wave,
+                 headTurn: face == faceCurious ? -9.0 : sin(t * 0.9) * 2 };
+    }
+    // The snare roll: rush in to his face.
+    let zoom = 1 + 4 * pow2(ease(along(b, ch - 4, 4)));
+    let fx = x;
+    let fy = roomFloor - 150 * size;
+    let tox = mix(fx, width / 2, ease(along(b, ch - 4, 4)));
+    let toy = mix(fy, height * 0.45, ease(along(b, ch - 4, 4)));
+    if (revealed < width) {
+        try roomShot(c, revealed, bars, lamp, 1, fx, fy, 1);
+    } else {
+        drawRoom(c, room, tox + (roomX - fx) * zoom, toy + (roomY - fy) * zoom, roomSize * zoom, bars, lamp, 1);
+    }
+    let who = zoom > 1.5 ? himBig : him;
+    let hx = tox + (x - fx) * zoom;
+    let hy = toy + (roomFloor - 4 * size - fy) * zoom;
+    drawAt(c, who, pose, hx, hy, size * zoom, ease(along(b, roomAt, 1)));
+    return none;
+}
+function pow2(x: float): float {
+    return x * x;
+}
+
+// ---- Act 3: I am a little code person ----
+
+// A key, to press: the storyboard's, 240 by 200.
+function keyShape(g: Canvas, glowOnly: bool) {
+    let outer = newPath();
+    addRoundRect(outer, 10 * unit, 10 * unit, 240 * unit, 200 * unit, 34 * unit);
+    if (!glowOnly) {
+        fillPath(g, outer, 0xFF0A1022);
+    }
+    let o = newPath();
+    stroke(o, outer, 6 * unit, capRound, joinRound, 4);
+    fillPath(g, o, cyan);
+    let inner = newPath();
+    addRoundRect(inner, 40 * unit, 38 * unit, 180 * unit, 144 * unit, 22 * unit);
+    let io = newPath();
+    stroke(io, inner, 2 * unit, capRound, joinRound, 4);
+    fillPath(g, io, faded(cyan, 0.5));
+}
+let key = try newSprite(win, 260 * unit, 220 * unit, (c) => {
+    try blurred(c, 6 * unit, 6 * unit, (g) => {
+        keyShape(g, true);
+        return none;
+    });
+    keyShape(c, false);
+    let w1 = textWidth("PRESS", titleFont, 34 * unit);
+    let t1 = text(c, 130 * unit - w1 / 2, 108 * unit, "PRESS", titleFont, 34 * unit, cyan);
+    let w2 = textWidth("A KEY", titleFont, 26 * unit);
+    let t2 = text(c, 130 * unit - w2 / 2, 152 * unit, "A KEY", titleFont, 26 * unit, magenta);
+    return none;
+});
+let sparkle = try newSprite(win, 40, 40, (c) => {
+    try blurred(c, 3, 3, (g) => {
+        let p = newPath();
+        moveTo(p, 20, 4);
+        quadTo(p, 20, 20, 36, 20);
+        quadTo(p, 20, 20, 20, 36);
+        quadTo(p, 20, 20, 4, 20);
+        quadTo(p, 20, 20, 20, 4);
+        fillPath(g, p, 0xFFFFF4C0);
+        return none;
+    });
+    return none;
+});
+
+// His hands' sweep with the bass, cyan and magenta trails behind.
+function handSweep(b: float, right: bool): float {
+    return sin(b * pi / 2 + (right ? pi : 0.0));
+}
+function drawTrails(c: Canvas, b: float, cx: float, floorY: float, size: float, strength: float) {
+    for (let side = 0; side < 2; side++) {
+        let right = side == 1;
+        let p = newPath();
+        for (let i = 0; i < 24; i++) {
+            let at = b - i * 0.05;
+            let s = handSweep(at, right);
+            let hx = right ? 148 + 30 * s : 52 + 30 * s;
+            let hy = 140 - 40 * s * (right ? -1.0 : 1.0);
+            let x = cx - 100 * size + hx * size;
+            let y = floorY - 216 * size + hy * size;
+            if (i == 0) {
+                moveTo(p, x, y);
+            } else {
+                lineTo(p, x, y);
+            }
+        }
+        let o = newPath();
+        stroke(o, p, 9 * size, capRound, joinRound, 4);
+        fillPath(c, o, faded(right ? magenta : cyan, 0.8 * strength));
+    }
+}
+
+function act3(c: Canvas, b: float): error {
+    let ch = mark("Chorus", 0);
+    let chB = mark("Chorus, second half", 0);
+    let t = b * secondsABeat;
+    let rainLit = 0.7 * ease(along(b, ch, 1));
+    try drawRain(c, { opacity: rainLit, columns: columns, t: t });
+    let keyAt = sungNote("Press a key, and play with me", 0, 2);
+    let alive = sung("I'm alive!", 0);
+    let hello = sung("Hello", 0);
+    // The key: it drops in and slams down on "key", bells sparkling.
+    if (b >= chB - 0.5 && b < alive) {
+        let fall = ease(along(b, chB - 0.5, keyAt - chB + 0.5));
+        let land = b - keyAt;
+        let squash = land >= 0 && land < 0.5 ? 1 - 0.12 * sin(land * 2 * pi) : 1.0;
+        let kw = 260 * unit;
+        let kh = 220 * unit * squash;
+        let ky = mix(-kh, height / 2 - kh / 2 + 20, fall) + (220 * unit - kh);
+        drawSprite(c, key, width / 2 - kw / 2, ky, kw, kh, 1, 0, true);
+        if (land >= 0) {
+            // A line of light where it hit.
+            let k = along(b, keyAt, 1.5);
+            rect(c, width / 2 - 150 * unit, height / 2 + 120 * unit, 300 * unit, 3, faded(cyan, 1 - k));
+        }
+        for (let n of bellNotes) {
+            let ago = b - n;
+            if (ago >= 0 && ago < 1 && n >= chB) {
+                let sx = width / 2 + (hash(n, 1) - 0.5) * 760;
+                let sy = height / 2 + (hash(n, 2) - 0.5) * 420;
+                let sz = 30 + 30 * (1 - ago);
+                drawSprite(c, sparkle, sx - sz / 2, sy - sz / 2, sz, sz, 1 - ago, ago * 90, true);
+            }
+        }
+        return none;
+    }
+    drawNeonGrid(c, t, 1);
+    let size = 1.5;
+    let cx = width / 2;
+    let floorY = gridFloor - 10;
+    let p = floating(t, faceSing, b);
+    // Made of light: his hands sweep, leaving trails.
+    let trailsFrom = sung("I am a little code person", 1);
+    let trails = along(b, trailsFrom, 1) * (1 - along(b, chB - 1, 1));
+    if (trails > 0) {
+        drawTrails(c, b, cx, floorY, size, trails);
+        let sa = handSweep(b, false);
+        let sb = handSweep(b, true);
+        p = { ...p, handAX: mix(p.handAX, 52 + 30 * sa, trails), handAY: mix(p.handAY, 140 - 40 * sa, trails),
+              handBX: mix(p.handBX, 148 + 30 * sb, trails), handBY: mix(p.handBY, 140 + 40 * sb, trails) };
+    }
+    // I'm alive: he leaps, bits burst out; on Hello he lands and waves.
+    let up = 0.0;
+    if (b >= alive) {
+        let rise = ease(along(b, alive, 1.2));
+        let down = ease(along(b, hello, 1));
+        up = -160 * rise * (1 - down) + sin((b - alive) * pi / 2) * 10 * rise * (1 - down);
+        if (b >= hello) {
+            let wave = 34 + sin(t * 9) * 10;
+            p = { ...p, face: faceHappy, handBX: p.handBX + 10, handBY: p.handBY - wave };
+        }
+        burst(c, b, { from: alive, x: cx, y: floorY - 140 * size + up, n: 16, far: 300, colour: -1, seed: 1 });
+        // Scout bounces in at the side, dancing.
+        let inK = ease(along(b, alive, 1.5));
+        drawScout(c, scout, scoutDancing(b, 0), mix(-120, 170, inK), gridFloor - 40 + hop(b, 18), 1.1, 1);
+    }
+    drawAt(c, him, { ...p, lift: -up / size }, cx, floorY + up, size, 1);
+    return none;
+}
+
+// ---- Act 4: I can sing you a song ----
+
+function noteShape(g: Canvas, colour: int) {
+    let p = newPath();
+    addEllipse(p, 16, 42, 9, 7);
+    fillPath(g, p, colour);
+    rect(g, 22, 10, 3, 32, colour);
+    let f = newPath();
+    moveTo(f, 25, 10);
+    quadTo(f, 34, 14, 36, 24);
+    let o = newPath();
+    stroke(o, f, 3, capRound, joinRound, 4);
+    fillPath(g, o, colour);
+}
+let notes: Sprite[] = [];
+for (let colour of [cyan, magenta, green]) {
+    notes = [...notes, try newSprite(win, 44, 56, (c) => {
+        try blurred(c, 4, 4, (g) => {
+            noteShape(g, colour);
+            return none;
+        });
+        noteShape(c, 0xFFFFFFFF);
+        return none;
+    })];
+}
+
+
+// The tiny bat-and-ball game on the wall: two bats and a ball.
+function batAndBall(c: Canvas, b: float, opacity: float) {
+    let left = roomPx(330);
+    let right = roomPx(640);
+    let top = roomPy(200);
+    let bottom = roomPy(420);
+    let k = wrap(b / 2, 2);
+    let along1 = k < 1 ? k : 2 - k;
+    let bx = mix(left + 14, right - 14, along1);
+    let by = mix(top, bottom, 0.5 + 0.45 * sin(b * 2.1));
+    rect(c, left, by - 30 + sin(b * 1.3) * 8, 8, 60, faded(cyan, opacity));
+    rect(c, right - 8, by - 30 - sin(b * 1.7) * 8, 8, 60, faded(magenta, opacity));
+    let ball = newPath();
+    addCircle(ball, bx, by, 7);
+    fillPath(c, ball, faded(green, opacity));
+}
+
+function act4(c: Canvas, b: float): error {
+    let v2 = mark("Verse 2", 0);
+    let t = b * secondsABeat;
+    let tidy = sung("I can tidy up my room", 0);
+    let singAt = sung("I can sing you a song", 0);
+    let volts = sung("Feed me volts and play a game", 0);
+    let along1 = sung("And we'll all sing along", 0);
+    try drawRain(c, { opacity: 0.35, columns: columns, t: t });
+    if (b >= along1) {
+        // Everyone on the grid, swaying, him singing in the middle.
+        drawNeonGrid(c, t, 1);
+        drawFriends(c, b - along1, along(b, along1, 2), false);
+        drawAt(c, him, floating(t, faceSing, b), width / 2, gridFloor - 10, 1.4, 1);
+        return none;
+    }
+    drawGridLines(c, 0.4);
+    drawRoom(c, room, roomX, roomY, roomSize, 4, 1, 1);
+    let size = inRoom;
+    let floorY = roomFloor - 4 * size;
+    if (b < singAt) {
+        // He shoos a Bug out: it scuttles off, dropping glitch pixels.
+        let k = along(b, tidy, singAt - tidy);
+        let bugX = mix(roomPx(520), -120, ease(k));
+        let bugY = roomPy(560) + sin(t * 30) * 2;
+        for (let i = 1; i < 9; i++) {
+            let px = bugX + i * 34;
+            let age = i * 0.12;
+            let sz = 10 * (1 - age * 0.9) * (0.6 + hash(i, floor(t * 6)) * 0.6);
+            if (sz > 0 && px < roomPx(560)) {
+                rect(c, px, bugY + (hash(i, 3) - 0.5) * 30, sz, sz, faded(red, 1 - age));
+            }
+        }
+        drawCharacter(c, cast.bug, bugX, bugY + 30, 0.45, sin(t * 25) * 8, 1);
+        let p = idlePose(t);
+        let wave = 30 + sin(t * 10) * 16;
+        drawAt(c, him, { ...p, face: faceHappy, handAX: p.handAX - 12, handAY: p.handAY - wave },
+               roomPx(700), floorY, size, 1);
+        return none;
+    }
+    if (b < volts) {
+        // Side on at his terminal, typing and singing, notes floating up.
+        let p = walkPose(0, facingRight);
+        let tap = sin(t * 18) * 4;
+        drawAt(c, him, { ...p, handBX: p.handBX + 14, handBY: p.handBY - 14 + tap, handAY: p.handAY - 10 - tap },
+               roomPx(840), floorY, size, 1);
+        for (let i = 0; i < 6; i++) {
+            let k = wrap((b - singAt) / 3 - i / 6.0, 1);
+            let nx = roomPx(965) + sin(k * 5 + i) * 40 + (i - 2.5) * 16;
+            let ny = roomPy(380) - k * 260;
+            drawSprite(c, notes[i % 3], nx - 22, ny - 28, 44, 56, 1 - k, sin(k * 6 + i) * 15, true);
+        }
+        return none;
+    }
+    // Over to the power cell, plugged in: his chest light glows amber.
+    // Then a tiny bat-and-ball game plays across the wall.
+    let walked = (b - volts) * secondsABeat;
+    let from = roomPx(840);
+    let goal = roomPx(1040);
+    let x = from + walked * walkSpeed * size;
+    let p = walkPose(walked, facingRight);
+    if (x >= goal) {
+        x = goal;
+        let q = walkPose(0, facingRight);
+        p = { ...q, handBX: q.handBX + 26, handBY: q.handBY - 6, core: 1.0 };
+    }
+    let charged = ease(along(b, volts + 3, 1));
+    if (charged > 0) {
+        let r = 70 * charged;
+        let glowAt = newPath();
+        addCircle(glowAt, x + 12 * size, floorY - 216 * size + 152 * size, r);
+        try blurred(c, 20, 20, (g) => {
+            fillPath(g, glowAt, faded(amber, 0.6));
+            return none;
+        });
+    }
+    drawAt(c, him, p, x, floorY, size, 1);
+    if (b >= volts + 4) {
+        batAndBall(c, b, ease(along(b, volts + 4, 0.5)));
+    }
+    return none;
+}
+
+// ---- Act 5: dreaming in code ----
+
+// The Network's places, in board units, as the storyboard has them,
+// with who you'll meet there.
+const placeNames = ["Sky Port", "Bit Market", "Old Archive", "Rust Sector", "Signal Tower"];
+const placeX: float[] = [120, 260, 400, 330, 520];
+const placeY: float[] = [110, 210, 118, 300, 230];
+let placeColours = [cyan, amber, violet, red, magenta];
+const whoX: float[] = [180, 310, 450, 385, 570];
+const whoY: float[] = [110, 210, 110, 300, 230];
+const links: int[] = [0, 1, 1, 3, 1, 2, 2, 4];
+let placeRings: Sprite[] = [];
+let placeLabels: Sprite[] = [];
+for (let i = 0; i < 5; i++) {
+    let colour = placeColours[i];
+    placeRings = [...placeRings, try newSprite(win, 110, 110, (c) => {
+        let p = newPath();
+        addCircle(p, 55, 55, 40);
+        let o = newPath();
+        stroke(o, p, 6, capRound, joinRound, 4);
+        try blurred(c, 6, 6, (g) => {
+            fillPath(g, o, colour);
+            return none;
+        });
+        fillPath(c, o, colour);
+        return none;
+    })];
+    placeLabels = [...placeLabels, try neonWords(placeNames[i], titleFont, 13 * unit, colour, colour)];
+}
+
+function network(c: Canvas, b: float, from: float) {
+    let t = b * secondsABeat;
+    let who = [cast.courier, cast.trader, cast.archivist, cast.worm, cast.kernel];
+    let lit: float[] = [];
+    for (let i = 0; i < 5; i++) {
+        lit = [...lit, ease(along(b, from + 1.5 + i * 2.5, 1))];
+    }
+    // The data lines, dotted, their dots moving.
+    let dots = newPath();
+    for (let l = 0; l < links.length; l += 2) {
+        let a = links[l];
+        let z = links[l + 1];
+        let k = lit[a] < lit[z] ? lit[a] : lit[z];
+        if (k <= 0) {
+            continue;
+        }
+        let ax = placeX[a] * unit;
+        let ay = placeY[a] * unit;
+        let zx = placeX[z] * unit;
+        let zy = placeY[z] * unit;
+        let long = sqrt((zx - ax) * (zx - ax) + (zy - ay) * (zy - ay));
+        let n = floor(long / 16);
+        for (let d = 0; d < n; d++) {
+            let f = wrap((d + t * 3) / n, 1);
+            if (f <= k) {
+                addCircle(dots, mix(ax, zx, f), mix(ay, zy, f), 2.6);
+            }
+        }
+    }
+    fillPath(c, dots, faded(cyan, 0.7));
+    for (let i = 0; i < 5; i++) {
+        let k = lit[i];
+        if (k <= 0) {
+            continue;
+        }
+        let x = placeX[i] * unit;
+        let y = placeY[i] * unit;
+        let pulse = 1 + 0.06 * sin(t * 4 + i);
+        let r = 55 * k * pulse;
+        drawSprite(c, placeRings[i], x - r, y - r, r * 2, r * 2, k, 0, true);
+        let lw = neonWidth(placeNames[i], titleFont, 13 * unit);
+        drawSprite(c, placeLabels[i], x - lw / 2, y + 30, lw, 13 * unit * 1.8, k, 0, true);
+        drawCharacter(c, who[i], whoX[i] * unit + 20, whoY[i] * unit + 30, 0.42, sin(t * 2 + i) * 4, k);
+    }
+}
+
+// The dream's road, and its stars of 0s and 1s.
+function dreamRoad(c: Canvas, b: float) {
+    let t = b * secondsABeat;
+    let vx = width / 2;
+    let vy = height * 0.3;
+    let road = newPath();
+    moveTo(road, vx - 8, vy);
+    lineTo(road, 60, height + 10);
+    moveTo(road, vx + 8, vy);
+    lineTo(road, width - 60, height + 10);
+    let o = newPath();
+    stroke(o, road, 4, capRound, joinRound, 4);
+    fillPath(c, o, faded(violet, 0.9));
+    // The middle line's dashes, coming at us.
+    let dash = newPath();
+    for (let i = 0; i < 8; i++) {
+        let z = wrap(i / 8.0 + t * 0.9, 1);
+        let y1 = vy + (height - vy) * z * z;
+        let y2 = vy + (height - vy) * (z + 0.05) * (z + 0.05);
+        moveTo(dash, vx, y1);
+        lineTo(dash, vx, y2 > height ? height : y2);
+    }
+    let od = newPath();
+    stroke(od, dash, 5, capRound, joinRound, 4);
+    fillPath(c, od, faded(cyan, 0.9));
+    // Stars of bits, rushing past.
+    for (let i = 0; i < 26; i++) {
+        let z = wrap(hash(i, 4) + t * 0.25, 1);
+        let a = hash(i, 9) * 2 * pi;
+        let r = 60 + z * z * 900;
+        let x = vx + cos(a) * r;
+        let y = vy + sin(a) * r * 0.6 - 40;
+        let s = 0.4 + z * 1.2;
+        drawSprite(c, bitFor(i, 0, i % 2 == 0 ? 0 : 4), x - 14 * s, y - 16 * s, 28 * s, 32 * s, z * 0.9, 0, true);
+    }
+}
+
+function act5(c: Canvas, b: float): error {
+    let pre = mark("Pre-chorus", 1);
+    let br = mark("Bridge", 0);
+    let ch2 = mark("Chorus", 1);
+    let dreamAt = sung("Ones and zeros, stars of light", 0);
+    let rollAt = ch2 - 4;
+    let t = b * secondsABeat;
+    if (b < br) {
+        try drawRain(c, { opacity: 0.35, columns: columns, t: t });
+        drawGridLines(c, 0.4);
+        // Up out of his room, to the Network.
+        let rise = ease(along(b, pre, 2));
+        if (rise < 1) {
+            let drop = rise * height;
+            drawRoom(c, room, roomX, roomY + drop, roomSize, 4, 1, 1 - rise);
+            drawAt(c, him, idlePose(t), roomPx(700), roomFloor + drop, inRoom, 1 - rise);
+        }
+        network(c, b, pre);
+        return none;
+    }
+    if (b < dreamAt) {
+        // Night: everything violet, the room dim, him curled up asleep.
+        let dim = ease(along(b, br, 1));
+        try drawRain(c, { opacity: 0.2, columns: columns, t: t });
+        drawRoom(c, room, roomX, roomY, roomSize, 4, 1 - dim, 1 - 0.45 * dim);
+        rect(c, 0, 0, width, height, faded(0xFF2A1450, 0.35 * dim));
+        let size = inRoom;
+        let p = sleepPose(t);
+        let ox = roomPx(430) - 118 * size;
+        let oy = roomPy(540) - 200 * size;
+        drawHim(c, him, { ...p, dream: dim }, ox, oy, size, 1);
+        // z's drifting up from his head.
+        let hx = ox + 134 * size;
+        let hy = oy + 90 * size;
+        for (let i = 0; i < 3; i++) {
+            let k = wrap(t / 3 + i / 3.0, 1);
+            let zs = (24 - i * 5) * unit * (1 - k * 0.4);
+            let z = text(c, hx + 20 + k * 60 + i * 6, hy - k * 120, "z", codeFont, zs, faded(violet, (1 - k) * dim));
+        }
+        return none;
+    }
+    if (b < rollAt) {
+        // His dream: he rides his board down a road of light.
+        rect(c, 0, 0, width, height, 0xFF0B0820);
+        dreamRoad(c, b);
+        let size = 1.5;
+        let p = ridePose(t, facingRight);
+        let speed = newPath();
+        for (let i = 0; i < 3; i++) {
+            let y = height * 0.72 - 140 * size + i * 34 * size;
+            let long = 60 + hash(i, floor(t * 6)) * 80;
+            moveTo(speed, width / 2 - 140 * size - long, y);
+            lineTo(speed, width / 2 - 120 * size, y);
+        }
+        let so = newPath();
+        stroke(so, speed, 4, capRound, joinRound, 4);
+        fillPath(c, so, faded(cyan, 0.45));
+        drawAt(c, him, { ...p, dream: 1 }, width / 2, height * 0.8, size, 1);
+        return none;
+    }
+    // The snare roll: the Worm looms and glitches him; the screen tears;
+    // on the last beat, white.
+    rect(c, 0, 0, width, height, 0xFF1A0610);
+    let k = along(b, rollAt, 4);
+    let slot = floor(b * 8);
+    for (let i = 0; i < 9; i++) {
+        let y = hash(i, slot) * height;
+        let w = 60 + hash(slot, i) * 260;
+        let x = hash(i + 4, slot) * (width - w);
+        rect(c, x, y, w, 6 + hash(i, slot + 1) * 10, faded(i % 2 == 0 ? cyan : magenta, 0.7));
+    }
+    let worm = 0.8 + 1.2 * ease(k);
+    drawCharacter(c, cast.worm, width * 0.8 - 30 * ease(k), height * 0.85, worm, sin(t * 6) * 5, ease(along(b, rollAt, 0.5)));
+    let red = wrap(b * 4, 1) < 0.5;
+    let jitter = (hash(slot, 7) - 0.5) * 30 * k;
+    let p = { ...idlePose(t), face: faceGlitch };
+    drawAt(c, red ? himRed : him, p, width * 0.38 + jitter, height * 0.82, 1.5, 1);
+    let white = ease(along(b, ch2 - 1, 1));
+    if (white > 0) {
+        rect(c, 0, 0, width, height, faded(0xFFFFFFFF, white));
+    }
+    return none;
+}
+
+// ---- Act 6: I'm alive! ----
+
+let titleSize = 52 * unit;
+let titleTop = try neonWords("LITTLE CODE", titleFont, titleSize, cyan, 0xFFE6FEFF);
+let titleBottom = try neonWords("PERSON", titleFont, titleSize, magenta, 0xFFFFE6FA);
+let titleTopWide = neonWidth("LITTLE CODE", titleFont, titleSize);
+let titleBottomWide = neonWidth("PERSON", titleFont, titleSize);
+let pressKey = try neonWords("PRESS A KEY", codeFont, 12 * unit, cyan, white);
+let pressWide = neonWidth("PRESS A KEY", codeFont, 12 * unit);
+// Names of his functions, found in his code, to fly up into the title.
+let names: string[] = [];
+for (let line of code) {
+    if (line.startsWith("function ") || line.startsWith("export function ")) {
+        let rest = line.startsWith("export ") ? line.slice(16) : line.slice(9);
+        let at = rest.indexOf("(");
+        if (at > 0 && names.length < 24) {
+            names = [...names, rest.slice(0, at + 1)];
+        }
+    }
+}
+
+function drawTitle(c: Canvas, b: float, lit: float, blaze: float) {
+    let y1 = 70 * unit;
+    let y2 = 128 * unit;
+    let flicker = lit < 1 && hash(floor(b * 12), 5) < 0.3 ? 0.4 : 1.0;
+    let o = lit * flicker;
+    let h = titleSize * 1.8;
+    drawSprite(c, titleTop, width / 2 - titleTopWide / 2, y1 - titleSize * 1.3, titleTopWide, h, o, 0, true);
+    drawSprite(c, titleBottom, width / 2 - titleBottomWide / 2, y2 - titleSize * 1.3, titleBottomWide, h, o, 0, true);
+    if (blaze > 0) {
+        let g = 1 + 0.08 * blaze;
+        drawSprite(c, titleTop, width / 2 - titleTopWide * g / 2, y1 - titleSize * 1.3 * g, titleTopWide * g, h * g,
+                   blaze * 0.7, 0, true);
+        drawSprite(c, titleBottom, width / 2 - titleBottomWide * g / 2, y2 - titleSize * 1.3 * g, titleBottomWide * g,
+                   h * g, blaze * 0.7, 0, true);
+    }
+}
+
+function act6(c: Canvas, b: float): error {
+    let ch2 = mark("Chorus", 1);
+    let ch2B = mark("Chorus, second half", 1);
+    let ending = mark("Ending", 0);
+    let last = mark("Last hit", 0);
+    let t = b * secondsABeat;
+    let colourful = b < ending;
+    if (colourful != rainColourful) {
+        rainColourful = colourful;
+        for (let l of rainLayers) {
+            redrawLayer(l, 0, -100000, columnWide, 200000);
+        }
+    }
+    try drawRain(c, { opacity: b < ending ? 0.8 : 0.45, columns: columns, t: t });
+    drawNeonGrid(c, t, 1);
+    if (b < ending) {
+        drawFriends(c, b, 1, true);
+        let size = 1.5;
+        let p = floating(t, faceSing, b);
+        let spinning = b >= ch2B;
+        if (spinning) {
+            // Round him: front, side, back, the other side.
+            let turn = floor((b - ch2B) / 2) % 4;
+            let facing = turn == 0 ? facingFront : (turn == 1 ? facingRight : (turn == 2 ? facingBack : facingLeft));
+            if (facing == facingRight || facing == facingLeft) {
+                let w = walkPose(0, facing);
+                p = { ...w, bodyY: p.bodyY, headY: p.headY, core: p.core, footAY: 212, footBY: 212, floorY: 216 };
+            } else {
+                p = { ...p, facing: facing };
+            }
+        }
+        // Scout, bopping at his feet; then cartwheeling through the
+        // fireworks.
+        let alive = sung("I'm alive!", 1);
+        if (b >= alive && b < alive + 6) {
+            let k = along(b, alive, 6);
+            drawScout(c, scout, { ...scoutStanding(), turn: k * 720, armLeft: 90, armRight: -90, legLeft: 20,
+                                  legRight: -20 }, mix(-80, width + 80, k), gridFloor - 60 - sin(k * pi) * 120, 1.0, 1);
+        } else {
+            drawScout(c, scout, scoutDancing(b, 0), width * 0.4, gridFloor + hop(b, 16), 0.9, 1);
+        }
+        drawAt(c, him, p, width / 2, gridFloor - 10 + hop(b, 8), size, 1);
+        if (b >= alive) {
+            burst(c, b, { from: alive, x: width * 0.2, y: height * 0.25, n: 7, far: 220, colour: 0, seed: 11 });
+            burst(c, b, { from: alive + 0.5, x: width * 0.5, y: height * 0.15, n: 7, far: 260, colour: 1, seed: 12 });
+            burst(c, b, { from: alive + 1, x: width * 0.8, y: height * 0.25, n: 7, far: 220, colour: 2, seed: 13 });
+        }
+        let white = 1 - ease(along(b, ch2, 1));
+        if (white > 0) {
+            rect(c, 0, 0, width, height, faded(0xFFFFFFFF, white));
+        }
+        return none;
+    }
+    // The ending: from behind, looking up, as code flies up into the
+    // title's letters, which light up as neon tubes.
+    let lit = ease(along(b, ending + 4, 4));
+    let blaze = b >= last ? 1 - along(b, last, 3) : 0.0;
+    let gone = along(b, song.beats + 4, 4);         // as the last hit rings out
+    let o = 1 - gone;
+    if (b < last) {
+        let p = { ...floating(t, faceSing, b), facing: facingBack, headY: 66.0, headTurn: 0.0 };
+        drawAt(c, him, p, width / 2, height * 0.95, 1.5, 1);
+        for (let i = 0; i < names.length; i++) {
+            let k = along(b, ending + i * 0.25, 3);
+            if (k > 0 && k < 1) {
+                let e = ease(k);
+                let sx = width / 2 + (hash(i, 1) - 0.5) * 300;
+                let sy = height * 0.75;
+                let tx = width / 2 + (hash(i, 2) - 0.5) * titleTopWide;
+                let ty = (hash(i, 3) < 0.5 ? 60 : 118) * unit;
+                let swirl = sin(e * pi) * 120 * (hash(i, 4) - 0.5);
+                let w = text(c, mix(sx, tx, e) + swirl, mix(sy, ty, e), names[i], codeFont, 11 * unit,
+                             faded(white, 1 - e * e));
+            }
+        }
+        drawTitle(c, b, lit, 0);
+        return none;
+    }
+    drawTitle(c, b, o, blaze * o);
+    // He waves underneath; Scout pops up beside him and winks.
+    let p = floating(t, faceHappy, b);
+    let wave = 34 + sin(t * 9) * 10;
+    drawAt(c, him, { ...p, handBX: p.handBX + 10, handBY: p.handBY - wave }, width / 2, height * 0.93, 1.1, o);
+    let popK = ease(along(b, last + 1, 1));
+    let wink = b >= last + 3 && b < last + 3.6 ? 0.1 : 1.0;
+    drawScout(c, scout, { ...scoutStanding(), wink: wink, armRight: -70, turn: 6 }, width / 2 + 210,
+              height + 80 - popK * 230, 0.9, o);
+    let breathe = 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * pi / 1.8));
+    drawSprite(c, pressKey, width / 2 - pressWide / 2, height - 46, pressWide, 12 * unit * 1.8,
+               breathe * o * ease(along(b, last + 2, 1)), 0, true);
+    if (gone > 0) {
+        rect(c, 0, 0, width, height, faded(night, gone));
+        // ...to the checkerboard cursor, blinking.
+        let cw = drawCursor(c, width / 2 - 10, height / 2 + 12, codeFont, 28 * unit, faded(white, gone));
+    }
+    return none;
+}
+
+// ---- Each frame ----
+
+function scene(c: Canvas, w: float, h: float): error {
+    let b = beatNow();
+    rect(c, 0, 0, width, height, night);
+    if (intro) {
+        // The short intro: boot up, the chorus, the title.
+        if (b < after("Intro, building")) {
+            try act1(c, b);
+        } else if (b < after("Chorus, second half")) {
+            try act3(c, b);
+        } else {
+            try act6(c, b);
+        }
+    } else if (b < after("Intro, building")) {
+        try act1(c, b);
+    } else if (b < mark("Chorus", 0)) {
+        try act2(c, b);
+    } else if (b < mark("Verse 2", 0)) {
+        try act3(c, b);
+    } else if (b < mark("Pre-chorus", 1)) {
+        try act4(c, b);
+    } else if (b < mark("Chorus", 1)) {
+        try act5(c, b);
+    } else {
+        try act6(c, b);
+    }
+    if (musicSaid != "") {
+        let m = text(c, 12, height - 12, musicSaid, titleFont, 12, 0x99FF5470);
+    }
+    return none;
+}
+
+onPaint(win, (canvas, w, h) => {
+    return scene(canvas, w, h);
+});
+let gpu = onGpuPaint(win, (canvas, w, h) => {
+    return scene(canvas, w, h);
+});
+onFrame(win, (time) => {
+    frameTime = time / 1000;
+    redraw(win);
+});
+// Escape ends it; in the intro, any key does.
+onKeyDown(win, (key, shift, ctrl, alt) => {
+    if (key == "Escape" || intro) {
+        exit(0);
+    }
+    return none;
+});
+
+// The whole song, once. With no sound it says why, small, in the corner,
+// and the film keeps time by the clock.
+if (stillAt < 0) {
+    let err = playMusic(song, false);
+    if (err != none) {
+        musicSaid = string(err);
+    }
+}
+
+run();

@@ -867,6 +867,22 @@ let w = drawCursor(canvas, x, y, "Woz.40", 16, colour);
 - Tested: `tinker/tests/run/cursors.tnkr` (the program `Cursors`) in QEMU on the desktop: five cursors in Ada.64, Ada.64 Mono and Woz.40, sizes 13 to 32, each its own colour, blinking in step with the Toolbox's own cursor in another window (28 screenshots, the one difference at a blink's edge); typing keeps them lit; the leak loop counted 300,000, and with the leak put in it stopped with no memory. `tools/tests/cursor-test.sh` for the Mac. *Not tested:* the Mac; a font without U+F814 (every font GS/OS has, has one).
 - Little Code Person's bubble uses it (Paul, 11 Dec 2026): `drawCursor` in place of its own `text(..., cursor, ...)` and 250 ms count, with `cursorTyped()` each frame he's still typing, so it's lit until his voice ends. Checked by `tkcheck`; *not tested:* in QEMU or on the Mac.
 
+**Step 18, for the promo film (11 Dec 2026).** Three things C could do that Tinker couldn't, found building Little Code Person's film (code-person-spec, "The promo film"). Every name is *Claude's, for Paul to check*.
+
+```
+import { songBeat } from "MusicShop";
+import { addEllipse, pictureOf } from "Ink";
+let beat = songBeat();                       // where the song is, as heard: -1 if none
+addEllipse(path, 100, 60, 40, 20);           // rx across, ry down, as SVG's <ellipse>
+let picture, err = pictureOf(`<svg ...>...</svg>`);
+```
+
+- **`songBeat(): float`** in MusicShop: where the program's song is now, as it's heard, in beats from its start (going back as it loops), so pictures keep time with the music rather than counting frames. -1 when no song is playing, or there's no sound; the first call is -1 until the song's next 20 ms, as Music Shop starts keeping the clock then. C's is `gs_song_beat` (music-shop-spec, "The song's clock").
+- **`addEllipse(path, cx, cy, rx, ry)`** in Ink, as the SVG reader draws `<ellipse>` (four curves). C had no call for it either: `ink_add_ellipse` is new, beside `ink_add_circle`.
+- **`pictureOf(svg): Picture | none, error`** in Ink: a picture from an SVG's own text, as `openPicture` reads a file (C's `ink_picture_from_memory`). So a picture can be written into a program: the cast's are their designs' SVG.
+- Found on the way, not changed: a function or call with more than 8 inputs isn't made yet, so Him's parts take their box as a record, and the film's bursts theirs.
+- Tested: `tinker/tests/run/songclock.tnkr` (the program `SongClock`) in QEMU: see promo-test.sh. *Not tested:* on the Mac.
+
 ## Still to ask Paul
 
 

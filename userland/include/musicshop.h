@@ -54,6 +54,13 @@ int gs_play_song(const char *path, bool loop);
 int gs_play_song_data(const u8 *file, u64 size, bool loop);
 int gs_song_pause(bool paused);         /* held where it is, or on again */
 int gs_song_stop(void);
+/* Where this program's song is now, as it's heard: in beats from its
+ * start (going back to where it loops from as it loops round), so
+ * pictures can keep time with it. GS_ERR_NOT_FOUND if it has no song
+ * playing, or there's no sound. The first call asks the server to keep
+ * this program's clock (SOUND_SONG_CLOCK), so it says not found until
+ * the server's next 20 ms piece. */
+int gs_song_beat(double *beat);
 
 /* ---- VoxBox, Music Shop's voice (docs/voxbox-spec.md) ----
  *
@@ -112,6 +119,19 @@ int gs_play_song_sung(const u8 *file, u64 size, bool loop, double tempo, const s
 #define SOUND_SAY          10    /* arg: a share holding lines to say (voxbox.h's vox_wire), given
                                     read-only; count: its length */
 #define SOUND_SAY_STOP     11
+#define SOUND_SONG_CLOCK   12    /* arg: a share holding a gs_song_clock, given for the server to write in */
+
+/* A song's clock, as the server keeps it for a program (gs_song_beat).
+ * Written for each 20 ms piece made, and when the song is held, goes on
+ * or stops. `writes` goes up by one before and after (odd while it's
+ * being written), so a reader reads again if it changed. */
+struct gs_song_clock {
+    volatile u32 writes;
+    u32 playing;                 /* 1 while the program has a song, held or not */
+    double beat;                 /* where the song was... */
+    u64 heard_ms;                /* ...when gs_uptime() was this: when that beat is heard */
+    double beats_a_ms;           /* how fast it goes on from there (0 while held) */
+};
 
 #define SOUND_LETTER_DATA  (GS_MESSAGE_MAX - 12)
 #define SOUND_CHIP_PAIRS   (SOUND_LETTER_DATA / 2)

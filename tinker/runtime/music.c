@@ -52,6 +52,12 @@ struct tk_string *tinker_stopSong(void)
 
 /* Every sound of this program's playing now stops (its song goes on:
  * stopSong stops that). */
+double tinker_songBeat(void)
+{
+    double beat;
+    return gs_song_beat(&beat) == GS_OK ? beat : -1.0;
+}
+
 struct tk_string *tinker_stopSounds(void)
 {
     return about_server(gs_sound_quiet());

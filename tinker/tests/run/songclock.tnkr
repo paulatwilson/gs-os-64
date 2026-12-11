@@ -1,0 +1,127 @@
+// Song Clock: where a song is as it's heard (MusicShop's songBeat), and
+// what the promo film added to Ink (addEllipse, pictureOf). Not run by
+// make test-tinker (it has a window): try it in GS/OS with
+// tinker SongClock, then open SongClock.
+// A 16-beat song loops at 120 beats a minute, a kick on every beat: the
+// big light flashes on each beat as the song says, and should flash with
+// the kick you hear. It shows the song's beat beside the clock's, and
+// counts any time the song's beat went back other than where it loops.
+// Then ellipses, and a picture read from its own text. A leak loop:
+// 300,000 rounds, a batch a frame, each an ellipse path and a picture.
+import { newWindowAt, newButtonAt, onClick, onPaint, onFrame, redraw, run } from "Toolbox";
+import { Picture, rect, text, newPath, addEllipse, fillPath, pictureOf, drawPicture } from "Ink";
+import { Note, Song, playMusic, plainVoice, drums, songBeat } from "MusicShop";
+
+let win = newWindowAt("Song Clock", 640, 460);
+
+// A kick on every beat, a hat on every off-beat, 16 beats round.
+let beats: Note[] = [];
+for (let i = 0; i < 16; i++) {
+    beats = [...beats, { at: float(i), pitch: 36, length: 0.25, loudness: 1 },
+             { at: i + 0.5, pitch: 42, length: 0.25, loudness: 0.5 }];
+}
+let song: Song = { tempo: 120, beats: 16, loopFrom: 0, parts: [{ instrument: drums, notes: beats }],
+                   voice: plainVoice(), lines: [] };
+let said = "";
+let err = playMusic(song, true);
+if (err != none) {
+    said = string(err);
+}
+
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><ellipse cx="50" cy="30" rx="46" ry="24" fill="#0A1022" stroke="#FF4FD8" stroke-width="4"/><rect x="30" y="20" width="40" height="20" rx="6" fill="#4DF3FF"/></svg>`;
+let pic: Picture | none = none;
+let picSaid = "";
+let found, picErr = pictureOf(svg);
+if (picErr != none) {
+    picSaid = string(picErr);
+} else {
+    pic = found;
+}
+// Text that isn't a picture gives an error, not a stop.
+let bad, badErr = pictureOf("not a picture");
+let badSaid = badErr != none ? string(badErr) : "no error (wrong)";
+
+let start = -1.0;
+let clockBeat = 0.0;
+let heard = -1.0;
+let lastHeard = -1.0;
+let wentBack = 0;
+let loops = 0;
+let leaking = false;
+let rounds = 0;
+let leakButton = newButtonAt(win, 16, 412, 180, 32, "Leak loop");
+onClick(leakButton, () => {
+    leaking = true;
+    return none;
+});
+
+onPaint(win, (canvas, width, height) => {
+    rect(canvas, 0, 0, width, 400, 0xFF0D1429);
+    // The light: bright on each beat, fading over it.
+    let k = heard < 0 ? 1.0 : heard - float(int(heard));
+    let light = newPath();
+    addEllipse(light, 90, 90, 60, 60);
+    let a = int((1 - k) * 255);
+    fillPath(canvas, light, a * 16777216 + 0x4DF3FF);
+    let w = text(canvas, 180, 50, heard < 0 ? "No song heard yet" : `Song's beat: ${int(heard * 100) / 100.0}`,
+                 "Ada.64", 20, 0xFF4DF3FF);
+    w = text(canvas, 180, 78, `Clock's beat: ${int(clockBeat * 100) / 100.0} (it doesn't loop)`, "Ada.64", 14,
+             0xFFE0F0FF);
+    w = text(canvas, 180, 102, `Round the loop: ${loops} times`, "Ada.64", 14, 0xFFE0F0FF);
+    w = text(canvas, 180, 126, `Went back other than at the loop: ${wentBack}`, "Ada.64", 14,
+             wentBack == 0 ? 0xFF9BFF6A : 0xFFFF5470);
+    if (said != "") {
+        w = text(canvas, 180, 150, said, "Ada.64", 12, 0xFFFF5470);
+    }
+    // Ellipses, wide and tall, and the picture read from its text.
+    let e = newPath();
+    addEllipse(e, 100, 230, 80, 30);
+    addEllipse(e, 230, 230, 30, 60);
+    fillPath(canvas, e, 0xFFFFC857);
+    if (pic != none) {
+        let p: Picture = pic;
+        drawPicture(canvas, p, 300, 180, 200, 120, 1);
+        w = text(canvas, 300, 320, "A picture from its own text", "Ada.64", 13, 0xFF9BFF6A);
+    } else {
+        w = text(canvas, 300, 230, `pictureOf: ${picSaid}`, "Ada.64", 12, 0xFFFF5470);
+    }
+    w = text(canvas, 16, 350, `Not a picture: ${badSaid}`, "Ada.64", 12, 0xFFE0F0FF);
+    w = text(canvas, 16, 384, leaking || rounds > 0 ? `Leak loop: ${rounds} of 300000` : "Leak loop: press its button",
+             "Ada.64", 14, 0xFFFFC857);
+    return none;
+});
+
+onFrame(win, (time) => {
+    let t = time / 1000;
+    if (start < 0) {
+        start = t;
+    }
+    clockBeat = (t - start) * 2;
+    heard = songBeat();
+    if (heard >= 0 && lastHeard >= 0 && heard < lastHeard) {
+        // Back to the top: only right at the loop, from near its end.
+        if (lastHeard > 15 && heard < 1) {
+            loops++;
+        } else {
+            wentBack++;
+        }
+    }
+    if (heard >= 0) {
+        lastHeard = heard;
+    }
+    if (leaking) {
+        for (let i = 0; i < 150 && rounds < 300000; i++) {
+            let p = newPath();
+            addEllipse(p, 10, 10, 5 + i, 3);
+            let q, qe = pictureOf(svg);
+            rounds++;
+        }
+        if (rounds >= 300000) {
+            leaking = false;
+        }
+    }
+    redraw(win);
+    return none;
+});
+
+run();

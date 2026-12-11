@@ -9,13 +9,13 @@
 // drawn once from the designs' SVG with Ink paths, its glow blurred. A
 // Pose says where each part is; parts glide and turn, never frame by
 // frame. Numbers are the designs' units: his frame is 200 wide, as in
-// docs/designs/code-person (Main.dc.html for front and side, and
-// CyclesHim.dc.html for his walk and idle).
+// docs/designs/code-person (Main.dc.html for front, side and back, and
+// CyclesHim.dc.html for his walk, idle, ride and sleep).
 import { Window } from "Toolbox";
-import { Canvas, Path, newPath, moveTo, lineTo, quadTo, close, addRoundRect, addCircle, fillPath,
+import { Canvas, Path, newPath, moveTo, lineTo, quadTo, close, addRoundRect, addCircle, addEllipse, fillPath,
          stroke, capRound, joinRound, blurred } from "Ink";
 import { Sprite, newSprite, drawSprite } from "Foundry";
-import { sin, cos, pi } from "Maths";
+import { sin, cos, atan2, pi } from "Maths";
 
 // The designs' colours.
 const shell = 0xFF0A1022;
@@ -24,6 +24,7 @@ const cyan = 0xFF4DF3FF;
 const magenta = 0xFFFF4FD8;
 const amber = 0xFFFFC857;
 const green = 0xFF9BFF6A;
+const violet = 0xFFB58CFF;
 const glow = 5.0;                   // the designs' glow, in their units
 
 // One part: its sprite, and its box round the point it turns on (its
@@ -54,14 +55,47 @@ export type Him = {
     hand: Part;
     foot: Part;
     shadow: Part;
+    headBack: Part;         // from behind: antenna to his right, the vent
+    bodyBack: Part;         // the scarf over it, and its knot
+    tailBack: Part;         // the scarf's two ends, from the knot
+    headAsleep: Part;       // eyes shut, antenna drooping
+    bodyBare: Part;         // no scarf: curled up, it's wrapped round him
+    scarfAsleep: Part;
+    tipDream: Part;         // the antenna's light, violet
+    board: Part;            // his light board, for riding
+    smile: Part;            // the faces (Main.dc.html's moods, the storyboard's)
+    mouthSing: Part;
+    eyeHappy: Part;
+    eyeShut: Part;
+    faceCurious: Part;
+    faceGlitch: Part;
 };
 
-// Where everything is, in his frame (200 wide). facing: 0 front, 1
-// right, -1 left. Hand and foot A are his left (front on) or the far
+// His face, front on (Pose's face).
+export const faceSmile = 0;         // the character sheet's: eyes open, a smile
+export const faceSing = 1;          // eyes open, mouth open as wide as Pose's mouth says
+export const faceHappy = 2;         // eyes smiling
+export const faceCurious = 3;       // one eye wide
+export const faceAsleep = 4;        // eyes shut
+export const faceGlitch = 5;
+
+// Which way he faces (Pose's facing).
+export const facingFront = 0;
+export const facingRight = 1;
+export const facingLeft = -1;
+export const facingBack = 2;
+
+// Where everything is, in his frame (200 wide). facing: as above. Hand and foot A are his left (front on) or the far
 // one (side on, drawn behind him); B the other. Turns in degrees,
 // clockwise. look moves his eyes sideways; open is 1 open, 0 shut. core
 // and tip are how bright his lights are, 0 to 1. lift: how far he is
-// above floorY, which shrinks his shadow.
+// above floorY, which shrinks his shadow. face: as above, with mouth how
+// open his singing mouth is, 0 to 1. curled: asleep, curled up
+// (CyclesHim's sleep), front on, one hand. built: how much of him there
+// is, 0 to 4, as the film builds him: his feet, then his body, his hands
+// and his head, each fading in (4: all of him). dream: how violet his
+// antenna's light is, 0 to 1. board: how much his light board shows, 0
+// to 1, its middle at boardX, boardY, turned boardTurn.
 export type Pose = {
     facing: int;
     headX: float;
@@ -87,6 +121,15 @@ export type Pose = {
     footBTurn: float;
     floorY: float;
     lift: float;
+    curled: bool;
+    built: float;
+    face: int;
+    mouth: float;
+    dream: float;
+    board: float;
+    boardX: float;
+    boardY: float;
+    boardTurn: float;
 };
 
 // ---- Drawing the parts once ----
@@ -95,6 +138,7 @@ export type Pose = {
 // own place. sx flips it (-1) for facing left.
 type Pen = {
     c: Canvas;
+    edge: int;          // his edges' colour (cyan, or another: newHimColoured)
     made: float;
     dx: float;
     dy: float;
@@ -134,9 +178,32 @@ const kindCore = 8;
 const kindHand = 9;
 const kindFoot = 10;
 const kindShadow = 11;
+const kindHeadBack = 12;
+const kindBodyBack = 13;
+const kindTailBack = 14;
+const kindHeadAsleep = 15;
+const kindBodyBare = 16;
+const kindScarfAsleep = 17;
+const kindTipDream = 18;
+const kindBoard = 19;
+const kindSmile = 20;
+const kindMouthSing = 21;
+const kindEyeHappy = 22;
+const kindEyeShut = 23;
+const kindFaceCurious = 24;
+const kindFaceGlitch = 25;
 
+// (x, y) turned round (0, 0), clockwise in degrees.
+function turnX(x: float, y: float, turn: float): float {
+    let a = turn * pi / 180;
+    return x * cos(a) - y * sin(a);
+}
+function turnY(x: float, y: float, turn: float): float {
+    let a = turn * pi / 180;
+    return x * sin(a) + y * cos(a);
+}
 function shapes(kind: int, p: Pen) {
-    if (kind == kindHeadFront || kind == kindHeadSide) {
+    if (kind == kindHeadFront || kind == kindHeadSide || kind == kindHeadBack || kind == kindHeadAsleep) {
         // p-head: the shell and its visor, then p-ant, the antenna (its
         // tip is a part of its own, so it can twinkle).
         let s = newPath();
@@ -144,32 +211,42 @@ function shapes(kind: int, p: Pen) {
         fillPath(p.c, s, shell);
         let l = newPath();
         box(p, l, -50, -42, 100, 84, 30);
-        line(p, l, 4, cyan);
+        line(p, l, 4, p.edge);
         let v = newPath();
         box(p, v, -38, -27, 76, 52, 18);
         fillPath(p.c, v, visor);
         let vl = newPath();
         box(p, vl, -38, -27, 76, 52, 18);
-        line(p, vl, 2, 0x594DF3FF);
+        line(p, vl, 2, 0x59000000 + p.edge % 16777216);
         let a = newPath();
-        // Front on it curls to his left; side on it sweeps back.
-        let back = kind == kindHeadSide ? -1.0 : 1.0;
-        quad(p, a, 0, -42, 6 * back, -64, 26 * back, -62);
-        line(p, a, 3, cyan);
-        if (kind == kindHeadFront) {
-            let m = newPath();                  // his smile
-            quad(p, m, -8, 16, 0, 23, 8, 16);
-            line(p, m, 3, cyan);
+        // Front on it curls to his left; side on it sweeps back; from
+        // behind it's to his right, our left (Main.dc.html). Asleep it
+        // droops 18 degrees more than his head leans (CyclesHim: head
+        // 22, antenna 40).
+        let back = kind == kindHeadSide || kind == kindHeadBack ? -1.0 : 1.0;
+        let droop = kind == kindHeadAsleep ? 18.0 : 0.0;
+        quad(p, a, turnX(0, -42, droop), turnY(0, -42, droop), turnX(6 * back, -64, droop),
+             turnY(6 * back, -64, droop), turnX(26 * back, -62, droop), turnY(26 * back, -62, droop));
+        line(p, a, 3, p.edge);
+        if (kind == kindHeadBack) {
+            let v = newPath();                  // the vent: x 88 y 62, 24 by 8, opacity 0.5
+            box(p, v, -12, -8, 24, 8, 4);
+            fillPath(p.c, v, 0x80000000 + p.edge % 16777216);
+        } else if (kind == kindHeadAsleep) {
+            let e = newPath();                  // shut eyes: M-24 0 q7 6 14 0, M10 0 q7 6 14 0
+            quad(p, e, -24, 0, -17, 6, -10, 0);
+            quad(p, e, 10, 0, 17, 6, 24, 0);
+            line(p, e, 4, p.edge);
         }
-    } else if (kind == kindTip) {
+    } else if (kind == kindTip || kind == kindTipDream) {
         let s = newPath();
         addCircle(s, px(p, 0), py(p, 0), 6 * p.made);
-        fillPath(p.c, s, green);
+        fillPath(p.c, s, kind == kindTip ? green : violet);
     } else if (kind == kindEye) {
         let s = newPath();
         box(p, s, -5, -10, 10, 20, 5);
-        fillPath(p.c, s, cyan);
-    } else if (kind == kindBodyFront || kind == kindBodySide) {
+        fillPath(p.c, s, p.edge);
+    } else if (kind == kindBodyFront || kind == kindBodySide || kind == kindBodyBack || kind == kindBodyBare) {
         // p-body, M-28 0 q28 -12 56 0 l-8 62 q-20 10 -40 0 z: side on,
         // 0.72 as wide. Then the scarf over it.
         let w = kind == kindBodySide ? 0.72 : 1.0;
@@ -180,7 +257,10 @@ function shapes(kind: int, p: Pen) {
         quadTo(s, px(p, 0), py(p, 72), px(p, -20 * w), py(p, 62));
         close(s);
         fillPath(p.c, s, shell);
-        line(p, s, 4, cyan);
+        line(p, s, 4, p.edge);
+        if (kind == kindBodyBare) {
+            return;
+        }
         let scarf = newPath();
         if (kind == kindBodySide) {
             quad(p, scarf, -20, -4, 0, 8, 22, -4);          // M80 120 q20 12 42 0
@@ -188,6 +268,11 @@ function shapes(kind: int, p: Pen) {
             quad(p, scarf, -28, -4, 0, 10, 28, -4);         // M72 120 q28 14 56 0
         }
         line(p, scarf, 7, magenta);
+        if (kind == kindBodyBack) {
+            let knot = newPath();                           // circle 100 128 r 6
+            addCircle(knot, px(p, 0), py(p, 4), 6 * p.made);
+            fillPath(p.c, knot, magenta);
+        }
     } else if (kind == kindTailFront) {
         let s = newPath();
         quad(p, s, 0, 0, 22, 10, 26, 36);                   // M128 120 q22 10 26 36
@@ -196,6 +281,60 @@ function shapes(kind: int, p: Pen) {
         let s = newPath();
         quad(p, s, 0, 0, -30, 6, -46, 34);                  // M84 120 q-30 6 -46 34
         line(p, s, 5, magenta);
+    } else if (kind == kindSmile) {
+        let m = newPath();                      // M92 86 q8 7 16 0, round its middle
+        quad(p, m, -8, -3, 0, 4, 8, -3);
+        line(p, m, 3, p.edge);
+    } else if (kind == kindMouthSing) {
+        let m = newPath();                      // ellipse 100 89, rx 8 ry 7
+        addEllipse(m, px(p, 0), py(p, 0), 8 * p.made, 7 * p.made);
+        fillPath(p.c, m, visor);
+        line(p, m, 3, p.edge);
+    } else if (kind == kindEyeHappy || kind == kindEyeShut) {
+        // M76 72 q7 -14 14 0 (happy), M76 70 q7 6 14 0 (shut), round the middle.
+        let e = newPath();
+        let up = kind == kindEyeHappy ? -14.0 : 6.0;
+        quad(p, e, -7, 0, 0, up, 7, 0);
+        line(p, e, 4, p.edge);
+    } else if (kind == kindFaceCurious) {
+        // Round his head's middle: a bar eye, a ring with its pupil, a small mouth.
+        let f = newPath();
+        box(p, f, -22, -10, 10, 18, 5);
+        addCircle(f, px(p, 19), py(p, -3), 3 * p.made);
+        fillPath(p.c, f, p.edge);
+        let r = newPath();
+        addCircle(r, px(p, 17), py(p, -2), 10 * p.made);
+        line(p, r, 4, p.edge);
+        let m = newPath();
+        quad(p, m, -4, 16, 0, 13, 4, 16);
+        line(p, m, 3, p.edge);
+    } else if (kind == kindFaceGlitch) {
+        let f = newPath();                      // two broken eyes, a zigzag mouth
+        addRoundRect(f, px(p, -26), py(p, -14), 10 * p.made, 12 * p.made, 0);
+        addRoundRect(f, px(p, 10), py(p, -4), 16 * p.made, 8 * p.made, 0);
+        fillPath(p.c, f, p.edge);
+        let m = newPath();
+        moveTo(m, px(p, -10), py(p, 16));
+        for (let i = 1; i <= 4; i++) {
+            lineTo(m, px(p, -10 + i * 5), py(p, i % 2 == 1 ? 11.0 : 16.0));
+        }
+        line(p, m, 3, p.edge);
+    } else if (kind == kindTailBack) {
+        // From the knot (100, 128): M98 132 q-10 24 -4 44, M103 132 q12 20 8 36.
+        let s = newPath();
+        quad(p, s, -2, 4, -12, 28, -6, 48);
+        quad(p, s, 3, 4, 15, 24, 11, 40);
+        line(p, s, 5, magenta);
+    } else if (kind == kindScarfAsleep) {
+        let s = newPath();
+        quad(p, s, 0, 0, 40, 26, 86, 6);                    // M60 174 q40 26 86 6
+        line(p, s, 5, magenta);
+    } else if (kind == kindBoard) {
+        // ellipse 104 216, rx 60 ry 8, shell, magenta edge 4.
+        let s = newPath();
+        addEllipse(s, px(p, 0), py(p, 0), 60 * p.made, 8 * p.made);
+        fillPath(p.c, s, shell);
+        line(p, s, 4, magenta);
     } else if (kind == kindCore) {
         let s = newPath();
         addCircle(s, px(p, 0), py(p, 0), 8 * p.made);
@@ -204,25 +343,34 @@ function shapes(kind: int, p: Pen) {
         let s = newPath();
         addCircle(s, px(p, 0), py(p, 0), 11 * p.made);
         fillPath(p.c, s, shell);
-        line(p, s, 4, cyan);
+        line(p, s, 4, p.edge);
     } else if (kind == kindFoot) {
         let s = newPath();
         box(p, s, -16, -8, 32, 16, 8);
         fillPath(p.c, s, shell);
-        line(p, s, 4, cyan);
+        line(p, s, 4, p.edge);
     }
 }
 
 // A part as a glowing sprite: its shapes blurred for the glow, then sharp
 // on top. left, top, width, height: its box round the pivot, glow
 // included.
-function newPart(win: Window, made: float, kind: int, flip: bool,
-                 left: float, top: float, width: float, height: float): Part, error {
+type Box = {
+    left: float;
+    top: float;
+    width: float;
+    height: float;
+};
+function newPart(win: Window, made: float, edge: int, kind: int, flip: bool, box: Box): Part, error {
+    let left = box.left;
+    let top = box.top;
+    let width = box.width;
+    let height = box.height;
     let sx = flip ? -1.0 : 1.0;
     // A flipped part's box is flipped too.
     let l = flip ? -(left + width) : left;
     let sprite = try newSprite(win, width * made, height * made, (c) => {
-        let pen: Pen = { c: c, made: made, dx: -l * made, dy: -top * made, sx: sx };
+        let pen: Pen = { c: c, edge: edge, made: made, dx: -l * made, dy: -top * made, sx: sx };
         if (kind == kindShadow) {
             // The ellipse on the floor, rx 54 ry 5, opacity 0.2.
             return blurred(c, 10, 4, (g) => {
@@ -245,24 +393,44 @@ function newPart(win: Window, made: float, kind: int, flip: bool,
 // All his parts, for drawing at `made` points to the unit (drawn at
 // other sizes they're stretched, so make him at the size he'll mostly be).
 export function newHim(win: Window, made: float): Him, error {
+    return newHimColoured(win, made, cyan);
+}
+
+// The same, his edges another colour: red when he's glitched
+// (Main.dc.html's moods). His scarf, lights and shell stay as they are.
+export function newHimColoured(win: Window, made: float, edge: int): Him, error {
     const g = glow * 2.4;           // room for the glow round each part
     return {
         made: made,
-        headFront: try newPart(win, made, kindHeadFront, false, -52 - g, -70 - g, 104 + 2 * g, 114 + 2 * g),
-        headRight: try newPart(win, made, kindHeadSide, false, -52 - g, -70 - g, 104 + 2 * g, 114 + 2 * g),
-        headLeft: try newPart(win, made, kindHeadSide, true, -52 - g, -70 - g, 104 + 2 * g, 114 + 2 * g),
-        tip: try newPart(win, made, kindTip, false, -7 - g, -7 - g, 14 + 2 * g, 14 + 2 * g),
-        eye: try newPart(win, made, kindEye, false, -6 - g, -11 - g, 12 + 2 * g, 22 + 2 * g),
-        bodyFront: try newPart(win, made, kindBodyFront, false, -32 - g, -12 - g, 64 + 2 * g, 82 + 2 * g),
-        bodyRight: try newPart(win, made, kindBodySide, false, -24 - g, -12 - g, 48 + 2 * g, 82 + 2 * g),
-        bodyLeft: try newPart(win, made, kindBodySide, true, -24 - g, -12 - g, 48 + 2 * g, 82 + 2 * g),
-        tailFront: try newPart(win, made, kindTailFront, false, -3 - g, -3 - g, 32 + 2 * g, 42 + 2 * g),
-        tailRight: try newPart(win, made, kindTailSide, false, -49 - g, -3 - g, 52 + 2 * g, 40 + 2 * g),
-        tailLeft: try newPart(win, made, kindTailSide, true, -49 - g, -3 - g, 52 + 2 * g, 40 + 2 * g),
-        core: try newPart(win, made, kindCore, false, -9 - g, -9 - g, 18 + 2 * g, 18 + 2 * g),
-        hand: try newPart(win, made, kindHand, false, -13 - g, -13 - g, 26 + 2 * g, 26 + 2 * g),
-        foot: try newPart(win, made, kindFoot, false, -18 - g, -10 - g, 36 + 2 * g, 20 + 2 * g),
-        shadow: try newPart(win, made, kindShadow, false, -80, -20, 160, 40),
+        headFront: try newPart(win, made, edge, kindHeadFront, false, { left: -52 - g, top: -70 - g, width: 104 + 2 * g, height: 114 + 2 * g }),
+        headRight: try newPart(win, made, edge, kindHeadSide, false, { left: -52 - g, top: -70 - g, width: 104 + 2 * g, height: 114 + 2 * g }),
+        headLeft: try newPart(win, made, edge, kindHeadSide, true, { left: -52 - g, top: -70 - g, width: 104 + 2 * g, height: 114 + 2 * g }),
+        tip: try newPart(win, made, edge, kindTip, false, { left: -7 - g, top: -7 - g, width: 14 + 2 * g, height: 14 + 2 * g }),
+        eye: try newPart(win, made, edge, kindEye, false, { left: -6 - g, top: -11 - g, width: 12 + 2 * g, height: 22 + 2 * g }),
+        bodyFront: try newPart(win, made, edge, kindBodyFront, false, { left: -32 - g, top: -12 - g, width: 64 + 2 * g, height: 82 + 2 * g }),
+        bodyRight: try newPart(win, made, edge, kindBodySide, false, { left: -24 - g, top: -12 - g, width: 48 + 2 * g, height: 82 + 2 * g }),
+        bodyLeft: try newPart(win, made, edge, kindBodySide, true, { left: -24 - g, top: -12 - g, width: 48 + 2 * g, height: 82 + 2 * g }),
+        tailFront: try newPart(win, made, edge, kindTailFront, false, { left: -3 - g, top: -3 - g, width: 32 + 2 * g, height: 42 + 2 * g }),
+        tailRight: try newPart(win, made, edge, kindTailSide, false, { left: -49 - g, top: -3 - g, width: 52 + 2 * g, height: 40 + 2 * g }),
+        tailLeft: try newPart(win, made, edge, kindTailSide, true, { left: -49 - g, top: -3 - g, width: 52 + 2 * g, height: 40 + 2 * g }),
+        core: try newPart(win, made, edge, kindCore, false, { left: -9 - g, top: -9 - g, width: 18 + 2 * g, height: 18 + 2 * g }),
+        hand: try newPart(win, made, edge, kindHand, false, { left: -13 - g, top: -13 - g, width: 26 + 2 * g, height: 26 + 2 * g }),
+        foot: try newPart(win, made, edge, kindFoot, false, { left: -18 - g, top: -10 - g, width: 36 + 2 * g, height: 20 + 2 * g }),
+        shadow: try newPart(win, made, edge, kindShadow, false, { left: -80, top: -20, width: 160, height: 40 }),
+        headBack: try newPart(win, made, edge, kindHeadBack, false, { left: -52 - g, top: -70 - g, width: 104 + 2 * g, height: 114 + 2 * g }),
+        bodyBack: try newPart(win, made, edge, kindBodyBack, false, { left: -32 - g, top: -12 - g, width: 64 + 2 * g, height: 82 + 2 * g }),
+        tailBack: try newPart(win, made, edge, kindTailBack, false, { left: -16 - g, top: -3 - g, width: 34 + 2 * g, height: 58 + 2 * g }),
+        headAsleep: try newPart(win, made, edge, kindHeadAsleep, false, { left: -52 - g, top: -70 - g, width: 104 + 2 * g, height: 114 + 2 * g }),
+        bodyBare: try newPart(win, made, edge, kindBodyBare, false, { left: -32 - g, top: -12 - g, width: 64 + 2 * g, height: 82 + 2 * g }),
+        scarfAsleep: try newPart(win, made, edge, kindScarfAsleep, false, { left: -3 - g, top: -3 - g, width: 92 + 2 * g, height: 26 + 2 * g }),
+        tipDream: try newPart(win, made, edge, kindTipDream, false, { left: -7 - g, top: -7 - g, width: 14 + 2 * g, height: 14 + 2 * g }),
+        board: try newPart(win, made, edge, kindBoard, false, { left: -62 - g, top: -10 - g, width: 124 + 2 * g, height: 20 + 2 * g }),
+        smile: try newPart(win, made, edge, kindSmile, false, { left: -10 - g, top: -5 - g, width: 20 + 2 * g, height: 10 + 2 * g }),
+        mouthSing: try newPart(win, made, edge, kindMouthSing, false, { left: -10 - g, top: -9 - g, width: 20 + 2 * g, height: 18 + 2 * g }),
+        eyeHappy: try newPart(win, made, edge, kindEyeHappy, false, { left: -9 - g, top: -9 - g, width: 18 + 2 * g, height: 12 + 2 * g }),
+        eyeShut: try newPart(win, made, edge, kindEyeShut, false, { left: -9 - g, top: -3 - g, width: 18 + 2 * g, height: 9 + 2 * g }),
+        faceCurious: try newPart(win, made, edge, kindFaceCurious, false, { left: -24 - g, top: -14 - g, width: 54 + 2 * g, height: 34 + 2 * g }),
+        faceGlitch: try newPart(win, made, edge, kindFaceGlitch, false, { left: -28 - g, top: -16 - g, width: 56 + 2 * g, height: 36 + 2 * g }),
     }, none;
 }
 
@@ -298,63 +466,163 @@ function onHead(pose: Pose, dx: float, dy: float, x: bool): float {
     return x ? pose.headX + dx * cos(a) - dy * sin(a) : pose.headY + dx * sin(a) + dy * cos(a);
 }
 
+// 0 to 1.
+function part01(x: float): float {
+    return x < 0 ? 0.0 : (x > 1 ? 1.0 : x);
+}
+
+// The antenna's light at (x, y): green, or violet as he dreams.
+function putTip(at: Place, him: Him, pose: Pose, x: float, y: float, opacity: float) {
+    if (pose.dream < 1) {
+        put(at, him.tip, x, y, 0, 1, opacity * pose.tip * (1 - pose.dream));
+    }
+    if (pose.dream > 0) {
+        put(at, him.tipDream, x, y, 0, 1, opacity * pose.tip * pose.dream);
+    }
+}
+
 // Him in a pose, his frame's (0, 0) at (x, y), size points to a unit.
 export function drawHim(c: Canvas, him: Him, pose: Pose, x: float, y: float, size: float, opacity: float) {
     let at: Place = { c: c, ox: x, oy: y, size: size };
-    let side = pose.facing != 0;
-    let right = pose.facing > 0;
+    let back = pose.facing == facingBack;
+    let side = pose.facing == facingRight || pose.facing == facingLeft;
+    let right = pose.facing == facingRight;
     let s = 1 - pose.lift / 120;
-    put(at, him.shadow, pose.bodyX, pose.floorY, 0, s < 0.4 ? 0.4 : s, opacity * (s < 0.4 ? 0.4 : s));
+    if (pose.curled) {
+        put(at, him.shadow, pose.bodyX, pose.floorY, 0, s < 0.4 ? 0.4 : s, opacity * (s < 0.4 ? 0.4 : s));
+        drawCurled(at, him, pose, opacity);
+        return;
+    }
+    // As he's built: feet, body, hands, head.
+    let oFeet = opacity * part01(pose.built);
+    let oBody = opacity * part01(pose.built - 1);
+    let oHands = opacity * part01(pose.built - 2);
+    let oHead = opacity * part01(pose.built - 3);
+    put(at, him.shadow, pose.bodyX, pose.floorY, 0, s < 0.4 ? 0.4 : s, oFeet * (s < 0.4 ? 0.4 : s));
+    if (pose.board > 0) {
+        put(at, him.board, pose.boardX, pose.boardY, pose.boardTurn, 1, oBody * pose.board);
+    }
     if (side) {
         // Side on: the far hand behind, then the feet, the scarf's tail,
         // the body, the near hand, the head.
-        put(at, him.hand, pose.handAX, pose.handAY, 0, 1, opacity);
+        put(at, him.hand, pose.handAX, pose.handAY, 0, 1, oHands);
     }
-    put(at, him.foot, pose.footAX, pose.footAY, pose.footATurn, 1, opacity);
-    put(at, him.foot, pose.footBX, pose.footBY, pose.footBTurn, 1, opacity);
+    put(at, him.foot, pose.footAX, pose.footAY, pose.footATurn, 1, oFeet);
+    put(at, him.foot, pose.footBX, pose.footBY, pose.footBTurn, 1, oFeet);
+    let a = pose.bodyTurn * pi / 180;
+    if (back) {
+        // From behind (Main.dc.html): body, hands, head, then the
+        // scarf's ends over it all, from the knot (0, 4) on the body.
+        put(at, him.bodyBack, pose.bodyX, pose.bodyY, pose.bodyTurn, 1, oBody);
+        put(at, him.hand, pose.handAX, pose.handAY, 0, 1, oHands);
+        put(at, him.hand, pose.handBX, pose.handBY, 0, 1, oHands);
+        put(at, him.headBack, pose.headX, pose.headY, pose.headTurn, 1, oHead);
+        putTip(at, him, pose, onHead(pose, -26, -62, true), onHead(pose, -26, -62, false), oHead);
+        put(at, him.tailBack, pose.bodyX - 4 * sin(a), pose.bodyY + 4 * cos(a), pose.bodyTurn + pose.tailTurn,
+            1, oBody);
+        return;
+    }
     // The tail hangs from the scarf: front on at the body's right
     // (28, -4), side on at its back (-16, -4).
     let tx = side ? (right ? -16.0 : 16.0) : 28.0;
-    let a = pose.bodyTurn * pi / 180;
     let tailX = pose.bodyX + tx * cos(a) + 4 * sin(a);
     let tailY = pose.bodyY + tx * sin(a) - 4 * cos(a);
     let tail = side ? (right ? him.tailRight : him.tailLeft) : him.tailFront;
-    put(at, tail, tailX, tailY, pose.bodyTurn + (right ? pose.tailTurn : -pose.tailTurn), 1, opacity);
+    put(at, tail, tailX, tailY, pose.bodyTurn + (right ? pose.tailTurn : -pose.tailTurn), 1, oBody);
     let body = side ? (right ? him.bodyRight : him.bodyLeft) : him.bodyFront;
-    put(at, body, pose.bodyX, pose.bodyY, pose.bodyTurn, 1, opacity);
+    put(at, body, pose.bodyX, pose.bodyY, pose.bodyTurn, 1, oBody);
     // The chest light: front on at (0, 28) on the body; side on smaller,
     // forward, at (12, 28) (Main.dc.html's side view).
     let kx = side ? (right ? 12.0 : -12.0) : 0.0;
     let coreX = pose.bodyX + kx * cos(a) - 28 * sin(a);
     let coreY = pose.bodyY + kx * sin(a) + 28 * cos(a);
-    put(at, him.core, coreX, coreY, 0, side ? 0.75 : 1.0, opacity * pose.core);
+    put(at, him.core, coreX, coreY, 0, side ? 0.75 : 1.0, oBody * pose.core);
     if (side) {
-        put(at, him.hand, pose.handBX, pose.handBY, 0, 1, opacity);
+        put(at, him.hand, pose.handBX, pose.handBY, 0, 1, oHands);
     } else {
-        put(at, him.hand, pose.handAX, pose.handAY, 0, 1, opacity);
-        put(at, him.hand, pose.handBX, pose.handBY, 0, 1, opacity);
+        put(at, him.hand, pose.handAX, pose.handAY, 0, 1, oHands);
+        put(at, him.hand, pose.handBX, pose.handBY, 0, 1, oHands);
     }
     let head = side ? (right ? him.headRight : him.headLeft) : him.headFront;
-    put(at, head, pose.headX, pose.headY, pose.headTurn, 1, opacity);
+    put(at, head, pose.headX, pose.headY, pose.headTurn, 1, oHead);
     // The antenna's light, at its end: front on (26, -62) from the head's
     // middle, side on behind.
     let tipDX = side ? (right ? -26.0 : 26.0) : 26.0;
-    put(at, him.tip, onHead(pose, tipDX, -62, true), onHead(pose, tipDX, -62, false), 0, 1,
-        opacity * pose.tip);
+    putTip(at, him, pose, onHead(pose, tipDX, -62, true), onHead(pose, tipDX, -62, false), oHead);
     // Eyes: front on two at (-17, -2) and (17, -2); side on one, at the
     // front of his visor (25, -2). They shut by squashing.
     let open = pose.open < 0.12 ? 0.12 : pose.open;
     if (side) {
         let ex = (right ? 25.0 : -25.0) + pose.look;
         put(at, him.eye, onHead(pose, ex, -2, true), onHead(pose, ex, -2, false), pose.headTurn,
-            1, opacity);
+            1, oHead);
     } else {
-        for (let ex of [-17.0, 17.0]) {
-            let ox = ex + pose.look;
-            drawEye(at, him, onHead(pose, ox, -2, true), onHead(pose, ox, -2, false),
-                    pose.headTurn, open, opacity);
+        drawFace(at, him, pose, open, oHead);
+    }
+}
+
+// A part on his head, its middle (dx, dy) from the head's, squashed
+// up and down to sy.
+function onFace(at: Place, part: Part, pose: Pose, dx: float, dy: float, sy: float, opacity: float) {
+    let size = at.size;
+    let w = part.width * size;
+    let h = part.height * sy * size;
+    let x = onHead(pose, dx, dy, true);
+    let y = onHead(pose, dx, dy, false);
+    drawSprite(at.c, part.sprite, at.ox + x * size - w / 2, at.oy + y * size - h / 2, w, h, opacity,
+               pose.headTurn, true);
+}
+
+// His face front on: the eyes (looking about and blinking) and mouth
+// the face says (the storyboard's f-sing, f-happy, f-curious, f-sleep,
+// f-glitch).
+function drawFace(at: Place, him: Him, pose: Pose, open: float, opacity: float) {
+    let f = pose.face;
+    if (f == faceCurious) {
+        put(at, him.faceCurious, pose.headX, pose.headY, pose.headTurn, 1, opacity);
+        return;
+    }
+    if (f == faceGlitch) {
+        put(at, him.faceGlitch, pose.headX, pose.headY, pose.headTurn, 1, opacity);
+        return;
+    }
+    for (let ex of [-17.0, 17.0]) {
+        let ox = ex + pose.look;
+        if (f == faceHappy) {
+            onFace(at, him.eyeHappy, pose, ox, 2, 1, opacity);
+        } else if (f == faceAsleep) {
+            onFace(at, him.eyeShut, pose, ox, 0, 1, opacity);
+        } else {
+            drawEye(at, him, onHead(pose, ox, f == faceSing ? -4.0 : -2.0, true),
+                    onHead(pose, ox, f == faceSing ? -4.0 : -2.0, false), pose.headTurn, open, opacity);
         }
     }
+    if (f == faceSing) {
+        let m = pose.mouth < 0.15 ? 0.15 : (pose.mouth > 1 ? 1.0 : pose.mouth);
+        onFace(at, him.mouthSing, pose, 0, 19, m, opacity);
+    } else if (f != faceAsleep) {
+        onFace(at, him.smile, pose, 0, 19, 1, opacity);
+    }
+}
+
+// Curled up asleep (CyclesHim.dc.html), all at 0.85: the scarf wrapped
+// under him, the bare body, his chest light, feet, one hand, his head,
+// eyes shut. The scarf starts at (-9.6, 60.6) on the body, turned with
+// it (the sheet's M60 174 with the body at 118 154, turned 62).
+function drawCurled(at: Place, him: Him, pose: Pose, opacity: float) {
+    let o = opacity * 0.85;
+    let t = pose.bodyTurn;
+    put(at, him.scarfAsleep, pose.bodyX + turnX(-9.6, 60.6, t), pose.bodyY + turnY(-9.6, 60.6, t), t - 62, 1, o);
+    put(at, him.bodyBare, pose.bodyX, pose.bodyY, t, 1, o);
+    put(at, him.core, pose.bodyX + turnX(0, 28, t), pose.bodyY + turnY(0, 28, t), 0, 0.75, o * pose.core);
+    put(at, him.foot, pose.footAX, pose.footAY, pose.footATurn, 1, o);
+    put(at, him.foot, pose.footBX, pose.footBY, pose.footBTurn, 1, o);
+    put(at, him.hand, pose.handBX, pose.handBY, 0, 1, o);
+    put(at, him.headAsleep, pose.headX, pose.headY, pose.headTurn, 1, o);
+    // The antenna's end, drooped 18 degrees on the head.
+    let ex = turnX(26, -62, 18);
+    let ey = turnY(26, -62, 18);
+    putTip(at, him, pose, onHead(pose, ex, ey, true), onHead(pose, ex, ey, false), o);
 }
 
 // A point in his frame, in the designs' units.
@@ -391,7 +659,8 @@ export function standing(): Pose {
         bodyX: 100, bodyY: 124, bodyTurn: 0, tailTurn: 0, core: 1, tip: 1,
         handAX: 52, handAY: 162, handBX: 148, handBY: 162,
         footAX: 82, footAY: 218, footATurn: 0, footBX: 118, footBY: 218, footBTurn: 0,
-        floorY: 246, lift: 0,
+        floorY: 246, lift: 0, curled: false, built: 4, face: faceSmile, mouth: 1, dream: 0,
+        board: 0, boardX: 104, boardY: 216, boardTurn: 0,
     };
 }
 
@@ -478,6 +747,82 @@ export function walkPose(t: float, facing: int): Pose {
         footATurn: smooth(a.fAT, b.fAT, c.fAT, d.fAT, i) * f,
         footBX: x(smooth(a.fBX, b.fBX, c.fBX, d.fBX, i)), footBY: smooth(a.fBY, b.fBY, c.fBY, d.fBY, i),
         footBTurn: smooth(a.fBT, b.fBT, c.fBT, d.fBT, i) * f,
+        floorY: 216,
+    };
+}
+
+// His ride (CyclesHim.dc.html): side on, leaning into it on his light
+// board, 6 poses in 0.9 seconds, bobbing and rocking round the board's
+// middle (104, 200), his scarf whipping. facing: 1 right, -1 left; t in
+// seconds. The speed lines are the scene's, not his.
+type RideStep = {
+    dy: float;          // the sheet's translate(0 dy)
+    rock: float;        // its rotate(rock 104 200)
+    end: float;         // the scarf's end, (-60, end) from (84, 116)
+};
+const rideSheet: RideStep[] = [
+    { dy: -10, rock: 0, end: 30 }, { dy: -7.4, rock: 2.6, end: 24 }, { dy: -7.4, rock: 2.6, end: 12 },
+    { dy: -10, rock: 0, end: 6 }, { dy: -12.6, rock: -2.6, end: 12 }, { dy: -12.6, rock: -2.6, end: 24 },
+];
+export const rideLoop = 0.9;            // seconds
+
+export function ridePose(t: float, facing: int): Pose {
+    let n = rideSheet.length;
+    let at = t / rideLoop * n;
+    let i = at - float(int(at));
+    let whole = int(at) % n;
+    let a = rideSheet[(whole - 1 + n) % n];
+    let b = rideSheet[whole];
+    let c = rideSheet[(whole + 1) % n];
+    let d = rideSheet[(whole + 2) % n];
+    let dy = smooth(a.dy, b.dy, c.dy, d.dy, i);
+    let rock = smooth(a.rock, b.rock, c.rock, d.rock, i);
+    let end = smooth(a.end, b.end, c.end, d.end, i);
+    // The tail's sprite ends at (-46, 34); turned to end towards (-60,
+    // end), less the body's own 10 degrees.
+    let tail = (atan2(end, -60) - atan2(34, -46)) * 180 / pi - 10;
+    let f = facing < 0 ? -1.0 : 1.0;
+    // The sheet's point, rocked and bobbed, then mirrored for left.
+    let x = (px: float, py: float): float => {
+        return 100 + (104 + turnX(px - 104, py - 200, rock) - 100) * f;
+    };
+    let y = (px: float, py: float): float => {
+        return 200 + turnY(px - 104, py - 200, rock) + dy;
+    };
+    return {
+        ...standing(),
+        facing: facing < 0 ? facingLeft : facingRight,
+        headX: x(112, 64), headY: y(112, 64), headTurn: (6 + rock) * f,
+        bodyX: x(102, 118), bodyY: y(102, 118), bodyTurn: (10 + rock) * f,
+        tailTurn: tail,
+        handAX: x(74, 160), handAY: y(74, 160), handBX: x(136, 140), handBY: y(136, 140),
+        footAX: x(88, 204), footAY: y(88, 204), footATurn: rock * f,
+        footBX: x(118, 204), footBY: y(118, 204), footBTurn: rock * f,
+        board: 1, boardX: x(104, 216), boardY: y(104, 216), boardTurn: rock * f,
+        floorY: 216, lift: -dy,
+    };
+}
+
+// His sleep (CyclesHim.dc.html): curled up, his chest light breathing
+// slowly over 3 seconds, his antenna's light violet. The drifting z's
+// are the scene's.
+const sleepGlow: float[] = [0.5, 0.7, 0.7, 0.5, 0.2, 0.2];
+export const sleepLoop = 3.0;           // seconds
+
+export function sleepPose(t: float): Pose {
+    let n = sleepGlow.length;
+    let at = t / sleepLoop * n;
+    let i = at - float(int(at));
+    let whole = int(at) % n;
+    let core = smooth(sleepGlow[(whole - 1 + n) % n], sleepGlow[whole], sleepGlow[(whole + 1) % n],
+                      sleepGlow[(whole + 2) % n], i);
+    return {
+        ...standing(),
+        curled: true, dream: 1, core: core,
+        headX: 134, headY: 124, headTurn: 22,
+        bodyX: 118, bodyY: 154, bodyTurn: 62,
+        handAX: 112, handAY: 192, handBX: 112, handBY: 192,
+        footAX: 52, footAY: 190, footATurn: 20, footBX: 70, footBY: 202, footBTurn: 8,
         floorY: 216,
     };
 }

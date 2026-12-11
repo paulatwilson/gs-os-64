@@ -11,7 +11,8 @@
  * instruments, on a chip of the song's own (gmsynth.h). Each 20 ms piece
  * moves it on a millisecond at a time, so its notes land to the ms.
  * And a voice, VoxBox (voxbox.h): a line spoken, and lines sung in time
- * with its song. Programs read their words into sounds themselves
+ * with its song. A program can ask where its song is, as heard: the
+ * server writes it into a share for it (SOUND_SONG_CLOCK). Programs read their words into sounds themselves
  * (libgs); the sounds come here in a share, are checked, and are made
  * into sound by rules.
  *
@@ -68,6 +69,8 @@ struct client {
         struct vox_say *say;
         int wait;                              /* samples into the next piece before it starts */
     } sung[SUNG];
+    int clock_share;                           /* its song's clock (gs_song_clock), or 0 */
+    struct gs_song_clock *clock;
 };
 
 static struct client clients[CLIENTS];
@@ -114,6 +117,41 @@ static void sung_stop(struct client *c)
     c->lines = NULL;
 }
 
+/* The song's clock, if the program keeps one: where it is, heard at
+ * `heard` (gs_uptime's ms). */
+static void clock_tell(struct client *c, u64 heard)
+{
+    struct gs_song_clock *k = c->clock;
+    if (!k)
+        return;
+    k->writes++;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    k->playing = c->song != NULL;
+    if (c->song) {
+        double quarter = c->song->midi.ticks_per_quarter;
+        k->beat = c->song->tick / quarter;
+        k->heard_ms = heard;
+        k->beats_a_ms = c->song_held ? 0 : c->song->ticks_a_ms / quarter;
+    }
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    k->writes++;
+}
+
+/* When what's being made now will be heard: after what's waiting. */
+static u64 heard_from_now(void)
+{
+    i64 left = no_card ? 0 : gs_sound_left();
+    return gs_uptime() + (u64)(left > 0 ? left : 0);
+}
+
+static void clock_drop(struct client *c)
+{
+    if (c->clock_share)
+        gs_share_drop(c->clock_share);
+    c->clock_share = 0;
+    c->clock = NULL;
+}
+
 static void song_stop(struct client *c)
 {
     sung_stop(c);
@@ -123,6 +161,7 @@ static void song_stop(struct client *c)
         c->song = NULL;
     }
     c->song_held = false;
+    clock_tell(c, 0);
 }
 
 static void client_quiet(struct client *c)
@@ -140,6 +179,7 @@ static void client_quiet(struct client *c)
 static void client_free(struct client *c)
 {
     client_quiet(c);
+    clock_drop(c);
     free(c->chip);
     free(c->spk.samples);
     memset(c, 0, sizeof(*c));
@@ -393,11 +433,28 @@ static void letter(const struct gs_message *m)
         break;
     case SOUND_SONG:
         song_start(c, l, data);
+        clock_tell(c, heard_from_now());
         break;
     case SOUND_SONG_PAUSE:
         if (c->song)
             c->song_held = l->arg != 0;
+        clock_tell(c, heard_from_now());
         break;
+    case SOUND_SONG_CLOCK: {
+        /* Kept only if it's the program's own, and big enough. */
+        struct gs_share_info info;
+        clock_drop(c);
+        if (gs_share_open((int)l->arg, &info) != GS_OK)
+            break;
+        if (info.bytes < sizeof(struct gs_song_clock)) {
+            gs_share_drop((int)l->arg);
+            break;
+        }
+        c->clock_share = (int)l->arg;
+        c->clock = (struct gs_song_clock *)(usize)info.address;
+        clock_tell(c, heard_from_now());
+        break;
+    }
     case SOUND_SONG_STOP:
         song_stop(c);
         break;
@@ -533,6 +590,9 @@ static void feed(void)
         left = 0;
     static short piece[PIECE * 2];
     for (; left < AHEAD && anything_playing(); left += 1000 * PIECE / RATE) {
+        for (int i = 0; i < CLIENTS; i++)      /* where each song is as this piece starts */
+            if (clients[i].task && clients[i].song)
+                clock_tell(&clients[i], gs_uptime() + (u64)left);
         mix_piece(piece);
         int err = gs_sound_add(piece, sizeof(piece), RATE, 2);
         if (err == GS_ERR_NOT_FOUND || err == GS_ERR_DENIED) {

@@ -139,6 +139,15 @@ Not tested: in QEMU (none in this session), and on Paul's Mac.
 - Tested on Linux, under the address and undefined-behaviour checkers: 20,000 random event lists written and read back, every event, tick and loop the same; bad lists refused.
 - Tested in QEMU: Tinker's theme played, recorded through QEMU's WAV output; saved as a MIDI file and checked with Python's mido.
 
+## The song's clock (11 Dec 2026)
+
+For Little Code Person's promo film, which keeps time with the song (code-person-spec, "The promo film"). *Claude's, for Paul to check.*
+
+- **`gs_song_beat(&beat)`**: where the program's song is now, as it's heard, in beats from its start (going back as it loops). `GS_ERR_NOT_FOUND` with no song, or no sound. Tinker's is `songBeat()`.
+- **How:** the first call makes a small share and gives it to Music Shop (`SOUND_SONG_CLOCK`), which writes in it a `gs_song_clock`: the song's beat as each 20 ms piece is made, when that piece will be heard (`gs_uptime()` now, plus what's waiting at the kernel), and how fast it goes on (0 while held). The program works out the beat now from those, so it moves smoothly between pieces. `writes` goes up before and after each write, so a reader never sees half of one.
+- Written as each piece is made, when the song starts, is held or goes on, and when it stops. The share goes when the program ends.
+- Tested: SongClock (promo-test.sh), in QEMU. *Not tested:* on the Mac; two programs' clocks at once.
+
 ## VoxBox, the voice (11 Dec 2026)
 
 Music Shop speaks and sings: `gs_say`, `gs_say_stop` and `gs_play_song_sung`, letters `SOUND_SAY` (10) and `SOUND_SAY_STOP` (11), and a song letter may carry lines to sing. All of it is in `docs/voxbox-spec.md`.

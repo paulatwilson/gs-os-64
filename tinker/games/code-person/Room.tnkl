@@ -1,0 +1,269 @@
+// Room: his home, the Core Room, drawn one way for the game and the film.
+// A Tinkle file beside them:
+//
+//     import { Room, newRoom, drawBackdrop, drawRoom } from "Room";
+//     let room = try newRoom(win, 0.75);
+//     drawBackdrop(canvas, room, 0, 0, 1);
+//     drawRoom(canvas, room, 0, 0, 1, 4, 1, 1);
+//
+// The game screen's design (docs/designs/code-person/Screen.dc.html), 1504
+// by 760 units, at k points a unit. Drawn once, glow and all, into
+// sprites: the backdrop (the grid and the dashed slots where rooms can
+// go), the furniture, and what changes: the power cell's bars and the
+// lamp's bulb.
+import { Window } from "Toolbox";
+import { Canvas, Path, rect, blurred, newPath, moveTo, lineTo, quadTo, arc, addRoundRect, addCircle, fillPath,
+         stroke, capRound, joinRound } from "Ink";
+import { Sprite, newSprite, drawSprite } from "Foundry";
+import { sin, cos, pi, floor } from "Maths";
+
+// The design's colours.
+const night = 0xFF080D1C;
+const gridLine = 0xFF121C3A;
+const slot = 0xFF2E4270;
+const roomFill = 0xFF0C1530;
+const shell = 0xFF0A1022;
+const cyan = 0xFF4DF3FF;
+const grey = 0xFF6F86BF;
+const amber = 0xFFFFC857;
+const violet = 0xFFB58CFF;
+const screenFill = 0xFF06202A;
+const green = 0xFF9BFF6A;
+
+export const designWidth = 1504.0;
+export const designHeight = 760.0;
+
+export type Room = {
+    k: float;
+    width: float;           // points
+    height: float;
+    backdrop: Sprite;
+    furniture: Sprite;
+    bar: Sprite;            // one of the power cell's bars, lit
+    bulb: Sprite;           // the lamp's bulb, and its light round it
+};
+
+// Drawing in the design's units, k points a unit, (dx, dy) units moved.
+type Pen = {
+    c: Canvas;
+    k: float;
+    dx: float;
+    dy: float;
+};
+function px(p: Pen, x: float): float {
+    return (x - p.dx) * p.k;
+}
+function py(p: Pen, y: float): float {
+    return (y - p.dy) * p.k;
+}
+function line(p: Pen, path: Path, w: float, colour: int) {
+    let outline = newPath();
+    stroke(outline, path, w * p.k, capRound, joinRound, 4);
+    fillPath(p.c, outline, colour);
+}
+function roundBox(p: Pen, path: Path, x: float, y: float, w: float, h: float, r: float) {
+    addRoundRect(path, px(p, x), py(p, y), w * p.k, h * p.k, r * p.k);
+}
+function from(p: Pen, path: Path, x: float, y: float) {
+    moveTo(path, px(p, x), py(p, y));
+}
+function to(p: Pen, path: Path, x: float, y: float) {
+    lineTo(path, px(p, x), py(p, y));
+}
+function sind(d: float): float {
+    return sin(d * pi / 180);
+}
+function cosd(d: float): float {
+    return cos(d * pi / 180);
+}
+
+// A dashed rounded box (dashes of `dash`, gaps the same): Ink has no
+// dashes, so each is a short line; the corners are a dash each.
+function dashedBox(p: Pen, x: float, y: float, w: float, h: float, r: float, dash: float, colour: int) {
+    let path = newPath();
+    let sides = [[x + r, y, x + w - r, y], [x + w, y + r, x + w, y + h - r],
+                 [x + w - r, y + h, x + r, y + h], [x, y + h - r, x, y + r]];
+    for (let s of sides) {
+        let long = s[2] - s[0] + s[3] - s[1];
+        let along = long < 0 ? -long : long;
+        let n = floor(along / (dash * 2));
+        for (let i = 0; i < n; i++) {
+            let a = (i * 2 + 0.5) / (n * 2);
+            let b = (i * 2 + 1.5) / (n * 2);
+            from(p, path, s[0] + (s[2] - s[0]) * a, s[1] + (s[3] - s[1]) * a);
+            to(p, path, s[0] + (s[2] - s[0]) * b, s[1] + (s[3] - s[1]) * b);
+        }
+    }
+    let corners = [[x + w - r, y + r, 270.0], [x + w - r, y + h - r, 0.0], [x + r, y + h - r, 90.0],
+                   [x + r, y + r, 180.0]];
+    for (let q of corners) {
+        let start = q[2] + 20;
+        from(p, path, q[0] + r * cosd(start), q[1] + r * sind(start));
+        arc(path, px(p, q[0]), py(p, q[1]), r * p.k, start, q[2] + 70);
+    }
+    line(p, path, 3, colour);
+}
+
+// Everything in the room that glows (the design's glow group), but the
+// bulb and the power cell's bars, which change.
+function furniture(p: Pen) {
+    let path = newPath();
+    roundBox(p, path, 252, 110, 1000, 510, 26);                 // the room
+    fillPath(p.c, path, roomFill);
+    line(p, path, 4, cyan);
+    path = newPath();
+    from(p, path, 276, 590);                                    // the floor
+    to(p, path, 1228, 590);
+    line(p, path, 5, cyan);
+    path = newPath();
+    from(p, path, 752, 112);                                    // the lamp's cord
+    to(p, path, 752, 186);
+    line(p, path, 3, grey);
+    path = newPath();
+    roundBox(p, path, 330, 190, 180, 120, 60);                  // the window
+    line(p, path, 4, grey);
+    path = newPath();
+    from(p, path, 366, 268);
+    to(p, path, 396, 234);
+    to(p, path, 422, 254);
+    to(p, path, 458, 214);
+    line(p, path, 4, cyan);
+    path = newPath();
+    roundBox(p, path, 300, 538, 270, 44, 22);                   // the bed
+    fillPath(p.c, path, shell);
+    line(p, path, 5, violet);
+    path = newPath();
+    from(p, path, 312, 538);
+    quadTo(path, px(p, 320), py(p, 492), px(p, 366), py(p, 492));
+    quadTo(path, px(p, 410), py(p, 492), px(p, 414), py(p, 538));
+    fillPath(p.c, path, shell);
+    line(p, path, 5, violet);
+    path = newPath();
+    from(p, path, 880, 590);                                    // the desk
+    to(p, path, 880, 498);
+    to(p, path, 1050, 498);
+    to(p, path, 1050, 590);
+    from(p, path, 866, 498);
+    to(p, path, 1064, 498);
+    line(p, path, 5, cyan);
+    path = newPath();
+    roundBox(p, path, 902, 376, 126, 92, 12);                   // the terminal
+    fillPath(p.c, path, screenFill);
+    line(p, path, 4, green);
+    path = newPath();
+    for (let l of [[920.0, 400, 970, 400], [920.0, 420, 1000, 420], [934.0, 440, 978, 440], [965.0, 468, 965, 498]]) {
+        from(p, path, l[0], l[1]);
+        to(p, path, l[2], l[3]);
+    }
+    line(p, path, 4, green);
+    path = newPath();
+    roundBox(p, path, 1096, 372, 118, 212, 22);                 // the power cell
+    fillPath(p.c, path, shell);
+    line(p, path, 5, amber);
+}
+
+// The power cell's bars, bottom first (the design's y), 70 units long.
+const barYs: float[] = [552, 520, 488, 456, 424];
+const barRoom = 24.0;               // round a bar for its glow, in units
+
+// One bar, in its sprite.
+function oneBar(into: Canvas, k: float) {
+    let p: Pen = { c: into, k: k, dx: 1120 - barRoom, dy: -6 - barRoom };
+    let path = newPath();
+    from(p, path, 1120, 0);
+    to(p, path, 1190, 0);
+    line(p, path, 12, amber);
+}
+
+export function newRoom(win: Window, k: float): Room, error {
+    let width = designWidth * k;
+    let height = designHeight * k;
+    let backdrop = try newSprite(win, width, height, (c) => {
+        let p: Pen = { c: c, k: k, dx: 0, dy: 0 };
+        rect(c, 0, 0, width, height, night);
+        // The design's 40-unit grid.
+        let g = newPath();
+        for (let x = 0.0; x < designWidth; x += 40) {
+            from(p, g, x, 0);
+            to(p, g, x, designHeight);
+        }
+        for (let y = 0.0; y < designHeight; y += 40) {
+            from(p, g, 0, y);
+            to(p, g, designWidth, y);
+        }
+        let outline = newPath();
+        stroke(outline, g, 1, capRound, joinRound, 4);
+        fillPath(c, outline, gridLine);
+        // Where rooms can go: either side, and above (being built).
+        dashedBox(p, -160, 110, 398, 510, 26, 12, slot);
+        dashedBox(p, 1266, 110, 398, 510, 26, 12, slot);
+        dashedBox(p, 252, -420, 1000, 516, 26, 12, 0x809BFF6A);
+        return none;
+    });
+    let furnished = try newSprite(win, width, height, (c) => {
+        try blurred(c, 6 * k, 6 * k, (b) => {
+            furniture({ c: b, k: k, dx: 0, dy: 0 });
+            return none;
+        });
+        furniture({ c: c, k: k, dx: 0, dy: 0 });
+        return none;
+    });
+    // A bar, its middle at the middle of its sprite.
+    let barW = 70 + 2 * barRoom;
+    let barH = 12 + 2 * barRoom;
+    let bar = try newSprite(win, barW * k, barH * k, (c) => {
+        try blurred(c, 6 * k, 6 * k, (b) => {
+            oneBar(b, k);
+            return none;
+        });
+        oneBar(c, k);
+        return none;
+    });
+    // The bulb (14 units round) and its light, 60 units round.
+    let bulb = try newSprite(win, 140 * k, 140 * k, (c) => {
+        try blurred(c, 18 * k, 18 * k, (b) => {
+            let h = newPath();
+            addCircle(h, 70 * k, 70 * k, 42 * k);
+            fillPath(b, h, 0x40FFC857);
+            return none;
+        });
+        try blurred(c, 6 * k, 6 * k, (b) => {
+            let h = newPath();
+            addCircle(h, 70 * k, 70 * k, 14 * k);
+            fillPath(b, h, amber);
+            return none;
+        });
+        let s = newPath();
+        addCircle(s, 70 * k, 70 * k, 14 * k);
+        fillPath(c, s, amber);
+        return none;
+    });
+    return { k: k, width: width, height: height, backdrop: backdrop, furniture: furnished, bar: bar, bulb: bulb },
+           none;
+}
+
+// The grid and the empty slots, its top left at (x, y).
+export function drawBackdrop(c: Canvas, room: Room, x: float, y: float, opacity: float) {
+    drawSprite(c, room.backdrop, x, y, room.width, room.height, opacity, 0, true);
+}
+
+// The room, its top left at (x, y), at size (1: as made). bars: how many
+// of the power cell's five bars are lit, 0 to 5 (the one filling,
+// partly); the rest show at 0.3, as the design's empty bar. lamp: how
+// bright the lamp is, 0 to 1.
+export function drawRoom(c: Canvas, room: Room, x: float, y: float, size: float, bars: float, lamp: float,
+                         opacity: float) {
+    let k = room.k * size;
+    drawSprite(c, room.furniture, x, y, room.width * size, room.height * size, opacity, 0, true);
+    let bw = (70 + 2 * barRoom) * k;
+    let bh = (12 + 2 * barRoom) * k;
+    for (let i = 0; i < barYs.length; i++) {
+        let lit = bars - i;
+        let o = lit >= 1 ? 1.0 : (lit <= 0 ? 0.3 : 0.3 + 0.7 * lit);
+        drawSprite(c, room.bar, x + (1120 - barRoom) * k, y + (barYs[i] - 6 - barRoom) * k, bw, bh, o * opacity, 0,
+                   true);
+    }
+    let b = 140 * k;
+    drawSprite(c, room.bulb, x + 752 * k - b / 2, y + 200 * k - b / 2, b, b, (0.25 + 0.75 * lamp) * opacity, 0,
+               true);
+}

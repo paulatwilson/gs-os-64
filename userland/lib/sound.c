@@ -277,3 +277,41 @@ int gs_song_stop(void)
 {
     return post(SOUND_SONG_STOP, 0, 0, NULL, 0);
 }
+
+/* The song's clock: a share of our own the server writes in, made and
+ * handed over the first time we're asked. */
+static struct gs_song_clock *song_clock;
+
+int gs_song_beat(double *beat)
+{
+    if (!song_clock) {
+        struct gs_share_info info;
+        int number = gs_share_make(sizeof(struct gs_song_clock), &info);
+        if (number < 0)
+            return number;
+        struct gs_song_clock *k = (struct gs_song_clock *)(usize)info.address;
+        memset(k, 0, sizeof(*k));
+        int server = gs_box_owner(MUSICSHOP_BOX);
+        int err = server < 0 ? GS_ERR_NOT_FOUND : gs_share_give(number, server, 0);
+        if (!err)
+            err = post(SOUND_SONG_CLOCK, (u32)number, 0, NULL, 0);
+        if (err) {
+            gs_share_drop(number);
+            return err;
+        }
+        song_clock = k;
+        return GS_ERR_NOT_FOUND;
+    }
+    struct gs_song_clock k;
+    u32 before;
+    do {                                        /* again if it was written meanwhile */
+        before = song_clock->writes;
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        k = *song_clock;
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    } while ((before & 1) || song_clock->writes != before);
+    if (!k.playing)
+        return GS_ERR_NOT_FOUND;
+    *beat = k.beat + ((double)gs_uptime() - (double)k.heard_ms) * k.beats_a_ms;
+    return GS_OK;
+}

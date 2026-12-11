@@ -208,19 +208,19 @@ function bridge(): Section {
     ] };
 }
 
-// The ending, in the last chorus's key: two bars of the chorus's drive as
-// he sings the title, then one last hit, rung out.
-function outro(): Section {
+// The ending, in the last chorus's key (lift): two bars of the chorus's
+// drive as he sings the title, then one last hit, rung out.
+function outro(lift: int): Section {
     return { ...blank("Ending", [chA, chF]),
-             lift: 2, drums: "drive", crash: true, arpFrom: 0.5, arpTo: 0.3, pad: 0.4,
+             lift: lift, drums: "drive", crash: true, arpFrom: 0.5, arpTo: 0.3, pad: 0.4,
              sung: [
         { bar: 0, words: "Little code person",
           notes: [[0, 57, 1], [1, 57, 1], [2, 60, 2], [4, 59, 1], [5, 57, 3]] },
     ] };
 }
-function lastHit(): Section {
+function lastHit(lift: int): Section {
     return { ...blank("Last hit", [chA, chA]),
-             lift: 2, drums: "hit", crash: true, arpFrom: 0, arpTo: 0, pad: 0.5, hold: true };
+             lift: lift, drums: "hit", crash: true, arpFrom: 0, arpTo: 0, pad: 0.5, hold: true };
 }
 
 // ---- Playing a section, a bar at a time ----
@@ -429,9 +429,15 @@ function fullSections(): Section[] {
         bridge(),
         chorusA(2),
         chorusB(2),
-        outro(),
-        lastHit(),
+        outro(2),
+        lastHit(2),
     ];
+}
+
+// The short version, for the game's intro: the intro, one chorus, and
+// the ending in the chorus's own key. About 57 seconds.
+function shortSections(): Section[] {
+    return [introStart(), introBuild(), chorusA(0), chorusB(0), outro(0), lastHit(0)];
 }
 
 // The title: the intro once, then round the chorus for ever (as before).
@@ -444,13 +450,24 @@ export function fullTheme(): Song {
     return song(fullSections(), 0);
 }
 
-// Where each section of the whole song starts.
-export function fullMarks(): Mark[] {
-    let marks: Mark[] = [];
+// Where each section starts.
+function marks(sections: Section[]): Mark[] {
+    let found: Mark[] = [];
     let at = 0.0;
-    for (let s of fullSections()) {
-        marks = [...marks, { name: s.name, beat: at }];
+    for (let s of sections) {
+        found = [...found, { name: s.name, beat: at }];
         at += s.chords.length * 4;
     }
-    return marks;
+    return found;
+}
+export function fullMarks(): Mark[] {
+    return marks(fullSections());
+}
+
+// The short version, for the game's intro, and where its sections start.
+export function shortTheme(): Song {
+    return song(shortSections(), 0);
+}
+export function shortMarks(): Mark[] {
+    return marks(shortSections());
 }

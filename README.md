@@ -422,7 +422,8 @@ and the Toolbox for windowed programs.
   once and then moved, stretched, turned and faded, by the GPU or Ink;
   `newLayer` and `drawLayer` give layers, kept and scrolling, drawn again
   only where they changed; `newMesh` and `draw3d` draw 3D on the GPU)
-  (SVG files too, with `openPicture`, freed by Tinker once nothing holds them),
+  (SVG files too, with `openPicture`, or an SVG's own text with `pictureOf`,
+  freed by Tinker once nothing holds them),
   with the mouse (`onMouseDown` and the rest) to draw with; `onFrame` and
   `isKeyDown("ArrowLeft")` run a game, `onKeyDown` hands over each key pressed,
   and `drawCursor` draws GS/OS's text cursor after text a program draws;
@@ -430,7 +431,8 @@ and the Toolbox for windowed programs.
   `import { now, dateOf } from "Clock";` gives the time and date where the
   computer is (UK time, with summer time); and
   `import { playSong } from "MusicShop";` plays sound, with `playMusic` playing
-  music written in Tinker itself (and `saveSong` saving it as a MIDI file), and
+  music written in Tinker itself (and `saveSong` saving it as a MIDI file),
+  `songBeat()` says where the song is as it's heard, so pictures keep time, and
   `say("Hello", plainVoice())` speaks: VoxBox, a robot voice made by rules, with a
   British accent, that can sing a song's lines in time (`docs/voxbox-spec.md`). A program that goes wrong (overflow, dividing by zero,
   a decimal too big) stops with its file and line, in the system log too.
@@ -722,7 +724,9 @@ tinker/            Tinker, GS/OS 64's own language (docs/tinker-spec.md):
                    (userland/commands/tinker.c), which runs inside GS/OS
                    games/ holds games written in Tinker
                    (code-person: Little Code Person's title, Title,
-                   and the game, Game; Him draws him for both)
+                   the game, Game, and the promo film, Promo, with
+                   the game's short intro; Him draws him, Room his
+                   room, Cast the cast and Scout, Theme the song)
 sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and

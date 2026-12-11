@@ -161,6 +161,21 @@ struct tk_two tinker_openPicture(struct tk_string *file)
     return r;
 }
 
+/* An SVG picture from its text, as an SVG file holding it is read. */
+struct tk_two tinker_pictureOf(struct tk_string *svg)
+{
+    const char *why = NULL;
+    ink_picture *pic = ink_picture_from_memory(svg->bytes, (u64)svg->len, &why);
+    struct tk_two r = { 0, 0 };
+    if (pic)
+        r.a = (i64)tk_rt_handle(pic, give_up_picture);
+    else if (why && strcmp(why, ink_out_of_memory) == 0)
+        tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
+    else
+        r.b = (i64)tk_rt_error_about("the picture", strlen("the picture"), why ? why : "can't be read");
+    return r;
+}
+
 /* Drawn fitted into the box, centred, keeping its shape; opacity 1 is
  * solid, 0 not there at all. */
 void tinker_drawPicture(struct tk_handle *c, struct tk_handle *picture, double x, double y, double width,
@@ -274,6 +289,12 @@ void tinker_addRoundRect(struct tk_handle *path, double x, double y, double widt
 void tinker_addCircle(struct tk_handle *path, double cx, double cy, double radius)
 {
     ink_add_circle(path->c, (float)cx, (float)cy, (float)radius);
+    kept(path);
+}
+
+void tinker_addEllipse(struct tk_handle *path, double cx, double cy, double rx, double ry)
+{
+    ink_add_ellipse(path->c, (float)cx, (float)cy, (float)rx, (float)ry);
     kept(path);
 }
 

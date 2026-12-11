@@ -363,6 +363,18 @@ void ink_add_circle(ink_path *p, float cx, float cy, float r)
     ink_arc(p, cx, cy, r, 0, 360);
 }
 
+/* Four cubic curves, clockwise from the right, as svg.c's pen_ellipse. */
+void ink_add_ellipse(ink_path *p, float cx, float cy, float rx, float ry)
+{
+    const float k = 0.5522847f;
+    ink_move_to(p, cx + rx, cy);
+    ink_cubic_to(p, cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry);
+    ink_cubic_to(p, cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy);
+    ink_cubic_to(p, cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry);
+    ink_cubic_to(p, cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy);
+    ink_close(p);
+}
+
 /* ---- Lines: an outline drawn with a pen of some width ----
  * Each piece (a band along every straight part, the joins and the
  * ends) is added as its own outline, all turning the same way, so where

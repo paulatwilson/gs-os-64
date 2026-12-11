@@ -28,6 +28,7 @@ OLD='    return tk_rt_text(l.place, (i64)strlen(l.place));'
 NEW='    char big[4096]; memset(big, 1, sizeof(big)); (void)tk_rt_text(big, sizeof(big)); /* LEAK ON PURPOSE */
     return tk_rt_text(l.place, (i64)strlen(l.place));'
 ALSO='tinker/games/code-person/Him.tnkl|Him|TNKL
+tinker/games/code-person/Room.tnkl|Room|TNKL
 tinker/games/code-person/Game.tnkr|Game|TNKR
 tinker/games/code-person/Title.tnkr|Title|TNKR
 tinker/games/code-person/Theme.tnkl|Theme|TNKL

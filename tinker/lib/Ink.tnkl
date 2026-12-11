@@ -43,6 +43,9 @@ export function blurred(canvas: Canvas, sx: float, sy: float, draw: (canvas: Can
 // holds it.
 export type Picture;
 export function openPicture(file: string): Picture | none, error;
+// The same, from an SVG's own text, as a file holding it would be read:
+// for a picture written into the program.
+export function pictureOf(svg: string): Picture | none, error;
 // Drawn fitted into the box, centred, keeping its shape; opacity 1 is
 // solid, 0 not there at all.
 export function drawPicture(canvas: Canvas, picture: Picture, x: float, y: float, width: float, height: float,
@@ -89,6 +92,7 @@ export function pathEvenOdd(path: Path, on: bool);
 export function addRect(path: Path, x: float, y: float, width: float, height: float);
 export function addRoundRect(path: Path, x: float, y: float, width: float, height: float, radius: float);
 export function addCircle(path: Path, cx: float, cy: float, radius: float);
+export function addEllipse(path: Path, cx: float, cy: float, rx: float, ry: float);  // rx across, ry down
 // Words' outlines, as text would draw them (their baseline at y, starting
 // at x), with spacing points after each letter; gives back how wide they
 // are. So words can be filled with a gradient, outlined with stroke, or

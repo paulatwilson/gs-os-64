@@ -127,6 +127,8 @@ void ink_path_even_odd(ink_path *p, bool on);
 void ink_add_rect(ink_path *p, float x, float y, float w, float h);
 void ink_add_round_rect(ink_path *p, float x, float y, float w, float h, float radius);
 void ink_add_circle(ink_path *p, float cx, float cy, float radius);
+/* rx across, ry up and down, as SVG's <ellipse>. */
+void ink_add_ellipse(ink_path *p, float cx, float cy, float rx, float ry);
 
 void ink_fill_path(ink_canvas *c, const ink_path *p, ink_colour colour);
 

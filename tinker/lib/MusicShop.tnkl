@@ -17,6 +17,11 @@ export function playSong(file: string, loop: bool): error;
 // The song held where it is (true), or on again (false).
 export function pauseSong(paused: bool): error;
 export function stopSong(): error;
+// Where the program's song is now, as it's heard, in beats from its
+// start (going back as it loops), so pictures can keep time with it:
+// -1 if none is playing or there's no sound. Asked for the first time,
+// it's -1 until the song's next 20 ms.
+export function songBeat(): float;
 // Every sound of the program's playing now stops; its song goes on.
 export function stopSounds(): error;
 
