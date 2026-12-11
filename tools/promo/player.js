@@ -101,7 +101,7 @@
 
     // Making the video: every frame drawn in turn, by the film's own
     // clock rather than as it plays, and encoded (WebCodecs) with the
-    // song into an MP4 (mp4-muxer). So none is dropped however slow a
+    // song into an MP4 (mp4-muxer), the song's sound as preview.sh made it. So none is dropped however slow a
     // frame is to draw: 4K takes longer than the film lasts, but nothing
     // is lost. Chrome writes it straight to the file you choose; other
     // browsers keep it in memory and save it to Downloads.
@@ -123,26 +123,48 @@
         wait();
     });
 
+    // An ADTS file's frames (preview.sh's AAC), with its sample rate,
+    // channels and the AudioSpecificConfig an MP4 needs. null if none.
+    const aacRates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+    const aacFrames = (base64) => {
+        if (!base64) return null;
+        const b = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        const frames = [];
+        let rate = 0, channels = 0, config = null;
+        for (let at = 0; at + 7 <= b.length;) {
+            if (b[at] !== 0xff || (b[at + 1] & 0xf0) !== 0xf0) return null;
+            const header = b[at + 1] & 1 ? 7 : 9;               // no CRC, or one
+            const kind = (b[at + 2] >> 6) + 1;                  // 2: AAC LC
+            const rateAt = (b[at + 2] >> 2) & 15;
+            const ch = ((b[at + 2] & 1) << 2) | (b[at + 3] >> 6);
+            const length = ((b[at + 3] & 3) << 11) | (b[at + 4] << 3) | (b[at + 5] >> 5);
+            if (!config) {
+                rate = aacRates[rateAt];
+                channels = ch;
+                config = new Uint8Array([(kind << 3) | (rateAt >> 1), ((rateAt & 1) << 7) | (ch << 3)]);
+            }
+            frames.push(b.subarray(at + header, at + length));
+            at += length;
+        }
+        return frames.length ? { frames, rate, channels, config } : null;
+    };
+
     $("record").onclick = async () => {
         if (making) return;
-        if (!window.VideoEncoder || !window.AudioEncoder) {
+        if (!window.VideoEncoder) {
             $("status").textContent = "This browser can't make videos: use Chrome or a newer Safari.";
             return;
         }
         stop();
         const [w, h] = [canvas.width, canvas.height];
         const video = await pick(VideoEncoder, videoConfigs(w, h));
-        const rate = buffer.sampleRate;
-        const sound = await pick(AudioEncoder, [
-            { codec: "mp4a.40.2", sampleRate: rate, numberOfChannels: 2, bitrate: 256000 },
-            { codec: "opus", sampleRate: rate, numberOfChannels: 2, bitrate: 256000 },
-        ]);
+        const sound = aacFrames(short ? page.shortAac : page.fullAac);
         if (!video) {
             $("status").textContent = `This browser can't make ${$("size").value} video on the video chip: try Chrome.`;
             return;
         }
         if (!sound) {
-            $("status").textContent = "This browser can't make the video's sound: try Chrome.";
+            $("status").textContent = "The song's AAC is missing: run preview.sh again.";
             return;
         }
         const name = `Little Code Person ${short ? "intro" : "promo"} ${$("size").value}.mp4`;
@@ -164,33 +186,22 @@
         const muxer = new Mp4Muxer.Muxer({
             target,
             video: { codec: "avc", width: w, height: h, frameRate: fps },
-            audio: { codec: sound.codec === "opus" ? "opus" : "aac", numberOfChannels: 2, sampleRate: rate },
+            audio: { codec: "aac", numberOfChannels: sound.channels, sampleRate: sound.rate },
             fastStart: false,
         });
         let failed = null;
         const videoOut = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => { failed = e; } });
         videoOut.configure(video);
-        const soundOut = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: (e) => { failed = e; } });
-        soundOut.configure(sound);
         const length = buffer.duration + 4;
         try {
-            // The song, both sides the same, then silence to the end.
-            const total = Math.round(length * rate);
-            const left = buffer.getChannelData(0);
-            const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
-            const piece = 4800;
-            for (let at = 0; at < total && !failed; at += piece) {
-                const n = Math.min(piece, total - at);
-                const data = new Float32Array(n * 2);
-                for (let i = 0; i < n; i++) {
-                    data[i] = at + i < left.length ? left[at + i] : 0;
-                    data[n + i] = at + i < right.length ? right[at + i] : 0;
-                }
-                const d = new AudioData({ format: "f32-planar", sampleRate: rate, numberOfFrames: n, numberOfChannels: 2,
-                                         timestamp: Math.round(at / rate * 1e6), data });
-                soundOut.encode(d);
-                d.close();
-            }
+            // The song, as preview.sh made it: each AAC frame, as it is.
+            const frameUs = 1024 / sound.rate * 1e6;
+            sound.frames.forEach((data, i) => {
+                muxer.addAudioChunkRaw(data, "key", Math.round(i * frameUs), Math.round(frameUs),
+                                       i === 0 ? { decoderConfig: { codec: "mp4a.40.2", sampleRate: sound.rate,
+                                                                    numberOfChannels: sound.channels,
+                                                                    description: sound.config } } : undefined);
+            });
             // The pictures, a frame at a time.
             const frames = Math.ceil(length * fps);
             for (let i = 0; i < frames && !failed; i++) {
@@ -207,7 +218,6 @@
             }
             if (failed) throw failed;
             await videoOut.flush();
-            await soundOut.flush();
             muxer.finalize();
             if (file) {
                 await file.close();
@@ -223,7 +233,7 @@
             $("status").textContent = `The video stopped: ${e.message || e}`;
             if (file) try { await file.abort(); } catch (x) {}
         }
-        try { videoOut.close(); soundOut.close(); } catch (e) {}
+        try { videoOut.close(); } catch (e) {}
         making = false;
         $("record").disabled = false;
         offset = 0;

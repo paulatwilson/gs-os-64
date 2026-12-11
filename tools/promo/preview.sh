@@ -66,6 +66,17 @@ EOF
 for which in full short; do
     song_text $which > "$OUT/$which.song"
     "$OUT/song" "$OUT/$which.wav" build/voxbox/Words "$OUT/$which.song" "$OUT/$which.syllables"
+    # The video's sound, made once here as AAC (the Mac's own encoder),
+    # for Make video to put in the MP4 as it is: browsers' own AAC
+    # encoders can't be counted on.
+    if command -v afconvert >/dev/null 2>&1; then
+        afconvert -f adts -d aac -b 256000 "$OUT/$which.wav" "$OUT/$which.aac"
+    elif command -v ffmpeg >/dev/null 2>&1; then
+        ffmpeg -v error -y -i "$OUT/$which.wav" -c:a aac -b:a 256k -f adts "$OUT/$which.aac"
+    else
+        echo "Making the video's sound needs afconvert (every Mac has it) or ffmpeg." >&2
+        exit 1
+    fi
 done
 
 # The page: everything in one file, so it opens straight from the disk.
@@ -85,7 +96,8 @@ for which in ["full", "short"]:
     for line in open(f"{out}/{which}.syllables", encoding="utf-8"):
         words, counts = line.rstrip("\n").split("\t")
         syllables[words] = [int(c) for c in counts.split()]
-page = {"fonts": fonts, "files": files, "syllables": syllables, "fullSong": b64(f"{out}/full.wav"), "shortSong": b64(f"{out}/short.wav")}
+page = {"fonts": fonts, "files": files, "syllables": syllables, "fullSong": b64(f"{out}/full.wav"), "shortSong": b64(f"{out}/short.wav"),
+        "fullAac": b64(f"{out}/full.aac"), "shortAac": b64(f"{out}/short.aac")}
 html = open("tools/promo/preview.html", encoding="utf-8").read()
 script = lambda p: open(p, encoding="utf-8").read().replace("</script", "<\\/script")
 html = (html.replace("/*TK*/", script("tools/promo/tk.js"))
