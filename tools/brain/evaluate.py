@@ -2,6 +2,7 @@
 """Compare saved brain checkpoints with fixed prompts and validation batches."""
 import argparse
 import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -27,6 +28,28 @@ def sha(path):
         for block in iter(lambda: f.read(1024 * 1024), b''): h.update(block)
     return h.hexdigest()
 
+def situation_replies(checkpoint, run, tokenizer):
+    """Read only the exact situation training tokens used by this checkpoint."""
+    relative = 'npc/situations/train.bin'
+    expected = checkpoint['provenance']['inputs'].get(relative)
+    if expected is None: return None
+    path = WORK / relative
+    if not path.exists() or sha(path) != expected:
+        path = run / 'situation-data/train.bin'
+    if not path.exists() or sha(path) != expected: return None
+    ids = np.fromfile(path, dtype='<u2')
+    replies = set()
+    start = None
+    for i, token in enumerate(ids):
+        if token == 1:
+            start = i + 1
+        elif token == 2 and start is not None:
+            row = tokenizer.decode(ids[start:i].tolist())
+            match = re.fullmatch(r'\[Mood: [^\]]+\] \[Situation: [^\]]+\] -> "(.*)"', row)
+            if match: replies.add(match.group(1))
+            start = None
+    return replies
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('checkpoint', type=Path, help='checkpoint.pt or a numbered checkpoint')
@@ -41,6 +64,7 @@ def main():
     if sha(tokenizer_path) != provenance['tokenizer_sha256']:
         raise SystemExit('Run tokenizer does not match checkpoint')
     tokenizer = spm.SentencePieceProcessor(model_file=str(tokenizer_path))
+    known_replies = situation_replies(checkpoint, run, tokenizer)
     model = Transformer(ModelArgs(**checkpoint['model_args']))
     model.load_state_dict(checkpoint['model']); model.eval()
     context = checkpoint['model_args']['max_seq_len']
@@ -65,6 +89,8 @@ def main():
                 model(x, y); scores.append(model.last_loss.item())
             print(f'  {relative}: {sum(scores)/len(scores):.3f}')
         print('\nSample replies, seed 1, temperature 0.8, top 40:')
+        if known_replies is None:
+            print('  Exact-match check unavailable: matching situation training data not found.')
         for mood, situation in PROMPTS:
             prefix = f'[Mood: {mood}] [Situation: {situation}] -> "'
             ids = [1] + tokenizer.encode(prefix); output = []
@@ -75,6 +101,11 @@ def main():
                 token = top.indices[torch.multinomial(torch.softmax(top.values, dim=-1), 1)].item()
                 if token == 2: break
                 ids.append(token); output.append(token)
-            print(f'  {mood} / {situation}: {tokenizer.decode(output)!r}')
+            text = tokenizer.decode(output)
+            # Only mark a complete quoted reply, not a partial or similar one.
+            complete = text.endswith('"')
+            reply = text[:-1] if complete else text
+            marker = ' [exact situation training line]' if complete and known_replies is not None and reply in known_replies else ''
+            print(f'  {mood} / {situation}: {text!r}{marker}')
 
 if __name__ == '__main__': main()

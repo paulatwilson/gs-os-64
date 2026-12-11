@@ -1,5 +1,5 @@
-// Tinker Workshop, steps 1 to 3: Code and Run, Live and Inspector,
-// Controls and Design (docs/workshop-spec.md), in the look of the
+// Tinker Workshop, steps 1 to 4: Code and Run, Live and Inspector,
+// Controls and Design, Flow (docs/workshop-spec.md), in the look of the
 // approved mockup (docs/workshop-mockups/c-split.html).
 //
 // One window. Under the title bar, the toolbar: Run, Debug, Pause, Stop,
@@ -11,7 +11,8 @@
 // build messages, print output and problems (click one to jump to its
 // line). On the right, the app: Live (running inside the Workshop,
 // showProgramIn: clicking a control picks it and jumps to the line that
-// made it), Flow (step 4) and Design (the app frozen: dragging a control
+// made it), Flow (boxes and wires: windows and their controls, the
+// handlers, and the values they change; click a box for its code) and Design (the app frozen: dragging a control
 // moves it, its corner resizes it, and the numbers in its line change).
 // The Inspector under it shows the picked control.
 //
@@ -30,10 +31,13 @@ import {
     setRows, setText, getText, getChoice, setChoice, setEnabled, moveAt,
     setLineNumbers, setTabSpaces, setAutoIndent, setCodeColours, setReadOnly, goToLine,
     setSizeLimitsAt, onResize, onClick, onChoose, onEdit, onTimer, showProgramIn,
-    onPaintBehind, drawTitleBar, redraw, onMouseDown, setButtonStyle, buttonGo, buttonTool,
+    onPaintBehind, drawTitleBar, redraw, onMouseDown, onMouseMove, onMouseUp, setButtonStyle, buttonGo, buttonTool,
     newMenu, addItem, addSeparator, setMenuBar, run
 } from "Toolbox";
-import { Canvas, rect, roundRect, circle, text, textWidth, newPath, moveTo, lineTo, close, fillPath } from "Ink";
+import {
+    Canvas, rect, roundRect, circle, text, textWidth, newPath, moveTo, lineTo, cubicTo, close, fillPath,
+    stroke, capButt, joinRound
+} from "Ink";
 import { startProgram, readOutput, hasEnded, endCode, stopProgram } from "Programs";
 
 // A file of the project: its name (as Tinker names it in problems), where
@@ -701,6 +705,560 @@ function drawInspector(c: Canvas) {
     }
 }
 
+// ---- Flow: how the app works, as boxes and wires ----
+//
+// Worked out from the code each time it's drawn, never saved. Windows
+// with their controls; a box for each handler (`onClick · more`), wired
+// from its control's dot and showing its first lines; and the values the
+// handlers change (`count`), wired to the controls that show them.
+
+// A window the program makes: its name, title and line.
+type FlowWindow = {
+    name: string;
+    title: string;
+    line: int;
+    controls: string[];
+    lines: int[];              // the line that makes each control
+};
+
+// A handler: its event, the control (or window) it's set on, the file and
+// line where its code is, that file's name if it's a Tinkle file, its
+// first lines, and the values it changes.
+type FlowHandler = {
+    event: string;
+    on: string;
+    file: int;
+    line: int;
+    from: string;
+    body: string[];
+    changes: string[];
+};
+
+// A value a handler changes: its name, the line it's made on, what it
+// starts as, and the controls that show it.
+type FlowValue = {
+    name: string;
+    line: int;
+    first: string;
+    shownBy: string[];
+};
+
+// A box drawn, for clicks: where it is, and the file and line it jumps to.
+type FlowBox = {
+    x: int;
+    y: int;
+    w: int;
+    h: int;
+    file: int;
+    line: int;
+};
+
+let flowWindows: FlowWindow[] = [];
+let flowHandlers: FlowHandler[] = [];
+let flowValues: FlowValue[] = [];
+let flowBoxes: FlowBox[] = [];
+let flowStale = false;         // the code changed since Flow was drawn
+
+// A control's dot, for dragging a new handler out of it.
+type FlowDot = {
+    x: int;
+    y: int;
+    name: string;
+};
+let flowDots: FlowDot[] = [];
+let dragging = "";             // the control whose dot is being dragged, or ""
+let dragX = 0;
+let dragY = 0;
+let dragFromX = 0;
+let dragFromY = 0;
+
+// A file's text as it is now: the code pane's, if it's showing that file.
+function textNow(i: int): string {
+    if (i == current && !thisControl && files.length > 0) {
+        return getText(code);
+    }
+    return files[i].text;
+}
+
+let wordish = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
+
+// Whether a line has the name as a whole word: "count" but not "counter".
+function hasWord(line: string, name: string): bool {
+    if (name == "") {
+        return false;
+    }
+    let from = 0;
+    let at = line.indexOf(name);
+    while (at >= 0) {
+        let before = at == 0 ? " " : line.slice(at - 1, at);
+        let after = at + name.length >= line.length ? " " : line.slice(at + name.length, at + name.length + 1);
+        if (wordish.indexOf(before) < 0 && wordish.indexOf(after) < 0) {
+            return true;
+        }
+        from = at + 1;
+        let next = line.slice(from, line.length).indexOf(name);
+        at = next < 0 ? -1 : from + next;
+    }
+    return false;
+}
+
+// How far "{" and "}" move in one line.
+function braces(line: string): int {
+    return line.split("{").length - line.split("}").length;
+}
+
+// The lines inside a block that opens on line `at` (from 0), to where its
+// braces close.
+function blockOf(all: string[], at: int): string[] {
+    let depth = braces(all[at]);
+    let inner: string[] = [];
+    let i = at + 1;
+    while (i < all.length && depth > 0) {
+        depth += braces(all[i]);
+        if (depth > 0) {
+            inner = [...inner, all[i]];
+        }
+        i++;
+    }
+    return inner;
+}
+
+// Where `function name(` is, in any file: [file, line from 0], or [-1, -1].
+function functionAt(name: string): int[] {
+    for (let fi = 0; fi < files.length; fi++) {
+        let all = textNow(fi).split("\n");
+        for (let i = 0; i < all.length; i++) {
+            let t = all[i].trim();
+            if (t.startsWith(`function ${name}(`) || t.startsWith(`export function ${name}(`)) {
+                return [fi, i];
+            }
+        }
+    }
+    return [-1, -1];
+}
+
+function isIn(list: string[], name: string): bool {
+    return list.some((n) => { return n == name; });
+}
+
+// The names a line sets: `count = ...`, `count += 1`, `count++`.
+function setsName(line: string, name: string): bool {
+    let t = line.trim();
+    if (!t.startsWith(name)) {
+        return false;
+    }
+    let rest = t.slice(name.length, t.length).trimStart();
+    return (rest.startsWith("=") && !rest.startsWith("==")) || rest.startsWith("+=") || rest.startsWith("-=") ||
+           rest.startsWith("*=") || rest.startsWith("/=") || rest.startsWith("++") || rest.startsWith("--");
+}
+
+// Whether a line sets what a control shows: `setText(total, ...)`, `total.text = ...`.
+function setsControl(line: string, name: string): bool {
+    return line.indexOf(`(${name},`) >= 0 || line.indexOf(`${name}.`) >= 0;
+}
+
+function workOutFlow() {
+    flowWindows = [];
+    flowHandlers = [];
+    flowValues = [];
+    if (files.length == 0) {
+        return;
+    }
+    let program = textNow(0);
+    let all = program.split("\n");
+
+    // Windows, and the controls made in each.
+    for (let i = 0; i < all.length; i++) {
+        let at = all[i].indexOf("newWindowAt(");
+        if (at >= 0 && !all[i].trimStart().startsWith("//")) {
+            let rest = all[i].slice(at + 12, all[i].length);
+            let parts = rest.split("\"");
+            let name = letName(all[i]);
+            let title = parts.length >= 3 ? parts[1] : name;
+            flowWindows = [...flowWindows, { name: name, title: title, line: i + 1, controls: [], lines: [] }];
+        }
+    }
+    if (flowWindows.length == 0) {
+        flowWindows = [{ name: "", title: appTitle(program), line: 1, controls: [], lines: [] }];
+    }
+    let controlNames: string[] = [];
+    for (let m of controlsMade(program)) {
+        let owner = m.args.split(",")[0].trim();
+        let w = 0;
+        for (let k = 0; k < flowWindows.length; k++) {
+            if (flowWindows[k].name == owner) {
+                w = k;
+            }
+        }
+        let shown = m.name != "" ? m.name : m.kind;
+        flowWindows[w] = { ...flowWindows[w], controls: [...flowWindows[w].controls, shown],
+                           lines: [...flowWindows[w].lines, m.line] };
+        if (m.name != "") {
+            controlNames = [...controlNames, m.name];
+        }
+    }
+    let windowNames = flowWindows.map((w) => { return w.name; });
+
+    // The program's own values: its `let`s at the left edge that aren't
+    // windows or controls.
+    let candidates: FlowValue[] = [];
+    for (let i = 0; i < all.length; i++) {
+        if (all[i].startsWith("let ")) {
+            let name = letName(all[i]);
+            if (name != "" && !isIn(controlNames, name) && !isIn(windowNames, name)) {
+                let first = all[i].slice(all[i].indexOf("=") + 1, all[i].length).trim();
+                if (first.endsWith(";")) {
+                    first = first.slice(0, first.length - 1);
+                }
+                candidates = [...candidates, { name: name, line: i + 1, first: first, shownBy: [] }];
+            }
+        }
+    }
+
+    // Handlers: `onX(control, () => {` with its code there, or
+    // `onX(control, name);` with the function in any file.
+    for (let fi = 0; fi < files.length; fi++) {
+        let lines2 = fi == 0 ? all : textNow(fi).split("\n");
+        let depth = 0;
+        for (let i = 0; i < lines2.length; i++) {
+            let t = lines2[i].trim();
+            let top = depth == 0;
+            depth += braces(lines2[i]);
+            if (!top || !t.startsWith("on") || t.indexOf("(") < 3) {
+                continue;
+            }
+            let open = t.indexOf("(");
+            let event = t.slice(0, open);
+            if (wordish.indexOf(event.slice(2, 3)) < 0 || capitals.indexOf(event.slice(2, 3)) < 0) {
+                continue;
+            }
+            let rest = t.slice(open + 1, t.length);
+            let comma = rest.indexOf(",");
+            if (comma <= 0) {
+                continue;
+            }
+            let who = rest.slice(0, comma).trim();
+            if (!isIn(controlNames, who) && !isIn(windowNames, who)) {
+                continue;
+            }
+            let second = rest.slice(comma + 1, rest.length).trim();
+            let body: string[] = [];
+            let file = fi;
+            let line = i + 1;
+            if (t.endsWith("{")) {
+                body = blockOf(lines2, i);
+            } else {
+                let fname = second.split(")")[0].trim();
+                let where = functionAt(fname);
+                if (where[0] >= 0) {
+                    file = where[0];
+                    line = where[1] + 1;
+                    body = blockOf(textNow(file).split("\n"), where[1]);
+                } else {
+                    body = [`${fname}()`];
+                }
+            }
+            let shownBody = body.map((b) => { return b.trim(); }).filter((b) => { return b != "" && !b.startsWith("//"); });
+            let changes: string[] = [];
+            for (let v of candidates) {
+                if (body.some((b) => { return setsName(b, v.name); })) {
+                    changes = [...changes, v.name];
+                }
+            }
+            flowHandlers = [...flowHandlers, { event: event, on: who, file: file, line: line,
+                                               from: file == 0 ? "" : tabName(files[file]),
+                                               body: shownBody, changes: changes }];
+        }
+    }
+
+    // The values the handlers change, and the controls that show them: a
+    // line that sets a control and mentions the value, in a handler or
+    // where the control is made.
+    for (let v of candidates) {
+        if (!flowHandlers.some((h) => { return isIn(h.changes, v.name); })) {
+            continue;
+        }
+        let shown: string[] = [];
+        for (let line of all) {
+            if (!hasWord(line, v.name)) {
+                continue;
+            }
+            for (let c of controlNames) {
+                let makes = line.indexOf(`let ${c} `) >= 0 && line.indexOf("new") >= 0;
+                if ((makes || setsControl(line, c)) && !isIn(shown, c)) {
+                    shown = [...shown, c];
+                }
+            }
+        }
+        flowValues = [...flowValues, { ...v, shownBy: shown }];
+    }
+}
+
+// Words cut to fit a width, with "…" if they don't.
+function fit(words: string, size: float, w: float): string {
+    if (textWidth(words, sans, size) <= w) {
+        return words;
+    }
+    let cut = words;
+    while (cut.length > 0 && textWidth(`${cut}…`, sans, size) > w) {
+        cut = cut.slice(0, cut.length - 1);
+    }
+    return `${cut}…`;
+}
+
+// A control's colour in Flow: its own, from the rainbow but green (values).
+function controlColour(name: string): int {
+    let colours = [cBlue, cYellow, cPurple, cOrange, cRed];
+    let n = 0;
+    for (let w of flowWindows) {
+        for (let c of w.controls) {
+            if (c == name) {
+                return colours[n % colours.length];
+            }
+            n += 1;
+        }
+    }
+    return cSoft;
+}
+
+// A wire: a curve from one point to another, leaving and arriving
+// sideways (out1 and out2: how far it bulges at each end). Values
+// wires (green, purple) are dashed.
+function wire(c: Canvas, x1: float, y1: float, out1: float, x2: float, y2: float, out2: float, colour: int) {
+    let dashed = colour == cGreen || colour == cPurple;
+    let line = newPath();
+    if (!dashed) {
+        moveTo(line, x1, y1);
+        cubicTo(line, x1 + out1, y1, x2 + out2, y2, x2, y2);
+    } else {
+        let steps = 40;
+        for (let i = 0; i < steps; i += 2) {
+            for (let j = 0; j <= 1; j++) {
+                let s = float(i + j) / float(steps);
+                let r = 1.0 - s;
+                let px = r * r * r * x1 + 3.0 * r * r * s * (x1 + out1) + 3.0 * r * s * s * (x2 + out2) + s * s * s * x2;
+                let py = r * r * r * y1 + 3.0 * r * r * s * y1 + 3.0 * r * s * s * y2 + s * s * s * y2;
+                if (j == 0) {
+                    moveTo(line, px, py);
+                } else {
+                    lineTo(line, px, py);
+                }
+            }
+        }
+    }
+    let shape = newPath();
+    stroke(shape, line, 2, capButt, joinRound, 4);
+    fillPath(c, shape, colour);
+}
+
+// A box with a coloured edge and a heading.
+function flowBox(c: Canvas, x: int, y: int, w: int, h: int, edge: int, head: string, headColour: int) {
+    roundRect(c, x - 1.5, y - 1.5, w + 3, h + 3, 7, edge);
+    roundRect(c, x, y, w, h, 6, cInfo);
+    text(c, x + 10, y + 16, fit(head, 12, w - 20), sans, 12, headColour);
+}
+
+function drawFlow(c: Canvas) {
+    workOutFlow();
+    flowBoxes = [];
+    flowDots = [];
+    let px = liveX();
+    let py = liveTop();
+    let bottom = py + liveHeight() - 30;
+    let left: string[] = [];   // what didn't fit
+
+    // Windows on the left, each control a row with its dot. Where each
+    // control's row is, for wires: [x, y] by name.
+    let ww = 136;
+    let wx = px + 16;
+    let wy = py + 16;
+    let rowNames: string[] = [];
+    let rowY: int[] = [];
+    let windowY: int[] = [];
+    for (let w of flowWindows) {
+        let h = 30 + w.controls.length * 18;
+        if (wy + h > bottom) {
+            left = [...left, w.title];
+            windowY = [...windowY, -1];
+            continue;
+        }
+        flowBox(c, wx, wy, ww, h, cRaise, `▣ ${w.title}`, cWhite);
+        flowBoxes = [...flowBoxes, { x: wx, y: wy, w: ww, h: 22, file: 0, line: w.line }];
+        windowY = [...windowY, wy + 11];
+        for (let k = 0; k < w.controls.length; k++) {
+            let name = w.controls[k];
+            let ry = wy + 26 + k * 18;
+            let colour = controlColour(name);
+            circle(c, wx + 14, ry + 6, 4, colour);
+            text(c, wx + 24, ry + 10, fit(name, 12, ww - 32), sans, 12, colour);
+            rowNames = [...rowNames, name];
+            if (k < w.lines.length && letName(textNow(0).split("\n")[w.lines[k] - 1]) == name) {
+                flowDots = [...flowDots, { x: wx + 14, y: ry + 6, name: name }];
+            }
+            rowY = [...rowY, ry + 6];
+            flowBoxes = [...flowBoxes, { x: wx, y: ry - 2, w: ww, h: 18, file: 0, line: w.lines[k] }];
+        }
+        wy += h + 16;
+    }
+
+    // Handlers on the right, each wired from its control (or window).
+    let hw = 164;
+    let hx = px + liveWidth - 24 - hw;
+    let hy = py + 16;
+    let handlerY: int[] = [];
+    for (let hd of flowHandlers) {
+        let shown = hd.body.length > 2 ? 2 : hd.body.length;
+        let h = 28 + shown * 16 + (hd.from != "" ? 16 : 0);
+        if (hy + h > bottom) {
+            left = [...left, `${hd.event} · ${hd.on}`];
+            handlerY = [...handlerY, -1];
+            continue;
+        }
+        let colour = controlColour(hd.on);
+        flowBox(c, hx, hy, hw, h, colour, `${hd.event} · ${hd.on}`, colour);
+        let ty = hy + 34;
+        for (let b = 0; b < shown; b++) {
+            text(c, hx + 10, ty, fit(hd.body[b], 11, hw - 20), sans, 11, cBright);
+            ty += 16;
+        }
+        if (hd.from != "") {
+            text(c, hx + 10, ty, `◆ ${hd.from}`, sans, 10, cPurple);
+        }
+        flowBoxes = [...flowBoxes, { x: hx, y: hy, w: hw, h: h, file: hd.file, line: hd.line }];
+        handlerY = [...handlerY, hy + 11];
+        // its wire, from the control's row (or the window's title)
+        for (let r = 0; r < rowNames.length; r++) {
+            if (rowNames[r] == hd.on) {
+                wire(c, wx + ww, rowY[r], 50, hx - 2, hy + 11, -50, colour);
+            }
+        }
+        for (let k = 0; k < flowWindows.length; k++) {
+            if (flowWindows[k].name == hd.on && windowY[k] >= 0) {
+                wire(c, wx + ww, windowY[k], 50, hx - 2, hy + 11, -50, cSoft);
+            }
+        }
+        hy += h + 12;
+    }
+
+    // Values under the handlers: wired from the handlers that change them
+    // (green), and to the controls that show them (purple).
+    let vw = 130;
+    let vx = hx + hw - vw - 30;
+    let vy = hy + 4;
+    for (let v of flowValues) {
+        let h = 44;
+        if (vy + h > bottom) {
+            left = [...left, v.name];
+            continue;
+        }
+        let shows = v.shownBy.length > 0 ? ` → ${v.shownBy.join(", ")}` : "";
+        flowBox(c, vx, vy, vw, h, cGreen, v.name, cGreen);
+        text(c, vx + 10, vy + 34, fit(`${v.first}${shows}`, 11, vw - 20), sans, 11, cBright);
+        flowBoxes = [...flowBoxes, { x: vx, y: vy, w: vw, h: h, file: 0, line: v.line }];
+        for (let i = 0; i < flowHandlers.length; i++) {
+            if (handlerY[i] >= 0 && isIn(flowHandlers[i].changes, v.name)) {
+                wire(c, hx + hw + 2, handlerY[i], 14, vx + vw + 2, vy + 14, 14, cGreen);
+            }
+        }
+        for (let r = 0; r < rowNames.length; r++) {
+            if (isIn(v.shownBy, rowNames[r])) {
+                wire(c, vx - 2, vy + 28, -60, wx + ww, rowY[r], 40, cPurple);
+            }
+        }
+        vy += h + 12;
+    }
+
+    // A new handler being dragged out of a dot.
+    if (dragging != "") {
+        wire(c, dragFromX, dragFromY, 50, dragX, dragY, -50, controlColour(dragging));
+        circle(c, dragX, dragY, 5, controlColour(dragging));
+    }
+
+    let hint = flowHandlers.length == 0 ? "No handlers yet: add one with onClick(control, () => { … });"
+                                        : "Click a box to jump to its code · drag a dot to add an event";
+    if (left.length > 0) {
+        hint = `${hint} · not shown: ${left.join(", ")}`;
+    }
+    text(c, px + 14, py + liveHeight() - 12, fit(hint, 11, liveWidth - 28), sans, 11, cSoft);
+}
+
+// A click in Flow: on a dot, a new handler starts being dragged out;
+// on a box, its code is shown, in its own file.
+function flowPressed(x: int, y: int): error {
+    for (let d of flowDots) {
+        if (inside(x, y, d.x - 8, d.y - 8, 16, 16)) {
+            dragging = d.name;
+            dragFromX = d.x;
+            dragFromY = d.y;
+            dragX = x;
+            dragY = y;
+            redraw(win);
+            return none;
+        }
+    }
+    for (let b of flowBoxes) {
+        if (inside(x, y, b.x, b.y, b.w, b.h)) {
+            return showAt(b.file, b.line);
+        }
+    }
+}
+
+function flowDragged(x: int, y: int): error {
+    if (dragging != "") {
+        dragX = x;
+        dragY = y;
+        redraw(win);
+    }
+}
+
+// Let go: on empty space in Flow, `onClick(more, () => { });` is added
+// before run(), with the cursor inside it.
+function flowDropped(x: int, y: int): error {
+    if (dragging == "") {
+        return none;
+    }
+    let name = dragging;
+    dragging = "";
+    redraw(win);
+    let onBox = flowBoxes.some((b) => { return inside(x, y, b.x, b.y, b.w, b.h); });
+    if (liveTab != 1 || onBox || !inside(x, y, liveX(), liveTop(), liveWidth, liveHeight())) {
+        return none;
+    }
+    if (thisControl) {
+        thisControl = false;
+        showAllCode();
+    }
+    keepCurrent();
+    let all = withImport(files[0].text, "onClick").split("\n");
+    let at = all.length;
+    for (let i = 0; i < all.length; i++) {
+        if (all[i].trimStart().startsWith("run(")) {
+            at = i;
+        }
+    }
+    let added = [`onClick(${name}, () => {`, "    ", "});", ""];
+    changeProgram([...all.slice(0, at), ...added, ...all.slice(at, all.length)].join("\n"), at + 2);
+    say(`Added onClick for ${name} on line ${at + 1}.`);
+    showConsole();
+}
+
+// A file shown at a line, in All code.
+function showAt(file: int, line: int): error {
+    if (file < 0 || file >= files.length) {
+        return none;
+    }
+    if (thisControl) {
+        thisControl = false;
+        showAllCode();
+        redraw(win);
+    }
+    if (file != current) {
+        keepCurrent();
+        showFile(file);
+    }
+    goToLine(code, line);
+}
+
 // Where the program is: "Live · Counter.tnkr · Saved".
 function statusWords(): string {
     let mode = liveTab == 0 ? "Live" : liveTab == 1 ? "Flow" : "Design";
@@ -763,10 +1321,7 @@ function paintBehind(c: Canvas, w: float, h: float): error {
         }
     }
     if (liveTab == 1) {
-        centred(c, liveX(), liveWidth, liveTop() + liveHeight() / 2 - 6, "Flow", 15, cWhite);
-        centred(c, liveX(), liveWidth, liveTop() + liveHeight() / 2 + 16, "Coming in step 4: how the app works,",
-                12, cSoft);
-        centred(c, liveX(), liveWidth, liveTop() + liveHeight() / 2 + 34, "as boxes and wires.", 12, cSoft);
+        drawFlow(c);
     } else {
         drawAppFrame(c);
     }
@@ -1285,6 +1840,10 @@ function look(): error {
     if (lines.length != before) {
         showConsole();
     }
+    if (flowStale && liveTab == 1) {
+        redraw(win);           // Flow follows the code as it's typed
+    }
+    flowStale = false;
 }
 
 // A problem picked in the console: its file shown, at its line.
@@ -1384,6 +1943,10 @@ function pressed(x: int, y: int): error {
         }
         return none;
     }
+    // a box in Flow
+    if (liveTab == 1 && inside(x, y, liveX(), liveTop(), liveWidth, liveHeight())) {
+        return flowPressed(x, y);
+    }
     // "line 9 →" in the Inspector
     if (pickedLine > 0) {
         let b = lineLinkBox();
@@ -1409,6 +1972,7 @@ showConsole();
 showStatus();
 
 onEdit(code, (text) => {
+    flowStale = true;
     if (files.length > 0 && !thisControl && !files[current].changed) {
         files[current] = { ...files[current], changed: true };
         showStatus();
@@ -1426,6 +1990,8 @@ onClick(saveItem, saveAll);
 onChoose(output, jump);
 onClick(output, () => { return jump(getChoice(output)); });
 onMouseDown(win, pressed);
+onMouseMove(win, flowDragged);
+onMouseUp(win, flowDropped);
 onResize(win, layOut);
 onTimer(win, 100, look);
 

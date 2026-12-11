@@ -120,12 +120,20 @@ The Workshop needs these before it can be written in Tinker:
      - Controls palette as tiles, two to a row, each a small drawing of the control. Click picks one (yellow ring); double-click adds it. Icon grid, Picture, Ink canvas, Timer and Menu are shown but say "can't be added from the palette yet".
      - File tabs (a Tinkle file has a purple ◆), and "All code" / "This control" on the right. This control shows every line that makes, sets or handles the picked control, in every file, each piece headed "// Counter.tnkr, line 9". It's read-only for now.
      - The console's title row: CONSOLE and "Problems N" (red when there are any).
-     - Live / Flow / Design tabs. Live and Design show the app inside a drawn GS/OS frame (pinstripes, close and zoom boxes), on the dotted desk, at the size its `newWindowAt` asks for. Flow says "Coming in step 4".
+     - Live / Flow / Design tabs. Live and Design show the app inside a drawn GS/OS frame (pinstripes, close and zoom boxes), on the dotted desk, at the size its `newWindowAt` asks for.
      - The Inspector: INSPECTOR and "line 9 →" (click to jump), name and kind, Text, Font, Left/Top, Colour, Size, Align, and EVENTS (each `onX(name, …)` with its line, or "onClick + add", and "changed by" the controls whose handlers change it). Display only: editing in the Inspector comes later. Font, Colour and Align show the Toolbox's defaults, as programs can't change them yet.
      - New in the Toolbox, for any app: `onPaintBehind` (a window's own drawing under its controls; C: `tb_set_back_painter`) and `setButtonStyle` with `buttonGo` and `buttonTool` (C: `tb_set_button_style`).
      - The Live pane's title bar uses the person's own title bar theme (Settings; Soft as shipped), via the Toolbox's new `drawTitleBar` (C: `tb_draw_title_bar`). With None, the built-in pinstripes.
      - New in Ada.64: ● × − ❚ ⬢ ↷ ✎ ⏱ ☰.
 4. **Flow.**
+   - **Built (11 Dec 2026), not yet tried in QEMU.** All in `Workshop.tnkr`; nothing new was needed in the Toolbox, Ink or Ada.64.
+     - Drawn with onPaintBehind on the dotted desk, as the mockup `c-flow.html`. Worked out from the code each time it's drawn (the code pane's text as typed, redrawn at most ten times a second), never saved.
+     - Windows on the left (`▣ Counter`), each control a row with a coloured dot. Controls go in the window named first in their brackets.
+     - A box for each handler (`onClick · more`), edged in its control's colour, wired from its dot, showing its first two lines. Inline handlers (`onClick(more, () => {`) and named ones (`onClick(more, addOne);`, found in any file) both work; one in a Tinkle file says `◆ Counting.tnkl`. Handlers on a window (`onResize(win, …)`) are wired from its title.
+     - Values: the program's own `let`s that a handler sets (`count = …`, `+=`, `++`), with what they start as and the controls that show them (`4 → total`). Green dashed wires from the handlers that change them, purple dashed wires to those controls.
+     - Clicking a box jumps to its code: a control's row or window to the line that makes it, a handler to its code in its own file, a value to its `let`.
+     - What doesn't fit in the pane is named in the line along the bottom ("not shown: …"). No scrolling yet.
+     - Dragging a control's dot draws a wire after the pointer. Let go on empty space in Flow: `onClick(more, () => {` … `});` is added before `run();` (and `onClick` to the Toolbox import), with the cursor on the empty line inside. Only controls kept in a `let` have a dot. It always adds onClick: other events are typed by hand for now.
 5. **Debugging.** Stop points, pausing, stepping, values and the call stack.
 
 ## Still to ask Paul
@@ -134,3 +142,5 @@ The Workshop needs these before it can be written in Tinker:
 - The palette's "Default button" adds a plain button named Save: Tinker has no way yet to make a button the default (Return). Add one (`setDefault(button)`)?
 - Should "This control" be editable (changes going back into the real file, as the spec says), or is read-only fine until later?
 - The mockup's code uses `button(win, …)` and `bigLabel(win, …)`, which Tinker doesn't have. Keep the Workshop to `newXAt` calls only?
+- Flow's dragged dot always adds onClick. Should it ask which event (onChange for a field, onChoose for a list)?
+- Flow has no scrolling: a big program's extra boxes are only named along the bottom. Scroll it, or shrink the boxes?

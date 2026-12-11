@@ -26,6 +26,7 @@ A medium model trained for 20,000 steps on the same expanded data took 1,977.3 s
 - The script checks that the modern token files match the current tokenizer, records hashes and writes a new run directory. If `lines.txt` changes, run `python3 tools/brain/build.py` and `python3 tools/brain/noncommercial.py` before training.
 - If Paul approves a run, use `python3 tools/brain/train.py --noncommercial --start`. Omitting `--noncommercial` selects the base books only. Both modes save a checkpoint, a llama2.c float32 model and provenance under `work/brain/` at the end. It also saves a numbered checkpoint every 250 steps; automatic resume is not implemented yet.
 - To evaluate a checkpoint, run `python3 tools/brain/evaluate.py work/brain/runs-noncommercial/RUN/checkpoint.pt`, substituting the actual run directory. The script uses fixed prompts and fixed validation batches, and checks each source against the checkpoint's recorded hash. Numbered checkpoints work too. It skips a source when matching validation data is unavailable. Compare scores between models only when the source and tokenizer match. Its samples are not a full assessment of personality or quality.
+- The evaluator marks an exact copy of a labelled situation training response when the checkpoint's matching situation training tokens are available. It does not detect close paraphrases, copies from other sources, or lines cut off before the closing quote. An unmarked reply is not proof of originality.
 
 ## Tools and validation
 
