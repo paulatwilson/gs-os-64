@@ -15,6 +15,7 @@ A second 20,000-step NPC run on the expanded set took 871.9 seconds on the Mac G
 ## Check before starting
 
 - `python3 tools/brain/train.py --noncommercial` prints a plan without training.
+- `--size medium` selects a larger six-layer model, approximately 48.8 MB including its tokenizer. The default `--size small` keeps the original model. Both start from scratch; neither size has yet been tested inside GS/OS 64.
 - The proposed 1,000 steps use 512 tokens each, about 512,000 token exposures. It is only an initial experiment, not a promise of useful dialogue. The model learns from books as well as any lines in `work/brain/lines.txt`.
 - The non-commercial option draws about 80% of its batches from the base corpus, including Paul's repeated lines, and 20% from the separate modern books. It is a hobby experiment with non-commercial, attribution and share-alike terms. Keep its checkpoints and outputs separate and do not treat them as cleared for commercial use.
 - `python3 tools/brain/npc_data.py` prepares the labelled lines from `work/brain/lines-situations.txt` and, when its archive is present, the separate EmpatheticDialogues corpus. It does not alter either of Paul's lines files. It holds out complete character responses and uses the dialogue dataset's original validation split. Re-run it if the tokenizer or situation lines change.
@@ -22,6 +23,7 @@ A second 20,000-step NPC run on the expanded set took 871.9 seconds on the Mac G
 - To continue a labelled line at inference, use the same prefix, for example `[Mood: Happy] [Situation: Greeting the user] -> "`. The conversation dataset uses a separate `[User] ... [Reply] ...` format. Neither format has been tested with a trained model yet.
 - The script checks that the modern token files match the current tokenizer, records hashes and writes a new run directory. If `lines.txt` changes, run `python3 tools/brain/build.py` and `python3 tools/brain/noncommercial.py` before training.
 - If Paul approves a run, use `python3 tools/brain/train.py --noncommercial --start`. Omitting `--noncommercial` selects the base books only. Both modes save a checkpoint, a llama2.c float32 model and provenance under `work/brain/` at the end. It also saves a numbered checkpoint every 250 steps; automatic resume is not implemented yet.
+- To evaluate a checkpoint, run `python3 tools/brain/evaluate.py work/brain/runs-noncommercial/RUN/checkpoint.pt`, substituting the actual run directory. The script uses fixed prompts and fixed validation batches, and checks each source against the checkpoint's recorded hash. Numbered checkpoints work too. It skips a source when matching validation data is unavailable. Compare scores between models only when the source and tokenizer match. Its samples are not a full assessment of personality or quality.
 
 ## Tools and validation
 
