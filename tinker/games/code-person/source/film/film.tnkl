@@ -164,6 +164,7 @@ export type Film = {
     him: Him;
     himBig: Him;                    // close-ups
     himRed: Him;                    // glitched
+    himLight: Him;                  // turning into light
     cast: Cast;
     scout: Scout;
     room: Room;
@@ -193,8 +194,7 @@ export type Film = {
     titleBottom: Sprite;
     titleTopWide: float;
     titleBottomWide: float;
-    pressKey: Sprite;
-    pressWide: float;
+    light: Sprite;                  // a soft white glow: him, turned into light
     names: string[];                // his functions' names
 };
 
@@ -468,9 +468,7 @@ function drawPrompt(f: Film, c: Canvas, b: float, opacity: float) {
     if (n > 0) {
         w = text(c, px, y, words, codeFont, size, faded(white, opacity));
     }
-    if (n > 0 && n < typed.length) {
-        cursorTyped();
-    }
+    // Blinking all the while, typing or not (Paul's).
     let cw = drawCursor(c, px + textWidth(words, codeFont, size), y, codeFont, size, faded(white, opacity));
 }
 
@@ -1391,8 +1389,13 @@ function act6(f: Film, c: Canvas, b: float): error {
     let ending = mark(f, "Ending", 0);
     let last = mark(f, "Last hit", 0);
     let t = b * f.secondsABeat;
-    try drawRain(f, c, { opacity: b < ending ? 0.8 : 0.45, columns: columns, t: t, colourful: colourfulAt(f, b) });
-    drawNeonGrid(f, c, t, 1);
+    // After the last hit everything fades, but for him, now light.
+    let fade = 1 - along(b, last + 4, 4);
+    if (fade > 0) {
+        try drawRain(f, c, { opacity: (b < ending ? 0.8 : 0.45) * fade, columns: columns, t: t,
+                             colourful: colourfulAt(f, b) });
+        drawNeonGrid(f, c, t, fade);
+    }
     if (b < ending) {
         drawFriends(f, c, b, 1, true);
         let size = 1.5;
@@ -1449,21 +1452,24 @@ function act6(f: Film, c: Canvas, b: float): error {
         }
         return none;
     }
-    // The ending: from behind, looking up, as code flies up into the
-    // title's letters, which light up as neon tubes.
+    // The ending: he sings to everyone, front on, as names of his
+    // functions fly up from him into the title's letters, which light
+    // up as neon tubes.
     let lit = ease(along(b, ending + 4, 4));
     let blaze = b >= last ? 1 - along(b, last, 3) : 0.0;
-    let gone = along(b, f.song.beats + 4, 4);         // as the last hit rings out
-    let o = 1 - gone;
+    let size = 1.3;
+    let hx = width / 2;
+    let floorY = gridFloor - 10 + hop(b, 6);
+    let chestY = floorY - 120 * size;
+    let leave = along(b, last + 2, 2);
+    drawFriends(f, c, b, 1 - leave, true);
     if (b < last) {
-        let p = { ...floating(f, t, faceSing, b), facing: facingBack, headY: 66.0, headTurn: 0.0 };
-        drawAt(c, f.him, p, width / 2, height * 0.95, 1.5, 1);
         for (let i = 0; i < f.names.length; i++) {
             let k = along(b, ending + i * 0.25, 3);
             if (k > 0 && k < 1) {
                 let e = ease(k);
-                let sx = width / 2 + (hash(i, 1) - 0.5) * 300;
-                let sy = height * 0.75;
+                let sx = hx + (hash(i, 1) - 0.5) * 200;
+                let sy = chestY;
                 let tx = width / 2 + (hash(i, 2) - 0.5) * f.titleTopWide;
                 let ty = (hash(i, 3) < 0.5 ? 60 : 118) * unit;
                 let swirl = sin(e * pi) * 120 * (hash(i, 4) - 0.5);
@@ -1471,27 +1477,59 @@ function act6(f: Film, c: Canvas, b: float): error {
                              faded(white, 1 - e * e));
             }
         }
-        drawTitle(f, c, b, lit, 0);
-        return none;
     }
-    drawTitle(f, c, b, o, blaze * o);
-    // He waves underneath; Scout pops up beside him and winks.
-    let p = floating(f, t, faceHappy, b);
-    let wave = 34 + sin(t * 9) * 10;
-    drawAt(c, f.him, { ...p, handBX: p.handBX + 10, handBY: p.handBY - wave }, width / 2, height * 0.93, 1.1, o);
-    let popK = ease(along(b, last + 1, 1));
-    let wink = b >= last + 3 && b < last + 3.6 ? 0.1 : 1.0;
-    drawScout(c, f.scout, { ...scoutStanding(), wink: wink, armRight: -70, turn: 6 }, width / 2 + 210,
-              height + 80 - popK * 230, 0.9, o);
-    let breathe = 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * pi / 1.8));
-    drawSprite(c, f.pressKey, width / 2 - f.pressWide / 2, height - 46, f.pressWide, 12 * unit * 1.8,
-               breathe * o * ease(along(b, last + 2, 1)), 0, true);
-    if (gone > 0) {
-        rect(c, 0, 0, width, height, faded(night, gone));
-        // ...to the checkerboard cursor, blinking.
-        let cw = drawCursor(c, width / 2 - 10, height / 2 + 12, codeFont, 28 * unit, faded(white, gone));
+    drawTitle(f, c, b, lit * fade, blaze * fade);
+    // He turns into light on the last hit: a glow growing over him as he
+    // fades, which then draws in to the middle of the screen and is the
+    // cursor, left blinking as the song rings out.
+    let bright = ease(along(b, last, 1));
+    let glow = ease(along(b, last + 1, 1));
+    let gather = ease(along(b, last + 2, 2));
+    let p = floating(f, t, b < last ? faceSing : faceHappy, b);
+    if (bright < 1) {
+        drawAt(c, f.him, p, hx, floorY, size, 1 - bright);
+    }
+    if (bright > 0 && glow < 1) {
+        drawAt(c, f.himLight, p, hx, floorY, size, bright * (1 - glow));
+    }
+    // Scout, in front, dancing; he winks as the light goes.
+    let wink = b >= last + 1 && b < last + 1.6 ? 0.1 : 1.0;
+    let sp: ScoutPose = { ...scoutStanding(), wink: wink, armRight: -70.0, turn: 6.0 };
+    if (b < last) {
+        sp = scoutDancing(b, 0);
+    }
+    drawScout(c, f.scout, sp, width * 0.36, gridFloor + hop(b, 16), 0.9, 1 - leave);
+    let cursorSize = 28 * unit;
+    let cursorX = width / 2 - cursorWidth(codeFont, cursorSize) / 2;
+    let cursorY = height / 2 + 12;
+    let here = b >= last + 4;
+    if (glow > 0 && !here) {
+        let lx = mix(hx, width / 2, gather);
+        let ly = mix(chestY, cursorY - cursorSize * 0.35, gather);
+        let r = mix(150 * size * glow, cursorSize * 0.7, gather);
+        drawSprite(c, f.light, lx - r, ly - r, 2 * r, 2 * r, glow, 0, true);
+        if (gather > 0.5) {
+            // Its middle, already the cursor's shape.
+            let cw = drawCursorLit(c, cursorX, cursorY, cursorSize, (gather - 0.5) * 2);
+        }
+    }
+    if (here) {
+        let cw = drawCursor(c, cursorX, cursorY, codeFont, cursorSize, white);
+        // The last of the light, round it as it settles.
+        let after = 1 - along(b, last + 4, 1);
+        if (after > 0) {
+            let r = cursorSize * 0.7;
+            drawSprite(c, f.light, width / 2 - r, cursorY - cursorSize * 0.35 - r, 2 * r, 2 * r, after, 0, true);
+        }
     }
     return none;
+}
+
+// The cursor, lit, however the person's cursor is blinking just now: the
+// light he's turned into, settling into its shape. Gives back its width.
+function drawCursorLit(c: Canvas, x: float, y: float, size: float, opacity: float): float {
+    cursorTyped();
+    return drawCursor(c, x, y, codeFont, size, faded(white, opacity));
 }
 
 // ---- Making it, and drawing it ----
@@ -1522,6 +1560,7 @@ export function newFilm(win: Window, short: bool, sources: string[]): Film, erro
     let him = try newHim(win, 1.4);
     let himBig = try newHim(win, 4.0);              // close-ups
     let himRed = try newHimColoured(win, 1.4, red); // glitched
+    let himLight = try newHimColoured(win, 1.4, white);
     let cast = try newCast(win, 0.8);
     let scout = try newScout(win, 1.2);
     let room = try newRoom(win, 560 * unit / 1000);
@@ -1668,8 +1707,18 @@ export function newFilm(win: Window, short: bool, sources: string[]): Film, erro
     let titleBottom = try neonWords(win, "PERSON", titleFont, titleSize, magenta, 0xFFFFE6FA);
     let titleTopWide = neonWidth("LITTLE CODE", titleFont, titleSize);
     let titleBottomWide = neonWidth("PERSON", titleFont, titleSize);
-    let pressKey = try neonWords(win, "PRESS A KEY", codeFont, 12 * unit, cyan, white);
-    let pressWide = neonWidth("PRESS A KEY", codeFont, 12 * unit);
+    let light = try newSprite(win, 200, 200, (c) => {
+        try blurred(c, 30, 30, (g) => {
+            let p = newPath();
+            addCircle(p, 100, 100, 50);
+            fillPath(g, p, white);
+            return none;
+        });
+        let core = newPath();
+        addCircle(core, 100, 100, 18);
+        fillPath(c, core, 0xFFFFFFFF);
+        return none;
+    });
     let names: string[] = [];
     for (let line of code) {
         if (line.startsWith("function ") || line.startsWith("export function ")) {
@@ -1694,6 +1743,7 @@ export function newFilm(win: Window, short: bool, sources: string[]): Film, erro
         him: him,
         himBig: himBig,
         himRed: himRed,
+        himLight: himLight,
         cast: cast,
         scout: scout,
         room: room,
@@ -1723,8 +1773,7 @@ export function newFilm(win: Window, short: bool, sources: string[]): Film, erro
         titleBottom: titleBottom,
         titleTopWide: titleTopWide,
         titleBottomWide: titleBottomWide,
-        pressKey: pressKey,
-        pressWide: pressWide,
+        light: light,
         names: names,
     }, none;
 }
@@ -1736,7 +1785,9 @@ export function colourfulAt(f: Film, b: float): bool {
 
 // How long it lasts, in beats, rung out and faded to the cursor.
 export function filmBeats(f: Film): float {
-    return f.song.beats + 8;
+    // The promo leaves the cursor blinking a while; the game's intro
+    // goes on to the title sooner.
+    return f.song.beats + (f.short ? 4 : 12);
 }
 
 // The film at beat b.

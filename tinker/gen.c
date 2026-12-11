@@ -98,6 +98,7 @@ struct gen {
     /* The function being made */
     i64 frame;              /* bytes of variables so far */
     int ret;
+    int failed;             /* where a try that met an error goes (-1: none yet) */
     usize frame_at[3];      /* the instructions that make the frame, drop it, and clear it */
     i64 *strings;           /* the frame places that hold strings, given up at ret */
     usize string_count, string_room;
@@ -1600,18 +1601,32 @@ static void try_value(struct gen *g, struct tk_node *n)
         }
         a64_ldr(a, A64_X0, A64_SP, 0);
         move_sp(a, A64_SP, A64_SP, (i64)count * 16);
-        push(g, A64_X0);                        /* the error, under the empty results */
-        usize outs = output_count(g->fn);
-        for (usize i = 0; i + 1 < outs; i++) {
-            empty(g, n, output_type(g->fn, i));
-            push(g, A64_X0);
-        }
-        for (usize i = outs - 1; i-- > 0;)
-            pop(g, (int)i);
-        pop(g, (int)outs - 1);                  /* the error, last */
-        a64_b(a, g->ret);
+        if (g->failed < 0)
+            g->failed = a64_label(a);
+        a64_b(a, g->failed);                    /* the error in x0 */
     }
     a64_place(a, ok);
+}
+
+/* Where every try in the function goes with an error (in x0): it's
+ * handed back as the function's last result, the others empty. Made
+ * once a function, after its body, so a function with many tries and a
+ * big result (a record of records) doesn't make the empty result at each
+ * one. */
+static void failed(struct gen *g)
+{
+    struct a64 *a = &g->a;
+    a64_place(a, g->failed);
+    push(g, A64_X0);                            /* the error, under the empty results */
+    usize outs = output_count(g->fn);
+    for (usize i = 0; i + 1 < outs; i++) {
+        empty(g, g->fn, output_type(g->fn, i));
+        push(g, A64_X0);
+    }
+    for (usize i = outs - 1; i-- > 0;)
+        pop(g, (int)i);
+    pop(g, (int)outs - 1);                      /* the error, last */
+    a64_b(a, g->ret);
 }
 
 /* A value into x0 (several results into x0 up). */
@@ -2177,6 +2192,7 @@ static void begin(struct gen *g)
     g->string_count = 0;
     g->dvar_count = 0;
     g->ret = a64_label(&g->a);
+    g->failed = -1;
 }
 
 static void end(struct gen *g)
@@ -2233,6 +2249,10 @@ static void function(struct gen *g, struct tk_node *fn)
     usize fix = debug_enter(g, fn);
     block(g, fn->b);
     a64_mov_imm(&g->a, A64_X0, 0);              /* reaching the end: no result, or none for an error */
+    if (g->failed >= 0) {
+        a64_b(&g->a, g->ret);
+        failed(g);
+    }
     end(g);
     if (tk_gen_debug) {
         bool named = fn->kind == N_FUNCTION && fn->text;
