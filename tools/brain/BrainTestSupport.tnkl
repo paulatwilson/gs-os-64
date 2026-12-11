@@ -1,0 +1,2 @@
+// Test-only stand-in for returning to a desktop timer between polls.
+export function brainTestPause();

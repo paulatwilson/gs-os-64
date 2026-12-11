@@ -1,0 +1,28 @@
+// Brain: ask the separate brain worker for a short reply. The model and
+// tokenizer are files supplied by the caller. The game remains responsible
+// for its feelings, checking the reply and choosing a written fallback.
+//
+// The worker is a separate program. Start it once per reply, then call
+// brainRead and brainDone from a timer. Collect everything brainRead returns;
+// use it only when brainDone is true and brainEndCode is zero. Until then,
+// or if it fails or takes too long, use a written line instead. After
+// brainCancel, keep calling brainRead until brainDone: this releases the
+// worker's kept-output slot.
+import { startProgram, readOutput, hasEnded, endCode, stopProgram } from "Programs";
+
+export function brainStart(model: string, tokenizer: string, mood: string, situation: string): int, error {
+    return startProgram("brain", [model, tokenizer, mood, situation]);
+}
+export function brainRead(task: int): string {
+    return readOutput(task);
+}
+export function brainDone(task: int): bool {
+    return hasEnded(task);
+}
+export function brainEndCode(task: int): int {
+    if (!hasEnded(task)) { return -1; }
+    return endCode(task);
+}
+export function brainCancel(task: int): error {
+    return stopProgram(task);
+}

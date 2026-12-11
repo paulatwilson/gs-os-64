@@ -1,0 +1,93 @@
+// Standalone test on an isolated BrainCheck disk. It deliberately runs
+// without a desktop: games should poll from their normal timer instead.
+import { brainStart, brainRead, brainDone, brainEndCode, brainCancel } from "Brain";
+import { uptime } from "Clock";
+import { brainTestPause } from "BrainTestSupport";
+print("BRAIN-TINKER: start");
+let worker = try brainStart("/BrainCheck/Model", "/BrainCheck/Tokenizer", "Happy", "Greeting the user");
+print("BRAIN-TINKER: worker started");
+if (brainEndCode(worker) == -1) {
+    print("BRAIN-TINKER: pending status handled");
+} else {
+    print("BRAIN-TINKER: pending status test failed");
+}
+let words = "";
+let endAt = uptime() + 30000;
+while (!brainDone(worker) && uptime() < endAt) {
+    words = words + brainRead(worker);
+    brainTestPause();
+}
+if (!brainDone(worker)) {
+    print("BRAIN-TINKER: timed out");
+    let cancelled = brainCancel(worker);
+} else if (brainEndCode(worker) == 0) {
+    print(`BRAIN-TINKER: reply=${words}`);
+} else {
+    print("BRAIN-TINKER: worker returned an error");
+}
+let missing = try brainStart("/BrainCheck/NoModel", "/BrainCheck/Tokenizer", "Happy", "Greeting the user");
+let ignored = "";
+endAt = uptime() + 30000;
+while (!brainDone(missing) && uptime() < endAt) {
+    ignored = ignored + brainRead(missing);
+    brainTestPause();
+}
+if (!brainDone(missing)) {
+    print("BRAIN-TINKER: missing model timed out");
+    let cancelled = brainCancel(missing);
+} else if (brainEndCode(missing) != 0) {
+    print("BRAIN-TINKER: missing model handled");
+} else {
+    print("BRAIN-TINKER: missing model test failed");
+}
+let shortModel = try brainStart("/BrainCheck/BadModel", "/BrainCheck/Tokenizer", "Happy", "Greeting the user");
+let discardedModel = "";
+endAt = uptime() + 30000;
+while (!brainDone(shortModel) && uptime() < endAt) {
+    discardedModel += brainRead(shortModel);
+    brainTestPause();
+}
+if (!brainDone(shortModel)) {
+    print("BRAIN-TINKER: bad model timed out");
+    let cancelled = brainCancel(shortModel);
+} else if (brainEndCode(shortModel) != 0) {
+    print("BRAIN-TINKER: bad model handled");
+} else {
+    print("BRAIN-TINKER: bad model test failed");
+}
+let broken = try brainStart("/BrainCheck/Model", "/BrainCheck/BadTokenizer", "Happy", "Greeting the user");
+let discardedBad = "";
+endAt = uptime() + 30000;
+while (!brainDone(broken) && uptime() < endAt) {
+    discardedBad += brainRead(broken);
+    brainTestPause();
+}
+if (!brainDone(broken)) {
+    print("BRAIN-TINKER: bad tokenizer timed out");
+    let cancelled = brainCancel(broken);
+} else if (brainEndCode(broken) != 0) {
+    print("BRAIN-TINKER: bad tokenizer handled");
+} else {
+    print("BRAIN-TINKER: bad tokenizer test failed");
+}
+// More than the eight kept-output slots: cancelled workers must be drained.
+let cancelledAll = true;
+for (let i = 0; i < 10; i++) {
+    let task, startError = brainStart("/BrainCheck/Model", "/BrainCheck/Tokenizer", "Happy", "Greeting the user");
+    if (startError != none) {
+        cancelledAll = false;
+    } else {
+        let cancelError = brainCancel(task);
+        let endCancel = uptime() + 30000;
+        while (!brainDone(task) && uptime() < endCancel) {
+            let discarded = brainRead(task);
+            brainTestPause();
+        }
+        if (!brainDone(task)) { cancelledAll = false; }
+    }
+}
+if (cancelledAll) {
+    print("BRAIN-TINKER: repeated cancellation handled");
+} else {
+    print("BRAIN-TINKER: cancellation test failed");
+}

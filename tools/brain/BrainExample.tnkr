@@ -1,0 +1,40 @@
+// Example for a desktop program. Change these paths to the files on your disk.
+// The model stays non-commercial when trained with the non-commercial data.
+import { brainStart, brainRead, brainDone, brainEndCode, brainCancel } from "Brain";
+import { newWindow, newLabel, setText, onTimer, run } from "Toolbox";
+import { uptime } from "Clock";
+let win = newWindow("Brain example", 10, 40);
+let label = newLabel(win, 5, 2, 55, "Thinking...");
+let model = "/BrainCheck/Model";
+let tokenizer = "/BrainCheck/Tokenizer";
+let task, startError = brainStart(model, tokenizer, "Happy", "Greeting the user");
+let reply = "";
+let finished = startError != none;
+let cancelled = false;
+if (finished) {
+    setText(label, "Hello! Good to see you.");
+}
+let deadline = uptime() + 30000;
+onTimer(win, 50, () => {
+    if (finished) { return none; }
+    // Read before asking whether it has ended: readOutput detects its end.
+    reply += brainRead(task);
+    if (brainDone(task)) {
+        if (!cancelled && brainEndCode(task) == 0 && reply != "") {
+            setText(label, reply);
+        } else {
+            setText(label, "Hello! Good to see you.");
+        }
+        finished = true;
+    } else if (!cancelled && uptime() >= deadline) {
+        let cancelError = brainCancel(task);
+        setText(label, "Hello! Good to see you.");
+        cancelled = true;
+    }
+    return none;
+});
+run();
+// If the window closed while a worker was running, stop it.
+if (!finished) {
+    let cancelError = brainCancel(task);
+}

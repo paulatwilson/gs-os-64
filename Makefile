@@ -318,6 +318,7 @@ $(LIBTINKERCORE): $(TINKER_CORE_OBJS)
 	$(AR) rcs $@ $^
 $(BUILD)/user/userland/commands/tinker.c.o: USER_CFLAGS += -Itinker
 $(BUILD)/user/userland/commands/tinker.c.o: $(wildcard tinker/*.h)
+$(BUILD)/user/userland/commands/brain.c.o: tools/brain/brain_runtime.c tools/brain/brain_runtime.h tools/brain/llama2c/run.c
 $(BUILD)/programs/tinker: $(LIBTINKERCORE)
 # The libraries tinker links programs with, in its own package
 # (System/Commands/tinker/Libraries, Paul's choice, 8 Dec 2026), each
@@ -652,7 +653,7 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg userland/beagle/res/Messages $(TI
 	done
 	@$(MKVOL) add $(DISK) tinker/lib/Tinker.tnkl System/Commands/tinker/Libraries/Tinker TNKL
 	@$(MKVOL) folder $(DISK) Libraries
-	@for l in Maths Toolbox Ink MusicShop Foundry Programs Clock; do \
+	@for l in Maths Toolbox Ink MusicShop Foundry Programs Clock Brain; do \
 	  $(MKVOL) add $(DISK) tinker/lib/$$l.tnkl Libraries/$$l TNKL && $(MKVOL) lock $(DISK) Libraries/$$l || exit 1; \
 	done
 	@$(MKVOL) lock $(DISK) System/Commands/tinker/Libraries/Tinker

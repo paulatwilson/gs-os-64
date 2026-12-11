@@ -17,12 +17,12 @@ A medium model trained for 20,000 steps on the same expanded data took 1,977.3 s
 ## Check before starting
 
 - `python3 tools/brain/train.py --noncommercial` prints a plan without training.
-- `--size medium` selects a larger six-layer model, approximately 48.8 MB including its tokenizer. The default `--size small` keeps the original model. Both start from scratch; neither size has yet been tested inside GS/OS 64.
+- `--size medium` selects a larger six-layer model, approximately 48.8 MB including its tokenizer. The default `--size small` keeps the original model. Both start from scratch.
 - The proposed 1,000 steps use 512 tokens each, about 512,000 token exposures. It is only an initial experiment, not a promise of useful dialogue. The model learns from books as well as any lines in `work/brain/lines.txt`.
 - The non-commercial option draws about 80% of its batches from the base corpus, including Paul's repeated lines, and 20% from the separate modern books. It is a hobby experiment with non-commercial, attribution and share-alike terms. Keep its checkpoints and outputs separate and do not treat them as cleared for commercial use.
 - `python3 tools/brain/npc_data.py` prepares the labelled lines from `work/brain/lines-situations.txt` and, when its archive is present, the separate EmpatheticDialogues corpus. It does not alter either of Paul's lines files. It holds out complete character responses and uses the dialogue dataset's original validation split. Re-run it if the tokenizer or situation lines change.
 - Add `--npc` to use these examples. With `--noncommercial --npc`, about 15% of batches use Paul's labelled situations, 5% use EmpatheticDialogues, and the rest use the original base and modern-book mix. Without `--noncommercial`, only Paul's situation lines are added. The original `--noncommercial` behaviour is unchanged without `--npc`. These proportions are an experiment, not a guarantee that the model will follow the labels.
-- To continue a labelled line at inference, use the same prefix, for example `[Mood: Happy] [Situation: Greeting the user] -> "`. The conversation dataset uses a separate `[User] ... [Reply] ...` format. Neither format has been tested with a trained model yet.
+- To continue a labelled line at inference, use the same prefix, for example `[Mood: Happy] [Situation: Greeting the user] -> "`. The conversation dataset uses a separate `[User] ... [Reply] ...` format. The labelled format has been tried with trained models; it does not guarantee that the response fits the situation.
 - The script checks that the modern token files match the current tokenizer, records hashes and writes a new run directory. If `lines.txt` changes, run `python3 tools/brain/build.py` and `python3 tools/brain/noncommercial.py` before training.
 - If Paul approves a run, use `python3 tools/brain/train.py --noncommercial --start`. Omitting `--noncommercial` selects the base books only. Both modes save a checkpoint, a llama2.c float32 model and provenance under `work/brain/` at the end. It also saves a numbered checkpoint every 250 steps; automatic resume is not implemented yet.
 - To evaluate a checkpoint, run `python3 tools/brain/evaluate.py work/brain/runs-noncommercial/RUN/checkpoint.pt`, substituting the actual run directory. The script uses fixed prompts and fixed validation batches, and checks each source against the checkpoint's recorded hash. Numbered checkpoints work too. It skips a source when matching validation data is unavailable. Compare scores between models only when the source and tokenizer match. Its samples are not a full assessment of personality or quality.
@@ -37,5 +37,32 @@ PyTorch 2.15.0 and NumPy are installed in `work/brain/python/`, alongside Senten
 An untrained model was checked with a synthetic forward and backward pass without an optimiser update. A randomly initialised export was also loaded by the matching llama2.c C runner with the tokenizer. This checks basic formats only, not trained output quality or all prompts. These checks did not train a model.
 
 The corpus cleaner is heuristic and has not been proofread line by line. The model is experimental and may repeat unsuitable or biased language from the books. Keep the non-commercial and base outputs separate.
+
+## Running inside GS/OS 64
+
+The standard QEMU configuration currently uses 512 MB of RAM. A program has a 1 GB virtual address region, of which its heap has nearly 768 MB of address space; that is not a promise of physical RAM. The GS/OS `mmap` compatibility function currently reads a file into an allocated buffer rather than mapping it directly. The model needs memory for weights as well as the tokenizer, inference state and the rest of the game.
+
+`tinker/lib/Brain.tnkl` starts the `brain` command as a separate worker via `Programs`. The game supplies paths to a model and tokenizer **from the same run**, plus the mood and situation. Poll `brainRead` from a timer, collect the output, and use it only after `brainDone` and a zero `brainEndCode`. On failure or timeout, use a written fallback. After cancelling a worker, keep reading until it ends, so its output slot is released. `tools/brain/BrainExample.tnkr` shows the pattern. Do not poll in a tight loop: it can starve the worker.
+
+The worker constructs the labelled prompt, checks basic model and tokenizer file structure, bounds the output and rejects invalid UTF-8, control characters, and generated tag brackets. It cannot check that two structurally valid files are a matching pair; keep them together. It cannot tell whether a reply makes sense. It reloads the model for each reply and returns errors inside its own process. The underlying C wrapper uses the matching MIT-licensed `llama2.c/run.c`, from the same pinned commit as the model code.
+
+On an isolated 512 MB GS/OS QEMU disk on the Mac with HVF, a Tinker program successfully asked the 20,000-step medium model for replies and handled a missing model, truncated model and tokenizer, pending status and ten successive cancellations. A separate worker check took about 1.8 to 2.7 seconds for a few replies and observed up to 59.6 MB resident, sampled every 20 ms. This is not a precise peak or a game-frame test, and it does not establish speed on other hardware. The model's replies still need a written fallback and further quality checks. The example's timer belongs to its own window; an existing game should add polling to its existing timer rather than replace it.
+
+After building GS/OS and its Tinker libraries, repeat the isolated test with a completed model and its matching tokenizer:
+
+```sh
+python3 tools/brain/test-gs.py work/brain/runs-noncommercial/RUN/model.bin work/brain/runs-noncommercial/RUN/tokenizer.bin
+```
+
+Replace `RUN` with the run directory. The script keeps its test disk and log in a new folder under `work/brain/`; it does not use or remove the normal disk. These models and test disks using the non-commercial corpus must remain non-commercial.
+
+Host smoke test, substituting an existing completed run for `RUN`:
+
+```sh
+cc -O2 -std=c99 tools/brain/brain_runtime.c tools/brain/brain_smoke.c -lm -o /tmp/gs-brain-smoke
+/tmp/gs-brain-smoke work/brain/runs-noncommercial/RUN/model.bin work/brain/runs-noncommercial/RUN/tokenizer.bin
+```
+
+The medium 20,000-step model produced two complete greedy replies in this C prototype on the Mac. Both matched the Python model's greedy output for the same prompts. This checks those two cases only; it is not a general tokenizer, quality, speed or GS/OS test.
 
 The non-commercial NPC dialogue data is [EmpatheticDialogues](https://github.com/facebookresearch/EmpatheticDialogues), by Hannah Rashkin, Eric Michael Smith, Margaret Li and Y-Lan Boureau, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The original archive stays in `work/brain/noncommercial/datasets/`. The preparation script checks its published SHA-256 and pairs consecutive utterances within each conversation; it replaces the dataset's `_comma_` markers. The material concerns human experiences and has not been individually reviewed for game suitability. Its use remains non-commercial.
