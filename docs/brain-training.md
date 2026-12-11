@@ -8,7 +8,9 @@ The model and export code under `tools/brain/llama2c/` is from [llama2.c](https:
 
 The 11 December run used 810 labelled examples and took 1,034.8 seconds on the Mac GPU. Its logged mixed validation loss was 4.167. In a separate comparison using the same ten sampled batches per source at each checkpoint, base validation loss fell from 4.80 at 5,000 steps to 4.38 at 20,000, and dialogue loss fell from 3.28 to 3.03. Situation validation loss rose from 1.66 to 1.88, a possible sign of overfitting; these are small sampled checks, not full evaluation. A few completions were coherent but included exact copies of training lines; others were muddled. No conclusion about a larger model follows from this test.
 
-The original situation token files were saved in that run's `situation-data/` folder before rebuilding. The updated situation file now has 3,022 examples, split into 2,720 training and 302 validation examples. No model has been trained on the expanded set yet.
+The original situation token files were saved in that run's `situation-data/` folder before rebuilding. The updated situation file has 3,022 examples, split into 2,720 training and 302 validation examples.
+
+A second 20,000-step NPC run on the expanded set took 871.9 seconds on the Mac GPU. In the same ten-batch-per-source checkpoint check, situation validation loss fell from 1.60 at 5,000 steps to 1.45 at 15,000 and was 1.46 at 20,000. The held-out situations changed between runs, so those scores cannot be directly compared. Five sampled replies from the final checkpoint were still muddled and often missed the requested mood. More training or data has not yet produced usable conversation.
 
 ## Check before starting
 
