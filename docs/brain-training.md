@@ -4,6 +4,12 @@ Two 1,000-step models have been trained. The first, before the latest books and 
 
 The model and export code under `tools/brain/llama2c/` is from [llama2.c](https://github.com/karpathy/llama2.c), commit `350e04fe35433e6d2941dce5a1f53308f87058eb`, MIT licence; see the included licence. No pre-trained model is downloaded or used.
 
+## 20,000-step NPC experiment
+
+The 11 December run used 810 labelled examples and took 1,034.8 seconds on the Mac GPU. Its logged mixed validation loss was 4.167. In a separate comparison using the same ten sampled batches per source at each checkpoint, base validation loss fell from 4.80 at 5,000 steps to 4.38 at 20,000, and dialogue loss fell from 3.28 to 3.03. Situation validation loss rose from 1.66 to 1.88, a possible sign of overfitting; these are small sampled checks, not full evaluation. A few completions were coherent but included exact copies of training lines; others were muddled. No conclusion about a larger model follows from this test.
+
+The original situation token files were saved in that run's `situation-data/` folder before rebuilding. The updated situation file now has 3,022 examples, split into 2,720 training and 302 validation examples. No model has been trained on the expanded set yet.
+
 ## Check before starting
 
 - `python3 tools/brain/train.py --noncommercial` prints a plan without training.
